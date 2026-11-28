@@ -274,18 +274,23 @@ def destroy(remote, journal, preceding_event, **fields):
     return True
 
 
+ORT_ARCHIVE = "onnxruntime-linux-x64-gpu_cuda13-1.31.1.tgz"
+
+
 def setup(remote, archive, check_deadline):
     # 最小構成のイメージにはrsyncがまだないため、導入前の転送はSCPを使う。
+    # ONNX Runtimeの書庫はGitHubから取得できなくなったので、rootのsrcに置いた書庫を送る。
     check_deadline()
+    runtime = archive.parent / ORT_ARCHIVE
     common.run_timed(["scp", "-r", *common.ssh_options(remote.port, "-P"),
-                      str(archive), str(SCRIPT_DIR / "vast-setup.sh"),
+                      str(archive), str(runtime), str(SCRIPT_DIR / "vast-setup.sh"),
                       f"root@[{remote.host}]:/workspace/"], 600)
     check_deadline()
     end = time.monotonic() + 3600
     remaining = end - time.monotonic()
     if remaining <= 0:
         raise RuntimeError("導入が60分を超えました")
-    command = (f"setsid nohup bash /workspace/vast-setup.sh /workspace/{archive.name} "
+    command = (f"setsid nohup bash /workspace/vast-setup.sh /workspace/{archive.name} /workspace/{runtime.name} "
                "> /workspace/setup.log 2>&1 < /dev/null &\nprintf '%s\\n' \"$!\"")
     pid = remote.shell(command, min(60, remaining)).strip()
     if re.fullmatch(rb"[1-9][0-9]*", pid) is None:

@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 # vast.aiの機械に学習環境を導入し、minaseをビルドして機械の構成を表示する。
-# 使い方: bash vast-setup.sh /workspace/minase-<40桁のコミット>.tar
+# 使い方: bash vast-setup.sh /workspace/minase-<40桁のコミット>.tar /workspace/<ONNX Runtimeの書庫>
+# ONNX Runtimeの書庫はGitHubのリリースから取得できなくなったので、作業機から送ってenv.shのORT_SHA256と照合し、
+# setup.shが取得を省くように.runtime/へ展開しておく。
 set -euo pipefail
 date -Is
-if [[ $# -ne 1 || ! -f "$1" ]]; then
-    printf 'ソースの書庫を1つ指定してください\n' >&2
+if [[ $# -ne 2 || ! -f "$1" || ! -f "$2" ]]; then
+    printf 'ソースの書庫とONNX Runtimeの書庫を指定してください\n' >&2
     exit 1
 fi
 
@@ -16,6 +18,14 @@ date -Is
 
 mkdir -p /workspace/src /workspace/az /workspace/cache
 tar -xf "$1" -C /workspace/src
+(
+    source /workspace/src/tools/train/zero/env.sh
+    [[ "$(basename -- "$2")" == "onnxruntime-linux-x64-gpu_cuda13-$ORT_VERSION.tgz" ]]
+    printf '%s  %s\n' "$ORT_SHA256" "$2" | sha256sum -c -
+    mkdir -p /workspace/src/tools/train/zero/.runtime
+    tar -xzf "$2" -C /workspace/src/tools/train/zero/.runtime
+    test -d "$ORT_DIR"
+)
 date -Is
 bash /workspace/src/tools/train/zero/setup.sh
 source /workspace/src/tools/train/zero/env.sh
