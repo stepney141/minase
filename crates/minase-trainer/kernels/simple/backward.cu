@@ -92,12 +92,24 @@ extern "C" __global__ void simple_head_reduce(
         gradients[l.ftb + column] = value;
     }
 }
+// One warp per previous segment; only the entries that owned a row clear it.
+extern "C" __global__ void simple_clear_ft_gradients(
+    const unsigned* written_rows, float* gradients, unsigned H, unsigned segments) {
+    unsigned segment = (blockIdx.x * blockDim.x + threadIdx.x) / 32;
+    if (segment >= segments) return;
+    unsigned row = written_rows[segment];
+    if (row == ~0u) return;
+    for (unsigned j = threadIdx.x % 32; j < H; j += 32)
+        gradients[row * H + j] = 0.0f;
+}
+
 // Launch over existing segments, not all real rows. Only the first segment
 // owns the row; the other segments return uniformly before any barrier.
-// Empty rows retain the zero written by the host's stream-ordered memset.
+// Absent rows remain +0.0 after clearing the previous batch's writes.
 extern "C" __global__ void simple_sparse_reduce(
     const unsigned* starts, const unsigned* offsets, const unsigned* entries,
     const unsigned* features, const float* backward, float* gradients,
+    unsigned* written_rows, bool* update_marks, unsigned* update_rows, unsigned* update_count,
     unsigned H, unsigned columns,
     unsigned* nonfinite) {
     unsigned segment = blockIdx.x;
@@ -107,7 +119,15 @@ extern "C" __global__ void simple_sparse_reduce(
     unsigned first = entries[offsets[segment]];
     unsigned b = first >> 10, v = (first >> 9) & 1, c = (first >> 1) & 255;
     unsigned row = features[(unsigned long long)(2 * b + v) * columns + c];
-    if (segment != starts[row]) return;
+    bool owns_row = segment == starts[row];
+    if (!threadIdx.x) {
+        written_rows[segment] = owns_row ? row : ~0u;
+        if (owns_row && !update_marks[row]) {
+            update_marks[row] = true;
+            update_rows[atomicAdd(update_count, 1u)] = row;
+        }
+    }
+    if (!owns_row) return;
     unsigned lane = threadIdx.x % 32, warp = threadIdx.x / 32;
     unsigned begin = offsets[starts[row]], end = offsets[starts[row + 1]];
     unsigned chunk = (end - begin + 3) / 4;

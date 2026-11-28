@@ -95,26 +95,6 @@ impl std::fmt::Display for CheckpointMismatch {
 
 impl std::error::Error for CheckpointMismatch {}
 
-// The checkpoint has validated shapes; only the real feature-transformer rows are marked.
-pub(super) fn initial_marks(weights: &Parameters, optimizer: &AdamW) -> (Vec<bool>, usize) {
-    let p = Parameter::FtWeights;
-    let width = weights.width();
-    let limit = p.limit();
-    let mut count = 0;
-    let marks = weights[p]
-        .chunks_exact(width)
-        .zip(optimizer.m[p].chunks_exact(width))
-        .zip(optimizer.v[p].chunks_exact(width))
-        .map(|((weights, m), v)| {
-            let marked = m.iter().zip(v).any(|(m, v)| m.to_bits() | v.to_bits() != 0)
-                || limit.is_some_and(|limit| weights.iter().any(|w| w.abs() > limit));
-            count += usize::from(marked);
-            marked
-        })
-        .collect();
-    (marks, count)
-}
-
 #[derive(Default)]
 struct Fractions {
     first: f64,
@@ -148,8 +128,8 @@ struct SkipEstimate {
 }
 
 impl SkipEstimate {
-    fn new(weights: &Parameters, optimizer: &AdamW) -> Self {
-        let (marks, initial_marked_rows) = initial_marks(weights, optimizer);
+    fn new(weights: &Parameters, marks: Vec<bool>) -> Self {
+        let initial_marked_rows = marks.iter().filter(|&&marked| marked).count();
         Self {
             marks,
             initial_marked_rows,
@@ -164,13 +144,10 @@ impl SkipEstimate {
 
     fn mark_batch(&mut self, batch: &BatchSlot) {
         let mut present = 0;
-        let starts = batch.first_layer_inverse().starts();
-        for (bounds, mark) in starts.windows(2).zip(&mut self.marks) {
-            if bounds[0] != bounds[1] {
-                present += 1;
-                self.marked_rows += usize::from(!*mark);
-                *mark = true;
-            }
+        for mark in optimizer::present_marks(&mut self.marks, batch) {
+            present += 1;
+            self.marked_rows += usize::from(!*mark);
+            *mark = true;
         }
         self.previous_present = present;
     }
@@ -235,7 +212,7 @@ pub(super) fn run(args: &BenchArgs, width: usize) -> train::Result<Value> {
             }
             .into());
         }
-        let estimate = SkipEstimate::new(&checkpoint.parameters, &checkpoint.optimizer);
+        let estimate = SkipEstimate::new(&checkpoint.parameters, checkpoint.ft_update_marks);
         (checkpoint.parameters, checkpoint.optimizer, Some(estimate))
     } else {
         (
@@ -262,6 +239,9 @@ pub(super) fn run(args: &BenchArgs, width: usize) -> train::Result<Value> {
                 device.clone(),
                 &weights,
                 &optimizer,
+                skip_estimate
+                    .as_ref()
+                    .map(|estimate| estimate.marks.as_slice()),
                 scale,
                 args.check.batch,
             )?);

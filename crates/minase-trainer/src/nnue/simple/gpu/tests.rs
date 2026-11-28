@@ -146,7 +146,10 @@ fn memory_16384_fits_budget_without_folded_weights_or_sparse_partials() {
     let ring = crate::nnue::gpu::ring::device_bytes(FeatureSet::HalfKpVm, 16384).unwrap();
     let forward = 4 * 16384 * 1153 + 8 * (128 * 7 + 7) + 4;
     let backward = 4 * 16384 * 577 + 8 * 128 * 17761;
-    let train = 16 * params + ring + forward + backward + 8 * 16384;
+    let real_rows = 964_224;
+    let segments = real_rows + (2 * 145 * 16384 - real_rows) / 128;
+    let row_state = real_rows * 5 + 4 * (segments + 1);
+    let train = 16 * params + ring + forward + backward + row_state + 8 * 16384;
     let validation = 4 * params + ring + forward + 4 * 16384;
     assert_eq!(memory_bytes(256, 16384, true).unwrap(), train);
     assert_eq!(memory_bytes(256, 16384, false).unwrap(), validation);
@@ -171,7 +174,8 @@ fn gpu_forward_backward_validation_and_repeat_bits() {
     let k = Kernels::new(&device).unwrap();
     let dw = upload(&device, &w).unwrap();
     let mut f = ForwardBuffers::new(&device, 4096, 16).unwrap();
-    let mut d = BackwardBuffers::new(&device, 4096, 16).unwrap();
+    let marks = vec![false; SPEC.dimensions()];
+    let mut d = BackwardBuffers::new(&device, 4096, 16, &marks).unwrap();
     let mut t = Targets::new(&device, 4096).unwrap();
     let mut ring = HostRing::new(&device, FeatureSet::HalfKpVm, 4096).unwrap();
     let repeated = BatchSlot::from_evaluation_positions(
@@ -266,8 +270,8 @@ fn gpu_one_three_updates_reproducibility_and_snapshot_resume() {
             16,
         )
         .unwrap();
-        let mut gpu = Step::new(device.clone(), &w, &optimizer, scale(), n).unwrap();
-        let mut repeat = Step::new(device.clone(), &w, &optimizer, scale(), n).unwrap();
+        let mut gpu = Step::new(device.clone(), &w, &optimizer, None, scale(), n).unwrap();
+        let mut repeat = Step::new(device.clone(), &w, &optimizer, None, scale(), n).unwrap();
         let mut ring = HostRing::new(&device, FeatureSet::HalfKpVm, n).unwrap();
         let mut repeated_ring = HostRing::new(&device, FeatureSet::HalfKpVm, n).unwrap();
         let mut resumed = None;
@@ -289,9 +293,9 @@ fn gpu_one_three_updates_reproducibility_and_snapshot_resume() {
                 .unwrap()
                 .collect()
                 .unwrap();
-            let (gw, go) = gpu.snapshot().unwrap();
+            let (gw, go, marks) = gpu.snapshot().unwrap();
             assert_eq!(gpu.weights().unwrap(), gw);
-            let (rw, ro) = repeat.snapshot().unwrap();
+            let (rw, ro, _) = repeat.snapshot().unwrap();
             compare(&gw, &w);
             compare(&go.m, &optimizer.m);
             compare(&go.v, &optimizer.v);
@@ -307,7 +311,7 @@ fn gpu_one_three_updates_reproducibility_and_snapshot_resume() {
                     .unwrap()
                     .collect()
                     .unwrap();
-                let (sw, so) = state.snapshot().unwrap();
+                let (sw, so, _) = state.snapshot().unwrap();
                 bits(&gw, &sw);
                 bits(&go.m, &so.m);
                 bits(&go.v, &so.v);
@@ -315,7 +319,7 @@ fn gpu_one_three_updates_reproducibility_and_snapshot_resume() {
             }
             if iteration == 1 {
                 resumed = Some((
-                    Step::new(device.clone(), &gw, &go, scale(), n).unwrap(),
+                    Step::new(device.clone(), &gw, &go, Some(&marks), scale(), n).unwrap(),
                     HostRing::new(&device, FeatureSet::HalfKpVm, n).unwrap(),
                 ));
             }
@@ -331,7 +335,7 @@ fn gpu_asynchronous_results_reject_reuse_and_nonfinite_snapshot() {
     let mut ring = HostRing::new(&device, FeatureSet::HalfKpVm, 100).unwrap();
     let w = weights();
     let opt = AdamW::new(OptimizerConfig::default(), 16).unwrap();
-    let mut gpu = Step::new(device.clone(), &w, &opt, scale(), 100).unwrap();
+    let mut gpu = Step::new(device.clone(), &w, &opt, None, scale(), 100).unwrap();
     let values = vec![0.25; 100];
     let first_ticket = ring.upload(&batch).unwrap();
     for multiplier in [0.0, -1.0, f64::NAN, f64::INFINITY, f64::from_bits(1)] {
@@ -354,7 +358,7 @@ fn gpu_asynchronous_results_reject_reuse_and_nonfinite_snapshot() {
     assert_eq!(gpu.snapshot().unwrap().1.step, 3);
     let mut bad = w;
     bad[Parameter::L1Weights].fill(f32::MAX);
-    let mut gpu = Step::new(device, &bad, &opt, scale(), 100).unwrap();
+    let mut gpu = Step::new(device, &bad, &opt, None, scale(), 100).unwrap();
     let ticket = ring.upload(&batch).unwrap();
     let result = gpu.enqueue(&mut ring, &ticket, &values, 1.0).unwrap();
     assert!(gpu.weights().is_err());
@@ -431,7 +435,7 @@ fn gpu_activation_derivatives_at_zero_and_one_match_reference() {
         let features = Features::from_batch(&batch).unwrap();
         let (_, expected) = backward(&w, scale(), &features, &targets).unwrap();
         let opt = AdamW::new(OptimizerConfig::default(), 16).unwrap();
-        let mut gpu = Step::new(device.clone(), &w, &opt, scale(), batch.len()).unwrap();
+        let mut gpu = Step::new(device.clone(), &w, &opt, None, scale(), batch.len()).unwrap();
         let mut ring = HostRing::new(&device, FeatureSet::HalfKpVm, batch.len()).unwrap();
         let ticket = ring.upload(&batch).unwrap();
         gpu.enqueue(&mut ring, &ticket, &targets, 1.0)
@@ -458,7 +462,7 @@ fn gpu_width256_batch16384_memory_and_update() {
     let opt = AdamW::new(OptimizerConfig::default(), 256).unwrap();
     device.compute.synchronize().unwrap();
     let before = device.memory_info().unwrap().0;
-    let mut step = Step::new(device.clone(), &w, &opt, scale(), 16384).unwrap();
+    let mut step = Step::new(device.clone(), &w, &opt, None, scale(), 16384).unwrap();
     drop(w);
     drop(opt);
     let mut ring = HostRing::new(&device, FeatureSet::HalfKpVm, 16384).unwrap();
@@ -588,4 +592,193 @@ fn gpu_head_tiles_preserve_f64_sums_and_partial_boundaries() {
             }
         }
     }
+}
+
+// Changing both anchor buckets, with the piece and mirror orientation fixed,
+// changes the real rows without changing the shared virtual rows.
+fn shifted_anchor_batch(rank: u8, n: usize) -> BatchSlot {
+    use minase_core::{
+        Color::{Black, White},
+        PieceKind::{King, Pawn},
+        test_util::{position, sq},
+    };
+    let pieces = [
+        (sq(8, rank), Black, King),
+        (sq(8, 11 - rank), White, King),
+        (sq(2, 5), Black, Pawn),
+    ];
+    let count = if rank == 3 { 2 } else { 3 };
+    let positions = vec![position(Black, &pieces[..count]); n];
+    BatchSlot::from_evaluation_positions(FeatureSet::HalfKpVm, &positions, Black).unwrap()
+}
+
+fn sparse_model() -> Parameters {
+    let mut w = Parameters::zeros(2).unwrap();
+    w[Parameter::FtWeights][0] = -0.0;
+    w[Parameter::FtWeights][1] = f32::from_bits(1);
+    w[Parameter::FtBiases].fill(0.25);
+    w[Parameter::L1Weights].fill(0.015625);
+    w[Parameter::L1Biases].fill(0.125);
+    w[Parameter::L2Weights].fill(0.03125);
+    w[Parameter::L2Biases].fill(0.125);
+    w[Parameter::L3Weights].fill(0.0625);
+    w
+}
+
+fn update(
+    step: &mut Step,
+    ring: &mut HostRing,
+    batch: &BatchSlot,
+    values: &[f32],
+) -> super::step::StepMetrics {
+    let ticket = ring.upload(batch).unwrap();
+    step.enqueue(ring, &ticket, values, 1.0)
+        .unwrap()
+        .collect()
+        .unwrap()
+}
+
+#[test]
+#[ignore = "requires a CUDA GPU and NVRTC"]
+fn gpu_sparse_updates_clear_disappearing_rows_and_match_cpu() {
+    let device = Device::new(0).unwrap();
+    let mut w = sparse_model();
+    let width = w.width();
+    let real = Parameter::FtWeights;
+    let clipped = 1;
+    w[real][clipped * width] = 1.0;
+    let original = w[real].to_vec();
+    let mut opt = AdamW::new(OptimizerConfig::default(), width).unwrap();
+    let mut step = Step::new(device.clone(), &w, &opt, None, scale(), 129).unwrap();
+    let mut ring = HostRing::new(&device, FeatureSet::HalfKpVm, 129).unwrap();
+    let values = [0.75; 129];
+    let mut shared_rows = None;
+    let mut seen = vec![false; SPEC.dimensions()];
+    let mut present = seen.clone();
+    // The first batch includes a follower segment; the middle batch has no
+    // segments at all. The four nonempty batches share virtual rows.
+    let layouts = [(1, 129), (2, 3), (3, 1), (4, 2), (5, 1)];
+    let batches = layouts.map(|(rank, n)| shifted_anchor_batch(rank, n));
+    for (index, batch) in batches.iter().enumerate() {
+        let targets = &values[..batch.len()];
+        let features = Features::from_batch(batch).unwrap();
+        present.fill(false);
+        for &r in features.iter().flat_map(|f| f.views()).flatten() {
+            present[r] = true;
+        }
+        if index != 2 {
+            let views = features[0].views();
+            let virtual_rows = views.each_ref().map(|rows| rows[0] % SPEC.piece_inputs());
+            assert_eq!(*shared_rows.get_or_insert(virtual_rows), virtual_rows);
+        }
+        let (loss, gradients) = backward(&w, scale(), &features, targets).unwrap();
+        opt.update(&mut w, &gradients, 1.0).unwrap();
+        let metrics = update(&mut step, &mut ring, batch, targets);
+        close("update loss", metrics.loss, loss);
+        assert_eq!(metrics.step, opt.step);
+
+        let actual = step.gradients().unwrap();
+        let (weights, adam, marks) = step.snapshot().unwrap();
+        compare(&actual, &gradients);
+        compare(&weights, &w);
+        compare(&adam.m, &opt.m);
+        compare(&adam.v, &opt.v);
+        let mut nonzero = false;
+        for (row, (&present, seen)) in present.iter().zip(&mut seen).enumerate() {
+            let elements = row * width..(row + 1) * width;
+            let g = &actual[real][elements.clone()];
+            if present {
+                assert!(!*seen && row != clipped, "fixture repeats real row {row}");
+                *seen = true;
+                nonzero |= g.iter().any(|&g| g != 0.0);
+            } else {
+                assert!(g.iter().all(|g| g.to_bits() == 0), "gradient row {row}");
+            }
+            assert_eq!(marks[row], *seen || row == clipped);
+            if !marks[row] {
+                for j in elements {
+                    assert_eq!(weights[real][j].to_bits(), original[j].to_bits());
+                    assert_eq!(adam.m[real][j].to_bits(), 0);
+                    assert_eq!(adam.v[real][j].to_bits(), 0);
+                }
+            }
+        }
+        assert_eq!(nonzero, index != 2);
+        assert_eq!(weights[real][clipped * width], 112.0_f32 / 127.0);
+        if index == 0 {
+            // Reuse both input slots before clearing the first batch's rows.
+            for next in &batches[1..3] {
+                step.validate(&mut ring, next, &values[..next.len()])
+                    .unwrap();
+            }
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires a CUDA GPU and NVRTC"]
+fn gpu_marked_and_legacy_snapshots_resume_with_identical_bits() {
+    let device = Device::new(0).unwrap();
+    let w = sparse_model();
+    let opt = AdamW::new(OptimizerConfig::default(), w.width()).unwrap();
+    let mut marks = vec![false; SPEC.dimensions()];
+    marks[0] = true; // Historical mark with zero moments, absent from all these batches.
+    let mut full = Step::new(device.clone(), &w, &opt, Some(&marks), scale(), 2).unwrap();
+    let mut ring = HostRing::new(&device, FeatureSet::HalfKpVm, 2).unwrap();
+    update(
+        &mut full,
+        &mut ring,
+        &shifted_anchor_batch(1, 2),
+        &[0.75; 2],
+    );
+    let (w, opt, marks) = full.snapshot().unwrap();
+    let mut marked = Step::new(device.clone(), &w, &opt, Some(&marks), scale(), 2).unwrap();
+    let mut legacy = Step::new(device.clone(), &w, &opt, None, scale(), 2).unwrap();
+
+    for rank in 2..=5 {
+        let batch = shifted_anchor_batch(rank, 2);
+        let values = [0.75; 2];
+        let expected = update(&mut full, &mut ring, &batch, &values);
+        let gradients = full.gradients().unwrap();
+        let (w, opt, _) = full.snapshot().unwrap();
+        for (step, saved_mark) in [(&mut marked, true), (&mut legacy, false)] {
+            let actual = update(step, &mut ring, &batch, &values);
+            assert_eq!(actual.loss.to_bits(), expected.loss.to_bits());
+            assert_eq!(actual.step, expected.step);
+            bits(&step.gradients().unwrap(), &gradients);
+            let (actual_w, actual_opt, marks) = step.snapshot().unwrap();
+            bits(&actual_w, &w);
+            bits(&actual_opt.m, &opt.m);
+            bits(&actual_opt.v, &opt.v);
+            assert_eq!(marks[0], saved_mark);
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires a CUDA GPU and NVRTC"]
+fn gpu_positive_ft_decay_updates_unmarked_absent_rows() {
+    let device = Device::new(0).unwrap();
+    let mut w = sparse_model();
+    let real = Parameter::FtWeights;
+    w[real][0] = 0.5;
+    let config = OptimizerConfig {
+        ft: crate::nn::AdamWGroup {
+            lr: 0.25,
+            weight_decay: 1.0,
+        },
+        ..OptimizerConfig::default()
+    };
+    let opt = AdamW::new(config, w.width()).unwrap();
+    let mut step = Step::new(device.clone(), &w, &opt, None, scale(), 1).unwrap();
+    let mut ring = HostRing::new(&device, FeatureSet::HalfKpVm, 1).unwrap();
+    let batch = shifted_anchor_batch(1, 1);
+    assert!(!batch.features().contains(&0));
+    update(&mut step, &mut ring, &batch, &[0.75]);
+
+    let (weights, adam, marks) = step.snapshot().unwrap();
+    assert!(!marks[0]);
+    assert_eq!(weights[real][0].to_bits(), 0.375_f32.to_bits());
+    assert_eq!(adam.m[real][0].to_bits(), 0);
+    assert_eq!(adam.v[real][0].to_bits(), 0);
 }

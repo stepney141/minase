@@ -1,6 +1,6 @@
 use super::*;
 use crate::nnue::{
-    data::{BatchSlot, FEATURE_COLUMNS, FeatureSet},
+    data::{BatchSlot, FEATURE_COLUMNS, FeatureSet, max_segment_count},
     gpu::{HostRing, device::pinned_zeros, ring::DeviceInput},
     simple::{Forward, Scale},
     train::backend::Validation,
@@ -26,16 +26,20 @@ impl ForwardLengths {
 struct BackwardLengths {
     values: usize,
     head: usize,
+    written_rows: usize,
 }
 impl BackwardLengths {
     fn new(n: usize, h: usize) -> Self {
         Self {
             values: n * backward_len(h),
             head: n.div_ceil(THREADS) * head_len(h),
+            written_rows: max_segment_count(SPEC.dimensions(), n * 2 * FEATURE_COLUMNS),
         }
     }
     fn bytes(&self) -> usize {
-        4 * self.values + 8 * self.head
+        // One bool and one u32 list entry per real row, plus the list count.
+        let rows = SPEC.dimensions();
+        4 * (self.values + self.written_rows + rows + 1) + 8 * self.head + rows
     }
 }
 
@@ -215,15 +219,44 @@ pub(super) struct BackwardBuffers {
     values: CudaSlice<f32>,
     head: CudaSlice<f64>,
     pub gradients: CudaSlice<f32>,
+    pub update_marks: CudaSlice<bool>,
+    pub update_rows: CudaSlice<u32>,
+    pub update_count: CudaSlice<u32>,
+    written_rows: CudaSlice<u32>,
+    written_segments: usize,
 }
 impl BackwardBuffers {
-    pub fn new(device: &Device, n: usize, h: usize) -> Result<Self> {
+    pub fn new(device: &Device, n: usize, h: usize, marks: &[bool]) -> Result<Self> {
         let l = BackwardLengths::new(n, h);
+        let marked: Vec<_> = marks
+            .iter()
+            .enumerate()
+            .filter_map(|(row, &marked)| marked.then_some(row as u32))
+            .collect();
+        // SAFETY: sparse_reduce initializes each written segment before the next
+        // clear reads it. AdamW reads only the prefix initialized by the upload
+        // below and by the unique marked rows appended on this same stream.
+        let (mut update_rows, written_rows) = unsafe {
+            (
+                device.compute.alloc::<u32>(SPEC.dimensions())?,
+                device.compute.alloc::<u32>(l.written_rows)?,
+            )
+        };
+        if !marked.is_empty() {
+            device
+                .compute
+                .memcpy_htod(&marked, &mut update_rows.slice_mut(..marked.len()))?;
+        }
         Ok(Self {
             width: h,
             values: device.compute.alloc_zeros(l.values)?,
             head: device.compute.alloc_zeros(l.head)?,
             gradients: device.compute.alloc_zeros(parameter_count(h))?,
+            update_marks: device.compute.clone_htod(marks)?,
+            update_rows,
+            update_count: device.compute.clone_htod(&[marked.len() as u32])?,
+            written_rows,
+            written_segments: 0,
         })
     }
     pub fn launch(
@@ -242,6 +275,20 @@ impl BackwardBuffers {
             head_len(self.width) as u32,
             SPEC.piece_inputs() as u32,
         );
+        if self.written_segments != 0 {
+            let segments = self.written_segments as u32;
+            let mut args = device.compute.launch_builder(&k.clear_ft_gradients);
+            args.arg(&self.written_rows)
+                .arg(&mut self.gradients)
+                .arg(&h)
+                .arg(&segments);
+            // SAFETY: this prefix was written by sparse_reduce on compute, with
+            // a distinct real row or a skipped sentinel in every entry. One warp
+            // clears at most h values of its row in the real gradient region.
+            unsafe {
+                args.launch(grid(self.written_segments.div_ceil(THREADS / 32), 1)?)?;
+            }
+        }
         let (weights, scale) = model;
         let ratio = scale.ratio();
         let mut args = device.compute.launch_builder(&k.backward);
@@ -286,10 +333,6 @@ impl BackwardBuffers {
         unsafe {
             args.launch(grid(head_len(self.width).div_ceil(32), 1)?)?;
         }
-        // AdamW reads every real row, including rows absent from this batch.
-        device
-            .compute
-            .memset_zeros(&mut self.gradients.slice_mut(..SPEC.dimensions() * self.width))?;
         if input.first_segments != 0 {
             let feature_columns = FEATURE_COLUMNS as u32;
             let mut args = device.compute.launch_builder(&k.sparse_reduce);
@@ -299,17 +342,24 @@ impl BackwardBuffers {
                 .arg(&input.features)
                 .arg(&self.values)
                 .arg(&mut self.gradients)
+                .arg(&mut self.written_rows)
+                .arg(&mut self.update_marks)
+                .arg(&mut self.update_rows)
+                .arg(&mut self.update_count)
                 .arg(&h)
                 .arg(&feature_columns)
                 .arg(&mut f.nonfinite);
             // SAFETY: each existing segment identifies a nonempty row via its
             // first occurrence and the validated HalfKP_vm feature array;
-            // only its first segment writes that row. The validated inverse index
-            // bounds all reads. The real region was zeroed on this same stream.
+            // only its first segment writes that row and can append its mark.
+            // The segment list is sized like the ring's offsets, and the marks
+            // and update list have one entry per real row. Other real gradients
+            // are +0.0 from initialization or the preceding clear on compute.
             unsafe {
                 args.launch(grid(input.first_segments, 1)?)?;
             }
         }
+        self.written_segments = input.first_segments;
         let mut args = device.compute.launch_builder(&k.virtual_reduce);
         args.arg(&mut self.gradients)
             .arg(&h)

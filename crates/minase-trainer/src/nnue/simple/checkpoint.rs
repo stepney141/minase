@@ -1,11 +1,17 @@
-use super::{AdamW, Error, OptimizerConfig, Parameter, Parameters, Result, Scale};
+use super::{
+    AdamW, Error, OptimizerConfig, Parameter, Parameters, Result, SPEC, Scale,
+    optimizer::{initial_marks, validate_marks},
+};
 use crate::nn::{
     AdamWGroup,
     checkpoint::{Reader, Writer},
 };
+use crate::nnue::train::Progress;
 use minase_core::rules::{Rules, parse_rule_set};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
+
+const FT_UPDATE_MARKS: &str = "ft_update_marks";
 
 /// 学習の軌跡を定める設定。総superbatch数、時間上限、スレッド数は含めない。
 #[derive(Clone, Debug, PartialEq)]
@@ -41,7 +47,7 @@ struct Metadata {
     architecture: String,
     feature_set: String,
     rules: String,
-    progress: crate::nnue::train::Progress,
+    progress: Progress,
 }
 
 /// HalfKP_vm Simpleの全パラメータ、最適化器の状態、および再開条件。
@@ -51,19 +57,43 @@ pub struct Checkpoint {
     pub parameters: Parameters,
     /// 両モーメントと完了した更新回数。
     pub optimizer: AdamW,
+    /// 更新が必要な実の第1層の行。行番号順で、仮想行は含まない。
+    pub ft_update_marks: Vec<bool>,
     /// 再開時に照合する設定。
     pub settings: Settings,
     /// 確定した学習進捗と入力の照合情報。
-    pub progress: crate::nnue::train::Progress,
+    pub progress: Progress,
 }
 impl Checkpoint {
-    fn validate(&self) -> Result<()> {
-        if !self.progress.elapsed_seconds.is_finite()
-            || self.progress.elapsed_seconds < 0.0
-            || self.progress.completed_steps != self.optimizer.step
+    /// 新規学習のモーメントをゼロで初期化し、範囲外の第1層の重みに印を付ける。
+    pub fn new(parameters: Parameters, settings: Settings, progress: Progress) -> Result<Self> {
+        Self::validate_progress(&progress, 0)?;
+        parameters.validate()?;
+        settings.validate()?;
+        if parameters.width() != settings.width {
+            return Err(Error::SettingsMismatch);
+        }
+        Ok(Self {
+            ft_update_marks: initial_marks(&parameters, None),
+            parameters,
+            optimizer: AdamW::new(settings.optimizer, settings.width)?,
+            settings,
+            progress,
+        })
+    }
+
+    fn validate_progress(progress: &Progress, step: u64) -> Result<()> {
+        if !progress.elapsed_seconds.is_finite()
+            || progress.elapsed_seconds < 0.0
+            || progress.completed_steps != step
         {
             return Err(Error::Invalid("checkpoint progress"));
         }
+        Ok(())
+    }
+
+    fn validate(&self) -> Result<()> {
+        Self::validate_progress(&self.progress, self.optimizer.step)?;
         self.parameters.validate()?;
         self.optimizer.validate()?;
         self.settings.validate()?;
@@ -77,9 +107,11 @@ impl Checkpoint {
     }
     /// 名前、型、形状を固定した無圧縮NPZへ保存する。
     /// weights、m、vの各接頭辞でParameterの全配列をf32の行優先で記録する。
+    /// ft_update_marksには実の第1層の行ごとに1バイトの真偽値を記録する。
     /// メタデータは構造、特徴集合、規則を持ち、残りの設定と更新数は数値配列に保存する。
     pub fn encode(&self, output: impl std::io::Write) -> Result<()> {
         self.validate()?;
+        validate_marks(&self.parameters, &self.optimizer, &self.ft_update_marks)?;
         let s = &self.settings;
         let mut w = Writer::with_metadata(
             output,
@@ -107,6 +139,7 @@ impl Checkpoint {
                 s.optimizer.head.weight_decay,
             ],
         )?;
+        w.mask(FT_UPDATE_MARKS, &self.ft_update_marks)?;
         for (prefix, params) in [
             ("weights", &self.parameters),
             ("m", &self.optimizer.m),
@@ -168,11 +201,18 @@ impl Checkpoint {
         let parameters = read("weights")?;
         let m = read("m")?;
         let v = read("v")?;
+        // Only absence denotes a checkpoint that predates the marks.
+        let marks = match r.mask(FT_UPDATE_MARKS, SPEC.dimensions()) {
+            Ok(marks) => Some(marks),
+            Err(crate::nn::Error::Format("missing checkpoint array")) => None,
+            Err(error) => return Err(error.into()),
+        };
         r.finish()?;
-        let checkpoint = Self {
+        let mut checkpoint = Self {
             progress: meta.progress,
             parameters,
             optimizer: AdamW { m, v, step, config },
+            ft_update_marks: Vec::new(),
             settings: Settings {
                 width,
                 scale,
@@ -183,6 +223,13 @@ impl Checkpoint {
             },
         };
         checkpoint.validate()?;
+        checkpoint.ft_update_marks = match marks {
+            Some(marks) => {
+                validate_marks(&checkpoint.parameters, &checkpoint.optimizer, &marks)?;
+                marks
+            }
+            None => initial_marks(&checkpoint.parameters, Some(&checkpoint.optimizer)),
+        };
         Ok(checkpoint)
     }
     /// 再開条件だけを比較する。実行予算はこの型の入力に含まれない。

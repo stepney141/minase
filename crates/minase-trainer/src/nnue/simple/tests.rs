@@ -289,6 +289,7 @@ fn checkpoint_preserves_next_update_bits_and_checks_settings_and_arrays() {
     let mut cp = Checkpoint {
         parameters: active_model(),
         optimizer: AdamW::new(OptimizerConfig::default(), WIDTH).unwrap(),
+        ft_update_marks: vec![false; SPEC.dimensions()],
         settings: Settings {
             width: WIDTH,
             scale: scale(),
@@ -302,6 +303,9 @@ fn checkpoint_preserves_next_update_bits_and_checks_settings_and_arrays() {
     let f = [Features::new([vec![7], vec![13392 + 7]]).unwrap()];
     let (_, g) = backward(&cp.parameters, scale(), &f, &[0.2]).unwrap();
     cp.optimizer.update(&mut cp.parameters, &g, 1.0).unwrap();
+    for &row in f.iter().flat_map(|features| features.views()).flatten() {
+        cp.ft_update_marks[row] = true;
+    }
     cp.progress.completed_steps = 1;
     let mut bytes = Vec::new();
     cp.encode(&mut bytes).unwrap();
@@ -395,6 +399,98 @@ fn checkpoint_preserves_next_update_bits_and_checks_settings_and_arrays() {
             .is_err()
         );
     }
+}
+
+pub(super) fn write_npz_members(
+    output: impl std::io::Write,
+    members: &std::collections::BTreeMap<String, crate::nn::npz::Array>,
+) {
+    let mut writer = crate::nn::npz::Writer::new(output);
+    for (key, array) in members {
+        writer
+            .member(key, &array.dtype, &array.shape, array.data.len(), |out| {
+                out.write_all(&array.data)
+            })
+            .unwrap();
+    }
+    writer.finish().unwrap();
+}
+
+#[test]
+fn checkpoint_marks_round_trip_recover_legacy_and_reject_invalid_members() {
+    let width = 2;
+    let config = OptimizerConfig::default();
+    let mut parameters = Parameters::zeros(width).unwrap();
+    // Row 0 is at the clipping boundaries. Each of rows 1–6 needs an
+    // update for one independent reason, and row 7 records only history.
+    let limit = 112.0_f32 / 127.0;
+    parameters[P::FtWeights][..2].copy_from_slice(&[-limit, limit]);
+    parameters[P::FtWeights][11] = 0.9;
+    parameters[P::FtWeights][12] = -0.9;
+    let mut checkpoint = Checkpoint::new(
+        parameters,
+        Settings {
+            width,
+            scale: scale(),
+            rules: minase_core::Rules::JCSA,
+            lambda: 0.7,
+            seed: 71,
+            optimizer: config,
+        },
+        progress(),
+    )
+    .unwrap();
+    let mut recovered = vec![false; 964_224];
+    recovered[5..=6].fill(true);
+    assert_eq!(checkpoint.ft_update_marks, recovered);
+    checkpoint.optimizer.m[P::FtWeights][3] = 0.125;
+    checkpoint.optimizer.m[P::FtWeights][4] = -0.0;
+    checkpoint.optimizer.v[P::FtWeights][7] = 0.25;
+    checkpoint.optimizer.v[P::FtWeights][8] = -0.0;
+    checkpoint.ft_update_marks[1..=7].fill(true);
+    recovered[1..=6].fill(true);
+    let mut bytes = Vec::new();
+    checkpoint.encode(&mut bytes).unwrap();
+    assert_eq!(
+        Checkpoint::decode(&bytes).unwrap().ft_update_marks,
+        checkpoint.ft_update_marks
+    );
+    let mut members = crate::nn::npz::decode(&bytes).unwrap();
+    let key = "ft_update_marks";
+    let array = members.remove(key).unwrap();
+    assert_eq!(array.dtype, "|b1");
+    assert_eq!(array.shape, [964_224]);
+    bytes.clear();
+    write_npz_members(&mut bytes, &members);
+    assert_eq!(
+        Checkpoint::decode(&bytes).unwrap().ft_update_marks,
+        recovered
+    );
+
+    members.insert(key.into(), array);
+    for row in 1..=6 {
+        members.get_mut(key).unwrap().data[row] = 0;
+        bytes.clear();
+        write_npz_members(&mut bytes, &members);
+        assert!(matches!(
+            Checkpoint::decode(&bytes),
+            Err(Error::UnmarkedFtRow(index)) if index == row
+        ));
+        members.get_mut(key).unwrap().data[row] = 1;
+    }
+    let marks = members.get_mut(key).unwrap();
+    marks.data[0] = 2;
+    bytes.clear();
+    write_npz_members(&mut bytes, &members);
+    assert!(matches!(Checkpoint::decode(&bytes), Err(Error::Common(_))));
+
+    let marks = members.get_mut(key).unwrap();
+    marks.data[0] = 0;
+    marks.data.pop();
+    marks.shape[0] -= 1;
+    bytes.clear();
+    write_npz_members(&mut bytes, &members);
+    assert!(matches!(Checkpoint::decode(&bytes), Err(Error::Common(_))));
 }
 
 /// Independent integer equations from the brief; does not call the engine's affine helpers.
@@ -701,7 +797,8 @@ fn bench_initial_marks_distinguish_signed_zero_and_clipping() {
     weights[P::FtVirtual][0] = 1.0;
     optimizer.m[P::FtVirtual][1] = -0.0;
 
-    let (marks, count) = bench::initial_marks(&weights, &optimizer);
+    let marks = optimizer::initial_marks(&weights, Some(&optimizer));
+    let count = marks.iter().filter(|&&marked| marked).count();
     assert_eq!(marks.len(), 964_224);
     assert_eq!(count, 4);
     assert_eq!(marks[..6], [false, true, true, true, true, false]);
@@ -792,6 +889,7 @@ fn cpu_bench_restores_checkpoint_and_reports_measured_skip_fractions() {
     let mut cp = Checkpoint {
         parameters: Parameters::zeros(width).unwrap(),
         optimizer: AdamW::new(config, width).unwrap(),
+        ft_update_marks: vec![false; SPEC.dimensions()],
         settings: Settings {
             width,
             scale,
@@ -825,6 +923,7 @@ fn cpu_bench_restores_checkpoint_and_reports_measured_skip_fractions() {
         })
         .unwrap();
     cp.optimizer.m[P::FtWeights][inactive * width] = -0.0;
+    cp.ft_update_marks[inactive] = true;
     cp.write(&path).unwrap();
 
     let mut args = Parsed::parse_from([

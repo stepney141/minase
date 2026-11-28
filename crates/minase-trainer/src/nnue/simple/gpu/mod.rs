@@ -144,7 +144,9 @@ struct Kernels {
     head_reduce: CudaFunction,
     virtual_reduce: CudaFunction,
     sparse_reduce: CudaFunction,
+    clear_ft_gradients: CudaFunction,
     adamw: CudaFunction,
+    marked_adamw: CudaFunction,
 }
 impl Kernels {
     fn new(device: &Device) -> Result<Self> {
@@ -159,7 +161,9 @@ impl Kernels {
             head_reduce: m.load_function("simple_head_reduce")?,
             virtual_reduce: m.load_function("simple_virtual_reduce")?,
             sparse_reduce: m.load_function("simple_sparse_reduce")?,
+            clear_ft_gradients: m.load_function("simple_clear_ft_gradients")?,
             adamw: m.load_function("simple_adamw")?,
+            marked_adamw: m.load_function("simple_marked_adamw")?,
         })
     }
 }

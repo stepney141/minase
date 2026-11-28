@@ -106,7 +106,14 @@ pub(crate) fn check_width(args: CheckArgs, width: usize) -> train::Result<Value>
         compare(&mut report, actual.validation.sums[&key], expected)?;
     }
     drop(evaluator);
-    let mut step = Step::new(device.clone(), &weights, &optimizer, scale, args.batch)?;
+    let mut step = Step::new(
+        device.clone(),
+        &weights,
+        &optimizer,
+        None,
+        scale,
+        args.batch,
+    )?;
     let mut ring = HostRing::new(&device, FeatureSet::HalfKpVm, args.batch)?;
     for _ in 0..3 {
         let (loss, gradients) = backward(&weights, scale, &features, &targets)?;
@@ -123,7 +130,7 @@ pub(crate) fn check_width(args: CheckArgs, width: usize) -> train::Result<Value>
                 compare(&mut report, f64::from(a), f64::from(e))?;
             }
         }
-        let (gpu, adam) = step.snapshot()?;
+        let (gpu, adam, _) = step.snapshot()?;
         for (gpu, cpu) in [
             (&gpu, &weights),
             (&adam.m, &optimizer.m),
