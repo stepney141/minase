@@ -35,9 +35,10 @@ mod pipeline;
 mod record;
 mod store;
 mod subsample;
+pub(super) mod supply;
 use crate::{
     data::{Dataset, epoch_permutation},
-    nnue::data::{BatchSlot, FeatureSet, build_batches, build_targets},
+    nnue::data::{BatchSlot, FeatureSet},
 };
 pub use args::Args;
 pub(crate) use backend::{TrainerBackend, Validation};
@@ -51,6 +52,7 @@ use std::{
     time::{Duration, Instant, SystemTime},
 };
 use store::Store;
+use supply::{Batch, Build, Order, Ordered};
 
 /// 学習ループの確定済み進捗。構造固有の配列を含まない。
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -394,6 +396,7 @@ impl<B: TrainerBackend> Session<B> {
             feature_set: self.backend.feature_set(),
             teacher_cp_per_logit: &self.teacher_cp_per_logit,
             batch: self.args.batch,
+            workers: self.workers,
             deadline: self.deadline(),
         };
         let validation = request.evaluate(
@@ -676,6 +679,7 @@ struct StoreValidation<'a> {
     feature_set: FeatureSet,
     teacher_cp_per_logit: &'a [f64],
     batch: usize,
+    workers: usize,
     deadline: Instant,
 }
 impl StoreValidation<'_> {
@@ -693,6 +697,7 @@ impl StoreValidation<'_> {
                 indices: dataset.validation_indices(),
                 teacher_cp_per_logit: self.teacher_cp_per_logit,
                 batch: self.batch,
+                workers: self.workers,
                 deadline: self.deadline,
             }
             .evaluate(backend, gpu_used_bytes, gpu_total_bytes),
@@ -704,19 +709,49 @@ impl StoreValidation<'_> {
                     *gpu_used_bytes = (*gpu_used_bytes).max(Some(used));
                     *gpu_total_bytes = Some(total);
                 }
-                validate_batches(
-                    store.validation_chunks(self.batch),
-                    |records| {
-                        let batch = BatchSlot::from_spill_records(self.feature_set, &records?)?;
-                        let values = build_targets(
-                            &batch,
-                            self.teacher_cp_per_logit,
-                            store.teacher_lambdas(),
-                        )?;
-                        backend.validate_step(&batch, &values)
-                    },
-                    || Instant::now() >= self.deadline,
-                )
+                let batch = std::num::NonZeroUsize::new(self.batch)
+                    .ok_or(Error::Invalid("batch size must be positive"))?;
+                let count = usize::try_from(store.validation_count().div_ceil(batch.get() as u64))?;
+                let build = Build {
+                    feature_set: self.feature_set,
+                    batch: self.batch,
+                    scales: self.teacher_cp_per_logit,
+                };
+                let order = Order {
+                    workers: self.workers,
+                    deadline: Some(self.deadline),
+                };
+                let mut chunks = store.validation_chunks(self.batch);
+                let mut remaining = count;
+                build
+                    .spill(
+                        count,
+                        store.teacher_lambdas(),
+                        order,
+                        move || {
+                            let chunk = chunks.next().transpose()?;
+                            remaining -= 1;
+                            // 満杯の最終バッチの後ろにある空ファイルも、長さを検査する。
+                            if remaining == 0
+                                && chunk.is_some()
+                                && Instant::now() < self.deadline
+                                && chunks.next().transpose()?.is_some()
+                            {
+                                return Err(crate::data::Error::Invalid(
+                                    "validation stream exceeded its batch count",
+                                ));
+                            }
+                            Ok(chunk)
+                        },
+                        |batches| {
+                            validate_supplied(
+                                batches,
+                                |batch, values| backend.validate_step(batch, values),
+                                || Instant::now() >= self.deadline,
+                            )
+                        },
+                    )
+                    .map_err(supply::caller_error)?
             }
         }
     }
@@ -729,6 +764,7 @@ struct ValidationSet<'a> {
     indices: &'a [u64],
     teacher_cp_per_logit: &'a [f64],
     batch: usize,
+    workers: usize,
     deadline: Instant,
 }
 
@@ -748,20 +784,42 @@ impl ValidationSet<'_> {
             *gpu_used_bytes = (*gpu_used_bytes).max(Some(used));
             *gpu_total_bytes = Some(total);
         }
-        validate_batches(
-            self.indices.chunks(self.batch),
-            |indices| {
-                let batch = build_batches(self.dataset, self.feature_set, &[indices])?.remove(0);
-                let values = build_targets(
-                    &batch,
-                    self.teacher_cp_per_logit,
-                    self.dataset.teacher_lambdas(),
-                )?;
-                backend.validate_step(&batch, &values)
-            },
-            || Instant::now() >= self.deadline,
-        )
+        let build = Build {
+            feature_set: self.feature_set,
+            batch: self.batch,
+            scales: self.teacher_cp_per_logit,
+        };
+        let order = Order {
+            workers: self.workers,
+            deadline: Some(self.deadline),
+        };
+        build
+            .memory(self.dataset, self.indices, order, |batches| {
+                validate_supplied(
+                    batches,
+                    |batch, values| backend.validate_step(batch, values),
+                    || Instant::now() >= self.deadline,
+                )
+            })
+            .map_err(supply::caller_error)?
     }
+}
+
+fn validate_supplied(
+    batches: &mut Ordered<'_, Batch>,
+    mut evaluate: impl FnMut(&BatchSlot, &[f32]) -> Result<Validation>,
+    expired: impl Fn() -> bool,
+) -> Result<Option<Validation>> {
+    validate_batches(
+        0..batches.len(),
+        |_| {
+            batches
+                .use_next(|Batch { slot, targets }| evaluate(&slot, &targets))
+                .map_err(supply::caller_error)?
+                .transpose()
+        },
+        expired,
+    )
 }
 
 /// 全検証バッチを集計し、各バッチの前後に期限を検査する。
@@ -769,7 +827,7 @@ impl ValidationSet<'_> {
 /// 呼び手はそのsuperbatchのログ追記とチェックポイント保存を行わない。
 fn validate_batches<T>(
     batches: impl IntoIterator<Item = T>,
-    mut evaluate: impl FnMut(T) -> Result<Validation>,
+    mut evaluate: impl FnMut(T) -> Result<Option<Validation>>,
     expired: impl Fn() -> bool,
 ) -> Result<Option<Validation>> {
     let mut total: Option<Validation> = None;
@@ -777,7 +835,15 @@ fn validate_batches<T>(
         if expired() {
             return Ok(None);
         }
-        let statistics = evaluate(batch)?;
+        let Some(statistics) = evaluate(batch)? else {
+            if expired() {
+                return Ok(None);
+            }
+            return Err(Error::Invalid(
+                "batch worker stopped before completing the requested validation",
+            )
+            .into());
+        };
         statistics.validate()?;
         if let Some(total) = &mut total {
             total.append(statistics);
@@ -788,6 +854,9 @@ fn validate_batches<T>(
         if expired() {
             return Ok(None);
         }
+    }
+    if total.is_none() && expired() {
+        return Ok(None);
     }
     let total = total.ok_or(Error::Invalid("empty validation set"))?;
     total.validate()?;
@@ -819,16 +888,192 @@ pub(crate) fn run_with<B: TrainerBackend>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{
+        data::{SpillStore, is_validation},
+        nnue::data::build_targets,
+    };
+    use minase::training::records::{
+        Entry, Exclusion, GameRecord, Header, Origin, Outcome, Policy, TeacherKind,
+        Value as TeacherValue, Writer,
+    };
+    use minase_core::{Color, GameResult, Position, WinReason};
+    use std::{
+        cell::Cell,
+        fs,
+        path::PathBuf,
+        sync::atomic::{AtomicUsize, Ordering},
+    };
+
+    struct ValidationFixture(PathBuf);
+
+    impl ValidationFixture {
+        fn new() -> Self {
+            static NEXT: AtomicUsize = AtomicUsize::new(0);
+            let path = std::env::temp_dir().join(format!(
+                "nnue-ordered-validation-{}-{}",
+                std::process::id(),
+                NEXT.fetch_add(1, Ordering::Relaxed),
+            ));
+            fs::create_dir(&path).unwrap();
+            Self(path)
+        }
+
+        fn write(&self) -> PathBuf {
+            let path = self.0.join("validation.mnsd");
+            let seed = 11;
+            let header = Header::new(
+                "L0,P0,R1,E0".into(),
+                "1".repeat(40),
+                [1; 32],
+                TeacherKind::AlphaBeta,
+                200,
+                seed,
+            )
+            .unwrap();
+            let mut writer = Writer::new(fs::File::create(&path).unwrap(), header).unwrap();
+            let mut games: Vec<_> = (0..)
+                .filter(|&game| is_validation(seed, game))
+                .take(7)
+                .collect();
+            games.push((0..).find(|&game| !is_validation(seed, game)).unwrap());
+            games.sort_unstable();
+            for game in games {
+                let record = GameRecord::new(
+                    game,
+                    Origin::RandomSelfplay,
+                    Outcome::Game(GameResult::Win {
+                        winner: Color::Black,
+                        reason: WinReason::Resignation,
+                    }),
+                    0,
+                    Position::initial(),
+                    vec![
+                        Entry::new(
+                            None,
+                            TeacherValue::AlphaBeta(20 + game as i16),
+                            Exclusion::None,
+                            Policy::None,
+                            None,
+                        )
+                        .unwrap(),
+                    ],
+                )
+                .unwrap();
+                writer.write_game(&record).unwrap();
+            }
+            writer.finish().unwrap();
+            path
+        }
+    }
+
+    impl Drop for ValidationFixture {
+        fn drop(&mut self) {
+            fs::remove_dir_all(&self.0).unwrap();
+        }
+    }
+
+    #[test]
+    fn supply_validation_matches_serial_bits_including_tail_and_final_deadline() {
+        let fixture = ValidationFixture::new();
+        let path = [fixture.write()];
+        let workers = 2.try_into().unwrap();
+        let dataset = Dataset::open(&path, None, workers)
+            .unwrap()
+            .with_lambda(0.75)
+            .unwrap();
+        let spill = SpillStore::create(&path, None, workers, &fixture.0, 2, 100)
+            .unwrap()
+            .with_lambda(0.75)
+            .unwrap();
+        let indices = dataset.validation_indices();
+        assert_eq!(indices.len(), 7);
+        let build = Build {
+            feature_set: FeatureSet::A,
+            batch: 2,
+            scales: &[200.0],
+        };
+        let reference: Vec<_> = indices
+            .chunks(2)
+            .map(|indices| {
+                let slot = BatchSlot::build(&dataset, FeatureSet::A, indices).unwrap();
+                let targets = build_targets(&slot, &[200.0], dataset.teacher_lambdas()).unwrap();
+                (slot, targets)
+            })
+            .collect();
+        // The first sum loses small terms; the signed statistic cancels after the third batch.
+        let loss = [1e16_f64, 1.0, 1.0, 1.0];
+        let signed = [1e16_f64, 1.0, -1e16, 1.0];
+        let order = Order {
+            workers: 3,
+            deadline: None,
+        };
+        let caller = std::thread::current().id();
+        for from_spill in [false, true] {
+            for expire_at_end in [false, true] {
+                let mut next = 0;
+                let expired = Cell::new(false);
+                let consume = |batches: &mut Ordered<'_, Batch>| {
+                    validate_supplied(
+                        batches,
+                        |slot, targets| {
+                            assert_eq!(std::thread::current().id(), caller);
+                            let (expected_slot, expected_targets) = &reference[next];
+                            assert_eq!(slot, expected_slot);
+                            assert!(
+                                targets
+                                    .iter()
+                                    .map(|x| x.to_bits())
+                                    .eq(expected_targets.iter().map(|x| x.to_bits()))
+                            );
+                            let result = Validation {
+                                loss_sum: loss[next],
+                                positions: slot.len(),
+                                sums: [("signed".into(), signed[next])].into(),
+                            };
+                            next += 1;
+                            expired.set(expire_at_end && next == reference.len());
+                            Ok(result)
+                        },
+                        || expired.get(),
+                    )
+                };
+                let result = if from_spill {
+                    let mut chunks = spill.validation_chunks(2);
+                    build.spill(
+                        reference.len(),
+                        spill.teacher_lambdas(),
+                        order,
+                        || chunks.next().transpose(),
+                        consume,
+                    )
+                } else {
+                    build.memory(&dataset, indices, order, consume)
+                }
+                .unwrap()
+                .unwrap();
+                assert_eq!(next, 4);
+                if expire_at_end {
+                    assert!(result.is_none());
+                } else {
+                    let result = result.unwrap();
+                    assert_eq!(result.positions, 7);
+                    assert_eq!(result.loss_sum.to_bits(), 1e16_f64.to_bits());
+                    assert_eq!(result.sums["signed"].to_bits(), 1.0_f64.to_bits());
+                }
+            }
+        }
+    }
+
     #[test]
     fn validation_aggregates_weighted_losses_and_checks_the_final_deadline() {
         let total = validate_batches(
             [2, 1],
             |n| {
-                Ok(Validation {
+                Ok(Some(Validation {
                     loss_sum: n as f64 * 0.25,
                     positions: n,
                     sums: Default::default(),
-                })
+                }))
             },
             || false,
         )
@@ -842,11 +1087,11 @@ mod tests {
                 [1],
                 |_| {
                     expired.set(true);
-                    Ok(Validation {
+                    Ok(Some(Validation {
                         loss_sum: 0.0,
                         positions: 1,
                         sums: Default::default(),
-                    })
+                    }))
                 },
                 || expired.get()
             )
@@ -856,11 +1101,11 @@ mod tests {
         assert!(
             validate_batches(
                 [1],
-                |_| Ok(Validation {
+                |_| Ok(Some(Validation {
                     loss_sum: f64::NAN,
                     positions: 1,
-                    sums: Default::default()
-                }),
+                    sums: Default::default(),
+                })),
                 || false
             )
             .is_err()

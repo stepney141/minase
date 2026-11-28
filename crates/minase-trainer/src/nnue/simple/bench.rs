@@ -1,17 +1,17 @@
 use super::{commands::BenchArgs, gpu::step::Step, *};
 use crate::{
-    data::{Dataset, epoch_permutation},
+    data::Dataset,
     nnue::{
-        data::{BatchSlot, FeatureSet, MAX_BATCH_SIZE, build_batches, build_targets},
+        data::{BatchSlot, FeatureSet, MAX_BATCH_SIZE},
         gpu::{Device, HostRing},
         options::{self, DeviceKind},
-        train,
+        train::{self, supply::Build},
     },
 };
 use serde_json::{Value, json};
 use std::{num::NonZeroUsize, time::Instant};
 
-// Benchmarking retains one device implementation and supplies bounded groups of batches.
+// Benchmarking measures batch construction separately from device updates.
 enum Execution {
     Cpu {
         weights: Box<Parameters>,
@@ -286,49 +286,22 @@ pub(super) fn run(args: &BenchArgs, width: usize) -> train::Result<Value> {
     };
     let training_memory = gpu::engine::memory(width, args.check.batch, true)?;
     let validation_memory = gpu::engine::memory(width, args.check.batch, false)?;
-    let warmup = build_batches(
-        &dataset,
-        FeatureSet::HalfKpVm,
-        &[&dataset.training_indices()[..args.check.batch]],
-    )?
-    .remove(0);
-    execution.update(
-        &warmup,
-        &build_targets(&warmup, &scales, dataset.teacher_lambdas())?,
-    )?;
+    let build = Build {
+        feature_set: FeatureSet::HalfKpVm,
+        batch: args.check.batch,
+        scales: &scales,
+    };
+    let warmup = build.one(&dataset, &dataset.training_indices()[..args.check.batch])?;
+    execution.update(&warmup.slot, &warmup.targets)?;
     if let Some(estimate) = &mut skip_estimate {
-        estimate.mark_batch(&warmup);
+        estimate.mark_batch(&warmup.slot);
     }
     let mut total = Timing::default();
-    let (mut epoch, mut cursor, mut measured) = (1, 0, 0);
-    let mut indices = epoch_permutation(dataset.training_indices(), args.check.seed, epoch);
-    let started = Instant::now();
-    let mut supply_seconds = 0.0;
+    let mut measured = 0;
     let mut estimate_seconds = 0.0;
-    while measured < args.steps {
-        let mut group = Vec::new();
-        for _ in 0..threads.min(args.steps - measured) {
-            if cursor + args.check.batch > indices.len() {
-                epoch += 1;
-                cursor = 0;
-                indices = epoch_permutation(dataset.training_indices(), args.check.seed, epoch);
-            }
-            group.push(indices[cursor..cursor + args.check.batch].to_vec());
-            cursor += args.check.batch;
-        }
-        let supply = Instant::now();
-        let ranges: Vec<_> = group.iter().map(Vec::as_slice).collect();
-        let batches = build_batches(&dataset, FeatureSet::HalfKpVm, &ranges)?;
-        let batches = batches
-            .into_iter()
-            .map(|batch| {
-                let targets = build_targets(&batch, &scales, dataset.teacher_lambdas())?;
-                Ok((batch, targets))
-            })
-            .collect::<crate::nnue::data::Result<Vec<_>>>()?;
-        supply_seconds += supply.elapsed().as_secs_f64();
-        for (batch, targets) in batches {
-            let t = execution.update(&batch, &targets)?;
+    let (supply_seconds, elapsed_seconds) =
+        build.measure(&dataset, threads, args.check.seed, args.steps, |batch| {
+            let t = execution.update(&batch.slot, &batch.targets)?;
             total.forward += t.forward;
             total.backward += t.backward;
             total.optimizer += t.optimizer;
@@ -337,18 +310,18 @@ pub(super) fn run(args: &BenchArgs, width: usize) -> train::Result<Value> {
             // The estimate is diagnostic work, not part of the reported wall time.
             if let Some(estimate) = &mut skip_estimate {
                 let estimate_started = Instant::now();
-                estimate.sample(&batch, measured == 0);
+                estimate.sample(&batch.slot, measured == 0);
                 estimate_seconds += estimate_started.elapsed().as_secs_f64();
             }
             measured += 1;
-        }
-    }
+            Ok(())
+        })?;
     let n = args.steps as f64;
     let mut report = json!({"device":name,"threads":threads,"steps":args.steps,"batch":args.check.batch,
     "compute_ms":(total.forward+total.backward+total.optimizer)/n,
     "input_transfer_ms":total.transfer/n,"input_transfer_bytes":transfer_bytes,
     "device_array_bytes":device_array_bytes,"training_memory":training_memory,"training_device_bytes":training_memory.total(),"validation_memory":validation_memory,"validation_device_bytes":validation_memory.total(),"gpu_memory_used_bytes":memory.map(|(used,_)|used),"gpu_memory_total_bytes":memory.map(|(_,total)|total),
-    "worker_positions_per_second":n*args.check.batch as f64/supply_seconds,"supply_seconds":supply_seconds,"elapsed_seconds":started.elapsed().as_secs_f64()-estimate_seconds,"loss":total.loss/n,
+    "worker_positions_per_second":n*args.check.batch as f64/supply_seconds,"supply_seconds":supply_seconds,"elapsed_seconds":elapsed_seconds-estimate_seconds,"loss":total.loss/n,
     "profile": args.profile.then(||json!({"forward_ms":total.forward/n,"backward_ms":total.backward/n,"optimizer_ms":total.optimizer/n,"cpu_backward_includes_forward":args.device==DeviceKind::Cpu}))});
     if let Some(estimate) = skip_estimate {
         report["skip_estimate"] = estimate.report(n);

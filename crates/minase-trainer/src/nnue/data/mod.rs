@@ -9,7 +9,7 @@ pub(crate) use batch::max_segment_count;
 pub use batch::{
     BatchSlot, COLUMN_BITS, COLUMN_SHIFT, MAX_BATCH_SIZE, PERSPECTIVE_BITS, PERSPECTIVE_SHIFT,
     POSITION_BITS, POSITION_SHIFT, PackedOccurrence, REVERSE_INDEX_SEGMENT_LEN, ROTATION_BITS,
-    ROTATION_SHIFT, ReverseIndex, build_batches, build_targets,
+    ROTATION_SHIFT, ReverseIndex, build_targets,
 };
 pub use error::Error;
 pub(crate) use features::first_layer_rows;
