@@ -16,9 +16,10 @@ minaseのAlphaZero型の強化学習は、方策と価値を出すニューラ�
 
 進行中。
 本設計書は2026年11月28日に起案され、同じ日に着手した。
-完了したフェーズはない。
-次の一手は、フェーズ1の測定に使う記録を実行器へ足し、作業機で評価の重複の割合を測ることである。
-借りた機械での測定は、料金とサイクルの範囲の見込みを利用者へ示して承認を得てから始める。
+フェーズ1とフェーズ2は完了し、フェーズ3は実装を終えて採否の測定中である。
+変更前の工程の切れ目の時間の中央値は143.1秒（[測定記録](../measurements/alphazero-rl-gpu-speedup/alphazero-rl-gpu-speedup-before.md)）、学習器の前処理の上限は5.10%（[測定記録](../measurements/alphazero-rl-gpu-speedup/alphazero-rl-gpu-speedup-trainer-prep.md)）、評価の重複はスレッドの中で`initial`が22.45%、`shuffled-setup`が10.54%だった（[測定記録](../measurements/alphazero-rl-gpu-speedup/alphazero-rl-gpu-speedup-duplicates.md)）。
+次の一手は、借りた機械でキャッシュの有無の6回の生成を終えて採否を決め、フェーズ4の2つの方式の試作を測ることである。
+借用は、利用者が2026年11月28日に合計20米ドルを上限として承認した。
 
 ## 目的
 
