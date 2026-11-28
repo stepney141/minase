@@ -1,5 +1,6 @@
 //! ONNX Runtimeを実行時に読み込み、ネットをメモリから構築してバッチ推論する。
 
+use std::collections::{HashMap, hash_map::Entry};
 use std::env;
 use std::fs;
 use std::io::{self, Write};
@@ -16,6 +17,7 @@ use ort::session::{IoBinding, Session, SessionOutputs};
 use ort::value::{PrimitiveTensorElementType, TensorElementType, TensorRef, ValueType};
 use sha2::{Digest, Sha256};
 
+use super::output_cache::{CacheHit, CacheLookup, OutputCache, hash_input, hash_key};
 use super::policy_map::PolicyMap;
 use super::tensorrt_cache::{TensorRtCacheKey, query_gpus, validate_cuda_visible_devices};
 use super::{Evaluator, INPUT_PLANES, INPUT_SIZE, NnError, Query, encode, policy_label};
@@ -142,6 +144,7 @@ fn initialize_runtime() -> Result<Environment, NnError> {
 /// 出力の結び付けを保持するとONNX Runtime 1.31.1が2回目の呼び出しで同じ領域への転送を
 /// 拒むため、呼び出しごとに出力の結び付けを消して結び付け直す。
 /// 入力は通常のホストメモリに置き、CPUでは`session.run`で出力を受け取る。
+/// [`Self::with_output_cache`]を呼んだ場合に限り、ネットの出力の再利用とバッチ内の重複除去を行う。
 pub struct OnnxEvaluator {
     session: Session,
     // CUDAのピン留めメモリの情報を保持し、出力を結び付け直すたびに再利用する。
@@ -149,6 +152,7 @@ pub struct OnnxEvaluator {
     policy_map: PolicyMap,
     input: Vec<u8>,
     max_batch: NonZeroUsize,
+    output_cache: Option<CachedEvaluation>,
 }
 
 impl OnnxEvaluator {
@@ -258,7 +262,33 @@ impl OnnxEvaluator {
             policy_map,
             input,
             max_batch,
+            output_cache: None,
         })
+    }
+
+    /// 推論器専用の出力キャッシュを有効にし、同じバッチ内では同一入力の推論をまとめる。
+    ///
+    /// `capacity_bytes`は保存する項目の見積もりバイト数の上限である。
+    /// 推論器の破棄時に、依頼数と省いた推論の内訳を標準エラーへ出す。
+    pub fn with_output_cache(mut self, capacity_bytes: NonZeroUsize) -> Self {
+        self.output_cache = Some(CachedEvaluation::new(capacity_bytes));
+        self
+    }
+}
+
+impl Drop for OnnxEvaluator {
+    fn drop(&mut self) {
+        if let Some(cache) = &self.output_cache {
+            let _ = writeln!(
+                io::stderr().lock(),
+                "nn output cache: queries={} hits={} batch_duplicates={} inferred={} capacity_bytes={}",
+                cache.queries,
+                cache.hits,
+                cache.batch_duplicates,
+                cache.inferred,
+                cache.cache.capacity_bytes()
+            );
+        }
     }
 }
 
@@ -344,6 +374,27 @@ fn output_tensor<'a, T: PrimitiveTensorElementType>(
     Ok(values)
 }
 
+fn run_inference<'a>(
+    session: &'a mut Session,
+    output_binding: &'a mut Option<(IoBinding, MemoryInfo<'static>)>,
+    input: &[u8],
+    batch: NonZeroUsize,
+) -> Result<SessionOutputs<'a>, NnError> {
+    let tensor = TensorRef::from_array_view(([batch.get(), INPUT_PLANES, 12, 12], input))?;
+    if let Some((binding, memory)) = output_binding {
+        binding.bind_input("input", &tensor)?;
+        binding.clear_outputs();
+        binding.bind_output_to_device("policy", memory)?;
+        binding.bind_output_to_device("value", memory)?;
+        binding.synchronize_inputs()?;
+        let outputs = session.run_binding(binding)?;
+        binding.synchronize_outputs()?;
+        Ok(outputs)
+    } else {
+        Ok(session.run(ort::inputs!["input" => tensor])?)
+    }
+}
+
 impl Evaluator for OnnxEvaluator {
     fn evaluate(
         &mut self,
@@ -353,10 +404,10 @@ impl Evaluator for OnnxEvaluator {
     ) -> Result<(), NnError> {
         logits.clear();
         values.clear();
-        let n = queries.len();
-        if n == 0 {
+        let Some(batch) = NonZeroUsize::new(queries.len()) else {
             return Ok(());
-        }
+        };
+        let n = batch.get();
         if n > self.max_batch.get() {
             return Err(NnError::BatchTooLarge {
                 len: n,
@@ -364,39 +415,66 @@ impl Evaluator for OnnxEvaluator {
             });
         }
         let input = &mut self.input[..n * INPUT_SIZE];
-        for (query, buffer) in queries.iter().zip(input.as_chunks_mut::<INPUT_SIZE>().0) {
+        let input_rows = input.as_chunks_mut::<INPUT_SIZE>().0;
+        if let Some(cache) = &mut self.output_cache {
+            let batch = cache.prepare(queries, input_rows);
+            let session_outputs;
+            let outputs = if let Some(batch) = batch {
+                session_outputs = run_inference(
+                    &mut self.session,
+                    &mut self.output_binding,
+                    input_rows[..batch.get()].as_flattened(),
+                    batch,
+                )?;
+                cache.inferred += batch.get() as u64;
+                PackedOutputs::from_session(&session_outputs, &self.policy_map, batch)?
+            } else {
+                PackedOutputs::EMPTY
+            };
+            return cache.collect(input_rows, &self.policy_map, outputs, logits, values);
+        }
+        for (query, buffer) in queries.iter().zip(input_rows) {
             encode(query.position, buffer);
         }
-        let tensor = TensorRef::from_array_view(([n, INPUT_PLANES, 12, 12], &*input))?;
-        let outputs = if let Some((binding, memory)) = &mut self.output_binding {
-            binding.bind_input("input", &tensor)?;
-            binding.clear_outputs();
-            binding.bind_output_to_device("policy", memory)?;
-            binding.bind_output_to_device("value", memory)?;
-            binding.synchronize_inputs()?;
-            let outputs = self.session.run_binding(binding)?;
-            binding.synchronize_outputs()?;
-            outputs
-        } else {
-            self.session.run(ort::inputs!["input" => tensor])?
-        };
-        let policy = output_tensor::<f16>(&outputs, "policy", [n, self.policy_map.width()])?;
-        let value = output_tensor::<f32>(&outputs, "value", [n, 1])?;
-        collect_outputs(queries, &self.policy_map, policy, value, logits, values)
+        let outputs = run_inference(&mut self.session, &mut self.output_binding, input, batch)?;
+        let outputs = PackedOutputs::from_session(&outputs, &self.policy_map, batch)?;
+        collect_outputs(queries, &self.policy_map, outputs, logits, values)
     }
 }
 
-/// 形を検査済みの出力から、依頼された合法手のlogitだけをf32へ変換し、価値とともに検査して取り出す。
-fn collect_outputs(
-    queries: &[Query<'_>],
-    policy_map: &PolicyMap,
-    policy: &[f16],
-    value: &[f32],
-    logits: &mut Vec<f32>,
-    values: &mut Vec<f32>,
-) -> Result<(), NnError> {
-    for (index, query) in queries.iter().enumerate() {
-        let value = value[index];
+/// 形を検査済みの推論の出力。キャッシュのみで答える場合は行を持たない。
+struct PackedOutputs<'a> {
+    policy: &'a [f16],
+    value: &'a [f32],
+}
+
+impl<'a> PackedOutputs<'a> {
+    const EMPTY: Self = Self {
+        policy: &[],
+        value: &[],
+    };
+
+    fn from_session(
+        outputs: &'a SessionOutputs<'_>,
+        policy_map: &PolicyMap,
+        batch: NonZeroUsize,
+    ) -> Result<Self, NnError> {
+        let n = batch.get();
+        Ok(Self {
+            policy: output_tensor(outputs, "policy", [n, policy_map.width()])?,
+            value: output_tensor(outputs, "value", [n, 1])?,
+        })
+    }
+
+    fn append_query(
+        &self,
+        index: usize,
+        row: usize,
+        policy_map: &PolicyMap,
+        labels: impl IntoIterator<Item = usize>,
+        logits: &mut Vec<f32>,
+    ) -> Result<f32, NnError> {
+        let value = self.value[row];
         if !value.is_finite() {
             return Err(NnError::NonFiniteOutput { query: index });
         }
@@ -406,23 +484,203 @@ fn collect_outputs(
                 value,
             });
         }
-        for &mv in query.moves {
-            let label = policy_label(mv, query.position.side_to_move());
+        let offset = row * policy_map.width();
+        for label in labels {
             let packed = policy_map
                 .packed_index(label)
                 .ok_or(NnError::MissingPolicyLabel {
                     query: index,
                     label,
                 })?;
-            let logit = policy[index * policy_map.width() + packed].to_f32();
+            let logit = self.policy[offset + packed].to_f32();
             if !logit.is_finite() {
                 return Err(NnError::NonFiniteOutput { query: index });
             }
             logits.push(logit);
         }
-        values.push(value);
+        Ok(value)
+    }
+}
+
+/// 形を検査済みの出力から、依頼された合法手のlogitだけをf32へ変換し、価値とともに検査して取り出す。
+fn collect_outputs(
+    queries: &[Query<'_>],
+    policy_map: &PolicyMap,
+    outputs: PackedOutputs<'_>,
+    logits: &mut Vec<f32>,
+    values: &mut Vec<f32>,
+) -> Result<(), NnError> {
+    for (index, query) in queries.iter().enumerate() {
+        let labels = query
+            .moves
+            .iter()
+            .map(|&mv| policy_label(mv, query.position.side_to_move()));
+        values.push(outputs.append_query(index, index, policy_map, labels, logits)?);
     }
     Ok(())
+}
+
+enum QueryOutput {
+    Hit(CacheHit),
+    Miss { hash: u64, row: usize },
+}
+
+struct PreparedQuery {
+    labels_end: usize,
+    output: QueryOutput,
+}
+
+struct CachedEvaluation {
+    cache: OutputCache,
+    labels: Vec<usize>,
+    prepared: Vec<PreparedQuery>,
+    row_by_hash: HashMap<u64, usize>,
+    previous_with_hash: Vec<Option<usize>>,
+    queries: u64,
+    hits: u64,
+    batch_duplicates: u64,
+    inferred: u64,
+}
+
+impl CachedEvaluation {
+    fn new(capacity_bytes: NonZeroUsize) -> Self {
+        Self {
+            cache: OutputCache::new(capacity_bytes, hash_key),
+            labels: Vec::new(),
+            prepared: Vec::new(),
+            row_by_hash: HashMap::new(),
+            previous_with_hash: Vec::new(),
+            queries: 0,
+            hits: 0,
+            batch_duplicates: 0,
+            inferred: 0,
+        }
+    }
+
+    /// 推論が必要な入力だけをバッファの先頭から連続した行に詰める。
+    fn prepare(
+        &mut self,
+        queries: &[Query<'_>],
+        input: &mut [[u8; INPUT_SIZE]],
+    ) -> Option<NonZeroUsize> {
+        self.labels.clear();
+        self.prepared.clear();
+        self.prepared.reserve(queries.len());
+        self.row_by_hash.clear();
+        self.previous_with_hash.clear();
+        self.queries += queries.len() as u64;
+        for query in queries {
+            // 当たりや重複であれば、次の依頼で同じ空き行を上書きする。
+            let (earlier, remaining) = input.split_at_mut(self.previous_with_hash.len());
+            let encoded = &mut remaining[0];
+            encode(query.position, encoded);
+            let start = self.labels.len();
+            self.labels.extend(
+                query
+                    .moves
+                    .iter()
+                    .map(|&mv| policy_label(mv, query.position.side_to_move())),
+            );
+            let input_hash = hash_input(encoded);
+            let output = match self
+                .cache
+                .lookup(input_hash, encoded, &self.labels[start..])
+            {
+                CacheLookup::Hit(hit) => {
+                    self.hits += 1;
+                    QueryOutput::Hit(hit)
+                }
+                CacheLookup::Miss(hash) => QueryOutput::Miss {
+                    hash,
+                    row: self.row_for_input(input_hash, earlier, encoded),
+                },
+            };
+            self.prepared.push(PreparedQuery {
+                labels_end: self.labels.len(),
+                output,
+            });
+        }
+        NonZeroUsize::new(self.previous_with_hash.len())
+    }
+
+    fn row_for_input(
+        &mut self,
+        hash: u64,
+        earlier: &[[u8; INPUT_SIZE]],
+        input: &[u8; INPUT_SIZE],
+    ) -> usize {
+        let new_row = earlier.len();
+        match self.row_by_hash.entry(hash) {
+            Entry::Vacant(entry) => {
+                entry.insert(new_row);
+                self.previous_with_hash.push(None);
+            }
+            Entry::Occupied(mut entry) => {
+                let newest = *entry.get();
+                let mut row = newest;
+                loop {
+                    if &earlier[row] == input {
+                        self.batch_duplicates += 1;
+                        return row;
+                    }
+                    let Some(previous) = self.previous_with_hash[row] else {
+                        break;
+                    };
+                    row = previous;
+                }
+                entry.insert(new_row);
+                self.previous_with_hash.push(Some(newest));
+            }
+        }
+        new_row
+    }
+
+    fn collect(
+        &mut self,
+        input: &[[u8; INPUT_SIZE]],
+        policy_map: &PolicyMap,
+        outputs: PackedOutputs<'_>,
+        logits: &mut Vec<f32>,
+        values: &mut Vec<f32>,
+    ) -> Result<(), NnError> {
+        let mut start = 0;
+        for (index, query) in self.prepared.iter().enumerate() {
+            let value = match query.output {
+                QueryOutput::Hit(hit) => {
+                    let (cached_logits, value) = self.cache.output(hit);
+                    logits.extend_from_slice(cached_logits);
+                    value
+                }
+                QueryOutput::Miss { row, .. } => outputs.append_query(
+                    index,
+                    row,
+                    policy_map,
+                    self.labels[start..query.labels_end].iter().copied(),
+                    logits,
+                )?,
+            };
+            values.push(value);
+            start = query.labels_end;
+        }
+        // 当たった値を使い、外れた値もすべて検査してから、項目を追加する。
+        if !outputs.value.is_empty() {
+            let mut start = 0;
+            for (query, &value) in self.prepared.iter().zip(values.iter()) {
+                let end = query.labels_end;
+                if let QueryOutput::Miss { hash, row } = query.output {
+                    self.cache.insert(
+                        hash,
+                        &input[row],
+                        &self.labels[start..end],
+                        &logits[start..end],
+                        value,
+                    );
+                }
+                start = end;
+            }
+        }
+        Ok(())
+    }
 }
 
 #[cfg(test)]
@@ -626,8 +884,10 @@ mod tests {
         collect_outputs(
             &queries,
             &policy_map,
-            &policy,
-            &[0.0, 0.5, 1.0],
+            PackedOutputs {
+                policy: &policy,
+                value: &[0.0, 0.5, 1.0],
+            },
             &mut logits,
             &mut values,
         )
@@ -662,8 +922,10 @@ mod tests {
             collect_outputs(
                 &queries,
                 &policy_map,
-                &[f16::ZERO; 4],
-                &[0.5, 0.5],
+                PackedOutputs {
+                    policy: &[f16::ZERO; 4],
+                    value: &[0.5, 0.5],
+                },
                 &mut Vec::new(),
                 &mut Vec::new(),
             ),
@@ -697,8 +959,10 @@ mod tests {
                 collect_outputs(
                     &queries,
                     &policy_map,
-                    &policy,
-                    &[0.5],
+                    PackedOutputs {
+                        policy: &policy,
+                        value: &[0.5],
+                    },
                     &mut Vec::new(),
                     &mut Vec::new()
                 ),
@@ -709,8 +973,10 @@ mod tests {
                 collect_outputs(
                     &queries,
                     &policy_map,
-                    &policy,
-                    &[invalid],
+                    PackedOutputs {
+                        policy: &policy,
+                        value: &[invalid],
+                    },
                     &mut Vec::new(),
                     &mut Vec::new()
                 ),
@@ -719,10 +985,181 @@ mod tests {
         }
         for invalid in [-0.01, 1.01] {
             assert!(matches!(
-                collect_outputs(&queries, &policy_map, &policy, &[invalid], &mut Vec::new(), &mut Vec::new()),
+                collect_outputs(
+                    &queries,
+                    &policy_map,
+                    PackedOutputs {
+                        policy: &policy,
+                        value: &[invalid],
+                    },
+                    &mut Vec::new(),
+                    &mut Vec::new(),
+                ),
                 Err(NnError::ValueOutOfRange { query: 0, value }) if value == invalid
             ));
         }
+    }
+
+    // 先手の東はラベル3233、南はラベル65。表の昇順はこの依頼順と逆になる。
+    fn rook_moves() -> [Move; 2] {
+        [
+            Move {
+                from: sq(5, 5),
+                mid: None,
+                to: sq(6, 5),
+                promote: false,
+            },
+            Move {
+                from: sq(5, 5),
+                mid: None,
+                to: sq(5, 6),
+                promote: false,
+            },
+        ]
+    }
+
+    fn evaluate_cached_with_outputs(
+        cache: &mut CachedEvaluation,
+        queries: &[Query<'_>],
+        policy_map: &PolicyMap,
+        outputs: PackedOutputs<'_>,
+    ) -> Result<(Vec<f32>, Vec<f32>), NnError> {
+        let mut input = vec![[0; INPUT_SIZE]; queries.len()];
+        assert_eq!(
+            cache.prepare(queries, &mut input),
+            NonZeroUsize::new(outputs.value.len())
+        );
+        let mut logits = Vec::new();
+        let mut values = Vec::new();
+        cache.collect(&input, policy_map, outputs, &mut logits, &mut values)?;
+        Ok((logits, values))
+    }
+
+    #[test]
+    fn different_label_lists_miss_without_overwriting_cached_outputs() {
+        let position = position(Color::Black, &[(sq(5, 5), Color::Black, PieceKind::Rook)]);
+        let moves = rook_moves();
+        let east = || Query {
+            position: &position,
+            moves: &moves[..1],
+        };
+        let south = Query {
+            position: &position,
+            moves: &moves[1..],
+        };
+        let policy_map = PolicyMap::from_metadata(Some("65,3233"), 2).unwrap();
+        let mut cache = CachedEvaluation::new(NonZeroUsize::new(128 * 1024).unwrap());
+        let (logits, values) = evaluate_cached_with_outputs(
+            &mut cache,
+            &[east()],
+            &policy_map,
+            PackedOutputs {
+                policy: &[f16::NAN, f16::from_f32(3.0)],
+                value: &[0.25],
+            },
+        )
+        .unwrap();
+        assert_eq!(logits, [3.0]);
+        assert_eq!(values, [0.25]);
+
+        let queries = [east(), south, east()];
+        let (logits, values) = evaluate_cached_with_outputs(
+            &mut cache,
+            &queries,
+            &policy_map,
+            PackedOutputs {
+                policy: &[f16::from_f32(-5.0), f16::NAN],
+                value: &[0.75],
+            },
+        )
+        .unwrap();
+        assert_eq!(logits, [3.0, -5.0, 3.0]);
+        assert_eq!(values, [0.25, 0.75, 0.25]);
+        let cached =
+            evaluate_cached_with_outputs(&mut cache, &queries, &policy_map, PackedOutputs::EMPTY)
+                .unwrap();
+        assert_eq!(cached, (logits, values));
+    }
+
+    #[test]
+    fn batch_duplicates_share_one_row_and_preserve_request_order() {
+        let position = position(Color::Black, &[(sq(5, 5), Color::Black, PieceKind::Rook)]);
+        let moves = rook_moves();
+        let reversed = [moves[1], moves[0]];
+        let queries = [&moves[..], &reversed, &moves, &moves[1..]].map(|moves| Query {
+            position: &position,
+            moves,
+        });
+        let policy_map = PolicyMap::from_metadata(Some("65,3233"), 2).unwrap();
+        let mut cache = CachedEvaluation::new(NonZeroUsize::new(128 * 1024).unwrap());
+        let (logits, values) = evaluate_cached_with_outputs(
+            &mut cache,
+            &queries,
+            &policy_map,
+            PackedOutputs {
+                policy: &[f16::from_f32(-4.0), f16::from_f32(2.0)],
+                value: &[0.5],
+            },
+        )
+        .unwrap();
+        assert_eq!(logits, [2.0, -4.0, -4.0, 2.0, 2.0, -4.0, -4.0]);
+        assert_eq!(values, [0.5; 4]);
+    }
+
+    #[test]
+    fn distinct_inputs_get_separate_rows_despite_batch_duplicates() {
+        let rook = (sq(5, 5), Color::Black, PieceKind::Rook);
+        let first = position(Color::Black, &[rook]);
+        let second = position(
+            Color::Black,
+            &[rook, (sq(2, 2), Color::Black, PieceKind::Pawn)],
+        );
+        let moves = rook_moves();
+        let queries = [&first, &second, &first].map(|position| Query {
+            position,
+            moves: &moves[..1],
+        });
+        let policy_map = PolicyMap::from_metadata(Some("3233"), 1).unwrap();
+        let mut cache = CachedEvaluation::new(NonZeroUsize::new(128 * 1024).unwrap());
+        let (logits, values) = evaluate_cached_with_outputs(
+            &mut cache,
+            &queries,
+            &policy_map,
+            PackedOutputs {
+                policy: &[f16::from_f32(2.0), f16::from_f32(-3.0)],
+                value: &[0.25, 0.75],
+            },
+        )
+        .unwrap();
+        assert_eq!(logits, [2.0, -3.0, 2.0]);
+        assert_eq!(values, [0.25, 0.75, 0.25]);
+    }
+
+    #[test]
+    fn shared_rows_report_invalid_output_at_original_query_index() {
+        let position = position(Color::Black, &[(sq(5, 5), Color::Black, PieceKind::Rook)]);
+        let moves = rook_moves();
+        let queries = [&moves[..1], &moves[1..]].map(|moves| Query {
+            position: &position,
+            moves,
+        });
+        let policy_map = PolicyMap::from_metadata(Some("3233"), 1).unwrap();
+        let mut cache = CachedEvaluation::new(NonZeroUsize::new(128 * 1024).unwrap());
+        assert!(matches!(
+            evaluate_cached_with_outputs(
+                &mut cache,
+                &queries,
+                &policy_map,
+                PackedOutputs {
+                    policy: &[f16::ZERO],
+                    value: &[0.5],
+                },
+            ),
+            Err(NnError::MissingPolicyLabel {
+                query: 1,
+                label: 65
+            })
+        ));
     }
 
     // [`OnnxEvaluator::new`]の契約: 過大な外部指定でバッファ要素数が桁あふれしてもパニックしない。

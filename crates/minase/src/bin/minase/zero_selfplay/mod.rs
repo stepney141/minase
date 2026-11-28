@@ -55,6 +55,11 @@ const GUMBEL_VALUE_SCALE: f32 = 1.0;
 /// `docs/adr/batch-zero-self-play-leaves-across-many-games-with-a-fresh-tree-per-move.md`を参照。
 const TREE_CAPACITY: usize = 16 * 1024 * 1024;
 
+/// スレッドごとの推論器に置くネットの出力キャッシュの容量は512 MiBとする。
+/// 作業機の測定で、スレッドの中の重複の大半を拾える容量として選んだ。
+/// 理由は設計書`alphazero-rl-gpu-speedup`の測定記録にある。
+const NN_OUTPUT_CACHE_BYTES: NonZeroUsize = NonZeroUsize::new(512 * 1024 * 1024).unwrap();
+
 /// コマンドを実行し、失敗の説明を標準エラーへ出して非0終了する。
 pub(super) fn main(arguments: Arguments) {
     if let Err(error) = run(arguments) {
@@ -95,11 +100,9 @@ fn run(arguments: Arguments) -> Result<(), Error> {
             let provider = arguments
                 .nn_backend
                 .provider(device_for_thread(thread, arguments.devices))?;
-            Ok(Box::new(OnnxEvaluator::new(
-                &network,
-                &provider,
-                arguments.games_per_thread,
-            )?))
+            let evaluator = OnnxEvaluator::new(&network, &provider, arguments.games_per_thread)?
+                .with_output_cache(NN_OUTPUT_CACHE_BYTES);
+            Ok(Box::new(evaluator))
         },
     )?;
     report.print(&config)
