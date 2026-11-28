@@ -71,7 +71,10 @@ def run_job(remote, name, command, limit, check_deadline):
     marker = f"/workspace/{name}.exit"
     script = (f"( {command} ); code=$?; printf '%s\\n' \"$code\" > {shlex.quote(marker + '.tmp')} && "
               + shlex.join(["mv", "--", marker + ".tmp", marker]))
-    pid = remote.shell(f"setsid nohup bash -c {shlex.quote(script)} > /workspace/{name}.log 2>&1 < /dev/null &\n"
+    # ログは最後の受け取りで作業機へ届くように/workspace/azの下に置く。
+    log = f"/workspace/az/{OUT_ROOT}/{name}.job.log"
+    pid = remote.shell(f"mkdir -p /workspace/az/{OUT_ROOT} && "
+                       f"setsid nohup bash -c {shlex.quote(script)} > {log} 2>&1 < /dev/null &\n"
                        "printf '%s\\n' \"$!\"", 60).strip()
     if re.fullmatch(rb"[1-9][0-9]*", pid) is None:
         raise ValueError(f"{name}: プロセスの番号を取得できません")

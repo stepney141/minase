@@ -27,7 +27,7 @@ import numpy as np
 RECORD = np.dtype([("input", "<u8"), ("key", "<u8"), ("time", "<u8"), ("batch", "<u4"),
                    ("moves", "<u2"), ("reserved", "<u2")])
 INPUT_BYTES = 22_896
-BUDGETS_MIB = (64, 256, 1024, 4096)
+BUDGETS_MIB = (64, 256, 512, 1024, 4096)
 
 
 def entry_bytes(moves: int) -> int:
