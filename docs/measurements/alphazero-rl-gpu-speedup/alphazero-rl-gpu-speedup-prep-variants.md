@@ -1,4 +1,4 @@
-# 学習器の前処理の2つの試作と現行の学習の時間の比較
+# 学習器の前処理における2つの試作と現行方式の学習時間の比較
 
 ## 目的
 
@@ -22,7 +22,7 @@ python3 launch-prep.py --offer 62976710 --label minase-gpu-speedup-prep --hours 
 各学習は、学習器の`train`を、3回目の強化学習の条件（全体のバッチ256、ミクロバッチ64、bf16、コンパイルあり、GPU 4枚）で、学習率0.01、シード20261128、`--samples 51200`（200回の更新）、`--checkpoint-steps 50`で動かした。
 初期の重みは[変更前の実行器の測定](alphazero-rl-gpu-speedup-before.md)の系列`gpu-speedup-before`のサイクル106のチェックポイント、リプレイバッファは同じサイクルの学習の392ファイル（サイクル86〜106、39,042局）であり、[前処理の上限の測定](alphazero-rl-gpu-speedup-trainer-prep.md)と同じである。
 3巡の順序は、1巡目が現行、先読み、利きのGPU計算、2巡目が先読み、利きのGPU計算、現行、3巡目が利きのGPU計算、現行、先読みである。
-学習の時間は、学習器のログの保存の区間ごとの速さから、コンパイルを含む最初の区間を除いた51〜200回目の150回の更新の時間を求めたものであり、[prep_stats.py](alphazero-rl-gpu-speedup-prep-variants/prep_stats.py)で集計して[prep-stats.json](alphazero-rl-gpu-speedup-prep-variants/prep-stats.json)に置いた。
+学習の時間は、50回の更新の区間ごとに学習器がログへ書く速さから、コンパイルを含む最初の区間を除いた51〜200回目の計150回の更新の所要時間を求めたものであり、[prep_stats.py](alphazero-rl-gpu-speedup-prep-variants/prep_stats.py)で集計して[prep-stats.json](alphazero-rl-gpu-speedup-prep-variants/prep-stats.json)に置いた。
 
 ## エンジン
 
@@ -35,7 +35,7 @@ python3 launch-prep.py --offer 62976710 --label minase-gpu-speedup-prep --hours 
 | 先読み | `7a367690` | 1本のスレッドが次の2更新分の盤、教師、および利きの面をCPUで組み立ててピン留めメモリに置き、転送専用のCUDAストリームで送る（変更は約150行） |
 | 利きのGPU計算 | `777d1894` | 利きの64面を、Rust拡張を呼ばずにPyTorchのテンソル演算で学習と同じGPUの上で計算する（新しいモジュール167行。駒の動きの表をRustとは別に持つ） |
 
-作業機のGPU 1枚で20回の更新の学習を行うと、3つの学習器が書き出したネットのSHA-256と更新に使った局面の順序のハッシュはすべて一致した。
+作業機のGPU 1枚で20回の更新を行う学習を3つの学習器で行うと、書き出したネットのSHA-256と、更新に使った局面の順序のハッシュはすべて一致した。
 利きのGPU計算は、固定局面集の288局面、自己対局の4,433局面、および乱数で指し進めた4,000以上の局面で、Rust拡張の出力と全要素が一致することを試験で確かめた。
 
 ## 環境
