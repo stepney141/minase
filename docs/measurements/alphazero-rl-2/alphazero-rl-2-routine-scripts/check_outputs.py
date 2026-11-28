@@ -23,18 +23,28 @@ def usi_path(text):
     return Path(text).resolve()
 
 
+def positive_float(text):
+    value = float(text)
+    if not value > 0 or value == float("inf"):
+        raise argparse.ArgumentTypeError("正の有限数が必要です")
+    return text
+
+
 def parser():
     result = argparse.ArgumentParser(description=__doc__)
     result.add_argument("--net", type=usi_path, required=True)
     result.add_argument("--reference", type=Path, required=True)
     result.add_argument("--out", type=usi_path, required=True)
+    # エンジンは勝率尺度NnCpPerLogitを必須とする。照合する出力は確率と勝率なので値には依存しない。
+    result.add_argument("--nn-cp-per-logit", type=positive_float, required=True)
     return result
 
 
-def usi_lines(net, backend, batch, out, name):
+def usi_lines(net, backend, batch, out, name, cp_per_logit):
     lines = [
         "usi", "setoption name RuleSet value lishogi",
         f"setoption name NnModel value {net}",
+        f"setoption name NnCpPerLogit value {cp_per_logit}",
         f"setoption name NnBackend value {backend}",
         f"setoption name NnBatchSize value {batch}",
     ]
@@ -65,7 +75,7 @@ def check_outputs(args):
             with log_path.open("w", encoding="utf-8") as log:
                 result = subprocess.run(
                     [str(ROOT / "target/release/minase"), "--protocol", "usi", "--search", "mcts"],
-                    input="\n".join(usi_lines(args.net, backend, batch, out, name)) + "\n",
+                    input="\n".join(usi_lines(args.net, backend, batch, out, name, args.nn_cp_per_logit)) + "\n",
                     text=True, stdout=log, cwd=ROOT,
                 )
             if result.returncode != 0:

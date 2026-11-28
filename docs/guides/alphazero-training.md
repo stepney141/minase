@@ -260,7 +260,7 @@ F=$W/docs/measurements/mcts-fixed-opponents/mcts-fixed-opponents-scripts
 C=$A/cycles-rl2-az/cycle-0020
 N=$A/nets/cycles-rl2-az/cycle-0020.onnx
 python3 -I $S/check_outputs.py --net $C/train/model.onnx --reference $C/check/pytorch.json \
-  --out $C/check-workstation
+  --out $C/check-workstation --nn-cp-per-logit 1072.6529541015625
 python3 -I $F/run_match.py alphabeta --harness $W/target/release/minase --mcts-commit $M --net $N \
   --nodes 500 --name alphazero-rl-2-progress-c0020-ab500 --seed <シード> --pairs 400 --concurrency 4
 python3 -I $F/run_match.py hachu --harness $W/target/release/minase --mcts-commit $M --net $N \
