@@ -457,3 +457,4 @@ A型は、王の位置で条件付けず、盤上の全部の駒の駒状態と�
 - 2026年11月27日 [A型のNNUEの後段を16ビットのレーンで計算し、SIMD命令は自動ベクトル化だけで得る](compute-the-layerstack-dense-stage-in-16-bit-lanes-through-autovectorization.md)
 - 2026年11月27日 [駒コードからの駒種、走りの方向、駒状態、および駒価値を、256要素の表で引く](decode-piece-codes-through-256-entry-tables.md)
 - 2026年11月27日 [静止探索に入れない獅子の手は、捕獲の生成の後で除く](keep-filtering-excluded-lion-captures-after-qsearch-generation.md)
+- 2026年11月28日 [AlphaZero型探索の学習器は、入力の組み立てを更新ごとに同期して行い、利きの面はRust拡張で計算し続ける](keep-building-zero-training-inputs-synchronously-with-control-planes-from-the-rust-extension.md)
