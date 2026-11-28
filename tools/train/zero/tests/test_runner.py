@@ -11,6 +11,7 @@ docs/plans/archived/zero-recipe-precedents.mdの局数によるリプレイバ�
 from contextlib import redirect_stdout
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 import hashlib
 import io
 import json
@@ -27,7 +28,7 @@ from unittest.mock import patch
 from minase_zero.__main__ import _parse, main
 from minase_zero import runner as runner_module
 from minase_zero.runner import (
-    Options, Remote, RemotePaths, Runner, append_cycle, can_start, chunk_files, game_counts, parse_balance,
+    Options, Remote, RemotePaths, Runner, Trace, append_cycle, can_start, chunk_files, game_counts, parse_balance,
     publish_network, receive, resignation, seed_registration, send, summaries, replay_buffer,
     load_vast_common, machine_info,
 )
@@ -64,6 +65,7 @@ class FakeRemote:
 
     def __init__(self, root: Path):
         self.root = root
+        self.trace = None
         self.source_files = {FIXTURE, VAST_FIXTURE}
         self.existence_checks = []
         self.uploads = []
@@ -144,24 +146,34 @@ class FakeRemote:
             info["vast_instance"] = self.vast_instance
         return info
 
+    def shell(self, script, timeout):
+        if script != "date +%s.%N":
+            raise AssertionError(f"unexpected script: {script}")
+        return "1700000000.123456789\n"
+
+    def clock(self, stem):
+        return Remote.clock(self, stem)
+
     def status(self, stem):
-        if stem in self.states:
-            state = self.states[stem]
-            if isinstance(state, list):
-                return state.pop(0)
-            return state
-        if self.exists(stem + ".exit"):
-            return int((self.root / (stem + ".exit")).read_text())
-        return "new"
+        with Trace.span(self.trace, "status", stem):
+            if stem in self.states:
+                state = self.states[stem]
+                if isinstance(state, list):
+                    return state.pop(0)
+                return state
+            if self.exists(stem + ".exit"):
+                return int((self.root / (stem + ".exit")).read_text())
+            return "new"
 
     def start(self, stem, body, stdout, stderr):
-        self.starts.append((stem, body, stdout, stderr))
-        write(self.root / stdout, b"process log\n")
-        write(self.root / stderr, b"process log\n")
-        if self.on_start is None:
-            raise AssertionError("test must define the remote job's outputs")
-        code = self.on_start(stem, body)
-        write(self.root / (stem + ".exit"), f"{code}\n".encode())
+        with Trace.span(self.trace, "start", stem):
+            self.starts.append((stem, body, stdout, stderr))
+            write(self.root / stdout, b"process log\n")
+            write(self.root / stderr, b"process log\n")
+            if self.on_start is None:
+                raise AssertionError("test must define the remote job's outputs")
+            code = self.on_start(stem, body)
+            write(self.root / (stem + ".exit"), f"{code}\n".encode())
 
 
 class RunnerCase(unittest.TestCase):
@@ -203,6 +215,7 @@ else:
         write(self.options.minase, executable.encode())
         self.options.minase.chmod(0o755)
         self.runner = Runner(self.options, self.remote)
+        self.addCleanup(self.remote.trace.close)
         write(self.root / "cycles/cycle-0000/model.onnx", b"initial network")
         write(self.root / "cycles/cycle-0000/checkpoint.pt", b"initial checkpoint")
         clock = patch("minase_zero.runner.datetime")
@@ -670,6 +683,7 @@ class ResumeTests(RunnerCase):
         options = replace(self.options, machine="vast", vast_instance=12345, session=None, cycle_cu=None,
                           batch_size=1024)
         runner = Runner(options, self.remote)
+        self.addCleanup(self.remote.trace.close)
         files = ["cycles/cycle-0001/selfplay/chunk-00000.mnsd"]
         prefix = ["uv", "run", "--frozen", "--project", "/workspace/src/tools/train/zero", "torchrun",
                   "--standalone", "--nproc-per-node", "4", "-m", "minase_zero", "train"]
@@ -763,6 +777,7 @@ class ResumeTests(RunnerCase):
         options = replace(self.options, cycles_dir=Path("cycles-branch"), branch_from=2,
                           first_cycle=3, last_cycle=4, cycle1_reference_summary=None)
         runner = Runner(options, self.remote)
+        self.addCleanup(self.remote.trace.close)
         write(self.remote_root / "cycles/cycle-0003/train/checkpoint.pt", b"mainline checkpoint")
         write(self.root / "cycles/cycle-0003/train/checkpoint.pt", b"mainline checkpoint")
         for cycle, initial in ((3, "cycles/cycle-0002/train/checkpoint.pt"),
@@ -1119,6 +1134,56 @@ class RemoteTests(unittest.TestCase):
         with patch("minase_zero.runner.time.sleep"), patch("minase_zero.runner.subprocess.run", side_effect=results):
             self.assertEqual(colab_remote("l4-one").usage(), 12.5)
 
+    def test_remote_call_trace_records_each_retry_and_appends(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "cycles-trace.jsonl"
+            previous = '{"event":"call","cycle":1,"program":"colab","started":10,"ended":11,"returncode":0}\n'
+            path.write_text(previous)
+            remote = colab_remote("local")
+            remote.trace = Trace(path)
+            remote.trace.cycle = 2
+            results = [subprocess.CompletedProcess([], 255, "", "connection lost"),
+                       subprocess.CompletedProcess([], 1, "", "HTTP 429 Too Many Requests"),
+                       subprocess.CompletedProcess([], 0, "Current balance: 12.5 compute units\n", "")]
+            try:
+                with patch("minase_zero.runner.time.sleep"), \
+                        patch("minase_zero.runner.subprocess.run", side_effect=results):
+                    self.assertEqual(remote.usage(), 12.5)
+                contents = path.read_text()
+            finally:
+                remote.trace.close()
+            self.assertTrue(contents.startswith(previous))
+            rows = [json.loads(line) for line in contents[len(previous):].splitlines()]
+            self.assertEqual([(row["event"], row["cycle"], row["program"], row["returncode"]) for row in rows],
+                             [("call", 2, "colab", code) for code in (255, 1, 0)])
+            for row in rows:
+                self.assertLessEqual(row["started"], row["ended"])
+
+    def test_timed_out_call_trace_records_null_returncode(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "cycles-trace.jsonl"
+            remote = colab_remote("local")
+            remote.trace = Trace(path)
+            self.assertFalse(path.exists())
+            try:
+                with patch("minase_zero.runner.subprocess.run", side_effect=subprocess.TimeoutExpired("ssh", 120)), \
+                        self.assertRaisesRegex(RuntimeError, "timed out"):
+                    remote.shell("true", 120)
+                row = json.loads(path.read_text())
+            finally:
+                remote.trace.close()
+            self.assertEqual((row["event"], row["cycle"], row["program"], row["returncode"]),
+                             ("call", None, "ssh", None))
+            self.assertLessEqual(row["started"], row["ended"])
+
+    def test_remote_clock_rejects_malformed_output(self):
+        remote = colab_remote("local")
+        for output in ("", "1700000000\n", "1700000000.12345678\n", " 1700000000.123456789\n",
+                       "1700000000.123456789\n\n"):
+            with self.subTest(output=output), patch.object(remote, "shell", return_value=output), \
+                    self.assertRaises(ValueError):
+                remote.clock("job")
+
     def test_command_failure_and_timeout_are_not_retried(self):
         with patch("minase_zero.runner.time.sleep") as sleep:
             with patch("minase_zero.runner.subprocess.run", return_value=subprocess.CompletedProcess([], 2, "", "invalid command")) as run:
@@ -1180,6 +1245,45 @@ class RemoteTests(unittest.TestCase):
             self.assertIn("setsid nohup bash -c", scripts[0])
             self.assertIn("< /dev/null &", scripts[0])
             self.assertIn("echo $! > job.pid", scripts[0])
+
+    def test_detached_job_records_clock_at_start_and_end_for_success_and_failure(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            environment = root / "env.sh"
+            write(environment, b"# test environment\n")
+            path = root / "cycles-trace.jsonl"
+            remote = colab_remote("local")
+            remote.trace = Trace(path)
+
+            def shell(script, timeout):
+                script = script.replace("source /content/src/tools/train/zero/env.sh",
+                                        "source " + shlex.quote(str(environment)))
+                script = 'setsid() { "$@"; }\n' + script.replace("< /dev/null &\n", "< /dev/null\n")
+                return subprocess.run(["bash", "-c", script], cwd=root, capture_output=True, text=True,
+                                      timeout=5, check=True).stdout
+
+            try:
+                with patch.object(remote, "shell", side_effect=shell):
+                    for code in (0, 7):
+                        with self.subTest(code=code):
+                            stem = f"branch's runs/job-{code}"
+                            body = (f"test -s {shlex.quote(stem + '.clock-start')}\n"
+                                    f"test ! -e {shlex.quote(stem + '.clock-end')}\nexit {code}")
+                            remote.start(stem, body, stem + ".log", stem + ".log")
+                            started = (root / (stem + ".clock-start")).read_text()
+                            ended = (root / (stem + ".clock-end")).read_text()
+                            for output in (started, ended):
+                                self.assertRegex(output, r"\A[0-9]+\.[0-9]{9}\n\Z")
+                            self.assertLessEqual(Decimal(started), Decimal(ended))
+                            self.assertEqual((root / (stem + ".exit")).read_text(), f"{code}\n")
+                            self.assertEqual(remote.status(stem), code)
+                rows = [json.loads(line) for line in path.read_text().splitlines()]
+            finally:
+                remote.trace.close()
+            self.assertEqual([(row["event"], row["kind"], row["label"], row["ok"]) for row in rows], [
+                ("span", kind, f"branch's runs/job-{code}", True)
+                for code in (0, 7) for kind in ("start", "status")
+            ])
 
 
 class MachineTests(unittest.TestCase):
@@ -1758,6 +1862,33 @@ if engine:
         self.assertEqual(len(self.remote.balances), 4)
         self.assertEqual(self.remote.starts, [])
         self.assertFalse((self.remote_root / "commands.jsonl").exists())
+        self.assertFalse((self.root / "cycles.jsonl").exists())
+
+    def test_complete_cycle_records_spans_and_one_clock_per_monitored_job(self):
+        self.remote.states["cycles/cycle-0001/selfplay"] = ["new", "running", 0]
+        with patch("minase_zero.runner.time.sleep") as sleep:
+            self.runner.run()
+        sleep.assert_called_once_with(60)
+        self.assertEqual(json.loads((self.root / "cycles.jsonl").read_text())["cycle"], 1)
+        rows = [json.loads(line) for line in (self.root / "cycles-trace.jsonl").read_text().splitlines()]
+        spans = [row for row in rows if row["event"] == "span"]
+        self.assertTrue({"receive", "send", "status", "start", "sleep", "local"} <= {row["kind"] for row in spans})
+        self.assertTrue(all(row["ok"] is True for row in spans))
+        clocks = [row for row in rows if row["event"] == "clock"]
+        self.assertEqual([row["stem"] for row in clocks], [
+            "cycles/cycle-0001/selfplay", "cycles/cycle-0001/train", "cycles/cycle-0001/check",
+        ])
+        for row in clocks:
+            self.assertEqual(row["remote"], 1700000000.123456789)
+        for row in rows:
+            self.assertEqual(row["cycle"], 1)
+            self.assertLessEqual(row["started"], row["ended"])
+
+    def test_trace_write_error_stops_cycle_before_launching_a_job(self):
+        (self.root / "cycles-trace.jsonl").mkdir()
+        with self.assertRaises(IsADirectoryError):
+            self.runner.run()
+        self.assertEqual(self.remote.starts, [])
         self.assertFalse((self.root / "cycles.jsonl").exists())
 
     def test_two_cycles_record_provenance_checks_cost_and_immutable_networks(self):

@@ -91,6 +91,13 @@ checkpoint.ptは借りた機械で一時の名前へ複写し、その版の検�
 工程のstarted.jsonとfinished.jsonは作業機での初回の監視開始と受信完了を保存するので、再開を挟んだ経過秒数には停止中の時間も含む。
 借りた機械の照合自体の秒数は別に記録する。
 
+借りた機械では、本体の開始時刻と終了時刻を<stem>.clock-startと<stem>.clock-endに小数点以下9桁のUNIX秒で書く。
+作業機では<cycles_dir>-trace.jsonlに、遠隔コマンドの試行ごとのcall行、処理区間のspan行、時計の照会のclock行を追記する。
+span行のkindはreceive、send、status、start、query、sleep、localのいずれかとする。
+各行の開始時刻と終了時刻は、作業機の時計によるUNIX秒で記録する。
+各行にサイクル番号を記録し、サイクル開始前はnullとする。
+時計の照会は、各プロセスの監視ループに入る直前に1回行う。
+
 PIDが残っていて終了コードがなく、プロセスもいなければ異常終了として止める。
 接続の終了コード255とHTTP 429だけは30秒間隔で最大5回再試行する。
 次のサイクルは、現在の時刻にcycle-minutesを足した時刻がdeadline以前の場合に始める。
@@ -101,6 +108,8 @@ colabの区間はsessionと残高の欄を持ち、vastの区間はvast_instance
 """
 
 import argparse
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from functools import cached_property
@@ -118,6 +127,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from typing import BinaryIO
 
 from . import rl
 
@@ -462,11 +472,47 @@ def machine_info(cgroup: str) -> dict:
             "cpu": models[0], "nproc": count, "cpus_available": available}
 
 
+class Trace:
+    """作業機で計測した時刻を、確定済みの記録を残して追記する。"""
+
+    def __init__(self, path: Path):
+        self.path = path
+        self.cycle: int | None = None
+        self._file: BinaryIO | None = None
+
+    def write(self, event: str, **fields) -> None:
+        if self._file is None:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            self._file = self.path.open("ab")
+        self._file.write(_json_bytes({"event": event, "cycle": self.cycle, **fields}))
+        self._file.flush()
+
+    def close(self) -> None:
+        if self._file is not None:
+            self._file.close()
+            self._file = None
+
+    @staticmethod
+    @contextmanager
+    def span(trace: "Trace | None", kind: str, label: str) -> Iterator[None]:
+        if trace is None:
+            yield
+            return
+        started = time.time()
+        ok = False
+        try:
+            yield
+            ok = True
+        finally:
+            trace.write("span", kind=kind, label=label, started=started, ended=time.time(), ok=ok)
+
+
 class Remote:
     """ssh、rsync、残高の照会を逐次実行し、接続障害だけを有限回再試行する。"""
 
     def __init__(self, session: str | None):
         self.session = session
+        self.trace: Trace | None = None
 
     def connect(self, kind: str, vast_instance: int | None) -> None:
         """実行器の起動時に接続先を決め、以後のSSHとrsyncで共有する。"""
@@ -489,10 +535,15 @@ class Remote:
 
     def _call(self, argv: list[str], timeout: float, input_text: str | None = None) -> str:
         for attempt in range(6):
+            started = time.time()
             try:
                 result = subprocess.run(argv, input=input_text, capture_output=True, text=True, encoding="utf-8", timeout=timeout)
             except subprocess.TimeoutExpired as error:
+                if self.trace is not None:
+                    self.trace.write("call", program=argv[0], started=started, ended=time.time(), returncode=None)
                 raise RuntimeError(f"{argv[0]} timed out after {timeout} seconds") from error
+            if self.trace is not None:
+                self.trace.write("call", program=argv[0], started=started, ended=time.time(), returncode=result.returncode)
             if result.returncode == 0:
                 return result.stdout
             detail = result.stderr + result.stdout
@@ -509,18 +560,34 @@ class Remote:
         command = shlex.join(["bash", "-c", f"set -e\ncd {self.paths.work}\n" + script])
         return self._call([*self.ssh, f"root@{self.host}", command], timeout, input_text)
 
+    def clock(self, stem: str) -> float:
+        started = time.time()
+        output = self.shell("date +%s.%N", 120)
+        ended = time.time()
+        value = output.removesuffix("\n")
+        if re.fullmatch(r"[0-9]+\.[0-9]{9}", value) is None:
+            raise ValueError(f"invalid remote clock for {stem}: {output!r}")
+        remote = float(value)
+        if self.trace is not None:
+            self.trace.write("clock", started=started, remote=remote, ended=ended, stem=stem)
+        return remote
+
     def exists(self, relative: str) -> bool:
-        return self.shell(f"if test -f {shlex.quote(relative)}; then echo yes; else echo no; fi", 120).strip() == "yes"
+        with Trace.span(self.trace, "query", relative):
+            return self.shell(f"if test -f {shlex.quote(relative)}; then echo yes; else echo no; fi", 120).strip() == "yes"
 
     def missing(self, files: list[str]) -> list[str]:
-        script = ("import json,pathlib,sys; print(json.dumps([name for name in json.load(sys.stdin)"
-                  " if not pathlib.Path(name).is_file()]))")
-        return json.loads(self.shell(shlex.join(["python3", "-c", script]), 120, json.dumps(files)))
+        paths = json.dumps(files)
+        with Trace.span(self.trace, "query", str(len(files))):
+            script = ("import json,pathlib,sys; print(json.dumps([name for name in json.load(sys.stdin)"
+                      " if not pathlib.Path(name).is_file()]))")
+            return json.loads(self.shell(shlex.join(["python3", "-c", script]), 120, paths))
 
     def files(self, relative: str) -> list[str]:
-        script = ("import json,pathlib; p=pathlib.Path(" + repr(relative) + "); "
-                  "print(json.dumps(sorted(x.name for x in p.iterdir() if x.is_file()) if p.exists() else []))")
-        return json.loads(self.shell(shlex.join(["python3", "-c", script]), 120))
+        with Trace.span(self.trace, "query", relative):
+            script = ("import json,pathlib; p=pathlib.Path(" + repr(relative) + "); "
+                      "print(json.dumps(sorted(x.name for x in p.iterdir() if x.is_file()) if p.exists() else []))")
+            return json.loads(self.shell(shlex.join(["python3", "-c", script]), 120))
 
     def sha256(self, relative: str) -> str:
         digest = self.shell(shlex.join(["sha256sum", "--", relative]), 120).split()[0]
@@ -572,13 +639,14 @@ class Remote:
         return parse_balance(self._call(["colab", "usage"], 120))
 
     def machine(self) -> dict:
-        script = (inspect.getsource(machine_info)
-                  + "\nimport json\nprint(json.dumps(machine_info('/sys/fs/cgroup')))\n")
-        info = json.loads(self.shell(shlex.join(["python3", "-c", script]), 120))
-        info["kind"] = self.kind
-        if self.kind == "vast":
-            info["vast_instance"] = self.vast_instance
-        return info
+        with Trace.span(self.trace, "query", "machine"):
+            script = (inspect.getsource(machine_info)
+                      + "\nimport json\nprint(json.dumps(machine_info('/sys/fs/cgroup')))\n")
+            info = json.loads(self.shell(shlex.join(["python3", "-c", script]), 120))
+            info["kind"] = self.kind
+            if self.kind == "vast":
+                info["vast_instance"] = self.vast_instance
+            return info
 
     @staticmethod
     def _status_script(stem: str) -> str:
@@ -597,70 +665,78 @@ else echo new
 fi"""
 
     def status(self, stem: str) -> str | int:
-        state = self.shell(self._status_script(stem), 120).strip()
-        if state in ("new", "running"):
-            return state
-        if re.fullmatch(r"[0-9]+", state) is None or int(state) > 255:
-            raise ValueError(f"invalid process status for {stem}: {state!r}")
-        return int(state)
+        with Trace.span(self.trace, "status", stem):
+            state = self.shell(self._status_script(stem), 120).strip()
+            if state in ("new", "running"):
+                return state
+            if re.fullmatch(r"[0-9]+", state) is None or int(state) > 255:
+                raise ValueError(f"invalid process status for {stem}: {state!r}")
+            return int(state)
 
     def start(self, stem: str, body: str, stdout: str, stderr: str) -> None:
-        # 再試行でもPIDと終了コードを確かめ、受信だけが失敗した起動を繰り返さない。
-        code = shlex.quote(stem + ".exit")
-        temporary = shlex.quote(stem + ".exit.tmp")
-        job = ("(\nset -euo pipefail\nsource " + self.paths.source + "/env.sh\n"
-               f"export XDG_CACHE_HOME={self.paths.cache} PYTHONPATH={self.paths.source}\n{body}\n)\n"
-               f"result=$?\nprintf '%s\\n' \"$result\" > {temporary}\nmv -- {temporary} {code}\n")
-        redirect = (f"> {shlex.quote(stdout)} 2>&1" if stdout == stderr else
-                    f"> {shlex.quote(stdout)} 2> {shlex.quote(stderr)}")
-        script = (f"mkdir -p -- {shlex.quote(str(Path(stem).parent))}\n"
-                  f"state=$(\n{self._status_script(stem)}\n) || exit 1\n"
-                  'if [[ "$state" == new ]]; then\n'
-                  f"setsid nohup bash -c {shlex.quote(job)} {redirect} < /dev/null &\n"
-                  f"echo $! > {shlex.quote(stem + '.pid')}\nfi")
-        self.shell(script, 120)
+        with Trace.span(self.trace, "start", stem):
+            # 再試行でもPIDと終了コードを確かめ、受信だけが失敗した起動を繰り返さない。
+            code = shlex.quote(stem + ".exit")
+            temporary = shlex.quote(stem + ".exit.tmp")
+            clock_start = shlex.quote(stem + ".clock-start")
+            clock_end = shlex.quote(stem + ".clock-end")
+            job = (f"date +%s.%N > {clock_start} || exit\n"
+                   "(\nset -euo pipefail\nsource " + self.paths.source + "/env.sh\n"
+                   f"export XDG_CACHE_HOME={self.paths.cache} PYTHONPATH={self.paths.source}\n{body}\n)\n"
+                   f"result=$?\ndate +%s.%N > {clock_end} || exit\n"
+                   f"printf '%s\\n' \"$result\" > {temporary}\nmv -- {temporary} {code}\n")
+            redirect = (f"> {shlex.quote(stdout)} 2>&1" if stdout == stderr else
+                        f"> {shlex.quote(stdout)} 2> {shlex.quote(stderr)}")
+            script = (f"mkdir -p -- {shlex.quote(str(Path(stem).parent))}\n"
+                      f"state=$(\n{self._status_script(stem)}\n) || exit 1\n"
+                      'if [[ "$state" == new ]]; then\n'
+                      f"setsid nohup bash -c {shlex.quote(job)} {redirect} < /dev/null &\n"
+                      f"echo $! > {shlex.quote(stem + '.pid')}\nfi")
+            self.shell(script, 120)
 
 
 def receive(remote: Remote, root: Path, relative: str, replace: bool) -> bool:
     """検査和の一致した一時ファイルだけを確定する。既存の異なる内容は保持する。"""
-    path = root / relative
-    source = str(Path(relative).with_name(f".{path.name}.snapshot")) if replace else relative
-    try:
-        if replace:
-            remote.copy(relative, source)
-        expected = remote.sha256(source)
-        if path.exists():
-            if sha256(path) == expected:
-                return False
-            if not replace:
-                raise ValueError(f"immutable file differs: {relative}")
-        timeout = 120 + remote.size(source) / 1_000_000
-        path.parent.mkdir(parents=True, exist_ok=True)
-        temporary = path.with_name(f".{path.name}.tmp")
+    with Trace.span(remote.trace, "receive", relative):
+        path = root / relative
+        source = str(Path(relative).with_name(f".{path.name}.snapshot")) if replace else relative
         try:
-            remote.download(source, temporary, timeout)
-            if sha256(temporary) != expected:
-                raise ValueError(f"checksum mismatch: {relative}")
-            _sync_replace(temporary, path)
+            if replace:
+                remote.copy(relative, source)
+            expected = remote.sha256(source)
+            if path.exists():
+                if sha256(path) == expected:
+                    return False
+                if not replace:
+                    raise ValueError(f"immutable file differs: {relative}")
+            timeout = 120 + remote.size(source) / 1_000_000
+            path.parent.mkdir(parents=True, exist_ok=True)
+            temporary = path.with_name(f".{path.name}.tmp")
+            try:
+                remote.download(source, temporary, timeout)
+                if sha256(temporary) != expected:
+                    raise ValueError(f"checksum mismatch: {relative}")
+                _sync_replace(temporary, path)
+            finally:
+                temporary.unlink(missing_ok=True)
+            return True
         finally:
-            temporary.unlink(missing_ok=True)
-        return True
-    finally:
-        if replace:
-            remote.remove(source)
+            if replace:
+                remote.remove(source)
 
 
 def send(remote: Remote, root: Path, files: list[str]) -> None:
     """不足するファイルだけを一括送信し、既存分も含めて全件の検査和を照合する。"""
-    expected = {name: sha256(root / name) for name in files}
-    missing = remote.missing(files)
-    timeout = 120 + sum((root / name).stat().st_size for name in missing) / 1_000_000
-    if missing:
-        remote.upload(root, missing, timeout)
-    actual = remote.sha256_many(files, timeout)
-    for name in files:
-        if actual[name] != expected[name]:
-            raise ValueError(f"checksum mismatch: {name}")
+    with Trace.span(remote.trace, "send", str(len(files))):
+        expected = {name: sha256(root / name) for name in files}
+        missing = remote.missing(files)
+        timeout = 120 + sum((root / name).stat().st_size for name in missing) / 1_000_000
+        if missing:
+            remote.upload(root, missing, timeout)
+        actual = remote.sha256_many(files, timeout)
+        for name in files:
+            if actual[name] != expected[name]:
+                raise ValueError(f"checksum mismatch: {name}")
 
 
 def chunk_files(names: list[str]) -> list[str]:
@@ -704,6 +780,7 @@ class Runner:
         self.options = options
         self.root = options.root
         self.remote = remote
+        remote.trace = Trace(self.root / f"{options.cycles_dir}-trace.jsonl")
         remote.connect(options.machine, options.vast_instance)
         self.paths = remote.paths
 
@@ -729,6 +806,7 @@ class Runner:
         return read_json(path)["elapsed_seconds"]
 
     def _monitor(self, cycle: int, stem: str, progress) -> int:
+        self.remote.clock(stem)
         while True:
             state = self.remote.status(stem)
             count = progress()
@@ -737,7 +815,8 @@ class Runner:
                 return state
             if state != "running":
                 raise RuntimeError(f"job was not started: {stem}")
-            time.sleep(self.options.poll_seconds)
+            with Trace.span(self.remote.trace, "sleep", stem):
+                time.sleep(self.options.poll_seconds)
 
     def _pull_chunks(self, out: str) -> int:
         names = self.remote.files(out)
@@ -792,7 +871,9 @@ class Runner:
         self._begin(out)
         summary = read_json(local_summary)
         config = read_json(config_path)
-        expected = {"network_sha256": sha256(self.root / network),
+        with Trace.span(self.remote.trace, "local", "network-sha256"):
+            network_digest = sha256(self.root / network)
+        expected = {"network_sha256": network_digest,
                     "nn_backend": "tensorrt", "seed": seed, "games": games, "chunk_games": chunk_games,
                     "simulations": self.options.simulations, "resign_threshold": resign_threshold,
                     "start_position": self.options.start_position}
@@ -882,13 +963,15 @@ class Runner:
                 summary = read_json(staging / out / "summary.json")
                 for relative in (checkpoint, out + "/model.onnx", out + ".log"):
                     receive(self.remote, self.root, relative, relative == checkpoint)
-                if summary["cycle"] != cycle or summary["network_sha256"] != sha256(self.root / out / "model.onnx"):
-                    raise ValueError(f"training summary does not match cycle or network: {out}")
+                with Trace.span(self.remote.trace, "local", "training-network-sha256"):
+                    if summary["cycle"] != cycle or summary["network_sha256"] != sha256(self.root / out / "model.onnx"):
+                        raise ValueError(f"training summary does not match cycle or network: {out}")
                 _write(local_summary, (staging / out / "summary.json").read_bytes())
         self._begin(out)
         summary = read_json(local_summary)
-        if summary["cycle"] != cycle or summary["network_sha256"] != sha256(self.root / out / "model.onnx"):
-            raise ValueError(f"training summary does not match cycle or network: {out}")
+        with Trace.span(self.remote.trace, "local", "training-network-sha256"):
+            if summary["cycle"] != cycle or summary["network_sha256"] != sha256(self.root / out / "model.onnx"):
+                raise ValueError(f"training summary does not match cycle or network: {out}")
         if summary["lr"] != self.options.lr:
             raise ValueError(
                 f"training summary learning rate {summary['lr']} does not match --lr {self.options.lr}: {out}"
@@ -972,6 +1055,15 @@ class Runner:
         return {"results": results, "elapsed_seconds": elapsed}, self._finish(out)
 
     def run(self) -> None:
+        trace = self.remote.trace
+        assert trace is not None
+        trace.cycle = None
+        try:
+            self._run(trace)
+        finally:
+            trace.close()
+
+    def _run(self, trace: Trace) -> None:
         options = self.options
         try:
             result = subprocess.run([str(options.minase.resolve()), "data", "teacher-stats", "--help"],
@@ -993,6 +1085,7 @@ class Runner:
             raise ValueError(f"{cycles_log}: duplicate cycles")
         start_balance = None
         for cycle in range(options.first_cycle, options.last_cycle + 1):
+            trace.cycle = cycle
             if cycle in numbers:
                 if not (self.root / options.network_path(cycle)).is_file():
                     raise ValueError(f"recorded cycle has no immutable network: {cycle}")
@@ -1038,14 +1131,16 @@ class Runner:
             replay_buffer_cycles, files, current_files = replay_buffer(options, cycle, options.replay_buffer_games)
             train_summary, training_seconds = self.training(cycle, files, current_files)
             checks, checking_seconds = self.checking(cycle)
-            result = subprocess.run([str(options.minase.resolve()), "data", "teacher-stats", *current_files], cwd=self.root,
-                                    capture_output=True, text=True)
-            if result.returncode != 0:
-                raise RuntimeError(f"minase data teacher-stats exited {result.returncode}: {result.stderr}")
-            stats = json.loads(result.stdout)
-            if not isinstance(stats, dict):
-                raise ValueError("minase data teacher-stats must output a JSON object")
-            network_digest = publish_network(options, cycle)
+            with Trace.span(trace, "local", "teacher-stats"):
+                result = subprocess.run([str(options.minase.resolve()), "data", "teacher-stats", *current_files], cwd=self.root,
+                                        capture_output=True, text=True)
+                if result.returncode != 0:
+                    raise RuntimeError(f"minase data teacher-stats exited {result.returncode}: {result.stderr}")
+                stats = json.loads(result.stdout)
+                if not isinstance(stats, dict):
+                    raise ValueError("minase data teacher-stats must output a JSON object")
+            with Trace.span(trace, "local", "publish-network"):
+                network_digest = publish_network(options, cycle)
             if options.machine == "colab":
                 end_balance = self.remote.usage()
             ended = datetime.now(UTC)
@@ -1072,8 +1167,10 @@ class Runner:
                                           "checking": checking_seconds}, "machine": machine, "interval": interval}
             _json_bytes(record)
             # 各台帳は全体を改名する。2つの台帳の間で中断した場合は二重登録の検査で止める。
-            append_cycle(sessions_log, interval)
-            append_cycle(cycles_log, record)
+            with Trace.span(trace, "local", "append-sessions"):
+                append_cycle(sessions_log, interval)
+            with Trace.span(trace, "local", "append-cycles"):
+                append_cycle(cycles_log, record)
             if options.machine == "colab":
                 self.log(cycle, f"complete balance={end_balance}")
                 start_balance = end_balance
