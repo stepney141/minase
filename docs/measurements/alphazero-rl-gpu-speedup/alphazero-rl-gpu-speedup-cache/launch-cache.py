@@ -73,7 +73,8 @@ def run_job(remote, name, command, limit, check_deadline):
               + shlex.join(["mv", "--", marker + ".tmp", marker]))
     # ログは最後の受け取りで作業機へ届くように/workspace/azの下に置く。
     log = f"/workspace/az/{OUT_ROOT}/{name}.job.log"
-    pid = remote.shell(f"mkdir -p /workspace/az/{OUT_ROOT} && "
+    # mkdirを&&でつなぐと、背景化した並びの子シェルがSSHの標準出力を開いたまま残るので、行を分ける。
+    pid = remote.shell(f"mkdir -p /workspace/az/{OUT_ROOT}\n"
                        f"setsid nohup bash -c {shlex.quote(script)} > {log} 2>&1 < /dev/null &\n"
                        "printf '%s\\n' \"$!\"", 60).strip()
     if re.fullmatch(rb"[1-9][0-9]*", pid) is None:
