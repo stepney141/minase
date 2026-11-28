@@ -182,9 +182,9 @@ fn cli_subcommands_require_scales_and_rules_and_reject_invalid_scales() {
 fn validation_plateau_keeps_first_trained_checkpoint_across_resume() {
     let fixture = Fixture::new();
     let mut args = fixture.args("plateau", 2);
-    // f32の重みが変化しない学習率で、すべての検証時点を同率にする。
-    args.training.lr_ft = 1e-100;
-    args.training.lr_head = 1e-100;
+    // 最小倍率0.027でも単精度で正の微小な学習率を使い、検証損失を同率にする。
+    args.training.lr_ft = 1e-30;
+    args.training.lr_head = 1e-30;
     args.validation_patience = Some(2.try_into().unwrap());
     let first = run(args.clone()).unwrap();
     assert_eq!(first.selected_superbatch, Some(1));
