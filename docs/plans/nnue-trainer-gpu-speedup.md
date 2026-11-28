@@ -16,8 +16,9 @@ Simpleでは、GPUの計算が1更新（作業機、すなわち開発者の手�
 
 進行中。
 本設計書は2026年11月28日に起案され、同日に着手した。
-完了したフェーズはまだない。
-次の一手は、フェーズ1で`bench-step`にチェックポイントを読む引数を足し、変更前の版で基準を測ることである。
+フェーズ1からフェーズ3を終えた。[基準の測定](../measurements/nnue-trainer-gpu-speedup/nnue-trainer-gpu-speedup-baseline.md)、[速度の測定](../measurements/nnue-trainer-gpu-speedup/nnue-trainer-gpu-speedup-speed.md)、および2つの一致の確認（[並列の供給](../measurements/nnue-trainer-gpu-speedup/nnue-trainer-gpu-speedup-supply-equality.md)、[行の省略](../measurements/nnue-trainer-gpu-speedup/nnue-trainer-gpu-speedup-row-skip-equality.md)）がある。
+フェーズ4では、`simple_sparse_reduce`を現れた行ごとに起動する変種を、速さの差が版の揺れを超えなかったので採らなかった。
+次の一手は、フェーズ4の残りの変種（`simple_virtual_reduce`、2つの構造の`head_partials`、`ls_adamw`の単精度化、`simple_sparse_reduce`の単精度の累積）を1つずつ測ることである。
 
 ## 目的
 

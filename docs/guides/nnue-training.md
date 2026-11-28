@@ -374,7 +374,7 @@ systemd-run --user --unit=<サービス名> --setenv=PATH="$PATH" -p WorkingDire
 - `--buckets <B>`: 次の3つの合計が使える実メモリに収まるように選ぶ。
   - 学習プロセスの固定のメモリ（ネット、最適化器、GPUのドライバなど）。
   - bucket1つ分（局面1つにつき一時表現の138バイトと順列の8バイト）。
-  - 先行して組み立てるバッチ（`--threads × --batch`局面）。
+  - 先行して組み立てるバッチ（最大で`2 × --threads`個）。`--batch 16384`のバッチ1個につき約32 MBを見込む（[測定記録](../measurements/nnue-trainer-gpu-speedup/nnue-trainer-gpu-speedup-speed.md)）。
 - `--bucket-positions <上限>`: `N/B + 6√(N/B)`以上を指定する（超える確率は約10⁻⁹）。超えると学習器が局面数を示して止まるので、値を増やしてやり直す。
 - `--scratch-dir`: 訓練局面1つにつき約300バイトの空きを用意する。一時ファイルは測定機の空き容量の4分の1までとする（2026年10月17日の利用者の決定）。
 - 1エポックの読み書きは一時表現の総量の約3倍である。時間への影響は[B=16の測定記録](../measurements/out-of-core-shuffle/out-of-core-shuffle-time-memory.md)にある。
