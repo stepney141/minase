@@ -8,7 +8,9 @@
 ずれは「借りた機械の時刻 −（照会の前後の作業機の時刻の平均）」とする。
 切れ目の各時刻を、受信と照合（receive）、送信と照合（send）、終了の検知の遅れ（detect）、その他（other）の順の優先で1つに数える。
 終了の検知の遅れは、プロセスの終了から、その終了を返したstatus区間の終わりまでとする。
-返したstatus区間は、同じstemのstatus区間のうち、借りた機械の時刻に直した中点がプロセスの終了以後である最初のものとする。
+status行が返した状態の欄resultを持つ版（借りた機械の側で待ち合わせる実行器）では、終了コードを返した最初のstatus区間を使う。
+resultを持たない版（照会の後に作業機で待つ実行器）では、同じstemのstatus区間のうち、
+借りた機械の時刻に直した中点がプロセスの終了以後である最初のものを使う。照会は1秒未満で終わるので、中点の誤差は小さい。
 
 使い方:
 python3 gaps.py --trace <root>/<cycles-dir>-trace.jsonl --clocks <salvage>/<インスタンス>/az \
@@ -106,10 +108,12 @@ def main() -> None:
             if high < low:
                 raise ValueError(f"cycle {cycle} {name}: next process started before the previous one ended")
             status = sorted(
-                ((row["started"] + offset, row["ended"] + offset) for row in remote_rows("status", cycle)
-                 if row["label"] == stems[name]),
+                ((row["started"] + offset, row["ended"] + offset, row.get("result", "absent"))
+                 for row in remote_rows("status", cycle) if row["label"] == stems[name]),
                 key=lambda interval: interval[0])
-            detected = next((end for start, end in status if (start + end) / 2 >= low), None)
+            detected = next((end for start, end, result in status
+                             if (isinstance(result, int) if result != "absent" else (start + end) / 2 >= low)),
+                            None)
             if detected is None:
                 raise ValueError(f"cycle {cycle} {name}: no status call observed the end of the process")
             covered: list[tuple[float, float]] = []
