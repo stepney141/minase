@@ -150,13 +150,27 @@ extern "C" __global__ void simple_sparse_reduce(
         __syncthreads();
     }
 }
-// A virtual row receives the gradients of every king bucket, in bucket order.
+// Sum written gradients in ascending king-bucket order in f64. An empty
+// segment range marks an unwritten real row, whose +0.0 can be omitted.
 extern "C" __global__ void simple_virtual_reduce(
-    float* gradients, unsigned H, unsigned R, unsigned K, unsigned* nonfinite) {
-    unsigned row = blockIdx.x;
-    for (unsigned j = threadIdx.x; j < H; j += 128) {
+    const unsigned* starts, float* gradients,
+    unsigned H, unsigned R, unsigned K, unsigned* nonfinite) {
+    unsigned row = blockIdx.x, t = threadIdx.x;
+    unsigned r = row + t * K;
+    // One lane per king bucket; all 72 buckets fit in the four masks.
+    __shared__ unsigned bucket_masks[4];
+    unsigned mask = __ballot_sync(~0u, r < R && starts[r] != starts[r + 1]);
+    if (t % 32 == 0) bucket_masks[t / 32] = mask;
+    __syncthreads();
+    for (unsigned j = t; j < H; j += 128) {
         double sum = 0;
-        for (unsigned r = row; r < R; r += K) sum += (double)gradients[r * H + j];
+        #pragma unroll
+        for (unsigned group = 0; group < 4; ++group) {
+            for (unsigned bits = bucket_masks[group]; bits; bits &= bits - 1) {
+                unsigned real = row + (32 * group + __ffs(bits) - 1) * K;
+                sum += (double)gradients[real * H + j];
+            }
+        }
         float value = (float)sum;
         if (!isfinite(value)) atomicOr(nonfinite, 1u);
         gradients[R * H + row * H + j] = value;

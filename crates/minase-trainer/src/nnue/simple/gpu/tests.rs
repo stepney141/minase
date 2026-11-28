@@ -594,6 +594,64 @@ fn gpu_head_tiles_preserve_f64_sums_and_partial_boundaries() {
     }
 }
 
+#[test]
+#[ignore = "requires a CUDA GPU and NVRTC"]
+fn gpu_virtual_reduce_skips_unwritten_rows_and_preserves_bucket_order() {
+    use cudarc::driver::PushKernelArg;
+
+    let device = Device::new(0).unwrap();
+    let kernels = Kernels::new(&device).unwrap();
+    let stream = &device.compute;
+    let (h, k, buckets) = (130, 2, 72);
+    let rows = buckets * k;
+    let big = (1_u64 << 60) as f32;
+    let mid = (1_u32 << 24) as f32;
+    let residual = |j: usize| (j + 1) as f32 / 256.0;
+    // Poison unwritten real rows and both output rows. The second virtual row
+    // has no inputs, but still must be overwritten with positive zeros.
+    let mut values = vec![f32::NAN; (rows + k) * h];
+    let mut starts = vec![0_u32; rows + 1];
+    for (bucket, term) in [(0, big), (31, 1.0), (32, -big), (63, mid), (71, -mid)] {
+        let row = bucket * k;
+        values[row * h..(row + 1) * h].fill(term);
+        starts[row + 1] = 1;
+    }
+    let row = 64 * k;
+    for (j, value) in values[row * h..(row + 1) * h].iter_mut().enumerate() {
+        *value = residual(j);
+    }
+    starts[row + 1] = 1;
+    for row in 0..rows {
+        starts[row + 1] += starts[row];
+    }
+
+    let starts = stream.clone_htod(&starts).unwrap();
+    let mut gradients = stream.clone_htod(&values).unwrap();
+    let mut status = stream.alloc_zeros::<u32>(1).unwrap();
+    let (width, real_rows, virtual_rows) = (h as u32, rows as u32, k as u32);
+    let mut args = stream.launch_builder(&kernels.virtual_reduce);
+    args.arg(&starts)
+        .arg(&mut gradients)
+        .arg(&width)
+        .arg(&real_rows)
+        .arg(&virtual_rows)
+        .arg(&mut status);
+    // SAFETY: the starts cover all real rows and the gradients have (rows+k)*h
+    // values. Each 128-thread block owns one virtual row and masks padded lanes.
+    unsafe {
+        args.launch(grid(k, 1).unwrap()).unwrap();
+    }
+    check_status(&device, &status).unwrap();
+    let actual = stream.clone_dtoh(&gradients).unwrap();
+    let (nonempty, empty) = actual[rows * h..].split_at(h);
+    for (j, (&sum, &zero)) in nonempty.iter().zip(empty).enumerate() {
+        // The first 1 is lost after adding 2^60. The residual is retained
+        // after adding 2^24 in f64 but would be lost in f32.
+        assert_eq!(sum.to_bits(), residual(j).to_bits(), "column {j}");
+        assert_eq!(zero.to_bits(), 0, "empty virtual row, column {j}");
+    }
+}
+
 // Changing both anchor buckets, with the piece and mirror orientation fixed,
 // changes the real rows without changing the shared virtual rows.
 fn shifted_anchor_batch(rank: u8, n: usize) -> BatchSlot {

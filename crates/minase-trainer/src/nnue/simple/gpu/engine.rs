@@ -361,13 +361,15 @@ impl BackwardBuffers {
         }
         self.written_segments = input.first_segments;
         let mut args = device.compute.launch_builder(&k.virtual_reduce);
-        args.arg(&mut self.gradients)
+        args.arg(&input.first_segment_starts)
+            .arg(&mut self.gradients)
             .arg(&h)
             .arg(&rows)
             .arg(&base)
             .arg(&mut f.nonfinite);
-        // SAFETY: real gradients are initialized on the same stream, and each
-        // virtual row is written by one block in its disjoint parameter region.
+        // SAFETY: the input has rows + 1 segment starts; its 72 buckets fit in
+        // the 128-thread block. On compute, sparse_reduce wrote every nonempty
+        // real row. Each block writes h elements in its disjoint virtual row.
         unsafe {
             args.launch(grid(SPEC.piece_inputs(), 1)?)?;
         }
