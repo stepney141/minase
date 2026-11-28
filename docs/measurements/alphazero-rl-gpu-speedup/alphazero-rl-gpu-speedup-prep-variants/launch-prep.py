@@ -81,7 +81,7 @@ def arguments(argv):
 def train_command(options, name, commit, out, threads):
     source = "/workspace/src" if name == options.baseline[0] else f"/workspace/src-{name}"
     latest = options.files[-options.latest_count:]
-    return ("cd /workspace/az && source /workspace/src/tools/train/zero/env.sh && "
+    return (f"cd /workspace/az && mkdir -p {OUT_ROOT} && source /workspace/src/tools/train/zero/env.sh && "
             f"export XDG_CACHE_HOME=/workspace/cache PYTHONPATH={source}/tools/train/zero && "
             + shlex.join(["uv", "run", "--frozen", "--project", "/workspace/src/tools/train/zero",
                           "torchrun", "--standalone", "--nproc-per-node", "4", "-m", "minase_zero", "train",
@@ -153,7 +153,7 @@ def main(argv=None):
                 run = f"{name}-r{index + 1}"
                 out = f"{OUT_ROOT}/{run}"
                 code = cache_launch.run_job(remote, f"prep-{run}",
-                                            f"mkdir -p {OUT_ROOT} && " + train_command(options, name, commit, out, threads),
+                                            train_command(options, name, commit, out, threads),
                                             1800, check_deadline)
                 journal.write("prep_measurement_run", run=run, commit=commit, exit_code=code)
                 if code != 0:
