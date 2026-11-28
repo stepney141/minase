@@ -154,7 +154,7 @@
 | PV-MCTSのデバッグ道具（根の統計の表示、探索木の不変条件の検査、PV-MCTSのbench） | [plans/archived/mcts-debugging-tools.md](plans/archived/mcts-debugging-tools.md) | 完了（採用） | 2026年11月17日 |
 | ブラウザ内で動く対局アプリ（minase-chushogi-wasm） | [plans/browser-wasm-app.md](plans/browser-wasm-app.md) | 起案 | |
 | NNUE学習器のGPU高速化 | [plans/nnue-trainer-gpu-speedup.md](plans/nnue-trainer-gpu-speedup.md) | 起案 | |
-| AlphaZero型探索の学習器と自己対局生成のGPU実行の高速化 | [plans/alphazero-rl-gpu-speedup.md](plans/alphazero-rl-gpu-speedup.md) | 起案 | |
+| AlphaZero型探索の学習器と自己対局生成のGPU実行の高速化 | [plans/alphazero-rl-gpu-speedup.md](plans/alphazero-rl-gpu-speedup.md) | 進行中 | |
 | 対局用PV-MCTSの葉収集、バッチ推論、およびNNキャッシュの高速化 | [plans/mcts-search-gpu-speedup.md](plans/mcts-search-gpu-speedup.md) | 起案 | |
 
 ## 現在地
@@ -228,7 +228,7 @@ PV-MCTSには、勝率尺度をオプション`NnCpPerLogit`で渡す。
 [対局用MCTSのPUCTの係数と方策の温度のSPSAによる調整](plans/mcts-puct-spsa.md)は起案の段階で利用者の承認を待っており、本番の調整には、2回目の実行のネットのうち利用者が指定するものを使う。
 また2回目の実行がサイクル100へ到達した状況を受け、3回目の強化学習の計算費削減と対局性能改善に向けた事前準備として、[GPU計算ボトルネック調査](audits/gpu-computation-bottlenecks-2026-11-28.md)に基づく[学習器と自己対局生成のGPU実行高速化](plans/alphazero-rl-gpu-speedup.md)および[対局用PV-MCTSの葉収集、バッチ推論、およびNNキャッシュの高速化](plans/mcts-search-gpu-speedup.md)の2設計書を起案した。
 前者は、1サイクルの約4割を占めると推定される実行器の受信と監視の待ちの削減、自己対局のネットの出力のキャッシュ、および測定で採否を決める学習器の前処理の改善を扱う。
-いずれも起案段階であり、レビュー後に利用者の着手の指示を待つ。
+前者は2026年11月28日に着手し、フェーズ1の変更前の測定を準備している。後者は起案段階であり、レビュー後に利用者の着手の指示を待つ。
 自己対局の探索はPUCTの係数を使わず、定例の測定はサイクル1を始めたときのバイナリに固定するので、調整しても2回目の学習の途中で条件は変わらない。
 NNUEの世代反復は2026年11月25日に中断して閉じたので、2回目の実行と借りる計算機を取り合う作業はなく、作業機での対局の測定だけを、ほかの測定と重ならないように順番を調整する。
 強さを測る相手のαβ探索はネットを埋め込んだコミット`45d5db54`に固定されているので、2回目の実行の測定はNNUEの変更の影響を受けない。
