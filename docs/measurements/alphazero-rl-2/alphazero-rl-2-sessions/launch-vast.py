@@ -46,7 +46,7 @@ import time
 
 
 SCRIPT_DIR = Path(__file__).resolve().parent
-COMMON_PATH = SCRIPT_DIR.parents[3] / "scripts/vast/common.py"
+COMMON_PATH = SCRIPT_DIR.parents[3] / "scripts/vast/common/common.py"
 spec = importlib.util.spec_from_file_location("launch_vast_common", COMMON_PATH)
 if spec is None or spec.loader is None:
     raise RuntimeError(f"vast.aiの操作モジュールを読めません: {COMMON_PATH}")
