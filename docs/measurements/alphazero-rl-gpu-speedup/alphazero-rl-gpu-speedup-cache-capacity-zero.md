@@ -2,16 +2,16 @@
 
 ## 目的
 
-[自己対局と学習器のGPU実行の高速化の設計書](../../plans/alphazero-rl-gpu-speedup.md)の「検証」の2のうち、キャッシュを付けない推論器（対局用PV-MCTSと照合が使う推論器）が、同じバッチの中に同じ入力を含む場合も、変更前の推論器と同じ出力を返すことを確かめる。
+[自己対局と学習器のGPU実行の高速化の設計書](../../plans/alphazero-rl-gpu-speedup.md)の「検証」節の項目2のうち、キャッシュを付けない推論器（対局用PV-MCTSと、学習したネットの出力の照合で使う推論器）が、同じバッチの中に同じ入力を含む場合も、変更前の推論器と同じ出力を返すことを確かめる。
 
 ## コマンドライン
 
 測定日は2026年11月28日である。
-変更前の推論器はコミット`767e729f`（`master`）、変更後の推論器は、キャッシュを足したコミット`b122421b`と同じ`crates/`の内容の作業ツリーでビルドした。
+変更前の推論器はコミット`767e729f`（`master`）から、変更後の推論器はキャッシュを足したコミット`b122421b`と`crates/`の内容が同一である作業ツリーからビルドした。
 どちらの作業ツリーにも、固定局面集の288局面をそれぞれ2回ずつ続けて並べ、576局面を評価させる[測定用の改変](alphazero-rl-gpu-speedup-cache-capacity-zero/nn_eval_duplicates.patch)を当てた。
-この改変により、`NnBatchSize`の大きさのバッチの中に、同じ入力の依頼が隣り合って入る。
-ネットは2回目の強化学習のサイクル100の`cycles-rl2-az/cycle-0100/train/model.onnx`である。
-`<old|new>`の2つのバイナリと、`<B>`の7と256の組合せで、次の入力を`minase --protocol usi --search mcts`へ与えた。
+この改変により、大きさ`NnBatchSize`のバッチの中に、同じ入力の依頼が隣り合って入る。
+`<ネット>`には、2回目の強化学習のサイクル100で得た`cycles-rl2-az/cycle-0100/train/model.onnx`を指定した。
+変更前（`old`）と変更後（`new`）の2つのバイナリと、バッチの大きさ`<B>`の2通り（7と256）の計4通りの組合せで、次の入力を`minase --protocol usi --search mcts`へ与えた。
 
 ```console
 usi
@@ -27,11 +27,11 @@ quit
 
 ## エンジン
 
-変更前は`767e729f`、変更後は`b122421b`の`crates/`である。対局用PV-MCTSの推論器は`OnnxEvaluator::new`で作り、キャッシュを付けない。
+変更前は`767e729f`、変更後は`b122421b`の`crates/`である。`--search mcts`で起動したときの推論器（対局用PV-MCTSと`nn-eval`が使うもの）は`OnnxEvaluator::new`で作られ、キャッシュを持たない。
 
 ## 環境
 
-作業機（Intel Core Ultra 7 265KF、20コア）で、ONNX RuntimeのCPUの実行プロバイダを使い、`taskset -c 0-7`でコアを限った。
+作業機（Intel Core Ultra 7 265KF、20コア）において、ONNX RuntimeのCPUの実行プロバイダを使い、`taskset -c 0-7`で使うコアを0〜7番に制限した。
 
 ## 結果
 
