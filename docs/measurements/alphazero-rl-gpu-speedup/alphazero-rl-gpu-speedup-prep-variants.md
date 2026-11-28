@@ -27,6 +27,7 @@ python3 launch-prep.py --offer 62976710 --label minase-gpu-speedup-prep --hours 
 ## エンジン
 
 比べた学習器は次の3つである。どれも同じコミット`661e3a2b`から分けた。
+2つの試作は採らないのでブランチを残さず、差分を[prefetch.patch](alphazero-rl-gpu-speedup-prep-variants/prefetch.patch)と[gpu-control.patch](alphazero-rl-gpu-speedup-prep-variants/gpu-control.patch)に保存した。
 
 | 名前 | コミット | 内容 |
 |---|---|---|

@@ -1,0 +1,388 @@
+From 777d1894ef9caccee368a1fa299fe88f779e1a0f Mon Sep 17 00:00:00 2001
+From: stepney141 <stepney141andi.c.i@gmail.com>
+Date: Sat, 28 Nov 2026 23:27:32 +0900
+Subject: [PATCH] perf(train): compute zero control planes on the training
+ device
+
+- Build the 64 control planes with tensor operations that match the Rust extension bit for bit.
+- encode_planes no longer copies boards to the CPU.
+---
+ tools/train/zero/minase_zero/control.py  | 167 +++++++++++++++++++++++
+ tools/train/zero/minase_zero/encoding.py |   6 +-
+ tools/train/zero/tests/test_encoding.py  | 138 ++++++++++++++++++-
+ 3 files changed, 307 insertions(+), 4 deletions(-)
+ create mode 100644 tools/train/zero/minase_zero/control.py
+
+diff --git a/tools/train/zero/minase_zero/control.py b/tools/train/zero/minase_zero/control.py
+new file mode 100644
+index 00000000..199ff33f
+--- /dev/null
++++ b/tools/train/zero/minase_zero/control.py
+@@ -0,0 +1,167 @@
++"""手番側から見た駒種と利き数の64面を、盤と同じ機器で作る。
++
++動きの表は `crates/minase-core/src/attacks/fixed.rs` の `MovementProfile` と
++`SpecialMovement`、行の順序は `crates/minase-core/src/piece/kind.rs` の `PieceKind` に従う。
++`crates/minase-core/src/movegen/control.rs` の `Position::piece_control_with_occupancy`
++と同じく、獅子系の利きは経由升の占有や獅子の捕獲制限に依存しない。
++"""
++
++from functools import cache
++from typing import NamedTuple
++
++import torch
++
++
++_WIDTH = 12
++_SQUARES = _WIDTH * _WIDTH
++_KIND_COUNT = 29
++_SIDE_PLANES = _KIND_COUNT + 3
++_NO_ATTACK = _KIND_COUNT  # 集計後に閾値で上書きする面
++_COLOR_BIT = 64
++_CODE_COUNT = 128
++
++# (筋, 段)の増分。段が増える向きが所有者の前方。
++_FORWARD, _BACKWARD = (0, 1), (0, -1)
++_VERTICAL = (_FORWARD, _BACKWARD)
++_HORIZONTAL = ((1, 0), (-1, 0))
++_ORTHOGONAL = _VERTICAL + _HORIZONTAL
++_FORWARD_DIAGONAL = ((1, 1), (-1, 1))
++_BACKWARD_DIAGONAL = ((1, -1), (-1, -1))
++_DIAGONAL = _FORWARD_DIAGONAL + _BACKWARD_DIAGONAL
++_DIRECTIONS = _ORTHOGONAL + _DIAGONAL
++_DOUBLE_ORTHOGONAL = ((0, 2), (0, -2), (2, 0), (-2, 0))
++_DOUBLE_DIAGONAL = ((2, 2), (-2, 2), (2, -2), (-2, -2))
++_LION_JUMPS = tuple((df, dr) for dr in range(-2, 3) for df in range(-2, 3) if max(abs(df), abs(dr)) == 2)
++_FIXED_DELTAS = _DIRECTIONS + _LION_JUMPS
++
++# 固定利き（跳び、獅子系の2歩を含む）と、走りの方向。
++# 固定利きは到達升の集合であり、同じ駒の走りと重なる変位はない。
++_MOVEMENTS = (
++    ((_FORWARD,), ()),                                          # 歩兵
++    (_VERTICAL, ()),                                            # 仲人
++    ((), (_FORWARD,)),                                          # 香車
++    ((), _VERTICAL),                                            # 反車
++    (_VERTICAL, _HORIZONTAL),                                   # 横行
++    (_HORIZONTAL, _VERTICAL),                                   # 竪行
++    ((), _DIAGONAL),                                            # 角行
++    ((), _ORTHOGONAL),                                          # 飛車
++    (_ORTHOGONAL, _DIAGONAL),                                   # 龍馬
++    (_DIAGONAL, _ORTHOGONAL),                                   # 龍王
++    ((), _DIRECTIONS),                                          # 奔王
++    (_DIRECTIONS, ()),                                          # 王将・玉将
++    ((_FORWARD,) + _HORIZONTAL + _DIAGONAL, ()),                 # 醉象
++    (_VERTICAL + _DIAGONAL, ()),                                 # 猛豹
++    ((_BACKWARD,) + _HORIZONTAL + _DIAGONAL, ()),                # 盲虎
++    (_VERTICAL + _FORWARD_DIAGONAL, ()),                         # 銅将
++    ((_FORWARD,) + _DIAGONAL, ()),                               # 銀将
++    (_ORTHOGONAL + _FORWARD_DIAGONAL, ()),                       # 金将
++    (_DIAGONAL + _DOUBLE_ORTHOGONAL, ()),                        # 麒麟
++    (_ORTHOGONAL + _DOUBLE_DIAGONAL, ()),                        # 鳳凰
++    (_FIXED_DELTAS, ()),                                        # 獅子
++    (_DIRECTIONS, ()),                                          # 太子
++    ((), _VERTICAL + _FORWARD_DIAGONAL),                         # 白駒
++    ((), _VERTICAL + _BACKWARD_DIAGONAL),                        # 鯨鯢
++    ((), _VERTICAL + _DIAGONAL),                                 # 飛牛
++    ((), _HORIZONTAL + _DIAGONAL),                               # 奔猪
++    (_HORIZONTAL + _DIAGONAL, _VERTICAL),                        # 飛鹿
++    ((_FORWARD, (0, 2)), (_BACKWARD,) + _HORIZONTAL + _DIAGONAL),  # 角鷹
++    (_FORWARD_DIAGONAL + ((2, 2), (-2, 2)), _ORTHOGONAL + _BACKWARD_DIAGONAL),  # 飛鷲
++)
++
++
++class _Tables(NamedTuple):
++    fixed_sources: torch.Tensor
++    ray_sources: torch.Tensor
++    ray_predecessors: torch.Tensor
++    ray_priorities: torch.Tensor
++    planes: torch.Tensor
++    thresholds: torch.Tensor
++
++
++def _square(file: int, rank: int) -> int:
++    # 盤外の参照先は、バッチの各盤の末尾へ足す空升とする。
++    return rank * _WIDTH + file if 0 <= file < _WIDTH and 0 <= rank < _WIDTH else _SQUARES
++
++
++def _ray_tables() -> tuple[list[list[int]], list[list[int]]]:
++    """方向ごとの走り線と、各到達升の直前の位置を表にする。"""
++    lines, predecessors = [], []
++    for df, dr in _DIRECTIONS:
++        previous = [0] * _SQUARES
++        for start in range(_SQUARES):
++            rank, file = divmod(start, _WIDTH)
++            if _square(file - df, rank - dr) != _SQUARES:
++                continue
++            # 走り線の先頭に空升を置き、末尾の実升は走り元にならないので省く。
++            line = [_SQUARES]
++            while (square := _square(file, rank)) != _SQUARES:
++                previous[square] = len(lines) * _WIDTH + len(line) - 1
++                line.append(square)
++                file += df
++                rank += dr
++            line.pop()
++            line.extend([_SQUARES] * (_WIDTH - len(line)))
++            lines.append(line)
++        predecessors.append(previous)
++    return lines, predecessors
++
++
++def _movement_planes() -> list[list[int]]:
++    """候補の変位・駒コードから、利きがあれば相対陣営の駒種面を引く。"""
++    planes = []
++    for deltas, movement in ((_FIXED_DELTAS, 0), (_DIRECTIONS, 1)):
++        for df, dr in deltas:
++            row = [_NO_ATTACK] * _CODE_COUNT
++            for color in range(2):
++                relative = (df, dr) if color == 0 else (-df, -dr)
++                for kind, moves in enumerate(_MOVEMENTS):
++                    if relative in moves[movement]:
++                        code = 1 + kind + _COLOR_BIT * color
++                        row[code] = row[code + _KIND_COUNT] = _SIDE_PLANES * color + kind
++            planes.append(row)
++    return planes
++
++
++@cache
++def _tables(device: torch.device) -> _Tables:
++    fixed_sources = [
++        [_square(file - df, rank - dr) for rank in range(_WIDTH) for file in range(_WIDTH)]
++        for df, dr in _FIXED_DELTAS
++    ]
++    ray_sources, ray_predecessors = _ray_tables()
++    return _Tables(
++        torch.tensor(fixed_sources, device=device),
++        torch.tensor(ray_sources, device=device),
++        torch.tensor(ray_predecessors, device=device),
++        torch.tensor([i * _CODE_COUNT for i in range(_WIDTH)], dtype=torch.int16, device=device),
++        torch.tensor(_movement_planes(), device=device),
++        torch.tensor([[1], [2], [3]], dtype=torch.int32, device=device),
++    )
++
++
++def control_planes(boards: torch.Tensor, sides: torch.Tensor) -> torch.Tensor:
++    """`encode_planes`が検査済みのuint8の(B,144)、(B,)からfloat32の(B,64,144)を返す。"""
++    count = boards.shape[0]
++    tables = _tables(boards.device)
++    boards = torch.where(sides[:, None] == 0, boards, boards.flip((1,)) ^ _COLOR_BIT)
++    boards.masked_fill_(boards == _COLOR_BIT, 0)  # 後手番でも空升を0に戻す。
++    boards = torch.nn.functional.pad(boards, (0, 1))
++
++    fixed = boards[:, tables.fixed_sources]
++    rays = boards[:, tables.ray_sources]
++    # 駒コードに走り線内の位置を上位ビットで足せば、累積最大は直近の占有升を選ぶ。
++    scan = torch.where(rays != 0, rays + tables.ray_priorities, 0).cummax(dim=-1).values
++    # 到達升の直前までを見ることで、到達升にある味方駒・敵駒はどちらも利きに含む。
++    nearest = scan.flatten(1)[:, tables.ray_predecessors] & (_CODE_COUNT - 1)
++    candidates = torch.cat((fixed, nearest), dim=1)
++    attackers = tables.planes.expand(count, -1, -1).gather(2, candidates.to(torch.int64))
++
++    counts = torch.zeros((count, 2 * _SIDE_PLANES, _SQUARES), dtype=torch.int32, device=boards.device)
++    ones = torch.ones((), dtype=counts.dtype, device=boards.device).expand_as(attackers)
++    counts.scatter_add_(1, attackers, ones)
++    by_side = counts.unflatten(1, (2, _SIDE_PLANES))
++    kinds = by_side[:, :, :_KIND_COUNT]
++    totals = kinds.sum(dim=2, keepdim=True, dtype=counts.dtype)
++    kinds.clamp_max_(1)
++    by_side[:, :, _KIND_COUNT:] = totals >= tables.thresholds
++    return counts.to(torch.float32)
+diff --git a/tools/train/zero/minase_zero/encoding.py b/tools/train/zero/minase_zero/encoding.py
+index 5e765883..a0ab1f93 100644
+--- a/tools/train/zero/minase_zero/encoding.py
++++ b/tools/train/zero/minase_zero/encoding.py
+@@ -1,10 +1,11 @@
+ """MNSDの駒コードと正準形の着手を、Rustのnnと同じ入力面・方策ラベルへ写す。"""
+ 
+-import minase_mnsd_reader
+ import numpy as np
+ from numpy.typing import NDArray
+ import torch
+ 
++from .control import control_planes
++
+ 
+ INPUT_PLANES = 159
+ BOARD_SQUARES = 144
+@@ -120,8 +121,7 @@ def encode_planes(boards: torch.Tensor, sides: torch.Tensor, lions: torch.Tensor
+     relative_square = torch.where(sides[batch] == 0, square, 143 - square)
+     output[batch, 94, relative_square] = 1.0
+ 
+-    control = minase_mnsd_reader.control_planes(boards.cpu().numpy(), sides.cpu().numpy())
+-    output[:, 95:] = torch.from_numpy(control).to(device=boards.device)
++    output[:, 95:] = control_planes(boards, sides)
+     return output.reshape(count, INPUT_PLANES, 12, 12)
+ 
+ 
+diff --git a/tools/train/zero/tests/test_encoding.py b/tools/train/zero/tests/test_encoding.py
+index 00bc0c2a..bbd485ef 100644
+--- a/tools/train/zero/tests/test_encoding.py
++++ b/tools/train/zero/tests/test_encoding.py
+@@ -1,14 +1,60 @@
+-"""Rustが書いた288局面の入力と全合法手のラベルを独立した期待値にする。"""
++"""入力面と合法手のラベルを、Rustの符号化と中将棋の規則に照らして検証する。"""
+ 
+ import json
+ from pathlib import Path
++import struct
+ import unittest
+ 
+ import minase_mnsd_reader
+ import numpy as np
+ import torch
+ 
++from minase_zero.control import control_planes
+ from minase_zero.encoding import encode_planes, policy_labels, policy_mask
++from tests.test_data import FIXTURE
++
++
++# PieceKind::promotedの駒種番号順。ここではRustが列挙した合法手だけを適用する。
++_PROMOTION_TARGETS = np.array((17, 12, 22, 23, 25, 24, 8, 9, 27, 28,
++                               -1, -1, 21, 6, 26, 4, 5, 7, 20, 10))
++
++
++def _played_move_ordinals(path: Path) -> np.ndarray:
++    """MNSD v3のMCTS項目から、拡張が返さない指し手番号だけを取り出す。"""
++    contents = path.read_bytes()
++    offset = 152
++    moves = []
++    while offset < len(contents):
++        entries, = struct.unpack_from("<I", contents, offset + 10)
++        offset += 161
++        for _ in range(entries):
++            played, _, _, candidates, _ = struct.unpack_from("<HHBHI", contents, offset)
++            offset += 11 + 4 * candidates
++            if played != 65535:
++                moves.append(played)
++    return np.array(moves, dtype=np.uint64)
++
++
++def _boards_after_legal_moves(raw: dict, boards: np.ndarray, indices: np.ndarray) -> np.ndarray:
++    """Rustが生成した着手を盤へ反映する。疑似利きに不要な先獅子は復元しない。"""
++    start, mid, end, promote = (
++        np.frombuffer(raw[f"legal_{column}"], dtype=np.uint8)[indices]
++        for column in ("from", "mid", "to", "promote")
++    )
++    after = boards.copy()
++    rows = np.arange(len(boards))
++    pieces = after[rows, start]
++    after[rows, start] = 0
++    two_steps = mid != 255
++    after[rows[two_steps], mid[two_steps]] = 0
++    promotes = promote != 0
++    pieces[promotes] = (pieces[promotes] & 64) + 30 + _PROMOTION_TARGETS[(pieces[promotes] & 63) - 1]
++    after[rows, end] = pieces
++    return after
++
++
++def _square(file: int, rank: int) -> int:
++    return rank * 12 + file
+ 
+ 
+ class EncodingTests(unittest.TestCase):
+@@ -29,6 +75,11 @@ class EncodingTests(unittest.TestCase):
+                     color, kind, promoted = piece
+                     # recordsの駒コードの仕様式で変換する。面の期待値はfixtureのinputだけから得る。
+                     cls.boards[index, square] = 1 + kind + 29 * int(promoted) + 64 * color
++        cls.selfplay = minase_mnsd_reader.read(str(FIXTURE))
++        cls.selfplay_boards = np.frombuffer(cls.selfplay["boards"], dtype=np.uint8).reshape(-1, 144)
++        cls.selfplay_sides = np.frombuffer(cls.selfplay["sides"], dtype=np.uint8)
++        cls.legal_offsets = np.frombuffer(cls.selfplay["legal_offsets"], dtype="<u8")
++        cls.played_ordinals = _played_move_ordinals(FIXTURE)
+ 
+     @classmethod
+     def tearDownClass(cls) -> None:
+@@ -53,6 +104,91 @@ class EncodingTests(unittest.TestCase):
+             with self.subTest(position=index):
+                 self.assertEqual(flat[index].nonzero().flatten().tolist(), fixture["input"])
+ 
++    def check_control_planes_with_rust(self, boards: np.ndarray, sides: np.ndarray) -> None:
++        for start in range(0, len(boards), 64):
++            board = boards[start:start + 64]
++            side = sides[start:start + 64]
++            expected = minase_mnsd_reader.control_planes(board, side)
++            actual = control_planes(torch.tensor(board), torch.tensor(side))
++            self.assertEqual(actual.dtype, torch.float32)
++            self.assertEqual(actual.device.type, "cpu")
++            np.testing.assert_array_equal(
++                actual.view(torch.int32).numpy(), expected.view(np.int32),
++                err_msg=f"batch starting at position {start}",
++            )
++
++    def test_control_planes_match_rust_on_nn_fixture(self) -> None:
++        self.assertEqual(set(self.sides), {0, 1})
++        # 獅子と成駒の角鷹を含み、初期局面では飛車の前を味方の歩兵が遮る。
++        self.assertTrue({21, 57}.issubset(np.unique(self.boards & 63)))
++        self.assertEqual(self.boards[0, [26, 38, 50]].tolist(), [8, 1, 0])
++        self.check_control_planes_with_rust(self.boards, self.sides)
++
++    def test_control_planes_match_rust_on_every_selfplay_position(self) -> None:
++        # 拡張は探索した局面だけを返す。記録上の最終局面も、直前の着手を適用して照合する。
++        boards, sides = self.selfplay_boards, self.selfplay_sides
++        self.assertEqual(len(boards), 4401)
++        self.assertEqual(len(self.played_ordinals), len(boards))
++        self.assertTrue(np.all(self.played_ordinals < np.diff(self.legal_offsets)))
++        after = _boards_after_legal_moves(self.selfplay, boards, self.legal_offsets[:-1] + self.played_ordinals)
++        games = np.frombuffer(self.selfplay["games"], dtype="<u4")
++        continues = games[:-1] == games[1:]
++        np.testing.assert_array_equal(after[:-1][continues], boards[1:][continues])
++        final = np.append(~continues, True)
++        self.assertEqual(len(boards) + np.count_nonzero(final), self.selfplay["entry_count"])
++        self.check_control_planes_with_rust(boards, sides)
++        self.check_control_planes_with_rust(after[final], sides[final] ^ 1)
++
++    def test_control_planes_match_rust_on_seeded_legal_successors(self) -> None:
++        # 自己対局の各局面から、対局で指さなかった合法手を一様に選んで1手分岐する。
++        rng = np.random.default_rng(20261128)
++        counts = np.diff(self.legal_offsets)
++        rows = np.flatnonzero(counts > 1)
++        ordinals = rng.integers(counts[rows] - 1, dtype=np.uint64)
++        ordinals += ordinals >= self.played_ordinals[rows]
++        after = _boards_after_legal_moves(self.selfplay, self.selfplay_boards[rows],
++                                         self.legal_offsets[rows] + ordinals)
++        sides = self.selfplay_sides[rows] ^ 1
++        self.assertGreaterEqual(len({(board.tobytes(), side) for board, side in zip(after, sides)}), 4000)
++        self.check_control_planes_with_rust(after, sides)
++
++    def test_control_sliders_stop_at_friend_and_enemy(self) -> None:
++        boards = torch.zeros((2, 144), dtype=torch.uint8)
++        boards[:, _square(4, 5)] = 8
++        boards[:, _square(4, 7)] = 1
++        boards[:, _square(7, 5)] = 65
++        actual = control_planes(boards, torch.tensor([0, 1], dtype=torch.uint8))
++        for file, rank, expected in ((4, 6, 1), (4, 7, 1), (4, 8, 0),
++                                     (6, 5, 1), (7, 5, 1), (8, 5, 0)):
++            with self.subTest(file=file, rank=rank):
++                target = _square(file, rank)
++                self.assertEqual(actual[0, 7, target].item(), expected)
++                self.assertEqual(actual[1, 32 + 7, 143 - target].item(), expected)
++
++    def test_control_lion_and_lion_like_jumps_ignore_intermediate_pieces(self) -> None:
++        for kind, code, directions in ((20, 21, ((1, 0),)), (27, 57, ((0, 1),)), (28, 58, ((1, 1), (-1, 1)))):
++            with self.subTest(kind=kind):
++                boards = torch.zeros((3, 144), dtype=torch.uint8)
++                boards[:, _square(5, 5)] = code
++                for dx, dy in directions:
++                    boards[:, _square(5 + dx, 5 + dy)] = torch.tensor([0, 1, 65], dtype=torch.uint8)
++                actual = control_planes(boards, torch.zeros(3, dtype=torch.uint8))
++                for dx, dy in directions:
++                    for distance, expected in ((1, 1), (2, 1), (3, 0)):
++                        target = _square(5 + distance * dx, 5 + distance * dy)
++                        self.assertEqual(actual[:, kind, target].tolist(), [expected] * 3)
++
++    def test_control_thresholds_count_pieces_not_lion_paths(self) -> None:
++        boards = torch.zeros((3, 144), dtype=torch.uint8)
++        # 各獅子から(7,5)に3通りの2歩の経路があるが、獅子1枚につき利きは1本である。
++        boards[:, _square(5, 5)] = 21
++        boards[1:, _square(9, 5)] = 21
++        boards[2, _square(7, 7)] = 21
++        actual = control_planes(boards, torch.zeros(3, dtype=torch.uint8))
++        target = _square(7, 5)
++        self.assertEqual(actual[:, 20, target].tolist(), [1, 1, 1])
++        self.assertEqual(actual[:, 29:32, target].tolist(), [[1, 0, 0], [1, 1, 0], [1, 1, 1]])
++
+     def test_extension_returns_float32_controls_for_strided_arrays(self) -> None:
+         # 拡張モジュール単体の形・型と、非連続なNumPy配列の受け渡しを検証する。
+         boards = np.zeros((576, 288), dtype=np.uint8)
+-- 
+2.56.1
+
