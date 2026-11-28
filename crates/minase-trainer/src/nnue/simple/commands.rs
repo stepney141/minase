@@ -48,6 +48,10 @@ pub struct BenchArgs {
     /// バッチ供給の計測に使うMNSDファイル。
     #[arg(long, required = true, num_args = 1..)]
     pub data: Vec<PathBuf>,
+    /// 学習のチェックポイントから重みとAdamWの状態を読み、幅と教師尺度を照合する。
+    /// 指定時は保存された学習率と重み減衰を使い、引数の学習率と重み減衰は使わない。
+    #[arg(long, value_name = "PATH")]
+    pub checkpoint: Option<PathBuf>,
     /// 前進、後退、最適化と転送の時間内訳を出力する。
     #[arg(long)]
     pub profile: bool,
@@ -157,7 +161,7 @@ pub(super) fn optimizer_config(options: &TrainingOptions) -> OptimizerConfig {
 }
 /// 実データを供給して更新時間を測る。
 pub fn bench(args: BenchArgs) -> train::Result<Value> {
-    super::bench::run(args)
+    super::bench::run(&args, H)
 }
 
 #[cfg(test)]

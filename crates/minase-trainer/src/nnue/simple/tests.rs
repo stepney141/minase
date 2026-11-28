@@ -686,3 +686,236 @@ fn cpu_loop_records_three_files_exports_and_resumes_with_larger_budget() {
         diagnostic["terminal_removal_count"]
     );
 }
+
+#[test]
+fn bench_initial_marks_distinguish_signed_zero_and_clipping() {
+    let width = 2;
+    let mut weights = Parameters::zeros(width).unwrap();
+    let mut optimizer = AdamW::new(OptimizerConfig::default(), width).unwrap();
+    let limit = 112.0_f32 / 127.0;
+    weights[P::FtWeights][..2].copy_from_slice(&[-limit, limit]);
+    optimizer.m[P::FtWeights][3] = -0.0;
+    optimizer.v[P::FtWeights][4] = -0.0;
+    weights[P::FtWeights][7] = 1.0;
+    weights[P::FtWeights][8] = -1.0;
+    weights[P::FtVirtual][0] = 1.0;
+    optimizer.m[P::FtVirtual][1] = -0.0;
+
+    let (marks, count) = bench::initial_marks(&weights, &optimizer);
+    assert_eq!(marks.len(), 964_224);
+    assert_eq!(count, 4);
+    assert_eq!(marks[..6], [false, true, true, true, true, false]);
+}
+
+#[test]
+fn cpu_bench_restores_checkpoint_and_reports_measured_skip_fractions() {
+    use bench::CheckpointMismatch;
+    use clap::Parser;
+    use minase::training::records::{
+        Entry, Exclusion, GameRecord, Header, Origin, Outcome, Policy, TeacherKind, Value, Writer,
+    };
+    use minase_core::{
+        Color::{Black, White},
+        PieceKind::{King, Pawn},
+        Position,
+        test_util::{position, sq},
+    };
+    use std::{collections::BTreeSet, path::PathBuf};
+
+    #[derive(Parser)]
+    struct Parsed {
+        #[command(flatten)]
+        args: commands::BenchArgs,
+    }
+    struct Directory(PathBuf);
+    impl Drop for Directory {
+        fn drop(&mut self) {
+            std::fs::remove_dir_all(&self.0).unwrap();
+        }
+    }
+
+    let name = format!("simple-bench-checkpoint-{}", std::process::id());
+    let directory = Directory(std::env::temp_dir().join(name));
+    std::fs::create_dir(&directory.0).unwrap();
+    let data = directory.0.join("data.mnsd");
+    let path = directory.0.join("latest.npz");
+    let header = Header::new(
+        "JCSA".into(),
+        "1".repeat(40),
+        [2; 32],
+        TeacherKind::AlphaBeta,
+        200,
+        11,
+    )
+    .unwrap();
+    let mut writer = Writer::new(std::fs::File::create(&data).unwrap(), header).unwrap();
+    let sparse = |file, rank| {
+        position(
+            Black,
+            &[
+                (sq(0, 0), Black, King),
+                (sq(11, 11), White, King),
+                (sq(file, rank), Black, Pawn),
+            ],
+        )
+    };
+    let positions = [sparse(3, 4), sparse(4, 5), Position::initial()];
+    // All three games are in the training split; seed 1's first epoch visits [1, 2, 0].
+    for (game, position) in positions.iter().enumerate() {
+        let record = GameRecord::new(
+            game as u32,
+            Origin::RandomSelfplay,
+            Outcome::MaxPlyDraw,
+            29,
+            position.clone(),
+            vec![
+                Entry::new(
+                    None,
+                    Value::AlphaBeta(120),
+                    Exclusion::None,
+                    Policy::None,
+                    None,
+                )
+                .unwrap(),
+            ],
+        )
+        .unwrap();
+        writer.write_game(&record).unwrap();
+    }
+    writer.finish().unwrap();
+
+    let width = 2;
+    let scale = scale();
+    let mut config = OptimizerConfig::default();
+    config.head.lr = 0.08;
+    config.head.weight_decay = 0.2;
+    let mut cp = Checkpoint {
+        parameters: Parameters::zeros(width).unwrap(),
+        optimizer: AdamW::new(config, width).unwrap(),
+        settings: Settings {
+            width,
+            scale,
+            rules: minase_core::Rules::JCSA,
+            lambda: 0.7,
+            seed: 71,
+            optimizer: config,
+        },
+        progress: progress(),
+    };
+    cp.parameters[P::L3Bias][0] = 0.5;
+    cp.optimizer.m[P::L3Bias][0] = 0.25;
+    cp.optimizer.v[P::L3Bias][0] = 0.125;
+    cp.optimizer.step = 7;
+    cp.progress.completed_steps = 7;
+
+    let [warmup, first_measured, last_measured] =
+        positions.map(|position| Features::from_position(&position, Black).unwrap());
+    let rows = |features: &Features| -> BTreeSet<usize> {
+        features.views().iter().flatten().copied().collect()
+    };
+    let warmup_rows = rows(&warmup);
+    let first_measured_rows = rows(&first_measured);
+    let last_measured_rows = rows(&last_measured);
+    let real_rows = 964_224;
+    let inactive = (0..real_rows)
+        .find(|row| {
+            !warmup_rows.contains(row)
+                && !first_measured_rows.contains(row)
+                && !last_measured_rows.contains(row)
+        })
+        .unwrap();
+    cp.optimizer.m[P::FtWeights][inactive * width] = -0.0;
+    cp.write(&path).unwrap();
+
+    let mut args = Parsed::parse_from([
+        "bench-step",
+        "--device",
+        "cpu",
+        "--threads",
+        "1",
+        "--steps",
+        "2",
+        "--batch",
+        "1",
+        "--seed",
+        "1",
+        "--teacher-cp-per-logit",
+        "1072.65",
+        "--lambda",
+        "0",
+        "--lr-head",
+        "0.125",
+        "--weight-decay-head",
+        "0.75",
+        "--data",
+        data.to_str().unwrap(),
+        "--checkpoint",
+        path.to_str().unwrap(),
+    ])
+    .args;
+    let mismatch = bench::run(&args, 4).unwrap_err();
+    assert!(matches!(
+        mismatch.downcast_ref::<CheckpointMismatch>(),
+        Some(CheckpointMismatch::Width { saved: 2, bench: 4 })
+    ));
+    let wrong_scale = Scale::new(1070.0).unwrap();
+    assert_eq!(scale.divisor(), wrong_scale.divisor());
+    args.check.teacher_cp_per_logit = wrong_scale.teacher();
+    let mismatch = bench::run(&args, width).unwrap_err();
+    assert!(matches!(
+        mismatch.downcast_ref::<CheckpointMismatch>(),
+        Some(CheckpointMismatch::Scale { saved, bench }) if *saved == scale && *bench == wrong_scale
+    ));
+    args.check.teacher_cp_per_logit = scale.teacher();
+    let report = bench::run(&args, width).unwrap();
+    args.checkpoint = None;
+    assert!(
+        bench::run(&args, width)
+            .unwrap()
+            .get("skip_estimate")
+            .is_none()
+    );
+
+    // With λ=0 and draw results, the target is 1/2. The first measured loss
+    // follows one AdamW step from the saved moments; the last follows two.
+    let (_, grad) = backward(&cp.parameters, scale, std::slice::from_ref(&warmup), &[0.5]).unwrap();
+    cp.optimizer.update(&mut cp.parameters, &grad, 1.0).unwrap();
+    let (first_loss, grad) = backward(&cp.parameters, scale, &[first_measured], &[0.5]).unwrap();
+    cp.optimizer.update(&mut cp.parameters, &grad, 1.0).unwrap();
+    let last_loss = loss(&cp.parameters, scale, &[last_measured], &[0.5]).unwrap();
+    close(
+        report["loss"].as_f64().unwrap(),
+        (first_loss + last_loss) / 2.0,
+        1e-10,
+    );
+
+    let estimate = &report["skip_estimate"];
+    let parameter_count = (real_rows + 13_392 + 1 + 64) * width + 32 * 32 + 3 * 32 + 1;
+    assert_eq!(estimate["real_rows"], real_rows);
+    assert_eq!(estimate["initial_marked_rows"], 1);
+    assert_eq!(estimate["parameter_count"], parameter_count);
+    let mut observed: BTreeSet<_> = warmup_rows.union(&first_measured_rows).copied().collect();
+    let adamw_fraction =
+        |observed: usize| ((real_rows - 1 - observed) * width) as f64 / parameter_count as f64;
+    let first_adamw = adamw_fraction(observed.len());
+    observed.extend(last_measured_rows);
+    let last_adamw = adamw_fraction(observed.len());
+    let adamw = &estimate["adamw_skippable_fraction"];
+    close(adamw["first"].as_f64().unwrap(), first_adamw, 1e-12);
+    close(adamw["last"].as_f64().unwrap(), last_adamw, 1e-12);
+    close(
+        adamw["mean"].as_f64().unwrap(),
+        (first_adamw + last_adamw) / 2.0,
+        1e-12,
+    );
+    let clear = &estimate["clear_skippable_fraction"];
+    let first_clear = (real_rows - warmup_rows.len()) as f64 / real_rows as f64;
+    let last_clear = (real_rows - first_measured_rows.len()) as f64 / real_rows as f64;
+    close(clear["first"].as_f64().unwrap(), first_clear, 1e-12);
+    close(clear["last"].as_f64().unwrap(), last_clear, 1e-12);
+    close(
+        clear["mean"].as_f64().unwrap(),
+        (first_clear + last_clear) / 2.0,
+        1e-12,
+    );
+}
