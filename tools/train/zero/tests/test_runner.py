@@ -6,6 +6,7 @@
 台帳の欠落とチェックポイントの置き換え競合はbrief-rl-runner-fix.mdの契約に従う。
 docs/plans/archived/zero-recipe-precedents.mdの局数によるリプレイバッファ、生成と学習のコミットの分離、一括転送を検証する。
 機械の種類と複数GPUの契約はphase3a.mdとdocs/plans/archived/alphazero-multi-gpu.mdに従う。
+docs/plans/alphazero-rl-gpu-speedup.mdに従い、一括受信の確定順、遠隔監視、送信の照合の再利用を検証する。
 """
 
 from contextlib import redirect_stdout
@@ -22,6 +23,7 @@ import shlex
 import shutil
 import subprocess
 import tempfile
+import time
 import unittest
 from unittest.mock import patch
 
@@ -29,7 +31,7 @@ from minase_zero.__main__ import _parse, main
 from minase_zero import runner as runner_module
 from minase_zero.runner import (
     Options, Remote, RemotePaths, Runner, Trace, append_cycle, can_start, chunk_files, game_counts, parse_balance,
-    publish_network, receive, resignation, seed_registration, send, summaries, replay_buffer,
+    publish_network, receive, receive_many, resignation, seed_registration, send, summaries, replay_buffer,
     load_vast_common, machine_info,
 )
 
@@ -60,6 +62,14 @@ def colab_remote(session):
     return remote
 
 
+def local_shell(root, script, timeout, input_text=None):
+    result = subprocess.run(["bash", "-e", "-c", script], cwd=root, input=input_text,
+                            capture_output=True, text=True, timeout=timeout)
+    if result.returncode != 0:
+        raise RuntimeError(result.stderr)
+    return result.stdout
+
+
 class FakeRemote:
     """転送と起動だけを置き換え、NAS側の確定処理は実物で検証する。"""
 
@@ -71,12 +81,15 @@ class FakeRemote:
         self.uploads = []
         self.upload_batches = []
         self.hash_batches = []
+        self.digest_batches = []
+        self.download_batches = []
         self.downloads = []
         self.copies = []
         self.removals = []
         self.hashes = []
         self.starts = []
         self.states = {}
+        self.waits = []
         self.balances = [100.0, 98.0, 98.0, 96.0]
         self.machine_calls = 0
         self.hardware = {"gpu": "NVIDIA L4", "gpu_memory_mib": 23034, "gpu_count": 1,
@@ -89,6 +102,7 @@ class FakeRemote:
         self.kind = kind
         self.vast_instance = vast_instance
         self.paths = RemotePaths(kind)
+        self.verified = {}
 
     def exists(self, relative):
         self.existence_checks.append(relative)
@@ -97,6 +111,9 @@ class FakeRemote:
         return (self.root / relative).is_file()
 
     def files(self, relative):
+        return self._file_names(relative)
+
+    def _file_names(self, relative):
         path = self.root / relative
         return sorted(p.name for p in path.iterdir() if p.is_file()) if path.exists() else []
 
@@ -113,6 +130,10 @@ class FakeRemote:
     def sha256_many(self, files, timeout):
         self.hash_batches.append((files, timeout))
         return {name: digest(self.root / name) for name in files}
+
+    def digests(self, files, timeout):
+        self.digest_batches.append((files, timeout))
+        return {name: (digest(self.root / name), (self.root / name).stat().st_size) for name in files}
 
     def copy(self, source, target):
         self.copies.append((source, target))
@@ -134,6 +155,11 @@ class FakeRemote:
             self.on_download(relative, target)
         write(target, b"corrupt" if self.corrupt else (self.root / relative).read_bytes())
 
+    def download_many(self, files, target, timeout):
+        self.download_batches.append((files, timeout))
+        for name in files:
+            self.download(name, target / name, timeout)
+
     def usage(self):
         if self.kind != "colab":
             raise AssertionError("vast must not query a balance")
@@ -154,16 +180,27 @@ class FakeRemote:
     def clock(self, stem):
         return Remote.clock(self, stem)
 
+    def _state(self, stem):
+        if stem in self.states:
+            state = self.states[stem]
+            return state.pop(0) if isinstance(state, list) else state
+        if self.exists(stem + ".exit"):
+            return int((self.root / (stem + ".exit")).read_text())
+        return "new"
+
     def status(self, stem):
-        with Trace.span(self.trace, "status", stem):
-            if stem in self.states:
-                state = self.states[stem]
-                if isinstance(state, list):
-                    return state.pop(0)
-                return state
-            if self.exists(stem + ".exit"):
-                return int((self.root / (stem + ".exit")).read_text())
-            return "new"
+        with Trace.span(self.trace, "status", stem, result=None) as fields:
+            state = self._state(stem)
+            fields["result"] = state
+            return state
+
+    def wait(self, stem, watch, known, seconds):
+        self.waits.append((stem, watch, known, seconds))
+        with Trace.span(self.trace, "status", stem, result=None) as fields:
+            state = self._state(stem)
+            names = self._file_names(watch) if watch is not None else []
+            fields["result"] = state
+            return state, names
 
     def start(self, stem, body, stdout, stderr):
         with Trace.span(self.trace, "start", stem):
@@ -396,7 +433,7 @@ class StorageTests(RunnerCase):
         write(self.remote_root / relative, b"new checkpoint")
         self.remote.corrupt = True
         with self.assertRaises(ValueError):
-            receive(self.remote, self.root, relative, True)
+            receive(self.remote, self.root, relative)
         self.assertEqual((self.root / relative).read_bytes(), b"old checkpoint")
         self.assertFalse((self.root / relative).with_name(".checkpoint.pt.tmp").exists())
         self.assertEqual(len(self.remote.copies), 1)
@@ -406,15 +443,15 @@ class StorageTests(RunnerCase):
         self.assertEqual((self.remote_root / relative).read_bytes(), b"new checkpoint")
 
     def test_receive_timeout_assumes_one_megabyte_per_second(self):
-        for size, timeout in ((300_000_000, 420), (0, 120), (1_250_000, 121.25)):
-            with self.subTest(size=size):
-                relative = f"train/checkpoint-{size}.pt"
-                write(self.remote_root / relative, b"checkpoint" if size else b"")
-                with patch.object(self.remote, "size", return_value=size) as remote_size, \
-                        patch.object(self.remote, "download", wraps=self.remote.download) as download:
-                    self.assertTrue(receive(self.remote, self.root, relative, False))
-                self.assertEqual(download.call_args.args[2:], (timeout,))
-                remote_size.assert_called_once_with(relative)
+        for sizes, timeout in (((300_000_000, 0), 420), ((0, 0), 120), ((1_000_000, 250_000), 121.25)):
+            with self.subTest(sizes=sizes):
+                files = [f"{sizes}/first.mnsd", f"{sizes}/second.json"]
+                for name in files:
+                    write(self.remote_root / name, name.encode())
+                digests = {name: (digest(self.remote_root / name), size) for name, size in zip(files, sizes)}
+                with patch.object(self.remote, "digests", return_value=digests):
+                    self.assertEqual(receive_many(self.remote, self.root, files), 2)
+                self.assertEqual(self.remote.download_batches[-1], (files, timeout))
 
     def test_receive_replacement_timeout_uses_snapshot_size(self):
         relative = "train/checkpoint.pt"
@@ -428,7 +465,7 @@ class StorageTests(RunnerCase):
         with patch.object(self.remote, "copy", side_effect=copy_then_replace), \
                 patch.object(self.remote, "size", wraps=self.remote.size) as remote_size, \
                 patch.object(self.remote, "download", wraps=self.remote.download) as download:
-            self.assertTrue(receive(self.remote, self.root, relative, True))
+            self.assertTrue(receive(self.remote, self.root, relative))
         snapshot = self.remote.copies[0][1]
         remote_size.assert_called_once_with(snapshot)
         self.assertEqual(download.call_args.args[2:], (121,))
@@ -439,16 +476,13 @@ class StorageTests(RunnerCase):
         relative = "train/checkpoint.pt"
         write(self.remote_root / relative, b"checkpoint")
         remote = colab_remote("local")
-        for replace in (False, True):
-            with self.subTest(replace=replace):
-                with patch.object(remote, "shell", return_value="not-an-integer\n"), \
-                        patch.object(self.remote, "size", side_effect=remote.size), \
-                        self.assertRaises(ValueError):
-                    receive(self.remote, self.root, relative, replace)
-                self.assertFalse((self.root / relative).exists())
-                self.assertFalse((self.root / relative).with_name(".checkpoint.pt.tmp").exists())
-                self.assertEqual(self.remote.downloads, [])
-                self.assertTrue(all(not (self.remote_root / name).exists() for _, name in self.remote.copies))
+        with patch.object(remote, "shell", return_value="not-an-integer\n"), \
+                patch.object(self.remote, "size", side_effect=remote.size), self.assertRaises(ValueError):
+            receive(self.remote, self.root, relative)
+        self.assertFalse((self.root / relative).exists())
+        self.assertFalse((self.root / relative).with_name(".checkpoint.pt.tmp").exists())
+        self.assertEqual(self.remote.downloads, [])
+        self.assertTrue(all(not (self.remote_root / name).exists() for _, name in self.remote.copies))
 
     def test_checkpoint_is_replaced_only_after_download_and_checksum(self):
         relative = "cycles/cycle-0001/train/checkpoint.pt"
@@ -460,9 +494,9 @@ class StorageTests(RunnerCase):
             self.assertEqual(target.name, ".checkpoint.pt.tmp")
 
         self.remote.on_download = inspect_download
-        self.assertTrue(receive(self.remote, self.root, relative, True))
+        self.assertTrue(receive(self.remote, self.root, relative))
         self.assertEqual((self.root / relative).read_bytes(), b"new checkpoint")
-        self.assertFalse(receive(self.remote, self.root, relative, True))
+        self.assertFalse(receive(self.remote, self.root, relative))
         self.assertEqual(len(self.remote.downloads), 1)
         self.assertEqual(len(self.remote.copies), 2)
         self.assertEqual(self.remote.removals, [snapshot for _, snapshot in self.remote.copies])
@@ -482,7 +516,7 @@ class StorageTests(RunnerCase):
             return checksum
 
         with patch.object(self.remote, "sha256", side_effect=hash_then_replace):
-            self.assertTrue(receive(self.remote, self.root, relative, True))
+            self.assertTrue(receive(self.remote, self.root, relative))
         self.assertEqual((self.root / relative).read_bytes(), b"checkpoint before replacement")
         self.assertEqual((self.remote_root / relative).read_bytes(), b"checkpoint after replacement")
         self.assertEqual(len(self.remote.copies), 1)
@@ -506,7 +540,7 @@ class StorageTests(RunnerCase):
 
         self.remote.on_download = fail_download
         with self.assertRaises(OSError):
-            receive(self.remote, self.root, relative, True)
+            receive(self.remote, self.root, relative)
         self.assertEqual((self.root / relative).read_bytes(), b"old checkpoint")
         self.assertFalse((self.root / relative).with_name(".checkpoint.pt.tmp").exists())
         self.assertEqual(len(self.remote.copies), 1)
@@ -517,20 +551,92 @@ class StorageTests(RunnerCase):
     def test_immutable_file_is_received_directly_without_a_snapshot(self):
         relative = "cycles/cycle-0001/train/model.onnx"
         write(self.remote_root / relative, b"immutable network")
-        self.assertTrue(receive(self.remote, self.root, relative, False))
+        self.assertEqual(receive_many(self.remote, self.root, [relative]), 1)
         self.assertEqual((self.root / relative).read_bytes(), b"immutable network")
-        self.assertEqual(self.remote.hashes, [relative])
-        self.assertEqual(self.remote.downloads, [relative])
+        self.assertEqual([names for names, _ in self.remote.digest_batches], [[relative]])
+        self.assertEqual([names for names, _ in self.remote.download_batches], [[relative]])
         self.assertEqual(self.remote.copies, [])
         self.assertEqual(self.remote.removals, [])
 
+    def generation_receive_batch(self):
+        out = "cycles/cycle-0001/selfplay"
+        files = [f"{out}/{name}" for name in ("chunk-00000.mnsd", "chunk-00000.json",
+                                              "chunk-00001.mnsd", "chunk-00001.json")]
+        files.extend([out + ".out", out + ".err", out + "/summary.json"])
+        for name in files:
+            write(self.remote_root / name, name.encode())
+        for name in files[:2]:
+            write(self.root / name, name.encode())
+        return files
+
+    def assert_received_prefix(self, files, count):
+        for name in files[:count]:
+            self.assertEqual((self.root / name).read_bytes(), name.encode())
+        for name in files[count:]:
+            self.assertFalse((self.root / name).exists(), name)
+        self.assertEqual(list(self.root.glob(".receive-*")), [])
+
     def test_immutable_file_is_never_overwritten(self):
-        write(self.root / "file.json", b"original")
-        write(self.remote_root / "file.json", b"changed")
-        with self.assertRaises(ValueError):
-            receive(self.remote, self.root, "file.json", False)
-        self.assertEqual((self.root / "file.json").read_bytes(), b"original")
-        self.assertEqual(self.remote.downloads, [])
+        files = self.generation_receive_batch()
+        write(self.root / files[0], b"original")
+        with self.assertRaisesRegex(ValueError, f"immutable file differs: {files[0]}"):
+            receive_many(self.remote, self.root, files)
+        self.assertEqual((self.root / files[0]).read_bytes(), b"original")
+        self.assert_received_prefix(files[1:], 1)
+        self.assertEqual(self.remote.download_batches, [])
+
+    def test_batch_receive_failure_discards_all_staged_files(self):
+        files = self.generation_receive_batch()
+
+        def interrupt(name, target):
+            if name == files[3]:
+                write(target, b"partial transfer")
+                raise OSError("transfer interrupted")
+
+        self.remote.on_download = interrupt
+        with self.assertRaisesRegex(OSError, "transfer interrupted"):
+            receive_many(self.remote, self.root, files)
+        self.assert_received_prefix(files, 2)
+
+    def test_batch_receive_checksum_failure_commits_no_new_file(self):
+        files = self.generation_receive_batch()
+        download = self.remote.download_many
+
+        def corrupt(names, target, timeout):
+            download(names, target, timeout)
+            write(target / files[-2], b"corrupt log")
+
+        with patch.object(self.remote, "download_many", side_effect=corrupt), \
+                self.assertRaisesRegex(ValueError, f"checksum mismatch: {files[-2]}"):
+            receive_many(self.remote, self.root, files)
+        self.assert_received_prefix(files, 2)
+
+    def test_batch_receive_resumes_after_rename_interruption_and_commits_marker_last(self):
+        files = self.generation_receive_batch()
+        sync_replace = runner_module._sync_replace
+        committed = []
+        retry = False
+
+        def commit(temporary, path):
+            name = path.relative_to(self.root).as_posix()
+            if name == files[3] and not retry:
+                raise OSError("rename interrupted")
+            if name == files[-1]:
+                self.assertFalse(path.exists())
+                for previous in files[:-1]:
+                    self.assertEqual((self.root / previous).read_bytes(), previous.encode())
+            sync_replace(temporary, path)
+            committed.append(name)
+
+        with patch.object(runner_module, "_sync_replace", side_effect=commit):
+            with self.assertRaisesRegex(OSError, "rename interrupted"):
+                receive_many(self.remote, self.root, files)
+            self.assert_received_prefix(files, 3)
+            retry = True
+            self.assertEqual(receive_many(self.remote, self.root, files), 4)
+        self.assert_received_prefix(files, len(files))
+        self.assertEqual(committed, files[2:])
+        self.assertEqual([names for names, _ in self.remote.download_batches], [files[2:], files[3:]])
 
     def test_upload_checks_remote_hash_and_existing_remote_content(self):
         write(self.root / "model.onnx", b"network")
@@ -555,7 +661,7 @@ class StorageTests(RunnerCase):
         self.assertTrue(all((self.remote_root / name).read_bytes() == (self.root / name).read_bytes() for name in files))
         send(self.remote, self.root, files)
         self.assertEqual(len(self.remote.upload_batches), 1)
-        self.assertEqual(self.remote.hash_batches[-1], (files, 120))
+        self.assertEqual(self.remote.hash_batches, [(files, 122.5)])
 
     def test_batch_rejects_a_mismatch_in_any_file(self):
         files = ["old/chunk-00000.mnsd", "new/chunk-00000.mnsd", "new/chunk-00001.mnsd"]
@@ -570,6 +676,18 @@ class StorageTests(RunnerCase):
                 write(self.remote_root / name, b"expected")
         self.assertEqual(self.remote.uploads, [])
         self.assertEqual(len(self.remote.hash_batches), 3)
+
+    def test_failed_reupload_does_not_reuse_previously_verified_digest(self):
+        files = ["old/chunk-00000.mnsd"]
+        write(self.root / files[0], b"teacher data")
+        send(self.remote, self.root, files)
+        (self.remote_root / files[0]).unlink()
+        self.remote.corrupt = True
+        with self.assertRaisesRegex(ValueError, "checksum mismatch"):
+            send(self.remote, self.root, files)
+        self.remote.corrupt = False
+        with self.assertRaisesRegex(ValueError, "checksum mismatch"):
+            send(self.remote, self.root, files)
 
     def test_generation_restore_sends_only_config_and_committed_pairs(self):
         out = "cycles/cycle-0001/selfplay"
@@ -1011,6 +1129,90 @@ class RemoteTests(unittest.TestCase):
             for name in files:
                 self.assertEqual((destination / name).read_bytes(), (root / name).read_bytes())
 
+    def test_batch_receive_uses_one_metadata_call_and_one_files_from_rsync(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "NAS with spaces"
+            source = Path(directory) / "colab"
+            files = ["old/chunk-00000.mnsd", "new/局面 '\n.mnsd", "new/summary.json"]
+            for name, size in zip(files, (1_000_000, 2_000_000, 500_000)):
+                write(source / name, b"x" * size)
+            write(root / files[0], (source / files[0]).read_bytes())
+            remote = colab_remote("local")
+            trace = root / "cycles-trace.jsonl"
+            remote.trace = Trace(trace)
+            calls = []
+            manifests = []
+            original_run = subprocess.run
+
+            def execute(argv, **kwargs):
+                calls.append((argv[0], kwargs["timeout"]))
+                if argv[0] == "ssh":
+                    self.assertEqual(json.loads(kwargs["input"]), files)
+                    command = shlex.split(argv[-1])
+                    command[-1] = command[-1].replace("cd /content/az\n", "cd " + shlex.quote(str(source)) + "\n")
+                    return original_run(command, **kwargs)
+                self.assertEqual(argv[0], "rsync")
+                self.assertIn("--from0", argv)
+                self.assertEqual(argv[-2], "root@colab:/content/az/")
+                staging = Path(argv[-1])
+                self.assertEqual(staging.parent, root)
+                self.assertTrue(staging.name.startswith(".receive-"))
+                manifest = Path(argv[argv.index("--files-from") + 1])
+                manifests.append(manifest)
+                self.assertEqual(manifest.read_bytes(), ("\0".join(files[1:]) + "\0").encode())
+                transport = argv.index("-e")
+                self.assertEqual(shlex.split(argv[transport + 1]), remote.ssh)
+                local = argv[:transport] + argv[transport + 2:-2] + [str(source) + "/", argv[-1]]
+                return original_run(local, **kwargs)
+
+            try:
+                with patch("minase_zero.runner.subprocess.run", side_effect=execute):
+                    self.assertEqual(receive_many(remote, root, files), 2)
+            finally:
+                remote.trace.close()
+            self.assertEqual(calls, [("ssh", 120), ("rsync", 122.5)])
+            self.assertEqual(len(manifests), 1)
+            self.assertFalse(manifests[0].exists())
+            self.assertEqual(list(root.glob(".receive-*")), [])
+            for name in files:
+                self.assertEqual((root / name).read_bytes(), (source / name).read_bytes())
+            spans = [row for row in map(json.loads, trace.read_text().splitlines()) if row["event"] == "span"]
+            self.assertEqual([(row["kind"], row["label"], row["ok"]) for row in spans], [("receive", "3", True)])
+
+    def test_send_reuses_verified_hashes_until_missing_or_reconnected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "NAS"
+            destination = Path(directory) / "colab"
+            checkpoint = "train/checkpoint.pt"
+            restored, kept = "old/a.mnsd", "old/b.mnsd"
+            files = [restored, kept, checkpoint]
+            for name in files:
+                write(root / name, name.encode())
+            remote = colab_remote("local")
+
+            def upload(source, names, timeout):
+                for name in names:
+                    write(destination / name, (source / name).read_bytes())
+
+            with patch.object(remote, "missing",
+                              side_effect=lambda names: [name for name in names if not (destination / name).is_file()]) as missing, \
+                    patch.object(remote, "upload", side_effect=upload) as transfer, \
+                    patch.object(remote, "sha256_many",
+                                 side_effect=lambda names, _: {name: digest(destination / name) for name in names}) as remote_hash, \
+                    patch.object(runner_module, "sha256", wraps=runner_module.sha256) as local_hash:
+                send(remote, root, files)
+                send(remote, root, files)
+                (destination / restored).unlink()
+                send(remote, root, files)
+                remote.connect("colab", None)
+                send(remote, root, files)
+            checks = [files, [checkpoint], [restored, checkpoint], files]
+            self.assertEqual([call.args for call in missing.call_args_list], [(files,)] * 4)
+            self.assertEqual([call.args[1] for call in transfer.call_args_list], [files, [restored]])
+            self.assertEqual([call.args[0] for call in remote_hash.call_args_list], checks)
+            self.assertEqual([call.args[0] for call in local_hash.call_args_list],
+                             [root / name for names in checks for name in names])
+
     def test_batch_checksum_rejects_missing_duplicate_or_malformed_results(self):
         remote = colab_remote("local")
         first = "a" * 64 + "  first.mnsd\0"
@@ -1020,6 +1222,33 @@ class RemoteTests(unittest.TestCase):
             with self.subTest(output=output), patch.object(remote, "shell", return_value=output):
                 with self.assertRaises(ValueError):
                     remote.sha256_many(["first.mnsd", "second.mnsd"], 120)
+
+    def test_batch_file_digests_reject_missing_duplicate_or_malformed_records(self):
+        remote = colab_remote("local")
+        first = ["first.mnsd", "a" * 64, 13]
+        second = ["second.json", "b" * 64, 0]
+        records = ([first], [first, first, second], [first, second, ["extra", "c" * 64, 1]],
+                   [first, ["second.json", "bad hash", 0]], [first, ["second.json", "b" * 64, -1]],
+                   [first, ["second.json", "b" * 64, True]], [first, ["second.json", "b" * 64, "0"]],
+                   [first, ["second.json", "b" * 64]], {"first.mnsd": "a" * 64})
+        for output in ["not JSON", *(json.dumps(rows) for rows in records)]:
+            with self.subTest(output=output), patch.object(remote, "shell", return_value=output), \
+                    self.assertRaises(ValueError):
+                remote.digests(["first.mnsd", "second.json"], 120)
+
+    def test_batch_receive_fails_before_transfer_when_a_remote_file_is_absent(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "NAS"
+            source = Path(directory) / "colab"
+            root.mkdir()
+            write(source / "chunk-00000.mnsd", b"teacher data")
+            remote = colab_remote("local")
+            with patch.object(remote, "shell", side_effect=lambda *args: local_shell(source, *args)), \
+                    patch.object(remote, "download_many") as transfer, \
+                    self.assertRaisesRegex(RuntimeError, "summary.json"):
+                receive_many(remote, root, ["chunk-00000.mnsd", "summary.json"])
+            transfer.assert_not_called()
+            self.assertEqual(list(root.iterdir()), [])
 
     def test_failed_batch_transfer_removes_its_file_list(self):
         remote = colab_remote("local")
@@ -1219,6 +1448,66 @@ class RemoteTests(unittest.TestCase):
                         write(root / (stem + ".exit"), b"7\n")
                         self.assertEqual(remote.status(stem), 7)
 
+    def test_wait_returns_early_for_new_chunk_json_with_sorted_regular_files(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            remote = colab_remote("local")
+            stem = "branch's run/selfplay"
+            known = frozenset({"chunk-00000.json"})
+            write(root / (stem + ".pid"), str(os.getpid()).encode())
+            write(root / stem / "chunk-00000.json", b"{}\n")
+            write(root / stem / "config.json", b"{}\n")
+            (root / stem / "chunk-99999.json").mkdir()
+            writer = 'sleep 0.15; touch -- "$1/chunk-00001.mnsd" "$1/chunk-00001.json"'
+            with subprocess.Popen(["bash", "-ec", writer, "writer", stem], cwd=root) as process, \
+                    patch.object(remote, "shell", side_effect=lambda *args: local_shell(root, *args)) as shell:
+                started = time.monotonic()
+                state, names = remote.wait(stem, stem, known, 2.5)
+                elapsed = time.monotonic() - started
+                self.assertEqual(process.wait(timeout=2), 0)
+            self.assertLess(elapsed, 2.5)
+            self.assertEqual(state, "running")
+            self.assertEqual(names, ["chunk-00000.json", "chunk-00001.json", "chunk-00001.mnsd", "config.json"])
+            self.assertEqual(shell.call_args.args[1], 122.5)
+            self.assertEqual(json.loads(shell.call_args.args[2]), ["chunk-00000.json"])
+
+    def test_wait_returns_exit_code_within_one_poll_after_process_ends(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            remote = colab_remote("local")
+            job = "sleep 0.15; echo 7 > job.exit.tmp; mv -- job.exit.tmp job.exit; exit 7"
+            with subprocess.Popen(["bash", "-ec", job], cwd=root) as process, \
+                    patch.object(remote, "shell", side_effect=lambda *args: local_shell(root, *args)):
+                write(root / "job.pid", str(process.pid).encode())
+                started = time.monotonic()
+                self.assertEqual(remote.wait("job", None, frozenset(), 2.5), (7, []))
+                self.assertLess(time.monotonic() - started, 1.8)
+                self.assertEqual(process.wait(timeout=2), 7)
+
+    def test_wait_returns_running_when_no_change_occurs_before_deadline(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            remote = colab_remote("local")
+            write(root / "job.pid", str(os.getpid()).encode())
+            write(root / "job/chunk-00000.json", b"{}\n")
+            write(root / "job/chunk-00001.mnsd", b"not committed yet")
+            with patch.object(remote, "shell", side_effect=lambda *args: local_shell(root, *args)):
+                started = time.monotonic()
+                state, names = remote.wait("job", "job", frozenset({"chunk-00000.json"}), 0.2)
+                elapsed = time.monotonic() - started
+            self.assertEqual((state, names), ("running", ["chunk-00000.json", "chunk-00001.mnsd"]))
+            self.assertGreaterEqual(elapsed, 0.2)
+            self.assertLess(elapsed, 1.0)
+
+    def test_wait_stops_if_process_disappeared_without_an_exit_code(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            remote = colab_remote("local")
+            write(root / "job.pid", b"2147483647\n")
+            with patch.object(remote, "shell", side_effect=lambda *args: local_shell(root, *args)), \
+                    self.assertRaisesRegex(RuntimeError, "process disappeared without an exit code"):
+                remote.wait("job", None, frozenset(), 0.2)
+
     def test_detached_start_redirects_all_streams_and_records_exit_after_failure(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -1284,6 +1573,7 @@ class RemoteTests(unittest.TestCase):
                 ("span", kind, f"branch's runs/job-{code}", True)
                 for code in (0, 7) for kind in ("start", "status")
             ])
+            self.assertEqual([row["result"] for row in rows if row["kind"] == "status"], [0, 7])
 
 
 class MachineTests(unittest.TestCase):
@@ -1868,11 +2158,16 @@ if engine:
         self.remote.states["cycles/cycle-0001/selfplay"] = ["new", "running", 0]
         with patch("minase_zero.runner.time.sleep") as sleep:
             self.runner.run()
-        sleep.assert_called_once_with(60)
+        sleep.assert_not_called()
         self.assertEqual(json.loads((self.root / "cycles.jsonl").read_text())["cycle"], 1)
         rows = [json.loads(line) for line in (self.root / "cycles-trace.jsonl").read_text().splitlines()]
         spans = [row for row in rows if row["event"] == "span"]
-        self.assertTrue({"receive", "send", "status", "start", "sleep", "local"} <= {row["kind"] for row in spans})
+        kinds = {row["kind"] for row in spans}
+        self.assertTrue({"receive", "send", "status", "start", "local"} <= kinds)
+        self.assertNotIn("sleep", kinds)
+        self.assertEqual([(Path(row["label"]).name, row["result"]) for row in spans if row["kind"] == "status"],
+                         [("selfplay", "new"), ("selfplay", "running"), ("selfplay", 0),
+                          ("train", "new"), ("train", 0), ("check", "new"), ("check", 0)])
         self.assertTrue(all(row["ok"] is True for row in spans))
         clocks = [row for row in rows if row["event"] == "clock"]
         self.assertEqual([row["stem"] for row in clocks], [
@@ -2089,6 +2384,10 @@ if engine:
         with self.assertRaises(FileNotFoundError):
             self.runner.run()
         self.assertFalse((self.root / "cycles/cycle-0001/train/summary.json").exists())
+        self.assertEqual((self.root / "cycles/cycle-0001/train/checkpoint.pt").read_bytes(), b"checkpoint 1")
+        self.assertTrue((self.root / "cycles/cycle-0001/selfplay/chunk-00000.json").is_file())
+        self.assertTrue((self.root / "cycles/cycle-0001/selfplay.err").is_file())
+        self.assertFalse((self.root / "cycles/cycle-0001/check.exit").exists())
         self.assertFalse((self.root / "cycles.jsonl").exists())
         self.assertEqual([Path(item[0]).name for item in self.remote.starts], ["selfplay", "train"])
 
@@ -2106,14 +2405,31 @@ if engine:
         with self.assertRaises(ValueError):
             self.runner.run()
         self.assertFalse((self.root / "cycles/cycle-0001/train/summary.json").exists())
+        self.assertTrue((self.root / "cycles/cycle-0001/train/model.onnx").is_file())
+        self.assertTrue((self.root / "cycles/cycle-0001/train.log").is_file())
+        self.assertTrue((self.root / "cycles/cycle-0001/train/checkpoint.pt").is_file())
+        self.assertFalse((self.root / "cycles/cycle-0001/check.exit").exists())
         self.assertFalse((self.root / "cycles.jsonl").exists())
 
 
     def test_comparison_failure_receives_all_outputs_and_blocks_next_cycle(self):
         self.compare_failure = True
-        with self.assertRaises(RuntimeError):
+        out = "cycles/cycle-0001/check"
+        check = self.root / out
+        marker = self.root / (out + ".exit")
+        sync_replace = runner_module._sync_replace
+
+        def commit(temporary, path):
+            if path == marker:
+                self.assertEqual((self.root / (out + ".log")).read_bytes(), b"process log\n")
+                self.assertEqual({p.name for p in check.iterdir()},
+                                 {p.name for p in (self.remote_root / out).iterdir()})
+            sync_replace(temporary, path)
+
+        with patch.object(runner_module, "_sync_replace", side_effect=commit), \
+                self.assertRaisesRegex(RuntimeError, "network check exited 1"):
             self.execute(replace(self.options, last_cycle=2))
-        check = self.root / "cycles/cycle-0001/check"
+        self.assertEqual(marker.read_text(), "1\n")
         self.assertEqual(len(list(check.glob("*.compare.json"))), 6)
         self.assertEqual(len(list(check.glob("*.compare.exit"))), 6)
         self.assertEqual((check / "cpu-b7.compare.exit").read_text().strip(), "1")
@@ -2139,13 +2455,32 @@ if engine:
         stem = "cycles/cycle-0001/selfplay"
         self.remote.states[stem] = ["running", "running", 0]
         before = len(self.remote.starts)
-        with patch("minase_zero.runner.time.sleep") as sleep:
+        late = [f"{stem}/chunk-00001{suffix}" for suffix in (".mnsd", ".json")]
+        saved = {name: (self.remote_root / name).read_bytes() for name in late}
+        for name in late:
+            (self.remote_root / name).unlink()
+        self.remote.waits.clear()
+        self.remote.download_batches.clear()
+        wait = self.remote.wait
+
+        def finish_on_second_wait(job, watch, known, seconds):
+            if known:
+                for name in late:
+                    write(self.remote_root / name, saved[name])
+            return wait(job, watch, known, seconds)
+
+        with patch.object(self.remote, "wait", side_effect=finish_on_second_wait), \
+                patch.object(self.remote, "files", side_effect=AssertionError("monitored generation listed files")):
             result, _ = self.runner.generation(1, stem, "cycles/cycle-0000/model.onnx", 1000000000, 10, 5, 0.0, 1000)
         self.assertEqual(result["games"], 10)
         self.assertEqual(len(self.remote.starts), before)
-        sleep.assert_called_once_with(60)
-        downloaded = [name for name in self.remote.downloads if name.startswith(stem + "/")]
-        self.assertLess(downloaded.index(stem + "/chunk-00000.mnsd"), downloaded.index(stem + "/chunk-00000.json"))
+        self.assertEqual(self.remote.waits, [(stem, stem, frozenset(), 60),
+                                             (stem, stem, frozenset({"chunk-00000.json"}), 60)])
+        self.assertEqual([batch for batch, _ in self.remote.download_batches], [
+            [stem + "/config.json"],
+            [stem + "/chunk-00000.mnsd", stem + "/chunk-00000.json"],
+            [*late, stem + ".out", stem + ".err", stem + "/summary.json"],
+        ])
 
     def test_failed_generation_keeps_chunks_and_stops_before_training(self):
         complete = self.remote.on_start
@@ -2155,10 +2490,16 @@ if engine:
             return 3
 
         self.remote.on_start = fail_after_output
-        with self.assertRaises(RuntimeError):
+        with self.assertRaisesRegex(RuntimeError, "generation exited 3"):
             self.runner.run()
-        self.assertTrue((self.root / "cycles/cycle-0001/selfplay/chunk-00000.json").is_file())
-        self.assertFalse((self.root / "cycles/cycle-0001/selfplay/summary.json").exists())
+        out = "cycles/cycle-0001/selfplay"
+        for name in ("config.json", "chunk-00000.mnsd", "chunk-00000.json"):
+            self.assertTrue((self.root / out / name).is_file())
+        for suffix in (".out", ".err"):
+            self.assertEqual((self.root / (out + suffix)).read_bytes(), b"process log\n")
+        self.assertFalse((self.root / out / "summary.json").exists())
+        self.assertFalse((self.root / "cycles/cycle-0001/train/summary.json").exists())
+        self.assertFalse((self.root / "cycles/cycle-0001/check.exit").exists())
         self.assertEqual(len(self.remote.starts), 1)
 
     def test_checkpoint_is_polled_while_attaching_to_running_training(self):
@@ -2169,11 +2510,40 @@ if engine:
         self.remote.states[out] = ["running", "running", 0]
         before = len(self.remote.starts)
         _, files, latest = replay_buffer(self.options, 1, 1000)
-        with patch("minase_zero.runner.time.sleep") as sleep:
+        self.remote.waits.clear()
+        wait = self.remote.wait
+
+        def inspect_progress(*args):
+            if self.remote.waits:
+                self.assertEqual((self.root / out / "checkpoint.pt").read_bytes(), b"checkpoint 1")
+                self.assertFalse((self.root / out / "summary.json").exists())
+            return wait(*args)
+
+        with patch.object(self.remote, "wait", side_effect=inspect_progress):
             self.runner.training(1, files, latest)
         self.assertEqual((self.root / out / "checkpoint.pt").read_bytes(), b"checkpoint 1")
         self.assertEqual(len(self.remote.starts), before)
-        sleep.assert_called_once_with(60)
+        self.assertEqual(self.remote.waits, [(out, None, frozenset(), 60)] * 2)
+
+    def test_failed_training_without_checkpoint_keeps_log_without_summary(self):
+        complete = self.remote.on_start
+
+        def fail_training(stem, body):
+            if stem.endswith("/train"):
+                write_json(self.remote_root / stem / "summary.json", {"cycle": 1})
+                return 9
+            return complete(stem, body)
+
+        self.remote.on_start = fail_training
+        with self.assertRaisesRegex(RuntimeError, "training exited 9"):
+            self.runner.run()
+        out = "cycles/cycle-0001/train"
+        self.assertEqual((self.root / (out + ".log")).read_bytes(), b"process log\n")
+        self.assertTrue((self.root / "cycles/cycle-0001/selfplay/chunk-00000.json").is_file())
+        self.assertFalse((self.root / out / "checkpoint.pt").exists())
+        self.assertFalse((self.root / out / "summary.json").exists())
+        self.assertFalse((self.root / "cycles/cycle-0001/check.exit").exists())
+        self.assertEqual([Path(item[0]).name for item in self.remote.starts], ["selfplay", "train"])
 
     def test_new_machine_resumes_nas_checkpoint_without_repeating_completed_generation(self):
         complete = self.remote.on_start
@@ -2181,14 +2551,19 @@ if engine:
         def interrupt_training(stem, body):
             if stem.endswith("/train"):
                 write(self.remote_root / stem / "checkpoint.pt", b"partial checkpoint")
+                write(self.remote_root / (stem + ".log"), b"training failure\n")
                 return 9
             return complete(stem, body)
 
         self.remote.on_start = interrupt_training
-        with self.assertRaises(RuntimeError):
+        with self.assertRaisesRegex(RuntimeError, "training exited 9"):
             self.runner.run()
         ledger = (self.root / "seed-ledger.jsonl").read_bytes()
         self.assertEqual((self.root / "cycles/cycle-0001/train/checkpoint.pt").read_bytes(), b"partial checkpoint")
+        cycle = self.root / "cycles/cycle-0001"
+        self.assertEqual((cycle / "train.log").read_bytes(), b"training failure\n")
+        self.assertFalse((cycle / "train/summary.json").exists())
+        self.assertFalse((cycle / "check.exit").exists())
         shutil.rmtree(self.remote_root)
         self.remote_root.mkdir()
         self.remote = FakeRemote(self.remote_root)
@@ -2199,6 +2574,8 @@ if engine:
         command = shlex.split(self.remote.starts[0][1])
         self.assertEqual(command[command.index("train"):], ["train", "--resume", "cycles/cycle-0001/train", "--device", "cuda", "--replay-threads", "12", "--lr", "0.01"])
         self.assertIn("cycles/cycle-0001/train/checkpoint.pt", self.remote.uploads)
+        self.assertEqual((cycle / "train.log").read_bytes(), b"process log\n")
+        self.assertEqual([path.read_bytes() for path in cycle.glob("train-logs-*/train.log")], [b"training failure\n"])
         self.assertEqual((self.root / "seed-ledger.jsonl").read_bytes(), ledger)
         row = json.loads((self.root / "cycles.jsonl").read_text())
         self.assertEqual(row["elapsed_seconds"]["training"], 7200)
@@ -2247,6 +2624,8 @@ if engine:
 
         def interrupt_generation(stem, body):
             complete(stem, body)
+            write(self.remote_root / (stem + ".out"), b"generation output before failure\n")
+            write(self.remote_root / (stem + ".err"), b"generation failure\n")
             return 9
 
         self.remote.on_start = interrupt_generation
@@ -2264,6 +2643,13 @@ if engine:
             "config.json", "chunk-00000.mnsd", "chunk-00000.json",
             "chunk-00001.mnsd", "chunk-00001.json",
         )])
+        cycle = self.root / "cycles/cycle-0001"
+        self.assertEqual((cycle / "selfplay.out").read_bytes(), b"process log\n")
+        self.assertEqual((cycle / "selfplay.err").read_bytes(), b"process log\n")
+        self.assertEqual([path.read_bytes() for path in cycle.glob("selfplay-logs-*/selfplay.out")],
+                         [b"generation output before failure\n"])
+        self.assertEqual([path.read_bytes() for path in cycle.glob("selfplay-logs-*/selfplay.err")],
+                         [b"generation failure\n"])
         self.assertEqual((self.root / "seed-ledger.jsonl").read_bytes(), ledger)
         self.assertTrue((self.root / "nets/cycle-0001.onnx").exists())
 

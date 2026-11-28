@@ -74,15 +74,25 @@ NASにsummary.jsonがある生成はconfig.jsonのgeneration_commitを受け入�
 学習後のネットはCPUとTensorRTのバッチ1、7、256の6通りで照合し、本線ではnets/cycle-NNNN.onnxへ読み取り専用で確定する。
 記録には各照合の結果を残す。
 
-送信では借りた機械にないファイルを一括で調べ、1回のrsync --files-fromで送り、既存分も含む全ファイルを一括でsha256sumにより照合する。
-存在確認のJSON配列と検査和のNUL区切りのファイル名は標準入力で渡し、コマンドの引数には並べない。
+送信では借りた機械にないファイルを毎回一括で調べ、なければ1回のrsync --files-fromで送る。
+同じ接続で照合済みのファイルが借りた機械にあれば、照合を省く。
+接続し直すと照合の記録を捨てる。
+この方式は、両方の機械で照合済みのファイルが書き換わらないことを前提とする。
+未照合のファイル、送り直したファイル、およびcheckpoint.ptは送信後に一括で照合する。
+存在確認と検査和の照会のファイル名は標準入力で渡し、コマンドの引数には並べない。
 生成の塊の復元も同じ経路を使う。
-一括の転送と照合の制限時間は、送信バイト数を1 MB/秒（1 MB = 10⁶ B）で割った秒数に120秒を足す。
-受信の制限時間は、受信バイト数を1 MB/秒で割った秒数に120秒を足す。
+一括送信と送信後の照合の制限時間は、送信バイト数の合計を1 MB/秒（1 MB = 10⁶ B）で割った秒数に120秒を足す。
+受信の制限時間も、実際に転送するバイト数の合計から同じ規則で求める。
 vast.aiの接続先の照会は600秒、ほかの外部コマンドは120秒とする。
 
-塊はJSONを最後に、生成と学習はsummary.jsonを最後に受け取る。
-SHA-256を照合してから一時ファイルを改名し、既存ファイルの相違はエラーにする。
+書き換わらないファイルの検査和と大きさを一括で照会し、手元にあるファイルの検査和が異なればエラーにする。
+残りは1回のrsync --files-fromで一時ディレクトリに受け取り、全件のSHA-256が一致してから順に改名して確定する。
+各塊ではMNSDをJSONより先に確定する。
+生成は残りの塊とログの後にsummary.jsonを確定し、学習はチェックポイント、ネット、ログ、および集計の照合の後にsummary.jsonを確定する。
+照合では出力とログの後にcheck.exitを確定する。
+生成または学習が0以外で終わった場合は、再開用の塊またはチェックポイントとログを受け取ってから止め、summary.jsonは確定しない。
+新しい生成器または学習器を起動するとき、手元に前回のログがあれば別のディレクトリに保存する。
+照合が0以外で終わった場合も、出力とログを受け取ってcheck.exitを確定してから止める。
 置き換えを許すのは学習中のcheckpoint.ptと追記する台帳だけである。
 NASで受信済みの工程は機械を替えても再実行しない。
 シードの台帳は既存のものを使い、見つからなければエラーにする。
@@ -93,11 +103,17 @@ checkpoint.ptは借りた機械で一時の名前へ複写し、その版の検�
 
 借りた機械では、本体の開始時刻と終了時刻を<stem>.clock-startと<stem>.clock-endに小数点以下9桁のUNIX秒で書く。
 作業機では<cycles_dir>-trace.jsonlに、遠隔コマンドの試行ごとのcall行、処理区間のspan行、時計の照会のclock行を追記する。
-span行のkindはreceive、send、status、start、query、sleep、localのいずれかとする。
+span行のkindはreceive、send、status、start、query、localのいずれかとする。
+書き換わらないファイルのreceive行のlabelは、受信を求めたファイル数の10進表記とする。
+status行のresultには照会が返した状態または終了コードを記録し、照会が失敗した場合はnullとする。
 各行の開始時刻と終了時刻は、作業機の時計によるUNIX秒で記録する。
 各行にサイクル番号を記録し、サイクル開始前はnullとする。
 時計の照会は、各プロセスの監視ループに入る直前に1回行う。
 
+監視では借りた機械で1秒ごとに状態を調べ、プロセスの終了、塊のJSON一覧の変化、または待ち時間の上限まで待つ。
+必須の--poll-secondsには、借りた機械で1回に待つ最長の秒数を指定する。
+生成の監視では返された一覧から新しい塊を受け取り、学習の監視では待ち合わせが戻るたびにチェックポイントを受け取る。
+待ち合わせのSSHの制限時間は--poll-secondsに120秒を足した秒数とする。
 PIDが残っていて終了コードがなく、プロセスもいなければ異常終了として止める。
 接続の終了コード255とHTTP 429だけは30秒間隔で最大5回再試行する。
 次のサイクルは、現在の時刻にcycle-minutesを足した時刻がdeadline以前の場合に始める。
@@ -112,10 +128,12 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from fnmatch import fnmatchcase
 from functools import cached_property
 import hashlib
 import importlib.util
 import inspect
+from itertools import batched
 import json
 import math
 import os
@@ -494,17 +512,17 @@ class Trace:
 
     @staticmethod
     @contextmanager
-    def span(trace: "Trace | None", kind: str, label: str) -> Iterator[None]:
+    def span(trace: "Trace | None", kind: str, label: str, **fields) -> Iterator[dict]:
         if trace is None:
-            yield
+            yield fields
             return
         started = time.time()
         ok = False
         try:
-            yield
+            yield fields
             ok = True
         finally:
-            trace.write("span", kind=kind, label=label, started=started, ended=time.time(), ok=ok)
+            trace.write("span", kind=kind, label=label, started=started, ended=time.time(), ok=ok, **fields)
 
 
 class Remote:
@@ -519,6 +537,7 @@ class Remote:
         self.kind = kind
         self.vast_instance = vast_instance
         self.paths = RemotePaths(kind)
+        self.verified: dict[str, str] = {}
         if kind == "colab":
             self.host = "colab"
             self.ssh = ["ssh", "-o", f"ProxyCommand=colab ssh --proxy-mode -s {self.session}",
@@ -616,13 +635,47 @@ class Remote:
             raise ValueError("remote SHA-256 files differ from requested files")
         return hashes
 
+    def digests(self, files: list[str], timeout: float) -> dict[str, tuple[str, int]]:
+        script = """import hashlib, json, os, sys
+records = []
+for name in json.load(sys.stdin):
+    digest = hashlib.sha256()
+    with open(name, "rb") as source:
+        for block in iter(lambda: source.read(1024 * 1024), b""):
+            digest.update(block)
+        records.append([name, digest.hexdigest(), os.fstat(source.fileno()).st_size])
+print(json.dumps(records))
+"""
+        records = json.loads(self.shell(shlex.join(["python3", "-c", script]), timeout, json.dumps(files)))
+        if not isinstance(records, list):
+            raise ValueError("invalid remote file digests")
+        digests = {}
+        for record in records:
+            if not isinstance(record, list) or len(record) != 3:
+                raise ValueError("invalid remote file digest record")
+            name, digest, size = record
+            if (not isinstance(name, str) or name in digests
+                    or not isinstance(digest, str) or re.fullmatch(r"[0-9a-f]{64}", digest) is None
+                    or type(size) is not int or size < 0):
+                raise ValueError(f"invalid remote file digest: {record!r}")
+            digests[name] = (digest, size)
+        if digests.keys() != set(files):
+            raise ValueError("remote file digests differ from requested files")
+        return digests
+
     def upload(self, root: Path, files: list[str], timeout: float) -> None:
         """相対パスの列を1回のrsyncで送り、作業ディレクトリからの配置を保つ。"""
+        self._rsync_files(str(root) + "/", self.rsync_root, files, timeout)
+
+    def download_many(self, files: list[str], target: Path, timeout: float) -> None:
+        self._rsync_files(self.rsync_root, str(target) + "/", files, timeout)
+
+    def _rsync_files(self, source: str, target: str, files: list[str], timeout: float) -> None:
         with tempfile.NamedTemporaryFile() as manifest:
             manifest.write(("\0".join(files) + "\0").encode("utf-8"))
             manifest.flush()
             self._call(["rsync", "-a", "-s", "--from0", "--files-from", manifest.name,
-                        "-e", shlex.join(self.ssh), "--", str(root) + "/", self.rsync_root], timeout)
+                        "-e", shlex.join(self.ssh), "--", source, target], timeout)
 
     def download(self, relative: str, target: Path, timeout: float) -> None:
         self._call(["rsync", "-a", "-s", "-e", shlex.join(self.ssh), "--",
@@ -657,6 +710,7 @@ elif test -f {pid}; then
     [[ "$pid" =~ ^[1-9][0-9]*$ ]] || exit 1
     if kill -0 "$pid" 2>/dev/null && [[ $(ps -p "$pid" -o stat=) != Z* ]]; then
         echo running
+    elif test -f {code}; then cat {code}
     else
         echo {shlex.quote('process disappeared without an exit code: ' + stem)} >&2
         exit 1
@@ -664,14 +718,48 @@ elif test -f {pid}; then
 else echo new
 fi"""
 
+    @staticmethod
+    def _parse_status(stem: str, state: str) -> str | int:
+        if state in ("new", "running"):
+            return state
+        if re.fullmatch(r"[0-9]+", state) is None or int(state) > 255:
+            raise ValueError(f"invalid process status for {stem}: {state!r}")
+        return int(state)
+
     def status(self, stem: str) -> str | int:
-        with Trace.span(self.trace, "status", stem):
-            state = self.shell(self._status_script(stem), 120).strip()
-            if state in ("new", "running"):
-                return state
-            if re.fullmatch(r"[0-9]+", state) is None or int(state) > 255:
-                raise ValueError(f"invalid process status for {stem}: {state!r}")
-            return int(state)
+        with Trace.span(self.trace, "status", stem, result=None) as fields:
+            state = self._parse_status(stem, self.shell(self._status_script(stem), 120).strip())
+            fields["result"] = state
+            return state
+
+    def wait(self, stem: str, watch: str | None, known: frozenset[str], seconds: float) -> tuple[str | int, list[str]]:
+        script = """import fnmatch, json, pathlib, subprocess, sys, time
+status, watch, seconds = sys.argv[1:]
+known = set(json.load(sys.stdin))
+directory = pathlib.Path(watch) if watch else None
+deadline = time.monotonic() + float(seconds)
+while True:
+    result = subprocess.run(["bash", "-c", status], stdout=subprocess.PIPE, text=True)
+    if result.returncode != 0:
+        sys.exit(result.returncode)
+    state = result.stdout.strip()
+    names = []
+    if directory is not None and directory.exists():
+        names = [p.name for p in directory.iterdir() if p.is_file()]
+    remaining = deadline - time.monotonic()
+    if (state != "running" or remaining <= 0
+            or (directory is not None and {n for n in names if fnmatch.fnmatchcase(n, "chunk-*.json")} != known)):
+        print(json.dumps([state, sorted(names)]))
+        break
+    time.sleep(min(1, remaining))
+"""
+        command = shlex.join(["python3", "-c", script, self._status_script(stem), watch if watch is not None else "",
+                              str(seconds)])
+        with Trace.span(self.trace, "status", stem, result=None) as fields:
+            state, names = json.loads(self.shell(command, seconds + 120, json.dumps(sorted(known))))
+            parsed = self._parse_status(stem, state)
+            fields["result"] = parsed
+            return parsed, names
 
     def start(self, stem: str, body: str, stdout: str, stderr: str) -> None:
         with Trace.span(self.trace, "start", stem):
@@ -695,20 +783,50 @@ fi"""
             self.shell(script, 120)
 
 
-def receive(remote: Remote, root: Path, relative: str, replace: bool) -> bool:
-    """検査和の一致した一時ファイルだけを確定する。既存の異なる内容は保持する。"""
+def receive_many(remote: Remote, root: Path, files: list[str]) -> int:
+    """全件の照合が済んだ後に、書き換わらないファイルを列の順に確定する。"""
+    with Trace.span(remote.trace, "receive", str(len(files))):
+        if not files:
+            return 0
+        digests = remote.digests(files, 120)
+        pending = []
+        total_bytes = 0
+        for name in files:
+            expected, size = digests[name]
+            path = root / name
+            if path.exists():
+                if sha256(path) != expected:
+                    raise ValueError(f"immutable file differs: {name}")
+            else:
+                pending.append(name)
+                total_bytes += size
+        if not pending:
+            return 0
+        staging = Path(tempfile.mkdtemp(dir=root, prefix=".receive-"))
+        try:
+            remote.download_many(pending, staging, 120 + total_bytes / 1_000_000)
+            for name in pending:
+                if sha256(staging / name) != digests[name][0]:
+                    raise ValueError(f"checksum mismatch: {name}")
+            for name in pending:
+                path = root / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                _sync_replace(staging / name, path)
+        finally:
+            shutil.rmtree(staging)
+        return len(pending)
+
+
+def receive(remote: Remote, root: Path, relative: str) -> bool:
+    """借りた機械で複写したチェックポイントを照合し、手元の版を置き換える。"""
     with Trace.span(remote.trace, "receive", relative):
         path = root / relative
-        source = str(Path(relative).with_name(f".{path.name}.snapshot")) if replace else relative
+        source = str(Path(relative).with_name(f".{path.name}.snapshot"))
         try:
-            if replace:
-                remote.copy(relative, source)
+            remote.copy(relative, source)
             expected = remote.sha256(source)
-            if path.exists():
-                if sha256(path) == expected:
-                    return False
-                if not replace:
-                    raise ValueError(f"immutable file differs: {relative}")
+            if path.exists() and sha256(path) == expected:
+                return False
             timeout = 120 + remote.size(source) / 1_000_000
             path.parent.mkdir(parents=True, exist_ok=True)
             temporary = path.with_name(f".{path.name}.tmp")
@@ -721,22 +839,26 @@ def receive(remote: Remote, root: Path, relative: str, replace: bool) -> bool:
                 temporary.unlink(missing_ok=True)
             return True
         finally:
-            if replace:
-                remote.remove(source)
+            remote.remove(source)
 
 
 def send(remote: Remote, root: Path, files: list[str]) -> None:
-    """不足するファイルだけを一括送信し、既存分も含めて全件の検査和を照合する。"""
+    """不足分を一括送信し、借りた機械で照合済みのファイルは書き換わらないものとして扱う。"""
     with Trace.span(remote.trace, "send", str(len(files))):
-        expected = {name: sha256(root / name) for name in files}
         missing = remote.missing(files)
+        for name in missing:
+            remote.verified.pop(name, None)
+        expected = {name: sha256(root / name) for name in files if name not in remote.verified}
+        if not expected:
+            return
         timeout = 120 + sum((root / name).stat().st_size for name in missing) / 1_000_000
         if missing:
             remote.upload(root, missing, timeout)
-        actual = remote.sha256_many(files, timeout)
-        for name in files:
-            if actual[name] != expected[name]:
+        actual = remote.sha256_many(list(expected), timeout)
+        for name, digest in expected.items():
+            if actual[name] != digest:
                 raise ValueError(f"checksum mismatch: {name}")
+        remote.verified.update((name, digest) for name, digest in expected.items() if Path(name).name != "checkpoint.pt")
 
 
 def chunk_files(names: list[str]) -> list[str]:
@@ -805,24 +927,42 @@ class Runner:
                                      "elapsed_seconds": (ended - started).total_seconds()}))
         return read_json(path)["elapsed_seconds"]
 
-    def _monitor(self, cycle: int, stem: str, progress) -> int:
+    def _monitor(self, cycle: int, stem: str, *, watch: str | None = None,
+                 checkpoint: str | None = None) -> tuple[int, list[str]]:
         self.remote.clock(stem)
+        known: frozenset[str] = frozenset()
         while True:
-            state = self.remote.status(stem)
-            count = progress()
+            state, names = self.remote.wait(stem, watch, known, self.options.poll_seconds)
+            if state == "new":
+                raise RuntimeError(f"job was not started: {stem}")
+            count = 0
+            if watch is not None and state == "running":
+                files = self._generation_files(watch, names)
+                if files:
+                    count = receive_many(self.remote, self.root, files)
+                known = frozenset(name for name in names if fnmatchcase(name, "chunk-*.json"))
+            elif checkpoint is not None and self.remote.exists(checkpoint):
+                count = int(receive(self.remote, self.root, checkpoint))
             self.log(cycle, f"{Path(stem).name} status={state} received={count}")
             if isinstance(state, int):
-                return state
-            if state != "running":
-                raise RuntimeError(f"job was not started: {stem}")
-            with Trace.span(self.remote.trace, "sleep", stem):
-                time.sleep(self.options.poll_seconds)
+                return state, names
 
-    def _pull_chunks(self, out: str) -> int:
-        names = self.remote.files(out)
-        files = (["config.json"] if "config.json" in names else []) + chunk_files(names)
-        return sum(receive(self.remote, self.root, f"{out}/{name}", False)
-                   for name in files if not (self.root / out / name).exists())
+    def _generation_files(self, out: str, names: list[str]) -> list[str]:
+        directory = self.root / out
+        files = ["config.json"] if "config.json" in names and not (directory / "config.json").exists() else []
+        for pair in batched(chunk_files(names), 2, strict=True):
+            if any(not (directory / name).is_file() for name in pair):
+                files.extend(pair)
+        return [f"{out}/{name}" for name in files]
+
+    def _archive_logs(self, stem: str, *suffixes: str) -> None:
+        """新しい起動のログと区別できるように、前回のログを残す。"""
+        paths = (self.root / (stem + suffix) for suffix in suffixes)
+        logs = [path for path in paths if path.exists()]
+        if logs:
+            previous = Path(tempfile.mkdtemp(dir=logs[0].parent, prefix=f"{Path(stem).name}-logs-"))
+            for path in logs:
+                _sync_replace(path, previous / path.name)
 
     def restore_generation(self, out: str) -> None:
         directory = self.root / out
@@ -836,7 +976,7 @@ class Runner:
         config_path = local_summary.parent / "config.json"
         if not local_summary.exists():
             if not config_path.exists() and self.remote.exists(out + "/config.json"):
-                receive(self.remote, self.root, out + "/config.json", False)
+                receive_many(self.remote, self.root, [out + "/config.json"])
             if config_path.exists() and read_json(config_path)["generation_commit"] != self.options.generation_commit:
                 raise ValueError(f"generation commit differs: {out}")
             state = self.remote.status(out)
@@ -855,19 +995,26 @@ class Runner:
                            "--simulations", str(self.options.simulations), "--resign-threshold", repr(float(resign_threshold)),
                            "--threads", str(threads), "--devices", str(devices),
                            "--games-per-thread", str(self.options.games_per_thread)]
+                self._archive_logs(out, ".out", ".err")
                 self._begin(out)
                 self.remote.start(out, shlex.join(command), out + ".out", out + ".err")
                 state = "running"
             self._begin(out)
-            if state != "new":
-                code = self._monitor(cycle, out, lambda: self._pull_chunks(out))
-                if code != 0:
-                    raise RuntimeError(f"generation exited {code}: {out}")
-            self._pull_chunks(out)
-            if read_json(config_path)["generation_commit"] != self.options.generation_commit:
-                raise ValueError(f"generation commit differs: {out}")
-            for relative in (out + ".out", out + ".err", out + "/summary.json"):
-                receive(self.remote, self.root, relative, False)
+            if state == "new":
+                code, names = 0, self.remote.files(out)
+            else:
+                code, names = self._monitor(cycle, out, watch=out)
+            if code == 0:
+                if not config_path.exists() and "config.json" in names:
+                    receive_many(self.remote, self.root, [out + "/config.json"])
+                if read_json(config_path)["generation_commit"] != self.options.generation_commit:
+                    raise ValueError(f"generation commit differs: {out}")
+            files = [*self._generation_files(out, names), out + ".out", out + ".err"]
+            if code == 0:
+                files.append(out + "/summary.json")
+            receive_many(self.remote, self.root, files)
+            if code != 0:
+                raise RuntimeError(f"generation exited {code}: {out}")
         self._begin(out)
         summary = read_json(local_summary)
         config = read_json(config_path)
@@ -941,28 +1088,24 @@ class Runner:
                 initial = (self.options.cycle_path(0) + "/checkpoint.pt" if cycle == 1 else
                            self.options.cycle_path(cycle - 1) + "/train/checkpoint.pt")
                 send(self.remote, self.root, [initial])
+                self._archive_logs(out, ".log")
                 self._begin(out)
                 self.remote.start(out, shlex.join(command), out + ".log", out + ".log")
                 state = "running"
             self._begin(out)
             checkpoint = out + "/checkpoint.pt"
-
-            def pull_checkpoint() -> int:
-                if not self.remote.exists(checkpoint):
-                    return 0
-                return int(receive(self.remote, self.root, checkpoint, True))
-
             if state != "new":
-                code = self._monitor(cycle, out, pull_checkpoint)
+                code, _ = self._monitor(cycle, out, checkpoint=checkpoint)
                 if code != 0:
+                    receive_many(self.remote, self.root, [out + ".log"])
                     raise RuntimeError(f"training exited {code}: {out}")
             # 集計を一時領域で読み、ネットを受信・照合してから完了印を置く。
             with tempfile.TemporaryDirectory(prefix="minase-zero-summary-") as directory:
                 staging = Path(directory)
-                receive(self.remote, staging, out + "/summary.json", False)
+                receive_many(self.remote, staging, [out + "/summary.json"])
                 summary = read_json(staging / out / "summary.json")
-                for relative in (checkpoint, out + "/model.onnx", out + ".log"):
-                    receive(self.remote, self.root, relative, relative == checkpoint)
+                receive(self.remote, self.root, checkpoint)
+                receive_many(self.remote, self.root, [out + "/model.onnx", out + ".log"])
                 with Trace.span(self.remote.trace, "local", "training-network-sha256"):
                     if summary["cycle"] != cycle or summary["network_sha256"] != sha256(self.root / out / "model.onnx"):
                         raise ValueError(f"training summary does not match cycle or network: {out}")
@@ -1030,11 +1173,9 @@ class Runner:
                 self._begin(out)
                 self.remote.start(out, self.check_script(cycle), out + ".log", out + ".log")
             self._begin(out)
-            self._monitor(cycle, out, lambda: 0)
-            for name in self.remote.files(out):
-                receive(self.remote, self.root, f"{out}/{name}", False)
-            receive(self.remote, self.root, out + ".log", False)
-            receive(self.remote, self.root, out + ".exit", False)
+            self._monitor(cycle, out)
+            receive_many(self.remote, self.root, [*(f"{out}/{name}" for name in self.remote.files(out)),
+                                                  out + ".log", out + ".exit"])
         self._begin(out)
         code = int(code_path.read_text(encoding="utf-8"))
         if code != 0:
