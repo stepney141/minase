@@ -172,6 +172,7 @@ pub(crate) fn run(
             None,
             &config,
             limits,
+            &mut Duration::default(),
             &clock,
             &AtomicU64::new(0),
             &AtomicBool::new(false),

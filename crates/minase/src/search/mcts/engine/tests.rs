@@ -997,6 +997,40 @@ fn hard_limit_caps_the_batch_using_root_evaluation_time_per_leaf() {
 }
 
 #[test]
+fn hard_limit_caps_the_first_batch_after_a_cached_root() {
+    let clock = Arc::new(ManualClock::default());
+    let batches = Arc::new(Mutex::new(Vec::new()));
+    let engine = engine(TimedEvaluator {
+        clock: clock.clone(),
+        batches: batches.clone(),
+        milliseconds_per_leaf: 21,
+    });
+    let input = initial();
+    let (mut engine, _) = finish(
+        engine
+            .start_with_clock(input.clone(), nodes(2), 1, false, clock.clone())
+            .unwrap(),
+    );
+    assert_eq!(*batches.lock().unwrap(), [1, 1]);
+    batches.lock().unwrap().clear();
+    engine.clear();
+    clock.set(0);
+
+    let limits = SearchLimits::new(None, None, Some(50), None).unwrap();
+    let (engine, event) = finish(
+        engine
+            .start_with_clock(input, limits, 2, false, clock)
+            .unwrap(),
+    );
+    assert_eq!(engine.profile.as_ref().unwrap().cache_hits, 2);
+    // 根と最初の子はキャッシュに当たる。50 msには1葉21 msの推論が2葉分だけ収まる。
+    assert_eq!(*batches.lock().unwrap(), [2]);
+    assert!(matches!(event, SearchEvent::Finished {
+        stop_reason: StopReason::HardLimit, elapsed, ..
+    } if elapsed == Duration::from_millis(42)));
+}
+
+#[test]
 fn hard_limit_uses_time_per_leaf_after_a_multi_leaf_batch() {
     let clock = Arc::new(ManualClock::default());
     let batches = Arc::new(Mutex::new(Vec::new()));
@@ -1609,6 +1643,7 @@ fn pipeline_regression_invalid_second_batch_cancels_both_batches_after_collision
             None,
             &config,
             nodes(5),
+            &mut Duration::default(),
             &ManualClock::default(),
             &AtomicU64::new(0),
             &AtomicBool::new(false),
@@ -1697,6 +1732,7 @@ fn an_already_requested_stop_cannot_skip_the_root_evaluation() {
         None,
         &config.search,
         limits,
+        &mut Duration::default(),
         &clock,
         &AtomicU64::new(0),
         &AtomicBool::new(true),

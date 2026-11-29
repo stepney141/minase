@@ -47,6 +47,7 @@ pub(crate) fn new_cache() -> SearchCache {
 struct PreparedEvaluator {
     inner: Box<dyn Evaluator + Send>,
     cache: SearchCache,
+    time_per_leaf: Duration,
     // 収集と推論で1面ずつ使う。入力は推論器と同時に作り直す。
     input_buffers: Option<[Vec<u8>; 2]>,
 }
@@ -64,6 +65,7 @@ impl PreparedEvaluator {
         Ok(Box::new(Self {
             inner,
             cache: new_cache(),
+            time_per_leaf: Duration::ZERO,
             input_buffers,
         }))
     }
@@ -517,6 +519,7 @@ impl Engine {
                     evaluator.input_buffers.as_mut(),
                     &self.config,
                     limits,
+                    &mut evaluator.time_per_leaf,
                     clock.as_ref(),
                     &hit_ns,
                     &stop,
@@ -624,6 +627,7 @@ fn default_cache_dir(xdg_cache_home: Option<&OsStr>) -> PathBuf {
 }
 
 /// `inputs`の2面を収集と推論で交互に使う。局面だけを使う`bench`では符号化しない。
+/// `time_per_leaf`は探索間で持ち越し、推論を伴うバッチを反映するたびに更新する。
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn run(
     driver: &mut Driver,
@@ -632,6 +636,7 @@ pub(crate) fn run(
     inputs: Option<&mut [Vec<u8>; 2]>,
     config: &SearchConfig,
     limits: SearchLimits,
+    time_per_leaf: &mut Duration,
     clock: &dyn SearchClock,
     hit_ns: &AtomicU64,
     stop: &AtomicBool,
@@ -652,6 +657,7 @@ pub(crate) fn run(
             cache,
             config,
             limits,
+            time_per_leaf,
             clock,
             hit_ns,
             stop,
@@ -661,7 +667,7 @@ pub(crate) fn run(
         let end = end.and_then(|end| {
             // 停止では送信済みの結果を反映する。エラーなら反映せず両方の経路を取り消す。
             if pipeline.outstanding() != 0 {
-                pipeline.receive(
+                *time_per_leaf = pipeline.receive(
                     driver,
                     cache,
                     config.policy_temperature,
@@ -710,6 +716,7 @@ fn run_inner(
     cache: &mut SearchCache,
     config: &SearchConfig,
     limits: SearchLimits,
+    time_per_leaf: &mut Duration,
     clock: &dyn SearchClock,
     hit_ns: &AtomicU64,
     stop: &AtomicBool,
@@ -725,7 +732,6 @@ fn run_inner(
             super::tree::TreeError::InvalidState.into(),
         ));
     };
-    let mut time_per_leaf = Duration::ZERO;
     // 根が展開されるまでは次の葉を選べない。
     if pipeline
         .collecting
@@ -733,7 +739,7 @@ fn run_inner(
     {
         pipeline.collecting.encode(profile)?;
         pipeline.submit(clock)?;
-        time_per_leaf = pipeline.receive(
+        *time_per_leaf = pipeline.receive(
             driver,
             cache,
             temperature,
@@ -753,7 +759,7 @@ fn run_inner(
         let width = remaining.map_or(width, |left| (width as u64).min(left) as usize);
         if width == 0 {
             // 全ての枠が送信済みなら収集をせず、反映後にノード上限を判定する。
-            pipeline.receive(
+            *time_per_leaf = pipeline.receive(
                 driver,
                 cache,
                 temperature,
@@ -764,7 +770,7 @@ fn run_inner(
             continue;
         }
         let collect_size = if outstanding == 0 {
-            match timed_batch_size(width, budget, time_per_leaf, clock, hit_ns) {
+            match timed_batch_size(width, budget, *time_per_leaf, clock, hit_ns) {
                 Ok(size) => size,
                 Err(reason) => return Ok(SearchEnd::Stopped(reason)),
             }
@@ -808,7 +814,7 @@ fn run_inner(
             pipeline.collecting.encode(profile)?;
         }
         if outstanding != 0 {
-            time_per_leaf = pipeline.receive(
+            *time_per_leaf = pipeline.receive(
                 driver,
                 cache,
                 temperature,
@@ -826,7 +832,8 @@ fn run_inner(
             profile.time_capped += u64::from(collect_size < width);
             continue;
         }
-        let send_size = match timed_batch_size(collect_size, budget, time_per_leaf, clock, hit_ns) {
+        let send_size = match timed_batch_size(collect_size, budget, *time_per_leaf, clock, hit_ns)
+        {
             Ok(size) => size,
             Err(reason) => {
                 // 探索を継続する場合だけ収集結果を送信する。
@@ -914,6 +921,7 @@ fn select_leaf(
 ///
 /// GPUの推論時間はバッチの葉数に対して線形より緩く増えるため、小さなバッチから
 /// 大きなバッチを予測すると所要時間を過大に見積もり、hardを超えない側に倒れる。
+/// 推論器を作った直後はキャッシュも空なので、通常は未計測のまま根が当たることはない。
 /// 計測時間が0なら時間による葉数の制限はかけず、softの経過判定だけを行う。
 fn timed_batch_size(
     batch_size: usize,

@@ -2148,6 +2148,7 @@ fn run_checks_tree_before_successful_return() {
         None,
         &SearchConfig::default(),
         nodes(1),
+        &mut std::time::Duration::default(),
         &MonotonicClock::new(),
         &AtomicU64::new(0),
         &AtomicBool::new(false),
