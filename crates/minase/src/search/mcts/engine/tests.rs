@@ -356,6 +356,90 @@ fn profile_counts_batches_and_conserves_simulations_at_node_limit() {
 }
 
 #[test]
+fn collision_budget_scales_between_the_lc0_bounds_without_decreasing() {
+    // 補間式の丸め前の値は、29で1.0283、300で32.2385、2,000で372.6319。
+    for (x, expected) in [
+        (0, 1),
+        (28, 1),
+        (29, 1),
+        (300, 32),
+        (2_000, 373),
+        (144_999, 79_999),
+        (145_000, 80_000),
+        (145_001, 80_000),
+        (u64::MAX, 80_000),
+    ] {
+        assert_eq!(collision_budget(x), expected, "x={x}");
+    }
+    let mut previous = collision_budget(0);
+    for x in 1..=145_000 {
+        let budget = collision_budget(x);
+        assert!(previous <= budget, "x={x}: {previous} > {budget}");
+        previous = budget;
+    }
+}
+
+#[test]
+fn a_small_tree_ends_the_collection_on_its_first_collision() {
+    let mut input = initial();
+    input.root_moves.truncate(1);
+    let batches = Arc::new(Mutex::new(Vec::new()));
+    let (engine, event) = finish(
+        engine(RecordingEvaluator {
+            batches: batches.clone(),
+            value: 0.5,
+        })
+        .start(input, nodes(3), 1, false)
+        .unwrap(),
+    );
+    // 根の子が1つしかないため、1葉目が評価待ちになると次の降下は衝突する。
+    assert_eq!(*batches.lock().unwrap(), [1, 1, 1]);
+    let profile = engine.profile.as_ref().unwrap();
+    assert_eq!(profile.collection_ends, [1, 1, 0, 0]);
+    assert_eq!(profile.collisions, 1);
+    assert_eq!(profile.evaluated + profile.backed_up, 3);
+    assert!(matches!(
+        event,
+        SearchEvent::Finished {
+            nodes: 3,
+            stop_reason: StopReason::NodeLimit,
+            ..
+        }
+    ));
+}
+
+#[test]
+fn a_large_collection_can_continue_after_collisions_and_conserves_simulations() {
+    let mut input = initial();
+    input.root_moves.truncate(1);
+    let mut engine = engine(NonUniformEvaluator);
+    engine.config.batch_size = NonZeroUsize::new(64).unwrap();
+    // 優先手へ集中させ、木が育った後にも評価待ちの経路への再到達を起こす。
+    engine.config.policy_temperature = 0.5;
+    let (engine, event) = finish(engine.start(input, nodes(160), 1, false).unwrap());
+    let SearchEvent::Finished {
+        nodes,
+        stop_reason: StopReason::NodeLimit,
+        ..
+    } = event
+    else {
+        panic!("expected to reach the node limit");
+    };
+    assert_eq!(nodes, 160);
+    let profile = engine.profile.as_ref().unwrap();
+    let collision_ends = profile.collection_ends[CollectionEnd::Collision as usize];
+    assert!(collision_ends > 0 && profile.collisions > collision_ends);
+    assert!(profile.line().contains(&format!(
+        " end-collision {collision_ends} collisions {} ",
+        profile.collisions
+    )));
+    assert_eq!(
+        nodes,
+        profile.evaluated + profile.cache_hits + profile.batch_duplicates + profile.backed_up,
+    );
+}
+
+#[test]
 fn clearing_the_tree_keeps_cached_outputs_and_repeats_single_slot_search_exactly() {
     let batches = Arc::new(Mutex::new(Vec::new()));
     let mut engine = engine(RecordingEvaluator {
@@ -1233,6 +1317,35 @@ fn inference_failure_emits_no_finished_and_preserves_the_original_error() {
         panic!()
     };
     assert_eq!(source.kind(), std::io::ErrorKind::PermissionDenied);
+}
+
+#[test]
+fn inference_error_releases_collisions_from_the_interrupted_collection() {
+    let mut input = initial();
+    input.root_moves.truncate(1);
+    let mut driver = Driver::new(input, CAPACITY, DrawValue::SelfPlay).unwrap();
+    let mut profile = SearchProfile::default();
+    let error = run(
+        &mut driver,
+        &mut FailingEvaluator { calls: 0 },
+        &mut new_cache(),
+        &SearchConfig::default(),
+        nodes(3),
+        &ManualClock::default(),
+        &AtomicU64::new(0),
+        &AtomicBool::new(false),
+        &mut profile,
+        None,
+    )
+    .unwrap_err();
+    assert!(matches!(
+        error,
+        SearchJoinError::Inference(NnError::ReadNetwork { .. })
+    ));
+    assert_eq!(profile.collisions, 1);
+    assert_eq!(driver.tree().collision_count(), 0);
+    assert_eq!(driver.tree().root().edges[0].virtual_loss, 1);
+    assert_eq!(driver.tree().validate(), Ok(()));
 }
 
 struct PanicEvaluator;

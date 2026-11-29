@@ -80,7 +80,7 @@ pub enum Step {
     Evaluate(EvaluationRequest),
     /// 既知の葉を逆伝播し、シミュレーションを1回数えた。
     BackedUp,
-    /// 評価待ちの葉に衝突した。現在の収集を終えて評価結果を返す。
+    /// 評価待ちの葉に衝突した。収集を終えたら保持した仮想損失を戻す。
     Collision,
     /// 木の容量が尽きた。現在の収集を終えて探索を停止する。
     Capacity,
@@ -130,6 +130,9 @@ impl Driver {
     }
 
     /// 葉を1つ選ぶ。評価が要らない葉はその場で逆伝播する。
+    ///
+    /// PUCTで衝突したときは同じ収集中の後続の降下に備えて仮想損失を保持する。
+    /// 収集を終えたら必ず[`Self::release_collisions`]を呼ぶ。
     ///
     /// # Errors
     /// 選択規則または木の操作が不正なら、元のエラーを保持して返す。
@@ -243,15 +246,20 @@ impl Driver {
         Ok(())
     }
 
+    /// この収集で衝突した降下の仮想損失をすべて戻す。
+    pub fn release_collisions(&mut self) {
+        self.tree.release_collisions();
+    }
+
     /// 探索木を参照する。Gumbelの最終手と方策目標もこの根から求める。
     pub fn tree(&self) -> &Tree {
         &self.tree
     }
 
-    /// 木の整合性と、葉および根の評価待ちが残っていないことを検査する。
+    /// 木の整合性と、未完了の選択、保持中の衝突、根の評価待ちがないことを検査する。
     ///
     /// # Panics
-    /// 木の不変条件に違反するか、未完了の選択または根の評価待ちが残れば、
+    /// 木の不変条件に違反するか、未完了の選択、保持中の衝突、根の評価待ちが残れば、
     /// 違反の値を含む診断でパニックする。途中の木の検査には`Tree::validate`を使う。
     #[cfg(feature = "invariants")]
     pub fn assert_finished(&self) {
@@ -262,6 +270,11 @@ impl Driver {
             self.tree.pending_count(),
             0,
             "MCTS search finished with pending selections"
+        );
+        assert_eq!(
+            self.tree.collision_count(),
+            0,
+            "MCTS search finished with retained collisions"
         );
         assert!(
             !self.root_pending,
@@ -304,6 +317,7 @@ impl Driver {
         let new_game = snapshot.game().ok_or(Error::MissingGame)?;
         let probability = draw.probability(snapshot)?;
         if self.root_pending
+            || self.tree.collision_count() != 0
             || snapshot.rules() != self.snapshot.rules()
             || snapshot.repetition().rule() != self.snapshot.repetition().rule()
             || probability.to_bits() != self.draw_probability.to_bits()

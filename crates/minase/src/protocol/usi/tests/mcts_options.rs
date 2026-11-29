@@ -816,6 +816,8 @@ fn verbose_movestats_profile_follows_moves_only_when_enabled() {
         ("backed-up", "0"),
         ("empty-batches", "0"),
         ("end-full", "0"),
+        ("end-collision", "0"),
+        ("collisions", "0"),
         ("batch-sizes", "1:1"),
         ("encode-us", "-"),
         ("infer-us", "-"),

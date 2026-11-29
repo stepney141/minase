@@ -62,11 +62,34 @@ fn accepts_multiple_pending_collision_and_cancellation() {
     tree.create_child(&second.path, Child::Pending(&moves()))
         .unwrap();
     assert_eq!(tree.validate(), Ok(()));
-    assert_eq!(select(&mut tree).kind, LeafKind::Collision);
+    let collision = select(&mut tree);
+    assert_eq!(collision.kind, LeafKind::Collision);
+    assert_eq!(tree.collision_count(), 1);
+    let [index] = collision.path[..] else {
+        panic!("expected a collision on a root edge");
+    };
+    assert_eq!(tree.root().edges[index].virtual_loss, 2);
     assert_eq!(tree.validate(), Ok(()));
     tree.cancel_leaf(&first.path).unwrap();
     assert_eq!(tree.validate(), Ok(()));
     tree.cancel_leaf(&second.path).unwrap();
+    assert_eq!(tree.validate(), Ok(()));
+    assert_eq!(tree.root().edges[index].virtual_loss, 1);
+    assert_eq!(tree.reroot(&[]), Err(TreeError::PendingSimulation));
+    tree.release_collisions();
+    assert_eq!(tree.collision_count(), 0);
+    assert!(tree.root().edges.iter().all(|edge| edge.virtual_loss == 0));
+    assert_eq!(tree.validate(), Ok(()));
+    assert_eq!(tree.reroot(&[]), Ok(()));
+}
+
+#[test]
+fn an_unevaluated_root_collision_retains_no_virtual_loss() {
+    let mut tree = Tree::new(&moves(), 1 << 20).unwrap();
+    let collision = select(&mut tree);
+    assert_eq!(collision.kind, LeafKind::Collision);
+    assert!(collision.path.is_empty());
+    assert_eq!(tree.collision_count(), 0);
     assert_eq!(tree.validate(), Ok(()));
 }
 

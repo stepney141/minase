@@ -370,7 +370,7 @@ pub enum TreeError {
     InvalidEvaluation,
     /// 根からの手数、または確定までの手数が上限を超える。
     DepthLimit,
-    /// 未完了の選択があり、Gumbelの追加選択や木の付け替えができない。
+    /// 未完了の選択でGumbelの追加選択ができないか、未完了の選択または衝突で木を付け替えられない。
     PendingSimulation,
     /// PUCTの係数が不正である。
     InvalidPuctConfig,
@@ -414,13 +414,14 @@ struct PendingSimulation {
 /// 単一の根を持ち、外から葉の選択と評価を1歩ずつ進められる木。
 ///
 /// 容量は全節点の`size_of::<Node>()`と全辺の`size_of::<Edge>()`の和で数える。
-/// アロケータの管理領域、木自体、および未完了の選択の経路はこの容量に含めない。
+/// アロケータの管理領域、木自体、および未完了の選択や保持中の衝突の経路はこの容量に含めない。
 #[derive(Debug)]
 pub struct Tree {
     root: Box<Node>,
     capacity_bytes: usize,
     used_bytes: usize,
     pending: Vec<PendingSimulation>,
+    collisions: Vec<Vec<usize>>,
     pub(super) depth_limit: u32,
 }
 
@@ -445,6 +446,7 @@ impl Tree {
             capacity_bytes,
             used_bytes,
             pending: Vec::new(),
+            collisions: Vec::new(),
             depth_limit: MAX_PLY,
         })
     }
@@ -480,7 +482,11 @@ impl Tree {
         Ok(node)
     }
 
-    /// 規則に従って1つの葉を選ぶ。衝突時は今回の仮想損失だけを戻す。
+    /// 規則に従って1つの葉を選ぶ。
+    ///
+    /// PUCTの衝突で加えた仮想損失は、同じ収集の中の後続の降下を別の経路へ向けるために保持する。
+    /// 収集を終えたら、呼び出し側は必ず[`Self::release_collisions`]を呼ぶ。
+    /// 根での衝突は経路が空であり、Gumbelと同じく仮想損失は保持しない。
     ///
     /// 衝突以外の選択は、評価、既知の葉の逆伝播、確定・引き分けの子の作成、
     /// または取り消しで必ず完了させる。PUCTの複数の評価は任意の順序で投入できる。
@@ -507,26 +513,47 @@ impl Tree {
             config.validate_root(&self.root)?;
         }
         let mut path = Vec::new();
-        let result = descend(&mut self.root, rule, &mut path);
-        let collision = matches!(result, Ok(LeafKind::Collision))
-            || self.pending.iter().any(|pending| pending.path == path);
-        if result.is_err() || collision {
-            if virtual_loss {
-                #[cfg(feature = "invariants")]
-                assert_virtual_loss_on_path(&self.root, &path);
-                remove_virtual_loss(&mut self.root, &path);
+        let kind = match descend(&mut self.root, rule, &mut path) {
+            Ok(kind) => kind,
+            Err(error) => {
+                if virtual_loss {
+                    #[cfg(feature = "invariants")]
+                    assert_virtual_loss_on_path(&self.root, &path);
+                    remove_virtual_loss(&mut self.root, &path);
+                }
+                return Err(error);
             }
-            return result.map(|_| Selection {
+        };
+        if kind == LeafKind::Collision || self.pending.iter().any(|pending| pending.path == path) {
+            if virtual_loss && !path.is_empty() {
+                self.collisions.push(path.clone());
+            }
+            return Ok(Selection {
                 path,
                 kind: LeafKind::Collision,
             });
         }
-        let kind = result?;
         self.pending.push(PendingSimulation {
             path: path.clone(),
             virtual_loss,
         });
         Ok(Selection { path, kind })
+    }
+
+    /// この収集で保持した衝突の仮想損失をすべて戻す。
+    ///
+    /// 未完了の選択の仮想損失は戻さない。衝突の保持がなければ何もしない。
+    pub fn release_collisions(&mut self) {
+        for path in self.collisions.drain(..) {
+            #[cfg(feature = "invariants")]
+            assert_virtual_loss_on_path(&self.root, &path);
+            remove_virtual_loss(&mut self.root, &path);
+        }
+    }
+
+    /// 仮想損失を保持している衝突の回数を返す。
+    pub(super) fn collision_count(&self) -> usize {
+        self.collisions.len()
     }
 
     /// 選択した未作成の辺へ子を作る。確定と引き分けは直ちに逆伝播する。
@@ -718,11 +745,11 @@ impl Tree {
     /// 後者は付け替え後も子を作らない。空の手順は現在の根を維持する。
     ///
     /// # Errors
-    /// 未完了の選択、たどれない手順、または再利用できない状態なら、元の木を保って拒否する。
+    /// 未完了の選択、保持中の衝突、たどれない手順、または再利用できない状態なら、元の木を保って拒否する。
     pub fn reroot(&mut self, moves: &[Move]) -> Result<(), TreeError> {
         #[cfg(feature = "invariants")]
         self.validate().unwrap_or_else(|error| panic!("{error}"));
-        if !self.pending.is_empty() {
+        if !self.pending.is_empty() || !self.collisions.is_empty() {
             return Err(TreeError::PendingSimulation);
         }
         let mut path = Vec::with_capacity(moves.len());

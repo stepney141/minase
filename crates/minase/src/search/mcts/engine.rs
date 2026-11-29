@@ -637,6 +637,7 @@ pub(crate) fn run(
         profile,
         duplicates.as_deref_mut(),
     );
+    driver.release_collisions();
     profile.replay = driver.finish_replay_timing();
     profile.duplicates = duplicates.map(|history| history.counts());
     if let Ok(reason) = result {
@@ -700,11 +701,12 @@ fn run_inner(
         if matches!(driver.tree().root().state, NodeState::Proven(_)) {
             return Ok(StopReason::DepthCompleted);
         }
-        let mut batch_size = config.batch_size.get();
-        if let Some(limit) = limits.nodes() {
-            batch_size =
-                (batch_size as u64).min(limit.saturating_sub(driver.simulations())) as usize;
-        }
+        let remaining = limits
+            .nodes()
+            .map(|limit| limit.saturating_sub(driver.simulations()));
+        let batch_size = config.batch_size.get();
+        let batch_size =
+            remaining.map_or(batch_size, |left| (batch_size as u64).min(left) as usize);
         let timed_size = match timed_batch_size(batch_size, budget, time_per_leaf, clock, hit_ns) {
             Ok(size) => size,
             Err(reason) => return Ok(reason),
@@ -715,6 +717,15 @@ fn run_inner(
             std::thread::park_timeout(Duration::from_millis(1));
             continue;
         }
+        let root_visits: u64 = driver
+            .tree()
+            .root()
+            .edges
+            .iter()
+            .map(|edge| u64::from(edge.visits))
+            .sum();
+        let mut collisions_left =
+            collision_budget(remaining.map_or(root_visits, |left| root_visits.min(left)));
         let started = clock.elapsed();
         let mut used_slots = 0;
         let mut out_of_order = 0;
@@ -742,8 +753,12 @@ fn run_inner(
                     profile.backed_up += 1;
                 }
                 Step::Collision => {
-                    end = CollectionEnd::Collision;
-                    break;
+                    profile.collisions += 1;
+                    collisions_left -= 1;
+                    if collisions_left == 0 {
+                        end = CollectionEnd::Collision;
+                        break;
+                    }
                 }
                 Step::Capacity => {
                     capacity_exhausted = true;
@@ -765,6 +780,25 @@ fn run_inner(
                 clock,
             )?;
             time_per_leaf = inferred_at.saturating_sub(started) / size as u32;
+        }
+        driver.release_collisions();
+    }
+}
+
+/// lc0の`search.cc`の`CalculateCollisionsLeft`（PR #1540）に従い、収集1回の衝突予算を求める。
+///
+/// 根の訪問数と残りの探索回数の小さい方を`x`とする。28までは予算1、145,000以上は
+/// 上限80,000とし、間は区間内の割合を1.25乗して最小と最大の予算の間を補間する。
+fn collision_budget(x: u64) -> u64 {
+    const START: u64 = 28;
+    const END: u64 = 145_000;
+    const MAX: u64 = 80_000;
+    match x {
+        ..=START => 1,
+        END.. => MAX,
+        x => {
+            let fraction = (x - START) as f64 / (END - START) as f64;
+            (1.0 + (MAX - 1) as f64 * fraction.powf(1.25)).round() as u64
         }
     }
 }

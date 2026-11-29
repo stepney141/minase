@@ -560,15 +560,19 @@ fn virtual_loss_spreads_pending_leaves_and_policy_accumulates_on_collision() {
     assert_eq!(collision.path, [0]);
     assert_eq!(collision.kind, LeafKind::Collision);
     close(tree.root().visited_policy, 1.5);
-    for edge in &tree.root().edges {
-        assert_eq!(
-            (edge.visits, edge.virtual_loss, edge.value_sum),
-            (0, 1, 0.0)
-        );
-    }
+    assert_eq!(
+        tree.root()
+            .edges
+            .iter()
+            .map(|edge| (edge.visits, edge.virtual_loss, edge.value_sum))
+            .collect::<Vec<_>>(),
+        [(0, 2, 0.0), (0, 1, 0.0)],
+    );
     // バッチの評価結果は選択とは逆の順序でも投入できる。
     tree.evaluate(&second.path, &[0.0], 0.75).unwrap();
     tree.evaluate(&first.path, &[0.0], 0.25).unwrap();
+    assert_eq!(tree.root().edges[0].virtual_loss, 1);
+    tree.release_collisions();
     for edge in &tree.root().edges {
         assert_eq!((edge.visits, edge.virtual_loss), (1, 0));
     }
@@ -592,9 +596,12 @@ fn collision_and_cancellation_restore_virtual_loss_along_the_entire_path() {
     let collision = tree.select_leaf(SelectionRule::Puct(&config)).unwrap();
     assert_eq!(collision.kind, LeafKind::Collision);
     assert_eq!(collision.path, leaf.path);
+    assert_eq!(tree.root().edges[0].virtual_loss, 2);
+    assert_eq!(tree.node(&[0]).unwrap().edges[0].virtual_loss, 2);
+    tree.cancel_leaf(&leaf.path).unwrap();
     assert_eq!(tree.root().edges[0].virtual_loss, 1);
     assert_eq!(tree.node(&[0]).unwrap().edges[0].virtual_loss, 1);
-    tree.cancel_leaf(&leaf.path).unwrap();
+    tree.release_collisions();
     assert_eq!(tree.root().edges[0].virtual_loss, 0);
     assert_eq!(tree.node(&[0]).unwrap().edges[0].virtual_loss, 0);
     assert!(tree.node(&[0]).unwrap().edges[0].child.is_none());
@@ -613,6 +620,8 @@ fn selecting_an_uncreated_edge_twice_is_also_a_collision() {
         tree.select_leaf(SelectionRule::Puct(&config)).unwrap().kind,
         LeafKind::Collision
     );
+    assert_eq!(tree.root().edges[0].virtual_loss, 2);
+    tree.release_collisions();
     assert_eq!(tree.root().edges[0].virtual_loss, 1);
     tree.cancel_leaf(&leaf.path).unwrap();
     assert_eq!(tree.root().edges[0].virtual_loss, 0);
