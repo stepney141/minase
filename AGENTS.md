@@ -11,6 +11,7 @@
 - 開発用のGUIアプリは別gitリポジトリ `minase-gui` として開発中であり、カレントディレクトリに `minase-gui` へのシンボリックリンクを作成している。
 - lishogiのBotアカウントとしてminaseを動かす配備一式（Dockerイメージ、Lishogi-Botの設定、運用手順）は別gitリポジトリ `minase-lishogi-bot` に置き、カレントディレクトリに同名のシンボリックリンクを作成している。minase本体はUSIエンジンとして呼ばれる側であり、lishogi接続の知識を持たない。
 - ブラウザ内で動く対局アプリ一式（wasmのエンジンと規則照会の接着、移植した人間対AIの画面、GitHub Pagesへの配備）は別gitリポジトリ `minase-chushogi-wasm` に置き、カレントディレクトリに同名のシンボリックリンクを作成している。公開URLは <https://stepney141.net/minase-chushogi-wasm/> である。minase本体はブラウザやJavaScriptの知識を持たず、`native` を外したライブラリとして使われる側である。
+- minase-gui と minase-chushogi-wasm が共通に使う画面の部品（盤、棋譜、評価値グラフ、探索情報などの表示と、それが読む型、CSS、駒の画像）は、公開の別gitリポジトリ `minase-chushogi-ui` にnpmのパッケージとして置き、カレントディレクトリに同名のシンボリックリンクを作成している。両アプリはこのパッケージをnpmのregistryを通さず、コミットのSHAで指定したgitの依存として取り込む。切り出しの計画は minase-gui の `docs/plans/shared-ui-package.md` にある。
 
 ## 作業全般の共通ポリシー
 
