@@ -5,6 +5,7 @@ use std::any::Any;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering as AtomicOrdering};
 use std::sync::{Arc, mpsc};
 use std::thread;
+use std::time::Duration;
 
 use crate::eval::nnue::Network;
 use crate::search::alphabeta::team::{run_search_on_current_thread, run_search_team};
@@ -39,17 +40,7 @@ impl SearchHandle {
 
     /// 先読みを的中の時点から計時する。重複した通知は無視する。
     pub fn ponderhit(&self) {
-        let elapsed = self
-            .clock
-            .elapsed()
-            .as_nanos()
-            .min(u128::from(u64::MAX - 1)) as u64;
-        let _ = self.hit_ns.compare_exchange(
-            u64::MAX,
-            elapsed,
-            AtomicOrdering::Relaxed,
-            AtomicOrdering::Relaxed,
-        );
+        record_ponderhit(&self.hit_ns, self.clock.elapsed());
     }
 
     /// 探索チーム全体へ停止を要求する。
@@ -113,6 +104,45 @@ impl Drop for SearchHandle {
     }
 }
 
+fn record_ponderhit(hit_ns: &AtomicU64, elapsed: Duration) {
+    let elapsed = elapsed.as_nanos().min(u128::from(u64::MAX - 1)) as u64;
+    let _ = hit_ns.compare_exchange(
+        u64::MAX,
+        elapsed,
+        AtomicOrdering::Relaxed,
+        AtomicOrdering::Relaxed,
+    );
+}
+
+/// 呼び出したスレッドの探索へ停止と先読み的中を通知する。探索ごとに新しく作る。
+pub struct CurrentThreadSearchControl {
+    pub(super) stop: AtomicBool,
+    pub(super) hit_ns: AtomicU64,
+    pub(super) ponder: bool,
+}
+
+impl CurrentThreadSearchControl {
+    /// 先読みなら的中の通知まで計時を止めた状態で作る。
+    pub const fn new(ponder: bool) -> Self {
+        Self {
+            stop: AtomicBool::new(false),
+            hit_ns: AtomicU64::new(if ponder { u64::MAX } else { 0 }),
+            ponder,
+        }
+    }
+
+    /// 次の停止判定で探索を停止させる。
+    pub fn request_stop(&self) {
+        self.stop.store(true, AtomicOrdering::Relaxed);
+    }
+
+    /// 探索時計の起点から的中を受領した時刻までの経過時間を通知する。
+    /// 先読みでない探索や、2回目以降の通知では何もしない。
+    pub fn ponderhit(&self, elapsed: Duration) {
+        record_ponderhit(&self.hit_ns, elapsed);
+    }
+}
+
 /// 指定局面を別スレッドのワーカーで反復深化探索し、完了まで呼び出し側を待たせる。
 /// `histories`は`threads`と同じワーカー数で作成し、次の探索へ持ち越す。
 /// OSのスレッドと時計を持たない環境では[`search_on_current_thread`]を使う。
@@ -133,7 +163,10 @@ pub fn search(
     tt: &mut TranspositionTable,
     histories: &mut HistoryTables,
 ) -> Result<SearchResult, SearchError> {
-    validate_synchronous_input(nnue, snapshot, limits)?;
+    if limits.is_infinite() {
+        return Err(SearchError::InfiniteSynchronousSearch);
+    }
+    validate_search_root(nnue, snapshot)?;
     let stop = AtomicBool::new(false);
     Ok(run_search_team(
         nnue,
@@ -161,12 +194,15 @@ pub fn search(
 ///
 /// 時計は探索の経過時間と制限時間の判定に使う。時計の起点は呼び出し側が決める。
 /// `on_progress`には完了した反復ごとに同じスレッドから進捗を届ける。
+/// `on_poll`は時間制限の有無や的中前かどうかにかかわらず、主ワーカーの時計検査の冒頭で
+/// 根からの手数を受け取る。照会中に`control`へ停止や的中を通知できる。
 /// `histories`を次の探索に持ち越し、ワーカー数が1でなければ1ワーカー分で作り直す。
 /// 探索に必要なスタック容量は呼び出し側が確保する。
 ///
 /// # Errors
 ///
-/// [`search()`]と同じく、無期限探索とネットが対応しない王駒構成の根を拒否する。
+/// 無期限探索に照会関数がない場合、またはネットが根の王駒構成に対応しない場合は拒否する。
+#[allow(clippy::too_many_arguments)]
 pub fn search_on_current_thread(
     nnue: &Network,
     snapshot: &SearchSnapshot,
@@ -174,23 +210,29 @@ pub fn search_on_current_thread(
     tt: &mut TranspositionTable,
     histories: &mut HistoryTables,
     clock: &dyn SearchClock,
+    control: &CurrentThreadSearchControl,
     on_progress: Option<&mut dyn FnMut(SearchProgress)>,
+    on_poll: Option<&mut dyn FnMut(u32)>,
 ) -> Result<SearchCompletion, SearchError> {
-    validate_synchronous_input(nnue, snapshot, limits)?;
-    Ok(
-        run_search_on_current_thread(nnue, snapshot, limits, tt, histories, clock, on_progress)
-            .into_completion(),
-    )
-}
-
-fn validate_synchronous_input(
-    nnue: &Network,
-    snapshot: &SearchSnapshot,
-    limits: &SearchLimits,
-) -> Result<(), SearchError> {
-    if limits.is_infinite() {
+    if limits.is_infinite() && on_poll.is_none() {
         return Err(SearchError::InfiniteSynchronousSearch);
     }
+    validate_search_root(nnue, snapshot)?;
+    Ok(run_search_on_current_thread(
+        nnue,
+        snapshot,
+        limits,
+        tt,
+        histories,
+        clock,
+        control,
+        on_progress,
+        on_poll,
+    )
+    .into_completion())
+}
+
+fn validate_search_root(nnue: &Network, snapshot: &SearchSnapshot) -> Result<(), SearchError> {
     nnue.check_search_root(snapshot.position())
         .map_err(SearchError::UnsupportedRoot)
 }

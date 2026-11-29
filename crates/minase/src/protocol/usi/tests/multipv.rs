@@ -293,12 +293,10 @@ fn multipv_finished_prints_all_lines_only_when_the_selected_worker_is_deeper() {
             "setoption name RuleSet value lishogi\nsetoption name USI_Hash value 1\nsetoption name MultiPV value 3\nposition startpos\n",
         );
         let mut output = Vec::new();
-        let mut active = protocol.start_go(&["depth", "1"], &mut output).unwrap();
+        let mut thread = start_test_search(&mut protocol, &["depth", "1"], &mut output);
         // 実ワーカーを完了させ、通知内容だけを契約の固定入力へ置き換える。
         let search_id = loop {
-            let Some(ActiveSearch::Running { handle, .. }) = &active else {
-                panic!()
-            };
+            let Some(handle) = &thread else { panic!() };
             let event = handle
                 .events()
                 .recv_timeout(Duration::from_secs(5))
@@ -319,8 +317,8 @@ fn multipv_finished_prints_all_lines_only_when_the_selected_worker_is_deeper() {
                 .collect::<Vec<_>>()
         };
         protocol
-            .handle_search_event(
-                &mut active,
+            .handle_threaded_event(
+                &mut thread,
                 SearchEvent::Progress {
                     search_id,
                     nodes: 10,
@@ -331,8 +329,8 @@ fn multipv_finished_prints_all_lines_only_when_the_selected_worker_is_deeper() {
             )
             .unwrap();
         protocol
-            .handle_search_event(
-                &mut active,
+            .handle_threaded_event(
+                &mut thread,
                 SearchEvent::Finished {
                     partial_score: None,
                     search_id,

@@ -82,6 +82,7 @@ fn iteration_boundary_rereads_the_clock_after_progress() {
         &histories.continuation,
         &histories.pawn,
         Some(&mut |event| progress.push(event)),
+        None,
         false,
         false,
     );
@@ -151,6 +152,7 @@ fn increase_depth_uses_the_refreshed_iteration_boundary_time() {
         &mut histories.continuation_correction[0],
         &histories.continuation,
         &histories.pawn,
+        None,
         None,
         false,
         false,
@@ -942,6 +944,7 @@ pub(super) fn best_move_effort_scaling_ignores_shared_auxiliary_nodes() {
         &histories.continuation,
         &histories.pawn,
         None,
+        None,
         false,
         false,
     );
@@ -1188,6 +1191,7 @@ fn next_iteration_gate_stops_main_worker_with_a_legal_best_move() {
         &histories.continuation,
         &histories.pawn,
         None,
+        None,
         false,
         false,
     );
@@ -1204,7 +1208,9 @@ fn movetime_search_respects_the_hard_limit_and_returns_a_legal_move() {
     let clock = Arc::new(ManualClock::new(Duration::from_millis(30)));
     let handle = start_search_with_clock(
         crate::search::alphabeta::Engine {
-            eval_file: String::new(),
+            settings: Settings::Native {
+                eval_file: String::new(),
+            },
             network: None,
             transposition_table: Some(small_tt()),
             histories: crate::search::HistoryTables::new(DEFAULT_THREADS),
@@ -1335,6 +1341,7 @@ fn assert_starts_iterations_before_deadline(limits: SearchLimits, adopt_partial:
             &mut histories.continuation_correction[0],
             &histories.continuation,
             &histories.pawn,
+            None,
             None,
             ponder,
             adopt_partial,

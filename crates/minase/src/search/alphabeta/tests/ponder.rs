@@ -115,6 +115,7 @@ fn run_fixed_scaled_ponder(
         &histories.continuation,
         &histories.pawn,
         None,
+        None,
         true,
         false,
         fixed_ponder_scaling_coefficients(),
@@ -1144,7 +1145,9 @@ fn four_worker_byoyomi_search_and_ponderhit_return_legal_pv_at_deadline() {
         let clock = Arc::new(ManualClock::new(Duration::ZERO));
         let handle = start_search_with_clock(
             crate::search::alphabeta::Engine {
-                eval_file: String::new(),
+                settings: Settings::Native {
+                    eval_file: String::new(),
+                },
                 network: None,
                 transposition_table: Some(small_tt()),
                 histories: crate::search::HistoryTables::new(worker_count(4)),

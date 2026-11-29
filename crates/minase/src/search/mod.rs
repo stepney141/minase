@@ -42,7 +42,9 @@ pub(crate) use clock::MonotonicClock;
 pub use clock::SearchClock;
 pub use error::SearchError;
 pub use events::{PvLine, SearchCompletion, SearchEvent, SearchProgress, SearchResult, StopReason};
-pub use handle::{SearchHandle, SearchJoinError, search, search_on_current_thread};
+pub use handle::{
+    CurrentThreadSearchControl, SearchHandle, SearchJoinError, search, search_on_current_thread,
+};
 #[cfg(feature = "native")]
 pub use inference::EvaluationError;
 pub use limits::{ClockLimits, SearchLimits};

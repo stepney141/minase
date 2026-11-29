@@ -3,26 +3,48 @@
 use core::num::NonZeroUsize;
 use std::sync::Arc;
 
-use crate::eval::nnue::Network;
+use crate::eval::nnue::{Network, NetworkFile};
 use crate::search::alphabeta::team::run_search_team;
 use crate::search::clock::{MonotonicClock, SearchClock};
 use crate::search::events::{SearchEvent, SearchProgress};
 use crate::search::{
-    DEFAULT_THREADS, DEFAULT_TT_SIZE_MB, HistoryTables, PrepareError, SearchHandle, SearchLimits,
-    SearchOption, SearchOptionKind, SearchOptionValue, SearchSnapshot, Searcher, SetOptionError,
-    StartError, StartFailure, TranspositionTable,
+    CurrentThreadSearchControl, DEFAULT_THREADS, DEFAULT_TT_SIZE_MB, HistoryTables, PrepareError,
+    SearchCompletion, SearchHandle, SearchLimits, SearchOption, SearchOptionKind,
+    SearchOptionValue, SearchSnapshot, Searcher, SetOptionError, StartError, StartFailure,
+    TranspositionTable, TranspositionTableError, search_on_current_thread,
 };
+
+pub(super) enum Settings {
+    /// `isready`で外部ファイルを読む。
+    Native { eval_file: String },
+    /// ホストが準備済みの評価源を渡し、置換表の範囲を決める。
+    Local {
+        hash_default_mib: usize,
+        hash_max_mib: usize,
+    },
+}
+
+impl Settings {
+    fn hash_range(&self) -> (usize, usize) {
+        match *self {
+            Self::Native { .. } => (DEFAULT_TT_SIZE_MB, 65_536),
+            Self::Local {
+                hash_default_mib,
+                hash_max_mib,
+            } => (hash_default_mib, hash_max_mib),
+        }
+    }
+}
 
 /// αβ探索の置換表、history表、およびワーカー数。
 ///
 /// 表は対局内で持ち越し、新規対局や規則の変更で消去する。
 /// 理由は`docs/adr/carry-histories-and-correction-histories-within-a-game.md`にある。
-/// NNUEの重みは`prepare`で外部ファイルから取得する。
+/// NNUEの重みは`prepare`で外部ファイルから取得するか、ホストから受け取る。
 pub struct Engine {
-    /// 準備時に読むNNUEファイルのパス。
-    pub(in crate::search) eval_file: String,
+    pub(super) settings: Settings,
     /// 準備済みのネットとファイル全体のSHA-256。
-    pub(in crate::search) network: Option<crate::eval::nnue::NetworkFile>,
+    pub(in crate::search) network: Option<NetworkFile>,
     /// 準備または最初の探索まで未確保の置換表。
     pub(in crate::search) transposition_table: Option<TranspositionTable>,
     /// 次の探索へ持ち越す履歴表。
@@ -34,41 +56,76 @@ pub struct Engine {
 impl Engine {
     /// 置換表を確保せず、既定のワーカー数で履歴表を作る。
     pub(in crate::search) fn new() -> Self {
+        Self::with_settings(
+            Settings::Native {
+                eval_file: String::new(),
+            },
+            None,
+            DEFAULT_THREADS,
+        )
+    }
+
+    /// ホストが検証済みのネットを渡した場合は、ファイルを読まず1ワーカーで探索する。
+    pub(crate) fn with_network(
+        network: NetworkFile,
+        hash_default_mib: usize,
+        hash_max_mib: usize,
+    ) -> Self {
+        Self::with_settings(
+            Settings::Local {
+                hash_default_mib,
+                hash_max_mib,
+            },
+            Some(network),
+            NonZeroUsize::MIN,
+        )
+    }
+
+    fn with_settings(
+        settings: Settings,
+        network: Option<NetworkFile>,
+        threads: NonZeroUsize,
+    ) -> Self {
         Self {
-            eval_file: String::new(),
-            network: None,
+            settings,
+            network,
             transposition_table: None,
-            histories: HistoryTables::new(DEFAULT_THREADS),
-            threads: DEFAULT_THREADS,
+            histories: HistoryTables::new(threads),
+            threads,
         }
     }
 
     /// αβ探索が受理するオプションを宣言順に返す。
     pub(in crate::search) fn options(&self) -> Vec<SearchOption> {
-        vec![
-            SearchOption {
-                name: "USI_Hash",
-                kind: SearchOptionKind::Spin {
-                    default: DEFAULT_TT_SIZE_MB,
-                    min: 1,
-                    max: 65_536,
-                },
+        let (default, max) = self.settings.hash_range();
+        let hash = SearchOption {
+            name: "USI_Hash",
+            kind: SearchOptionKind::Spin {
+                default,
+                min: 1,
+                max,
             },
-            SearchOption {
-                name: "Threads",
-                kind: SearchOptionKind::Spin {
-                    default: DEFAULT_THREADS.get(),
-                    min: 1,
-                    max: 256,
+        };
+        match self.settings {
+            Settings::Local { .. } => vec![hash],
+            Settings::Native { .. } => vec![
+                hash,
+                SearchOption {
+                    name: "Threads",
+                    kind: SearchOptionKind::Spin {
+                        default: DEFAULT_THREADS.get(),
+                        min: 1,
+                        max: 256,
+                    },
                 },
-            },
-            SearchOption {
-                name: "EvalFile",
-                kind: SearchOptionKind::String {
-                    default: String::new(),
+                SearchOption {
+                    name: "EvalFile",
+                    kind: SearchOptionKind::String {
+                        default: String::new(),
+                    },
                 },
-            },
-        ]
+            ],
+        }
     }
 
     /// 値を宣言範囲で検査し、確保が成功した場合だけ状態を変更する。
@@ -85,13 +142,13 @@ impl Engine {
                 name: name.to_owned(),
             })?;
         option.validate(&value)?;
-        match (option.name, value) {
-            ("EvalFile", SearchOptionValue::String(value)) => {
-                self.eval_file = value;
+        match (&mut self.settings, option.name, value) {
+            (Settings::Native { eval_file }, "EvalFile", SearchOptionValue::String(value)) => {
+                *eval_file = value;
                 self.network = None;
                 self.clear();
             }
-            ("USI_Hash", SearchOptionValue::Spin(value)) => {
+            (_, "USI_Hash", SearchOptionValue::Spin(value)) => {
                 match &mut self.transposition_table {
                     Some(table) => table.resize(value),
                     None => TranspositionTable::new(value).map(|table| {
@@ -101,7 +158,7 @@ impl Engine {
                 .map_err(SetOptionError::TranspositionTable)?;
                 self.histories.clear();
             }
-            ("Threads", SearchOptionValue::Spin(value)) => {
+            (_, "Threads", SearchOptionValue::Spin(value)) => {
                 let threads =
                     NonZeroUsize::new(value).ok_or_else(|| SetOptionError::InvalidValue {
                         name: option.name,
@@ -112,7 +169,7 @@ impl Engine {
                     self.threads = threads;
                 }
             }
-            (_, value) => {
+            (_, _, value) => {
                 return Err(SetOptionError::InvalidValue {
                     name: option.name,
                     value: value.to_string(),
@@ -130,25 +187,61 @@ impl Engine {
         }
     }
 
-    /// USIの`isready`でEvalFileのネットを読み、未確保の置換表の確保を試みる。
-    /// 最初の`go`での確保が時計上の思考時間に含まれるのを避ける。
-    /// 置換表の確保の失敗は`go`で再試行した際に報告する。
+    /// 未確保の置換表を設定された既定容量で確保する。
+    /// `EvalFile`を使う場合はネットを読み、表の確保に失敗したら次の`go`で再試行する。
+    /// ホストが評価源を渡した場合はファイルを読まず、表の確保の失敗をその場で返す。
     pub(in crate::search) fn prepare(&mut self) -> Result<(), PrepareError> {
-        if self.eval_file.is_empty() {
-            return Err(PrepareError::MissingEvalFile);
+        if let Settings::Native { eval_file } = &self.settings {
+            if eval_file.is_empty() {
+                return Err(PrepareError::MissingEvalFile);
+            }
+            if self.network.is_none() {
+                self.network = Some(
+                    crate::eval::nnue::read_network_file(std::path::Path::new(eval_file))
+                        .map_err(PrepareError::Nnue)?,
+                );
+            }
+            let _ = self.ensure_transposition_table();
+            return Ok(());
         }
-        if self.network.is_none() {
-            self.network = Some(
-                crate::eval::nnue::read_network_file(std::path::Path::new(&self.eval_file))
-                    .map_err(PrepareError::Nnue)?,
-            );
-        }
-        if self.transposition_table.is_none()
-            && let Ok(table) = TranspositionTable::new(DEFAULT_TT_SIZE_MB)
-        {
-            self.transposition_table = Some(table);
+        self.ensure_transposition_table()
+            .map_err(PrepareError::TranspositionTable)
+    }
+
+    fn ensure_transposition_table(&mut self) -> Result<(), TranspositionTableError> {
+        if self.transposition_table.is_none() {
+            self.transposition_table = Some(TranspositionTable::new(self.settings.hash_range().0)?);
         }
         Ok(())
+    }
+
+    /// 準備済みの評価源で、置換表と履歴表を持ち越しながら呼び出したスレッド上で探索する。
+    pub(crate) fn run_on_current_thread(
+        &mut self,
+        snapshot: &SearchSnapshot,
+        limits: &SearchLimits,
+        clock: &dyn SearchClock,
+        control: &CurrentThreadSearchControl,
+        on_progress: &mut dyn FnMut(SearchProgress),
+        on_poll: &mut dyn FnMut(u32),
+    ) -> Result<SearchCompletion, StartError> {
+        self.ensure_transposition_table()
+            .map_err(StartError::TranspositionTable)?;
+        let nnue = self.network.as_ref().ok_or(StartError::NotPrepared)?;
+        search_on_current_thread(
+            nnue.network(),
+            snapshot,
+            limits,
+            self.transposition_table
+                .as_mut()
+                .expect("the transposition table was ensured"),
+            &mut self.histories,
+            clock,
+            control,
+            Some(on_progress),
+            Some(on_poll),
+        )
+        .map_err(StartError::CurrentThreadSearch)
     }
 
     /// 重みと置換表を準備し、状態を探索スレッドへ移す。
@@ -175,16 +268,11 @@ impl Engine {
                 error: StartError::UnsupportedRoot(error),
             });
         }
-        if self.transposition_table.is_none() {
-            match TranspositionTable::new(DEFAULT_TT_SIZE_MB) {
-                Ok(table) => self.transposition_table = Some(table),
-                Err(error) => {
-                    return Err(StartFailure {
-                        searcher: Searcher::AlphaBeta(self),
-                        error: StartError::TranspositionTable(error),
-                    });
-                }
-            }
+        if let Err(error) = self.ensure_transposition_table() {
+            return Err(StartFailure {
+                searcher: Searcher::AlphaBeta(self),
+                error: StartError::TranspositionTable(error),
+            });
         }
         Ok(start_search_with_clock(
             self,

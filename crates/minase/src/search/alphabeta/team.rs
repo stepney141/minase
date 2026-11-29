@@ -13,7 +13,9 @@ use std::time::Duration;
 use crate::eval::nnue::Network;
 use crate::search::events::{PvLine, SearchCompletion, SearchProgress, SearchResult, StopReason};
 use crate::search::limits::SearchLimits;
-use crate::search::{MAX_PLY, SearchRepetition, SearchSnapshot, TranspositionTable};
+use crate::search::{
+    CurrentThreadSearchControl, MAX_PLY, SearchRepetition, SearchSnapshot, TranspositionTable,
+};
 use minase_core::mv::Move;
 use minase_core::position::Position;
 use minase_core::rules::MoveRules;
@@ -220,12 +222,15 @@ pub(super) fn uses_instability_scaling(limits: &SearchLimits, budget: Option<Tim
 }
 
 /// ワーカーを起動する方法と、反復完了を通知するコールバック。
-enum WorkerExecution<'a> {
+enum WorkerExecution<'progress, 'poll> {
     Threaded {
         threads: NonZeroUsize,
-        on_progress: Option<&'a (dyn Fn(SearchProgress) + Sync)>,
+        on_progress: Option<&'progress (dyn Fn(SearchProgress) + Sync)>,
     },
-    CurrentThread(Option<&'a mut dyn FnMut(SearchProgress)>),
+    CurrentThread {
+        on_progress: Option<&'progress mut dyn FnMut(SearchProgress)>,
+        on_poll: Option<&'poll mut dyn FnMut(u32)>,
+    },
 }
 
 /// 調整役として補助ワーカーを生成し、主ワーカーの探索と全ワーカーのjoinを実行する。
@@ -276,6 +281,7 @@ pub(in crate::search) fn run_search_team(
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(in crate::search) fn run_search_on_current_thread(
     nnue: &Network,
     snapshot: &SearchSnapshot,
@@ -283,7 +289,9 @@ pub(in crate::search) fn run_search_on_current_thread(
     tt: &TranspositionTable,
     histories: &mut HistoryTables,
     clock: &dyn SearchClock,
+    control: &CurrentThreadSearchControl,
     on_progress: Option<&mut dyn FnMut(SearchProgress)>,
+    on_poll: Option<&mut dyn FnMut(u32)>,
 ) -> SearchOutcome {
     run_search_with_workers(
         nnue,
@@ -295,13 +303,16 @@ pub(in crate::search) fn run_search_on_current_thread(
         snapshot.multi_pv(),
         snapshot.history_keys(),
         limits,
-        &AtomicBool::new(false),
+        &control.stop,
         tt,
         histories,
-        WorkerExecution::CurrentThread(on_progress),
+        WorkerExecution::CurrentThread {
+            on_progress,
+            on_poll,
+        },
         clock,
-        &AtomicU64::new(0),
-        false,
+        &control.hit_ns,
+        control.ponder,
     )
 }
 
@@ -319,14 +330,14 @@ fn run_search_with_workers(
     external_stop: &AtomicBool,
     tt: &TranspositionTable,
     histories: &mut HistoryTables,
-    execution: WorkerExecution<'_>,
+    execution: WorkerExecution<'_, '_>,
     clock: &dyn SearchClock,
     hit_ns: &AtomicU64,
     ponder: bool,
 ) -> SearchOutcome {
     let threads = match execution {
         WorkerExecution::Threaded { threads, .. } => threads,
-        WorkerExecution::CurrentThread(_) => NonZeroUsize::MIN,
+        WorkerExecution::CurrentThread { .. } => NonZeroUsize::MIN,
     };
     let multi_pv = multi_pv.get().min(root_moves.len());
     let finite_limits = limits.finite();
@@ -385,7 +396,8 @@ fn run_search_with_workers(
     let run_main = |history: &mut HistoryTable,
                     capture_history: &mut CaptureHistory,
                     continuation_correction: &mut ContinuationCorrectionHistory,
-                    on_progress: Option<&mut dyn FnMut(SearchProgress)>| {
+                    on_progress: Option<&mut dyn FnMut(SearchProgress)>,
+                    on_poll: Option<&mut dyn FnMut(u32)>| {
         run_main_worker(
             nnue,
             position,
@@ -407,6 +419,7 @@ fn run_search_with_workers(
             continuation_history,
             pawn_history,
             on_progress,
+            on_poll,
             ponder,
             multi_pv == 1 && uses_partial_results(limits),
         )
@@ -437,6 +450,7 @@ fn run_search_with_workers(
                             on_progress
                                 .as_mut()
                                 .map(|notify| notify as &mut dyn FnMut(SearchProgress)),
+                            None,
                         )
                     } else {
                         run_auxiliary_worker(
@@ -464,12 +478,16 @@ fn run_search_with_workers(
             );
             &mut threaded_outcomes
         }
-        WorkerExecution::CurrentThread(on_progress) => {
+        WorkerExecution::CurrentThread {
+            on_progress,
+            on_poll,
+        } => {
             inline_outcomes = [run_main(
                 &mut histories.workers[0],
                 &mut histories.capture[0],
                 &mut histories.continuation_correction[0],
                 on_progress,
+                on_poll,
             )];
             &mut inline_outcomes
         }

@@ -165,6 +165,7 @@ pub(super) fn run_main_worker(
     continuation_history: &ContinuationHistory,
     pawn_history: &PawnHistory,
     on_progress: Option<&mut dyn FnMut(SearchProgress)>,
+    on_poll: Option<&mut dyn FnMut(u32)>,
     ponder: bool,
     adopt_partial: bool,
 ) -> WorkerOutcome {
@@ -189,6 +190,7 @@ pub(super) fn run_main_worker(
         continuation_history,
         pawn_history,
         on_progress,
+        on_poll,
         ponder,
         adopt_partial,
         IterationScalingCoefficients::current(),
@@ -228,11 +230,13 @@ pub(super) fn run_main_worker_with_iteration_hook(
     continuation_history: &ContinuationHistory,
     pawn_history: &PawnHistory,
     mut on_progress: Option<&mut dyn FnMut(SearchProgress)>,
+    on_poll: Option<&mut dyn FnMut(u32)>,
     ponder: bool,
     adopt_partial: bool,
     coefficients: IterationScalingCoefficients,
     mut iteration_hook: impl FnMut(u32, bool) -> bool,
 ) -> WorkerOutcome {
+    let mut poll = on_poll.map(|callback| move |ply| callback(ply));
     let mut searcher = new_searcher(
         nnue,
         position,
@@ -250,6 +254,9 @@ pub(super) fn run_main_worker_with_iteration_hook(
         continuation_history,
         pawn_history,
     );
+    searcher.on_poll = poll
+        .as_mut()
+        .map(|callback| callback as &mut dyn FnMut(u32));
     searcher.root_results = adopt_partial.then(RootResults::default);
     #[cfg(feature = "invariants")]
     searcher.evaluator.assert_accumulator(position, 0);

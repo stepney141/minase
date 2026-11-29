@@ -172,28 +172,36 @@ fn history_carry_usi_returns_ponder_history_on_hit_and_miss() {
             run(&mut protocol, "setoption name Threads value 4\n");
             seed(&mut protocol);
             let mut output = Vec::new();
-            let mut active = protocol
-                .start_go(&["ponder", "depth", "3"], &mut output)
-                .unwrap();
+            let mut thread =
+                start_test_search(&mut protocol, &["ponder", "depth", "3"], &mut output);
             if held {
-                while matches!(active, Some(ActiveSearch::Running { .. })) {
+                while matches!(protocol.active, Some(ActiveSearch::Running { .. })) {
                     protocol
-                        .wait_search_event(&mut active, &mut output)
+                        .wait_search_event(&mut thread, &mut output)
                         .unwrap();
                 }
-                assert!(matches!(active, Some(ActiveSearch::AwaitingStop { .. })));
+                assert!(matches!(
+                    protocol.active,
+                    Some(ActiveSearch::AwaitingStop { .. })
+                ));
             }
             if hit {
-                protocol.ponderhit(&mut active, &mut output).unwrap();
-                if active.is_some() {
+                protocol
+                    .handle_threaded_searching_line(
+                        &mut thread,
+                        "ponderhit".to_owned(),
+                        &mut output,
+                    )
+                    .unwrap();
+                while protocol.has_active_search() {
                     protocol
-                        .finish_search(&mut active, &mut output, false)
+                        .wait_search_event(&mut thread, &mut output)
                         .unwrap();
                 }
             } else {
-                protocol.discard_search(&mut active).unwrap();
+                protocol.discard_threaded(&mut thread).unwrap();
             }
-            assert!(active.is_none());
+            assert!(protocol.active.is_none());
             let histories = protocol.searcher.as_ref().unwrap().histories_for_test();
             assert_eq!(histories.workers.len(), 4);
             for (worker, history) in histories.workers.iter().enumerate() {

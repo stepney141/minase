@@ -117,6 +117,8 @@ fn ambiguous_prince_candidates_are_rejected_at_all_search_entries() {
             &mut tt,
             &mut histories,
             &ManualClock::new(Duration::ZERO),
+            &crate::search::CurrentThreadSearchControl::new(false),
+            None,
             None,
         );
         if simple {

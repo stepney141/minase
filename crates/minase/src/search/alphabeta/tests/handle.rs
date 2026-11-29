@@ -4,7 +4,9 @@ use super::*;
 
 #[test]
 fn current_thread_search_matches_the_threaded_single_worker() {
-    use crate::search::{HistoryTables, search, search_on_current_thread};
+    use crate::search::{
+        CurrentThreadSearchControl, HistoryTables, search, search_on_current_thread,
+    };
     use minase_core::{Game, Rules};
 
     let snapshot =
@@ -31,10 +33,12 @@ fn current_thread_search_matches_the_threaded_single_worker() {
         &mut small_tt(),
         &mut histories,
         &ManualClock::new(elapsed),
+        &CurrentThreadSearchControl::new(false),
         Some(&mut |event| {
             assert_eq!(thread::current().id(), caller);
             progress.push(event);
         }),
+        None,
     )
     .unwrap();
 
@@ -159,7 +163,9 @@ fn search_apis_use_the_supplied_nnue() {
     zero_correction_histories(&mut histories);
     let handle = start_search_with_clock(
         crate::search::alphabeta::Engine {
-            eval_file: String::new(),
+            settings: Settings::Native {
+                eval_file: String::new(),
+            },
             network: None,
             transposition_table: Some(small_tt()),
             histories,
@@ -374,7 +380,9 @@ fn dropping_search_handle_requests_stop_and_joins_the_thread() {
         finished.store(true, AtomicOrdering::Release);
         Ok(crate::search::Searcher::AlphaBeta(
             crate::search::alphabeta::Engine {
-                eval_file: String::new(),
+                settings: Settings::Native {
+                    eval_file: String::new(),
+                },
                 network: None,
                 transposition_table: Some(small_tt()),
                 histories: crate::search::HistoryTables::new(DEFAULT_THREADS),

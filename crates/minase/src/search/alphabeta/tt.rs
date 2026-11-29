@@ -257,6 +257,12 @@ impl TranspositionTable {
         self.generation.load(Ordering::Relaxed)
     }
 
+    /// 試験で設定と実際の確保量を照合する。
+    #[cfg(test)]
+    pub(crate) fn capacity_mib(&self) -> usize {
+        self.entries.len() * size_of::<Entry>() / (1024 * 1024)
+    }
+
     /// 探索と同じキーと照合処理で、表示対象局面の項目を読み取る。
     pub(crate) fn inspect(&self, position: &minase_core::Position, ply: u32) -> Option<Hit> {
         self.probe(crate::search::snapshot::search_key(position), ply)

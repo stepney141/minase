@@ -20,7 +20,7 @@
 //! | `random-play [games <N>] [seed <S>] [game <K>] [max-ply <N>] [verify-all] [verbose]` | 最後に受理した規則で独立した対局を検査し、結果と終端行を返す。 |
 //! | `d`、`eval`、`tt` | `handle_diagnostic`の診断を出力する。 |
 //! | 引数に`mate`を含む`go` | `checkmate notimplemented`を1行返す。 |
-//! | それ以外の`go` | `parse_go_config`で手番側と相手側の時計を検査し、`start_go`で探索を開始する。 |
+//! | それ以外の`go` | `parse_go_config`で手番側と相手側の時計を検査し、`start_go`で探索を依頼する。 |
 //! | `quit` | 無応答で終了する。 |
 //! | `debug`、`register`、`stop` | 無応答で無視する。 |
 //! | `ponderhit` | `info string error: ponderhit requires an active ponder search`を返す。 |
@@ -53,24 +53,32 @@
 //! 探索中の`stop`は探索を止めて`bestmove`を返す。
 //! `gameover`と`quit`は探索を止めて結果を捨て、`bestmove`を出さずに通常の処理へ戻す。
 //! 将棋所は先読み中に相手が投了すると`stop`なしで`gameover`を送るが、対局待ちへ移る通知なので着手を返さない。
-//! 探索中の`go`は`info string error: go is already running`で拒否し、`ponderhit`は`UsiProtocol::ponderhit`で処理する。
+//! 探索中の`go`は`info string error: go is already running`で拒否し、`ponderhit`は同じ探索の保留を解除する。
 //! それ以外の入力は`isready`、`setoption`、`position`も含めて待ち行列に積み、探索の解放後に受信順で処理する。
 //! 入力が閉じた場合は有限探索の完了を待って`bestmove`を出すが、
 //! 結果を保留する`go infinite`と`go ponder`は停止も的中も届かないため捨てる。
 
+mod channel;
 #[cfg(feature = "native")]
 mod diagnostics;
+pub mod local;
 
 use std::collections::VecDeque;
-use std::io::{self, BufRead, Write};
+use std::fmt;
+#[cfg(test)]
+use std::io::BufRead;
+use std::io::{self, Write};
 #[cfg(feature = "tuning")]
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{Receiver, RecvTimeoutError, TryRecvError};
+#[cfg(test)]
+use std::sync::mpsc::Receiver;
 use std::time::Duration;
 
 use crate::eval::nnue;
+#[cfg(test)]
+use crate::search::SearchHandle;
 use crate::search::{
-    self, ClockLimits, PvLine, SearchEvent, SearchHandle, SearchLimits, SearchOptionKind,
+    self, ClockLimits, PvLine, SearchError, SearchEvent, SearchLimits, SearchOptionKind,
     SearchOptionValue, SearchSnapshot, Searcher, StopReason, TranspositionTable,
 };
 use minase_core::game::{DrawReason, Game, GameResult, GameStatus, WinReason};
@@ -84,15 +92,18 @@ use minase_core::position::Position;
 use minase_core::rules::parse_rule_set;
 use minase_core::{MoveGenerator, Square};
 
+#[cfg(test)]
+use super::Protocol;
+use super::RuleSetNotSet;
 use super::engine::{
     Engine, EngineCommand, EngineLifecycle, EngineReply, RejectReason, canonical_rules_text,
 };
-use super::{Protocol, RuleSetNotSet};
 
 /// 投了閾値の既定値20,000 cp。判定は[`UsiProtocol::should_resign`]に従う。
 /// 通常の評価値がほとんど6,000 cpを超えないことを踏まえ、詰まされる読みを対象にする。
 /// 理由は`docs/adr/decide-resignation-in-the-usi-layer.md`にある。
 const DEFAULT_RESIGN_VALUE: i32 = 20_000;
+const MAX_BYOYOMI_MARGIN_MS: u64 = 60_000;
 
 /// プロセス内でgoを受信、またはbenchを実行したら調整係数を固定する。
 #[cfg(feature = "tuning")]
@@ -102,8 +113,11 @@ static TUNING_LOCKED: AtomicBool = AtomicBool::new(false);
 pub struct UsiProtocol {
     /// 最初の有効な規則指定を受けた後に存在する対局状態。
     engine: Option<Engine>,
-    /// 対局内で持ち越す探索器。探索スレッドへ貸し出している間は`None`。
+    /// 対局内で持ち越す探索器。実行中の探索へ貸し出している間は`None`。
     searcher: Option<Searcher>,
+    active: Option<ActiveSearch>,
+    pending: VecDeque<String>,
+    local: bool,
     /// 最後の`position`コマンドが受理され、局面が同期済みかどうか。
     position_synchronized: bool,
     /// 最後に受理した`position`の開始局面と着手のトークン列。
@@ -120,6 +134,7 @@ pub struct UsiProtocol {
     multi_pv: usize,
     /// 秒読みつき時計の締切に残す余裕(ms)。
     byoyomi_margin_ms: u64,
+    byoyomi_margin_default_ms: u64,
 }
 
 /// 最後に受理した`position`のトークン列。
@@ -170,39 +185,98 @@ struct SearchContext {
 /// 深さ上限などで先に探索が終われば`AwaitingStop`へ移り、最善手、検査済みの予想手、
 /// 評価値、完了深さ、および実際の停止理由を保持する。
 enum ActiveSearch {
-    /// 探索スレッドが実行中。
+    /// 呼び出し側が探索器を実行中。
     Running {
         /// 探索の局面と設定。
         context: SearchContext,
-        /// 探索スレッドへのハンドル。
-        handle: SearchHandle,
+        end: SearchEnd,
     },
     /// 無限探索または先読みが完了し、停止または的中まで結果を保留する状態。
     AwaitingStop {
         /// 探索の局面と設定。
         context: SearchContext,
         /// `stop`受信時に返す最善手。
-        best_move: Move,
-        /// 完了したPVから検査済みの予想手表記。
-        ponder_move: Option<String>,
-        /// 採用結果の根の手番側から見た評価値。
-        score: i32,
-        /// 採用結果の完了した深さ。
-        depth: u32,
-        /// 探索を停止した条件。
-        stop_reason: StopReason,
+        reply: SearchReply,
     },
 }
 
+struct SearchReply {
+    best_move: Move,
+    ponder_move: Option<String>,
+    score: i32,
+    depth: u32,
+    stop_reason: StopReason,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SearchEnd {
+    Natural,
+    Report,
+    Discard,
+}
+
 /// 待機状態での1行の処理結果。
-enum LineAction {
+#[allow(clippy::large_enum_variant)] // 探索依頼をヒープへ移さずに所有権を渡す。
+pub enum IdleAction {
     /// 待機状態を継続する。
     Continue,
-    /// 探索を開始する。
-    Start(Box<ActiveSearch>),
+    /// 渡された探索器で探索を始める。
+    Start(SearchRequest),
     /// セッションを終了する。
     Quit,
 }
+
+/// `go`を受理したときに呼び出し側へ貸し出す探索器と探索入力。
+pub struct SearchRequest {
+    /// 終了時にセッションへ戻す探索器。
+    pub searcher: Searcher,
+    /// 設定と対局状態を取り込んだ根局面。
+    pub snapshot: SearchSnapshot,
+    /// 深さ、ノード数、時間などの探索制限。
+    pub limits: SearchLimits,
+    /// 探索イベントに付ける識別子。
+    pub search_id: u64,
+    /// 的中の通知まで先読みとして実行するか。
+    pub ponder: bool,
+}
+
+/// 探索中の1行を処理した後、実行中の探索器に行う操作。
+///
+/// 結果を保留している場合、解放および破棄は行の処理中に完了する。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SearchAction {
+    /// 探索器への操作は不要。
+    Continue,
+    /// 先読みの的中を通知する。
+    PonderHit,
+    /// 停止を要求し、完了イベントと探索器を返す。
+    Stop,
+    /// 停止を要求し、結果を出さず探索器を回収する。
+    Discard,
+}
+
+#[derive(Debug)]
+enum DriverError {
+    IdleLineDuringSearch,
+    SearchingLineWhileIdle,
+    MissingSearchResult,
+    MissingPrincipalVariation,
+    MissingReturnedSearcher,
+}
+
+impl fmt::Display for DriverError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(match self {
+            Self::IdleLineDuringSearch => "idle input is not accepted during a search",
+            Self::SearchingLineWhileIdle => "search input requires an active search",
+            Self::MissingSearchResult => "search ended without a finished event",
+            Self::MissingPrincipalVariation => "a search event must include a principal variation",
+            Self::MissingReturnedSearcher => "a finished search must return its searcher",
+        })
+    }
+}
+
+impl std::error::Error for DriverError {}
 
 impl Default for UsiProtocol {
     fn default() -> Self {
@@ -221,6 +295,9 @@ impl UsiProtocol {
         Self {
             engine: None,
             searcher: Some(searcher),
+            active: None,
+            pending: VecDeque::new(),
+            local: false,
             position_synchronized: false,
             accepted_position: None,
             next_search_id: 1,
@@ -229,6 +306,7 @@ impl UsiProtocol {
             draw_value_white: search::DRAW_SCORE,
             multi_pv: 1,
             byoyomi_margin_ms: ClockLimits::DEFAULT_BYOYOMI_MARGIN_MS,
+            byoyomi_margin_default_ms: ClockLimits::DEFAULT_BYOYOMI_MARGIN_MS,
         }
     }
 
@@ -242,11 +320,36 @@ impl UsiProtocol {
         self.engine.as_mut().ok_or(RuleSetNotSet)
     }
 
-    /// 探索していない待機状態で1コマンドを処理する。
-    fn handle_idle_line(&mut self, line: &str, output: &mut dyn Write) -> io::Result<LineAction> {
+    /// 実行中の探索または保留中の結果があるかを返す。
+    pub fn has_active_search(&self) -> bool {
+        self.active.is_some()
+    }
+
+    /// 探索終了後に処理する最初の行を取り出す。探索中は取り出さない。
+    pub fn take_deferred_line(&mut self) -> Option<String> {
+        if self.active.is_none() {
+            self.pending.pop_front()
+        } else {
+            None
+        }
+    }
+
+    /// 探索していない待機状態で1行を処理する。探索や入力は待たない。
+    ///
+    /// 探索依頼が返ったら、呼び出し側が探索を実行してイベントを届ける。
+    /// 新着行より先に[`Self::take_deferred_line`]で保留行を処理する。
+    /// 探索中の呼び出しや、`isready`での準備の失敗は入出力エラーとして返す。
+    pub fn handle_idle_line(
+        &mut self,
+        line: &str,
+        output: &mut dyn Write,
+    ) -> io::Result<IdleAction> {
+        if self.has_active_search() {
+            return Err(io::Error::other(DriverError::IdleLineDuringSearch));
+        }
         let tokens: Vec<_> = line.split_whitespace().collect();
         let Some(command) = tokens.first().copied() else {
-            return Ok(LineAction::Continue);
+            return Ok(IdleAction::Continue);
         };
 
         if self.engine.is_none()
@@ -261,11 +364,13 @@ impl UsiProtocol {
                     | "d"
                     | "eval"
                     | "tt"
-            ) || (cfg!(feature = "native") && matches!(command, "perft" | "random-play")))
+            ) || (cfg!(feature = "native")
+                && !self.local
+                && matches!(command, "perft" | "random-play")))
         {
             write_error(output, &RuleSetNotSet.to_string())?;
             output.flush()?;
-            return Ok(LineAction::Continue);
+            return Ok(IdleAction::Continue);
         }
 
         #[cfg(feature = "tuning")]
@@ -312,41 +417,38 @@ impl UsiProtocol {
             "state" => self.handle_state(output)?,
             "d" | "eval" | "tt" => self.handle_diagnostic(command, output)?,
             #[cfg(feature = "native")]
-            "perft" => self.handle_perft(&tokens[1..], output)?,
+            "perft" if !self.local => self.handle_perft(&tokens[1..], output)?,
             #[cfg(feature = "native")]
-            "bench" => self.handle_bench(&tokens[1..], output)?,
+            "bench" if !self.local => self.handle_bench(&tokens[1..], output)?,
             #[cfg(feature = "native")]
-            "nn-fixture" => self.handle_nn_fixture(&tokens[1..], output)?,
+            "nn-fixture" if !self.local => self.handle_nn_fixture(&tokens[1..], output)?,
             #[cfg(feature = "native")]
-            "nn-eval" => self.handle_nn_eval(&tokens[1..], output)?,
+            "nn-eval" if !self.local => self.handle_nn_eval(&tokens[1..], output)?,
             #[cfg(feature = "native")]
-            "random-play" => self.handle_random_play(&tokens[1..], output)?,
+            "random-play" if !self.local => self.handle_random_play(&tokens[1..], output)?,
             "ponderhit" => write_error(output, "ponderhit requires an active ponder search")?,
             "go" if tokens[1..].contains(&"mate") => {
                 writeln!(output, "checkmate notimplemented")?;
             }
             "go" => {
-                let Some(search) = self.start_go(&tokens[1..], output)? else {
-                    output.flush()?;
-                    return Ok(LineAction::Continue);
-                };
-                output.flush()?;
-                return Ok(LineAction::Start(Box::new(search)));
+                if let Some(search) = self.start_go(&tokens[1..], output)? {
+                    return Ok(IdleAction::Start(search));
+                }
             }
             "quit" => {
                 if let Some(engine) = &mut self.engine {
                     let _ = engine.handle(EngineCommand::Quit);
                 }
-                return Ok(LineAction::Quit);
+                return Ok(IdleAction::Quit);
             }
             "debug" | "register" | "stop" => {}
             _ => write_error(output, &format!("unknown command {command}"))?,
         }
         output.flush()?;
-        Ok(LineAction::Continue)
+        Ok(IdleAction::Continue)
     }
 
-    /// 同期済みの対局から探索を開始する。
+    /// 同期済みの対局から探索入力を組み立て、探索器を貸し出す。
     ///
     /// 対局中でなければ`go requires an active game`、未同期なら`go requires a synchronized position`を
     /// `info string error: `に続けて出し、`bestmove`は返さない。
@@ -354,19 +456,17 @@ impl UsiProtocol {
     /// 探索は対局の複製から作るスナップショットで行い、返す手を`Engine`へ適用しない。
     /// 理由は`docs/adr/keep-searched-moves-out-of-the-usi-game.md`にある。
     /// 引き分けの評価値は、根が先手番なら`DrawValueBlack`、後手番なら`DrawValueWhite`を使う。
-    /// MCTSの`nodes`はシミュレーションの回数で、αβ探索の着手適用回数とは異なる。
-    /// MCTSを開始した`go`ごとに、この違いを`info string`で通知する。
     fn start_go(
         &mut self,
         tokens: &[&str],
         output: &mut dyn Write,
-    ) -> io::Result<Option<ActiveSearch>> {
+    ) -> io::Result<Option<SearchRequest>> {
         if self.engine()?.lifecycle() != EngineLifecycle::InGame {
-            write_error(output, "go requires an active game")?;
+            write_error(output, &GoError::InactiveGame.to_string())?;
             return Ok(None);
         }
         if !self.position_synchronized {
-            write_error(output, "go requires a synchronized position")?;
+            write_error(output, &GoError::UnsynchronizedPosition.to_string())?;
             return Ok(None);
         }
         let game = self.engine()?.game();
@@ -378,7 +478,7 @@ impl UsiProtocol {
         ) {
             Ok(config) => config,
             Err(error) => {
-                write_error(output, &error)?;
+                write_error(output, &error.to_string())?;
                 return Ok(None);
             }
         };
@@ -408,233 +508,95 @@ impl UsiProtocol {
         };
         let search_id = self.next_search_id;
         self.next_search_id = self.next_search_id.wrapping_add(1);
-        let infinite = config.is_infinite();
+        let ponder = tokens.contains(&"ponder");
         let searcher = self
             .searcher
             .take()
             .expect("idle protocol must own its searcher");
-        #[cfg(feature = "native")]
-        let is_mcts = matches!(searcher, Searcher::Mcts(_));
-        let handle = match searcher.start(snapshot, config, search_id, tokens.contains(&"ponder")) {
-            Ok(handle) => handle,
-            Err(failure) => {
-                self.searcher = Some(failure.searcher);
-                write_error(output, &failure.error.to_string())?;
-                return Ok(None);
-            }
-        };
-        #[cfg(feature = "native")]
-        if is_mcts {
-            writeln!(
-                output,
-                "info string nodes count MCTS simulations, not alpha-beta move applications"
-            )?;
-        }
-        Ok(Some(ActiveSearch::Running {
+        self.active = Some(ActiveSearch::Running {
             context: SearchContext {
                 id: search_id,
                 position,
                 rules,
-                infinite,
-                ponder: tokens.contains(&"ponder"),
+                infinite: config.is_infinite(),
+                ponder,
                 last_info_depth: None,
                 show_multipv: self.multi_pv >= 2,
             },
-            handle,
+            end: SearchEnd::Natural,
+        });
+        Ok(Some(SearchRequest {
+            searcher,
+            snapshot,
+            limits: config,
+            search_id,
+            ponder,
         }))
     }
 
-    /// 入力スレッドが送る改行なしのUSI入力と探索イベントを並行して処理する。
+    /// 探索中に届いた1行を処理する。入力や探索の終了を待たない。
     ///
-    /// 探索中は入力を優先し、入力がなければ探索通知を刈り取る。どちらもなければ10 ms待つ。
-    /// 送信側が閉じたら有限探索は完了を待つが、結果を保留する無限探索と先読みは捨てる。
-    /// 入力スレッドの読み取りエラーでは探索を捨ててエラーを返す。
-    /// `isready`で規則が未設定、または探索器の準備に失敗した場合も元の原因を保持した入出力エラーを返し、`readyok`は出さない。
-    /// コマンドの処理順は本モジュールの探索中の入力の契約に従う。
-    pub fn run_channel(
+    /// `stop`は結果を返す決定、`gameover`と`quit`は結果を捨てる決定を行う。
+    /// `gameover`と`quit`自体は他の保留行と同様、探索器の回収後に受信順で処理する。
+    /// 停止を決めた後は回収まで新たな行を渡さない。探索がなければ入出力エラーを返す。
+    pub fn handle_searching_line(
         &mut self,
-        input: &Receiver<io::Result<String>>,
+        line: String,
         output: &mut dyn Write,
-    ) -> io::Result<()> {
-        let mut active = None;
-        let mut pending = VecDeque::new();
-        let mut input_open = true;
-
-        loop {
-            if active.is_none() {
-                let line = if let Some(line) = pending.pop_front() {
-                    line
-                } else if input_open {
-                    match input.recv() {
-                        Ok(Ok(line)) => line,
-                        Ok(Err(error)) => return Err(error),
-                        Err(_) => break,
-                    }
-                } else {
-                    break;
-                };
-                match self.handle_idle_line(line.trim_end(), output)? {
-                    LineAction::Continue => {}
-                    LineAction::Start(search) => active = Some(*search),
-                    LineAction::Quit => break,
+    ) -> io::Result<SearchAction> {
+        let Some(active) = &mut self.active else {
+            return Err(io::Error::other(DriverError::SearchingLineWhileIdle));
+        };
+        match line.split_whitespace().next() {
+            Some("stop") => match active {
+                ActiveSearch::Running { end, .. } => {
+                    *end = SearchEnd::Report;
+                    return Ok(SearchAction::Stop);
                 }
-                continue;
-            }
-
-            // 探索中は入力を優先して処理し、なければ探索イベントを刈り取る。
-            if input_open {
-                match input.try_recv() {
-                    Ok(Ok(line)) => {
-                        self.handle_searching_line(
-                            &mut active,
-                            &mut pending,
-                            line.trim_end(),
-                            output,
-                        )?;
-                        continue;
-                    }
-                    Ok(Err(error)) => {
-                        self.discard_search(&mut active)?;
-                        return Err(error);
-                    }
-                    Err(TryRecvError::Empty) => {}
-                    Err(TryRecvError::Disconnected) => input_open = false,
-                }
-            }
-
-            self.poll_search(&mut active, output)?;
-            if active.is_none() {
-                continue;
-            }
-
-            // 入力もイベントもない間は、短い待ちで両者を交互に見張る。
-            if input_open {
-                match input.recv_timeout(Duration::from_millis(10)) {
-                    Ok(Ok(line)) => self.handle_searching_line(
-                        &mut active,
-                        &mut pending,
-                        line.trim_end(),
-                        output,
-                    )?,
-                    Ok(Err(error)) => {
-                        self.discard_search(&mut active)?;
-                        return Err(error);
-                    }
-                    Err(RecvTimeoutError::Timeout) => {}
-                    Err(RecvTimeoutError::Disconnected) => input_open = false,
-                }
-            } else if active
-                .as_ref()
-                .is_some_and(ActiveSearch::withholds_bestmove)
-            {
-                // 入力が閉じると停止も的中も届かないため、結果を保留する探索は破棄する。
-                self.discard_search(&mut active)?;
-            } else {
-                self.wait_search_event(&mut active, output)?;
-            }
-        }
-
-        if active.is_some() {
-            self.discard_search(&mut active)?;
-        }
-        Ok(())
-    }
-
-    /// 探索中に届いた1コマンドを処理する。
-    ///
-    /// `stop`と`gameover`・`quit`は探索を終わらせ、探索と無関係な
-    /// コマンドは探索終了後に処理するため`pending`へ積む。
-    fn handle_searching_line(
-        &mut self,
-        active: &mut Option<ActiveSearch>,
-        pending: &mut VecDeque<String>,
-        line: &str,
-        output: &mut dyn Write,
-    ) -> io::Result<()> {
-        let command = line.split_whitespace().next();
-        match command {
-            Some("stop") => self.stop_search(active, output)?,
+                ActiveSearch::AwaitingStop { .. } => self.release_held_result(output)?,
+            },
             Some("gameover" | "quit") => {
-                pending.push_back(line.to_owned());
-                self.discard_search(active)?;
+                self.pending.push_back(line);
+                if let ActiveSearch::Running { end, .. } = active {
+                    *end = SearchEnd::Discard;
+                    return Ok(SearchAction::Discard);
+                }
+                self.active = None;
             }
             Some("go") => write_error(output, "go is already running")?,
-            Some("ponderhit") => self.ponderhit(active, output)?,
-            _ => pending.push_back(line.to_owned()),
-        }
-        output.flush()
-    }
-
-    /// 溜まっている探索イベントをブロックせずにすべて処理する。
-    fn poll_search(
-        &mut self,
-        active: &mut Option<ActiveSearch>,
-        output: &mut dyn Write,
-    ) -> io::Result<()> {
-        loop {
-            let event = match active.as_ref() {
-                Some(ActiveSearch::Running { handle, .. }) => match handle.events().try_recv() {
-                    Ok(event) => event,
-                    Err(TryRecvError::Empty) => return Ok(()),
-                    Err(TryRecvError::Disconnected) => {
-                        return self.handle_search_disconnect(active);
-                    }
-                },
-                Some(ActiveSearch::AwaitingStop { .. }) | None => return Ok(()),
-            };
-            self.handle_search_event(active, event, output)?;
-        }
-    }
-
-    /// 探索イベントを短時間だけ待って処理する。入力が閉じた後の待機に使う。
-    fn wait_search_event(
-        &mut self,
-        active: &mut Option<ActiveSearch>,
-        output: &mut dyn Write,
-    ) -> io::Result<()> {
-        match active.as_ref() {
-            Some(ActiveSearch::Running { handle, .. }) => {
-                match handle.events().recv_timeout(Duration::from_millis(50)) {
-                    Ok(event) => self.handle_search_event(active, event, output)?,
-                    Err(RecvTimeoutError::Timeout) => {}
-                    Err(RecvTimeoutError::Disconnected) => {
-                        self.handle_search_disconnect(active)?;
-                    }
+            Some("ponderhit") => match active {
+                ActiveSearch::Running { context, .. } if context.ponder => {
+                    context.ponder = false;
+                    return Ok(SearchAction::PonderHit);
                 }
-            }
-            Some(ActiveSearch::AwaitingStop { .. }) | None => {}
+                ActiveSearch::AwaitingStop { context, .. } if context.ponder => {
+                    self.release_held_result(output)?;
+                }
+                _ => write_error(output, "ponderhit requires an active ponder search")?,
+            },
+            _ => self.pending.push_back(line),
         }
-        Ok(())
+        output.flush()?;
+        Ok(SearchAction::Continue)
     }
 
-    /// 完了イベントなしで探索チャネルが切断された異常を処理する。
-    fn handle_search_disconnect(&mut self, active: &mut Option<ActiveSearch>) -> io::Result<()> {
-        let Some(ActiveSearch::Running { handle, .. }) = active.take() else {
-            return Ok(());
-        };
-        self.searcher = Some(join_search(handle)?);
-        Err(io::Error::other("search ended without a finished event"))
-    }
-
-    /// 探索イベントを`info`行または`bestmove`行へ変換する。
+    /// 実行中の探索に対応する1件の通知を処理する。古い探索の通知は無視する。
     ///
-    /// `go infinite`の完了は、USIの規定どおり`stop`を受けるまで
-    /// `bestmove`を保留する。
-    /// MCTSの統計は探索器の回収と最後のinfoの後、結果の出力または保留の前に出す。
-    fn handle_search_event(
+    /// 進捗には探索器を渡さない。完了通知には回収済みの探索器を渡す。
+    /// 停止の決定、無限探索、先読み中かどうかに従い、完了時に結果を返すか保留・破棄する。
+    /// 呼び出し側が探索器を回収できるのは、探索が戻った後だけである。
+    pub fn handle_search_event(
         &mut self,
-        active: &mut Option<ActiveSearch>,
         event: SearchEvent,
+        returned_searcher: Option<Searcher>,
         output: &mut dyn Write,
     ) -> io::Result<()> {
-        let event_search_id = event.search_id();
-        let Some(ActiveSearch::Running { context, .. }) = active.as_mut() else {
+        let Some(ActiveSearch::Running { context, end }) = self.active.as_mut() else {
             return Ok(());
         };
-        if event_search_id != context.id {
+        if event.search_id() != context.id {
             return Ok(());
         }
-
         match event {
             SearchEvent::Progress {
                 lines,
@@ -642,8 +604,13 @@ impl UsiProtocol {
                 elapsed,
                 ..
             } => {
-                write_pv_lines(output, context, nodes, elapsed, &lines)?;
-                context.last_info_depth = Some(lines[0].depth);
+                if *end != SearchEnd::Discard {
+                    let first = lines
+                        .first()
+                        .ok_or_else(|| io::Error::other(DriverError::MissingPrincipalVariation))?;
+                    write_pv_lines(output, context, nodes, elapsed, &lines)?;
+                    context.last_info_depth = Some(first.depth);
+                }
                 Ok(())
             }
             SearchEvent::Finished {
@@ -657,14 +624,19 @@ impl UsiProtocol {
                 stop_reason,
                 ..
             } => {
-                let Some(ActiveSearch::Running {
-                    mut context,
-                    handle,
-                }) = active.take()
-                else {
+                self.searcher = Some(
+                    returned_searcher
+                        .ok_or_else(|| io::Error::other(DriverError::MissingReturnedSearcher))?,
+                );
+                let Some(ActiveSearch::Running { mut context, end }) = self.active.take() else {
                     unreachable!();
                 };
-                self.searcher = Some(join_search(handle)?);
+                if end == SearchEnd::Discard {
+                    return Ok(());
+                }
+                let first = lines
+                    .first()
+                    .ok_or_else(|| io::Error::other(DriverError::MissingPrincipalVariation))?;
                 write_final_info_if_deeper(
                     output,
                     &mut context,
@@ -676,162 +648,64 @@ impl UsiProtocol {
                 )?;
                 #[cfg(feature = "native")]
                 self.write_move_stats(output, &context.position, elapsed)?;
-                let ponder_move =
-                    validated_ponder_move(self.engine()?.game(), best_move, &lines[0].moves);
-                if context.infinite || context.ponder {
-                    *active = Some(ActiveSearch::AwaitingStop {
-                        context,
+                let reply = SearchReply {
+                    best_move,
+                    ponder_move: validated_ponder_move(
+                        self.engine()?.game(),
                         best_move,
-                        ponder_move,
-                        score,
-                        depth,
-                        stop_reason,
-                    });
+                        &first.moves,
+                    ),
+                    score,
+                    depth,
+                    stop_reason,
+                };
+                if end == SearchEnd::Natural && (context.infinite || context.ponder) {
+                    self.active = Some(ActiveSearch::AwaitingStop { context, reply });
                     Ok(())
                 } else {
-                    write_bestmove(
-                        output,
-                        &context.position,
-                        best_move,
-                        ponder_move.as_deref(),
-                        stop_reason,
-                        self.should_resign(score, depth),
-                    )
+                    self.write_search_reply(&context, &reply, output)
                 }
             }
         }
     }
 
-    /// 先読みの結果保留を解除し、同じ探索を続ける。
-    ///
-    /// 実行中なら[`SearchHandle::ponderhit`]を通知し、この時点から時間予算を測る。
-    /// 以後の完了は通常探索と同じく直ちに`bestmove`を出し、探索を作り直さない。
-    /// すでに完了して保留中なら、保持していた結果をその場で出す。
-    /// 先読み中でなければ`info string error: ponderhit requires an active ponder search`を返す。
-    /// 理由は`docs/adr/measure-budget-from-ponderhit-and-add-a-quarter-after-pondering.md`にある。
-    fn ponderhit(
-        &mut self,
-        active: &mut Option<ActiveSearch>,
-        output: &mut dyn Write,
-    ) -> io::Result<()> {
-        match active.as_mut() {
-            Some(ActiveSearch::Running { context, handle }) if context.ponder => {
-                handle.ponderhit();
-                context.ponder = false;
-                Ok(())
-            }
-            Some(ActiveSearch::AwaitingStop { context, .. }) if context.ponder => {
-                self.finish_search(active, output, false)
-            }
-            _ => write_error(output, "ponderhit requires an active ponder search"),
+    /// 開始の失敗や破棄で完了通知を渡さずに、対応する探索器を回収する。
+    /// 一致する実行中の探索がない場合は現在の状態を変えない。
+    pub fn abandon_search(&mut self, search_id: u64, searcher: Searcher) {
+        if self.running_search_id() == Some(search_id) {
+            self.active = None;
+            self.searcher = Some(searcher);
         }
     }
 
-    /// `stop`に応じて探索を打ち切り、`bestmove`を返す。
-    fn stop_search(
-        &mut self,
-        active: &mut Option<ActiveSearch>,
-        output: &mut dyn Write,
-    ) -> io::Result<()> {
-        self.finish_search(active, output, true)
+    fn running_search_id(&self) -> Option<u64> {
+        match &self.active {
+            Some(ActiveSearch::Running { context, .. }) => Some(context.id),
+            _ => None,
+        }
     }
 
-    /// 探索の完了を待ち切って`bestmove`を出力する。
-    ///
-    /// 完了までの進捗イベントも順に`info`行として出力する。
-    /// 実行中のMCTSは最後のinfoと探索器の回収後に統計を出す。
-    /// 保留中の結果では統計を出し終えているので、stop行とbestmoveだけを出す。
-    fn finish_search(
-        &mut self,
-        active: &mut Option<ActiveSearch>,
-        output: &mut dyn Write,
-        request_stop: bool,
-    ) -> io::Result<()> {
-        let Some(search) = active.take() else {
-            return Ok(());
+    fn release_held_result(&mut self, output: &mut dyn Write) -> io::Result<()> {
+        let Some(ActiveSearch::AwaitingStop { context, reply }) = self.active.take() else {
+            unreachable!();
         };
-        match search {
-            ActiveSearch::AwaitingStop {
-                context,
-                best_move,
-                ponder_move,
-                score,
-                depth,
-                stop_reason,
-            } => write_bestmove(
-                output,
-                &context.position,
-                best_move,
-                ponder_move.as_deref(),
-                stop_reason,
-                self.should_resign(score, depth),
-            ),
-            ActiveSearch::Running {
-                mut context,
-                handle,
-            } => {
-                if request_stop {
-                    handle.request_stop();
-                }
-                loop {
-                    let event = handle
-                        .events()
-                        .recv()
-                        .map_err(|_| io::Error::other("search ended without a finished event"))?;
-                    if event.search_id() != context.id {
-                        continue;
-                    }
-                    match event {
-                        SearchEvent::Progress {
-                            lines,
-                            nodes,
-                            elapsed,
-                            ..
-                        } => {
-                            write_pv_lines(output, &context, nodes, elapsed, &lines)?;
-                            context.last_info_depth = Some(lines[0].depth);
-                        }
-                        SearchEvent::Finished {
-                            partial_score,
-                            best_move,
-                            score,
-                            depth,
-                            nodes,
-                            elapsed,
-                            lines,
-                            stop_reason,
-                            ..
-                        } => {
-                            write_final_info_if_deeper(
-                                output,
-                                &mut context,
-                                depth,
-                                nodes,
-                                elapsed,
-                                &lines,
-                                partial_score,
-                            )?;
-                            let ponder_move = validated_ponder_move(
-                                self.engine()?.game(),
-                                best_move,
-                                &lines[0].moves,
-                            );
-                            self.searcher = Some(join_search(handle)?);
-                            #[cfg(feature = "native")]
-                            self.write_move_stats(output, &context.position, elapsed)?;
-                            break write_bestmove(
-                                output,
-                                &context.position,
-                                best_move,
-                                ponder_move.as_deref(),
-                                stop_reason,
-                                self.should_resign(score, depth),
-                            );
-                        }
-                    }
-                }
-            }
-        }
+        self.write_search_reply(&context, &reply, output)
+    }
+
+    fn write_search_reply(
+        &self,
+        context: &SearchContext,
+        reply: &SearchReply,
+        output: &mut dyn Write,
+    ) -> io::Result<()> {
+        write_bestmove(
+            output,
+            &context.position,
+            reply.best_move,
+            reply.ponder_move.as_deref(),
+            reply.stop_reason,
+            self.should_resign(reply.score, reply.depth),
+        )
     }
 
     /// 回収済みMCTSの統計を最後のinfoの後、stop行の前に出す。
@@ -874,18 +748,6 @@ impl UsiProtocol {
     /// 既定の閾値は[`DEFAULT_RESIGN_VALUE`]に従う。
     fn should_resign(&self, score: i32, depth: u32) -> bool {
         depth >= 1 && score <= -self.resign_value && !search::in_repetition_band(score)
-    }
-
-    /// `bestmove`と根の統計を出力せずに探索を破棄する。`gameover`・`quit`と入力断で使う。
-    fn discard_search(&mut self, active: &mut Option<ActiveSearch>) -> io::Result<()> {
-        let Some(search) = active.take() else {
-            return Ok(());
-        };
-        if let ActiveSearch::Running { handle, .. } = search {
-            handle.request_stop();
-            self.searcher = Some(join_search(handle)?);
-        }
-        Ok(())
     }
 
     /// 規則の未設定を表す握手列を、次の順に出力する。
@@ -966,8 +828,8 @@ impl UsiProtocol {
         )?;
         writeln!(
             output,
-            "option name ByoyomiMargin type spin default {} min 0 max 60000",
-            ClockLimits::DEFAULT_BYOYOMI_MARGIN_MS
+            "option name ByoyomiMargin type spin default {} min 0 max {MAX_BYOYOMI_MARGIN_MS}",
+            self.byoyomi_margin_default_ms
         )?;
         for name in ["DrawValueBlack", "DrawValueWhite"] {
             writeln!(
@@ -1048,12 +910,15 @@ impl UsiProtocol {
     ///
     /// αβ探索の`tuning`ビルドの`Tune_`名は大文字小文字を区別し、最初の`go`以後は変更を拒否する。
     /// MCTSでは`Tune_`名も未知の名前として扱う。
-    /// 未知の名前は`USI_Ponder`も含め無応答で無視する。
+    /// nativeは未知の名前（`USI_Ponder`を含む）を黙って無視し、ローカルセッションは拒否する。
     /// 探索中の設定は待ち行列へ入り、探索終了後に適用されるため次の探索から効く。
     fn handle_setoption(&mut self, tokens: &[&str], output: &mut dyn Write) -> io::Result<()> {
         let name = token_after(tokens, "name");
         let value = token_after(tokens, "value");
         let Some(name) = name else {
+            if self.local {
+                return write_error(output, "setoption requires a name");
+            }
             return Ok(());
         };
 
@@ -1184,7 +1049,7 @@ impl UsiProtocol {
                 .all(|byte| byte.is_ascii_digit())
                 .then(|| value.parse::<u64>().ok())
                 .flatten()
-                .filter(|value| *value <= 60_000)
+                .filter(|value| *value <= MAX_BYOYOMI_MARGIN_MS)
             else {
                 return write_error(output, "invalid ByoyomiMargin value");
             };
@@ -1227,6 +1092,11 @@ impl UsiProtocol {
                     .clear();
             }
             Ok(())
+        } else if self.local {
+            let error = search::SetOptionError::UnknownOption {
+                name: name.to_owned(),
+            };
+            write_error(output, &error.to_string())
         } else {
             Ok(())
         }
@@ -1636,12 +1506,66 @@ fn position_extension_start(
         .then_some(accepted.move_tokens.len())
 }
 
+#[derive(Debug)]
+enum GoError {
+    InactiveGame,
+    UnsynchronizedPosition,
+    MissingArguments,
+    Repeated(&'static str),
+    InvalidNumber { name: &'static str, positive: bool },
+    DepthTooLarge,
+    UnsupportedArgument(String),
+    InfiniteWithFiniteLimits,
+    Search(SearchError),
+}
+
+impl fmt::Display for GoError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::InactiveGame => formatter.write_str("go requires an active game"),
+            Self::UnsynchronizedPosition => {
+                formatter.write_str("go requires a synchronized position")
+            }
+            Self::MissingArguments => formatter.write_str("go requires depth or nodes"),
+            Self::Repeated(name) => write!(formatter, "go {name} must be specified once"),
+            Self::InvalidNumber { name, positive } => {
+                let range = if *positive {
+                    "positive"
+                } else {
+                    "non-negative"
+                };
+                write!(formatter, "go {name} must be a {range} integer")
+            }
+            Self::DepthTooLarge => {
+                write!(formatter, "go depth must not exceed {}", search::MAX_PLY)
+            }
+            Self::UnsupportedArgument(name) => {
+                write!(formatter, "unsupported go argument '{name}'")
+            }
+            Self::InfiniteWithFiniteLimits => {
+                formatter.write_str("go infinite cannot be combined with finite limits")
+            }
+            Self::Search(error) => error.fmt(formatter),
+        }
+    }
+}
+
+impl std::error::Error for GoError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Search(error) => Some(error),
+            _ => None,
+        }
+    }
+}
+
 /// USIの`go`引数を単位の正規化を伴う探索制限へ変換する。
 ///
 /// `depth`は1〜256、`nodes`は1以上、`movetime`、`btime`、`wtime`、`binc`、`winc`、
 /// `byoyomi`は整数ミリ秒として解析する。時間の負値は拒否し、`movetime`は0も拒否する。
 /// `ponder`と`infinite`を含め、同じ引数の重複はすべて拒否する。
 /// 未知の語は`unsupported go argument '<語>'`、引数なしは`go requires depth or nodes`とする。
+///
 /// `infinite`は他の制限とも`ponder`とも併用できず、制限のない`go ponder`も拒否する。
 /// 深さの範囲は[`SearchLimits::new`]でも検査する。
 ///
@@ -1656,9 +1580,9 @@ fn parse_go_config(
     side_to_move: Color,
     ply: u32,
     byoyomi_margin_ms: u64,
-) -> Result<SearchLimits, String> {
+) -> Result<SearchLimits, GoError> {
     if tokens.is_empty() {
-        return Err("go requires depth or nodes".to_owned());
+        return Err(GoError::MissingArguments);
     }
 
     let mut depth = None;
@@ -1678,41 +1602,47 @@ fn parse_go_config(
         match name {
             "depth" => {
                 if depth.is_some() {
-                    return Err("go depth must be specified once".to_owned());
+                    return Err(GoError::Repeated("depth"));
                 }
                 let parsed = value
                     .and_then(|value| value.parse::<u32>().ok())
                     .filter(|&value| value > 0)
-                    .ok_or_else(|| "go depth must be a positive integer".to_owned())?;
+                    .ok_or(GoError::InvalidNumber {
+                        name: "depth",
+                        positive: true,
+                    })?;
                 if parsed > search::MAX_PLY {
-                    return Err(format!("go depth must not exceed {}", search::MAX_PLY));
+                    return Err(GoError::DepthTooLarge);
                 }
                 depth = Some(parsed);
             }
             "nodes" => {
                 if nodes.is_some() {
-                    return Err("go nodes must be specified once".to_owned());
+                    return Err(GoError::Repeated("nodes"));
                 }
                 nodes = Some(
                     value
                         .and_then(|value| value.parse::<u64>().ok())
                         .filter(|&value| value > 0)
-                        .ok_or_else(|| "go nodes must be a positive integer".to_owned())?,
+                        .ok_or(GoError::InvalidNumber {
+                            name: "nodes",
+                            positive: true,
+                        })?,
                 );
             }
             "movetime" => {
-                movetime_ms = Some(parse_go_milliseconds(name, value, movetime_ms)?);
+                movetime_ms = Some(parse_go_milliseconds("movetime", value, movetime_ms)?);
             }
-            "btime" => btime = Some(parse_go_milliseconds(name, value, btime)?),
-            "wtime" => wtime = Some(parse_go_milliseconds(name, value, wtime)?),
-            "binc" => binc = Some(parse_go_milliseconds(name, value, binc)?),
-            "winc" => winc = Some(parse_go_milliseconds(name, value, winc)?),
+            "btime" => btime = Some(parse_go_milliseconds("btime", value, btime)?),
+            "wtime" => wtime = Some(parse_go_milliseconds("wtime", value, wtime)?),
+            "binc" => binc = Some(parse_go_milliseconds("binc", value, binc)?),
+            "winc" => winc = Some(parse_go_milliseconds("winc", value, winc)?),
             "byoyomi" => {
-                byoyomi = Some(parse_go_milliseconds(name, value, byoyomi)?);
+                byoyomi = Some(parse_go_milliseconds("byoyomi", value, byoyomi)?);
             }
             "ponder" => {
                 if ponder {
-                    return Err("go ponder must be specified once".to_owned());
+                    return Err(GoError::Repeated("ponder"));
                 }
                 ponder = true;
                 index += 1;
@@ -1720,13 +1650,13 @@ fn parse_go_config(
             }
             "infinite" => {
                 if infinite {
-                    return Err("go infinite must be specified once".to_owned());
+                    return Err(GoError::Repeated("infinite"));
                 }
                 infinite = true;
                 index += 1;
                 continue;
             }
-            unsupported => return Err(format!("unsupported go argument '{unsupported}'")),
+            unsupported => return Err(GoError::UnsupportedArgument(unsupported.to_owned())),
         }
         index += 2;
     }
@@ -1749,31 +1679,34 @@ fn parse_go_config(
             .map(|clock| clock.with_byoyomi_margin_ms(byoyomi_margin_ms))
         })
         .transpose()
-        .map_err(|error| error.to_string())?;
+        .map_err(GoError::Search)?;
 
     if infinite {
         if ponder || depth.is_some() || nodes.is_some() || movetime_ms.is_some() || clock.is_some()
         {
-            return Err("go infinite cannot be combined with finite limits".to_owned());
+            return Err(GoError::InfiniteWithFiniteLimits);
         }
         Ok(SearchLimits::infinite())
     } else {
-        SearchLimits::new(depth, nodes, movetime_ms, clock).map_err(|error| error.to_string())
+        SearchLimits::new(depth, nodes, movetime_ms, clock).map_err(GoError::Search)
     }
 }
 
 /// `go`の時間引数1個をミリ秒として解析する。重複指定は拒否する。
 fn parse_go_milliseconds(
-    name: &str,
+    name: &'static str,
     value: Option<&str>,
     previous: Option<u64>,
-) -> Result<u64, String> {
+) -> Result<u64, GoError> {
     if previous.is_some() {
-        return Err(format!("go {name} must be specified once"));
+        return Err(GoError::Repeated(name));
     }
     value
         .and_then(|value| value.parse::<u64>().ok())
-        .ok_or_else(|| format!("go {name} must be a non-negative integer"))
+        .ok_or(GoError::InvalidNumber {
+            name,
+            positive: false,
+        })
 }
 
 /// `position sfen`の欄列を4欄または5欄の拡張SFENとして解析する。
@@ -1782,60 +1715,6 @@ fn parse_sfen_fields(
     rules: minase_core::MoveRules,
 ) -> Result<SetupPosition, minase_core::notation::sfen::SfenError> {
     parse_extended_sfen(&fields.join(" "), rules)
-}
-
-impl Protocol for UsiProtocol {
-    /// 台本入力を逐次処理する。
-    ///
-    /// 有限の`go`はその場で探索の完了を待ち、`bestmove`を出す。
-    /// 規則未設定の`isready`はエラー行をフラッシュし、原因の型を保持したエラーを返す。
-    /// `go infinite`と`go ponder`は探索を持ち越して次の入力を読み、
-    /// 先読みに`ponderhit`を受けたら完了まで待って`bestmove`を出す。
-    fn run(&mut self, input: &mut dyn BufRead, output: &mut dyn Write) -> io::Result<()> {
-        let mut active = None;
-        let mut pending = VecDeque::new();
-        let mut line = String::new();
-        loop {
-            let command = if active.is_none()
-                && let Some(command) = pending.pop_front()
-            {
-                command
-            } else {
-                line.clear();
-                if input.read_line(&mut line)? == 0 {
-                    break;
-                }
-                line.trim_end().to_owned()
-            };
-
-            if active.is_some() {
-                self.handle_searching_line(&mut active, &mut pending, &command, output)?;
-                self.poll_search(&mut active, output)?;
-                if active
-                    .as_ref()
-                    .is_some_and(|search| !search.withholds_bestmove())
-                {
-                    self.finish_search(&mut active, output, false)?;
-                }
-                continue;
-            }
-
-            match self.handle_idle_line(&command, output)? {
-                LineAction::Continue => {}
-                LineAction::Start(search) => {
-                    active = Some(*search);
-                    if !active
-                        .as_ref()
-                        .is_some_and(ActiveSearch::withholds_bestmove)
-                    {
-                        self.finish_search(&mut active, output, false)?;
-                    }
-                }
-                LineAction::Quit => return Ok(()),
-            }
-        }
-        self.discard_search(&mut active)
-    }
 }
 
 impl ActiveSearch {
@@ -1847,13 +1726,6 @@ impl ActiveSearch {
             }
         }
     }
-}
-
-/// 探索スレッドの終了を待ち、貸し出していた探索器を回収する。
-fn join_search(handle: SearchHandle) -> io::Result<Searcher> {
-    handle
-        .join()
-        .map_err(|error| io::Error::other(error.to_string()))
 }
 
 /// 採用した読み筋の2手目だけから、検査済みの予想手を得る。
@@ -2418,6 +2290,15 @@ fn write_error(output: &mut dyn Write, message: &str) -> io::Result<()> {
 
 #[cfg(test)]
 mod tests {
+    fn start_test_search(
+        protocol: &mut UsiProtocol,
+        limits: &[&str],
+        output: &mut dyn Write,
+    ) -> Option<SearchHandle> {
+        let request = protocol.start_go(limits, output).unwrap().unwrap();
+        protocol.start_threaded(request, output).unwrap()
+    }
+
     use std::io::Cursor;
     #[cfg(feature = "native")]
     mod diagnostics;
@@ -3442,9 +3323,9 @@ mod tests {
                     } else {
                         vec!["depth", "2"]
                     };
-                    let mut active = protocol.start_go(&limits, &mut output).unwrap();
+                    let mut thread = start_test_search(&mut protocol, &limits, &mut output);
                     loop {
-                        let Some(ActiveSearch::Running { handle, .. }) = active.as_ref() else {
+                        let Some(handle) = thread.as_ref() else {
                             panic!("search must be running");
                         };
                         let mut event = handle
@@ -3466,7 +3347,7 @@ mod tests {
                             false
                         };
                         protocol
-                            .handle_search_event(&mut active, event, &mut output)
+                            .handle_threaded_event(&mut thread, event, &mut output)
                             .unwrap();
                         if finished {
                             break;
@@ -3474,10 +3355,9 @@ mod tests {
                     }
                     if let Some(command) = release {
                         protocol
-                            .handle_searching_line(
-                                &mut active,
-                                &mut VecDeque::new(),
-                                command,
+                            .handle_threaded_searching_line(
+                                &mut thread,
+                                command.to_owned(),
                                 &mut output,
                             )
                             .unwrap();
@@ -3537,16 +3417,22 @@ mod tests {
         } else {
             vec!["depth", "2"]
         };
-        let mut active = protocol.start_go(&limits, &mut output).unwrap();
+        let mut thread = start_test_search(&mut protocol, &limits, &mut output);
         if running_hit {
-            assert!(matches!(active, Some(ActiveSearch::Running { .. })));
+            assert!(matches!(
+                protocol.active,
+                Some(ActiveSearch::Running { .. })
+            ));
             protocol
-                .handle_searching_line(&mut active, &mut VecDeque::new(), "ponderhit", &mut output)
+                .handle_threaded_searching_line(&mut thread, "ponderhit".to_owned(), &mut output)
                 .unwrap();
-            assert!(matches!(active, Some(ActiveSearch::Running { .. })));
+            assert!(matches!(
+                protocol.active,
+                Some(ActiveSearch::Running { .. })
+            ));
         }
         loop {
-            let Some(ActiveSearch::Running { handle, .. }) = active.as_ref() else {
+            let Some(handle) = thread.as_ref() else {
                 panic!("search must be running");
             };
             let mut event = handle
@@ -3564,20 +3450,23 @@ mod tests {
                 }
             };
             protocol
-                .handle_search_event(&mut active, event, &mut output)
+                .handle_threaded_event(&mut thread, event, &mut output)
                 .unwrap();
             if finished {
                 break;
             }
         }
         if let Some(command) = release {
-            assert!(matches!(active, Some(ActiveSearch::AwaitingStop { .. })));
+            assert!(matches!(
+                protocol.active,
+                Some(ActiveSearch::AwaitingStop { .. })
+            ));
             assert!(bestmoves(std::str::from_utf8(&output).unwrap()).is_empty());
             protocol
-                .handle_searching_line(&mut active, &mut VecDeque::new(), command, &mut output)
+                .handle_threaded_searching_line(&mut thread, command.to_owned(), &mut output)
                 .unwrap();
         }
-        assert!(active.is_none());
+        assert!(protocol.active.is_none());
         let text = String::from_utf8(output).unwrap();
         if score == -29_744 {
             assert!(text.contains(" score mate -254 "), "{text}");
@@ -3637,9 +3526,9 @@ mod tests {
                 } else {
                     vec!["depth", "2"]
                 };
-                let mut active = protocol.start_go(&limits, &mut output).unwrap();
+                let mut thread = start_test_search(&mut protocol, &limits, &mut output);
                 let before_release = loop {
-                    let Some(ActiveSearch::Running { handle, .. }) = active.as_ref() else {
+                    let Some(handle) = thread.as_ref() else {
                         panic!("search must be running")
                     };
                     let mut event = handle
@@ -3662,29 +3551,31 @@ mod tests {
                     };
                     let before = output.len();
                     protocol
-                        .handle_search_event(&mut active, event, &mut output)
+                        .handle_threaded_event(&mut thread, event, &mut output)
                         .unwrap();
                     if finished {
                         break before;
                     }
                 };
                 if let Some(command) = release {
-                    assert!(matches!(active, Some(ActiveSearch::AwaitingStop { .. })));
+                    assert!(matches!(
+                        protocol.active,
+                        Some(ActiveSearch::AwaitingStop { .. })
+                    ));
                     assert_eq!(
                         output.len(),
                         before_release,
                         "held result must not repeat info"
                     );
                     protocol
-                        .handle_searching_line(
-                            &mut active,
-                            &mut VecDeque::new(),
-                            command,
+                        .handle_threaded_searching_line(
+                            &mut thread,
+                            command.to_owned(),
                             &mut output,
                         )
                         .unwrap();
                 }
-                assert!(active.is_none());
+                assert!(protocol.active.is_none());
                 let released = std::str::from_utf8(&output[before_release..]).unwrap();
                 assert!(
                     released.starts_with("info string stop depth\n"),
@@ -3745,10 +3636,10 @@ mod tests {
     /// 実行中の探索から深さ1の進捗だけを処理し、停止経路へ渡す。
     fn resignation_wait_for_iteration(
         protocol: &mut UsiProtocol,
-        active: &mut Option<ActiveSearch>,
+        thread: &mut Option<SearchHandle>,
         output: &mut Vec<u8>,
     ) {
-        let Some(ActiveSearch::Running { handle, .. }) = active.as_ref() else {
+        let Some(handle) = thread.as_ref() else {
             panic!("search must be running")
         };
         let event = handle
@@ -3758,7 +3649,9 @@ mod tests {
         assert!(
             matches!(&event, SearchEvent::Progress { lines, .. } if lines[0].depth == 1 && lines[0].score.unwrap() < 0)
         );
-        protocol.handle_search_event(active, event, output).unwrap();
+        protocol
+            .handle_threaded_event(thread, event, output)
+            .unwrap();
     }
 
     // [`UsiProtocol::should_resign`]の適用範囲と[`write_bestmove`]の停止理由を検査する。
@@ -3768,14 +3661,12 @@ mod tests {
         let mut protocol = resignation_engine(RESIGN_MATERIAL_SFEN);
         run(&mut protocol, "setoption name ResignValue value 1\n");
         let mut output = Vec::new();
-        let mut active = protocol
-            .start_go(&["ponder", "depth", "256"], &mut output)
-            .unwrap();
-        resignation_wait_for_iteration(&mut protocol, &mut active, &mut output);
+        let mut thread = start_test_search(&mut protocol, &["ponder", "depth", "256"], &mut output);
+        resignation_wait_for_iteration(&mut protocol, &mut thread, &mut output);
         protocol
-            .handle_searching_line(&mut active, &mut VecDeque::new(), "stop", &mut output)
+            .handle_threaded_searching_line(&mut thread, "stop".to_owned(), &mut output)
             .unwrap();
-        assert!(active.is_none());
+        assert!(protocol.active.is_none());
         let output = String::from_utf8(output).unwrap();
         assert!(
             output.ends_with("info string stop external\nbestmove resign\n"),
@@ -3784,24 +3675,29 @@ mod tests {
         assert_eq!(bestmoves(&output), ["bestmove resign"]);
     }
 
-    // [`UsiProtocol::should_resign`]の適用範囲と[`UsiProtocol::ponderhit`]の契約を検査する。
+    // [`UsiProtocol::should_resign`]と[`UsiProtocol::handle_searching_line`]の契約を検査する。
     #[test]
     fn resignation_running_ponderhit_continues_until_the_adopted_result() {
         let mut protocol = resignation_engine(RESIGN_MATERIAL_SFEN);
         run(&mut protocol, "setoption name ResignValue value 1\n");
         let mut output = Vec::new();
-        let mut active = protocol
-            .start_go(&["ponder", "depth", "256", "nodes", "50000"], &mut output)
-            .unwrap();
-        resignation_wait_for_iteration(&mut protocol, &mut active, &mut output);
+        let mut thread = start_test_search(
+            &mut protocol,
+            &["ponder", "depth", "256", "nodes", "50000"],
+            &mut output,
+        );
+        resignation_wait_for_iteration(&mut protocol, &mut thread, &mut output);
         protocol
-            .handle_searching_line(&mut active, &mut VecDeque::new(), "ponderhit", &mut output)
+            .handle_threaded_searching_line(&mut thread, "ponderhit".to_owned(), &mut output)
             .unwrap();
-        assert!(matches!(active, Some(ActiveSearch::Running { .. })));
+        assert!(matches!(
+            protocol.active,
+            Some(ActiveSearch::Running { .. })
+        ));
         assert!(bestmoves(std::str::from_utf8(&output).unwrap()).is_empty());
-        while active.is_some() {
+        while protocol.active.is_some() {
             protocol
-                .wait_search_event(&mut active, &mut output)
+                .wait_search_event(&mut thread, &mut output)
                 .unwrap();
         }
         let output = String::from_utf8(output).unwrap();
@@ -3821,21 +3717,23 @@ mod tests {
             run(&mut protocol, "setoption name ResignValue value 1\n");
             let legal = moves_sets(&run(&mut protocol, "moves\n")).remove(0);
             let mut output = Vec::new();
-            let mut active = protocol
-                .start_go(&["ponder", "nodes", "1"], &mut output)
-                .unwrap();
-            while matches!(active, Some(ActiveSearch::Running { .. })) {
+            let mut thread =
+                start_test_search(&mut protocol, &["ponder", "nodes", "1"], &mut output);
+            while matches!(protocol.active, Some(ActiveSearch::Running { .. })) {
                 protocol
-                    .wait_search_event(&mut active, &mut output)
+                    .wait_search_event(&mut thread, &mut output)
                     .unwrap();
             }
-            assert!(matches!(active, Some(ActiveSearch::AwaitingStop { .. })));
+            assert!(matches!(
+                protocol.active,
+                Some(ActiveSearch::AwaitingStop { .. })
+            ));
             assert!(bestmoves(std::str::from_utf8(&output).unwrap()).is_empty());
             let before = output.len();
             protocol
-                .handle_searching_line(&mut active, &mut VecDeque::new(), command, &mut output)
+                .handle_threaded_searching_line(&mut thread, command.to_owned(), &mut output)
                 .unwrap();
-            assert!(active.is_none());
+            assert!(protocol.active.is_none());
             let released = std::str::from_utf8(&output[before..]).unwrap();
             assert!(released.starts_with("info string stop nodes\n"));
             assert_eq!(released.lines().count(), 2);
@@ -3850,25 +3748,21 @@ mod tests {
         run(&mut protocol, "setoption name ResignValue value 99999\n");
         let legal = moves_sets(&run(&mut protocol, "moves\n")).remove(0);
         let mut output = Vec::new();
-        let mut active = protocol
-            .start_go(&["ponder", "depth", "256"], &mut output)
-            .unwrap();
-        resignation_wait_for_iteration(&mut protocol, &mut active, &mut output);
-        let mut pending = VecDeque::new();
+        let mut thread = start_test_search(&mut protocol, &["ponder", "depth", "256"], &mut output);
+        resignation_wait_for_iteration(&mut protocol, &mut thread, &mut output);
         protocol
-            .handle_searching_line(
-                &mut active,
-                &mut pending,
-                "setoption name ResignValue value 1",
+            .handle_threaded_searching_line(
+                &mut thread,
+                "setoption name ResignValue value 1".to_owned(),
                 &mut output,
             )
             .unwrap();
         protocol
-            .handle_searching_line(&mut active, &mut pending, "stop", &mut output)
+            .handle_threaded_searching_line(&mut thread, "stop".to_owned(), &mut output)
             .unwrap();
         assert_legal_bestmove(std::str::from_utf8(&output).unwrap(), &legal);
-        assert_eq!(pending.len(), 1);
-        while let Some(command) = pending.pop_front() {
+        assert_eq!(protocol.pending.len(), 1);
+        while let Some(command) = protocol.take_deferred_line() {
             protocol.handle_idle_line(&command, &mut output).unwrap();
         }
         let next = run(&mut protocol, "go depth 1\n");
@@ -4264,7 +4158,8 @@ mod tests {
         ] {
             assert_eq!(
                 parse_go_config(&args.split_whitespace().collect::<Vec<_>>(), side, 0, 30,)
-                    .unwrap_err(),
+                    .unwrap_err()
+                    .to_string(),
                 missing_opponent,
                 "{args}"
             );
@@ -5389,26 +5284,27 @@ mod tests {
             protocol
                 .handle_idle_line("position startpos", &mut output)
                 .unwrap();
-            let mut active = protocol
-                .start_go(&["ponder", "depth", "2"], &mut output)
-                .unwrap();
-            while matches!(active, Some(ActiveSearch::Running { .. })) {
+            let mut thread =
+                start_test_search(&mut protocol, &["ponder", "depth", "2"], &mut output);
+            while matches!(protocol.active, Some(ActiveSearch::Running { .. })) {
                 protocol
-                    .wait_search_event(&mut active, &mut output)
+                    .wait_search_event(&mut thread, &mut output)
                     .unwrap();
             }
-            assert!(matches!(active, Some(ActiveSearch::AwaitingStop { .. })));
+            assert!(matches!(
+                protocol.active,
+                Some(ActiveSearch::AwaitingStop { .. })
+            ));
             let held: String = lines.try_iter().collect();
             assert!(bestmoves(&held).is_empty(), "{held}");
-            let mut pending = VecDeque::new();
             if command == "eof" {
-                protocol.discard_search(&mut active).unwrap();
+                protocol.discard_threaded(&mut thread).unwrap();
             } else {
                 protocol
-                    .handle_searching_line(&mut active, &mut pending, command, &mut output)
+                    .handle_threaded_searching_line(&mut thread, command.to_owned(), &mut output)
                     .unwrap();
             }
-            assert!(active.is_none());
+            assert!(protocol.active.is_none());
             let released: String = lines.try_iter().collect();
             if matches!(command, "ponderhit" | "stop") {
                 assert_eq!(bestmoves(&released).len(), 1, "{released}");
@@ -5424,7 +5320,7 @@ mod tests {
     }
 
     // モジュールdocの探索中の入力の扱いを検査する。
-    // [`UsiProtocol::discard_search`]と[`UsiProtocol::should_resign`]に従う。
+    // [`UsiProtocol::handle_searching_line`]と[`UsiProtocol::should_resign`]に従う。
     // 探索結果の破棄ではbestmoveも投了も出力しない。
     #[test]
     fn ponder_invalid_hits_and_discard_commands_preserve_lifecycle_contracts() {

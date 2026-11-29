@@ -186,6 +186,8 @@ pub enum PrepareError {
     MissingEvalFile,
     /// NNUEファイルの読み取りまたは復号の失敗。
     Nnue(crate::eval::nnue::NetworkFileError),
+    /// ホストの指定で置換表を確保できない。
+    TranspositionTable(TranspositionTableError),
     /// MCTSの勝率尺度が指定されていない。
     #[cfg(feature = "native")]
     MissingScale,
@@ -208,6 +210,7 @@ impl fmt::Display for PrepareError {
         match self {
             Self::MissingEvalFile => formatter.write_str("required option EvalFile is not set"),
             Self::Nnue(error) => error.fmt(formatter),
+            Self::TranspositionTable(error) => error.fmt(formatter),
             #[cfg(feature = "native")]
             Self::MissingScale => formatter.write_str("required option NnCpPerLogit is not set"),
             #[cfg(feature = "native")]
@@ -237,6 +240,7 @@ impl std::error::Error for PrepareError {
             | Self::MissingScale
             | Self::InvalidScale(_) => None,
             Self::Nnue(error) => Some(error),
+            Self::TranspositionTable(error) => Some(error),
             #[cfg(feature = "native")]
             Self::Network(error) => Some(error),
         }
@@ -255,6 +259,8 @@ pub enum StartError {
     Mcts(mcts::Error),
     /// 置換表を確保できない。
     TranspositionTable(TranspositionTableError),
+    /// 呼び出したスレッド上で探索を開始できない。
+    CurrentThreadSearch(super::SearchError),
 }
 
 impl fmt::Display for StartError {
@@ -265,6 +271,7 @@ impl fmt::Display for StartError {
             #[cfg(feature = "native")]
             Self::Mcts(error) => error.fmt(formatter),
             Self::TranspositionTable(error) => error.fmt(formatter),
+            Self::CurrentThreadSearch(error) => error.fmt(formatter),
         }
     }
 }
@@ -277,6 +284,7 @@ impl std::error::Error for StartError {
             #[cfg(feature = "native")]
             Self::Mcts(error) => Some(error),
             Self::TranspositionTable(error) => Some(error),
+            Self::CurrentThreadSearch(error) => Some(error),
         }
     }
 }

@@ -126,6 +126,8 @@ fn synchronous_search_rejects_infinite_limits_without_panicking() {
             &mut tt,
             &mut histories,
             &ManualClock::new(Duration::ZERO),
+            &crate::search::CurrentThreadSearchControl::new(false),
+            None,
             None,
         )
         .unwrap_err(),

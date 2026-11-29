@@ -2,7 +2,7 @@
 
 use crate::protocol::{Protocol, UsiProtocol};
 use crate::search::mcts::Engine;
-use crate::search::{PrepareError, Searcher};
+use crate::search::{PrepareError, SearchHandle, Searcher};
 use minase_core::notation::{sfen::parse_extended_sfen, usi};
 use minase_core::rules::{RuleCode, parse_rule_set};
 use minase_core::{Game, Rules};
@@ -10,6 +10,8 @@ use std::collections::HashSet;
 use std::io;
 use std::path::PathBuf;
 use std::sync::mpsc;
+
+use super::start_test_search;
 
 fn run(protocol: &mut UsiProtocol, input: &str) -> (io::Result<()>, String) {
     let (sender, receiver) = mpsc::channel();
@@ -914,11 +916,10 @@ fn verbose_movestats_preserves_search_output_and_following_search() {
 // 既存の保留結果の試験と同様、完了イベントを明示的に消費して遷移を確定させる。
 fn complete_stats_search(
     protocol: &mut UsiProtocol,
-    active: &mut Option<crate::protocol::usi::ActiveSearch>,
+    thread: &mut Option<SearchHandle>,
     output: &mut Vec<u8>,
 ) {
-    use crate::protocol::usi::ActiveSearch;
-    let Some(ActiveSearch::Running { handle, .. }) = active.as_ref() else {
+    let Some(handle) = thread.as_ref() else {
         panic!("search must be running")
     };
     let event = handle
@@ -926,7 +927,9 @@ fn complete_stats_search(
         .recv_timeout(std::time::Duration::from_secs(5))
         .unwrap();
     assert!(matches!(event, crate::search::SearchEvent::Finished { .. }));
-    protocol.handle_search_event(active, event, output).unwrap();
+    protocol
+        .handle_threaded_event(thread, event, output)
+        .unwrap();
 }
 
 #[test]
@@ -934,20 +937,15 @@ fn verbose_movestats_running_stop_and_infinite_stop_emit_once() {
     for args in [vec!["nodes", "4294967295"], vec!["infinite"]] {
         let mut protocol = verbose_protocol();
         let mut output = Vec::new();
-        let mut active = protocol.start_go(&args, &mut output).unwrap();
+        let mut thread = start_test_search(&mut protocol, &args, &mut output);
         assert!(matches!(
-            active,
+            protocol.active,
             Some(crate::protocol::usi::ActiveSearch::Running { .. })
         ));
         protocol
-            .handle_searching_line(
-                &mut active,
-                &mut std::collections::VecDeque::new(),
-                "stop",
-                &mut output,
-            )
+            .handle_threaded_searching_line(&mut thread, "stop".to_owned(), &mut output)
             .unwrap();
-        assert!(active.is_none());
+        assert!(protocol.active.is_none());
         let output = String::from_utf8(output).unwrap();
         assert_stats_order(&output, &Game::new(Rules::JCSA));
         assert!(output.contains("info string stop external\n"));
@@ -963,11 +961,12 @@ fn verbose_movestats_completed_ponder_emits_before_release_once() {
     for command in ["ponderhit", "stop", "gameover win", "quit", "eof"] {
         let mut protocol = verbose_protocol();
         let mut output = Vec::new();
-        let mut active = protocol
-            .start_go(&["ponder", "nodes", "5"], &mut output)
-            .unwrap();
-        complete_stats_search(&mut protocol, &mut active, &mut output);
-        assert!(matches!(active, Some(ActiveSearch::AwaitingStop { .. })));
+        let mut thread = start_test_search(&mut protocol, &["ponder", "nodes", "5"], &mut output);
+        complete_stats_search(&mut protocol, &mut thread, &mut output);
+        assert!(matches!(
+            protocol.active,
+            Some(ActiveSearch::AwaitingStop { .. })
+        ));
         let held = String::from_utf8(output.clone()).unwrap();
         stats_root(&held);
         assert_eq!(
@@ -978,18 +977,13 @@ fn verbose_movestats_completed_ponder_emits_before_release_once() {
         assert!(!held.contains("info string stop "));
         let before = output.len();
         if command == "eof" {
-            protocol.discard_search(&mut active).unwrap();
+            protocol.discard_threaded(&mut thread).unwrap();
         } else {
             protocol
-                .handle_searching_line(
-                    &mut active,
-                    &mut std::collections::VecDeque::new(),
-                    command,
-                    &mut output,
-                )
+                .handle_threaded_searching_line(&mut thread, command.to_owned(), &mut output)
                 .unwrap();
         }
-        assert!(active.is_none());
+        assert!(protocol.active.is_none());
         if matches!(command, "ponderhit" | "stop") {
             assert_stats_order(
                 std::str::from_utf8(&output).unwrap(),
@@ -1006,26 +1000,20 @@ fn verbose_movestats_running_ponderhit_and_clock_budget() {
     let mut protocol = verbose_protocol();
     let mut output = Vec::new();
     // 先読み中は時計を使わず、的中してから1 msの予算が有効になる。
-    let mut active = protocol
-        .start_go(
-            &["ponder", "btime", "0", "wtime", "0", "byoyomi", "31"],
-            &mut output,
-        )
-        .unwrap();
+    let mut thread = start_test_search(
+        &mut protocol,
+        &["ponder", "btime", "0", "wtime", "0", "byoyomi", "31"],
+        &mut output,
+    );
     protocol
-        .handle_searching_line(
-            &mut active,
-            &mut std::collections::VecDeque::new(),
-            "ponderhit",
-            &mut output,
-        )
+        .handle_threaded_searching_line(&mut thread, "ponderhit".to_owned(), &mut output)
         .unwrap();
     assert!(matches!(
-        active,
+        protocol.active,
         Some(crate::protocol::usi::ActiveSearch::Running { .. })
     ));
-    complete_stats_search(&mut protocol, &mut active, &mut output);
-    assert!(active.is_none());
+    complete_stats_search(&mut protocol, &mut thread, &mut output);
+    assert!(protocol.active.is_none());
     let output = String::from_utf8(output).unwrap();
     assert_stats_order(&output, &Game::new(Rules::JCSA));
     let root = stats_root(&output);
@@ -1173,24 +1161,23 @@ fn mcts_multipv_natural_stop_and_both_ponderhit_paths_emit_legal_lines() {
                 "stop" => vec!["infinite"],
                 _ => vec!["ponder", "nodes", "8"],
             };
-            let mut active = protocol.start_go(&args, &mut output).unwrap();
+            let mut thread = start_test_search(&mut protocol, &args, &mut output);
             if matches!(path, "natural" | "ponder_completed") {
-                complete_stats_search(&mut protocol, &mut active, &mut output);
+                complete_stats_search(&mut protocol, &mut thread, &mut output);
             }
             if path != "natural" {
                 protocol
-                    .handle_searching_line(
-                        &mut active,
-                        &mut std::collections::VecDeque::new(),
-                        if path == "stop" { "stop" } else { "ponderhit" },
+                    .handle_threaded_searching_line(
+                        &mut thread,
+                        if path == "stop" { "stop" } else { "ponderhit" }.to_owned(),
                         &mut output,
                     )
                     .unwrap();
             }
             if path == "ponder_running" {
-                complete_stats_search(&mut protocol, &mut active, &mut output);
+                complete_stats_search(&mut protocol, &mut thread, &mut output);
             }
-            assert!(active.is_none());
+            assert!(protocol.active.is_none());
             let output = String::from_utf8(output).unwrap();
             assert_mcts_pv_lines(&output, &Game::new(Rules::JCSA), count, count > 1);
         }

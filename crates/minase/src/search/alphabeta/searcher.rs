@@ -119,6 +119,7 @@ pub(super) fn new_searcher<'a>(
         null_move_boundary: None,
         nodes: 0,
         shared,
+        on_poll: None,
         stop_reason: None,
         ponder_iteration: None,
         root_depth: 0,
@@ -309,6 +310,8 @@ pub(super) struct Searcher<'a> {
     pub(super) nodes: u64,
     /// 探索チームで共有する停止状態と予算。
     pub(super) shared: &'a SharedSearch<'a>,
+    /// 呼び出したスレッドで動く主ワーカーだけに設定する入力照会。
+    pub(super) on_poll: Option<&'a mut dyn FnMut(u32)>,
     /// 中断時に記録する停止条件。
     pub(super) stop_reason: Option<StopReason>,
     /// 先読みで始めた主ワーカーだけが記録する反復。
@@ -633,11 +636,19 @@ impl Searcher<'_> {
 
     /// 先読みの的中時刻を先に読み、hard limitを反復の完了時刻予測より先に検査する。
     ///
+    /// 入力照会があれば時間上限や的中時刻を読む前に呼び、受け付けた停止を直ちに検査する。
     /// 的中前は時間で止めず、的中後は的中からの経過時間でhard limitを判定する。
     /// 先読みから続く主ワーカーの反復は、最初の時計検査で詰みによる早期停止を判定し、
     /// 的中前に始めていた場合だけ[`iteration_prediction_fits`]を当て直す。
     /// 秒読み期と固定時間だけを指定した探索では、この当て直しを行わず、hard limitだけで中断する。
     pub(super) fn check_time(&mut self) -> bool {
+        if let Some(poll) = &mut self.on_poll {
+            poll(self.path_moves.len() as u32);
+            if self.shared.observe_external_stop() {
+                self.stop_reason = Some(StopReason::ExternalStop);
+                return false;
+            }
+        }
         let Some(limit) = self.shared.hard_limit else {
             return true;
         };

@@ -66,7 +66,7 @@ use crate::search::alphabeta::deepening::{
     IterationScalingCoefficients, auxiliary_depths, run_auxiliary_worker, run_main_worker,
     run_main_worker_with_iteration_hook, update_ponder_mate_early_stop,
 };
-use crate::search::alphabeta::engine::start_search_with_clock;
+use crate::search::alphabeta::engine::{Settings, start_search_with_clock};
 use crate::search::alphabeta::history::{
     HistoryTable, LOW_PLY_HISTORY_INITIAL, LOW_PLY_HISTORY_PLY_COUNT, LowPlyHistory, pawn_key,
 };
@@ -728,7 +728,9 @@ fn start(
 ) -> SearchHandle {
     start_search_with_clock(
         crate::search::alphabeta::Engine {
-            eval_file: String::new(),
+            settings: Settings::Native {
+                eval_file: String::new(),
+            },
             network: None,
             transposition_table: Some(tt),
             histories: crate::search::HistoryTables::new(threads),
@@ -957,7 +959,9 @@ fn assert_pv_is_legal(root: &Position, pv: &[Move]) {
 fn start_ponder(limits: SearchLimits, threads: usize) -> SearchHandle {
     start_search_with_clock(
         crate::search::alphabeta::Engine {
-            eval_file: String::new(),
+            settings: Settings::Native {
+                eval_file: String::new(),
+            },
             network: None,
             transposition_table: Some(small_tt()),
             histories: crate::search::HistoryTables::new(worker_count(threads)),
