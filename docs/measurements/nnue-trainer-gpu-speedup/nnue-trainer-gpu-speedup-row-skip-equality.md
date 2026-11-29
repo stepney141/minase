@@ -16,11 +16,12 @@ minase-trainer nnue train simple --data data/nnue-generation-iteration/gen-1/tea
   --batches-per-superbatch 50 --lr-schedule cosine:4:0.027 --superbatches 4
 ```
 
-重み減衰の確認では`--weight-decay-ft 0.01`を、一時ファイルの経路では`--buckets 2 --bucket-positions 1300000 --scratch-dir <出力ディレクトリ>/scratch`を加えた。
+第1層の重み減衰が0より大きいときは省略しないことの確認では`--weight-decay-ft 0.01`を加え、教師データをメモリに収めず一時ファイルで並べ替えて読む経路では`--buckets 2 --bucket-positions 1300000 --scratch-dir <出力ディレクトリ>/scratch`を加えた。
 再開は、`--superbatches 2`まで学んだ出力ディレクトリに対して、`--superbatches 4 --resume <同じディレクトリ>`で続けた。
 印を持たないチェックポイントからの再開では、最初の2 superbatchを変更前の版で学び、続きを変更後の版で学んだ。
+印を持つチェックポイントからの再開では、最初の2 superbatchも続きも変更後の版で学んだ。
 比較には[順序を保つ並列の供給の確認](nnue-trainer-gpu-speedup-supply-equality.md)と同じ[compare.py](nnue-trainer-gpu-speedup-supply-equality/compare.py)を使った。
-変更前の版のチェックポイントは印の配列`ft_update_marks`を持たないので、変更前と変更後を比べるときはこの配列を除き、残りの全配列をバイト列で比べた。
+変更前の版のチェックポイントは、第1層の行ごとの「更新を要する」という印の配列`ft_update_marks`を持たないので、変更前と変更後を比べるときはこの配列を除き、重みと2つのモーメントを含む残りの全配列をバイト列で比べた。
 
 ## エンジン
 
@@ -31,24 +32,25 @@ minase-trainer nnue train simple --data data/nnue-generation-iteration/gen-1/tea
 ## 環境
 
 Intel Core Ultra 7 265KF（20コア20スレッド）、主記憶30 GiB、NVIDIA GeForce RTX 3060 Ti（8 GB）、NVIDIAドライバ620.73.04、CUDA 13.5。
-一致の確認なので、同じ機械の他の処理は止めていない。
+出力の一致の確認であり速さは比べないので、同じ機械の他の処理は止めていない。
 
 ## 結果
 
 | 比べた組 | 結果 |
 |---|---|
-| 変更前と変更後 | 一致 |
-| 変更前と、変更前の2 superbatchのチェックポイント（印なし）から変更後で再開した学習 | 一致 |
-| 変更前と、変更後の2 superbatchのチェックポイント（印つき）から再開した学習 | 一致 |
+| 変更前の止めずに通した学習と、変更後の止めずに通した学習 | 一致 |
+| 変更前の止めずに通した学習と、変更前の2 superbatchのチェックポイント（印なし）から変更後で再開した学習 | 一致 |
+| 変更前の止めずに通した学習と、変更後の2 superbatchのチェックポイント（印つき）から再開した学習 | 一致 |
 | 変更後の止めずに通した学習と、変更後の印つきのチェックポイントから再開した学習（印の配列も比べた） | 一致 |
 | 重み減衰0.01の変更前と変更後 | 一致 |
 | 一時ファイルの経路の変更前と変更後 | 一致 |
 
-6組のすべてで、比べた配列と`training.jsonl`の比べた欄が一致した。
+6組のすべてで、`latest.npz`の比べた配列と`training.jsonl`の時間以外の欄が一致した。
 所要時間は全体で1,326秒だった。
 
-GPUの試験（`cargo test -p minase-trainer -- --ignored gpu_`）では、現れる行の集合が異なり仮想の行を共有する連続した複数のバッチで、各更新の後に、当バッチに現れなかった行の勾配がすべて`+0.0`であることと、一度も現れていない行の重みとモーメントが変わらないことを確かめ、勾配と状態がCPUの参照実装と既存の許容誤差で一致した。
-`nnue check-equivalence`は、LayerStackとSimpleの両方で、バッチ129、4096、16384とシード1〜5の30通りがすべて通った。
+GPUの試験（`cargo test -p minase-trainer -- --ignored gpu_`）では、現れる行の集合が異なり、72組で共有する仮想の行を共有する連続した複数のバッチで更新した。
+各更新の後に、当バッチに現れなかった行の勾配がすべて`+0.0`であることと、一度も現れていない行の重みとモーメントが変わらないことを確かめ、勾配と状態はCPUの参照実装と既存の許容誤差で一致した。
+GPUとCPUの参照実装の一致を確かめる`nnue check-equivalence`は、2つの構造（LayerStackとSimple）、3つのバッチ（129、4096、16384）、および5つのシード（1〜5）の30通りがすべて通った。
 
 ## 結論
 

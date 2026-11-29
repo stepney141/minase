@@ -16,16 +16,20 @@ minase-trainer nnue train <layerstack|simple> --data data/nnue-generation-iterat
   --batches-per-superbatch <50|10> --superbatches <4|14> --lr-schedule <cosine:4:0.027|cosine:14:0.027>
 ```
 
-一時ファイルの経路では`--buckets 2 --bucket-positions 1300000 --scratch-dir <出力ディレクトリ>/scratch`を加えた。
-再開は、同じ引数で`--superbatches 2`まで学んでから、`--superbatches 4 --resume <同じディレクトリ>`で続けた。
+特に断らない組は、`--threads 16 --batches-per-superbatch 50 --superbatches 4 --lr-schedule cosine:4:0.027`で学んだ。
+スレッド数を変える組では変更後の版の`--threads`を3にし、区間を短くする組では`--batches-per-superbatch 10 --superbatches 14 --lr-schedule cosine:14:0.027`にした。
+教師データをメモリに収めず一時ファイルで並べ替えて読む経路では、`--buckets 2 --bucket-positions 1300000 --scratch-dir <出力ディレクトリ>/scratch`を加えた。
+再開は、変更後の版で同じ引数の`--superbatches 2`まで学んでから、`--superbatches 4 --resume <同じディレクトリ>`で続けた。
 比較には[compare.py](nnue-trainer-gpu-speedup-supply-equality/compare.py)を使った。
-`latest.npz`は、メタデータ（`meta.npy`）を除く全配列をバイト列で比べ、メタデータは経過時間の欄を除いて比べた。
-`training.jsonl`は、時間、速さ、GPUメモリの欄を除いた全欄を比べた。
+重み、2つのモーメント、および更新番号を保存する`latest.npz`は、メタデータ（`meta.npy`）を除く全配列をバイト列で比べ、メタデータは経過時間の欄を除いて比べた。
+訓練損失と検証の損失と統計を記録する`training.jsonl`は、時間、速さ、GPUメモリの欄を除いた全欄を比べた。
 
 教師データは、世代反復の第1世代の教師のファイル1本で、訓練局面が2,216,190局面、1エポックの更新回数が135回、検証局面が117,493局面である。
-`--batches-per-superbatch 50`では、3番目のsuperbatchがエポックの境界で35更新と15更新の2つの区間に分かれ、15更新の区間はワーカー数16より短い。
+学習のループは、superbatchとエポックの境界で区切った連続した更新（区間）ごとに、並列の供給を作り直す。
+`--batches-per-superbatch 50`では、3番目のsuperbatch（通算101〜150更新目）が135更新目のエポックの境界で35更新と15更新の2つの区間に分かれ、15更新の区間はワーカー数16より短い。
 `--batches-per-superbatch 10`では、すべての区間がワーカー数16より短い。
-検証は7個の満杯のバッチと2,805局面の端数のバッチからなる。
+検証は16,384局面の満杯のバッチ7個と2,805局面の端数のバッチ1個からなる。
+これらの条件で、区間の長さがワーカー数より短い場合や割り切れない場合、およびバッチが端数になる場合も確かめた。
 
 ## エンジン
 
@@ -36,7 +40,7 @@ minase-trainer nnue train <layerstack|simple> --data data/nnue-generation-iterat
 ## 環境
 
 Intel Core Ultra 7 265KF（20コア20スレッド）、主記憶30 GiB、NVIDIA GeForce RTX 3060 Ti（8 GB）、NVIDIAドライバ620.73.04、CUDA 13.5。
-一致の確認なので、同じ機械の他の処理は止めていない。
+出力の一致の確認であり速さは比べないので、同じ機械の他の処理は止めていない。
 
 ## 結果
 
