@@ -1,0 +1,109 @@
+diff --git a/crates/minase/src/nn/onnx.rs b/crates/minase/src/nn/onnx.rs
+index 79c79523..486e76b4 100644
+--- a/crates/minase/src/nn/onnx.rs
++++ b/crates/minase/src/nn/onnx.rs
+@@ -1,11 +1,14 @@
+ //! ONNX Runtimeを実行時に読み込み、ネットをメモリから構築してバッチ推論する。
+ 
+ use std::env;
+-use std::fs;
+-use std::io::{self, Write};
++use std::fs::{self, File};
++use std::hash::{DefaultHasher, Hasher};
++use std::io::{self, BufWriter, Write};
+ use std::num::NonZeroUsize;
+ use std::path::{Path, PathBuf};
+-use std::sync::{Arc, Mutex};
++use std::sync::atomic::{AtomicUsize, Ordering};
++use std::sync::{Arc, LazyLock, Mutex};
++use std::time::Instant;
+ 
+ use half::f16;
+ use ort::environment::Environment;
+@@ -149,6 +152,7 @@ pub struct OnnxEvaluator {
+     policy_map: PolicyMap,
+     input: Vec<u8>,
+     max_batch: NonZeroUsize,
++    trace: Option<EvalTrace>,
+ }
+ 
+ impl OnnxEvaluator {
+@@ -258,10 +262,68 @@ impl OnnxEvaluator {
+             policy_map,
+             input,
+             max_batch,
++            trace: EvalTrace::from_env(),
+         })
+     }
+ }
+ 
++struct EvalTrace {
++    writer: BufWriter<File>,
++    batch: u32,
++}
++
++impl EvalTrace {
++    fn from_env() -> Option<Self> {
++        static NEXT_EVALUATOR: AtomicUsize = AtomicUsize::new(0);
++
++        let dir = env::var_os("MINASE_EVAL_TRACE_DIR")?;
++        let id = NEXT_EVALUATOR.fetch_add(1, Ordering::Relaxed);
++        let path = PathBuf::from(dir).join(format!("evaluator-{id}.bin"));
++        let file = File::create_new(&path)
++            .unwrap_or_else(|error| panic!("failed to create {}: {error}", path.display()));
++        Some(Self {
++            writer: BufWriter::new(file),
++            batch: 0,
++        })
++    }
++
++    fn write_batch(&mut self, queries: &[Query<'_>], inputs: &[[u8; INPUT_SIZE]]) {
++        static START: LazyLock<Instant> = LazyLock::new(Instant::now);
++
++        let time_ns =
++            u64::try_from(START.elapsed().as_nanos()).expect("evaluation trace time overflow");
++        // バッチ共通の時刻と番号、および末尾の予約領域は依頼間で変えない。
++        let mut record = [0; 32];
++        record[16..24].copy_from_slice(&time_ns.to_le_bytes());
++        record[24..28].copy_from_slice(&self.batch.to_le_bytes());
++        for (query, input) in queries.iter().zip(inputs) {
++            let moves = u16::try_from(query.moves.len()).expect("evaluation trace move overflow");
++            let mut hasher = DefaultHasher::new();
++            hasher.write(input);
++            record[..8].copy_from_slice(&hasher.finish().to_le_bytes());
++
++            let side_to_move = query.position.side_to_move();
++            for &mv in query.moves {
++                // 方策ラベルは35,856未満なので、u32に収まる。
++                let label = policy_label(mv, side_to_move) as u32;
++                hasher.write(&label.to_le_bytes());
++            }
++            record[8..16].copy_from_slice(&hasher.finish().to_le_bytes());
++            record[28..30].copy_from_slice(&moves.to_le_bytes());
++            self.writer
++                .write_all(&record)
++                .expect("failed to write evaluation trace");
++        }
++        self.batch = self.batch.checked_add(1).expect("evaluation trace batch overflow");
++    }
++}
++
++impl Drop for EvalTrace {
++    fn drop(&mut self) {
++        self.writer.flush().expect("failed to flush evaluation trace");
++    }
++}
++
+ fn ort_device_id(device_id: usize) -> Result<i32, NnError> {
+     i32::try_from(device_id).map_err(|_| NnError::InvalidDeviceId { device_id })
+ }
+@@ -367,6 +429,9 @@ impl Evaluator for OnnxEvaluator {
+         for (query, buffer) in queries.iter().zip(input.as_chunks_mut::<INPUT_SIZE>().0) {
+             encode(query.position, buffer);
+         }
++        if let Some(trace) = &mut self.trace {
++            trace.write_batch(queries, input.as_chunks::<INPUT_SIZE>().0);
++        }
+         let tensor = TensorRef::from_array_view(([n, INPUT_PLANES, 12, 12], &*input))?;
+         let outputs = if let Some((binding, memory)) = &mut self.output_binding {
+             binding.bind_input("input", &tensor)?;

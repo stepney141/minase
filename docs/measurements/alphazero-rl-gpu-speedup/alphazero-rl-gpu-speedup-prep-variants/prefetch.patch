@@ -1,0 +1,528 @@
+From 7a367690de25f953db2fb9af0981f5736e72a463 Mon Sep 17 00:00:00 2001
+From: stepney141 <stepney141andi.c.i@gmail.com>
+Date: Sat, 28 Nov 2026 23:24:45 +0900
+Subject: [PATCH] perf(train): prefetch zero training microbatches into pinned
+ memory
+
+- A worker thread builds the next two updates' boards, targets, and control planes on the CPU.
+- CUDA copies run on a transfer stream; piece planes are still built on the compute stream.
+---
+ tools/train/zero/minase_zero/encoding.py |  80 +++++++--
+ tools/train/zero/minase_zero/train.py    | 208 ++++++++++++++++-------
+ tools/train/zero/tests/test_train.py     |  78 ++++++++-
+ 3 files changed, 290 insertions(+), 76 deletions(-)
+
+diff --git a/tools/train/zero/minase_zero/encoding.py b/tools/train/zero/minase_zero/encoding.py
+index 5e765883..d71a6cd2 100644
+--- a/tools/train/zero/minase_zero/encoding.py
++++ b/tools/train/zero/minase_zero/encoding.py
+@@ -32,6 +32,8 @@ def _piece_planes() -> tuple[int, ...]:
+ 
+ 
+ PIECE_CODE_PLANES = _piece_planes()
++_INVALID_PIECE_CODES = np.asarray(PIECE_CODE_PLANES) < 0
++_INVALID_PIECE_CODES[0] = False  # 空き升には面がないが有効なコードである。
+ _DIRECTION_STEPS = ((0, 1), (1, 1), (1, 0), (1, -1), (0, -1), (-1, -1), (-1, 0), (-1, 1))
+ _KNIGHT_STEPS = ((1, 2), (2, 1), (2, -1), (1, -2), (-1, -2), (-2, -1), (-2, 1), (-1, 2))
+ _DIRECTIONS = np.full((3, 3), -1, dtype=np.int64)
+@@ -82,34 +84,53 @@ def policy_mask() -> NDArray[np.bool_]:
+     return mask.reshape(POLICY_SIZE)
+ 
+ 
+-def encode_planes(boards: torch.Tensor, sides: torch.Tensor, lions: torch.Tensor) -> torch.Tensor:
+-    """同じ機器のuint8の(B,144)、(B)、(B)からfloat32の(B,159,12,12)を返す。
++_PlaneColumn = torch.Tensor | NDArray[np.uint8]
+ 
+-    後手番は升と陣営を反転する。先獅子なしは255で表す。
+-    成り権の保留印、不正な駒コード、形、型、手番、升はValueErrorとする。
+-    """
+-    if any(tensor.dtype != torch.uint8 for tensor in (boards, sides, lions)):
++
++def _validate_plane_shapes(
++    boards: _PlaneColumn, sides: _PlaneColumn, lions: _PlaneColumn,
++    dtype: torch.dtype | np.dtype[np.uint8],
++) -> None:
++    if any(column.dtype != dtype for column in (boards, sides, lions)):
+         raise ValueError("boards, sides and lions must have dtype uint8")
+     if boards.ndim != 2 or boards.shape[1] != BOARD_SQUARES:
+         raise ValueError("boards must have shape (B, 144)")
+     count = boards.shape[0]
+     if sides.shape != (count,) or lions.shape != (count,):
+         raise ValueError("sides and lions must have shape (B,)")
+-    if boards.device != sides.device or boards.device != lions.device:
+-        raise ValueError("boards, sides and lions must be on the same device")
+-    if torch.any(boards & 128):
++
++
++def _validate_plane_coordinates(boards: _PlaneColumn, sides: _PlaneColumn, lions: _PlaneColumn) -> None:
++    if (boards & 128).any():
+         raise ValueError(f"deferred promotion cannot be encoded in {INPUT_PLANES} planes")
+-    if torch.any(sides > 1):
++    if (sides > 1).any():
+         raise ValueError("side must be 0 or 1")
+-    if torch.any((lions >= BOARD_SQUARES) & (lions != 255)):
++    if ((lions >= BOARD_SQUARES) & (lions != 255)).any():
+         raise ValueError("lion square must be in 0..143 or 255")
+ 
+-    table = torch.tensor(PIECE_CODE_PLANES, dtype=torch.int64, device=boards.device)
+-    planes = table[boards.to(torch.int64)]
+-    occupied = boards != 0
+-    if torch.any(occupied & (planes < 0)):
++
++def prepare_control_planes(
++    boards: NDArray[np.uint8], sides: NDArray[np.uint8], lions: NDArray[np.uint8],
++) -> NDArray[np.float32]:
++    """CPUの入力列を検査し、手番側から見た利きの面を作る。"""
++    _validate_plane_shapes(boards, sides, lions, np.dtype(np.uint8))
++    _validate_plane_coordinates(boards, sides, lions)
++    if _INVALID_PIECE_CODES[boards].any():
+         raise ValueError("invalid MNSD piece code")
+-    output = torch.zeros((count, INPUT_PLANES, BOARD_SQUARES), dtype=torch.float32, device=boards.device)
++    return minase_mnsd_reader.control_planes(boards, sides)
++
++
++def _piece_placement_indices(boards: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
++    table = torch.tensor(PIECE_CODE_PLANES, dtype=torch.int64, device=boards.device)
++    return table[boards.to(torch.int64)], boards != 0
++
++
++def _assemble_planes(
++    planes: torch.Tensor, occupied: torch.Tensor, sides: torch.Tensor, lions: torch.Tensor,
++    control: torch.Tensor,
++) -> torch.Tensor:
++    count = planes.shape[0]
++    output = torch.zeros((count, INPUT_PLANES, BOARD_SQUARES), dtype=torch.float32, device=planes.device)
+     batch, square = occupied.nonzero(as_tuple=True)
+     relative_square = torch.where(sides[batch] == 0, square, 143 - square)
+     relative_plane = (planes[batch, square] + sides[batch].to(torch.int64) * 47) % 94
+@@ -120,11 +141,34 @@ def encode_planes(boards: torch.Tensor, sides: torch.Tensor, lions: torch.Tensor
+     relative_square = torch.where(sides[batch] == 0, square, 143 - square)
+     output[batch, 94, relative_square] = 1.0
+ 
+-    control = minase_mnsd_reader.control_planes(boards.cpu().numpy(), sides.cpu().numpy())
+-    output[:, 95:] = torch.from_numpy(control).to(device=boards.device)
++    output[:, 95:] = control
+     return output.reshape(count, INPUT_PLANES, 12, 12)
+ 
+ 
++def assemble_planes(
++    boards: torch.Tensor, sides: torch.Tensor, lions: torch.Tensor, control: torch.Tensor,
++) -> torch.Tensor:
++    """検査済みの配置から駒と先獅子の面を作り、同じ機器へ送った利きの面と結合する。"""
++    return _assemble_planes(*_piece_placement_indices(boards), sides, lions, control)
++
++
++def encode_planes(boards: torch.Tensor, sides: torch.Tensor, lions: torch.Tensor) -> torch.Tensor:
++    """同じ機器のuint8の(B,144)、(B)、(B)からfloat32の(B,159,12,12)を返す。
++
++    後手番は升と陣営を反転する。先獅子なしは255で表す。
++    成り権の保留印、不正な駒コード、形、型、手番、升はValueErrorとする。
++    """
++    _validate_plane_shapes(boards, sides, lions, torch.uint8)
++    if boards.device != sides.device or boards.device != lions.device:
++        raise ValueError("boards, sides and lions must be on the same device")
++    _validate_plane_coordinates(boards, sides, lions)
++    planes, occupied = _piece_placement_indices(boards)
++    if (occupied & (planes < 0)).any():
++        raise ValueError("invalid MNSD piece code")
++    control = minase_mnsd_reader.control_planes(boards.cpu().numpy(), sides.cpu().numpy())
++    return _assemble_planes(planes, occupied, sides, lions, torch.from_numpy(control).to(boards.device))
++
++
+ def _directions(dx: NDArray[np.int64], dy: NDArray[np.int64]) -> NDArray[np.int64]:
+     if np.any((np.abs(dx) > 1) | (np.abs(dy) > 1) | ((dx == 0) & (dy == 0))):
+         raise ValueError("two-step paths must consist of adjacent, nonstationary steps")
+diff --git a/tools/train/zero/minase_zero/train.py b/tools/train/zero/minase_zero/train.py
+index 31217c00..762bd5c6 100644
+--- a/tools/train/zero/minase_zero/train.py
++++ b/tools/train/zero/minase_zero/train.py
+@@ -36,6 +36,8 @@ fabric.setup(..., _reapply_compile=False)に渡し、コンパイルしたラッ
+ 各順伝播はtorch._functorch.config.patch(backward_pass_autocast="off")の中で呼び、逆伝播をautocastの外で行う計算としてコンパイルする。
+ すべての学習入力はm局面で形を固定し、端数のミクロバッチは作らない。
+ 入力面の符号化、損失の計算、および勾配のクリップはコンパイルしない。
++ランクごとに次の2更新分まで、盤面の列、疎な方策の教師、結果、価値、および利きの面を1本のスレッドで先に組み立てる。
++CUDAではピン留めした列を転送専用のストリームで送り、駒と先獅子の面は順伝播と同じストリームで作る。
+ 最終診断とONNXの書き出しもコンパイルせず、DDPとラッパーを通さない元のZeroNetを使う。
+ 各ミクロバッチの平均損失にN/Kを掛けて逆伝播し、同期後に勾配のクリップと更新を1回行う。
+ 損失の記録は各ミクロバッチの平均損失×mをfloat32で累計し、all_reduceのsumで全ランクの和を取る。
+@@ -126,12 +128,15 @@ initのsummary.jsonはblocks、channels、seed、parameters、network_sha256、p
+ チェックポイントの内部形式は本モジュールだけで扱う。
+ """
+ 
++from collections import deque
+ from collections.abc import Callable, Iterator
++from concurrent.futures import Future, ThreadPoolExecutor
+ from contextlib import contextmanager, nullcontext
+ import copy
+ from dataclasses import asdict
+ from datetime import timedelta
+ import hashlib
++from itertools import islice
+ import json
+ import math
+ import os
+@@ -154,7 +159,7 @@ import torch._inductor.config
+ from torch.nn import functional as F
+ 
+ from .data import Dataset, FileInfo, read_replay_buffer
+-from .encoding import encode_planes, policy_mask
++from .encoding import assemble_planes, encode_planes, policy_mask, prepare_control_planes
+ from .fixture import evaluate_fixture
+ from .net import TrainingLogits, ZeroNet, export_onnx
+ 
+@@ -457,13 +462,89 @@ def _sparse_indices(
+     return rows, entries
+ 
+ 
+-def _policy_batch(
+-    data: Dataset, indices: NDArray[np.int64], device: torch.device,
+-) -> PolicyTargets:
++def _policy_columns(
++    data: Dataset, indices: NDArray[np.int64],
++) -> tuple[NDArray[np.int64], NDArray[np.int64], NDArray[np.float32]]:
+     rows, candidates = _sparse_indices(data.policy_offsets, indices)
+     labels = data.policy_labels[candidates].astype(np.int64)
+     probabilities = data.policy_probabilities[candidates].astype(np.float32)
+-    return PolicyTargets(*(torch.from_numpy(column).to(device) for column in (rows, labels, probabilities)))
++    return rows, labels, probabilities
++
++
++class _BatchColumns(NamedTuple):
++    boards: torch.Tensor
++    sides: torch.Tensor
++    lions: torch.Tensor
++    control: torch.Tensor
++    policy_rows: torch.Tensor
++    policy_labels: torch.Tensor
++    policy_probabilities: torch.Tensor
++    results: torch.Tensor
++    values: torch.Tensor
++
++
++_PreparedUpdate = list[_BatchColumns]
++
++
++def _prepare_microbatch(data: Dataset, indices: NDArray[np.int64], pin: bool) -> _BatchColumns:
++    boards, sides, lions = data.boards[indices], data.sides[indices], data.lions[indices]
++    control = prepare_control_planes(boards, sides, lions)
++    columns = (
++        boards, sides, lions, control, *_policy_columns(data, indices),
++        data.results[indices], data.values[indices].astype(np.float32),
++    )
++    if pin:
++        return _BatchColumns(*(torch.from_numpy(column).pin_memory() for column in columns))
++    return _BatchColumns(*(torch.from_numpy(column) for column in columns))
++
++
++def _copy_update(
++    update: _PreparedUpdate, device: torch.device, stream: torch.cuda.Stream, ready: torch.cuda.Event,
++) -> _PreparedUpdate:
++    with torch.cuda.stream(stream):
++        # 非同期コピーはピン留めメモリのアロケータに転送を記録し、完了まで再利用させない。
++        copied = [
++            _BatchColumns(*(tensor.to(device, non_blocking=True) for tensor in columns))
++            for columns in update
++        ]
++        ready.record(stream)
++    compute_stream = torch.cuda.current_stream(device)
++    compute_stream.wait_event(ready)
++    for columns in copied:
++        for tensor in columns:
++            tensor.record_stream(compute_stream)
++    return copied
++
++
++@contextmanager
++def _prefetched_updates(
++    data: Dataset, order: NDArray[np.int64], device: torch.device,
++) -> Iterator[Callable[[], _PreparedUpdate]]:
++    """更新を順に先読みし、呼び出し元のスレッドで1更新ずつ受け取る。"""
++    pin = device.type == "cuda"
++    transfer = (torch.cuda.Stream(device=device), torch.cuda.Event()) if pin else None
++    remaining = iter(order)
++    worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="minase-zero-prefetch")
++
++    def prepare(batches: NDArray[np.int64]) -> _PreparedUpdate:
++        return [_prepare_microbatch(data, indices, pin) for indices in batches]
++
++    pending: deque[Future[_PreparedUpdate]] = deque()
++    try:
++        # 未完成分も含め、次の2更新分だけを待ち行列に載せる。
++        pending.extend(worker.submit(prepare, batches) for batches in islice(remaining, 2))
++
++        def take() -> _PreparedUpdate:
++            update = pending.popleft().result()
++            following = next(remaining, None)
++            if following is not None:
++                pending.append(worker.submit(prepare, following))
++            return _copy_update(update, device, *transfer) if transfer is not None else update
++
++        yield take
++    finally:
++        worker.shutdown(wait=True, cancel_futures=True)
++        pending.clear()
+ 
+ 
+ def _legal_batch(
+@@ -475,18 +556,23 @@ def _legal_batch(
+     return torch.from_numpy(rows).to(device), torch.from_numpy(labels).to(device)
+ 
+ 
+-def _batch(
+-    forward: Callable[[torch.Tensor], TrainingLogits], data: Dataset, indices: NDArray[np.int64],
+-    device: torch.device, config: dict,
+-) -> tuple[TrainingLogits, PolicyTargets, torch.Tensor, torch.Tensor]:
+-    """順伝播の出力、疎な方策、対局結果、および根の価値を返す。"""
+-    boards, sides, lions = (
+-        torch.from_numpy(array[indices]).to(device) for array in (data.boards, data.sides, data.lions)
+-    )
+-    inputs = encode_planes(boards, sides, lions)
+-    policy = _policy_batch(data, indices, device)
+-    results = torch.from_numpy(data.results[indices]).to(device)
+-    values = torch.from_numpy(data.values[indices].astype(np.float32)).to(device)
++def _batch[T](
++    forward: Callable[[torch.Tensor], T], data: Dataset | _PreparedUpdate,
++    indices: NDArray[np.int64] | int, device: torch.device, config: dict,
++) -> tuple[T, PolicyTargets, torch.Tensor, torch.Tensor]:
++    """訓練では組み立て済みのミクロバッチを、診断では指定局面を順伝播に渡す。"""
++    if isinstance(data, Dataset):
++        boards, sides, lions = (
++            torch.from_numpy(array[indices]).to(device) for array in (data.boards, data.sides, data.lions)
++        )
++        inputs = encode_planes(boards, sides, lions)
++        policy = PolicyTargets(*(torch.from_numpy(column).to(device) for column in _policy_columns(data, indices)))
++        results = torch.from_numpy(data.results[indices]).to(device)
++        values = torch.from_numpy(data.values[indices].astype(np.float32)).to(device)
++    else:
++        boards, sides, lions, control, rows, labels, probabilities, results, values = data[indices]
++        inputs = assemble_planes(boards, sides, lions, control)
++        policy = PolicyTargets(rows, labels, probabilities)
+     with torch.autocast("cuda", dtype=torch.bfloat16) if config["precision"] == "bf16" else nullcontext():
+         logits = forward(inputs)
+     return logits, policy, results, values
+@@ -744,20 +830,29 @@ def accumulate_gradients(
+     fabric: Fabric, model: torch.nn.Module, optimizer: torch.optim.Optimizer,
+     data: Dataset, batches: NDArray[np.int64], config: dict,
+     mask: torch.Tensor, step: int,
++) -> torch.Tensor:
++    """このランクの1更新分を先読みし、勾配を累積する。"""
++    with _prefetched_updates(data, batches[None], fabric.device) as take:
++        return _accumulate_prepared_gradients(fabric, model, optimizer, take(), config, mask, step)
++
++
++def _accumulate_prepared_gradients(
++    fabric: Fabric, model: torch.nn.Module, optimizer: torch.optim.Optimizer,
++    batches: _PreparedUpdate, config: dict, mask: torch.Tensor, step: int,
+ ) -> torch.Tensor:
+     """1更新分の勾配を同期し、クリップ前の勾配と全局面の損失の和を得る。
+ 
+-    batchesは、このランクに割り当てられたミクロバッチを番号順に並べた2次元配列である。
++    batchesは、このランクに割り当てられたミクロバッチを番号順に並べた列である。
+     バッチ正規化の移動統計は、各ミクロバッチの順伝播で更新する。
+     """
+     optimizer.zero_grad(set_to_none=True)
+     sums = torch.zeros(len(LOSS_NAMES), dtype=torch.float32, device=fabric.device)
+     micro_batch_size = config["micro_batch_size"]
+     scale = fabric.world_size / (config["batch_size"] // micro_batch_size)
+-    for index, batch in enumerate(batches):
++    for index in range(len(batches)):
+         with fabric.no_backward_sync(model, enabled=index + 1 < len(batches)):
+             with compiled_forward_context():
+-                tensors = _batch(model, data, batch, fabric.device, config)
++                tensors = _batch(model, batches, index, fabric.device, config)
+             losses = compute_training_losses(*tensors, config["value_lambda"], mask)
+             if not all(torch.isfinite(loss).item() for loss in losses):
+                 raise ValueError(f"non-finite training loss at update {step + 1}, rank {fabric.global_rank}")
+@@ -798,43 +893,42 @@ def _run(
+     order = indices[np.searchsorted(retained, assigned)]
+     interval_sums, interval_count = _zero_losses(), 0
+     interval_started = time.perf_counter()
+-    for step in range(state["completed_steps"], state["total_steps"]):
+-        losses = accumulate_gradients(
+-            fabric, model, optimizer, data, order[step], config, mask, step,
+-        )
+-        torch.nn.utils.clip_grad_norm_(model.parameters(), config["clip_grad_norm"], error_if_nonfinite=True)
+-        lr = learning_rate(config["lr"], state["optimizer_steps"])
+-        for group in optimizer.param_groups:
+-            group["lr"] = lr
+-        optimizer.step()
+-        _accumulate(state["loss_sums"], losses, 1)
+-        _accumulate(interval_sums, losses, 1)
+-        state["positions_seen"] += batch_size
+-        state["optimizer_steps"] += 1
+-        interval_count += batch_size
+-        state["completed_steps"] = step + 1
+-        state["data_order_sha256"] = hashlib.sha256(
+-            bytes.fromhex(state["data_order_sha256"])
+-            + selected[step * batch_size:(step + 1) * batch_size].astype("<i8").tobytes()
+-        ).hexdigest()
+-        if (step + 1) % config["checkpoint_steps"] == 0 or step + 1 == state["total_steps"]:
+-            elapsed = time.perf_counter() - interval_started
+-            state["elapsed_seconds"]["training"] += elapsed
+-            averages = _mean(interval_sums, interval_count)
+-            state["learning_curve"].append({"completed_steps": step + 1, "training_losses": averages, "lr": lr,
+-                                            "optimizer_steps_start": state["optimizer_steps_start"],
+-                                            "optimizer_steps": state["optimizer_steps"]})
+-            if fabric.global_rank == 0:
+-                state["model"], state["optimizer"] = network.state_dict(), optimizer.state_dict()
+-                _save_checkpoint(out_dir / "checkpoint.pt", state)
+-                print(
+-                    f"steps={step + 1}/{state['total_steps']} "
+-                    + " ".join(f"{name}={averages[name]:.6f}" for name in LOSS_NAMES)
+-                    + f" positions_per_second={interval_count / elapsed:.2f}",
+-                    file=sys.stderr, flush=True,
+-                )
+-            interval_sums, interval_count = _zero_losses(), 0
+-            interval_started = time.perf_counter()
++    with _prefetched_updates(data, order[state["completed_steps"]:], device) as take:
++        for step in range(state["completed_steps"], state["total_steps"]):
++            losses = _accumulate_prepared_gradients(fabric, model, optimizer, take(), config, mask, step)
++            torch.nn.utils.clip_grad_norm_(model.parameters(), config["clip_grad_norm"], error_if_nonfinite=True)
++            lr = learning_rate(config["lr"], state["optimizer_steps"])
++            for group in optimizer.param_groups:
++                group["lr"] = lr
++            optimizer.step()
++            _accumulate(state["loss_sums"], losses, 1)
++            _accumulate(interval_sums, losses, 1)
++            state["positions_seen"] += batch_size
++            state["optimizer_steps"] += 1
++            interval_count += batch_size
++            state["completed_steps"] = step + 1
++            state["data_order_sha256"] = hashlib.sha256(
++                bytes.fromhex(state["data_order_sha256"])
++                + selected[step * batch_size:(step + 1) * batch_size].astype("<i8").tobytes()
++            ).hexdigest()
++            if (step + 1) % config["checkpoint_steps"] == 0 or step + 1 == state["total_steps"]:
++                elapsed = time.perf_counter() - interval_started
++                state["elapsed_seconds"]["training"] += elapsed
++                averages = _mean(interval_sums, interval_count)
++                state["learning_curve"].append({"completed_steps": step + 1, "training_losses": averages, "lr": lr,
++                                                "optimizer_steps_start": state["optimizer_steps_start"],
++                                                "optimizer_steps": state["optimizer_steps"]})
++                if fabric.global_rank == 0:
++                    state["model"], state["optimizer"] = network.state_dict(), optimizer.state_dict()
++                    _save_checkpoint(out_dir / "checkpoint.pt", state)
++                    print(
++                        f"steps={step + 1}/{state['total_steps']} "
++                        + " ".join(f"{name}={averages[name]:.6f}" for name in LOSS_NAMES)
++                        + f" positions_per_second={interval_count / elapsed:.2f}",
++                        file=sys.stderr, flush=True,
++                    )
++                interval_sums, interval_count = _zero_losses(), 0
++                interval_started = time.perf_counter()
+ 
+     return network
+ 
+diff --git a/tools/train/zero/tests/test_train.py b/tools/train/zero/tests/test_train.py
+index 225cc773..743bb5a6 100644
+--- a/tools/train/zero/tests/test_train.py
++++ b/tools/train/zero/tests/test_train.py
+@@ -5,6 +5,7 @@
+ リトルエンディアンのint64列を根拠とし、実装が出した値を期待値として固定しない。
+ """
+ 
++from dataclasses import replace
+ import hashlib
+ import json
+ import math
+@@ -14,6 +15,7 @@ import signal
+ import struct
+ import subprocess
+ import tempfile
++import threading
+ import time
+ import unittest
+ 
+@@ -23,7 +25,9 @@ import torch
+ from minase_zero.data import is_training_sample, is_validation, read_replay_buffer
+ from minase_zero.encoding import encode_planes, policy_mask
+ from minase_zero.net import TrainingLogits, ZeroNet
+-from minase_zero.train import LOSS_NAMES, PolicyTargets, compute_losses, compute_training_losses, total_loss
++from minase_zero.train import (
++    LOSS_NAMES, PolicyTargets, _batch, _prefetched_updates, compute_losses, compute_training_losses, total_loss,
++)
+ 
+ from tests.cli import (COMMIT, ZERO, command, environment, init_arguments, kill_training,
+                   require_success, run_cli, set_training_data, train_arguments)
+@@ -149,6 +153,78 @@ class LossTests(unittest.TestCase):
+         self.assertTrue(torch.any(logits.grad[:, mask] != 0))
+ 
+ 
++class PrefetchTests(unittest.TestCase):
++    device = torch.device("cpu")
++    config = {"precision": "fp32"}
++
++    @classmethod
++    def setUpClass(cls) -> None:
++        fixture = ZERO / "fixtures/zero-selfplay-small.mnsd"
++        cls.data, _, selected, retained = read_replay_buffer(
++            [fixture], [fixture], 42, samples=48, rank=1, world_size=2,
++            batch_size=8, micro_batch_size=2, replay_threads=1,
++        )
++        # 全6更新について、ミクロバッチ4つのうちランク1が担当する2つを比較する。
++        assigned = selected.reshape(-1, 4, 2)[:, 1::2]
++        cls.order = np.flatnonzero(~cls.data.validation)[np.searchsorted(retained, assigned)]
++
++    @staticmethod
++    def inputs(tensor: torch.Tensor) -> torch.Tensor:
++        return tensor
++
++    def test_prefetched_microbatches_match_synchronous_batch_bitwise(self) -> None:
++        previous = set(threading.enumerate())
++        with _prefetched_updates(self.data, self.order, self.device) as take:
++            for step, batches in enumerate(self.order):
++                prepared = take()
++                self.assertEqual(len(prepared), len(batches))
++                for index, indices in enumerate(batches):
++                    with self.subTest(update=step, microbatch=index):
++                        inputs, policy, results, values = _batch(
++                            self.inputs, self.data, indices, self.device, self.config,
++                        )
++                        actual_inputs, actual_policy, actual_results, actual_values = _batch(
++                            self.inputs, prepared, index, self.device, self.config,
++                        )
++                        for actual, expected in zip(
++                            (actual_inputs, *actual_policy, actual_results, actual_values),
++                            (inputs, *policy, results, values), strict=True,
++                        ):
++                            self.assertEqual(actual.shape, expected.shape)
++                            self.assertEqual(actual.dtype, expected.dtype)
++                            torch.testing.assert_close(actual.view(torch.uint8), expected.view(torch.uint8), rtol=0, atol=0)
++        self.assertFalse(set(threading.enumerate()) - previous)
++
++    def test_prefetch_propagates_validation_errors_and_joins(self) -> None:
++        indices = self.order[1, 0]
++        row = indices[0]
++        for field, key, value in (("boards", (row, 0), 129), ("sides", row, 2),
++                                  ("lions", row, 144), ("boards", (row, 0), 64)):
++            with self.subTest(column=field, value=value):
++                column = getattr(self.data, field).copy()
++                column[key] = value
++                data = replace(self.data, **{field: column})
++                with self.assertRaises(ValueError) as expected:
++                    _batch(self.inputs, data, indices, self.device, self.config)
++                previous = set(threading.enumerate())
++                with self.assertRaises(ValueError) as actual:
++                    with _prefetched_updates(data, self.order, self.device) as take:
++                        take()
++                        take()
++                self.assertIs(type(actual.exception), type(expected.exception))
++                self.assertEqual(actual.exception.args, expected.exception.args)
++                self.assertFalse(set(threading.enumerate()) - previous)
++
++    def test_prefetch_joins_when_consumer_raises(self) -> None:
++        previous = set(threading.enumerate())
++        with self.assertRaisesRegex(RuntimeError, "consumer stopped"):
++            with _prefetched_updates(self.data, self.order, self.device):
++                workers = set(threading.enumerate()) - previous
++                self.assertEqual(len(workers), 1)
++                raise RuntimeError("consumer stopped")
++        self.assertTrue(all(not worker.is_alive() for worker in workers))
++
++
+ class TrainTests(unittest.TestCase):
+     @classmethod
+     def setUpClass(cls) -> None:
+-- 
+2.56.1
+

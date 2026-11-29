@@ -19,6 +19,8 @@
 //! CUDAとTensorRTでは`CUDA_VISIBLE_DEVICES`の設定を拒み、TensorRTでは非空の`XDG_CACHE_HOME`を必要とする。
 //! 各局から推論を待つ葉を1つずつ集めてバッチを作り、仮想損失は使わない。
 //! `docs/adr/batch-zero-self-play-leaves-across-many-games-with-a-fresh-tree-per-move.md`を参照。
+//! 各スレッドの推論器は1スレッドあたり512 MiBのネットの出力のキャッシュを持ち、同じバッチの中の同じ入力を1回だけ推論する。
+//! `docs/adr/reuse-network-outputs-per-thread-in-zero-self-play.md`を参照。
 //!
 //! 生成開始時に出力先を排他的にロックし、`config.json`で生成条件を保存または照合する。
 //! `--games`を上限として`--chunk-games`局ずつを塊にし、対局番号順に1つのMNSDへ書く。
@@ -54,6 +56,11 @@ const GUMBEL_VALUE_SCALE: f32 = 1.0;
 /// 1局の探索木の容量16 MiB。容量不足はエラーにする。
 /// `docs/adr/batch-zero-self-play-leaves-across-many-games-with-a-fresh-tree-per-move.md`を参照。
 const TREE_CAPACITY: usize = 16 * 1024 * 1024;
+
+/// スレッドごとの推論器に置くネットの出力キャッシュの容量は512 MiBとする。
+/// 作業機の測定で、スレッドの中の重複の大半を拾える容量として選んだ。
+/// `docs/adr/reuse-network-outputs-per-thread-in-zero-self-play.md`を参照。
+const NN_OUTPUT_CACHE_BYTES: NonZeroUsize = NonZeroUsize::new(512 * 1024 * 1024).unwrap();
 
 /// コマンドを実行し、失敗の説明を標準エラーへ出して非0終了する。
 pub(super) fn main(arguments: Arguments) {
@@ -95,11 +102,9 @@ fn run(arguments: Arguments) -> Result<(), Error> {
             let provider = arguments
                 .nn_backend
                 .provider(device_for_thread(thread, arguments.devices))?;
-            Ok(Box::new(OnnxEvaluator::new(
-                &network,
-                &provider,
-                arguments.games_per_thread,
-            )?))
+            let evaluator = OnnxEvaluator::new(&network, &provider, arguments.games_per_thread)?
+                .with_output_cache(NN_OUTPUT_CACHE_BYTES);
+            Ok(Box::new(evaluator))
         },
     )?;
     report.print(&config)

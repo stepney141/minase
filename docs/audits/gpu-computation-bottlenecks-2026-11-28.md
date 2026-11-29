@@ -218,4 +218,4 @@ LayerStackの`ls_adamw`は、パラメータ約177万個の読み書き（約50 
 - 自己対局と対局用PV-MCTSのGPUとスレッドの記録：`selfplay-threads*-dmon.txt`、`selfplay-threads*-cpu.txt`、`usi-mcts-batch*-dmon.txt`
 - 学習器の入力の組み立て：[encode_bench.py](gpu-computation-bottlenecks-2026-11-28/encode_bench.py)
 
-本書の調査に基づいて、[NNUE学習器のGPU高速化の設計書](../plans/archived/nnue-trainer-gpu-speedup.md)、[AlphaZero型探索の学習器と自己対局生成のGPU実行の高速化の設計書](../plans/alphazero-rl-gpu-speedup.md)、および[対局用PV-MCTSの葉収集、バッチ推論、およびNNキャッシュの高速化の設計書](../plans/mcts-search-gpu-speedup.md)の3件が起案された。
+本書の調査に基づいて、[NNUE学習器のGPU高速化の設計書](../plans/archived/nnue-trainer-gpu-speedup.md)、[AlphaZero型探索の学習器と自己対局生成のGPU実行の高速化の設計書](../plans/archived/alphazero-rl-gpu-speedup.md)、および[対局用PV-MCTSの葉収集、バッチ推論、およびNNキャッシュの高速化の設計書](../plans/mcts-search-gpu-speedup.md)の3件が起案された。

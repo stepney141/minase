@@ -167,6 +167,8 @@ colab sessions
 
 vast.aiの機械は、起動スクリプト`docs/measurements/alphazero-multi-gpu/launch-vast.py`で借り、導入し、実行器を走らせ、受け取って削除する。
 2回目の学習では、このスクリプトを複製して生成前の照合を加えた`docs/measurements/alphazero-rl-2/alphazero-rl-2-sessions/launch-vast.py`を使い、後の「起動する」に示すコマンドのパスもこのスクリプトに読み替える。
+ONNX RuntimeのGitHubのリポジトリ`microsoft/onnxruntime`は、2026年11月17日（UTC）からリリースの配布ファイルも含めて全体が404を返し、2026年11月29日の時点でも戻っていない（[onnx/onnx#8842](https://github.com/onnx/onnx/issues/8842)）。そのため、`setup.sh`が取得するONNX Runtime 1.31.1の書庫を得られず、上の2つの起動スクリプトの導入は失敗する。この間は、書庫をNASの`src/`から送って照合してから展開する`docs/measurements/alphazero-rl-gpu-speedup/alphazero-rl-gpu-speedup-before/launch-vast.py`を使う（引数は2回目の学習の起動スクリプトと同じで、`--trainer-probe`は付けない）。
+PyPIには`onnxruntime-gpu` 1.31.1のホイールが残っているが、`env.sh`の書庫と同じCUDA 13向けのビルドかは確かめていない。
 このスクリプトは、導入を終えてから実行器を起動するまでの間に、そのセッションの最初のサイクルで生成に使うネットについて、借りた機械のONNX RuntimeのCPUとTensorRTのFP16による出力を、NASにあるPyTorchの出力を基準として照合する（[出力の照合の手引き](alphazero-network-check.md)の1節）。
 照合の出力は、NASの`<系列>/cycle-NNNN/pre-generation-check-<インスタンスの番号>/`へ受け取る（NNNNはセッションの最初のサイクルの番号）。
 照合で不合格になった場合や、出力を受け取れなかった場合は、実行器を起動せずに機械を削除する。
@@ -206,6 +208,7 @@ python3 docs/measurements/alphazero-multi-gpu/launch-vast.py --offer <出品のI
 起動スクリプトは、作成時に自己停止を予約し、自己停止の時刻と出品の貸出期限の早いほうを終了期限として実行器へ渡す。
 導入は`docs/measurements/alphazero-multi-gpu/vast-setup.sh`で、パッケージの導入、`tools/train/zero/setup.sh`、`sync-env.sh`による拡張モジュールのビルド、および`minase`のビルドを行い、測った機械では11〜15分かかった。
 GitHubからのONNX Runtimeの書庫の取得が毎秒約80 KBしか出ない機械もあった。その場合は、`env.sh`の`ORT_VERSION`の書庫を作業機で取得して機械へ送り、`env.sh`の`ORT_SHA256`と照合してから`/workspace/src/tools/train/zero/.runtime/`へ展開しておくと、`setup.sh`は取得を省く。この形にした機械の導入は約4分で終わった。
+リポジトリが404になった後は、作業機に残っていた書庫`onnxruntime-linux-x64-gpu_cuda13-1.31.1.tgz`を`env.sh`の`ORT_SHA256`と照合してからNASの`src/`に置き、上の起動スクリプトがこの形で導入する。
 `Dockerfile`から作ったイメージをvast.aiの機械に取得させる方式は、2026年11月12日に試して採らなかった（[実行環境のADR](../adr/install-the-zero-toolchain-with-setup-sh-on-rented-machines-and-build-the-workstation-image-from-it.md)）。
 
 機械の回線は、出品によって大きく違う。

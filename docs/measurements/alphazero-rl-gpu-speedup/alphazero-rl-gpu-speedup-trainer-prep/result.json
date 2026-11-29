@@ -1,0 +1,122 @@
+{
+  "init": "gpu-speedup-before/cycle-0106/train/checkpoint.pt",
+  "files": 392,
+  "games": 39042,
+  "latest_files": 20,
+  "updates": 200,
+  "warmup": 10,
+  "rounds": 3,
+  "config": {
+    "batch_size": 256,
+    "micro_batch_size": 64,
+    "lr": 0.01,
+    "momentum": 0.9,
+    "weight_decay": 0.0001,
+    "clip_grad_norm": 10.0,
+    "value_lambda": 0.333,
+    "precision": "bf16"
+  },
+  "world_size": 4,
+  "replay_threads": 30,
+  "seed": 1,
+  "gpu": "NVIDIA GeForce RTX 4090",
+  "torch": "2.11.0+cu130",
+  "python": "3.13.16",
+  "results": [
+    {
+      "mode": "normal",
+      "seconds": 10.308332324028015,
+      "seconds_per_rank": [
+        10.308332324028015,
+        10.307966833934188,
+        10.307945011998527,
+        10.308273463044316
+      ],
+      "loss_sums": {
+        "policy": 131404.10040283203,
+        "value": 26236.991149902344,
+        "value_result": 23554.750366210938
+      }
+    },
+    {
+      "mode": "prebuilt",
+      "seconds": 9.493713757023215,
+      "seconds_per_rank": [
+        9.493713757023215,
+        9.493406177964061,
+        9.49369711696636,
+        9.493400548002683
+      ],
+      "loss_sums": {
+        "policy": 131404.10040283203,
+        "value": 26236.991149902344,
+        "value_result": 23554.750366210938
+      }
+    },
+    {
+      "mode": "normal",
+      "seconds": 10.083449468016624,
+      "seconds_per_rank": [
+        10.08341367810499,
+        10.08308836701326,
+        10.083449468016624,
+        10.083064137026668
+      ],
+      "loss_sums": {
+        "policy": 131404.10040283203,
+        "value": 26236.991149902344,
+        "value_result": 23554.750366210938
+      }
+    },
+    {
+      "mode": "prebuilt",
+      "seconds": 9.67586316599045,
+      "seconds_per_rank": [
+        9.675834145047702,
+        9.675523486919701,
+        9.67586316599045,
+        9.675517825060524
+      ],
+      "loss_sums": {
+        "policy": 131404.10040283203,
+        "value": 26236.991149902344,
+        "value_result": 23554.750366210938
+      }
+    },
+    {
+      "mode": "normal",
+      "seconds": 10.187747644959018,
+      "seconds_per_rank": [
+        10.187717335065827,
+        10.187414295040071,
+        10.187747644959018,
+        10.187419035937637
+      ],
+      "loss_sums": {
+        "policy": 131404.10040283203,
+        "value": 26236.991149902344,
+        "value_result": 23554.750366210938
+      }
+    },
+    {
+      "mode": "prebuilt",
+      "seconds": 9.667832706007175,
+      "seconds_per_rank": [
+        9.667493256973103,
+        9.66748289600946,
+        9.667832706007175,
+        9.667480156058446
+      ],
+      "loss_sums": {
+        "policy": 131404.10040283203,
+        "value": 26236.991149902344,
+        "value_result": 23554.750366210938
+      }
+    }
+  ],
+  "median_seconds": {
+    "normal": 10.187747644959018,
+    "prebuilt": 9.667832706007175
+  },
+  "upper_bound_fraction": 0.05103335467963822
+}
