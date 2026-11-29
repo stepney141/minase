@@ -212,14 +212,17 @@ info string movestats move <着手> visits <N> value-sum <W> q <Q|-> prior <P> v
 表の最後には、探索の時間の内訳と推論のバッチを数えた`movestats profile`の行が1行続く。
 
 ```text
-info string movestats profile stop <停止理由> prepare-us <N> select-us <N> replay-us <N> evaluate-us <N> encode-us <N|-> infer-us <N|-> backup-us <N> finish-us <N> batches <N> evaluated <N> backed-up <N> empty-batches <N> end-full <N> end-collision <N> end-capacity <N> end-limit <N> time-capped <N> batch-sizes <幅:回数,...|-> dup-batch <N> dup-search <N> dup-game <N>
+info string movestats profile stop <停止理由> prepare-us <N> select-us <N> replay-us <N> evaluate-us <N> encode-us <N|-> infer-us <N|-> wait-us <N> backup-us <N> finish-us <N> batches <N> evaluated <N> cache-hits <N> batch-duplicates <N> backed-up <N> empty-batches <N> end-full <N> end-collision <N> end-capacity <N> end-limit <N> time-capped <N> batch-sizes <幅:回数,...|-> dup-batch <N> dup-search <N> dup-game <N>
 ```
 
 `stop`は探索を終えた理由（`depth`、`nodes`、`soft`、`hard`、または`external`）である。
-`-us`で終わる欄はマイクロ秒単位の時間で、`prepare`は探索木の持ち越しの判定と準備、`select`は葉の選択（そのうち根からの局面の再生と合法手の生成が`replay`）、`evaluate`は推論器の呼び出し（そのうち入力の符号化が`encode`、ネットの実行が`infer`）、`backup`は推論の結果の木への反映、`finish`は探索の後の評価値と読み筋と最善手の組み立てにかかった時間である。
-`batches`は推論器を呼んだ回数、`evaluated`は推論に送った局面の数、`backed-up`はネットを使わずに木へ反映した葉の数であり、`simulations`は`evaluated`と`backed-up`の和に等しい。
+`-us`で終わる欄はマイクロ秒単位の時間である。
+`prepare`は探索木の持ち越しの判定と準備、`select`は葉の選択（NNキャッシュの照会を含み、そのうち根からの局面の再生と合法手の生成が`replay`）、`encode`は探索のスレッドでの入力の符号化、`backup`は推論の結果の木への反映、`finish`は探索の後の評価値と読み筋と最善手の組み立てにかかった時間である。
+推論は探索とは別のスレッドで、次のバッチを集める間に行う。
+`evaluate`と`infer`は推論のスレッドで測った推論器の呼び出しとネットの実行の時間、`wait`は探索のスレッドが推論の結果を待った時間であり、`wait`が`infer`より小さいほど、推論と葉の収集を重ね合わせられたことを示す。
+`batches`は推論器を呼んだ回数、`evaluated`は推論に送った局面の数、`cache-hits`はNNキャッシュに当たってその場で木へ反映した葉の数、`batch-duplicates`は同じバッチの中の同じ局面として推論に送らずに反映した葉の数、`backed-up`はネットを使わずに木へ反映した葉の数であり、`simulations`はこの4つの和に等しい。
 `end-`で始まる4つの欄は、葉の収集を終えた理由ごとの回数（上限に達した、評価待ちの葉に衝突した、探索木の容量が尽きた、停止やノード数の上限や根の勝敗の確定で抜けた）で、`time-capped`は残り時間のために収集の上限を下げた回数、`batch-sizes`は推論に送った局面の数ごとの推論の回数である。
-`dup-batch`、`dup-search`、および`dup-game`は、同じ局面と合法手の組を同じバッチの中、同じ探索の前のバッチ、および同じ対局の前の探索で既に推論に送っていた依頼の数である。
+`dup-batch`、`dup-search`、および`dup-game`は、推論に送った局面のうち、同じ局面と合法手の組を同じバッチの中、同じ探索の前のバッチ、および同じ対局の前の探索で既に推論に送っていた依頼の数である。
 対局の区切りは`usinewgame`で、各欄の定義は`crates/minase/src/search/mcts/profile.rs`の`SearchProfile`のdocコメントにある。
 
 表は最後の`info`の行の後、`info string stop`の行の前に、探索ごとに1回だけ出る。
