@@ -657,7 +657,6 @@ pub(crate) fn run(
             profile,
             duplicates.as_deref_mut(),
         );
-        driver.release_collisions();
         let end = end.and_then(|end| {
             // 停止では送信済みの結果を反映する。エラーなら反映せず両方の経路を取り消す。
             if pipeline.outstanding() != 0 {
@@ -780,11 +779,9 @@ fn run_inner(
             rule,
             collect_size,
             collection_limit,
-            remaining,
             stop,
             profile,
         )?;
-        driver.release_collisions();
         if matches!(end, CollectionEnd::Capacity) {
             profile.record_collection(end, true);
             return Ok(SearchEnd::Capacity);
@@ -857,19 +854,9 @@ fn collect_batch(
     rule: SelectionRule<'_>,
     size: usize,
     collection_limit: Option<u64>,
-    remaining: Option<u64>,
     stop: &AtomicBool,
     profile: &mut SearchProfile,
 ) -> Result<CollectionEnd, SearchJoinError> {
-    let root_visits: u64 = driver
-        .tree()
-        .root()
-        .edges
-        .iter()
-        .map(|edge| u64::from(edge.visits))
-        .sum();
-    let mut collisions_left =
-        collision_budget(remaining.map_or(root_visits, |left| root_visits.min(left)));
     let mut used_slots = 0;
     let mut out_of_order = 0;
     while used_slots < size && out_of_order < size.saturating_mul(2) {
@@ -889,35 +876,11 @@ fn collect_batch(
                 used_slots += 1;
                 profile.backed_up += 1;
             }
-            Step::Collision => {
-                profile.collisions += 1;
-                collisions_left -= 1;
-                if collisions_left == 0 {
-                    return Ok(CollectionEnd::Collision);
-                }
-            }
+            Step::Collision => return Ok(CollectionEnd::Collision),
             Step::Capacity => return Ok(CollectionEnd::Capacity),
         }
     }
     Ok(CollectionEnd::Full)
-}
-
-/// lc0の`search.cc`の`CalculateCollisionsLeft`（PR #1540）に従い、収集1回の衝突予算を求める。
-///
-/// 根の訪問数と残りの探索回数の小さい方を`x`とする。28までは予算1、145,000以上は
-/// 上限80,000とし、間は区間内の割合を1.25乗して最小と最大の予算の間を補間する。
-fn collision_budget(x: u64) -> u64 {
-    const START: u64 = 28;
-    const END: u64 = 145_000;
-    const MAX: u64 = 80_000;
-    match x {
-        ..=START => 1,
-        END.. => MAX,
-        x => {
-            let fraction = (x - START) as f64 / (END - START) as f64;
-            (1.0 + (MAX - 1) as f64 * fraction.powf(1.25)).round() as u64
-        }
-    }
 }
 
 fn select_leaf(

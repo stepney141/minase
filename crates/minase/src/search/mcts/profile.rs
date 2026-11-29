@@ -11,7 +11,7 @@ use crate::search::StopReason;
 pub(super) enum CollectionEnd {
     /// 枠を使う降下か、当たりと重複の降下が上限に達した。
     Full,
-    /// 衝突の予算に達した。
+    /// 評価待ちの葉に衝突した。
     Collision,
     /// 木の容量が尽きた。
     Capacity,
@@ -34,7 +34,6 @@ pub(super) enum CollectionEnd {
 /// NN評価なしで逆伝播した`backed_up`の和。`empty_batches`は推論せずに終わった収集の回数。
 /// `batch_sizes` は1件から順に依頼数ごとの推論回数、`collection_ends` は空も含めた
 /// 収集終了の理由別回数、`time_capped` は時間によりさらにバッチ上限を下げた回数。
-/// `collisions` は収集の終了理由にかかわらず、衝突した降下の総数。
 /// `stop`は探索自体の終了理由、`duplicates`はネットへ送った依頼のバッチ・探索・対局内の重複数。
 #[derive(Default)]
 pub(crate) struct SearchProfile {
@@ -55,7 +54,6 @@ pub(crate) struct SearchProfile {
     pub(super) empty_batches: u64,
     pub(super) batch_sizes: Vec<u64>,
     pub(super) collection_ends: [u64; 4],
-    pub(super) collisions: u64,
     pub(super) time_capped: u64,
     pub(super) stop: Option<StopReason>,
     pub(super) duplicates: Option<DuplicateCounts>,
@@ -88,7 +86,7 @@ impl SearchProfile {
     /// 正常終了した探索の `movestats profile` 行を返す。時間は切り捨てた整数の
     /// マイクロ秒。バッチ分布は依頼数の昇順に `依頼数:回数` を並べ、0回の幅を省く。
     /// 分布が空、符号化・推論時間が未計測、または重複計数が無効なら該当欄は`-`。
-    /// `end-collision` は衝突の予算に達した収集の回数、`collisions` は衝突した降下の総数。
+    /// `end-collision` は最初の衝突で終えた収集の回数で、衝突した降下の総数に等しい。
     pub(super) fn line(&self) -> String {
         let [full, collision, capacity, limit] = self.collection_ends;
         let stop = self.stop.expect("a completed profile has a stop reason");
@@ -96,8 +94,7 @@ impl SearchProfile {
             "movestats profile stop {} prepare-us {} select-us {} replay-us {} evaluate-us {} \
              encode-us {} infer-us {} wait-us {} backup-us {} finish-us {} batches {} evaluated {} \
              cache-hits {} batch-duplicates {} backed-up {} empty-batches {} end-full {full} \
-             end-collision {collision} collisions {} end-capacity {capacity} end-limit {limit} \
-             time-capped {} batch-sizes ",
+             end-collision {collision} end-capacity {capacity} end-limit {limit} time-capped {} batch-sizes ",
             stop.as_str(),
             self.prepare.as_micros(),
             self.select.as_micros(),
@@ -114,7 +111,6 @@ impl SearchProfile {
             self.batch_duplicates,
             self.backed_up,
             self.empty_batches,
-            self.collisions,
             self.time_capped,
         );
         let mut first = true;

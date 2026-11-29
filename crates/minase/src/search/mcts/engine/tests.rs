@@ -432,30 +432,6 @@ fn profile_counts_batches_and_conserves_simulations_at_node_limit() {
 }
 
 #[test]
-fn collision_budget_scales_between_the_lc0_bounds_without_decreasing() {
-    // 補間式の丸め前の値は、29で1.0283、300で32.2385、2,000で372.6319。
-    for (x, expected) in [
-        (0, 1),
-        (28, 1),
-        (29, 1),
-        (300, 32),
-        (2_000, 373),
-        (144_999, 79_999),
-        (145_000, 80_000),
-        (145_001, 80_000),
-        (u64::MAX, 80_000),
-    ] {
-        assert_eq!(collision_budget(x), expected, "x={x}");
-    }
-    let mut previous = collision_budget(0);
-    for x in 1..=145_000 {
-        let budget = collision_budget(x);
-        assert!(previous <= budget, "x={x}: {previous} > {budget}");
-        previous = budget;
-    }
-}
-
-#[test]
 fn a_small_tree_ends_the_collection_on_its_first_collision() {
     let mut input = initial();
     input.root_moves.truncate(1);
@@ -473,7 +449,6 @@ fn a_small_tree_ends_the_collection_on_its_first_collision() {
     let profile = engine.profile.as_ref().unwrap();
     assert_eq!(profile.collection_ends, [1, 2, 0, 0]);
     assert_eq!(profile.empty_batches, 1);
-    assert_eq!(profile.collisions, 2);
     assert_eq!(profile.evaluated + profile.backed_up, 3);
     assert!(matches!(
         event,
@@ -486,7 +461,7 @@ fn a_small_tree_ends_the_collection_on_its_first_collision() {
 }
 
 #[test]
-fn a_large_collection_can_continue_after_collisions_and_conserves_simulations() {
+fn collections_end_on_collisions_and_conserve_simulations_in_a_large_search() {
     let mut input = initial();
     input.root_moves.truncate(1);
     let mut engine = engine(NonUniformEvaluator);
@@ -505,11 +480,12 @@ fn a_large_collection_can_continue_after_collisions_and_conserves_simulations() 
     assert_eq!(nodes, 160);
     let profile = engine.profile.as_ref().unwrap();
     let collision_ends = profile.collection_ends[CollectionEnd::Collision as usize];
-    assert!(collision_ends > 0 && profile.collisions > collision_ends);
-    assert!(profile.line().contains(&format!(
-        " end-collision {collision_ends} collisions {} ",
-        profile.collisions
-    )));
+    assert!(collision_ends > 0);
+    assert!(
+        profile
+            .line()
+            .contains(&format!(" end-collision {collision_ends} "))
+    );
     assert_eq!(
         nodes,
         profile.evaluated + profile.cache_hits + profile.batch_duplicates + profile.backed_up,
@@ -567,11 +543,12 @@ fn clearing_the_tree_keeps_cached_outputs_and_repeats_single_slot_search_exactly
     let batches = Arc::new(Mutex::new(Vec::new()));
     let mut engine = engine(RecordingEvaluator {
         batches: batches.clone(),
-        value: 0.75,
+        value: 31.0 / 32.0,
     });
     engine.config.batch_size = NonZeroUsize::MIN;
-    let input = initial();
-    // 一様方策かつ全ての子を同じ価値で評価するので、仮想損失と訪問の差で初手の順位は変わらない。
+    let mut input = initial();
+    input.root_moves.truncate(11);
+    // 根のQは1/32で探索項の差より小さいため、反映待ちでも各未訪問手が先に選ばれる。
     let (mut engine, _) = finish(engine.start(input.clone(), nodes(12), 1, false).unwrap());
     let expected = root_stats(&engine);
     assert!(!batches.lock().unwrap().is_empty());
@@ -1575,7 +1552,7 @@ fn inference_failure_emits_no_finished_and_preserves_the_original_error() {
 }
 
 #[test]
-fn pipeline_regression_invalid_second_batch_cancels_both_batches_and_collisions() {
+fn pipeline_regression_invalid_second_batch_cancels_both_batches_after_collision() {
     for failure in [
         BatchFailure::Evaluator,
         BatchFailure::Shape,
@@ -1619,10 +1596,10 @@ fn pipeline_regression_invalid_second_batch_cancels_both_batches_and_collisions(
                 })
             )
         ));
-        // 送信された2葉に加え、3葉目を集めてから衝突している。根以外は反映されない。
-        assert_eq!(profile.collisions, 1);
+        // 送信した2葉、収集中の1葉、衝突の計4回の降下で等確率の根の方策を加算する。
+        let root = driver.tree().root();
+        assert_eq!(root.visited_policy, 4.0 / 3.0);
         assert_eq!(driver.simulations(), 1);
-        assert_eq!(driver.tree().collision_count(), 0);
         assert!(
             driver
                 .tree()

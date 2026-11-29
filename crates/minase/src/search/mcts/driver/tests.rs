@@ -1159,7 +1159,6 @@ fn invalid_evaluation_and_cancel_leave_simulations_and_virtual_losses_consistent
         panic!()
     };
     assert!(matches!(driver.select_leaf(rule), Ok(Step::Collision)));
-    assert_eq!(driver.tree().collision_count(), 0);
     assert!(matches!(
         driver.evaluate(&root, &[], 0.5),
         Err(Error::Tree(TreeError::InvalidEvaluation))
@@ -1174,8 +1173,6 @@ fn invalid_evaluation_and_cancel_leave_simulations_and_virtual_losses_consistent
     assert!(matches!(driver.select_leaf(rule), Ok(Step::Collision)));
     driver.cancel(&child).unwrap();
     assert_eq!(driver.simulations(), 1);
-    assert_eq!(driver.tree().root().edges[0].virtual_loss, 1);
-    driver.release_collisions();
     assert_eq!(driver.tree().root().edges[0].virtual_loss, 0);
     assert!(driver.tree().root().edges[0].child.is_none());
     advance(&mut driver, &mut UniformEvaluator);
@@ -2119,25 +2116,6 @@ fn finished_check_rejects_pending_leaf_accepted_by_validate() {
         Step::Evaluate(_)
     ));
     assert_eq!(driver.tree.validate(), Ok(()));
-    driver.assert_finished();
-}
-
-#[test]
-#[should_panic(expected = "retained collisions")]
-fn finished_check_rejects_retained_collisions_accepted_by_validate() {
-    let mut input = initial();
-    input.root_moves.truncate(1);
-    let mut driver = Driver::new(input.clone(), CAPACITY, DrawValue::SelfPlay).unwrap();
-    advance(&mut driver, &mut UniformEvaluator);
-    let config = PuctConfig::default();
-    let rule = SelectionRule::Puct(&config);
-    let Step::Evaluate(request) = driver.select_leaf(rule).unwrap() else {
-        panic!()
-    };
-    assert!(matches!(driver.select_leaf(rule), Ok(Step::Collision)));
-    evaluate(&mut driver, &mut UniformEvaluator, &request);
-    assert_eq!(driver.tree().validate(), Ok(()));
-    assert!(!driver.reuse(&input, DrawValue::SelfPlay).unwrap());
     driver.assert_finished();
 }
 
