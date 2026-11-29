@@ -26,9 +26,15 @@ codegen-units = 1
 
 [features]
 default = ["native"]
-# ホスト上の実行ファイル、対局ハーネス、開発用の診断、PV-MCTSを含める。
+# ホストに依存する依存クレート、実行ファイル、CECP、PV-MCTS、対局ハーネス、
+# および開発用の診断と補助モジュールを有効にする。
+# default-features = falseなら、これらを取り込まずwasm32-unknown-unknownで
+# αβ探索とローカルUSIセッションを使える。
+# 理由はdocs/adr/gate-host-dependent-code-behind-the-default-native-feature.mdにある。
 native = ["dep:clap", "dep:fs2", "dep:mimalloc", "dep:ort", "dep:procfs", "dep:serde_json"]
-# Web版のローカルセッションで埋め込みPST＋FMを探索に使えるようにする。
+# 既定では無効。ブラウザ向けのローカルUSIセッションに限り、
+# 埋め込みPST＋FMを探索の評価源として選べるようにする。
+# 理由はdocs/adr/search-with-an-evalfile-nnue-and-allow-the-embedded-pst-and-fm-only-in-the-browser-session.mdにある。
 embedded-pst-search = []
 # 探索中の差分累算値を全再計算と照合し、局面の整合性も検査する。
 invariants = ["minase-core/invariants"]

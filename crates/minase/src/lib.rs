@@ -15,10 +15,18 @@
 //! 別の実行ファイルの試験から使う補助は、`test-util`フィーチャの`nn::test_util`のように公開する。
 //! 理由は`docs/adr/keep-test-only-code-out-of-production-types-and-functions.md`にある。
 //!
-//! 既定の`native`フィーチャを無効にすると、PV-MCTS、CECP、実行ファイルとその補助モジュールを含めない。
 //! `harness`、`datagen`、`stats`は実行ファイル向けの内部層として`#[doc(hidden)]`で公開する。
 //! 規則ライブラリの型は`minase_core::`から参照し、本crateから再公開しない。
 //! 理由は`docs/adr/do-not-re-export-moved-items-at-old-paths.md`にある。
+//!
+//! # Cargoフィーチャ
+//!
+//! `native`（既定）は、ホストに依存する依存クレート、実行ファイル、CECP、PV-MCTS、対局ハーネス、および開発用の診断と補助モジュールを有効にする。
+//! `default-features = false`で依存すると、これらのホスト依存を取り込まず、αβ探索と[ローカルUSIセッション](protocol::usi::local)をブラウザ向けの`wasm32-unknown-unknown`で使える。
+//! 理由は`docs/adr/gate-host-dependent-code-behind-the-default-native-feature.md`にある。
+//!
+//! `embedded-pst-search`（既定では無効）は、ブラウザ向けのローカルUSIセッションに限り、埋め込みPST＋FMを探索の評価源として選べるようにする。
+//! 理由は`docs/adr/search-with-an-evalfile-nnue-and-allow-the-embedded-pst-and-fm-only-in-the-browser-session.md`にある。
 
 #[cfg(feature = "native")]
 #[doc(hidden)]

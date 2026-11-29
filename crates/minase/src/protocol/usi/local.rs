@@ -1,4 +1,82 @@
 //! 受信箱と時計を持つホストに接続する、スレッドを使わないUSIの入口。
+//!
+//! # Workerの受信箱と駆動
+//!
+//! ブラウザのWorkerは、画面から届いたUSIの行と受領時刻を受信箱に到着順で積む。
+//! 時刻には、すべて同じ単調時計のミリ秒値（ブラウザでは`performance.now()`）を使う。
+//!
+//! | ホスト関数 | 役割 |
+//! |---|---|
+//! | [`now_ms`](LocalHost::now_ms) | 探索の時計が使う現在時刻を返す。 |
+//! | [`emit_line`](LocalHost::emit_line) | USIの応答を1行、画面へ送る。 |
+//! | [`take_line`](LocalHost::take_line) | 受信箱の先頭の行と受領時刻を取り出す。空なら`None`を返す。 |
+//! | [`yield_to_host`](LocalHost::yield_to_host) | Workerのイベントループへ制御を譲り、届いた行を受信箱へ積めるようにする。引数は探索の根から数えた手数である。 |
+//!
+//! Workerは最初の3つを通常のインポート、`yield_to_host`をJSPIで中断できるインポートとして実装する。
+//! `yield_to_host`では次のタスクまで制御を譲る。解決済みのPromiseを待つだけでは`message`イベントを処理できない。
+//! Workerは行を積んだとき、セッションが実行中でも中断中でもなければJSPIで包んだ[`drive`](LocalUsiSession::drive)を呼ぶ。
+//! 実行中も中断中も、Workerは受信箱への追加だけを行い、同じセッションへ再入しない。
+//! `drive`は受信箱が空で探索が実行中でなくなれば[`Waiting`](DriveStatus::Waiting)で戻る。探索の結果を保留していてもよい。
+//! `quit`を処理したときは残りの受信箱を消費せず[`Quit`](DriveStatus::Quit)で戻る。
+//!
+//! # 照会の位置と時刻
+//!
+//! 主ワーカーは4096ノードごとの時計検査`check_time`で、設定された実時間の間隔が経過していれば`yield_to_host`を呼び、再開後に受信箱を読む。
+//! 照会は、持ち時間の上限がないときと先読みの的中前に早期に戻る2箇所よりも前に行う。
+//! これにより`go infinite`への`stop`と`go ponder`への`ponderhit`も処理できる。
+//! 照会間隔と4096ノードの探索時間の和は処理の遅れの目安であり、Workerのタスクの順序や背面タブでの停止を含む上限ではない。
+//!
+//! 探索時計の原点は`go`の受領時刻である。
+//! 先読みが的中した時刻も、照会から再開して行を処理した時刻ではなく、Workerが`ponderhit`を受領した時刻とする。
+//! 画面からWorkerへ行が届くまでの遅れには、秒読みから差し引く設定値`ByoyomiMargin`で余裕を取る。
+//!
+//! # 探索中に届く行の処理の順序
+//!
+//! 探索は受信箱から行を1つずつ取り出し、到着順に処理する。
+//! `ponderhit`はその場で処理し、2つ目の`go`はその場で拒否する。
+//! `stop`は探索を止めて結果を返す決定、`gameover`と`quit`は探索を止めて結果を捨てる決定である。
+//! `gameover`と`quit`自体は、`isready`、`setoption`、`position`などと同様に、USIの保留列に積む。
+//!
+//! 停止を決めた時点で受信箱からの取り出しをやめる。
+//! 探索関数が戻ったら探索器を回収し、結果を返すか捨てるかを決定どおりに完了してから、待機状態で保留列、受信箱の順に処理する。
+//! 停止を受けていない`go infinite`や、的中も停止も受けていない`go ponder`が自然に終わったときは、探索関数から戻っても待機状態に移らず、結果を保留する。
+//! 受信箱が空なら、その状態を次の`drive`に持ち越す。
+//!
+//! 以下の`go ponder`は、探索の制限を指定した先読みを指す。
+//!
+//! | 行の列 | 期待する結果 |
+//! |---|---|
+//! | `go ponder`の直後に`stop` | 止めた探索の結果か、すでに保留した結果を`bestmove`で1回だけ返す。 |
+//! | `go ponder`の後に`ponderhit` | 実行中なら同じ探索を的中後の持ち時間で続ける。実行中でも結果を保留中でも、`bestmove`を1回だけ返す。 |
+//! | `go ponder`の後に`stop`、`gameover`、`isready` | `stop`に対する`bestmove`を1回返してから`gameover`を処理し、`readyok`を1回返す。 |
+//! | `go ponder`の後に`gameover`、`isready` | 探索結果を捨て、`bestmove`を返さず、`readyok`を1回返す。 |
+//! | 時計つきの`go`の後に`gameover`、`isready` | 探索結果を捨て、`bestmove`を返さず、`readyok`を1回返す。 |
+//! | `go infinite`の後に`isready`、`stop` | `bestmove`を1回返してから`readyok`を1回返す。 |
+//! | 探索中の2つ目の`go` | `info string error: go is already running`で拒否し、実行中の探索を続ける。 |
+//!
+//! `gameover`を処理すると対局待ちの状態に移る。
+//! 上の例で`readyok`の直後に`go depth 1`を送ると`go requires an active game`で拒否され、`position startpos`を送ってからであれば探索が始まる。
+//!
+//! # Web版の設定
+//!
+//! アプリは評価源、`USI_Hash`の既定値と上限、照会の間隔、および`ByoyomiMargin`の既定値を[`LocalSessionConfig`]で渡す。
+//! `usi`への応答では`USI_Hash`と`ByoyomiMargin`を設定どおりに宣言し、`Threads`と`EvalFile`は宣言しない。
+//! `setoption`で範囲外の値や未宣言のオプションを指定すると、置換表を確保する前にエラーで拒否する。
+//! 置換表が未確保なら、`isready`または`go`が設定の既定容量で確保する。
+//!
+//! アプリの画面で使う`USI_Hash`の既定値と上限は、セッションが宣言した値に揃える。
+//! 置換表は新しい表を確保してから古い表を捨て、wasmの線形メモリは一度広がると縮まない。
+//! そのため、上限を決めるときは、置換表以外のピークに加えて上限の2倍までの置換表の容量を見込む。
+//!
+//! 評価源は構築時に読み込み、`isready`を繰り返しても同じものを使う。
+//! NNUEを選んだときは渡されたネットのファイル全体のSHA-256を期待値と照合し、一致しなければセッションの構築に失敗する。
+//! `embedded-pst-search`を有効にすると、このローカルセッションに限り、駒と升ごとの点数表に2駒の組の補正を足す埋め込みPST＋FMを明示的に選べる。
+//! PST＋FMはNNUEの読み込みに失敗したときの代わりではなく、nativeの`EvalFile`を使う探索も変えない。
+//! PST＋FMを選んだセッションは`isready`で`network_sha256`を報告せず、`eval`によるNNUEの診断はエラーを返す。
+//!
+//! ホスト依存の切り分けの理由は`docs/adr/gate-host-dependent-code-behind-the-default-native-feature.md`、
+//! 探索をUSIから駆動する理由は`docs/adr/call-search-from-protocol-modules.md`にある。
+//! 評価源の選択の理由は`docs/adr/search-with-an-evalfile-nnue-and-allow-the-embedded-pst-and-fm-only-in-the-browser-session.md`にある。
 
 use std::cell::RefCell;
 use std::fmt;
@@ -177,22 +255,7 @@ pub enum DriveStatus {
 
 /// ホストの受信箱に届くUSIの行で、呼び出したスレッドのαβ探索を駆動する。
 ///
-/// 主ワーカーが4096ノードごとに行う時計検査の冒頭で照会の間隔を検査する。
-/// 時間上限のない探索でも先読みの的中前でも、期限が来ればホストへ譲ってから受信箱を読む。
-/// 時計の起点は`go`の受領時刻で、的中後の予算も`ponderhit`の処理時刻ではなく受領時刻から測る。
-///
-/// 探索中の`ponderhit`と2つ目の`go`はその場で処理する。それ以外は保留するが、
-/// `stop`、`gameover`、`quit`で停止を決めたら受信箱からの取り出しを止める。
-/// `stop`は探索が戻ってから結果を返し、`gameover`と`quit`は結果を捨ててその行を保留列の末尾に積む。
-/// 探索器と結果の回収後、保留の列、受信箱の順に待機中の状態で処理する。
-/// 無限探索や的中前の先読みが自然に終了した場合、`AwaitingStop`で結果を保留する。
-/// 実行中の探索がなければ、結果を保留していても受信箱が空になった時点で駆動は戻る。
-///
-/// 評価源は構築時に読み、NNUEのファイル全体のSHA-256が期待値と一致しなければ構築に失敗する。
-/// 埋め込みPST＋FMでは`isready`でネットのSHA-256を報告せず、`eval`のNNUE診断は使えない。
-/// `usi`では設定された`USI_Hash`の既定値と上限、`ByoyomiMargin`の既定値を宣言する。
-/// `Threads`と`EvalFile`は宣言せず、未宣言のオプションおよび範囲外の値は1行のエラーで拒否する。
-/// 置換表が未確保なら`isready`または`go`で設定の既定容量を使い、`isready`でネットは読み直さない。
+/// 駆動、探索中の行の順序、および設定は[モジュールの契約](crate::protocol::usi::local)を参照。
 pub struct LocalUsiSession {
     protocol: UsiProtocol,
     poll_interval: Duration,
