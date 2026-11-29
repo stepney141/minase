@@ -1,0 +1,119 @@
+{
+  "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36",
+  "jspi": {
+    "Suspending": true,
+    "promising": true
+  },
+  "crossOriginIsolated": false,
+  "timeOriginMs": 1795929359043.4,
+  "evaluation": "nnue",
+  "script": "deep/deep-recursion-k473.usi",
+  "hashMaxMib": 32,
+  "pollIntervalMs": 0,
+  "pollCount": 2461,
+  "pollCountAtLeast200Ply": 1034,
+  "maxPly": 255,
+  "pollsComplete": true,
+  "depths": [
+    {
+      "depth": 1,
+      "nodes": "100",
+      "line": "info depth 1 score cp -2834 nodes 100 nps 17543 time 5 pv 5b5c"
+    },
+    {
+      "depth": 2,
+      "nodes": "830",
+      "line": "info depth 2 score cp -2861 nodes 830 nps 81372 time 10 pv 11g11l"
+    },
+    {
+      "depth": 3,
+      "nodes": "1014",
+      "line": "info depth 3 score cp -2861 nodes 1014 nps 94766 time 10 pv 11g11l 9l9k 11l12l"
+    },
+    {
+      "depth": 4,
+      "nodes": "1517",
+      "line": "info depth 4 score cp -2861 nodes 1517 nps 125371 time 12 pv 11g11l 9l9k 11l12l 7f4c"
+    },
+    {
+      "depth": 5,
+      "nodes": "4427",
+      "line": "info depth 5 score cp -2863 nodes 4427 nps 236737 time 18 pv 11g11l 9l9k 5b5c 7f7b"
+    },
+    {
+      "depth": 6,
+      "nodes": "5101",
+      "line": "info depth 6 score cp -2838 nodes 5101 nps 256331 time 19 pv 11g11l 9l9k 5b5c 7f7g 11l11b"
+    },
+    {
+      "depth": 7,
+      "nodes": "10894",
+      "line": "info depth 7 score cp -2832 nodes 10894 nps 326167 time 33 pv 5b5c 9l8k 4b3b 8k9k 3b2b"
+    },
+    {
+      "depth": 8,
+      "nodes": "24704",
+      "line": "info depth 8 score cp -2864 nodes 24704 nps 395897 time 62 pv 5b5c 7f7b 4b4a 8g9f 5c5b 7b7c"
+    },
+    {
+      "depth": 9,
+      "nodes": "28500",
+      "line": "info depth 9 score cp -2897 nodes 28500 nps 410071 time 69 pv 5b5c 7f7b 5c5b 7b8c 5b5c 8c8a 5c5b"
+    },
+    {
+      "depth": 10,
+      "nodes": "43491",
+      "line": "info depth 10 score cp -2949 nodes 43491 nps 436218 time 99 pv 5b5c 7f7b 4c5b 8g7g 12b12c 7b8b 4d4e 9l9k 11g10f"
+    },
+    {
+      "depth": 11,
+      "nodes": "43953",
+      "line": "info depth 11 score cp -2949 nodes 43953 nps 439090 time 100 pv 5b5c 7f7b 4c5b"
+    },
+    {
+      "depth": 12,
+      "nodes": "64493",
+      "line": "info depth 12 score cp -2877 nodes 64493 nps 467679 time 137 pv 5b5c 7f7b 4c5b 8g7g 12b12c 7b8b 4d4e 9l9k 11g10f 8b8h"
+    },
+    {
+      "depth": 13,
+      "nodes": "70991",
+      "line": "info depth 13 score cp -2878 nodes 70991 nps 476130 time 149 pv 5b5c 7f7b 4c5b 8g7g 12b12c 7b8b 4d4e 9l9k 11g10f 8b8h 10f10h 8h8g"
+    },
+    {
+      "depth": 14,
+      "nodes": "78341",
+      "line": "info depth 14 score cp -2879 nodes 78341 nps 488105 time 160 pv 5b5c 7f7b 4c5b 8g7g 12b12c 7b8b 4d4e 9l9k 11g10f 8b8h 10f10h 8h8g 5b4c 8g8b"
+    },
+    {
+      "depth": 15,
+      "nodes": "90473",
+      "line": "info depth 15 score cp -2885 nodes 90473 nps 500957 time 180 pv 5b5c 7f7b 4c5b 8g7g 12b12c 7b8b 4d4e 9l9k 11g10f 8b8g 5b6a 8g8a"
+    },
+    {
+      "depth": 16,
+      "nodes": "131610",
+      "line": "info depth 16 score cp -2903 nodes 131610 nps 506387 time 259 pv 5b5c 7f7b 4c5b 8g7g 12b12c 7b8b 4d4e 9l9k 11g10f 8b8g 10f4f 7g8f 4f4i"
+    },
+    {
+      "depth": 17,
+      "nodes": "210732",
+      "line": "info depth 17 score cp -2865 nodes 210732 nps 504384 time 417 pv 5b5c 7f7b 4c5b 8g7g 12b12c 7b8b 4d4e 7j6j 11g12f 6j7i 12f3f 4i4h 5c5d 7i6h"
+    },
+    {
+      "depth": 18,
+      "nodes": "8062626",
+      "line": "info depth 18 score cp -3039 nodes 8062626 nps 333288 time 24191 pv 5b5c 7f7g 11g11b 9l9k 12b12c 7g7f 11b9b 8g7g 4c5d 7f8g 9b8c 8g10g 5c5b"
+    },
+    {
+      "depth": 19,
+      "nodes": "10076969",
+      "line": "info depth 19 score cp -3305 nodes 10076969 nps 334139 time 30158 pv 5b5c 7f7g 11g11l"
+    }
+  ],
+  "bestmove": "bestmove 5b5c ponder 7f7g",
+  "elapsedMs": 30174.19999998808,
+  "abnormalTermination": false,
+  "error": null,
+  "pass": true
+}

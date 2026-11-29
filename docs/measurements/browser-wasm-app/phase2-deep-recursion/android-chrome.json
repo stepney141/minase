@@ -1,0 +1,42 @@
+{
+  "userAgent": "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Mobile Safari/537.36",
+  "jspi": {
+    "Suspending": true,
+    "promising": true
+  },
+  "crossOriginIsolated": false,
+  "evaluation": "nnue",
+  "script": "deep/deep-recursion-k473.usi",
+  "hashMaxMib": 32,
+  "pollIntervalMs": 0,
+  "pollCount": 2461,
+  "pollCountAtLeast200Ply": 1034,
+  "maxPly": 255,
+  "pollsComplete": true,
+  "depthNodes": [
+    100,
+    830,
+    1014,
+    1517,
+    4427,
+    5101,
+    10894,
+    24704,
+    28500,
+    43491,
+    43953,
+    64493,
+    70991,
+    78341,
+    90473,
+    131610,
+    210732,
+    8062626,
+    10076969
+  ],
+  "bestmove": "bestmove 5b5c ponder 7f7g",
+  "elapsedMs": 68297.90000003576,
+  "abnormalTermination": false,
+  "error": null,
+  "pass": true
+}

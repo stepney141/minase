@@ -14,7 +14,8 @@ minase本体にはブラウザで動かすための継ぎ目（スレッド、�
 ## 状態
 
 進行中。2026年11月25日に起案し、2026年11月29日に利用者の指示で着手した。
-フェーズ0とフェーズ1を終えた。対象の3つのブラウザで、隔離のないページの同期探索がnativeと同じ最善手とノード数を返し、Androidの実機は約204 MiBの線形メモリで初期化できた（[nativeの退行の確認](../measurements/browser-wasm-app/phase1-native-regression.md)、[ブラウザでの確認](../measurements/browser-wasm-app/phase1-browser-sync-search.md)）。フェーズ2を進めており、minase側のUSIの行単位の駆動、照会、およびWeb版の設定を入れた。
+フェーズ0〜2を終えた。対象の3つのブラウザで、隔離のないページの同期探索がnativeと同じ最善手とノード数を返し、Androidの実機は初期化できた（[nativeの退行の確認](../measurements/browser-wasm-app/phase1-native-regression.md)、[ブラウザでの確認](../measurements/browser-wasm-app/phase1-browser-sync-search.md)）。フェーズ2では、両方の評価関数で探索中の行が契約どおりに処理され、255 plyの再帰でも中断と再開ができた（[フェーズ2のnativeの退行](../measurements/browser-wasm-app/phase2-native-regression.md)、[行の順序と遅延](../measurements/browser-wasm-app/phase2-line-order-and-latency.md)、[深い再帰](../measurements/browser-wasm-app/phase2-deep-recursion.md)）。測定から、照会の間隔を20 ms、Web版の `ByoyomiMargin` を100 ms、`USI_Hash` の既定値と上限を16 MiBと32 MiBに決めた。
+検証5のうち、Androidの実機のページ全体のメモリ（`adb` による総PSS）だけが残っている。利用者が `adb` を用意したら測る。フェーズ3の画面の移植を進めている。
 
 ## 目的
 
