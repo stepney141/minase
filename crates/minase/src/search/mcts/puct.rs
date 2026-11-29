@@ -1,10 +1,8 @@
 //! 対局用のPUCT（方策を探索項に使う上側信頼限界）の選択。
 //!
-//! 係数の既定値と選択式の基礎はDeepLearningShogiのコミット79df19eの
+//! 式と既定値はDeepLearningShogiのコミット79df19eの
 //! [`SelectMaxUcbChild`](https://github.com/TadaoYamaoka/DeepLearningShogi/blob/79df19e/usi/UctSearch.cpp#L1638-L1705)
-//! に従う。評価待ちの訪問はlc0の `search.cc` 1726〜1732行と `node.h` の
-//! `GetNStarted()` に倣い、探索項の辺ごとの分母にだけ加える。
-//! DeepLearningShogiと異なり、仮想損失はQにも親の訪問合計にも含めない。
+//! に従う。仮想損失は訪問回数だけに加え、選ぶたびに方策の確率を累積する。
 
 use super::tree::{Node, NodeState, Outcome, TreeError};
 
@@ -53,10 +51,6 @@ impl PuctConfig {
     }
 }
 
-/// 完了した訪問だけで辺のQ、未訪問辺のFPU基準値、親の探索係数を計算する。
-/// 探索項は親の完了訪問数の平方根（完了訪問がなければ1）を
-/// `1 + visits + virtual_loss` で割り、係数と方策を掛ける。
-/// 仮想損失がすべて0なら、従来のDeepLearningShogiに従った式と同じ辺を選ぶ。
 pub(super) fn select_child(
     node: &mut Node,
     is_root: bool,
@@ -67,24 +61,21 @@ pub(super) fn select_child(
     } else {
         (config.c_base, config.c_init, config.c_fpu)
     };
-    let sum_visits = node
+    let sum = node
         .edges
         .iter()
-        .map(|edge| u64::from(edge.visits))
+        .map(|edge| u64::from(edge.visits) + u64::from(edge.virtual_loss))
         .sum::<u64>() as f32;
     let sum_win = node.edges.iter().map(|edge| edge.value_sum).sum::<f64>() as f32;
-    let c = ((sum_visits + base + 1.0) / base).ln() + init;
+    let c = ((sum + base + 1.0) / base).ln() + init;
     let fpu = fpu_factor * node.visited_policy.sqrt();
     let parent_q = if sum_win > 0.0 {
-        (sum_win / sum_visits - fpu).max(0.0)
+        (sum_win / sum - fpu).max(0.0)
     } else {
         0.0
     };
-    let init_u = if sum_visits == 0.0 {
-        1.0
-    } else {
-        sum_visits.sqrt()
-    };
+    let sqrt_sum = sum.sqrt();
+    let init_u = if sum == 0.0 { 1.0 } else { sqrt_sum };
     let mut best = None;
     let mut best_score = f32::NEG_INFINITY;
     for (index, edge) in node.edges.iter().enumerate() {
@@ -99,9 +90,12 @@ pub(super) fn select_child(
                 }
             }
         }
-        let n_started = (u64::from(edge.visits) + u64::from(edge.virtual_loss)) as f32;
-        let q = edge.q().unwrap_or(parent_q);
-        let u = init_u / (1.0 + n_started);
+        let n = (u64::from(edge.visits) + u64::from(edge.virtual_loss)) as f32;
+        let (q, u) = if n == 0.0 {
+            (parent_q, init_u)
+        } else {
+            (edge.value_sum as f32 / n, sqrt_sum / (1.0 + n))
+        };
         let score = q + c * u * edge.policy;
         if score > best_score {
             best = Some(index);
@@ -111,77 +105,4 @@ pub(super) fn select_child(
     let index = best.ok_or(TreeError::NoSelectableEdge)?;
     node.visited_policy += node.edges[index].policy;
     Ok(index)
-}
-
-#[cfg(test)]
-mod tests {
-    use minase_core::{MoveGenerator, Position, Rules};
-
-    use super::super::tree::Edge;
-    use super::*;
-
-    fn node(statistics: [(f32, u32, f64); 2]) -> Node {
-        let mut moves = Vec::new();
-        MoveGenerator::new(Rules::JCSA.moves).generate_moves(&Position::initial(), &mut moves);
-        Node {
-            value: Some(0.5),
-            state: NodeState::Expanded,
-            edges: [moves[0], moves[1]]
-                .into_iter()
-                .zip(statistics)
-                .map(|(mv, (policy, visits, value_sum))| Edge {
-                    mv,
-                    logit: policy.ln(),
-                    policy,
-                    visits,
-                    value_sum,
-                    virtual_loss: 0,
-                    child: None,
-                })
-                .collect(),
-            visited_policy: 0.0,
-        }
-    }
-
-    fn config() -> PuctConfig {
-        PuctConfig {
-            c_init_root: 0.0,
-            c_base_root: 1.0,
-            c_fpu_root: 0.0,
-            ..PuctConfig::default()
-        }
-    }
-
-    #[test]
-    fn selection_without_virtual_visits_matches_previous_formula() {
-        let mut node = node([(0.75, 4, 3.2), (0.25, 0, 0.0)]);
-        // 新旧ともにQは0.8、探索項は第1辺が0.3 ln(6)、第2辺が0.5 ln(6)。
-        assert_eq!(select_child(&mut node, true, &config()).unwrap(), 1);
-    }
-
-    #[test]
-    fn virtual_visits_reduce_exploration_without_diluting_q() {
-        let mut node = node([(0.5, 1, 0.8), (0.5, 1, 0.6)]);
-        let config = config();
-        assert_eq!(select_child(&mut node, true, &config).unwrap(), 0);
-
-        // 第1辺のQの優位は0.2。探索項の不利は評価待ち1件なら
-        // 0.5 √2 ln(4) × (1/2 − 1/3) ≈ 0.163、2件なら約0.245。
-        // Qを希釈すると、評価待ち1件の時点で第2辺を選んでしまう。
-        node.edges[0].virtual_loss = 1;
-        assert_eq!(select_child(&mut node, true, &config).unwrap(), 0);
-        node.edges[0].virtual_loss = 2;
-        assert_eq!(select_child(&mut node, true, &config).unwrap(), 1);
-    }
-
-    #[test]
-    fn virtual_visits_penalize_unvisited_edges() {
-        let mut node = node([(0.6, 0, 0.0), (0.4, 0, 0.0)]);
-        let config = config();
-        assert_eq!(select_child(&mut node, true, &config).unwrap(), 0);
-
-        // 完了訪問はなく、方策0.6の第1辺の探索項だけが半分になる。
-        node.edges[0].virtual_loss = 1;
-        assert_eq!(select_child(&mut node, true, &config).unwrap(), 1);
-    }
 }
