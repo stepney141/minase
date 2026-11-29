@@ -1,0 +1,6 @@
+nn output cache: queries=347856 hits=48153 batch_duplicates=1718 inferred=297985 capacity_bytes=536870912
+nn output cache: queries=114915 hits=17118 batch_duplicates=774 inferred=97023 capacity_bytes=536870912
+nn output cache: queries=205491 hits=37848 batch_duplicates=1234 inferred=166409 capacity_bytes=536870912
+nn output cache: queries=206731 hits=25482 batch_duplicates=808 inferred=180441 capacity_bytes=536870912
+nn output cache: queries=244631 hits=46817 batch_duplicates=1652 inferred=196162 capacity_bytes=536870912
+nn output cache: queries=63577 hits=8300 batch_duplicates=520 inferred=54757 capacity_bytes=536870912

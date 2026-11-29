@@ -9,8 +9,8 @@ from collections import Counter
 from pathlib import Path
 
 SECTIONS = ["prepare", "select", "replay", "evaluate", "encode", "infer", "backup", "finish"]
-COUNTS = ["batches", "evaluated", "backed-up", "empty-batches", "end-full", "end-collision",
-          "end-capacity", "end-limit", "time-capped"]
+COUNTS = ["batches", "evaluated", "cache-hits", "batch-duplicates", "backed-up", "empty-batches",
+          "end-full", "end-collision", "collisions", "end-capacity", "end-limit", "time-capped"]
 DUPS = ["dup-batch", "dup-search", "dup-game"]
 
 
