@@ -1,8 +1,13 @@
 # 手引きの一覧
 
 本ディレクトリには、人間とエージェントが手順どおりに実行する手引きを置く。
-目的に応じて、次の表から読む手引きを選ぶ。
 ファイルの形式、記録の欄、および実装の式はコードのdocコメントが定めるので、手引きはその場所を示すだけにとどめる。
+目的に応じて、以下の各節の表から読む手引きを選ぶ。
+新しい手引きを加えたときは、該当する節の表に行を足し、「読むとき」の列には、どの作業の前に読むかが分かるよう具体的な作業の場面を書く。
+
+調査、レビュー、および実装を別のエージェントへ委任する手順は実行環境（omp、Claude Code、Codex）ごとに異なるので、本ディレクトリには置かない。
+これらを委任する前に、docs-driven-devスキルの`references/agent-delegation.md`と、そこに挙げた自分の実行環境の手引きを読む。
+凍結した設計書が参照する`codex-delegation.md`は、Claude CodeからCodexへ実装を委任する手順を記した古い手引きであり、手順を同スキルの`references/delegation-claude-code.md`へ移したときに削除した。
 
 ## 開発全般
 
@@ -12,7 +17,6 @@
 | [testing-general-principles.md](testing-general-principles.md) | テスト一般の原則（良いテストの条件、依存の使い分け、カバレッジと変異テスト、不安定なテストの扱い）と出典 | テストを設計またはレビューするとき、手引きの規則の理由を確かめるとき |
 | [debugging.md](debugging.md) | 症状を再現し、原因の局面と処理まで絞り込み、修正を確かめる手順 | 不具合を調べるとき |
 | [dev-container.md](dev-container.md) | 作業機のDockerコンテナの中でビルド、試験、およびGPUの確認を行う手順 | 借りる機械と同じOSとライブラリの下で確認するとき、イメージを作り直すとき |
-| [codex-delegation.md](codex-delegation.md) | codexへ実装を委任する手順と既知の落とし穴 | 実装をcodexへ任せるとき |
 | [gemini-proofreading.md](gemini-proofreading.md) | agyからGeminiを呼び出して文書を推敲させる手順と注意点 | 文書を書き終えたとき |
 | [usi-extensions.md](usi-extensions.md) | USI原典と異なるコマンドの扱い、中将棋の表記、オプション、および独自の照会コマンドの一覧 | GUIや対局用のプログラムからminaseをUSIで動かすとき、独自コマンドの書式を調べるとき |
 | [file-formats.md](file-formats.md) | ディスクに読み書きするファイル形式と、その仕様の場所の一覧 | ファイル形式の仕様を探すとき |
