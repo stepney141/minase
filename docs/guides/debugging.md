@@ -167,7 +167,7 @@ scripts/bench/bench_compare.py --reference master --baseline master --parent mas
 
 ```console
 printf 'bench nodes 800 batch 256\nquit\n' | target/release/minase --protocol usi --search mcts > after.raw
-sed -E 's/(elapsed-ms|sps) [0-9]+/\1 */' after.raw > after.txt
+sed -E 's/(elapsed-ms|sps) [0-9]+/\1 */g' after.raw > after.txt
 diff before.txt after.txt
 ```
 
