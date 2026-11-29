@@ -19,8 +19,8 @@
 衝突の予算とQを動かさない仮想訪問（[測定](../measurements/mcts-search-gpu-speedup/mcts-search-gpu-speedup-collision.md)）、経路の再生の軽量化（[測定](../measurements/mcts-search-gpu-speedup/mcts-search-gpu-speedup-replay.md)）、およびバッチの上限の既定値の変更は採らなかった。
 まとめた候補は[スモークテスト](../measurements/mcts-search-gpu-speedup/mcts-search-gpu-speedup-bundle-smoke.md)で時間切れと異常が0件だった。
 2回目の強化学習のネットどうしと既定の`NnBatchSize` 256ではSTCの対局がほとんど反復の引き分けに終わるので、段階ゲートは、利用者の決定に従って1回目の強化学習のサイクル32のネットを現行の形式に書き換えたものと規則JCSAを使い、過去のMCTSどうしの測定と同じ`NnBatchSize` 16で行う。
-2026年11月29日17時44分に、着手前のmasterを基準とするSTCのGSPRT（測定名`mcts-search-gpu-speedup-bundle-stc`）を始めた。
-次の一手は、STCの判定を待ち、`H1`ならLTCへ進むことである。
+2026年11月29日18時21分に、着手前のmasterを基準とするSTCのGSPRT（測定名`mcts-search-gpu-speedup-bundle-stc`）を始めた。
+次の一手は、STCの判定を待ち、`H1`、または上限3,000ペアの`pending`でLLRが0以上ならLTCへ進むことである。
 
 ## 目的
 

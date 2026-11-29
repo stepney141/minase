@@ -15,15 +15,15 @@
 minase match run --run-dir data/matches/<名前> --seed <シード> \
   --candidate commit:3dd18cceab717eafacd7e01edd4760280bd4cb83 --baseline commit:e55beea70b995e0e0ba2c113e691fdb011b7d94b \
   --candidate-args "--search mcts" --baseline-args "--search mcts" \
-  --candidate-option NnModel=<ネット> --candidate-option NnCpPerLogit=1072.6529541015625 --candidate-option NnBatchSize=16 \
-  --baseline-option NnModel=<ネット> --baseline-option NnCpPerLogit=1072.6529541015625 --baseline-option NnBatchSize=16 \
+  --candidate-option NnModel=<ネット> --candidate-option NnCpPerLogit=1072.6529541015625 --candidate-option NnBatchSize=<NnBatchSize> \
+  --baseline-option NnModel=<ネット> --baseline-option NnCpPerLogit=1072.6529541015625 --baseline-option NnBatchSize=<NnBatchSize> \
   --rules JCSA --each <思考制限> --concurrency 2 elo --pairs <ペア数>
 ```
 
 ## エンジン
 
 基準は着手前のmasterのコミットe55beea7である。
-候補は、ブランチ`mcts-search-gpu-speedup`のコミット440ff7c0（NNキャッシュ、探索側の符号化、推論と収集の重ね合わせ）と、その時間切れを直したコミット3dd18cceである。
+候補は、ブランチ`mcts-search-gpu-speedup`のコミット440ff7c0（NNキャッシュ、探索側の符号化、推論と収集の重ね合わせ）、その時間切れを直したコミット3dd18cce、および根がNNキャッシュに当たった探索の最初のバッチを残り時間で抑えるようにした最終の候補のコミット71b6db37である。
 ハーネスはworktreeでビルドしたブランチの`minase`である。
 
 ネットは次の3つを試した。
@@ -34,7 +34,7 @@ minase match run --run-dir data/matches/<名前> --seed <シード> \
 
 ## 環境
 
-作業機（Intel Core Ultra 7 265KF、20コア20スレッド、GPUはNVIDIA GeForce RTX 3060 Ti 8 GB）で、14時53分から17時38分に行った。
+作業機（Intel Core Ultra 7 265KF、20コア20スレッド、GPUはNVIDIA GeForce RTX 3060 Ti 8 GB）で、14時53分から18時21分に行った。
 同じ機械でlishogiのBot（CPUのαβ探索）が動いていた。
 両エンジンの`Threads`は1、`USI_Hash`は既定の256 MB、同時対局数は2である。
 
@@ -52,14 +52,20 @@ minase match run --run-dir data/matches/<名前> --seed <シード> \
 | `mcts-search-gpu-speedup-bundle-smoke-byoyomi2` | 3dd18cce | RL1のサイクル32 | JCSA | 秒読み300 | 256 | 4 | 勝ち1局、引き分け5局、時間切れ2局 | 基準2（306ミリ秒、327ミリ秒） |
 | `mcts-search-gpu-speedup-bundle-smoke-stc2` | 3dd18cce | RL1のサイクル32 | JCSA | 10000+100 | 256 | 3 | 6局すべて反復の引き分け | 0 |
 | `mcts-search-gpu-speedup-bundle-smoke-stc-b16` | 3dd18cce | RL1のサイクル32 | JCSA | 10000+100 | 16 | 4 | 勝ち7局（510〜2,295手）、引き分け1局 | 0 |
+| `mcts-search-gpu-speedup-bundle-smoke-byoyomi3` | 71b6db37 | RL1のサイクル32 | JCSA | 秒読み300 | 256 | 3 | 勝ち3局、引き分け3局 | 0 |
+| `mcts-search-gpu-speedup-bundle-smoke-suddendeath2` | 71b6db37 | RL1のサイクル32 | JCSA | 10000+0 | 256 | 3 | 6局すべて反復の引き分け | 0 |
+| `mcts-search-gpu-speedup-bundle-smoke-stc-b16-2` | 71b6db37 | RL1のサイクル32 | JCSA | 10000+100 | 16 | 3 | 勝ち5局、引き分け1局 | 0 |
 
 どの実行も、エンジンの異常、不正着手、および拒否着手は0件だった。
 秒読み300ミリ秒ではsoftとhardがともに270ミリ秒になる。
 候補440ff7c0の時間切れは、推論中のバッチがある間の次のバッチの収集に時刻の判定がなく、softを過ぎても収集を続けたためだった（[教訓](../../lessons/time-check-collection-during-pipelined-inference.md)）。
 コミット3dd18cceでその収集をsoftで打ち切るようにした後、秒読み300ミリ秒の8局で候補の思考時間の最大は287ミリ秒で、時間切れはなかった。
 同じ実行で基準が2局を時間切れで落としており、2局を同時に指す負荷の下では、着手前のmasterも秒読み300ミリ秒の余裕30ミリ秒を超えることがある。
+その後、レビューで、根がNNキャッシュに当たると最初のバッチの幅が残り時間で抑えられない経路が見つかり、直前の探索の1葉あたりの時間を持ち越すように直した（コミット71b6db37）。
+最終の候補71b6db37の思考時間の最大は、秒読み300ミリ秒で285.7ミリ秒（基準284.3ミリ秒）、加算なしの10秒で98.5ミリ秒（基準92.6ミリ秒）、STCで179.9ミリ秒（基準180.5ミリ秒）だった。
+候補3dd18cceで始めた段階ゲートのSTCは、この修正のために3ペアで止め、実行ディレクトリを`mcts-search-gpu-speedup-bundle-stc-aborted`へ移した。止めた時点の判定は`pending`（LLR −0.083）であり、この3ペアは判定に使わない。
 
 ## 結論
 
-候補3dd18cceは、STC、秒読み300ミリ秒、および加算のない10秒の対局で時間切れ、エンジンの異常、不正着手、および拒否着手が0件だった。
+最終の候補71b6db37は、STC、秒読み300ミリ秒、および加算のない10秒の対局で時間切れ、エンジンの異常、不正着手、および拒否着手が0件だった。
 2回目の強化学習のネットどうしと、既定の`NnBatchSize` 256では、STCの対局がほとんど反復の引き分けに終わって判定できないので、段階ゲートは、利用者の決定（1回目の強化学習のサイクル32と規則JCSA）に従って書き換えたサイクル32のネットを使い、過去のMCTSどうしの測定と同じ`NnBatchSize` 16で行う。
