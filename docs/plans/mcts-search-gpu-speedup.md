@@ -19,8 +19,10 @@
 衝突の予算とQを動かさない仮想訪問（[測定](../measurements/mcts-search-gpu-speedup/mcts-search-gpu-speedup-collision.md)）、経路の再生の軽量化（[測定](../measurements/mcts-search-gpu-speedup/mcts-search-gpu-speedup-replay.md)）、およびバッチの上限の既定値の変更は採らなかった。
 まとめた候補は[スモークテスト](../measurements/mcts-search-gpu-speedup/mcts-search-gpu-speedup-bundle-smoke.md)で時間切れと異常が0件だった。
 2回目の強化学習のネットどうしと既定の`NnBatchSize` 256ではSTCの対局がほとんど反復の引き分けに終わるので、段階ゲートは、利用者の決定に従って1回目の強化学習のサイクル32のネットを現行の形式に書き換えたものと規則JCSAを使い、過去のMCTSどうしの測定と同じ`NnBatchSize` 16で行う。
-2026年11月29日18時21分に標準の仮説（H1はelo=10）でSTCを始めたが、利用者の決定で非劣性の検定（H0はelo=−10、H1はelo=0）に改め、20時46分に同じ測定名`mcts-search-gpu-speedup-bundle-stc`で始め直した。
-次の一手は、STCの判定を待ち、`H1`、または上限3,000ペアの`pending`でLLRが0以上ならLTCへ進むことである。
+段階ゲートは、利用者の決定で非劣性の検定（H0はelo=−10、H1はelo=0）とした。
+[STC](../measurements/mcts-search-gpu-speedup/mcts-search-gpu-speedup-bundle-stc.md)は337ペアで`H1`（候補の得点率55.3%）となった。
+2026年11月30日5時44分に、同じ仮説のLTC（測定名`mcts-search-gpu-speedup-bundle-ltc`）を始めた。
+次の一手は、LTCの判定を待ち、`H1`なら完了の移し替えに進むことである。
 
 ## 目的
 
