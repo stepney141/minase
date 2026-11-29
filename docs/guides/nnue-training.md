@@ -65,7 +65,7 @@ minase-trainer diag nnue-removal \
 - 訓練局面数をM、1エポックの更新回数をU＝floor(M / 16,384)とし、1 superbatchの更新回数にはB＝ceil(U / 2)を使う。間引く場合のMには抽出後の局面数を用いる。floorは整数への切り捨て、ceilは整数への切り上げを表す。Mは同じ教師の `config.json` にある `preprocessing.training_positions`、間引いた場合は `preprocessing.train_subsample.training_positions_after` で、Uは `preprocessing.updates_per_epoch` で確認する。初めて使う教師では約5%の対局を検証に充てるため、生成時の適格局面数の95%に訓練局面の抽出率を掛けて見積もり、学習記録の `epochs` で実際の間隔を確認する。例えば訓練79,458,082局面ならU＝4,849、B＝2,425となる。
 - `--superbatches 8`と`--lr-schedule cosine:8:0.027`は、教師の量によらず同じ値を渡す。学習の長さと学習率を下げる期間がどちらも8 superbatch（約4エポック）になる。`--validation-patience`は渡さない。渡すと、学習率を下げている途中で検証損失が2回横ばいになった時点で学習が止まる。
 - 更新に使える局面数が限られる場合は、すべての棋譜から局面を抽出する。例えば `--train-subsample positions:4:0` は各訓練局面を約1/4の割合で採り、検証対局をすべて残す。追加で生成する教師は異なるシードの対局から集める。全局面を使える場合に間引くことの棋力上の利点は未確認である。
-- `--threads`は教師のバッチを組むスレッドの数であり、標準は16とする。基準とした作業機（RTX 3060 Ti、Core Ultra 7 265KFの20コア）では、4スレッドではバッチの供給が律速で毎秒約70万局面にとどまり、16スレッドで毎秒約106万局面になる。物理コア数が18に満たない機械では、物理コア数から2を引いた数を使う。GPUかCPUがこの作業機より強力な機械では、[学習する](#学習する)の「スレッド数を決める」の手順で16以上のスレッド数から選ぶ。RTX 5090を載せたvast.aiの生成機の実績は32である。
+- `--threads`は教師のバッチを組むワーカーの数であり、標準は16とする。学習器はバッチを組む処理をGPUの更新と並行させるので（[ADR](../adr/build-nnue-training-batches-with-resident-ordered-workers.md)）、学習の速さはバッチの供給とGPUの更新のうち遅いほうで決まる。基準とした作業機（RTX 3060 Ti、Core Ultra 7 265KFの20コア）では、4スレッドだと供給が律速で毎秒約83万局面にとどまるが、8スレッドではGPUの更新が律速になって毎秒約136万局面に達し、16スレッドでも同じ速さになる（[測定記録](../measurements/nnue-trainer-gpu-speedup/nnue-trainer-gpu-speedup-final.md)）。物理コア数が18に満たない機械では、物理コア数から2を引いた数を使う。GPUかCPUがこの作業機より強力な機械では、[学習する](#学習する)の「スレッド数を決める」の手順で16以上のスレッド数から選ぶ。vast.aiで借りたRTX 5080とCore Ultra 9 285K（24コア）の機械では、16スレッドで毎秒約221万局面、22スレッドで毎秒約281万局面であり、22スレッドでも供給が律速だった。RTX 5090を載せたvast.aiの生成機の実績は32スレッドである。
 - 学習で出力された`nnue.bin`については、ファイル全体のSHA-256を求め、NASの`/mnt/synology_nas/minase/nnue/nets/`に`<SHA-256の16進数>.bin`の名前で置く。エンジンには、オプション`EvalFile`でこのファイルを渡す。gitにはコミットしない。
 - 上のコマンド例では、診断は駒除去差分だけを示した。採否の測定の前に、[残りの2つの診断](#学習した重みを診断する)も行う。
 
@@ -180,7 +180,8 @@ minase-trainer nnue train layerstack \
   --threads <N> --output-dir <新規の出力先>
 ```
 
-- 出力先の`training.jsonl`から、`superbatch`が1の行にある`training_positions_per_second`を読み、その最大値の97%以上になる最も小さいスレッド数を本番に使う。基準の作業機では1回が約1分（前処理15秒、学習31秒）で、16スレッドで毎秒1,055,979局面だった。
+- 出力先の`training.jsonl`から、`superbatch`が1の行にある`training_positions_per_second`を読み、その最大値の97%以上になる最も小さいスレッド数を本番に使う。基準の作業機で教師43本を使うと、1つのスレッド数を試す1回の実行に約1.5分（前処理約55秒、学習約24秒、検証2回で約5秒）かかり、16スレッドでは毎秒約136万局面だった。
+- 標準レシピの長さ（教師43本、2,890更新×8 superbatch）の学習は、基準の作業機の16スレッドで、LayerStackが約5.7分（学習260秒、検証9回で23秒）、Simpleが約15.7分（学習685秒、検証9回で26秒）だった。
 - 測る間は、同じ機械のBotや対局の測定を止める（[教訓](../lessons/compare-trainer-speed-with-co-resident-load-stopped-and-gpu-bound-threads.md)）。
 
 **学習の長さと書き出すネット**
@@ -192,7 +193,7 @@ minase-trainer nnue train layerstack \
 **主な調整用オプション**（値域と式は[オプション一覧](#オプション一覧)）
 
 - 学習率は `--lr-schedule` で指定する。余弦の総長Tと指数減衰の半減期hの単位はsuperbatchである。途中で止まっても減衰期間を縮めない。
-- `--validation-superbatches`: 検証1回の時間は教師の本数に比例し、37ファイルの教師で約30秒、185ファイルの教師で約2.7分かかる見込みである。
+- `--validation-superbatches`: 検証1回の時間は検証局面の数に比例し、教師43本（検証4,956,611局面）を16スレッドで評価すると、基準の作業機では約2.6秒、RTX 5080の機械では約1.5秒である。検証のバッチも`--threads`のワーカーで組むので、スレッドが少ないと検証の時間も長くなる。
 
 ### 結果を確認する
 
@@ -374,7 +375,7 @@ systemd-run --user --unit=<サービス名> --setenv=PATH="$PATH" -p WorkingDire
 - `--buckets <B>`: 次の3つの合計が使える実メモリに収まるように選ぶ。
   - 学習プロセスの固定のメモリ（ネット、最適化器、GPUのドライバなど）。
   - bucket1つ分（局面1つにつき一時表現の138バイトと順列の8バイト）。
-  - 先行して組み立てるバッチ（`--threads × --batch`局面）。
+  - 先行して組み立てるバッチ（最大で`2 × --threads`個）。`--batch 16384`のバッチ1個につき約32 MBを見込む（[測定記録](../measurements/nnue-trainer-gpu-speedup/nnue-trainer-gpu-speedup-speed.md)）。
 - `--bucket-positions <上限>`: `N/B + 6√(N/B)`以上を指定する（超える確率は約10⁻⁹）。超えると学習器が局面数を示して止まるので、値を増やしてやり直す。
 - `--scratch-dir`: 訓練局面1つにつき約300バイトの空きを用意する。一時ファイルは測定機の空き容量の4分の1までとする（2026年10月17日の利用者の決定）。
 - 1エポックの読み書きは一時表現の総量の約3倍である。時間への影響は[B=16の測定記録](../measurements/out-of-core-shuffle/out-of-core-shuffle-time-memory.md)にある。
@@ -433,6 +434,7 @@ done
 - `--lambda`は学習と揃える。
 - `--profile`は、順伝播、逆伝播、および最適化器の時間の内訳を表示する。`--device cpu`と併用すると、逆伝播の時間に順伝播の時間が含まれる。
 - GPUメモリの出力のうち、`device_array_bytes`は学習器が確保した配列のバイト数であり、`gpu_memory_used_bytes`は確保した後のデバイス全体の使用量である。後者は他のプロセスの確保も含む。Simpleでは、学習と検証の配列の内訳も出力する。
+- Simpleの1更新の時間は、第1層の行のうち、学習の初めからその時点までに更新を要する印が付いた行の割合で変わる（[ADR](../adr/skip-unchanged-simple-first-layer-rows-in-adamw-and-gradient-clearing.md)）。学習の途中の状態で測るときは、`nnue bench-step simple`に`--checkpoint <学習の出力>/latest.npz`を加える。重み、最適化器の状態、および学習率と重み減衰はチェックポイントのものを使い、第1層の幅と`--teacher-cp-per-logit`がチェックポイントと異なればエラーになる。このとき出力の`skip_estimate`は、測った更新でAdamWと勾配の消去を省ける割合を示す。
 - 測る区間は`crates/minase-trainer/src/nnue/layerstack/bench.rs`と`simple/bench.rs`にある。
 - 性能の採否は実GPUの測定で決める。CUDAのコンパイルやGPUなしのテストの結果から速度を推定しない。
 
@@ -527,14 +529,14 @@ done
 
 同名の引数の値域と既定値は`nnue train layerstack`と同じである。括弧内はそれと異なる値や条件を示す。
 「学習率と重み減衰」は、`--lr-ft`、`--lr-head`、`--weight-decay-ft`、`--weight-decay-head`の4つを指す。
-`nnue check-equivalence`と`nnue bench-step`は、`nnue train`と同じく構造を`layerstack`か`simple`のサブコマンドで選び、どちらの構造でも同じ引数をとる。
+`nnue check-equivalence`と`nnue bench-step`は、`nnue train`と同じく構造を`layerstack`か`simple`のサブコマンドで選び、`nnue bench-step simple`の`--checkpoint`を除いて、どちらの構造でも同じ引数をとる。
 
 | コマンド | 必須の引数 | 任意の引数 |
 |---|---|---|
 | `nnue export-handcrafted` | `--output <FILE>`（新規のパス） | なし |
 | `data calibrate` | `--data`、`--output`（新規のパス） | `--lookahead-gamma`、`--lookahead-plies`、`--threads` |
 | `nnue check-equivalence layerstack`、`nnue check-equivalence simple` | `--batch`、`--seed`、`--teacher-cp-per-logit`、`--lambda` | 学習率と重み減衰 |
-| `nnue bench-step layerstack`、`nnue bench-step simple` | `--batch`、`--seed`、`--teacher-cp-per-logit`、`--lambda`、`--data` | `--steps`（2以上、既定10）、`--threads`、`--device`、`--profile`、学習率と重み減衰 |
+| `nnue bench-step layerstack`、`nnue bench-step simple` | `--batch`、`--seed`、`--teacher-cp-per-logit`、`--lambda`、`--data` | `--steps`（2以上、既定10）、`--threads`、`--device`、`--profile`、学習率と重み減衰、`--checkpoint`（`simple`だけ） |
 | `diag nnue-distribution` | `--pair <名前> <MNPT> <tatara形式のネット>`（複数可）<br>`--data`、`--sample`、`--seed`、`--output` | なし |
 | `diag nnue-removal` | `--float <量子化前のチェックポイント>`、`--net <tatara形式のネット>`<br>`--data`、`--sample`、`--seed`、`--output` | なし |
 | `diag nnue-moves` | `--net`、`--base`、`--positions`、`--output` | なし |

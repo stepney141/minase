@@ -5,9 +5,15 @@ use super::{
 use crate::nnue::{
     data::FeatureSet,
     gpu::{BatchTicket, HostRing, device::pinned_zeros},
-    simple::{AdamW, OptimizerConfig, Scale, optimizer::Coefficients},
+    simple::{
+        AdamW, OptimizerConfig, Scale,
+        optimizer::{Coefficients, initial_marks, validate_marks},
+    },
 };
-use cudarc::driver::{CudaEvent, PinnedHostSlice, PushKernelArg, sys::CUevent_flags};
+use cudarc::driver::{
+    CudaEvent, PinnedHostSlice, PushKernelArg,
+    sys::{CUdevice_attribute, CUevent_flags},
+};
 use std::sync::{
     Arc,
     atomic::{AtomicBool, Ordering},
@@ -89,6 +95,7 @@ pub(crate) struct Step {
     variance: CudaSlice<f32>,
     forward: ForwardBuffers,
     backward: BackwardBuffers,
+    marked_adamw_grid: Option<LaunchConfig>,
     targets: [Targets; 2],
     readbacks: [Arc<Readback>; 2],
     next: usize,
@@ -104,6 +111,7 @@ impl Step {
         device: Device,
         weights: &Parameters,
         optimizer: &AdamW,
+        marks: Option<&[bool]>,
         scale: Scale,
         n: usize,
     ) -> Result<Self> {
@@ -113,13 +121,34 @@ impl Step {
         if weights.width() != optimizer.m.width() {
             return Err(invalid("optimizer width mismatch"));
         }
+        let initial;
+        let marks = match marks {
+            Some(marks) => {
+                validate_marks(weights, optimizer, marks)?;
+                marks
+            }
+            None => {
+                initial = initial_marks(weights, Some(optimizer));
+                &initial
+            }
+        };
+        let marked_adamw_grid = if optimizer.config.ft.weight_decay == 0.0 {
+            let sms = device
+                .context
+                .attribute(CUdevice_attribute::CU_DEVICE_ATTRIBUTE_MULTIPROCESSOR_COUNT)?;
+            // Enough blocks to fill the SMs; the list length stays on the device.
+            Some(grid(16 * sms as usize, 1)?)
+        } else {
+            None
+        };
         Ok(Self {
             kernels: Kernels::new(&device)?,
             weights: upload(&device, weights)?,
             moment: upload(&device, &optimizer.m)?,
             variance: upload(&device, &optimizer.v)?,
             forward: ForwardBuffers::new(&device, n, weights.width())?,
-            backward: BackwardBuffers::new(&device, n, weights.width())?,
+            backward: BackwardBuffers::new(&device, n, weights.width(), marks)?,
+            marked_adamw_grid,
             targets: [Targets::new(&device, n)?, Targets::new(&device, n)?],
             readbacks: [
                 Arc::new(Readback::new(&device)?),
@@ -191,34 +220,50 @@ impl Step {
             )?;
             readback.events[2].record(&self.device.compute)?;
             ring.finish(ticket.clone())?;
+            let width = self.width as u32;
             for p in Parameter::ALL {
                 let coeff =
                     &groups[usize::from(!matches!(p, Parameter::FtWeights | Parameter::FtVirtual))];
                 let offset = offset(p, self.width) as u32;
-                let length = p.count(self.width) as u32;
+                let length = p.count(self.width);
+                let count = length as u32;
                 let (limit, bounded) = match p.limit() {
                     Some(limit) => (limit, 1_u32),
                     None => (0.0, 0),
                 };
-                let mut args = self.device.compute.launch_builder(&self.kernels.adamw);
+                let marked_grid = if p == Parameter::FtWeights {
+                    self.marked_adamw_grid
+                } else {
+                    None
+                };
+                let (kernel, launch) = match marked_grid {
+                    Some(launch) => (&self.kernels.marked_adamw, launch),
+                    None => (&self.kernels.adamw, grid(length.div_ceil(THREADS), 1)?),
+                };
+                let mut args = self.device.compute.launch_builder(kernel);
                 args.arg(&mut self.weights)
                     .arg(&self.backward.gradients)
                     .arg(&mut self.moment)
-                    .arg(&mut self.variance)
-                    .arg(&offset)
-                    .arg(&length)
-                    .arg(&limit)
-                    .arg(&bounded)
+                    .arg(&mut self.variance);
+                if marked_grid.is_some() {
+                    args.arg(&self.backward.update_rows)
+                        .arg(&self.backward.update_count)
+                        .arg(&width);
+                } else {
+                    args.arg(&offset).arg(&count).arg(&bounded);
+                }
+                args.arg(&limit)
                     .arg(&coeff.correction1)
                     .arg(&coeff.correction2)
                     .arg(&coeff.lr)
                     .arg(&coeff.decay)
                     .arg(&mut self.forward.nonfinite);
-                // SAFETY: offset/count select only this parameter's active region;
-                // all four arrays have parameter_count(width) elements. Kernel arguments
-                // match simple_adamw and launches serialize all writes on compute.
+                // SAFETY: the dense offset/count select this parameter's region
+                // in the four parameter arrays. The marked kernel uses only the
+                // initialized prefix of distinct real row IDs written on compute,
+                // each owning width elements. Both kernels serialize on compute.
                 unsafe {
-                    args.launch(grid(p.count(self.width).div_ceil(THREADS), 1)?)?;
+                    args.launch(launch)?;
                 }
             }
             readback.events[3].record(&self.device.compute)?;
@@ -285,7 +330,7 @@ impl Step {
         check_status(&self.device, &self.forward.nonfinite)?;
         download(&self.device, &self.weights, self.width)
     }
-    pub fn snapshot(&self) -> Result<(Parameters, AdamW)> {
+    pub fn snapshot(&self) -> Result<(Parameters, AdamW, Vec<bool>)> {
         let weights = self.weights()?;
         let optimizer = AdamW {
             m: download(&self.device, &self.moment, self.width)?,
@@ -294,7 +339,11 @@ impl Step {
             config: self.config,
         };
         optimizer.validate()?;
-        Ok((weights, optimizer))
+        let marks = self
+            .device
+            .compute
+            .clone_dtoh(&self.backward.update_marks)?;
+        Ok((weights, optimizer, marks))
     }
 }
 #[cfg(test)]

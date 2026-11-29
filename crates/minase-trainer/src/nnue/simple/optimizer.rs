@@ -1,5 +1,6 @@
 use super::{Error, Parameter, Parameters, Result};
 use crate::nn::AdamWGroup;
+use crate::nnue::data::BatchSlot;
 
 /// 第1層と後段のAdamWの係数。バイアスは全て後段群に属する。
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize)]
@@ -158,4 +159,54 @@ impl AdamW {
         self.step = step;
         Ok(())
     }
+}
+
+fn ft_row_requires_update(weights: &Parameters, optimizer: Option<&AdamW>, row: usize) -> bool {
+    let p = Parameter::FtWeights;
+    let width = weights.width();
+    let span = row * width..(row + 1) * width;
+    if let Some(optimizer) = optimizer
+        && optimizer.m[p][span.clone()]
+            .iter()
+            .zip(&optimizer.v[p][span.clone()])
+            .any(|(m, v)| m.to_bits() | v.to_bits() != 0)
+    {
+        return true;
+    }
+    p.limit()
+        .is_some_and(|limit| weights[p][span].iter().any(|w| w.abs() > limit))
+}
+
+// A fresh optimizer has +0.0 moments, so its caller only needs to inspect weights.
+pub(super) fn initial_marks(weights: &Parameters, optimizer: Option<&AdamW>) -> Vec<bool> {
+    (0..super::SPEC.dimensions())
+        .map(|row| ft_row_requires_update(weights, optimizer, row))
+        .collect()
+}
+
+// Callers validate the parameter arrays and check that their widths agree first.
+pub(super) fn validate_marks(
+    weights: &Parameters,
+    optimizer: &AdamW,
+    marks: &[bool],
+) -> Result<()> {
+    if marks.len() != super::SPEC.dimensions() {
+        return Err(Error::Invalid("FT update marks length"));
+    }
+    for (row, &marked) in marks.iter().enumerate() {
+        if !marked && ft_row_requires_update(weights, Some(optimizer), row) {
+            return Err(Error::UnmarkedFtRow(row));
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn present_marks<'a>(
+    marks: &'a mut [bool],
+    batch: &'a BatchSlot,
+) -> impl Iterator<Item = &'a mut bool> {
+    marks
+        .iter_mut()
+        .zip(batch.first_layer_inverse().starts().windows(2))
+        .filter_map(|(mark, bounds)| (bounds[0] != bounds[1]).then_some(mark))
 }

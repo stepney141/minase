@@ -1,24 +1,20 @@
-//! バッチの並列構築と順序を保った投入を、容量3の供給と返却の2チャネルでつなぐ。
-//! 期限は群の前、各バッチの処理前、投入前に確認し、完成したバッチも順列の順に渡す。
+//! 順序付き供給を、容量3の供給と返却の2チャネルで更新側につなぐ。
+//! 構築と投入の前にそれぞれ期限を確認し、指定した更新回数で供給を区切る。
+//! 更新側は投入済みの結果を回収し、両チャネルを閉じてから供給スレッドを回収する。
 //! 供給側のエラーを受信側の「途中終了」で隠さずに返す。
-//! 指定した更新数で供給を区切り、投入済みの結果を回収してからホストへ戻る。
-//! CUDAの失敗、時間切れ、正常終了の全経路で両チャネルを閉じ、供給スレッドを回収する。
 
 use super::{
     Error, Result,
     backend::{Buffer, StepMetrics, TrainerBackend},
+    supply::{self, Batch, Build, Order, Ordered, ThreadResult},
 };
 use crate::{
     data::{Dataset, EpochReader, SpillStore},
-    nnue::{
-        data::{BatchSlot, FeatureSet, build_batches, build_targets},
-        gpu,
-        schedule::LrSchedule,
-    },
+    nnue::{data::FeatureSet, gpu, schedule::LrSchedule},
 };
 use std::{
-    collections::VecDeque,
     num::NonZeroU64,
+    panic::{AssertUnwindSafe, catch_unwind, resume_unwind},
     sync::mpsc::{Receiver, SyncSender, sync_channel},
     time::Instant,
 };
@@ -85,47 +81,26 @@ pub(super) struct Supply<'a> {
     pub options: BatchOptions,
 }
 
-fn produce(
-    supply: &Supply<'_>,
+fn stage(
+    batches: &mut Ordered<'_, Batch>,
     buffers: [Buffer; 3],
     recycled: Receiver<Buffer>,
     sender: SyncSender<Prepared>,
-) -> gpu::Result<()> {
-    let mut buffers = VecDeque::from(buffers);
-    let workers = supply
-        .workers
-        .min(supply.indices.len().div_ceil(supply.options.batch));
-    let group_size = supply
-        .options
-        .batch
-        .checked_mul(workers)
-        .ok_or(gpu::Error::Invalid("worker group size overflow"))?;
-    for group in supply.indices.chunks(group_size) {
-        if Instant::now() >= supply.options.deadline {
+) -> ThreadResult<()> {
+    let mut initial = buffers.into_iter();
+    for _ in 0..batches.len() {
+        let Some(mut host) = initial.next().or_else(|| recycled.recv().ok()) else {
+            break; // 更新側が返却チャネルを閉じた。
+        };
+        let prepared = batches
+            .use_next(|Batch { slot, targets }| {
+                host.fill(slot)?;
+                Ok::<_, gpu::Error>(Prepared { host, targets })
+            })?
+            .transpose()?;
+        let Some(prepared) = prepared else { break };
+        if sender.send(prepared).is_err() {
             break;
-        }
-        let ranges: Vec<_> = group.chunks(supply.options.batch).collect();
-        // 完了順には依存せず、順列中のバッチ順に回収する。
-        for batch in build_batches(supply.dataset, supply.options.feature_set, &ranges)? {
-            if Instant::now() >= supply.options.deadline {
-                return Ok(());
-            }
-            let mut host = match buffers.pop_front() {
-                Some(buffer) => buffer,
-                None => match recycled.recv() {
-                    Ok(buffer) => buffer,
-                    Err(_) => return Ok(()), // 計算側の終了で待機を解除する。
-                },
-            };
-            let targets = build_targets(
-                &batch,
-                supply.teacher_cp_per_logit,
-                supply.dataset.teacher_lambdas(),
-            )?;
-            host.fill(batch)?;
-            if sender.send(Prepared { host, targets }).is_err() {
-                return Ok(());
-            }
         }
     }
     Ok(())
@@ -136,8 +111,19 @@ pub(super) fn train_batches(
     supply: Supply<'_>,
     backend: &mut impl TrainerBackend,
 ) -> Result<Option<Training>> {
+    let build = Build {
+        feature_set: supply.options.feature_set,
+        batch: supply.options.batch,
+        scales: supply.teacher_cp_per_logit,
+    };
+    let order = Order {
+        workers: supply.workers,
+        deadline: Some(supply.options.deadline),
+    };
     train_batches_inner(supply.options, backend, |buffers, recycled, sender| {
-        produce(&supply, buffers, recycled, sender)
+        build.memory(supply.dataset, supply.indices, order, |batches| {
+            stage(batches, buffers, recycled, sender)
+        })?
     })
 }
 
@@ -156,25 +142,27 @@ pub(super) struct BatchOptions {
 fn train_batches_inner(
     options: BatchOptions,
     backend: &mut impl TrainerBackend,
-    produce: impl FnOnce([Buffer; 3], Receiver<Buffer>, SyncSender<Prepared>) -> gpu::Result<()> + Send,
+    produce: impl FnOnce([Buffer; 3], Receiver<Buffer>, SyncSender<Prepared>) -> ThreadResult<()> + Send,
 ) -> Result<Option<Training>> {
+    if options.steps == 0 {
+        return Ok(Some(Training::default()));
+    }
     let (mut queue, buffers) = backend.queue(options.batch)?;
     let memory = backend.memory()?;
-    let (sender, receiver) = sync_channel(3);
-    let (recycle, recycled) = sync_channel(3);
-    let total_batches = options.steps;
     std::thread::scope(|scope| {
+        let (sender, receiver) = sync_channel(3);
+        let (recycle, recycled) = sync_channel(3);
         let producer = std::thread::Builder::new()
             .name("nnue-train-supply".into())
             .spawn_scoped(scope, || produce(buffers, recycled, sender))?;
-        let consumed = (|| -> Result<Option<Training>> {
+        let consumed = catch_unwind(AssertUnwindSafe(|| -> Result<_> {
             let mut training = Training {
                 gpu_used_bytes: memory.map(|(used, _)| used),
                 gpu_total_bytes: memory.map(|(_, total)| total),
                 ..Training::default()
             };
             let mut submitted = 0;
-            while submitted < total_batches && Instant::now() < options.deadline {
+            while submitted < options.steps && Instant::now() < options.deadline {
                 let Ok(mut prepared) = receiver.recv() else {
                     break;
                 };
@@ -201,36 +189,44 @@ fn train_batches_inner(
                 }
                 submitted += 1;
             }
-            if let Some(last) = backend.flush_pending_loss()? {
+            Ok((training, submitted))
+        }));
+        let drained = backend.flush_pending_loss();
+        let consumed = consumed.map(|consumed| -> Result<Option<Training>> {
+            let last = drained?;
+            let (mut training, submitted) = consumed?;
+            if let Some(last) = last {
                 training.collect(last)?;
             }
             if Instant::now() >= options.deadline {
                 return Ok(None);
             }
-            if submitted != total_batches {
+            if submitted != options.steps {
                 return Err(Error::Invalid(
                     "batch worker stopped before completing the requested updates",
                 )
                 .into());
             }
             Ok(Some(training))
-        })();
-        let drained = backend.flush_pending_loss();
-        // CUDA失敗、時間切れ、正常終了の全経路で、送信と面待ちの双方を解除する。
+        });
+        // 3面はすべて供給・更新・返却のいずれかにあり、両端を閉じれば面待ちも解ける。
         drop(receiver);
         drop(recycle);
-        let supplied = producer
-            .join()
-            .map_err(|_| crate::nnue::data::Error::WorkerPanicked)?;
-        // 元のワーカーエラーを、受信側の「途中終了」で隠さない。
-        supplied?;
-        drained?;
-        consumed
+        let supplied = producer.join();
+        match consumed {
+            Ok(result) => {
+                // 元の供給エラーを、受信側の「途中終了」で隠さない。
+                supplied
+                    .map_err(|_| crate::nnue::data::Error::WorkerPanicked)?
+                    .map_err(supply::caller_error)?;
+                result
+            }
+            Err(panic) => resume_unwind(panic),
+        }
     })
 }
 
-/// 一時ファイルから最大workersバッチを先に取り出し、並列に構築して順に投入する。
-/// 復元済み記録の上限はworkers×batch件で、指定された更新回数を超えて読み進めない。
+/// 同じエポックの読み手を借り、この区間の更新回数を超えて読み進めない。
 pub(super) fn train_spill_batches(
     store: &SpillStore,
     reader: &mut EpochReader<'_>,
@@ -239,101 +235,51 @@ pub(super) fn train_spill_batches(
     options: BatchOptions,
     backend: &mut impl TrainerBackend,
 ) -> Result<Option<Training>> {
-    let feature_set = options.feature_set;
-    let batch_size = options.batch;
-    let deadline = options.deadline;
-    let mut remaining = options.steps;
+    let build = Build {
+        feature_set: options.feature_set,
+        batch: options.batch,
+        scales,
+    };
+    let order = Order {
+        workers,
+        deadline: Some(options.deadline),
+    };
+    let count = usize::try_from(options.steps)?;
     train_batches_inner(options, backend, move |buffers, recycled, sender| {
-        let mut buffers = VecDeque::from(buffers);
-        loop {
-            if Instant::now() >= deadline {
-                return Ok(());
-            }
-            let mut records = Vec::new();
-            for _ in 0..workers {
-                if remaining == 0 {
-                    break;
-                }
-                if Instant::now() >= deadline {
-                    return Ok(());
-                }
-                match reader
-                    .next_chunk(batch_size)
-                    .map_err(crate::nnue::data::Error::from)?
-                {
-                    Some(chunk) => {
-                        remaining -= 1;
-                        records.push(chunk);
-                    }
-                    None => break,
-                }
-            }
-            if records.is_empty() {
-                return Ok(());
-            }
-            let batches = std::thread::scope(|scope| {
-                let handles: Vec<_> = records
-                    .iter()
-                    .map(|records| {
-                        std::thread::Builder::new().spawn_scoped(scope, move || {
-                            BatchSlot::from_spill_records(feature_set, records)
-                        })
-                    })
-                    .collect();
-                let results: Vec<_> = handles
-                    .into_iter()
-                    .map(|handle| {
-                        handle
-                            .map_err(crate::nnue::data::Error::Io)
-                            .and_then(|handle| {
-                                handle
-                                    .join()
-                                    .map_err(|_| crate::nnue::data::Error::WorkerPanicked)?
-                            })
-                    })
-                    .collect();
-                results
-                    .into_iter()
-                    .collect::<crate::nnue::data::Result<Vec<_>>>()
-            })?;
-            drop(records);
-            for batch in batches {
-                if Instant::now() >= deadline {
-                    return Ok(());
-                }
-                let mut host = match buffers.pop_front() {
-                    Some(buffer) => buffer,
-                    None => match recycled.recv() {
-                        Ok(buffer) => buffer,
-                        Err(_) => return Ok(()),
-                    },
-                };
-                let targets = build_targets(&batch, scales, store.teacher_lambdas())?;
-                host.fill(batch)?;
-                if sender.send(Prepared { host, targets }).is_err() {
-                    return Ok(());
-                }
-            }
-        }
+        build.spill(
+            count,
+            store.teacher_lambdas(),
+            order,
+            || reader.next_chunk(options.batch),
+            |batches| stage(batches, buffers, recycled, sender),
+        )?
     })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::nnue::train::{
-        Progress,
-        backend::{Queue, Validation},
+    use crate::nnue::{
+        data::{BatchSlot, synthetic::synthetic_batch},
+        train::{
+            Progress,
+            backend::{Queue, Validation},
+        },
     };
     use minase_core::{Color, Position};
     use serde_json::Value;
-    use std::path::Path;
+    use std::{
+        path::Path,
+        sync::atomic::{AtomicUsize, Ordering},
+        time::Duration,
+    };
 
     struct Deferred {
         steps: u64,
         pending: Option<StepMetrics>,
         flushes: usize,
         fail_second: bool,
+        ready_to_fail: Option<Receiver<()>>,
     }
     impl TrainerBackend for Deferred {
         fn name(&self) -> &str {
@@ -359,6 +305,9 @@ mod tests {
             _: f64,
         ) -> Result<Option<StepMetrics>> {
             if self.fail_second && self.steps == 1 {
+                if let Some(ready) = self.ready_to_fail.take() {
+                    ready.recv_timeout(Duration::from_secs(5)).unwrap();
+                }
                 return Err(Error::Invalid("injected update failure").into());
             }
             self.steps += 1;
@@ -398,6 +347,7 @@ mod tests {
                 pending: None,
                 flushes: 0,
                 fail_second: mode == 1,
+                ready_to_fail: None,
             };
             let options = BatchOptions {
                 feature_set: FeatureSet::A,
@@ -438,5 +388,61 @@ mod tests {
                 _ => assert!(result.unwrap().is_none()),
             }
         }
+    }
+
+    #[test]
+    fn supply_stops_when_an_update_fails_with_workers_and_reader_blocked() {
+        let workers = 2;
+        let count = 40;
+        // 3面と最初の更新が返す1面の先は、受け手が2更新目から戻るまで空かない。
+        let before_failure = 3 + 1 + 2 * workers;
+        let (ready, ready_to_fail) = sync_channel(1);
+        let mut backend = Deferred {
+            steps: 0,
+            pending: None,
+            flushes: 0,
+            fail_second: true,
+            ready_to_fail: Some(ready_to_fail),
+        };
+        let options = BatchOptions {
+            feature_set: FeatureSet::A,
+            batch: 2,
+            schedule: "constant:1".parse().unwrap(),
+            batches_per_superbatch: (count as u64).try_into().unwrap(),
+            steps: count as u64,
+            deadline: Instant::now() + Duration::from_secs(60),
+        };
+        let reads = AtomicUsize::new(0);
+        let builds = AtomicUsize::new(0);
+        let result = train_batches_inner(options, &mut backend, |buffers, recycled, sender| {
+            Order {
+                workers,
+                deadline: Some(options.deadline),
+            }
+            .streamed(
+                count,
+                || Ok(Some(reads.fetch_add(1, Ordering::SeqCst))),
+                |index| {
+                    let batch = Batch {
+                        slot: synthetic_batch(FeatureSet::A, 2, index as u64)?,
+                        targets: vec![0.5; 2],
+                    };
+                    if builds.fetch_add(1, Ordering::SeqCst) + 1 == before_failure {
+                        ready.send(()).unwrap();
+                    }
+                    Ok(batch)
+                },
+                |batches| stage(batches, buffers, recycled, sender),
+            )?
+        });
+        assert!(matches!(
+            result.err().unwrap().downcast_ref::<Error>(),
+            Some(Error::Invalid("injected update failure"))
+        ));
+        assert_eq!(reads.load(Ordering::SeqCst), before_failure);
+        assert_eq!(builds.load(Ordering::SeqCst), before_failure);
+        assert_eq!(backend.steps, 1);
+        assert!(backend.pending.is_none());
+        assert!(backend.flushes > 0);
     }
 }

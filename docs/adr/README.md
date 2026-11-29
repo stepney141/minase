@@ -460,3 +460,7 @@ A型は、王の位置で条件付けず、盤上の全部の駒の駒状態と�
 - 2026年11月28日 [AlphaZero型探索の学習器は、入力の組み立てを更新ごとに同期して行い、利きの面はRust拡張で計算し続ける](keep-building-zero-training-inputs-synchronously-with-control-planes-from-the-rust-extension.md)
 - 2026年11月28日 [AlphaZero型探索の自己対局の生成器は、スレッドごとの推論器にネットの出力のキャッシュを置き、同じバッチの中の同じ入力を1回だけ推論する](reuse-network-outputs-per-thread-in-zero-self-play.md)
 - 2026年11月28日 [AlphaZero型探索の実行器は、工程の成果物を一括で受け取り、プロセスの終了を借りた機械の側で待ち、送信して照合したファイルの検査和を使い回す](receive-zero-outputs-in-batches-and-wait-for-process-ends-on-the-rented-machine.md)
+- 2026年11月29日 [NNUEの学習器は、学習と検証のバッチを常駐のワーカーで番号の剰余により分担して組み、番号順に受け取る](build-nnue-training-batches-with-resident-ordered-workers.md)
+- 2026年11月29日 [Simpleの学習では、更新しても値の変わらない第1層の行のAdamWと、書かなかった行の勾配の消去を省く](skip-unchanged-simple-first-layer-rows-in-adamw-and-gradient-clearing.md)
+- 2026年11月29日 [LayerStackのAdamWは、ホストで丸めた単精度の定数を使い、要素ごとに単精度で計算する](compute-the-layerstack-adamw-in-single-precision.md)
+- 2026年11月29日 [Simpleの第1層の勾配の集約は、出現を4等分した範囲の中を単精度で足し、範囲どうしを倍精度でまとめる](sum-simple-sparse-gradient-ranges-in-single-precision.md)

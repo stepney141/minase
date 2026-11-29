@@ -264,7 +264,8 @@ impl BatchSlot {
         &self.first_layer_inverse
     }
 
-    fn build(dataset: &Dataset, feature_set: FeatureSet, indices: &[u64]) -> Result<Self> {
+    /// データセットの指定の通し番号を、その順で1バッチに組む。
+    pub fn build(dataset: &Dataset, feature_set: FeatureSet, indices: &[u64]) -> Result<Self> {
         Self::assemble(
             feature_set,
             indices,
@@ -421,47 +422,6 @@ impl BatchSlot {
             first_layer_inverse,
         })
     }
-}
-
-/// バッチごとにCPUワーカーを起動し、完了順にかかわらず指定順の面を返す。
-///
-/// 各要素はエポックの順列などから切り出した通し番号の範囲。呼び手は同時に必要な
-/// 面の数だけ渡す。ワーカーが復号、特徴抽出、計数ソートをすべて担当する。
-/// 全ワーカーは成功・失敗のどちらでもこの関数を抜ける前に回収する。
-pub fn build_batches(
-    dataset: &Dataset,
-    feature_set: FeatureSet,
-    batches: &[&[u64]],
-) -> Result<Vec<BatchSlot>> {
-    std::thread::scope(|scope| {
-        let mut handles = Vec::with_capacity(batches.len());
-        let mut spawn_error = None;
-        for &indices in batches {
-            match std::thread::Builder::new().spawn_scoped(scope, move || {
-                BatchSlot::build(dataset, feature_set, indices)
-            }) {
-                Ok(handle) => handles.push(handle),
-                Err(error) => {
-                    spawn_error = Some(Error::Io(error));
-                    break;
-                }
-            }
-        }
-        // collect::<Result<_>>()で途中終了せず、パニックしたワーカーもすべてjoinする。
-        let results: Vec<_> = handles
-            .into_iter()
-            .map(|handle| {
-                handle
-                    .join()
-                    .map_err(|_| Error::WorkerPanicked)
-                    .and_then(|result| result)
-            })
-            .collect();
-        if let Some(error) = spawn_error {
-            return Err(error);
-        }
-        results.into_iter().collect()
-    })
 }
 
 #[cfg(test)]

@@ -300,18 +300,19 @@ fn adam_matches_two_hand_calculated_updates_and_both_groups() {
     let mut opt = AdamW::new(config).unwrap();
     let mut w = Parameters::zeros();
     let mut g = Parameters::zeros();
-    for p in Parameter::ALL {
-        w[p][0] = 0.5;
-        g[p][0] = 0.25;
-    }
-    let mut expected = [0.5_f32; 11];
+    let mut expected = [0.0_f32; Parameter::ALL.len()];
     let mut em = 0.0_f32;
     let mut ev = 0.0_f32;
-    for (step, grad) in [(1, 0.25_f32), (2, -0.125)] {
+    // 1 − β^t for the first two steps, rounded once to f32.
+    let updates = [
+        (1, 0.25_f32, 0.1_f32, 0.001_f32),
+        (2, -0.125, 0.19, 0.001999),
+    ];
+    for (step, grad, c1, c2) in updates {
         for p in Parameter::ALL {
             g[p][0] = grad;
         }
-        // β1=.9、β2=.999の定義式。f32モーメントをf64で補正する。
+        // A zero initial weight exposes rounding in the first update itself.
         em += (grad - em) * 0.1;
         ev = 0.999 * ev + 0.001 * (grad * grad);
         for p in Parameter::ALL {
@@ -322,9 +323,7 @@ fn adam_matches_two_hand_calculated_updates_and_both_groups() {
             };
             let lr = group.lr * 0.5;
             expected[p as usize] *= (1.0 - lr * group.weight_decay) as f32;
-            expected[p as usize] -= (lr * (f64::from(em) / (1.0 - 0.9_f64.powi(step)))
-                / ((f64::from(ev) / (1.0 - 0.999_f64.powi(step))).sqrt() + 1e-8))
-                as f32;
+            expected[p as usize] -= (lr as f32 * (em / c1)) / ((ev / c2).sqrt() + 1e-8);
         }
         opt.update(&mut w, &g, 0.5).unwrap();
         for p in Parameter::ALL {
@@ -332,7 +331,7 @@ fn adam_matches_two_hand_calculated_updates_and_both_groups() {
             assert_eq!(opt.m[p][0].to_bits(), em.to_bits());
             assert_eq!(opt.v[p][0].to_bits(), ev.to_bits());
         }
-        assert_eq!(opt.step, step as u64);
+        assert_eq!(opt.step, step);
     }
     for p in Parameter::ALL {
         assert!(w[p][p.active_len()..].iter().all(|v| v.to_bits() == 0));
@@ -378,7 +377,16 @@ fn adam_clips_only_the_required_arrays_and_rejects_bad_inputs_atomically() {
     }
     let original = w.clone();
     let state = opt.clone();
-    for multiplier in [-1.0, 0.0, f64::NAN, f64::INFINITY] {
+    let bad_multipliers = [
+        -1.0,
+        0.0,
+        f64::NAN,
+        f64::INFINITY,
+        f64::from_bits(1),
+        1e-44,
+        1e42,
+    ];
+    for multiplier in bad_multipliers {
         assert!(opt.update(&mut w, &g, multiplier).is_err());
         assert_eq!(w, original);
         assert_eq!(opt, state);
@@ -392,6 +400,22 @@ fn adam_clips_only_the_required_arrays_and_rejects_bad_inputs_atomically() {
     assert!(opt.update(&mut w, &g, 1.0).is_err());
     assert_eq!(w, original);
     assert_eq!(opt, state);
+}
+
+#[test]
+fn adam_step_constants_reject_invalid_bias_correction_and_decay() {
+    use super::optimizer::Coefficients;
+
+    let mut config = OptimizerConfig::default();
+    assert!(Coefficients::for_step(0, config, 1.0).is_err());
+
+    config.ft.lr = f64::from(f32::from_bits(1));
+    let [ft, _] = Coefficients::for_step(1, config, 1.0).unwrap();
+    assert_eq!(ft.lr.to_bits(), 1);
+
+    config.ft.lr = 1.0;
+    config.ft.weight_decay = f64::MAX;
+    assert!(Coefficients::for_step(1, config, 1.0).is_err());
 }
 
 #[test]

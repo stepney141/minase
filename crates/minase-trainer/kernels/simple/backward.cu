@@ -29,9 +29,8 @@ extern "C" __global__ void simple_backward(
     }
     if (t < 32 && (!isfinite(dy[t]) || !isfinite(du[t]))) atomicOr(nonfinite, 1u);
 }
-// Each warp reads adjacent components of one position. Four contiguous
-// position ranges are accumulated in f64, then combined by the tree (2, 1).
-// Every lane reaches both barriers, including padded columns.
+// Combine four warp partials for adjacent columns in f64 by the tree (2, 1).
+// Every lane reaches the barriers, including padded columns.
 __device__ double column_sum(double value, double* scratch) {
     unsigned t = threadIdx.x, warp = t / 32;
     scratch[t] = value;
@@ -92,12 +91,26 @@ extern "C" __global__ void simple_head_reduce(
         gradients[l.ftb + column] = value;
     }
 }
+// One warp per previous segment; only the entries that owned a row clear it.
+extern "C" __global__ void simple_clear_ft_gradients(
+    const unsigned* written_rows, float* gradients, unsigned H, unsigned segments) {
+    unsigned segment = (blockIdx.x * blockDim.x + threadIdx.x) / 32;
+    if (segment >= segments) return;
+    unsigned row = written_rows[segment];
+    if (row == ~0u) return;
+    for (unsigned j = threadIdx.x % 32; j < H; j += 32)
+        gradients[row * H + j] = 0.0f;
+}
+
 // Launch over existing segments, not all real rows. Only the first segment
 // owns the row; the other segments return uniformly before any barrier.
-// Empty rows retain the zero written by the host's stream-ordered memset.
+// Absent rows remain +0.0 after clearing the previous batch's writes.
+// Each warp sums its contiguous ceil(n/4)-sized occurrence range in index
+// order in f32; column_sum combines the four partials in f64.
 extern "C" __global__ void simple_sparse_reduce(
     const unsigned* starts, const unsigned* offsets, const unsigned* entries,
     const unsigned* features, const float* backward, float* gradients,
+    unsigned* written_rows, bool* update_marks, unsigned* update_rows, unsigned* update_count,
     unsigned H, unsigned columns,
     unsigned* nonfinite) {
     unsigned segment = blockIdx.x;
@@ -107,22 +120,30 @@ extern "C" __global__ void simple_sparse_reduce(
     unsigned first = entries[offsets[segment]];
     unsigned b = first >> 10, v = (first >> 9) & 1, c = (first >> 1) & 255;
     unsigned row = features[(unsigned long long)(2 * b + v) * columns + c];
-    if (segment != starts[row]) return;
+    bool owns_row = segment == starts[row];
+    if (!threadIdx.x) {
+        written_rows[segment] = owns_row ? row : ~0u;
+        if (owns_row && !update_marks[row]) {
+            update_marks[row] = true;
+            update_rows[atomicAdd(update_count, 1u)] = row;
+        }
+    }
+    if (!owns_row) return;
     unsigned lane = threadIdx.x % 32, warp = threadIdx.x / 32;
     unsigned begin = offsets[starts[row]], end = offsets[starts[row + 1]];
     unsigned chunk = (end - begin + 3) / 4;
     for (unsigned tile = 0; tile < H; tile += 32) {
         unsigned j = tile + lane;
-        double sum = 0;
+        float sum = 0.0f;
         if (j < H) {
             for (unsigned e = begin + warp * chunk; e < min(begin + (warp + 1) * chunk, end); ++e) {
                 unsigned word = entries[e], b = word >> 10, v = (word >> 9) & 1;
-                sum += (double)backward[(unsigned long long)b * (2 * H + 65) + v * H + j];
+                sum += backward[(unsigned long long)b * (2 * H + 65) + v * H + j];
             }
         }
-        sum = column_sum(sum, scratch);
+        double total = column_sum((double)sum, scratch);
         if (!warp && j < H) {
-            float value = (float)sum;
+            float value = (float)total;
             if (!isfinite(value)) atomicOr(nonfinite, 1u);
             gradients[row * H + j] = value;
         }
@@ -130,13 +151,27 @@ extern "C" __global__ void simple_sparse_reduce(
         __syncthreads();
     }
 }
-// A virtual row receives the gradients of every king bucket, in bucket order.
+// Sum written gradients in ascending king-bucket order in f64. An empty
+// segment range marks an unwritten real row, whose +0.0 can be omitted.
 extern "C" __global__ void simple_virtual_reduce(
-    float* gradients, unsigned H, unsigned R, unsigned K, unsigned* nonfinite) {
-    unsigned row = blockIdx.x;
-    for (unsigned j = threadIdx.x; j < H; j += 128) {
+    const unsigned* starts, float* gradients,
+    unsigned H, unsigned R, unsigned K, unsigned* nonfinite) {
+    unsigned row = blockIdx.x, t = threadIdx.x;
+    unsigned r = row + t * K;
+    // One lane per king bucket; all 72 buckets fit in the four masks.
+    __shared__ unsigned bucket_masks[4];
+    unsigned mask = __ballot_sync(~0u, r < R && starts[r] != starts[r + 1]);
+    if (t % 32 == 0) bucket_masks[t / 32] = mask;
+    __syncthreads();
+    for (unsigned j = t; j < H; j += 128) {
         double sum = 0;
-        for (unsigned r = row; r < R; r += K) sum += (double)gradients[r * H + j];
+        #pragma unroll
+        for (unsigned group = 0; group < 4; ++group) {
+            for (unsigned bits = bucket_masks[group]; bits; bits &= bits - 1) {
+                unsigned real = row + (32 * group + __ffs(bits) - 1) * K;
+                sum += (double)gradients[real * H + j];
+            }
+        }
         float value = (float)sum;
         if (!isfinite(value)) atomicOr(nonfinite, 1u);
         gradients[R * H + row * H + j] = value;

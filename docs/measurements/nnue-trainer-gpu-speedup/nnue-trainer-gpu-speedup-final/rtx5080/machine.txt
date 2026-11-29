@@ -1,0 +1,12 @@
+2026-11-29T01:31:14+00:00
+24
+name, driver_version, memory.total [MiB]
+NVIDIA GeForce RTX 5080, 595.99.02, 16303 MiB
+Model name:                              Intel(R) Core(TM) Ultra 9 285K
+               total        used        free      shared  buff/cache   available
+Mem:              31           2           6           0          22          29
+Swap:              7           0           7
+warning: remote HEAD refers to nonexistent ref, unable to checkout
+warning: profiles for the non root package will be ignored, specify profiles at the workspace root:
+package:   /workspace/job/src-767e729f/crates/minase/Cargo.toml
+workspace: /workspace/job/src-767e729f/Cargo.toml

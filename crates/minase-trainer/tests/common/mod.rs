@@ -8,7 +8,7 @@ use minase_core::{Color, PieceCode, PieceKind, Position, PositionBuilder, Square
 use minase_trainer::data::{Outcome, Sample};
 use minase_trainer::{
     data::Dataset,
-    nnue::data::{BatchSlot, FeatureSet, build_batches},
+    nnue::data::{BatchSlot, FeatureSet},
 };
 use std::{
     fs,
@@ -62,9 +62,7 @@ impl Fixture {
         }
     }
     pub fn batch(&self, set: FeatureSet, indices: &[u64]) -> BatchSlot {
-        build_batches(&self.dataset, set, &[indices])
-            .unwrap()
-            .remove(0)
+        BatchSlot::build(&self.dataset, set, indices).unwrap()
     }
 }
 impl Drop for Fixture {

@@ -1,0 +1,22 @@
+{
+  "batch": 16384,
+  "compute_ms": 12.02281855583191,
+  "device": "NVIDIA GeForce RTX 3060 Ti",
+  "device_array_bytes": 293546012,
+  "elapsed_seconds": 1.217680952,
+  "gpu_memory_total_bytes": 8240300032,
+  "gpu_memory_used_bytes": 1510998016,
+  "input_transfer_bytes": 38492408,
+  "input_transfer_ms": 1.5778700828552246,
+  "loss": 0.003321008530525853,
+  "profile": {
+    "backward_ms": 6.2351564598083495,
+    "cpu_backward_includes_forward": false,
+    "forward_ms": 4.946681613922119,
+    "optimizer_ms": 0.8409804821014404
+  },
+  "steps": 50,
+  "supply_seconds": 0.402834032,
+  "threads": 16,
+  "worker_positions_per_second": 2033591.8391323998
+}

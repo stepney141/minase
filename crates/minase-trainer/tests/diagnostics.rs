@@ -1187,10 +1187,9 @@ fn simple_files(f: &Fixture) {
     parameters[s::Parameter::L2Biases].fill(0.25);
     let scale = s::Scale::new(1016.0).unwrap();
     fs::write(f.path("net.bin"), s::export(&parameters, scale).unwrap()).unwrap();
-    s::Checkpoint {
+    s::Checkpoint::new(
         parameters,
-        optimizer: s::AdamW::new(s::OptimizerConfig::default(), 16).unwrap(),
-        settings: s::Settings {
+        s::Settings {
             width: 16,
             scale,
             rules: Rules::JCSA,
@@ -1198,8 +1197,9 @@ fn simple_files(f: &Fixture) {
             seed: 7,
             optimizer: s::OptimizerConfig::default(),
         },
-        progress: progress(),
-    }
+        progress(),
+    )
+    .unwrap()
     .write(f.path("best.npz"))
     .unwrap();
 }
