@@ -1,0 +1,36 @@
+{
+  "minase": "/home/stepney141/board-games/minase/target/release/minase",
+  "net": "/mnt/synology_nas/minase/alphazero/cycles-rl2-az/cycle-0100/train/model.onnx",
+  "warmup": 3,
+  "repeats": 30,
+  "results": [
+    {
+      "batch": 16,
+      "call_ms_median": 2.244527777777778,
+      "positions_per_second": 7128.4482011806485,
+      "call_ms_p10": 2.235438888888889,
+      "call_ms_p90": 2.2922555555555553
+    },
+    {
+      "batch": 96,
+      "call_ms_median": 12.544833333333333,
+      "positions_per_second": 7652.552843800237,
+      "call_ms_p10": 12.221366666666666,
+      "call_ms_p90": 12.798933333333334
+    },
+    {
+      "batch": 144,
+      "call_ms_median": 18.594749999999998,
+      "positions_per_second": 7744.121324567419,
+      "call_ms_p10": 18.5132,
+      "call_ms_p90": 18.986750000000004
+    },
+    {
+      "batch": 288,
+      "call_ms_median": 37.338499999999996,
+      "positions_per_second": 7713.218259972951,
+      "call_ms_p10": 36.544799999999995,
+      "call_ms_p90": 37.7174
+    }
+  ]
+}
