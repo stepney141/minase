@@ -121,6 +121,7 @@ Colab機ではCU残高がcycle-cu以上であることも条件とし、vast.ai�
 開始条件を満たさなければ正常終了し、機械を止める操作は行わない。
 セッションの区間にはmachine_kindを記録する。
 colabの区間はsessionと残高の欄を持ち、vastの区間はvast_instanceを持ち、sessionと残高の欄を持たない。
+受信、監視、および送信の方式の理由はdocs/adr/receive-zero-outputs-in-batches-and-wait-for-process-ends-on-the-rented-machine.mdにある。
 """
 
 import argparse
