@@ -46,7 +46,7 @@ import time
 
 
 SCRIPT_DIR = Path(__file__).resolve().parent
-COMMON_PATH = SCRIPT_DIR.parents[3] / "scripts/vast/common.py"
+COMMON_PATH = SCRIPT_DIR.parents[3] / "scripts/vast/common/common.py"
 spec = importlib.util.spec_from_file_location("launch_vast_common", COMMON_PATH)
 if spec is None or spec.loader is None:
     raise RuntimeError(f"vast.aiの操作モジュールを読めません: {COMMON_PATH}")
@@ -146,7 +146,7 @@ def arguments(argv):
     cycles_parser.add_argument("--base-cycles-dir", type=Path, required=True)
     cycles_parser.add_argument("--first-cycle", type=int, required=True)
     cycles_parser.add_argument("--branch-from", type=int, required=True)
-    for name in ("generation-commit", "trainer-commit"):
+    for name in ("generation-commit", "trainer-commit", "nn-cp-per-logit"):
         cycles_parser.add_argument(f"--{name}", required=True)
     cycles, _ = cycles_parser.parse_known_args(options.runner_args)
     for name in ("generation_commit", "trainer_commit"):
@@ -162,6 +162,7 @@ def arguments(argv):
     if not 0 <= cycles.branch_from < cycles.first_cycle:
         parser.error("--branch-fromには0以上かつ--first-cycle未満の値が必要です")
     options.cycles_dir = directory
+    options.nn_cp_per_logit = cycles.nn_cp_per_logit
     options.first_cycle = cycles.first_cycle
     # runner.pyのOptions.cycle_pathとRunner.runのnetworkの規則に合わせる。
     # 外部コマンドを呼ぶ前に入力ファイルを検査するため、ここでパスを求める。
@@ -435,7 +436,8 @@ def network_check(remote, options, journal, deadline, check_deadline):
                        "python3", "-I",
                        "docs/measurements/alphazero-rl-2/alphazero-rl-2-routine-scripts/check_outputs.py",
                        "--net", "/workspace/az/" + fields["network"],
-                       "--reference", "/workspace/az/" + fields["reference"], "--out", absolute_out]))
+                       "--reference", "/workspace/az/" + fields["reference"], "--out", absolute_out,
+                       "--nn-cp-per-logit", options.nn_cp_per_logit]))
         # 終了印はOUTの外に置き、check_outputs.pyが要求する空の出力先を保つ。
         script = (f"( {command} ); code=$?; "
                   f"printf '%s\\n' \"$code\" > {shlex.quote(marker + '.tmp')} && "

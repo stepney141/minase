@@ -1,0 +1,83 @@
+{
+  "baseline": {
+    "runs": [
+      {
+        "round": 1,
+        "seconds": 14.392429084967489,
+        "network_sha256": "8c2e544a19c8d51a2f6890120582160a73342501a3b0f452f2a6e9cb132f656e",
+        "data_order_sha256": "623c6f5971604b7469c960f593d0236cbc67ec8cffe15395ed4f28a8cefe2d0d"
+      },
+      {
+        "round": 2,
+        "seconds": 14.409646424211328,
+        "network_sha256": "8c2e544a19c8d51a2f6890120582160a73342501a3b0f452f2a6e9cb132f656e",
+        "data_order_sha256": "623c6f5971604b7469c960f593d0236cbc67ec8cffe15395ed4f28a8cefe2d0d"
+      },
+      {
+        "round": 3,
+        "seconds": 14.421751954220376,
+        "network_sha256": "8c2e544a19c8d51a2f6890120582160a73342501a3b0f452f2a6e9cb132f656e",
+        "data_order_sha256": "623c6f5971604b7469c960f593d0236cbc67ec8cffe15395ed4f28a8cefe2d0d"
+      }
+    ],
+    "median_seconds": 14.409646424211328,
+    "reduction": 0.0,
+    "adoptable": false,
+    "same_network": true,
+    "same_data_order": true
+  },
+  "gpu-control": {
+    "runs": [
+      {
+        "round": 1,
+        "seconds": 14.095045312796016,
+        "network_sha256": "8c2e544a19c8d51a2f6890120582160a73342501a3b0f452f2a6e9cb132f656e",
+        "data_order_sha256": "623c6f5971604b7469c960f593d0236cbc67ec8cffe15395ed4f28a8cefe2d0d"
+      },
+      {
+        "round": 2,
+        "seconds": 14.176545481151479,
+        "network_sha256": "8c2e544a19c8d51a2f6890120582160a73342501a3b0f452f2a6e9cb132f656e",
+        "data_order_sha256": "623c6f5971604b7469c960f593d0236cbc67ec8cffe15395ed4f28a8cefe2d0d"
+      },
+      {
+        "round": 3,
+        "seconds": 14.166346306790523,
+        "network_sha256": "8c2e544a19c8d51a2f6890120582160a73342501a3b0f452f2a6e9cb132f656e",
+        "data_order_sha256": "623c6f5971604b7469c960f593d0236cbc67ec8cffe15395ed4f28a8cefe2d0d"
+      }
+    ],
+    "median_seconds": 14.166346306790523,
+    "reduction": 0.016884530699657434,
+    "adoptable": false,
+    "same_network": true,
+    "same_data_order": true
+  },
+  "prefetch": {
+    "runs": [
+      {
+        "round": 1,
+        "seconds": 14.135011245081397,
+        "network_sha256": "8c2e544a19c8d51a2f6890120582160a73342501a3b0f452f2a6e9cb132f656e",
+        "data_order_sha256": "623c6f5971604b7469c960f593d0236cbc67ec8cffe15395ed4f28a8cefe2d0d"
+      },
+      {
+        "round": 2,
+        "seconds": 14.210224756599132,
+        "network_sha256": "8c2e544a19c8d51a2f6890120582160a73342501a3b0f452f2a6e9cb132f656e",
+        "data_order_sha256": "623c6f5971604b7469c960f593d0236cbc67ec8cffe15395ed4f28a8cefe2d0d"
+      },
+      {
+        "round": 3,
+        "seconds": 14.171440888632715,
+        "network_sha256": "8c2e544a19c8d51a2f6890120582160a73342501a3b0f452f2a6e9cb132f656e",
+        "data_order_sha256": "623c6f5971604b7469c960f593d0236cbc67ec8cffe15395ed4f28a8cefe2d0d"
+      }
+    ],
+    "median_seconds": 14.171440888632715,
+    "reduction": 0.01653097713614793,
+    "adoptable": false,
+    "same_network": true,
+    "same_data_order": true
+  }
+}

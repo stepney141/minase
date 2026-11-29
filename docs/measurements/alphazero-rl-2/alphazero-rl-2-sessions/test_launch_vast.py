@@ -135,7 +135,8 @@ class LaunchTests(unittest.TestCase):
         self.runner_args = ["--cycles-dir", "experiments/run-a", "--first-cycle", "8", "--last-cycle", "10",
                             "--cycle-minutes", "80", "--threads-per-gpu", "4", "--precision", "bf16",
                             "--generation-commit", self.commit, "--trainer-commit", self.commit]
-        self.runner_args.extend(["--base-cycles-dir", "cycles-base", "--branch-from", "0"])
+        self.runner_args.extend(["--base-cycles-dir", "cycles-base", "--branch-from", "0",
+                                 "--nn-cp-per-logit", "1072.6529541015625"])
         self.network = "experiments/run-a/cycle-0007/train/model.onnx"
         self.reference = "experiments/run-a/cycle-0007/check/pytorch.json"
         self.out = "experiments/run-a/cycle-0008/pre-generation-check-731"
@@ -1102,7 +1103,7 @@ class LocalCheckTests(unittest.TestCase):
         self.options = SimpleNamespace(
             root=self.root, cycles_dir=Path("cycles-rl2-az"), first_cycle=1,
             network=Path("cycles-rl2-az/cycle-0000/model.onnx"),
-            reference=Path("cycles-rl2-az/cycle-0000/check/pytorch.json"))
+            reference=Path("cycles-rl2-az/cycle-0000/check/pytorch.json"), nn_cp_per_logit="1072.6529541015625")
         for relative in (self.options.network, self.options.reference):
             path = self.root / relative
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -1135,7 +1136,9 @@ class LocalCheckTests(unittest.TestCase):
 p = argparse.ArgumentParser()
 for name in ('net', 'reference', 'out'):
     p.add_argument('--' + name, type=pathlib.Path, required=True)
+p.add_argument('--nn-cp-per-logit', required=True)
 a = p.parse_args()
+assert a.nn_cp_per_logit == '1072.6529541015625'
 assert a.net.read_bytes() == a.reference.read_bytes() == b'input bytes'
 assert os.environ['CHECK_ENV_LOADED'] == 'yes'
 assert os.environ['XDG_CACHE_HOME'].endswith('/workspace/cache')

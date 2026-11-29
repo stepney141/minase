@@ -1,0 +1,13 @@
+diff --git a/crates/minase/src/diagnostics/nn_eval.rs b/crates/minase/src/diagnostics/nn_eval.rs
+index 1bd8170c..23d2e91d 100644
+--- a/crates/minase/src/diagnostics/nn_eval.rs
++++ b/crates/minase/src/diagnostics/nn_eval.rs
+@@ -97,7 +97,7 @@ pub fn run(
+     };
+     let network_sha256 = checksum.iter().map(|byte| format!("{byte:02x}")).collect();
+     let backend = backend.to_owned();
+-    let positions = fixture_positions();
++    let positions: Vec<_> = fixture_positions().into_iter().flat_map(|p| [p.clone(), p]).collect();
+     let generator = MoveGenerator::new(Rules::JCSA.moves);
+     let moves: Vec<Vec<_>> = positions
+         .iter()
