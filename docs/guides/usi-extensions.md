@@ -84,7 +84,7 @@ minaseは規則セットの既定値を持たないので、GUIや対局用の�
 
 αβ探索で起動したminaseは、`isready`でオプション`EvalFile`のファイルから評価関数NNUEのネットを読み込み、形式を検証する。
 ネットのファイルは将棋のNNUEの学習器tataraの形式であり、minaseはファイルの構造記述から、A型の入力のLayerStackか、HalfKP_vmの入力のSimpleかを選ぶ（[形式のADR](../adr/represent-nnue-feature-sets-and-structures-as-enums-and-select-the-structure-from-the-tatara-file.md)）。
-minaseはネットを実行ファイルに埋め込まず、既定のネットも持たない（[ADR](../adr/search-with-an-evalfile-nnue-whose-structure-is-chosen-on-load.md)）。
+minaseはネットを実行ファイルに埋め込まず、既定のネットも持たない（[ADR](../adr/search-with-an-evalfile-nnue-and-allow-the-embedded-pst-and-fm-only-in-the-browser-session.md)）。
 `EvalFile`が未設定なら`info string error: required option EvalFile is not set`を出し、`readyok`を返さずに終了コード1で終わる。
 ファイルを読めない場合は`info string error: failed to read NNUE network file '<パス>': <原因>`、形式の検証に通らない場合は`info string error: invalid NNUE network file '<パス>': <原因>`を出して、同じく終了する。
 読み込みや検証に失敗したときに、前に読み込んだネットや別のネットへは切り替えない。

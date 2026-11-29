@@ -1,0 +1,21 @@
+{
+  "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36",
+  "pass": true,
+  "plies": 9998,
+  "rules": "L0,P0,R1,E0",
+  "samplesMs": [
+    54.5,
+    43.69999998807907,
+    43.5,
+    42.70000001788139,
+    42.29999998211861,
+    41.900000005960464,
+    41.69999998807907,
+    41.60000002384186,
+    41.69999998807907,
+    42.599999994039536
+  ],
+  "maxMs": 54.5,
+  "limitMs": 200,
+  "withinLimit": true
+}

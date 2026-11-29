@@ -16,7 +16,7 @@
 このネットは、コードで組み立てるA型のLayerStack（`eval::nnue::network::test_util::fixed_layer_stack()`）であり、駒割のPSQTに決まった後段を足したものである。
 期待値は評価値から計算で導くか、評価値に依存しない形にし、学習で変わる重みに結びつけない。
 ネットのファイルの読み込みと識別子を確かめるテストも、本番のネットではなく、固定ネットを書き出したファイル`nets/test-layer-stack.bin`で書く。
-本番のネットは実行ファイルに埋め込まず、リポジトリにも置かないので（[ADR](../adr/search-with-an-evalfile-nnue-whose-structure-is-chosen-on-load.md)）、テストからは読めない。
+本番のネットは実行ファイルに埋め込まず、リポジトリにも置かないので（[ADR](../adr/search-with-an-evalfile-nnue-and-allow-the-embedded-pst-and-fm-only-in-the-browser-session.md)）、テストからは読めない。
 
 ## 出典
 

@@ -1,0 +1,367 @@
+{
+  "options": {
+    "browser": "firefox",
+    "mode": "background",
+    "time": "clock",
+    "mainSeconds": 10,
+    "byoyomiSeconds": 0,
+    "evaluation": "nnue",
+    "seat": "black",
+    "rules": "lishogi",
+    "movetimeMs": 25,
+    "multipv": 1,
+    "games": 1,
+    "seed": 1,
+    "limitSeconds": 300,
+    "ponder": false
+  },
+  "userAgent": "Mozilla/5.0 (X11; Linux x86_64; rv:161.0) Gecko/20100101 Firefox/161.0",
+  "pass": true,
+  "hiddenMs": 10277,
+  "before": {
+    "heading": "対局中",
+    "result": "",
+    "reason": "",
+    "plies": 1,
+    "statusErrors": [],
+    "clocks": {
+      "black": "00:10 / 秒読み 0",
+      "white": "00:10 / 秒読み 0"
+    }
+  },
+  "whileHidden": {
+    "heading": "対局終了",
+    "result": "先手勝ち",
+    "reason": "後手の時間切れ",
+    "plies": 1,
+    "statusErrors": [],
+    "clocks": {
+      "black": "00:10 / 秒読み 0",
+      "white": "00:00 / 秒読み 0"
+    }
+  },
+  "after": {
+    "heading": "対局終了",
+    "result": "先手勝ち",
+    "reason": "後手の時間切れ",
+    "plies": 1,
+    "statusErrors": [],
+    "clocks": {
+      "black": "00:10 / 秒読み 0",
+      "white": "00:00 / 秒読み 0"
+    }
+  },
+  "lateBestmoves": [],
+  "humanSeat": "white",
+  "ponder": true,
+  "ponderEnd": "discarded-by-engine",
+  "errors": {
+    "status": [],
+    "controller": [],
+    "usi": [],
+    "page": []
+  },
+  "failure": null,
+  "trace": [
+    {
+      "atMs": 1104,
+      "line": "→ setoption name USI_Variant value chushogi"
+    },
+    {
+      "atMs": 1104,
+      "line": "→ setoption name RuleSet value L1,L2,P0,P3,R1,E1,E3"
+    },
+    {
+      "atMs": 1104,
+      "line": "→ setoption name USI_Hash value 16"
+    },
+    {
+      "atMs": 1104,
+      "line": "→ setoption name MultiPV value 1"
+    },
+    {
+      "atMs": 1104,
+      "line": "→ isready"
+    },
+    {
+      "atMs": 1121,
+      "line": "← info string network_sha256 415020879b9086772acb168397dfa406a1432350c151f87b635b3f271153d1a9"
+    },
+    {
+      "atMs": 1125,
+      "line": "← readyok"
+    },
+    {
+      "atMs": 1125,
+      "line": "→ usinewgame"
+    },
+    {
+      "atMs": 1125,
+      "line": "→ position startpos"
+    },
+    {
+      "atMs": 1125,
+      "line": "→ state"
+    },
+    {
+      "atMs": 1141,
+      "line": "← state rules L1,L2,P0,P3,R1,E1,E3 board lfcsgekgscfl/a1b1txot1b1a/mvrhdqndhrvm/pppppppppppp/3i4i3/12/12/3I4I3/PPPPPPPPPPPP/MVRHDNQDHRVM/A1B1TOXT1B1A/LFCSGKEGSCFL b status ongoing"
+    },
+    {
+      "atMs": 1141,
+      "line": "→ position startpos"
+    },
+    {
+      "atMs": 1141,
+      "line": "→ state"
+    },
+    {
+      "atMs": 1143,
+      "line": "← state rules L1,L2,P0,P3,R1,E1,E3 board lfcsgekgscfl/a1b1txot1b1a/mvrhdqndhrvm/pppppppppppp/3i4i3/12/12/3I4I3/PPPPPPPPPPPP/MVRHDNQDHRVM/A1B1TOXT1B1A/LFCSGKEGSCFL b status ongoing"
+    },
+    {
+      "atMs": 1144,
+      "line": "→ moves"
+    },
+    {
+      "atMs": 1146,
+      "line": "← moves 12i12h 11i11h 10i10h 8i8h 7i7h 6i6h 5i5h 3i3h 2i2h 1i1h 9h9g 4h4g 11j11k 2j2k 9j9k 4j4k 8j9k 5j4k 11l11k 2l2k 8k9k 5k4k 10l11k 10l9k 3l4k 3l2k 9l9k 4l4k 8l9k 5l4k 7k9k 7j9k 7j8h 7j7h 7j6h 7j5h"
+    },
+    {
+      "atMs": 1146,
+      "line": "→ go btime 10000 wtime 10000 byoyomi 0"
+    },
+    {
+      "atMs": 1149,
+      "line": "← info depth 1 score cp 15 nodes 36 nps 36000 time 1 pv 7j6h"
+    },
+    {
+      "atMs": 1149,
+      "line": "← info depth 2 score cp 33 nodes 110 nps 55000 time 2 pv 7j6h 6c7e"
+    },
+    {
+      "atMs": 1149,
+      "line": "← info depth 3 score cp 17 nodes 404 nps 101000 time 4 pv 3i3h 6c7e"
+    },
+    {
+      "atMs": 1150,
+      "line": "← info depth 4 score cp 16 nodes 803 nps 160600 time 5 pv 7j7h 6c6e"
+    },
+    {
+      "atMs": 1152,
+      "line": "← info depth 5 score cp 15 nodes 1167 nps 166714 time 7 pv 7j7h 6c7e 5i5h 8d8e"
+    },
+    {
+      "atMs": 1155,
+      "line": "← info depth 6 score cp 2 nodes 1702 nps 189111 time 9 pv 7j7h 6c7e 8i8h 5d5e 5i5h"
+    },
+    {
+      "atMs": 1157,
+      "line": "← info depth 7 score cp 4 nodes 2301 nps 191750 time 12 pv 7j7h 6c7e 8i8h 5d5e 7h6g 8d8e"
+    },
+    {
+      "atMs": 1163,
+      "line": "← info depth 8 score cp 0 nodes 3505 nps 194722 time 18 pv 5i5h 5d5e 7j6h 6c7e 6h7g 8d8e 8i8h"
+    },
+    {
+      "atMs": 1172,
+      "line": "← info depth 9 score cp 14 nodes 5171 nps 191518 time 27 pv 5i5h 5d5e 7j6h 6c7e 6h7g 8d8e 8i8h 3d3e"
+    },
+    {
+      "atMs": 1186,
+      "line": "← info depth 10 score cp 36 nodes 8141 nps 198560 time 41 pv 7j6h 5d5e 6h6g 8d8e 5i5h"
+    },
+    {
+      "atMs": 1208,
+      "line": "← info depth 11 score cp 20 nodes 12592 nps 199873 time 63 pv 7j6h 5d5e 8i8h 8d8e 5i5h 7c8d 6h6g"
+    },
+    {
+      "atMs": 1231,
+      "line": "← info depth 12 score cp 30 nodes 17707 nps 205895 time 86 pv 7j6h 5d5e 5i5h 8d8e 6h6g 7c8d 10i10h 6b7c 8i8h"
+    },
+    {
+      "atMs": 1268,
+      "line": "← info depth 13 score cp 29 nodes 27165 nps 220853 time 123 pv 7j6h 5d5e 5i5h 6c7e 6h7g 3d3e 8i8h 4c2e 6k8i"
+    },
+    {
+      "atMs": 1333,
+      "line": "← info depth 14 score cp 23 nodes 44035 nps 234228 time 188 pv 7j6h 5d5e 6h7g 8d8e 8i8h 7b5d 5i5h 6c8d 10i10h"
+    },
+    {
+      "atMs": 1333,
+      "line": "← info string stop soft"
+    },
+    {
+      "atMs": 1338,
+      "line": "← bestmove 7j6h ponder 5d5e"
+    },
+    {
+      "atMs": 1338,
+      "line": "→ position startpos moves 7j6h"
+    },
+    {
+      "atMs": 1338,
+      "line": "→ state"
+    },
+    {
+      "atMs": 1343,
+      "line": "← state rules L1,L2,P0,P3,R1,E1,E3 board lfcsgekgscfl/a1b1txot1b1a/mvrhdqndhrvm/pppppppppppp/3i4i3/12/12/3I2N1I3/PPPPPPPPPPPP/MVRHD1QDHRVM/A1B1TOXT1B1A/LFCSGKEGSCFL w status ongoing"
+    },
+    {
+      "atMs": 1343,
+      "line": "→ moves"
+    },
+    {
+      "atMs": 1343,
+      "line": "← moves 12d12e 11d11e 10d10e 8d8e 7d7e 6d6e 5d5e 3d3e 2d2e 1d1e 9e9f 4e4f 11c11b 2c2b 9c9b 4c4b 8c9b 5c4b 11a11b 2a2b 8b9b 5b4b 10a11b 10a9b 3a4b 3a2b 9a9b 4a4b 8a9b 5a4b 6b4b 6c8e 6c7e 6c6e 6c5e 6c4b"
+    },
+    {
+      "atMs": 1343,
+      "line": "→ position startpos moves 7j6h 5d5e"
+    },
+    {
+      "atMs": 1344,
+      "line": "→ state"
+    },
+    {
+      "atMs": 1344,
+      "line": "← state rules L1,L2,P0,P3,R1,E1,E3 board lfcsgekgscfl/a1b1txot1b1a/mvrhdqndhrvm/ppppppp1pppp/3i3pi3/12/12/3I2N1I3/PPPPPPPPPPPP/MVRHD1QDHRVM/A1B1TOXT1B1A/LFCSGKEGSCFL b status ongoing"
+    },
+    {
+      "atMs": 1344,
+      "line": "→ moves"
+    },
+    {
+      "atMs": 1347,
+      "line": "← moves 12i12h 11i11h 10i10h 8i8h 7i7h 5i5h 3i3h 2i2h 1i1h 9h9g 4h4g 11j11k 2j2k 9j9k 4j4k 8j9k 8j7j 5j4k 6j7j 11l11k 2l2k 8k9k 8k7j 5k4k 10l11k 10l9k 3l4k 3l2k 9l9k 4l4k 8l9k 5l4k 7k9k 6h7h 6h5h 6h7g 6h6g 6h5g 6h7j 6h8h 6h8g 6h4g 6h8f 6h7f 6h6f 6h5f 6h4f 6h7h6h"
+    },
+    {
+      "atMs": 1347,
+      "line": "→ go ponder btime 9810 wtime 10000 byoyomi 0"
+    },
+    {
+      "atMs": 1347,
+      "line": "← info depth 1 score cp 6 nodes 48 nps 48000 time 1 pv 6h8f"
+    },
+    {
+      "atMs": 1348,
+      "line": "← info depth 2 score cp 22 nodes 224 nps 224000 time 1 pv 6h7g 7b5d"
+    },
+    {
+      "atMs": 1351,
+      "line": "← info depth 3 score cp 20 nodes 357 nps 357000 time 1 pv 6h7g 8d8e 8i8h"
+    },
+    {
+      "atMs": 1352,
+      "line": "← info depth 4 score cp 19 nodes 598 nps 598000 time 1 pv 6h7g 6c5d 8i8h"
+    },
+    {
+      "atMs": 1352,
+      "line": "← info depth 5 score cp 22 nodes 801 nps 801000 time 1 pv 6h7g 8d8e 8i8h 7c8d"
+    },
+    {
+      "atMs": 1352,
+      "line": "← info depth 6 score cp 22 nodes 1416 nps 472000 time 3 pv 6h7g 8d8e 8i8h 10d10e"
+    },
+    {
+      "atMs": 1352,
+      "line": "← info depth 7 score cp 19 nodes 1955 nps 488750 time 4 pv 6h7g 8d8e 5i5h 7b5d 8i8h 6c8d"
+    },
+    {
+      "atMs": 1352,
+      "line": "← info depth 8 score cp 22 nodes 3223 nps 460428 time 7 pv 6h7g 10d10e 5i5h 3d3e 8i8h 4c2e 6k8i"
+    },
+    {
+      "atMs": 1354,
+      "line": "← info depth 9 score cp 19 nodes 4337 nps 433700 time 10 pv 6h7g 8d8e 5i5h 3d3e 8i8h 4c2e"
+    },
+    {
+      "atMs": 1359,
+      "line": "← info depth 10 score cp 21 nodes 6018 nps 429857 time 14 pv 6h7g 10d10e 5i5h 3d3e 8i8h 8d8e 6k8i 7b5d"
+    },
+    {
+      "atMs": 1370,
+      "line": "← info depth 11 score cp 21 nodes 9483 nps 395125 time 24 pv 6h7g 8d8e 5i5h 3d3e 8i8h 10d10e 6k8i"
+    },
+    {
+      "atMs": 1402,
+      "line": "← info depth 12 score cp 2 nodes 17700 nps 310526 time 57 pv 6h7g 8d8e 8i8h 7c8d 5i5h 7b7c 7g6g 8d7e 6k8i"
+    },
+    {
+      "atMs": 1467,
+      "line": "← info depth 13 score cp 2 nodes 33752 nps 276655 time 122 pv 5i5h"
+    },
+    {
+      "atMs": 1496,
+      "line": "← info depth 14 score cp 12 nodes 43511 nps 288152 time 151 pv 5i5h 4c7f 10i10h 6c6e 8i8h 6e6f 9j11h 7b5d 6k8i 8d8e 8i10g 6f7g6f 6h4g"
+    },
+    {
+      "atMs": 1570,
+      "line": "← info depth 15 score cp 5 nodes 68751 nps 305560 time 225 pv 5i5h 8d8e 8i8h 10d10e 10i10h 3d3e 3i3h 7c8d 9j11h 6b7c 6h6g"
+    },
+    {
+      "atMs": 1658,
+      "line": "← info depth 16 score cp 9 nodes 97961 nps 313977 time 312 pv 5i5h 8d8e 8i8h 7c8d 6k8i 8d7e 10i10h 6c8d 3i3h 8d7f"
+    },
+    {
+      "atMs": 1722,
+      "line": "← info depth 17 score cp 8 nodes 119896 nps 318026 time 377 pv 5i5h 8d8e 8i8h 7c8d 6k8i 8d6f 8i6g 6f8f 6g7g 8f1f 10i10h 7b5d 6h6g"
+    },
+    {
+      "atMs": 1895,
+      "line": "← info depth 18 score cp 12 nodes 177117 nps 321446 time 551 pv 5i5h 8d8e 8i8h 4c7f 6k8i 6c6e 10i10h 7b5d 8i10g 6e6f 9j11h 10d10e 10k7h 7f8f"
+    },
+    {
+      "atMs": 2060,
+      "line": "← info depth 19 score cp -3 nodes 233386 nps 326413 time 715 pv 5i5h 8d8e 8i8h 4c7f 6k8i 6c6e 10i10h 7b5d 9j11h 10d10e 3i3h 6e6f 8i10g 7f8f 6h4g"
+    },
+    {
+      "atMs": 2299,
+      "line": "← info depth 20 score cp 5 nodes 316174 nps 331419 time 954 pv 5i5h 8d8e 8i8h 4c7f 6k8i 6c6e 10i10h 6e6f 8i10g 10d10e 9j12g 7b5d 10g9g 7f8f"
+    },
+    {
+      "atMs": 2716,
+      "line": "← info depth 21 score cp 9 nodes 457751 nps 333881 time 1371 pv 8i8h 6c8e 9j6g 8e10g 6h8i 10g10f 10i10h 8d8e 5i5h 3d3e 8i7g 7b5d 8h8g 10d10e 4j6h 9c11e"
+    },
+    {
+      "atMs": 3241,
+      "line": "← info depth 22 score cp -1 nodes 624336 nps 329291 time 1896 pv 5i5h 8d8e 8i8h"
+    },
+    {
+      "atMs": 3614,
+      "line": "← info depth 23 score cp 4 nodes 749431 nps 330436 time 2268 pv 5i5h 8d8e 8i8h 4c7f 6k8i 6c6e 10i10h 6e6f 9j11h 10d10e 8i10g 7b5d 3i3h 7f6e 4j3i 5d7f 6j5i"
+    },
+    {
+      "atMs": 4144,
+      "line": "← info depth 24 score cp 5 nodes 927544 nps 331384 time 2799 pv 5i5h 8d8e 8i8h 4c7f 6k8i 6c6e 10i10h 6e6f 9j11h 11d11e 8i10g 7b5d 8h8g 11e11f 3i3h 7f6e 4j3i 6f7f 6j5i"
+    },
+    {
+      "atMs": 5456,
+      "line": "← info depth 25 score cp 5 nodes 1355008 nps 329605 time 4111 pv 5i5h 8d8e 8i8h 7c8d 6k8i 8d6f 8i6g 6f1f 3i3h 6b7c 6g5g 6c5d 6h6g 5d4f 5g3i 7c7e 4j6h 4f5d 3i5g"
+    },
+    {
+      "atMs": 6965,
+      "line": "← info depth 26 score cp 4 nodes 1820463 nps 323868 time 5621 pv 5i5h 8d8e 8i8h 7c8d 3i3h 3d3e 6h5i 8d6f 6j7j 6f1f 10i10h 7b5d 5i6g 4c2e 7k6j 1f2g 6g5i 5d3f"
+    },
+    {
+      "atMs": 9844,
+      "line": "← info depth 27 score cp 5 nodes 2690565 nps 316537 time 8500 pv 5i5h 8d8e 8i8h 7c8d 3i3h 6b7c 6k8i 3d3e 8i6g 6c6e 6h4g 4c2e 4g2g 7c7e 6j7j 7e8f 7j8i 8d6b"
+    },
+    {
+      "atMs": 11383,
+      "line": "→ gameover win"
+    },
+    {
+      "atMs": 11384,
+      "line": "→ isready"
+    },
+    {
+      "atMs": 11395,
+      "line": "← info string network_sha256 415020879b9086772acb168397dfa406a1432350c151f87b635b3f271153d1a9"
+    },
+    {
+      "atMs": 11395,
+      "line": "← readyok"
+    }
+  ]
+}

@@ -439,7 +439,7 @@ A型は、王の位置で条件付けず、盤上の全部の駒の駒状態と�
 - 2026年11月19日 [NNUEの入力特徴集合にA型とHalfKP_vmを置き、HalfKP-hm-b8を削除する](provide-p-and-halfkp-vm-input-features-and-drop-halfkp-hm-b8.md)
 - 2026年11月19日 [A型をtataraのLayerStackにPSQTを足した構造で、HalfKP_vmを256x2-32-32のSimpleで組み、量子化をtataraにそろえる](compose-p-as-a-tatara-layerstack-with-a-psqt-and-halfkp-vm-as-a-simple-network.md)
 - 2026年11月19日 [A型のNNUEは左右鏡映の対で、第1層の重みを半幅だけ回して共有し、PSQTを同じ値にする](share-p-type-mirror-weights-in-the-first-layer-and-the-psqt.md)
-- 2026年11月19日 [探索は、EvalFileで読んだNNUEだけを使い、その構造を読み込みのときに選んで、評価器の列挙型で着手ごとに分岐する](search-with-an-evalfile-nnue-whose-structure-is-chosen-on-load.md)
+- 2026年11月19日 [探索は、EvalFileで読んだNNUEだけを使い、その構造を読み込みのときに選んで、評価器の列挙型で着手ごとに分岐する](archive/search-with-an-evalfile-nnue-whose-structure-is-chosen-on-load.md)（置き換え済み）
 - 2026年11月19日 [探索用駒価値はv0の駒割から作る固定の表とし、エンジンと学習器で共有する](take-search-piece-values-from-the-v0-material-table.md)
 - 2026年11月19日 [NNUEの教師の勝率尺度K_tを学習器の必須の引数で渡し、ネットの出力の換算の尺度K_o＝8,128÷mと分ける](separate-the-nnue-teacher-win-rate-scale-from-the-output-scale.md)
 - 2026年11月19日 [NNUEの学習器を、構造によらない学習ループと構造ごとの実装に分け、構造ごとのサブコマンドで呼ぶ](split-the-nnue-trainer-into-a-shared-loop-and-structure-backends.md)
@@ -464,3 +464,5 @@ A型は、王の位置で条件付けず、盤上の全部の駒の駒状態と�
 - 2026年11月29日 [Simpleの学習では、更新しても値の変わらない第1層の行のAdamWと、書かなかった行の勾配の消去を省く](skip-unchanged-simple-first-layer-rows-in-adamw-and-gradient-clearing.md)
 - 2026年11月29日 [LayerStackのAdamWは、ホストで丸めた単精度の定数を使い、要素ごとに単精度で計算する](compute-the-layerstack-adamw-in-single-precision.md)
 - 2026年11月29日 [Simpleの第1層の勾配の集約は、出現を4等分した範囲の中を単精度で足し、範囲どうしを倍精度でまとめる](sum-simple-sparse-gradient-ranges-in-single-precision.md)
+- 2026年11月29日 [探索はEvalFileで読んだNNUEを使い、ブラウザ向けのローカルセッションに限って埋め込みのPST＋FMを選べるようにする](search-with-an-evalfile-nnue-and-allow-the-embedded-pst-and-fm-only-in-the-browser-session.md)
+- 2026年11月29日 [ホストに依存する依存クレートとモジュールを、既定のフィーチャnativeの下に置く](gate-host-dependent-code-behind-the-default-native-feature.md)

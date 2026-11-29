@@ -90,7 +90,7 @@ JSPIで中断できる呼び出しは、V8（ChromeとEdge）では既定984 KiB
 
 本計画に関係する既存のADR（設計判断の記録、[docs/adr/](../adr/README.md)）は次のとおりである。
 
-- [探索はEvalFileのNNUEだけを使う](../adr/search-with-an-evalfile-nnue-whose-structure-is-chosen-on-load.md)は、PST単独、PST＋FM、および駒得評価v0（学習を始める前の手書きの評価関数）を評価関数として探索から呼ばないと決めている。本計画はWeb版に限ってこの決定を改めるので、完了時にその範囲を書き換える新しいADRを書く。
+- [探索はEvalFileのNNUEだけを使う](../adr/archive/search-with-an-evalfile-nnue-whose-structure-is-chosen-on-load.md)は、PST単独、PST＋FM、および駒得評価v0（学習を始める前の手書きの評価関数）を評価関数として探索から呼ばないと決めている。本計画はWeb版に限ってこの決定を改めるので、完了時にその範囲を書き換える新しいADRを書く。
 - [探索の駒の価値はv0の駒得表から取る](../adr/take-search-piece-values-from-the-v0-material-table.md)は、SEE（駒の取り合いの損得の静的な見積もり）と枝刈りが使う駒の価値を定める。これは評価関数ではないので、上のADRと矛盾せず、Web版でも変えない。
 - [プロトコルの各モジュールから探索を呼ぶ](../adr/call-search-from-protocol-modules.md)は、`run_channel` の経路を台本（あらかじめ決めた入力の列を流す試験）では検査できないと書き、実バイナリでの時計つきの `go` と `stop`、`go infinite`、探索中の `quit` の確認を求めている。本計画の行単位の公開APIは、この決定を保ったまま駆動の単位を分ける。
 - [ネットはファイル全体のSHA-256で識別する](../adr/identify-nnue-networks-by-the-sha256-of-the-whole-file.md)に従い、ブラウザに渡したネットも同じ値で照合する。

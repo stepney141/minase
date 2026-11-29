@@ -174,7 +174,7 @@ cargo publish -p minase
 
 ## 評価ネットの公開手順（Hugging Face Hub）
 
-エンジンは評価ネットを実行ファイルに埋め込まず、USI のオプション `EvalFile` または `NnModel` で指定した外部ファイルから読む（[EvalFileでのNNUE読み込みのADR](../adr/search-with-an-evalfile-nnue-whose-structure-is-chosen-on-load.md)）。
+エンジンは評価ネットを実行ファイルに埋め込まず、USI のオプション `EvalFile` または `NnModel` で指定した外部ファイルから読む（[EvalFileでのNNUE読み込みのADR](../adr/search-with-an-evalfile-nnue-and-allow-the-embedded-pst-and-fm-only-in-the-browser-session.md)）。
 そのため、同じ評価形式のまま強いネットを学習できたときは、エンジンの版数を上げずに Hugging Face Hub 上のモデルリポジトリへネット単体を公開する（[公開先と命名のADR](../adr/host-evaluation-networks-on-hugging-face-hub-and-name-them-by-structure.md)）。
 
 ### リポジトリの構成とファイル名の規則
