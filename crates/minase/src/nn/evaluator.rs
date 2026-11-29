@@ -12,15 +12,13 @@ pub struct Query<'a> {
     pub moves: &'a [Move],
 }
 
-/// 入力の符号化とネットの実行にかかった時間、および推論した行数。
+/// 入力の符号化とネットの実行にかかった時間。
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EvaluationReport {
     /// 入力の符号化（キャッシュの照会を含む）。
     pub encode: Duration,
     /// ネットの実行（出力の形の検査を含む）。
     pub infer: Duration,
-    /// 実際にネットへ送った行の数。
-    pub inferred: usize,
 }
 
 /// 局面の束を評価し、指定した合法手の方策logitと手番側の勝率を返す。

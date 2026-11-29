@@ -24,8 +24,8 @@ pub mod puct;
 pub mod tree;
 
 pub use driver::{DrawValue, Driver, EvaluationRequest, Step};
-pub(crate) use engine::run;
 pub use engine::{Config, Engine, SearchConfig};
+pub(crate) use engine::{new_cache, run};
 pub use error::Error;
 pub(crate) use profile::SearchProfile;
 

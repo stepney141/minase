@@ -1,19 +1,24 @@
 //! 対局用PUCTのバッチ評価、時間管理、および探索木の持ち越し。
 
+use std::collections::{HashMap, hash_map::Entry};
 use std::ffi::OsStr;
+use std::hash::{DefaultHasher, Hash as _, Hasher as _};
 use std::num::NonZeroUsize;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
+use minase_core::{Move, Position};
+
 use super::Error;
 use super::driver::{
     DrawValue, Driver, EvaluationRequest, Step, probability_to_score, validate_scale,
 };
-use super::profile::{CollectionEnd, DuplicateHistory, SearchProfile, query_key};
+use super::profile::{CollectionEnd, DuplicateHistory, SearchProfile};
 use super::puct::PuctConfig;
 use super::tree::{NodeState, SelectionRule, Tree};
+use crate::nn::output_cache::OutputCache;
 use crate::nn::{Evaluator, ExecutionProvider, Network, NnError, OnnxEvaluator, Query};
 use crate::search::budget::{TimeBudget, time_budget};
 use crate::search::clock::{MonotonicClock, SearchClock};
@@ -24,12 +29,33 @@ use crate::search::{
     SetOptionError, StartError, StartFailure, StopReason,
 };
 
-/// NN出力キャッシュに保存する項目の見積もりバイト数の上限（512 MiB）。
+/// NN出力キャッシュに保存する項目の見積もりバイト数の上限（128 MiB）。
+const NN_CACHE_BYTES: NonZeroUsize = NonZeroUsize::new(128 * 1024 * 1024).unwrap();
+
+type SearchCache = OutputCache<Position, Move>;
+
+pub(crate) fn new_cache() -> SearchCache {
+    OutputCache::new(NN_CACHE_BYTES)
+}
+
+/// 推論器を作り直すまで対局をまたいで保持する。
 ///
-/// 推論器を作り直すまで対局をまたいで保持する。値はネットの出力だけで決まり、
-/// 規則による合法手の違いはキャッシュの鍵に反映される。温度はキャッシュの後で
-/// 適用するため、`PolicyTemperature`や規則の変更、`usinewgame`で消す必要はない。
-const NN_OUTPUT_CACHE_BYTES: NonZeroUsize = NonZeroUsize::new(512 * 1024 * 1024).unwrap();
+/// 値はネットの出力だけで決まり、規則による合法手の違いは鍵に反映される。
+/// 温度はキャッシュから取り出してから適用するため、`PolicyTemperature`や規則の
+/// 変更、`usinewgame`ではキャッシュを捨てない。
+struct PreparedEvaluator {
+    inner: Box<dyn Evaluator + Send>,
+    cache: SearchCache,
+}
+
+impl PreparedEvaluator {
+    fn new(inner: Box<dyn Evaluator + Send>) -> Box<Self> {
+        Box::new(Self {
+            inner,
+            cache: new_cache(),
+        })
+    }
+}
 
 /// 勝率尺度に依存しない、対局と診断で共有するMCTSの探索設定。
 #[derive(Clone, Copy, Debug)]
@@ -84,7 +110,7 @@ pub struct Engine {
     backend: String,
     cache_dir: PathBuf,
     default_cache_dir: PathBuf,
-    evaluator: Option<Box<dyn Evaluator + Send>>,
+    evaluator: Option<Box<PreparedEvaluator>>,
     driver: Option<Box<Driver>>,
     config: SearchConfig,
     scale_text: String,
@@ -313,9 +339,8 @@ impl Engine {
             let provider = self.execution_provider()?;
             let network = self.network.as_ref().ok_or(PrepareError::MissingModel)?;
             let evaluator = OnnxEvaluator::new(network, &provider, self.config.batch_size)
-                .map_err(PrepareError::Network)?
-                .with_output_cache(NN_OUTPUT_CACHE_BYTES);
-            self.evaluator = Some(Box::new(evaluator));
+                .map_err(PrepareError::Network)?;
+            self.evaluator = Some(PreparedEvaluator::new(Box::new(evaluator)));
         }
         Ok(())
     }
@@ -357,24 +382,17 @@ impl Engine {
         let mut batch_values = Vec::new();
         for batch in queries.chunks(self.config.batch_size.get()) {
             evaluator
+                .inner
                 .evaluate(batch, &mut batch_logits, &mut batch_values)
                 .map_err(EvaluationError::Inference)?;
             validate_output_shape(batch, &batch_logits, &batch_values)
                 .map_err(EvaluationError::Inference)?;
             let mut remaining = batch_logits.as_slice();
             for (index, (query, &value)) in batch.iter().zip(&batch_values).enumerate() {
+                let query_index = values.len() + index;
                 let (current, rest) = remaining.split_at(query.moves.len());
-                if !value.is_finite() || current.iter().any(|logit| !logit.is_finite()) {
-                    return Err(EvaluationError::Inference(NnError::NonFiniteOutput {
-                        query: values.len() + index,
-                    }));
-                }
-                if !(0.0..=1.0).contains(&value) {
-                    return Err(EvaluationError::Inference(NnError::ValueOutOfRange {
-                        query: values.len() + index,
-                        value,
-                    }));
-                }
+                validate_inference_row(query_index, current, value)
+                    .map_err(EvaluationError::Inference)?;
                 remaining = rest;
             }
             logits.extend_from_slice(&batch_logits);
@@ -479,7 +497,8 @@ impl Engine {
                 let profile = self.profile.get_or_insert_with(Box::default);
                 let stop_reason = run(
                     driver,
-                    evaluator.as_mut(),
+                    evaluator.inner.as_mut(),
+                    &mut evaluator.cache,
                     &self.config,
                     limits,
                     clock.as_ref(),
@@ -592,6 +611,7 @@ fn default_cache_dir(xdg_cache_home: Option<&OsStr>) -> PathBuf {
 pub(crate) fn run(
     driver: &mut Driver,
     evaluator: &mut dyn Evaluator,
+    cache: &mut SearchCache,
     config: &SearchConfig,
     limits: SearchLimits,
     clock: &dyn SearchClock,
@@ -608,6 +628,7 @@ pub(crate) fn run(
     let result = run_inner(
         driver,
         evaluator,
+        cache,
         config,
         limits,
         clock,
@@ -632,6 +653,7 @@ pub(crate) fn run(
 fn run_inner(
     driver: &mut Driver,
     evaluator: &mut dyn Evaluator,
+    cache: &mut SearchCache,
     config: &SearchConfig,
     limits: SearchLimits,
     clock: &dyn SearchClock,
@@ -642,25 +664,26 @@ fn run_inner(
 ) -> Result<StopReason, SearchJoinError> {
     let budget = time_budget(&limits);
     let rule = SelectionRule::Puct(&config.puct);
-    let mut logits = Vec::new();
-    let mut values = Vec::new();
+    let mut batch = Batch::default();
     let started = clock.elapsed();
     let Step::Evaluate(root) = select_leaf(driver, rule, profile)? else {
         return Err(SearchJoinError::Mcts(
             super::tree::TreeError::InvalidState.into(),
         ));
     };
-    evaluate_batch(
-        driver,
-        evaluator,
-        config.policy_temperature,
-        &[root],
-        &mut logits,
-        &mut values,
-        profile,
-        duplicates.as_deref_mut(),
-    )?;
-    let mut time_per_leaf = clock.elapsed().saturating_sub(started);
+    let mut time_per_leaf = Duration::ZERO;
+    if batch.collect(root, driver, cache, config.policy_temperature, profile)? {
+        let inferred_at = batch.evaluate(
+            driver,
+            evaluator,
+            cache,
+            config.policy_temperature,
+            profile,
+            duplicates.as_deref_mut(),
+            clock,
+        )?;
+        time_per_leaf = inferred_at.saturating_sub(started);
+    }
     let mut capacity_exhausted = false;
     loop {
         if stop.load(Ordering::Relaxed) {
@@ -693,21 +716,31 @@ fn run_inner(
             continue;
         }
         let started = clock.elapsed();
-        let mut requests = Vec::new();
+        let mut used_slots = 0;
+        let mut out_of_order = 0;
         let mut end = CollectionEnd::Full;
-        for _ in 0..timed_size {
+        while used_slots < timed_size && out_of_order < timed_size.saturating_mul(2) {
             if stop.load(Ordering::Relaxed)
                 || limits
                     .nodes()
-                    .is_some_and(|limit| driver.simulations() + requests.len() as u64 >= limit)
+                    .is_some_and(|limit| driver.simulations() + batch.pending.len() as u64 >= limit)
                 || matches!(driver.tree().root().state, NodeState::Proven(_))
             {
                 end = CollectionEnd::Limit;
                 break;
             }
             match select_leaf(driver, rule, profile)? {
-                Step::Evaluate(request) => requests.push(request),
-                Step::BackedUp => profile.backed_up += 1,
+                Step::Evaluate(request) => {
+                    if batch.collect(request, driver, cache, config.policy_temperature, profile)? {
+                        used_slots += 1;
+                    } else {
+                        out_of_order += 1;
+                    }
+                }
+                Step::BackedUp => {
+                    used_slots += 1;
+                    profile.backed_up += 1;
+                }
                 Step::Collision => {
                     end = CollectionEnd::Collision;
                     break;
@@ -719,19 +752,19 @@ fn run_inner(
                 }
             }
         }
-        profile.record_collection(end, requests.is_empty());
-        if !requests.is_empty() {
-            evaluate_batch(
+        let size = batch.requests.len();
+        profile.record_collection(end, size == 0);
+        if size != 0 {
+            let inferred_at = batch.evaluate(
                 driver,
                 evaluator,
+                cache,
                 config.policy_temperature,
-                &requests,
-                &mut logits,
-                &mut values,
                 profile,
                 duplicates.as_deref_mut(),
+                clock,
             )?;
-            time_per_leaf = clock.elapsed().saturating_sub(started) / requests.len() as u32;
+            time_per_leaf = inferred_at.saturating_sub(started) / size as u32;
         }
     }
 }
@@ -781,40 +814,197 @@ fn timed_batch_size(
     Ok(size)
 }
 
-#[allow(clippy::too_many_arguments)]
-fn evaluate_batch(
-    driver: &mut Driver,
-    evaluator: &mut dyn Evaluator,
-    policy_temperature: f32,
-    requests: &[EvaluationRequest],
-    logits: &mut Vec<f32>,
-    values: &mut Vec<f32>,
-    profile: &mut SearchProfile,
-    duplicates: Option<&mut DuplicateHistory>,
-) -> Result<(), SearchJoinError> {
-    let queries: Vec<_> = requests.iter().map(EvaluationRequest::query).collect();
-    let evaluate_started = Instant::now();
-    let evaluated = evaluator
-        .evaluate(&queries, logits, values)
-        .and_then(|()| validate_output_shape(&queries, logits, values));
-    profile.evaluate += evaluate_started.elapsed();
-    profile.record_batch(requests.len(), evaluator.last_report());
-    evaluated.map_err(SearchJoinError::Inference)?;
-    if let Some(history) = duplicates {
-        history.record_batch(queries.iter().map(query_key));
+struct BatchRequest {
+    position: Box<Position>,
+    moves: Vec<Move>,
+    hash: u64,
+    previous_with_hash: Option<usize>,
+    logits_start: usize,
+}
+
+struct PendingBackup {
+    path: Vec<usize>,
+    row: usize,
+    logits: std::ops::Range<usize>,
+}
+
+/// 推論する鍵は一意にし、木への反映は重複も含めて降下順に行う。
+#[derive(Default)]
+struct Batch {
+    requests: Vec<BatchRequest>,
+    row_by_hash: HashMap<u64, usize>,
+    pending: Vec<PendingBackup>,
+    logits_len: usize,
+    logits: Vec<f32>,
+    values: Vec<f32>,
+}
+
+impl Batch {
+    /// キャッシュの当たりは直ちに反映し、新たに推論の枠を使ったときだけ`true`を返す。
+    fn collect(
+        &mut self,
+        request: EvaluationRequest,
+        driver: &mut Driver,
+        cache: &SearchCache,
+        temperature: f32,
+        profile: &mut SearchProfile,
+    ) -> Result<bool, SearchJoinError> {
+        let started = Instant::now();
+        let query = request.query();
+        let hash = query_hash(&query);
+        if let Some(hit) = cache.find(hash, query.position, query.moves) {
+            profile.select += started.elapsed();
+            let backup_started = Instant::now();
+            let (logits, value) = cache.output(hit);
+            self.logits.clear();
+            self.logits
+                .extend(logits.iter().map(|logit| logit / temperature));
+            driver
+                .evaluate(&request, &self.logits, value)
+                .map_err(SearchJoinError::Mcts)?;
+            profile.backup += backup_started.elapsed();
+            profile.cache_hits += 1;
+            return Ok(false);
+        }
+        let unique = self.queue(request, hash);
+        profile.select += started.elapsed();
+        profile.batch_duplicates += u64::from(!unique);
+        Ok(unique)
     }
-    let backup_started = Instant::now();
-    let mut offset = 0;
-    for (request, &value) in requests.iter().zip(values.iter()) {
-        let end = offset + request.query().moves.len();
-        let logits = &mut logits[offset..end];
-        apply_policy_temperature(logits, policy_temperature);
-        driver
-            .evaluate(request, logits, value)
-            .map_err(SearchJoinError::Mcts)?;
-        offset = end;
+
+    fn queue(&mut self, request: EvaluationRequest, hash: u64) -> bool {
+        let (path, position, moves) = request.into_parts();
+        let row = self.requests.len();
+        let previous_with_hash = match self.row_by_hash.entry(hash) {
+            Entry::Vacant(index) => {
+                index.insert(row);
+                None
+            }
+            Entry::Occupied(mut index) => {
+                let newest = *index.get();
+                let mut previous = newest;
+                loop {
+                    let earlier = &self.requests[previous];
+                    if earlier.moves == moves && earlier.position == position {
+                        let start = earlier.logits_start;
+                        self.pending.push(PendingBackup {
+                            path,
+                            row: previous,
+                            logits: start..start + moves.len(),
+                        });
+                        return false;
+                    }
+                    let Some(next) = earlier.previous_with_hash else {
+                        break;
+                    };
+                    previous = next;
+                }
+                index.insert(row);
+                Some(newest)
+            }
+        };
+        let start = self.logits_len;
+        self.logits_len += moves.len();
+        self.requests.push(BatchRequest {
+            position,
+            moves,
+            hash,
+            previous_with_hash,
+            logits_start: start,
+        });
+        self.pending.push(PendingBackup {
+            path,
+            row,
+            logits: start..self.logits_len,
+        });
+        true
     }
-    profile.backup += backup_started.elapsed();
+
+    #[allow(clippy::too_many_arguments)]
+    fn evaluate(
+        &mut self,
+        driver: &mut Driver,
+        evaluator: &mut dyn Evaluator,
+        cache: &mut SearchCache,
+        temperature: f32,
+        profile: &mut SearchProfile,
+        duplicates: Option<&mut DuplicateHistory>,
+        clock: &dyn SearchClock,
+    ) -> Result<Duration, SearchJoinError> {
+        let queries: Vec<_> = self
+            .requests
+            .iter()
+            .map(|request| Query {
+                position: &request.position,
+                moves: &request.moves,
+            })
+            .collect();
+        let evaluate_started = Instant::now();
+        let evaluated = evaluator
+            .evaluate(&queries, &mut self.logits, &mut self.values)
+            .and_then(|()| validate_output_shape(&queries, &self.logits, &self.values))
+            .and_then(|()| {
+                for (row, (request, &value)) in self.requests.iter().zip(&self.values).enumerate() {
+                    let start = request.logits_start;
+                    validate_inference_row(
+                        row,
+                        &self.logits[start..start + request.moves.len()],
+                        value,
+                    )?;
+                }
+                Ok(())
+            });
+        profile.evaluate += evaluate_started.elapsed();
+        let inferred_at = clock.elapsed();
+        profile.record_batch(self.requests.len(), evaluator.last_report());
+        evaluated.map_err(SearchJoinError::Inference)?;
+        if let Some(history) = duplicates {
+            history.record_batch(self.requests.iter().map(|request| request.hash));
+        }
+        let backup_started = Instant::now();
+        for (request, &value) in self.requests.drain(..).zip(&self.values) {
+            let start = request.logits_start;
+            let end = start + request.moves.len();
+            cache.insert(
+                request.hash,
+                request.position,
+                request.moves,
+                &self.logits[start..end],
+                value,
+            );
+        }
+        apply_policy_temperature(&mut self.logits, temperature);
+        for backup in self.pending.drain(..) {
+            driver
+                .evaluate_path(
+                    &backup.path,
+                    &self.logits[backup.logits],
+                    self.values[backup.row],
+                )
+                .map_err(SearchJoinError::Mcts)?;
+        }
+        self.row_by_hash.clear();
+        self.logits_len = 0;
+        profile.backup += backup_started.elapsed();
+        Ok(inferred_at)
+    }
+}
+
+/// 索引と重複計数に共用する。キャッシュとバッチは当たりの候補を鍵全体で照合する。
+fn query_hash(query: &Query<'_>) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    query.position.zobrist().hash(&mut hasher);
+    query.moves.hash(&mut hasher);
+    hasher.finish()
+}
+
+fn validate_inference_row(query: usize, logits: &[f32], value: f32) -> Result<(), NnError> {
+    if !value.is_finite() || logits.iter().any(|logit| !logit.is_finite()) {
+        return Err(NnError::NonFiniteOutput { query });
+    }
+    if !(0.0..=1.0).contains(&value) {
+        return Err(NnError::ValueOutOfRange { query, value });
+    }
     Ok(())
 }
 

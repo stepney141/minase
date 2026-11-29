@@ -811,13 +811,14 @@ fn verbose_movestats_profile_follows_moves_only_when_enabled() {
         ("stop", "nodes"),
         ("batches", "1"),
         ("evaluated", "1"),
+        ("cache-hits", "0"),
+        ("batch-duplicates", "0"),
         ("backed-up", "0"),
         ("empty-batches", "0"),
         ("end-full", "0"),
         ("batch-sizes", "1:1"),
         ("encode-us", "-"),
         ("infer-us", "-"),
-        ("inferred", "-"),
         ("dup-batch", "0"),
         ("dup-search", "0"),
         ("dup-game", "0"),
@@ -834,16 +835,19 @@ fn verbose_movestats_profile_follows_moves_only_when_enabled() {
 }
 
 #[test]
-fn verbose_movestats_profile_counts_preceding_searches_until_usinewgame() {
+fn verbose_movestats_profile_counts_only_queries_sent_to_inference() {
     let mut protocol = verbose_protocol();
-    for (input, duplicates) in [
-        ("go nodes 1\n", "0"),
-        ("go nodes 1\n", "1"),
-        ("usinewgame\nposition startpos\ngo nodes 1\n", "0"),
+    for (input, evaluated, hits) in [
+        ("go nodes 1\n", "1", "0"),
+        ("go nodes 1\n", "0", "1"),
+        ("usinewgame\nposition startpos\ngo nodes 1\n", "0", "1"),
     ] {
         let (result, output) = run(&mut protocol, input);
         result.unwrap();
-        assert_eq!(stats_field(stats_profile(&output), "dup-game"), duplicates);
+        let profile = stats_profile(&output);
+        assert_eq!(stats_field(profile, "evaluated"), evaluated);
+        assert_eq!(stats_field(profile, "cache-hits"), hits);
+        assert_eq!(stats_field(profile, "dup-game"), "0");
     }
 }
 

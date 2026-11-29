@@ -18,7 +18,7 @@ use ort::session::{IoBinding, Session, SessionOutputs};
 use ort::value::{PrimitiveTensorElementType, TensorElementType, TensorRef, ValueType};
 use sha2::{Digest, Sha256};
 
-use super::output_cache::{CacheHit, CacheLookup, OutputCache, hash_input, hash_key};
+use super::output_cache::{CacheHit, OutputCache, hash_input, hash_key};
 use super::policy_map::PolicyMap;
 use super::tensorrt_cache::{TensorRtCacheKey, query_gpus, validate_cuda_visible_devices};
 use super::{
@@ -428,7 +428,6 @@ impl Evaluator for OnnxEvaluator {
             report.encode = encode_started.elapsed();
             let session_outputs;
             let outputs = if let Some(batch) = batch {
-                report.inferred = batch.get();
                 let infer_started = Instant::now();
                 session_outputs = run_inference(
                     &mut self.session,
@@ -450,7 +449,6 @@ impl Evaluator for OnnxEvaluator {
             encode(query.position, buffer);
         }
         report.encode = encode_started.elapsed();
-        report.inferred = n;
         let infer_started = Instant::now();
         let outputs = run_inference(&mut self.session, &mut self.output_binding, input, batch)?;
         let outputs = PackedOutputs::from_session(&outputs, &self.policy_map, batch)?;
@@ -552,7 +550,7 @@ struct PreparedQuery {
 }
 
 struct CachedEvaluation {
-    cache: OutputCache,
+    cache: OutputCache<[u8], usize>,
     labels: Vec<usize>,
     prepared: Vec<PreparedQuery>,
     row_by_hash: HashMap<u64, usize>,
@@ -566,7 +564,7 @@ struct CachedEvaluation {
 impl CachedEvaluation {
     fn new(capacity_bytes: NonZeroUsize) -> Self {
         Self {
-            cache: OutputCache::new(capacity_bytes, hash_key),
+            cache: OutputCache::new(capacity_bytes),
             labels: Vec::new(),
             prepared: Vec::new(),
             row_by_hash: HashMap::new(),
@@ -603,18 +601,16 @@ impl CachedEvaluation {
                     .map(|&mv| policy_label(mv, query.position.side_to_move())),
             );
             let input_hash = hash_input(encoded);
-            let output = match self
-                .cache
-                .lookup(input_hash, encoded, &self.labels[start..])
-            {
-                CacheLookup::Hit(hit) => {
-                    self.hits += 1;
-                    QueryOutput::Hit(hit)
-                }
-                CacheLookup::Miss(hash) => QueryOutput::Miss {
+            let labels = &self.labels[start..];
+            let hash = hash_key(input_hash, labels);
+            let output = if let Some(hit) = self.cache.find(hash, encoded, labels) {
+                self.hits += 1;
+                QueryOutput::Hit(hit)
+            } else {
+                QueryOutput::Miss {
                     hash,
                     row: self.row_for_input(input_hash, earlier, encoded),
-                },
+                }
             };
             self.prepared.push(PreparedQuery {
                 labels_end: self.labels.len(),
@@ -691,7 +687,7 @@ impl CachedEvaluation {
                 if let QueryOutput::Miss { hash, row } = query.output {
                     self.cache.insert(
                         hash,
-                        &input[row],
+                        input[row].as_slice(),
                         &self.labels[start..end],
                         &logits[start..end],
                         value,

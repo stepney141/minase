@@ -2,16 +2,15 @@
 
 use std::collections::HashMap;
 use std::fmt::{self, Write as _};
-use std::hash::{DefaultHasher, Hash as _, Hasher as _};
 use std::time::Duration;
 
-use crate::nn::{EvaluationReport, Query};
+use crate::nn::EvaluationReport;
 use crate::search::StopReason;
 
 /// 根の初回評価とは別に試みた収集の終わり方。
 #[derive(Clone, Copy)]
 pub(super) enum CollectionEnd {
-    /// 時間とノード数で丸めたバッチ上限まで降下した。
+    /// 枠を使う降下か、当たりと重複の降下が上限に達した。
     Full,
     /// 評価待ちの葉に衝突した。
     Collision,
@@ -23,19 +22,18 @@ pub(super) enum CollectionEnd {
 
 /// 1回の探索の計測値。累計は探索スレッドの局所で更新する。
 ///
-/// 時間は `Instant` で測る。`prepare` は木の準備と持ち越し判定、`select` は根を含む
-/// 葉選択、`replay` はその内訳である局面の再生と合法手生成、`evaluate` は評価器と
-/// 探索側での出力形状検査、`backup` は方策の温度適用と木への反映、`finish` は評価値・
-/// 読み筋・最善手の組み立てにかかった時間。評価器が計測値を報告する場合は、入力符号化
-/// （キャッシュの照会を含む）とネット実行（出力形状検査を含む）の内訳も持つ。
+/// 時間は`Instant`で測る。`prepare`は木の準備と持ち越し判定、`select`は根を含む
+/// 葉選択と評価依頼の振り分け、`replay`はその内訳である局面の再生と合法手生成、
+/// `evaluate`は評価器と出力の検査、`backup`はキャッシュへの追加、温度適用、木への反映、
+/// `finish`は評価値・読み筋・最善手の組み立てにかかった時間。評価器が報告する場合は
+/// 入力符号化とネット実行の内訳も持つ。
 ///
-/// `batches` と `evaluated` は根を含め、評価器を呼んだ回数と依頼数。`inferred` は実際に
-/// ネットへ送った行数で、`evaluated − inferred` はキャッシュの当たりとバッチ内の重複で
-/// 推論を省いた局面の数。`backed_up` は収集中に評価なしで逆伝播した回数、
-/// `empty_batches` は依頼なしで終わった収集の回数。
+/// `batches`は評価器の呼び出し回数。根の評価を含むシミュレーション数は、ネットへ送った
+/// `evaluated`、即時に反映した`cache_hits`、同じバッチの結果を使った`batch_duplicates`、
+/// NN評価なしで逆伝播した`backed_up`の和。`empty_batches`は推論せずに終わった収集の回数。
 /// `batch_sizes` は1件から順に依頼数ごとの推論回数、`collection_ends` は空も含めた
 /// 収集終了の理由別回数、`time_capped` は時間によりさらにバッチ上限を下げた回数。
-/// `stop` は探索自体の終了理由、`duplicates` は有効時のみバッチ・探索・対局内の重複数。
+/// `stop`は探索自体の終了理由、`duplicates`はネットへ送った依頼のバッチ・探索・対局内の重複数。
 #[derive(Default)]
 pub(crate) struct SearchProfile {
     pub(super) prepare: Duration,
@@ -47,6 +45,8 @@ pub(crate) struct SearchProfile {
     pub(super) finish: Duration,
     pub(super) batches: u64,
     pub(super) evaluated: u64,
+    pub(super) cache_hits: u64,
+    pub(super) batch_duplicates: u64,
     pub(super) backed_up: u64,
     pub(super) empty_batches: u64,
     pub(super) batch_sizes: Vec<u64>,
@@ -83,7 +83,6 @@ impl SearchProfile {
             .map(|(total, batch)| EvaluationReport {
                 encode: total.encode + batch.encode,
                 infer: total.infer + batch.infer,
-                inferred: total.inferred + batch.inferred,
             });
     }
 
@@ -95,9 +94,9 @@ impl SearchProfile {
         let stop = self.stop.expect("a completed profile has a stop reason");
         let mut line = format!(
             "movestats profile stop {} prepare-us {} select-us {} replay-us {} evaluate-us {} \
-             encode-us {} infer-us {} inferred {} backup-us {} finish-us {} batches {} evaluated {} \
-             backed-up {} empty-batches {} end-full {full} end-collision {collision} \
-             end-capacity {capacity} end-limit {limit} time-capped {} batch-sizes ",
+             encode-us {} infer-us {} backup-us {} finish-us {} batches {} evaluated {} \
+             cache-hits {} batch-duplicates {} backed-up {} empty-batches {} end-full {full} \
+             end-collision {collision} end-capacity {capacity} end-limit {limit} time-capped {} batch-sizes ",
             stop.as_str(),
             self.prepare.as_micros(),
             self.select.as_micros(),
@@ -105,11 +104,12 @@ impl SearchProfile {
             self.evaluate.as_micros(),
             Optional(self.nn_report.map(|report| report.encode.as_micros())),
             Optional(self.nn_report.map(|report| report.infer.as_micros())),
-            Optional(self.nn_report.map(|report| report.inferred)),
             self.backup.as_micros(),
             self.finish.as_micros(),
             self.batches,
             self.evaluated,
+            self.cache_hits,
+            self.batch_duplicates,
             self.backed_up,
             self.empty_batches,
             self.time_capped,
@@ -195,15 +195,6 @@ impl DuplicateHistory {
     }
 }
 
-/// 局面のZobrist値と合法手の列（順序も含む）をまとめてハッシュする。
-/// 評価結果の再利用ではなく統計のための鍵なので、64ビットの衝突は区別しない。
-pub(super) fn query_key(query: &Query<'_>) -> u64 {
-    let mut hasher = DefaultHasher::new();
-    query.position.zobrist().hash(&mut hasher);
-    query.moves.hash(&mut hasher);
-    hasher.finish()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -249,22 +240,12 @@ mod tests {
         let report = EvaluationReport {
             encode: Duration::from_nanos(1_900),
             infer: Duration::from_micros(7),
-            inferred: 1,
         };
         profile.record_batch(1, Some(report));
-        profile.record_batch(
-            4,
-            Some(EvaluationReport {
-                inferred: 2,
-                ..report
-            }),
-        );
+        profile.record_batch(4, Some(report));
         profile.record_batch(1, Some(report));
         let line = profile.line();
-        assert!(
-            line.contains(" encode-us 5 infer-us 21 inferred 4 "),
-            "{line}"
-        );
+        assert!(line.contains(" encode-us 5 infer-us 21 "), "{line}");
         assert!(
             line.ends_with(" batch-sizes 1:2,4:1 dup-batch - dup-search - dup-game -"),
             "{line}",
@@ -273,9 +254,6 @@ mod tests {
         profile.record_batch(2, None);
         profile.record_batch(3, Some(report));
         let line = profile.line();
-        assert!(
-            line.contains(" encode-us - infer-us - inferred - "),
-            "{line}"
-        );
+        assert!(line.contains(" encode-us - infer-us - "), "{line}");
     }
 }

@@ -12,7 +12,7 @@
 //! `--features tuning`のビルドでは、引数を受け付けて実行した時点から`Tune_`で始まるオプションの変更を拒否する。
 //!
 //! 局面集はαβ探索の`bench`と同じ15局面を[`super::bench::BENCH_POSITIONS`]から共有する。
-//! 規則は日本中将棋連盟の規則に基づく`JCSA`に固定し、各局面で新しい探索木を作る。
+//! 規則は日本中将棋連盟の規則に基づく`JCSA`に固定し、各局面で新しい探索木とNNキャッシュを作る。
 //! 木の容量256 MiBと`batch`の既定値256は、それぞれ`USI_Hash`と`NnBatchSize`の既定値と同じである。
 //! 引き分けには、評価値の既定値0に当たる勝率0.5を返す[`DrawValue::SelfPlay`]を使う。
 //! PUCTの係数と方策の温度は`SearchConfig::default()`から取り、セッションの`PolicyTemperature`は使わない。
@@ -167,6 +167,7 @@ pub(crate) fn run(
         let stop = mcts::run(
             &mut driver,
             &mut HashEvaluator,
+            &mut mcts::new_cache(),
             &config,
             limits,
             &clock,

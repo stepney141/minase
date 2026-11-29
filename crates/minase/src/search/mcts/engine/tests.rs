@@ -264,6 +264,7 @@ fn policy_temperature_change_discards_tree_and_rebuilds_priors() {
     assert!(engine.evaluator.is_some());
     // nodes 1は温度によらず木を作り直すため、再利用の起こるnodes 5で検査する。
     let (engine, _) = finish(engine.start(input, nodes(5), 2, false).unwrap());
+    assert!(engine.profile.as_ref().unwrap().cache_hits > 0);
     let root = engine.driver.as_ref().unwrap().tree().root();
     assert_policy_weights(root, 2.0);
     assert_eq!(root.edges.iter().map(|edge| edge.visits).sum::<u32>(), 4);
@@ -274,6 +275,7 @@ fn policy_temperature_change_discards_tree_and_rebuilds_priors() {
 
 struct RecordingEvaluator {
     batches: Arc<Mutex<Vec<usize>>>,
+    value: f32,
 }
 impl Evaluator for RecordingEvaluator {
     fn evaluate(
@@ -283,7 +285,9 @@ impl Evaluator for RecordingEvaluator {
         values: &mut Vec<f32>,
     ) -> Result<(), NnError> {
         self.batches.lock().unwrap().push(queries.len());
-        UniformEvaluator.evaluate(queries, logits, values)
+        UniformEvaluator.evaluate(queries, logits, values)?;
+        values.fill(self.value);
+        Ok(())
     }
 }
 
@@ -293,6 +297,7 @@ fn batch_collection_honors_both_batch_size_and_remaining_simulations() {
     let (_, event) = finish(
         engine(RecordingEvaluator {
             batches: batches.clone(),
+            value: 0.5,
         })
         .start(initial(), nodes(10), 1, false)
         .unwrap(),
@@ -314,6 +319,7 @@ fn profile_counts_batches_and_conserves_simulations_at_node_limit() {
     let (engine, event) = finish(
         engine(RecordingEvaluator {
             batches: batches.clone(),
+            value: 0.5,
         })
         .start(initial(), nodes(10), 1, false)
         .unwrap(),
@@ -327,7 +333,10 @@ fn profile_counts_batches_and_conserves_simulations_at_node_limit() {
         .map(|(index, &count)| (index as u64 + 1) * count)
         .sum();
     assert_eq!(evaluated_from_sizes, profile.evaluated);
-    assert_eq!(simulations, profile.evaluated + profile.backed_up);
+    assert_eq!(
+        simulations,
+        profile.evaluated + profile.cache_hits + profile.batch_duplicates + profile.backed_up,
+    );
     assert_eq!(profile.batches, profile.batch_sizes.iter().sum::<u64>());
     assert_eq!(profile.batches, batches.lock().unwrap().len() as u64);
     assert_eq!(
@@ -344,6 +353,146 @@ fn profile_counts_batches_and_conserves_simulations_at_node_limit() {
             ..
         }
     ));
+}
+
+#[test]
+fn clearing_the_tree_keeps_cached_outputs_and_repeats_single_slot_search_exactly() {
+    let batches = Arc::new(Mutex::new(Vec::new()));
+    let mut engine = engine(RecordingEvaluator {
+        batches: batches.clone(),
+        value: 0.75,
+    });
+    engine.config.batch_size = NonZeroUsize::MIN;
+    let input = initial();
+    let root_stats = |engine: &Engine| {
+        engine
+            .driver
+            .as_ref()
+            .unwrap()
+            .tree()
+            .root()
+            .edges
+            .iter()
+            .map(|edge| (edge.mv, edge.visits, edge.value_sum))
+            .collect::<Vec<_>>()
+    };
+
+    // 幅1なら冷えた探索でも各降下の結果を次の降下の前に反映する。
+    let (mut engine, _) = finish(engine.start(input.clone(), nodes(12), 1, false).unwrap());
+    let expected = root_stats(&engine);
+    assert!(!batches.lock().unwrap().is_empty());
+    assert!(
+        expected
+            .iter()
+            .any(|&(_, visits, sum)| visits > 0 && sum > 0.0)
+    );
+    batches.lock().unwrap().clear();
+    engine.clear();
+
+    let (engine, _) = finish(engine.start(input, nodes(12), 2, false).unwrap());
+    assert!(batches.lock().unwrap().is_empty());
+    assert_eq!(root_stats(&engine), expected);
+    let profile = engine.profile.as_ref().unwrap();
+    assert_eq!(profile.cache_hits, 12);
+    // 根を除く11件を、1収集あたり最大2件の当たりで処理する。
+    assert_eq!(profile.empty_batches, 6);
+    assert_eq!(profile.collection_ends, [5, 0, 0, 1]);
+}
+
+#[test]
+fn a_cached_leaf_does_not_take_a_slot_in_a_full_batch() {
+    let batches = Arc::new(Mutex::new(Vec::new()));
+    let mut engine = engine(RecordingEvaluator {
+        batches: batches.clone(),
+        // 子の勝率1は根のQでは0。未訪問の辺が優先される。
+        value: 1.0,
+    });
+    engine.config.batch_size = NonZeroUsize::new(2).unwrap();
+    let input = initial();
+    let (mut engine, _) = finish(engine.start(input.clone(), nodes(2), 1, false).unwrap());
+    assert_eq!(*batches.lock().unwrap(), [1, 1]);
+    batches.lock().unwrap().clear();
+    engine.clear();
+
+    // 根と最初の葉は当たり、同じ収集で残りの2枠を使い切る。
+    let (engine, event) = finish(engine.start(input, nodes(4), 2, false).unwrap());
+    let profile = engine.profile.as_ref().unwrap();
+    assert_eq!(profile.cache_hits, 2);
+    assert_eq!(*batches.lock().unwrap(), [2]);
+    assert_eq!(profile.batch_sizes, [0, 1]);
+    assert_eq!(profile.collection_ends, [1, 0, 0, 0]);
+    assert!(matches!(
+        event,
+        SearchEvent::Finished {
+            nodes: 4,
+            stop_reason: StopReason::NodeLimit,
+            ..
+        }
+    ));
+}
+
+#[test]
+fn one_inference_backs_up_both_paths_to_the_same_position_at_the_node_limit() {
+    let game = ambiguous_lion_game();
+    let first = minase_core::notation::usi::parse(game.position(), "8h9i8h").unwrap();
+    let second = minase_core::notation::usi::parse(game.position(), "4h5i4h").unwrap();
+    let mut after_first = game.clone();
+    let mut after_second = game.clone();
+    assert_eq!(after_first.play(first), Ok(GameStatus::Ongoing));
+    assert_eq!(after_second.play(second), Ok(GameStatus::Ongoing));
+    assert_eq!(after_first.position(), after_second.position());
+    assert_eq!(after_first.legal_moves(), after_second.legal_moves());
+    let mut input = SearchSnapshot::from_game(&game).unwrap();
+    input.root_moves = vec![first, second];
+    let batches = Arc::new(Mutex::new(Vec::new()));
+    let engine = engine(RecordingEvaluator {
+        batches: batches.clone(),
+        value: 0.75,
+    });
+    let (engine, _) = finish(engine.start(input.clone(), nodes(1), 1, false).unwrap());
+    batches.lock().unwrap().clear();
+    let (engine, event) = finish(engine.start(input, nodes(3), 2, false).unwrap());
+
+    assert_eq!(*batches.lock().unwrap(), [1]);
+    let profile = engine.profile.as_ref().unwrap();
+    assert_eq!(profile.cache_hits, 1);
+    assert_eq!(profile.batch_duplicates, 1);
+    assert_eq!(profile.collection_ends, [0, 0, 0, 1]);
+    assert!(matches!(
+        event,
+        SearchEvent::Finished {
+            nodes: 3,
+            stop_reason: StopReason::NodeLimit,
+            ..
+        }
+    ));
+    let driver = engine.driver.as_ref().unwrap();
+    assert_eq!(
+        driver.simulations(),
+        profile.evaluated + profile.cache_hits + profile.batch_duplicates + profile.backed_up,
+    );
+    for edge in &driver.tree().root().edges {
+        assert_eq!((edge.visits, edge.value_sum), (1, 0.25));
+        assert_eq!(edge.child.as_ref().unwrap().value, Some(0.75));
+    }
+}
+
+#[test]
+fn changing_only_the_order_of_root_candidates_requires_a_new_evaluation() {
+    let mut input = initial();
+    input.root_moves.truncate(2);
+    let batches = Arc::new(Mutex::new(Vec::new()));
+    let engine = engine(RecordingEvaluator {
+        batches: batches.clone(),
+        value: 0.5,
+    });
+    let (engine, _) = finish(engine.start(input.clone(), nodes(1), 1, false).unwrap());
+    input.root_moves.reverse();
+    let (engine, _) = finish(engine.start(input.clone(), nodes(1), 2, false).unwrap());
+    assert_eq!(*batches.lock().unwrap(), [1, 1]);
+    let (engine, _) = finish(engine.start(input, nodes(1), 3, false).unwrap());
+    assert_eq!(*batches.lock().unwrap(), [1, 1]);
+    assert_eq!(engine.profile.as_ref().unwrap().cache_hits, 1);
 }
 
 #[test]
@@ -612,7 +761,7 @@ fn reordered_root_candidates_keep_the_reused_edge_logit_mapping() {
     assert_eq!(request.query().moves[0], selected);
     evaluate(
         driver,
-        engine.evaluator.as_mut().unwrap().as_mut(),
+        engine.evaluator.as_mut().unwrap().inner.as_mut(),
         &request,
     );
     assert_eq!(driver.tree().root().edges[0].logit, 0.0);
@@ -1127,6 +1276,7 @@ fn an_already_requested_stop_cannot_skip_the_root_evaluation() {
     let reason = run(
         &mut driver,
         &mut UniformEvaluator,
+        &mut new_cache(),
         &config.search,
         limits,
         &clock,

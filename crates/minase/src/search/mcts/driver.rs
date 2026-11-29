@@ -67,6 +67,11 @@ impl EvaluationRequest {
             moves: &self.moves,
         }
     }
+
+    /// 局面と合法手をキャッシュへ移すため、結果を返す経路と切り離す。
+    pub(super) fn into_parts(self) -> (Vec<usize>, Box<Position>, Vec<Move>) {
+        (self.path, self.position, self.moves)
+    }
 }
 
 /// 1回の降下で駆動部が行った処理。
@@ -201,11 +206,20 @@ impl Driver {
         logits: &[f32],
         value: f32,
     ) -> Result<(), Error> {
-        if request.path.is_empty() && !self.root_pending {
+        self.evaluate_path(&request.path, logits, value)
+    }
+
+    pub(super) fn evaluate_path(
+        &mut self,
+        path: &[usize],
+        logits: &[f32],
+        value: f32,
+    ) -> Result<(), Error> {
+        if path.is_empty() && !self.root_pending {
             return Err(TreeError::InvalidSelection.into());
         }
-        self.tree.evaluate(&request.path, logits, value)?;
-        if request.path.is_empty() {
+        self.tree.evaluate(path, logits, value)?;
+        if path.is_empty() {
             self.root_pending = false;
             self.root_evaluated = true;
         }
