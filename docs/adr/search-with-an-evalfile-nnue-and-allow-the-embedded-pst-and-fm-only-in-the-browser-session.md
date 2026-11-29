@@ -8,7 +8,7 @@
 
 [以前の決定](archive/search-with-an-evalfile-nnue-whose-structure-is-chosen-on-load.md)は、探索が使う評価関数を `EvalFile` で読んだNNUEだけとし、PST単独、PST＋FM（駒と升ごとの点数表に2駒の組の補正を足す評価関数）、および駒得評価v0のコードを比較用に残して探索からは呼ばないとした。
 
-[ブラウザ内で動く対局アプリの設計書](../plans/browser-wasm-app.md)で、minaseをwasmにしてブラウザの中だけで動かす静的な対局アプリ `minase-chushogi-wasm` を作ることになった。利用者は2026年11月25日に、このアプリでA型NNUEに加えて、2026年10月12日まで探索の既定だったPST＋FMも選べるようにすると決めた。ブラウザでは、NNUEの重みのファイル（ネット）を取得しないで済む評価関数があれば、数MBのネットを転送せずに対局を始められる。
+[ブラウザ内で動く対局アプリの設計書](../plans/archived/browser-wasm-app.md)で、minaseをwasmにしてブラウザの中だけで動かす静的な対局アプリ `minase-chushogi-wasm` を作ることになった。利用者は2026年11月25日に、このアプリでA型NNUEに加えて、2026年10月12日まで探索の既定だったPST＋FMも選べるようにすると決めた。ブラウザでは、NNUEの重みのファイル（ネット）を取得しないで済む評価関数があれば、数MBのネットを転送せずに対局を始められる。
 
 minaseに埋め込まれている重みのファイル `nets/pst.bin` は、[ファイル形式](../../crates/minase/src/eval/pst/format.rs)の式でFMの次元を32としたときのファイル長930,548バイトと一致するので、PSTだけでなくFMの重みも含む。PST＋FMは駒の数に応じた序中盤と終盤の点数の補間とFMを持つので、A型NNUEの駒と升の点数の部分には変換できない。
 

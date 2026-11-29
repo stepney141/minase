@@ -6,7 +6,7 @@
 
 ## コンテキスト
 
-[ブラウザ内で動く対局アプリの設計書](../plans/browser-wasm-app.md)で、minaseのライブラリを `wasm32-unknown-unknown` 向けにビルドし、ブラウザのWeb Workerの上で1スレッドで動かすことになった。このターゲットでは、`std::thread::spawn` と `std::time::Instant::now` が実行時にpanicし、`std::fs` は常にエラーを返す。
+[ブラウザ内で動く対局アプリの設計書](../plans/archived/browser-wasm-app.md)で、minaseのライブラリを `wasm32-unknown-unknown` 向けにビルドし、ブラウザのWeb Workerの上で1スレッドで動かすことになった。このターゲットでは、`std::thread::spawn` と `std::time::Instant::now` が実行時にpanicし、`std::fs` は常にエラーを返す。
 minaseのライブラリのビルドには、`fs2`、`mimalloc`（Cのビルドが要る）、`clap`、`ort`（ONNX Runtime）、`procfs`（Linux限定）、および `serde_json` が入っていた。PV-MCTSと推論（`nn`、`search/mcts`）、対局ハーネス、教師データの生成、および実行ファイルだけが使う開発用の診断も、これらに依存していた。
 αβ探索は `Threads=1` でも探索を8 MiBのスタックのスレッドで動かし、時計は `Instant` を使い、USIの入力はチャネルで待っていた。
 

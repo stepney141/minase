@@ -6,16 +6,19 @@
 minase-gui では、サーバー上のRust製のランチャーが、画面とminaseのプロセスの間でUSI（将棋エンジンとGUIが1行ずつの文字列で指示と応答をやり取りする通信規約）の行を中継し、盤のクリックに応じた移動先の計算などの規則の照会にも、規則のライブラリminase-coreを使って答えている。新しいアプリでは、minaseとminase-coreをWebAssembly（以下wasm、ブラウザが実行できる機械語の形式）にコンパイルし、エンジンはブラウザの中の別スレッドであるWeb Worker（以下Worker）の上で、規則の照会は画面の中で動かす。
 GitHub Pages は、スレッド間の共有メモリ（SharedArrayBuffer）をブラウザに許させる応答ヘッダーを返せず、共有メモリがなければwasmで複数のスレッドを使えないので、エンジンは1スレッドで探索する。1スレッドのWorkerは、探索の関数が戻るまで次のメッセージを受け取れないので、そのままでは探索中に届く停止（`stop`）、先読みの的中（`ponderhit`）、および終局（`gameover`）の指示を処理できない。
 そこで、JSPI（WebAssembly JavaScript Promise Integration、wasmの実行を途中で一時中断してブラウザのイベントループへ戻し、後で再開できる機能）を使い、探索を一定の実時間ごとに一時中断して、その間に届いた行を再開後に受け付けた順に処理する。JSPIを持たないブラウザでは、対局を始めずに理由を表示する。
-評価関数は、外部ファイルから読む現行のNNUE（着手ごとに差分で更新できる小さなニューラルネットの評価関数で、本計画ではその重みのファイルをネットと呼ぶ。使うのは入力特徴集合がA型のネット、[NNUEの評価関数の手引き](../guides/evaluation-nnue.md)）と、minaseに埋め込まれたPST＋FM（駒と升ごとの点数表に2駒の組の補正を足す評価関数で、2026年10月12日まで探索の既定だったもの、[PSTとFMの評価関数の手引き](../guides/evaluation-pst-fm.md)）の2つから選べる。
+評価関数は、外部ファイルから読む現行のNNUE（着手ごとに差分で更新できる小さなニューラルネットの評価関数で、本計画ではその重みのファイルをネットと呼ぶ。使うのは入力特徴集合がA型のネット、[NNUEの評価関数の手引き](../../guides/evaluation-nnue.md)）と、minaseに埋め込まれたPST＋FM（駒と升ごとの点数表に2駒の組の補正を足す評価関数で、2026年10月12日まで探索の既定だったもの、[PSTとFMの評価関数の手引き](../../guides/evaluation-pst-fm.md)）の2つから選べる。
 minase本体にはブラウザで動かすための継ぎ目（スレッド、時計、入力の待ち方、ネットの読み込みを外から与えられるようにする関数の境界）だけを入れてcrates.ioへリリースし、新リポジトリはその版に固定する。
 最大のリスクは、探索の深い再帰がブラウザのスタックの上限に収まるかと、スマートフォンのメモリに収まるかの2点なので、画面の移植より先に実機で確かめる。
 完了条件は、検証できる端末のJSPIを持つブラウザ（LinuxのChrome 137以降とFirefox 153以降、およびAndroid版Chrome 137以降）で、GitHub Pagesの公開URLから、両方の評価関数を使い、minase-gui の人間対AIの画面の機能（スレッド数の設定を除く）で対局を最後まで指せることである。JSPIを持つSafari 27以降（iOS 27以降）とEdgeでも画面は開くが、検証の端末がないので動作を保証しない。
 
 ## 状態
 
-進行中。2026年11月25日に起案し、2026年11月29日に利用者の指示で着手した。
-フェーズ0〜2を終えた。対象の3つのブラウザで、隔離のないページの同期探索がnativeと同じ最善手とノード数を返し、Androidの実機は初期化できた（[nativeの退行の確認](../measurements/browser-wasm-app/phase1-native-regression.md)、[ブラウザでの確認](../measurements/browser-wasm-app/phase1-browser-sync-search.md)）。フェーズ2では、両方の評価関数で探索中の行が契約どおりに処理され、255 plyの再帰でも中断と再開ができた（[フェーズ2のnativeの退行](../measurements/browser-wasm-app/phase2-native-regression.md)、[行の順序と遅延](../measurements/browser-wasm-app/phase2-line-order-and-latency.md)、[深い再帰](../measurements/browser-wasm-app/phase2-deep-recursion.md)）。測定から、照会の間隔を20 ms、Web版の `ByoyomiMargin` を100 ms、`USI_Hash` の既定値と上限を16 MiBと32 MiBに決めた。
-検証5のうち、Androidの実機のページ全体のメモリ（`adb` による総PSS）だけが残っている。利用者が `adb` を用意したら測る。フェーズ3の画面の移植を進めている。
+本書は完了時点で凍結した記録であり、以後の変更を反映しない。現行の仕様はコードのdocコメントに、設計判断は[docs/adr/](../../adr/README.md)にある。
+
+2026年11月29日に完了した。2026年11月25日に起案し、2026年11月29日に利用者の指示で着手した。
+minase 3.2.0を crates.io へ公開し、`minase-chushogi-wasm` をその版に固定して `https://stepney141.net/minase-chushogi-wasm/` で公開した。LinuxのChromeとFirefox、およびAndroidの実機のChromeで、2つの評価関数（A型NNUEとPST＋FM）の対局と再戦ができる。検証の結果は、[フェーズ1のnativeの退行](../../measurements/browser-wasm-app/phase1-native-regression.md)、[フェーズ1のブラウザでの同期探索](../../measurements/browser-wasm-app/phase1-browser-sync-search.md)、[フェーズ2のnativeの退行](../../measurements/browser-wasm-app/phase2-native-regression.md)、[行の順序と遅延](../../measurements/browser-wasm-app/phase2-line-order-and-latency.md)、[深い再帰](../../measurements/browser-wasm-app/phase2-deep-recursion.md)、[対局画面での対局](../../measurements/browser-wasm-app/phase3-play.md)、および[公開URLでの確認](../../measurements/browser-wasm-app/phase4-public.md)にある。
+測定から、照会の間隔を20 ms、Web版の `ByoyomiMargin` を100 ms、`USI_Hash` の既定値と上限を16 MiBと32 MiBに決めた。検証5のうちAndroidの実機のページ全体のメモリは、実機で全ケースの動作を確かめたので、2026年11月29日の利用者の決定で測定を省き、wasmの線形メモリの記録にとどめた。
+設計判断は、[PST＋FMをブラウザ向けのローカルセッションに限るADR](../../adr/search-with-an-evalfile-nnue-and-allow-the-embedded-pst-and-fm-only-in-the-browser-session.md)と[ホストに依存する層をフィーチャ `native` の下に置くADR](../../adr/gate-host-dependent-code-behind-the-default-native-feature.md)へ、継ぎ目の契約は `crates/minase/src/protocol/usi/local.rs` のdocコメントへ移した。
 
 ## 目的
 
@@ -80,7 +83,7 @@ minaseでこれらに当たる箇所は次のとおりである。
 ### 探索のスタック
 
 minaseのreleaseビルドの探索は、探索木の深さ1手（1 ply）あたり約8.2 KiBのスタックを使い、探索の延長で最大手数 `MAX_PLY`（256）の近くまで達すると約2.1 MiBを要する。
-2026年11月のSPSAの調整では、`Threads=1` の探索がRustのスレッドの既定の2 MiBを超えて異常終了し、主ワーカーも8 MiBのスレッドで動かす修正を入れた（[測定記録](../measurements/adhoc/nnue-gen3-search-retune.md)の「クラッシュ」の節、`team.rs` の `WORKER_STACK_BYTES`）。
+2026年11月のSPSAの調整では、`Threads=1` の探索がRustのスレッドの既定の2 MiBを超えて異常終了し、主ワーカーも8 MiBのスレッドで動かす修正を入れた（[測定記録](../../measurements/adhoc/nnue-gen3-search-retune.md)の「クラッシュ」の節、`team.rs` の `WORKER_STACK_BYTES`）。
 ブラウザでは、スタックは2つに分かれる。配列のようにアドレスを取る局所変数は、wasmの線形メモリ上にRustが置くスタック（シャドースタック）に載り、その大きさはリンク時に指定できる（rustcの既定は1 MiB）。それ以外の局所変数と呼び出しのフレームはブラウザのエンジンが管理するスタックに載り、アプリからは大きさを変えられない。
 JSPIで中断できる呼び出しは、V8（ChromeとEdge）では既定984 KiB（64ビットのAndroidでは952 KiB）の別のスタックで、SpiderMonkey（Firefox）では既定1 MiBの別のスタックで走る。JavaScriptCore（Safari）は別のスタックを持たず、Workerのスタックの上で走らせて、中断のときにフレームをヒープへ退避する。
 探索の約8.2 KiBのうちどれだけがエンジンの管理するスタックに載るかは、ビルドして測るまで分からない。8.2 KiBのすべてがそちらに載れば、約245 plyの再帰は1 MiBのスタックに収まらない。
@@ -88,18 +91,18 @@ JSPIで中断できる呼び出しは、V8（ChromeとEdge）では既定984 KiB
 
 ### 関係するADR
 
-本計画に関係する既存のADR（設計判断の記録、[docs/adr/](../adr/README.md)）は次のとおりである。
+本計画に関係する既存のADR（設計判断の記録、[docs/adr/](../../adr/README.md)）は次のとおりである。
 
-- [探索はEvalFileのNNUEだけを使う](../adr/archive/search-with-an-evalfile-nnue-whose-structure-is-chosen-on-load.md)は、PST単独、PST＋FM、および駒得評価v0（学習を始める前の手書きの評価関数）を評価関数として探索から呼ばないと決めている。本計画はWeb版に限ってこの決定を改めるので、完了時にその範囲を書き換える新しいADRを書く。
-- [探索の駒の価値はv0の駒得表から取る](../adr/take-search-piece-values-from-the-v0-material-table.md)は、SEE（駒の取り合いの損得の静的な見積もり）と枝刈りが使う駒の価値を定める。これは評価関数ではないので、上のADRと矛盾せず、Web版でも変えない。
-- [プロトコルの各モジュールから探索を呼ぶ](../adr/call-search-from-protocol-modules.md)は、`run_channel` の経路を台本（あらかじめ決めた入力の列を流す試験）では検査できないと書き、実バイナリでの時計つきの `go` と `stop`、`go infinite`、探索中の `quit` の確認を求めている。本計画の行単位の公開APIは、この決定を保ったまま駆動の単位を分ける。
-- [ネットはファイル全体のSHA-256で識別する](../adr/identify-nnue-networks-by-the-sha256-of-the-whole-file.md)に従い、ブラウザに渡したネットも同じ値で照合する。
-- [先読みの後の予算は的中の時刻から測る](../adr/measure-budget-from-ponderhit-and-add-a-quarter-after-pondering.md)は、先読みから続く探索の持ち時間の起点を最初の的中の時刻とする。
-- [秒読みの余裕はミリ秒のUSIオプションで与える](../adr/give-the-byoyomi-margin-as-a-millisecond-usi-option.md)は、秒読みの期間のエンジンが「秒読み−`ByoyomiMargin`」まで考えることを定める。
-- [Threadsの既定値は1](../adr/keep-default-threads-at-one.md)によれば、nativeでは `Threads=2` が `Threads=1` に対して+62.1 Elo（勝率の差を表す尺度）だった。Web版はこの差を諦める。
-- [探索の調整用の係数はtuningビルドだけで公開する](../adr/expose-tunable-coefficients-only-in-tuning-builds.md)は、フィーチャ `tuning` を付けたビルドだけが探索の係数を `Tune_<名前>` のUSIオプションとして受け付けることを定める。検証4で使う。
-- [ライブラリはMIT、エンジンはGPL](../adr/license-library-under-mit-and-engine-under-gpl.md)と[評価ネットはCC BY 4.0](../adr/license-evaluation-networks-under-cc-by-4-0.md)が、新リポジトリのライセンスと表示を決める。
-- [crateごとに版数を付けて手作業で公開する](../adr/release-each-crate-separately-and-publish-by-hand.md)に従ってminaseをリリースする。
+- [探索はEvalFileのNNUEだけを使う](../../adr/archive/search-with-an-evalfile-nnue-whose-structure-is-chosen-on-load.md)は、PST単独、PST＋FM、および駒得評価v0（学習を始める前の手書きの評価関数）を評価関数として探索から呼ばないと決めている。本計画はWeb版に限ってこの決定を改めるので、完了時にその範囲を書き換える新しいADRを書く。
+- [探索の駒の価値はv0の駒得表から取る](../../adr/take-search-piece-values-from-the-v0-material-table.md)は、SEE（駒の取り合いの損得の静的な見積もり）と枝刈りが使う駒の価値を定める。これは評価関数ではないので、上のADRと矛盾せず、Web版でも変えない。
+- [プロトコルの各モジュールから探索を呼ぶ](../../adr/call-search-from-protocol-modules.md)は、`run_channel` の経路を台本（あらかじめ決めた入力の列を流す試験）では検査できないと書き、実バイナリでの時計つきの `go` と `stop`、`go infinite`、探索中の `quit` の確認を求めている。本計画の行単位の公開APIは、この決定を保ったまま駆動の単位を分ける。
+- [ネットはファイル全体のSHA-256で識別する](../../adr/identify-nnue-networks-by-the-sha256-of-the-whole-file.md)に従い、ブラウザに渡したネットも同じ値で照合する。
+- [先読みの後の予算は的中の時刻から測る](../../adr/measure-budget-from-ponderhit-and-add-a-quarter-after-pondering.md)は、先読みから続く探索の持ち時間の起点を最初の的中の時刻とする。
+- [秒読みの余裕はミリ秒のUSIオプションで与える](../../adr/give-the-byoyomi-margin-as-a-millisecond-usi-option.md)は、秒読みの期間のエンジンが「秒読み−`ByoyomiMargin`」まで考えることを定める。
+- [Threadsの既定値は1](../../adr/keep-default-threads-at-one.md)によれば、nativeでは `Threads=2` が `Threads=1` に対して+62.1 Elo（勝率の差を表す尺度）だった。Web版はこの差を諦める。
+- [探索の調整用の係数はtuningビルドだけで公開する](../../adr/expose-tunable-coefficients-only-in-tuning-builds.md)は、フィーチャ `tuning` を付けたビルドだけが探索の係数を `Tune_<名前>` のUSIオプションとして受け付けることを定める。検証4で使う。
+- [ライブラリはMIT、エンジンはGPL](../../adr/license-library-under-mit-and-engine-under-gpl.md)と[評価ネットはCC BY 4.0](../../adr/license-evaluation-networks-under-cc-by-4-0.md)が、新リポジトリのライセンスと表示を決める。
+- [crateごとに版数を付けて手作業で公開する](../../adr/release-each-crate-separately-and-publish-by-hand.md)に従ってminaseをリリースする。
 
 ## 設計判断
 
@@ -109,7 +112,7 @@ JSPIで中断できる呼び出しは、V8（ChromeとEdge）では既定984 KiB
 | 探索中の入力 | JSPIで探索を一時中断し、Workerのイベントループへ戻す | SharedArrayBuffer上の停止フラグは、隔離のないページでは作れない。coi-serviceworker（Service Workerで隔離の応答ヘッダーを付ける回避策）は、初回の再読み込みが要り、Firefoxのプライベートモードでは動かず、最終コミットが2023年12月で未解決の不具合がある。Binaryen Asyncify（コンパイル後のwasmを書き換えて中断を可能にする道具）は、[作者の解説](https://kripken.github.io/blog/wasm/2019/07/16/asyncify.html)によればコードの大きさが圧縮前で5割ほど増え得るので、JSPIで足りる以上は採らない。探索を明示的な状態機械に書き直す案は、nativeの探索の最内周を変えて棋力と速度の測定をやり直すことになる。`Worker.terminate()` は、置換表、USIの初期化、規則、設定を失うので通常の停止に使えない。 |
 | 対応ブラウザ | JSPIが既定で有効なブラウザだけとする。Chrome、Edge、Android版Chromeは137以降、Firefoxは153以降、Safariは27以降（iOS 27以降）。画面は `WebAssembly.Suspending` と `WebAssembly.promising` の有無で判定し、なければ対局を始めず理由を表示する。このうち検証して動作を保証するのはLinuxのChromeとFirefox、およびAndroid版Chromeであり、EdgeとSafariは画面と README に未検証と書く | 縮退モード（先読みを無効にし、中止をWorkerの作り直しで実現する）は、作り直しでUSIの初期化と規則が失われ、`GameController` の再初期化の経路はCECP専用であり、2つ目の対局モードは検証の組合せを倍にする。利用者が2026年11月25日にJSPI必須を選んだ。利用者は2026年11月29日に、Appleの端末を持たないのでSafariを検証の対象から外し、Edgeも外すと決めた。EdgeはChromeと同じV8で動く |
 | スレッド | Web版はスレッド数を1に固定し、USIで `Threads` を宣言せず、設定画面に出さない | wasmのスレッドは、nightlyのRustと共有メモリが必須で、上の方式と両立しない。`Threads` を最小1最大1で宣言すると、移植する設定画面がその値を持つ欄を表示してしまう。 |
-| 評価関数 | A型NNUE（外部ファイル）と、埋め込みの `nets/pst.bin` をそのまま使うPST＋FMの2つとし、Workerの作成時に1回選ぶ | `pst.bin` は、[ファイル形式](../../crates/minase/src/eval/pst/format.rs)の式でFMの次元を32としたときのファイル長930,548バイトと一致し、FMを含む。FMを除いたPST単独は、埋め込みファイルの一部を捨てた別の評価関数になる。PST＋FMは駒の数に応じた序中盤と終盤の点数の補間とFMを持つが、A型の駒と升の点数の部分はこれらを表せないので、PST＋FMをA型の形式に変換する案も採らない。利用者が2026年11月25日にPST＋FMを選んだ。 |
+| 評価関数 | A型NNUE（外部ファイル）と、埋め込みの `nets/pst.bin` をそのまま使うPST＋FMの2つとし、Workerの作成時に1回選ぶ | `pst.bin` は、[ファイル形式](../../../crates/minase/src/eval/pst/format.rs)の式でFMの次元を32としたときのファイル長930,548バイトと一致し、FMを含む。FMを除いたPST単独は、埋め込みファイルの一部を捨てた別の評価関数になる。PST＋FMは駒の数に応じた序中盤と終盤の点数の補間とFMを持つが、A型の駒と升の点数の部分はこれらを表せないので、PST＋FMをA型の形式に変換する案も採らない。利用者が2026年11月25日にPST＋FMを選んだ。 |
 | PST＋FMの組み込み方 | 既定で無効のフィーチャ `embedded-pst-search` の下で、探索の評価源にPST＋FMの枝を加え、Web版の入口からだけ選べるようにする。nativeの実行ファイルはこのフィーチャを有効にしない | nativeのUSIオプションにすると、CLI、CECP、教師生成、および対局比較の「どの評価で測ったか」の契約まで変わる。NNUE用とPST用でwasmを分けると、成果物と検証が2組になる。 |
 | minase本体の切り分け | ホストに依存する依存クレートとモジュールを既定のフィーチャへ移し、実行ファイルに `required-features` を付ける。新リポジトリは `default-features = false` で依存する | 探索の各所に `target_arch = "wasm32"` の分岐を置く案は、nativeで同じ構成を試験できない。探索と評価を新しいcrateへ抽出する案は、`pub(crate)` の可視性の境界、診断、および試験を広く変更することになる。探索のソースを新リポジトリへ写す案は、正が2つになる。 |
 | JSとの接着の置き場所 | 新リポジトリの薄いcrateに置き、minase本体にはJSとWorkerの知識を入れない。エンジンの接着のcrateとWorker側のホスト層（受信箱、ホストの4つの関数、`drive()` の呼び方）は1つのまとまりにし、画面、ネットの取得元、および設定ファイルの知識を持たせない。ネットのバイト列、期待するSHA-256、およびWeb版の設定の値はアプリの側が渡す | minaseに `crates/minase-wasm` を置く案は、wasm-bindgenとJSの事情をminaseのワークスペースと `Cargo.lock` に持ち込み、minaseがまだ持たない実行物のリリースの手順をwasmだけ先に作ることになる。利用者は2026年11月29日に、将来minaseから実行物をリリースするときにwasmも一緒に出す方針を示し、そのときまでは新リポジトリに置くことを選んだ。上のまとまりは、その時点で置き場所を移すだけで済むようにするための境界である |
@@ -228,7 +231,7 @@ minase-gui の `web/src` のうち、次のものを移植する。
 | `shared/cecp.ts`、`ai-vs-ai/` | 移植しない |
 | `main.ts` | 経路による振り分けをやめ、対局画面だけを組み立てる。JSPIがなければ対局画面の代わりに理由を表示する |
 
-規則セットの初期値は、ランチャーの起動引数 `--rules` に当たるアプリの定数で渡す。minaseは規則セットの既定値を持たないからである（[ADR](../adr/require-the-rule-set-through-the-protocol-and-keep-no-default.md)）。
+規則セットの初期値は、ランチャーの起動引数 `--rules` に当たるアプリの定数で渡す。minaseは規則セットの既定値を持たないからである（[ADR](../../adr/require-the-rule-set-through-the-protocol-and-keep-no-default.md)）。
 対局中の合法手と終局は、これまでどおりエンジンの応答に頼り、規則照会用のwasmで審判を二重に行わない。
 
 Vitestの単体試験のうち、`human-vs-ai/`、規則、開始局面、盤、棋譜、グラフ、および探索情報の表示の試験は移植する。`game`、`state`、`settings-panel`、`ponder` の試験は、USIのエンジン1台の場合を取り出して移す。そのうえで、先読みのない対局を閉じたときも `isready` で区切ることと、予想局面が終局のときの `gameover` には `isready` を送らないことの試験を足す。WebSocketとCECPとAI対AIの試験、およびランチャーのE2E試験は移さない。
@@ -282,20 +285,20 @@ minaseでは、USIの行単位の公開API、照会、Web版の設定、およ�
 
 ### フェーズ4: リリースと公開
 
-minaseの作業ブランチをmasterへ統合し、[リリースの手引き](../guides/release.md)に従ってminaseをリリースする。新リポジトリの依存をその版の `=X.Y.Z` に固定し、ネットの取得と照合、ライセンスとソースの表示を含めてPagesへ配備する。
+minaseの作業ブランチをmasterへ統合し、[リリースの手引き](../../guides/release.md)に従ってminaseをリリースする。新リポジトリの依存をその版の `=X.Y.Z` に固定し、ネットの取得と照合、ライセンスとソースの表示を含めてPagesへ配備する。
 完了条件は、「検証」の節の10が通り、「完了条件」の節の文書の作業を終えることである。
 
 ## 検証
 
 対象ブラウザは、Linuxのデスクトップ（Arch Linux）のChrome 158とFirefox 161、およびAndroidの実機（Galaxy Z Fold7）のChromeの3つとする。2026年11月29日の利用者の決定で、Appleの端末がないのでmacOSとiPhoneのSafariを、導入しないのでEdgeを対象から外した。
-wasmの線形メモリの大きさは試験用のページが `WebAssembly.Memory` の `buffer.byteLength` から表示し、Androidの実機のページ全体のメモリは、Linuxのデスクトップから `adb` でつないで、Chromeのレンダラーのプロセスの `dumpsys meminfo` の総PSSで測る。
+wasmの線形メモリの大きさは試験用のページが `WebAssembly.Memory` の `buffer.byteLength` から表示する。Androidの実機のページ全体のメモリは、利用者が2026年11月29日に、実機で動作を確かめたので測らないと決めた。
 測定の結果は、`docs/measurements/browser-wasm-app/` に1測定1ファイルで記録する。
 
 1. **ビルドと評価源**：minaseで、`cargo check --target wasm32-unknown-unknown -p minase-core`、`cargo check --lib --target wasm32-unknown-unknown --no-default-features -p minase`、および同じコマンドに `--features embedded-pst-search` を付けたものが通る。nativeの既定のビルド、`cargo clippy`、`cargo test`、および `cargo test --features embedded-pst-search` が通る。後者には、探索が使うPST＋FMの差分更新の値が、各局面で全計算の `eval::pst::evaluate` と一致する試験を含める。この試験は、FMの補正が0でない局面から、通常の手、成り、獅子の2回の取り（獅子が1手で2つの駒を取る指し方）、null move（手番だけを相手に渡す探索上の仮の手）、および着手を戻して別の手を指す手順をたどる。
-2. **nativeの退行**：作業ブランチの分岐元のコミットを、照合の参照、速度の基準、および直前の版の3つに与えて `scripts/bench/bench_compare.py` を `--depth 5`、A型ネットで実行し、局面ごとのノード数、最善手、評価値が一致する（終了コード0）。同じ実行は、直前の版に対する速度の比（親比）と、直前の版を繰り返し測ったときのばらつきの幅（分解能）を出力するので、両方を記録し、親比が「1−分解能」を下回らない。PV-MCTSは[デバッグの手引き](../guides/debugging.md)のPV-MCTSのbenchの比較で出力が一致する。nativeの実行ファイルで、`Threads` を1と2の両方にして、時計つきの `go` が自然に終わる場合、時計つきの `go` と `stop`、`go infinite` と `stop`、`go ponder` と `ponderhit`、および探索中の `quit` を流す。進捗の `info` 行の数は比べず、`stop` と `ponderhit` に対して `bestmove` が1回だけ返ること、`quit` では着手を返さずに終了することが、分岐元と同じである。
+2. **nativeの退行**：作業ブランチの分岐元のコミットを、照合の参照、速度の基準、および直前の版の3つに与えて `scripts/bench/bench_compare.py` を `--depth 5`、A型ネットで実行し、局面ごとのノード数、最善手、評価値が一致する（終了コード0）。同じ実行は、直前の版に対する速度の比（親比）と、直前の版を繰り返し測ったときのばらつきの幅（分解能）を出力するので、両方を記録し、親比が「1−分解能」を下回らない。PV-MCTSは[デバッグの手引き](../../guides/debugging.md)のPV-MCTSのbenchの比較で出力が一致する。nativeの実行ファイルで、`Threads` を1と2の両方にして、時計つきの `go` が自然に終わる場合、時計つきの `go` と `stop`、`go infinite` と `stop`、`go ponder` と `ponderhit`、および探索中の `quit` を流す。進捗の `info` 行の数は比べず、`stop` と `ponderhit` に対して `bestmove` が1回だけ返ること、`quit` では着手を返さずに終了することが、分岐元と同じである。
 3. **探索中の行の順序**：「探索中に届く行の処理の順序」の表の各列を、nativeの単体試験で、行と探索のイベントの順序を固定して確かめる。探索中の状態が `Running` の場合と `AwaitingStop` の場合の両方を含める。同じ列を時刻つきのUSIの台本で、対象ブラウザのそれぞれの実際のwasmに流し、両方の評価関数で、応答の重複と欠落がない。
-4. **深い再帰**：[測定記録](../measurements/adhoc/nnue-gen3-search-retune.md)の「クラッシュ」の節で異常終了した条件を出発点にする。条件は、`data/spsa/nnue-gen3-search-retune` に残る反復2でSPSAが係数を負の向きへずらした値θ−と、その局の474手目の局面である。`tuning` フィーチャを付けた、エンジンの試験用のwasmで、照会の間隔を0（4096ノードごとの時計の確認のたびに照会する）にし、`USI_Hash` をWeb版の上限にして、この条件を `go depth 19` まで探索する。試験用のWorkerは照会のたびに、その時点の探索の手数（ply）を記録する。照会は4096ノードごとにしか起きないので、深い経路を通っても200 ply以上の位置で照会が起きるとは限らない。起きなければ、同じ局の前後の局面と同じ係数で、200 ply以上の位置で照会が起きる局面を探し、見つかった局面と係数を測定記録に書いて固定する。合格の条件は、対象ブラウザのそれぞれで、異常終了せず、200 ply以上の位置での照会が少なくとも1回あり、その探索が最後まで進み、深さ19の反復までのノード数が、同じ条件で `tuning` を付けた通常の（8 MiBのスタックの）nativeのビルドと一致することである。ノード数が一致しなければ、32ビットのwasmと64ビットのnativeの違いなどの原因を調べて本書を改訂する。溢れた場合は「探索のスタック」の節の対策に進む。
-5. **資源と遅延**：Androidの実機のChromeで、初期化、両方の評価関数、`USI_Hash` の上限での再設定の繰り返し、および評価関数を替えてのWorkerの作り直しを時刻つきの台本で行い、wasmの線形メモリの大きさとページ全体のメモリを分けて記録する。対象ブラウザのそれぞれで、`stop` を送ってから `bestmove` を受けるまでの時間を測る。また、残り持ち時間0、秒読み1000 msの `go ponder` を流し、探索の途中で `ponderhit` を送って、送信側の同じ時計で「`bestmove` を受けた時刻−`ponderhit` を送った時刻−（1000 ms−`ByoyomiMargin`）」の正の部分を締切の超過分として測る。Web版の `ByoyomiMargin` は超過分の最大値を上回る値に決める。
+4. **深い再帰**：[測定記録](../../measurements/adhoc/nnue-gen3-search-retune.md)の「クラッシュ」の節で異常終了した条件を出発点にする。条件は、`data/spsa/nnue-gen3-search-retune` に残る反復2でSPSAが係数を負の向きへずらした値θ−と、その局の474手目の局面である。`tuning` フィーチャを付けた、エンジンの試験用のwasmで、照会の間隔を0（4096ノードごとの時計の確認のたびに照会する）にし、`USI_Hash` をWeb版の上限にして、この条件を `go depth 19` まで探索する。試験用のWorkerは照会のたびに、その時点の探索の手数（ply）を記録する。照会は4096ノードごとにしか起きないので、深い経路を通っても200 ply以上の位置で照会が起きるとは限らない。起きなければ、同じ局の前後の局面と同じ係数で、200 ply以上の位置で照会が起きる局面を探し、見つかった局面と係数を測定記録に書いて固定する。合格の条件は、対象ブラウザのそれぞれで、異常終了せず、200 ply以上の位置での照会が少なくとも1回あり、その探索が最後まで進み、深さ19の反復までのノード数が、同じ条件で `tuning` を付けた通常の（8 MiBのスタックの）nativeのビルドと一致することである。ノード数が一致しなければ、32ビットのwasmと64ビットのnativeの違いなどの原因を調べて本書を改訂する。溢れた場合は「探索のスタック」の節の対策に進む。
+5. **資源と遅延**：Androidの実機のChromeで、初期化、両方の評価関数、`USI_Hash` の上限での再設定の繰り返し、および評価関数を替えてのWorkerの作り直しを時刻つきの台本で行い、wasmの線形メモリの大きさを記録する。対象ブラウザのそれぞれで、`stop` を送ってから `bestmove` を受けるまでの時間を測る。また、残り持ち時間0、秒読み1000 msの `go ponder` を流し、探索の途中で `ponderhit` を送って、送信側の同じ時計で「`bestmove` を受けた時刻−`ponderhit` を送った時刻−（1000 ms−`ByoyomiMargin`）」の正の部分を締切の超過分として測る。Web版の `ByoyomiMargin` は超過分の最大値を上回る値に決める。
 6. **画面の機能**：両方の評価関数で、規則セットの選択、開始局面の編集、先後の選択、3つの時間方式（1手の固定時間、秒読みのない持ち時間、秒読みつきの持ち時間）、先読み、MultiPV、棋譜、評価値グラフ、および過去局面の探索情報が動く。この組合せは移植した単体試験と台本で確かめ、実際のwasmでは対象ブラウザのそれぞれで両方の評価関数の対局を1局ずつ最後まで指す。Androidの実機のChromeでは、先読みとMultiPVを併用した対局と、評価関数を替えた再戦を最後まで指せる。検証5で締切の超過分が最も大きかった端末で、先読みを有効にした秒読み1秒の対局を20局指し、画面の時計で時間切れがない。
 7. **規則照会と再戦**：minase-gui の `src/main.rs` の試験から移した入力と期待値の試験が、規則照会用のwasmに対して通る。実際に約1万手を適用する合法な棋譜（開始局面の次の手数を1とし、手数の上限まで着手を並べたもの）のプレビューで、Androidの実機のChromeのメインスレッドが1回の呼び出しで塞がる時間が200 ms以内である。超えた場合は規則照会を専用のWorkerへ移す。中止の直後の再戦（先読みの有無の両方、先読みのない対局の時間切れの直後、およびエンジンが最初の `readyok` を返す前の中止を含む）で、前の対局の応答が次の対局へ混入しない。
 8. **ネットの照合**：A型ネットと同じ長さで、復号はできるがSHA-256の異なるファイル（重みの1バイトを書き換えたもの）をWorkerに渡すと、USIの初期化が完了せず、画面が理由を表示して対局を始めない。
@@ -306,7 +309,7 @@ wasmの線形メモリの大きさは試験用のページが `WebAssembly.Memor
 
 - 「検証」の節のすべてが通る。
 - 新リポジトリが、crates.ioでリリースしたminaseの版に固定され、Pagesの公開URLで公開されている。
-- [設計書の書き方](README.md#完了時の移し替えと凍結)に従い、完了後も有効な内容を移す。PST＋FMをWeb版の探索に使う範囲を定める新しいADRと、ホストに依存する層をフィーチャで切り分ける決定のADRを書き、継ぎ目の契約（照会の位置、行の処理の順序、Web版の設定）をminaseのdocコメントへ移す。AGENTS.md の「関連プロジェクト」の節に新リポジトリを加える。
+- [設計書の書き方](../README.md#完了時の移し替えと凍結)に従い、完了後も有効な内容を移す。PST＋FMをWeb版の探索に使う範囲を定める新しいADRと、ホストに依存する層をフィーチャで切り分ける決定のADRを書き、継ぎ目の契約（照会の位置、行の処理の順序、Web版の設定）をminaseのdocコメントへ移す。AGENTS.md の「関連プロジェクト」の節に新リポジトリを加える。
 - 本書の「状態」を完了の段落に書き換え、測定記録へのリンクを置き、`docs/plans/archived/` へ移してリンクを直し、docs/ROADMAP.md の状態表と現在地を更新する。
 
 ## 参考資料
