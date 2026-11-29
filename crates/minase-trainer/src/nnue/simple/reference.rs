@@ -191,9 +191,10 @@ struct PositionGradient {
     du: [f32; 32],
     gy: f32,
 }
-/// 各局面の積はf32、局面方向の和はf64。活性化の両境界の微分は0。
-/// 後段は128局面ごとの部分和を取り、行は逆索引と同じ局面・視点・列の順で足す。
-/// どちらも4つの連続区間の和を距離2、1の木で合わせる。
+/// 各局面の積はf32。活性化の両境界の微分は0。
+/// 後段は128局面ごとの部分和を倍精度で求める。
+/// 実の行は逆索引と同じ局面・視点・列の順に、4つの連続区間で単精度の部分和を求める。
+/// どちらも距離2、1の木で部分和を倍精度で合わせる。
 /// 仮想行は単精度に丸めた実の行を玉の区分順に倍精度で足す。
 pub fn backward(
     w: &Parameters,
@@ -266,11 +267,19 @@ pub fn backward(
         }
     }
     for (row, occurrences) in rows {
+        let n = occurrences.len();
+        let chunk = n.div_ceil(4);
+        let ranges: [_; 4] = std::array::from_fn(|warp| {
+            &occurrences[(warp * chunk).min(n)..((warp + 1) * chunk).min(n)]
+        });
         for j in 0..h {
-            result[P::FtWeights][row * h + j] = sum_four(occurrences.len(), |e| {
-                let (b, v) = occurrences[e];
-                f64::from(positions[b].da[v * h + j])
-            }) as f32;
+            let [p0, p1, p2, p3] = ranges.map(|range| {
+                let partial = range
+                    .iter()
+                    .fold(0.0_f32, |sum, &(b, v)| sum + positions[b].da[v * h + j]);
+                f64::from(partial)
+            });
+            result[P::FtWeights][row * h + j] = ((p0 + p2) + (p1 + p3)) as f32;
         }
     }
     for row in 0..SPEC.piece_inputs() {

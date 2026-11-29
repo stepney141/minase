@@ -158,6 +158,35 @@ fn all_parameter_arrays_have_correct_gradients_and_virtual_rows_sum_buckets() {
             .all(|(_, row)| row.iter().all(|&v| v == 0.0))
     );
 }
+
+#[test]
+fn sparse_gradients_round_each_range_before_the_f64_tree() {
+    let width = 2;
+    let mut w = Parameters::zeros(width).unwrap();
+    w[P::FtBiases][0] = 0.25;
+    w[P::L1Weights][0] = 1.0;
+    w[P::L2Weights][0] = 1.0;
+    w[P::L3Weights][0] = 1.0;
+    w[P::L3Bias][0] = -0.25;
+    let row = SPEC.piece_inputs() + 7;
+    let features = vec![Features::new([vec![row], vec![]]).unwrap(); 16];
+    let mut targets = [0.5_f32; 16];
+    // Output 0 and ratio 1 give dA = (0.5 - target) / 32.
+    // The predecessor of 0.5 yields 2^-30, half an ulp at 2^-6.
+    targets[0] = 0.0;
+    targets[1] = 0.5 - f32::EPSILON / 4.0;
+    targets[4] = 1.0;
+    targets[8] = targets[1];
+    let scale = Scale::new(1016.0).unwrap();
+    let (_, g) = backward(&w, scale, &features, &targets).unwrap();
+
+    // The first range loses its residual in f32. The f64 tree keeps the
+    // second residual, paired with 2^-6, before cancellation.
+    let expected = 2.0_f32.powi(-30).to_bits();
+    assert_eq!(g[P::FtWeights][row * width].to_bits(), expected);
+    assert_eq!(g[P::FtVirtual][7 * width].to_bits(), expected);
+}
+
 #[test]
 fn activation_boundary_derivatives_are_zero_in_every_layer() {
     let mut w = active_model();

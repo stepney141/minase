@@ -698,6 +698,86 @@ fn update(
 
 #[test]
 #[ignore = "requires a CUDA GPU and NVRTC"]
+fn gpu_sparse_reduce_rounds_each_range_before_the_f64_tree() {
+    use crate::nnue::data::{PackedOccurrence, SENTINEL};
+    use cudarc::driver::PushKernelArg;
+
+    let device = Device::new(0).unwrap();
+    let kernels = Kernels::new(&device).unwrap();
+    let stream = &device.compute;
+    let (h, n) = (34, 129);
+    let stride = backward_len(h);
+    let mut backward = vec![0.0_f32; n * stride];
+    let term = |j: usize| (j + 1) as f32 / 128.0;
+    for j in 0..h {
+        if j.is_multiple_of(2) {
+            let big = (1_u32 << 24) as f32;
+            // With 33 occurrences per range, partials are (big, -big, 1, 0).
+            // Range 0 loses its 1 in f32; the tree must retain range 2's 1.
+            backward[j] = big;
+            backward[stride + j] = 1.0;
+            backward[33 * stride + j] = -big;
+            backward[66 * stride + j] = 1.0;
+        } else {
+            let big = (1_u64 << 60) as f32;
+            // Position 32 still belongs to range 0 and loses its small term.
+            // The (2, 1) tree then cancels the large terms and retains 3 * term.
+            backward[j] = big;
+            backward[32 * stride + j] = term(j);
+            backward[33 * stride + j] = term(j);
+            backward[66 * stride + j] = -big;
+            backward[128 * stride + j] = 2.0 * term(j);
+        }
+    }
+
+    let entries: Vec<_> = (0..n)
+        .map(|b| PackedOccurrence::new(b, 0, 0, false).unwrap().word())
+        .collect();
+    let starts = stream.clone_htod(&[0_u32, 2]).unwrap();
+    let offsets = stream.clone_htod(&[0_u32, 128, n as u32]).unwrap();
+    let entries = stream.clone_htod(&entries).unwrap();
+    let features = stream.clone_htod(&[0_u32, SENTINEL].repeat(n)).unwrap();
+    let backward = stream.clone_htod(&backward).unwrap();
+    let mut gradients = stream.alloc_zeros::<f32>(h).unwrap();
+    let mut written_rows = stream.alloc_zeros::<u32>(2).unwrap();
+    let mut update_marks = stream.alloc_zeros::<bool>(1).unwrap();
+    let mut update_rows = stream.alloc_zeros::<u32>(1).unwrap();
+    let mut update_count = stream.alloc_zeros::<u32>(1).unwrap();
+    let mut status = stream.alloc_zeros::<u32>(1).unwrap();
+    let (width, columns) = (h as u32, 1_u32);
+    let mut args = stream.launch_builder(&kernels.sparse_reduce);
+    args.arg(&starts)
+        .arg(&offsets)
+        .arg(&entries)
+        .arg(&features)
+        .arg(&backward)
+        .arg(&mut gradients)
+        .arg(&mut written_rows)
+        .arg(&mut update_marks)
+        .arg(&mut update_rows)
+        .arg(&mut update_count)
+        .arg(&width)
+        .arg(&columns)
+        .arg(&mut status);
+    // SAFETY: both segments identify row 0 through valid occurrences. Buffers
+    // cover one real row, two segments, and 129 positions; padded lanes do not load.
+    unsafe {
+        args.launch(grid(2, 1).unwrap()).unwrap();
+    }
+    check_status(&device, &status).unwrap();
+    let actual = stream.clone_dtoh(&gradients).unwrap();
+    for (j, value) in actual.into_iter().enumerate() {
+        let expected = if j.is_multiple_of(2) {
+            1.0
+        } else {
+            3.0 * term(j)
+        };
+        assert_eq!(value.to_bits(), expected.to_bits(), "column {j}");
+    }
+}
+
+#[test]
+#[ignore = "requires a CUDA GPU and NVRTC"]
 fn gpu_sparse_updates_clear_disappearing_rows_and_match_cpu() {
     let device = Device::new(0).unwrap();
     let mut w = sparse_model();

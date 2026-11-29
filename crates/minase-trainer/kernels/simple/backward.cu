@@ -29,9 +29,8 @@ extern "C" __global__ void simple_backward(
     }
     if (t < 32 && (!isfinite(dy[t]) || !isfinite(du[t]))) atomicOr(nonfinite, 1u);
 }
-// Each warp reads adjacent components of one position. Four contiguous
-// position ranges are accumulated in f64, then combined by the tree (2, 1).
-// Every lane reaches both barriers, including padded columns.
+// Combine four warp partials for adjacent columns in f64 by the tree (2, 1).
+// Every lane reaches the barriers, including padded columns.
 __device__ double column_sum(double value, double* scratch) {
     unsigned t = threadIdx.x, warp = t / 32;
     scratch[t] = value;
@@ -106,6 +105,8 @@ extern "C" __global__ void simple_clear_ft_gradients(
 // Launch over existing segments, not all real rows. Only the first segment
 // owns the row; the other segments return uniformly before any barrier.
 // Absent rows remain +0.0 after clearing the previous batch's writes.
+// Each warp sums its contiguous ceil(n/4)-sized occurrence range in index
+// order in f32; column_sum combines the four partials in f64.
 extern "C" __global__ void simple_sparse_reduce(
     const unsigned* starts, const unsigned* offsets, const unsigned* entries,
     const unsigned* features, const float* backward, float* gradients,
@@ -133,16 +134,16 @@ extern "C" __global__ void simple_sparse_reduce(
     unsigned chunk = (end - begin + 3) / 4;
     for (unsigned tile = 0; tile < H; tile += 32) {
         unsigned j = tile + lane;
-        double sum = 0;
+        float sum = 0.0f;
         if (j < H) {
             for (unsigned e = begin + warp * chunk; e < min(begin + (warp + 1) * chunk, end); ++e) {
                 unsigned word = entries[e], b = word >> 10, v = (word >> 9) & 1;
-                sum += (double)backward[(unsigned long long)b * (2 * H + 65) + v * H + j];
+                sum += backward[(unsigned long long)b * (2 * H + 65) + v * H + j];
             }
         }
-        sum = column_sum(sum, scratch);
+        double total = column_sum((double)sum, scratch);
         if (!warp && j < H) {
-            float value = (float)sum;
+            float value = (float)total;
             if (!isfinite(value)) atomicOr(nonfinite, 1u);
             gradients[row * H + j] = value;
         }
