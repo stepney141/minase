@@ -17,6 +17,7 @@ import argparse
 import json
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 
@@ -60,9 +61,11 @@ class Engine:
     def search(self, moves: list[str], go: str) -> dict[str, object]:
         position = "position startpos" + (" moves " + " ".join(moves) if moves else "")
         self.send(position)
+        started = time.monotonic()
         self.send(go)
         lines = self.wait_for("bestmove")
-        result: dict[str, object] = {"go": go, "bestmove": lines[-1].split()[1]}
+        wall_ms = (time.monotonic() - started) * 1000
+        result: dict[str, object] = {"go": go, "bestmove": lines[-1].split()[1], "wall_ms": wall_ms}
         for line in lines:
             if line.startswith("info string movestats root "):
                 result["root"] = parse_fields(line.split()[4:])
@@ -100,6 +103,7 @@ def main() -> int:
     parser.add_argument("--max-ply", type=int, default=100000)
     parser.add_argument("--base-ms", type=int, default=10000)
     parser.add_argument("--inc-ms", type=int, default=100)
+    parser.add_argument("--byoyomi-ms", type=int, help="clock mode: send byoyomi instead of base and increment")
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
     options = [
@@ -122,10 +126,13 @@ def main() -> int:
                     for ply, turn in enumerate(turns[: args.max_ply]):
                         side = turn["side"]
                         if side == args.side:
-                            go = (
-                                f"go btime {clock['black']} wtime {clock['white']}"
-                                f" binc {args.inc_ms} winc {args.inc_ms}"
-                            )
+                            if args.byoyomi_ms is None:
+                                go = (
+                                    f"go btime {clock['black']} wtime {clock['white']}"
+                                    f" binc {args.inc_ms} winc {args.inc_ms}"
+                                )
+                            else:
+                                go = f"go btime 0 wtime 0 byoyomi {args.byoyomi_ms}"
                             result = engine.search(moves, go)
                             result.update(pair=pair, ply=ply, side=side)
                             out.write(json.dumps(result) + "\n")
