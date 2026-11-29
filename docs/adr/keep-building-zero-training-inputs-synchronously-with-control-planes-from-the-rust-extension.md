@@ -7,7 +7,7 @@
 ## コンテキスト
 
 学習器の`encode_planes`は、ネットの入力の159面のうち、駒の配置の95面をGPUで作る一方、利きの64面は盤をCPUへ戻してRust拡張の`control_planes`で計算し、結果をGPUへ送り直している（[利きの面をRust拡張で作るADR](read-lishogi-mnsd-into-the-zero-trainer-and-build-control-planes-in-a-rust-extension.md)）。
-[GPU計算ボトルネック調査](../audits/gpu-computation-bottlenecks-2026-11-28.md)は、この往復を含む入力の組み立てが作業機の簡易な学習で1ミクロバッチの約1.4%だったと報告し、[GPU実行の高速化の設計書](../plans/alphazero-rl-gpu-speedup.md)は、3回目の強化学習の条件で組み立てを除いた場合の短縮の上限を測り、5%を超える場合に限り前処理を改めると定めた。
+[GPU計算ボトルネック調査](../audits/gpu-computation-bottlenecks-2026-11-28.md)は、この往復を含む入力の組み立てが作業機の簡易な学習で1ミクロバッチの約1.4%だったと報告し、[GPU実行の高速化の設計書](../plans/archived/alphazero-rl-gpu-speedup.md)は、3回目の強化学習の条件で組み立てを除いた場合の短縮の上限を測り、5%を超える場合に限り前処理を改めると定めた。
 
 RTX 4090を4枚積んだ機械で、全体のバッチ256、ミクロバッチ64、bf16、`torch.compile`ありの200回の更新を測ると、入力を前もってGPUに置いた学習は通常の学習より5.10%短かった（[上限の測定](../measurements/alphazero-rl-gpu-speedup/alphazero-rl-gpu-speedup-trainer-prep.md)）。
 この上限が閾値を超えたので、2つの方式を試作し、同じ更新列の学習で現行と交互に3回ずつ測った（[試作の測定](../measurements/alphazero-rl-gpu-speedup/alphazero-rl-gpu-speedup-prep-variants.md)）。

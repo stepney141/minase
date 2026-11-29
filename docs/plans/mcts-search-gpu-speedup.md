@@ -28,7 +28,7 @@
 
 本計画の対象は、`crates/minase/src/search/mcts/`配下の`engine.rs`、`driver.rs`、`tree.rs`、および`puct.rs`を含む探索制御と、`crates/minase/src/nn/`配下の`onnx.rs`、`encoding.rs`、および`evaluator.rs`を含む対局推論境界である。
 
-一方で、`crates/minase/src/bin/minase/zero_selfplay/`とPyTorch製学習器は[AlphaZero型探索の学習器と自己対局生成のGPU実行の高速化の設計書](alphazero-rl-gpu-speedup.md)へ分離する。
+一方で、`crates/minase/src/bin/minase/zero_selfplay/`とPyTorch製学習器は[AlphaZero型探索の学習器と自己対局生成のGPU実行の高速化の設計書](archived/alphazero-rl-gpu-speedup.md)へ分離する。
 さらに`crates/minase`全体の`unsafe_code = "forbid"`制約およびPUCT（Predictor Upper Confidence Trees）定数自体の数値最適化は変更対象から外し、定数調整は[PUCTの係数と方策の温度をSPSAで調整する設計書](mcts-puct-spsa.md)で扱う。
 
 ## 依存関係

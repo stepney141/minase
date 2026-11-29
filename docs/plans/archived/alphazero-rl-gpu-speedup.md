@@ -5,7 +5,7 @@
 minaseのAlphaZero型の強化学習は、方策と価値を出すニューラルネットワーク（以下ネット）を、自己対局と学習の繰り返しで強くする。
 1サイクルでは、作業機（開発者の手元の計算機）で動く実行器`runner.py`が、vast.aiで時間貸しされるGPU 4枚の機械（以下、借りた機械）で、自己対局の生成器`zero-selfplay`、PyTorchの学習器、および照合（学習したネットを推論用の形式で動かした出力が学習器の出力と一致するかの確認）の3つのプロセスを順に動かし、出力のファイルを検査和（SHA-256）で確かめながら作業機へ受け取る。
 この設計書は、学習の式と教師データの作り方を変えずに、この1サイクルを短くする変更を定める。
-[GPU計算ボトルネック調査報告](../audits/gpu-computation-bottlenecks-2026-11-28.md)の集計では、2回目の強化学習のサイクル90〜100で、1サイクルの中央値約1,009秒のうち約396秒は、3つのプロセスが計時している区間の外にあった。
+[GPU計算ボトルネック調査報告](../../audits/gpu-computation-bottlenecks-2026-11-28.md)の集計では、2回目の強化学習のサイクル90〜100で、1サイクルの中央値約1,009秒のうち約396秒は、3つのプロセスが計時している区間の外にあった。
 報告は、その多くを、実行器がファイルを1つずつ受け取って照合する時間と、状態を照会した後に60秒待機する監視のために工程の終了に気づくのが遅れる時間だと推定しているが、内訳は測っていない。
 また、作業機の測定では生成器がGPUの推論で律速されており、その生成器は、手ごとに作り直す探索木と、全局を同じ初期局面から始める設定での共通の序盤で、同じ局面をネットに評価させ直している。
 学習器は、ネットの入力のうち駒の利きを表す面をCPUで計算するためにデータをGPUとCPUの間で往復させているが、作業機の簡易な測定では、この往復を含む入力の組み立ての時間は1回の学習の計算の約1.4%だった。
@@ -14,12 +14,10 @@ minaseのAlphaZero型の強化学習は、方策と価値を出すニューラ�
 
 ## 状態
 
-進行中。
-本設計書は2026年11月28日に起案され、同じ日に着手した。
-フェーズ1とフェーズ2は完了し、フェーズ3は実装を終えて採否の測定中である。
-変更前の工程の切れ目の時間の中央値は143.1秒（[測定記録](../measurements/alphazero-rl-gpu-speedup/alphazero-rl-gpu-speedup-before.md)）、学習器の前処理の上限は5.10%（[測定記録](../measurements/alphazero-rl-gpu-speedup/alphazero-rl-gpu-speedup-trainer-prep.md)）、評価の重複はスレッドの中で`initial`が22.45%、`shuffled-setup`が10.54%だった（[測定記録](../measurements/alphazero-rl-gpu-speedup/alphazero-rl-gpu-speedup-duplicates.md)）。
-次の一手は、借りた機械でキャッシュの有無の6回の生成を終えて採否を決め、フェーズ4の2つの方式の試作を測ることである。
-借用は、利用者が2026年11月28日に合計20米ドルを上限として承認した。
+本書は中断の時点で凍結した記録であり、以後の変更を反映しない。現行の仕様はコードのdocコメントに、設計判断は[docs/adr/](../../adr/README.md)にある。
+中断。2026年11月28日に起案と着手をし、同じ日に全フェーズを終えたが、工程の切れ目の時間の中央値は変更前の143.1秒から72.2秒への約50%の短縮で、完了条件の半分（71.6秒）に0.6秒届かず、利用者の決定でこの結果のまま閉じた（[変更前](../../measurements/alphazero-rl-gpu-speedup/alphazero-rl-gpu-speedup-before.md)、[変更後](../../measurements/alphazero-rl-gpu-speedup/alphazero-rl-gpu-speedup-after.md)）。
+分かったことは次のとおりである。実行器の受信の一括化と借りた機械の側の待ち合わせで、終了の検知の遅れは75.3秒から1.6秒、1サイクルの遠隔呼び出しは302回から103回に減り、残りの大半は学習の後に照合を起動する前に学習の出力を受け取る約45秒である。自己対局の出力のキャッシュは1手64回の探索の生成を17.3%速くし、教師データの統計を変えなかったので採った（[測定記録](../../measurements/alphazero-rl-gpu-speedup/alphazero-rl-gpu-speedup-cache.md)）。学習器の前処理は、上限が5.10%（[測定記録](../../measurements/alphazero-rl-gpu-speedup/alphazero-rl-gpu-speedup-trainer-prep.md)）で、試作した先読みとGPUでの利きの計算の短縮が1.65%と1.69%だったので改めなかった（[測定記録](../../measurements/alphazero-rl-gpu-speedup/alphazero-rl-gpu-speedup-prep-variants.md)）。
+次の計画へ引き継ぐ成果物は、masterへ統合した実行器とキャッシュの変更、3つのADR、工程の切れ目を測る記録（実行器の`<cycles_dir>-trace.jsonl`と借りた機械の時計のファイル）とその集計スクリプト、およびONNX Runtimeの書庫をNASから送る起動スクリプトであり、学習の出力の受信を照合と並行させる変更は、採るなら別に設計する。
 
 ## 目的
 
@@ -37,20 +35,20 @@ minaseのAlphaZero型の強化学習は、方策と価値を出すニューラ�
 
 キャッシュは自己対局の生成器からだけ有効にし、対局用PV-MCTS（`crates/minase/src/search/mcts/`）と照合の推論の動作は変えない。
 キャッシュを有効にすると、TensorRTではバッチの組み方で同じ入力の出力が誤差の範囲で変わるので、別のバッチで推論した値を使い回す分だけ生成される対局が現在と変わる。
-対局用PV-MCTSの探索は[対局用PV-MCTSの高速化の設計書](mcts-search-gpu-speedup.md)が扱う。
+対局用PV-MCTSの探索は[対局用PV-MCTSの高速化の設計書](../mcts-search-gpu-speedup.md)が扱う。
 学習器のリプレイバッファ（直近のサイクルの自己対局の教師データを学習に使う範囲）の読み込み（中央値68秒、上の396秒には含まれない）は、プロセスの中の処理であり、3回目の強化学習ではリプレイバッファを直近4万局に限って大きさを抑えるので、対象外とする。
 照合を次のサイクルの生成と並行させることは、照合に通る前のネットで生成を始めることになり、照合に落ちたときに生成が無駄になるので採らない。
 
 ## 依存関係
 
-- 実行器が受け取ったファイルを検査和で照合してから名前を変えて確定する規則と、最後の受け取りを照合してから機械を削除する規則は、[ColabのGPUを借りて状態をNASに置くADR](../adr/rent-colab-gpus-through-the-cli-and-keep-state-on-the-nas.md)と[vast.aiでサイクルを回すADR](../adr/run-zero-cycles-on-vast-ai-until-the-deadline-and-delete-the-machine-after-a-verified-final-fetch.md)に従い、本計画でもこれらの規則を保つ。
-- 転送の時間の上限は、[転送の時間の上限を大きさから求める教訓](../lessons/derive-transfer-time-limits-from-size.md)に従う。
-- 自己対局で1手ごとに探索木を作り直す規則は、[自己対局の葉を多くの対局から集めて1手ごとに木を作り直すADR](../adr/batch-zero-self-play-leaves-across-many-games-with-a-fresh-tree-per-move.md)に従い、キャッシュはネットの出力だけを使い回す。
-- 学習器のコンパイルと決定性の設定は、[DDPの中でコンパイルするADR](../adr/compile-the-zero-training-forward-inside-ddp-with-eager-rounding-and-deterministic-inductor-kernels.md)と[コンパイルした学習の数値をGPUのbf16で確かめる教訓](../lessons/check-compiled-training-numerics-on-the-gpu-in-bf16.md)に従う。
-- 利きの面の仕様は、[利きの面をRust拡張で作るADR](../adr/read-lishogi-mnsd-into-the-zero-trainer-and-build-control-planes-in-a-rust-extension.md)に従う。
-- 3回目の強化学習の条件（全体のバッチ256、ミクロバッチ64、GPU 4枚、1手64回の探索、直近4万局のリプレイバッファ）は、[3回目の強化学習の設計書](alphazero-rl-3.md)に従う。
-- 自己対局のキャッシュは、[Leela Chess Zeroから移せる工夫の提案](../proposals/lc0-transfer-candidates.md)の候補「自己対局でのNN出力の再利用」を引き継ぐ。
-- 分布の比較には、[分布の規則には同じネットの対照を置く教訓](../lessons/use-a-same-net-control-for-distribution-rules.md)を反映する。
+- 実行器が受け取ったファイルを検査和で照合してから名前を変えて確定する規則と、最後の受け取りを照合してから機械を削除する規則は、[ColabのGPUを借りて状態をNASに置くADR](../../adr/rent-colab-gpus-through-the-cli-and-keep-state-on-the-nas.md)と[vast.aiでサイクルを回すADR](../../adr/run-zero-cycles-on-vast-ai-until-the-deadline-and-delete-the-machine-after-a-verified-final-fetch.md)に従い、本計画でもこれらの規則を保つ。
+- 転送の時間の上限は、[転送の時間の上限を大きさから求める教訓](../../lessons/derive-transfer-time-limits-from-size.md)に従う。
+- 自己対局で1手ごとに探索木を作り直す規則は、[自己対局の葉を多くの対局から集めて1手ごとに木を作り直すADR](../../adr/batch-zero-self-play-leaves-across-many-games-with-a-fresh-tree-per-move.md)に従い、キャッシュはネットの出力だけを使い回す。
+- 学習器のコンパイルと決定性の設定は、[DDPの中でコンパイルするADR](../../adr/compile-the-zero-training-forward-inside-ddp-with-eager-rounding-and-deterministic-inductor-kernels.md)と[コンパイルした学習の数値をGPUのbf16で確かめる教訓](../../lessons/check-compiled-training-numerics-on-the-gpu-in-bf16.md)に従う。
+- 利きの面の仕様は、[利きの面をRust拡張で作るADR](../../adr/read-lishogi-mnsd-into-the-zero-trainer-and-build-control-planes-in-a-rust-extension.md)に従う。
+- 3回目の強化学習の条件（全体のバッチ256、ミクロバッチ64、GPU 4枚、1手64回の探索、直近4万局のリプレイバッファ）は、[3回目の強化学習の設計書](../alphazero-rl-3.md)に従う。
+- 自己対局のキャッシュは、[Leela Chess Zeroから移せる工夫の提案](../../proposals/lc0-transfer-candidates.md)の候補「自己対局でのNN出力の再利用」を引き継ぐ。
+- 分布の比較には、[分布の規則には同じネットの対照を置く教訓](../../lessons/use-a-same-net-control-for-distribution-rules.md)を反映する。
 
 ## 設計判断
 
@@ -209,12 +207,12 @@ PyTorch Profilerの同期の時間は、先に投入したGPUの計算や通信�
 
 - フェーズ5の工程の切れ目の時間の中央値が、フェーズ1の中央値の半分以下になっている。
 - 自己対局のキャッシュと学習器の前処理の改善について、本書の基準による採否が決まり、採った変更の正しさが検証の手順で確かめられている。
-- 測定記録、採った方式ごとのADR、および[強化学習の手引き](../guides/alphazero-training.md)の所要時間の見込みの改訂がそろっている。
+- 測定記録、採った方式ごとのADR、および[強化学習の手引き](../../guides/alphazero-training.md)の所要時間の見込みの改訂がそろっている。
 
 ## 参考資料
 
-- [GPU計算ボトルネック調査報告](../audits/gpu-computation-bottlenecks-2026-11-28.md)
-- [基礎測定記録（2026年11月28日）](../measurements/adhoc/gpu-bottlenecks-20261128.md)
-- [3回目の強化学習の設計書](alphazero-rl-3.md)
-- [Leela Chess Zeroから移せる工夫の提案](../proposals/lc0-transfer-candidates.md)
-- [強化学習の手引き](../guides/alphazero-training.md)
+- [GPU計算ボトルネック調査報告](../../audits/gpu-computation-bottlenecks-2026-11-28.md)
+- [基礎測定記録（2026年11月28日）](../../measurements/adhoc/gpu-bottlenecks-20261128.md)
+- [3回目の強化学習の設計書](../alphazero-rl-3.md)
+- [Leela Chess Zeroから移せる工夫の提案](../../proposals/lc0-transfer-candidates.md)
+- [強化学習の手引き](../../guides/alphazero-training.md)

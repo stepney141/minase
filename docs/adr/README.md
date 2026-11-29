@@ -459,3 +459,4 @@ A型は、王の位置で条件付けず、盤上の全部の駒の駒状態と�
 - 2026年11月27日 [静止探索に入れない獅子の手は、捕獲の生成の後で除く](keep-filtering-excluded-lion-captures-after-qsearch-generation.md)
 - 2026年11月28日 [AlphaZero型探索の学習器は、入力の組み立てを更新ごとに同期して行い、利きの面はRust拡張で計算し続ける](keep-building-zero-training-inputs-synchronously-with-control-planes-from-the-rust-extension.md)
 - 2026年11月28日 [AlphaZero型探索の自己対局の生成器は、スレッドごとの推論器にネットの出力のキャッシュを置き、同じバッチの中の同じ入力を1回だけ推論する](reuse-network-outputs-per-thread-in-zero-self-play.md)
+- 2026年11月28日 [AlphaZero型探索の実行器は、工程の成果物を一括で受け取り、プロセスの終了を借りた機械の側で待ち、送信して照合したファイルの検査和を使い回す](receive-zero-outputs-in-batches-and-wait-for-process-ends-on-the-rented-machine.md)

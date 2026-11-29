@@ -1,0 +1,301 @@
+{
+  "cycles": [
+    101,
+    105
+  ],
+  "median_gap_seconds": 72.18302512168884,
+  "median_breakdown": {
+    "receive": 51.37861490249634,
+    "send": 6.539158582687378,
+    "detect": 1.6423523426055908,
+    "other": 12.622899293899536
+  },
+  "median_gap_after": {
+    "selfplay": 8.515433549880981,
+    "train": 49.530285596847534,
+    "check": 13.645170211791992
+  },
+  "median_remote_calls_in_cycle": 103,
+  "results": [
+    {
+      "cycle": 101,
+      "offset_seconds": 0.01107025146484375,
+      "process_seconds": {
+        "selfplay": 308.5253565311432,
+        "train": 128.61490964889526,
+        "check": 109.9253797531128
+      },
+      "gap_seconds": 112.75574111938477,
+      "breakdown": {
+        "receive": 50.61144971847534,
+        "send": 50.301790714263916,
+        "detect": 1.3414278030395508,
+        "other": 10.501072883605957
+      },
+      "remote_calls_in_gaps": 37,
+      "remote_calls_in_cycle": 103,
+      "gaps": [
+        {
+          "after": "selfplay",
+          "seconds": 52.245444774627686,
+          "detected_seconds": 0.40810632705688477,
+          "breakdown": {
+            "receive": 0.9709188938140869,
+            "send": 49.63456320762634,
+            "detect": 0.40810632705688477,
+            "other": 1.231856346130371
+          },
+          "remote_calls": 12
+        },
+        {
+          "after": "train",
+          "seconds": 49.34989595413208,
+          "detected_seconds": 0.8234109878540039,
+          "breakdown": {
+            "receive": 45.71299695968628,
+            "send": 0.5445270538330078,
+            "detect": 0.8234109878540039,
+            "other": 2.268960952758789
+          },
+          "remote_calls": 17
+        },
+        {
+          "after": "check",
+          "seconds": 11.160400390625,
+          "detected_seconds": 0.10991048812866211,
+          "breakdown": {
+            "receive": 3.9275338649749756,
+            "send": 0.12270045280456543,
+            "detect": 0.10991048812866211,
+            "other": 7.000255584716797
+          },
+          "remote_calls": 8
+        }
+      ]
+    },
+    {
+      "cycle": 102,
+      "offset_seconds": 0.006023883819580078,
+      "process_seconds": {
+        "selfplay": 353.07936000823975,
+        "train": 117.94193458557129,
+        "check": 100.27459478378296
+      },
+      "gap_seconds": 79.17416977882385,
+      "breakdown": {
+        "receive": 55.90789294242859,
+        "send": 6.878491163253784,
+        "detect": 1.6854865550994873,
+        "other": 14.702299118041992
+      },
+      "remote_calls_in_gaps": 37,
+      "remote_calls_in_cycle": 95,
+      "gaps": [
+        {
+          "after": "selfplay",
+          "seconds": 8.920718908309937,
+          "detected_seconds": 0.09317708015441895,
+          "breakdown": {
+            "receive": 1.3650591373443604,
+            "send": 6.205261468887329,
+            "detect": 0.09317708015441895,
+            "other": 1.2572212219238281
+          },
+          "remote_calls": 12
+        },
+        {
+          "after": "train",
+          "seconds": 54.19933724403381,
+          "detected_seconds": 0.5814945697784424,
+          "breakdown": {
+            "receive": 50.54779362678528,
+            "send": 0.5517809391021729,
+            "detect": 0.5814945697784424,
+            "other": 2.51826810836792
+          },
+          "remote_calls": 17
+        },
+        {
+          "after": "check",
+          "seconds": 16.054113626480103,
+          "detected_seconds": 1.010814905166626,
+          "breakdown": {
+            "receive": 3.99504017829895,
+            "send": 0.12144875526428223,
+            "detect": 1.010814905166626,
+            "other": 10.926809787750244
+          },
+          "remote_calls": 8
+        }
+      ]
+    },
+    {
+      "cycle": 103,
+      "offset_seconds": 0.004166603088378906,
+      "process_seconds": {
+        "selfplay": 294.15932273864746,
+        "train": 102.06089067459106,
+        "check": 91.38275694847107
+      },
+      "gap_seconds": 70.40424871444702,
+      "breakdown": {
+        "receive": 51.443875312805176,
+        "send": 6.361870050430298,
+        "detect": 1.3004450798034668,
+        "other": 11.298058271408081
+      },
+      "remote_calls_in_gaps": 38,
+      "remote_calls_in_cycle": 103,
+      "gaps": [
+        {
+          "after": "selfplay",
+          "seconds": 8.515433549880981,
+          "detected_seconds": 0.7999720573425293,
+          "breakdown": {
+            "receive": 1.526122808456421,
+            "send": 5.67887020111084,
+            "detect": 0.13376736640930176,
+            "other": 1.176673173904419
+          },
+          "remote_calls": 13
+        },
+        {
+          "after": "train",
+          "seconds": 49.530285596847534,
+          "detected_seconds": 0.574904203414917,
+          "breakdown": {
+            "receive": 46.00545930862427,
+            "send": 0.5574467182159424,
+            "detect": 0.574904203414917,
+            "other": 2.3924753665924072
+          },
+          "remote_calls": 17
+        },
+        {
+          "after": "check",
+          "seconds": 12.358529567718506,
+          "detected_seconds": 0.591773509979248,
+          "breakdown": {
+            "receive": 3.9122931957244873,
+            "send": 0.12555313110351562,
+            "detect": 0.591773509979248,
+            "other": 7.728909730911255
+          },
+          "remote_calls": 8
+        }
+      ]
+    },
+    {
+      "cycle": 104,
+      "offset_seconds": 0.0026268959045410156,
+      "process_seconds": {
+        "selfplay": 333.5298035144806,
+        "train": 114.5066065788269,
+        "check": 99.17206263542175
+      },
+      "gap_seconds": 65.33653092384338,
+      "breakdown": {
+        "receive": 48.195772886276245,
+        "send": 2.798330783843994,
+        "detect": 1.7104508876800537,
+        "other": 12.63197636604309
+      },
+      "remote_calls_in_gaps": 37,
+      "remote_calls_in_cycle": 104,
+      "gaps": [
+        {
+          "after": "selfplay",
+          "seconds": 5.043254613876343,
+          "detected_seconds": 0.9028444290161133,
+          "breakdown": {
+            "receive": 0.9383218288421631,
+            "send": 2.0602071285247803,
+            "detect": 0.9028444290161133,
+            "other": 1.1418812274932861
+          },
+          "remote_calls": 12
+        },
+        {
+          "after": "train",
+          "seconds": 46.37524628639221,
+          "detected_seconds": 0.12387490272521973,
+          "breakdown": {
+            "receive": 43.31228280067444,
+            "send": 0.6140255928039551,
+            "detect": 0.12387490272521973,
+            "other": 2.3250629901885986
+          },
+          "remote_calls": 17
+        },
+        {
+          "after": "check",
+          "seconds": 13.918030023574829,
+          "detected_seconds": 0.6837315559387207,
+          "breakdown": {
+            "receive": 3.9451682567596436,
+            "send": 0.12409806251525879,
+            "detect": 0.6837315559387207,
+            "other": 9.165032148361206
+          },
+          "remote_calls": 8
+        }
+      ]
+    },
+    {
+      "cycle": 105,
+      "offset_seconds": 0.0025758743286132812,
+      "process_seconds": {
+        "selfplay": 349.12366819381714,
+        "train": 111.59969878196716,
+        "check": 113.83631134033203
+      },
+      "gap_seconds": 72.18302512168884,
+      "breakdown": {
+        "receive": 51.37861490249634,
+        "send": 6.539158582687378,
+        "detect": 1.6423523426055908,
+        "other": 12.622899293899536
+      },
+      "remote_calls_in_gaps": 37,
+      "remote_calls_in_cycle": 113,
+      "gaps": [
+        {
+          "after": "selfplay",
+          "seconds": 8.036457777023315,
+          "detected_seconds": 0.16993165016174316,
+          "breakdown": {
+            "receive": 0.9460186958312988,
+            "send": 5.758013010025024,
+            "detect": 0.1364147663116455,
+            "other": 1.1960113048553467
+          },
+          "remote_calls": 12
+        },
+        {
+          "after": "train",
+          "seconds": 50.501397132873535,
+          "detected_seconds": 0.8928687572479248,
+          "breakdown": {
+            "receive": 46.569716930389404,
+            "send": 0.657036304473877,
+            "detect": 0.8928687572479248,
+            "other": 2.381775140762329
+          },
+          "remote_calls": 17
+        },
+        {
+          "after": "check",
+          "seconds": 13.645170211791992,
+          "detected_seconds": 0.6130688190460205,
+          "breakdown": {
+            "receive": 3.8628792762756348,
+            "send": 0.12410926818847656,
+            "detect": 0.6130688190460205,
+            "other": 9.04511284828186
+          },
+          "remote_calls": 8
+        }
+      ]
+    }
+  ]
+}

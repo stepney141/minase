@@ -54,6 +54,9 @@ NASの`$A`の下の主な置き場所は次のとおりである。
 
 1サイクルの時間と費用は、ColabのG4の機械で約1時間、約9 CU（Colabの計算単位）と見込む（設計書の「費用」の節）。
 vast.aiのRTX 4090が4枚の機械では、推論の入出力の転送を減らした後、サイクル1を31.4分、約1.00米ドルで回した（[1サイクルの記録](../measurements/alphazero-inference-transfer/alphazero-inference-transfer-cycle.md)）。減らす前は約36分、約1.23米ドルであった（[vast.aiの測定](../measurements/alphazero-multi-gpu/alphazero-multi-gpu-vast.md)）。
+2回目の学習のサイクル100から分岐し、リプレイバッファを4万局にした試験の系列では、1サイクルは約10.5分（中央値629秒）で、1時間1.76〜2.08米ドルの機械では約0.31〜0.36米ドルであった。
+このうち、借りた機械で生成、学習、および照合のどのプロセスも動いていない工程の切れ目の時間は、実行器の受信と監視を改めて中央値143秒から72秒に縮み、残りの大半は、学習の後に照合を起動する前に学習の出力を受け取る約45秒である（[変更後の測定](../measurements/alphazero-rl-gpu-speedup/alphazero-rl-gpu-speedup-after.md)）。
+自己対局の生成器の出力のキャッシュは、1手64回の探索の生成を約17%速くする（[キャッシュの測定](../measurements/alphazero-rl-gpu-speedup/alphazero-rl-gpu-speedup-cache.md)）。
 1回目の学習の10ブロック128チャネルのネットでは、ColabのL4の機械で約1時間、約2 CUであった。
 
 ## 標準レシピ
@@ -159,6 +162,7 @@ Colabの機械を使う場合は、`colab usage`で認証と残高も確かめ�
 2回目の学習の起動スクリプトは、vast.aiの機械を借りる`docs/measurements/alphazero-rl-2/alphazero-rl-2-sessions/launch-vast.py`である。
 このスクリプトは、機械を借りて環境を導入し、セッションの最初のサイクルの生成に使うネットをその機械で照合してから実行器を走らせ、最後にNASにないファイルを受け取って機械を削除する。
 出品の選び方、照合の出力の置き場所、および終了時の処理は、[借りる機械の操作の手引き](alphazero-machines.md)の7.1節にある。
+2026年11月28日以降は、ONNX Runtimeの書庫をGitHubから取得できないので、下のコマンドの起動スクリプトのパスを、書庫をNASから送る`docs/measurements/alphazero-rl-gpu-speedup/alphazero-rl-gpu-speedup-before/launch-vast.py`に読み替える（同じ7.1節）。
 借りる前に、出品の料金と、回すサイクルの範囲の見込みを利用者へ示して承認を得る。
 作業機では、実行器を走らせる作業ツリーの根（`$W`）へ移り、bashで次のように起動する。
 
@@ -200,7 +204,7 @@ vast.aiの機械では残高を照会しない。
 
 ### 経過を確かめる
 
-実行器は、工程ごとの状態を1分ごとにログへ書く。
+実行器は、借りた機械の側でプロセスの終了か新しい塊の確定を待ち、待ち合わせから戻るたびに（長くても`--poll-seconds`の60秒ごとに）工程の状態をログへ書く。
 
 ```console
 tail -f $A/logs/runner-<セッション名>.log
@@ -480,7 +484,7 @@ NASの記録はコミットのハッシュを参照するので、記録に現�
 | `--branch-from <N>` | 0 | 分岐するサイクル番号。0以上`--first-cycle`未満。 |
 | `--session <NAME>` | Colabの機械だけ、起動スクリプトが渡す | セッション名。英数字、`_`、`-`だけ。vast.aiでは指定できない。 |
 | `--minase <FILE>` | 作業ツリーの`target/release/minase` | 作業機で集計に使う実行ファイル。借りた機械で使うものとは別である。 |
-| `--poll-seconds <S>` | 60 | 状態を確かめる間隔。正の有限値。 |
+| `--poll-seconds <S>` | 60 | 借りた機械の側で、プロセスの終了か新しい塊の確定を1回に待つ最長の秒数。待つ間は1秒ごとに調べる。学習の工程では、この間隔でチェックポイントを受け取る。正の有限値。 |
 | `--nn-cp-per-logit <VALUE>` | 1072.6529541015625 | 出力の照合で、minaseのPV-MCTSに`NnCpPerLogit`として送る勝率尺度（1ロジットあたりのcp）。正の有限値。照合の出力には影響しないが、`NnCpPerLogit`を宣言する版のminaseは`isready`でこの値を要求する。値は、αβ探索でいま標準としているネットのヘッダにある勝率尺度である。`NnCpPerLogit`を宣言しない版のminaseは、この`setoption`を無視する。 |
 
 **コミット、サイクル、および期限**
