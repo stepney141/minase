@@ -14,10 +14,10 @@ minaseのAlphaZero型の強化学習は、方策と価値を出すニューラ�
 
 ## 状態
 
-本書は中断の時点で凍結した記録であり、以後の変更を反映しない。現行の仕様はコードのdocコメントに、設計判断は[docs/adr/](../../adr/README.md)にある。
-中断。2026年11月28日に起案と着手をし、同じ日に全フェーズを終えたが、工程の切れ目の時間の中央値は変更前の143.1秒から72.2秒への約50%の短縮で、完了条件の半分（71.6秒）に0.6秒届かず、利用者の決定でこの結果のまま閉じた（[変更前](../../measurements/alphazero-rl-gpu-speedup/alphazero-rl-gpu-speedup-before.md)、[変更後](../../measurements/alphazero-rl-gpu-speedup/alphazero-rl-gpu-speedup-after.md)）。
-分かったことは次のとおりである。実行器の受信の一括化と借りた機械の側の待ち合わせで、終了の検知の遅れは75.3秒から1.6秒、1サイクルの遠隔呼び出しは302回から103回に減り、残りの大半は学習の後に照合を起動する前に学習の出力を受け取る約45秒である。自己対局の出力のキャッシュは1手64回の探索の生成を17.3%速くし、教師データの統計を変えなかったので採った（[測定記録](../../measurements/alphazero-rl-gpu-speedup/alphazero-rl-gpu-speedup-cache.md)）。学習器の前処理は、上限が5.10%（[測定記録](../../measurements/alphazero-rl-gpu-speedup/alphazero-rl-gpu-speedup-trainer-prep.md)）で、試作した先読みとGPUでの利きの計算の短縮が1.65%と1.69%だったので改めなかった（[測定記録](../../measurements/alphazero-rl-gpu-speedup/alphazero-rl-gpu-speedup-prep-variants.md)）。
-次の計画へ引き継ぐ成果物は、masterへ統合した実行器とキャッシュの変更、3つのADR、工程の切れ目を測る記録（実行器の`<cycles_dir>-trace.jsonl`と借りた機械の時計のファイル）とその集計スクリプト、およびONNX Runtimeの書庫をNASから送る起動スクリプトであり、学習の出力の受信を照合と並行させる変更は、採るなら別に設計する。
+本書は完了時点で凍結した記録であり、以後の変更を反映しない。現行の仕様はコードのdocコメントに、設計判断は[docs/adr/](../../adr/README.md)にある。
+完了（一部不採用）。2026年11月28日に起案と着手をし、同じ日に完了した。実行器の受信、監視、および送信の変更と、自己対局のネットの出力のキャッシュを採り、学習器の前処理の改善は採らなかった。
+工程の切れ目の時間の中央値は変更前の143.1秒から72.2秒へ約50%縮み、完了条件の半分（71.6秒）との0.6秒の差は測定の誤差の範囲として、利用者の決定で完了条件を満たしたものとした（[変更前](../../measurements/alphazero-rl-gpu-speedup/alphazero-rl-gpu-speedup-before.md)、[変更後](../../measurements/alphazero-rl-gpu-speedup/alphazero-rl-gpu-speedup-after.md)）。
+終了の検知の遅れは75.3秒から1.6秒、1サイクルの遠隔呼び出しは302回から103回に減り、残りの大半は学習の後に照合を起動する前に学習の出力を受け取る約45秒である。キャッシュは1手64回の探索の生成を17.3%速くし、教師データの統計を変えなかった（[測定記録](../../measurements/alphazero-rl-gpu-speedup/alphazero-rl-gpu-speedup-cache.md)）。学習器の前処理は、上限が5.10%（[測定記録](../../measurements/alphazero-rl-gpu-speedup/alphazero-rl-gpu-speedup-trainer-prep.md)）で、試作した先読みとGPUでの利きの計算の短縮が1.65%と1.69%だったので改めなかった（[測定記録](../../measurements/alphazero-rl-gpu-speedup/alphazero-rl-gpu-speedup-prep-variants.md)）。
 
 ## 目的
 
