@@ -2,6 +2,7 @@
 
 use std::ffi::OsStr;
 use std::num::NonZeroUsize;
+use std::ops::ControlFlow;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -771,7 +772,10 @@ fn run_inner(
             // 収集幅を推論の完了や進捗に依存させない。送信幅は反映後に決める。
             width
         };
-        let end = collect_batch(
+        let soft = budget
+            .filter(|_| outstanding != 0)
+            .map(|budget| budget.soft);
+        let (end, stop_after_receive) = match collect_batch(
             driver,
             &mut pipeline.collecting,
             cache,
@@ -780,8 +784,16 @@ fn run_inner(
             collect_size,
             collection_limit,
             stop,
+            || {
+                soft.is_some_and(|soft| {
+                    elapsed_since_hit(clock, hit_ns).is_some_and(|elapsed| elapsed >= soft)
+                })
+            },
             profile,
-        )?;
+        )? {
+            ControlFlow::Continue(end) => (end, None),
+            ControlFlow::Break(reason) => (CollectionEnd::Limit, Some(reason)),
+        };
         if matches!(end, CollectionEnd::Capacity) {
             profile.record_collection(end, true);
             return Ok(SearchEnd::Capacity);
@@ -792,7 +804,7 @@ fn run_inner(
         }
 
         let empty = pipeline.collecting.is_empty();
-        if !empty {
+        if !empty && stop_after_receive.is_none() {
             pipeline.collecting.encode(profile)?;
         }
         if outstanding != 0 {
@@ -805,7 +817,7 @@ fn run_inner(
                 clock,
             )?;
         }
-        if let Some(reason) = stopping_reason(driver, node_limit, stop) {
+        if let Some(reason) = stopping_reason(driver, node_limit, stop).or(stop_after_receive) {
             profile.record_collection(end, true);
             return Ok(SearchEnd::Stopped(reason));
         }
@@ -855,14 +867,18 @@ fn collect_batch(
     size: usize,
     collection_limit: Option<u64>,
     stop: &AtomicBool,
+    soft_expired: impl Fn() -> bool,
     profile: &mut SearchProfile,
-) -> Result<CollectionEnd, SearchJoinError> {
+) -> Result<ControlFlow<StopReason, CollectionEnd>, SearchJoinError> {
     let mut used_slots = 0;
     let mut out_of_order = 0;
     while used_slots < size && out_of_order < size.saturating_mul(2) {
         let node_limit = collection_limit.map(|limit| limit.saturating_sub(batch.pending_count()));
         if stopping_reason(driver, node_limit, stop).is_some() {
-            return Ok(CollectionEnd::Limit);
+            return Ok(ControlFlow::Continue(CollectionEnd::Limit));
+        }
+        if soft_expired() {
+            return Ok(ControlFlow::Break(StopReason::SoftLimit));
         }
         match select_leaf(driver, rule, profile)? {
             Step::Evaluate(request) => {
@@ -876,11 +892,11 @@ fn collect_batch(
                 used_slots += 1;
                 profile.backed_up += 1;
             }
-            Step::Collision => return Ok(CollectionEnd::Collision),
-            Step::Capacity => return Ok(CollectionEnd::Capacity),
+            Step::Collision => return Ok(ControlFlow::Continue(CollectionEnd::Collision)),
+            Step::Capacity => return Ok(ControlFlow::Continue(CollectionEnd::Capacity)),
         }
     }
-    Ok(CollectionEnd::Full)
+    Ok(ControlFlow::Continue(CollectionEnd::Full))
 }
 
 fn select_leaf(
@@ -909,11 +925,9 @@ fn timed_batch_size(
     let Some(budget) = budget else {
         return Ok(batch_size);
     };
-    let hit = hit_ns.load(Ordering::Relaxed);
-    if hit == u64::MAX {
+    let Some(elapsed) = elapsed_since_hit(clock, hit_ns) else {
         return Ok(batch_size);
-    }
-    let elapsed = clock.elapsed().saturating_sub(Duration::from_nanos(hit));
+    };
     if elapsed >= budget.soft {
         return Err(StopReason::SoftLimit);
     }
@@ -926,6 +940,11 @@ fn timed_batch_size(
         return Err(StopReason::HardLimit);
     }
     Ok(size)
+}
+
+fn elapsed_since_hit(clock: &dyn SearchClock, hit_ns: &AtomicU64) -> Option<Duration> {
+    let hit = hit_ns.load(Ordering::Relaxed);
+    (hit != u64::MAX).then(|| clock.elapsed().saturating_sub(Duration::from_nanos(hit)))
 }
 
 fn validate_inference_row(query: usize, logits: &[f32], value: f32) -> Result<(), NnError> {

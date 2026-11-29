@@ -15,7 +15,7 @@ pub(super) enum CollectionEnd {
     Collision,
     /// 木の容量が尽きた。
     Capacity,
-    /// 外部停止、ノード上限、または根の確定により途中で抜けた。
+    /// 外部停止、ノード上限、根の確定、またはsoftの時間予算により途中で抜けた。
     Limit,
 }
 

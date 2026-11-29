@@ -1207,6 +1207,42 @@ fn pipeline_regression_external_stop_applies_in_flight_and_cancels_collected_lea
 }
 
 #[test]
+fn pipeline_regression_soft_limit_interrupts_collection_during_inference() {
+    let (mut engine, calls, release, _) = gated();
+    engine.config.batch_size = NonZeroUsize::new(2).unwrap();
+    let mut input = initial();
+    input.root_moves.truncate(4);
+    // 8 msの予算では1葉を送信し、次の収集の最初の降下を始めるときは7 ms、
+    // 2回目の降下の前に8 msに達する。
+    let limits = SearchLimits::new(None, None, Some(8), None).unwrap();
+    let clock = Arc::new(TickingClock(Arc::new(ManualClock::default())));
+    let handle = engine
+        .start_with_clock(input, limits, 1, false, clock)
+        .unwrap();
+    entered(&calls, 1);
+    release.send(()).unwrap();
+    entered(&calls, 2);
+    release.send(()).unwrap();
+
+    let (engine, event) = finish(handle);
+    assert!(matches!(
+        event,
+        SearchEvent::Finished {
+            nodes: 2,
+            stop_reason: StopReason::SoftLimit,
+            ..
+        }
+    ));
+    assert_clean_search(&engine);
+    let root = engine.driver.as_ref().unwrap().tree().root();
+    // 送信済みの葉と打ち切った収集の1葉だけを選択した。
+    assert_eq!(root.visited_policy, 0.5);
+    assert!(root.edges[1..].iter().all(|edge| edge.child.is_none()));
+    let profile = engine.profile.as_ref().unwrap();
+    assert_eq!(profile.collection_ends[CollectionEnd::Limit as usize], 1);
+}
+
+#[test]
 fn pipeline_regression_capacity_applies_in_flight_and_cancels_before_stopping() {
     let mut input = initial();
     input.root_moves.truncate(4);
