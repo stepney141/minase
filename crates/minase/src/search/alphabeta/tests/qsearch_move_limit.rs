@@ -560,7 +560,7 @@ fn qsearch_limit_counts_delta_pruned_candidate_and_uses_its_estimate() {
         // 固定したdelta境界で手数の算入を検査する。
         searcher.delta_margin = 500;
         seed_first(searcher, &board, captures[0], ply);
-        let stand_pat = evaluate(searcher.network, &board);
+        let stand_pat = evaluate(nnue, &board);
         let alpha = stand_pat
             + searcher.delta_margin
             + crate::eval::piece_values::piece_value(board.piece_at(captures[1].to).unwrap())
@@ -569,7 +569,7 @@ fn qsearch_limit_counts_delta_pruned_candidate_and_uses_its_estimate() {
             let mut child = board.clone();
             child.make_move_unchecked(mv, engine_rules());
             assert!(
-                -evaluate(searcher.network, &child) <= alpha,
+                -evaluate(nnue, &child) <= alpha,
                 "捕獲後もdeltaの閾値は変わらない: {mv:?}"
             );
         }
