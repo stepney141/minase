@@ -168,6 +168,7 @@ pub(crate) fn run(
             &mut driver,
             &mut HashEvaluator,
             &mut mcts::new_cache(),
+            None,
             &config,
             limits,
             &clock,

@@ -4,7 +4,6 @@ use std::collections::HashMap;
 use std::fmt::{self, Write as _};
 use std::time::Duration;
 
-use crate::nn::EvaluationReport;
 use crate::search::StopReason;
 
 /// 根の初回評価とは別に試みた収集の終わり方。
@@ -24,9 +23,9 @@ pub(super) enum CollectionEnd {
 ///
 /// 時間は`Instant`で測る。`prepare`は木の準備と持ち越し判定、`select`は根を含む
 /// 葉選択と評価依頼の振り分け、`replay`はその内訳である局面の再生と合法手生成、
-/// `evaluate`は評価器と出力の検査、`backup`はキャッシュへの追加、温度適用、木への反映、
-/// `finish`は評価値・読み筋・最善手の組み立てにかかった時間。評価器が報告する場合は
-/// 入力符号化とネット実行の内訳も持つ。
+/// `evaluate`は特徴符号化から出力の検査まで、`backup`はキャッシュへの追加、温度適用、
+/// 木への反映、`finish`は評価値・読み筋・最善手の組み立てにかかった時間。
+/// `encode`は探索側での入力符号化、`infer`は評価器が報告するネット実行の内訳。
 ///
 /// `batches`は評価器の呼び出し回数。根の評価を含むシミュレーション数は、ネットへ送った
 /// `evaluated`、即時に反映した`cache_hits`、同じバッチの結果を使った`batch_duplicates`、
@@ -41,7 +40,8 @@ pub(crate) struct SearchProfile {
     pub(super) select: Duration,
     pub(super) replay: Duration,
     pub(super) evaluate: Duration,
-    nn_report: Option<EvaluationReport>,
+    pub(super) encode: Option<Duration>,
+    infer: Option<Duration>,
     pub(super) backup: Duration,
     pub(super) finish: Duration,
     pub(super) batches: u64,
@@ -65,7 +65,7 @@ impl SearchProfile {
         batch_sizes.resize(batch_size, 0);
         *self = Self {
             batch_sizes,
-            nn_report: Some(EvaluationReport::default()),
+            infer: Some(Duration::ZERO),
             ..Self::default()
         };
     }
@@ -75,22 +75,16 @@ impl SearchProfile {
         self.empty_batches += u64::from(empty);
     }
 
-    pub(super) fn record_batch(&mut self, size: usize, report: Option<EvaluationReport>) {
+    pub(super) fn record_batch(&mut self, size: usize, infer: Option<Duration>) {
         self.batches += 1;
         self.evaluated += size as u64;
         self.batch_sizes[size - 1] += 1;
-        self.nn_report = self
-            .nn_report
-            .zip(report)
-            .map(|(total, batch)| EvaluationReport {
-                encode: total.encode + batch.encode,
-                infer: total.infer + batch.infer,
-            });
+        self.infer = self.infer.zip(infer).map(|(total, batch)| total + batch);
     }
 
     /// 正常終了した探索の `movestats profile` 行を返す。時間は切り捨てた整数の
     /// マイクロ秒。バッチ分布は依頼数の昇順に `依頼数:回数` を並べ、0回の幅を省く。
-    /// 分布が空、評価器が計測値を報告しない、または重複計数が無効なら該当欄は `-`。
+    /// 分布が空、符号化・推論時間が未計測、または重複計数が無効なら該当欄は`-`。
     /// `end-collision` は衝突の予算に達した収集の回数、`collisions` は衝突した降下の総数。
     pub(super) fn line(&self) -> String {
         let [full, collision, capacity, limit] = self.collection_ends;
@@ -106,8 +100,8 @@ impl SearchProfile {
             self.select.as_micros(),
             self.replay.as_micros(),
             self.evaluate.as_micros(),
-            Optional(self.nn_report.map(|report| report.encode.as_micros())),
-            Optional(self.nn_report.map(|report| report.infer.as_micros())),
+            Optional(self.encode.map(|duration| duration.as_micros())),
+            Optional(self.infer.map(|duration| duration.as_micros())),
             self.backup.as_micros(),
             self.finish.as_micros(),
             self.batches,
@@ -238,17 +232,15 @@ mod tests {
     }
 
     #[test]
-    fn profile_sums_evaluation_reports_and_lists_only_used_batch_sizes() {
+    fn profile_lists_search_encoding_and_inference_times_and_used_batch_sizes() {
         let mut profile = SearchProfile::default();
         profile.reset(4);
         profile.stop = Some(StopReason::NodeLimit);
-        let report = EvaluationReport {
-            encode: Duration::from_nanos(1_900),
-            infer: Duration::from_micros(7),
-        };
-        profile.record_batch(1, Some(report));
-        profile.record_batch(4, Some(report));
-        profile.record_batch(1, Some(report));
+        profile.encode = Some(Duration::from_nanos(5_700));
+        let infer = Some(Duration::from_micros(7));
+        profile.record_batch(1, infer);
+        profile.record_batch(4, infer);
+        profile.record_batch(1, infer);
         let line = profile.line();
         assert!(line.contains(" encode-us 5 infer-us 21 "), "{line}");
         assert!(
@@ -257,8 +249,8 @@ mod tests {
         );
 
         profile.record_batch(2, None);
-        profile.record_batch(3, Some(report));
+        profile.record_batch(3, infer);
         let line = profile.line();
-        assert!(line.contains(" encode-us - infer-us - "), "{line}");
+        assert!(line.contains(" encode-us 5 infer-us - "), "{line}");
     }
 }

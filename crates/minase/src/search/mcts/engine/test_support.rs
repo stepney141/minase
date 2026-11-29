@@ -23,7 +23,7 @@ impl Engine {
             )
             .unwrap();
         engine.network = Some(Network::from_bytes(Vec::new()));
-        engine.evaluator = evaluator.map(PreparedEvaluator::new);
+        engine.evaluator = evaluator.map(|inner| PreparedEvaluator::new(inner, None).unwrap());
         engine
     }
 

@@ -291,17 +291,55 @@ impl Evaluator for RecordingEvaluator {
     }
 }
 
+struct EncodedRecordingEvaluator(RecordingEvaluator);
+
+impl Evaluator for EncodedRecordingEvaluator {
+    fn evaluate(
+        &mut self,
+        _: &[Query<'_>],
+        _: &mut Vec<f32>,
+        _: &mut Vec<f32>,
+    ) -> Result<(), NnError> {
+        panic!("the game search must supply encoded rows");
+    }
+
+    fn evaluate_encoded(
+        &mut self,
+        queries: &[Query<'_>],
+        input: &[u8],
+        logits: &mut Vec<f32>,
+        values: &mut Vec<f32>,
+    ) -> Result<(), NnError> {
+        use crate::nn::{INPUT_SIZE, encode};
+
+        let (rows, trailing) = input.as_chunks::<INPUT_SIZE>();
+        assert!(trailing.is_empty());
+        assert_eq!(rows.len(), queries.len());
+        let mut expected = [0; INPUT_SIZE];
+        for (query, row) in queries.iter().zip(rows) {
+            encode(query.position, &mut expected);
+            assert_eq!(row.as_slice(), expected.as_slice());
+        }
+        self.0.evaluate(queries, logits, values)
+    }
+}
+
 #[test]
-fn batch_collection_honors_both_batch_size_and_remaining_simulations() {
+fn batches_supply_encoded_rows_in_query_order_and_honor_remaining_simulations() {
     let batches = Arc::new(Mutex::new(Vec::new()));
-    let (_, event) = finish(
-        engine(RecordingEvaluator {
-            batches: batches.clone(),
-            value: 0.5,
-        })
-        .start(initial(), nodes(10), 1, false)
+    let mut engine = engine(UniformEvaluator);
+    engine.evaluator = Some(
+        PreparedEvaluator::new(
+            Box::new(EncodedRecordingEvaluator(RecordingEvaluator {
+                batches: batches.clone(),
+                value: 0.5,
+            })),
+            Some(engine.config.batch_size),
+        )
         .unwrap(),
     );
+    let (engine, event) = finish(engine.start(initial(), nodes(10), 1, false).unwrap());
+    assert!(engine.profile.as_ref().unwrap().encode.is_some());
     assert_eq!(*batches.lock().unwrap(), [1, 4, 4, 1]);
     assert!(matches!(
         event,
@@ -1329,6 +1367,7 @@ fn inference_error_releases_collisions_from_the_interrupted_collection() {
         &mut driver,
         &mut FailingEvaluator { calls: 0 },
         &mut new_cache(),
+        None,
         &SearchConfig::default(),
         nodes(3),
         &ManualClock::default(),
@@ -1390,6 +1429,7 @@ fn an_already_requested_stop_cannot_skip_the_root_evaluation() {
         &mut driver,
         &mut UniformEvaluator,
         &mut new_cache(),
+        None,
         &config.search,
         limits,
         &clock,

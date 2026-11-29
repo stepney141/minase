@@ -4,8 +4,8 @@ use std::io;
 use std::num::ParseIntError;
 use std::path::PathBuf;
 
-use super::POLICY_SIZE;
 use super::tensorrt_cache::GpuQueryError;
+use super::{INPUT_SIZE, POLICY_SIZE};
 
 /// ネットの読み込み、推論の準備、または評価に失敗した理由。
 #[derive(Debug)]
@@ -120,6 +120,15 @@ pub enum NnError {
         /// 最大バッチ。
         max: usize,
     },
+    /// 符号化済み入力のバイト数が依頼数分の行と一致しない。
+    EncodedInputLength {
+        /// 依頼数。
+        queries: usize,
+        /// 渡されたバイト数。
+        bytes: usize,
+    },
+    /// 推論器内の出力キャッシュが有効で、呼び出し側が符号化した入力は使えない。
+    EncodedInputWithOutputCache,
     /// 推論結果に必要な名前の出力がない。
     MissingOutput {
         /// 必要な出力の名前。
@@ -243,6 +252,12 @@ impl fmt::Display for NnError {
             Self::BatchTooLarge { len, max } => {
                 write!(formatter, "batch size {len} exceeds maximum {max}")
             }
+            Self::EncodedInputLength { queries, bytes } => write!(
+                formatter,
+                "encoded input has {bytes} bytes; expected {queries} rows of {INPUT_SIZE} bytes"
+            ),
+            Self::EncodedInputWithOutputCache => formatter
+                .write_str("encoded input cannot be used with the evaluator's output cache"),
             Self::MissingOutput { name } => write!(formatter, "missing output: {name}"),
             Self::OutputShape {
                 name,

@@ -18,6 +18,7 @@ use super::driver::{
 use super::profile::{CollectionEnd, DuplicateHistory, SearchProfile};
 use super::puct::PuctConfig;
 use super::tree::{NodeState, SelectionRule, Tree};
+use crate::nn::encoding::{allocate_input, encode_batch};
 use crate::nn::output_cache::OutputCache;
 use crate::nn::{Evaluator, ExecutionProvider, Network, NnError, OnnxEvaluator, Query};
 use crate::search::budget::{TimeBudget, time_budget};
@@ -46,14 +47,25 @@ pub(crate) fn new_cache() -> SearchCache {
 struct PreparedEvaluator {
     inner: Box<dyn Evaluator + Send>,
     cache: SearchCache,
+    // 同期探索は先頭の面だけを使う。入力は推論器と同時に作り直す。
+    input_buffers: Option<[Vec<u8>; 2]>,
 }
 
 impl PreparedEvaluator {
-    fn new(inner: Box<dyn Evaluator + Send>) -> Box<Self> {
-        Box::new(Self {
+    fn new(
+        inner: Box<dyn Evaluator + Send>,
+        encoded_batch_size: Option<NonZeroUsize>,
+    ) -> Result<Box<Self>, NnError> {
+        let input_buffers = if let Some(size) = encoded_batch_size {
+            Some([allocate_input(size)?, allocate_input(size)?])
+        } else {
+            None
+        };
+        Ok(Box::new(Self {
             inner,
             cache: new_cache(),
-        })
+            input_buffers,
+        }))
     }
 }
 
@@ -340,7 +352,10 @@ impl Engine {
             let network = self.network.as_ref().ok_or(PrepareError::MissingModel)?;
             let evaluator = OnnxEvaluator::new(network, &provider, self.config.batch_size)
                 .map_err(PrepareError::Network)?;
-            self.evaluator = Some(PreparedEvaluator::new(Box::new(evaluator)));
+            self.evaluator = Some(
+                PreparedEvaluator::new(Box::new(evaluator), Some(self.config.batch_size))
+                    .map_err(PrepareError::Network)?,
+            );
         }
         Ok(())
     }
@@ -499,6 +514,10 @@ impl Engine {
                     driver,
                     evaluator.inner.as_mut(),
                     &mut evaluator.cache,
+                    evaluator
+                        .input_buffers
+                        .as_mut()
+                        .map(|[input, _]| input.as_mut_slice()),
                     &self.config,
                     limits,
                     clock.as_ref(),
@@ -607,11 +626,13 @@ fn default_cache_dir(xdg_cache_home: Option<&OsStr>) -> PathBuf {
     }
 }
 
+/// `input`は対局用の符号化領域。局面だけを使う`bench`などでは符号化しない。
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn run(
     driver: &mut Driver,
     evaluator: &mut dyn Evaluator,
     cache: &mut SearchCache,
+    input: Option<&mut [u8]>,
     config: &SearchConfig,
     limits: SearchLimits,
     clock: &dyn SearchClock,
@@ -621,6 +642,7 @@ pub(crate) fn run(
     mut duplicates: Option<&mut DuplicateHistory>,
 ) -> Result<StopReason, SearchJoinError> {
     profile.reset(config.batch_size.get());
+    profile.encode = input.as_ref().map(|_| Duration::ZERO);
     if let Some(history) = &mut duplicates {
         history.start_search();
     }
@@ -629,6 +651,7 @@ pub(crate) fn run(
         driver,
         evaluator,
         cache,
+        input,
         config,
         limits,
         clock,
@@ -655,6 +678,7 @@ fn run_inner(
     driver: &mut Driver,
     evaluator: &mut dyn Evaluator,
     cache: &mut SearchCache,
+    mut input: Option<&mut [u8]>,
     config: &SearchConfig,
     limits: SearchLimits,
     clock: &dyn SearchClock,
@@ -678,6 +702,7 @@ fn run_inner(
             driver,
             evaluator,
             cache,
+            input.as_deref_mut(),
             config.policy_temperature,
             profile,
             duplicates.as_deref_mut(),
@@ -774,6 +799,7 @@ fn run_inner(
                 driver,
                 evaluator,
                 cache,
+                input.as_deref_mut(),
                 config.policy_temperature,
                 profile,
                 duplicates.as_deref_mut(),
@@ -960,6 +986,7 @@ impl Batch {
         driver: &mut Driver,
         evaluator: &mut dyn Evaluator,
         cache: &mut SearchCache,
+        input: Option<&mut [u8]>,
         temperature: f32,
         profile: &mut SearchProfile,
         duplicates: Option<&mut DuplicateHistory>,
@@ -974,8 +1001,16 @@ impl Batch {
             })
             .collect();
         let evaluate_started = Instant::now();
-        let evaluated = evaluator
-            .evaluate(&queries, &mut self.logits, &mut self.values)
+        let evaluated = if let Some(buffer) = input {
+            let encoded = encode_batch(&queries, buffer);
+            *profile.encode.get_or_insert(Duration::ZERO) += evaluate_started.elapsed();
+            encoded.and_then(|input| {
+                evaluator.evaluate_encoded(&queries, input, &mut self.logits, &mut self.values)
+            })
+        } else {
+            evaluator.evaluate(&queries, &mut self.logits, &mut self.values)
+        };
+        let evaluated = evaluated
             .and_then(|()| validate_output_shape(&queries, &self.logits, &self.values))
             .and_then(|()| {
                 for (row, (request, &value)) in self.requests.iter().zip(&self.values).enumerate() {
@@ -990,7 +1025,7 @@ impl Batch {
             });
         profile.evaluate += evaluate_started.elapsed();
         let inferred_at = clock.elapsed();
-        profile.record_batch(self.requests.len(), evaluator.last_report());
+        profile.record_batch(self.requests.len(), evaluator.last_inference_time());
         evaluated.map_err(SearchJoinError::Inference)?;
         if let Some(history) = duplicates {
             history.record_batch(self.requests.iter().map(|request| request.hash));

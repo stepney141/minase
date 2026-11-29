@@ -2167,6 +2167,7 @@ fn run_checks_tree_before_successful_return() {
         &mut driver,
         &mut UniformEvaluator,
         &mut new_cache(),
+        None,
         &SearchConfig::default(),
         nodes(1),
         &MonotonicClock::new(),
