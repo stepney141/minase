@@ -235,13 +235,17 @@ impl Driver {
     /// # Errors
     /// 未完了の依頼でなければ拒否する。
     pub fn cancel(&mut self, request: &EvaluationRequest) -> Result<(), Error> {
-        if request.path.is_empty() {
+        self.cancel_path(&request.path)
+    }
+
+    pub(super) fn cancel_path(&mut self, path: &[usize]) -> Result<(), Error> {
+        if path.is_empty() {
             if !self.root_pending {
                 return Err(TreeError::InvalidSelection.into());
             }
             self.root_pending = false;
         } else {
-            self.tree.cancel_leaf(&request.path)?;
+            self.tree.cancel_leaf(path)?;
         }
         Ok(())
     }

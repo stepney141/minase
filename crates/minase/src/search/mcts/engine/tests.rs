@@ -1,5 +1,6 @@
 use super::*;
 use crate::nn::Query;
+use crate::nn::hash_evaluator::HashEvaluator;
 use crate::nn::test_util::{NonUniformEvaluator, UniformEvaluator};
 use crate::search::MATE;
 use crate::search::mcts::test_support::*;
@@ -58,7 +59,7 @@ fn finish(handle: SearchHandle) -> (Engine, SearchEvent) {
 }
 
 #[test]
-fn uniform_engine_captures_the_last_royal_and_finishes_once() {
+fn pipeline_regression_root_proof_applies_in_flight_and_cancels_collected_leaf() {
     let root = position(
         Color::Black,
         &[
@@ -68,11 +69,16 @@ fn uniform_engine_captures_the_last_royal_and_finishes_once() {
         ],
     );
     let mv = step(sq(5, 4), sq(5, 9));
-    let (_, event) = finish(
-        engine(UniformEvaluator)
-            .start(snapshot(&root), nodes(1000), 17, false)
-            .unwrap(),
-    );
+    let mut input = snapshot(&root);
+    input.root_moves = vec![
+        step(sq(0, 0), sq(0, 1)),
+        step(sq(0, 0), sq(1, 0)),
+        step(sq(0, 0), sq(1, 1)),
+        mv,
+    ];
+    let mut engine = engine(UniformEvaluator);
+    engine.config.batch_size = NonZeroUsize::new(2).unwrap();
+    let (engine, event) = finish(engine.start(input, nodes(5), 17, false).unwrap());
     let SearchEvent::Finished {
         search_id,
         best_move,
@@ -90,7 +96,21 @@ fn uniform_engine_captures_the_last_royal_and_finishes_once() {
     assert_eq!(best_move, mv);
     assert_eq!(score, MATE - 1);
     assert_eq!(depth, 1);
-    assert!(nodes > 1);
+    // 根・送信済みの2葉・王の捕獲だけが完了し、収集中の3番目の葉は取り消される。
+    assert_eq!(nodes, 4);
+    let driver = engine.driver.as_ref().unwrap();
+    let edges = &driver.tree().root().edges;
+    assert_eq!(
+        [
+            edges[0].visits,
+            edges[1].visits,
+            edges[2].visits,
+            edges[3].visits
+        ],
+        [1, 1, 0, 1]
+    );
+    assert!(edges[2].child.is_none());
+    assert_clean_search(&engine);
     assert_eq!(
         lines,
         [PvLine {
@@ -291,7 +311,10 @@ impl Evaluator for RecordingEvaluator {
     }
 }
 
-struct EncodedRecordingEvaluator(RecordingEvaluator);
+struct EncodedRecordingEvaluator {
+    inner: RecordingEvaluator,
+    buffers: Arc<Mutex<Vec<usize>>>,
+}
 
 impl Evaluator for EncodedRecordingEvaluator {
     fn evaluate(
@@ -320,27 +343,42 @@ impl Evaluator for EncodedRecordingEvaluator {
             encode(query.position, &mut expected);
             assert_eq!(row.as_slice(), expected.as_slice());
         }
-        self.0.evaluate(queries, logits, values)
+        self.buffers.lock().unwrap().push(input.as_ptr() as usize);
+        self.inner.evaluate(queries, logits, values)
     }
 }
 
 #[test]
-fn batches_supply_encoded_rows_in_query_order_and_honor_remaining_simulations() {
+fn pipeline_regression_alternates_encoded_buffers_and_honors_remaining_simulations() {
     let batches = Arc::new(Mutex::new(Vec::new()));
+    let buffers = Arc::new(Mutex::new(Vec::new()));
     let mut engine = engine(UniformEvaluator);
     engine.evaluator = Some(
         PreparedEvaluator::new(
-            Box::new(EncodedRecordingEvaluator(RecordingEvaluator {
-                batches: batches.clone(),
-                value: 0.5,
-            })),
+            Box::new(EncodedRecordingEvaluator {
+                inner: RecordingEvaluator {
+                    batches: batches.clone(),
+                    value: 0.5,
+                },
+                buffers: buffers.clone(),
+            }),
             Some(engine.config.batch_size),
         )
         .unwrap(),
     );
+    let inputs = engine
+        .evaluator
+        .as_ref()
+        .unwrap()
+        .input_buffers
+        .as_ref()
+        .unwrap();
+    let first = inputs[0].as_ptr() as usize;
+    let second = inputs[1].as_ptr() as usize;
     let (engine, event) = finish(engine.start(initial(), nodes(10), 1, false).unwrap());
     assert!(engine.profile.as_ref().unwrap().encode.is_some());
     assert_eq!(*batches.lock().unwrap(), [1, 4, 4, 1]);
+    assert_eq!(*buffers.lock().unwrap(), [first, second, first, second]);
     assert!(matches!(
         event,
         SearchEvent::Finished {
@@ -430,11 +468,12 @@ fn a_small_tree_ends_the_collection_on_its_first_collision() {
         .start(input, nodes(3), 1, false)
         .unwrap(),
     );
-    // 根の子が1つしかないため、1葉目が評価待ちになると次の降下は衝突する。
+    // 根の辺が1つしかないので、1葉目を集めた収集と、その推論中の収集がともに衝突で終わる。
     assert_eq!(*batches.lock().unwrap(), [1, 1, 1]);
     let profile = engine.profile.as_ref().unwrap();
-    assert_eq!(profile.collection_ends, [1, 1, 0, 0]);
-    assert_eq!(profile.collisions, 1);
+    assert_eq!(profile.collection_ends, [1, 2, 0, 0]);
+    assert_eq!(profile.empty_batches, 1);
+    assert_eq!(profile.collisions, 2);
     assert_eq!(profile.evaluated + profile.backed_up, 3);
     assert!(matches!(
         event,
@@ -477,6 +516,52 @@ fn a_large_collection_can_continue_after_collisions_and_conserves_simulations() 
     );
 }
 
+fn root_stats(engine: &Engine) -> Vec<(Move, u32, f64)> {
+    engine
+        .driver
+        .as_ref()
+        .unwrap()
+        .tree()
+        .root()
+        .edges
+        .iter()
+        .map(|edge| (edge.mv, edge.visits, edge.value_sum))
+        .collect()
+}
+
+fn assert_clean_search(engine: &Engine) {
+    let driver = engine.driver.as_ref().unwrap();
+    #[cfg(feature = "invariants")]
+    driver.assert_finished();
+    let profile = engine.profile.as_ref().unwrap();
+    assert_eq!(
+        driver.simulations(),
+        profile.evaluated + profile.cache_hits + profile.batch_duplicates + profile.backed_up,
+    );
+}
+
+#[test]
+fn pipeline_regression_fixed_nodes_repeats_root_visits_and_value_sums() {
+    let search = || {
+        let (engine, event) = finish(
+            engine(HashEvaluator)
+                .start(initial(), nodes(20), 1, false)
+                .unwrap(),
+        );
+        assert!(matches!(
+            event,
+            SearchEvent::Finished {
+                nodes: 20,
+                stop_reason: StopReason::NodeLimit,
+                ..
+            }
+        ));
+        assert_clean_search(&engine);
+        root_stats(&engine)
+    };
+    assert_eq!(search(), search());
+}
+
 #[test]
 fn clearing_the_tree_keeps_cached_outputs_and_repeats_single_slot_search_exactly() {
     let batches = Arc::new(Mutex::new(Vec::new()));
@@ -486,20 +571,7 @@ fn clearing_the_tree_keeps_cached_outputs_and_repeats_single_slot_search_exactly
     });
     engine.config.batch_size = NonZeroUsize::MIN;
     let input = initial();
-    let root_stats = |engine: &Engine| {
-        engine
-            .driver
-            .as_ref()
-            .unwrap()
-            .tree()
-            .root()
-            .edges
-            .iter()
-            .map(|edge| (edge.mv, edge.visits, edge.value_sum))
-            .collect::<Vec<_>>()
-    };
-
-    // 幅1なら冷えた探索でも各降下の結果を次の降下の前に反映する。
+    // 一様方策かつ全ての子を同じ価値で評価するので、仮想損失と訪問の差で初手の順位は変わらない。
     let (mut engine, _) = finish(engine.start(input.clone(), nodes(12), 1, false).unwrap());
     let expected = root_stats(&engine);
     assert!(!batches.lock().unwrap().is_empty());
@@ -1090,6 +1162,128 @@ fn entered(receiver: &Receiver<usize>, expected: usize) {
     );
 }
 
+struct SampledClock {
+    now: ManualClock,
+    sampled: Sender<()>,
+}
+
+impl SearchClock for SampledClock {
+    fn elapsed(&self) -> Duration {
+        let now = self.now.elapsed();
+        let _ = self.sampled.send(());
+        now
+    }
+}
+
+fn await_second_result_wait(calls: &Receiver<usize>, release: &Sender<()>, samples: &Receiver<()>) {
+    entered(calls, 1);
+    release.send(()).unwrap();
+    entered(calls, 2);
+    // 時間制限なしで、根の送信・待ちの開始と終了・反映完了、次の送信と待ちの開始を観測する。
+    for _ in 0..6 {
+        samples.recv_timeout(Duration::from_secs(5)).unwrap();
+    }
+}
+
+#[test]
+fn pipeline_regression_external_stop_applies_in_flight_and_cancels_collected_leaves() {
+    let (mut engine, calls, release, _) = gated();
+    engine.config.batch_size = NonZeroUsize::new(2).unwrap();
+    let mut input = initial();
+    input.root_moves.truncate(4);
+    let (sampled, samples) = mpsc::channel();
+    let clock = Arc::new(SampledClock {
+        now: ManualClock::default(),
+        sampled,
+    });
+    let handle = engine
+        .start_with_clock(input, SearchLimits::infinite(), 1, false, clock.clone())
+        .unwrap();
+    await_second_result_wait(&calls, &release, &samples);
+    assert_eq!(handle.events().try_recv(), Err(mpsc::TryRecvError::Empty));
+    handle.request_stop();
+    clock.now.set(7);
+    release.send(()).unwrap();
+    let (engine, event) = finish(handle);
+    assert!(matches!(
+        event,
+        SearchEvent::Finished {
+            nodes: 3,
+            stop_reason: StopReason::ExternalStop,
+            ..
+        }
+    ));
+    assert_clean_search(&engine);
+    let root = engine.driver.as_ref().unwrap().tree().root();
+    // 評価待ちの葉と衝突せず4辺を選択済みだが、後半2辺の子は送信せず除去する。
+    assert_eq!(root.visited_policy, 1.0);
+    assert!(root.edges[..2].iter().all(|edge| edge.visits == 1));
+    assert!(
+        root.edges[2..]
+            .iter()
+            .all(|edge| edge.child.is_none() && edge.visits == 0)
+    );
+    assert_eq!(
+        engine.profile.as_ref().unwrap().wait,
+        Duration::from_millis(7)
+    );
+}
+
+#[test]
+fn pipeline_regression_capacity_applies_in_flight_and_cancels_before_stopping() {
+    let mut input = initial();
+    input.root_moves.truncate(4);
+    let node_bytes =
+        |moves: usize| std::mem::size_of::<Node>() + moves * std::mem::size_of::<Edge>();
+    // 根と最初の3葉が収まる。2葉を送信し、3葉目を集めてから4葉目で容量不足になる。
+    let capacity = node_bytes(input.root_moves().len())
+        + input.root_moves()[..3]
+            .iter()
+            .map(|&mv| {
+                let mut game = input.game().unwrap().clone();
+                assert_eq!(game.play(mv), Ok(GameStatus::Ongoing));
+                node_bytes(game.legal_moves().len())
+            })
+            .sum::<usize>();
+    for limits in [nodes(10), SearchLimits::infinite()] {
+        let (mut engine, calls, release, _) = gated();
+        engine.config.batch_size = NonZeroUsize::new(2).unwrap();
+        engine.config.capacity_bytes = capacity;
+        let (sampled, samples) = mpsc::channel();
+        let clock = Arc::new(SampledClock {
+            now: ManualClock::default(),
+            sampled,
+        });
+        let handle = engine
+            .start_with_clock(input.clone(), limits, 1, false, clock)
+            .unwrap();
+        await_second_result_wait(&calls, &release, &samples);
+        release.send(()).unwrap();
+        let expected = if limits.is_infinite() {
+            assert_eq!(
+                handle.events().recv_timeout(Duration::from_millis(30)),
+                Err(mpsc::RecvTimeoutError::Timeout),
+            );
+            handle.request_stop();
+            StopReason::ExternalStop
+        } else {
+            StopReason::NodeLimit
+        };
+        let (engine, event) = finish(handle);
+        assert!(matches!(
+            event, SearchEvent::Finished { nodes: 3, stop_reason, .. } if stop_reason == expected
+        ));
+        assert_clean_search(&engine);
+        let edges = &engine.driver.as_ref().unwrap().tree().root().edges;
+        assert!(edges[..2].iter().all(|edge| edge.visits == 1));
+        assert!(edges[2..].iter().all(|edge| edge.child.is_none()));
+        assert_eq!(
+            engine.profile.as_ref().unwrap().collection_ends[CollectionEnd::Capacity as usize],
+            1
+        );
+    }
+}
+
 #[test]
 fn external_stop_still_evaluates_the_root_and_sends_only_finished() {
     let (engine, calls, release, _) = gated();
@@ -1315,8 +1509,16 @@ fn mcts_options_are_bounded_and_prepare_does_not_allocate_a_transposition_table(
     assert_eq!(searcher.threads().get(), 1);
 }
 
+#[derive(Clone, Copy)]
+enum BatchFailure {
+    Evaluator,
+    Shape,
+    Value,
+}
+
 struct FailingEvaluator {
     calls: usize,
+    failure: BatchFailure,
 }
 impl Evaluator for FailingEvaluator {
     fn evaluate(
@@ -1326,21 +1528,36 @@ impl Evaluator for FailingEvaluator {
         values: &mut Vec<f32>,
     ) -> Result<(), NnError> {
         self.calls += 1;
-        if self.calls == 2 {
-            return Err(NnError::ReadNetwork {
+        if self.calls != 2 {
+            return UniformEvaluator.evaluate(queries, logits, values);
+        }
+        match self.failure {
+            BatchFailure::Evaluator => Err(NnError::ReadNetwork {
                 path: "test-network.onnx".into(),
                 source: std::io::Error::from(std::io::ErrorKind::PermissionDenied),
-            });
+            }),
+            BatchFailure::Shape => {
+                UniformEvaluator.evaluate(queries, logits, values)?;
+                logits.clear();
+                Ok(())
+            }
+            BatchFailure::Value => {
+                UniformEvaluator.evaluate(queries, logits, values)?;
+                *values.last_mut().unwrap() = 1.5;
+                Ok(())
+            }
         }
-        UniformEvaluator.evaluate(queries, logits, values)
     }
 }
 
 #[test]
 fn inference_failure_emits_no_finished_and_preserves_the_original_error() {
-    let handle = engine(FailingEvaluator { calls: 0 })
-        .start(initial(), nodes(10), 1, false)
-        .unwrap();
+    let handle = engine(FailingEvaluator {
+        calls: 0,
+        failure: BatchFailure::Evaluator,
+    })
+    .start(initial(), nodes(10), 1, false)
+    .unwrap();
     assert_eq!(
         handle.events().recv_timeout(Duration::from_secs(5)),
         Err(mpsc::RecvTimeoutError::Disconnected)
@@ -1358,51 +1575,86 @@ fn inference_failure_emits_no_finished_and_preserves_the_original_error() {
 }
 
 #[test]
-fn inference_error_releases_collisions_from_the_interrupted_collection() {
-    let mut input = initial();
-    input.root_moves.truncate(1);
-    let mut driver = Driver::new(input, CAPACITY, DrawValue::SelfPlay).unwrap();
-    let mut profile = SearchProfile::default();
-    let error = run(
-        &mut driver,
-        &mut FailingEvaluator { calls: 0 },
-        &mut new_cache(),
-        None,
-        &SearchConfig::default(),
-        nodes(3),
-        &ManualClock::default(),
-        &AtomicU64::new(0),
-        &AtomicBool::new(false),
-        &mut profile,
-        None,
-    )
-    .unwrap_err();
-    assert!(matches!(
-        error,
-        SearchJoinError::Inference(NnError::ReadNetwork { .. })
-    ));
-    assert_eq!(profile.collisions, 1);
-    assert_eq!(driver.tree().collision_count(), 0);
-    assert_eq!(driver.tree().root().edges[0].virtual_loss, 1);
-    assert_eq!(driver.tree().validate(), Ok(()));
+fn pipeline_regression_invalid_second_batch_cancels_both_batches_and_collisions() {
+    for failure in [
+        BatchFailure::Evaluator,
+        BatchFailure::Shape,
+        BatchFailure::Value,
+    ] {
+        let mut input = initial();
+        input.root_moves.truncate(3);
+        let mut driver = Driver::new(input, CAPACITY, DrawValue::SelfPlay).unwrap();
+        let config = SearchConfig {
+            batch_size: NonZeroUsize::new(2).unwrap(),
+            ..SearchConfig::default()
+        };
+        let mut profile = SearchProfile::default();
+        let error = run(
+            &mut driver,
+            &mut FailingEvaluator { calls: 0, failure },
+            &mut new_cache(),
+            None,
+            &config,
+            nodes(5),
+            &ManualClock::default(),
+            &AtomicU64::new(0),
+            &AtomicBool::new(false),
+            &mut profile,
+            None,
+        )
+        .unwrap_err();
+        assert!(matches!(
+            (failure, error),
+            (
+                BatchFailure::Evaluator,
+                SearchJoinError::Inference(NnError::ReadNetwork { .. })
+            ) | (
+                BatchFailure::Shape,
+                SearchJoinError::Inference(NnError::OutputShape { name: "logits", .. })
+            ) | (
+                BatchFailure::Value,
+                SearchJoinError::Inference(NnError::ValueOutOfRange {
+                    query: 1,
+                    value: 1.5
+                })
+            )
+        ));
+        // 送信された2葉に加え、3葉目を集めてから衝突している。根以外は反映されない。
+        assert_eq!(profile.collisions, 1);
+        assert_eq!(driver.simulations(), 1);
+        assert_eq!(driver.tree().collision_count(), 0);
+        assert!(
+            driver
+                .tree()
+                .root()
+                .edges
+                .iter()
+                .all(|edge| edge.virtual_loss == 0 && edge.child.is_none())
+        );
+        assert_eq!(driver.tree().validate(), Ok(()));
+    }
 }
 
-struct PanicEvaluator;
+struct PanicEvaluator(usize);
 impl Evaluator for PanicEvaluator {
     fn evaluate(
         &mut self,
-        _: &[Query<'_>],
-        _: &mut Vec<f32>,
-        _: &mut Vec<f32>,
+        queries: &[Query<'_>],
+        logits: &mut Vec<f32>,
+        values: &mut Vec<f32>,
     ) -> Result<(), NnError> {
-        std::panic::panic_any(42_u32)
+        self.0 += 1;
+        if self.0 == 2 {
+            std::panic::panic_any(42_u32)
+        }
+        UniformEvaluator.evaluate(queries, logits, values)
     }
 }
 
 #[test]
-fn thread_panic_is_distinct_from_inference_failure_and_keeps_its_payload() {
-    let handle = engine(PanicEvaluator)
-        .start(initial(), nodes(1), 1, false)
+fn pipeline_regression_worker_panic_is_distinct_and_keeps_its_payload() {
+    let handle = engine(PanicEvaluator(0))
+        .start(initial(), nodes(10), 1, false)
         .unwrap();
     assert_eq!(
         handle.events().recv_timeout(Duration::from_secs(5)),

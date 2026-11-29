@@ -31,6 +31,8 @@ pub enum Error {
     },
     /// ネットの推論器が設定されていない。
     MissingEvaluator,
+    /// 推論スレッドと接続していたチャネルが切断された。
+    InferenceDisconnected,
     /// MCTSが受け付けない深さ制限が指定された。
     DepthLimitUnsupported,
     /// 勝率尺度が有限の正数ではない。
@@ -56,6 +58,7 @@ impl fmt::Display for Error {
                 )
             }
             Self::MissingEvaluator => f.write_str("MCTS requires isready before go"),
+            Self::InferenceDisconnected => f.write_str("MCTS inference worker disconnected"),
             Self::DepthLimitUnsupported => f.write_str("MCTS does not support a depth limit"),
             Self::InvalidScale => f.write_str("MCTS cp_per_logit must be finite and positive"),
             Self::Tree(error) => error.fmt(f),

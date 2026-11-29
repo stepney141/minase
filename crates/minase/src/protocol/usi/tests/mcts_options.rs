@@ -827,6 +827,10 @@ fn verbose_movestats_profile_follows_moves_only_when_enabled() {
     ] {
         assert_eq!(stats_field(profile, field), expected, "{profile}");
     }
+    assert!(
+        stats_field(profile, "wait-us").parse::<u128>().is_ok(),
+        "{profile}"
+    );
     let (result, output) = run(
         &mut protocol,
         "setoption name VerboseMoveStats value false\ngo nodes 1\n",
@@ -849,6 +853,9 @@ fn verbose_movestats_profile_counts_only_queries_sent_to_inference() {
         let profile = stats_profile(&output);
         assert_eq!(stats_field(profile, "evaluated"), evaluated);
         assert_eq!(stats_field(profile, "cache-hits"), hits);
+        if evaluated == "0" {
+            assert_eq!(stats_field(profile, "wait-us"), "0");
+        }
         assert_eq!(stats_field(profile, "dup-game"), "0");
     }
 }

@@ -17,6 +17,7 @@
 //! 引き分けには、評価値の既定値0に当たる勝率0.5を返す[`DrawValue::SelfPlay`]を使う。
 //! PUCTの係数と方策の温度は`SearchConfig::default()`から取り、セッションの`PolicyTemperature`は使わない。
 //! 対局と同じ[`crate::search::mcts::run`]に、時間の制限なしでシミュレーションの上限回数だけを与え、評価器には[`HashEvaluator`]を使う。
+//! 推論の完了時刻でバッチの収集を切り上げないため、同じビルドでは時間欄を除いて結果が一致する。
 //! セッションの局面、設定、推論器、および探索木には依存せず、規則の設定も`isready`によるネットの準備も要らない。
 //!
 //! 出力は探索条件の行に始まり、各局面の結果と根の統計が続き、全局面の集計で終わる。
@@ -131,7 +132,7 @@ impl From<SearchJoinError> for Error {
         match error {
             SearchJoinError::Mcts(error) => Self::Search(error),
             SearchJoinError::Inference(error) => Self::Inference(error),
-            // 同期のrunではPanicを作らないため、届いた場合は元のパニックとして再開する。
+            // 推論スレッドのパニックは元のペイロードで再開する。
             SearchJoinError::Panic(payload) => std::panic::resume_unwind(payload),
         }
     }

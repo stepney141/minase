@@ -1,8 +1,6 @@
 //! 対局用PUCTのバッチ評価、時間管理、および探索木の持ち越し。
 
-use std::collections::{HashMap, hash_map::Entry};
 use std::ffi::OsStr;
-use std::hash::{DefaultHasher, Hash as _, Hasher as _};
 use std::num::NonZeroUsize;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -12,13 +10,11 @@ use std::time::{Duration, Instant};
 use minase_core::{Move, Position};
 
 use super::Error;
-use super::driver::{
-    DrawValue, Driver, EvaluationRequest, Step, probability_to_score, validate_scale,
-};
+use super::driver::{DrawValue, Driver, Step, probability_to_score, validate_scale};
 use super::profile::{CollectionEnd, DuplicateHistory, SearchProfile};
 use super::puct::PuctConfig;
 use super::tree::{NodeState, SelectionRule, Tree};
-use crate::nn::encoding::{allocate_input, encode_batch};
+use crate::nn::encoding::allocate_input;
 use crate::nn::output_cache::OutputCache;
 use crate::nn::{Evaluator, ExecutionProvider, Network, NnError, OnnxEvaluator, Query};
 use crate::search::budget::{TimeBudget, time_budget};
@@ -29,6 +25,9 @@ use crate::search::{
     SearchLimits, SearchOption, SearchOptionKind, SearchOptionValue, SearchSnapshot, Searcher,
     SetOptionError, StartError, StartFailure, StopReason,
 };
+
+mod batch;
+use batch::{Batch, Pipeline};
 
 /// NN出力キャッシュに保存する項目の見積もりバイト数の上限（128 MiB）。
 const NN_CACHE_BYTES: NonZeroUsize = NonZeroUsize::new(128 * 1024 * 1024).unwrap();
@@ -47,7 +46,7 @@ pub(crate) fn new_cache() -> SearchCache {
 struct PreparedEvaluator {
     inner: Box<dyn Evaluator + Send>,
     cache: SearchCache,
-    // 同期探索は先頭の面だけを使う。入力は推論器と同時に作り直す。
+    // 収集と推論で1面ずつ使う。入力は推論器と同時に作り直す。
     input_buffers: Option<[Vec<u8>; 2]>,
 }
 
@@ -514,10 +513,7 @@ impl Engine {
                     driver,
                     evaluator.inner.as_mut(),
                     &mut evaluator.cache,
-                    evaluator
-                        .input_buffers
-                        .as_mut()
-                        .map(|[input, _]| input.as_mut_slice()),
+                    evaluator.input_buffers.as_mut(),
                     &self.config,
                     limits,
                     clock.as_ref(),
@@ -626,13 +622,13 @@ fn default_cache_dir(xdg_cache_home: Option<&OsStr>) -> PathBuf {
     }
 }
 
-/// `input`は対局用の符号化領域。局面だけを使う`bench`などでは符号化しない。
+/// `inputs`の2面を収集と推論で交互に使う。局面だけを使う`bench`では符号化しない。
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn run(
     driver: &mut Driver,
-    evaluator: &mut dyn Evaluator,
+    evaluator: &mut (dyn Evaluator + Send),
     cache: &mut SearchCache,
-    input: Option<&mut [u8]>,
+    inputs: Option<&mut [Vec<u8>; 2]>,
     config: &SearchConfig,
     limits: SearchLimits,
     clock: &dyn SearchClock,
@@ -642,43 +638,76 @@ pub(crate) fn run(
     mut duplicates: Option<&mut DuplicateHistory>,
 ) -> Result<StopReason, SearchJoinError> {
     profile.reset(config.batch_size.get());
-    profile.encode = input.as_ref().map(|_| Duration::ZERO);
+    profile.encode = inputs.as_ref().map(|_| Duration::ZERO);
     if let Some(history) = &mut duplicates {
         history.start_search();
     }
     driver.start_replay_timing();
-    let result = run_inner(
-        driver,
-        evaluator,
-        cache,
-        input,
-        config,
-        limits,
-        clock,
-        hit_ns,
-        stop,
-        profile,
-        duplicates.as_deref_mut(),
-    );
-    driver.release_collisions();
+    let result = std::thread::scope(|scope| {
+        let (mut pipeline, worker) = Pipeline::spawn(scope, evaluator, inputs);
+        let end = run_inner(
+            driver,
+            &mut pipeline,
+            cache,
+            config,
+            limits,
+            clock,
+            hit_ns,
+            stop,
+            profile,
+            duplicates.as_deref_mut(),
+        );
+        driver.release_collisions();
+        let end = end.and_then(|end| {
+            // 停止では送信済みの結果を反映する。エラーなら反映せず両方の経路を取り消す。
+            if pipeline.outstanding() != 0 {
+                pipeline.receive(
+                    driver,
+                    cache,
+                    config.policy_temperature,
+                    profile,
+                    duplicates.as_deref_mut(),
+                    clock,
+                )?;
+            }
+            Ok(end)
+        });
+        let canceled = pipeline.cancel(driver);
+        // 待受中の推論スレッドに終了を伝える。推論中でも応答の送信で待たせない。
+        drop(pipeline);
+        worker.join().map_err(SearchJoinError::Panic)?;
+        end.and_then(|end| canceled.map(|()| end))
+    });
     profile.replay = driver.finish_replay_timing();
     profile.duplicates = duplicates.map(|history| history.counts());
-    if let Ok(reason) = result {
-        profile.stop = Some(reason);
-    }
     #[cfg(feature = "invariants")]
-    if result.is_ok() {
-        driver.assert_finished();
-    }
-    result
+    driver.assert_finished();
+    let reason = match result? {
+        SearchEnd::Stopped(reason) => reason,
+        SearchEnd::Capacity if limits.is_infinite() => {
+            // 容量不足を停止理由にせず、推論と未完了の選択を回収してから外部停止を待つ。
+            while !stop.load(Ordering::Relaxed) {
+                std::thread::park_timeout(Duration::from_millis(1));
+            }
+            StopReason::ExternalStop
+        }
+        SearchEnd::Capacity if stop.load(Ordering::Relaxed) => StopReason::ExternalStop,
+        SearchEnd::Capacity => StopReason::NodeLimit,
+    };
+    profile.stop = Some(reason);
+    Ok(reason)
+}
+
+enum SearchEnd {
+    Stopped(StopReason),
+    Capacity,
 }
 
 #[allow(clippy::too_many_arguments)]
 fn run_inner(
     driver: &mut Driver,
-    evaluator: &mut dyn Evaluator,
+    pipeline: &mut Pipeline<'_>,
     cache: &mut SearchCache,
-    mut input: Option<&mut [u8]>,
     config: &SearchConfig,
     limits: SearchLimits,
     clock: &dyn SearchClock,
@@ -686,129 +715,191 @@ fn run_inner(
     stop: &AtomicBool,
     profile: &mut SearchProfile,
     mut duplicates: Option<&mut DuplicateHistory>,
-) -> Result<StopReason, SearchJoinError> {
+) -> Result<SearchEnd, SearchJoinError> {
     let budget = time_budget(&limits);
     let rule = SelectionRule::Puct(&config.puct);
-    let mut batch = Batch::default();
-    let started = clock.elapsed();
+    let node_limit = limits.nodes();
+    let temperature = config.policy_temperature;
     let Step::Evaluate(root) = select_leaf(driver, rule, profile)? else {
         return Err(SearchJoinError::Mcts(
             super::tree::TreeError::InvalidState.into(),
         ));
     };
     let mut time_per_leaf = Duration::ZERO;
-    if batch.collect(root, driver, cache, config.policy_temperature, profile)? {
-        let inferred_at = batch.evaluate(
+    // 根が展開されるまでは次の葉を選べない。
+    if pipeline
+        .collecting
+        .collect(root, driver, cache, temperature, profile)?
+    {
+        pipeline.collecting.encode(profile)?;
+        pipeline.submit(clock)?;
+        time_per_leaf = pipeline.receive(
             driver,
-            evaluator,
             cache,
-            input.as_deref_mut(),
-            config.policy_temperature,
+            temperature,
             profile,
             duplicates.as_deref_mut(),
             clock,
         )?;
-        time_per_leaf = inferred_at.saturating_sub(started);
     }
-    let mut capacity_exhausted = false;
     loop {
-        if stop.load(Ordering::Relaxed) {
-            return Ok(StopReason::ExternalStop);
+        if let Some(reason) = stopping_reason(driver, node_limit, stop) {
+            return Ok(SearchEnd::Stopped(reason));
         }
-        if !limits.is_infinite()
-            && (capacity_exhausted
-                || limits
-                    .nodes()
-                    .is_some_and(|limit| driver.simulations() >= limit))
-        {
-            return Ok(StopReason::NodeLimit);
-        }
-        if matches!(driver.tree().root().state, NodeState::Proven(_)) {
-            return Ok(StopReason::DepthCompleted);
-        }
-        let remaining = limits
-            .nodes()
-            .map(|limit| limit.saturating_sub(driver.simulations()));
-        let batch_size = config.batch_size.get();
-        let batch_size =
-            remaining.map_or(batch_size, |left| (batch_size as u64).min(left) as usize);
-        let timed_size = match timed_batch_size(batch_size, budget, time_per_leaf, clock, hit_ns) {
-            Ok(size) => size,
-            Err(reason) => return Ok(reason),
-        };
-        profile.time_capped += u64::from(timed_size < batch_size);
-        if capacity_exhausted {
-            // 無期限探索では容量不足を停止理由にせず、外部停止を待つ。
-            std::thread::park_timeout(Duration::from_millis(1));
-            continue;
-        }
-        let root_visits: u64 = driver
-            .tree()
-            .root()
-            .edges
-            .iter()
-            .map(|edge| u64::from(edge.visits))
-            .sum();
-        let mut collisions_left =
-            collision_budget(remaining.map_or(root_visits, |left| root_visits.min(left)));
-        let started = clock.elapsed();
-        let mut used_slots = 0;
-        let mut out_of_order = 0;
-        let mut end = CollectionEnd::Full;
-        while used_slots < timed_size && out_of_order < timed_size.saturating_mul(2) {
-            if stop.load(Ordering::Relaxed)
-                || limits
-                    .nodes()
-                    .is_some_and(|limit| driver.simulations() + batch.pending.len() as u64 >= limit)
-                || matches!(driver.tree().root().state, NodeState::Proven(_))
-            {
-                end = CollectionEnd::Limit;
-                break;
-            }
-            match select_leaf(driver, rule, profile)? {
-                Step::Evaluate(request) => {
-                    if batch.collect(request, driver, cache, config.policy_temperature, profile)? {
-                        used_slots += 1;
-                    } else {
-                        out_of_order += 1;
-                    }
-                }
-                Step::BackedUp => {
-                    used_slots += 1;
-                    profile.backed_up += 1;
-                }
-                Step::Collision => {
-                    profile.collisions += 1;
-                    collisions_left -= 1;
-                    if collisions_left == 0 {
-                        end = CollectionEnd::Collision;
-                        break;
-                    }
-                }
-                Step::Capacity => {
-                    capacity_exhausted = true;
-                    end = CollectionEnd::Capacity;
-                    break;
-                }
-            }
-        }
-        let size = batch.requests.len();
-        profile.record_collection(end, size == 0);
-        if size != 0 {
-            let inferred_at = batch.evaluate(
+        let outstanding = pipeline.outstanding();
+        let collection_limit = node_limit.map(|limit| limit.saturating_sub(outstanding));
+        let remaining = collection_limit.map(|limit| limit.saturating_sub(driver.simulations()));
+        let width = config.batch_size.get();
+        let width = remaining.map_or(width, |left| (width as u64).min(left) as usize);
+        if width == 0 {
+            // 全ての枠が送信済みなら収集をせず、反映後にノード上限を判定する。
+            pipeline.receive(
                 driver,
-                evaluator,
                 cache,
-                input.as_deref_mut(),
-                config.policy_temperature,
+                temperature,
                 profile,
                 duplicates.as_deref_mut(),
                 clock,
             )?;
-            time_per_leaf = inferred_at.saturating_sub(started) / size as u32;
+            continue;
         }
+        let collect_size = if outstanding == 0 {
+            match timed_batch_size(width, budget, time_per_leaf, clock, hit_ns) {
+                Ok(size) => size,
+                Err(reason) => return Ok(SearchEnd::Stopped(reason)),
+            }
+        } else {
+            // 収集幅を推論の完了や進捗に依存させない。送信幅は反映後に決める。
+            width
+        };
+        let end = collect_batch(
+            driver,
+            &mut pipeline.collecting,
+            cache,
+            temperature,
+            rule,
+            collect_size,
+            collection_limit,
+            remaining,
+            stop,
+            profile,
+        )?;
         driver.release_collisions();
+        if matches!(end, CollectionEnd::Capacity) {
+            profile.record_collection(end, true);
+            return Ok(SearchEnd::Capacity);
+        }
+        if let Some(reason) = stopping_reason(driver, node_limit, stop) {
+            profile.record_collection(end, true);
+            return Ok(SearchEnd::Stopped(reason));
+        }
+
+        let empty = pipeline.collecting.is_empty();
+        if !empty {
+            pipeline.collecting.encode(profile)?;
+        }
+        if outstanding != 0 {
+            time_per_leaf = pipeline.receive(
+                driver,
+                cache,
+                temperature,
+                profile,
+                duplicates.as_deref_mut(),
+                clock,
+            )?;
+        }
+        if let Some(reason) = stopping_reason(driver, node_limit, stop) {
+            profile.record_collection(end, true);
+            return Ok(SearchEnd::Stopped(reason));
+        }
+        if empty {
+            profile.record_collection(end, true);
+            profile.time_capped += u64::from(collect_size < width);
+            continue;
+        }
+        let send_size = match timed_batch_size(collect_size, budget, time_per_leaf, clock, hit_ns) {
+            Ok(size) => size,
+            Err(reason) => {
+                // 探索を継続する場合だけ収集結果を送信する。
+                profile.record_collection(end, true);
+                return Ok(SearchEnd::Stopped(reason));
+            }
+        };
+        pipeline.collecting.truncate(send_size, driver)?;
+        profile.record_collection(end, false);
+        profile.time_capped += u64::from(send_size < width);
+        pipeline.submit(clock)?;
     }
+}
+
+fn stopping_reason(
+    driver: &Driver,
+    node_limit: Option<u64>,
+    stop: &AtomicBool,
+) -> Option<StopReason> {
+    if stop.load(Ordering::Relaxed) {
+        Some(StopReason::ExternalStop)
+    } else if node_limit.is_some_and(|limit| driver.simulations() >= limit) {
+        Some(StopReason::NodeLimit)
+    } else if matches!(driver.tree().root().state, NodeState::Proven(_)) {
+        Some(StopReason::DepthCompleted)
+    } else {
+        None
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn collect_batch(
+    driver: &mut Driver,
+    batch: &mut Batch<'_>,
+    cache: &SearchCache,
+    temperature: f32,
+    rule: SelectionRule<'_>,
+    size: usize,
+    collection_limit: Option<u64>,
+    remaining: Option<u64>,
+    stop: &AtomicBool,
+    profile: &mut SearchProfile,
+) -> Result<CollectionEnd, SearchJoinError> {
+    let root_visits: u64 = driver
+        .tree()
+        .root()
+        .edges
+        .iter()
+        .map(|edge| u64::from(edge.visits))
+        .sum();
+    let mut collisions_left =
+        collision_budget(remaining.map_or(root_visits, |left| root_visits.min(left)));
+    let mut used_slots = 0;
+    let mut out_of_order = 0;
+    while used_slots < size && out_of_order < size.saturating_mul(2) {
+        let node_limit = collection_limit.map(|limit| limit.saturating_sub(batch.pending_count()));
+        if stopping_reason(driver, node_limit, stop).is_some() {
+            return Ok(CollectionEnd::Limit);
+        }
+        match select_leaf(driver, rule, profile)? {
+            Step::Evaluate(request) => {
+                if batch.collect(request, driver, cache, temperature, profile)? {
+                    used_slots += 1;
+                } else {
+                    out_of_order += 1;
+                }
+            }
+            Step::BackedUp => {
+                used_slots += 1;
+                profile.backed_up += 1;
+            }
+            Step::Collision => {
+                profile.collisions += 1;
+                collisions_left -= 1;
+                if collisions_left == 0 {
+                    return Ok(CollectionEnd::Collision);
+                }
+            }
+            Step::Capacity => return Ok(CollectionEnd::Capacity),
+        }
+    }
+    Ok(CollectionEnd::Full)
 }
 
 /// lc0の`search.cc`の`CalculateCollisionsLeft`（PR #1540）に従い、収集1回の衝突予算を求める。
@@ -840,7 +931,7 @@ fn select_leaf(
     step.map_err(SearchJoinError::Mcts)
 }
 
-/// 直前の空でないバッチの収集と推論にかかった1葉あたりの時間で、次の葉数を制限する。
+/// 直前の送信から木への反映完了までにかかった1葉あたりの時間で、次の葉数を制限する。
 ///
 /// GPUの推論時間はバッチの葉数に対して線形より緩く増えるため、小さなバッチから
 /// 大きなバッチを予測すると所要時間を過大に見積もり、hardを超えない側に倒れる。
@@ -872,199 +963,6 @@ fn timed_batch_size(
         return Err(StopReason::HardLimit);
     }
     Ok(size)
-}
-
-struct BatchRequest {
-    position: Box<Position>,
-    moves: Vec<Move>,
-    hash: u64,
-    previous_with_hash: Option<usize>,
-    logits_start: usize,
-}
-
-struct PendingBackup {
-    path: Vec<usize>,
-    row: usize,
-    logits: std::ops::Range<usize>,
-}
-
-/// 推論する鍵は一意にし、木への反映は重複も含めて降下順に行う。
-#[derive(Default)]
-struct Batch {
-    requests: Vec<BatchRequest>,
-    row_by_hash: HashMap<u64, usize>,
-    pending: Vec<PendingBackup>,
-    logits_len: usize,
-    logits: Vec<f32>,
-    values: Vec<f32>,
-}
-
-impl Batch {
-    /// キャッシュの当たりは直ちに反映し、新たに推論の枠を使ったときだけ`true`を返す。
-    fn collect(
-        &mut self,
-        request: EvaluationRequest,
-        driver: &mut Driver,
-        cache: &SearchCache,
-        temperature: f32,
-        profile: &mut SearchProfile,
-    ) -> Result<bool, SearchJoinError> {
-        let started = Instant::now();
-        let query = request.query();
-        let hash = query_hash(&query);
-        if let Some(hit) = cache.find(hash, query.position, query.moves) {
-            profile.select += started.elapsed();
-            let backup_started = Instant::now();
-            let (logits, value) = cache.output(hit);
-            self.logits.clear();
-            self.logits
-                .extend(logits.iter().map(|logit| logit / temperature));
-            driver
-                .evaluate(&request, &self.logits, value)
-                .map_err(SearchJoinError::Mcts)?;
-            profile.backup += backup_started.elapsed();
-            profile.cache_hits += 1;
-            return Ok(false);
-        }
-        let unique = self.queue(request, hash);
-        profile.select += started.elapsed();
-        profile.batch_duplicates += u64::from(!unique);
-        Ok(unique)
-    }
-
-    fn queue(&mut self, request: EvaluationRequest, hash: u64) -> bool {
-        let (path, position, moves) = request.into_parts();
-        let row = self.requests.len();
-        let previous_with_hash = match self.row_by_hash.entry(hash) {
-            Entry::Vacant(index) => {
-                index.insert(row);
-                None
-            }
-            Entry::Occupied(mut index) => {
-                let newest = *index.get();
-                let mut previous = newest;
-                loop {
-                    let earlier = &self.requests[previous];
-                    if earlier.moves == moves && earlier.position == position {
-                        let start = earlier.logits_start;
-                        self.pending.push(PendingBackup {
-                            path,
-                            row: previous,
-                            logits: start..start + moves.len(),
-                        });
-                        return false;
-                    }
-                    let Some(next) = earlier.previous_with_hash else {
-                        break;
-                    };
-                    previous = next;
-                }
-                index.insert(row);
-                Some(newest)
-            }
-        };
-        let start = self.logits_len;
-        self.logits_len += moves.len();
-        self.requests.push(BatchRequest {
-            position,
-            moves,
-            hash,
-            previous_with_hash,
-            logits_start: start,
-        });
-        self.pending.push(PendingBackup {
-            path,
-            row,
-            logits: start..self.logits_len,
-        });
-        true
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn evaluate(
-        &mut self,
-        driver: &mut Driver,
-        evaluator: &mut dyn Evaluator,
-        cache: &mut SearchCache,
-        input: Option<&mut [u8]>,
-        temperature: f32,
-        profile: &mut SearchProfile,
-        duplicates: Option<&mut DuplicateHistory>,
-        clock: &dyn SearchClock,
-    ) -> Result<Duration, SearchJoinError> {
-        let queries: Vec<_> = self
-            .requests
-            .iter()
-            .map(|request| Query {
-                position: &request.position,
-                moves: &request.moves,
-            })
-            .collect();
-        let evaluate_started = Instant::now();
-        let evaluated = if let Some(buffer) = input {
-            let encoded = encode_batch(&queries, buffer);
-            *profile.encode.get_or_insert(Duration::ZERO) += evaluate_started.elapsed();
-            encoded.and_then(|input| {
-                evaluator.evaluate_encoded(&queries, input, &mut self.logits, &mut self.values)
-            })
-        } else {
-            evaluator.evaluate(&queries, &mut self.logits, &mut self.values)
-        };
-        let evaluated = evaluated
-            .and_then(|()| validate_output_shape(&queries, &self.logits, &self.values))
-            .and_then(|()| {
-                for (row, (request, &value)) in self.requests.iter().zip(&self.values).enumerate() {
-                    let start = request.logits_start;
-                    validate_inference_row(
-                        row,
-                        &self.logits[start..start + request.moves.len()],
-                        value,
-                    )?;
-                }
-                Ok(())
-            });
-        profile.evaluate += evaluate_started.elapsed();
-        let inferred_at = clock.elapsed();
-        profile.record_batch(self.requests.len(), evaluator.last_inference_time());
-        evaluated.map_err(SearchJoinError::Inference)?;
-        if let Some(history) = duplicates {
-            history.record_batch(self.requests.iter().map(|request| request.hash));
-        }
-        let backup_started = Instant::now();
-        for (request, &value) in self.requests.drain(..).zip(&self.values) {
-            let start = request.logits_start;
-            let end = start + request.moves.len();
-            cache.insert(
-                request.hash,
-                request.position,
-                request.moves,
-                &self.logits[start..end],
-                value,
-            );
-        }
-        apply_policy_temperature(&mut self.logits, temperature);
-        for backup in self.pending.drain(..) {
-            driver
-                .evaluate_path(
-                    &backup.path,
-                    &self.logits[backup.logits],
-                    self.values[backup.row],
-                )
-                .map_err(SearchJoinError::Mcts)?;
-        }
-        self.row_by_hash.clear();
-        self.logits_len = 0;
-        profile.backup += backup_started.elapsed();
-        Ok(inferred_at)
-    }
-}
-
-/// 索引と重複計数に共用する。キャッシュとバッチは当たりの候補を鍵全体で照合する。
-fn query_hash(query: &Query<'_>) -> u64 {
-    let mut hasher = DefaultHasher::new();
-    query.position.zobrist().hash(&mut hasher);
-    query.moves.hash(&mut hasher);
-    hasher.finish()
 }
 
 fn validate_inference_row(query: usize, logits: &[f32], value: f32) -> Result<(), NnError> {

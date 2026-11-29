@@ -23,9 +23,11 @@ pub(super) enum CollectionEnd {
 ///
 /// 時間は`Instant`で測る。`prepare`は木の準備と持ち越し判定、`select`は根を含む
 /// 葉選択と評価依頼の振り分け、`replay`はその内訳である局面の再生と合法手生成、
-/// `evaluate`は特徴符号化から出力の検査まで、`backup`はキャッシュへの追加、温度適用、
-/// 木への反映、`finish`は評価値・読み筋・最善手の組み立てにかかった時間。
-/// `encode`は探索側での入力符号化、`infer`は評価器が報告するネット実行の内訳。
+/// `evaluate`は特徴符号化と推論側の評価・出力検査を足した時間、`backup`はキャッシュへの追加、
+/// 温度適用と木への反映、`finish`は評価値・読み筋・最善手の組み立てにかかった時間。
+/// `encode-us`は探索側の入力符号化、`infer-us`は推論スレッドで評価器が報告したネット実行、
+/// `wait-us`は探索スレッドが結果の受信を待った時間。ネット実行に対する待ちの比
+/// `wait-us / infer-us`が小さいほど、推論と探索を重ね合わせられたことを示す。
 ///
 /// `batches`は評価器の呼び出し回数。根の評価を含むシミュレーション数は、ネットへ送った
 /// `evaluated`、即時に反映した`cache_hits`、同じバッチの結果を使った`batch_duplicates`、
@@ -42,6 +44,7 @@ pub(crate) struct SearchProfile {
     pub(super) evaluate: Duration,
     pub(super) encode: Option<Duration>,
     infer: Option<Duration>,
+    pub(super) wait: Duration,
     pub(super) backup: Duration,
     pub(super) finish: Duration,
     pub(super) batches: u64,
@@ -91,7 +94,7 @@ impl SearchProfile {
         let stop = self.stop.expect("a completed profile has a stop reason");
         let mut line = format!(
             "movestats profile stop {} prepare-us {} select-us {} replay-us {} evaluate-us {} \
-             encode-us {} infer-us {} backup-us {} finish-us {} batches {} evaluated {} \
+             encode-us {} infer-us {} wait-us {} backup-us {} finish-us {} batches {} evaluated {} \
              cache-hits {} batch-duplicates {} backed-up {} empty-batches {} end-full {full} \
              end-collision {collision} collisions {} end-capacity {capacity} end-limit {limit} \
              time-capped {} batch-sizes ",
@@ -102,6 +105,7 @@ impl SearchProfile {
             self.evaluate.as_micros(),
             Optional(self.encode.map(|duration| duration.as_micros())),
             Optional(self.infer.map(|duration| duration.as_micros())),
+            self.wait.as_micros(),
             self.backup.as_micros(),
             self.finish.as_micros(),
             self.batches,
@@ -237,12 +241,16 @@ mod tests {
         profile.reset(4);
         profile.stop = Some(StopReason::NodeLimit);
         profile.encode = Some(Duration::from_nanos(5_700));
+        profile.wait = Duration::from_nanos(11_400);
         let infer = Some(Duration::from_micros(7));
         profile.record_batch(1, infer);
         profile.record_batch(4, infer);
         profile.record_batch(1, infer);
         let line = profile.line();
-        assert!(line.contains(" encode-us 5 infer-us 21 "), "{line}");
+        assert!(
+            line.contains(" encode-us 5 infer-us 21 wait-us 11 "),
+            "{line}"
+        );
         assert!(
             line.ends_with(" batch-sizes 1:2,4:1 dup-batch - dup-search - dup-game -"),
             "{line}",
@@ -251,6 +259,9 @@ mod tests {
         profile.record_batch(2, None);
         profile.record_batch(3, infer);
         let line = profile.line();
-        assert!(line.contains(" encode-us 5 infer-us - "), "{line}");
+        assert!(
+            line.contains(" encode-us 5 infer-us - wait-us 11 "),
+            "{line}"
+        );
     }
 }
