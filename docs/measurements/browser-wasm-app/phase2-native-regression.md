@@ -6,7 +6,7 @@
 
 ## コマンドライン
 
-手順は[フェーズ1の確認](phase1-native-regression.md)と同じである。αβ探索は `taskset -c 3` で、`--depth 5 --threads 1 --rounds 5` の `bench_compare.py` を、分岐元のコミットを照合の参照、速度の基準、および直前の版にして実行した。PV-MCTSの `bench` は3つの条件で分岐元と比べた。USIの探索中の行は [usi_check.py](phase1-native-regression/usi_check.py) で比べた。いずれも、USIの行単位の駆動を入れた時点（2A）と、PST＋FMの評価源を入れた時点（2B）の2回行った。
+手順は[フェーズ1の確認](phase1-native-regression.md)と同じである。αβ探索は `taskset -c 3` で、`--depth 5 --threads 1 --rounds 5` の `bench_compare.py` を実行した。照合の参照、速度の基準、および直前の版の3つには、いずれも分岐元のコミットを与えた。PV-MCTS（方策と価値のネットで木を広げるモンテカルロ木探索）の `bench` は3つの条件で分岐元と比べた。USIの探索中の行は [usi_check.py](phase1-native-regression/usi_check.py) で比べた。αβ探索とUSIの比較は、USIの行単位の駆動を入れた時点（2A）と、PST＋FMの評価源を入れた時点（2B）の2回、PV-MCTSの比較は2Bの時点で1回行った。
 
 ## エンジン
 
@@ -25,11 +25,11 @@ CPUはIntel Core Ultra 7 265KF、OSはArch Linux、Rustは1.100.0である。202
 | 2A | 0.9962 | 2.25% | 1.0116 | 1.0034 |
 | 2B | 1.0020 | 5.38% | 0.9850 | 1.0107 |
 
-PV-MCTSの `bench` は、2Bの時点で3つの条件のすべてで、`elapsed-ms` と `sps` を伏せた1,490行が分岐元と全行一致した。
+PV-MCTSの `bench` は、2Bの時点で3つの条件のすべてで、`elapsed-ms` と `sps`（1秒あたりのシミュレーションの回数）を伏せた1,490行が分岐元と全行一致した。
 
-USIの比較では、2Aと2Bの両方で、`Threads` の1と2の両方の5つの場合のすべてが分岐元と同じだった。
+USIの比較では、2Aと2Bのどちらの時点でも、`Threads=1` と `Threads=2` のそれぞれ5つの場合のすべてが分岐元と同じだった。
 
-フィーチャ `embedded-pst-search` を有効にした `cargo test -p minase --lib` は1,125件が通った。これには、FMの補正が0でない局面から通常の手、成り、獅子の2回の取り、null move、および着手を戻して別の手を指す手順をたどり、探索のPST＋FMの差分更新が全計算の `eval::pst::evaluate` と一致することを確かめる試験が含まれる。
+フィーチャ `embedded-pst-search` を有効にした `cargo test -p minase --lib` は1,125件が通った。これには、FMの補正が0でない局面から、通常の手、成り、獅子の2回の取り（獅子が1手で2つの駒を取る指し方）、null move、および着手を戻して別の手を指す手順をたどり、探索のPST＋FMの差分更新が全計算の `eval::pst::evaluate` と一致することを確かめる試験が含まれる。
 
 ## 結論
 
