@@ -14,7 +14,7 @@ minase本体にはブラウザで動かすための継ぎ目（スレッド、�
 ## 状態
 
 進行中。2026年11月25日に起案し、2026年11月29日に利用者の指示で着手した。
-フェーズ0を終え、空のページが公開URLで表示されている。フェーズ1は、minase側の継ぎ目を入れてnativeの退行がないことを確かめ（[測定記録](../measurements/browser-wasm-app/phase1-native-regression.md)）、新リポジトリ側のビルドと試験用のページを作っている。
+フェーズ0とフェーズ1を終えた。対象の3つのブラウザで、隔離のないページの同期探索がnativeと同じ最善手とノード数を返し、Androidの実機は約204 MiBの線形メモリで初期化できた（[nativeの退行の確認](../measurements/browser-wasm-app/phase1-native-regression.md)、[ブラウザでの確認](../measurements/browser-wasm-app/phase1-browser-sync-search.md)）。フェーズ2を進めており、minase側のUSIの行単位の駆動、照会、およびWeb版の設定を入れた。
 
 ## 目的
 
