@@ -162,7 +162,7 @@ Colabの機械を使う場合は、`colab usage`で認証と残高も確かめ�
 2回目の学習の起動スクリプトは、vast.aiの機械を借りる`docs/measurements/alphazero-rl-2/alphazero-rl-2-sessions/launch-vast.py`である。
 このスクリプトは、機械を借りて環境を導入し、セッションの最初のサイクルの生成に使うネットをその機械で照合してから実行器を走らせ、最後にNASにないファイルを受け取って機械を削除する。
 出品の選び方、照合の出力の置き場所、および終了時の処理は、[借りる機械の操作の手引き](alphazero-machines.md)の7.1節にある。
-2026年11月28日以降は、ONNX Runtimeの書庫をGitHubから取得できないので、下のコマンドの起動スクリプトのパスを、書庫をNASから送る`docs/measurements/alphazero-rl-gpu-speedup/alphazero-rl-gpu-speedup-before/launch-vast.py`に読み替える（同じ7.1節）。
+ONNX RuntimeのGitHubのリポジトリが2026年11月17日から404を返し、書庫を取得できないので、下のコマンドの起動スクリプトのパスを、書庫をNASから送る`docs/measurements/alphazero-rl-gpu-speedup/alphazero-rl-gpu-speedup-before/launch-vast.py`に読み替える（同じ7.1節）。
 借りる前に、出品の料金と、回すサイクルの範囲の見込みを利用者へ示して承認を得る。
 作業機では、実行器を走らせる作業ツリーの根（`$W`）へ移り、bashで次のように起動する。
 
