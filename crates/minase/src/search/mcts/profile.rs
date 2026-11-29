@@ -5,7 +5,7 @@ use std::fmt::{self, Write as _};
 use std::hash::{DefaultHasher, Hash as _, Hasher as _};
 use std::time::Duration;
 
-use crate::nn::{EvaluationTimings, Query};
+use crate::nn::{EvaluationReport, Query};
 use crate::search::StopReason;
 
 /// 根の初回評価とは別に試みた収集の終わり方。
@@ -26,11 +26,13 @@ pub(super) enum CollectionEnd {
 /// 時間は `Instant` で測る。`prepare` は木の準備と持ち越し判定、`select` は根を含む
 /// 葉選択、`replay` はその内訳である局面の再生と合法手生成、`evaluate` は評価器と
 /// 探索側での出力形状検査、`backup` は方策の温度適用と木への反映、`finish` は評価値・
-/// 読み筋・最善手の組み立てにかかった時間。評価器が時間を報告する場合は、入力符号化
+/// 読み筋・最善手の組み立てにかかった時間。評価器が計測値を報告する場合は、入力符号化
 /// （キャッシュの照会を含む）とネット実行（出力形状検査を含む）の内訳も持つ。
 ///
-/// `batches` と `evaluated` は根を含め、推論を呼んだ回数と依頼数。`backed_up` は収集中に
-/// 評価なしで逆伝播した回数、`empty_batches` は依頼なしで終わった収集の回数。
+/// `batches` と `evaluated` は根を含め、評価器を呼んだ回数と依頼数。`inferred` は実際に
+/// ネットへ送った行数で、`evaluated − inferred` はキャッシュの当たりとバッチ内の重複で
+/// 推論を省いた局面の数。`backed_up` は収集中に評価なしで逆伝播した回数、
+/// `empty_batches` は依頼なしで終わった収集の回数。
 /// `batch_sizes` は1件から順に依頼数ごとの推論回数、`collection_ends` は空も含めた
 /// 収集終了の理由別回数、`time_capped` は時間によりさらにバッチ上限を下げた回数。
 /// `stop` は探索自体の終了理由、`duplicates` は有効時のみバッチ・探索・対局内の重複数。
@@ -40,7 +42,7 @@ pub(crate) struct SearchProfile {
     pub(super) select: Duration,
     pub(super) replay: Duration,
     pub(super) evaluate: Duration,
-    nn_timings: Option<EvaluationTimings>,
+    nn_report: Option<EvaluationReport>,
     pub(super) backup: Duration,
     pub(super) finish: Duration,
     pub(super) batches: u64,
@@ -61,7 +63,7 @@ impl SearchProfile {
         batch_sizes.resize(batch_size, 0);
         *self = Self {
             batch_sizes,
-            nn_timings: Some(EvaluationTimings::default()),
+            nn_report: Some(EvaluationReport::default()),
             ..Self::default()
         };
     }
@@ -71,28 +73,29 @@ impl SearchProfile {
         self.empty_batches += u64::from(empty);
     }
 
-    pub(super) fn record_batch(&mut self, size: usize, timings: Option<EvaluationTimings>) {
+    pub(super) fn record_batch(&mut self, size: usize, report: Option<EvaluationReport>) {
         self.batches += 1;
         self.evaluated += size as u64;
         self.batch_sizes[size - 1] += 1;
-        self.nn_timings = self
-            .nn_timings
-            .zip(timings)
-            .map(|(total, batch)| EvaluationTimings {
+        self.nn_report = self
+            .nn_report
+            .zip(report)
+            .map(|(total, batch)| EvaluationReport {
                 encode: total.encode + batch.encode,
                 infer: total.infer + batch.infer,
+                inferred: total.inferred + batch.inferred,
             });
     }
 
     /// 正常終了した探索の `movestats profile` 行を返す。時間は切り捨てた整数の
     /// マイクロ秒。バッチ分布は依頼数の昇順に `依頼数:回数` を並べ、0回の幅を省く。
-    /// 分布が空、評価器が時間を報告しない、または重複計数が無効なら該当欄は `-`。
+    /// 分布が空、評価器が計測値を報告しない、または重複計数が無効なら該当欄は `-`。
     pub(super) fn line(&self) -> String {
         let [full, collision, capacity, limit] = self.collection_ends;
         let stop = self.stop.expect("a completed profile has a stop reason");
         let mut line = format!(
             "movestats profile stop {} prepare-us {} select-us {} replay-us {} evaluate-us {} \
-             encode-us {} infer-us {} backup-us {} finish-us {} batches {} evaluated {} \
+             encode-us {} infer-us {} inferred {} backup-us {} finish-us {} batches {} evaluated {} \
              backed-up {} empty-batches {} end-full {full} end-collision {collision} \
              end-capacity {capacity} end-limit {limit} time-capped {} batch-sizes ",
             stop.as_str(),
@@ -100,8 +103,9 @@ impl SearchProfile {
             self.select.as_micros(),
             self.replay.as_micros(),
             self.evaluate.as_micros(),
-            Optional(self.nn_timings.map(|times| times.encode.as_micros())),
-            Optional(self.nn_timings.map(|times| times.infer.as_micros())),
+            Optional(self.nn_report.map(|report| report.encode.as_micros())),
+            Optional(self.nn_report.map(|report| report.infer.as_micros())),
+            Optional(self.nn_report.map(|report| report.inferred)),
             self.backup.as_micros(),
             self.finish.as_micros(),
             self.batches,
@@ -238,27 +242,40 @@ mod tests {
     }
 
     #[test]
-    fn profile_sums_reported_timings_and_lists_only_used_batch_sizes() {
+    fn profile_sums_evaluation_reports_and_lists_only_used_batch_sizes() {
         let mut profile = SearchProfile::default();
         profile.reset(4);
         profile.stop = Some(StopReason::NodeLimit);
-        let timings = EvaluationTimings {
+        let report = EvaluationReport {
             encode: Duration::from_nanos(1_900),
             infer: Duration::from_micros(7),
+            inferred: 1,
         };
-        profile.record_batch(1, Some(timings));
-        profile.record_batch(4, Some(timings));
-        profile.record_batch(1, Some(timings));
+        profile.record_batch(1, Some(report));
+        profile.record_batch(
+            4,
+            Some(EvaluationReport {
+                inferred: 2,
+                ..report
+            }),
+        );
+        profile.record_batch(1, Some(report));
         let line = profile.line();
-        assert!(line.contains(" encode-us 5 infer-us 21 "), "{line}");
+        assert!(
+            line.contains(" encode-us 5 infer-us 21 inferred 4 "),
+            "{line}"
+        );
         assert!(
             line.ends_with(" batch-sizes 1:2,4:1 dup-batch - dup-search - dup-game -"),
             "{line}",
         );
 
         profile.record_batch(2, None);
-        profile.record_batch(3, Some(timings));
+        profile.record_batch(3, Some(report));
         let line = profile.line();
-        assert!(line.contains(" encode-us - infer-us - "), "{line}");
+        assert!(
+            line.contains(" encode-us - infer-us - inferred - "),
+            "{line}"
+        );
     }
 }

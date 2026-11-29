@@ -817,6 +817,7 @@ fn verbose_movestats_profile_follows_moves_only_when_enabled() {
         ("batch-sizes", "1:1"),
         ("encode-us", "-"),
         ("infer-us", "-"),
+        ("inferred", "-"),
         ("dup-batch", "0"),
         ("dup-search", "0"),
         ("dup-game", "0"),

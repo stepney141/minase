@@ -22,7 +22,7 @@ use super::output_cache::{CacheHit, CacheLookup, OutputCache, hash_input, hash_k
 use super::policy_map::PolicyMap;
 use super::tensorrt_cache::{TensorRtCacheKey, query_gpus, validate_cuda_visible_devices};
 use super::{
-    EvaluationTimings, Evaluator, INPUT_PLANES, INPUT_SIZE, NnError, Query, encode, policy_label,
+    EvaluationReport, Evaluator, INPUT_PLANES, INPUT_SIZE, NnError, Query, encode, policy_label,
 };
 
 /// ONNX形式のネットのバイト列とSHA-256。
@@ -156,7 +156,7 @@ pub struct OnnxEvaluator {
     input: Vec<u8>,
     max_batch: NonZeroUsize,
     output_cache: Option<CachedEvaluation>,
-    last_timings: Option<EvaluationTimings>,
+    last_report: Option<EvaluationReport>,
 }
 
 impl OnnxEvaluator {
@@ -267,7 +267,7 @@ impl OnnxEvaluator {
             input,
             max_batch,
             output_cache: None,
-            last_timings: None,
+            last_report: None,
         })
     }
 
@@ -409,7 +409,7 @@ impl Evaluator for OnnxEvaluator {
     ) -> Result<(), NnError> {
         logits.clear();
         values.clear();
-        let timings = self.last_timings.insert(EvaluationTimings::default());
+        let report = self.last_report.insert(EvaluationReport::default());
         let Some(batch) = NonZeroUsize::new(queries.len()) else {
             return Ok(());
         };
@@ -425,9 +425,10 @@ impl Evaluator for OnnxEvaluator {
         let encode_started = Instant::now();
         if let Some(cache) = &mut self.output_cache {
             let batch = cache.prepare(queries, input_rows);
-            timings.encode = encode_started.elapsed();
+            report.encode = encode_started.elapsed();
             let session_outputs;
             let outputs = if let Some(batch) = batch {
+                report.inferred = batch.get();
                 let infer_started = Instant::now();
                 session_outputs = run_inference(
                     &mut self.session,
@@ -437,7 +438,7 @@ impl Evaluator for OnnxEvaluator {
                 )?;
                 let outputs =
                     PackedOutputs::from_session(&session_outputs, &self.policy_map, batch);
-                timings.infer = infer_started.elapsed();
+                report.infer = infer_started.elapsed();
                 cache.inferred += batch.get() as u64;
                 outputs?
             } else {
@@ -448,16 +449,17 @@ impl Evaluator for OnnxEvaluator {
         for (query, buffer) in queries.iter().zip(input_rows) {
             encode(query.position, buffer);
         }
-        timings.encode = encode_started.elapsed();
+        report.encode = encode_started.elapsed();
+        report.inferred = n;
         let infer_started = Instant::now();
         let outputs = run_inference(&mut self.session, &mut self.output_binding, input, batch)?;
         let outputs = PackedOutputs::from_session(&outputs, &self.policy_map, batch)?;
-        timings.infer = infer_started.elapsed();
+        report.infer = infer_started.elapsed();
         collect_outputs(queries, &self.policy_map, outputs, logits, values)
     }
 
-    fn last_timings(&self) -> Option<EvaluationTimings> {
-        self.last_timings
+    fn last_report(&self) -> Option<EvaluationReport> {
+        self.last_report
     }
 }
 

@@ -39,7 +39,7 @@ pub mod test_util;
 
 pub use encoding::{INPUT_PLANES, INPUT_SIZE, encode};
 pub use error::NnError;
-pub use evaluator::{EvaluationTimings, Evaluator, Query};
+pub use evaluator::{EvaluationReport, Evaluator, Query};
 pub use onnx::{ExecutionProvider, Network, OnnxEvaluator};
 pub use policy::{POLICY_PLANES, POLICY_SIZE, policy_label, softmax};
 

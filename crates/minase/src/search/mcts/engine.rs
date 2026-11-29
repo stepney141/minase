@@ -24,6 +24,13 @@ use crate::search::{
     SetOptionError, StartError, StartFailure, StopReason,
 };
 
+/// NN出力キャッシュに保存する項目の見積もりバイト数の上限（512 MiB）。
+///
+/// 推論器を作り直すまで対局をまたいで保持する。値はネットの出力だけで決まり、
+/// 規則による合法手の違いはキャッシュの鍵に反映される。温度はキャッシュの後で
+/// 適用するため、`PolicyTemperature`や規則の変更、`usinewgame`で消す必要はない。
+const NN_OUTPUT_CACHE_BYTES: NonZeroUsize = NonZeroUsize::new(512 * 1024 * 1024).unwrap();
+
 /// 勝率尺度に依存しない、対局と診断で共有するMCTSの探索設定。
 #[derive(Clone, Copy, Debug)]
 pub struct SearchConfig {
@@ -306,7 +313,8 @@ impl Engine {
             let provider = self.execution_provider()?;
             let network = self.network.as_ref().ok_or(PrepareError::MissingModel)?;
             let evaluator = OnnxEvaluator::new(network, &provider, self.config.batch_size)
-                .map_err(PrepareError::Network)?;
+                .map_err(PrepareError::Network)?
+                .with_output_cache(NN_OUTPUT_CACHE_BYTES);
             self.evaluator = Some(Box::new(evaluator));
         }
         Ok(())
@@ -790,7 +798,7 @@ fn evaluate_batch(
         .evaluate(&queries, logits, values)
         .and_then(|()| validate_output_shape(&queries, logits, values));
     profile.evaluate += evaluate_started.elapsed();
-    profile.record_batch(requests.len(), evaluator.last_timings());
+    profile.record_batch(requests.len(), evaluator.last_report());
     evaluated.map_err(SearchJoinError::Inference)?;
     if let Some(history) = duplicates {
         history.record_batch(queries.iter().map(query_key));
