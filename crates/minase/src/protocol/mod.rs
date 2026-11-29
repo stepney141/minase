@@ -14,10 +14,12 @@ use std::error::Error;
 use std::fmt;
 use std::io::{self, BufRead, Write};
 
+#[cfg(feature = "native")]
 pub mod cecp;
 pub mod engine;
 pub mod usi;
 
+#[cfg(feature = "native")]
 pub use cecp::CecpProtocol;
 pub use engine::{Engine, EngineCommand, EngineLifecycle, EngineReply, RejectReason};
 pub use usi::UsiProtocol;
@@ -60,7 +62,7 @@ impl From<RuleSetNotSet> for io::Error {
 ///
 /// [`Self::run`]は各入力行を受信順に処理する。
 /// 実バイナリは標準入力の専用スレッドと[`UsiProtocol::run_channel`]または
-/// [`CecpProtocol::run_channel`]を使い、探索中も入力を受ける。
+/// `CecpProtocol::run_channel`を使い、探索中も入力を受ける。
 /// 台本テストはこの並行処理を覆わないため、入力スレッドや`run_channel`を変えた場合は、
 /// 実バイナリで時計つき`go`と`stop`、`go infinite`と`stop`、探索中の`quit`を確かめる。
 /// 理由は`docs/adr/call-search-from-protocol-modules.md`にある。

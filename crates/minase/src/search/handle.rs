@@ -7,10 +7,10 @@ use std::sync::{Arc, mpsc};
 use std::thread;
 
 use crate::eval::nnue::Network;
-use crate::search::alphabeta::team::run_search_team;
+use crate::search::alphabeta::team::{run_search_on_current_thread, run_search_team};
 use crate::search::clock::{MonotonicClock, SearchClock};
 use crate::search::error::SearchError;
-use crate::search::events::{SearchEvent, SearchResult};
+use crate::search::events::{SearchCompletion, SearchEvent, SearchProgress, SearchResult};
 use crate::search::limits::SearchLimits;
 use crate::search::snapshot::SearchSnapshot;
 use crate::search::{HistoryTables, Searcher, TranspositionTable};
@@ -113,8 +113,9 @@ impl Drop for SearchHandle {
     }
 }
 
-/// 指定局面を呼び出しスレッド上で反復深化探索する。
+/// 指定局面を別スレッドのワーカーで反復深化探索し、完了まで呼び出し側を待たせる。
 /// `histories`は`threads`と同じワーカー数で作成し、次の探索へ持ち越す。
+/// OSのスレッドと時計を持たない環境では[`search_on_current_thread`]を使う。
 ///
 /// ノード上限によって反復深化が中断された場合は、直前に完了した深さの
 /// 結果を返す。深さ1の完了前に中断された場合も、スナップショットが保持する
@@ -132,11 +133,7 @@ pub fn search(
     tt: &mut TranspositionTable,
     histories: &mut HistoryTables,
 ) -> Result<SearchResult, SearchError> {
-    if limits.is_infinite() {
-        return Err(SearchError::InfiniteSynchronousSearch);
-    }
-    nnue.check_search_root(&snapshot.position)
-        .map_err(SearchError::UnsupportedRoot)?;
+    validate_synchronous_input(nnue, snapshot, limits)?;
     let stop = AtomicBool::new(false);
     Ok(run_search_team(
         nnue,
@@ -160,14 +157,54 @@ pub fn search(
     .result)
 }
 
+/// スレッドを生成せず、呼び出したスレッド上で1ワーカーの反復深化探索を実行する。
+///
+/// 時計は探索の経過時間と制限時間の判定に使う。時計の起点は呼び出し側が決める。
+/// `on_progress`には完了した反復ごとに同じスレッドから進捗を届ける。
+/// `histories`を次の探索に持ち越し、ワーカー数が1でなければ1ワーカー分で作り直す。
+/// 探索に必要なスタック容量は呼び出し側が確保する。
+///
+/// # Errors
+///
+/// [`search()`]と同じく、無期限探索とネットが対応しない王駒構成の根を拒否する。
+pub fn search_on_current_thread(
+    nnue: &Network,
+    snapshot: &SearchSnapshot,
+    limits: &SearchLimits,
+    tt: &mut TranspositionTable,
+    histories: &mut HistoryTables,
+    clock: &dyn SearchClock,
+    on_progress: Option<&mut dyn FnMut(SearchProgress)>,
+) -> Result<SearchCompletion, SearchError> {
+    validate_synchronous_input(nnue, snapshot, limits)?;
+    Ok(
+        run_search_on_current_thread(nnue, snapshot, limits, tt, histories, clock, on_progress)
+            .into_completion(),
+    )
+}
+
+fn validate_synchronous_input(
+    nnue: &Network,
+    snapshot: &SearchSnapshot,
+    limits: &SearchLimits,
+) -> Result<(), SearchError> {
+    if limits.is_infinite() {
+        return Err(SearchError::InfiniteSynchronousSearch);
+    }
+    nnue.check_search_root(snapshot.position())
+        .map_err(SearchError::UnsupportedRoot)
+}
+
 /// 探索スレッドのパニックと、型を保持した探索の失敗。
 #[derive(Debug)]
 pub enum SearchJoinError {
     /// スレッドのパニックのペイロード。
     Panic(Box<dyn Any + Send + 'static>),
     /// ネットの推論の失敗。
+    #[cfg(feature = "native")]
     Inference(crate::nn::NnError),
     /// MCTSの木または駆動部の契約違反。
+    #[cfg(feature = "native")]
     Mcts(crate::search::mcts::Error),
 }
 
@@ -183,7 +220,9 @@ impl fmt::Display for SearchJoinError {
                 }
                 Ok(())
             }
+            #[cfg(feature = "native")]
             Self::Inference(error) => write!(f, "search inference failed: {error}"),
+            #[cfg(feature = "native")]
             Self::Mcts(error) => write!(f, "MCTS search failed: {error}"),
         }
     }
@@ -193,7 +232,9 @@ impl std::error::Error for SearchJoinError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::Panic(_) => None,
+            #[cfg(feature = "native")]
             Self::Inference(error) => Some(error),
+            #[cfg(feature = "native")]
             Self::Mcts(error) => Some(error),
         }
     }

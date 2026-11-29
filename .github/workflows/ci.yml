@@ -56,6 +56,24 @@ jobs:
       - name: Run feature-gated engine tests
         run: scripts/ci/run_feature_only_tests.sh
 
+  rust-wasm:
+    name: Rust wasm build checks
+    runs-on: ubuntu-latest
+    env:
+      CARGO_TERM_COLOR: always
+      # .cargo/config.tomlのtarget-cpu=nativeをwasmに渡さない。
+      RUSTFLAGS: "-C llvm-args=-inline-threshold=1000"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+      - name: Check minase-core
+        run: cargo check --target wasm32-unknown-unknown -p minase-core
+      - name: Check minase library without native features
+        run: cargo check --lib --target wasm32-unknown-unknown --no-default-features -p minase
+
   python:
     name: Python script and tool tests
     runs-on: ubuntu-latest

@@ -57,7 +57,7 @@ fn iteration_boundary_rereads_the_clock_after_progress() {
             hit_ns: &hit_ns,
         }),
     };
-    let (sender, receiver) = mpsc::channel();
+    let mut progress = Vec::new();
     let mut histories = crate::search::HistoryTables::new(DEFAULT_THREADS);
     let outcome = run_main_worker(
         test_network(),
@@ -81,18 +81,16 @@ fn iteration_boundary_rereads_the_clock_after_progress() {
         &mut histories.continuation_correction[0],
         &histories.continuation,
         &histories.pawn,
-        Some((&sender, 1)),
+        Some(&mut |event| progress.push(event)),
         false,
         false,
     );
-    drop(sender);
 
     assert_eq!(outcome.result.depth, 1);
     assert_eq!(shared.reason(), StopReason::SoftLimit);
-    let progress = receiver.try_iter().collect::<Vec<_>>();
     assert!(matches!(
         progress.as_slice(),
-        [SearchEvent::Progress { elapsed, .. }] if *elapsed == Duration::from_millis(100)
+        [crate::search::SearchProgress { elapsed, .. }] if *elapsed == Duration::from_millis(100)
     ));
 }
 
@@ -1017,6 +1015,9 @@ fn increase_depth_state_resets_and_preserves_main_progress_depths() {
         let limits =
             SearchLimits::new(Some(depth), None, None, Some(clock(10_000_000, 0, 0))).unwrap();
         let (sender, receiver) = mpsc::channel();
+        let on_progress = |event: crate::search::SearchProgress| {
+            sender.send(event.lines[0].depth).unwrap();
+        };
         let outcome = run_search_team(
             test_network(),
             &position,
@@ -1033,19 +1034,12 @@ fn increase_depth_state_resets_and_preserves_main_progress_depths() {
             threads,
             &small_tt(),
             histories,
-            Some((&sender, 1)),
+            Some(&on_progress),
             &ManualClock::new(elapsed),
             &AtomicU64::new(0),
             false,
         );
-        drop(sender);
-        let depths = receiver
-            .try_iter()
-            .filter_map(|event| match event {
-                SearchEvent::Progress { lines, .. } => Some(lines[0].depth),
-                SearchEvent::Finished { .. } => None,
-            })
-            .collect::<Vec<_>>();
+        let depths = receiver.try_iter().collect::<Vec<_>>();
         (outcome, depths)
     };
 

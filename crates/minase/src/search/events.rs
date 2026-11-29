@@ -43,6 +43,32 @@ pub struct PvLine {
     pub moves: Vec<Move>,
 }
 
+/// 主ワーカーが1反復を完了した時点の進捗。
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct SearchProgress {
+    /// 通知時点の合計ノード数。数え方は[`SearchResult::nodes`]に従う。
+    pub nodes: u64,
+    /// 探索開始からの経過時間。
+    pub elapsed: Duration,
+    /// 完了した反復の読み筋。最善から順位順に並べる。
+    pub lines: Vec<PvLine>,
+}
+
+/// 探索結果と、[`SearchEvent::Finished`]の通知に必要な付加情報。
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct SearchCompletion {
+    /// 最善手、評価値、深さ、およびノード数。
+    pub result: SearchResult,
+    /// 完了反復の評価値とは別に保持する、採用した途中結果の下界。
+    pub partial_score: Option<i32>,
+    /// 探索開始からの経過時間。
+    pub elapsed: Duration,
+    /// 採用した読み筋。先頭が最善手から始まり、残りは順位順に並ぶ。
+    pub lines: Vec<PvLine>,
+    /// 探索を停止した条件。
+    pub stop_reason: StopReason,
+}
+
 /// 探索スレッドから届く進捗または完了通知。
 ///
 /// `lines`は1要素以上を順位順に持ち、先頭が1本目（最善）である。

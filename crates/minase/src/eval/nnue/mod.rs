@@ -6,7 +6,7 @@ pub mod network;
 mod stats;
 pub(crate) mod transformer;
 
-pub use file::{NetworkFile, NetworkFileError, read_network_file};
+pub use file::{NetworkFile, NetworkFileError, decode_network_file, read_network_file};
 pub(crate) use network::SearchEvaluator;
 #[cfg(feature = "test-util")]
 pub use network::test_util;

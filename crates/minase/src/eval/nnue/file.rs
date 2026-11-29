@@ -73,6 +73,18 @@ impl std::error::Error for NetworkFileError {
     }
 }
 
+/// バイト列からネットを復号し、ヘッダを含む全体のSHA-256を識別子とする。
+///
+/// # Errors
+/// ネットの形式や値が不正なら、復号の原因を返す。
+pub fn decode_network_file(bytes: &[u8]) -> Result<NetworkFile, FormatError> {
+    let network = Network::decode(bytes)?;
+    Ok(NetworkFile {
+        network: Arc::new(network),
+        sha256: Sha256::digest(bytes).into(),
+    })
+}
+
 /// ファイルを1回読み、同じバイト列からネットと識別子を得る。
 /// 識別子はヘッダを含むファイル全体のSHA-256である。
 ///
@@ -83,13 +95,41 @@ pub fn read_network_file(path: &Path) -> Result<NetworkFile, NetworkFileError> {
         path: path.to_owned(),
         source,
     })?;
-    let sha256 = Sha256::digest(&bytes).into();
-    let network = Network::decode(&bytes).map_err(|source| NetworkFileError::Decode {
+    decode_network_file(&bytes).map_err(|source| NetworkFileError::Decode {
         path: path.to_owned(),
         source,
-    })?;
-    Ok(NetworkFile {
-        network: Arc::new(network),
-        sha256,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::eval::nnue::input::FeatureSet;
+
+    #[test]
+    fn decode_network_file_identifies_the_entire_fixture() {
+        let bytes = include_bytes!("../../../nets/test-layer-stack.bin");
+        let file = decode_network_file(bytes).unwrap();
+        assert_eq!(file.network().feature_set(), FeatureSet::A);
+        assert_eq!(
+            file.sha256(),
+            &[
+                0x1a, 0xae, 0x95, 0xc6, 0x31, 0xa2, 0x58, 0x00, 0xcd, 0x27, 0x7b, 0x18, 0x5b, 0xe1,
+                0xf4, 0xa9, 0x54, 0x7a, 0xea, 0x48, 0x51, 0x11, 0x05, 0xff, 0xd8, 0x86, 0xc5, 0x6a,
+                0xe7, 0x49, 0x16, 0xb3,
+            ]
+        );
+    }
+
+    #[test]
+    fn decode_network_file_preserves_format_errors() {
+        assert!(matches!(
+            decode_network_file(&[]),
+            Err(FormatError::Truncated { section: "version" })
+        ));
+        assert!(matches!(
+            decode_network_file(&[0; 4]),
+            Err(FormatError::Version { actual: 0 })
+        ));
+    }
 }

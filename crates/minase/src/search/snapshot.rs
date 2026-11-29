@@ -33,15 +33,16 @@ impl SearchRepetition {
     }
 }
 
-/// 探索スレッドへ渡す不変の入力。
+/// 探索へ渡す不変の入力。
 ///
-/// 根の対局の複製と、そこから導いた局面、規則、対局履歴、根の候補手を持つ。
-/// MCTSは対局の複製を経路再生に使い、αβ探索は従来の局面と履歴の入力だけを使う。
+/// 根の局面、規則、対局履歴、根の候補手を持つ。
+/// `native`では、MCTSが経路再生に使う根の対局の複製も保持する。
 /// 根の手番側から見た引き分けの値は[`DRAW_SCORE`]で初期化し、
 /// [`Self::with_draw_value`]で範囲を検査して設定する。
 #[derive(Clone)]
 pub struct SearchSnapshot {
     /// 根の対局。αβ探索の人工履歴を使う単体試験に限り`None`。
+    #[cfg(feature = "native")]
     game: Option<Game>,
     /// MultiPVの設定値。
     multi_pv: NonZeroUsize,
@@ -95,6 +96,7 @@ impl SearchSnapshot {
             return Err(SearchError::NoLegalMoves);
         }
         Ok(Self {
+            #[cfg(feature = "native")]
             game: Some(game.clone()),
             position: game.position().clone(),
             rules: game.rules().moves,
@@ -107,6 +109,7 @@ impl SearchSnapshot {
     }
 
     /// MCTSの経路再生に使う根の対局を借用する。
+    #[cfg(feature = "native")]
     pub(super) fn game(&self) -> Option<&Game> {
         self.game.as_ref()
     }
@@ -124,6 +127,7 @@ impl SearchSnapshot {
             return Err(SearchError::NoLegalMoves);
         }
         Ok(Self {
+            #[cfg(feature = "native")]
             game: None,
             position,
             rules,

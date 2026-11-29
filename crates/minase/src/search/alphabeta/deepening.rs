@@ -1,11 +1,10 @@
 //! 主ワーカーと補助ワーカーの反復深化。
 
 use std::sync::atomic::Ordering as AtomicOrdering;
-use std::sync::mpsc;
 use std::time::Duration;
 
 use crate::eval::nnue::Network;
-use crate::search::events::{SearchEvent, SearchResult, StopReason};
+use crate::search::events::{SearchProgress, SearchResult, StopReason};
 use crate::search::{PvLine, SearchRepetition, TranspositionTable};
 use minase_core::mv::Move;
 use minase_core::position::Position;
@@ -165,7 +164,7 @@ pub(super) fn run_main_worker(
     continuation_correction: &mut ContinuationCorrectionHistory,
     continuation_history: &ContinuationHistory,
     pawn_history: &PawnHistory,
-    events: Option<(&mpsc::Sender<SearchEvent>, u64)>,
+    on_progress: Option<&mut dyn FnMut(SearchProgress)>,
     ponder: bool,
     adopt_partial: bool,
 ) -> WorkerOutcome {
@@ -189,7 +188,7 @@ pub(super) fn run_main_worker(
         continuation_correction,
         continuation_history,
         pawn_history,
-        events,
+        on_progress,
         ponder,
         adopt_partial,
         IterationScalingCoefficients::current(),
@@ -228,7 +227,7 @@ pub(super) fn run_main_worker_with_iteration_hook(
     continuation_correction: &mut ContinuationCorrectionHistory,
     continuation_history: &ContinuationHistory,
     pawn_history: &PawnHistory,
-    events: Option<(&mpsc::Sender<SearchEvent>, u64)>,
+    mut on_progress: Option<&mut dyn FnMut(SearchProgress)>,
     ponder: bool,
     adopt_partial: bool,
     coefficients: IterationScalingCoefficients,
@@ -371,9 +370,8 @@ pub(super) fn run_main_worker_with_iteration_hook(
         result.depth = depth;
         completed_lines = lines;
         let elapsed = shared.clock.elapsed();
-        if let Some((sender, search_id)) = events {
-            let _ = sender.send(SearchEvent::Progress {
-                search_id,
+        if let Some(notify) = &mut on_progress {
+            notify(SearchProgress {
                 nodes: shared.nodes(),
                 elapsed,
                 lines: completed_lines

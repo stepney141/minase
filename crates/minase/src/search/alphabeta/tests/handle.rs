@@ -2,6 +2,59 @@
 
 use super::*;
 
+#[test]
+fn current_thread_search_matches_the_threaded_single_worker() {
+    use crate::search::{HistoryTables, search, search_on_current_thread};
+    use minase_core::{Game, Rules};
+
+    let snapshot =
+        SearchSnapshot::from_game(&Game::from_position(Rules::JCSA, quiet_midgame())).unwrap();
+    let limits = depth_limits(3);
+    let expected = search(
+        test_network(),
+        &snapshot,
+        &limits,
+        NonZeroUsize::MIN,
+        &mut small_tt(),
+        &mut HistoryTables::new(NonZeroUsize::MIN),
+    )
+    .unwrap();
+
+    let mut histories = HistoryTables::new(worker_count(2));
+    let elapsed = Duration::from_millis(23);
+    let caller = thread::current().id();
+    let mut progress = Vec::new();
+    let completed = search_on_current_thread(
+        test_network(),
+        &snapshot,
+        &limits,
+        &mut small_tt(),
+        &mut histories,
+        &ManualClock::new(elapsed),
+        Some(&mut |event| {
+            assert_eq!(thread::current().id(), caller);
+            progress.push(event);
+        }),
+    )
+    .unwrap();
+
+    assert_eq!(histories.workers.len(), 1);
+    assert_eq!(completed.result, expected);
+    assert_eq!(completed.result.depth, 3);
+    assert_eq!(completed.elapsed, elapsed);
+    assert_eq!(completed.stop_reason, StopReason::DepthCompleted);
+    assert_eq!(completed.partial_score, None);
+    assert_eq!(completed.lines[0].moves.first(), Some(&expected.best_move));
+    assert_eq!(progress.len(), 3);
+    for (depth, event) in (1..=3).zip(progress.iter()) {
+        assert_eq!(event.lines[0].depth, depth);
+        assert_eq!(event.elapsed, elapsed);
+    }
+    let last = progress.last().unwrap();
+    assert_eq!(last.nodes, completed.result.nodes);
+    assert_eq!(last.lines, completed.lines);
+}
+
 // Threads=1で深さまたはノード数だけを制限した探索は、同じ入力と初期状態で結果が再現する。
 // 経過時間の値を除く全観測を比較する。
 #[test]

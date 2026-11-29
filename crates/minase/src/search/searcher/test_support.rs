@@ -8,6 +8,7 @@ impl Searcher {
     pub(crate) fn histories_for_test(&self) -> &HistoryTables {
         match self {
             Self::AlphaBeta(engine) => &engine.histories,
+            #[cfg(feature = "native")]
             Self::Mcts(_) => panic!("alpha-beta histories requested by a test of MCTS"),
         }
     }
@@ -16,6 +17,7 @@ impl Searcher {
     pub(crate) fn histories_mut_for_test(&mut self) -> &mut HistoryTables {
         match self {
             Self::AlphaBeta(engine) => &mut engine.histories,
+            #[cfg(feature = "native")]
             Self::Mcts(_) => panic!("alpha-beta histories requested by a test of MCTS"),
         }
     }

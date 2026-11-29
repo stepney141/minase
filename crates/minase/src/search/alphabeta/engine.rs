@@ -6,7 +6,7 @@ use std::sync::Arc;
 use crate::eval::nnue::Network;
 use crate::search::alphabeta::team::run_search_team;
 use crate::search::clock::{MonotonicClock, SearchClock};
-use crate::search::events::{PvLine, SearchEvent};
+use crate::search::events::{SearchEvent, SearchProgress};
 use crate::search::{
     DEFAULT_THREADS, DEFAULT_TT_SIZE_MB, HistoryTables, PrepareError, SearchHandle, SearchLimits,
     SearchOption, SearchOptionKind, SearchOptionValue, SearchSnapshot, Searcher, SetOptionError,
@@ -213,6 +213,14 @@ pub(in crate::search) fn start_search_with_clock(
         clock,
         ponder,
         move |thread_clock, thread_hit_ns, thread_stop, sender| {
+            let on_progress = |progress: SearchProgress| {
+                let _ = sender.send(SearchEvent::Progress {
+                    search_id,
+                    nodes: progress.nodes,
+                    elapsed: progress.elapsed,
+                    lines: progress.lines,
+                });
+            };
             let outcome = run_search_team(
                 &nnue,
                 &snapshot.position,
@@ -230,11 +238,12 @@ pub(in crate::search) fn start_search_with_clock(
                     .as_ref()
                     .expect("a prepared search engine must own its transposition table"),
                 &mut engine.histories,
-                Some((&sender, search_id)),
+                Some(&on_progress),
                 thread_clock.as_ref(),
                 &thread_hit_ns,
                 ponder,
-            );
+            )
+            .into_completion();
             let result = outcome.result;
             let _ = sender.send(SearchEvent::Finished {
                 partial_score: outcome.partial_score,
@@ -244,15 +253,7 @@ pub(in crate::search) fn start_search_with_clock(
                 depth: result.depth,
                 nodes: result.nodes,
                 elapsed: outcome.elapsed,
-                lines: outcome
-                    .lines
-                    .into_iter()
-                    .map(|line| PvLine {
-                        depth: result.depth,
-                        score: Some(line.score),
-                        moves: line.pv,
-                    })
-                    .collect(),
+                lines: outcome.lines,
                 stop_reason: outcome.stop_reason,
             });
             Ok(Searcher::AlphaBeta(engine))

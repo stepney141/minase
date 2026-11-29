@@ -13,9 +13,11 @@ mod clock;
 mod error;
 mod events;
 mod handle;
+#[cfg(feature = "native")]
 mod inference;
 mod limits;
 pub mod mate_in_three;
+#[cfg(feature = "native")]
 pub mod mcts;
 pub(crate) mod params;
 mod searcher;
@@ -35,10 +37,13 @@ pub(crate) use alphabeta::tt::{Bound, Hit};
 pub use alphabeta::tt::{
     DEFAULT_SIZE_MB as DEFAULT_TT_SIZE_MB, TranspositionTable, TranspositionTableError,
 };
+#[cfg(feature = "native")]
 pub(crate) use clock::MonotonicClock;
+pub use clock::SearchClock;
 pub use error::SearchError;
-pub use events::{PvLine, SearchEvent, SearchResult, StopReason};
-pub use handle::{SearchHandle, SearchJoinError, search};
+pub use events::{PvLine, SearchCompletion, SearchEvent, SearchProgress, SearchResult, StopReason};
+pub use handle::{SearchHandle, SearchJoinError, search, search_on_current_thread};
+#[cfg(feature = "native")]
 pub use inference::EvaluationError;
 pub use limits::{ClockLimits, SearchLimits};
 pub use searcher::{
@@ -52,7 +57,7 @@ use core::num::NonZeroUsize;
 /// MultiPVの設定値の上限。
 /// 合法手から方策の要素への写像は単射であることを試験済みなので、合法手数は35,856を超えない。
 /// 根拠は`docs/adr/encode-the-zero-policy-as-249-planes-per-from-square.md`にある。
-pub const MULTI_PV_LIMIT: usize = crate::nn::POLICY_SIZE;
+pub const MULTI_PV_LIMIT: usize = 35_856;
 
 /// 王駒の捕獲または合法手なしによる勝敗を表す評価値の基準。
 /// 勝ちの値は `MATE - d`、負けの値はその負値とし、dは双方の各1着手を1手と数えた根から終局までの手数である。
@@ -99,3 +104,11 @@ const _: () = assert!(DRAW_VALUE_LIMIT < REPETITION_BAND_START);
 /// 利用可能なCPU数で暗黙に変えず、並列探索は呼び出し側が明示したときに使う。
 /// 判断の理由は`docs/adr/keep-default-threads-at-one.md`にある。
 pub const DEFAULT_THREADS: NonZeroUsize = NonZeroUsize::new(1).unwrap();
+
+#[cfg(all(test, feature = "native"))]
+mod tests {
+    #[test]
+    fn multi_pv_limit_matches_policy_size() {
+        assert_eq!(super::MULTI_PV_LIMIT, crate::nn::POLICY_SIZE);
+    }
+}

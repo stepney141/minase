@@ -2,9 +2,11 @@
 
 use core::{fmt, num::NonZeroUsize};
 
+#[cfg(feature = "native")]
+use super::mcts;
 use super::{
     SearchHandle, SearchLimits, SearchSnapshot, TranspositionTable, TranspositionTableError,
-    alphabeta, mcts,
+    alphabeta,
 };
 
 /// 選ばれた探索方式と、その方式が対局の間に持ち越す状態。
@@ -12,6 +14,7 @@ pub enum Searcher {
     /// αβ探索。
     AlphaBeta(alphabeta::Engine),
     /// モンテカルロ木探索。
+    #[cfg(feature = "native")]
     Mcts(mcts::Engine),
 }
 
@@ -184,14 +187,19 @@ pub enum PrepareError {
     /// NNUEファイルの読み取りまたは復号の失敗。
     Nnue(crate::eval::nnue::NetworkFileError),
     /// MCTSの勝率尺度が指定されていない。
+    #[cfg(feature = "native")]
     MissingScale,
     /// MCTSの勝率尺度が有限の正数でない。
+    #[cfg(feature = "native")]
     InvalidScale(String),
     /// 推論に使うネットのパスが指定されていない。
+    #[cfg(feature = "native")]
     MissingModel,
     /// TensorRTのキャッシュ先が指定されていない。
+    #[cfg(feature = "native")]
     MissingCacheDir,
     /// ネットを読み込めない、または推論セッションを作成できない。
+    #[cfg(feature = "native")]
     Network(crate::nn::NnError),
 }
 
@@ -200,15 +208,20 @@ impl fmt::Display for PrepareError {
         match self {
             Self::MissingEvalFile => formatter.write_str("required option EvalFile is not set"),
             Self::Nnue(error) => error.fmt(formatter),
+            #[cfg(feature = "native")]
             Self::MissingScale => formatter.write_str("required option NnCpPerLogit is not set"),
+            #[cfg(feature = "native")]
             Self::InvalidScale(value) => write!(
                 formatter,
                 "NnCpPerLogit must be a positive finite number: '{value}'"
             ),
+            #[cfg(feature = "native")]
             Self::MissingModel => formatter.write_str("required option NnModel is not set"),
+            #[cfg(feature = "native")]
             Self::MissingCacheDir => {
                 formatter.write_str("NnCacheDir must be set for NnBackend tensorrt")
             }
+            #[cfg(feature = "native")]
             Self::Network(error) => error.fmt(formatter),
         }
     }
@@ -217,12 +230,14 @@ impl fmt::Display for PrepareError {
 impl std::error::Error for PrepareError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
+            Self::MissingEvalFile => None,
+            #[cfg(feature = "native")]
             Self::MissingModel
             | Self::MissingCacheDir
-            | Self::MissingEvalFile
             | Self::MissingScale
             | Self::InvalidScale(_) => None,
             Self::Nnue(error) => Some(error),
+            #[cfg(feature = "native")]
             Self::Network(error) => Some(error),
         }
     }
@@ -236,6 +251,7 @@ pub enum StartError {
     /// ネットが準備されていない。
     NotPrepared,
     /// MCTSの入力または設定が不正。
+    #[cfg(feature = "native")]
     Mcts(mcts::Error),
     /// 置換表を確保できない。
     TranspositionTable(TranspositionTableError),
@@ -246,6 +262,7 @@ impl fmt::Display for StartError {
         match self {
             Self::UnsupportedRoot(error) => error.fmt(formatter),
             Self::NotPrepared => formatter.write_str("go requires isready"),
+            #[cfg(feature = "native")]
             Self::Mcts(error) => error.fmt(formatter),
             Self::TranspositionTable(error) => error.fmt(formatter),
         }
@@ -257,6 +274,7 @@ impl std::error::Error for StartError {
         match self {
             Self::UnsupportedRoot(error) => Some(error),
             Self::NotPrepared => None,
+            #[cfg(feature = "native")]
             Self::Mcts(error) => Some(error),
             Self::TranspositionTable(error) => Some(error),
         }
@@ -300,6 +318,7 @@ impl Searcher {
 
     /// ネットと勝率尺度が未設定のMCTSを作る。
     /// `NnModel`と`NnCpPerLogit`を設定し、`prepare`で準備する。
+    #[cfg(feature = "native")]
     pub fn mcts() -> Self {
         Self::Mcts(mcts::Engine::new())
     }
@@ -308,6 +327,7 @@ impl Searcher {
     pub fn options(&self) -> Vec<SearchOption> {
         match self {
             Self::AlphaBeta(engine) => engine.options(),
+            #[cfg(feature = "native")]
             Self::Mcts(engine) => engine.options(),
         }
     }
@@ -326,6 +346,7 @@ impl Searcher {
     ) -> Result<(), SetOptionError> {
         match self {
             Self::AlphaBeta(engine) => engine.set_option(name, value),
+            #[cfg(feature = "native")]
             Self::Mcts(engine) => engine.set_option(name, value),
         }
     }
@@ -334,6 +355,7 @@ impl Searcher {
     pub fn threads(&self) -> NonZeroUsize {
         match self {
             Self::AlphaBeta(engine) => engine.threads,
+            #[cfg(feature = "native")]
             Self::Mcts(_) => super::DEFAULT_THREADS,
         }
     }
@@ -342,6 +364,7 @@ impl Searcher {
     pub fn clear(&mut self) {
         match self {
             Self::AlphaBeta(engine) => engine.clear(),
+            #[cfg(feature = "native")]
             Self::Mcts(engine) => engine.clear(),
         }
     }
@@ -357,6 +380,7 @@ impl Searcher {
     pub fn prepare(&mut self) -> Result<(), PrepareError> {
         match self {
             Self::AlphaBeta(engine) => engine.prepare(),
+            #[cfg(feature = "native")]
             Self::Mcts(engine) => engine.prepare(),
         }
     }
@@ -365,6 +389,7 @@ impl Searcher {
     pub fn network_sha256(&self) -> Option<&[u8; 32]> {
         match self {
             Self::AlphaBeta(engine) => engine.network.as_ref().map(|file| file.sha256()),
+            #[cfg(feature = "native")]
             Self::Mcts(engine) => engine.network_sha256(),
         }
     }
@@ -373,6 +398,7 @@ impl Searcher {
     pub fn network(&self) -> Option<&std::sync::Arc<crate::eval::nnue::Network>> {
         match self {
             Self::AlphaBeta(engine) => engine.network.as_ref().map(|file| file.network()),
+            #[cfg(feature = "native")]
             Self::Mcts(_) => None,
         }
     }
@@ -386,6 +412,7 @@ impl Searcher {
     /// # Errors
     /// αβ探索、未準備、および推論の失敗を原因別に返す。
     /// 各依頼の着手は、その局面に適用する規則の合法手を呼び出し側が渡す。
+    #[cfg(feature = "native")]
     pub fn evaluate(
         &mut self,
         queries: &[crate::nn::Query<'_>],
@@ -404,6 +431,7 @@ impl Searcher {
     pub fn transposition_table(&self) -> Option<&TranspositionTable> {
         match self {
             Self::AlphaBeta(engine) => engine.transposition_table.as_ref(),
+            #[cfg(feature = "native")]
             Self::Mcts(_) => None,
         }
     }
@@ -432,6 +460,7 @@ impl Searcher {
     ) -> Result<SearchHandle, StartFailure> {
         match self {
             Self::AlphaBeta(engine) => engine.start(snapshot, limits, search_id, ponder),
+            #[cfg(feature = "native")]
             Self::Mcts(engine) => engine.start(snapshot, limits, search_id, ponder),
         }
     }
@@ -514,6 +543,11 @@ mod tests {
             Searcher::alpha_beta().set_option("Threads", SearchOptionValue::String("1".to_owned())),
             Err(SetOptionError::InvalidValue { .. })
         ));
+    }
+
+    #[cfg(feature = "native")]
+    #[test]
+    fn mcts_options_reject_wrong_value_kinds_without_panicking() {
         let mut searcher = Searcher::mcts();
         for (name, value) in [
             ("Threads", SearchOptionValue::Combo("1".to_owned())),
@@ -537,6 +571,7 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "native")]
     #[test]
     fn preparation_error_preserves_the_network_error_source() {
         let error = PrepareError::Network(crate::nn::NnError::RuntimeLibraryPathUnset);

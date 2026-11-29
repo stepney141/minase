@@ -1,5 +1,6 @@
 /target
 /minase-gui
+/minase-chushogi-wasm
 /data
 __pycache__/
 /minase-lishogi-bot

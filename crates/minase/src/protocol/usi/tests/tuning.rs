@@ -18,9 +18,13 @@ fn tuning_usi_contract_in_isolated_process() {
                 "go depth nope",
                 "go mate 1",
                 "go",
+                #[cfg(feature = "native")]
                 "bench depth 1",
+                #[cfg(feature = "native")]
                 "bench depth 0",
+                #[cfg(feature = "native")]
                 "mcts bench",
+                #[cfg(feature = "native")]
                 "mcts bench rejected",
             ] {
                 let output = std::process::Command::new(std::env::current_exe().unwrap())
@@ -415,6 +419,7 @@ fn tuning_usi_contract_in_isolated_process() {
         ),
         ""
     );
+    #[cfg(feature = "native")]
     if scenario == "bench depth 0" {
         let output = run(
             &mut protocol,
@@ -426,6 +431,7 @@ fn tuning_usi_contract_in_isolated_process() {
         assert_eq!(params::delta_margin(), 300);
         return;
     }
+    #[cfg(feature = "native")]
     if scenario == "mcts bench rejected" {
         let engine = crate::search::mcts::Engine::new();
         let mut mcts = UsiProtocol::with_searcher(Searcher::Mcts(engine));
@@ -442,20 +448,26 @@ fn tuning_usi_contract_in_isolated_process() {
         assert_eq!(params::delta_margin(), 300);
         return;
     }
-    if scenario == "mcts bench" {
-        let engine = crate::search::mcts::Engine::new();
-        let mut mcts = UsiProtocol::with_searcher(Searcher::Mcts(engine));
-        let output = run(&mut mcts, "bench nodes 4 batch 2\n");
-        assert!(TUNING_LOCKED.load(Ordering::Relaxed));
-        assert!(output.ends_with("info string end\n"), "{output}");
-    } else if scenario == "bench depth 1" {
-        let output = run(&mut protocol, "bench depth 1\n");
-        assert!(output.ends_with("info string end\n"), "{output}");
-    } else {
-        if scenario != "go" {
-            run(&mut protocol, "position startpos\n");
+    match scenario.as_str() {
+        #[cfg(feature = "native")]
+        "mcts bench" => {
+            let engine = crate::search::mcts::Engine::new();
+            let mut mcts = UsiProtocol::with_searcher(Searcher::Mcts(engine));
+            let output = run(&mut mcts, "bench nodes 4 batch 2\n");
+            assert!(TUNING_LOCKED.load(Ordering::Relaxed));
+            assert!(output.ends_with("info string end\n"), "{output}");
         }
-        run(&mut protocol, &format!("{scenario}\nstop\n"));
+        #[cfg(feature = "native")]
+        "bench depth 1" => {
+            let output = run(&mut protocol, "bench depth 1\n");
+            assert!(output.ends_with("info string end\n"), "{output}");
+        }
+        _ => {
+            if scenario != "go" {
+                run(&mut protocol, "position startpos\n");
+            }
+            run(&mut protocol, &format!("{scenario}\nstop\n"));
+        }
     }
     for prefix in ["", "usinewgame\n"] {
         assert_eq!(

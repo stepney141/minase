@@ -26,6 +26,8 @@
 //! | `ponderhit` | `info string error: ponderhit requires an active ponder search`を返す。 |
 //! | それ以外 | `info string error: unknown command <第1語>`を返す。 |
 //!
+//! `perft`、`bench`、`nn-fixture`、`nn-eval`、`random-play`は`native`フィーチャで提供する。
+//!
 //! `usinewgame`、`position`、`go`（`go mate`を含む）、`gameover`、`moves`、`state`、`d`、`eval`、`tt`、`perft`、`random-play`は、
 //! 規則が未設定なら固有の検査に先立って`info string error: required option RuleSet is not set`で拒否し、セッションを続ける。
 //! 最初の有効な`RuleSet`で対局状態を生成し、現局と次局の規則を設定する。
@@ -56,6 +58,7 @@
 //! 入力が閉じた場合は有限探索の完了を待って`bestmove`を出すが、
 //! 結果を保留する`go infinite`と`go ponder`は停止も的中も届かないため捨てる。
 
+#[cfg(feature = "native")]
 mod diagnostics;
 
 use std::collections::VecDeque;
@@ -247,7 +250,7 @@ impl UsiProtocol {
         };
 
         if self.engine.is_none()
-            && matches!(
+            && (matches!(
                 command,
                 "usinewgame"
                     | "position"
@@ -258,9 +261,7 @@ impl UsiProtocol {
                     | "d"
                     | "eval"
                     | "tt"
-                    | "perft"
-                    | "random-play"
-            )
+            ) || (cfg!(feature = "native") && matches!(command, "perft" | "random-play")))
         {
             write_error(output, &RuleSetNotSet.to_string())?;
             output.flush()?;
@@ -310,10 +311,15 @@ impl UsiProtocol {
             "moves" => self.handle_moves(output)?,
             "state" => self.handle_state(output)?,
             "d" | "eval" | "tt" => self.handle_diagnostic(command, output)?,
+            #[cfg(feature = "native")]
             "perft" => self.handle_perft(&tokens[1..], output)?,
+            #[cfg(feature = "native")]
             "bench" => self.handle_bench(&tokens[1..], output)?,
+            #[cfg(feature = "native")]
             "nn-fixture" => self.handle_nn_fixture(&tokens[1..], output)?,
+            #[cfg(feature = "native")]
             "nn-eval" => self.handle_nn_eval(&tokens[1..], output)?,
+            #[cfg(feature = "native")]
             "random-play" => self.handle_random_play(&tokens[1..], output)?,
             "ponderhit" => write_error(output, "ponderhit requires an active ponder search")?,
             "go" if tokens[1..].contains(&"mate") => {
@@ -407,6 +413,7 @@ impl UsiProtocol {
             .searcher
             .take()
             .expect("idle protocol must own its searcher");
+        #[cfg(feature = "native")]
         let is_mcts = matches!(searcher, Searcher::Mcts(_));
         let handle = match searcher.start(snapshot, config, search_id, tokens.contains(&"ponder")) {
             Ok(handle) => handle,
@@ -416,6 +423,7 @@ impl UsiProtocol {
                 return Ok(None);
             }
         };
+        #[cfg(feature = "native")]
         if is_mcts {
             writeln!(
                 output,
@@ -666,6 +674,7 @@ impl UsiProtocol {
                     &lines,
                     partial_score,
                 )?;
+                #[cfg(feature = "native")]
                 self.write_move_stats(output, &context.position, elapsed)?;
                 let ponder_move =
                     validated_ponder_move(self.engine()?.game(), best_move, &lines[0].moves);
@@ -764,7 +773,7 @@ impl UsiProtocol {
                 if request_stop {
                     handle.request_stop();
                 }
-                let (best_move, ponder_move, score, depth, stop_reason, elapsed) = loop {
+                loop {
                     let event = handle
                         .events()
                         .recv()
@@ -802,31 +811,25 @@ impl UsiProtocol {
                                 &lines,
                                 partial_score,
                             )?;
-                            break (
+                            let ponder_move = validated_ponder_move(
+                                self.engine()?.game(),
                                 best_move,
-                                validated_ponder_move(
-                                    self.engine()?.game(),
-                                    best_move,
-                                    &lines[0].moves,
-                                ),
-                                score,
-                                depth,
+                                &lines[0].moves,
+                            );
+                            self.searcher = Some(join_search(handle)?);
+                            #[cfg(feature = "native")]
+                            self.write_move_stats(output, &context.position, elapsed)?;
+                            break write_bestmove(
+                                output,
+                                &context.position,
+                                best_move,
+                                ponder_move.as_deref(),
                                 stop_reason,
-                                elapsed,
+                                self.should_resign(score, depth),
                             );
                         }
                     }
-                };
-                self.searcher = Some(join_search(handle)?);
-                self.write_move_stats(output, &context.position, elapsed)?;
-                write_bestmove(
-                    output,
-                    &context.position,
-                    best_move,
-                    ponder_move.as_deref(),
-                    stop_reason,
-                    self.should_resign(score, depth),
-                )
+                }
             }
         }
     }
@@ -835,6 +838,7 @@ impl UsiProtocol {
     ///
     /// 各欄は[`search::mcts::move_stats::lines`]に従う。無効時とαβ探索では出さない。
     /// 保留結果の解放と探索の破棄では呼ばず、stop行とbestmoveの隣接を保つ。
+    #[cfg(feature = "native")]
     fn write_move_stats(
         &self,
         output: &mut dyn Write,
@@ -1467,6 +1471,7 @@ impl UsiProtocol {
     /// MCTSの`eval`は現局の合法手を準備済みの推論器で評価する。
     /// 未準備は1行で拒否し、推論の失敗はフラッシュしてセッションを終了する。
     fn handle_diagnostic(&mut self, command: &str, output: &mut dyn Write) -> io::Result<()> {
+        #[cfg(feature = "native")]
         if command == "tt" && matches!(self.searcher, Some(Searcher::Mcts(_))) {
             return write_error(output, "tt requires --search alphabeta");
         }
@@ -1476,6 +1481,7 @@ impl UsiProtocol {
                 &format!("{command} requires an active or finished game"),
             );
         }
+        #[cfg(feature = "native")]
         if command == "eval"
             && let Some(searcher @ Searcher::Mcts(_)) = self.searcher.as_mut()
         {
@@ -1519,6 +1525,7 @@ impl UsiProtocol {
 
     /// 価値を1行、全合法手を事前確率の降順と着手表記の昇順で出し、終端行を付ける。
     /// 数値は小数点以下6桁とし、合法手がなくても価値を推論する。
+    #[cfg(feature = "native")]
     fn handle_mcts_evaluation(
         game: &Game,
         searcher: &mut Searcher,
@@ -2412,10 +2419,13 @@ fn write_error(output: &mut dyn Write, message: &str) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use std::io::Cursor;
+    #[cfg(feature = "native")]
     mod diagnostics;
     mod history;
+    #[cfg(feature = "native")]
     mod mcts_options;
     mod multipv;
+    #[cfg(feature = "native")]
     mod nn_diagnostics;
     mod tuning;
     use std::collections::HashSet;
