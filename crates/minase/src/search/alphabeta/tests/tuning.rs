@@ -456,7 +456,7 @@ fn tuning_parameters_in_isolated_process() {
         let mut histories = crate::search::HistoryTables::new(DEFAULT_THREADS);
         histories.workers[0][0][60][60] = 100;
         run_search_team(
-            test_network(),
+            test_network().into(),
             &snapshot.position,
             snapshot.rules(),
             snapshot.repetition(),

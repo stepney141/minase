@@ -175,7 +175,7 @@ fn quiesce_tt_static_eval_replacement_and_wide_window_skip_are_counted() {
     let position = quiet_position();
     with_root_searcher(&position, &[], |searcher| {
         zero_position_correction(searcher, &position);
-        let stand_pat = evaluate(searcher.network, &position);
+        let stand_pat = evaluate(searcher.evaluation, &position);
         searcher.tt.store(
             search_key(&position),
             0,
@@ -205,7 +205,7 @@ fn quiesce_static_eval_only_store_is_counted_separately() {
     let position = quiet_position();
     with_root_searcher(&position, &[], |searcher| {
         zero_position_correction(searcher, &position);
-        let stand_pat = evaluate(searcher.network, &position);
+        let stand_pat = evaluate(searcher.evaluation, &position);
         assert_eq!(
             searcher.quiesce(&mut position.clone(), stand_pat - 2, stand_pat, 0),
             Some(stand_pat)
@@ -373,7 +373,7 @@ fn fail_low_and_interrupted_nodes_do_not_enter_rank_histogram() {
 fn two_worker_search_stats_equal_the_sum_of_worker_counts() {
     let snapshot = snapshot_for(&Position::initial());
     let outcome = run_search_team(
-        test_network(),
+        test_network().into(),
         &snapshot.position,
         snapshot.rules(),
         snapshot.repetition(),

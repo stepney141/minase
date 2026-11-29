@@ -93,7 +93,7 @@ fn run_fixed_scaled_ponder(
         ponder_search_started: false,
     };
     run_main_worker_with_iteration_hook(
-        test_network(),
+        test_network().into(),
         &position,
         engine_rules(),
         SearchRepetition::R1 {
@@ -156,7 +156,7 @@ fn with_timed_ponder_searcher(
     let correction_values = new_correction_values();
     let repetition_history = RepetitionHistory::new(&[]);
     let mut searcher = new_searcher(
-        test_network(),
+        test_network().into(),
         &position,
         engine_rules(),
         SearchRepetition::R1 {
@@ -392,7 +392,7 @@ fn ponder_ignores_time_until_hit_but_obeys_depth_and_nodes() {
     let stop = AtomicBool::new(false);
     let hit_ns = AtomicU64::new(u64::MAX);
     let outcome = run_search_team(
-        test_network(),
+        test_network().into(),
         &snapshot.position,
         snapshot.rules(),
         snapshot.repetition(),
@@ -436,7 +436,7 @@ fn ponder_sets_mark_after_worker_count_rebuild() {
     assert!(!histories.previous_search.ponder_search_started);
 
     let _ = run_search_team(
-        test_network(),
+        test_network().into(),
         &position,
         engine_rules(),
         SearchRepetition::R1 {
@@ -561,7 +561,7 @@ fn ponder_rechecks_pre_hit_iterations_once_and_checks_hard_first() {
         let correction_values = new_correction_values();
         let repetition_history = RepetitionHistory::new(&[]);
         let mut searcher = new_searcher(
-            nnue,
+            nnue.into(),
             &position,
             engine_rules(),
             SearchRepetition::R1 {
@@ -629,7 +629,7 @@ fn ponder_mate_stop_waits_for_hit_and_stops_before_the_next_iteration() {
         .expect("the test clock must be valid");
     let run = |clock: &dyn SearchClock, hit_ns: &AtomicU64| {
         run_search_team(
-            test_network(),
+            test_network().into(),
             &position,
             engine_rules(),
             SearchRepetition::R1 {
@@ -756,7 +756,7 @@ fn ponder_long_iteration_stops_on_hit_without_spending_hard_budget() {
             let mut continuation_correction =
                 super::super::correction::ContinuationCorrectionHistory::new();
             let completed = run_auxiliary_worker(
-                test_network(),
+                test_network().into(),
                 &position,
                 engine_rules(),
                 SearchRepetition::R1 {
@@ -784,7 +784,7 @@ fn ponder_long_iteration_stops_on_hit_without_spending_hard_budget() {
             completed_depth.store(u64::from(completed.result.depth), AtomicOrdering::Relaxed);
             let repetition_history = RepetitionHistory::new(&[]);
             let mut searcher = new_searcher(
-                test_network(),
+                test_network().into(),
                 &position,
                 engine_rules(),
                 SearchRepetition::R1 {
@@ -890,7 +890,7 @@ fn ponder_team_adopts_completed_auxiliary_result_after_main_recheck() {
                 super::super::correction::ContinuationCorrectionHistory::new();
             if worker_index == 1 {
                 let outcome = run_auxiliary_worker(
-                    nnue,
+                    nnue.into(),
                     &position,
                     engine_rules(),
                     SearchRepetition::R1 {
@@ -919,7 +919,7 @@ fn ponder_team_adopts_completed_auxiliary_result_after_main_recheck() {
             let mut capture_history = empty_capture_history();
             let repetition_history = RepetitionHistory::new(&[]);
             let mut searcher = new_searcher(
-                nnue,
+                nnue.into(),
                 &position,
                 engine_rules(),
                 SearchRepetition::R1 {
@@ -1020,7 +1020,7 @@ fn ponder_hit_before_worker_start_obeys_the_iteration_start_budget() {
     let stop = AtomicBool::new(false);
     let hit_ns = AtomicU64::new(0);
     let outcome = run_search_team(
-        test_network(),
+        test_network().into(),
         &snapshot.position,
         snapshot.rules(),
         snapshot.repetition(),
@@ -1091,7 +1091,7 @@ fn byoyomi_period_skips_ponder_recheck_but_keeps_hard_limit() {
                 let correction_values = new_correction_values();
                 let repetition_history = RepetitionHistory::new(&[]);
                 let mut searcher = new_searcher(
-                    nnue,
+                    nnue.into(),
                     &position,
                     engine_rules(),
                     SearchRepetition::R1 {
@@ -1148,7 +1148,7 @@ fn four_worker_byoyomi_search_and_ponderhit_return_legal_pv_at_deadline() {
                 settings: Settings::Native {
                     eval_file: String::new(),
                 },
-                network: None,
+                evaluation: None,
                 transposition_table: Some(small_tt()),
                 histories: crate::search::HistoryTables::new(worker_count(4)),
                 threads: worker_count(4),

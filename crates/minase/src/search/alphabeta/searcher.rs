@@ -3,8 +3,7 @@
 use std::sync::atomic::Ordering as AtomicOrdering;
 use std::time::Duration;
 
-use crate::eval::nnue::Network;
-use crate::eval::nnue::SearchEvaluator;
+use crate::eval::search::{SearchEvaluator, SearchWeights};
 use crate::search::events::StopReason;
 use crate::search::{DRAW_SCORE, MAX_PLY, REPETITION_WIN, SearchRepetition, TranspositionTable};
 use minase_core::board::{BOARD_SQUARE_COUNT, Square};
@@ -71,7 +70,7 @@ impl RepetitionHistory {
 /// ワーカー固有の探索状態を構築する。
 #[allow(clippy::too_many_arguments)]
 pub(super) fn new_searcher<'a>(
-    nnue: &'a Network,
+    weights: SearchWeights<'a>,
     position: &Position,
     rules: MoveRules,
     repetition: SearchRepetition,
@@ -87,7 +86,7 @@ pub(super) fn new_searcher<'a>(
     continuation_history: &'a ContinuationHistory,
     pawn_history: &'a PawnHistory,
 ) -> Searcher<'a> {
-    let evaluator = SearchEvaluator::new(nnue, position);
+    let evaluator = SearchEvaluator::new(weights, position);
     let root_pawn_key = pawn_key(position);
     let root_correction_keys = correction_piece_keys(position);
     Searcher {
@@ -101,7 +100,7 @@ pub(super) fn new_searcher<'a>(
         path_state_at_interrupt: None,
         #[cfg(feature = "search-stats")]
         stats: crate::search::SearchStats::default(),
-        network: nnue,
+        evaluation: weights,
         rules,
         repetition,
         draw_value,
@@ -271,8 +270,8 @@ pub(super) struct Searcher<'a> {
     /// このワーカーだけが更新する探索統計。
     #[cfg(feature = "search-stats")]
     pub(super) stats: crate::search::SearchStats,
-    /// 探索中に使う検証済み学習NNUE。
-    pub(super) network: &'a Network,
+    /// 静かな手の同点破りにも使う評価源。
+    pub(super) evaluation: SearchWeights<'a>,
     /// 探索内の着手適用に使う規則。
     pub(super) rules: MoveRules,
     /// 採用中の反復規則と、規則が要する根の時点の状態。
@@ -348,7 +347,7 @@ pub(super) struct Searcher<'a> {
     pub(super) move_pickers: Vec<MovePicker>,
     /// ワーカー内で共有する捕獲価値の順位。
     pub(super) capture_ranks: CaptureRanks,
-    /// plyごとのNNUE累算値。
+    /// plyごとの評価累算値。
     pub(super) evaluator: SearchEvaluator<'a>,
     /// 評価または子の探索まで保留する更新。親は子へ進む前に必ず確定する。
     pub(super) pending_accumulators: Vec<Option<PendingAccumulator>>,

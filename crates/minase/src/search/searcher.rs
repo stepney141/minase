@@ -8,6 +8,7 @@ use super::{
     SearchHandle, SearchLimits, SearchSnapshot, TranspositionTable, TranspositionTableError,
     alphabeta,
 };
+use crate::eval::search::PreparedEvaluation;
 
 /// 選ばれた探索方式と、その方式が対局の間に持ち越す状態。
 pub enum Searcher {
@@ -378,8 +379,8 @@ impl Searcher {
     }
 
     /// 探索前に必要な領域と推論器を準備する。
-    /// αβ探索では`EvalFile`を読み、未確保の置換表を既定容量で確保する。
-    /// 置換表の確保の失敗は次の[`Self::start`]で再試行して報告する。
+    /// αβ探索ではローカルの評価源を使うか、`EvalFile`を読み、未確保の置換表を既定容量で確保する。
+    /// nativeでは置換表の確保の失敗を次の[`Self::start`]で再試行して報告する。
     /// MCTSでは`NnModel`の指定、`NnCpPerLogit`の指定と値の順に検査し、ネットと推論器を準備する。
     ///
     /// # Errors
@@ -393,21 +394,43 @@ impl Searcher {
         }
     }
 
-    /// 読み込み済みのネットのファイル全体のSHA-256を返す。未読込では`None`。
+    /// 読み込み済みのネットのファイル全体のSHA-256を返す。未読込とPST＋FMでは`None`。
     pub fn network_sha256(&self) -> Option<&[u8; 32]> {
         match self {
-            Self::AlphaBeta(engine) => engine.network.as_ref().map(|file| file.sha256()),
+            Self::AlphaBeta(engine) => engine
+                .evaluation
+                .as_ref()
+                .and_then(PreparedEvaluation::network_file)
+                .map(|file| file.sha256()),
             #[cfg(feature = "native")]
             Self::Mcts(engine) => engine.network_sha256(),
         }
     }
 
-    /// 診断用に準備済みのNNUEを借りる。未準備またはMCTSなら`None`。
+    /// 診断用に準備済みのNNUEを借りる。未準備、MCTS、またはPST＋FMなら`None`。
     pub fn network(&self) -> Option<&std::sync::Arc<crate::eval::nnue::Network>> {
         match self {
-            Self::AlphaBeta(engine) => engine.network.as_ref().map(|file| file.network()),
+            Self::AlphaBeta(engine) => engine
+                .evaluation
+                .as_ref()
+                .and_then(PreparedEvaluation::network_file)
+                .map(|file| file.network()),
             #[cfg(feature = "native")]
             Self::Mcts(_) => None,
+        }
+    }
+
+    #[cfg(feature = "embedded-pst-search")]
+    pub(crate) fn uses_embedded_pst_fm(&self) -> bool {
+        match self {
+            Self::AlphaBeta(engine) => {
+                matches!(
+                    engine.evaluation,
+                    Some(PreparedEvaluation::EmbeddedPstFm(_))
+                )
+            }
+            #[cfg(feature = "native")]
+            Self::Mcts(_) => false,
         }
     }
 

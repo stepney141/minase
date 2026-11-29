@@ -166,7 +166,7 @@ fn quiescence_delta_pruned_low_value_capture_raises_and_stores_best() {
         zero_position_correction(searcher, &board);
         searcher.delta_margin = 37;
         searcher.qsearch_see_floor = -INFINITY;
-        let stand_pat = evaluate(searcher.network, &board);
+        let stand_pat = evaluate(searcher.evaluation, &board);
         let captured_value =
             crate::eval::piece_values::piece_value(board.piece_at(capture.to).unwrap());
         let expected = stand_pat + searcher.delta_margin + captured_value;
@@ -201,7 +201,7 @@ fn quiescence_low_value_group_stat_excludes_leading_tt_capture() {
         zero_position_correction(searcher, &board);
         searcher.delta_margin = 37;
         searcher.qsearch_see_floor = -INFINITY;
-        let stand_pat = evaluate(searcher.network, &board);
+        let stand_pat = evaluate(searcher.evaluation, &board);
         let captured_value =
             crate::eval::piece_values::piece_value(board.piece_at(capture.to).unwrap());
         let expected = stand_pat + searcher.delta_margin + captured_value;
@@ -244,7 +244,7 @@ fn quiescence_see_threshold_pruned_capture_raises_best() {
         zero_position_correction(searcher, &board);
         searcher.delta_margin = 2;
         searcher.qsearch_see_floor = -INFINITY;
-        let stand_pat = evaluate(searcher.network, &board);
+        let stand_pat = evaluate(searcher.evaluation, &board);
         let alpha = stand_pat + 1;
         assert!(see_prunes(&board, searcher.rules, capture, -1,));
 
@@ -273,7 +273,7 @@ fn quiescence_does_not_raise_best_to_repetition_band() {
     let (board, capture) = single_low_value_capture();
     with_root_searcher(&board, &[], |searcher| {
         zero_position_correction(searcher, &board);
-        let stand_pat = evaluate(searcher.network, &board);
+        let stand_pat = evaluate(searcher.evaluation, &board);
         let captured_value =
             crate::eval::piece_values::piece_value(board.piece_at(capture.to).unwrap());
         searcher.delta_margin = REPETITION_BAND_START - stand_pat - captured_value;
@@ -302,7 +302,7 @@ fn quiescence_without_captures_stores_stand_pat() {
     let board = bare_kings();
     with_root_searcher(&board, &[], |searcher| {
         zero_position_correction(searcher, &board);
-        let stand_pat = evaluate(searcher.network, &board);
+        let stand_pat = evaluate(searcher.evaluation, &board);
         assert_eq!(
             searcher.quiesce(&mut board.clone(), -INFINITY, INFINITY, 0),
             Some(stand_pat)
@@ -346,12 +346,12 @@ fn quiescence_delta_pruning_uses_alpha_raised_by_an_earlier_capture() {
         zero_position_correction(searcher, &board);
         searcher.delta_margin = 0;
         searcher.qsearch_see_floor = -INFINITY;
-        let stand_pat = evaluate(searcher.network, &board);
+        let stand_pat = evaluate(searcher.evaluation, &board);
         let later_estimate =
             stand_pat + crate::eval::piece_values::piece_value(board.piece_at(later.to).unwrap());
         let mut child = board.clone();
         child.make_move_unchecked(first, engine_rules());
-        let first_score = -evaluate(searcher.network, &child);
+        let first_score = -evaluate(searcher.evaluation, &child);
         assert!(stand_pat < later_estimate);
         assert!(later_estimate <= first_score);
         assert!(!see_prunes(&board, searcher.rules, first, 0,));
@@ -551,7 +551,7 @@ fn quiescence_tt_replacement_at_beta_returns_before_candidates() {
     let (board, _) = single_low_value_capture();
     with_root_searcher(&board, &[], |searcher| {
         zero_position_correction(searcher, &board);
-        let stand_pat = evaluate(searcher.network, &board);
+        let stand_pat = evaluate(searcher.evaluation, &board);
         let stored = stand_pat + 20;
         let key = search_key(&board);
         searcher.tt.store(
@@ -583,7 +583,7 @@ fn quiescence_delta_pruning_uses_stand_pat_before_tt_replacement() {
         zero_position_correction(searcher, &board);
         searcher.delta_margin = 37;
         searcher.qsearch_see_floor = -INFINITY;
-        let stand_pat = evaluate(searcher.network, &board);
+        let stand_pat = evaluate(searcher.evaluation, &board);
         let captured_value =
             crate::eval::piece_values::piece_value(board.piece_at(capture.to).unwrap());
         let stored = stand_pat + searcher.delta_margin + captured_value;

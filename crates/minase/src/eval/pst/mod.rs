@@ -1,6 +1,6 @@
 //! 量子化した学習PSTの復号と、PST単独またはPST＋FMの整数評価。
-//! 探索からは呼ばれず、学習した評価関数の比較に使う。
-//! 理由は`docs/adr/search-with-an-evalfile-nnue-whose-structure-is-chosen-on-load.md`にある。
+//! 学習した評価関数の比較に使うほか、`embedded-pst-search`を有効にしたWeb版では
+//! 埋め込んだPST＋FMを探索に使える。探索用の駒価値は別の固定表から取る。
 
 pub(crate) mod accumulator;
 mod features;
@@ -283,7 +283,7 @@ pub fn evaluate_for_diagnostics(pst: &Pst, position: &Position, perspective: Col
     (score, baseline)
 }
 
-/// 比較用のMNPTを実行バイナリへ埋め込んだバイト列。
+/// 評価関数の比較とWeb版の探索に使う埋め込みMNPT。
 /// 検証と共有は[`weights()`]が行う。
 static EMBEDDED: &[u8] = include_bytes!("../../../nets/pst.bin");
 /// 埋め込み重みの復号結果を保持する領域。

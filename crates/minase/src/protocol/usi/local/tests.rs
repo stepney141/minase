@@ -539,3 +539,36 @@ fn local_session_rejects_a_network_with_the_wrong_checksum_or_format() {
         ))
     ));
 }
+
+#[cfg(feature = "embedded-pst-search")]
+#[test]
+fn embedded_pst_session_searches_without_reporting_a_network_checksum() {
+    let mut session = LocalUsiSession::new(LocalSessionConfig {
+        evaluation: LocalEvaluation::EmbeddedPstFm,
+        ..config()
+    })
+    .unwrap();
+    let host = FakeHost::new();
+    host.enqueue(&[
+        "usi",
+        RULES,
+        "isready",
+        "isready",
+        "usinewgame",
+        "position startpos",
+        "go depth 2",
+    ]);
+    wait(&mut session, &host);
+    assert_replies(&host, &["readyok", "readyok", "bestmove"]);
+    let output = host.output();
+    assert!(output.iter().any(|line| line == "usiok"));
+    assert!(!output.iter().any(|line| line.contains("network_sha256")));
+
+    host.clear_trace();
+    host.enqueue(&["eval"]);
+    wait(&mut session, &host);
+    let output = host.output();
+    assert_eq!(output.len(), 1);
+    assert!(output[0].starts_with("info string error:"));
+    assert!(output[0].contains("PST+FM"));
+}

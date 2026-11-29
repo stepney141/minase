@@ -166,7 +166,7 @@ fn search_apis_use_the_supplied_nnue() {
             settings: Settings::Native {
                 eval_file: String::new(),
             },
-            network: None,
+            evaluation: None,
             transposition_table: Some(small_tt()),
             histories,
             threads: DEFAULT_THREADS,
@@ -383,7 +383,7 @@ fn dropping_search_handle_requests_stop_and_joins_the_thread() {
                 settings: Settings::Native {
                     eval_file: String::new(),
                 },
-                network: None,
+                evaluation: None,
                 transposition_table: Some(small_tt()),
                 histories: crate::search::HistoryTables::new(DEFAULT_THREADS),
                 threads: DEFAULT_THREADS,

@@ -251,7 +251,7 @@ fn verification_restores_same_ply_state_after_completed_failure() {
         searcher.tt_hits[0] = true;
         searcher.nmp_min_ply = Some(77);
         searcher.pv[0].push(legal_moves(&board)[0]);
-        let beta = evaluate(searcher.network, &board)
+        let beta = evaluate(searcher.evaluation, &board)
             + razoring_margin(crate::eval::piece_values::pawn_value(), 4)
             + 2;
         let score = searcher
@@ -287,7 +287,7 @@ fn verification_restores_same_ply_state_before_propagating_interruption() {
         searcher.tt_hits[0] = true;
         searcher.pv[0].push(legal_moves(&board)[0]);
         searcher.interrupt_at = Some((0, StopReason::ExternalStop));
-        let beta = evaluate(searcher.network, &board) + 1;
+        let beta = evaluate(searcher.evaluation, &board) + 1;
         assert_eq!(
             searcher.search_null_move_verification(&mut board.clone(), 4, beta, 0),
             None
@@ -331,7 +331,7 @@ pub(super) fn verification_starts_at_depth_threshold_and_returns_original_null_s
     for (depth, expected_verifications) in [(15, 0), (16, 1)] {
         with_root_searcher(&board, &[], |searcher| {
             zero_position_correction(searcher, &board);
-            let static_eval = evaluate(searcher.network, &board);
+            let static_eval = evaluate(searcher.evaluation, &board);
             let beta = static_eval - 200;
             assert!(beta >= null_move_beta_minimum(crate::eval::piece_values::pawn_value()));
             searcher.follow_pv[0] = true;
@@ -371,7 +371,7 @@ fn failed_verification_continues_outer_search_after_restoring_state() {
     let board = quiet_position_with_material();
     with_root_searcher(&board, &[], |searcher| {
         zero_position_correction(searcher, &board);
-        let static_eval = evaluate(searcher.network, &board);
+        let static_eval = evaluate(searcher.evaluation, &board);
         let beta = static_eval - 200;
         let depth = 20;
         searcher.follow_pv[0] = true;

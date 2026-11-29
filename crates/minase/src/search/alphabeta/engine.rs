@@ -3,15 +3,16 @@
 use core::num::NonZeroUsize;
 use std::sync::Arc;
 
-use crate::eval::nnue::{Network, NetworkFile};
-use crate::search::alphabeta::team::run_search_team;
+use crate::eval::nnue::Network;
+use crate::eval::search::PreparedEvaluation;
+use crate::search::alphabeta::team::{run_search_on_current_thread, run_search_team};
 use crate::search::clock::{MonotonicClock, SearchClock};
 use crate::search::events::{SearchEvent, SearchProgress};
 use crate::search::{
     CurrentThreadSearchControl, DEFAULT_THREADS, DEFAULT_TT_SIZE_MB, HistoryTables, PrepareError,
     SearchCompletion, SearchHandle, SearchLimits, SearchOption, SearchOptionKind,
     SearchOptionValue, SearchSnapshot, Searcher, SetOptionError, StartError, StartFailure,
-    TranspositionTable, TranspositionTableError, search_on_current_thread,
+    TranspositionTable, TranspositionTableError,
 };
 
 pub(super) enum Settings {
@@ -40,11 +41,11 @@ impl Settings {
 ///
 /// 表は対局内で持ち越し、新規対局や規則の変更で消去する。
 /// 理由は`docs/adr/carry-histories-and-correction-histories-within-a-game.md`にある。
-/// NNUEの重みは`prepare`で外部ファイルから取得するか、ホストから受け取る。
+/// 評価源は`prepare`で外部のNNUEファイルから取得するか、ローカルセッションから受け取る。
 pub struct Engine {
     pub(super) settings: Settings,
-    /// 準備済みのネットとファイル全体のSHA-256。
-    pub(in crate::search) network: Option<NetworkFile>,
+    /// 準備済みの評価源。nativeでは`EvalFile`を読むまで未設定。
+    pub(in crate::search) evaluation: Option<PreparedEvaluation>,
     /// 準備または最初の探索まで未確保の置換表。
     pub(in crate::search) transposition_table: Option<TranspositionTable>,
     /// 次の探索へ持ち越す履歴表。
@@ -65,9 +66,9 @@ impl Engine {
         )
     }
 
-    /// ホストが検証済みのネットを渡した場合は、ファイルを読まず1ワーカーで探索する。
-    pub(crate) fn with_network(
-        network: NetworkFile,
+    /// ローカルセッションの準備済み評価源で、ファイルを読まず1ワーカーで探索する。
+    pub(crate) fn with_evaluation(
+        evaluation: PreparedEvaluation,
         hash_default_mib: usize,
         hash_max_mib: usize,
     ) -> Self {
@@ -76,19 +77,19 @@ impl Engine {
                 hash_default_mib,
                 hash_max_mib,
             },
-            Some(network),
+            Some(evaluation),
             NonZeroUsize::MIN,
         )
     }
 
     fn with_settings(
         settings: Settings,
-        network: Option<NetworkFile>,
+        evaluation: Option<PreparedEvaluation>,
         threads: NonZeroUsize,
     ) -> Self {
         Self {
             settings,
-            network,
+            evaluation,
             transposition_table: None,
             histories: HistoryTables::new(threads),
             threads,
@@ -145,7 +146,7 @@ impl Engine {
         match (&mut self.settings, option.name, value) {
             (Settings::Native { eval_file }, "EvalFile", SearchOptionValue::String(value)) => {
                 *eval_file = value;
-                self.network = None;
+                self.evaluation = None;
                 self.clear();
             }
             (_, "USI_Hash", SearchOptionValue::Spin(value)) => {
@@ -195,11 +196,10 @@ impl Engine {
             if eval_file.is_empty() {
                 return Err(PrepareError::MissingEvalFile);
             }
-            if self.network.is_none() {
-                self.network = Some(
-                    crate::eval::nnue::read_network_file(std::path::Path::new(eval_file))
-                        .map_err(PrepareError::Nnue)?,
-                );
+            if self.evaluation.is_none() {
+                let network = crate::eval::nnue::read_network_file(std::path::Path::new(eval_file))
+                    .map_err(PrepareError::Nnue)?;
+                self.evaluation = Some(PreparedEvaluation::Nnue(network));
             }
             let _ = self.ensure_transposition_table();
             return Ok(());
@@ -227,13 +227,13 @@ impl Engine {
     ) -> Result<SearchCompletion, StartError> {
         self.ensure_transposition_table()
             .map_err(StartError::TranspositionTable)?;
-        let nnue = self.network.as_ref().ok_or(StartError::NotPrepared)?;
-        search_on_current_thread(
-            nnue.network(),
+        let evaluation = self.evaluation.as_ref().ok_or(StartError::NotPrepared)?;
+        run_search_on_current_thread(
+            evaluation.weights(),
             snapshot,
             limits,
             self.transposition_table
-                .as_mut()
+                .as_ref()
                 .expect("the transposition table was ensured"),
             &mut self.histories,
             clock,
@@ -253,7 +253,11 @@ impl Engine {
         search_id: u64,
         ponder: bool,
     ) -> Result<SearchHandle, StartFailure> {
-        let nnue = match &self.network {
+        let nnue = match self
+            .evaluation
+            .as_ref()
+            .and_then(PreparedEvaluation::network_file)
+        {
             Some(file) => Arc::clone(file.network()),
             None => {
                 return Err(StartFailure {
@@ -310,7 +314,7 @@ pub(in crate::search) fn start_search_with_clock(
                 });
             };
             let outcome = run_search_team(
-                &nnue,
+                nnue.as_ref().into(),
                 &snapshot.position,
                 snapshot.rules(),
                 snapshot.repetition(),

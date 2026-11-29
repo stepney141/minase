@@ -11,7 +11,7 @@ fn previous_search_records_the_adopted_main_worker_result() {
     let snapshot = snapshot_for(&quiet_midgame());
     let mut histories = HistoryTables::new(DEFAULT_THREADS);
     let outcome = run_search_team(
-        test_network(),
+        test_network().into(),
         &snapshot.position,
         snapshot.rules(),
         snapshot.repetition(),
@@ -45,7 +45,7 @@ fn scaled_search_records_the_last_main_time_reduction() {
     let mut histories = HistoryTables::new(DEFAULT_THREADS);
     assert_eq!(histories.previous_search.time_reduction, 850);
     let outcome = run_search_team(
-        test_network(),
+        test_network().into(),
         &snapshot.position,
         snapshot.rules(),
         snapshot.repetition(),
@@ -79,7 +79,7 @@ fn clock_with_movetime_records_neutral_time_reduction() {
     let mut histories = HistoryTables::new(DEFAULT_THREADS);
     histories.previous_search.time_reduction = 777;
     let outcome = run_search_team(
-        test_network(),
+        test_network().into(),
         &snapshot.position,
         snapshot.rules(),
         snapshot.repetition(),
@@ -109,7 +109,7 @@ fn previous_search_is_cleared_when_every_worker_stops_at_depth_zero() {
     histories.previous_search.score_and_average = Some((123, 456));
     histories.previous_search.time_reduction = 777;
     let outcome = run_search_team(
-        test_network(),
+        test_network().into(),
         &snapshot.position,
         snapshot.rules(),
         snapshot.repetition(),
@@ -176,7 +176,7 @@ fn history_carry_ages_every_worker_once_before_the_first_iteration() {
             .map(|h| h.values().to_vec())
             .collect();
         let outcome = run_search_team(
-            test_network(),
+            test_network().into(),
             &snapshot.position,
             snapshot.rules(),
             snapshot.repetition(),
@@ -270,7 +270,7 @@ fn history_carry_survives_handle_round_trips_and_ages_once_per_go() {
                     settings: Settings::Native {
                         eval_file: String::new(),
                     },
-                    network: None,
+                    evaluation: None,
                     transposition_table: Some(table),
                     histories,
                     threads,
@@ -321,7 +321,7 @@ fn history_carry_orders_quiets_with_a_fresh_transposition_table() {
         for _ in 1..=2 {
             let table = small_tt();
             run_search_team(
-                test_network(),
+                test_network().into(),
                 &board,
                 snapshot.rules(),
                 snapshot.repetition(),
@@ -353,7 +353,7 @@ fn history_carry_orders_quiets_with_a_fresh_transposition_table() {
             };
             let repetition_history = RepetitionHistory::new(&[]);
             let searcher = new_searcher(
-                test_network(),
+                test_network().into(),
                 &board,
                 snapshot.rules(),
                 snapshot.repetition(),
@@ -477,7 +477,7 @@ pub(super) fn zero_decay_clears_history_between_searches() {
         );
         // 2回目は新しい履歴を書き込む前に止め、前回の全要素が消えたことを確かめる。
         run_search_team(
-            nnue,
+            nnue.into(),
             &snapshot.position,
             snapshot.rules(),
             snapshot.repetition(),
@@ -565,7 +565,7 @@ fn history_moves(searcher: &Searcher<'_>, board: &Position, tt: Option<Move>) ->
     std::iter::from_fn(|| {
         picker.next(
             board,
-            searcher.network,
+            searcher.evaluation,
             &searcher.generator,
             searcher_move_picker_context(searcher, 0),
             &std::cell::OnceCell::new(),
@@ -608,7 +608,7 @@ pub(super) fn quiet_history_negamax_updates_only_searched_quiets() {
             let moves = history_moves(searcher, &board, Some(tt_move));
             assert!(moves.iter().any(|&(_, capture)| capture));
             assert!(!royal_under_attack(&board));
-            let static_eval = evaluate(searcher.network, &board);
+            let static_eval = evaluate(searcher.evaluation, &board);
             let quiet_see_pruned: Vec<_> = moves
                 .iter()
                 .enumerate()
@@ -791,7 +791,7 @@ fn quiet_history_excludes_pruned_quiets_on_promotion_cutoff() {
         let beta = leaf_value(winner);
         assert!(leaf_value(tt_move) < beta);
         assert!(!royal_under_attack(&board));
-        let static_eval = evaluate(searcher.network, &board);
+        let static_eval = evaluate(searcher.evaluation, &board);
         let lmr_depth = super::super::pruning::pruning_lmr_depth(3, 1, false, false, false);
         assert!(
             super::super::pruning::futility_value(

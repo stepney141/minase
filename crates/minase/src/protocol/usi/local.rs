@@ -8,6 +8,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use crate::eval::nnue::{FormatError, decode_network_file};
+#[cfg(feature = "embedded-pst-search")]
+use crate::eval::pst;
+use crate::eval::search::PreparedEvaluation;
 use crate::search::{
     CurrentThreadSearchControl, SearchClock, SearchEvent, SearchProgress, Searcher, alphabeta,
 };
@@ -49,6 +52,9 @@ pub enum LocalEvaluation<'a> {
         /// ファイル全体の期待SHA-256。
         expected_sha256: [u8; 32],
     },
+    /// minaseに埋め込んだ重みによるPST＋FM。
+    #[cfg(feature = "embedded-pst-search")]
+    EmbeddedPstFm,
 }
 
 /// ローカルセッションの構築に必要な設定。
@@ -86,6 +92,9 @@ pub enum LocalSessionConfigError {
         /// 実際に渡されたファイル全体の値。
         actual: [u8; 32],
     },
+    /// 埋め込みPST＋FMの重みの復号に失敗した。
+    #[cfg(feature = "embedded-pst-search")]
+    EmbeddedPstFormat(pst::Error),
 }
 
 impl fmt::Display for LocalSessionConfigError {
@@ -114,6 +123,8 @@ impl fmt::Display for LocalSessionConfigError {
                 }
                 Ok(())
             }
+            #[cfg(feature = "embedded-pst-search")]
+            Self::EmbeddedPstFormat(error) => write!(formatter, "embedded PST+FM: {error}"),
         }
     }
 }
@@ -122,6 +133,8 @@ impl std::error::Error for LocalSessionConfigError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::NetworkFormat(error) => Some(error),
+            #[cfg(feature = "embedded-pst-search")]
+            Self::EmbeddedPstFormat(error) => Some(error),
             _ => None,
         }
     }
@@ -176,6 +189,7 @@ pub enum DriveStatus {
 /// 実行中の探索がなければ、結果を保留していても受信箱が空になった時点で駆動は戻る。
 ///
 /// 評価源は構築時に読み、NNUEのファイル全体のSHA-256が期待値と一致しなければ構築に失敗する。
+/// 埋め込みPST＋FMでは`isready`でネットのSHA-256を報告せず、`eval`のNNUE診断は使えない。
 /// `usi`では設定された`USI_Hash`の既定値と上限、`ByoyomiMargin`の既定値を宣言する。
 /// `Threads`と`EvalFile`は宣言せず、未宣言のオプションおよび範囲外の値は1行のエラーで拒否する。
 /// 置換表が未確保なら`isready`または`go`で設定の既定容量を使い、`isready`でネットは読み直さない。
@@ -203,7 +217,7 @@ impl LocalUsiSession {
                 config.byoyomi_margin_ms,
             ));
         }
-        let network = match config.evaluation {
+        let evaluation = match config.evaluation {
             LocalEvaluation::Nnue {
                 bytes,
                 expected_sha256,
@@ -217,11 +231,15 @@ impl LocalUsiSession {
                         actual,
                     });
                 }
-                network
+                PreparedEvaluation::Nnue(network)
             }
+            #[cfg(feature = "embedded-pst-search")]
+            LocalEvaluation::EmbeddedPstFm => PreparedEvaluation::EmbeddedPstFm(
+                pst::weights().map_err(LocalSessionConfigError::EmbeddedPstFormat)?,
+            ),
         };
-        let searcher = Searcher::AlphaBeta(alphabeta::Engine::with_network(
-            network,
+        let searcher = Searcher::AlphaBeta(alphabeta::Engine::with_evaluation(
+            evaluation,
             config.hash_default_mib,
             config.hash_max_mib,
         ));

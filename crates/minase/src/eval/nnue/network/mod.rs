@@ -15,11 +15,10 @@
 //! 構造記述の長さは1〜16,384バイトであり、再構築した記述との不一致、非0の詰め物、
 //! 途中切れ、末尾の余り、値域と鏡映共有の違反を拒否する。
 
-mod evaluator;
 mod layer_stack;
 mod leb128;
 mod simple;
-pub(crate) use evaluator::SearchEvaluator;
+pub(in crate::eval) use layer_stack::LayerStackAccumulator;
 pub use layer_stack::{LayerStackNetwork, LayerStackParameters};
 pub use simple::{SimpleNetwork, SimpleParameters};
 
@@ -312,7 +311,7 @@ impl Network {
             Self::Simple(_) => 0,
         }
     }
-    fn accumulator_stats(&self) -> &super::stats::SharedStats {
+    pub(in crate::eval) fn accumulator_stats(&self) -> &super::stats::SharedStats {
         match self {
             Self::LayerStack(net) => &net.accumulator_stats,
             Self::Simple(net) => &net.accumulator_stats,

@@ -55,6 +55,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Run feature-gated engine tests
         run: scripts/ci/run_feature_only_tests.sh
+      - name: Run embedded PST search tests
+        run: cargo test -p minase --lib --features embedded-pst-search
 
   rust-wasm:
     name: Rust wasm build checks
@@ -73,6 +75,8 @@ jobs:
         run: cargo check --target wasm32-unknown-unknown -p minase-core
       - name: Check minase library without native features
         run: cargo check --lib --target wasm32-unknown-unknown --no-default-features -p minase
+      - name: Check minase library with embedded PST search
+        run: cargo check --lib --target wasm32-unknown-unknown --no-default-features --features embedded-pst-search -p minase
 
   python:
     name: Python script and tool tests

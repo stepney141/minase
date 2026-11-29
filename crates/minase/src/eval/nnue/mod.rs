@@ -3,11 +3,11 @@
 mod file;
 pub mod input;
 pub mod network;
-mod stats;
+pub(super) mod stats;
 pub(crate) mod transformer;
 
 pub use file::{NetworkFile, NetworkFileError, decode_network_file, read_network_file};
-pub(crate) use network::SearchEvaluator;
+pub(super) use network::LayerStackAccumulator;
 #[cfg(feature = "test-util")]
 pub use network::test_util;
 pub use network::{

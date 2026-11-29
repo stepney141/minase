@@ -4,9 +4,10 @@ pub mod features;
 pub mod handcrafted;
 pub mod nnue;
 pub mod piece_values;
-// 比較用PSTの探索向け内部APIもソースとテストを保持する。
+// 比較用PSTと、フィーチャなしでも差分更新の内部APIを保持する。
 #[allow(dead_code)]
 pub mod pst;
+pub(crate) mod search;
 
 use minase_core::{PieceCode, Position};
 

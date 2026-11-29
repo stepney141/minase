@@ -1340,6 +1340,7 @@ impl UsiProtocol {
     /// 理由は`docs/adr/show-position-evaluation-and-tt-as-usi-commands.md`にある。
     /// MCTSの`eval`は現局の合法手を準備済みの推論器で評価する。
     /// 未準備は1行で拒否し、推論の失敗はフラッシュしてセッションを終了する。
+    /// PST＋FMではNNUEの内訳を表示できないため、`eval`をエラー1行で拒否する。
     fn handle_diagnostic(&mut self, command: &str, output: &mut dyn Write) -> io::Result<()> {
         #[cfg(feature = "native")]
         if command == "tt" && matches!(self.searcher, Some(Searcher::Mcts(_))) {
@@ -1357,6 +1358,15 @@ impl UsiProtocol {
         {
             let engine = self.engine.as_ref().ok_or(RuleSetNotSet)?;
             return Self::handle_mcts_evaluation(engine.game(), searcher, output);
+        }
+        #[cfg(feature = "embedded-pst-search")]
+        if command == "eval"
+            && self
+                .searcher
+                .as_ref()
+                .is_some_and(Searcher::uses_embedded_pst_fm)
+        {
+            return write_error(output, "eval requires NNUE; this session uses PST+FM");
         }
         let engine = self.engine()?;
         let lines = match command {

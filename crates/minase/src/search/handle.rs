@@ -166,10 +166,11 @@ pub fn search(
     if limits.is_infinite() {
         return Err(SearchError::InfiniteSynchronousSearch);
     }
-    validate_search_root(nnue, snapshot)?;
+    nnue.check_search_root(snapshot.position())
+        .map_err(SearchError::UnsupportedRoot)?;
     let stop = AtomicBool::new(false);
     Ok(run_search_team(
-        nnue,
+        nnue.into(),
         &snapshot.position,
         snapshot.rules(),
         snapshot.repetition(),
@@ -214,12 +215,8 @@ pub fn search_on_current_thread(
     on_progress: Option<&mut dyn FnMut(SearchProgress)>,
     on_poll: Option<&mut dyn FnMut(u32)>,
 ) -> Result<SearchCompletion, SearchError> {
-    if limits.is_infinite() && on_poll.is_none() {
-        return Err(SearchError::InfiniteSynchronousSearch);
-    }
-    validate_search_root(nnue, snapshot)?;
-    Ok(run_search_on_current_thread(
-        nnue,
+    run_search_on_current_thread(
+        nnue.into(),
         snapshot,
         limits,
         tt,
@@ -229,12 +226,6 @@ pub fn search_on_current_thread(
         on_progress,
         on_poll,
     )
-    .into_completion())
-}
-
-fn validate_search_root(nnue: &Network, snapshot: &SearchSnapshot) -> Result<(), SearchError> {
-    nnue.check_search_root(snapshot.position())
-        .map_err(SearchError::UnsupportedRoot)
 }
 
 /// 探索スレッドのパニックと、型を保持した探索の失敗。

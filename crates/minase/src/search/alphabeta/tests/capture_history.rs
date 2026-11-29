@@ -156,7 +156,7 @@ fn picked(searcher: &Searcher<'_>, board: &Position, tt: Option<Move>) -> Vec<(M
     std::iter::from_fn(|| {
         picker.next(
             board,
-            searcher.network,
+            searcher.evaluation,
             &searcher.generator,
             searcher_move_picker_context(searcher, 0),
             &std::cell::OnceCell::new(),
@@ -550,7 +550,7 @@ fn capture_history_excludes_capture_futility_pruned_capture() {
 
         // 子を静止探索に固定し、LMR係数と通常探索の置換表打ち切り条件を分離する。
         let depth = 1;
-        let static_eval = evaluate(searcher.network, &board);
+        let static_eval = evaluate(searcher.evaluation, &board);
         let lmr_depth =
             super::super::pruning::pruning_lmr_depth(depth, pruned_index, false, false, true);
         assert!(lmr_depth < super::super::pruning::CAPTURE_FUTILITY_LMR_DEPTH_LIMIT);
@@ -628,7 +628,7 @@ fn capture_history_excludes_capture_futility_pruned_capture() {
 fn stopped_search(histories: &mut crate::search::HistoryTables, threads: NonZeroUsize) {
     let snapshot = snapshot_for(&Position::initial());
     let outcome = run_search_team(
-        test_network(),
+        test_network().into(),
         &snapshot.position,
         snapshot.rules(),
         snapshot.repetition(),

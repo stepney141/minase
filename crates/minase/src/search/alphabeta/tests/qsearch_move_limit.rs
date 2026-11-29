@@ -80,10 +80,10 @@ fn captures_over_limit(limit: usize) -> (Position, Vec<Move>) {
 }
 
 #[cfg(feature = "tuning")]
-fn capture_leaf_score(board: &Position, nnue: &Network, mv: Move) -> i32 {
+fn capture_leaf_score(board: &Position, weights: SearchWeights<'_>, mv: Move) -> i32 {
     let mut child = board.clone();
     child.make_move_unchecked(mv, engine_rules());
-    -evaluate(nnue, &child)
+    -evaluate(weights, &child)
 }
 
 // 手数制限を使うテストは上限を明示し、既定値や他の並列テストに依存させない。
@@ -156,7 +156,7 @@ fn qsearch_limit_counts_tt_capture_once_and_prunes_at_limit() {
         ordered.pop();
         ordered.insert(0, tt_capture);
         let searched = &ordered[..2];
-        let mut expected = evaluate(searcher.network, &board);
+        let mut expected = evaluate(searcher.evaluation, &board);
         let mut best_move = None;
         for &mv in searched {
             assert!(!see_prunes(
@@ -167,7 +167,7 @@ fn qsearch_limit_counts_tt_capture_once_and_prunes_at_limit() {
             ));
             let mut child = board.clone();
             child.make_move_unchecked(mv, engine_rules());
-            let score = -evaluate(searcher.network, &child);
+            let score = -evaluate(searcher.evaluation, &child);
             if score > expected {
                 expected = score;
                 best_move = Some(mv);
@@ -271,13 +271,13 @@ fixed_capture_limit_test!(qsearch_limit_reads_double_lion_capture_after_limit, 1
             .map(|&mv| {
                 let mut child = board.clone();
                 child.make_move_unchecked(mv, engine_rules());
-                -evaluate(searcher.network, &child)
+                -evaluate(searcher.evaluation, &child)
             })
             .max()
             .unwrap();
         // 二重捕獲がαを上げた後も、もう一方をdelta pruningで切らない。
-        let stand_pat = evaluate(searcher.network, &board);
-        let first_score = capture_leaf_score(&board, searcher.network, first_capture());
+        let stand_pat = evaluate(searcher.evaluation, &board);
+        let first_score = capture_leaf_score(&board, searcher.evaluation, first_capture());
         assert!(expected > stand_pat.max(first_score));
         for &mv in &doubles {
             assert!(!see_prunes(
@@ -365,7 +365,7 @@ fn check_lion_recapture(igui: bool, quiescence_parent: bool) {
         set_test_path_ply(searcher, ply);
         let qsearch_child_beta = quiescence_parent.then(|| {
             -corrected_static_eval(
-                evaluate(searcher.network, &board),
+                evaluate(searcher.evaluation, &board),
                 position_correction(searcher, board.side_to_move(), ply),
             )
         });
@@ -407,7 +407,7 @@ fn check_lion_recapture(igui: bool, quiescence_parent: bool) {
         );
         let mut after = child.clone();
         after.make_move_unchecked(recapture, engine_rules());
-        let unblended = -evaluate(searcher.network, &after);
+        let unblended = -evaluate(searcher.evaluation, &after);
         let expected =
             qsearch_child_beta.map_or(unblended, |beta| qsearch_post_search_score(unblended, beta));
         assert_eq!(hit.value.unwrap().score, expected);
@@ -498,8 +498,8 @@ fn qsearch_limit_counts_see_pruned_candidate() {
             captures[1],
             searcher.qsearch_see_floor,
         ));
-        let expected = capture_leaf_score(&board, searcher.network, captures[1])
-            .max(evaluate(searcher.network, &board));
+        let expected = capture_leaf_score(&board, searcher.evaluation, captures[1])
+            .max(evaluate(searcher.evaluation, &board));
         assert_eq!(
             searcher.quiesce(&mut board.clone(), -INFINITY, INFINITY, ply),
             Some(expected)
@@ -517,7 +517,10 @@ fn qsearch_limit_counts_see_pruned_candidate() {
             .best_move
             .unwrap();
         assert!(captures[1..].contains(&best));
-        assert_eq!(capture_leaf_score(&board, searcher.network, best), expected);
+        assert_eq!(
+            capture_leaf_score(&board, searcher.evaluation, best),
+            expected
+        );
     });
 }
 
@@ -576,7 +579,7 @@ fn qsearch_limit_counts_delta_pruned_candidate_and_uses_its_estimate() {
             captures[1],
             searcher.qsearch_see_floor,
         ));
-        let searched_best = capture_leaf_score(&board, searcher.network, captures[1]);
+        let searched_best = capture_leaf_score(&board, searcher.evaluation, captures[1]);
         let pruned_estimate = stand_pat
             + searcher.delta_margin
             + crate::eval::piece_values::piece_value(board.piece_at(captures[0].to).unwrap());
@@ -643,7 +646,7 @@ fn qsearch_limit_null_move_clears_previous_destination() {
     after_null.make_null_move();
     with_root_searcher(&board, &[], |searcher| {
         zero_position_correction(searcher, &after_null);
-        let expected = -evaluate(searcher.network, &after_null);
+        let expected = -evaluate(searcher.evaluation, &after_null);
         searcher.previous_move_to[1] = Some(sq(5, 3));
         assert_eq!(
             searcher.search_null_move(&mut board.clone(), 0, expected, 0),

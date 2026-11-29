@@ -3,7 +3,7 @@
 use std::sync::atomic::Ordering as AtomicOrdering;
 use std::time::Duration;
 
-use crate::eval::nnue::Network;
+use crate::eval::search::SearchWeights;
 use crate::search::events::{SearchProgress, SearchResult, StopReason};
 use crate::search::{PvLine, SearchRepetition, TranspositionTable};
 use minase_core::mv::Move;
@@ -145,7 +145,7 @@ pub(super) fn auxiliary_depths(worker_index: usize, depth_limit: u32) -> impl It
 /// N＝1の場合だけ`adopt_partial`で根の順序と途中結果の採用を有効にする。
 #[allow(clippy::too_many_arguments)]
 pub(super) fn run_main_worker(
-    nnue: &Network,
+    weights: SearchWeights<'_>,
     position: &Position,
     rules: MoveRules,
     repetition: SearchRepetition,
@@ -170,7 +170,7 @@ pub(super) fn run_main_worker(
     adopt_partial: bool,
 ) -> WorkerOutcome {
     run_main_worker_with_iteration_hook(
-        nnue,
+        weights,
         position,
         rules,
         repetition,
@@ -210,7 +210,7 @@ pub(super) fn run_main_worker(
 /// 設計判断の理由は`docs/adr/search-alphabeta-multipv-by-repeating-the-root-search-and-keep-only-complete-iterations.md`にある。
 #[allow(clippy::too_many_arguments)]
 pub(super) fn run_main_worker_with_iteration_hook(
-    nnue: &Network,
+    weights: SearchWeights<'_>,
     position: &Position,
     rules: MoveRules,
     repetition: SearchRepetition,
@@ -238,7 +238,7 @@ pub(super) fn run_main_worker_with_iteration_hook(
 ) -> WorkerOutcome {
     let mut poll = on_poll.map(|callback| move |ply| callback(ply));
     let mut searcher = new_searcher(
-        nnue,
+        weights,
         position,
         rules,
         repetition,
@@ -489,7 +489,7 @@ pub(super) fn main_worker_outcome(
 /// 深さ上限を完了すると自分の処理を終え、他ワーカーへ深さ完了の停止を通知しない。
 #[allow(clippy::too_many_arguments)]
 pub(super) fn run_auxiliary_worker(
-    nnue: &Network,
+    weights: SearchWeights<'_>,
     position: &Position,
     rules: MoveRules,
     repetition: SearchRepetition,
@@ -509,7 +509,7 @@ pub(super) fn run_auxiliary_worker(
     pawn_history: &PawnHistory,
 ) -> WorkerOutcome {
     let mut searcher = new_searcher(
-        nnue,
+        weights,
         position,
         rules,
         repetition,

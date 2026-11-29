@@ -40,7 +40,7 @@ fn with_history_worker_searcher(
     let mut capture_history = empty_capture_history();
     let repetition_history = RepetitionHistory::new(&[]);
     let mut searcher = new_searcher(
-        test_network(),
+        test_network().into(),
         board,
         MoveRules::standard(),
         SearchRepetition::R1 {
@@ -395,7 +395,7 @@ fn correction_negamax_update_conditions() {
         let correction_values = new_correction_values();
         let repetition_history = RepetitionHistory::new(&[]);
         let mut searcher = new_searcher(
-            nnue,
+            nnue.into(),
             &board,
             rules,
             SearchRepetition::R1 {
@@ -497,7 +497,7 @@ fn correction_negamax_score_boundaries_tt_cutoffs_and_interruption() {
         let correction_values = new_correction_values();
         let repetition_history = RepetitionHistory::new(&[]);
         let mut searcher = new_searcher(
-            nnue,
+            nnue.into(),
             &board,
             rules,
             SearchRepetition::R1 {
@@ -560,7 +560,7 @@ fn correction_negamax_score_boundaries_tt_cutoffs_and_interruption() {
         let correction_values = new_correction_values();
         let repetition_history = RepetitionHistory::new(&[]);
         let mut searcher = new_searcher(
-            nnue,
+            nnue.into(),
             &board,
             MoveRules::standard(),
             SearchRepetition::R1 {
@@ -637,7 +637,7 @@ fn correction_root_updates_only_after_completed_search() {
         let correction_values = new_correction_values();
         let repetition_history = RepetitionHistory::new(&[]);
         let mut searcher = new_searcher(
-            nnue,
+            nnue.into(),
             &board,
             rules,
             SearchRepetition::R1 {
@@ -710,7 +710,7 @@ pub(super) fn correction_changes_futility_estimate() {
         let correction_values = new_correction_values();
         let repetition_history = RepetitionHistory::new(&history);
         let mut searcher = new_searcher(
-            nnue,
+            nnue.into(),
             &board,
             MoveRules::standard(),
             SearchRepetition::R1 {
@@ -778,7 +778,7 @@ fn correction_search_move_and_null_move_propagate_position_keys() {
         let correction_values = new_correction_values();
         let repetition_history = RepetitionHistory::new(&[]);
         let mut searcher = new_searcher(
-            nnue,
+            nnue.into(),
             &board,
             rules,
             SearchRepetition::R1 {
@@ -840,7 +840,7 @@ fn correction_search_move_and_null_move_propagate_position_keys() {
     let correction_values = new_correction_values();
     let repetition_history = RepetitionHistory::new(&[]);
     let mut searcher = new_searcher(
-        nnue,
+        nnue.into(),
         &board,
         rules,
         SearchRepetition::R1 {
@@ -880,7 +880,7 @@ fn correction_histories_survive_the_next_search_team_start() {
     let table = small_tt();
     let mut histories = crate::search::HistoryTables::new(threads);
     let first = run_search_team(
-        test_network(),
+        test_network().into(),
         &snapshot.position,
         snapshot.rules(),
         snapshot.repetition(),
@@ -917,7 +917,7 @@ fn correction_histories_survive_the_next_search_team_start() {
         .find(|&(_, value)| value != 5)
         .expect("the first search must update continuation correction history");
     let second = run_search_team(
-        test_network(),
+        test_network().into(),
         &snapshot.position,
         snapshot.rules(),
         snapshot.repetition(),

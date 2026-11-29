@@ -8,7 +8,7 @@ fn events(snapshot: SearchSnapshot, limits: SearchLimits) -> Vec<SearchEvent> {
             settings: Settings::Native {
                 eval_file: String::new(),
             },
-            network: None,
+            evaluation: None,
             transposition_table: Some(small_tt()),
             histories: crate::search::HistoryTables::new(worker_count(1)),
             threads: worker_count(1),

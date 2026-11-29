@@ -227,7 +227,7 @@ pub(super) fn late_move_pruning_applies_at_depth_four_and_follow_pv_nodes() {
             searcher.seek_mate = true;
             searcher.null_move_ply = Some(0);
             searcher.follow_pv[0] = follow_pv;
-            let alpha = evaluate(searcher.network, &board) + 1;
+            let alpha = evaluate(searcher.evaluation, &board) + 1;
             assert!(alpha > DRAW_SCORE);
             assert_eq!(
                 searcher.negamax(&mut board.clone(), depth, alpha, alpha + width, 0, false),
@@ -302,7 +302,7 @@ pub(super) fn late_move_pruning_does_not_apply_while_royal_is_attacked() {
     with_root_searcher(&board, &history, |searcher| {
         searcher.seek_mate = true;
         searcher.null_move_ply = Some(0);
-        let alpha = evaluate(searcher.network, &board) + 1;
+        let alpha = evaluate(searcher.evaluation, &board) + 1;
         assert!(alpha > DRAW_SCORE);
         assert_eq!(
             searcher.negamax(&mut board.clone(), depth, alpha, alpha + 1, 0, false),
@@ -371,7 +371,7 @@ pub(super) fn check_late_move_protected_moves(limit: u64) {
             searcher.tt.store(
                 search_key(&board),
                 0,
-                evaluate(searcher.network, &board),
+                evaluate(searcher.evaluation, &board),
                 None,
                 Bound::Upper,
                 Some(tt_move),
@@ -393,7 +393,7 @@ pub(super) fn check_late_move_protected_moves(limit: u64) {
             let mut ordered = Vec::new();
             while let Some((mv, capture)) = picker.next(
                 &board,
-                searcher.network,
+                searcher.evaluation,
                 &searcher.generator,
                 searcher_move_picker_context(searcher, 0),
                 &std::cell::OnceCell::new(),
@@ -419,7 +419,7 @@ pub(super) fn check_late_move_protected_moves(limit: u64) {
             } else {
                 capture
             }));
-            let alpha = evaluate(searcher.network, &board) - 1;
+            let alpha = evaluate(searcher.evaluation, &board) - 1;
             assert!(alpha > DRAW_SCORE);
             assert_eq!(
                 searcher.negamax(&mut board.clone(), 1, alpha, alpha + 1, 0, false),
@@ -523,7 +523,7 @@ pub(super) fn late_move_pruning_searches_exactly_the_first_counted_quiets_up_to_
         let mut picker = MovePicker::new(None, [None; KILLER_COUNT]);
         while let Some((mv, capture)) = picker.next(
             &board,
-            searcher.network,
+            searcher.evaluation,
             &searcher.generator,
             searcher_move_picker_context(searcher, 0),
             &std::cell::OnceCell::new(),
@@ -545,7 +545,7 @@ pub(super) fn late_move_pruning_searches_exactly_the_first_counted_quiets_up_to_
         let history = repeated_root_children(&board, &other_moves);
         with_root_searcher(&board, &history, |searcher| {
             zero_position_correction(searcher, &board);
-            let alpha = evaluate(searcher.network, &board) + margin - 1;
+            let alpha = evaluate(searcher.evaluation, &board) + margin - 1;
             searcher.seek_mate = true;
             searcher.tt.store(
                 search_key(&board),
@@ -561,7 +561,7 @@ pub(super) fn late_move_pruning_searches_exactly_the_first_counted_quiets_up_to_
             child.make_move_unchecked(target, engine_rules());
             store_position_correction(searcher, &child, 0);
             searcher.continuation_correction.values_mut().fill(0);
-            let target_score = -evaluate(searcher.network, &child);
+            let target_score = -evaluate(searcher.evaluation, &child);
             assert!(target_score > DRAW_SCORE && alpha > DRAW_SCORE);
             let searched_score = if target_score <= alpha {
                 -qsearch_entry_cutoff_score(-target_score, -alpha)

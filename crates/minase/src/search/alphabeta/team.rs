@@ -10,7 +10,8 @@ use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering as AtomicOrder
 use std::thread;
 use std::time::Duration;
 
-use crate::eval::nnue::Network;
+use crate::eval::search::SearchWeights;
+use crate::search::error::SearchError;
 use crate::search::events::{PvLine, SearchCompletion, SearchProgress, SearchResult, StopReason};
 use crate::search::limits::SearchLimits;
 use crate::search::{
@@ -240,7 +241,7 @@ enum WorkerExecution<'progress, 'poll> {
 /// scopeを抜けた後に外部停止を再確認せず、自然完了後の停止要求で記録済みの理由を上書きしない。
 #[allow(clippy::too_many_arguments)]
 pub(in crate::search) fn run_search_team(
-    nnue: &Network,
+    weights: SearchWeights<'_>,
     position: &Position,
     rules: MoveRules,
     repetition: SearchRepetition,
@@ -259,7 +260,7 @@ pub(in crate::search) fn run_search_team(
     ponder: bool,
 ) -> SearchOutcome {
     run_search_with_workers(
-        nnue,
+        weights,
         position,
         rules,
         repetition,
@@ -283,7 +284,7 @@ pub(in crate::search) fn run_search_team(
 
 #[allow(clippy::too_many_arguments)]
 pub(in crate::search) fn run_search_on_current_thread(
-    nnue: &Network,
+    weights: SearchWeights<'_>,
     snapshot: &SearchSnapshot,
     limits: &SearchLimits,
     tt: &TranspositionTable,
@@ -292,9 +293,15 @@ pub(in crate::search) fn run_search_on_current_thread(
     control: &CurrentThreadSearchControl,
     on_progress: Option<&mut dyn FnMut(SearchProgress)>,
     on_poll: Option<&mut dyn FnMut(u32)>,
-) -> SearchOutcome {
-    run_search_with_workers(
-        nnue,
+) -> Result<SearchCompletion, SearchError> {
+    if limits.is_infinite() && on_poll.is_none() {
+        return Err(SearchError::InfiniteSynchronousSearch);
+    }
+    weights
+        .check_search_root(snapshot.position())
+        .map_err(SearchError::UnsupportedRoot)?;
+    Ok(run_search_with_workers(
+        weights,
         snapshot.position(),
         snapshot.rules(),
         snapshot.repetition(),
@@ -314,11 +321,12 @@ pub(in crate::search) fn run_search_on_current_thread(
         &control.hit_ns,
         control.ponder,
     )
+    .into_completion())
 }
 
 #[allow(clippy::too_many_arguments)]
 fn run_search_with_workers(
-    nnue: &Network,
+    weights: SearchWeights<'_>,
     position: &Position,
     rules: MoveRules,
     repetition: SearchRepetition,
@@ -399,7 +407,7 @@ fn run_search_with_workers(
                     on_progress: Option<&mut dyn FnMut(SearchProgress)>,
                     on_poll: Option<&mut dyn FnMut(u32)>| {
         run_main_worker(
-            nnue,
+            weights,
             position,
             rules,
             repetition,
@@ -454,7 +462,7 @@ fn run_search_with_workers(
                         )
                     } else {
                         run_auxiliary_worker(
-                            nnue,
+                            weights,
                             position,
                             rules,
                             repetition,
