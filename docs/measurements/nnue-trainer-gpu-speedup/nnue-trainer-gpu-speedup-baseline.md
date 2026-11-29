@@ -2,7 +2,7 @@
 
 ## 目的
 
-[NNUE学習器のGPU高速化の設計書](../../plans/nnue-trainer-gpu-speedup.md)のフェーズ1として、変更前の版について、`nnue bench-step --profile`の1更新の時間、標準レシピの引数で長さを縮めた学習の速さ、および検証1回の時間とその内訳を作業機で測る。
+[NNUE学習器のGPU高速化の設計書](../../plans/archived/nnue-trainer-gpu-speedup.md)のフェーズ1として、変更前の版について、`nnue bench-step --profile`の1更新の時間、標準レシピの引数で長さを縮めた学習の速さ、および検証1回の時間とその内訳を作業機で測る。
 この値から、フェーズ2（学習と検証のバッチを組む処理をGPUの更新と並行させる）とフェーズ3（構造Simpleの第1層で、更新しても値の変わらない行のAdamWと、書かなかった行の勾配の消去を省く）で縮む時間を見積もる。
 LayerStackとSimpleは、NNUEのネットの2つの構造である。
 

@@ -2,7 +2,7 @@
 
 ## 目的
 
-[NNUE学習器のGPU高速化の設計書](../../plans/nnue-trainer-gpu-speedup.md)のフェーズ2（学習と検証のバッチを常駐のワーカーで並列に組む）とフェーズ3（Simpleの第1層の印のない行のAdamWと、書かなかった行の勾配の消去を省く）を入れた版を変更前の版と比べ、作業機のLayerStackの16スレッドの学習が毎秒130万局面以上になるか、検証1回とSimpleのGPUの1更新が[基準の測定](nnue-trainer-gpu-speedup-baseline.md)で見積もった短縮量の8割以上を実現するかを判定する。
+[NNUE学習器のGPU高速化の設計書](../../plans/archived/nnue-trainer-gpu-speedup.md)のフェーズ2（学習と検証のバッチを常駐のワーカーで並列に組む）とフェーズ3（Simpleの第1層の印のない行のAdamWと、書かなかった行の勾配の消去を省く）を入れた版を変更前の版と比べ、作業機のLayerStackの16スレッドの学習が毎秒130万局面以上になるか、検証1回とSimpleのGPUの1更新が[基準の測定](nnue-trainer-gpu-speedup-baseline.md)で見積もった短縮量の8割以上を実現するかを判定する。
 あわせて、教師1本の学習のメモリの最大を測る。
 
 ## コマンドライン

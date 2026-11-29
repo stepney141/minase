@@ -12,7 +12,7 @@
 調査報告は、この時間の大半を起動と同期の構造の費用とみていた（[GPU計算ボトルネック調査報告](../audits/gpu-computation-bottlenecks-2026-11-28.md)）。
 しかし、区分ごとに起動していたカーネルを、バッチに現れた行だけに起動する形に改めた変種では、1更新が約0.5ミリ秒しか縮まず、版ごとの測定の揺れを超えなかった。
 別の構造であるA型のLayerStackでは、第1層の勾配を集めるカーネル`ls_sparse_partials`が、すでに特徴の勾配を単精度で足していた。
-決定は[NNUE学習器のGPU高速化の設計書](../plans/nnue-trainer-gpu-speedup.md)のフェーズ4で下した。
+決定は[NNUE学習器のGPU高速化の設計書](../plans/archived/nnue-trainer-gpu-speedup.md)のフェーズ4で下した。
 
 ## 決定
 

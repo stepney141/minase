@@ -11,7 +11,7 @@
 この2つで、GPUの1更新の47ミリ秒の約4割を占めていた（[GPU計算ボトルネック調査報告](../audits/gpu-computation-bottlenecks-2026-11-28.md)）。
 AdamWの式は[PyTorchのAdamWに合わせるADR](use-pytorch-adamw-with-bias-correction.md)が定め、当バッチに現れない行もモーメントを減衰させて更新する。
 ただし、第1層の重み減衰が0（[重み減衰のADR](apply-no-weight-decay-to-the-nnue.md)の既定値）のとき、勾配も2つのモーメントも0で、重みがAdamWの更新の後に掛ける切り詰めの範囲の内側にある行は、更新しても重みもモーメントも変わらない。
-決定は[NNUE学習器のGPU高速化の設計書](../plans/nnue-trainer-gpu-speedup.md)のフェーズ3で下した。
+決定は[NNUE学習器のGPU高速化の設計書](../plans/archived/nnue-trainer-gpu-speedup.md)のフェーズ3で下した。
 
 ## 決定
 

@@ -6,7 +6,7 @@ minaseの評価関数NNUE（差分更新可能なニューラルネットワー�
 学習器は、CPUのスレッドで教師データ（局面と目標の評価値）から16,384局面ずつのバッチを組み、GPUで1バッチごとに重みを1回更新する（以下、1更新）。
 ネットの構造は2つあり、盤上の駒（王将を含む）と先獅子（直前に獅子が取られたときの取り返しの制限）を特徴とする入力特徴集合A型を使う**LayerStack**と、王将を除く駒と先獅子の特徴を自陣の王駒（王将がなければ太子）の位置で72組に分ける入力特徴集合HalfKP_vmを使う**Simple**である。HalfKP_vmの第1層は、72組の合計964,224行と、組によらない共有の13,392行（以下、仮想の行）からなる重みの表で、1局面の先手と後手の視点からそれぞれ平均約53行を引く。
 本設計書は、足し算の順序や精度を変えると決めた変更を除いて学習の結果を変えずに、両方の学習を速くする。
-[GPU計算ボトルネック調査報告](../audits/gpu-computation-bottlenecks-2026-11-28.md)によると、LayerStackでは、バッチを組む処理とGPUの更新がほぼ交互にしか進まないので、1更新の時間が両者の和に近くなる。また、学習の途中で損失を測る検証はバッチを1つのスレッドで1つずつ組み、[学習の手引き](../guides/nnue-training.md)の標準レシピ（本番の学習の引数）の学習1回の実時間の約27%を占める。
+[GPU計算ボトルネック調査報告](../../audits/gpu-computation-bottlenecks-2026-11-28.md)によると、LayerStackでは、バッチを組む処理とGPUの更新がほぼ交互にしか進まないので、1更新の時間が両者の和に近くなる。また、学習の途中で損失を測る検証はバッチを1つのスレッドで1つずつ組み、[学習の手引き](../../guides/nnue-training.md)の標準レシピ（本番の学習の引数）の学習1回の実時間の約27%を占める。
 Simpleでは、GPUの計算が1更新（作業機、すなわち開発者の手元のRTX 3060 Tiの計算機で46.8ミリ秒）の時間を決め、その大半を、重みを更新する最適化器AdamWの処理（16.9ミリ秒）と、第1層の行ごとに勾配を足し合わせる処理（12.6ミリ秒）が占める。
 そこで、第1に学習と検証のバッチを組む処理をGPUの更新と並行させ、第2にSimpleで、勾配も最適化器の状態も0で更新しても値の変わらない行のAdamWの更新を省き、前の更新で勾配を書かなかった行の勾配の消去も省き、第3に勾配を足し合わせるGPUのプログラム（カーネル）の作りを見直して、LayerStackの最適化器と出力側の層の勾配のカーネルも同じ観点で見直す。
 順序と計算を変えない変更は、変更前と重みと最適化器の状態がビット単位で一致することで確かめ、足し算の順序や精度を変える変更は、CPUの参照実装との許容誤差と、シードだけを変えた学習を対照にした検証の損失で確かめる。
@@ -14,11 +14,11 @@ Simpleでは、GPUの計算が1更新（作業機、すなわち開発者の手�
 
 ## 状態
 
-進行中。
-本設計書は2026年11月28日に起案され、同日に着手した。
-フェーズ1からフェーズ4を終えた。[基準の測定](../measurements/nnue-trainer-gpu-speedup/nnue-trainer-gpu-speedup-baseline.md)、[速度の測定](../measurements/nnue-trainer-gpu-speedup/nnue-trainer-gpu-speedup-speed.md)、2つの一致の確認（[並列の供給](../measurements/nnue-trainer-gpu-speedup/nnue-trainer-gpu-speedup-supply-equality.md)、[行の省略](../measurements/nnue-trainer-gpu-speedup/nnue-trainer-gpu-speedup-row-skip-equality.md)）、および[カーネルの変種の採否](../measurements/nnue-trainer-gpu-speedup/nnue-trainer-gpu-speedup-kernel-variants.md)がある。
-フェーズ4では、`simple_virtual_reduce`が書いた行だけを読む変種、`ls_adamw`の単精度化、および`simple_sparse_reduce`の範囲の中の単精度の和を採り、`simple_sparse_reduce`を現れた行ごとに起動する変種と2つの構造の`head_partials`の変種を採らなかった。
-次の一手は、フェーズ5で、全変更を入れた版の標準レシピの学習の速さを作業機と借りたRTX 5080級の機械で測り、手引きの`--threads`の選び方を改めることである。
+本書は完了時点で凍結した記録であり、以後の変更を反映しない。現行の仕様はコードのdocコメントに、設計判断は[docs/adr/](../../adr/README.md)にある。
+完了（一部不採用）。本設計書は2026年11月28日に起案・着手し、2026年11月29日に完了した。
+学習と検証のバッチの並列の供給、SimpleのAdamWと勾配の消去の省略、`simple_virtual_reduce`が書いた行だけを読む変更、`ls_adamw`の単精度化、および`simple_sparse_reduce`の範囲の中の単精度の和を採り、`simple_sparse_reduce`を現れた行ごとに起動する変種と2つの構造の`head_partials`の変種は速さの差が版の揺れを超えなかったので採らなかった。
+作業機のLayerStackの16スレッドの学習は毎秒約99万局面から約136万局面に、検証1回は約17.3秒から約2.7秒に、SimpleのGPUの1更新は約48ミリ秒から26〜30ミリ秒になった（[全変更の測定](../../measurements/nnue-trainer-gpu-speedup/nnue-trainer-gpu-speedup-final.md)）。
+根拠は、[基準の測定](../../measurements/nnue-trainer-gpu-speedup/nnue-trainer-gpu-speedup-baseline.md)、[速度の測定](../../measurements/nnue-trainer-gpu-speedup/nnue-trainer-gpu-speedup-speed.md)、2つの一致の確認（[並列の供給](../../measurements/nnue-trainer-gpu-speedup/nnue-trainer-gpu-speedup-supply-equality.md)、[行の省略](../../measurements/nnue-trainer-gpu-speedup/nnue-trainer-gpu-speedup-row-skip-equality.md)）、および[カーネルの変種の採否](../../measurements/nnue-trainer-gpu-speedup/nnue-trainer-gpu-speedup-kernel-variants.md)にある。
 
 ## 目的
 
@@ -37,14 +37,14 @@ NNUEの世代反復（教師データの生成と学習を世代ごとに繰り�
 - 速度の測定と照合：`src/nnue/layerstack/bench.rs`、`src/nnue/simple/bench.rs`、`src/nnue/simple/commands.rs`、`src/nnue/layerstack/commands.rs`
 
 PST（駒の位置の評価表）とFM（駒の組の相互作用の補正）の学習も使う共通のAdamWの係数（`src/nn/adam.rs`）は変えない。
-NNUEのモデル構造（層の数、隠れ層の幅、および[構造のADR](../adr/compose-p-as-a-tatara-layerstack-with-a-psqt-and-halfkp-vm-as-a-simple-network.md)が定める入力特徴集合）、量子化、書き出す形式、教師データの並べ替えの方式、および`crates/minase`の推論は変えない。
+NNUEのモデル構造（層の数、隠れ層の幅、および[構造のADR](../../adr/compose-p-as-a-tatara-layerstack-with-a-psqt-and-halfkp-vm-as-a-simple-network.md)が定める入力特徴集合）、量子化、書き出す形式、教師データの並べ替えの方式、および`crates/minase`の推論は変えない。
 
 ## 依存関係
 
-- 教師データの並べ替えとエポックの端数の扱いは、[エポックごとの全体の並べ替えのADR](../adr/shuffle-the-whole-training-set-per-epoch-with-rao-sandelius-buckets.md)と[学習ではエポックの端数のバッチを捨てるADR](../adr/drop-the-tail-batch-of-each-nnue-training-epoch.md)に従い、本計画は順序を変えない。検証は端数のバッチも評価する現在の扱いを保つ。
-- AdamWの式は[PyTorchのAdamWに合わせるADR](../adr/use-pytorch-adamw-with-bias-correction.md)、重み減衰の既定値0は[重み減衰のADR](../adr/apply-no-weight-decay-to-the-nnue.md)、第1層の逆伝播は[逆索引のADR](../adr/backpropagate-the-first-layer-through-a-reverse-index.md)に従う。
-- `unsafe`は[学習器のGPUのコードだけに許すADR](../adr/allow-unsafe-only-in-the-trainer-gpu-code.md)の範囲にとどめる。
-- 教訓は、[同じ機械の他の処理を止め、GPUが律速になるスレッド数でも比べる教訓](../lessons/compare-trainer-speed-with-co-resident-load-stopped-and-gpu-bound-threads.md)、[同じ書き方の別の構造のカーネルも測る教訓](../lessons/apply-a-kernel-speed-fix-to-sibling-structures.md)、[内側のループで倍精度を使わない教訓](../lessons/no-f64-in-gpu-kernel-inner-loops.md)、[縮約の順序をGPU側で定義する教訓](../lessons/define-reduction-order-on-the-gpu.md)、[CPUの参照の精度をGPUに合わせる教訓](../lessons/match-cpu-reference-precision-to-the-gpu-before-comparing-adamw-updates.md)、[大きな構造の前に教師1本でメモリと時間を測る教訓](../lessons/measure-memory-and-update-time-with-one-teacher-file-before-a-large-network-run.md)、および[分布の規則には同じネットの対照を置く教訓](../lessons/use-a-same-net-control-for-distribution-rules.md)を反映する。
+- 教師データの並べ替えとエポックの端数の扱いは、[エポックごとの全体の並べ替えのADR](../../adr/shuffle-the-whole-training-set-per-epoch-with-rao-sandelius-buckets.md)と[学習ではエポックの端数のバッチを捨てるADR](../../adr/drop-the-tail-batch-of-each-nnue-training-epoch.md)に従い、本計画は順序を変えない。検証は端数のバッチも評価する現在の扱いを保つ。
+- AdamWの式は[PyTorchのAdamWに合わせるADR](../../adr/use-pytorch-adamw-with-bias-correction.md)、重み減衰の既定値0は[重み減衰のADR](../../adr/apply-no-weight-decay-to-the-nnue.md)、第1層の逆伝播は[逆索引のADR](../../adr/backpropagate-the-first-layer-through-a-reverse-index.md)に従う。
+- `unsafe`は[学習器のGPUのコードだけに許すADR](../../adr/allow-unsafe-only-in-the-trainer-gpu-code.md)の範囲にとどめる。
+- 教訓は、[同じ機械の他の処理を止め、GPUが律速になるスレッド数でも比べる教訓](../../lessons/compare-trainer-speed-with-co-resident-load-stopped-and-gpu-bound-threads.md)、[同じ書き方の別の構造のカーネルも測る教訓](../../lessons/apply-a-kernel-speed-fix-to-sibling-structures.md)、[内側のループで倍精度を使わない教訓](../../lessons/no-f64-in-gpu-kernel-inner-loops.md)、[縮約の順序をGPU側で定義する教訓](../../lessons/define-reduction-order-on-the-gpu.md)、[CPUの参照の精度をGPUに合わせる教訓](../../lessons/match-cpu-reference-precision-to-the-gpu-before-comparing-adamw-updates.md)、[大きな構造の前に教師1本でメモリと時間を測る教訓](../../lessons/measure-memory-and-update-time-with-one-teacher-file-before-a-large-network-run.md)、および[分布の規則には同じネットの対照を置く教訓](../../lessons/use-a-same-net-control-for-distribution-rules.md)を反映する。
 
 ## 設計判断
 
@@ -107,7 +107,7 @@ GPUの順伝播は1バッチ約4.8ミリ秒（`bench-step`の値）であり、C
 第1層（学習器では`ft`群と呼ぶ）の重み減衰が0のとき、ある行の勾配も2つのモーメントも0で、重みがパラメータごとの切り詰めの範囲`[-limit, limit]`の内側にあれば、AdamWで更新しても重みもモーメントも変わらない。
 したがって、そのような行の更新を省いても計算は変わらない。
 重み減衰は`--weight-decay-ft`で0より大きくできるので、0より大きい設定では省略を行わず、現在と同じく全行を更新する。
-当バッチに現れない行をすべて省く遅延型のAdamは、モーメントの減衰を飛ばして計算を変えるので[AdamWのADR](../adr/use-pytorch-adamw-with-bias-correction.md)に反し、採らない。
+当バッチに現れない行をすべて省く遅延型のAdamは、モーメントの減衰を飛ばして計算を変えるので[AdamWのADR](../../adr/use-pytorch-adamw-with-bias-correction.md)に反し、採らない。
 
 実装では、第1層の行ごとに「更新を要する」という印をGPUに持つ。
 新しい学習の開始時は、重みが範囲の外にある行だけに印を付ける。
@@ -146,14 +146,14 @@ CPU側は、共通の`nn::AdamCoefficients`を変えずに、`layerstack/optimiz
 `ls_head_partials`と`simple_head_partials`は、共有メモリでの転置などで読み出しの効率を上げる余地を測る。
 `ls_sparse_reduce`（0.17ミリ秒）は変えない。
 
-加算の順序や精度を変えるカーネルは、[縮約の順序の教訓](../lessons/define-reduction-order-on-the-gpu.md)に従ってGPUの順序を定義とし、CPUの参照実装をそれに合わせて改め、既存の許容誤差`|GPU − CPU| ≤ 1e-6 + 1e-5 × |CPU|`を緩めずに一致させる。
+加算の順序や精度を変えるカーネルは、[縮約の順序の教訓](../../lessons/define-reduction-order-on-the-gpu.md)に従ってGPUの順序を定義とし、CPUの参照実装をそれに合わせて改め、既存の許容誤差`|GPU − CPU| ≤ 1e-6 + 1e-5 × |CPU|`を緩めずに一致させる。
 
 ### 足し算の順序や精度を変えた変更の判定
 
 足し算の順序や精度を変えると、1更新ごとの差は許容誤差の内側でも、学習の経過はやがて分かれる。
-[LayerStackの逆伝播の修正の測定](../measurements/adhoc/layerstack-backward-coalesce.md)は、単精度と倍精度の区分内の和を比べたとき、1本ずつ学んだネットを対局で比べても、精度の効果と加算順の違いによる経過の分岐とを区別できないとして、対局を行わなかった。
-minaseの標準の段階ゲート（[棋力測定の手引き](../guides/sprt.md)）は、候補が10 Elo強いかを判定する検定であり、同等であることの確認には使えない。
-そこで本計画では、[同じネットの対照の教訓](../lessons/use-a-same-net-control-for-distribution-rules.md)にならい、変更前の版のシード違いを対照にする。同じ教師データと同じ長さで、変更前の版をシードs1とs2で、変更後の版をシードs1で学び、学習の最後の検証の損失をLとして、|L(変更後, s1) − L(変更前, s1)|が|L(変更前, s1) − L(変更前, s2)|以下なら採る。
+[LayerStackの逆伝播の修正の測定](../../measurements/adhoc/layerstack-backward-coalesce.md)は、単精度と倍精度の区分内の和を比べたとき、1本ずつ学んだネットを対局で比べても、精度の効果と加算順の違いによる経過の分岐とを区別できないとして、対局を行わなかった。
+minaseの標準の段階ゲート（[棋力測定の手引き](../../guides/sprt.md)）は、候補が10 Elo強いかを判定する検定であり、同等であることの確認には使えない。
+そこで本計画では、[同じネットの対照の教訓](../../lessons/use-a-same-net-control-for-distribution-rules.md)にならい、変更前の版のシード違いを対照にする。同じ教師データと同じ長さで、変更前の版をシードs1とs2で、変更後の版をシードs1で学び、学習の最後の検証の損失をLとして、|L(変更後, s1) − L(変更前, s1)|が|L(変更前, s1) − L(変更前, s2)|以下なら採る。
 この基準が示すのは、変更による検証の損失の変化がシードの違いによる変化より小さいことであり、棋力が同じであることの証明ではない。
 対局による確認は行わない。
 
@@ -192,14 +192,14 @@ SimpleのAdamWの省略で縮む時間は、`simple_adamw`の時間に、測る�
 
 ### フェーズ5：統合の確認と手引きの更新
 
-全変更を入れた版について、作業機と借りたRTX 5080級の機械で標準レシピの学習の速さを測り、[NNUEの学習の手引き](../guides/nnue-training.md)の`--threads`の選び方と所要時間の見込みを改める。
+全変更を入れた版について、作業機と借りたRTX 5080級の機械で標準レシピの学習の速さを測り、[NNUEの学習の手引き](../../guides/nnue-training.md)の`--threads`の選び方と所要時間の見込みを改める。
 
 ## 検証
 
 1. `cargo test -p minase-trainer`と、GPUを要する試験（`--ignored`）、および`nnue check-equivalence <構造>`を、バッチ129、4096、16384とシード1〜5で実行する。
 2. フェーズ2の変更は、更新回数がWより少ない区間、Wの倍数でない区間、エポックの途中で終わるsuperbatch、再開、および検証の最後の端数のバッチについて、メモリ上の経路と一時ファイルの経路の両方で結果が変更前と一致することを確かめる。期限への到達、計算側の失敗の注入、およびワーカーと読み手の失敗の注入で、スレッドが回収され、具体的なエラーか未完了が返ることを試験で確かめる。
 3. フェーズ3の変更は、現れる行の集合が異なり、仮想の行を共有する連続した複数のバッチで、各更新の後の全行の勾配と最適化器の状態が変更前と一致することを確かめる。現在の`check-equivalence`は同じバッチを繰り返すので、この確認には新しい試験を加える。重み減衰が0より大きい設定で、省略が行われないことも確かめる。
-4. 学習の速さは、[教訓](../lessons/compare-trainer-speed-with-co-resident-load-stopped-and-gpu-bound-threads.md)に従い、同じ機械の他の処理を止め、変更前と変更後を順序を入れ替えて2組以上測り、局面数の合計を`training_seconds`の合計で割って比べる。検証の速さは`validation_seconds`で、Simpleの1更新は`bench-step`の`compute_ms`で比べる。
+4. 学習の速さは、[教訓](../../lessons/compare-trainer-speed-with-co-resident-load-stopped-and-gpu-bound-threads.md)に従い、同じ機械の他の処理を止め、変更前と変更後を順序を入れ替えて2組以上測り、局面数の合計を`training_seconds`の合計で割って比べる。検証の速さは`validation_seconds`で、Simpleの1更新は`bench-step`の`compute_ms`で比べる。
 5. 足し算の順序や精度を変えた変更は、「足し算の順序や精度を変えた変更の判定」の節の3本の学習で検証の損失を比べる。
 
 ## 完了条件
@@ -212,7 +212,7 @@ SimpleのAdamWの省略で縮む時間は、`simple_adamw`の時間に、測る�
 
 ## 参考資料
 
-- [GPU計算ボトルネック調査報告](../audits/gpu-computation-bottlenecks-2026-11-28.md)
-- [基礎測定記録（2026年11月28日）](../measurements/adhoc/gpu-bottlenecks-20261128.md)
-- [A型LayerStackの逆伝播を速くした修正の測定](../measurements/adhoc/layerstack-backward-coalesce.md)
-- [NNUEの学習の手引き](../guides/nnue-training.md)
+- [GPU計算ボトルネック調査報告](../../audits/gpu-computation-bottlenecks-2026-11-28.md)
+- [基礎測定記録（2026年11月28日）](../../measurements/adhoc/gpu-bottlenecks-20261128.md)
+- [A型LayerStackの逆伝播を速くした修正の測定](../../measurements/adhoc/layerstack-backward-coalesce.md)
+- [NNUEの学習の手引き](../../guides/nnue-training.md)

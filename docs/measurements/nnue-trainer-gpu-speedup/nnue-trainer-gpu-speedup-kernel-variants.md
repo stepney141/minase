@@ -2,7 +2,7 @@
 
 ## 目的
 
-[NNUE学習器のGPU高速化の設計書](../../plans/nnue-trainer-gpu-speedup.md)のフェーズ4として、ネットの2つの構造Simple（カーネル名の接頭辞`simple_`）とLayerStack（同じく`ls_`）のカーネルの6つの変種を、1つずつ直前の版と比べる。
+[NNUE学習器のGPU高速化の設計書](../../plans/archived/nnue-trainer-gpu-speedup.md)のフェーズ4として、ネットの2つの構造Simple（カーネル名の接頭辞`simple_`）とLayerStack（同じく`ls_`）のカーネルの6つの変種を、1つずつ直前の版と比べる。
 変種は、`simple_sparse_reduce`の起動の仕方、`simple_virtual_reduce`、2つの構造の`head_partials`、`ls_adamw`の単精度化、および`simple_sparse_reduce`の単精度の累積である。
 採否はGPUの1更新の区間ごとの時間で決め、足し算の順序や精度を変える変種は検証の損失の基準でも判定する。
 

@@ -12,7 +12,7 @@ A型の入力特徴集合を受けるネットの構造LayerStackでは、AdamW�
 GeForceのGPUの倍精度の演算速度は単精度の1/64であり（[教訓](../lessons/no-f64-in-gpu-kernel-inner-loops.md)）、もう1つの構造であるHalfKP_vmのSimpleのカーネル`simple_adamw`は、すでにホストで倍精度から単精度に丸めた定数を使い、要素ごとに単精度で計算していた。
 AdamWの式そのものは[PyTorchのAdamWに合わせるADR](use-pytorch-adamw-with-bias-correction.md)が定めるが、計算の精度は定めていない。
 GPUの計算を確かめる基準であるCPUの参照実装は、[教訓](../lessons/match-cpu-reference-precision-to-the-gpu-before-comparing-adamw-updates.md)に従い、精度をGPUに合わせてから比べる。
-決定は[NNUE学習器のGPU高速化の設計書](../plans/nnue-trainer-gpu-speedup.md)のフェーズ4で下した。
+決定は[NNUE学習器のGPU高速化の設計書](../plans/archived/nnue-trainer-gpu-speedup.md)のフェーズ4で下した。
 
 ## 決定
 

@@ -1,0 +1,12 @@
+{
+  "id": 63104329,
+  "gpu_name": "RTX 5080",
+  "cpu_name": "Core™ Ultra 9 285K",
+  "cpu_cores": 24,
+  "cpu_cores_effective": 24.0,
+  "cpu_ram": 31791,
+  "dph_total": 0.33111111111111113,
+  "geolocation": "Nevada, US",
+  "driver_version": "595.99.02",
+  "cuda_max_good": 13.2
+}

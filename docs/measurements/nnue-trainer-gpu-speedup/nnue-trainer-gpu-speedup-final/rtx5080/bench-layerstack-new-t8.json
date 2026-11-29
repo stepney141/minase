@@ -1,0 +1,22 @@
+{
+  "batch": 16384,
+  "compute_ms": 3.3171136009693147,
+  "device": "NVIDIA GeForce RTX 5080",
+  "device_array_bytes": 293546012,
+  "elapsed_seconds": 0.892647083,
+  "gpu_memory_total_bytes": 16602497024,
+  "gpu_memory_used_bytes": 586416128,
+  "input_transfer_bytes": 38492408,
+  "input_transfer_ms": 0.7905452811717987,
+  "loss": 0.003321008530832418,
+  "profile": {
+    "backward_ms": 1.7912422394752503,
+    "cpu_backward_includes_forward": false,
+    "forward_ms": 1.4721593618392945,
+    "optimizer_ms": 0.053711999654769894
+  },
+  "steps": 50,
+  "supply_seconds": 0.570888725,
+  "threads": 8,
+  "worker_positions_per_second": 1434955.647442503
+}

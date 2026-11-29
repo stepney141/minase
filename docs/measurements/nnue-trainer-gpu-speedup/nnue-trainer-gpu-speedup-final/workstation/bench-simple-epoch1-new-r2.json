@@ -1,0 +1,57 @@
+{
+  "batch": 16384,
+  "compute_ms": 30.165443086624144,
+  "device": "NVIDIA GeForce RTX 3060 Ti",
+  "device_array_bytes": 4237341636,
+  "elapsed_seconds": 0.877270716,
+  "gpu_memory_total_bytes": 8240300032,
+  "gpu_memory_used_bytes": 5470420992,
+  "input_transfer_bytes": 46121556,
+  "input_transfer_ms": 1.8691263973712922,
+  "loss": 0.0009481554078351665,
+  "profile": {
+    "backward_ms": 14.673356771469116,
+    "cpu_backward_includes_forward": false,
+    "forward_ms": 5.30512957572937,
+    "optimizer_ms": 10.186956739425659
+  },
+  "skip_estimate": {
+    "adamw_skippable_fraction": {
+      "first": 0.4605377248289354,
+      "last": 0.4605070401110832,
+      "mean": 0.4605220244816343
+    },
+    "clear_skippable_fraction": {
+      "first": 0.9840783884242665,
+      "last": 0.954807181733705,
+      "mean": 0.9565431891344751
+    },
+    "initial_marked_rows": 513959,
+    "parameter_count": 250287457,
+    "real_rows": 964224
+  },
+  "steps": 20,
+  "supply_seconds": 0.158843536,
+  "threads": 16,
+  "training_device_bytes": 4237341636,
+  "training_memory": {
+    "backward": 64797904,
+    "forward": 75570236,
+    "gradients": 1001149828,
+    "input_ring": 92243112,
+    "moments": 2002299656,
+    "parameters": 1001149828,
+    "targets": 131072
+  },
+  "validation_device_bytes": 1169028712,
+  "validation_memory": {
+    "backward": 0,
+    "forward": 75570236,
+    "gradients": 0,
+    "input_ring": 92243112,
+    "moments": 0,
+    "parameters": 1001149828,
+    "targets": 65536
+  },
+  "worker_positions_per_second": 2062910.5108816011
+}
