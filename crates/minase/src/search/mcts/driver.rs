@@ -3,6 +3,8 @@
 //! 審判層の終局、1手の王駒捕獲、反復の近似、深さ上限の順に判定する。
 //! 子の辺は経路の`Game::legal_moves`から作り、再生の失敗は仮想損失を戻して返す。
 
+use std::time::{Duration, Instant};
+
 use minase_core::{
     Color, GameResult, GameStatus, Move, MoveGenerator, Position, WinReason, move_was_attacking,
     repetition_key,
@@ -87,6 +89,7 @@ pub struct Driver {
     simulations: u64,
     root_evaluated: bool,
     root_pending: bool,
+    replay_time: Option<Duration>,
 }
 
 impl Driver {
@@ -109,7 +112,16 @@ impl Driver {
             simulations: 0,
             root_evaluated: false,
             root_pending: false,
+            replay_time: None,
         })
+    }
+
+    pub(super) fn start_replay_timing(&mut self) {
+        self.replay_time = Some(Duration::ZERO);
+    }
+
+    pub(super) fn finish_replay_timing(&mut self) -> Duration {
+        self.replay_time.take().expect("replay timing was started")
     }
 
     /// 葉を1つ選ぶ。評価が要らない葉はその場で逆伝播する。
@@ -137,7 +149,12 @@ impl Driver {
                 Ok(Step::BackedUp)
             }
             LeafKind::New => {
-                let (position, moves, state) = match self.classify_child(&selection.path) {
+                let started = self.replay_time.map(|_| Instant::now());
+                let classified = self.classify_child(&selection.path);
+                if let (Some(started), Some(total)) = (started, &mut self.replay_time) {
+                    *total += started.elapsed();
+                }
+                let (position, moves, state) = match classified {
                     Ok(child) => child,
                     Err(error) => {
                         self.tree.cancel_leaf(&selection.path)?;

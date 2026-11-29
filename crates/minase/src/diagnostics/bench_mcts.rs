@@ -52,7 +52,7 @@ use minase_core::{Game, Rules, parse_sfen};
 
 use super::bench::BENCH_POSITIONS;
 use crate::nn::hash_evaluator::HashEvaluator;
-use crate::search::mcts::{self, DrawValue, Driver, SearchConfig, move_stats};
+use crate::search::mcts::{self, DrawValue, Driver, SearchConfig, SearchProfile, move_stats};
 use crate::search::{MonotonicClock, SearchJoinError, SearchLimits, SearchSnapshot};
 
 /// 省略時のシミュレーション数。
@@ -172,6 +172,8 @@ pub(crate) fn run(
             &clock,
             &AtomicU64::new(0),
             &AtomicBool::new(false),
+            &mut SearchProfile::default(),
+            None,
         )
         .map_err(Error::from)?;
         let elapsed = start.elapsed();

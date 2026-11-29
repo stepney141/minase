@@ -309,6 +309,44 @@ fn batch_collection_honors_both_batch_size_and_remaining_simulations() {
 }
 
 #[test]
+fn profile_counts_batches_and_conserves_simulations_at_node_limit() {
+    let batches = Arc::new(Mutex::new(Vec::new()));
+    let (engine, event) = finish(
+        engine(RecordingEvaluator {
+            batches: batches.clone(),
+        })
+        .start(initial(), nodes(10), 1, false)
+        .unwrap(),
+    );
+    let profile = engine.profile.as_ref().unwrap();
+    let simulations = engine.driver.as_ref().unwrap().simulations();
+    let evaluated_from_sizes: u64 = profile
+        .batch_sizes
+        .iter()
+        .enumerate()
+        .map(|(index, &count)| (index as u64 + 1) * count)
+        .sum();
+    assert_eq!(evaluated_from_sizes, profile.evaluated);
+    assert_eq!(simulations, profile.evaluated + profile.backed_up);
+    assert_eq!(profile.batches, profile.batch_sizes.iter().sum::<u64>());
+    assert_eq!(profile.batches, batches.lock().unwrap().len() as u64);
+    assert_eq!(
+        profile.collection_ends.iter().sum::<u64>(),
+        profile.batches - 1 + profile.empty_batches,
+    );
+    assert_eq!(profile.collection_ends, [3, 0, 0, 0]);
+    assert_eq!(profile.stop, Some(StopReason::NodeLimit));
+    assert!(matches!(
+        event,
+        SearchEvent::Finished {
+            nodes: 10,
+            stop_reason: StopReason::NodeLimit,
+            ..
+        }
+    ));
+}
+
+#[test]
 fn capacity_stops_after_evaluating_the_root_without_counting_a_failed_descent() {
     let input = initial();
     let mut engine = engine(UniformEvaluator);
@@ -323,6 +361,10 @@ fn capacity_stops_after_evaluating_the_root_without_counting_a_failed_descent() 
             ..
         }
     ));
+    let profile = engine.profile.as_ref().unwrap();
+    assert_eq!(profile.evaluated, 1);
+    assert_eq!(profile.empty_batches, 1);
+    assert_eq!(profile.collection_ends, [0, 0, 1, 0]);
     assert!(
         engine
             .driver
@@ -621,13 +663,14 @@ fn hard_limit_caps_the_batch_using_root_evaluation_time_per_leaf() {
     });
     engine.config.batch_size = NonZeroUsize::new(256).unwrap();
     let limits = SearchLimits::new(None, None, Some(100), None).unwrap();
-    let (_, event) = finish(
+    let (engine, event) = finish(
         engine
             .start_with_clock(initial(), limits, 1, false, clock)
             .unwrap(),
     );
     // 根に21 ms、残り79 msなので次は3葉。残り16 msでは1葉も評価できない。
     assert_eq!(*batches.lock().unwrap(), [1, 3]);
+    assert_eq!(engine.profile.as_ref().unwrap().time_capped, 1);
     assert!(matches!(event, SearchEvent::Finished {
         nodes: 4, elapsed, stop_reason: StopReason::HardLimit, ..
     } if elapsed == Duration::from_millis(84)));
@@ -709,7 +752,7 @@ fn batches_without_evaluation_preserve_the_last_time_per_leaf() {
         milliseconds_per_leaf: 40,
     });
     let limits = SearchLimits::new(None, None, Some(100), None).unwrap();
-    let (_, event) = finish(
+    let (engine, event) = finish(
         engine
             .start_with_clock(input, limits, 1, false, Arc::new(TickingClock(clock)))
             .unwrap(),
@@ -719,6 +762,16 @@ fn batches_without_evaluation_preserve_the_last_time_per_leaf() {
     assert!(matches!(event, SearchEvent::Finished {
         nodes, elapsed, stop_reason: StopReason::HardLimit, ..
     } if nodes > 1 && elapsed < Duration::from_millis(80)));
+    let profile = engine.profile.as_ref().unwrap();
+    let simulations = engine.driver.as_ref().unwrap().simulations();
+    assert_eq!(profile.batches, 1);
+    assert_eq!(profile.evaluated, 1);
+    assert!(profile.backed_up > 0);
+    assert_eq!(simulations, profile.evaluated + profile.backed_up);
+    assert_eq!(
+        profile.empty_batches,
+        profile.collection_ends.iter().sum::<u64>(),
+    );
 }
 
 struct GatedEvaluator {
@@ -1079,6 +1132,8 @@ fn an_already_requested_stop_cannot_skip_the_root_evaluation() {
         &clock,
         &AtomicU64::new(0),
         &AtomicBool::new(true),
+        &mut SearchProfile::default(),
+        None,
     )
     .unwrap();
     assert_eq!(reason, StopReason::ExternalStop);

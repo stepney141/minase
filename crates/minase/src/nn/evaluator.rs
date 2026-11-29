@@ -2,6 +2,7 @@
 
 use super::NnError;
 use minase_core::{Move, Position};
+use std::time::Duration;
 
 /// 1局面の評価の依頼。
 pub struct Query<'a> {
@@ -9,6 +10,15 @@ pub struct Query<'a> {
     pub position: &'a Position,
     /// 方策のlogitを求める着手。`position`の合法手であること。
     pub moves: &'a [Move],
+}
+
+/// 評価のうち、入力の符号化とネットの実行にかかった時間。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct EvaluationTimings {
+    /// 入力の符号化（キャッシュの照会を含む）。
+    pub encode: Duration,
+    /// ネットの実行（出力の形の検査を含む）。
+    pub infer: Duration,
 }
 
 /// 局面の束を評価し、指定した合法手の方策logitと手番側の勝率を返す。
@@ -32,4 +42,10 @@ pub trait Evaluator {
         logits: &mut Vec<f32>,
         values: &mut Vec<f32>,
     ) -> Result<(), NnError>;
+
+    /// 直前の`evaluate`で、入力の符号化とネットの実行にかかった時間。
+    /// 2つを分けて測らない評価器は`None`を返す。
+    fn last_timings(&self) -> Option<EvaluationTimings> {
+        None
+    }
 }

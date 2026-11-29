@@ -2137,7 +2137,7 @@ fn finished_check_rejects_pending_root_accepted_by_validate() {
 #[should_panic(expected = "MCTS condition 1")]
 fn run_checks_tree_before_successful_return() {
     use crate::search::clock::MonotonicClock;
-    use crate::search::mcts::engine::{SearchConfig, run};
+    use crate::search::mcts::{SearchConfig, SearchProfile, run};
     use std::sync::atomic::{AtomicBool, AtomicU64};
     let mut driver = Driver::new(initial(), CAPACITY, DrawValue::SelfPlay).unwrap();
     driver.tree.corrupt_unvisited_edge_for_test();
@@ -2149,6 +2149,8 @@ fn run_checks_tree_before_successful_return() {
         &MonotonicClock::new(),
         &AtomicU64::new(0),
         &AtomicBool::new(false),
+        &mut SearchProfile::default(),
+        None,
     )
     .unwrap();
 }

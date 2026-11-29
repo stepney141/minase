@@ -5,12 +5,13 @@ use std::num::NonZeroUsize;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use super::Error;
 use super::driver::{
     DrawValue, Driver, EvaluationRequest, Step, probability_to_score, validate_scale,
 };
+use super::profile::{CollectionEnd, DuplicateHistory, SearchProfile, query_key};
 use super::puct::PuctConfig;
 use super::tree::{NodeState, SelectionRule, Tree};
 use crate::nn::{Evaluator, ExecutionProvider, Network, NnError, OnnxEvaluator, Query};
@@ -83,6 +84,8 @@ pub struct Engine {
     cp_per_logit: Option<f32>,
     verbose_move_stats: bool,
     budget: Option<TimeBudget>,
+    profile: Option<Box<SearchProfile>>,
+    duplicate_history: DuplicateHistory,
 }
 
 impl Default for Engine {
@@ -109,6 +112,8 @@ impl Engine {
             cp_per_logit: None,
             verbose_move_stats: false,
             budget: None,
+            profile: None,
+            duplicate_history: DuplicateHistory::default(),
         }
     }
 
@@ -370,9 +375,9 @@ impl Engine {
         Ok(())
     }
 
-    /// 有効な場合だけ、正常終了した探索の根の統計を返す。
+    /// 有効な場合だけ、正常終了した探索の根の統計と計測値を返す。
     ///
-    /// 各欄の定義は[`super::move_stats::lines`]を参照する。
+    /// 各欄の定義は[`super::move_stats::lines`]と[`SearchProfile`]を参照する。
     /// `elapsed`には完了イベントの値を渡し、出力待ちの時間を含めない。
     /// 先読みではsoftとhardをponderhitから測るため、elapsedの起点とは異なる。
     /// USIは探索器の回収後、最後のinfoとstop行の間に1回だけ出す。
@@ -389,18 +394,26 @@ impl Engine {
             .driver
             .as_ref()
             .expect("a finished search has a driver");
-        Some(super::move_stats::lines(
+        let mut lines = super::move_stats::lines(
             root_position,
             driver.tree(),
             driver.simulations(),
             elapsed,
             self.budget.map(|budget| (budget.soft, budget.hard)),
-        ))
+        );
+        let profile = self
+            .profile
+            .as_ref()
+            .expect("a finished search has a profile");
+        lines.push(profile.line());
+        Some(lines)
     }
 
     pub(in crate::search) fn clear(&mut self) {
         self.driver = None;
         self.budget = None;
+        self.profile = None;
+        self.duplicate_history.clear();
     }
 
     #[allow(clippy::result_large_err)]
@@ -430,6 +443,7 @@ impl Engine {
         clock: Arc<dyn SearchClock>,
     ) -> Result<SearchHandle, StartFailure> {
         let multi_pv = snapshot.multi_pv().get().min(snapshot.root_moves().len());
+        let prepare_started = Instant::now();
         let cp_per_logit = match self.prepare_driver(snapshot, limits) {
             Ok(scale) => scale,
             Err(error) => {
@@ -439,6 +453,7 @@ impl Engine {
                 });
             }
         };
+        let prepare = prepare_started.elapsed();
         // runも同じlimitsにtime_budgetを適用する。表示用の保持は探索を変更しない。
         self.budget = time_budget(&limits);
         Ok(SearchHandle::spawn(
@@ -453,6 +468,7 @@ impl Engine {
                     .evaluator
                     .as_mut()
                     .expect("the evaluator was checked before spawning");
+                let profile = self.profile.get_or_insert_with(Box::default);
                 let stop_reason = run(
                     driver,
                     evaluator.as_mut(),
@@ -461,13 +477,19 @@ impl Engine {
                     clock.as_ref(),
                     &hit_ns,
                     &stop,
+                    profile,
+                    self.verbose_move_stats
+                        .then_some(&mut self.duplicate_history),
                 )?;
+                profile.prepare = prepare;
+                let finish_started = Instant::now();
                 let score = driver.score(cp_per_logit).map_err(SearchJoinError::Mcts)?;
                 let lines = pv_lines(driver.tree(), multi_pv, score, cp_per_logit);
                 let best_move = driver
                     .tree()
                     .best_move()
                     .expect("an evaluated root has candidates");
+                profile.finish = finish_started.elapsed();
                 let _ = sender.send(SearchEvent::Finished {
                     partial_score: None,
                     search_id,
@@ -567,8 +589,30 @@ pub(crate) fn run(
     clock: &dyn SearchClock,
     hit_ns: &AtomicU64,
     stop: &AtomicBool,
+    profile: &mut SearchProfile,
+    mut duplicates: Option<&mut DuplicateHistory>,
 ) -> Result<StopReason, SearchJoinError> {
-    let result = run_inner(driver, evaluator, config, limits, clock, hit_ns, stop);
+    profile.reset(config.batch_size.get());
+    if let Some(history) = &mut duplicates {
+        history.start_search();
+    }
+    driver.start_replay_timing();
+    let result = run_inner(
+        driver,
+        evaluator,
+        config,
+        limits,
+        clock,
+        hit_ns,
+        stop,
+        profile,
+        duplicates.as_deref_mut(),
+    );
+    profile.replay = driver.finish_replay_timing();
+    profile.duplicates = duplicates.map(|history| history.counts());
+    if let Ok(reason) = result {
+        profile.stop = Some(reason);
+    }
     #[cfg(feature = "invariants")]
     if result.is_ok() {
         driver.assert_finished();
@@ -585,13 +629,15 @@ fn run_inner(
     clock: &dyn SearchClock,
     hit_ns: &AtomicU64,
     stop: &AtomicBool,
+    profile: &mut SearchProfile,
+    mut duplicates: Option<&mut DuplicateHistory>,
 ) -> Result<StopReason, SearchJoinError> {
     let budget = time_budget(&limits);
     let rule = SelectionRule::Puct(&config.puct);
     let mut logits = Vec::new();
     let mut values = Vec::new();
     let started = clock.elapsed();
-    let Step::Evaluate(root) = driver.select_leaf(rule).map_err(SearchJoinError::Mcts)? else {
+    let Step::Evaluate(root) = select_leaf(driver, rule, profile)? else {
         return Err(SearchJoinError::Mcts(
             super::tree::TreeError::InvalidState.into(),
         ));
@@ -603,6 +649,8 @@ fn run_inner(
         &[root],
         &mut logits,
         &mut values,
+        profile,
+        duplicates.as_deref_mut(),
     )?;
     let mut time_per_leaf = clock.elapsed().saturating_sub(started);
     let mut capacity_exhausted = false;
@@ -626,10 +674,11 @@ fn run_inner(
             batch_size =
                 (batch_size as u64).min(limit.saturating_sub(driver.simulations())) as usize;
         }
-        let batch_size = match timed_batch_size(batch_size, budget, time_per_leaf, clock, hit_ns) {
+        let timed_size = match timed_batch_size(batch_size, budget, time_per_leaf, clock, hit_ns) {
             Ok(size) => size,
             Err(reason) => return Ok(reason),
         };
+        profile.time_capped += u64::from(timed_size < batch_size);
         if capacity_exhausted {
             // 無期限探索では容量不足を停止理由にせず、外部停止を待つ。
             std::thread::park_timeout(Duration::from_millis(1));
@@ -637,25 +686,32 @@ fn run_inner(
         }
         let started = clock.elapsed();
         let mut requests = Vec::new();
-        for _ in 0..batch_size {
+        let mut end = CollectionEnd::Full;
+        for _ in 0..timed_size {
             if stop.load(Ordering::Relaxed)
                 || limits
                     .nodes()
                     .is_some_and(|limit| driver.simulations() + requests.len() as u64 >= limit)
                 || matches!(driver.tree().root().state, NodeState::Proven(_))
             {
+                end = CollectionEnd::Limit;
                 break;
             }
-            match driver.select_leaf(rule).map_err(SearchJoinError::Mcts)? {
+            match select_leaf(driver, rule, profile)? {
                 Step::Evaluate(request) => requests.push(request),
-                Step::BackedUp => {}
-                Step::Collision => break,
+                Step::BackedUp => profile.backed_up += 1,
+                Step::Collision => {
+                    end = CollectionEnd::Collision;
+                    break;
+                }
                 Step::Capacity => {
                     capacity_exhausted = true;
+                    end = CollectionEnd::Capacity;
                     break;
                 }
             }
         }
+        profile.record_collection(end, requests.is_empty());
         if !requests.is_empty() {
             evaluate_batch(
                 driver,
@@ -664,10 +720,23 @@ fn run_inner(
                 &requests,
                 &mut logits,
                 &mut values,
+                profile,
+                duplicates.as_deref_mut(),
             )?;
             time_per_leaf = clock.elapsed().saturating_sub(started) / requests.len() as u32;
         }
     }
+}
+
+fn select_leaf(
+    driver: &mut Driver,
+    rule: SelectionRule<'_>,
+    profile: &mut SearchProfile,
+) -> Result<Step, SearchJoinError> {
+    let started = Instant::now();
+    let step = driver.select_leaf(rule);
+    profile.select += started.elapsed();
+    step.map_err(SearchJoinError::Mcts)
 }
 
 /// 直前の空でないバッチの収集と推論にかかった1葉あたりの時間で、次の葉数を制限する。
@@ -704,6 +773,7 @@ fn timed_batch_size(
     Ok(size)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn evaluate_batch(
     driver: &mut Driver,
     evaluator: &mut dyn Evaluator,
@@ -711,12 +781,21 @@ fn evaluate_batch(
     requests: &[EvaluationRequest],
     logits: &mut Vec<f32>,
     values: &mut Vec<f32>,
+    profile: &mut SearchProfile,
+    duplicates: Option<&mut DuplicateHistory>,
 ) -> Result<(), SearchJoinError> {
     let queries: Vec<_> = requests.iter().map(EvaluationRequest::query).collect();
-    evaluator
+    let evaluate_started = Instant::now();
+    let evaluated = evaluator
         .evaluate(&queries, logits, values)
-        .map_err(SearchJoinError::Inference)?;
-    validate_output_shape(&queries, logits, values).map_err(SearchJoinError::Inference)?;
+        .and_then(|()| validate_output_shape(&queries, logits, values));
+    profile.evaluate += evaluate_started.elapsed();
+    profile.record_batch(requests.len(), evaluator.last_timings());
+    evaluated.map_err(SearchJoinError::Inference)?;
+    if let Some(history) = duplicates {
+        history.record_batch(queries.iter().map(query_key));
+    }
+    let backup_started = Instant::now();
     let mut offset = 0;
     for (request, &value) in requests.iter().zip(values.iter()) {
         let end = offset + request.query().moves.len();
@@ -727,6 +806,7 @@ fn evaluate_batch(
             .map_err(SearchJoinError::Mcts)?;
         offset = end;
     }
+    profile.backup += backup_started.elapsed();
     Ok(())
 }
 
