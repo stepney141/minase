@@ -17,7 +17,10 @@
 [フェーズ1の計測](../measurements/mcts-search-gpu-speedup/mcts-search-gpu-speedup-profile.md)では、STCの1手の時間の91〜93%がネットの実行で、推論に送った局面の16〜18%は同じ対局で既に推論した局面だった。
 選別を通ったのは、葉の収集の段階のNNキャッシュ（[測定](../measurements/mcts-search-gpu-speedup/mcts-search-gpu-speedup-cache-batch.md)、STCの再生でバッチの上限256の毎秒のシミュレーション数が+38%）と、推論と葉の収集の重ね合わせ（[測定](../measurements/mcts-search-gpu-speedup/mcts-search-gpu-speedup-pipeline.md)、約+2%）であり、符号化の分離は重ね合わせの前提として入れた。
 衝突の予算とQを動かさない仮想訪問（[測定](../measurements/mcts-search-gpu-speedup/mcts-search-gpu-speedup-collision.md)）、経路の再生の軽量化（[測定](../measurements/mcts-search-gpu-speedup/mcts-search-gpu-speedup-replay.md)）、およびバッチの上限の既定値の変更は採らなかった。
-次の一手は、選別を通った変更をまとめた候補の時間切れのスモークテストと、着手前のmasterとのSTCとLTCのGSPRTである。
+まとめた候補は[スモークテスト](../measurements/mcts-search-gpu-speedup/mcts-search-gpu-speedup-bundle-smoke.md)で時間切れと異常が0件だった。
+2回目の強化学習のネットどうしと既定の`NnBatchSize` 256ではSTCの対局がほとんど反復の引き分けに終わるので、段階ゲートは、利用者の決定に従って1回目の強化学習のサイクル32のネットを現行の形式に書き換えたものと規則JCSAを使い、過去のMCTSどうしの測定と同じ`NnBatchSize` 16で行う。
+2026年11月29日17時44分に、着手前のmasterを基準とするSTCのGSPRT（測定名`mcts-search-gpu-speedup-bundle-stc`）を始めた。
+次の一手は、STCの判定を待ち、`H1`ならLTCへ進むことである。
 
 ## 目的
 
