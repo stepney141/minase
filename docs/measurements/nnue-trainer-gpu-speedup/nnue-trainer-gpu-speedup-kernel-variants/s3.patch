@@ -1,0 +1,219 @@
+diff --git a/crates/minase-trainer/kernels/simple/backward.cu b/crates/minase-trainer/kernels/simple/backward.cu
+index e48f1315..f9cd4555 100644
+--- a/crates/minase-trainer/kernels/simple/backward.cu
++++ b/crates/minase-trainer/kernels/simple/backward.cu
+@@ -29,9 +29,8 @@ extern "C" __global__ void simple_backward(
+     }
+     if (t < 32 && (!isfinite(dy[t]) || !isfinite(du[t]))) atomicOr(nonfinite, 1u);
+ }
+-// Each warp reads adjacent components of one position. Four contiguous
+-// position ranges are accumulated in f64, then combined by the tree (2, 1).
+-// Every lane reaches both barriers, including padded columns.
++// Combine four warp partials for adjacent columns in f64 by the tree (2, 1).
++// Every lane reaches the barriers, including padded columns.
+ __device__ double column_sum(double value, double* scratch) {
+     unsigned t = threadIdx.x, warp = t / 32;
+     scratch[t] = value;
+@@ -106,6 +105,8 @@ extern "C" __global__ void simple_clear_ft_gradients(
+ // Launch over existing segments, not all real rows. Only the first segment
+ // owns the row; the other segments return uniformly before any barrier.
+ // Absent rows remain +0.0 after clearing the previous batch's writes.
++// Each warp sums its contiguous ceil(n/4)-sized occurrence range in index
++// order in f32; column_sum combines the four partials in f64.
+ extern "C" __global__ void simple_sparse_reduce(
+     const unsigned* starts, const unsigned* offsets, const unsigned* entries,
+     const unsigned* features, const float* backward, float* gradients,
+@@ -133,16 +134,16 @@ extern "C" __global__ void simple_sparse_reduce(
+     unsigned chunk = (end - begin + 3) / 4;
+     for (unsigned tile = 0; tile < H; tile += 32) {
+         unsigned j = tile + lane;
+-        double sum = 0;
++        float sum = 0.0f;
+         if (j < H) {
+             for (unsigned e = begin + warp * chunk; e < min(begin + (warp + 1) * chunk, end); ++e) {
+                 unsigned word = entries[e], b = word >> 10, v = (word >> 9) & 1;
+-                sum += (double)backward[(unsigned long long)b * (2 * H + 65) + v * H + j];
++                sum += backward[(unsigned long long)b * (2 * H + 65) + v * H + j];
+             }
+         }
+-        sum = column_sum(sum, scratch);
++        double total = column_sum((double)sum, scratch);
+         if (!warp && j < H) {
+-            float value = (float)sum;
++            float value = (float)total;
+             if (!isfinite(value)) atomicOr(nonfinite, 1u);
+             gradients[row * H + j] = value;
+         }
+diff --git a/crates/minase-trainer/src/nnue/simple/gpu/tests.rs b/crates/minase-trainer/src/nnue/simple/gpu/tests.rs
+index 21a78948..db4dd915 100644
+--- a/crates/minase-trainer/src/nnue/simple/gpu/tests.rs
++++ b/crates/minase-trainer/src/nnue/simple/gpu/tests.rs
+@@ -696,6 +696,86 @@ fn update(
+         .unwrap()
+ }
+ 
++#[test]
++#[ignore = "requires a CUDA GPU and NVRTC"]
++fn gpu_sparse_reduce_rounds_each_range_before_the_f64_tree() {
++    use crate::nnue::data::{PackedOccurrence, SENTINEL};
++    use cudarc::driver::PushKernelArg;
++
++    let device = Device::new(0).unwrap();
++    let kernels = Kernels::new(&device).unwrap();
++    let stream = &device.compute;
++    let (h, n) = (34, 129);
++    let stride = backward_len(h);
++    let mut backward = vec![0.0_f32; n * stride];
++    let term = |j: usize| (j + 1) as f32 / 128.0;
++    for j in 0..h {
++        if j.is_multiple_of(2) {
++            let big = (1_u32 << 24) as f32;
++            // With 33 occurrences per range, partials are (big, -big, 1, 0).
++            // Range 0 loses its 1 in f32; the tree must retain range 2's 1.
++            backward[j] = big;
++            backward[stride + j] = 1.0;
++            backward[33 * stride + j] = -big;
++            backward[66 * stride + j] = 1.0;
++        } else {
++            let big = (1_u64 << 60) as f32;
++            // Position 32 still belongs to range 0 and loses its small term.
++            // The (2, 1) tree then cancels the large terms and retains 3 * term.
++            backward[j] = big;
++            backward[32 * stride + j] = term(j);
++            backward[33 * stride + j] = term(j);
++            backward[66 * stride + j] = -big;
++            backward[128 * stride + j] = 2.0 * term(j);
++        }
++    }
++
++    let entries: Vec<_> = (0..n)
++        .map(|b| PackedOccurrence::new(b, 0, 0, false).unwrap().word())
++        .collect();
++    let starts = stream.clone_htod(&[0_u32, 2]).unwrap();
++    let offsets = stream.clone_htod(&[0_u32, 128, n as u32]).unwrap();
++    let entries = stream.clone_htod(&entries).unwrap();
++    let features = stream.clone_htod(&[0_u32, SENTINEL].repeat(n)).unwrap();
++    let backward = stream.clone_htod(&backward).unwrap();
++    let mut gradients = stream.alloc_zeros::<f32>(h).unwrap();
++    let mut written_rows = stream.alloc_zeros::<u32>(2).unwrap();
++    let mut update_marks = stream.alloc_zeros::<bool>(1).unwrap();
++    let mut update_rows = stream.alloc_zeros::<u32>(1).unwrap();
++    let mut update_count = stream.alloc_zeros::<u32>(1).unwrap();
++    let mut status = stream.alloc_zeros::<u32>(1).unwrap();
++    let (width, columns) = (h as u32, 1_u32);
++    let mut args = stream.launch_builder(&kernels.sparse_reduce);
++    args.arg(&starts)
++        .arg(&offsets)
++        .arg(&entries)
++        .arg(&features)
++        .arg(&backward)
++        .arg(&mut gradients)
++        .arg(&mut written_rows)
++        .arg(&mut update_marks)
++        .arg(&mut update_rows)
++        .arg(&mut update_count)
++        .arg(&width)
++        .arg(&columns)
++        .arg(&mut status);
++    // SAFETY: both segments identify row 0 through valid occurrences. Buffers
++    // cover one real row, two segments, and 129 positions; padded lanes do not load.
++    unsafe {
++        args.launch(grid(2, 1).unwrap()).unwrap();
++    }
++    check_status(&device, &status).unwrap();
++    let actual = stream.clone_dtoh(&gradients).unwrap();
++    for (j, value) in actual.into_iter().enumerate() {
++        let expected = if j.is_multiple_of(2) {
++            1.0
++        } else {
++            3.0 * term(j)
++        };
++        assert_eq!(value.to_bits(), expected.to_bits(), "column {j}");
++    }
++}
++
+ #[test]
+ #[ignore = "requires a CUDA GPU and NVRTC"]
+ fn gpu_sparse_updates_clear_disappearing_rows_and_match_cpu() {
+diff --git a/crates/minase-trainer/src/nnue/simple/reference.rs b/crates/minase-trainer/src/nnue/simple/reference.rs
+index f45cf16e..beaaeb9e 100644
+--- a/crates/minase-trainer/src/nnue/simple/reference.rs
++++ b/crates/minase-trainer/src/nnue/simple/reference.rs
+@@ -191,9 +191,10 @@ struct PositionGradient {
+     du: [f32; 32],
+     gy: f32,
+ }
+-/// 各局面の積はf32、局面方向の和はf64。活性化の両境界の微分は0。
+-/// 後段は128局面ごとの部分和を取り、行は逆索引と同じ局面・視点・列の順で足す。
+-/// どちらも4つの連続区間の和を距離2、1の木で合わせる。
++/// 各局面の積はf32。活性化の両境界の微分は0。
++/// 後段は128局面ごとの部分和を倍精度で求める。
++/// 実の行は逆索引と同じ局面・視点・列の順に、4つの連続区間で単精度の部分和を求める。
++/// どちらも距離2、1の木で部分和を倍精度で合わせる。
+ /// 仮想行は単精度に丸めた実の行を玉の区分順に倍精度で足す。
+ pub fn backward(
+     w: &Parameters,
+@@ -266,11 +267,19 @@ pub fn backward(
+         }
+     }
+     for (row, occurrences) in rows {
++        let n = occurrences.len();
++        let chunk = n.div_ceil(4);
++        let ranges: [_; 4] = std::array::from_fn(|warp| {
++            &occurrences[(warp * chunk).min(n)..((warp + 1) * chunk).min(n)]
++        });
+         for j in 0..h {
+-            result[P::FtWeights][row * h + j] = sum_four(occurrences.len(), |e| {
+-                let (b, v) = occurrences[e];
+-                f64::from(positions[b].da[v * h + j])
+-            }) as f32;
++            let [p0, p1, p2, p3] = ranges.map(|range| {
++                let partial = range
++                    .iter()
++                    .fold(0.0_f32, |sum, &(b, v)| sum + positions[b].da[v * h + j]);
++                f64::from(partial)
++            });
++            result[P::FtWeights][row * h + j] = ((p0 + p2) + (p1 + p3)) as f32;
+         }
+     }
+     for row in 0..SPEC.piece_inputs() {
+diff --git a/crates/minase-trainer/src/nnue/simple/tests.rs b/crates/minase-trainer/src/nnue/simple/tests.rs
+index 37b05409..7f32d4f7 100644
+--- a/crates/minase-trainer/src/nnue/simple/tests.rs
++++ b/crates/minase-trainer/src/nnue/simple/tests.rs
+@@ -158,6 +158,35 @@ fn all_parameter_arrays_have_correct_gradients_and_virtual_rows_sum_buckets() {
+             .all(|(_, row)| row.iter().all(|&v| v == 0.0))
+     );
+ }
++
++#[test]
++fn sparse_gradients_round_each_range_before_the_f64_tree() {
++    let width = 2;
++    let mut w = Parameters::zeros(width).unwrap();
++    w[P::FtBiases][0] = 0.25;
++    w[P::L1Weights][0] = 1.0;
++    w[P::L2Weights][0] = 1.0;
++    w[P::L3Weights][0] = 1.0;
++    w[P::L3Bias][0] = -0.25;
++    let row = SPEC.piece_inputs() + 7;
++    let features = vec![Features::new([vec![row], vec![]]).unwrap(); 16];
++    let mut targets = [0.5_f32; 16];
++    // Output 0 and ratio 1 give dA = (0.5 - target) / 32.
++    // The predecessor of 0.5 yields 2^-30, half an ulp at 2^-6.
++    targets[0] = 0.0;
++    targets[1] = 0.5 - f32::EPSILON / 4.0;
++    targets[4] = 1.0;
++    targets[8] = targets[1];
++    let scale = Scale::new(1016.0).unwrap();
++    let (_, g) = backward(&w, scale, &features, &targets).unwrap();
++
++    // The first range loses its residual in f32. The f64 tree keeps the
++    // second residual, paired with 2^-6, before cancellation.
++    let expected = 2.0_f32.powi(-30).to_bits();
++    assert_eq!(g[P::FtWeights][row * width].to_bits(), expected);
++    assert_eq!(g[P::FtVirtual][7 * width].to_bits(), expected);
++}
++
+ #[test]
+ fn activation_boundary_derivatives_are_zero_in_every_layer() {
+     let mut w = active_model();

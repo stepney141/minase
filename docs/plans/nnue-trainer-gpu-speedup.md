@@ -16,9 +16,9 @@ Simpleでは、GPUの計算が1更新（作業機、すなわち開発者の手�
 
 進行中。
 本設計書は2026年11月28日に起案され、同日に着手した。
-フェーズ1からフェーズ3を終えた。[基準の測定](../measurements/nnue-trainer-gpu-speedup/nnue-trainer-gpu-speedup-baseline.md)、[速度の測定](../measurements/nnue-trainer-gpu-speedup/nnue-trainer-gpu-speedup-speed.md)、および2つの一致の確認（[並列の供給](../measurements/nnue-trainer-gpu-speedup/nnue-trainer-gpu-speedup-supply-equality.md)、[行の省略](../measurements/nnue-trainer-gpu-speedup/nnue-trainer-gpu-speedup-row-skip-equality.md)）がある。
-フェーズ4では、`simple_sparse_reduce`を現れた行ごとに起動する変種を、速さの差が版の揺れを超えなかったので採らなかった。
-次の一手は、フェーズ4の残りの変種（`simple_virtual_reduce`、2つの構造の`head_partials`、`ls_adamw`の単精度化、`simple_sparse_reduce`の単精度の累積）を1つずつ測ることである。
+フェーズ1からフェーズ4を終えた。[基準の測定](../measurements/nnue-trainer-gpu-speedup/nnue-trainer-gpu-speedup-baseline.md)、[速度の測定](../measurements/nnue-trainer-gpu-speedup/nnue-trainer-gpu-speedup-speed.md)、2つの一致の確認（[並列の供給](../measurements/nnue-trainer-gpu-speedup/nnue-trainer-gpu-speedup-supply-equality.md)、[行の省略](../measurements/nnue-trainer-gpu-speedup/nnue-trainer-gpu-speedup-row-skip-equality.md)）、および[カーネルの変種の採否](../measurements/nnue-trainer-gpu-speedup/nnue-trainer-gpu-speedup-kernel-variants.md)がある。
+フェーズ4では、`simple_virtual_reduce`が書いた行だけを読む変種、`ls_adamw`の単精度化、および`simple_sparse_reduce`の範囲の中の単精度の和を採り、`simple_sparse_reduce`を現れた行ごとに起動する変種と2つの構造の`head_partials`の変種を採らなかった。
+次の一手は、フェーズ5で、全変更を入れた版の標準レシピの学習の速さを作業機と借りたRTX 5080級の機械で測り、手引きの`--threads`の選び方を改めることである。
 
 ## 目的
 

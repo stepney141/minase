@@ -1,0 +1,343 @@
+diff --git a/crates/minase-trainer/kernels/layerstack/optimizer.cu b/crates/minase-trainer/kernels/layerstack/optimizer.cu
+index b8659a11..950f741f 100644
+--- a/crates/minase-trainer/kernels/layerstack/optimizer.cu
++++ b/crates/minase-trainer/kernels/layerstack/optimizer.cu
+@@ -1,13 +1,14 @@
+ // All active elements update, including unobserved rows, as in CPU AdamW.
+-// Bias correction denominators are computed once on the host, then divided
+-// here (not multiplied by reciprocals) to preserve the reference arithmetic.
++// The host computes the step constants in f64 and rounds them to f32.
++// Update the moments first, then divide by the bias corrections and apply
++// the learning rate over sqrtf(corrected_variance) + epsilon, all in f32.
+ // The host supplies Parameter::limit from the CPU reference. L1 and shared L1
+ // weights each use 127/128, so round(64 * their sum) stays within +/-127.
+ // Their biases retain 127/64. Unlike tatara, minase does not clip on export.
+ extern "C" __global__ void ls_adamw(
+     float* weights, const float* gradients, float* moment, float* variance,
+     unsigned offset, unsigned count, float limit, unsigned bounded,
+-    double correction1, double correction2, double lr, float decay,
++    float correction1, float correction2, float lr, float decay,
+     unsigned* nonfinite) {
+     unsigned j = blockIdx.x * 128 + threadIdx.x;
+     if (j >= count) return;
+@@ -16,7 +17,7 @@ extern "C" __global__ void ls_adamw(
+     float value = weights[i] * decay;
+     m += (g - m) * 0.1f;
+     v = v * 0.999f + (g * g) * 0.001f;
+-    value -= (float)(lr * ((double)m / correction1) / (sqrt((double)v / correction2) + 1e-8));
++    value -= lr * (m / correction1) / (sqrtf(v / correction2) + 1e-8f);
+     if (!isfinite(g) || !isfinite(value) || !isfinite(m) || !isfinite(v)) {
+         atomicOr(nonfinite, 2u);
+         return;
+diff --git a/crates/minase-trainer/src/nnue/layerstack/gpu/step.rs b/crates/minase-trainer/src/nnue/layerstack/gpu/step.rs
+index c7a93eed..0578577a 100644
+--- a/crates/minase-trainer/src/nnue/layerstack/gpu/step.rs
++++ b/crates/minase-trainer/src/nnue/layerstack/gpu/step.rs
+@@ -5,7 +5,7 @@ use super::{
+ use crate::nnue::{
+     data::FeatureSet,
+     gpu::{BatchTicket, HostRing, device::pinned_zeros},
+-    layerstack::{AdamW, OptimizerConfig, Scale},
++    layerstack::{AdamW, OptimizerConfig, Scale, optimizer::Coefficients},
+ };
+ use cudarc::driver::{CudaEvent, PinnedHostSlice, PushKernelArg, sys::CUevent_flags};
+ use std::sync::{
+@@ -158,9 +158,7 @@ impl Step {
+             .count
+             .checked_add(1)
+             .ok_or_else(|| invalid("AdamW step overflow"))?;
+-        let groups = coefficients(self.config, multiplier)?;
+-        let correction1 = 1.0 - 0.9_f64.powf(count as f64);
+-        let correction2 = 1.0 - 0.999_f64.powf(count as f64);
++        let groups = Coefficients::for_step(count, self.config, multiplier)?;
+         let readback = Arc::get_mut(&mut self.readbacks[self.next])
+             .ok_or_else(|| invalid("collect the oldest LayerStack result before slot reuse"))?;
+         let submitted = (|| -> Result<()> {
+@@ -187,8 +185,8 @@ impl Step {
+             readback.events[2].record(&self.device.compute)?;
+             ring.finish(ticket.clone())?;
+             for p in Parameter::ALL {
+-                let (lr, decay) =
+-                    groups[usize::from(!matches!(p, Parameter::FtWeights | Parameter::Psqt))];
++                let coeff =
++                    &groups[usize::from(!matches!(p, Parameter::FtWeights | Parameter::Psqt))];
+                 let offset = offset(p) as u32;
+                 let length = p.active_len() as u32;
+                 // Share CPU limits: L1 and shared L1 weights each use 127/128,
+@@ -206,14 +204,14 @@ impl Step {
+                     .arg(&length)
+                     .arg(&limit)
+                     .arg(&bounded)
+-                    .arg(&correction1)
+-                    .arg(&correction2)
+-                    .arg(&lr)
+-                    .arg(&decay)
++                    .arg(&coeff.correction1)
++                    .arg(&coeff.correction2)
++                    .arg(&coeff.lr)
++                    .arg(&coeff.decay)
+                     .arg(&mut self.forward.nonfinite);
+                 // SAFETY: offset/count select only this parameter's active region;
+-                // all four arrays have parameter_count elements. Kernel arguments
+-                // match ls_adamw and launches serialize all writes on compute.
++                // all four arrays have parameter_count elements. The f32 step
++                // constants match ls_adamw, and writes serialize on compute.
+                 unsafe {
+                     args.launch(grid(p.active_len().div_ceil(THREADS), 1)?)?;
+                 }
+@@ -269,39 +267,3 @@ impl Step {
+         Ok((weights, optimizer))
+     }
+ }
+-fn coefficients(config: OptimizerConfig, multiplier: f64) -> Result<[(f64, f32); 2]> {
+-    if !multiplier.is_finite() || multiplier <= 0.0 {
+-        return Err(invalid("learning rate multiplier"));
+-    }
+-    let mut result = [(0.0, 0.0); 2];
+-    for (out, group) in result.iter_mut().zip([config.ft, config.head]) {
+-        let lr = group.lr * multiplier;
+-        let decay = 1.0 - lr * group.weight_decay;
+-        if !lr.is_finite() || lr <= 0.0 || !decay.is_finite() || decay.abs() > f64::from(f32::MAX) {
+-            return Err(invalid("AdamW scaled learning rate or decay overflow"));
+-        }
+-        *out = (lr, decay as f32);
+-    }
+-    Ok(result)
+-}
+-
+-#[cfg(test)]
+-mod tests {
+-    use super::*;
+-
+-    #[test]
+-    fn scaled_adam_groups_reject_underflow_overflow_and_nonpositive_rates() {
+-        let config = OptimizerConfig::default();
+-        for multiplier in [0.0, -1.0, f64::NAN, f64::INFINITY, f64::from_bits(1)] {
+-            assert!(coefficients(config, multiplier).is_err());
+-        }
+-        let mut overflow = config;
+-        overflow.ft.lr = f64::MAX;
+-        assert!(coefficients(overflow, 2.0).is_err());
+-        overflow.ft.lr = 1.0;
+-        overflow.ft.weight_decay = f64::MAX;
+-        assert!(coefficients(overflow, 1.0).is_err());
+-        let groups = coefficients(config, 0.7).unwrap();
+-        assert_eq!(groups, [(0.0007, 1.0); 2]);
+-    }
+-}
+diff --git a/crates/minase-trainer/src/nnue/layerstack/optimizer.rs b/crates/minase-trainer/src/nnue/layerstack/optimizer.rs
+index e5966511..2874e1a0 100644
+--- a/crates/minase-trainer/src/nnue/layerstack/optimizer.rs
++++ b/crates/minase-trainer/src/nnue/layerstack/optimizer.rs
+@@ -1,5 +1,5 @@
+ use super::{Error, Parameter, Parameters, Result};
+-use crate::nn::{AdamCoefficients, AdamWGroup};
++use crate::nn::AdamWGroup;
+ 
+ /// 第1層と後段のAdamWの係数。バイアスは全て後段群に属する。
+ #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize)]
+@@ -30,6 +30,52 @@ impl OptimizerConfig {
+     }
+ }
+ 
++// CPU and CUDA use the same rounded step constants and f32 element arithmetic.
++pub(super) struct Coefficients {
++    pub correction1: f32,
++    pub correction2: f32,
++    pub lr: f32,
++    pub decay: f32,
++}
++impl Coefficients {
++    pub fn for_step(step: u64, config: OptimizerConfig, multiplier: f64) -> Result<[Self; 2]> {
++        if !multiplier.is_finite() || multiplier <= 0.0 {
++            return Err(Error::Invalid("learning rate multiplier"));
++        }
++        let correction1 = (1.0 - 0.9_f64.powf(step as f64)) as f32;
++        let correction2 = (1.0 - 0.999_f64.powf(step as f64)) as f32;
++        let positive_finite = |value: f32| value.is_finite() && value > 0.0;
++        if !positive_finite(correction1) || !positive_finite(correction2) {
++            return Err(Error::Invalid("AdamW bias correction"));
++        }
++        let for_group = |group: AdamWGroup| {
++            let lr = group.lr * multiplier;
++            let decay = 1.0 - lr * group.weight_decay;
++            let lr = lr as f32;
++            let max_decay = f64::from(f32::MAX);
++            if !positive_finite(lr) || !(-max_decay..=max_decay).contains(&decay) {
++                return Err(Error::Invalid(
++                    "AdamW scaled learning rate or decay overflow",
++                ));
++            }
++            Ok(Self {
++                correction1,
++                correction2,
++                lr,
++                decay: decay as f32,
++            })
++        };
++        Ok([for_group(config.ft)?, for_group(config.head)?])
++    }
++
++    fn update(&self, value: &mut f32, g: f32, m: &mut f32, v: &mut f32) {
++        *value *= self.decay;
++        *m += (g - *m) * 0.1;
++        *v = *v * 0.999 + (g * g) * 0.001;
++        *value -= self.lr * (*m / self.correction1) / ((*v / self.correction2).sqrt() + 1e-8);
++    }
++}
++
+ /// 両モーメントと更新回数を保持するAdamW。β1=0.9、β2=0.999、ε=1e-8。
+ #[derive(Clone, Debug, PartialEq)]
+ pub struct AdamW {
+@@ -65,10 +111,11 @@ impl AdamW {
+         }
+         Ok(())
+     }
+-    /// 既存のAdamCoefficientsの算術で更新し、所定の配列だけを制限する。
++    /// GPUと同じ順の単精度のAdamWで更新し、所定の配列だけを制限する。
+     /// 制限はGPUと共通の[`Parameter::limit`]に従い、L1と共有L1の重みの和を
+     /// 書き出し時に切り詰めず8ビットへ量子化できる範囲に保つ。
+-    /// 検査に失敗した場合は重みと最適化器を変更しない。倍率は正の有限数を要求する。
++    /// 検査に失敗した場合は重みと最適化器を変更しない。倍率と、倍率を掛けて
++    /// 単精度に丸めた学習率はどちらも正の有限数でなければならない。
+     pub fn update(
+         &mut self,
+         weights: &mut Parameters,
+@@ -78,27 +125,11 @@ impl AdamW {
+         weights.validate()?;
+         gradients.validate()?;
+         self.validate()?;
+-        if !multiplier.is_finite() || multiplier <= 0.0 {
+-            return Err(Error::Invalid("learning rate multiplier"));
+-        }
+         let step = self
+             .step
+             .checked_add(1)
+             .ok_or(Error::Invalid("AdamW step overflow"))?;
+-        let coefficients = |g: AdamWGroup| -> Result<AdamCoefficients> {
+-            let g = AdamWGroup {
+-                lr: g.lr * multiplier,
+-                weight_decay: g.weight_decay,
+-            };
+-            if !(1.0 - g.lr * g.weight_decay).is_finite()
+-                || (1.0 - g.lr * g.weight_decay).abs() > f64::from(f32::MAX)
+-            {
+-                return Err(Error::Invalid("AdamW decay overflow"));
+-            }
+-            Ok(AdamCoefficients::new(step, g)?)
+-        };
+-        let ft = coefficients(self.config.ft)?;
+-        let head = coefficients(self.config.head)?;
++        let [ft, head] = Coefficients::for_step(step, self.config, multiplier)?;
+         // 全要素を先に試算してから書き込む。外部入力やオーバーフローで部分更新を残さない。
+         for commit in [false, true] {
+             for p in Parameter::ALL {
+diff --git a/crates/minase-trainer/src/nnue/layerstack/tests.rs b/crates/minase-trainer/src/nnue/layerstack/tests.rs
+index 29bce6c3..ef112d54 100644
+--- a/crates/minase-trainer/src/nnue/layerstack/tests.rs
++++ b/crates/minase-trainer/src/nnue/layerstack/tests.rs
+@@ -300,18 +300,19 @@ fn adam_matches_two_hand_calculated_updates_and_both_groups() {
+     let mut opt = AdamW::new(config).unwrap();
+     let mut w = Parameters::zeros();
+     let mut g = Parameters::zeros();
+-    for p in Parameter::ALL {
+-        w[p][0] = 0.5;
+-        g[p][0] = 0.25;
+-    }
+-    let mut expected = [0.5_f32; 11];
++    let mut expected = [0.0_f32; Parameter::ALL.len()];
+     let mut em = 0.0_f32;
+     let mut ev = 0.0_f32;
+-    for (step, grad) in [(1, 0.25_f32), (2, -0.125)] {
++    // 1 − β^t for the first two steps, rounded once to f32.
++    let updates = [
++        (1, 0.25_f32, 0.1_f32, 0.001_f32),
++        (2, -0.125, 0.19, 0.001999),
++    ];
++    for (step, grad, c1, c2) in updates {
+         for p in Parameter::ALL {
+             g[p][0] = grad;
+         }
+-        // β1=.9、β2=.999の定義式。f32モーメントをf64で補正する。
++        // A zero initial weight exposes rounding in the first update itself.
+         em += (grad - em) * 0.1;
+         ev = 0.999 * ev + 0.001 * (grad * grad);
+         for p in Parameter::ALL {
+@@ -322,9 +323,7 @@ fn adam_matches_two_hand_calculated_updates_and_both_groups() {
+             };
+             let lr = group.lr * 0.5;
+             expected[p as usize] *= (1.0 - lr * group.weight_decay) as f32;
+-            expected[p as usize] -= (lr * (f64::from(em) / (1.0 - 0.9_f64.powi(step)))
+-                / ((f64::from(ev) / (1.0 - 0.999_f64.powi(step))).sqrt() + 1e-8))
+-                as f32;
++            expected[p as usize] -= (lr as f32 * (em / c1)) / ((ev / c2).sqrt() + 1e-8);
+         }
+         opt.update(&mut w, &g, 0.5).unwrap();
+         for p in Parameter::ALL {
+@@ -332,7 +331,7 @@ fn adam_matches_two_hand_calculated_updates_and_both_groups() {
+             assert_eq!(opt.m[p][0].to_bits(), em.to_bits());
+             assert_eq!(opt.v[p][0].to_bits(), ev.to_bits());
+         }
+-        assert_eq!(opt.step, step as u64);
++        assert_eq!(opt.step, step);
+     }
+     for p in Parameter::ALL {
+         assert!(w[p][p.active_len()..].iter().all(|v| v.to_bits() == 0));
+@@ -378,7 +377,16 @@ fn adam_clips_only_the_required_arrays_and_rejects_bad_inputs_atomically() {
+     }
+     let original = w.clone();
+     let state = opt.clone();
+-    for multiplier in [-1.0, 0.0, f64::NAN, f64::INFINITY] {
++    let bad_multipliers = [
++        -1.0,
++        0.0,
++        f64::NAN,
++        f64::INFINITY,
++        f64::from_bits(1),
++        1e-44,
++        1e42,
++    ];
++    for multiplier in bad_multipliers {
+         assert!(opt.update(&mut w, &g, multiplier).is_err());
+         assert_eq!(w, original);
+         assert_eq!(opt, state);
+@@ -394,6 +402,22 @@ fn adam_clips_only_the_required_arrays_and_rejects_bad_inputs_atomically() {
+     assert_eq!(opt, state);
+ }
+ 
++#[test]
++fn adam_step_constants_reject_invalid_bias_correction_and_decay() {
++    use super::optimizer::Coefficients;
++
++    let mut config = OptimizerConfig::default();
++    assert!(Coefficients::for_step(0, config, 1.0).is_err());
++
++    config.ft.lr = f64::from(f32::from_bits(1));
++    let [ft, _] = Coefficients::for_step(1, config, 1.0).unwrap();
++    assert_eq!(ft.lr.to_bits(), 1);
++
++    config.ft.lr = 1.0;
++    config.ft.weight_decay = f64::MAX;
++    assert!(Coefficients::for_step(1, config, 1.0).is_err());
++}
++
+ #[test]
+ fn adam_l1_weight_boundaries_allow_export_of_shared_sums() {
+     let mut w = Parameters::zeros();
+diff --git a/crates/minase-trainer/tests/train_cli.rs b/crates/minase-trainer/tests/train_cli.rs
+index a9905ec9..7b282cfe 100644
+--- a/crates/minase-trainer/tests/train_cli.rs
++++ b/crates/minase-trainer/tests/train_cli.rs
+@@ -182,9 +182,9 @@ fn cli_subcommands_require_scales_and_rules_and_reject_invalid_scales() {
+ fn validation_plateau_keeps_first_trained_checkpoint_across_resume() {
+     let fixture = Fixture::new();
+     let mut args = fixture.args("plateau", 2);
+-    // f32の重みが変化しない学習率で、すべての検証時点を同率にする。
+-    args.training.lr_ft = 1e-100;
+-    args.training.lr_head = 1e-100;
++    // 最小倍率0.027でも単精度で正の微小な学習率を使い、検証損失を同率にする。
++    args.training.lr_ft = 1e-30;
++    args.training.lr_head = 1e-30;
+     args.validation_patience = Some(2.try_into().unwrap());
+     let first = run(args.clone()).unwrap();
+     assert_eq!(first.selected_superbatch, Some(1));

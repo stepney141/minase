@@ -459,3 +459,5 @@ A型は、王の位置で条件付けず、盤上の全部の駒の駒状態と�
 - 2026年11月27日 [静止探索に入れない獅子の手は、捕獲の生成の後で除く](keep-filtering-excluded-lion-captures-after-qsearch-generation.md)
 - 2026年11月29日 [NNUEの学習器は、学習と検証のバッチを常駐のワーカーで番号の剰余により分担して組み、番号順に受け取る](build-nnue-training-batches-with-resident-ordered-workers.md)
 - 2026年11月29日 [Simpleの学習では、更新しても値の変わらない第1層の行のAdamWと、書かなかった行の勾配の消去を省く](skip-unchanged-simple-first-layer-rows-in-adamw-and-gradient-clearing.md)
+- 2026年11月29日 [LayerStackのAdamWは、ホストで丸めた単精度の定数を使い、要素ごとに単精度で計算する](compute-the-layerstack-adamw-in-single-precision.md)
+- 2026年11月29日 [Simpleの第1層の勾配の集約は、出現を4等分した範囲の中を単精度で足し、範囲どうしを倍精度でまとめる](sum-simple-sparse-gradient-ranges-in-single-precision.md)
