@@ -1,82 +1,111 @@
-//! 受信箱と時計を持つホストに接続する、スレッドを使わないUSIの入口。
+//! Single-threaded USI entry point backed by a host-managed inbox and monotonic clock.
 //!
-//! # Workerの受信箱と駆動
+//! # Worker Inbox and Driving
 //!
-//! ブラウザのWorkerは、画面から届いたUSIの行と受領時刻を受信箱に到着順で積む。
-//! 時刻には、すべて同じ単調時計のミリ秒値（ブラウザでは`performance.now()`）を使う。
+//! In a browser Web Worker, the host appends incoming USI lines from the UI together with their
+//! receipt timestamps to an inbox in arrival order. All timestamps must come from the same
+//! monotonic millisecond clock (such as `performance.now()` in browsers).
 //!
-//! | ホスト関数 | 役割 |
+//! | Host method | Role |
 //! |---|---|
-//! | [`now_ms`](LocalHost::now_ms) | 探索の時計が使う現在時刻を返す。 |
-//! | [`emit_line`](LocalHost::emit_line) | USIの応答を1行、画面へ送る。 |
-//! | [`take_line`](LocalHost::take_line) | 受信箱の先頭の行と受領時刻を取り出す。空なら`None`を返す。 |
-//! | [`yield_to_host`](LocalHost::yield_to_host) | Workerのイベントループへ制御を譲り、届いた行を受信箱へ積めるようにする。引数は探索の根から数えた手数である。 |
+//! | [`now_ms`](LocalHost::now_ms) | Returns the current monotonic timestamp in milliseconds used by the search clock. |
+//! | [`emit_line`](LocalHost::emit_line) | Sends one USI response line (without a trailing newline) back to the UI. |
+//! | [`take_line`](LocalHost::take_line) | Pops the oldest line and receipt timestamp from the inbox, or returns `None` when empty. |
+//! | [`yield_to_host`](LocalHost::yield_to_host) | Yields control to the host event loop so newly arrived lines can be appended to the inbox. Its `ply` argument is the current search depth in plies from the root. |
 //!
-//! Workerは最初の3つを通常のインポート、`yield_to_host`をJSPIで中断できるインポートとして実装する。
-//! `yield_to_host`では次のタスクまで制御を譲る。解決済みのPromiseを待つだけでは`message`イベントを処理できない。
-//! Workerは行を積んだとき、セッションが実行中でも中断中でもなければJSPIで包んだ[`drive`](LocalUsiSession::drive)を呼ぶ。
-//! 実行中も中断中も、Workerは受信箱への追加だけを行い、同じセッションへ再入しない。
-//! `drive`は受信箱が空で探索が実行中でなくなれば[`Waiting`](DriveStatus::Waiting)で戻る。探索の結果を保留していてもよい。
-//! `quit`を処理したときは残りの受信箱を消費せず[`Quit`](DriveStatus::Quit)で戻る。
+//! In WebAssembly hosts, the Worker implements the first three methods as ordinary synchronous
+//! imports and `yield_to_host` as a suspending import via JSPI (JavaScript Promise Integration).
+//! `yield_to_host` must yield until the next macrotask; awaiting an already-resolved Promise does
+//! not allow the Worker to process queued `message` events.
 //!
-//! # 照会の位置と時刻
+//! Whenever the Worker appends a line to the inbox and the session is neither running nor
+//! suspended, it calls [`drive`](LocalUsiSession::drive) (wrapped with JSPI). While the session is
+//! running or suspended, the Worker only appends to the inbox and must never re-enter the same
+//! session. [`drive`](LocalUsiSession::drive) returns [`Waiting`](DriveStatus::Waiting) once the
+//! inbox is empty and no search is actively executing, even when a finished search is holding its
+//! result. When `quit` is processed, `drive` returns [`Quit`](DriveStatus::Quit) without consuming
+//! any remaining lines in the inbox.
 //!
-//! 主ワーカーは4096ノードごとの時計検査`check_time`で、設定された実時間の間隔が経過していれば`yield_to_host`を呼び、再開後に受信箱を読む。
-//! 照会は、持ち時間の上限がないときと先読みの的中前に早期に戻る2箇所よりも前に行う。
-//! これにより`go infinite`への`stop`と`go ponder`への`ponderhit`も処理できる。
-//! 照会間隔と4096ノードの探索時間の和は処理の遅れの目安であり、Workerのタスクの順序や背面タブでの停止を含む上限ではない。
+//! # Polling Points and Timestamps
 //!
-//! 探索時計の原点は`go`の受領時刻である。
-//! 先読みが的中した時刻も、照会から再開して行を処理した時刻ではなく、Workerが`ponderhit`を受領した時刻とする。
-//! 画面からWorkerへ行が届くまでの遅れには、秒読みから差し引く設定値`ByoyomiMargin`で余裕を取る。
+//! During alpha-beta search, the main worker runs `check_time` every 4,096 nodes. Whenever the
+//! configured wall-clock `poll_interval` has elapsed, it invokes
+//! [`yield_to_host`](LocalHost::yield_to_host) and drains the inbox upon resuming. Polling happens
+//! before the two early returns for searches without a time limit and for ponder searches awaiting
+//! `ponderhit`, so `stop` for `go infinite` and `ponderhit` for `go ponder` are still observed.
+//! The sum of `poll_interval` and the search time for 4,096 nodes gives an estimate of typical
+//! polling delay rather than a hard upper bound, because Worker task scheduling and background-tab
+//! throttling can introduce additional delay.
 //!
-//! # 探索中に届く行の処理の順序
+//! The search clock origin is the receipt timestamp (`received_ms`) of the `go` command. Likewise,
+//! the `ponderhit` timestamp is the receipt timestamp recorded when the Worker received
+//! `ponderhit`, not the later time when polling resumed and processed the line. To absorb
+//! UI-to-Worker delivery latency under byoyomi, configure `byoyomi_margin_ms` (`ByoyomiMargin`),
+//! which is subtracted from the byoyomi budget.
 //!
-//! 探索は受信箱から行を1つずつ取り出し、到着順に処理する。
-//! `ponderhit`はその場で処理し、2つ目の`go`はその場で拒否する。
-//! `stop`は探索を止めて結果を返す決定、`gameover`と`quit`は探索を止めて結果を捨てる決定である。
-//! `gameover`と`quit`自体は、`isready`、`setoption`、`position`などと同様に、USIの保留列に積む。
+//! # Command Ordering During Search
 //!
-//! 停止を決めた時点で受信箱からの取り出しをやめる。
-//! 探索関数が戻ったら探索器を回収し、結果を返すか捨てるかを決定どおりに完了してから、待機状態で保留列、受信箱の順に処理する。
-//! 停止を受けていない`go infinite`や、的中も停止も受けていない`go ponder`が自然に終わったときは、探索関数から戻っても待機状態に移らず、結果を保留する。
-//! 受信箱が空なら、その状態を次の`drive`に持ち越す。
+//! During search, lines are popped from the inbox one by one and processed in arrival order.
+//! `ponderhit` is handled immediately, and a second `go` is rejected immediately with
+//! `info string error: go is already running`. `stop` stops the search and schedules reporting
+//! `bestmove`, whereas `gameover` and `quit` stop the search and schedule discarding the result.
+//! Like `isready`, `setoption`, and `position`, the `gameover` and `quit` commands themselves are
+//! pushed onto the USI deferred queue.
 //!
-//! 以下の`go ponder`は、探索の制限を指定した先読みを指す。
+//! Once a stop decision (`stop`, `gameover`, or `quit`) is made, polling stops popping further
+//! lines from the inbox. When the search function returns, the session reclaims the searcher,
+//! finishes emitting or discarding the result as decided, and then returns to the idle loop,
+//! draining the deferred queue before pulling from the inbox. If an unstopped `go infinite` or an
+//! unhit, unstopped `go ponder` completes naturally, the session remains out of idle state and
+//! holds the result; if the inbox is empty, that held state carries over to the next
+//! [`drive`](LocalUsiSession::drive) call.
 //!
-//! | 行の列 | 期待する結果 |
+//! In the table below, `go ponder` denotes a ponder search with finite search limits:
+//!
+//! | Command sequence | Expected outcome |
 //! |---|---|
-//! | `go ponder`の直後に`stop` | 止めた探索の結果か、すでに保留した結果を`bestmove`で1回だけ返す。 |
-//! | `go ponder`の後に`ponderhit` | 実行中なら同じ探索を的中後の持ち時間で続ける。実行中でも結果を保留中でも、`bestmove`を1回だけ返す。 |
-//! | `go ponder`の後に`stop`、`gameover`、`isready` | `stop`に対する`bestmove`を1回返してから`gameover`を処理し、`readyok`を1回返す。 |
-//! | `go ponder`の後に`gameover`、`isready` | 探索結果を捨て、`bestmove`を返さず、`readyok`を1回返す。 |
-//! | 時計つきの`go`の後に`gameover`、`isready` | 探索結果を捨て、`bestmove`を返さず、`readyok`を1回返す。 |
-//! | `go infinite`の後に`isready`、`stop` | `bestmove`を1回返してから`readyok`を1回返す。 |
-//! | 探索中の2つ目の`go` | `info string error: go is already running`で拒否し、実行中の探索を続ける。 |
+//! | `go ponder` followed immediately by `stop` | Emits `bestmove` once, either from the stopped search or from the already-held result. |
+//! | `go ponder` followed by `ponderhit` | If still running, continues the same search under post-hit timing; emits `bestmove` once whether running or already holding a result. |
+//! | `go ponder`, then `stop`, `gameover`, `isready` | Emits `bestmove` once for `stop`, then processes `gameover`, then emits `readyok` once. |
+//! | `go ponder`, then `gameover`, `isready` | Discards the search result without emitting `bestmove`, then emits `readyok` once. |
+//! | Timed `go`, then `gameover`, `isready` | Discards the search result without emitting `bestmove`, then emits `readyok` once. |
+//! | `go infinite`, then `isready`, `stop` | Emits `bestmove` once, then emits `readyok` once. |
+//! | Second `go` during search | Emits `info string error: go is already running` and continues the active search. |
 //!
-//! `gameover`を処理すると対局待ちの状態に移る。
-//! 上の例で`readyok`の直後に`go depth 1`を送ると`go requires an active game`で拒否され、`position startpos`を送ってからであれば探索が始まる。
+//! Processing `gameover` returns the engine to
+//! [`EngineLifecycle::AwaitingStart`](crate::protocol::EngineLifecycle::AwaitingStart). Sending
+//! `go depth 1` immediately after `readyok` in the examples above is rejected with
+//! `info string error: go requires an active game`, whereas sending `position startpos` first
+//! starts a new game so `go` succeeds.
 //!
-//! # Web版の設定
+//! # Web Session Configuration
 //!
-//! アプリは評価源、`USI_Hash`の既定値と上限、照会の間隔、および`ByoyomiMargin`の既定値を[`LocalSessionConfig`]で渡す。
-//! `usi`への応答では`USI_Hash`と`ByoyomiMargin`を設定どおりに宣言し、`Threads`と`EvalFile`は宣言しない。
-//! `setoption`で範囲外の値や未宣言のオプションを指定すると、置換表を確保する前にエラーで拒否する。
-//! 置換表が未確保なら、`isready`または`go`が設定の既定容量で確保する。
+//! The embedding application supplies the evaluation source, default and maximum `USI_Hash` sizes,
+//! polling interval, and default `ByoyomiMargin` through [`LocalSessionConfig`]. In response to
+//! `usi`, the session declares `USI_Hash` and `ByoyomiMargin` using those configured values and
+//! omits `Threads` and `EvalFile`. A `setoption` command with an out-of-range value or an
+//! undeclared option name is rejected with an error before allocating a transposition table. If no
+//! transposition table has been allocated yet, `isready` or `go` allocates one at
+//! `hash_default_mib`.
 //!
-//! アプリの画面で使う`USI_Hash`の既定値と上限は、セッションが宣言した値に揃える。
-//! 置換表は新しい表を確保してから古い表を捨て、wasmの線形メモリは一度広がると縮まない。
-//! そのため、上限を決めるときは、置換表以外のピークに加えて上限の2倍までの置換表の容量を見込む。
+//! Application UIs should match their `USI_Hash` default and maximum to the values declared by the
+//! session. Because resizing allocates the replacement transposition table before freeing the old
+//! one and WebAssembly linear memory never shrinks once grown, choose `hash_max_mib` so that peak
+//! non-table memory plus up to twice `hash_max_mib` fits within the memory budget.
 //!
-//! 評価源は構築時に読み込み、`isready`を繰り返しても同じものを使う。
-//! NNUEを選んだときは渡されたネットのファイル全体のSHA-256を期待値と照合し、一致しなければセッションの構築に失敗する。
-//! `embedded-pst-search`を有効にすると、このローカルセッションに限り、駒と升ごとの点数表に2駒の組の補正を足す埋め込みPST＋FMを明示的に選べる。
-//! PST＋FMはNNUEの読み込みに失敗したときの代わりではなく、nativeの`EvalFile`を使う探索も変えない。
-//! PST＋FMを選んだセッションは`isready`で`network_sha256`を報告せず、`eval`によるNNUEの診断はエラーを返す。
-//!
-//! ホスト依存の切り分けの理由は`docs/adr/gate-host-dependent-code-behind-the-default-native-feature.md`、
-//! 探索をUSIから駆動する理由は`docs/adr/call-search-from-protocol-modules.md`にある。
-//! 評価源の選択の理由は`docs/adr/search-with-an-evalfile-nnue-and-allow-the-embedded-pst-and-fm-only-in-the-browser-session.md`にある。
+//! The evaluation source is loaded during [`LocalUsiSession::new`] and reused across repeated
+//! `isready` commands. When [`LocalEvaluation::Nnue`] is selected, the full-file SHA-256 digest is
+//! checked against `expected_sha256` during construction, failing with
+//! [`LocalSessionConfigError::NetworkChecksum`] on mismatch. When the `embedded-pst-search`
+//! feature is enabled, this local session can explicitly select `LocalEvaluation::EmbeddedPstFm`
+//! (a Piece-Square Table plus two-piece Factorization Machine model embedded in `minase`).
+//! Embedded PST+FM is not a fallback for NNUE loading failures and does not affect native
+//! `EvalFile` search. Sessions using embedded PST+FM omit `network_sha256` on `isready`, and the
+//! `eval` diagnostic command returns an error.
+
+// ホスト依存の切り分けの理由は docs/adr/gate-host-dependent-code-behind-the-default-native-feature.md、
+// 探索を USI から駆動する理由は docs/adr/call-search-from-protocol-modules.md、
+// 評価源の選択の理由は docs/adr/search-with-an-evalfile-nnue-and-allow-the-embedded-pst-and-fm-only-in-the-browser-session.md にある。
 
 use std::cell::RefCell;
 use std::fmt;
@@ -97,80 +126,88 @@ use super::{
     IdleAction, MAX_BYOYOMI_MARGIN_MS, SearchAction, SearchRequest, UsiProtocol, write_error,
 };
 
-/// USIの1行と、ホストがその行を受け付けた時刻。
+/// One USI input line paired with its host receipt timestamp.
 pub struct ReceivedLine {
-    /// 改行を含まないUSIの行。
+    /// USI command line without a trailing newline.
     pub line: String,
-    /// `LocalHost::now_ms`と同じ時計で表した受領時刻（ミリ秒）。
+    /// Receipt timestamp in milliseconds on the same monotonic clock as [`LocalHost::now_ms`].
     pub received_ms: f64,
 }
 
-/// ローカルセッションが使う受信箱、出力、時計、および入力照会。
+/// Host interface providing the command inbox, output sink, monotonic clock, and yield hook for
+/// [`LocalUsiSession`].
 ///
-/// 時計を探索器と共有するため`Sync`を要求するが、メソッドは呼び出し元のスレッドでしか呼ばない。
-/// 譲っている間は受信箱への追加だけを行い、同じセッションへ再入してはならない。
+/// [`Sync`] is required so the search clock can share a reference to the host, even though every
+/// method is invoked only on the thread running [`LocalUsiSession::drive`]. While yielded inside
+/// [`LocalHost::yield_to_host`], the host may only enqueue incoming lines and must not re-enter
+/// the same session.
 pub trait LocalHost: Sync {
-    /// 受信箱の先頭を取り出す。空なら`None`を返す。
+    /// Pops the oldest line from the inbox, or returns `None` when the inbox is empty.
     fn take_line(&self) -> Option<ReceivedLine>;
-    /// 改行を含まないUSIの出力を1行送る。
+    /// Emits one USI output line without a trailing newline.
     fn emit_line(&self, line: &str);
-    /// `performance.now()`のような、単調増加する有限の非負の時刻をミリ秒で返す。
+    /// Returns a finite, non-negative, monotonically non-decreasing timestamp in milliseconds
+    /// (such as `performance.now()`).
     fn now_ms(&self) -> f64;
-    /// ホストのイベントループへ制御を譲る。戻ってから受信箱を読む。
-    /// `ply`は照会時点の探索の根から数えた手数である。
+    /// Yields control to the host event loop so newly arrived lines can enter the inbox before
+    /// polling resumes.
+    ///
+    /// `ply` is the current search depth in plies from the root.
     fn yield_to_host(&self, ply: u32);
 }
 
-/// ローカルセッションが起動時に選ぶ評価源。
+/// Evaluation source selected when constructing a [`LocalUsiSession`].
 pub enum LocalEvaluation<'a> {
-    /// 外部で取得したNNUEのファイル全体と、その期待SHA-256。
+    /// Externally supplied NNUE file bytes verified against an expected SHA-256 digest.
     Nnue {
-        /// ネットのヘッダと重みを含むファイル全体。
+        /// Complete NNUE file bytes, including header and weights.
         bytes: &'a [u8],
-        /// ファイル全体の期待SHA-256。
+        /// Expected SHA-256 digest of the entire file.
         expected_sha256: [u8; 32],
     },
-    /// minaseに埋め込んだ重みによるPST＋FM。
+    /// Embedded Piece-Square Table and Factorization Machine (PST+FM) weights compiled into
+    /// `minase`.
     #[cfg(feature = "embedded-pst-search")]
     EmbeddedPstFm,
 }
 
-/// ローカルセッションの構築に必要な設定。
+/// Configuration required to construct a [`LocalUsiSession`].
 pub struct LocalSessionConfig<'a> {
-    /// 構築時に検証して読み込む評価源。
+    /// Evaluation source validated and loaded during construction.
     pub evaluation: LocalEvaluation<'a>,
-    /// 置換表の既定容量（MiB）。1以上、上限以下とする。
+    /// Default transposition table size in MiB (`1 <= hash_default_mib <= hash_max_mib`).
     pub hash_default_mib: usize,
-    /// 置換表の許容上限（MiB）。
+    /// Maximum allowed transposition table size in MiB.
     pub hash_max_mib: usize,
-    /// 入力照会の実時間の間隔。0なら時計を検査するたびに照会する。
+    /// Wall-clock interval between input polls during search; [`Duration::ZERO`] polls on every
+    /// clock check.
     pub poll_interval: Duration,
-    /// 秒読みの時間から差し引く既定の余裕（0〜60,000 ms）。
+    /// Default safety margin subtracted from byoyomi time in milliseconds (`0..=60_000`).
     pub byoyomi_margin_ms: u64,
 }
 
-/// ローカルセッションの初期化を完了できなかった理由。
+/// Error returned when [`LocalUsiSession::new`] rejects a configuration or evaluation source.
 #[derive(Debug)]
 pub enum LocalSessionConfigError {
-    /// 既定容量と上限が有効な範囲になっていない。
+    /// The default or maximum transposition table size is invalid or overflows byte sizing.
     InvalidHashRange {
-        /// 指定された既定容量（MiB）。
+        /// Configured default size in MiB.
         default_mib: usize,
-        /// 指定された上限（MiB）。
+        /// Configured maximum size in MiB.
         max_mib: usize,
     },
-    /// 秒読みの余裕が宣言可能な範囲に入っていない。
+    /// The configured `ByoyomiMargin` default exceeds the declarable maximum (`60,000` ms).
     InvalidByoyomiMargin(u64),
-    /// ネットの復号に失敗した。
+    /// Decoding the supplied NNUE network bytes failed.
     NetworkFormat(FormatError),
-    /// 復号したネットのファイル全体のSHA-256が期待値と異なる。
+    /// The full-file SHA-256 digest of the decoded NNUE file did not match `expected`.
     NetworkChecksum {
-        /// 呼び出し側が期待した値。
+        /// Expected SHA-256 digest supplied by the caller.
         expected: [u8; 32],
-        /// 実際に渡されたファイル全体の値。
+        /// Actual SHA-256 digest of `bytes`.
         actual: [u8; 32],
     },
-    /// 埋め込みPST＋FMの重みの復号に失敗した。
+    /// Decoding the embedded PST+FM weights failed.
     #[cfg(feature = "embedded-pst-search")]
     EmbeddedPstFormat(pst::Error),
 }
@@ -218,16 +255,16 @@ impl std::error::Error for LocalSessionConfigError {
     }
 }
 
-/// ホストが探索時計に使えない時刻を渡した理由。
+/// Error returned when a [`LocalHost`] supplies an invalid or non-monotonic timestamp.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum HostTimeError {
-    /// 時刻が有限の非負の値でないか、ナノ秒で表現できる上限を超えた。
+    /// Timestamp was negative, non-finite, or exceeded the representable nanosecond range.
     InvalidMilliseconds(f64),
-    /// `now_ms`が前回の読み取りより前の時刻を返した。
+    /// [`LocalHost::now_ms`] returned a timestamp earlier than a previous reading.
     ClockWentBackwards,
-    /// 行の受領時刻がホストの現在時刻より後になっている。
+    /// A line's `received_ms` timestamp was later than [`LocalHost::now_ms`].
     ReceiptAfterClock,
-    /// `ponderhit`の受領時刻が`go`より前になっている。
+    /// A `ponderhit` line's `received_ms` timestamp preceded the active `go` command's timestamp.
     PonderHitBeforeGo,
 }
 
@@ -244,18 +281,117 @@ impl fmt::Display for HostTimeError {
 
 impl std::error::Error for HostTimeError {}
 
-/// ローカルセッションの駆動が戻った理由。
+/// Reason [`LocalUsiSession::drive`] returned control to the host.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DriveStatus {
-    /// 受信箱は空で、探索は実行中でない。保留中の結果は次の呼び出しに持ち越す。
+    /// The inbox is empty and no search is actively running; any held result carries over to the
+    /// next call.
     Waiting,
-    /// `quit`で終了した。残りの受信箱は消費しない。
+    /// The session processed `quit` and stopped without consuming any remaining inbox lines.
     Quit,
 }
 
-/// ホストの受信箱に届くUSIの行で、呼び出したスレッドのαβ探索を駆動する。
+/// Drives single-threaded alpha-beta search from USI commands supplied through a [`LocalHost`]
+/// inbox.
 ///
-/// 駆動、探索中の行の順序、および設定は[モジュールの契約](crate::protocol::usi::local)を参照。
+/// See the [module documentation](crate::protocol::usi::local) for the full inbox, polling,
+/// command-ordering, and configuration contracts.
+///
+/// # Examples
+///
+/// ```
+/// use std::collections::VecDeque;
+/// use std::sync::Mutex;
+/// use std::time::Duration;
+///
+/// use minase::eval::nnue::input::FeatureSet;
+/// use minase::eval::nnue::{LayerStackNetwork, LayerStackParameters, decode_network_file};
+/// use minase::protocol::usi::local::{
+///     DriveStatus, LocalEvaluation, LocalHost, LocalSessionConfig, LocalUsiSession, ReceivedLine,
+/// };
+///
+/// struct MemoryHost {
+///     inbox: Mutex<VecDeque<ReceivedLine>>,
+///     outbox: Mutex<Vec<String>>,
+/// }
+///
+/// impl LocalHost for MemoryHost {
+///     fn take_line(&self) -> Option<ReceivedLine> {
+///         self.inbox.lock().unwrap().pop_front()
+///     }
+///     fn emit_line(&self, line: &str) {
+///         self.outbox.lock().unwrap().push(line.to_owned());
+///     }
+///     fn now_ms(&self) -> f64 {
+///         1_000.0
+///     }
+///     fn yield_to_host(&self, _ply: u32) {}
+/// }
+///
+/// let dims = FeatureSet::A.spec().dimensions();
+/// let width = 2;
+/// let bytes = LayerStackNetwork::new(LayerStackParameters {
+///     width,
+///     fv_scale: 16,
+///     ft_biases: vec![0; width],
+///     ft_weights: vec![0; dims * width],
+///     psqt_bias: 0,
+///     psqt_weights: vec![0; dims],
+///     l1_biases: vec![0; 16],
+///     l1_weights: vec![0; 16 * width],
+///     l2_biases: vec![0; 32],
+///     l2_weights: vec![0; 32 * 30],
+///     output_bias: 0,
+///     output_weights: vec![0; 32],
+/// })?
+/// .encode();
+/// let expected_sha256 = *decode_network_file(&bytes)?.sha256();
+///
+/// let mut session = LocalUsiSession::new(LocalSessionConfig {
+///     evaluation: LocalEvaluation::Nnue {
+///         bytes: &bytes,
+///         expected_sha256,
+///     },
+///     hash_default_mib: 1,
+///     hash_max_mib: 4,
+///     poll_interval: Duration::ZERO,
+///     byoyomi_margin_ms: 50,
+/// })?;
+///
+/// let commands = [
+///     "usi",
+///     "setoption name RuleSet value jcsa",
+///     "isready",
+///     "position startpos",
+///     "go depth 1",
+/// ];
+/// let host = MemoryHost {
+///     inbox: Mutex::new(
+///         commands
+///             .into_iter()
+///             .map(|line| ReceivedLine {
+///                 line: line.to_owned(),
+///                 received_ms: 1_000.0,
+///             })
+///             .collect(),
+///     ),
+///     outbox: Mutex::new(Vec::new()),
+/// };
+///
+/// assert_eq!(session.drive(&host)?, DriveStatus::Waiting);
+/// {
+///     let out = host.outbox.lock().unwrap();
+///     assert!(out.iter().any(|line| line == "readyok"));
+///     assert!(out.iter().any(|line| line.starts_with("bestmove ")));
+/// }
+///
+/// host.inbox.lock().unwrap().push_back(ReceivedLine {
+///     line: "quit".to_owned(),
+///     received_ms: 1_000.0,
+/// });
+/// assert_eq!(session.drive(&host)?, DriveStatus::Quit);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 pub struct LocalUsiSession {
     protocol: UsiProtocol,
     poll_interval: Duration,
@@ -264,8 +400,21 @@ pub struct LocalUsiSession {
 }
 
 impl LocalUsiSession {
-    /// 設定と評価源を検査し、規則が未設定のセッションを構築する。
-    /// `USI_Hash`の既定値と上限は正で、上限はバイト単位で表現できる範囲に限る。
+    /// Validates `config`, loads the selected evaluation source, and creates a session with no
+    /// rule set configured yet.
+    ///
+    /// `USI_Hash` defaults and limits must be positive, and `hash_max_mib` must fit in `usize`
+    /// when converted to bytes.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`LocalSessionConfigError::InvalidHashRange`] if `hash_default_mib` is `0`,
+    /// exceeds `hash_max_mib`, or `hash_max_mib * 1024 * 1024` overflows `usize`. Returns
+    /// [`LocalSessionConfigError::InvalidByoyomiMargin`] if `byoyomi_margin_ms` exceeds `60_000`.
+    /// Returns [`LocalSessionConfigError::NetworkFormat`] or
+    /// [`LocalSessionConfigError::NetworkChecksum`] if [`LocalEvaluation::Nnue`] fails decoding or
+    /// SHA-256 verification. With the `embedded-pst-search` feature enabled, returns
+    /// `LocalSessionConfigError::EmbeddedPstFormat` if the embedded PST+FM weights fail to decode.
     pub fn new(config: LocalSessionConfig<'_>) -> Result<Self, LocalSessionConfigError> {
         if !(1..=config.hash_max_mib).contains(&config.hash_default_mib)
             || config.hash_max_mib.checked_mul(1024 * 1024).is_none()
@@ -318,8 +467,18 @@ impl LocalUsiSession {
         })
     }
 
-    /// 受信箱と探索を駆動する。実行中や照会で中断中は同じセッションに再入しない。
-    /// ホストの時計やUSIの準備に失敗した場合は、元の原因を持つ入出力エラーを返す。
+    /// Drains the host inbox and executes any requested alpha-beta searches until the session is
+    /// waiting or quits.
+    ///
+    /// Callers must not re-enter this method on the same session while an earlier call is running
+    /// or suspended inside [`LocalHost::yield_to_host`]. Once `quit` has been handled, subsequent
+    /// calls return `Ok(DriveStatus::Quit)` immediately.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`io::Error`] wrapping the underlying cause if the host reports an invalid or
+    /// non-monotonic timestamp ([`HostTimeError`]), if `isready` arrives before `RuleSet` is set
+    /// ([`RuleSetNotSet`](crate::protocol::RuleSetNotSet)), or if searcher preparation fails.
     pub fn drive(&mut self, host: &dyn LocalHost) -> io::Result<DriveStatus> {
         if self.quit {
             return Ok(DriveStatus::Quit);

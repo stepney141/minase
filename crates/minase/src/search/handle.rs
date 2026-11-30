@@ -16,9 +16,9 @@ use crate::search::limits::SearchLimits;
 use crate::search::snapshot::SearchSnapshot;
 use crate::search::{HistoryTables, Searcher, TranspositionTable};
 
-/// 実行中の探索チームを操作するハンドル。
+/// Handle controlling a running background search team.
 ///
-/// 値を破棄すると探索チームへ停止を要求し、全ワーカーを回収するまで待つ。
+/// Dropping a `SearchHandle` requests termination and waits until all search workers have exited.
 pub struct SearchHandle {
     /// 探索イベントの受信端。
     pub(super) events: mpsc::Receiver<SearchEvent>,
@@ -33,25 +33,32 @@ pub struct SearchHandle {
 }
 
 impl SearchHandle {
-    /// 探索イベントの受信端を返す。読み筋は`lines`に最善から順位順で格納される。
+    /// Returns the receiver for [`SearchEvent`] progress and completion notifications.
+    ///
+    /// Principal variations in each event's `lines` field are ordered from best to worst.
     pub fn events(&self) -> &mpsc::Receiver<SearchEvent> {
         &self.events
     }
 
-    /// 先読みを的中の時点から計時する。重複した通知は無視する。
+    /// Starts the move clock for a pondering search from the moment of the ponderhit.
+    ///
+    /// Duplicate calls are ignored.
     pub fn ponderhit(&self) {
         record_ponderhit(&self.hit_ns, self.clock.elapsed());
     }
 
-    /// 探索チーム全体へ停止を要求する。
+    /// Requests that all workers in the search team stop as soon as possible.
     pub fn request_stop(&self) {
         self.stop.store(true, AtomicOrdering::Relaxed);
     }
 
-    /// 探索チームへ停止を要求して全ワーカーの終了を待ち、探索器を返す。
+    /// Requests termination, waits for all workers to finish, and returns the [`Searcher`].
     ///
-    /// パニックはペイロードを、推論の失敗は元のエラーを保持して返す。
-    /// いずれの場合も探索イベントの[`SearchEvent::Finished`]は送信されない。
+    /// # Errors
+    ///
+    /// Returns [`SearchJoinError::Panic`] if a worker panicked, or (with the `native` feature)
+    /// `SearchJoinError::Inference` / `SearchJoinError::Mcts` if PV-MCTS inference or tree
+    /// operations failed. In any error case, no [`SearchEvent::Finished`] event is emitted.
     pub fn join(mut self) -> Result<Searcher, SearchJoinError> {
         self.stop_and_join()
             .expect("a live SearchHandle must own its search thread")
@@ -114,7 +121,10 @@ fn record_ponderhit(hit_ns: &AtomicU64, elapsed: Duration) {
     );
 }
 
-/// 呼び出したスレッドの探索へ停止と先読み的中を通知する。探索ごとに新しく作る。
+/// Control handle for signaling stop and ponderhit to a single-threaded search running on the
+/// caller's thread via [`search_on_current_thread`].
+///
+/// Construct a fresh instance for each search.
 pub struct CurrentThreadSearchControl {
     pub(super) stop: AtomicBool,
     pub(super) hit_ns: AtomicU64,
@@ -122,7 +132,9 @@ pub struct CurrentThreadSearchControl {
 }
 
 impl CurrentThreadSearchControl {
-    /// 先読みなら的中の通知まで計時を止めた状態で作る。
+    /// Creates a new control handle.
+    ///
+    /// When `ponder` is `true`, time limits remain suspended until [`Self::ponderhit`] is called.
     pub const fn new(ponder: bool) -> Self {
         Self {
             stop: AtomicBool::new(false),
@@ -131,30 +143,35 @@ impl CurrentThreadSearchControl {
         }
     }
 
-    /// 次の停止判定で探索を停止させる。
+    /// Signals the running search to stop at the next stop check.
     pub fn request_stop(&self) {
         self.stop.store(true, AtomicOrdering::Relaxed);
     }
 
-    /// 探索時計の起点から的中を受領した時刻までの経過時間を通知する。
-    /// 先読みでない探索や、2回目以降の通知では何もしない。
+    /// Records the elapsed time from the search clock origin at which a ponderhit arrived.
+    ///
+    /// Has no effect on non-ponder searches or after the first ponderhit.
     pub fn ponderhit(&self, elapsed: Duration) {
         record_ponderhit(&self.hit_ns, elapsed);
     }
 }
 
-/// 指定局面を別スレッドのワーカーで反復深化探索し、完了まで呼び出し側を待たせる。
-/// `histories`は`threads`と同じワーカー数で作成し、次の探索へ持ち越す。
-/// OSのスレッドと時計を持たない環境では[`search_on_current_thread`]を使う。
+/// Runs iterative-deepening alpha-beta search synchronously using worker threads and blocks until
+/// completion.
 ///
-/// ノード上限によって反復深化が中断された場合は、直前に完了した深さの
-/// 結果を返す。深さ1の完了前に中断された場合も、スナップショットが保持する
-/// ルート合法手の先頭を返す。
+/// `histories` should be constructed with the same worker count as `threads` and reused across
+/// searches within the same game. In environments without OS threads or monotonic clocks (such as
+/// `wasm32-unknown-unknown`), use [`search_on_current_thread`] instead.
+///
+/// If a node or time limit interrupts iterative deepening, the result of the last fully completed
+/// depth is returned; if interrupted before depth 1 finishes, the first move in
+/// [`SearchSnapshot::root_moves`] is returned at depth `0`.
 ///
 /// # Errors
 ///
-/// 無期限探索、またはネットが対応しない王駒構成の根を指定した場合は
-/// [`SearchError`]を返す。
+/// Returns [`SearchError::InfiniteSynchronousSearch`] if `limits` is infinite, or
+/// [`SearchError::UnsupportedRoot`] if `nnue` does not support the root position's royal piece
+/// configuration.
 pub fn search(
     nnue: &Network,
     snapshot: &SearchSnapshot,
@@ -191,18 +208,22 @@ pub fn search(
     .result)
 }
 
-/// スレッドを生成せず、呼び出したスレッド上で1ワーカーの反復深化探索を実行する。
+/// Runs single-worker iterative-deepening alpha-beta search directly on the calling thread without
+/// spawning OS threads.
 ///
-/// 時計は探索の経過時間と制限時間の判定に使う。時計の起点は呼び出し側が決める。
-/// `on_progress`には完了した反復ごとに同じスレッドから進捗を届ける。
-/// `on_poll`は時間制限の有無や的中前かどうかにかかわらず、主ワーカーの時計検査の冒頭で
-/// 根からの手数を受け取る。照会中に`control`へ停止や的中を通知できる。
-/// `histories`を次の探索に持ち越し、ワーカー数が1でなければ1ワーカー分で作り直す。
-/// 探索に必要なスタック容量は呼び出し側が確保する。
+/// `clock` measures elapsed search time from a caller-defined origin. `on_progress` is invoked on
+/// the same thread after each completed iteration. `on_poll` is invoked with the current ply from
+/// the root at the start of every clock check regardless of whether time limits or ponder mode are
+/// active, allowing the caller to signal stop or ponderhit through `control`. `histories` is
+/// carried over to subsequent searches and automatically resized to one worker if its worker count
+/// differs from `1`. Callers are responsible for ensuring sufficient stack space on the calling
+/// thread.
 ///
 /// # Errors
 ///
-/// 無期限探索に照会関数がない場合、またはネットが根の王駒構成に対応しない場合は拒否する。
+/// Returns [`SearchError::InfiniteSynchronousSearch`] if `limits` is infinite and `on_poll` is
+/// `None`, or [`SearchError::UnsupportedRoot`] if `nnue` does not support the root position's
+/// royal piece configuration.
 #[allow(clippy::too_many_arguments)]
 pub fn search_on_current_thread(
     nnue: &Network,
@@ -228,15 +249,15 @@ pub fn search_on_current_thread(
     )
 }
 
-/// 探索スレッドのパニックと、型を保持した探索の失敗。
+/// Error returned by [`SearchHandle::join`] when a background search fails or panics.
 #[derive(Debug)]
 pub enum SearchJoinError {
-    /// スレッドのパニックのペイロード。
+    /// Panic payload from a search worker thread.
     Panic(Box<dyn Any + Send + 'static>),
-    /// ネットの推論の失敗。
+    /// Neural-network inference failure during PV-MCTS.
     #[cfg(feature = "native")]
     Inference(crate::nn::NnError),
-    /// MCTSの木または駆動部の契約違反。
+    /// Tree or driver contract failure during PV-MCTS.
     #[cfg(feature = "native")]
     Mcts(crate::search::mcts::Error),
 }

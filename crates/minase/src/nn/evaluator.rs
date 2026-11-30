@@ -1,31 +1,84 @@
-//! 合法手の方策logitと手番側の勝率をまとめて求める評価器。
+//! Batch evaluator abstraction for policy logits and side-to-move win probabilities.
 
 use super::NnError;
 use minase_core::{Move, Position};
 
-/// 1局面の評価の依頼。
+/// Evaluation request for a single position and its legal moves.
 pub struct Query<'a> {
-    /// 評価する局面。
+    /// Position to evaluate.
     pub position: &'a Position,
-    /// 方策のlogitを求める着手。`position`の合法手であること。
+    /// Legal moves in `position` for which policy logits are requested.
     pub moves: &'a [Move],
 }
 
-/// 局面の束を評価し、指定した合法手の方策logitと手番側の勝率を返す。
+/// Evaluates a batch of positions, returning legal-move policy logits and side-to-move win
+/// probabilities.
 ///
-/// 方策全体のラベルは35,856個である。ONNX Runtimeによる実装は、メタデータ`policy_labels`の
-/// 表に従って詰めた16ビット浮動小数点（FP16）の出力を受け取り、各依頼の`moves`のラベルから
-/// 詰めた後の添字を逆引きして、必要なlogitだけをf32へ変換して集める。
-/// 非有限値の検査も、変換後のlogitとf32の価値だけに行う。
+/// The full policy space spans [`POLICY_SIZE`](super::POLICY_SIZE) (`35,856`) labels. The ONNX
+/// Runtime implementation ([`OnnxEvaluator`](super::OnnxEvaluator)) receives packed `f16` outputs
+/// indexed by the model's `policy_labels` metadata table, maps each requested legal move to its
+/// packed index, converts only the requested logits to `f32`, and checks finiteness on the
+/// extracted logits and the `f32` win probability.
+///
+/// # Examples
+///
+/// ```
+/// use minase::nn::{Evaluator, NnError, Query, softmax};
+/// use minase_core::{MoveGenerator, Position};
+///
+/// struct UniformEvaluator;
+///
+/// impl Evaluator for UniformEvaluator {
+///     fn evaluate(
+///         &mut self,
+///         queries: &[Query<'_>],
+///         logits: &mut Vec<f32>,
+///         values: &mut Vec<f32>,
+///     ) -> Result<(), NnError> {
+///         logits.clear();
+///         values.clear();
+///         for query in queries {
+///             logits.resize(logits.len() + query.moves.len(), 0.0);
+///             values.push(0.5);
+///         }
+///         Ok(())
+///     }
+/// }
+///
+/// let pos = Position::initial();
+/// let mut moves = Vec::new();
+/// MoveGenerator::standard().generate_moves(&pos, &mut moves);
+///
+/// let mut evaluator = UniformEvaluator;
+/// let mut logits = Vec::new();
+/// let mut values = Vec::new();
+/// evaluator.evaluate(
+///     &[Query {
+///         position: &pos,
+///         moves: &moves,
+///     }],
+///     &mut logits,
+///     &mut values,
+/// )?;
+///
+/// assert_eq!(logits.len(), moves.len());
+/// assert_eq!(values, vec![0.5]);
+/// softmax(&mut logits);
+/// assert!((logits.iter().sum::<f32>() - 1.0).abs() < 1e-6);
+/// # Ok::<(), NnError>(())
+/// ```
 pub trait Evaluator {
-    /// `queries`の各局面を評価する。
+    /// Evaluates every position in `queries`.
     ///
-    /// `logits`と`values`を空にしてから、依頼の順に、各依頼の`moves`と同じ順の
-    /// 方策logitを`logits`へ連結し、手番側の勝率（0〜1）を`values`へ1つずつ積む。
-    /// `queries`が空なら、両方のVecを空にして成功する。
+    /// Clears `logits` and `values` first, then processes `queries` in order: appends one policy
+    /// logit per move in `query.moves` (matching move order) to `logits`, and pushes one
+    /// side-to-move win probability in `[0.0, 1.0]` to `values`. When `queries` is empty, both
+    /// vectors are cleared and `Ok(())` is returned.
     ///
     /// # Errors
-    /// ネットの評価に失敗した場合は[`NnError`]を返す。
+    ///
+    /// Returns [`NnError`] if inference fails, the batch exceeds evaluator limits, or any output
+    /// violates the expected shape, finiteness, or range contract.
     fn evaluate(
         &mut self,
         queries: &[Query<'_>],

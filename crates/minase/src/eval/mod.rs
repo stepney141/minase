@@ -1,4 +1,9 @@
-//! 中将棋の静的評価関数。
+//! Static position evaluation for chu shogi.
+//!
+//! [`evaluate`] scores a [`minase_core::Position`] from the side to move's perspective in
+//! centipawns using a quantized NNUE (Efficiently Updatable Neural Network) from [`nnue`].
+//! [`pst`] exposes [`pst::Error`] for format errors reported when decoding embedded PST+FM
+//! evaluation data.
 
 #[doc(hidden)]
 pub mod features;
@@ -27,7 +32,16 @@ pub fn piece_state_of(piece: PieceCode) -> usize {
     features::piece_state(piece)
 }
 
-/// NNUEで局面を手番側の視点からセンチポーン評価する。
+/// Evaluates `position` statically from the side to move's perspective in centipawns using
+/// `network`.
+///
+/// The returned score is clamped to `[-28_999, 28_999]` so that static evaluations stay strictly
+/// below [`crate::search::MATE_THRESHOLD`].
+///
+/// # Errors
+///
+/// Returns [`nnue::input::AnchorError`] if `network` uses a king-anchored feature set
+/// ([`nnue::input::FeatureSet::HalfKpVm`]) and either side lacks a unique royal anchor.
 pub fn evaluate(
     network: &nnue::Network,
     position: &Position,

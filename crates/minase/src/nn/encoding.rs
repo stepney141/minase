@@ -1,34 +1,99 @@
-//! 手番側から見た局面を159面のネット入力へ符号化する。
+//! Encoding of chu shogi positions into 159 binary network input planes.
 
 use super::control::{CONTROL_PLANES, encode_control};
 use super::relative_square;
 use crate::eval::features::{PIECE_STATE_COUNT, piece_state};
 use minase_core::{BOARD_SQUARE_COUNT, Position};
 
-/// 駒の94面、先獅子の1面、および疑似利きの64面からなる入力平面数。
+/// Number of input planes (`159`): 94 piece planes, 1 lion capture trigger plane, and 64
+/// pseudo-attack control planes.
 pub const INPUT_PLANES: usize = 95 + CONTROL_PLANES;
-/// 159面×144升の入力要素数。
+/// Total number of input elements per position (`159 * 144 = 22,896`).
 pub const INPUT_SIZE: usize = INPUT_PLANES * BOARD_SQUARE_COUNT;
 
-/// 局面を手番側から見た159面へ符号化し、`out`を上書きする。
+// 規則参照:
+// - 先獅子（chu-shogi.md 第15条）は面94で符号化する。
+// - 成り権の保留を追跡する規則（chu-shogi.md 第30条のP1、P2、P5）および既出局面の再現を禁じる
+//   反復の規則（第31条のR2、R3）は159面へ符号化しない。
+// 設計根拠: `docs/adr/search-all-rule-codes-in-mcts-without-encoding-deferred-promotion.md`
+
+/// Encodes `position` from the side-to-move perspective into 159 binary planes, overwriting `out`.
 ///
-/// 並びは`[面][升]`で、添字は`面 * 144 + 相対升`である。
-/// 相対升は先手番なら[`minase_core::Square::dense_index`]、後手番なら
-/// `143 - dense_index`とし、筋と段の両方を反転して盤を180度回転する。
-/// 面0〜93は`相対陣営 * 47 + piece_state(piece)`で、手番側の駒を陣営0、相手の駒を陣営1とする。
-/// 面94は、直前の着手で獅子以外の駒が相手獅子を取った升（[`Position::lion_capture_square`]）に1を置く。
-/// 先獅子（chu-shogi.md第15条）の禁止は、この升と盤面から決まる。
-/// 面95〜158は駒種ごとの疑似利きと利き数の面である。
-/// 全要素を0にした後に該当箇所へ1を置くため、値は0か1だけである。
+/// The buffer uses `[plane][square]` row-major layout with element index
+/// `plane * 144 + relative_square`. For [`Color::Black`](minase_core::Color::Black),
+/// `relative_square` equals [`Square::dense_index`](minase_core::Square::dense_index). For
+/// [`Color::White`](minase_core::Color::White), the board is rotated 180 degrees so that
+/// `relative_square = 143 - dense_index`, inverting both file and rank. Every element of `out` is
+/// zeroed before active squares are marked with `1`, so every written byte is `0` or `1`.
 ///
-/// この159面だけで次の合法手が決まるのは、成り権の保留を追跡する規則（chu-shogi.md第30条のP1、P2、P5）も、
-/// 既出の局面の再現を禁じる反復の規則（第31条のR2、R3）も含まない規則セットに限る。
-/// 成り権の保留（[`Position::promotion_deferred`]）、過去の局面の履歴、および反復の回数は符号化しない。
-/// 保留だけが異なる2つの局面は同じ159面になるので、合法手は審判層から得て、ネットの出力からは決めない。
-/// 理由は`docs/adr/search-all-rule-codes-in-mcts-without-encoding-deferred-promotion.md`にある。
+/// # Plane Layout
+///
+/// - **Planes `0..94` (piece occupancy, 47 states per side)**:
+///   Each occupied square activates plane `relative_side * 47 + state`, where `relative_side` is
+///   `0` for the side to move and `1` for the opponent. The 47 piece states combine piece kind and
+///   current promotability:
+///   - States `0..29` represent pieces that cannot promote (either already promoted or inherently
+///     non-promotable kinds such as [`PieceKind::King`](minase_core::PieceKind::King),
+///     [`PieceKind::FreeKing`](minase_core::PieceKind::FreeKing), and
+///     [`PieceKind::Lion`](minase_core::PieceKind::Lion)), indexed by
+///     [`PieceKind::index`](minase_core::PieceKind::index).
+///   - States `29..47` represent unpromoted, promotable pieces for the 18 starting kinds that can
+///     promote, assigned sequentially in [`PieceKind::ALL`](minase_core::PieceKind::ALL) order
+///     (`Pawn` = `29`, `GoBetween` = `30`, `Lance` = `31`, `ReverseChariot` = `32`,
+///     `SideMover` = `33`, `VerticalMover` = `34`, `Bishop` = `35`, `Rook` = `36`,
+///     `DragonHorse` = `37`, `DragonKing` = `38`, `DrunkElephant` = `39`,
+///     `FerociousLeopard` = `40`, `BlindTiger` = `41`, `CopperGeneral` = `42`,
+///     `SilverGeneral` = `43`, `GoldGeneral` = `44`, `Kirin` = `45`, `Phoenix` = `46`).
+/// - **Plane `94` (lion capture trigger square)**:
+///   Marks the relative square of [`Position::lion_capture_square`] with `1` when the immediately
+///   preceding move captured an opponent lion with a non-lion piece. Together with the board state,
+///   this square determines prohibited lion counter-captures under the
+///   [chu shogi rules](https://github.com/stepney141/minase/blob/master/docs/rules/chu-shogi.md).
+/// - **Planes `95..159` (pseudo-attack control and attacker counts, 32 planes per side)**:
+///   Relative side `r` (`0` for the side to move, `1` for the opponent) occupies planes
+///   `95 + 32 * r .. 95 + 32 * (r + 1)`:
+///   - Planes `95 + 32 * r + k` (`k` in `0..29`) mark squares controlled by at least one piece of
+///     side `r` whose current [`PieceKind::index`](minase_core::PieceKind::index) is `k`.
+///   - Planes `95 + 32 * r + 29 + (c - 1)` (`c` in `1..=3`) mark squares controlled by at least
+///     `c` distinct pieces of side `r`.
+///   Control follows [`Position::piece_control_with_occupancy`]: friendly-occupied squares are
+///   included, lion capture restrictions are not checked, and multiple paths from the same piece
+///   count as one attacker.
+///
+/// # Omitted Rule State
+///
+/// Deferred promotion markers ([`Position::promotion_deferred`]), move history, and repetition
+/// counts are not encoded. Two positions that differ only in deferred promotion or repetition
+/// history produce identical 159-plane tensors, so legal moves must always be obtained from
+/// [`minase_core::MoveGenerator`] and [`minase_core::Game`] rather than inferred from the network.
+/// The 159 planes determine the next legal moves on their own only under rule sets that neither
+/// track deferred promotion nor prohibit repeating prior positions.
 ///
 /// # Panics
-/// `out.len()`が[`INPUT_SIZE`]でなければパニックする。
+///
+/// Panics if `out.len() != INPUT_SIZE`.
+///
+/// # Examples
+///
+/// ```
+/// use minase::nn::{INPUT_SIZE, encode};
+/// use minase_core::{BOARD_SQUARE_COUNT, Position};
+///
+/// let pos = Position::initial();
+/// let mut input = vec![0u8; INPUT_SIZE];
+/// encode(&pos, &mut input);
+///
+/// assert!(input.iter().all(|&b| b == 0 || b == 1));
+/// // Planes 0..94 contain one active square for each of the 92 starting pieces.
+/// let piece_ones: usize = input[..94 * BOARD_SQUARE_COUNT]
+///     .iter()
+///     .map(|&b| usize::from(b))
+///     .sum();
+/// assert_eq!(piece_ones, 92);
+/// // Plane 94 is empty in the starting position because no lion has been captured.
+/// let lion_trigger = &input[94 * BOARD_SQUARE_COUNT..95 * BOARD_SQUARE_COUNT];
+/// assert!(lion_trigger.iter().all(|&b| b == 0));
+/// ```
 pub fn encode(position: &Position, out: &mut [u8]) {
     assert_eq!(out.len(), INPUT_SIZE);
     out.fill(0);

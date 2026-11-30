@@ -1,62 +1,68 @@
-//! Universal Shogi Interface（USI）のアダプター。
+//! Universal Shogi Interface (USI) protocol adapter for chu shogi.
 //!
-//! 待機中のコマンドは次の表に従う。入力行の第1語で分類し、空行は無視する。
+//! Commands received while idle are classified by their first whitespace-separated token (blank
+//! lines are ignored):
 //!
-//! | コマンド | 応答と処理 |
+//! | Command | Response and behavior |
 //! | --- | --- |
-//! | `usi` | `UsiProtocol::write_handshake`の握手列を返す。 |
-//! | `isready` | 規則の指定を確認して探索器を準備し、ネットのファイル全体のSHA-256を通知してから`readyok`を返す。規則やネットが未設定、または準備に失敗した場合はエラーを通知してセッションを終了する。 |
-//! | `setoption name EvalFile value <パス>` | αβ探索のネットを指定する。同じパスでもネットと探索履歴を破棄し、読み込みは`isready`で行う。 |
-//! | `setoption name NnCpPerLogit value <尺度>` | MCTSの勝率尺度を指定する。有限の正数であることを`isready`で検査する。 |
-//! | `setoption` | `UsiProtocol::handle_setoption`で設定を検査する。 |
-//! | `usinewgame` | [`EngineCommand::NewGame`]を適用する。 |
-//! | `position` | `UsiProtocol::handle_position`で局面を同期する。 |
-//! | `gameover` | [`EngineCommand::EndGame`]を適用する。 |
-//! | `moves`、`state` | `handle_moves`と`handle_state`の独自照会を処理する。 |
-//! | `perft <深さ> [divide]` | 現局の着手規則で経路を数え、各行に`info string`を付けて終端行`end`まで出力する。 |
-//! | `bench` | 起動した探索方式で固定局面を測る。αβ探索は`isready`でのネットの準備を要求する。αβ探索は`[depth <N>] [threads <N>] [repetitions <N>]`、`--search mcts`は`[nodes <N>] [batch <N>]`を受け付け、ハッシュの評価器でPV-MCTSを固定回数探索する。 |
-//! | `nn-fixture out <パス>` | 規則や準備を要求せず、288局面のJSON Linesを書き出し、報告と終端行を返す。 |
-//! | `nn-eval out <パス>` | MCTSの準備済み推論器で288局面を評価してJSONを書き出し、所要時間と終端行を返す。 |
-//! | `random-play [games <N>] [seed <S>] [game <K>] [max-ply <N>] [verify-all] [verbose]` | 最後に受理した規則で独立した対局を検査し、結果と終端行を返す。 |
-//! | `d`、`eval`、`tt` | `handle_diagnostic`の診断を出力する。 |
-//! | 引数に`mate`を含む`go` | `checkmate notimplemented`を1行返す。 |
-//! | それ以外の`go` | `parse_go_config`で手番側と相手側の時計を検査し、`start_go`で探索を依頼する。 |
-//! | `quit` | 無応答で終了する。 |
-//! | `debug`、`register`、`stop` | 無応答で無視する。 |
-//! | `ponderhit` | `info string error: ponderhit requires an active ponder search`を返す。 |
-//! | それ以外 | `info string error: unknown command <第1語>`を返す。 |
+//! | `usi` | Emits engine identification (`id name`, `id author`), supported options, and `usiok`. |
+//! | `isready` | Verifies `RuleSet`, prepares the searcher, reports the full-file SHA-256 of the loaded evaluation network as `info string network_sha256 <hex>` when applicable, and replies `readyok`. Missing rules, missing network, or preparation failures emit an error and end the session. |
+//! | `setoption name EvalFile value <path>` | Selects the NNUE (Efficiently Updatable Neural Network) file for alpha-beta search. Even when given the same path, it discards the loaded network and search tables and reloads on the next `isready`. |
+//! | `setoption name NnCpPerLogit value <scale>` | Sets the centipawn-per-logit win-rate scale for MCTS (Monte Carlo Tree Search); `isready` verifies that it is finite and positive. |
+//! | `setoption` | Validates and applies supported USI options (`RuleSet`, `USI_Variant`, `USI_Hash`, `Threads`, `ResignValue`, `ByoyomiMargin`, `DrawValueBlack`, `DrawValueWhite`, `MultiPV`, and searcher-specific options). |
+//! | `usinewgame` | Dispatches [`EngineCommand::NewGame`]. |
+//! | `position` | Synchronizes the board from `startpos` (the standard chu shogi initial position) or an extended SFEN (Shogi Forsyth-Edwards Notation) string plus optional moves. |
+//! | `gameover` | Dispatches [`EngineCommand::EndGame`]. |
+//! | `moves`, `state` | Custom read-only queries printing legal moves or the current game state. |
+//! | `d`, `eval`, `tt` | Diagnostic commands displaying the board, static evaluation breakdown, or transposition table summary. |
+//! | `perft <depth> [divide]` | (`native` feature, non-local sessions) Counts move paths under the active move rules, emitting `info string` lines terminated by `end`. |
+//! | `bench` | (`native` feature, non-local sessions) Benchmarks the active search mode on fixed positions. Alpha-beta requires `isready` network preparation and accepts `[depth <N>] [threads <N>] [repetitions <N>]`; MCTS accepts `[nodes <N>] [batch <N>]` and runs PV-MCTS (Policy-Value Monte Carlo Tree Search) with a hash evaluator. |
+//! | `nn-fixture out <path>` | (`native` feature, non-local sessions) Writes a 288-position JSON Lines fixture without requiring rules or network preparation, then prints a summary and `end`. |
+//! | `nn-eval out <path>` | (`native` feature, non-local sessions) Evaluates the 288 fixture positions with the prepared MCTS evaluator, writes JSON output, and prints elapsed time and `end`. |
+//! | `random-play [games <N>] [seed <S>] [game <K>] [max-ply <N>] [verify-all] [verbose]` | (`native` feature, non-local sessions) Runs independent random playouts under the last accepted rules and prints results followed by `end`. |
+//! | `go` containing `mate` | Emits `checkmate notimplemented`. |
+//! | Any other `go` | Parses time controls and limits and starts a search (returning [`IdleAction::Start`] when driven directly). |
+//! | `quit` | Terminates the session without output. |
+//! | `debug`, `register`, `stop` | Ignored while idle without output. |
+//! | `ponderhit` | Emits `info string error: ponderhit requires an active ponder search`. |
+//! | Anything else | Emits `info string error: unknown command <first token>`. |
 //!
-//! `perft`、`bench`、`nn-fixture`、`nn-eval`、`random-play`は`native`フィーチャで提供する。
+//! Before a valid `RuleSet` option has been set, `usinewgame`, `position`, `go` (including
+//! `go mate`), `gameover`, `moves`, `state`, `d`, `eval`, `tt`, `perft`, and `random-play` emit
+//! `info string error: required option RuleSet is not set` before command-specific validation while
+//! keeping the session open. The first valid `RuleSet` constructs the [`Engine`] and initializes
+//! both active and pending rules. Game-independent options are validated and applied even before
+//! `RuleSet` is set.
 //!
-//! `usinewgame`、`position`、`go`（`go mate`を含む）、`gameover`、`moves`、`state`、`d`、`eval`、`tt`、`perft`、`random-play`は、
-//! 規則が未設定なら固有の検査に先立って`info string error: required option RuleSet is not set`で拒否し、セッションを続ける。
-//! 最初の有効な`RuleSet`で対局状態を生成し、現局と次局の規則を設定する。
-//! 対局に依存しない設定は規則の指定前でも検査して適用する。
+//! Command rejections emit a single `info string error: <message>` line without mutating game or
+//! option state, except that a rejected `position` clears the synchronized-position state. Because
+//! USI defines no standard unsolicited game-over adjudication message, the adapter never emits
+//! spontaneous adjudication lines and does not apply searched moves to its internal [`Engine`].
 //!
-//! コマンドの拒否は`info string error: <内容>`の1行で通知し、対局や設定への適用を行わない。
-//! ただし拒否された`position`は同期済みの扱いを解除する。
-//! 診断のコマンドと未知コマンドの扱いの理由は
-//! `docs/adr/show-position-evaluation-and-tt-as-usi-commands.md`にある。
-//! `position startpos`は中将棋の初期局面を指す。
-//! 本エンジンは中将棋だけを扱い、Lishogi-Botも`startpos`を送るためである。
-//! 接続の根拠は`docs/research/protocols/usi-lishogi.md`の「lishogi-botブリッジ」にある。
-//! USIに終局の裁定をエンジンから知らせる標準手段がないため、自発的な裁定通知は出さない。
-//! 理由は`docs/adr/keep-searched-moves-out-of-the-usi-game.md`にある。
+//! # MultiPV
 //!
-//! `MultiPV`は1〜35,856の本数を保持し、`go`の時点の値を探索へ渡す。
-//! 設定値が2以上なら各`info depth`行に1始まりの`multipv`順位を付ける。
-//! αβ探索とPV-MCTSは設定値と根の候補手数の小さい方のN本を返す。
-//! PV-MCTSの`depth`は読み筋の手数であり、行ごとに異なり得る。
-//! PV-MCTSの2本目以降の未訪問の辺の行は評価値を持たない。
-//! αβ探索の深さ0は候補先頭1手だけを返す。既定値1では順位を付けない。
+//! `MultiPV` accepts values from `1` through `35,856` and snapshots the active value when `go` is
+//! received. When `MultiPV` is 2 or greater, each `info depth` line includes a 1-based `multipv`
+//! rank; at the default value `1`, `multipv` is omitted. Both alpha-beta search and PV-MCTS output
+//! `min(MultiPV, root legal moves)` lines. In PV-MCTS, `depth` is the principal-variation length
+//! and may vary across lines, and unvisited secondary edges omit score fields. Alpha-beta depth 0
+//! outputs only the first candidate move.
 //!
-//! 探索中の`stop`は探索を止めて`bestmove`を返す。
-//! `gameover`と`quit`は探索を止めて結果を捨て、`bestmove`を出さずに通常の処理へ戻す。
-//! 将棋所は先読み中に相手が投了すると`stop`なしで`gameover`を送るが、対局待ちへ移る通知なので着手を返さない。
-//! 探索中の`go`は`info string error: go is already running`で拒否し、`ponderhit`は同じ探索の保留を解除する。
-//! それ以外の入力は`isready`、`setoption`、`position`も含めて待ち行列に積み、探索の解放後に受信順で処理する。
-//! 入力が閉じた場合は有限探索の完了を待って`bestmove`を出すが、
-//! 結果を保留する`go infinite`と`go ponder`は停止も的中も届かないため捨てる。
+//! # Commands During Search
+//!
+//! While a search is active, `stop` stops the search and emits `bestmove`, whereas `gameover` and
+//! `quit` stop the search, discard its result without emitting `bestmove`, and queue themselves to
+//! run after the searcher returns. A second `go` is rejected immediately with
+//! `info string error: go is already running`, and `ponderhit` releases an active or completed
+//! ponder search. All other commands (including `isready`, `setoption`, and `position`) are queued
+//! and processed in arrival order once the search finishes. When the input stream closes, finite
+//! searches complete and emit `bestmove`, whereas `go infinite` and `go ponder` searches that
+//! withhold results are discarded.
+
+// 診断のコマンドと未知コマンドの扱いの理由は docs/adr/show-position-evaluation-and-tt-as-usi-commands.md にある。
+// position startpos が中将棋の初期局面を指す接続の根拠は docs/research/protocols/usi-lishogi.md の「lishogi-botブリッジ」にある。
+// USI に終局裁定の標準手段がなく自発的な裁定通知を出さない理由は docs/adr/keep-searched-moves-out-of-the-usi-game.md にある。
+// 将棋所は先読み中に相手が投了すると stop なしで gameover を送るが、対局待ちへ移る通知なので着手を返さない。
 
 mod channel;
 #[cfg(feature = "native")]
@@ -109,7 +115,13 @@ const MAX_BYOYOMI_MARGIN_MS: u64 = 60_000;
 #[cfg(feature = "tuning")]
 static TUNING_LOCKED: AtomicBool = AtomicBool::new(false);
 
-/// lishogi系拡張を含むUSIプロトコル。
+/// USI protocol state machine and adapter, including lishogi-compatible extensions.
+///
+/// Drive this type through [`UsiProtocol::run_channel`] for interactive threaded I/O, through
+/// [`Protocol::run`](crate::protocol::Protocol::run) for sequential scripts, through
+/// [`local::LocalUsiSession`] for single-threaded hosts, or directly via
+/// [`UsiProtocol::handle_idle_line`], [`UsiProtocol::handle_searching_line`], and
+/// [`UsiProtocol::handle_search_event`].
 pub struct UsiProtocol {
     /// 最初の有効な規則指定を受けた後に存在する対局状態。
     engine: Option<Engine>,
@@ -215,43 +227,46 @@ enum SearchEnd {
     Discard,
 }
 
-/// 待機状態での1行の処理結果。
+/// Outcome of handling one USI command line while no search is active.
 #[allow(clippy::large_enum_variant)] // 探索依頼をヒープへ移さずに所有権を渡す。
 pub enum IdleAction {
-    /// 待機状態を継続する。
+    /// Remain idle and wait for the next command.
     Continue,
-    /// 渡された探索器で探索を始める。
+    /// Start a search using the loaned searcher and inputs in [`SearchRequest`].
     Start(SearchRequest),
-    /// セッションを終了する。
+    /// Terminate the USI session.
     Quit,
 }
 
-/// `go`を受理したときに呼び出し側へ貸し出す探索器と探索入力。
+/// Searcher ownership and inputs loaned to the caller when `go` is accepted.
 pub struct SearchRequest {
-    /// 終了時にセッションへ戻す探索器。
+    /// Searcher to return to the session when the search finishes or is abandoned.
     pub searcher: Searcher,
-    /// 設定と対局状態を取り込んだ根局面。
+    /// Immutable root position and game history snapshot for the search.
     pub snapshot: SearchSnapshot,
-    /// 深さ、ノード数、時間などの探索制限。
+    /// Depth, node, move-time, or clock limits parsed from `go`.
     pub limits: SearchLimits,
-    /// 探索イベントに付ける識別子。
+    /// Unique identifier attached to [`SearchEvent`] notifications for this search.
     pub search_id: u64,
-    /// 的中の通知まで先読みとして実行するか。
+    /// Whether the search begins in pondering mode until `ponderhit` or `stop`.
     pub ponder: bool,
 }
 
-/// 探索中の1行を処理した後、実行中の探索器に行う操作。
+/// Control action the caller must apply to a running searcher after
+/// [`UsiProtocol::handle_searching_line`].
 ///
-/// 結果を保留している場合、解放および破棄は行の処理中に完了する。
+/// If the search has already completed and is only holding its result for `stop` or `ponderhit`,
+/// releasing or discarding that held result completes inside `handle_searching_line` and
+/// [`SearchAction::Continue`] is returned.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SearchAction {
-    /// 探索器への操作は不要。
+    /// No control signal is needed for the running searcher.
     Continue,
-    /// 先読みの的中を通知する。
+    /// Notify the running searcher that the pondered move was played.
     PonderHit,
-    /// 停止を要求し、完了イベントと探索器を返す。
+    /// Request the searcher to stop and deliver its finished event and searcher to emit `bestmove`.
     Stop,
-    /// 停止を要求し、結果を出さず探索器を回収する。
+    /// Request the searcher to stop and reclaim it without emitting `bestmove`.
     Discard,
 }
 
@@ -285,12 +300,12 @@ impl Default for UsiProtocol {
 }
 
 impl UsiProtocol {
-    /// 規則未設定のUSIセッションを構築する。
+    /// Creates a USI session with the default alpha-beta [`Searcher`] and no rule set configured.
     pub fn new() -> Self {
         Self::with_searcher(Searcher::alpha_beta())
     }
 
-    /// 指定された探索器を持つ、規則未設定のUSIセッションを構築する。
+    /// Creates a USI session backed by `searcher` with no rule set configured yet.
     pub fn with_searcher(searcher: Searcher) -> Self {
         Self {
             engine: None,
@@ -310,7 +325,11 @@ impl UsiProtocol {
         }
     }
 
-    /// 規則が設定済みの対局状態を参照する。未設定なら専用のエラーを返す。
+    /// Returns a shared reference to the underlying [`Engine`] once `RuleSet` has been configured.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RuleSetNotSet`] if no valid `RuleSet` option has been accepted yet.
     pub fn engine(&self) -> Result<&Engine, RuleSetNotSet> {
         self.engine.as_ref().ok_or(RuleSetNotSet)
     }
@@ -320,12 +339,15 @@ impl UsiProtocol {
         self.engine.as_mut().ok_or(RuleSetNotSet)
     }
 
-    /// 実行中の探索または保留中の結果があるかを返す。
+    /// Returns `true` if a search is running or holding a deferred result awaiting `stop` or
+    /// `ponderhit`.
     pub fn has_active_search(&self) -> bool {
         self.active.is_some()
     }
 
-    /// 探索終了後に処理する最初の行を取り出す。探索中は取り出さない。
+    /// Pops the oldest deferred command line queued during a search once the session is idle.
+    ///
+    /// Returns `None` while [`Self::has_active_search`] is `true` or when no lines are queued.
     pub fn take_deferred_line(&mut self) -> Option<String> {
         if self.active.is_none() {
             self.pending.pop_front()
@@ -334,11 +356,18 @@ impl UsiProtocol {
         }
     }
 
-    /// 探索していない待機状態で1行を処理する。探索や入力は待たない。
+    /// Processes a single USI command line while idle without blocking on search or input.
     ///
-    /// 探索依頼が返ったら、呼び出し側が探索を実行してイベントを届ける。
-    /// 新着行より先に[`Self::take_deferred_line`]で保留行を処理する。
-    /// 探索中の呼び出しや、`isready`での準備の失敗は入出力エラーとして返す。
+    /// When [`IdleAction::Start`] is returned, the caller takes ownership of the loaned
+    /// [`Searcher`], executes the search, and delivers events via [`Self::handle_search_event`]
+    /// (or returns the searcher via [`Self::abandon_search`]). Callers should drain
+    /// [`Self::take_deferred_line`] before passing newly arrived lines.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`io::Error`] if called while a search is active, if `isready` arrives before
+    /// `RuleSet` is set (wrapping [`RuleSetNotSet`] as [`std::error::Error::source`]), if searcher
+    /// preparation fails during `isready`, or if writing to `output` fails.
     pub fn handle_idle_line(
         &mut self,
         line: &str,
@@ -534,11 +563,17 @@ impl UsiProtocol {
         }))
     }
 
-    /// 探索中に届いた1行を処理する。入力や探索の終了を待たない。
+    /// Processes one USI command line received while a search is active or holding a result,
+    /// without blocking on input or search completion.
     ///
-    /// `stop`は結果を返す決定、`gameover`と`quit`は結果を捨てる決定を行う。
-    /// `gameover`と`quit`自体は他の保留行と同様、探索器の回収後に受信順で処理する。
-    /// 停止を決めた後は回収まで新たな行を渡さない。探索がなければ入出力エラーを返す。
+    /// `stop` schedules reporting `bestmove`, whereas `gameover` and `quit` schedule discarding
+    /// the search result and enqueue themselves in the deferred queue to run in arrival order once
+    /// the searcher is reclaimed. After [`SearchAction::Stop`] or [`SearchAction::Discard`] is
+    /// returned, callers must not pass further lines until the searcher has been returned.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`io::Error`] if no search is currently active or if writing to `output` fails.
     pub fn handle_searching_line(
         &mut self,
         line: String,
@@ -580,11 +615,18 @@ impl UsiProtocol {
         Ok(SearchAction::Continue)
     }
 
-    /// 実行中の探索に対応する1件の通知を処理する。古い探索の通知は無視する。
+    /// Processes one [`SearchEvent`] for the active search, ignoring events from stale search IDs.
     ///
-    /// 進捗には探索器を渡さない。完了通知には回収済みの探索器を渡す。
-    /// 停止の決定、無限探索、先読み中かどうかに従い、完了時に結果を返すか保留・破棄する。
-    /// 呼び出し側が探索器を回収できるのは、探索が戻った後だけである。
+    /// Pass `None` for `returned_searcher` on [`SearchEvent::Progress`], and pass `Some(searcher)`
+    /// with the reclaimed [`Searcher`] on [`SearchEvent::Finished`]. On completion, the session
+    /// emits `bestmove`, holds the result until `stop` or `ponderhit` (for uninterrupted
+    /// `go infinite` or `go ponder`), or discards the result according to any prior stop decision.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`io::Error`] if a progress or finished event omits its principal variation, if
+    /// `returned_searcher` is `None` for a matching [`SearchEvent::Finished`], or if writing to
+    /// `output` fails.
     pub fn handle_search_event(
         &mut self,
         event: SearchEvent,
@@ -669,8 +711,10 @@ impl UsiProtocol {
         }
     }
 
-    /// 開始の失敗や破棄で完了通知を渡さずに、対応する探索器を回収する。
-    /// 一致する実行中の探索がない場合は現在の状態を変えない。
+    /// Reclaims a loaned [`Searcher`] without delivering [`SearchEvent::Finished`], such as after
+    /// a startup failure or forced discard.
+    ///
+    /// Does nothing if `search_id` does not match the currently running search.
     pub fn abandon_search(&mut self, search_id: u64, searcher: Searcher) {
         if self.running_search_id() == Some(search_id) {
             self.active = None;

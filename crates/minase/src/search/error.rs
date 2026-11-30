@@ -4,41 +4,43 @@ use core::fmt;
 
 use crate::search::{DRAW_VALUE_LIMIT, MAX_PLY, MULTI_PV_LIMIT};
 
-/// 探索入力または探索器の初期化に失敗した理由。
+/// Reasons why search inputs or synchronous search initialization failed.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum SearchError {
-    /// ネットが探索の根の王駒構成に対応しない。
+    /// The NNUE network does not support the root position's royal piece configuration.
     UnsupportedRoot(crate::eval::nnue::input::AnchorError),
-    /// 有限探索に停止条件が指定されていない。
+    /// No stopping condition was supplied for a finite search.
     MissingLimit,
-    /// 探索深さが1以上[`MAX_PLY`]以下でない。
+    /// The requested depth is outside `1..=MAX_PLY` (see [`MAX_PLY`]).
     InvalidDepth {
-        /// 指定された探索深さ。
+        /// Requested depth value.
         depth: u32,
     },
-    /// 引き分けの値が`-DRAW_VALUE_LIMIT..=DRAW_VALUE_LIMIT`の範囲外である。
+    /// The configured draw value is outside `-DRAW_VALUE_LIMIT..=DRAW_VALUE_LIMIT`
+    /// (see [`DRAW_VALUE_LIMIT`]).
     InvalidDrawValue {
-        /// 指定された引き分けの値。
+        /// Requested draw value in centipawns.
         value: i32,
     },
-    /// MultiPVの設定値が`1..=MULTI_PV_LIMIT`の範囲外である。
+    /// The `MultiPV` setting is outside `1..=MULTI_PV_LIMIT` (see [`MULTI_PV_LIMIT`]).
     InvalidMultiPv {
-        /// 指定された読み筋の本数。
+        /// Requested number of principal variations.
         value: usize,
     },
-    /// ノード数上限が0である。
+    /// The node limit was zero.
     ZeroNodeLimit,
-    /// 固定探索時間が0 msである。
+    /// The fixed move time was 0 ms.
     ZeroMoveTime,
-    /// 持ち時間、加算時間、秒読み時間がすべて0 msである。
+    /// Remaining time, increment, and byoyomi were all 0 ms.
     EmptyClock,
-    /// 固定時間を併用しない秒読みのない時計に、相手の残り時間が指定されていない。
+    /// A clock without byoyomi and without a fixed move time omitted the opponent's remaining
+    /// time.
     MissingOpponentClock,
-    /// 探索できるルート合法手がない。
+    /// The root position has no legal moves to search.
     NoLegalMoves,
-    /// 終局済みの対局が指定された。
+    /// The supplied game has already finished.
     FinishedGame,
-    /// 同期探索に無期限探索が指定された。
+    /// An infinite limit was passed to a synchronous search entry point.
     InfiniteSynchronousSearch,
 }
 

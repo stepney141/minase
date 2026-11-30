@@ -20,17 +20,17 @@ use minase_core::mv::Move;
 
 use crate::search::{MATE_THRESHOLD, MAX_PLY};
 
-/// 置換表の既定容量(MB)。
+/// Default transposition table capacity in MiB.
 pub const DEFAULT_SIZE_MB: usize = 256;
 
-/// 置換表の構築またはサイズ変更に失敗した原因。
+/// Errors returned when constructing or resizing a [`TranspositionTable`].
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum TranspositionTableError {
-    /// 容量が0である。
+    /// Requested capacity was zero MiB.
     Empty,
-    /// MiBからbyteへの容量計算が`usize`に収まらない。
+    /// Converting MiB to bytes overflowed `usize`.
     SizeOverflow,
-    /// エントリ配列のメモリを確保できない。
+    /// Allocating the backing entry buffer failed.
     AllocationFailed,
 }
 
@@ -180,10 +180,27 @@ pub(crate) struct Hit {
     pub(crate) is_pv: bool,
 }
 
-/// 1スロット1エントリの直接マップ型置換表。
+/// Direct-mapped transposition table storing one 16-byte lock-free entry per slot.
 ///
-/// 容量はMB単位で受け取り、指定容量を超えない最大の2の冪個の
-/// エントリを確保する。探索中は[`resize`](Self::resize)してはならない。
+/// Capacity is specified in MiB and rounded down to the largest power-of-two number of entries
+/// that fits within the requested budget. Do not call [`resize`](Self::resize) while a search is
+/// concurrently accessing the table.
+///
+/// # Example
+///
+/// ```
+/// use minase::search::{TranspositionTable, TranspositionTableError};
+///
+/// assert!(matches!(
+///     TranspositionTable::new(0),
+///     Err(TranspositionTableError::Empty)
+/// ));
+///
+/// let mut tt = TranspositionTable::new(1)?;
+/// tt.resize(2)?;
+/// tt.clear();
+/// # Ok::<(), TranspositionTableError>(())
+/// ```
 pub struct TranspositionTable {
     /// エントリの配列。長さは2の冪。
     entries: Vec<Entry>,
@@ -196,12 +213,13 @@ pub struct TranspositionTable {
 }
 
 impl TranspositionTable {
-    /// 指定した容量(MB)で空の置換表を作る。
+    /// Allocates an empty transposition table within `size_mb` MiB.
     ///
     /// # Errors
     ///
-    /// `size_mb`が0、容量計算がオーバーフローする、またはエントリ配列を
-    /// 確保できない場合はエラーを返す。
+    /// Returns [`TranspositionTableError::Empty`] if `size_mb == 0`,
+    /// [`TranspositionTableError::SizeOverflow`] if `size_mb * 1_048_576` overflows `usize`, or
+    /// [`TranspositionTableError::AllocationFailed`] if memory allocation fails.
     pub fn new(size_mb: usize) -> Result<Self, TranspositionTableError> {
         let entry_count = entry_count(size_mb)?;
         let mut entries = Vec::new();
@@ -217,11 +235,11 @@ impl TranspositionTable {
         })
     }
 
-    /// 全エントリを空にし、世代を初期化する。
+    /// Empties all entries and resets the generation counter.
     ///
-    /// 作成または前回の消去の後に探索で使われていなければ内容は空のままなので、
-    /// 何もしない。`usinewgame`のたびに容量分のメモリを書き直すと、対局開始直後の
-    /// `go`が消去の完了を待たされ、その時間が時計上の思考時間に数えられるためである。
+    /// This is a no-op if no search has written to the table since creation or the previous clear,
+    /// avoiding unnecessary full-buffer zeroing on repeated `usinewgame` calls before the first
+    /// search.
     pub fn clear(&mut self) {
         if !*self.used.get_mut() {
             return;
@@ -233,12 +251,12 @@ impl TranspositionTable {
         *self.used.get_mut() = false;
     }
 
-    /// 探索中でない置換表を指定容量(MB)へ作り直す。
+    /// Reallocates an idle transposition table to `size_mb` MiB.
     ///
     /// # Errors
     ///
-    /// `size_mb`の条件は[`new`](Self::new)と同じである。失敗した場合は
-    /// 既存の置換表を変更しない。
+    /// Fails with the same [`TranspositionTableError`] conditions as [`Self::new`], leaving the
+    /// existing table untouched on error.
     pub fn resize(&mut self, size_mb: usize) -> Result<(), TranspositionTableError> {
         let replacement = Self::new(size_mb)?;
         *self = replacement;

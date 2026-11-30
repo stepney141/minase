@@ -273,23 +273,21 @@ const PAWN_KEYS: [u64; COLOR_COUNT * 2 * BOARD_SQUARE_COUNT] = {
     keys
 };
 
-/// 対局内で次の根の探索へ持ち越す履歴表と、直前の探索の値。
+// 各表の寿命と共有範囲の判断は
+// `docs/adr/carry-histories-and-correction-histories-within-a-game.md` にある。
+// 探索チームは根の探索ごとにワーカー別の2表（butterfly history と捕獲履歴）だけを、それぞれ
+// HistoryDecay% と CaptureHistoryDecay% へ減衰させる。Continuation history、pawn history、
+// 5つの局面補正表、およびワーカーごとの continuation correction history は減衰させずに持ち越す。
+// 直前の探索の評価値と返却手の平均値は採用結果から更新し、深さ0なら消去する。
+// best move stability の短縮率は主ワーカーの最後の値を保持し、計算しなかった探索では 1000 とし、
+// clear で 850 へ戻す。先読みの印は clear で偽へ戻す。
+/// Per-game move-ordering history tables, evaluation correction histories, and previous-search
+/// time-management state carried across consecutive root searches.
 ///
-/// 探索チームは根の探索ごとにワーカー別の2表だけを、それぞれ`HistoryDecay`%と
-/// `CaptureHistoryDecay`%へ減衰させる。Continuation historyとpawn historyは減衰させない。
-/// 局面を鍵にした5つの補正表は探索チームで共有し、continuation correction historyは
-/// ワーカーごとに持つ。どちらも減衰させず、対局内の次の根の探索へ持ち越す。
-/// 直前の探索の評価値と返却手の平均値は採用結果から更新し、深さ0なら消去する。
-/// best move stabilityの短縮率は主ワーカーの最後の値を保持し、計算しなかった探索では1000とする。
-/// 先読みの印は、初期化後に先読みの探索を1回以上始めたことを示す。
-/// 表の初期化で消し、新規対局と置換表容量やワーカー数の変更などの初期化契機を区別しない。
-/// プロトコル層は、新規対局、受理した規則変更、受理した置換表容量の指定、引き分けの
-/// 評価値の変更、およびワーカー数の変更で初期化する。
-/// 拒否した変更と同じワーカー数の再指定では保持するが、置換表容量は同じ値の再指定でも初期化する。
-/// [`Self::clear`]でも表と直前の探索の値を初期化し、短縮率を850、先読みの印を偽へ戻す。
-/// killer手は持ち越さない。
-/// 各表の寿命と共有範囲の判断は
-/// `docs/adr/carry-histories-and-correction-histories-within-a-game.md`にある。
+/// Between searches in the same game, per-worker quiet and capture histories are decayed while
+/// continuation, pawn, and correction histories persist without decay. Killer moves are never
+/// carried across searches. Call [`Self::clear`] when starting a new game or changing rules,
+/// draw value, or transposition-table capacity.
 pub struct HistoryTables {
     pub(crate) previous_search: PreviousSearch,
     pub(crate) workers: Vec<Box<HistoryTable>>,
@@ -301,7 +299,7 @@ pub struct HistoryTables {
 }
 
 impl HistoryTables {
-    /// 指定したワーカー数の表をそれぞれの初期値で作る。
+    /// Allocates history tables for `threads` worker threads initialized to their default values.
     pub fn new(threads: NonZeroUsize) -> Self {
         Self {
             previous_search: PreviousSearch::default(),
@@ -322,7 +320,8 @@ impl HistoryTables {
         }
     }
 
-    /// ワーカー数を保ったまま全表と直前の探索の値をそれぞれの初期値へ戻す。
+    /// Resets all history tables and previous-search state to their initial values while keeping
+    /// the current worker count.
     pub fn clear(&mut self) {
         self.previous_search = PreviousSearch::default();
         for history in &mut self.workers {

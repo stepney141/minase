@@ -1,4 +1,23 @@
-//! 入力特徴集合の仕様と、基底特徴から第1層の行への番号付け。
+//! Input feature set specifications and first-layer row indexing for NNUE networks.
+//!
+//! For each perspective (`Color::Black` or `Color::White`), a chu shogi position is represented by
+//! `13_680` perspective-relative base features numbered `0..13_680`:
+//!
+//! - Indices `0..13_536` encode board pieces as
+//!   `(relative_color * 47 + piece_state) * 144 + relative_rank * 12 + file`.
+//!   `relative_color` is `0` for friendly pieces and `1` for opponent pieces. `piece_state`
+//!   distinguishes `47` combinations of [`minase_core::PieceKind`] and remaining promotion
+//!   eligibility (`0..29` for pieces that can no longer promote, indexed by
+//!   `PieceKind::index()`, and `29..47` for the 18 unpromoted promotable piece kinds in
+//!   `PieceKind::ALL` order). `relative_rank` is `square.rank()` for Black and
+//!   `11 - square.rank()` for White, while files are left unflipped.
+//! - Indices `13_536..13_680` encode the 144 squares for a lion captured by a non-lion on the
+//!   preceding ply (lion-capture restriction target), using the same `relative_rank * 12 + file`
+//!   square mapping.
+//!
+//! At most `145` base features are active in a single perspective (at most one piece on each of
+//! the 144 squares plus at most one lion-capture target). Implementations of [`Indexer`] map these
+//! base features to first-layer row indices for a given [`FeatureSet`].
 
 mod a;
 mod half_kp_vm;
@@ -9,20 +28,23 @@ use crate::eval::features::active_features_for;
 use minase_core::{Color, Position};
 use std::fmt;
 
-/// 対応する入力特徴集合。
+/// Supported NNUE input feature sets.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FeatureSet {
-    /// 王将を含む駒と先獅子の特徴。
+    /// Single-bucket feature set containing all board pieces (including kings) and the
+    /// lion-capture target.
     A,
-    /// 王将を除く駒と先獅子を、自陣の基準王駒の72区分に分ける特徴。
+    /// King-anchored feature set partitioning non-king pieces and the lion-capture target into 72
+    /// horizontal-mirror buckets based on the perspective's royal anchor.
     HalfKpVm,
 }
 
 impl FeatureSet {
-    /// 対応する入力特徴集合の全種類。
+    /// All supported input feature sets.
     pub const ALL: [FeatureSet; 2] = [Self::A, Self::HalfKpVm];
 
-    /// 入力特徴集合の仕様を構築する唯一の関数。
+    /// Returns the immutable [`FeatureSetSpec`] describing dimensions, bucketing, and mirroring
+    /// for this feature set.
     pub const fn spec(self) -> FeatureSetSpec {
         let (arch_name, king_buckets, piece_inputs, mirror, factorized) = match self {
             Self::A => ("A", 1, 13_680, Mirror::HalfWidthRotation, false),
@@ -40,7 +62,9 @@ impl FeatureSet {
         }
     }
 
-    /// 構造記述での名前から引く。大文字と小文字を区別し、未知の名前は`None`を返す。
+    /// Looks up a [`FeatureSet`] by its case-sensitive architecture description name.
+    ///
+    /// Returns `None` if `name` does not match any supported feature set.
     pub fn from_arch_name(name: &str) -> Option<FeatureSet> {
         Self::ALL
             .into_iter()
@@ -48,8 +72,10 @@ impl FeatureSet {
     }
 }
 
-/// 入力の次元、発火数、鏡映、および学習時の特徴分解の仕様。
-/// フィールドは非公開であり、[`FeatureSet::spec`]だけが構築する。
+/// Dimension, active-feature bound, mirroring, and factorization specification for a
+/// [`FeatureSet`].
+///
+/// Constructed exclusively by [`FeatureSet::spec`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FeatureSetSpec {
     feature_set: FeatureSet,
@@ -63,51 +89,53 @@ pub struct FeatureSetSpec {
 }
 
 impl FeatureSetSpec {
-    /// 対応する入力特徴集合を返す。
+    /// Returns the corresponding [`FeatureSet`].
     pub const fn feature_set(&self) -> FeatureSet {
         self.feature_set
     }
-    /// 構造記述での名前を返す。
+    /// Returns the feature-set name used in tatara architecture description strings.
     pub const fn arch_name(&self) -> &'static str {
         self.arch_name
     }
-    /// 基準の王駒の升をまとめる区分の数を返す。
+    /// Returns the number of buckets partitioning the perspective's royal anchor square.
     pub const fn king_buckets(&self) -> usize {
         self.king_buckets
     }
-    /// 区分1つあたりの基底特徴の数を返す。
+    /// Returns the number of input features per bucket.
     pub const fn piece_inputs(&self) -> usize {
         self.piece_inputs
     }
-    /// `king_buckets × piece_inputs`で求めた第1層の行数を返す。
+    /// Returns the total number of first-layer rows (`king_buckets * piece_inputs`).
     pub const fn dimensions(&self) -> usize {
         self.king_buckets * self.piece_inputs
     }
-    /// 1局面の1視点で値が1になる特徴の数の上限を返す。
+    /// Returns the upper bound on active features per perspective in any position (`145`).
     pub const fn max_active(&self) -> usize {
         self.max_active
     }
-    /// 構造記述での名前のFNV-1a 32ビットハッシュを返す。
+    /// Returns the 32-bit FNV-1a hash of [`Self::arch_name`].
     pub const fn feature_hash(&self) -> u32 {
         self.feature_hash
     }
-    /// 左右鏡映の扱いを返す。
+    /// Returns how horizontal mirroring is handled by this feature set.
     pub const fn mirror(&self) -> Mirror {
         self.mirror
     }
-    /// 学習時だけ王の位置によらない仮想行を加えるかを返す。
+    /// Returns whether training augments the input with king-independent virtual factorizer rows.
     pub const fn factorized(&self) -> bool {
         self.factorized
     }
 }
 
-/// 入力特徴集合の左右鏡映の扱い。
+/// Horizontal-mirroring convention for an NNUE input feature set.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mirror {
-    /// A型では左右鏡映の対の特徴の第1層の行を半幅回して共有する。
-    /// 設計の根拠は`docs/adr/share-p-type-mirror-weights-in-the-first-layer-and-the-psqt.md`にある。
+    // 設計の根拠は `docs/adr/share-p-type-mirror-weights-in-the-first-layer-and-the-psqt.md` にある。
+    /// Mirrors feature pairs in [`FeatureSet::A`] by sharing first-layer rows with a half-width
+    /// rotation and equal PSQT weights.
     HalfWidthRotation,
-    /// HalfKP_vmでは基準の王駒の筋で盤を左右鏡映して番号を付ける。
+    /// Mirrors the entire board horizontally according to the anchor royal's file in
+    /// [`FeatureSet::HalfKpVm`].
     KingFile,
 }
 
@@ -122,24 +150,39 @@ const fn fnv1a32(bytes: &[u8]) -> u32 {
     hash
 }
 
-/// 入力特徴集合ごとの第1層の行の番号付け。
+/// Maps perspective-relative base features (`0..13_680`) to first-layer row indices for a
+/// [`FeatureSet`].
 pub trait Indexer {
-    /// 対応する公開の入力特徴集合。
+    /// Feature set implemented by this indexer.
     const FEATURE_SET: FeatureSet;
-    /// 1視点の番号付けを決める値。
+    /// Per-perspective indexing context derived from a position.
     type Context: Copy + PartialEq + Eq + fmt::Debug;
-    /// 局面から指定視点の文脈を求める。
+    /// Computes the indexing context for `perspective` in `position`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`AnchorError`] if this feature set requires a unique royal anchor and
+    /// `perspective` does not have one.
     fn context(position: &Position, perspective: Color) -> Result<Self::Context, AnchorError>;
-    /// `eval::features`の基底特徴番号を第1層の行へ写す。含めない特徴は`None`。
+    /// Maps a base feature index in `0..13_680` (as defined in the [module docs](self)) to a
+    /// first-layer row index under `context`, returning `None` for features excluded by this
+    /// feature set.
     ///
     /// # Panics
-    /// `base`が13,680以上ならパニックする。
+    ///
+    /// Panics if `base >= 13_680`.
     fn row(context: Self::Context, base: usize) -> Option<usize>;
-    /// 根からの探索中、終局以外の全局面で両視点の文脈を一意に決められるかを検査する。
+    /// Verifies that every non-terminal position reachable during search from `position` will
+    /// preserve a unique indexing context for both perspectives.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`AnchorError`] if `position` fails this search-root invariant.
     fn check_search_root(position: &Position) -> Result<(), AnchorError>;
 }
 
-/// 指定視点で有効な基底特徴を列挙し、入力に含める第1層の行だけを渡す。
+/// Enumerates all active base features of `position` for `perspective` and invokes `f` with each
+/// mapped first-layer row index accepted by `I`.
 pub fn for_each_active_row<I: Indexer>(
     context: I::Context,
     perspective: Color,
@@ -153,27 +196,28 @@ pub fn for_each_active_row<I: Indexer>(
     });
 }
 
-/// 基準の王駒を一意に決められない原因。
+/// Reason a unique royal anchor cannot be determined for a king-anchored feature set.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AnchorError {
-    /// 王将も太子もない。
+    /// The side has neither a king nor a crown prince on the board.
     MissingRoyal {
-        /// 対象の陣営。
+        /// Side missing a royal piece.
         color: Color,
     },
-    /// 王将が2枚以上ある。
+    /// The side has two or more kings on the board.
     MultipleKings {
-        /// 対象の陣営。
+        /// Side with multiple kings.
         color: Color,
     },
-    /// 王将がなく、太子が2枚以上ある。
+    /// The side has no king and two or more crown princes on the board.
     MultiplePrinces {
-        /// 対象の陣営。
+        /// Side with multiple crown princes.
         color: Color,
     },
-    /// 太子と成っていない醉象の合計が2枚以上ある。探索の根の検査だけが返す。
+    /// The side has two or more pieces combined among crown princes and unpromoted drunk
+    /// elephants (returned only by [`Indexer::check_search_root`]).
     PrinceCandidates {
-        /// 対象の陣営。
+        /// Side with multiple crown-prince candidates.
         color: Color,
     },
 }

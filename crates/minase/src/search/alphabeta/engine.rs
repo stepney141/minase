@@ -37,11 +37,14 @@ impl Settings {
     }
 }
 
-/// αβ探索の置換表、history表、およびワーカー数。
+// 対局内での表の持ち越しと消去の理由は
+// `docs/adr/carry-histories-and-correction-histories-within-a-game.md` にある。
+/// Persistent per-game state for alpha-beta search.
 ///
-/// 表は対局内で持ち越し、新規対局や規則の変更で消去する。
-/// 理由は`docs/adr/carry-histories-and-correction-histories-within-a-game.md`にある。
-/// 評価源は`prepare`で外部のNNUEファイルから取得するか、ローカルセッションから受け取る。
+/// Owns the transposition table, move-ordering and correction history tables, configured worker
+/// thread count, and evaluation source (loaded from an external NNUE file in `prepare` or supplied
+/// directly by a local session). Tables are carried over across moves within a game and cleared
+/// on a new game or rule change.
 pub struct Engine {
     pub(super) settings: Settings,
     /// 準備済みの評価源。nativeでは`EvalFile`を読むまで未設定。

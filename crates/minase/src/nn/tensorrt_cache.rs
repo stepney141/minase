@@ -1,4 +1,8 @@
-//! GPUの照会と、TensorRTのエンジンを設定ごとに分けるキャッシュの鍵。
+//! GPU metadata and query error types used by GPU execution providers.
+
+// 内部メモ: このモジュールは GPU の照会と、TensorRT のエンジンを設定ごとに分けるキャッシュの鍵を提供する。
+// 内部用の照会・鍵構築 API は `#[doc(hidden)]` とし、`NnError::GpuQuery` のシグネチャに現れる
+// `GpuInfo` と `GpuQueryError` だけを docs.rs に掲載する。
 
 use std::ffi::OsStr;
 use std::fmt;
@@ -19,12 +23,12 @@ pub fn cache_root(xdg_cache_home: Option<&OsStr>) -> Option<PathBuf> {
         .map(|path| PathBuf::from(path).join("minase/tensorrt"))
 }
 
-/// `nvidia-smi`で取得した1枚のGPUの情報。
+/// Metadata for a single GPU reported by `nvidia-smi`.
 #[derive(Debug, PartialEq, Eq)]
 pub struct GpuInfo {
-    /// GPUの機種名。
+    /// GPU model name.
     pub name: String,
-    /// GPUのメモリ容量。単位はMiB。
+    /// Total GPU memory in MiB.
     pub memory_mib: u64,
 }
 
@@ -38,43 +42,43 @@ pub struct GpuInventory {
     pub gpu: GpuInfo,
 }
 
-/// GPUの環境変数の検査、照会、または出力の解析に失敗した理由。
+/// Error returned when validating GPU environment variables or querying GPUs via `nvidia-smi`.
 #[derive(Debug)]
 pub enum GpuQueryError {
-    /// 空値を含めて`CUDA_VISIBLE_DEVICES`が設定されていた。
+    /// `CUDA_VISIBLE_DEVICES` is set, including when set to an empty value.
     CudaVisibleDevicesSet,
-    /// `nvidia-smi`を起動できなかった。
+    /// Failed to spawn `nvidia-smi`.
     Spawn(io::Error),
-    /// `nvidia-smi`が正常終了しなかった。
+    /// `nvidia-smi` exited with a non-zero status or terminated due to a signal.
     Exit {
-        /// 終了状態。シグナルによる終了も含む。
+        /// Process exit status, including signal termination.
         status: ExitStatus,
-        /// 標準エラーの内容。
+        /// Standard error captured from `nvidia-smi`.
         stderr: String,
     },
-    /// 標準出力がUTF-8ではなかった。
+    /// Standard output from `nvidia-smi` was not valid UTF-8.
     InvalidUtf8(FromUtf8Error),
-    /// GPUの情報を含む行がなかった。
+    /// `nvidia-smi` reported no GPU rows.
     NoDevices,
-    /// 機種名またはメモリ容量が異なるGPUが混在していた。
+    /// Detected GPUs do not all share the same model name and memory capacity.
     MixedDevices {
-        /// 最初の行のGPU。
+        /// GPU reported on the first row.
         first: GpuInfo,
-        /// 最初の行と異なるGPU。
+        /// First GPU whose model name or memory capacity differs from `first`.
         other: GpuInfo,
     },
-    /// 機種名とメモリ容量を分けるコンマがなかった。
+    /// An output row lacked the comma separating GPU model name and memory capacity.
     MissingComma {
-        /// 解析できなかった行。
+        /// Malformed output line.
         line: String,
     },
-    /// GPUの機種名が空だった。
+    /// GPU model name field was empty.
     EmptyName,
-    /// メモリ容量が符号なし整数ではなかった。
+    /// GPU memory capacity field could not be parsed as an unsigned integer.
     InvalidMemory {
-        /// メモリ容量の欄。
+        /// Raw memory capacity field.
         value: String,
-        /// 元の整数解析エラー。
+        /// Underlying integer parse error.
         source: ParseIntError,
     },
 }

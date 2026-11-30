@@ -2,9 +2,9 @@
 
 use std::time::{Duration, Instant};
 
-/// 探索開始からの単調増加する経過時間を返す。
+/// Monotonic clock measuring elapsed time from the start of a search.
 pub trait SearchClock: Send + Sync {
-    /// 探索開始と同じ起点からの経過時間を返す。
+    /// Returns the elapsed duration since the search start origin.
     fn elapsed(&self) -> Duration;
 }
 

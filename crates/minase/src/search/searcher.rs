@@ -10,65 +10,65 @@ use super::{
 };
 use crate::eval::search::PreparedEvaluation;
 
-/// 選ばれた探索方式と、その方式が対局の間に持ち越す状態。
+/// Selected search algorithm together with its persistent per-game state.
 pub enum Searcher {
-    /// αβ探索。
+    /// Alpha-beta search engine.
     AlphaBeta(alphabeta::Engine),
-    /// モンテカルロ木探索。
+    /// Policy-value Monte Carlo tree search engine.
     #[cfg(feature = "native")]
     Mcts(mcts::Engine),
 }
 
-/// 探索方式が宣言する、プロトコルの表記に依存しないオプション。
+/// Protocol-independent option declaration exposed by a [`Searcher`].
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct SearchOption {
-    /// オプションの宣言名。
+    /// Canonical option name.
     pub name: &'static str,
-    /// 値の種類と受理する範囲。
+    /// Value type, default, and accepted range or choices.
     pub kind: SearchOptionKind,
 }
 
-/// 探索オプションの値の種類。
+/// Type and domain of a [`SearchOption`].
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum SearchOptionKind {
-    /// 真偽値。
+    /// Boolean flag option.
     Check {
-        /// 既定値。
+        /// Default value.
         default: bool,
     },
-    /// 範囲を持つ非負の整数。
+    /// Bounded non-negative integer option.
     Spin {
-        /// 既定値。
+        /// Default value.
         default: usize,
-        /// 最小値。境界を含む。
+        /// Inclusive lower bound.
         min: usize,
-        /// 最大値。境界を含む。
+        /// Inclusive upper bound.
         max: usize,
     },
-    /// 自由な文字列。
+    /// Free-form string option.
     String {
-        /// 既定値。空文字列も受理する。
+        /// Default value (may be empty).
         default: String,
     },
-    /// 大文字小文字を区別しない選択肢。
+    /// Case-insensitive enumerated choice option.
     Combo {
-        /// 既定値。
+        /// Default choice.
         default: &'static str,
-        /// 選択肢の宣言順。
+        /// Allowed choices in declaration order.
         choices: &'static [&'static str],
     },
 }
 
-/// プロトコル層が解析した探索オプションの値。
+/// Parsed value for a [`SearchOption`].
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum SearchOptionValue {
-    /// 真偽値オプションの値。
+    /// Boolean option value.
     Check(bool),
-    /// 整数オプションの値。
+    /// Integer option value.
     Spin(usize),
-    /// 文字列オプションの値。
+    /// String option value.
     String(String),
-    /// 選択肢オプションの値。
+    /// Enumerated choice value.
     Combo(String),
 }
 
@@ -113,40 +113,40 @@ impl SearchOption {
     }
 }
 
-/// 探索オプションを適用できない理由。
+/// Reasons why [`Searcher::set_option`] failed to apply an option.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum SetOptionError {
-    /// 真偽値として解釈できないプロトコルの入力。
+    /// Protocol input could not be parsed as a boolean.
     InvalidCheckValue {
-        /// オプションの宣言名。
+        /// Canonical option name.
         name: &'static str,
-        /// 指定された値。
+        /// Rejected input string.
         value: String,
     },
-    /// 探索方式が宣言していない名前。
+    /// The active search algorithm does not declare an option with this name.
     UnknownOption {
-        /// 指定された名前。
+        /// Unknown option name supplied by the caller.
         name: String,
     },
-    /// 宣言された範囲外の整数。
+    /// Integer option value fell outside its declared inclusive range.
     OutOfRange {
-        /// オプションの宣言名。
+        /// Canonical option name.
         name: &'static str,
-        /// 指定された値。
+        /// Rejected integer value.
         value: usize,
-        /// 最小値。
+        /// Inclusive lower bound.
         min: usize,
-        /// 最大値。
+        /// Inclusive upper bound.
         max: usize,
     },
-    /// 種類または選択肢が宣言と一致しない値。
+    /// Option value kind or combo choice did not match the declaration.
     InvalidValue {
-        /// オプションの宣言名。
+        /// Canonical option name.
         name: &'static str,
-        /// 指定された値。
+        /// Formatted rejected value.
         value: String,
     },
-    /// 置換表の確保または容量の変更に失敗した。
+    /// Allocating or resizing the transposition table failed.
     TranspositionTable(TranspositionTableError),
 }
 
@@ -180,28 +180,28 @@ impl std::error::Error for SetOptionError {
     }
 }
 
-/// 探索前の推論器の準備に失敗した理由。
+/// Reasons why [`Searcher::prepare`] failed to initialize evaluation resources.
 #[derive(Debug)]
 pub enum PrepareError {
-    /// NNUEのパスが指定されていない。
+    /// Required `EvalFile` option was not set for alpha-beta search.
     MissingEvalFile,
-    /// NNUEファイルの読み取りまたは復号の失敗。
+    /// Reading or decoding the NNUE file failed.
     Nnue(crate::eval::nnue::NetworkFileError),
-    /// ホストの指定で置換表を確保できない。
+    /// Allocating the transposition table with the host-configured default size failed.
     TranspositionTable(TranspositionTableError),
-    /// MCTSの勝率尺度が指定されていない。
+    /// Required `NnCpPerLogit` win-probability scale option was not set for PV-MCTS.
     #[cfg(feature = "native")]
     MissingScale,
-    /// MCTSの勝率尺度が有限の正数でない。
+    /// `NnCpPerLogit` could not be parsed as a finite positive number.
     #[cfg(feature = "native")]
     InvalidScale(String),
-    /// 推論に使うネットのパスが指定されていない。
+    /// Required `NnModel` path option was not set for PV-MCTS.
     #[cfg(feature = "native")]
     MissingModel,
-    /// TensorRTのキャッシュ先が指定されていない。
+    /// `NnCacheDir` was empty when the `tensorrt` execution provider was selected.
     #[cfg(feature = "native")]
     MissingCacheDir,
-    /// ネットを読み込めない、または推論セッションを作成できない。
+    /// Loading the neural-network model or creating an inference session failed.
     #[cfg(feature = "native")]
     Network(crate::nn::NnError),
 }
@@ -248,19 +248,19 @@ impl std::error::Error for PrepareError {
     }
 }
 
-/// 探索スレッドを開始する前の準備に失敗した理由。
+/// Reasons why [`Searcher::start`] could not launch a search.
 #[derive(Clone, Debug)]
 pub enum StartError {
-    /// ネットが探索の根の王駒構成に対応しない。
+    /// The NNUE network does not support the root position's royal piece configuration.
     UnsupportedRoot(crate::eval::nnue::input::AnchorError),
-    /// ネットが準備されていない。
+    /// Evaluation resources have not been prepared via [`Searcher::prepare`].
     NotPrepared,
-    /// MCTSの入力または設定が不正。
+    /// PV-MCTS rejected the search inputs or configuration.
     #[cfg(feature = "native")]
     Mcts(mcts::Error),
-    /// 置換表を確保できない。
+    /// Allocating the transposition table failed.
     TranspositionTable(TranspositionTableError),
-    /// 呼び出したスレッド上で探索を開始できない。
+    /// Starting a single-threaded search on the caller's thread failed.
     CurrentThreadSearch(super::SearchError),
 }
 
@@ -290,11 +290,11 @@ impl std::error::Error for StartError {
     }
 }
 
-/// 開始に失敗した探索器と、その原因。
+/// Failed search launch carrying both the untouched [`Searcher`] and the [`StartError`].
 pub struct StartFailure {
-    /// 開始前の状態を保持した探索器。
+    /// Searcher restored to its pre-start state.
     pub searcher: Searcher,
-    /// 探索を開始できなかった理由。
+    /// Reason the search could not be started.
     pub error: StartError,
 }
 
@@ -320,19 +320,22 @@ impl std::error::Error for StartFailure {
 }
 
 impl Searcher {
-    /// 置換表を未確保とし、既定のワーカー数でαβ探索器を作る。
+    /// Creates an alpha-beta searcher with [`super::DEFAULT_THREADS`] workers and a lazily
+    /// allocated transposition table.
     pub fn alpha_beta() -> Self {
         Self::AlphaBeta(alphabeta::Engine::new())
     }
 
-    /// ネットと勝率尺度が未設定のMCTSを作る。
-    /// `NnModel`と`NnCpPerLogit`を設定し、`prepare`で準備する。
+    /// Creates a PV-MCTS searcher with no model or win-probability scale configured yet.
+    ///
+    /// Configure `NnModel` and `NnCpPerLogit` with [`Self::set_option`], then call
+    /// [`Self::prepare`] before starting a search.
     #[cfg(feature = "native")]
     pub fn mcts() -> Self {
         Self::Mcts(mcts::Engine::new())
     }
 
-    /// 選ばれた方式のオプションを宣言順に返す。
+    /// Returns the options declared by the active search algorithm, in declaration order.
     pub fn options(&self) -> Vec<SearchOption> {
         match self {
             Self::AlphaBeta(engine) => engine.options(),
@@ -341,13 +344,15 @@ impl Searcher {
         }
     }
 
-    /// 宣言どおりの名前でオプションを適用する。
-    /// 名前の大文字小文字の照合と文字列の解析はプロトコル層が行う。
-    /// 値の種類と範囲は探索器でも検査する。
+    /// Applies an option by its exact canonical name.
+    ///
+    /// Case-insensitive name matching and string parsing are handled by the protocol layer; value
+    /// types and bounds are also validated here.
     ///
     /// # Errors
-    /// 名前が未知、値の種類・範囲・選択肢が不正、または必要なメモリを確保できない場合は、
-    /// 状態を変えずに元の原因を保持したエラーを返す。
+    ///
+    /// Returns [`SetOptionError`] without modifying searcher state if `name` is unknown, `value`
+    /// has the wrong type, choice, or range, or allocating a resized transposition table fails.
     pub fn set_option(
         &mut self,
         name: &str,
@@ -360,7 +365,7 @@ impl Searcher {
         }
     }
 
-    /// 現在の探索ワーカー数を返す。
+    /// Returns the configured number of search worker threads.
     pub fn threads(&self) -> NonZeroUsize {
         match self {
             Self::AlphaBeta(engine) => engine.threads,
@@ -369,7 +374,7 @@ impl Searcher {
         }
     }
 
-    /// 対局をまたいで持ち越さない探索状態を消去する。
+    /// Clears per-game search state (transposition table, history tables, or retained MCTS tree).
     pub fn clear(&mut self) {
         match self {
             Self::AlphaBeta(engine) => engine.clear(),
@@ -378,14 +383,19 @@ impl Searcher {
         }
     }
 
-    /// 探索前に必要な領域と推論器を準備する。
-    /// αβ探索ではローカルの評価源を使うか、`EvalFile`を読み、未確保の置換表を既定容量で確保する。
-    /// nativeでは置換表の確保の失敗を次の[`Self::start`]で再試行して報告する。
-    /// MCTSでは`NnModel`の指定、`NnCpPerLogit`の指定と値の順に検査し、ネットと推論器を準備する。
+    /// Prepares evaluation resources and tables required before searching.
+    ///
+    /// For alpha-beta search, loads `EvalFile` (unless a host-supplied evaluation source is
+    /// already attached) and allocates the transposition table at its default size if not yet
+    /// allocated. In `EvalFile` mode, a transposition-table allocation failure is deferred and
+    /// retried on the next [`Self::start`]. For PV-MCTS, validates `NnModel` and `NnCpPerLogit`
+    /// and initializes the neural-network evaluator.
     ///
     /// # Errors
-    /// ネットや勝率尺度などの必須設定がない、尺度が不正、ネットの読み取りや復号、
-    /// または推論器の作成に失敗した場合は原因を返す。
+    ///
+    /// Returns [`PrepareError`] if a required option is missing or invalid, loading or decoding
+    /// the network fails, creating an inference session fails, or allocating a host-configured
+    /// transposition table fails.
     pub fn prepare(&mut self) -> Result<(), PrepareError> {
         match self {
             Self::AlphaBeta(engine) => engine.prepare(),
@@ -394,7 +404,8 @@ impl Searcher {
         }
     }
 
-    /// 読み込み済みのネットのファイル全体のSHA-256を返す。未読込とPST＋FMでは`None`。
+    /// Returns the SHA-256 digest of the loaded network file, or `None` if no network file is
+    /// loaded (including when using an embedded PST+FM evaluator).
     pub fn network_sha256(&self) -> Option<&[u8; 32]> {
         match self {
             Self::AlphaBeta(engine) => engine
@@ -407,7 +418,10 @@ impl Searcher {
         }
     }
 
-    /// 診断用に準備済みのNNUEを借りる。未準備、MCTS、またはPST＋FMなら`None`。
+    /// Borrows the prepared NNUE [`crate::eval::nnue::Network`] for diagnostics.
+    ///
+    /// Returns `None` if not prepared, if using PV-MCTS, or if using an embedded PST+FM
+    /// evaluator.
     pub fn network(&self) -> Option<&std::sync::Arc<crate::eval::nnue::Network>> {
         match self {
             Self::AlphaBeta(engine) => engine
@@ -434,15 +448,19 @@ impl Searcher {
         }
     }
 
-    /// 準備済みの推論器で局面の列を評価する。
+    /// Evaluates a slice of [`crate::nn::Query`] positions with the prepared PV-MCTS evaluator.
     ///
-    /// `NnBatchSize`局面ずつ推論し、依頼順の生のlogitを`logits`へ連結し、
-    /// 手番側の勝率を`values`へ1局面につき1つ格納する。探索木と局面は変更しない。
-    /// 両出力は処理の初めに空にし、失敗時の内容は未規定とする。
+    /// Queries are processed in batches of `NnBatchSize`. Raw policy logits are concatenated into
+    /// `logits` in query order, and side-to-move win probabilities (one per query) are written to
+    /// `values`. Both output buffers are cleared before inference; their contents are unspecified
+    /// if an error is returned. Search tree state is not modified. Callers must pass legal moves
+    /// under the active rules for each query.
     ///
     /// # Errors
-    /// αβ探索、未準備、および推論の失敗を原因別に返す。
-    /// 各依頼の着手は、その局面に適用する規則の合法手を呼び出し側が渡す。
+    ///
+    /// Returns [`super::EvaluationError::UnsupportedSearch`] for alpha-beta searchers,
+    /// [`super::EvaluationError::NotPrepared`] if [`Self::prepare`] has not been called, or
+    /// [`super::EvaluationError::Inference`] if evaluation or output validation fails.
     #[cfg(feature = "native")]
     pub fn evaluate(
         &mut self,
@@ -458,7 +476,8 @@ impl Searcher {
         }
     }
 
-    /// 診断用に確保済みの置換表を返す。
+    /// Borrows the allocated [`TranspositionTable`] for diagnostics, or `None` if unallocated or
+    /// using PV-MCTS.
     pub fn transposition_table(&self) -> Option<&TranspositionTable> {
         match self {
             Self::AlphaBeta(engine) => engine.transposition_table.as_ref(),
@@ -467,20 +486,22 @@ impl Searcher {
         }
     }
 
-    /// 自身を別スレッドへ移して探索を始める。
-    /// `ponder`が真なら時間制限は的中の通知まで無効とする。
+    /// Moves this searcher onto a background thread and starts searching `snapshot` under
+    /// `limits`.
     ///
-    /// 旧探索を置き換える場合は、そのハンドルへ停止を要求して
-    /// [`SearchHandle::join`]で回収してから新しい入力を渡す。
-    /// 遅れて届いた通知は[`super::SearchEvent::search_id`]で識別する。
-    /// 探索ワーカーがパニックした場合は残るワーカーへ停止を通知し、
-    /// `join`がペイロードを返す。この場合は`Finished`を送信しない。
-    /// MCTSの推論が失敗した場合も`Finished`を送らず、`join`が元の`NnError`を返す。
+    /// When `ponder` is `true`, time limits remain inactive until [`SearchHandle::ponderhit`] is
+    /// called. To replace an active search, stop and reclaim the previous [`SearchHandle`] via
+    /// [`SearchHandle::join`] before starting a new one, and filter late events with
+    /// [`super::SearchEvent::search_id`]. If a worker panics or PV-MCTS inference fails, no
+    /// [`super::SearchEvent::Finished`] event is emitted and [`SearchHandle::join`] returns the
+    /// underlying error.
     ///
     /// # Errors
-    /// αβ探索はネットの準備済み状態、根の王駒構成、置換表の確保の順に検査する。
-    /// MCTSは推論器、深さ制限、および設定を検査する。
-    /// 失敗した場合は探索を始めず、探索器と原因を返す。
+    ///
+    /// Returns [`StartFailure`] containing the untouched searcher and the [`StartError`] if
+    /// validation fails (for alpha-beta: prepared network, root royal-piece support, and
+    /// transposition table allocation; for PV-MCTS: prepared evaluator, unsupported depth limits,
+    /// and tree/configuration validation).
     #[allow(clippy::result_large_err)] // 再試行に必要な探索状態を所有権ごと返す。
     pub fn start(
         self,

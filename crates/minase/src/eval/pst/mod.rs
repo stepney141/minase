@@ -1,6 +1,13 @@
-//! 量子化した学習PSTの復号と、PST単独またはPST＋FMの整数評価。
-//! 学習した評価関数の比較に使うほか、`embedded-pst-search`を有効にしたWeb版では
-//! 埋め込んだPST＋FMを探索に使える。探索用の駒価値は別の固定表から取る。
+//! Format error type for quantized Piece-Square Table (PST) and Factorization Machine (FM)
+//! evaluation data.
+//!
+//! This module publicly exposes [`Error`], which is referenced by the `EmbeddedPstFormat` variant
+//! of [`crate::protocol::usi::local::LocalSessionConfigError`] when the `embedded-pst-search`
+//! feature is enabled.
+
+// 量子化した学習PSTの復号と、PST単独またはPST＋FMの整数評価を担う内部モジュール。
+// 学習した評価関数の比較に使うほか、`embedded-pst-search`を有効にしたWeb版では
+// 埋め込んだPST＋FMを探索に使える。探索用の駒価値は別の固定表から取る。
 
 pub(crate) mod accumulator;
 mod features;

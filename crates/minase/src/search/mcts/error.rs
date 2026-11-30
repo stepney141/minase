@@ -6,36 +6,37 @@ use minase_core::{GameError, GameResult, Move};
 
 use super::tree::TreeError;
 
-/// MCTSを開始または駆動できない理由。
+/// Errors returned when initializing or driving PV-MCTS.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Error {
-    /// 審判状態のない、αβ探索の試験用入力が渡された。
+    /// The input [`crate::search::SearchSnapshot`] does not carry a [`minase_core::Game`] for
+    /// path replay.
     MissingGame,
-    /// 選択済みの経路を審判層が受理しなかった。
+    /// [`minase_core::Game::play`] rejected a move along a selected tree path.
     Replay {
-        /// 根から葉までの着手列。
+        /// Move sequence from the root to the selected leaf.
         path: Vec<Move>,
-        /// 拒否された着手の位置。根から1始まりで数える。
+        /// One-based ply index of the rejected move.
         ply: usize,
-        /// 審判層が返した元のエラー。
+        /// Underlying [`GameError`] returned by game adjudication.
         source: GameError,
     },
-    /// 経路の末尾より前に終局した。
+    /// The game reached a terminal state before the end of the selected path.
     PrematureTerminal {
-        /// 根から葉までの着手列。
+        /// Move sequence from the root to the selected leaf.
         path: Vec<Move>,
-        /// 終局した着手の位置。根から1始まりで数える。
+        /// One-based ply index where the game ended.
         ply: usize,
-        /// 経路の途中で確定した対局結果。
+        /// Adjudicated game result at `ply`.
         result: GameResult,
     },
-    /// ネットの推論器が設定されていない。
+    /// No neural-network evaluator has been prepared.
     MissingEvaluator,
-    /// MCTSが受け付けない深さ制限が指定された。
+    /// A depth limit was requested, which PV-MCTS does not support.
     DepthLimitUnsupported,
-    /// 勝率尺度が有限の正数ではない。
+    /// The `cp_per_logit` win-probability scale was not finite and positive.
     InvalidScale,
-    /// 木の操作が契約を満たさなかった。
+    /// An underlying [`super::tree::Tree`] operation violated its contract or exhausted capacity.
     Tree(TreeError),
 }
 

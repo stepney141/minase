@@ -4,17 +4,20 @@ use std::cell::{Cell, RefCell};
 use std::ops::AddAssign;
 use std::sync::{Arc, Mutex};
 
-/// 両視点を1組とした累算器の更新回数。整合性検査の再計算は含めない。
+/// Counts of paired two-perspective accumulator updates recorded during search.
+///
+/// Full recomputations performed solely for invariant verification are excluded.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct AccumulatorStats {
-    /// 文脈を保った差分更新の回数。null moveも含む。
+    /// Number of incremental updates that preserved the anchor context, including null moves.
     pub incremental_updates: u64,
-    /// 根の初期化、または一方以上の文脈変更による再計算の回数。
+    /// Number of full recomputations caused by root initialization or an anchor context change in
+    /// at least one perspective.
     pub refreshes: u64,
 }
 
 impl AccumulatorStats {
-    /// 根の初期化と文脈変更による再計算を含む、全更新回数。
+    /// Returns the total number of accumulator updates (`incremental_updates + refreshes`).
     pub const fn updates(self) -> u64 {
         self.incremental_updates + self.refreshes
     }

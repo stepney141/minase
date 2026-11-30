@@ -1,7 +1,9 @@
-//! 根の対局を複製し、選択した経路を審判層の`Game::play`で再生する駆動部。
+//! Evaluator-independent MCTS driver that replays selected paths through [`minase_core::Game`].
 //!
-//! 審判層の終局、1手の王駒捕獲、反復の近似、深さ上限の順に判定する。
-//! 子の辺は経路の`Game::legal_moves`から作り、再生の失敗は仮想損失を戻して返す。
+//! Each newly reached leaf is classified in order by game adjudication ([`minase_core::Game::play`]),
+//! one-ply capture of the opponent's last royal piece, repetition approximation, and tree depth
+//! limit. Child edges are populated from [`minase_core::Game::legal_moves`], and any replay error
+//! rolls back virtual losses before returning.
 
 use minase_core::{
     Color, GameResult, GameStatus, Move, MoveGenerator, Position, WinReason, move_was_attacking,
@@ -13,16 +15,18 @@ use super::tree::{Child, LeafKind, NodeState, Outcome, Proof, SelectionRule, Tre
 use crate::nn::Query;
 use crate::search::{SearchRepetition, SearchSnapshot};
 
-/// 成立理由を問わず、引き分けを勝率へ写す方法。
+/// Policy for converting draw outcomes into win probabilities regardless of draw reason.
 #[derive(Clone, Copy, Debug)]
 pub enum DrawValue {
-    /// 根の手番側から見たcpを、指定された勝率尺度で換算する。
+    /// Converts the root side to move's centipawn draw value using the given logit scale.
     Game {
-        /// 呼び出し側の評価関数が持つ1ロジットあたりのcp。
+        /// Centipawns per logit for the active evaluation model.
         cp_per_logit: f32,
     },
-    /// 自己対局では引き分けの設定によらず0.5を使う。
-    /// PV-MCTSの`bench`（`crate::diagnostics::bench_mcts`）も、引き分けの評価値の既定値0に当たる勝率0.5としてこの値を使う。
+    // PV-MCTS の `bench`（`crate::diagnostics::bench_mcts`）も、引き分け評価値の既定値 0 に
+    // 対応する勝率 0.5 としてこの値を使う。
+    /// Uses a fixed draw win probability of `0.5` regardless of the configured draw score
+    /// (used for self-play and neutral-draw benchmarks).
     SelfPlay,
 }
 
@@ -47,10 +51,11 @@ pub(super) fn validate_scale(scale: f32) -> Result<(), Error> {
     Ok(())
 }
 
-/// 評価待ちの局面、合法手、および元の駆動部へ結果を返すための経路。
+/// Pending leaf position, legal moves, and tree path awaiting neural-network evaluation.
 ///
-/// 複数局から集めた依頼を[`Self::query`]で借用し、1回の推論へまとめられる。
-/// 依頼は選択した駆動部へ返し、評価または取り消しを1回だけ行う。
+/// Requests gathered from one or more [`Driver`] instances can be borrowed via [`Self::query`]
+/// for a single batched inference call. Each request must be resolved exactly once on its
+/// originating driver through [`Driver::evaluate`] or [`Driver::cancel`].
 pub struct EvaluationRequest {
     path: Vec<usize>,
     position: Box<Position>,
@@ -58,7 +63,7 @@ pub struct EvaluationRequest {
 }
 
 impl EvaluationRequest {
-    /// 推論器へ渡す局面と合法手を借用する。
+    /// Borrows this request's position and legal moves as a neural-network [`Query`].
     pub fn query(&self) -> Query<'_> {
         Query {
             position: &self.position,
@@ -67,19 +72,19 @@ impl EvaluationRequest {
     }
 }
 
-/// 1回の降下で駆動部が行った処理。
+/// Outcome of a single [`Driver::select_leaf`] descent step.
 pub enum Step {
-    /// 葉の評価を依頼する。根の初回評価も含む。
+    /// A leaf (including the unevaluated root) requires neural-network evaluation.
     Evaluate(EvaluationRequest),
-    /// 既知の葉を逆伝播し、シミュレーションを1回数えた。
+    /// A known terminal or unexpanded leaf was backed up immediately and counted as one simulation.
     BackedUp,
-    /// 評価待ちの葉に衝突した。現在の収集を終えて評価結果を返す。
+    /// Descent collided with an already pending leaf; flush pending evaluations before continuing.
     Collision,
-    /// 木の容量が尽きた。現在の収集を終えて探索を停止する。
+    /// Tree memory capacity was exhausted; stop collecting further leaves.
     Capacity,
 }
 
-/// 1局の局面、履歴、および探索木を持つ、推論器に依存しないMCTSの駆動部。
+/// Evaluator-independent MCTS driver owning a single game's snapshot, history, and search [`Tree`].
 pub struct Driver {
     snapshot: SearchSnapshot,
     tree: Tree,
@@ -90,10 +95,13 @@ pub struct Driver {
 }
 
 impl Driver {
-    /// 根の候補手から新しい探索を作る。
+    /// Creates a new driver for `snapshot` with a tree budget of `capacity_bytes`.
     ///
     /// # Errors
-    /// 審判状態がない場合、または勝率尺度や木の容量が不正な場合は拒否する。
+    ///
+    /// Returns [`Error::MissingGame`] if `snapshot` does not carry a [`minase_core::Game`],
+    /// [`Error::InvalidScale`] if `draw` specifies a non-positive or non-finite `cp_per_logit`, or
+    /// [`Error::Tree`] if the root node does not fit within `capacity_bytes`.
     pub fn new(
         snapshot: SearchSnapshot,
         capacity_bytes: usize,
@@ -112,10 +120,12 @@ impl Driver {
         })
     }
 
-    /// 葉を1つ選ぶ。評価が要らない葉はその場で逆伝播する。
+    /// Selects one leaf according to `rule`, backing up terminal or already known leaves in place.
     ///
     /// # Errors
-    /// 選択規則または木の操作が不正なら、元のエラーを保持して返す。
+    ///
+    /// Returns [`Error`] if `rule` is misconfigured, the tree state rejects selection, or game
+    /// replay along the chosen path fails.
     pub fn select_leaf(&mut self, rule: SelectionRule<'_>) -> Result<Step, Error> {
         if !self.root_evaluated {
             if self.root_pending {
@@ -173,11 +183,15 @@ impl Driver {
         }
     }
 
-    /// 選んだ葉へネットの結果を入れる。成功したときだけ1回を数える。
+    /// Supplies neural-network `logits` and win probability `value` for a pending `request`.
+    ///
+    /// Increments the simulation counter only on success. On error, `request` remains pending so
+    /// the caller may retry or abort it via [`Self::cancel`].
     ///
     /// # Errors
-    /// 依頼と異なる数のlogit、不正な勝率、または処理済みの依頼を拒否する。
-    /// 失敗時は依頼を保持し、再投入または[`Self::cancel`]ができる。
+    ///
+    /// Returns [`Error::Tree`] if `request` is not pending, `logits` has the wrong length or
+    /// contains non-finite values, or `value` is not in `0.0..=1.0`.
     pub fn evaluate(
         &mut self,
         request: &EvaluationRequest,
@@ -196,10 +210,12 @@ impl Driver {
         Ok(())
     }
 
-    /// 評価を中止し、葉の仮想損失を戻す。
+    /// Aborts a pending `request` and reverts its virtual losses and any pending child allocation.
     ///
     /// # Errors
-    /// 未完了の依頼でなければ拒否する。
+    ///
+    /// Returns [`Error::Tree`] with [`TreeError::InvalidSelection`] if `request` is not currently
+    /// pending.
     pub fn cancel(&mut self, request: &EvaluationRequest) -> Result<(), Error> {
         if request.path.is_empty() {
             if !self.root_pending {
@@ -212,7 +228,8 @@ impl Driver {
         Ok(())
     }
 
-    /// 探索木を参照する。Gumbelの最終手と方策目標もこの根から求める。
+    /// Borrows the underlying search [`Tree`] (also used to compute Gumbel actions and policy
+    /// targets from the root).
     pub fn tree(&self) -> &Tree {
         &self.tree
     }
@@ -239,15 +256,18 @@ impl Driver {
         );
     }
 
-    /// この探索で完了したシミュレーション数。根の評価を1回目とする。
+    /// Returns the number of completed simulations in this search, counting the root evaluation as
+    /// simulation `1`.
     pub fn simulations(&self) -> u64 {
         self.simulations
     }
 
-    /// 根の確定値、または最善手の勝率をcpへ写す。
+    /// Converts the root's proven outcome or best-edge win probability into a centipawn score.
     ///
     /// # Errors
-    /// 根が未評価、または勝率尺度が不正なら拒否する。
+    ///
+    /// Returns [`Error::InvalidScale`] if `cp_per_logit` is not finite and positive, or
+    /// [`Error::Tree`] with [`TreeError::NotEvaluated`] if the root has not been evaluated.
     pub fn score(&self, cp_per_logit: f32) -> Result<i32, Error> {
         validate_scale(cp_per_logit)?;
         let root = self.tree.root();

@@ -1,24 +1,29 @@
-//! 通信方式に依存しない対局状態機械。
+//! Protocol-independent game state machine.
 //!
-//! [`Engine`]は現局用の規則と次局用の規則を分け、次の表に従って遷移する。
+//! [`Engine`] tracks active rules for the current game separately from pending rules for the next
+//! game and transitions according to the lifecycle table below:
 //!
-//! | コマンド | 受理条件と変更 | 受理後の状態 |
+//! | Command | Acceptance and state update | Resulting lifecycle |
 //! | --- | --- | --- |
-//! | `NewGame` | 全状態で次局の規則を確定し、初期局面の新しい対局を作る。 | `AwaitingStart`になる。 |
-//! | `SetPosition` | `AwaitingStart`なら次局の規則を確定し、`InGame`なら現局の規則で再構成する。`Finished`では`GameAlreadyOver`で拒否する。 | 終局していれば`Finished`、それ以外は`InGame`になる。 |
-//! | `ExtendPosition`、`ReplaceLastMove`、`ApplyMove` | `InGame`だけで受理する。`AwaitingStart`では`GameNotStarted`、`Finished`では`GameAlreadyOver`で拒否する。 | 着手で終局した場合だけ`Finished`へ移る。 |
-//! | `EndGame` | 全状態で対局を保持し、基底手数と末尾置換用の直前の対局を消す。 | `AwaitingStart`へ戻る。 |
-//! | `SetRules` | 全状態で検証済みの次局の規則だけを置き換える。 | 状態を保つ。 |
-//! | `Quit` | 状態を変えず受理し、セッションの終了をアダプターに任せる。 | 状態を保つ。 |
+//! | [`EngineCommand::NewGame`] | Accepted in all states; commits pending rules and creates a new initial game. | [`EngineLifecycle::AwaitingStart`] |
+//! | [`EngineCommand::SetPosition`] | Commits pending rules when [`EngineLifecycle::AwaitingStart`], rebuilds under active rules when [`EngineLifecycle::InGame`], and is rejected with [`RejectReason::GameAlreadyOver`] when [`EngineLifecycle::Finished`]. | [`EngineLifecycle::Finished`] if terminal, otherwise [`EngineLifecycle::InGame`] |
+//! | [`EngineCommand::ExtendPosition`], [`EngineCommand::ReplaceLastMove`], [`EngineCommand::ApplyMove`] | Accepted only in [`EngineLifecycle::InGame`]; rejected with [`RejectReason::GameNotStarted`] in [`EngineLifecycle::AwaitingStart`] and [`RejectReason::GameAlreadyOver`] in [`EngineLifecycle::Finished`]. | [`EngineLifecycle::Finished`] only if the move ends the game |
+//! | [`EngineCommand::EndGame`] | Accepted in all states; keeps the current [`Game`] while clearing the base ply offset and the saved pre-last-move snapshot. | [`EngineLifecycle::AwaitingStart`] |
+//! | [`EngineCommand::SetRules`] | Accepted in all states; validates and replaces only the pending rules. | Unchanged |
+//! | [`EngineCommand::Quit`] | Accepted without modifying state, leaving session termination to the adapter. | Unchanged |
 //!
-//! 拒否したコマンドは規則、対局、およびライフサイクルを一切変えない。
-//! 着手列の設定と差分の適用は複製上で全手を試し、成功時だけ交換する。
-//! 1手の適用も[`Game::play`]の拒否時に対局を保つ。
-//! `newly_finished`は、局面設定または着手で初めて終局した応答だけに裁定結果を持つ。
+//! Rejected commands never modify rules, game state, or lifecycle. Move sequences in
+//! [`EngineCommand::SetPosition`] and [`EngineCommand::ExtendPosition`] are applied to a cloned
+//! [`Game`] and swapped in only when every move succeeds. Single-move updates also preserve the
+//! existing [`Game`] if [`Game::play`] rejects the move.
 //!
-//! `usinewgame`を送らないLishogi-Botにも対応するため、
-//! `AwaitingStart`で最初に受理した`SetPosition`でも次局の規則を確定する。
-//! 理由は`docs/adr/commit-pending-rules-on-first-position.md`にある。
+//! In [`EngineReply::Accepted`], `newly_finished` is `Some(result)` only on the transition that
+//! finishes the game for the first time. To support clients such as Lishogi-Bot that send
+//! `position` without a preceding `usinewgame`, the first accepted [`EngineCommand::SetPosition`]
+//! in [`EngineLifecycle::AwaitingStart`] commits pending rules as well.
+
+// usinewgame を送らない Lishogi-Bot にも対応するため、AwaitingStart で最初に受理した SetPosition でも
+// 次局の規則を確定する。理由は docs/adr/commit-pending-rules-on-first-position.md にある。
 
 use core::fmt;
 
@@ -28,95 +33,106 @@ use minase_core::notation::sfen::SetupPosition;
 use minase_core::position::PositionError;
 use minase_core::rules::{RuleCode, Rules, RulesError};
 
-/// 対局セッションのライフサイクル。遷移と拒否条件は[`crate::protocol::engine`]の表に従う。
+/// Lifecycle state of an [`Engine`] session.
+///
+/// Transition rules and rejection conditions are documented in the
+/// [`crate::protocol::engine`] module table.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum EngineLifecycle {
-    /// 規則は確定しているが、対局開始局面はまだ受信していない。
+    /// Rules are configured, but no starting position has been received for the current game.
     AwaitingStart,
-    /// 対局が進行中である。
+    /// A game is actively in progress.
     InGame,
-    /// エンジン内部の裁定により対局が終了している。
+    /// The game has ended according to internal rule adjudication.
     Finished,
 }
 
-/// 対局状態の変更とセッション終了を伝えるコマンド。
+// 探索の開始、停止、結果、および moves、state、d などの読み取り専用照会を EngineCommand に含めない
+// 理由は docs/adr/call-search-from-protocol-modules.md にある。
+
+/// Command that updates game state or signals session termination.
 ///
-/// 探索の開始、停止、結果、および`moves`、`state`、`d`などの読み取り専用照会は含めない。
-/// 照会はアダプターが[`Engine::game`]などを直接読む。
-/// 理由は`docs/adr/call-search-from-protocol-modules.md`にある。
+/// Search control and read-only queries (such as USI `moves`, `state`, and `d`) are intentionally
+/// excluded; protocol adapters inspect [`Engine::game`] directly and drive [`crate::search`].
 #[allow(clippy::large_enum_variant)] // 確定設計の値型境界を保ち、未要求の間接化を避ける。
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum EngineCommand {
-    /// 受信時に[`Rules::from_codes`]で検証し、次局に適用する規則を置き換える。
-    /// 同じコードの重複、同じ排他群の複数指定、および獅子、成り、反復、駒枯れの群の欠落を拒否する。
-    /// 不正なら次局の規則を保ったまま[`RejectReason::InvalidRules`]を返す。
-    /// 保持するコード列はL、P、R、Eの順、同じ群では番号順へ正準化する。
-    SetRules(Vec<RuleCode>),
-    /// pending規則をcommitし、開始局面の待機状態へ戻す。
-    NewGame,
-    /// 開始局面と着手列を原子的に適用する。
-    SetPosition {
-        /// 拡張SFENから得た開始局面。
-        setup: SetupPosition,
-        /// 開始局面から再適用する着手列。
-        moves: Vec<Move>,
-    },
-    /// 現局へ着手列を原子的に追加する。
-    ExtendPosition {
-        /// 現局から追加する着手列。
-        moves: Vec<Move>,
-    },
-    /// 最後の着手列の末尾1手だけを原子的に置き換える。
+    /// Validates `codes` with [`Rules::from_codes`] and replaces the pending rules for the next
+    /// game.
     ///
-    /// 受理した`SetPosition`または空でない`ExtendPosition`の最後の1手を適用する直前の対局を使う。
-    /// 空の`ExtendPosition`はこの保存を保ち、`ApplyMove`、`NewGame`、`EndGame`は消す。
-    /// 保存した対局の複製へ新しい1手だけを適用し、成功時に現局と交換する。
-    /// 保存した起点は残すため、外れが続いても同じ起点から置き換えられる。
-    /// 起点がなければ[`RejectReason::NoPreviousMove`]で拒否する。
-    /// 先読みが外れ、末尾1手だけが異なる`position`を受けた際の全手再生を省くための操作である。
-    /// 理由は`docs/adr/apply-position-by-token-difference.md`にある。
+    /// Duplicate codes, conflicting codes in the same exclusive group, or missing required groups
+    /// (lion, promotion, repetition, and exhaustion) are rejected with
+    /// [`RejectReason::InvalidRules`] without modifying the pending rules. Accepted codes are
+    /// canonicalized in `L`, `P`, `R`, `E` group order and ascending code order within each group.
+    SetRules(Vec<RuleCode>),
+    /// Commits pending rules and resets the session to [`EngineLifecycle::AwaitingStart`].
+    NewGame,
+    /// Atomically loads a starting position and replays a sequence of moves.
+    SetPosition {
+        /// Starting position parsed from extended SFEN.
+        setup: SetupPosition,
+        /// Moves replayed from `setup`.
+        moves: Vec<Move>,
+    },
+    /// Atomically appends moves to the current game.
+    ExtendPosition {
+        /// Moves appended to the current position.
+        moves: Vec<Move>,
+    },
+    // 先読みが外れ、末尾1手だけが異なる position を受けた際の全手再生を省くための操作である。
+    // 理由は docs/adr/apply-position-by-token-difference.md にある。
+    /// Atomically replaces only the last move of the most recent move sequence.
+    ///
+    /// Uses the saved game state immediately prior to the final move of the last accepted
+    /// [`EngineCommand::SetPosition`] or non-empty [`EngineCommand::ExtendPosition`]. An empty
+    /// [`EngineCommand::ExtendPosition`] preserves this saved snapshot, whereas
+    /// [`EngineCommand::ApplyMove`], [`EngineCommand::NewGame`], and [`EngineCommand::EndGame`]
+    /// clear it. The saved baseline remains intact after replacement so repeated ponder misses can
+    /// replace from the same snapshot. Returns [`RejectReason::NoPreviousMove`] if no baseline is
+    /// stored.
     ReplaceLastMove(Move),
-    /// 現局へ1手を適用する。
+    /// Applies a single move to the current game.
     ApplyMove(Move),
-    /// GUI発の終局通知を受け、次局の開始待ちへ戻る。
+    /// Handles a host-initiated game end and returns to [`EngineLifecycle::AwaitingStart`].
     EndGame,
-    /// プロトコルセッションを終了する。
+    /// Acknowledges protocol session termination.
     Quit,
 }
 
-/// 対局状態機械が返す応答。
+/// Reply returned by [`Engine::handle`].
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum EngineReply {
-    /// コマンドを受理した後の対局状態。
+    /// The command was accepted and applied.
     Accepted {
-        /// コマンド処理後の裁定状態。
+        /// Adjudication status of the game after handling the command.
         status: GameStatus,
-        /// この応答で初めて終局した場合だけ存在する裁定結果。
+        /// Adjudication result populated only when this command first transitions the game to
+        /// [`GameStatus::Finished`].
         newly_finished: Option<GameResult>,
     },
-    /// 状態を変更せずにコマンドを拒否した。
+    /// The command was rejected without modifying engine state.
     Rejected(RejectReason),
 }
 
-/// コマンドを拒否した理由。
+/// Reason an [`EngineCommand`] was rejected.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum RejectReason {
-    /// 規則コード列が不正、または実行可能な反復規則を含まない。
+    /// The supplied rule codes are invalid or incomplete.
     InvalidRules(RulesError),
-    /// 開始局面が規則と整合しない。
+    /// The starting position violates board invariants or rules.
     InvalidPosition(PositionError),
-    /// 開始局面を受信する前に着手が送られた。
+    /// A move or incremental position update arrived before a game started.
     GameNotStarted,
-    /// 置き換える直前の着手がない。
+    /// [`EngineCommand::ReplaceLastMove`] was requested with no saved pre-last-move snapshot.
     NoPreviousMove,
-    /// 駒の動きまたは反復禁止規則により着手を適用できない。
+    /// A move is illegal under piece movement or repetition rules.
     IllegalMove {
-        /// 拒否された着手。
+        /// The rejected move.
         mv: Move,
-        /// 拒否の原因。
+        /// Why the move was illegal.
         cause: IllegalMoveCause,
     },
-    /// 終局済みの対局へ着手または局面設定が送られた。
+    /// A move or position update arrived after the game had already finished.
     GameAlreadyOver,
 }
 
@@ -155,7 +171,47 @@ struct RuleSelection {
     rules: Rules,
 }
 
-/// `Game`と次局用規則を所有するプロトコル非依存の状態機械。
+/// Protocol-independent state machine owning a [`Game`] together with active and pending rules.
+///
+/// # Examples
+///
+/// ```
+/// use minase::protocol::{Engine, EngineCommand, EngineLifecycle, EngineReply};
+/// use minase_core::notation::sfen::SetupPosition;
+/// use minase_core::{GameStatus, MoveGenerator, Position, Rules};
+///
+/// let mut engine = Engine::new(Vec::from(Rules::JCSA))?;
+/// assert_eq!(engine.lifecycle(), EngineLifecycle::AwaitingStart);
+///
+/// let setup = SetupPosition::new(Position::initial(), None, 1)?;
+/// let reply = engine.handle(EngineCommand::SetPosition {
+///     setup,
+///     moves: Vec::new(),
+/// });
+/// assert_eq!(
+///     reply,
+///     EngineReply::Accepted {
+///         status: GameStatus::Ongoing,
+///         newly_finished: None,
+///     }
+/// );
+/// assert_eq!(engine.lifecycle(), EngineLifecycle::InGame);
+///
+/// let movegen = MoveGenerator::new(engine.active_rules().moves);
+/// let mut legal_moves = Vec::new();
+/// movegen.generate_moves(engine.game().position(), &mut legal_moves);
+///
+/// let reply = engine.handle(EngineCommand::ApplyMove(legal_moves[0]));
+/// assert_eq!(
+///     reply,
+///     EngineReply::Accepted {
+///         status: GameStatus::Ongoing,
+///         newly_finished: None,
+///     }
+/// );
+/// assert_eq!(engine.ply(), 1);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 pub struct Engine {
     /// 現在保持している対局。
     game: Game,
@@ -172,10 +228,15 @@ pub struct Engine {
 }
 
 impl Engine {
-    /// 指定された規則を現局用と次局用の両方へ設定して状態機械を構築する。
+    /// Constructs a state machine with `codes` configured as both active and pending rules.
     ///
-    /// 規則コードの重複・矛盾、または実行可能な反復規則の欠落は構築時に
-    /// 拒否するため、構築後に規則未確定状態は存在しない。
+    /// Because invalid rule combinations are rejected up front, an [`Engine`] instance always
+    /// holds a valid rule set.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RejectReason::InvalidRules`] if `codes` contains duplicate codes, conflicting
+    /// codes in the same exclusive group, or omits any required rule group.
     pub fn new(codes: Vec<RuleCode>) -> Result<Self, RejectReason> {
         let selection = validate_rules(codes)?;
         let game = Game::new(selection.rules);
@@ -189,8 +250,10 @@ impl Engine {
         })
     }
 
-    /// コマンドを1個処理する。
-    /// 受理条件、規則の確定、および拒否時の原子性は[`crate::protocol::engine`]のライフサイクル表に従う。
+    /// Processes a single [`EngineCommand`].
+    ///
+    /// Acceptance rules, rule-commit timing, and atomic rejection guarantees follow the lifecycle
+    /// table in [`crate::protocol::engine`].
     pub fn handle(&mut self, command: EngineCommand) -> EngineReply {
         match command {
             EngineCommand::SetRules(codes) => match validate_rules(codes) {
@@ -216,19 +279,19 @@ impl Engine {
     }
 
     #[inline]
-    /// 現在のライフサイクルを返す。
+    /// Returns the current [`EngineLifecycle`] state.
     pub const fn lifecycle(&self) -> EngineLifecycle {
         self.lifecycle
     }
 
     #[inline]
-    /// 現在保持している対局の裁定状態を返す。
+    /// Returns the adjudication status of the current [`Game`].
     pub const fn status(&self) -> GameStatus {
         self.game.status()
     }
 
     #[inline]
-    /// 現在保持している対局を返す。
+    /// Returns a shared reference to the current [`Game`].
     pub const fn game(&self) -> &Game {
         &self.game
     }
@@ -240,41 +303,44 @@ impl Engine {
         self.before_last_move.as_ref()
     }
 
-    /// 初形を0とする絶対手数を`base_ply + Game::ply_count()`で返す。
+    // USI と CECP が探索履歴の長さではなくこの絶対手数を ClockLimits へ渡す理由は
+    // docs/adr/estimate-moves-to-go-from-ply.md にある。
+    /// Returns the absolute ply count from the initial position (`base_ply + Game::ply_count()`).
     ///
-    /// `base_ply`は`SetPosition`のSFENの次の手番号から1を引いた値である。
-    /// `ExtendPosition`と`ReplaceLastMove`は基底手数を保ち、`NewGame`と`EndGame`は基底手数を0に戻す。
-    /// USIとCECPはこの値を[`crate::search::ClockLimits`]へ渡し、探索履歴の長さから推測しない。
-    /// 理由は`docs/adr/estimate-moves-to-go-from-ply.md`にある。
+    /// `base_ply` is initialized to `setup.next_move_number() - 1` when
+    /// [`EngineCommand::SetPosition`] is accepted, preserved by [`EngineCommand::ExtendPosition`]
+    /// and [`EngineCommand::ReplaceLastMove`], and reset to `0` by [`EngineCommand::NewGame`] and
+    /// [`EngineCommand::EndGame`]. Protocol adapters pass this value to
+    /// [`crate::search::ClockLimits`].
     pub const fn ply(&self) -> u32 {
         self.base_ply + self.game.ply_count()
     }
 
     #[inline]
-    /// 現局に適用中の規則を返す。
+    /// Returns the [`Rules`] applied to the active game.
     pub fn active_rules(&self) -> Rules {
         self.active.rules
     }
 
     #[inline]
-    /// 次局に適用する規則を返す。
+    /// Returns the [`Rules`] queued for the next game.
     pub fn pending_rules(&self) -> Rules {
         self.pending.rules
     }
 
     #[inline]
-    /// 現局に適用中の正準規則コード列を返す。
+    /// Returns the canonicalized rule codes applied to the active game.
     pub fn active_rule_codes(&self) -> &[RuleCode] {
         &self.active.codes
     }
 
     #[inline]
-    /// 次局に適用する正準規則コード列を返す。
+    /// Returns the canonicalized rule codes queued for the next game.
     pub fn pending_rule_codes(&self) -> &[RuleCode] {
         &self.pending.codes
     }
 
-    /// 次の`SetPosition`の解析に適用する規則を返す。
+    /// Returns the [`Rules`] that will be used to parse the next [`EngineCommand::SetPosition`].
     #[inline]
     pub fn position_rules(&self) -> Rules {
         match self.lifecycle {

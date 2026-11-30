@@ -23,19 +23,19 @@ use crate::search::{
     SetOptionError, StartError, StartFailure, StopReason,
 };
 
-/// 勝率尺度に依存しない、対局と診断で共有するMCTSの探索設定。
+/// Scale-independent PV-MCTS search parameters shared between game play and diagnostics.
 #[derive(Clone, Copy, Debug)]
 pub struct SearchConfig {
-    /// 節点と辺に使える容量。単位はバイト。
+    /// Memory budget for tree nodes and edges in bytes.
     pub capacity_bytes: usize,
-    /// 1回の推論に送る葉の数の上限。
+    /// Maximum number of leaves collected into a single neural-network evaluation batch.
     pub batch_size: NonZeroUsize,
-    /// PUCTの係数。
+    /// PUCT exploration and first-play urgency coefficients.
     pub puct: PuctConfig,
-    /// 方策の温度T。USIオプションでは100倍の整数で指定する。
+    /// Policy temperature `T` (configured as `round(100 * T)` in the USI option).
     ///
-    /// logitをTで割り、PUCTが使う事前確率だけを変える。
-    /// Tは正なので、未訪問の辺を比較するときのlogitの大小は変わらない。
+    /// Raw policy logits are divided by `T` before softmax, altering PUCT priors without changing
+    /// the relative order of unvisited edges because `T > 0`.
     pub policy_temperature: f32,
 }
 
@@ -50,17 +50,17 @@ impl Default for SearchConfig {
     }
 }
 
-/// 対局用MCTSの設定。勝率尺度は探索の境界から値で受け取る。
+/// Game-play PV-MCTS configuration pairing [`SearchConfig`] with a centipawn-per-logit scale.
 #[derive(Clone, Copy, Debug)]
 pub struct Config {
-    /// 対局と診断で共有する探索設定。
+    /// Core search parameters shared with diagnostics.
     pub search: SearchConfig,
-    /// 1ロジットあたりのcp。
+    /// Centipawns per logit used to map between win probabilities and centipawn scores.
     pub cp_per_logit: f32,
 }
 
 impl Config {
-    /// 既定の探索設定と、指定した勝率尺度を使う。
+    /// Creates a [`Config`] with [`SearchConfig::default`] and the specified `cp_per_logit` scale.
     pub fn new(cp_per_logit: f32) -> Self {
         Self {
             search: SearchConfig::default(),
@@ -69,7 +69,8 @@ impl Config {
     }
 }
 
-/// 対局内で持ち越す推論器、探索木、および設定。
+/// Persistent per-game PV-MCTS engine owning the neural-network evaluator, retained search tree,
+/// and option configuration.
 pub struct Engine {
     model_path: String,
     network: Option<Network>,
@@ -92,8 +93,11 @@ impl Default for Engine {
 }
 
 impl Engine {
-    /// ネットを未設定で作り、読み込みと推論器の作成は`prepare`まで遅延する。
-    /// TensorRTを既定とし、キャッシュ先は空でない`XDG_CACHE_HOME`の下に置く。
+    /// Creates an unconfigured PV-MCTS engine whose model loading and session creation are
+    /// deferred until [`Searcher::prepare`].
+    ///
+    /// Defaults to the `tensorrt` backend with its cache directory placed under `XDG_CACHE_HOME`
+    /// when set and non-empty.
     pub fn new() -> Self {
         let cache_dir = default_cache_dir(std::env::var_os("XDG_CACHE_HOME").as_deref());
         Self {

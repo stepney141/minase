@@ -35,6 +35,7 @@ Set `default-features = false` in the dependency declaration to omit host-depend
 
 - `native` (enabled by default) includes the executable, CECP, PV-MCTS, and the host-dependent match and development tools.
 - `embedded-pst-search` (disabled by default) lets the browser-oriented local USI session explicitly select the embedded PST+FM evaluation. It does not change the executable's `EvalFile` requirement.
+- `search-stats` (disabled by default) enables per-worker search statistics reported by the USI `bench` command and exposed as `search::SearchStats`.
 
 ## License
 

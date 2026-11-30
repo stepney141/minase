@@ -1,8 +1,9 @@
-//! 探索木の所有、葉の受け渡し、価値と勝敗の逆伝播。
+//! Search tree ownership, leaf selection handoff, and value/proof backpropagation.
 //!
-//! 価値は節点の手番側から見た勝率であり、辺の価値の和は親の手番側から見る。
-//! 確定した勝敗の順序は[`crate::search::MATE`]と[`crate::search::REPETITION_WIN`]に従う。
-//! 確定までの手数は節点から数えるので、木を付け替えても変化しない。
+//! Node values are win probabilities from the node's side-to-move perspective, while edge
+//! `value_sum` totals are stored from the parent's side-to-move perspective. Proven outcome
+//! ordering matches the [`crate::search::MATE`] and [`crate::search::REPETITION_WIN`] score bands.
+//! Proof distances are measured in plies from each node, so they remain valid after rerooting.
 
 #[cfg(feature = "invariants")]
 mod validate;
@@ -23,30 +24,32 @@ use super::puct::{self, PuctConfig};
 use crate::nn::softmax;
 use crate::search::{MATE, MAX_PLY, REPETITION_WIN};
 
-/// 節点の手番側から見た確定済みの勝敗。
+/// Proven game outcome from a node's side-to-move perspective.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Outcome {
-    /// 手番側の勝ち。
+    /// Forced win for the side to move.
     Win,
-    /// 手番側の負け。
+    /// Forced loss for the side to move.
     Loss,
 }
 
-/// 勝敗の確定、その距離、評価値の帯、および反復の近似への依存。
+/// Proven outcome, ply distance to termination, score band, and repetition-approximation flag.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Proof {
-    /// この節点の手番側から見た勝敗。
+    /// Proven outcome from this node's side-to-move perspective.
     pub outcome: Outcome,
-    /// この節点から終局までの手数。
+    /// Distance in plies from this node to the proven terminal position.
     pub distance: u32,
-    /// 反復の帯を使うなら真。正確なR1の裁定も含む。
+    /// `true` if the proof belongs to the repetition score band (including exact `R1` outcomes).
     pub repetition: bool,
-    /// 反復の近似による打ち切りに依存するなら真。
+    /// `true` if the proof relies on an approximate repetition cutoff.
     pub approximate: bool,
 }
 
 impl Proof {
-    /// この節点を根としたαβ探索と同じ帯の評価値を返す。
+    /// Returns the centipawn-band score corresponding to this proof, matching the
+    /// [`crate::search::MATE`] and [`crate::search::REPETITION_WIN`] conventions used by
+    /// alpha-beta search.
     pub fn score(self) -> i32 {
         let magnitude = if self.repetition {
             REPETITION_WIN
@@ -79,50 +82,50 @@ impl Proof {
     }
 }
 
-/// 節点の評価と探索の状態。
+/// Evaluation and expansion lifecycle state of a [`Node`].
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum NodeState {
-    /// 合法手は受け取り済みで、ネットの評価を待つ。
+    /// Legal moves have been recorded and the node is awaiting neural-network evaluation.
     Pending {
-        /// 評価後も子を展開しない、深さ上限の葉なら真。
+        /// `true` for a depth-limit leaf that will remain unexpanded after evaluation.
         unexpanded: bool,
     },
-    /// 評価済みで、辺の選択と子の作成ができる。
+    /// Evaluated and expanded; edges may be selected and children created.
     Expanded,
-    /// 評価済みで、訪れるたびにネットの価値を返す葉。
+    /// Evaluated depth-limit leaf that returns its network value on every subsequent visit.
     Unexpanded,
-    /// 手番側の勝敗が確定している。
+    /// Side-to-move outcome is proven.
     Proven(Proof),
-    /// 手番側の勝率を固定した引き分け。
+    /// Terminal or repetition draw with a fixed win probability for the side to move.
     Draw {
-        /// この節点の手番側から見た引き分けの勝率。
+        /// Draw win probability from this node's side-to-move perspective.
         value: f32,
-        /// 反復の近似による打ち切りなら真。審判層の裁定では偽。
+        /// `true` for an approximate repetition cutoff; `false` for exact game adjudication.
         approximate: bool,
     },
 }
 
-/// 親から子への手と、親の手番側から見た統計。
+/// Outgoing move from a parent node together with statistics from the parent's perspective.
 #[derive(Debug)]
 pub struct Edge {
-    /// この辺を進む手。
+    /// Move transitioning from parent to child.
     pub mv: Move,
-    /// ネットの方策のlogit。評価待ちでは未設定。
+    /// Raw policy logit from the neural network (`NaN` while pending evaluation).
     pub logit: f32,
-    /// 節点の全logitのsoftmax。評価待ちでは未設定。
+    /// Softmax prior probability over sibling logits (`NaN` while pending evaluation).
     pub policy: f32,
-    /// 完了したシミュレーションの回数。
+    /// Number of completed simulations traversing this edge.
     pub visits: u32,
-    /// 勝率0の仮想的な訪問の数。
+    /// Number of in-flight virtual-loss visits (treated as 0-value outcomes during PUCT).
     pub virtual_loss: u32,
-    /// 親の手番側から見た勝率の和。仮想損失は加えない。
+    /// Cumulative win probability from the parent's perspective, excluding virtual losses.
     pub value_sum: f64,
-    /// 作成済みの子。局面の合流は行わない。
+    /// Allocated child subtree, if created (transpositions are not merged).
     pub child: Option<Box<Node>>,
 }
 
 impl Edge {
-    /// 訪問済みなら平均勝率を返す。
+    /// Returns the mean win probability `value_sum / visits` if this edge has been visited.
     pub fn q(&self) -> Option<f32> {
         (self.visits > 0).then(|| self.value_sum as f32 / self.visits as f32)
     }
@@ -135,22 +138,24 @@ impl Edge {
     }
 }
 
-/// 局面を持たず、評価と子への辺だけを持つ節点。
+/// Tree node storing evaluation state and outgoing [`Edge`]s without duplicating board state.
 #[derive(Debug)]
 pub struct Node {
-    /// ネットによる手番側の勝率。ネット未評価の節点では`None`。
+    /// Neural-network win probability for the side to move, or `None` if not evaluated by the net.
     pub value: Option<f32>,
-    /// 評価待ち、展開済み、または終端の状態。
+    /// Current lifecycle state (pending, expanded, unexpanded, proven, or draw).
     pub state: NodeState,
-    /// 駆動部から渡された順序の辺。
+    /// Outgoing edges in the order supplied by the driver.
     pub edges: Box<[Edge]>,
-    /// PUCTで辺を選ぶたびに足した方策の確率の和。
+    /// Cumulative prior probability mass added each time PUCT selects an edge from this node.
     pub visited_policy: f32,
 }
 
 impl Node {
-    /// この節点または子孫に、反復の近似で打ち切った引き分けか勝敗の確定があるかを返す。
-    /// 自己対局では、反復の近似値に基づく投了を避けるために使う。
+    /// Returns `true` if this node or any descendant contains an approximate repetition draw or
+    /// proof.
+    ///
+    /// Self-play uses this check to avoid resigning based on approximate repetition cutoffs.
     pub fn has_approximate_result(&self) -> bool {
         matches!(
             self.state,
@@ -237,10 +242,12 @@ impl Node {
         }
     }
 
-    /// 確定した勝ち、未確定、確定した負けの順に最善の辺の添字を返す。
+    /// Returns the index of the best edge ordered by proven win, unproven, then proven loss.
     ///
-    /// 未確定同士は訪問回数、訪問済みならQ、未訪問ならlogitで比べる。
-    /// それでも同じなら先の辺を採り、評価待ちまたは辺なしなら`None`を返す。
+    /// Proven outcomes compare by higher [`Proof::score`]. Unproven edges compare by visit count,
+    /// then by mean Q-value (if visited) or raw policy logit (if unvisited), breaking remaining
+    /// ties by earlier edge index. Returns `None` if the node is pending evaluation or has no
+    /// edges.
     pub fn best_edge(&self) -> Option<usize> {
         if matches!(self.state, NodeState::Pending { .. }) {
             return None;
@@ -254,14 +261,15 @@ impl Node {
         best
     }
 
-    /// 最善手と同じ比較規則の降順に、辺の添字を安定ソートして返す。
+    // MultiPV で使う理由は
+    // `docs/adr/rank-pv-mcts-root-edges-by-the-best-move-rule-for-multipv-and-leave-unvisited-edges-unscored.md`
+    // にある。
+    /// Returns edge indices stably sorted in descending order according to the [`Self::best_edge`]
+    /// comparison rule.
     ///
-    /// 同順位では元の辺の順を保ち、先頭は`best_edge`と一致する。
-    /// 確定した勝ち、未確定、確定した負けの順で、確定値は大きい方を採る。
-    /// 未確定同士は訪問回数、訪問済みならQ、未訪問なら方策のlogitで比べる。
-    /// 評価待ちなら空になる。MultiPVと根の統計の表示が使う。
-    /// 辺そのものを並べ替えず、探索と木の再利用を変えない。
-    /// MultiPVで使う理由は`docs/adr/rank-pv-mcts-root-edges-by-the-best-move-rule-for-multipv-and-leave-unvisited-edges-unscored.md`にある。
+    /// Ties preserve the original edge order, so the first element matches [`Self::best_edge`].
+    /// Returns an empty vector if the node is pending evaluation. The node's `edges` slice is not
+    /// mutated, preserving search behavior and tree reuse.
     pub fn ranked_edges(&self) -> Vec<usize> {
         if matches!(self.state, NodeState::Pending { .. }) {
             return Vec::new();
@@ -305,81 +313,88 @@ fn compare_edges(a: &Edge, b: &Edge) -> Ordering {
         })
 }
 
-/// 1回の降下で使う選択規則。
+/// Edge-selection rule used during a single tree descent.
 #[derive(Clone, Copy, Debug)]
 pub enum SelectionRule<'a> {
-    /// 対局用。経路の各辺に仮想損失を加える。
+    /// Game-play PUCT, applying virtual losses along the descended path to allow batched
+    /// evaluations.
     Puct(&'a PuctConfig),
-    /// 自己対局用。未完了の選択は1つまでとし、仮想損失は使わない。
+    /// Self-play Gumbel Sequential Halving (at most one pending selection at a time, no virtual
+    /// losses).
     Gumbel(&'a Gumbel),
 }
 
-/// 降下が止まった理由。
+/// Reason a tree descent stopped at a leaf.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum LeafKind {
-    /// 末端の辺に子がなく、駆動部による子の作成を待つ。
+    /// The terminal edge has no child yet and awaits [`Tree::create_child`].
     New,
-    /// ネットを呼ばず逆伝播できる、葉の手番側の勝率。
+    /// Known win probability from the leaf's side-to-move perspective that can be backed up
+    /// without invoking the neural network.
     Value(f32),
-    /// 評価待ちの節点、または作成待ちの同じ辺に衝突した。
+    /// Descent collided with a pending node or an edge already pending child creation.
     Collision,
 }
 
-/// 選択した葉への経路と、駆動部が次に行う処理。
+/// Result of [`Tree::select_leaf`], giving the edge-index path from the root and the required
+/// next action.
 #[derive(Debug, PartialEq)]
 pub struct Selection {
-    /// 根から順にたどる辺の添字の列。
+    /// Edge indices traversed from the root to the selected leaf.
     pub path: Vec<usize>,
-    /// 子の作成、既知の値の逆伝播、または衝突。
+    /// Whether the caller must create a child, back up a known value, or stop due to a collision.
     pub kind: LeafKind,
 }
 
-/// 駆動部が局面を調べた結果として作成する子の種類。
+/// Child node specification passed to [`Tree::create_child`] after classifying a newly reached
+/// position.
 #[derive(Debug)]
 pub enum Child<'a> {
-    /// 合法手を持つ、評価待ちの節点。
+    /// Pending interior node with the given legal moves.
     Pending(&'a [Move]),
-    /// 深さ上限に達した、辺を持たない評価待ちの葉。
+    /// Pending depth-limit leaf that will have no outgoing edges.
     Unexpanded,
-    /// 勝敗の確定した節点。作成と同時に逆伝播する。
+    /// Proven terminal node backed up immediately on creation.
     Proven(Proof),
-    /// 手番側の勝率を固定した引き分け。作成と同時に逆伝播する。
+    /// Fixed-value draw node backed up immediately on creation.
     Draw {
-        /// この節点の手番側から見た引き分けの勝率。
+        /// Draw win probability from this child's side-to-move perspective.
         value: f32,
-        /// 反復の近似による打ち切りなら真。審判層の裁定では偽。
+        /// `true` for an approximate repetition cutoff; `false` for exact game adjudication.
         approximate: bool,
     },
 }
 
-/// 木の操作が契約を満たさない場合、または容量や予算が尽きた場合のエラー。
+/// Errors returned when a [`Tree`] operation violates its contract or exhausts memory or budget.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum TreeError {
-    /// 節点と辺の合計が容量を超える。
+    /// Creating a node would exceed the tree's byte capacity.
     CapacityExceeded,
-    /// 展開する節点の合法手が空である。
+    /// An expanded or pending interior node was given an empty move slice.
     EmptyMoves,
-    /// 経路に対応する節点または辺がない。
+    /// A path referenced an out-of-bounds edge or missing child.
     InvalidPath,
-    /// 未完了の選択に対応しない操作である。
+    /// The path does not correspond to a currently pending selection.
     InvalidSelection,
-    /// 指定した操作を受け付ける節点の状態ではない。
+    /// The target node's state does not permit the requested operation.
     InvalidState,
-    /// ネットの評価がまだない。
+    /// The node has not yet been evaluated by the neural network.
     NotEvaluated,
-    /// logitの数、有限性、または勝率の範囲が不正である。
+    /// Policy logits had the wrong length or non-finite values, or the win probability was outside
+    /// `0.0..=1.0`.
     InvalidEvaluation,
-    /// 根からの手数、または確定までの手数が上限を超える。
+    /// Path depth or proof distance exceeded [`MAX_PLY`].
     DepthLimit,
-    /// 未完了の選択があり、Gumbelの追加選択や木の付け替えができない。
+    /// Pending selections prevent Gumbel selection or [`Tree::reroot`].
     PendingSimulation,
-    /// PUCTの係数が不正である。
+    /// One or more [`PuctConfig`] coefficients were invalid.
     InvalidPuctConfig,
-    /// Gumbel乱数の数、有限性、候補数、予算、Qの尺度、または乱数の倍率が不正である。
+    /// Gumbel parameters (noise vector, candidate count, budget, value scale, or noise scale) were
+    /// invalid.
     InvalidGumbelConfig,
-    /// Gumbelのシミュレーションの予算を使い切った。
+    /// The Gumbel simulation budget has been exhausted.
     BudgetExhausted,
-    /// 選択できる辺がない。
+    /// No selectable edge exists at the node.
     NoSelectableEdge,
 }
 
@@ -412,10 +427,10 @@ struct PendingSimulation {
     virtual_loss: bool,
 }
 
-/// 単一の根を持ち、外から葉の選択と評価を1歩ずつ進められる木。
+/// Single-rooted MCTS tree driven externally one leaf selection and evaluation at a time.
 ///
-/// 容量は全節点の`size_of::<Node>()`と全辺の`size_of::<Edge>()`の和で数える。
-/// アロケータの管理領域、木自体、および未完了の選択の経路はこの容量に含めない。
+/// Memory accounting tracks `size_of::<Node>()` per node plus `size_of::<Edge>()` per edge,
+/// excluding allocator overhead, the `Tree` struct itself, and pending selection paths.
 #[derive(Debug)]
 pub struct Tree {
     root: Box<Node>,
@@ -426,10 +441,12 @@ pub struct Tree {
 }
 
 impl Tree {
-    /// 根の辺だけを持つ、評価待ちの木を作る。
+    /// Creates a new tree with a pending root node containing `root_moves`.
     ///
     /// # Errors
-    /// 合法手が空、または根だけで容量を超える場合は拒否する。
+    ///
+    /// Returns [`TreeError::EmptyMoves`] if `root_moves` is empty, or
+    /// [`TreeError::CapacityExceeded`] if the root node alone exceeds `capacity_bytes`.
     pub fn new(root_moves: &[Move], capacity_bytes: usize) -> Result<Self, TreeError> {
         if root_moves.is_empty() {
             return Err(TreeError::EmptyMoves);
@@ -450,25 +467,26 @@ impl Tree {
         })
     }
 
-    /// 現在の根を返す。
+    /// Borrows the current root [`Node`].
     pub fn root(&self) -> &Node {
         &self.root
     }
 
-    /// 節点と辺が使用する容量をバイト単位で返す。
+    /// Returns the bytes currently accounted for by all nodes and edges in the tree.
     pub fn used_bytes(&self) -> usize {
         self.used_bytes
     }
 
-    /// 節点と辺に使える容量をバイト単位で返す。
+    /// Returns the maximum byte budget configured for nodes and edges.
     pub fn capacity_bytes(&self) -> usize {
         self.capacity_bytes
     }
 
-    /// 経路上の作成済みの節点を返す。
+    /// Borrows the created [`Node`] at `path` (an empty slice returns the root).
     ///
     /// # Errors
-    /// 経路の辺または子がなければ拒否する。
+    ///
+    /// Returns [`TreeError::InvalidPath`] if any edge index is out of bounds or lacks a child.
     pub fn node(&self, path: &[usize]) -> Result<&Node, TreeError> {
         let mut node = self.root();
         for &index in path {
@@ -481,13 +499,19 @@ impl Tree {
         Ok(node)
     }
 
-    /// 規則に従って1つの葉を選ぶ。衝突時は今回の仮想損失だけを戻す。
+    /// Descends from the root using `rule` to select one leaf.
     ///
-    /// 衝突以外の選択は、評価、既知の葉の逆伝播、確定・引き分けの子の作成、
-    /// または取り消しで必ず完了させる。PUCTの複数の評価は任意の順序で投入できる。
+    /// On a [`LeafKind::Collision`], any virtual losses applied during this descent are rolled
+    /// back immediately. Every non-collision selection must be resolved by [`Self::evaluate`],
+    /// [`Self::backup_leaf`], creating a terminal [`Child`] via [`Self::create_child`], or
+    /// [`Self::cancel_leaf`]. Multiple pending PUCT evaluations may be completed in any order.
     ///
     /// # Errors
-    /// 設定が不正、予算切れ、または未完了の選択とGumbelを併用した場合は拒否する。
+    ///
+    /// Returns [`TreeError::PendingSimulation`] when mixing Gumbel selection with pending
+    /// selections, [`TreeError::InvalidPuctConfig`] or [`TreeError::InvalidGumbelConfig`] if the
+    /// rule configuration is invalid, [`TreeError::BudgetExhausted`] if the Gumbel budget is
+    /// spent, or [`TreeError::NoSelectableEdge`] if no edge can be selected.
     pub fn select_leaf(&mut self, rule: SelectionRule<'_>) -> Result<Selection, TreeError> {
         let virtual_loss = matches!(rule, SelectionRule::Puct(_));
         if !self.pending.is_empty()
@@ -530,11 +554,20 @@ impl Tree {
         Ok(Selection { path, kind })
     }
 
-    /// 選択した未作成の辺へ子を作る。確定と引き分けは直ちに逆伝播する。
+    /// Creates a child node at a pending [`LeafKind::New`] edge.
+    ///
+    /// [`Child::Proven`] and [`Child::Draw`] nodes are backed up immediately and complete the
+    /// pending selection. On error, the tree and pending selection remain unchanged so the caller
+    /// may retry or call [`Self::cancel_leaf`].
     ///
     /// # Errors
-    /// 未選択・作成済みの辺、空の合法手、不正な値、深さ上限違反、容量不足は拒否する。
-    /// エラー時は木と選択を保持するので、再試行しない場合は`cancel_leaf`を呼ぶ。
+    ///
+    /// Returns [`TreeError::InvalidSelection`] if `path` is not pending, [`TreeError::InvalidPath`]
+    /// or [`TreeError::InvalidState`] if the edge is invalid or already populated,
+    /// [`TreeError::EmptyMoves`] for an empty [`Child::Pending`] slice, [`TreeError::DepthLimit`]
+    /// if depth or proof distance exceeds the limit, [`TreeError::InvalidEvaluation`] for an
+    /// out-of-range draw value, or [`TreeError::CapacityExceeded`] if the byte budget would be
+    /// exceeded.
     pub fn create_child(&mut self, path: &[usize], child: Child<'_>) -> Result<(), TreeError> {
         self.pending_index(path)?;
         let (&index, parent_path) = path.split_last().ok_or(TreeError::InvalidPath)?;
@@ -590,15 +623,21 @@ impl Tree {
         Ok(())
     }
 
-    /// 評価待ちの節点へlogitと勝率を投入し、経路に沿って逆伝播する。
+    /// Populates policy `logits` and win probability `value` on a pending node and backs up along
+    /// `path`.
     ///
-    /// 根の評価には空の経路を使い、辺への訪問は数えない。
-    /// 再利用した展開済みの根も、統計を保ったまま再評価できる。
-    /// 展開しない葉には空のlogit列を渡す。
+    /// Pass an empty `path` to evaluate the root (which does not increment edge visits). A reused
+    /// expanded root may also be re-evaluated with an empty `path` while preserving edge visit
+    /// statistics when no selections are pending. Unexpanded depth-limit leaves expect an empty
+    /// `logits` slice. On error, the pending selection and virtual losses remain intact so the
+    /// caller can retry or cancel.
     ///
     /// # Errors
-    /// 評価待ちでない節点、不正な経路、logitの数や有限性、勝率の範囲を拒否する。
-    /// エラー時は評価待ちと仮想損失を保ち、修正した評価の再投入または取り消しを待つ。
+    ///
+    /// Returns [`TreeError::InvalidSelection`] or [`TreeError::InvalidPath`] if `path` is invalid,
+    /// [`TreeError::InvalidState`] if the target node cannot be evaluated, or
+    /// [`TreeError::InvalidEvaluation`] if `logits.len()` differs from the node's edge count, any
+    /// logit is non-finite, or `value` is outside `0.0..=1.0`.
     pub fn evaluate(
         &mut self,
         path: &[usize],
@@ -637,10 +676,12 @@ impl Tree {
         Ok(())
     }
 
-    /// 選択済みの確定、引き分け、または展開しない葉の値を逆伝播する。
+    /// Backs up the known fixed value of a selected proven, draw, or unexpanded leaf.
     ///
     /// # Errors
-    /// 未選択の経路、または既知の値を返す葉でない場合は拒否する。
+    ///
+    /// Returns [`TreeError::InvalidPath`] or [`TreeError::InvalidSelection`] if `path` is not a
+    /// pending selection, or [`TreeError::InvalidState`] if the leaf does not have a fixed value.
     pub fn backup_leaf(&mut self, path: &[usize]) -> Result<(), TreeError> {
         let value = self
             .node(path)?
@@ -649,12 +690,14 @@ impl Tree {
         self.finish(path, value)
     }
 
-    /// 選択を取り消し、仮想損失と、作成済みなら評価待ちの子を除く。
+    /// Cancels a pending selection, reverting its virtual losses and freeing any pending child
+    /// node allocated at the end of `path`.
     ///
-    /// `visited_policy`は選択した回数の累積なので戻さない。
+    /// [`Node::visited_policy`] is a cumulative selection counter and is not decremented.
     ///
     /// # Errors
-    /// 未完了の選択に対応しない経路は拒否する。
+    ///
+    /// Returns [`TreeError::InvalidSelection`] if `path` does not match a pending selection.
     pub fn cancel_leaf(&mut self, path: &[usize]) -> Result<(), TreeError> {
         let index = self.pending_index(path)?;
         let pending = self.pending.swap_remove(index);
@@ -676,12 +719,17 @@ impl Tree {
         Ok(())
     }
 
-    /// 根の最善手を返す。評価待ちまたは辺のない根では`None`。
+    /// Returns the best move at the root, or `None` if the root is pending evaluation or has no
+    /// edges.
     pub fn best_move(&self) -> Option<Move> {
         Some(self.root.edges[self.root.best_edge()?].mv)
     }
 
-    /// 最善手の規則で主変化を返す。根では未訪問でも評価済みなら1手を含める。
+    /// Returns the principal variation following [`Node::best_edge`] from the root.
+    ///
+    /// Includes the root move even if unvisited (as long as the root is evaluated), and stops at
+    /// the first unvisited child edge or child node that is neither [`NodeState::Expanded`] nor
+    /// [`NodeState::Proven`] thereafter.
     pub fn principal_variation(&self) -> Vec<Move> {
         match self.root.best_edge() {
             Some(index) => self.variation_from_edge(index),
@@ -713,13 +761,19 @@ impl Tree {
         pv
     }
 
-    /// 手の列をたどった部分木を新しい根にし、残りを捨てて使用容量を数え直す。
+    /// Promotes the subtree reached by `moves` to the new root, discarding all other branches and
+    /// recomputing [`Self::used_bytes`].
     ///
-    /// 展開済み、または評価済みの展開しない葉だけを新しい根にできる。
-    /// 後者は付け替え後も子を作らない。空の手順は現在の根を維持する。
+    /// Only [`NodeState::Expanded`] or [`NodeState::Unexpanded`] nodes may become the new root
+    /// (an unexpanded leaf remains unexpanded after rerooting). Passing an empty slice keeps the
+    /// current root.
     ///
     /// # Errors
-    /// 未完了の選択、たどれない手順、または再利用できない状態なら、元の木を保って拒否する。
+    ///
+    /// Returns [`TreeError::PendingSimulation`] if any selections are pending,
+    /// [`TreeError::InvalidPath`] if `moves` cannot be traversed through created children, or
+    /// [`TreeError::InvalidState`] if the target node is neither expanded nor unexpanded. On
+    /// error, the existing tree is left unchanged.
     pub fn reroot(&mut self, moves: &[Move]) -> Result<(), TreeError> {
         #[cfg(feature = "invariants")]
         self.validate().unwrap_or_else(|error| panic!("{error}"));

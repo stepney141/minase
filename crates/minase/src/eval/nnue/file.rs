@@ -8,41 +8,42 @@ use std::{
     sync::Arc,
 };
 
-/// 同じバイト列から復号したネットと、ファイル全体のSHA-256。
+/// Validated NNUE [`Network`] decoded from a byte buffer together with its full-file SHA-256
+/// digest.
 pub struct NetworkFile {
-    /// 検証済みのネット。
+    // 検証済みのネット。
     network: Arc<Network>,
-    /// ヘッダを含むファイル全体のSHA-256。
+    // ヘッダを含むファイル全体のSHA-256。
     sha256: [u8; 32],
 }
 
 impl NetworkFile {
-    /// 同じファイルのバイト列から復号した検証済みのネットを返す。
+    /// Returns the validated [`Network`] decoded from the file bytes.
     pub fn network(&self) -> &Arc<Network> {
         &self.network
     }
 
-    /// ヘッダを含むファイル全体のSHA-256を返す。
+    /// Returns the SHA-256 digest of the entire file, including its header.
     pub fn sha256(&self) -> &[u8; 32] {
         &self.sha256
     }
 }
 
-/// 外部のNNUEファイルを読み込めない原因。
+/// Error returned when reading or decoding an external NNUE file via [`read_network_file`].
 #[derive(Debug)]
 pub enum NetworkFileError {
-    /// ファイルの読み取りに失敗した。
+    /// Reading the file from the filesystem failed.
     Read {
-        /// 指定されたパス。
+        /// Path passed to [`read_network_file`].
         path: PathBuf,
-        /// 読み取りの原因。
+        /// Underlying I/O error.
         source: io::Error,
     },
-    /// ファイルの復号に失敗した。
+    /// Decoding or validating the network payload failed.
     Decode {
-        /// 指定されたパス。
+        /// Path passed to [`read_network_file`].
         path: PathBuf,
-        /// 復号の原因。
+        /// Underlying format or parameter validation error.
         source: FormatError,
     },
 }
@@ -73,10 +74,24 @@ impl std::error::Error for NetworkFileError {
     }
 }
 
-/// バイト列からネットを復号し、ヘッダを含む全体のSHA-256を識別子とする。
+/// Decodes an NNUE [`Network`] from `bytes` and computes the SHA-256 digest of the entire slice,
+/// including its header.
 ///
 /// # Errors
-/// ネットの形式や値が不正なら、復号の原因を返す。
+///
+/// Returns [`FormatError`] if `bytes` is truncated, has trailing bytes, fails header or hash
+/// validation, or violates quantized parameter constraints.
+///
+/// # Examples
+///
+/// ```no_run
+/// use minase::eval::nnue::decode_network_file;
+///
+/// let bytes = std::fs::read("network.bin")?;
+/// let file = decode_network_file(&bytes)?;
+/// println!("width = {}", file.network().width());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 pub fn decode_network_file(bytes: &[u8]) -> Result<NetworkFile, FormatError> {
     let network = Network::decode(bytes)?;
     Ok(NetworkFile {
@@ -85,11 +100,24 @@ pub fn decode_network_file(bytes: &[u8]) -> Result<NetworkFile, FormatError> {
     })
 }
 
-/// ファイルを1回読み、同じバイト列からネットと識別子を得る。
-/// 識別子はヘッダを含むファイル全体のSHA-256である。
+/// Reads an external NNUE file once from `path`, decodes its [`Network`], and computes the
+/// full-file SHA-256 digest from the same bytes.
 ///
 /// # Errors
-/// 読み取りと復号の失敗を区別し、パスと元の原因を保持する。
+///
+/// Returns [`NetworkFileError::Read`] if reading `path` fails, or [`NetworkFileError::Decode`] if
+/// decoding or parameter validation fails.
+///
+/// # Examples
+///
+/// ```no_run
+/// use std::path::Path;
+/// use minase::eval::nnue::read_network_file;
+///
+/// let file = read_network_file(Path::new("network.bin"))?;
+/// println!("sha256 = {:02x?}", file.sha256());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 pub fn read_network_file(path: &Path) -> Result<NetworkFile, NetworkFileError> {
     let bytes = std::fs::read(path).map_err(|source| NetworkFileError::Read {
         path: path.to_owned(),

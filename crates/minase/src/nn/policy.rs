@@ -1,11 +1,32 @@
-//! 正準形の着手を249面の方策ラベルへ写し、合法手のlogitを正規化する。
+//! Canonical move-to-policy-label mapping (249 planes) and in-place softmax normalization.
+//!
+//! # Examples
+//!
+//! ```
+//! use minase::nn::{POLICY_SIZE, policy_label, softmax};
+//! use minase_core::{MoveGenerator, Position};
+//!
+//! let pos = Position::initial();
+//! let mut moves = Vec::new();
+//! MoveGenerator::standard().generate_moves(&pos, &mut moves);
+//!
+//! let labels: Vec<usize> = moves
+//!     .iter()
+//!     .map(|&mv| policy_label(mv, pos.side_to_move()))
+//!     .collect();
+//! assert!(labels.iter().all(|&label| label < POLICY_SIZE));
+//!
+//! let mut logits = vec![0.0_f32; moves.len()];
+//! softmax(&mut logits);
+//! assert!((logits.iter().sum::<f32>() - 1.0).abs() < 1e-6);
+//! ```
 
 use super::relative_square;
 use minase_core::{BOARD_SQUARE_COUNT, Color, Move, Square};
 
-/// 移動元の升ごとに割り当てる方策平面数。
+/// Number of policy planes assigned to each origin square (`249`).
 pub const POLICY_PLANES: usize = 249;
-/// 249面×144升の方策要素数。
+/// Total number of unpacked policy labels (`249 * 144 = 35,856`).
 pub const POLICY_SIZE: usize = POLICY_PLANES * BOARD_SQUARE_COUNT;
 
 /// 手番側から見た筋と段の差を返す。
@@ -33,29 +54,52 @@ fn direction(dx: i8, dy: i8) -> usize {
     }
 }
 
-/// 合法手の正準形を`面 * 144 + 相対升(移動元)`の方策ラベルへ写す。
+/// Maps a canonical legal move to its unpacked policy label `plane * 144 + relative_square(mv.from)`.
 ///
-/// 相対升は先手番なら[`Square::dense_index`]、後手番なら`143 - dense_index`である。
-/// 方向は、手番側から見た`(筋の差, 段の差)`の単位ベクトルを
-/// `(0,1)、(1,1)、(1,0)、(1,−1)、(0,−1)、(−1,−1)、(−1,0)、(−1,1)`の順に0〜7とする。
-/// 後手番では差の符号を反転してから番号を付ける。
+/// `relative_square` equals [`Square::dense_index`] for [`Color::Black`] and `143 - dense_index`
+/// for [`Color::White`] (180-degree board rotation). Direction indices `0..8` enumerate
+/// side-to-move-relative `(delta_file, delta_rank)` unit vectors in the order `(0, 1)`, `(1, 1)`,
+/// `(1, 0)`, `(1, -1)`, `(0, -1)`, `(-1, -1)`, `(-1, 0)`, `(-1, 1)`; for [`Color::White`],
+/// coordinate deltas are negated before indexing.
 ///
-/// | 面 | 着手の形 | 面の計算 |
+/// | Planes | Move family | Plane formula |
 /// |---|---|---|
-/// | 0〜87 | 中継升なし、縦横斜めの直線上へ進む不成 | `方向 * 11 + 距離 − 1`、距離1〜11 |
-/// | 88〜175 | 同じ形の成り | `88 + 方向 * 11 + 距離 − 1` |
-/// | 176〜183 | 中継升なしの桂馬型の跳び | `(1,2)、(2,1)、(2,−1)、(1,−2)、(−1,−2)、(−2,−1)、(−2,1)、(−1,2)`の順 |
-/// | 184〜239 | 第1段で相手駒を取り、移動元以外へ進む2歩 | `184 + 第1歩の方向 * 7 + 第2歩の方向の詰め番号` |
-/// | 240〜247 | 中継升で取り、移動元へ戻る居喰い | `240 + 第1歩の方向` |
-/// | 248 | 中継升なしで移動先が移動元と同じじっと | `248` |
+/// | `0..=87` | Direct orthogonal or diagonal move (`mid == None`), unpromoted | `dir * 11 + dist - 1`, `dist` in `1..=11` |
+/// | `88..=175` | Direct orthogonal or diagonal move (`mid == None`), promoted | `88 + dir * 11 + dist - 1` |
+/// | `176..=183` | Knight-shaped lion jump (`mid == None`, unpromoted) | `176 + k` for `(1, 2)`, `(2, 1)`, `(2, -1)`, `(1, -2)`, `(-1, -2)`, `(-2, -1)`, `(-2, 1)`, `(-1, 2)` |
+/// | `184..=239` | Two-step move capturing at `mid` and ending at `to != from` | `184 + first_dir * 7 + packed_second_dir` |
+/// | `240..=247` | Stationary capture (*igui*: `mid == Some(_)`, `to == from`) | `240 + first_dir` |
+/// | `248` | Pass-like adjacent round-trip move (*jitto*: `mid == None`, `to == from`) | `248` |
 ///
-/// 第2歩の詰め番号は、第1歩の逆方向`(第1歩 + 4) % 8`を除いた0〜6の番号である。
-/// 直進の距離2は獅子、麒麟、鳳凰、角鷹、飛鷲の跳びと、第1段の升が空いている2歩の両方を表す。
-/// [`Move`]の正準形は空いた中継升を通る2歩を直接の跳びと同じ値にするため、異なる着手が同じラベルを持つことはない。
-/// [`minase_core::MoveGenerator`]が返す着手を受け取る前提であり、中継升に相手駒があることは生成器が保証する。
+/// `packed_second_dir` is the `0..7` index obtained from `second_dir` by excluding the reverse of
+/// `first_dir` (`(first_dir + 4) % 8`). A distance-2 ray plane covers both direct leaps (lion,
+/// kirin, phoenix, horned falcon, and soaring eagle) and two-step moves passing through an empty
+/// intermediate square, because canonical [`Move`] values collapse empty-intermediate two-step
+/// moves into direct moves (`mid: None`). Distinct canonical legal moves therefore never collide.
+/// This function expects canonical moves from [`minase_core::MoveGenerator`], which guarantees an
+/// opponent piece occupies `mid` whenever `mid` is `Some`.
 ///
 /// # Panics
-/// 正準形の経路に反する2歩、2歩系・じっと・桂馬型の成り、または符号化できない移動ではパニックする。
+///
+/// Panics if `mv` has invalid two-step geometry (non-adjacent steps or returning to `from` along
+/// the non-*igui* branch), sets `promote: true` on a two-step, *igui*, *jitto*, or knight-shaped
+/// move, or has a displacement that cannot be encoded.
+///
+/// # Examples
+///
+/// ```
+/// use minase::nn::{POLICY_SIZE, policy_label};
+/// use minase_core::{Color, Move, Square};
+///
+/// let mv = Move {
+///     from: Square::new(0, 8).unwrap(),
+///     mid: None,
+///     to: Square::new(0, 7).unwrap(),
+///     promote: false,
+/// };
+/// let label = policy_label(mv, Color::Black);
+/// assert!(label < POLICY_SIZE);
+/// ```
 pub fn policy_label(mv: Move, side_to_move: Color) -> usize {
     let plane = if let Some(mid) = mv.mid {
         assert!(!mv.promote, "two-step moves cannot promote");
@@ -96,10 +140,22 @@ pub fn policy_label(mv: Move, side_to_move: Color) -> usize {
     plane * BOARD_SQUARE_COUNT + relative_square(mv.from, side_to_move)
 }
 
-/// 最大値を引いてから指数をとり、和で割ってlogitをその場で確率へ正規化する。
+/// Normalizes `logits` into probabilities in place by subtracting the maximum, exponentiating,
+/// and dividing by the sum.
 ///
-/// 方策には合法手のlogitだけを渡し、非合法手には確率を割り当てない。
-/// 入力は有限値とする。空のスライスでは何もしない。
+/// Pass only legal-move logits so that illegal moves receive zero probability mass. All input
+/// logits must be finite; an empty slice is left unchanged.
+///
+/// # Examples
+///
+/// ```
+/// use minase::nn::softmax;
+///
+/// let mut logits = [-1.0_f32, 0.0, 1.0];
+/// softmax(&mut logits);
+/// assert!((logits.iter().sum::<f32>() - 1.0).abs() < 1e-6);
+/// assert!(logits[0] < logits[1] && logits[1] < logits[2]);
+/// ```
 pub fn softmax(logits: &mut [f32]) {
     if logits.is_empty() {
         return;

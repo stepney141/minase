@@ -1,19 +1,22 @@
-//! Gumbel AlphaZeroの逐次選択と方策の目標。
+//! Gumbel AlphaZero Sequential Halving selection and improved policy targets.
 //!
-//! mctxのコミット428bfb7の[`policies.py`](https://github.com/google-deepmind/mctx/blob/428bfb7/mctx/_src/policies.py)、
-//! [`qtransforms.py`](https://github.com/google-deepmind/mctx/blob/428bfb7/mctx/_src/qtransforms.py)、
-//! [`seq_halving.py`](https://github.com/google-deepmind/mctx/blob/428bfb7/mctx/_src/seq_halving.py)、
-//! [`action_selection.py`](https://github.com/google-deepmind/mctx/blob/428bfb7/mctx/_src/action_selection.py)
-//! の式に従い、Qの尺度と最後に指す手のGumbel乱数の倍率を引数で指定する。
-//! 価値は勝率へ写して保持し、節点内の再尺度化も単精度で行う。
+//! Formulas follow DeepMind's `mctx` commit `428bfb7`
+//! ([`policies.py`](https://github.com/google-deepmind/mctx/blob/428bfb7/mctx/_src/policies.py),
+//! [`qtransforms.py`](https://github.com/google-deepmind/mctx/blob/428bfb7/mctx/_src/qtransforms.py),
+//! [`seq_halving.py`](https://github.com/google-deepmind/mctx/blob/428bfb7/mctx/_src/seq_halving.py),
+//! and
+//! [`action_selection.py`](https://github.com/google-deepmind/mctx/blob/428bfb7/mctx/_src/action_selection.py)),
+//! parameterized by Q-value scale and final-action Gumbel noise multiplier. Values are stored as
+//! win probabilities and rescaled per node in `f32`.
 
 use super::tree::{Edge, Node, NodeState, Outcome, TreeError};
 use crate::nn::softmax;
 
-/// 根のGumbel乱数、Sequential Halvingの予算、およびQの尺度。
+/// Root Gumbel noise samples, Sequential Halving schedule, and Q-value scale.
 ///
-/// 根の評価後のシミュレーションだけを数える。選択番号は根の辺の訪問回数の和なので、
-/// 指定した回数を終えた木への追加の選択はエラーになる。
+/// Only post-root-evaluation simulations count toward the budget. Selection indices are tracked by
+/// the sum of root edge visits, so requesting additional selections once the configured budget is
+/// exhausted returns [`TreeError::BudgetExhausted`].
 #[derive(Debug)]
 pub struct Gumbel {
     root_gumbel: Vec<f32>,
@@ -23,12 +26,14 @@ pub struct Gumbel {
 }
 
 impl Gumbel {
-    /// 全辺のGumbel乱数、正のシミュレーション回数、およびQの尺度から選択規則を作る。
-    /// 尺度はmctxの`qtransform_completed_by_mix_value`の`value_scale`に当たる。
+    /// Creates a Gumbel selection rule from per-edge root Gumbel samples, a positive simulation
+    /// budget, and a Q-value scale (`value_scale` in `mctx`'s `qtransform_completed_by_mix_value`).
     ///
     /// # Errors
-    /// 辺がない場合、回数が0の場合、および乱数が有限でない場合は拒否する。
-    /// 尺度も有限かつ正でなければ拒否する。
+    ///
+    /// Returns [`TreeError::InvalidGumbelConfig`] if `root_gumbel` is empty, `num_simulations` is
+    /// zero, any sample in `root_gumbel` is non-finite, or `value_scale` is not finite and
+    /// positive.
     pub fn new(
         root_gumbel: Vec<f32>,
         num_simulations: u32,
@@ -51,20 +56,25 @@ impl Gumbel {
         })
     }
 
-    /// 合法手数と予算で制限した根の候補数を返す。
+    /// Returns the number of root actions considered by Sequential Halving, bounded by both the
+    /// legal move count and the simulation budget.
     pub fn num_considered(&self) -> usize {
         self.num_considered
     }
 
-    /// 確定した勝ちを優先し、確定した負けを除いた最大訪問回数の辺からスコアで選ぶ。
+    /// Selects the final root action index, preferring proven wins and avoiding proven losses.
     ///
-    /// 根が勝ちに確定した場合と全辺が負けの場合は、[`Node::best_edge`]と同じ順序を使う。
-    /// 得点は`gumbel_scale × g + (logit − max_logit) + σ(q̂)`とし、
-    /// 倍率はこの選択だけに使い、根の逐次半減や方策の目標には使わない。
+    /// When the root is a proven win or every root edge is a proven loss, this falls back to
+    /// [`Node::best_edge`]. Otherwise, among non-losing edges tied for the highest visit count, it
+    /// maximizes `gumbel_scale * g + (logit - max_logit) + sigma(q_hat)`. `gumbel_scale` affects
+    /// only this final action choice and does not alter root Sequential Halving or
+    /// [`Self::policy_target`].
     ///
     /// # Errors
-    /// 根が未評価、辺がない、または乱数の数と辺の数が異なる場合は拒否する。
-    /// 倍率も有限かつ0以上でなければ拒否する。
+    ///
+    /// Returns [`TreeError::InvalidGumbelConfig`] if `gumbel_scale` is negative or non-finite or
+    /// if `root.edges.len()` does not match the length of `root_gumbel`, [`TreeError::NotEvaluated`]
+    /// if `root` has not been evaluated, or [`TreeError::NoSelectableEdge`] if `root` has no edges.
     pub fn action(&self, root: &Node, gumbel_scale: f32) -> Result<usize, TreeError> {
         if !gumbel_scale.is_finite() || gumbel_scale < 0.0 {
             return Err(TreeError::InvalidGumbelConfig);
@@ -89,10 +99,13 @@ impl Gumbel {
         }
     }
 
-    /// 混合価値で未訪問の辺を補い、構築時に指定した尺度の変換σを施したQを返す。
+    /// Completes unvisited edges with [`mixed_value`] and applies the monotonic scaling transform
+    /// `sigma` using the `value_scale` configured at construction.
     ///
     /// # Errors
-    /// ネットの評価または辺を持たない節点は拒否する。
+    ///
+    /// Returns [`TreeError::NotEvaluated`] if `node` lacks a network value, or
+    /// [`TreeError::NoSelectableEdge`] if `node` has no edges.
     pub fn completed_qvalues(&self, node: &Node) -> Result<Vec<f32>, TreeError> {
         let mixed = mixed_value(node)?;
         let max_visits = node
@@ -121,10 +134,13 @@ impl Gumbel {
         Ok(completed)
     }
 
-    /// 節点の全辺に対する方策の目標`softmax(logit + σq)`を返す。
+    /// Computes the improved policy target `softmax(logit + sigma(q_hat))` over all edges of
+    /// `node`.
     ///
     /// # Errors
-    /// ネットの評価または辺を持たない節点は拒否する。
+    ///
+    /// Returns [`TreeError::NotEvaluated`] if `node` lacks a network value, or
+    /// [`TreeError::NoSelectableEdge`] if `node` has no edges.
     pub fn policy_target(&self, node: &Node) -> Result<Vec<f32>, TreeError> {
         let completed = self.completed_qvalues(node)?;
         let mut logits: Vec<_> = node
@@ -198,10 +214,14 @@ impl Gumbel {
     }
 }
 
-/// Sequential Halvingで各シミュレーションが選択対象とする訪問回数の列。
+/// Computes the Sequential Halving target visit-count sequence for `num_simulations` steps over
+/// `num_considered` root candidates.
+///
+/// Returns an empty vector when `num_simulations == 0`.
 ///
 /// # Errors
-/// 候補数が0の場合は拒否する。予算0の列は空である。
+///
+/// Returns [`TreeError::InvalidGumbelConfig`] if `num_considered == 0`.
 pub fn considered_visits(
     num_considered: usize,
     num_simulations: u32,
@@ -233,11 +253,16 @@ pub fn considered_visits(
     Ok(sequence)
 }
 
-/// mctxの`qtransform_completed_by_mix_value`が未訪問の辺に与える混合価値を返す。
-/// 節点の手番側から見たネットの価値と、訪問済みの辺の方策で重み付けしたQを混合する。
+/// Computes the mixed value used to complete unvisited edges (`qtransform_completed_by_mix_value`
+/// in `mctx`).
+///
+/// Blends the node's raw network value with the policy-weighted mean Q-value of its visited edges
+/// from the node's side-to-move perspective.
 ///
 /// # Errors
-/// ネットの評価または辺を持たない節点は拒否する。
+///
+/// Returns [`TreeError::NotEvaluated`] if `node` lacks a network value, or
+/// [`TreeError::NoSelectableEdge`] if `node` has no edges.
 pub fn mixed_value(node: &Node) -> Result<f32, TreeError> {
     check_evaluated(node)?;
     let value = node.value.ok_or(TreeError::NotEvaluated)?;

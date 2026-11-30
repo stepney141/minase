@@ -1,4 +1,10 @@
-//! αβ探索の実装。
+//! Alpha-beta search engine implementation.
+//!
+//! This module exposes [`Engine`], which holds per-game alpha-beta search state behind
+//! [`crate::search::Searcher::AlphaBeta`]. Supporting types and synchronous entry points
+//! ([`crate::search::TranspositionTable`], [`crate::search::HistoryTables`],
+//! [`crate::search::search`], and [`crate::search::search_on_current_thread`]) are re-exported
+//! from [`crate::search`].
 
 mod capture_history;
 mod correction;

@@ -14,12 +14,22 @@ use super::{
 };
 
 impl UsiProtocol {
-    /// 入力スレッドが送る改行なしのUSI入力と探索イベントを並行して処理する。
+    /// Processes USI commands from a reader-thread channel concurrently with search events.
     ///
-    /// 探索中は入力を優先し、入力がなければ探索通知を刈り取る。どちらもなければ10 ms待つ。
-    /// 送信側が閉じたら有限探索は完了を待つが、結果を保留する無限探索と先読みは捨てる。
-    /// 入力スレッドの読み取りエラーでは探索を捨ててエラーを返す。
-    /// `isready`で規則が未設定、または探索器の準備に失敗した場合も元の原因を保持した入出力エラーを返し、`readyok`は出さない。
+    /// Each channel item represents one command line without requiring a trailing newline
+    /// (trailing whitespace is trimmed). While a search is running, incoming input lines are
+    /// prioritized ahead of polling search events, waiting up to 10 ms when neither is ready. If
+    /// the input sender closes, finite searches run to completion and emit `bestmove`, whereas
+    /// `go infinite` and `go ponder` searches that withhold results are discarded.
+    ///
+    /// # Errors
+    ///
+    /// Returns any [`io::Error`] forwarded from `input` or raised while writing to `output`. If
+    /// `isready` is received before `RuleSet` is configured, an error line is flushed without
+    /// emitting `readyok` and an [`io::Error`] wrapping [`crate::protocol::RuleSetNotSet`] as its
+    /// [`std::error::Error::source`] is returned. Also returns an [`io::Error`] if searcher
+    /// preparation fails during `isready`, if the search thread panics, or if the search ends
+    /// without emitting a finished event.
     pub fn run_channel(
         &mut self,
         input: &Receiver<io::Result<String>>,
@@ -278,8 +288,10 @@ impl UsiProtocol {
 }
 
 impl Protocol for UsiProtocol {
-    /// 台本を逐次処理し、有限の探索は入力の続きより先に完了させる。
-    /// 無限探索と先読みは停止、破棄、または的中の通知を待つ。
+    /// Runs a scripted USI session sequentially.
+    ///
+    /// Finite searches complete before reading subsequent lines, whereas `go infinite` and
+    /// `go ponder` wait for `stop`, `ponderhit`, `gameover`, or `quit`.
     fn run(&mut self, input: &mut dyn BufRead, output: &mut dyn Write) -> io::Result<()> {
         let result = self.run_script(input, output);
         self.active = None;
