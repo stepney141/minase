@@ -1,4 +1,27 @@
-//! shogiops互換SFENと、先獅子・手数・成り権保留(P1・P2・P5)を加えた拡張SFENの読み書き。
+//! Shogiops-compatible SFEN and extended SFEN parsing and formatting.
+//!
+//! Two-field SFEN ([`parse_sfen`] and [`to_sfen`]) encodes the 12×12 board and side to move.
+//! Extended SFEN ([`parse_extended_sfen`] and [`to_extended_sfen`]) adds the lion-capture
+//! square for lion capture restrictions, the next move number, and optional deferred promotion
+//! squares used by promotion rules `P1`, `P2`, and `P5`.
+//!
+//! # Examples
+//!
+//! ```
+//! use minase_core::{MoveRules, Position};
+//! use minase_core::notation::sfen::{
+//!     SetupPosition, parse_extended_sfen, parse_sfen, to_extended_sfen, to_sfen,
+//! };
+//!
+//! let initial = Position::initial();
+//! let sfen = to_sfen(&initial);
+//! assert_eq!(parse_sfen(&sfen)?, initial);
+//!
+//! let setup = SetupPosition::new(initial, None, 1)?;
+//! let extended = to_extended_sfen(&setup);
+//! assert_eq!(parse_extended_sfen(&extended, MoveRules::standard())?, setup);
+//! # Ok::<(), minase_core::SfenError>(())
+//! ```
 
 use core::fmt;
 
@@ -7,19 +30,29 @@ use crate::piece::{Color, PieceCode, PieceKind};
 use crate::position::{Position, PositionBuildError, PositionBuilder};
 use crate::rules::{MoveRules, PromotionRule};
 
-/// 拡張SFENが表す対局開始局面。
+/// Starting game position represented by an extended SFEN string.
+///
+/// Combines a validated [`Position`] with the optional lion-capture square from the preceding
+/// move and the 1-based move number of the next ply.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct SetupPosition {
-    /// 盤面、手番および成り権保留状態(P1・P2・P5)。
+    // 盤面、手番および成り権保留状態(P1・P2・P5)。
     position: Position,
-    /// 直前の非獅子による獅子捕獲升。先獅子(第15条)の復元に使う。
+    // 直前の非獅子による獅子捕獲升。先獅子(第15条)の復元に使う。
     lion_capture: Option<Square>,
-    /// 次の着手の手数。表記だけに保持し、裁定には使わない。
+    // 次の着手の手数。表記だけに保持し、裁定には使わない。
     next_move_number: u32,
 }
 
 impl SetupPosition {
-    /// 検証済みの対局開始局面を作る。
+    /// Creates a validated starting position for extended SFEN.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`SfenError::PositionBuild`] if `position` fails [`Position::validate`],
+    /// [`SfenError::InvalidMoveNumber`] if `next_move_number` is outside `1..=9999`, or
+    /// [`SfenError::LionCaptureOccupiedBySideToMove`] if `lion_capture` is occupied by a piece of
+    /// the side to move.
     pub fn new(
         position: Position,
         lion_capture: Option<Square>,
@@ -45,117 +78,122 @@ impl SetupPosition {
         })
     }
 
-    /// 盤面、手番および成り権保留状態を返す。
+    /// Returns the board position, side to move, and deferred promotion state.
     pub fn position(&self) -> &Position {
         &self.position
     }
 
-    /// 直前の非獅子による獅子捕獲升を返す。
+    /// Returns the square where a non-lion piece captured a lion on the previous move, if any.
     pub fn lion_capture(&self) -> Option<Square> {
         self.lion_capture
     }
 
-    /// 次の着手の手数を返す。
+    /// Returns the 1-based move number of the next ply.
     pub fn next_move_number(&self) -> u32 {
         self.next_move_number
     }
 
-    /// 先獅子と成り権保留を含め、着手生成に使う局面を復元する。
+    /// Restores a [`Position`] ready for move generation, applying both the lion-capture state
+    /// and deferred promotion rights.
     ///
     /// # Errors
     ///
-    /// 先獅子の復元後に局面の不変条件を満たさない場合はエラーを返す。
+    /// Returns [`PositionError`](crate::position::PositionError) if restoring the lion-capture
+    /// state violates position invariants.
     pub fn restore_position(&self) -> Result<Position, crate::position::PositionError> {
         let mut position = self.position.clone();
         position.set_lion_capture(self.lion_capture)?;
         Ok(position)
     }
 
-    /// 局面、獅子捕獲升および次の手数へ分解する。
+    /// Decomposes this setup into its position, optional lion-capture square, and next move
+    /// number.
     pub fn into_parts(self) -> (Position, Option<Square>, u32) {
         (self.position, self.lion_capture, self.next_move_number)
     }
 }
 
-/// SFENの構文または局面構築のエラー。
+/// Errors returned while parsing SFEN or constructing a [`SetupPosition`].
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum SfenError {
-    /// 盤面欄がない。
+    /// The board field is missing.
     MissingBoard,
-    /// 手番欄がない。
+    /// The side-to-move field is missing.
     MissingSideToMove,
-    /// 手番欄が`b`でも`w`でもない。
+    /// The side-to-move field is neither `"b"` nor `"w"`.
     InvalidSideToMove,
-    /// 基本形の手番欄の後に余分な欄がある。
+    /// Unexpected extra fields follow the side-to-move field in two-field SFEN.
     UnexpectedFields,
-    /// 拡張SFENの欄数が4または5ではない。
+    /// Extended SFEN does not contain 4 or 5 whitespace-separated fields.
     InvalidExtendedFieldCount {
-        /// 入力にあった欄数。
+        /// Number of fields found in the input.
         found: usize,
     },
-    /// 獅子捕獲升の表記が盤上の升を表さない。
+    /// The lion-capture field does not name a valid board square.
     InvalidLionCaptureSquare,
-    /// 獅子捕獲升に手番側の駒があるため、直前着手後の状態として成立しない。
+    /// The lion-capture square is occupied by a piece of the side to move, which cannot occur
+    /// immediately after the opponent captured a lion there.
     LionCaptureOccupiedBySideToMove {
-        /// 問題の獅子捕獲升。
+        /// Offending lion-capture square.
         square: Square,
     },
-    /// 手数が1以上9999以下の整数ではない。
+    /// The move number is not an unsigned decimal integer in `1..=9999`.
     InvalidMoveNumber,
-    /// 成り権保留升(P1・P2・P5)の表記が盤上の升を表さない。
+    /// A deferred-promotion square (`P1`, `P2`, or `P5`) does not name a valid board square.
     InvalidPromotionDeferredSquare,
-    /// 成り権保留升(P1・P2・P5)が内部密番号の狭義昇順ではない。
+    /// Deferred-promotion squares (`P1`, `P2`, or `P5`) are not ordered by strictly ascending
+    /// [`Square::dense_index`].
     PromotionDeferredNotStrictlyAscending {
-        /// 直前に読んだ升。
+        /// Previously parsed square.
         previous: Square,
-        /// 順序に反した升。
+        /// Square that violated strictly ascending order.
         current: Square,
     },
-    /// 成り権保留欄はP1・P2・P5のいずれかの採用を要する。
+    /// A non-empty deferred-promotion field requires promotion rule `P1`, `P2`, or `P5`.
     PromotionDeferredRequiresRule,
-    /// 盤面の段数が12ではない。
+    /// The board field does not contain 12 ranks.
     WrongRowCount {
-        /// 入力にあった段数。
+        /// Number of ranks found in the input.
         found: usize,
     },
-    /// 空升数の表記が0または桁あふれである。
+    /// An empty-square run count is zero or overflows.
     InvalidEmptyCount {
-        /// 問題の1起算の段番号。
+        /// 1-based rank index in SFEN order (top to bottom).
         row: usize,
     },
-    /// 段の升数が12ではない。
+    /// A rank does not span 12 squares.
     WrongRowWidth {
-        /// 問題の1起算の段番号。
+        /// 1-based rank index in SFEN order (top to bottom).
         row: usize,
-        /// その段にあった升数。
+        /// Number of squares counted in that rank.
         found: usize,
     },
-    /// 成り接頭辞`+`の後に駒文字がない。
+    /// A promotion prefix (`+`) is not followed by a piece letter.
     MissingPromotedPiece {
-        /// 問題の1起算の段番号。
+        /// 1-based rank index in SFEN order (top to bottom).
         row: usize,
-        /// 問題の1起算の列番号。
+        /// 1-based file index in SFEN order (left to right).
         column: usize,
     },
-    /// 駒文字がSFENの駒文字表にない。
+    /// A piece letter is not recognized in chu shogi SFEN.
     UnsupportedPiece {
-        /// 問題の1起算の段番号。
+        /// 1-based rank index in SFEN order (top to bottom).
         row: usize,
-        /// 問題の1起算の列番号。
+        /// 1-based file index in SFEN order (left to right).
         column: usize,
-        /// 問題の駒文字。
+        /// Unrecognized piece letter.
         letter: char,
     },
-    /// 成らない駒に成り接頭辞が付いている。
+    /// A promotion prefix (`+`) was attached to a piece that has no promoted form.
     UnpromotablePiece {
-        /// 問題の1起算の段番号。
+        /// 1-based rank index in SFEN order (top to bottom).
         row: usize,
-        /// 問題の1起算の列番号。
+        /// 1-based file index in SFEN order (left to right).
         column: usize,
-        /// 問題の駒文字。
+        /// Piece letter that cannot be promoted.
         letter: char,
     },
-    /// 局面構築の不変条件に反した。
+    /// Building the resulting [`Position`] violated a position invariant.
     PositionBuild(PositionBuildError),
 }
 
@@ -264,9 +302,10 @@ impl From<PositionBuildError> for SfenError {
     }
 }
 
-/// 局面の盤面と手番を2欄基本形のSFENへ書き出す。
+/// Formats a position's board and side to move as a two-field SFEN string.
 ///
-/// 獅子捕獲升、手数、成り権保留を含む拡張形式は[`to_extended_sfen`]で扱う。
+/// Use [`to_extended_sfen`] to include the lion-capture square, move number, and deferred
+/// promotion squares.
 pub fn to_sfen(position: &Position) -> String {
     let mut sfen = String::new();
 
@@ -357,9 +396,10 @@ pub(crate) fn piece_text(piece: PieceCode) -> String {
     text
 }
 
-/// 対局開始局面を先獅子と成り権保留(P1・P2・P5)を含む5欄の拡張SFENへ書き出す。
+/// Formats a [`SetupPosition`] as a five-field extended SFEN string carrying lion-capture state
+/// and deferred promotion squares (`P1`, `P2`, `P5`).
 ///
-/// 文法は[`parse_extended_sfen`]を参照する。常に5欄を出力する。
+/// Always emits all five fields. See [`parse_extended_sfen`] for the field grammar.
 pub fn to_extended_sfen(setup: &SetupPosition) -> String {
     let lion_capture = setup
         .lion_capture
@@ -381,21 +421,31 @@ pub fn to_extended_sfen(setup: &SetupPosition) -> String {
     )
 }
 
-/// 4欄または5欄の拡張SFENを解析する。
+// 先獅子状態の復元は chu-shogi.md 第15条に基づく。
+
+/// Parses a four- or five-field extended SFEN string into a [`SetupPosition`].
 ///
-/// 各欄を空白で区切り、`盤面 手番 獅子捕獲升 次の手数 [成り権保留升]`の順に置く。
-/// 盤面と手番は[`parse_sfen`]の2欄基本形と同じである。
-/// 獅子捕獲升は`-`または[`square_to_text`]の升名1個であり、空升も受理するが、
-/// 手番側の駒がある升は拒否する。次の手数はASCII数字列で表した`1..=9999`である。
-/// 符号と小数点は認めない。
+/// Fields are separated by whitespace in the order `<board> <side_to_move> <lion_capture>
+/// <next_move_number> [<promotion_deferred>]`:
 ///
-/// 成り権保留升は`-`または升名のコンマ区切り列であり、
-/// [`Square::dense_index`]の狭義昇順に並べる。4欄入力では第5欄を`-`とみなす。
-/// 空でない保留集合にはP1・P2・P5のいずれかを要し、各升には所有者の敵陣内に
-/// 成れる不成駒がなければならない。規則ごとの保留枚数や駒種の制限は検査しない。
+/// - `<board>` and `<side_to_move>` follow the two-field syntax of [`parse_sfen`].
+/// - `<lion_capture>` is `"-"` or a single square formatted as in [`square_to_text`]; an empty
+///   square is accepted, whereas a square occupied by a piece of the side to move is rejected.
+/// - `<next_move_number>` is an unsigned ASCII decimal integer in `1..=9999` with no sign or
+///   decimal point.
+/// - `<promotion_deferred>` is `"-"` or a comma-separated list of square names in strictly
+///   ascending [`Square::dense_index`] order. A four-field input treats this field as `"-"`. A
+///   non-empty list requires promotion rule `P1`, `P2`, or `P5`, and each listed square must hold
+///   an unpromoted promotable piece inside its owner's promotion zone. Per-rule limits on count
+///   or piece kind are not checked here.
 ///
-/// 獅子捕獲升は検証して[`SetupPosition::lion_capture`]へ保持する。
-/// 先獅子状態の復元には[`SetupPosition::restore_position`]を使う（chu-shogi.md第15条）。
+/// The validated lion-capture square is stored in [`SetupPosition::lion_capture`]. Call
+/// [`SetupPosition::restore_position`] to build a [`Position`] with lion-capture state applied.
+///
+/// # Errors
+///
+/// Returns [`SfenError`] if the field count, syntax, square names, rule requirements, or
+/// [`PositionBuilder`] invariants are violated.
 pub fn parse_extended_sfen(sfen: &str, rules: MoveRules) -> Result<SetupPosition, SfenError> {
     let fields: Vec<_> = sfen.split_whitespace().collect();
     if !matches!(fields.len(), 4 | 5) {
@@ -424,9 +474,11 @@ pub fn parse_extended_sfen(sfen: &str, rules: MoveRules) -> Result<SetupPosition
     SetupPosition::new(position, lion_capture, next_move_number)
 }
 
-/// 升を筋数字`1..=12`と段英字`a..=l`の連結へ変換する（例: `6f`）。
+/// Formats a [`Square`] as a file number (`1..=12`) followed by a rank letter (`a..=l`), such as
+/// `"6f"`.
 ///
-/// 筋の先行ゼロは付けない。内部の筋0が筋12、段11が段aに対応する。
+/// No leading zero is emitted for single-digit files. Internal file `0` corresponds to file `12`,
+/// and internal rank `11` corresponds to rank `a`.
 pub fn square_to_text(square: Square) -> String {
     let file = BOARD_FILES - square.file();
     let rank = char::from(b'a' + (BOARD_RANKS - 1 - square.rank()));
@@ -491,15 +543,21 @@ fn parse_promotion_deferred(field: &str, rules: MoveRules) -> Result<Vec<Square>
     Ok(squares)
 }
 
-/// shogiops互換の盤面と手番を2欄基本形のSFENから解析する。
+/// Parses a two-field shogiops-compatible SFEN string into a [`Position`].
 ///
-/// 段は内部rank 11から0へ、筋は内部file 0から11へ進む。全21種の
-/// 駒文字を受理し、後手は小文字、成駒は接頭辞`+`で表す。獅子捕獲升、
-/// 手数および成り権保留(P1・P2・P5)は拡張SFENで扱う。
+/// Ranks proceed from internal rank `11` down to `0`, and files from internal file `0` to `11`.
+/// All 21 base piece letters are accepted (uppercase for Black, lowercase for White), with a
+/// leading `+` denoting promoted pieces. Use [`parse_extended_sfen`] to parse lion-capture state,
+/// move numbers, and deferred promotion squares (`P1`, `P2`, `P5`).
 ///
-/// 構文と[`PositionBuilder`]の不変条件だけを検証する。王駒の存在や
-/// 駒種ごとの枚数上限など、規則上の局面合法性は呼出し側が検証する。
-/// 不正な入力はパニックせず、[`SfenError`]として返す。
+/// Only syntax and [`PositionBuilder`] invariants are validated; game-level legality checks such
+/// as royal presence or per-kind piece count limits are left to the caller.
+///
+/// # Errors
+///
+/// Returns [`SfenError`] if the input has missing or extra fields, malformed rows, unrecognized
+/// or unpromotable piece letters, or violates [`PositionBuilder`] invariants. Never panics on
+/// malformed input.
 pub fn parse_sfen(sfen: &str) -> Result<Position, SfenError> {
     let mut fields = sfen.split_whitespace();
     let board = fields.next().ok_or(SfenError::MissingBoard)?;

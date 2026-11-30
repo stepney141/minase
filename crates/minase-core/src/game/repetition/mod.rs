@@ -11,10 +11,13 @@ use r1::R1History;
 pub(crate) use r1::move_is_irreversible;
 pub use r1::move_was_attacking;
 
-/// 採用中の反復規則の同一局面のキーを局面から作る（chu-shogi.md第24条第1項、第31条）。
+// 根拠: chu-shogi.md 第24条第1項a〜d、第31条R2・R3の補充規定。
+/// Computes the position identity key used for repetition tracking under `rule`.
 ///
-/// R1は盤面・手番・先獅子状態の[`Position::zobrist`]に成り権保留状態の[`Position::rights_zobrist`]を
-/// 合成する（第24条第1項aからd）。R2とR3は成り権保留状態を含めず`zobrist`だけを使う（第31条R2・R3の補充規定）。
+/// Under [`RepetitionRule::R1`], combines [`Position::zobrist`] (board, side to move, and lion
+/// counter-capture state) with [`Position::rights_zobrist`] (deferred promotion state) via XOR.
+/// Under [`RepetitionRule::R2`] and [`RepetitionRule::R3`], returns [`Position::zobrist`] alone
+/// without deferred promotion state.
 pub fn repetition_key(rule: RepetitionRule, position: &Position) -> u64 {
     match rule {
         RepetitionRule::R1 => position.zobrist() ^ position.rights_zobrist(),

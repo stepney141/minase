@@ -1,29 +1,65 @@
-//! 着手の表現と、その巻き戻しに必要な記録。
+//! Canonical representation of a single chu shogi move.
 
 use crate::board::Square;
 
-/// 1回の着手を表す正準形（chu-shogi.md第3条）。
+// 規則参照: chu-shogi.md 第3条（着手と2段階移動の定義）。
+// 設計根拠: docs/adr/represent-moves-in-canonical-form.md
+/// Canonical representation of a single chu shogi move.
 ///
-/// 正準形の不変条件は、`mid == Some(m)`なら着手前の`m`に相手駒があり、
-/// 第1段階でその駒を取ることである。
-/// 空升を経由する2段階移動は、同じ到達升への直接の跳びとして`mid: None`で表す。
-/// じっとは`mid: None`かつ`to == from`、居喰いは`mid: Some(m)`かつ`to == from`である。
-/// 1段階の移動、走り、麒麟と鳳凰の固定跳び、および獅子力の直接跳びは、
-/// いずれも`mid: None`かつ`to != from`で表し、区別しない。
+/// Every legal move produced by [`MoveGenerator`](crate::MoveGenerator) satisfies the following
+/// canonical invariants:
 ///
-/// 捕獲する駒は保持せず、適用前の局面と経由升、および`to != from`のときの到達升から導く。
-/// この型自体は経路の幾何を検査しない。
-/// [`MoveGenerator`](crate::MoveGenerator)が正準形と局面合法性を保証する。
-/// この表現を採る理由は`docs/adr/represent-moves-in-canonical-form.md`にある。
+/// - When `mid` is `Some(m)`, square `m` holds an opponent piece before the move, and the first
+///   step of a two-step move captures that piece.
+/// - A two-step move passing through an empty intermediate square is represented as a direct move
+///   with `mid: None`.
+/// - *jitto* (adjacent round-trip non-capturing move) is represented with `mid: None` and
+///   `to == from`.
+/// - *igui* (stationary capture of an adjacent piece) is represented with `mid: Some(m)` and
+///   `to == from`.
+/// - Single-step moves, sliding moves, fixed leaps of [`PieceKind::Kirin`](crate::PieceKind::Kirin)
+///   and [`PieceKind::Phoenix`](crate::PieceKind::Phoenix), and direct lion leaps all use
+///   `mid: None` and `to != from`.
+///
+/// Captured pieces are not stored on `Move`; they are derived from the pre-move
+/// [`Position`](crate::Position) at `mid` and, when `to != from`, at `to`. This type does not
+/// validate move geometry on its own; [`MoveGenerator`](crate::MoveGenerator) guarantees canonical
+/// form and legality. For full move definitions, see the
+/// [chu shogi rules specification](https://github.com/stepney141/minase/blob/master/docs/rules/chu-shogi.md).
+///
+/// # Examples
+///
+/// ```
+/// use minase_core::{Move, Square};
+///
+/// let from = Square::new(5, 5).unwrap();
+/// let mid = Square::new(5, 6).unwrap();
+/// let to = Square::new(5, 7).unwrap();
+///
+/// // Single-step, sliding, or direct leap move.
+/// let direct = Move { from, mid: None, to, promote: false };
+/// assert_eq!(direct.mid, None);
+///
+/// // Stationary capture of an adjacent piece (igui).
+/// let igui = Move { from, mid: Some(mid), to: from, promote: false };
+/// assert_eq!(igui.to, igui.from);
+/// assert_eq!(igui.mid, Some(mid));
+///
+/// // Adjacent round-trip non-capturing move (jitto).
+/// let jitto = Move { from, mid: None, to: from, promote: false };
+/// assert_eq!(jitto.to, jitto.from);
+/// assert_eq!(jitto.mid, None);
+/// ```
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Move {
-    /// 移動元の升。
+    /// Origin square of the moving piece.
     pub from: Square,
-    /// 2段階移動の経由升(第1段階の到達升)。通常の着手では`None`。
+    /// Intermediate capture square for a two-step move, or `None` for single-step, sliding,
+    /// direct-leap, and *jitto* moves.
     pub mid: Option<Square>,
-    /// 着手終了時の到達升。居喰い・じっとでは移動元と同じ升になる。
+    /// Destination square at the end of the move. Equals `from` for *igui* and *jitto*.
     pub to: Square,
-    /// 着手終了時に成るかどうか。
+    /// Whether the moving piece promotes at the end of the move.
     pub promote: bool,
 }
 

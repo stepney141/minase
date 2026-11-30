@@ -99,13 +99,14 @@ pub(super) fn zobrist_keys() -> &'static ZobristKeys {
     ZOBRIST_KEYS.get_or_init(ZobristKeys::build)
 }
 
-/// 通常Zobrist値と成り権保留Zobrist値をハッシュへ渡し、衝突時の同一性は`Eq`で確定する。
+/// Hashes both the main Zobrist value and the deferred-promotion Zobrist value; hash collisions
+/// are resolved by [`Eq`].
 ///
-/// 導出した`Eq`は派生値も比較するが、[`Position::validate`]は両Zobrist値と再計算値を照合し、
-/// 公開の構築経路も両値を整合させて更新する。
-/// このため、整合した局面の`Eq`は盤面、手番、および一時状態の一致と同値である。
-/// このハッシュは反復判定や探索の局面キーとは無関係であり、永続的な識別子、
-/// データ交換の形式、および局面の一致判定の代わりには使わない。
+/// Although the derived [`Eq`] compares cached fields as well, [`Position::validate`] checks both
+/// Zobrist hashes against recomputation and every public constructor keeps them consistent. For
+/// valid positions, equality therefore corresponds to matching board, side to move, and transient
+/// state. This [`Hash`] implementation is intended for Rust hash collections rather than game
+/// repetition keys, search transposition keys, or stable external serialization.
 impl Hash for Position {
     fn hash<H: Hasher>(&self, state: &mut H) {
         self.zobrist.hash(state);
@@ -114,19 +115,22 @@ impl Hash for Position {
 }
 
 impl Position {
-    /// 盤面・手番・先獅子トリガーを含むzobristハッシュを返す。
+    // 先獅子トリガーの有無・対象升・麒麟成りフラグは L1・L2 を含む全ローカルルール下で
+    // 次の合法手を区別する局面要素である（第24条第1項c）。
+    /// Returns the 64-bit Zobrist hash covering the board, side to move, and lion capture trigger.
     ///
-    /// 先獅子トリガーの有無、対象升および麒麟成りフラグを区別する。
-    /// これらは、採用可能な全ローカルルール(L1・L2を含む)の下で
-    /// 次の合法手を区別する局面要素である(第24条第1項c)。
-    /// この値および[`Self::rights_zobrist`]の衝突は実用上無視できるものとし、
-    /// 反復規則による対局裁定でも完全な局面署名との照合は行わない。
+    /// The hash distinguishes whether a lion capture restriction trigger (*sakijishi*) is active,
+    /// its target square, and whether the capture involved a kirin promotion. Collisions in this
+    /// hash and in [`Self::rights_zobrist`] across distinct positions are treated as negligible in
+    /// practice, and game-level repetition adjudication relies on these keys without secondary
+    /// full-board checks.
     #[inline]
     pub const fn zobrist(&self) -> u64 {
         self.zobrist
     }
 
-    /// 成り権保留状態(P1・P2・P5)のzobristハッシュを返す。
+    /// Returns the 64-bit Zobrist hash covering deferred promotion rights (under rules P1, P2,
+    /// and P5).
     #[inline]
     pub const fn rights_zobrist(&self) -> u64 {
         self.rights_zobrist

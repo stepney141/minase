@@ -5,40 +5,47 @@ use super::{Position, PositionError};
 use crate::board::Square;
 use crate::piece::PieceKind;
 
-/// 先獅子の発動原因となった直前の獅子捕獲。
+// Zobrist値は記録の有無、升、およびフラグを区別する（chu-shogi.md 第24条第1項c）。
+/// Information about the previous non-lion capture of a lion that activates lion capture
+/// restrictions (*sakijishi*).
 ///
-/// `square`が空升なら、角鷹または飛鷲が経由升で獅子を取った状態を表す。
-/// 2枚の獅子を取った場合の記録升は[`Position::make_move_with_captures_unchecked`]に従う。
+/// If `square` is currently empty on the board, the lion was captured on the intermediate square
+/// of a horned falcon or soaring eagle two-step move. When two lions are captured in a single move,
+/// `square` records the destination capture square as documented on
+/// [`Position::make_move_with_captures_unchecked`].
 ///
-/// `by_kirin_promotion`が真であることと、記録升に直前の着手側の成獅子があることは同値である。
-/// 成獅子は麒麟の成りでだけ生じ、成りは着手終了時に行うため、
-/// [`Position::set_lion_capture`]は盤面からこのフラグを導出できる。
-/// Zobrist値は記録の有無、升、およびフラグを区別する（chu-shogi.md第24条第1項c）。
+/// `by_kirin_promotion` is true if and only if `square` holds a promoted lion belonging to the
+/// side that just moved. Because a promoted lion only arises from kirin promotion at the end of a
+/// move, [`Position::set_lion_capture`] derives this flag directly from the board.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct LionTrigger {
-    /// 獅子が取られた升。
+    /// Square where the lion was captured.
     pub square: Square,
-    /// 獅子を取った麒麟が同じ着手で成ったかどうか。
+    /// Whether the capturing kirin promoted to a lion on that same move.
     pub by_kirin_promotion: bool,
 }
 
 impl Position {
-    /// 直前の着手で獅子以外の駒が相手獅子を取った升を返す。
+    /// Returns the square where a non-lion piece captured an opponent lion on the previous move,
+    /// if any.
     #[inline]
     pub fn lion_capture_square(&self) -> Option<Square> {
         self.lion_taken_by_non_lion.map(|trigger| trigger.square)
     }
 
-    /// 拡張SFENの獅子捕獲升から先獅子状態を設定する。
+    // 先獅子および麒麟成獅子の同一升例外（第15条・第29条L2）。
+    /// Sets the lion capture restriction trigger (*sakijishi*) from an extended SFEN lion-capture
+    /// square.
     ///
-    /// 空升は、角鷹または飛鷲が経由升で獅子を取った状態として受理する。
-    /// 非手番側の麒麟由来の成獅子が指定升にあれば、同一升での取り返しに
-    /// 必要な原因も復元する(第15条・第29条L2)。
+    /// An empty square is accepted to represent a lion captured on the intermediate square of a
+    /// horned falcon or soaring eagle two-step move. If the specified square holds a promoted lion
+    /// belonging to the opponent of the side to move, the kirin-promotion flag used by rule L2 is
+    /// also restored.
     ///
-    /// # エラー
+    /// # Errors
     ///
-    /// 指定升に手番側の駒がある場合は
-    /// [`PositionError::InvalidLionCapture`]を返し、局面を変更しない。
+    /// Returns [`PositionError::InvalidLionCapture`] without modifying the position if
+    /// `lion_capture` specifies a square occupied by a piece belonging to the side to move.
     pub fn set_lion_capture(&mut self, lion_capture: Option<Square>) -> Result<(), PositionError> {
         let trigger = match lion_capture {
             None => None,
@@ -65,7 +72,9 @@ impl Position {
         Ok(())
     }
 
-    /// 直前の着手で獅子以外の駒に取られた獅子の情報を返す。先獅子(第15条)の判定に使う。
+    // 先獅子（第15条）の判定に使う。
+    /// Returns the lion capture trigger recorded from the previous move, if a non-lion piece
+    /// captured an opponent lion.
     pub const fn lion_taken_by_non_lion(&self) -> Option<LionTrigger> {
         self.lion_taken_by_non_lion
     }

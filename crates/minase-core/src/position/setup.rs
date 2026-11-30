@@ -9,7 +9,7 @@ use crate::piece::{COLOR_COUNT, Color, PIECE_KIND_COUNT, PieceCode, PieceKind};
 use crate::rng::XorShift64;
 
 impl Position {
-    /// 指定手番で駒のない局面を作る。
+    /// Creates an empty 12×12 position with `side_to_move`.
     pub fn empty(side_to_move: Color) -> Self {
         let mut board = [PieceCode::WALL; RAW_SQUARE_COUNT];
         for square in Square::all() {
@@ -29,7 +29,9 @@ impl Position {
         }
     }
 
-    /// 初期配置(第5条)の局面を作る。
+    // 初期配置（第5条）。
+    /// Creates the standard chu shogi starting position with 92 pieces and [`Color::Black`] to
+    /// move.
     pub fn initial() -> Self {
         Self::from_setup_ranks(initial_ranks())
     }

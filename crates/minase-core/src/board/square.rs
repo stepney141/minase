@@ -1,27 +1,48 @@
-//! 12×12盤の升の座標表現。
-//!
-//! 段0は先手側の最下段であり、段が増える向きが先手の前方にあたる。
-//! 内部の筋0はUSIの筋12に対応し、内部の筋が増えるとUSIの筋は減る。
-//! 番兵を除く内部密番号は[`Square::dense_index`]で定義する。
+//! Square coordinates for the 12×12 board.
+// 座標系の詳細は board モジュールおよび Square の公開ドキュメントに記載する。
 
 use core::iter::FusedIterator;
 
-/// 盤の筋数(12)。
+/// Number of files (columns) on the 12×12 board (`12`).
 pub const BOARD_FILES: u8 = 12;
-/// 盤の段数(12)。
+/// Number of ranks (rows) on the 12×12 board (`12`).
 pub const BOARD_RANKS: u8 = 12;
-/// 有効な升の総数(144)(第4条)。
+// 規則参照: chu-shogi.md 第4条（12×12の144升）。
+/// Total number of valid squares on the 12×12 board (`144`).
 pub const BOARD_SQUARE_COUNT: usize = 144;
-/// 番兵を含む生インデックス空間の大きさ(16升幅×12段=192)。
+/// Size of the sentinel-padded raw square index space (`16 * 12 = 192`).
 pub const RAW_SQUARE_COUNT: usize = 192;
 
-/// 盤上の升。内部表現は `rank << 4 | file` の生値で、16升幅の番兵付き盤に対応する。
+/// A square on the 12×12 chu shogi board.
+///
+/// Coordinates use 0-based `file` (`0..12`, west to east, corresponding to USI files `12` down
+/// to `1`) and 0-based `rank` (`0..12`, south to north, with rank `0` on
+/// [`Color::Black`](crate::Color::Black)'s home edge and rank `11` on
+/// [`Color::White`](crate::Color::White)'s home edge, corresponding to USI ranks `l` up to `a`).
+///
+/// Internally, a square is stored as the raw byte `(rank << 4) | file`, placing each 12-square
+/// rank in a 16-slot stride where files `12..16` act as off-board sentinels. Use
+/// [`Square::dense_index`] for compact `0..144` indexing without sentinels.
+///
+/// # Examples
+///
+/// ```
+/// use minase_core::{BOARD_SQUARE_COUNT, Square};
+///
+/// let sq = Square::new(5, 3).expect("coordinates in 0..12 are valid");
+/// assert_eq!(sq.file(), 5);
+/// assert_eq!(sq.rank(), 3);
+/// assert_eq!(sq.offset(0, 1), Square::new(5, 4));
+/// assert_eq!(Square::from_dense(sq.dense_index()), Some(sq));
+/// assert_eq!(Square::new(12, 0), None);
+/// assert_eq!(Square::all().count(), BOARD_SQUARE_COUNT);
+/// ```
 #[repr(transparent)]
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub struct Square(u8);
 
 impl Square {
-    /// 筋と段から升を作る。盤外なら`None`を返す。
+    /// Creates a square from 0-based `file` and `rank`, returning `None` if out of bounds.
     #[inline]
     pub const fn new(file: u8, rank: u8) -> Option<Self> {
         if file < BOARD_FILES && rank < BOARD_RANKS {
@@ -31,13 +52,15 @@ impl Square {
         }
     }
 
-    /// 生値(`rank << 4 | file`)から升を作る。番兵位置なら`None`を返す。
+    /// Creates a square from a raw sentinel-padded value `(rank << 4) | file`.
+    ///
+    /// Returns `None` if `raw` addresses an off-board sentinel or exceeds the 12×12 board.
     #[inline]
     pub const fn from_raw(raw: u8) -> Option<Self> {
         Self::new(raw & 0x0f, raw >> 4)
     }
 
-    /// 密インデックス(0..144)から升を作る。範囲外なら`None`を返す。
+    /// Creates a square from a dense index in `0..144`, returning `None` if out of range.
     #[inline]
     pub const fn from_dense(index: usize) -> Option<Self> {
         if index < BOARD_SQUARE_COUNT {
@@ -56,38 +79,40 @@ impl Square {
         Self((rank << 4) | file)
     }
 
-    /// 筋(0始まり)を返す。
+    /// Returns the 0-based file (`0..12`, west to east, corresponding to USI files `12` down to `1`).
     #[inline]
     pub const fn file(self) -> u8 {
         self.0 & 0x0f
     }
 
-    /// 段(0始まり)を返す。
+    /// Returns the 0-based rank (`0..12`, south to north, with rank `0` at
+    /// [`Color::Black`](crate::Color::Black)'s home edge).
     #[inline]
     pub const fn rank(self) -> u8 {
         self.0 >> 4
     }
 
-    /// 生値を返す。
+    /// Returns the sentinel-padded raw byte `(rank << 4) | file`.
     #[inline]
     pub const fn raw(self) -> u8 {
         self.0
     }
 
-    /// 生値を`usize`で返す。番兵込み配列の添字に使う。
+    /// Returns [`Self::raw`] widened to `usize` for indexing sentinel-padded arrays of length
+    /// [`RAW_SQUARE_COUNT`].
     #[inline]
     pub const fn raw_index(self) -> usize {
         self.0 as usize
     }
 
-    /// 内部密番号`rank * 12 + file`（`0..144`）を返す。
-    /// 番兵を除いた配列の添字に使う。
+    /// Returns the compact index `rank * 12 + file` in `0..144` for dense arrays without sentinels.
     #[inline]
     pub const fn dense_index(self) -> usize {
         self.rank() as usize * BOARD_FILES as usize + self.file() as usize
     }
 
-    /// 筋と段の差分だけ移動した升を返す。盤外なら`None`を返す。
+    /// Shifts this square by `(file_delta, rank_delta)`, returning `None` if the target falls off
+    /// the board.
     #[inline]
     pub const fn offset(self, file_delta: i8, rank_delta: i8) -> Option<Self> {
         let file = self.file() as i16 + file_delta as i16;
@@ -100,14 +125,14 @@ impl Square {
         }
     }
 
-    /// 全144升を密インデックス順に走査するイテレータを返す。
+    /// Returns an iterator over all 144 valid squares in ascending [`Self::dense_index`] order.
     #[inline]
     pub const fn all() -> SquareRange {
         SquareRange { next_dense: 0 }
     }
 }
 
-/// 全升を密インデックス順に走査するイテレータ。
+/// Iterator over all 144 board squares in ascending [`Square::dense_index`] order.
 #[derive(Clone, Debug)]
 pub struct SquareRange {
     /// 次に返す升の密インデックス。

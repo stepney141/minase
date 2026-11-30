@@ -6,17 +6,17 @@ use crate::board::Square;
 use crate::piece::{Color, PieceCode};
 use core::fmt;
 
-/// [`PositionBuilder`]による局面構築のエラー。
+/// Error returned when constructing a [`Position`] with [`PositionBuilder`].
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum PositionBuildError {
-    /// 既に駒がある升へ配置しようとした。
+    /// Attempted to place a piece on a square that is already occupied.
     SquareOccupied {
-        /// 問題の升。
+        /// The occupied square.
         square: Square,
     },
-    /// 空升または番兵のコードを駒として配置しようとした。
+    /// Attempted to place [`PieceCode::EMPTY`] or [`PieceCode::WALL`] as a board piece.
     EmptyOrWallPiece,
-    /// 完成した局面が不変条件を満たさない。
+    /// The resulting position failed invariant validation.
     InvalidPosition(PositionError),
 }
 
@@ -28,29 +28,58 @@ impl fmt::Display for PositionBuildError {
 
 impl std::error::Error for PositionBuildError {}
 
-/// 駒を1枚ずつ置いて局面を組み立てるビルダー。
+/// Builder for assembling a [`Position`] piece by piece.
 ///
-/// 表現の不変条件を検査し、合法な対局で到達できるかは検査しない。
-/// 王駒が0枚の局面も構築できる。
+/// The builder checks internal representation invariants on [`Self::finish`], but does not check
+/// whether the resulting position is reachable in a legal game. Positions with zero royal pieces
+/// can also be constructed.
+///
+/// # Examples
+///
+/// ```
+/// use minase_core::{Color, PieceCode, PieceKind, PositionBuilder, Square};
+///
+/// let mut builder = PositionBuilder::new(Color::Black);
+/// let black_king = Square::new(5, 0).unwrap();
+/// let white_king = Square::new(6, 11).unwrap();
+/// builder.put(black_king, PieceCode::new(Color::Black, PieceKind::King).unwrap())?;
+/// builder.put(white_king, PieceCode::new(Color::White, PieceKind::King).unwrap())?;
+///
+/// let position = builder.finish()?;
+/// assert_eq!(position.occupied().popcount(), 2);
+/// assert_eq!(position.royal_pieces(Color::Black).popcount(), 1);
+/// # Ok::<(), minase_core::PositionBuildError>(())
+/// ```
 pub struct PositionBuilder {
     /// 構築中の局面。
     pub(super) position: Position,
 }
 
 impl PositionBuilder {
-    /// 指定手番の空局面から構築を始める。
+    /// Starts building from an empty 12×12 board with `side_to_move`.
     pub fn new(side_to_move: Color) -> Self {
         Self {
             position: Position::empty(side_to_move),
         }
     }
 
-    /// 指定升へ駒を置く。
+    /// Places `piece` on `square`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`PositionBuildError::EmptyOrWallPiece`] if `piece` is empty or a sentinel wall,
+    /// or [`PositionBuildError::SquareOccupied`] if `square` already holds a piece.
     pub fn put(&mut self, square: Square, piece: PieceCode) -> Result<(), PositionBuildError> {
         self.position.put_piece(square, piece, zobrist_keys())
     }
 
-    /// 指定升の駒を成り権保留中(P1・P2・P5)として記録する。
+    /// Marks the piece on `square` as having deferred promotion rights (under rules P1, P2, or P5).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`PositionBuildError::InvalidPosition`] wrapping
+    /// [`PositionError::InvalidPromotionDeferred`] if `square` does not contain an unpromoted,
+    /// promotable piece inside its owner's promotion zone.
     pub fn mark_promotion_deferred(&mut self, square: Square) -> Result<(), PositionBuildError> {
         if !self.position.promotion_deferred_is_valid(square) {
             return Err(PositionBuildError::InvalidPosition(
@@ -61,12 +90,19 @@ impl PositionBuilder {
         Ok(())
     }
 
-    /// 両Zobrist値を含む不変条件を検査して局面を返す。
+    // 検査後に再計算値で上書きしないことで、増分更新の誤りを隠さず検出する。
+    /// Validates all position invariants, including both Zobrist hashes, and returns the built
+    /// [`Position`].
     ///
-    /// [`Self::put`]は通常Zobrist値、[`Self::mark_promotion_deferred`]は成り権保留Zobrist値を
-    /// 増分更新する。
-    /// [`Position::validate`]で両値と再計算値の一致を検査し、そのまま返す。
-    /// 検査後に再計算値で上書きしないことで、増分更新の誤りを隠さず検出する。
+    /// [`Self::put`] incrementally updates the main Zobrist hash and
+    /// [`Self::mark_promotion_deferred`] incrementally updates the deferred-promotion Zobrist
+    /// hash. [`Position::validate`] verifies both hashes against full recomputation before
+    /// returning the position.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`PositionBuildError::InvalidPosition`] if [`Position::validate`] detects an
+    /// invariant violation.
     pub fn finish(self) -> Result<Position, PositionBuildError> {
         self.position
             .validate()

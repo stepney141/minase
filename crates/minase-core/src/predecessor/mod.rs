@@ -1,29 +1,39 @@
-//! 局面合法手を逆にたどり、直前局面を列挙する。
+//! Reverse move generation for enumerating one-ply predecessor positions.
 //!
-//! 規則`R`での局面合法手の集合を`Moves_R(p)`、着手適用後の局面を`Next_R(p, m)`とする。
-//! 対象局面`q`に対し、返す集合は`{p ∈ A | ∃m ∈ Moves_R(p), Next_R(p, m) = q}`である。
-//! 局面の一致は[`Position`]の全フィールドの一致で判定する。
+//! For move rules `R`, let `Moves_R(p)` be the set of legal moves from position `p` and
+//! `Next_R(p, m)` be the position obtained by applying move `m` to `p`. Given a target position
+//! `q`, [`PredecessorGenerator::generate_predecessors`] returns the exact set
+//! `{ p in A | exists m in Moves_R(p) such that Next_R(p, m) = q }`, where equality compares all
+//! fields of [`Position`].
 //!
-//! 集合Aは、次の3群の条件をすべて満たす局面の集合である。
+//! The domain `A` consists of all positions satisfying three groups of local conditions:
 //!
-//! 1. [`Position::validate`]を満たし、両Zobrist値が再計算値と一致する。
-//! 2. 各対局者の由来別の駒数が初期配置の枚数を超えない。
-//!    由来は、不成駒ではその駒種、成駒では[`PieceKind::unpromoted`]が返す駒種である。
-//! 3. 成り権保留と先獅子の一時状態が、以下の局所条件を満たす。
+//! 1. [`Position::validate`] succeeds, including consistency of both Zobrist hashes.
+//! 2. For each player, the count of pieces grouped by origin kind does not exceed the initial
+//!    starting stock. The origin of an unpromoted piece is its own kind, and the origin of a
+//!    promoted piece is [`PieceKind::unpromoted`].
+//! 3. Transient states for deferred promotion and lion capture restrictions (*sakijishi*) satisfy
+//!    the local consistency rules below.
 //!
-//! 成り権保留ビットの升には、所有者の敵陣内に成れる不成駒がある。
-//! P0でP5なしなら保留集合は空、P0とP5なら歩兵の升だけとする。
-//! P2では、各対局者についてP5の歩兵を除く待機ビットが高々1個である。
+//! For deferred promotion flags, every set square must hold an unpromoted, promotable piece inside
+//! its owner's promotion zone. Under `P0` without `P5`, the set must be empty; under `P0` with
+//! `P5`, only pawns may be marked; under `P2`, each side may have at most one waiting piece
+//! excluding `P5` deferred pawns.
 //!
-//! 先獅子の記録升がある場合は、次の3条件をすべて満たす。
+//! When a lion capture trigger square is recorded, all three conditions must hold:
 //!
-//! 1. 記録升は空升か、直前の着手側の非獅子駒または麒麟由来の成獅子の升である。
-//! 2. 手番側の獅子由来または麒麟由来の駒が、初期在庫から1枚以上欠けている。
-//! 3. 記録升が空升なら、直前の着手側に角鷹または飛鷲がある。
+//! 1. The recorded square is either empty or holds a non-lion piece or promoted lion belonging to
+//!    the side that just moved.
+//! 2. The side to move is missing at least one lion-origin or kirin-origin piece from its initial
+//!    starting stock.
+//! 3. If the recorded square is empty, the side that just moved has at least one horned falcon or
+//!    soaring eagle on the board.
 //!
-//! 完全性は集合Aに対する相対的な保証であり、初期局面からの到達可能性は判定しない。
-//! 順方向生成器で候補を検証する理由は
-//! `docs/adr/verify-predecessor-candidates-with-forward-movegen.md`にある。
+//! Completeness is guaranteed relative to `A`; reachability from [`Position::initial`] is not
+//! tested.
+
+// 順方向生成器で候補を検証する理由は
+// `docs/adr/verify-predecessor-candidates-with-forward-movegen.md` にある。
 
 mod material;
 mod reverse;
@@ -37,11 +47,28 @@ use crate::piece::{Color, PieceKind};
 use crate::position::{Position, PositionError};
 use crate::rules::{MoveRules, PromotionRule};
 
-/// 規則集合に従う直前局面の生成器。
+/// Generator that enumerates all one-ply predecessor positions under a given [`MoveRules`].
 ///
-/// 呼び出しをまたぐ可変状態を持たず、複数スレッドから共有できる。
-/// 受け取る規則は[`MoveRules`]だけである。
-/// 反復規則と駒枯れ規則は局面合法手を変えないので受け取らない。
+/// The generator holds no mutable state across calls and implements [`Send`] and [`Sync`]. It
+/// accepts only [`MoveRules`] because repetition and bare-king / exhaustion rules do not change
+/// single-position move legality.
+///
+/// # Examples
+///
+/// ```
+/// use minase_core::{MoveGenerator, MoveRules, Position, PredecessorGenerator};
+///
+/// let initial = Position::initial();
+/// let mut moves = Vec::new();
+/// MoveGenerator::standard().generate_moves(&initial, &mut moves);
+///
+/// let mut target = initial.clone();
+/// target.make_move_unchecked(moves[0], MoveRules::standard());
+///
+/// let predecessors = PredecessorGenerator::standard().generate_predecessors(&target)?;
+/// assert!(predecessors.contains(&initial));
+/// # Ok::<(), minase_core::PredecessorError>(())
+/// ```
 #[derive(Clone)]
 pub struct PredecessorGenerator {
     /// 候補着手の合法性と再適用を検証する順方向生成器。
@@ -49,29 +76,31 @@ pub struct PredecessorGenerator {
 }
 
 impl PredecessorGenerator {
-    /// 標準の着手規則(L0・P0)を使う生成器を作る。
+    /// Creates a generator using the standard move rules (`L0` and `P0`).
     pub fn standard() -> Self {
         Self::new(MoveRules::standard())
     }
 
-    /// 指定した着手規則を使う生成器を作る。
+    /// Creates a generator using the specified `rules`.
     pub fn new(rules: MoveRules) -> Self {
         Self {
             forward: MoveGenerator::new(rules),
         }
     }
 
-    /// 対象局面へ1手で到達する直前局面を、重複なく返す。
+    /// Enumerates all distinct predecessor positions that reach `target` in one legal move.
     ///
-    /// 返却順序は保証しない。入力は変更しない。
-    /// 獅子力を含む全移動形式、最大2枚の捕獲、および一時状態を復元する。
-    /// 異なる駒のじっとなど、同じ直前局面から複数の着手で対象局面へ至る場合も1回だけ返す。
-    /// 正常な入力で直前局面がない場合に限り`Ok(Vec::new())`を返す。
+    /// The returned order is unspecified and `target` is left unmodified. All movement forms
+    /// (including lion power, *igui*, *jitto*, and two-piece captures), promotions, and transient
+    /// states are reversed. A predecessor that can reach `target` via multiple distinct moves
+    /// (such as *jitto* moves by different pieces) is returned only once. If `target` is valid
+    /// and has no predecessor in domain `A`, `Ok(Vec::new())` is returned.
     ///
-    /// # エラー
+    /// # Errors
     ///
-    /// 対象局面にも[`predecessor`](crate::predecessor)の集合Aの全条件を課し、
-    /// 違反の種類を[`PredecessorError`]で返す。
+    /// Validates `target` against all domain `A` conditions documented in the
+    /// [`predecessor`](crate::predecessor) module and returns the corresponding
+    /// [`PredecessorError`] on violation.
     pub fn generate_predecessors(
         &self,
         target: &Position,
@@ -81,35 +110,35 @@ impl PredecessorGenerator {
     }
 }
 
-/// 直前局面生成器の入力が満たさない条件。
+/// Error returned when a target position violates the input preconditions of
+/// [`PredecessorGenerator::generate_predecessors`].
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum PredecessorError {
-    /// 盤面の不変条件や両Zobrist値の一致など、[`Position::validate`]の検査に失敗した。
+    /// The position failed internal invariant checks in [`Position::validate`].
     InvalidPosition(
-        /// 局面の検査が検出した原因。
+        /// The underlying invariant violation.
         PositionError,
     ),
-    /// 対局者ごとの由来別の駒数が初期在庫を超えている。
+    /// A player has more pieces of a given origin kind than exist in the starting position.
     MaterialExceedsInitial {
-        /// 在庫を超えた対局者。
+        /// The player whose piece count exceeded the starting stock.
         color: Color,
-        /// 初期配置における駒種。
+        /// The unpromoted origin piece kind.
         origin: PieceKind,
-        /// 盤上に存在する由来別の駒数。
+        /// The number of pieces of this origin found on the board.
         found: u8,
-        /// 初期配置における由来別の駒数。
+        /// The maximum allowed count from the starting position.
         maximum: u8,
     },
-    /// 成り権保留集合が採用規則と整合しない(第30条P0・P1・P2・P5)。
+    // 成り権保留集合の不整合（第30条 P0・P1・P2・P5）。
+    /// The deferred promotion set is inconsistent with the active [`MoveRules`].
     ///
-    /// P0でP5なしの非空集合、P0とP5での歩兵以外のビット、または
-    /// P2でP5の歩兵を除く待機ビットが2個以上ある対局者を検出した。
-    /// 構築経路と拡張SFENが受理した局面にも、この生成器の追加検査を適用する。
+    /// Returned when the set is non-empty under `P0` without `P5`, contains a non-pawn under
+    /// `P0` with `P5`, or has two or more non-`P5`-pawn waiting pieces for one side under `P2`.
     RuleStateMismatch,
-    /// 先獅子の記録升が局所条件を満たさない(第15条)。
-    ///
-    /// [`predecessor`](crate::predecessor)で定める先獅子の3条件のいずれかに違反した。
-    /// 構築経路と拡張SFENが受理した局面にも、この生成器の追加検査を適用する。
+    // 先獅子の記録升の局所条件違反（第15条）。
+    /// The recorded lion capture trigger square violates one of the three local conditions
+    /// documented in [`predecessor`](crate::predecessor).
     InvalidLionState,
 }
 

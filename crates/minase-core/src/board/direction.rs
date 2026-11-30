@@ -1,34 +1,39 @@
-//! 盤座標系での絶対8方向。
+//! Eight absolute compass directions on the 12×12 board.
 
 use super::square::Square;
 
-/// 方向の総数(8)。
+/// Total number of compass directions (`8`).
 pub const DIRECTION_COUNT: usize = 8;
 
-/// 盤座標系での絶対方向。`North`は段が増える向き、すなわち先手の前方を指す。
+/// An absolute compass direction on the 12×12 board.
+///
+/// `North` increases internal [`Square::rank`] (forward for
+/// [`Color::Black`](crate::Color::Black)), `South` decreases internal rank (forward for
+/// [`Color::White`](crate::Color::White)), `East` increases internal [`Square::file`]
+/// (toward USI file `1`), and `West` decreases internal file (toward USI file `12`).
 #[repr(u8)]
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Direction {
-    /// 東(筋が減る向き)。
+    /// East: `+1` internal file (toward USI file `1`).
     East = 0,
-    /// 西(筋が増える向き)。
+    /// West: `-1` internal file (toward USI file `12`).
     West = 1,
-    /// 北(段が増える向き、先手の前方)。
+    /// North: `+1` internal rank ([`Color::Black`](crate::Color::Black)'s forward direction).
     North = 2,
-    /// 南(段が減る向き、後手の前方)。
+    /// South: `-1` internal rank ([`Color::White`](crate::Color::White)'s forward direction).
     South = 3,
-    /// 北東。
+    /// Northeast: `+1` internal file, `+1` internal rank.
     NorthEast = 4,
-    /// 北西。
+    /// Northwest: `-1` internal file, `+1` internal rank.
     NorthWest = 5,
-    /// 南東。
+    /// Southeast: `+1` internal file, `-1` internal rank.
     SouthEast = 6,
-    /// 南西。
+    /// Southwest: `-1` internal file, `-1` internal rank.
     SouthWest = 7,
 }
 
 impl Direction {
-    /// 全8方向。
+    /// All eight compass directions in discriminant order.
     pub const ALL: [Self; DIRECTION_COUNT] = [
         Self::East,
         Self::West,
@@ -40,13 +45,13 @@ impl Direction {
         Self::SouthWest,
     ];
 
-    /// 配列添字用の番号を返す。
+    /// Returns the `0..8` discriminant index for array lookup.
     #[inline]
     pub const fn index(self) -> usize {
         self as usize
     }
 
-    /// この方向へ1升進むときの筋の増分を返す。
+    /// Returns the internal file delta (`-1`, `0`, or `1`) for one step in this direction.
     #[inline]
     pub const fn file_delta(self) -> i8 {
         match self {
@@ -56,7 +61,7 @@ impl Direction {
         }
     }
 
-    /// この方向へ1升進むときの段の増分を返す。
+    /// Returns the internal rank delta (`-1`, `0`, or `1`) for one step in this direction.
     #[inline]
     pub const fn rank_delta(self) -> i8 {
         match self {
@@ -66,19 +71,22 @@ impl Direction {
         }
     }
 
-    /// [`Square`]の生値(16升幅)での増分を返す。
+    /// Returns the delta in sentinel-padded [`Square::raw`] coordinates (`rank_delta * 16 + file_delta`).
     #[inline]
     pub const fn raw_delta(self) -> i16 {
         self.rank_delta() as i16 * 16 + self.file_delta() as i16
     }
 
-    /// 生値が増える方向かどうかを返す。走査の先頭ビットをlsbとmsbのどちらに取るかの判定に使う。
+    /// Returns `true` if stepping in this direction increases [`Square::raw`].
+    ///
+    /// Ray scans use this flag to choose between [`Bitboard::lsb`](super::Bitboard::lsb) and
+    /// [`Bitboard::msb`](super::Bitboard::msb) when locating the nearest blocker.
     #[inline]
     pub const fn increases_raw_index(self) -> bool {
         self.raw_delta() > 0
     }
 
-    /// 逆方向を返す。
+    /// Returns the opposite compass direction.
     #[inline]
     pub const fn opposite(self) -> Self {
         match self {
@@ -94,7 +102,7 @@ impl Direction {
     }
 }
 
-/// 升を指定方向へ1升進めた升を返す。盤外なら`None`を返す。
+/// Advances `square` by one step in `direction`, returning `None` if it leaves the board.
 #[inline]
 pub const fn step_square(square: Square, direction: Direction) -> Option<Square> {
     square.offset(direction.file_delta(), direction.rank_delta())

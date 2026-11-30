@@ -1,23 +1,46 @@
-//! 盤の升に格納する駒コード。
+//! Compact 1-byte piece codes stored on board squares.
 
 use super::color::Color;
 use super::kind::PieceKind;
 
-/// 盤の1升に格納する駒コード。下位5ビットが駒種番号+1、`0x20`が成りフラグ、
-/// `0x40`が後手フラグを表す。`0x00`は空升、`0xff`は盤外の番兵を表す。
+/// A compact 1-byte code representing a board square's occupant.
+///
+/// A `PieceCode` encodes the owning [`Color`], active [`PieceKind`], and whether the piece is
+/// promoted, plus sentinel values for empty squares ([`PieceCode::EMPTY`]) and off-board walls
+/// ([`PieceCode::WALL`]). The exact bit layout is an internal representation detail; use the
+/// constructors, accessors, and [`PieceCode::table_index`] instead of relying on raw byte values.
+///
+/// # Examples
+///
+/// ```
+/// use minase_core::{Color, PieceCode, PieceKind};
+///
+/// let pawn = PieceCode::new(Color::Black, PieceKind::Pawn).expect("pawn exists unpromoted");
+/// assert_eq!(pawn.color(), Some(Color::Black));
+/// assert_eq!(pawn.kind(), Some(PieceKind::Pawn));
+/// assert!(!pawn.is_promoted());
+///
+/// let promoted = pawn.promote().expect("pawn promotes to gold general");
+/// assert_eq!(promoted.kind(), Some(PieceKind::GoldGeneral));
+/// assert!(promoted.is_promoted());
+/// assert_eq!(promoted.promote(), None);
+///
+/// // Promoted-only piece kinds cannot be created unpromoted.
+/// assert_eq!(PieceCode::new(Color::Black, PieceKind::CrownPrince), None);
+/// ```
 #[repr(transparent)]
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct PieceCode(u8);
 
 impl PieceCode {
-    /// 空升を表すコード。
+    /// Sentinel code representing an empty square.
     pub const EMPTY: Self = Self(0);
-    /// 盤外の番兵を表すコード。
+    /// Sentinel code representing an off-board boundary square.
     pub const WALL: Self = Self(0xff);
 
-    /// 駒コードを表の添字（0〜255）として返す。
+    /// Returns this code as a `0..256` index for flat lookup tables.
     ///
-    /// 添字の値やビットの割り当ては安定した契約ではない。
+    /// The numeric values and bit assignments are not part of the stable API contract.
     #[inline]
     pub const fn table_index(self) -> usize {
         self.0 as usize
@@ -48,9 +71,10 @@ impl PieceCode {
         table
     }
 
-    /// 所有者と駒種から成っていない駒のコードを作る。
+    /// Creates an unpromoted piece code for `color` and `kind`.
     ///
-    /// 成駒としてのみ現れる駒種なら`None`を返す。
+    /// Returns `None` for kinds that exist on the board only as promoted pieces (such as
+    /// [`PieceKind::CrownPrince`] or [`PieceKind::WhiteHorse`]).
     pub const fn new(color: Color, kind: PieceKind) -> Option<Self> {
         if !kind.can_exist_unpromoted() {
             return None;
@@ -68,7 +92,10 @@ impl PieceCode {
         Self(color_bit | promoted_bit | (kind as u8 + 1))
     }
 
-    /// 指定駒種を成駒として持つコードを作る。その駒種が成駒として現れないなら`None`を返す。
+    /// Creates a promoted piece code whose active kind is `kind`.
+    ///
+    /// Returns `None` if `kind` cannot appear as a promoted piece (that is, when
+    /// [`PieceKind::unpromoted`] returns `None`).
     pub const fn new_promoted(color: Color, kind: PieceKind) -> Option<Self> {
         if kind.unpromoted().is_some() {
             Some(Self::from_parts(color, kind, true))
@@ -77,25 +104,25 @@ impl PieceCode {
         }
     }
 
-    /// 空升かどうかを返す。
+    /// Returns `true` if this code is [`Self::EMPTY`].
     #[inline]
     pub const fn is_empty(self) -> bool {
         self.0 == Self::EMPTY.0
     }
 
-    /// 盤外の番兵かどうかを返す。
+    /// Returns `true` if this code is [`Self::WALL`].
     #[inline]
     pub const fn is_wall(self) -> bool {
         self.0 == Self::WALL.0
     }
 
-    /// 成駒かどうかを返す。
+    /// Returns `true` if this code represents a promoted piece.
     #[inline]
     pub const fn is_promoted(self) -> bool {
         !self.is_empty() && !self.is_wall() && self.0 & Self::PROMOTED_BIT != 0
     }
 
-    /// 駒の所有者を返す。空升・番兵なら`None`を返す。
+    /// Returns the owning player, or `None` for [`Self::EMPTY`] and [`Self::WALL`].
     pub const fn color(self) -> Option<Color> {
         if self.is_empty() || self.is_wall() {
             None
@@ -106,14 +133,17 @@ impl PieceCode {
         }
     }
 
-    /// 駒種を定数表から引く。空升・番兵、または駒種番号が1〜29の範囲外なら`None`を返す。
-    /// 構築子で作れないコードでも、駒種番号が範囲内なら対応する駒種を返す。
-    /// 理由は`docs/adr/decode-piece-codes-through-256-entry-tables.md`にある。
+    // 設計根拠: docs/adr/decode-piece-codes-through-256-entry-tables.md
+    // 構築子で作れないコードでも、駒種番号欄が 1〜29 の範囲内なら対応する駒種を返す。
+    /// Returns the active [`PieceKind`], or `None` for [`Self::EMPTY`], [`Self::WALL`], or an
+    /// out-of-range kind field.
     pub const fn kind(self) -> Option<PieceKind> {
         Self::KIND_BY_CODE[self.table_index()]
     }
 
-    /// 成った後の駒コードを返す。成れない駒なら`None`を返す(第17条)。
+    // 規則参照: chu-shogi.md 第17条（成駒の再成禁止・成れない駒）。
+    /// Returns the promoted form of this piece code, or `None` if it is empty, a wall, already
+    /// promoted, or of a kind that cannot promote.
     pub const fn promote(self) -> Option<Self> {
         if self.is_promoted() {
             return None;

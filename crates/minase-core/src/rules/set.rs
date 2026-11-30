@@ -4,92 +4,128 @@ use core::fmt;
 
 use super::RuleCode;
 
-/// 採用する反復規則。R1、R2およびR3は相互に排他である(第31条)。
+// 反復規則の排他群（第31条）。
+/// Repetition rule adopted for a game.
+///
+/// Variants `R1`, `R2`, and `R3` are mutually exclusive.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum RepetitionRule {
-    /// Lishogi式の4回反復裁定。
+    /// Lishogi-style fourfold repetition adjudication (draw by default, loss for a sole continuous
+    /// attacker after at least 12 consecutive reversible plies).
     R1,
-    /// 既出局面の再現禁止。
+    /// Strict prohibition of any move that repeats a previously occurred position with the same
+    /// side to move.
     R2,
-    /// 既出局面の4回目の出現を生じさせる着手の禁止。
+    /// Relaxed prohibition forbidding only moves that would produce a fourth occurrence of a
+    /// position with the same side to move.
     R3,
 }
 
-/// 採用する獅子規則。L0およびL1は相互に排他である(第29条・第33条第2項)。
+// 獅子規則の排他群（第29条・第33条第2項）。
+/// Lion capture restriction (*sakijishi*) rule adopted for move generation.
+///
+/// Variants `L0` and `L1` are mutually exclusive.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum LionRule {
-    /// 岡崎式の足条件付き先獅子を採用する(第29条L0)。
+    // 第29条 L0
+    /// Standard Okazaki-style *sakijishi* conditioned on whether the opponent's lion is protected.
     L0 {
-        /// 先獅子の禁止を非獅子の駒による捕獲だけに限定する(第29条L4)。
+        // 第29条 L4
+        /// Restricts *sakijishi* to non-lion recaptures only (rule L4).
         l4: bool,
     },
-    /// 足条件なしで非獅子による取り返しを禁じる(第29条L1)。
+    // 第29条 L1
+    /// Unconditional *sakijishi* forbidding immediate non-lion recapture of a lion regardless of
+    /// protection.
     L1,
 }
 
-/// 採用する成り規則。P0、P1およびP2は相互に排他である(第30条・第33条第2項)。
+// 成り規則の排他群（第30条・第33条第2項）。
+/// Promotion rule adopted for move generation and position updates.
+///
+/// Variants `P0`, `P1`, and `P2` are mutually exclusive.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum PromotionRule {
-    /// 標準規則の成りを採用する(第30条P0)。
+    // 第30条 P0
+    /// Standard Japan Chu Shogi Association promotion rules.
     P0,
-    /// Hodges式の成り権回復を採用する(第30条P1)。
+    // 第30条 P1
+    /// Hodges-style deferred promotion with promotion-right recovery after one additional move.
     P1,
-    /// 旧英語版Wikipedia式の成りを採用する(第30条P2)。
+    // 第30条 P2
+    /// Legacy English Wikipedia / HaChu deferred promotion with a one-turn waiting period on entry.
     P2,
 }
 
-/// 採用する駒枯れ規則。E0、E2およびE3は相互に排他である(第32条・第33条第2項)。
+// 駒枯れ規則の排他群（第32条・第33条第2項）。
+/// Bare-king / exhaustion adjudication rule adopted for a game.
+///
+/// Variants `E0`, `E2`, and `E3` are mutually exclusive.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum ExhaustionRule {
-    /// 標準規則の駒枯れを採用する(第32条E0)。
+    // 第32条 E0
+    /// Standard bare-king / exhaustion adjudication.
     E0,
-    /// 駒枯れを適用しない(第32条E2)。
+    // 第32条 E2
+    /// Bare-king / exhaustion adjudication disabled.
     E2,
-    /// Lishogi式裸玉即時裁定を採用する(第32条E3)。
+    // 第32条 E3
+    /// Lishogi-style immediate bare-king adjudication checked after each move.
     E3,
 }
 
-/// 規則コードが属する排他群(第33条第2項)。
+// 排他群の識別子（第33条第2項）。
+/// Exclusive rule group to which a required [`RuleCode`] belongs.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum RuleGroup {
-    /// 獅子規則群。
+    /// Lion capture restriction group (`L0`, `L1`).
     Lion,
-    /// 成り規則群。
+    /// Promotion group (`P0`, `P1`, `P2`).
     Promotion,
-    /// 反復規則群。
+    /// Repetition group (`R1`, `R2`, `R3`).
     Repetition,
-    /// 駒枯れ規則群。
+    /// Bare-king / exhaustion group (`E0`, `E2`, `E3`).
     Exhaustion,
 }
 
-/// 着手生成と局面更新に用いる規則(第29条・第30条)。
+// 着手生成と局面更新に用いる規則（第29条・第30条）。
+// 2層に分ける理由は `docs/adr/represent-rule-sets-as-algebraic-data-types.md` にある。
+/// Subset of chu shogi rules affecting move generation and position updates.
 ///
-/// [`Position`](crate::Position)、[`MoveGenerator`](crate::MoveGenerator)、探索、局面表記、
-/// および直前局面生成器が受け取る規則はこの型に限る。
-/// 反復規則、駒枯れ規則、およびE1は含めず、対局全体の規則は[`Rules`]で表す。
-/// 2層に分ける理由は`docs/adr/represent-rule-sets-as-algebraic-data-types.md`にある。
+/// [`Position`](crate::Position), [`MoveGenerator`](crate::MoveGenerator), and
+/// [`PredecessorGenerator`](crate::PredecessorGenerator) accept only `MoveRules`. Game-level
+/// adjudication settings (repetition, bare-king / exhaustion, and `E1`) belong to [`Rules`].
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct MoveRules {
-    /// 採用する獅子規則(第29条L0・L1・L4)。
+    // 第29条 L0・L1・L4
+    /// Lion capture restriction (*sakijishi*) rule.
     pub lion: LionRule,
-    /// 麒麟成獅子の同一升例外を採用するかどうか(第29条L2)。
+    // 第29条 L2
+    /// Enables the same-square recapture exception for a lion created by kirin promotion.
     pub l2: bool,
-    /// 段階別の足判定を採用するかどうか(第29条L3)。
+    // 第29条 L3
+    /// Enables step-by-step protection evaluation for two-step lion captures.
     pub l3: bool,
-    /// 採用する成り規則(第30条P0・P1・P2)。
+    // 第30条 P0・P1・P2
+    /// Base promotion rule.
     pub promotion: PromotionRule,
-    /// 香車の最奥段救済を採用するかどうか(第30条P3)。
+    // 第30条 P3
+    /// Enables last-rank non-capturing promotion rescue for lances.
     pub p3: bool,
-    /// 仲人の最奥段救済を採用するかどうか(第30条P4)。
+    // 第30条 P4
+    /// Enables last-rank non-capturing promotion rescue for go-betweens.
     pub p4: bool,
-    /// HaChu式の歩兵の成りを採用するかどうか(第30条P5)。
+    // 第30条 P5
+    /// Enables HaChu-style deferred last-rank forced promotion for pawns.
     pub p5: bool,
-    /// 前進専用駒の最奥段強制成りを採用するかどうか(第30条P6)。
+    // 第30条 P6
+    /// Enables forced promotion on the farthest rank for forward-only pieces (pawns and lances).
     pub p6: bool,
 }
 
 impl MoveRules {
-    /// L0とP0からなる標準の着手規則を返す(第29条L0・第30条P0)。
+    // 標準の着手規則（第29条L0・第30条P0）。
+    /// Returns the standard move rules (`L0` and `P0` with all modifiers disabled).
     pub const fn standard() -> Self {
         Self {
             lion: LionRule::L0 { l4: false },
@@ -104,29 +140,63 @@ impl MoveRules {
     }
 }
 
-/// 対局で採用する規則の集合(第29条から第33条)。
+// 対局で採用する規則の集合（第29条〜第33条）。
+// 代数的データ型で表現する理由は `docs/adr/represent-rule-sets-as-algebraic-data-types.md` にある。
+/// Complete set of chu shogi rules governing a game.
 ///
-/// 対局管理層、審判層、プロトコル層、および対局を回す補助コマンドが使う完全な規則集合である。
-/// 排他群は列挙型で表すので不正な組合せを構築できず、L4は[`LionRule::L0`]の中にだけ現れる。
-/// [`Self::from_codes`]、定数、または構造体リテラルで構築し、ビルダーは置かない。
-/// この表現を採る理由は`docs/adr/represent-rule-sets-as-algebraic-data-types.md`にある。
+/// Mutually exclusive groups are encoded as enums, and modifier `L4` exists only inside
+/// [`LionRule::L0`], so invalid rule combinations are unrepresentable by construction. Construct
+/// values via [`Self::from_codes`], the preset constants [`Self::JCSA`] and [`Self::LISHOGI`], or
+/// struct literals.
+///
+/// # Examples
+///
+/// ```
+/// use minase_core::rules::parse_rule_set;
+/// use minase_core::{RuleCode, Rules};
+///
+/// // Presets format to canonical comma-separated rule codes.
+/// assert_eq!(Rules::JCSA.to_string(), "L0,P0,R1,E0");
+/// assert_eq!(Rules::LISHOGI.to_string(), "L1,L2,P0,P3,R1,E1,E3");
+///
+/// // Parse a preset name or explicit code list and assemble Rules.
+/// let codes = parse_rule_set("lishogi").unwrap();
+/// let parsed = Rules::from_codes(&codes).unwrap();
+/// assert_eq!(parsed, Rules::LISHOGI);
+///
+/// let custom = Rules::from_codes(&[
+///     RuleCode::L0,
+///     RuleCode::P1,
+///     RuleCode::R2,
+///     RuleCode::E2,
+/// ]).unwrap();
+/// assert_eq!(custom.to_string(), "L0,P1,R2,E2");
+/// ```
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Rules {
-    /// 着手生成と局面更新に用いる規則(第29条・第30条)。
+    // 第29条・第30条
+    /// Rules affecting move generation and position updates.
     pub moves: MoveRules,
-    /// 採用する反復規則(第31条R1・R2・R3)。
+    // 第31条 R1・R2・R3
+    /// Repetition rule applied to game history.
     pub repetition: RepetitionRule,
-    /// 最後の王駒を実際に取るまで対局を続けるかどうか(第32条E1)。
+    // 第32条 E1
+    /// When true, disables checkmate adjudication so that royal-piece wins require actually
+    /// capturing the opponent's last royal piece (other endings such as repetition, exhaustion,
+    /// and stalemate still apply).
     pub e1: bool,
-    /// 採用する駒枯れ規則(第32条E0・E2・E3)。
+    // 第32条 E0・E2・E3
+    /// Bare-king / exhaustion adjudication rule.
     pub exhaustion: ExhaustionRule,
 }
 
 impl Rules {
-    /// 規則セット名JCSAが表す規則集合L0・P0・R1・E0(第33条第5項)。
+    // 規則セット名 JCSA: L0・P0・R1・E0（第33条第5項）。
+    /// Standard Japan Chu Shogi Association preset (`L0,P0,R1,E0`).
     ///
-    /// JCSAは日本中将棋連盟(Japan Chu Shogi Association)の略である。
-    /// 連盟式の千日手R0は提供しないので、千日手の扱いに限り連盟の規則と異なる。
+    /// Because the traditional Japan Chu Shogi Association repetition rule (`R0`) is not offered as
+    /// a selectable code, this preset substitutes [`RepetitionRule::R1`] for repetition while
+    /// keeping standard lion, promotion, and exhaustion rules.
     pub const JCSA: Self = Self {
         moves: MoveRules::standard(),
         repetition: RepetitionRule::R1,
@@ -134,7 +204,8 @@ impl Rules {
         exhaustion: ExhaustionRule::E0,
     };
 
-    /// Lishogiに近い規則集合L1・L2・P0・P3・R1・E1・E3(第33条第6項)。
+    // Lishogi に近い規則集合: L1・L2・P0・P3・R1・E1・E3（第33条第6項）。
+    /// Lishogi-compatible preset (`L1,L2,P0,P3,R1,E1,E3`).
     pub const LISHOGI: Self = Self {
         moves: MoveRules {
             lion: LionRule::L1,
@@ -179,7 +250,9 @@ impl Rules {
     }
 }
 
-/// 採用コードを[`RuleCode::ALL`]の順に並べる。L0、P0およびE0を含む(第33条第4項)。
+// 第33条第4項。
+/// Lists all adopted rule codes in [`RuleCode::ALL`] order, including base identifiers `L0`, `P0`,
+/// and `E0`.
 impl From<Rules> for Vec<RuleCode> {
     fn from(rules: Rules) -> Self {
         RuleCode::ALL

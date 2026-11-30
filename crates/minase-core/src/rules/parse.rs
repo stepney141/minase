@@ -4,14 +4,14 @@ use core::fmt;
 
 use super::{RuleCode, RuleCodeParseError, Rules};
 
-/// 規則セット文字列の構文エラー。
+/// Syntax error returned by [`parse_rule_set`].
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum RuleSetParseError {
-    /// 未知の規則コードが含まれている。
+    /// An element did not match any known [`RuleCode`].
     UnknownCode(RuleCodeParseError),
-    /// 規則セットのプリセット名が別の要素と併記されている。
+    /// A preset name (such as `"JCSA"` or `"lishogi"`) was combined with other elements.
     PresetMustBeAlone {
-        /// 併記されたプリセット名。
+        /// Canonical name of the preset that was combined with other elements.
         preset: &'static str,
     },
 }
@@ -52,11 +52,33 @@ impl From<RuleCodeParseError> for RuleSetParseError {
 /// `tests/lishogi_replay.rs`の棋譜リプレイ照合が検証する。
 const RULE_SET_PRESETS: &[(&str, Rules)] = &[("JCSA", Rules::JCSA), ("lishogi", Rules::LISHOGI)];
 
-/// 規則セット値を、プリセット名またはコンマ区切りの規則コード列として解析する。
+// プリセット名の単独指定規則（第33条第5項・第6項）。
+/// Parses a rule-set string as either a preset name or a comma-separated list of [`RuleCode`]s.
 ///
-/// プリセット名は単独で指定し、規則コードとの併記は認めない(第33条第5項・第6項)。
-/// 規則コードとプリセット名はASCIIの大文字小文字を区別せず、要素の前後の空白は許さない。
-/// 重複および排他制約の検証は[`Rules::from_codes`]が担う。
+/// Supported preset names are `"JCSA"` ([`Rules::JCSA`]) and `"lishogi"` ([`Rules::LISHOGI`]).
+/// Presets must be specified alone and cannot be combined with individual codes. Matching for both
+/// presets and rule codes is ASCII case-insensitive, and surrounding whitespace around elements is
+/// not permitted. Semantic validation (duplicates, conflicts, and missing groups) is performed by
+/// [`Rules::from_codes`].
+///
+/// # Errors
+///
+/// Returns [`RuleSetParseError::PresetMustBeAlone`] if a preset name appears in a comma-separated
+/// list, or [`RuleSetParseError::UnknownCode`] if any element is not a recognized [`RuleCode`].
+///
+/// # Examples
+///
+/// ```
+/// use minase_core::rules::parse_rule_set;
+/// use minase_core::Rules;
+///
+/// let jcsa_codes = parse_rule_set("jcsa")?;
+/// assert_eq!(Rules::from_codes(&jcsa_codes).unwrap(), Rules::JCSA);
+///
+/// let custom_codes = parse_rule_set("L1,L2,P0,P3,R1,E1,E3")?;
+/// assert_eq!(Rules::from_codes(&custom_codes).unwrap(), Rules::LISHOGI);
+/// # Ok::<(), minase_core::RuleSetParseError>(())
+/// ```
 pub fn parse_rule_set(input: &str) -> Result<Vec<RuleCode>, RuleSetParseError> {
     if let Some((_, rules)) = RULE_SET_PRESETS
         .iter()

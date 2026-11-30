@@ -15,13 +15,39 @@ use crate::rules::Rules;
 use super::error::{GameError, IllegalMoveCause};
 use super::result::{DrawReason, GameResult, GameStatus, WinReason};
 
-/// 1対局の進行を管理する対局管理層。
+// エンジン側での使い分け: MCTSは根の複製に経路の着手を `Game::play` で再生し、審判状態と終局裁定を共有する。
+// αβ探索は探索木でこのAPIを呼ばず、最善手を決めた後に対局管理側が呼ぶ。
+/// Stateful referee that manages a single chu shogi game from start to finish.
 ///
-/// 局面、完全な規則集合、生成器、審判状態、反復規則のキーの履歴、および対局結果を所有する。
-/// 履歴に依存する合法性（R2とR3）と終局の裁定を扱い、終局後の着手を拒否する。
-/// [`Position`]と[`MoveGenerator`]は履歴を知らない。
-/// MCTSは根の複製に経路の着手を[`Self::play`]で再生し、審判状態と終局裁定を共有する。
-/// αβ探索は探索木でこのAPIを呼ばず、最善手を決めた後に対局管理側が呼ぶ。
+/// Owns the current [`Position`], complete [`Rules`], [`MoveGenerator`], repetition and
+/// adjudication state, repetition key history, and optional final [`GameResult`]. Enforces
+/// history-dependent legality under repetition rules R2 and R3, performs post-move terminal
+/// adjudication (royal capture, repetition, piece exhaustion or bare-king adjudication,
+/// stalemate, and mate), and rejects moves after the game has ended.
+///
+/// [`Position`] and [`MoveGenerator`] intentionally remain history-free.
+///
+/// # Examples
+///
+/// ```
+/// use minase_core::{
+///     Color, Game, GameError, GameResult, GameStatus, Rules, WinReason,
+/// };
+///
+/// let mut game = Game::new(Rules::JCSA);
+/// let opening = game.legal_moves()[0];
+/// assert_eq!(game.play(opening), Ok(GameStatus::Ongoing));
+/// assert_eq!(game.ply_count(), 1);
+///
+/// assert_eq!(
+///     game.resign(Color::White),
+///     Ok(GameStatus::Finished(GameResult::Win {
+///         winner: Color::Black,
+///         reason: WinReason::Resignation,
+///     }))
+/// );
+/// assert_eq!(game.play(opening), Err(GameError::GameAlreadyOver));
+/// ```
 #[derive(Clone)]
 pub struct Game {
     /// 現在の局面。
@@ -39,11 +65,12 @@ pub struct Game {
 }
 
 impl Game {
-    /// 探索木の再利用に必要な対局状態がすべて一致するかを返す。
+    /// Returns whether `self` and `other` have identical complete referee state.
     ///
-    /// 局面、完全な規則集合、反復履歴、攻撃連続数、連続可逆手数、駒枯れの猶予、
-    /// 対局の手数、対局結果、および反復規則のキーの列を比較する。
-    /// 生成器は規則集合から一意に決まるため、個別には比較しない。
+    /// Compares the current [`Position`], full [`Rules`], repetition history, consecutive
+    /// attacking move counts, consecutive reversible plies, piece-exhaustion grace state, ply
+    /// count, [`GameResult`], and repetition key history. Because the internal [`MoveGenerator`]
+    /// is uniquely determined by [`Rules`], it is not compared separately.
     pub fn same_state(&self, other: &Self) -> bool {
         self.position == other.position
             && self.rules == other.rules
@@ -52,16 +79,23 @@ impl Game {
             && self.result == other.result
     }
 
-    /// 指定した規則で初期局面から対局を構築する。
+    /// Creates a new game from [`Position::initial`] under `rules`.
     pub fn new(rules: Rules) -> Self {
         Self::from_position(rules, Position::initial())
     }
 
-    /// 着手を検証して適用し、王駒捕獲、反復、駒枯れ、合法手なし、詰みの順で裁定する。
+    /// Validates and applies `mv`, then adjudicates the resulting position.
     ///
-    /// 終局後、局面合法手でない場合、およびR2かR3で禁止される場合はエラーを返し、
-    /// 局面、反復履歴、手数、および駒枯れの猶予を変えない。
-    /// R2とR3の禁止は着手を1回適用して判定し、禁止なら取り消す。
+    /// Adjudication checks run in priority order: royal capture, repetition (R1), piece
+    /// exhaustion or bare-king adjudication, stalemate (no legal moves), and mate.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GameError::GameAlreadyOver`] if the game has already finished. Returns
+    /// [`GameError::IllegalMove`] with [`IllegalMoveCause::Movement`] if `mv` is not
+    /// position-legal, or [`IllegalMoveCause::Repetition`] if `mv` is forbidden by repetition
+    /// rule R2 or R3. On any error, `self` (position, repetition history, ply count, and
+    /// piece-exhaustion grace state) is left unchanged.
     pub fn play(&mut self, mv: Move) -> Result<GameStatus, GameError> {
         self.ensure_ongoing()?;
 
@@ -94,8 +128,14 @@ impl Game {
         })
     }
 
-    /// 指定した対局者の投了(第21条第6項)で対局を終了する。
-    /// 手番を問わず受け付け、終局後は[`GameError::GameAlreadyOver`]を返す。
+    // 根拠: chu-shogi.md 第21条第6項。
+    /// Ends the game by resignation of `color`, awarding victory to `color.opposite()`.
+    ///
+    /// Accepted regardless of which side is to move.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GameError::GameAlreadyOver`] if the game has already finished.
     pub fn resign(&mut self, color: Color) -> Result<GameStatus, GameError> {
         self.ensure_ongoing()?;
         Ok(self.finish(GameResult::Win {
@@ -104,8 +144,14 @@ impl Game {
         }))
     }
 
-    /// 双方の合意(第21条第7項)による引き分けで対局を終了する。
-    /// 手番を問わず受け付け、終局後は[`GameError::GameAlreadyOver`]を返す。
+    // 根拠: chu-shogi.md 第21条第7項。
+    /// Ends the game as a draw by mutual agreement.
+    ///
+    /// Accepted regardless of which side is to move.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GameError::GameAlreadyOver`] if the game has already finished.
     pub fn agree_draw(&mut self) -> Result<GameStatus, GameError> {
         self.ensure_ongoing()?;
         Ok(self.finish(GameResult::Draw {
@@ -113,13 +159,13 @@ impl Game {
         }))
     }
 
-    /// 終局していれば対局結果を返す。
+    /// Returns the final [`GameResult`] if the game has finished, or `None` while ongoing.
     #[inline]
     pub const fn result(&self) -> Option<GameResult> {
         self.result
     }
 
-    /// 対局の進行状態を返す。
+    /// Returns the current [`GameStatus`].
     #[inline]
     pub const fn status(&self) -> GameStatus {
         match self.result {
@@ -128,41 +174,49 @@ impl Game {
         }
     }
 
-    /// 現在の局面を返す。
+    /// Returns a reference to the current [`Position`].
     #[inline]
     pub const fn position(&self) -> &Position {
         &self.position
     }
 
-    /// 対局開始から現局面までの、採用中の反復規則のキーを返す。
+    // 根拠: chu-shogi.md 第24条第1項、第31条R2・R3の補充規定。
+    /// Returns the sequence of repetition keys from the initial position through the current
+    /// position.
     ///
-    /// 各局面のキーは[`repetition_key`]で作る。R1では成り権保留状態を含め、
-    /// R2・R3では含めない（chu-shogi.md第24条第1項、第31条R2・R3の補充規定）。
+    /// Each key is computed with [`repetition_key`]. Under repetition rule R1, keys include
+    /// deferred promotion state; under R2 and R3, deferred promotion state is excluded.
     #[inline]
     pub fn repetition_key_history(&self) -> &[u64] {
         &self.repetition_key_history
     }
 
-    /// R1の対局で、直近まで連続した攻撃的着手の数を対局者ごとに返す（chu-shogi.md第31条R1）。
-    /// 添字は[`Color::index`]に従う。R2またはR3の対局では`None`を返す。
+    // 根拠: chu-shogi.md 第31条R1。
+    /// Under repetition rule R1, returns each player's count of consecutive attacking moves
+    /// indexed by [`Color::index`].
+    ///
+    /// Returns `None` when the game uses repetition rule R2 or R3.
     pub fn consecutive_attacking_moves(&self) -> Option<[u32; 2]> {
         self.adjudication.consecutive_attacking_moves()
     }
 
-    /// 現在の局面で、手番側が1手で相手の残存王駒をすべて取れるかを返す。
+    // 根拠: chu-shogi.md 第8条、第20条、第21条第1項・第5項。
+    /// Returns whether the side to move can capture all remaining opponent royal pieces in a
+    /// single move from the current position.
     ///
-    /// 王手放置も合法とするchu-shogi.md第8条に従い、王駒が1枚なら疑似利きで判定する。
-    /// 王駒が2枚なら、1手で両方を取れる場合に限る（第20条、第21条第1項・第5項）。
-    /// 捕獲手は既出局面を再現しないため、反復の履歴による除外は要らない。
-    /// 審判層の補題を共有し、終局の裁定や対局結果の変更は行わない。
+    /// When one opponent royal piece remains, checks pseudo-attacks to its square; when two
+    /// remain, requires a single legal move capturing both. Capturing moves cannot recreate a
+    /// prior position, so repetition filtering is unnecessary. Does not perform adjudication or
+    /// modify game state.
     pub fn can_capture_last_royal(&self) -> bool {
         can_capture_last_royal(&self.position, &self.generator)
     }
 
-    /// 現在の対局状態で合法な着手をすべて返す。
+    // 根拠: chu-shogi.md 第31条。
+    /// Returns all legal moves in the current game state.
     ///
-    /// R2またはR3で禁止される反復着手は除外する(第31条)。終局後は空の
-    /// ベクタを返す。
+    /// Moves forbidden by repetition rule R2 or R3 are excluded. Returns an empty vector if the
+    /// game has already finished.
     pub fn legal_moves(&self) -> Vec<Move> {
         if self.result.is_some() {
             return Vec::new();
@@ -185,25 +239,26 @@ impl Game {
         moves
     }
 
-    /// 対局で採用している規則を返す。
+    /// Returns the [`Rules`] configured for this game.
     #[inline]
     pub const fn rules(&self) -> Rules {
         self.rules
     }
 
-    /// 対局開始からの手数を返す。
+    /// Returns the number of plies played since the start of this game.
     #[inline]
     pub const fn ply_count(&self) -> u32 {
         self.adjudication.ply()
     }
 
-    /// [`parse_sfen`](crate::parse_sfen)などで得た任意局面から対局を構築する。
+    /// Creates a game starting from an arbitrary [`Position`], such as one parsed by
+    /// [`parse_sfen`](crate::parse_sfen).
     ///
-    /// 王駒の存在や駒種ごとの枚数上限など、規則上の局面合法性は検証しない。
-    /// 渡された局面を手数0の第1回の出現として記録し、それより前の履歴は推定しない。
-    /// 履歴を注入するAPIはなく、プロトコルから受け取った着手列も基点局面から
-    /// [`Self::play`]で再生して履歴を作る。
-    /// 王駒がない局面や駒枯れ条件を満たす局面でも、構築時には裁定しない。
+    /// Does not validate rule-level position legality (such as royal piece presence or piece
+    /// count limits) and does not adjudicate the starting position even if no royal pieces remain
+    /// or an exhaustion condition holds. Records `position` as the first occurrence at ply 0
+    /// without inferring prior history. To reconstruct history from a move list, replay moves
+    /// from the base position via [`Self::play`].
     pub fn from_position(rules: Rules, position: Position) -> Self {
         let adjudication = AdjudicationState::new(rules.repetition, &position);
         let key = repetition_key(rules.repetition, &position);

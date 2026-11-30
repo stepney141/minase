@@ -5,36 +5,39 @@ use std::collections::{HashMap, HashSet};
 use super::{Game, GameResult, GameStatus, WinReason};
 use crate::{Move, MoveGenerator, MoveRules, Position, RepetitionRule};
 
-/// 根の合法手を反復規則R1の裁定で分類した結果（chu-shogi.md第31条R1）。
+// 根拠: chu-shogi.md 第31条R1。
+/// Classification of root legal moves by immediate repetition-rule R1 adjudication outcomes.
 pub struct RepetitionRootMoves {
     winning: Vec<Move>,
     losing: Vec<Move>,
 }
 
 impl RepetitionRootMoves {
-    /// 反復勝ちの手：その着手の完了時にR1の裁定で自分の勝ちとなる手。
+    /// Returns moves that immediately win for the side to move under repetition rule R1 upon
+    /// completion.
     pub fn winning(&self) -> &[Move] {
         &self.winning
     }
 
-    /// 反復負けに直結する手：その着手の完了時にR1の裁定で自分の負けとなる手、
-    /// またはその着手の後に相手がR1の裁定で自分を負けにできる応手を持つ手。
+    /// Returns moves that immediately lose under repetition rule R1, or allow the opponent a
+    /// reply that immediately wins under R1.
     pub fn losing(&self) -> &[Move] {
         &self.losing
     }
 }
 
 impl Game {
-    /// 根の合法手を、反復勝ちの手と反復負けに直結する手に分類する。
+    // 根拠: chu-shogi.md 第31条R1。
+    // 履歴中に3回以上現れた探索局面キーを使って候補を絞り、該当キーがなければ写しへの着手の適用も省く。
+    // 応手が候補になる場合は、その直前の根の着手も写しへ適用する。
+    /// Classifies root legal moves into immediate repetition-winning and repetition-losing moves
+    /// under repetition rule R1.
     ///
-    /// chu-shogi.md第31条R1の対局が継続中の場合だけ、根から2手以内の裁定を調べる。
-    /// R1以外の規則と終局済みの対局では、両方の一覧を空にする。
-    /// 判定は写しに対する[`Self::play`]の結果だけに基づき、元の対局を変更しない。
-    /// 各一覧は[`Self::legal_moves`]の順序を保ち、重複を含まない。
-    ///
-    /// 履歴中に3回以上現れた探索局面キーを使って候補を絞る。
-    /// 応手が候補になる場合は、その直前の根の着手も写しへ適用する。
-    /// 該当するキーがなければ、写しへの着手の適用も省く。
+    /// Evaluates R1 adjudications within two plies only while the game is ongoing under
+    /// [`RepetitionRule::R1`]. Under other repetition rules or after the game has finished, both
+    /// returned slices are empty. Outcomes are evaluated by replaying candidate moves on clones
+    /// via [`Self::play`] without modifying `self`. Both slices preserve [`Self::legal_moves`]
+    /// order and contain no duplicates.
     pub fn repetition_root_moves(&self) -> RepetitionRootMoves {
         let mut result = RepetitionRootMoves {
             winning: Vec::new(),
