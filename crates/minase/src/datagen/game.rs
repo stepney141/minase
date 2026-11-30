@@ -123,9 +123,11 @@ mod tests {
             records: vec![CompletedRecord { score, search_key }],
             stats: Statistics {
                 searched_positions: u64::from(game_number),
+                searched_positions_full: u64::from(game_number),
                 recordable_positions: 1,
                 recorded_positions: 1,
                 searched_nodes: u64::from(game_number) * 100,
+                searched_nodes_full: u64::from(game_number) * 100,
                 ..Statistics::default()
             },
         }

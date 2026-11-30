@@ -47,6 +47,7 @@ fn conditions(
         nz_u32(games),
         nz_u32(chunk_games),
         nz_u32(100),
+        None,
         0,
         nz_u16(max_ply),
         nz_usize(hash_mb),
@@ -101,6 +102,7 @@ fn direct_reference(
     let settings = PlaySettings {
         base_seed: conditions.config.seed,
         nodes: conditions.config.nodes.get(),
+        sparse_search: None,
         random_moves: conditions.config.random_moves,
         policy: conditions.config.policy,
         max_ply: conditions.config.max_ply.get(),
@@ -215,7 +217,13 @@ fn reassembled_teacher_matches_direct_writer_bytes() {
         conditions.config.openings_sha256.as_deref()
     );
     assert_eq!(saved["dirty"], false);
-    for absent in ["concurrency", "output_dir", "openings"] {
+    for absent in [
+        "concurrency",
+        "output_dir",
+        "openings",
+        "record_one_in",
+        "cheap_nodes",
+    ] {
         assert!(saved.get(absent).is_none());
     }
     assert_eq!(
@@ -245,6 +253,7 @@ fn reassembly_statistics_match_hand_counted_records() {
         Statistics {
             black_wins: 3,
             searched_positions: 3,
+            searched_positions_full: 3,
             recordable_positions: 3,
             recorded_positions: 1,
             excluded_tactical: 1,
@@ -252,6 +261,7 @@ fn reassembly_statistics_match_hand_counted_records() {
             total_plies: 3,
             searched_plies: 3,
             searched_nodes: 300,
+            searched_nodes_full: 300,
             ..Statistics::default()
         },
     );
@@ -265,11 +275,13 @@ fn reassembly_statistics_match_hand_counted_records() {
             discarded_games: 1,
             white_wins: 1,
             searched_positions: 1,
+            searched_positions_full: 1,
             recordable_positions: 1,
             recorded_positions: 1,
             total_plies: 1,
             searched_plies: 1,
             searched_nodes: 100,
+            searched_nodes_full: 100,
             ..Statistics::default()
         },
     );
@@ -438,6 +450,92 @@ fn copied_committed_chunks_resume_in_a_new_directory() {
             assert_eq!(
                 fs::read(original.join(&name)).unwrap(),
                 fs::read(copied.join(name)).unwrap()
+            );
+        }
+    }
+}
+
+/// 確定した塊を残して再開しても、本と探索の統計は並列度によらず一致する。
+#[test]
+fn sparse_teacher_and_search_statistics_survive_resume_and_parallelism() {
+    let temporary = TemporaryDirectory::new();
+    let nnue = fixed_network();
+    let conditions = GenerationConditions::new(
+        Rules::LISHOGI,
+        COMMIT.to_owned(),
+        Sha256::digest(nnue.encode()).into(),
+        7,
+        nz_u32(3),
+        nz_u32(1),
+        nz_u32(32),
+        Some(SparseSearch {
+            record_one_in: NonZeroU64::new(4).unwrap(),
+            cheap_nodes: nz_u32(8),
+        }),
+        0,
+        nz_u16(650),
+        nz_usize(1),
+        None,
+        false,
+    )
+    .unwrap();
+    let original = temporary.0.join("original");
+    let parallel = temporary.0.join("parallel");
+    let interrupted = temporary.0.join("interrupted");
+    let first = run(&original, &conditions, &nnue, None, 1);
+    let second = run(&parallel, &conditions, &nnue, None, 2);
+    fs::create_dir(&interrupted).unwrap();
+    for name in [
+        "config.json".to_owned(),
+        chunk_mnsd_name(0),
+        chunk_summary_name(0),
+    ] {
+        fs::copy(original.join(&name), interrupted.join(name)).unwrap();
+    }
+
+    for (k, cheap_nodes, mismatches) in [
+        (Some(5), Some(8), &["record_one_in"][..]),
+        (Some(4), Some(9), &["cheap_nodes"][..]),
+        (None, None, &["record_one_in", "cheap_nodes"][..]),
+    ] {
+        let mut changed = conditions.clone();
+        changed.config.record_one_in = k.and_then(NonZeroU64::new);
+        changed.config.cheap_nodes = cheap_nodes.and_then(NonZeroU32::new);
+        let error = output_error(generate_to_directory(
+            &interrupted,
+            &changed,
+            &nnue,
+            None,
+            nz_usize(2),
+        ));
+        assert!(matches!(
+            error.get_ref().unwrap().downcast_ref::<OutputError>().unwrap(),
+            OutputError::ConfigMismatch(fields) if fields == mismatches
+        ));
+    }
+
+    let resumed = run(&interrupted, &conditions, &nnue, None, 2);
+    assert_eq!(resumed.chunks_reused, 1);
+    assert_eq!(resumed.generated_games, 2);
+    let teacher = fs::read(original.join("teacher.mnsd")).unwrap();
+    assert!(
+        Reader::new(teacher.as_slice())
+            .unwrap()
+            .header()
+            .game_count()
+            > 0
+    );
+    assert!(first.statistics.searched_nodes_full > 0);
+    assert!(first.statistics.searched_nodes_cheap > 0);
+    assert!(first.statistics.searched_nodes_opening > 0);
+    for (path, report) in [(parallel, second), (interrupted, resumed)] {
+        assert_eq!(fs::read(path.join("teacher.mnsd")).unwrap(), teacher);
+        assert_report_data_eq(&report, &first);
+        for chunk in 0..3 {
+            let name = chunk_summary_name(chunk);
+            assert_eq!(
+                fs::read(original.join(&name)).unwrap(),
+                fs::read(path.join(name)).unwrap()
             );
         }
     }
@@ -1029,6 +1127,7 @@ fn resume_compares_entire_external_network_files() {
             nz_u32(2),
             nz_u32(1),
             nz_u32(100),
+            None,
             0,
             nz_u16(64),
             nz_usize(1),

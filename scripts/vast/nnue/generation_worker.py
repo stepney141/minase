@@ -4,6 +4,7 @@
 使い方: python3 /workspace/job/generation_worker.py {run,cpu-info,stop} または train <世代>
 generation_chain.pyが本ファイルとworker.jsonを/workspace/job/へ配置する。
 job.jsonのnetworkとnetwork_sha256は必須であり、networkを生成器の--eval-fileへ渡す。
+job.jsonにrecord_one_inとcheap_nodesがあれば、値を検査して両方を生成器へ渡す。
 ネットはコードのバンドルとは別にnetworks/へ転送され、チェックサムは回収時に照合される。
 job.jsonを作業の入力とし、teacher/に本、logs/に公開ログ、work/に再開用の出力と追記ログを置く。
 本ごとのwork/の内容は公開まで残し、同じ出力先と生成条件で中断後の処理を続ける。
@@ -185,13 +186,24 @@ def generate_book(root: Path, job: dict[str, Any], number: int, prepared: str | 
             for key in ('chunk_games', 'network', 'network_sha256'):
                 if key not in job:
                     raise ValueError(f'生成のジョブに{key}がありません')
+            sparse_fields = ('record_one_in', 'cheap_nodes')
+            sparse = [key for key in sparse_fields if key in job]
+            if sparse:
+                if len(sparse) != 2:
+                    raise ValueError('record_one_inとcheap_nodesは両方指定するか両方省略してください')
+                k, n = (job[key] for key in sparse)
+                if type(k) is not int or not 2 <= k < 2**64:
+                    raise ValueError('record_one_inは2以上2^64未満の整数にしてください')
+                nodes = job['nodes']
+                if type(n) is not int or type(nodes) is not int or not 1 <= n < min(nodes, 2**32):
+                    raise ValueError('cheap_nodesは1以上、nodesと2^32のいずれよりも小さい整数にしてください')
             repository = root / 'minase'
             if prepared != job['commit']:
                 repository = prepare_commit(root, job, log)
             command = [str(repository / 'target/release/minase'), 'data', 'selfplay', 'generate',
                        '--eval-file', job['network'], '--output-dir', str(directory),
                        '--seed', str(job['generation_seed'] + job['book_step'] * number)]
-            for key in ('games', 'nodes', 'random_moves', 'concurrency', 'max_ply', 'hash_mb', 'chunk_games'):
+            for key in ('games', 'nodes', 'random_moves', 'concurrency', 'max_ply', 'hash_mb', 'chunk_games', *sparse):
                 command.extend(['--' + key.replace('_', '-'), str(job[key])])
             subprocess.run(command, cwd=repository, check=True, stdout=log, stderr=subprocess.STDOUT)
         if not output.is_file():

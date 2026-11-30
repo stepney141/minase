@@ -254,6 +254,7 @@ mod tests {
                 base_seed: 42,
                 // 固定重みで終局まで進め、保存記録の内容を検証する。
                 nodes: 400,
+                sparse_search: None,
                 random_moves: 0,
                 max_ply: 4000,
                 policy: super::super::play::GenerationPolicy::default(),

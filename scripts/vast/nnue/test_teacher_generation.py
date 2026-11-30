@@ -364,6 +364,37 @@ class TeacherTests(unittest.TestCase):
         self.assertIn(f'{checksum}.bin.tmp', uploads[0][0][-1])
         self.assertAlmostEqual(uploads[0][1], len(data) / 1_000_000 + 120)
 
+    def test_sparse_generation_arguments_are_validated_before_renting(self) -> None:
+        valid = {'record-one-in': '4', 'cheap-nodes': '4000'}
+        cases = [{'record-one-in': '4'}, {'cheap-nodes': '4000'},
+                 valid | {'record-one-in': '1'}, valid | {'record-one-in': str(2**64)},
+                 valid | {'cheap-nodes': '0'}, valid | {'cheap-nodes': self.options['nodes']}]
+        for options in cases:
+            with self.subTest(options=options), self.assertRaises(SystemExit) as raised:
+                teacher.main(argv(self.options | options))
+            self.assertEqual(raised.exception.code, 2)
+        self.assertFalse(self.commands.creations)
+        self.assertFalse((self.root / 'run').exists())
+
+    def test_sparse_options_are_saved_checked_on_restart_and_sent_in_the_job(self) -> None:
+        self.options.update({'record-one-in': '4', 'cheap-nodes': '4000'})
+        self.commands.bad_log = {'record_one_in': 4, 'cheap_nodes': 4000}
+        self.assertEqual(self.execute(), 0, self.errors.getvalue())
+        saved = json.loads((self.root / 'run/run.json').read_text())
+        for field, expected in (('record_one_in', 4), ('cheap_nodes', 4000)):
+            self.assertEqual(saved[field], expected)
+            self.assertEqual(self.commands.jobs[0][field], expected)
+        for flag, different in (('record-one-in', '5'), ('cheap-nodes', '4001')):
+            with self.subTest(flag=flag):
+                original = self.options[flag]
+                self.options[flag] = different
+                try:
+                    self.assertEqual(self.execute(), 1)
+                    self.assertIn(flag.replace('-', '_'), self.errors.getvalue())
+                finally:
+                    self.options[flag] = original
+        self.assertEqual(len(self.commands.creations), 1)
+
     def test_normal_exit_collects_again_deletes_and_chain_reads_accepted_books(self) -> None:
         """事例3・10・11: 範囲外を飛ばし、受理した本を連続生成の入力にする。"""
         self.assertEqual(self.execute(), 0, self.errors.getvalue())

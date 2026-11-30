@@ -6,6 +6,8 @@
 --offerは生成機または学習機を新しく借りるときだけ指定する。
 --books-per-generationで1世代の本数を定め、番号0から指定本数の直前までを生成する。
 --replay-buffer-generations 1はその世代の本だけ、2は直前の世代の本も先に並べて学習に使う。
+--record-one-inと--cheap-nodesは両方指定するか両方省略し、指定した値だけを生成機へ送る。
+教師を新しく受け入れるときも、配置済みの教師を使うときも、この2つの条件を生成ログと照合する。
 第1世代の学習と各世代の診断には、その世代の本だけを使う。
 --structure layerstack|simpleで学習の構造を選び、学習したネットを保管する。
 第1世代の教師から較正した勝率尺度K_tを世代の記録へ保存し、全世代の学習へ渡す。
@@ -151,16 +153,6 @@ def read_header(path: Path) -> dict[str, Any]:
             'seed': seed, 'game_count': games, 'entry_count': entries}
 
 
-def output_fields(output: str) -> dict[str, str]:
-    """inspectと生成ログを読み、同名の欄は最後に書かれた値を返す。"""
-    fields = {}
-    for line in output.splitlines():
-        key, separator, value = line.partition(':')
-        if separator and value.strip():
-            fields[key.strip()] = value.strip()
-    return fields
-
-
 def deadline_hours(counts: list[int], args: argparse.Namespace) -> float:
     """残りの本の生成時間に、生成機の停止前に必要な各世代の学習待ちを加える。"""
     generations = len(counts)
@@ -286,9 +278,12 @@ class Chain:
                 raise ChainStop(f'第{generation}世代の本{number}: {key}が一致しません')
 
     def recorded_positions(self, generation: int, number: int) -> int:
-        """学習に使える局面の数を、検査済みの本の生成ログから読む。"""
-        log = (self.root / f'gen-{generation}/logs/book-{number}.log').read_text()
-        return int(output_fields(log)['recorded_positions'])
+        """学習に使える局面の数を、間引き条件を照合した生成ログから読む。"""
+        path = self.root / f'gen-{generation}/logs/book-{number}.log'
+        try:
+            return int(common.read_teacher_summary(path, vars(self.args))['recorded_positions'])
+        except common.VastError as error:
+            raise ChainStop(str(error)) from error
 
     def books(self, generation: int, commit: str, checksum: str) -> dict[int, int]:
         result = {}
@@ -455,6 +450,7 @@ class Chain:
                'skip_books': sorted(books), 'concurrency': self.concurrency}
         for key in ('games', 'nodes', 'random_moves', 'max_ply', 'hash_mb', 'chunk_games'):
             job[key] = getattr(self.args, key)
+        job.update(common.sparse_search_settings(vars(self.args)))
         with tempfile.TemporaryDirectory() as temporary:
             path = Path(temporary) / 'job.json'
             path.write_text(json.dumps(job) + '\n')
@@ -766,10 +762,11 @@ class Chain:
                         trainer_bundle = self.send_bundle(self.args.trainer_ref, self.args.trainer_commit)
                         self.ssh(f'mkdir -p {directory}', 60)
                         try:
+                            deadline = int((self.root / 'deadline').read_text())
                             for source in dict.fromkeys(path.parent for path in training_books):
                                 destination = Path(REMOTE) / 'teacher' / source.parent.name
                                 self.ssh(f'mkdir -p {destination}', 60)
-                                common.rsync_push(*self.address, source, str(destination))
+                                common.rsync_push(*self.address, source, str(destination), deadline=deadline)
                         except (OSError, subprocess.SubprocessError) as error:
                             raise TransportFailure('生成機への教師の転送に失敗しました') from error
                         commands = self.training_commands(
@@ -1035,6 +1032,7 @@ def arguments(argv: list[str]) -> argparse.Namespace:
                  'train-threads', 'removal-sample', 'bench-depth',
                  'disk', 'min-cpu-cores'):
         run.add_argument('--' + name, required=True, type=positive_int, help='正の整数')
+    common.add_sparse_search_arguments(run)
     run.add_argument('--superbatches', required=True, type=positive_int, help='学習するsuperbatch数の上限。1以上の整数')
     run.add_argument('--batches-per-superbatch', type=positive_int, help='1 superbatchの更新回数')
     run.add_argument('--train-subsample', type=train_subsample, help='訓練に使う対局または局面の抽出条件')
@@ -1058,6 +1056,10 @@ def arguments(argv: list[str]) -> argparse.Namespace:
                      help='generatorは借りた機械、localは作業機で学習と診断を行う。'
                           '教師がそろっていればgeneratorと--offerで学習機だけを借りられる')
     args = parser.parse_args(argv)
+    try:
+        common.sparse_search_settings(vars(args))
+    except common.VastError as error:
+        parser.error(str(error))
     for name, commit in (('commit', args.commit), ('trainer-commit', args.trainer_commit)):
         if re.fullmatch(r'[0-9a-fA-F]{40}', commit) is None:
             parser.error(f'{name}は40桁の16進数にしてください')

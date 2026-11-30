@@ -3,7 +3,7 @@
 use super::{INJECTION_WINDOW, opening::Opening};
 use minase::datagen::game::{CompletedGame, CompletedRecord};
 use minase::datagen::opening::generate_opening_candidate;
-use minase::datagen::statistics::Statistics;
+use minase::datagen::statistics::{SearchKind, Statistics};
 use minase::datagen::{
     MATE_BAND_START, best_move_is_tactical, current_position_is_repeated, data_error, invalid_data,
 };
@@ -16,8 +16,8 @@ use minase::training::records::{Entry, Exclusion, GameRecord, Origin, Outcome, P
 use minase_core::rng::{XorShift64, derive_seed};
 use minase_core::{Color, Game, Move, MoveGenerator, Position, Rules};
 use std::{
-    io,
-    num::{NonZeroU64, NonZeroUsize},
+    fmt, io,
+    num::{NonZeroU32, NonZeroU64, NonZeroUsize},
 };
 
 /// 1局の生成に共通する探索と注入の設定。
@@ -25,14 +25,37 @@ use std::{
 pub(super) struct PlaySettings {
     /// 対局シードの派生元。
     pub(super) base_seed: u64,
-    /// 1探索のノード上限。
+    /// 本探索と開始局面の選別のノード上限。間引かない場合は全探索の上限。
     pub(super) nodes: u32,
+    /// 値を記録する手を抽選し、それ以外の手のノード上限を下げる設定。
+    pub(super) sparse_search: Option<SparseSearch>,
     /// 1局に注入するランダム着手の上限回数。
     pub(super) random_moves: u8,
     /// 1局の手数上限。
     pub(super) max_ply: u16,
     /// 開始局面の選別と評価値による裁定の条件。
     pub(super) policy: GenerationPolicy,
+}
+
+/// 1手ごとに1/kの割合で教師値を記録し、それ以外の手は安い探索で指す条件。
+#[derive(Clone, Copy)]
+pub(super) struct SparseSearch {
+    /// `--record-one-in`で指定する分母k。2以上。
+    pub(super) record_one_in: NonZeroU64,
+    /// `--cheap-nodes`で指定する1以上、`--nodes`未満のノード上限。
+    pub(super) cheap_nodes: NonZeroU32,
+}
+
+impl SparseSearch {
+    /// 他の乱数列から独立し、局の開始から指した手数だけで決まる抽選を返す。
+    fn lottery(self, game_seed: NonZeroU64) -> impl Fn(u32) -> bool {
+        let seed = derive_seed(game_seed.get(), 2);
+        move |ply| {
+            derive_seed(seed.get(), u64::from(ply))
+                .get()
+                .is_multiple_of(self.record_one_in.get())
+        }
+    }
 }
 
 /// 開始局面を採用する探索値の絶対値の上限（cp）。
@@ -101,13 +124,18 @@ impl EvaluationAdjudication {
 
 /// 実際に行った探索だけを、候補の採否と記録の有無によらず集計する。
 fn search_position(
-    nnue: &Network,
+    search: &mut impl FnMut(
+        &SearchSnapshot,
+        &SearchLimits,
+        &mut TranspositionTable,
+        &mut HistoryTables,
+    ) -> Result<SearchResult, SearchError>,
     game: &Game,
-    nodes: u32,
+    (kind, nodes): (SearchKind, u32),
     table: &mut TranspositionTable,
     histories: &mut HistoryTables,
     stats: &mut Statistics,
-    context: &str,
+    context: impl fmt::Display,
 ) -> io::Result<SearchResult> {
     let snapshot = SearchSnapshot::from_game(game).map_err(|error| match error {
         SearchError::NoLegalMoves => {
@@ -117,13 +145,10 @@ fn search_position(
     })?;
     let limits = SearchLimits::new(None, Some(u64::from(nodes)), None, None)
         .map_err(|error| invalid_data(format!("{context} invalid search limits: {error}")))?;
-    let result =
-        search(nnue, &snapshot, &limits, DEFAULT_THREADS, table, histories).map_err(data_error)?;
-    stats.searched_positions += 1;
-    stats.searched_nodes = stats
-        .searched_nodes
-        .checked_add(result.nodes)
-        .ok_or_else(|| invalid_data(format!("{context} searched node count overflow")))?;
+    let result = search(&snapshot, &limits, table, histories).map_err(data_error)?;
+    stats
+        .record_search(kind, result.nodes)
+        .ok_or_else(|| invalid_data(format!("{context} search statistics overflow")))?;
     Ok(result)
 }
 
@@ -171,7 +196,7 @@ pub(super) fn play_game(
 ///
 /// 開始局面の選別は`opening`が`None`の生成にだけ適用し、`--openings`から渡された実戦の局面には適用しない。
 /// 初期局面から8〜16手の手数を一様に選び、各手を合法手から一様に選んで候補を作る。
-/// 候補ごとに探索前に置換表と履歴の表を初期化し、教師の各手と同じ`settings.nodes`のノード上限で探索する。
+/// 候補ごとに探索前に置換表と履歴の表を初期化し、本探索と同じ`settings.nodes`のノード上限で選別の探索を行う。
 /// `settings.policy`の既定値では探索値の絶対値が1,700 cp以下なら採用し、1,700 cpを超えたら捨てる。
 /// ランダムな手の途中で終局した候補は探索せずに作り直し、手数上限に達した未終局の候補は探索せずに対局を破棄する。
 ///
@@ -180,6 +205,7 @@ pub(super) fn play_game(
 /// 候補を捨てても対局番号は進めず、探索値の閾値を超えた候補だけを`rejected_openings`に数える。
 /// これは手数上限で破棄した対局数`discarded_games`とは別に集計する。
 /// 採用した候補の探索結果は最初の手に再利用し、探索回数は1回と数える。
+/// 選別の探索は記録の有無によらず、開始局面の選別の区分にだけ数える。
 /// 最初の手がランダム着手の注入なら、その探索結果を使わずに捨てる。
 /// `searched_positions`と`searched_nodes`には、候補の採否や教師の記録の有無によらず、実際に行った探索を加算する。
 ///
@@ -190,7 +216,7 @@ pub(super) fn play_game(
 /// 絶対値が4,250 cp未満か、[`MATE_BAND_START`]以上の詰みの帯にある値では回数を0に戻す。
 /// 詰みの帯には反復による勝敗の値も含まれ、cpとして比較できないため裁定には数えない。
 /// 注入の手番は探索せず、連続回数を0に戻す。
-/// 連続回数は価値の記録開始前も数え、教師からの除外とは独立に判定する。
+/// 連続回数は、安い探索や価値の記録開始前の探索も数え、教師からの除外とは独立に判定する。
 ///
 /// 同じ側の優勢が既定の5回に達したら、その手を指さずに優勢側の勝ちとする。
 /// 最後の項目は着手、探索値、方策の教師、除外理由を持たず、教師データの形式MNSDの版3で終局理由13を記録する。
@@ -198,6 +224,9 @@ pub(super) fn play_game(
 /// 最後の探索も探索回数とノード数に数えるが、着手数や価値の記録対象局面数には含めない。
 ///
 /// 価値の記録は序盤ランダム化の後から始め、注入を予定した場合は最後の予定注入の次の手から始める。
+/// 間引く場合は、対局シードの系列番号2から導いた抽選シードと着手前の`game.ply_count()`で抽選し、
+/// 記録境界以後で当たった手だけを記録する。最初の手で選別結果を再利用するときも、同じ抽選で記録を決める。
+/// それ以外の探索には安いノード上限を使い、指した手だけを残す。探索の間で置換表と履歴の表は初期化しない。
 /// 記録対象の局面は、探索値の絶対値が[`MATE_BAND_START`]以上、王手、合法な最善手が捕獲または成り、現局面の再出現の順に除外し、最初に該当した理由だけを数える。
 /// 除外する局面も着手と探索値を保存し、探索値は手番側から見た値のまま記録する。
 /// 実戦の開始局面では呼び手が注入回数0を指定し、乱数手を入れず次の局面から価値を記録する。
@@ -212,7 +241,35 @@ pub(super) fn play_game_from_opening(
     table: &mut TranspositionTable,
     opening: Option<&Opening>,
 ) -> io::Result<CompletedGame> {
+    play_game_with_search(
+        rules,
+        game_number,
+        settings,
+        table,
+        opening,
+        |snapshot, limits, table, histories| {
+            search(nnue, snapshot, limits, DEFAULT_THREADS, table, histories)
+        },
+    )
+}
+
+fn play_game_with_search(
+    rules: Rules,
+    game_number: u32,
+    settings: PlaySettings,
+    table: &mut TranspositionTable,
+    opening: Option<&Opening>,
+    mut search: impl FnMut(
+        &SearchSnapshot,
+        &SearchLimits,
+        &mut TranspositionTable,
+        &mut HistoryTables,
+    ) -> Result<SearchResult, SearchError>,
+) -> io::Result<CompletedGame> {
     let game_seed = derive_seed(settings.base_seed, u64::from(game_number));
+    let lottery = settings
+        .sparse_search
+        .map(|sparse| sparse.lottery(game_seed));
     table.clear();
     let mut histories = HistoryTables::new(DEFAULT_THREADS);
     let mut stats = Statistics::default();
@@ -235,13 +292,13 @@ pub(super) fn play_game_from_opening(
                 table.clear();
                 histories.clear();
                 let result = search_position(
-                    nnue,
+                    &mut search,
                     &candidate,
-                    settings.nodes,
+                    (SearchKind::Opening, settings.nodes),
                     table,
                     &mut histories,
                     &mut stats,
-                    &format!("game {game_number} opening candidate"),
+                    format_args!("game {game_number} opening candidate"),
                 )?;
                 if settings.policy.accepts_opening(result.score) {
                     first_search = Some(result);
@@ -316,17 +373,28 @@ pub(super) fn play_game_from_opening(
             continue;
         }
 
+        let ply = game.ply_count();
+        let record_value = ply >= injection_plan.record_from
+            && lottery.as_ref().is_none_or(|selected| selected(ply));
         let search_result = match first_search.take() {
             Some(result) => result,
-            None => search_position(
-                nnue,
-                &game,
-                settings.nodes,
-                table,
-                &mut histories,
-                &mut stats,
-                &format!("game {game_number}"),
-            )?,
+            None => {
+                let budget = if let Some(sparse) = settings.sparse_search.filter(|_| !record_value)
+                {
+                    (SearchKind::Cheap, sparse.cheap_nodes.get())
+                } else {
+                    (SearchKind::Full, settings.nodes)
+                };
+                search_position(
+                    &mut search,
+                    &game,
+                    budget,
+                    table,
+                    &mut histories,
+                    &mut stats,
+                    format_args!("game {game_number}"),
+                )?
+            }
         };
         if let Some(winner) = adjudication.update(
             Some(search_result.score),
@@ -337,54 +405,41 @@ pub(super) fn play_game_from_opening(
             break;
         }
 
-        if game.ply_count() < injection_plan.record_from {
-            entries.push(
-                Entry::new(
-                    Some(search_result.best_move),
-                    Value::None,
-                    Exclusion::None,
-                    Policy::PlayedMove,
-                    None,
-                )
-                .map_err(data_error)?,
-            );
-            game.play(search_result.best_move).map_err(|error| {
-                invalid_data(format!("game {game_number} rejected best move: {error}"))
+        let (value, exclusion) = if record_value {
+            stats.recordable_positions += 1;
+            let score = i16::try_from(search_result.score).map_err(data_error)?;
+            let exclusion = exclusion_reason(
+                &game,
+                &generator,
+                search_result.score,
+                search_result.best_move,
+            )
+            .map_err(|error| {
+                invalid_data(format!(
+                    "game {game_number} search returned an illegal best move: {error}"
+                ))
             })?;
-            stats.searched_plies += 1;
-            continue;
-        }
-        stats.recordable_positions += 1;
-
-        let score = i16::try_from(search_result.score).map_err(data_error)?;
-        let exclusion = exclusion_reason(
-            &game,
-            &generator,
-            search_result.score,
-            search_result.best_move,
-        )
-        .map_err(|error| {
-            invalid_data(format!(
-                "game {game_number} search returned an illegal best move: {error}"
-            ))
-        })?;
-        match exclusion {
-            Exclusion::MateBand => stats.excluded_mate_band += 1,
-            Exclusion::Check => stats.excluded_check += 1,
-            Exclusion::Tactical => stats.excluded_tactical += 1,
-            Exclusion::Repetition => stats.excluded_repetition += 1,
-            Exclusion::None => candidates.push(CompletedRecord {
-                score,
-                search_key: *game
-                    .repetition_key_history()
-                    .last()
-                    .expect("every game has an initial search key"),
-            }),
-        }
+            match exclusion {
+                Exclusion::MateBand => stats.excluded_mate_band += 1,
+                Exclusion::Check => stats.excluded_check += 1,
+                Exclusion::Tactical => stats.excluded_tactical += 1,
+                Exclusion::Repetition => stats.excluded_repetition += 1,
+                Exclusion::None => candidates.push(CompletedRecord {
+                    score,
+                    search_key: *game
+                        .repetition_key_history()
+                        .last()
+                        .expect("every game has an initial search key"),
+                }),
+            }
+            (Value::AlphaBeta(score), exclusion)
+        } else {
+            (Value::None, Exclusion::None)
+        };
         entries.push(
             Entry::new(
                 Some(search_result.best_move),
-                Value::AlphaBeta(score),
+                value,
                 exclusion,
                 Policy::PlayedMove,
                 None,
@@ -516,6 +571,7 @@ mod tests {
         PlaySettings {
             base_seed,
             nodes: 100,
+            sparse_search: None,
             random_moves,
             max_ply,
             policy: GenerationPolicy {
@@ -523,6 +579,296 @@ mod tests {
                 adjudication_score: MATE_BAND_START,
                 ..GenerationPolicy::default()
             },
+        }
+    }
+
+    fn sparse_search(k: u64) -> SparseSearch {
+        SparseSearch {
+            record_one_in: NonZeroU64::new(k).unwrap(),
+            cheap_nodes: NonZeroU32::new(7).unwrap(),
+        }
+    }
+
+    #[test]
+    fn lottery_matches_independently_calculated_seed_and_ply_examples() {
+        // SplitMix64の式をPythonの任意精度整数で計算した、指定手数のうち余り0になる手。
+        let plies = [0, 1, 7, 8, 12, 16, 32, 79, 100, 4000];
+        for (game_seed, k, hits) in [
+            (42, 4, &[12][..]),
+            (42, 7, &[1, 100][..]),
+            (1_234_567_890, 4, &[16, 79][..]),
+            (u64::MAX, 4, &[7, 12, 32, 79][..]),
+            (u64::MAX, 7, &[0, 7, 12, 32][..]),
+        ] {
+            let lottery = sparse_search(k).lottery(NonZeroU64::new(game_seed).unwrap());
+            assert_eq!(
+                plies
+                    .into_iter()
+                    .filter(|&ply| lottery(ply))
+                    .collect::<Vec<_>>(),
+                hits
+            );
+        }
+    }
+
+    #[test]
+    fn lottery_is_unbiased_by_side_and_ply_band_after_recording_starts() {
+        let bands = [8..32, 32..96, 96..256, 256..512];
+        let mut counts = [[(0u32, 0u32); 2]; 4];
+        for number in 1..=1024u32 {
+            let game_seed = derive_seed(12_100_000_000, u64::from(number));
+            let opening_ply = 8 + number % 9;
+            let maximum = if number % 2 == 0 { 0 } else { 4 };
+            let (plan, _) = plan_injections(game_seed, opening_ply, maximum);
+            let lottery = sparse_search(4).lottery(game_seed);
+            for (index, band) in bands.iter().enumerate() {
+                // 最後の注入までは対象外。注入なしなら採用した開始局面の最初の手も含む。
+                for ply in band.start.max(plan.record_from)..band.end {
+                    let (eligible, selected) = &mut counts[index][(ply % 2) as usize];
+                    *eligible += 1;
+                    *selected += u32::from(lottery(ply));
+                }
+            }
+        }
+        for (band, sides) in bands.iter().zip(counts) {
+            for (side, (eligible, selected)) in Color::ALL.into_iter().zip(sides) {
+                assert!(eligible > 0);
+                let sample_size = f64::from(eligible);
+                let rate = f64::from(selected) / sample_size;
+                let sigma = (0.25 * 0.75 / sample_size).sqrt();
+                assert!(
+                    (rate - 0.25).abs() <= 4.0 * sigma,
+                    "{side:?} {band:?}: {rate}"
+                );
+            }
+        }
+    }
+
+    /// 実際に探索へ渡ったノード上限と着手を記録する。訪問数は上限と別の値を返す。
+    fn trace_searches(
+        number: u32,
+        settings: PlaySettings,
+        opening: Option<&Opening>,
+        mut score_at: impl FnMut(usize, Color) -> i32,
+    ) -> (CompletedGame, Vec<(u32, u64, Move)>) {
+        let mut calls = Vec::new();
+        let completed = play_game_with_search(
+            Rules::LISHOGI,
+            number,
+            settings,
+            &mut test_table(),
+            opening,
+            |snapshot, limits, _, _| {
+                let ply = u32::try_from(snapshot.history_keys().len() - 1).unwrap();
+                let cap = limits.nodes().unwrap();
+                let best_move = snapshot.root_moves()[0];
+                let score = score_at(calls.len(), snapshot.position().side_to_move());
+                calls.push((ply, cap, best_move));
+                Ok(SearchResult {
+                    #[cfg(feature = "search-stats")]
+                    stats: Default::default(),
+                    best_move,
+                    score,
+                    depth: 1,
+                    nodes: cap - 1,
+                })
+            },
+        )
+        .unwrap();
+        (completed, calls)
+    }
+
+    fn black_leads(_: usize, side: Color) -> i32 {
+        if side == Color::Black { 100 } else { -100 }
+    }
+
+    fn sparse_settings(
+        base_seed: u64,
+        random_moves: u8,
+        max_ply: u16,
+        adjudication_plies: u8,
+    ) -> PlaySettings {
+        PlaySettings {
+            sparse_search: Some(sparse_search(4)),
+            policy: GenerationPolicy {
+                adjudication_score: 1,
+                adjudication_plies,
+                ..GenerationPolicy::default()
+            },
+            ..test_settings(base_seed, random_moves, max_ply)
+        }
+    }
+
+    fn assert_budgets(calls: &[(u32, u64, Move)], expected: &[(u32, u64)]) {
+        assert_eq!(
+            calls
+                .iter()
+                .map(|&(ply, cap, _)| (ply, cap))
+                .collect::<Vec<_>>(),
+            expected
+        );
+    }
+
+    fn assert_search_counts(stats: &Statistics, opening: u64, full: u64, cheap: u64) {
+        assert_eq!(stats.searched_positions_opening, opening);
+        assert_eq!(stats.searched_positions_full, full);
+        assert_eq!(stats.searched_positions_cheap, cheap);
+        assert_eq!(stats.searched_nodes_opening, 99 * opening);
+        assert_eq!(stats.searched_nodes_full, 99 * full);
+        assert_eq!(stats.searched_nodes_cheap, 6 * cheap);
+        assert_eq!(stats.searched_positions, opening + full + cheap);
+        assert_eq!(stats.searched_nodes, 99 * (opening + full) + 6 * cheap);
+    }
+
+    #[test]
+    fn opening_selection_is_reused_for_the_first_move_on_a_lottery_hit_or_miss() {
+        // 基本シード7。第1局は15手目が外れ、第3局は11手目が当たる。いずれも以後は外れ、当たり、当たり。
+        for (number, first_ply, first_hit) in [(1, 15, false), (3, 11, true)] {
+            let (completed, calls) =
+                trace_searches(number, sparse_settings(7, 0, 25, 4), None, black_leads);
+            assert_budgets(
+                &calls,
+                &[
+                    (first_ply, 100),
+                    (first_ply + 1, 7),
+                    (first_ply + 2, 100),
+                    (first_ply + 3, 100),
+                ],
+            );
+            assert_search_counts(&completed.stats, 1, 2, 1);
+            assert_eq!(
+                completed.stats.recordable_positions,
+                1 + u64::from(first_hit)
+            );
+            let record = completed.record.unwrap();
+            assert_eq!(
+                record.outcome(),
+                Outcome::EvaluationAdjudication {
+                    winner: Color::Black
+                }
+            );
+            let entries = &record.entries()[first_ply as usize..];
+            assert_eq!(entries.len(), 4);
+            for (index, hit) in [first_hit, false, true].into_iter().enumerate() {
+                let entry = &entries[index];
+                assert_eq!(entry.played_move(), Some(calls[index].2));
+                assert_eq!(entry.policy(), &Policy::PlayedMove);
+                assert_eq!(matches!(entry.value(), Value::AlphaBeta(_)), hit);
+                if !hit {
+                    assert_eq!(entry.exclusion(), Exclusion::None);
+                }
+            }
+            assert_eq!(entries[3].played_move(), None);
+            assert_eq!(entries[3].value(), Value::None);
+        }
+    }
+
+    #[test]
+    fn injection_on_first_move_discards_the_selection_result() {
+        // 基本シード7の第37局は11手の開始局面で1回だけ注入する。
+        let (completed, calls) =
+            trace_searches(37, sparse_settings(7, 1, 25, 3), None, black_leads);
+        assert_budgets(&calls, &[(11, 100), (12, 7), (13, 7), (14, 100)]);
+        assert_search_counts(&completed.stats, 1, 1, 2);
+        assert_eq!(completed.stats.performed_injections, 1);
+        assert_eq!(completed.stats.recordable_positions, 0);
+        let record = completed.record.unwrap();
+        let injected = &record.entries()[11];
+        assert_ne!(injected.played_move(), Some(calls[0].2));
+        assert_eq!(injected.policy(), &Policy::None);
+        assert_eq!(injected.value(), Value::None);
+        assert_eq!(injected.exclusion(), Exclusion::None);
+    }
+
+    #[test]
+    fn later_injection_disables_recording_even_at_earlier_lottery_hits() {
+        // 基本シード7の第292局は15手の開始局面で17手目を注入する。15、16、20、21手目は抽選式なら当たり。
+        let (completed, calls) =
+            trace_searches(292, sparse_settings(7, 1, 25, 4), None, black_leads);
+        assert_budgets(
+            &calls,
+            &[(15, 100), (16, 7), (18, 7), (19, 7), (20, 100), (21, 100)],
+        );
+        assert_search_counts(&completed.stats, 1, 2, 3);
+        assert_eq!(completed.stats.performed_injections, 1);
+        assert_eq!(completed.stats.recordable_positions, 1);
+        let record = completed.record.unwrap();
+        let entries = record.entries();
+        for (ply, call) in [(15, 0), (16, 1)] {
+            assert_eq!(entries[ply].played_move(), Some(calls[call].2));
+            assert_eq!(entries[ply].policy(), &Policy::PlayedMove);
+            assert_eq!(entries[ply].value(), Value::None);
+            assert_eq!(entries[ply].exclusion(), Exclusion::None);
+        }
+        assert_eq!(entries[17].policy(), &Policy::None);
+        assert_eq!(entries[17].value(), Value::None);
+        assert!(matches!(entries[20].value(), Value::AlphaBeta(_)));
+    }
+
+    #[test]
+    fn human_opening_uses_local_plies_and_cheap_scores_also_end_the_game() {
+        let openings = opening_for_position(&Position::initial(), 60);
+        // 基本シード19の第1局は局面から数えて1、2手目が当たり。4手目は外れだが5回目の優勢で裁定する。
+        let (completed, calls) = trace_searches(
+            1,
+            sparse_settings(19, 0, 80, 5),
+            Some(&openings[0]),
+            black_leads,
+        );
+        assert_budgets(&calls, &[(0, 7), (1, 100), (2, 100), (3, 7), (4, 7)]);
+        assert_search_counts(&completed.stats, 0, 2, 3);
+        assert_eq!(completed.stats.recordable_positions, 2);
+        let record = completed.record.unwrap();
+        assert_eq!(
+            record.outcome(),
+            Outcome::EvaluationAdjudication {
+                winner: Color::Black
+            }
+        );
+        assert_eq!(record.entries().len(), 5);
+        for (ply, hit) in [false, true, true, false].into_iter().enumerate() {
+            assert_eq!(
+                matches!(record.entries()[ply].value(), Value::AlphaBeta(_)),
+                hit
+            );
+        }
+        assert_eq!(record.entries()[4].played_move(), None);
+        assert_eq!(record.entries()[4].value(), Value::None);
+    }
+
+    #[test]
+    fn rejected_opening_is_counted_but_has_no_entry() {
+        // 基本シード7の第1局の最初と次の候補は、それぞれランダムな手を15手、8手指す。
+        let (completed, calls) =
+            trace_searches(1, sparse_settings(7, 0, 25, 1), None, |call, side| {
+                if call == 0 {
+                    1701
+                } else {
+                    black_leads(call, side)
+                }
+            });
+        assert_budgets(&calls, &[(15, 100), (8, 100)]);
+        assert_search_counts(&completed.stats, 2, 0, 0);
+        assert_eq!(completed.stats.rejected_openings, 1);
+        assert_eq!(completed.stats.recordable_positions, 0);
+        assert_eq!(completed.record.unwrap().entries().len(), 9);
+    }
+
+    #[test]
+    fn ply_cap_skips_unneeded_selection_but_counts_searches_before_discard() {
+        for (max_ply, expected, counts, recordable) in [
+            (15, &[][..], (0, 0, 0), 0),
+            (18, &[(15, 100), (16, 7), (17, 100)][..], (1, 1, 1), 1),
+        ] {
+            let (completed, calls) =
+                trace_searches(1, sparse_settings(7, 0, max_ply, 5), None, black_leads);
+            assert_budgets(&calls, expected);
+            assert_search_counts(&completed.stats, counts.0, counts.1, counts.2);
+            assert_eq!(completed.stats.recordable_positions, recordable);
+            assert_eq!(completed.stats.recorded_positions, 0);
+            assert_eq!(completed.stats.discarded_games, 1);
+            assert!(completed.record.is_none());
+            assert!(completed.records.is_empty());
         }
     }
 
@@ -539,9 +885,9 @@ mod tests {
             ),
         ] {
             let error = search_position(
-                &crate::selfplay_gen::test_support::fixed_network(),
+                &mut |_, _, _, _| panic!("an invalid position must not be searched"),
                 game,
-                100,
+                (SearchKind::Full, 100),
                 &mut test_table(),
                 &mut HistoryTables::new(DEFAULT_THREADS),
                 &mut Statistics::default(),
