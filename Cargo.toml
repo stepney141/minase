@@ -16,6 +16,9 @@ unexpected_cfgs = { level = "warn", check-cfg = ['cfg(docsrs)'] }
 
 [workspace.lints.clippy]
 all = "warn"
+# docs/guides/testing-minase-rules.md: no test-excluded production code, and every ignored test states why.
+cfg_not_test = "warn"
+ignore_without_reason = "warn"
 
 [profile.dev]
 opt-level = 3

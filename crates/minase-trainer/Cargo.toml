@@ -28,3 +28,6 @@ unsafe_op_in_unsafe_fn = "warn"
 
 [lints.clippy]
 all = "warn"
+# Same as the workspace lints; this crate does not inherit them because of its GPU unsafe code.
+cfg_not_test = "warn"
+ignore_without_reason = "warn"
