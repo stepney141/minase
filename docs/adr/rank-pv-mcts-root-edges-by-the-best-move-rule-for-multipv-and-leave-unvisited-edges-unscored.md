@@ -8,7 +8,7 @@
 
 MultiPV（multiple principal variations）は、根の上位N手の読み筋を同時に出す機能であり、Nの指定は[USIオプション`MultiPV`のADR](declare-multipv-in-the-usi-layer-and-rank-info-lines-only-when-it-is-two-or-more.md)に従う。
 PV-MCTSは、方策と価値を出すネットで木を広げるモンテカルロ木探索であり、木では局面を節点、指し手を節点から子へ向かう辺で表す。
-minaseのPV-MCTSは、探索の終了時にだけ`info`を出し、最善手を`Node::best_edge`の比較規則で選ぶ（[MCTSの対局の探索のADR](search-mcts-games-by-puct-with-virtual-loss-batches.md)）。
+minaseのPV-MCTSは、探索の終了時にだけ`info`を出し、最善手を`Node::best_edge`の比較規則で選ぶ（[MCTSの対局の探索のADR](archive/search-mcts-games-by-puct-with-virtual-loss-batches.md)）。
 比較規則は、まず、確定した勝ちの手、未確定の手、確定した負けの手の順に並べる。
 次に、確定した手どうしは確定した値で、未確定の手どうしは訪問回数で比べる。
 訪問回数が同じなら、訪問済みの手は平均の勝率Qで、未訪問の手は方策の正規化前の値logitで比べ、最後まで同じなら元の辺の順を保つ。

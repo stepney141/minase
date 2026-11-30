@@ -2137,18 +2137,23 @@ fn finished_check_rejects_pending_root_accepted_by_validate() {
 #[should_panic(expected = "MCTS condition 1")]
 fn run_checks_tree_before_successful_return() {
     use crate::search::clock::MonotonicClock;
-    use crate::search::mcts::engine::{SearchConfig, run};
+    use crate::search::mcts::{SearchConfig, SearchProfile, new_cache, run};
     use std::sync::atomic::{AtomicBool, AtomicU64};
     let mut driver = Driver::new(initial(), CAPACITY, DrawValue::SelfPlay).unwrap();
     driver.tree.corrupt_unvisited_edge_for_test();
     run(
         &mut driver,
         &mut UniformEvaluator,
+        &mut new_cache(),
+        None,
         &SearchConfig::default(),
         nodes(1),
+        &mut std::time::Duration::default(),
         &MonotonicClock::new(),
         &AtomicU64::new(0),
         &AtomicBool::new(false),
+        &mut SearchProfile::default(),
+        None,
     )
     .unwrap();
 }

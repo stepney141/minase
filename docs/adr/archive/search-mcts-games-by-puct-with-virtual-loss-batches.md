@@ -2,17 +2,17 @@
 
 ## ステータス
 
-承認済み。決定日は2026年10月27日。
+置き換え済み。[MCTSの対局の探索は、dlshogiの式のPUCTと仮想損失によるバッチ評価で行い、葉を集める段階でNNキャッシュを引き、推論と次の葉の収集を重ねる](../search-mcts-games-by-puct-with-a-collection-side-nn-cache-and-overlapped-inference.md)によって置き換えられた。
 
 ## コンテキスト
 
-MCTS（モンテカルロ木探索）は、αβ探索と同等以上に強くなったかを判定するAlphaZero型探索の「到達の判定」で、作業機の時間制御の対局によりαβ探索と比べられる（[統括計画](../plans/alphazero.md)）。
-対局では1手に数千〜数万回の探索を行えるので、自己対局で使うGumbel AlphaZeroの候補の絞り込み（[自己対局の探索のADR](archive/use-gumbel-alphazero-with-a-unit-q-scale-and-a-decaying-final-move-temperature.md)）の利点は薄れる。
+MCTS（モンテカルロ木探索）は、αβ探索と同等以上に強くなったかを判定するAlphaZero型探索の「到達の判定」で、作業機の時間制御の対局によりαβ探索と比べられる（[統括計画](../../plans/alphazero.md)）。
+対局では1手に数千〜数万回の探索を行えるので、自己対局で使うGumbel AlphaZeroの候補の絞り込み（[自己対局の探索のADR](use-gumbel-alphazero-with-a-unit-q-scale-and-a-decaying-final-move-temperature.md)）の利点は薄れる。
 lc0とdlshogiは、長い対局でPUCTと仮想損失によるバッチ評価の実績を積んでいる。
 仮想損失は、評価待ちにした経路を一時的に負けとして数え、同じ葉へ降下が集まらないようにして、複数の葉をまとめてGPUへ送る手法である。
-作業機のGPU（RTX 3060 Ti）では、10ブロック128チャネルのネットのFP16の推論が、1ストリームでもバッチ256で最大の毎秒評価数の98%に達した（[実現性の実測](../measurements/alphazero-environment/alphazero-feasibility.md)）。
-αβ探索の持ち時間の配分式は、残り手数の見込みと序盤の係数を調整済みの係数表で持つ（[残り手数の見込みのADR](estimate-moves-to-go-from-ply.md)）。
-エンジンの開発者は、[探索方式の共存とMCTSの設計書](../plans/archived/alphazero-mcts.md)でPUCTを採ると決め、着手時に設計書が定めていなかった細部を補った。
+作業機のGPU（RTX 3060 Ti）では、10ブロック128チャネルのネットのFP16の推論が、1ストリームでもバッチ256で最大の毎秒評価数の98%に達した（[実現性の実測](../../measurements/alphazero-environment/alphazero-feasibility.md)）。
+αβ探索の持ち時間の配分式は、残り手数の見込みと序盤の係数を調整済みの係数表で持つ（[残り手数の見込みのADR](../estimate-moves-to-go-from-ply.md)）。
+エンジンの開発者は、[探索方式の共存とMCTSの設計書](../../plans/archived/alphazero-mcts.md)でPUCTを採ると決め、着手時に設計書が定めていなかった細部を補った。
 
 ## 決定
 

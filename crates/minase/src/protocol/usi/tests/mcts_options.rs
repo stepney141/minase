@@ -674,6 +674,16 @@ fn stats_moves(output: &str) -> Vec<&str> {
         .collect()
 }
 
+fn stats_profile(output: &str) -> &str {
+    let mut lines = output
+        .lines()
+        .filter(|line| line.starts_with("info string movestats profile "));
+    let profile = lines.next().expect("expected a profile line");
+    assert!(profile.starts_with("info string movestats profile stop "));
+    assert!(lines.next().is_none(), "{output}");
+    profile
+}
+
 fn stats_bestmove(output: &str) -> &str {
     let best: Vec<_> = output
         .lines()
@@ -707,7 +717,9 @@ fn assert_stats_order(output: &str, game: &Game) {
     let root_index = lines.iter().position(|line| *line == root).unwrap();
     assert_eq!(root_index, final_info + 1);
     assert_eq!(&lines[root_index + 1..root_index + 1 + moves.len()], moves);
-    let stop = root_index + 1 + moves.len();
+    let profile_index = root_index + 1 + moves.len();
+    assert_eq!(lines[profile_index], stats_profile(output));
+    let stop = profile_index + 1;
     assert!(lines[stop].starts_with("info string stop "));
     assert!(lines[stop + 1].starts_with("bestmove "));
     assert_eq!(stop + 2, lines.len());
@@ -788,6 +800,65 @@ fn verbose_movestats_natural_finish_and_default_disabled() {
     let root = stats_root(&output);
     assert_eq!(stats_field(root, "soft-ms"), "-");
     assert_eq!(stats_field(root, "hard-ms"), "-");
+}
+
+#[test]
+fn verbose_movestats_profile_follows_moves_only_when_enabled() {
+    let mut protocol = verbose_protocol();
+    let (result, output) = run(&mut protocol, "go nodes 1\n");
+    result.unwrap();
+    assert_stats_order(&output, &Game::new(Rules::JCSA));
+    let profile = stats_profile(&output);
+    for (field, expected) in [
+        ("stop", "nodes"),
+        ("batches", "1"),
+        ("evaluated", "1"),
+        ("cache-hits", "0"),
+        ("batch-duplicates", "0"),
+        ("backed-up", "0"),
+        ("empty-batches", "0"),
+        ("end-full", "0"),
+        ("end-collision", "0"),
+        ("batch-sizes", "1:1"),
+        ("encode-us", "-"),
+        ("infer-us", "-"),
+        ("dup-batch", "0"),
+        ("dup-search", "0"),
+        ("dup-game", "0"),
+    ] {
+        assert_eq!(stats_field(profile, field), expected, "{profile}");
+    }
+    assert!(
+        stats_field(profile, "wait-us").parse::<u128>().is_ok(),
+        "{profile}"
+    );
+    let (result, output) = run(
+        &mut protocol,
+        "setoption name VerboseMoveStats value false\ngo nodes 1\n",
+    );
+    result.unwrap();
+    assert!(!output.contains("info string movestats profile "));
+    assert_legal_bestmove(&output, &Game::new(Rules::JCSA));
+}
+
+#[test]
+fn verbose_movestats_profile_counts_only_queries_sent_to_inference() {
+    let mut protocol = verbose_protocol();
+    for (input, evaluated, hits) in [
+        ("go nodes 1\n", "1", "0"),
+        ("go nodes 1\n", "0", "1"),
+        ("usinewgame\nposition startpos\ngo nodes 1\n", "0", "1"),
+    ] {
+        let (result, output) = run(&mut protocol, input);
+        result.unwrap();
+        let profile = stats_profile(&output);
+        assert_eq!(stats_field(profile, "evaluated"), evaluated);
+        assert_eq!(stats_field(profile, "cache-hits"), hits);
+        if evaluated == "0" {
+            assert_eq!(stats_field(profile, "wait-us"), "0");
+        }
+        assert_eq!(stats_field(profile, "dup-game"), "0");
+    }
 }
 
 #[test]
@@ -1222,7 +1293,7 @@ fn stats_without_elapsed(output: &str) -> Vec<Vec<String>> {
             let mut words = line.split_whitespace();
             let mut result = Vec::new();
             while let Some(word) = words.next() {
-                if word == "elapsed-ms" {
+                if word == "elapsed-ms" || word.ends_with("-us") {
                     words.next().unwrap();
                 } else {
                     result.push(word.to_owned());

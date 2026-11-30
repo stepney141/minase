@@ -72,7 +72,7 @@ pub enum TreeViolation {
         path: Vec<usize>,
         /// 実際の仮想損失の数。
         actual: u32,
-        /// 子または未完了の選択から求めた期待値。
+        /// 仮想損失を持つ未完了の選択から求めた期待値。
         expected: usize,
     },
     /// 条件6。未完了の選択の経路または選択規則の組み合わせが不正である。
@@ -402,7 +402,7 @@ fn validate_node(
                 child_state,
             });
         }
-        // 経路が表にない辺を通る未完了の選択は0個である。
+        // 経路が表にない辺には仮想損失がない。
         let expected = match losses.get(path) {
             Some(&count) => count,
             None => 0,

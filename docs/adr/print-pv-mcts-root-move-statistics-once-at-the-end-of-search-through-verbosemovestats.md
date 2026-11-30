@@ -6,7 +6,7 @@
 
 ## コンテキスト
 
-PV-MCTSは、`--search mcts`で起動したminaseの探索方式であり、探索の終わりに最善手、評価値、および読み筋だけを出す（[MCTSの対局の探索のADR](search-mcts-games-by-puct-with-virtual-loss-batches.md)）。
+PV-MCTSは、`--search mcts`で起動したminaseの探索方式であり、探索の終わりに最善手、評価値、および読み筋だけを出す（[MCTSの対局の探索のADR](archive/search-mcts-games-by-puct-with-virtual-loss-batches.md)）。
 このため、対局でPV-MCTSが不自然な手を指しても、ほかの候補手を何回読んだか、どの手で探索の平均の勝率Qとネットの1回の評価が食い違っていたかが分からなかった。
 対局サイトlishogiのBotや対局ハーネスでの探索は時間で区切られるので、同じ探索を後から再現することもできない。
 

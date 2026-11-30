@@ -41,7 +41,7 @@ mod error;
 pub mod evaluator;
 pub(crate) mod hash_evaluator;
 pub mod onnx;
-mod output_cache;
+pub(crate) mod output_cache;
 pub mod policy;
 mod policy_map;
 pub mod tensorrt_cache;

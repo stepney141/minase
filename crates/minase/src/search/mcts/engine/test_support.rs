@@ -1,6 +1,6 @@
 //! 推論器と起動設定を用意する試験専用の補助。
 
-use super::{Config, Engine};
+use super::{Config, Engine, PreparedEvaluator};
 use crate::nn::test_util::UniformEvaluator;
 use crate::nn::{Evaluator, Network};
 use crate::search::mcts::test_support::{CAPACITY, SCALE};
@@ -23,7 +23,7 @@ impl Engine {
             )
             .unwrap();
         engine.network = Some(Network::from_bytes(Vec::new()));
-        engine.evaluator = evaluator;
+        engine.evaluator = evaluator.map(|inner| PreparedEvaluator::new(inner, None).unwrap());
         engine
     }
 

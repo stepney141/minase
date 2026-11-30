@@ -155,7 +155,7 @@
 | ブラウザ内で動く対局アプリ（minase-chushogi-wasm） | [plans/archived/browser-wasm-app.md](plans/archived/browser-wasm-app.md) | 完了（採用） | 2026年11月29日 |
 | NNUE学習器のGPU高速化 | [plans/archived/nnue-trainer-gpu-speedup.md](plans/archived/nnue-trainer-gpu-speedup.md) | 完了（一部不採用） | 2026年11月29日 |
 | AlphaZero型探索の学習器と自己対局生成のGPU実行の高速化 | [plans/archived/alphazero-rl-gpu-speedup.md](plans/archived/alphazero-rl-gpu-speedup.md) | 完了（一部不採用） | 2026年11月28日 |
-| 対局用PV-MCTSの葉収集、バッチ推論、およびNNキャッシュの高速化 | [plans/mcts-search-gpu-speedup.md](plans/mcts-search-gpu-speedup.md) | 起案 | |
+| 対局用PV-MCTSの葉収集、バッチ推論、およびNNキャッシュの高速化 | [plans/archived/mcts-search-gpu-speedup.md](plans/archived/mcts-search-gpu-speedup.md) | 完了（一部不採用） | 2026年11月30日 |
 | docs.rs 向け公開ドキュメントの全面改訂 | [plans/archived/docs-rs-documentation.md](plans/archived/docs-rs-documentation.md) | 完了（採用） | 2026年11月30日 |
 
 ## 現在地
@@ -226,7 +226,6 @@ PV-MCTSには、勝率尺度をオプション`NnCpPerLogit`で渡す。
 
 2回目の実行と並行して進められる作業は、PUCTの係数の調整である。
 [対局用MCTSのPUCTの係数と方策の温度のSPSAによる調整](plans/mcts-puct-spsa.md)は起案の段階で利用者の承認を待っており、本番の調整には、2回目の実行のネットのうち利用者が指定するものを使う。
-また2回目の実行がサイクル100へ到達した状況を受け、3回目の強化学習の計算費削減と対局性能改善に向けた事前準備として、[GPU計算ボトルネック調査](audits/gpu-computation-bottlenecks-2026-11-28.md)に基づく[対局用PV-MCTSの葉収集、バッチ推論、およびNNキャッシュの高速化](plans/mcts-search-gpu-speedup.md)を起案した。起案段階であり、レビュー後に利用者の着手の指示を待つ。
 3回目の強化学習で借りる機械の導入は、[学習器と自己対局生成のGPU実行の高速化](plans/archived/alphazero-rl-gpu-speedup.md)で作った、ONNX Runtimeの書庫をNASから送る起動スクリプトを使う。ONNX RuntimeのGitHubのリポジトリが2026年11月17日から全体で404を返し、2回目の起動スクリプトでは書庫を取得できずに導入が失敗するからである（[借りる機械の操作の手引き](guides/alphazero-machines.md)の7.1節）。
 自己対局の探索はPUCTの係数を使わず、定例の測定はサイクル1を始めたときのバイナリに固定するので、調整しても2回目の学習の途中で条件は変わらない。
 NNUEの世代反復は2026年11月25日に中断して閉じたので、2回目の実行と借りる計算機を取り合う作業はなく、作業機での対局の測定だけを、ほかの測定と重ならないように順番を調整する。

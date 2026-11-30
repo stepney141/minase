@@ -1,4 +1,4 @@
-//! MCTSの入力と木の操作の失敗。
+// MCTSの入力と木の操作の失敗。
 
 use std::fmt;
 
@@ -32,6 +32,8 @@ pub enum Error {
     },
     /// No neural-network evaluator has been prepared.
     MissingEvaluator,
+    /// The channel to the inference worker disconnected.
+    InferenceDisconnected,
     /// A depth limit was requested, which PV-MCTS does not support.
     DepthLimitUnsupported,
     /// The `cp_per_logit` win-probability scale was not finite and positive.
@@ -57,6 +59,7 @@ impl fmt::Display for Error {
                 )
             }
             Self::MissingEvaluator => f.write_str("MCTS requires isready before go"),
+            Self::InferenceDisconnected => f.write_str("MCTS inference worker disconnected"),
             Self::DepthLimitUnsupported => f.write_str("MCTS does not support a depth limit"),
             Self::InvalidScale => f.write_str("MCTS cp_per_logit must be finite and positive"),
             Self::Tree(error) => error.fmt(f),

@@ -4,8 +4,8 @@ use std::io;
 use std::num::ParseIntError;
 use std::path::PathBuf;
 
-use super::POLICY_SIZE;
 use super::tensorrt_cache::GpuQueryError;
+use super::{INPUT_SIZE, POLICY_SIZE};
 
 /// Error returned when loading a network, initializing ONNX Runtime, or evaluating a batch.
 #[derive(Debug)]
@@ -121,6 +121,15 @@ pub enum NnError {
         /// Configured maximum batch size.
         max: usize,
     },
+    /// The encoded input does not contain exactly one [`INPUT_SIZE`]-byte row per query.
+    EncodedInputLength {
+        /// Number of queries submitted.
+        queries: usize,
+        /// Number of input bytes supplied.
+        bytes: usize,
+    },
+    /// Caller-encoded input cannot be used when the evaluator's output cache is enabled.
+    EncodedInputWithOutputCache,
     /// A required output tensor was absent from the ONNX Runtime session outputs.
     MissingOutput {
         /// Name of the missing output tensor.
@@ -244,6 +253,12 @@ impl fmt::Display for NnError {
             Self::BatchTooLarge { len, max } => {
                 write!(formatter, "batch size {len} exceeds maximum {max}")
             }
+            Self::EncodedInputLength { queries, bytes } => write!(
+                formatter,
+                "encoded input has {bytes} bytes; expected {queries} rows of {INPUT_SIZE} bytes"
+            ),
+            Self::EncodedInputWithOutputCache => formatter
+                .write_str("encoded input cannot be used with the evaluator's output cache"),
             Self::MissingOutput { name } => write!(formatter, "missing output: {name}"),
             Self::OutputShape {
                 name,

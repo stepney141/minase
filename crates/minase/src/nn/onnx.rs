@@ -7,6 +7,7 @@ use std::io::{self, Write};
 use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use half::f16;
 use ort::environment::Environment;
@@ -17,7 +18,9 @@ use ort::session::{IoBinding, Session, SessionOutputs};
 use ort::value::{PrimitiveTensorElementType, TensorElementType, TensorRef, ValueType};
 use sha2::{Digest, Sha256};
 
-use super::output_cache::{CacheHit, CacheLookup, OutputCache, hash_input, hash_key};
+use super::encoding::{allocate_input, batch_input_len, encode_batch};
+use super::evaluator::validate_encoded_input_len;
+use super::output_cache::{CacheHit, OutputCache, hash_input, hash_key};
 use super::policy_map::PolicyMap;
 use super::tensorrt_cache::{TensorRtCacheKey, query_gpus, validate_cuda_visible_devices};
 use super::{Evaluator, INPUT_PLANES, INPUT_SIZE, NnError, Query, encode, policy_label};
@@ -101,19 +104,19 @@ impl ExecutionProvider {
     }
 }
 
-/// プロセスに1つだけ作るONNX Runtimeの環境。作成を直列化し、作った環境はプロセスの終了まで保持して解放しない。
-///
-/// ortは、環境を1回作ったプロセスでは2回目の作成を拒む。推論器を破棄して作り直す呼び出し元があるので、
-/// 環境は推論器の寿命に結び付けず、ここに保持する。
-/// 終了処理で環境を解放すると、ONNX RuntimeのCUDAの実行プロバイダが静的デストラクタで解放した登録表を
-/// もう一度手放してヒープを壊すので、終了時にも解放しない。
-/// 理由は`docs/adr/hold-the-onnx-runtime-environment-until-process-exit-through-ort-rc15.md`にある。
-/// 作成に失敗したときは空のままにし、次の呼び出しで再試行できるようにする。
+// プロセスに1つだけ作るONNX Runtimeの環境。作成を直列化し、作った環境はプロセスの終了まで保持して解放しない。
+//
+// ortは、環境を1回作ったプロセスでは2回目の作成を拒む。推論器を破棄して作り直す呼び出し元があるので、
+// 環境は推論器の寿命に結び付けず、ここに保持する。
+// 終了処理で環境を解放すると、ONNX RuntimeのCUDAの実行プロバイダが静的デストラクタで解放した登録表を
+// もう一度手放してヒープを壊すので、終了時にも解放しない。
+// 理由は`docs/adr/hold-the-onnx-runtime-environment-until-process-exit-through-ort-rc15.md`にある。
+// 作成に失敗したときは空のままにし、次の呼び出しで再試行できるようにする。
 static RUNTIME: Mutex<Option<Environment>> = Mutex::new(None);
 
-/// 保持している環境を返す。まだなければ、`ORT_DYLIB_PATH`の共有ライブラリを読み込んで環境を作る。
-///
-/// 作った環境は、返す前に[`RUNTIME`]へ入れる。呼び出し元の後続の処理が失敗しても、環境は失われない。
+// 保持している環境を返す。まだなければ、`ORT_DYLIB_PATH`の共有ライブラリを読み込んで環境を作る。
+//
+// 作った環境は、返す前に`RUNTIME`へ入れる。呼び出し元の後続の処理が失敗しても、環境は失われない。
 fn initialize_runtime() -> Result<Environment, NnError> {
     let mut runtime = RUNTIME
         .lock()
@@ -150,14 +153,18 @@ fn initialize_runtime() -> Result<Environment, NnError> {
 // 内部メモ: 出力の結び付けを保持するとONNX Runtime 1.31.1が2回目の呼び出しで同じ領域への転送を
 // 拒むため、呼び出しごとに出力の結び付けを消して結び付け直す。
 
-/// Batched [`Evaluator`] backed by an ONNX Runtime session and a reusable input buffer.
+/// Batched [`Evaluator`] backed by an ONNX Runtime session.
 ///
-/// The input buffer is allocated once at construction for up to `max_batch` positions. Under
-/// [`ExecutionProvider::TensorRt`] and [`ExecutionProvider::Cuda`], outputs are transferred into
-/// CUDA pinned host memory through a reusable [`IoBinding`] (rebound before each invocation),
-/// whereas [`ExecutionProvider::Cpu`] runs directly on standard host memory. Calling
-/// [`Self::with_output_cache`] enables evaluator-local output caching and deduplication of
-/// identical encoded inputs within a batch.
+/// Inputs reside in ordinary host memory. Under [`ExecutionProvider::TensorRt`] and
+/// [`ExecutionProvider::Cuda`], a reusable [`IoBinding`] transfers outputs into CUDA pinned host
+/// memory, with the outputs rebound for each inference. [`ExecutionProvider::Cpu`] runs directly
+/// on ordinary host memory.
+///
+/// [`Evaluator::evaluate`] allocates a reusable input buffer for up to `max_batch` positions when
+/// it first receives a nonempty batch. [`Evaluator::evaluate_encoded`] borrows the caller's input
+/// instead. Calling [`Self::with_output_cache`] enables evaluator-local output caching and
+/// deduplication of identical encoded inputs within a batch. In that mode, `evaluate_encoded`
+/// returns [`NnError::EncodedInputWithOutputCache`].
 ///
 /// # Examples
 ///
@@ -196,6 +203,7 @@ pub struct OnnxEvaluator {
     input: Vec<u8>,
     max_batch: NonZeroUsize,
     output_cache: Option<CachedEvaluation>,
+    last_inference_time: Option<Duration>,
 }
 
 impl OnnxEvaluator {
@@ -218,10 +226,10 @@ impl OnnxEvaluator {
     ///
     /// # Errors
     ///
-    /// Returns [`NnError`] if the runtime library, GPU environment or `nvidia-smi` query,
-    /// TensorRT cache directory, input buffer allocation, execution provider initialization, model
-    /// signature, or `policy_labels` metadata is invalid. Never falls back to another provider or
-    /// network.
+    /// Returns [`NnError`] if the runtime library fails to load, the GPU environment or TensorRT
+    /// cache configuration is invalid, provider initialization fails, `max_batch` overflows the
+    /// input buffer length, or the model signature or `policy_labels` metadata is invalid. Never
+    /// falls back to another provider or network.
     pub fn new(
         network: &Network,
         provider: &ExecutionProvider,
@@ -230,7 +238,7 @@ impl OnnxEvaluator {
         if !matches!(provider, ExecutionProvider::Cpu) {
             validate_cuda_visible_devices(env::var_os("CUDA_VISIBLE_DEVICES").as_deref())?;
         }
-        let input = allocate_input(max_batch)?;
+        batch_input_len(max_batch)?;
         let environment = initialize_runtime()?;
         let mut builder = Session::builder(&environment)?
             .with_log_level(LogLevel::Warning)
@@ -313,9 +321,10 @@ impl OnnxEvaluator {
             session,
             output_binding,
             policy_map,
-            input,
+            input: Vec::new(),
             max_batch,
             output_cache: None,
+            last_inference_time: None,
         })
     }
 
@@ -328,6 +337,39 @@ impl OnnxEvaluator {
     pub fn with_output_cache(mut self, capacity_bytes: NonZeroUsize) -> Self {
         self.output_cache = Some(CachedEvaluation::new(capacity_bytes));
         self
+    }
+
+    fn begin_batch(
+        &mut self,
+        len: usize,
+        logits: &mut Vec<f32>,
+        values: &mut Vec<f32>,
+    ) -> Result<Option<NonZeroUsize>, NnError> {
+        logits.clear();
+        values.clear();
+        self.last_inference_time = Some(Duration::ZERO);
+        if len > self.max_batch.get() {
+            return Err(NnError::BatchTooLarge {
+                len,
+                max: self.max_batch.get(),
+            });
+        }
+        Ok(NonZeroUsize::new(len))
+    }
+
+    fn evaluate_uncached(
+        &mut self,
+        queries: &[Query<'_>],
+        input: &[u8],
+        batch: NonZeroUsize,
+        logits: &mut Vec<f32>,
+        values: &mut Vec<f32>,
+    ) -> Result<(), NnError> {
+        let started = Instant::now();
+        let outputs = run_inference(&mut self.session, &mut self.output_binding, input, batch)?;
+        let outputs = PackedOutputs::from_session(&outputs, &self.policy_map, batch)?;
+        self.last_inference_time = Some(started.elapsed());
+        collect_outputs(queries, &self.policy_map, outputs, logits, values)
     }
 }
 
@@ -349,19 +391,6 @@ impl Drop for OnnxEvaluator {
 
 fn ort_device_id(device_id: usize) -> Result<i32, NnError> {
     i32::try_from(device_id).map_err(|_| NnError::InvalidDeviceId { device_id })
-}
-
-fn allocate_input(max_batch: NonZeroUsize) -> Result<Vec<u8>, NnError> {
-    let max = max_batch.get();
-    let len = max
-        .checked_mul(INPUT_SIZE)
-        .ok_or(NnError::InvalidMaxBatch { max })?;
-    let mut input = Vec::new();
-    input
-        .try_reserve_exact(len)
-        .map_err(|source| NnError::AllocateInput { max, source })?;
-    input.resize(len, 0);
-    Ok(input)
 }
 
 fn validate_signature(
@@ -457,43 +486,61 @@ impl Evaluator for OnnxEvaluator {
         logits: &mut Vec<f32>,
         values: &mut Vec<f32>,
     ) -> Result<(), NnError> {
-        logits.clear();
-        values.clear();
-        let Some(batch) = NonZeroUsize::new(queries.len()) else {
+        let Some(batch) = self.begin_batch(queries.len(), logits, values)? else {
             return Ok(());
         };
-        let n = batch.get();
-        if n > self.max_batch.get() {
-            return Err(NnError::BatchTooLarge {
-                len: n,
-                max: self.max_batch.get(),
-            });
+        if self.input.is_empty() {
+            self.input = allocate_input(self.max_batch)?;
         }
-        let input = &mut self.input[..n * INPUT_SIZE];
-        let input_rows = input.as_chunks_mut::<INPUT_SIZE>().0;
         if let Some(cache) = &mut self.output_cache {
+            let input_rows = &mut self.input.as_chunks_mut::<INPUT_SIZE>().0[..batch.get()];
             let batch = cache.prepare(queries, input_rows);
             let session_outputs;
             let outputs = if let Some(batch) = batch {
+                let infer_started = Instant::now();
                 session_outputs = run_inference(
                     &mut self.session,
                     &mut self.output_binding,
                     input_rows[..batch.get()].as_flattened(),
                     batch,
                 )?;
+                let outputs =
+                    PackedOutputs::from_session(&session_outputs, &self.policy_map, batch);
+                self.last_inference_time = Some(infer_started.elapsed());
                 cache.inferred += batch.get() as u64;
-                PackedOutputs::from_session(&session_outputs, &self.policy_map, batch)?
+                outputs?
             } else {
                 PackedOutputs::EMPTY
             };
             return cache.collect(input_rows, &self.policy_map, outputs, logits, values);
         }
-        for (query, buffer) in queries.iter().zip(input_rows) {
-            encode(query.position, buffer);
+        let mut buffer = std::mem::take(&mut self.input);
+        let result = encode_batch(queries, &mut buffer)
+            .and_then(|input| self.evaluate_uncached(queries, input, batch, logits, values));
+        self.input = buffer;
+        result
+    }
+
+    fn evaluate_encoded(
+        &mut self,
+        queries: &[Query<'_>],
+        input: &[u8],
+        logits: &mut Vec<f32>,
+        values: &mut Vec<f32>,
+    ) -> Result<(), NnError> {
+        let batch = self.begin_batch(queries.len(), logits, values)?;
+        validate_encoded_input_len(queries.len(), input.len())?;
+        if self.output_cache.is_some() {
+            return Err(NnError::EncodedInputWithOutputCache);
         }
-        let outputs = run_inference(&mut self.session, &mut self.output_binding, input, batch)?;
-        let outputs = PackedOutputs::from_session(&outputs, &self.policy_map, batch)?;
-        collect_outputs(queries, &self.policy_map, outputs, logits, values)
+        let Some(batch) = batch else {
+            return Ok(());
+        };
+        self.evaluate_uncached(queries, input, batch, logits, values)
+    }
+
+    fn last_inference_time(&self) -> Option<Duration> {
+        self.last_inference_time
     }
 }
 
@@ -586,7 +633,7 @@ struct PreparedQuery {
 }
 
 struct CachedEvaluation {
-    cache: OutputCache,
+    cache: OutputCache<[u8], usize>,
     labels: Vec<usize>,
     prepared: Vec<PreparedQuery>,
     row_by_hash: HashMap<u64, usize>,
@@ -600,7 +647,7 @@ struct CachedEvaluation {
 impl CachedEvaluation {
     fn new(capacity_bytes: NonZeroUsize) -> Self {
         Self {
-            cache: OutputCache::new(capacity_bytes, hash_key),
+            cache: OutputCache::new(capacity_bytes),
             labels: Vec::new(),
             prepared: Vec::new(),
             row_by_hash: HashMap::new(),
@@ -637,18 +684,16 @@ impl CachedEvaluation {
                     .map(|&mv| policy_label(mv, query.position.side_to_move())),
             );
             let input_hash = hash_input(encoded);
-            let output = match self
-                .cache
-                .lookup(input_hash, encoded, &self.labels[start..])
-            {
-                CacheLookup::Hit(hit) => {
-                    self.hits += 1;
-                    QueryOutput::Hit(hit)
-                }
-                CacheLookup::Miss(hash) => QueryOutput::Miss {
+            let labels = &self.labels[start..];
+            let hash = hash_key(input_hash, labels);
+            let output = if let Some(hit) = self.cache.find(hash, encoded, labels) {
+                self.hits += 1;
+                QueryOutput::Hit(hit)
+            } else {
+                QueryOutput::Miss {
                     hash,
                     row: self.row_for_input(input_hash, earlier, encoded),
-                },
+                }
             };
             self.prepared.push(PreparedQuery {
                 labels_end: self.labels.len(),
@@ -725,7 +770,7 @@ impl CachedEvaluation {
                 if let QueryOutput::Miss { hash, row } = query.output {
                     self.cache.insert(
                         hash,
-                        &input[row],
+                        input[row].as_slice(),
                         &self.labels[start..end],
                         &logits[start..end],
                         value,
@@ -1221,7 +1266,7 @@ mod tests {
     #[test]
     fn rejects_unrepresentable_input_buffer() {
         assert!(matches!(
-            allocate_input(NonZeroUsize::new(usize::MAX).unwrap()),
+            batch_input_len(NonZeroUsize::new(usize::MAX).unwrap()),
             Err(NnError::InvalidMaxBatch { max: usize::MAX })
         ));
     }

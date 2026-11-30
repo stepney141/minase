@@ -533,9 +533,10 @@ impl Tree {
         }
         let mut path = Vec::new();
         let result = descend(&mut self.root, rule, &mut path);
-        let collision = matches!(result, Ok(LeafKind::Collision))
-            || self.pending.iter().any(|pending| pending.path == path);
-        if result.is_err() || collision {
+        if result.is_err()
+            || matches!(result, Ok(LeafKind::Collision))
+            || self.pending.iter().any(|pending| pending.path == path)
+        {
             if virtual_loss {
                 #[cfg(feature = "invariants")]
                 assert_virtual_loss_on_path(&self.root, &path);

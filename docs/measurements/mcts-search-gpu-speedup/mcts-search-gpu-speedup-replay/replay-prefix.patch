@@ -1,0 +1,442 @@
+diff --git a/crates/minase/src/search/mcts/driver.rs b/crates/minase/src/search/mcts/driver.rs
+--- a/crates/minase/src/search/mcts/driver.rs
++++ b/crates/minase/src/search/mcts/driver.rs
+@@ -1,4 +1,4 @@
+-//! 根の対局を複製し、選択した経路を審判層の`Game::play`で再生する駆動部。
++//! 審判層の`Game::play`で経路を再生し、直前の経路と共通する接頭辞を使い回す駆動部。
+ //!
+ //! 審判層の終局、1手の王駒捕獲、反復の近似、深さ上限の順に判定する。
+ //! 子の辺は経路の`Game::legal_moves`から作り、再生の失敗は仮想損失を戻して返す。
+@@ -6,7 +6,7 @@
+ use std::time::{Duration, Instant};
+ 
+ use minase_core::{
+-    Color, GameResult, GameStatus, Move, MoveGenerator, Position, WinReason, move_was_attacking,
++    Color, Game, GameResult, GameStatus, Move, MoveGenerator, Position, WinReason, move_was_attacking,
+     repetition_key,
+ };
+ 
+@@ -95,8 +95,58 @@
+     root_evaluated: bool,
+     root_pending: bool,
+     replay_time: Option<Duration>,
++    replay: Replay,
++    replay_moves: Vec<Move>,
+ }
+ 
++/// 直前の経路について、各着手後の審判状態を持つ。局面だけでなく履歴と裁定も再利用する。
++#[derive(Default)]
++struct Replay {
++    checkpoints: Vec<(Move, Game)>,
++}
++
++impl Replay {
++    /// `root`が変わる場合、呼び出し元は先にチェックポイントを空にする。
++    fn play<'a>(&'a mut self, root: &'a Game, moves: &[Move]) -> Result<&'a Game, Error> {
++        let shared = self
++            .checkpoints
++            .iter()
++            .zip(moves)
++            .take_while(|((previous, _), next)| previous == *next)
++            .count();
++        self.checkpoints.truncate(shared);
++        if shared < moves.len()
++            && let Some((_, game)) = self.checkpoints.last()
++            && let Some(result) = game.result()
++        {
++            return Err(Error::PrematureTerminal {
++                path: moves.to_vec(),
++                ply: shared,
++                result,
++            });
++        }
++        for (index, &mv) in moves.iter().enumerate().skip(shared) {
++            let mut game = self.checkpoints.last().map_or(root, |(_, game)| game).clone();
++            let status = game.play(mv).map_err(|source| Error::Replay {
++                path: moves.to_vec(),
++                ply: index + 1,
++                source,
++            })?;
++            self.checkpoints.push((mv, game));
++            if let GameStatus::Finished(result) = status
++                && index + 1 < moves.len()
++            {
++                return Err(Error::PrematureTerminal {
++                    path: moves.to_vec(),
++                    ply: index + 1,
++                    result,
++                });
++            }
++        }
++        Ok(self.checkpoints.last().map_or(root, |(_, game)| game))
++    }
++}
++
+ impl Driver {
+     /// 根の候補手から新しい探索を作る。
+     ///
+@@ -118,6 +168,8 @@
+             root_evaluated: false,
+             root_pending: false,
+             replay_time: None,
++            replay: Replay::default(),
++            replay_moves: Vec::new(),
+         })
+     }
+ 
+@@ -382,62 +434,47 @@
+             return Ok(false);
+         }
+         self.snapshot = snapshot.clone();
++        self.replay.checkpoints.clear();
+         self.simulations = 0;
+         self.root_evaluated = false;
+         Ok(true)
+     }
+ 
+     // Game::playの終局裁定を優先し、継続時だけ1手の勝ちと反復の近似を調べる。
+-    fn classify_child(&self, path: &[usize]) -> Result<(Position, Vec<Move>, NodeState), Error> {
+-        let mut game = self
+-            .snapshot
+-            .game()
+-            .expect("Driver requires a game")
+-            .clone();
+-        let mut played = Vec::with_capacity(path.len());
++    fn classify_child(&mut self, path: &[usize]) -> Result<(Position, Vec<Move>, NodeState), Error> {
++        let root = self.snapshot.game().expect("Driver requires a game");
++        self.replay_moves.clear();
+         let mut node = self.tree.root();
+         for (depth, &index) in path.iter().enumerate() {
+             let edge = node.edges.get(index).ok_or(TreeError::InvalidPath)?;
+-            played.push(edge.mv);
++            self.replay_moves.push(edge.mv);
+             if depth + 1 < path.len() {
+                 node = edge.child.as_deref().ok_or(TreeError::InvalidPath)?;
+             }
+         }
+-        let mut keys = Vec::with_capacity(path.len());
+-        for (depth, &mv) in played.iter().enumerate() {
+-            keys.push(repetition_key(
+-                self.snapshot.repetition().rule(),
+-                game.position(),
+-            ));
+-            let status = game.play(mv).map_err(|source| Error::Replay {
+-                path: played.clone(),
+-                ply: depth + 1,
+-                source,
+-            })?;
+-            if let GameStatus::Finished(result) = status {
+-                if depth + 1 < played.len() {
+-                    return Err(Error::PrematureTerminal {
+-                        path: played,
+-                        ply: depth + 1,
+-                        result,
+-                    });
+-                }
+-                let state = match result {
+-                    GameResult::Win { winner, reason } => proven(
+-                        if winner == game.position().side_to_move() {
+-                            Outcome::Win
+-                        } else {
+-                            Outcome::Loss
+-                        },
+-                        reason == WinReason::Repetition,
+-                        false,
+-                    ),
+-                    GameResult::Draw { .. } => self.draw(game.position().side_to_move(), false),
+-                };
+-                return Ok((game.position().clone(), Vec::new(), state));
+-            }
++        let game = self.replay.play(root, &self.replay_moves)?;
++        let position = game.position();
++        let root_side = root.position().side_to_move();
++        if let Some(result) = game.result() {
++            let state = match result {
++                GameResult::Win { winner, reason } => proven(
++                    if winner == position.side_to_move() {
++                        Outcome::Win
++                    } else {
++                        Outcome::Loss
++                    },
++                    reason == WinReason::Repetition,
++                    false,
++                ),
++                GameResult::Draw { .. } => Self::draw(
++                    root_side,
++                    self.draw_probability,
++                    position.side_to_move(),
++                    false,
++                ),
++            };
++            return Ok((position.clone(), Vec::new(), state));
+         }
+-        let position = game.position().clone();
+         // 深さ上限では距離1の確定を作らず、反復でなければネットの評価に回す。
+         let state = if path.len() < self.tree.depth_limit as usize && game.can_capture_last_royal()
+         {
+@@ -447,61 +484,68 @@
+                 repetition: false,
+                 approximate: false,
+             })
+-        } else if let Some(state) = self.repetition(&position, &keys, &played) {
++        } else if let Some(state) =
++            Self::repetition(&self.snapshot, self.draw_probability, game, &self.replay_moves)
++        {
+             state
+         } else if path.len() == self.tree.depth_limit as usize {
+             NodeState::Pending { unexpanded: true }
+         } else {
+             return Ok((
+-                position,
++                position.clone(),
+                 game.legal_moves(),
+                 NodeState::Pending { unexpanded: false },
+             ));
+         };
+-        Ok((position, Vec::new(), state))
++        Ok((position.clone(), Vec::new(), state))
+     }
+ 
+-    fn draw(&self, side: Color, approximate: bool) -> NodeState {
++    fn draw(root_side: Color, draw_probability: f32, side: Color, approximate: bool) -> NodeState {
+         NodeState::Draw {
+-            value: if side == self.snapshot.position().side_to_move() {
+-                self.draw_probability
++            value: if side == root_side {
++                draw_probability
+             } else {
+-                1.0 - self.draw_probability
++                1.0 - draw_probability
+             },
+             approximate,
+         }
+     }
+ 
+-    fn history_before_root(&self) -> &[u64] {
+-        let history = self.snapshot.history_keys();
+-        &history[..history.len().saturating_sub(1)]
+-    }
+-
+-    fn repetition(&self, position: &Position, keys: &[u64], moves: &[Move]) -> Option<NodeState> {
+-        let key = repetition_key(self.snapshot.repetition().rule(), position);
+-        let path_match = keys.iter().rposition(|&past| past == key);
++    fn repetition(
++        snapshot: &SearchSnapshot,
++        draw_probability: f32,
++        game: &Game,
++        moves: &[Move],
++    ) -> Option<NodeState> {
++        // Gameの履歴には根と経路上の局面が1手ずつ入っている。
++        let (&key, previous) = game
++            .repetition_key_history()
++            .split_last()
++            .expect("the referee records the current position");
++        let (history, path_keys) = previous.split_at(previous.len() - moves.len());
++        let path_match = path_keys.iter().rposition(|&past| past == key);
+         let history_match = if path_match.is_none() {
+-            self.history_before_root()
+-                .iter()
+-                .rposition(|&past| past == key)
++            history.iter().rposition(|&past| past == key)
+         } else {
+             None
+         };
+         if path_match.is_none() && history_match.is_none() {
+             return None;
+         }
++        let root_side = snapshot.position().side_to_move();
++        let side = game.position().side_to_move();
+         let SearchRepetition::R1 {
+             consecutive_attacking_moves,
+-        } = self.snapshot.repetition()
++        } = snapshot.repetition()
+         else {
+-            return Some(self.draw(position.side_to_move(), true));
++            return Some(Self::draw(root_side, draw_probability, side, true));
+         };
+         let mut attackers = [true; 2];
+         let start = if let Some(index) = path_match {
+             index
+         } else {
+-            let plies = self.snapshot.history_keys().len() - 1 - history_match.unwrap();
+-            let last_mover = self.snapshot.position().side_to_move().opposite();
++            let plies = history.len() - history_match.unwrap();
++            let last_mover = root_side.opposite();
+             for color in Color::ALL {
+                 let count = plies / 2 + usize::from(plies % 2 == 1 && color == last_mover);
+                 attackers[color.index()] =
+@@ -509,11 +553,11 @@
+             }
+             0
+         };
+-        let generator = MoveGenerator::new(self.snapshot.rules());
+-        let mut replay = self.snapshot.position().clone();
++        let generator = MoveGenerator::new(snapshot.rules());
++        let mut replay = snapshot.position().clone();
+         for (index, &mv) in moves.iter().enumerate() {
+             let mover = replay.side_to_move();
+-            replay.make_move_unchecked(mv, self.snapshot.rules());
++            replay.make_move_unchecked(mv, snapshot.rules());
+             if index >= start {
+                 attackers[mover.index()] &= move_was_attacking(&replay, &generator, mover, mv);
+             }
+@@ -521,12 +565,11 @@
+                 break;
+             }
+         }
+-        let side = position.side_to_move();
+         Some(
+             match (attackers[side.index()], attackers[side.opposite().index()]) {
+                 (true, false) => proven(Outcome::Loss, true, true),
+                 (false, true) => proven(Outcome::Win, true, true),
+-                _ => self.draw(side, true),
++                _ => Self::draw(root_side, draw_probability, side, true),
+             },
+         )
+     }
+diff --git a/crates/minase/src/search/mcts/driver/tests.rs b/crates/minase/src/search/mcts/driver/tests.rs
+--- a/crates/minase/src/search/mcts/driver/tests.rs
++++ b/crates/minase/src/search/mcts/driver/tests.rs
+@@ -167,9 +167,10 @@
+     let driver = check_transition(&game, cycle[3], GameStatus::Ongoing);
+     // この局面には実際に反復の近似が適用され、黒の連続王手による負けになる。
+     assert_eq!(
+-        driver.repetition(
+-            next.position(),
+-            &[repetition_key(RepetitionRule::R1, game.position())],
++        Driver::repetition(
++            &driver.snapshot,
++            driver.draw_probability,
++            &next,
+             &cycle[3..],
+         ),
+         Some(proven(Outcome::Loss, true, true))
+@@ -1464,9 +1465,8 @@
+ fn grace_is_carried_from_the_root_and_isolated_between_branches() {
+     use minase_core::DrawReason;
+     let (mut game, establish) = grace_game();
+-    let driver = check_transition(&game, establish, GameStatus::Ongoing);
++    let mut driver = check_transition(&game, establish, GameStatus::Ongoing);
+     let before = game.clone();
+-    let node = driver.tree().node(&[0]).unwrap();
+     for _ in 0..2 {
+         for (mv, result) in [
+             (
+@@ -1475,7 +1475,14 @@
+             ),
+             (step(sq(4, 7), sq(5, 6)), draw(DrawReason::PieceExhaustion)),
+         ] {
+-            let index = node.edges.iter().position(|edge| edge.mv == mv).unwrap();
++            let index = driver
++                .tree()
++                .node(&[0])
++                .unwrap()
++                .edges
++                .iter()
++                .position(|edge| edge.mv == mv)
++                .unwrap();
+             let (_, moves, state) = driver.classify_child(&[0, index]).unwrap();
+             assert!(moves.is_empty());
+             assert_eq!(
+@@ -1934,22 +1941,25 @@
+         .create_child(&selection.path, Child::Pending(&[second]))
+         .unwrap();
+     driver.tree.evaluate(&selection.path, &[0.0], 0.5).unwrap();
+-    let error = match driver.select_leaf(SelectionRule::Puct(&config)) {
+-        Err(error) => error,
+-        _ => panic!(),
+-    };
+-    assert_eq!(
+-        error,
+-        Error::PrematureTerminal {
+-            path: vec![first, second],
+-            ply: 1,
+-            result: GameResult::Draw {
+-                reason: minase_core::DrawReason::PieceExhaustion
++    // 初回の再生と、同じ終局のチェックポイントが残っている場合の両方を拒む。
++    for _ in 0..2 {
++        let error = match driver.select_leaf(SelectionRule::Puct(&config)) {
++            Err(error) => error,
++            _ => panic!(),
++        };
++        assert_eq!(
++            error,
++            Error::PrematureTerminal {
++                path: vec![first, second],
++                ply: 1,
++                result: GameResult::Draw {
++                    reason: minase_core::DrawReason::PieceExhaustion
++                }
+             }
+-        }
+-    );
+-    assert_eq!(driver.tree().root().edges[0].virtual_loss, 0);
+-    assert_eq!(driver.tree().node(&[0]).unwrap().edges[0].virtual_loss, 0);
++        );
++        assert_eq!(driver.tree().root().edges[0].virtual_loss, 0);
++        assert_eq!(driver.tree().node(&[0]).unwrap().edges[0].virtual_loss, 0);
++    }
+ }
+ 
+ // 第21条第3項c・d: 正確なR1の勝利と引き分けだけが詰みの回避手となる。
+@@ -2071,7 +2081,7 @@
+         game.play(mv).unwrap();
+     }
+     let before = game.clone();
+-    let driver = Driver::new(
++    let mut driver = Driver::new(
+         SearchSnapshot::from_game(&game).unwrap(),
+         CAPACITY,
+         DrawValue::SelfPlay,
+@@ -2107,7 +2117,51 @@
+     }
+ }
+ 
++// 第31条: 同じ根から別の枝を調べても、R1の裁定とR2の禁止に使う履歴を混ぜない。
+ #[test]
++fn article_31_replay_matches_the_referee_on_random_r1_and_r2_paths() {
++    use minase_core::rng::{XorShift64, derive_seed};
++    use std::num::NonZeroUsize;
++
++    for rule in [RepetitionRule::R1, RepetitionRule::R2] {
++        for seed in [1, 42] {
++            let mut rng = XorShift64::new(derive_seed(seed, 0));
++            let mut root = Game::new(rules(rule));
++            // 探索前の対局履歴を持つ根から始める。
++            for _ in 0..12 {
++                let moves = root.legal_moves();
++                let mv = moves[rng.index(NonZeroUsize::new(moves.len()).unwrap())];
++                assert_eq!(root.play(mv), Ok(GameStatus::Ongoing));
++            }
++            let mut game = root.clone();
++            let mut path = Vec::new();
++            let mut replay = Replay::default();
++            for _ in 0..32 {
++                let moves = game.legal_moves();
++                let Some(count) = NonZeroUsize::new(moves.len()) else {
++                    break;
++                };
++                let index = rng.index(count);
++                let chosen = moves[index];
++                for mv in [moves[(index + 1) % count.get()], chosen] {
++                    path.push(mv);
++                    let mut expected = root.clone();
++                    for &mv in &path {
++                        expected.play(mv).unwrap();
++                    }
++                    let actual = replay.play(&root, &path).unwrap();
++                    assert!(actual.same_state(&expected), "{rule:?} seed {seed}: {path:?}");
++                    assert_eq!(actual.legal_moves(), expected.legal_moves());
++                    path.pop();
++                }
++                path.push(chosen);
++                game.play(chosen).unwrap();
++            }
++        }
++    }
++}
++
++#[test]
+ #[should_panic(expected = "pending selections")]
+ fn finished_check_rejects_pending_leaf_accepted_by_validate() {
+     let mut driver = Driver::new(initial(), CAPACITY, DrawValue::SelfPlay).unwrap();

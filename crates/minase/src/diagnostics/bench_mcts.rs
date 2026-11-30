@@ -12,11 +12,12 @@
 //! `--features tuning`のビルドでは、引数を受け付けて実行した時点から`Tune_`で始まるオプションの変更を拒否する。
 //!
 //! 局面集はαβ探索の`bench`と同じ15局面を[`super::bench::BENCH_POSITIONS`]から共有する。
-//! 規則は日本中将棋連盟の規則に基づく`JCSA`に固定し、各局面で新しい探索木を作る。
+//! 規則は日本中将棋連盟の規則に基づく`JCSA`に固定し、各局面で新しい探索木とNNキャッシュを作る。
 //! 木の容量256 MiBと`batch`の既定値256は、それぞれ`USI_Hash`と`NnBatchSize`の既定値と同じである。
 //! 引き分けには、評価値の既定値0に当たる勝率0.5を返す[`DrawValue::SelfPlay`]を使う。
 //! PUCTの係数と方策の温度は`SearchConfig::default()`から取り、セッションの`PolicyTemperature`は使わない。
 //! 対局と同じ[`crate::search::mcts::run`]に、時間の制限なしでシミュレーションの上限回数だけを与え、評価器には[`HashEvaluator`]を使う。
+//! 推論の完了時刻でバッチの収集を切り上げないため、同じビルドでは時間欄を除いて結果が一致する。
 //! セッションの局面、設定、推論器、および探索木には依存せず、規則の設定も`isready`によるネットの準備も要らない。
 //!
 //! 出力は探索条件の行に始まり、各局面の結果と根の統計が続き、全局面の集計で終わる。
@@ -52,7 +53,7 @@ use minase_core::{Game, Rules, parse_sfen};
 
 use super::bench::BENCH_POSITIONS;
 use crate::nn::hash_evaluator::HashEvaluator;
-use crate::search::mcts::{self, DrawValue, Driver, SearchConfig, move_stats};
+use crate::search::mcts::{self, DrawValue, Driver, SearchConfig, SearchProfile, move_stats};
 use crate::search::{MonotonicClock, SearchJoinError, SearchLimits, SearchSnapshot};
 
 /// 省略時のシミュレーション数。
@@ -131,7 +132,7 @@ impl From<SearchJoinError> for Error {
         match error {
             SearchJoinError::Mcts(error) => Self::Search(error),
             SearchJoinError::Inference(error) => Self::Inference(error),
-            // 同期のrunではPanicを作らないため、届いた場合は元のパニックとして再開する。
+            // 推論スレッドのパニックは元のペイロードで再開する。
             SearchJoinError::Panic(payload) => std::panic::resume_unwind(payload),
         }
     }
@@ -167,11 +168,16 @@ pub(crate) fn run(
         let stop = mcts::run(
             &mut driver,
             &mut HashEvaluator,
+            &mut mcts::new_cache(),
+            None,
             &config,
             limits,
+            &mut Duration::default(),
             &clock,
             &AtomicU64::new(0),
             &AtomicBool::new(false),
+            &mut SearchProfile::default(),
+            None,
         )
         .map_err(Error::from)?;
         let elapsed = start.elapsed();

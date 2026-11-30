@@ -5,6 +5,8 @@
 //! limit. Child edges are populated from [`minase_core::Game::legal_moves`], and any replay error
 //! rolls back virtual losses before returning.
 
+use std::time::{Duration, Instant};
+
 use minase_core::{
     Color, GameResult, GameStatus, Move, MoveGenerator, Position, WinReason, move_was_attacking,
     repetition_key,
@@ -70,6 +72,11 @@ impl EvaluationRequest {
             moves: &self.moves,
         }
     }
+
+    // 局面と合法手をキャッシュへ移すため、結果を返す経路と切り離す。
+    pub(super) fn into_parts(self) -> (Vec<usize>, Box<Position>, Vec<Move>) {
+        (self.path, self.position, self.moves)
+    }
 }
 
 /// Outcome of a single [`Driver::select_leaf`] descent step.
@@ -92,6 +99,7 @@ pub struct Driver {
     simulations: u64,
     root_evaluated: bool,
     root_pending: bool,
+    replay_time: Option<Duration>,
 }
 
 impl Driver {
@@ -117,7 +125,16 @@ impl Driver {
             simulations: 0,
             root_evaluated: false,
             root_pending: false,
+            replay_time: None,
         })
+    }
+
+    pub(super) fn start_replay_timing(&mut self) {
+        self.replay_time = Some(Duration::ZERO);
+    }
+
+    pub(super) fn finish_replay_timing(&mut self) -> Duration {
+        self.replay_time.take().expect("replay timing was started")
     }
 
     /// Selects one leaf according to `rule`, backing up terminal or already known leaves in place.
@@ -147,7 +164,12 @@ impl Driver {
                 Ok(Step::BackedUp)
             }
             LeafKind::New => {
-                let (position, moves, state) = match self.classify_child(&selection.path) {
+                let started = self.replay_time.map(|_| Instant::now());
+                let classified = self.classify_child(&selection.path);
+                if let (Some(started), Some(total)) = (started, &mut self.replay_time) {
+                    *total += started.elapsed();
+                }
+                let (position, moves, state) = match classified {
                     Ok(child) => child,
                     Err(error) => {
                         self.tree.cancel_leaf(&selection.path)?;
@@ -198,11 +220,20 @@ impl Driver {
         logits: &[f32],
         value: f32,
     ) -> Result<(), Error> {
-        if request.path.is_empty() && !self.root_pending {
+        self.evaluate_path(&request.path, logits, value)
+    }
+
+    pub(super) fn evaluate_path(
+        &mut self,
+        path: &[usize],
+        logits: &[f32],
+        value: f32,
+    ) -> Result<(), Error> {
+        if path.is_empty() && !self.root_pending {
             return Err(TreeError::InvalidSelection.into());
         }
-        self.tree.evaluate(&request.path, logits, value)?;
-        if request.path.is_empty() {
+        self.tree.evaluate(path, logits, value)?;
+        if path.is_empty() {
             self.root_pending = false;
             self.root_evaluated = true;
         }
@@ -217,13 +248,17 @@ impl Driver {
     /// Returns [`Error::Tree`] with [`TreeError::InvalidSelection`] if `request` is not currently
     /// pending.
     pub fn cancel(&mut self, request: &EvaluationRequest) -> Result<(), Error> {
-        if request.path.is_empty() {
+        self.cancel_path(&request.path)
+    }
+
+    pub(super) fn cancel_path(&mut self, path: &[usize]) -> Result<(), Error> {
+        if path.is_empty() {
             if !self.root_pending {
                 return Err(TreeError::InvalidSelection.into());
             }
             self.root_pending = false;
         } else {
-            self.tree.cancel_leaf(&request.path)?;
+            self.tree.cancel_leaf(path)?;
         }
         Ok(())
     }
@@ -234,7 +269,7 @@ impl Driver {
         &self.tree
     }
 
-    /// 木の整合性と、葉および根の評価待ちが残っていないことを検査する。
+    /// 木の整合性と、未完了の選択や根の評価待ちがないことを検査する。
     ///
     /// # Panics
     /// 木の不変条件に違反するか、未完了の選択または根の評価待ちが残れば、

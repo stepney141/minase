@@ -1,7 +1,9 @@
 //! Encoding of chu shogi positions into 159 binary network input planes.
 
+use std::num::NonZeroUsize;
+
 use super::control::{CONTROL_PLANES, encode_control};
-use super::relative_square;
+use super::{NnError, Query, relative_square};
 use crate::eval::features::{PIECE_STATE_COUNT, piece_state};
 use minase_core::{BOARD_SQUARE_COUNT, Position};
 
@@ -10,6 +12,46 @@ use minase_core::{BOARD_SQUARE_COUNT, Position};
 pub const INPUT_PLANES: usize = 95 + CONTROL_PLANES;
 /// Total number of input elements per position (`159 * 144 = 22,896`).
 pub const INPUT_SIZE: usize = INPUT_PLANES * BOARD_SQUARE_COUNT;
+
+pub(super) fn batch_input_len(max_batch: NonZeroUsize) -> Result<usize, NnError> {
+    let max = max_batch.get();
+    max.checked_mul(INPUT_SIZE)
+        .ok_or(NnError::InvalidMaxBatch { max })
+}
+
+// 最大バッチ分の入力バッファを確保する。
+pub(crate) fn allocate_input(max_batch: NonZeroUsize) -> Result<Vec<u8>, NnError> {
+    let len = batch_input_len(max_batch)?;
+    let mut input = Vec::new();
+    input
+        .try_reserve_exact(len)
+        .map_err(|source| NnError::AllocateInput {
+            max: max_batch.get(),
+            source,
+        })?;
+    input.resize(len, 0);
+    Ok(input)
+}
+
+// 入力バッファの先頭に依頼順で符号化し、使った部分だけを返す。
+pub(crate) fn encode_batch<'a>(
+    queries: &[Query<'_>],
+    buffer: &'a mut [u8],
+) -> Result<&'a [u8], NnError> {
+    let bytes = buffer.len();
+    let input = queries
+        .len()
+        .checked_mul(INPUT_SIZE)
+        .and_then(|len| buffer.get_mut(..len))
+        .ok_or(NnError::EncodedInputLength {
+            queries: queries.len(),
+            bytes,
+        })?;
+    for (query, row) in queries.iter().zip(input.as_chunks_mut::<INPUT_SIZE>().0) {
+        encode(query.position, row);
+    }
+    Ok(input)
+}
 
 // 規則参照:
 // - 先獅子（chu-shogi.md 第15条）は面94で符号化する。
