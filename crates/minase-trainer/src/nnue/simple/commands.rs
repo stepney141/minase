@@ -48,6 +48,10 @@ pub struct BenchArgs {
     /// バッチ供給の計測に使うMNSDファイル。
     #[arg(long, required = true, num_args = 1..)]
     pub data: Vec<PathBuf>,
+    /// 学習のチェックポイントから重みとAdamWの状態を読み、幅と教師尺度を照合する。
+    /// 指定時は保存された学習率と重み減衰を使い、引数の学習率と重み減衰は使わない。
+    #[arg(long, value_name = "PATH")]
+    pub checkpoint: Option<PathBuf>,
     /// 前進、後退、最適化と転送の時間内訳を出力する。
     #[arg(long)]
     pub profile: bool,
@@ -102,7 +106,14 @@ pub(crate) fn check_width(args: CheckArgs, width: usize) -> train::Result<Value>
         compare(&mut report, actual.validation.sums[&key], expected)?;
     }
     drop(evaluator);
-    let mut step = Step::new(device.clone(), &weights, &optimizer, scale, args.batch)?;
+    let mut step = Step::new(
+        device.clone(),
+        &weights,
+        &optimizer,
+        None,
+        scale,
+        args.batch,
+    )?;
     let mut ring = HostRing::new(&device, FeatureSet::HalfKpVm, args.batch)?;
     for _ in 0..3 {
         let (loss, gradients) = backward(&weights, scale, &features, &targets)?;
@@ -119,7 +130,7 @@ pub(crate) fn check_width(args: CheckArgs, width: usize) -> train::Result<Value>
                 compare(&mut report, f64::from(a), f64::from(e))?;
             }
         }
-        let (gpu, adam) = step.snapshot()?;
+        let (gpu, adam, _) = step.snapshot()?;
         for (gpu, cpu) in [
             (&gpu, &weights),
             (&adam.m, &optimizer.m),
@@ -157,7 +168,7 @@ pub(super) fn optimizer_config(options: &TrainingOptions) -> OptimizerConfig {
 }
 /// 実データを供給して更新時間を測る。
 pub fn bench(args: BenchArgs) -> train::Result<Value> {
-    super::bench::run(args)
+    super::bench::run(&args, H)
 }
 
 #[cfg(test)]

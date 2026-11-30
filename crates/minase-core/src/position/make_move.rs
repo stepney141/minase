@@ -9,25 +9,25 @@ use crate::piece::{Color, PieceCode, PieceKind};
 use crate::promotion::{PromotionChoice, in_promotion_zone};
 use crate::rules::{MoveRules, PromotionRule};
 
-/// 着手で取られた駒の記録。
+/// Record of a piece captured during a move.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct CapturedPiece {
-    /// 駒が取られた升。
+    /// Square on which the piece was captured.
     pub square: Square,
-    /// 取られた駒。
+    /// Piece code of the captured piece.
     pub piece: PieceCode,
 }
 
-/// [`Position::make_move_unchecked`](crate::Position::make_move_unchecked)の巻き戻しに必要な情報。
+/// State required to revert a move applied by [`Position::make_move_unchecked`].
 #[derive(PartialEq, Eq, Debug)]
 pub struct Undo {
-    /// 適用した着手。
+    /// The move that was applied.
     pub mv: Move,
-    /// 移動前(成る前)の駒。
+    /// The moving piece before the move (and before any promotion).
     pub moved_piece_before: PieceCode,
-    /// 取られた駒の記録(最大2枚)。
+    /// Records of up to two pieces captured by the move.
     pub captured: [Option<CapturedPiece>; 2],
-    /// 着手前の先獅子トリガー(獅子捕獲升と麒麟成りフラグ)。
+    /// Lion capture restriction trigger (*sakijishi*) before the move.
     pub previous_lion_taken: Option<LionTrigger>,
     /// 着手前のzobristハッシュ。
     pub(crate) previous_zobrist: u64,
@@ -37,7 +37,7 @@ pub struct Undo {
     pub(crate) previous_rights_zobrist: u64,
 }
 
-/// [`Position::make_null_move`]の巻き戻しに必要な情報。
+/// State required to revert a null move applied by [`Position::make_null_move`].
 pub struct NullUndo {
     /// 手番パス前の先獅子トリガー。
     previous_lion_taken: Option<LionTrigger>,
@@ -51,10 +51,12 @@ impl Position {
         self.zobrist ^= keys.side_to_move;
     }
 
-    /// 探索用の手番パスを適用し、巻き戻し用トークンを返す。
+    // 先獅子状態は相手の直後の1手だけに適用されるため手番パスで消滅させる（第15条第4・5項）。
+    /// Applies a search-only null move (turn pass) and returns a `NullUndo` token.
     ///
-    /// 盤上の駒と成り権保留状態(P1・P2・P5)は変更せず、手番を反転して、相手の
-    /// 直後の1手だけに適用される先獅子状態を消滅させる(第15条第4・5項)。
+    /// Board pieces and deferred promotion rights (P1, P2, P5) remain unchanged. The side to move
+    /// flips and any active lion capture restriction trigger (*sakijishi*) is cleared, because
+    /// that restriction applies only to the opponent's immediate reply.
     pub fn make_null_move(&mut self) -> NullUndo {
         let previous_lion_taken = self.lion_taken_by_non_lion;
         let keys = zobrist_keys();
@@ -69,10 +71,10 @@ impl Position {
         }
     }
 
-    /// `undo`に記録された手番パスを巻き戻す。
+    /// Reverts a null move recorded in `undo`.
     ///
-    /// トークンはこの局面に対する[`Position::make_null_move`]が返した
-    /// ものでなければならず、適用と逆の順序で巻き戻す必要がある。
+    /// `undo` must have been returned by [`Position::make_null_move`] on this position, and
+    /// nested moves must be reverted in strict last-in, first-out order.
     pub fn unmake_null_move(&mut self, undo: NullUndo) {
         let keys = zobrist_keys();
         self.flip_side_to_move(keys);
@@ -96,47 +98,60 @@ impl Position {
         position
     }
 
-    /// 合法性を検査せずに`mv`を適用し、[`Undo`]トークンを返す。
+    /// Applies `mv` without checking legality and returns an [`Undo`] token.
     ///
-    /// 呼び出し側は、まさにこの局面に対して、`rules`と同じ規則の
-    /// [`MoveGenerator::generate_moves`](crate::MoveGenerator::generate_moves)
-    /// が生成した着手だけを渡さなければならない。それ以外の着手を渡すと、
-    /// panicするか、zobristハッシュや先獅子トリガーを含めて局面を静かに
-    /// 壊すことがある。合法性検査付きの適用には
-    /// [`Position::try_make_move`]を使う。
-    /// 適用の手順は[`Self::make_move_with_captures_unchecked`]に従う。
+    /// The caller must pass only a move produced by
+    /// [`MoveGenerator::generate_moves`](crate::MoveGenerator::generate_moves) for this exact
+    /// position under the same `rules`. Passing an illegal move can panic or silently corrupt the
+    /// position, including its Zobrist hashes and lion capture trigger. For checked application,
+    /// use [`Position::try_make_move`].
+    ///
+    /// The update sequence is identical to [`Self::make_move_with_captures_unchecked`].
+    ///
+    /// # Panics
+    ///
+    /// Panics if `mv.from` is empty, if `mv.promote` is set for an unpromotable piece, if `mv.to`
+    /// remains occupied after removing the moving piece and captured opponent pieces, or if an
+    /// invariant check fails when the `invariants` feature is enabled.
     pub fn make_move_unchecked(&mut self, mv: Move, rules: MoveRules) -> Undo {
         self.make_move_with_captures_unchecked(mv, rules, self.captured_squares(mv))
     }
 
-    /// 生成済みの捕獲升で合法手を適用する。
+    // 第2段階は第1段階の捕獲後の盤面で行う（chu-shogi.md 第7条第8項）。
+    // 成りは着手全体の終了時に適用する（第18条第6項）。
+    // 麒麟成りによる獅子捕獲（第15条第7項）、獅子による捕獲・非獅子捕獲の消滅（第15条第4項から第6項）。
+    // 記録と足の判定を分ける理由は `docs/adr/record-lion-trigger-on-move-and-judge-foot-in-movegen.md` にある。
+    /// Applies a legal move using precomputed capture squares and returns an [`Undo`] token.
     ///
-    /// 着手の前提条件は[`Self::make_move_unchecked`]と同じである。
-    /// `capture_squares`は[`Self::captured_squares`]に`mv`を渡した結果と一致しなければならない。
-    /// 駒の除去と成りの判定の両方にこの値を使い、捕獲升の再計算を省く。
+    /// The legality preconditions are identical to [`Self::make_move_unchecked`]. In addition,
+    /// `capture_squares` must equal the result of [`Self::captured_squares`] for `mv` on this
+    /// position. Reusing the precomputed array avoids recomputing captures during piece removal
+    /// and promotion evaluation.
     ///
-    /// 適用は次の順序で行う。
+    /// The position is updated in five steps:
     ///
-    /// 1. P0以外またはP5では、移動元と捕獲升の成り権保留ビットを消す。
-    ///    P2では着手側の待機ビットを満了させるが、P5の保留歩兵は残す。
-    /// 2. 移動元の駒を除き、経由升、到達升の順に相手駒を除く。
-    ///    第2段階は第1段階の捕獲後の盤面で行う（chu-shogi.md第7条第8項）。
-    /// 3. `mv.promote`なら成った駒を到達升へ置く。
-    ///    成りは着手全体の終了時に適用する（第18条第6項）。
-    /// 4. 不成の着手について、P1では成れる着手で到達升が敵陣なら保留する。
-    ///    P2では成れる着手で敵陣外から敵陣へ入った場合に待機させる。
-    ///    P5では歩兵が既に保留中か、成れる着手だった場合に保留する。
-    /// 5. 手番を反転し、先獅子の状態を更新する。
+    /// 1. Under deferred promotion rules (anything other than P0 without P5), deferred flags on
+    ///    the origin and captured squares are cleared; under P2, waiting flags of the moving side
+    ///    expire while P5 deferred pawns are preserved.
+    /// 2. The moving piece is lifted from `mv.from`, then opponent pieces are removed from the
+    ///    intermediate capture square and destination capture square in order.
+    /// 3. The moving piece is placed on `mv.to`, promoted if `mv.promote` is true.
+    /// 4. For non-promoting moves, deferred promotion rights are recorded according to P1, P2,
+    ///    or P5.
+    /// 5. The side to move flips and the lion capture restriction trigger (*sakijishi*) is
+    ///    updated.
     ///
-    /// `rules`は成り権の追跡にだけ使い、先獅子の記録は規則に依存しない。
-    /// P0かつP5なしでは成り権を追跡せず、`promotion_choice_for`も呼ばない。
+    /// `rules` is used only for deferred promotion tracking; lion trigger recording is independent
+    /// of `rules`. A trigger is recorded when a piece that was not a lion before the move captures
+    /// an opponent lion, including when a kirin promotes to a lion on that move. If a horned falcon
+    /// or soaring eagle captures two lions in one move, the destination capture square is recorded.
+    /// Any move by a lion or any move that captures no lion clears the trigger.
     ///
-    /// 成る前の移動駒が獅子以外で、相手の獅子を取ったときに捕獲升を記録する。
-    /// 麒麟が同じ着手で成った場合もこの捕獲に含め、`by_kirin_promotion`を立てる（第15条第7項）。
-    /// 獅子による獅子の捕獲と、獅子を取らない着手では記録を消す（第15条第4項から第6項）。
-    /// 角鷹または飛鷲が1手で獅子を2枚取る場合は、後に取った到達升側の獅子の升を記録する。
-    /// 記録と足の判定を分ける理由は
-    /// `docs/adr/record-lion-trigger-on-move-and-judge-foot-in-movegen.md`にある。
+    /// # Panics
+    ///
+    /// Panics if `mv.from` does not contain a valid piece, if `mv.promote` is set for an
+    /// unpromotable piece, if `mv.to` is still occupied when placing the moved piece, or if an
+    /// invariant check fails when the `invariants` feature is enabled.
     pub fn make_move_with_captures_unchecked(
         &mut self,
         mv: Move,
@@ -254,11 +269,18 @@ impl Position {
         }
     }
 
-    /// `undo`に記録された着手を巻き戻す。
+    /// Reverts the move recorded in `undo`.
     ///
-    /// トークンはこの局面に対する[`Position::make_move_unchecked`]が返した
-    /// ものでなければならず、着手は適用と逆の順序で巻き戻す必要がある。
-    /// どちらかの前提を破ると、panicするか局面を静かに壊すことがある。
+    /// `undo` must have been returned by [`Position::make_move_unchecked`] or
+    /// [`Position::make_move_with_captures_unchecked`] on this position, and nested moves must be
+    /// reverted in strict last-in, first-out order. Violating either requirement can panic or
+    /// silently corrupt the position.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the origin square or any restored capture square is unexpectedly occupied while
+    /// restoring the board, or if an invariant check fails when the `invariants` feature is
+    /// enabled.
     pub fn unmake_move(&mut self, undo: Undo) {
         self.side_to_move = self.side_to_move.opposite();
         self.remove_piece_without_hash(undo.mv.to);

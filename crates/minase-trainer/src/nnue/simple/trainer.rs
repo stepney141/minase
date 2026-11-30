@@ -1,5 +1,5 @@
 //! SimpleのCPU/CUDA学習状態を共通ループへ接続する。
-use super::*;
+use super::{optimizer::present_marks, *};
 use crate::nnue::{
     data::BatchSlot,
     options::DeviceKind,
@@ -17,6 +17,7 @@ enum Execution {
     Cpu {
         weights: Box<Parameters>,
         optimizer: Box<AdamW>,
+        ft_update_marks: Vec<bool>,
     },
     Cuda(Box<gpu::step::Step>),
 }
@@ -40,23 +41,21 @@ impl Trainer {
             checkpoint.progress.config.check(&progress.config)?;
             checkpoint
         } else {
-            Checkpoint {
-                parameters: Parameters::initialize(args.seed, width)?,
-                optimizer: AdamW::new(settings.optimizer, width)?,
-                settings,
-                progress,
-            }
+            let parameters = Parameters::initialize(args.seed, width)?;
+            Checkpoint::new(parameters, settings, progress)?
         };
         let progress = checkpoint.progress.clone();
         let execution = match args.device {
             DeviceKind::Cpu => Execution::Cpu {
                 weights: Box::new(checkpoint.parameters),
                 optimizer: Box::new(checkpoint.optimizer),
+                ft_update_marks: checkpoint.ft_update_marks,
             },
             DeviceKind::Cuda => Execution::Cuda(Box::new(gpu::step::Step::new(
                 crate::nnue::gpu::Device::new(0)?,
                 &checkpoint.parameters,
                 &checkpoint.optimizer,
+                Some(&checkpoint.ft_update_marks),
                 checkpoint.settings.scale,
                 args.batch,
             )?)),
@@ -78,9 +77,17 @@ impl Trainer {
             Execution::Cuda(step) => step.weights()?,
         })
     }
-    fn snapshot(&self) -> train::Result<(Parameters, AdamW)> {
+    fn snapshot(&self) -> train::Result<(Parameters, AdamW, Vec<bool>)> {
         Ok(match &self.execution {
-            Execution::Cpu { weights, optimizer } => ((**weights).clone(), (**optimizer).clone()),
+            Execution::Cpu {
+                weights,
+                optimizer,
+                ft_update_marks,
+            } => (
+                (**weights).clone(),
+                (**optimizer).clone(),
+                ft_update_marks.clone(),
+            ),
             Execution::Cuda(step) => step.snapshot()?,
         })
     }
@@ -156,7 +163,15 @@ impl TrainerBackend for Trainer {
     ) -> train::Result<Option<StepMetrics>> {
         self.validation_ring = None;
         match (&mut self.execution, queue, buffer) {
-            (Execution::Cpu { weights, optimizer }, Queue::Cpu, Buffer::Cpu(slot)) => {
+            (
+                Execution::Cpu {
+                    weights,
+                    optimizer,
+                    ft_update_marks,
+                },
+                Queue::Cpu,
+                Buffer::Cpu(slot),
+            ) => {
                 let batch = slot
                     .take()
                     .ok_or(train::Error::Invalid("missing CPU batch"))?;
@@ -167,6 +182,9 @@ impl TrainerBackend for Trainer {
                     &Features::from_batch(&batch)?,
                     targets,
                 )?;
+                for mark in present_marks(ft_update_marks, &batch) {
+                    *mark = true;
+                }
                 optimizer.update(weights, &gradients, multiplier)?;
                 Ok(Some(StepMetrics {
                     loss_sum: loss * batch.len() as f64,
@@ -236,10 +254,11 @@ impl TrainerBackend for Trainer {
     fn save_checkpoint(&mut self, path: &Path, progress: &Progress) -> train::Result<()> {
         self.flush_pending_loss()?;
         let checkpoint = if progress.completed_steps == self.step() {
-            let (parameters, optimizer) = self.snapshot()?;
+            let (parameters, optimizer, ft_update_marks) = self.snapshot()?;
             Checkpoint {
                 parameters,
                 optimizer,
+                ft_update_marks,
                 settings: self.settings.clone(),
                 progress: progress.clone(),
             }

@@ -2,12 +2,13 @@
 
 use std::time::{Duration, Instant};
 
-/// 探索開始からの単調増加する経過時間を返す。
-pub(crate) trait SearchClock: Send + Sync {
+/// Monotonic clock measuring elapsed time from the start of a search.
+pub trait SearchClock: Send + Sync {
+    /// Returns the elapsed duration since the search start origin.
     fn elapsed(&self) -> Duration;
 }
 
-/// スレッド生成前の起点から実時間を測る。
+/// OSの時計が使える経路で、スレッド生成前の起点から実時間を測る。
 pub(crate) struct MonotonicClock {
     started: Instant,
 }

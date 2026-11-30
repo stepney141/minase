@@ -19,10 +19,11 @@ pub(crate) fn piece_control_with_occupancy(
 }
 
 impl Position {
-    /// 指定した占有状態で、`from`に置いた`color`側の`kind`の疑似利きを返す。
+    /// Returns the pseudo-attacks of a `color` piece of kind `kind` on `from` under `occupied`.
     ///
-    /// 固定利き、走り、および獅子・角鷹・飛鷲の2段階の到達範囲を含む。
-    /// `occupied`は走りの遮蔽に使い、`from`を含まなくてもよい。
+    /// Pseudo-attacks include fixed steps, sliding rays blocked by `occupied`, and the two-step
+    /// reach of [`PieceKind::Lion`], [`PieceKind::HornedFalcon`], and [`PieceKind::SoaringEagle`],
+    /// ignoring lion capture restrictions. `occupied` does not need to contain `from`.
     pub fn piece_control_with_occupancy(
         occupied: Bitboard,
         color: Color,
@@ -32,14 +33,15 @@ impl Position {
         piece_control_with_occupancy(occupied, color, kind, from)
     }
 
-    /// 指定した升にある駒の、現在の占有状態での疑似利きを返す。
+    /// Returns the pseudo-attacks of the piece on `square` under the current board occupancy.
     ///
-    /// 規則を考慮しない疑似利きであり、固定利き、走り、および獅子・角鷹・飛鷲の
-    /// 2段階の到達範囲を含む。獅子の捕獲制限の合法性は調べない。
+    /// Includes fixed steps, sliding rays, and the two-step reach of [`PieceKind::Lion`],
+    /// [`PieceKind::HornedFalcon`], and [`PieceKind::SoaringEagle`], without checking lion
+    /// capture restrictions.
     ///
     /// # Panics
     ///
-    /// `square`に駒がない場合にパニックする。
+    /// Panics if `square` does not contain a piece.
     pub fn piece_control(&self, square: Square) -> Bitboard {
         let piece = self
             .piece_at(square)
@@ -52,19 +54,18 @@ impl Position {
         )
     }
 
-    /// 指定した占有状態で`square`へ疑似利きが届く`color`側の駒を返す。
+    // 根拠: 王手判定および審判層・R1の攻撃的着手判定が依存する疑似利きと合法捕獲の一致（chu-shogi.md 第8条）。
+    /// Returns the squares of `color` pieces whose pseudo-attacks reach `square` under `occupied`.
     ///
-    /// 駒の升が結果に含まれることと、その駒が`color`側であり、その升が`occupied`に含まれ、
-    /// `square`が同じ占有状態の`piece_control_with_occupancy`に含まれることは同値である。
-    /// この疑似利きには固定利き、走り、および特殊移動の到達範囲を含む。
-    /// 走りの遮蔽にも`occupied`を使う。
-    /// 結果と`occupied`の積を取ることで、交換列の途中で除いた駒が
-    /// 固定利きや特殊移動の到達範囲から再び攻撃駒として現れることを防ぐ。
-    /// 静的交換評価と王駒への利き判定は片側の色しか使わないため、反対側は計算しない。
-    /// 実際の占有状態で、相手の獅子でない駒の升に疑似利きが届くことと、その駒を取る
-    /// 合法手があることは一致する。王手を定めるchu-shogi.md第8条はこの一致を前提とし、
-    /// 審判層の王駒の捕獲可能性とR1の攻撃的着手の判定もこれに基づく。
-    /// 相手の獅子の升では捕獲制限があるため、疑似利きと合法な捕獲の有無は一致しない。
+    /// A square belongs to the returned [`Bitboard`] if and only if it holds a `color` piece in
+    /// `self`, is present in `occupied`, and `square` lies in
+    /// [`Self::piece_control_with_occupancy`] computed with the same `occupied` mask. Sliding
+    /// blockers are taken from `occupied`, and intersecting with `occupied` prevents pieces
+    /// removed during a static exchange sequence from reappearing as fixed or special attackers.
+    ///
+    /// Under the actual board occupancy, pseudo-attacks to a non-lion enemy square (such as a
+    /// royal piece) coincide with the existence of a legal capture of that square. For an enemy
+    /// lion, lion capture restrictions may still forbid the capture.
     pub fn attackers_to_by(&self, color: Color, square: Square, occupied: Bitboard) -> Bitboard {
         let tables = attack_tables();
         (ordinary_attackers_to(tables, self, color, square, occupied)

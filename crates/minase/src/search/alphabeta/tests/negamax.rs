@@ -83,7 +83,7 @@ fn depth_zero_tt_score_does_not_cut_off_depth_one_negamax() {
 pub(super) fn negamax_uses_tt_static_evaluation_before_current_correction() {
     let position = bare_kings();
     with_root_searcher(&position, &[], |searcher| {
-        let evaluated = evaluate(searcher.network, &position);
+        let evaluated = evaluate(searcher.evaluation, &position);
         let tt_static_eval = if evaluated == 1_000 { -1_000 } else { 1_000 };
         let correction = position_correction(searcher, position.side_to_move(), 0);
         searcher.tt.store(
@@ -112,7 +112,7 @@ pub(super) fn negamax_uses_tt_static_evaluation_before_current_correction() {
 pub(super) fn negamax_evaluates_when_tt_static_evaluation_is_absent() {
     let position = bare_kings();
     with_root_searcher(&position, &[], |searcher| {
-        let evaluated = evaluate(searcher.network, &position);
+        let evaluated = evaluate(searcher.evaluation, &position);
         let correction = position_correction(searcher, position.side_to_move(), 0);
         searcher.tt.store(
             search_key(&position),
@@ -140,7 +140,7 @@ pub(super) fn negamax_evaluates_when_tt_static_evaluation_is_absent() {
 fn negamax_stores_static_eval_only_on_a_tt_miss() {
     let position = bare_kings();
     with_root_searcher(&position, &[], |searcher| {
-        let raw = evaluate(searcher.network, &position);
+        let raw = evaluate(searcher.evaluation, &position);
         searcher
             .shared
             .external_stop
@@ -553,7 +553,7 @@ fn article_31_r1_null_moves_restore_repetition_scope_after_completion_or_interru
         let correction_values = new_correction_values();
         let repetition_history = RepetitionHistory::new(&[]);
         let mut searcher = new_searcher(
-            nnue,
+            nnue.into(),
             &root,
             engine_rules(),
             SearchRepetition::R1 {
@@ -686,10 +686,10 @@ fn early_killer_cutoff_skips_losing_capture_only_in_eligible_nodes() {
             searcher.killers[0] = killers;
             // null moveを無効にし、実着手による打ち切りだけを検査する。
             searcher.null_move_ply = Some(0);
-            let static_eval = evaluate(searcher.network, &board);
+            let static_eval = evaluate(searcher.evaluation, &board);
             // 親ではrazoring、深さ1のkillerの子ではstand-patによる打ち切りを避ける。
             // 子の評価を親の手番へ戻し、子の静止探索が置換表を読む窓にする。
-            let alpha = static_eval.min(-evaluate(searcher.network, &killer_child)) - 1;
+            let alpha = static_eval.min(-evaluate(searcher.evaluation, &killer_child)) - 1;
             let beta = alpha + width;
             // 浅い上界で判定用の評価値をαに置き、reverse futilityを避ける。
             // 記録手の有無と窓は保ち、killerを先に読む条件を変えない。

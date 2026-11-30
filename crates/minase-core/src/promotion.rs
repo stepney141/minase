@@ -1,7 +1,8 @@
-//! 成りの選択肢と敵陣の判定。
+//! Promotion eligibility and promotion-zone checks.
 //!
-//! 成りの可否を、規則セットを選ぶ[`rules`](crate::rules)とは別の関心事として扱う。
-//! 着手の適用、合法手生成、静止探索の捕獲生成、および静的交換評価がこの判定を使う。
+//! Promotion evaluation is kept separate from ruleset configuration in [`rules`](crate::rules) so
+//! that move generation, move application, quiescence capture generation, and static exchange
+//! evaluation share the same rule logic.
 
 use crate::board::{BOARD_RANKS, Square};
 use crate::mv::Move;
@@ -9,18 +10,36 @@ use crate::piece::{Color, PieceKind};
 use crate::position::Position;
 use crate::rules::{MoveRules, PromotionRule};
 
-/// 着手に対する成りの選択肢。
+/// Promotion options available for a move.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum PromotionChoice {
-    /// この着手では成れない。
+    /// The moving piece cannot promote on this move.
     NoPromotion,
-    /// 成るか成らないかを選択できる(第18条第5項)。
+    // 規則参照: chu-shogi.md 第18条第5項
+    /// The player may choose either to promote or to remain unpromoted.
     PromotionOptional,
-    /// 必ず成る。不成の着手は生成しない(第30条P5・P6)。
+    // 規則参照: chu-shogi.md 第30条 P5・P6
+    /// The piece must promote; leaving it unpromoted is illegal under the active promotion rules
+    /// (such as [`MoveRules::p5`] or [`MoveRules::p6`]).
     PromotionForced,
 }
 
-/// 指定升が指定対局者の敵陣(相手側の最奥4段、第3条)にあるかどうかを返す。
+// 規則参照: chu-shogi.md 第3条（敵陣＝相手側の最奥4段）
+/// Returns `true` if `square` lies inside `color`'s promotion zone (the four furthest ranks on the
+/// opponent's side).
+///
+/// For [`Color::Black`] this covers ranks `8..12`; for [`Color::White`] it covers ranks `0..4`.
+///
+/// # Examples
+///
+/// ```
+/// use minase_core::{Color, Square, promotion::in_promotion_zone};
+///
+/// assert!(in_promotion_zone(Color::Black, Square::new(0, 8).unwrap()));
+/// assert!(!in_promotion_zone(Color::Black, Square::new(0, 7).unwrap()));
+/// assert!(in_promotion_zone(Color::White, Square::new(0, 3).unwrap()));
+/// assert!(!in_promotion_zone(Color::White, Square::new(0, 4).unwrap()));
+/// ```
 #[inline]
 pub const fn in_promotion_zone(color: Color, square: Square) -> bool {
     match color {
@@ -60,14 +79,21 @@ impl MoveRules {
         )
     }
 
-    /// 指定した駒状態と捕獲条件について、成りの選択肢を返す。
+    // 規則参照: chu-shogi.md 第18条・第19条・第30条 P1〜P6
+    /// Determines the [`PromotionChoice`] for a move from explicit piece and endpoint state.
     ///
-    /// 実局面に存在しない交換列からも使える規則判定であり、第18条、第19条、
-    /// および第30条P1からP6までを適用する。
-    /// 敵陣への出入りは`from`と`to`だけで判定し、2段階移動の経由升は見ない。
-    /// 現行規則で2段階移動をする獅子、角鷹、飛鷲はいずれも成れないので、
-    /// 経由升を見ないことによって合法手は変わらない。
-    /// `deferred`は移動元の駒が成り権保留中（P1・P2・P5）かどうかを表す。
+    /// This method does not require a full [`Position`], so it can also be used for hypothetical
+    /// exchange sequences. It applies the standard chu shogi promotion rules together with the
+    /// configured local promotion variants ([`Self::promotion`], [`Self::p3`], [`Self::p4`],
+    /// [`Self::p5`], and [`Self::p6`]).
+    ///
+    /// Promotion-zone entry and exit are checked from `from` and `to` alone without inspecting a
+    /// two-step intermediate square, because all pieces with two-step movement
+    /// ([`PieceKind::Lion`], [`PieceKind::HornedFalcon`], and [`PieceKind::SoaringEagle`]) cannot
+    /// promote. Set `deferred` to `true` when the moving piece on `from` currently has deferred
+    /// promotion status (applicable under [`PromotionRule::P1`], [`PromotionRule::P2`], and
+    /// [`Self::p5`]). For full rule definitions, see the
+    /// [chu shogi rules specification](https://github.com/stepney141/minase/blob/master/docs/rules/chu-shogi.md).
     #[allow(clippy::too_many_arguments)]
     pub fn promotion_choice_for(
         self,

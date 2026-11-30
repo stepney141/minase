@@ -1,0 +1,46 @@
+{
+  "tensorrt": "10.14.1.48.post1",
+  "torch": "2.11.0+cu130",
+  "gpu": "NVIDIA GeForce RTX 3060 Ti",
+  "onnx": "/mnt/synology_nas/minase/alphazero/cycles-rl2-az/cycle-0100/train/model.onnx",
+  "warmup": 50,
+  "iters": 500,
+  "results": [
+    {
+      "batch": 16,
+      "gpu_ms": 2.142119873046875,
+      "gpu_positions_per_second": 7469.236526545161,
+      "copy_ms_median": 2.1346815046854317,
+      "copy_positions_per_second": 7495.2633284550675,
+      "copy_ms_p10": 2.127412401023321,
+      "copy_ms_p90": 2.2848281892947853
+    },
+    {
+      "batch": 96,
+      "gpu_ms": 12.24689453125,
+      "gpu_positions_per_second": 7838.72186986178,
+      "copy_ms_median": 12.169966503279284,
+      "copy_positions_per_second": 7888.271506263565,
+      "copy_ms_p10": 11.973255596240051,
+      "copy_ms_p90": 12.997946588438936
+    },
+    {
+      "batch": 144,
+      "gpu_ms": 18.2839765625,
+      "gpu_positions_per_second": 7875.748446065095,
+      "copy_ms_median": 18.48186901770532,
+      "copy_positions_per_second": 7791.419788877975,
+      "copy_ms_p10": 17.928124306490645,
+      "copy_ms_p90": 19.038847496267408
+    },
+    {
+      "batch": 288,
+      "gpu_ms": 36.14051953125,
+      "gpu_positions_per_second": 7968.89485086046,
+      "copy_ms_median": 36.4059304993134,
+      "copy_positions_per_second": 7910.799038783848,
+      "copy_ms_p10": 36.27052020456176,
+      "copy_ms_p90": 36.8449947971385
+    }
+  ]
+}

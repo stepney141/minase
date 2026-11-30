@@ -356,7 +356,7 @@ pub(super) fn root_uses_tt_static_evaluation_before_current_correction() {
     let position = bare_kings();
     let moves = legal_moves(&position);
     with_root_searcher(&position, &[], |searcher| {
-        let evaluated = evaluate(searcher.network, &position);
+        let evaluated = evaluate(searcher.evaluation, &position);
         let tt_static_eval = if evaluated == 1_000 { -1_000 } else { 1_000 };
         let correction = position_correction(searcher, position.side_to_move(), 0);
         searcher.tt.store(
@@ -389,7 +389,7 @@ fn root_stores_static_eval_only_on_a_tt_miss() {
     let position = bare_kings();
     let moves = legal_moves(&position);
     with_root_searcher(&position, &[], |searcher| {
-        let raw = evaluate(searcher.network, &position);
+        let raw = evaluate(searcher.evaluation, &position);
         searcher
             .shared
             .external_stop
@@ -894,7 +894,10 @@ fn root_window_classifies_bounds_and_cuts_off_remaining_moves() {
             assert_eq!(hit.value.unwrap().bound, bound);
             assert_eq!(hit.value.unwrap().score, score);
             assert_eq!(hit.best_move, Some(best_move));
-            assert_eq!(hit.static_eval, Some(evaluate(searcher.network, &position)));
+            assert_eq!(
+                hit.static_eval,
+                Some(evaluate(searcher.evaluation, &position))
+            );
         });
     }
 }

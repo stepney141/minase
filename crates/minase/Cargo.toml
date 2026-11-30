@@ -1,6 +1,6 @@
 [package]
 name = "minase"
-version = "3.1.1"
+version = "3.2.0"
 edition = "2024"
 rust-version = "1.92"
 description = "A USI/CECP chu shogi engine with search and evaluation built on minase-core."
@@ -14,6 +14,10 @@ include = ["src/", "nets/", "tests/", "README.md", "COPYING"]
 [package.metadata.release]
 tag-prefix = ""
 
+[package.metadata.docs.rs]
+features = ["embedded-pst-search", "search-stats"]
+rustdoc-args = ["--cfg", "docsrs"]
+
 [lints]
 workspace = true
 
@@ -25,8 +29,18 @@ lto = true
 codegen-units = 1
 
 [features]
-# Enable core invariants and compare incremental NNUE accumulators with full recomputation
-# at every evaluation in search.
+default = ["native"]
+# ホストに依存する依存クレート、実行ファイル、CECP、PV-MCTS、対局ハーネス、
+# および開発用の診断と補助モジュールを有効にする。
+# default-features = falseなら、これらを取り込まずwasm32-unknown-unknownで
+# αβ探索とローカルUSIセッションを使える。
+# 理由はdocs/adr/gate-host-dependent-code-behind-the-default-native-feature.mdにある。
+native = ["dep:clap", "dep:fs2", "dep:mimalloc", "dep:ort", "dep:procfs", "dep:serde_json"]
+# 既定では無効。ブラウザ向けのローカルUSIセッションに限り、
+# 埋め込みPST＋FMを探索の評価源として選べるようにする。
+# 理由はdocs/adr/search-with-an-evalfile-nnue-and-allow-the-embedded-pst-and-fm-only-in-the-browser-session.mdにある。
+embedded-pst-search = []
+# 探索中の差分累算値を全再計算と照合し、局面の整合性も検査する。
 invariants = ["minase-core/invariants"]
 # Disabled by default; count per-worker search statistics, printed only by the USI command `bench`.
 # See docs/adr/count-search-statistics-behind-a-feature.md.
@@ -38,25 +52,66 @@ test-util = []
 
 [dependencies]
 minase-core = { version = "0.3.1", path = "../minase-core" }
-clap = { version = "4.6.4", features = ["derive"] }
-fs2 = "0.4.3"
+clap = { version = "4.6.4", features = ["derive"], optional = true }
+fs2 = { version = "0.4.3", optional = true }
 half = { version = "2.1", default-features = false }
-mimalloc = "0.1.52"
+mimalloc = { version = "0.1.52", optional = true }
 # ONNX Runtime is loaded at run time from ORT_DYLIB_PATH, so building needs no GPU libraries.
 # See docs/adr/run-zero-network-inference-through-ort-load-dynamic.md. The version is pinned by
 # docs/adr/hold-the-onnx-runtime-environment-until-process-exit-through-ort-rc15.md.
-ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "load-dynamic", "tensorrt", "cuda", "api-28", "half"] }
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "load-dynamic", "tensorrt", "cuda", "api-28", "half"], optional = true }
 serde = { version = "1.0.228", features = ["derive"] }
-serde_json = { version = "1.0.140", features = ["float_roundtrip"] }
+serde_json = { version = "1.0.140", features = ["float_roundtrip"], optional = true }
 sha2 = "0.10"
 
 [target.'cfg(target_os = "linux")'.dependencies]
-procfs = { version = "0.18.0", default-features = false }
+procfs = { version = "0.18.0", default-features = false, optional = true }
 
 [dev-dependencies]
 flate2 = "1"
 # `cargo test`では整合検査を常に有効にする（docs/adr/enable-invariant-checks-in-tests-by-feature.md）。
 # Cargoは開発依存のフィーチャをテストなど開発依存を使うビルドにだけ統合するので、
 # `cargo build`と`cargo run`のバイナリには検査が入らない。
-minase = { path = ".", features = ["invariants", "test-util"] }
+minase = { path = ".", default-features = false, features = ["invariants", "test-util"] }
 minase-core = { version = "0.3.1", path = "../minase-core", features = ["test-util", "invariants"] }
+
+[[bin]]
+name = "minase"
+path = "src/bin/minase/main.rs"
+required-features = ["native"]
+
+[[test]]
+name = "debugging_tools"
+required-features = ["native"]
+
+[[test]]
+name = "io_log"
+required-features = ["native"]
+
+[[test]]
+name = "lishogi_import"
+required-features = ["native"]
+
+[[test]]
+name = "lishogi_validation"
+required-features = ["native"]
+
+[[test]]
+name = "match_runner"
+required-features = ["native"]
+
+[[test]]
+name = "network_loading"
+required-features = ["native"]
+
+[[test]]
+name = "rules_cli"
+required-features = ["native"]
+
+[[test]]
+name = "search_cli"
+required-features = ["native"]
+
+[[test]]
+name = "spsa_options"
+required-features = ["native"]

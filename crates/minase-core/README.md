@@ -53,7 +53,7 @@ LTO accounts for nearly all of the gain; `codegen-units = 1` alone does not help
 ## Features
 
 - `invariants`: checks the internal consistency of positions after every move. The crate's own tests always enable it; ordinary builds leave it off.
-- `test-util`: exposes the `test_util` module of test positions and helpers for dependent crates' tests.
+- `test-util`: exposes internal test positions and helpers in `test_util` for workspace and dependent crates' tests; omitted from the public docs.rs API documentation.
 
 ## License
 

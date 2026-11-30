@@ -3,56 +3,104 @@
 use core::fmt;
 use core::str::FromStr;
 
-/// 第10章のローカルルールコード。
+// 第10章（第29条〜第32条）のローカルルールコード。
+/// Local rule code identifying an individual chu shogi rule option.
+///
+/// Each code belongs to one of four rule categories: lion capture restrictions (`L0`–`L4`),
+/// promotion (`P0`–`P6`), repetition (`R1`–`R3`), and bare-king / exhaustion (`E0`–`E3`).
+/// Parsing via [`FromStr`] is ASCII case-insensitive. For detailed historical definitions and
+/// references, see the
+/// [Minase chu shogi rules specification](https://github.com/stepney141/minase/blob/master/docs/rules/chu-shogi.md).
 #[repr(u8)]
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum RuleCode {
-    /// 岡崎式の足条件付き先獅子(第29条)。標準規則と同内容。
+    // 第29条 L0
+    /// Standard lion capture restriction (*sakijishi*) with the protected-lion ("foot") condition
+    /// (Okazaki rule).
     L0,
-    /// 非獅子による取り返しを足条件なしで禁じる先獅子(第29条)。
+    // 第29条 L1
+    /// Unconditional *sakijishi* forbidding immediate recapture of a lion by a non-lion piece
+    /// regardless of whether the lion is protected.
     L1,
-    /// 麒麟成獅子の同一升例外(第29条)。
+    // 第29条 L2
+    /// Same-square exception permitting immediate recapture of a promoted lion created by a
+    /// kirin that captured a lion on the preceding move.
     L2,
-    /// 段階別の足判定(第29条)。
+    // 第29条 L3
+    /// Step-by-step protection check for two-step lion captures: if a pawn or go-between was the
+    /// opponent lion's sole defender and is captured on step 1, the lion is treated as unprotected
+    /// on step 2.
     L3,
-    /// HaChu式の先獅子の非獅子限定(第29条)。
+    // 第29条 L4
+    /// HaChu-style modifier restricting [`Self::L0`] *sakijishi* to non-lion recaptures only,
+    /// leaving lion-takes-lion captures governed by the standard lion-takes-lion rules
+    /// (adjacency, protection, and *tsukegui* capture priority).
     L4,
-    /// 標準規則の成りを表す識別子(第30条)。
+    // 第30条 P0
+    /// Standard Japan Chu Shogi Association promotion rules.
     P0,
-    /// Hodges式の成り権回復(第30条)。
+    // 第30条 P1
+    /// Hodges-style deferred promotion: a piece that declines promotion inside the promotion zone
+    /// regains the right to promote on a non-capturing move ending in the zone after making one
+    /// additional move.
     P1,
-    /// 旧英語版Wikipedia式の成り(第30条)。
+    // 第30条 P2
+    /// Legacy English Wikipedia / HaChu deferred promotion: non-capturing moves inside or leaving
+    /// the promotion zone may promote, except that a piece entering the zone without promoting
+    /// must wait one turn before promoting on a non-capturing move.
     P2,
-    /// 香車の最奥段救済(第30条)。
+    // 第30条 P3
+    /// Last-rank promotion rescue for lances, granting an extra non-capturing promotion chance on
+    /// the farthest rank like pawns.
     P3,
-    /// 仲人の最奥段救済(第30条)。
+    // 第30条 P4
+    /// Last-rank promotion rescue for go-betweens (Okazaki rule), granting an extra non-capturing
+    /// promotion chance on the farthest rank like pawns.
     P4,
-    /// HaChu式の歩兵の成り(第30条)。
+    // 第30条 P5
+    /// HaChu-style pawn promotion: removes standard last-rank non-capturing rescue and restricts a
+    /// pawn that declined promotion on entry to forced promotion only on an otherwise promotable
+    /// move reaching the farthest rank.
     P5,
-    /// HaChu式の前進専用駒の最奥段強制成り(第30条)。
+    // 第30条 P6
+    /// HaChu-style forced promotion on the farthest rank for forward-only pieces (pawns and
+    /// lances) whenever a move reaching the farthest rank is eligible to promote.
     P6,
-    /// Lishogi式の4回反復裁定(第31条)。
+    // 第31条 R1
+    /// Lishogi-style fourfold repetition adjudication (draw by default, or loss for a side whose
+    /// moves throughout the repetition span were all attacking, after at least 12 consecutive
+    /// reversible plies).
     R1,
-    /// 既出局面の再現禁止(第31条)。
+    // 第31条 R2
+    /// Strict prohibition of any move that repeats a previously occurred position with the same
+    /// side to move.
     R2,
-    /// 既出局面の4回目の出現を生じさせる着手の禁止(第31条)。
+    // 第31条 R3
+    /// Relaxed repetition prohibition forbidding only moves that would cause a fourth occurrence
+    /// of a position with the same side to move.
     R3,
-    /// 標準規則の駒枯れを表す識別子(第32条)。
+    // 第32条 E0
+    /// Standard bare-king / exhaustion adjudication.
     E0,
-    /// 王駒実捕獲による終局(第32条)。
+    // 第32条 E1
+    /// Disables checkmate adjudication so that royal-piece wins require actually capturing the
+    /// opponent's last royal piece (other endings such as repetition, exhaustion, and stalemate
+    /// still apply).
     E1,
-    /// 駒枯れ不採用(第32条)。
+    // 第32条 E2
+    /// Disables bare-king / exhaustion adjudication.
     E2,
-    /// Lishogi式裸玉即時裁定(第32条)。
+    // 第32条 E3
+    /// Lishogi-style immediate bare-king adjudication checked after each move.
     E3,
 }
 
 impl RuleCode {
-    /// 全ローカルルールコード。
+    /// All 19 supported rule codes in canonical group order from `L0` through `E3`.
     ///
-    /// 群ごとにまとめたL0からE3までの順であり、[`Rules::from_codes`](super::Rules::from_codes)の
-    /// 矛盾の報告順、`Display for Rules`、および`From<Rules> for Vec<RuleCode>`の並びを決める。
-    /// 並べ替えると報告と表示の順序が変わる。
+    /// This order governs conflict reporting in [`Rules::from_codes`](super::Rules::from_codes),
+    /// string formatting in [`Display`](fmt::Display) for [`Rules`](super::Rules), and the element
+    /// order produced by `From<Rules> for Vec<RuleCode>`.
     pub const ALL: [Self; 19] = [
         Self::L0,
         Self::L1,
@@ -120,14 +168,14 @@ impl FromStr for RuleCode {
     }
 }
 
-/// 規則コード文字列が既知のコードでないことを表すエラー。
+/// Error returned when parsing a string that does not match any known [`RuleCode`].
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct RuleCodeParseError {
     input: String,
 }
 
 impl RuleCodeParseError {
-    /// 解釈できなかった入力を返す。
+    /// Returns the unrecognized input string.
     pub fn input(&self) -> &str {
         &self.input
     }

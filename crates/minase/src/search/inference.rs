@@ -3,14 +3,14 @@
 use crate::nn::{NnError, Query};
 use std::fmt;
 
-/// 準備済みの探索器による推論を実行できない理由。
+/// Reasons why [`crate::search::Searcher::evaluate`] cannot run policy-value inference.
 #[derive(Debug)]
 pub enum EvaluationError {
-    /// αβ探索には方策と勝率を返す推論器がない。
+    /// Alpha-beta searchers do not own a policy-value neural-network evaluator.
     UnsupportedSearch,
-    /// `prepare`が成功した後に推論器が破棄されたか、まだ準備していない。
+    /// The evaluator has not been prepared yet, or was invalidated after [`crate::search::Searcher::prepare`].
     NotPrepared,
-    /// 推論器の実行または出力の検査に失敗した。
+    /// Running the evaluator or validating its output shapes and values failed.
     Inference(NnError),
 }
 

@@ -1,35 +1,39 @@
-//! Chess Engine Communication Protocol（CECP、XBoard）のアダプター。
+//! Chess Engine Communication Protocol (CECP / XBoard) adapter for chu shogi.
 //!
-//! CECPのWhiteは先手で内部の[`Color::Black`]、Blackは後手で[`Color::White`]に当たる。
-//! 手番文字と結果の符号の読み替えは本モジュールに閉じる。
-//! 待機中の入力は次の表に従う。
+//! In CECP, White moves first and maps internally to [`Color::Black`], whereas Black moves second
+//! and maps to [`Color::White`]. All side-to-move and result-sign conversions remain encapsulated
+//! in this module.
 //!
-//! | コマンド | 応答と処理 |
+//! Commands received while idle are handled as follows:
+//!
+//! | Command | Response and behavior |
 //! | --- | --- |
-//! | `xboard`、`accepted` | 無応答で無視する。 |
-//! | `protover` | `CecpProtocol::write_features`の宣言列を返す。 |
-//! | `rejected` | `setboard`、`usermove`、`ping`なら`tellusererror minase requires the <feature> feature`を出して終了し、他は無視する。 |
-//! | `variant` | `chu`だけを受理し、他は`Error (unsupported variant): <名前>`を返して継続する。 |
-//! | `new` | 規則を確認し、EvalFileのネットを準備して初期局面の対局を始める。未設定や準備の失敗は通知してセッションを終了する。 |
-//! | `force`、`go` | `PlayMode`の担当手番と応手状態を変える。 |
-//! | `setboard`、`usermove` | `handle_setboard`と`handle_usermove`で局面や着手を適用する。 |
-//! | `ping N` | `pong N`を返す。 |
-//! | `result` | 対局状態機械の`EndGame`で開始待ちへ戻り、裁定の食い違いに異議を唱えない。 |
-//! | `option`、`memory`、`cores` | `handle_option`、`handle_memory`、`handle_cores`で設定を検査する。`option EvalFile=<パス>`は読み込みを次の準備まで遅延する。 |
-//! | `time`、`otim`、`level`、`st`、`sd` | `TimeControl`の契約に従って両者の時計と探索制限を更新する。 |
-//! | `?` | 待機中は無応答で無視する。 |
-//! | `quit` | 無応答で終了する。 |
-//! | `easy`、`hard`、`post`、`nopost`、`random`、`computer`、`name`、`hint`、`draw` | 対応する機能を持たず、状態を変えずに無視する。 |
-//! | `undo`、`remove`、`analyze` | 無視すると盤面やモードが食い違うため、`Error (command not supported): <コマンド>`を返す。 |
-//! | それ以外 | `Error (unknown command): <第1語>`を返す。 |
+//! | `xboard`, `accepted` | Ignored without output. |
+//! | `protover` | Emits the supported `feature` declarations ending with `feature done=1`. |
+//! | `rejected` | If `setboard`, `usermove`, or `ping` is rejected, emits `tellusererror minase requires the <feature> feature` and terminates the session; all other features are ignored. |
+//! | `variant` | Accepts `chu`; any other variant emits `Error (unsupported variant): <name>` and continues. |
+//! | `new` | Verifies `RuleSet`, prepares the `EvalFile` evaluation network, and starts a new game from the initial position. Missing rules or preparation failures emit an error and terminate the session. |
+//! | `force`, `go` | Updates whether the engine replies automatically and which side it plays; `go` starts a search immediately when a game is active. |
+//! | `setboard`, `usermove` | Loads a board position or applies a player move, starting a search automatically if it becomes the engine's turn. |
+//! | `ping N` | Replies with `pong N`. |
+//! | `result` | Dispatches [`EngineCommand::EndGame`] to return to [`EngineLifecycle::AwaitingStart`] without disputing host adjudication. |
+//! | `option`, `memory`, `cores` | Validates and applies `RuleSet`, `EvalFile`, transposition table capacity (up to 65,536 MiB), and thread count (1 to 256). `option EvalFile=<path>` defers loading until the next preparation step. |
+//! | `time`, `otim`, `level`, `st`, `sd` | Updates both clocks and search depth or fixed move-time limits. |
+//! | `?` | Ignored while idle; while searching, stops the search and plays the current best move. |
+//! | `quit` | Ends the session without output. |
+//! | `easy`, `hard`, `post`, `nopost`, `random`, `computer`, `name`, `hint`, `draw` | Accepted and ignored without modifying state. |
+//! | `undo`, `remove`, `analyze` | Emits `Error (command not supported): <command>` because ignoring them would desynchronize board state or mode. |
+//! | Anything else | Emits `Error (unknown command): <first token>`. |
 //!
-//! 規則未設定の`new`、`go`、`setboard`、`usermove`は、固有の検査より前に
-//! `Error (required option RuleSet is not set): <コマンド名>`を出す。`new`だけはフラッシュ後に専用のエラーを返す。
-//! 最初の有効な`option RuleSet=`で現局と次局の規則を設定し、以後の指定は次局から適用する。
-//! `result`と`quit`は規則未設定でも無応答であり、対局に依存しない設定は受信時に検査して適用する。
+//! Before a valid `option RuleSet=` is configured, `new`, `go`, `setboard`, and `usermove` emit
+//! `Error (required option RuleSet is not set): <command>` ahead of command-specific checks, and
+//! `new` also flushes and returns an error wrapping [`RuleSetNotSet`]. The first valid
+//! `option RuleSet=` configures both active and pending rules, and subsequent valid values update
+//! only pending rules for the next game. `result` and `quit` remain silent even before rules are
+//! set, while game-independent options are validated and applied immediately.
 //!
-//! 先読み、引き分け提案、思考情報の出力、およびXBoardのhighlightによる対話入力は実装しない。
-//! 人間との対局は自作GUIが担う。
+//! Pondering, draw offers, thinking output, and interactive XBoard highlighting are not
+//! implemented.
 
 use std::collections::VecDeque;
 use std::io::{self, BufRead, Write};
@@ -54,7 +58,7 @@ use super::{Protocol, RuleSetNotSet};
 /// CECPから設定できる置換表容量の上限(MiB)。
 const MAX_MEMORY_MB: usize = 65_536;
 
-/// 中将棋用のCECPアダプター。
+/// CECP (XBoard) protocol adapter for chu shogi.
 pub struct CecpProtocol {
     /// 最初の有効な規則指定を受けた後に存在する対局状態。
     engine: Option<Engine>,
@@ -140,7 +144,7 @@ impl Default for CecpProtocol {
 }
 
 impl CecpProtocol {
-    /// 規則未設定のCECPセッションを構築する。
+    /// Creates a CECP session with no rule set configured yet.
     pub fn new() -> Self {
         Self {
             engine: None,
@@ -321,11 +325,21 @@ impl CecpProtocol {
         }))
     }
 
-    /// reader threadが送るCECP入力と探索イベントを並行して処理する。
+    /// Processes CECP commands from a reader-thread channel concurrently with search events.
     ///
-    /// 各入力要素は改行を除いた1コマンドとする。送信側がdropされた
-    /// 場合は、有限探索の完了を待ってからセッションを終了する。
-    /// 規則未設定の`new`はエラー行をフラッシュし、原因の型を保持したエラーを返す。
+    /// Each channel item represents one command line (trailing whitespace is trimmed). While a
+    /// search is active, stop and abort commands (`?`, `force`, `result`, `new`, and `quit`) are
+    /// checked before polling search completion, whereas other commands (including `ping`) are
+    /// queued and processed in arrival order after the search finishes. When the channel sender is
+    /// dropped, any active finite search runs to completion before this method returns.
+    ///
+    /// # Errors
+    ///
+    /// Returns any [`io::Error`] received from `input` or raised while writing to `output`.
+    /// Receiving `new` before `RuleSet` is configured flushes the error line and returns an
+    /// [`io::Error`] whose [`std::error::Error::source`] is [`RuleSetNotSet`]. Also returns an
+    /// [`io::Error`] if evaluation network preparation fails or if the search thread terminates
+    /// without emitting a finished event.
     pub fn run_channel(
         &mut self,
         input: &Receiver<io::Result<String>>,
@@ -959,6 +973,8 @@ impl TimeControl {
 }
 
 impl Protocol for CecpProtocol {
+    /// Runs a scripted CECP session sequentially, waiting for each search to finish before reading
+    /// the next command line.
     fn run(&mut self, input: &mut dyn BufRead, output: &mut dyn Write) -> io::Result<()> {
         let mut active = None;
         let mut pending = VecDeque::new();

@@ -1,11 +1,10 @@
 //! 主ワーカーと補助ワーカーの反復深化。
 
 use std::sync::atomic::Ordering as AtomicOrdering;
-use std::sync::mpsc;
 use std::time::Duration;
 
-use crate::eval::nnue::Network;
-use crate::search::events::{SearchEvent, SearchResult, StopReason};
+use crate::eval::search::SearchWeights;
+use crate::search::events::{SearchProgress, SearchResult, StopReason};
 use crate::search::{PvLine, SearchRepetition, TranspositionTable};
 use minase_core::mv::Move;
 use minase_core::position::Position;
@@ -146,7 +145,7 @@ pub(super) fn auxiliary_depths(worker_index: usize, depth_limit: u32) -> impl It
 /// N＝1の場合だけ`adopt_partial`で根の順序と途中結果の採用を有効にする。
 #[allow(clippy::too_many_arguments)]
 pub(super) fn run_main_worker(
-    nnue: &Network,
+    weights: SearchWeights<'_>,
     position: &Position,
     rules: MoveRules,
     repetition: SearchRepetition,
@@ -165,12 +164,13 @@ pub(super) fn run_main_worker(
     continuation_correction: &mut ContinuationCorrectionHistory,
     continuation_history: &ContinuationHistory,
     pawn_history: &PawnHistory,
-    events: Option<(&mpsc::Sender<SearchEvent>, u64)>,
+    on_progress: Option<&mut dyn FnMut(SearchProgress)>,
+    on_poll: Option<&mut dyn FnMut(u32)>,
     ponder: bool,
     adopt_partial: bool,
 ) -> WorkerOutcome {
     run_main_worker_with_iteration_hook(
-        nnue,
+        weights,
         position,
         rules,
         repetition,
@@ -189,7 +189,8 @@ pub(super) fn run_main_worker(
         continuation_correction,
         continuation_history,
         pawn_history,
-        events,
+        on_progress,
+        on_poll,
         ponder,
         adopt_partial,
         IterationScalingCoefficients::current(),
@@ -209,7 +210,7 @@ pub(super) fn run_main_worker(
 /// 設計判断の理由は`docs/adr/search-alphabeta-multipv-by-repeating-the-root-search-and-keep-only-complete-iterations.md`にある。
 #[allow(clippy::too_many_arguments)]
 pub(super) fn run_main_worker_with_iteration_hook(
-    nnue: &Network,
+    weights: SearchWeights<'_>,
     position: &Position,
     rules: MoveRules,
     repetition: SearchRepetition,
@@ -228,14 +229,16 @@ pub(super) fn run_main_worker_with_iteration_hook(
     continuation_correction: &mut ContinuationCorrectionHistory,
     continuation_history: &ContinuationHistory,
     pawn_history: &PawnHistory,
-    events: Option<(&mpsc::Sender<SearchEvent>, u64)>,
+    mut on_progress: Option<&mut dyn FnMut(SearchProgress)>,
+    on_poll: Option<&mut dyn FnMut(u32)>,
     ponder: bool,
     adopt_partial: bool,
     coefficients: IterationScalingCoefficients,
     mut iteration_hook: impl FnMut(u32, bool) -> bool,
 ) -> WorkerOutcome {
+    let mut poll = on_poll.map(|callback| move |ply| callback(ply));
     let mut searcher = new_searcher(
-        nnue,
+        weights,
         position,
         rules,
         repetition,
@@ -251,6 +254,9 @@ pub(super) fn run_main_worker_with_iteration_hook(
         continuation_history,
         pawn_history,
     );
+    searcher.on_poll = poll
+        .as_mut()
+        .map(|callback| callback as &mut dyn FnMut(u32));
     searcher.root_results = adopt_partial.then(RootResults::default);
     #[cfg(feature = "invariants")]
     searcher.evaluator.assert_accumulator(position, 0);
@@ -371,9 +377,8 @@ pub(super) fn run_main_worker_with_iteration_hook(
         result.depth = depth;
         completed_lines = lines;
         let elapsed = shared.clock.elapsed();
-        if let Some((sender, search_id)) = events {
-            let _ = sender.send(SearchEvent::Progress {
-                search_id,
+        if let Some(notify) = &mut on_progress {
+            notify(SearchProgress {
                 nodes: shared.nodes(),
                 elapsed,
                 lines: completed_lines
@@ -484,7 +489,7 @@ pub(super) fn main_worker_outcome(
 /// 深さ上限を完了すると自分の処理を終え、他ワーカーへ深さ完了の停止を通知しない。
 #[allow(clippy::too_many_arguments)]
 pub(super) fn run_auxiliary_worker(
-    nnue: &Network,
+    weights: SearchWeights<'_>,
     position: &Position,
     rules: MoveRules,
     repetition: SearchRepetition,
@@ -504,7 +509,7 @@ pub(super) fn run_auxiliary_worker(
     pawn_history: &PawnHistory,
 ) -> WorkerOutcome {
     let mut searcher = new_searcher(
-        nnue,
+        weights,
         position,
         rules,
         repetition,

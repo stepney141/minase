@@ -91,7 +91,7 @@ fn best_allowed_leaf(searcher: &Searcher<'_>, board: &Position, forbidden: Move)
                     .iter()
                     .all(|&reply| child.captured_squares(reply).iter().all(Option::is_none))
             );
-            -evaluate(searcher.network, &child)
+            -evaluate(searcher.evaluation, &child)
         })
         .max()
         .unwrap()

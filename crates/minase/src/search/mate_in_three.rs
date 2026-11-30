@@ -1,32 +1,67 @@
-//! 王手限定の3手以内の勝ちを、対局履歴を保った審判層の裁定で判定する。
-//! 攻め方は最後の王駒の捕獲と王手だけを指し、受け方は全合法手を指す。
-//! 受け方の王駒が2枚なら対象外とし、応手で2枚になった場合も受けとする。
+//! Check-only forced-win solver within three plies using full [`Game`] adjudication.
+//!
+//! The attacking side may play only checks or captures of the opponent's last royal piece, while
+//! the defending side considers all legal replies. Positions where the defender has two royal
+//! pieces (both King and Crown Prince) are skipped and return [`Verdict::TwoRoyals`]; a defensive
+//! reply that promotes a Drunk Elephant into a second royal piece also refutes the attack.
+//!
+//! This module does not depend on any search algorithm, evaluation function, or the `native`
+//! Cargo feature.
+//!
+//! # Example
+//!
+//! ```
+//! use minase::search::mate_in_three::{Verdict, mate_in_three};
+//! use minase_core::{Color, Game, PieceCode, PieceKind, PositionBuilder, Rules, Square};
+//!
+//! // No forced three-ply checkmate exists from the starting position.
+//! let opening = Game::new(Rules::JCSA);
+//! assert_eq!(mate_in_three(&opening)?, Verdict::NoWin);
+//!
+//! // Black's Rook can capture White's lone King immediately.
+//! let mut builder = PositionBuilder::new(Color::Black);
+//! builder.put(
+//!     Square::new(11, 0).unwrap(),
+//!     PieceCode::new(Color::Black, PieceKind::King).unwrap(),
+//! )?;
+//! builder.put(
+//!     Square::new(0, 11).unwrap(),
+//!     PieceCode::new(Color::White, PieceKind::King).unwrap(),
+//! )?;
+//! builder.put(
+//!     Square::new(0, 5).unwrap(),
+//!     PieceCode::new(Color::Black, PieceKind::Rook).unwrap(),
+//! )?;
+//! let game = Game::from_position(Rules::JCSA, builder.finish()?);
+//! assert_eq!(mate_in_three(&game)?, Verdict::Win);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
 
 use std::fmt;
 
 use minase_core::{Color, Game, GameError, GameResult, GameStatus, Move, Square};
 
-/// 手番側についての判定結果。
+/// Result of the check-only three-ply forced-win check for the side to move.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Verdict {
-    /// 王手限定の3手以内に、手番側の勝ちを強制できる。
+    /// The side to move can force a win within three plies using only checks and royal captures.
     Win,
-    /// この手の制限と手数では勝ちを強制できない。
+    /// No forced win exists within three plies under these attack restrictions.
     NoWin,
-    /// 相手の王駒が2枚あるため判定しない。
+    /// The defender currently has two royal pieces, so the check was skipped.
     TwoRoyals,
 }
 
-/// 判定の前提または審判層の着手処理に関するエラー。
+/// Errors returned by [`mate_in_three`] when preconditions or game replay fail.
 #[derive(Debug)]
 pub enum Error {
-    /// 終局後の呼び出し、または着手の受理に失敗した。
+    /// The input game has already ended, or [`Game::play`] rejected a generated move.
     Game(GameError),
-    /// 継続中の局面で、受け方の王駒が1枚でも2枚でもない。
+    /// An ongoing game has a defender royal piece count other than `1` or `2`.
     RoyalCount {
-        /// 受け方の色。
+        /// Defending player's color.
         color: Color,
-        /// 王駒の枚数。
+        /// Observed number of defending royal pieces.
         count: u32,
     },
 }
@@ -60,15 +95,17 @@ impl From<GameError> for Error {
     }
 }
 
-/// 着手直後の継続中の対局から、次に指す側の王手限定の3手以内の勝ちを調べる。
+/// Checks whether the side to move in an ongoing [`Game`] can force a check-only win within three
+/// plies.
 ///
-/// 入力の対局を変更せず、各枝で複製した[`Game`]に着手して裁定を得る。
-/// 攻め手の絞り込みと応手の並べ替えに使う利き調査は、局面の複製で行う。
+/// The input `game` is not modified; each branch clones [`Game`] to preserve full repetition and
+/// adjudication history.
 ///
 /// # Errors
 ///
-/// 終局済みの対局、受け方の王駒が0枚または3枚以上の継続局面、
-/// および審判層が生成した合法手を受理しない場合にエラーを返す。
+/// Returns [`Error::Game`] if `game` has already finished (with [`GameError::GameAlreadyOver`])
+/// or if [`Game::play`] rejects a generated legal move, and [`Error::RoyalCount`] if the defender
+/// has zero or more than two royal pieces in an ongoing game.
 pub fn mate_in_three(game: &Game) -> Result<Verdict, Error> {
     if game.result().is_some() {
         return Err(GameError::GameAlreadyOver.into());

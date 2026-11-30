@@ -1,6 +1,22 @@
-//! CECPの多段階指し手表記。
+//! Multi-leg CECP (Chess Engine Communication Protocol) move notation.
 //!
-//! 獅子、角鷹および飛鷲の2段階移動も1手として扱う(第11条・第12条)。
+//! Supports the XBoard and HaChu move format for chu shogi, representing two-stage moves by the
+//! lion, horned falcon, and soaring eagle as two comma-separated legs within a single move.
+//!
+//! # Examples
+//!
+//! ```
+//! use minase_core::Position;
+//! use minase_core::notation::cecp;
+//!
+//! let pos = Position::initial();
+//! let mv = cecp::parse(&pos, "f4f5")?;
+//! assert_eq!(cecp::legs(mv), vec!["f4f5"]);
+//! # Ok::<(), cecp::CecpError>(())
+//! ```
+
+// 獅子、角鷹および飛鷲の2段階移動も1手として扱う(chu-shogi.md 第11条・第12条)。
+// エラー種別は第3条・第4条・第11条・第12条・第18条に基づく。
 
 use core::fmt;
 
@@ -8,33 +24,33 @@ use crate::board::Square;
 use crate::mv::Move;
 use crate::position::Position;
 
-/// CECP指し手の解析エラー(第3条・第11条・第12条)。
+/// Errors returned while parsing a CECP multi-leg move string.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum CecpError {
-    /// CECP升名の不正。盤は12×12升である(第4条)。
+    /// A square name does not fall on the 12×12 board.
     InvalidSquare {
-        /// 問題の升名がある1起算のレグ番号。
+        /// 1-based leg index containing the invalid square.
         leg: usize,
-        /// レグ内の1起算の升名位置。
+        /// 1-based square position within the leg.
         field: usize,
     },
-    /// CECP着手のレグ数不正。2段階移動も1手である(第3条・第11条・第12条)。
+    /// The move does not consist of 1 or 2 legs.
     InvalidLegCount {
-        /// 入力にあったレグ数。
+        /// Number of comma-separated legs found in the input.
         found: usize,
     },
-    /// CECPレグの構文不正。2段階移動は連続する2段階である(第11条・第12条)。
+    /// A leg has invalid syntax or trailing characters after its two squares.
     MalformedLeg {
-        /// 問題の1起算のレグ番号。
+        /// 1-based index of the malformed leg.
         leg: usize,
     },
-    /// CECPレグ間の不連続。第2段階は第1段階の到達升から始まる(第11条・第12条)。
+    /// The second leg does not start at the destination square of the first leg.
     LegDiscontinuity,
-    /// CECP接尾辞の不正。成りは着手終了時に行う(第18条)。
+    /// The promotion or non-promotion suffix is invalid or appears before the final leg.
     InvalidSuffix,
-    /// CECP単一レグじっとの不正。じっとは2段階移動である(第11条・第12条)。
+    /// A single leg has identical origin and destination squares.
     InvalidJittoForm,
-    /// CECPの`@@@@`入力の不正。じっとの成立には局面上の移動が必要である(第11条・第12条)。
+    /// Input contains `@` (such as `@@@@`), which requires legal-move context to resolve.
     MalformedJittoInput,
 }
 
@@ -62,17 +78,26 @@ impl fmt::Display for CecpError {
 
 impl std::error::Error for CecpError {}
 
-/// CECPの多段階指し手表記を指し手へ変換する。
+/// Parses a CECP multi-leg move string into a canonical [`Move`].
 ///
-/// 升名は筋英字`a..=l`と段数字`1..=12`を連結し、段数字の先行ゼロは認めない。
-/// 筋aは内部の筋0、段1は先手側最下段である。レグは移動元と到達升の連結であり、
-/// 1レグまたは連続する2レグをコンマで区切る。成りの`+`、不成の`=`は末尾だけに許し、
-/// 接尾辞なしも不成とする。同じ升を往復する単一レグと`@@@@`は拒否する。
-/// `@@@@`からのじっとの決定は、合法手集合を使うプロトコル層の責務である。
+/// Each square name concatenates a file letter (`a..=l`) and a rank number (`1..=12`) with no
+/// leading zero, where file `a` is internal file `0` and rank `1` is Black's bottom rank. A leg
+/// concatenates an origin and destination square, and a move consists of either 1 leg or 2
+/// continuous legs separated by a comma. A trailing `+` indicates promotion, while `=` or no
+/// suffix indicates non-promotion; suffixes are permitted only at the end of the final leg. A
+/// single same-square leg and `@@@@` are rejected; resolving `@@@@` into a legal pass-like
+/// adjacent round-trip move (*jitto*) is the responsibility of a protocol layer with access to
+/// the legal move set.
 ///
-/// 2レグの中間升に相手駒がなければ、終点にかかわらず`mid: None`へ正規化する。
-/// その場合、移動元と到達升が等しければ正準じっとになる。
-/// [`Move`]の正準形へ変換するだけで、着手そのものの合法性は検査しない。
+/// For a two-leg move whose intermediate square does not hold an opponent's piece in `position`,
+/// `mid` is normalized to `None` regardless of destination (producing a canonical *jitto* when
+/// `to == from`). Only canonical normalization is performed; full move legality is not checked.
+///
+/// # Errors
+///
+/// Returns [`CecpError`] if the input has invalid square names, fewer than 1 or more than 2 legs,
+/// malformed leg syntax, discontinuous legs, an invalid suffix, a single same-square leg, or any
+/// `@` character.
 pub fn parse(position: &Position, input: &str) -> Result<Move, CecpError> {
     if input.bytes().any(|byte| byte == b'@') {
         return Err(CecpError::MalformedJittoInput);
@@ -114,12 +139,15 @@ pub fn parse(position: &Position, input: &str) -> Result<Move, CecpError> {
     })
 }
 
-/// 指し手をCECPの`move`行の本文列へ変換する。
+// 正準じっとの表現は chu-shogi.md 第11条・第12条による。
+
+/// Formats a [`Move`] as a sequence of CECP `move` line payloads.
 ///
-/// 経由升のない移動は1行、経由升のある移動は2行で表し、第1レグの末尾にコンマを付ける。
-/// 正準じっとは`@@@@`の1行で表す（chu-shogi.md第11条・第12条）。
-/// 成りの`+`は最終レグの末尾だけに付け、不成には接尾辞を付けない。
-/// 升名の文法は[`parse`]を参照する。
+/// A move without an intermediate capture yields 1 string; a two-stage move with an intermediate
+/// capture (`mid: Some(_)`) yields 2 strings, with a trailing comma appended to the first leg. A
+/// canonical pass-like adjacent round-trip move (*jitto*, `mid: None` and `to == from`) yields
+/// the single string `"@@@@"`. A promotion `+` is attached only to the final leg, and
+/// non-promotion carries no suffix. See [`parse`] for square coordinate conventions.
 pub fn legs(mv: Move) -> Vec<String> {
     if mv.mid.is_none() && mv.to == mv.from {
         return vec!["@@@@".to_owned()];

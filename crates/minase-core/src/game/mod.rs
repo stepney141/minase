@@ -1,7 +1,13 @@
-//! 対局の進行管理と終局裁定。
+//! Game progression, history-dependent move validation, and terminal adjudication.
 //!
-//! `adjudication`はchu-shogi.md第25条や第32条E3の「裁定」に対応する名前である。
-//! 終局裁定の`adjudication`と反復の`repetition`は、審判[`Game`]の内部で使う子モジュールである。
+//! [`Game`] owns the full referee state (current [`Position`](crate::Position), complete
+//! [`Rules`](crate::Rules), repetition history, piece-exhaustion grace state, ply count, and
+//! final [`GameResult`]), enforcing repetition rules (R1 to R3) and bare-king or piece-exhaustion
+//! adjudication while keeping [`Position`](crate::Position) and
+//! [`MoveGenerator`](crate::MoveGenerator) history-free.
+
+// `adjudication` は chu-shogi.md 第25条や第32条E3の「裁定」に対応する名前である。
+// 終局裁定の `adjudication` と反復の `repetition` は、審判 `Game` の内部で使う子モジュールである。
 
 mod adjudication;
 mod error;

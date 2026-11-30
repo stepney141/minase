@@ -31,7 +31,7 @@ fn staged_picker_classifies_capture_and_quiet_tt_moves() {
         let picked = picker
             .next(
                 &position,
-                nnue,
+                nnue.into(),
                 &generator,
                 isolated_move_picker_context(&history, &capture_history),
                 &std::cell::OnceCell::new(),
@@ -78,7 +78,7 @@ fn staged_picker_shares_tt_legality_and_capture_classification() {
             let actual: Vec<_> = std::iter::from_fn(|| {
                 picker.next(
                     &board,
-                    nnue,
+                    nnue.into(),
                     &generator,
                     isolated_move_picker_context(&history, &capture_history),
                     &cached,
@@ -274,7 +274,7 @@ fn staged_picker_matches_reference_sequence_with_changing_history() {
                     let expected = reference.next(&position, nnue, &generator, &history);
                     let actual = picker.next(
                         &position,
-                        nnue,
+                        nnue.into(),
                         &generator,
                         isolated_move_picker_context(&history, &capture_history),
                         &std::cell::OnceCell::new(),
@@ -345,7 +345,7 @@ fn picker_sequence(picker: &mut MovePicker, board: &Position) -> Vec<(Move, bool
     std::iter::from_fn(|| {
         picker.next(
             board,
-            nnue,
+            nnue.into(),
             &generator,
             isolated_move_picker_context(&history, &capture_history),
             &std::cell::OnceCell::new(),
@@ -515,7 +515,7 @@ fn assert_killer_hint(
             let actual: Vec<_> = std::iter::from_fn(|| {
                 picker.next(
                     board,
-                    nnue,
+                    nnue.into(),
                     &generator,
                     isolated_move_picker_context(&history, &capture_history),
                     &std::cell::OnceCell::new(),
@@ -724,7 +724,7 @@ fn limited_quiet_picker_preserves_original_ordinals_and_promotions() {
                     let mut skipping = false;
                     while let Some(actual) = picker.next(
                         &board,
-                        nnue,
+                        nnue.into(),
                         &generator,
                         context,
                         &std::cell::OnceCell::new(),

@@ -1,29 +1,29 @@
-//! 駒の所有者と対局者の数。
+//! Player colors and player count.
 
-/// 対局者の数(2)。
+/// Number of players (`2`).
 pub const COLOR_COUNT: usize = 2;
 
-/// 駒の所有者。
+/// Player side (piece owner).
 #[repr(u8)]
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Color {
-    /// 先手。
+    /// First player (sente), advancing toward increasing [`Square::rank`](crate::Square::rank).
     Black = 0,
-    /// 後手。
+    /// Second player (gote), advancing toward decreasing [`Square::rank`](crate::Square::rank).
     White = 1,
 }
 
 impl Color {
-    /// 両対局者。
+    /// Both player colors in discriminant order (`[Color::Black, Color::White]`).
     pub const ALL: [Self; COLOR_COUNT] = [Self::Black, Self::White];
 
-    /// 配列添字用の番号を返す。
+    /// Returns the `0..2` discriminant index for array lookup.
     #[inline]
     pub const fn index(self) -> usize {
         self as usize
     }
 
-    /// 相手側を返す。
+    /// Returns the opposing player color.
     #[inline]
     pub const fn opposite(self) -> Self {
         match self {

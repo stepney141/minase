@@ -35,7 +35,7 @@ HalfKP-hm-b8を残す案は、HalfKP_vmが王の位置で条件付ける入力�
 ## 結果
 
 番号付け、区分、鏡映、および全再計算の条件は`crates/minase/src/eval/nnue/input/half_kp_vm.rs`のdocコメントにある。
-王駒が1枚もない視点と、基準の王駒が2枚以上ある視点は静的評価できないので、HalfKP_vmの探索は根で検査する（[探索のADR](search-with-an-evalfile-nnue-whose-structure-is-chosen-on-load.md)）。
+王駒が1枚もない視点と、基準の王駒が2枚以上ある視点は静的評価できないので、HalfKP_vmの探索は根で検査する（[探索のADR](search-with-an-evalfile-nnue-and-allow-the-embedded-pst-and-fm-only-in-the-browser-session.md)）。
 教師のうち探索値を持つ学習の対象の局面で、基準の王駒が一意でなければ、学習器はエラーで止まる。
 HalfKP_vmの第1層は幅256で約494 MBになり、ネットはファイル全体のSHA-256で識別して外部に置く。
 HalfKP_vmが中将棋で効くかは本決定では確かめておらず、A型の世代反復の後に起案するHalfKP_vmの世代反復で確かめる。

@@ -1,4 +1,4 @@
-//! 対局用MCTSの1手の時間内訳、バッチ分布、および評価依頼の重複。
+// 対局用MCTSの1手の時間内訳、バッチ分布、および評価依頼の重複。
 
 use std::collections::HashMap;
 use std::fmt::{self, Write as _};
@@ -6,35 +6,35 @@ use std::time::Duration;
 
 use crate::search::StopReason;
 
-/// 根の初回評価とは別に試みた収集の終わり方。
+// 根の初回評価とは別に試みた収集の終わり方。
 #[derive(Clone, Copy)]
 pub(super) enum CollectionEnd {
-    /// 枠を使う降下か、当たりと重複の降下が上限に達した。
+    // 枠を使う降下か、当たりと重複の降下が上限に達した。
     Full,
-    /// 評価待ちの葉に衝突した。
+    // 評価待ちの葉に衝突した。
     Collision,
-    /// 木の容量が尽きた。
+    // 木の容量が尽きた。
     Capacity,
-    /// 外部停止、ノード上限、根の確定、またはsoftの時間予算により途中で抜けた。
+    // 外部停止、ノード上限、根の確定、またはsoftの時間予算により途中で抜けた。
     Limit,
 }
 
-/// 1回の探索の計測値。累計は探索スレッドの局所で更新する。
-///
-/// 時間は`Instant`で測る。`prepare`は木の準備と持ち越し判定、`select`は根を含む
-/// 葉選択と評価依頼の振り分け、`replay`はその内訳である局面の再生と合法手生成、
-/// `evaluate`は特徴符号化と推論側の評価・出力検査を足した時間、`backup`はキャッシュへの追加、
-/// 温度適用と木への反映、`finish`は評価値・読み筋・最善手の組み立てにかかった時間。
-/// `encode-us`は探索側の入力符号化、`infer-us`は推論スレッドで評価器が報告したネット実行、
-/// `wait-us`は探索スレッドが結果の受信を待った時間。ネット実行に対する待ちの比
-/// `wait-us / infer-us`が小さいほど、推論と探索を重ね合わせられたことを示す。
-///
-/// `batches`は評価器の呼び出し回数。根の評価を含むシミュレーション数は、ネットへ送った
-/// `evaluated`、即時に反映した`cache_hits`、同じバッチの結果を使った`batch_duplicates`、
-/// NN評価なしで逆伝播した`backed_up`の和。`empty_batches`は推論せずに終わった収集の回数。
-/// `batch_sizes` は1件から順に依頼数ごとの推論回数、`collection_ends` は空も含めた
-/// 収集終了の理由別回数、`time_capped` は時間によりさらにバッチ上限を下げた回数。
-/// `stop`は探索自体の終了理由、`duplicates`はネットへ送った依頼のバッチ・探索・対局内の重複数。
+// 1回の探索の計測値。累計は探索スレッドの局所で更新する。
+//
+// 時間は`Instant`で測る。`prepare`は木の準備と持ち越し判定、`select`は根を含む
+// 葉選択と評価依頼の振り分け、`replay`はその内訳である局面の再生と合法手生成、
+// `evaluate`は特徴符号化と推論側の評価・出力検査を足した時間、`backup`はキャッシュへの追加、
+// 温度適用と木への反映、`finish`は評価値・読み筋・最善手の組み立てにかかった時間。
+// `encode-us`は探索側の入力符号化、`infer-us`は推論スレッドで評価器が報告したネット実行、
+// `wait-us`は探索スレッドが結果の受信を待った時間。ネット実行に対する待ちの比
+// `wait-us / infer-us`が小さいほど、推論と探索を重ね合わせられたことを示す。
+//
+// `batches`は評価器の呼び出し回数。根の評価を含むシミュレーション数は、ネットへ送った
+// `evaluated`、即時に反映した`cache_hits`、同じバッチの結果を使った`batch_duplicates`、
+// NN評価なしで逆伝播した`backed_up`の和。`empty_batches`は推論せずに終わった収集の回数。
+// `batch_sizes` は1件から順に依頼数ごとの推論回数、`collection_ends` は空も含めた
+// 収集終了の理由別回数、`time_capped` は時間によりさらにバッチ上限を下げた回数。
+// `stop`は探索自体の終了理由、`duplicates`はネットへ送った依頼のバッチ・探索・対局内の重複数。
 #[derive(Default)]
 pub(crate) struct SearchProfile {
     pub(super) prepare: Duration,
@@ -83,10 +83,10 @@ impl SearchProfile {
         self.infer = self.infer.zip(infer).map(|(total, batch)| total + batch);
     }
 
-    /// 正常終了した探索の `movestats profile` 行を返す。時間は切り捨てた整数の
-    /// マイクロ秒。バッチ分布は依頼数の昇順に `依頼数:回数` を並べ、0回の幅を省く。
-    /// 分布が空、符号化・推論時間が未計測、または重複計数が無効なら該当欄は`-`。
-    /// `end-collision` は最初の衝突で終えた収集の回数で、衝突した降下の総数に等しい。
+    // 正常終了した探索の `movestats profile` 行を返す。時間は切り捨てた整数の
+    // マイクロ秒。バッチ分布は依頼数の昇順に `依頼数:回数` を並べ、0回の幅を省く。
+    // 分布が空、符号化・推論時間が未計測、または重複計数が無効なら該当欄は`-`。
+    // `end-collision` は最初の衝突で終えた収集の回数で、衝突した降下の総数に等しい。
     pub(super) fn line(&self) -> String {
         let [full, collision, capacity, limit] = self.collection_ends;
         let stop = self.stop.expect("a completed profile has a stop reason");
@@ -149,7 +149,7 @@ impl<T: fmt::Display> fmt::Display for Optional<T> {
     }
 }
 
-/// 重複する各依頼を、最も狭い区分だけに数える。
+// 重複する各依頼を、最も狭い区分だけに数える。
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) struct DuplicateCounts {
     batch: u64,
@@ -157,7 +157,7 @@ pub(super) struct DuplicateCounts {
     game: u64,
 }
 
-/// 対局中に計数した鍵を、その鍵を最後に出したバッチ番号に対応付ける。
+// 対局中に計数した鍵を、その鍵を最後に出したバッチ番号に対応付ける。
 #[derive(Default)]
 pub(crate) struct DuplicateHistory {
     last_batch: HashMap<u64, u64>,

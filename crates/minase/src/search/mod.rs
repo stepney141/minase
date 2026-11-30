@@ -1,11 +1,66 @@
-//! 探索方式に依存しない入力、出力、および実行の境界。
+//! Search-algorithm-independent inputs, outputs, execution handles, and score constants.
 //!
-//! [`Searcher`]が方式ごとの状態とオプションを束ね、[`SearchHandle`]との間で所有権を受け渡す。
-//! [`SearchLimits`]、[`SearchSnapshot`]、[`SearchEvent`]は各方式が共通に使う。
-//! αβ探索に固有の処理は`alphabeta`へ閉じ、同期版の[`search()`]は
-//! 呼び出し側が用意した置換表と[`HistoryTables`]でαβ探索を実行する。
-//! 探索方式の間で共有する調整係数の表は`params`に、持ち時間の配分は`budget`に置く。
-//! [`mate_in_three`]は、王手限定の3手以内の勝ちを審判層の裁定で判定し、探索方式にも評価関数にも依存しない。
+//! [`Searcher`] owns algorithm-specific state and options and transfers ownership to and from
+//! [`SearchHandle`] while an asynchronous search is running. [`SearchLimits`],
+//! [`SearchSnapshot`], and [`SearchEvent`] are shared across search algorithms.
+//!
+//! Alpha-beta search lives in [`alphabeta`], and synchronous entry points [`search()`] and
+//! [`search_on_current_thread()`] execute alpha-beta search using caller-managed
+//! [`TranspositionTable`] and [`HistoryTables`] instances. [`mate_in_three`] detects forced
+//! check-only wins within three plies using rule adjudication without depending on any search
+//! algorithm or evaluation function. Policy-value Monte Carlo tree search (`mcts`) is available
+//! when the `native` Cargo feature is enabled.
+//!
+//! # Example
+//!
+//! Run a one-ply synchronous alpha-beta search from the initial chu shogi position with a minimal
+//! in-memory NNUE network:
+//!
+//! ```
+//! use minase::eval::nnue::input::FeatureSet;
+//! use minase::eval::nnue::{LayerStackNetwork, LayerStackParameters, Network};
+//! use minase::search::{
+//!     DEFAULT_THREADS, HistoryTables, SearchLimits, SearchSnapshot, TranspositionTable, search,
+//! };
+//! use minase_core::{Game, Rules};
+//!
+//! let features = FeatureSet::A.spec().piece_inputs();
+//! let width = 2;
+//! let nnue = Network::LayerStack(LayerStackNetwork::new(LayerStackParameters {
+//!     width,
+//!     fv_scale: 16,
+//!     ft_biases: vec![0; width],
+//!     ft_weights: vec![0; features * width],
+//!     psqt_bias: 0,
+//!     psqt_weights: vec![0; features],
+//!     l1_biases: vec![0; 16],
+//!     l1_weights: vec![0; 16 * width],
+//!     l2_biases: vec![0; 32],
+//!     l2_weights: vec![0; 32 * 30],
+//!     output_bias: 0,
+//!     output_weights: vec![0; 32],
+//! })?);
+//!
+//! let game = Game::new(Rules::JCSA);
+//! let snapshot = SearchSnapshot::from_game(&game)?;
+//! let limits = SearchLimits::new(Some(1), None, None, None)?;
+//! let mut tt = TranspositionTable::new(1)?;
+//! let mut histories = HistoryTables::new(DEFAULT_THREADS);
+//!
+//! let result = search(
+//!     &nnue,
+//!     &snapshot,
+//!     &limits,
+//!     DEFAULT_THREADS,
+//!     &mut tt,
+//!     &mut histories,
+//! )?;
+//! assert!(snapshot.root_moves().contains(&result.best_move));
+//! assert_eq!(result.depth, 1);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+
+// 探索方式の間で共有する調整係数の表は `params` に、持ち時間の配分は `budget` に置く。
 
 pub mod alphabeta;
 mod budget;
@@ -13,9 +68,11 @@ mod clock;
 mod error;
 mod events;
 mod handle;
+#[cfg(feature = "native")]
 mod inference;
 mod limits;
 pub mod mate_in_three;
+#[cfg(feature = "native")]
 pub mod mcts;
 pub(crate) mod params;
 mod searcher;
@@ -35,10 +92,15 @@ pub(crate) use alphabeta::tt::{Bound, Hit};
 pub use alphabeta::tt::{
     DEFAULT_SIZE_MB as DEFAULT_TT_SIZE_MB, TranspositionTable, TranspositionTableError,
 };
+#[cfg(feature = "native")]
 pub(crate) use clock::MonotonicClock;
+pub use clock::SearchClock;
 pub use error::SearchError;
-pub use events::{PvLine, SearchEvent, SearchResult, StopReason};
-pub use handle::{SearchHandle, SearchJoinError, search};
+pub use events::{PvLine, SearchCompletion, SearchEvent, SearchProgress, SearchResult, StopReason};
+pub use handle::{
+    CurrentThreadSearchControl, SearchHandle, SearchJoinError, search, search_on_current_thread,
+};
+#[cfg(feature = "native")]
 pub use inference::EvaluationError;
 pub use limits::{ClockLimits, SearchLimits};
 pub use searcher::{
@@ -49,32 +111,44 @@ pub use snapshot::{SearchRepetition, SearchSnapshot};
 
 use core::num::NonZeroUsize;
 
-/// MultiPVの設定値の上限。
-/// 合法手から方策の要素への写像は単射であることを試験済みなので、合法手数は35,856を超えない。
-/// 根拠は`docs/adr/encode-the-zero-policy-as-249-planes-per-from-square.md`にある。
-pub const MULTI_PV_LIMIT: usize = crate::nn::POLICY_SIZE;
+// 根拠は `docs/adr/encode-the-zero-policy-as-249-planes-per-from-square.md` にある。
+/// Upper bound on the `MultiPV` setting.
+///
+/// The mapping from legal moves to neural-network policy indices is injective, so no legal
+/// position has more than 35,856 legal moves.
+pub const MULTI_PV_LIMIT: usize = 35_856;
 
-/// 王駒の捕獲または合法手なしによる勝敗を表す評価値の基準。
-/// 勝ちの値は `MATE - d`、負けの値はその負値とし、dは双方の各1着手を1手と数えた根から終局までの手数である。
-/// dには最後の王駒を取る着手も含める。
+/// Base score for a forced win or loss by capturing the opponent's last royal piece or leaving no
+/// legal moves.
+///
+/// A win is scored as `MATE - d` and a loss as `-(MATE - d)`, where `d` is the number of plies
+/// from the search root to game end, including the final royal capture.
 pub const MATE: i32 = 30_000;
 
-/// 探索が扱う最大ply。
+/// Maximum search depth in plies.
 pub const MAX_PLY: u32 = 256;
 
-/// 絶対値がこの値以上なら詰み帯として扱う閾値。
-/// 静的評価の絶対値はこの値未満に保ち、置換表に保存する評価値は詰み距離の変換後も`i16`に収める。
+/// Score magnitude threshold separating mate scores from non-mate scores.
+///
+/// Scores with `score.abs() >= MATE_THRESHOLD` belong to the mate band. Static evaluations stay
+/// strictly below this threshold, and transposition-table scores remain within `i16` after
+/// mate-distance normalization.
 pub const MATE_THRESHOLD: i32 = MATE - MAX_PLY as i32;
 
-/// 反復による勝敗を表す専用の帯の勝ちの基準値。勝ちは `REPETITION_WIN - ply`、負けはその負値。
+/// Base score for path-dependent repetition wins and losses.
 ///
-/// R1の攻撃側の負けと、R2・R3で合法手がすべて禁止手の局面の負けに使う。
-/// どちらも対局履歴と探索経路に依存する値なので、置換表では手数補正をせず、打ち切りにも使わない。
-/// 通常の評価値はNNUEの`EVALUATION_LIMIT`で絶対値28,999以下に制限され、この帯に届かない。
+/// A repetition win is scored as `REPETITION_WIN - ply` and a repetition loss as
+/// `-(REPETITION_WIN - ply)`. This band represents attacking-side losses under fourfold
+/// repetition (`R1`) and losses when all legal moves are forbidden by repetition rules (`R2` and
+/// `R3`). Because these outcomes depend on game history and search path, the transposition table
+/// neither adjusts their ply distance nor uses them for cutoffs. Normal NNUE evaluations are
+/// clamped to `±28,999` and never reach this band.
 pub const REPETITION_WIN: i32 = MATE_THRESHOLD - 1;
 
-/// 絶対値がこの値以上`MATE_THRESHOLD`未満なら、反復による勝敗の専用の帯とする。
-/// 用途と置換表での扱いは[`REPETITION_WIN`]に従う。
+/// Lower magnitude bound of the path-dependent repetition win/loss band.
+///
+/// Scores with `REPETITION_BAND_START <= score.abs() < MATE_THRESHOLD` follow the semantics
+/// documented on [`REPETITION_WIN`].
 pub const REPETITION_BAND_START: i32 = REPETITION_WIN - MAX_PLY as i32;
 
 const _: () = assert!(crate::eval::nnue::EVALUATION_LIMIT < REPETITION_BAND_START);
@@ -85,17 +159,31 @@ pub(crate) fn in_repetition_band(score: i32) -> bool {
     (REPETITION_BAND_START..MATE_THRESHOLD).contains(&score.abs())
 }
 
-/// 引き分けを表す評価値。
+/// Default evaluation score representing a neutral draw.
 pub const DRAW_SCORE: i32 = 0;
 
-/// chu-shogi.md第31条R1の引き分けの値の絶対値の上限。
-/// 評価関数の出力の範囲と同じであり、[`REPETITION_BAND_START`]以上の
-/// 反復の勝敗の専用の帯にも、詰みの帯にも入らない。
+// chu-shogi.md 第31条 R1 の引き分けの値の上限。
+/// Maximum absolute value allowed for the draw score under fourfold repetition (`R1`).
+///
+/// This bound matches the static evaluation output range (`±28,999`), keeping configured draw
+/// scores strictly below both [`REPETITION_BAND_START`] and [`MATE_THRESHOLD`]. See
+/// [the chu shogi rule book](https://github.com/stepney141/minase/blob/master/docs/rules/chu-shogi.md)
+/// for the repetition adjudication rules.
 pub const DRAW_VALUE_LIMIT: i32 = crate::eval::nnue::EVALUATION_LIMIT;
 
 const _: () = assert!(DRAW_VALUE_LIMIT < REPETITION_BAND_START);
 
-/// 探索に使う既定のワーカー数。
-/// 利用可能なCPU数で暗黙に変えず、並列探索は呼び出し側が明示したときに使う。
-/// 判断の理由は`docs/adr/keep-default-threads-at-one.md`にある。
+// 判断の理由は `docs/adr/keep-default-threads-at-one.md` にある。
+/// Default number of search worker threads (`1`).
+///
+/// The engine does not scale thread count automatically to available CPU cores; callers opt into
+/// parallel search explicitly.
 pub const DEFAULT_THREADS: NonZeroUsize = NonZeroUsize::new(1).unwrap();
+
+#[cfg(all(test, feature = "native"))]
+mod tests {
+    #[test]
+    fn multi_pv_limit_matches_policy_size() {
+        assert_eq!(super::MULTI_PV_LIMIT, crate::nn::POLICY_SIZE);
+    }
+}

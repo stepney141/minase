@@ -152,10 +152,11 @@
 | NNUEのネットを埋め込まず、USIのオプションEvalFileで外部のファイルから読む | [plans/archived/nnue-external-network-file.md](plans/archived/nnue-external-network-file.md) | 完了（採用） | 2026年11月17日 |
 | NNUEをtataraに倣った枠組みへ載せ替え、HalfKP_vm（256x2-32-32）を加える | [plans/archived/nnue-tatara-framework-and-halfkp-vm.md](plans/archived/nnue-tatara-framework-and-halfkp-vm.md) | 完了（採用） | 2026年11月19日 |
 | PV-MCTSのデバッグ道具（根の統計の表示、探索木の不変条件の検査、PV-MCTSのbench） | [plans/archived/mcts-debugging-tools.md](plans/archived/mcts-debugging-tools.md) | 完了（採用） | 2026年11月17日 |
-| ブラウザ内で動く対局アプリ（minase-chushogi-wasm） | [plans/browser-wasm-app.md](plans/browser-wasm-app.md) | 起案 | |
-| NNUE学習器のGPU高速化 | [plans/nnue-trainer-gpu-speedup.md](plans/nnue-trainer-gpu-speedup.md) | 起案 | |
+| ブラウザ内で動く対局アプリ（minase-chushogi-wasm） | [plans/archived/browser-wasm-app.md](plans/archived/browser-wasm-app.md) | 完了（採用） | 2026年11月29日 |
+| NNUE学習器のGPU高速化 | [plans/archived/nnue-trainer-gpu-speedup.md](plans/archived/nnue-trainer-gpu-speedup.md) | 完了（一部不採用） | 2026年11月29日 |
 | AlphaZero型探索の学習器と自己対局生成のGPU実行の高速化 | [plans/archived/alphazero-rl-gpu-speedup.md](plans/archived/alphazero-rl-gpu-speedup.md) | 完了（一部不採用） | 2026年11月28日 |
 | 対局用PV-MCTSの葉収集、バッチ推論、およびNNキャッシュの高速化 | [plans/archived/mcts-search-gpu-speedup.md](plans/archived/mcts-search-gpu-speedup.md) | 完了（一部不採用） | 2026年11月30日 |
+| docs.rs 向け公開ドキュメントの全面改訂 | [plans/archived/docs-rs-documentation.md](plans/archived/docs-rs-documentation.md) | 完了（採用） | 2026年11月30日 |
 
 ## 現在地
 
@@ -186,7 +187,6 @@ A型はtataraのLayerStackに載っており、HalfKP_vmもエンジン、学習
 | [先読みなしの教師での間引きの比較](plans/nnue-subsample-no-lookahead.md) | 同じ局面数を少数の対局から採る学習と多数の対局から採る学習を比べ、対局数が多いほど良いという効果が、後続の局面の探索値を混ぜない現行の教師でも残るかを確かめる。 | 起案の段階である。2026年11月20日に、記録する局面の間引きの着手の前提から外した。世代反復は第3世代で中断して閉じたので、その結果を見て、続けるかを利用者が決める。 | なし |
 | [記録する局面の間引き](plans/sparse-teacher-recording.md) | 4分の1の手だけを2万ノードで探索して記録し、残りの手を少ないノード数で指して、同じ計算量で対局数を増やす。世代反復で最後に強いと判定された世代の教師と同じネットを使い、生成の計算量をそろえて教師を生成し、学んだネットをその世代のネットと段階ゲートで比べる。 | 起案の段階である。本文は世代反復の完了を前提に書かれているが、世代反復は第3世代で中断して閉じた。着手の前に、比べる相手を第3世代の教師とネットとして前提の記述を見直し、計算機を借りるので、利用者の着手の指示を待つ。 | 世代反復の第3世代の教師とネット（基準に使い、標準レシピが固定した教師の作り方を変えるため） |
 | [3処理を外した教師のNNUE](plans/nnue-teacher-without-adjudication.md) | 第3世代の教師と同じ第2世代のネットとシードで、王手の除外、開始局面の選別、および評価値による打ち切りを外した教師を生成し、学んだネットを第3世代のネットと、`lishogi`の段階ゲートの強さと、HaChuとの対局で優勢から勝ち切るまでの手数（[調査報告](audits/mating-speed-against-hachu-2026-11-25.md)）で比べる。 | 起案の段階である。レビューの後に利用者の着手の指示を待つ。生成機を借りるかryzen0で生成するかは、フェーズ0の貸出なしの測定の後に利用者が決める。 | 世代反復の第2世代のネット、第3世代の教師とネット、および反復のコミット |
-| [NNUE学習器のGPU高速化](plans/nnue-trainer-gpu-speedup.md) | [GPU計算ボトルネック調査](audits/gpu-computation-bottlenecks-2026-11-28.md)に基づき、学習と検証の教師データのバッチを組む処理をGPUの更新と並行させ、`Simple`で更新しても値の変わらない行のAdamWと勾配の消去を省き、第1層の勾配の集約などのカーネルを見直して、学習の結果を変えずに学習を速くする。 | 起案の段階である。レビューの後に利用者の着手の指示を待つ。 | なし（独立に開発でき、変更後にCPU参照一致と検証の損失で確かめる） |
 
 世代反復の最終候補は、[NNUEの構成の見直し](plans/archived/nnue-architecture-revision.md)をmasterへ統合する前のネットと比べる。
 見直した構成は、統合前のネットより強いと判定されないまま、世代反復で使う構成として統合された。
@@ -252,7 +252,6 @@ NNUEの世代反復は2026年11月25日に中断して閉じたので、2回目�
 ### 配備
 
 - [lishogi Bot接続](plans/lishogi-bot.md)は公開運用中であり、完了条件の達成状況の確認と配備方式の記述の見直しが残っている。Botと開発用GUIは2026年11月28日から、minase 3.1.1と、Hugging Face Hubから取得する世代反復の第3世代のA型のネットを使う。3.1.1は、探索と時間管理の係数をこのネットに合わせてSPSAで調整し直した3.1.0（[調整の記録](measurements/adhoc/nnue-gen3-search-retune.md)）を、探索の結果を変えずに速くした版である（[第3期の高速化](plans/archived/movegen-speedup-3.md)）。Botと開発用GUIのイメージはRust 1.98でビルドしており、bench深さ16のサイクル数で比べた3.1.0からの速度比は、Botの`target-cpu=native`のビルドで約1.11倍、開発用GUIの`x86-64`のビルドで約1.18倍であり、測定機のRust 1.100のビルドの1.160倍とは異なる。エンジンの起動引数`--rules`の削除と、規則セットとネットをUSIのオプションで必須にした変更（[起動引数と診断ツールをUSIへ移す計画](plans/archived/cli-to-usi.md)）への追従は、2026年11月24日にBotと開発用GUIの両方で終えた。ネットだけを替えるときは、エンジンの[リリース](guides/release.md)を要さず、Botの配備一式が指定するネットを替える。
-- [ブラウザ内で動く対局アプリ](plans/browser-wasm-app.md)は、開発用GUIの人間対AIの画面を、minaseをwasmにしてブラウザの中だけで動かす静的なWebアプリとして別リポジトリ`minase-chushogi-wasm`へ切り出し、GitHub Pagesで公開する計画である。起案の段階にあり、レビューの後に利用者の着手の指示を待つ。最初に、探索中の入力をJSPIで受け取れることと、iPhoneのメモリとスタックに収まることを実機で確かめる。
 
 ### 前提の見直しが要る計画
 

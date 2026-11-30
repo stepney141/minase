@@ -1,0 +1,281 @@
+diff --git a/crates/minase-trainer/kernels/layerstack/backward.cu b/crates/minase-trainer/kernels/layerstack/backward.cu
+index c36d3e96..a1aa1227 100644
+--- a/crates/minase-trainer/kernels/layerstack/backward.cu
++++ b/crates/minase-trainer/kernels/layerstack/backward.cu
+@@ -39,53 +39,100 @@ extern "C" __global__ void ls_backward(
+     if (t < 32 && !isfinite(du[t])) atomicOr(nonfinite, 1u);
+ }
+ 
+-// Each warp reads adjacent columns and sums one contiguous group of positions.
+-// All lanes reach the barriers, including those for out-of-range columns.
+-__device__ double ls_column_sum(double value, double* scratch) {
+-    unsigned t = threadIdx.x, warp = t / 32;
+-    scratch[t] = value;
+-    __syncthreads();
+-    if (warp < 2) scratch[t] += scratch[t + 64];
++// Each warp sums 32 contiguous positions in ascending order in f64.
++// For each column, warp 0 gets (p0 + p2) + (p1 + p3), the (2, 1) tree.
++template <unsigned Rows>
++static __device__ __forceinline__ void ls_column_sum(double (&values)[Rows], double* scratch) {
++    unsigned lane = threadIdx.x % 32, warp = threadIdx.x / 32;
++    if (warp) {
++        #pragma unroll
++        for (unsigned o = 0; o < Rows; ++o)
++            scratch[((warp - 1) * Rows + o) * 32 + lane] = values[o];
++    }
+     __syncthreads();
+-    if (!warp) scratch[t] += scratch[t + 32];
++    if (warp == 1) {
++        #pragma unroll
++        for (unsigned o = 0; o < Rows; ++o)
++            scratch[o * 32 + lane] += scratch[(2 * Rows + o) * 32 + lane];
++    }
+     __syncthreads();
+-    return scratch[t % 32];
++    if (!warp) {
++        #pragma unroll
++        for (unsigned o = 0; o < Rows; ++o)
++            values[o] = (values[o] + scratch[(Rows + o) * 32 + lane]) + scratch[o * 32 + lane];
++    }
+ }
+ 
+-// Columns: FT bias H/2, L1 16H+16, L2 960+32, L3 32+1.
+-// Shared L1 is copied only at final reduction. Each block reduces 128 positions
+-// for up to 32 columns, without a [B,16,H] tensor.
++// One coalesced activation load feeds four output rows. L2 has 30 inputs,
++// so its last two lanes wait at the barriers without loading or storing.
++static __device__ __forceinline__ void ls_weight_partials(
++    const float* activations, const float* derivatives, double* partials, double* scratch,
++    unsigned B, unsigned H, unsigned width, unsigned tile) {
++    unsigned lane = threadIdx.x % 32, warp = threadIdx.x / 32;
++    unsigned tiles = (width + 31) / 32;
++    unsigned j = (tile % tiles) * 32 + lane;
++    unsigned output = (tile / tiles) * 4;
++    unsigned begin = blockIdx.y * 128 + warp * 32;
++    double sums[4] = {};
++    if (j < width) {
++        for (unsigned b = begin; b < min(begin + 32, B); ++b) {
++            float a = activations[(unsigned long long)b * (3 * H + 82) + j];
++            const float* d = derivatives + (unsigned long long)b * (2 * H + 49) + output;
++            #pragma unroll
++            for (unsigned o = 0; o < 4; ++o)
++                sums[o] += (double)(d[o] * a);
++        }
++    }
++    ls_column_sum(sums, scratch);
++    if (!warp && j < width) {
++        #pragma unroll
++        for (unsigned o = 0; o < 4; ++o)
++            partials[(output + o) * width + j] = sums[o];
++    }
++}
++
++// Keep FT bias, L1, L2, L3 in the original column order in partials.
++// Shared L1 is copied only at final reduction, without a [B,16,H] tensor.
+ extern "C" __global__ void ls_head_partials(
+     const float* forward, const float* backward, double* partials,
+     unsigned B, unsigned H, unsigned columns) {
+     unsigned lane = threadIdx.x % 32, warp = threadIdx.x / 32;
+-    unsigned column = blockIdx.x * 32 + lane;
++    unsigned tile = blockIdx.x, half = H / 2, l1_tiles = 4 * ((H + 31) / 32);
++    double* out = partials + (unsigned long long)blockIdx.y * columns;
++    __shared__ double scratch[3 * 4 * 32];
++    if (tile < l1_tiles) {
++        ls_weight_partials(forward + 2 * H, backward + 2 * H, out + half,
++                           scratch, B, H, H, tile);
++        return;
++    }
++    if (tile - l1_tiles < 8) {
++        ls_weight_partials(forward + 3 * H + 16, backward + 2 * H + 16,
++                           out + half + 16 * H + 16, scratch, B, H, 30, tile - l1_tiles);
++        return;
++    }
++
++    // Pack the remaining columns into tiles, skipping the two weight matrices.
++    unsigned scalar = (tile - l1_tiles - 8) * 32 + lane;
++    unsigned column = scalar + (scalar >= half ? 16 * H : 0)
++                            + (scalar >= half + 16 ? 960 : 0);
+     unsigned begin = blockIdx.y * 128 + warp * 32;
+-    __shared__ double scratch[128];
+-    double value = 0;
++    double sum[1] = {};
+     if (column < columns) {
+         for (unsigned b = begin; b < min(begin + 32, B); ++b) {
+-            unsigned c = column;
+-            const float* a = forward + (unsigned long long)b * (3 * H + 82);
+-            const float* product = a + 2 * H; const float* z = product + H + 16;
+-            const float* u = z + 30;
++            unsigned c = scalar;
++            const float* u = forward + (unsigned long long)b * (3 * H + 82) + 3 * H + 46;
+             const float* da = backward + (unsigned long long)b * (2 * H + 49);
+-            const float* dy = da + 2 * H; const float* du = dy + 16; float gy = du[32];
+-            if (c < H / 2) value += (double)da[c] + da[c + H / 2] + da[c + H] + da[c + 3 * H / 2];
+-            else {
+-                c -= H / 2;
+-                if (c < 16 * H) value += (double)(dy[c / H] * product[c % H]);
+-                else if ((c -= 16 * H) < 16) value += (double)dy[c];
+-                else if ((c -= 16) < 960) value += (double)(du[c / 30] * z[c % 30]);
+-                else if ((c -= 960) < 32) value += (double)du[c];
+-                else if ((c -= 32) < 32) value += (double)(gy * clip(u[c]));
+-                else value += (double)gy;
+-            }
++            const float* dy = da + 2 * H; const float* du = dy + 16;
++            if (c < half)
++                sum[0] += (double)da[c] + da[c + half] + da[c + H] + da[c + 3 * half];
++            else if ((c -= half) < 16) sum[0] += (double)dy[c];
++            else if ((c -= 16) < 32) sum[0] += (double)du[c];
++            else if ((c -= 32) < 32) sum[0] += (double)(du[32] * clip(u[c]));
++            else sum[0] += (double)du[32];
+         }
+     }
+-    double sum = ls_column_sum(value, scratch);
+-    if (!warp && column < columns)
+-        partials[(unsigned long long)blockIdx.y * columns + column] = sum;
++    ls_column_sum(sum, scratch);
++    if (!warp && column < columns) out[column] = sum[0];
+ }
+ 
+ extern "C" __global__ void ls_head_reduce(
+diff --git a/crates/minase-trainer/src/nnue/layerstack/gpu/engine.rs b/crates/minase-trainer/src/nnue/layerstack/gpu/engine.rs
+index 6646084b..2eb3e5bb 100644
+--- a/crates/minase-trainer/src/nnue/layerstack/gpu/engine.rs
++++ b/crates/minase-trainer/src/nnue/layerstack/gpu/engine.rs
+@@ -231,11 +231,12 @@ impl BackwardBuffers {
+             .arg(&n)
+             .arg(&h)
+             .arg(&columns);
+-        // SAFETY: each 128-thread block owns up to 32 columns of one position group.
+-        // The kernel bounds both positions and columns; the allocation holds
+-        // ceil(capacity/128)*HEAD partials and all threads reach the barriers.
++        // SAFETY: each 128-thread block owns disjoint columns of one position
++        // group, including four output rows for a weight tile. The kernel
++        // masks padded positions and lanes, and the buffer has enough partials
++        // for all groups and HEAD columns.
+         unsafe {
+-            args.launch(grid(HEAD.div_ceil(32), blocks as usize)?)?;
++            args.launch(grid(HEAD_PARTIAL_TILES, blocks as usize)?)?;
+         }
+         let mut args = device.compute.launch_builder(&k.head_reduce);
+         args.arg(&self.head)
+diff --git a/crates/minase-trainer/src/nnue/layerstack/gpu/mod.rs b/crates/minase-trainer/src/nnue/layerstack/gpu/mod.rs
+index 46ffa5c6..45f5538f 100644
+--- a/crates/minase-trainer/src/nnue/layerstack/gpu/mod.rs
++++ b/crates/minase-trainer/src/nnue/layerstack/gpu/mod.rs
+@@ -56,6 +56,8 @@ const THREADS: usize = 128;
+ const FORWARD: usize = 3 * H + 82;
+ const BACKWARD: usize = 2 * H + 49;
+ const HEAD: usize = H / 2 + 16 * H + 16 + 960 + 32 + 32 + 1;
++// Four output rows per weight tile (L1 and L2), then the remaining columns.
++const HEAD_PARTIAL_TILES: usize = 4 * H.div_ceil(32) + 8 + (HEAD - 16 * H - 960).div_ceil(32);
+ const STATS: usize = 14;
+ const SOURCES: [&str; 3] = [
+     include_str!("../../../../kernels/layerstack/forward.cu"),
+diff --git a/crates/minase-trainer/src/nnue/layerstack/gpu/tests.rs b/crates/minase-trainer/src/nnue/layerstack/gpu/tests.rs
+index b514eb5c..42b38e8d 100644
+--- a/crates/minase-trainer/src/nnue/layerstack/gpu/tests.rs
++++ b/crates/minase-trainer/src/nnue/layerstack/gpu/tests.rs
+@@ -166,6 +166,104 @@ fn memory_16384_uses_block_partials_and_forward_only_evaluation() {
+     assert!(memory_bytes(crate::nnue::data::MAX_BATCH_SIZE + 1, true).is_err());
+ }
+ 
++#[test]
++#[ignore = "requires a CUDA GPU and NVRTC"]
++fn gpu_head_partials_preserve_position_ranges_and_tree() {
++    use cudarc::driver::PushKernelArg;
++
++    let device = Device::new(0).unwrap();
++    let kernels = Kernels::new(&device).unwrap();
++    let stream = &device.compute;
++    let n = 129;
++    let big = (1_u64 << 60) as f32;
++    let product = |j: usize| (j + 1) as f32 / 512.0;
++    let z = |j: usize| (31 - j) as f32 / 64.0;
++    let u = |j: usize| (j as f32 - 4.0) / 16.0;
++    let mut forward = vec![0.0_f32; n * FORWARD];
++    let mut backward = vec![0.0_f32; n * BACKWARD];
++    for (b, (f, d)) in forward
++        .as_chunks_mut::<FORWARD>()
++        .0
++        .iter_mut()
++        .zip(backward.as_chunks_mut::<BACKWARD>().0)
++        .enumerate()
++    {
++        for (j, value) in f[2 * H..3 * H].iter_mut().enumerate() {
++            *value = product(j);
++        }
++        for (j, value) in f[3 * H + 16..3 * H + 46].iter_mut().enumerate() {
++            *value = z(j);
++        }
++        for (j, value) in f[3 * H + 46..3 * H + 78].iter_mut().enumerate() {
++            *value = u(j);
++        }
++        let term = |value: f32| match b {
++            0 | 32 => big,
++            1 => 1.0,
++            2 | 96 => -big,
++            64 => value,
++            128 => 2.0 * value,
++            _ => 0.0,
++        };
++        for (j, value) in d[..2 * H].iter_mut().enumerate() {
++            *value = term((j % (H / 2) + 1 + j / (H / 2)) as f32);
++        }
++        for (j, value) in d[2 * H..].iter_mut().enumerate() {
++            *value = term((j + 1) as f32);
++        }
++    }
++
++    let forward = stream.clone_htod(&forward).unwrap();
++    let backward = stream.clone_htod(&backward).unwrap();
++    let mut partials = stream.clone_htod(&vec![f64::NAN; 2 * HEAD]).unwrap();
++    let (count, width, columns) = (n as u32, H as u32, HEAD as u32);
++    let mut args = stream.launch_builder(&kernels.head_partials);
++    args.arg(&forward)
++        .arg(&backward)
++        .arg(&mut partials)
++        .arg(&count)
++        .arg(&width)
++        .arg(&columns);
++    // SAFETY: both input buffers cover 129 positions and each of the two
++    // position groups has HEAD output slots. The kernel masks padded lanes.
++    unsafe {
++        args.launch(grid(HEAD_PARTIAL_TILES, 2).unwrap()).unwrap();
++    }
++    let actual = stream.clone_dtoh(&partials).unwrap();
++    let mut column = 0;
++    for p in [
++        Parameter::FtBiases,
++        Parameter::L1Weights,
++        Parameter::L1Biases,
++        Parameter::L2Weights,
++        Parameter::L2Biases,
++        Parameter::L3Weights,
++        Parameter::L3Bias,
++    ] {
++        for j in 0..p.count() {
++            // Warp 0 loses the small term between opposite large terms.
++            // The tree combines (0 + term) with (big + -big).
++            let expected = f64::from(match p {
++                Parameter::FtBiases => (4 * (j + 1) + 6) as f32,
++                Parameter::L1Weights => (j / H + 1) as f32 * product(j % H),
++                Parameter::L1Biases => (j + 1) as f32,
++                Parameter::L2Weights => (j / 30 + 17) as f32 * z(j % 30),
++                Parameter::L2Biases => (j + 17) as f32,
++                Parameter::L3Weights => 49.0 * u(j).clamp(0.0, 1.0),
++                Parameter::L3Bias => 49.0,
++                _ => unreachable!(),
++            });
++            assert_eq!(actual[column].to_bits(), expected.to_bits(), "{p:?}[{j}]");
++            assert_eq!(
++                actual[HEAD + column].to_bits(),
++                (2.0 * expected).to_bits(),
++                "tail {p:?}[{j}]"
++            );
++            column += 1;
++        }
++    }
++}
++
+ #[test]
+ #[ignore = "requires a CUDA GPU and NVRTC"]
+ fn gpu_forward_backward_validation_and_repeat_bits() {

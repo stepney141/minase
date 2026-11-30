@@ -104,16 +104,33 @@ fn snapshot_is_constructed_from_one_game_state() {
 fn synchronous_search_rejects_infinite_limits_without_panicking() {
     let snapshot = snapshot_for(&Position::initial());
     let nnue = test_network();
+    let mut tt = small_tt();
+    let mut histories = crate::search::HistoryTables::new(DEFAULT_THREADS);
     let result = crate::search::search(
         nnue,
         &snapshot,
         &SearchLimits::infinite(),
         DEFAULT_THREADS,
-        &mut small_tt(),
-        &mut crate::search::HistoryTables::new(DEFAULT_THREADS),
+        &mut tt,
+        &mut histories,
     );
     assert!(matches!(
         result,
         Err(SearchError::InfiniteSynchronousSearch)
     ));
+    assert_eq!(
+        crate::search::search_on_current_thread(
+            nnue,
+            &snapshot,
+            &SearchLimits::infinite(),
+            &mut tt,
+            &mut histories,
+            &ManualClock::new(Duration::ZERO),
+            &crate::search::CurrentThreadSearchControl::new(false),
+            None,
+            None,
+        )
+        .unwrap_err(),
+        SearchError::InfiniteSynchronousSearch,
+    );
 }

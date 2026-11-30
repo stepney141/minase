@@ -1,7 +1,7 @@
-//! 推論へ渡すデータと、探索側で回収する評価経路を管理する。
-//! `Batch` は推論に渡すデータと木への反映に使う評価経路をまとめ、`Pipeline` は収集中と送信済みのバッチを管理する。
-//! `Pipeline` は推論用データの所有権をチャネルで往復させ、受け渡しのためのコピーを作らない。
-//! 評価経路は常に探索側が持ち、結果の反映にも未完了の依頼の取り消しにも使う。
+// 推論へ渡すデータと、探索側で回収する評価経路を管理する。
+// `Batch` は推論に渡すデータと木への反映に使う評価経路をまとめ、`Pipeline` は収集中と送信済みのバッチを管理する。
+// `Pipeline` は推論用データの所有権をチャネルで往復させ、受け渡しのためのコピーを作らない。
+// 評価経路は常に探索側が持ち、結果の反映にも未完了の依頼の取り消しにも使う。
 
 use std::collections::{HashMap, hash_map::Entry};
 use std::hash::{DefaultHasher, Hash as _, Hasher as _};
@@ -19,7 +19,7 @@ use crate::search::inference::validate_output_shape;
 use crate::search::mcts::profile::{DuplicateHistory, SearchProfile};
 use crate::search::mcts::{Driver, Error, EvaluationRequest, tree::TreeError};
 
-/// 送信済みの1面と収集中の1面を交互に使う。評価経路は常に探索側が持つ。
+// 送信済みの1面と収集中の1面を交互に使う。評価経路は常に探索側が持つ。
 pub(super) struct Pipeline<'a> {
     pub(super) collecting: Batch<'a>,
     in_flight: Batch<'a>,
@@ -29,7 +29,7 @@ pub(super) struct Pipeline<'a> {
 }
 
 impl<'a> Pipeline<'a> {
-    /// 回収責任を呼び出し側に残す。joinの前にパイプラインを破棄して送受信端を閉じる。
+    // 回収責任を呼び出し側に残す。joinの前にパイプラインを破棄して送受信端を閉じる。
     pub(super) fn spawn(
         scope: &'a Scope<'a, '_>,
         evaluator: &'a mut (dyn Evaluator + Send),
@@ -77,7 +77,7 @@ impl<'a> Pipeline<'a> {
         Ok(())
     }
 
-    /// 推論を受け取り、キャッシュと木に反映し、送信から反映完了までの1依頼あたりの時間を返す。
+    // 推論を受け取り、キャッシュと木に反映し、送信から反映完了までの1依頼あたりの時間を返す。
     pub(super) fn receive(
         &mut self,
         driver: &mut Driver,
@@ -108,7 +108,7 @@ impl<'a> Pipeline<'a> {
         Ok(time_per_leaf)
     }
 
-    /// 完了していない経路を全て取り消す。推論スレッドが切断しても経路は失われない。
+    // 完了していない経路を全て取り消す。推論スレッドが切断しても経路は失われない。
     pub(super) fn cancel(&mut self, driver: &mut Driver) -> Result<(), SearchJoinError> {
         self.in_flight
             .cancel_rows_from(0, driver)
@@ -130,7 +130,7 @@ struct PendingBackup {
     logits: std::ops::Range<usize>,
 }
 
-/// 推論する鍵は一意にし、木への反映は重複も含めて降下順に行う。
+// 推論する鍵は一意にし、木への反映は重複も含めて降下順に行う。
 #[derive(Default)]
 pub(super) struct Batch<'a> {
     work: Work<'a>,
@@ -158,7 +158,7 @@ impl<'a> Batch<'a> {
         self.work.requests.is_empty()
     }
 
-    /// キャッシュの当たりは直ちに反映し、新たに推論の枠を使ったときだけ`true`を返す。
+    // キャッシュの当たりは直ちに反映し、新たに推論の枠を使ったときだけ`true`を返す。
     pub(super) fn collect(
         &mut self,
         request: EvaluationRequest,
@@ -263,7 +263,7 @@ impl<'a> Batch<'a> {
         Ok(())
     }
 
-    /// 時間の再見積もりで送れなくなった行と、その行を待つ重複だけを取り消す。
+    // 時間の再見積もりで送れなくなった行と、その行を待つ重複だけを取り消す。
     pub(super) fn truncate(
         &mut self,
         size: usize,
@@ -350,7 +350,7 @@ impl<'a> Batch<'a> {
     }
 }
 
-/// バッファを含めてチャネルで往復する。仮想損失を管理する経路は持たない。
+// バッファを含めてチャネルで往復する。仮想損失を管理する経路は持たない。
 #[derive(Default)]
 struct Work<'a> {
     requests: Vec<BatchRequest>,
@@ -406,7 +406,7 @@ impl<'a> Work<'a> {
     }
 }
 
-/// 索引と重複計数に共用する。キャッシュとバッチは当たりの候補を鍵全体で照合する。
+// 索引と重複計数に共用する。キャッシュとバッチは当たりの候補を鍵全体で照合する。
 fn query_hash(query: &Query<'_>) -> u64 {
     let mut hasher = DefaultHasher::new();
     query.position.zobrist().hash(&mut hasher);

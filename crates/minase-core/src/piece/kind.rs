@@ -1,74 +1,92 @@
-//! 駒種と成りの対応。
+//! Piece kinds and promotion mappings for chu shogi.
 
-/// 成駒を含む駒種の総数(29)(第4条)。
+// 規則参照: chu-shogi.md 第4条（成駒を含む29駒種）。
+/// Total number of distinct piece kinds including promoted-only kinds (`29`).
 pub const PIECE_KIND_COUNT: usize = 29;
 
-/// 成駒を含む29種の駒種(第9条・第10条)。
+// 規則参照: chu-shogi.md 第9条・第10条（29駒種と動き・成り対応）。
+/// All 29 chu shogi piece kinds, covering 21 starting kinds and 8 promoted-only kinds.
+///
+/// [`PieceKind::King`] and [`PieceKind::CrownPrince`] are the royal pieces. The last eight
+/// variants ([`Self::CrownPrince`] through [`Self::SoaringEagle`]) exist on the board only as
+/// promoted pieces and cannot be constructed as unpromoted [`PieceCode`](super::PieceCode) values.
+///
+/// # Examples
+///
+/// ```
+/// use minase_core::PieceKind;
+///
+/// assert_eq!(PieceKind::Pawn.promoted(), Some(PieceKind::GoldGeneral));
+/// assert_eq!(PieceKind::DrunkElephant.promoted(), Some(PieceKind::CrownPrince));
+/// assert_eq!(PieceKind::CrownPrince.unpromoted(), Some(PieceKind::DrunkElephant));
+/// assert!(!PieceKind::King.can_promote());
+/// assert_eq!(PieceKind::from_index(PieceKind::Lion.index() as u8), Some(PieceKind::Lion));
+/// ```
 #[repr(u8)]
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum PieceKind {
-    /// 歩兵。
+    /// Pawn (*fuhyo*). Promotes to [`GoldGeneral`](Self::GoldGeneral).
     Pawn = 0,
-    /// 仲人。
+    /// Go-between (*chunin*). Promotes to [`DrunkElephant`](Self::DrunkElephant).
     GoBetween,
-    /// 香車。
+    /// Lance (*kyosha*). Promotes to [`WhiteHorse`](Self::WhiteHorse).
     Lance,
-    /// 反車。
+    /// Reverse chariot (*hensha*). Promotes to [`Whale`](Self::Whale).
     ReverseChariot,
-    /// 横行。
+    /// Side mover (*ogyo*). Promotes to [`FreeBoar`](Self::FreeBoar).
     SideMover,
-    /// 竪行。
+    /// Vertical mover (*shugyo*). Promotes to [`FlyingOx`](Self::FlyingOx).
     VerticalMover,
-    /// 角行。
+    /// Bishop (*kakugyo*). Promotes to [`DragonHorse`](Self::DragonHorse).
     Bishop,
-    /// 飛車。
+    /// Rook (*hisha*). Promotes to [`DragonKing`](Self::DragonKing).
     Rook,
-    /// 龍馬。
+    /// Dragon horse (*ryuma*). Promotes to [`HornedFalcon`](Self::HornedFalcon).
     DragonHorse,
-    /// 龍王。
+    /// Dragon king (*ryuo*). Promotes to [`SoaringEagle`](Self::SoaringEagle).
     DragonKing,
-    /// 奔王。
+    /// Free king (*hon'o*, queen). Does not promote.
     FreeKing,
-    /// 王将・玉将。
+    /// King (*osho* / *gyokusho*); a royal piece. Does not promote.
     King,
-    /// 醉象。
+    /// Drunk elephant (*suizo*). Promotes to [`CrownPrince`](Self::CrownPrince).
     DrunkElephant,
-    /// 猛豹。
+    /// Ferocious leopard (*mohyo*). Promotes to [`Bishop`](Self::Bishop).
     FerociousLeopard,
-    /// 盲虎。
+    /// Blind tiger (*moko*). Promotes to [`FlyingStag`](Self::FlyingStag).
     BlindTiger,
-    /// 銅将。
+    /// Copper general (*dosho*). Promotes to [`SideMover`](Self::SideMover).
     CopperGeneral,
-    /// 銀将。
+    /// Silver general (*ginsho*). Promotes to [`VerticalMover`](Self::VerticalMover).
     SilverGeneral,
-    /// 金将。
+    /// Gold general (*kinsho*). Promotes to [`Rook`](Self::Rook).
     GoldGeneral,
-    /// 麒麟。
+    /// Kirin (*kirin*). Promotes to [`Lion`](Self::Lion).
     Kirin,
-    /// 鳳凰。
+    /// Phoenix (*ho'o*). Promotes to [`FreeKing`](Self::FreeKing).
     Phoenix,
-    /// 獅子。
+    /// Lion (*shishi*). Does not promote.
     Lion,
-    /// 太子(醉象の成駒)。
+    /// Crown prince (*taishi*, promoted [`DrunkElephant`](Self::DrunkElephant)); a royal piece.
     CrownPrince,
-    /// 白駒(香車の成駒)。
+    /// White horse (*hakku*, promoted [`Lance`](Self::Lance)).
     WhiteHorse,
-    /// 鯨鯢(反車の成駒)。
+    /// Whale (*keigei*, promoted [`ReverseChariot`](Self::ReverseChariot)).
     Whale,
-    /// 飛牛(竪行の成駒)。
+    /// Flying ox (*higyu*, promoted [`VerticalMover`](Self::VerticalMover)).
     FlyingOx,
-    /// 奔猪(横行の成駒)。
+    /// Free boar (*honcho*, promoted [`SideMover`](Self::SideMover)).
     FreeBoar,
-    /// 飛鹿(盲虎の成駒)。
+    /// Flying stag (*hiroku*, promoted [`BlindTiger`](Self::BlindTiger)).
     FlyingStag,
-    /// 角鷹(龍馬の成駒)。
+    /// Horned falcon (*kakuo*, promoted [`DragonHorse`](Self::DragonHorse)).
     HornedFalcon,
-    /// 飛鷲(龍王の成駒)。
+    /// Soaring eagle (*hiju*, promoted [`DragonKing`](Self::DragonKing)).
     SoaringEagle,
 }
 
 impl PieceKind {
-    /// 全駒種。
+    /// All 29 piece kinds in discriminant order.
     pub const ALL: [Self; PIECE_KIND_COUNT] = [
         Self::Pawn,
         Self::GoBetween,
@@ -101,13 +119,14 @@ impl PieceKind {
         Self::SoaringEagle,
     ];
 
-    /// 配列添字用の番号を返す。
+    /// Returns the `0..29` discriminant index for array lookup.
     #[inline]
     pub const fn index(self) -> usize {
         self as usize
     }
 
-    /// 番号から駒種を返す。範囲外なら`None`を返す。
+    /// Converts a `0..29` discriminant index into a [`PieceKind`], returning `None` if out of
+    /// range.
     pub const fn from_index(index: u8) -> Option<Self> {
         if index < PIECE_KIND_COUNT as u8 {
             Some(Self::ALL[index as usize])
@@ -116,7 +135,8 @@ impl PieceKind {
         }
     }
 
-    /// 成った後の駒種を返す(第9条)。成れない駒種なら`None`を返す。
+    // 規則参照: chu-shogi.md 第9条（成り対応表）。
+    /// Returns the piece kind that `self` promotes to, or `None` if `self` cannot promote.
     pub const fn promoted(self) -> Option<Self> {
         match self {
             Self::Pawn => Some(Self::GoldGeneral),
@@ -151,7 +171,8 @@ impl PieceKind {
         }
     }
 
-    /// 成る前の駒種を返す。成駒として現れない駒種なら`None`を返す。
+    /// Returns the unpromoted piece kind that promotes into `self`, or `None` if `self` never
+    /// appears as a promoted piece.
     pub const fn unpromoted(self) -> Option<Self> {
         match self {
             Self::GoldGeneral => Some(Self::Pawn),
@@ -186,7 +207,7 @@ impl PieceKind {
         }
     }
 
-    /// 成れる駒種かどうかを返す。
+    /// Returns `true` if this piece kind has a promoted form.
     #[inline]
     pub const fn can_promote(self) -> bool {
         self.promoted().is_some()

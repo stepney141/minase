@@ -57,10 +57,10 @@ fn iteration_boundary_rereads_the_clock_after_progress() {
             hit_ns: &hit_ns,
         }),
     };
-    let (sender, receiver) = mpsc::channel();
+    let mut progress = Vec::new();
     let mut histories = crate::search::HistoryTables::new(DEFAULT_THREADS);
     let outcome = run_main_worker(
-        test_network(),
+        test_network().into(),
         &position,
         engine_rules(),
         SearchRepetition::R1 {
@@ -81,18 +81,17 @@ fn iteration_boundary_rereads_the_clock_after_progress() {
         &mut histories.continuation_correction[0],
         &histories.continuation,
         &histories.pawn,
-        Some((&sender, 1)),
+        Some(&mut |event| progress.push(event)),
+        None,
         false,
         false,
     );
-    drop(sender);
 
     assert_eq!(outcome.result.depth, 1);
     assert_eq!(shared.reason(), StopReason::SoftLimit);
-    let progress = receiver.try_iter().collect::<Vec<_>>();
     assert!(matches!(
         progress.as_slice(),
-        [SearchEvent::Progress { elapsed, .. }] if *elapsed == Duration::from_millis(100)
+        [crate::search::SearchProgress { elapsed, .. }] if *elapsed == Duration::from_millis(100)
     ));
 }
 
@@ -129,7 +128,7 @@ fn increase_depth_uses_the_refreshed_iteration_boundary_time() {
     };
     let mut histories = crate::search::HistoryTables::new(DEFAULT_THREADS);
     let outcome = run_main_worker(
-        test_network(),
+        test_network().into(),
         &position,
         engine_rules(),
         SearchRepetition::R1 {
@@ -153,6 +152,7 @@ fn increase_depth_uses_the_refreshed_iteration_boundary_time() {
         &mut histories.continuation_correction[0],
         &histories.continuation,
         &histories.pawn,
+        None,
         None,
         false,
         false,
@@ -205,7 +205,7 @@ fn mate_early_stop_stops_a_timed_search_inside_the_budget() {
     assert!(Duration::ZERO < budget.soft);
 
     let outcome = run_search_team(
-        test_network(),
+        test_network().into(),
         &position,
         engine_rules(),
         SearchRepetition::R1 {
@@ -605,7 +605,7 @@ pub(super) fn instability_scaling_starts_an_iteration_that_the_base_soft_rejects
     let run = |limits: &SearchLimits| {
         let mut histories = crate::search::HistoryTables::new(DEFAULT_THREADS);
         run_search_team(
-            test_network(),
+            test_network().into(),
             &position,
             engine_rules(),
             SearchRepetition::R1 {
@@ -676,7 +676,7 @@ pub(super) fn initial_previous_time_reduction_controls_the_first_scaled_budget()
 
     let run = |histories: &mut crate::search::HistoryTables| {
         run_search_team(
-            test_network(),
+            test_network().into(),
             &position,
             engine_rules(),
             SearchRepetition::R1 {
@@ -721,7 +721,7 @@ fn run_ponder_bonus_test_search(
     histories: &mut crate::search::HistoryTables,
 ) -> (u32, StopReason) {
     let outcome = run_search_team(
-        test_network(),
+        test_network().into(),
         position,
         engine_rules(),
         SearchRepetition::R1 {
@@ -922,7 +922,7 @@ pub(super) fn best_move_effort_scaling_ignores_shared_auxiliary_nodes() {
     let mut histories = crate::search::HistoryTables::new(DEFAULT_THREADS);
 
     let outcome = run_main_worker(
-        test_network(),
+        test_network().into(),
         &position,
         engine_rules(),
         SearchRepetition::R1 {
@@ -943,6 +943,7 @@ pub(super) fn best_move_effort_scaling_ignores_shared_auxiliary_nodes() {
         &mut histories.continuation_correction[0],
         &histories.continuation,
         &histories.pawn,
+        None,
         None,
         false,
         false,
@@ -978,7 +979,7 @@ pub(super) fn single_root_move_scaling_stops_at_500_millis_boundary() {
     };
 
     let outcome = run_search_team(
-        test_network(),
+        test_network().into(),
         &position,
         engine_rules(),
         SearchRepetition::R1 {
@@ -1017,8 +1018,11 @@ fn increase_depth_state_resets_and_preserves_main_progress_depths() {
         let limits =
             SearchLimits::new(Some(depth), None, None, Some(clock(10_000_000, 0, 0))).unwrap();
         let (sender, receiver) = mpsc::channel();
+        let on_progress = |event: crate::search::SearchProgress| {
+            sender.send(event.lines[0].depth).unwrap();
+        };
         let outcome = run_search_team(
-            test_network(),
+            test_network().into(),
             &position,
             engine_rules(),
             SearchRepetition::R1 {
@@ -1033,19 +1037,12 @@ fn increase_depth_state_resets_and_preserves_main_progress_depths() {
             threads,
             &small_tt(),
             histories,
-            Some((&sender, 1)),
+            Some(&on_progress),
             &ManualClock::new(elapsed),
             &AtomicU64::new(0),
             false,
         );
-        drop(sender);
-        let depths = receiver
-            .try_iter()
-            .filter_map(|event| match event {
-                SearchEvent::Progress { lines, .. } => Some(lines[0].depth),
-                SearchEvent::Finished { .. } => None,
-            })
-            .collect::<Vec<_>>();
+        let depths = receiver.try_iter().collect::<Vec<_>>();
         (outcome, depths)
     };
 
@@ -1084,7 +1081,7 @@ fn auxiliary_worker_counts_only_the_iterations_it_starts() {
     assert_eq!(auxiliary_depths(1, 6).collect::<Vec<_>>(), [1, 3, 5, 6]);
 
     let outcome = run_auxiliary_worker(
-        test_network(),
+        test_network().into(),
         &position,
         engine_rules(),
         SearchRepetition::R1 {
@@ -1172,7 +1169,7 @@ fn next_iteration_gate_stops_main_worker_with_a_legal_best_move() {
     let mut histories = crate::search::HistoryTables::new(DEFAULT_THREADS);
 
     let outcome = run_main_worker(
-        nnue,
+        nnue.into(),
         &position,
         engine_rules(),
         SearchRepetition::R1 {
@@ -1194,6 +1191,7 @@ fn next_iteration_gate_stops_main_worker_with_a_legal_best_move() {
         &histories.continuation,
         &histories.pawn,
         None,
+        None,
         false,
         false,
     );
@@ -1210,8 +1208,10 @@ fn movetime_search_respects_the_hard_limit_and_returns_a_legal_move() {
     let clock = Arc::new(ManualClock::new(Duration::from_millis(30)));
     let handle = start_search_with_clock(
         crate::search::alphabeta::Engine {
-            eval_file: String::new(),
-            network: None,
+            settings: Settings::Native {
+                eval_file: String::new(),
+            },
+            evaluation: None,
             transposition_table: Some(small_tt()),
             histories: crate::search::HistoryTables::new(DEFAULT_THREADS),
             threads: DEFAULT_THREADS,
@@ -1320,7 +1320,7 @@ fn assert_starts_iterations_before_deadline(limits: SearchLimits, adopt_partial:
             }),
         };
         let outcome = run_main_worker(
-            nnue,
+            nnue.into(),
             &position,
             engine_rules(),
             SearchRepetition::R1 {
@@ -1341,6 +1341,7 @@ fn assert_starts_iterations_before_deadline(limits: SearchLimits, adopt_partial:
             &mut histories.continuation_correction[0],
             &histories.continuation,
             &histories.pawn,
+            None,
             None,
             ponder,
             adopt_partial,

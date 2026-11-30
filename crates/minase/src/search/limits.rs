@@ -18,15 +18,17 @@ pub(super) struct FiniteSearchLimits {
     pub(super) clock: Option<ClockLimits>,
 }
 
-/// 1回の探索に適用する検証済み制限。
+/// Validated stopping conditions for a single search.
 ///
-/// 複数の制限を持つ有限探索は、最も早く満たされた条件で止まる。
-/// `movetime`と時計の併用時はsoftとhardのそれぞれで両者の小さい予算を採る。
-/// 秒読みが0で`movetime`を併用しない時計には、相手との残り時間の差で目安時間を補正するため、
-/// 相手の残り時間が必要である。秒読みが正の時計と`movetime`を併用する時計ではこの補正を使わない。
-/// 無期限探索にはsoftもhardもなく、外部停止要求だけを停止条件とする。
-/// [`crate::search::Searcher::start`]で先読みとして開始すると、的中の通知まで時間の制限を使わない。
-/// 深さの範囲は[`Self::new`]とプロトコル側の入力検査の両方で拒否する。
+/// When multiple finite limits are combined, the search stops as soon as any limit is reached. If
+/// both `movetime` and a [`ClockLimits`] clock are supplied, the soft and hard budgets each take
+/// the smaller of the two. A clock without byoyomi and without `movetime` requires the opponent's
+/// remaining time so the target allocation can adjust for clock imbalance; clocks with positive
+/// byoyomi or paired with `movetime` do not apply that adjustment.
+///
+/// An infinite search ([`Self::infinite`]) has neither soft nor hard limits and stops only on an
+/// external stop request. When started in ponder mode via [`crate::search::Searcher::start`], time
+/// limits remain inactive until a ponderhit notification arrives.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct SearchLimits {
     kind: SearchLimitKind,
@@ -42,13 +44,16 @@ enum SearchLimitKind {
 }
 
 impl SearchLimits {
-    /// 有限探索の制限を検証して構築する。
+    /// Validates and constructs limits for a finite search.
     ///
     /// # Errors
     ///
-    /// 制約が1つもない場合、深さが`1..=MAX_PLY`（1〜256）から外れる場合、ノード数が0の場合、
-    /// 固定時間が0 msの場合、または秒読みが0で固定時間を併用しない時計に相手の残り時間がない場合は
-    /// [`SearchError`]を返す。
+    /// Returns [`SearchError::MissingLimit`] if all arguments are `None`,
+    /// [`SearchError::InvalidDepth`] if `depth` is outside `1..=MAX_PLY` (see [`MAX_PLY`]),
+    /// [`SearchError::ZeroNodeLimit`] if `nodes` is `Some(0)`,
+    /// [`SearchError::ZeroMoveTime`] if `movetime_ms` is `Some(0)`, or
+    /// [`SearchError::MissingOpponentClock`] if `clock` has `byoyomi_ms == 0`, `movetime_ms` is
+    /// `None`, and `opponent_remaining_ms` is `None`.
     pub fn new(
         depth: Option<u32>,
         nodes: Option<u64>,
@@ -86,19 +91,19 @@ impl SearchLimits {
         })
     }
 
-    /// 外部停止要求だけで停止する無期限探索の制限を返す。
+    /// Returns limits for an infinite search that stops only on an external stop request.
     pub const fn infinite() -> Self {
         Self {
             kind: SearchLimitKind::Infinite,
         }
     }
 
-    /// 外部停止要求だけで停止する無期限探索かを返す。
+    /// Returns `true` if this represents an infinite search.
     pub const fn is_infinite(self) -> bool {
         matches!(self.kind, SearchLimitKind::Infinite)
     }
 
-    /// 有限探索の深さ上限を返す。
+    /// Returns the maximum search depth in plies, if set.
     pub const fn depth(self) -> Option<u32> {
         match self.kind {
             SearchLimitKind::Finite(limits) => match limits.depth {
@@ -109,7 +114,7 @@ impl SearchLimits {
         }
     }
 
-    /// 有限探索で実際の着手を盤面へ適用する回数の上限を返す。
+    /// Returns the maximum number of nodes (or MCTS simulations) to search, if set.
     pub const fn nodes(self) -> Option<u64> {
         match self.kind {
             SearchLimitKind::Finite(limits) => match limits.nodes {
@@ -120,7 +125,7 @@ impl SearchLimits {
         }
     }
 
-    /// 有限探索の固定時間(ms)を返す。
+    /// Returns the fixed per-move time limit in milliseconds, if set.
     pub const fn movetime_ms(self) -> Option<u64> {
         match self.kind {
             SearchLimitKind::Finite(limits) => match limits.movetime_ms {
@@ -131,7 +136,7 @@ impl SearchLimits {
         }
     }
 
-    /// 有限探索の持ち時間制限を返す。
+    /// Returns the game-clock time control limits, if set.
     pub const fn clock(self) -> Option<ClockLimits> {
         match self.kind {
             SearchLimitKind::Finite(limits) => limits.clock,
@@ -148,7 +153,7 @@ impl SearchLimits {
     }
 }
 
-/// 持ち時間から1手の予算を求めるための制限。
+/// Game-clock parameters used to compute a single-move time budget.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct ClockLimits {
     /// 手番開始時の残り時間(ms)。
@@ -166,15 +171,15 @@ pub struct ClockLimits {
 }
 
 impl ClockLimits {
-    /// 秒読みつき時計の安全上限から差し引く余裕の既定値。単位はmsである。
+    /// Default safety margin in milliseconds subtracted from the hard deadline on byoyomi clocks.
     pub const DEFAULT_BYOYOMI_MARGIN_MS: u64 = 30;
 
-    /// 持ち時間制の制限を検証して構築する。
+    /// Validates and constructs clock limits for a move.
     ///
     /// # Errors
     ///
-    /// 残り時間、加算時間、秒読み時間がすべて0 msの場合は
-    /// [`SearchError::EmptyClock`]を返す。
+    /// Returns [`SearchError::EmptyClock`] if `remaining_ms`, `increment_ms`, and `byoyomi_ms` are
+    /// all zero.
     pub const fn new(
         remaining_ms: u64,
         increment_ms: u64,
@@ -195,45 +200,49 @@ impl ClockLimits {
         })
     }
 
-    /// 秒読みが正で、固定時間、深さ、ノード数を併用しない時計の締切に残す余裕をmsで設定する。
-    /// 残り時間と秒読みの合計から差し引き、余裕が合計以上でも締切は最低1 msとする。
+    /// Sets the safety margin in milliseconds reserved before the deadline on clocks with positive
+    /// byoyomi (when not combined with `movetime`, `depth`, or `nodes`).
+    ///
+    /// The margin is subtracted from `remaining_ms + byoyomi_ms`, floored at 1 ms.
     pub const fn with_byoyomi_margin_ms(mut self, milliseconds: u64) -> Self {
         self.byoyomi_margin_ms = milliseconds;
         self
     }
 
-    /// [`Self::with_byoyomi_margin_ms`]で設定する締切の余裕をmsで返す。
+    /// Returns the byoyomi deadline safety margin in milliseconds configured via
+    /// [`Self::with_byoyomi_margin_ms`].
     pub const fn byoyomi_margin_ms(self) -> u64 {
         self.byoyomi_margin_ms
     }
 
-    /// 手番開始時の残り時間(ms)を返す。
+    /// Returns the side to move's remaining time at the start of the turn, in milliseconds.
     pub const fn remaining_ms(self) -> u64 {
         self.remaining_ms
     }
 
-    /// 相手側の残り時間(ms)を返す。
+    /// Returns the opponent's remaining time in milliseconds, if supplied.
     pub const fn opponent_remaining_ms(self) -> Option<u64> {
         self.opponent_remaining_ms
     }
 
-    /// 1手ごとの加算時間(ms)を返す。
+    /// Returns the per-move Fischer increment in milliseconds.
     pub const fn increment_ms(self) -> u64 {
         self.increment_ms
     }
 
-    /// 1手ごとの秒読み時間(ms)を返す。
+    /// Returns the per-move byoyomi allowance in milliseconds.
     pub const fn byoyomi_ms(self) -> u64 {
         self.byoyomi_ms
     }
 
-    /// 初形を0とした現局面の絶対手数を返す。
+    // 理由は `docs/adr/estimate-moves-to-go-from-ply.md` と
+    // `docs/adr/scale-only-the-byoyomi-term-in-the-opening.md` にある。
+    /// Returns the absolute ply count of the root position, with the starting position at `0`.
     ///
-    /// プロトコルが[`crate::protocol::Engine::ply`]から渡す値であり、
-    /// SFENの次の手番号から1を引いた基底手数と適用済みの手数を足したものである。
-    /// 探索履歴の長さから推測せず、残り手数の見積りと序盤係数の入力に使う。
-    /// 理由は`docs/adr/estimate-moves-to-go-from-ply.md`と
-    /// `docs/adr/scale-only-the-byoyomi-term-in-the-opening.md`にある。
+    /// Protocol adapters pass [`crate::protocol::Engine::ply`], computed as
+    /// `(SFEN next move number - 1)` plus applied moves. Time management uses this explicit ply
+    /// count to estimate remaining moves and opening scaling rather than inferring it from search
+    /// history length.
     pub const fn ply(self) -> u32 {
         self.ply
     }

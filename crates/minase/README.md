@@ -29,6 +29,14 @@ The rule codes are defined in [chu-shogi.md](https://github.com/stepney141/minas
 
 `cargo install minase` installs the single executable `minase`. The development tools used in the [Minase repository](https://github.com/stepney141/minase), such as the SPRT harness (`minase match run`) and the parameter tuner (`minase spsa`), run as its subcommands. Diagnostics of the engine itself, such as `bench` and `perft`, are USI commands of the running engine.
 
+## Using minase as a library
+
+Set `default-features = false` in the dependency declaration to omit host-dependent dependencies and build the library for `wasm32-unknown-unknown`. Alpha-beta search and the local USI session are available in this build.
+
+- `native` (enabled by default) includes the executable, CECP, PV-MCTS, and the host-dependent match and development tools.
+- `embedded-pst-search` (disabled by default) lets the browser-oriented local USI session explicitly select the embedded PST+FM evaluation. It does not change the executable's `EvalFile` requirement.
+- `search-stats` (disabled by default) enables per-worker search statistics reported by the USI `bench` command and exposed as `search::SearchStats`.
+
 ## License
 
 GPL-3.0-or-later. See [COPYING](COPYING).

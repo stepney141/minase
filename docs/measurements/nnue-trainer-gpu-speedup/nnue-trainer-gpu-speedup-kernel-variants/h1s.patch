@@ -1,0 +1,230 @@
+diff --git a/crates/minase-trainer/kernels/simple/backward.cu b/crates/minase-trainer/kernels/simple/backward.cu
+index e48f1315..b2095395 100644
+--- a/crates/minase-trainer/kernels/simple/backward.cu
++++ b/crates/minase-trainer/kernels/simple/backward.cu
+@@ -42,27 +42,86 @@ __device__ double column_sum(double value, double* scratch) {
+     __syncthreads();
+     return scratch[t % 32];
+ }
++
++// L1 dominates the head: four consecutive output rows share each x load.
++// Lanes cover adjacent inputs; each warp sums its 32 positions in ascending
++// order using four independent f64 accumulators per lane.
++static __device__ __forceinline__ void simple_l1_partials(
++    const float* forward, const float* backward, double* partials, double* scratch,
++    unsigned B, unsigned H, unsigned input, unsigned output) {
++    unsigned lane = threadIdx.x % 32, warp = threadIdx.x / 32;
++    unsigned begin = blockIdx.y * 128 + warp * 32;
++    unsigned j = input + lane;
++    unsigned forward_stride = 4 * H + 129, backward_stride = 2 * H + 65;
++    const float* x = forward + (unsigned long long)min(begin, B) * forward_stride;
++    const float* dy = backward + (unsigned long long)min(begin, B) * backward_stride;
++    double sums[4] = {};
++    if (j < 2 * H) {
++        for (unsigned b = begin; b < min(begin + 32, B); ++b) {
++            float activation = x[2 * H + j];
++            #pragma unroll
++            for (unsigned o = 0; o < 4; ++o)
++                sums[o] += (double)(dy[2 * H + output + o] * activation);
++            x += forward_stride;
++            dy += backward_stride;
++        }
++    }
++
++    // Reduce all four output rows together by the same (2, 1) tree as
++    // column_sum, using one pair of barriers for the four reductions.
++    double* own = scratch + warp * 128 + lane;
++    if (warp) {
++        #pragma unroll
++        for (unsigned o = 0; o < 4; ++o) own[o * 32] = sums[o];
++    }
++    __syncthreads();
++    if (warp == 1) {
++        #pragma unroll
++        for (unsigned o = 0; o < 4; ++o) own[o * 32] += own[256 + o * 32];
++    }
++    __syncthreads();
++    if (!warp && j < 2 * H) {
++        #pragma unroll
++        for (unsigned o = 0; o < 4; ++o)
++            partials[H + (output + o) * (2 * H) + j] =
++                (sums[o] + own[256 + o * 32]) + own[128 + o * 32];
++    }
++}
++
+ extern "C" __global__ void simple_head_partials(
+     const float* forward, const float* backward, double* partials,
+     unsigned B, unsigned H, unsigned columns) {
+     unsigned lane = threadIdx.x % 32, warp = threadIdx.x / 32;
+-    unsigned column = blockIdx.x * 32 + lane;
++    unsigned bias_tiles = (H + 31) / 32, input_tiles = (2 * H + 31) / 32;
++    unsigned tile = blockIdx.x;
+     unsigned begin = blockIdx.y * 128 + warp * 32;
+-    __shared__ double scratch[128];
++    double* out = partials + (unsigned long long)blockIdx.y * columns;
++    __shared__ double scratch[512];
++    if (tile >= bias_tiles && tile < bias_tiles + 8 * input_tiles) {
++        unsigned l1 = tile - bias_tiles;
++        simple_l1_partials(forward, backward, out, scratch, B, H,
++                           (l1 % input_tiles) * 32, (l1 / input_tiles) * 4);
++        return;
++    }
++    // Bias tiles end at H; the remaining tiles start at the L1 bias.
++    bool bias = tile < bias_tiles;
++    unsigned column = bias ? tile * 32 + lane
++        : 65 * H + (tile - bias_tiles - 8 * input_tiles) * 32 + lane;
++    bool valid = column < (bias ? H : columns);
+     double value = 0;
+-    if (column < columns) {
++    if (valid) {
+         for (unsigned b = begin; b < min(begin + 32, B); ++b) {
+-            unsigned c = column;
+             const float* a = forward + (unsigned long long)b * (4 * H + 129);
+-            const float* x = a + 2 * H; const float* h1 = a + 4 * H + 32;
++            const float* h1 = a + 4 * H + 32;
+             const float* h2 = h1 + 64;
+             const float* da = backward + (unsigned long long)b * (2 * H + 65);
+-            const float* dy = da + 2 * H; const float* du = dy + 32; float gy = du[32];
+-            if (c < H) value += (double)da[c] + da[c + H];
++            const float* dy = da + 2 * H;
++            const float* du = dy + 32;
++            float gy = du[32];
++            if (bias) value += (double)da[column] + da[column + H];
+             else {
+-                c -= H;
+-                if (c < 64 * H) value += (double)(dy[c / (2 * H)] * x[c % (2 * H)]);
+-                else if ((c -= 64 * H) < 32) value += (double)dy[c];
++                unsigned c = column - 65 * H;
++                if (c < 32) value += (double)dy[c];
+                 else if ((c -= 32) < 1024) value += (double)(du[c / 32] * h1[c % 32]);
+                 else if ((c -= 1024) < 32) value += (double)du[c];
+                 else if ((c -= 32) < 32) value += (double)(gy * h2[c]);
+@@ -71,8 +130,8 @@ extern "C" __global__ void simple_head_partials(
+         }
+     }
+     double sum = column_sum(value, scratch);
+-    if (!warp && column < columns)
+-        partials[(unsigned long long)blockIdx.y * columns + column] = sum;
++    if (!warp && valid)
++        out[column] = sum;
+ }
+ extern "C" __global__ void simple_head_reduce(
+     const double* partials, float* gradients, unsigned blocks,
+diff --git a/crates/minase-trainer/src/nnue/simple/gpu/engine.rs b/crates/minase-trainer/src/nnue/simple/gpu/engine.rs
+index 2f648cfe..37eb3649 100644
+--- a/crates/minase-trainer/src/nnue/simple/gpu/engine.rs
++++ b/crates/minase-trainer/src/nnue/simple/gpu/engine.rs
+@@ -315,10 +315,11 @@ impl BackwardBuffers {
+             .arg(&n)
+             .arg(&h)
+             .arg(&columns);
+-        // SAFETY: each block owns up to 32 columns of one 128-position partial;
+-        // padded columns are masked and all 128 threads reach the barriers.
++        // SAFETY: the grid assigns disjoint bias, grouped L1 weight and tail
++        // tiles of each 128-position partial. Position and column bounds are
++        // masked in the kernel, and all 128 threads reach their tile's barriers.
+         unsafe {
+-            args.launch(grid(head_len(self.width).div_ceil(32), blocks as usize)?)?;
++            args.launch(grid(head_partial_tiles(self.width), blocks as usize)?)?;
+         }
+         let mut args = device.compute.launch_builder(&k.head_reduce);
+         args.arg(&self.head)
+diff --git a/crates/minase-trainer/src/nnue/simple/gpu/mod.rs b/crates/minase-trainer/src/nnue/simple/gpu/mod.rs
+index 60c77828..b80380b0 100644
+--- a/crates/minase-trainer/src/nnue/simple/gpu/mod.rs
++++ b/crates/minase-trainer/src/nnue/simple/gpu/mod.rs
+@@ -63,6 +63,10 @@ fn backward_len(h: usize) -> usize {
+ fn head_len(h: usize) -> usize {
+     65 * h + 1121
+ }
++fn head_partial_tiles(h: usize) -> usize {
++    // FT bias, four L1 output rows per input tile, then L1 bias through L3 bias.
++    h.div_ceil(32) + 8 * (2 * h).div_ceil(32) + (head_len(h) - 65 * h).div_ceil(32)
++}
+ const STATS: usize = 7;
+ const SOURCES: [&str; 3] = [
+     include_str!("../../../../kernels/simple/forward.cu"),
+diff --git a/crates/minase-trainer/src/nnue/simple/gpu/tests.rs b/crates/minase-trainer/src/nnue/simple/gpu/tests.rs
+index 21a78948..77905706 100644
+--- a/crates/minase-trainer/src/nnue/simple/gpu/tests.rs
++++ b/crates/minase-trainer/src/nnue/simple/gpu/tests.rs
+@@ -545,7 +545,7 @@ fn gpu_head_tiles_preserve_f64_sums_and_partial_boundaries() {
+         // SAFETY: buffers cover n positions and ceil(n/128) head partials;
+         // the final column tile and position block are masked by the kernel.
+         unsafe {
+-            args.launch(grid(head_len(h).div_ceil(32), blocks as usize).unwrap())
++            args.launch(grid(head_partial_tiles(h), blocks as usize).unwrap())
+                 .unwrap();
+         }
+         let mut args = device.compute.launch_builder(&kernels.head_reduce);
+@@ -594,6 +594,70 @@ fn gpu_head_tiles_preserve_f64_sums_and_partial_boundaries() {
+     }
+ }
+ 
++#[test]
++#[ignore = "requires a CUDA GPU and NVRTC"]
++fn gpu_l1_head_partials_keep_position_ranges_and_tree() {
++    use cudarc::driver::PushKernelArg;
++
++    let device = Device::new(0).unwrap();
++    let kernels = Kernels::new(&device).unwrap();
++    let stream = &device.compute;
++    let (h, n) = (34, 129);
++    let big = (1_u64 << 60) as f32;
++    let mut forward = vec![0.0_f32; n * forward_len(h)];
++    let mut backward = vec![0.0_f32; n * backward_len(h)];
++    let activation = |j: usize| if j.is_multiple_of(2) { 0.5 } else { 1.0 };
++    for b in 0..n {
++        let x = b * forward_len(h) + 2 * h;
++        for j in 0..2 * h {
++            forward[x + j] = activation(j);
++        }
++        let dy = b * backward_len(h) + 2 * h;
++        for o in 0..32 {
++            let term = (o + 1) as f32;
++            backward[dy + o] = match b {
++                0 => big,
++                1 => 1.0,
++                2 => -big,
++                32 => big,
++                64 => term,
++                96 => -big,
++                128 => -term,
++                _ => 0.0,
++            };
++        }
++    }
++    let forward = stream.clone_htod(&forward).unwrap();
++    let backward = stream.clone_htod(&backward).unwrap();
++    let columns = head_len(h);
++    let mut partials = stream.clone_htod(&vec![f64::NAN; 2 * columns]).unwrap();
++    let (count, width, cols) = (n as u32, h as u32, columns as u32);
++    let mut args = stream.launch_builder(&kernels.head_partials);
++    args.arg(&forward)
++        .arg(&backward)
++        .arg(&mut partials)
++        .arg(&count)
++        .arg(&width)
++        .arg(&cols);
++    // SAFETY: the input buffers cover 129 positions and the partials buffer
++    // contains both position blocks; the kernel masks the partial tiles.
++    unsafe {
++        args.launch(grid(head_partial_tiles(h), 2).unwrap())
++            .unwrap();
++    }
++    let actual = stream.clone_dtoh(&partials).unwrap();
++    for o in 0..32 {
++        for j in 0..2 * h {
++            let c = h + o * 2 * h + j;
++            // Warp 0 loses the 1 between opposite large terms. The tree then
++            // combines (0 + term) and (big + -big), preserving term.
++            let expected = f64::from((o + 1) as f32 * activation(j));
++            assert_eq!(actual[c].to_bits(), expected.to_bits(), "L1 [{o}, {j}]");
++            assert_eq!(actual[columns + c].to_bits(), (-expected).to_bits());
++        }
++    }
++}
++
+ #[test]
+ #[ignore = "requires a CUDA GPU and NVRTC"]
+ fn gpu_virtual_reduce_skips_unwritten_rows_and_preserves_bucket_order() {

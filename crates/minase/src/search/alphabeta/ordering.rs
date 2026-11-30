@@ -8,7 +8,7 @@
 use core::cmp::Reverse;
 use std::cell::OnceCell;
 
-use crate::eval::nnue::Network;
+use crate::eval::search::SearchWeights;
 use crate::eval::{PIECE_STATE_COUNT, piece_state_of};
 use minase_core::MoveGenerator;
 use minase_core::board::{BOARD_SQUARE_COUNT, Bitboard, Square};
@@ -997,9 +997,9 @@ pub(super) struct MovePicker {
     skip_quiets: bool,
     skipped_quiets: usize,
     base_moves: Vec<Move>,
-    /// 静かな手の並べ替え値の降順、PSQT差分の降順、生成順の整列キー。
-    /// SimpleのPSQT差分は0なので、同点なら生成順を保つ。
-    /// 差分は[`Network::quiet_move_delta`]で求め、成る手は到達升を成り後の駒で引く。
+    /// 静かな手の並べ替え値の降順、評価源の線形項の差分の降順、生成順の整列キー。
+    /// 差分は[`SearchWeights::quiet_move_delta`]で求める。Simpleでは0なので生成順で同点を破る。
+    /// 成る手は到達升を成り後の駒で引く。
     /// 同点破りの理由は`docs/adr/order-quiets-by-the-stockfish-history-sum-and-update-histories-in-stockfish-form.md`にある。
     quiet_order: Vec<(Reverse<i64>, Reverse<i64>, usize)>,
     used_quiets: [Option<Move>; KILLER_COUNT],
@@ -1078,7 +1078,7 @@ impl MovePicker {
     pub(super) fn next(
         &mut self,
         position: &Position,
-        nnue: &Network,
+        weights: SearchWeights<'_>,
         generator: &MoveGenerator,
         context: MovePickerContext<'_>,
         tt_capture: &OnceCell<Option<bool>>,
@@ -1224,7 +1224,7 @@ impl MovePicker {
                                     &mut direct_checks,
                                     mv,
                                 )),
-                                Reverse(nnue.quiet_move_delta(position, mv)),
+                                Reverse(weights.quiet_move_delta(position, mv)),
                                 index,
                             ));
                         }

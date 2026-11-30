@@ -6,7 +6,9 @@ use super::MoveGenerator;
 use crate::mv::Move;
 use crate::position::Position;
 
-/// 合法手でない着手を渡されたことを表すエラー。
+/// Error returned when attempting to apply an illegal [`Move`] to a [`Position`].
+///
+/// The inner [`Move`] is the rejected candidate.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct IllegalMove(pub Move);
 
@@ -19,8 +21,13 @@ impl fmt::Display for IllegalMove {
 impl std::error::Error for IllegalMove {}
 
 impl Position {
-    /// 着手が合法手に含まれるか検査してから適用する。不合法なら[`IllegalMove`]を返し、
-    /// 局面は変更しない(第27条第1項)。
+    // 根拠: chu-shogi.md 第27条第1項。
+    /// Validates `mv` against `generator` and applies it to this position if legal.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`IllegalMove`] without modifying `self` if `mv` is not position-legal under
+    /// `generator`.
     pub fn try_make_move(
         &mut self,
         mv: Move,

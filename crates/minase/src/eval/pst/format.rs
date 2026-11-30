@@ -210,86 +210,87 @@ impl Pst {
     }
 }
 
-/// MNPTバイト列の検証失敗。
+/// Format or validation error returned when decoding MNPT (Minase Piece-Square Table) data.
 #[derive(Clone, PartialEq, Debug)]
 pub enum Error {
-    /// ファイル長がヘッダとFMの次元から導いた長さに一致しない。
+    /// Total byte length does not match the size derived from the header and FM rank.
     InvalidLength {
-        /// 期待するファイル長。
+        /// Expected file length in bytes.
         expected: usize,
-        /// 実際のファイル長。
+        /// Actual file length in bytes.
         actual: usize,
     },
-    /// ファイル識別子がMNPTではない。
+    /// Leading magic bytes are not `b"MNPT"`.
     InvalidMagic {
-        /// 読み取った識別子。
+        /// Magic bytes read from the input.
         actual: [u8; 4],
     },
-    /// 形式の版が本実装の版と異なる。
+    /// Format version is not supported by this decoder.
     UnsupportedVersion {
-        /// 読み取った版。
+        /// Format version read from the header.
         actual: u32,
     },
-    /// 特徴数が本実装の特徴数と異なる。
+    /// Feature count in the header does not match the expected count (`13_680`).
     UnexpectedFeatureCount {
-        /// 読み取った特徴数。
+        /// Feature count read from the input.
         actual: u32,
     },
-    /// FMの潜在次元が0でも32でもない。
+    /// Factorization Machine (FM) latent rank is neither `0` nor `32`.
     UnexpectedFmRank {
-        /// 読み取った次元。
+        /// Latent rank read from the FM section.
         actual: u32,
     },
-    /// FMの量子化指数が、次元0では0、次元32では0〜30という条件を満たさない。
+    /// FM quantization exponent violates the allowed range (`0` when rank is `0`, or `0..=30` when
+    /// rank is `32`).
     InvalidFmExponent {
-        /// 読み取った指数。
+        /// Quantization exponent read from the FM section.
         actual: u32,
     },
-    /// FMの符号が+1でも−1でもない。
+    /// An FM latent-dimension sign is neither `+1` nor `-1`.
     InvalidFmSign {
-        /// 不正な符号の潜在次元番号。
+        /// Zero-based index of the latent dimension.
         dimension: usize,
-        /// 読み取った符号。
+        /// Sign value read from the FM section.
         actual: i8,
     },
-    /// 規則セット名欄がUTF-8またはNUL埋めの規約を満たさない。
+    /// Rule-set name field is not valid UTF-8 or violates trailing NUL padding rules.
     InvalidRuleSet,
-    /// 勝率尺度が正の有限値ではない。
+    /// Win-probability scale (`cp_per_logit`) is not a positive finite floating-point number.
     InvalidCpPerLogit {
-        /// 読み取った勝率尺度。
+        /// Value read from the header.
         actual: f32,
     },
-    /// 重み本体のSHA-256がヘッダの値と一致しない。
+    /// SHA-256 digest of the payload body does not match the checksum stored in the header.
     ChecksumMismatch,
-    /// 盤上に現れ得る非王駒の格納値が正ではない。
+    /// A non-royal piece that can appear on the board has a non-positive piece value.
     NonPositivePieceValue {
-        /// 格納値が正ではない駒種。
+        /// Piece kind whose stored value is non-positive.
         kind: PieceKind,
-        /// 成った状態かどうか。
+        /// Whether the stored entry represents the promoted state.
         promoted: bool,
-        /// 格納されたセンチポーン単位の駒価値。
+        /// Stored piece value in centipawns.
         value: i32,
     },
-    /// 王または太子の値が最大非王駒価値と歩価値の和に一致しない。
+    /// Stored value of a king or crown prince does not equal the sum of the maximum non-royal
+    /// piece value and the pawn value.
     InconsistentRoyalValue {
-        /// 王駒の種類。
+        /// Royal piece kind ([`PieceKind::King`] or [`PieceKind::CrownPrince`]).
         kind: PieceKind,
-        /// 期待する駒価値。
+        /// Expected royal value in centipawns.
         expected: i32,
-        /// 格納された駒価値。
+        /// Stored royal value in centipawns.
         actual: i32,
     },
-    /// 駒価値が探索で扱える範囲の外にある。
+    /// Stored piece value falls outside the valid evaluation range (`0..=28_999`).
     PieceValueOutOfRange {
-        /// 駒状態番号。
+        /// Zero-based piece state index.
         state: usize,
-        /// 格納された駒価値。
+        /// Stored piece value in centipawns.
         value: i32,
     },
 }
 
 impl fmt::Display for Error {
-    /// エラーの説明を整形する。
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::InvalidLength { expected, actual } => {

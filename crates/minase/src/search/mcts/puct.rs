@@ -1,25 +1,26 @@
-//! 対局用のPUCT（方策を探索項に使う上側信頼限界）の選択。
+//! Game-play PUCT (Predictor + Upper Confidence bounds applied to Trees) child selection.
 //!
-//! 式と既定値はDeepLearningShogiのコミット79df19eの
-//! [`SelectMaxUcbChild`](https://github.com/TadaoYamaoka/DeepLearningShogi/blob/79df19e/usi/UctSearch.cpp#L1638-L1705)
-//! に従う。仮想損失は訪問回数だけに加え、選ぶたびに方策の確率を累積する。
+//! Formulas and defaults follow DeepLearningShogi commit `79df19e`
+//! ([`SelectMaxUcbChild`](https://github.com/TadaoYamaoka/DeepLearningShogi/blob/79df19e/usi/UctSearch.cpp#L1638-L1705)).
+//! Virtual losses increment only visit counts (treating in-flight visits as 0-value outcomes), and
+//! selected edge priors accumulate into [`Node::visited_policy`].
 
 use super::tree::{Node, NodeState, Outcome, TreeError};
 
-/// 根と内部の節点で使うPUCTの係数。
+/// Exploration and first-play urgency (FPU) coefficients for root and interior PUCT selection.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PuctConfig {
-    /// 内部の探索項の定数。
+    /// Exploration constant for interior nodes.
     pub c_init: f32,
-    /// 内部の探索項の対数の尺度。
+    /// Logarithmic exploration base for interior nodes.
     pub c_base: f32,
-    /// 内部の未訪問の辺の価値から引く係数。
+    /// First-play urgency reduction factor for unvisited edges at interior nodes.
     pub c_fpu: f32,
-    /// 根の探索項の定数。
+    /// Exploration constant at the root node.
     pub c_init_root: f32,
-    /// 根の探索項の対数の尺度。
+    /// Logarithmic exploration base at the root node.
     pub c_base_root: f32,
-    /// 根の未訪問の辺の価値から引く係数。
+    /// First-play urgency reduction factor for unvisited edges at the root node.
     pub c_fpu_root: f32,
 }
 

@@ -6,7 +6,7 @@
 
 ## コンテキスト
 
-αβ探索のNNUEとPV-MCTSのONNXネットは、どちらも実行ファイルに埋め込まない。エンジンは、USIオプション`EvalFile`または`NnModel`で指定した外部ファイルを読む（[EvalFileでのNNUE読み込みのADR](search-with-an-evalfile-nnue-whose-structure-is-chosen-on-load.md)）。
+αβ探索のNNUEとPV-MCTSのONNXネットは、どちらも実行ファイルに埋め込まない。エンジンは、USIオプション`EvalFile`または`NnModel`で指定した外部ファイルを読む（[EvalFileでのNNUE読み込みのADR](search-with-an-evalfile-nnue-and-allow-the-embedded-pst-and-fm-only-in-the-browser-session.md)）。
 2026年11月21日の[前のADR](archive/host-evaluation-networks-on-hugging-face-hub.md)では、ネットの公開先をエンジンのGitHubリリースからHugging Face Hubのモデルリポジトリ`stepney141/minase-nets`へ移し、公開名を`minase-<方式>-<構造>-<規則>-<YYYYMMDD>-<SHA256先頭8桁>.<拡張子>`と定めた。
 このうちNNUEの`<構造>`には、A型なら`p`、HalfKP_vmなら`halfkp`として、入力特徴集合の種類だけを書いていた。
 一方でエンジンは、第1層の片側の幅（1つの視点の第1層の出力の数）をネットの読み込みのときにファイルから決めるので、同じA型でも幅の違うネットが同じ`<構造>`で並びうる。

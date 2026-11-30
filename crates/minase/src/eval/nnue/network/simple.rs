@@ -4,32 +4,35 @@ use super::*;
 use crate::eval::nnue::{input::HalfKpVm, transformer::FtAccumulator};
 use minase_core::{Square, position::Undo};
 
-/// Simpleの量子化済みパラメータ。配列は詰め物のない行優先である。
-/// 全ての不変条件を`new`で検査してからネットに移す。
+/// Unvalidated quantized parameters for constructing a [`SimpleNetwork`].
+///
+/// Weight vectors are unpadded and stored in row-major order. All invariants (dimensions,
+/// per-bucket accumulator bounds, and dense bias ranges) are checked by [`SimpleNetwork::new`].
 pub struct SimpleParameters {
-    /// 第1層の幅。2〜1,024の偶数。
+    /// First-layer width `H`, an even integer in `2..=1024`.
     pub width: usize,
-    /// 評価値へ換算する正の除数。
+    /// Positive divisor converting integer network output to centipawns.
     pub fv_scale: i32,
-    /// 第1層のバイアスH個。
+    /// First-layer biases (`H` elements).
     pub ft_biases: Vec<i16>,
-    /// 第1層の重み964,224×H個。
+    /// First-layer row-major weights (`964_224 * H` elements across 72 king buckets).
     pub ft_weights: Vec<i16>,
-    /// L1のバイアス32個。
+    /// L1 biases (`32` elements).
     pub l1_biases: Vec<i32>,
-    /// L1の重み32×2H個。
+    /// L1 row-major weights (`32 * 2H` elements).
     pub l1_weights: Vec<i8>,
-    /// L2のバイアス32個。
+    /// L2 biases (`32` elements).
     pub l2_biases: Vec<i32>,
-    /// L2の重み32×32個。
+    /// L2 row-major weights (`32 * 32` elements).
     pub l2_weights: Vec<i8>,
-    /// 出力のバイアス。
+    /// Scalar output bias.
     pub output_bias: i32,
-    /// 出力の重み32個。
+    /// Output weights (`32` elements).
     pub output_weights: Vec<i8>,
 }
 
-/// 値域を検査済みのHalfKP_vmのSimple。
+/// Validated [`FeatureSet::HalfKpVm`] Simple NNUE network with a 72-bucket feature transformer
+/// and a `32 -> 32 -> 1` dense head.
 pub struct SimpleNetwork {
     ft: FeatureTransformer<HalfKpVm>,
     fv_scale: i32,
@@ -48,8 +51,15 @@ pub(crate) struct SimpleBreakdown {
 }
 
 impl SimpleNetwork {
-    /// 寸法、区分ごとの累算値の上限、および後段の値域を検査する。
-    /// 第1層の重みはVecからBoxへ所有権を移し、複製を作らない。
+    /// Validates dimensions, per-bucket accumulator bounds, and dense bias ranges, then
+    /// constructs a [`SimpleNetwork`].
+    ///
+    /// Ownership of the first-layer weight buffer is transferred without copying.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError`] if any parameter length, accumulator bound, or value range
+    /// constraint is violated.
     pub fn new(p: SimpleParameters) -> Result<Self, FormatError> {
         check_scale(p.fv_scale)?;
         validate_ft(FeatureSet::HalfKpVm, p.width, &p.ft_biases, &p.ft_weights)?;
@@ -69,15 +79,15 @@ impl SimpleNetwork {
             accumulator_stats: Default::default(),
         })
     }
-    /// 第1層の幅を返す。
+    /// Returns the first-layer width `H`.
     pub fn width(&self) -> usize {
         self.ft.width()
     }
-    /// 評価値へ換算する正の除数を返す。
+    /// Returns the positive divisor converting integer network output to centipawns.
     pub fn fv_scale(&self) -> i32 {
         self.fv_scale
     }
-    /// 第1層を非圧縮のi16で持つtataraのSimple形式で書き出す。
+    /// Encodes this network in tatara Simple format with uncompressed `i16` first-layer weights.
     pub fn encode(&self) -> Vec<u8> {
         let mut bytes = header(FeatureSet::HalfKpVm, self.width(), self.fv_scale);
         bytes.extend(ft_hash(FeatureSet::HalfKpVm, self.width()).to_le_bytes());
@@ -88,7 +98,13 @@ impl SimpleNetwork {
         self.dense.encode(&mut bytes, 2 * self.width(), 32);
         bytes
     }
-    /// tataraのSimple形式を読み、`new`と同じ値域条件を検査する。
+    /// Decodes a tatara Simple network from `bytes` and applies all checks enforced by
+    /// [`Self::new`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError`] if `bytes` fails header, hash, padding, trailing-byte, or
+    /// parameter validation.
     pub fn decode(bytes: &[u8]) -> Result<Self, FormatError> {
         let mut r = Reader::new(bytes);
         let (width, fv_scale) = read_header(&mut r, FeatureSet::HalfKpVm)?;
@@ -122,11 +138,20 @@ impl SimpleNetwork {
             output_weights: dense.output_weights,
         })
     }
-    /// 手番側の視点で全再計算する。両視点の王駒の文脈が一意でなければ拒否する。
+    /// Evaluates `position` from the side to move's perspective in centipawns by full
+    /// recomputation.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`AnchorError`] if either side lacks a unique royal anchor.
     pub fn evaluate(&self, position: &Position) -> Result<i32, AnchorError> {
         self.evaluate_for(position, position.side_to_move())
     }
-    /// 指定陣営を手番側として全再計算し、両視点の王駒の文脈を検査する。
+    /// Evaluates `position` from `side`'s perspective in centipawns by full recomputation.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`AnchorError`] if either side lacks a unique royal anchor.
     pub fn evaluate_for(&self, position: &Position, side: Color) -> Result<i32, AnchorError> {
         for perspective in Color::ALL {
             HalfKpVm::context(position, perspective)?;

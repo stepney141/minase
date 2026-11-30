@@ -1,0 +1,325 @@
+diff --git a/crates/minase-trainer/src/nnue/layerstack/gpu/engine.rs b/crates/minase-trainer/src/nnue/layerstack/gpu/engine.rs
+index 6646084b..465db5bc 100644
+--- a/crates/minase-trainer/src/nnue/layerstack/gpu/engine.rs
++++ b/crates/minase-trainer/src/nnue/layerstack/gpu/engine.rs
+@@ -4,8 +4,10 @@ use crate::nnue::{
+     gpu::{HostRing, device::pinned_zeros, ring::DeviceInput},
+     layerstack::{Forward, Scale},
+     reference::Validation,
++    train::{validation_gpu_readback, validation_gpu_start, validation_transfer_start},
+ };
+ use cudarc::driver::{PinnedHostSlice, PushKernelArg};
++use std::time::Instant;
+ 
+ // These lengths are used both by allocation and memory accounting.
+ struct ForwardLengths {
+@@ -128,9 +130,15 @@ impl ForwardBuffers {
+         }
+         Ok(())
+     }
+-    fn validation(&self, device: &Device, n: usize) -> Result<(Validation, u64, u64)> {
++    fn validation(
++        &self,
++        device: &Device,
++        n: usize,
++        gpu_start: Option<Instant>,
++    ) -> Result<(Validation, u64, u64)> {
+         check_status(device, &self.nonfinite)?;
+         let sums = device.compute.clone_dtoh(&self.sums)?;
++        validation_gpu_readback(gpu_start);
+         if sums.iter().any(|v| !v.is_finite()) {
+             return Err(InfrastructureError::NonFinite("LayerStack validation").into());
+         }
+@@ -142,7 +150,7 @@ impl ForwardBuffers {
+         ))
+     }
+     pub fn read(&self, device: &Device, n: usize) -> Result<Evaluation> {
+-        let (validation, square_lower, square_upper) = self.validation(device, n)?;
++        let (validation, square_lower, square_upper) = self.validation(device, n, None)?;
+         let values = device
+             .compute
+             .clone_dtoh(&self.values.slice(..n * FORWARD))?;
+@@ -325,13 +333,20 @@ impl Evaluator {
+             capacity: n,
+         })
+     }
+-    fn prepare(&mut self, batch: &BatchSlot, values: &[f32]) -> Result<()> {
++    fn prepare(&mut self, batch: &BatchSlot, values: &[f32]) -> Result<Option<Instant>> {
+         targets(self.capacity, batch.len(), values)?;
+         if batch.feature_set() != FeatureSet::A {
+             return Err(invalid("LayerStack requires A input"));
+         }
++        let transfer_start = validation_transfer_start();
+         self.targets.upload(&self.device, values)?;
+         let ticket = self.ring.upload(batch)?;
++        let gpu_start = if let Some(start) = transfer_start {
++            self.device.transfer.synchronize()?;
++            Some(validation_gpu_start(start))
++        } else {
++            None
++        };
+         self.buffers.launch(
+             &self.device,
+             &self.kernels,
+@@ -341,7 +356,7 @@ impl Evaluator {
+             self.scale,
+         )?;
+         self.ring.finish(ticket)?;
+-        Ok(())
++        Ok(gpu_start)
+     }
+     /// Read intermediate values only for diagnostics/equivalence checks.
+     pub fn evaluate(&mut self, batch: &BatchSlot, values: &[f32]) -> Result<Evaluation> {
+@@ -354,8 +369,8 @@ impl Evaluator {
+         batch: &BatchSlot,
+         values: &[f32],
+     ) -> Result<(Validation, u64, u64)> {
+-        self.prepare(batch, values)?;
+-        self.buffers.validation(&self.device, batch.len())
++        let gpu_start = self.prepare(batch, values)?;
++        self.buffers.validation(&self.device, batch.len(), gpu_start)
+     }
+     pub fn device_bytes(&self) -> Result<usize> {
+         memory_bytes(self.capacity, false)
+diff --git a/crates/minase-trainer/src/nnue/simple/gpu/engine.rs b/crates/minase-trainer/src/nnue/simple/gpu/engine.rs
+index 302930f9..331bf37b 100644
+--- a/crates/minase-trainer/src/nnue/simple/gpu/engine.rs
++++ b/crates/minase-trainer/src/nnue/simple/gpu/engine.rs
+@@ -3,9 +3,10 @@ use crate::nnue::{
+     data::{BatchSlot, FEATURE_COLUMNS, FeatureSet},
+     gpu::{HostRing, device::pinned_zeros, ring::DeviceInput},
+     simple::{Forward, Scale},
+-    train::backend::Validation,
++    train::{backend::Validation, validation_gpu_readback},
+ };
+ use cudarc::driver::{PinnedHostSlice, PushKernelArg};
++use std::time::Instant;
+ 
+ // These lengths are used both by allocation and memory accounting.
+ struct ForwardLengths {
+@@ -155,9 +156,15 @@ impl ForwardBuffers {
+         }
+         Ok(())
+     }
+-    pub fn validation(&self, device: &Device, n: usize) -> Result<Validation> {
++    pub fn validation(
++        &self,
++        device: &Device,
++        n: usize,
++        gpu_start: Option<Instant>,
++    ) -> Result<Validation> {
+         check_status(device, &self.nonfinite)?;
+         let sums = device.compute.clone_dtoh(&self.sums)?;
++        validation_gpu_readback(gpu_start);
+         if sums.iter().any(|v| !v.is_finite()) {
+             return Err(InfrastructureError::NonFinite("Simple validation").into());
+         }
+@@ -398,7 +405,7 @@ impl Evaluator {
+     /// Transfer only the reduced validation statistics, without backward arrays.
+     pub fn validate(&mut self, batch: &BatchSlot, values: &[f32]) -> Result<Validation> {
+         self.prepare(batch, values)?;
+-        self.buffers.validation(&self.device, batch.len())
++        self.buffers.validation(&self.device, batch.len(), None)
+     }
+     pub fn device_bytes(&self) -> Result<usize> {
+         memory_bytes(self.width, self.capacity, false)
+diff --git a/crates/minase-trainer/src/nnue/simple/gpu/step.rs b/crates/minase-trainer/src/nnue/simple/gpu/step.rs
+index 62aa34a8..56101daa 100644
+--- a/crates/minase-trainer/src/nnue/simple/gpu/step.rs
++++ b/crates/minase-trainer/src/nnue/simple/gpu/step.rs
+@@ -258,8 +258,15 @@ impl Step {
+         }
+         ring.validate_streams(&self.device, FeatureSet::HalfKpVm)?;
+         targets(self.capacity, batch.len(), values)?;
++        let transfer_start = crate::nnue::train::validation_transfer_start();
+         self.targets[self.next].upload(&self.device, values)?;
+         let ticket = ring.upload(batch)?;
++        let gpu_start = if let Some(start) = transfer_start {
++            self.device.transfer.synchronize()?;
++            Some(crate::nnue::train::validation_gpu_start(start))
++        } else {
++            None
++        };
+         self.forward.launch(
+             &self.device,
+             &self.kernels,
+@@ -269,7 +276,7 @@ impl Step {
+             self.scale,
+         )?;
+         ring.finish(ticket)?;
+-        self.forward.validation(&self.device, batch.len())
++        self.forward.validation(&self.device, batch.len(), gpu_start)
+     }
+     /// 最後に投入した更新の勾配を、CPUとの一致検査用に回収する。
+     pub fn gradients(&self) -> Result<Parameters> {
+diff --git a/crates/minase-trainer/src/nnue/train/mod.rs b/crates/minase-trainer/src/nnue/train/mod.rs
+index e8372b43..48ca7ec9 100644
+--- a/crates/minase-trainer/src/nnue/train/mod.rs
++++ b/crates/minase-trainer/src/nnue/train/mod.rs
+@@ -46,7 +46,9 @@ use record::{append_resume, append_superbatch, configuration, reconcile_log, wri
+ use serde::{Deserialize, Serialize};
+ use serde_json::{Value, json};
+ use std::{
++    cell::Cell,
+     fmt,
++    io::{self, Write},
+     sync::Arc,
+     time::{Duration, Instant, SystemTime},
+ };
+@@ -670,6 +672,47 @@ impl<B: TrainerBackend> Session<B> {
+     }
+ }
+ 
++#[derive(Default)]
++struct ValidationTiming {
++    batches: usize,
++    build: Duration,
++    targets: Duration,
++}
++
++#[derive(Clone, Copy, Default)]
++struct ValidationDeviceTiming {
++    transfer: Duration,
++    gpu: Duration,
++}
++
++thread_local! {
++    // GPU validation runs on the same thread as StoreValidation::evaluate.
++    static VALIDATION_DEVICE_TIMING: Cell<Option<ValidationDeviceTiming>> = const { Cell::new(None) };
++}
++
++pub(super) fn validation_transfer_start() -> Option<Instant> {
++    VALIDATION_DEVICE_TIMING.get().map(|_| Instant::now())
++}
++
++pub(super) fn validation_gpu_start(transfer_start: Instant) -> Instant {
++    let gpu_start = Instant::now();
++    if let Some(mut timing) = VALIDATION_DEVICE_TIMING.get() {
++        timing.transfer += gpu_start.duration_since(transfer_start);
++        VALIDATION_DEVICE_TIMING.set(Some(timing));
++    }
++    gpu_start
++}
++
++pub(super) fn validation_gpu_readback(gpu_start: Option<Instant>) {
++    if let Some(gpu_start) = gpu_start {
++        let gpu = gpu_start.elapsed();
++        if let Some(mut timing) = VALIDATION_DEVICE_TIMING.get() {
++            timing.gpu += gpu;
++            VALIDATION_DEVICE_TIMING.set(Some(timing));
++        }
++    }
++}
++
+ /// 供給元に応じて検証バッチを読み、共通の順序で集計する。
+ struct StoreValidation<'a> {
+     store: &'a Store,
+@@ -686,7 +729,11 @@ impl StoreValidation<'_> {
+         gpu_used_bytes: &mut Option<usize>,
+         gpu_total_bytes: &mut Option<usize>,
+     ) -> Result<Option<Validation>> {
+-        match self.store {
++        let start = Instant::now();
++        let mut read = Duration::ZERO;
++        let mut timing = ValidationTiming::default();
++        VALIDATION_DEVICE_TIMING.set(Some(ValidationDeviceTiming::default()));
++        let result = match self.store {
+             Store::Memory(dataset) => ValidationSet {
+                 dataset,
+                 feature_set: self.feature_set,
+@@ -695,8 +742,8 @@ impl StoreValidation<'_> {
+                 batch: self.batch,
+                 deadline: self.deadline,
+             }
+-            .evaluate(backend, gpu_used_bytes, gpu_total_bytes),
+-            Store::Spill(store) => {
++            .evaluate(backend, gpu_used_bytes, gpu_total_bytes, &mut timing),
++            Store::Spill(store) => (|| {
+                 if Instant::now() >= self.deadline {
+                     return Ok(None);
+                 }
+@@ -704,21 +751,55 @@ impl StoreValidation<'_> {
+                     *gpu_used_bytes = (*gpu_used_bytes).max(Some(used));
+                     *gpu_total_bytes = Some(total);
+                 }
++                let read_start = Instant::now();
++                let mut chunks = store.validation_chunks(self.batch);
++                read += read_start.elapsed();
+                 validate_batches(
+-                    store.validation_chunks(self.batch),
++                    std::iter::from_fn(|| {
++                        let start = Instant::now();
++                        let records = chunks.next();
++                        read += start.elapsed();
++                        records
++                    }),
+                     |records| {
+-                        let batch = BatchSlot::from_spill_records(self.feature_set, &records?)?;
++                        let records = records?;
++                        let start = Instant::now();
++                        let batch = BatchSlot::from_spill_records(self.feature_set, &records)?;
++                        timing.build += start.elapsed();
++                        // Preserve the original lifetime of the temporary record buffer.
++                        drop(records);
++                        let start = Instant::now();
+                         let values = build_targets(
+                             &batch,
+                             self.teacher_cp_per_logit,
+                             store.teacher_lambdas(),
+                         )?;
++                        timing.targets += start.elapsed();
++                        timing.batches += 1;
+                         backend.validate_step(&batch, &values)
+                     },
+                     || Instant::now() >= self.deadline,
+                 )
+-            }
++            })(),
++        };
++        let total = start.elapsed();
++        let device = VALIDATION_DEVICE_TIMING.take().unwrap_or_default();
++        if let Ok(Some(validation)) = &result {
++            let breakdown = json!({
++                "validation_breakdown": {
++                    "batches": timing.batches,
++                    "positions": validation.positions,
++                    "read_s": read.as_secs_f64(),
++                    "build_s": timing.build.as_secs_f64(),
++                    "targets_s": timing.targets.as_secs_f64(),
++                    "transfer_s": device.transfer.as_secs_f64(),
++                    "gpu_s": device.gpu.as_secs_f64(),
++                    "total_s": total.as_secs_f64(),
++                }
++            });
++            let _ = writeln!(io::stderr().lock(), "{breakdown}");
+         }
++        result
+     }
+ }
+ 
+@@ -740,6 +821,7 @@ impl ValidationSet<'_> {
+         backend: &mut impl TrainerBackend,
+         gpu_used_bytes: &mut Option<usize>,
+         gpu_total_bytes: &mut Option<usize>,
++        timing: &mut ValidationTiming,
+     ) -> Result<Option<Validation>> {
+         if Instant::now() >= self.deadline {
+             return Ok(None);
+@@ -751,12 +833,17 @@ impl ValidationSet<'_> {
+         validate_batches(
+             self.indices.chunks(self.batch),
+             |indices| {
++                let start = Instant::now();
+                 let batch = build_batches(self.dataset, self.feature_set, &[indices])?.remove(0);
++                timing.build += start.elapsed();
++                let start = Instant::now();
+                 let values = build_targets(
+                     &batch,
+                     self.teacher_cp_per_logit,
+                     self.dataset.teacher_lambdas(),
+                 )?;
++                timing.targets += start.elapsed();
++                timing.batches += 1;
+                 backend.validate_step(&batch, &values)
+             },
+             || Instant::now() >= self.deadline,

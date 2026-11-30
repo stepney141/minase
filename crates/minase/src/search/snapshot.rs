@@ -8,17 +8,19 @@ use minase_core::position::Position;
 use minase_core::rules::{MoveRules, RepetitionRule};
 use std::num::NonZeroUsize;
 
-/// 探索へ渡す反復規則と、規則が要する根の時点の状態。
+/// Repetition rule active during search, along with any root-state counters required by that rule.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SearchRepetition {
-    /// R1（4回反復の裁定）。根の時点の対局者ごとの攻撃連続数を持つ。
+    /// Fourfold repetition adjudication (`R1`), carrying each player's consecutive attacking-move
+    /// count at the root.
     R1 {
-        /// 根の時点の攻撃連続数。添字は[`minase_core::Color::index`]に従う。
+        /// Consecutive attacking moves by each side at the root, indexed by
+        /// [`minase_core::Color::index`].
         consecutive_attacking_moves: [u32; 2],
     },
-    /// R2（既出局面の再現の禁止）。
+    /// Prohibition on repeating any prior position (`R2`).
     R2,
-    /// R3（4回目の出現の禁止）。
+    /// Prohibition on a fourth occurrence of any position (`R3`).
     R3,
 }
 
@@ -33,15 +35,17 @@ impl SearchRepetition {
     }
 }
 
-/// 探索スレッドへ渡す不変の入力。
+/// Immutable game snapshot passed into a search.
 ///
-/// 根の対局の複製と、そこから導いた局面、規則、対局履歴、根の候補手を持つ。
-/// MCTSは対局の複製を経路再生に使い、αβ探索は従来の局面と履歴の入力だけを使う。
-/// 根の手番側から見た引き分けの値は[`DRAW_SCORE`]で初期化し、
-/// [`Self::with_draw_value`]で範囲を検査して設定する。
+/// Captures the root [`Position`], [`MoveRules`], repetition history, and filtered root candidate
+/// moves. When the `native` feature is enabled, it also retains a clone of the root [`Game`] so
+/// PV-MCTS can replay paths through rule adjudication. The draw score from the root side to
+/// move's perspective defaults to [`DRAW_SCORE`] and can be adjusted with
+/// [`Self::with_draw_value`].
 #[derive(Clone)]
 pub struct SearchSnapshot {
     /// 根の対局。αβ探索の人工履歴を使う単体試験に限り`None`。
+    #[cfg(feature = "native")]
     game: Option<Game>,
     /// MultiPVの設定値。
     multi_pv: NonZeroUsize,
@@ -60,17 +64,21 @@ pub struct SearchSnapshot {
 }
 
 impl SearchSnapshot {
-    /// 継続中の対局から探索用の不変入力を構築する。
+    // chu-shogi.md 第31条 R1 の反復勝ち・反復負けによる根の候補手の選別。
+    /// Constructs an immutable search snapshot from an ongoing [`Game`].
     ///
-    /// chu-shogi.md第31条R1では、反復勝ちの手があれば、その手だけを根の候補手にする。
-    /// なければ、自分の着手または相手の直後の応手で反復負けになる手を除く。
-    /// 全合法手が反復負けに直結する場合は、全手を残す。
-    /// 候補手は[`Game::legal_moves`]の順序を保ち、R1以外の規則では選別しない。
+    /// Under fourfold repetition ([`RepetitionRule::R1`]), if any legal move forces an immediate
+    /// repetition win, only those winning moves are retained as root candidates. Otherwise, moves
+    /// that immediately lose by repetition (either on the move itself or on the opponent's reply)
+    /// are filtered out unless every legal move loses immediately. Candidate ordering from
+    /// [`Game::legal_moves`] is preserved, and other repetition rules do not filter root moves.
+    /// See [the chu shogi rule book](https://github.com/stepney141/minase/blob/master/docs/rules/chu-shogi.md)
+    /// for details of repetition adjudication.
     ///
     /// # Errors
     ///
-    /// 対局が終局済みの場合は[`SearchError::FinishedGame`]を返す。
-    /// 継続中でもルート合法手がない場合は[`SearchError::NoLegalMoves`]を返す。
+    /// Returns [`SearchError::FinishedGame`] if `game` has already finished, or
+    /// [`SearchError::NoLegalMoves`] if the ongoing position has no legal moves.
     pub fn from_game(game: &Game) -> Result<Self, SearchError> {
         if matches!(game.status(), GameStatus::Finished(_)) {
             return Err(SearchError::FinishedGame);
@@ -95,6 +103,7 @@ impl SearchSnapshot {
             return Err(SearchError::NoLegalMoves);
         }
         Ok(Self {
+            #[cfg(feature = "native")]
             game: Some(game.clone()),
             position: game.position().clone(),
             rules: game.rules().moves,
@@ -107,6 +116,7 @@ impl SearchSnapshot {
     }
 
     /// MCTSの経路再生に使う根の対局を借用する。
+    #[cfg(feature = "native")]
     pub(super) fn game(&self) -> Option<&Game> {
         self.game.as_ref()
     }
@@ -124,6 +134,7 @@ impl SearchSnapshot {
             return Err(SearchError::NoLegalMoves);
         }
         Ok(Self {
+            #[cfg(feature = "native")]
             game: None,
             position,
             rules,
@@ -135,17 +146,15 @@ impl SearchSnapshot {
         })
     }
 
-    /// 引き分けの値を設定する。
+    /// Sets the draw score in centipawns from the root side to move's perspective.
     ///
-    /// 値は根の手番側から見たcpであり、`info score cp`と同じ単位である。
-    /// αβ探索ではR1の引き分けの再現に適用する。
-    /// MCTSの対局用探索では、規則や成立理由を問わずすべての引き分けに適用する。
-    /// [`crate::search::SearchLimits::new`]の深さと同じく、呼び出し元のUSIが
-    /// 範囲を検査していても、ここでも範囲外の値を拒否する。
+    /// Alpha-beta search applies this value to `R1` repetition draws. PV-MCTS game search applies
+    /// it to all draws regardless of rule or reason.
     ///
     /// # Errors
     ///
-    /// 絶対値が[`DRAW_VALUE_LIMIT`]を超える場合は[`SearchError::InvalidDrawValue`]を返す。
+    /// Returns [`SearchError::InvalidDrawValue`] if `draw_value.abs() > DRAW_VALUE_LIMIT` (see
+    /// [`DRAW_VALUE_LIMIT`]).
     pub fn with_draw_value(mut self, draw_value: i32) -> Result<Self, SearchError> {
         if !(-DRAW_VALUE_LIMIT..=DRAW_VALUE_LIMIT).contains(&draw_value) {
             return Err(SearchError::InvalidDrawValue { value: draw_value });
@@ -154,11 +163,12 @@ impl SearchSnapshot {
         Ok(self)
     }
 
-    /// MultiPVの設定値を検査して設定する。
+    /// Sets the requested number of principal variations (`MultiPV`).
     ///
     /// # Errors
     ///
-    /// `1..=MULTI_PV_LIMIT`の範囲外なら[`SearchError::InvalidMultiPv`]を返す。
+    /// Returns [`SearchError::InvalidMultiPv`] if `multi_pv` is outside `1..=MULTI_PV_LIMIT` (see
+    /// [`MULTI_PV_LIMIT`]).
     pub fn with_multi_pv(mut self, multi_pv: usize) -> Result<Self, SearchError> {
         let value = NonZeroUsize::new(multi_pv)
             .filter(|value| value.get() <= MULTI_PV_LIMIT)
@@ -167,38 +177,42 @@ impl SearchSnapshot {
         Ok(self)
     }
 
-    /// MultiPVの設定値を返す。
-    /// 探索が読む本数Nは、設定値と根の候補手の数の小さい方である。
+    /// Returns the configured `MultiPV` count.
+    ///
+    /// The actual number of lines reported is `self.multi_pv().get().min(self.root_moves().len())`.
     pub const fn multi_pv(&self) -> NonZeroUsize {
         self.multi_pv
     }
 
-    /// 根の手番側から見た引き分けの値を返す。
+    /// Returns the draw score in centipawns from the root side to move's perspective.
     pub const fn draw_value(&self) -> i32 {
         self.draw_value
     }
 
-    /// 探索を開始する局面を返す。
+    /// Returns the root [`Position`] to search.
     pub const fn position(&self) -> &Position {
         &self.position
     }
 
-    /// 探索内で着手へ適用する規則を返す。
+    /// Returns the [`MoveRules`] applied to moves during search.
     pub const fn rules(&self) -> MoveRules {
         self.rules
     }
 
-    /// 採用中の反復規則と、規則が要する根の時点の状態を返す。
+    /// Returns the active [`SearchRepetition`] rule and root-state counters.
     pub const fn repetition(&self) -> SearchRepetition {
         self.repetition
     }
 
-    /// 対局開始から現局面までの反復規則のキーを返す。R2・R3では成り権保留状態を含めない。
+    /// Returns the sequence of repetition keys from the start of the game through the root
+    /// position.
+    ///
+    /// Under `R2` and `R3`, deferred promotion state is excluded from these keys.
     pub fn history_keys(&self) -> &[u64] {
         &self.history_keys
     }
 
-    /// 探索の根で調べる候補手を返す。
+    /// Returns the candidate moves to search at the root.
     pub fn root_moves(&self) -> &[Move] {
         &self.root_moves
     }

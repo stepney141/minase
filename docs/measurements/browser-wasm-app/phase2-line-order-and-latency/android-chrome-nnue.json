@@ -1,0 +1,2663 @@
+{
+  "userAgent": "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Mobile Safari/537.36",
+  "jspi": {
+    "Suspending": true,
+    "promising": true
+  },
+  "crossOriginIsolated": false,
+  "timeOriginMs": 1795930029353.7,
+  "evaluation": "nnue",
+  "config": {
+    "hashDefaultMib": 16,
+    "hashMaxMib": 32,
+    "pollIntervalMs": 20,
+    "byoyomiMarginMs": 100
+  },
+  "cases": [
+    {
+      "name": "stop-running-ponder",
+      "state": "Running",
+      "go": "go ponder btime 0 wtime 0 byoyomi 1000",
+      "schedule": [
+        {
+          "atMs": 150,
+          "line": "stop"
+        }
+      ],
+      "expected": [
+        "bestmove"
+      ],
+      "observed": [
+        {
+          "reply": "bestmove",
+          "timeMs": 2640
+        }
+      ],
+      "idleBeforeControlMs": null,
+      "sent": [
+        {
+          "line": "usi",
+          "timeMs": 2461.300000011921
+        },
+        {
+          "line": "setoption name RuleSet value lishogi",
+          "timeMs": 2463.300000011921
+        },
+        {
+          "line": "isready",
+          "timeMs": 2463.300000011921
+        },
+        {
+          "line": "usinewgame",
+          "timeMs": 2467.300000011921
+        },
+        {
+          "line": "position startpos",
+          "timeMs": 2467.400000035763
+        },
+        {
+          "line": "go ponder btime 0 wtime 0 byoyomi 1000",
+          "timeMs": 2467.400000035763
+        },
+        {
+          "line": "stop",
+          "timeMs": 2616.600000023842
+        },
+        {
+          "line": "quit",
+          "timeMs": 2640.100000023842
+        }
+      ],
+      "received": [
+        {
+          "line": "id name minase 3.1.1",
+          "timeMs": 2463.199999988079
+        },
+        {
+          "line": "id author stepney141",
+          "timeMs": 2463.199999988079
+        },
+        {
+          "line": "option name RuleSet type string default <empty>",
+          "timeMs": 2463.199999988079
+        },
+        {
+          "line": "option name USI_Variant type string default chushogi",
+          "timeMs": 2463.199999988079
+        },
+        {
+          "line": "option name USI_Hash type spin default 16 min 1 max 32",
+          "timeMs": 2463.300000011921
+        },
+        {
+          "line": "option name ResignValue type spin default 20000 min 1 max 99999",
+          "timeMs": 2463.300000011921
+        },
+        {
+          "line": "option name ByoyomiMargin type spin default 100 min 0 max 60000",
+          "timeMs": 2463.300000011921
+        },
+        {
+          "line": "option name DrawValueBlack type spin default 0 min -28999 max 28999",
+          "timeMs": 2463.300000011921
+        },
+        {
+          "line": "option name DrawValueWhite type spin default 0 min -28999 max 28999",
+          "timeMs": 2463.300000011921
+        },
+        {
+          "line": "option name MultiPV type spin default 1 min 1 max 35856",
+          "timeMs": 2463.300000011921
+        },
+        {
+          "line": "usiok",
+          "timeMs": 2463.300000011921
+        },
+        {
+          "line": "info string network_sha256 415020879b9086772acb168397dfa406a1432350c151f87b635b3f271153d1a9",
+          "timeMs": 2467.199999988079
+        },
+        {
+          "line": "readyok",
+          "timeMs": 2467.199999988079
+        },
+        {
+          "line": "info depth 1 score cp 15 nodes 36 nps 6545 time 5 pv 7j6h",
+          "timeMs": 2497.199999988079
+        },
+        {
+          "line": "info depth 2 score cp 33 nodes 110 nps 12790 time 8 pv 7j6h 6c7e",
+          "timeMs": 2500.199999988079
+        },
+        {
+          "line": "info depth 3 score cp 17 nodes 404 nps 35130 time 11 pv 3i3h 6c7e",
+          "timeMs": 2503
+        },
+        {
+          "line": "info depth 4 score cp 16 nodes 803 nps 57769 time 13 pv 7j7h 6c6e",
+          "timeMs": 2505.300000011921
+        },
+        {
+          "line": "info depth 5 score cp 15 nodes 1167 nps 66306 time 17 pv 7j7h 6c7e 5i5h 8d8e",
+          "timeMs": 2509
+        },
+        {
+          "line": "info depth 6 score cp 2 nodes 1702 nps 82222 time 20 pv 7j7h 6c7e 8i8h 5d5e 5i5h",
+          "timeMs": 2512.199999988079
+        },
+        {
+          "line": "info depth 7 score cp 4 nodes 2301 nps 95477 time 24 pv 7j7h 6c7e 8i8h 5d5e 7h6g 8d8e",
+          "timeMs": 2515.600000023842
+        },
+        {
+          "line": "info depth 8 score cp 0 nodes 3505 nps 110567 time 31 pv 5i5h 5d5e 7j6h 6c7e 6h7g 8d8e 8i8h",
+          "timeMs": 2523.100000023842
+        },
+        {
+          "line": "info depth 9 score cp 14 nodes 5171 nps 121957 time 42 pv 5i5h 5d5e 7j6h 6c7e 6h7g 8d8e 8i8h 3d3e",
+          "timeMs": 2534
+        },
+        {
+          "line": "info depth 10 score cp 36 nodes 8141 nps 144857 time 56 pv 7j6h 5d5e 6h6g 8d8e 5i5h",
+          "timeMs": 2547.600000023842
+        },
+        {
+          "line": "info depth 11 score cp 20 nodes 12592 nps 161023 time 78 pv 7j6h 5d5e 8i8h 8d8e 5i5h 7c8d 6h6g",
+          "timeMs": 2569.699999988079
+        },
+        {
+          "line": "info depth 12 score cp 30 nodes 17707 nps 175490 time 100 pv 7j6h 5d5e 5i5h 8d8e 6h6g 7c8d 10i10h 6b7c 8i8h",
+          "timeMs": 2592.300000011921
+        },
+        {
+          "line": "info depth 13 score cp 29 nodes 27165 nps 192386 time 141 pv 7j6h 5d5e 5i5h 6c7e 6h7g 3d3e 8i8h 4c2e 6k8i",
+          "timeMs": 2632.800000011921
+        },
+        {
+          "line": "info string stop external",
+          "timeMs": 2640
+        },
+        {
+          "line": "bestmove 7j6h ponder 5d5e",
+          "timeMs": 2640
+        }
+      ],
+      "pass": true,
+      "failures": []
+    },
+    {
+      "name": "stop-held-ponder",
+      "state": "AwaitingStop",
+      "go": "go ponder depth 1",
+      "schedule": [
+        {
+          "atMs": 150,
+          "line": "stop"
+        }
+      ],
+      "expected": [
+        "bestmove"
+      ],
+      "observed": [
+        {
+          "reply": "bestmove",
+          "timeMs": 3038.600000023842
+        }
+      ],
+      "idleBeforeControlMs": 2917.5,
+      "sent": [
+        {
+          "line": "usi",
+          "timeMs": 2880.100000023842
+        },
+        {
+          "line": "setoption name RuleSet value lishogi",
+          "timeMs": 2882.100000023842
+        },
+        {
+          "line": "isready",
+          "timeMs": 2882.199999988079
+        },
+        {
+          "line": "usinewgame",
+          "timeMs": 2885.699999988079
+        },
+        {
+          "line": "position startpos",
+          "timeMs": 2885.800000011921
+        },
+        {
+          "line": "go ponder depth 1",
+          "timeMs": 2885.800000011921
+        },
+        {
+          "line": "stop",
+          "timeMs": 3036
+        },
+        {
+          "line": "quit",
+          "timeMs": 3038.699999988079
+        }
+      ],
+      "received": [
+        {
+          "line": "id name minase 3.1.1",
+          "timeMs": 2882
+        },
+        {
+          "line": "id author stepney141",
+          "timeMs": 2882
+        },
+        {
+          "line": "option name RuleSet type string default <empty>",
+          "timeMs": 2882
+        },
+        {
+          "line": "option name USI_Variant type string default chushogi",
+          "timeMs": 2882
+        },
+        {
+          "line": "option name USI_Hash type spin default 16 min 1 max 32",
+          "timeMs": 2882
+        },
+        {
+          "line": "option name ResignValue type spin default 20000 min 1 max 99999",
+          "timeMs": 2882.100000023842
+        },
+        {
+          "line": "option name ByoyomiMargin type spin default 100 min 0 max 60000",
+          "timeMs": 2882.100000023842
+        },
+        {
+          "line": "option name DrawValueBlack type spin default 0 min -28999 max 28999",
+          "timeMs": 2882.100000023842
+        },
+        {
+          "line": "option name DrawValueWhite type spin default 0 min -28999 max 28999",
+          "timeMs": 2882.100000023842
+        },
+        {
+          "line": "option name MultiPV type spin default 1 min 1 max 35856",
+          "timeMs": 2882.100000023842
+        },
+        {
+          "line": "usiok",
+          "timeMs": 2882.100000023842
+        },
+        {
+          "line": "info string network_sha256 415020879b9086772acb168397dfa406a1432350c151f87b635b3f271153d1a9",
+          "timeMs": 2885.699999988079
+        },
+        {
+          "line": "readyok",
+          "timeMs": 2885.699999988079
+        },
+        {
+          "line": "info depth 1 score cp 15 nodes 36 nps 5538 time 6 pv 7j6h",
+          "timeMs": 2917.400000035763
+        },
+        {
+          "line": "info string stop depth",
+          "timeMs": 3038.600000023842
+        },
+        {
+          "line": "bestmove 7j6h",
+          "timeMs": 3038.600000023842
+        }
+      ],
+      "pass": true,
+      "failures": []
+    },
+    {
+      "name": "hit-running-ponder",
+      "state": "Running",
+      "go": "go ponder btime 0 wtime 0 byoyomi 1000",
+      "schedule": [
+        {
+          "atMs": 300,
+          "line": "ponderhit"
+        }
+      ],
+      "expected": [
+        "bestmove"
+      ],
+      "observed": [
+        {
+          "reply": "bestmove",
+          "timeMs": 4523.800000011921
+        }
+      ],
+      "idleBeforeControlMs": null,
+      "sent": [
+        {
+          "line": "usi",
+          "timeMs": 3284.199999988079
+        },
+        {
+          "line": "setoption name RuleSet value lishogi",
+          "timeMs": 3286.199999988079
+        },
+        {
+          "line": "isready",
+          "timeMs": 3286.199999988079
+        },
+        {
+          "line": "usinewgame",
+          "timeMs": 3289.800000011921
+        },
+        {
+          "line": "position startpos",
+          "timeMs": 3289.800000011921
+        },
+        {
+          "line": "go ponder btime 0 wtime 0 byoyomi 1000",
+          "timeMs": 3289.800000011921
+        },
+        {
+          "line": "ponderhit",
+          "timeMs": 3589.900000035763
+        },
+        {
+          "line": "quit",
+          "timeMs": 4523.800000011921
+        }
+      ],
+      "received": [
+        {
+          "line": "id name minase 3.1.1",
+          "timeMs": 3286
+        },
+        {
+          "line": "id author stepney141",
+          "timeMs": 3286
+        },
+        {
+          "line": "option name RuleSet type string default <empty>",
+          "timeMs": 3286
+        },
+        {
+          "line": "option name USI_Variant type string default chushogi",
+          "timeMs": 3286.100000023842
+        },
+        {
+          "line": "option name USI_Hash type spin default 16 min 1 max 32",
+          "timeMs": 3286.100000023842
+        },
+        {
+          "line": "option name ResignValue type spin default 20000 min 1 max 99999",
+          "timeMs": 3286.100000023842
+        },
+        {
+          "line": "option name ByoyomiMargin type spin default 100 min 0 max 60000",
+          "timeMs": 3286.100000023842
+        },
+        {
+          "line": "option name DrawValueBlack type spin default 0 min -28999 max 28999",
+          "timeMs": 3286.100000023842
+        },
+        {
+          "line": "option name DrawValueWhite type spin default 0 min -28999 max 28999",
+          "timeMs": 3286.100000023842
+        },
+        {
+          "line": "option name MultiPV type spin default 1 min 1 max 35856",
+          "timeMs": 3286.100000023842
+        },
+        {
+          "line": "usiok",
+          "timeMs": 3286.100000023842
+        },
+        {
+          "line": "info string network_sha256 415020879b9086772acb168397dfa406a1432350c151f87b635b3f271153d1a9",
+          "timeMs": 3289.699999988079
+        },
+        {
+          "line": "readyok",
+          "timeMs": 3289.800000011921
+        },
+        {
+          "line": "info depth 1 score cp 15 nodes 36 nps 6206 time 5 pv 7j6h",
+          "timeMs": 3320.300000011921
+        },
+        {
+          "line": "info depth 2 score cp 33 nodes 110 nps 12359 time 8 pv 7j6h 6c7e",
+          "timeMs": 3323.300000011921
+        },
+        {
+          "line": "info depth 3 score cp 17 nodes 404 nps 36727 time 11 pv 3i3h 6c7e",
+          "timeMs": 3325.199999988079
+        },
+        {
+          "line": "info depth 4 score cp 16 nodes 803 nps 60375 time 13 pv 7j7h 6c6e",
+          "timeMs": 3327.699999988079
+        },
+        {
+          "line": "info depth 5 score cp 15 nodes 1167 nps 75290 time 15 pv 7j7h 6c7e 5i5h 8d8e",
+          "timeMs": 3329.699999988079
+        },
+        {
+          "line": "info depth 6 score cp 2 nodes 1702 nps 91016 time 18 pv 7j7h 6c7e 8i8h 5d5e 5i5h",
+          "timeMs": 3333.600000023842
+        },
+        {
+          "line": "info depth 7 score cp 4 nodes 2301 nps 103648 time 22 pv 7j7h 6c7e 8i8h 5d5e 7h6g 8d8e",
+          "timeMs": 3336.300000011921
+        },
+        {
+          "line": "info depth 8 score cp 0 nodes 3505 nps 116445 time 30 pv 5i5h 5d5e 7j6h 6c7e 6h7g 8d8e 8i8h",
+          "timeMs": 3344.400000035763
+        },
+        {
+          "line": "info depth 9 score cp 14 nodes 5171 nps 124602 time 41 pv 5i5h 5d5e 7j6h 6c7e 6h7g 8d8e 8i8h 3d3e",
+          "timeMs": 3355.699999988079
+        },
+        {
+          "line": "info depth 10 score cp 36 nodes 8141 nps 148558 time 54 pv 7j6h 5d5e 6h6g 8d8e 5i5h",
+          "timeMs": 3369
+        },
+        {
+          "line": "info depth 11 score cp 20 nodes 12592 nps 165684 time 76 pv 7j6h 5d5e 8i8h 8d8e 5i5h 7c8d 6h6g",
+          "timeMs": 3390.199999988079
+        },
+        {
+          "line": "info depth 12 score cp 30 nodes 17707 nps 178858 time 99 pv 7j6h 5d5e 5i5h 8d8e 6h6g 7c8d 10i10h 6b7c 8i8h",
+          "timeMs": 3413.100000023842
+        },
+        {
+          "line": "info depth 13 score cp 29 nodes 27165 nps 194313 time 139 pv 7j6h 5d5e 5i5h 6c7e 6h7g 3d3e 8i8h 4c2e 6k8i",
+          "timeMs": 3453.900000035763
+        },
+        {
+          "line": "info depth 14 score cp 23 nodes 44035 nps 210391 time 209 pv 7j6h 5d5e 6h7g 8d8e 8i8h 7b5d 5i5h 6c8d 10i10h",
+          "timeMs": 3523.600000023842
+        },
+        {
+          "line": "info depth 15 score cp 45 nodes 74586 nps 219758 time 339 pv 7j5h 5d5e 8i8h 3d3e 5h6g 7b5d 6k8i 8d8e 10i10h 4c2e",
+          "timeMs": 3653.600000023842
+        },
+        {
+          "line": "info depth 16 score cp 15 nodes 132181 nps 220301 time 600 pv 7j5h 5d5e 5h7g 10d10e 5i5h 8d8e 8i8h 7b5d 10i10h 9c10d 6k8i",
+          "timeMs": 3914.199999988079
+        },
+        {
+          "line": "info depth 17 score cp 7 nodes 238350 nps 218950 time 1088 pv 5i5h 5d5e 8i8h 6c7e 6j5i 8d8e 5i7g 4c7f 7g12g 7e6f 7k6j 3d3e 7j5i",
+          "timeMs": 4403.199999988079
+        },
+        {
+          "line": "info string stop hard",
+          "timeMs": 4523.699999988079
+        },
+        {
+          "line": "bestmove 5i5h ponder 5d5e",
+          "timeMs": 4523.800000011921
+        }
+      ],
+      "pass": true,
+      "failures": []
+    },
+    {
+      "name": "hit-held-ponder",
+      "state": "AwaitingStop",
+      "go": "go ponder depth 1",
+      "schedule": [
+        {
+          "atMs": 300,
+          "line": "ponderhit"
+        }
+      ],
+      "expected": [
+        "bestmove"
+      ],
+      "observed": [
+        {
+          "reply": "bestmove",
+          "timeMs": 5119.199999988079
+        }
+      ],
+      "idleBeforeControlMs": 4849.600000023842,
+      "sent": [
+        {
+          "line": "usi",
+          "timeMs": 4812.600000023842
+        },
+        {
+          "line": "setoption name RuleSet value lishogi",
+          "timeMs": 4814.600000023842
+        },
+        {
+          "line": "isready",
+          "timeMs": 4814.600000023842
+        },
+        {
+          "line": "usinewgame",
+          "timeMs": 4818.199999988079
+        },
+        {
+          "line": "position startpos",
+          "timeMs": 4818.300000011921
+        },
+        {
+          "line": "go ponder depth 1",
+          "timeMs": 4818.300000011921
+        },
+        {
+          "line": "ponderhit",
+          "timeMs": 5118.5
+        },
+        {
+          "line": "quit",
+          "timeMs": 5119.199999988079
+        }
+      ],
+      "received": [
+        {
+          "line": "id name minase 3.1.1",
+          "timeMs": 4814.400000035763
+        },
+        {
+          "line": "id author stepney141",
+          "timeMs": 4814.400000035763
+        },
+        {
+          "line": "option name RuleSet type string default <empty>",
+          "timeMs": 4814.5
+        },
+        {
+          "line": "option name USI_Variant type string default chushogi",
+          "timeMs": 4814.5
+        },
+        {
+          "line": "option name USI_Hash type spin default 16 min 1 max 32",
+          "timeMs": 4814.5
+        },
+        {
+          "line": "option name ResignValue type spin default 20000 min 1 max 99999",
+          "timeMs": 4814.5
+        },
+        {
+          "line": "option name ByoyomiMargin type spin default 100 min 0 max 60000",
+          "timeMs": 4814.600000023842
+        },
+        {
+          "line": "option name DrawValueBlack type spin default 0 min -28999 max 28999",
+          "timeMs": 4814.600000023842
+        },
+        {
+          "line": "option name DrawValueWhite type spin default 0 min -28999 max 28999",
+          "timeMs": 4814.600000023842
+        },
+        {
+          "line": "option name MultiPV type spin default 1 min 1 max 35856",
+          "timeMs": 4814.600000023842
+        },
+        {
+          "line": "usiok",
+          "timeMs": 4814.600000023842
+        },
+        {
+          "line": "info string network_sha256 415020879b9086772acb168397dfa406a1432350c151f87b635b3f271153d1a9",
+          "timeMs": 4818.199999988079
+        },
+        {
+          "line": "readyok",
+          "timeMs": 4818.199999988079
+        },
+        {
+          "line": "info depth 1 score cp 15 nodes 36 nps 5806 time 6 pv 7j6h",
+          "timeMs": 4849.400000035763
+        },
+        {
+          "line": "info string stop depth",
+          "timeMs": 5119.199999988079
+        },
+        {
+          "line": "bestmove 7j6h",
+          "timeMs": 5119.199999988079
+        }
+      ],
+      "pass": true,
+      "failures": []
+    },
+    {
+      "name": "stop-gameover-ready",
+      "state": "Running",
+      "go": "go ponder btime 0 wtime 0 byoyomi 1000",
+      "schedule": [
+        {
+          "atMs": 150,
+          "line": "stop"
+        },
+        {
+          "atMs": 150,
+          "line": "gameover win"
+        },
+        {
+          "atMs": 150,
+          "line": "isready"
+        }
+      ],
+      "expected": [
+        "bestmove",
+        "readyok",
+        "info string error: go requires an active game",
+        "bestmove"
+      ],
+      "observed": [
+        {
+          "reply": "bestmove",
+          "timeMs": 5541.900000035763
+        },
+        {
+          "reply": "readyok",
+          "timeMs": 5541.900000035763
+        },
+        {
+          "reply": "info string error: go requires an active game",
+          "timeMs": 5542.199999988079
+        },
+        {
+          "reply": "bestmove",
+          "timeMs": 5544
+        }
+      ],
+      "idleBeforeControlMs": null,
+      "sent": [
+        {
+          "line": "usi",
+          "timeMs": 5358.800000011921
+        },
+        {
+          "line": "setoption name RuleSet value lishogi",
+          "timeMs": 5361.199999988079
+        },
+        {
+          "line": "isready",
+          "timeMs": 5361.300000011921
+        },
+        {
+          "line": "usinewgame",
+          "timeMs": 5365.600000023842
+        },
+        {
+          "line": "position startpos",
+          "timeMs": 5365.800000011921
+        },
+        {
+          "line": "go ponder btime 0 wtime 0 byoyomi 1000",
+          "timeMs": 5365.800000011921
+        },
+        {
+          "line": "stop",
+          "timeMs": 5516
+        },
+        {
+          "line": "gameover win",
+          "timeMs": 5516.100000023842
+        },
+        {
+          "line": "isready",
+          "timeMs": 5516.100000023842
+        },
+        {
+          "line": "go depth 1",
+          "timeMs": 5541.900000035763
+        },
+        {
+          "line": "position startpos",
+          "timeMs": 5543
+        },
+        {
+          "line": "go depth 1",
+          "timeMs": 5543
+        },
+        {
+          "line": "quit",
+          "timeMs": 5544.100000023842
+        }
+      ],
+      "received": [
+        {
+          "line": "id name minase 3.1.1",
+          "timeMs": 5360.699999988079
+        },
+        {
+          "line": "id author stepney141",
+          "timeMs": 5360.800000011921
+        },
+        {
+          "line": "option name RuleSet type string default <empty>",
+          "timeMs": 5360.800000011921
+        },
+        {
+          "line": "option name USI_Variant type string default chushogi",
+          "timeMs": 5360.900000035763
+        },
+        {
+          "line": "option name USI_Hash type spin default 16 min 1 max 32",
+          "timeMs": 5361
+        },
+        {
+          "line": "option name ResignValue type spin default 20000 min 1 max 99999",
+          "timeMs": 5361.100000023842
+        },
+        {
+          "line": "option name ByoyomiMargin type spin default 100 min 0 max 60000",
+          "timeMs": 5361.100000023842
+        },
+        {
+          "line": "option name DrawValueBlack type spin default 0 min -28999 max 28999",
+          "timeMs": 5361.100000023842
+        },
+        {
+          "line": "option name DrawValueWhite type spin default 0 min -28999 max 28999",
+          "timeMs": 5361.100000023842
+        },
+        {
+          "line": "option name MultiPV type spin default 1 min 1 max 35856",
+          "timeMs": 5361.100000023842
+        },
+        {
+          "line": "usiok",
+          "timeMs": 5361.199999988079
+        },
+        {
+          "line": "info string network_sha256 415020879b9086772acb168397dfa406a1432350c151f87b635b3f271153d1a9",
+          "timeMs": 5365.5
+        },
+        {
+          "line": "readyok",
+          "timeMs": 5365.600000023842
+        },
+        {
+          "line": "info depth 1 score cp 15 nodes 36 nps 5901 time 6 pv 7j6h",
+          "timeMs": 5396.800000011921
+        },
+        {
+          "line": "info depth 2 score cp 33 nodes 110 nps 12790 time 8 pv 7j6h 6c7e",
+          "timeMs": 5399.699999988079
+        },
+        {
+          "line": "info depth 3 score cp 17 nodes 404 nps 37064 time 10 pv 3i3h 6c7e",
+          "timeMs": 5403.600000023842
+        },
+        {
+          "line": "info depth 4 score cp 16 nodes 803 nps 58613 time 13 pv 7j7h 6c6e",
+          "timeMs": 5404.199999988079
+        },
+        {
+          "line": "info depth 5 score cp 15 nodes 1167 nps 70727 time 16 pv 7j7h 6c7e 5i5h 8d8e",
+          "timeMs": 5407.100000023842
+        },
+        {
+          "line": "info depth 6 score cp 2 nodes 1702 nps 85100 time 20 pv 7j7h 6c7e 8i8h 5d5e 5i5h",
+          "timeMs": 5410.699999988079
+        },
+        {
+          "line": "info depth 7 score cp 4 nodes 2301 nps 95082 time 24 pv 7j7h 6c7e 8i8h 5d5e 7h6g 8d8e",
+          "timeMs": 5414.699999988079
+        },
+        {
+          "line": "info depth 8 score cp 0 nodes 3505 nps 105572 time 33 pv 5i5h 5d5e 7j6h 6c7e 6h7g 8d8e 8i8h",
+          "timeMs": 5423.699999988079
+        },
+        {
+          "line": "info depth 9 score cp 14 nodes 5171 nps 118329 time 43 pv 5i5h 5d5e 7j6h 6c7e 6h7g 8d8e 8i8h 3d3e",
+          "timeMs": 5434.300000011921
+        },
+        {
+          "line": "info depth 10 score cp 36 nodes 8141 nps 141829 time 57 pv 7j6h 5d5e 6h6g 8d8e 5i5h",
+          "timeMs": 5447.800000011921
+        },
+        {
+          "line": "info depth 11 score cp 20 nodes 12592 nps 159594 time 78 pv 7j6h 5d5e 8i8h 8d8e 5i5h 7c8d 6h6g",
+          "timeMs": 5469.699999988079
+        },
+        {
+          "line": "info depth 12 score cp 30 nodes 17707 nps 173088 time 102 pv 7j6h 5d5e 5i5h 8d8e 6h6g 7c8d 10i10h 6b7c 8i8h",
+          "timeMs": 5492.900000035763
+        },
+        {
+          "line": "info depth 13 score cp 29 nodes 27165 nps 188908 time 143 pv 7j6h 5d5e 5i5h 6c7e 6h7g 3d3e 8i8h 4c2e 6k8i",
+          "timeMs": 5534.300000011921
+        },
+        {
+          "line": "info string stop external",
+          "timeMs": 5541.800000011921
+        },
+        {
+          "line": "bestmove 7j6h ponder 5d5e",
+          "timeMs": 5541.900000035763
+        },
+        {
+          "line": "info string network_sha256 415020879b9086772acb168397dfa406a1432350c151f87b635b3f271153d1a9",
+          "timeMs": 5541.900000035763
+        },
+        {
+          "line": "readyok",
+          "timeMs": 5541.900000035763
+        },
+        {
+          "line": "info string error: go requires an active game",
+          "timeMs": 5542.199999988079
+        },
+        {
+          "line": "info depth 1 score cp 29 nodes 36 nps 120000 time 0 pv 7j6h",
+          "timeMs": 5543.400000035763
+        },
+        {
+          "line": "info string stop depth",
+          "timeMs": 5543.900000035763
+        },
+        {
+          "line": "bestmove 7j6h",
+          "timeMs": 5544
+        }
+      ],
+      "pass": true,
+      "failures": []
+    },
+    {
+      "name": "gameover-running-ponder",
+      "state": "Running",
+      "go": "go ponder btime 0 wtime 0 byoyomi 1000",
+      "schedule": [
+        {
+          "atMs": 150,
+          "line": "gameover win"
+        },
+        {
+          "atMs": 150,
+          "line": "isready"
+        }
+      ],
+      "expected": [
+        "readyok",
+        "info string error: go requires an active game",
+        "bestmove"
+      ],
+      "observed": [
+        {
+          "reply": "readyok",
+          "timeMs": 5995.800000011921
+        },
+        {
+          "reply": "info string error: go requires an active game",
+          "timeMs": 5996.699999988079
+        },
+        {
+          "reply": "bestmove",
+          "timeMs": 5997.5
+        }
+      ],
+      "idleBeforeControlMs": null,
+      "sent": [
+        {
+          "line": "usi",
+          "timeMs": 5815.300000011921
+        },
+        {
+          "line": "setoption name RuleSet value lishogi",
+          "timeMs": 5817.699999988079
+        },
+        {
+          "line": "isready",
+          "timeMs": 5817.800000011921
+        },
+        {
+          "line": "usinewgame",
+          "timeMs": 5821.800000011921
+        },
+        {
+          "line": "position startpos",
+          "timeMs": 5821.900000035763
+        },
+        {
+          "line": "go ponder btime 0 wtime 0 byoyomi 1000",
+          "timeMs": 5821.900000035763
+        },
+        {
+          "line": "gameover win",
+          "timeMs": 5971.300000011921
+        },
+        {
+          "line": "isready",
+          "timeMs": 5971.400000035763
+        },
+        {
+          "line": "go depth 1",
+          "timeMs": 5996.300000011921
+        },
+        {
+          "line": "position startpos",
+          "timeMs": 5997
+        },
+        {
+          "line": "go depth 1",
+          "timeMs": 5997
+        },
+        {
+          "line": "quit",
+          "timeMs": 5997.5
+        }
+      ],
+      "received": [
+        {
+          "line": "id name minase 3.1.1",
+          "timeMs": 5817
+        },
+        {
+          "line": "id author stepney141",
+          "timeMs": 5817.199999988079
+        },
+        {
+          "line": "option name RuleSet type string default <empty>",
+          "timeMs": 5817.199999988079
+        },
+        {
+          "line": "option name USI_Variant type string default chushogi",
+          "timeMs": 5817.199999988079
+        },
+        {
+          "line": "option name USI_Hash type spin default 16 min 1 max 32",
+          "timeMs": 5817.300000011921
+        },
+        {
+          "line": "option name ResignValue type spin default 20000 min 1 max 99999",
+          "timeMs": 5817.300000011921
+        },
+        {
+          "line": "option name ByoyomiMargin type spin default 100 min 0 max 60000",
+          "timeMs": 5817.300000011921
+        },
+        {
+          "line": "option name DrawValueBlack type spin default 0 min -28999 max 28999",
+          "timeMs": 5817.400000035763
+        },
+        {
+          "line": "option name DrawValueWhite type spin default 0 min -28999 max 28999",
+          "timeMs": 5817.400000035763
+        },
+        {
+          "line": "option name MultiPV type spin default 1 min 1 max 35856",
+          "timeMs": 5817.699999988079
+        },
+        {
+          "line": "usiok",
+          "timeMs": 5817.699999988079
+        },
+        {
+          "line": "info string network_sha256 415020879b9086772acb168397dfa406a1432350c151f87b635b3f271153d1a9",
+          "timeMs": 5821.699999988079
+        },
+        {
+          "line": "readyok",
+          "timeMs": 5821.800000011921
+        },
+        {
+          "line": "info depth 1 score cp 15 nodes 36 nps 6315 time 5 pv 7j6h",
+          "timeMs": 5852.600000023842
+        },
+        {
+          "line": "info depth 2 score cp 33 nodes 110 nps 13580 time 8 pv 7j6h 6c7e",
+          "timeMs": 5855.400000035763
+        },
+        {
+          "line": "info depth 3 score cp 17 nodes 404 nps 38476 time 10 pv 3i3h 6c7e",
+          "timeMs": 5857
+        },
+        {
+          "line": "info depth 4 score cp 16 nodes 803 nps 62248 time 12 pv 7j7h 6c6e",
+          "timeMs": 5859.5
+        },
+        {
+          "line": "info depth 5 score cp 15 nodes 1167 nps 76274 time 15 pv 7j7h 6c7e 5i5h 8d8e",
+          "timeMs": 5861.900000035763
+        },
+        {
+          "line": "info depth 6 score cp 2 nodes 1702 nps 92000 time 18 pv 7j7h 6c7e 8i8h 5d5e 5i5h",
+          "timeMs": 5865.199999988079
+        },
+        {
+          "line": "info depth 7 score cp 4 nodes 2301 nps 104590 time 22 pv 7j7h 6c7e 8i8h 5d5e 7h6g 8d8e",
+          "timeMs": 5868.5
+        },
+        {
+          "line": "info depth 8 score cp 0 nodes 3505 nps 118412 time 29 pv 5i5h 5d5e 7j6h 6c7e 6h7g 8d8e 8i8h",
+          "timeMs": 5876.100000023842
+        },
+        {
+          "line": "info depth 9 score cp 14 nodes 5171 nps 128631 time 40 pv 5i5h 5d5e 7j6h 6c7e 6h7g 8d8e 8i8h 3d3e",
+          "timeMs": 5886.800000011921
+        },
+        {
+          "line": "info depth 10 score cp 36 nodes 8141 nps 151038 time 53 pv 7j6h 5d5e 6h6g 8d8e 5i5h",
+          "timeMs": 5900.400000035763
+        },
+        {
+          "line": "info depth 11 score cp 20 nodes 12592 nps 165902 time 75 pv 7j6h 5d5e 8i8h 8d8e 5i5h 7c8d 6h6g",
+          "timeMs": 5922.400000035763
+        },
+        {
+          "line": "info depth 12 score cp 30 nodes 17707 nps 178318 time 99 pv 7j6h 5d5e 5i5h 8d8e 6h6g 7c8d 10i10h 6b7c 8i8h",
+          "timeMs": 5945.800000011921
+        },
+        {
+          "line": "info depth 13 score cp 29 nodes 27165 nps 192114 time 141 pv 7j6h 5d5e 5i5h 6c7e 6h7g 3d3e 8i8h 4c2e 6k8i",
+          "timeMs": 5989.100000023842
+        },
+        {
+          "line": "info string network_sha256 415020879b9086772acb168397dfa406a1432350c151f87b635b3f271153d1a9",
+          "timeMs": 5995.5
+        },
+        {
+          "line": "readyok",
+          "timeMs": 5995.800000011921
+        },
+        {
+          "line": "info string error: go requires an active game",
+          "timeMs": 5996.699999988079
+        },
+        {
+          "line": "info depth 1 score cp 29 nodes 36 nps 90000 time 0 pv 7j6h",
+          "timeMs": 5997.400000035763
+        },
+        {
+          "line": "info string stop depth",
+          "timeMs": 5997.5
+        },
+        {
+          "line": "bestmove 7j6h",
+          "timeMs": 5997.5
+        }
+      ],
+      "pass": true,
+      "failures": []
+    },
+    {
+      "name": "gameover-held-ponder",
+      "state": "AwaitingStop",
+      "go": "go ponder depth 1",
+      "schedule": [
+        {
+          "atMs": 150,
+          "line": "gameover win"
+        },
+        {
+          "atMs": 150,
+          "line": "isready"
+        }
+      ],
+      "expected": [
+        "readyok",
+        "info string error: go requires an active game",
+        "bestmove"
+      ],
+      "observed": [
+        {
+          "reply": "readyok",
+          "timeMs": 6472.800000011921
+        },
+        {
+          "reply": "info string error: go requires an active game",
+          "timeMs": 6473.199999988079
+        },
+        {
+          "reply": "bestmove",
+          "timeMs": 6474.400000035763
+        }
+      ],
+      "idleBeforeControlMs": 6360.199999988079,
+      "sent": [
+        {
+          "line": "usi",
+          "timeMs": 6313.400000035763
+        },
+        {
+          "line": "setoption name RuleSet value lishogi",
+          "timeMs": 6315.5
+        },
+        {
+          "line": "isready",
+          "timeMs": 6315.600000023842
+        },
+        {
+          "line": "usinewgame",
+          "timeMs": 6320.600000023842
+        },
+        {
+          "line": "position startpos",
+          "timeMs": 6320.600000023842
+        },
+        {
+          "line": "go ponder depth 1",
+          "timeMs": 6320.600000023842
+        },
+        {
+          "line": "gameover win",
+          "timeMs": 6469.900000035763
+        },
+        {
+          "line": "isready",
+          "timeMs": 6470.800000011921
+        },
+        {
+          "line": "go depth 1",
+          "timeMs": 6472.800000011921
+        },
+        {
+          "line": "position startpos",
+          "timeMs": 6473.300000011921
+        },
+        {
+          "line": "go depth 1",
+          "timeMs": 6473.400000035763
+        },
+        {
+          "line": "quit",
+          "timeMs": 6474.400000035763
+        }
+      ],
+      "received": [
+        {
+          "line": "id name minase 3.1.1",
+          "timeMs": 6315.100000023842
+        },
+        {
+          "line": "id author stepney141",
+          "timeMs": 6315.199999988079
+        },
+        {
+          "line": "option name RuleSet type string default <empty>",
+          "timeMs": 6315.199999988079
+        },
+        {
+          "line": "option name USI_Variant type string default chushogi",
+          "timeMs": 6315.199999988079
+        },
+        {
+          "line": "option name USI_Hash type spin default 16 min 1 max 32",
+          "timeMs": 6315.300000011921
+        },
+        {
+          "line": "option name ResignValue type spin default 20000 min 1 max 99999",
+          "timeMs": 6315.300000011921
+        },
+        {
+          "line": "option name ByoyomiMargin type spin default 100 min 0 max 60000",
+          "timeMs": 6315.300000011921
+        },
+        {
+          "line": "option name DrawValueBlack type spin default 0 min -28999 max 28999",
+          "timeMs": 6315.400000035763
+        },
+        {
+          "line": "option name DrawValueWhite type spin default 0 min -28999 max 28999",
+          "timeMs": 6315.400000035763
+        },
+        {
+          "line": "option name MultiPV type spin default 1 min 1 max 35856",
+          "timeMs": 6315.5
+        },
+        {
+          "line": "usiok",
+          "timeMs": 6315.5
+        },
+        {
+          "line": "info string network_sha256 415020879b9086772acb168397dfa406a1432350c151f87b635b3f271153d1a9",
+          "timeMs": 6320.5
+        },
+        {
+          "line": "readyok",
+          "timeMs": 6320.5
+        },
+        {
+          "line": "info depth 1 score cp 15 nodes 36 nps 4931 time 7 pv 7j6h",
+          "timeMs": 6360.100000023842
+        },
+        {
+          "line": "info string network_sha256 415020879b9086772acb168397dfa406a1432350c151f87b635b3f271153d1a9",
+          "timeMs": 6472.699999988079
+        },
+        {
+          "line": "readyok",
+          "timeMs": 6472.800000011921
+        },
+        {
+          "line": "info string error: go requires an active game",
+          "timeMs": 6473.199999988079
+        },
+        {
+          "line": "info depth 1 score cp 15 nodes 36 nps 45000 time 0 pv 7j6h",
+          "timeMs": 6474.400000035763
+        },
+        {
+          "line": "info string stop depth",
+          "timeMs": 6474.400000035763
+        },
+        {
+          "line": "bestmove 7j6h",
+          "timeMs": 6474.400000035763
+        }
+      ],
+      "pass": true,
+      "failures": []
+    },
+    {
+      "name": "gameover-clocked-go",
+      "state": "Running",
+      "go": "go btime 0 wtime 0 byoyomi 5000",
+      "schedule": [
+        {
+          "atMs": 150,
+          "line": "gameover win"
+        },
+        {
+          "atMs": 150,
+          "line": "isready"
+        }
+      ],
+      "expected": [
+        "readyok",
+        "info string error: go requires an active game",
+        "bestmove"
+      ],
+      "observed": [
+        {
+          "reply": "readyok",
+          "timeMs": 6964.900000035763
+        },
+        {
+          "reply": "info string error: go requires an active game",
+          "timeMs": 6965.199999988079
+        },
+        {
+          "reply": "bestmove",
+          "timeMs": 6966
+        }
+      ],
+      "idleBeforeControlMs": null,
+      "sent": [
+        {
+          "line": "usi",
+          "timeMs": 6786
+        },
+        {
+          "line": "setoption name RuleSet value lishogi",
+          "timeMs": 6788.300000011921
+        },
+        {
+          "line": "isready",
+          "timeMs": 6788.300000011921
+        },
+        {
+          "line": "usinewgame",
+          "timeMs": 6793.5
+        },
+        {
+          "line": "position startpos",
+          "timeMs": 6793.5
+        },
+        {
+          "line": "go btime 0 wtime 0 byoyomi 5000",
+          "timeMs": 6793.600000023842
+        },
+        {
+          "line": "gameover win",
+          "timeMs": 6944
+        },
+        {
+          "line": "isready",
+          "timeMs": 6944.300000011921
+        },
+        {
+          "line": "go depth 1",
+          "timeMs": 6965
+        },
+        {
+          "line": "position startpos",
+          "timeMs": 6965.400000035763
+        },
+        {
+          "line": "go depth 1",
+          "timeMs": 6965.400000035763
+        },
+        {
+          "line": "quit",
+          "timeMs": 6966
+        }
+      ],
+      "received": [
+        {
+          "line": "id name minase 3.1.1",
+          "timeMs": 6788
+        },
+        {
+          "line": "id author stepney141",
+          "timeMs": 6788
+        },
+        {
+          "line": "option name RuleSet type string default <empty>",
+          "timeMs": 6788
+        },
+        {
+          "line": "option name USI_Variant type string default chushogi",
+          "timeMs": 6788.100000023842
+        },
+        {
+          "line": "option name USI_Hash type spin default 16 min 1 max 32",
+          "timeMs": 6788.199999988079
+        },
+        {
+          "line": "option name ResignValue type spin default 20000 min 1 max 99999",
+          "timeMs": 6788.199999988079
+        },
+        {
+          "line": "option name ByoyomiMargin type spin default 100 min 0 max 60000",
+          "timeMs": 6788.199999988079
+        },
+        {
+          "line": "option name DrawValueBlack type spin default 0 min -28999 max 28999",
+          "timeMs": 6788.199999988079
+        },
+        {
+          "line": "option name DrawValueWhite type spin default 0 min -28999 max 28999",
+          "timeMs": 6788.199999988079
+        },
+        {
+          "line": "option name MultiPV type spin default 1 min 1 max 35856",
+          "timeMs": 6788.300000011921
+        },
+        {
+          "line": "usiok",
+          "timeMs": 6788.300000011921
+        },
+        {
+          "line": "info string network_sha256 415020879b9086772acb168397dfa406a1432350c151f87b635b3f271153d1a9",
+          "timeMs": 6793.5
+        },
+        {
+          "line": "readyok",
+          "timeMs": 6793.5
+        },
+        {
+          "line": "info depth 1 score cp 15 nodes 36 nps 5070 time 7 pv 7j6h",
+          "timeMs": 6832.300000011921
+        },
+        {
+          "line": "info depth 2 score cp 33 nodes 110 nps 10679 time 10 pv 7j6h 6c7e",
+          "timeMs": 6835.199999988079
+        },
+        {
+          "line": "info depth 3 score cp 17 nodes 404 nps 29064 time 13 pv 3i3h 6c7e",
+          "timeMs": 6839.100000023842
+        },
+        {
+          "line": "info depth 4 score cp 16 nodes 803 nps 47514 time 16 pv 7j7h 6c6e",
+          "timeMs": 6841.800000011921
+        },
+        {
+          "line": "info depth 5 score cp 15 nodes 1167 nps 53287 time 21 pv 7j7h 6c7e 5i5h 8d8e",
+          "timeMs": 6846.699999988079
+        },
+        {
+          "line": "info depth 6 score cp 2 nodes 1702 nps 65461 time 26 pv 7j7h 6c7e 8i8h 5d5e 5i5h",
+          "timeMs": 6850.800000011921
+        },
+        {
+          "line": "info depth 7 score cp 4 nodes 2301 nps 75690 time 30 pv 7j7h 6c7e 8i8h 5d5e 7h6g 8d8e",
+          "timeMs": 6855.5
+        },
+        {
+          "line": "info depth 8 score cp 0 nodes 3505 nps 88065 time 39 pv 5i5h 5d5e 7j6h 6c7e 6h7g 8d8e 8i8h",
+          "timeMs": 6864.699999988079
+        },
+        {
+          "line": "info depth 9 score cp 14 nodes 5171 nps 100019 time 51 pv 5i5h 5d5e 7j6h 6c7e 6h7g 8d8e 8i8h 3d3e",
+          "timeMs": 6876.600000023842
+        },
+        {
+          "line": "info depth 10 score cp 36 nodes 8141 nps 118846 time 68 pv 7j6h 5d5e 6h6g 8d8e 5i5h",
+          "timeMs": 6893.300000011921
+        },
+        {
+          "line": "info depth 11 score cp 20 nodes 12592 nps 133248 time 94 pv 7j6h 5d5e 8i8h 8d8e 5i5h 7c8d 6h6g",
+          "timeMs": 6919.600000023842
+        },
+        {
+          "line": "info depth 12 score cp 30 nodes 17707 nps 143842 time 123 pv 7j6h 5d5e 5i5h 8d8e 6h6g 7c8d 10i10h 6b7c 8i8h",
+          "timeMs": 6948.100000023842
+        },
+        {
+          "line": "info string network_sha256 415020879b9086772acb168397dfa406a1432350c151f87b635b3f271153d1a9",
+          "timeMs": 6964.900000035763
+        },
+        {
+          "line": "readyok",
+          "timeMs": 6964.900000035763
+        },
+        {
+          "line": "info string error: go requires an active game",
+          "timeMs": 6965.199999988079
+        },
+        {
+          "line": "info depth 1 score cp 30 nodes 36 nps 90000 time 0 pv 7j6h",
+          "timeMs": 6965.900000035763
+        },
+        {
+          "line": "info string stop depth",
+          "timeMs": 6966
+        },
+        {
+          "line": "bestmove 7j6h",
+          "timeMs": 6966
+        }
+      ],
+      "pass": true,
+      "failures": []
+    },
+    {
+      "name": "infinite-ready-then-stop",
+      "state": "Running",
+      "go": "go infinite",
+      "schedule": [
+        {
+          "atMs": 150,
+          "line": "isready"
+        },
+        {
+          "atMs": 300,
+          "line": "stop"
+        }
+      ],
+      "expected": [
+        "bestmove",
+        "readyok"
+      ],
+      "observed": [
+        {
+          "reply": "bestmove",
+          "timeMs": 7574.600000023842
+        },
+        {
+          "reply": "readyok",
+          "timeMs": 7574.600000023842
+        }
+      ],
+      "idleBeforeControlMs": null,
+      "sent": [
+        {
+          "line": "usi",
+          "timeMs": 7264.100000023842
+        },
+        {
+          "line": "setoption name RuleSet value lishogi",
+          "timeMs": 7266.600000023842
+        },
+        {
+          "line": "isready",
+          "timeMs": 7266.699999988079
+        },
+        {
+          "line": "usinewgame",
+          "timeMs": 7271.800000011921
+        },
+        {
+          "line": "position startpos",
+          "timeMs": 7271.900000035763
+        },
+        {
+          "line": "go infinite",
+          "timeMs": 7271.900000035763
+        },
+        {
+          "line": "isready",
+          "timeMs": 7421.199999988079
+        },
+        {
+          "line": "stop",
+          "timeMs": 7571.5
+        },
+        {
+          "line": "quit",
+          "timeMs": 7574.600000023842
+        }
+      ],
+      "received": [
+        {
+          "line": "id name minase 3.1.1",
+          "timeMs": 7266.400000035763
+        },
+        {
+          "line": "id author stepney141",
+          "timeMs": 7266.400000035763
+        },
+        {
+          "line": "option name RuleSet type string default <empty>",
+          "timeMs": 7266.400000035763
+        },
+        {
+          "line": "option name USI_Variant type string default chushogi",
+          "timeMs": 7266.5
+        },
+        {
+          "line": "option name USI_Hash type spin default 16 min 1 max 32",
+          "timeMs": 7266.5
+        },
+        {
+          "line": "option name ResignValue type spin default 20000 min 1 max 99999",
+          "timeMs": 7266.5
+        },
+        {
+          "line": "option name ByoyomiMargin type spin default 100 min 0 max 60000",
+          "timeMs": 7266.5
+        },
+        {
+          "line": "option name DrawValueBlack type spin default 0 min -28999 max 28999",
+          "timeMs": 7266.5
+        },
+        {
+          "line": "option name DrawValueWhite type spin default 0 min -28999 max 28999",
+          "timeMs": 7266.5
+        },
+        {
+          "line": "option name MultiPV type spin default 1 min 1 max 35856",
+          "timeMs": 7266.5
+        },
+        {
+          "line": "usiok",
+          "timeMs": 7266.600000023842
+        },
+        {
+          "line": "info string network_sha256 415020879b9086772acb168397dfa406a1432350c151f87b635b3f271153d1a9",
+          "timeMs": 7271.699999988079
+        },
+        {
+          "line": "readyok",
+          "timeMs": 7271.800000011921
+        },
+        {
+          "line": "info depth 1 score cp 15 nodes 36 nps 4931 time 7 pv 7j6h",
+          "timeMs": 7311.100000023842
+        },
+        {
+          "line": "info depth 2 score cp 33 nodes 110 nps 10576 time 10 pv 7j6h 6c7e",
+          "timeMs": 7313.699999988079
+        },
+        {
+          "line": "info depth 3 score cp 17 nodes 404 nps 30606 time 13 pv 3i3h 6c7e",
+          "timeMs": 7317
+        },
+        {
+          "line": "info depth 4 score cp 16 nodes 803 nps 48083 time 16 pv 7j7h 6c6e",
+          "timeMs": 7320.100000023842
+        },
+        {
+          "line": "info depth 5 score cp 15 nodes 1167 nps 58643 time 19 pv 7j7h 6c7e 5i5h 8d8e",
+          "timeMs": 7323.400000035763
+        },
+        {
+          "line": "info depth 6 score cp 2 nodes 1702 nps 69754 time 24 pv 7j7h 6c7e 8i8h 5d5e 5i5h",
+          "timeMs": 7327.800000011921
+        },
+        {
+          "line": "info depth 7 score cp 4 nodes 2301 nps 78000 time 29 pv 7j7h 6c7e 8i8h 5d5e 7h6g 8d8e",
+          "timeMs": 7332.900000035763
+        },
+        {
+          "line": "info depth 8 score cp 0 nodes 3505 nps 87844 time 39 pv 5i5h 5d5e 7j6h 6c7e 6h7g 8d8e 8i8h",
+          "timeMs": 7343.400000035763
+        },
+        {
+          "line": "info depth 9 score cp 14 nodes 5171 nps 96835 time 53 pv 5i5h 5d5e 7j6h 6c7e 6h7g 8d8e 8i8h 3d3e",
+          "timeMs": 7356.800000011921
+        },
+        {
+          "line": "info depth 10 score cp 36 nodes 8141 nps 115968 time 70 pv 7j6h 5d5e 6h6g 8d8e 5i5h",
+          "timeMs": 7373.5
+        },
+        {
+          "line": "info depth 11 score cp 20 nodes 12592 nps 129948 time 96 pv 7j6h 5d5e 8i8h 8d8e 5i5h 7c8d 6h6g",
+          "timeMs": 7400.400000035763
+        },
+        {
+          "line": "info depth 12 score cp 30 nodes 17707 nps 140867 time 125 pv 7j6h 5d5e 5i5h 8d8e 6h6g 7c8d 10i10h 6b7c 8i8h",
+          "timeMs": 7429.199999988079
+        },
+        {
+          "line": "info depth 13 score cp 29 nodes 27165 nps 152870 time 177 pv 7j6h 5d5e 5i5h 6c7e 6h7g 3d3e 8i8h 4c2e 6k8i",
+          "timeMs": 7481.199999988079
+        },
+        {
+          "line": "info depth 14 score cp 23 nodes 44035 nps 165856 time 265 pv 7j6h 5d5e 6h7g 8d8e 8i8h 7b5d 5i5h 6c8d 10i10h",
+          "timeMs": 7569
+        },
+        {
+          "line": "info string stop external",
+          "timeMs": 7574.5
+        },
+        {
+          "line": "bestmove 7j6h ponder 5d5e",
+          "timeMs": 7574.600000023842
+        },
+        {
+          "line": "info string network_sha256 415020879b9086772acb168397dfa406a1432350c151f87b635b3f271153d1a9",
+          "timeMs": 7574.600000023842
+        },
+        {
+          "line": "readyok",
+          "timeMs": 7574.600000023842
+        }
+      ],
+      "pass": true,
+      "failures": []
+    },
+    {
+      "name": "second-go-rejected",
+      "state": "Running",
+      "go": "go ponder btime 0 wtime 0 byoyomi 1000",
+      "schedule": [
+        {
+          "atMs": 150,
+          "line": "go depth 1"
+        },
+        {
+          "atMs": 300,
+          "line": "stop"
+        }
+      ],
+      "expected": [
+        "info string error: go is already running",
+        "bestmove"
+      ],
+      "observed": [
+        {
+          "reply": "info string error: go is already running",
+          "timeMs": 8048.5
+        },
+        {
+          "reply": "bestmove",
+          "timeMs": 8204.600000023842
+        }
+      ],
+      "idleBeforeControlMs": null,
+      "sent": [
+        {
+          "line": "usi",
+          "timeMs": 7889.800000011921
+        },
+        {
+          "line": "setoption name RuleSet value lishogi",
+          "timeMs": 7892.800000011921
+        },
+        {
+          "line": "isready",
+          "timeMs": 7892.900000035763
+        },
+        {
+          "line": "usinewgame",
+          "timeMs": 7898.300000011921
+        },
+        {
+          "line": "position startpos",
+          "timeMs": 7898.300000011921
+        },
+        {
+          "line": "go ponder btime 0 wtime 0 byoyomi 1000",
+          "timeMs": 7898.400000035763
+        },
+        {
+          "line": "go depth 1",
+          "timeMs": 8047.600000023842
+        },
+        {
+          "line": "stop",
+          "timeMs": 8198
+        },
+        {
+          "line": "quit",
+          "timeMs": 8204.600000023842
+        }
+      ],
+      "received": [
+        {
+          "line": "id name minase 3.1.1",
+          "timeMs": 7892.100000023842
+        },
+        {
+          "line": "id author stepney141",
+          "timeMs": 7892.300000011921
+        },
+        {
+          "line": "option name RuleSet type string default <empty>",
+          "timeMs": 7892.400000035763
+        },
+        {
+          "line": "option name USI_Variant type string default chushogi",
+          "timeMs": 7892.400000035763
+        },
+        {
+          "line": "option name USI_Hash type spin default 16 min 1 max 32",
+          "timeMs": 7892.400000035763
+        },
+        {
+          "line": "option name ResignValue type spin default 20000 min 1 max 99999",
+          "timeMs": 7892.400000035763
+        },
+        {
+          "line": "option name ByoyomiMargin type spin default 100 min 0 max 60000",
+          "timeMs": 7892.699999988079
+        },
+        {
+          "line": "option name DrawValueBlack type spin default 0 min -28999 max 28999",
+          "timeMs": 7892.699999988079
+        },
+        {
+          "line": "option name DrawValueWhite type spin default 0 min -28999 max 28999",
+          "timeMs": 7892.699999988079
+        },
+        {
+          "line": "option name MultiPV type spin default 1 min 1 max 35856",
+          "timeMs": 7892.800000011921
+        },
+        {
+          "line": "usiok",
+          "timeMs": 7892.800000011921
+        },
+        {
+          "line": "info string network_sha256 415020879b9086772acb168397dfa406a1432350c151f87b635b3f271153d1a9",
+          "timeMs": 7898
+        },
+        {
+          "line": "readyok",
+          "timeMs": 7898.100000023842
+        },
+        {
+          "line": "info depth 1 score cp 15 nodes 36 nps 5000 time 7 pv 7j6h",
+          "timeMs": 7937.600000023842
+        },
+        {
+          "line": "info depth 2 score cp 33 nodes 110 nps 10576 time 10 pv 7j6h 6c7e",
+          "timeMs": 7940.199999988079
+        },
+        {
+          "line": "info depth 3 score cp 17 nodes 404 nps 30375 time 13 pv 3i3h 6c7e",
+          "timeMs": 7943.100000023842
+        },
+        {
+          "line": "info depth 4 score cp 16 nodes 803 nps 48083 time 16 pv 7j7h 6c6e",
+          "timeMs": 7947
+        },
+        {
+          "line": "info depth 5 score cp 15 nodes 1167 nps 58643 time 19 pv 7j7h 6c7e 5i5h 8d8e",
+          "timeMs": 7949.699999988079
+        },
+        {
+          "line": "info depth 6 score cp 2 nodes 1702 nps 69469 time 24 pv 7j7h 6c7e 8i8h 5d5e 5i5h",
+          "timeMs": 7954.300000011921
+        },
+        {
+          "line": "info depth 7 score cp 4 nodes 2301 nps 77736 time 29 pv 7j7h 6c7e 8i8h 5d5e 7h6g 8d8e",
+          "timeMs": 7959.400000035763
+        },
+        {
+          "line": "info depth 8 score cp 0 nodes 3505 nps 86330 time 40 pv 5i5h 5d5e 7j6h 6c7e 6h7g 8d8e 8i8h",
+          "timeMs": 7970.400000035763
+        },
+        {
+          "line": "info depth 9 score cp 14 nodes 5171 nps 95759 time 54 pv 5i5h 5d5e 7j6h 6c7e 6h7g 8d8e 8i8h 3d3e",
+          "timeMs": 7983.800000011921
+        },
+        {
+          "line": "info depth 10 score cp 36 nodes 8141 nps 114661 time 71 pv 7j6h 5d5e 6h6g 8d8e 5i5h",
+          "timeMs": 8000.900000035763
+        },
+        {
+          "line": "info depth 11 score cp 20 nodes 12592 nps 130351 time 96 pv 7j6h 5d5e 8i8h 8d8e 5i5h 7c8d 6h6g",
+          "timeMs": 8026.400000035763
+        },
+        {
+          "line": "info string error: go is already running",
+          "timeMs": 8048.5
+        },
+        {
+          "line": "info depth 12 score cp 30 nodes 17707 nps 141316 time 125 pv 7j6h 5d5e 5i5h 8d8e 6h6g 7c8d 10i10h 6b7c 8i8h",
+          "timeMs": 8055.100000023842
+        },
+        {
+          "line": "info depth 13 score cp 29 nodes 27165 nps 153387 time 177 pv 7j6h 5d5e 5i5h 6c7e 6h7g 3d3e 8i8h 4c2e 6k8i",
+          "timeMs": 8107.100000023842
+        },
+        {
+          "line": "info depth 14 score cp 23 nodes 44035 nps 163820 time 268 pv 7j6h 5d5e 6h7g 8d8e 8i8h 7b5d 5i5h 6c8d 10i10h",
+          "timeMs": 8198.5
+        },
+        {
+          "line": "info string stop external",
+          "timeMs": 8204.600000023842
+        },
+        {
+          "line": "bestmove 7j6h ponder 5d5e",
+          "timeMs": 8204.600000023842
+        }
+      ],
+      "pass": true,
+      "failures": []
+    }
+  ],
+  "stop": {
+    "samples": [
+      {
+        "go": {
+          "line": "go ponder btime 0 wtime 0 byoyomi 1000",
+          "timeMs": 8489.800000011921
+        },
+        "control": {
+          "line": "stop",
+          "timeMs": 8639.100000023842
+        },
+        "bestmove": {
+          "line": "bestmove 7j6h ponder 5d5e",
+          "timeMs": 8646.800000011921
+        },
+        "latencyMs": 7.699999988079071
+      },
+      {
+        "go": {
+          "line": "go ponder btime 0 wtime 0 byoyomi 1000",
+          "timeMs": 8647.699999988079
+        },
+        "control": {
+          "line": "stop",
+          "timeMs": 8797.900000035763
+        },
+        "bestmove": {
+          "line": "bestmove 7j6h ponder 5d5e",
+          "timeMs": 8820.300000011921
+        },
+        "latencyMs": 22.399999976158142
+      },
+      {
+        "go": {
+          "line": "go ponder btime 0 wtime 0 byoyomi 1000",
+          "timeMs": 8820.600000023842
+        },
+        "control": {
+          "line": "stop",
+          "timeMs": 8969.900000035763
+        },
+        "bestmove": {
+          "line": "bestmove 7j6h ponder 5d5e",
+          "timeMs": 8990.5
+        },
+        "latencyMs": 20.599999964237213
+      },
+      {
+        "go": {
+          "line": "go ponder btime 0 wtime 0 byoyomi 1000",
+          "timeMs": 8990.900000035763
+        },
+        "control": {
+          "line": "stop",
+          "timeMs": 9141.199999988079
+        },
+        "bestmove": {
+          "line": "bestmove 7j6h ponder 5d5e",
+          "timeMs": 9160.300000011921
+        },
+        "latencyMs": 19.100000023841858
+      },
+      {
+        "go": {
+          "line": "go ponder btime 0 wtime 0 byoyomi 1000",
+          "timeMs": 9160.800000011921
+        },
+        "control": {
+          "line": "stop",
+          "timeMs": 9310.900000035763
+        },
+        "bestmove": {
+          "line": "bestmove 7j6h ponder 5d5e",
+          "timeMs": 9330.199999988079
+        },
+        "latencyMs": 19.299999952316284
+      },
+      {
+        "go": {
+          "line": "go ponder btime 0 wtime 0 byoyomi 1000",
+          "timeMs": 9330.600000023842
+        },
+        "control": {
+          "line": "stop",
+          "timeMs": 9480.699999988079
+        },
+        "bestmove": {
+          "line": "bestmove 7j6h ponder 5d5e",
+          "timeMs": 9499.900000035763
+        },
+        "latencyMs": 19.200000047683716
+      },
+      {
+        "go": {
+          "line": "go ponder btime 0 wtime 0 byoyomi 1000",
+          "timeMs": 9500.199999988079
+        },
+        "control": {
+          "line": "stop",
+          "timeMs": 9649.400000035763
+        },
+        "bestmove": {
+          "line": "bestmove 7j6h ponder 5d5e",
+          "timeMs": 9669.100000023842
+        },
+        "latencyMs": 19.69999998807907
+      },
+      {
+        "go": {
+          "line": "go ponder btime 0 wtime 0 byoyomi 1000",
+          "timeMs": 9669.699999988079
+        },
+        "control": {
+          "line": "stop",
+          "timeMs": 9820
+        },
+        "bestmove": {
+          "line": "bestmove 7j6h ponder 5d5e",
+          "timeMs": 9839.199999988079
+        },
+        "latencyMs": 19.19999998807907
+      },
+      {
+        "go": {
+          "line": "go ponder btime 0 wtime 0 byoyomi 1000",
+          "timeMs": 9839.5
+        },
+        "control": {
+          "line": "stop",
+          "timeMs": 9989.600000023842
+        },
+        "bestmove": {
+          "line": "bestmove 7j6h ponder 5d5e",
+          "timeMs": 10008.800000011921
+        },
+        "latencyMs": 19.19999998807907
+      },
+      {
+        "go": {
+          "line": "go ponder btime 0 wtime 0 byoyomi 1000",
+          "timeMs": 10009.300000011921
+        },
+        "control": {
+          "line": "stop",
+          "timeMs": 10159.5
+        },
+        "bestmove": {
+          "line": "bestmove 7j6h ponder 5d5e",
+          "timeMs": 10181.100000023842
+        },
+        "latencyMs": 21.600000023841858
+      },
+      {
+        "go": {
+          "line": "go ponder btime 0 wtime 0 byoyomi 1000",
+          "timeMs": 10181.699999988079
+        },
+        "control": {
+          "line": "stop",
+          "timeMs": 10331.900000035763
+        },
+        "bestmove": {
+          "line": "bestmove 7j6h ponder 5d5e",
+          "timeMs": 10354.5
+        },
+        "latencyMs": 22.599999964237213
+      },
+      {
+        "go": {
+          "line": "go ponder btime 0 wtime 0 byoyomi 1000",
+          "timeMs": 10354.800000011921
+        },
+        "control": {
+          "line": "stop",
+          "timeMs": 10504.900000035763
+        },
+        "bestmove": {
+          "line": "bestmove 7j6h ponder 5d5e",
+          "timeMs": 10527.199999988079
+        },
+        "latencyMs": 22.299999952316284
+      },
+      {
+        "go": {
+          "line": "go ponder btime 0 wtime 0 byoyomi 1000",
+          "timeMs": 10527.5
+        },
+        "control": {
+          "line": "stop",
+          "timeMs": 10677.699999988079
+        },
+        "bestmove": {
+          "line": "bestmove 7j6h ponder 5d5e",
+          "timeMs": 10699.100000023842
+        },
+        "latencyMs": 21.400000035762787
+      },
+      {
+        "go": {
+          "line": "go ponder btime 0 wtime 0 byoyomi 1000",
+          "timeMs": 10699.5
+        },
+        "control": {
+          "line": "stop",
+          "timeMs": 10849.600000023842
+        },
+        "bestmove": {
+          "line": "bestmove 7j6h ponder 5d5e",
+          "timeMs": 10871.800000011921
+        },
+        "latencyMs": 22.19999998807907
+      },
+      {
+        "go": {
+          "line": "go ponder btime 0 wtime 0 byoyomi 1000",
+          "timeMs": 10872
+        },
+        "control": {
+          "line": "stop",
+          "timeMs": 11022.100000023842
+        },
+        "bestmove": {
+          "line": "bestmove 7j6h ponder 5d5e",
+          "timeMs": 11042.699999988079
+        },
+        "latencyMs": 20.599999964237213
+      },
+      {
+        "go": {
+          "line": "go ponder btime 0 wtime 0 byoyomi 1000",
+          "timeMs": 11042.900000035763
+        },
+        "control": {
+          "line": "stop",
+          "timeMs": 11193
+        },
+        "bestmove": {
+          "line": "bestmove 7j6h ponder 5d5e",
+          "timeMs": 11213
+        },
+        "latencyMs": 20
+      },
+      {
+        "go": {
+          "line": "go ponder btime 0 wtime 0 byoyomi 1000",
+          "timeMs": 11213.300000011921
+        },
+        "control": {
+          "line": "stop",
+          "timeMs": 11363.5
+        },
+        "bestmove": {
+          "line": "bestmove 7j6h ponder 5d5e",
+          "timeMs": 11383.600000023842
+        },
+        "latencyMs": 20.100000023841858
+      },
+      {
+        "go": {
+          "line": "go ponder btime 0 wtime 0 byoyomi 1000",
+          "timeMs": 11383.800000011921
+        },
+        "control": {
+          "line": "stop",
+          "timeMs": 11533.900000035763
+        },
+        "bestmove": {
+          "line": "bestmove 7j6h ponder 5d5e",
+          "timeMs": 11555.699999988079
+        },
+        "latencyMs": 21.799999952316284
+      },
+      {
+        "go": {
+          "line": "go ponder btime 0 wtime 0 byoyomi 1000",
+          "timeMs": 11556.400000035763
+        },
+        "control": {
+          "line": "stop",
+          "timeMs": 11706.5
+        },
+        "bestmove": {
+          "line": "bestmove 7j6h ponder 5d5e",
+          "timeMs": 11729.199999988079
+        },
+        "latencyMs": 22.69999998807907
+      },
+      {
+        "go": {
+          "line": "go ponder btime 0 wtime 0 byoyomi 1000",
+          "timeMs": 11729.5
+        },
+        "control": {
+          "line": "stop",
+          "timeMs": 11879.5
+        },
+        "bestmove": {
+          "line": "bestmove 7j6h ponder 5d5e",
+          "timeMs": 11900.5
+        },
+        "latencyMs": 21
+      }
+    ],
+    "latencyMs": {
+      "min": 7.699999988079071,
+      "p50": 20.599999964237213,
+      "p90": 22.399999976158142,
+      "p95": 22.599999964237213,
+      "max": 22.69999998807907
+    }
+  },
+  "ponderhit": {
+    "samples": [
+      {
+        "go": {
+          "line": "go ponder btime 0 wtime 0 byoyomi 1000",
+          "timeMs": 12250.400000035763
+        },
+        "control": {
+          "line": "ponderhit",
+          "timeMs": 12549.699999988079
+        },
+        "bestmove": {
+          "line": "bestmove 7j5h ponder 5d5e",
+          "timeMs": 13484.800000011921
+        },
+        "latencyMs": 935.1000000238419,
+        "deadlineOverrunMs": 35.10000002384186
+      },
+      {
+        "go": {
+          "line": "go ponder btime 0 wtime 0 byoyomi 1000",
+          "timeMs": 13485.199999988079
+        },
+        "control": {
+          "line": "ponderhit",
+          "timeMs": 13784.300000011921
+        },
+        "bestmove": {
+          "line": "bestmove 7j5h ponder 5d5e",
+          "timeMs": 14703.900000035763
+        },
+        "latencyMs": 919.6000000238419,
+        "deadlineOverrunMs": 19.600000023841858
+      },
+      {
+        "go": {
+          "line": "go ponder btime 0 wtime 0 byoyomi 1000",
+          "timeMs": 14704.300000011921
+        },
+        "control": {
+          "line": "ponderhit",
+          "timeMs": 15004.5
+        },
+        "bestmove": {
+          "line": "bestmove 7j5h ponder 5d5e",
+          "timeMs": 15924.900000035763
+        },
+        "latencyMs": 920.4000000357628,
+        "deadlineOverrunMs": 20.400000035762787
+      },
+      {
+        "go": {
+          "line": "go ponder btime 0 wtime 0 byoyomi 1000",
+          "timeMs": 15925.600000023842
+        },
+        "control": {
+          "line": "ponderhit",
+          "timeMs": 16225.100000023842
+        },
+        "bestmove": {
+          "line": "bestmove 7j5h ponder 5d5e",
+          "timeMs": 17144.19999998808
+        },
+        "latencyMs": 919.0999999642372,
+        "deadlineOverrunMs": 19.099999964237213
+      },
+      {
+        "go": {
+          "line": "go ponder btime 0 wtime 0 byoyomi 1000",
+          "timeMs": 17144.600000023842
+        },
+        "control": {
+          "line": "ponderhit",
+          "timeMs": 17444.80000001192
+        },
+        "bestmove": {
+          "line": "bestmove 7j5h ponder 5d5e",
+          "timeMs": 18364.69999998808
+        },
+        "latencyMs": 919.8999999761581,
+        "deadlineOverrunMs": 19.899999976158142
+      },
+      {
+        "go": {
+          "line": "go ponder btime 0 wtime 0 byoyomi 1000",
+          "timeMs": 18365.5
+        },
+        "control": {
+          "line": "ponderhit",
+          "timeMs": 18665.80000001192
+        },
+        "bestmove": {
+          "line": "bestmove 7j5h ponder 5d5e",
+          "timeMs": 19589.80000001192
+        },
+        "latencyMs": 924,
+        "deadlineOverrunMs": 24
+      },
+      {
+        "go": {
+          "line": "go ponder btime 0 wtime 0 byoyomi 1000",
+          "timeMs": 19591.30000001192
+        },
+        "control": {
+          "line": "ponderhit",
+          "timeMs": 19891.600000023842
+        },
+        "bestmove": {
+          "line": "bestmove 7j5h ponder 5d5e",
+          "timeMs": 20809.5
+        },
+        "latencyMs": 917.8999999761581,
+        "deadlineOverrunMs": 17.899999976158142
+      },
+      {
+        "go": {
+          "line": "go ponder btime 0 wtime 0 byoyomi 1000",
+          "timeMs": 20809.900000035763
+        },
+        "control": {
+          "line": "ponderhit",
+          "timeMs": 21110.19999998808
+        },
+        "bestmove": {
+          "line": "bestmove 7j5h ponder 5d5e",
+          "timeMs": 22024.100000023842
+        },
+        "latencyMs": 913.9000000357628,
+        "deadlineOverrunMs": 13.900000035762787
+      },
+      {
+        "go": {
+          "line": "go ponder btime 0 wtime 0 byoyomi 1000",
+          "timeMs": 22026
+        },
+        "control": {
+          "line": "ponderhit",
+          "timeMs": 22326.30000001192
+        },
+        "bestmove": {
+          "line": "bestmove 7j5h ponder 5d5e",
+          "timeMs": 23245.5
+        },
+        "latencyMs": 919.1999999880791,
+        "deadlineOverrunMs": 19.19999998807907
+      },
+      {
+        "go": {
+          "line": "go ponder btime 0 wtime 0 byoyomi 1000",
+          "timeMs": 23246
+        },
+        "control": {
+          "line": "ponderhit",
+          "timeMs": 23546.19999998808
+        },
+        "bestmove": {
+          "line": "bestmove 7j5h ponder 5d5e",
+          "timeMs": 24460
+        },
+        "latencyMs": 913.8000000119209,
+        "deadlineOverrunMs": 13.800000011920929
+      },
+      {
+        "go": {
+          "line": "go ponder btime 0 wtime 0 byoyomi 1000",
+          "timeMs": 24460.30000001192
+        },
+        "control": {
+          "line": "ponderhit",
+          "timeMs": 24760.600000023842
+        },
+        "bestmove": {
+          "line": "bestmove 7j5h ponder 5d5e",
+          "timeMs": 25675.19999998808
+        },
+        "latencyMs": 914.5999999642372,
+        "deadlineOverrunMs": 14.599999964237213
+      },
+      {
+        "go": {
+          "line": "go ponder btime 0 wtime 0 byoyomi 1000",
+          "timeMs": 25675.69999998808
+        },
+        "control": {
+          "line": "ponderhit",
+          "timeMs": 25975.80000001192
+        },
+        "bestmove": {
+          "line": "bestmove 7j5h ponder 5d5e",
+          "timeMs": 26892.100000023842
+        },
+        "latencyMs": 916.3000000119209,
+        "deadlineOverrunMs": 16.30000001192093
+      },
+      {
+        "go": {
+          "line": "go ponder btime 0 wtime 0 byoyomi 1000",
+          "timeMs": 26893
+        },
+        "control": {
+          "line": "ponderhit",
+          "timeMs": 27192.19999998808
+        },
+        "bestmove": {
+          "line": "bestmove 7j5h ponder 5d5e",
+          "timeMs": 28129.69999998808
+        },
+        "latencyMs": 937.5,
+        "deadlineOverrunMs": 37.5
+      },
+      {
+        "go": {
+          "line": "go ponder btime 0 wtime 0 byoyomi 1000",
+          "timeMs": 28130.19999998808
+        },
+        "control": {
+          "line": "ponderhit",
+          "timeMs": 28430.400000035763
+        },
+        "bestmove": {
+          "line": "bestmove 7j5h ponder 5d5e",
+          "timeMs": 29342.5
+        },
+        "latencyMs": 912.0999999642372,
+        "deadlineOverrunMs": 12.099999964237213
+      },
+      {
+        "go": {
+          "line": "go ponder btime 0 wtime 0 byoyomi 1000",
+          "timeMs": 29343
+        },
+        "control": {
+          "line": "ponderhit",
+          "timeMs": 29643.100000023842
+        },
+        "bestmove": {
+          "line": "bestmove 7j5h ponder 5d5e",
+          "timeMs": 30557.400000035763
+        },
+        "latencyMs": 914.3000000119209,
+        "deadlineOverrunMs": 14.300000011920929
+      },
+      {
+        "go": {
+          "line": "go ponder btime 0 wtime 0 byoyomi 1000",
+          "timeMs": 30557.80000001192
+        },
+        "control": {
+          "line": "ponderhit",
+          "timeMs": 30857.100000023842
+        },
+        "bestmove": {
+          "line": "bestmove 7j5h ponder 5d5e",
+          "timeMs": 31771.900000035763
+        },
+        "latencyMs": 914.8000000119209,
+        "deadlineOverrunMs": 14.800000011920929
+      },
+      {
+        "go": {
+          "line": "go ponder btime 0 wtime 0 byoyomi 1000",
+          "timeMs": 31772.5
+        },
+        "control": {
+          "line": "ponderhit",
+          "timeMs": 32072.69999998808
+        },
+        "bestmove": {
+          "line": "bestmove 7j5h ponder 5d5e",
+          "timeMs": 32990
+        },
+        "latencyMs": 917.3000000119209,
+        "deadlineOverrunMs": 17.30000001192093
+      },
+      {
+        "go": {
+          "line": "go ponder btime 0 wtime 0 byoyomi 1000",
+          "timeMs": 32991.30000001192
+        },
+        "control": {
+          "line": "ponderhit",
+          "timeMs": 33290.60000002384
+        },
+        "bestmove": {
+          "line": "bestmove 7j5h ponder 5d5e",
+          "timeMs": 34206.40000003576
+        },
+        "latencyMs": 915.8000000119209,
+        "deadlineOverrunMs": 15.800000011920929
+      },
+      {
+        "go": {
+          "line": "go ponder btime 0 wtime 0 byoyomi 1000",
+          "timeMs": 34206.90000003576
+        },
+        "control": {
+          "line": "ponderhit",
+          "timeMs": 34507
+        },
+        "bestmove": {
+          "line": "bestmove 7j5h ponder 5d5e",
+          "timeMs": 35421.19999998808
+        },
+        "latencyMs": 914.1999999880791,
+        "deadlineOverrunMs": 14.199999988079071
+      },
+      {
+        "go": {
+          "line": "go ponder btime 0 wtime 0 byoyomi 1000",
+          "timeMs": 35422.60000002384
+        },
+        "control": {
+          "line": "ponderhit",
+          "timeMs": 35721.90000003576
+        },
+        "bestmove": {
+          "line": "bestmove 7j5h ponder 5d5e",
+          "timeMs": 36640.5
+        },
+        "latencyMs": 918.5999999642372,
+        "deadlineOverrunMs": 18.599999964237213
+      }
+    ],
+    "deadlineOverrunMs": {
+      "min": 12.099999964237213,
+      "p50": 17.30000001192093,
+      "p90": 24,
+      "p95": 35.10000002384186,
+      "max": 37.5
+    }
+  },
+  "linearMemory": [
+    {
+      "evaluation": "nnue",
+      "stage": "initialized",
+      "bytes": 215220224,
+      "timeMs": 1590
+    },
+    {
+      "evaluation": "nnue",
+      "stage": "default-hash-ready",
+      "bytes": 232062976,
+      "timeMs": 1596.5
+    },
+    {
+      "evaluation": "nnue",
+      "stage": "max-hash-ready",
+      "bytes": 265682944,
+      "timeMs": 1627.4000000357628,
+      "iteration": 1
+    },
+    {
+      "evaluation": "nnue",
+      "stage": "max-hash-ready",
+      "bytes": 299302912,
+      "timeMs": 1640.5,
+      "iteration": 2
+    },
+    {
+      "evaluation": "nnue",
+      "stage": "max-hash-ready",
+      "bytes": 299302912,
+      "timeMs": 1647.6000000238419,
+      "iteration": 3
+    },
+    {
+      "evaluation": "nnue",
+      "stage": "max-hash-ready",
+      "bytes": 299302912,
+      "timeMs": 1654.5,
+      "iteration": 4
+    },
+    {
+      "evaluation": "nnue",
+      "stage": "max-hash-ready",
+      "bytes": 299302912,
+      "timeMs": 1661.5,
+      "iteration": 5
+    },
+    {
+      "evaluation": "nnue",
+      "stage": "max-hash-ready",
+      "bytes": 299302912,
+      "timeMs": 1668.4000000357628,
+      "iteration": 6
+    },
+    {
+      "evaluation": "nnue",
+      "stage": "max-hash-ready",
+      "bytes": 299302912,
+      "timeMs": 1675.300000011921,
+      "iteration": 7
+    },
+    {
+      "evaluation": "nnue",
+      "stage": "max-hash-ready",
+      "bytes": 299302912,
+      "timeMs": 1682.300000011921,
+      "iteration": 8
+    },
+    {
+      "evaluation": "nnue",
+      "stage": "max-hash-ready",
+      "bytes": 299302912,
+      "timeMs": 1689.300000011921,
+      "iteration": 9
+    },
+    {
+      "evaluation": "nnue",
+      "stage": "max-hash-ready",
+      "bytes": 299302912,
+      "timeMs": 1696.300000011921,
+      "iteration": 10
+    },
+    {
+      "evaluation": "pst",
+      "stage": "recreated-worker",
+      "bytes": 205586432,
+      "timeMs": 1859.699999988079
+    },
+    {
+      "evaluation": "pst",
+      "stage": "default-hash-ready",
+      "bytes": 222953472,
+      "timeMs": 1865.6000000238419
+    },
+    {
+      "evaluation": "pst",
+      "stage": "max-hash-ready",
+      "bytes": 256573440,
+      "timeMs": 1894.4000000357628,
+      "iteration": 1
+    },
+    {
+      "evaluation": "pst",
+      "stage": "max-hash-ready",
+      "bytes": 290193408,
+      "timeMs": 1906.6000000238419,
+      "iteration": 2
+    },
+    {
+      "evaluation": "pst",
+      "stage": "max-hash-ready",
+      "bytes": 290193408,
+      "timeMs": 1913.4000000357628,
+      "iteration": 3
+    },
+    {
+      "evaluation": "pst",
+      "stage": "max-hash-ready",
+      "bytes": 290193408,
+      "timeMs": 1920.4000000357628,
+      "iteration": 4
+    },
+    {
+      "evaluation": "pst",
+      "stage": "max-hash-ready",
+      "bytes": 290193408,
+      "timeMs": 1927.199999988079,
+      "iteration": 5
+    },
+    {
+      "evaluation": "pst",
+      "stage": "max-hash-ready",
+      "bytes": 290193408,
+      "timeMs": 1934.1000000238419,
+      "iteration": 6
+    },
+    {
+      "evaluation": "pst",
+      "stage": "max-hash-ready",
+      "bytes": 290193408,
+      "timeMs": 1941,
+      "iteration": 7
+    },
+    {
+      "evaluation": "pst",
+      "stage": "max-hash-ready",
+      "bytes": 290193408,
+      "timeMs": 1948,
+      "iteration": 8
+    },
+    {
+      "evaluation": "pst",
+      "stage": "max-hash-ready",
+      "bytes": 290193408,
+      "timeMs": 1955.199999988079,
+      "iteration": 9
+    },
+    {
+      "evaluation": "pst",
+      "stage": "max-hash-ready",
+      "bytes": 290193408,
+      "timeMs": 1964.699999988079,
+      "iteration": 10
+    },
+    {
+      "evaluation": "nnue",
+      "stage": "recreated-worker",
+      "bytes": 215220224,
+      "timeMs": 2215
+    }
+  ],
+  "error": null,
+  "pass": true
+}

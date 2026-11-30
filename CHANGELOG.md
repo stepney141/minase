@@ -1,3 +1,23 @@
+## v3.2.0 (2026-11-29)
+
+With `default-features = false`, minase 3.2.0 builds as a library for `wasm32-unknown-unknown` without the host-dependent libraries and tools now gated behind the default `native` feature, and a browser Worker can drive alpha-beta search through the thread-free local USI session.
+The native executable behaves as before, and `bench` returned identical search results for each test position.
+The `embedded-pst-search` feature, disabled by default, lets only the local USI session select the embedded PST+FM evaluation.
+
+### Features
+
+- **search:** Add a thread-free search entry and gate host-only modules behind the native feature
+- **usi:** Drive USI line by line and add a thread-free local session for the browser
+- **search:** Add the embedded PST and FM as a search evaluation source for the local session
+
+### Performance
+
+- **nn:** Reuse network outputs and merge duplicate inputs in zero self-play
+
+### Refactoring
+
+- **match:** Run the worker pool through a function that returns every worker error
+
 ## v3.1.1 (2026-11-27)
 
 minase 3.1.1 searches faster without changing any search result at a fixed amount of work: the A-type NNUE dense stage now runs in 16-bit lanes that the compiler vectorizes, and minase-core 0.3.1 decodes piece codes through 256-entry tables.

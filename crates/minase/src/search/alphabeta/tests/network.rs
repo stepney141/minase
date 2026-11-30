@@ -71,7 +71,7 @@ fn both_structures_search_all_bench_positions_to_depth_three() {
 }
 
 #[test]
-fn ambiguous_prince_candidates_are_rejected_at_both_search_entries() {
+fn ambiguous_prince_candidates_are_rejected_at_all_search_entries() {
     let piece = |kind| PieceCode::new(Color::Black, kind).unwrap();
     let position = minase_core::test_util::position_from_codes(
         Color::Black,
@@ -93,18 +93,41 @@ fn ambiguous_prince_candidates_are_rejected_at_both_search_entries() {
     };
     for network in [fixed_network(), Network::Simple(fixed_simple())] {
         let simple = network.feature_set() == FeatureSet::HalfKpVm;
+        let mut tt = small_tt();
+        let mut histories = HistoryTables::new(DEFAULT_THREADS);
         let result = crate::search::search(
             &network,
             &snapshot_for(&position),
             &depth_limits(1),
             DEFAULT_THREADS,
-            &mut small_tt(),
-            &mut HistoryTables::new(DEFAULT_THREADS),
+            &mut tt,
+            &mut histories,
         );
         if simple {
             assert_eq!(result.unwrap_err(), SearchError::UnsupportedRoot(expected));
         } else {
             assert!(legal_moves(&position).contains(&result.unwrap().best_move));
+        }
+        tt.clear();
+        histories.clear();
+        let inline_result = crate::search::search_on_current_thread(
+            &network,
+            &snapshot_for(&position),
+            &depth_limits(1),
+            &mut tt,
+            &mut histories,
+            &ManualClock::new(Duration::ZERO),
+            &crate::search::CurrentThreadSearchControl::new(false),
+            None,
+            None,
+        );
+        if simple {
+            assert_eq!(
+                inline_result.unwrap_err(),
+                SearchError::UnsupportedRoot(expected)
+            );
+        } else {
+            assert!(legal_moves(&position).contains(&inline_result.unwrap().result.best_move));
         }
         let path = NetworkPath::new(&network, "root");
         let engine = prepared(&path.0);

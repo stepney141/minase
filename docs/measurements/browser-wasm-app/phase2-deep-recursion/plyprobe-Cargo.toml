@@ -1,0 +1,14 @@
+[package]
+name = "plyprobe"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+minase = { path = "../../worktrees/browser-wasm-app/crates/minase", default-features = false, features = ["tuning"] }
+
+[profile.release]
+lto = "thin"
+codegen-units = 16

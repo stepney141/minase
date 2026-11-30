@@ -1008,7 +1008,7 @@ pub(super) fn futility_protects_quiet_checks_before_late_move_limit() {
         let mut ordered = Vec::new();
         while let Some((mv, capture)) = picker.next(
             &board,
-            searcher.network,
+            searcher.evaluation,
             &searcher.generator,
             searcher_move_picker_context(searcher, 0),
             &std::cell::OnceCell::new(),
@@ -1041,7 +1041,7 @@ pub(super) fn futility_protects_quiet_checks_before_late_move_limit() {
             true,
         );
         let alpha =
-            evaluate(searcher.network, &board) + 10 * crate::eval::piece_values::pawn_value();
+            evaluate(searcher.evaluation, &board) + 10 * crate::eval::piece_values::pawn_value();
         let score = searcher
             .negamax(&mut board.clone(), 1, alpha, alpha + 2, 0, false)
             .unwrap();
@@ -1204,7 +1204,7 @@ fn capture_futility_context(
         let mut index = 0;
         while let Some((mv, _)) = picker.next(
             board,
-            searcher.network,
+            searcher.evaluation,
             &searcher.generator,
             searcher_move_picker_context(searcher, 0),
             &std::cell::OnceCell::new(),
@@ -2650,7 +2650,7 @@ fn reverse_futility_requires_eval_at_least_beta_with_negative_margin() {
         with_root_searcher(&board, &[], |searcher| {
             searcher.seek_mate = true;
             zero_position_correction(searcher, &board);
-            let value = evaluate(searcher.network, &board);
+            let value = evaluate(searcher.evaluation, &board);
             searcher.evaluator.refresh_for_test(&board, 2);
             searcher.material_keys[2] = searcher.material_keys[0];
             searcher.static_evals[0] = value - 1;
@@ -3001,7 +3001,7 @@ fn reverse_futility_uses_shallow_tt_lower_bound_but_not_upper_bound() {
         with_root_searcher(&board, &[], |searcher| {
             zero_position_correction(searcher, &board);
             searcher.seek_mate = true;
-            let raw = evaluate(searcher.network, &board);
+            let raw = evaluate(searcher.evaluation, &board);
             let value = raw + 500;
             // 照合成功の余裕値を使い、下界を採る場合だけβに達する。
             let beta = value - root_reverse_margin(1, true);
@@ -3028,7 +3028,7 @@ fn razoring_uses_shallow_tt_upper_bound_but_not_lower_bound() {
     for bound in [Bound::Upper, Bound::Lower] {
         with_root_searcher(&board, &[], |searcher| {
             zero_position_correction(searcher, &board);
-            let raw = evaluate(searcher.network, &board);
+            let raw = evaluate(searcher.evaluation, &board);
             // 静的評価では余裕値に1足りず、低い上界を採れば静止探索へ移る。
             let alpha = raw + razoring_margin(crate::eval::piece_values::pawn_value(), 1) - 1;
             let tt_value = raw - 18;
@@ -3064,7 +3064,7 @@ pub(super) fn null_move_reduction_uses_corrected_static_eval_not_tt_value() {
     );
     for corrected in [false, true] {
         with_root_searcher(&board, &[], |searcher| {
-            let raw = evaluate(searcher.network, &board);
+            let raw = evaluate(searcher.evaluation, &board);
             let beta = raw - (boundary - 1);
             let base_child_depth = depth.saturating_sub(
                 1 + null_move_reduction(depth, beta, beta, crate::eval::piece_values::pawn_value()),

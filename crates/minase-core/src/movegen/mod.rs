@@ -1,4 +1,4 @@
-//! 合法手の生成。
+//! Legal move generation, legality checks, and search-oriented capture utilities.
 
 #[cfg(test)]
 pub(crate) mod tests;
@@ -56,16 +56,36 @@ const ORDINARY_KINDS: [PieceKind; 26] = [
     PieceKind::FlyingStag,
 ];
 
-/// 局面合法手を列挙する生成器。
+// 根拠: 獅子の捕獲制限（chu-shogi.md 第13条〜第16条）、王手放置の許容（第8条第3項〜第5項）。
+// 履歴を分離する理由: docs/adr/keep-game-history-out-of-position-and-movegen.md
+/// Generator of position-legal chu shogi moves.
 ///
-/// 駒の動き、捕獲、成り、獅子の捕獲制限（chu-shogi.md第13条から第16条）、
-/// および[`MoveRules`]を満たす着手を生成する。
-/// 王駒の安全は合法性に含めないため、疑似合法手を適用して王の安全を確かめる段階はない
-/// （第8条第3項から第5項）。
-/// 反復規則R2とR3による禁止は[`Game::legal_moves`](crate::Game::legal_moves)が扱う。
-/// 履歴を分離する理由は`docs/adr/keep-game-history-out-of-position-and-movegen.md`にある。
+/// Generates moves that satisfy piece movement, captures, promotion rules, lion capture
+/// restrictions, and the configured [`MoveRules`]. Because chu shogi allows moving into or
+/// remaining in check (royal safety is not a legality condition; see the
+/// [chu shogi rules](https://github.com/stepney141/minase/blob/master/docs/rules/chu-shogi.md)),
+/// no post-move royal-safety filter is applied. History-dependent prohibitions under repetition
+/// rules R2 and R3 are handled separately by [`Game::legal_moves`](crate::Game::legal_moves).
 ///
-/// 共有する`'static`の利き表と`Copy`の[`MoveRules`]だけを持ち、`Send + Sync`である。
+/// Holds only a `'static` reference to precomputed attack tables and a `Copy` [`MoveRules`]
+/// value, so it is `Send + Sync` and cheap to clone.
+///
+/// # Examples
+///
+/// ```
+/// use minase_core::{MoveGenerator, Position};
+///
+/// let position = Position::initial();
+/// let generator = MoveGenerator::standard();
+///
+/// let mut moves = Vec::new();
+/// generator.generate_moves(&position, &mut moves);
+/// assert!(!moves.is_empty());
+///
+/// let mut base_moves = Vec::new();
+/// let mut scratch = Vec::new();
+/// assert!(generator.is_legal_move(&position, moves[0], &mut base_moves, &mut scratch));
+/// ```
 #[derive(Clone)]
 pub struct MoveGenerator {
     /// 利きの前計算テーブル。
@@ -75,12 +95,12 @@ pub struct MoveGenerator {
 }
 
 impl MoveGenerator {
-    /// 標準規則の生成器を作る。
+    /// Creates a generator configured with [`MoveRules::standard`].
     pub fn standard() -> Self {
         Self::new(MoveRules::standard())
     }
 
-    /// 指定ルールの生成器を作る。
+    /// Creates a generator configured with the given [`MoveRules`].
     pub fn new(rules: MoveRules) -> Self {
         Self {
             tables: attack_tables(),
@@ -88,18 +108,23 @@ impl MoveGenerator {
         }
     }
 
-    /// `position`の手番側の全合法手を`output`へ追加する。
+    /// Appends all position-legal moves for the side to move in `position` to `output`.
     ///
-    /// 駒種は[`PieceKind::ALL`](crate::PieceKind::ALL)の順、同じ駒種の駒は升の生値の昇順に走査する。
-    /// 各駒では、固定利き、走り、および特殊移動の第1段階で止まる手の到達升をまとめ、昇順に出す。
-    /// 次に獅子では、経由升で取る2段階移動を経由升、その中で到達升の昇順に出し、
-    /// 直接の跳びを到達升の昇順に出して、最後にじっとを1手だけ出す。
-    /// 角鷹と飛鷲では動きの定義にある許可方向の順に居喰い、跳び、2段階捕獲を出し、
-    /// 全方向の後にじっとを1手だけ出す。
-    /// 各着手は不成を先、成りを後に展開し、強制成りでは成りだけを出す。
+    /// Pieces are visited in [`PieceKind::ALL`] order and, within each piece kind, in ascending
+    /// raw square order. For each piece, destinations reachable by fixed steps, slides, or the
+    /// first step of a special movement are emitted first in ascending square order. A lion then
+    /// emits two-step moves capturing on an intermediate square (ordered by intermediate square,
+    /// then destination square), direct jumps in ascending destination order, and finally at most
+    /// one *jitto* (adjacent round-trip non-capturing move). A horned falcon or soaring eagle
+    /// emits *igui* (stationary capture of an adjacent piece), direct jumps, and two-step
+    /// captures in each allowed direction's defined order, followed by at most one *jitto* after
+    /// all directions. Promotion choices emit the unpromoted move before the promoted move, or
+    /// only the promoted move when promotion is forced.
     ///
-    /// 出力は[`Move`]の正準形であり、移動元へ戻る場合を除いて到達升に自駒はなく、重複を含まない。
-    /// 捕獲生成と非捕獲生成は、この列から該当する手を抜き出した順序を保つ。
+    /// Every emitted [`Move`] is in canonical form, never lands on a friendly piece unless
+    /// returning to the origin square, and contains no duplicates. [`Self::generate_captures`]
+    /// and [`Self::generate_quiets`] preserve the exact relative order of the corresponding moves
+    /// in this sequence.
     pub fn generate_moves(&self, position: &Position, output: &mut Vec<Move>) {
         generate::generate_moves::<false, false>(self, position, &mut Vec::new(), output);
     }
@@ -124,22 +149,24 @@ impl MoveGenerator {
         self.generate_from::<false>(position, from, base_moves, output);
     }
 
-    /// `position`の手番側の捕獲を伴う合法手を`output`へ追加する。
+    // 同じ整列値の手は安定ソートで生成順を保つため、生成順の違いで探索の総ノード数が変わり得る。
+    /// Appends all position-legal capturing moves for the side to move in `position` to `output`.
     ///
-    /// 追加する列は、[`Self::generate_moves`]の出力を[`Position::captured_squares`]が1升以上を返す手に絞った列と、要素、重複、順序まで一致する。
-    /// 正準形では`mid`を持つ手は経由升で捕獲するので、居喰いを含めて候補に残す。
-    /// `mid`のない跳びと移動は到達升に相手駒がある場合だけ残し、捕獲のないじっとは除く。
-    /// 獅子捕獲規則による合法性検査と成りの展開は全手生成と共通である。
-    /// 同じ整列値の手は安定ソートで生成順を保つため、生成順の違いで探索の総ノード数が変わり得る。
+    /// The appended sequence matches filtering [`Self::generate_moves`] to moves for which
+    /// [`Position::captured_squares`] returns at least one square, preserving elements,
+    /// uniqueness, and relative order. In canonical form, every move with `mid` captures on the
+    /// intermediate square (including *igui*), while moves without `mid` are included only when
+    /// an enemy piece occupies `to`, excluding non-capturing *jitto*. Lion capture restrictions
+    /// and promotion expansion are identical to [`Self::generate_moves`].
     pub fn generate_captures(&self, position: &Position, output: &mut Vec<Move>) {
         self.generate_captures_with_scratch(position, &mut Vec::new(), output);
     }
 
-    /// [`Self::generate_captures`]と同じ列を、呼び出し側の作業領域を使って追加する。
+    /// Appends the same capturing moves as [`Self::generate_captures`], reusing `base_moves` as
+    /// scratch storage to avoid repeated allocations.
     ///
-    /// `base_moves`は各駒の生成開始時に消去する。
-    /// 手番側に駒がなければ触れないため、呼び出し後の内容を結果として使わない。
-    /// 十分な容量を確保して使い回すことで、ノードごとの作業領域の確保を省く。
+    /// `base_moves` is cleared at the start of each piece's generation and is not touched if the
+    /// side to move has no pieces. Callers must treat its contents after the call as unspecified.
     pub fn generate_captures_with_scratch(
         &self,
         position: &Position,
@@ -189,12 +216,14 @@ impl MoveGenerator {
         );
     }
 
-    /// [`Self::generate_moves`]の非捕獲手だけを、同じ順序で`output`へ追加する。
+    /// Appends all position-legal non-capturing moves from [`Self::generate_moves`] to `output`
+    /// in the same relative order.
     ///
-    /// 非捕獲手は、空升への1段階の移動、空升への直接の跳び、およびじっとである。
-    /// 跳び越す升の駒は取らず、経由升で取る手は居喰いを含めて除く。
-    /// `base_moves`は呼び出し側の作業領域であり、
-    /// 消去と再利用の契約は[`Self::generate_captures_with_scratch`]と同じである。
+    /// Quiet moves consist of single-step and sliding moves to empty squares, direct jumps to
+    /// empty squares, and *jitto* (adjacent round-trip non-capturing moves). Jumps do not capture
+    /// pieces on skipped squares, and two-step moves capturing on an intermediate square
+    /// (including *igui*) are excluded. `base_moves` follows the same scratch-buffer contract as
+    /// [`Self::generate_captures_with_scratch`].
     pub fn generate_quiets(
         &self,
         position: &Position,
@@ -204,9 +233,16 @@ impl MoveGenerator {
         generate::generate_moves::<false, true>(self, position, base_moves, output);
     }
 
-    /// 候補手が`position`で手番側の合法手かを返す。
-    /// 通常駒は移動範囲、獅子捕獲の制限、成りの選択を直接調べ、全件生成と同じ集合を受理する。
-    /// 獅子・角鷹・飛鷲は2段階移動の正準形も検査するため、駒1枚の生成で照合する。
+    /// Returns whether `candidate` is a position-legal move for the side to move in `position`.
+    ///
+    /// Accepts the exact same set of moves emitted by [`Self::generate_moves`]. For ordinary
+    /// pieces, movement reach, lion capture restrictions, and promotion rules are checked
+    /// directly. For pieces with two-step special movement ([`PieceKind::Lion`],
+    /// [`PieceKind::HornedFalcon`], and [`PieceKind::SoaringEagle`]), the legal moves for the
+    /// origin square are generated to also verify canonical form.
+    ///
+    /// Both `base_moves` and `moves` are caller-supplied scratch buffers (`moves` is cleared at
+    /// entry) whose contents after the call should not be relied upon.
     pub fn is_legal_move(
         &self,
         position: &Position,
@@ -271,7 +307,7 @@ impl MoveGenerator {
         self.tables
     }
 
-    /// 採用しているルールの集合を返す。
+    /// Returns the [`MoveRules`] configured for this generator.
     pub const fn rules(&self) -> MoveRules {
         self.rules
     }

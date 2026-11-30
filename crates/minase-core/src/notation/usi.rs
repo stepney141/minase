@@ -1,4 +1,22 @@
-//! lishogi系拡張USIの指し手表記。
+//! Lishogi-style extended USI (Universal Shogi Interface) move notation.
+//!
+//! Moves are written as two or three concatenated square names (file `1..=12` and rank `a..=l`,
+//! as produced by [`crate::notation::sfen::square_to_text`]), with an optional trailing `+` for
+//! promotion. Three-square moves represent two-stage moves, stationary captures (*igui*), and
+//! pass-like adjacent round-trip moves (*jitto*).
+//!
+//! # Examples
+//!
+//! ```
+//! use minase_core::{MoveGenerator, Position};
+//! use minase_core::notation::usi;
+//!
+//! let pos = Position::initial();
+//! let generator = MoveGenerator::standard();
+//! let mv = usi::parse(&pos, "7i7h")?;
+//! assert_eq!(usi::text(&pos, mv, &generator)?, "7i7h");
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
 
 use core::fmt;
 
@@ -11,24 +29,24 @@ use crate::position::Position;
 
 use super::sfen::{parse_square, square_to_text};
 
-/// lishogi系拡張USI指し手の解析エラー。
+/// Errors returned while parsing a lishogi-style extended USI move string.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum UsiError {
-    /// 入力にUSI着手文法で使わない非ASCII文字がある。
+    /// Input contains non-ASCII characters not permitted in USI move grammar.
     NonAscii,
-    /// 指定欄が盤上の升名ではない。
+    /// A square field does not name a valid board square.
     InvalidSquare {
-        /// 問題の1起算の升名欄位置。
+        /// 1-based position of the invalid square field.
         field: usize,
     },
-    /// 升名欄が2個または3個ではない。
+    /// The move does not contain 2 or 3 square fields.
     InvalidFieldCount {
-        /// 入力にあった升名欄の数。
+        /// Number of square fields found in the input.
         found: usize,
     },
-    /// 末尾が成りまたは不成の接尾辞ではない。
+    /// The trailing suffix is invalid, or a promotion/non-promotion marker appears before the end.
     InvalidSuffix,
-    /// 移動元と移動先が等しい着手が2升連結で表されている。
+    /// A zero-distance move (identical origin and destination) was written with only 2 squares.
     InvalidJittoForm,
 }
 
@@ -53,12 +71,12 @@ impl fmt::Display for UsiError {
 
 impl std::error::Error for UsiError {}
 
-/// 指し手を検証してlishogi系拡張USI形式へ変換する。
+/// Validates `mv` against `generator` and formats it in lishogi-style extended USI notation.
 ///
 /// # Errors
 ///
-/// `mv`が`generator`による局面の合法手集合に含まれない場合は
-/// [`IllegalMove`]を返す。
+/// Returns [`IllegalMove`] if `mv` is not in the legal move set generated for `position` by
+/// `generator`.
 pub fn text(
     position: &Position,
     mv: Move,
@@ -72,13 +90,23 @@ pub fn text(
     Ok(text_generated(position, mv))
 }
 
-/// 生成済み合法手をlishogi系拡張USI形式へ変換する。
+// 正準じっとの補完方向は chu-shogi.md 第11条・第12条による。
+
+/// Formats an already-generated legal [`Move`] in lishogi-style extended USI notation.
 ///
-/// 移動元、経由升があれば経由升、到達升の順に升名を連結する。
-/// 成りには`+`を付け、不成には接尾辞を付けない。升名の文法は[`square_to_text`]による。
-/// 正準じっとは中間升を保持しないため、局面上で第1段階として使える
-/// 空升のうち[`Square::dense_index`]が最小の升を補う（chu-shogi.md第11条・第12条）。
-/// 正準じっとは、局面の合法手として生成された値であることを前提とする。
+/// Concatenates the origin, optional intermediate square, and destination formatted by
+/// [`square_to_text`], appending `+` for promotion and no suffix for non-promotion.
+///
+/// Because a canonical pass-like adjacent round-trip move (*jitto*) stores `mid: None` and
+/// `to == from`, this function supplies the empty legal first-step square with the smallest
+/// [`Square::dense_index`]. The caller must ensure that a canonical *jitto* was generated as a
+/// legal move for `position` (or use [`text`] to validate first).
+///
+/// # Panics
+///
+/// Panics if `mv` is a canonical *jitto* (`mid.is_none() && to == from`) whose origin does not
+/// hold a lion, horned falcon, or soaring eagle, or has no empty adjacent first-step square in
+/// that piece's legal *jitto* directions.
 pub fn text_generated(position: &Position, mv: Move) -> String {
     let mid = if mv.mid.is_none() && mv.to == mv.from {
         Some(jitto_intermediate(position, mv.from))
@@ -97,15 +125,22 @@ pub fn text_generated(position: &Position, mv: Move) -> String {
     output
 }
 
-/// lishogi系拡張USI形式を指し手へ変換する。
+/// Parses a lishogi-style extended USI move string into a canonical [`Move`].
 ///
-/// [`square_to_text`]の升名2個または3個を区切りなしで連結したASCII文字列を受け取る。
-/// 末尾の`+`は成り、`=`と`?`および接尾辞なしは不成を表す。駒打ち形式は受理しない。
-/// 2升連結で移動元と到達升が等しい入力は拒否する。
+/// Accepts 2 or 3 concatenated ASCII square names (as produced by [`square_to_text`]) with no
+/// separators. A trailing `+` indicates promotion, while `=`, `?`, or no suffix indicates
+/// non-promotion. Piece-drop syntax is not accepted, and a two-square move whose origin equals
+/// its destination is rejected.
 ///
-/// 3升連結で中間升に相手駒がなければ、終点にかかわらず`mid: None`へ正規化する。
-/// その場合、移動元と到達升が等しければ正準じっと、異なれば直接の跳びを表す。
-/// [`Move`]の正準形へ変換するだけで、着手そのものの合法性は検査しない。
+/// For a three-square move whose intermediate square does not hold an opponent's piece in
+/// `position`, `mid` is normalized to `None` regardless of destination (producing a canonical
+/// *jitto* when `to == from`, or a direct two-step move otherwise). Only canonical normalization
+/// is performed; full move legality is not checked.
+///
+/// # Errors
+///
+/// Returns [`UsiError`] if the input contains non-ASCII characters, invalid square names, fewer
+/// than 2 or more than 3 squares, an invalid suffix, or a two-square zero-distance move.
 pub fn parse(position: &Position, input: &str) -> Result<Move, UsiError> {
     if !input.is_ascii() {
         return Err(UsiError::NonAscii);

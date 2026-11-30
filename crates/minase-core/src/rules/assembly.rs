@@ -6,19 +6,20 @@ use super::{
     ExhaustionRule, LionRule, MoveRules, PromotionRule, RepetitionRule, RuleCode, RuleGroup, Rules,
 };
 
-/// ルールコード集合の検証エラー。
+// 規則コード集合の検証エラー（第33条第4項・第9項）。
+/// Semantic validation error returned when assembling [`Rules`] from a slice of [`RuleCode`]s.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum RulesError {
-    /// 同じコードの重複指定(第33条第4項)。
+    /// The same rule code was specified more than once.
     Duplicate(RuleCode),
-    /// 併用できないコードの組合せ(第33条第9項)。
+    /// Two mutually incompatible rule codes were specified together.
     Conflicting {
-        /// 矛盾する組の一方。
+        /// The earlier code in [`RuleCode::ALL`] order.
         first: RuleCode,
-        /// 矛盾する組のもう一方。
+        /// The conflicting later code in [`RuleCode::ALL`] order.
         second: RuleCode,
     },
-    /// 必須の排他群が指定されていない(第33条第4項)。
+    /// No code was specified for a required exclusive rule group.
     Missing(RuleGroup),
 }
 
@@ -48,17 +49,25 @@ impl fmt::Display for RulesError {
 impl std::error::Error for RulesError {}
 
 impl Rules {
-    /// コード列を意味検証して規則集合を作る(第33条第4項・第9項)。
+    // コード列の意味検証（第33条第4項・第9項）。
+    /// Validates `codes` and constructs a complete [`Rules`] value.
     ///
-    /// 検査とエラーの優先順位は次のとおりである。
+    /// Validation proceeds in a deterministic order so error reporting is predictable:
     ///
-    /// 1. 入力順に走査し、最初の重複を[`RulesError::Duplicate`]で返す。
-    /// 2. [`RuleCode::ALL`]の順に採用コードを排他群へ割り当てる。
-    ///    群が埋まっていれば、既存のコードを`first`、新しいコードを`second`とする
-    ///    [`RulesError::Conflicting`]を返す。
-    ///    L4は群を埋めない独立のフラグであり、L1の後にL4へ達した場合は
-    ///    `Conflicting { first: L1, second: L4 }`を返す。
-    /// 3. 群が空なら、獅子、成り、反復、駒枯れの順で最初の群を[`RulesError::Missing`]で返す。
+    /// 1. `codes` is scanned in input order; the first repeated code returns
+    ///    [`RulesError::Duplicate`].
+    /// 2. Present codes are assigned to their exclusive groups in [`RuleCode::ALL`] order. If a
+    ///    group is already filled, [`RulesError::Conflicting`] is returned with the earlier code
+    ///    as `first` and the later code as `second`. Because [`RuleCode::L4`] modifies only
+    ///    [`RuleCode::L0`], combining [`RuleCode::L1`] and [`RuleCode::L4`] returns
+    ///    `Conflicting { first: RuleCode::L1, second: RuleCode::L4 }`.
+    /// 3. Missing required groups are checked in order: [`RuleGroup::Lion`],
+    ///    [`RuleGroup::Promotion`], [`RuleGroup::Repetition`], and [`RuleGroup::Exhaustion`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RulesError::Duplicate`], [`RulesError::Conflicting`], or [`RulesError::Missing`]
+    /// if `codes` does not form a valid, complete rule set.
     pub fn from_codes(codes: &[RuleCode]) -> Result<Self, RulesError> {
         for (index, &code) in codes.iter().enumerate() {
             if codes[..index].contains(&code) {

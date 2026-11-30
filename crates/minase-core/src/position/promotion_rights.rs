@@ -7,7 +7,8 @@ use crate::piece::PieceKind;
 use crate::promotion::in_promotion_zone;
 
 impl Position {
-    /// 成り権を保留中(P1・P2・P5)の駒がある升の集合を返す。
+    /// Returns the bitboard of squares holding pieces with deferred promotion rights (under rules
+    /// P1, P2, or P5).
     #[inline]
     pub const fn promotion_deferred(&self) -> Bitboard {
         self.promotion_deferred

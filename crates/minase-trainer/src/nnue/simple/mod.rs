@@ -40,6 +40,8 @@ pub enum Error {
     },
     /// 再開時の設定が保存された設定と異なる。
     SettingsMismatch,
+    /// 印のない第1層の行に、非ゼロビットのモーメントまたは範囲外の重みがある。
+    UnmarkedFtRow(usize),
     /// 共通の配列入出力または数値処理の失敗。
     Common(crate::nn::Error),
     /// 教師値または入力バッチの不正。
@@ -61,6 +63,10 @@ impl std::fmt::Display for Error {
                 write!(f, "quantization overflow: {name}[{index}] = {value}")
             }
             Self::SettingsMismatch => f.write_str("Simple checkpoint settings mismatch"),
+            Self::UnmarkedFtRow(row) => write!(
+                f,
+                "unmarked Simple FT row {row} has nonzero moment bits or unclipped weights"
+            ),
             Self::Common(e) => e.fmt(f),
             Self::Data(e) => e.fmt(f),
             Self::Network(e) => e.fmt(f),

@@ -1,0 +1,140 @@
+id name minase 3.1.1
+id author stepney141
+option name RuleSet type string default <empty>
+option name USI_Variant type string default chushogi
+option name USI_Hash type spin default 256 min 1 max 65536
+option name Threads type spin default 1 min 1 max 256
+option name EvalFile type string default <empty>
+option name ResignValue type spin default 20000 min 1 max 99999
+option name ByoyomiMargin type spin default 30 min 0 max 60000
+option name DrawValueBlack type spin default 0 min -28999 max 28999
+option name DrawValueWhite type spin default 0 min -28999 max 28999
+option name MultiPV type spin default 1 min 1 max 35856
+option name Tune_LmrDivisor type spin default 208 min 100 max 400
+option name Tune_LmrHistoryThreshold type spin default 499 min 0 max 2000
+option name Tune_LmrHistoryScale type spin default 184 min 0 max 1000
+option name Tune_LmrMaxReduction type spin default 6 min 1 max 8
+option name Tune_LmrBase type spin default 38 min 0 max 200
+option name Tune_LmrOffset type spin default 198 min 0 max 200
+option name Tune_LmrNonImproving type spin default 5 min 0 max 100
+option name Tune_LmrPvReduction type spin default 113 min 0 max 200
+option name Tune_LmrTtPv type spin default 38 min 0 max 200
+option name Tune_LmrTtPvBase type spin default 142 min 0 max 500
+option name Tune_LmrTtPvPv type spin default 5 min 0 max 200
+option name Tune_LmrTtPvValue type spin default 139 min 0 max 200
+option name Tune_LmrTtPvDepth type spin default 12 min 0 max 200
+option name Tune_LmrTtPvDepthCutNode type spin default 178 min 0 max 200
+option name Tune_LmrMoveCount type spin default 0 min 0 max 20
+option name Tune_LmrCorrection type spin default 60 min 0 max 200
+option name Tune_LmrCutNode type spin default 393 min 0 max 600
+option name Tune_LmrCutNodeNoTtMove type spin default 191 min 0 max 200
+option name Tune_LmrTtCapture type spin default 9 min 0 max 250
+option name Tune_LmrCutoffCount type spin default 73 min 0 max 100
+option name Tune_LmrCutoffCountMany type spin default 227 min 0 max 250
+option name Tune_LmrCutoffCountAllNode type spin default 157 min 0 max 250
+option name Tune_LmrTtMove type spin default 359 min 0 max 500
+option name Tune_LmrAlphaEval type spin default 15 min 0 max 150
+option name Tune_LmrNoTtMove type spin default 104 min 0 max 250
+option name Tune_LmrAllNode type spin default 134 min 0 max 200
+option name Tune_LmrDeeperMargin type spin default 93 min 0 max 100
+option name Tune_LmrShallowerMargin type spin default 35 min 0 max 40
+option name Tune_ContinuationPruning type spin default 3196 min 1000 max 12000
+option name Tune_FutilityBase type spin default 39 min 0 max 400
+option name Tune_FutilityLmrDepth type spin default 90 min 0 max 300
+option name Tune_FutilityAboveAlpha type spin default 120 min -100 max 300
+option name Tune_QuietSeeMargin type spin default 44 min 0 max 100
+option name Tune_LmpBase type spin default 4264 min 0 max 8600
+option name Tune_LmpSlope type spin default 278 min 0 max 3600
+option name Tune_LmpNonImproving type spin default 27 min 25 max 150
+option name Tune_ReverseFutilityMultBase type spin default 271 min 0 max 450
+option name Tune_ReverseFutilityMultSlope type spin default 4 min 0 max 12
+option name Tune_ReverseFutilityNoTtHit type spin default 7 min 0 max 50
+option name Tune_ReverseFutilityImproving type spin default 0 min 0 max 400
+option name Tune_ReverseFutilityOpponentWorsening type spin default 3 min 0 max 100
+option name Tune_ReverseFutilityCorrection type spin default 177 min 0 max 200
+option name Tune_RazoringDepthMargin type spin default 1109 min 0 max 3000
+option name Tune_SeeDepthMargin type spin default 352 min 0 max 400
+option name Tune_SeeCaptureHistory type spin default 182 min -50 max 200
+option name Tune_CaptureFutilityBase type spin default 210 min 0 max 600
+option name Tune_CaptureFutilityLmrDepth type spin default 445 min 0 max 500
+option name Tune_CaptureFutilityHistory type spin default 428 min -100 max 600
+option name Tune_AspirationDelta type spin default 49 min 1 max 200
+option name Tune_AspirationScoreWidth type spin default 12 min 0 max 400
+option name Tune_AspirationGrowth type spin default 185 min 125 max 400
+option name Tune_NullMoveBase type spin default 9044 min 1200 max 10000
+option name Tune_NullMoveSlope type spin default 519 min 100 max 600
+option name Tune_NullMoveEvalScale type spin default 248 min 0 max 400
+option name Tune_NullMoveEvalMargin type spin default 317 min -1000 max 1000
+option name Tune_NullMoveEvalDepth type spin default 76 min -50 max 100
+option name Tune_NullMoveEvalImproving type spin default 297 min -200 max 400
+option name Tune_NullMoveFailHighBonus type spin default 128 min 0 max 200
+option name Tune_HistoryBonusSlope type spin default 373 min 0 max 400
+option name Tune_HistoryBonusBase type spin default -63 min -100 max 300
+option name Tune_HistoryBonusCap type spin default 3630 min 200 max 7183
+option name Tune_HistoryMalusSlope type spin default 666 min 0 max 2500
+option name Tune_HistoryMalusBase type spin default -190 min -200 max 800
+option name Tune_HistoryMalusCap type spin default 1908 min 200 max 7183
+option name Tune_HistoryMalusDecay type spin default 1022 min 700 max 1024
+option name Tune_HistoryTtCutoffBonus type spin default 61 min 0 max 300
+option name Tune_HistoryTtMoveBonus type spin default 264 min 0 max 1000
+option name Tune_HistoryPriorBonus type spin default 549 min 0 max 600
+option name Tune_HistoryEvalDiff type spin default 0 min 0 max 40
+option name Tune_HistoryDecay type spin default 5 min 0 max 100
+option name Tune_CaptureHistoryDecay type spin default 84 min 0 max 100
+option name Tune_CaptureHistoryScale type spin default 1909 min 0 max 2000
+option name Tune_OrderingCheckBonus type spin default 7763 min 0 max 32768
+option name Tune_OrderingThreatWeight type spin default 2723 min 0 max 12000
+option name Tune_CorrectionMaterialWeight type spin default 1 min 0 max 500
+option name Tune_CorrectionPawnWeight type spin default 8 min 0 max 200
+option name Tune_CorrectionMinorWeight type spin default 41 min 0 max 200
+option name Tune_CorrectionNonPawnWeight type spin default 53 min 0 max 200
+option name Tune_CorrectionContinuationWeight type spin default 153 min 0 max 200
+option name Tune_CorrectionContinuation6Weight type spin default 85 min 0 max 200
+option name Tune_CorrectionBonus type spin default 50 min 4 max 60
+option name Tune_CorrectionFailLowBonus type spin default 56 min 6 max 90
+option name Tune_DeltaMargin type spin default 57 min 50 max 500
+option name Tune_QsearchSeeMargin type spin default 42 min 0 max 200
+option name Tune_QsearchMoveLimit type spin default 5 min 1 max 16
+option name Tune_ExpectedPlies type spin default 286 min 250 max 700
+option name Tune_MinMoves type spin default 40 min 40 max 200
+option name Tune_IncrementShare type spin default 85 min 30 max 100
+option name Tune_HardSoftRatio type spin default 644 min 150 max 800
+option name Tune_HardRemainingShare type spin default 44 min 10 max 50
+option name Tune_IterationRatio type spin default 190 min 150 max 400
+option name Tune_StableIterations type spin default 5 min 2 max 8
+option name Tune_TimeFallingBase type spin default 69 min 0 max 1500
+option name Tune_TimeFallingPrevious type spin default 2003 min 0 max 8000
+option name Tune_TimeFallingIteration type spin default 2193 min 0 max 5000
+option name Tune_TimeReductionIntercept type spin default 511 min 0 max 1500
+option name Tune_TimeReductionSlope type spin default 34 min 0 max 300
+option name Tune_TimeReductionScale type spin default 2151 min 1000 max 4000
+option name Tune_TimeInstabilityBase type spin default 1373 min 500 max 1500
+option name Tune_TimeInstabilitySlope type spin default 646 min 0 max 4000
+option name Tune_TimeEffortIntercept type spin default 1630 min 500 max 2500
+option name Tune_TimeEffortSlope type spin default -1076 min -2000 max 500
+option name Tune_TimeAdvantage type spin default 911 min 0 max 1000
+option name Tune_FmScale type spin default 1024 min 0 max 1024
+usiok
+info string network_sha256 415020879b9086772acb168397dfa406a1432350c151f87b635b3f271153d1a9
+readyok
+info depth 1 score cp -2834 nodes 100 nps 82844 time 1 pv 5b5c
+info depth 2 score cp -2861 nodes 830 nps 368800 time 2 pv 11g11l
+info depth 3 score cp -2861 nodes 1014 nps 426693 time 2 pv 11g11l 9l9k 11l12l
+info depth 4 score cp -2861 nodes 1517 nps 553468 time 2 pv 11g11l 9l9k 11l12l 7f4c
+info depth 5 score cp -2863 nodes 4427 nps 929834 time 4 pv 11g11l 9l9k 5b5c 7f7b
+info depth 6 score cp -2838 nodes 5101 nps 938331 time 5 pv 11g11l 9l9k 5b5c 7f7g 11l11b
+info depth 7 score cp -2832 nodes 10894 nps 1004960 time 10 pv 5b5c 9l8k 4b3b 8k9k 3b2b
+info depth 8 score cp -2864 nodes 24704 nps 1068923 time 23 pv 5b5c 7f7b 4b4a 8g9f 5c5b 7b7c
+info depth 9 score cp -2897 nodes 28500 nps 1083828 time 26 pv 5b5c 7f7b 5c5b 7b8c 5b5c 8c8a 5c5b
+info depth 10 score cp -2949 nodes 43491 nps 1165712 time 37 pv 5b5c 7f7b 4c5b 8g7g 12b12c 7b8b 4d4e 9l9k 11g10f
+info depth 11 score cp -2949 nodes 43953 nps 1170858 time 37 pv 5b5c 7f7b 4c5b
+info depth 12 score cp -2877 nodes 64493 nps 1317790 time 48 pv 5b5c 7f7b 4c5b 8g7g 12b12c 7b8b 4d4e 9l9k 11g10f 8b8h
+info depth 13 score cp -2878 nodes 70991 nps 1346111 time 52 pv 5b5c 7f7b 4c5b 8g7g 12b12c 7b8b 4d4e 9l9k 11g10f 8b8h 10f10h 8h8g
+info depth 14 score cp -2879 nodes 78341 nps 1372911 time 57 pv 5b5c 7f7b 4c5b 8g7g 12b12c 7b8b 4d4e 9l9k 11g10f 8b8h 10f10h 8h8g 5b4c 8g8b
+info depth 15 score cp -2885 nodes 90473 nps 1404826 time 64 pv 5b5c 7f7b 4c5b 8g7g 12b12c 7b8b 4d4e 9l9k 11g10f 8b8g 5b6a 8g8a
+info depth 16 score cp -2903 nodes 131610 nps 1418572 time 92 pv 5b5c 7f7b 4c5b 8g7g 12b12c 7b8b 4d4e 9l9k 11g10f 8b8g 10f4f 7g8f 4f4i
+info depth 17 score cp -2865 nodes 210732 nps 1441411 time 146 pv 5b5c 7f7b 4c5b 8g7g 12b12c 7b8b 4d4e 7j6j 11g12f 6j7i 12f3f 4i4h 5c5d 7i6h
+info depth 18 score cp -3039 nodes 8062626 nps 921823 time 8746 pv 5b5c 7f7g 11g11b 9l9k 12b12c 7g7f 11b9b 8g7g 4c5d 7f8g 9b8c 8g10g 5c5b
+info depth 19 score cp -3305 nodes 10076969 nps 922132 time 10927 pv 5b5c 7f7g 11g11l
+info string stop depth
+bestmove 5b5c ponder 7f7g

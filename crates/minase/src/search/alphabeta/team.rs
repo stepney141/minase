@@ -7,20 +7,24 @@ use core::cmp::Reverse;
 use core::num::{NonZeroU32, NonZeroU64, NonZeroUsize};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering as AtomicOrdering};
-use std::sync::mpsc;
 use std::thread;
 use std::time::Duration;
 
-use crate::eval::nnue::Network;
-use crate::search::events::{SearchEvent, SearchResult, StopReason};
+use crate::eval::search::SearchWeights;
+use crate::search::error::SearchError;
+use crate::search::events::{PvLine, SearchCompletion, SearchProgress, SearchResult, StopReason};
 use crate::search::limits::SearchLimits;
-use crate::search::{MAX_PLY, SearchRepetition, TranspositionTable};
+use crate::search::{
+    CurrentThreadSearchControl, MAX_PLY, SearchRepetition, SearchSnapshot, TranspositionTable,
+};
 use minase_core::mv::Move;
 use minase_core::position::Position;
 use minase_core::rules::MoveRules;
 
+use super::capture_history::CaptureHistory;
+use super::correction::ContinuationCorrectionHistory;
 use super::deepening::{run_auxiliary_worker, run_main_worker};
-use super::history::HistoryTables;
+use super::history::{HistoryTable, HistoryTables};
 use super::root::RootLine;
 use super::searcher::RepetitionHistory;
 use super::time::{InstabilityScaling, ponder_bonus_time_budget, uses_partial_results};
@@ -46,6 +50,26 @@ pub(in crate::search) struct SearchOutcome {
     pub(in crate::search) lines: Vec<RootLine>,
     /// 探索を停止した条件。
     pub(in crate::search) stop_reason: StopReason,
+}
+
+impl SearchOutcome {
+    pub(in crate::search) fn into_completion(self) -> SearchCompletion {
+        SearchCompletion {
+            result: self.result,
+            partial_score: self.partial_score,
+            elapsed: self.elapsed,
+            lines: self
+                .lines
+                .into_iter()
+                .map(|line| PvLine {
+                    depth: self.result.depth,
+                    score: Some(line.score),
+                    moves: line.pv,
+                })
+                .collect(),
+            stop_reason: self.stop_reason,
+        }
+    }
 }
 
 /// 1ワーカーが最後まで完了した反復と実着手の適用回数。
@@ -198,6 +222,18 @@ pub(super) fn uses_instability_scaling(limits: &SearchLimits, budget: Option<Tim
         && budget.is_some_and(|budget| !budget.deadline)
 }
 
+/// ワーカーを起動する方法と、反復完了を通知するコールバック。
+enum WorkerExecution<'progress, 'poll> {
+    Threaded {
+        threads: NonZeroUsize,
+        on_progress: Option<&'progress (dyn Fn(SearchProgress) + Sync)>,
+    },
+    CurrentThread {
+        on_progress: Option<&'progress mut dyn FnMut(SearchProgress)>,
+        on_poll: Option<&'poll mut dyn FnMut(u32)>,
+    },
+}
+
 /// 調整役として補助ワーカーを生成し、主ワーカーの探索と全ワーカーのjoinを実行する。
 ///
 /// 置換表の世代はワーカー生成前に探索ごとに1回だけ進める。
@@ -205,7 +241,7 @@ pub(super) fn uses_instability_scaling(limits: &SearchLimits, budget: Option<Tim
 /// scopeを抜けた後に外部停止を再確認せず、自然完了後の停止要求で記録済みの理由を上書きしない。
 #[allow(clippy::too_many_arguments)]
 pub(in crate::search) fn run_search_team(
-    nnue: &Network,
+    weights: SearchWeights<'_>,
     position: &Position,
     rules: MoveRules,
     repetition: SearchRepetition,
@@ -218,11 +254,99 @@ pub(in crate::search) fn run_search_team(
     threads: NonZeroUsize,
     tt: &TranspositionTable,
     histories: &mut HistoryTables,
-    events: Option<(&mpsc::Sender<SearchEvent>, u64)>,
+    on_progress: Option<&(dyn Fn(SearchProgress) + Sync)>,
     clock: &dyn SearchClock,
     hit_ns: &AtomicU64,
     ponder: bool,
 ) -> SearchOutcome {
+    run_search_with_workers(
+        weights,
+        position,
+        rules,
+        repetition,
+        draw_value,
+        root_moves,
+        multi_pv,
+        history_keys,
+        limits,
+        external_stop,
+        tt,
+        histories,
+        WorkerExecution::Threaded {
+            threads,
+            on_progress,
+        },
+        clock,
+        hit_ns,
+        ponder,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(in crate::search) fn run_search_on_current_thread(
+    weights: SearchWeights<'_>,
+    snapshot: &SearchSnapshot,
+    limits: &SearchLimits,
+    tt: &TranspositionTable,
+    histories: &mut HistoryTables,
+    clock: &dyn SearchClock,
+    control: &CurrentThreadSearchControl,
+    on_progress: Option<&mut dyn FnMut(SearchProgress)>,
+    on_poll: Option<&mut dyn FnMut(u32)>,
+) -> Result<SearchCompletion, SearchError> {
+    if limits.is_infinite() && on_poll.is_none() {
+        return Err(SearchError::InfiniteSynchronousSearch);
+    }
+    weights
+        .check_search_root(snapshot.position())
+        .map_err(SearchError::UnsupportedRoot)?;
+    Ok(run_search_with_workers(
+        weights,
+        snapshot.position(),
+        snapshot.rules(),
+        snapshot.repetition(),
+        snapshot.draw_value(),
+        snapshot.root_moves(),
+        snapshot.multi_pv(),
+        snapshot.history_keys(),
+        limits,
+        &control.stop,
+        tt,
+        histories,
+        WorkerExecution::CurrentThread {
+            on_progress,
+            on_poll,
+        },
+        clock,
+        &control.hit_ns,
+        control.ponder,
+    )
+    .into_completion())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn run_search_with_workers(
+    weights: SearchWeights<'_>,
+    position: &Position,
+    rules: MoveRules,
+    repetition: SearchRepetition,
+    draw_value: i32,
+    root_moves: &[Move],
+    multi_pv: NonZeroUsize,
+    history_keys: &[u64],
+    limits: &SearchLimits,
+    external_stop: &AtomicBool,
+    tt: &TranspositionTable,
+    histories: &mut HistoryTables,
+    execution: WorkerExecution<'_, '_>,
+    clock: &dyn SearchClock,
+    hit_ns: &AtomicU64,
+    ponder: bool,
+) -> SearchOutcome {
+    let threads = match execution {
+        WorkerExecution::Threaded { threads, .. } => threads,
+        WorkerExecution::CurrentThread { .. } => NonZeroUsize::MIN,
+    };
     let multi_pv = multi_pv.get().min(root_moves.len());
     let finite_limits = limits.finite();
     let depth_limit = finite_limits
@@ -275,70 +399,107 @@ pub(in crate::search) fn run_search_team(
 
     let repetition_history = RepetitionHistory::new(history_keys);
     let correction = &histories.correction;
-    let mut worker_histories: Vec<_> = histories
-        .workers
-        .iter_mut()
-        .zip(&mut histories.capture)
-        .zip(&mut histories.continuation_correction)
-        .map(|((history, capture_history), continuation_correction)| {
-            (history, capture_history, continuation_correction)
-        })
-        .collect();
     let continuation_history = &histories.continuation;
     let pawn_history = &histories.pawn;
-    let worker_outcomes = run_worker_team(
-        &mut worker_histories,
-        &shared,
-        |worker_index, (history, capture_history, continuation_correction)| {
-            if worker_index == 0 {
-                run_main_worker(
-                    nnue,
-                    position,
-                    rules,
-                    repetition,
-                    draw_value,
-                    root_moves,
-                    multi_pv,
-                    &repetition_history,
-                    depth_limit,
-                    time_budget,
-                    instability_scaling,
-                    &shared,
-                    tt,
-                    history,
-                    capture_history,
-                    correction,
-                    continuation_correction,
-                    continuation_history,
-                    pawn_history,
-                    events,
-                    ponder,
-                    multi_pv == 1 && uses_partial_results(limits),
-                )
-            } else {
-                run_auxiliary_worker(
-                    nnue,
-                    position,
-                    rules,
-                    repetition,
-                    draw_value,
-                    root_moves,
-                    multi_pv,
-                    &repetition_history,
-                    depth_limit,
-                    worker_index,
-                    &shared,
-                    tt,
-                    history,
-                    capture_history,
-                    correction,
-                    continuation_correction,
-                    continuation_history,
-                    pawn_history,
-                )
-            }
-        },
-    );
+    let run_main = |history: &mut HistoryTable,
+                    capture_history: &mut CaptureHistory,
+                    continuation_correction: &mut ContinuationCorrectionHistory,
+                    on_progress: Option<&mut dyn FnMut(SearchProgress)>,
+                    on_poll: Option<&mut dyn FnMut(u32)>| {
+        run_main_worker(
+            weights,
+            position,
+            rules,
+            repetition,
+            draw_value,
+            root_moves,
+            multi_pv,
+            &repetition_history,
+            depth_limit,
+            time_budget,
+            instability_scaling,
+            &shared,
+            tt,
+            history,
+            capture_history,
+            correction,
+            continuation_correction,
+            continuation_history,
+            pawn_history,
+            on_progress,
+            on_poll,
+            ponder,
+            multi_pv == 1 && uses_partial_results(limits),
+        )
+    };
+    let mut threaded_outcomes;
+    let mut inline_outcomes;
+    let worker_outcomes: &mut [WorkerOutcome] = match execution {
+        WorkerExecution::Threaded { on_progress, .. } => {
+            let mut worker_histories: Vec<_> = histories
+                .workers
+                .iter_mut()
+                .zip(&mut histories.capture)
+                .zip(&mut histories.continuation_correction)
+                .map(|((history, capture_history), continuation_correction)| {
+                    (history, capture_history, continuation_correction)
+                })
+                .collect();
+            threaded_outcomes = run_worker_team(
+                &mut worker_histories,
+                &shared,
+                |worker_index, (history, capture_history, continuation_correction)| {
+                    if worker_index == 0 {
+                        let mut on_progress = on_progress;
+                        run_main(
+                            history,
+                            capture_history,
+                            continuation_correction,
+                            on_progress
+                                .as_mut()
+                                .map(|notify| notify as &mut dyn FnMut(SearchProgress)),
+                            None,
+                        )
+                    } else {
+                        run_auxiliary_worker(
+                            weights,
+                            position,
+                            rules,
+                            repetition,
+                            draw_value,
+                            root_moves,
+                            multi_pv,
+                            &repetition_history,
+                            depth_limit,
+                            worker_index,
+                            &shared,
+                            tt,
+                            history,
+                            capture_history,
+                            correction,
+                            continuation_correction,
+                            continuation_history,
+                            pawn_history,
+                        )
+                    }
+                },
+            );
+            &mut threaded_outcomes
+        }
+        WorkerExecution::CurrentThread {
+            on_progress,
+            on_poll,
+        } => {
+            inline_outcomes = [run_main(
+                &mut histories.workers[0],
+                &mut histories.capture[0],
+                &mut histories.continuation_correction[0],
+                on_progress,
+                on_poll,
+            )];
+            &mut inline_outcomes
+        }
+    };
     let total_nodes = shared.nodes();
     debug_assert_eq!(
         total_nodes,
@@ -351,14 +512,15 @@ pub(in crate::search) fn run_search_team(
         .iter()
         .find(|outcome| outcome.worker_index == 0)
         .expect("search team must contain the main worker");
-    let adopted = select_worker_outcome(&worker_outcomes);
+    let adopted = select_worker_outcome(worker_outcomes);
     record_previous_search(histories, adopted, main);
+    let adopted_index = adopted.worker_index;
     let mut result = adopted.result;
     result.nodes = total_nodes;
     #[cfg(feature = "search-stats")]
     {
         result.stats = crate::search::SearchStats::default();
-        for outcome in &worker_outcomes {
+        for outcome in worker_outcomes.iter() {
             result.stats += outcome.result.stats;
         }
     }
@@ -376,7 +538,7 @@ pub(in crate::search) fn run_search_team(
             .collect(),
         result,
         elapsed: clock.elapsed(),
-        lines: adopted.lines.clone(),
+        lines: std::mem::take(&mut worker_outcomes[adopted_index].lines),
         stop_reason: shared.reason(),
     }
 }

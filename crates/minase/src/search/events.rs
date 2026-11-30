@@ -4,23 +4,25 @@ use std::time::Duration;
 
 use minase_core::mv::Move;
 
-/// 探索を停止した条件。
+/// Condition that terminated a search.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum StopReason {
-    /// 指定深さを完了した。
+    /// The requested search depth was completed (or a forced outcome was proven).
     DepthCompleted,
-    /// 指定ノード数へ達した。
+    /// The requested node or simulation limit was reached.
     NodeLimit,
-    /// soft limitまたは完了反復の評価値に基づく時間管理の判断で停止した。
+    /// Time management stopped the search at the soft limit or after evaluating a completed
+    /// iteration.
     SoftLimit,
-    /// 探索中にhard limitへ達した。
+    /// The hard time limit expired during search.
     HardLimit,
-    /// 呼び出し側から停止を要求された。
+    /// The caller explicitly requested termination.
     ExternalStop,
 }
 
 impl StopReason {
-    /// 探索を実際に終わらせた理由を、対局と診断で共通の固定語へ写す。
+    /// Returns the stable lowercase identifier for this stop reason (`"depth"`, `"nodes"`,
+    /// `"soft"`, `"hard"`, or `"external"`).
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::DepthCompleted => "depth",
@@ -32,69 +34,112 @@ impl StopReason {
     }
 }
 
-/// 順位つきの読み筋の1本。
+/// One ranked principal variation line.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct PvLine {
-    /// この読み筋の深さ。
+    /// Search depth (or variation length in PV-MCTS) of this line.
     pub depth: u32,
-    /// 根の手番側から見た評価値。PV-MCTSの未訪問の辺では持たない。
+    /// Evaluation score from the root side-to-move's perspective, or `None` for unvisited
+    /// secondary root edges in PV-MCTS.
     pub score: Option<i32>,
-    /// 根から指す手の列。先頭がこの読み筋の根の手である。
+    /// Sequence of moves starting from the root position; the first element is the root candidate.
     pub moves: Vec<Move>,
 }
 
-/// 探索スレッドから届く進捗または完了通知。
+/// Progress reported after the main worker completes an iteration.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct SearchProgress {
+    /// Total node count across all workers at the time of notification (counted as in
+    /// [`SearchResult::nodes`]).
+    pub nodes: u64,
+    /// Elapsed time since the start of the search.
+    pub elapsed: Duration,
+    /// Principal variations for the completed iteration, ordered from best to worst.
+    pub lines: Vec<PvLine>,
+}
+
+/// Final search outcome together with metadata emitted in [`SearchEvent::Finished`].
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct SearchCompletion {
+    /// Best move, score, completed depth, and total node count.
+    pub result: SearchResult,
+    /// Lower-bound score from a partial iteration adopted on a hard stop, kept separate from the
+    /// last completed iteration's score.
+    pub partial_score: Option<i32>,
+    /// Elapsed time since the start of the search.
+    pub elapsed: Duration,
+    /// Adopted principal variations, ordered from best to worst.
+    pub lines: Vec<PvLine>,
+    /// Condition that stopped the search.
+    pub stop_reason: StopReason,
+}
+
+/// Progress or completion notification emitted by a background search thread.
 ///
-/// `lines`は1要素以上を順位順に持ち、先頭が1本目（最善）である。
-/// `MultiPV`が1なら1要素で、その読み筋、評価値、深さは単一の主変化と同じである。
-/// αβ探索ではNを設定値と根の候補手数の小さい方とし、完了反復の同じ深さのN本を値の降順に持つ。
-/// 全N本がそろわなかった反復は捨て、深さ1未完了なら深さ0の候補先頭1手だけを持つ。
-/// N≥2では途中結果を採らず、採用した1ワーカーのN本をそのまま返す。PV-MCTSは1本を返す。
+/// `lines` always contains at least one [`PvLine`] ordered from best to worst, with the primary
+/// variation at index `0`. When `MultiPV` is `1`, `lines` has length `1` and matches the single
+/// principal variation.
+///
+/// In alpha-beta search, let `N` be the minimum of the configured `MultiPV` value and the number
+/// of root candidates. Completed iterations report all `N` lines at the same depth in descending
+/// score order; incomplete `MultiPV` iterations are discarded, and if depth 1 does not finish,
+/// only the first root candidate is reported at depth `0`. For `N >= 2`, partial iteration results
+/// are not adopted and the selected worker's `N` lines are returned unchanged. In PV-MCTS, up to
+/// `N` ranked root variations are reported upon completion.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum SearchEvent {
-    /// 主ワーカーが窓内で反復深化の1反復を完了したときだけ送る進捗通知。
-    /// 補助ワーカーと、窓外れを読み直している途中からは送らない。
+    /// Emitted when the main worker finishes an iterative-deepening iteration within the
+    /// aspiration window.
+    ///
+    /// Helper workers and in-progress aspiration re-searches do not emit progress events.
     Progress {
-        /// 通知元の探索ID。
+        /// Identifier of the search that produced this event.
         search_id: u64,
-        /// 通知時点のチーム全体の合計ノード数。数え方は[`SearchResult::nodes`]に従う。
+        /// Total node count across the search team (counted as in [`SearchResult::nodes`]).
         nodes: u64,
-        /// 探索開始からの経過時間。
+        /// Elapsed time since the start of the search.
         elapsed: Duration,
-        /// 完了した反復の読み筋を最善から順位順に並べた列。
+        /// Completed iteration's principal variations ordered from best to worst.
         lines: Vec<PvLine>,
     },
-    /// 全ワーカーが終了した後に1回だけ送る完了通知。
-    /// 深さは最後の[`Self::Progress`]以上であり、補助ワーカーの採用により最善手と評価値は最後の進捗から変わり得る。
-    /// 途中結果を採った場合も着手と主変化が変わり得るが、`score`と`depth`は完了反復のものを保つ。
-    /// ワーカーがパニックした場合は送信しない。
+    /// Emitted once after all search workers finish.
+    ///
+    /// The reported depth is at least that of the last [`Self::Progress`] event, though the chosen
+    /// best move and score may differ if a helper worker's deeper result is selected. If a partial
+    /// iteration result is adopted on a hard stop, `best_move` and `lines[0].moves` reflect the
+    /// partial result while `score` and `depth` remain from the last completed iteration. This
+    /// event is not sent if a worker panics or inference fails.
     Finished {
-        /// hard limitで中断した反復から採用した途中結果の下界。完了反復の値とは区別する。
+        /// Lower-bound score of a partial iteration adopted on a hard stop, distinct from `score`.
         partial_score: Option<i32>,
-        /// 通知元の探索ID。
+        /// Identifier of the search that produced this event.
         search_id: u64,
-        /// 選んだ着手。
+        /// Chosen move for the root position.
         best_move: Move,
-        /// 最後まで完了した深さの評価値。
+        /// Evaluation score from the last fully completed depth.
         score: i32,
-        /// 最後まで完了した深さ。
+        /// Last fully completed search depth.
         depth: u32,
-        /// 通知時点のチーム全体の合計ノード数。数え方は[`SearchResult::nodes`]に従う。
+        /// Total node count across the search team (counted as in [`SearchResult::nodes`]).
         nodes: u64,
-        /// 探索開始からの経過時間。
+        /// Elapsed time since the start of the search.
         elapsed: Duration,
-        /// 採用した読み筋を最善から順位順に並べた列。
-        /// 途中結果を採ったときは先頭の`moves`が途中結果の読み筋となり、
-        /// 値の下界は`partial_score`で示す。深さと評価値は完了反復のものを保つ。
+        /// Adopted principal variations ordered from best to worst.
+        ///
+        /// When a partial result is adopted, `lines[0].moves` holds the partial variation and
+        /// `partial_score` holds its lower bound, while `lines[0].depth` and `lines[0].score`
+        /// remain from the last completed iteration.
         lines: Vec<PvLine>,
-        /// 探索を停止した条件。
+        /// Condition that stopped the search.
         stop_reason: StopReason,
     },
 }
 
 impl SearchEvent {
-    /// 通知元の探索IDを返す。
-    /// 呼び出し側は現在の探索IDと照合し、停止済みの旧探索から遅れて届いた通知を破棄する。
+    /// Returns the identifier of the search that emitted this event.
+    ///
+    /// Callers can match this against the active search identifier to discard late events from a
+    /// previously stopped search.
     pub fn search_id(&self) -> u64 {
         match self {
             Self::Progress { search_id, .. } | Self::Finished { search_id, .. } => *search_id,
@@ -102,20 +147,26 @@ impl SearchEvent {
     }
 }
 
-/// 完了した探索の結果。
+/// Summary of a completed search.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct SearchResult {
-    /// 全ワーカーの探索終了時点の統計を合算した値。
+    /// Aggregated search counters summed across all workers upon completion.
     #[cfg(feature = "search-stats")]
     pub stats: super::SearchStats,
-    /// 選んだ着手。
+    /// Chosen move for the root position.
     pub best_move: Move,
-    /// 最後まで完了した反復の評価値。途中結果を採用しても更新しない。
+    /// Evaluation score from the last fully completed iteration; unchanged if a partial result is
+    /// adopted.
     pub score: i32,
-    /// 最後まで完了した反復深化の深さ。
+    /// Last fully completed iterative-deepening depth.
     pub depth: u32,
-    /// 探索開始から全ワーカーが実着手を盤面へ適用した合計回数。
-    /// 通常探索と静止探索の着手適用直前に数え、null move、根、最後の王駒を取る手は数えない。
-    /// 反復または置換表で打ち切られる子局面も、着手を適用して到達するため1ノードと数える。
+    /// Total number of real moves applied to the board across all workers.
+    ///
+    /// In alpha-beta search, each move is counted immediately before it is applied in normal
+    /// search or quiescence search, excluding null moves, the root position itself, and terminal
+    /// captures of the opponent's last royal piece. Child positions that immediately cut off by
+    /// repetition or transposition-table hit are still counted as one node because the move was
+    /// applied to reach them. In PV-MCTS, this field records the total simulation count including
+    /// the root evaluation.
     pub nodes: u64,
 }

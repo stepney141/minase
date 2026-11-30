@@ -1,4 +1,4 @@
-//! ONNX Runtimeを実行時に読み込み、ネットをメモリから構築してバッチ推論する。
+//! Dynamic ONNX Runtime loading and batched neural network inference.
 
 use std::collections::{HashMap, hash_map::Entry};
 use std::env;
@@ -25,20 +25,25 @@ use super::policy_map::PolicyMap;
 use super::tensorrt_cache::{TensorRtCacheKey, query_gpus, validate_cuda_visible_devices};
 use super::{Evaluator, INPUT_PLANES, INPUT_SIZE, NnError, Query, encode, policy_label};
 
-/// ONNX形式のネットのバイト列とSHA-256。
+// 内部メモ: 検査和はTensorRTエンジンのキャッシュの鍵と、自己対局生成器が教師データ（MNSD）の
+// ヘッダに書く「教師の重みの検査和」に使う。
+
+/// In-memory ONNX model bytes paired with their SHA-256 digest.
 ///
-/// 検査和はTensorRTのエンジンのキャッシュの鍵と、自己対局生成器が教師データ（MNSD）の
-/// ヘッダに書く「教師の重みの検査和」に使う。推論にも同じバイト列を渡す。
+/// The SHA-256 digest uniquely identifies the model weights (used in TensorRT engine cache keys
+/// and training-data provenance), and the same raw byte buffer is passed directly to ONNX Runtime
+/// when creating a session.
 pub struct Network {
     bytes: Vec<u8>,
     sha256: [u8; 32],
 }
 
 impl Network {
-    /// ONNXのファイルを読み、同じバイト列から検査和を求める。
+    /// Reads an ONNX model file from `path` and computes its SHA-256 digest.
     ///
     /// # Errors
-    /// ファイルを読めなければ[`NnError::ReadNetwork`]を返す。
+    ///
+    /// Returns [`NnError::ReadNetwork`] if the file cannot be read.
     pub fn read(path: &Path) -> Result<Self, NnError> {
         let bytes = fs::read(path).map_err(|source| NnError::ReadNetwork {
             path: path.to_owned(),
@@ -47,45 +52,49 @@ impl Network {
         Ok(Self::from_bytes(bytes))
     }
 
-    /// 埋め込みなどで与えられたバイト列からネットを作る。
+    /// Creates a [`Network`] from already-loaded ONNX bytes, such as embedded weights.
     ///
-    /// ONNXの妥当性と入出力の契約は[`OnnxEvaluator::new`]で検査する。
+    /// Model validity and tensor signature compliance are validated by [`OnnxEvaluator::new`].
     pub fn from_bytes(bytes: Vec<u8>) -> Self {
         let sha256 = Sha256::digest(&bytes).into();
         Self { bytes, sha256 }
     }
 
-    /// ONNXのバイト列のSHA-256を返す。
+    /// Returns the SHA-256 digest of the ONNX bytes.
     pub fn sha256(&self) -> &[u8; 32] {
         &self.sha256
     }
 
-    /// セッションの構築に渡すONNXのバイト列を返す。
+    /// Returns the raw ONNX bytes passed to ONNX Runtime session construction.
     pub fn bytes(&self) -> &[u8] {
         &self.bytes
     }
 }
 
-/// 推論に使用する実行プロバイダ。初期化に失敗しても別のプロバイダへ切り替えない。
+/// Execution provider used for ONNX Runtime inference.
+///
+/// Initialization fails fast if the selected provider cannot be created; [`OnnxEvaluator::new`]
+/// never falls back silently to another provider.
 pub enum ExecutionProvider {
-    /// TensorRTのFP16。`cache_root`の下にエンジンのキャッシュを置く。
+    /// TensorRT FP16 execution provider with on-disk engine caching under `cache_root`.
     TensorRt {
-        /// 設定ごとのキャッシュ用ディレクトリを置く親ディレクトリ。
+        /// Parent directory under which per-configuration engine cache directories are created.
         cache_root: PathBuf,
-        /// 推論に使うCUDAの機器番号。0から始まる。
+        /// Zero-based CUDA device index.
         device_id: usize,
     },
-    /// CUDAによる推論。
+    /// CUDA execution provider.
     Cuda {
-        /// 推論に使うCUDAの機器番号。0から始まる。
+        /// Zero-based CUDA device index.
         device_id: usize,
     },
-    /// CPUによる推論。
+    /// CPU execution provider.
     Cpu,
 }
 
 impl ExecutionProvider {
-    /// USIオプション`NnBackend`と同じ実行プロバイダ名を返す。
+    /// Returns the provider name (`"tensorrt"`, `"cuda"`, or `"cpu"`), matching the USI
+    /// `NnBackend` option.
     pub fn name(&self) -> &'static str {
         match self {
             Self::TensorRt { .. } => "tensorrt",
@@ -95,19 +104,19 @@ impl ExecutionProvider {
     }
 }
 
-/// プロセスに1つだけ作るONNX Runtimeの環境。作成を直列化し、作った環境はプロセスの終了まで保持して解放しない。
-///
-/// ortは、環境を1回作ったプロセスでは2回目の作成を拒む。推論器を破棄して作り直す呼び出し元があるので、
-/// 環境は推論器の寿命に結び付けず、ここに保持する。
-/// 終了処理で環境を解放すると、ONNX RuntimeのCUDAの実行プロバイダが静的デストラクタで解放した登録表を
-/// もう一度手放してヒープを壊すので、終了時にも解放しない。
-/// 理由は`docs/adr/hold-the-onnx-runtime-environment-until-process-exit-through-ort-rc15.md`にある。
-/// 作成に失敗したときは空のままにし、次の呼び出しで再試行できるようにする。
+// プロセスに1つだけ作るONNX Runtimeの環境。作成を直列化し、作った環境はプロセスの終了まで保持して解放しない。
+//
+// ortは、環境を1回作ったプロセスでは2回目の作成を拒む。推論器を破棄して作り直す呼び出し元があるので、
+// 環境は推論器の寿命に結び付けず、ここに保持する。
+// 終了処理で環境を解放すると、ONNX RuntimeのCUDAの実行プロバイダが静的デストラクタで解放した登録表を
+// もう一度手放してヒープを壊すので、終了時にも解放しない。
+// 理由は`docs/adr/hold-the-onnx-runtime-environment-until-process-exit-through-ort-rc15.md`にある。
+// 作成に失敗したときは空のままにし、次の呼び出しで再試行できるようにする。
 static RUNTIME: Mutex<Option<Environment>> = Mutex::new(None);
 
-/// 保持している環境を返す。まだなければ、`ORT_DYLIB_PATH`の共有ライブラリを読み込んで環境を作る。
-///
-/// 作った環境は、返す前に[`RUNTIME`]へ入れる。呼び出し元の後続の処理が失敗しても、環境は失われない。
+// 保持している環境を返す。まだなければ、`ORT_DYLIB_PATH`の共有ライブラリを読み込んで環境を作る。
+//
+// 作った環境は、返す前に`RUNTIME`へ入れる。呼び出し元の後続の処理が失敗しても、環境は失われない。
 fn initialize_runtime() -> Result<Environment, NnError> {
     let mut runtime = RUNTIME
         .lock()
@@ -141,15 +150,51 @@ fn initialize_runtime() -> Result<Environment, NnError> {
     Ok(runtime.insert(environment).clone())
 }
 
-/// ONNX Runtimeのセッションを持つ評価器。
+// 内部メモ: 出力の結び付けを保持するとONNX Runtime 1.31.1が2回目の呼び出しで同じ領域への転送を
+// 拒むため、呼び出しごとに出力の結び付けを消して結び付け直す。
+
+/// Batched [`Evaluator`] backed by an ONNX Runtime session.
 ///
-/// TensorRTとCUDAでは、1つの[`IoBinding`]を保持し、出力をCUDAのピン留めメモリで受け取る。
-/// 出力の結び付けを保持するとONNX Runtime 1.31.1が2回目の呼び出しで同じ領域への転送を
-/// 拒むため、呼び出しごとに出力の結び付けを消して結び付け直す。
-/// 入力は通常のホストメモリに置き、CPUでは`session.run`で出力を受け取る。
-/// [`Self::with_output_cache`]を呼んだ場合に限り、ネットの出力の再利用とバッチ内の重複除去を行う。
-/// [`Evaluator::evaluate`]だけが、内部の入力バッファを初回に確保する。
-/// [`Evaluator::evaluate_encoded`]は呼び出し側の入力を借り、出力キャッシュが有効なら拒否する。
+/// Inputs reside in ordinary host memory. Under [`ExecutionProvider::TensorRt`] and
+/// [`ExecutionProvider::Cuda`], a reusable [`IoBinding`] transfers outputs into CUDA pinned host
+/// memory, with the outputs rebound for each inference. [`ExecutionProvider::Cpu`] runs directly
+/// on ordinary host memory.
+///
+/// [`Evaluator::evaluate`] allocates a reusable input buffer for up to `max_batch` positions when
+/// it first receives a nonempty batch. [`Evaluator::evaluate_encoded`] borrows the caller's input
+/// instead. Calling [`Self::with_output_cache`] enables evaluator-local output caching and
+/// deduplication of identical encoded inputs within a batch. In that mode, `evaluate_encoded`
+/// returns [`NnError::EncodedInputWithOutputCache`].
+///
+/// # Examples
+///
+/// ```no_run
+/// use std::num::NonZeroUsize;
+/// use std::path::Path;
+/// use minase::nn::{Evaluator, ExecutionProvider, Network, NnError, OnnxEvaluator, Query};
+/// use minase_core::{MoveGenerator, Position};
+///
+/// // Requires ORT_DYLIB_PATH to point to the ONNX Runtime shared library.
+/// let network = Network::read(Path::new("model.onnx"))?;
+/// let max_batch = NonZeroUsize::new(32).unwrap();
+/// let mut evaluator = OnnxEvaluator::new(&network, &ExecutionProvider::Cpu, max_batch)?;
+///
+/// let pos = Position::initial();
+/// let mut moves = Vec::new();
+/// MoveGenerator::standard().generate_moves(&pos, &mut moves);
+///
+/// let mut logits = Vec::new();
+/// let mut values = Vec::new();
+/// evaluator.evaluate(
+///     &[Query {
+///         position: &pos,
+///         moves: &moves,
+///     }],
+///     &mut logits,
+///     &mut values,
+/// )?;
+/// # Ok::<(), NnError>(())
+/// ```
 pub struct OnnxEvaluator {
     session: Session,
     // CUDAのピン留めメモリの情報を保持し、出力を結び付け直すたびに再利用する。
@@ -162,19 +207,29 @@ pub struct OnnxEvaluator {
 }
 
 impl OnnxEvaluator {
-    /// 明示された実行プロバイダでネットをメモリから読み、入出力の契約を検査する。
+    /// Builds an ONNX Runtime session from `network` on `provider` and validates its contract.
     ///
-    /// `ORT_DYLIB_PATH`が示すファイルからONNX Runtimeをプロセスで1回だけ初期化する。
-    /// TensorRTとCUDAではCPUへの部分的な退避も禁じる。
-    /// TensorRTとCUDAでは`CUDA_VISIBLE_DEVICES`が設定されていれば、空値でも起動を拒む。
-    /// 入力はu8の`input: [動的バッチ, 159, 12, 12]`、出力はf16の
-    /// `policy: [動的バッチ, 正の固定幅]`とf32の`value: [動的バッチ, 1]`でなければならない。
-    /// メタデータ`policy_labels`には、詰める前のラベルを10進整数のカンマ区切りで指定する。
-    /// 表は厳密な昇順で、各ラベルは35,856未満、要素数は方策の固定幅と一致しなければならない。
+    /// Dynamically loads the ONNX Runtime shared library referenced by the `ORT_DYLIB_PATH`
+    /// environment variable once per process. Under GPU providers ([`ExecutionProvider::TensorRt`]
+    /// and [`ExecutionProvider::Cuda`]), partial CPU fallback is disabled and initialization is
+    /// rejected if `CUDA_VISIBLE_DEVICES` is set (even to an empty value).
+    ///
+    /// The model must satisfy the following contract:
+    ///
+    /// - Single input `input`: `u8` tensor of shape `[-1, 159, 12, 12]` (`-1` is the dynamic batch
+    ///   dimension).
+    /// - Two outputs: `policy` (`f16` tensor of shape `[-1, width]` with fixed `width > 0`) and
+    ///   `value` (`f32` tensor of shape `[-1, 1]`).
+    /// - Custom metadata `policy_labels`: comma-separated base-10 unpacked policy labels in
+    ///   strictly ascending order, each strictly less than [`POLICY_SIZE`](super::POLICY_SIZE)
+    ///   (`35,856`), with count equal to `width`.
     ///
     /// # Errors
-    /// ライブラリ、実行プロバイダ、キャッシュ、最大バッチ、ネットの入出力、またはラベルの表に
-    /// 問題があれば[`NnError`]を返す。ほかのプロバイダやネットへの切り替えは行わない。
+    ///
+    /// Returns [`NnError`] if the runtime library fails to load, the GPU environment or TensorRT
+    /// cache configuration is invalid, provider initialization fails, `max_batch` overflows the
+    /// input buffer length, or the model signature or `policy_labels` metadata is invalid. Never
+    /// falls back to another provider or network.
     pub fn new(
         network: &Network,
         provider: &ExecutionProvider,
@@ -273,10 +328,12 @@ impl OnnxEvaluator {
         })
     }
 
-    /// 推論器専用の出力キャッシュを有効にし、同じバッチ内では同一入力の推論をまとめる。
+    /// Enables an evaluator-local output cache and deduplicates identical encoded inputs within
+    /// each batch.
     ///
-    /// `capacity_bytes`は保存する項目の見積もりバイト数の上限である。
-    /// 推論器の破棄時に、依頼数と省いた推論の内訳を標準エラーへ出す。
+    /// `capacity_bytes` bounds the estimated byte size of stored cache entries. When the evaluator
+    /// is dropped, a summary line reporting total queries, cache hits, batch duplicates, and
+    /// inferred count is written to standard error.
     pub fn with_output_cache(mut self, capacity_bytes: NonZeroUsize) -> Self {
         self.output_cache = Some(CachedEvaluation::new(capacity_bytes));
         self

@@ -1,0 +1,197 @@
+{
+  "options": {
+    "browser": "chrome",
+    "mode": "public",
+    "url": "https://stepney141.net/minase-chushogi-wasm/",
+    "time": "movetime",
+    "mainSeconds": 0,
+    "byoyomiSeconds": 0,
+    "evaluation": "nnue",
+    "seat": "black",
+    "rules": "lishogi",
+    "movetimeMs": 50,
+    "multipv": 3,
+    "games": 2,
+    "seed": 1,
+    "limitSeconds": 65,
+    "ponder": true
+  },
+  "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36",
+  "publicPage": {
+    "gameScreenShown": true,
+    "pageErrors": [],
+    "url": "https://stepney141.net/minase-chushogi-wasm/",
+    "httpStatus": 200,
+    "serviceWorker": {
+      "initial": {
+        "registrations": [],
+        "controlled": false
+      },
+      "final": {
+        "registrations": [],
+        "controlled": false
+      }
+    },
+    "credits": {
+      "pass": true,
+      "appCommit": "27040252857f172a465b56a17a1fcd8b3f0eff6e",
+      "networkRevision": "31694812f777ed24fa04410f7bf40211463508a3",
+      "checks": {
+        "panel": true,
+        "appSource": true,
+        "minaseTag": true,
+        "minaseCrate": true,
+        "gpl": true,
+        "minaseCoreMit": true,
+        "chartJsMit": true,
+        "networkAuthor": true,
+        "networkCcBy4": true,
+        "networkOrigin": true,
+        "networkUnmodified": true,
+        "piecesCcBySa4": true
+      },
+      "links": [
+        {
+          "id": "app-source",
+          "label": "この版のソース",
+          "url": "https://github.com/stepney141/minase-chushogi-wasm/tree/27040252857f172a465b56a17a1fcd8b3f0eff6e",
+          "required": true,
+          "status": 200,
+          "resolvedUrl": "https://github.com/stepney141/minase-chushogi-wasm/tree/27040252857f172a465b56a17a1fcd8b3f0eff6e"
+        },
+        {
+          "id": "minase-source",
+          "label": "minase 3.2.0",
+          "url": "https://github.com/stepney141/minase/tree/v3.2.0",
+          "required": true,
+          "status": 200,
+          "resolvedUrl": "https://github.com/stepney141/minase/tree/v3.2.0"
+        },
+        {
+          "id": "minase-crate",
+          "label": "crates.io",
+          "url": "https://crates.io/crates/minase/3.2.0",
+          "required": true,
+          "status": 200,
+          "resolvedUrl": "https://crates.io/crates/minase/3.2.0"
+        },
+        {
+          "id": "",
+          "label": "shogiground",
+          "url": "https://www.npmjs.com/package/shogiground/v/0.10.3",
+          "required": false,
+          "status": 403,
+          "resolvedUrl": "https://www.npmjs.com/package/shogiground/v/0.10.3",
+          "mitigation": "challenge"
+        },
+        {
+          "id": "app-license",
+          "label": "GPL-3.0-or-later",
+          "url": "https://github.com/stepney141/minase-chushogi-wasm/blob/27040252857f172a465b56a17a1fcd8b3f0eff6e/LICENSE",
+          "required": true,
+          "status": 200,
+          "resolvedUrl": "https://github.com/stepney141/minase-chushogi-wasm/blob/27040252857f172a465b56a17a1fcd8b3f0eff6e/LICENSE"
+        },
+        {
+          "id": "",
+          "label": "CC BY 4.0",
+          "url": "https://creativecommons.org/licenses/by/4.0/",
+          "required": true,
+          "status": 200,
+          "resolvedUrl": "https://creativecommons.org/licenses/by/4.0/"
+        },
+        {
+          "id": "network-source",
+          "label": "取得元（Hugging Face）",
+          "url": "https://huggingface.co/stepney141/minase-nets/resolve/31694812f777ed24fa04410f7bf40211463508a3/nnue/a/minase-nnue-sfnn_a_256x16x32_psqt-lishogi-20261124-41502087.nnue",
+          "required": true,
+          "status": 200,
+          "resolvedUrl": "https://us.aws.cdn.hf.co/xet-bridge-us/6b011694c43ef369d42d2c87/12751be22efc8375f8a33569e4301cd3884ac34b8c2691bdca0526ea3cf9ff6b?xip=42SDjbTdMJ0&X-Xet-Cas-Uid=public&response-content-disposition=inline%3B+filename*%3DUTF-8%27%27minase-nnue-sfnn_a_256x16x32_psqt-lishogi-20261124-41502087.nnue%3B+filename%3D%22minase-nnue-sfnn_a_256x16x32_psqt-lishogi-20261124-41502087.nnue%22%3B&user_id=public&Expires=1795945167&Policy=eyJTdGF0ZW1lbnQiOlt7IlJlc291cmNlIjoiaHR0cHM6Ly91cy5hd3MuY2RuLmhmLmNvL3hldC1icmlkZ2UtdXMvNmIwMTE2OTRjNDNlZjM2OWQ0MmQyYzg3LzEyNzUxYmUyMmVmYzgzNzVmOGEzMzU2OWU0MzAxY2QzODg0YWMzNGI4YzI2OTFiZGNhMDUyNmVhM2NmOWZmNmJcXD94aXA9NDJTRGpiVGRNSjAmWC1YZXQtQ2FzLVVpZD1wdWJsaWMmcmVzcG9uc2UtY29udGVudC1kaXNwb3NpdGlvbj1pbmxpbmUlM0IrZmlsZW5hbWUlMkElM0RVVEYtOCUyNyUyN21pbmFzZS1ubnVlLXNmbm5fYV8yNTZ4MTZ4MzJfcHNxdC1saXNob2dpLTIwMjYxMTI0LTQxNTAyMDg3Lm5udWUlM0IrZmlsZW5hbWUlM0QlMjJtaW5hc2Utbm51ZS1zZm5uX2FfMjU2eDE2eDMyX3BzcXQtbGlzaG9naS0yMDI2MTEyNC00MTUwMjA4Ny5ubnVlJTIyJTNCJnVzZXJfaWQ9cHVibGljIiwiQ29uZGl0aW9uIjp7IkRhdGVMZXNzVGhhbiI6eyJFcG9jaFRpbWUiOjE3OTU5NDUxNjd9fX1dfQ__&Signature=MEYCIQCVJIpKNyptcgdFNhDZO5oRSubzWjeO%7ECedC1fAbKuL%7EQIhAOfm-h4idHasYwVflIsKtGKeaGHcE%7EyO9RvCA7U6vJrm&Key-Pair-Id=01KXEF4KZ1B6FV465MAWR4M21F&Hash-Algorithm=SHA256"
+        },
+        {
+          "id": "",
+          "label": "nexxogen",
+          "url": "https://github.com/nexxogen",
+          "required": false,
+          "status": 200,
+          "resolvedUrl": "https://github.com/nexxogen"
+        },
+        {
+          "id": "",
+          "label": "CC BY-SA 4.0",
+          "url": "https://creativecommons.org/licenses/by-sa/4.0/",
+          "required": true,
+          "status": 200,
+          "resolvedUrl": "https://creativecommons.org/licenses/by-sa/4.0/"
+        },
+        {
+          "id": "",
+          "label": "Lishogi",
+          "url": "https://github.com/WandererXII/lishogi/blob/master/COPYING.md",
+          "required": false,
+          "status": 200,
+          "resolvedUrl": "https://github.com/WandererXII/lishogi/blob/master/COPYING.md"
+        }
+      ]
+    }
+  },
+  "pass": true,
+  "completed": 2,
+  "cutoffs": 0,
+  "aiTimeouts": 0,
+  "humanTimeouts": 0,
+  "games": [
+    {
+      "pass": true,
+      "evaluation": "nnue",
+      "seed": 1,
+      "kind": "ai-win",
+      "completed": true,
+      "result": "後手勝ち",
+      "reason": "royal-capture",
+      "plies": 36,
+      "aiTimeout": false,
+      "humanTimeout": false,
+      "errors": {
+        "status": [],
+        "controller": [],
+        "usi": [],
+        "page": []
+      },
+      "failure": null,
+      "elapsedMs": 3088,
+      "ponderSearches": 17,
+      "multiPvRanks": [
+        1,
+        2,
+        3
+      ]
+    },
+    {
+      "pass": true,
+      "evaluation": "pst",
+      "seed": 2,
+      "kind": "ai-win",
+      "completed": true,
+      "result": "後手勝ち",
+      "reason": "royal-capture",
+      "plies": 44,
+      "aiTimeout": false,
+      "humanTimeout": false,
+      "errors": {
+        "status": [],
+        "controller": [],
+        "usi": [],
+        "page": []
+      },
+      "failure": null,
+      "elapsedMs": 3681,
+      "ponderSearches": 21,
+      "multiPvRanks": [
+        1,
+        2,
+        3
+      ]
+    }
+  ]
+}

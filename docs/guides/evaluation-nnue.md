@@ -65,7 +65,7 @@ tatara化の前のA型は、序中盤と終盤の2組の点数を駒数で補間
 重みファイルはtataraの形式であり、学習器が書き出すファイルの名前は`nnue.bin`である。
 重みファイルは実行ファイルに埋め込まず、gitにも入れない。
 エンジンは、USI（将棋のエンジンとGUIの通信規約）のオプション`EvalFile`で指定したファイルを、対局の準備を確かめるコマンド`isready`を受けたときに1回だけ読んで検証し、ファイル全体のSHA-256を`info string network_sha256`で始まる行で報告する。
-`EvalFile`が未設定の場合、ファイルを読めない場合、または検証に通らない場合は停止する（[EvalFileのNNUEで探索するADR](../adr/search-with-an-evalfile-nnue-whose-structure-is-chosen-on-load.md)）。
+`EvalFile`が未設定の場合、ファイルを読めない場合、または検証に通らない場合は停止する（[EvalFileのNNUEで探索するADR](../adr/search-with-an-evalfile-nnue-and-allow-the-embedded-pst-and-fm-only-in-the-browser-session.md)）。
 エンジンはファイルの先頭から構造を読み取るので、同じ実行ファイルでA型とHalfKP_vmのどちらのネットも使える。
 推論のRust実装は`crates/minase/src/eval/nnue/`にあり、学習器は`crates/minase-trainer`の実行ファイル`minase-trainer`のサブコマンド`nnue train layerstack`と`nnue train simple`である。
 
@@ -212,7 +212,7 @@ HalfKP_vmでは、着手の後に視点ごとの文脈を求め直し、着手�
 
 探索の評価器は、ネットと、根から各深さまでの累算器の列を、1つの列挙型`SearchEvaluator`に収める。
 着手、null move、および評価のたびに、列挙子を照合してLayerStackかSimpleかを選ぶ。
-これは、tataraと同じ作者の将棋エンジンrshogiの方式に倣ったものであり、理由は[EvalFileのNNUEで探索するADR](../adr/search-with-an-evalfile-nnue-whose-structure-is-chosen-on-load.md)にある。
+これは、tataraと同じ作者の将棋エンジンrshogiの方式に倣ったものであり、理由は[EvalFileのNNUEで探索するADR](../adr/search-with-an-evalfile-nnue-and-allow-the-embedded-pst-and-fm-only-in-the-browser-session.md)にある。
 Cargoのフィーチャ`invariants`を有効にしたビルドでは、探索中の各局面で差分更新した累算器を全再計算と照合する（`SearchEvaluator::assert_accumulator`）。
 第1層と累算器の実装は `crates/minase/src/eval/nnue/transformer.rs` に、評価器の列挙型は `crates/minase/src/eval/nnue/network/evaluator.rs` にある。
 
@@ -695,7 +695,7 @@ GPUの学習器を設計した理由は、[NNUEの学習器をRustのホスト�
 - [NNUEをtataraに倣った枠組みへ載せ替え、HalfKP_vmを加える設計書](../plans/archived/nnue-tatara-framework-and-halfkp-vm.md)
 - [NNUEの入力特徴集合と構造を取り得る値を固定した列挙型で表し、tataraの形式のファイルの構造記述から構造を選ぶ](../adr/represent-nnue-feature-sets-and-structures-as-enums-and-select-the-structure-from-the-tatara-file.md)
 - [A型をtataraのLayerStackにPSQTを足した構造で、HalfKP_vmを256x2-32-32のSimpleで組み、量子化をtataraにそろえる](../adr/compose-p-as-a-tatara-layerstack-with-a-psqt-and-halfkp-vm-as-a-simple-network.md)
-- [探索は、EvalFileで読んだNNUEだけを使い、その構造を読み込みのときに選んで、評価器の列挙型で着手ごとに分岐する](../adr/search-with-an-evalfile-nnue-whose-structure-is-chosen-on-load.md)
+- [探索は、EvalFileで読んだNNUEだけを使い、その構造を読み込みのときに選んで、評価器の列挙型で着手ごとに分岐する](../adr/search-with-an-evalfile-nnue-and-allow-the-embedded-pst-and-fm-only-in-the-browser-session.md)
 - [NNUEの入力特徴集合にA型とHalfKP_vmを置き、HalfKP-hm-b8を削除する](../adr/provide-p-and-halfkp-vm-input-features-and-drop-halfkp-hm-b8.md)
 - [探索用駒価値はv0の駒割から作る固定の表とし、エンジンと学習器で共有する](../adr/take-search-piece-values-from-the-v0-material-table.md)
 - [NNUEの教師の勝率尺度K_tを学習器の必須の引数で渡し、ネットの出力の換算の尺度K_o＝8,128÷mと分ける](../adr/separate-the-nnue-teacher-win-rate-scale-from-the-output-scale.md)

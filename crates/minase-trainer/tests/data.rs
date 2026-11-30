@@ -16,7 +16,7 @@ use minase_trainer::{
     data::{Dataset, Error, Lookahead},
     nnue::data::{
         BatchSlot, FEATURE_COLUMNS, FeatureSet, Observations, PackedOccurrence,
-        REVERSE_INDEX_SEGMENT_LEN, ReverseIndex, SENTINEL, build_batches, build_targets,
+        REVERSE_INDEX_SEGMENT_LEN, ReverseIndex, SENTINEL, build_targets,
     },
 };
 
@@ -612,10 +612,9 @@ fn inverse_segments_preserve_hot_rows_across_fixed_length_boundaries() {
         let indices = vec![0; count];
         {
             let set = FeatureSet::A;
-            let batches = build_batches(&dataset, set, &[&indices]).unwrap();
-            assert_eq!(batches, build_batches(&dataset, set, &[&indices]).unwrap());
-            let batch = &batches[0];
-            verify_inverse(batch, batch.first_layer_inverse());
+            let batch = BatchSlot::build(&dataset, set, &indices).unwrap();
+            assert_eq!(batch, BatchSlot::build(&dataset, set, &indices).unwrap());
+            verify_inverse(&batch, batch.first_layer_inverse());
             // 歩1枚なので第1層は色の異なる2視点で2行が発火する。
             assert_eq!(
                 batch.first_layer_inverse().segment_count(),
@@ -640,8 +639,15 @@ fn batches_preserve_order_metadata_and_inverse_occurrences() {
     let batches: &[&[u64]] = &[&[2, 0, 1, 0], &[1, 0], &[2]];
     {
         let set = FeatureSet::A;
-        let slots = build_batches(&dataset, set, batches).unwrap();
-        assert_eq!(slots, build_batches(&dataset, set, batches).unwrap());
+        let build = || {
+            batches
+                .iter()
+                .map(|indices| BatchSlot::build(&dataset, set, indices))
+                .collect::<minase_trainer::nnue::data::Result<Vec<_>>>()
+                .unwrap()
+        };
+        let slots = build();
+        assert_eq!(slots, build());
         for (slot, &indices) in slots.iter().zip(batches) {
             assert_eq!(slot.record_indices(), indices);
             assert_eq!(slot.features().len(), slot.len() * 2 * 145);
@@ -661,11 +667,14 @@ fn batches_preserve_order_metadata_and_inverse_occurrences() {
         assert!(slots[2].first_layer_inverse().entries().is_empty());
     }
     assert!(matches!(
-        build_batches(&dataset, FeatureSet::A, &[&[]]),
+        BatchSlot::build(&dataset, FeatureSet::A, &[]),
         Err(minase_trainer::nnue::data::Error::BatchSize { size: 0 })
     ));
     assert!(matches!(
-        build_batches(&dataset, FeatureSet::A, &[&[3], &[0]]),
+        [&[3][..], &[0][..]]
+            .into_iter()
+            .map(|indices| BatchSlot::build(&dataset, FeatureSet::A, indices))
+            .collect::<minase_trainer::nnue::data::Result<Vec<_>>>(),
         Err(minase_trainer::nnue::data::Error::Data(
             Error::RecordIndex { .. }
         ))
@@ -684,8 +693,7 @@ fn a_batch_columns_match_known_python_numbers_and_lion_slot() {
     );
 
     let dataset = Dataset::open(&[path], None, std::num::NonZeroUsize::new(1).unwrap()).unwrap();
-    let slots = build_batches(&dataset, FeatureSet::A, &[&[0]]).unwrap();
-    let slot = &slots[0];
+    let slot = BatchSlot::build(&dataset, FeatureSet::A, &[0]).unwrap();
     assert_eq!(slot.features()[20], 4303);
     assert_eq!(slot.features()[145 + 20], 10963);
     assert_eq!(slot.features()[144], 13625);

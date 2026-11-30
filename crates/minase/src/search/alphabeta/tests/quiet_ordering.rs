@@ -492,7 +492,7 @@ fn move_picker_reads_butterfly_pawn_and_all_available_continuations() {
         let ordered: Vec<_> = std::iter::from_fn(|| {
             picker.next(
                 &board,
-                searcher.network,
+                searcher.evaluation,
                 &searcher.generator,
                 context,
                 &std::cell::OnceCell::new(),
@@ -669,14 +669,14 @@ fn cached_quiet_scores_preserve_reference_order_with_all_history_terms() {
                                 &mut direct,
                                 mv,
                             )),
-                            Reverse(searcher.network.quiet_move_delta(&board, mv)),
+                            Reverse(searcher.evaluation.quiet_move_delta(&board, mv)),
                         )
                     });
                     let mut picker = MovePicker::new(None, [None; KILLER_COUNT]);
                     let actual: Vec<_> = std::iter::from_fn(|| {
                         picker.next(
                             &board,
-                            searcher.network,
+                            searcher.evaluation,
                             &generator,
                             context,
                             &std::cell::OnceCell::new(),

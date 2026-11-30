@@ -2,7 +2,7 @@
 
 ## ステータス
 
-置き換え済み。[探索は、EvalFileで読んだNNUEだけを使い、その構造を読み込みのときに選んで、評価器の列挙型で着手ごとに分岐する](../search-with-an-evalfile-nnue-whose-structure-is-chosen-on-load.md)によって置き換えられた。
+置き換え済み。[探索は、EvalFileで読んだNNUEだけを使い、その構造を読み込みのときに選んで、評価器の列挙型で着手ごとに分岐する](search-with-an-evalfile-nnue-whose-structure-is-chosen-on-load.md)によって置き換えられた。
 
 ## コンテキスト
 

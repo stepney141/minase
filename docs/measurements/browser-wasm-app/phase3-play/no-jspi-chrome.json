@@ -1,0 +1,11 @@
+{
+  "pass": true,
+  "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36",
+  "webAssembly": false,
+  "jspi": {
+    "Suspending": false,
+    "promising": false
+  },
+  "gameShown": false,
+  "reason": "このブラウザでは対局できません\n\nこのブラウザは WebAssembly の JSPI に対応していません。\n\nChrome（Android 版を含む）137 以降、Firefox 153 以降で開いてください。\n\nEdge 137 以降、Safari 27 以降（iOS 27 以降）も JSPI に対応していますが、対局の動作は未検証です。"
+}

@@ -23,18 +23,21 @@ use crate::piece::{PieceCode, PieceKind};
 use crate::position::Position;
 use crate::promotion::PromotionChoice;
 
-/// 生成時に得た捕獲升を持つ探索専用の候補。
+/// A search-oriented capture candidate carrying its moving piece code and captured squares.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CaptureCandidate {
-    /// 捕獲を行う正準形の着手。
+    /// Canonical capturing [`Move`].
     pub mv: Move,
-    /// 成り展開前の、動かす駒のコード。
+    /// Moving piece code before promotion expansion.
     pub piece: PieceCode,
-    /// 着手で取る駒の升。捕獲しない段階は`None`。
+    /// Captured square at each movement stage (`None` when a stage does not capture).
     pub captured: [Option<Square>; 2],
 }
 
-/// 対象升へ実際に届く通常駒。利きはノードの初期化時に一度だけ求める。
+/// Precomputed capture targets for an ordinary piece (one without two-step special movement).
+///
+/// Built once per node by [`MoveGenerator::collect_ordinary_capturers`] and consumed by
+/// [`MoveGenerator::emit_ordinary_captures`].
 #[derive(Clone, Copy)]
 pub struct OrdinaryCapturer {
     pub(crate) from: Square,
@@ -43,20 +46,22 @@ pub struct OrdinaryCapturer {
     pub(crate) captures: Bitboard,
 }
 
-/// 置換表の特殊駒の捕獲手を検査するとき、1駒分の捕獲を溜める作業領域。
+/// Reusable scratch buffer for validating special-piece captures in
+/// [`MoveGenerator::is_legal_capture`].
 #[derive(Default)]
 pub struct CaptureCache {
     captures: Vec<CaptureCandidate>,
 }
 
 impl MoveGenerator {
-    /// 静止探索の候補と置換表の手の検査から除く獅子の捕獲かを返す。
+    // 理由: docs/adr/probe-the-tt-before-the-qsearch-stand-pat-and-blend-fail-highs-toward-beta.md
+    /// Returns whether `mv` is a lion hit-and-run capture excluded from quiescence search and
+    /// transposition-table capture validation.
     ///
-    /// 動かす駒が獅子で、経由升に相手駒があり、着手前の到達升が空升で、
-    /// 到達升が移動元と異なる場合に限り除く。
-    /// 居喰い、2枚取り、1升で止まる捕獲、および経由升のない直接跳びによる捕獲は残す。
-    /// 角鷹と飛鷲の同じ形の手は対象外であり、公開の生成と主探索の候補も変えない。
-    /// 理由は`docs/adr/probe-the-tt-before-the-qsearch-stand-pat-and-blend-fail-highs-toward-beta.md`にある。
+    /// Returns `true` only when the moving piece is a [`PieceKind::Lion`], `mv.mid` contains an
+    /// enemy piece, `mv.to` is empty before the move, and `mv.to != mv.from`. Stationary captures
+    /// (*igui*), double captures, single-step captures, direct jump captures, and all moves by
+    /// [`PieceKind::HornedFalcon`] or [`PieceKind::SoaringEagle`] return `false`.
     pub fn is_excluded_lion_capture(position: &Position, mv: Move) -> bool {
         position
             .piece_at(mv.from)
@@ -70,12 +75,13 @@ impl MoveGenerator {
             && mv.to != mv.from
     }
 
-    /// 特殊駒の全捕獲を公開生成と同じ相対順序で追加する。
+    /// Emits all legal captures by special pieces ([`PieceKind::Lion`],
+    /// [`PieceKind::HornedFalcon`], and [`PieceKind::SoaringEagle`]) in the same relative order
+    /// as [`Self::generate_captures`].
     ///
-    /// [`Self::generate_captures`]を獅子、角鷹、飛鷲の手に絞った部分列と、
-    /// 要素、順序、および捕獲升まで一致する。
-    /// 経由升の捕獲もあるので、通常駒のように到達升の集合で選別しない。
-    /// [`Self::is_excluded_lion_capture`]による静止探索用の除外は呼び出し側が行う。
+    /// Because special pieces can capture on intermediate squares, they are not filtered by
+    /// destination mask. Callers that want quiescence-search filtering must apply
+    /// [`Self::is_excluded_lion_capture`] themselves.
     pub fn generate_special_captures(
         &self,
         position: &Position,
@@ -155,11 +161,12 @@ impl MoveGenerator {
         }
     }
 
-    /// 遮蔽なしの到達範囲で絞り、通常駒の捕獲可能升を1回だけ計算する。
+    /// Collects ordinary pieces able to capture squares in `allowed` and returns the union of
+    /// pseudo-attacked target squares.
     ///
-    /// `allowed`には相手駒の升の部分集合を渡す。
-    /// [`Self::generate_moves`]と同じ駒種と移動元の順に`output`へ追加し、
-    /// 同じ局面の[`Self::emit_ordinary_captures`]で利きを再利用し、追加した駒の疑似利きが届く対象升の和を返す。
+    /// `allowed` must be a subset of enemy-occupied squares in `position`. Capturers are appended
+    /// to `output` in the same piece-kind and origin order as [`Self::generate_moves`], allowing
+    /// [`Self::emit_ordinary_captures`] to reuse the computed attack sets across value groups.
     pub fn collect_ordinary_capturers(
         &self,
         position: &Position,
@@ -212,12 +219,12 @@ impl MoveGenerator {
         })
     }
 
-    /// 保存済みの利きから、対象升への捕獲を公開生成と同じ相対順序で追加する。
+    /// Emits legal ordinary-piece captures to `targets` from precomputed `capturers`.
     ///
-    /// `capturers`は同じ局面の[`Self::collect_ordinary_capturers`]の出力順を保ち、
-    /// `targets`はそのときの`allowed`の部分集合とする。
-    /// 出力は[`Self::generate_captures`]を通常駒による`targets`への手に絞った部分列と、
-    /// 要素、順序、および捕獲升まで一致する。
+    /// `capturers` must preserve the order produced by [`Self::collect_ordinary_capturers`] for
+    /// the same `position`, and `targets` must be a subset of the `allowed` mask passed to that
+    /// call. The emitted sequence matches filtering [`Self::generate_captures`] to ordinary-piece
+    /// captures landing on `targets` in elements, relative order, and captured squares.
     pub fn emit_ordinary_captures(
         &self,
         position: &Position,
@@ -249,11 +256,12 @@ impl MoveGenerator {
         }
     }
 
-    /// 1駒分の捕獲で置換表の手を検査する。
+    // 探索での検査はノードの初期化の後に行うので、ここで求めた利きを初期化へ引き継がない。
+    /// Returns whether `mv` is a legal capture accepted by quiescence search.
     ///
-    /// 判定は、[`Self::generate_captures`]の集合から[`Self::is_excluded_lion_capture`]の手を
-    /// 除いた集合への所属と一致する。
-    /// 探索での検査はノードの初期化の後に行うので、ここで求めた利きを初期化へ引き継がない。
+    /// Equivalent to checking whether `mv` appears in [`Self::generate_captures`] and is not
+    /// excluded by [`Self::is_excluded_lion_capture`]. Uses `cache` as scratch storage for
+    /// special pieces (cleared at entry).
     pub fn is_legal_capture(
         &self,
         position: &Position,
@@ -350,13 +358,14 @@ impl MoveGenerator {
 }
 
 impl CaptureCache {
-    /// 確保済み領域を保ったまま検証用の捕獲候補を消去する。
+    /// Clears buffered capture candidates while retaining allocated capacity.
     pub fn clear(&mut self) {
         self.captures.clear();
     }
 
     /// 試験で領域の再利用を確認するため、候補を保持できる容量を返す。
     #[cfg(any(test, feature = "test-util"))]
+    #[doc(hidden)]
     pub fn capacity(&self) -> usize {
         self.captures.capacity()
     }

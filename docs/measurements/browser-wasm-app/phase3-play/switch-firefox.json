@@ -1,0 +1,78 @@
+{
+  "options": {
+    "browser": "firefox",
+    "mode": "switch",
+    "time": "movetime",
+    "mainSeconds": 0,
+    "byoyomiSeconds": 0,
+    "evaluation": "pst",
+    "seat": "white",
+    "rules": "lishogi",
+    "movetimeMs": 50,
+    "multipv": 3,
+    "games": 2,
+    "seed": 1,
+    "limitSeconds": 65,
+    "ponder": true
+  },
+  "userAgent": "Mozilla/5.0 (X11; Linux x86_64; rv:161.0) Gecko/20100101 Firefox/161.0",
+  "pass": true,
+  "completed": 2,
+  "cutoffs": 0,
+  "aiTimeouts": 0,
+  "humanTimeouts": 0,
+  "games": [
+    {
+      "pass": true,
+      "evaluation": "pst",
+      "seed": 1,
+      "kind": "ai-win",
+      "completed": true,
+      "result": "先手勝ち",
+      "reason": "royal-capture",
+      "plies": 61,
+      "aiTimeout": false,
+      "humanTimeout": false,
+      "errors": {
+        "status": [],
+        "controller": [],
+        "usi": [],
+        "page": []
+      },
+      "failure": null,
+      "elapsedMs": 5610,
+      "ponderSearches": 29,
+      "multiPvRanks": [
+        1,
+        2,
+        3
+      ]
+    },
+    {
+      "pass": true,
+      "evaluation": "nnue",
+      "seed": 2,
+      "kind": "ai-win",
+      "completed": true,
+      "result": "先手勝ち",
+      "reason": "royal-capture",
+      "plies": 27,
+      "aiTimeout": false,
+      "humanTimeout": false,
+      "errors": {
+        "status": [],
+        "controller": [],
+        "usi": [],
+        "page": []
+      },
+      "failure": null,
+      "elapsedMs": 2737,
+      "ponderSearches": 13,
+      "multiPvRanks": [
+        1,
+        2,
+        3
+      ]
+    }
+  ]
+}

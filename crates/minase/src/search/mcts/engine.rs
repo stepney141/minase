@@ -1,27 +1,27 @@
-//! 対局用PUCTの探索ループ（`run`）を実装し、制限時間を管理して探索木を次の探索へ持ち越す。
-//! ニューラルネットワーク（NN）の評価を再利用しつつ、葉の収集と推論を並行して進める。
-//!
-//! 葉の収集は最初の衝突で打ち切る。
-//! NNキャッシュは局面（`Position`）と合法手の列の組を鍵とし、温度適用前の方策logitと勝率を保持する。
-//! キャッシュには容量の上限があり、推論器と寿命を共有する。
-//! キャッシュに当たった葉はその場で木に反映し、同じ収集で同じ鍵が現れても推論には一度だけ送る。
-//! キャッシュの当たりと重複はバッチの枠を消費せず、合計で1回の収集につきバッチ上限の2倍までとする。
-//!
-//! `std::thread::scope` で推論スレッドを立て、送受信にそれぞれ容量1のチャネルを使う。
-//! 2面の入力バッファを交互に使い、推論中と収集中のバッチをそれぞれ1つまで持つ。
-//! 時刻に応じてバッチを早送りせず、先のバッチを反映してから次のバッチを送る。
-//! 時間制限のない `bench` では、評価器の出力が同じなら探索結果はスレッドの実行順序に依存しない。
-//!
-//! soft期限に達したら次の送信をせず、推論中の葉の収集も打ち切る。
-//! hard期限までの残り時間と1葉あたりの所要時間からバッチ幅を制限し、1葉も収まらなければ停止する。
-//! 所要時間の見積もりは探索をまたいで持ち越し、根がキャッシュに当たった探索でも
-//! 最初に推論するバッチの幅を残り時間に合わせて抑える。
-//!
-//! 停止や根の確定などで正常に探索を終えるときは、送信済みの結果を待って木に反映する。
-//! エラー時は送信済みの未完了の依頼を取り消し、未送信の依頼はどの終了経路でも取り消す。
-//! 推論スレッドは戻る前にjoinし、`invariants` が有効なら正常時もエラー時も `assert_finished` を呼ぶ。
-//!
-//! 設計判断の理由は `docs/adr/search-mcts-games-by-puct-with-a-collection-side-nn-cache-and-overlapped-inference.md` にある。
+// 対局用PUCTの探索ループ（`run`）を実装し、制限時間を管理して探索木を次の探索へ持ち越す。
+// ニューラルネットワーク（NN）の評価を再利用しつつ、葉の収集と推論を並行して進める。
+//
+// 葉の収集は最初の衝突で打ち切る。
+// NNキャッシュは局面（`Position`）と合法手の列の組を鍵とし、温度適用前の方策logitと勝率を保持する。
+// キャッシュには容量の上限があり、推論器と寿命を共有する。
+// キャッシュに当たった葉はその場で木に反映し、同じ収集で同じ鍵が現れても推論には一度だけ送る。
+// キャッシュの当たりと重複はバッチの枠を消費せず、合計で1回の収集につきバッチ上限の2倍までとする。
+//
+// `std::thread::scope` で推論スレッドを立て、送受信にそれぞれ容量1のチャネルを使う。
+// 2面の入力バッファを交互に使い、推論中と収集中のバッチをそれぞれ1つまで持つ。
+// 時刻に応じてバッチを早送りせず、先のバッチを反映してから次のバッチを送る。
+// 時間制限のない `bench` では、評価器の出力が同じなら探索結果はスレッドの実行順序に依存しない。
+//
+// soft期限に達したら次の送信をせず、推論中の葉の収集も打ち切る。
+// hard期限までの残り時間と1葉あたりの所要時間からバッチ幅を制限し、1葉も収まらなければ停止する。
+// 所要時間の見積もりは探索をまたいで持ち越し、根がキャッシュに当たった探索でも
+// 最初に推論するバッチの幅を残り時間に合わせて抑える。
+//
+// 停止や根の確定などで正常に探索を終えるときは、送信済みの結果を待って木に反映する。
+// エラー時は送信済みの未完了の依頼を取り消し、未送信の依頼はどの終了経路でも取り消す。
+// 推論スレッドは戻る前にjoinし、`invariants` が有効なら正常時もエラー時も `assert_finished` を呼ぶ。
+//
+// 設計判断の理由は `docs/adr/search-mcts-games-by-puct-with-a-collection-side-nn-cache-and-overlapped-inference.md` にある。
 
 use std::ffi::OsStr;
 use std::num::NonZeroUsize;
@@ -53,7 +53,7 @@ use crate::search::{
 mod batch;
 use batch::{Batch, Pipeline};
 
-/// NN出力キャッシュに保存する項目の見積もりバイト数の上限（128 MiB）。
+// NN出力キャッシュに保存する項目の見積もりバイト数の上限（128 MiB）。
 const NN_CACHE_BYTES: NonZeroUsize = NonZeroUsize::new(128 * 1024 * 1024).unwrap();
 
 type SearchCache = OutputCache<Position, Move>;
@@ -62,11 +62,11 @@ pub(crate) fn new_cache() -> SearchCache {
     OutputCache::new(NN_CACHE_BYTES)
 }
 
-/// 推論器を作り直すまで対局をまたいで保持する。
-///
-/// 値はネットの出力だけで決まり、規則による合法手の違いは鍵に反映される。
-/// 温度はキャッシュから取り出してから適用するため、`PolicyTemperature`や規則の
-/// 変更、`usinewgame`ではキャッシュを捨てない。
+// 推論器を作り直すまで対局をまたいで保持する。
+//
+// 値はネットの出力だけで決まり、規則による合法手の違いは鍵に反映される。
+// 温度はキャッシュから取り出してから適用するため、`PolicyTemperature`や規則の
+// 変更、`usinewgame`ではキャッシュを捨てない。
 struct PreparedEvaluator {
     inner: Box<dyn Evaluator + Send>,
     cache: SearchCache,
@@ -94,19 +94,19 @@ impl PreparedEvaluator {
     }
 }
 
-/// 勝率尺度に依存しない、対局と診断で共有するMCTSの探索設定。
+/// Scale-independent PV-MCTS search parameters shared between game play and diagnostics.
 #[derive(Clone, Copy, Debug)]
 pub struct SearchConfig {
-    /// 節点と辺に使える容量。単位はバイト。
+    /// Memory budget for tree nodes and edges in bytes.
     pub capacity_bytes: usize,
-    /// 1回の推論に送る葉の数の上限。
+    /// Maximum number of leaves collected into a single neural-network evaluation batch.
     pub batch_size: NonZeroUsize,
-    /// PUCTの係数。
+    /// PUCT exploration and first-play urgency coefficients.
     pub puct: PuctConfig,
-    /// 方策の温度T。USIオプションでは100倍の整数で指定する。
+    /// Policy temperature `T` (configured as `round(100 * T)` in the USI option).
     ///
-    /// logitをTで割り、PUCTが使う事前確率だけを変える。
-    /// Tは正なので、未訪問の辺を比較するときのlogitの大小は変わらない。
+    /// Raw policy logits are divided by `T` before softmax, altering PUCT priors without changing
+    /// the relative order of unvisited edges because `T > 0`.
     pub policy_temperature: f32,
 }
 
@@ -121,17 +121,17 @@ impl Default for SearchConfig {
     }
 }
 
-/// 対局用MCTSの設定。勝率尺度は探索の境界から値で受け取る。
+/// Game-play PV-MCTS configuration pairing [`SearchConfig`] with a centipawn-per-logit scale.
 #[derive(Clone, Copy, Debug)]
 pub struct Config {
-    /// 対局と診断で共有する探索設定。
+    /// Core search parameters shared with diagnostics.
     pub search: SearchConfig,
-    /// 1ロジットあたりのcp。
+    /// Centipawns per logit used to map between win probabilities and centipawn scores.
     pub cp_per_logit: f32,
 }
 
 impl Config {
-    /// 既定の探索設定と、指定した勝率尺度を使う。
+    /// Creates a [`Config`] with [`SearchConfig::default`] and the specified `cp_per_logit` scale.
     pub fn new(cp_per_logit: f32) -> Self {
         Self {
             search: SearchConfig::default(),
@@ -140,7 +140,8 @@ impl Config {
     }
 }
 
-/// 対局内で持ち越す推論器、探索木、および設定。
+/// Persistent per-game PV-MCTS engine owning the neural-network evaluator, retained search tree,
+/// and option configuration.
 pub struct Engine {
     model_path: String,
     network: Option<Network>,
@@ -165,8 +166,11 @@ impl Default for Engine {
 }
 
 impl Engine {
-    /// ネットを未設定で作り、読み込みと推論器の作成は`prepare`まで遅延する。
-    /// TensorRTを既定とし、キャッシュ先は空でない`XDG_CACHE_HOME`の下に置く。
+    /// Creates an unconfigured PV-MCTS engine whose model loading and session creation are
+    /// deferred until [`Searcher::prepare`].
+    ///
+    /// Defaults to the `tensorrt` backend with its cache directory placed under `XDG_CACHE_HOME`
+    /// when set and non-empty.
     pub fn new() -> Self {
         let cache_dir = default_cache_dir(std::env::var_os("XDG_CACHE_HOME").as_deref());
         Self {
@@ -351,7 +355,7 @@ impl Engine {
         }
     }
 
-    /// NnModelの未設定、NnCpPerLogitの未設定と値、ネットと推論器の順に検査する。
+    // NnModelの未設定、NnCpPerLogitの未設定と値、ネットと推論器の順に検査する。
     pub(in crate::search) fn prepare(&mut self) -> Result<(), PrepareError> {
         if self.model_path.is_empty() {
             return Err(PrepareError::MissingModel);
@@ -389,7 +393,7 @@ impl Engine {
         self.network.as_ref().map(Network::sha256)
     }
 
-    /// 準備済み推論器のチェックサム、実行プロバイダ名、およびバッチ上限を返す。
+    // 準備済み推論器のチェックサム、実行プロバイダ名、およびバッチ上限を返す。
     pub(crate) fn evaluation_metadata(
         &self,
     ) -> Result<(&[u8; 32], &str, NonZeroUsize), EvaluationError> {
@@ -400,7 +404,7 @@ impl Engine {
         Ok((network.sha256(), &self.backend, self.config.batch_size))
     }
 
-    /// 生のlogitを、探索と同じ温度とsoftmaxで事前確率へ変換する。
+    // 生のlogitを、探索と同じ温度とsoftmaxで事前確率へ変換する。
     pub(crate) fn policy_priors(&self, logits: &[f32]) -> Vec<f32> {
         let mut priors = logits.to_vec();
         apply_policy_temperature(&mut priors, self.config.policy_temperature);
@@ -441,13 +445,13 @@ impl Engine {
         Ok(())
     }
 
-    /// 有効な場合だけ、正常終了した探索の根の統計と計測値を返す。
-    ///
-    /// 各欄の定義は[`super::move_stats::lines`]と[`SearchProfile`]を参照する。
-    /// `elapsed`には完了イベントの値を渡し、出力待ちの時間を含めない。
-    /// 先読みではsoftとhardをponderhitから測るため、elapsedの起点とは異なる。
-    /// USIは探索器の回収後、最後のinfoとstop行の間に1回だけ出す。
-    /// 保留結果の解放時と、gameover・quit・入力断による破棄時には呼ばない。
+    // 有効な場合だけ、正常終了した探索の根の統計と計測値を返す。
+    //
+    // 各欄の定義は`super::move_stats::lines`と`SearchProfile`を参照する。
+    // `elapsed`には完了イベントの値を渡し、出力待ちの時間を含めない。
+    // 先読みではsoftとhardをponderhitから測るため、elapsedの起点とは異なる。
+    // USIは探索器の回収後、最後のinfoとstop行の間に1回だけ出す。
+    // 保留結果の解放時と、gameover・quit・入力断による破棄時には呼ばない。
     pub(crate) fn move_stats(
         &self,
         root_position: &minase_core::Position,
@@ -607,16 +611,16 @@ impl Engine {
     }
 }
 
-/// 探索終了後の木を読むだけで上位N本を組み立て、探索と木の再利用を変えない。
-///
-/// 順位は最善手と同じく確定した勝ち、未確定、確定した負けの順とする。
-/// 確定値は大きい方、未確定同士は訪問回数、Q、未訪問なら方策のlogitで比べ、
-/// 同順位なら元の順を保つ。Nは設定値と根の候補手数の小さい方である。
-/// 1本目は従来の根の評価値を保ち、2本目以降は親から見た確定値、
-/// またはQを0.001〜0.999に丸めた対数オッズに勝率尺度を掛けたcpを使う。
-/// 2本目以降の未訪問の辺はdlshogiと同じく値を持たない。
-/// ふかうら王の勝率0.5は根拠のない値なので採らない。
-/// 理由は`docs/adr/rank-pv-mcts-root-edges-by-the-best-move-rule-for-multipv-and-leave-unvisited-edges-unscored.md`にある。
+// 探索終了後の木を読むだけで上位N本を組み立て、探索と木の再利用を変えない。
+//
+// 順位は最善手と同じく確定した勝ち、未確定、確定した負けの順とする。
+// 確定値は大きい方、未確定同士は訪問回数、Q、未訪問なら方策のlogitで比べ、
+// 同順位なら元の順を保つ。Nは設定値と根の候補手数の小さい方である。
+// 1本目は従来の根の評価値を保ち、2本目以降は親から見た確定値、
+// またはQを0.001〜0.999に丸めた対数オッズに勝率尺度を掛けたcpを使う。
+// 2本目以降の未訪問の辺はdlshogiと同じく値を持たない。
+// ふかうら王の勝率0.5は根拠のない値なので採らない。
+// 理由は`docs/adr/rank-pv-mcts-root-edges-by-the-best-move-rule-for-multipv-and-leave-unvisited-edges-unscored.md`にある。
 pub(super) fn pv_lines(tree: &Tree, count: usize, score: i32, cp_per_logit: f32) -> Vec<PvLine> {
     tree.root()
         .ranked_edges()
@@ -649,8 +653,8 @@ fn default_cache_dir(xdg_cache_home: Option<&OsStr>) -> PathBuf {
     }
 }
 
-/// `inputs`の2面を収集と推論で交互に使う。局面だけを使う`bench`では符号化しない。
-/// `time_per_leaf`は探索間で持ち越し、推論を伴うバッチを反映するたびに更新する。
+// `inputs`の2面を収集と推論で交互に使う。局面だけを使う`bench`では符号化しない。
+// `time_per_leaf`は探索間で持ち越し、推論を伴うバッチを反映するたびに更新する。
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn run(
     driver: &mut Driver,
@@ -940,12 +944,12 @@ fn select_leaf(
     step.map_err(SearchJoinError::Mcts)
 }
 
-/// 直前の送信から木への反映完了までにかかった1葉あたりの時間で、次の葉数を制限する。
-///
-/// GPUの推論時間はバッチの葉数に対して線形より緩く増えるため、小さなバッチから
-/// 大きなバッチを予測すると所要時間を過大に見積もり、hardを超えない側に倒れる。
-/// 推論器を作った直後はキャッシュも空なので、通常は未計測のまま根が当たることはない。
-/// 計測時間が0なら時間による葉数の制限はかけず、softの経過判定だけを行う。
+// 直前の送信から木への反映完了までにかかった1葉あたりの時間で、次の葉数を制限する。
+//
+// GPUの推論時間はバッチの葉数に対して線形より緩く増えるため、小さなバッチから
+// 大きなバッチを予測すると所要時間を過大に見積もり、hardを超えない側に倒れる。
+// 推論器を作った直後はキャッシュも空なので、通常は未計測のまま根が当たることはない。
+// 計測時間が0なら時間による葉数の制限はかけず、softの経過判定だけを行う。
 fn timed_batch_size(
     batch_size: usize,
     budget: Option<TimeBudget>,
@@ -988,7 +992,7 @@ fn validate_inference_row(query: usize, logits: &[f32], value: f32) -> Result<()
     Ok(())
 }
 
-/// 方策の温度を適用する。探索木に渡すlogitと診断の事前確率で共有する。
+// 方策の温度を適用する。探索木に渡すlogitと診断の事前確率で共有する。
 fn apply_policy_temperature(logits: &mut [f32], temperature: f32) {
     for logit in logits {
         *logit /= temperature;

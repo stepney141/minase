@@ -45,6 +45,22 @@ jobs:
         run: cargo test --workspace
       - name: Run feature-gated engine tests
         run: scripts/ci/run_feature_only_tests.sh
+      - name: Check rustdoc for published crates
+        env:
+          RUSTDOCFLAGS: "-D warnings"
+        run: |
+          cargo doc --no-deps -p minase-core
+          cargo doc --no-deps -p minase
+          cargo doc --no-deps -p minase --lib --no-default-features
+          cargo doc --no-deps -p minase --lib --no-default-features --features embedded-pst-search
+          cargo doc --no-deps -p minase --features embedded-pst-search,search-stats
+      - name: Run doctests for published crates
+        run: |
+          cargo test --doc -p minase-core
+          cargo test --doc -p minase
+          cargo test --doc -p minase --no-default-features
+          cargo test --doc -p minase --no-default-features --features embedded-pst-search
+          cargo test --doc -p minase --features embedded-pst-search,search-stats
 
       - name: Verify minase-core package
         if: steps.meta.outputs.crate == 'minase-core'

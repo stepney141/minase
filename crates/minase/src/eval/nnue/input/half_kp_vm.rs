@@ -2,11 +2,12 @@ use super::{AnchorError, FeatureSet, Indexer};
 use crate::eval::features::{BOARD_FEATURE_COUNT, FEATURE_COUNT, PIECE_STATE_COUNT};
 use minase_core::{Color, PieceKind, Position};
 
-/// 王将を除く特徴を、基準の王駒による72区分へ写す番号付け。
+/// King-anchored [`Indexer`] for [`FeatureSet::HalfKpVm`] that maps non-king features into 72
+/// buckets determined by the perspective's royal anchor.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct HalfKpVm;
 
-/// 基準の王駒で決まる区分と、盤全体の左右鏡映の有無。
+/// Royal-anchor bucket and horizontal-mirroring flag for [`HalfKpVm`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct HalfKpVmContext {
     bucket: u8,
@@ -14,11 +15,11 @@ pub struct HalfKpVmContext {
 }
 
 impl HalfKpVmContext {
-    /// 0以上72未満の区分の番号を返す。
+    /// Returns the bucket index in `0..72`.
     pub const fn bucket(self) -> usize {
         self.bucket as usize
     }
-    /// 筋を`11 − 筋`へ写すかを返す。
+    /// Returns whether files are mirrored via `11 - file`.
     pub const fn mirrored(self) -> bool {
         self.mirrored
     }
@@ -28,10 +29,18 @@ impl Indexer for HalfKpVm {
     const FEATURE_SET: FeatureSet = FeatureSet::HalfKpVm;
     type Context = HalfKpVmContext;
 
-    /// 自陣の王将1枚を優先し、なければ太子1枚を基準にする。
-    /// 王将の重複、王将がない場合の太子の重複、王駒の欠落はそれぞれ拒否する。
-    /// 後手では段だけを反転し、基準の筋が6未満なら左右鏡映する。
-    /// 鏡映後の筋をf、視点から見た段をrとして、区分は`6r + (11 − f)`となる。
+    /// Selects the perspective's sole king as the anchor, falling back to its sole crown prince
+    /// when no king is present.
+    ///
+    /// For White, ranks are flipped (`11 - rank`). If the anchor's file is strictly less than 6,
+    /// the entire board is mirrored horizontally (`11 - file`). With mirrored file `f` and
+    /// perspective-relative rank `r`, the bucket index is `6 * r + (11 - f)`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`AnchorError::MissingRoyal`] if the side has neither a king nor a crown prince,
+    /// [`AnchorError::MultipleKings`] if it has more than one king, or
+    /// [`AnchorError::MultiplePrinces`] if it has no king and more than one crown prince.
     fn context(position: &Position, perspective: Color) -> Result<Self::Context, AnchorError> {
         let kings = position.pieces_of_kind(perspective, PieceKind::King);
         let anchors = match kings.popcount() {
@@ -66,12 +75,18 @@ impl Indexer for HalfKpVm {
         })
     }
 
-    /// 状態11の両王将を除き、状態sを`s < 11`ならs、それ以外は`s − 1`へ詰める。
-    /// 盤面の行は`区分×13,392 + (相対陣営×46 + 詰めた状態)×144 + 相対段×12 + 鏡映後の筋`。
-    /// 先獅子の行は`区分×13,392 + 13,248 + 相対段×12 + 鏡映後の筋`となる。
+    /// Maps a base feature index in `0..13_680` into the active bucket of `13_392` rows,
+    /// excluding both kings.
+    ///
+    /// In the 47-state piece numbering, state `11` (`PieceKind::King`) is omitted and states
+    /// `s > 11` are packed to `s - 1`. Board features map to
+    /// `bucket * 13_392 + (relative_color * 46 + packed_state) * 144 + relative_rank * 12 + mirrored_file`,
+    /// and lion-capture target features map to
+    /// `bucket * 13_392 + 13_248 + relative_rank * 12 + mirrored_file`.
     ///
     /// # Panics
-    /// `base`が13,680以上ならパニックする。
+    ///
+    /// Panics if `base >= 13_680`.
     fn row(context: Self::Context, base: usize) -> Option<usize> {
         assert!(base < FEATURE_COUNT, "base feature out of range");
         let square = base % 144;
@@ -91,10 +106,20 @@ impl Indexer for HalfKpVm {
         Some(context.bucket() * Self::FEATURE_SET.spec().piece_inputs() + piece_offset + square)
     }
 
-    /// 両陣営について王将が1枚以下、太子と未成の醉象の合計が1枚以下、王駒が1枚以上か検査する。
-    /// 中将棋には持ち駒がなく、王将は成りで増えず、太子は未成の醉象の成りでしか増えない。
-    /// 仲人が成った醉象は再び成れないので数えない。この条件により探索中の基準王駒は重複しない。
-    /// 王駒をすべて失った側は、評価の前に負けとして処理される（規則第20条、第21条）。
+    /// Verifies that both sides have at most one king, at most one combined crown prince or
+    /// unpromoted drunk elephant, and at least one royal piece.
+    ///
+    /// Because chu shogi has no piece drops, kings cannot be created by promotion, and only an
+    /// unpromoted drunk elephant can promote to a crown prince (a drunk elephant promoted from a
+    /// go-between cannot promote again), this guarantees a unique royal anchor in every
+    /// non-terminal descendant position. A side that loses its last royal loses immediately before
+    /// static evaluation is invoked.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`AnchorError::MultipleKings`], [`AnchorError::PrinceCandidates`], or
+    /// [`AnchorError::MissingRoyal`] if either side violates these conditions.
+    // 王駒をすべて失った側は、評価の前に負けとして処理される（規則第20条、第21条）。
     fn check_search_root(position: &Position) -> Result<(), AnchorError> {
         for color in Color::ALL {
             let kings = position.pieces_of_kind(color, PieceKind::King).popcount();

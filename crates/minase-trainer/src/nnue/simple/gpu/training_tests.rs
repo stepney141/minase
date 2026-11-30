@@ -1,4 +1,4 @@
-//! CUDA training-loop contracts, exercised at width 16 to bound host memory.
+//! Simple training-loop contracts, exercised at small widths to bound host memory.
 use crate::nnue::simple::{Checkpoint, Parameter, trainer};
 use crate::nnue::train::Args;
 use clap::Parser;
@@ -167,4 +167,57 @@ fn gpu_validation_interval_does_not_change_training() {
     assert!(rows[2]["validation_loss"].is_number());
     assert!(rows[3]["validation_loss"].is_number());
     bits(&f.checkpoint("frequent"), &f.checkpoint("sparse"));
+}
+
+#[test]
+fn cpu_marked_and_legacy_resume_match_uninterrupted_training() {
+    use crate::nnue::{
+        options::DeviceKind,
+        simple::{Features, tests::write_npz_members},
+    };
+    use minase_core::Position;
+    use std::collections::BTreeSet;
+
+    let fixture = Fixture::new();
+    let args = |name, budget| {
+        let mut args = fixture.args(name, budget);
+        args.device = DeviceKind::Cpu;
+        args.batch = 2;
+        args.batches_per_superbatch = 1.try_into().unwrap();
+        args.validation_sample = 1;
+        args
+    };
+    let features = Features::from_position(&Position::initial(), Color::Black).unwrap();
+    let rows: BTreeSet<_> = features.views().iter().flatten().copied().collect();
+    trainer::run_width(args("cpu-full", 2), 2).unwrap();
+    let full = fixture.checkpoint("cpu-full");
+    assert_eq!(full.optimizer.step, 2);
+    for (name, legacy) in [("cpu-marked", false), ("cpu-legacy", true)] {
+        let mut args = args(name, 1);
+        trainer::run_width(args.clone(), 2).unwrap();
+        let first = fixture.checkpoint(name);
+        assert_eq!(first.optimizer.step, 1);
+        assert!(
+            first
+                .ft_update_marks
+                .iter()
+                .enumerate()
+                .all(|(row, &marked)| marked == rows.contains(&row))
+        );
+        drop(first);
+        if legacy {
+            let path = args.output_dir.join("latest.npz");
+            let input = fs::File::open(&path).unwrap();
+            let mut members = crate::nn::npz::read(std::io::BufReader::new(input)).unwrap();
+            members.remove("ft_update_marks").unwrap();
+            let output = fs::File::create(path).unwrap();
+            write_npz_members(std::io::BufWriter::new(output), &members);
+        }
+        args.resume = Some(args.output_dir.clone());
+        args.superbatches = 2.try_into().unwrap();
+        trainer::run_width(args, 2).unwrap();
+        let resumed = fixture.checkpoint(name);
+        bits(&full, &resumed);
+        assert_eq!(full.ft_update_marks, resumed.ft_update_marks);
+    }
 }

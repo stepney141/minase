@@ -5,19 +5,20 @@ use std::any::Any;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering as AtomicOrdering};
 use std::sync::{Arc, mpsc};
 use std::thread;
+use std::time::Duration;
 
 use crate::eval::nnue::Network;
-use crate::search::alphabeta::team::run_search_team;
+use crate::search::alphabeta::team::{run_search_on_current_thread, run_search_team};
 use crate::search::clock::{MonotonicClock, SearchClock};
 use crate::search::error::SearchError;
-use crate::search::events::{SearchEvent, SearchResult};
+use crate::search::events::{SearchCompletion, SearchEvent, SearchProgress, SearchResult};
 use crate::search::limits::SearchLimits;
 use crate::search::snapshot::SearchSnapshot;
 use crate::search::{HistoryTables, Searcher, TranspositionTable};
 
-/// 実行中の探索チームを操作するハンドル。
+/// Handle controlling a running background search team.
 ///
-/// 値を破棄すると探索チームへ停止を要求し、全ワーカーを回収するまで待つ。
+/// Dropping a `SearchHandle` requests termination and waits until all search workers have exited.
 pub struct SearchHandle {
     /// 探索イベントの受信端。
     pub(super) events: mpsc::Receiver<SearchEvent>,
@@ -32,35 +33,32 @@ pub struct SearchHandle {
 }
 
 impl SearchHandle {
-    /// 探索イベントの受信端を返す。読み筋は`lines`に最善から順位順で格納される。
+    /// Returns the receiver for [`SearchEvent`] progress and completion notifications.
+    ///
+    /// Principal variations in each event's `lines` field are ordered from best to worst.
     pub fn events(&self) -> &mpsc::Receiver<SearchEvent> {
         &self.events
     }
 
-    /// 先読みを的中の時点から計時する。重複した通知は無視する。
+    /// Starts the move clock for a pondering search from the moment of the ponderhit.
+    ///
+    /// Duplicate calls are ignored.
     pub fn ponderhit(&self) {
-        let elapsed = self
-            .clock
-            .elapsed()
-            .as_nanos()
-            .min(u128::from(u64::MAX - 1)) as u64;
-        let _ = self.hit_ns.compare_exchange(
-            u64::MAX,
-            elapsed,
-            AtomicOrdering::Relaxed,
-            AtomicOrdering::Relaxed,
-        );
+        record_ponderhit(&self.hit_ns, self.clock.elapsed());
     }
 
-    /// 探索チーム全体へ停止を要求する。
+    /// Requests that all workers in the search team stop as soon as possible.
     pub fn request_stop(&self) {
         self.stop.store(true, AtomicOrdering::Relaxed);
     }
 
-    /// 探索チームへ停止を要求して全ワーカーの終了を待ち、探索器を返す。
+    /// Requests termination, waits for all workers to finish, and returns the [`Searcher`].
     ///
-    /// パニックはペイロードを、推論の失敗は元のエラーを保持して返す。
-    /// いずれの場合も探索イベントの[`SearchEvent::Finished`]は送信されない。
+    /// # Errors
+    ///
+    /// Returns [`SearchJoinError::Panic`] if a worker panicked, or (with the `native` feature)
+    /// `SearchJoinError::Inference` / `SearchJoinError::Mcts` if PV-MCTS inference or tree
+    /// operations failed. In any error case, no [`SearchEvent::Finished`] event is emitted.
     pub fn join(mut self) -> Result<Searcher, SearchJoinError> {
         self.stop_and_join()
             .expect("a live SearchHandle must own its search thread")
@@ -113,17 +111,67 @@ impl Drop for SearchHandle {
     }
 }
 
-/// 指定局面を呼び出しスレッド上で反復深化探索する。
-/// `histories`は`threads`と同じワーカー数で作成し、次の探索へ持ち越す。
+fn record_ponderhit(hit_ns: &AtomicU64, elapsed: Duration) {
+    let elapsed = elapsed.as_nanos().min(u128::from(u64::MAX - 1)) as u64;
+    let _ = hit_ns.compare_exchange(
+        u64::MAX,
+        elapsed,
+        AtomicOrdering::Relaxed,
+        AtomicOrdering::Relaxed,
+    );
+}
+
+/// Control handle for signaling stop and ponderhit to a single-threaded search running on the
+/// caller's thread via [`search_on_current_thread`].
 ///
-/// ノード上限によって反復深化が中断された場合は、直前に完了した深さの
-/// 結果を返す。深さ1の完了前に中断された場合も、スナップショットが保持する
-/// ルート合法手の先頭を返す。
+/// Construct a fresh instance for each search.
+pub struct CurrentThreadSearchControl {
+    pub(super) stop: AtomicBool,
+    pub(super) hit_ns: AtomicU64,
+    pub(super) ponder: bool,
+}
+
+impl CurrentThreadSearchControl {
+    /// Creates a new control handle.
+    ///
+    /// When `ponder` is `true`, time limits remain suspended until [`Self::ponderhit`] is called.
+    pub const fn new(ponder: bool) -> Self {
+        Self {
+            stop: AtomicBool::new(false),
+            hit_ns: AtomicU64::new(if ponder { u64::MAX } else { 0 }),
+            ponder,
+        }
+    }
+
+    /// Signals the running search to stop at the next stop check.
+    pub fn request_stop(&self) {
+        self.stop.store(true, AtomicOrdering::Relaxed);
+    }
+
+    /// Records the elapsed time from the search clock origin at which a ponderhit arrived.
+    ///
+    /// Has no effect on non-ponder searches or after the first ponderhit.
+    pub fn ponderhit(&self, elapsed: Duration) {
+        record_ponderhit(&self.hit_ns, elapsed);
+    }
+}
+
+/// Runs iterative-deepening alpha-beta search synchronously using worker threads and blocks until
+/// completion.
+///
+/// `histories` should be constructed with the same worker count as `threads` and reused across
+/// searches within the same game. In environments without OS threads or monotonic clocks (such as
+/// `wasm32-unknown-unknown`), use [`search_on_current_thread`] instead.
+///
+/// If a node or time limit interrupts iterative deepening, the result of the last fully completed
+/// depth is returned; if interrupted before depth 1 finishes, the first move in
+/// [`SearchSnapshot::root_moves`] is returned at depth `0`.
 ///
 /// # Errors
 ///
-/// 無期限探索、またはネットが対応しない王駒構成の根を指定した場合は
-/// [`SearchError`]を返す。
+/// Returns [`SearchError::InfiniteSynchronousSearch`] if `limits` is infinite, or
+/// [`SearchError::UnsupportedRoot`] if `nnue` does not support the root position's royal piece
+/// configuration.
 pub fn search(
     nnue: &Network,
     snapshot: &SearchSnapshot,
@@ -135,11 +183,11 @@ pub fn search(
     if limits.is_infinite() {
         return Err(SearchError::InfiniteSynchronousSearch);
     }
-    nnue.check_search_root(&snapshot.position)
+    nnue.check_search_root(snapshot.position())
         .map_err(SearchError::UnsupportedRoot)?;
     let stop = AtomicBool::new(false);
     Ok(run_search_team(
-        nnue,
+        nnue.into(),
         &snapshot.position,
         snapshot.rules(),
         snapshot.repetition(),
@@ -160,14 +208,57 @@ pub fn search(
     .result)
 }
 
-/// 探索スレッドのパニックと、型を保持した探索の失敗。
+/// Runs single-worker iterative-deepening alpha-beta search directly on the calling thread without
+/// spawning OS threads.
+///
+/// `clock` measures elapsed search time from a caller-defined origin. `on_progress` is invoked on
+/// the same thread after each completed iteration. `on_poll` is invoked with the current ply from
+/// the root at the start of every clock check regardless of whether time limits or ponder mode are
+/// active, allowing the caller to signal stop or ponderhit through `control`. `histories` is
+/// carried over to subsequent searches and automatically resized to one worker if its worker count
+/// differs from `1`. Callers are responsible for ensuring sufficient stack space on the calling
+/// thread.
+///
+/// # Errors
+///
+/// Returns [`SearchError::InfiniteSynchronousSearch`] if `limits` is infinite and `on_poll` is
+/// `None`, or [`SearchError::UnsupportedRoot`] if `nnue` does not support the root position's
+/// royal piece configuration.
+#[allow(clippy::too_many_arguments)]
+pub fn search_on_current_thread(
+    nnue: &Network,
+    snapshot: &SearchSnapshot,
+    limits: &SearchLimits,
+    tt: &mut TranspositionTable,
+    histories: &mut HistoryTables,
+    clock: &dyn SearchClock,
+    control: &CurrentThreadSearchControl,
+    on_progress: Option<&mut dyn FnMut(SearchProgress)>,
+    on_poll: Option<&mut dyn FnMut(u32)>,
+) -> Result<SearchCompletion, SearchError> {
+    run_search_on_current_thread(
+        nnue.into(),
+        snapshot,
+        limits,
+        tt,
+        histories,
+        clock,
+        control,
+        on_progress,
+        on_poll,
+    )
+}
+
+/// Error returned by [`SearchHandle::join`] when a background search fails or panics.
 #[derive(Debug)]
 pub enum SearchJoinError {
-    /// スレッドのパニックのペイロード。
+    /// Panic payload from a search worker thread.
     Panic(Box<dyn Any + Send + 'static>),
-    /// ネットの推論の失敗。
+    /// Neural-network inference failure during PV-MCTS.
+    #[cfg(feature = "native")]
     Inference(crate::nn::NnError),
-    /// MCTSの木または駆動部の契約違反。
+    /// Tree or driver contract failure during PV-MCTS.
+    #[cfg(feature = "native")]
     Mcts(crate::search::mcts::Error),
 }
 
@@ -183,7 +274,9 @@ impl fmt::Display for SearchJoinError {
                 }
                 Ok(())
             }
+            #[cfg(feature = "native")]
             Self::Inference(error) => write!(f, "search inference failed: {error}"),
+            #[cfg(feature = "native")]
             Self::Mcts(error) => write!(f, "MCTS search failed: {error}"),
         }
     }
@@ -193,7 +286,9 @@ impl std::error::Error for SearchJoinError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::Panic(_) => None,
+            #[cfg(feature = "native")]
             Self::Inference(error) => Some(error),
+            #[cfg(feature = "native")]
             Self::Mcts(error) => Some(error),
         }
     }

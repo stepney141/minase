@@ -1,0 +1,4 @@
+{"validation_breakdown":{"batches":303,"build_s":14.890351045,"gpu_s":1.483996665,"positions":4956611,"read_s":0.0,"targets_s":0.042084337,"total_s":17.445930937,"transfer_s":0.983058557}}
+{"validation_breakdown":{"batches":303,"build_s":14.735447996,"gpu_s":1.47075698,"positions":4956611,"read_s":0.0,"targets_s":0.043339353,"total_s":17.157625435,"transfer_s":0.855445707}}
+{"validation_breakdown":{"batches":303,"build_s":13.854457273,"gpu_s":1.537593561,"positions":4956611,"read_s":0.0,"targets_s":0.043104092,"total_s":16.529754068,"transfer_s":1.046659398}}
+{"validation_breakdown":{"batches":303,"build_s":13.878352429,"gpu_s":1.540035643,"positions":4956611,"read_s":0.0,"targets_s":0.044969429,"total_s":16.55163164,"transfer_s":1.051541346}}

@@ -1,4 +1,4 @@
-//! 局面の表現と、着手の適用・巻き戻し。
+//! Board position representation, construction, and move application.
 
 use self::lion_trigger::LionTrigger;
 use crate::board::{Bitboard, RAW_SQUARE_COUNT, Square};
@@ -18,17 +18,43 @@ pub use builder::{PositionBuildError, PositionBuilder};
 pub use make_move::Undo;
 pub use validate::PositionError;
 
-/// 盤面、手番、および次の合法手に影響する一時状態を保持する中将棋の局面。
+// 履歴を分離する理由は `docs/adr/keep-game-history-out-of-position-and-movegen.md` にある。
+// 同一局面の判定（chu-shogi.md 第24条）は対局管理層の局面キーが担う。
+/// A chu shogi position holding the 12×12 board state, side to move, and transient state.
 ///
-/// 一時状態は先獅子の状態と成り権保留集合であり、着手履歴は持たない。
-/// 履歴を分離する理由は`docs/adr/keep-game-history-out-of-position-and-movegen.md`にある。
-/// 導出した`PartialEq`と`Eq`はZobrist値などの派生値を含む全フィールドを比較する。
-/// chu-shogi.md第24条の同一局面の判定そのものではなく、反復は対局管理層の局面キーで判定する。
+/// The transient state tracks the lion capture restriction trigger (*sakijishi*) and the set of
+/// pieces with deferred promotion rights (under rules P1, P2, and P5). Move history is intentionally
+/// omitted; repetition detection and game adjudication live in [`Game`](crate::Game) and
+/// [`repetition_key`](crate::repetition_key).
 ///
-/// 着手の適用は、駒の配置と除去によって触れた升とその集計だけを増分更新する。
-/// [`Self::unmake_move`]は[`Undo`]から全フィールドと両Zobrist値を復元し、局面を複製しない。
-/// 復元値を再計算で作ることはないが、検証用のビルドでは再計算値との一致を検査する。
-/// 局面の複製は、対局管理や検証など、着手の適用と復元ほど頻繁でない処理で用いる。
+/// The derived [`PartialEq`] and [`Eq`] implementations compare every field, including cached
+/// Zobrist hashes. Use [`repetition_key`](crate::repetition_key) rather than direct equality when
+/// checking game-level position repetition.
+///
+/// Applying a move via [`Self::make_move_unchecked`] incrementally updates only the affected
+/// squares, bitboards, and Zobrist hashes. Calling [`Self::unmake_move`] restores all fields from
+/// the returned [`Undo`] token without cloning the position.
+///
+/// # Examples
+///
+/// ```
+/// use minase_core::{Color, MoveGenerator, MoveRules, Position};
+///
+/// let mut position = Position::initial();
+/// assert_eq!(position.side_to_move(), Color::Black);
+/// assert_eq!(position.occupied().popcount(), 92);
+///
+/// let generator = MoveGenerator::standard();
+/// let mut moves = Vec::new();
+/// generator.generate_moves(&position, &mut moves);
+///
+/// let initial = position.clone();
+/// let undo = position.make_move_unchecked(moves[0], MoveRules::standard());
+/// assert_eq!(position.side_to_move(), Color::White);
+///
+/// position.unmake_move(undo);
+/// assert_eq!(position, initial);
+/// ```
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Position {
     /// 各升の駒コード。番兵込みの生インデックスで引く。
@@ -52,7 +78,7 @@ pub struct Position {
 }
 
 impl Position {
-    /// 指定升の駒を返す。空升なら`None`を返す。
+    /// Returns the piece on `square`, or `None` if the square is empty.
     #[inline]
     pub fn piece_at(&self, square: Square) -> Option<PieceCode> {
         let piece = self.code_at(square);
@@ -65,43 +91,49 @@ impl Position {
         self.board[square.raw_index()]
     }
 
-    /// 駒がある升の集合を返す。
+    /// Returns the bitboard of all occupied squares on the 12×12 board.
     #[inline]
     pub const fn occupied(&self) -> Bitboard {
         self.occupied
     }
 
-    /// 指定した対局者の駒の集合を返す。
+    /// Returns the bitboard of all pieces belonging to `color`.
     #[inline]
     pub const fn pieces_of(&self, color: Color) -> Bitboard {
         self.by_color[color.index()]
     }
 
-    /// 指定した対局者・駒種の駒の集合を返す。
+    /// Returns the bitboard of all pieces of `kind` belonging to `color`.
     #[inline]
     pub const fn pieces_of_kind(&self, color: Color, kind: PieceKind) -> Bitboard {
         self.by_kind[color.index()][kind.index()]
     }
 
-    /// 手番側を返す。
+    /// Returns the side to move.
     #[inline]
     pub const fn side_to_move(&self) -> Color {
         self.side_to_move
     }
 
-    /// 王駒(王将・玉将・太子、第3条)の集合を返す。
+    // 王駒（王将・玉将・太子、第3条）。
+    /// Returns the bitboard of royal pieces ([`PieceKind::King`] and [`PieceKind::CrownPrince`])
+    /// belonging to `color`.
     pub fn royal_pieces(&self, color: Color) -> Bitboard {
         self.pieces_of_kind(color, PieceKind::King)
             | self.pieces_of_kind(color, PieceKind::CrownPrince)
     }
 
-    /// 捕獲升を最大2升返す。
+    // 獅子・角鷹・飛鷲の2段階移動による最大2升捕獲（第11条第3項・第12条第4項）。
+    /// Returns up to two squares from which `mv` captures an opponent piece, in capture order.
     ///
-    /// 捕獲升とは、着手で実際に相手駒を取る升をいう。獅子、角鷹および
-    /// 飛鷲の2段階移動では、1手で最大2升の相手駒を取る(第11条第3項・
-    /// 第12条第4項)。
-    /// 盤面の駒コードを直接読み、経由升と到達升のうち相手駒がある升だけをこの順に返す。
-    /// 移動元には自駒があるので、居喰いとじっとの到達升もこの比較だけで除外される。
+    /// Two-step moves by a lion, horned falcon, or soaring eagle can capture on both the
+    /// intermediate square (`mv.mid`) and the destination square (`mv.to`). Stationary captures
+    /// (*igui*) and adjacent round-trip non-capturing moves (*jitto*) end on the mover's own
+    /// origin square and therefore never report `mv.to` as a capture.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `mv.from` does not contain a piece.
     pub fn captured_squares(&self, mv: Move) -> [Option<Square>; 2] {
         let enemy = self.board[mv.from.raw_index()]
             .color()

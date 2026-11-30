@@ -217,17 +217,22 @@ pub(crate) fn move_is_irreversible(mv: Move, undo: &Undo) -> bool {
         )
 }
 
-/// 着手後の局面で、着手側の攻撃が継続しているかを返す。
+// 根拠: chu-shogi.md 第8条、第31条R1。判定区間は内部関数 `r1_repetition_result` に従う。
+/// Returns whether `played` counts as an attacking move for `mover` under repetition rule R1 in
+/// the resulting `position`.
 ///
-/// 着手側に相手のいずれかの王駒を取る局面合法手があるか、
-/// 動かした駒に捕獲の局面合法手があれば攻撃的である（第31条R1）。
-/// 第1の条件では、対象が獅子でない王駒なので、升ごとの疑似利きと合法な捕獲の有無が
-/// 一致する補題を使う（chu-shogi.md第8条）。第2の条件の捕獲先は獅子であり得るため、
-/// 到達升の駒1枚の捕獲手を生成し、獅子の捕獲制限と先獅子の状態も考慮する。
-/// この列は、全件生成から移動元が`played.to`の捕獲手を抜き出した列と一致する。
-/// `position`は着手後の局面で、`played.to`に`mover`の駒があることを前提とする。
-/// じっとは到達升が元の升なので同じ扱いでよく、その駒に捕獲手があれば攻撃的着手に数える。
-/// この真偽値を用いる判定区間は`r1_repetition_result`に従う。
+/// A move is attacking if `mover` has a position-legal move capturing any opponent royal piece
+/// (determined via pseudo-attacks because royal pieces are not lions), or if the piece that
+/// moved to `played.to` has at least one position-legal capture (subject to lion capture
+/// restrictions). Because a *jitto* ends on its origin square, it is treated identically and
+/// counts as attacking if that piece can capture.
+///
+/// `position` must be the post-move position after `played`, with `mover`'s moved piece on
+/// `played.to`.
+///
+/// # Panics
+///
+/// Panics if `played.to` does not contain a piece belonging to `mover`.
 pub fn move_was_attacking(
     position: &Position,
     generator: &MoveGenerator,

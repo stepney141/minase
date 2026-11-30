@@ -1,0 +1,1456 @@
+{
+  "options": {
+    "browser": "chrome",
+    "mode": "restart",
+    "time": "movetime",
+    "mainSeconds": 0,
+    "byoyomiSeconds": 0,
+    "evaluation": "nnue",
+    "seat": "black",
+    "rules": "lishogi",
+    "movetimeMs": 25,
+    "multipv": 1,
+    "games": 1,
+    "seed": 1,
+    "limitSeconds": 300,
+    "ponder": false
+  },
+  "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36",
+  "pass": true,
+  "scenarios": [
+    {
+      "pass": true,
+      "scenario": "before-readyok",
+      "reason": "利用者による中止",
+      "aiMove": "7j5h",
+      "readyReplies": 3,
+      "lateBestmoves": [],
+      "errors": {
+        "status": [],
+        "controller": [],
+        "usi": [],
+        "page": []
+      },
+      "failure": null,
+      "trace": [
+        {
+          "atMs": 578.6999999880791,
+          "line": "→ usi"
+        },
+        {
+          "atMs": 580.6999999880791,
+          "line": "← id name minase 3.1.1"
+        },
+        {
+          "atMs": 580.8000000119209,
+          "line": "← id author stepney141"
+        },
+        {
+          "atMs": 580.9000000059605,
+          "line": "← option name RuleSet type string default <empty>"
+        },
+        {
+          "atMs": 580.9000000059605,
+          "line": "← option name USI_Variant type string default chushogi"
+        },
+        {
+          "atMs": 580.9000000059605,
+          "line": "← option name USI_Hash type spin default 16 min 1 max 32"
+        },
+        {
+          "atMs": 580.9000000059605,
+          "line": "← option name ResignValue type spin default 20000 min 1 max 99999"
+        },
+        {
+          "atMs": 580.9000000059605,
+          "line": "← option name ByoyomiMargin type spin default 100 min 0 max 60000"
+        },
+        {
+          "atMs": 581.0999999940395,
+          "line": "← option name DrawValueBlack type spin default 0 min -28999 max 28999"
+        },
+        {
+          "atMs": 581.0999999940395,
+          "line": "← option name DrawValueWhite type spin default 0 min -28999 max 28999"
+        },
+        {
+          "atMs": 581.0999999940395,
+          "line": "← option name MultiPV type spin default 1 min 1 max 35856"
+        },
+        {
+          "atMs": 584.1999999880791,
+          "line": "← usiok"
+        },
+        {
+          "atMs": 664.0999999940395,
+          "line": "→ setoption name USI_Variant value chushogi"
+        },
+        {
+          "atMs": 664.0999999940395,
+          "line": "→ setoption name RuleSet value L1,L2,P0,P3,R1,E1,E3"
+        },
+        {
+          "atMs": 664.0999999940395,
+          "line": "→ setoption name USI_Hash value 16"
+        },
+        {
+          "atMs": 664.0999999940395,
+          "line": "→ setoption name MultiPV value 1"
+        },
+        {
+          "atMs": 664.1999999880791,
+          "line": "→ isready"
+        },
+        {
+          "atMs": 664.1999999880791,
+          "line": "→ gameover"
+        },
+        {
+          "atMs": 664.1999999880791,
+          "line": "→ isready"
+        },
+        {
+          "atMs": 664.1999999880791,
+          "line": "→ setoption name USI_Variant value chushogi"
+        },
+        {
+          "atMs": 664.3000000119209,
+          "line": "→ setoption name RuleSet value L1,L2,P0,P3,R1,E1,E3"
+        },
+        {
+          "atMs": 664.3000000119209,
+          "line": "→ setoption name USI_Hash value 16"
+        },
+        {
+          "atMs": 664.3000000119209,
+          "line": "→ setoption name MultiPV value 1"
+        },
+        {
+          "atMs": 664.3000000119209,
+          "line": "→ isready"
+        },
+        {
+          "atMs": 681.6999999880791,
+          "line": "← info string network_sha256 415020879b9086772acb168397dfa406a1432350c151f87b635b3f271153d1a9"
+        },
+        {
+          "atMs": 681.9000000059605,
+          "line": "← readyok"
+        },
+        {
+          "atMs": 681.9000000059605,
+          "line": "← info string network_sha256 415020879b9086772acb168397dfa406a1432350c151f87b635b3f271153d1a9"
+        },
+        {
+          "atMs": 682,
+          "line": "← readyok"
+        },
+        {
+          "atMs": 716.1999999880791,
+          "line": "← info string network_sha256 415020879b9086772acb168397dfa406a1432350c151f87b635b3f271153d1a9"
+        },
+        {
+          "atMs": 719,
+          "line": "← readyok"
+        },
+        {
+          "atMs": 719,
+          "line": "→ usinewgame"
+        },
+        {
+          "atMs": 719,
+          "line": "→ position startpos"
+        },
+        {
+          "atMs": 719.0999999940395,
+          "line": "→ state"
+        },
+        {
+          "atMs": 735.8000000119209,
+          "line": "← state rules L1,L2,P0,P3,R1,E1,E3 board lfcsgekgscfl/a1b1txot1b1a/mvrhdqndhrvm/pppppppppppp/3i4i3/12/12/3I4I3/PPPPPPPPPPPP/MVRHDNQDHRVM/A1B1TOXT1B1A/LFCSGKEGSCFL b status ongoing"
+        },
+        {
+          "atMs": 735.8000000119209,
+          "line": "→ position startpos"
+        },
+        {
+          "atMs": 735.8000000119209,
+          "line": "→ state"
+        },
+        {
+          "atMs": 739,
+          "line": "← state rules L1,L2,P0,P3,R1,E1,E3 board lfcsgekgscfl/a1b1txot1b1a/mvrhdqndhrvm/pppppppppppp/3i4i3/12/12/3I4I3/PPPPPPPPPPPP/MVRHDNQDHRVM/A1B1TOXT1B1A/LFCSGKEGSCFL b status ongoing"
+        },
+        {
+          "atMs": 739,
+          "line": "→ moves"
+        },
+        {
+          "atMs": 741.9000000059605,
+          "line": "← moves 12i12h 11i11h 10i10h 8i8h 7i7h 6i6h 5i5h 3i3h 2i2h 1i1h 9h9g 4h4g 11j11k 2j2k 9j9k 4j4k 8j9k 5j4k 11l11k 2l2k 8k9k 5k4k 10l11k 10l9k 3l4k 3l2k 9l9k 4l4k 8l9k 5l4k 7k9k 7j9k 7j8h 7j7h 7j6h 7j5h"
+        },
+        {
+          "atMs": 741.9000000059605,
+          "line": "→ go movetime 500"
+        },
+        {
+          "atMs": 746.0999999940395,
+          "line": "← info depth 1 score cp 15 nodes 36 nps 6923 time 5 pv 7j6h"
+        },
+        {
+          "atMs": 747.9000000059605,
+          "line": "← info depth 2 score cp 33 nodes 110 nps 14666 time 7 pv 7j6h 6c7e"
+        },
+        {
+          "atMs": 749.6999999880791,
+          "line": "← info depth 3 score cp 17 nodes 404 nps 43913 time 9 pv 3i3h 6c7e"
+        },
+        {
+          "atMs": 751.4000000059605,
+          "line": "← info depth 4 score cp 16 nodes 803 nps 73669 time 10 pv 7j7h 6c6e"
+        },
+        {
+          "atMs": 753,
+          "line": "← info depth 5 score cp 15 nodes 1167 nps 92619 time 12 pv 7j7h 6c7e 5i5h 8d8e"
+        },
+        {
+          "atMs": 755.1999999880791,
+          "line": "← info depth 6 score cp 2 nodes 1702 nps 115000 time 14 pv 7j7h 6c7e 8i8h 5d5e 5i5h"
+        },
+        {
+          "atMs": 758.3000000119209,
+          "line": "← info depth 7 score cp 4 nodes 2301 nps 128547 time 17 pv 7j7h 6c7e 8i8h 5d5e 7h6g 8d8e"
+        },
+        {
+          "atMs": 762.9000000059605,
+          "line": "← info depth 8 score cp 0 nodes 3505 nps 157174 time 22 pv 5i5h 5d5e 7j6h 6c7e 6h7g 8d8e 8i8h"
+        },
+        {
+          "atMs": 768.8000000119209,
+          "line": "← info depth 9 score cp 14 nodes 5171 nps 184021 time 28 pv 5i5h 5d5e 7j6h 6c7e 6h7g 8d8e 8i8h 3d3e"
+        },
+        {
+          "atMs": 779,
+          "line": "← info depth 10 score cp 36 nodes 8141 nps 222431 time 36 pv 7j6h 5d5e 6h6g 8d8e 5i5h"
+        },
+        {
+          "atMs": 789.6999999880791,
+          "line": "← info depth 11 score cp 20 nodes 12592 nps 256979 time 49 pv 7j6h 5d5e 8i8h 8d8e 5i5h 7c8d 6h6g"
+        },
+        {
+          "atMs": 803.6999999880791,
+          "line": "← info depth 12 score cp 30 nodes 17707 nps 280618 time 63 pv 7j6h 5d5e 5i5h 8d8e 6h6g 7c8d 10i10h 6b7c 8i8h"
+        },
+        {
+          "atMs": 828.6999999880791,
+          "line": "← info depth 13 score cp 29 nodes 27165 nps 307993 time 88 pv 7j6h 5d5e 5i5h 6c7e 6h7g 3d3e 8i8h 4c2e 6k8i"
+        },
+        {
+          "atMs": 871.8000000119209,
+          "line": "← info depth 14 score cp 23 nodes 44035 nps 335632 time 131 pv 7j6h 5d5e 6h7g 8d8e 8i8h 7b5d 5i5h 6c8d 10i10h"
+        },
+        {
+          "atMs": 949.5,
+          "line": "← info depth 15 score cp 45 nodes 74586 nps 356870 time 209 pv 7j5h 5d5e 8i8h 3d3e 5h6g 7b5d 6k8i 8d8e 10i10h 4c2e"
+        },
+        {
+          "atMs": 1104.300000011921,
+          "line": "← info depth 16 score cp 15 nodes 132181 nps 363434 time 363 pv 7j5h 5d5e 5h7g 10d10e 5i5h 8d8e 8i8h 7b5d 10i10h 9c10d 6k8i"
+        },
+        {
+          "atMs": 1243.300000011921,
+          "line": "← info string partial"
+        },
+        {
+          "atMs": 1244,
+          "line": "← info depth 17 score cp 4 lowerbound nodes 184320 nps 366587 time 502 pv 7j5h 5d5e 5h7g 8d8e 5i5h 10d10e 8i8h 7c8d 3i3h 8d7e 7g6g 3d3e"
+        },
+        {
+          "atMs": 1244.0999999940395,
+          "line": "← info string stop hard"
+        },
+        {
+          "atMs": 1250,
+          "line": "← bestmove 7j5h ponder 5d5e"
+        },
+        {
+          "atMs": 1250,
+          "line": "→ position startpos moves 7j5h"
+        },
+        {
+          "atMs": 1250,
+          "line": "→ state"
+        },
+        {
+          "atMs": 1256.699999988079,
+          "line": "← state rules L1,L2,P0,P3,R1,E1,E3 board lfcsgekgscfl/a1b1txot1b1a/mvrhdqndhrvm/pppppppppppp/3i4i3/12/12/3I3NI3/PPPPPPPPPPPP/MVRHD1QDHRVM/A1B1TOXT1B1A/LFCSGKEGSCFL w status ongoing"
+        },
+        {
+          "atMs": 1256.699999988079,
+          "line": "→ moves"
+        },
+        {
+          "atMs": 1260.5,
+          "line": "← moves 12d12e 11d11e 10d10e 8d8e 7d7e 6d6e 5d5e 3d3e 2d2e 1d1e 9e9f 4e4f 11c11b 2c2b 9c9b 4c4b 8c9b 5c4b 11a11b 2a2b 8b9b 5b4b 10a11b 10a9b 3a4b 3a2b 9a9b 4a4b 8a9b 5a4b 6b4b 6c8e 6c7e 6c6e 6c5e 6c4b"
+        }
+      ]
+    },
+    {
+      "pass": true,
+      "scenario": "search-cancel",
+      "reason": "利用者による中止",
+      "aiMove": "7j5h",
+      "readyReplies": 2,
+      "lateBestmoves": [],
+      "errors": {
+        "status": [],
+        "controller": [],
+        "usi": [],
+        "page": []
+      },
+      "failure": null,
+      "trace": [
+        {
+          "atMs": 440.09999999403954,
+          "line": "→ usi"
+        },
+        {
+          "atMs": 440.80000001192093,
+          "line": "← id name minase 3.1.1"
+        },
+        {
+          "atMs": 440.90000000596046,
+          "line": "← id author stepney141"
+        },
+        {
+          "atMs": 441,
+          "line": "← option name RuleSet type string default <empty>"
+        },
+        {
+          "atMs": 441,
+          "line": "← option name USI_Variant type string default chushogi"
+        },
+        {
+          "atMs": 441,
+          "line": "← option name USI_Hash type spin default 16 min 1 max 32"
+        },
+        {
+          "atMs": 441.09999999403954,
+          "line": "← option name ResignValue type spin default 20000 min 1 max 99999"
+        },
+        {
+          "atMs": 441.09999999403954,
+          "line": "← option name ByoyomiMargin type spin default 100 min 0 max 60000"
+        },
+        {
+          "atMs": 441.09999999403954,
+          "line": "← option name DrawValueBlack type spin default 0 min -28999 max 28999"
+        },
+        {
+          "atMs": 441.09999999403954,
+          "line": "← option name DrawValueWhite type spin default 0 min -28999 max 28999"
+        },
+        {
+          "atMs": 441.19999998807907,
+          "line": "← option name MultiPV type spin default 1 min 1 max 35856"
+        },
+        {
+          "atMs": 443.90000000596046,
+          "line": "← usiok"
+        },
+        {
+          "atMs": 531.3000000119209,
+          "line": "→ setoption name USI_Variant value chushogi"
+        },
+        {
+          "atMs": 531.3000000119209,
+          "line": "→ setoption name RuleSet value L1,L2,P0,P3,R1,E1,E3"
+        },
+        {
+          "atMs": 531.3000000119209,
+          "line": "→ setoption name USI_Hash value 16"
+        },
+        {
+          "atMs": 531.3000000119209,
+          "line": "→ setoption name MultiPV value 1"
+        },
+        {
+          "atMs": 531.3000000119209,
+          "line": "→ isready"
+        },
+        {
+          "atMs": 552.1999999880791,
+          "line": "← info string network_sha256 415020879b9086772acb168397dfa406a1432350c151f87b635b3f271153d1a9"
+        },
+        {
+          "atMs": 555,
+          "line": "← readyok"
+        },
+        {
+          "atMs": 555.0999999940395,
+          "line": "→ usinewgame"
+        },
+        {
+          "atMs": 555.0999999940395,
+          "line": "→ position startpos"
+        },
+        {
+          "atMs": 555.0999999940395,
+          "line": "→ state"
+        },
+        {
+          "atMs": 572.8000000119209,
+          "line": "← state rules L1,L2,P0,P3,R1,E1,E3 board lfcsgekgscfl/a1b1txot1b1a/mvrhdqndhrvm/pppppppppppp/3i4i3/12/12/3I4I3/PPPPPPPPPPPP/MVRHDNQDHRVM/A1B1TOXT1B1A/LFCSGKEGSCFL b status ongoing"
+        },
+        {
+          "atMs": 572.8000000119209,
+          "line": "→ position startpos"
+        },
+        {
+          "atMs": 572.8000000119209,
+          "line": "→ state"
+        },
+        {
+          "atMs": 576.6999999880791,
+          "line": "← state rules L1,L2,P0,P3,R1,E1,E3 board lfcsgekgscfl/a1b1txot1b1a/mvrhdqndhrvm/pppppppppppp/3i4i3/12/12/3I4I3/PPPPPPPPPPPP/MVRHDNQDHRVM/A1B1TOXT1B1A/LFCSGKEGSCFL b status ongoing"
+        },
+        {
+          "atMs": 576.6999999880791,
+          "line": "→ moves"
+        },
+        {
+          "atMs": 580.1999999880791,
+          "line": "← moves 12i12h 11i11h 10i10h 8i8h 7i7h 6i6h 5i5h 3i3h 2i2h 1i1h 9h9g 4h4g 11j11k 2j2k 9j9k 4j4k 8j9k 5j4k 11l11k 2l2k 8k9k 5k4k 10l11k 10l9k 3l4k 3l2k 9l9k 4l4k 8l9k 5l4k 7k9k 7j9k 7j8h 7j7h 7j6h 7j5h"
+        },
+        {
+          "atMs": 580.3000000119209,
+          "line": "→ go movetime 500"
+        },
+        {
+          "atMs": 583.9000000059605,
+          "line": "← info depth 1 score cp 15 nodes 36 nps 6923 time 5 pv 7j6h"
+        },
+        {
+          "atMs": 586.4000000059605,
+          "line": "← info depth 2 score cp 33 nodes 110 nps 13580 time 8 pv 7j6h 6c7e"
+        },
+        {
+          "atMs": 588.4000000059605,
+          "line": "← info depth 3 score cp 17 nodes 404 nps 40000 time 10 pv 3i3h 6c7e"
+        },
+        {
+          "atMs": 591.5999999940395,
+          "line": "← info depth 4 score cp 16 nodes 803 nps 64758 time 12 pv 7j7h 6c6e"
+        },
+        {
+          "atMs": 599.9000000059605,
+          "line": "→ gameover"
+        },
+        {
+          "atMs": 599.9000000059605,
+          "line": "→ isready"
+        },
+        {
+          "atMs": 600,
+          "line": "→ setoption name USI_Variant value chushogi"
+        },
+        {
+          "atMs": 600,
+          "line": "→ setoption name RuleSet value L1,L2,P0,P3,R1,E1,E3"
+        },
+        {
+          "atMs": 600,
+          "line": "→ setoption name USI_Hash value 16"
+        },
+        {
+          "atMs": 600,
+          "line": "→ setoption name MultiPV value 1"
+        },
+        {
+          "atMs": 600,
+          "line": "→ isready"
+        },
+        {
+          "atMs": 600.6999999880791,
+          "line": "← info depth 5 score cp 15 nodes 1167 nps 79387 time 14 pv 7j7h 6c7e 5i5h 8d8e"
+        },
+        {
+          "atMs": 600.9000000059605,
+          "line": "← info depth 6 score cp 2 nodes 1702 nps 96158 time 17 pv 7j7h 6c7e 8i8h 5d5e 5i5h"
+        },
+        {
+          "atMs": 602,
+          "line": "← info depth 7 score cp 4 nodes 2301 nps 111699 time 20 pv 7j7h 6c7e 8i8h 5d5e 7h6g 8d8e"
+        },
+        {
+          "atMs": 604,
+          "line": "← info depth 8 score cp 0 nodes 3505 nps 135852 time 25 pv 5i5h 5d5e 7j6h 6c7e 6h7g 8d8e 8i8h"
+        },
+        {
+          "atMs": 607.5999999940395,
+          "line": "← info string network_sha256 415020879b9086772acb168397dfa406a1432350c151f87b635b3f271153d1a9"
+        },
+        {
+          "atMs": 607.8000000119209,
+          "line": "← readyok"
+        },
+        {
+          "atMs": 644.9000000059605,
+          "line": "← info string network_sha256 415020879b9086772acb168397dfa406a1432350c151f87b635b3f271153d1a9"
+        },
+        {
+          "atMs": 647.4000000059605,
+          "line": "← readyok"
+        },
+        {
+          "atMs": 647.4000000059605,
+          "line": "→ usinewgame"
+        },
+        {
+          "atMs": 647.5,
+          "line": "→ position startpos"
+        },
+        {
+          "atMs": 647.5,
+          "line": "→ state"
+        },
+        {
+          "atMs": 663.3000000119209,
+          "line": "← state rules L1,L2,P0,P3,R1,E1,E3 board lfcsgekgscfl/a1b1txot1b1a/mvrhdqndhrvm/pppppppppppp/3i4i3/12/12/3I4I3/PPPPPPPPPPPP/MVRHDNQDHRVM/A1B1TOXT1B1A/LFCSGKEGSCFL b status ongoing"
+        },
+        {
+          "atMs": 663.3000000119209,
+          "line": "→ position startpos"
+        },
+        {
+          "atMs": 663.3000000119209,
+          "line": "→ state"
+        },
+        {
+          "atMs": 665.4000000059605,
+          "line": "← state rules L1,L2,P0,P3,R1,E1,E3 board lfcsgekgscfl/a1b1txot1b1a/mvrhdqndhrvm/pppppppppppp/3i4i3/12/12/3I4I3/PPPPPPPPPPPP/MVRHDNQDHRVM/A1B1TOXT1B1A/LFCSGKEGSCFL b status ongoing"
+        },
+        {
+          "atMs": 665.5,
+          "line": "→ moves"
+        },
+        {
+          "atMs": 667.9000000059605,
+          "line": "← moves 12i12h 11i11h 10i10h 8i8h 7i7h 6i6h 5i5h 3i3h 2i2h 1i1h 9h9g 4h4g 11j11k 2j2k 9j9k 4j4k 8j9k 5j4k 11l11k 2l2k 8k9k 5k4k 10l11k 10l9k 3l4k 3l2k 9l9k 4l4k 8l9k 5l4k 7k9k 7j9k 7j8h 7j7h 7j6h 7j5h"
+        },
+        {
+          "atMs": 667.9000000059605,
+          "line": "→ go movetime 500"
+        },
+        {
+          "atMs": 668.8000000119209,
+          "line": "← info depth 1 score cp 15 nodes 36 nps 72000 time 0 pv 7j6h"
+        },
+        {
+          "atMs": 669.0999999940395,
+          "line": "← info depth 2 score cp 33 nodes 110 nps 137500 time 0 pv 7j6h 6c7e"
+        },
+        {
+          "atMs": 669.4000000059605,
+          "line": "← info depth 3 score cp 17 nodes 404 nps 224444 time 1 pv 3i3h 6c7e"
+        },
+        {
+          "atMs": 670.0999999940395,
+          "line": "← info depth 4 score cp 16 nodes 803 nps 259032 time 3 pv 7j7h 6c6e"
+        },
+        {
+          "atMs": 670.9000000059605,
+          "line": "← info depth 5 score cp 15 nodes 1167 nps 265227 time 4 pv 7j7h 6c7e 5i5h 8d8e"
+        },
+        {
+          "atMs": 672.8000000119209,
+          "line": "← info depth 6 score cp 2 nodes 1702 nps 279016 time 6 pv 7j7h 6c7e 8i8h 5d5e 5i5h"
+        },
+        {
+          "atMs": 675.1999999880791,
+          "line": "← info depth 7 score cp 4 nodes 2301 nps 280609 time 8 pv 7j7h 6c7e 8i8h 5d5e 7h6g 8d8e"
+        },
+        {
+          "atMs": 679.5,
+          "line": "← info depth 8 score cp 0 nodes 3505 nps 275984 time 12 pv 5i5h 5d5e 7j6h 6c7e 6h7g 8d8e 8i8h"
+        },
+        {
+          "atMs": 686.4000000059605,
+          "line": "← info depth 9 score cp 14 nodes 5171 nps 263826 time 19 pv 5i5h 5d5e 7j6h 6c7e 6h7g 8d8e 8i8h 3d3e"
+        },
+        {
+          "atMs": 696.5999999940395,
+          "line": "← info depth 10 score cp 36 nodes 8141 nps 274107 time 29 pv 7j6h 5d5e 6h6g 8d8e 5i5h"
+        },
+        {
+          "atMs": 713.4000000059605,
+          "line": "← info depth 11 score cp 20 nodes 12592 nps 270795 time 46 pv 7j6h 5d5e 8i8h 8d8e 5i5h 7c8d 6h6g"
+        },
+        {
+          "atMs": 733,
+          "line": "← info depth 12 score cp 30 nodes 17707 nps 267881 time 66 pv 7j6h 5d5e 5i5h 8d8e 6h6g 7c8d 10i10h 6b7c 8i8h"
+        },
+        {
+          "atMs": 768,
+          "line": "← info depth 13 score cp 29 nodes 27165 nps 268960 time 101 pv 7j6h 5d5e 5i5h 6c7e 6h7g 3d3e 8i8h 4c2e 6k8i"
+        },
+        {
+          "atMs": 827.5,
+          "line": "← info depth 14 score cp 23 nodes 44035 nps 274190 time 160 pv 7j6h 5d5e 6h7g 8d8e 8i8h 7b5d 5i5h 6c8d 10i10h"
+        },
+        {
+          "atMs": 935.6999999880791,
+          "line": "← info depth 15 score cp 45 nodes 74586 nps 277477 time 268 pv 7j5h 5d5e 8i8h 3d3e 5h6g 7b5d 6k8i 8d8e 10i10h 4c2e"
+        },
+        {
+          "atMs": 1110.5,
+          "line": "← info depth 16 score cp 15 nodes 132181 nps 298040 time 443 pv 7j5h 5d5e 5h7g 10d10e 5i5h 8d8e 8i8h 7b5d 10i10h 9c10d 6k8i"
+        },
+        {
+          "atMs": 1175,
+          "line": "← info string stop hard"
+        },
+        {
+          "atMs": 1181.5999999940395,
+          "line": "← bestmove 7j5h ponder 5d5e"
+        },
+        {
+          "atMs": 1181.699999988079,
+          "line": "→ position startpos moves 7j5h"
+        },
+        {
+          "atMs": 1181.699999988079,
+          "line": "→ state"
+        },
+        {
+          "atMs": 1188.5,
+          "line": "← state rules L1,L2,P0,P3,R1,E1,E3 board lfcsgekgscfl/a1b1txot1b1a/mvrhdqndhrvm/pppppppppppp/3i4i3/12/12/3I3NI3/PPPPPPPPPPPP/MVRHD1QDHRVM/A1B1TOXT1B1A/LFCSGKEGSCFL w status ongoing"
+        },
+        {
+          "atMs": 1188.5,
+          "line": "→ moves"
+        },
+        {
+          "atMs": 1193.800000011921,
+          "line": "← moves 12d12e 11d11e 10d10e 8d8e 7d7e 6d6e 5d5e 3d3e 2d2e 1d1e 9e9f 4e4f 11c11b 2c2b 9c9b 4c4b 8c9b 5c4b 11a11b 2a2b 8b9b 5b4b 10a11b 10a9b 3a4b 3a2b 9a9b 4a4b 8a9b 5a4b 6b4b 6c8e 6c7e 6c6e 6c5e 6c4b"
+        }
+      ]
+    },
+    {
+      "pass": true,
+      "scenario": "ponder-cancel",
+      "reason": "利用者による中止",
+      "aiMove": "7j5h",
+      "readyReplies": 2,
+      "lateBestmoves": [
+        "← bestmove 8i8h ponder 4c7f"
+      ],
+      "errors": {
+        "status": [],
+        "controller": [],
+        "usi": [],
+        "page": []
+      },
+      "failure": null,
+      "trace": [
+        {
+          "atMs": 455,
+          "line": "→ usi"
+        },
+        {
+          "atMs": 455.89999997615814,
+          "line": "← id name minase 3.1.1"
+        },
+        {
+          "atMs": 455.89999997615814,
+          "line": "← id author stepney141"
+        },
+        {
+          "atMs": 456,
+          "line": "← option name RuleSet type string default <empty>"
+        },
+        {
+          "atMs": 456,
+          "line": "← option name USI_Variant type string default chushogi"
+        },
+        {
+          "atMs": 456.09999999403954,
+          "line": "← option name USI_Hash type spin default 16 min 1 max 32"
+        },
+        {
+          "atMs": 456.09999999403954,
+          "line": "← option name ResignValue type spin default 20000 min 1 max 99999"
+        },
+        {
+          "atMs": 456.19999998807907,
+          "line": "← option name ByoyomiMargin type spin default 100 min 0 max 60000"
+        },
+        {
+          "atMs": 456.19999998807907,
+          "line": "← option name DrawValueBlack type spin default 0 min -28999 max 28999"
+        },
+        {
+          "atMs": 456.2999999821186,
+          "line": "← option name DrawValueWhite type spin default 0 min -28999 max 28999"
+        },
+        {
+          "atMs": 456.2999999821186,
+          "line": "← option name MultiPV type spin default 1 min 1 max 35856"
+        },
+        {
+          "atMs": 461.09999999403954,
+          "line": "← usiok"
+        },
+        {
+          "atMs": 558.0999999940395,
+          "line": "→ setoption name USI_Variant value chushogi"
+        },
+        {
+          "atMs": 558.0999999940395,
+          "line": "→ setoption name RuleSet value L1,L2,P0,P3,R1,E1,E3"
+        },
+        {
+          "atMs": 558.0999999940395,
+          "line": "→ setoption name USI_Hash value 16"
+        },
+        {
+          "atMs": 558.0999999940395,
+          "line": "→ setoption name MultiPV value 1"
+        },
+        {
+          "atMs": 558.0999999940395,
+          "line": "→ isready"
+        },
+        {
+          "atMs": 579.8999999761581,
+          "line": "← info string network_sha256 415020879b9086772acb168397dfa406a1432350c151f87b635b3f271153d1a9"
+        },
+        {
+          "atMs": 582.5999999940395,
+          "line": "← readyok"
+        },
+        {
+          "atMs": 582.5999999940395,
+          "line": "→ usinewgame"
+        },
+        {
+          "atMs": 582.5999999940395,
+          "line": "→ position startpos"
+        },
+        {
+          "atMs": 582.5999999940395,
+          "line": "→ state"
+        },
+        {
+          "atMs": 600.0999999940395,
+          "line": "← state rules L1,L2,P0,P3,R1,E1,E3 board lfcsgekgscfl/a1b1txot1b1a/mvrhdqndhrvm/pppppppppppp/3i4i3/12/12/3I4I3/PPPPPPPPPPPP/MVRHDNQDHRVM/A1B1TOXT1B1A/LFCSGKEGSCFL b status ongoing"
+        },
+        {
+          "atMs": 600.0999999940395,
+          "line": "→ position startpos"
+        },
+        {
+          "atMs": 600.0999999940395,
+          "line": "→ state"
+        },
+        {
+          "atMs": 603.8999999761581,
+          "line": "← state rules L1,L2,P0,P3,R1,E1,E3 board lfcsgekgscfl/a1b1txot1b1a/mvrhdqndhrvm/pppppppppppp/3i4i3/12/12/3I4I3/PPPPPPPPPPPP/MVRHDNQDHRVM/A1B1TOXT1B1A/LFCSGKEGSCFL b status ongoing"
+        },
+        {
+          "atMs": 604,
+          "line": "→ moves"
+        },
+        {
+          "atMs": 607.5,
+          "line": "← moves 12i12h 11i11h 10i10h 8i8h 7i7h 6i6h 5i5h 3i3h 2i2h 1i1h 9h9g 4h4g 11j11k 2j2k 9j9k 4j4k 8j9k 5j4k 11l11k 2l2k 8k9k 5k4k 10l11k 10l9k 3l4k 3l2k 9l9k 4l4k 8l9k 5l4k 7k9k 7j9k 7j8h 7j7h 7j6h 7j5h"
+        },
+        {
+          "atMs": 607.5,
+          "line": "→ go movetime 500"
+        },
+        {
+          "atMs": 611.6999999880791,
+          "line": "← info depth 1 score cp 15 nodes 36 nps 6206 time 5 pv 7j6h"
+        },
+        {
+          "atMs": 614.3999999761581,
+          "line": "← info depth 2 score cp 33 nodes 110 nps 12359 time 8 pv 7j6h 6c7e"
+        },
+        {
+          "atMs": 618.3999999761581,
+          "line": "← info depth 3 score cp 17 nodes 404 nps 35752 time 11 pv 3i3h 6c7e"
+        },
+        {
+          "atMs": 620.7999999821186,
+          "line": "← info depth 4 score cp 16 nodes 803 nps 52142 time 15 pv 7j7h 6c6e"
+        },
+        {
+          "atMs": 623.5999999940395,
+          "line": "← info depth 5 score cp 15 nodes 1167 nps 64475 time 18 pv 7j7h 6c7e 5i5h 8d8e"
+        },
+        {
+          "atMs": 627,
+          "line": "← info depth 6 score cp 2 nodes 1702 nps 79162 time 21 pv 7j7h 6c7e 8i8h 5d5e 5i5h"
+        },
+        {
+          "atMs": 631,
+          "line": "← info depth 7 score cp 4 nodes 2301 nps 89882 time 25 pv 7j7h 6c7e 8i8h 5d5e 7h6g 8d8e"
+        },
+        {
+          "atMs": 636.3999999761581,
+          "line": "← info depth 8 score cp 0 nodes 3505 nps 113430 time 30 pv 5i5h 5d5e 7j6h 6c7e 6h7g 8d8e 8i8h"
+        },
+        {
+          "atMs": 644.5999999940395,
+          "line": "← info depth 9 score cp 14 nodes 5171 nps 131913 time 39 pv 5i5h 5d5e 7j6h 6c7e 6h7g 8d8e 8i8h 3d3e"
+        },
+        {
+          "atMs": 655.5999999940395,
+          "line": "← info depth 10 score cp 36 nodes 8141 nps 162495 time 50 pv 7j6h 5d5e 6h6g 8d8e 5i5h"
+        },
+        {
+          "atMs": 673.0999999940395,
+          "line": "← info depth 11 score cp 20 nodes 12592 nps 185997 time 67 pv 7j6h 5d5e 8i8h 8d8e 5i5h 7c8d 6h6g"
+        },
+        {
+          "atMs": 693.0999999940395,
+          "line": "← info depth 12 score cp 30 nodes 17707 nps 202365 time 87 pv 7j6h 5d5e 5i5h 8d8e 6h6g 7c8d 10i10h 6b7c 8i8h"
+        },
+        {
+          "atMs": 728.3999999761581,
+          "line": "← info depth 13 score cp 29 nodes 27165 nps 221755 time 122 pv 7j6h 5d5e 5i5h 6c7e 6h7g 3d3e 8i8h 4c2e 6k8i"
+        },
+        {
+          "atMs": 788.7999999821186,
+          "line": "← info depth 14 score cp 23 nodes 44035 nps 240365 time 183 pv 7j6h 5d5e 6h7g 8d8e 8i8h 7b5d 5i5h 6c8d 10i10h"
+        },
+        {
+          "atMs": 899.8999999761581,
+          "line": "← info depth 15 score cp 45 nodes 74586 nps 253349 time 294 pv 7j5h 5d5e 8i8h 3d3e 5h6g 7b5d 6k8i 8d8e 10i10h 4c2e"
+        },
+        {
+          "atMs": 1078,
+          "line": "← info depth 16 score cp 15 nodes 132181 nps 279807 time 472 pv 7j5h 5d5e 5h7g 10d10e 5i5h 8d8e 8i8h 7b5d 10i10h 9c10d 6k8i"
+        },
+        {
+          "atMs": 1111.5999999940395,
+          "line": "← info string stop hard"
+        },
+        {
+          "atMs": 1117.3999999761581,
+          "line": "← bestmove 7j5h ponder 5d5e"
+        },
+        {
+          "atMs": 1117.3999999761581,
+          "line": "→ position startpos moves 7j5h"
+        },
+        {
+          "atMs": 1117.5,
+          "line": "→ state"
+        },
+        {
+          "atMs": 1121.5,
+          "line": "← state rules L1,L2,P0,P3,R1,E1,E3 board lfcsgekgscfl/a1b1txot1b1a/mvrhdqndhrvm/pppppppppppp/3i4i3/12/12/3I3NI3/PPPPPPPPPPPP/MVRHD1QDHRVM/A1B1TOXT1B1A/LFCSGKEGSCFL w status ongoing"
+        },
+        {
+          "atMs": 1121.5999999940395,
+          "line": "→ moves"
+        },
+        {
+          "atMs": 1125.2999999821186,
+          "line": "← moves 12d12e 11d11e 10d10e 8d8e 7d7e 6d6e 5d5e 3d3e 2d2e 1d1e 9e9f 4e4f 11c11b 2c2b 9c9b 4c4b 8c9b 5c4b 11a11b 2a2b 8b9b 5b4b 10a11b 10a9b 3a4b 3a2b 9a9b 4a4b 8a9b 5a4b 6b4b 6c8e 6c7e 6c6e 6c5e 6c4b"
+        },
+        {
+          "atMs": 1125.3999999761581,
+          "line": "→ position startpos moves 7j5h 5d5e"
+        },
+        {
+          "atMs": 1125.3999999761581,
+          "line": "→ state"
+        },
+        {
+          "atMs": 1125.7999999821186,
+          "line": "← state rules L1,L2,P0,P3,R1,E1,E3 board lfcsgekgscfl/a1b1txot1b1a/mvrhdqndhrvm/ppppppp1pppp/3i3pi3/12/12/3I3NI3/PPPPPPPPPPPP/MVRHD1QDHRVM/A1B1TOXT1B1A/LFCSGKEGSCFL b status ongoing"
+        },
+        {
+          "atMs": 1125.8999999761581,
+          "line": "→ moves"
+        },
+        {
+          "atMs": 1130.5999999940395,
+          "line": "← moves 12i12h 11i11h 10i10h 8i8h 7i7h 6i6h 3i3h 2i2h 1i1h 9h9g 4h4g 11j11k 2j2k 9j9k 4j4k 8j9k 8j7j 5j4k 6j7j 11l11k 2l2k 8k9k 8k7j 5k4k 10l11k 10l9k 3l4k 3l2k 9l9k 4l4k 8l9k 5l4k 7k9k 5h6h 5h6g 5h5g 5h4g 5h7j 5h7h 5h3h 5h7g 5h3g 5h7f 5h6f 5h5f 5h4f 5h3f 5h6h5h"
+        },
+        {
+          "atMs": 1130.5999999940395,
+          "line": "→ go ponder movetime 500"
+        },
+        {
+          "atMs": 1131.2999999821186,
+          "line": "← info depth 1 score cp 54 nodes 48 nps 96000 time 0 pv 8i8h"
+        },
+        {
+          "atMs": 1132.5999999940395,
+          "line": "← info depth 2 score cp 56 nodes 157 nps 261666 time 0 pv 5h7g"
+        },
+        {
+          "atMs": 1132.7999999821186,
+          "line": "← info depth 3 score cp 26 nodes 305 nps 338888 time 0 pv 5h7g 10d10e"
+        },
+        {
+          "atMs": 1133,
+          "line": "← info depth 4 score cp 16 nodes 460 nps 418181 time 1 pv 5h7g 8d8e 10i10h 7c8d"
+        },
+        {
+          "atMs": 1133.0999999940395,
+          "line": "← info depth 5 score cp 10 nodes 1048 nps 476363 time 2 pv 8i8h 4c7f"
+        },
+        {
+          "atMs": 1133.3999999761581,
+          "line": "← info depth 6 score cp 10 nodes 1602 nps 485454 time 3 pv 8i8h 4c7f"
+        },
+        {
+          "atMs": 1133.7999999821186,
+          "line": "← info depth 7 score cp 11 nodes 2335 nps 496808 time 4 pv 5h7g 8d8e 5i5h 10d10e"
+        },
+        {
+          "atMs": 1133.8999999761581,
+          "line": "← info depth 8 score cp 17 nodes 3062 nps 518983 time 5 pv 5h7g 8d8e 5i5h 7b5d 3i3h 10d10e"
+        },
+        {
+          "atMs": 1136.199999988079,
+          "line": "← info depth 9 score cp 15 nodes 4582 nps 514831 time 8 pv 5h7g 10d10e 5i5h 8d8e 8i8h 7b5d 7g6g"
+        },
+        {
+          "atMs": 1139,
+          "line": "← info depth 10 score cp 14 nodes 6446 nps 511587 time 12 pv 5h7g 8d8e 5i5h 10d10e 8i8h 7c8d 7g6g"
+        },
+        {
+          "atMs": 1171.0999999940395,
+          "line": "← info depth 11 score cp 10 nodes 14816 nps 458699 time 32 pv 8i8h 4c7f"
+        },
+        {
+          "atMs": 1174.5999999940395,
+          "line": "→ stop"
+        },
+        {
+          "atMs": 1183.699999988079,
+          "line": "→ gameover"
+        },
+        {
+          "atMs": 1183.7999999821186,
+          "line": "→ isready"
+        },
+        {
+          "atMs": 1183.8999999761581,
+          "line": "→ setoption name USI_Variant value chushogi"
+        },
+        {
+          "atMs": 1183.8999999761581,
+          "line": "→ setoption name RuleSet value L1,L2,P0,P3,R1,E1,E3"
+        },
+        {
+          "atMs": 1183.8999999761581,
+          "line": "→ setoption name USI_Hash value 16"
+        },
+        {
+          "atMs": 1183.8999999761581,
+          "line": "→ setoption name MultiPV value 1"
+        },
+        {
+          "atMs": 1184.0999999940395,
+          "line": "→ isready"
+        },
+        {
+          "atMs": 1188.0999999940395,
+          "line": "← info string stop external"
+        },
+        {
+          "atMs": 1188.2999999821186,
+          "line": "← bestmove 8i8h ponder 4c7f"
+        },
+        {
+          "atMs": 1188.5999999940395,
+          "line": "← info string network_sha256 415020879b9086772acb168397dfa406a1432350c151f87b635b3f271153d1a9"
+        },
+        {
+          "atMs": 1188.7999999821186,
+          "line": "← readyok"
+        },
+        {
+          "atMs": 1224.3999999761581,
+          "line": "← info string network_sha256 415020879b9086772acb168397dfa406a1432350c151f87b635b3f271153d1a9"
+        },
+        {
+          "atMs": 1228.0999999940395,
+          "line": "← readyok"
+        },
+        {
+          "atMs": 1229,
+          "line": "→ usinewgame"
+        },
+        {
+          "atMs": 1229.0999999940395,
+          "line": "→ position startpos"
+        },
+        {
+          "atMs": 1229.0999999940395,
+          "line": "→ state"
+        },
+        {
+          "atMs": 1246.0999999940395,
+          "line": "← state rules L1,L2,P0,P3,R1,E1,E3 board lfcsgekgscfl/a1b1txot1b1a/mvrhdqndhrvm/pppppppppppp/3i4i3/12/12/3I4I3/PPPPPPPPPPPP/MVRHDNQDHRVM/A1B1TOXT1B1A/LFCSGKEGSCFL b status ongoing"
+        },
+        {
+          "atMs": 1246.199999988079,
+          "line": "→ position startpos"
+        },
+        {
+          "atMs": 1246.2999999821186,
+          "line": "→ state"
+        },
+        {
+          "atMs": 1249.0999999940395,
+          "line": "← state rules L1,L2,P0,P3,R1,E1,E3 board lfcsgekgscfl/a1b1txot1b1a/mvrhdqndhrvm/pppppppppppp/3i4i3/12/12/3I4I3/PPPPPPPPPPPP/MVRHDNQDHRVM/A1B1TOXT1B1A/LFCSGKEGSCFL b status ongoing"
+        },
+        {
+          "atMs": 1249.199999988079,
+          "line": "→ moves"
+        },
+        {
+          "atMs": 1254.0999999940395,
+          "line": "← moves 12i12h 11i11h 10i10h 8i8h 7i7h 6i6h 5i5h 3i3h 2i2h 1i1h 9h9g 4h4g 11j11k 2j2k 9j9k 4j4k 8j9k 5j4k 11l11k 2l2k 8k9k 5k4k 10l11k 10l9k 3l4k 3l2k 9l9k 4l4k 8l9k 5l4k 7k9k 7j9k 7j8h 7j7h 7j6h 7j5h"
+        },
+        {
+          "atMs": 1254.0999999940395,
+          "line": "→ go movetime 500"
+        },
+        {
+          "atMs": 1255.5999999940395,
+          "line": "← info depth 1 score cp 15 nodes 36 nps 60000 time 0 pv 7j6h"
+        },
+        {
+          "atMs": 1256.2999999821186,
+          "line": "← info depth 2 score cp 33 nodes 110 nps 122222 time 0 pv 7j6h 6c7e"
+        },
+        {
+          "atMs": 1256.5999999940395,
+          "line": "← info depth 3 score cp 17 nodes 404 nps 224444 time 1 pv 3i3h 6c7e"
+        },
+        {
+          "atMs": 1256.7999999821186,
+          "line": "← info depth 4 score cp 16 nodes 803 nps 259032 time 3 pv 7j7h 6c6e"
+        },
+        {
+          "atMs": 1257.0999999940395,
+          "line": "← info depth 5 score cp 15 nodes 1167 nps 265227 time 4 pv 7j7h 6c7e 5i5h 8d8e"
+        },
+        {
+          "atMs": 1258.699999988079,
+          "line": "← info depth 6 score cp 2 nodes 1702 nps 274516 time 6 pv 7j7h 6c7e 8i8h 5d5e 5i5h"
+        },
+        {
+          "atMs": 1260.3999999761581,
+          "line": "← info depth 7 score cp 4 nodes 2301 nps 280609 time 8 pv 7j7h 6c7e 8i8h 5d5e 7h6g 8d8e"
+        },
+        {
+          "atMs": 1265.0999999940395,
+          "line": "← info depth 8 score cp 0 nodes 3505 nps 278174 time 12 pv 5i5h 5d5e 7j6h 6c7e 6h7g 8d8e 8i8h"
+        },
+        {
+          "atMs": 1272.0999999940395,
+          "line": "← info depth 9 score cp 14 nodes 5171 nps 265179 time 19 pv 5i5h 5d5e 7j6h 6c7e 6h7g 8d8e 8i8h 3d3e"
+        },
+        {
+          "atMs": 1282.3999999761581,
+          "line": "← info depth 10 score cp 36 nodes 8141 nps 273187 time 29 pv 7j6h 5d5e 6h6g 8d8e 5i5h"
+        },
+        {
+          "atMs": 1299,
+          "line": "← info depth 11 score cp 20 nodes 12592 nps 270795 time 46 pv 7j6h 5d5e 8i8h 8d8e 5i5h 7c8d 6h6g"
+        },
+        {
+          "atMs": 1318.2999999821186,
+          "line": "← info depth 12 score cp 30 nodes 17707 nps 269103 time 65 pv 7j6h 5d5e 5i5h 8d8e 6h6g 7c8d 10i10h 6b7c 8i8h"
+        },
+        {
+          "atMs": 1352.8999999761581,
+          "line": "← info depth 13 score cp 29 nodes 27165 nps 270567 time 100 pv 7j6h 5d5e 5i5h 6c7e 6h7g 3d3e 8i8h 4c2e 6k8i"
+        },
+        {
+          "atMs": 1401.3999999761581,
+          "line": "← info depth 14 score cp 23 nodes 44035 nps 295735 time 148 pv 7j6h 5d5e 6h7g 8d8e 8i8h 7b5d 5i5h 6c8d 10i10h"
+        },
+        {
+          "atMs": 1479.199999988079,
+          "line": "← info depth 15 score cp 45 nodes 74586 nps 329443 time 226 pv 7j5h 5d5e 8i8h 3d3e 5h6g 7b5d 6k8i 8d8e 10i10h 4c2e"
+        },
+        {
+          "atMs": 1633.699999988079,
+          "line": "← info depth 16 score cp 15 nodes 132181 nps 346840 time 381 pv 7j5h 5d5e 5h7g 10d10e 5i5h 8d8e 8i8h 7b5d 10i10h 9c10d 6k8i"
+        },
+        {
+          "atMs": 1762.5,
+          "line": "← info string partial"
+        },
+        {
+          "atMs": 1763,
+          "line": "← info depth 17 score cp 4 lowerbound nodes 180224 nps 353311 time 510 pv 7j5h 5d5e 5h7g 8d8e 5i5h 10d10e 8i8h 7c8d 3i3h 8d7e 7g6g 3d3e"
+        },
+        {
+          "atMs": 1763.199999988079,
+          "line": "← info string stop hard"
+        },
+        {
+          "atMs": 1766.5999999940395,
+          "line": "← bestmove 7j5h ponder 5d5e"
+        },
+        {
+          "atMs": 1766.699999988079,
+          "line": "→ position startpos moves 7j5h"
+        },
+        {
+          "atMs": 1766.699999988079,
+          "line": "→ state"
+        },
+        {
+          "atMs": 1771.199999988079,
+          "line": "← state rules L1,L2,P0,P3,R1,E1,E3 board lfcsgekgscfl/a1b1txot1b1a/mvrhdqndhrvm/pppppppppppp/3i4i3/12/12/3I3NI3/PPPPPPPPPPPP/MVRHD1QDHRVM/A1B1TOXT1B1A/LFCSGKEGSCFL w status ongoing"
+        },
+        {
+          "atMs": 1771.2999999821186,
+          "line": "→ moves"
+        },
+        {
+          "atMs": 1776.5,
+          "line": "← moves 12d12e 11d11e 10d10e 8d8e 7d7e 6d6e 5d5e 3d3e 2d2e 1d1e 9e9f 4e4f 11c11b 2c2b 9c9b 4c4b 8c9b 5c4b 11a11b 2a2b 8b9b 5b4b 10a11b 10a9b 3a4b 3a2b 9a9b 4a4b 8a9b 5a4b 6b4b 6c8e 6c7e 6c6e 6c5e 6c4b"
+        },
+        {
+          "atMs": 1776.5999999940395,
+          "line": "→ position startpos moves 7j5h 5d5e"
+        },
+        {
+          "atMs": 1776.699999988079,
+          "line": "→ state"
+        },
+        {
+          "atMs": 1777.3999999761581,
+          "line": "← state rules L1,L2,P0,P3,R1,E1,E3 board lfcsgekgscfl/a1b1txot1b1a/mvrhdqndhrvm/ppppppp1pppp/3i3pi3/12/12/3I3NI3/PPPPPPPPPPPP/MVRHD1QDHRVM/A1B1TOXT1B1A/LFCSGKEGSCFL b status ongoing"
+        },
+        {
+          "atMs": 1777.3999999761581,
+          "line": "→ moves"
+        },
+        {
+          "atMs": 1783.0999999940395,
+          "line": "← moves 12i12h 11i11h 10i10h 8i8h 7i7h 6i6h 3i3h 2i2h 1i1h 9h9g 4h4g 11j11k 2j2k 9j9k 4j4k 8j9k 8j7j 5j4k 6j7j 11l11k 2l2k 8k9k 8k7j 5k4k 10l11k 10l9k 3l4k 3l2k 9l9k 4l4k 8l9k 5l4k 7k9k 5h6h 5h6g 5h5g 5h4g 5h7j 5h7h 5h3h 5h7g 5h3g 5h7f 5h6f 5h5f 5h4f 5h3f 5h6h5h"
+        },
+        {
+          "atMs": 1783.3999999761581,
+          "line": "→ go ponder movetime 500"
+        },
+        {
+          "atMs": 1784.0999999940395,
+          "line": "← info depth 1 score cp 28 nodes 48 nps 160000 time 0 pv 8i8h"
+        },
+        {
+          "atMs": 1785.5,
+          "line": "← info depth 2 score cp 13 nodes 118 nps 236000 time 0 pv 8i8h 8d8e"
+        },
+        {
+          "atMs": 1785.699999988079,
+          "line": "← info depth 3 score cp 13 nodes 246 nps 351428 time 0 pv 8i8h 8d8e"
+        },
+        {
+          "atMs": 1786.0999999940395,
+          "line": "← info depth 4 score cp 7 nodes 423 nps 470000 time 0 pv 8i8h 4c7f 5h3g"
+        },
+        {
+          "atMs": 1786.3999999761581,
+          "line": "← info depth 5 score cp 14 nodes 674 nps 481428 time 1 pv 8i8h 3d3e 5h7g 10d10e"
+        },
+        {
+          "atMs": 1786.5999999940395,
+          "line": "← info depth 6 score cp 13 nodes 1294 nps 497692 time 2 pv 8i8h 8d8e 6k8i 8c8d"
+        },
+        {
+          "atMs": 1787,
+          "line": "← info depth 7 score cp 5 nodes 1925 nps 506578 time 3 pv 8i8h 8d8e 6k8i 9c6f 8i6g"
+        },
+        {
+          "atMs": 1789.8999999761581,
+          "line": "← info depth 8 score cp 4 nodes 2779 nps 514629 time 5 pv 8i8h 8d8e 6k8i 8c8d 5h3f 6c5d"
+        },
+        {
+          "atMs": 1790.2999999821186,
+          "line": "← info depth 9 score cp 4 nodes 3981 nps 510384 time 7 pv 8i8h 8d8e 6k8i 10d10e 5h6g 8c8d 8i10g"
+        },
+        {
+          "atMs": 1792.3999999761581,
+          "line": "← info depth 10 score cp 5 nodes 6690 nps 481294 time 13 pv 8i8h 8d8e 5h6g 8c8d 5i5h 8d7e 3i3h 7e6e"
+        }
+      ]
+    },
+    {
+      "pass": true,
+      "scenario": "human-timeout",
+      "reason": "先手の時間切れ",
+      "aiMove": "6c6e",
+      "readyReplies": 2,
+      "lateBestmoves": [],
+      "errors": {
+        "status": [],
+        "controller": [],
+        "usi": [],
+        "page": []
+      },
+      "failure": null,
+      "trace": [
+        {
+          "atMs": 341.5,
+          "line": "→ setoption name USI_Variant value chushogi"
+        },
+        {
+          "atMs": 341.5,
+          "line": "→ setoption name RuleSet value L1,L2,P0,P3,R1,E1,E3"
+        },
+        {
+          "atMs": 341.5,
+          "line": "→ setoption name USI_Hash value 16"
+        },
+        {
+          "atMs": 341.59999999403954,
+          "line": "→ setoption name MultiPV value 1"
+        },
+        {
+          "atMs": 341.59999999403954,
+          "line": "→ isready"
+        },
+        {
+          "atMs": 363.7999999821186,
+          "line": "← info string network_sha256 415020879b9086772acb168397dfa406a1432350c151f87b635b3f271153d1a9"
+        },
+        {
+          "atMs": 370.69999998807907,
+          "line": "← readyok"
+        },
+        {
+          "atMs": 370.69999998807907,
+          "line": "→ usinewgame"
+        },
+        {
+          "atMs": 370.7999999821186,
+          "line": "→ position startpos"
+        },
+        {
+          "atMs": 370.7999999821186,
+          "line": "→ state"
+        },
+        {
+          "atMs": 387.69999998807907,
+          "line": "← state rules L1,L2,P0,P3,R1,E1,E3 board lfcsgekgscfl/a1b1txot1b1a/mvrhdqndhrvm/pppppppppppp/3i4i3/12/12/3I4I3/PPPPPPPPPPPP/MVRHDNQDHRVM/A1B1TOXT1B1A/LFCSGKEGSCFL b status ongoing"
+        },
+        {
+          "atMs": 387.69999998807907,
+          "line": "→ position startpos"
+        },
+        {
+          "atMs": 387.69999998807907,
+          "line": "→ state"
+        },
+        {
+          "atMs": 390.2999999821186,
+          "line": "← state rules L1,L2,P0,P3,R1,E1,E3 board lfcsgekgscfl/a1b1txot1b1a/mvrhdqndhrvm/pppppppppppp/3i4i3/12/12/3I4I3/PPPPPPPPPPPP/MVRHDNQDHRVM/A1B1TOXT1B1A/LFCSGKEGSCFL b status ongoing"
+        },
+        {
+          "atMs": 390.39999997615814,
+          "line": "→ moves"
+        },
+        {
+          "atMs": 393.7999999821186,
+          "line": "← moves 12i12h 11i11h 10i10h 8i8h 7i7h 6i6h 5i5h 3i3h 2i2h 1i1h 9h9g 4h4g 11j11k 2j2k 9j9k 4j4k 8j9k 5j4k 11l11k 2l2k 8k9k 5k4k 10l11k 10l9k 3l4k 3l2k 9l9k 4l4k 8l9k 5l4k 7k9k 7j9k 7j8h 7j7h 7j6h 7j5h"
+        },
+        {
+          "atMs": 1395.199999988079,
+          "line": "→ gameover win"
+        },
+        {
+          "atMs": 1395.2999999821186,
+          "line": "→ isready"
+        },
+        {
+          "atMs": 1399.699999988079,
+          "line": "→ setoption name USI_Variant value chushogi"
+        },
+        {
+          "atMs": 1399.699999988079,
+          "line": "→ setoption name RuleSet value L1,L2,P0,P3,R1,E1,E3"
+        },
+        {
+          "atMs": 1399.699999988079,
+          "line": "→ setoption name USI_Hash value 16"
+        },
+        {
+          "atMs": 1399.7999999821186,
+          "line": "→ setoption name MultiPV value 1"
+        },
+        {
+          "atMs": 1399.7999999821186,
+          "line": "→ isready"
+        },
+        {
+          "atMs": 1400.199999988079,
+          "line": "← info string network_sha256 415020879b9086772acb168397dfa406a1432350c151f87b635b3f271153d1a9"
+        },
+        {
+          "atMs": 1400.5,
+          "line": "← readyok"
+        },
+        {
+          "atMs": 1445.0999999940395,
+          "line": "← info string network_sha256 415020879b9086772acb168397dfa406a1432350c151f87b635b3f271153d1a9"
+        },
+        {
+          "atMs": 1448.199999988079,
+          "line": "← readyok"
+        },
+        {
+          "atMs": 1448.199999988079,
+          "line": "→ usinewgame"
+        },
+        {
+          "atMs": 1448.2999999821186,
+          "line": "→ position startpos"
+        },
+        {
+          "atMs": 1448.3999999761581,
+          "line": "→ state"
+        },
+        {
+          "atMs": 1464.8999999761581,
+          "line": "← state rules L1,L2,P0,P3,R1,E1,E3 board lfcsgekgscfl/a1b1txot1b1a/mvrhdqndhrvm/pppppppppppp/3i4i3/12/12/3I4I3/PPPPPPPPPPPP/MVRHDNQDHRVM/A1B1TOXT1B1A/LFCSGKEGSCFL b status ongoing"
+        },
+        {
+          "atMs": 1465,
+          "line": "→ position startpos"
+        },
+        {
+          "atMs": 1465,
+          "line": "→ state"
+        },
+        {
+          "atMs": 1467.2999999821186,
+          "line": "← state rules L1,L2,P0,P3,R1,E1,E3 board lfcsgekgscfl/a1b1txot1b1a/mvrhdqndhrvm/pppppppppppp/3i4i3/12/12/3I4I3/PPPPPPPPPPPP/MVRHDNQDHRVM/A1B1TOXT1B1A/LFCSGKEGSCFL b status ongoing"
+        },
+        {
+          "atMs": 1467.2999999821186,
+          "line": "→ moves"
+        },
+        {
+          "atMs": 1472.0999999940395,
+          "line": "← moves 12i12h 11i11h 10i10h 8i8h 7i7h 6i6h 5i5h 3i3h 2i2h 1i1h 9h9g 4h4g 11j11k 2j2k 9j9k 4j4k 8j9k 5j4k 11l11k 2l2k 8k9k 5k4k 10l11k 10l9k 3l4k 3l2k 9l9k 4l4k 8l9k 5l4k 7k9k 7j9k 7j8h 7j7h 7j6h 7j5h"
+        },
+        {
+          "atMs": 1522,
+          "line": "→ position startpos moves 5k4k"
+        },
+        {
+          "atMs": 1522,
+          "line": "→ state"
+        },
+        {
+          "atMs": 1524.5999999940395,
+          "line": "← state rules L1,L2,P0,P3,R1,E1,E3 board lfcsgekgscfl/a1b1txot1b1a/mvrhdqndhrvm/pppppppppppp/3i4i3/12/12/3I4I3/PPPPPPPPPPPP/MVRHDNQDHRVM/A1B1TOX1TB1A/LFCSGKEGSCFL w status ongoing"
+        },
+        {
+          "atMs": 1524.5999999940395,
+          "line": "→ moves"
+        },
+        {
+          "atMs": 1527.3999999761581,
+          "line": "← moves 12d12e 11d11e 10d10e 8d8e 7d7e 6d6e 5d5e 3d3e 2d2e 1d1e 9e9f 4e4f 11c11b 2c2b 9c9b 4c4b 8c9b 5c4b 11a11b 2a2b 8b9b 5b4b 10a11b 10a9b 3a4b 3a2b 9a9b 4a4b 8a9b 5a4b 6b4b 6c8e 6c7e 6c6e 6c5e 6c4b"
+        },
+        {
+          "atMs": 1527.3999999761581,
+          "line": "→ go btime 952 wtime 1000 byoyomi 0"
+        },
+        {
+          "atMs": 1528.5999999940395,
+          "line": "← info depth 1 score cp 16 nodes 36 nps 60000 time 0 pv 6c6e"
+        },
+        {
+          "atMs": 1528.7999999821186,
+          "line": "← info depth 2 score cp 33 nodes 125 nps 78125 time 1 pv 6c6e 7j6h"
+        },
+        {
+          "atMs": 1529,
+          "line": "← info depth 3 score cp 25 nodes 287 nps 143500 time 2 pv 6c7e 7j6h"
+        },
+        {
+          "atMs": 1529.699999988079,
+          "line": "← info depth 4 score cp 9 nodes 653 nps 192058 time 3 pv 6c7e 7j7h 5d5e"
+        },
+        {
+          "atMs": 1530,
+          "line": "← info depth 5 score cp 5 nodes 932 nps 221904 time 4 pv 6c8e 7j8h 5d5e"
+        },
+        {
+          "atMs": 1533.0999999940395,
+          "line": "← info depth 6 score cp -7 nodes 1660 nps 233802 time 7 pv 5d5e 8i8h 7b5d 7j7h"
+        },
+        {
+          "atMs": 1537.199999988079,
+          "line": "← info depth 7 score cp -11 nodes 2638 nps 237657 time 11 pv 6c8e"
+        },
+        {
+          "atMs": 1541.2999999821186,
+          "line": "← info depth 8 score cp 4 nodes 3739 nps 247615 time 15 pv 6c6e 7j7h 5d5e 5i5h 6e7f"
+        },
+        {
+          "atMs": 1544.8999999761581,
+          "line": "← info depth 9 score cp 7 nodes 4670 nps 248404 time 18 pv 6c6e 7j6h 5d5e 8i8h 6e7f 5i5h 7b5d 6k8i"
+        },
+        {
+          "atMs": 1545.2999999821186,
+          "line": "← info depth 10 score cp 7 nodes 4876 nps 252642 time 19 pv 6c6e"
+        },
+        {
+          "atMs": 1545.5,
+          "line": "← info depth 11 score cp 7 nodes 4941 nps 256010 time 19 pv 6c6e"
+        },
+        {
+          "atMs": 1545.7999999821186,
+          "line": "← info depth 12 score cp 7 nodes 5034 nps 256836 time 19 pv 6c6e"
+        },
+        {
+          "atMs": 1546,
+          "line": "← info string stop soft"
+        },
+        {
+          "atMs": 1551.0999999940395,
+          "line": "← bestmove 6c6e"
+        },
+        {
+          "atMs": 1551.199999988079,
+          "line": "→ position startpos moves 5k4k 6c6e"
+        },
+        {
+          "atMs": 1551.199999988079,
+          "line": "→ state"
+        },
+        {
+          "atMs": 1556.7999999821186,
+          "line": "← state rules L1,L2,P0,P3,R1,E1,E3 board lfcsgekgscfl/a1b1txot1b1a/mvrhdq1dhrvm/pppppppppppp/3i2n1i3/12/12/3I4I3/PPPPPPPPPPPP/MVRHDNQDHRVM/A1B1TOX1TB1A/LFCSGKEGSCFL b status ongoing"
+        },
+        {
+          "atMs": 1556.7999999821186,
+          "line": "→ moves"
+        },
+        {
+          "atMs": 1561,
+          "line": "← moves 12i12h 11i11h 10i10h 8i8h 7i7h 6i6h 5i5h 3i3h 2i2h 1i1h 9h9g 4h4g 11j11k 2j2k 9j9k 4j5k 8j9k 5j5k 6j5k 6l5k 11l11k 2l2k 8k9k 4k5k 10l11k 10l9k 3l2k 9l9k 4l5k 8l9k 5l5k 7k9k 7k5k 6k5k 7j9k 7j5k 7j8h 7j7h 7j6h 7j5h"
+        }
+      ]
+    }
+  ]
+}

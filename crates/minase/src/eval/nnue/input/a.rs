@@ -2,7 +2,8 @@ use super::{AnchorError, FeatureSet, Indexer};
 use crate::eval::features::FEATURE_COUNT;
 use minase_core::{Color, Position};
 
-/// 基底特徴をそのまま第1層の行へ写すA型の番号付け。
+/// Identity [`Indexer`] for [`FeatureSet::A`] that maps each base feature index in `0..13_680`
+/// directly to the same first-layer row.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct A;
 

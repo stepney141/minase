@@ -3,12 +3,13 @@
 /// 項目の宣言から構造体、合算、回数の表示をまとめて生成する。
 macro_rules! search_stats {
     ($(#[doc = $doc:literal] $field:ident),+ $(,)?) => {
-        /// 探索の呼び出しと打ち切りの回数。
+        /// Aggregated alpha-beta search call and cutoff counters.
         ///
-        /// null moveと再探索も呼び出しごとに数える。
-        /// 着手の適用を数える[`SearchResult::nodes`](super::SearchResult::nodes)とは定義が異なる。
-        /// 通常探索は内部ノードのnegamaxを指し、根の手の走査は含めない。
-        /// 中断した反復も含め、実際に発生した事象を数える。
+        /// Counts every recursive invocation including null-move searches and re-searches, so the
+        /// definition differs from [`SearchResult::nodes`](super::SearchResult::nodes) (which
+        /// counts real moves applied to the board). Normal-node counters cover interior negamax
+        /// calls and exclude the root move loop. Events occurring during interrupted iterations
+        /// are included.
         #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
         pub struct SearchStats {
             $(#[doc = $doc] pub $field: u64,)+
@@ -31,71 +32,71 @@ macro_rules! search_stats {
 }
 
 search_stats! {
-    /// 残り深さが正の通常探索の呼び出し数。
+    /// Number of interior normal-search (`negamax`) calls with positive remaining depth.
     normal_nodes,
-    /// 静止探索の呼び出し数。通常探索の深さ0からの移行を含む。
+    /// Number of quiescence-search calls, including transitions from depth 0 in normal search.
     quiesce_nodes,
-    /// 通常探索で置換表を照会した回数。
+    /// Number of transposition-table probes in normal search.
     tt_probes,
-    /// 通常探索の置換表照会で項目が一致した回数。
+    /// Number of transposition-table probe hits in normal search.
     tt_hits,
-    /// 通常探索で置換表の値により打ち切った回数。
+    /// Number of cutoffs taken from transposition-table values in normal search.
     tt_cutoffs,
-    /// 通常探索と根で置換表の補正前の静的評価を使った回数。
+    /// Number of times a cached raw static evaluation from the TT was reused in normal search or at the root.
     tt_static_eval_uses,
-    /// 通常探索と根で探索値なしの記録を書いた回数。
+    /// Number of eval-only (value-less) TT records written in normal search or at the root.
     tt_static_eval_stores,
-    /// 静止探索で置換表を照会した回数。
+    /// Number of transposition-table probes in quiescence search.
     quiesce_tt_probes,
-    /// 静止探索の置換表照会で項目が一致した回数。
+    /// Number of transposition-table probe hits in quiescence search.
     quiesce_tt_hits,
-    /// 静止探索で置換表の値により打ち切った回数。
+    /// Number of cutoffs taken from transposition-table values in quiescence search.
     quiesce_tt_cutoffs,
-    /// 静止探索で置換表の補正前の静的評価を使った回数。
+    /// Number of times a cached raw static evaluation from the TT was reused in quiescence search.
     quiesce_tt_static_eval_uses,
-    /// 静止探索で置換表の値がstand-patを置き換えた回数。
+    /// Number of times a transposition-table value replaced the stand-pat score in quiescence search.
     quiesce_tt_value_replacements,
-    /// 静止探索で打ち切り条件を満たしたが、窓の幅が1でないため打ち切らなかった回数。
+    /// Number of quiescence TT hits satisfying the cutoff bound that were skipped due to a wide window.
     quiesce_tt_wide_window_cutoff_skips,
-    /// 静止探索で探索値なしの記録を書いた回数。
+    /// Number of eval-only transposition-table records written in quiescence search.
     quiesce_static_eval_stores,
-    /// 静止探索で手数制限により読まなかった候補数。
+    /// Number of candidate moves pruned by the quiescence move-count limit.
     quiesce_move_count_prunes,
-    /// 静止探索で補正後のstand-patと余裕値を基準にしたSEEの閾値により枝刈りした候補数。
+    /// Number of candidates pruned by the quiescence SEE threshold relative to corrected stand-pat plus margin.
     quiesce_see_threshold_prunes,
-    /// 静止探索でSEEの下限により枝刈りした候補数。
+    /// Number of candidate moves pruned by the quiescence SEE floor.
     quiesce_see_floor_prunes,
-    /// 静止探索で取り返しにより、本来は当たる手数制限、delta pruning、またはSEEの閾値を免れた候補数。
+    /// Number of recaptures exempted from quiescence move-count, delta, or SEE-threshold pruning.
     quiesce_recapture_exemptions,
-    /// 静止探索で成る手により、本来は当たる手数制限、delta pruning、またはSEEの閾値を免れた候補数。
+    /// Number of promotions exempted from quiescence move-count, delta, or SEE-threshold pruning.
     quiesce_promotion_exemptions,
-    /// 静止探索で王手になる手により、本来は当たる手数制限、delta pruning、またはSEEの閾値を免れた候補数。
+    /// Number of checking moves exempted from quiescence move-count, delta, or SEE-threshold pruning.
     quiesce_check_exemptions,
-    /// 静止探索で獅子の2枚取りにより手数制限を免れた候補数。
+    /// Number of lion double captures exempted from the quiescence move-count limit.
     quiesce_lion_double_move_count_exemptions,
-    /// 静止探索の枝刈り条件に当たった候補について、王手になるかを判定した回数。
+    /// Number of check-detection calls performed on candidates hitting quiescence pruning conditions.
     quiesce_gives_check_calls,
-    /// 静止探索のdelta pruningの見積りが最善値を実際に引き上げた回数。
+    /// Number of times a quiescence delta-pruning estimate raised `best_score`.
     quiesce_delta_best_score_raises,
-    /// 静止探索のSEEの閾値の見積りが最善値を実際に引き上げた回数。
+    /// Number of times a quiescence SEE-threshold estimate raised `best_score`.
     quiesce_see_threshold_best_score_raises,
-    /// 静止探索で入口のαとfutility baseの差以下の価値の群から候補を返したノード数。先頭の置換表手を除き、ノードごとに1回だけ数える。
+    /// Number of quiescence nodes yielding a low-value candidate (at most `alpha - futility_base`), counted once per node excluding the TT move.
     quiesce_low_value_group_nodes,
-    /// 完了したnull move検証探索の回数。中断した呼び出しは含めない。
+    /// Number of completed null-move verification searches (excluding interrupted calls).
     null_move_verifications,
-    /// 完了したnull move検証探索のうち、値がβ未満だった回数。
+    /// Number of completed null-move verification searches returning a score below `beta`.
     null_move_verification_failures,
-    /// 通常探索で着手の探索結果によって手の走査を打ち切った回数。
+    /// Number of beta cutoffs produced by searching a move in normal search.
     beta_cutoffs,
-    /// 通常探索のβカットのうち、最初に探索した手による回数。
+    /// Number of normal-search beta cutoffs achieved on the first move searched.
     first_move_beta_cutoffs,
-    /// 全手の走査を完了し、最後の下限更新が探索した1手目だったノード数。
+    /// Number of all-moves-searched nodes whose final lower-bound raise occurred on the 1st move.
     best_move_rank_1,
-    /// 全手の走査を完了し、最後の下限更新が探索した2手目だったノード数。
+    /// Number of all-moves-searched nodes whose final lower-bound raise occurred on the 2nd move.
     best_move_rank_2,
-    /// 全手の走査を完了し、最後の下限更新が探索した3手目だったノード数。
+    /// Number of all-moves-searched nodes whose final lower-bound raise occurred on the 3rd move.
     best_move_rank_3,
-    /// 全手の走査を完了し、最後の下限更新が探索した4手目以降だったノード数。
+    /// Number of all-moves-searched nodes whose final lower-bound raise occurred on the 4th or later move.
     best_move_rank_4_plus,
 }
 

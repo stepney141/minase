@@ -1,0 +1,510 @@
+diff --git a/crates/minase-trainer/kernels/simple/backward.cu b/crates/minase-trainer/kernels/simple/backward.cu
+index dd971dcf..1db2391f 100644
+--- a/crates/minase-trainer/kernels/simple/backward.cu
++++ b/crates/minase-trainer/kernels/simple/backward.cu
+@@ -92,62 +92,83 @@ extern "C" __global__ void simple_head_reduce(
+         gradients[l.ftb + column] = value;
+     }
+ }
+-// One warp per previous segment; only the entries that owned a row clear it.
++// Clear the compact list from the previous backward pass, one warp per row.
+ extern "C" __global__ void simple_clear_ft_gradients(
+-    const unsigned* written_rows, float* gradients, unsigned H, unsigned segments) {
+-    unsigned segment = (blockIdx.x * blockDim.x + threadIdx.x) / 32;
+-    if (segment >= segments) return;
+-    unsigned row = written_rows[segment];
+-    if (row == ~0u) return;
+-    for (unsigned j = threadIdx.x % 32; j < H; j += 32)
+-        gradients[row * H + j] = 0.0f;
++    const unsigned* written_rows, const unsigned* written_count, float* gradients, unsigned H) {
++    unsigned warps = blockDim.x / 32, warp = threadIdx.x / 32, lane = threadIdx.x % 32;
++    unsigned rows = *written_count;
++    for (unsigned i = blockIdx.x * warps + warp; i < rows; i += gridDim.x * warps) {
++        unsigned row = written_rows[i];
++        for (unsigned j = lane; j < H; j += 32)
++            gradients[row * H + j] = 0.0f;
++    }
++}
++
++// One thread inspects each nonempty segment. Only a row's first segment
++// contributes its ID; each warp reserves space for its active IDs together.
++extern "C" __global__ void simple_collect_sparse_rows(
++    const unsigned* starts, const unsigned* offsets, const unsigned* entries,
++    const unsigned* features, unsigned* written_rows, unsigned* written_count,
++    unsigned columns, unsigned segments) {
++    unsigned segment = blockIdx.x * blockDim.x + threadIdx.x;
++    unsigned row = 0;
++    bool owns_row = false;
++    if (segment < segments) {
++        unsigned first = entries[offsets[segment]];
++        unsigned b = first >> 10, v = (first >> 9) & 1, c = (first >> 1) & 255;
++        row = features[(unsigned long long)(2 * b + v) * columns + c];
++        owns_row = segment == starts[row];
++    }
++    unsigned mask = __ballot_sync(~0u, owns_row);
++    if (!mask) return;
++    unsigned lane = threadIdx.x % 32, base = 0;
++    if (!lane) base = atomicAdd(written_count, __popc(mask));
++    base = __shfl_sync(~0u, base, 0);
++    if (owns_row)
++        written_rows[base + __popc(mask & ((1u << lane) - 1u))] = row;
+ }
+ 
+-// Launch over existing segments, not all real rows. Only the first segment
+-// owns the row; the other segments return uniformly before any barrier.
+-// Absent rows remain +0.0 after clearing the previous batch's writes.
++// Blocks take one active row at a time from the compact list. Each group of
++// four warps handles one 32-column tile. For each column, sum four contiguous
++// ceil(n/4)-sized occurrence ranges in index order in f64, then combine them
++// as (p0 + p2) + (p1 + p3) before rounding to f32. Absent rows remain +0.0.
+ extern "C" __global__ void simple_sparse_reduce(
+     const unsigned* starts, const unsigned* offsets, const unsigned* entries,
+-    const unsigned* features, const float* backward, float* gradients,
+-    unsigned* written_rows, bool* update_marks, unsigned* update_rows, unsigned* update_count,
+-    unsigned H, unsigned columns,
+-    unsigned* nonfinite) {
+-    unsigned segment = blockIdx.x;
+-    __shared__ double scratch[128];
+-    // Every segment is nonempty. Its first occurrence identifies the row
+-    // directly through the original feature array, including lion flags.
+-    unsigned first = entries[offsets[segment]];
+-    unsigned b = first >> 10, v = (first >> 9) & 1, c = (first >> 1) & 255;
+-    unsigned row = features[(unsigned long long)(2 * b + v) * columns + c];
+-    bool owns_row = segment == starts[row];
+-    if (!threadIdx.x) {
+-        written_rows[segment] = owns_row ? row : ~0u;
+-        if (owns_row && !update_marks[row]) {
++    const unsigned* written_rows, const unsigned* written_count,
++    const float* backward, float* gradients, bool* update_marks,
++    unsigned* update_rows, unsigned* update_count, unsigned H, unsigned* nonfinite) {
++    unsigned t = threadIdx.x, lane = t % 32, warp = (t / 32) % 4, group = t / 128;
++    __shared__ double scratch[2][3][32];
++    unsigned rows = *written_count;
++    for (unsigned i = blockIdx.x; i < rows; i += gridDim.x) {
++        unsigned row = written_rows[i];
++        if (!t && !update_marks[row]) {
+             update_marks[row] = true;
+             update_rows[atomicAdd(update_count, 1u)] = row;
+         }
+-    }
+-    if (!owns_row) return;
+-    unsigned lane = threadIdx.x % 32, warp = threadIdx.x / 32;
+-    unsigned begin = offsets[starts[row]], end = offsets[starts[row + 1]];
+-    unsigned chunk = (end - begin + 3) / 4;
+-    for (unsigned tile = 0; tile < H; tile += 32) {
+-        unsigned j = tile + lane;
+-        double sum = 0;
+-        if (j < H) {
+-            for (unsigned e = begin + warp * chunk; e < min(begin + (warp + 1) * chunk, end); ++e) {
+-                unsigned word = entries[e], b = word >> 10, v = (word >> 9) & 1;
+-                sum += (double)backward[(unsigned long long)b * (2 * H + 65) + v * H + j];
++        unsigned begin = offsets[starts[row]], end = offsets[starts[row + 1]];
++        unsigned chunk = (end - begin + 3) / 4;
++        unsigned first = begin + warp * chunk, last = min(first + chunk, end);
++        for (unsigned tile = 0; tile < H; tile += 64) {
++            unsigned j = tile + group * 32 + lane;
++            double sum = 0;
++            if (j < H) {
++                for (unsigned e = first; e < last; ++e) {
++                    unsigned word = entries[e], b = word >> 10, v = (word >> 9) & 1;
++                    sum += (double)backward[(unsigned long long)b * (2 * H + 65) + v * H + j];
++                }
+             }
++            if (warp) scratch[group][warp - 1][lane] = sum;
++            __syncthreads();
++            if (!warp && j < H) {
++                float value = (float)((sum + scratch[group][1][lane]) +
++                                      (scratch[group][0][lane] + scratch[group][2][lane]));
++                if (!isfinite(value)) atomicOr(nonfinite, 1u);
++                gradients[row * H + j] = value;
++            }
++            // Protect the reads before scratch is reused by the next tile or row.
++            __syncthreads();
+         }
+-        sum = column_sum(sum, scratch);
+-        if (!warp && j < H) {
+-            float value = (float)sum;
+-            if (!isfinite(value)) atomicOr(nonfinite, 1u);
+-            gradients[row * H + j] = value;
+-        }
+-        // The next tile must not overwrite scratch before warp 0 reads it.
+-        __syncthreads();
+     }
+ }
+ // A virtual row receives the gradients of every king bucket, in bucket order.
+diff --git a/crates/minase-trainer/src/nnue/simple/gpu/engine.rs b/crates/minase-trainer/src/nnue/simple/gpu/engine.rs
+index 7163da08..016a3d9d 100644
+--- a/crates/minase-trainer/src/nnue/simple/gpu/engine.rs
++++ b/crates/minase-trainer/src/nnue/simple/gpu/engine.rs
+@@ -1,6 +1,6 @@
+ use super::*;
+ use crate::nnue::{
+-    data::{BatchSlot, FEATURE_COLUMNS, FeatureSet, max_segment_count},
++    data::{BatchSlot, FEATURE_COLUMNS, FeatureSet},
+     gpu::{HostRing, device::pinned_zeros, ring::DeviceInput},
+     simple::{Forward, Scale},
+     train::backend::Validation,
+@@ -33,13 +33,13 @@ impl BackwardLengths {
+         Self {
+             values: n * backward_len(h),
+             head: n.div_ceil(THREADS) * head_len(h),
+-            written_rows: max_segment_count(SPEC.dimensions(), n * 2 * FEATURE_COLUMNS),
++            written_rows: SPEC.dimensions().min(n * 2 * FEATURE_COLUMNS),
+         }
+     }
+     fn bytes(&self) -> usize {
+-        // One bool and one u32 list entry per real row, plus the list count.
++        // A mark and update-list entry per real row, plus a count for each row list.
+         let rows = SPEC.dimensions();
+-        4 * (self.values + self.written_rows + rows + 1) + 8 * self.head + rows
++        4 * (self.values + self.written_rows + rows + 2) + 8 * self.head + rows
+     }
+ }
+ 
+@@ -223,19 +223,27 @@ pub(super) struct BackwardBuffers {
+     pub update_rows: CudaSlice<u32>,
+     pub update_count: CudaSlice<u32>,
+     written_rows: CudaSlice<u32>,
+-    written_segments: usize,
++    written_count: CudaSlice<u32>,
++    has_written_rows: bool,
++    row_grid: LaunchConfig,
+ }
+ impl BackwardBuffers {
+-    pub fn new(device: &Device, n: usize, h: usize, marks: &[bool]) -> Result<Self> {
++    pub fn new(
++        device: &Device,
++        n: usize,
++        h: usize,
++        marks: &[bool],
++        row_grid: LaunchConfig,
++    ) -> Result<Self> {
+         let l = BackwardLengths::new(n, h);
+         let marked: Vec<_> = marks
+             .iter()
+             .enumerate()
+             .filter_map(|(row, &marked)| marked.then_some(row as u32))
+             .collect();
+-        // SAFETY: sparse_reduce initializes each written segment before the next
+-        // clear reads it. AdamW reads only the prefix initialized by the upload
+-        // below and by the unique marked rows appended on this same stream.
++        // SAFETY: compaction writes the entire used prefix of written_rows
++        // before reduction or clear reads it. AdamW reads only the prefix
++        // initialized by the upload and unique rows appended on compute.
+         let (mut update_rows, written_rows) = unsafe {
+             (
+                 device.compute.alloc::<u32>(SPEC.dimensions())?,
+@@ -256,7 +264,9 @@ impl BackwardBuffers {
+             update_rows,
+             update_count: device.compute.clone_htod(&[marked.len() as u32])?,
+             written_rows,
+-            written_segments: 0,
++            written_count: device.compute.alloc_zeros(1)?,
++            has_written_rows: false,
++            row_grid,
+         })
+     }
+     pub fn launch(
+@@ -275,19 +285,19 @@ impl BackwardBuffers {
+             head_len(self.width) as u32,
+             SPEC.piece_inputs() as u32,
+         );
+-        if self.written_segments != 0 {
+-            let segments = self.written_segments as u32;
++        if self.has_written_rows {
+             let mut args = device.compute.launch_builder(&k.clear_ft_gradients);
+             args.arg(&self.written_rows)
++                .arg(&self.written_count)
+                 .arg(&mut self.gradients)
+-                .arg(&h)
+-                .arg(&segments);
+-            // SAFETY: this prefix was written by sparse_reduce on compute, with
+-            // a distinct real row or a skipped sentinel in every entry. One warp
+-            // clears at most h values of its row in the real gradient region.
++                .arg(&h);
++            // SAFETY: the initialized list prefix contains distinct real rows
++            // from the previous pass on compute. A warp clears exactly h
++            // elements per row within the real gradient region.
+             unsafe {
+-                args.launch(grid(self.written_segments.div_ceil(THREADS / 32), 1)?)?;
++                args.launch(self.row_grid)?;
+             }
++            device.compute.memset_zeros(&mut self.written_count)?;
+         }
+         let (weights, scale) = model;
+         let ratio = scale.ratio();
+@@ -333,33 +343,50 @@ impl BackwardBuffers {
+         unsafe {
+             args.launch(grid(head_len(self.width).div_ceil(32), 1)?)?;
+         }
+-        if input.first_segments != 0 {
++        let has_rows = input.first_segments != 0;
++        if has_rows {
+             let feature_columns = FEATURE_COLUMNS as u32;
+-            let mut args = device.compute.launch_builder(&k.sparse_reduce);
++            let segments = input.first_segments as u32;
++            let mut args = device.compute.launch_builder(&k.collect_sparse_rows);
+             args.arg(&input.first_segment_starts)
+                 .arg(&input.first_segment_offsets)
+                 .arg(&input.first_entries)
+                 .arg(&input.features)
++                .arg(&mut self.written_rows)
++                .arg(&mut self.written_count)
++                .arg(&feature_columns)
++                .arg(&segments);
++            // SAFETY: padded threads do not read the index. Each valid segment
++            // starts at a validated occurrence of a real row. The zeroed count
++            // reserves one slot per nonempty row, bounded by both the number of
++            // real rows and the batch capacity times 2 * FEATURE_COLUMNS.
++            unsafe {
++                args.launch(grid(input.first_segments.div_ceil(THREADS), 1)?)?;
++            }
++            let mut args = device.compute.launch_builder(&k.sparse_reduce);
++            args.arg(&input.first_segment_starts)
++                .arg(&input.first_segment_offsets)
++                .arg(&input.first_entries)
++                .arg(&self.written_rows)
++                .arg(&self.written_count)
+                 .arg(&self.values)
+                 .arg(&mut self.gradients)
+-                .arg(&mut self.written_rows)
+                 .arg(&mut self.update_marks)
+                 .arg(&mut self.update_rows)
+                 .arg(&mut self.update_count)
+                 .arg(&h)
+-                .arg(&feature_columns)
+                 .arg(&mut f.nonfinite);
+-            // SAFETY: each existing segment identifies a nonempty row via its
+-            // first occurrence and the validated HalfKP_vm feature array;
+-            // only its first segment writes that row and can append its mark.
+-            // The segment list is sized like the ring's offsets, and the marks
+-            // and update list have one entry per real row. Other real gradients
+-            // are +0.0 from initialization or the preceding clear on compute.
++            let mut launch = self.row_grid;
++            launch.block_dim.0 = SPARSE_THREADS;
++            // SAFETY: compaction on compute initialized the counted prefix
++            // with distinct real rows whose occurrences index valid backward
++            // values. The 256-thread block masks columns >= h and appends
++            // at most one mark per real row to the real-row-sized AdamW list.
+             unsafe {
+-                args.launch(grid(input.first_segments, 1)?)?;
++                args.launch(launch)?;
+             }
+         }
+-        self.written_segments = input.first_segments;
++        self.has_written_rows = has_rows;
+         let mut args = device.compute.launch_builder(&k.virtual_reduce);
+         args.arg(&mut self.gradients)
+             .arg(&h)
+diff --git a/crates/minase-trainer/src/nnue/simple/gpu/mod.rs b/crates/minase-trainer/src/nnue/simple/gpu/mod.rs
+index 60c77828..d8714512 100644
+--- a/crates/minase-trainer/src/nnue/simple/gpu/mod.rs
++++ b/crates/minase-trainer/src/nnue/simple/gpu/mod.rs
+@@ -1,4 +1,4 @@
+-//! Simple CUDA kernels use 128 threads, fixed reductions, and resident W/V arrays.
++//! Simple CUDA kernels use fixed reductions and resident W/V arrays.
+ //! GPU tests: cargo test -p minase-trainer simple::gpu -- --ignored --test-threads=1
+ 
+ pub(crate) mod engine;
+@@ -10,7 +10,7 @@ mod training_tests;
+ 
+ use super::{Parameter, Parameters, SPEC};
+ use crate::nnue::gpu::{Device, Error as InfrastructureError};
+-use cudarc::driver::{CudaFunction, CudaSlice, LaunchConfig};
++use cudarc::driver::{CudaFunction, CudaSlice, LaunchConfig, sys::CUdevice_attribute};
+ 
+ #[derive(Debug)]
+ pub(crate) enum Error {
+@@ -54,6 +54,7 @@ fn invalid(message: &'static str) -> Error {
+ }
+ 
+ const THREADS: usize = 128;
++const SPARSE_THREADS: u32 = 256;
+ fn forward_len(h: usize) -> usize {
+     4 * h + 129
+ }
+@@ -111,6 +112,13 @@ fn grid(x: usize, y: usize) -> Result<LaunchConfig> {
+         shared_mem_bytes: 0,
+     })
+ }
++fn row_grid(device: &Device) -> Result<LaunchConfig> {
++    let sms = device
++        .context
++        .attribute(CUdevice_attribute::CU_DEVICE_ATTRIBUTE_MULTIPROCESSOR_COUNT)?;
++    // Enough blocks to fill the SMs; each list length stays on the device.
++    grid(16 * sms as usize, 1)
++}
+ fn capacity(capacity: usize) -> Result<()> {
+     if !(1..=crate::nnue::data::MAX_BATCH_SIZE).contains(&capacity) {
+         return Err(invalid("Simple batch capacity"));
+@@ -143,6 +151,7 @@ struct Kernels {
+     head_partials: CudaFunction,
+     head_reduce: CudaFunction,
+     virtual_reduce: CudaFunction,
++    collect_sparse_rows: CudaFunction,
+     sparse_reduce: CudaFunction,
+     clear_ft_gradients: CudaFunction,
+     adamw: CudaFunction,
+@@ -160,6 +169,7 @@ impl Kernels {
+             head_partials: m.load_function("simple_head_partials")?,
+             head_reduce: m.load_function("simple_head_reduce")?,
+             virtual_reduce: m.load_function("simple_virtual_reduce")?,
++            collect_sparse_rows: m.load_function("simple_collect_sparse_rows")?,
+             sparse_reduce: m.load_function("simple_sparse_reduce")?,
+             clear_ft_gradients: m.load_function("simple_clear_ft_gradients")?,
+             adamw: m.load_function("simple_adamw")?,
+diff --git a/crates/minase-trainer/src/nnue/simple/gpu/step.rs b/crates/minase-trainer/src/nnue/simple/gpu/step.rs
+index ec3fb235..b001258b 100644
+--- a/crates/minase-trainer/src/nnue/simple/gpu/step.rs
++++ b/crates/minase-trainer/src/nnue/simple/gpu/step.rs
+@@ -10,10 +10,7 @@ use crate::nnue::{
+         optimizer::{Coefficients, initial_marks, validate_marks},
+     },
+ };
+-use cudarc::driver::{
+-    CudaEvent, PinnedHostSlice, PushKernelArg,
+-    sys::{CUdevice_attribute, CUevent_flags},
+-};
++use cudarc::driver::{CudaEvent, PinnedHostSlice, PushKernelArg, sys::CUevent_flags};
+ use std::sync::{
+     Arc,
+     atomic::{AtomicBool, Ordering},
+@@ -132,22 +129,15 @@ impl Step {
+                 &initial
+             }
+         };
+-        let marked_adamw_grid = if optimizer.config.ft.weight_decay == 0.0 {
+-            let sms = device
+-                .context
+-                .attribute(CUdevice_attribute::CU_DEVICE_ATTRIBUTE_MULTIPROCESSOR_COUNT)?;
+-            // Enough blocks to fill the SMs; the list length stays on the device.
+-            Some(grid(16 * sms as usize, 1)?)
+-        } else {
+-            None
+-        };
++        let row_grid = row_grid(&device)?;
++        let marked_adamw_grid = (optimizer.config.ft.weight_decay == 0.0).then_some(row_grid);
+         Ok(Self {
+             kernels: Kernels::new(&device)?,
+             weights: upload(&device, weights)?,
+             moment: upload(&device, &optimizer.m)?,
+             variance: upload(&device, &optimizer.v)?,
+             forward: ForwardBuffers::new(&device, n, weights.width())?,
+-            backward: BackwardBuffers::new(&device, n, weights.width(), marks)?,
++            backward: BackwardBuffers::new(&device, n, weights.width(), marks, row_grid)?,
+             marked_adamw_grid,
+             targets: [Targets::new(&device, n)?, Targets::new(&device, n)?],
+             readbacks: [
+diff --git a/crates/minase-trainer/src/nnue/simple/gpu/tests.rs b/crates/minase-trainer/src/nnue/simple/gpu/tests.rs
+index 4cdb5256..2a3ced04 100644
+--- a/crates/minase-trainer/src/nnue/simple/gpu/tests.rs
++++ b/crates/minase-trainer/src/nnue/simple/gpu/tests.rs
+@@ -147,8 +147,8 @@ fn memory_16384_fits_budget_without_folded_weights_or_sparse_partials() {
+     let forward = 4 * 16384 * 1153 + 8 * (128 * 7 + 7) + 4;
+     let backward = 4 * 16384 * 577 + 8 * 128 * 17761;
+     let real_rows = 964_224;
+-    let segments = real_rows + (2 * 145 * 16384 - real_rows) / 128;
+-    let row_state = real_rows * 5 + 4 * (segments + 1);
++    let written_rows = real_rows.min(2 * 145 * 16384);
++    let row_state = real_rows * 5 + 4 * (written_rows + 2);
+     let train = 16 * params + ring + forward + backward + row_state + 8 * 16384;
+     let validation = 4 * params + ring + forward + 4 * 16384;
+     assert_eq!(memory_bytes(256, 16384, true).unwrap(), train);
+@@ -175,7 +175,8 @@ fn gpu_forward_backward_validation_and_repeat_bits() {
+     let dw = upload(&device, &w).unwrap();
+     let mut f = ForwardBuffers::new(&device, 4096, 16).unwrap();
+     let marks = vec![false; SPEC.dimensions()];
+-    let mut d = BackwardBuffers::new(&device, 4096, 16, &marks).unwrap();
++    let mut d =
++        BackwardBuffers::new(&device, 4096, 16, &marks, row_grid(&device).unwrap()).unwrap();
+     let mut t = Targets::new(&device, 4096).unwrap();
+     let mut ring = HostRing::new(&device, FeatureSet::HalfKpVm, 4096).unwrap();
+     let repeated = BatchSlot::from_evaluation_positions(
+@@ -594,6 +595,87 @@ fn gpu_head_tiles_preserve_f64_sums_and_partial_boundaries() {
+     }
+ }
+ 
++#[test]
++#[ignore = "requires a CUDA GPU and NVRTC"]
++fn gpu_sparse_tiles_preserve_f64_order() {
++    use crate::nnue::data::PackedOccurrence;
++    use cudarc::driver::PushKernelArg;
++
++    let device = Device::new(0).unwrap();
++    let kernels = Kernels::new(&device).unwrap();
++    let stream = &device.compute;
++    let (h, n) = (66, 129);
++    let stride = backward_len(h);
++    let big = (1_u64 << 60) as f32;
++    let medium = (1_u32 << 24) as f32;
++    let mut backward = vec![0.0_f32; n * stride];
++    for j in 0..h {
++        let x = (j + 1) as f32 / 128.0;
++        backward[j] = big;
++        if j.is_multiple_of(2) {
++            // The four partials (big, x, -big, 2x) give 3x by the (2, 1) tree.
++            backward[33 * stride + j] = x;
++            backward[66 * stride + j] = -big;
++            backward[128 * stride + j] = 2.0 * x;
++        } else {
++            // The first two ranges each give x: 1 is lost in f64 after big,
++            // but x is retained in f64 after medium (it would be lost in f32).
++            backward[stride + j] = 1.0;
++            backward[2 * stride + j] = -big;
++            backward[3 * stride + j] = x;
++            backward[33 * stride + j] = medium;
++            backward[34 * stride + j] = x;
++            backward[35 * stride + j] = -medium;
++        }
++    }
++    let entries: Vec<_> = (0..n)
++        .map(|b| PackedOccurrence::new(b, 0, 0, false).unwrap().word())
++        .collect();
++    let entries = stream.clone_htod(&entries).unwrap();
++    let starts = stream.clone_htod(&[0_u32, 2]).unwrap();
++    let offsets = stream.clone_htod(&[0_u32, 128, n as u32]).unwrap();
++    let written_rows = stream.clone_htod(&[0_u32]).unwrap();
++    let written_count = stream.clone_htod(&[1_u32]).unwrap();
++    let backward = stream.clone_htod(&backward).unwrap();
++    let mut gradients = stream.alloc_zeros::<f32>(h).unwrap();
++    let mut update_marks = stream.alloc_zeros::<bool>(1).unwrap();
++    let mut update_rows = stream.alloc_zeros::<u32>(1).unwrap();
++    let mut update_count = stream.alloc_zeros::<u32>(1).unwrap();
++    let mut status = stream.alloc_zeros::<u32>(1).unwrap();
++    let width = h as u32;
++    let mut args = stream.launch_builder(&kernels.sparse_reduce);
++    args.arg(&starts)
++        .arg(&offsets)
++        .arg(&entries)
++        .arg(&written_rows)
++        .arg(&written_count)
++        .arg(&backward)
++        .arg(&mut gradients)
++        .arg(&mut update_marks)
++        .arg(&mut update_rows)
++        .arg(&mut update_count)
++        .arg(&width)
++        .arg(&mut status);
++    let mut launch = grid(1, 1).unwrap();
++    launch.block_dim.0 = SPARSE_THREADS;
++    // SAFETY: the sole row maps its two segments to n valid occurrences.
++    // Output and mark buffers fit that row, and the block masks columns >= h.
++    unsafe {
++        args.launch(launch).unwrap();
++    }
++    check_status(&device, &status).unwrap();
++    for (j, actual) in stream
++        .clone_dtoh(&gradients)
++        .unwrap()
++        .into_iter()
++        .enumerate()
++    {
++        let x = (j + 1) as f32 / 128.0;
++        let expected = x * if j.is_multiple_of(2) { 3.0 } else { 2.0 };
++        assert_eq!(actual.to_bits(), expected.to_bits(), "column {j}");
++    }
++}
++
+ // Changing both anchor buckets, with the piece and mirror orientation fixed,
+ // changes the real rows without changing the shared virtual rows.
+ fn shifted_anchor_batch(rank: u8, n: usize) -> BatchSlot {

@@ -7,159 +7,160 @@ use std::path::PathBuf;
 use super::tensorrt_cache::GpuQueryError;
 use super::{INPUT_SIZE, POLICY_SIZE};
 
-/// ネットの読み込み、推論の準備、または評価に失敗した理由。
+/// Error returned when loading a network, initializing ONNX Runtime, or evaluating a batch.
 #[derive(Debug)]
 pub enum NnError {
-    /// `ORT_DYLIB_PATH`が未設定または空である。
+    /// The `ORT_DYLIB_PATH` environment variable is unset or empty.
     RuntimeLibraryPathUnset,
-    /// ONNX Runtimeのライブラリのパスを解決または検査できなかった。
+    /// Failed to resolve or inspect the configured ONNX Runtime shared library path.
     RuntimeLibraryPath {
-        /// 指定されたパス。
+        /// Configured shared library path.
         path: PathBuf,
-        /// 元の入出力エラー。
+        /// Underlying I/O error.
         source: io::Error,
     },
-    /// ONNX Runtimeのライブラリのパスが通常のファイルではない。
+    /// The configured ONNX Runtime library path does not point to a regular file.
     RuntimeLibraryNotFile {
-        /// 指定されたパス。
+        /// Configured shared library path.
         path: PathBuf,
     },
-    /// ONNX Runtimeの共有ライブラリを読み込めなかった。
+    /// Failed to dynamically load the ONNX Runtime shared library.
     RuntimeInitialization(ort::LoadDynamicError),
-    /// ONNX Runtimeの初期化中のパニックにより排他ロックが汚染された。
+    /// The process-wide ONNX Runtime initialization mutex was poisoned by a prior panic.
     RuntimeInitializationPoisoned,
-    /// ネットのファイルを読み込めなかった。
+    /// Failed to read the ONNX network file from disk.
     ReadNetwork {
-        /// 読み込もうとしたパス。
+        /// Network file path.
         path: PathBuf,
-        /// 元の入出力エラー。
+        /// Underlying I/O error.
         source: io::Error,
     },
-    /// TensorRTのキャッシュ用ディレクトリを作成できなかった。
+    /// Failed to create the TensorRT engine cache directory.
     CreateCacheDir {
-        /// 作成しようとしたパス。
+        /// Directory path that could not be created.
         path: PathBuf,
-        /// 元の入出力エラー。
+        /// Underlying I/O error.
         source: io::Error,
     },
-    /// TensorRTへ渡すキャッシュのパスをUTF-8で表せない。
+    /// The TensorRT engine cache directory path is not valid UTF-8.
     CachePathNotUtf8 {
-        /// 指定されたパス。
+        /// Non-UTF-8 cache directory path.
         path: PathBuf,
     },
-    /// GPUの環境変数の検査または情報の取得に失敗した。
+    /// Failed to validate GPU environment variables or query GPU metadata.
     GpuQuery(GpuQueryError),
-    /// CUDAの機器番号をONNX Runtimeが要求する整数型で表せない。
+    /// The CUDA device index exceeds the `i32` range required by ONNX Runtime.
     InvalidDeviceId {
-        /// 指定されたCUDAの機器番号。
+        /// Requested CUDA device index.
         device_id: usize,
     },
-    /// ONNX Runtimeが返したエラー。
+    /// Error returned by ONNX Runtime.
     Runtime(ort::Error),
-    /// ネットの入出力の名前、要素型、個数、または形が契約と異なる。
+    /// Model input or output names, element types, counts, or tensor shapes violate the contract.
     ModelSignature {
-        /// 期待する入出力の名前、要素型、および形。`-1`は動的なバッチ次元。
+        /// Description of the expected input and output signature (`-1` denotes the dynamic batch
+        /// dimension).
         expected: &'static str,
-        /// 実際の入力の名前と型。テンソルの型は形も含む。
+        /// Actual model input names and value types, including tensor shapes.
         inputs: Vec<(String, ort::value::ValueType)>,
-        /// 実際の出力の名前と型。テンソルの型は形も含む。
+        /// Actual model output names and value types, including tensor shapes.
         outputs: Vec<(String, ort::value::ValueType)>,
     },
-    /// ネットのメタデータに`policy_labels`がない。
+    /// Model custom metadata does not contain a `policy_labels` entry.
     MissingPolicyLabels,
-    /// `policy_labels`にラベルが1つもない。
+    /// The `policy_labels` metadata table contains no entries.
     EmptyPolicyLabels,
-    /// `policy_labels`の要素を10進の非負整数として読めない。
+    /// An entry in `policy_labels` cannot be parsed as a base-10 non-negative integer.
     InvalidPolicyLabel {
-        /// 表の中の0から始まる添字。
+        /// Zero-based index within `policy_labels`.
         index: usize,
-        /// 読めなかった要素。
+        /// Raw entry string that failed to parse.
         value: String,
-        /// 元の整数解析エラー。
+        /// Underlying integer parse error.
         source: ParseIntError,
     },
-    /// `policy_labels`が厳密な昇順ではない。
+    /// Entries in `policy_labels` are not strictly ascending.
     PolicyLabelsNotAscending {
-        /// 順序に反した要素の0から始まる添字。
+        /// Zero-based index of the out-of-order entry.
         index: usize,
-        /// 直前のラベル。
+        /// Preceding label value.
         previous: usize,
-        /// 順序に反したラベル。
+        /// Label value that is not greater than `previous`.
         label: usize,
     },
-    /// `policy_labels`のラベルが方策全体の範囲を超えている。
+    /// A label in `policy_labels` is greater than or equal to [`POLICY_SIZE`].
     PolicyLabelOutOfRange {
-        /// 表の中の0から始まる添字。
+        /// Zero-based index within `policy_labels`.
         index: usize,
-        /// 範囲外のラベル。
+        /// Out-of-range label value.
         label: usize,
     },
-    /// `policy_labels`の要素数が方策の出力幅と一致しない。
+    /// The number of entries in `policy_labels` does not match the model's policy output width.
     PolicyLabelCount {
-        /// 署名が指定する方策の出力幅。
+        /// Policy output width declared by the model signature.
         expected: usize,
-        /// 表に含まれるラベルの数。
+        /// Number of labels present in `policy_labels`.
         actual: usize,
     },
-    /// 最大バッチから入力バッファの要素数を表現できない。
+    /// Computing the input buffer length for the requested maximum batch size overflowed `usize`.
     InvalidMaxBatch {
-        /// 指定された最大バッチ。
+        /// Requested maximum batch size.
         max: usize,
     },
-    /// 入力バッファを確保できなかった。
+    /// Failed to allocate the reusable input buffer for the requested maximum batch size.
     AllocateInput {
-        /// 指定された最大バッチ。
+        /// Requested maximum batch size.
         max: usize,
-        /// 元の確保エラー。
+        /// Underlying allocation error.
         source: TryReserveError,
     },
-    /// 依頼数が構築時に指定した最大バッチを超えている。
+    /// The number of queries in a batch exceeds the evaluator's configured maximum batch size.
     BatchTooLarge {
-        /// 依頼数。
+        /// Number of queries submitted.
         len: usize,
-        /// 最大バッチ。
+        /// Configured maximum batch size.
         max: usize,
     },
-    /// 符号化済み入力のバイト数が依頼数分の行と一致しない。
+    /// The encoded input does not contain exactly one [`INPUT_SIZE`]-byte row per query.
     EncodedInputLength {
-        /// 依頼数。
+        /// Number of queries submitted.
         queries: usize,
-        /// 渡されたバイト数。
+        /// Number of input bytes supplied.
         bytes: usize,
     },
-    /// 推論器内の出力キャッシュが有効で、呼び出し側が符号化した入力は使えない。
+    /// Caller-encoded input cannot be used when the evaluator's output cache is enabled.
     EncodedInputWithOutputCache,
-    /// 推論結果に必要な名前の出力がない。
+    /// A required output tensor was absent from the ONNX Runtime session outputs.
     MissingOutput {
-        /// 必要な出力の名前。
+        /// Name of the missing output tensor.
         name: &'static str,
     },
-    /// 推論結果のテンソルの形が依頼したバッチと一致しない。
+    /// An output tensor's shape did not match the requested batch size.
     OutputShape {
-        /// 出力の名前。
+        /// Name of the output tensor.
         name: &'static str,
-        /// 期待する形。
+        /// Expected two-dimensional tensor shape.
         expected: [usize; 2],
-        /// 実際の形。
+        /// Actual tensor shape returned by the runtime.
         actual: Vec<i64>,
     },
-    /// 依頼された合法手のラベルがネットの`policy_labels`にない。
+    /// A requested legal move's policy label is missing from the model's `policy_labels` table.
     MissingPolicyLabel {
-        /// バッチ内の依頼の添字。
+        /// Zero-based index of the query within the batch.
         query: usize,
-        /// 詰める前の方策ラベル。
+        /// Unpacked policy label produced by [`policy_label`](super::policy_label).
         label: usize,
     },
-    /// 依頼した合法手のlogitまたは価値に非有限値がある。
+    /// A requested legal move's policy logit or the predicted value was `NaN` or infinite.
     NonFiniteOutput {
-        /// バッチ内の依頼の添字。
+        /// Zero-based index of the query within the batch.
         query: usize,
     },
-    /// 価値が勝率の範囲0〜1を外れている。
+    /// The predicted side-to-move win probability fell outside `[0.0, 1.0]`.
     ValueOutOfRange {
-        /// バッチ内の依頼の添字。
+        /// Zero-based index of the query within the batch.
         query: usize,
-        /// 返された価値。
+        /// Out-of-range value returned by the model.
         value: f32,
     },
 }

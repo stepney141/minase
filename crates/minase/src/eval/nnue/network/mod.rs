@@ -1,29 +1,35 @@
-//! tatara形式の量子化ネットと整数の順伝播。
+//! Quantized tatara-format NNUE networks and integer forward pass.
 //!
-//! A型はLayerStack、HalfKP_vmはSimpleと組み合わせる。第1層の幅Hは2〜1,024の
-//! 偶数であり、量子化済みの整数を検査してから非公開のフィールドに保持する。
-//! 第1層は尺度127、後段の重みは64、後段のバイアスとPSQTは8,128を尺度とする。
-//! 評価値は整数の出力を正の`fv_scale`で0方向に除算し、±28,999に制限する。
+//! Each supported architecture pairs a fixed input [`FeatureSet`] with a dense head:
+//! [`LayerStackNetwork`] uses [`FeatureSet::A`] (format version `0x7AF3_2F21`), and
+//! [`SimpleNetwork`] uses [`FeatureSet::HalfKpVm`] (format version `0x7AF3_2F16`).
+//! The first-layer width `H` must be an even integer in `2..=1024`, and all quantized parameters
+//! are validated before being stored in private fields. First-layer outputs use scale `127`, dense
+//! weights use scale `64`, and dense biases and Piece-Square Table (PSQT) weights use scale
+//! `8_128`. The final integer output is divided by the positive `fv_scale` truncating toward zero
+//! and clamped to `[-28_999, 28_999]` centipawns.
 //!
-//! ファイルはリトルエンディアンで、版、ネットのハッシュ、構造記述のバイト長、
-//! UTF-8の構造記述の順に始まる。LayerStackの版は0x7AF32F21、Simpleは0x7AF32F16。
-//! LayerStackだけ区分数1を続け、その後に第1層のハッシュとバイアス・行優先の重みを置く。
-//! LayerStackの第1層は符号付きLEB128、Simpleは非圧縮のi16である。
-//! LayerStackはさらにPSQTの0バイアスと13,680個のi32重みを置く。
-//! 最後は後段のハッシュ、L1、L2、出力の順で、各層にi32バイアスとi8重みを置く。
-//! ファイル中の重みの各行は入力幅を32の倍数に切り上げて0で埋める。
-//! 構造記述の長さは1〜16,384バイトであり、再構築した記述との不一致、非0の詰め物、
-//! 途中切れ、末尾の余り、値域と鏡映共有の違反を拒否する。
+//! # Binary Format
+//!
+//! Files are little-endian and begin with the 32-bit version, 32-bit network hash, 32-bit
+//! architecture description byte length (`1..=16_384`), and UTF-8 architecture description.
+//! [`LayerStackNetwork`] follows with a bucket count of `1`, the feature-transformer hash,
+//! signed-LEB128-compressed biases and row-major weights, a zero PSQT bias, and `13_680` `i32`
+//! PSQT weights. [`SimpleNetwork`] writes the feature-transformer hash followed by uncompressed
+//! `i16` biases and weights. Both formats end with the dense-layer hash and the `L1`, `L2`, and
+//! output layers, each storing `i32` biases and row-major `i8` weights whose rows are zero-padded
+//! to multiples of 32 columns. Decoders strictly reject canonical-architecture mismatches, non-zero
+//! padding, truncation, trailing bytes, out-of-range values, and mirror-sharing violations.
 
-mod evaluator;
 mod layer_stack;
 mod leb128;
 mod simple;
-pub(crate) use evaluator::SearchEvaluator;
+pub(in crate::eval) use layer_stack::LayerStackAccumulator;
 pub use layer_stack::{LayerStackNetwork, LayerStackParameters};
 pub use simple::{SimpleNetwork, SimpleParameters};
 
 #[cfg(feature = "test-util")]
+#[doc(hidden)]
 pub mod test_util;
 #[cfg(test)]
 mod tests;
@@ -34,170 +40,172 @@ use super::transformer::FeatureTransformer;
 use minase_core::{Color, Position};
 use std::fmt;
 
-/// ネットの形式または量子化済みパラメータが不正である原因。
+/// Format or parameter validation error returned when decoding or constructing an NNUE network.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FormatError {
-    /// 指定区画に必要なバイトがない。
+    /// Input ended before completing the named section.
     Truncated {
-        /// 区画の名前。
+        /// Name of the truncated section.
         section: &'static str,
     },
-    /// ネット末尾に未使用バイトがある。
+    /// Unused bytes remained after the end of the encoded network.
     TrailingBytes {
-        /// 余りのバイト数。
+        /// Number of unread trailing bytes.
         count: usize,
     },
-    /// この構造では受理できない版の番号である。
+    /// Format version is not supported by the requested decoder.
     Version {
-        /// 読み取った番号。
+        /// Version number read from the header.
         actual: u32,
     },
-    /// 構造記述が1〜16,384バイトでない。
+    /// Architecture description byte length is outside `1..=16_384`.
     ArchLength {
-        /// 読み取った長さ。
+        /// Byte length read from the header.
         actual: u32,
     },
-    /// 構造記述がUTF-8でない。
+    /// Architecture description bytes are not valid UTF-8.
     ArchUtf8,
-    /// 特徴集合の名前が構造と対応しない。
+    /// Feature-set name in the architecture description does not match the target architecture.
     FeatureName {
-        /// 読み取った名前。
+        /// Feature-set name parsed from the header.
         actual: String,
     },
-    /// 幅が2〜1,024の偶数でない、または整数として読めない。
+    /// First-layer width is not an even integer in `2..=1024`, or failed to parse as an integer.
     Width {
-        /// 入力された値。
+        /// Raw width string or numeric representation.
         value: String,
     },
-    /// 除数が1〜i32::MAXでない、または整数として読めない。
+    /// Output divisor `fv_scale` is outside `1..=i32::MAX`, or failed to parse as an integer.
     FvScale {
-        /// 入力された値。
+        /// Raw `fv_scale` string or numeric representation.
         value: String,
     },
-    /// 構造記述が正規形と一致しない。
+    /// Architecture description does not match the canonical string for the parsed parameters.
     Architecture {
-        /// 期待する記述または文法。
+        /// Expected canonical description or grammar.
         expected: String,
-        /// 読み取った記述。
+        /// Actual architecture description read from the header.
         actual: String,
     },
-    /// ハッシュが構造から計算した値と一致しない。
+    /// Section hash does not match the value computed from the architecture.
     Hash {
-        /// network_hash、ft_hash、fc_hashのいずれか。
+        /// Section name (`"network_hash"`, `"ft_hash"`, or `"fc_hash"`).
         section: &'static str,
-        /// 構造から計算した値。
+        /// Expected hash derived from the architecture.
         expected: u32,
-        /// 読み取った値。
+        /// Hash read from the file.
         actual: u32,
     },
-    /// LayerStackの区分数が1でない。
+    /// [`LayerStackNetwork`] bucket count is not `1`.
     Buckets {
-        /// 読み取った数。
+        /// Bucket count read from the file.
         actual: u32,
     },
-    /// LEB128区画の識別子が一致しない。
+    /// LEB128 section magic marker is invalid.
     LebMagic {
-        /// 区画の名前。
+        /// Name of the LEB128 section.
         section: &'static str,
     },
-    /// 圧縮バイト数が値の数以上、3倍以下でない。
+    /// LEB128 compressed byte count is outside `count..=3 * count`.
     LebSize {
-        /// 区画の名前。
+        /// Name of the LEB128 section.
         section: &'static str,
-        /// 圧縮バイト数。
+        /// Compressed byte count read from the section header.
         actual: usize,
-        /// 要求する値の数。
+        /// Number of `i16` values required.
         count: usize,
     },
-    /// LEB128の値が10バイト以内のi64として表せない。
+    /// A signed LEB128 integer overflowed `i64` or exceeded 10 bytes.
     LebOverflow {
-        /// 区画の名前。
+        /// Name of the LEB128 section.
         section: &'static str,
     },
-    /// 復号したLEB128の値がi16で表せない。
+    /// A decoded LEB128 value fell outside `i16::MIN..=i16::MAX`.
     LebRange {
-        /// 区画の名前。
+        /// Name of the LEB128 section.
         section: &'static str,
-        /// 復号値。
+        /// Out-of-range decoded value.
         value: i64,
     },
-    /// LEB128区画が要求した個数を満たす前に終わった。
+    /// LEB128 payload ended before yielding the expected number of values.
     LebCount {
-        /// 区画の名前。
+        /// Name of the LEB128 section.
         section: &'static str,
-        /// 要求する個数。
+        /// Number of values expected.
         expected: usize,
-        /// 復号済みの個数。
+        /// Number of values decoded before end-of-section.
         actual: usize,
     },
-    /// LEB128区画で要求した個数の後にバイトが残った。
+    /// Unused bytes remained inside a LEB128 payload after decoding all expected values.
     LebTrailing {
-        /// 区画の名前。
+        /// Name of the LEB128 section.
         section: &'static str,
-        /// 余ったバイト数。
+        /// Number of unused bytes remaining in the section.
         count: usize,
     },
-    /// PSQTのバイアスが0でない。
+    /// PSQT bias is non-zero.
     PsqtBias {
-        /// 入力値。
+        /// Non-zero bias value encountered.
         value: i32,
     },
-    /// 後段の詰め物が0でない。
+    /// A dense weight row contains a non-zero padding byte beyond the logical column width.
     Padding {
-        /// 層の名前。
+        /// Name of the dense layer.
         layer: &'static str,
-        /// 行番号。
+        /// Zero-based row index.
         row: usize,
-        /// 詰め物を含む列番号。
+        /// Zero-based column index inside the padded row.
         column: usize,
     },
-    /// 第1層の累算値の絶対値上限が32,767を超えた。
+    /// Worst-case first-layer accumulator magnitude exceeds `32_767` (`i16::MAX`).
     AccumulatorBound {
-        /// 王駒の区分番号。
+        /// Zero-based royal-anchor bucket index.
         bucket: usize,
-        /// 成分番号。
+        /// Zero-based accumulator component index.
         component: usize,
-        /// 計算した上限。
+        /// Computed upper bound on the accumulator magnitude.
         bound: i32,
     },
-    /// 後段のバイアスの絶対値が2^24を超えた。
+    /// A dense-layer bias exceeds the allowed magnitude limit of `2^24`.
     BiasRange {
-        /// 層の名前。
+        /// Name of the dense layer (`"L1"`, `"L2"`, or `"output"`).
         layer: &'static str,
-        /// 入力値。
+        /// Out-of-range bias value.
         value: i32,
     },
-    /// PSQTの重みの絶対値が2^22を超えた。
+    /// A PSQT weight exceeds the allowed magnitude limit of `2^22`.
     PsqtRange {
-        /// 行番号。
+        /// Zero-based feature row index.
         row: usize,
-        /// 入力値。
+        /// Out-of-range PSQT weight.
         value: i32,
     },
-    /// 第1層の重みが鏡映先の半幅回転と一致しない。
+    /// A [`FeatureSet::A`] first-layer weight violates half-width-rotated horizontal mirror
+    /// sharing.
     MirrorWeight {
-        /// 行番号。
+        /// Zero-based feature row index.
         row: usize,
-        /// 成分番号。
+        /// Zero-based component index.
         component: usize,
     },
-    /// 第1層のバイアスの前半と後半が一致しない。
+    /// A [`FeatureSet::A`] first-layer bias differs between the first and second halves.
     MirrorBias {
-        /// 前半の成分番号。
+        /// Zero-based component index in the first half (`0..width / 2`).
         component: usize,
     },
-    /// PSQTの鏡映対の重みが一致しない。
+    /// A [`FeatureSet::A`] PSQT weight differs from its horizontally mirrored feature pair.
     MirrorPsqt {
-        /// 行番号。
+        /// Zero-based feature row index.
         row: usize,
     },
-    /// パラメータの配列長が構造と一致しない。
+    /// A parameter slice in [`LayerStackParameters`] or [`SimpleParameters`] has an unexpected
+    /// length.
     ParameterLength {
-        /// 欄の名前。
+        /// Name of the parameter field.
         field: &'static str,
-        /// 必要な個数。
+        /// Expected number of elements.
         expected: usize,
-        /// 入力の個数。
+        /// Actual number of elements supplied.
         actual: usize,
     },
 }
@@ -289,41 +297,57 @@ impl fmt::Display for FormatError {
 }
 impl std::error::Error for FormatError {}
 
-/// ファイルの版により選ぶ、入力特徴集合と構造の固定した組。
+/// Supported NNUE network variant selected by tatara format version.
 pub enum Network {
-    /// A型と、PSQTを持つLayerStack。
+    /// [`FeatureSet::A`] paired with a PSQT-enabled [`LayerStackNetwork`].
     LayerStack(LayerStackNetwork),
-    /// HalfKP_vmとSimple。
+    /// [`FeatureSet::HalfKpVm`] paired with a [`SimpleNetwork`].
     Simple(SimpleNetwork),
 }
 
 impl Network {
-    /// 探索中に王駒の基準を一意に保てる根だけを受理する。
+    /// Verifies that `position` is a valid search root whose non-terminal descendants maintain a
+    /// unique indexing context for this network.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`AnchorError`] if this is a [`Self::Simple`] network and `position` violates
+    /// [`super::input::HalfKpVm`]'s search-root royal invariants. Always returns `Ok(())` for
+    /// [`Self::LayerStack`].
     pub fn check_search_root(&self, position: &Position) -> Result<(), AnchorError> {
         match self {
             Self::LayerStack(_) => Ok(()),
             Self::Simple(_) => super::input::HalfKpVm::check_search_root(position),
         }
     }
-    /// 静かな手の同点破りに使うPSQTの差。Simpleでは生成順を保つため0を返す。
+    /// Returns a PSQT tie-breaking delta for ordering quiet moves with equal history scores.
+    ///
+    /// Returns `0` for [`Self::Simple`] to preserve move-generation order.
     pub fn quiet_move_delta(&self, position: &Position, mv: minase_core::Move) -> i64 {
         match self {
             Self::LayerStack(net) => net.quiet_move_psqt_delta(position, mv),
             Self::Simple(_) => 0,
         }
     }
-    fn accumulator_stats(&self) -> &super::stats::SharedStats {
+    pub(in crate::eval) fn accumulator_stats(&self) -> &super::stats::SharedStats {
         match self {
             Self::LayerStack(net) => &net.accumulator_stats,
             Self::Simple(net) => &net.accumulator_stats,
         }
     }
-    /// 全ワーカーを回収した後、累算器の更新回数を回収して0へ戻す。
+    /// Collects and resets the accumulated [`super::AccumulatorStats`] recorded for this network
+    /// after search workers have finished.
     pub fn take_accumulator_stats(&self) -> super::AccumulatorStats {
         super::stats::take(self.accumulator_stats())
     }
 
-    /// 先頭の版で構造を選び、形式と全ての値域・共有条件を検査する。
+    /// Decodes a tatara-format NNUE network from `bytes`, selecting the variant by the leading
+    /// version number and validating all format, range, and mirror-sharing constraints.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError`] if `bytes` has an unsupported version, invalid header or hashes,
+    /// malformed compression, truncation, trailing bytes, or out-of-range parameters.
     pub fn decode(bytes: &[u8]) -> Result<Self, FormatError> {
         match Reader::new(bytes).u32("version")? {
             0x7AF3_2F21 => LayerStackNetwork::decode(bytes).map(Self::LayerStack),
@@ -331,39 +355,49 @@ impl Network {
             actual => Err(FormatError::Version { actual }),
         }
     }
-    /// 保持する構造のtatara形式で書き出す。
+    /// Encodes this network into its tatara binary format.
     pub fn encode(&self) -> Vec<u8> {
         match self {
             Self::LayerStack(n) => n.encode(),
             Self::Simple(n) => n.encode(),
         }
     }
-    /// 入力特徴集合を返す。
+    /// Returns the input [`FeatureSet`] used by this network.
     pub fn feature_set(&self) -> FeatureSet {
         match self {
             Self::LayerStack(_) => FeatureSet::A,
             Self::Simple(_) => FeatureSet::HalfKpVm,
         }
     }
-    /// 第1層の幅を返す。
+    /// Returns the first-layer width `H`.
     pub fn width(&self) -> usize {
         match self {
             Self::LayerStack(n) => n.width(),
             Self::Simple(n) => n.width(),
         }
     }
-    /// 整数の出力を評価値に換算する正の除数を返す。
+    /// Returns the positive divisor converting integer network output to centipawns.
     pub fn fv_scale(&self) -> i32 {
         match self {
             Self::LayerStack(n) => n.fv_scale(),
             Self::Simple(n) => n.fv_scale(),
         }
     }
-    /// 手番側の視点で全再計算する。Simpleの王駒の文脈が不正なら拒否する。
+    /// Evaluates `position` from the side to move's perspective by full recomputation.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`AnchorError`] if this is a [`Self::Simple`] network and either perspective lacks
+    /// a unique royal anchor.
     pub fn evaluate(&self, position: &Position) -> Result<i32, AnchorError> {
         self.evaluate_for(position, position.side_to_move())
     }
-    /// 指定陣営を手番側として全再計算する。Simpleでは両視点の文脈を検査する。
+    /// Evaluates `position` from `side`'s perspective by full recomputation.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`AnchorError`] if this is a [`Self::Simple`] network and either perspective lacks
+    /// a unique royal anchor.
     pub fn evaluate_for(&self, position: &Position, side: Color) -> Result<i32, AnchorError> {
         match self {
             Self::LayerStack(n) => Ok(n.evaluate_accumulator(&n.refresh(position), side)),

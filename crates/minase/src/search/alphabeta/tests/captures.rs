@@ -266,7 +266,7 @@ fn main_picker_captures_match_stable_reference_for_all_rules() {
                 let mut actual = Vec::new();
                 while let Some((mv, is_capture)) = picker.next(
                     &position,
-                    test_network(),
+                    test_network().into(),
                     &generator,
                     isolated_move_picker_context(&history, &capture_history),
                     &std::cell::OnceCell::new(),
@@ -316,7 +316,7 @@ pub(super) fn zero_capture_scale_preserves_reference_order() {
                 let mut actual = Vec::new();
                 while let Some((mv, is_capture)) = picker.next(
                     &position,
-                    test_network(),
+                    test_network().into(),
                     &generator,
                     isolated_move_picker_context(&history, &capture_history),
                     &std::cell::OnceCell::new(),

@@ -1,4 +1,4 @@
-//! 局面の入力と、依頼された合法手の列でネットの出力を再利用する。
+// 局面の入力と、依頼された合法手の列でネットの出力を再利用する。
 
 use std::collections::{HashMap, VecDeque, hash_map::Entry as IndexEntry};
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -6,14 +6,14 @@ use std::num::NonZeroUsize;
 
 use super::INPUT_SIZE;
 
-/// バッチ内の索引とキャッシュの鍵で共用する、入力全体のハッシュ。
+// バッチ内の索引とキャッシュの鍵で共用する、入力全体のハッシュ。
 pub(super) fn hash_input(input: &[u8; INPUT_SIZE]) -> u64 {
     let mut hasher = DefaultHasher::new();
     hasher.write(input);
     hasher.finish()
 }
 
-/// 入力のハッシュと、順序を含むラベルの列を合わせてキャッシュの索引を引く。
+// 入力のハッシュと、順序を含むラベルの列を合わせてキャッシュの索引を引く。
 pub(super) fn hash_key(input_hash: u64, labels: &[usize]) -> u64 {
     let mut hasher = DefaultHasher::new();
     hasher.write_u64(input_hash);
@@ -21,7 +21,7 @@ pub(super) fn hash_key(input_hash: u64, labels: &[usize]) -> u64 {
     hasher.finish()
 }
 
-/// キャッシュを更新するまで有効な、鍵全体が一致した項目の番号。
+// キャッシュを更新するまで有効な、鍵全体が一致した項目の番号。
 #[derive(Clone, Copy)]
 pub(crate) struct CacheHit(usize);
 
@@ -34,11 +34,11 @@ struct Entry<P: ?Sized, M> {
     value: f32,
 }
 
-/// バイト数で容量を制限し、古く追加した項目から順に捨てる。当たっても順序は変えない。
-///
-/// 1項目は入力（対局探索では`Position`本体）、合法手またはラベルの配列、logitの配列、
-/// 項目本体（勝率と管理情報を含む）、索引の`(u64, usize)`の大きさの和で見積もる。
-/// アロケータの管理領域や、索引とキューの未使用容量は含めない。
+// バイト数で容量を制限し、古く追加した項目から順に捨てる。当たっても順序は変えない。
+//
+// 1項目は入力（対局探索では`Position`本体）、合法手またはラベルの配列、logitの配列、
+// 項目本体（勝率と管理情報を含む）、索引の`(u64, usize)`の大きさの和で見積もる。
+// アロケータの管理領域や、索引とキューの未使用容量は含めない。
 pub(crate) struct OutputCache<P: ?Sized, M> {
     capacity_bytes: NonZeroUsize,
     bytes: usize,
@@ -81,7 +81,7 @@ impl<P: ?Sized + PartialEq, M: PartialEq> OutputCache<P, M> {
         (&entry.logits, entry.value)
     }
 
-    /// 外れた鍵に、検査済みの出力を追加する。同じ呼び出しですでに足した鍵はそのままにする。
+    // 外れた鍵に、検査済みの出力を追加する。同じ呼び出しですでに足した鍵はそのままにする。
     pub(crate) fn insert(
         &mut self,
         hash: u64,

@@ -55,6 +55,7 @@ use std::thread;
 use std::time::Duration;
 
 use crate::eval::nnue::Network;
+use crate::eval::search::{SearchEvaluator, SearchWeights};
 
 use crate::search::alphabeta::INFINITY;
 #[cfg(feature = "tuning")]
@@ -66,7 +67,7 @@ use crate::search::alphabeta::deepening::{
     IterationScalingCoefficients, auxiliary_depths, run_auxiliary_worker, run_main_worker,
     run_main_worker_with_iteration_hook, update_ponder_mate_early_stop,
 };
-use crate::search::alphabeta::engine::start_search_with_clock;
+use crate::search::alphabeta::engine::{Settings, start_search_with_clock};
 use crate::search::alphabeta::history::{
     HistoryTable, LOW_PLY_HISTORY_INITIAL, LOW_PLY_HISTORY_PLY_COUNT, LowPlyHistory, pawn_key,
 };
@@ -452,7 +453,7 @@ fn with_draw_value_root_searcher(
     let mut shared_histories = crate::search::HistoryTables::new(DEFAULT_THREADS);
     let repetition_history = RepetitionHistory::new(history);
     let mut searcher = new_searcher(
-        nnue,
+        nnue.into(),
         position,
         rules,
         repetition,
@@ -552,7 +553,7 @@ fn zero_depth_one_corrections(searcher: &mut Searcher<'_>, position: &Position, 
     zero_current_correction(searcher, position);
     let path_len = searcher.path_moves.len();
     let child_ply = path_len + 1;
-    let evaluator = searcher.evaluator.clone_for_test();
+    let evaluator = searcher.evaluator.clone();
     let material_key = searcher.material_keys[child_ply];
     let pawn_key = searcher.pawn_keys[child_ply];
     let minor_key = searcher.minor_keys[child_ply];
@@ -617,7 +618,7 @@ fn run_quiesce(
     let mut shared_histories = crate::search::HistoryTables::new(DEFAULT_THREADS);
     let repetition_history = RepetitionHistory::new(&history);
     let mut searcher = new_searcher(
-        nnue,
+        nnue.into(),
         position,
         engine_rules(),
         SearchRepetition::R1 {
@@ -688,7 +689,7 @@ fn run_configured_negamax(
     let mut shared_histories = crate::search::HistoryTables::new(DEFAULT_THREADS);
     let repetition_history = RepetitionHistory::new(&history);
     let mut searcher = new_searcher(
-        nnue,
+        nnue.into(),
         position,
         engine_rules(),
         SearchRepetition::R1 {
@@ -728,8 +729,10 @@ fn start(
 ) -> SearchHandle {
     start_search_with_clock(
         crate::search::alphabeta::Engine {
-            eval_file: String::new(),
-            network: None,
+            settings: Settings::Native {
+                eval_file: String::new(),
+            },
+            evaluation: None,
             transposition_table: Some(tt),
             histories: crate::search::HistoryTables::new(threads),
             threads,
@@ -957,8 +960,10 @@ fn assert_pv_is_legal(root: &Position, pv: &[Move]) {
 fn start_ponder(limits: SearchLimits, threads: usize) -> SearchHandle {
     start_search_with_clock(
         crate::search::alphabeta::Engine {
-            eval_file: String::new(),
-            network: None,
+            settings: Settings::Native {
+                eval_file: String::new(),
+            },
+            evaluation: None,
             transposition_table: Some(small_tt()),
             histories: crate::search::HistoryTables::new(worker_count(threads)),
             threads: worker_count(threads),
@@ -1049,29 +1054,25 @@ fn previous_lines(previous: Option<(Move, i32)>, pv: &[Move]) -> Vec<RootLine> {
         .collect()
 }
 
-fn evaluate(network: &Network, position: &Position) -> i32 {
-    network
-        .evaluate(position)
-        .expect("test position has valid anchors")
+fn evaluate<'a>(weights: impl Into<SearchWeights<'a>>, position: &Position) -> i32 {
+    match weights.into() {
+        SearchWeights::Nnue(network) => network
+            .evaluate(position)
+            .expect("test position has valid anchors"),
+        #[cfg(feature = "embedded-pst-search")]
+        SearchWeights::EmbeddedPstFm(pst) => crate::eval::pst::evaluate(pst, position),
+    }
 }
 
-impl crate::eval::nnue::SearchEvaluator<'_> {
+impl SearchEvaluator<'_> {
     fn refresh_for_test(&mut self, position: &Position, ply: usize) {
         match self {
             Self::LayerStack { net, accumulators } => accumulators[ply] = net.refresh(position),
             Self::Simple { net, accumulators } => accumulators[ply] = net.refresh(position),
-        }
-    }
-    fn clone_for_test(&self) -> Self {
-        match self {
-            Self::LayerStack { net, accumulators } => Self::LayerStack {
-                net,
-                accumulators: accumulators.clone(),
-            },
-            Self::Simple { net, accumulators } => Self::Simple {
-                net,
-                accumulators: accumulators.clone(),
-            },
+            #[cfg(feature = "embedded-pst-search")]
+            Self::EmbeddedPstFm { pst, accumulators } => {
+                accumulators[ply] = pst.refresh_accumulator(position);
+            }
         }
     }
 }

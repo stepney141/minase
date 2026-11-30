@@ -19,7 +19,7 @@
 //! 数値はリトルエンディアンで保存する。結果は負け0、引き分け1、勝ち2。
 //! bucketのメモリ上限は`bucket_positions × RECORD_LEN`バイトと同数のusize順列である。
 //! 振り分けバッファはB個の各64 KiB。読み込み1ファイルと、吐き出す間だけの書き込み1ファイルを開く。
-//! バッチの残りは1バッチ未満であり、供給側は最大`workers × batch`件の復元記録を先に取り出す。
+//! バッチの残りは1バッチ未満であり、供給側はワーカー数の2倍の枠で復元記録を持つバッチ数を制限する。
 
 use super::{
     BucketAssigner, CpPerLogitEstimate, Error, Lookahead, Outcome, Result, Sample, TeacherClass,

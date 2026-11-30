@@ -6,36 +6,40 @@ use crate::eval::nnue::input::A;
 use crate::eval::nnue::transformer::FtAccumulator;
 use minase_core::{Move, Square, position::Undo};
 
-/// LayerStackの量子化済みパラメータ。配列は詰め物のない行優先である。
-/// フィールドは学習器の書き出し用に公開し、全ての不変条件は`new`で検査する。
+/// Unvalidated quantized parameters for constructing a [`LayerStackNetwork`].
+///
+/// Weight vectors are unpadded and stored in row-major order. All invariants (dimensions,
+/// accumulator bounds, value ranges, and horizontal mirror sharing) are checked by
+/// [`LayerStackNetwork::new`].
 pub struct LayerStackParameters {
-    /// 第1層の幅。2〜1,024の偶数。
+    /// First-layer width `H`, an even integer in `2..=1024`.
     pub width: usize,
-    /// 評価値へ換算する正の除数。
+    /// Positive divisor converting integer network output to centipawns.
     pub fv_scale: i32,
-    /// 第1層のバイアスH個。
+    /// First-layer biases (`H` elements).
     pub ft_biases: Vec<i16>,
-    /// 第1層の重み13,680×H個。
+    /// First-layer row-major weights (`13_680 * H` elements).
     pub ft_weights: Vec<i16>,
-    /// PSQTのバイアス。0だけを受理する。
+    /// PSQT bias; only `0` is accepted.
     pub psqt_bias: i32,
-    /// 基底特徴ごとのPSQTの重み13,680個。
+    /// Per-feature PSQT weights (`13_680` elements).
     pub psqt_weights: Vec<i32>,
-    /// L1のバイアス16個。
+    /// L1 biases (`16` elements; the final element is the skip connection).
     pub l1_biases: Vec<i32>,
-    /// L1の重み16×H個。
+    /// L1 row-major weights (`16 * H` elements).
     pub l1_weights: Vec<i8>,
-    /// L2のバイアス32個。
+    /// L2 biases (`32` elements).
     pub l2_biases: Vec<i32>,
-    /// L2の重み32×30個。
+    /// L2 row-major weights (`32 * 30` elements).
     pub l2_weights: Vec<i8>,
-    /// 出力のバイアス。
+    /// Scalar output bias.
     pub output_bias: i32,
-    /// 出力の重み32個。
+    /// Output weights (`32` elements).
     pub output_weights: Vec<i8>,
 }
 
-/// 値域と鏡映共有を検査済みのA型LayerStack。
+/// Validated [`FeatureSet::A`] LayerStack NNUE network with pairwise multiplication, a
+/// `16 -> 30 -> 32 -> 1` dense head with skip connection, and a PSQT path.
 pub struct LayerStackNetwork {
     ft: FeatureTransformer<A>,
     fv_scale: i32,
@@ -78,9 +82,17 @@ pub(crate) struct LayerStackBreakdown {
 }
 
 impl LayerStackNetwork {
-    /// 寸法、累算値の上限、後段とPSQTの値域、A型の鏡映共有を検査して構築する。
-    /// 第1層はVecの所有権をBoxへ移し、重みの複製を作らない。
-    /// 鏡映対は第1層の半幅回転、バイアスの前後半の一致、PSQTの一致を要求する。
+    /// Validates dimensions, accumulator bounds, dense and PSQT value ranges, and
+    /// [`FeatureSet::A`] horizontal mirror sharing, then constructs a [`LayerStackNetwork`].
+    ///
+    /// Horizontal mirror pairs must satisfy half-width-rotated first-layer weights, equal first
+    /// and second halves in `ft_biases`, and equal `psqt_weights`. Ownership of the first-layer
+    /// weight buffer is transferred without copying.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError`] if any parameter length, range, accumulator bound, or mirror
+    /// constraint is violated.
     pub fn new(p: LayerStackParameters) -> Result<Self, FormatError> {
         check_scale(p.fv_scale)?;
         validate_ft(FeatureSet::A, p.width, &p.ft_biases, &p.ft_weights)?;
@@ -128,15 +140,16 @@ impl LayerStackNetwork {
             accumulator_stats: Default::default(),
         })
     }
-    /// 第1層の幅を返す。
+    /// Returns the first-layer width `H`.
     pub fn width(&self) -> usize {
         self.ft.width()
     }
-    /// 評価値へ換算する正の除数を返す。
+    /// Returns the positive divisor converting integer network output to centipawns.
     pub fn fv_scale(&self) -> i32 {
         self.fv_scale
     }
-    /// tataraのLayerStack形式で、区分数1、PSQTありとして書き出す。
+    /// Encodes this network in tatara LayerStack format (single bucket, LEB128 feature
+    /// transformer, and PSQT).
     pub fn encode(&self) -> Vec<u8> {
         let mut bytes = header(FeatureSet::A, self.width(), self.fv_scale);
         bytes.extend(1_u32.to_le_bytes());
@@ -149,7 +162,13 @@ impl LayerStackNetwork {
         self.dense.original.encode(&mut bytes, self.width(), 30);
         bytes
     }
-    /// tataraのLayerStack形式を読み、`new`と同じ値域・鏡映共有条件を検査する。
+    /// Decodes a tatara LayerStack network from `bytes` and applies all checks enforced by
+    /// [`Self::new`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError`] if `bytes` fails header, hash, bucket-count, LEB128, padding,
+    /// trailing-byte, or parameter validation.
     pub fn decode(bytes: &[u8]) -> Result<Self, FormatError> {
         let mut r = Reader::new(bytes);
         let (width, fv_scale) = read_header(&mut r, FeatureSet::A)?;
@@ -180,7 +199,10 @@ impl LayerStackNetwork {
             output_weights: dense.output_weights,
         })
     }
-    /// 手番側の視点で全再計算する。A型では王駒の文脈を必要としない。
+    /// Evaluates `position` from the side to move's perspective in centipawns by full
+    /// recomputation.
+    ///
+    /// Because [`FeatureSet::A`] does not require a royal anchor, this evaluation is infallible.
     pub fn evaluate(&self, position: &Position) -> i32 {
         self.evaluate_accumulator(&self.refresh(position), position.side_to_move())
     }

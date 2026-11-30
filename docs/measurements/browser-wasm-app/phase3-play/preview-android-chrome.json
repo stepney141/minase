@@ -1,0 +1,21 @@
+{
+  "userAgent": "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+  "pass": true,
+  "plies": 9998,
+  "rules": "L0,P0,R1,E0",
+  "samplesMs": [
+    103.10000002384186,
+    70,
+    67.39999997615814,
+    63.89999997615814,
+    65.40000003576279,
+    63.69999998807907,
+    64.10000002384186,
+    64.5,
+    64.5,
+    64.39999997615814
+  ],
+  "maxMs": 103.10000002384186,
+  "limitMs": 200,
+  "withinLimit": true
+}

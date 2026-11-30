@@ -6,7 +6,7 @@ use minase_core::{
     PieceKind::{CrownPrince, GoldGeneral, King, Pawn},
 };
 use minase_trainer::nnue::{
-    data::{BatchSlot, Error, PackedOccurrence, SENTINEL, build_batches},
+    data::{BatchSlot, Error, PackedOccurrence, SENTINEL},
     simple::Features,
 };
 #[test]
@@ -79,7 +79,7 @@ fn valued_teacher_with_ambiguous_anchor_reports_file_game_and_ply() {
         None,
     );
     let fixture = common::Fixture::new(&[p]);
-    let error = build_batches(&fixture.dataset, FeatureSet::HalfKpVm, &[&[0]]).unwrap_err();
+    let error = BatchSlot::build(&fixture.dataset, FeatureSet::HalfKpVm, &[0]).unwrap_err();
     match error {
         Error::TeacherAnchor {
             path,
@@ -217,7 +217,7 @@ fn memory_and_spill_preserve_anchor_error_origin_and_skip_valueless_entries() {
             .unwrap();
         assert_eq!(dataset.record_count(), if with_value { 3 } else { 2 });
         let indices: Vec<_> = (0..dataset.record_count()).collect();
-        let memory = build_batches(&dataset, FeatureSet::HalfKpVm, &[&indices]);
+        let memory = BatchSlot::build(&dataset, FeatureSet::HalfKpVm, &indices);
         let spill = SpillStore::create(
             std::slice::from_ref(&path),
             None,

@@ -5,60 +5,62 @@ use crate::board::{Bitboard, RAW_SQUARE_COUNT, Square};
 use crate::piece::{Color, PieceKind};
 use core::fmt;
 
-/// [`Position`]の操作または[`Position::validate`]が検出する不正な状態。
+/// Invalid position state detected by a [`Position`] operation or [`Position::validate`].
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum PositionError {
-    /// 先獅子の獅子捕獲升に手番側の駒がある。
+    /// The lion-capture square is occupied by a piece belonging to the side to move.
     InvalidLionCapture {
-        /// 問題の獅子捕獲升。
+        /// The invalid lion-capture square.
         square: Square,
     },
-    /// 番兵位置に番兵コード以外が置かれている。
+    /// A sentinel padding slot in the board array holds a value other than [`PieceCode::WALL`](crate::PieceCode::WALL).
     PaddingIsNotWall {
-        /// 検出した生の駒コード値。
+        /// The raw board byte found in the padding slot.
         raw: u8,
     },
-    /// 有効升に番兵コードが置かれている。
+    /// A valid 12×12 board square holds [`PieceCode::WALL`](crate::PieceCode::WALL).
     ValidSquareIsWall {
-        /// 問題の升。
+        /// The affected board square.
         square: Square,
     },
-    /// 駒コードから色または駒種を復元できない。
+    /// A non-empty board square holds a piece code whose color or kind cannot be decoded.
     InvalidPieceCode {
-        /// 問題の升。
+        /// The affected board square.
         square: Square,
     },
-    /// 盤面配列と占有集合が食い違っている。
+    /// The board array and the occupied bitboard disagree on whether a square is occupied.
     OccupancyMismatch {
-        /// 問題の升。
+        /// The affected board square.
         square: Square,
     },
-    /// 両対局者の駒集合が重なっている。
+    /// The per-color bitboards for Black and White overlap.
     ColorOverlap,
-    /// 対局者別集合の集計が合わない。
+    /// A per-color bitboard disagrees with the union of its per-kind bitboards or with occupancy.
     ColorAggregateMismatch {
-        /// 問題の対局者。
+        /// The color whose aggregate bitboard is inconsistent.
         color: Color,
     },
-    /// 駒種別集合が盤面配列と合わない。
+    /// A piece on the board is missing from its corresponding per-color, per-kind bitboard.
     KindMismatch {
-        /// 問題の升。
+        /// The affected board square.
         square: Square,
-        /// 問題の対局者。
+        /// The color of the piece on `square`.
         color: Color,
-        /// 問題の駒種。
+        /// The kind of the piece on `square`.
         kind: PieceKind,
     },
-    /// いずれかのビットボードで番兵ビットが立っている。
+    /// One or more padding bits outside the 12×12 board are set in an internal bitboard.
     PaddingBitSet,
-    /// 成り権保留ビットの升に適格な駒がない。
+    /// A bit is set in the deferred promotion set for a square without an eligible piece.
     InvalidPromotionDeferred {
-        /// 問題の升。
+        /// The ineligible square.
         square: Square,
     },
-    /// 通常Zobrist値が盤面・手番・先獅子状態からの再計算値と一致しない。
+    /// The incremental main Zobrist hash does not match the value recomputed from the board,
+    /// side to move, and lion capture trigger.
     ZobristMismatch,
-    /// 成り権保留Zobrist値が成り権保留集合からの再計算値と一致しない。
+    /// The incremental deferred-promotion Zobrist hash does not match the value recomputed from
+    /// the deferred promotion bitboard.
     RightsZobristMismatch,
 }
 
@@ -77,10 +79,16 @@ impl fmt::Display for PositionError {
 impl std::error::Error for PositionError {}
 
 impl Position {
-    /// 盤面配列・ビットボード集計・両Zobrist値の整合など、内部不変条件を検査する。
+    /// Validates internal representation invariants across the board array, bitboard aggregates,
+    /// deferred promotion flags, and both Zobrist hashes.
     ///
-    /// 通常Zobrist値を盤面、手番、および先獅子状態から再計算し、
-    /// 成り権保留Zobrist値を保留集合から再計算して、各増分値と一致することを確かめる。
+    /// Both the main Zobrist hash (board, side to move, and lion capture trigger) and the
+    /// deferred-promotion Zobrist hash are recomputed from scratch and compared against the
+    /// incrementally maintained values.
+    ///
+    /// # Errors
+    ///
+    /// Returns the first [`PositionError`] variant describing any detected inconsistency.
     pub fn validate(&self) -> Result<(), PositionError> {
         let union = self.by_color[0] | self.by_color[1];
         if union != self.occupied {

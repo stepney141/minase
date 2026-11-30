@@ -85,7 +85,7 @@ pub(super) fn improving_uses_corrected_evaluations() {
             zero_position_correction(searcher, &board);
             store_position_correction(searcher, &board, 512);
             let correction = position_correction(searcher, side, 2);
-            let raw = evaluate(searcher.network, &board);
+            let raw = evaluate(searcher.evaluation, &board);
             let corrected = corrected_static_eval(raw, correction);
             assert_ne!(corrected, raw);
             searcher.static_evals[0] = corrected - previous_difference;
@@ -112,7 +112,7 @@ pub(super) fn root_and_full_window_nodes_store_corrected_evaluation() {
             zero_position_correction(searcher, &board);
             store_position_correction(searcher, &board, 512);
             let correction = position_correction(searcher, side, 0);
-            let raw = evaluate(searcher.network, &board);
+            let raw = evaluate(searcher.evaluation, &board);
             let corrected = corrected_static_eval(raw, correction);
             assert_ne!(corrected, raw);
             searcher.static_evals[0] = i32::MIN;

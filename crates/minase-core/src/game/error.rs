@@ -5,12 +5,13 @@ use core::fmt;
 use crate::movegen::IllegalMove;
 use crate::mv::Move;
 
-/// 対局管理層が着手を拒否した原因。
+/// Reason why [`Game::play`](super::Game::play) rejected a move as illegal.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum IllegalMoveCause {
-    /// 駒の動きまたは獅子の捕獲制限に反する着手。
+    /// The move violates piece movement, promotion rules, or lion capture restrictions.
     Movement,
-    /// R2またはR3が禁止する反復着手(第31条)。
+    // 根拠: chu-shogi.md 第31条。
+    /// The move is forbidden by repetition rule R2 or R3.
     Repetition,
 }
 
@@ -25,16 +26,18 @@ impl fmt::Display for IllegalMoveCause {
 
 impl std::error::Error for IllegalMoveCause {}
 
-/// 着手または対局操作が受理されなかった原因。
+/// Error returned when a move or game action is rejected by [`Game`](super::Game).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum GameError {
-    /// 対局が既に終了している(第26条第12項)。
+    // 根拠: chu-shogi.md 第26条第12項。
+    /// The game has already finished.
     GameAlreadyOver,
-    /// 不合法な着手(第26条)。
+    // 根拠: chu-shogi.md 第26条。
+    /// The submitted move is illegal.
     IllegalMove {
-        /// 拒否された着手。
+        /// The rejected move.
         mv: Move,
-        /// 拒否の原因。
+        /// The reason why the move was rejected.
         cause: IllegalMoveCause,
     },
 }

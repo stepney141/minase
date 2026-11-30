@@ -396,7 +396,7 @@ impl Searcher<'_> {
         let mut best_move_rank = 0;
         while let Some((mv, capture)) = self.move_pickers[ply as usize].next(
             position,
-            self.network,
+            self.evaluation,
             &self.generator,
             MovePickerContext {
                 quiet_sort_limit,

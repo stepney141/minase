@@ -3,8 +3,7 @@
 use std::sync::atomic::Ordering as AtomicOrdering;
 use std::time::Duration;
 
-use crate::eval::nnue::Network;
-use crate::eval::nnue::SearchEvaluator;
+use crate::eval::search::{SearchEvaluator, SearchWeights};
 use crate::search::events::StopReason;
 use crate::search::{DRAW_SCORE, MAX_PLY, REPETITION_WIN, SearchRepetition, TranspositionTable};
 use minase_core::board::{BOARD_SQUARE_COUNT, Square};
@@ -71,7 +70,7 @@ impl RepetitionHistory {
 /// ワーカー固有の探索状態を構築する。
 #[allow(clippy::too_many_arguments)]
 pub(super) fn new_searcher<'a>(
-    nnue: &'a Network,
+    weights: SearchWeights<'a>,
     position: &Position,
     rules: MoveRules,
     repetition: SearchRepetition,
@@ -87,7 +86,7 @@ pub(super) fn new_searcher<'a>(
     continuation_history: &'a ContinuationHistory,
     pawn_history: &'a PawnHistory,
 ) -> Searcher<'a> {
-    let evaluator = SearchEvaluator::new(nnue, position);
+    let evaluator = SearchEvaluator::new(weights, position);
     let root_pawn_key = pawn_key(position);
     let root_correction_keys = correction_piece_keys(position);
     Searcher {
@@ -101,7 +100,7 @@ pub(super) fn new_searcher<'a>(
         path_state_at_interrupt: None,
         #[cfg(feature = "search-stats")]
         stats: crate::search::SearchStats::default(),
-        network: nnue,
+        evaluation: weights,
         rules,
         repetition,
         draw_value,
@@ -119,6 +118,7 @@ pub(super) fn new_searcher<'a>(
         null_move_boundary: None,
         nodes: 0,
         shared,
+        on_poll: None,
         stop_reason: None,
         ponder_iteration: None,
         root_depth: 0,
@@ -270,8 +270,8 @@ pub(super) struct Searcher<'a> {
     /// このワーカーだけが更新する探索統計。
     #[cfg(feature = "search-stats")]
     pub(super) stats: crate::search::SearchStats,
-    /// 探索中に使う検証済み学習NNUE。
-    pub(super) network: &'a Network,
+    /// 静かな手の同点破りにも使う評価源。
+    pub(super) evaluation: SearchWeights<'a>,
     /// 探索内の着手適用に使う規則。
     pub(super) rules: MoveRules,
     /// 採用中の反復規則と、規則が要する根の時点の状態。
@@ -309,6 +309,8 @@ pub(super) struct Searcher<'a> {
     pub(super) nodes: u64,
     /// 探索チームで共有する停止状態と予算。
     pub(super) shared: &'a SharedSearch<'a>,
+    /// 呼び出したスレッドで動く主ワーカーだけに設定する入力照会。
+    pub(super) on_poll: Option<&'a mut dyn FnMut(u32)>,
     /// 中断時に記録する停止条件。
     pub(super) stop_reason: Option<StopReason>,
     /// 先読みで始めた主ワーカーだけが記録する反復。
@@ -345,7 +347,7 @@ pub(super) struct Searcher<'a> {
     pub(super) move_pickers: Vec<MovePicker>,
     /// ワーカー内で共有する捕獲価値の順位。
     pub(super) capture_ranks: CaptureRanks,
-    /// plyごとのNNUE累算値。
+    /// plyごとの評価累算値。
     pub(super) evaluator: SearchEvaluator<'a>,
     /// 評価または子の探索まで保留する更新。親は子へ進む前に必ず確定する。
     pub(super) pending_accumulators: Vec<Option<PendingAccumulator>>,
@@ -633,11 +635,19 @@ impl Searcher<'_> {
 
     /// 先読みの的中時刻を先に読み、hard limitを反復の完了時刻予測より先に検査する。
     ///
+    /// 入力照会があれば時間上限や的中時刻を読む前に呼び、受け付けた停止を直ちに検査する。
     /// 的中前は時間で止めず、的中後は的中からの経過時間でhard limitを判定する。
     /// 先読みから続く主ワーカーの反復は、最初の時計検査で詰みによる早期停止を判定し、
     /// 的中前に始めていた場合だけ[`iteration_prediction_fits`]を当て直す。
     /// 秒読み期と固定時間だけを指定した探索では、この当て直しを行わず、hard limitだけで中断する。
     pub(super) fn check_time(&mut self) -> bool {
+        if let Some(poll) = &mut self.on_poll {
+            poll(self.path_moves.len() as u32);
+            if self.shared.observe_external_stop() {
+                self.stop_reason = Some(StopReason::ExternalStop);
+                return false;
+            }
+        }
         let Some(limit) = self.shared.hard_limit else {
             return true;
         };
