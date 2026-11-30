@@ -2,7 +2,7 @@
 
 ## 目的
 
-[設計書](../../plans/mcts-search-gpu-speedup.md)のフェーズ3として、新しい葉ごとに根の対局状態`Game`から経路を指し直す処理（`Driver::classify_child`）の時間の内訳を測り、直前に再生した経路と共通する接頭辞の`Game`を再利用する版が`bench`を速くするかを確かめて、採るかを決める。
+[設計書](../../plans/archived/mcts-search-gpu-speedup.md)のフェーズ3として、新しい葉ごとに根の対局状態`Game`から経路を指し直す処理（`Driver::classify_child`）の時間の内訳を測り、直前に再生した経路と共通する接頭辞の`Game`を再利用する版が`bench`を速くするかを確かめて、採るかを決める。
 
 ## コマンドライン
 

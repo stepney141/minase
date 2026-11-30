@@ -3,26 +3,21 @@
 ## 先に読む要約
 
 中将棋エンジンminaseの、方策と価値を出すニューラルネットワーク（以下、ネットまたはNN）で導くモンテカルロ木探索の対局用PV-MCTS（Policy-Value Monte Carlo Tree Search）について、葉を集めてネットでまとめて評価するループを見直し、同じ持ち時間で探索できるシミュレーションの数を増やす。
-[ボトルネック調査報告](../audits/gpu-computation-bottlenecks-2026-11-28.md)の実測では、作業機（開発者の手元の計算機、GPUはRTX 3060 Ti）のTensorRTによるFP16（半精度浮動小数点数）の推論は、1回に送る局面の数（バッチ幅）16で最大の速さの93%に達する一方、探索はネットの推論が終わるまで止まっていた。
+[ボトルネック調査報告](../../audits/gpu-computation-bottlenecks-2026-11-28.md)の実測では、作業機（開発者の手元の計算機、GPUはRTX 3060 Ti）のTensorRTによるFP16（半精度浮動小数点数）の推論は、1回に送る局面の数（バッチ幅）16で最大の速さの93%に達する一方、探索はネットの推論が終わるまで止まっていた。
 本計画はまず1手の時間の内訳と、同じ局面を何度も推論している割合（重複率）を測る計測を加え、その結果に基づいて候補を作り、速さで選別する。
 候補は、葉を集める段階で引くNN出力キャッシュ（当たった葉はバッチを待たずにその場で木へ反映する）、バッチ幅の既定値の見直し、先行するチェスのエンジンLeela Chess Zero（lc0）に倣う衝突の予算とQ値を下げない仮想訪問、根からの経路の再生の軽量化、および推論中に次の葉を集める推論と収集の重ね合わせ（特徴の符号化を推論器の外へ出すことを含む）である。
-選別を通った変更は、まとめて1つの候補とし、本計画の着手前のmasterを基準とする段階ゲート（短い持ち時間STCと長い持ち時間LTCの対局で、逐次確率比検定GSPRTが勝敗から判定する、[棋力測定の手引き](../guides/sprt.md)の手順）で採否を決める。速さを上げる変更なので、利用者の決定により、仮説は「10 Elo弱い」と「同等」の非劣性の検定とし、明確な棋力の低下がなければ採用する。
+選別を通った変更は、まとめて1つの候補とし、本計画の着手前のmasterを基準とする段階ゲート（短い持ち時間STCと長い持ち時間LTCの対局で、逐次確率比検定GSPRTが勝敗から判定する、[棋力測定の手引き](../../guides/sprt.md)の手順）で採否を決める。速さを上げる変更なので、利用者の決定により、仮説は「10 Elo弱い」と「同等」の非劣性の検定とし、明確な棋力の低下がなければ採用する。
 推論と収集の重ね合わせについては、停止、時間切れ、評価のエラー、根の勝敗の確定のどの経路でも、集めた葉が1回だけ木へ反映されるか取り消されることを保証する。
 完了条件は、選別と段階ゲートの結果が測定記録に残り、採った変更がこの保証を満たして実装されていることである。
 
 ## 状態
 
-進行中。2026年11月28日に起案し、2026年11月29日に着手した。
-フェーズ1〜4の実装と速度の選別は終わった。
-[フェーズ1の計測](../measurements/mcts-search-gpu-speedup/mcts-search-gpu-speedup-profile.md)では、STCの1手の時間の91〜93%がネットの実行で、推論に送った局面の16〜18%は同じ対局で既に推論した局面だった。
-選別を通ったのは、葉の収集の段階のNNキャッシュ（[測定](../measurements/mcts-search-gpu-speedup/mcts-search-gpu-speedup-cache-batch.md)、STCの再生でバッチの上限256の毎秒のシミュレーション数が+38%）と、推論と葉の収集の重ね合わせ（[測定](../measurements/mcts-search-gpu-speedup/mcts-search-gpu-speedup-pipeline.md)、約+2%）であり、符号化の分離は重ね合わせの前提として入れた。
-衝突の予算とQを動かさない仮想訪問（[測定](../measurements/mcts-search-gpu-speedup/mcts-search-gpu-speedup-collision.md)）、経路の再生の軽量化（[測定](../measurements/mcts-search-gpu-speedup/mcts-search-gpu-speedup-replay.md)）、およびバッチの上限の既定値の変更は採らなかった。
-まとめた候補は[スモークテスト](../measurements/mcts-search-gpu-speedup/mcts-search-gpu-speedup-bundle-smoke.md)で時間切れと異常が0件だった。
-2回目の強化学習のネットどうしと既定の`NnBatchSize` 256ではSTCの対局がほとんど反復の引き分けに終わるので、段階ゲートは、利用者の決定に従って1回目の強化学習のサイクル32のネットを現行の形式に書き換えたものと規則JCSAを使い、過去のMCTSどうしの測定と同じ`NnBatchSize` 16で行う。
-段階ゲートは、利用者の決定で非劣性の検定（H0はelo=−10、H1はelo=0）とした。
-[STC](../measurements/mcts-search-gpu-speedup/mcts-search-gpu-speedup-bundle-stc.md)は337ペアで`H1`（候補の得点率55.3%）となった。
-2026年11月30日5時44分に、同じ仮説のLTC（測定名`mcts-search-gpu-speedup-bundle-ltc`）を始めた。
-次の一手は、LTCの判定を待ち、`H1`なら完了の移し替えに進むことである。
+本書は完了時点で凍結した記録であり、以後の変更を反映しない。現行の仕様はコードのdocコメントに、設計判断は[docs/adr/](../../adr/README.md)にある。
+完了（一部不採用）。2026年11月28日に起案し、11月29日に着手し、11月30日に完了した。
+葉の収集の段階のNNキャッシュ、探索側の符号化、および推論と葉の収集の重ね合わせを採り、衝突の予算、Qを動かさない仮想訪問、経路の再生の軽量化、推論器の中のキャッシュ、早期送信、およびバッチの上限の既定値の変更は採らなかった。
+まとめた候補は、着手前のmasterを基準とする非劣性の段階ゲート（H0はelo=−10、H1はelo=0）を、[STC](../../measurements/mcts-search-gpu-speedup/mcts-search-gpu-speedup-bundle-stc.md)（337ペア、得点率55.3%）と[LTC](../../measurements/mcts-search-gpu-speedup/mcts-search-gpu-speedup-bundle-ltc.md)（175ペア、得点率62.3%）の`H1`で通った。
+STCの再生で、毎秒のシミュレーション数は既定のバッチの上限256で約40%増えた（[キャッシュの測定](../../measurements/mcts-search-gpu-speedup/mcts-search-gpu-speedup-cache-batch.md)、[重ね合わせの測定](../../measurements/mcts-search-gpu-speedup/mcts-search-gpu-speedup-pipeline.md)）。
+不採用の候補の根拠は[衝突の予算と仮想訪問の測定](../../measurements/mcts-search-gpu-speedup/mcts-search-gpu-speedup-collision.md)と[経路の再生の測定](../../measurements/mcts-search-gpu-speedup/mcts-search-gpu-speedup-replay.md)にあり、決定は[ADR](../../adr/search-mcts-games-by-puct-with-a-collection-side-nn-cache-and-overlapped-inference.md)に移した。
 
 ## 目的
 
@@ -34,26 +29,26 @@
 
 本計画の対象は、`crates/minase/src/search/mcts/`配下の`engine.rs`、`driver.rs`、`tree.rs`、および`puct.rs`を含む探索制御と、`crates/minase/src/nn/`配下の`onnx.rs`、`encoding.rs`、および`evaluator.rs`を含む対局推論境界である。
 
-一方で、`crates/minase/src/bin/minase/zero_selfplay/`とPyTorch製学習器は[AlphaZero型探索の学習器と自己対局生成のGPU実行の高速化の設計書](archived/alphazero-rl-gpu-speedup.md)へ分離する。
-さらに`crates/minase`全体の`unsafe_code = "forbid"`制約およびPUCT（Predictor Upper Confidence Trees）定数自体の数値最適化は変更対象から外し、定数調整は[PUCTの係数と方策の温度をSPSAで調整する設計書](mcts-puct-spsa.md)で扱う。
+一方で、`crates/minase/src/bin/minase/zero_selfplay/`とPyTorch製学習器は[AlphaZero型探索の学習器と自己対局生成のGPU実行の高速化の設計書](alphazero-rl-gpu-speedup.md)へ分離する。
+さらに`crates/minase`全体の`unsafe_code = "forbid"`制約およびPUCT（Predictor Upper Confidence Trees）定数自体の数値最適化は変更対象から外し、定数調整は[PUCTの係数と方策の温度をSPSAで調整する設計書](../mcts-puct-spsa.md)で扱う。
 
 ## 依存関係
 
 設計および実装は、以下の既存規約と提案文書を出発点とする。
 ここでADRはArchitecture Decision Record（アーキテクチャ決定記録）を指す。
 
-- 木構造と仮想損失の枠組みは[仮想損失バッチ付きPUCTによるMCTS探索のADR](../adr/search-mcts-games-by-puct-with-virtual-loss-batches.md)に従う。
-- GPUとCPU間の推論境界では、[ピン留めメモリのuint8入力とパック済みFP16方策によるZero推論テンソル交換のADR](../adr/exchange-zero-inference-tensors-as-uint8-inputs-and-packed-fp16-policies-in-pinned-memory.md)と`unsafe_code = "forbid"`制約（[GPU学習器コードにのみunsafeを許可するADR](../adr/allow-unsafe-only-in-the-trainer-gpu-code.md)）を維持する。
-- 本設計書は[Leela Chess Zeroから移せる工夫の提案](../proposals/lc0-transfer-candidates.md)の4項目および[AlphaZero型探索の棋力差の提案](../proposals/alphazero-strength-gap.md)の3項目を統合して実現する。
+- 木構造と仮想損失の枠組みは[仮想損失バッチ付きPUCTによるMCTS探索のADR](../../adr/archive/search-mcts-games-by-puct-with-virtual-loss-batches.md)に従う。
+- GPUとCPU間の推論境界では、[ピン留めメモリのuint8入力とパック済みFP16方策によるZero推論テンソル交換のADR](../../adr/exchange-zero-inference-tensors-as-uint8-inputs-and-packed-fp16-policies-in-pinned-memory.md)と`unsafe_code = "forbid"`制約（[GPU学習器コードにのみunsafeを許可するADR](../../adr/allow-unsafe-only-in-the-trainer-gpu-code.md)）を維持する。
+- 本設計書は[Leela Chess Zeroから移せる工夫の提案](../../proposals/lc0-transfer-candidates.md)の4項目および[AlphaZero型探索の棋力差の提案](../../proposals/alphazero-strength-gap.md)の3項目を統合して実現する。
 前者から引き継ぐ項目は第1に実戦のバッチ幅の選び直しと1手の時間の内訳の計測、第2にNN評価の重複の計数と対局用のNNキャッシュおよびバッチ内の重複の除去、第3にQを動かさない仮想訪問と木が大きいときだけの衝突の予算、第4にNNの推論の間に次の葉を集める重ね合わせと推論器が空いたときの早期の送信である。
 後者から引き継ぐ項目は、経路の再生を軽くすること、推論と木の処理を重ね合わせること、およびNNキャッシュである。
-- 先行エンジン比較の根拠として[lc0探索調査メモ](../research/lc0-transfer/search.md)および[棋力差探索調査メモ](../research/alphazero-strength-gap/search.md)を参照する。
+- 先行エンジン比較の根拠として[lc0探索調査メモ](../../research/lc0-transfer/search.md)および[棋力差探索調査メモ](../../research/alphazero-strength-gap/search.md)を参照する。
 
 ## 設計判断
 
 ### バッチ幅、衝突予算（collision budget）、およびQ値中立仮想訪問virtual visitと先行実装比較
 
-[lc0探索調査メモ](../research/lc0-transfer/search.md)に確認されたとおり、`lc0`のコードは小バッチ最適化のプルリクエストPR `#1532`、木規模に応じた衝突予算拡大関数`CalculateCollisionsLeft`を導入したPR `#1540`、推論器空き時の早期送信を導入したPR `#1503`、バッチ内重複排除のPR `#2417`、および探索項分母のみで進行中訪問数を数えて平均行動価値Qを下げない`GetNStarted()`を備える。
+[lc0探索調査メモ](../../research/lc0-transfer/search.md)に確認されたとおり、`lc0`のコードは小バッチ最適化のプルリクエストPR `#1532`、木規模に応じた衝突予算拡大関数`CalculateCollisionsLeft`を導入したPR `#1540`、推論器空き時の早期送信を導入したPR `#1503`、バッチ内重複排除のPR `#2417`、および探索項分母のみで進行中訪問数を数えて平均行動価値Qを下げない`GetNStarted()`を備える。
 これに対して`dlshogi`および現行の`minase`は、仮想損失を訪問回数とQ値の分母双方へ加算しており（`puct.rs` 94〜99行目）、かつ`engine.rs`の`run_inner`が最初の`Step::Collision`で即座にバッチ収集を打ち切るため、既定バッチ幅256が衝突で細切れに割れるか逆に長大バッチで`timed_batch_size`の時間残余見積もり誤差を拡大させる。
 
 そこでフェーズ1では1手の時間を木の持ち越し準備、葉収集と盤面再生、特徴符号化、GPU推論、逆伝播、および最善手構築に分けて実測し、`HardLimit`や衝突発生頻度を定量化する。
@@ -80,7 +75,7 @@ lc0は衝突の予算と仮想訪問を組み合わせて使うが、minaseの�
 
 起案の時点では、ネットの出力を保持するキャッシュはどこにもなかった。
 `crates/minase/src/nn/hash_evaluator.rs`の`HashEvaluator`は`bench`専用の無状態非暗号ハッシュ関数FNV-1a（Fowler-Noll-Vo hash function 1a）評価器であり、実モデル出力を保持しないので、キャッシュの実装母体には使わない。
-その後、[AlphaZero型探索の学習器と自己対局生成のGPU実行の高速化](archived/alphazero-rl-gpu-speedup.md)が、自己対局の生成器のために、推論器`OnnxEvaluator`の中に有界のキャッシュとバッチ内の重複除去（`OnnxEvaluator::with_output_cache`、`crates/minase/src/nn/output_cache.rs`）を入れた。
+その後、[AlphaZero型探索の学習器と自己対局生成のGPU実行の高速化](alphazero-rl-gpu-speedup.md)が、自己対局の生成器のために、推論器`OnnxEvaluator`の中に有界のキャッシュとバッチ内の重複除去（`OnnxEvaluator::with_output_cache`、`crates/minase/src/nn/output_cache.rs`）を入れた。
 
 このキャッシュを対局用の推論器でそのまま有効にすると、キャッシュに当たった局面もバッチの枠を使うので、バッチの行が減るだけで、小さいバッチではGPUの1回の推論の時間がほとんど変わらない。
 さらに、符号化した22,896バイトの入力の全体をハッシュして照合する費用が加わる。
@@ -111,7 +106,7 @@ lc0は衝突の予算と仮想訪問を組み合わせて使うが、minaseの�
 
 推論スレッドが空いたときに最大バッチ幅未満でも送る早期送信（`lc0`のPR `#1503`）は入れない。
 送る時点が推論の完了の時刻に依存し、同じ評価器の出力に対しても探索の結果がスレッドの実行の順序で変わるので、ハッシュの評価器で探索の結果の一致を確かめる`bench`の回帰検出が使えなくなるからである。
-さらに、作業機のSTCの再生では、探索スレッドが推論の結果を待つ時間がネットの実行時間の94〜99%だった（[測定](../measurements/mcts-search-gpu-speedup/mcts-search-gpu-speedup-pipeline.md)）。探索側が推論を待つことがほとんどなので、推論スレッドが葉の収集を待って空く時間は小さいと考えられるが、推論スレッドの待ちの時間は測っていないので、早期送信で得られる時間は確認していない。
+さらに、作業機のSTCの再生では、探索スレッドが推論の結果を待つ時間がネットの実行時間の94〜99%だった（[測定](../../measurements/mcts-search-gpu-speedup/mcts-search-gpu-speedup-pipeline.md)）。探索側が推論を待つことがほとんどなので、推論スレッドが葉の収集を待って空く時間は小さいと考えられるが、推論スレッドの待ちの時間は測っていないので、早期送信で得られる時間は確認していない。
 
 並列パイプライン導入にあたっては、全5種の停止理由`StopReason`（`DepthCompleted`、`NodeLimit`、`SoftLimit`、`HardLimit`、および`ExternalStop`）、`Step::Capacity`の扱い、評価器エラー、ワーカースレッド終了、根の勝敗確定、ならびにGPU推論実行中の外部停止割り込みに対する終了契約を厳密に定める。
 `Step::Capacity`に到達した際は、有限探索では`NodeLimit`として探索を停止し、無期限探索では外部停止まで待機する。
@@ -149,13 +144,13 @@ NNキャッシュとバッチ内重複除去を対局の探索で有効にし、
 2. 1手の時間の内訳（固定ノードとSTCの再生）を測り、バッチの充填、NNキャッシュの当たりの割合、推論の結果を待った時間、および毎秒のシミュレーション数を記録する。速さの比較では、同じ負荷で版を交互に測り、増分が測定の幅を超える変更だけを残す。
 3. 短い秒読みと加算なしの持ち時間で、同時対局数2のスモークテストを行い、まとめた候補の時間切れが0件であることを確かめる。
 4. 探索における葉の振り分け、バッチ幅、衝突予算、仮想訪問、キャッシュ、または非同期順序を変える変更は、各段階では速さで選別し、選別を通った変更をまとめた1つの候補を、本計画の着手前のmasterを基準として、STCとLTCのペンタノミアルGSPRTの非劣性の検定（H0はelo=−10、H1はelo=0、α＝β＝0.05）で判定する。
-この計画の変更は速さを上げるもので、利用者の決定（2026年11月29日）により、明確な棋力の低下がない限り採用する。[棋力測定の手引き](../guides/sprt.md)の標準の仮説（H0はelo=0、H1はelo=10）は10 Eloの改善を示せない候補を採らないので、この方針と合わない。
+この計画の変更は速さを上げるもので、利用者の決定（2026年11月29日）により、明確な棋力の低下がない限り採用する。[棋力測定の手引き](../../guides/sprt.md)の標準の仮説（H0はelo=0、H1はelo=10）は10 Eloの改善を示せない候補を採らないので、この方針と合わない。
 非劣性の検定の`H1`は「10 Elo以上弱いとは言えない」、`H0`は「10 Elo程度弱い」を意味する。
 STCが`H1`ならLTCへ進み、上限3,000ペアで`pending`ならLLRが0以上のときだけLTCへ進む。採用はLTCの`H1`が決める。
 候補ごとに個別のSPRTを行うと作業機のGPUを数週間以上占有するので、利用者の決定（2026年11月29日）により、まとめた候補の判定1回に絞った。
 まとめた候補が`H0`となった場合は、変更を分けて原因を調べる。
 標準の仮説で始めたSTC（測定名`mcts-search-gpu-speedup-bundle-stc-h1-10`）は、この決定のために97ペア（LLR −0.031、`pending`）で止めた。
-段階ゲートの対局は、1回目の強化学習のサイクル32のネットを現行の形式に書き換えたもの、規則JCSA、および`NnBatchSize` 16で行う（[スモークテスト](../measurements/mcts-search-gpu-speedup/mcts-search-gpu-speedup-bundle-smoke.md)）。2回目の強化学習のネットどうしと既定の`NnBatchSize` 256では、STCの対局がほとんど反復の引き分けに終わって判定できないからである。
+段階ゲートの対局は、1回目の強化学習のサイクル32のネットを現行の形式に書き換えたもの、規則JCSA、および`NnBatchSize` 16で行う（[スモークテスト](../../measurements/mcts-search-gpu-speedup/mcts-search-gpu-speedup-bundle-smoke.md)）。2回目の強化学習のネットどうしと既定の`NnBatchSize` 256では、STCの対局がほとんど反復の引き分けに終わって判定できないからである。
 この条件の判定は、バッチ16での棋力の判定であり、既定の256での棋力を直接は判定しない。256については速さの測定（収集の段階のキャッシュで+38%）とスモークテストの時間切れ0件を根拠とする。
 同じノード数で同じ探索木を作る変更（符号化の分離）は、棋力を変えないので、`bench`の出力の全行一致と速度で採否を決め、SPRTを行わない。`bench`はネットの入力を使わない評価器で探索し、入力を符号化しないので、符号化した行が`encode`と一致することは単体試験で確かめる。
 
@@ -167,12 +162,12 @@ STCが`H1`ならLTCへ進み、上限3,000ペアで`pending`ならLLRが0以上�
 
 ## 参考資料
 
-- [GPU計算ボトルネック調査報告](../audits/gpu-computation-bottlenecks-2026-11-28.md)
-- [基礎測定記録（2026年11月28日）](../measurements/adhoc/gpu-bottlenecks-20261128.md)
-- [Leela Chess Zeroから移せる工夫の提案](../proposals/lc0-transfer-candidates.md)
-- [AlphaZero型探索の棋力差の提案](../proposals/alphazero-strength-gap.md)
-- [lc0探索調査メモ](../research/lc0-transfer/search.md)
-- [棋力差探索調査メモ](../research/alphazero-strength-gap/search.md)
-- [PUCTの係数と方策の温度をSPSAで調整する設計書](mcts-puct-spsa.md)
-- [仮想損失バッチ付きPUCTによるMCTS探索のADR](../adr/search-mcts-games-by-puct-with-virtual-loss-batches.md)
-- [ピン留めメモリのuint8入力とパック済みFP16方策によるZero推論テンソル交換のADR](../adr/exchange-zero-inference-tensors-as-uint8-inputs-and-packed-fp16-policies-in-pinned-memory.md)
+- [GPU計算ボトルネック調査報告](../../audits/gpu-computation-bottlenecks-2026-11-28.md)
+- [基礎測定記録（2026年11月28日）](../../measurements/adhoc/gpu-bottlenecks-20261128.md)
+- [Leela Chess Zeroから移せる工夫の提案](../../proposals/lc0-transfer-candidates.md)
+- [AlphaZero型探索の棋力差の提案](../../proposals/alphazero-strength-gap.md)
+- [lc0探索調査メモ](../../research/lc0-transfer/search.md)
+- [棋力差探索調査メモ](../../research/alphazero-strength-gap/search.md)
+- [PUCTの係数と方策の温度をSPSAで調整する設計書](../mcts-puct-spsa.md)
+- [仮想損失バッチ付きPUCTによるMCTS探索のADR](../../adr/archive/search-mcts-games-by-puct-with-virtual-loss-batches.md)
+- [ピン留めメモリのuint8入力とパック済みFP16方策によるZero推論テンソル交換のADR](../../adr/exchange-zero-inference-tensors-as-uint8-inputs-and-packed-fp16-policies-in-pinned-memory.md)

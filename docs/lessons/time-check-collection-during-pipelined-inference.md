@@ -2,7 +2,7 @@
 
 ## 症状
 
-推論と葉の収集を重ね合わせる対局用PV-MCTSの候補（[PV-MCTSの高速化の設計書](../plans/mcts-search-gpu-speedup.md)のフェーズ4）は、秒読み300ミリ秒（soft、hardとも270ミリ秒）で2局を同時に指させると、3ペア中2局を思考時間311ミリ秒と334ミリ秒の時間切れで落とした。停止理由はどちらも`soft`だった。
+推論と葉の収集を重ね合わせる対局用PV-MCTSの候補（[PV-MCTSの高速化の設計書](../plans/archived/mcts-search-gpu-speedup.md)のフェーズ4）は、秒読み300ミリ秒（soft、hardとも270ミリ秒）で2局を同時に指させると、3ペア中2局を思考時間311ミリ秒と334ミリ秒の時間切れで落とした。停止理由はどちらも`soft`だった。
 同じ候補を1局だけで再生すると、思考時間の最大は285ミリ秒で、時間切れは起きなかった。
 
 ## 原因
@@ -18,6 +18,6 @@ NNキャッシュの当たりが多い局面では収集が律速し、同時対
 
 ## 出典
 
-- [PV-MCTSの高速化の設計書](../plans/mcts-search-gpu-speedup.md)のフェーズ4。
+- [PV-MCTSの高速化の設計書](../plans/archived/mcts-search-gpu-speedup.md)のフェーズ4。
 - [まとめた候補のスモークテスト](../measurements/mcts-search-gpu-speedup/mcts-search-gpu-speedup-bundle-smoke.md)。
 - 修正のコミット3dd18cce。

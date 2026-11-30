@@ -33,7 +33,7 @@ PV-MCTSで使える道具は、ネットの出力を表示する`eval`、ネッ�
 このため、PV-MCTSについては、次の3つの場面で調べる手段がない。
 
 第1は、対局でPV-MCTSが不自然な手を指したときに、その手が選ばれた理由を調べる場面である。
-いまのPV-MCTSは探索の終わりに最善手、評価値、および読み筋だけを出すので（[MCTSの対局の探索のADR](../../adr/search-mcts-games-by-puct-with-virtual-loss-batches.md)）、ほかの候補手を何回読んだか、どの手でQとVが食い違っていたかが分からない。
+いまのPV-MCTSは探索の終わりに最善手、評価値、および読み筋だけを出すので（[MCTSの対局の探索のADR](../../adr/archive/search-mcts-games-by-puct-with-virtual-loss-batches.md)）、ほかの候補手を何回読んだか、どの手でQとVが食い違っていたかが分からない。
 対局サイトlishogiのBotや、エンジンどうしを自動で対局させる対局ハーネスでの探索は時間で区切られるので、同じ探索を後から再現することもできない。
 探索の終わりに候補手ごとの統計を出しておけば、送受信を記録する起動引数`--io-log`のログにその探索の統計が残る。
 
@@ -58,7 +58,7 @@ PV-MCTSで使える道具は、ネットの出力を表示する`eval`、ネッ�
 - αβ探索で起動したminaseの`bench`は変えない。αβ探索のほかの道具も変えない。
 - 探索の後に探索木を照会する独自コマンド、手順を指定した部分木の表示、および木の全節点の書き出しは扱わない。
 - 各候補手の読み筋は扱わない。根の上位N手の読み筋は[MultiPV](multipv.md)が扱う。
-- 探索中に統計を定期的に出す機能（lc0の`LogLiveStats`）は扱わない。PV-MCTSは探索の終わりにだけ`info`を出すという規則（[MCTSの対局の探索のADR](../../adr/search-mcts-games-by-puct-with-virtual-loss-batches.md)）を保つ。
+- 探索中に統計を定期的に出す機能（lc0の`LogLiveStats`）は扱わない。PV-MCTSは探索の終わりにだけ`info`を出すという規則（[MCTSの対局の探索のADR](../../adr/archive/search-mcts-games-by-puct-with-virtual-loss-batches.md)）を保つ。
 - 実ネットで探索するPV-MCTSの`bench`と、ハッシュの評価器を対局で使う評価器として選ぶ設定（推論の実行先を選ぶオプション`NnBackend`の選択肢）は扱わない。
 - 推論の結果を記録して後で再生する評価器（lc0の`recordreplay`）は扱わない。
 - 自己対局の探索の統計の表示と、CECP（xboard系の通信規約）の層は扱わない。
@@ -66,7 +66,7 @@ PV-MCTSで使える道具は、ネットの出力を表示する`eval`、ネッ�
 ## 依存関係
 
 本書は、PV-MCTSの探索木（`crates/minase/src/search/mcts/tree.rs`）、駆動部（`driver.rs`）、対局用の探索のループ（`engine.rs`の`run`）、自己対局の各手の決定（`crates/minase/src/bin/minase/zero_selfplay/game.rs`の`decision`）、および`bench`の受け付け（`crates/minase/src/protocol/usi/diagnostics.rs`の`handle_bench`）の現行の実装に依存する。
-探索の方式は[MCTSの対局の探索のADR](../../adr/search-mcts-games-by-puct-with-virtual-loss-batches.md)に、整合検査の置き場所は[整合検査をフィーチャ`invariants`に置くADR](../../adr/enable-invariant-checks-in-tests-by-feature.md)に、診断をUSIの独自コマンドにする方針は[診断のコマンドのADR](../../adr/archive/run-engine-diagnostics-as-usi-commands-and-keep-experiment-tools-as-subcommands.md)に従う。
+探索の方式は[MCTSの対局の探索のADR](../../adr/archive/search-mcts-games-by-puct-with-virtual-loss-batches.md)に、整合検査の置き場所は[整合検査をフィーチャ`invariants`に置くADR](../../adr/enable-invariant-checks-in-tests-by-feature.md)に、診断をUSIの独自コマンドにする方針は[診断のコマンドのADR](../../adr/archive/run-engine-diagnostics-as-usi-commands-and-keep-experiment-tools-as-subcommands.md)に従う。
 
 本書は、探索木について次の用語を使う。
 探索木の節点は局面に当たり、節点から子へ伸びる辺は着手に当たる。
@@ -395,7 +395,7 @@ PUCTの係数と方策の温度は、新しく作ったMCTSと同じ既定の値
 規則の設定も、ネットを準備する`isready`も要らない。
 探索は、対局と同じ`run`に、時間の制限なしで上限回数だけを与えて呼び、探索のループを診断のために複製しない。
 上限回数に達したときと木の容量が尽きたときは、停止理由が`nodes`になる。
-根の勝敗が確定して上限より前に止まったときは、αβ探索が指定の深さを読み終えた場合と同じ停止理由`depth`になる（[MCTSの対局の探索のADR](../../adr/search-mcts-games-by-puct-with-virtual-loss-batches.md)）。
+根の勝敗が確定して上限より前に止まったときは、αβ探索が指定の深さを読み終えた場合と同じ停止理由`depth`になる（[MCTSの対局の探索のADR](../../adr/archive/search-mcts-games-by-puct-with-virtual-loss-batches.md)）。
 停止理由に使う語は、`info string stop`の行と同じである。
 
 出力は次の形である。

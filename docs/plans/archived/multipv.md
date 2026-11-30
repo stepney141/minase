@@ -47,7 +47,7 @@ MultiPVは、対局の強さを上げる機能ではない。
 次の項目は扱わない。
 
 - 開発用GUI（別リポジトリ`minase-gui`）で複数の読み筋を表示する変更は扱わない。GUIの側の変更は、本書の完了後に`minase-gui`で別に計画する。
-- PV-MCTSの探索中の定期的な`info`の出力は扱わない。いまのPV-MCTSは探索の終了時にだけ`info`を出し（[MCTSの対局の探索のADR](../../adr/search-mcts-games-by-puct-with-virtual-loss-batches.md)）、本書もその規則を保つ。
+- PV-MCTSの探索中の定期的な`info`の出力は扱わない。いまのPV-MCTSは探索の終了時にだけ`info`を出し（[MCTSの対局の探索のADR](../../adr/archive/search-mcts-games-by-puct-with-virtual-loss-batches.md)）、本書もその規則を保つ。
 - αβ探索で、窓外れの読み直しの途中や、1本ずつの読み筋の完了ごとに途中経過を出す処理は扱わない。理由は「αβ探索の出力の時期」の節にある。
 - USIの`go searchmoves`（根の候補を利用者が絞る指定）は扱わない。minaseは`go`の未知の引数を拒否しており、本書もその扱いを変えない。
 - xboard系の通信規約CECP（`--protocol cecp`）での複数の読み筋は扱わない。CECPの層は探索のオプションを宣言せず（`crates/minase/src/protocol/cecp.rs`）、探索は既定値1で動き続ける。
@@ -59,7 +59,7 @@ MultiPVは、対局の強さを上げる機能ではない。
 Lazy SMPは、複数のスレッド（ワーカー）が、探索済みの局面の値を記録する置換表を共有して同じ根を探索する並列化であり、進捗を通信層へ送るワーカーを主ワーカー、それ以外を補助ワーカーと呼ぶ。
 該当するのは、`crates/minase/src/search/alphabeta/`の`root.rs`、`deepening.rs`、`team.rs`である。
 根の探索の窓（aspiration window、前の反復の値の近くに狭く置いた値の範囲で読み、外れたら広げて読み直す手法）の置き方は[窓の置き方のADR](../../adr/center-aspiration-windows-on-the-best-move-average-and-move-both-edges-on-failure.md)に、根の手の並べ方は[根の手の順序のADR](../../adr/order-root-moves-by-previous-subtree-nodes.md)に、上限時間で止めた反復の扱いは[中断した反復を捨てるADR](../../adr/keep-discarding-hard-interrupted-iterations-and-reject-fair-share-budgets.md)に従う。
-PV-MCTSの最善手の選び方と評価値の求め方は、[MCTSの対局の探索のADR](../../adr/search-mcts-games-by-puct-with-virtual-loss-batches.md)と`crates/minase/src/search/mcts/tree.rs`の`best_edge`に従う。
+PV-MCTSの最善手の選び方と評価値の求め方は、[MCTSの対局の探索のADR](../../adr/archive/search-mcts-games-by-puct-with-virtual-loss-batches.md)と`crates/minase/src/search/mcts/tree.rs`の`best_edge`に従う。
 USIの出力の規約は、[USIの独自拡張の手引き](../../guides/usi-extensions.md)と`crates/minase/src/protocol/usi.rs`のdocコメントにある。
 
 先行実装は、手元に複製した次の3つのリポジトリで読んだ。
@@ -308,7 +308,7 @@ minaseはふかうら王と同じく、最善手と読み筋の順位に1つの�
 確定した辺は、子の確定した勝敗を根の手番側から見た勝敗に反転し、手数を1増やした値を使う。
 これはいまの`Proof::score`と同じ値であり、同一局面の反復による勝敗の帯の区別もそのまま保つ。
 未確定で訪問済みの辺は、その辺のQを勝率pとし、いまの`Driver::score`と同じく0.001〜0.999に丸めてから、勝率尺度（ロジット1あたりの評価値の大きさで、単位はcp）を掛けた対数オッズで評価値に換算する。
-換算の式と丸めの範囲は、[MCTSの対局の探索のADR](../../adr/search-mcts-games-by-puct-with-virtual-loss-batches.md)が定めたものである。
+換算の式と丸めの範囲は、[MCTSの対局の探索のADR](../../adr/archive/search-mcts-games-by-puct-with-virtual-loss-batches.md)が定めたものである。
 1本目は、いまの`Driver::score`の値をそのまま使う。
 `go nodes 1`のように最善手が未訪問のときも、1本目はいまと同じく根の価値から評価値を求める。
 

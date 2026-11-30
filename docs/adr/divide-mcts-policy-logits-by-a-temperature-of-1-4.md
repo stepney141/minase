@@ -6,7 +6,7 @@
 
 ## コンテキスト
 
-対局用MCTSのPUCTの係数は、dlshogiの既定値を取り入れたものである（[MCTSの選択式のADR](search-mcts-games-by-puct-with-virtual-loss-batches.md)）。
+対局用MCTSのPUCTの係数は、dlshogiの既定値を取り入れたものである（[MCTSの選択式のADR](archive/search-mcts-games-by-puct-with-virtual-loss-batches.md)）。
 dlshogiはそのうち5つの係数を、方策の温度（policy softmax temperature）1.74と同時に調整しているが、minaseはlogitを温度で割る処理を持たず、温度1.0と同じ確率を使っていた。
 ほかのエンジンの既定の温度は、lc0が1.359、CrazyAraが1.7である。
 dlshogiでは、学習法を変えて方策のエントロピーが上がった後、温度1.74のままでは旧モデルより約28 Elo弱くなり、最適値は1.40〜1.50へ下がった。

@@ -256,7 +256,7 @@ CrazyAraは`Allow_Early_Stopping`と`Use_NPS_Time_Manager`を持つ。
 どれも延長の単独のElo測定は見つからなかった。
 
 minaseのMCTSは、αβと同じ配分式で`soft`に達すると止まり（`engine.rs` 404〜431行）、早期の打ち切りも延長もない。
-ADRは、到達の判定で時間の配り方が探索方式の差に混ざるとしてMCTS専用の式を棄却した（`docs/adr/search-mcts-games-by-puct-with-virtual-loss-batches.md`）。
+ADRは、到達の判定で時間の配り方が探索方式の差に混ざるとしてMCTS専用の式を棄却した（`docs/adr/archive/search-mcts-games-by-puct-with-virtual-loss-batches.md`）。
 記録では1手あたり134 msでほぼ一定であり、1局の合計16.3秒に対して、中央値の手数での持ち時間は10 + 0.1×119 = 21.9秒なので、約5.6秒が未使用である（推論）。
 αβの時間が51〜214 msに揺れるのに対し、MCTSは局面の難しさに反応しない。
 先の表に挙げた打ち切りと延長の条件は木の統計だけで書けるので、費用は小さい（推論）。

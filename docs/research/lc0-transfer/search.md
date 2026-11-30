@@ -188,7 +188,7 @@ dlshogiも同じである（`usi/UctSearch.cpp` 1,682〜1,683行、1,733行）�
 これは別の方式として比べる対象であり、lc0の`FpuValue`の0.330をminaseの`c_fpu`の0.27と比べることには意味がない。
 
 定義の差は既出である（探索の調査の「minaseへの影響の考察」の節）。
-[PUCTのADR](../../adr/search-mcts-games-by-puct-with-virtual-loss-batches.md)は、係数の初期値をdlshogiの値にする以上、式もdlshogiとそろえないと係数の意味が変わるとして、lc0の定義を棄却した。
+[PUCTのADR](../../adr/archive/search-mcts-games-by-puct-with-virtual-loss-batches.md)は、係数の初期値をdlshogiの値にする以上、式もdlshogiとそろえないと係数の意味が変わるとして、lc0の定義を棄却した。
 lc0の事実はこの理由を変えないが、SPSAで`c_fpu`を決めた後に方式を比べる理由にはなる（推論）。
 lc0側の実験の数値は新規である。
 
