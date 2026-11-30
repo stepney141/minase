@@ -466,3 +466,4 @@ A型は、王の位置で条件付けず、盤上の全部の駒の駒状態と�
 - 2026年11月29日 [Simpleの第1層の勾配の集約は、出現を4等分した範囲の中を単精度で足し、範囲どうしを倍精度でまとめる](sum-simple-sparse-gradient-ranges-in-single-precision.md)
 - 2026年11月29日 [探索はEvalFileで読んだNNUEを使い、ブラウザ向けのローカルセッションに限って埋め込みのPST＋FMを選べるようにする](search-with-an-evalfile-nnue-and-allow-the-embedded-pst-and-fm-only-in-the-browser-session.md)
 - 2026年11月29日 [ホストに依存する依存クレートとモジュールを、既定のフィーチャnativeの下に置く](gate-host-dependent-code-behind-the-default-native-feature.md)
+- 2026年11月30日 [公開クレートの rustdoc は利用者向けの英語で書き、内部共有モジュールは `#[doc(hidden)]` で隠す](write-public-rustdoc-in-english-and-hide-internal-modules.md)

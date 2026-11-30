@@ -13,7 +13,9 @@ Rust では、ソースコード内の `//!` や `///` のコメントから rus
 
 ## 状態
 
-現在の状態は進行中であり、起案日および着手日は 2026年11月30日である。フェーズ 1（docs.rs 設定、公開面の整理、および規約更新）に着手している。
+> 本書は完了時点で凍結した記録であり、以後の変更を反映しない。現行の仕様はコードのコメントに、設計判断は[docs/adr/](../../adr/README.md)にある。
+
+完了（採用）。完了日は 2026年11月30日である。`minase-core` と `minase` の公開 rustdoc の英語化、`#[doc(hidden)]` による公開面の整理、doctest の追加、docs.rs メタデータ設定、および CI・リリース検査と開発規約の更新をすべて完了し、設計判断を [ADR](../../adr/write-public-rustdoc-in-english-and-hide-internal-modules.md) へ移した。
 
 ## 目的
 
@@ -238,12 +240,13 @@ RUSTFLAGS="-C llvm-args=-inline-threshold=1000 -D warnings" cargo check --lib --
 
 ## 参考資料
 
-- [docs/plans/README.md](README.md)
-- [docs/adr/README.md](../adr/README.md)
-- [CONTRIBUTING.md](../../CONTRIBUTING.md)
-- [docs/guides/testing-minase-rules.md](../guides/testing-minase-rules.md)
-- [docs/rules/chu-shogi.md](../rules/chu-shogi.md)
-- [docs/adr/split-rules-library-from-engine.md](../adr/split-rules-library-from-engine.md)
-- [docs/adr/gate-host-dependent-code-behind-the-default-native-feature.md](../adr/gate-host-dependent-code-behind-the-default-native-feature.md)
-- [docs/adr/keep-test-only-code-out-of-production-types-and-functions.md](../adr/keep-test-only-code-out-of-production-types-and-functions.md)
+- [docs/plans/README.md](../README.md)
+- [docs/adr/README.md](../../adr/README.md)
+- [CONTRIBUTING.md](../../../CONTRIBUTING.md)
+- [docs/guides/testing-minase-rules.md](../../guides/testing-minase-rules.md)
+- [docs/rules/chu-shogi.md](../../rules/chu-shogi.md)
+- [docs/adr/split-rules-library-from-engine.md](../../adr/split-rules-library-from-engine.md)
+- [docs/adr/gate-host-dependent-code-behind-the-default-native-feature.md](../../adr/gate-host-dependent-code-behind-the-default-native-feature.md)
+- [docs/adr/keep-test-only-code-out-of-production-types-and-functions.md](../../adr/keep-test-only-code-out-of-production-types-and-functions.md)
+- [docs/adr/write-public-rustdoc-in-english-and-hide-internal-modules.md](../../adr/write-public-rustdoc-in-english-and-hide-internal-modules.md)
 - [docs.rs metadata 仕様](https://docs.rs/about/metadata)

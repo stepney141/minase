@@ -56,6 +56,7 @@ pub const INPUT_SIZE: usize = INPUT_PLANES * BOARD_SQUARE_COUNT;
 ///     side `r` whose current [`PieceKind::index`](minase_core::PieceKind::index) is `k`.
 ///   - Planes `95 + 32 * r + 29 + (c - 1)` (`c` in `1..=3`) mark squares controlled by at least
 ///     `c` distinct pieces of side `r`.
+///
 ///   Control follows [`Position::piece_control_with_occupancy`]: friendly-occupied squares are
 ///   included, lion capture restrictions are not checked, and multiple paths from the same piece
 ///   count as one attacker.
