@@ -14,6 +14,10 @@ include = ["src/", "nets/", "tests/", "README.md", "COPYING"]
 [package.metadata.release]
 tag-prefix = ""
 
+[package.metadata.docs.rs]
+features = ["embedded-pst-search", "search-stats"]
+rustdoc-args = ["--cfg", "docsrs"]
+
 [lints]
 workspace = true
 

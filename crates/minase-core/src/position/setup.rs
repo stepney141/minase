@@ -38,6 +38,7 @@ impl Position {
     ///
     /// 奥の3段を段ごとにFisher–Yates法で並べ替え、2枚の角行は筋の偶奇を異ならせる。
     /// 歩兵と仲人は動かさず、後手を先手の180度回転として置く。
+    #[doc(hidden)]
     pub fn shuffled_initial(rng: &mut XorShift64) -> Self {
         let mut ranks = initial_ranks();
         for (rank_index, rank) in ranks.iter_mut().enumerate() {

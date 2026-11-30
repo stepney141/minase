@@ -3,8 +3,8 @@
 //! 盤、駒、合法手、裁定、および表記は[`minase_core`]が提供する。
 //! 探索と評価の依存は[`search`]から[`eval`]、さらに`minase_core`への一方向である。
 //! `nn`はモンテカルロ木探索（MCTS）のネットの入出力として、入力平面の符号化、方策のラベル、および評価器の抽象を持つ。
-//! `nn`は`minase_core`と[`eval::features`]の駒の状態番号だけに依存し、`search`から参照されることはあっても`search`を参照しない。
-//! [`training`]はMNSDの交換形式を持ち、プロジェクト内では`minase_core`だけに依存する。
+//! `nn`は`minase_core`と`eval::features`の駒の状態番号だけに依存し、`search`から参照されることはあっても`search`を参照しない。
+//! `training`はMNSDの交換形式を持ち、プロジェクト内では`minase_core`だけに依存する。
 //! `search`と`eval`は`training`を参照しない。
 //! `datagen`はデータ生成と棋譜取り込みの共有処理を持ち、`training`と`minase_core`に依存し、探索と評価には依存しない。
 //!
@@ -28,10 +28,13 @@
 //! `embedded-pst-search`（既定では無効）は、ブラウザ向けのローカルUSIセッションに限り、埋め込みPST＋FMを探索の評価源として選べるようにする。
 //! 理由は`docs/adr/search-with-an-evalfile-nnue-and-allow-the-embedded-pst-and-fm-only-in-the-browser-session.md`にある。
 
+#![cfg_attr(docsrs, feature(doc_cfg))]
+
 #[cfg(feature = "native")]
 #[doc(hidden)]
 pub mod datagen;
 #[cfg(feature = "native")]
+#[doc(hidden)]
 pub mod diagnostics;
 pub mod eval;
 #[cfg(feature = "native")]
@@ -44,4 +47,5 @@ pub mod search;
 #[cfg(feature = "native")]
 #[doc(hidden)]
 pub mod stats;
+#[doc(hidden)]
 pub mod training;

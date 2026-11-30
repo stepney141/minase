@@ -24,6 +24,7 @@
 
 use minase_core::{BOARD_SQUARE_COUNT, Color, Square};
 
+#[doc(hidden)]
 pub mod control;
 pub mod encoding;
 mod error;
@@ -35,6 +36,7 @@ pub mod policy;
 mod policy_map;
 pub mod tensorrt_cache;
 #[cfg(any(test, feature = "test-util"))]
+#[doc(hidden)]
 pub mod test_util;
 
 pub use encoding::{INPUT_PLANES, INPUT_SIZE, encode};

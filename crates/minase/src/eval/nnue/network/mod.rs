@@ -23,6 +23,7 @@ pub use layer_stack::{LayerStackNetwork, LayerStackParameters};
 pub use simple::{SimpleNetwork, SimpleParameters};
 
 #[cfg(feature = "test-util")]
+#[doc(hidden)]
 pub mod test_util;
 #[cfg(test)]
 mod tests;

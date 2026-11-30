@@ -223,6 +223,7 @@ impl Driver {
     /// 木の不変条件に違反するか、未完了の選択または根の評価待ちが残れば、
     /// 違反の値を含む診断でパニックする。途中の木の検査には`Tree::validate`を使う。
     #[cfg(feature = "invariants")]
+    #[doc(hidden)]
     pub fn assert_finished(&self) {
         self.tree
             .validate()

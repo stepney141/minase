@@ -12,6 +12,7 @@ exclude = ["target", "data", ".claude"]
 [workspace.lints.rust]
 missing_docs = "warn"
 unsafe_code = "forbid"
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(docsrs)'] }
 
 [workspace.lints.clippy]
 all = "warn"

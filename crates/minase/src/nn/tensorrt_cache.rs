@@ -12,6 +12,7 @@ use sha2::{Digest, Sha256};
 
 /// 空でない`XDG_CACHE_HOME`の下に置く、TensorRTのキャッシュの親を返す。
 /// 未設定または空の場合は、別のディレクトリを補わず`None`を返す。
+#[doc(hidden)]
 pub fn cache_root(xdg_cache_home: Option<&OsStr>) -> Option<PathBuf> {
     xdg_cache_home
         .filter(|path| !path.is_empty())
@@ -29,6 +30,7 @@ pub struct GpuInfo {
 
 /// 同じ機種名とメモリ容量を持つGPUの枚数と共通の情報。
 #[derive(Debug, PartialEq, Eq)]
+#[doc(hidden)]
 pub struct GpuInventory {
     /// GPUの枚数。
     pub count: NonZeroUsize,
@@ -122,6 +124,7 @@ impl std::error::Error for GpuQueryError {
 ///
 /// # Errors
 /// 値が設定されていれば[`GpuQueryError::CudaVisibleDevicesSet`]を返す。
+#[doc(hidden)]
 pub fn validate_cuda_visible_devices(value: Option<&OsStr>) -> Result<(), GpuQueryError> {
     if value.is_some() {
         return Err(GpuQueryError::CudaVisibleDevicesSet);
@@ -137,6 +140,7 @@ pub fn validate_cuda_visible_devices(value: Option<&OsStr>) -> Result<(), GpuQue
 ///
 /// # Errors
 /// GPUがないか、機種名と容量がそろわないか、行の形式が不正なら[`GpuQueryError`]を返す。
+#[doc(hidden)]
 pub fn parse_gpu_query(stdout: &str) -> Result<GpuInventory, GpuQueryError> {
     let lines: Vec<_> = stdout
         .lines()
@@ -183,6 +187,7 @@ fn parse_gpu_row(line: &str) -> Result<GpuInfo, GpuQueryError> {
 /// # Errors
 /// 起動失敗、異常終了、または出力の解析失敗を[`GpuQueryError`]で区別する。
 /// 機種名またはメモリ容量が異なるGPUの混在はエラーにする。
+#[doc(hidden)]
 pub fn query_gpus() -> Result<GpuInventory, GpuQueryError> {
     let output = Command::new("nvidia-smi")
         .args([
@@ -212,6 +217,7 @@ pub fn query_gpus() -> Result<GpuInventory, GpuQueryError> {
 /// 根拠は`onnxruntime/core/providers/tensorrt/tensorrt_execution_provider_utils.h`の523〜596行と
 /// `tensorrt_execution_provider.cc`の3512〜3525行および3555行（1.28.3と1.31.1で同じ）にある。
 #[derive(Clone, Debug)]
+#[doc(hidden)]
 pub struct TensorRtCacheKey {
     network_sha256: [u8; 32],
     gpu_name: String,

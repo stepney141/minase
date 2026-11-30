@@ -9,6 +9,7 @@ pub(crate) mod transformer;
 pub use file::{NetworkFile, NetworkFileError, decode_network_file, read_network_file};
 pub(super) use network::LayerStackAccumulator;
 #[cfg(feature = "test-util")]
+#[doc(hidden)]
 pub use network::test_util;
 pub use network::{
     FormatError, LayerStackNetwork, LayerStackParameters, Network, SimpleNetwork, SimpleParameters,

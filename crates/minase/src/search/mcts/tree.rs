@@ -7,6 +7,7 @@
 #[cfg(feature = "invariants")]
 mod validate;
 #[cfg(feature = "invariants")]
+#[doc(hidden)]
 pub use validate::TreeViolation;
 #[cfg(test)]
 mod tests;

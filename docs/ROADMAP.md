@@ -156,6 +156,7 @@
 | NNUE学習器のGPU高速化 | [plans/archived/nnue-trainer-gpu-speedup.md](plans/archived/nnue-trainer-gpu-speedup.md) | 完了（一部不採用） | 2026年11月29日 |
 | AlphaZero型探索の学習器と自己対局生成のGPU実行の高速化 | [plans/archived/alphazero-rl-gpu-speedup.md](plans/archived/alphazero-rl-gpu-speedup.md) | 完了（一部不採用） | 2026年11月28日 |
 | 対局用PV-MCTSの葉収集、バッチ推論、およびNNキャッシュの高速化 | [plans/mcts-search-gpu-speedup.md](plans/mcts-search-gpu-speedup.md) | 起案 | |
+| docs.rs 向け公開ドキュメントの全面改訂 | [plans/docs-rs-documentation.md](plans/docs-rs-documentation.md) | 進行中 | |
 
 ## 現在地
 
@@ -252,6 +253,7 @@ NNUEの世代反復は2026年11月25日に中断して閉じたので、2回目�
 ### 配備
 
 - [lishogi Bot接続](plans/lishogi-bot.md)は公開運用中であり、完了条件の達成状況の確認と配備方式の記述の見直しが残っている。Botと開発用GUIは2026年11月28日から、minase 3.1.1と、Hugging Face Hubから取得する世代反復の第3世代のA型のネットを使う。3.1.1は、探索と時間管理の係数をこのネットに合わせてSPSAで調整し直した3.1.0（[調整の記録](measurements/adhoc/nnue-gen3-search-retune.md)）を、探索の結果を変えずに速くした版である（[第3期の高速化](plans/archived/movegen-speedup-3.md)）。Botと開発用GUIのイメージはRust 1.98でビルドしており、bench深さ16のサイクル数で比べた3.1.0からの速度比は、Botの`target-cpu=native`のビルドで約1.11倍、開発用GUIの`x86-64`のビルドで約1.18倍であり、測定機のRust 1.100のビルドの1.160倍とは異なる。エンジンの起動引数`--rules`の削除と、規則セットとネットをUSIのオプションで必須にした変更（[起動引数と診断ツールをUSIへ移す計画](plans/archived/cli-to-usi.md)）への追従は、2026年11月24日にBotと開発用GUIの両方で終えた。ネットだけを替えるときは、エンジンの[リリース](guides/release.md)を要さず、Botの配備一式が指定するネットを替える。
+- [docs.rs 向け公開ドキュメントの全面改訂](plans/docs-rs-documentation.md)は進行中であり、`minase-core` と `minase` の公開 rustdoc の英語化、`#[doc(hidden)]` による公開面の整理、doctest の追加、docs.rs 設定、および CI 検査の導入を進めている。
 
 ### 前提の見直しが要る計画
 

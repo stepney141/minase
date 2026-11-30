@@ -190,6 +190,7 @@ impl Tree {
     ///
     /// # Errors
     /// 条件に違反した場合、経路と関係する値を含む`TreeViolation`を返す。
+    #[doc(hidden)]
     pub fn validate(&self) -> Result<(), TreeViolation> {
         let losses = self.validate_pending()?;
         let bytes = validate_node(&self.root, &mut Vec::new(), None, self.depth_limit, &losses)?;

@@ -212,21 +212,32 @@ SPRTの再現性の契約は[棋力測定の手引き](sprt.md)の「ペア対�
 ### マージ前の検査
 
 GitHub Actionsの継続的インテグレーション（CI）が`master`および`release/*`へのpushとプルリクエストで自動検査を実行する（[.github/workflows/ci.yml](../../.github/workflows/ci.yml)）。
-ローカルにgitのフックによる強制は置いていないため、マージする人またはエージェントはマージの前に手元でも次の4つを通す。
+ローカルにgitのフックによる強制は置いていないため、マージする人またはエージェントはマージの前に手元でも次の検査を通す。
 
 ```console
 cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 scripts/ci/run_feature_only_tests.sh
+RUSTDOCFLAGS="-D warnings" cargo doc --no-deps -p minase-core
+RUSTDOCFLAGS="-D warnings" cargo doc --no-deps -p minase
+RUSTDOCFLAGS="-D warnings" cargo doc --no-deps -p minase --lib --no-default-features
+RUSTDOCFLAGS="-D warnings" cargo doc --no-deps -p minase --lib --no-default-features --features embedded-pst-search
+RUSTDOCFLAGS="-D warnings" cargo doc --no-deps -p minase --features embedded-pst-search,search-stats
+cargo test --doc -p minase-core
+cargo test --doc -p minase
+cargo test --doc -p minase --no-default-features
+cargo test --doc -p minase --no-default-features --features embedded-pst-search
+cargo test --doc -p minase --features embedded-pst-search,search-stats
 ```
 
 4つ目の`scripts/ci/run_feature_only_tests.sh`は、フィーチャ`search-stats`と`tuning`を有効にしたときだけコンパイルされるテストを実行する。
 これらのテストは既定のビルドに含まれないため、`cargo test --workspace`では走らない。
 このスクリプトは、両フィーチャを有効にしたビルドと既定のビルドとで`minase` crateのライブラリテストの一覧を比べ、前者にしかないテストを実行する。両方にあるテストは`cargo test --workspace`で実行済みなので繰り返さない。
+続く`cargo doc`と`cargo test --doc`は、公開クレート`minase-core`と`minase`のrustdoc警告（壊れたリンクや未文書化項目）とコード例（doctest）を各フィーチャ構成で検証する。
 複数のworktreeのブランチを順にmasterへマージするので、マージの後にはマージ後の状態で`cargo test --workspace`を再実行する。
 
-`scripts/`のPythonスクリプトのテストは、この4つの検査に含まれない。
+`scripts/`のPythonスクリプトのテストは、上記の検査に含まれない。
 Lishogiの棋譜を取得する`scripts/lishogi/fetch_lishogi_games.py`、およびvast.aiの計算機を操作する`scripts/vast/`を変更したときは、マージの前にリポジトリのルートで該当するテストを実行する。
 調整機のPythonは3.11なので、後者のテストは手元のPythonに加えて3.11でも実行する。
 

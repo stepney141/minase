@@ -24,6 +24,7 @@ pub mod notation;
 pub mod rng;
 
 #[cfg(any(test, feature = "test-util"))]
+#[doc(hidden)]
 pub mod test_util;
 
 pub use crate::board::Bitboard;

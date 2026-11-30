@@ -6,6 +6,7 @@ pub(crate) mod accumulator;
 mod features;
 mod fm;
 mod format;
+#[doc(hidden)]
 pub use fm::{FM_RANK, FmWeights};
 #[cfg(test)]
 mod tests;
@@ -18,6 +19,7 @@ use self::features::{FEATURE_COUNT, active_features, piece_state};
 use minase_core::{Color, Move, PieceCode, PieceKind, Position, Square};
 
 /// 駒種と現在の成り可否を区別した駒状態の総数。
+#[doc(hidden)]
 pub const PIECE_STATE_COUNT: usize = features::PIECE_STATE_COUNT;
 
 /// 駒コードを駒状態の番号へ変換する。
@@ -26,6 +28,7 @@ pub const PIECE_STATE_COUNT: usize = features::PIECE_STATE_COUNT;
 ///
 /// `piece`が空升または盤外の番兵を表す場合にパニックする。
 #[inline]
+#[doc(hidden)]
 pub fn piece_state_of(piece: PieceCode) -> usize {
     piece_state(piece)
 }
@@ -34,6 +37,7 @@ pub fn piece_state_of(piece: PieceCode) -> usize {
 const EVALUATION_LIMIT: i32 = 28_999;
 
 /// 学習PSTの量子化重みと勝率尺度（1ロジットあたりのcp）。
+#[doc(hidden)]
 pub struct Pst {
     /// 特徴ごとの序中盤用と終盤用の重みを隣接させ、1回の読み込みで両端点を得る。
     /// 整数和なので、この配置によって評価値は変わらない。
@@ -222,6 +226,7 @@ pub(crate) fn breakdown(pst: &Pst, position: &Position) -> Breakdown {
 }
 
 /// FM補正を含まないPSTだけの評価を手番側の視点で返す。
+#[doc(hidden)]
 pub fn evaluate_pst(pst: &Pst, position: &Position) -> i32 {
     let mut sums = [0_i32; 2];
     active_features(position, |feature| {
@@ -236,6 +241,7 @@ pub fn evaluate_pst(pst: &Pst, position: &Position) -> i32 {
 /// # Panics
 ///
 /// 特徴番号が13,680以上の場合にパニックする。
+#[doc(hidden)]
 pub fn evaluate_pst_features(
     pst: &Pst,
     features: impl IntoIterator<Item = usize>,
@@ -255,6 +261,7 @@ fn add_correction(baseline: i32, correction: i64) -> i32 {
 }
 
 /// PSTとFMで局面を手番側の視点からセンチポーン評価する。
+#[doc(hidden)]
 pub fn evaluate(pst: &Pst, position: &Position) -> i32 {
     let baseline = evaluate_pst(pst, position);
     match &pst.fm {
@@ -270,6 +277,7 @@ pub fn evaluate(pst: &Pst, position: &Position) -> i32 {
 ///
 /// 先獅子状態を含む配置は保持し、評価に使う視点だけを変える。
 /// 合法な手番交代やパスを適用する操作ではない。
+#[doc(hidden)]
 pub fn evaluate_for_diagnostics(pst: &Pst, position: &Position, perspective: Color) -> (i32, i32) {
     let mut sums = [0; 2];
     features::active_features_for(perspective, position, |feature| {
@@ -292,6 +300,7 @@ static WEIGHTS: OnceLock<Result<Arc<Pst>, Error>> = OnceLock::new();
 /// 埋め込んだMNPTを初回呼び出しで1回だけ復号して検証する。
 /// 成功時は同じ重みを共有し、失敗時は同じエラーを返す。
 /// 復号失敗から旧評価へ切り替えることはない。
+#[doc(hidden)]
 pub fn weights() -> Result<Arc<Pst>, Error> {
     match WEIGHTS.get_or_init(|| Pst::decode(EMBEDDED).map(Arc::new)) {
         Ok(pst) => Ok(Arc::clone(pst)),
