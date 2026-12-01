@@ -178,10 +178,10 @@ fn f11(with_vertical_mover: bool) -> Position {
     fixture(Color::Black, &f11_pieces(with_vertical_mover))
 }
 
-/// F11a: F11に先手獅子9f(・銀将9g=9fの足)と後手飛車9aを加える。手番先手。
-fn f11a(with_silver: bool) -> Position {
+/// F11a: F11に先手の既存の獅子9f(・銀将9g=9fの足)と後手飛車9aを加える。手番先手。
+fn f11a(existing_lion: PieceCode, with_silver: bool) -> Position {
     let mut pieces = f11_pieces(true);
-    pieces.push((msq(9, 'f'), piece(Color::Black, PieceKind::Lion)));
+    pieces.push((msq(9, 'f'), existing_lion));
     pieces.push((msq(9, 'a'), piece(Color::White, PieceKind::Rook)));
     if with_silver {
         pieces.push((msq(9, 'g'), piece(Color::Black, PieceKind::SilverGeneral)));
@@ -762,7 +762,7 @@ fn article_15_9_senjishi_blocks_even_an_adjacent_lion_recapture() {
 fn article_15_10_each_remaining_footed_lion_is_protected_independently() {
     // 第15条10項に従い、残る獅子ごとに足の有無を判定する。
     // 足のある新しい成獅子6cと既存の獅子9fの双方を保護する。
-    let mut position = f11a(true);
+    let mut position = f11a(piece(Color::Black, PieceKind::Lion), true);
     play(base(), &mut position, mvp(msq(6, 'e'), msq(6, 'c')));
     assert!(!is_generated(
         base(),
@@ -776,7 +776,7 @@ fn article_15_10_each_remaining_footed_lion_is_protected_independently() {
     ));
 
     // 境界: 銀9gを除くと獅子9fに足がなく、保護は獅子ごとの足条件による。
-    let mut without_silver = f11a(false);
+    let mut without_silver = f11a(piece(Color::Black, PieceKind::Lion), false);
     play(base(), &mut without_silver, mvp(msq(6, 'e'), msq(6, 'c')));
     assert!(is_generated(
         base(),
@@ -1042,7 +1042,9 @@ fn article_29_l1_plus_l2_reproduces_the_english_source_rule() {
 #[test]
 fn article_29_l2_exempts_only_the_new_promoted_lion() {
     // 第29条L2・第15条1項に従い、L2の例外は「その新しい獅子」だけに
-    // 及び、既存の獅子9fへの先獅子の保護(足=銀9g)は残る。
+    // 及び、既存の獅子9fへの先獅子の保護(足=銀9g)は残る。既存の獅子が
+    // 麒麟由来の成獅子でも同じである。成獅子が同じ側に2枚並ぶ局面は初期配置
+    // からは生じないが、例外の対象は駒の種類でなく、その着手で生じた獅子で決まる。
     let l0_l2 = rules_of(&[
         RuleCode::L0,
         RuleCode::L2,
@@ -1050,15 +1052,22 @@ fn article_29_l2_exempts_only_the_new_promoted_lion() {
         RuleCode::R1,
         RuleCode::E0,
     ]);
-    let mut position = f11a(true);
-    play(l0_l2, &mut position, mvp(msq(6, 'e'), msq(6, 'c')));
+    for existing_lion in [
+        piece(Color::Black, PieceKind::Lion),
+        promoted_lion(Color::Black),
+    ] {
+        let mut position = f11a(existing_lion, true);
+        play(l0_l2, &mut position, mvp(msq(6, 'e'), msq(6, 'c')));
 
-    assert!(is_generated(l0_l2, &position, mv(msq(5, 'b'), msq(6, 'c'))));
-    assert!(!is_generated(
-        l0_l2,
-        &position,
-        mv(msq(9, 'a'), msq(9, 'f'))
-    ));
+        assert!(
+            is_generated(l0_l2, &position, mv(msq(5, 'b'), msq(6, 'c'))),
+            "{existing_lion:?}"
+        );
+        assert!(
+            !is_generated(l0_l2, &position, mv(msq(9, 'a'), msq(9, 'f'))),
+            "{existing_lion:?}"
+        );
+    }
 }
 
 #[test]

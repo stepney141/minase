@@ -222,6 +222,39 @@ fn article_24_1_c_key_reflects_lion_recapture_state() {
     assert_eq!(cleared, rebuild_board_with_side(&cleared, Color::Black));
 }
 
+// 先獅子の状態は盤面と禁止の対象升で決まり、獅子を取った駒の種類や手順に
+// 依存しない(第24条1項c・3項)。成りながら獅子を取った駒が麒麟でなければ、
+// その升に成獅子は生じない(第15条7項)。
+#[test]
+fn article_24_3_lion_recapture_state_matches_a_direct_setup_of_the_same_board() {
+    let generator = MoveGenerator::standard();
+    let lion_square = sq(5, 8);
+    for (capturer, from) in [(PieceKind::Kirin, sq(4, 7)), (PieceKind::Pawn, sq(5, 7))] {
+        let mut played = position_with_pieces(
+            Color::Black,
+            &[
+                (from, Color::Black, capturer),
+                (lion_square, Color::White, PieceKind::Lion),
+            ],
+        );
+        played
+            .try_make_move(
+                Move {
+                    from,
+                    mid: None,
+                    to: lion_square,
+                    promote: true,
+                },
+                &generator,
+            )
+            .unwrap();
+
+        let mut direct = rebuild_board_with_side(&played, Color::White);
+        direct.set_lion_capture(Some(lion_square)).unwrap();
+        assert_eq!(played, direct, "{capturer:?}");
+    }
+}
+
 // 盤上に獅子が複数ある局面では、禁止の対象升が異なればキーも異なる
 // (第24条1項c)。
 #[test]

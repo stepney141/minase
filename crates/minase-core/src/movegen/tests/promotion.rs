@@ -321,6 +321,40 @@ fn article_30_p1_promotion_right_recovers_after_one_wait_and_toggles() {
     assert_both_choices(&generated_with(&generator, &board), msq(6, 1), msq(5, 2));
 }
 
+// P1の補充規定: 回復した成り権も、到達升が敵陣にある非捕獲着手でだけ使える。
+// 金将は入陣で不成を選び、敵陣内の横移動で待機してから、敵陣内と敵陣外の両方へ動ける。
+#[test]
+fn article_30_p1_recovered_promotion_requires_a_quiet_move_ending_in_the_zone() {
+    let rules = promotion_rules(PromotionRule::P1);
+    let generator = MoveGenerator::new(rules);
+
+    // 敵陣と関わらない非捕獲着手には、P1でも成りの選択肢がない（第18条1項）。
+    let outside = position(
+        Color::Black,
+        &[(msq(6, 8), Color::Black, PieceKind::GoldGeneral)],
+    );
+    assert_no_promotion(&generated_with(&generator, &outside), msq(6, 8), msq(6, 7));
+
+    let mut board = position(
+        Color::Black,
+        &[
+            (msq(6, 5), Color::Black, PieceKind::GoldGeneral),
+            (msq(1, 7), Color::White, PieceKind::GoBetween),
+        ],
+    );
+    board.make_move_unchecked(mv(msq(6, 5), None, msq(6, 4), false), rules);
+    board.make_move_unchecked(mv(msq(1, 7), None, msq(1, 8), false), rules);
+    assert_no_promotion(&generated_with(&generator, &board), msq(6, 4), msq(5, 4));
+    board.make_move_unchecked(mv(msq(6, 4), None, msq(5, 4), false), rules);
+    board.make_move_unchecked(mv(msq(1, 8), None, msq(1, 7), false), rules);
+
+    let moves = generated_with(&generator, &board);
+    // 待機を終えたので、敵陣内の非捕獲着手では成れる。
+    assert_both_choices(&moves, msq(5, 4), msq(4, 4));
+    // 敵陣から出る非捕獲着手では成れない。
+    assert_no_promotion(&moves, msq(5, 4), msq(5, 5));
+}
+
 // 第30条P2: 捕獲の有無によらず、入陣で不成を選ぶと直後の自手番だけ待機する。
 #[test]
 fn article_30_p2_entry_defers_quiet_promotion_until_the_following_own_turn() {
