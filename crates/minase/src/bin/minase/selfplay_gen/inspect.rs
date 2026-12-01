@@ -207,9 +207,7 @@ fn print_entry(
     writeln!(
         output,
         "lion_by_kirin_promotion: {}",
-        position
-            .lion_taken_by_non_lion()
-            .is_some_and(|t| t.by_kirin_promotion)
+        position.lion_capturer_promoted_to_lion()
     )?;
     match entry.value() {
         Value::None => writeln!(output, "value: none")?,

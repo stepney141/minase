@@ -291,8 +291,8 @@ fn mirror(position: &Position) -> Position {
     reflected
         .set_lion_capture(
             position
-                .lion_taken_by_non_lion()
-                .map(|trigger| sq(11 - trigger.square.file(), trigger.square.rank())),
+                .lion_capture_square()
+                .map(|square| sq(11 - square.file(), square.rank())),
         )
         .unwrap();
     reflected

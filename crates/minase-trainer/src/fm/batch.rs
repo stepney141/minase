@@ -47,8 +47,8 @@ pub(crate) fn features(record: &Sample, mirror: bool) -> Result<([u32; FEATURE_C
             count += 1;
         }
     }
-    if let Some(trigger) = position.lion_taken_by_non_lion() {
-        let feature = lion_feature_index(side, trigger.square);
+    if let Some(lion_square) = position.lion_capture_square() {
+        let feature = lion_feature_index(side, lion_square);
         columns[144] = if mirror {
             mirror_feature(feature)
         } else {

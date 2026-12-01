@@ -1,7 +1,6 @@
 //! 着手の適用と巻き戻し、およびその記録。
 
 use super::Position;
-use super::lion_trigger::LionTrigger;
 use super::zobrist::{ZobristKeys, zobrist_keys};
 use crate::board::{Bitboard, Square};
 use crate::mv::Move;
@@ -27,8 +26,8 @@ pub struct Undo {
     pub moved_piece_before: PieceCode,
     /// Records of up to two pieces captured by the move.
     pub captured: [Option<CapturedPiece>; 2],
-    /// Lion capture restriction trigger (*sakijishi*) before the move.
-    pub previous_lion_taken: Option<LionTrigger>,
+    /// Lion capture restriction (*sakijishi*) square before the move.
+    pub previous_lion_taken: Option<Square>,
     /// 着手前のzobristハッシュ。
     pub(crate) previous_zobrist: u64,
     /// 着手前の成り権保留中の駒の集合。
@@ -40,7 +39,7 @@ pub struct Undo {
 /// State required to revert a null move applied by [`Position::make_null_move`].
 pub struct NullUndo {
     /// 手番パス前の先獅子トリガー。
-    previous_lion_taken: Option<LionTrigger>,
+    previous_lion_taken: Option<Square>,
 }
 
 impl Position {
@@ -120,7 +119,7 @@ impl Position {
     // 第2段階は第1段階の捕獲後の盤面で行う（chu-shogi.md 第7条第8項）。
     // 成りは着手全体の終了時に適用する（第18条第6項）。
     // 麒麟成りによる獅子捕獲（第15条第7項）、獅子による捕獲・非獅子捕獲の消滅（第15条第4項から第6項）。
-    // 記録と足の判定を分ける理由は `docs/adr/record-lion-trigger-on-move-and-judge-foot-in-movegen.md` にある。
+    // 記録と足の判定を分ける理由は `docs/adr/record-only-the-lion-capture-square-on-move-and-judge-foot-in-movegen.md` にある。
     /// Applies a legal move using precomputed capture squares and returns an [`Undo`] token.
     ///
     /// The legality preconditions are identical to [`Self::make_move_unchecked`]. In addition,
@@ -238,17 +237,13 @@ impl Position {
             self.set_promotion_deferred(mv.to, keys);
         }
         self.flip_side_to_move(keys);
-        let by_kirin_promotion = moved_piece_before.kind() == Some(PieceKind::Kirin) && mv.promote;
         self.lion_taken_by_non_lion = (moved_piece_before.kind() != Some(PieceKind::Lion))
             .then(|| {
                 captured
                     .into_iter()
                     .flatten()
                     .filter(|captured| captured.piece.kind() == Some(PieceKind::Lion))
-                    .map(|captured| LionTrigger {
-                        square: captured.square,
-                        by_kirin_promotion,
-                    })
+                    .map(|captured| captured.square)
                     .next_back()
             })
             .flatten();
@@ -336,11 +331,7 @@ impl Position {
             writeln!(diagnostic, "{:?}", &self.board[rank * 16..rank * 16 + 12])
                 .expect("writing to a String cannot fail");
         }
-        if let Ok(setup) = SetupPosition::new(
-            self.clone(),
-            self.lion_taken_by_non_lion.map(|trigger| trigger.square),
-            1,
-        ) {
+        if let Ok(setup) = SetupPosition::new(self.clone(), self.lion_taken_by_non_lion, 1) {
             writeln!(diagnostic, "extended SFEN: {}", to_extended_sfen(&setup))
                 .expect("writing to a String cannot fail");
         }

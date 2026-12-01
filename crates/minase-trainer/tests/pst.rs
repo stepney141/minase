@@ -76,8 +76,8 @@ fn oracle(
             })
             .collect();
         let count = features.len();
-        if let Some(trigger) = position.lion_taken_by_non_lion() {
-            features.push(lion_feature_index(position.side_to_move(), trigger.square));
+        if let Some(lion_square) = position.lion_capture_square() {
+            features.push(lion_feature_index(position.side_to_move(), lion_square));
         }
         let evaluate = |removed: Option<usize>| {
             let phi = (count as i32 - 2 - i32::from(removed.is_some())).clamp(0, 90) as f64 / 90.0;

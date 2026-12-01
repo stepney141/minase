@@ -133,7 +133,7 @@ pub fn active_features(position: &Position, mut f: impl FnMut(usize)) {
 /// 盤面以外の一時状態は先獅子の対象升だけを含める。
 /// chu-shogi.md第33条第5項の学習用規則セット`JCSA`（L0,P0,R1,E0）では、履歴による反復を除き、盤面以外に合法手を変える一時状態が先獅子だけだからである。
 /// 第24条第1項dに当たる成り権保留の升集合は第30条のP1、P2、P5でだけ空でなくなり、この教師データでは常に空なので含めない。
-/// 先獅子の麒麟成りフラグは第29条のL2でだけ合法手に影響するので含めない。
+/// 先獅子の記録で取った駒が獅子に成ったかどうかは、盤面の駒と対象升から決まり、第29条のL2でだけ合法手に影響するので、別の特徴として含めない。
 /// 別の規則で評価するときは、成り権保留を見ないことやL1などの先獅子の意味の差を静的評価の近似として受け入れる。
 /// 重みファイルの規則セット名は生成時の来歴であり、実行時の規則との一致を要求しない。
 pub fn active_features_for(perspective: Color, position: &Position, mut f: impl FnMut(usize)) {
@@ -143,8 +143,8 @@ pub fn active_features_for(perspective: Color, position: &Position, mut f: impl 
             .expect("occupied square must contain a piece");
         f(feature_index(perspective, piece, square));
     }
-    if let Some(trigger) = position.lion_taken_by_non_lion() {
-        f(lion_feature_index(perspective, trigger.square));
+    if let Some(lion_square) = position.lion_capture_square() {
+        f(lion_feature_index(perspective, lion_square));
     }
 }
 
@@ -174,11 +174,11 @@ pub fn for_each_move_change(
             -1,
         );
     }
-    if let Some(trigger) = undo.previous_lion_taken {
-        f(lion_feature_index(perspective, trigger.square), -1);
+    if let Some(lion_square) = undo.previous_lion_taken {
+        f(lion_feature_index(perspective, lion_square), -1);
     }
-    if let Some(trigger) = position_after.lion_taken_by_non_lion() {
-        f(lion_feature_index(perspective, trigger.square), 1);
+    if let Some(lion_square) = position_after.lion_capture_square() {
+        f(lion_feature_index(perspective, lion_square), 1);
     }
 }
 
@@ -414,12 +414,10 @@ mod tests {
                 ]
             );
         }
-        let lion_before = position
-            .lion_taken_by_non_lion()
-            .map(|trigger| trigger.square);
+        let lion_before = position.lion_capture_square();
         assert_eq!(lion_before, Some(sq(5, 3)));
         position.make_null_move();
-        assert!(position.lion_taken_by_non_lion().is_none());
+        assert!(position.lion_capture_square().is_none());
         for perspective in Color::ALL {
             let mut actual = Vec::new();
             for_each_null_change(perspective, lion_before, |base, sign| {

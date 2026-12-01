@@ -53,12 +53,11 @@ impl Sample {
         origin: Origin,
     ) -> Result<Self, Error> {
         let board = encode_board(position)?;
-        let trigger = position.lion_taken_by_non_lion();
         Ok(Self {
             board,
             side: position.side_to_move(),
-            lion: trigger.map(|t| t.square),
-            lion_promotion: trigger.is_some_and(|t| t.by_kirin_promotion),
+            lion: position.lion_capture_square(),
+            lion_promotion: position.lion_capturer_promoted_to_lion(),
             metadata: Metadata {
                 game: game_number,
                 ply,

@@ -420,8 +420,8 @@ fn mirrored(p: &Position) -> Position {
     let mut result = position_from_codes(p.side_to_move(), &pieces);
     result
         .set_lion_capture(
-            p.lion_taken_by_non_lion()
-                .map(|t| sq(11 - t.square.file(), t.square.rank())),
+            p.lion_capture_square()
+                .map(|square| sq(11 - square.file(), square.rank())),
         )
         .unwrap();
     result
@@ -553,7 +553,7 @@ fn layer_stack_matches_i64_reference_incrementally_and_under_symmetries() {
                 assert_eq!(net.evaluate_accumulator(&acc, p.side_to_move()), expected);
                 assert_eq!(net.evaluate(&p), expected);
                 let mut nulled = p.clone();
-                let lion = p.lion_taken_by_non_lion().map(|t| t.square);
+                let lion = p.lion_capture_square();
                 nulled.make_null_move();
                 net.update_after_null(&acc, &mut next, lion);
                 assert_eq!(next, net.refresh(&nulled));
@@ -654,7 +654,7 @@ fn simple_matches_i64_reference_incrementally_and_under_symmetries() {
                     assert_missing_royal(&net, &p);
                 }
                 let mut nulled = p.clone();
-                let lion = p.lion_taken_by_non_lion().map(|t| t.square);
+                let lion = p.lion_capture_square();
                 nulled.make_null_move();
                 net.update_after_null(&acc, &mut next, lion);
                 assert_eq!(next, net.refresh(&nulled));
@@ -848,18 +848,18 @@ fn lion_capture_expiration_and_null_update_nonzero_psqt() {
                 reference_simple(&p, p.side_to_move(), &simple_oracle)
             );
             let b = net.breakdown(&p);
-            let expected_lion = match p.lion_taken_by_non_lion() {
-                Some(t) => {
-                    oracle.psqt_weights[features::lion_feature_index(p.side_to_move(), t.square)]
+            let expected_lion = match p.lion_capture_square() {
+                Some(lion_square) => {
+                    oracle.psqt_weights[features::lion_feature_index(p.side_to_move(), lion_square)]
                         - oracle.psqt_weights
-                            [features::lion_feature_index(p.side_to_move().opposite(), t.square)]
+                            [features::lion_feature_index(p.side_to_move().opposite(), lion_square)]
                 }
                 None => 0,
             };
             assert_eq!(b.lion, expected_lion);
             assert_eq!(b.psqt, (b.squares.iter().sum::<i32>() + expected_lion) / 2);
             let mut nulled = p.clone();
-            let lion = p.lion_taken_by_non_lion().map(|t| t.square);
+            let lion = p.lion_capture_square();
             nulled.make_null_move();
             let mut null_acc = net.new_accumulator();
             net.update_after_null(&after, &mut null_acc, lion);

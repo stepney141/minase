@@ -205,11 +205,9 @@ impl<'a> SearchEvaluator<'a> {
                 "NNUE accumulator mismatch: zobrist={:#018x}, ply={ply}\nincremental: {incremental:?}\nrecomputed: {recomputed:?}",
                 position.zobrist()
             );
-            if let Ok(setup) = SetupPosition::new(
-                position.clone(),
-                position.lion_taken_by_non_lion().map(|t| t.square),
-                1,
-            ) {
+            if let Ok(setup) =
+                SetupPosition::new(position.clone(), position.lion_capture_square(), 1)
+            {
                 write!(diagnostic, "\nextended SFEN: {}", to_extended_sfen(&setup))
                     .expect("writing to a String cannot fail");
             }
@@ -260,7 +258,7 @@ mod tests {
                         network.evaluate(&position).unwrap()
                     );
                     if ply % 7 == 0 {
-                        let lion = position.lion_taken_by_non_lion().map(|t| t.square);
+                        let lion = position.lion_capture_square();
                         position.make_null_move();
                         evaluator.update_after_null(ply, lion);
                     } else {
@@ -442,9 +440,9 @@ mod tests {
 
         // 飛車で獅子を取ると、null moveで手番が変わり、先獅子特徴も消える。
         let capture = play(&mut evaluator, &mut board, 6, quiet(sq(8, 8), sq(8, 5)));
-        let lion = board.lion_taken_by_non_lion().unwrap();
+        let lion = board.lion_capture_square().unwrap();
         let null = board.make_null_move();
-        evaluator.update_after_null(7, Some(lion.square));
+        evaluator.update_after_null(7, Some(lion));
         assert_score(&evaluator, &board, 7);
 
         board.unmake_null_move(null);

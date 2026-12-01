@@ -1,6 +1,5 @@
 //! Board position representation, construction, and move application.
 
-use self::lion_trigger::LionTrigger;
 use crate::board::{Bitboard, RAW_SQUARE_COUNT, Square};
 use crate::mv::Move;
 use crate::piece::{COLOR_COUNT, Color, PIECE_KIND_COUNT, PieceCode, PieceKind};
@@ -67,8 +66,8 @@ pub struct Position {
     by_kind: [[Bitboard; PIECE_KIND_COUNT]; COLOR_COUNT],
     /// 手番側。
     side_to_move: Color,
-    /// 直前の着手で獅子以外の駒に取られた獅子の情報。先獅子(第15条)の判定に使う。
-    lion_taken_by_non_lion: Option<LionTrigger>,
+    /// 直前の着手で獅子以外の駒に獅子を取られた升。先獅子(第15条)の判定に使う。
+    lion_taken_by_non_lion: Option<Square>,
     /// 現局面のzobristハッシュ。着手のたびに増分更新する。
     zobrist: u64,
     /// 成り権を保留中(P1・P2・P5)の駒がある升の集合。

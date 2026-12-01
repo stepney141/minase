@@ -332,7 +332,7 @@ fn accumulator_updates_match_full_refresh_across_move_shapes() {
     pst.update_accumulator_after_move(&before, &mut after, &lion_capture, &undo);
     assert_eq!(after, pst.refresh_accumulator(&lion_capture));
     assert_eq!(after.piece_count, 3);
-    assert!(lion_capture.lion_taken_by_non_lion().is_some());
+    assert!(lion_capture.lion_capture_square().is_some());
     assert_eq!(
         pst.evaluate_accumulator(&after, lion_capture.side_to_move()),
         evaluate(pst, &lion_capture)
@@ -350,9 +350,7 @@ fn accumulator_updates_match_full_refresh_across_move_shapes() {
         },
     );
 
-    let lion_before = lion_capture
-        .lion_taken_by_non_lion()
-        .map(|trigger| trigger.square);
+    let lion_before = lion_capture.lion_capture_square();
     let null_undo = lion_capture.make_null_move();
     let mut after_null = PstAccumulator::default();
     pst.update_accumulator_after_null(&after, &mut after_null, lion_before);
@@ -365,7 +363,7 @@ fn accumulator_updates_match_full_refresh_across_move_shapes() {
     lion_capture.unmake_null_move(null_undo);
     assert_eq!(after, pst.refresh_accumulator(&lion_capture));
     assert_eq!(after.piece_count, 3);
-    assert!(lion_capture.lion_taken_by_non_lion().is_some());
+    assert!(lion_capture.lion_capture_square().is_some());
     assert_eq!(
         pst.evaluate_accumulator(&after, lion_capture.side_to_move()),
         evaluate(pst, &lion_capture)
@@ -1020,9 +1018,7 @@ mod fm_tests {
                     &position,
                     pst.evaluate_accumulator(&accumulator, position.side_to_move()),
                 );
-                let lion_before = position
-                    .lion_taken_by_non_lion()
-                    .map(|trigger| trigger.square);
+                let lion_before = position.lion_capture_square();
                 let undo = position.make_null_move();
                 pst.update_accumulator_after_null(&accumulator, &mut after_null, lion_before);
                 assert_eq!(after_null, pst.refresh_accumulator(&position));
@@ -1093,7 +1089,7 @@ mod fm_tests {
         assert_fm_quotient(breakdown.fm.unwrap(), 6 * fm_scale_for_test(), 1024);
         assert_eq!(position.side_to_move(), Color::Black);
         assert_eq!(position.zobrist(), original_hash);
-        assert_eq!(position.lion_taken_by_non_lion().unwrap().square, sq(5, 3));
+        assert_eq!(position.lion_capture_square().unwrap(), sq(5, 3));
     }
 
     /// 次元0と32のヘッダ、PST、駒価値、FM節を再符号化で保存する。

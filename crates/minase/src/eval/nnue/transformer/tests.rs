@@ -39,9 +39,7 @@ fn assert_null<I: Indexer + PartialEq + fmt::Debug>(
     position: &mut Position,
     before: &FtAccumulator<I>,
 ) {
-    let lion_before = position
-        .lion_taken_by_non_lion()
-        .map(|trigger| trigger.square);
+    let lion_before = position.lion_capture_square();
     let undo = position.make_null_move();
     // 使用済み領域へ書き、古い値を残さないことも検査する。
     let mut after = net.refresh(&Position::initial());
@@ -234,10 +232,10 @@ fn move_shapes<I: Indexer + PartialEq + fmt::Debug>(
     let before = net.refresh(&position);
     assert_null(net, &mut position, &before);
     assert_move(net, &mut position, mv((5, 5), (5, 3)), false);
-    assert!(position.lion_taken_by_non_lion().is_some());
+    assert!(position.lion_capture_square().is_some());
     // 応手は王駒を動かさず、先獅子の消滅だけを差分で扱う。
     assert_move(net, &mut position, mv((9, 3), (9, 2)), false);
-    assert!(position.lion_taken_by_non_lion().is_none());
+    assert!(position.lion_capture_square().is_none());
 }
 
 fn random_games<I: Indexer + PartialEq + fmt::Debug>(net: &FeatureTransformer<I>) {

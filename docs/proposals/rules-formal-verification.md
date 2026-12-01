@@ -325,7 +325,7 @@ P3は、香車に最奥段で非捕獲による追加の成る機会を与える
 
 - 局面の整合を検査する`Position::validate`は、同じ色の別の駒種のビットボードに余分なビットが立っていても検出しない。駒種別のビットボードの和集合が色別のビットボードに等しいことと、升ごとに正しい駒種のビットがあることしか調べないからである。
 - `game/adjudication/mod.rs`の`adjudicate_after_move`のdocコメントは、駒枯れによる勝利と合法手なしまたは詰みが同時に成立する場合に勝者は一致し、優先順位が変えるのは勝因の表示（`WinReason`）だけだと書く。前節の表の3行目はこの記述の反例である。
-- ADR [record-lion-trigger-on-move-and-judge-foot-in-movegen](../adr/record-lion-trigger-on-move-and-judge-foot-in-movegen.md)は、先獅子の記録が「次の合法手を変えるので」Zobrist値に含まれると書く。取った側に獅子が残らない場合、記録は合法手を変えない。
+- ADR [record-lion-trigger-on-move-and-judge-foot-in-movegen](../adr/archive/record-lion-trigger-on-move-and-judge-foot-in-movegen.md)は、先獅子の記録が「次の合法手を変えるので」Zobrist値に含まれると書く。取った側に獅子が残らない場合、記録は合法手を変えない。
 - R1の出現回数は、反復のキーごとに8ビットの整数で数える（`game/repetition/r1.rs`）。R1は、同一局面の4回目以降の出現で、可逆手が12手以上続いていれば裁定して対局を終える。同じ局面は一続きの可逆手の中でしか再現しないので、キーの衝突がなければ回数は255に達しないと推論できるが、この不変条件は文章にも試験にもない。
 
 ## 既存の決定との関係

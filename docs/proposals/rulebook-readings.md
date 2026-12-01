@@ -125,7 +125,7 @@ R2とR3の禁止を差し引いた後の合法手で比べると、同一局面�
 - 反復の判定が、新しい定義の同一性を使う。先獅子の効力は採用した獅子規則によって変わるので、同一性は規則に依存する。成り権の保留の扱いは変えず、R1では含め、R2とR3では含めない。
 - 同じ意味の同一性を、反復を判定するすべての箇所で使う。審判の層の反復の履歴のほかに、αβ探索は、R1では置換表と同じ探索局面キーを木の中の反復の検出に使っている（`crates/minase/src/search/alphabeta/negamax.rs`）。この2つが食い違うと、審判の履歴と探索の経路で同じ局面のキーが異なる。
 - 合法手生成と置換表は、合法手を変える記録の違いを、これまでどおり区別する必要がある。
-- ADR [record-lion-trigger-on-move-and-judge-foot-in-movegen](../adr/record-lion-trigger-on-move-and-judge-foot-in-movegen.md)の「結果」は、記録が反復の判定でも区別されると書いているので、新しいADRで置き換える。[詰み探索の設計書](../plans/mate-search.md)の反復のキーの説明も見直す。
+- ADR [record-only-the-lion-capture-square-on-move-and-judge-foot-in-movegen](../adr/record-only-the-lion-capture-square-on-move-and-judge-foot-in-movegen.md)の「結果」は、記録が反復の判定でも区別されると書いているので、新しいADRで置き換える。[詰み探索の設計書](../plans/mate-search.md)の反復のキーの説明も見直す。
 - 規則セット`lishogi`の反復の裁定が、Lishogiと異なる局面が残る。scalashogiの1手の遅れを再現するかどうかは、別に決める必要がある。第33条第6項は`lishogi`を「Lishogiに近い対局条件」としており、本書は再現を勧めない。
 
 1つの対局の中では、同じ盤で2つの局面がともに先獅子の記録を持つことは起こらない。

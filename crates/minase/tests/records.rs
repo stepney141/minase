@@ -635,10 +635,19 @@ fn repetition_history_controls_move_indices_for_r2_and_r3() {
 
 #[test]
 fn lion_capture_state_round_trips() {
+    // 先獅子の対象升に相手の成った獅子がある場合だけ、取った駒が獅子に成ったことを表す1バイトを立てる。
     let trigger = sq(4, 4);
-    for piece in [
-        PieceCode::new(Color::White, PieceKind::Bishop).unwrap(),
-        PieceCode::new_promoted(Color::White, PieceKind::Lion).unwrap(),
+    for (piece, promoted_to_lion) in [
+        (PieceCode::new(Color::White, PieceKind::Bishop).unwrap(), 0),
+        (
+            PieceCode::new_promoted(Color::White, PieceKind::Bishop).unwrap(),
+            0,
+        ),
+        (PieceCode::new(Color::White, PieceKind::Lion).unwrap(), 0),
+        (
+            PieceCode::new_promoted(Color::White, PieceKind::Lion).unwrap(),
+            1,
+        ),
     ] {
         let mut start = position_from_codes(Color::Black, &[(trigger, piece)]);
         start.set_lion_capture(Some(trigger)).unwrap();
@@ -653,7 +662,7 @@ fn lion_capture_state_round_trips() {
         .unwrap();
         let data = bytes(header(TeacherKind::AlphaBeta), &[record]);
         assert_eq!(data[H + 159], trigger.dense_index() as u8);
-        assert_eq!(data[H + 160], u8::from(piece.is_promoted()));
+        assert_eq!(data[H + 160], promoted_to_lion, "{piece:?}");
         assert_eq!(decode(&data).unwrap()[0].positions(), &[start]);
         let mut corrupt = data;
         corrupt[H + 160] ^= 1;

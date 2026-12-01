@@ -92,18 +92,18 @@ impl Pst {
                     feature_index(perspective, captured.piece, captured.square),
                 );
             }
-            if let Some(trigger) = undo.previous_lion_taken {
+            if let Some(lion_square) = undo.previous_lion_taken {
                 self.remove_feature(
                     after,
                     perspective,
-                    lion_feature_index(perspective, trigger.square),
+                    lion_feature_index(perspective, lion_square),
                 );
             }
-            if let Some(trigger) = position_after.lion_taken_by_non_lion() {
+            if let Some(lion_square) = position_after.lion_capture_square() {
                 self.add_accumulator_feature(
                     after,
                     perspective,
-                    lion_feature_index(perspective, trigger.square),
+                    lion_feature_index(perspective, lion_square),
                 );
             }
         }
@@ -165,13 +165,7 @@ impl Pst {
             "PST accumulator mismatch: zobrist={:#018x}, ply={ply}\nincremental: {incremental:?}\nrecomputed: {recomputed:?}",
             position.zobrist(),
         );
-        if let Ok(setup) = SetupPosition::new(
-            position.clone(),
-            position
-                .lion_taken_by_non_lion()
-                .map(|trigger| trigger.square),
-            1,
-        ) {
+        if let Ok(setup) = SetupPosition::new(position.clone(), position.lion_capture_square(), 1) {
             write!(diagnostic, "\nextended SFEN: {}", to_extended_sfen(&setup))
                 .expect("writing to a String cannot fail");
         }

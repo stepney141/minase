@@ -1,7 +1,6 @@
 //! 局面と成り権保留状態のzobristハッシュ。
 
 use super::Position;
-use super::lion_trigger::LionTrigger;
 use crate::board::{BOARD_SQUARE_COUNT, Square};
 use crate::piece::{COLOR_COUNT, Color, PIECE_KIND_COUNT, PieceCode};
 use crate::rng::XorShift64;
@@ -22,8 +21,6 @@ pub(super) struct ZobristKeys {
     pub(super) side_to_move: u64,
     /// 先獅子トリガーがあるとき加えるキー。
     lion_trigger: u64,
-    /// 先獅子トリガーが麒麟成りによるとき加えるキー。
-    lion_trigger_kirin: u64,
     /// 升ごとの成り権保留キー。
     promotion_deferred: Box<[u64]>,
     /// 先獅子トリガーの対象升ごとのキー。
@@ -39,14 +36,12 @@ impl ZobristKeys {
             .collect();
         let side_to_move = rng.next();
         let lion_trigger = rng.next();
-        let lion_trigger_kirin = rng.next();
         let promotion_deferred = (0..BOARD_SQUARE_COUNT).map(|_| rng.next()).collect();
         let lion_trigger_square = (0..BOARD_SQUARE_COUNT).map(|_| rng.next()).collect();
         Self {
             pieces,
             side_to_move,
             lion_trigger,
-            lion_trigger_kirin,
             promotion_deferred,
             lion_trigger_square,
         }
@@ -73,15 +68,9 @@ impl ZobristKeys {
 
     /// 先獅子トリガー状態の寄与を返す。
     #[inline]
-    pub(super) fn lion_trigger_state(&self, trigger: Option<LionTrigger>) -> u64 {
-        trigger.map_or(0, |trigger| {
-            self.lion_trigger
-                ^ self.lion_trigger_square[trigger.square.dense_index()]
-                ^ if trigger.by_kirin_promotion {
-                    self.lion_trigger_kirin
-                } else {
-                    0
-                }
+    pub(super) fn lion_trigger_state(&self, trigger: Option<Square>) -> u64 {
+        trigger.map_or(0, |square| {
+            self.lion_trigger ^ self.lion_trigger_square[square.dense_index()]
         })
     }
 
@@ -115,12 +104,13 @@ impl Hash for Position {
 }
 
 impl Position {
-    // 先獅子トリガーの有無・対象升・麒麟成りフラグは L1・L2 を含む全ローカルルール下で
-    // 次の合法手を区別する局面要素である（第24条第1項c）。
-    /// Returns the 64-bit Zobrist hash covering the board, side to move, and lion capture trigger.
+    // 先獅子の記録の有無と対象升は、次の合法手を区別し得る局面要素である（第24条第1項c）。
+    // 取った駒が獅子に成ったかどうかは盤面の駒の鍵が区別する。
+    /// Returns the 64-bit Zobrist hash covering the board, side to move, and lion capture square.
     ///
-    /// The hash distinguishes whether a lion capture restriction trigger (*sakijishi*) is active,
-    /// its target square, and whether the capture involved a kirin promotion. Collisions in this
+    /// The hash distinguishes whether a lion capture restriction (*sakijishi*) is recorded and on
+    /// which square. Whether the capturing piece promoted to a lion is distinguished by the piece
+    /// keys of the board. Collisions in this
     /// hash and in [`Self::rights_zobrist`] across distinct positions are treated as negligible in
     /// practice, and game-level repetition adjudication relies on these keys without secondary
     /// full-board checks.

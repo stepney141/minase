@@ -112,8 +112,8 @@ pub fn reflect_ranks_and_swap_colors(position: &Position) -> Position {
     reflected
         .set_lion_capture(
             position
-                .lion_taken_by_non_lion()
-                .map(|trigger| sq(trigger.square.file(), 11 - trigger.square.rank())),
+                .lion_capture_square()
+                .map(|square| sq(square.file(), 11 - square.rank())),
         )
         .unwrap();
     reflected

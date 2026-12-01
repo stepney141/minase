@@ -90,8 +90,8 @@ impl Batch {
                     count += 1;
                 }
             }
-            if let Some(trigger) = position.lion_taken_by_non_lion() {
-                columns[144] = canonical(lion_feature_index(side, trigger.square)) as u32;
+            if let Some(lion_square) = position.lion_capture_square() {
+                columns[144] = canonical(lion_feature_index(side, lion_square)) as u32;
             }
             batch.columns.extend(columns);
             batch.phase_numerators.push([

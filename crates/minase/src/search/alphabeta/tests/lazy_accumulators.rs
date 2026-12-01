@@ -119,7 +119,7 @@ fn lazy_accumulator_skips_null_tt_cutoff_and_applies_lion_expiry_on_read() {
         ],
     );
     root.make_move_unchecked(step(sq(5, 5), sq(5, 3)), engine_rules());
-    assert!(root.lion_taken_by_non_lion().is_some());
+    assert!(root.lion_capture_square().is_some());
     let mut child = root.clone();
     child.make_null_move();
     let expected = net.evaluate(&child).unwrap();

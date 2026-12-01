@@ -102,7 +102,7 @@ A型は、王の位置で条件付けず、盤上の全部の駒の駒状態と�
 
 決定日の古い順に並べる。
 
-- 2026年7月30日 [先獅子は着手の適用で捕獲升を記録し、足の判定は合法手生成で行う](record-lion-trigger-on-move-and-judge-foot-in-movegen.md)
+- 2026年7月30日 [先獅子は着手の適用で捕獲升を記録し、足の判定は合法手生成で行う](archive/record-lion-trigger-on-move-and-judge-foot-in-movegen.md)（置き換え済み）
 - 2026年7月30日 [経由升で取った歩兵と仲人の足は、取られる前の利きで判定する](judge-pawn-foot-by-control-before-capture.md)
 - 2026年7月31日 [perftの数値を合法手生成の正しさの基準にしない](verify-movegen-without-perft-counts.md)
 - 2026年7月31日 [着手を経由升の捕獲だけを区別する正準形で表す](represent-moves-in-canonical-form.md)
@@ -468,3 +468,4 @@ A型は、王の位置で条件付けず、盤上の全部の駒の駒状態と�
 - 2026年11月29日 [ホストに依存する依存クレートとモジュールを、既定のフィーチャnativeの下に置く](gate-host-dependent-code-behind-the-default-native-feature.md)
 - 2026年11月30日 [公開クレートの rustdoc は利用者向けの英語で書き、内部共有モジュールは `#[doc(hidden)]` で隠す](write-public-rustdoc-in-english-and-hide-internal-modules.md)
 - 2026年11月30日 [MCTSの対局の探索は、dlshogiの式のPUCTと仮想損失によるバッチ評価で行い、葉を集める段階でNNキャッシュを引き、推論と次の葉の収集を重ねる](search-mcts-games-by-puct-with-a-collection-side-nn-cache-and-overlapped-inference.md)
+- 2026年12月1日 [先獅子は着手の適用で捕獲升だけを記録し、足の判定は合法手生成で行う](record-only-the-lion-capture-square-on-move-and-judge-foot-in-movegen.md)

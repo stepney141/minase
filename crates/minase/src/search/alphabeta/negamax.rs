@@ -803,9 +803,7 @@ impl Searcher<'_> {
         ply: u32,
     ) -> Option<i32> {
         self.ensure_accumulator(position, ply);
-        let lion_before = position
-            .lion_taken_by_non_lion()
-            .map(|trigger| trigger.square);
+        let lion_before = position.lion_capture_square();
         let undo = position.make_null_move();
         self.follow_pv[(ply + 1) as usize] = false;
         self.previous_move_to[(ply + 1) as usize] = None;

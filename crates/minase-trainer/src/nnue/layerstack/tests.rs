@@ -465,7 +465,7 @@ fn mirror(position: &Position) -> Position {
         .collect::<Vec<_>>();
     let mut reflected = position_from_codes(position.side_to_move(), &pieces);
     reflected
-        .set_lion_capture(position.lion_taken_by_non_lion().map(|t| square(t.square)))
+        .set_lion_capture(position.lion_capture_square().map(square))
         .unwrap();
     reflected
 }

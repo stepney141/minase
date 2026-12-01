@@ -148,10 +148,10 @@ pub fn mirror(position: &Position) -> Position {
         }
     }
     let mut result = builder.finish().unwrap();
-    if let Some(trigger) = position.lion_taken_by_non_lion() {
+    if let Some(lion_square) = position.lion_capture_square() {
         result
             .set_lion_capture(Some(
-                Square::new(11 - trigger.square.file(), trigger.square.rank()).unwrap(),
+                Square::new(11 - lion_square.file(), lion_square.rank()).unwrap(),
             ))
             .unwrap();
     }

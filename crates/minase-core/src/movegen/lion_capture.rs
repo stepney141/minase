@@ -8,7 +8,7 @@ use super::control::piece_control_with_occupancy;
 use super::virtual_board::VirtualBoard;
 use crate::board::Square;
 use crate::mv::Move;
-use crate::piece::{PieceCode, PieceKind};
+use crate::piece::PieceKind;
 use crate::position::Position;
 use crate::rules::{LionRule, MoveRules};
 
@@ -19,7 +19,7 @@ impl MoveRules {
     /// 1手で獅子を2枚取る場合、いずれかの捕獲が付け喰いなら着手全体を先獅子の禁止から除く
     /// （chu-shogi.md第15条第8項、第16条第7項）。
     /// 付け喰いでなければ、いずれか1枚が先獅子の禁止に該当するだけで着手全体を禁じる。
-    /// L2の例外は、麒麟の成りを記録した升と取る獅子の升が一致し、その獅子が成駒の場合に限る。
+    /// L2の例外は、記録された捕獲升と取る獅子の升が一致し、その升の獅子が同じ着手で成った獅子の場合に限る。
     pub(crate) fn special_move_is_legal(self, position: &Position, mv: Move) -> bool {
         let captured_lions = captured_lions(position, mv);
         if captured_lions.into_iter().all(|lion| lion.is_none()) {
@@ -44,15 +44,11 @@ impl MoveRules {
             .flatten()
             .any(|lion| is_tsukegui(position, mv, lion));
         if !move_is_tsukegui
-            && let Some(trigger) = position.lion_taken_by_non_lion()
+            && let Some(trigger) = position.lion_capture_square()
             && captured_lions.into_iter().flatten().any(|lion_square| {
                 // L2採用時、麒麟が成った獅子への直後の取り返しは禁止しない(第29条L2)。
-                let l2_exemption = self.l2
-                    && trigger.by_kirin_promotion
-                    && lion_square == trigger.square
-                    && position
-                        .piece_at(lion_square)
-                        .is_some_and(PieceCode::is_promoted);
+                let l2_exemption =
+                    self.l2 && lion_square == trigger && position.lion_capturer_promoted_to_lion();
                 // L1は足の有無にかかわらず非獅子による取り返しを禁じ、
                 // 標準規則(L0)は獅子のいた升への利きで足を判定し、足がある場合だけ禁じる(第13条・第15条)。
                 !l2_exemption

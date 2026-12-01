@@ -321,10 +321,10 @@ impl LayerStackNetwork {
             squares[square.dense_index()] = self.psqt[features::feature_index(side, piece, square)]
                 - self.psqt[features::feature_index(side.opposite(), piece, square)];
         }
-        let lion = match position.lion_taken_by_non_lion() {
-            Some(trigger) => {
-                self.psqt[features::lion_feature_index(side, trigger.square)]
-                    - self.psqt[features::lion_feature_index(side.opposite(), trigger.square)]
+        let lion = match position.lion_capture_square() {
+            Some(lion_square) => {
+                self.psqt[features::lion_feature_index(side, lion_square)]
+                    - self.psqt[features::lion_feature_index(side.opposite(), lion_square)]
             }
             None => 0,
         };

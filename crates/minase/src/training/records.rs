@@ -976,11 +976,12 @@ pub fn encode_board(position: &Position) -> Result<[u8; 144], Error> {
 }
 fn write_position(w: &mut impl Write, position: &Position) -> Result<(), Error> {
     w.write_all(&encode_board(position)?)?;
-    let trigger = position.lion_taken_by_non_lion();
     w.write_all(&[
         position.side_to_move() as u8,
-        trigger.map_or(255, |t| t.square.dense_index() as u8),
-        u8::from(trigger.is_some_and(|t| t.by_kirin_promotion)),
+        position
+            .lion_capture_square()
+            .map_or(255, |square| square.dense_index() as u8),
+        u8::from(position.lion_capturer_promoted_to_lion()),
     ])?;
     Ok(())
 }
@@ -1031,11 +1032,7 @@ pub fn decode_position(
     let mut position = builder.finish().map_err(Error::PositionBuild)?;
     position.set_lion_capture(lion).map_err(Error::Position)?;
     position.validate().map_err(Error::Position)?;
-    if position
-        .lion_taken_by_non_lion()
-        .is_some_and(|t| t.by_kirin_promotion)
-        != lion_promotion
-    {
+    if position.lion_capturer_promoted_to_lion() != lion_promotion {
         return Err(Error::LionPromotionMismatch);
     }
     Ok(position)

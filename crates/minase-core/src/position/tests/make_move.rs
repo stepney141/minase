@@ -285,7 +285,7 @@ fn unmake_restores_every_observable_component() {
 fn null_move_clears_lion_trigger_and_round_trips() {
     let (mut position, _) = position_after_non_lion_captures_lion();
     let before = position.clone();
-    assert!(position.lion_taken_by_non_lion().is_some());
+    assert!(position.lion_capture_square().is_some());
     let expected = rebuild_board_with_side(&position, position.side_to_move().opposite());
 
     let undo = position.make_null_move();
@@ -295,7 +295,7 @@ fn null_move_clears_lion_trigger_and_round_trips() {
         assert_eq!(position.piece_at(square), before.piece_at(square));
     }
     assert_ne!(position.zobrist(), before.zobrist());
-    assert_eq!(position.lion_taken_by_non_lion(), None);
+    assert_eq!(position.lion_capture_square(), None);
     assert_eq!(position.zobrist(), expected.recompute_zobrist());
 
     position.unmake_null_move(undo);

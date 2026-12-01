@@ -51,9 +51,9 @@ pub(super) fn input_features(
                         );
                 }
             }
-            if let Some(trigger) = position.lion_taken_by_non_lion() {
+            if let Some(lion_square) = position.lion_capture_square() {
                 result[v][FEATURE_COLUMNS - 1] = crate::nnue::layerstack::input::encode_a_feature(
-                    minase::eval::features::lion_feature_index(view, trigger.square) as u32,
+                    minase::eval::features::lion_feature_index(view, lion_square) as u32,
                 );
             }
         }
