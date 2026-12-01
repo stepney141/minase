@@ -1,7 +1,7 @@
 # Geminiによる文書推敲の手引き
 
 本書は、AGENTS.mdの「文書作成時のポリシー」に従って、書き終えた文書をGeminiに推敲させる手順を記す。
-推敲には、コマンドラインツールagyから呼び出すGemini 4 Argonを使う。
+推敲には、コマンドラインツールagyから呼び出すGemini 4 Hydrogenを使う。
 推敲の観点と指摘の採否の基準はAGENTS.mdで定めているので、本書は呼び出し方と注意点だけを扱う。
 
 ## 呼び出し方
@@ -9,7 +9,7 @@
 agyは次の形で呼び出す。
 
 ```console
-agy -p "<プロンプト>" --model gemini-4-argon-high --mode plan
+agy -p "<プロンプト>" --model gemini-4-hydrogen-high --mode plan
 ```
 
 プロンプトは`-p`の直後に置く。
