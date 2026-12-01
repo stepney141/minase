@@ -1,0 +1,530 @@
+[
+[
+"L2-off",
+"L2",
+"movegen/lion_capture.rs",
+"let l2_exemption = self\\.l2",
+"let l2_exemption = false && self.l2",
+"L2を無視"
+],
+[
+"L2-any-square",
+"L2",
+"movegen/lion_capture.rs",
+"&& lion_square == trigger\\.square\\s+",
+"",
+"L2の例外を新しい獅子以外にも適用"
+],
+[
+"L2-unpromoted",
+"L2",
+"movegen/lion_capture.rs",
+"\\.is_some_and\\(PieceCode::is_promoted\\);",
+".is_some();",
+"L2の例外で成獅子の確認を省く"
+],
+[
+"kirin-flag",
+"L2",
+"position/make_move.rs",
+"== Some\\(PieceKind::Kirin\\) && mv\\.promote",
+"!= None && mv.promote",
+"麒麟以外の成りも麒麟成獅子扱い"
+],
+[
+"L1-lion-too",
+"L1",
+"movegen/lion_capture.rs",
+"LionRule::L1 => moving_kind != Some\\(PieceKind::Lion\\),",
+"LionRule::L1 => true,",
+"L1が獅子の取り返しも禁止(第7版以前)"
+],
+[
+"L1-foot",
+"L1",
+"movegen/lion_capture.rs",
+"LionRule::L1 => moving_kind != Some\\(PieceKind::Lion\\),",
+"LionRule::L1 => moving_kind != Some(PieceKind::Lion) && lion_has_foot_after_capture(self, position, mv, lion_square),",
+"L1に足条件を付ける"
+],
+[
+"L4-off",
+"L4",
+"movegen/lion_capture.rs",
+"!\\(l4 && moving_kind",
+"!(false && l4 && moving_kind",
+"L4を無視"
+],
+[
+"L0-nofoot",
+"L0",
+"movegen/lion_capture.rs",
+"(\\)\\)\\s+)&& lion_has_foot_after_capture\\(self, position, mv, lion_square\\)",
+"\\1",
+"L0で足の有無を見ない(常に先獅子)"
+],
+[
+"L0-never",
+"L0",
+"movegen/lion_capture.rs",
+"(\\)\\)\\s+)&& lion_has_foot_after_capture\\(self, position, mv, lion_square\\)",
+"\\1&& false",
+"L0で先獅子を発動しない"
+],
+[
+"L3-off",
+"L3",
+"movegen/lion_capture.rs",
+"= if rules\\.l3 \\{",
+"= if false && rules.l3 {",
+"L3を無視"
+],
+[
+"L3-always",
+"L3",
+"movegen/lion_capture.rs",
+"= if rules\\.l3 \\{",
+"= if true || rules.l3 {",
+"標準でもL3の判定(第16条8項を壊す)"
+],
+[
+"tsukegui-prio",
+"L0",
+"movegen/lion_capture.rs",
+"if !move_is_tsukegui\\s+&&",
+"if true &&",
+"付け喰いの先獅子優先を外す(第16条7項)"
+],
+[
+"P3-off",
+"P3",
+"promotion.rs",
+"PieceKind::Lance => self\\.p3,",
+"PieceKind::Lance => false,",
+"P3を無視"
+],
+[
+"P3-always",
+"P3",
+"promotion.rs",
+"PieceKind::Lance => self\\.p3,",
+"PieceKind::Lance => true,",
+"香車救済を常に適用"
+],
+[
+"P4-off",
+"P4",
+"promotion.rs",
+"PieceKind::GoBetween => self\\.p4,",
+"PieceKind::GoBetween => false,",
+"P4を無視"
+],
+[
+"P4-always",
+"P4",
+"promotion.rs",
+"PieceKind::GoBetween => self\\.p4,",
+"PieceKind::GoBetween => true,",
+"仲人救済を常に適用"
+],
+[
+"P6-off",
+"P6",
+"promotion.rs",
+"if self\\.p6\\b",
+"if false && self.p6",
+"P6を無視"
+],
+[
+"P6-all-kinds",
+"P6",
+"promotion.rs",
+"&& matches!\\(moving_kind, PieceKind::Pawn \\| PieceKind::Lance\\)",
+"&& true",
+"P6を歩兵・香車以外にも適用"
+],
+[
+"P5-relief-kept",
+"P5",
+"promotion.rs",
+"PieceKind::Pawn => !self\\.p5,",
+"PieceKind::Pawn => true,",
+"P5で歩兵の最奥段救済を外さない"
+],
+[
+"P5-optional",
+"P5",
+"promotion.rs",
+"(promotable && reaches_last_rank \\{\\s+)PromotionChoice::PromotionForced",
+"\\1PromotionChoice::PromotionOptional",
+"P5の成りを任意にする"
+],
+[
+"P5-P2-quiet",
+"P5",
+"promotion.rs",
+"\\|\\| \\(self\\.promotion == PromotionRule::P2",
+"|| (false && self.promotion == PromotionRule::P2",
+"P5+P2の非捕獲の成りを外す"
+],
+[
+"P5-any-rank",
+"P5",
+"promotion.rs",
+"return if promotable && reaches_last_rank \\{",
+"return if promotable {",
+"P5の保留歩兵が最奥段以外でも成る"
+],
+[
+"P5-block-off",
+"P5",
+"promotion.rs",
+"if self\\.p5 && moving_kind == PieceKind::Pawn && deferred \\{",
+"if false && self.p5 && moving_kind == PieceKind::Pawn && deferred {",
+"P5の保留歩兵の扱いを無視"
+],
+[
+"P5-no-persist",
+"P5",
+"position/make_move.rs",
+"&& \\(was_deferred \\|\\| had_promotion_chance\\);",
+"&& had_promotion_chance;",
+"P5の保留が移動で消える"
+],
+[
+"P5-P2-expire",
+"P5",
+"position/make_move.rs",
+"let is_p5_pawn = rules\\.p5",
+"let is_p5_pawn = false && rules.p5",
+"P2の満了でP5の保留も消す"
+],
+[
+"P5-untracked",
+"P5",
+"position/make_move.rs",
+"rules\\.promotion != PromotionRule::P0 \\|\\| rules\\.p5;",
+"rules.promotion != PromotionRule::P0;",
+"P0+P5で保留を追跡しない"
+],
+[
+"P5-sfen",
+"P5",
+"notation/sfen.rs",
+"if rules\\.promotion == PromotionRule::P0 && !rules\\.p5 \\{",
+"if rules.promotion == PromotionRule::P0 {",
+"P0+P5のSFEN保留欄を拒否"
+],
+[
+"P2-no-wait",
+"P2",
+"promotion.rs",
+"(\\|\\| to_in_zone\\)\\s+)&& !deferred;(\\s+let p1_recovered)",
+"\\1;\\2",
+"P2の1手待機を外す"
+],
+[
+"P2-no-exit",
+"P2",
+"promotion.rs",
+"(let p2_waiting_promotion = self\\.promotion == PromotionRule::P2\\s+&& !has_capture\\s+)&& \\(from_in_zone \\|\\| to_in_zone\\)",
+"\\1&& to_in_zone",
+"P2で敵陣から出る非捕獲の成りを外す"
+],
+[
+"P2-no-expire",
+"P2",
+"position/make_move.rs",
+"if rules\\.promotion == PromotionRule::P2 \\{",
+"if false {",
+"P2の待機が満了しない"
+],
+[
+"P2-defer-in-zone",
+"P2",
+"position/make_move.rs",
+"(&& !mv\\.promote\\s+)&& enters_zone;",
+"\\1&& to_in_zone;",
+"P2の待機が敵陣内開始の着手でも生じる"
+],
+[
+"P1-no-wait",
+"P1",
+"promotion.rs",
+"(&& to_in_zone\\s+&& !has_capture\\s+)&& !deferred;",
+"\\1;",
+"P1の待機を外す"
+],
+[
+"P1-outside-zone",
+"P1",
+"promotion.rs",
+"(PromotionRule::P1\\s+)&& from_in_zone\\s+&& to_in_zone\\s+",
+"\\1",
+"P1の回復を敵陣外でも認める"
+],
+[
+"P1-never-defer",
+"P1",
+"position/make_move.rs",
+"let defer_for_p1 = rules\\.promotion == PromotionRule::P1",
+"let defer_for_p1 = false && rules.promotion == PromotionRule::P1",
+"P1の待機が始まらない"
+],
+[
+"pred-P5-P0",
+"P5",
+"predecessor/mod.rs",
+"PromotionRule::P0 if !rules\\.p5 \\|\\| !pawn =>",
+"PromotionRule::P0 if true =>",
+"直前局面生成でP0+P5を無視"
+],
+[
+"pred-P5-P2",
+"P5",
+"predecessor/transient.rs",
+"(&& piece\\.color\\(\\) == Some\\(mover\\)\\s+)&& !\\(rules\\.p5 && piece\\.kind\\(\\) == Some\\(PieceKind::Pawn\\)\\);",
+"\\1;",
+"直前局面生成でP2のP5歩兵も満了"
+],
+[
+"R1-key-norights",
+"R1",
+"game/repetition/mod.rs",
+"RepetitionRule::R1 => position\\.zobrist\\(\\) \\^ position\\.rights_zobrist\\(\\),",
+"RepetitionRule::R1 => position.zobrist(),",
+"R1の同一局面で権利(第24条1項d)を見ない"
+],
+[
+"R2R3-key-rights",
+"R2",
+"game/repetition/mod.rs",
+"RepetitionRule::R2 \\| RepetitionRule::R3 => position\\.zobrist\\(\\),",
+"RepetitionRule::R2 | RepetitionRule::R3 => position.zobrist() ^ position.rights_zobrist(),",
+"R2/R3の同一局面に第24条1項dを含める"
+],
+[
+"R1-5th",
+"R1",
+"game/repetition/r1.rs",
+"state\\.occurrences < 4 \\|\\|",
+"state.occurrences < 5 ||",
+"R1を5回目で裁定"
+],
+[
+"R1-3rd",
+"R1",
+"game/repetition/r1.rs",
+"state\\.occurrences < 4 \\|\\|",
+"state.occurrences < 3 ||",
+"R1を3回目で裁定"
+],
+[
+"R1-min13",
+"R1",
+"game/repetition/r1.rs",
+"R1_MIN_REVERSIBLE_PLIES: u32 = 12;",
+"R1_MIN_REVERSIBLE_PLIES: u32 = 13;",
+"R1の可逆手12→13"
+],
+[
+"R1-min11",
+"R1",
+"game/repetition/r1.rs",
+"R1_MIN_REVERSIBLE_PLIES: u32 = 12;",
+"R1_MIN_REVERSIBLE_PLIES: u32 = 11;",
+"R1の可逆手12→11"
+],
+[
+"R1-cand-off1",
+"R1",
+"game/repetition/r1.rs",
+"self\\.reversible_plies < R1_MIN_REVERSIBLE_PLIES - 1",
+"self.reversible_plies < R1_MIN_REVERSIBLE_PLIES",
+"仮想着手のR1可逆手数を1ずらす"
+],
+[
+"R1-lance-rev",
+"R1",
+"game/repetition/r1.rs",
+"Some\\(PieceKind::Pawn \\| PieceKind::Lance\\)",
+"Some(PieceKind::Pawn)",
+"R1で香車の着手を可逆手にする"
+],
+[
+"R1-cap-rev",
+"R1",
+"game/repetition/r1.rs",
+"\\|\\| undo\\.captured\\.iter\\(\\)\\.any\\(Option::is_some\\)",
+"",
+"R1で捕獲を可逆手にする"
+],
+[
+"R1-interval",
+"R1",
+"game/repetition/r1.rs",
+"consecutive_attacking_moves\\[color\\.index\\(\\)\\] >= distance",
+"consecutive_attacking_moves[color.index()] > distance",
+"R1の判定区間を1手延ばす"
+],
+[
+"R1-winner",
+"R1",
+"game/repetition/r1.rs",
+"(\\[true, false\\] => GameResult::Win \\{\\s+winner: )Color::White",
+"\\1Color::Black",
+"R1で攻撃側を勝ちにする"
+],
+[
+"R1-att-royal",
+"R1",
+"game/repetition/r1.rs",
+"(\\.is_empty\\(\\)\\s+\\}\\)\\s+\\{\\s+)return true;",
+"\\1",
+"R1の攻撃判定で王駒への利きを見ない"
+],
+[
+"R1-att-piece",
+"R1",
+"game/repetition/r1.rs",
+"!moves\\.is_empty\\(\\)\\n\\}\\s*$",
+"false\n}\n",
+"R1の攻撃判定で動いた駒の捕獲を見ない"
+],
+[
+"R1-att-anypiece",
+"R1",
+"game/repetition/r1.rs",
+"generate_captures_from\\(&probe, played\\.to,",
+"generate_captures_from(&probe, played.from,",
+"R1の攻撃判定で移動元の升を見る"
+],
+[
+"R2-off",
+"R2",
+"game/repetition/prohibition.rs",
+"(RepetitionHistory::R2\\(history\\) => history\\s+\\.positions\\s+\\.contains\\(&R2R3Key::from_position\\(position\\)\\))",
+"\\1 && false",
+"R2を無視"
+],
+[
+"R3-3rd",
+"R3",
+"game/repetition/prohibition.rs",
+"occurrences >= 3\\)",
+"occurrences >= 2)",
+"R3が3回目を禁止"
+],
+[
+"R3-5th",
+"R3",
+"game/repetition/prohibition.rs",
+"occurrences >= 3\\)",
+"occurrences >= 4)",
+"R3が5回目を禁止"
+],
+[
+"E3-off",
+"E3",
+"game/adjudication/mod.rs",
+"if self\\.rules\\.exhaustion == ExhaustionRule::E3 \\{",
+"if false {",
+"E3を無視(E0に落ちる)"
+],
+[
+"E2-off",
+"E2",
+"game/adjudication/mod.rs",
+"self\\.rules\\.exhaustion == ExhaustionRule::E2,",
+"false,",
+"E2を無視"
+],
+[
+"E1-off",
+"E1",
+"game/adjudication/mate.rs",
+"if context\\.rules\\.e1 \\{",
+"if false && context.rules.e1 {",
+"E1を無視(詰みで終局)"
+],
+[
+"E3a-1",
+"E3",
+"game/adjudication/bare_king.rs",
+"effective_pieces\\.popcount\\(\\) >= 2",
+"effective_pieces.popcount() >= 1",
+"E3(a)の2枚を1枚に"
+],
+[
+"E3b-off",
+"E3",
+"game/adjudication/bare_king.rs",
+"&& !can_capture_any_royal\\(position, bare_color\\)\\s+",
+"",
+"E3(b)を外す"
+],
+[
+"E3c-4",
+"E3",
+"game/adjudication/bare_king.rs",
+"effective_pieces\\.popcount\\(\\) >= 3",
+"effective_pieces.popcount() >= 4",
+"E3(c)の3枚を4枚に"
+],
+[
+"E3c-adj",
+"E3",
+"game/adjudication/bare_king.rs",
+"\\.all\\(\\|square\\| !squares_are_adjacent\\(bare_king, square\\)\\)\\)",
+".all(|_square| true))",
+"E3(c)の隣接条件を外す"
+],
+[
+"E3-dead",
+"E3",
+"game/adjudication/bare_king.rs",
+"(& !position\\.pieces_of_kind\\(color, PieceKind::GoBetween\\))\\s+& !dead_pieces\\(position, color\\)",
+"\\1",
+"E3で死に香車を数える"
+],
+[
+"E3-draw",
+"E3",
+"game/adjudication/bare_king.rs",
+"(king\\.is_some\\(\\)\\)\\s+)&& Color::ALL\\s+\\.into_iter\\(\\)\\s+\\.all\\(\\|color\\| !can_capture_any_royal\\(position, color\\)\\)",
+"\\1",
+"E3の双方裸玉の引き分け条件を外す"
+],
+[
+"E0-grace",
+"E0",
+"game/adjudication/exhaustion.rs",
+"PieceExhaustionOutcome::GraceStart\\n(\\s+\\} else)",
+"PieceExhaustionOutcome::Win(extra_color)\\n\\1",
+"第22条5項の猶予を外す"
+],
+[
+"E0-pawn",
+"E0",
+"game/adjudication/exhaustion.rs",
+"if !extra_piece\\.is_promoted\\(\\)",
+"if false && !extra_piece.is_promoted()",
+"第22条2・3項の不成歩兵・仲人を外す"
+],
+[
+"root-rep",
+"R1",
+"game/root_repetition.rs",
+"if self\\.rules\\(\\)\\.repetition != RepetitionRule::R1 \\|\\|",
+"if self.rules().repetition == RepetitionRule::R1 ||",
+"ルートの反復判定をR1以外で有効に"
+],
+[
+"P1-exit-zone",
+"P1",
+"promotion.rs",
+"(PromotionRule::P1\\s+&& from_in_zone\\s+)&& to_in_zone\\s+",
+"\\1",
+"P1の回復を敵陣から出る着手にも認める"
+]
+]

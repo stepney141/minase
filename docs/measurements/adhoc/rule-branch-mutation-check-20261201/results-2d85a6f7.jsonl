@@ -1,0 +1,5 @@
+{"id": "L2-any-square", "code": "L2", "desc": "L2の例外を新しい獅子以外にも適用", "status": "killed", "failed": ["movegen::tests::lion_capture::article_29_l2_exempts_only_the_new_promoted_lion"], "secs": 51, "jobs": "1"}
+{"id": "L2-unpromoted", "code": "L2", "desc": "L2の例外で成獅子の確認を省く", "status": "survived", "failed": [], "secs": 37, "jobs": "1"}
+{"id": "kirin-flag", "code": "L2", "desc": "麒麟以外の成りも麒麟成獅子扱い", "status": "killed", "failed": ["position::tests::zobrist::article_24_3_lion_recapture_state_matches_a_direct_setup_of_the_same_board"], "secs": 42, "jobs": "1"}
+{"id": "P1-outside-zone", "code": "P1", "desc": "P1の回復を敵陣外でも認める", "status": "killed", "failed": ["movegen::tests::promotion::article_30_p1_recovered_promotion_requires_a_quiet_move_ending_in_the_zone"], "secs": 43, "jobs": "1"}
+{"id": "P1-exit-zone", "code": "P1", "desc": "P1の回復を敵陣から出る着手にも認める", "status": "killed", "failed": ["movegen::tests::promotion::article_30_p1_recovered_promotion_requires_a_quiet_move_ending_in_the_zone"], "secs": 42, "jobs": "1"}
