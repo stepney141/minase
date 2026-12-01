@@ -135,10 +135,12 @@ HaChuの既定の規則には、反復による引き分けも、駒が少なく
 相手と対局の条件、拒否着手、不正着手、および破棄ペアの扱い、ならびに得点率が偏って相手の条件を改めるときに測定値の系列をつなぐ方法は、[ADR](../adr/measure-zero-networks-against-a-pinned-alphabeta-search-first-and-depth-3-hachu-second.md)にある。
 対局の起動、集計、および拒否着手と不正着手の分類には、[固定の相手との対局のスクリプト](../measurements/mcts-fixed-opponents/mcts-fixed-opponents-scripts/)を使う。
 
-[haitaka-variants](https://github.com/na2hiro/haitaka-variants)（将棋ったーの変則将棋を実装するエンジン、作業機では`../haitaka-variants`にある）の中将棋は、USIもCECPも実装せず、独自のJSONで局面と着手を受け渡す`haitaka_cli json`だけを入口に持つ。
-このエンジンとの対局には、この入口とUSIの間を中継するアダプタ`scripts/haitaka/haitaka_usi.py`を、外部のUSIエンジンとして指定する。
+[haitaka-variants](https://github.com/na2hiro/haitaka-variants)（将棋ったーの変則将棋を実装するエンジン、作業機では`../haitaka-variants`にある）の中将棋は、独自のJSONで局面と着手を受け渡す`haitaka_cli json`を入口に持つ。
+2026年11月28日のコミット`dac35b84`からは`haitaka_cli usi`というUSIの入口も持つが、この入口は手作りの評価しか使わず、受け付けない着手を含む`position`の後の`go`には`bestmove resign`を返すので、審判層との規則の差が投了に紛れる。
+このエンジンとの対局には、JSONの入口とUSIの間を中継するアダプタ`scripts/haitaka/haitaka_usi.py`を、外部のUSIエンジンとして指定する。
+アダプタは`json search`に`--nnue`を渡さないので、haitakaは手作りの評価で指す。
 haitakaは規則を切り替えられないので、審判層とminase側には、[chu-shogi.md](../rules/chu-shogi.md)第10章の規則コードのうちhaitakaの規則に最も近い組`L1,P0,P3,R1,E1,E2`を与える。
-haitakaは持ち時間を配分する機能を持たないので、思考制限には`movetime=`を使う。
+JSONの入口の探索は1手ごとの打ち切り時間、深さ、およびノード数だけを受け取り、持ち時間を配分しないので、思考制限には`movetime=`を使う。
 
 ```console
 (cd ../haitaka-variants && cargo build --release -p haitaka_cli --features chushogi)

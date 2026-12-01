@@ -1,12 +1,17 @@
 #!/usr/bin/env python3
 """haitaka-variantsの中将棋エンジンを、USIエンジンとして対局ハーネスへつなぐアダプタ。
 
-haitaka-variants（https://github.com/na2hiro/haitaka-variants）の中将棋は
-USIを実装せず、局面と着手を独自のJSON（haitaka-json-v2）で受け渡す
-`haitaka_cli json`だけを入口に持つ。本スクリプトは標準入力からUSIのコマンドを
-受け取り、`haitaka_cli json apply`で着手を適用し、`haitaka_cli json search`で
-探索した結果を`bestmove`として返す。`minase match run`の`--candidate`または
-`--baseline`に、本スクリプトの起動コマンドをUSIエンジンとして指定する。
+haitaka-variants（https://github.com/na2hiro/haitaka-variants）の中将棋は、
+局面と着手を独自のJSON（haitaka-json-v2）で受け渡す`haitaka_cli json`を入口に持つ。
+コミット`dac35b84`（2026年11月28日）からは`haitaka_cli usi`というUSIの入口も
+持つが、その入口は手作りの評価しか使わず、受け付けない着手を含む`position`の後の
+`go`には`bestmove resign`を返すので、審判層との規則の差が投了に紛れる。
+本スクリプトは`haitaka_cli json`を使い、標準入力からUSIのコマンドを受け取り、
+`haitaka_cli json apply`で着手を適用し、`haitaka_cli json search`で探索した結果を
+`bestmove`として返す。`json search`は`--nnue`でminaseのネットも読めるが、
+本スクリプトは渡さないので、haitakaは手作りの評価で指す。`minase match run`の
+`--candidate`または`--baseline`に、本スクリプトの起動コマンドをUSIエンジンとして
+指定する。
 
     python3 scripts/haitaka/haitaka_usi.py <haitaka_cliのパス>
 
@@ -16,7 +21,8 @@ USIを実装せず、局面と着手を独自のJSON（haitaka-json-v2）で受�
 haitakaは将棋ったーの中将棋（ルール48）だけを実装し、規則を切り替えられない。
 minaseの規則コード（docs/rules/chu-shogi.md 第10章）では`L1,P0,P3,R1,E1,E2`が
 最も近いので、アダプタは`RuleSet`にこの組だけを受け付ける。haitakaのソース
-（haitaka/src/extended/chu.rs）とこの組の間には、次の差が残る。
+（haitaka/src/extended/chu.rs）とこの組の間には、次の差が残る。`dac35b84`での
+chu.rsの変更は探索とNNUEの追加に限られ、次の差に関わる判定は変わっていない。
 
 - 反復の裁定では、haitakaは同一局面の4回目で必ず裁定し、連続して王手をかけ
   続けた側を負け、それ以外を引き分けとする。R1は可逆手が12手以上続いている
@@ -38,8 +44,8 @@ minaseの規則コード（docs/rules/chu-shogi.md 第10章）では`L1,P0,P3,R1
 着手をhaitakaが拒否した場合は、理由を標準エラーへ書いて終了コード1で終わる。
 対局ハーネスはこれをhaitakaの側の異常（クラッシュ）として数える。
 
-haitakaの探索は1手ごとの打ち切り時間、深さ、およびノード数だけを受け取り、
-持ち時間を配分する機能を持たない。したがって`go`は`movetime`、`depth`、および
+`haitaka_cli json search`は1手ごとの打ち切り時間、深さ、およびノード数だけを
+受け取り、持ち時間を配分しない。したがって`go`は`movetime`、`depth`、および
 `nodes`だけを受け付ける。`movetime`では、`position`を受け取ってから探索を
 始めるまでにかかった時間を打ち切り時間から引く。探索は`haitaka_cli`の
 プロセスを手ごとに起動して行うので、置換表は手をまたいで残らない。
