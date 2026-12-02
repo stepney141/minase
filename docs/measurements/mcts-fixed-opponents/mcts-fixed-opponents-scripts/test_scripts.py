@@ -19,7 +19,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from unittest.mock import call, patch
+from unittest.mock import patch
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR))
@@ -186,7 +186,7 @@ class SummaryTests(unittest.TestCase):
         records[0]["games"][0]["termination"] = {"kind": "cutoff"}
         self.save_pairs(records)
         result = summarize.summarize(self.root)
-        self.assertEqual(result["affected_pair_fraction"], 0.05)
+        self.assertAlmostEqual(result["affected_pair_fraction"], 0.05)
         self.assertIs(result["affected_pair_fraction_exceeds_5_percent"], False)
         records[0]["category"] = 4
         records[0]["games"] = [game("black", 0, {"kind": "resigned", "loser": "white"}),
@@ -231,12 +231,20 @@ class SummaryTests(unittest.TestCase):
 
     def test_cli_isolated_unicode_json_array(self):
         self.save_pairs(synthetic_pairs())
+        second = self.root / "second"
+        (second / "pairs").mkdir(parents=True)
+        value = manifest()
+        value["candidate"]["options"] = [["NnModel", "別ネット.onnx"]]
+        write_json(second / "manifest.json", value)
+        (second / "summary.json").write_bytes((self.root / "summary.json").read_bytes())
+        record = synthetic_pairs()[0]
+        write_json(second / "pairs" / f'{record["pair_number"]:020d}.json', record)
         result = subprocess.run([sys.executable, "-I", str(SCRIPT_DIR / "summarize.py"),
-                                 str(self.root), str(self.root)], capture_output=True, text=True, check=True)
+                                 str(self.root), str(second)], capture_output=True, text=True, check=True)
         self.assertIn("ネット.onnx", result.stdout)
         values = json.loads(result.stdout)
-        self.assertEqual(len(values), 2)
-        self.assertEqual(values[0]["attempted_pairs"], 4)
+        self.assertEqual([(item["nn_model"], item["attempted_pairs"], item["valid_pairs"]) for item in values],
+                         [("ネット.onnx", 4, 3), ("別ネット.onnx", 1, 1)])
 
     def test_classifier_legacy_candidate_unknown_and_cli_exit_codes(self):
         # 拒否の診断は旧形式の候補・時間制限を検査しない。候補側は再生せずunknown。
@@ -269,6 +277,8 @@ class SummaryTests(unittest.TestCase):
 
 
 class RunMatchTests(unittest.TestCase):
+    """固定した測定版の対局を再現する。現行版の勝率尺度の互換性は扱わない。"""
+
     def arguments(self, command, extra):
         return run_match.parser().parse_args([
             command, "--harness", "bin/harness", "--mcts-commit", "abc123",
@@ -436,6 +446,30 @@ class ClassificationTests(unittest.TestCase):
             ],
         }])
 
+    def peer(self, name, responses, arguments=()):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        binary = Path(directory.name) / name
+        transcript = binary.with_suffix(".txt")
+        binary.write_text(f"#!{sys.executable}\n"
+                          "import sys\n"
+                          f"assert sys.argv[1:] == {list(arguments)!r}\n"
+                          f"responses = {responses!r}\n"
+                          f"with open({str(transcript)!r}, 'w', buffering=1) as history:\n"
+                          "    for raw in sys.stdin:\n"
+                          "        line = raw.rstrip('\\n')\n"
+                          "        history.write(raw)\n"
+                          "        if line == 'protover 2':\n"
+                          "            print('feature done=1', flush=True)\n"
+                          "        if line.startswith('ping '):\n"
+                          "            for reply in responses.get(line, []):\n"
+                          "                print(reply)\n"
+                          "            print('pong ' + line[5:], flush=True)\n"
+                          "        if line == 'quit':\n"
+                          "            break\n")
+        binary.chmod(0o700)
+        return str(binary), transcript
+
     def test_known_repetition_boundaries_require_matching_response(self):
         rejection = ["Illegal move {Repeats earlier position}"]
         illegal = ["Illegal move (repetition): c8b7,b7c8"]
@@ -491,59 +525,39 @@ class ClassificationTests(unittest.TestCase):
 
     def test_search_replay_sends_only_new_moves_in_harness_order(self):
         record = self.short_illegal_game()
-        with patch.object(check, "CecpEngine") as factory:
-            engine = factory.return_value.__enter__.return_value
-            engine.sync.side_effect = [["move b4b5"], ["move a5a6"]]
-            self.assertEqual(check.reproduce_illegal_move("hachu", record, record["games"][0], 2, 120),
-                             ("a5a6", "12h12g", ["move a5a6"]))
-            factory.assert_called_once_with(["hachu"], 120)
-            self.assertEqual(engine.method_calls, [
-                call.initialize(None), call.send("sd 2"),
-                call.send("usermove a4a5"), call.send("usermove a9a8"),
-                call.send("time 3000000"), call.send("otim 3000000"), call.send("go"),
-                call.sync(2), call.send("force"),
-                call.send("usermove b9b8"),
-                call.send("time 3000000"), call.send("otim 3000000"), call.send("go"),
-                call.sync(4), call.send("force"),
-            ])
+        peer, transcript = self.peer("hachu", {"ping 2": ["move b4b5"], "ping 4": ["move a5a6"]})
+        self.assertEqual(check.reproduce_illegal_move(peer, record, record["games"][0], 2, 120),
+                         ("a5a6", "12h12g", ["move a5a6"]))
+        self.assertEqual(transcript.read_text().splitlines(), [
+            "xboard", "protover 2", "memory 256", "new", "variant chu", "easy", "nopost", "force", "sd 2",
+            "usermove a4a5", "usermove a9a8", "time 3000000", "otim 3000000", "go", "ping 2", "force",
+            "usermove b9b8", "time 3000000", "otim 3000000", "go", "ping 4", "force", "quit",
+        ])
 
     def test_replay_disagreement_and_early_rejection_raise(self):
         record = self.short_illegal_game()
-        with patch.object(check, "CecpEngine") as factory:
-            engine = factory.return_value.__enter__.return_value
-            engine.sync.return_value = ["move c4c5"]
-            with self.assertRaisesRegex(RuntimeError, "一致しません"):
-                check.reproduce_illegal_move("hachu", record, record["games"][0], 2, 120)
-            engine.sync.return_value = ["Illegal move {Repeats earlier position}"]
-            with self.assertRaisesRegex(RuntimeError, "1手目"):
-                check.replay_forced(["hachu"], ["12i12h"], "a9a8", None, 120)
-
-    def test_rejected_replay_uses_manifest_response_timeout(self):
-        # 設計書「HaChuとの対局の条件」の再生で、実行ごとの応答期限を引き継ぐ。
-        value = manifest()
-        value["response_timeout_secs"] = 37
-        record = pair(1, 0, [game("black", 1, {"kind": "forfeit", "loser": "white", "reason": "rejected_move"})])
-        with patch.object(check, "CecpEngine") as factory:
-            engine = factory.return_value.__enter__.return_value
-            engine.sync.side_effect = [[], [], ["Illegal move"]]
-            result = check.classify_game(value, record, 0, "hachu", "minase")
-            factory.assert_called_once_with(["hachu"], 37)
-        self.assertEqual(result["classification"], "unknown")
+        disagreement, _ = self.peer("hachu", {"ping 2": ["move c4c5"]})
+        with self.assertRaisesRegex(RuntimeError, "一致しません"):
+            check.reproduce_illegal_move(disagreement, record, record["games"][0], 2, 120)
+        rejection, _ = self.peer("hachu", {"ping 1": ["Illegal move {Repeats earlier position}"]})
+        with self.assertRaisesRegex(RuntimeError, "1手目"):
+            check.replay_forced([rejection], ["12i12h"], "a9a8", None, 120)
 
     def test_untrackable_illegal_move_remains_unknown(self):
         record = self.short_illegal_game()
         value = manifest()
-        value["response_timeout_secs"] = 37
-        with patch.object(check, "reproduce_illegal_move", return_value=("a6a7", "12g12f", ["move a6a7"])) as replay, \
-                patch.object(check, "replay_forced", return_value=(["Illegal move: a6a7"], check.Position.initial(), [])) as forced:
-            result = check.classify_game(value, record, 0, "hachu", "minase")
-            replay.assert_called_once_with("hachu", record, record["games"][0], 2, 37)
-            forced.assert_called_once_with(["minase", "--protocol", "cecp"],
-                                           ["12i12h", "12d12e", "11i11h", "11d11e"],
-                                           "a6a7", value["rules_source"], 37)
+        hachu, _ = self.peer("hachu", {"ping 2": ["move b4b5"], "ping 4": ["move a6a7"]})
+        minase, transcript = self.peer("minase", {"ping 5": ["Illegal move: a6a7"]},
+                                       ("--protocol", "cecp"))
+        result = check.classify_game(value, record, 0, hachu, minase)
         self.assertEqual(result["classification"], "unknown")
         self.assertEqual(result["usi"], "12g12f")
+        self.assertEqual(result["minase_response_lines"], ["Illegal move: a6a7"])
         self.assertIsNone(result["repetition_distance"])
+        lines = transcript.read_text().splitlines()
+        self.assertIn(f'option RuleSet={value["rules_source"]}', lines)
+        self.assertEqual([line for line in lines if line.startswith("usermove ")],
+                         ["usermove a4a5", "usermove a9a8", "usermove b4b5", "usermove b9b8", "usermove a6a7"])
 
     def test_fake_cecp_handshake_sync_and_noise(self):
         # harness/engine/cecp.rsの初期化順、固定時計、ping番号を独立に検査する応答器。
@@ -583,7 +597,7 @@ class CecpTimeoutTests(unittest.TestCase):
     """設計書「HaChuとの対局の条件」の再生で、ハーネスと同じ期限を守る。"""
 
     @contextmanager
-    def timed_engine(self, events, timeout):
+    def timed_transport(self, events):
         events = list(events)
         now, ready = 0, b""
 
@@ -603,8 +617,28 @@ class CecpTimeoutTests(unittest.TestCase):
             process.return_value.poll.return_value = None
             process.return_value.wait.return_value = 0
             selector.return_value.select.side_effect = select
-            with check.CecpEngine(["test-engine"], timeout) as engine:
-                yield engine
+            yield
+
+    @contextmanager
+    def timed_engine(self, events, timeout):
+        with self.timed_transport(events), check.CecpEngine(["test-engine"], timeout) as engine:
+            yield engine
+
+    def test_rejected_replay_uses_manifest_response_timeout(self):
+        value = manifest()
+        value["response_timeout_secs"] = 37
+        record = pair(1, 0, [game("black", 1, {"kind": "forfeit", "loser": "white", "reason": "rejected_move"})])
+        for delay, succeeds in ((36, True), (38, False)):
+            events = [(0, "feature done=1"), (0, "pong 1"), (0, "pong 2"),
+                      (delay, "Illegal move"), (delay, "pong 3")]
+            with self.subTest(delay=delay), self.timed_transport(events):
+                if succeeds:
+                    result = check.classify_game(value, record, 0, "hachu", "minase")
+                    self.assertEqual(result["classification"], "unknown")
+                    self.assertEqual(result["hachu_response_lines"], ["Illegal move"])
+                else:
+                    with self.assertRaises(TimeoutError):
+                        check.classify_game(value, record, 0, "hachu", "minase")
 
     def test_handshake_uses_one_recorded_deadline_through_feature_done(self):
         for timeout, first, done, succeeds in [(120, 70, 119, True), (120, 70, 121, False), (5, 4, 6, False)]:

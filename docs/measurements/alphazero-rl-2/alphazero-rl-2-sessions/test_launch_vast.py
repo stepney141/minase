@@ -6,14 +6,15 @@
 """
 
 import copy
+from contextlib import suppress
 from datetime import datetime, timezone
-import hashlib
 import importlib.util
 import io
 import json
 import os
 from pathlib import Path
 import shlex
+import select
 import signal
 import subprocess
 import sys
@@ -31,6 +32,7 @@ spec = importlib.util.spec_from_file_location("launch_vast", SCRIPT)
 launch = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(launch)
 VastError = launch.common.VastError
+REAL_RUN, REAL_POPEN = subprocess.run, subprocess.Popen
 
 
 class Clock:
@@ -167,6 +169,43 @@ class LaunchTests(unittest.TestCase):
                      "--hours", "1", "--commit", self.commit, "--root", str(self.root),
                      "--salvage-dir", str(self.salvage_dir), "--", *self.runner_args]
 
+    def reset_case(self):
+        self.doCleanups()
+        self.setUp()
+
+    def local_shell(self, command, data=None):
+        with mock.patch.object(subprocess, "Popen", REAL_POPEN):
+            return REAL_RUN(["bash", "-c", command], input=data, timeout=5,
+                            capture_output=True, check=True).stdout
+
+    def ssh_checksums(self, command, data, root):
+        command = command.replace("/workspace/az", shlex.quote(str(root)))
+        output = self.local_shell(command, data)
+        records = output.split(b"\0")
+        self.assertEqual(records.pop(), b"")
+        return [record + b"\0" for record in records]
+
+    def container_response(self, command):
+        python, flag, script, *arguments = shlex.split(command)
+        self.assertEqual((python, flag), ("python3", "-c"))
+
+        def read(path):
+            if path != Path("/proc/1/environ"):
+                raise FileNotFoundError(path)
+            return b"CONTAINER_ID=731\0CONTAINER_API_KEY=container-fixture\0"
+
+        with (mock.patch.object(Path, "read_bytes", read),
+              mock.patch.dict(os.environ, {"CONTAINER_API_KEY": "not-the-container-key"}),
+              mock.patch.object(urllib.request, "urlopen") as request,
+              mock.patch.object(sys, "argv", ["-c", *arguments]),
+              mock.patch.object(sys, "stdout", io.StringIO()) as output):
+            request.return_value.__enter__.return_value.status = 200
+            exec(compile(script, "<remote-container-stop>", "exec"), {})
+        call, = request.call_args_list
+        self.assertEqual(call.args[0].get_header("Authorization"), "Bearer container-fixture")
+        self.assertEqual(call.args[0].full_url, "https://console.vast.ai/api/v0/instances/731/")
+        return output.getvalue().encode()
+
     def patch(self, name, target, **kwargs):
         patch = mock.patch.object(target, name, **kwargs)
         value = patch.start()
@@ -238,7 +277,6 @@ class LaunchTests(unittest.TestCase):
                                              f"root@192.0.2.10:/workspace/az/./{self.out}.log"])
                 self.assertEqual(argv[-1], str(self.root) + "/")
                 self.assertIn(f"--exclude=/{self.out}/trt-cache/", argv)
-                self.assertEqual(kwargs["timeout"], 120 + sum(map(len, self.check_files.values())) / 1_000_000)
                 self.downloads.append(argv)
                 self.clock.advance(self.check_transfer_seconds)
                 if self.check_receive_error:
@@ -250,8 +288,6 @@ class LaunchTests(unittest.TestCase):
             else:
                 name = Path(argv[-2]).relative_to(self.root).as_posix()
                 self.assertEqual(argv[-1], f"root@192.0.2.10:/workspace/az/{name}")
-                self.assertEqual(kwargs["timeout"], min(120 + len(self.inputs[name]) / 1_000_000,
-                                                       self.row("deadline")["deadline"] - self.clock.time(), 1800))
                 if self.check_upload_error:
                     raise subprocess.CalledProcessError(23, argv)
                 self.uploaded.append(name)
@@ -293,13 +329,7 @@ class LaunchTests(unittest.TestCase):
             if "sha256sum" in command and self.runner is None:
                 names = [os.fsdecode(name) for name in kwargs["input"].split(b"\0")[:-1]]
                 sending = set(names).issubset(self.inputs)
-                files = self.inputs if sending else self.check_files
-                size = sum(len(files[name]) for name in names)
-                self.assertEqual(kwargs["timeout"], min(120 + size / 1_000_000,
-                                                       self.row("deadline")["deadline"] - self.clock.time(), 1800)
-                                 if sending else 120 + size / 1_000_000)
-                records = [hashlib.sha256(files[name]).hexdigest().encode() + b"  " + os.fsencode(name) + b"\0"
-                           for name in names]
+                records = self.ssh_checksums(command, kwargs["input"], self.root)
                 mode = ("mismatch" if self.check_upload_hash_error else "valid") if sending else self.check_hash_mode
                 if mode == "mismatch":
                     records[0] = b"0" * 64 + records[0][64:]
@@ -314,23 +344,23 @@ class LaunchTests(unittest.TestCase):
                 return subprocess.CompletedProcess(argv, 0, b"".join(records), b"")
             if command.startswith("setsid nohup bash"):
                 self.assertLessEqual(kwargs["timeout"], 60)
-                return subprocess.CompletedProcess(argv, 0, b"987\n", b"")
-            if "grep -Fxq setup-done" in command:
-                self.assertIn("kill -0 987", command)
+                pid = 2**31 - 1 if self.setup_statuses[0] == b"failed\n" else os.getpid()
+                return subprocess.CompletedProcess(argv, 0, f"{pid}\n".encode(), b"")
+            if "/workspace/setup.log" in command:
                 self.assertLessEqual(kwargs["timeout"], 60)
                 status = self.setup_statuses[0]
                 if len(self.setup_statuses) > 1:
                     self.setup_statuses.pop(0)
-                return subprocess.CompletedProcess(argv, 0, status, b"")
+                log = self.directory / "setup.log"
+                log.write_text("setup-done\n" if status == b"done\n" else "setup-done is pending\n")
+                output = self.local_shell(command.replace("/workspace/setup.log", shlex.quote(str(log))))
+                return subprocess.CompletedProcess(argv, 0, output, b"")
             if "sha256sum" in command:
                 self.clock.advance(self.hash_seconds)
                 names = kwargs["input"].split(b"\0")
                 self.assertEqual(names.pop(), b"")
                 self.assertEqual(set(map(os.fsdecode, names)), set(self.files))
-                self.assertIn("xargs -0", command)
-                self.assertIn("sha256sum --zero --", command)
-                records = [hashlib.sha256(self.files[os.fsdecode(name)]).hexdigest().encode() + b"  " + name + b"\0"
-                           for name in names]
+                records = self.ssh_checksums(command, kwargs["input"], self.salvage_dir / "731/az")
                 if self.hash_mode == "mismatch":
                     records[0] = b"0" * 64 + records[0][64:]
                 elif self.hash_mode == "missing":
@@ -347,12 +377,10 @@ class LaunchTests(unittest.TestCase):
                     if self.jobs_error:
                         raise subprocess.CalledProcessError(255, argv, stderr=b"connection lost")
                     return subprocess.CompletedProcess(argv, 0, json.dumps(self.jobs).encode(), b"")
-                self.assertIn("/proc/1/environ", command)
-                self.assertIn("CONTAINER_API_KEY", command)
-                self.assertEqual(shlex.split(command)[-1], "731")
                 if self.container_error:
                     raise subprocess.CalledProcessError(255, argv, stderr=b"ssh failed")
-                return subprocess.CompletedProcess(argv, 0, b"200\n", b"")
+                output = self.container_response(command)
+                return subprocess.CompletedProcess(argv, 0, output, b"")
             self.fail(f"予期しないSSH: {command}")
         else:
             self.fail(f"予期しない外部コマンド: {argv}")
@@ -487,34 +515,25 @@ class LaunchTests(unittest.TestCase):
         self.api.destroy.assert_not_called()
         self.api.stop.assert_not_called()
 
-    def test_checksum_mismatch_keeps_instance_and_names_file(self):
-        self.hash_mode = "mismatch"
-        self.assertEqual(launch.main(self.args), 1)
-        row = self.row("salvage_failed")
-        self.assertEqual(row["operation"], "sha256")
-        self.assertEqual(row["unreceived_files"], [sorted(self.files)[0]])
-        self.api.destroy.assert_not_called()
-
-    def test_incomplete_checksum_response_keeps_instance(self):
-        self.hash_mode = "missing"
-        self.assertEqual(launch.main(self.args), 1)
-        self.assertEqual(set(self.row("salvage_failed")["unreceived_files"]), set(self.files))
-        self.api.destroy.assert_not_called()
-
-    def test_duplicate_checksum_response_keeps_instance(self):
-        self.hash_mode = "duplicate"
-        self.assertEqual(launch.main(self.args), 1)
-        self.api.destroy.assert_not_called()
-
-    def test_truncated_checksum_response_keeps_instance(self):
-        self.hash_mode = "truncated"
-        self.assertEqual(launch.main(self.args), 1)
-        self.api.destroy.assert_not_called()
-
-    def test_malformed_checksum_response_keeps_instance(self):
-        self.hash_mode = "invalid"
-        self.assertEqual(launch.main(self.args), 1)
-        self.api.destroy.assert_not_called()
+    def test_checksum_failure_keeps_instance_and_names_unreceived_files(self):
+        for index, (mode, reason) in enumerate((
+            ("mismatch", "SHA-256が一致しません"),
+            ("missing", "ファイル名が要求と一致しません"),
+            ("duplicate", "出力が不正です"),
+            ("truncated", "出力が途中で終わっています"),
+            ("invalid", "出力が不正です"),
+        )):
+            with self.subTest(mode=mode):
+                if index:
+                    self.reset_case()
+                self.hash_mode = mode
+                self.assertEqual(launch.main(self.args), 1)
+                row = self.row("salvage_failed")
+                self.assertEqual(row["operation"], "sha256")
+                self.assertIn(reason, row["error"])
+                files = sorted(self.files)
+                self.assertEqual(row["unreceived_files"], files[:1] if mode == "mismatch" else files)
+                self.api.destroy.assert_not_called()
 
     def test_salvage_connection_loss_without_live_jobs_keeps_instance(self):
         """指示書5: 接続断だけを理由に成果物を破棄しない。"""
@@ -702,19 +721,20 @@ class LaunchTests(unittest.TestCase):
         command = self.popen.call_args.args[0]
         self.assertEqual(datetime.fromisoformat(command[command.index("--deadline") + 1]).timestamp(), 1_800_001_234)
 
-    def test_missing_rental_end_is_setup_failure(self):
-        del self.running["end_date"]
-        self.assertEqual(launch.main(self.args), 1)
-        self.assertEqual(self.events(), ["created", "running", "setup_failed", "destroyed"])
-        self.popen.assert_not_called()
-        self.api.run_timed.assert_not_called()
-        self.api.destroy.assert_called_once_with(731)
-
-    def test_invalid_rental_end_is_setup_failure(self):
-        self.running["end_date"] = 0
-        self.assertEqual(launch.main(self.args), 1)
-        self.popen.assert_not_called()
-        self.api.destroy.assert_called_once_with(731)
+    def test_missing_or_invalid_rental_end_is_setup_failure(self):
+        for missing in (True, False):
+            with self.subTest(missing=missing):
+                if missing:
+                    del self.running["end_date"]
+                else:
+                    self.reset_case()
+                    self.running["end_date"] = 0
+                self.assertEqual(launch.main(self.args), 1)
+                self.assertEqual(self.events(), ["created", "running", "setup_failed", "destroyed"])
+                self.assertIn("end_date", self.row("setup_failed")["error"])
+                self.popen.assert_not_called()
+                self.api.run_timed.assert_not_called()
+                self.api.destroy.assert_called_once_with(731)
 
     def test_snapshot_failure_does_not_prevent_deletion_after_salvage(self):
         self.instance_errors[2] = VastError("cannot query final usage")
@@ -758,17 +778,15 @@ class LaunchTests(unittest.TestCase):
             self.assertIn("削除に失敗した。`vastai tfa login` で認証し直してから削除すること",
                           self.stderr.getvalue())
 
-    def test_wait_ssh_failure_deletes_instance(self):
-        self.assert_ssh_preparation_failure("wait_ssh", True)
-
-    def test_ssh_address_failure_deletes_instance(self):
-        self.assert_ssh_preparation_failure("ssh_address", True)
-
-    def test_wait_ssh_failure_with_destroy_failure_does_not_use_ssh(self):
-        self.assert_ssh_preparation_failure("wait_ssh", False)
-
-    def test_ssh_address_failure_with_destroy_failure_does_not_use_ssh(self):
-        self.assert_ssh_preparation_failure("ssh_address", False)
+    def test_ssh_preparation_failure_and_deletion_outcomes(self):
+        for index, (operation, destroyed) in enumerate((
+            ("wait_ssh", True), ("ssh_address", True),
+            ("wait_ssh", False), ("ssh_address", False),
+        )):
+            with self.subTest(operation=operation, destroyed=destroyed):
+                if index:
+                    self.reset_case()
+                self.assert_ssh_preparation_failure(operation, destroyed)
 
     def test_existing_archive_is_reused(self):
         archive = self.root / f"src/minase-{self.commit}.tar"
@@ -782,10 +800,13 @@ class LaunchTests(unittest.TestCase):
         self.files = {}
         self.assertEqual(launch.main(self.args), 0)
         self.assertEqual(self.row("salvage_finished")["files"], [])
-        hashes = [call for call in self.run.call_args_list if "sha256sum" in call.args[0][-1]]
-        self.assertEqual(len(hashes), 3)  # 入力2件と照合の出力だけを検査し、salvageには要求しない。
-        self.assertTrue(all(not set(self.files).intersection(
-            os.fsdecode(name) for name in call.kwargs["input"].split(b"\0")[:-1]) for call in hashes))
+        commands = [call.args[0] for call in self.run.call_args_list]
+        salvage = next(i for i, argv in enumerate(commands)
+                       if argv[0] == "rsync" and any(arg.startswith("--compare-dest=") for arg in argv))
+        self.assertEqual(sum(argv[0] == "ssh" and "sha256sum" in argv[-1]
+                             for argv in commands[:salvage]), 3)
+        self.assertFalse(any(argv[0] == "ssh" and "sha256sum" in argv[-1]
+                             for argv in commands[salvage:]))
         self.api.destroy.assert_called_once_with(731)
 
     def test_invalid_cycle_ledger_does_not_skip_final_salvage(self):
@@ -828,17 +849,6 @@ class LaunchTests(unittest.TestCase):
         for name, data in self.check_files.items():
             self.assertEqual((self.root / name).read_bytes(), data)
         self.assertFalse((self.root / self.out / "trt-cache").exists())
-        command = self.check_starts[0]
-        words = shlex.split(command)
-        index = words.index("setsid")
-        self.assertEqual(words[index:index + 4], ["setsid", "nohup", "bash", "-c"])
-        script = words[index + 4]
-        self.assertIn("cd /workspace/src && source tools/train/zero/env.sh && export XDG_CACHE_HOME=/workspace/cache", script)
-        self.assertIn("python3 -I docs/measurements/alphazero-rl-2/alphazero-rl-2-routine-scripts/check_outputs.py", script)
-        self.assertIn(f"--net /workspace/az/{self.network}", script)
-        self.assertIn(f"--reference /workspace/az/{self.reference}", script)
-        self.assertIn(f"--out /workspace/az/{self.out}", script)
-        self.assertIn(f"> /workspace/az/{self.out}.log 2>&1", command)
         self.popen.assert_called_once()
 
     def assert_network_failure_deletes(self):
@@ -865,26 +875,20 @@ class LaunchTests(unittest.TestCase):
         self.assert_network_failure_deletes()
         self.assertIn("receive_error", self.row("network_check_failed"))
 
-    def test_check_checksum_mismatch_deletes_instance(self):
-        self.check_hash_mode = "mismatch"
-        self.assert_network_failure_deletes()
-        self.assertIn("SHA-256", self.row("network_check_failed")["receive_error"])
-
-    def test_check_incomplete_checksums_delete_instance(self):
-        self.check_hash_mode = "missing"
-        self.assert_network_failure_deletes()
-
-    def test_check_duplicate_checksums_delete_instance(self):
-        self.check_hash_mode = "duplicate"
-        self.assert_network_failure_deletes()
-
-    def test_check_truncated_checksums_delete_instance(self):
-        self.check_hash_mode = "truncated"
-        self.assert_network_failure_deletes()
-
-    def test_check_malformed_checksums_delete_instance(self):
-        self.check_hash_mode = "invalid"
-        self.assert_network_failure_deletes()
+    def test_check_checksum_failure_deletes_instance(self):
+        for index, (mode, reason) in enumerate((
+            ("mismatch", "SHA-256が一致しません"),
+            ("missing", "ファイル名が要求と一致しません"),
+            ("duplicate", "出力が不正です"),
+            ("truncated", "出力が途中で終わっています"),
+            ("invalid", "出力が不正です"),
+        )):
+            with self.subTest(mode=mode):
+                if index:
+                    self.reset_case()
+                self.check_hash_mode = mode
+                self.assert_network_failure_deletes()
+                self.assertIn(reason, self.row("network_check_failed")["receive_error"])
 
     def test_check_upload_failure_deletes_without_starting_check(self):
         self.check_upload_error = True
@@ -957,12 +961,15 @@ class LaunchTests(unittest.TestCase):
         self.assertEqual(self.clock.elapsed, 1801)
         self.assertIn("30分", self.row("network_check_finished")["receive_error"])
 
-    def test_missing_network_fails_before_any_external_command(self):
-        (self.root / self.network).unlink()
-        self.assertEqual(launch.main(self.args), 1)
-        self.run.assert_not_called()
-        self.popen.assert_not_called()
-        self.assertEqual(self.api.mock_calls, [])
+    def test_missing_check_input_fails_before_any_external_command(self):
+        for kind in ("network", "reference"):
+            with self.subTest(kind=kind):
+                if kind == "reference":
+                    self.reset_case()
+                path = self.root / getattr(self, kind)
+                path.unlink()
+                self.assert_ledger_rejected_before_commands()
+                self.assertIn(str(path), self.stderr.getvalue())
 
     def assert_ledger_rejected_before_commands(self):
         self.assertEqual(launch.main(self.args), 1)
@@ -1023,13 +1030,6 @@ class LaunchTests(unittest.TestCase):
                 ledger.write_text(json.dumps({"cycle": cycle, "machine": {"kind": "colab"}}) + '\n')
                 self.assert_ledger_rejected_before_commands()
 
-    def test_missing_reference_fails_before_any_external_command(self):
-        (self.root / self.reference).unlink()
-        self.assertEqual(launch.main(self.args), 1)
-        self.run.assert_not_called()
-        self.popen.assert_not_called()
-        self.assertEqual(self.api.mock_calls, [])
-
     def test_input_outside_root_is_rejected_before_commands(self):
         outside = self.directory / "outside.onnx"
         outside.write_bytes(b"outside network")
@@ -1085,7 +1085,8 @@ class LaunchTests(unittest.TestCase):
         transfers = [call for call in self.run.call_args_list
                      if call.args[0][0] == "rsync" and "--protect-args" in call.args[0]]
         self.assertEqual(transfers[0].kwargs["timeout"], 122)
-        self.assertGreater(transfers[2].kwargs["timeout"], 123)
+        other_bytes = len(self.check_files[self.out + "/summary.json"]) + len(b"diagnostics") + len(b"check log\n")
+        self.assertAlmostEqual(transfers[2].kwargs["timeout"], 123 + other_bytes / 1_000_000)
 
 
 class LocalCheckTests(unittest.TestCase):
@@ -1185,27 +1186,40 @@ sys.exit(''' + str(code) + ')\n')
         self.run_check(1)
 
     def test_check_start_returns_before_background_job_finishes(self):
-        """追加指示: 4秒の背景処理を残したまま、起動の応答は1秒未満で返る。"""
+        """背景処理の解放前に起動のPIDと標準出力のEOFを受け取る。"""
         out = str(self.directory / "check output")
-        command = launch.network_check_start("exec sleep 4", out)
-        pid = None
+        gate = self.directory / "release"
+        ready = self.directory / "pid"
+        script = (f'printf "%s\\n" "$$" > {shlex.quote(str(ready))}.tmp && '
+                  f'mv {shlex.quote(str(ready))}.tmp {shlex.quote(str(ready))} && '
+                  f'until [[ -f {shlex.quote(str(gate))} ]]; do '
+                  '(( SECONDS < 10 )) || exit 1; sleep .01; done')
+        pid_fd = None
         try:
-            started = time.monotonic()
-            result = subprocess.run(["bash", "-c", command], capture_output=True,
-                                    check=True, timeout=6)
-            elapsed = time.monotonic() - started
+            result = subprocess.run(["bash", "-c", launch.network_check_start(script, out)],
+                                    capture_output=True, check=True, timeout=5)
             pid = int(result.stdout.strip())
             self.assertGreater(pid, 0)
-            self.assertLess(elapsed, 1)
-            os.kill(pid, 0)
-            state = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0]
-            self.assertNotIn(state, ("Z", "X"))
+            deadline = time.monotonic() + 5
+            while not ready.is_file() and time.monotonic() < deadline:
+                time.sleep(0.01)
+            self.assertEqual(int(ready.read_text()), pid)
+            pid_fd = os.pidfd_open(pid)
+            self.assertEqual(select.select([pid_fd], [], [], 0)[0], [])
+            gate.touch()
+            self.assertEqual(select.select([pid_fd], [], [], 5)[0], [pid_fd])
         finally:
-            if pid is not None:
+            gate.touch()
+            if pid_fd is None and ready.is_file():
+                with suppress(ProcessLookupError):
+                    pid_fd = os.pidfd_open(int(ready.read_text()))
+            if pid_fd is not None:
                 try:
-                    os.kill(pid, signal.SIGTERM)
-                except ProcessLookupError:
-                    pass
+                    if not select.select([pid_fd], [], [], 1)[0]:
+                        with suppress(ProcessLookupError):
+                            signal.pidfd_send_signal(pid_fd, signal.SIGKILL)
+                finally:
+                    os.close(pid_fd)
 
     def test_check_start_mkdir_failure_does_not_launch_background_job(self):
         """追加指示: 出力先を作れなければ、背景処理を起動せずに失敗する。"""

@@ -23,6 +23,8 @@ import run_rl2_match
 
 
 class MatchTests(unittest.TestCase):
+    """固定した測定版の対局を再現する。現行版の勝率尺度の互換性は扱わない。"""
+
     def arguments(self, command):
         argv = [
             command, "--harness", "target/release/minase", "--name", "rl2-test",
@@ -109,26 +111,11 @@ class OutputTests(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         self.directory = Path(temporary.name)
         self.out = self.directory / "check"
+        self.cp_per_logit = "512.25"
         self.argv = ["--net", str(self.directory / "net.onnx"),
-                     "--reference", str(self.directory / "reference.json"), "--out", str(self.out)]
+                     "--reference", str(self.directory / "reference.json"), "--out", str(self.out),
+                     "--nn-cp-per-logit", self.cp_per_logit]
         self.args = check_outputs.parser().parse_args(self.argv)
-
-    def test_cpu_usi_lines(self):
-        self.assertEqual(check_outputs.usi_lines(Path("/net.onnx"), "cpu", 7, Path("/check"), "cpu-b7"), [
-            "usi", "setoption name RuleSet value lishogi",
-            "setoption name NnModel value /net.onnx",
-            "setoption name NnBackend value cpu", "setoption name NnBatchSize value 7",
-            "isready", "nn-eval out /check/cpu-b7.json", "quit",
-        ])
-
-    def test_tensorrt_usi_lines(self):
-        self.assertEqual(check_outputs.usi_lines(Path("/net.onnx"), "tensorrt", 256, Path("/check"), "trt-b256"), [
-            "usi", "setoption name RuleSet value lishogi",
-            "setoption name NnModel value /net.onnx",
-            "setoption name NnBackend value tensorrt", "setoption name NnBatchSize value 256",
-            "setoption name NnCacheDir value /check/trt-cache",
-            "isready", "nn-eval out /check/trt-b256.json", "quit",
-        ])
 
     def test_missing_or_empty_environment_rejected_before_launch(self):
         for environment in ({}, {"ORT_DYLIB_PATH": ""}):
@@ -160,11 +147,23 @@ class OutputTests(unittest.TestCase):
         self.assertEqual(self.out.read_text(encoding="utf-8"), "preserve")
 
     def test_all_check_arguments_required(self):
-        for index in (0, 2, 4):
-            with self.subTest(missing=self.argv[index]), contextlib.redirect_stderr(io.StringIO()):
+        for option in ("--net", "--reference", "--out", "--nn-cp-per-logit"):
+            index = self.argv.index(option)
+            stderr = io.StringIO()
+            with self.subTest(missing=option), contextlib.redirect_stderr(stderr):
                 with self.assertRaises(SystemExit) as error:
                     check_outputs.parser().parse_args(self.argv[:index] + self.argv[index + 2:])
                 self.assertEqual(error.exception.code, 2)
+                self.assertIn(f"required: {option}", stderr.getvalue())
+        for value in ("0", "-1", "inf", "nan"):
+            argv = self.argv.copy()
+            argv[argv.index("--nn-cp-per-logit") + 1] = value
+            stderr = io.StringIO()
+            with self.subTest(cp_per_logit=value), contextlib.redirect_stderr(stderr):
+                with self.assertRaises(SystemExit) as error:
+                    check_outputs.parser().parse_args(argv)
+                self.assertEqual(error.exception.code, 2)
+                self.assertIn("--nn-cp-per-logit: 正の有限数", stderr.getvalue())
 
     def test_usi_path_newlines_rejected(self):
         for option in ("--net", "--out"):
@@ -212,8 +211,10 @@ class OutputTests(unittest.TestCase):
                     self.args.out.mkdir()  # 既存の空ディレクトリも受理する。
                 out = self.args.out
                 calls = []
+                now = 100.0
 
                 def process(argv, **kwargs):
+                    nonlocal now
                     index = len(calls)
                     calls.append(argv)
                     self.assertEqual(kwargs["cwd"], root)
@@ -223,6 +224,7 @@ class OutputTests(unittest.TestCase):
                                                 "--protocol", "usi", "--search", "mcts"])
                         lines = ["usi", "setoption name RuleSet value lishogi",
                                  f"setoption name NnModel value {self.directory / 'net.onnx'}",
+                                 f"setoption name NnCpPerLogit value {self.cp_per_logit}",
                                  f"setoption name NnBackend value {backend}",
                                  f"setoption name NnBatchSize value {batch}"]
                         if backend == "tensorrt":
@@ -244,12 +246,14 @@ class OutputTests(unittest.TestCase):
                     self.assertEqual(Path(kwargs["stderr"].name), out / f"{name}.compare.err")
                     kwargs["stdout"].write('{"comparison": true}\n')
                     kwargs["stderr"].write("comparison diagnostic\n")
+                    if index == 11:
+                        now += 12.5
                     return subprocess.CompletedProcess(argv, 2 if failed and index == 6 else 0)
 
                 printed = io.StringIO()
                 with patch.dict("os.environ", {"ORT_DYLIB_PATH": "/unused/libonnxruntime.so"}), \
                         patch.object(check_outputs.subprocess, "run", side_effect=process), \
-                        patch.object(check_outputs.time, "monotonic", side_effect=[100.0, 112.5]), \
+                        patch.object(check_outputs.time, "monotonic", side_effect=lambda: now), \
                         contextlib.redirect_stdout(printed):
                     self.assertEqual(check_outputs.check_outputs(self.args), 1 if failed else 0)
                 self.assertEqual(len(calls), 12)

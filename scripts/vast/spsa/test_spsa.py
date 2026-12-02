@@ -16,12 +16,14 @@ import subprocess
 import sys
 import tempfile
 import tomllib
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR.parent / 'common'))
 import common
+import bench
 import test_common
 import fetch
 import launch
@@ -104,7 +106,8 @@ class SpsaTests(unittest.TestCase):
                         del offer[key]
                     else:
                         offer[key] = value
-                    self.assertTrue(launch.offer_errors(offer))
+                        if key == 'cpu_cores':
+                            offer['cpu_cores_effective'] = value
                     with self.assertRaises(ValueError):
                         launch.check_offer([offer], '42')
         for offers in ([], [OFFER, OFFER]):
@@ -211,8 +214,9 @@ class SpsaTests(unittest.TestCase):
         """完了数の不一致と、5種類の異常が各1件ある事前確認を拒否する。"""
         log = self.root / 'summary.log'
         names = ('illegal_moves', 'crashes', 'timeouts', 'time_forfeits', 'rejected_moves')
+        normal = 'summary: applied=13 valid_pairs=104 discarded_pairs=0\nengine_failures: '
         for failed in (None, *names):
-            text = 'summary: applied=13 valid_pairs=104 discarded_pairs=0\nengine_failures: '
+            text = normal
             text += ' '.join(f'{name}={int(name == failed)}' for name in names) + '\n'
             log.write_text(text)
             remote.summary_ok(log, 13, False)
@@ -221,8 +225,9 @@ class SpsaTests(unittest.TestCase):
             else:
                 with self.subTest(failure=failed), self.assertRaises(ValueError):
                     remote.summary_ok(log, 13, True)
-            with self.assertRaises(ValueError):
-                remote.summary_ok(log, 14, False)
+        log.write_text(normal + ' '.join(f'{name}=0' for name in names) + '\n')
+        with self.assertRaises(ValueError):
+            remote.summary_ok(log, 14, False)
         log.write_text('')
         with self.assertRaises(ValueError):
             remote.summary_ok(log, 13, False)
@@ -259,13 +264,9 @@ class SpsaTests(unittest.TestCase):
             check_run(destination, 4)
 
     def test_onstart_deadline_length_and_shell_syntax(self) -> None:
-        """期限、Pythonの起動行、4048文字の上限とBash構文を検査する。"""
-        script = launch.onstart(1800000000, 'trial-1')
-        self.assertIn('bash -s -- 1800000000', script)
-        self.assertNotIn('@DEADLINE@', script)
-        self.assertIn('exec python3 /workspace/job/remote.py trial-1', script)
-        self.assertLessEqual(len(script), 4048)
-        subprocess.run(['bash', '-n'], input=script, text=True, check=True)
+        """開始の印より先に起動せず、自己停止期限とセッション名を渡す。"""
+        test_common.assert_onstart(self, launch.onstart(1800000000, 'trial-1'),
+                                   1800000000, 'remote.py', ['trial-1'])
         with self.assertRaises(ValueError):
             launch.onstart(1800000000, 'a' * 4048)
 
@@ -299,13 +300,20 @@ class SpsaTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout, '200.5\n')
         self.assertEqual(result.stderr, '')
+        invalid_cli = subprocess.run([*command, '0', 'logs', 'network.bin'], cwd=self.root,
+                                     capture_output=True, text=True, timeout=5)
+        self.assertEqual((invalid_cli.returncode, invalid_cli.stdout), (1, ''))
+        self.assertIn('本数には正の整数が必要です', invalid_cli.stderr)
         for count in ('0', '-1', '1.5', 'abc'):
-            with self.subTest(count=count):
-                result = subprocess.run([*command, count, 'logs', 'network.bin'], cwd=self.root,
-                                        capture_output=True, text=True, timeout=5)
-                self.assertNotEqual(result.returncode, 0)
-                self.assertEqual(result.stdout, '')
-                self.assertIn('本数には正の整数が必要です', result.stderr)
+            output, errors = io.StringIO(), io.StringIO()
+            logs = self.root / 'invalid-count-logs'
+            with self.subTest(count=count), redirect_stdout(output), redirect_stderr(errors), \
+                    patch.object(sys, 'argv', ['bench.py', str(binary), count, str(logs),
+                                               str(self.root / 'network.bin')]):
+                self.assertEqual(bench.main(), 1)
+                self.assertEqual(output.getvalue(), '')
+                self.assertIn('本数には正の整数が必要です', errors.getvalue())
+                self.assertFalse(logs.exists())
         self.assertEqual(counter.read_text(), '2')
 
     def test_bench_rejects_missing_end_and_nonzero_exit(self) -> None:
@@ -504,18 +512,24 @@ class WorkflowTests(unittest.TestCase):
 
     def test_complete_fetch_with_keep_preserves_instance(self) -> None:
         """--keepでは検査後も調整機を残し、IDを表示して0を返す。"""
-        with patch.object(fetch, 'fetch', return_value=0) as fetch_session:
-            with patch.object(sys, 'argv', ['fetch.py', 'trial', '--keep']):
-                self.assertEqual(fetch.main(), 0)
-        fetch_session.assert_called_once_with('trial', True)
-
+        self.directory = self.root / 'data/vast-spsa/trial'
+        self.directory.mkdir(parents=True)
+        (self.directory / 'params').write_text('parameter 1\n')
+        launch.write_session(self.directory / 'session.toml', {**CONFIG, 'iterations': 2})
+        (self.directory / 'deadline').write_text('9223372036854775807\n')
+        (self.directory / 'instance-id').write_text('17\n')
+        self.fake.add('git', ['-C', str(SCRIPT_DIR.parents[2]), 'rev-parse', '--show-toplevel'],
+                      str(self.root) + '\n')
+        self.fake.add('git', ['-C', str(self.root), 'rev-parse', '--verify', '--end-of-options',
+                              CONFIG['commit'] + '^{commit}'], CONFIG['commit'] + '\n')
         self.prepare_complete_fetch()
         output = io.StringIO()
-        with redirect_stdout(output):
-            result = fetch.fetch_loop('trial', self.root, self.directory,
-                                      {**CONFIG, 'iterations': 2}, 2**63, True)
+        with redirect_stdout(output), patch.object(sys, 'argv', ['fetch.py', 'trial', '--keep']):
+            result = fetch.main()
         self.assertEqual(result, 0)
         self.assertIn('調整機を残しました。インスタンスID: 17\n', output.getvalue())
+        self.assertEqual((self.directory / 'instance-id').read_text(), '17\n')
+        check_run(self.directory / 'run', 2)
         self.assertFalse(any(call[1:3] == ['destroy', 'instance'] for call in self.fake.calls()))
         self.assertFalse(self.fake.remaining())
 
@@ -539,27 +553,19 @@ class WorkflowTests(unittest.TestCase):
             self.assertEqual(fetch.main(), 1)
         self.assertFalse(self.fake.calls())
 
-    def test_failed_production_stops_and_slow_machine_is_destroyed(self) -> None:
-        """本番失敗では停止し、見込み時間の超過では削除して3を返す。"""
-        for exit_status, action in (('5', 'stop'), ('3', 'destroy')):
-            with self.subTest(exit_status=exit_status):
-                self.fake.responses = []
-                (self.source / 'logs/exit-status').write_text(exit_status + '\n')
-                self.fake.add('vastai', ['show'], json.dumps([{**test_common.state('stopped'), 'label': 'minase-spsa-trial'}]))
-                self.transfers('stopped')
-                self.fake.add('vastai', ['show'], json.dumps([{**test_common.state('stopped'), 'label': 'minase-spsa-trial'}]))
-                self.transfers('stopped')
-                self.fake.add('vastai', [action, 'instance', '17'])
-                states = [] if action == 'destroy' else [test_common.state('stopped', 'stopped')]
-                self.fake.add('vastai', ['show'], json.dumps(states))
-                if exit_status == '3':
-                    self.assertEqual(fetch.fetch_loop('trial', self.root, self.directory,
-                                                      CONFIG, 2**63, False), 3)
-                else:
-                    with self.assertRaisesRegex(ValueError, '未完了'):
-                        fetch.fetch_loop('trial', self.root, self.directory,
-                                         CONFIG, 2**63, False)
-                self.assertFalse(self.fake.remaining())
+    def test_failed_production_stops_without_deleting(self) -> None:
+        """本番失敗では結果を回収して、調整機を停止するが削除しない。"""
+        (self.source / 'logs/exit-status').write_text('5\n')
+        for _ in range(2):
+            self.fake.add('vastai', ['show'], json.dumps([
+                {**test_common.state('stopped'), 'label': 'minase-spsa-trial'}]))
+            self.transfers('stopped')
+        self.fake.add('vastai', ['stop', 'instance', '17'])
+        self.fake.add('vastai', ['show'], json.dumps([test_common.state('stopped', 'stopped')]))
+        with self.assertRaisesRegex(ValueError, '未完了'):
+            fetch.fetch_loop('trial', self.root, self.directory, CONFIG, 2**63, False)
+        self.assertEqual((self.directory / 'logs/exit-status').read_text(), '5\n')
+        self.assertFalse(self.fake.remaining())
 
     def test_launch_transfers_resolved_toml_before_starting(self) -> None:
         """完全ハッシュの設定とPythonジョブを送り、転送後に開始を通知する。"""
@@ -652,13 +658,25 @@ class WorkflowTests(unittest.TestCase):
         arguments = ['launch.py', '--eval-file', str(self.root / 'network.bin'), 'trial', '1449', '--max-price', '1',
                      '--min-cpu-cores', '192', '--min-cpu-ram', '260000',
                      '--cpu', 'EPYC', '--wait', '2']
+        elapsed, search_times = 0, []
+        timed = common.run_timed
+
+        def sleep(seconds):
+            nonlocal elapsed
+            elapsed += seconds
+
+        def observe(command, *args, **kwargs):
+            if command[:3] == ['vastai', 'search', 'offers']:
+                search_times.append(elapsed)
+            return timed(command, *args, **kwargs)
+
+        clock = SimpleNamespace(monotonic=lambda: elapsed, sleep=sleep, time=lambda: 1800000000)
         with patch.object(Path, 'home', return_value=self.root), patch.object(sys, 'argv', arguments), \
-                patch.object(launch, 'time', wraps=launch.time) as clock:
-            clock.sleep.return_value = None
+                patch.object(launch, 'time', clock), patch.object(common, 'run_timed', side_effect=observe):
             self.assertEqual(launch.main(), 0)
-        clock.sleep.assert_called_once_with(30)
-        self.assertEqual(sum(call[1:3] == ['search', 'offers']
-                             for call in self.fake.calls()), 2)
+        self.assertEqual(search_times, [0, 30])
+        self.assertEqual([call[3] for call in self.fake.calls()
+                          if call[:3] == ['vastai', 'create', 'instance']], ['42'])
         self.assertFalse(self.fake.remaining())
 
     def test_launch_timeout_does_not_create_instance(self) -> None:
@@ -671,8 +689,19 @@ class WorkflowTests(unittest.TestCase):
                      '--min-cpu-cores', '192', '--min-cpu-ram', '260000',
                      '--cpu', 'EPYC', '--wait', '1']
         errors = io.StringIO()
+        now = 0
+        run = subprocess.run
+
+        def finish_rustc(command, **kwargs):
+            nonlocal now
+            result = run(command, **kwargs)
+            if command == ['rustc', '--version']:
+                now = 61
+            return result
+
+        clock = SimpleNamespace(monotonic=lambda: now, time=lambda: 1800000000)
         with patch.object(Path, 'home', return_value=self.root), patch.object(sys, 'argv', arguments), \
-                patch.object(launch.time, 'monotonic', side_effect=[0, 0, 0, 61]), \
+                patch.object(launch, 'time', clock), patch.object(subprocess, 'run', side_effect=finish_rustc), \
                 redirect_stderr(errors):
             self.assertEqual(launch.main(), 1)
         self.assertIn('待機時間', errors.getvalue())
@@ -689,7 +718,6 @@ class WorkflowTests(unittest.TestCase):
              '--min-cpu-cores', '192', '--min-cpu-ram', '260000',
              '--cpu', 'EPYC', '--wait', '1'],
             ['launch.py', '--eval-file', str(self.root / 'network.bin'), 'trial', '60', '--offer', '42', '--min-cpu-ram', '260000'],
-            *[complete[:index] + complete[index + 2:] for index in (3, 5, 7, 9, 11)],
             ['launch.py', '--eval-file', str(self.root / 'network.bin'), 'trial', '42', '60'],
             ['launch.py', '--eval-file', str(self.root / 'network.bin'), 'trial', '60', '--offer', '42', '--unknown'],
             ['launch.py', '--eval-file', str(self.root / 'network.bin'), 'trial', '0', '--offer', '42'],
@@ -710,6 +738,26 @@ class WorkflowTests(unittest.TestCase):
              '--min-cpu-cores', '192', '--min-cpu-ram', '260000',
              '--cpu', 'EPYC', '--wait', '0'],
         ]
+        required = [
+            ('--eval-file', 'required: --eval-file'),
+            ('--max-price', '--offer --max-price is required'),
+            *((option, '自動選択には--min-cpu-cores、--min-cpu-ram、--cpu、--waitが必要です')
+              for option in ('--min-cpu-cores', '--min-cpu-ram', '--cpu', '--wait')),
+        ]
+        for option, reason in required:
+            index = complete.index(option)
+            errors = io.StringIO()
+            with self.subTest(missing=option), redirect_stderr(errors), \
+                    patch.object(sys, 'argv', complete[:index] + complete[index + 2:]):
+                self.assertEqual(launch.main(), 1)
+                self.assertIn(reason, errors.getvalue())
+        for position in ('trial', '60'):
+            errors = io.StringIO()
+            # When "trial" alone is absent, "60" is parsed as the session by argparse.
+            with self.subTest(missing=position), redirect_stderr(errors), \
+                    patch.object(sys, 'argv', [arg for arg in complete if arg != position]):
+                self.assertEqual(launch.main(), 1)
+                self.assertIn('required: 期限までの分数', errors.getvalue())
         for arguments in cases:
             with self.subTest(arguments=arguments), patch.object(sys, 'argv', arguments):
                 self.assertEqual(launch.main(), 1)

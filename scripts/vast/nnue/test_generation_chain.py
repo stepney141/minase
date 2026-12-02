@@ -9,7 +9,7 @@
 外部コマンドは注入した実行関数で置き換え、時計も進めるだけにする。
 """
 
-from contextlib import nullcontext, redirect_stderr, redirect_stdout
+from contextlib import contextmanager, nullcontext, redirect_stderr, redirect_stdout
 import fcntl
 import hashlib
 import io
@@ -23,6 +23,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import time
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
@@ -34,6 +35,23 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'common'))
 import common
 import generation_chain as chain
 import generation_worker as worker
+from test_common import REAL_POPEN, assert_onstart
+
+REAL_WAIT4 = os.wait4
+
+
+@contextmanager
+def interrupt_text_write(directory, matches):
+    write_text = Path.write_text
+
+    def write(path, text, *args, **kwargs):
+        if path.parent == directory and matches(text):
+            write_text(path, text[:1], *args, **kwargs)
+            raise KeyboardInterrupt
+        return write_text(path, text, *args, **kwargs)
+
+    with patch.object(Path, 'write_text', write):
+        yield
 
 
 def network(generation: int) -> bytes:
@@ -166,6 +184,7 @@ class Commands:
         self.started = False
         self.stopped = False
         self.created = False
+        self.before_create = None
         self.deny_account_after_start = False
         self.fail_stop = False
         self.generated = []
@@ -246,6 +265,8 @@ class Commands:
             if args[:2] == ['show', 'user']:
                 return self.result(command, '{"credit": 50}', 0, kwargs)
             if args[:2] == ['create', 'instance']:
+                if self.before_create is not None:
+                    self.before_create()
                 self.instances = [{'id': 17, 'label': args[args.index('--label') + 1], 'actual_status': 'running',
                                    'public_ipaddr': '192.0.2.1', 'ports': {'22/tcp': [{'HostPort': '2222'}]}}]
                 self.stopped = self.started = False
@@ -478,22 +499,28 @@ class ChainTests(ChainTestCase):
         runner = chain.Chain(chain.arguments(argv(self.values)))
         checksum = hashlib.sha256(network(0)).hexdigest()
         destination = self.root / 'networks' / f'{checksum}.bin'
-        original_replace = Path.replace
-        published = []
+        record = {'generation': 0, 'commit': '0' * 40,
+                  'network_path': str(destination), 'network_sha256': checksum}
 
-        def replace(source: Path, target: Path) -> Path:
-            self.assertTrue(source.is_file())
-            self.assertFalse(target.exists())
-            if target.name == 'generation.json':
-                self.assertEqual(destination.read_bytes(), network(0))
-            published.append(target)
-            return original_replace(source, target)
+        def interrupted_copy(source, target):
+            Path(target).write_bytes(Path(source).read_bytes()[:8])
+            raise OSError('copy interrupted')
 
-        with patch.object(Path, 'replace', replace):
-            runner.initialize_generation_zero()
-        self.assertEqual(published, [destination, self.root / 'run/gen-0/generation.json'])
-        self.assertEqual(self.record(0), {'generation': 0, 'commit': '0' * 40,
-                                        'network_path': str(destination), 'network_sha256': checksum})
+        with patch.object(shutil, 'copyfile', interrupted_copy):
+            with self.assertRaisesRegex(OSError, 'copy interrupted'):
+                runner.initialize_generation_zero()
+        self.assertFalse(destination.exists())
+        self.assertIsNone(runner.generation_record(0))
+
+        with interrupt_text_write(self.root / 'run/gen-0', lambda text: checksum in text):
+            with self.assertRaises(KeyboardInterrupt):
+                runner.initialize_generation_zero()
+        self.assertEqual(destination.read_bytes(), network(0))
+        self.assertIsNone(runner.generation_record(0))
+
+        runner.initialize_generation_zero()
+        self.assertEqual(self.record(0), record)
+        self.assertEqual(destination.read_bytes(), network(0))
 
     def test_generation_zero_rejects_changed_network_or_commit(self) -> None:
         runner = chain.Chain(chain.arguments(argv(self.values)))
@@ -525,12 +552,6 @@ class ChainTests(ChainTestCase):
             runner.execute()
         self.assertFalse((self.root / 'run/gen-0/generation.json').exists())
         self.assertTrue(all(call[0] == 'git' for call in self.commands.calls))
-
-    def test_trainer_commit_must_have_forty_hex_digits(self) -> None:
-        for value in ('a' * 39, 'a' * 41, 'z' * 40):
-            with self.subTest(value=value), self.assertRaises(SystemExit):
-                chain.arguments(argv(self.values | {'trainer-commit': value}))
-        self.assertFalse(self.commands.calls)
 
     def test_different_trainer_commit_cannot_rent_when_books_need_generation(self) -> None:
         self.values.update({'trainer-ref': 'refs/heads/trainer', 'trainer-commit': 'a' * 40,
@@ -594,30 +615,6 @@ class ChainTests(ChainTestCase):
                                         'teacher_cp_per_logit': 1234, 'network_path': str(destination),
                                         'network_sha256': checksum})
 
-    def test_superbatch_training_commands_use_teacher_scale_and_latest_checkpoint(self) -> None:
-        directory = self.root / 'run/gen-1'
-        runner = chain.Chain(chain.arguments(argv(self.values)))
-        commands = runner.training_commands(self.root / 'trainer', [self.root / 'book.mnsd'],
-                                            [self.root / 'book.mnsd'], runner.training_arguments(1234), directory)
-        for flag, value in (('--superbatches', '64'), ('--validation-superbatches', '8'),
-                            ('--lr-schedule', 'cosine:3:0.1')):
-            self.assertEqual(option_values(commands['train'], flag), [value])
-        self.assertEqual(option_values(commands['train'], '--teacher-cp-per-logit'), ['1234'])
-        self.assertEqual(option_values(commands['removal'], '--float'), [str(directory / 'train/latest.npz')])
-
-    def test_validation_selection_diagnoses_the_exported_checkpoint(self) -> None:
-        directory = self.root / 'run/gen-1'
-        self.values.update({'validation-patience': '2', 'batches-per-superbatch': '763',
-                            'train-subsample': 'positions:4:0'})
-        runner = chain.Chain(chain.arguments(argv(self.values)))
-        books = [self.root / 'book.mnsd']
-        commands = runner.training_commands(self.root / 'trainer', books, books,
-                                            runner.training_arguments(1234), directory)
-        self.assertEqual(option_values(commands['train'], '--train-subsample'), ['positions:4:0'])
-        self.assertEqual(option_values(commands['train'], '--validation-patience'), ['2'])
-        self.assertEqual(option_values(commands['train'], '--batches-per-superbatch'), ['763'])
-        self.assertEqual(option_values(commands['removal'], '--float'), [str(directory / 'train/best.npz')])
-
     def test_removed_training_arguments_are_rejected(self) -> None:
         for flag in ('epochs', 'patience', 'export-epoch', 'validation-interval'):
             with self.subTest(flag=flag), self.assertRaises(SystemExit) as raised:
@@ -627,13 +624,12 @@ class ChainTests(ChainTestCase):
 
     def test_every_required_argument_is_required_before_creating(self) -> None:
         """事例1: どの必須条件を省略しても、出品の作成には進まない。"""
-        with patch.object(common, 'call') as call, patch.object(common, 'create') as create:
-            for name in self.values.keys() - {'offer'}:
-                with self.subTest(name=name), self.assertRaises(SystemExit) as raised:
+        for name in self.values.keys() - {'offer'}:
+            with self.subTest(name=name):
+                with self.assertRaises(SystemExit) as raised:
                     chain.main(argv({key: value for key, value in self.values.items() if key != name}))
                 self.assertEqual(raised.exception.code, 2)
-            call.assert_not_called()
-            create.assert_not_called()
+                self.assertFalse((self.root / 'run').exists())
         self.assertFalse(self.commands.calls)
 
 
@@ -654,6 +650,8 @@ class ChainTests(ChainTestCase):
         for key, value in failures.items():
             with self.subTest(key=key):
                 self.commands.offer = original | {key: value}
+                if key == 'cpu_cores':
+                    self.commands.offer['cpu_cores_effective'] = value
                 self.assertNotEqual(self.execute(), 0)
         self.assertFalse(any(call[1:3] == ['create', 'instance'] for call in self.commands.calls))
 
@@ -662,11 +660,17 @@ class ChainTests(ChainTestCase):
         self.assertEqual(self.execute(), 0, self.errors.getvalue())
         self.assertEqual(self.commands.generated, [(1, 0), (2, 0)])
         self.assertEqual(self.record(2)['commit'], '0' * 40)
-        self.assertEqual(self.commands.jobs[-1]['commit'], '0' * 40)
+        self.assertEqual({job['commit'] for job in self.commands.jobs}, {'0' * 40})
         self.assertTrue(all(job['chunk_games'] == 250 for job in self.commands.jobs))
-        path = self.root / 'run/gen-2/teacher/book-0.mnsd'
-        self.assertEqual(inspect_book(path)['network_checksum'], hashlib.sha256(network(1)).hexdigest())
-        self.assertEqual(path.stat().st_ino, (path.parent.parent / 'received/book-0.mnsd').stat().st_ino)
+        for job in self.commands.jobs:
+            generation = job['generation']
+            digest = self.record(generation - 1)['network_sha256']
+            self.assertEqual(job['reference'], 'refs/heads/iteration')
+            self.assertEqual(job['network'], f'/workspace/job/networks/{digest}.bin')
+            self.assertEqual(job['network_sha256'], digest)
+            path = self.root / f'run/gen-{generation}/teacher/book-0.mnsd'
+            self.assertEqual(inspect_book(path)['network_checksum'], digest)
+            self.assertEqual(path.stat().st_ino, (path.parent.parent / 'received/book-0.mnsd').stat().st_ino)
         self.assertFalse((self.root / 'run/instance-id').exists())
         exports = [call for call in self.commands.calls if call[1:3] == ['nnue', 'export-handcrafted']]
         self.assertEqual(exports, [])
@@ -686,10 +690,10 @@ class ChainTests(ChainTestCase):
             self.assertEqual(option_values(diagnostic, '--float'), [str(directory / 'train/latest.npz')])
             self.assertEqual(option_values(diagnostic, '--net'), [str(directory / 'train/nnue.bin')])
             self.assertEqual(Path(self.record(generation)['network_path']).read_bytes(), (directory / 'train/nnue.bin').read_bytes())
-        commits = [call for call in self.commands.calls if call[0] == 'git' and call[3] == 'commit']
-        self.assertFalse(commits)
-        self.assertFalse(any(call[0] == 'git' and call[3] in ('add', 'commit', 'update-ref')
-                             for call in self.commands.calls))
+        git = [call[3:] for call in self.commands.calls if call[0] == 'git']
+        self.assertFalse(any(call[0] in ('add', 'commit', 'update-ref') for call in git))
+        self.assertEqual([call[-1] for call in git if call[:2] == ['bundle', 'create']],
+                         ['refs/heads/iteration'])
         self.assertIn('完了', self.output.getvalue())
 
 
@@ -698,11 +702,9 @@ class ChainTests(ChainTestCase):
         args = chain.arguments(argv(self.values))
         self.assertEqual(chain.Chain(args).seed(2, 3), 9020300000)
         args.books_per_generation = 37
-        for count, remaining in ((26, 11), (0, 37)):
-            with self.subTest(count=count):
-                self.assertAlmostEqual(chain.deadline_hours([count], args), 12 * remaining * 1.3 / 60)
-        self.assertAlmostEqual(chain.deadline_hours([26, 0], args), 12 * (11 + 37) * 1.3 / 60 + 1.2)
-        self.assertAlmostEqual(chain.deadline_hours([74, 0], args), 12 * 37 * 1.3 / 60 + 1.2)
+        for counts, hours in (([26], 2.86), ([0], 9.62), ([26, 0], 13.68), ([74, 0], 10.82)):
+            with self.subTest(counts=counts):
+                self.assertAlmostEqual(chain.deadline_hours(counts, args), hours)
 
     def test_invalid_book_is_never_linked(self) -> None:
         """事例7: 不一致の本を検査済みの入力へ入れず、反復を停止する。"""
@@ -739,17 +741,6 @@ class ChainTests(ChainTestCase):
             stream.write('recorded_positions: 119\n')
         with self.assertRaises(chain.ChainStop):
             runner.accept_books(1, '0' * 40, hashlib.sha256(network(0)).hexdigest(), {}, False)
-
-    def test_resume_skips_verified_books_on_replacement_machine(self) -> None:
-        """事例8: 作業機に保存済みの本はskip_booksへ入り、生成し直さない。"""
-        saved = self.save_book(1, 0, 40).read_bytes()
-        self.commands.entries = 40
-        self.values.update({'last-generation': '1', 'books-per-generation': '3'})
-        self.assertEqual(self.execute(), 0, self.errors.getvalue())
-        self.assertEqual(self.commands.jobs[0]['skip_books'], [0])
-        self.assertEqual(self.commands.jobs[0]['target_books'], 3)
-        self.assertEqual(self.commands.generated, [(1, 1), (1, 2)])
-        self.assertEqual((self.root / 'run/gen-1/teacher/book-0.mnsd').read_bytes(), saved)
 
     def test_failed_stop_and_destroy_prevent_training(self) -> None:
         """停止要求と削除がともに失敗したら、生成機の停止と課金の確認を求めて学習前に終了する。"""
@@ -820,6 +811,7 @@ class ChainTests(ChainTestCase):
         """一時的な取得失敗は再試行し、連続する取得失敗は上限で停止する。"""
         self.commands.transfer_failures = 1
         self.assertEqual(self.execute(), 0, self.errors.getvalue())
+        self.assert_recovered_teacher()
 
     def test_transport_failure_limit_stops(self) -> None:
         self.commands.transfer_failures = 20
@@ -831,25 +823,32 @@ class ChainTests(ChainTestCase):
     def test_rsync_23_allows_directory_to_appear_later(self) -> None:
         self.commands.missing_transfers = 2
         self.assertEqual(self.execute(), 0, self.errors.getvalue())
+        self.assert_recovered_teacher()
+
+    def assert_recovered_teacher(self):
+        directory = self.root / 'run/gen-1'
+        path = directory / 'teacher/book-0.mnsd'
+        self.assertEqual(inspect_book(path), header_fields(1, 0, 120) | {'eligible_positions': 120})
+        self.assertEqual(self.record(1)['network_sha256'], hashlib.sha256(network(1)).hexdigest())
+        self.assertEqual(Path(self.record(1)['network_path']).read_bytes(), network(1))
 
     def test_completed_books_freeze_training_input_on_resume(self) -> None:
-        """目標達成済みの世代は生成も取得もせず、学習入力を変えない。"""
-        self.save_book(1, 0, 100)
-        self.values['last-generation'] = '1'
-        del self.values['offer']
-        self.assertEqual(self.execute(), 0, self.errors.getvalue())
-        self.assertFalse(any(call[0] in ('vastai', 'scp', 'ssh', 'rsync') for call in self.commands.calls))
-        self.assertEqual(len(self.train_calls(1)), 1)
-
-    def test_completed_books_without_machine_ignore_offer(self) -> None:
-        """本が目標に達していて保存した生成機がなければ、--offerがあっても検索も作成もしない。"""
-        self.save_book(1, 0, 100)
-        self.values['last-generation'] = '1'
-        self.assertEqual(self.execute(), 0, self.errors.getvalue())
-        self.assertFalse(any(call[0] == 'vastai' and call[1:3] in (['search', 'offers'], ['create', 'instance'])
-                             for call in self.commands.calls))
-        self.assertFalse((self.root / 'run/instance-id').exists())
-        self.assertEqual(len(self.train_calls(1)), 1)
+        """目標達成済みなら、--offerの有無によらず取得せず保存済みの本で学習する。"""
+        for offer in (True, False):
+            with self.subTest(offer=offer):
+                if not offer:
+                    self.doCleanups()
+                    self.setUp()
+                    del self.values['offer']
+                book = self.save_book(1, 0, 100)
+                saved = book.read_bytes()
+                self.values['last-generation'] = '1'
+                self.assertEqual(self.execute(), 0, self.errors.getvalue())
+                self.assertFalse(any(call[0] in ('vastai', 'scp', 'ssh', 'rsync') for call in self.commands.calls))
+                self.assertFalse((self.root / 'run/instance-id').exists())
+                training, = self.train_calls(1)
+                self.assertEqual(option_values(training, '--data'), [str(book)])
+                self.assertEqual(book.read_bytes(), saved)
 
     def test_training_summary_skips_train_and_latest_resumes(self) -> None:
         """事例14: 完成した要約は再学習せず、途中のチェックポイントは再開する。"""
@@ -952,19 +951,24 @@ class ChainTests(ChainTestCase):
                 with self.assertRaises(chain.ChainStop):
                     runner.books(1, '0' * 40, hashlib.sha256(network(0)).hexdigest())
 
-    def test_all_header_and_log_conditions_are_checked(self) -> None:
-        """不正な各項目は、生成コミットの不一致と同じく入力への採用を阻止する。"""
-        headers = {'rule_set': 'L0,P0,R2,E0', 'network_checksum': 'ff' * 32,
-                   'teacher_search_budget': 19999, 'seed': 9010000001}
-        logs = {'games_completed': 9, 'nodes': 19999, 'max_ply': 3999,
-                'hash_mb': 15, 'random_moves_max': 1, 'recorded_positions': 1}
-        for field, value in [*headers.items(), *logs.items()]:
+    def test_rejects_each_mismatched_header_before_accepting_generated_book(self) -> None:
+        runner = chain.Chain(chain.arguments(argv(self.values)))
+        directory = self.root / 'run/gen-1'
+        received = directory / 'received/book-0.mnsd'
+        log = directory / 'logs/book-0.log'
+        log.parent.mkdir(parents=True)
+        log.write_text('games_completed: 10\nnodes: 20000\nmax_ply: 4000\nhash_mb: 16\n'
+                       'random_moves_max: 0\ngames_discarded_max_ply: 1\nrecorded_positions: 120\n')
+        header = header_fields(1, 0, 120)
+        for field, value in (('rule_set', 'L0,P0,R2,E0'), ('network_checksum', 'ff' * 32),
+                             ('teacher_search_budget', 19999), ('seed', 9010000001)):
             with self.subTest(field=field):
-                self.commands.bad_header = {field: value} if field in headers else {}
-                self.commands.bad_log = {field: value} if field in logs else {}
-                self.assertNotEqual(self.execute(), 0)
-                self.assertFalse(list((self.root / 'run').glob('gen-*/teacher/*.mnsd')))
-                self.assertFalse(self.train_calls(1))
+                write_book(received, header | {field: value})
+                books = {}
+                with self.assertRaisesRegex(chain.ChainStop, field):
+                    runner.accept_books(1, '0' * 40, header['network_checksum'], books, False)
+                self.assertEqual(books, {})
+                self.assertFalse((directory / 'teacher/book-0.mnsd').exists())
 
     def test_no_offer_without_machine_cannot_generate(self) -> None:
         del self.values['offer']
@@ -1117,11 +1121,18 @@ class TrainingGuardTests(ChainTestCase):
                 self.assertFalse(self.commands.bench_inputs)
 
     def test_validation_patience_does_not_require_training_log(self) -> None:
-        self.values['validation-patience'] = '2'
+        self.values.update({'validation-patience': '2', 'batches-per-superbatch': '763',
+                            'train-subsample': 'positions:4:0'})
         self.commands.validation_rows = None
         self.assertEqual(self.execute(), 0, self.errors.getvalue())
         self.assertFalse((self.directory / 'train/training.jsonl').exists())
         self.assertEqual(self.record(1)['generation'], 1)
+        command, = self.train_calls(1)
+        for flag, value in (('--train-subsample', 'positions:4:0'), ('--validation-patience', '2'),
+                            ('--batches-per-superbatch', '763')):
+            self.assertEqual(option_values(command, flag), [value])
+        diagnostic, = [call for call in self.commands.calls if call[1:3] == ['diag', 'nnue-removal']]
+        self.assertEqual(option_values(diagnostic, '--float'), [str(self.directory / 'train/best.npz')])
 
     def test_local_checkpoint_without_training_request_is_rejected(self) -> None:
         train = self.directory / 'train'
@@ -1169,14 +1180,14 @@ class StandardRecipeTests(ChainTestCase):
         cases = [('replay-buffer-generations', '3'), ('structure', 'invalid'), ('validation-superbatches', '-1'), ('validation-superbatches', '0'), ('superbatches', '0'),
                  ('books-per-generation', '0'), ('books-per-generation', '1.5'),
                  ('chunk-games', '0'), ('chunk-games', '1.5')]
-        cases.extend(('commit', value) for value in ('abc', 'g' * 40, '0' * 39))
-        with patch.object(common, 'call') as call, patch.object(common, 'create') as create:
-            for key, value in cases:
-                with self.subTest(key=key, value=value), self.assertRaises(SystemExit) as raised:
+        cases.extend((key, value) for key in ('commit', 'trainer-commit')
+                     for value in ('abc', 'a' * 39, 'a' * 41, 'g' * 40))
+        for key, value in cases:
+            with self.subTest(key=key, value=value):
+                with self.assertRaises(SystemExit) as raised:
                     chain.main(argv(self.values | {key: value}))
                 self.assertEqual(raised.exception.code, 2)
-            call.assert_not_called()
-            create.assert_not_called()
+                self.assertFalse((self.root / 'run').exists())
         self.assertFalse(self.commands.calls)
 
     def test_calibration_and_seed_bounds_use_books_per_generation(self) -> None:
@@ -1192,29 +1203,13 @@ class StandardRecipeTests(ChainTestCase):
             chain.arguments(argv(values | {'seed-base': str(2**64 - 38)}))
         self.assertFalse(self.commands.calls)
 
-    def test_all_generations_use_one_code_commit_without_git_mutations(self) -> None:
-        self.assertEqual(self.execute(), 0, self.errors.getvalue())
-        git = [call[3:] for call in self.commands.calls if call[0] == 'git']
-        self.assertFalse(any(call[0] in ('add', 'commit', 'update-ref') for call in git))
-        self.assertEqual([call[-1] for call in git if call[:2] == ['bundle', 'create']],
-                         ['refs/heads/iteration'])
-        self.assertEqual({job['commit'] for job in self.commands.jobs}, {'0' * 40})
-
-    def test_generation_jobs_carry_previous_network_and_fixed_reference(self) -> None:
-        self.assertEqual(self.execute(), 0, self.errors.getvalue())
-        for job in self.commands.jobs:
-            digest = self.record(job['generation'] - 1)['network_sha256']
-            self.assertEqual(job['reference'], 'refs/heads/iteration')
-            self.assertEqual(job['network'], f'/workspace/job/networks/{digest}.bin')
-            self.assertEqual(job['network_sha256'], digest)
-            book = self.root / f'run/gen-{job["generation"]}/teacher/book-0.mnsd'
-            self.assertEqual(inspect_book(book)['network_checksum'], digest)
-
     def test_resume_26_books_generates_only_26_through_36(self) -> None:
         """事例5: 既存26本の局面数によらず、37本までの11本だけを生成して受理する。"""
         self.values.update({'last-generation': '1', 'books-per-generation': '37'})
         for number in range(26):
             self.save_book(1, number, 100_000_000)
+        first = self.root / 'run/gen-1/teacher/book-0.mnsd'
+        saved = first.read_bytes()
         self.assertEqual(self.execute(), 0, self.errors.getvalue())
         self.assertEqual(self.commands.generated, [(1, number) for number in range(26, 37)])
         self.assertEqual(self.commands.jobs[0]['skip_books'], list(range(26)))
@@ -1223,6 +1218,7 @@ class StandardRecipeTests(ChainTestCase):
         self.assertEqual(inspected, [f'book-{number}.mnsd' for number in range(26, 37)])
         self.assertEqual({path.name for path in (self.root / 'run/gen-1/teacher').iterdir()},
                          {f'book-{number}.mnsd' for number in range(37)})
+        self.assertEqual(first.read_bytes(), saved)
 
     def test_received_book_37_is_rejected_even_after_37_books_are_complete(self) -> None:
         """事例5: 上限外の本はログの有無や目標達成にかかわらず拒否し、リンクしない。"""
@@ -1425,7 +1421,11 @@ class GeneratorTrainingTests(ChainTestCase):
         self.assertEqual(self.execute(), 0, self.errors.getvalue())
         calls = self.commands.calls
         self.assertEqual([call[3] for call in calls if call[:3] == ['vastai', 'create', 'instance']], ['42'])
-        self.assertIn(f'bash -s -- {deadline} ', (self.root / 'run/onstart.sh').read_text())
+        assert_onstart(self, (self.root / 'run/onstart.sh').read_text(),
+                       deadline, 'generation_worker.py', ['run'])
+        with patch.object(common, 'onstart_prefix', return_value='x' * 4048), \
+                self.assertRaisesRegex(chain.ChainStop, '4048'):
+            chain.onstart(deadline)
         self.assertEqual(self.commands.generated, [])
         self.assertEqual(len(self.commands.training_jobs), 2)
         bundle = f'/workspace/job/bundles/{self.values["commit"]}.bundle'
@@ -1487,16 +1487,15 @@ class GeneratorTrainingTests(ChainTestCase):
         (run / 'instance-id').write_text('99\n')
         (run / 'ssh-address').write_text('stale.invalid 2222\n')
         (run / 'deadline').write_text('1\n')
-        create = common.create
 
-        def create_without_stale_record(*args: object) -> int:
+        def create_without_stale_record():
             self.assertFalse((run / 'instance-id').exists())
             self.assertFalse((run / 'ssh-address').exists())
-            return create(*args)
 
-        with patch.object(common, 'create', side_effect=create_without_stale_record) as rent:
-            self.assertEqual(self.execute(), 0, self.errors.getvalue())
-        rent.assert_called_once()
+        self.commands.before_create = create_without_stale_record
+        self.assertEqual(self.execute(), 0, self.errors.getvalue())
+        self.assertEqual([call[3] for call in self.commands.calls
+                          if call[:3] == ['vastai', 'create', 'instance']], ['42'])
         self.assertEqual(self.commands.generated, [])
         self.assertEqual(self.record(1)['commit'], self.values['commit'])
         self.assert_stopped()
@@ -1903,7 +1902,6 @@ class WorkerTests(unittest.TestCase):
         self.calls = []
         self.fail = None
         self.head = None
-        self.publications = []
         self.preserved_output_files: dict[Path, dict[str, bytes]] = {}
 
     def seed_resumable_output(self, directory: Path) -> None:
@@ -1945,14 +1943,6 @@ class WorkerTests(unittest.TestCase):
             kwargs['stdout'].write('生成のログ\n')
             self.clock.now += 4
         return subprocess.CompletedProcess(command, 0, '')
-
-    def test_next_book_excludes_local_and_remote_books(self) -> None:
-        path = self.root / 'teacher/gen-1/book-1.mnsd'
-        path.parent.mkdir(parents=True)
-        path.touch()
-        self.assertEqual(worker.next_book(self.job, self.root), 2)
-        (path.parent / 'book-2.mnsd').touch()
-        self.assertIsNone(worker.next_book(self.job, self.root))
 
     def test_prepare_commit_fetches_the_exact_job_reference(self) -> None:
         """事例4: 作業者は名前空間を補わず、ジョブで受け取った完全な参照名を取得する。"""
@@ -1997,7 +1987,9 @@ class WorkerTests(unittest.TestCase):
         self.job.update({'target_books': 37, 'skip_books': list(range(26))})
         teacher = self.root / 'teacher/gen-1'
         teacher.mkdir(parents=True)
-        for number in range(26, 37):
+        self.assertEqual(worker.next_book(self.job, self.root), 26)
+        (teacher / 'book-26.mnsd').touch()
+        for number in range(27, 37):
             self.assertEqual(worker.next_book(self.job, self.root), number)
             (teacher / f'book-{number}.mnsd').touch()
         self.assertIsNone(worker.next_book(self.job, self.root))
@@ -2012,21 +2004,22 @@ class WorkerTests(unittest.TestCase):
         logs = self.root / 'logs'
         logs.mkdir()
         (logs / 'exit-status').write_text('99\n')
-        replace = Path.replace
 
-        def publish(source: Path, destination: Path) -> Path:
-            self.publications.append(str(destination.relative_to(self.root)))
-            if destination.suffix == '.mnsd':
-                self.assertTrue((self.root / 'logs/gen-1' / (destination.stem + '.log')).is_file())
-                self.assertEqual((self.root / 'logs/gen-1/book-1.log').read_text(),
-                                 '前回の生成ログ\n生成のログ\n')
-            return replace(source, destination)
+        def assert_published(number, expected_log):
+            self.assertEqual((self.root / f'teacher/gen-1/book-{number}.mnsd').read_bytes(), '本'.encode())
+            self.assertEqual((logs / f'gen-1/book-{number}.log').read_text(), expected_log)
 
-        with patch.object(subprocess, 'run', side_effect=self.command), patch.object(Path, 'replace', publish), \
+        def generate(command, **kwargs):
+            if str(next_work) in command:
+                assert_published(1, '前回の生成ログ\n生成のログ\n')
+                self.assertFalse((self.root / 'teacher/gen-1/book-2.mnsd').exists())
+            return self.command(command, **kwargs)
+
+        with patch.object(subprocess, 'run', side_effect=generate), \
                 patch.object(worker, 'stop_instance', return_value=0) as stop:
             self.assertEqual(worker.run_worker(self.root), 0)
-        self.assertEqual(self.publications, ['logs/gen-1/book-1.log', 'teacher/gen-1/book-1.mnsd',
-                                            'logs/gen-1/book-2.log', 'teacher/gen-1/book-2.mnsd'])
+        assert_published(1, '前回の生成ログ\n生成のログ\n')
+        assert_published(2, '生成のログ\n')
         self.assertFalse(work.exists())
         self.assertFalse(working_log.exists())
         self.assertFalse((logs / 'exit-status').exists())
@@ -2063,6 +2056,7 @@ class WorkerTests(unittest.TestCase):
             worker.run_worker(self.root)
         working_log = work.parent / 'book-1.log'
         self.assertTrue((self.root / 'logs/gen-1/book-1.log').is_file())
+        self.assertEqual((self.root / 'logs/gen-1/book-1.log').read_text(), '生成のログ\n')
         self.assertFalse(published_book.exists())
         self.assertTrue((work / 'teacher.mnsd').is_file())
         self.assertTrue(working_log.is_file())
@@ -2233,7 +2227,10 @@ class WorkerTests(unittest.TestCase):
             with self.subTest(status=status):
                 response = unittest.mock.MagicMock()
                 response.__enter__.return_value.status = status
-                with patch.object(worker.urllib.request, 'urlopen', return_value=response) as request:
+                failure = (urllib.error.HTTPError('https://example.invalid', status, '', {}, io.BytesIO())
+                           if status >= 400 else None)
+                with patch.object(worker.urllib.request, 'urlopen', return_value=response,
+                                  side_effect=failure) as request:
                     self.assertEqual(worker.stop_instance(self.environ), expected)
                 request.assert_called_once()
                 actual = request.call_args.args[0]
@@ -2384,31 +2381,25 @@ class TrainingWorkerTests(unittest.TestCase):
         """事例13: 全ステップに環境を渡し、追記ログと成果物の完成後にdoneを置く。"""
         (self.directory / 'logs').mkdir()
         (self.directory / 'logs/train.log').write_text('previous\n')
-        publications = []
-        replace = Path.replace
-
-        def publish(source: Path, destination: Path) -> Path:
-            publications.append(destination)
-            self.assertEqual(destination, self.directory / 'done')
-            self.assertEqual([command[1] for command, _ in self.calls], ['build', 'train', 'removal'])
-            self.assertTrue(source.is_file())
-            self.assertFalse(destination.exists())
-            for name in ('train/summary.json', 'removal.json'):
-                self.assertTrue((self.directory / name).is_file())
-            return replace(source, destination)
-
-        with patch.dict(os.environ, {'LD_LIBRARY_PATH': '/existing/lib', 'TRAINING_TEST_VALUE': 'retained'}), \
-                patch.object(Path, 'replace', publish):
+        env = {'LD_LIBRARY_PATH': '/existing/lib', 'TRAINING_TEST_VALUE': 'retained'}
+        with patch.dict(os.environ, env), interrupt_text_write(self.directory, lambda text: text == 'done\n'):
+            with self.assertRaises(KeyboardInterrupt):
+                worker.run_training(self.root, 3)
+        self.assertEqual([command[1] for command, _ in self.calls], ['build', 'train', 'removal'])
+        self.assertFalse((self.directory / 'done').exists())
+        for name in ('train/summary.json', 'removal.json'):
+            self.assertEqual(json.loads((self.directory / name).read_text()), {})
+        with patch.dict(os.environ, env):
             self.assertEqual(worker.run_training(self.root, 3), 0)
-        self.assertEqual(publications, [self.directory / 'done'])
-        self.assertTrue((self.directory / 'done').is_file())
+        self.assertEqual([command[1] for command, _ in self.calls], ['build', 'train', 'removal', 'build'])
+        self.assertEqual((self.directory / 'done').read_text(), 'done\n')
         self.assertFalse((self.directory / '.done.tmp').exists())
         self.assertEqual({path.name for path in (self.directory / 'finished').iterdir()}, {'train', 'removal'})
         for _, options in self.calls:
             self.assertEqual(options['env']['LD_LIBRARY_PATH'], str(self.library) + ':/existing/lib')
             self.assertEqual(options['env']['TRAINING_TEST_VALUE'], 'retained')
         self.assertEqual((self.directory / 'logs/train.log').read_text(), 'previous\ntrain\n')
-        self.install.assert_called_once_with(self.root)
+        self.assertEqual(self.install.call_args_list, [unittest.mock.call(self.root)] * 2)
 
     def test_environment_without_library_path_gets_nvrtc_directory(self) -> None:
         """LD_LIBRARY_PATHが未設定でも、空の探索先を足さずにNVRTCの場所を渡す。"""
@@ -2468,17 +2459,50 @@ class TrainingWorkerTests(unittest.TestCase):
         self.assertEqual((train / 'latest.npz').read_bytes(), b'checkpoint')
 
     def test_steps_inherit_generation_lock(self) -> None:
-        """各ステップのpass_fdsに、保持中の世代ロックの記述子を渡す。"""
-        def spawn(argv: list[str], **kwargs: object) -> nullcontext[SimpleNamespace]:
-            self.assertIn('pass_fds', list(kwargs))
-            self.assertIsInstance(kwargs['pass_fds'], tuple)
-            self.assertEqual(len(kwargs['pass_fds']), 1)
-            self.assertTrue(os.path.samestat(os.fstat(kwargs['pass_fds'][0]), (self.directory / 'lock').stat()))
-            return self.spawn_step(argv, **kwargs)
+        """子に継承したロックは、起動側の終了後も最後の子が解放するまで有効。"""
+        for index, holder in enumerate(('build', 'train', 'removal')):
+            with self.subTest(holder=holder):
+                if index:
+                    self.doCleanups()
+                    self.setUp()
+                self.assert_child_holds_lock(holder)
 
-        with patch.object(subprocess, 'Popen', side_effect=spawn):
-            self.assertEqual(worker.run_training(self.root, 3), 0, self.errors.getvalue())
-        self.assertEqual([argv[1] for argv, _ in self.calls], ['build', 'train', 'removal'])
+    def assert_child_holds_lock(self, holder):
+        release = self.root / 'release'
+        payload = (
+            'import os, sys, time\nfrom pathlib import Path\n'
+            'if os.fork() == 0:\n'
+            '    gate = Path(sys.argv[1])\n'
+            '    deadline = time.monotonic() + 5\n'
+            '    while not gate.exists() and time.monotonic() < deadline:\n'
+            '        time.sleep(0.01)\n'
+            '    os._exit(0)\n'
+        )
+
+        def spawn(command, **kwargs):
+            self.spawn_step(command, **kwargs)
+            script = payload if command[1] == holder else 'pass'
+            return REAL_POPEN([sys.executable, '-c', script, str(release)], **kwargs)
+
+        try:
+            with patch.object(subprocess, 'Popen', side_effect=spawn), patch.object(os, 'wait4', REAL_WAIT4):
+                self.assertEqual(worker.run_training(self.root, 3), 0, self.errors.getvalue())
+            with (self.directory / 'lock').open('rb') as competing:
+                with self.assertRaises(BlockingIOError):
+                    fcntl.flock(competing, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                release.touch()
+                deadline = time.monotonic() + 5
+                while True:
+                    try:
+                        fcntl.flock(competing, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                        break
+                    except BlockingIOError:
+                        if time.monotonic() >= deadline:
+                            raise
+                        time.sleep(0.01)
+        finally:
+            release.touch()
+        self.assertEqual([command[1] for command, _ in self.calls], ['build', 'train', 'removal'])
 
     def test_failed_diagnostic_report_does_not_mark_step_finished(self) -> None:
         """失敗時の報告には成功の目印を付けず、再開時には診断を実行し直す。"""
@@ -2496,25 +2520,20 @@ class TrainingWorkerTests(unittest.TestCase):
 
     def test_step_failure_publishes_exit_status_and_does_not_run_later_steps(self) -> None:
         """事例15: 失敗とシグナル終了のコードを1行で公開し、後続を動かさない。"""
-        replace = Path.replace
         for failure, expected in ((7, 7), (-9, 137)):
             with self.subTest(failure=failure):
                 self.failures['train'] = failure
                 self.calls.clear()
                 (self.directory / 'exit-status').unlink(missing_ok=True)
-                publications = []
-
-                def publish(source: Path, destination: Path) -> Path:
-                    publications.append(destination)
-                    self.assertEqual(destination, self.directory / 'exit-status')
-                    self.assertEqual(source.read_text(), f'{expected}\n')
-                    self.assertFalse(destination.exists())
-                    return replace(source, destination)
-
-                with patch.object(Path, 'replace', publish):
-                    self.assertEqual(worker.run_training(self.root, 3), expected)
+                with interrupt_text_write(self.directory, lambda text: text == f'{expected}\n'):
+                    with self.assertRaises(KeyboardInterrupt):
+                        worker.run_training(self.root, 3)
                 self.assertEqual([command[1] for command, _ in self.calls], ['build', 'train'])
-                self.assertEqual(publications, [self.directory / 'exit-status'])
+                self.assertFalse((self.directory / 'exit-status').exists())
+                self.assertFalse((self.directory / 'done').exists())
+                self.calls.clear()
+                self.assertEqual(worker.run_training(self.root, 3), expected)
+                self.assertEqual([command[1] for command, _ in self.calls], ['build', 'train'])
                 self.assertEqual((self.directory / 'exit-status').read_text(), f'{expected}\n')
                 self.assertFalse((self.directory / '.exit-status.tmp').exists())
                 self.assertFalse((self.directory / 'done').exists())

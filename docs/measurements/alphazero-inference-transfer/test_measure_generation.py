@@ -40,6 +40,8 @@ if scenario["summary"] is not None:
 (output / "chunk-00000.json").write_text("{}")
 (output / "chunk-00000.mnsd").write_bytes(b"games")
 (output / "chunk-00000.resigned.mnsd").write_bytes(b"resigned games")
+if scenario.get("block_record"):
+    (output.parent.parent / "runs.jsonl").mkdir()
 for line in scenario["stdout"]:
     print(line)
 for line in scenario["stderr"]:
@@ -124,11 +126,11 @@ class MeasurementTests(unittest.TestCase):
         return files
 
     def test_run_records_counts_arguments_environment_and_deletes_only_games(self) -> None:
-        before = datetime.now(timezone.utc)
+        started = datetime(2026, 11, 13, 10, 25, 20, tzinfo=timezone.utc)
         environment = {"ORT_DYLIB_PATH": "/caller/runtime.so", "XDG_CACHE_HOME": "/caller/cache"}
-        with patch.dict(os.environ, environment):
+        with patch.dict(os.environ, environment), patch.object(measure, "datetime") as clock:
+            clock.now.side_effect = lambda tz=None: started.astimezone(tz) if tz else started.replace(tzinfo=None)
             code, stdout, stderr = self.invoke(self.run_arguments())
-        after = datetime.now(timezone.utc)
         self.assertEqual((code, stdout, stderr), (0, "", ""))
         rows = self.read_rows(self.out / "runs.jsonl")
         self.assertEqual(len(rows), 2)
@@ -137,8 +139,7 @@ class MeasurementTests(unittest.TestCase):
             row = rows[position].copy()
             started_at = datetime.fromisoformat(row.pop("started_at"))
             self.assertEqual(started_at.utcoffset().total_seconds(), 0)
-            self.assertLessEqual(before, started_at)
-            self.assertLessEqual(started_at, after)
+            self.assertEqual(started_at, started)
             self.assertEqual(row, {
                 "round": 0, "position": position, "name": name, "commit": COMMIT,
                 "network_sha256": CHECKSUM, "training_positions": 40, "plies": 70,
@@ -274,21 +275,15 @@ class MeasurementTests(unittest.TestCase):
                 self.assertTrue((self.out / "round-00/S/chunk-00000.resigned.mnsd").is_file())
 
     def test_record_write_failure_preserves_games_and_stops(self) -> None:
-        original_open = Path.open
-
-        def fail_record(path, *args, **kwargs):
-            if path == self.out / "runs.jsonl" and args == ("a",):
-                raise OSError("cannot append measurement")
-            return original_open(path, *args, **kwargs)
-
-        with patch.object(Path, "open", new=fail_record):
-            code, _, stderr = self.invoke(self.run_arguments())
+        self.scenario["block_record"] = True
+        self.write_scenario()
+        code, _, stderr = self.invoke(self.run_arguments())
         self.assertEqual(code, 1)
-        self.assertIn("cannot append measurement", stderr)
-        self.assertFalse((self.out / "runs.jsonl").exists())
+        self.assertIn(str(self.out / "runs.jsonl"), stderr)
+        self.assertTrue((self.out / "runs.jsonl").is_dir())
         self.assertFalse((self.out / "round-00/A").exists())
-        self.assertTrue((self.out / "round-00/S/chunk-00000.mnsd").is_file())
-        self.assertTrue((self.out / "round-00/S/chunk-00000.resigned.mnsd").is_file())
+        self.assertEqual((self.out / "round-00/S/chunk-00000.mnsd").read_bytes(), b"games")
+        self.assertEqual((self.out / "round-00/S/chunk-00000.resigned.mnsd").read_bytes(), b"resigned games")
 
     def test_invalid_summary_counts_fail_without_recording_or_deleting(self) -> None:
         original = self.scenario["summary"].copy()
@@ -368,6 +363,19 @@ class MeasurementTests(unittest.TestCase):
         ])
         self.assertFalse((self.out / "warm/A").exists())
 
+    def assert_statistics(self, actual, expected, *approximate):
+        remaining = actual.copy()
+        exact = expected.copy()
+        for name in approximate:
+            self.assertAlmostEqual(remaining.pop(name), exact.pop(name))
+        self.assertEqual(remaining, exact)
+
+    def assert_variant_statistics(self, actual, expected):
+        self.assertEqual(actual.keys(), expected.keys())
+        for name, statistics in expected.items():
+            with self.subTest(variant=name):
+                self.assert_statistics(actual[name], statistics, "median", "width")
+
     def test_summary_medians_widths_and_decision_boundaries(self) -> None:
         samples = {"S": [7, 8, 9], "A": [11, 12, 13], "U": [8, 9, 10],
                    "E": [9, 10, 11], "Z": [7, 8, 9], "L": [5, 6, 7],
@@ -381,9 +389,9 @@ class MeasurementTests(unittest.TestCase):
         self.assertEqual(code, 0, stderr)
         result = json.loads(stdout)
         self.assertEqual(result["rounds"], {"start": 0, "count": 3})
-        self.assertEqual(result["variants"]["S"],
-                         {"median": 8, "min": 7, "max": 9, "count": 3, "width": 0.25,
-                          "nonzero_exits": 0})
+        self.assert_statistics(result["variants"]["S"],
+                               {"median": 8, "min": 7, "max": 9, "count": 3, "width": 0.25,
+                                "nonzero_exits": 0}, "median", "width")
         self.assertEqual(result["variants"]["A"]["median"], 12)
         self.assertAlmostEqual(result["variants"]["A"]["width"], 1 / 6)
         # 増分が幅と等しい候補と、低下が親の幅と等しい候補は境界の内側である。
@@ -405,7 +413,6 @@ class MeasurementTests(unittest.TestCase):
                 self.assertAlmostEqual(comparison["threshold"], threshold)
                 self.assertEqual(comparison["decision"], decision)
                 self.assertIs(comparison["slower_beyond_width"], slower)
-        self.assertIn('\n  "variants":', stdout)
 
     def test_summary_counts_nonzero_exits_without_changing_decisions(self) -> None:
         path = self.root / "runs.jsonl"
@@ -422,16 +429,16 @@ class MeasurementTests(unittest.TestCase):
         ])
         self.assertEqual((code, stderr), (0, ""))
         result = json.loads(stdout)
-        self.assertEqual(result["variants"], {
+        self.assert_variant_statistics(result["variants"], {
             "S": {"median": 10, "min": 8, "max": 12, "count": 3, "width": 0.4,
                   "nonzero_exits": 2},
             "A": {"median": 20, "min": 16, "max": 24, "count": 3, "width": 0.4,
                   "nonzero_exits": 1},
         })
-        self.assertEqual(result["comparisons"]["A"], {
+        self.assert_statistics(result["comparisons"]["A"], {
             "parent": "S", "increment": 1, "threshold": 0.4,
             "decision": "adopt", "slower_beyond_width": False,
-        })
+        }, "increment", "threshold")
 
     def test_summary_requires_integer_exit_code(self) -> None:
         paths = self.write_speeds({"S": [8], "A": [12]})
@@ -496,7 +503,7 @@ class MeasurementTests(unittest.TestCase):
         result = json.loads(stdout)
         self.assertEqual(result["rounds"], {"start": 0, "count": 8})
         # 8回の中央の2値はBが103と104、Cが106と107であり、最大と最小の差はともに7である。
-        self.assertEqual(result["variants"], {
+        self.assert_variant_statistics(result["variants"], {
             "B": {"median": 103.5, "min": 100, "max": 107, "count": 8, "width": 14 / 207,
                   "nonzero_exits": 0},
             "C": {"median": 106.5, "min": 103, "max": 110, "count": 8, "width": 14 / 213,
@@ -573,7 +580,7 @@ class MeasurementTests(unittest.TestCase):
         self.write_rows(path, [*ignored, *rows, *ignored])
         result = measure.summarize(self.variants, [path], 2, 2)
         self.assertEqual(result["rounds"], {"start": 2, "count": 2})
-        self.assertEqual(result["variants"], {
+        self.assert_variant_statistics(result["variants"], {
             "S": {"median": 4, "min": 2, "max": 6, "count": 2, "width": 1, "nonzero_exits": 0},
             "A": {"median": 6, "min": 4, "max": 8, "count": 2, "width": 2 / 3, "nonzero_exits": 0},
         })

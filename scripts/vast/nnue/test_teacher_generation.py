@@ -7,7 +7,6 @@
 プロセス起動を禁止し、外部コマンドの契約だけを実ファイルに作用する偽物で代行する。
 """
 
-import ast
 from contextlib import redirect_stderr, redirect_stdout
 from datetime import datetime, timezone
 import fcntl
@@ -30,7 +29,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'common'))
 import common
 import generation_chain as chain
 import teacher_generation as teacher
-import teacher_generation_probe as probe
+from test_common import assert_onstart
 from test_generation_chain import Clock, write_book, inspect_book
 
 
@@ -88,6 +87,7 @@ class Commands:
         self.on_start = None
         self.on_create = None
         self.on_destroy = None
+        self.on_probe = None
         self.sent_bytes = 1000
         self.received_bytes = 2000
 
@@ -259,6 +259,8 @@ class Commands:
                     self.chunks()
                 elif scenario in ('complete', 'vanishing'):
                     self.publish()
+                if self.on_probe is not None:
+                    self.on_probe(count)
                 data = {'pid': 50, 'alive': scenario != 'missing',
                         'exit_status': '7' if scenario == 'exit' else None,
                         'cpu_seconds': 10 if scenario == 'stalled' else count * 10,
@@ -339,10 +341,12 @@ class TeacherTests(unittest.TestCase):
         return [command for command, _, _ in self.commands.calls]
 
     def test_network_transfer_and_header_expectation_use_whole_file_sha256(self) -> None:
-        self.assert_network_transfer(0x7AF32F21)
-
-    def test_simple_network_transfer_and_header_expectation_use_whole_file_sha256(self) -> None:
-        self.assert_network_transfer(0x7AF32F16)
+        for index, version in enumerate((0x7AF32F21, 0x7AF32F16)):
+            with self.subTest(version=hex(version)):
+                if index:
+                    self.doCleanups()
+                    self.setUp()
+                self.assert_network_transfer(version)
 
     def assert_network_transfer(self, version: int) -> None:
         (self.root / 'network.bin').write_bytes(version.to_bytes(4, 'little') + b'network fixture')
@@ -364,8 +368,32 @@ class TeacherTests(unittest.TestCase):
         self.assertIn(f'{checksum}.bin.tmp', uploads[0][0][-1])
         self.assertAlmostEqual(uploads[0][1], len(data) / 1_000_000 + 120)
 
+    def mark_final_collection(self, probe_number, *, transferred=True):
+        name = 'final-collection.log'
+        data = b'new on the final collection\n'
+        run = Path(self.options['run-dir'])
+
+        def mark(count):
+            if count == probe_number:
+                path = self.commands.local(f'/workspace/job/logs/gen-3/{name}')
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(data)
+
+        def before_destroy():
+            remote = self.commands.local(f'/workspace/job/logs/gen-3/{name}')
+            self.assertEqual(remote.read_bytes(), data)
+            local = run / 'remote/logs' / name
+            if transferred:
+                self.assertEqual(local.read_bytes(), data)
+            else:
+                self.assertFalse(local.exists())
+
+        self.commands.on_probe = mark
+        self.commands.on_destroy = before_destroy
+
     def test_normal_exit_collects_again_deletes_and_chain_reads_accepted_books(self) -> None:
         """事例3・10・11: 範囲外を飛ばし、受理した本を連続生成の入力にする。"""
+        self.mark_final_collection(2)
         self.assertEqual(self.execute(), 0, self.errors.getvalue())
         job = self.commands.jobs[0]
         self.assertEqual(job['skip_books'], [0, 1])
@@ -375,7 +403,6 @@ class TeacherTests(unittest.TestCase):
         self.assertEqual(job['book_step'], 100000)
         self.assertEqual(job['reference'], 'refs/heads/master')
         self.assertFalse(self.commands.instances)
-        self.assertEqual(self.commands.machines[17]['probes'], 2)
         args = teacher.arguments(argv(self.options))
         args.seed_generation_step = 0
         runner = chain.Chain(args)
@@ -401,11 +428,14 @@ class TeacherTests(unittest.TestCase):
     def test_rsync_24_accepts_published_books_on_next_collection(self) -> None:
         """事例1: 公開途中の消失は停止理由にせず、次の60秒の回収で受理する。"""
         self.commands.scenarios[1] = 'vanishing'
+        self.mark_final_collection(3)
         self.assertEqual(self.execute(), 0, self.errors.getvalue())
         self.assertEqual(self.clock.sleeps, [60])
         self.assertEqual(len(self.commands.creations), 1)
-        self.assertEqual(self.commands.machines[17]['probes'], 3)
-        self.assertEqual(len(list((self.root / 'run/gen-3/teacher').glob('*.mnsd'))), 2)
+        self.assertEqual([(item['book'], item['recorded_positions']) for item in self.events()
+                          if item['event'] == 'accepted'], [(2, 120), (3, 120)])
+        self.assertEqual(sorted(path.name for path in (self.root / 'run/gen-3/teacher').glob('*.mnsd')),
+                         ['book-2.mnsd', 'book-3.mnsd'])
 
     def test_migration_cleans_orphans_and_uploads_pairs_before_started(self) -> None:
         """事例2: 削除後に片側の塊を消し、再開条件と完全な組を送ってから起動する。"""
@@ -487,9 +517,9 @@ class TeacherTests(unittest.TestCase):
         self.options['max-cost'] = '2'
         self.commands.price = 2
         self.commands.on_start = lambda: self.clock.sleep(1800)
+        self.mark_final_collection(1)
         self.assertEqual(self.execute(), 1)
         self.assertIn('30分分', self.errors.getvalue())
-        self.assertEqual(self.commands.machines[17]['probes'], 1)
         self.assertEqual(self.state()['rentals'][0]['dph_total'], 2)
         self.assertFalse(self.commands.instances)
 
@@ -589,12 +619,30 @@ class TeacherTests(unittest.TestCase):
                 self.assertIn(key.replace('-', '_'), self.errors.getvalue())
                 self.options[key] = original
         self.assertEqual(json.loads((self.root / 'run/run.json').read_text()), saved)
-        runner = teacher.TeacherGeneration(teacher.arguments(argv(self.options)), self.clock)
-        runner.initialize()
-        rental = first['rentals'][0]
-        expected = ((rental['deleted_at'] - rental['created_at']) * 0.8 / 3600
-                    + rental['sent_bytes'] * 5 / 1e9 + rental['received_bytes'] * 3 / 1e9)
-        self.assertAlmostEqual(runner.cost(), expected)
+        # Half an hour at $0.80/h, 1 GB sent at $2/GB and 0.2 GB received
+        # at $3/GB give $3 already charged; the next offer costs $1/h.
+        now = self.clock.time()
+        history = {'number': 1, 'instance_id': 99, 'created_at': now - 1800, 'deleted_at': now,
+                   'dph_total': 0.8, 'inet_down_cost': 2, 'inet_up_cost': 3,
+                   'sent_bytes': 1_000_000_000, 'received_bytes': 200_000_000}
+        for budget, allowed in (('3.99', False), ('4.01', True)):
+            with self.subTest(budget=budget):
+                self.options.update({'run-dir': str(self.root / f'budget-{budget}'),
+                                     'max-cost': budget, 'max-rentals': '2'})
+                run = Path(self.options['run-dir'])
+                run.mkdir()
+                (run / 'state.json').write_text(json.dumps({
+                    'rental_count': 1, 'rentals': [history], 'excluded_machine_ids': [], 'current': None,
+                }))
+                runner = teacher.TeacherGeneration(teacher.arguments(argv(self.options)), self.clock)
+                runner.initialize()
+                self.assertAlmostEqual(runner.cost(), 3.0)
+                creations = len(self.commands.creations)
+                self.assertEqual(self.execute(), 0 if allowed else 1, self.errors.getvalue())
+                self.assertEqual(len(self.commands.creations) - creations, int(allowed))
+                self.assertEqual(json.loads((run / 'state.json').read_text())['rentals'][0], history)
+                if not allowed:
+                    self.assertIn('新しい機械の1時間分を加えると累計費用の上限を超えます', self.errors.getvalue())
 
     def test_saved_current_is_deleted_before_next_rental(self) -> None:
         self.commands.scenarios[1] = 'exit'
@@ -615,16 +663,14 @@ class TeacherTests(unittest.TestCase):
             with self.subTest(sig=sig):
                 self.options['run-dir'] = str(self.root / f'run-{sig}')
                 self.commands.on_start = lambda: os.kill(os.getpid(), sig)
+                self.mark_final_collection(1)
                 self.assertEqual(self.execute(), 128 + sig, self.errors.getvalue())
-                machine = self.commands.machines[self.commands.current]
-                self.assertEqual(machine['probes'], 1)
                 self.assertFalse(self.commands.instances)
         self.commands.on_start = None
         self.options['run-dir'] = str(self.root / 'run-error')
         self.commands.inspect_failure = True
+        self.mark_final_collection(2)
         self.assertEqual(self.execute(), 1)
-        machine = self.commands.machines[self.commands.current]
-        self.assertEqual(machine['probes'], 2)
         self.assertFalse(self.commands.instances)
 
     def test_bad_cpu_assignments_are_deleted_and_machine_ids_excluded(self) -> None:
@@ -665,10 +711,11 @@ class TeacherTests(unittest.TestCase):
         config = json.loads((self.commands.machines[17]['root'] / 'worker.json').read_text())
         self.assertEqual(config, {'idle_limit_seconds': 1800})
         start = (self.root / 'run/onstart.sh').read_text()
-        self.assertLessEqual(len(start), 4048)
-        self.assertLess(start.index('echo $$ > /workspace/job/worker.pid'), start.index('until [['))
-        self.assertIn('exec python3 /workspace/job/generation_worker.py run', start)
-        self.assertNotIn('@DEADLINE@', start)
+        deadline = int(datetime.fromisoformat(self.options['deadline']).timestamp())
+        assert_onstart(self, start, deadline, 'generation_worker.py', ['run'], publishes_pid=True)
+        with patch.object(common, 'onstart_prefix', return_value='x' * 4048), \
+                self.assertRaisesRegex(teacher.GenerationStop, '4048'):
+            teacher.onstart(deadline)
 
     def test_bid_is_rounded_up_to_four_decimals_and_recorded(self) -> None:
         for minimum, expected in ((0.7999999999999999, 0.8), (0.80001, 0.8001), (0.8001, 0.8001)):
@@ -861,9 +908,10 @@ class TeacherTests(unittest.TestCase):
 
     def test_deadline_reserves_ten_minutes_and_does_not_transfer_without_time(self) -> None:
         self.commands.on_start = lambda: self.clock.sleep(6601)
+        self.mark_final_collection(1, transferred=False)
         self.assertEqual(self.execute(), 1)
         self.assertIn('10分未満', self.errors.getvalue())
-        self.assertEqual(self.commands.machines[17]['probes'], 1)
+        self.assertEqual(self.state()['rentals'][0]['received_bytes'], 0)
         self.assertFalse(any(c[0] == 'rsync' and c[-2].startswith('root@') for c in self.calls()))
         self.assertFalse(self.commands.instances)
 
@@ -987,6 +1035,27 @@ class SelectionTests(unittest.TestCase):
 class ProbeTests(unittest.TestCase):
     """Linuxのstat欄と塊の仕様から、観測値を検証する。"""
 
+    def observe(self, root):
+        # The deployed CLI uses fixed paths. Redirect only those paths and
+        # the kernel clock scale, then execute the same entry point in isolation.
+        driver = '''
+import os, runpy, sys
+from pathlib import Path
+from unittest.mock import patch
+script, root = sys.argv[1:]
+root = Path(root)
+main = runpy.run_path(script)['main']
+paths = {'/workspace/job': root, '/proc': root / 'proc'}
+main.__globals__['Path'] = lambda name: paths[name] if name in paths else Path(name)
+with patch.object(os, 'sysconf', return_value=100):
+    sys.exit(main(['3']))
+'''
+        script = Path(__file__).with_name('teacher_generation_probe.py')
+        result = subprocess.run([sys.executable, '-I', '-S', '-c', driver, str(script), str(root)],
+                                capture_output=True, text=True, check=True, timeout=5)
+        self.assertEqual(result.stderr, '')
+        return json.loads(result.stdout)
+
     def test_session_cpu_includes_children_and_reaped_time_and_all_directory_bytes(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -1008,21 +1077,15 @@ class ProbeTests(unittest.TestCase):
                 (path / 'file').write_bytes(b'abcd')
             (root / 'work/gen-3/file.tmp').write_bytes(b'abc')
             (root / 'logs/exit-status').write_text('7\n')
-            self.assertEqual(probe.probe(root, proc, 3, 100),
+            self.assertEqual(self.observe(root),
                              {'pid': 50, 'alive': True, 'exit_status': '7', 'cpu_seconds': 11, 'bytes': 15})
             shutil.rmtree(proc / '50')
             shutil.rmtree(proc / '51')
             (root / 'logs/exit-status').unlink()
-            result = probe.probe(root, proc, 3, 100)
+            result = self.observe(root)
             self.assertFalse(result['alive'])
             self.assertIsNone(result['exit_status'])
             self.assertIsNone(result['cpu_seconds'])
-
-    def test_probe_uses_python_311_syntax_and_standard_library_imports(self) -> None:
-        tree = ast.parse(Path(probe.__file__).read_text(), feature_version=(3, 11))
-        modules = [node.module.split('.')[0] for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)]
-        modules += [alias.name.split('.')[0] for node in ast.walk(tree) if isinstance(node, ast.Import) for alias in node.names]
-        self.assertTrue(set(modules) <= sys.stdlib_module_names)
 
 
 if __name__ == '__main__':

@@ -33,6 +33,15 @@ Summary line for alpha.
 
 - **movegen:** Speed up slider lookups
 """
+V2_6_NOTES = "### Bug fixes\n\n- **search:** Fix deadline handling\n"
+
+# The package ships the non-production assets listed in the release policy.
+PACKAGE_NETS = {
+    "nets/nnue-epoch0-pst.bin",
+    "nets/pst-init.bin",
+    "nets/pst.bin",
+    "nets/test-layer-stack.bin",
+}
 
 
 def _write_fake_workspace(root: pathlib.Path, engine_ver: str, core_ver: str) -> None:
@@ -103,58 +112,42 @@ class CheckPackageNetsTests(unittest.TestCase):
         files = [
             "Cargo.toml",
             "src/lib.rs",
-            *sorted(release_checks.EXPECTED_MINASE_NETS),
+            *PACKAGE_NETS,
         ]
         release_checks.check_nets_list(files)
 
     def test_rejects_unexpected_production_net(self) -> None:
         files = [
-            *sorted(release_checks.EXPECTED_MINASE_NETS),
+            *PACKAGE_NETS,
             "nets/minase-nnue-p-jcsa-20261118-37054c9e.nnue",
         ]
         with self.assertRaisesRegex(ValueError, "unexpected files under nets/"):
             release_checks.check_nets_list(files)
 
     def test_rejects_missing_expected_net(self) -> None:
-        files = sorted(release_checks.EXPECTED_MINASE_NETS)[:-1]
+        files = PACKAGE_NETS - {"nets/test-layer-stack.bin"}
         with self.assertRaisesRegex(ValueError, "unexpected files under nets/"):
             release_checks.check_nets_list(files)
 
 
 class ExtractReleaseNotesTests(unittest.TestCase):
-    def test_extracts_first_prerelease_section(self) -> None:
-        notes = release_checks.extract_release_notes(
-            SAMPLE_CHANGELOG, "v3.0.0-alpha.1"
-        )
-        self.assertEqual(
-            notes,
-            "Summary line for alpha.\n\n### Features\n\n- **eval:** Read the NNUE network from EvalFile\n",
-        )
-
-    def test_extracts_middle_section(self) -> None:
-        notes = release_checks.extract_release_notes(SAMPLE_CHANGELOG, "v2.6.0")
-        self.assertEqual(
-            notes,
-            "### Bug fixes\n\n- **search:** Fix deadline handling\n",
-        )
-
-    def test_extracts_last_prefixed_crate_section(self) -> None:
-        notes = release_checks.extract_release_notes(
-            SAMPLE_CHANGELOG, "minase-core-v0.3.0"
-        )
-        self.assertEqual(
-            notes,
-            "### Performance\n\n- **movegen:** Speed up slider lookups\n",
-        )
+    def test_extracts_each_release_section(self) -> None:
+        for tag, expected in (
+            ("v3.0.0-alpha.1",
+             "Summary line for alpha.\n\n### Features\n\n- **eval:** Read the NNUE network from EvalFile\n"),
+            ("v2.6.0", V2_6_NOTES),
+            ("minase-core-v0.3.0", "### Performance\n\n- **movegen:** Speed up slider lookups\n"),
+        ):
+            with self.subTest(tag=tag):
+                self.assertEqual(
+                    release_checks.extract_release_notes(SAMPLE_CHANGELOG, tag), expected
+                )
 
     def test_rejects_prefix_collision_tag(self) -> None:
         with self.assertRaisesRegex(ValueError, "not found"):
             release_checks.extract_release_notes(SAMPLE_CHANGELOG, "v3.0.0")
 
-    def test_rejects_missing_empty_duplicate_and_whitespace_tags(self) -> None:
-        with self.assertRaisesRegex(ValueError, "not found"):
-            release_checks.extract_release_notes(SAMPLE_CHANGELOG, "v9.9.9")
-
+    def test_rejects_empty_duplicate_and_whitespace_tags(self) -> None:
         empty_changelog = "## v1.0.0 (2026-09-20)\n\n## v0.9.0 (2026-09-01)\n\n- Init\n"
         with self.assertRaisesRegex(ValueError, "empty"):
             release_checks.extract_release_notes(empty_changelog, "v1.0.0")
@@ -177,6 +170,7 @@ class CliTests(unittest.TestCase):
             root = pathlib.Path(tmp)
             _write_fake_workspace(root, "2.6.0", "0.2.0")
             gh_out = root / "gh_output.txt"
+            gh_out.write_text("existing=preserved\n", encoding="utf-8")
             changelog = root / "CHANGELOG.md"
             changelog.write_text(SAMPLE_CHANGELOG, encoding="utf-8")
 
@@ -196,8 +190,18 @@ class CliTests(unittest.TestCase):
                 check=False,
             )
             self.assertEqual(res.returncode, 0, msg=res.stderr)
-            self.assertIn("crate=minase\n", gh_out.read_text(encoding="utf-8"))
-            self.assertIn("prerelease=false\n", gh_out.read_text(encoding="utf-8"))
+            self.assertEqual(res.stdout, "")
+            self.assertCountEqual(
+                [tuple(line.split("=", 1)) for line in gh_out.read_text(encoding="utf-8").splitlines()],
+                [
+                    ("existing", "preserved"),
+                    ("crate", "minase"),
+                    ("version", "2.6.0"),
+                    ("changelog", "CHANGELOG.md"),
+                    ("prerelease", "false"),
+                    ("title", "minase v2.6.0"),
+                ],
+            )
 
             notes_ok = subprocess.run(
                 [sys.executable, str(script), "extract-notes", str(changelog), "v2.6.0"],
@@ -206,7 +210,7 @@ class CliTests(unittest.TestCase):
                 check=False,
             )
             self.assertEqual(notes_ok.returncode, 0, msg=notes_ok.stderr)
-            self.assertIn("Fix deadline handling", notes_ok.stdout)
+            self.assertEqual(notes_ok.stdout, V2_6_NOTES)
 
             notes_missing = subprocess.run(
                 [sys.executable, str(script), "extract-notes", str(changelog), "v2.7.0"],

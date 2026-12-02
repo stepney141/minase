@@ -1,17 +1,15 @@
 #!/usr/bin/env python3
 """選別条件、入力検査、決定性、原文保存と失敗時の契約を検証する。"""
 
-from collections import Counter
 import hashlib
 import json
 from pathlib import Path
-import random
 import subprocess
 import sys
 import tempfile
 import unittest
 
-from select_validation_games import select_games
+from select_validation_games import SelectionError, select_games
 
 
 SCRIPT = Path(__file__).with_name("select_validation_games.py")
@@ -61,15 +59,24 @@ class SelectionTests(unittest.TestCase):
         self.assertFalse(self.output.exists())
         self.assertFalse(self.report.exists())
 
-    def assert_input_error(self, raw, line_number):
+    def assert_input_error(self, raw, line_number, reason):
         self.source.write_bytes(raw)
-        result = self.command()
-        try:
-            self.assert_error(result)
-            self.assertIn(f"NDJSON line {line_number}:".encode(), result.stderr)
-        finally:
-            self.output.unlink(missing_ok=True)
-            self.report.unlink(missing_ok=True)
+        with self.assertRaises(SelectionError) as error:
+            select_games(self.source, self.output, self.report)
+        prefix = f"NDJSON line {line_number}: {reason}"
+        self.assertTrue(str(error.exception).startswith(prefix), str(error.exception))
+        self.assertFalse(self.output.exists())
+        self.assertFalse(self.report.exists())
+
+    def assert_excluded(self, row, reason):
+        with self.subTest(game_id=row["id"], reason=reason), tempfile.TemporaryDirectory(dir=self.root) as name:
+            root = Path(name)
+            source, output, report = (root / filename for filename in ("in", "selected", "report"))
+            source.write_bytes(encode([row]))
+            result = select_games(source, output, report)
+            self.assertEqual(result["excluded"], {**dict.fromkeys(REASONS, 0), reason: 1})
+            self.assertEqual(result["selected"]["ids"], [])
+            self.assertEqual(output.read_bytes(), b"")
 
     def test_all_ten_filters_and_first_reason_priority(self):
         rows = []
@@ -95,10 +102,12 @@ class SelectionTests(unittest.TestCase):
                 del row["winner"]
             elif reason == "short":
                 row["moves"] = " ".join(["1i1h"] * 39)
+            self.assert_excluded(row, reason)
             rows.append(row)
         multiple = game("first-only")
         multiple["variant"] = "standard"
         multiple["players"]["sente"]["user"] = {"id": "bot-a", "title": "BOT"}
+        self.assert_excluded(multiple, "variant")
         rows.append(multiple)
         self.source.write_bytes(encode(rows))
         result = self.command()
@@ -148,7 +157,6 @@ class SelectionTests(unittest.TestCase):
             self.assertEqual(reversed_report[field], report[field])
 
     def test_missing_and_null_players_ratings_and_ai_precedence(self):
-        rows = []
         for field in ("players", "sente", "gote", "user"):
             for null in (False, True):
                 row = game(f"{field}-{null}")
@@ -157,7 +165,7 @@ class SelectionTests(unittest.TestCase):
                     parent[field] = None
                 else:
                     del parent[field]
-                rows.append(row)
+                self.assert_excluded(row, "anonymous")
         for value in (None, "missing", "provisional"):
             row = game(str(value))
             if value is None:
@@ -166,42 +174,49 @@ class SelectionTests(unittest.TestCase):
                 del row["players"]["gote"]["rating"]
             else:
                 row["players"]["sente"]["provisional"] = True
-            rows.append(row)
+            self.assert_excluded(row, "rating")
         ai = game("ai-with-anonymous")
         ai["players"]["sente"]["aiLevel"] = 0
         ai["players"]["gote"] = None
-        rows.append(ai)
-        self.source.write_bytes(encode(rows))
-        report = select_games(self.source, self.output, self.report)
-        expected = dict.fromkeys(REASONS, 0)
-        expected.update(anonymous=8, rating=3, ai=1)
-        self.assertEqual(report["excluded"], expected)
+        self.assert_excluded(ai, "ai")
 
     def test_cap_follows_seeded_id_order_for_both_players(self):
-        rows = [game(f"a-{i:03}", "alice", f"a-peer-{i}") for i in range(130)]
-        rows += [game(f"b-{i:03}", f"b-peer-{i}", "bob") for i in range(130)]
-        rows += [game(f"shared-{i:03}", "alice", "bob") for i in range(60)]
-        # 指示書が定める手順から期待値を独立に計算する。
-        ordered = sorted(rows, key=lambda row: row["id"])
-        random.Random(20261113).shuffle(ordered)
-        counts = Counter()
-        chosen = []
-        for row in ordered:
-            ids = [row["players"][side]["user"]["id"] for side in ("sente", "gote")]
-            if all(counts[user] < 100 for user in ids):
-                chosen.append(row["id"])
-                counts.update(ids)
-        chosen.sort()
+        # For 203 sorted IDs, shuffle(seed=20261113) ends in
+        # 163, 93, 33, 4, 45. The first 198 slots are uncontested.
+        gates = {
+            163: ("alice", "alice-last"),
+            93: ("alice", "bob"),
+            33: ("bob-last", "bob"),
+            4: ("alice", "alice-extra"),
+            45: ("bob-extra", "bob"),
+        }
+        rows = []
+        slots_for_alice = 99
+        for index in range(203):
+            if index in gates:
+                players = gates[index]
+            elif slots_for_alice:
+                players = ("alice", f"peer-{index}")
+                slots_for_alice -= 1
+            else:
+                players = (f"peer-{index}", "bob")
+            rows.append(game(f"{index:03}", *players))
+        # Alice fills her last slot first. Rejecting the shared game must
+        # leave Bob's last slot available for 033.
+        chosen = [f"{index:03}" for index in range(203) if index not in (4, 45, 93)]
         self.source.write_bytes(encode(reversed(rows)))
         report = select_games(self.source, self.output, self.report)
         self.assertEqual(report["selected"]["ids"], chosen)
-        self.assertEqual(report["selected"]["games"], len(chosen))
-        self.assertEqual(report["selected"]["players"], len(counts))
+        self.assertEqual(report["selected"]["games"], 200)
+        self.assertEqual(report["selected"]["players"], 202)
         self.assertEqual(report["selected"]["max_player_games"], 100)
-        self.assertEqual(report["selected"]["max_player_share"], 100 / len(chosen))
-        self.assertEqual(report["selected"]["plies"], 40 * len(chosen))
-        self.assertEqual(report["candidates"], {"games": 320, "players": 262, "max_player_games": 190, "max_player_share": 190 / 320})
-        self.assertEqual(report["excluded"], {**dict.fromkeys(REASONS, 0), "player_cap": 320 - len(chosen)})
+        self.assertAlmostEqual(report["selected"]["max_player_share"], 0.5)
+        self.assertEqual(report["selected"]["plies"], 8000)
+        candidates = report["candidates"]
+        self.assertAlmostEqual(candidates["max_player_share"], 102 / 203)
+        self.assertEqual({key: value for key, value in candidates.items() if key != "max_player_share"},
+                         {"games": 203, "players": 204, "max_player_games": 102})
+        self.assertEqual(report["excluded"], {**dict.fromkeys(REASONS, 0), "player_cap": 3})
         self.assertEqual([json.loads(line)["id"] for line in self.output.read_bytes().splitlines()], chosen)
         # 入力順を変えても採否は変わらない。
         self.source.write_bytes(encode(rows))
@@ -220,14 +235,19 @@ class SelectionTests(unittest.TestCase):
         self.source.write_bytes(source)
         report = select_games(self.source, self.output, self.report)
         self.assertEqual(self.output.read_bytes(), raw[1] + raw[2] + raw[0])
-        summary = {"games": 3, "players": 4, "max_player_games": 2, "max_player_share": 2 / 3}
+        summary = {"games": 3, "players": 4, "max_player_games": 2}
+        for field in ("candidates", "selected"):
+            self.assertAlmostEqual(report[field]["max_player_share"], 2 / 3)
+        persisted = json.loads(self.report.read_bytes())
+        self.assertEqual(persisted, report)
+        for field in ("candidates", "selected"):
+            del report[field]["max_player_share"]
         self.assertEqual(report, {
             "input": {"path": str(self.source), "size": len(source), "sha256": hashlib.sha256(source).hexdigest(), "games": 3},
             "parameters": {"min_rating": 1600, "min_plies": 40, "player_cap": 100, "seed": 20261113, "statuses": ["bareKing", "resign", "royalsLost"]},
             "bot_accounts": [], "excluded": dict.fromkeys(REASONS, 0),
             "candidates": summary, "selected": {**summary, "plies": 120, "ids": ["a", "m", "z"]},
         })
-        self.assertEqual(json.loads(self.report.read_bytes()), report)
 
     def test_existing_output_or_report_is_unchanged(self):
         self.source.write_bytes(encode([game("valid")]))
@@ -249,7 +269,7 @@ class SelectionTests(unittest.TestCase):
     def test_duplicate_game_id_and_invalid_user_id_are_errors_even_on_excluded_rows(self):
         duplicate = [game("same"), game("same")]
         duplicate[1]["variant"] = "standard"
-        cases = [duplicate]
+        self.assert_input_error(encode(duplicate), 2, "duplicate game id: same")
         for value in (None, 7, "missing"):
             row = game("bad-user")
             row["variant"] = "standard"
@@ -257,11 +277,8 @@ class SelectionTests(unittest.TestCase):
                 del row["players"]["gote"]["user"]["id"]
             else:
                 row["players"]["gote"]["user"]["id"] = value
-            cases.append([row])
-        for rows in cases:
-            with self.subTest(rows=rows):
-                self.source.write_bytes(encode(rows))
-                self.assert_error(self.command())
+            with self.subTest(user_id=value):
+                self.assert_input_error(encode([row]), 1, "players.gote.user.id must be a string")
 
     def test_empty_game_id_or_game_id_with_whitespace_is_an_input_error(self):
         for game_id in ("", " ", "bad id", " id", "id ", "id\tpart", "id\npart", "id\rpart",
@@ -269,7 +286,8 @@ class SelectionTests(unittest.TestCase):
             with self.subTest(game_id=game_id):
                 invalid = game(game_id)
                 invalid["variant"] = "standard"
-                self.assert_input_error(encode([game("valid"), invalid]), 2)
+                self.assert_input_error(encode([game("valid"), invalid]), 2,
+                                        "id must be nonempty and contain no whitespace")
 
     def test_game_ids_allow_characters_outside_unicode_white_space(self):
         # input.rsのchar::is_whitespaceはU+001C〜U+001Fやゼロ幅スペースを含まない。
@@ -289,7 +307,8 @@ class SelectionTests(unittest.TestCase):
                 with self.subTest(side=side, rating=rating):
                     invalid = game("bad-rating")
                     invalid["players"][side]["rating"] = rating
-                    self.assert_input_error(encode([game("valid"), invalid]), 2)
+                    self.assert_input_error(encode([game("valid"), invalid]), 2,
+                                            f"players.{side}.rating must be a signed 32-bit integer")
 
     def test_invalid_rating_is_checked_before_exclusion(self):
         variant = game("variant")
@@ -301,7 +320,8 @@ class SelectionTests(unittest.TestCase):
         for invalid in (variant, provisional, missing):
             with self.subTest(game_id=invalid["id"]):
                 invalid["players"]["gote"]["rating"] = 1600.0
-                self.assert_input_error(encode([game("valid"), invalid]), 2)
+                self.assert_input_error(encode([game("valid"), invalid]), 2,
+                                        "players.gote.rating must be a signed 32-bit integer")
 
     def test_i32_rating_boundaries_are_valid_input(self):
         minimum = game("minimum")
@@ -322,7 +342,7 @@ class SelectionTests(unittest.TestCase):
                     last = game("last")
                     last["variant"] = variant
                     raw = encode([game("valid"), last])[:-1] + ending
-                    self.assert_input_error(raw, 2)
+                    self.assert_input_error(raw, 2, "each line must end with LF")
 
     def test_failed_report_creation_removes_created_output(self):
         self.source.write_bytes(encode([game("valid")]))
@@ -330,10 +350,16 @@ class SelectionTests(unittest.TestCase):
         self.assert_error(result)
 
     def test_invalid_json_and_missing_arguments_report_one_line(self):
-        for raw in (b"{\n", b"null\n", b"\xff\n", b"\n"):
+        for raw, reason in ((b"{\n", "Expecting property name"),
+                            (b"null\n", "each line must be a JSON object"),
+                            (b"\xff\n", "'utf-8' codec can't decode"),
+                            (b"\n", "Expecting value")):
             with self.subTest(raw=raw):
-                self.source.write_bytes(raw)
-                self.assert_error(self.command())
+                self.assert_input_error(raw, 1, reason)
+        self.source.write_bytes(b"{\n")
+        malformed = self.command()
+        self.assert_error(malformed)
+        self.assertIn(b"NDJSON line 1:", malformed.stderr)
         result = subprocess.run([sys.executable, str(SCRIPT)], capture_output=True, check=False)
         self.assert_error(result)
 

@@ -12,14 +12,21 @@ import json
 import os
 from pathlib import Path
 import shlex
+import select
+import shutil
+import signal
 import subprocess
 import sys
 import tempfile
+import time
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import common
+
+REAL_RUN, REAL_POPEN = subprocess.run, subprocess.Popen
 
 FAKE = r'''#!/usr/bin/env python3
 import json, os, shutil, sys
@@ -103,6 +110,67 @@ def state(status: str, intended: str = 'running') -> dict:
             'public_ipaddr': '192.0.2.1', 'ports': {'22/tcp': [{'HostPort': '2222'}]}}
 
 
+def assert_onstart(case, script, deadline, worker, arguments, *, publishes_pid=False):
+    """Run the uploaded shell with a local worker and a fake self-stop endpoint."""
+    root = case.root / 'local-onstart'
+    commands = root / 'bin'
+    commands.mkdir(parents=True)
+    for name in ('bash', 'mkdir', 'nohup', 'setsid'):
+        (commands / name).symlink_to(shutil.which(name))
+    (commands / 'python3').symlink_to(sys.executable)
+    for name in ('chmod', 'chown', 'touch'):
+        (commands / name).symlink_to(shutil.which('true'))
+
+    def executable(name, body):
+        path = commands / name
+        path.write_text(f'#!{sys.executable}\nimport sys, time\nfrom pathlib import Path\n' + body)
+        path.chmod(0o755)
+
+    executable('date', f"print({deadline - 123} if sys.argv[1:] == ['+%s'] else '2030-01-01T00:00:00Z')\n")
+    executable('sleep', "if sys.argv[1:] == ['2']:\n"
+               "    Path('waiting').touch()\n    time.sleep(0.01)\n"
+               "else:\n    Path('delay').write_text(sys.argv[1])\n")
+    executable('curl', "Path('stop-request').touch()\nprint(200)\n")
+    (root / worker).write_text("import json, os, sys\nfrom pathlib import Path\n"
+                               "with Path('jobs').open('a') as stream:\n"
+                               "    print(json.dumps([os.getpid(), sys.argv[1:]]), file=stream)\n")
+
+    def wait_for(predicate, name):
+        limit = time.monotonic() + 5
+        while not predicate() and time.monotonic() < limit:
+            time.sleep(0.01)
+        case.assertTrue(predicate(), f'missing {name}')
+
+    case.assertLessEqual(len(script), 4048)
+    script = script.replace('/workspace/job/', str(root) + '/')
+    env = {'PATH': str(commands), 'CONTAINER_ID': '17', 'CONTAINER_API_KEY': 'offline-test-key'}
+    with patch.object(subprocess, 'Popen', REAL_POPEN):
+        REAL_RUN(['bash', '-n'], input=script, text=True, env=env, check=True, timeout=5)
+        REAL_RUN(['bash'], input=script, text=True, env=env, cwd=root, check=True, timeout=5)
+    marker, jobs = root / 'started', root / 'jobs'
+    try:
+        wait_for((root / 'waiting').exists, 'start wait')
+        case.assertFalse(jobs.exists())
+        pid = int((root / 'worker.pid').read_text()) if publishes_pid else None
+    finally:
+        marker.touch()
+    wait_for((root / 'stop-request').exists, 'self-stop request')
+    case.assertEqual((root / 'delay').read_text(), '123')
+    wait_for(lambda: jobs.exists() and jobs.stat().st_size, 'worker log')
+    rows = [json.loads(line) for line in jobs.read_text().splitlines()]
+    case.assertEqual([args for _, args in rows], [arguments])
+    if publishes_pid:
+        case.assertGreater(pid, 0)
+        case.assertEqual(rows[0][0], pid)
+
+
+def cli_response(command, code, stream, message):
+    stdout, stderr = (message, '') if stream == 'stdout' else ('', message)
+    if code:
+        return subprocess.CalledProcessError(code, command, output=stdout, stderr=stderr)
+    return subprocess.CompletedProcess(command, 0, stdout, stderr)
+
+
 class CommonTests(unittest.TestCase):
     """指示書の共通操作の契約を実際の子プロセスで検証する。"""
 
@@ -167,9 +235,18 @@ class CommonTests(unittest.TestCase):
                 self.fake.responses = []
                 self.fake.add('vastai', [action, 'instance', '17'])
                 self.show([state('running')])
-                with patch.object(common.time, 'monotonic', side_effect=[0, 1, 2, 601]):
-                    with self.assertRaises(common.VastError):
+                now = 0
+
+                def sleep(seconds):
+                    nonlocal now
+                    now += seconds
+
+                with patch.object(common, 'POLL_SECONDS', 600), \
+                        patch.object(common, 'time', SimpleNamespace(monotonic=lambda: now, sleep=sleep)):
+                    with self.assertRaisesRegex(common.VastError, '10分以内'):
                         getattr(common, action)(17)
+                self.assertEqual(now, 600)
+                self.assertFalse(self.fake.remaining())
 
     def test_query_failure_does_not_confirm_stop(self) -> None:
         """状態の照会に失敗しても停止済みとみなさない。"""
@@ -269,11 +346,47 @@ class CommonTests(unittest.TestCase):
         self.assertEqual(raised.exception.returncode, 23)
 
     def test_timeout_terminates_child(self) -> None:
-        """時間超過では子を終了し、失敗として返す。"""
+        """時間超過では子とその子孫の両方を終了し、失敗として返す。"""
         executable = self.fake.bin / 'vastai'
-        executable.write_text('#!/usr/bin/env python3\nimport signal\nsignal.pause()\n')
-        with self.assertRaises(subprocess.TimeoutExpired):
-            common.call(0.05, 'show', 'instances')
+        executable.write_text(
+            f'#!{sys.executable}\n'
+            'import os, signal, subprocess, sys\n'
+            'with subprocess.Popen([sys.executable, "-c", '
+            '"import os, signal; print(os.getpid(), flush=True); signal.pause()"], '
+            'stdout=subprocess.PIPE, text=True) as child:\n'
+            '    print(os.getpid(), child.stdout.readline().strip(), flush=True)\n'
+            '    signal.pause()\n'
+        )
+        pids = []
+
+        def kill_if_running(descriptor):
+            try:
+                signal.pidfd_send_signal(descriptor, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+
+        def start(*args, **kwargs):
+            process = REAL_POPEN(*args, **kwargs)
+            self.addCleanup(process.wait, 5)
+            self.addCleanup(process.kill)
+            self.addCleanup(process.stdout.close)
+            self.addCleanup(process.stderr.close)
+            self.assertTrue(select.select([process.stdout], [], [], 5)[0], 'child was not ready')
+            parent, descendant = map(int, process.stdout.readline().split())
+            self.assertEqual(parent, process.pid)
+            for pid in (parent, descendant):
+                descriptor = os.pidfd_open(pid)
+                pids.append(descriptor)
+                self.addCleanup(os.close, descriptor)
+                self.addCleanup(kill_if_running, descriptor)
+            return process
+
+        with patch.object(subprocess, 'Popen', side_effect=start):
+            with self.assertRaises(subprocess.TimeoutExpired):
+                common.call(0.05, 'show', 'instances')
+        self.assertEqual(len(pids), 2)
+        for descriptor in pids:
+            self.assertEqual(select.select([descriptor], [], [], 2)[0], [descriptor])
 
     def test_session_lock_is_exclusive(self) -> None:
         """同一セッションの競合を拒み、解放後は取得できる。"""
@@ -307,95 +420,74 @@ class TeacherCommonTests(unittest.TestCase):
             with self.assertRaises(FileNotFoundError):
                 common.file_sha256(path)
 
-    def test_plain_authentication_errors_stop_without_polling(self) -> None:
-        message = 'Failed with error 401: Two Factor Authentication\n'
-        for action in ('stop', 'destroy'):
-            for code in (0, 1):
-                for stream in ('stdout', 'stderr'):
-                    with self.subTest(action=action, code=code, stream=stream):
-                        output, errors = (message, '') if stream == 'stdout' else ('', message)
-                        result = subprocess.CompletedProcess(['vastai'], code, output, errors)
-                        failure = subprocess.CalledProcessError(code, ['vastai'], output=output, stderr=errors)
-                        with patch.object(common, 'run_timed', side_effect=failure if code else None,
-                                          return_value=result) as run, patch.object(common.time, 'sleep') as sleep, \
-                                redirect_stderr(io.StringIO()):
-                            with self.assertRaises(common.AuthenticationExpired):
-                                common.change_state(17, action)
-                        run.assert_called_once()
-                        sleep.assert_not_called()
-
     def test_plain_rate_limit_errors_retry_then_confirm_stop_or_deletion(self) -> None:
-        message = 'Failed with error 429: API requests too frequent\n'
         for action in ('stop', 'destroy'):
-            state = [] if action == 'destroy' else [
-                {'id': 17, 'actual_status': 'stopped', 'intended_status': 'stopped'}]
-            for code in (0, 1):
-                for stream in ('stdout', 'stderr'):
-                    with self.subTest(action=action, code=code, stream=stream):
-                        output, errors = (message, '') if stream == 'stdout' else ('', message)
-                        failure = (subprocess.CalledProcessError(code, ['vastai'], output=output, stderr=errors)
-                                   if code else subprocess.CompletedProcess(['vastai'], code, output, errors))
-                        responses = [failure, subprocess.CompletedProcess(['vastai'], 0, 'accepted\n', ''),
-                                     subprocess.CompletedProcess(['vastai'], 0, json.dumps(state), '')]
-                        with patch.object(common, 'run_timed', side_effect=responses) as run, \
-                                patch.object(common.time, 'sleep') as sleep, redirect_stderr(io.StringIO()):
-                            common.change_state(17, action)
-                        self.assertEqual(run.call_count, 3)
-                        self.assertEqual(run.call_args_list[0].args, run.call_args_list[1].args)
-                        self.assertNotIn('--raw', run.call_args_list[0].args[0])
-                        sleep.assert_called_once_with(60)
-
-    def test_plain_rate_limit_errors_exhaust_without_polling(self) -> None:
-        for action in ('stop', 'destroy'):
-            with self.subTest(action=action), patch.object(common, 'run_timed', return_value=
-                    subprocess.CompletedProcess(['vastai'], 0, '', 'Failed with error 429: too frequent\n')) as run, \
-                    patch.object(common.time, 'sleep') as sleep, redirect_stderr(io.StringIO()):
-                with self.assertRaisesRegex(common.RateLimitExceeded, '429'):
+            with self.subTest(action=action):
+                command = ['vastai', action, 'instance', '17']
+                if action == 'destroy':
+                    command.append('-y')
+                instance = [] if action == 'destroy' else [state('stopped', 'stopped')]
+                show = ['vastai', 'show', 'instances', '--raw']
+                message = 'Failed with error 429: API requests too frequent\n'
+                replies = [cli_response(command, 1, 'stderr', message),
+                           cli_response(command, 0, 'stdout', 'accepted\n'),
+                           cli_response(show, 0, 'stdout', json.dumps(instance))]
+                with patch.object(common, 'run_timed', side_effect=replies) as run, \
+                        patch.object(common.time, 'sleep') as sleep, redirect_stderr(io.StringIO()):
                     common.change_state(17, action)
-                self.assertEqual(run.call_count, 5)
-                self.assertEqual([call.args for call in sleep.call_args_list], [(60,)] * 4)
+                self.assertEqual([call.args[0] for call in run.call_args_list], [command, command, show])
+                sleep.assert_called_once_with(60)
 
     def test_rate_limit_on_either_stream_retries_four_times_then_fails(self) -> None:
-        response = '{"error": true, "status_code": 429, "msg": "API requests too frequent"}'
-        for stream in ('stdout', 'stderr'):
-            with self.subTest(stream=stream):
-                result = subprocess.CompletedProcess(['vastai'], 0,
-                                                     response if stream == 'stdout' else '',
-                                                     response if stream == 'stderr' else '')
-                with patch.object(common, 'run_timed', return_value=result) as run, \
-                        patch.object(common.time, 'sleep') as sleep, redirect_stderr(io.StringIO()):
-                    with self.assertRaises(common.RateLimitExceeded):
-                        common.call(60, 'show', 'instances', '--raw')
-                self.assertEqual(run.call_count, 5)
-                self.assertEqual([call.args for call in sleep.call_args_list], [(60,)] * 4)
-                self.assertTrue(all(call.args == run.call_args_list[0].args for call in run.call_args_list))
-
-    def test_rate_limit_nonzero_exit_then_success_preserves_stderr(self) -> None:
+        command = ['vastai', 'show', 'instances', '--raw']
+        for message in ('{"status_code": 429}', 'Failed with error 429: too frequent\n'):
+            for stream in ('stdout', 'stderr'):
+                for code in (0, 1):
+                    with self.subTest(message=message, stream=stream, code=code):
+                        reply = cli_response(command, code, stream, message)
+                        with patch.object(common, 'run_timed', side_effect=[reply] * 5) as run, \
+                                patch.object(common.time, 'sleep') as sleep, redirect_stderr(io.StringIO()):
+                            with self.assertRaisesRegex(common.RateLimitExceeded, '429'):
+                                common.call(60, *command[1:])
+                        self.assertEqual([call.args[0] for call in run.call_args_list], [command] * 5)
+                        self.assertEqual([call.args for call in sleep.call_args_list], [(60,)] * 4)
         message = '{"status_code": 429}\n'
-        failure = subprocess.CalledProcessError(1, ['vastai'], output='', stderr=message)
-        result = subprocess.CompletedProcess(['vastai'], 0, '[]', '照会が完了しました\n')
+        warning = '照会が完了しました\n'
         errors = io.StringIO()
-        with patch.object(common, 'run_timed', side_effect=[failure, result]), \
+        with patch.object(common, 'run_timed', side_effect=[
+                cli_response(command, 1, 'stderr', message),
+                subprocess.CompletedProcess(command, 0, '[]', warning)]), \
                 patch.object(common.time, 'sleep') as sleep, redirect_stderr(errors):
-            self.assertEqual(common.call(60, 'show', 'instances', '--raw'), '[]')
+            self.assertEqual(common.call(60, *command[1:]), '[]')
         sleep.assert_called_once_with(60)
-        self.assertEqual(errors.getvalue(), message + '照会が完了しました\n')
+        self.assertEqual(errors.getvalue(), message + warning)
 
     def test_authentication_expiry_on_either_stream_never_retries(self) -> None:
-        message = '{"status_code": 401, "msg": "Two Factor Authentication"}'
-        for code in (0, 1):
+        command = ['vastai', 'show', 'instances', '--raw']
+        text = 'Failed with error 401: Two Factor Authentication\n'
+        for message in (text, '{"status_code": 401}'):
             for stream in ('stdout', 'stderr'):
-                with self.subTest(code=code, stream=stream):
-                    output, errors = (message, '') if stream == 'stdout' else ('', message)
-                    result = subprocess.CompletedProcess(['vastai'], code, output, errors)
-                    failure = subprocess.CalledProcessError(code, ['vastai'], output=output, stderr=errors)
-                    with patch.object(common, 'run_timed', side_effect=failure if code else None,
-                                      return_value=result) as run, patch.object(common.time, 'sleep') as sleep, \
-                            redirect_stderr(io.StringIO()):
-                        with self.assertRaises(common.AuthenticationExpired):
-                            common.call(60, 'show', 'instances', '--raw')
-                    run.assert_called_once()
-                    sleep.assert_not_called()
+                for code in (0, 1):
+                    with self.subTest(message=message, stream=stream, code=code):
+                        reply = cli_response(command, code, stream, message)
+                        with patch.object(common, 'run_timed', side_effect=[reply]) as run, \
+                                patch.object(common.time, 'sleep') as sleep, redirect_stderr(io.StringIO()):
+                            with self.assertRaises(common.AuthenticationExpired):
+                                common.call(60, *command[1:])
+                        self.assertEqual([call.args[0] for call in run.call_args_list], [command])
+                        sleep.assert_not_called()
+        for action in ('stop', 'destroy'):
+            with self.subTest(action=action):
+                command = ['vastai', action, 'instance', '17']
+                if action == 'destroy':
+                    command.append('-y')
+                with patch.object(common, 'run_timed', side_effect=[
+                        cli_response(command, 1, 'stderr', text)]) as run, \
+                        patch.object(common.time, 'sleep') as sleep, redirect_stderr(io.StringIO()):
+                    with self.assertRaises(common.AuthenticationExpired):
+                        common.change_state(17, action)
+                self.assertEqual([call.args[0] for call in run.call_args_list], [command])
+                sleep.assert_not_called()
 
     def test_successful_exit_requires_json_for_raw_response(self) -> None:
         for output in ('', 'not json', '{'):
@@ -452,9 +544,10 @@ class TeacherCommonTests(unittest.TestCase):
                     log.write_text(lines(summary | {'nodes': 1}) + lines(reported))
                     def run(command: list, **kwargs: object) -> subprocess.CompletedProcess:
                         self.assertEqual(command, ['/minase', 'data', 'selfplay', 'inspect', '/book-1.mnsd'])
-                        with patch.object(common.os, 'nice') as nice:
-                            kwargs['preexec_fn']()
-                        nice.assert_called_once_with(19)
+                        if location is None:
+                            with patch.object(common.os, 'nice') as nice:
+                                kwargs['preexec_fn']()
+                            nice.assert_called_once_with(19)
                         return subprocess.CompletedProcess(command, 0, lines(actual))
                     if location is None:
                         self.assertEqual(common.inspect_teacher(Path('/minase'), Path('/book-1.mnsd'), log,

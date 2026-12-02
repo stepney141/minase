@@ -7,7 +7,6 @@
 
 import copy
 from datetime import datetime, timezone
-import hashlib
 import importlib.util
 import io
 import json
@@ -28,6 +27,7 @@ spec = importlib.util.spec_from_file_location("launch_vast", SCRIPT)
 launch = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(launch)
 VastError = launch.common.VastError
+REAL_RUN, REAL_POPEN = subprocess.run, subprocess.Popen
 
 
 class Clock:
@@ -141,6 +141,43 @@ class LaunchTests(unittest.TestCase):
         self.addCleanup(patch.stop)
         return value
 
+    def reset_case(self):
+        self.doCleanups()
+        self.setUp()
+
+    def local_shell(self, command, data=None):
+        with mock.patch.object(subprocess, "Popen", REAL_POPEN):
+            return REAL_RUN(["bash", "-c", command], input=data, timeout=5,
+                            capture_output=True, check=True).stdout
+
+    def ssh_checksums(self, command, data):
+        command = command.replace("/workspace/az", shlex.quote(str(self.salvage_dir / "731/az")))
+        output = self.local_shell(command, data)
+        records = output.split(b"\0")
+        self.assertEqual(records.pop(), b"")
+        return [record + b"\0" for record in records]
+
+    def container_response(self, command):
+        python, flag, script, *arguments = shlex.split(command)
+        self.assertEqual((python, flag), ("python3", "-c"))
+
+        def read(path):
+            if path != Path("/proc/1/environ"):
+                raise FileNotFoundError(path)
+            return b"CONTAINER_ID=731\0CONTAINER_API_KEY=container-fixture\0"
+
+        with (mock.patch.object(Path, "read_bytes", read),
+              mock.patch.dict(os.environ, {"CONTAINER_API_KEY": "not-the-container-key"}),
+              mock.patch.object(urllib.request, "urlopen") as request,
+              mock.patch.object(sys, "argv", ["-c", *arguments]),
+              mock.patch.object(sys, "stdout", io.StringIO()) as output):
+            request.return_value.__enter__.return_value.status = 200
+            exec(compile(script, "<remote-container-stop>", "exec"), {})
+        call, = request.call_args_list
+        self.assertEqual(call.args[0].get_header("Authorization"), "Bearer container-fixture")
+        self.assertEqual(call.args[0].full_url, "https://console.vast.ai/api/v0/instances/731/")
+        return output.getvalue().encode()
+
     def records(self):
         path = self.root / "vast-instances.jsonl"
         return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
@@ -214,23 +251,23 @@ class LaunchTests(unittest.TestCase):
             command = argv[-1]
             if command.startswith("setsid nohup bash"):
                 self.assertLessEqual(kwargs["timeout"], 60)
-                return subprocess.CompletedProcess(argv, 0, b"987\n", b"")
-            if "grep -Fxq setup-done" in command:
-                self.assertIn("kill -0 987", command)
+                pid = 2**31 - 1 if self.setup_statuses[0] == b"failed\n" else os.getpid()
+                return subprocess.CompletedProcess(argv, 0, f"{pid}\n".encode(), b"")
+            if "/workspace/setup.log" in command:
                 self.assertLessEqual(kwargs["timeout"], 60)
                 status = self.setup_statuses[0]
                 if len(self.setup_statuses) > 1:
                     self.setup_statuses.pop(0)
-                return subprocess.CompletedProcess(argv, 0, status, b"")
+                log = self.directory / "setup.log"
+                log.write_text("setup-done\n" if status == b"done\n" else "setup-done is pending\n")
+                output = self.local_shell(command.replace("/workspace/setup.log", shlex.quote(str(log))))
+                return subprocess.CompletedProcess(argv, 0, output, b"")
             if "sha256sum" in command:
                 self.clock.advance(self.hash_seconds)
                 names = kwargs["input"].split(b"\0")
                 self.assertEqual(names.pop(), b"")
                 self.assertEqual(set(map(os.fsdecode, names)), set(self.files))
-                self.assertIn("xargs -0", command)
-                self.assertIn("sha256sum --zero --", command)
-                records = [hashlib.sha256(self.files[os.fsdecode(name)]).hexdigest().encode() + b"  " + name + b"\0"
-                           for name in names]
+                records = self.ssh_checksums(command, kwargs["input"])
                 if self.hash_mode == "mismatch":
                     records[0] = b"0" * 64 + records[0][64:]
                 elif self.hash_mode == "missing":
@@ -247,12 +284,10 @@ class LaunchTests(unittest.TestCase):
                     if self.jobs_error:
                         raise subprocess.CalledProcessError(255, argv, stderr=b"connection lost")
                     return subprocess.CompletedProcess(argv, 0, json.dumps(self.jobs).encode(), b"")
-                self.assertIn("/proc/1/environ", command)
-                self.assertIn("CONTAINER_API_KEY", command)
-                self.assertEqual(shlex.split(command)[-1], "731")
                 if self.container_error:
                     raise subprocess.CalledProcessError(255, argv, stderr=b"ssh failed")
-                return subprocess.CompletedProcess(argv, 0, b"200\n", b"")
+                output = self.container_response(command)
+                return subprocess.CompletedProcess(argv, 0, output, b"")
             self.fail(f"予期しないSSH: {command}")
         else:
             self.fail(f"予期しない外部コマンド: {argv}")
@@ -382,34 +417,25 @@ class LaunchTests(unittest.TestCase):
         self.api.destroy.assert_not_called()
         self.api.stop.assert_not_called()
 
-    def test_checksum_mismatch_keeps_instance_and_names_file(self):
-        self.hash_mode = "mismatch"
-        self.assertEqual(launch.main(self.args), 1)
-        row = self.row("salvage_failed")
-        self.assertEqual(row["operation"], "sha256")
-        self.assertEqual(row["unreceived_files"], [sorted(self.files)[0]])
-        self.api.destroy.assert_not_called()
-
-    def test_incomplete_checksum_response_keeps_instance(self):
-        self.hash_mode = "missing"
-        self.assertEqual(launch.main(self.args), 1)
-        self.assertEqual(set(self.row("salvage_failed")["unreceived_files"]), set(self.files))
-        self.api.destroy.assert_not_called()
-
-    def test_duplicate_checksum_response_keeps_instance(self):
-        self.hash_mode = "duplicate"
-        self.assertEqual(launch.main(self.args), 1)
-        self.api.destroy.assert_not_called()
-
-    def test_truncated_checksum_response_keeps_instance(self):
-        self.hash_mode = "truncated"
-        self.assertEqual(launch.main(self.args), 1)
-        self.api.destroy.assert_not_called()
-
-    def test_malformed_checksum_response_keeps_instance(self):
-        self.hash_mode = "invalid"
-        self.assertEqual(launch.main(self.args), 1)
-        self.api.destroy.assert_not_called()
+    def test_checksum_failure_keeps_instance_and_names_unreceived_files(self):
+        for index, (mode, reason) in enumerate((
+            ("mismatch", "SHA-256が一致しません"),
+            ("missing", "ファイル名が要求と一致しません"),
+            ("duplicate", "出力が不正です"),
+            ("truncated", "出力が途中で終わっています"),
+            ("invalid", "出力が不正です"),
+        )):
+            with self.subTest(mode=mode):
+                if index:
+                    self.reset_case()
+                self.hash_mode = mode
+                self.assertEqual(launch.main(self.args), 1)
+                row = self.row("salvage_failed")
+                self.assertEqual(row["operation"], "sha256")
+                self.assertIn(reason, row["error"])
+                files = sorted(self.files)
+                self.assertEqual(row["unreceived_files"], files[:1] if mode == "mismatch" else files)
+                self.api.destroy.assert_not_called()
 
     def test_salvage_connection_loss_without_live_jobs_keeps_instance(self):
         """指示書5: 接続断だけを理由に成果物を破棄しない。"""
@@ -595,19 +621,20 @@ class LaunchTests(unittest.TestCase):
         command = self.popen.call_args.args[0]
         self.assertEqual(datetime.fromisoformat(command[command.index("--deadline") + 1]).timestamp(), 1_800_001_234)
 
-    def test_missing_rental_end_is_setup_failure(self):
-        del self.running["end_date"]
-        self.assertEqual(launch.main(self.args), 1)
-        self.assertEqual(self.events(), ["created", "running", "setup_failed", "destroyed"])
-        self.popen.assert_not_called()
-        self.api.run_timed.assert_not_called()
-        self.api.destroy.assert_called_once_with(731)
-
-    def test_invalid_rental_end_is_setup_failure(self):
-        self.running["end_date"] = 0
-        self.assertEqual(launch.main(self.args), 1)
-        self.popen.assert_not_called()
-        self.api.destroy.assert_called_once_with(731)
+    def test_missing_or_invalid_rental_end_is_setup_failure(self):
+        for missing in (True, False):
+            with self.subTest(missing=missing):
+                if missing:
+                    del self.running["end_date"]
+                else:
+                    self.reset_case()
+                    self.running["end_date"] = 0
+                self.assertEqual(launch.main(self.args), 1)
+                self.assertEqual(self.events(), ["created", "running", "setup_failed", "destroyed"])
+                self.assertIn("end_date", self.row("setup_failed")["error"])
+                self.popen.assert_not_called()
+                self.api.run_timed.assert_not_called()
+                self.api.destroy.assert_called_once_with(731)
 
     def test_snapshot_failure_does_not_prevent_deletion_after_salvage(self):
         self.instance_errors[2] = VastError("cannot query final usage")
@@ -651,17 +678,15 @@ class LaunchTests(unittest.TestCase):
             self.assertIn("削除に失敗した。`vastai tfa login` で認証し直してから削除すること",
                           self.stderr.getvalue())
 
-    def test_wait_ssh_failure_deletes_instance(self):
-        self.assert_ssh_preparation_failure("wait_ssh", True)
-
-    def test_ssh_address_failure_deletes_instance(self):
-        self.assert_ssh_preparation_failure("ssh_address", True)
-
-    def test_wait_ssh_failure_with_destroy_failure_does_not_use_ssh(self):
-        self.assert_ssh_preparation_failure("wait_ssh", False)
-
-    def test_ssh_address_failure_with_destroy_failure_does_not_use_ssh(self):
-        self.assert_ssh_preparation_failure("ssh_address", False)
+    def test_ssh_preparation_failure_and_deletion_outcomes(self):
+        for index, (operation, destroyed) in enumerate((
+            ("wait_ssh", True), ("ssh_address", True),
+            ("wait_ssh", False), ("ssh_address", False),
+        )):
+            with self.subTest(operation=operation, destroyed=destroyed):
+                if index:
+                    self.reset_case()
+                self.assert_ssh_preparation_failure(operation, destroyed)
 
     def test_existing_archive_is_reused(self):
         archive = self.root / f"src/minase-{self.commit}.tar"

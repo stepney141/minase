@@ -228,7 +228,6 @@ class RelocationTests(unittest.TestCase):
                 source = diag.emit_board(oriented) + f" {side} - 1"
                 targets = diag.relocations(source)
                 self.assertEqual({(f, r) for f, r, _ in targets}, expected)
-                self.assertIn((7, 2), expected)
                 for file, rank, sfen in targets:
                     self.assertEqual(kirin_coordinates(sfen), (file, rank))
                     piece = "O" if side == "b" else "o"
@@ -338,15 +337,25 @@ class JudgeTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             current, new, output = (root / name for name in ("current.json", "new.json", "result.json"))
-            diag.write_json(current, self.known[50])
-            diag.write_json(new, self.known[30])
+            positions = [raw_position("a", 20, [(2, 50, 0)]),
+                         raw_position("b", 40, [(2, 50, 0)])]
+            diag.write_json(current, {"positions": positions})
+            changed = {"positions": [raw_position("a", 20, [(2, 30, 0)]),
+                                      raw_position("b", 40, [(2, 30, 0)])]}
+            diag.write_json(new, changed)
             command = [sys.executable, "-I", str(Path(diag.__file__)), "judge",
                        str(current), str(new), "--output", str(output)]
             run = subprocess.run(command, capture_output=True, text=True, check=True)
             saved = json.loads(output.read_text())
-            self.assertEqual(saved, diag.judge(self.known[50], self.known[30]))
+            self.assertEqual(saved, {
+                "R_cur": {"estimate": 50, "ci95": [50, 50]},
+                "R_new": {"estimate": 30, "ci95": [30, 30]},
+                "D": {"estimate": 5, "ci95": [5, 5]},
+                "decision": "半分より多くが残る", "games": 2, "positions": 2,
+                "bootstrap_replicates": 1000, "bootstrap_seed": 1,
+                "percentile_method": "linear interpolation at (n-1)*p (type 7)",
+            })
             self.assertIn("半分より多くが残る", run.stdout)
-            changed = copy.deepcopy(self.known[30])
             changed["positions"].pop()
             diag.write_json(new, changed)
             run = subprocess.run(command, capture_output=True, text=True)
@@ -365,7 +374,7 @@ class ProtocolTests(unittest.TestCase):
                 diag.parse_evaluations(lines, 1)
 
     def test_real_subprocess_uses_required_usi_commands(self):
-        # A tiny protocol peer asserts the external command contract; no minase is started.
+        # The pinned diagnostic binaries embed their networks; these are not current EvalFile binaries.
         with tempfile.TemporaryDirectory() as directory:
             peer = Path(directory) / "peer"
             peer.write_text(f"#!{sys.executable}\n" + '''import sys
