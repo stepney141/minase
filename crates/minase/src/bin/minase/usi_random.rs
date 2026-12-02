@@ -185,6 +185,13 @@ mod tests {
     use std::io::Cursor;
 
     use super::*;
+    use minase_core::{Game, Rules, rules::RuleSetParseError};
+
+    fn assert_legal_bestmove(game: &Game, line: &str) {
+        let text = line.strip_prefix("bestmove ").unwrap();
+        let selected = usi::parse(game.position(), text).unwrap();
+        assert!(game.legal_moves().contains(&selected), "{line}");
+    }
 
     fn run(input: &str) -> String {
         let mut engine = RandomUsi::new();
@@ -252,13 +259,27 @@ mod tests {
         assert!(lines.iter().any(|line| line.starts_with("id name ")));
         assert!(lines.iter().any(|line| line.starts_with("id author ")));
         assert!(lines.contains(&"option name RuleSet type string default <empty>"));
-        assert!(
-            lines
-                .iter()
-                .any(|line| line.starts_with("option name Seed type string default "))
+        let mut seeds = lines
+            .iter()
+            .filter_map(|line| line.strip_prefix("option name Seed type string default "));
+        let seed = seeds.next().unwrap().parse::<NonZeroU64>().unwrap();
+        assert!(seeds.next().is_none());
+        let usiok = lines.iter().position(|line| *line == "usiok").unwrap();
+        let readyok = lines.iter().position(|line| *line == "readyok").unwrap();
+        assert!(usiok < readyok);
+        let request = "position startpos\ngo\nposition startpos moves 6i6h\ngo\nquit\n";
+        let omitted = run(request);
+        assert_eq!(
+            omitted,
+            run(&format!("setoption name Seed value {seed}\n{request}"))
         );
-        assert!(lines.contains(&"usiok"));
-        assert!(lines.contains(&"readyok"));
+        assert_eq!(
+            omitted
+                .lines()
+                .filter(|line| line.starts_with("bestmove "))
+                .count(),
+            2
+        );
     }
 
     #[test]
@@ -288,6 +309,16 @@ mod tests {
             .filter(|line| line.starts_with("bestmove "))
             .collect();
         assert_ne!(moves, other_moves, "Seed must affect the response sequence");
+        assert_eq!(other_moves.len(), 2);
+        let mut game = Game::new(Rules::JCSA);
+        for (ply, (&actual, &other)) in moves.iter().zip(&other_moves).enumerate() {
+            if ply == 1 {
+                let opening = usi::parse(game.position(), "6i6h").unwrap();
+                game.play(opening).unwrap();
+            }
+            assert_legal_bestmove(&game, actual);
+            assert_legal_bestmove(&game, other);
+        }
     }
 
     #[test]
@@ -348,8 +379,8 @@ mod tests {
         let lines: Vec<_> = output.lines().collect();
 
         assert_eq!(lines.len(), 2);
-        assert!(lines[0].starts_with("info string error: "));
-        assert!(lines[0].contains("lishogi"));
-        assert!(lines[1].starts_with("bestmove "));
+        let expected = RuleSetParseError::PresetMustBeAlone { preset: "lishogi" };
+        assert_eq!(lines[0], format!("info string error: {expected}"));
+        assert_legal_bestmove(&Game::new(Rules::LISHOGI), lines[1]);
     }
 }

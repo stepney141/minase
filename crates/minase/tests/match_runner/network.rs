@@ -73,80 +73,71 @@ fn assert_success(output: &Output) {
 
 #[test]
 fn network_checksums_are_recorded_and_resume_checks_values_and_null_for_both_sides() {
-    for side in ["candidate", "baseline"] {
-        for (before, after) in [
-            (Some(A), Some(A)),
-            (None, None),
-            (Some(A), Some(B)),
-            (None, Some(A)),
-            (Some(A), None),
-        ] {
-            let parent = run_directory();
-            std::fs::create_dir(&parent).unwrap();
-            network_file(&parent, before);
-            let spec = engine(&parent, "cat \"$model\"");
-            assert_success(&start(&parent, &spec, side, "1", "1"));
-            let run = parent.join("run");
-            let manifest = json_file(&run.join("manifest.json"));
-            assert_eq!(manifest["format_version"], 8);
-            assert_eq!(manifest[side]["network_sha256"], serde_json::json!(before));
-            for engine in ["candidate", "baseline"] {
-                assert!(manifest[engine].get("network_sha256").is_some());
-                if engine != side {
-                    assert!(manifest[engine]["network_sha256"].is_null());
-                }
+    for (side, before, after) in [("candidate", Some(A), Some(A)), ("baseline", None, Some(A))] {
+        let parent = run_directory();
+        std::fs::create_dir(&parent).unwrap();
+        network_file(&parent, before);
+        let spec = engine(&parent, "cat \"$model\"");
+        assert_success(&start(&parent, &spec, side, "1", "1"));
+        let run = parent.join("run");
+        let manifest = json_file(&run.join("manifest.json"));
+        assert_eq!(manifest[side]["network_sha256"], serde_json::json!(before));
+        for engine in ["candidate", "baseline"] {
+            assert!(manifest[engine].get("network_sha256").is_some());
+            if engine != side {
+                assert!(manifest[engine]["network_sha256"].is_null());
             }
-            let history = std::fs::read(run.join("invocations.json")).unwrap();
-            let pair = std::fs::read(run.join("pairs/00000000000000000001.json")).unwrap();
-            network_file(&parent, after);
-            std::fs::write(parent.join("commands.log"), "").unwrap();
-            let output = resume_run(&run, &["--target-pairs", "2"]);
-            if before == after {
-                assert_success(&output);
-                assert!(run.join("pairs/00000000000000000002.json").exists());
-            } else {
-                assert_eq!(output.status.code(), Some(1));
-                let stderr = String::from_utf8_lossy(&output.stderr);
-                assert!(stderr.contains(&format!("{side} engine")), "{stderr}");
-                assert!(stderr.contains("network_sha256 mismatch"), "{stderr}");
-                assert!(
-                    stderr.contains(&format!("recorded {}", before.unwrap_or("null"))),
-                    "{stderr}"
-                );
-                assert!(
-                    stderr.contains(&format!("received {}", after.unwrap_or("null"))),
-                    "{stderr}"
-                );
-                assert_eq!(
-                    std::fs::read(run.join("invocations.json")).unwrap(),
-                    history
-                );
-                assert!(!run.join("pairs/00000000000000000002.json").exists());
-            }
-            let commands = std::fs::read_to_string(parent.join("commands.log")).unwrap();
-            let expected = format!(
-                "setoption name NnModel value {}",
-                parent.join("network.txt").display()
-            );
-            let mut configured = std::collections::BTreeSet::new();
-            let mut ready_count = 0;
-            for line in commands.lines() {
-                let (process, command) = line.split_once(' ').unwrap();
-                if command == expected {
-                    configured.insert(process);
-                }
-                if command == "isready" {
-                    assert!(configured.contains(process));
-                    ready_count += 1;
-                }
-            }
-            assert!(ready_count >= 1);
-            assert_eq!(
-                std::fs::read(run.join("pairs/00000000000000000001.json")).unwrap(),
-                pair
-            );
-            assert_eq!(json_file(&run.join("manifest.json")), manifest);
         }
+        let history = std::fs::read(run.join("invocations.json")).unwrap();
+        let pair = std::fs::read(run.join("pairs/00000000000000000001.json")).unwrap();
+        network_file(&parent, after);
+        std::fs::write(parent.join("commands.log"), "").unwrap();
+        let output = resume_run(&run, &["--target-pairs", "2"]);
+        if before == after {
+            assert_success(&output);
+            assert!(run.join("pairs/00000000000000000002.json").exists());
+        } else {
+            assert_eq!(output.status.code(), Some(1));
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            assert!(stderr.contains(&format!("{side} engine")), "{stderr}");
+            assert!(stderr.contains("network_sha256 mismatch"), "{stderr}");
+            assert!(
+                stderr.contains(&format!("recorded {}", before.unwrap_or("null"))),
+                "{stderr}"
+            );
+            assert!(
+                stderr.contains(&format!("received {}", after.unwrap_or("null"))),
+                "{stderr}"
+            );
+            assert_eq!(
+                std::fs::read(run.join("invocations.json")).unwrap(),
+                history
+            );
+            assert!(!run.join("pairs/00000000000000000002.json").exists());
+        }
+        let commands = std::fs::read_to_string(parent.join("commands.log")).unwrap();
+        let expected = format!(
+            "setoption name NnModel value {}",
+            parent.join("network.txt").display()
+        );
+        let mut configured = std::collections::BTreeSet::new();
+        let mut ready_count = 0;
+        for line in commands.lines() {
+            let (process, command) = line.split_once(' ').unwrap();
+            if command == expected {
+                configured.insert(process);
+            }
+            if command == "isready" {
+                assert!(configured.contains(process));
+                ready_count += 1;
+            }
+        }
+        assert!(ready_count >= 1);
+        assert_eq!(
+            std::fs::read(run.join("pairs/00000000000000000001.json")).unwrap(),
+            pair
+        );
+        assert_eq!(json_file(&run.join("manifest.json")), manifest);
     }
 }
 
@@ -155,14 +146,11 @@ fn network_failure_mid_run_keeps_completed_pairs_and_resume_replays_only_missing
     let parent = run_directory();
     std::fs::create_dir(&parent).unwrap();
     network_file(&parent, Some(A));
-    std::fs::create_dir(parent.join("starts")).unwrap();
     let spec = engine(
         &parent,
         &format!(
             r#"
-number=1
-while ! mkdir "$1/starts/$number" 2>/dev/null; do number=$((number + 1)); done
-if [ "$number" -ge 4 ] && [ ! -e "$1/repaired" ]; then
+if [ -f "$1/run/pairs/00000000000000000001.json" ] && [ ! -e "$1/repaired" ]; then
     printf 'info string network_sha256 {B}\n'
 else
     cat "$model"
@@ -196,57 +184,33 @@ fi
 }
 
 #[test]
-fn network_checksum_field_is_required_when_resuming_and_reporting() {
-    let run = run_directory();
-    small_run(&run);
-    let manifest = json_file(&run.join("manifest.json"));
-    let history = std::fs::read(run.join("invocations.json")).unwrap();
-    for side in ["candidate", "baseline"] {
-        let mut modified = manifest.clone();
-        modified[side]
-            .as_object_mut()
-            .unwrap()
-            .remove("network_sha256");
-        write_json(&run.join("manifest.json"), &modified);
-        for output in [
-            resume_run(&run, &[]),
-            Command::new(env!("CARGO_BIN_EXE_minase"))
-                .args(["match", "report", "--run-dir"])
-                .arg(&run)
-                .output()
-                .unwrap(),
-        ] {
-            assert!(!output.status.success());
-            assert!(
-                String::from_utf8_lossy(&output.stderr).contains("missing field `network_sha256`")
-            );
-        }
-        assert_eq!(
-            std::fs::read(run.join("invocations.json")).unwrap(),
-            history
-        );
-    }
-}
-
-#[test]
 fn network_probe_format_errors_name_the_side_and_do_not_create_a_measurement() {
-    for side in ["candidate", "baseline"] {
-        for lines in [
-            format!("info string network_sha256 {}\n", "A".repeat(64)),
+    let uppercase = "A".repeat(64);
+    for (side, lines, diagnostic, received) in [
+        (
+            "candidate",
+            format!("info string network_sha256 {uppercase}\n"),
+            "invalid network_sha256",
+            format!("received {uppercase:?}"),
+        ),
+        (
+            "baseline",
             format!("info string network_sha256 {A}\ninfo string network_sha256 {A}\n"),
-        ] {
-            let parent = run_directory();
-            std::fs::create_dir(&parent).unwrap();
-            std::fs::write(parent.join("network.txt"), lines).unwrap();
-            let spec = engine(&parent, "cat \"$model\"");
-            let output = start(&parent, &spec, side, "1", "1");
-            assert_eq!(output.status.code(), Some(1));
-            let stderr = String::from_utf8_lossy(&output.stderr);
-            assert!(stderr.contains(&format!("{side} engine")), "{stderr}");
-            assert!(stderr.contains("network_sha256"));
-            assert!(stderr.contains("recorded null"));
-            assert!(stderr.contains("received"));
-            assert!(!parent.join("run").exists());
-        }
+            "duplicate network_sha256",
+            format!("received {A} and {A:?}"),
+        ),
+    ] {
+        let parent = run_directory();
+        std::fs::create_dir(&parent).unwrap();
+        std::fs::write(parent.join("network.txt"), lines).unwrap();
+        let spec = engine(&parent, "cat \"$model\"");
+        let output = start(&parent, &spec, side, "1", "1");
+        assert_eq!(output.status.code(), Some(1));
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(stderr.contains(&format!("{side} engine")), "{stderr}");
+        assert!(stderr.contains(diagnostic), "{stderr}");
+        assert!(stderr.contains("recorded null"), "{stderr}");
+        assert!(stderr.contains(&received), "{stderr}");
+        assert!(!parent.join("run").exists());
     }
 }

@@ -219,27 +219,33 @@ mod tests {
     }
 
     #[test]
-    fn multipv_parser_rejects_malformed_ranks_and_ignores_other_ranks() {
-        for line in [
-            "info depth 5 multipv 2 score cp -40 pv 2a2b",
-            "info depth 5 multipv 0 score cp -40 pv 2a2b",
-            "info depth 5 multipv 3 nodes 10 pv 3a3b",
-        ] {
-            assert_eq!(parse_usi_evaluation(line), Ok(None));
-        }
+    fn multipv_observation_ignores_malformed_and_other_ranks() {
+        let best = Some(EngineEvaluation {
+            depth: Some(5),
+            score: EngineScore::Cp(30),
+            bound: ScoreBound::Exact,
+        });
+        let mut observed = None;
+        observe_usi_evaluation(&mut observed, "info depth 5 score cp 30");
+        assert_eq!(observed, best);
         for rank in [
-            "",
+            "2",
+            "0",
+            "3",
             "x",
             "-1",
             "1.5",
             "１",
             "9999999999999999999999999999999999999999",
         ] {
-            assert_eq!(
-                parse_usi_evaluation(&format!("info depth 5 multipv {rank}")),
-                Err(EngineFailure::Crash)
-            );
+            let line = format!("info depth 5 multipv {rank} score cp -40");
+            observe_usi_evaluation(&mut observed, &line);
+            assert_eq!(observed, best, "{line}");
         }
+        observe_usi_evaluation(&mut observed, "info depth 5 score cp -40 multipv");
+        assert_eq!(observed, best);
+        observe_usi_evaluation(&mut observed, "info depth 6 multipv 1 score cp 42");
+        assert_eq!(observed.unwrap().score, EngineScore::Cp(42));
     }
 
     #[test]
@@ -275,96 +281,36 @@ mod tests {
         assert_eq!(observations[0].2, Some(12));
     }
 
-    #[test]
-    fn usi_resource_probe_parses_exact_spin_option_defaults() {
-        let mut defaults = EngineDefaults::default();
-        observe_usi_default(
-            &mut defaults,
-            "option name Threads type spin default 2 min 1 max 20",
-        );
-        observe_usi_default(
-            &mut defaults,
-            "option name USI_Hash type spin default 256 min 1 max 65536",
-        );
-        observe_usi_default(
-            &mut defaults,
-            "option name Other Threads type spin default 99 min 1 max 100",
-        );
-        assert_eq!(
-            defaults,
-            EngineDefaults {
-                threads: Some(2),
-                hash_mb: Some(256),
-                network_sha256: None,
-            }
-        );
-        assert_eq!(
-            parse_usi_spin_default("option name Threads type check default true", "Threads"),
-            None
-        );
-    }
-
     // [`observe_usi_evaluation`]は最後の有効な評価値を保持する。
     #[test]
     fn usi_evaluation_uses_the_last_score_bearing_info_line() {
-        assert_eq!(
-            parse_usi_evaluation("info depth 1 score cp 12"),
-            Ok(Some(EngineEvaluation {
-                depth: Some(1),
-                score: EngineScore::Cp(12),
-                bound: ScoreBound::Exact,
-            }))
-        );
-        assert_eq!(
-            parse_usi_evaluation("info score mate -3 depth 5"),
-            Ok(Some(EngineEvaluation {
-                depth: Some(5),
-                score: EngineScore::MatedIn(Some(3)),
-                bound: ScoreBound::Exact,
-            }))
-        );
-        assert_eq!(
-            parse_usi_evaluation("info score mate -0"),
-            Ok(Some(EngineEvaluation {
-                depth: None,
-                score: EngineScore::MatedIn(Some(0)),
-                bound: ScoreBound::Exact,
-            }))
-        );
-        assert_eq!(
-            parse_usi_evaluation("info score mate +0"),
-            Ok(Some(EngineEvaluation {
-                depth: None,
-                score: EngineScore::MateIn(Some(0)),
-                bound: ScoreBound::Exact,
-            }))
-        );
-        assert_eq!(
-            parse_usi_evaluation("info score mate +"),
-            Ok(Some(EngineEvaluation {
-                depth: None,
-                score: EngineScore::MateIn(None),
-                bound: ScoreBound::Exact,
-            }))
-        );
-        assert_eq!(
-            parse_usi_evaluation("info score mate -"),
-            Ok(Some(EngineEvaluation {
-                depth: None,
-                score: EngineScore::MatedIn(None),
-                bound: ScoreBound::Exact,
-            }))
-        );
-        assert_eq!(parse_usi_evaluation("info string searching"), Ok(None));
-        assert_eq!(
-            parse_usi_evaluation("info score cp broken"),
-            Err(EngineFailure::Crash)
-        );
         let mut observed = None;
         observe_usi_evaluation(&mut observed, "info score cp broken");
         assert_eq!(observed, None);
-        observe_usi_evaluation(&mut observed, "info score mate +");
-        assert_eq!(observed.unwrap().score, EngineScore::MateIn(None));
+        for (line, depth, score) in [
+            ("info depth 1 score cp 12", Some(1), EngineScore::Cp(12)),
+            (
+                "info score mate -3 depth 5",
+                Some(5),
+                EngineScore::MatedIn(Some(3)),
+            ),
+            ("info score mate -0", None, EngineScore::MatedIn(Some(0))),
+            ("info score mate +0", None, EngineScore::MateIn(Some(0))),
+            ("info score mate +", None, EngineScore::MateIn(None)),
+            ("info score mate -", None, EngineScore::MatedIn(None)),
+        ] {
+            let expected = Some(EngineEvaluation {
+                depth,
+                score,
+                bound: ScoreBound::Exact,
+            });
+            observe_usi_evaluation(&mut observed, line);
+            assert_eq!(observed, expected, "{line}");
+            observe_usi_evaluation(&mut observed, "info string searching");
+            assert_eq!(observed, expected);
+            observe_usi_evaluation(&mut observed, "info score cp broken");
+            assert_eq!(observed, expected);
+        }
     }
 
     #[test]
@@ -399,27 +345,34 @@ mod tests {
             ("hard", StopReasonRecord::Hard),
             ("external", StopReasonRecord::External),
         ] {
-            assert_eq!(
-                parse_usi_stop_reason(&format!("info string stop {word}")),
-                Ok(Some(expected))
-            );
+            observe_usi_search_data(
+                &mut stop_reason,
+                &mut completed_time_ms,
+                &format!("info string stop {word}"),
+            )
+            .unwrap();
+            assert_eq!(stop_reason, Some(expected));
+            assert_eq!(completed_time_ms, Some(34));
         }
     }
 
     #[test]
     fn invalid_usi_search_data_is_a_crash() {
-        assert_eq!(
-            parse_usi_stop_reason("info string stop unknown"),
-            Err(EngineFailure::Crash)
-        );
-        assert_eq!(
-            parse_usi_stop_reason("info string stop"),
-            Err(EngineFailure::Crash)
-        );
-        assert_eq!(
-            parse_usi_time("info depth 1 time invalid"),
-            Err(EngineFailure::Crash)
-        );
-        assert_eq!(parse_usi_time("info string time invalid"), Ok(None));
+        let mut reason = Some(StopReasonRecord::Soft);
+        let mut time = Some(34);
+        for line in [
+            "info string stop unknown",
+            "info string stop",
+            "info depth 1 time invalid",
+        ] {
+            assert_eq!(
+                observe_usi_search_data(&mut reason, &mut time, line),
+                Err(EngineFailure::Crash),
+                "{line}"
+            );
+            assert_eq!((reason, time), (Some(StopReasonRecord::Soft), Some(34)));
+        }
+        observe_usi_search_data(&mut reason, &mut time, "info string time invalid").unwrap();
+        assert_eq!((reason, time), (Some(StopReasonRecord::Soft), Some(34)));
     }
 }

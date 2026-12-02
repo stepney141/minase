@@ -347,6 +347,7 @@ mod tests {
             ("time=0+0,byoyomi=2000", true),
             ("nodes=1", false),
             ("depth=1,nodes=1", false),
+            ("movetime=300,timemargin=100", false),
             ("time=1000+0,byoyomi=1000", false),
             ("time=0+1000,byoyomi=1000", false),
             ("time=0+0,byoyomi=1500", false),

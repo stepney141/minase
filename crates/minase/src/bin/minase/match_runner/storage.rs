@@ -282,7 +282,7 @@ impl RunStore {
         })
     }
 
-    /// 版7の実行ディレクトリを検証し、保存済みペアを読み込む。
+    /// [`FORMAT_VERSION`]の実行ディレクトリを検証し、保存済みペアを読み込む。
     ///
     /// `requested_target`を指定する場合は直前の起動の目標より大きい値を要求し、
     /// 省略時は直前の目標を使う。条件は保存済みの`manifest.json`から読む。
@@ -791,7 +791,6 @@ mod tests {
             *recorded = args.clone();
             drop(RunStore::create(&path, expected.clone(), 1).unwrap());
             let json: serde_json::Value = read_json(&path.join(MANIFEST_FILE)).unwrap();
-            assert_eq!(json["format_version"], 8);
             assert_eq!(
                 json["candidate"]["identity"]["working_directory"],
                 serde_json::json!(std::env::current_dir().unwrap())
@@ -966,7 +965,7 @@ mod tests {
     // [`FORMAT_VERSION`]に従い、新しい欄の有無を調べる前に旧版を拒否する。
     #[test]
     fn resume_rejects_old_versions_before_decoding_new_fields_without_writes() {
-        for version in [3, 4, 5, 6, 7] {
+        for version in [4, 7, FORMAT_VERSION + 1] {
             let path = temporary_directory("old-version");
             drop(RunStore::create(&path, manifest(), 1).unwrap());
             fs::write(
@@ -997,7 +996,6 @@ mod tests {
                     "version {version}: {name}"
                 );
             }
-            fs::remove_dir_all(path).unwrap();
         }
     }
 }

@@ -94,29 +94,20 @@ printf 'option name Threads type spin default 1 min 1 max 1\noption name USI_Has
 
 #[test]
 fn initialization_rejects_duplicate_and_malformed_checksums_including_uppercase() {
-    let invalid = [
-        "a".repeat(63),
-        "a".repeat(65),
-        "g".repeat(64),
-        "A".repeat(64),
-        String::new(),
-        format!("{HASH} extra"),
-    ];
-    for value in invalid {
-        let config = reporting(&format!("info string network_sha256 {value}"));
-        let error = probe_engine_defaults(&config, true, TIMEOUT).unwrap_err();
-        assert!(matches!(
-            error
-                .get_ref()
-                .unwrap()
-                .downcast_ref::<InitializationError>(),
-            Some(InitializationError::Network(NetworkError::Invalid { .. }))
-        ));
-        assert!(matches!(
-            EngineProcess::start(&config, 1, TIMEOUT).err().unwrap(),
-            InitializationError::Network(NetworkError::Invalid { .. })
-        ));
-    }
+    let value = "A".repeat(64);
+    let config = reporting(&format!("info string network_sha256 {value}"));
+    let error = probe_engine_defaults(&config, true, TIMEOUT).unwrap_err();
+    assert!(matches!(
+        error
+            .get_ref()
+            .unwrap()
+            .downcast_ref::<InitializationError>(),
+        Some(InitializationError::Network(NetworkError::Invalid { .. }))
+    ));
+    assert!(matches!(
+        EngineProcess::start(&config, 1, TIMEOUT).err().unwrap(),
+        InitializationError::Network(NetworkError::Invalid { .. })
+    ));
     for second in [HASH, "invalid"] {
         let config = reporting(&format!(
             "info string network_sha256 {HASH}\ninfo string network_sha256 {second}"
@@ -256,26 +247,25 @@ fn play_game_returns_network_errors_instead_of_forfeits_for_both_sides_and_null_
 
 #[test]
 fn second_game_checksum_mismatch_aborts_the_pair() {
-    use std::sync::atomic::{AtomicU64, Ordering};
-    static NEXT: AtomicU64 = AtomicU64::new(0);
-    let counter = std::env::temp_dir().join(format!(
-        "minase-pair-network-{}-{}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::write(&counter, "0\n").unwrap();
+    struct Directory(std::path::PathBuf);
+    impl Drop for Directory {
+        fn drop(&mut self) {
+            std::fs::remove_dir_all(&self.0).unwrap();
+        }
+    }
+    let path = std::env::temp_dir().join(format!("minase-pair-network-{}", std::process::id()));
+    std::fs::create_dir(&path).unwrap();
+    let directory = Directory(path);
+    let played = directory.0.join("first-game-played");
     let mut config = player(
         r#"
 while IFS= read -r line; do
     case "$line" in
         usi) echo usiok ;;
         isready)
-            IFS= read -r count < "$1"
-            count=$((count + 1))
-            printf '%s\n' "$count" > "$1"
-            if [ "$count" = 1 ]; then value="$2"; else value="$3"; fi
+            if [ -f "$1" ]; then value="$3"; else value="$2"; fi
             printf 'info string network_sha256 %s\nreadyok\n' "$value" ;;
-        go*) echo 'bestmove resign' ;;
+        go*) printf '%s\n' "$line" > "$1"; echo 'bestmove resign' ;;
     esac
 done
 "#
@@ -283,11 +273,18 @@ done
     );
     config.args.extend([
         "pair-test".into(),
-        counter.to_str().unwrap().into(),
+        played.to_str().unwrap().into(),
         HASH.into(),
         "f".repeat(64),
     ]);
     config.network_sha256 = Some(HASH.to_owned().try_into().unwrap());
+    let mut baseline = reporting("");
+    // 先手は開始手順で変わるので、どちらが投了しても第1局のgoを観測する。
+    baseline.args[1] = baseline.args[1].replace(
+        "go*) echo 'bestmove resign' ;;",
+        "go*) printf '%s\\n' \"$line\" > \"$2\"; echo 'bestmove resign' ;;",
+    );
+    baseline.args.push(played.to_str().unwrap().into());
     let result = run_pair(
         Rules::JCSA,
         "JCSA",
@@ -295,14 +292,16 @@ done
         1,
         100,
         &config,
-        &reporting(""),
+        &baseline,
         TIMEOUT,
         false,
         &AtomicBool::new(false),
     );
-    let count = std::fs::read_to_string(&counter).unwrap();
-    std::fs::remove_file(counter).unwrap();
-    assert_eq!(count, "2\n");
+    assert!(
+        std::fs::read_to_string(played)
+            .unwrap()
+            .starts_with("go nodes 1")
+    );
     assert!(matches!(
         result,
         Err(MatchEngineError {

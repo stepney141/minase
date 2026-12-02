@@ -149,17 +149,41 @@ mod tests {
     // docs/plans/archived/movetime-deadline.md: 固定時間は版を変えずに専用のkindと2値で保存する。
     #[test]
     fn movetime_manifest_serializes_explicit_duration_and_margin() {
-        let limit = parse_search_limit("movetime=300,timemargin=100").unwrap();
-        let stored = stored_search_limit(limit);
-        let json = serde_json::to_value(&stored).unwrap();
+        let random = |text| {
+            resolve_player(
+                parse_player_spec("random").unwrap(),
+                parse_search_limit(text).unwrap(),
+                None,
+                "JCSA",
+                Vec::new(),
+                None,
+            )
+            .unwrap()
+        };
+        let manifest = run_manifest(
+            &random("movetime=300,timemargin=100"),
+            &random("movetime=1,timemargin=0"),
+            &parse_rule_set_argument("JCSA").unwrap(),
+            ManifestMode::Elo,
+            1,
+            16,
+            5,
+            Some(1),
+            false,
+        )
+        .unwrap();
+        let json = serde_json::to_value(&manifest).unwrap();
         assert_eq!(
-            json,
+            json["candidate"]["limit"],
             serde_json::json!({"kind": "movetime", "movetime_ms": 300, "timemargin_ms": 100})
         );
         assert_eq!(
-            serde_json::from_value::<StoredSearchLimit>(json).unwrap(),
-            stored
+            json["baseline"]["limit"],
+            serde_json::json!({"kind": "movetime", "movetime_ms": 1, "timemargin_ms": 0})
         );
+        let restored: RunManifest = serde_json::from_value(json).unwrap();
+        assert_eq!(restored.candidate.limit, manifest.candidate.limit);
+        assert_eq!(restored.baseline.limit, manifest.baseline.limit);
     }
 
     // default_concurrencyのdocコメントと物理コア数からの既定値に関するADRに従う。

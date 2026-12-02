@@ -192,73 +192,133 @@ mod tests {
     use super::*;
 
     #[test]
-    fn resume_identity_includes_commit_working_directory() {
-        for args in [Vec::new(), vec!["--search".to_owned(), "mcts".to_owned()]] {
-            let recorded = EngineIdentity::Commit {
-                hash: "a".repeat(40),
-                sha256: "b".repeat(64),
-                args,
-                working_directory: std::env::current_dir().unwrap(),
-            };
-            assert_eq!(verify_identity(&recorded, &recorded), Ok(()));
-            let mut resolved = recorded.clone();
-            let EngineIdentity::Commit {
-                working_directory, ..
-            } = &mut resolved
-            else {
-                unreachable!();
-            };
-            *working_directory = working_directory.join("different-directory");
-            assert_eq!(
-                verify_identity(&recorded, &resolved),
+    fn resume_identity_compares_commit_directory_arguments_and_digest() {
+        let commit = |directory: &str, args: &[&str], sha: &str| EngineIdentity::Commit {
+            hash: "a".repeat(40),
+            sha256: sha.repeat(64),
+            args: args.iter().map(|arg| (*arg).to_owned()).collect(),
+            working_directory: directory.into(),
+        };
+        let recorded = commit("engine-root", &["--search", "mcts"], "b");
+        for (directory, args, sha, matches) in [
+            ("engine-root", &["--search", "mcts"][..], "b", true),
+            ("different-root", &["--search", "mcts"][..], "b", false),
+            ("engine-root", &[][..], "b", false),
+            ("engine-root", &["--search", "alphabeta"][..], "b", false),
+            ("engine-root", &["--search", "mcts"][..], "c", false),
+        ] {
+            let expected = if matches {
+                Ok(())
+            } else {
                 Err(ResumeError::EngineIdentityMismatch)
+            };
+            assert_eq!(
+                verify_identity(&recorded, &commit(directory, args, sha)),
+                expected
             );
         }
     }
 
+    fn random_manifest() -> RunManifest {
+        serde_json::from_value(serde_json::json!({
+            "format_version": 8, "ponder": false,
+            "candidate": {
+                "identity": {"kind": "random"},
+                "limit": {"kind": "movetime", "movetime_ms": 300, "timemargin_ms": 100},
+                "options": [], "network_sha256": null
+            },
+            "baseline": {
+                "identity": {"kind": "random"},
+                "limit": {"kind": "movetime", "movetime_ms": 1, "timemargin_ms": 0},
+                "options": [], "network_sha256": null
+            },
+            "rules_source": "JCSA", "canonical_rules": ["L0", "P0", "R1", "E0"],
+            "mode": {"kind": "elo"},
+            "seed": 1, "max_ply": 16, "response_timeout_secs": 5, "concurrency": 1,
+            "engine_threads": {"candidate": 1, "baseline": 1},
+            "hash_mb": {"candidate": null, "baseline": null}
+        }))
+        .unwrap()
+    }
+
+    #[cfg(unix)]
     #[test]
-    fn resume_identity_includes_commit_startup_arguments() {
-        let recorded = EngineIdentity::Commit {
-            hash: "a".repeat(40),
-            sha256: "b".repeat(64),
-            args: vec!["--search".to_owned(), "mcts".to_owned()],
-            working_directory: std::env::current_dir().unwrap(),
-        };
-        assert_eq!(verify_identity(&recorded, &recorded), Ok(()));
-        for args in [
-            Vec::new(),
-            vec!["--search".to_owned(), "alphabeta".to_owned()],
-        ] {
-            let resolved = EngineIdentity::Commit {
-                hash: "a".repeat(40),
-                sha256: "b".repeat(64),
-                args,
-                working_directory: std::env::current_dir().unwrap(),
-            };
-            assert_eq!(
-                verify_identity(&recorded, &resolved),
-                Err(ResumeError::EngineIdentityMismatch)
-            );
+    fn restore_requires_each_network_checksum_to_match_its_saved_value() {
+        const A: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+        const B: &str = "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff";
+        let digest = |value: &str| NetworkSha256::try_from(value.to_owned()).unwrap();
+        for side in [EngineSide::Candidate, EngineSide::Baseline] {
+            for (recorded, received) in [
+                (Some(A), Some(A)),
+                (None, None),
+                (Some(A), Some(B)),
+                (None, Some(A)),
+                (Some(A), None),
+            ] {
+                let mut manifest = random_manifest();
+                let record = match side {
+                    EngineSide::Candidate => &mut manifest.candidate,
+                    EngineSide::Baseline => &mut manifest.baseline,
+                };
+                record.identity = EngineIdentity::Command {
+                    program: "/bin/sh".into(),
+                    args: vec![
+                        "-c".into(),
+                        r#"
+while IFS= read -r line; do
+    case "$line" in
+        usi) printf 'option name Threads type spin default 1 min 1 max 1\nusiok\n' ;;
+        isready)
+            if [ -n "$1" ]; then printf 'info string network_sha256 %s\n' "$1"; fi
+            echo readyok ;;
+    esac
+done
+"#
+                        .into(),
+                        "network-checksum-test".into(),
+                        received.unwrap_or("").into(),
+                    ],
+                    protocol: StoredProtocol::Usi,
+                    working_directory: std::env::current_dir().unwrap(),
+                };
+                record.network_sha256 = recorded.map(digest);
+                let result = restore(&manifest);
+                if recorded == received {
+                    let (_, candidate, baseline) = result.unwrap();
+                    let (tested, other) = match side {
+                        EngineSide::Candidate => (candidate, baseline),
+                        EngineSide::Baseline => (baseline, candidate),
+                    };
+                    assert_eq!(tested.network_sha256, recorded.map(digest));
+                    assert_eq!(other.network_sha256, None);
+                } else {
+                    let error = result.err().expect("mismatched network must reject resume");
+                    assert_eq!(
+                        error.get_ref().unwrap().downcast_ref::<ResumeError>(),
+                        Some(&ResumeError::NetworkMismatch(MatchEngineError {
+                            side,
+                            source: MatchInitializationError::Network(NetworkError::Mismatch {
+                                recorded: recorded.map(digest),
+                                received: received.map(digest),
+                            }),
+                        }))
+                    );
+                }
+            }
         }
     }
 
     // docs/plans/archived/movetime-deadline.md: 再開は保存された2値から同じ制限を復元する。
     #[test]
     fn movetime_resume_restores_saved_duration_and_margin() {
-        for (json, expected) in [
-            (
-                r#"{"kind":"movetime","movetime_ms":300,"timemargin_ms":100}"#,
-                "movetime=300,timemargin=100",
-            ),
-            (
-                r#"{"kind":"movetime","movetime_ms":1,"timemargin_ms":0}"#,
-                "movetime=1,timemargin=0",
-            ),
-        ] {
-            let stored: StoredSearchLimit = serde_json::from_str(json).unwrap();
+        let (_, candidate, baseline) = restore(&random_manifest()).unwrap();
+        for (limit, duration, margin) in [(candidate.limit, 300, 100), (baseline.limit, 1, 0)] {
             assert_eq!(
-                restore_search_limit(&stored).unwrap(),
-                parse_search_limit(expected).unwrap()
+                limit,
+                SearchLimit::Movetime {
+                    movetime_ms: NonZeroU64::new(duration).unwrap(),
+                    timemargin_ms: margin,
+                }
             );
         }
     }
@@ -266,13 +326,14 @@ mod tests {
     // 保存値0はNonZero型に戻せないため、不正な記録として扱う。
     #[test]
     fn movetime_resume_rejects_zero_as_invalid_data() {
-        let stored =
-            serde_json::from_str(r#"{"kind":"movetime","movetime_ms":0,"timemargin_ms":100}"#)
-                .unwrap();
-        assert_eq!(
-            restore_search_limit(&stored).unwrap_err().kind(),
-            io::ErrorKind::InvalidData
-        );
+        let mut manifest = random_manifest();
+        manifest.baseline.limit = StoredSearchLimit::Movetime {
+            movetime_ms: 0,
+            timemargin_ms: 100,
+        };
+        let error = restore(&manifest).err().expect("zero must not be restored");
+        assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+        assert!(error.to_string().contains("saved movetime must be nonzero"));
     }
 
     #[test]
@@ -341,26 +402,6 @@ mod tests {
         assert_eq!(
             verify_mode(Some(&requested), &ManifestMode::Elo),
             Err(ModeMismatch::Mode)
-        );
-    }
-
-    #[test]
-    fn resume_rejects_changed_engine_sha256() {
-        let recorded = EngineIdentity::Commit {
-            hash: "a".repeat(40),
-            sha256: "b".repeat(64),
-            args: Vec::new(),
-            working_directory: std::env::current_dir().unwrap(),
-        };
-        let resolved = EngineIdentity::Commit {
-            hash: "a".repeat(40),
-            sha256: "c".repeat(64),
-            args: Vec::new(),
-            working_directory: std::env::current_dir().unwrap(),
-        };
-        assert_eq!(
-            verify_identity(&recorded, &resolved),
-            Err(ResumeError::EngineIdentityMismatch)
         );
     }
 

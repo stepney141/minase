@@ -543,7 +543,6 @@ mod tests {
     #[test]
     fn percentile_and_median_follow_fixed_rank_rules() {
         assert_eq!(median(&[10, 20, 30]), 20);
-        assert_eq!(median(&[10, 20, 30, 40]), 25);
         assert_eq!(
             nearest_rank(
                 &std::array::from_fn::<_, 100, _>(|index| index as u64),
@@ -575,15 +574,20 @@ mod tests {
             }
         }
     }
-    fn calibration_fixture() -> Directory {
+    fn temporary_directory() -> Directory {
         use std::sync::atomic::{AtomicU64, Ordering};
         static NEXT: AtomicU64 = AtomicU64::new(0);
-        let run_dir = Directory(std::env::temp_dir().join(format!(
+        let path = std::env::temp_dir().join(format!(
             "minase-match-report-{}-{}",
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)
-        )));
-        std::fs::create_dir(&run_dir).unwrap();
+        ));
+        std::fs::create_dir(&path).unwrap();
+        Directory(path)
+    }
+
+    fn calibration_fixture() -> Directory {
+        let run_dir = temporary_directory();
         std::fs::create_dir(run_dir.join("pairs")).unwrap();
         File::create(run_dir.join(".match_runner.lock")).unwrap();
         std::fs::write(
@@ -637,13 +641,13 @@ mod tests {
         )
         .unwrap();
         for (number, category) in [2_u8, 2, 2, 2, 2, 2, 2, 2, 4, 4].into_iter().enumerate() {
-            let game = |candidate_color: &str, loser: &str| {
+            let game = |candidate_color: &str, loser: &str, wall_time_ns: u64| {
                 serde_json::json!({
                     "candidate_color": candidate_color,
                     "candidate_seed": 1,
                     "baseline_seed": 2,
                     "turns": [],
-                    "wall_time_ns": 2_000_000_000_u64,
+                    "wall_time_ns": wall_time_ns,
                     "candidate_cpu_time_ns": 250_000_000_u64,
                     "baseline_cpu_time_ns": 250_000_000_u64,
                     "candidate_peak_rss_bytes": 100_u64,
@@ -651,11 +655,16 @@ mod tests {
                     "termination": {"kind": "resigned", "loser": loser}
                 })
             };
-            let games = if category == 2 {
-                [game("black", "black"), game("white", "black")]
+            let (black_loser, white_loser) = if category == 2 {
+                ("black", "black")
             } else {
-                [game("black", "white"), game("white", "black")]
+                ("white", "black")
             };
+            let first_ns = 2 * number as u64 + 1;
+            let games = [
+                game("black", black_loser, first_ns),
+                game("white", white_loser, first_ns + 1),
+            ];
             std::fs::write(
                 run_dir
                     .join("pairs")
@@ -696,7 +705,12 @@ mod tests {
             let mut changed = invocations.clone();
             changed[1]["cpu"][field] = value.clone();
             save(&history, &changed);
-            assert!(report(&dir).is_err(), "mixed {field}");
+            let error = report(&dir).err().unwrap();
+            assert_eq!(error.kind(), io::ErrorKind::InvalidData, "mixed {field}");
+            assert_eq!(
+                error.to_string(),
+                "measurement machines differ across invocations"
+            );
             changed[0]["cpu"][field] = value;
             save(&history, &changed);
             assert!(
@@ -706,7 +720,9 @@ mod tests {
         }
         invocations = serde_json::json!([]);
         save(&history, &invocations);
-        assert!(report(&dir).is_err());
+        let error = report(&dir).err().unwrap();
+        assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+        assert_eq!(error.to_string(), "invocations must not be empty");
     }
 
     #[test]
@@ -722,6 +738,9 @@ mod tests {
         assert!((complete_report.variance_time_product.unwrap() - 40_000_000.0).abs() < 1e-6);
         assert!((complete_report.evidence_per_cpu_second.unwrap() - 0.25).abs() < 1e-12);
         assert!((complete_report.valid_pairs_per_hour - 1_800.0).abs() < 1e-12);
+        // 1〜20 nsの標本。中央値は中央2値(10, 11)の切り捨て平均、p95は19番目。
+        assert_eq!(complete_report.game_wall_time_median_ns, 10);
+        assert_eq!(complete_report.game_wall_time_p95_ns, 19);
         assert_eq!(
             complete_report.conservative_concurrent_peak_rss_bytes,
             Some(2_400)
@@ -752,7 +771,7 @@ mod tests {
             1
         );
         assert_eq!(missing_rss_report.total_cpu_time_ns, Some(10_000_000_000));
-        assert!(missing_rss_report.variance_time_product.is_some());
+        assert!((missing_rss_report.variance_time_product.unwrap() - 40_000_000.0).abs() < 1e-6);
         assert_eq!(missing_rss_report.maximum_game_peak_rss_bytes, None);
         assert_eq!(
             missing_rss_report.conservative_concurrent_peak_rss_bytes,
@@ -760,7 +779,10 @@ mod tests {
         );
         assert_eq!(missing_rss_report.conservative_memory_fraction, None);
         let output = serde_json::to_value(&missing_rss_report).unwrap();
-        assert!(output["maximum_game_peak_rss_bytes"].is_null());
+        assert_eq!(
+            output.get("maximum_game_peak_rss_bytes"),
+            Some(&serde_json::Value::Null)
+        );
         assert_eq!(
             output["missing_resource_observations"]["baseline_peak_rss"],
             1
@@ -823,7 +845,10 @@ mod tests {
         assert!(!missing_threads_report.missing_engine_threads.candidate);
         assert!(missing_threads_report.missing_engine_threads.baseline);
         let output = serde_json::to_value(&missing_threads_report).unwrap();
-        assert!(output["maximum_engine_threads"].is_null());
+        assert_eq!(
+            output.get("maximum_engine_threads"),
+            Some(&serde_json::Value::Null)
+        );
         assert_eq!(output["missing_engine_threads"]["baseline"], true);
 
         manifest["engine_threads"]["baseline"] = serde_json::json!(1);
@@ -847,17 +872,25 @@ mod tests {
     fn report_rejects_movetime_and_fixed_limits() {
         let run_dir = calibration_fixture();
         let manifest_path = run_dir.join("manifest.json");
-        let mut manifest: serde_json::Value = read_json(&manifest_path).unwrap();
-        for limit in [
-            serde_json::json!({"kind": "movetime", "movetime_ms": 300, "timemargin_ms": 100}),
-            serde_json::json!({"kind": "fixed", "depth": 1, "nodes": null}),
+        let original: serde_json::Value = read_json(&manifest_path).unwrap();
+        let movetime =
+            serde_json::json!({"kind": "movetime", "movetime_ms": 300, "timemargin_ms": 100});
+        let depth = serde_json::json!({"kind": "fixed", "depth": 1, "nodes": null});
+        let other_time = serde_json::json!({"kind": "time", "base_ms": 20_000, "increment_ms": 100, "byoyomi_ms": 0});
+        for (candidate, baseline) in [
+            (movetime.clone(), movetime),
+            (depth.clone(), depth),
+            (original["candidate"]["limit"].clone(), other_time),
         ] {
-            manifest["candidate"]["limit"] = limit.clone();
-            manifest["baseline"]["limit"] = limit;
+            let mut manifest = original.clone();
+            manifest["candidate"]["limit"] = candidate;
+            manifest["baseline"]["limit"] = baseline;
             std::fs::write(&manifest_path, serde_json::to_vec(&manifest).unwrap()).unwrap();
+            let error = report(&run_dir).err().unwrap();
+            assert_eq!(error.kind(), io::ErrorKind::InvalidData);
             assert_eq!(
-                report(&run_dir).err().unwrap().kind(),
-                io::ErrorKind::InvalidData
+                error.to_string(),
+                "calibration report requires equal time controls for both engines"
             );
         }
     }
@@ -865,14 +898,8 @@ mod tests {
     // [`report`]は現行版だけを受理し、それ以外を版のエラーで拒否する。
     #[test]
     fn report_rejects_old_versions_before_decoding_new_fields() {
-        for version in [4, 5, 6] {
-            static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-            let run_dir = std::env::temp_dir().join(format!(
-                "minase-report-v4-{}-{}",
-                std::process::id(),
-                NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-            ));
-            std::fs::create_dir(&run_dir).unwrap();
+        for version in [4, 7, FORMAT_VERSION + 1] {
+            let run_dir = temporary_directory();
             File::create(run_dir.join(".match_runner.lock")).unwrap();
             std::fs::write(
                 run_dir.join("manifest.json"),
@@ -884,7 +911,6 @@ mod tests {
             assert!(error.to_string().contains(&format!(
                 "requires format version {FORMAT_VERSION}, found {version}"
             )));
-            std::fs::remove_dir_all(run_dir).unwrap();
         }
     }
 }

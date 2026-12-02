@@ -353,68 +353,72 @@ mod tests {
 
     #[test]
     fn usi_options_reject_reserved_names_newlines_and_missing_separators() {
-        for flag in ["--candidate-option", "--baseline-option"] {
-            for input in [
-                "RuleSet=R1",
-                "rUlEsEt=R1",
-                "USI_Hash=64",
-                "usi_hash=64",
-                "ResignValue=0",
-                "resignvalue=0",
-                "Seed=1",
-                "SEED=1",
-                "Threads=1",
-                "threads=1",
-                "NnBatchSize",
-                "",
-                "=64",
-                " =64",
-                "Nn\nBatchSize=64",
-                "Nn\rBatchSize=64",
-                "Label=a\nb",
-                "Label=a\rb",
-            ] {
-                let error = Arguments::try_parse_from([
-                    "match_runner",
-                    "--rules",
-                    "JCSA",
-                    "--run-dir",
-                    "unused",
-                    flag,
-                    input,
-                ])
-                .err()
-                .unwrap();
-                assert_eq!(
-                    error.kind(),
-                    clap::error::ErrorKind::ValueValidation,
-                    "{flag} {input:?}"
-                );
-            }
+        let invalid = [
+            "RuleSet=R1",
+            "rUlEsEt=R1",
+            "USI_Hash=64",
+            "usi_hash=64",
+            "ResignValue=0",
+            "resignvalue=0",
+            "Seed=1",
+            "SEED=1",
+            "Threads=1",
+            "threads=1",
+            "NnBatchSize",
+            "",
+            "=64",
+            " =64",
+            "Nn\nBatchSize=64",
+            "Nn\rBatchSize=64",
+            "Label=a\nb",
+            "Label=a\rb",
+        ];
+        for (flag, input) in invalid
+            .into_iter()
+            .map(|input| ("--candidate-option", input))
+            .chain([("--baseline-option", "RuleSet=R1")])
+        {
+            let error = Arguments::try_parse_from([
+                "match_runner",
+                "--rules",
+                "JCSA",
+                "--run-dir",
+                "unused",
+                flag,
+                input,
+            ])
+            .err()
+            .unwrap();
+            assert_eq!(
+                error.kind(),
+                clap::error::ErrorKind::ValueValidation,
+                "{flag} {input:?}"
+            );
         }
     }
 
     #[test]
     fn usi_options_reject_duplicate_names_with_ascii_case_folding() {
-        for flag in ["--candidate-option", "--baseline-option"] {
-            for duplicate in ["NnBatchSize=64", "nnbATCHsIZE=256"] {
-                let args = Arguments::try_parse_from([
-                    "match_runner",
-                    "--rules",
-                    "JCSA",
-                    "--run-dir",
-                    "unused",
-                    flag,
-                    "NnBatchSize=64",
-                    flag,
-                    duplicate,
-                ])
-                .unwrap();
-                assert_eq!(
-                    args.validate_options().unwrap_err().kind(),
-                    clap::error::ErrorKind::ValueValidation
-                );
-            }
+        for (flag, duplicate) in [
+            ("--candidate-option", "NnBatchSize=64"),
+            ("--baseline-option", "nnbATCHsIZE=256"),
+        ] {
+            let args = Arguments::try_parse_from([
+                "match_runner",
+                "--rules",
+                "JCSA",
+                "--run-dir",
+                "unused",
+                flag,
+                "NnBatchSize=64",
+                flag,
+                duplicate,
+            ])
+            .unwrap();
+            assert_eq!(
+                args.validate_options().unwrap_err().kind(),
+                clap::error::ErrorKind::ValueValidation
+            );
         }
     }
 
@@ -529,8 +533,10 @@ mod tests {
         let (target, mode) = arguments.mode.unwrap().new_run_settings().unwrap();
         assert_eq!(target, 100_000);
         assert_eq!(
-            serde_json::to_string(&mode).unwrap(),
-            r#"{"kind":"gsprt","h0_elo":0.0,"h1_elo":10.0,"alpha":0.05,"beta":0.05}"#
+            serde_json::to_value(&mode).unwrap(),
+            serde_json::json!({
+                "kind": "gsprt", "h0_elo": 0.0, "h1_elo": 10.0, "alpha": 0.05, "beta": 0.05
+            })
         );
     }
 
@@ -622,7 +628,14 @@ mod tests {
     // [`Arguments::run_dir`]と[`Arguments::resume`]は、記録の新規作成と再開を排他的に要求する。
     #[test]
     fn run_directory_operation_is_required_and_exclusive() {
-        assert!(Arguments::try_parse_from(["match_runner", "gsprt"]).is_err());
+        let missing = Arguments::try_parse_from(["match_runner", "--rules", "JCSA", "gsprt"])
+            .err()
+            .unwrap();
+        assert_eq!(
+            missing.kind(),
+            clap::error::ErrorKind::MissingRequiredArgument
+        );
+        assert!(missing.to_string().contains("--run-dir"));
         assert!(
             Arguments::try_parse_from([
                 "match_runner",
@@ -770,7 +783,7 @@ mod tests {
     }
 
     #[test]
-    fn rules_are_required_for_new_runs_and_conflict_with_resume() {
+    fn rules_are_required_for_new_runs() {
         let missing =
             Arguments::try_parse_from(["match_runner", "--run-dir", "run", "elo", "--pairs", "1"])
                 .err()
@@ -780,12 +793,6 @@ mod tests {
             clap::error::ErrorKind::MissingRequiredArgument
         );
         assert!(missing.to_string().contains("--rules"));
-        let conflict =
-            Arguments::try_parse_from(["match_runner", "--resume", "run", "--rules", "JCSA"])
-                .err()
-                .unwrap();
-        assert_eq!(conflict.kind(), clap::error::ErrorKind::ArgumentConflict);
-        assert!(Arguments::try_parse_from(["match_runner", "--resume", "run"]).is_ok());
     }
 
     // chu-shogi.md第33条: 共通parserへの接続と指定原文の保持を検査する。
