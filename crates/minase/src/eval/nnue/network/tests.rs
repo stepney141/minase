@@ -3,6 +3,7 @@
 use super::layer_stack::LayerStackDense;
 use super::test_util::{
     fixed_layer_stack, fixed_simple, layer_stack_parameters, simple_parameters,
+    write_layer_stack_fixture,
 };
 use super::*;
 use crate::eval::features::{self, FEATURE_COUNT};
@@ -15,6 +16,7 @@ use minase_core::test_util::{
 };
 use minase_core::{Move, MoveGenerator, MoveRules, PieceCode, PieceKind, Square};
 use std::num::NonZeroU64;
+use std::{fs, io::ErrorKind, path::PathBuf};
 
 mod format;
 
@@ -772,21 +774,64 @@ fn quiet_delta_and_breakdowns_obey_perspective_and_promotion() {
 
 #[test]
 fn fixed_layer_stack_file_matches_generator() {
-    let bytes = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"),"/nets/test-layer-stack.bin")).expect("regenerate with: nice -n 19 cargo test -j 8 -p minase --lib eval::nnue::network::tests::regenerate_layer_stack_fixture -- --ignored --exact");
-    assert_eq!(
-        bytes,
-        fixed_layer_stack().encode(),
-        "regenerate with: nice -n 19 cargo test -j 8 -p minase --lib eval::nnue::network::tests::regenerate_layer_stack_fixture -- --ignored --exact"
+    const REGENERATE: &str = "regenerate with: cargo run -p minase --example regenerate_layer_stack_fixture -- <new file>";
+    let bytes = fs::read(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/nets/test-layer-stack.bin"
+    ))
+    .expect(REGENERATE);
+    assert!(
+        bytes == fixed_layer_stack().encode(),
+        "fixed LayerStack fixture differs from the generator; {REGENERATE}"
     );
 }
+
+struct FixtureDirectory(PathBuf);
+
+impl FixtureDirectory {
+    fn new(test_name: &str) -> Self {
+        let path = std::env::temp_dir().join(format!(
+            "minase-layer-stack-fixture-{}-{test_name}",
+            std::process::id()
+        ));
+        fs::create_dir(&path).unwrap();
+        Self(path)
+    }
+}
+
+impl Drop for FixtureDirectory {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
 #[test]
-#[ignore = "固定ネットを書き直すときだけ明示的に実行する"]
-fn regenerate_layer_stack_fixture() {
-    std::fs::write(
-        concat!(env!("CARGO_MANIFEST_DIR"), "/nets/test-layer-stack.bin"),
-        fixed_layer_stack().encode(),
-    )
-    .unwrap();
+fn write_layer_stack_fixture_creates_file_matching_generator() {
+    let directory = FixtureDirectory::new("create");
+    let path = directory.0.join("fixture.bin");
+
+    write_layer_stack_fixture(&path).unwrap();
+
+    assert!(
+        fs::read(path).unwrap() == fixed_layer_stack().encode(),
+        "written fixture differs from the generator"
+    );
+}
+
+#[test]
+fn write_layer_stack_fixture_refuses_to_overwrite_existing_file() {
+    let directory = FixtureDirectory::new("existing");
+    let path = directory.0.join("fixture.bin");
+    let original = b"existing contents";
+    fs::write(&path, original).unwrap();
+
+    let result = write_layer_stack_fixture(&path);
+
+    assert!(
+        fs::read(path).unwrap() == original,
+        "existing fixture contents changed"
+    );
+    assert_eq!(result.unwrap_err().kind(), ErrorKind::AlreadyExists);
 }
 
 fn assert_missing_royal(net: &SimpleNetwork, p: &Position) {
