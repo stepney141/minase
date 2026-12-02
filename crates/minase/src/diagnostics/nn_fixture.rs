@@ -260,56 +260,6 @@ mod tests {
     const REGENERATE: &str =
         "再生成: USIでnn-fixture out crates/minase/tests/fixtures/nn-positions.jsonlを送る";
 
-    // [`fixture_positions`]の契約: 288局面が両手番・先獅子・両軍の成駒・全ラベル族・長い移動を含む。
-    #[test]
-    fn fixture_positions_cover_both_sides_special_states_and_move_families() {
-        let positions = fixture_positions();
-        assert_eq!(positions.len(), 288);
-        assert_eq!(positions[0], Position::initial());
-        let generator = MoveGenerator::new(Rules::JCSA.moves);
-        let mut sides = [0; 2];
-        let mut lion_captures = [0; 2];
-        let mut families = [0; 6];
-        let mut both_sides_promoted = false;
-        let mut long_move = false;
-        let mut moves = Vec::new();
-        for position in positions {
-            let side = position.side_to_move();
-            sides[side.index()] += 1;
-            lion_captures[side.index()] += usize::from(position.lion_capture_square().is_some());
-            both_sides_promoted |= Color::ALL.iter().all(|&color| {
-                position
-                    .pieces_of(color)
-                    .into_iter()
-                    .any(|square| position.piece_at(square).unwrap().is_promoted())
-            });
-            assert!(position.promotion_deferred().is_empty());
-            moves.clear();
-            generator.generate_moves(&position, &mut moves);
-            for &mv in &moves {
-                let label = policy_label(mv, side);
-                assert!(label < POLICY_SIZE);
-                let family = match label / 144 {
-                    0..=87 => 0,
-                    88..=175 => 1,
-                    176..=183 => 2,
-                    184..=239 => 3,
-                    240..=247 => 4,
-                    248 => 5,
-                    _ => unreachable!(),
-                };
-                families[family] += 1;
-                long_move |= mv.from.file().abs_diff(mv.to.file()) >= 6
-                    || mv.from.rank().abs_diff(mv.to.rank()) >= 6;
-            }
-        }
-        assert!(sides.iter().all(|&count| count >= 100), "{sides:?}");
-        assert!(lion_captures.iter().all(|&count| count >= 1));
-        assert!(families.iter().all(|&count| count >= 1), "{families:?}");
-        assert!(both_sides_promoted);
-        assert!(long_move);
-    }
-
     // [`fixture_bytes`]の契約: 学習器の参照ファイルとバイト単位で一致し、SFENから元の局面を復元できる。
     #[test]
     fn generated_jsonl_matches_checked_in_fixture() {
@@ -336,7 +286,12 @@ mod tests {
         assert_eq!(bytes.last(), Some(&b'\n'));
         let lines: Vec<_> = std::str::from_utf8(&bytes).unwrap().lines().collect();
         assert_eq!(lines.len(), 288);
-        for (line, position) in lines.into_iter().zip(fixture_positions()) {
+        let mut sides = [0; 2];
+        let mut lion_captures = [0; 2];
+        let mut families = [0; 6];
+        let mut both_sides_promoted = false;
+        let mut long_move = false;
+        for (index, (line, position)) in lines.into_iter().zip(fixture_positions()).enumerate() {
             let keys = [
                 "sfen",
                 "side_to_move",
@@ -348,12 +303,56 @@ mod tests {
             .map(|key| line.find(&format!("\"{key}\":")).unwrap());
             assert!(keys.windows(2).all(|pair| pair[0] < pair[1]));
             let value: serde_json::Value = serde_json::from_str(line).unwrap();
-            assert_eq!(value["board"].as_array().unwrap().len(), 144);
+            let board = value["board"].as_array().unwrap();
+            assert_eq!(board.len(), 144);
             let restored = parse_extended_sfen(value["sfen"].as_str().unwrap(), Rules::JCSA.moves)
                 .unwrap()
                 .restore_position()
                 .unwrap();
             assert_eq!(restored, position);
+            if index == 0 {
+                assert_eq!(restored, Position::initial());
+            }
+            assert!(restored.promotion_deferred().is_empty());
+            let side = restored.side_to_move().index();
+            assert_eq!(value["side_to_move"], ["black", "white"][side]);
+            sides[side] += 1;
+            let lion = value["lion_capture"].as_u64();
+            assert_eq!(
+                lion,
+                restored
+                    .lion_capture_square()
+                    .map(|square| square.dense_index() as u64)
+            );
+            lion_captures[side] += usize::from(lion.is_some());
+            both_sides_promoted |= [0, 1].iter().all(|&color| {
+                board
+                    .iter()
+                    .any(|piece| piece[0] == color && piece[2] == true)
+            });
+            for mv in value["moves"].as_array().unwrap() {
+                let label = mv[4].as_u64().unwrap() as usize;
+                assert!(label < POLICY_SIZE);
+                let family = match label / 144 {
+                    0..=87 => 0,
+                    88..=175 => 1,
+                    176..=183 => 2,
+                    184..=239 => 3,
+                    240..=247 => 4,
+                    248 => 5,
+                    _ => unreachable!(),
+                };
+                families[family] += 1;
+                let from = mv[0].as_u64().unwrap();
+                let to = mv[2].as_u64().unwrap();
+                long_move |=
+                    (from % 12).abs_diff(to % 12) >= 6 || (from / 12).abs_diff(to / 12) >= 6;
+            }
         }
+        assert!(sides.iter().all(|&count| count >= 100), "{sides:?}");
+        assert!(lion_captures.iter().all(|&count| count >= 1));
+        assert!(families.iter().all(|&count| count >= 1), "{families:?}");
+        assert!(both_sides_promoted);
+        assert!(long_move);
     }
 }

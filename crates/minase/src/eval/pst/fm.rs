@@ -194,14 +194,9 @@ impl Fm {
             .sum();
         square_sum - accumulator.self_sum
     }
-
-    #[cfg(test)]
-    fn correction_with_scale(&self, accumulator: &FmAccumulator, scale: i32) -> i64 {
-        scaled_correction(self.numerator(accumulator), self.exponent, scale)
-    }
 }
 
-#[cfg(any(feature = "tuning", test))]
+#[cfg(feature = "tuning")]
 fn scaled_correction(numerator: i64, exponent: u32, scale: i32) -> i64 {
     // 指数の上限30では分母が2^71となり、i64に収まらないのでi128で計算する。
     // scaleは0..=1024なので結果の絶対値は|numerator|以下となり、i64に収まる。
@@ -262,11 +257,12 @@ mod tests {
             let mut accumulator = FmAccumulator::default();
             fm.add(&mut accumulator, 0);
             fm.add(&mut accumulator, 1);
-            assert_eq!(fm.correction_with_scale(&accumulator, 1024), expected);
+            assert_eq!(fm.correction(&accumulator), expected);
         }
     }
 
     /// 除算を再実装せず、商の絶対値の上下限と符号から切り捨てを検査する。
+    #[cfg(feature = "tuning")]
     fn assert_scaled_truncation(numerator: i64, exponent: u32, scale: i32) {
         let quotient = i128::from(scaled_correction(numerator, exponent, scale));
         let product = i128::from(numerator) * i128::from(scale);
@@ -282,6 +278,7 @@ mod tests {
     }
 
     /// 倍率0、1/2、3/4は、正負の分子と全指数で定義の不等式を満たす。
+    #[cfg(feature = "tuning")]
     #[test]
     fn fractional_scales_truncate_toward_zero() {
         for exponent in 0..=30 {
@@ -309,6 +306,7 @@ mod tests {
     }
 
     /// 指数26と30では分母がi64を超えるが、分子の両端でも定義を満たす。
+    #[cfg(feature = "tuning")]
     #[test]
     fn scaled_extreme_numerators_do_not_overflow() {
         for exponent in [26, 30] {
@@ -320,49 +318,81 @@ mod tests {
         }
     }
 
-    /// 調整用ビルドの既定倍率が、実際のFM補正の計算にも適用される。
+    /// 構築済みのFMにも子プロセス内で変更した調整倍率が反映される。
     #[cfg(feature = "tuning")]
     #[test]
     fn tuning_correction_uses_current_scale() {
-        for sign in [-1, 1] {
-            let fm = Fm::decode(&encoded(1, [sign; FM_RANK], |i, f| match (i, f) {
-                (0, 0) => 2,
-                (1, 0) => 3,
-                _ => 0,
-            }))
-            .unwrap();
-            let mut accumulator = FmAccumulator::default();
-            fm.add(&mut accumulator, 0);
-            fm.add(&mut accumulator, 1);
-            // 積6を指数1で4除算する。商を写さず剰余の幅と符号で検査する。
-            let product = i64::from(sign) * 6 * i64::from(crate::search::params::fm_scale());
-            let value = fm.correction(&accumulator);
-            let residual = product - value * 4096;
-            assert!(residual.abs() < 4096);
-            assert!(value == 0 || value.signum() == product.signum());
-            assert!(residual == 0 || residual.signum() == product.signum());
+        const CHILD: &str = "MINASE_FM_SCALE_TEST_CHILD";
+        if std::env::var_os(CHILD).is_none() {
+            let output = std::process::Command::new(std::env::current_exe().unwrap())
+                .args([
+                    "--exact",
+                    "eval::pst::fm::tests::tuning_correction_uses_current_scale",
+                ])
+                .env(CHILD, "1")
+                .output()
+                .unwrap();
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            assert!(
+                output.status.success() && stdout.contains("1 passed; 0 failed"),
+                "{stdout}\n{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            return;
+        }
+        let fm = Fm::decode(&encoded(1, [1; FM_RANK], |i, f| match (i, f) {
+            (0, 0) => 7,
+            (1, 0) => 5,
+            _ => 0,
+        }))
+        .unwrap();
+        let mut accumulator = FmAccumulator::default();
+        fm.add(&mut accumulator, 0);
+        fm.add(&mut accumulator, 1);
+        // 2行の積35を4で割ってからではなく、倍率を掛けてから0方向へ切り捨てる。
+        for (scale, expected) in [(1024, 8), (0, 0), (250, 2), (1024, 8)] {
+            crate::search::params::set("FmScale", scale).unwrap();
+            assert_eq!(fm.correction(&accumulator), expected, "scale={scale}");
         }
     }
 
     /// v3の特徴番号優先配置を復号し、整数表からの再符号化で全バイトを保存する。
     #[test]
     fn section_round_trip_preserves_every_embedding_and_signed_self_term() {
+        use sha2::{Digest, Sha256};
+
+        let pawn = PieceCode::new(Color::Black, PieceKind::Pawn).unwrap();
+        let pieces = [(sq(3, 4), pawn), (sq(4, 5), pawn)];
+        let left = crate::eval::features::feature_index(Color::Black, pawn, pieces[0].0);
+        let right = crate::eval::features::feature_index(Color::Black, pawn, pieces[1].0);
+        let value = |feature, dimension| match (feature, dimension) {
+            (i, 0) if i == left => 7,
+            (i, 0) if i == right => 9,
+            (i, _) if i == left || i == right => 0,
+            _ => embedding(feature, dimension),
+        };
         let signs = std::array::from_fn(|f| if f % 3 == 0 { -1 } else { 1 });
-        let bytes = encoded(30, signs, embedding);
-        let fm = Fm::decode(&bytes).unwrap();
-        assert_eq!(fm.exponent, 30);
-        assert_eq!(fm.signs, signs);
-        assert_eq!(fm.embeddings.len(), FEATURE_COUNT);
-        for i in 0..FEATURE_COUNT {
-            let expected: i64 = (0..FM_RANK)
-                .map(|f| i64::from(signs[f]) * i64::from(embedding(i, f)).pow(2))
-                .sum();
-            assert_eq!(fm.self_terms[i], expected);
+        let mut bytes = include_bytes!("../../../nets/pst-init.bin").to_vec();
+        bytes.truncate(80 + FEATURE_COUNT * 4 + PIECE_STATE_COUNT * 4);
+        bytes[80..80 + FEATURE_COUNT * 4].fill(0);
+        bytes.extend(encoded(1, signs, value));
+        let checksum = Sha256::digest(&bytes[80..]);
+        bytes[48..80].copy_from_slice(&checksum);
+
+        let pst = Pst::decode(&bytes).unwrap();
+        let weights = pst.fm_weights().unwrap();
+        assert_eq!(weights.exponent, 1);
+        assert_eq!(weights.signs, &signs);
+        assert_eq!(weights.embeddings.len(), FEATURE_COUNT);
+        for (i, row) in weights.embeddings.iter().enumerate() {
+            assert_eq!(*row, std::array::from_fn(|f| value(i, f)), "row {i}");
         }
-        assert_eq!(
-            encoded(fm.exponent, fm.signs, |i, f| fm.embeddings[i][f]),
-            bytes
-        );
+        assert_eq!(pst.encode(), bytes);
+        // 1特徴には相互作用がなく、2特徴では符号付き積 -63 / 4 だけが残る。
+        for (board, expected) in [(&pieces[..1], 0), (&pieces[..], -15)] {
+            let position = position_from_codes(Color::Black, board);
+            assert_eq!(super::super::evaluate(&pst, &position), expected);
+        }
     }
 
     /// 2特徴の組を直接列挙した値を、両視点の全再計算と特徴の加除で再現する。
@@ -395,10 +425,7 @@ mod tests {
                     }
                 }
                 let full = fm.refresh(perspective, &position);
-                assert_eq!(
-                    fm.correction_with_scale(&full, 1024),
-                    pairs / (1_i64 << (2 * exponent))
-                );
+                assert_eq!(fm.correction(&full), pairs / (1_i64 << (2 * exponent)));
                 let mut incremental = FmAccumulator::default();
                 for &i in &features {
                     fm.add(&mut incremental, i);
@@ -441,7 +468,7 @@ mod tests {
                     fm.add(&mut accumulator, values.len() + j);
                     let expected = i64::from(left) * i64::from(right) / (1_i64 << (2 * exponent));
                     assert_eq!(
-                        fm.correction_with_scale(&accumulator, 1024),
+                        fm.correction(&accumulator),
                         expected,
                         "exponent={exponent}, left={left}, right={right}"
                     );
@@ -463,7 +490,7 @@ mod tests {
                 assert_eq!(accumulator.sums, [145 * i32::from(u); FM_RANK]);
                 let expected =
                     i64::from(sign) * FM_RANK as i64 * (145 * 144 / 2) * i64::from(u).pow(2);
-                assert_eq!(fm.correction_with_scale(&accumulator, 1024), expected);
+                assert_eq!(fm.correction(&accumulator), expected);
                 assert!(expected.abs() > i64::from(i32::MAX));
                 for i in 0..145 {
                     fm.remove(&mut accumulator, i);
@@ -484,8 +511,8 @@ mod tests {
                 for feature in 0..145 {
                     original.add(&mut accumulator, feature);
                     assert_eq!(
-                        quarter.correction_with_scale(&accumulator, 1024),
-                        original.correction_with_scale(&accumulator, 1024) / 4
+                        quarter.correction(&accumulator),
+                        original.correction(&accumulator) / 4
                     );
                 }
             }

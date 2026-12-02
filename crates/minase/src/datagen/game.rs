@@ -83,7 +83,7 @@ where
 mod tests {
     use super::*;
     use crate::training::records::{
-        Entry, Exclusion, Header, Origin, Outcome, Policy, TeacherKind, Value,
+        Entry, Exclusion, Header, Origin, Outcome, Policy, Reader, TeacherKind, Value,
     };
     use minase_core::{DrawReason, Game, GameResult, Rules};
     use std::io::Cursor;
@@ -161,7 +161,19 @@ mod tests {
 
         assert_eq!(sequential, shuffled);
         assert_eq!(sequential.1.recorded_positions, 4);
+        let mut reader = Reader::new(sequential.0.as_slice()).unwrap();
+        for (number, score) in [(1, -1), (2, 0), (3, 1), (4, 2)] {
+            let game = reader.read_game().unwrap().unwrap();
+            let record = game.record();
+            assert_eq!(record.game_number(), number);
+            let [entry] = record.entries() else {
+                panic!("expected one entry for game {number}");
+            };
+            assert_eq!(entry.value(), Value::AlphaBeta(score));
+        }
+        assert!(reader.read_game().unwrap().is_none());
         assert_eq!(sequential.2.iter().sum::<u64>(), 4);
+        assert_eq!(sequential.2[32767..=32770], [1; 4]);
         assert_eq!(sequential.3, 2);
     }
 

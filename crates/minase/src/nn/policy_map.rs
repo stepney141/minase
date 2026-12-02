@@ -143,10 +143,11 @@ mod tests {
     // ラベルの仕様: 249面×144升の範囲は0〜35,855であり、上端の次の値を拒む。
     #[test]
     fn rejects_labels_outside_the_full_policy() {
-        for metadata in ["0,35856".to_owned(), format!("0,{}", usize::MAX)] {
+        for expected in [35_856, usize::MAX] {
+            let metadata = format!("0,{expected}");
             assert!(matches!(
                 PolicyMap::from_metadata(Some(&metadata), 2),
-                Err(NnError::PolicyLabelOutOfRange { index: 1, .. })
+                Err(NnError::PolicyLabelOutOfRange { index: 1, label }) if label == expected
             ));
         }
     }

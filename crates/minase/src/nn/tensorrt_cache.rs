@@ -259,86 +259,71 @@ impl TensorRtCacheKey {
 mod tests {
     use super::*;
 
-    // [`TensorRtCacheKey`]の契約: 4項目のどれが異なっても別の64桁の小文字16進名になる。
+    // [`TensorRtCacheKey`]の契約: 仕様のバイト列のSHA-256を名前とし、4項目を区別する。
     #[test]
     fn cache_key_distinguishes_each_component_and_is_stable() {
-        let key = TensorRtCacheKey::new(
-            [7; 32],
-            GpuInfo {
-                name: "NVIDIA GeForce RTX 3060 Ti".to_owned(),
-                memory_mib: 8192,
-            },
-            NonZeroUsize::new(7).unwrap(),
-        );
-        let name = key.directory_name();
-        assert_eq!(name, key.clone().directory_name());
-        assert_eq!(name.len(), 64);
-        assert!(
-            name.bytes()
-                .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
-        );
-        let mut variants = [key.clone(), key.clone(), key.clone(), key.clone()];
-        variants[0].network_sha256[31] ^= 1;
-        variants[1].gpu_name.push('X');
-        variants[2].gpu_memory_mib += 1;
-        variants[3].max_batch = NonZeroUsize::new(8).unwrap();
-        for variant in variants {
-            assert_ne!(name, variant.directory_name());
-        }
-    }
-
-    // [`TensorRtCacheKey`]の契約: 機種名と数値の文字列表現の境界をずらしても同じ鍵にならない。
-    #[test]
-    fn cache_key_keeps_string_boundaries() {
-        let name = |gpu_name: &str, memory_mib| {
+        let name = |checksum, gpu_name: &str, memory_mib, batch| {
             TensorRtCacheKey::new(
-                [0; 32],
+                checksum,
                 GpuInfo {
                     name: gpu_name.to_owned(),
                     memory_mib,
                 },
-                NonZeroUsize::new(3).unwrap(),
+                NonZeroUsize::new(batch).unwrap(),
             )
             .directory_name()
         };
-        assert_ne!(name("A", 12), name("A1", 2));
-        assert_ne!(name("A", 0xbc), name("AB", 0xc));
+        let checksum = std::array::from_fn(|i| i as u8);
+        let actual = name(checksum, "GPU, 雪", 0x1234, 0x5678);
+        // 検査和00..1f、LE幅8で長さ8、UTF-8の機種名、LE幅8の容量とバッチから外部計算。
+        assert_eq!(
+            actual,
+            "325f7b917bca75b64027b2cc9d05233e9233ea20d15d37c2faafeec5fc840532"
+        );
+        assert_eq!(actual, name(checksum, "GPU, 雪", 0x1234, 0x5678));
+        let mut different_checksum = checksum;
+        different_checksum[31] ^= 1;
+        for variant in [
+            name(different_checksum, "GPU, 雪", 0x1234, 0x5678),
+            name(checksum, "GPU, 氷", 0x1234, 0x5678),
+            name(checksum, "GPU, 雪", 0x1235, 0x5678),
+            name(checksum, "GPU, 雪", 0x1234, 0x5679),
+        ] {
+            assert_ne!(actual, variant);
+        }
+        assert_ne!(name(checksum, "A", 12, 3), name(checksum, "A1", 2, 3));
+        assert_ne!(name(checksum, "A", 0xbc, 3), name(checksum, "AB", 0xc, 3));
     }
 
-    // [`parse_gpu_query`]の契約: 空白を除き、機種名中のコンマを保持する。
+    // 機種名内のコンマを保持し、空白行はGPUの枚数に含めない。
     #[test]
-    fn parses_one_gpu_and_preserves_commas_in_model_names() {
-        assert_eq!(
-            parse_gpu_query("\n  NVIDIA GeForce RTX 3060 Ti, 8192 \n \n").unwrap(),
-            GpuInventory {
-                count: NonZeroUsize::new(1).unwrap(),
-                gpu: GpuInfo {
-                    name: "NVIDIA GeForce RTX 3060 Ti".to_owned(),
-                    memory_mib: 8192,
-                },
-            }
-        );
-        assert_eq!(
-            parse_gpu_query("GPU, Special, 1024").unwrap().gpu.name,
-            "GPU, Special"
-        );
-    }
-
-    // 複数GPU化の設計: 同じ機種名と容量の4枚を受理し、空白行は枚数に含めない。
-    #[test]
-    fn parses_four_matching_gpus() {
-        let inventory = parse_gpu_query(
-            "GPU, Special, 24576\n  GPU, Special , 24576 \n\nGPU, Special,24576\n\t\nGPU, Special, 24576\n",
-        )
-        .unwrap();
-        assert_eq!(inventory.count.get(), 4);
-        assert_eq!(
-            inventory.gpu,
-            GpuInfo {
-                name: "GPU, Special".to_owned(),
-                memory_mib: 24576,
-            }
-        );
+    fn parses_matching_gpus_and_preserves_commas_in_model_names() {
+        for (stdout, name, memory_mib, count) in [
+            (
+                "\n  NVIDIA GeForce RTX 3060 Ti, 8192 \n \n",
+                "NVIDIA GeForce RTX 3060 Ti",
+                8192,
+                1,
+            ),
+            ("GPU, Special, 1024", "GPU, Special", 1024, 1),
+            (
+                "GPU, Special, 24576\n  GPU, Special , 24576 \n\nGPU, Special,24576\n\t\nGPU, Special, 24576\n",
+                "GPU, Special",
+                24576,
+                4,
+            ),
+        ] {
+            assert_eq!(
+                parse_gpu_query(stdout).unwrap(),
+                GpuInventory {
+                    count: NonZeroUsize::new(count).unwrap(),
+                    gpu: GpuInfo {
+                        name: name.to_owned(),
+                        memory_mib,
+                    },
+                }
+            );
+        }
     }
 
     // 複数GPU化の設計: 機種名または容量の混在では、最初のGPUと異なるGPUを保持する。
@@ -391,18 +376,6 @@ mod tests {
                 ));
             }
         }
-    }
-
-    // 複数GPU化の設計: GPUの枚数を変えても共通の機種名と容量から作るキャッシュの鍵は変わらない。
-    #[test]
-    fn cache_key_is_independent_of_gpu_count() {
-        let single = parse_gpu_query("A, 1024").unwrap();
-        let multiple = parse_gpu_query("A, 1024\nA, 1024\nA, 1024\nA, 1024").unwrap();
-        let batch = NonZeroUsize::new(3).unwrap();
-        assert_eq!(
-            TensorRtCacheKey::new([7; 32], single.gpu, batch).directory_name(),
-            TensorRtCacheKey::new([7; 32], multiple.gpu, batch).directory_name()
-        );
     }
 
     // 複数GPU化の設計: CUDA_VISIBLE_DEVICESは未設定だけを受理し、空値を含む設定を拒む。

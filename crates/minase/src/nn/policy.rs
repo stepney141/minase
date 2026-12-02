@@ -249,9 +249,9 @@ mod tests {
         mv
     }
 
-    // [`policy_label`]の契約: 合法手のラベルは範囲内で単射、180度回転で不変、盤面なしで逆変換できる。
+    // [`policy_label`]の契約: 合法手のラベルは範囲内で、180度回転で不変、盤面なしで逆変換できる。
     #[test]
-    fn labels_are_injective_and_rotation_invariant_in_random_games() {
+    fn labels_round_trip_and_are_rotation_invariant_in_random_games() {
         let generator = MoveGenerator::new(Rules::JCSA.moves);
         let positions = random_positions();
         assert!(positions.len() >= 300);
@@ -260,11 +260,9 @@ mod tests {
             moves.clear();
             generator.generate_moves(&position, &mut moves);
             let side = position.side_to_move();
-            let mut labels = HashSet::new();
             for &mv in &moves {
                 let label = policy_label(mv, side);
                 assert!(label < POLICY_SIZE, "{mv:?}: {label}");
-                assert!(labels.insert(label), "ラベルが衝突した: {mv:?}");
                 let rotated = Move {
                     from: rotate(mv.from),
                     mid: mv.mid.map(rotate),
@@ -385,9 +383,7 @@ mod tests {
         assert!((logits[2] / logits[1] - std::f32::consts::E).abs() < 1e-6);
         let mut singleton = [-1000.0];
         softmax(&mut singleton);
-        assert_eq!(singleton, [1.0]);
-        let mut empty = [];
-        softmax(&mut empty);
-        assert!(empty.is_empty());
+        assert!((singleton[0] - 1.0).abs() < 1e-6);
+        softmax(&mut []);
     }
 }

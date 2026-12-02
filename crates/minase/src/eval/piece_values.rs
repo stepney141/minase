@@ -158,14 +158,12 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "feature piece must have a valid kind")]
-    fn piece_value_rejects_empty() {
-        piece_value(PieceCode::EMPTY);
-    }
-
-    #[test]
-    #[should_panic(expected = "feature piece must have a valid kind")]
-    fn piece_value_rejects_wall() {
-        piece_value(PieceCode::WALL);
+    fn piece_value_rejects_sentinels() {
+        for code in [PieceCode::EMPTY, PieceCode::WALL] {
+            assert!(
+                std::panic::catch_unwind(|| piece_value(code)).is_err(),
+                "{code:?}"
+            );
+        }
     }
 }

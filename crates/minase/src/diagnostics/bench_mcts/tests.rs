@@ -4,13 +4,19 @@ use std::error::Error as _;
 #[test]
 fn output_failure_keeps_the_io_error_and_stops() {
     let arguments = Arguments::new(NonZeroU32::MIN, NonZeroUsize::MIN).unwrap();
-    let mut calls = 0;
-    let error = run(arguments, &mut |_| {
-        calls += 1;
+    let mut sent = Vec::new();
+    let error = run(arguments, &mut |line| {
+        sent.push(line.to_owned());
         Err(io::Error::new(io::ErrorKind::BrokenPipe, "closed output"))
     })
     .unwrap_err();
-    assert_eq!(calls, 1);
+    let [header] = sent.as_slice() else {
+        panic!("only the settings header may be sent before the output error: {sent:?}");
+    };
+    assert!(
+        header.starts_with("bench mcts nodes 1 batch 1 capacity-bytes "),
+        "{header}"
+    );
     assert!(matches!(&error, Error::Output(source) if source.kind() == io::ErrorKind::BrokenPipe));
     assert_eq!(
         error

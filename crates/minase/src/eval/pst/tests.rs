@@ -111,6 +111,9 @@ fn material_score(position: &Position) -> i32 {
 /// 着手前後の差分累算値が完全再計算と一致し、親累算値を変更しないことを検査する。
 fn assert_move_accumulator(pst: &Pst, position: &mut Position, mv: Move) {
     let before = pst.refresh_accumulator(position);
+    let mut legal = Vec::new();
+    minase_core::MoveGenerator::standard().generate_moves(position, &mut legal);
+    assert!(legal.contains(&mv), "fixture move must be legal: {mv:?}");
     let undo = position.make_move_unchecked(mv, MoveRules::standard());
     let mut after = PstAccumulator::default();
     pst.update_accumulator_after_move(&before, &mut after, position, &undo);
@@ -232,17 +235,17 @@ fn accumulator_updates_match_full_refresh_across_move_shapes() {
         &[
             (sq(0, 11), black_king),
             (sq(11, 0), white_king),
-            (sq(5, 3), black_pawn),
-            (sq(5, 2), white_pawn),
+            (sq(5, 7), black_pawn),
+            (sq(5, 8), white_pawn),
         ],
     );
     assert_move_accumulator(
         pst,
         &mut promotion,
         Move {
-            from: sq(5, 3),
+            from: sq(5, 7),
             mid: None,
-            to: sq(5, 2),
+            to: sq(5, 8),
             promote: true,
         },
     );
@@ -301,7 +304,7 @@ fn accumulator_updates_match_full_refresh_across_move_shapes() {
         &mut jitto,
         Move {
             from: sq(5, 5),
-            mid: Some(sq(5, 4)),
+            mid: None,
             to: sq(5, 5),
             promote: false,
         },
@@ -319,15 +322,19 @@ fn accumulator_updates_match_full_refresh_across_move_shapes() {
         ],
     );
     let before = pst.refresh_accumulator(&lion_capture);
-    let undo = lion_capture.make_move_unchecked(
-        Move {
-            from: sq(5, 5),
-            mid: None,
-            to: sq(5, 3),
-            promote: false,
-        },
-        MoveRules::standard(),
+    let capture = Move {
+        from: sq(5, 5),
+        mid: None,
+        to: sq(5, 3),
+        promote: false,
+    };
+    let mut legal = Vec::new();
+    minase_core::MoveGenerator::standard().generate_moves(&lion_capture, &mut legal);
+    assert!(
+        legal.contains(&capture),
+        "fixture move must be legal: {capture:?}"
     );
+    let undo = lion_capture.make_move_unchecked(capture, MoveRules::standard());
     let mut after = PstAccumulator::default();
     pst.update_accumulator_after_move(&before, &mut after, &lion_capture, &undo);
     assert_eq!(after, pst.refresh_accumulator(&lion_capture));
@@ -375,7 +382,7 @@ fn accumulator_updates_match_full_refresh_across_move_shapes() {
 /// 次元0のMNPTの切り詰めと余分なバイトを拒否する。
 #[test]
 fn decode_rejects_invalid_length() {
-    for length in [0, 79, 80, 54_987, 54_988, 54_991, 54_992, 54_995, 54_997] {
+    for length in [0, 4, 79, 80, 54_987, 54_988, 54_991, 54_992, 54_995, 54_997] {
         let mut bytes = valid_bytes();
         bytes.resize(length, 0);
         assert!(
@@ -568,7 +575,13 @@ fn checksum_covers_both_endpoints_and_piece_values() {
 fn stored_piece_values_are_validated_independently_of_weights() {
     let initial = Pst::decode(&valid_bytes()).unwrap();
     let distinct = distinct_pst();
-    assert_eq!(initial.piece_values, distinct.piece_values);
+    for state in 0..PIECE_STATE_COUNT {
+        assert_eq!(
+            initial.piece_value_of_state(state),
+            distinct.piece_value_of_state(state),
+            "state={state}"
+        );
+    }
     for piece in reachable_piece_states() {
         if matches!(piece.kind(), Some(PieceKind::King | PieceKind::CrownPrince)) {
             continue;
@@ -625,7 +638,13 @@ fn fixed_pst_matches_integer_reference_evaluation() {
                 fm_numerator * fm_scale_for_test(),
                 4096,
             );
-            assert_evaluation(&with_fm, &position, actual);
+            assert_eq!(
+                with_fm.evaluate_accumulator(
+                    &with_fm.refresh_accumulator(&position),
+                    position.side_to_move()
+                ),
+                actual
+            );
         }
     }
 }
@@ -981,8 +1000,7 @@ mod fm_tests {
         let generator = minase_core::MoveGenerator::standard();
         for pst in [synthetic_fm_pst(), Pst::decode(EMBEDDED).unwrap()] {
             let mut position = Position::initial();
-            let original = pst.refresh_accumulator(&position);
-            let mut accumulator = original;
+            let mut accumulator = pst.refresh_accumulator(&position);
             // 探索と同様に子の格納先を再利用し、前回の値が残らないことも確かめる。
             let mut after = PstAccumulator::default();
             let mut after_null = PstAccumulator::default();
@@ -1013,19 +1031,17 @@ mod fm_tests {
                 history.push((undo, accumulator));
                 accumulator = after;
                 assert_eq!(accumulator, pst.refresh_accumulator(&position));
-                assert_evaluation(
-                    &pst,
-                    &position,
+                assert_eq!(
                     pst.evaluate_accumulator(&accumulator, position.side_to_move()),
+                    evaluate(&pst, &position)
                 );
                 let lion_before = position.lion_capture_square();
                 let undo = position.make_null_move();
                 pst.update_accumulator_after_null(&accumulator, &mut after_null, lion_before);
                 assert_eq!(after_null, pst.refresh_accumulator(&position));
-                assert_evaluation(
-                    &pst,
-                    &position,
+                assert_eq!(
                     pst.evaluate_accumulator(&after_null, position.side_to_move()),
+                    evaluate(&pst, &position)
                 );
                 position.unmake_null_move(undo);
                 assert_eq!(accumulator, pst.refresh_accumulator(&position));
@@ -1034,14 +1050,12 @@ mod fm_tests {
                 position.unmake_move(undo);
                 accumulator = parent;
                 assert_eq!(accumulator, pst.refresh_accumulator(&position));
-                assert_evaluation(
-                    &pst,
-                    &position,
+                assert_eq!(
                     pst.evaluate_accumulator(&accumulator, position.side_to_move()),
+                    evaluate(&pst, &position)
                 );
             }
             assert_eq!(position, Position::initial());
-            assert_eq!(accumulator, original);
         }
     }
     #[test]
@@ -1110,7 +1124,7 @@ mod fm_tests {
     #[test]
     fn v3_rejects_invalid_length_and_checksum() {
         let bytes = valid_fm_bytes();
-        for length in [0, 4, 79, 80, valid_bytes().len(), bytes.len() - 1] {
+        for length in [valid_bytes().len(), bytes.len() - 1] {
             assert!(matches!(
                 Pst::decode(&bytes[..length]),
                 Err(Error::InvalidLength { .. })

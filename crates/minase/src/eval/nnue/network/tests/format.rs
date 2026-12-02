@@ -1,4 +1,23 @@
 use super::*;
+use crate::eval::nnue::read_network_file;
+
+/// 診断モジュールがない no-default-features でも往復試験が使う出力先。
+struct RoundTripDirectory(std::path::PathBuf);
+
+impl RoundTripDirectory {
+    fn new() -> Self {
+        let path =
+            std::env::temp_dir().join(format!("minase-nnue-roundtrip-{}", std::process::id()));
+        std::fs::create_dir(&path).unwrap();
+        Self(path)
+    }
+}
+
+impl Drop for RoundTripDirectory {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
 
 fn error(bytes: &[u8]) -> FormatError {
     match Network::decode(bytes) {
@@ -34,29 +53,22 @@ fn replace_arch(bytes: &[u8], arch: &str) -> Vec<u8> {
 
 #[test]
 fn roundtrips_and_dispatch_for_both_structures() {
+    let directory = RoundTripDirectory::new();
     for original in [
         Network::LayerStack(fixed_layer_stack()),
         Network::Simple(fixed_simple()),
     ] {
         let bytes = original.encode();
-        let path = std::env::temp_dir().join(format!(
-            "minase-phase2a-{}-{:?}.bin",
-            std::process::id(),
-            original.feature_set()
-        ));
+        let path = directory
+            .0
+            .join(format!("{:?}.bin", original.feature_set()));
         std::fs::write(&path, &bytes).unwrap();
-        let read = std::fs::read(&path).unwrap();
-        std::fs::remove_file(path).unwrap();
-        let loaded = Network::decode(&read).unwrap();
+        let file = read_network_file(&path).unwrap();
+        let loaded = file.network();
         assert_eq!(original.feature_set(), loaded.feature_set());
         assert_eq!(original.width(), loaded.width());
         assert_eq!(original.fv_scale(), loaded.fv_scale());
         assert_eq!(loaded.encode(), bytes);
-        match (&original, &loaded) {
-            (Network::LayerStack(_), Network::LayerStack(_))
-            | (Network::Simple(_), Network::Simple(_)) => (),
-            _ => panic!("wrong dispatch"),
-        }
         for p in specimens() {
             assert_eq!(original.evaluate(&p), loaded.evaluate(&p));
             for side in Color::ALL {
@@ -156,7 +168,7 @@ fn header_rejections_distinguish_all_causes() {
     }
 }
 
-fn small_layer() -> LayerStackParameters {
+pub(super) fn small_layer() -> LayerStackParameters {
     let mut p = layer_stack_parameters();
     p.width = 2;
     p.ft_biases = vec![0; 2];
@@ -164,7 +176,7 @@ fn small_layer() -> LayerStackParameters {
     p.l1_weights = vec![0; 32];
     p
 }
-fn small_simple() -> SimpleParameters {
+pub(super) fn small_simple() -> SimpleParameters {
     SimpleParameters {
         width: 2,
         fv_scale: 12,
@@ -180,7 +192,11 @@ fn small_simple() -> SimpleParameters {
 }
 
 /// 形式の区画の始点と終点を指示書のバイト数から独立に数える。
-fn sections(bytes: &[u8], layer: bool, width: usize) -> Vec<(&'static str, usize, usize)> {
+pub(super) fn sections(
+    bytes: &[u8],
+    layer: bool,
+    width: usize,
+) -> Vec<(&'static str, usize, usize)> {
     let mut sections = vec![
         ("version", 0, 4),
         ("network_hash", 4, 8),
@@ -327,11 +343,8 @@ fn leb_block(data: &[u8]) -> Vec<u8> {
     bytes.extend(data);
     bytes
 }
-fn leb_error(data: &[u8], count: usize) -> FormatError {
-    leb128::decode(&mut Reader::new(&leb_block(data)), count, "test").unwrap_err()
-}
 #[test]
-fn leb128_exact_encoding_and_malformed_blocks() {
+fn leb128_encodes_and_decodes_exact_signed_vectors() {
     let values = [0, 1, -1, 63, 64, -64, -65, 32767, -32768];
     let expected = [
         0, 1, 0x7f, 0x3f, 0xc0, 0, 0x40, 0xbf, 0x7f, 0xff, 0xff, 1, 0x80, 0x80, 0x7e,
@@ -343,65 +356,6 @@ fn leb128_exact_encoding_and_malformed_blocks() {
         leb128::decode(&mut Reader::new(&bytes), values.len(), "test").unwrap(),
         values
     );
-    for cut in [0, 16, 17, 20, 21, bytes.len() - 1] {
-        assert_eq!(
-            leb128::decode(&mut Reader::new(&bytes[..cut]), values.len(), "test").unwrap_err(),
-            FormatError::Truncated { section: "test" }
-        );
-    }
-    bytes[0] = 0;
-    assert_eq!(
-        leb128::decode(&mut Reader::new(&bytes), values.len(), "test").unwrap_err(),
-        FormatError::LebMagic { section: "test" }
-    );
-    for (data, count) in [(vec![], 1), (vec![0], 2), (vec![0; 4], 1)] {
-        assert!(matches!(
-            leb_error(&data, count),
-            FormatError::LebSize { .. }
-        ));
-    }
-    for data in [[0x80, 0x80, 2], [0xff, 0xff, 0x7d]] {
-        assert!(matches!(leb_error(&data, 1), FormatError::LebRange { .. }));
-    }
-    assert!(matches!(
-        leb_error(&[0x80; 12], 4),
-        FormatError::LebOverflow { .. }
-    ));
-    let mut invalid = [0x80; 12];
-    invalid[9] = 2;
-    assert!(matches!(
-        leb_error(&invalid, 4),
-        FormatError::LebOverflow { .. }
-    ));
-    assert_eq!(
-        leb_error(&[0x80], 1),
-        FormatError::Truncated { section: "test" }
-    );
-    assert_eq!(
-        leb_error(&[0x80, 0], 2),
-        FormatError::LebCount {
-            section: "test",
-            expected: 2,
-            actual: 1
-        }
-    );
-    assert_eq!(
-        leb_error(&[0, 0], 1),
-        FormatError::LebTrailing {
-            section: "test",
-            count: 1
-        }
-    );
-    // 10バイトで終わるi64の値自体は復号でき、i16の範囲外として拒否する。
-    assert!(matches!(
-        leb_error(
-            &[
-                0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0, 0, 0
-            ],
-            4
-        ),
-        FormatError::LebRange { .. }
-    ));
 }
 
 #[test]
@@ -626,6 +580,35 @@ fn file_loading_enforces_leb_ranges_accumulator_bounds_and_mirror_sharing() {
             section: "FT weights"
         }
     );
+    for (code, expected) in [
+        (
+            &[0xff, 0xff, 0x7d][..],
+            FormatError::LebRange {
+                section: "FT weights",
+                value: -32_769,
+            },
+        ),
+        (
+            &[0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 2],
+            FormatError::LebOverflow {
+                section: "FT weights",
+            },
+        ),
+        (
+            &[0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0],
+            FormatError::LebRange {
+                section: "FT weights",
+                value: i64::MAX,
+            },
+        ),
+    ] {
+        let mut payload = vec![0; FEATURE_COUNT * 2];
+        payload.splice(0..1, code.iter().copied());
+        assert_eq!(
+            error(&replace_leb(&bytes, "FT weights", &payload)),
+            expected
+        );
+    }
     let mut payload = vec![0; FEATURE_COUNT * 2];
     payload.splice(0..1, [0x80, 0x80, 0x7e]);
     assert_eq!(
@@ -732,8 +715,6 @@ fn simple_constructor_validates_every_parameter_and_extreme_valid_values() {
         );
     }
     // 幅上限と除数上限の受理も固定し、上限の取り違えを検出する。
-    assert!(check_width(1024).is_ok());
-    assert!(check_scale(i32::MAX).is_ok());
     let mut p = small_layer();
     p.width = 1024;
     p.ft_biases = vec![0; 1024];

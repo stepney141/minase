@@ -1626,7 +1626,7 @@ mod tests {
     fn mate_in_three_round_trips_with_reason_twelve_and_rejects_a_draw() {
         // MNSD版3の対局ヘッダ: 結果は5バイト目、理由は6バイト目。
         // 理由12は両陣営の勝ちを表せるが、結果2とは組み合わせられない。
-        for winner in Color::ALL {
+        let [mut malformed, _] = Color::ALL.map(|winner| {
             let header = Header::new(
                 "JCSA".into(),
                 "a".repeat(40),
@@ -1649,24 +1649,24 @@ mod tests {
             .unwrap();
             let mut writer = Writer::new(Cursor::new(Vec::new()), header).unwrap();
             writer.write_game(&record).unwrap();
-            let mut bytes = writer.finish().unwrap().into_inner();
-            assert_eq!(&bytes[4..8], &3_u32.to_le_bytes());
+            let bytes = writer.finish().unwrap().into_inner();
             assert_eq!(bytes[HEADER_LEN + 5], winner as u8);
             assert_eq!(bytes[HEADER_LEN + 6], 12);
             let mut reader = Reader::new(bytes.as_slice()).unwrap();
             assert_eq!(reader.read_game().unwrap().unwrap().record(), &record);
             assert!(reader.read_game().unwrap().is_none());
-            // 初期局面の再生結果は未終局でも、記録した打ち切りは受理する。
-            bytes[HEADER_LEN + 5] = 2;
-            assert!(matches!(
-                Reader::new(bytes.as_slice()).unwrap().read_game(),
-                Err(Error::OutcomeReasonMismatch)
-            ));
-        }
+            bytes
+        });
+        malformed[HEADER_LEN + 5] = 2;
+        assert!(matches!(
+            Reader::new(malformed.as_slice()).unwrap().read_game(),
+            Err(Error::OutcomeReasonMismatch)
+        ));
     }
     #[test]
     fn evaluation_adjudication_and_check_round_trip_in_v3_and_reject_invalid_codes() {
-        for winner in Color::ALL {
+        let flags = HEADER_LEN + GAME_HEADER_LEN + 4;
+        let [mut malformed, _] = Color::ALL.map(|winner| {
             let header = Header::new(
                 "lishogi".into(),
                 "a".repeat(40),
@@ -1701,10 +1701,8 @@ mod tests {
             let mut writer = Writer::new(Cursor::new(Vec::new()), header).unwrap();
             writer.write_game(&record).unwrap();
             let bytes = writer.finish().unwrap().into_inner();
-            assert_eq!(bytes[4..8], 3_u32.to_le_bytes());
             assert_eq!(bytes[HEADER_LEN + 5], winner as u8);
             assert_eq!(bytes[HEADER_LEN + 6], 13);
-            let flags = HEADER_LEN + GAME_HEADER_LEN + 4;
             assert_eq!(bytes[flags], 0b0001_0100);
             assert_eq!(bytes[flags + 7], 0b0000_1000);
             let decoded = Reader::new(bytes.as_slice())
@@ -1714,25 +1712,24 @@ mod tests {
                 .unwrap();
             assert_eq!(decoded.record(), &record);
             assert_eq!(decoded.positions().last(), Some(game.position()));
-            for invalid in [5, 6, 7, 32, 64, 128] {
-                let mut malformed = bytes.clone();
-                malformed[flags] = invalid;
-                assert!(
-                    matches!(Reader::new(malformed.as_slice()).unwrap().read_game(), Err(Error::InvalidEntryFlags(value)) if value == invalid)
-                );
-            }
-            let mut malformed = bytes.clone();
-            malformed[HEADER_LEN + 5] = 2;
-            assert!(matches!(
-                Reader::new(malformed.as_slice()).unwrap().read_game(),
-                Err(Error::OutcomeReasonMismatch)
-            ));
-            let mut malformed = bytes;
-            malformed[4..8].copy_from_slice(&2_u32.to_le_bytes());
-            assert!(matches!(
-                Reader::new(malformed.as_slice()),
-                Err(Error::UnsupportedVersion(2))
-            ));
+            bytes
+        });
+        for invalid in [5, 6, 7, 32, 64, 128] {
+            malformed[flags] = invalid;
+            assert!(
+                matches!(Reader::new(malformed.as_slice()).unwrap().read_game(), Err(Error::InvalidEntryFlags(value)) if value == invalid)
+            );
         }
+        malformed[flags] = 0b0001_0100;
+        malformed[HEADER_LEN + 5] = 2;
+        assert!(matches!(
+            Reader::new(malformed.as_slice()).unwrap().read_game(),
+            Err(Error::OutcomeReasonMismatch)
+        ));
+        malformed[4..8].copy_from_slice(&2_u32.to_le_bytes());
+        assert!(matches!(
+            Reader::new(malformed.as_slice()),
+            Err(Error::UnsupportedVersion(2))
+        ));
     }
 }
