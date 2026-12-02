@@ -40,6 +40,8 @@ jobs:
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Run workspace tests
         run: cargo test --workspace
+      - name: Run trainer CUDA environment tests
+        run: scripts/ci/run_cuda_environment_tests.sh
       - name: Check rustdoc for published crates
         env:
           RUSTDOCFLAGS: "-D warnings"
