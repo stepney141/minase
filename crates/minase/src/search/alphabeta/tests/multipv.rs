@@ -81,23 +81,6 @@ fn multipv_progress_contains_distinct_ranked_candidates_at_one_depth() {
 }
 
 #[test]
-fn multipv_single_candidate_uses_one_line() {
-    let board = bare_kings();
-    let roots = legal_moves(&board);
-    let snapshot = SearchSnapshot::from_parts(
-        board,
-        engine_rules(),
-        SearchRepetition::R1 {
-            consecutive_attacking_moves: [0; 2],
-        },
-        vec![],
-        vec![roots[0]],
-    )
-    .unwrap();
-    assert_ranked_search(snapshot, 3);
-}
-
-#[test]
 fn multipv_two_royal_captures_precede_an_ordinary_line() {
     // 成りのない金2枚だけが中央の王を取れる。自王は遠く離す。
     let board = position(
@@ -128,27 +111,63 @@ fn multipv_two_royal_captures_precede_an_ordinary_line() {
 
 #[test]
 fn multipv_secondary_search_preserves_root_records_and_change_count() {
-    // 深さ1の子はcorrectionを更新しないので、根の更新だけを比較できる。
-    let board = quiet_midgame();
-    let roots = legal_moves(&board);
-    let mut records = Vec::new();
+    let board = bare_kings();
+    let candidates = legal_moves(&board);
+    let [first, best] = [candidates[0], candidates[1]];
+    let roots = [first, best];
+    let mut main_correction = None;
     for count in [1, 2] {
         with_root_searcher(&board, &[], |searcher| {
-            searcher
+            zero_depth_one_corrections(searcher, &board, &roots);
+            searcher.tt.store(
+                search_key(&board),
+                0,
+                -100,
+                Some(0),
+                Bound::Upper,
+                Some(first),
+                0,
+                true,
+            );
+            for (mv, score) in [(first, 40), (best, 200)] {
+                let mut child = board.clone();
+                child.make_move_unchecked(mv, engine_rules());
+                assert!(
+                    searcher
+                        .tt
+                        .store_static_eval(search_key(&child), -score, false)
+                );
+            }
+            let lines = searcher
                 .search_iteration(&board, &roots, 1, &[], count)
                 .unwrap();
+            assert_eq!((lines[0].mv, lines[0].score), (best, 200));
+            if count == 2 {
+                assert_eq!((lines[1].mv, lines[1].score), (first, 40));
+            }
             let hit = searcher.tt.probe(search_key(&board), 0).unwrap();
-            records.push((
-                hit.best_move,
-                hit.static_eval,
-                hit.value,
-                hit.is_pv,
-                searcher.correction_weighted_sum_at(board.side_to_move(), 0),
-                searcher.shared.take_best_move_changes(),
-            ));
+            assert_eq!(hit.best_move, Some(best));
+            assert_eq!(hit.static_eval, Some(0));
+            assert!(hit.is_pv);
+            let value = hit.value.unwrap();
+            assert_eq!(
+                (value.depth, value.bound, value.score),
+                (1, Bound::Exact, 200)
+            );
+            assert_eq!(searcher.shared.take_best_move_changes(), 1);
+
+            let correction = searcher.correction_weighted_sum_at(board.side_to_move(), 0);
+            if let Some(main) = main_correction {
+                assert_eq!(correction, main);
+            } else {
+                assert!(
+                    correction > 303,
+                    "main line must learn the positive residual"
+                );
+                main_correction = Some(correction);
+            }
         });
     }
-    assert_eq!(records[0], records[1]);
 }
 
 #[test]

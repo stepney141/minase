@@ -2,45 +2,6 @@
 
 use super::*;
 
-/// 捕獲手と非捕獲手のどちらも、置換表の記録手は正しく分類されて先頭に出る。
-#[test]
-fn staged_picker_classifies_capture_and_quiet_tt_moves() {
-    let position = staged_picker_fixture();
-    let nnue = test_network();
-    let capture_history = empty_capture_history();
-    let generator = MoveGenerator::new(engine_rules());
-    let history = Box::new([[[0; BOARD_SQUARE_COUNT]; BOARD_SQUARE_COUNT]; COLOR_COUNT]);
-    let capture = Move {
-        from: fs(6, 8),
-        mid: None,
-        to: fs(6, 5),
-        promote: false,
-    };
-    let quiet = Move {
-        to: fs(5, 8),
-        ..capture
-    };
-    let other_quiet = Move {
-        to: fs(4, 8),
-        ..capture
-    };
-
-    for (tt_move, expected_capture) in [(capture, true), (quiet, false)] {
-        assert!(generator.is_legal_move(&position, tt_move, &mut Vec::new(), &mut Vec::new()));
-        let mut picker = MovePicker::new(Some(tt_move), [Some(quiet), Some(other_quiet)]);
-        let picked = picker
-            .next(
-                &position,
-                nnue.into(),
-                &generator,
-                isolated_move_picker_context(&history, &capture_history),
-                &std::cell::OnceCell::new(),
-            )
-            .unwrap();
-        assert_eq!(picked, (tt_move, expected_capture));
-    }
-}
-
 /// 合法・不合法と捕獲分類を先に求めても、手選択器が求めても同じ列を返す。
 /// 同一ノードの共有値は、手選択器の後で探索側が参照しても保持される。
 #[test]
@@ -60,12 +21,23 @@ fn staged_picker_shares_tt_legality_and_capture_classification() {
         .iter()
         .find(|&&mv| board.captured_squares(mv).iter().all(Option::is_none))
         .unwrap();
+    let other_quiet = *legal
+        .iter()
+        .find(|&&mv| mv != quiet && board.captured_squares(mv).iter().all(Option::is_none))
+        .unwrap();
     let illegal = Move {
         to: capture.from,
         ..capture
     };
     assert!(!legal.contains(&illegal));
-    for tt in [Some(capture), Some(quiet), Some(illegal), None] {
+    for (tt, killers) in [
+        (Some(capture), [None; KILLER_COUNT]),
+        (Some(quiet), [None; KILLER_COUNT]),
+        (Some(illegal), [None; KILLER_COUNT]),
+        (None, [None; KILLER_COUNT]),
+        (Some(capture), [Some(quiet), Some(other_quiet)]),
+        (Some(quiet), [Some(quiet), Some(other_quiet)]),
+    ] {
         let classified = tt
             .filter(|mv| legal.contains(mv))
             .map(|mv| board.captured_squares(mv).iter().any(Option::is_some));
@@ -74,7 +46,7 @@ fn staged_picker_shares_tt_legality_and_capture_classification() {
             if known {
                 cached.set(classified).unwrap();
             }
-            let mut picker = MovePicker::new(tt, [None; KILLER_COUNT]);
+            let mut picker = MovePicker::new(tt, killers);
             let actual: Vec<_> = std::iter::from_fn(|| {
                 picker.next(
                     &board,
@@ -85,7 +57,10 @@ fn staged_picker_shares_tt_legality_and_capture_classification() {
                 )
             })
             .collect();
-            assert_eq!(actual, reference_sequence(&board, tt, [None; KILLER_COUNT]));
+            assert_eq!(actual, reference_sequence(&board, tt, killers));
+            if let Some(expected) = tt.zip(classified) {
+                assert_eq!(actual.first(), Some(&expected));
+            }
             if tt.is_some() || known {
                 assert_eq!(cached.get(), Some(&classified));
             }

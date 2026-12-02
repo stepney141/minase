@@ -1,28 +1,26 @@
 //! 先読みを検査する。
 
 use super::*;
+use crate::search::SearchProgress;
 use crate::search::alphabeta::root::RootMoveStats;
 use crate::search::params;
 
-/// 指定した`elapsed`呼び出しで先読みの的中時刻を記録する時計。
-struct HitOnElapsedCallClock<'a> {
-    elapsed: Duration,
-    hit: Duration,
-    calls: AtomicU64,
-    hit_on_call: u64,
+/// 完了通知の後、境界の時間を取得するときに的中を届ける。
+/// 境界は時刻より先に的中を読むため、通知を受け取るのは次の反復の開始判定。
+struct HitAfterProgressClock<'a> {
+    clock: &'a ManualClock,
+    completed: AtomicBool,
     hit_ns: &'a AtomicU64,
 }
 
-impl SearchClock for HitOnElapsedCallClock<'_> {
+impl SearchClock for HitAfterProgressClock<'_> {
     fn elapsed(&self) -> Duration {
-        let call = self.calls.fetch_add(1, AtomicOrdering::Relaxed) + 1;
-        if call == self.hit_on_call {
-            self.hit_ns.store(
-                self.hit.as_nanos().try_into().unwrap(),
-                AtomicOrdering::Relaxed,
-            );
+        let now = self.clock.elapsed();
+        if self.completed.swap(false, AtomicOrdering::Relaxed) {
+            self.hit_ns
+                .store(now.as_nanos().try_into().unwrap(), AtomicOrdering::Relaxed);
         }
-        self.elapsed
+        now
     }
 }
 
@@ -64,8 +62,10 @@ fn run_fixed_scaled_ponder(
     depth_limit: u32,
     clock: &dyn SearchClock,
     hit_ns: &AtomicU64,
+    on_progress: Option<&mut dyn FnMut(SearchProgress)>,
+    on_poll: Option<&mut dyn FnMut(u32)>,
     iteration_hook: impl FnMut(u32, bool) -> bool,
-) -> WorkerOutcome {
+) -> (WorkerOutcome, StopReason) {
     let position = bare_kings();
     let root_moves = legal_moves(&position);
     assert!(root_moves.len() > 1);
@@ -92,7 +92,7 @@ fn run_fixed_scaled_ponder(
         time_reduction: 1_000,
         ponder_search_started: false,
     };
-    run_main_worker_with_iteration_hook(
+    let outcome = run_main_worker_with_iteration_hook(
         test_network().into(),
         &position,
         engine_rules(),
@@ -114,13 +114,14 @@ fn run_fixed_scaled_ponder(
         &mut histories.continuation_correction[0],
         &histories.continuation,
         &histories.pawn,
-        None,
-        None,
+        on_progress,
+        on_poll,
         true,
         false,
         fixed_ponder_scaling_coefficients(),
         iteration_hook,
-    )
+    );
+    (outcome, shared.reason())
 }
 
 /// 指定した先読み反復を持つ主ワーカーの探索器を、的中後の時計検査に通す。
@@ -186,16 +187,15 @@ fn scaled_ponder_budget_reaches_the_post_hit_iteration_boundary() {
     let elapsed = hit + Duration::from_millis(1_100);
     assert!(!should_start_next_iteration(elapsed, hit, base, false,));
     let hit_ns = AtomicU64::new(u64::MAX);
-    // 深さ1の開始、進捗、境界の時計取得に続く4回目が、深さ2の開始時刻である。
-    let clock = HitOnElapsedCallClock {
-        elapsed,
-        hit,
-        calls: AtomicU64::new(0),
-        hit_on_call: 4,
-        hit_ns: &hit_ns,
+    let clock = ManualClock::new(Duration::ZERO);
+    let mut completed = |progress: SearchProgress| {
+        if progress.lines[0].depth == 1 {
+            clock.set(elapsed);
+            hit_ns.store(hit.as_nanos().try_into().unwrap(), AtomicOrdering::Relaxed);
+        }
     };
-
-    let outcome = run_fixed_scaled_ponder(2, &clock, &hit_ns, |_depth, _stable| false);
+    let (outcome, _) =
+        run_fixed_scaled_ponder(2, &clock, &hit_ns, Some(&mut completed), None, |_, _| false);
     assert_eq!(outcome.result.depth, 2);
 }
 
@@ -214,7 +214,7 @@ fn scaled_ponder_budget_reaches_the_in_iteration_hit_recheck() {
     let clock = ManualClock::new(started);
     let hit_ns = AtomicU64::new(u64::MAX);
     let checked = std::cell::Cell::new(false);
-    let outcome = run_fixed_scaled_ponder(3, &clock, &hit_ns, |depth, stable| {
+    let (outcome, _) = run_fixed_scaled_ponder(3, &clock, &hit_ns, None, None, |depth, stable| {
         if depth != 3 {
             return false;
         }
@@ -623,53 +623,57 @@ fn ponder_mate_stop_waits_for_hit_and_stops_before_the_next_iteration() {
         .into_iter()
         .find(|mv| mv.from == fs(6, 10) && mv.to == fs(6, 1))
         .expect("the rook must be able to capture the last royal");
-    let root_moves = [root_move];
-    let history_keys = [search_key(&position)];
+    let snapshot = SearchSnapshot::from_parts(
+        position,
+        engine_rules(),
+        SearchRepetition::R1 {
+            consecutive_attacking_moves: [0; 2],
+        },
+        Vec::new(),
+        vec![root_move],
+    )
+    .unwrap();
     let limits = SearchLimits::new(Some(2), None, None, Some(clock(1_000_000, 0, 0)))
         .expect("the test clock must be valid");
-    let run = |clock: &dyn SearchClock, hit_ns: &AtomicU64| {
-        run_search_team(
-            test_network().into(),
-            &position,
-            engine_rules(),
-            SearchRepetition::R1 {
-                consecutive_attacking_moves: [0; 2],
-            },
-            DRAW_SCORE,
-            &root_moves,
-            NonZeroUsize::MIN,
-            &history_keys,
+    let run = |clock: &dyn SearchClock,
+               control: &crate::search::CurrentThreadSearchControl,
+               progress: Option<&mut dyn FnMut(SearchProgress)>| {
+        crate::search::search_on_current_thread(
+            test_network(),
+            &snapshot,
             &limits,
-            &AtomicBool::new(false),
-            DEFAULT_THREADS,
-            &small_tt(),
+            &mut small_tt(),
             &mut crate::search::HistoryTables::new(DEFAULT_THREADS),
-            None,
             clock,
-            hit_ns,
-            true,
+            control,
+            progress,
+            None,
         )
+        .unwrap()
     };
 
+    let manual = ManualClock::new(Duration::from_millis(1));
     let pre_hit = run(
-        &ManualClock::new(Duration::from_millis(1)),
-        &AtomicU64::new(u64::MAX),
+        &manual,
+        &crate::search::CurrentThreadSearchControl::new(true),
+        None,
     );
-    assert_eq!(pre_hit.result.depth, 2);
+    assert_eq!(pre_hit.lines[0].depth, 2);
     assert_eq!(pre_hit.stop_reason, StopReason::DepthCompleted);
 
-    let hit_ns = AtomicU64::new(u64::MAX);
-    // 深さ1の開始と進捗が1、2回目であり、3回目の境界時刻の取得後に的中する。
-    let clock = HitOnElapsedCallClock {
-        elapsed: Duration::from_millis(1),
-        hit: Duration::from_millis(1),
-        calls: AtomicU64::new(0),
-        hit_on_call: 3,
-        hit_ns: &hit_ns,
+    let control = crate::search::CurrentThreadSearchControl::new(true);
+    let clock = HitAfterProgressClock {
+        clock: &manual,
+        completed: AtomicBool::new(false),
+        hit_ns: &control.hit_ns,
     };
-    let hit_before_next_iteration = run(&clock, &hit_ns);
-    assert_eq!(hit_before_next_iteration.result.depth, 1);
-    assert_eq!(hit_before_next_iteration.result.score, MATE - 1);
+    let mut completed = |progress: SearchProgress| {
+        assert_eq!(progress.lines[0].depth, 1);
+        clock.completed.store(true, AtomicOrdering::Relaxed);
+    };
+    let hit_before_next_iteration = run(&clock, &control, Some(&mut completed));
+    assert_eq!(hit_before_next_iteration.lines[0].depth, 1);
+    assert_eq!(hit_before_next_iteration.lines[0].score, Some(MATE - 1));
     assert_eq!(hit_before_next_iteration.stop_reason, StopReason::SoftLimit);
 }
 
@@ -720,138 +724,40 @@ fn ponder_aspiration_research_preserves_iteration_start_and_stability() {
     });
 }
 
-// 的中前の反復は最初の時計検査点で開始判定を当て直し、完了済みの深さを保つ。
-// 的中1000 msとhard 300 msに対し、反復の予測完了が1300 msを超える開始時刻を使う。
+// 的中前の反復は最初の時計検査点で開始判定を当て直し、完了済みの深さと主変化を保つ。
+// 予測完了はhardを越えるが、的中からの実経過はわずか10 ms。
 #[test]
 fn ponder_long_iteration_stops_on_hit_without_spending_hard_budget() {
-    let started_ms = 1300 * 100 / params::iteration_ratio() as u64 + 1;
-    for threads in [1, 2] {
-        let clock = Arc::new(ManualClock::new(Duration::from_millis(started_ms)));
-        let hit_ns = Arc::new(AtomicU64::new(u64::MAX));
-        let stop = AtomicBool::new(false);
-        let shared = SharedSearch {
-            external_stop: &stop,
-            team_stop: AtomicBool::new(false),
-            stop_reason: AtomicU8::new(0),
-            total_nodes: AtomicU64::new(0),
-            best_move_changes: AtomicU64::new(0),
-            increase_depth: AtomicBool::new(true),
-            node_limit: None,
-            clock: clock.as_ref(),
-            hard_limit: Some(HardLimit {
-                duration: Duration::from_millis(300),
-                hit_ns: &hit_ns,
-            }),
-        };
-        let position = Position::initial();
-        let roots = legal_moves(&position);
-        let table = small_tt();
-        let completed_depth = AtomicU64::new(0);
-        let mut histories = crate::search::HistoryTables::new(worker_count(threads));
-        let continuation_history = &histories.continuation;
-        let pawn_history = &histories.pawn;
-        let outcomes = run_worker_team(&mut histories.workers, &shared, |worker_index, history| {
-            let mut captures = empty_capture_history();
-            let correction_values = new_correction_values();
-            let mut continuation_correction =
-                super::super::correction::ContinuationCorrectionHistory::new();
-            let completed = run_auxiliary_worker(
-                test_network().into(),
-                &position,
-                engine_rules(),
-                SearchRepetition::R1 {
-                    consecutive_attacking_moves: [0; 2],
-                },
-                DRAW_SCORE,
-                &roots,
-                1,
-                &RepetitionHistory::new(&[]),
-                1,
-                worker_index.max(1),
-                &shared,
-                &table,
-                history,
-                &mut captures,
-                &correction_values,
-                &mut continuation_correction,
-                continuation_history,
-                pawn_history,
-            );
-            if worker_index != 0 {
-                return completed;
-            }
-            assert_eq!(completed.result.depth, 1);
-            completed_depth.store(u64::from(completed.result.depth), AtomicOrdering::Relaxed);
-            let repetition_history = RepetitionHistory::new(&[]);
-            let mut searcher = new_searcher(
-                test_network().into(),
-                &position,
-                engine_rules(),
-                SearchRepetition::R1 {
-                    consecutive_attacking_moves: [0; 2],
-                },
-                DRAW_SCORE,
-                0,
-                &repetition_history,
-                &shared,
-                &table,
-                history,
-                &mut captures,
-                &correction_values,
-                &mut continuation_correction,
-                continuation_history,
-                pawn_history,
-            );
-            searcher.ponder_iteration = Some(PonderIteration {
-                started: clock.elapsed(),
-                stable: false,
-                mate_early_stop: false,
-                checked: false,
-                budget: TimeBudget {
-                    deadline: false,
-                    soft: Duration::from_millis(300),
-                    hard: Duration::from_millis(300),
-                },
-            });
-            clock.set(Duration::from_millis(1000));
-            let (_sender, events) = mpsc::channel();
-            let notification = SearchHandle {
-                events,
-                clock: clock.clone(),
-                hit_ns: Arc::clone(&hit_ns),
-                stop: Arc::new(AtomicBool::new(false)),
-                thread: None,
-            };
-            notification.ponderhit();
-            clock.set(Duration::from_millis(1010));
-            // 的中後も次の検査点までは続け、その検査点でhardを使い切らず止める。
-            searcher.nodes = STOP_CHECK_INTERVAL - 1;
-            assert!(searcher.enter_node());
-            assert!(!searcher.enter_node());
-            assert_eq!(searcher.stop_reason, Some(StopReason::SoftLimit));
-            let average = completed
-                .returned_move_average
-                .expect("the completed depth must have an average");
-            searcher.root_move_stats.push((
-                completed.result.best_move,
-                RootMoveStats {
-                    effort: 1,
-                    averages: Some((average, 0)),
-                },
-            ));
-            crate::search::alphabeta::deepening::main_worker_outcome(
-                &searcher,
-                completed.result,
-                completed.lines,
-                1000,
-            )
+    let started = Duration::from_secs(200);
+    let hit = Duration::from_secs(201);
+    let elapsed = hit + Duration::from_millis(10);
+    let base = fixed_ponder_budget();
+    assert!(elapsed - hit < base.hard);
+    assert!(!iteration_prediction_fits(started, hit, base, false));
+    let clock = ManualClock::new(started);
+    let hit_ns = AtomicU64::new(u64::MAX);
+    let (completed, _) = run_fixed_scaled_ponder(1, &clock, &hit_ns, None, None, |_, _| false);
+    assert_eq!(completed.result.depth, 1);
+
+    let later_iteration = std::cell::Cell::new(false);
+    let notified = std::cell::Cell::new(false);
+    let mut poll = |_| {
+        if later_iteration.get() && !notified.replace(true) {
+            hit_ns.store(hit.as_nanos().try_into().unwrap(), AtomicOrdering::Relaxed);
+            clock.set(elapsed);
+        }
+    };
+    let (stopped, reason) =
+        run_fixed_scaled_ponder(2, &clock, &hit_ns, None, Some(&mut poll), |depth, _| {
+            later_iteration.set(depth == 2);
+            depth == 2
         });
-        assert_eq!(shared.reason(), StopReason::SoftLimit);
-        assert!(
-            u64::from(select_worker_outcome(&outcomes).result.depth)
-                >= completed_depth.load(AtomicOrdering::Relaxed)
-        );
-    }
+    assert!(notified.get());
+    assert_eq!(stopped.result.depth, completed.result.depth);
+    assert_eq!(stopped.result.score, completed.result.score);
+    assert_eq!(stopped.result.best_move, completed.result.best_move);
+    assert_eq!(stopped.lines[0].pv, completed.lines[0].pv);
+    assert_eq!(reason, StopReason::SoftLimit);
 }
 
 // 開始判定の当て直しによる中断では、ワーカーの完了済み反復から結果を選ぶ。

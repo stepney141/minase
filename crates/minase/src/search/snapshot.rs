@@ -237,7 +237,7 @@ mod tests {
     fn multi_pv_defaults_and_validates_bounds() {
         let snapshot = SearchSnapshot::from_game(&Game::new(Rules::JCSA)).unwrap();
         assert_eq!(snapshot.multi_pv().get(), 1);
-        for value in [1, MULTI_PV_LIMIT] {
+        for value in [1, 35_856] {
             assert_eq!(
                 snapshot
                     .clone()
@@ -248,7 +248,7 @@ mod tests {
                 value
             );
         }
-        for value in [0, MULTI_PV_LIMIT + 1, usize::MAX] {
+        for value in [0, 35_857, usize::MAX] {
             assert!(
                 matches!(snapshot.clone().with_multi_pv(value), Err(SearchError::InvalidMultiPv { value: rejected }) if rejected == value)
             );

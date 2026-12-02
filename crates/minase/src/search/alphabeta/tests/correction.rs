@@ -6,7 +6,6 @@ use core::cmp::Ordering::{Equal, Greater, Less};
 use super::*;
 #[cfg(feature = "tuning")]
 use crate::eval::nnue::EVALUATION_LIMIT;
-use crate::search::alphabeta::correction::correction_update_bonus;
 #[cfg(feature = "tuning")]
 use crate::search::alphabeta::pruning::corrected_static_eval;
 use minase_core::Color;
@@ -186,9 +185,7 @@ fn correction_update_applies_one_observation_to_all_five_tables() {
     let board = bare_kings();
     with_root_searcher(&board, &[], |searcher| {
         let side = board.side_to_move();
-        let bonus = correction_update_bonus(50, 3, Bound::Exact, false, 20, 29, 100).unwrap();
-        assert_eq!(bonus, 31);
-        searcher.apply_correction_bonus(side, 0, bonus);
+        searcher.apply_correction_bonus(side, 0, 31);
 
         for (key, table, expected) in [
             (searcher.material_keys[0], CorrectionTableKind::Material, 26),
@@ -207,6 +204,101 @@ fn correction_update_applies_one_observation_to_all_five_tables() {
         ] {
             assert_eq!(searcher.correction.read(side, key, table), expected);
         }
+    });
+}
+
+#[test]
+fn continuation_correction_shares_rotated_contexts_and_uses_the_resulting_previous_piece() {
+    let board = bare_kings();
+    let at = |file, kind, promote| MoveRecord {
+        mv: Move {
+            promote,
+            ..step(sq(file, 7), sq(file, 8))
+        },
+        piece: PieceCode::new(Color::Black, kind).unwrap(),
+        captured: None,
+    };
+    let pawn = at(2, PieceKind::Pawn, true);
+    let previous = at(4, PieceKind::Pawn, true);
+    let gold = at(4, PieceKind::GoldGeneral, false);
+    let far = at(6, PieceKind::Rook, false);
+    let middle = at(8, PieceKind::SilverGeneral, false);
+    let contexts = [
+        Some(far),
+        None,
+        Some(middle),
+        None,
+        Some(pawn),
+        Some(previous),
+    ];
+    let rotate = |mut record: MoveRecord| {
+        let rotate_square =
+            |sq: Square| Square::from_dense(BOARD_SQUARE_COUNT - 1 - sq.dense_index()).unwrap();
+        record.mv.from = rotate_square(record.mv.from);
+        record.mv.to = rotate_square(record.mv.to);
+        record.piece = PieceCode::new(Color::White, record.piece.kind().unwrap()).unwrap();
+        record
+    };
+    with_root_searcher(&board, &[], |searcher| {
+        let path = |records: [Option<MoveRecord>; 6]| {
+            records
+                .into_iter()
+                .map(|record| PathMove {
+                    record,
+                    attacking: None,
+                })
+                .collect()
+        };
+        searcher.path_moves = path(contexts);
+        searcher.continuation_correction.values_mut().fill(0);
+        searcher.apply_correction_bonus(Color::Black, 6, 128);
+        let clear_position_tables = |searcher: &Searcher<'_>| {
+            for side in Color::ALL {
+                for (key, table) in position_correction_entries(&board) {
+                    searcher.correction.store(side, key, table, 0);
+                }
+            }
+        };
+        clear_position_tables(searcher);
+        let observe = |searcher: &Searcher<'_>, side| searcher.correction_weighted_sum_at(side, 6);
+        let learned = observe(searcher, Color::Black);
+        assert!(learned > 0);
+        searcher.path_moves = path(contexts.map(|entry| entry.map(rotate)));
+        assert_eq!(observe(searcher, Color::White), learned);
+
+        let mut equivalent = contexts;
+        equivalent[5] = Some(gold);
+        equivalent[4] = Some(MoveRecord {
+            mv: Move {
+                promote: false,
+                ..pawn.mv
+            },
+            ..pawn
+        });
+        searcher.path_moves = path(equivalent);
+        assert_eq!(observe(searcher, Color::Black), learned);
+
+        for alternative in [None, Some(at(2, PieceKind::GoldGeneral, false))] {
+            let mut changed = contexts;
+            changed[4] = alternative;
+            searcher.path_moves = path(changed);
+            assert!(observe(searcher, Color::Black) < learned);
+        }
+        let mut changed = contexts;
+        changed[5] = Some(at(4, PieceKind::Pawn, false));
+        searcher.path_moves = path(changed);
+        assert_eq!(observe(searcher, Color::Black), 0);
+
+        let mut no_context = contexts;
+        no_context[4] = None;
+        searcher.path_moves = path(no_context);
+        let before = observe(searcher, Color::Black);
+        searcher.apply_correction_bonus(Color::Black, 6, 128);
+        clear_position_tables(searcher);
+        let learned = observe(searcher, Color::Black);
+        assert!(learned > before);
+        searcher.path_moves = path(no_context.map(|entry| entry.map(rotate)));
+        assert_eq!(observe(searcher, Color::White), learned);
     });
 }
 

@@ -75,8 +75,18 @@ fn time_advantage_clock_requires_opponent_remaining_time() {
 // 確定した局面、規則、履歴およびルート合法手を一括して複製する。
 #[test]
 fn snapshot_is_constructed_from_one_game_state() {
-    let game = minase_core::Game::new(Rules::JCSA);
+    let mut game = minase_core::Game::new(Rules {
+        repetition: minase_core::RepetitionRule::R3,
+        ..Rules::LISHOGI
+    });
+    assert_ne!(game.rules().moves, Rules::JCSA.moves);
+    let first = game.legal_moves()[0];
+    game.play(first).unwrap();
+    assert_eq!(game.position().side_to_move(), Color::White);
+    assert_ne!(game.position(), &Position::initial());
+    assert_eq!(game.repetition_key_history().len(), 2);
     let snapshot = SearchSnapshot::from_game(&game).unwrap();
+    assert_eq!(snapshot.repetition(), SearchRepetition::R3);
 
     assert_eq!(snapshot.position(), game.position());
     assert_eq!(snapshot.rules(), game.rules().moves);

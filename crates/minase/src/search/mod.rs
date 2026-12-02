@@ -182,8 +182,5 @@ pub const DEFAULT_THREADS: NonZeroUsize = NonZeroUsize::new(1).unwrap();
 
 #[cfg(all(test, feature = "native"))]
 mod tests {
-    #[test]
-    fn multi_pv_limit_matches_policy_size() {
-        assert_eq!(super::MULTI_PV_LIMIT, crate::nn::POLICY_SIZE);
-    }
+    const _: () = assert!(super::MULTI_PV_LIMIT == crate::nn::POLICY_SIZE);
 }

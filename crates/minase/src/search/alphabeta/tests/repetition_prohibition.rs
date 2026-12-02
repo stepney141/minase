@@ -529,7 +529,7 @@ pub(super) fn articles_31_r2_and_23_forbidden_tt_killer_and_quiet_moves_do_not_c
                         _ => unreachable!(),
                     };
                     // 全窓の比較以外では子の値を固定し、深い反復や静止探索の差を除く。
-                    // 固定した値ではLMRの減深量自体の違いは観測できない。
+                    // `forbidden_move_does_not_reduce_the_first_allowed_search`は別に深さの段差を検査する。
                     if mode != "full" {
                         for &mv in &allowed {
                             let mut child = current.clone();
@@ -596,6 +596,122 @@ pub(super) fn articles_31_r2_and_23_forbidden_tt_killer_and_quiet_moves_do_not_c
             }
             assert_eq!(outcomes[0], outcomes[1], "source={source}, mode={mode}");
         }
+    }
+}
+
+/// 隔離プロセスの固定係数で、禁止手の直後に読む最初の許可手に減深が掛からないことを確かめる。
+#[cfg(feature = "tuning")]
+pub(super) fn forbidden_move_does_not_reduce_the_first_allowed_search() {
+    let nnue = fixed_network();
+    let (mut game, cycle) = cycle_fixture(RepetitionRule::R2, false);
+    play(&mut game, &cycle[..3]);
+    let snapshot = SearchSnapshot::from_game(&game).unwrap();
+    let forbidden = cycle[3];
+    let board = snapshot.position();
+    let allowed = game.legal_moves();
+    let target = allowed[0];
+    assert!(!allowed.contains(&forbidden));
+    let reference = SearchSnapshot::from_parts(
+        board.clone(),
+        snapshot.rules(),
+        SearchRepetition::R1 {
+            consecutive_attacking_moves: [0; 2],
+        },
+        Vec::new(),
+        allowed.clone(),
+    )
+    .unwrap();
+
+    let mut child = board.clone();
+    child.make_move_unchecked(target, snapshot.rules());
+    for source in ["tt", "killer", "quiet"] {
+        let setup = |searcher: &mut Searcher<'_>, include_forbidden: bool| {
+            searcher.null_move_ply = Some(0);
+            let root_hint = (include_forbidden && source == "tt").then_some(forbidden);
+            searcher.tt.store(
+                search_key(board),
+                0,
+                0,
+                Some(0),
+                Bound::Upper,
+                root_hint,
+                0,
+                false,
+            );
+            if include_forbidden && source == "killer" {
+                searcher.killers[0][0] = Some(forbidden);
+            }
+            for (mv, score) in [(forbidden, 1600), (target, 1000)] {
+                searcher.history[board.side_to_move().index()][mv.from.dense_index()]
+                    [mv.to.dense_index()] = score;
+            }
+            // 深さ9の最初の手は深さ8。禁止手を順位に数えると固定の2手減深で深さ6になり、
+            // 深さ7の下界を誤用して、実際にβを超える手を捨てる。
+            searcher.tt.store(
+                search_key(&child),
+                7,
+                100,
+                Some(-1000),
+                Bound::Lower,
+                None,
+                1,
+                true,
+            );
+            for reply in legal_moves(&child) {
+                let mut grandchild = child.clone();
+                grandchild.make_move_unchecked(reply, snapshot.rules());
+                searcher.tt.store(
+                    search_key(&grandchild),
+                    16,
+                    1000,
+                    Some(1000),
+                    Bound::Exact,
+                    None,
+                    2,
+                    true,
+                );
+            }
+            for &mv in allowed.iter().filter(|&&mv| mv != target) {
+                let mut alternative = board.clone();
+                alternative.make_move_unchecked(mv, snapshot.rules());
+                searcher.tt.store(
+                    search_key(&alternative),
+                    16,
+                    1000,
+                    Some(1000),
+                    Bound::Exact,
+                    None,
+                    1,
+                    true,
+                );
+            }
+        };
+        let mut expected = None;
+        with_snapshot(&reference, &nnue, |searcher| {
+            setup(searcher, false);
+            expected = searcher.search_root(board, &allowed, 9, 9, 0, 1, None);
+        });
+        let (best, score) = expected.unwrap();
+        assert_eq!(best, target);
+        assert!(
+            score >= 1,
+            "{source}: control score {score} must exceed alpha"
+        );
+        with_snapshot(&snapshot, &nnue, |searcher| {
+            setup(searcher, true);
+            let mut current = board.clone();
+            assert_eq!(
+                searcher.negamax(&mut current, 9, 0, 1, 0, false),
+                Some(score),
+                "{source}"
+            );
+            assert_eq!(searcher.pv[0][0], target, "{source}");
+            assert!(
+                searcher.nodes > 1,
+                "{source}: the shallow TT bound must not cut off"
+            );
+            assert_eq!(current, *board);
+        });
     }
 }
 
@@ -730,6 +846,70 @@ fn articles_31_r2_r3_and_23_p2_live_paths_use_repetition_keys_and_tt_keeps_right
                 assert_eq!(searcher.path_keys, vec![waiting.zobrist()]);
                 assert!(searcher.path_moves.is_empty());
                 assert_eq!(searcher.null_move_boundary, None);
+            });
+
+            // 同じ盤面で成り権のない着手が、実探索中に積んだ子を再現する。
+            with_snapshot(&snapshot, &nnue, |searcher| {
+                let mut current = waiting.clone();
+                let gold = step(sq(10, 10), sq(10, 9));
+                let (gold_from, gold_to) = if null {
+                    (gold.to, gold.from)
+                } else {
+                    (gold.from, gold.to)
+                };
+                let mut predecessor = position(
+                    Color::White,
+                    &[
+                        (sq(0, 0), Color::Black, PieceKind::King),
+                        (sq(4, 8), Color::Black, PieceKind::SilverGeneral),
+                        (gold_from, Color::White, PieceKind::GoldGeneral),
+                        (sq(11, 11), Color::White, PieceKind::King),
+                    ],
+                );
+                let replay = step(gold_from, gold_to);
+                let mut repeated = predecessor.clone();
+                repeated.make_move_unchecked(replay, searcher.rules);
+
+                searcher.interrupt_at = Some((u64::from(!null), StopReason::NodeLimit));
+                if null {
+                    assert_eq!(
+                        searcher.search_null_move(&mut current, 1, INFINITY, 0),
+                        None
+                    );
+                } else {
+                    assert_eq!(
+                        searcher.search_move(
+                            &mut current,
+                            gold,
+                            2,
+                            -INFINITY,
+                            INFINITY,
+                            0,
+                            true,
+                            1,
+                            None,
+                            false,
+                        ),
+                        None
+                    );
+                }
+                let key = searcher
+                    .path_state_at_interrupt
+                    .expect("must visit the child")
+                    .path_key;
+                assert_eq!(key, repeated.zobrist());
+                // R3では既往がもう2回要る。nullの手前にある同じ鍵はR2/R3とも数えない。
+                let prior_count = if rule == RepetitionRule::R2 { 0 } else { 2 };
+                if null {
+                    searcher.path_keys.push(key);
+                    searcher.null_move_boundary = Some(searcher.path_keys.len());
+                }
+                searcher
+                    .path_keys
+                    .extend(std::iter::repeat_n(repeated.zobrist(), prior_count));
+                assert!(!searcher.move_is_forbidden(&mut predecessor, replay));
+                searcher.path_keys.push(key);
+                assert!(searcher.move_is_forbidden(&mut predecessor, replay));
             });
         }
     }

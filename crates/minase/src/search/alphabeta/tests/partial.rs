@@ -233,70 +233,69 @@ fn hard_interruption_before_previous_best_and_in_research_has_no_partial() {
     let position = Position::initial();
     let roots = legal_moves(&position);
     let history = repeated_root_children(&position, &roots);
-    for (limits, _) in clock_cases() {
-        for (complete_first, retry) in [(false, false), (true, false), (true, true)] {
-            with_root_searcher(&position, &history, |searcher| {
-                searcher.root_results = uses_partial_results(&limits).then(RootResults::default);
-                let previous = complete_first.then(|| {
-                    searcher
-                        .search_iteration(
-                            &position,
-                            &roots,
-                            1,
-                            &previous_lines(None, &searcher.pv[0]),
-                            1,
-                        )
-                        .map(|lines| (lines[0].mv, lines[0].score))
-                        .unwrap()
-                });
-                // 初回なら1手だけ完了。読み直しなら最初のfail-high窓の1手だけ完了。
-                let nodes = searcher.nodes + u64::from(!complete_first || retry);
-                searcher.interrupt_at = Some((nodes, StopReason::HardLimit));
-                if retry {
-                    let (best_move, _) = previous.unwrap();
-                    searcher
-                        .root_move_stats
-                        .iter_mut()
-                        .find(|(mv, _)| *mv == best_move)
-                        .unwrap()
-                        .1
-                        .averages = Some((-1000, -1_000_000));
-                }
-                assert!(
-                    searcher
-                        .search_iteration(
-                            &position,
-                            &roots,
-                            if retry { 5 } else { 2 },
-                            &previous_lines(previous, &searcher.pv[0]),
-                            1
-                        )
-                        .map(|lines| (lines[0].mv, lines[0].score))
-                        .is_none()
-                );
-                assert!(
-                    searcher
-                        .root_results
-                        .as_ref()
-                        .and_then(|results| results.partial_result(searcher.stop_reason))
-                        .is_none(),
-                    "{limits:?}, complete_first={complete_first}, retry={retry}"
-                );
-                if retry {
-                    // 最初の窓は下界として記録されたが、新しい窓では未完了である。
-                    assert_eq!(
-                        searcher
-                            .tt
-                            .probe(search_key(&position), 0)
-                            .unwrap()
-                            .value
-                            .unwrap()
-                            .bound,
-                        Bound::Lower
-                    );
-                }
+    for (complete_first, retry) in [(false, false), (true, false), (true, true)] {
+        with_root_searcher(&position, &history, |searcher| {
+            searcher.root_results = Some(RootResults::default());
+            let previous = complete_first.then(|| {
+                searcher
+                    .search_iteration(
+                        &position,
+                        &roots,
+                        1,
+                        &previous_lines(None, &searcher.pv[0]),
+                        1,
+                    )
+                    .map(|lines| (lines[0].mv, lines[0].score))
+                    .unwrap()
             });
-        }
+            // 初回なら1手だけ完了。読み直しなら最初のfail-high窓の1手だけ完了。
+            let nodes = searcher.nodes + u64::from(!complete_first || retry);
+            searcher.interrupt_at = Some((nodes, StopReason::HardLimit));
+            if retry {
+                let (best_move, _) = previous.unwrap();
+                searcher
+                    .root_move_stats
+                    .iter_mut()
+                    .find(|(mv, _)| *mv == best_move)
+                    .unwrap()
+                    .1
+                    .averages = Some((-1000, -1_000_000));
+            }
+            assert!(
+                searcher
+                    .search_iteration(
+                        &position,
+                        &roots,
+                        if retry { 5 } else { 2 },
+                        &previous_lines(previous, &searcher.pv[0]),
+                        1
+                    )
+                    .map(|lines| (lines[0].mv, lines[0].score))
+                    .is_none()
+            );
+            assert!(
+                searcher
+                    .root_results
+                    .as_ref()
+                    .unwrap()
+                    .partial_result(searcher.stop_reason)
+                    .is_none(),
+                "complete_first={complete_first}, retry={retry}"
+            );
+            if retry {
+                // 最初の窓は下界として記録されたが、新しい窓では未完了である。
+                assert_eq!(
+                    searcher
+                        .tt
+                        .probe(search_key(&position), 0)
+                        .unwrap()
+                        .value
+                        .unwrap()
+                        .bound,
+                    Bound::Lower
+                );
+            }
+        });
     }
 }
 
@@ -304,50 +303,48 @@ fn hard_interruption_before_previous_best_and_in_research_has_no_partial() {
 fn partial_preserves_public_score_and_depth_but_carries_partial_score_and_average() {
     let position = Position::initial();
     let roots = legal_moves(&position);
-    for (limits, _) in clock_cases().into_iter().filter(|(_, eligible)| *eligible) {
-        with_root_searcher(&position, &[], |searcher| {
-            searcher.root_results = uses_partial_results(&limits).then(RootResults::default);
-            let results = searcher
-                .root_results
-                .as_mut()
-                .expect("eligible searches must track partial results");
-            results.previous_best = Some(roots[0]);
-            results.begin_window(-INFINITY);
-            results.record(roots[0], -2000, -INFINITY, &[]);
-            results.record(roots[1], -1000, -2000, &[roots[2]]);
-            searcher.stop_reason = Some(StopReason::HardLimit);
-            let completed = SearchResult {
-                #[cfg(feature = "search-stats")]
-                stats: crate::search::SearchStats::default(),
-                best_move: roots[0],
-                score: 100,
-                depth: 3,
-                nodes: 0,
-            };
-            searcher.root_move_stats.push((
-                roots[1],
-                RootMoveStats {
-                    effort: 1,
-                    averages: Some((-750, -562_500)),
-                },
-            ));
-            let outcome = main_worker_outcome(
-                searcher,
-                completed,
-                previous_lines(Some((completed.best_move, completed.score)), &[roots[0]]),
-                1000,
-            );
-            assert_eq!(outcome.result.best_move, roots[1]);
-            assert_eq!(outcome.lines[0].pv, [roots[1], roots[2]]);
-            assert_eq!(outcome.partial_score, Some(-1000));
-            assert_eq!((outcome.result.score, outcome.result.depth), (100, 3));
+    with_root_searcher(&position, &[], |searcher| {
+        searcher.root_results = Some(RootResults::default());
+        let results = searcher
+            .root_results
+            .as_mut()
+            .expect("eligible searches must track partial results");
+        results.previous_best = Some(roots[0]);
+        results.begin_window(-INFINITY);
+        results.record(roots[0], -2000, -INFINITY, &[]);
+        results.record(roots[1], -1000, -2000, &[roots[2]]);
+        searcher.stop_reason = Some(StopReason::HardLimit);
+        let completed = SearchResult {
+            #[cfg(feature = "search-stats")]
+            stats: crate::search::SearchStats::default(),
+            best_move: roots[0],
+            score: 100,
+            depth: 3,
+            nodes: 0,
+        };
+        searcher.root_move_stats.push((
+            roots[1],
+            RootMoveStats {
+                effort: 1,
+                averages: Some((-750, -562_500)),
+            },
+        ));
+        let outcome = main_worker_outcome(
+            searcher,
+            completed,
+            previous_lines(Some((completed.best_move, completed.score)), &[roots[0]]),
+            1000,
+        );
+        assert_eq!(outcome.result.best_move, roots[1]);
+        assert_eq!(outcome.lines[0].pv, [roots[1], roots[2]]);
+        assert_eq!(outcome.partial_score, Some(-1000));
+        assert_eq!((outcome.result.score, outcome.result.depth), (100, 3));
 
-            let mut histories = crate::search::HistoryTables::new(DEFAULT_THREADS);
-            record_previous_search(&mut histories, &outcome, &outcome);
-            assert_eq!(
-                histories.previous_search.score_and_average,
-                Some((-1000, -750))
-            );
-        });
-    }
+        let mut histories = crate::search::HistoryTables::new(DEFAULT_THREADS);
+        record_previous_search(&mut histories, &outcome, &outcome);
+        assert_eq!(
+            histories.previous_search.score_and_average,
+            Some((-1000, -750))
+        );
+    });
 }

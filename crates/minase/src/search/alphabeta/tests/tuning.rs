@@ -4,9 +4,7 @@
 use super::*;
 #[cfg(feature = "tuning")]
 use crate::search::alphabeta::{
-    correction::{
-        CorrectionTable, CorrectionTableKind, correction_from_weighted_sum, correction_update_bonus,
-    },
+    correction::{CorrectionTableKind, correction_update_bonus},
     pruning::{
         capture_futility_value, continuation_history_prunes, futility_value, late_move_limit,
         lmr_base, quiet_see_margin, razoring_margin, reverse_futility_margin, see_margin,
@@ -33,6 +31,7 @@ fn tuning_parameters_in_isolated_process() {
             "time instability integration",
             "ponder bonus integration",
             "disabled capture history",
+            "carried history ordering",
             "disabled history decay",
             "disabled capture history decay",
             "lmp base",
@@ -40,6 +39,7 @@ fn tuning_parameters_in_isolated_process() {
             "lmp non improving",
             "lmp zero limit",
             "r2 lmp zero limit",
+            "r2 forbidden lmr",
             "r2 lmp small limit",
             "r2 lmp large limit",
             "reverse futility margin",
@@ -240,6 +240,11 @@ fn tuning_parameters_in_isolated_process() {
         super::captures::zero_capture_scale_preserves_reference_order();
         return;
     }
+    if scenario == "carried history ordering" {
+        super::history::history_carry_orders_quiets_with_a_fresh_transposition_table();
+        return;
+    }
+
     if scenario == "disabled history decay" {
         params::set("HistoryDecay", 0).unwrap();
         params::set("CaptureHistoryDecay", 0).unwrap();
@@ -250,6 +255,25 @@ fn tuning_parameters_in_isolated_process() {
     if scenario == "disabled capture history decay" {
         params::set("CaptureHistoryDecay", 0).unwrap();
         super::capture_history::zero_decay_clears_capture_history_between_searches();
+        return;
+    }
+
+    if scenario == "r2 forbidden lmr" {
+        // 先頭手の通常深さを保ち、誤って2番目とした場合には2手減深する。
+        for (name, value) in [
+            ("LmrBase", 100),
+            ("LmrOffset", 100),
+            ("LmrNonImproving", 0),
+            ("LmrHistoryThreshold", 2000),
+            ("LmrHistoryScale", 0),
+            ("LmrCorrection", 0),
+            ("LmrAlphaEval", 0),
+            ("LmrAllNode", 0),
+            ("LmrNoTtMove", 0),
+        ] {
+            params::set(name, value).unwrap();
+        }
+        super::repetition_prohibition::forbidden_move_does_not_reduce_the_first_allowed_search();
         return;
     }
 
@@ -374,33 +398,91 @@ fn tuning_parameters_in_isolated_process() {
         return;
     }
     assert_eq!(scenario, "parameters");
-    fn material_correction() -> i64 {
-        let values = new_correction_values();
-        let table = CorrectionTable::new(&values);
-        table.update(Color::Black, 7, CorrectionTableKind::Material, 31, 128);
-        i64::from(correction_from_weighted_sum(
-            i64::from(params::correction_material_weight())
-                * i64::from(table.read(Color::Black, 7, CorrectionTableKind::Material)),
-            100,
-        ))
+    fn position_correction_weight(table: CorrectionTableKind) -> i64 {
+        let board = bare_kings();
+        let side = board.side_to_move();
+        let mut weighted_sum = 0;
+        with_root_searcher(&board, &[], |searcher| {
+            store_position_correction(searcher, &board, 0);
+            let (key, _) = position_correction_entries(&board)
+                .into_iter()
+                .find(|&(_, kind)| kind == table)
+                .unwrap();
+            searcher.correction.store(side, key, table, 1024);
+            weighted_sum = searcher.correction_weighted_sum_at(side, 0);
+        });
+        weighted_sum - 303
     }
-    fn pawn_correction() -> i64 {
-        i64::from(correction_from_weighted_sum(
-            i64::from(params::correction_pawn_weight()) * 1024,
-            100,
-        ))
+    fn continuation_correction_weight(distance: usize) -> i64 {
+        let board = bare_kings();
+        let side = board.side_to_move();
+        let mut weighted_sum = 0;
+        with_root_searcher(&board, &[], |searcher| {
+            set_test_path_ply(searcher, 6);
+            for (index, path) in searcher.path_moves.iter_mut().enumerate() {
+                path.record = Some(MoveRecord {
+                    mv: step(sq(index as u8, 1), sq(index as u8, 2)),
+                    piece: PieceCode::new(Color::Black, PieceKind::Pawn).unwrap(),
+                    captured: None,
+                });
+            }
+            store_position_correction(searcher, &board, 0);
+            let indices = searcher.continuation_correction_indices(side, 6).unwrap();
+            for (index, slot) in indices.into_iter().enumerate() {
+                searcher
+                    .continuation_correction
+                    .store(slot, if index == distance { 1024 } else { 0 });
+            }
+            weighted_sum = searcher.correction_weighted_sum_at(side, 6);
+        });
+        weighted_sum
     }
-    fn minor_correction() -> i64 {
-        i64::from(correction_from_weighted_sum(
-            i64::from(params::correction_minor_weight()) * 1024,
-            100,
-        ))
+    fn quiet_precedes(other: Move, preferred: Move, board: &Position) -> i64 {
+        let mut preferred_first = None;
+        with_root_searcher(board, &[], |searcher| {
+            searcher.history[board.side_to_move().index()][other.from.dense_index()]
+                [other.to.dense_index()] = 100;
+            let mut picker = MovePicker::new(None, [None; KILLER_COUNT]);
+            let cache = std::cell::OnceCell::new();
+            let context = searcher_move_picker_context(searcher, 0);
+            let first = std::iter::from_fn(|| {
+                picker.next(
+                    board,
+                    searcher.evaluation,
+                    &searcher.generator,
+                    context,
+                    &cache,
+                )
+            })
+            .map(|(mv, _)| mv)
+            .find(|&mv| mv == preferred || mv == other)
+            .unwrap();
+            preferred_first = Some(first == preferred);
+        });
+        i64::from(preferred_first.unwrap())
     }
-    fn non_pawn_correction() -> i64 {
-        i64::from(correction_from_weighted_sum(
-            i64::from(params::correction_non_pawn_weight()) * 1024,
-            100,
-        ))
+    fn check_ordering() -> i64 {
+        let board = position(
+            Color::Black,
+            &[
+                (sq(0, 0), Color::Black, PieceKind::King),
+                (sq(5, 2), Color::Black, PieceKind::Rook),
+                (sq(6, 8), Color::White, PieceKind::King),
+            ],
+        );
+        quiet_precedes(step(sq(5, 2), sq(4, 2)), step(sq(5, 2), sq(6, 2)), &board)
+    }
+    fn threat_ordering() -> i64 {
+        let board = position(
+            Color::Black,
+            &[
+                (sq(0, 0), Color::Black, PieceKind::King),
+                (sq(6, 4), Color::Black, PieceKind::Rook),
+                (sq(5, 5), Color::White, PieceKind::Pawn),
+                (sq(11, 11), Color::White, PieceKind::King),
+            ],
+        );
+        quiet_precedes(step(sq(6, 4), sq(5, 4)), step(sq(6, 4), sq(7, 4)), &board)
     }
     fn normal_correction_bonus() -> i64 {
         i64::from(
@@ -934,27 +1016,25 @@ fn tuning_parameters_in_isolated_process() {
             super::capture_history::capture_decay_probe,
         ),
         ("CaptureHistoryScale", 200, capture_history_adjustment),
-        ("OrderingCheckBonus", 0, || {
-            i64::from(super::super::ordering::QuietOrderingCoefficients::current().check_bonus)
+        ("OrderingCheckBonus", 0, check_ordering),
+        ("OrderingThreatWeight", 0, threat_ordering),
+        ("CorrectionMaterialWeight", 500, || {
+            position_correction_weight(CorrectionTableKind::Material)
         }),
-        ("OrderingThreatWeight", 0, || {
-            i64::from(super::super::ordering::QuietOrderingCoefficients::current().threat_weight)
+        ("CorrectionPawnWeight", 200, || {
+            position_correction_weight(CorrectionTableKind::Pawn)
         }),
-        ("CorrectionMaterialWeight", 500, material_correction),
-        ("CorrectionPawnWeight", 200, pawn_correction),
-        ("CorrectionMinorWeight", 200, minor_correction),
-        ("CorrectionNonPawnWeight", 200, non_pawn_correction),
+        ("CorrectionMinorWeight", 200, || {
+            position_correction_weight(CorrectionTableKind::Minor)
+        }),
+        ("CorrectionNonPawnWeight", 200, || {
+            position_correction_weight(CorrectionTableKind::BlackNonPawn)
+        }),
         ("CorrectionContinuationWeight", 200, || {
-            i64::from(correction_from_weighted_sum(
-                i64::from(params::correction_continuation_weight()) * 1024,
-                100,
-            ))
+            continuation_correction_weight(0)
         }),
         ("CorrectionContinuation6Weight", 200, || {
-            i64::from(correction_from_weighted_sum(
-                i64::from(params::correction_continuation6_weight()) * 1024,
-                100,
-            ))
+            continuation_correction_weight(2)
         }),
         ("CorrectionBonus", 60, normal_correction_bonus),
         ("CorrectionFailLowBonus", 90, fail_low_correction_bonus),
@@ -1012,7 +1092,25 @@ fn tuning_parameters_in_isolated_process() {
         let original = fixture.iter().find(|&&(n, _)| n == name).unwrap().1;
         let before = observe();
         params::set(name, value).unwrap();
-        assert_ne!(observe(), before, "{name} must affect its calculation");
+        let after = observe();
+        match name {
+            "OrderingCheckBonus" | "OrderingThreatWeight" => {
+                assert_eq!((before, after), (1, 0), "{name}")
+            }
+            "CorrectionMaterialWeight"
+            | "CorrectionPawnWeight"
+            | "CorrectionMinorWeight"
+            | "CorrectionNonPawnWeight"
+            | "CorrectionContinuationWeight"
+            | "CorrectionContinuation6Weight" => {
+                assert_eq!(
+                    (before, after),
+                    (1024 * i64::from(original), 1024 * i64::from(value)),
+                    "{name}"
+                );
+            }
+            _ => assert_ne!(after, before, "{name} must affect its calculation"),
+        }
         assert!(matches!(
             params::set(name, min - 1),
             Err(params::Error::OutOfRange { .. })
@@ -1108,9 +1206,8 @@ fn null_move_eval_scale_changes_reduction() {
 #[cfg(feature = "tuning")]
 fn zero_null_move_eval_scale_matches_base_reduction() {
     params::set("NullMoveEvalScale", 0).unwrap();
-    for depth in [0, 1, 4, 16, MAX_PLY] {
-        let expected =
-            (params::null_move_base() as u32 + depth * params::null_move_slope() as u32) / 1200;
+    // 固定した7,200と傾き400を1,200で割り、小数部を捨てた値。
+    for (depth, expected) in [(0, 6), (1, 6), (4, 7), (16, 11), (256, 91)] {
         for value in [i32::MIN, -1000, 0, 1000, i32::MAX] {
             for beta in [-MATE_THRESHOLD + 1, 0, MATE_THRESHOLD - 1] {
                 assert_eq!(null_move_reduction(depth, value, beta, 37), expected);
@@ -1122,22 +1219,16 @@ fn zero_null_move_eval_scale_matches_base_reduction() {
 #[cfg(feature = "tuning")]
 fn late_move_parameter_changes_search(name: &str) {
     let board = super::late_move::quiet_board();
-    let base = params::lmp_base();
-    let slope = params::lmp_slope();
-    let scale = params::lmp_non_improving();
-    let limit = (base + slope) * scale / 10000;
-    assert_eq!(super::late_move::search_quiet_board(&board).1, limit as u64);
-    let numerator = ((limit + 1) * 10000 + scale - 1) / scale;
-    let boundary = match name {
-        "LmpBase" => numerator - slope,
-        "LmpSlope" => numerator - base,
+    // 深さ1で(1,799 + 48) × 31 / 10,000 => 5。
+    // 和が1,936に達すると初めて6になり、1,935では5のまま。
+    let (below, at) = match name {
+        "LmpBase" => (1887, 1888),
+        "LmpSlope" => (136, 137),
         _ => unreachable!(),
     };
-    params::set(name, boundary).unwrap();
-    assert_eq!(
-        super::late_move::search_quiet_board(&board).1,
-        (limit + 1) as u64
-    );
-    params::set(name, boundary - 1).unwrap();
-    assert_eq!(super::late_move::search_quiet_board(&board).1, limit as u64);
+    assert_eq!(super::late_move::search_quiet_board(&board).1, 5);
+    for (value, count) in [(below, 5), (at, 6)] {
+        params::set(name, value).unwrap();
+        assert_eq!(super::late_move::search_quiet_board(&board).1, count);
+    }
 }

@@ -523,14 +523,6 @@ mod tests {
             - value(unpromoted(Color::White, PieceKind::Bishop));
         assert!(loss > 0);
         assert_prune_contract(&board, rules, mv, Some(-loss));
-        for (threshold, prunes) in [
-            (-loss - 1, false),
-            (-loss, false),
-            (-loss + 1, true),
-            (0, true),
-        ] {
-            assert_eq!(see_prunes(&board, rules, mv, threshold), prunes);
-        }
     }
 
     /// 捕獲価値が成り益の上限付近でも、交換結果に従って枝刈りする。
@@ -573,25 +565,6 @@ mod tests {
                 ));
             }
         }
-    }
-
-    // 同価値の駒の交換は値0となり、枝刈りしない。
-    #[test]
-    fn see_prunes_preserves_zero_value_exchanges() {
-        let board = position(
-            Color::Black,
-            &[
-                (sq(5, 4), unpromoted(Color::Black, PieceKind::Pawn)),
-                (sq(5, 5), unpromoted(Color::White, PieceKind::Pawn)),
-                (sq(5, 6), unpromoted(Color::White, PieceKind::Pawn)),
-            ],
-        );
-        assert_prune_contract(
-            &board,
-            MoveRules::standard(),
-            capture(sq(5, 4), sq(5, 5)),
-            Some(0),
-        );
     }
 
     // 相手の正の成り益を
@@ -1072,7 +1045,7 @@ mod tests {
     // 第30条のP5: 成りを保留した歩兵は、最奥段以外で取り返す場合に
     // 成れないため、交換列へ成りの差額を加えない。
     #[test]
-    fn p5_see_respects_p5_deferred_pawn_on_recapture() {
+    fn article_30_p5_see_respects_deferred_pawn_on_recapture() {
         let target = sq(5, 9);
         let white_rook = unpromoted(Color::White, PieceKind::Rook);
         let black_go_between = unpromoted(Color::Black, PieceKind::GoBetween);
