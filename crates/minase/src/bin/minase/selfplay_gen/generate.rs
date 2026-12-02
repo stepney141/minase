@@ -125,25 +125,12 @@ mod tests {
     #[test]
     fn generation_records_entire_network_file_checksum() {
         let temporary = TemporaryDirectory::new();
-        let args = arguments(&temporary.0);
-        generate(&args).unwrap();
-        let expected: [u8; 32] = Sha256::digest(fs::read(NETWORK).unwrap()).into();
-        let config: serde_json::Value =
-            serde_json::from_slice(&fs::read(args.output_dir.join("config.json")).unwrap())
-                .unwrap();
-        assert_eq!(config["network_checksum"], hex(&expected));
-        let reader =
-            Reader::new(fs::File::open(args.output_dir.join("teacher.mnsd")).unwrap()).unwrap();
-        assert_eq!(reader.header().network_checksum(), &expected);
-    }
-
-    #[test]
-    fn simple_generation_records_entire_network_file_checksum() {
-        let temporary = TemporaryDirectory::new();
-        let mut args = arguments(&temporary.0);
-        let bytes = minase::eval::nnue::test_util::fixed_simple().encode();
-        args.eval_file = temporary.0.join("simple.bin");
-        fs::write(&args.eval_file, &bytes).unwrap();
+        let simple = temporary.0.join("simple.bin");
+        fs::write(
+            &simple,
+            minase::eval::nnue::test_util::fixed_simple().encode(),
+        )
+        .unwrap();
         // 1手で王将を取れる実戦開始形式の局面により、ネットの棋力に終局を依存させない。
         use minase_core::{
             Color::{Black, White},
@@ -166,15 +153,27 @@ mod tests {
             format!("simple 60 {} - 61\n", minase_core::to_sfen(&start)),
         )
         .unwrap();
-        args.openings = Some(opening);
-        args.nodes = 100;
-        args.max_ply = 61;
-        generate(&args).unwrap();
-        let expected: [u8; 32] = Sha256::digest(&bytes).into();
-        let reader =
-            Reader::new(fs::File::open(args.output_dir.join("teacher.mnsd")).unwrap()).unwrap();
-        assert!(reader.header().game_count() >= 1);
-        assert_eq!(reader.header().network_checksum(), &expected);
+        for (index, eval_file) in [Path::new(NETWORK), simple.as_path()]
+            .into_iter()
+            .enumerate()
+        {
+            let mut args = arguments(&temporary.0);
+            args.output_dir = temporary.0.join(format!("output-{index}"));
+            args.eval_file = eval_file.to_owned();
+            args.openings = Some(opening.clone());
+            args.nodes = 100;
+            args.max_ply = 61;
+            generate(&args).unwrap();
+            let expected: [u8; 32] = Sha256::digest(fs::read(eval_file).unwrap()).into();
+            let config: serde_json::Value =
+                serde_json::from_slice(&fs::read(args.output_dir.join("config.json")).unwrap())
+                    .unwrap();
+            let reader =
+                Reader::new(fs::File::open(args.output_dir.join("teacher.mnsd")).unwrap()).unwrap();
+            assert_eq!(config["network_checksum"], hex(&expected));
+            assert_eq!(reader.header().network_checksum(), &expected);
+            assert_eq!(reader.header().game_count(), 1);
+        }
     }
 
     /// 読めないファイルと復号できないファイルの原因を型のまま保持し、出力を作らない。

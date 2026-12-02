@@ -315,7 +315,7 @@ mod tests {
             report["accepted_ids"],
             json!(["SNjoPiHz", "Lqyj1bLC", "gZ0HcfLK"])
         );
-        let expected = BTreeMap::from([
+        let expected: BTreeMap<_, _> = [
             ("variant", vec!["variant"]),
             ("initial_sfen", vec!["initial"]),
             ("bot", vec!["bot"]),
@@ -323,25 +323,36 @@ mod tests {
             ("missing_speed", vec!["missing-speed"]),
             ("rating", vec!["provisional", "missing-rating"]),
             ("status_outoftime", vec!["time", "opening-prefix-2u7dwJf9"]),
+            ("status_timeout", vec![]),
+            ("status_aborted", vec![]),
             ("status_draw", vec!["UUnYczs0"]),
+            ("status_repetition", vec![]),
+            ("status_perpetual_check", vec![]),
+            ("status_bare_king", vec![]),
+            ("status_created", vec![]),
+            ("status_started", vec![]),
+            ("status_mate", vec![]),
+            ("status_stalemate", vec![]),
+            ("status_cheat", vec![]),
+            ("status_no_start", vec![]),
+            ("status_unknown_finish", vec![]),
             ("unknown_status", vec!["unknown"]),
             ("winner", vec!["missing-winner"]),
             ("duplicate", vec!["SNjoPiHz"]),
             ("illegal_default_rules", vec!["illegal"]),
             ("winner_mismatch", vec!["royals-not-lost"]),
             ("resigner_mismatch", vec!["wrong-winner"]),
-        ]);
-        for (reason, entry) in report["excluded"].as_object().unwrap() {
-            let ids = expected.get(reason.as_str()).cloned().unwrap_or_default();
-            assert_eq!(entry["count"], ids.len(), "{reason}");
-            assert_eq!(entry["ids"], json!(ids), "{reason}");
-        }
+            ("deferred_promotion", vec![]),
+        ]
+        .into_iter()
+        .map(|(reason, ids)| (reason, json!({"count": ids.len(), "ids": ids})))
+        .collect();
+        assert_eq!(report["excluded"], json!(expected));
     }
 
     #[test]
     fn all_terminal_reasons_are_distinct_and_earlier_filters_win() {
         let base: Value = serde_json::from_str(CASES.lines().nth(3).unwrap()).unwrap();
-        let mut report = Report::new(200);
         for (status, reason) in [
             ("outoftime", "status_outoftime"),
             ("timeout", "status_timeout"),
@@ -366,9 +377,6 @@ mod tests {
             let game = serde_json::from_value(case).unwrap();
             let exclusion = metadata_exclusion(&game, false, &mut HashSet::new()).unwrap();
             assert_eq!(serde_json::to_value(exclusion).unwrap(), reason, "{status}");
-            report.exclude(exclusion, game.id);
-            let entry = serde_json::to_value(&report.excluded[&exclusion]).unwrap();
-            assert_eq!(entry["ids"], json!([status]), "{status}");
         }
         for (name, pointer, value, expected) in [
             (
@@ -399,29 +407,16 @@ mod tests {
                 Some(expected),
                 "{name}"
             );
-            report.exclude(expected, game.id);
         }
         let mut seen = HashSet::new();
         let game = serde_json::from_value(base.clone()).unwrap();
         assert_eq!(metadata_exclusion(&game, false, &mut seen), None);
-        report.accepted += 1;
         let mut duplicate = base;
         duplicate["status"] = json!("draw");
         let game = serde_json::from_value(duplicate).unwrap();
         assert_eq!(
             metadata_exclusion(&game, false, &mut seen),
             Some(Exclusion::StatusDraw)
-        );
-        report.exclude(Exclusion::StatusDraw, game.id);
-        let report = serde_json::to_value(report).unwrap();
-        assert_eq!(report["accepted"], 1);
-        assert_eq!(report["excluded"]["status_draw"]["count"], 2);
-        assert_eq!(report["excluded"]["winner"]["count"], 0);
-        assert_eq!(report["excluded"]["duplicate"]["count"], 0);
-        assert_eq!(report["excluded"]["bot"]["ids"], json!(["no-user", "ai"]));
-        assert_eq!(
-            report["excluded"]["initial_sfen"]["ids"],
-            json!(["null-initial"])
         );
     }
 }

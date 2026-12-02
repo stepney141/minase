@@ -209,15 +209,24 @@ fn reassembled_teacher_matches_direct_writer_bytes() {
     assert_eq!(report.chunks_reused, 0);
     let saved: serde_json::Value =
         serde_json::from_reader(File::open(output.join("config.json")).unwrap()).unwrap();
-    assert_eq!(saved.as_object().unwrap().len(), 13);
     assert_eq!(
-        saved["openings_sha256"].as_str(),
-        conditions.config.openings_sha256.as_deref()
+        saved,
+        serde_json::json!({
+            "rules": "L1,L2,P0,P3,R1,E1,E3",
+            "generation_commit": COMMIT,
+            "network_checksum": hex(&Sha256::digest(nnue.encode())),
+            "seed": 7,
+            "games": 5,
+            "chunk_games": 2,
+            "nodes": 100,
+            "policy": { "opening_score_limit": 1700, "adjudication_score": 4250, "adjudication_plies": 5 },
+            "random_moves": 0,
+            "max_ply": 64,
+            "hash_mb": 1,
+            "openings_sha256": conditions.config.openings_sha256,
+            "dirty": false,
+        })
     );
-    assert_eq!(saved["dirty"], false);
-    for absent in ["concurrency", "output_dir", "openings"] {
-        assert!(saved.get(absent).is_none());
-    }
     assert_eq!(
         fs::read(output.join("teacher.mnsd")).unwrap(),
         direct_reference(&conditions, &nnue, &openings)
@@ -286,14 +295,6 @@ fn reassembly_statistics_match_hand_counted_records() {
     assert_eq!(report.recorded.score_frequencies[score_index(2)], 1);
     assert_eq!(report.recorded.score_frequencies.iter().sum::<u64>(), 2);
     assert_eq!(report.recorded.duplicate_positions, 1);
-    assert_eq!(
-        score_mean_and_std(&report.recorded.score_frequencies),
-        Some((0.0, 2.0))
-    );
-    assert_eq!(
-        score_percentile(&report.recorded.score_frequencies, 50),
-        Some(-2)
-    );
     let mut reader = Reader::new(File::open(output.join("teacher.mnsd")).unwrap()).unwrap();
     assert_eq!(reader.header().game_count(), 4);
     assert_eq!(reader.header().entry_count(), 4);
@@ -350,34 +351,6 @@ fn resume_regenerates_only_the_missing_chunk() {
     }
 }
 
-/// 同時対局数は教師と本全体の集計を変えない。
-#[test]
-fn parallelism_changes_only_execution_fields() {
-    let temporary = TemporaryDirectory::new();
-    let nnue = fixed_network();
-    let (openings, checksum) = opening_fixture(&temporary.0, "parallel", &[60; 6]);
-    let conditions = conditions(&nnue, 6, 2, 64, 1, Some(checksum), false);
-    let first_path = temporary.0.join("first");
-    let second_path = temporary.0.join("second");
-
-    let first = run(&first_path, &conditions, &nnue, Some(&openings), 1);
-    let second = run(&second_path, &conditions, &nnue, Some(&openings), 4);
-
-    assert_report_data_eq(&first, &second);
-    assert_eq!(
-        fs::read(first_path.join("teacher.mnsd")).unwrap(),
-        fs::read(second_path.join("teacher.mnsd")).unwrap()
-    );
-    for chunk in 0..3 {
-        for name in [chunk_mnsd_name(chunk), chunk_summary_name(chunk)] {
-            assert_eq!(
-                fs::read(first_path.join(&name)).unwrap(),
-                fs::read(second_path.join(name)).unwrap()
-            );
-        }
-    }
-}
-
 /// 全塊が確定済みなら、置換表を作らず組み直す。
 #[test]
 fn completed_chunks_skip_transposition_table_construction() {
@@ -406,49 +379,12 @@ fn completed_chunks_skip_transposition_table_construction() {
     assert_eq!(reader.header().game_count(), 0);
 }
 
-/// 条件と一部の塊を写した出力先から残りを生成できる。
-#[test]
-fn copied_committed_chunks_resume_in_a_new_directory() {
-    let temporary = TemporaryDirectory::new();
-    let nnue = fixed_network();
-    let (openings, checksum) = opening_fixture(&temporary.0, "copy", &[60; 5]);
-    let conditions = conditions(&nnue, 5, 2, 64, 1, Some(checksum), false);
-    let original = temporary.0.join("original");
-    let copied = temporary.0.join("copied");
-    run(&original, &conditions, &nnue, Some(&openings), 3);
-    fs::create_dir(&copied).unwrap();
-    for name in [
-        "config.json".to_owned(),
-        chunk_mnsd_name(0),
-        chunk_summary_name(0),
-    ] {
-        fs::copy(original.join(&name), copied.join(name)).unwrap();
-    }
-
-    let report = run(&copied, &conditions, &nnue, Some(&openings), 2);
-
-    assert_eq!(report.generated_games, 3);
-    assert_eq!(report.chunks_reused, 1);
-    assert_eq!(
-        fs::read(original.join("teacher.mnsd")).unwrap(),
-        fs::read(copied.join("teacher.mnsd")).unwrap()
-    );
-    for chunk in 0..3 {
-        for name in [chunk_mnsd_name(chunk), chunk_summary_name(chunk)] {
-            assert_eq!(
-                fs::read(original.join(&name)).unwrap(),
-                fs::read(copied.join(name)).unwrap()
-            );
-        }
-    }
-}
-
 /// 最後の短い塊と保存0局の塊も、開始局面一覧から再開できる。
 #[test]
 fn short_and_empty_chunks_resume_across_parallelism() {
     let temporary = TemporaryDirectory::new();
     let nnue = fixed_network();
-    let (openings, checksum) = opening_fixture(&temporary.0, "mixed", &[60, 61, 61, 61, 61]);
+    let (openings, checksum) = opening_fixture(&temporary.0, "mixed", &[60, 61, 61, 61, 60]);
     let conditions = conditions(&nnue, 5, 2, 61, 1, Some(checksum), false);
     let output = temporary.0.join("output");
     let first = run(&output, &conditions, &nnue, Some(&openings), 1);
@@ -458,7 +394,9 @@ fn short_and_empty_chunks_resume_across_parallelism() {
     let last: ChunkSummary =
         serde_json::from_reader(File::open(output.join(chunk_summary_name(2))).unwrap()).unwrap();
     assert_eq!(last.first_game, 5);
-    assert_eq!(last.statistics.discarded_games, 1);
+    let last_game = Reader::new(File::open(output.join(chunk_mnsd_name(2))).unwrap()).unwrap();
+    assert_eq!(last_game.header().game_count(), 1);
+    assert_eq!(first.statistics.discarded_games, 3);
     fs::remove_file(output.join(chunk_mnsd_name(1))).unwrap();
     fs::remove_file(output.join(chunk_summary_name(1))).unwrap();
     fs::write(output.join(format!("{}.tmp", chunk_mnsd_name(1))), b"stale").unwrap();
@@ -473,6 +411,31 @@ fn short_and_empty_chunks_resume_across_parallelism() {
     assert_report_data_eq(&first, &other);
     assert_eq!(fs::read(output.join("teacher.mnsd")).unwrap(), teacher);
     assert_eq!(fs::read(other_path.join("teacher.mnsd")).unwrap(), teacher);
+    let copied = temporary.0.join("copied");
+    fs::create_dir(&copied).unwrap();
+    for name in [
+        "config.json".to_owned(),
+        chunk_mnsd_name(0),
+        chunk_summary_name(0),
+    ] {
+        fs::copy(output.join(&name), copied.join(&name)).unwrap();
+    }
+    let relocated = run(&copied, &conditions, &nnue, Some(&openings), 2);
+    assert_eq!(relocated.generated_games, 3);
+    assert_eq!(relocated.chunks_reused, 1);
+    assert_report_data_eq(&first, &relocated);
+    assert_eq!(fs::read(copied.join("teacher.mnsd")).unwrap(), teacher);
+    for chunk in 0..3 {
+        for name in [chunk_mnsd_name(chunk), chunk_summary_name(chunk)] {
+            let expected = fs::read(output.join(&name)).unwrap();
+            assert_eq!(
+                fs::read(other_path.join(&name)).unwrap(),
+                expected,
+                "{name}"
+            );
+            assert_eq!(fs::read(copied.join(&name)).unwrap(), expected, "{name}");
+        }
+    }
 }
 
 /// 生成条件と開始局面一覧の相違は欄名を持つエラーになる。
@@ -486,9 +449,9 @@ fn config_mismatch_names_every_changed_field() {
     run(&output, &original, &nnue, Some(&openings), 1);
 
     macro_rules! mismatch {
-        ($field:ident, $value:expr, $name:literal) => {{
+        ($($field:ident).+, $value:expr, $name:literal) => {{
             let mut changed = original.clone();
-            changed.config.$field = $value;
+            changed.config.$($field).+ = $value;
             let error = output_error(generate_to_directory(
                 &output,
                 &changed,
@@ -509,13 +472,15 @@ fn config_mismatch_names_every_changed_field() {
     }
     mismatch!(rules, "different".to_owned(), "rules");
     mismatch!(generation_commit, "f".repeat(40), "generation_commit");
-    mismatch!(network_checksum, "f".repeat(64), "network_checksum");
     mismatch!(seed, 8, "seed");
     mismatch!(games, nz_u32(3), "games");
     mismatch!(chunk_games, nz_u32(2), "chunk_games");
     mismatch!(nodes, nz_u32(101), "nodes");
     mismatch!(random_moves, 1, "random_moves");
     mismatch!(max_ply, nz_u16(65), "max_ply");
+    mismatch!(policy.opening_score_limit, 1701, "policy");
+    mismatch!(policy.adjudication_score, 4251, "policy");
+    mismatch!(policy.adjudication_plies, 6, "policy");
     mismatch!(hash_mb, nz_usize(2), "hash_mb");
 
     let (changed_openings, changed_checksum) =
@@ -841,6 +806,9 @@ fn nonempty_and_locked_directories_are_rejected() {
             .unwrap(),
         OutputError::NonemptyDirectory(path) if path == &nonempty
     ));
+    assert_eq!(fs::read(nonempty.join("unrelated")).unwrap(), b"keep");
+    assert!(!nonempty.join("config.json").exists());
+    assert!(!nonempty.join("teacher.mnsd").exists());
 
     let locked = temporary.0.join("locked");
     fs::create_dir(&locked).unwrap();

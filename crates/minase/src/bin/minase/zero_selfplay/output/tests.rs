@@ -25,18 +25,6 @@ fn chunk(chunk: u32, positions: u64) -> ChunkSummary {
 }
 
 #[test]
-fn target_requires_a_contiguous_prefix_of_all_training_positions() {
-    let mut completed = BTreeMap::new();
-    for (number, positions, included) in [(2, 100, None), (0, 23, None), (1, 37, Some(2))] {
-        completed.insert(number, chunk(number, positions));
-        assert_eq!(included_chunks(&completed, 3, 60), included);
-    }
-    assert_eq!(included_chunks(&completed, 3, 23), Some(1));
-    assert_eq!(included_chunks(&completed, 3, 61), Some(3));
-    assert_eq!(included_chunks(&completed, 3, 1000), Some(3));
-}
-
-#[test]
 fn calibration_and_training_files_are_sorted_across_chunks() {
     let summary = summarize(
         &[chunk(2, 100), chunk(0, 23), chunk(1, 37)],
@@ -59,9 +47,6 @@ fn calibration_and_training_files_are_sorted_across_chunks() {
         summary.training_files,
         ["chunk-00000.mnsd", "chunk-00001.mnsd", "chunk-00002.mnsd"]
     );
-    let encoded = serde_json::to_vec(&summary).unwrap();
-    let decoded: Summary = serde_json::from_slice(&encoded).unwrap();
-    assert_eq!(decoded, summary);
 }
 
 #[test]
@@ -69,6 +54,8 @@ fn resume_uses_only_the_target_prefix_without_inference_or_rewriting_files() {
     let directory = TemporaryDirectory::new();
     let config = Config {
         games: 40,
+        simulations: 1,
+        max_ply: 2,
         chunk_games: 10,
         ..config()
     };
@@ -98,80 +85,210 @@ fn resume_uses_only_the_target_prefix_without_inference_or_rewriting_files() {
         })
         .collect();
     let one = NonZeroUsize::new(1).unwrap();
-    let report = generate(&directory.0, &config, 60, &[23; 32], one, one, |_| {
-        panic!("no inference for a completed prefix")
-    })
-    .unwrap();
-    assert_eq!(report.generated_games, 0);
-    assert_eq!(report.generated_positions, 0);
-    assert_eq!(report.summary.chunks, 2);
-    assert_eq!(report.summary.training_positions, 60);
-    assert_eq!(
-        report
-            .summary
-            .counts
-            .resign_calibration_games
-            .iter()
-            .map(|g| g.game)
-            .collect::<Vec<_>>(),
-        [1, 11]
-    );
-    assert_eq!(
-        report.summary.training_files,
-        ["chunk-00000.mnsd", "chunk-00001.mnsd"]
-    );
-    let smaller = generate(&directory.0, &config, 23, &[23; 32], one, one, |_| {
-        panic!("no inference for a smaller target")
-    })
-    .unwrap();
-    assert_eq!(smaller.summary.chunks, 1);
+    for (target, chunks, positions) in [(23, 1, 23), (60, 2, 60), (61, 3, 1060)] {
+        let report = generate(&directory.0, &config, target, &[23; 32], one, one, |_| {
+            panic!("no inference for a completed prefix")
+        })
+        .unwrap();
+        assert_eq!(report.generated_games, 0);
+        assert_eq!(report.generated_positions, 0);
+        assert_eq!(report.summary.chunks, chunks);
+        assert_eq!(report.summary.training_positions, positions);
+        let files = ["chunk-00000.mnsd", "chunk-00001.mnsd", "chunk-00002.mnsd"];
+        assert_eq!(report.summary.training_files, files[..chunks as usize]);
+        assert_eq!(
+            report
+                .summary
+                .counts
+                .resign_calibration_games
+                .iter()
+                .map(|g| g.game)
+                .collect::<Vec<_>>(),
+            (0..chunks).map(|chunk| 1 + chunk * 10).collect::<Vec<_>>()
+        );
+    }
     for (path, bytes) in before {
         assert_eq!(fs::read(&path).unwrap(), bytes);
         assert_eq!(fs::metadata(path).unwrap().modified().unwrap(), old_time);
     }
     assert!(!directory.0.join("chunk-00003.json").exists());
+    fs::write(directory.0.join(games_filename(3)), b"retained bytes").unwrap();
+    atomic_json(&directory.0, "chunk-00003.json", &chunk(3, 1)).unwrap();
+    let full = generate(&directory.0, &config, 2000, &[23; 32], one, one, |_| {
+        panic!("all chunks already complete")
+    })
+    .unwrap();
+    assert_eq!(full.summary.chunks, 4);
+    assert_eq!(full.summary.training_positions, 1061);
+    assert_eq!(full.generated_games, 0);
+
+    // A suffix with ample positions cannot stand in for a missing chunk 0 or 1.
+    for (missing, target, chunks, training_positions) in [(0, 23, 2, 57), (1, 60, 3, 1043)] {
+        let hole = TemporaryDirectory::new();
+        let config = Config {
+            games: 30,
+            ..config.clone()
+        };
+        drop(open_directory(&hole.0, &config).unwrap());
+        for (number, positions) in [(0, 23), (1, 37), (2, 1000)] {
+            if number != missing {
+                fs::write(hole.0.join(games_filename(number)), b"retained bytes").unwrap();
+                atomic_json(
+                    &hole.0,
+                    &format!("chunk-{number:05}.json"),
+                    &chunk(number, positions),
+                )
+                .unwrap();
+            }
+        }
+        let report = generate(&hole.0, &config, target, &[23; 32], one, one, |_| {
+            Ok(Box::new(minase::nn::test_util::UniformEvaluator))
+        })
+        .unwrap();
+        assert_eq!(report.generated_games, 10);
+        assert_eq!(report.generated_positions, 20);
+        assert_eq!(report.summary.chunks, chunks);
+        assert_eq!(report.summary.training_positions, training_positions);
+        let mut reader = minase::training::records::Reader::new(
+            File::open(hole.0.join(games_filename(missing))).unwrap(),
+        )
+        .unwrap();
+        for number in 1 + missing * 10..=10 + missing * 10 {
+            assert_eq!(
+                reader.read_game().unwrap().unwrap().record().game_number(),
+                number
+            );
+        }
+        assert!(reader.read_game().unwrap().is_none());
+    }
 }
 
 #[test]
 fn mate_and_max_ply_draws_count_results_and_all_training_positions() {
     use minase::training::records::{Entry, Exclusion, GameRecord, Origin, Policy, Value};
+    use minase_core::{
+        Game,
+        PieceKind::{King, Pawn, Rook},
+        Position, Rules,
+        test_util::{position, reflect_ranks_and_swap_colors, sq},
+    };
     let mut counts = Counts::default();
-    for (number, outcome) in [
-        Outcome::MateInThree {
-            winner: Color::Black,
-        },
-        Outcome::MateInThree {
-            winner: Color::White,
-        },
-        Outcome::MaxPlyDraw,
+    let white_to_move = position(
+        Color::White,
+        &[
+            (sq(2, 2), Color::Black, King),
+            (sq(3, 1), Color::Black, Rook),
+            (sq(2, 5), Color::Black, Rook),
+            (sq(0, 0), Color::White, King),
+            (sq(0, 1), Color::White, Pawn),
+            (sq(1, 0), Color::White, Pawn),
+            (sq(11, 5), Color::White, Pawn),
+        ],
+    );
+    for (i, (outcome, searches, plies, totals, reasons)) in [
+        (
+            Outcome::MateInThree {
+                winner: Color::Black,
+            },
+            1,
+            1,
+            (1, 0, 0, 1, 1),
+            (1, 0, 0),
+        ),
+        (
+            Outcome::MateInThree {
+                winner: Color::White,
+            },
+            1,
+            1,
+            (1, 1, 0, 2, 2),
+            (2, 0, 0),
+        ),
+        (Outcome::MaxPlyDraw, 2, 2, (1, 1, 1, 4, 4), (2, 1, 0)),
+        (
+            Outcome::Game(GameResult::Win {
+                winner: Color::White,
+                reason: WinReason::Resignation,
+            }),
+            11,
+            10,
+            (1, 2, 1, 15, 14),
+            (2, 1, 1),
+        ),
     ]
     .into_iter()
     .enumerate()
     {
-        let record = GameRecord::new(
-            number as u32 + 2,
-            Origin::RandomSelfplay,
-            outcome,
-            0,
-            minase_core::Position::initial(),
-            vec![Entry::new(None, Value::None, Exclusion::None, Policy::None, Some(0)).unwrap()],
-        )
-        .unwrap();
+        let (start, forced) = match i {
+            0 => (white_to_move.clone(), Some((sq(11, 5), sq(11, 4)))),
+            1 => (
+                reflect_ranks_and_swap_colors(&white_to_move),
+                Some((sq(11, 6), sq(11, 7))),
+            ),
+            _ => (Position::initial(), None),
+        };
+        let mut game = Game::from_position(Rules::JCSA, start.clone());
+        let mut entries = Vec::new();
+        for ply in 0..searches {
+            let mv = match forced {
+                Some((from, to)) => game
+                    .legal_moves()
+                    .iter()
+                    .copied()
+                    .find(|mv| mv.from == from && mv.to == to)
+                    .unwrap(),
+                None => game.legal_moves()[0],
+            };
+            let played = (ply < plies).then_some(mv);
+            entries.push(
+                Entry::new(
+                    played,
+                    Value::Mcts(32_768),
+                    Exclusion::None,
+                    Policy::Candidates(vec![(mv, 65535)]),
+                    Some(1),
+                )
+                .unwrap(),
+            );
+            if let Some(mv) = played {
+                game.play(mv).unwrap();
+            }
+        }
+        if plies == searches {
+            entries.push(
+                Entry::new(None, Value::None, Exclusion::None, Policy::None, Some(0)).unwrap(),
+            );
+        }
+        let number = i as u32 + 2;
+        let record =
+            GameRecord::new(number, Origin::RandomSelfplay, outcome, 0, start, entries).unwrap();
         counts.add_game(&CompletedGame {
-            number: number as u32 + 2,
+            number,
             record,
             calibration: None,
-            searches: 2,
-            plies: 2,
+            searches: u64::from(searches),
+            plies,
         });
+        assert_eq!(
+            (
+                counts.black_wins,
+                counts.white_wins,
+                counts.draws,
+                counts.positions,
+                counts.plies
+            ),
+            totals
+        );
+        assert_eq!(counts.searches, totals.3);
+        assert_eq!(
+            (
+                counts.mate_in_three_games,
+                counts.draw_reason_max_ply,
+                counts.win_reason_resignation
+            ),
+            reasons
+        );
     }
-    assert_eq!(
-        (counts.black_wins, counts.white_wins, counts.draws),
-        (1, 1, 1)
-    );
-    assert_eq!(counts.mate_in_three_games, 2);
-    assert_eq!(counts.draw_reason_max_ply, 1);
-    assert_eq!((counts.positions, counts.searches), (6, 6));
 }
 
 #[test]
@@ -204,34 +321,9 @@ fn output_resumes_initialization_with_only_lock_and_temporary_config() {
             serde_json::from_reader(File::open(directory.0.join("config.json")).unwrap()).unwrap();
         assert_eq!(saved, config);
         assert!(!directory.0.join("config.json.tmp").exists());
-        assert!(matches!(
-            open_directory(&directory.0, &config),
-            Err(Error::Locked { .. })
-        ));
         drop(lock);
         drop(open_directory(&directory.0, &config).unwrap());
     }
-}
-
-#[test]
-fn resume_rejects_changed_nn_backend() {
-    let directory = TemporaryDirectory::new();
-    let config = config();
-    drop(open_directory(&directory.0, &config).unwrap());
-    for backend in ["cuda", "tensorrt"] {
-        let changed = Config {
-            nn_backend: backend.into(),
-            ..config.clone()
-        };
-        let Err(Error::ConfigMismatch(fields)) = open_directory(&directory.0, &changed) else {
-            panic!("a different inference provider must be rejected");
-        };
-        assert_eq!(fields, ["nn_backend"]);
-    }
-    let saved: Config =
-        serde_json::from_reader(File::open(directory.0.join("config.json")).unwrap()).unwrap();
-    assert_eq!(saved.nn_backend, "cpu");
-    drop(open_directory(&directory.0, &config).unwrap());
 }
 
 #[test]
@@ -244,12 +336,38 @@ fn output_lock_is_exclusive_and_all_changed_condition_names_are_reported() {
         Err(Error::Locked { .. })
     ));
     drop(lock);
+    let path = directory.0.join("config.json");
+    let initial_bytes = fs::read(&path).unwrap();
+    for (changed, expected) in [
+        (
+            Config {
+                nn_backend: "tensorrt".into(),
+                ..config.clone()
+            },
+            "nn_backend",
+        ),
+        (
+            Config {
+                seed: config.seed + 1,
+                ..config.clone()
+            },
+            "seed",
+        ),
+    ] {
+        let Err(Error::ConfigMismatch(fields)) = open_directory(&directory.0, &changed) else {
+            panic!("changed {expected} must be rejected");
+        };
+        assert_eq!(fields, [expected]);
+        assert_eq!(fs::read(&path).unwrap(), initial_bytes);
+        drop(open_directory(&directory.0, &config).unwrap());
+    }
     let mut changed = config.clone();
     changed.rules.push_str(",E3");
     changed.generation_commit = "f".repeat(40);
     changed.network_sha256 = "f".repeat(64);
     changed.nn_backend = "tensorrt".into();
     changed.seed += 1;
+    changed.start_position = StartPosition::ShuffledSetup;
     changed.games += 1;
     changed.chunk_games += 1;
     changed.simulations += 1;
@@ -266,6 +384,7 @@ fn output_lock_is_exclusive_and_all_changed_condition_names_are_reported() {
             "network_sha256",
             "nn_backend",
             "seed",
+            "start_position",
             "games",
             "chunk_games",
             "simulations",

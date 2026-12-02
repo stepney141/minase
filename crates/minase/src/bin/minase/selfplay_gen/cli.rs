@@ -171,44 +171,70 @@ mod tests {
             "--random-moves",
             "0",
         ];
-        assert!(Arguments::try_parse_from(base).is_ok());
-        assert!(
-            Arguments::try_parse_from([
-                "selfplay_gen",
+        use clap::error::ErrorKind;
+
+        let parsed = Arguments::try_parse_from(base).unwrap();
+        let Operation::Generate(args) = parsed.command else {
+            panic!("expected generate")
+        };
+        assert_eq!(args.output_dir, PathBuf::from("unused"));
+        assert_eq!(args.chunk_games.get(), 2);
+        assert_eq!(args.max_ply, 4000);
+        for (option, index) in [("--output-dir", 4), ("--chunk-games", 6)] {
+            let mut input = base.to_vec();
+            input.drain(index..index + 2);
+            let error = Arguments::try_parse_from(input).err().unwrap();
+            assert_eq!(error.kind(), ErrorKind::MissingRequiredArgument);
+            assert!(error.to_string().contains(option), "{error}");
+        }
+        let error = Arguments::try_parse_from(base.into_iter().chain(["--output", "extra"]))
+            .err()
+            .unwrap();
+        assert_eq!(error.kind(), ErrorKind::UnknownArgument);
+        let mut zero = base;
+        zero[7] = "0";
+        let error = Arguments::try_parse_from(zero).err().unwrap();
+        assert_eq!(error.kind(), ErrorKind::ValueValidation);
+        assert!(error.to_string().contains("--chunk-games"), "{error}");
+    }
+
+    #[test]
+    fn generation_and_import_require_eval_file() {
+        for args in [
+            vec![
+                "minase",
+                "data",
+                "selfplay",
                 "generate",
-                "--eval-file",
-                "unused-network.bin",
-                "--output",
-                "unused.mnsd",
-                "--chunk-games",
-                "2",
-                "--games",
-                "3",
-                "--seed",
-                "1",
-                "--random-moves",
-                "0",
-            ])
-            .is_err()
-        );
-        assert!(
-            Arguments::try_parse_from([
-                "selfplay_gen",
-                "generate",
-                "--eval-file",
-                "unused-network.bin",
                 "--output-dir",
                 "unused",
-                "--chunk-games",
-                "0",
                 "--games",
-                "3",
-                "--seed",
                 "1",
+                "--chunk-games",
+                "1",
+                "--seed",
+                "7",
                 "--random-moves",
                 "0",
-            ])
-            .is_err()
-        );
+            ],
+            vec![
+                "minase", "data", "lishogi", "games", "--input", "unused", "--output", "unused",
+                "--report", "unused", "--seed", "7",
+            ],
+            vec![
+                "minase", "data", "lishogi", "openings", "--input", "unused", "--output", "unused",
+                "--report", "unused",
+            ],
+        ] {
+            let error = crate::Arguments::try_parse_from(args).err().unwrap();
+            assert_eq!(
+                error.kind(),
+                clap::error::ErrorKind::MissingRequiredArgument
+            );
+            assert!(
+                error.to_string().contains("--eval-file <EVAL_FILE>"),
+                "{error}"
+            );
+        }
     }
 }
