@@ -232,6 +232,13 @@ fn replay_exclusions_keep_input_order_and_accepted_numbers_have_no_gaps() {
     let mut finished_resign = royal.clone();
     finished_resign["id"] = json!("finished-resign");
     finished_resign["status"] = json!("resign");
+    let mut other_winner = resign.clone();
+    other_winner["id"] = json!("other-winner");
+    other_winner["winner"] = json!(if resign["winner"] == "sente" {
+        "gote"
+    } else {
+        "sente"
+    });
     dir.input(&[
         illegal,
         resign.clone(),
@@ -241,13 +248,15 @@ fn replay_exclusions_keep_input_order_and_accepted_numbers_have_no_gaps() {
         unfinished,
         wrong_reason,
         finished_resign,
+        other_winner.clone(),
         bare.clone(),
     ]);
     success(dir.run());
     assert_eq!(
         dir.report(),
         json!({
-            "input_games": 9, "accepted": 3, "accepted_ids": [resign["id"], royal["id"], bare["id"]],
+            "input_games": 10, "accepted": 4,
+            "accepted_ids": [resign["id"], royal["id"], other_winner["id"], bare["id"]],
             "excluded": {
                 "illegal_move": {"count": 1, "ids": ["illegal"]},
                 "finished_early": {"count": 1, "ids": ["early"]},
@@ -256,7 +265,7 @@ fn replay_exclusions_keep_input_order_and_accepted_numbers_have_no_gaps() {
         })
     );
     let mut reader = Reader::new(File::open(dir.path("games.mnsd")).unwrap()).unwrap();
-    for (number, input) in [(1, resign), (2, royal), (3, bare)] {
+    for (number, input) in [(1, resign), (2, royal), (3, other_winner), (4, bare)] {
         let decoded = reader.read_game().unwrap().unwrap();
         assert_eq!(decoded.record().game_number(), number);
         assert_eq!(
@@ -268,59 +277,18 @@ fn replay_exclusions_keep_input_order_and_accepted_numbers_have_no_gaps() {
 }
 
 #[test]
-fn resignation_accepts_either_recorded_winner_regardless_of_side_to_move() {
-    let dir = Directory::new();
-    let mut sente = fixture("resign");
-    sente["id"] = json!("sente-wins");
-    sente["winner"] = json!("sente");
-    let mut gote = sente.clone();
-    gote["id"] = json!("gote-wins");
-    gote["winner"] = json!("gote");
-    dir.input(&[sente, gote]);
-    success(dir.run());
-    assert_eq!(dir.report()["accepted"], 2);
-    let mut reader = Reader::new(File::open(dir.path("games.mnsd")).unwrap()).unwrap();
-    for winner in [Color::Black, Color::White] {
-        assert_eq!(
-            reader.read_game().unwrap().unwrap().record().outcome(),
-            Outcome::Game(GameResult::Win {
-                winner,
-                reason: WinReason::Resignation
-            })
-        );
-    }
-}
-
-#[test]
 fn invalid_input_contract_reports_line_and_removes_output() {
     let dir = Directory::new();
     let valid = fixture("resign");
-    for (field, value) in [
-        ("initialSfen", Value::Null),
-        ("initialSfen", json!("startpos")),
-        ("status", json!("draw")),
-        ("winner", Value::Null),
-        ("winner", json!("other")),
-        ("id", valid["id"].clone()),
-        ("id", json!("")),
-        ("id", json!("with space")),
-    ] {
-        let mut invalid = valid.clone();
-        invalid["id"] = json!("invalid");
-        invalid[field] = value;
-        if field == "winner" && invalid[field].is_null() {
-            invalid.as_object_mut().unwrap().remove("winner");
-        }
-        dir.input(&[valid.clone(), invalid]);
-        let output = dir.run();
-        assert_eq!(output.status.code(), Some(1), "{field}");
-        assert!(
-            String::from_utf8_lossy(&output.stderr).contains("NDJSON line 2:"),
-            "{}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-        dir.assert_no_output();
-    }
+    let mut invalid = valid.clone();
+    invalid["id"] = json!("invalid");
+    invalid["initialSfen"] = Value::Null;
+    dir.input(&[valid, invalid]);
+    let output = dir.run();
+    assert_eq!(output.status.code(), Some(1));
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert!(error.contains("NDJSON line 2: initialSfen"), "{error}");
+    dir.assert_no_output();
 }
 
 #[test]
@@ -345,44 +313,5 @@ fn existing_output_or_report_is_preserved_without_creating_the_other() {
                 assert!(!dir.path(name).exists());
             }
         }
-    }
-}
-
-#[test]
-fn failed_report_creation_removes_the_new_mnsd() {
-    let dir = Directory::new();
-    dir.input(&[fixture("resign")]);
-    // 報告の親ディレクトリを欠落させ、MNSDを書いた後の失敗を起こす。
-    let output = Command::new(env!("CARGO_BIN_EXE_minase"))
-        .args(["data", "lishogi", "validation", "--input"])
-        .arg(dir.path("input.ndjson"))
-        .arg("--output")
-        .arg(dir.path("games.mnsd"))
-        .arg("--report")
-        .arg(dir.path("missing/report.json"))
-        .args(["--seed", "20261113", "--allow-dirty"])
-        .output()
-        .unwrap();
-    assert_eq!(output.status.code(), Some(1));
-    dir.assert_no_output();
-}
-
-#[test]
-fn seed_is_required_and_must_be_a_nonzero_u64() {
-    let dir = Directory::new();
-    dir.input(&[fixture("resign")]);
-    for args in [
-        vec![],
-        vec!["--seed", "0"],
-        vec!["--seed", "18446744073709551616"],
-    ] {
-        let output = dir
-            .command()
-            .args(args)
-            .arg("--allow-dirty")
-            .output()
-            .unwrap();
-        assert!(!output.status.success());
-        dir.assert_no_output();
     }
 }

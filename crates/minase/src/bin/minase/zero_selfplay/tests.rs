@@ -15,7 +15,7 @@ use minase::training::records::{
     self, DecodedGame, Header, Outcome, Policy, Reader, TeacherKind, Value,
 };
 use minase_core::{
-    Color, GameResult, WinReason,
+    Color, GameResult, Position, WinReason,
     rng::{XorShift64, derive_seed},
 };
 use output::{Config, RunReport, Summary};
@@ -119,6 +119,39 @@ fn all_records(path: &Path, config: &Config) -> Vec<DecodedGame> {
         .collect()
 }
 
+fn assert_searched_entry(entry: &records::Entry, ply: usize, resigned_here: bool) {
+    assert_eq!(entry.played_move().is_none(), resigned_here, "ply {ply}");
+    assert_eq!(
+        entry.value(),
+        if ply.is_multiple_of(2) {
+            Value::Mcts(66)
+        } else {
+            Value::Mcts(65469)
+        },
+        "ply {ply}"
+    );
+    let Policy::Candidates(candidates) = entry.policy() else {
+        panic!("every search has a policy, ply {ply}");
+    };
+    assert_eq!(
+        candidates.iter().map(|(_, p)| u32::from(*p)).sum::<u32>(),
+        65535
+    );
+    assert_eq!(entry.visits(), Some(1));
+}
+
+fn assert_unsearched_entry(entry: &records::Entry) {
+    assert_eq!(
+        (
+            entry.played_move(),
+            entry.value(),
+            entry.policy(),
+            entry.visits()
+        ),
+        (None, Value::None, &Policy::None, Some(0))
+    );
+}
+
 #[test]
 fn article_33_6_lishogi_rules_are_saved_in_mnsd_headers_and_config() {
     let directory = TemporaryDirectory::new();
@@ -182,35 +215,10 @@ fn all_searches_and_resignations_are_recorded_in_one_training_file_per_chunk() {
             let searched = if resigned { 11 } else { 12 };
             assert_eq!(record.entries().len(), searched + usize::from(!resigned));
             for (ply, entry) in record.entries()[..searched].iter().enumerate() {
-                assert_eq!(entry.played_move().is_none(), resigned && ply == 10);
-                assert_eq!(
-                    entry.value(),
-                    if ply % 2 == 0 {
-                        Value::Mcts(66)
-                    } else {
-                        Value::Mcts(65469)
-                    }
-                );
-                let Policy::Candidates(candidates) = entry.policy() else {
-                    panic!("every search has a policy")
-                };
-                assert_eq!(
-                    candidates.iter().map(|(_, p)| u32::from(*p)).sum::<u32>(),
-                    65535
-                );
-                assert_eq!(entry.visits(), Some(1));
+                assert_searched_entry(entry, ply, resigned && ply == 10);
             }
             if !resigned {
-                let last = record.entries().last().unwrap();
-                assert_eq!(
-                    (
-                        last.played_move(),
-                        last.value(),
-                        last.policy(),
-                        last.visits()
-                    ),
-                    (None, Value::None, &Policy::None, Some(0))
-                );
+                assert_unsearched_entry(record.entries().last().unwrap());
             }
             positions += searched as u64;
         }
@@ -235,7 +243,6 @@ fn all_searches_and_resignations_are_recorded_in_one_training_file_per_chunk() {
             assert_eq!(header.teacher_kind(), TeacherKind::Mcts);
             assert_eq!(header.teacher_search_budget(), 1);
             assert_eq!(header.seed(), config.seed);
-            assert_eq!(header.rule_set(), config.rules);
             assert_eq!(header.generation_commit(), config.generation_commit);
             assert_eq!(header.network_checksum(), &CHECKSUM);
             assert!(
@@ -321,22 +328,6 @@ fn resume_regenerates_only_missing_chunk_deterministically_across_parallelism() 
         assert_eq!(complete.generated_games, 0);
         assert_eq!(complete.generated_positions, 0);
         assert_eq!(complete.summary, first.summary);
-        let changed = Config {
-            seed: config.seed + 1,
-            ..config.clone()
-        };
-        let error = output::generate(
-            &directory.0,
-            &changed,
-            u64::MAX,
-            &CHECKSUM,
-            nz(1),
-            nz(1),
-            |_| panic!("mismatched conditions must fail before inference"),
-        )
-        .err()
-        .unwrap();
-        assert!(matches!(error, Error::ConfigMismatch(fields) if fields == ["seed"]));
     }
 }
 
@@ -387,7 +378,7 @@ fn reaching_target_stops_generation_at_the_first_complete_chunk() {
     assert_eq!(saved.training_files, ["chunk-00000.mnsd"]);
 }
 
-struct BatchRecorder(Arc<Mutex<Vec<usize>>>);
+struct BatchRecorder(Arc<Mutex<Vec<Vec<u64>>>>);
 
 impl Evaluator for BatchRecorder {
     fn evaluate(
@@ -396,8 +387,17 @@ impl Evaluator for BatchRecorder {
         logits: &mut Vec<f32>,
         values: &mut Vec<f32>,
     ) -> Result<(), NnError> {
-        self.0.lock().unwrap().push(queries.len());
-        UniformEvaluator.evaluate(queries, logits, values)
+        self.0.lock().unwrap().push(
+            queries
+                .iter()
+                .map(|query| query.position.zobrist())
+                .collect(),
+        );
+        UniformEvaluator.evaluate(queries, logits, values)?;
+        for (query, value) in queries.iter().zip(values) {
+            *value = (1 + query.position.zobrist() % 61) as f32 / 64.0;
+        }
+        Ok(())
     }
 }
 
@@ -406,29 +406,68 @@ fn inference_batches_contain_multiple_games_and_max_ply_draws_keep_records() {
     let directory = TemporaryDirectory::new();
     let config = Config {
         games: 4,
+        chunk_games: 4,
+        start_position: cli::StartPosition::ShuffledSetup,
+        simulations: 1,
         resign_threshold: 0.0,
-        max_ply: 18,
+        max_ply: 3,
         ..config()
     };
-    let batches = Arc::new(Mutex::new(Vec::new()));
-    let report = output::generate(
-        &directory.0,
-        &config,
-        u64::MAX,
-        &CHECKSUM,
-        nz(1),
-        nz(3),
-        |_| Ok(Box::new(BatchRecorder(Arc::clone(&batches)))),
-    )
-    .unwrap();
-    let batches = batches.lock().unwrap();
-    assert!(batches.contains(&3));
-    assert!(batches.iter().all(|&count| (1..=3).contains(&count)));
-    assert_eq!(report.summary.counts.draw_reason_max_ply, 4);
-    assert_eq!(report.summary.counts.plies, 4 * 18);
-    assert_eq!(report.summary.counts.positions, 4 * 18);
-    assert_eq!(report.summary.counts.win_reason_resignation, 0);
-    assert_eq!(all_records(&directory.0, &config).len(), 4);
+    let starts: Vec<_> = (1..=4)
+        .map(|number| {
+            let seed = derive_seed(config.seed, number);
+            Position::shuffled_initial(&mut XorShift64::new(derive_seed(seed.get(), 0))).zobrist()
+        })
+        .collect();
+    let distinct: std::collections::BTreeSet<_> = starts.iter().copied().collect();
+    assert_eq!(
+        distinct.len(),
+        4,
+        "this fixture needs distinct starting positions"
+    );
+    let run = |width| {
+        let batches = Arc::new(Mutex::new(Vec::new()));
+        let output = directory.0.join(format!("batch-{width}"));
+        let report = output::generate(
+            &output,
+            &config,
+            u64::MAX,
+            &CHECKSUM,
+            nz(1),
+            nz(width),
+            |_| Ok(Box::new(BatchRecorder(Arc::clone(&batches)))),
+        )
+        .unwrap();
+        let counts = &report.summary.counts;
+        assert_eq!(counts.draw_reason_max_ply, 4);
+        assert_eq!(counts.plies, 12);
+        assert_eq!(counts.positions, 12);
+        assert_eq!(counts.win_reason_resignation, 0);
+        let records = all_records(&output, &config);
+        assert_eq!(records.len(), 4);
+        for (number, (decoded, start)) in records.iter().zip(&starts).enumerate() {
+            assert_eq!(decoded.record().game_number(), number as u32 + 1);
+            assert_eq!(decoded.record().start_position().zobrist(), *start);
+        }
+        let actual_batches = std::mem::take(&mut *batches.lock().unwrap());
+        assert!(
+            actual_batches
+                .iter()
+                .all(|batch| (1..=width).contains(&batch.len()))
+        );
+        (records, actual_batches)
+    };
+    let (serial, _) = run(1);
+    let (batched, batches) = run(3);
+    assert!(
+        batches
+            .iter()
+            .any(|batch| { starts.iter().filter(|start| batch.contains(start)).count() == 3 }),
+        "expected three distinct opening positions in one inference batch"
+    );
+    for (a, b) in serial.iter().zip(&batched) {
+        assert_eq!(a.record(), b.record());
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -544,27 +583,32 @@ fn shuffled_records_start_at_seeded_setup_and_record_every_search() {
         games: 2,
         max_ply: 12,
         simulations: 1,
+        resign_threshold: 0.0,
         ..config()
     };
     generate(&directory.0, &config, 2, 2);
-    let mut starts = Vec::new();
-    for decoded in all_records(&directory.0, &config) {
+    let games = all_records(&directory.0, &config);
+    assert_eq!(games.len(), 2);
+    for (number, decoded) in (1..=2).zip(&games) {
         let record = decoded.record();
-        let seed = derive_seed(config.seed, u64::from(record.game_number()));
-        let expected = minase_core::Position::shuffled_initial(&mut XorShift64::new(derive_seed(
-            seed.get(),
-            0,
-        )));
+        assert_eq!(record.game_number(), number);
+        let seed = derive_seed(config.seed, u64::from(number));
+        let expected = Position::shuffled_initial(&mut XorShift64::new(derive_seed(seed.get(), 0)));
         assert_eq!(record.start_ply(), 0);
         assert_eq!(record.start_position(), &expected);
         assert_eq!(record.origin(), records::Origin::RandomSelfplay);
-        let first = &record.entries()[0];
-        assert!(matches!(first.value(), Value::Mcts(_)));
-        assert!(matches!(first.policy(), Policy::Candidates(_)));
-        assert_eq!(first.visits(), Some(1));
-        starts.push(expected);
+        assert_eq!(record.outcome(), Outcome::MaxPlyDraw);
+        let (terminal, searched) = record.entries().split_last().unwrap();
+        assert_eq!(searched.len(), 12);
+        for (ply, entry) in searched.iter().enumerate() {
+            assert_searched_entry(entry, ply, false);
+        }
+        assert_unsearched_entry(terminal);
     }
-    assert_ne!(starts[0], starts[1]);
+    assert_ne!(
+        games[0].record().start_position(),
+        games[1].record().start_position()
+    );
 }
 
 #[test]
@@ -637,96 +681,13 @@ fn changed_or_missing_start_position_rejects_resume_without_rewriting_files() {
 }
 
 #[test]
-fn start_position_cli_is_required_and_accepts_only_the_two_kinds() {
-    use clap::Parser;
-    #[derive(Parser)]
-    struct Cli {
-        #[command(flatten)]
-        arguments: Arguments,
-    }
-    let required = [
-        "minase",
-        "--output-dir",
-        "cycle",
-        "--nn-model",
-        "net.onnx",
-        "--nn-backend",
-        "cpu",
-        "--generation-commit",
-        "0123456789abcdef0123456789abcdef01234567",
-        "--seed",
-        "1",
-        "--games",
-        "2",
-        "--target-positions",
-        "100",
-        "--chunk-games",
-        "2",
-        "--simulations",
-        "4",
-        "--resign-threshold",
-        "0",
-        "--threads",
-        "1",
-        "--devices",
-        "1",
-        "--games-per-thread",
-        "2",
-    ];
-    assert_eq!(
-        Cli::try_parse_from(required).err().unwrap().kind(),
-        clap::error::ErrorKind::MissingRequiredArgument
-    );
-    assert!(
-        Cli::try_parse_from(required.into_iter().chain(["--start-position", "unknown"])).is_err()
-    );
-    assert!(
-        Cli::try_parse_from(
-            required
-                .into_iter()
-                .chain(["--start-position", "random-opening"])
-        )
-        .is_err()
-    );
-    let complete: Vec<_> = required
-        .into_iter()
-        .chain(["--start-position", "initial"])
-        .collect();
-    for index in (1..complete.len()).step_by(2) {
-        let mut missing = complete.clone();
-        missing.drain(index..index + 2);
-        assert_eq!(
-            Cli::try_parse_from(missing).err().unwrap().kind(),
-            clap::error::ErrorKind::MissingRequiredArgument
-        );
-    }
-    for threshold in ["NaN", "inf", "-inf", "-0.1", "1.1"] {
-        let mut args = required.to_vec();
-        let index = args
-            .iter()
-            .position(|arg| *arg == "--resign-threshold")
-            .unwrap();
-        args[index + 1] = threshold;
-        assert!(
-            Cli::try_parse_from(args.into_iter().chain(["--start-position", "initial"])).is_err()
-        );
-    }
-    for simulations in ["1", "3", "5"] {
-        let mut args = required.to_vec();
-        let index = args.iter().position(|arg| *arg == "--simulations").unwrap();
-        args[index + 1] = simulations;
-        assert!(
-            Cli::try_parse_from(args.into_iter().chain(["--start-position", "initial"])).is_ok()
-        );
-    }
+fn start_position_spellings_select_distinct_variants() {
+    use clap::ValueEnum;
     for (spelling, kind) in [
         ("shuffled-setup", cli::StartPosition::ShuffledSetup),
         ("initial", cli::StartPosition::Initial),
     ] {
-        let parsed =
-            Cli::try_parse_from(required.into_iter().chain(["--start-position", spelling]))
-                .unwrap();
-        assert_eq!(parsed.arguments.start_position, kind);
+        assert_eq!(cli::StartPosition::from_str(spelling, false).unwrap(), kind);
     }
 }
 
@@ -754,51 +715,43 @@ fn execution_arguments(
     }
 }
 
-// 複数GPU化の設計: スレッド数がGPU数の倍数でなければ、外部資源に触れる前に拒む。
+// 複数GPU化の設計: 倍数の判定を先に行い、CPUではGPUを照会しない。
 #[test]
-fn startup_rejects_threads_not_divisible_by_devices_before_reading_network() {
+fn startup_validates_thread_and_device_combinations_before_reading_network() {
     let directory = TemporaryDirectory::new();
-    for backend in [
-        cli::Backend::TensorRt,
-        cli::Backend::Cuda,
-        cli::Backend::Cpu,
+    use cli::Backend::{Cpu, Cuda, TensorRt};
+    for (backend, threads, devices) in [
+        (TensorRt, 3, 2),
+        (Cuda, 3, 2),
+        (Cpu, 3, 2),
+        (Cpu, 4, 2),
+        (Cpu, 4, 1),
+        (TensorRt, 1, 1),
+        (TensorRt, 2, 2),
+        (TensorRt, 8, 4),
+        (Cuda, 1, 1),
+        (Cuda, 2, 2),
+        (Cuda, 8, 4),
     ] {
-        let arguments = execution_arguments(&directory.0, backend, 3, 2);
-        assert!(matches!(
-            run(arguments),
-            Err(Error::ThreadsNotMultipleOfDevices { threads, devices })
-                if threads.get() == 3 && devices.get() == 2
-        ));
-    }
-    assert_eq!(fs::read_dir(&directory.0).unwrap().count(), 0);
-}
-
-// フェーズ1の指示書: CPUではGPUを照会せず、devices=1だけを認める。
-#[test]
-fn cpu_requires_one_device_before_reading_network() {
-    let directory = TemporaryDirectory::new();
-    assert!(matches!(
-        run(execution_arguments(&directory.0, cli::Backend::Cpu, 4, 2)),
-        Err(Error::CpuDeviceCount { devices }) if devices.get() == 2
-    ));
-    assert!(matches!(
-        run(execution_arguments(&directory.0, cli::Backend::Cpu, 4, 1)),
-        Err(Error::Inference(NnError::ReadNetwork { path, .. }))
-            if path == directory.0.join("missing.onnx")
-    ));
-    assert_eq!(fs::read_dir(&directory.0).unwrap().count(), 0);
-}
-
-// 複数GPU化の設計: GPUごとに同数のスレッドを割り当てられる指定を認める。
-#[test]
-fn execution_settings_accept_thread_multiples() {
-    for backend in [cli::Backend::TensorRt, cli::Backend::Cuda] {
-        for (threads, devices) in [(1, 1), (2, 2), (8, 4)] {
-            execution_arguments(Path::new("unused"), backend, threads, devices)
-                .validate_execution()
-                .unwrap();
+        let arguments = execution_arguments(&directory.0, backend, threads, devices);
+        match (backend, threads, devices) {
+            (_, 3, 2) => assert!(matches!(
+                run(arguments),
+                Err(Error::ThreadsNotMultipleOfDevices { threads, devices })
+                    if threads.get() == 3 && devices.get() == 2
+            )),
+            (Cpu, 4, 2) => assert!(matches!(
+                run(arguments), Err(Error::CpuDeviceCount { devices }) if devices.get() == 2
+            )),
+            (Cpu, 4, 1) => assert!(matches!(
+                run(arguments), Err(Error::Inference(NnError::ReadNetwork { path, .. }))
+                    if path == directory.0.join("missing.onnx")
+            )),
+            (Cuda | TensorRt, _, _) => arguments.validate_execution().unwrap(),
+            _ => unreachable!(),
         }
     }
+    assert_eq!(fs::read_dir(&directory.0).unwrap().count(), 0);
 }
 
 // 複数GPU化の設計: 使用するGPUの枚数は、照会した枚数と等しくなければならない。

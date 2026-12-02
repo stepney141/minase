@@ -66,14 +66,16 @@ mod tests {
         for score in [-2, 0, 2] {
             frequencies[score_index(score)] += 1;
         }
-
-        let (mean, standard_deviation) =
-            score_mean_and_std(&frequencies).expect("the table is non-empty");
-        assert_eq!(mean, 0.0);
-        assert!((standard_deviation - (8.0_f64 / 3.0).sqrt()).abs() < f64::EPSILON);
-        assert_eq!(score_percentile(&frequencies, 1), Some(-2));
-        assert_eq!(score_percentile(&frequencies, 50), Some(0));
-        assert_eq!(score_percentile(&frequencies, 99), Some(2));
+        for (zero_count, expected_std, median) in [(1, (8.0_f64 / 3.0).sqrt(), 0), (0, 2.0, -2)] {
+            frequencies[score_index(0)] = zero_count;
+            let (mean, standard_deviation) =
+                score_mean_and_std(&frequencies).expect("the table is non-empty");
+            assert!(mean.abs() < 1e-9);
+            assert!((standard_deviation - expected_std).abs() < 1e-9);
+            assert_eq!(score_percentile(&frequencies, 1), Some(-2));
+            assert_eq!(score_percentile(&frequencies, 50), Some(median));
+            assert_eq!(score_percentile(&frequencies, 99), Some(2));
+        }
         assert_eq!(score_index(i16::MIN), 0);
         assert_eq!(score_index(i16::MAX), SCORE_VALUE_COUNT - 1);
 

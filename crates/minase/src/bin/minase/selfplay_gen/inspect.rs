@@ -292,7 +292,9 @@ mod tests {
         for (number, winner) in Color::ALL.into_iter().enumerate() {
             let mut game = Game::new(Rules::LISHOGI);
             let mut entries = Vec::new();
-            for exclusion in [Exclusion::Check, Exclusion::None] {
+            let exclusions = [Exclusion::Check, Exclusion::None, Exclusion::None];
+            let searched = if winner == Color::Black { 3 } else { 2 };
+            for exclusion in exclusions.into_iter().take(searched) {
                 let mv = game.legal_moves()[0];
                 entries.push(
                     Entry::new(
@@ -322,23 +324,138 @@ mod tests {
                 )
                 .unwrap();
         }
+        writer
+            .write_game(
+                &GameRecord::new(
+                    2,
+                    Origin::Synthetic,
+                    Outcome::NotFromGame,
+                    0,
+                    Position::initial(),
+                    vec![
+                        Entry::new(None, Value::None, Exclusion::None, Policy::None, None).unwrap(),
+                    ],
+                )
+                .unwrap(),
+            )
+            .unwrap();
         writer.finish().unwrap();
         let mut output = Vec::new();
-        inspect_to(&InspectArguments { path, dump: 2 }, &mut output).unwrap();
+        inspect_to(&InspectArguments { path, dump: 3 }, &mut output).unwrap();
         let text = String::from_utf8(output).unwrap();
-        for line in [
-            "format_version: 3",
-            "games_evaluation_adjudication: 2",
-            "exclusion_check: 2",
-            "eligible_positions: 2",
-            "outcome_loss: 1",
-            "outcome_win: 1",
-            "exclusion: check",
-        ] {
-            assert!(
-                text.lines().any(|actual| actual == line),
-                "missing {line}: {text}"
-            );
+        let (dump, summary) = text.split_once("summary:\n").unwrap();
+        let entries: Vec<_> = dump.split("entry: ").skip(1).collect();
+        assert_eq!(entries.len(), 8);
+        for (section, (id, side, outcome)) in entries.into_iter().zip([
+            ("0 0", "Black", "Win"),
+            ("0 1", "White", "Loss"),
+            ("0 2", "Black", "Win"),
+            ("0 3", "White", "Loss"),
+            ("1 0", "Black", "Loss"),
+            ("1 1", "White", "Win"),
+            ("1 2", "Black", "Loss"),
+        ]) {
+            let (actual_id, fields) = section.split_once('\n').unwrap();
+            let fields: BTreeMap<_, _> = fields
+                .lines()
+                .filter_map(|line| line.split_once(": "))
+                .collect();
+            assert_eq!(actual_id, id);
+            assert_eq!(fields["side_to_move"], side, "{id}");
+            assert_eq!(fields["outcome"], outcome, "{id}");
+            if id.ends_with('0') {
+                assert_eq!(fields["exclusion"], "check", "{id}");
+            }
         }
+        let (_, fields) = dump.split_once("entry: 2 0\n").unwrap();
+        let fields: BTreeMap<_, _> = fields
+            .lines()
+            .filter_map(|line| line.split_once(": "))
+            .collect();
+        for (key, expected) in [
+            ("origin", "Synthetic"),
+            ("outcome", "none"),
+            ("game_number", "2"),
+            ("ply", "0"),
+            ("played_move", "none"),
+            ("policy", "none"),
+        ] {
+            assert_eq!(fields[key], expected, "{key}");
+        }
+        let fields: BTreeMap<_, _> = summary
+            .lines()
+            .filter_map(|line| line.split_once(": "))
+            .collect();
+        for (key, expected) in [
+            ("games_evaluation_adjudication", "2"),
+            ("exclusion_check", "2"),
+            ("eligible_positions", "3"),
+            ("outcome_loss", "1"),
+            ("outcome_win", "2"),
+        ] {
+            assert_eq!(fields[key], expected, "{key}");
+        }
+    }
+
+    #[test]
+    fn inspect_displays_mcts_value_and_root_visits() {
+        let dir = TemporaryDirectory::new();
+        let path = dir.0.join("mcts.mnsd");
+        let header = Header::new(
+            Rules::JCSA.to_string(),
+            "1".repeat(40),
+            [0xab; 32],
+            TeacherKind::Mcts,
+            456,
+            7,
+        )
+        .unwrap();
+        let mut writer = Writer::new(File::create(&path).unwrap(), header).unwrap();
+        let initial = Position::initial();
+        let best = usi::parse(&initial, "1i1h").unwrap();
+        writer
+            .write_game(
+                &GameRecord::new(
+                    9,
+                    Origin::HumanGame,
+                    Outcome::Game(GameResult::Win {
+                        winner: Color::White,
+                        reason: minase_core::WinReason::Resignation,
+                    }),
+                    4,
+                    initial,
+                    vec![
+                        Entry::new(
+                            None,
+                            Value::Mcts(123),
+                            Exclusion::None,
+                            Policy::Candidates(vec![(best, 65535)]),
+                            Some(456),
+                        )
+                        .unwrap(),
+                    ],
+                )
+                .unwrap(),
+            )
+            .unwrap();
+        writer.finish().unwrap();
+        let mut output = Vec::new();
+        inspect_to(&InspectArguments { path, dump: 1 }, &mut output).unwrap();
+        let text = String::from_utf8(output).unwrap();
+        let (header, rest) = text.split_once("entry: 9 0\n").unwrap();
+        let (dump, summary) = rest.split_once("summary:\n").unwrap();
+        assert!(header.lines().any(|line| line == "teacher_kind: Mcts"));
+        let fields: BTreeMap<_, _> = dump
+            .lines()
+            .filter_map(|line| line.split_once(": "))
+            .collect();
+        assert_eq!(fields["value"], "123");
+        assert_eq!(fields["root_visits"], "456");
+        assert_eq!(fields["policy"], "1 1i1h:65535");
+        assert!(
+            summary
+                .lines()
+                .any(|line| line == "score_average: 123.000000")
+        );
     }
 }

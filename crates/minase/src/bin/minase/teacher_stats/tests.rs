@@ -92,19 +92,27 @@ fn write_games(path: &Path, records: &[GameRecord]) {
 
 #[test]
 fn histogram_uses_nearest_rank_and_counts_duplicates() {
-    let mut histogram = Histogram::default();
-    for value in [1001, 0, 10, 10, 1000] {
-        histogram.record(value);
+    let dir = TemporaryDirectory::new();
+    let path = dir.0.join("lengths.mnsd");
+    let games: Vec<_> = [1001, 0, 10, 10, 1000]
+        .into_iter()
+        .enumerate()
+        .map(|(i, ply)| record(i as u32 + 1, ply, 0, Outcome::MaxPlyDraw))
+        .collect();
+    write_games(&path, &games);
+    let summary = summarize(&[path]).unwrap();
+    let lengths = &summary["game_length_plies"];
+    for (key, expected) in [
+        ("p50", 10),
+        ("p90", 1001),
+        ("p95", 1001),
+        ("p99", 1001),
+        ("max", 1001),
+    ] {
+        assert_eq!(lengths[key], expected, "{key}");
     }
-    assert_eq!(histogram.mean(), 404.2);
-    assert_eq!(histogram.percentile(50), 10);
-    assert_eq!(histogram.percentile(90), 1001);
-    assert_eq!(histogram.percentile(95), 1001);
-    assert_eq!(histogram.percentile(99), 1001);
-    assert_eq!(
-        histogram.bins.range(1001..).map(|(_, &n)| n).sum::<u64>(),
-        1
-    );
+    assert!((lengths["mean"].as_f64().unwrap() - 404.2).abs() < 1e-9);
+    assert!((summary["games_over_1000_plies_fraction"].as_f64().unwrap() - 0.2).abs() < 1e-9);
 }
 
 #[test]
@@ -119,20 +127,35 @@ fn summary_counts_games_positions_lengths_and_end_reasons_across_files() {
         winner: Color::Black,
         reason: WinReason::Resignation,
     });
-    write_games(&first, &[record(1, 0, 1, draw)]);
-    write_games(&second, &[record(1, 10, 2, draw), record(2, 0, 0, win)]);
+    let adjudicated = |winner| Outcome::EvaluationAdjudication { winner };
+    write_games(
+        &first,
+        &[
+            record(1, 0, 1, draw),
+            record(2, 0, 0, adjudicated(Color::Black)),
+        ],
+    );
+    write_games(
+        &second,
+        &[
+            record(1, 10, 2, draw),
+            record(2, 0, 0, win),
+            record(3, 0, 0, adjudicated(Color::White)),
+            record(4, 0, 2, Outcome::MaxPlyDraw),
+        ],
+    );
 
     let single = summarize(std::slice::from_ref(&first)).unwrap();
     assert_eq!(single["files"], 1);
-    assert_eq!(single["games"], 1);
-    assert_eq!(single["positions"], 2);
+    assert_eq!(single["games"], 2);
+    assert_eq!(single["positions"], 3);
     assert_eq!(single["game_length_plies"]["max"], 1);
 
-    // 手数は1、12、0で、終局面も含めた局面数は2 + 3 + 1 = 6となる。
+    // 手数は1、0、12、0、0、2。終局面も含めた局面数は2 + 1 + 3 + 1 + 1 + 3。
     let combined = summarize(&[first, second]).unwrap();
     assert_eq!(combined["files"], 2);
-    assert_eq!(combined["games"], 3);
-    assert_eq!(combined["positions"], 6);
+    assert_eq!(combined["games"], 6);
+    assert_eq!(combined["positions"], 11);
     assert_eq!(combined["game_length_plies"]["max"], 12);
     assert_eq!(
         combined["end_reasons"],
@@ -146,12 +169,12 @@ fn summary_counts_games_positions_lengths_and_end_reasons_across_files() {
             "win_mate": 0,
             "win_resignation": 1,
             "win_mate_in_three": 0,
-            "win_evaluation_adjudication": 0,
+            "win_evaluation_adjudication": 2,
             "draw_repetition": 0,
             "draw_piece_exhaustion": 0,
             "draw_bare_king": 0,
             "draw_agreement": 2,
-            "draw_max_ply": 0,
+            "draw_max_ply": 1,
         })
     );
 }
@@ -205,44 +228,4 @@ fn files_without_games_are_rejected() {
         assert!(error.to_string().contains(&path.display().to_string()));
     }
     assert!(matches!(error, Error::NoGames(inputs) if inputs == paths));
-}
-
-#[test]
-fn summary_counts_evaluation_adjudication_for_both_winners() {
-    let directory = TemporaryDirectory::new();
-    let path = directory.0.join("adjudicated.mnsd");
-    write_games(
-        &path,
-        &[
-            record(
-                1,
-                0,
-                0,
-                Outcome::EvaluationAdjudication {
-                    winner: Color::Black,
-                },
-            ),
-            record(
-                2,
-                0,
-                0,
-                Outcome::EvaluationAdjudication {
-                    winner: Color::White,
-                },
-            ),
-        ],
-    );
-    let summary = summarize(&[path]).unwrap();
-    assert_eq!(summary["games"], 2);
-    assert_eq!(summary["end_reasons"]["win_evaluation_adjudication"], 2);
-}
-
-#[test]
-fn max_ply_draw_has_its_own_end_reason_count() {
-    let directory = TemporaryDirectory::new();
-    let path = directory.0.join("max-ply.mnsd");
-    write_games(&path, &[record(1, 0, 2, Outcome::MaxPlyDraw)]);
-    let summary = summarize(&[path]).unwrap();
-    assert_eq!(summary["end_reasons"]["draw_max_ply"], 1);
-    assert_eq!(summary["games"], 1);
 }

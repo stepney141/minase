@@ -275,3 +275,6 @@ pub(super) fn run(arguments: Arguments) -> io::Result<()> {
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests;

@@ -118,13 +118,8 @@ impl Opening {
 mod tests {
     use super::*;
 
-    fn read_path(path: &std::path::Path) -> io::Result<Vec<Opening>> {
-        read_openings(&std::fs::read(path)?)
-    }
-
     #[test]
     fn read_openings_rejects_fields_move_number_deferred_missing_royal_and_empty() {
-        use crate::selfplay_gen::test_support::TemporaryDirectory;
         use minase_core::{
             Color::{Black, White},
             PieceCode,
@@ -133,8 +128,6 @@ mod tests {
             notation::sfen::{SetupPosition, SfenError, to_extended_sfen},
             test_util::{position, sq},
         };
-        let directory = TemporaryDirectory::new();
-        let path = directory.0.join("openings.txt");
         let start = position(
             Black,
             &[
@@ -148,8 +141,7 @@ mod tests {
             "source\n".to_owned(),
             format!("source 59 {}\n", to_extended_sfen(&setup)),
         ] {
-            std::fs::write(&path, text).unwrap();
-            let error = read_path(&path).err().unwrap();
+            let error = read_openings(text.as_bytes()).err().unwrap();
             let Some(OpeningError::Line { line: 1, source }) =
                 error.get_ref().unwrap().downcast_ref::<OpeningError>()
             else {
@@ -172,8 +164,8 @@ mod tests {
         }
         builder.mark_promotion_deferred(sq(4, 9)).unwrap();
         let setup = SetupPosition::new(builder.finish().unwrap(), None, 61).unwrap();
-        std::fs::write(&path, format!("source 60 {}\n", to_extended_sfen(&setup))).unwrap();
-        let error = read_path(&path).err().unwrap();
+        let text = format!("source 60 {}\n", to_extended_sfen(&setup));
+        let error = read_openings(text.as_bytes()).err().unwrap();
         let Some(OpeningError::Line { line: 1, source }) =
             error.get_ref().unwrap().downcast_ref::<OpeningError>()
         else {
@@ -188,8 +180,8 @@ mod tests {
             vec![(sq(11, 11), White, King)],
         ] {
             let setup = SetupPosition::new(position(Black, &pieces), None, 61).unwrap();
-            std::fs::write(&path, format!("source 60 {}\n", to_extended_sfen(&setup))).unwrap();
-            let error = read_path(&path).err().unwrap();
+            let text = format!("source 60 {}\n", to_extended_sfen(&setup));
+            let error = read_openings(text.as_bytes()).err().unwrap();
             let Some(OpeningError::Line { line: 1, source }) =
                 error.get_ref().unwrap().downcast_ref::<OpeningError>()
             else {
@@ -200,8 +192,7 @@ mod tests {
                 Some(OpeningError::InvalidPosition)
             ));
         }
-        std::fs::write(&path, "").unwrap();
-        let error = read_path(&path).err().unwrap();
+        let error = read_openings(b"").err().unwrap();
         assert!(matches!(
             error.get_ref().unwrap().downcast_ref::<OpeningError>(),
             Some(OpeningError::Empty)
@@ -210,9 +201,8 @@ mod tests {
 
     use crate::selfplay_gen::{
         play::{PlaySettings, play_game_from_opening},
-        test_support::{TemporaryDirectory, fixed_network, test_table},
+        test_support::{fixed_network, test_table},
     };
-    use std::fs;
 
     // 一覧の局面と手数を保存し、最初の探索には価値なし・最善手の印を付ける。
     #[test]
@@ -221,7 +211,6 @@ mod tests {
             sfen::{SetupPosition, to_extended_sfen},
             usi,
         };
-        let directory = TemporaryDirectory::new();
         let input: serde_json::Value =
             include_str!("../../../../tests/fixtures/lishogi_import_cases.ndjson")
                 .lines()
@@ -240,23 +229,46 @@ mod tests {
             61,
         )
         .unwrap();
-        let path = directory.0.join("openings.txt");
-        fs::write(&path, format!("source 60 {}\n", to_extended_sfen(&setup))).unwrap();
-        let openings = read_path(&path).unwrap();
+        let text = format!("source 60 {}\n", to_extended_sfen(&setup));
+        let openings = read_openings(text.as_bytes()).unwrap();
         let start = openings[0].starting_game(Rules::LISHOGI);
         assert_eq!(start.position(), original.position());
         assert_eq!(start.ply_count(), 0);
+        assert_eq!(openings[0].origin.ply, 60);
+
+        use minase_core::{
+            Color::{Black, White},
+            PieceKind::{GoldGeneral, King, Pawn},
+            test_util::{position, sq},
+        };
+        // 金将2枚対歩兵1枚。すぐに王駒を取れないので、3度の同方向の評価で裁定する。
+        let board = position(
+            Black,
+            &[
+                (sq(0, 0), Black, King),
+                (sq(11, 11), White, King),
+                (sq(2, 2), Black, GoldGeneral),
+                (sq(3, 2), Black, GoldGeneral),
+                (sq(10, 9), White, Pawn),
+            ],
+        );
+        let setup = SetupPosition::new(board.clone(), None, 61).unwrap();
+        let text = format!("short 60 {}\n", to_extended_sfen(&setup));
+        let openings = read_openings(text.as_bytes()).unwrap();
         let completed = play_game_from_opening(
             &fixed_network(),
             Rules::LISHOGI,
             1,
             PlaySettings {
                 base_seed: 42,
-                // 固定重みで終局まで進め、保存記録の内容を検証する。
                 nodes: 400,
                 random_moves: 0,
-                max_ply: 4000,
-                policy: super::super::play::GenerationPolicy::default(),
+                max_ply: 63,
+                policy: super::super::play::GenerationPolicy {
+                    adjudication_score: 1,
+                    adjudication_plies: 3,
+                    ..super::super::play::GenerationPolicy::default()
+                },
             },
             &mut test_table(),
             Some(&openings[0]),
@@ -264,20 +276,24 @@ mod tests {
         .unwrap();
         assert_eq!(completed.stats.discarded_games, 0);
         assert_eq!(completed.stats.planned_injections, 0);
-        assert!(!completed.records.is_empty());
         use minase::training::records::{Exclusion, Origin, Policy, Value};
         let decoded =
             crate::selfplay_gen::test_support::round_trip(completed.record.as_ref().unwrap());
         let record = decoded.record();
-        assert_eq!(record.start_position(), original.position());
+        assert_eq!(record.start_position(), &board);
         assert_eq!(record.start_ply(), 60);
         assert_eq!(record.origin(), Origin::HumanOpeningSelfplay);
         assert_eq!(record.entries()[0].value(), Value::None);
         assert_eq!(record.entries()[0].policy(), &Policy::PlayedMove);
         assert_eq!(record.entries()[0].exclusion(), Exclusion::None);
-        assert_eq!(
-            record.entries().len() as u64,
-            completed.stats.total_plies - 60 + 1
-        );
+        assert_eq!(record.entries().len(), 3);
+        let first_labeled = &record.entries()[1];
+        assert!(matches!(first_labeled.value(), Value::AlphaBeta(_)));
+        assert_eq!(first_labeled.policy(), &Policy::PlayedMove);
+        assert!(first_labeled.played_move().is_some());
+        let last = &record.entries()[2];
+        assert_eq!(last.value(), Value::None);
+        assert_eq!(last.policy(), &Policy::None);
+        assert_eq!(last.played_move(), None);
     }
 }
