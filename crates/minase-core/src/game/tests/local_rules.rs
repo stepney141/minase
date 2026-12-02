@@ -151,44 +151,26 @@ fn article_32_e3_two_pieces_with_adjacency_defer_the_loss() {
 }
 
 #[test]
-fn article_32_e3_bare_side_threatening_a_royal_defers_the_loss() {
-    // 裸玉側が相手王駒を取れる間は(b)が不成立となり裁定を保留する。
-    // 捕獲できなくなった後の着手完了時に改めて判定する。
-    let mut game = bare_king_game(position(
-        Color::Black,
-        &[
-            (sq(5, 4), piece(Color::Black, PieceKind::King)),
-            (sq(0, 10), piece(Color::White, PieceKind::Rook)),
-            (sq(6, 6), piece(Color::White, PieceKind::King)),
-            (sq(10, 0), piece(Color::White, PieceKind::Rook)),
-        ],
-    ));
-
-    // 黒王将が白玉将に隣接して捕獲できるため保留される。
-    assert_eq!(game.play(step(sq(5, 4), sq(5, 5))), Ok(GameStatus::Ongoing));
-    // 白玉将が捕獲を回避した着手の完了時に裁定が成立する。
-    assert_eq!(
-        game.play(step(sq(6, 6), sq(7, 7))),
-        win(Color::White, WinReason::BareKing)
-    );
-}
-
-#[test]
-fn article_32_e3_threatening_either_of_two_royals_defers_the_loss() {
-    // E3の条件(b)は王将と太子のいずれか1枚を取れるだけでも不成立となる。
+fn article_32_e3_threatening_any_opposing_royal_defers_the_loss() {
+    // E3の条件(b)は相手の王駒が1枚でも2枚でも、そのうち1枚を取れるだけで不成立となる。
     // 相手の価値ある駒を3枚にして、隣接による条件(c)の保留と区別する。
     for bare_color in Color::ALL {
         let opponent = bare_color.opposite();
         let king = piece(opponent, PieceKind::King);
         let prince = prince(opponent);
-        for (threatened, remaining) in [(king, prince), (prince, king)] {
+        let rook = piece(opponent, PieceKind::Rook);
+        for (threatened, other_square, other_piece) in [
+            (king, sq(10, 0), rook),
+            (king, sq(11, 11), prince),
+            (prince, sq(11, 11), king),
+        ] {
             let mut game = bare_king_game(position(
                 bare_color,
                 &[
                     (sq(5, 4), piece(bare_color, PieceKind::King)),
                     (sq(6, 6), threatened),
-                    (sq(11, 11), remaining),
-                    (sq(0, 10), piece(opponent, PieceKind::Rook)),
+                    (other_square, other_piece),
+                    (sq(0, 10), rook),
                 ],
             ));
             assert_eq!(

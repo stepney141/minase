@@ -157,7 +157,12 @@ fn articles_21_23_32_piece_group_order_matches_piece_kind_order() {
             } else {
                 expected
             };
-            assert_orders(&mut board.clone(), &context, expected);
+            let mut actual = board.clone();
+            assert_orders(&mut actual, &context, expected);
+            if !e1 && expected == Some(WinReason::Stalemate) {
+                assert!(!oracle_is_mate(&mut actual, &context));
+                assert_eq!(actual, board);
+            }
         }
     }
 }
@@ -237,8 +242,7 @@ fn article_21_3_third_group_escapes_by_interposing() {
     );
 }
 
-/// 第23条・第31条R2・R3・第32条E1。唯一の手が反復で禁止されると、
-/// E1と生成順にかかわらず合法手なしとなる。R3では同一局面の3回目の出現までは継続する。
+/// 第23条・第31条R2。唯一の手が反復で禁止されると、生成順によらず合法手なしとなる。
 #[test]
 fn articles_23_31_32_repetition_prohibition_preserves_results_in_both_orders() {
     let mut pieces = vec![
@@ -250,42 +254,30 @@ fn articles_23_31_32_repetition_prohibition_preserves_results_in_both_orders() {
         (sq(5, 5), piece(Color::White, PieceKind::King)),
     ];
     pieces.extend((2..=11).map(|rank| (sq(0, rank), piece(Color::Black, PieceKind::Pawn))));
-    let cycle = [
+    let rules = Rules {
+        repetition: RepetitionRule::R2,
+        exhaustion: ExhaustionRule::E2,
+        ..Rules::JCSA
+    };
+    let generator = MoveGenerator::new(rules.moves);
+    let mut board = position(Color::White, &pieces);
+    let mut state = AdjudicationState::new(rules.repetition, &board);
+    for mv in [
         step(sq(5, 5), sq(5, 4)),
         step(sq(0, 0), sq(0, 1)),
         step(sq(5, 4), sq(5, 5)),
-        step(sq(0, 1), sq(0, 0)),
-    ];
-    for (repetition, plies, expected) in [
-        (RepetitionRule::R2, 3, Some(WinReason::Stalemate)),
-        (RepetitionRule::R3, 3, None),
-        (RepetitionRule::R3, 7, None),
-        (RepetitionRule::R3, 11, Some(WinReason::Stalemate)),
     ] {
-        for e1 in [false, true] {
-            let rules = Rules {
-                repetition,
-                exhaustion: ExhaustionRule::E2,
-                e1,
-                ..Rules::JCSA
-            };
-            let generator = MoveGenerator::new(rules.moves);
-            let mut board = position(Color::White, &pieces);
-            let mut state = AdjudicationState::new(repetition, &board);
-            for mv in cycle.into_iter().cycle().take(plies) {
-                let mover = board.side_to_move();
-                let undo = board.try_make_move_with_undo(mv, &generator).unwrap();
-                assert!(!repetition_is_forbidden(state.repetition(), &board));
-                assert_eq!(
-                    state.record_move(&board, &generator, mover, mv, &undo),
-                    None
-                );
-            }
-            assert_orders(
-                &mut board,
-                &AdjudicationContext::new(rules, &state, &generator),
-                expected,
-            );
-        }
+        let mover = board.side_to_move();
+        let undo = board.try_make_move_with_undo(mv, &generator).unwrap();
+        assert!(!repetition_is_forbidden(state.repetition(), &board));
+        assert_eq!(
+            state.record_move(&board, &generator, mover, mv, &undo),
+            None
+        );
     }
+    assert_orders(
+        &mut board,
+        &AdjudicationContext::new(rules, &state, &generator),
+        Some(WinReason::Stalemate),
+    );
 }

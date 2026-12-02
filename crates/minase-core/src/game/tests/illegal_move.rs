@@ -61,14 +61,18 @@ fn article_26_12_no_moves_are_accepted_after_the_game_ends() {
         captured.play(step(sq(0, 0), sq(0, 1))),
         Err(GameError::GameAlreadyOver)
     );
+    assert_eq!(
+        captured.resign(Color::Black),
+        Err(GameError::GameAlreadyOver)
+    );
+    assert_eq!(captured.result(), Some(result));
+    assert_eq!(captured.agree_draw(), Err(GameError::GameAlreadyOver));
     assert_eq!(captured.result(), Some(result));
     assert!(captured.legal_moves().is_empty());
 }
 
 fn assert_rejection_is_pure(game: &mut Game, rejected: Move, cause: IllegalMoveCause) {
-    let position_before = game.position().clone();
-    let ply_before = game.ply_count();
-    let keys_before = game.repetition_key_history().to_vec();
+    let before = game.clone();
     let legal_before: HashSet<Move> = game.legal_moves().into_iter().collect();
 
     assert_eq!(
@@ -79,14 +83,11 @@ fn assert_rejection_is_pure(game: &mut Game, rejected: Move, cause: IllegalMoveC
         })
     );
 
-    assert_eq!(game.position(), &position_before);
-    assert_eq!(game.ply_count(), ply_before);
-    assert_eq!(game.repetition_key_history(), keys_before.as_slice());
+    assert!(game.same_state(&before));
     assert_eq!(
         game.legal_moves().into_iter().collect::<HashSet<_>>(),
         legal_before
     );
-    assert_eq!(game.status(), GameStatus::Ongoing);
 }
 
 #[test]
@@ -102,12 +103,9 @@ fn article_27_4_r2_r3_reject_before_acceptance() {
     for mv in cycle.into_iter().take(3) {
         assert_eq!(r2.play(mv), Ok(GameStatus::Ongoing));
     }
-    assert!(!r2.legal_moves().is_empty(), "27_4_r2");
-    assert!(
-        !r2.legal_moves().contains(&cycle[3]),
-        "27_4_r2: {:?}",
-        cycle[3]
-    );
+    let legal = r2.legal_moves();
+    assert!(legal.contains(&alternative), "27_4_r2");
+    assert!(!legal.contains(&cycle[3]), "27_4_r2: {:?}", cycle[3]);
     assert_rejection_is_pure(&mut r2, cycle[3], IllegalMoveCause::Repetition);
     assert_eq!(r2.play(alternative), Ok(GameStatus::Ongoing));
 
@@ -119,20 +117,16 @@ fn article_27_4_r2_r3_reject_before_acceptance() {
             "R3 ply {ply}"
         );
     }
-    assert!(!r3.legal_moves().is_empty(), "27_4_r3");
-    assert!(
-        !r3.legal_moves().contains(&cycle[3]),
-        "27_4_r3: {:?}",
-        cycle[3]
-    );
+    let legal = r3.legal_moves();
+    assert!(legal.contains(&alternative), "27_4_r3");
+    assert!(!legal.contains(&cycle[3]), "27_4_r3: {:?}", cycle[3]);
     assert_rejection_is_pure(&mut r3, cycle[3], IllegalMoveCause::Repetition);
     assert_eq!(r3.play(alternative), Ok(GameStatus::Ongoing));
 }
 
 #[test]
 fn article_27_1_rejected_moves_leave_the_game_state_unchanged() {
-    // 不合法な着手の拒否の前後で、局面・手番・手数・探索局面
-    // キー履歴・対局合法手集合・対局状態がすべて不変である。
+    // 不合法な着手の拒否は、猶予や反復の履歴を含む審判状態と合法手集合を変えない。
 
     // 相手の駒を動かす入力(第26条1号)。
     let mut opponent = Game::new(Rules::JCSA);

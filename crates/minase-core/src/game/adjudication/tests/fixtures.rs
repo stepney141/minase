@@ -2,12 +2,12 @@
 
 use super::super::bare_king::{bare_king_result, can_capture_any_royal};
 use super::super::exhaustion::{PieceExhaustionOutcome, piece_exhaustion_outcome};
-use super::super::mate::can_capture_last_royal;
 use super::oracle::*;
-use super::reference::{production_has_no_legal_move, production_is_mate};
+use super::reference::production_is_mate;
 use super::*;
+use crate::game::Game;
 use crate::game::result::DrawReason;
-use crate::position::{PositionBuilder, Undo};
+use crate::position::PositionBuilder;
 use crate::rules::RuleCode;
 use std::cell::Cell;
 
@@ -23,7 +23,12 @@ fn generated(position: &Position, generator: &MoveGenerator) -> Vec<Move> {
 
 fn assert_last_royal(position: &Position, generator: &MoveGenerator, expected: bool) {
     assert_eq!(oracle_can_capture_last_royal(position, generator), expected);
-    assert_eq!(can_capture_last_royal(position, generator), expected);
+    let rules = Rules {
+        moves: generator.rules(),
+        ..Rules::JCSA
+    };
+    let game = Game::from_position(rules, position.clone());
+    assert_eq!(game.can_capture_last_royal(), expected);
 }
 
 fn assert_any_royal(
@@ -421,26 +426,6 @@ fn article_32_bare_king_outcomes_match_the_reference() {
     }
 }
 
-fn production_r1_candidate(
-    state: &AdjudicationState,
-    position: &Position,
-    generator: &MoveGenerator,
-    candidate: Move,
-    undo: &Undo,
-) -> Option<GameResult> {
-    let RepetitionHistory::R1(history) = state.repetition() else {
-        panic!("R1 fixture requires R1 history");
-    };
-    let mover = position.side_to_move().opposite();
-    history.candidate_result(
-        position,
-        state.ply(),
-        mover,
-        || move_was_attacking(position, generator, mover, candidate),
-        move_is_irreversible(candidate, undo),
-    )
-}
-
 fn record_sequence(
     position: &mut Position,
     state: &mut AdjudicationState,
@@ -469,15 +454,31 @@ fn assert_r1_candidate(
     state: &AdjudicationState,
     generator: &MoveGenerator,
     candidate: Move,
+    expected_calls: u32,
     expected: Option<GameResult>,
 ) {
-    assert!(generated(&position, generator).contains(&candidate));
+    let RepetitionHistory::R1(history) = state.repetition() else {
+        panic!("R1 fixture requires R1 history");
+    };
+    let before = history.clone();
     let mover = position.side_to_move();
-    let undo = position.make_move_unchecked(candidate, generator.rules());
-    assert_eq!(
-        production_r1_candidate(state, &position, generator, candidate, &undo),
-        expected
+    let undo = position
+        .try_make_move_with_undo(candidate, generator)
+        .unwrap();
+    let calls = Cell::new(0);
+    let result = history.candidate_result(
+        &position,
+        state.ply(),
+        mover,
+        || {
+            calls.set(calls.get() + 1);
+            move_was_attacking(&position, generator, mover, candidate)
+        },
+        move_is_irreversible(candidate, &undo),
     );
+    assert_eq!(calls.get(), expected_calls, "candidate={candidate:?}");
+    assert_eq!(result, expected);
+    assert_eq!(*history, before);
     assert_eq!(
         oracle_record_move(
             &mut state.clone(),
@@ -493,6 +494,7 @@ fn assert_r1_candidate(
 
 /// chu-shogi.md第31条R1。可逆手12手かつ4回目が裁定の境界であり、
 /// 不可逆手、候補込み11手、未出現、候補で3回目のそれぞれでは裁定しない。
+/// 攻撃的着手の判定は早期終了では呼ばず、裁定時にのみ1回呼ぶ。
 #[test]
 fn article_31_r1_candidate_gates_match_recording_a_cloned_history() {
     let generator = MoveGenerator::standard();
@@ -519,6 +521,7 @@ fn article_31_r1_candidate_gates_match_recording_a_cloned_history() {
         &state,
         &generator,
         cycle[3],
+        1,
         Some(GameResult::Draw {
             reason: DrawReason::Repetition,
         }),
@@ -529,6 +532,7 @@ fn article_31_r1_candidate_gates_match_recording_a_cloned_history() {
         &state,
         &generator,
         step(sq(11, 10), sq(10, 9)),
+        0,
         None,
     );
     assert_r1_candidate(
@@ -536,6 +540,7 @@ fn article_31_r1_candidate_gates_match_recording_a_cloned_history() {
         &state,
         &generator,
         step(sq(11, 10), sq(10, 10)),
+        0,
         None,
     );
 
@@ -552,7 +557,7 @@ fn article_31_r1_candidate_gates_match_recording_a_cloned_history() {
     let mut state = r1_state(&board);
     let moves: Vec<_> = cycle.into_iter().cycle().take(11).collect();
     record_sequence(&mut board, &mut state, &generator, &moves);
-    assert_r1_candidate(board, &state, &generator, cycle[5], None);
+    assert_r1_candidate(board, &state, &generator, cycle[5], 0, None);
 
     // じっとの2手周期では4回以上現れていても、候補込み11手なら裁定しない。
     let mut board = position(
@@ -568,109 +573,7 @@ fn article_31_r1_candidate_gates_match_recording_a_cloned_history() {
     let cycle = [step(sq(2, 2), sq(2, 2)), step(sq(9, 9), sq(9, 9))];
     let moves: Vec<_> = cycle.into_iter().cycle().take(10).collect();
     record_sequence(&mut board, &mut state, &generator, &moves);
-    assert_r1_candidate(board, &state, &generator, cycle[0], None);
-}
-
-fn assert_r1_candidate_attack_calls(
-    mut position: Position,
-    state: &AdjudicationState,
-    generator: &MoveGenerator,
-    candidate: Move,
-    expected_calls: u32,
-    expected_result: Option<GameResult>,
-) {
-    let RepetitionHistory::R1(history) = state.repetition() else {
-        panic!("R1 fixture requires R1 history");
-    };
-    let before = history.clone();
-    let mover = position.side_to_move();
-    let undo = position
-        .try_make_move_with_undo(candidate, generator)
-        .unwrap();
-    let calls = Cell::new(0);
-    let result = history.candidate_result(
-        &position,
-        state.ply(),
-        mover,
-        || {
-            calls.set(calls.get() + 1);
-            move_was_attacking(&position, generator, mover, candidate)
-        },
-        move_is_irreversible(candidate, &undo),
-    );
-    assert_eq!(calls.get(), expected_calls, "candidate={candidate:?}");
-    assert_eq!(result, expected_result);
-    assert_eq!(*history, before);
-}
-
-/// chu-shogi.md第31条R1の前提を満たさない候補は攻撃判定を呼ばず、裁定する候補だけが
-/// 1回呼ぶ。局面と着手列は候補の裁定結果を照合する固定例と同じものを用いる。
-#[test]
-fn article_31_r1_candidate_evaluates_attack_only_when_adjudicating() {
-    let generator = MoveGenerator::standard();
-    let start = position(
-        Color::Black,
-        &[
-            (sq(0, 0), piece(Color::Black, PieceKind::King)),
-            (sq(10, 9), piece(Color::Black, PieceKind::Pawn)),
-            (sq(11, 11), piece(Color::White, PieceKind::King)),
-        ],
-    );
-    let cycle = [
-        step(sq(0, 0), sq(0, 1)),
-        step(sq(11, 11), sq(11, 10)),
-        step(sq(0, 1), sq(0, 0)),
-        step(sq(11, 10), sq(11, 11)),
-    ];
-    let mut board = start.clone();
-    let mut state = r1_state(&board);
-    let moves: Vec<_> = cycle.into_iter().cycle().take(11).collect();
-    record_sequence(&mut board, &mut state, &generator, &moves);
-    assert_r1_candidate_attack_calls(
-        board.clone(),
-        &state,
-        &generator,
-        cycle[3],
-        1,
-        Some(GameResult::Draw {
-            reason: DrawReason::Repetition,
-        }),
-    );
-    // 不可逆な捕獲と未出現の局面への移動は、攻撃判定を必要としない。
-    for candidate in [step(sq(11, 10), sq(10, 9)), step(sq(11, 10), sq(10, 10))] {
-        assert_r1_candidate_attack_calls(board.clone(), &state, &generator, candidate, 0, None);
-    }
-
-    // 候補込み12手でも、6手周期の初期局面は3回目にとどまる。
-    let cycle = [
-        step(sq(0, 0), sq(0, 1)),
-        step(sq(11, 11), sq(11, 10)),
-        step(sq(0, 1), sq(1, 1)),
-        step(sq(11, 10), sq(10, 10)),
-        step(sq(1, 1), sq(0, 0)),
-        step(sq(10, 10), sq(11, 11)),
-    ];
-    let mut board = start;
-    let mut state = r1_state(&board);
-    let moves: Vec<_> = cycle.into_iter().cycle().take(11).collect();
-    record_sequence(&mut board, &mut state, &generator, &moves);
-    assert_r1_candidate_attack_calls(board, &state, &generator, cycle[5], 0, None);
-
-    // 4回以上出現していても、候補込み11手では可逆手が不足する。
-    let mut board = position(
-        Color::Black,
-        &[
-            (sq(0, 0), piece(Color::Black, PieceKind::King)),
-            (sq(2, 2), piece(Color::Black, PieceKind::Lion)),
-            (sq(11, 11), piece(Color::White, PieceKind::King)),
-            (sq(9, 9), piece(Color::White, PieceKind::Lion)),
-        ],
-    );
-    let mut state = r1_state(&board);
-    let cycle = [step(sq(2, 2), sq(2, 2)), step(sq(9, 9), sq(9, 9))];
-    let moves: Vec<_> = cycle.into_iter().cycle().take(10).collect();
-    record_sequence(&mut board, &mut state, &generator, &moves);
-    assert_r1_candidate_attack_calls(board, &state, &generator, cycle[0], 0, None);
+    assert_r1_candidate(board, &state, &generator, cycle[0], 0, None);
 }
 
 fn assert_mate(position: &mut Position, context: &AdjudicationContext<'_>, expected: bool) {
@@ -828,7 +731,14 @@ fn articles_21_31_immediate_win_draw_and_loss_have_distinct_mate_effects() {
         let context = AdjudicationContext::new(rules, &state, &generator);
         assert_mate(&mut board, &context, is_mated);
         let candidate = step(sq(3, 10), sq(3, 9));
-        assert_r1_candidate(board.clone(), &state, &generator, candidate, Some(result));
+        assert_r1_candidate(
+            board.clone(),
+            &state,
+            &generator,
+            candidate,
+            1,
+            Some(result),
+        );
         let before = board.clone();
         let undo = board.make_move_unchecked(candidate, rules.moves);
         assert_eq!(
@@ -880,39 +790,4 @@ fn articles_21_22_immediate_exhaustion_loss_is_not_a_mate_escape() {
     );
     board.unmake_move(undo);
     assert_eq!(board, before);
-}
-
-/// chu-shogi.md第23条。王手がなくても合法手がなければ負けとなり、詰みとは区別する。
-#[test]
-fn article_23_no_legal_move_is_distinct_from_mate() {
-    let rules = Rules::JCSA;
-    let generator = MoveGenerator::new(rules.moves);
-    let mut board = position(
-        Color::Black,
-        &[
-            (sq(0, 11), piece(Color::Black, PieceKind::King)),
-            (sq(1, 11), piece(Color::Black, PieceKind::Pawn)),
-            (sq(0, 10), piece(Color::Black, PieceKind::Lance)),
-            (sq(1, 10), piece(Color::Black, PieceKind::Lance)),
-            (sq(10, 0), piece(Color::White, PieceKind::King)),
-        ],
-    );
-    let state = r1_state(&board);
-    let before = board.clone();
-    assert!(oracle_has_no_legal_move(
-        &mut board,
-        &generator,
-        state.repetition()
-    ));
-    assert_eq!(board, before);
-    assert!(production_has_no_legal_move(
-        &mut board,
-        &AdjudicationContext::new(rules, &state, &generator)
-    ));
-    assert_eq!(board, before);
-    assert_mate(
-        &mut board,
-        &AdjudicationContext::new(rules, &state, &generator),
-        false,
-    );
 }

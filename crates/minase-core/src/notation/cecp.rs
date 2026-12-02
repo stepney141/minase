@@ -315,8 +315,9 @@ mod tests {
         );
         // 盤外の升名の拒否。
         for invalid in ["a0b1", "a13b1", "m1a1", "e01d1"] {
-            assert!(
-                matches!(parse(&empty, invalid), Err(CecpError::InvalidSquare { .. })),
+            assert_eq!(
+                parse(&empty, invalid),
+                Err(CecpError::InvalidSquare { leg: 1, field: 1 }),
                 "{invalid}"
             );
         }
@@ -375,8 +376,12 @@ mod tests {
             Err(CecpError::InvalidLegCount { found: 3 })
         );
         // 空レグの拒否。
-        for invalid in ["e6d6,", ",d6e6"] {
-            assert!(parse(&board, invalid).is_err(), "{invalid}");
+        for (invalid, leg, field) in [("e6d6,", 2, 1), (",d6e6", 1, 1), ("e6d6,d6c123", 2, 2)] {
+            assert_eq!(
+                parse(&board, invalid),
+                Err(CecpError::InvalidSquare { leg, field }),
+                "{invalid}"
+            );
         }
     }
 
@@ -442,9 +447,17 @@ mod tests {
 
         // 非最終レグへの`+`と、HaChu式の寛容判定（改行・`=`以外をすべて成り扱い）は
         // 採用しない（docs/research/protocols/hachu.md第6節。`+`・`=`・無印以外の接尾辞は拒否する）。
-        for invalid in ["e6d6+,d6c6", "e6d6=,d6c6", "e6d6,d6c6++", "e6d6?", "e6d6q"] {
-            assert!(parse(&board, invalid).is_err(), "{invalid}");
+        for invalid in ["e6d6+,d6c6", "e6d6=,d6c6", "e6d6,d6c6++", "e6d6?"] {
+            assert_eq!(
+                parse(&board, invalid),
+                Err(CecpError::InvalidSuffix),
+                "{invalid}"
+            );
         }
+        assert_eq!(
+            parse(&board, "e6d6q"),
+            Err(CecpError::MalformedLeg { leg: 1 })
+        );
     }
 
     /// [`parse`]の契約に従い、表記層では`@@@@`を拒否する。
@@ -452,7 +465,10 @@ mod tests {
     fn null_move_input_is_rejected_by_the_notation_layer() {
         let empty = Position::empty(Color::Black);
         assert_eq!(parse(&empty, "@@@@"), Err(CecpError::MalformedJittoInput));
-        assert!(parse(&empty, "@@@@,f6e6").is_err());
+        assert_eq!(
+            parse(&empty, "@@@@,f6e6"),
+            Err(CecpError::MalformedJittoInput)
+        );
         // じっとに単一レグの綴りはない（HaChuも`@@@@`で符号化する。docs/research/protocols/hachu.md第8節）。
         assert_eq!(parse(&empty, "e6e6"), Err(CecpError::InvalidJittoForm));
     }

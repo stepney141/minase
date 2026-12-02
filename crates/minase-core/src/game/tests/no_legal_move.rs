@@ -33,6 +33,13 @@ fn article_23_2_unsafe_moves_still_count_as_legal_moves() {
         capture_variant.play(step(sq(10, 0), sq(10, 1))),
         Ok(GameStatus::Ongoing)
     );
+    let capture = step(sq(1, 10), sq(1, 11));
+    assert!(capture_variant.legal_moves().contains(&capture));
+    capture_variant.play(capture).unwrap();
+    assert_eq!(
+        capture_variant.position().piece_at(capture.to),
+        Some(piece(Color::Black, PieceKind::Lance))
+    );
 
     // 変形b: 王将を後手の利き(角の照準)へ移す着手も受理される(第8条3項)。
     let mut suicidal_variant = game(position(

@@ -306,7 +306,7 @@ mod tests {
         let empty = Position::empty(Color::Black);
 
         for invalid in ["1あ", "7gあ", "あ7g", "7g7あ+"] {
-            assert!(parse(&empty, invalid).is_err(), "{invalid}");
+            assert_eq!(parse(&empty, invalid), Err(UsiError::NonAscii), "{invalid}");
         }
     }
 
@@ -335,11 +335,18 @@ mod tests {
             })
         );
 
-        // 4升以上の連結、駒打ち形式、区切り文字、盤外の段・筋の拒否。
-        for invalid in [
-            "7g7d7e7f", "P*3d", "7g 7d", "7g-7d", "7m7d", "13a1a", "0a1a", "", "resign", "@@@@",
-            "7g7d#",
+        for (invalid, expected) in [
+            ("", UsiError::InvalidFieldCount { found: 0 }),
+            ("7g7d7e7f", UsiError::InvalidFieldCount { found: 4 }),
+            ("7m7d", UsiError::InvalidSquare { field: 1 }),
+            ("13a1a", UsiError::InvalidSquare { field: 1 }),
+            ("0a1a", UsiError::InvalidSquare { field: 1 }),
+            ("7g7m", UsiError::InvalidSquare { field: 2 }),
         ] {
+            assert_eq!(parse(&empty, invalid), Err(expected), "{invalid}");
+        }
+        // 駒打ち形式、区切り文字、USIコマンドなどは指し手として受理しない。
+        for invalid in ["P*3d", "7g 7d", "7g-7d", "resign", "@@@@", "7g7d#"] {
             assert!(parse(&empty, invalid).is_err(), "{invalid}");
         }
     }
@@ -520,26 +527,13 @@ mod tests {
         assert_eq!(parse(&alone, &rendered), Ok(direct));
     }
 
-    /// [`text_generated`]がじっとに補う升の適格性と選択の決定性を検査する。
-    /// 方向はchu-shogi.md第11条・第12条、選択順は[`Square::dense_index`]による。
-    /// 複数候補時の具体的な升はこのテストでは固定しない。
+    /// じっとには、chu-shogi.md第11・12条が認める空の第1段階の升のうち
+    /// [`Square::dense_index`]が最小の升を補う。
     #[test]
     fn jitto_text_supplies_a_deterministic_legal_first_step_square() {
-        // 獅子: 8方向の空隣接升のいずれかを代表升とし、同一局面では常に同じ文字列になる。
-        let lion_from = sq(5, 5);
-        let lion_position = single_piece_position(Color::Black, PieceKind::Lion, lion_from);
-        let lion_rendered = text_generated(&lion_position, canonical_jitto(lion_from));
-        assert_eq!(
-            lion_rendered,
-            text_generated(&lion_position, canonical_jitto(lion_from))
-        );
-        assert!(lion_rendered.starts_with("7g") && lion_rendered.ends_with("7g"));
-        let lion_mid = parse_square(&lion_rendered[2..lion_rendered.len() - 2]).unwrap();
-        assert!(lion_position.piece_at(lion_mid).is_none());
-        let file_delta = i16::from(lion_mid.file()) - i16::from(lion_from.file());
-        let rank_delta = i16::from(lion_mid.rank()) - i16::from(lion_from.rank());
-        assert!(file_delta.abs() <= 1 && rank_delta.abs() <= 1);
-        assert_ne!((file_delta, rank_delta), (0, 0));
+        let from = sq(5, 5);
+        let lion = single_piece_position(Color::Black, PieceKind::Lion, from);
+        assert_eq!(text_generated(&lion, canonical_jitto(from)), "7g8h7g");
 
         // 隣接升が1つを残して塞がれた獅子は、残る唯一の空升を代表升にする（候補一意）。
         let corner_position = position(
@@ -556,25 +550,17 @@ mod tests {
         );
 
         // 角鷹の第1段階は前方1方向だけ（chu-shogi.md第11条第1項・第7項）。先後で向きが変わる。
-        for (color, forward) in [(Color::Black, sq(5, 6)), (Color::White, sq(5, 4))] {
-            let falcon = single_promoted_piece_position(color, PieceKind::HornedFalcon, sq(5, 5));
-            let expected = format!(
-                "{}{}{}",
-                square_to_text(sq(5, 5)),
-                square_to_text(forward),
-                square_to_text(sq(5, 5))
-            );
-            assert_eq!(text_generated(&falcon, canonical_jitto(sq(5, 5))), expected);
+        for (color, expected) in [(Color::Black, "7g7f7g"), (Color::White, "7g7h7g")] {
+            let falcon = single_promoted_piece_position(color, PieceKind::HornedFalcon, from);
+            assert_eq!(text_generated(&falcon, canonical_jitto(from)), expected);
         }
 
-        // 飛鷲は前斜め2方向のうち片方だけが空なら、その方向が代表升になる
-        // （chu-shogi.md第11条第2項・第8項。候補一意のため直値を断定できる）。
-        let eagle_from = sq(5, 5);
+        // 飛鷲は前斜め2方向のうち片方だけが空なら、その方向が代表升になる（第11条第2・8項）。
         let blocked = position_from_codes(
             Color::Black,
             &[
                 (
-                    eagle_from,
+                    from,
                     PieceCode::new_promoted(Color::Black, PieceKind::SoaringEagle).unwrap(),
                 ),
                 (
@@ -583,27 +569,10 @@ mod tests {
                 ),
             ],
         );
-        let expected = format!(
-            "{}{}{}",
-            square_to_text(eagle_from),
-            square_to_text(sq(6, 6)),
-            square_to_text(eagle_from)
-        );
-        assert_eq!(
-            text_generated(&blocked, canonical_jitto(eagle_from)),
-            expected
-        );
+        assert_eq!(text_generated(&blocked, canonical_jitto(from)), "7g6f7g");
 
-        // 両方が空の場合も、代表升は前斜め2方向のいずれかで決定的である。
-        let open =
-            single_promoted_piece_position(Color::Black, PieceKind::SoaringEagle, eagle_from);
-        let eagle_rendered = text_generated(&open, canonical_jitto(eagle_from));
-        assert_eq!(
-            eagle_rendered,
-            text_generated(&open, canonical_jitto(eagle_from))
-        );
-        let eagle_mid = parse_square(&eagle_rendered[2..eagle_rendered.len() - 2]).unwrap();
-        assert!(eagle_mid == sq(4, 6) || eagle_mid == sq(6, 6));
+        let open = single_promoted_piece_position(Color::Black, PieceKind::SoaringEagle, from);
+        assert_eq!(text_generated(&open, canonical_jitto(from)), "7g8f7g");
     }
 
     // 監査「未検証着手と合法手の混在」: 公開文字列化APIは生成器の合法手集合を
@@ -612,11 +581,13 @@ mod tests {
     fn public_text_rejects_an_unvalidated_move() {
         let position = Position::initial();
         let generator = MoveGenerator::standard();
-        let legal = generated(&position)[0];
-        assert_eq!(
-            text(&position, legal, &generator),
-            Ok(text_generated(&position, legal))
-        );
+        let legal = Move {
+            from: sq(5, 3),
+            mid: None,
+            to: sq(5, 4),
+            promote: false,
+        };
+        assert_eq!(text(&position, legal, &generator).as_deref(), Ok("7i7h"));
 
         let invalid = Move {
             from: sq(5, 5),

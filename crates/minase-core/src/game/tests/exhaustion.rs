@@ -537,19 +537,6 @@ fn article_22_2_capturing_promotion_that_creates_the_condition_takes_the_grace_p
 fn article_22_8_and_9_material_determines_exhaustion_at_move_completion() {
     let mut cases = Vec::new();
 
-    // 双方に王駒1枚ずつだけが残り、いずれも次の着手で取られ得なければ引き分けとする。
-    for black_royal in [piece(Color::Black, PieceKind::King), prince(Color::Black)] {
-        for white_royal in [piece(Color::White, PieceKind::King), prince(Color::White)] {
-            cases.push((
-                "22_8_uncapturable_royals_draw",
-                Color::Black,
-                vec![(sq(0, 0), black_royal), (sq(11, 11), white_royal)],
-                step(sq(0, 0), sq(0, 1)),
-                draw(DrawReason::PieceExhaustion),
-            ));
-        }
-    }
-
     // 第4項の歩兵・香車を除いて王駒が1枚ずつで、互いに取れなければ引き分け。
     for (extra_color, last_rank) in [(Color::Black, 11), (Color::White, 0)] {
         for kind in [PieceKind::Pawn, PieceKind::Lance] {

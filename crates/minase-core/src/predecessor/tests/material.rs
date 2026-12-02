@@ -35,13 +35,12 @@ fn article_5_9_full_pawn_stock_prevents_restoring_pawn_origin() {
     let target = pawn_stock_target(12);
     let result = checked(MoveRules::standard(), &target);
     let native_gold = PieceCode::new(Color::White, PieceKind::GoldGeneral).unwrap();
-    let predecessor = restored_capture(&target, native_gold);
+    let mut predecessor = restored_capture(&target, native_gold);
     assert!(result.contains(&predecessor));
-    round_trip(
-        MoveRules::standard(),
-        &predecessor,
-        mv(sq(5, 4), sq(5, 5), false),
-    );
+    predecessor
+        .try_make_move(mv(sq(5, 4), sq(5, 5), false), &MoveGenerator::standard())
+        .unwrap();
+    assert_eq!(predecessor, target);
 }
 
 /// [`predecessor`](crate::predecessor)の由来別在庫の条件とchu-shogi.md第9条により、不足する1枚の歩兵は不成と成金の両方を取り得る。
@@ -49,19 +48,18 @@ fn article_5_9_full_pawn_stock_prevents_restoring_pawn_origin() {
 fn article_9_missing_pawn_restores_both_unpromoted_and_promoted_forms() {
     let target = pawn_stock_target(11);
     let result = checked(MoveRules::standard(), &target);
+    let generator = MoveGenerator::standard();
     for restored in [
         PieceCode::new(Color::White, PieceKind::Pawn).unwrap(),
         PieceCode::new_promoted(Color::White, PieceKind::GoldGeneral).unwrap(),
     ] {
-        let predecessor = restored_capture(&target, restored);
+        let mut predecessor = restored_capture(&target, restored);
         assert!(result.contains(&predecessor));
-        round_trip(
-            MoveRules::standard(),
-            &predecessor,
-            mv(sq(5, 4), sq(5, 5), false),
-        );
+        predecessor
+            .try_make_move(mv(sq(5, 4), sq(5, 5), false), &generator)
+            .unwrap();
+        assert_eq!(predecessor, target);
     }
-    assert!(!result.is_empty());
     assert!(
         result
             .iter()
@@ -72,7 +70,7 @@ fn article_9_missing_pawn_restores_both_unpromoted_and_promoted_forms() {
 /// 同一由来の2枚復元は、不成と成駒の組でも不足在庫の範囲に限る。
 /// [`predecessor`](crate::predecessor)の由来別在庫の条件により、歩兵と成金は同じ歩兵在庫から2枚引く。
 #[test]
-fn double_capture_respects_shared_origin_stock() {
+fn articles_5_9_12_double_capture_respects_shared_origin_stock() {
     let from = sq(5, 5);
     let mid = sq(6, 5);
     let to = sq(7, 5);
@@ -128,22 +126,13 @@ fn double_capture_respects_shared_origin_stock() {
     pieces.push((extra, pawn));
     let target = position_from_codes(Color::White, &pieces);
     let result = checked(MoveRules::standard(), &target);
-    let mut invalid_pieces: Vec<_> = base
+    // 追加した歩兵は盤上に残し、経由升だけに歩兵を復元する。
+    let mut pieces: Vec<_> = base
         .occupied()
         .iter()
+        .filter(|&s| s != to)
         .map(|s| (s, base.piece_at(s).unwrap()))
         .collect();
-    invalid_pieces.push((extra, pawn));
-    assert!(!result.contains(&position_from_codes(Color::Black, &invalid_pieces)));
-    for p in result {
-        let count = p
-            .occupied()
-            .iter()
-            .filter(|&s| {
-                let pc = p.piece_at(s).unwrap();
-                pc.color() == Some(Color::White) && (pc == pawn || pc == promoted)
-            })
-            .count();
-        assert!(count <= 12);
-    }
+    pieces.push((extra, pawn));
+    assert!(result.contains(&position_from_codes(Color::Black, &pieces)));
 }

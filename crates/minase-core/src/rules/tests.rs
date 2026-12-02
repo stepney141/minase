@@ -5,12 +5,36 @@ use super::*;
 // ---------- 第30〜33条 規則セットの検証 ----------
 
 #[test]
-fn article_29_30_all_rule_codes_round_trip_through_text() {
-    assert_eq!(RuleCode::ALL.len(), 19);
-    for code in RuleCode::ALL {
-        assert_eq!(code.to_string().parse::<RuleCode>(), Ok(code));
+fn articles_29_to_33_rule_codes_match_their_canonical_text_and_order() {
+    use RuleCode::*;
+    let cases = [
+        ("L0", L0),
+        ("L1", L1),
+        ("L2", L2),
+        ("L3", L3),
+        ("L4", L4),
+        ("P0", P0),
+        ("P1", P1),
+        ("P2", P2),
+        ("P3", P3),
+        ("P4", P4),
+        ("P5", P5),
+        ("P6", P6),
+        ("R1", R1),
+        ("R2", R2),
+        ("R3", R3),
+        ("E0", E0),
+        ("E1", E1),
+        ("E2", E2),
+        ("E3", E3),
+    ];
+    assert_eq!(RuleCode::ALL, cases.map(|(_, code)| code));
+    for (text, code) in cases {
+        assert_eq!(text.parse::<RuleCode>(), Ok(code));
+        assert_eq!(text.to_ascii_lowercase().parse::<RuleCode>(), Ok(code));
+        assert_eq!(code.to_string(), text);
     }
-    assert!("R0".parse::<RuleCode>().is_err());
+    assert_eq!("R0".parse::<RuleCode>().unwrap_err().input(), "R0");
 }
 
 #[test]
@@ -85,9 +109,19 @@ fn article_33_4_from_codes_reports_duplicate_conflict_and_missing_in_contract_or
             RulesError::Missing(RuleGroup::Lion),
         ),
         (
+            "第33条4項: 成り規則は必須",
+            &[L0, R1, E0],
+            RulesError::Missing(RuleGroup::Promotion),
+        ),
+        (
             "第25条2項・第33条4項: 反復規則は必須",
             &[L0, P0, E0],
             RulesError::Missing(RuleGroup::Repetition),
+        ),
+        (
+            "第33条4項: 駒枯れ規則は必須",
+            &[L0, P0, R1],
+            RulesError::Missing(RuleGroup::Exhaustion),
         ),
         (
             "第25条2項・第33条4項: 反復規則は排他",
@@ -180,6 +214,22 @@ fn rule_set_parse_errors_preserve_the_failure_kind() {
     };
     assert_eq!(source, inner);
 
+    for (input, element) in [
+        ("", ""),
+        ("L0,,P0", ""),
+        ("L0, P0", " P0"),
+        ("L0 ,P0", "L0 "),
+    ] {
+        assert!(
+            matches!(parse_rule_set(input), Err(RuleSetParseError::UnknownCode(error)) if error.input() == element),
+            "{input:?}"
+        );
+    }
+    assert_eq!(
+        parse_rule_set("l0,p0,r1,e0"),
+        Ok(vec![RuleCode::L0, RuleCode::P0, RuleCode::R1, RuleCode::E0])
+    );
+
     // プリセット名と規則コードの併記を拒否する。
     assert_eq!(
         parse_rule_set("lishogi,R1"),
@@ -188,7 +238,7 @@ fn rule_set_parse_errors_preserve_the_failure_kind() {
 }
 
 #[test]
-fn rule_set_display_includes_all_four_base_groups() {
+fn article_33_rule_set_display_includes_all_four_base_groups() {
     assert_eq!(Rules::JCSA.to_string(), "L0,P0,R1,E0");
     assert_eq!(Rules::LISHOGI.to_string(), "L1,L2,P0,P3,R1,E1,E3");
 }
