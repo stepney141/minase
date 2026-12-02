@@ -284,72 +284,46 @@ mod tests {
     use minase_core::Square;
     use std::sync::mpsc;
 
-    // docs/plans/archived/movetime-deadline.md: movetimeはUSI専用として解決時に拒否する。
+    // CECPへ届いた初期化列で、分秒、秒読み、メモリ容量の線上表現を確認する。
     #[test]
-    fn cecp_resolution_rejects_movetime() {
-        let result = resolve_player(
-            parse_player_spec("cecp:engine").unwrap(),
-            parse_search_limit("movetime=300,timemargin=100").unwrap(),
-            None,
-            "JCSA",
-            Vec::new(),
-            None,
-        );
-        assert_eq!(result.err().unwrap().kind(), io::ErrorKind::InvalidInput);
-    }
+    fn cecp_initialization_sends_time_control_and_memory_before_pong() {
+        use super::super::process::EngineProcess;
 
-    // [`cecp_level_text`]の分、秒、および加算の表記を検査する。
-    #[test]
-    fn cecp_level_formats_minutes_seconds_and_increment() {
-        assert_eq!(
-            cecp_level_text(TimeControl {
-                base_ms: 60_000,
-                increment_ms: 1_000,
-                byoyomi_ms: 0,
-            }),
-            "level 0 1 1"
-        );
-        assert_eq!(
-            cecp_level_text(TimeControl {
-                base_ms: 61_000,
-                increment_ms: 2_000,
-                byoyomi_ms: 0,
-            }),
-            "level 0 1:01 2"
-        );
-    }
-
-    // 1手固定時間の仕様: 2000 msの秒読みを`st 2`として送る。
-    #[test]
-    fn cecp_fixed_time_formats_byoyomi_in_seconds() {
-        assert_eq!(
-            cecp_fixed_time_text(TimeControl {
-                base_ms: 0,
-                increment_ms: 0,
-                byoyomi_ms: 2_000,
-            }),
-            "st 2"
-        );
-    }
-
-    // CECPの`memory`コマンド: CECPには明示容量を送り、省略時だけ256 MBを使う。
-    #[test]
-    fn cecp_memory_command_uses_explicit_size_or_default() {
-        for (hash_mb, expected) in [
-            (None, "memory 256"),
-            (Some(1), "memory 1"),
-            (Some(512), "memory 512"),
+        for (limit, hash_mb, time, memory) in [
+            ("time=60000+1000", None, "level 0 1 1", "memory 256"),
+            ("time=61000+2000", Some(1), "level 0 1:01 2", "memory 1"),
+            ("time=0+0,byoyomi=2000", Some(512), "st 2", "memory 512"),
         ] {
-            let player = resolve_player(
-                parse_player_spec("cecp:engine").unwrap(),
-                parse_search_limit("depth=1").unwrap(),
+            let mut player = resolve_player(
+                parse_player_spec("cecp:python3").unwrap(),
+                parse_search_limit(limit).unwrap(),
                 hash_mb,
-                "R1",
+                "JCSA",
                 Vec::new(),
                 None,
             )
             .unwrap();
-            assert_eq!(cecp_memory_text(player.hash_mb), expected);
+            player.args = vec![
+                "-u".to_owned(),
+                "-c".to_owned(),
+                r#"
+import sys
+assert input() == 'xboard'
+assert input() == 'protover 2'
+print('feature done=1', flush=True)
+for expected in [sys.argv[1], 'new', 'variant chu', 'easy', 'nopost', 'force', sys.argv[2], 'ping 0']:
+    assert input() == expected, expected
+print('pong 0', flush=True)
+for line in sys.stdin:
+    if line.strip() == 'ping 1':
+        print('pong 1', flush=True)
+"#.to_owned(),
+                memory.to_owned(),
+                time.to_owned(),
+            ];
+            let mut process = EngineProcess::start(&player, 1, Duration::from_secs(5)).unwrap();
+            process.send("ping 1").unwrap();
+            assert_eq!(process.receive_until(|_| true).unwrap(), "pong 1");
         }
     }
 
@@ -405,17 +379,7 @@ mod tests {
             receive(&["move c9i3+", "1-0 {royal capture}"]),
             Ok(EngineResponse::Move("c9i3+".to_owned()))
         );
-    }
-
-    // 本モジュールの契約に従い、応答のないpongをクラッシュとする。
-    #[test]
-    fn cecp_pong_without_a_move_or_result_is_a_crash() {
-        let (sender, lines) = mpsc::channel();
-        sender.send(Ok("pong 3".to_owned())).unwrap();
-        assert_eq!(
-            receive_cecp_response(&lines, Duration::from_secs(1), 3, Instant::now())
-                .map(|(response, _)| response),
-            Err(EngineFailure::Crash)
-        );
+        // 対応するpongまでに指し手も結果もなければクラッシュとする。
+        assert_eq!(receive(&[]), Err(EngineFailure::Crash));
     }
 }

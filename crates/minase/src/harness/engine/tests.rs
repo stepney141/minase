@@ -1,7 +1,7 @@
 //! エンジンの先読みと初期化順序の試験。
 
 use crate::harness::clock::GameClocks;
-use crate::harness::engine::process::EngineProcess;
+use crate::harness::engine::process::{EngineProcess, InitializationError};
 use crate::harness::engine::{EngineResponse, EngineScore};
 use crate::harness::failure::{EngineFailure, FailureCounts};
 use crate::harness::game::{PlayedGame, play_game};
@@ -486,6 +486,10 @@ fn absent_illegal_and_terminal_predictions_do_not_start_ponder() {
             counts[0].illegal_predictions,
             u64::from(prediction.is_some())
         );
+        let mut game = Game::new(Rules::JCSA);
+        let played = usi::parse(game.position(), &m[0]).unwrap();
+        game.play(played).unwrap();
+        assert_no_ponder_sent(&game, &m, prediction);
     }
     let board = test_position(
         Color::Black,
@@ -497,29 +501,31 @@ fn absent_illegal_and_terminal_predictions_do_not_start_ponder() {
     );
     let game = Game::from_position(Rules::JCSA, board);
     assert!(matches!(ponder_move(&game, "7g7d"), Ok((_, false))));
-    let a = fake(vec![], "time=1000+0");
-    let mut process = EngineProcess::start(&a, 1, Duration::from_secs(2)).unwrap();
-    let clocks = GameClocks::new(Color::White, a.limit, a.limit);
+    assert_no_ponder_sent(&game, &[], Some("7g7d"));
+}
+
+fn assert_no_ponder_sent(game: &Game, history: &[String], prediction: Option<&str>) {
+    let config = fake(vec![], "time=1000+0");
+    let mut process = EngineProcess::start(&config, 1, Duration::from_secs(2)).unwrap();
+    let clocks = GameClocks::new(Color::White, config.limit, config.limit);
     process.start_ponder(
-        &game,
-        &[],
-        Some("7g7d"),
-        &clocks.think_request(Color::White, a.limit),
+        game,
+        history,
+        prediction,
+        &clocks.think_request(Color::White, config.limit),
     );
+    // 台本は思考命令を受ければ終了する。同期応答は、それ以前に送信がないことを示す。
     process.send("isready").unwrap();
-    process
-        .receive_until(|line| line.trim() == "readyok")
-        .unwrap();
-    assert!(process.pondering.is_none());
+    assert_eq!(process.receive_until(|_| true).unwrap(), "readyok");
 }
 
 // [`super::ponder`]の契約を検査する。
 #[test]
 fn ponder_cleanup_keeps_result_when_stop_times_out_and_drop_reaps() {
-    let (m, moves) = line_of_play(2);
+    let (m, moves) = line_of_play(3);
     let a = fake(
         vec![
-            step(&position(&m), ""),
+            step(&position(&m[..2]), ""),
             step("go ponder", ""),
             step("stop", ""),
         ],
@@ -554,9 +560,9 @@ fn ponder_cleanup_keeps_result_when_stop_times_out_and_drop_reaps() {
     // 測定中断の早期returnでも、Dropが先読みを止めてプロセスを回収する。
     let a = fake(
         vec![
-            step(&position(&m), ""),
+            step(&position(&m[..2]), ""),
             step("go ponder", ""),
-            ("stop", 60, "bestmove stale".to_owned(), 0),
+            step("stop", format!("bestmove {}", m[2])),
         ],
         "time=1000+0",
     );
@@ -570,28 +576,49 @@ fn ponder_cleanup_keeps_result_when_stop_times_out_and_drop_reaps() {
         Some(&m[1]),
         &clocks.think_request(Color::Black, a.limit),
     );
-    let start = Instant::now();
+    // 子からの本物の応答を、受信側が読み取るまで送信が完了しないチャネルへ中継する。
+    // Dropが応答を捨てずに終了すると、このチャネルは送信を拒否する。
+    let (sender, observer) = std::sync::mpsc::sync_channel(0);
+    let from_child = std::mem::replace(&mut process.lines, observer);
+    let stopped = std::thread::spawn(move || {
+        let response = from_child
+            .recv_timeout(Duration::from_secs(2))
+            .unwrap()
+            .unwrap();
+        assert!(response.starts_with("bestmove "));
+        sender
+            .send(Ok(response))
+            .expect("Drop must consume the stopped search response");
+    });
     drop(process);
-    assert!(start.elapsed() >= Duration::from_millis(60));
+    stopped.join().unwrap();
 }
 
 // [`super::ponder`]に従い、送信失敗は次の手番で通常の異常とする。
 #[test]
-fn ponder_start_send_failure_returns_to_idle() {
+fn ponder_start_send_failure_allows_normal_search_and_reports_closed_input() {
     let (m, moves) = line_of_play(2);
-    let a = fake(vec![], "time=1000+0");
+    let a = fake(
+        vec![step(&position(&m), ""), step("go btime", "bestmove resign")],
+        "time=1000+0",
+    );
     let mut process = EngineProcess::start(&a, 1, Duration::from_secs(2)).unwrap();
     let mut game = Game::new(Rules::JCSA);
     game.play(moves[0]).unwrap();
     let clocks = GameClocks::new(Color::Black, a.limit, a.limit);
-    drop(process.input.take());
+    let input = process.input.take().unwrap();
     process.start_ponder(
         &game,
         &m[..1],
         Some(&m[1]),
         &clocks.think_request(Color::Black, a.limit),
     );
-    assert!(process.pondering.is_none());
+    process.input = Some(input);
+    let result = process
+        .bestmove(&m, &moves, &clocks, Color::Black, a.limit)
+        .unwrap();
+    assert!(matches!(result.response, EngineResponse::Resigned));
+    drop(process.input.take());
     assert!(matches!(
         process.bestmove(&m, &moves, &clocks, Color::Black, a.limit),
         Err(EngineFailure::Crash)
@@ -985,16 +1012,50 @@ for line in sys.stdin:
 
 #[test]
 fn cecp_preflight_rejects_eof_and_missing_initialization_pong() {
-    for script in [
-        "import sys\nfor line in sys.stdin:\n if line.strip() == 'protover 2': print('feature done=1', flush=True)\n if line.strip() == 'new': sys.exit(1)",
-        "import sys\nfor line in sys.stdin:\n if line.strip() == 'protover 2': print('feature done=1', flush=True)",
+    struct Directory(PathBuf);
+    impl Drop for Directory {
+        fn drop(&mut self) {
+            std::fs::remove_dir_all(&self.0).unwrap();
+        }
+    }
+    let path = std::env::temp_dir().join(format!("minase-cecp-pong-{}", std::process::id()));
+    std::fs::create_dir(&path).unwrap();
+    let directory = Directory(path);
+    let marker = directory.0.join("ping");
+    for (mode, expected) in [
+        ("eof", EngineFailure::Crash),
+        ("open", EngineFailure::Timeout),
     ] {
         let mut config = fake(Vec::new(), "depth=1");
         config.protocol = Protocol::Cecp;
-        config.args = vec!["-u".to_owned(), "-c".to_owned(), script.to_owned()];
+        config.args = vec![
+            "-u".to_owned(),
+            "-c".to_owned(),
+            r#"
+import sys
+for line in sys.stdin:
+    if line.strip() == 'protover 2':
+        print('feature done=1', flush=True)
+    elif line.strip() == 'ping 0':
+        with open(sys.argv[1], 'w') as received:
+            received.write(line)
+        if sys.argv[2] == 'eof':
+            sys.exit(0)
+"#
+            .to_owned(),
+            marker.to_str().unwrap().to_owned(),
+            mode.to_owned(),
+        ];
+        let error = crate::harness::probe_engine_defaults(&config, true, Duration::from_secs(1))
+            .unwrap_err();
+        assert_eq!(std::fs::read_to_string(&marker).unwrap(), "ping 0\n");
+        std::fs::remove_file(&marker).unwrap();
         assert!(
-            crate::harness::probe_engine_defaults(&config, true, Duration::from_millis(100))
-                .is_err()
+            matches!(
+                error.get_ref().and_then(|e| e.downcast_ref::<InitializationError>()),
+                Some(InitializationError::Failure(actual)) if *actual == expected
+            ),
+            "{mode}: {error:?}"
         );
     }
 }

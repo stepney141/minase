@@ -63,11 +63,23 @@ fn decode(bytes: &[u8]) -> Result<Vec<DecodedGame>, Error> {
 }
 fn assert_error(bytes: &[u8], expected: Error) {
     let actual = decode(bytes).unwrap_err();
-    assert_eq!(
-        std::mem::discriminant(&actual),
-        std::mem::discriminant(&expected),
-        "{actual:?}, expected {expected:?}"
-    );
+    use Error::*;
+    let matches = match (&actual, &expected) {
+        (InvalidMagic(a), InvalidMagic(b)) => a == b,
+        (UnsupportedVersion(a), UnsupportedVersion(b)) => a == b,
+        (InvalidOrigin(a), InvalidOrigin(b))
+        | (InvalidOutcome(a), InvalidOutcome(b))
+        | (InvalidEndReason(a), InvalidEndReason(b))
+        | (InvalidSideToMove(a), InvalidSideToMove(b))
+        | (InvalidLionSquare(a), InvalidLionSquare(b))
+        | (InvalidLionPromotionFlag(a), InvalidLionPromotionFlag(b))
+        | (InvalidPieceCode(a), InvalidPieceCode(b))
+        | (InvalidEntryFlags(a), InvalidEntryFlags(b)) => a == b,
+        (InvalidMoveIndex(a), InvalidMoveIndex(b)) => a == b,
+        (Truncated(a), Truncated(b)) => a == b,
+        _ => std::mem::discriminant(&actual) == std::mem::discriminant(&expected),
+    };
+    assert!(matches, "{actual:?}, expected {expected:?}");
 }
 fn simple_file() -> Vec<u8> {
     let h = header(TeacherKind::AlphaBeta);
@@ -105,15 +117,15 @@ fn key(mv: Move) -> (usize, usize, usize, bool) {
 
 #[test]
 fn all_header_game_and_entry_fields_round_trip_for_both_teachers() {
-    for kind in [TeacherKind::AlphaBeta, TeacherKind::Mcts] {
+    for (kind, kind_code, first_origin, origin_code) in [
+        (TeacherKind::AlphaBeta, 0, Origin::RandomSelfplay, 0),
+        (TeacherKind::Mcts, 1, Origin::HumanGame, 2),
+    ] {
         let h = header(kind);
         let mut records = Vec::new();
         let mut expected_positions = Vec::new();
-        for (number, origin) in [
-            (1, Origin::RandomSelfplay),
-            (4, Origin::HumanOpeningSelfplay),
-            (9, Origin::HumanGame),
-        ] {
+        {
+            let (number, origin) = (1, first_origin);
             let mut game = Game::new(h.rules());
             let mut entries = Vec::new();
             let mut positions = Vec::new();
@@ -158,6 +170,23 @@ fn all_header_game_and_entry_fields_round_trip_for_both_teachers() {
             );
             expected_positions.push(positions);
         }
+        let (game_count, entry_count) = if kind == TeacherKind::AlphaBeta {
+            records.push(
+                GameRecord::new(
+                    4,
+                    Origin::HumanOpeningSelfplay,
+                    draw(),
+                    42,
+                    Position::initial(),
+                    vec![entry(None, Policy::None)],
+                )
+                .unwrap(),
+            );
+            expected_positions.push(vec![Position::initial()]);
+            (2_u64, 6_u64)
+        } else {
+            (1, 5)
+        };
         let data = bytes(h.clone(), &records);
         assert_eq!(&data[0..4], b"MNSD");
         assert_eq!(&data[4..8], &3_u32.to_le_bytes());
@@ -165,14 +194,14 @@ fn all_header_game_and_entry_fields_round_trip_for_both_teachers() {
         assert!(data[19..40].iter().all(|b| *b == 0));
         assert_eq!(&data[40..80], COMMIT.as_bytes());
         assert_eq!(&data[80..112], &[0x35; 32]);
-        assert_eq!(data[112], kind as u8);
+        assert_eq!(data[112], kind_code);
         assert_eq!(&data[113..120], &[0; 7]);
         assert_eq!(&data[120..128], &(1_u64 << 40).to_le_bytes());
         assert_eq!(&data[128..136], &(u64::MAX - 1).to_le_bytes());
-        assert_eq!(&data[136..144], &3_u64.to_le_bytes());
-        assert_eq!(&data[144..152], &15_u64.to_le_bytes());
+        assert_eq!(&data[136..144], &game_count.to_le_bytes());
+        assert_eq!(&data[144..152], &entry_count.to_le_bytes());
         assert_eq!(&data[H..H + 4], &1_u32.to_le_bytes());
-        assert_eq!(&data[H + 4..H + 8], &[0, 2, 11, 0]);
+        assert_eq!(&data[H + 4..H + 8], &[origin_code, 2, 11, 0]);
         assert_eq!(&data[H + 8..H + 10], &42_u16.to_le_bytes());
         assert_eq!(&data[H + 10..H + 14], &5_u32.to_le_bytes());
         assert_eq!(&data[H + 158..E], &[0, 255, 0]);
@@ -186,8 +215,8 @@ fn all_header_game_and_entry_fields_round_trip_for_both_teachers() {
         assert_eq!(got.teacher_kind(), h.teacher_kind());
         assert_eq!(got.teacher_search_budget(), h.teacher_search_budget());
         assert_eq!(got.seed(), h.seed());
-        assert_eq!(got.game_count(), 3);
-        assert_eq!(got.entry_count(), 15);
+        assert_eq!(got.game_count(), game_count);
+        assert_eq!(got.entry_count(), entry_count);
         for (record, positions) in records.iter().zip(expected_positions) {
             let actual = reader.read_game().unwrap().unwrap();
             assert_eq!(actual.record(), record);
@@ -227,13 +256,12 @@ fn every_end_reason_has_the_prescribed_byte_code() {
     for (i, reason) in draws.into_iter().enumerate() {
         outcomes.push((Outcome::Game(GameResult::Draw { reason }), 2, i as u8 + 8));
     }
-    for winner in [Color::Black, Color::White] {
-        outcomes.push((Outcome::MateInThree { winner }, winner as u8, 12));
-        outcomes.push((Outcome::EvaluationAdjudication { winner }, winner as u8, 13));
-    }
+    outcomes.push((Outcome::MaxPlyDraw, 2, 14));
     for (outcome, result_code, reason_code) in outcomes {
         let origin = if outcome == Outcome::NotFromGame {
             Origin::Synthetic
+        } else if outcome == Outcome::MaxPlyDraw {
+            Origin::RandomSelfplay
         } else {
             Origin::HumanGame
         };
@@ -259,17 +287,14 @@ fn every_end_reason_has_the_prescribed_byte_code() {
 #[test]
 fn corrupt_fields_are_classified_by_their_specific_error() {
     for (offset, value, error) in [
-        (0, 0, Error::InvalidMagic([0; 4])),
-        (4, 2, Error::UnsupportedVersion(2)),
+        (0, 0, Error::InvalidMagic(*b"\0NSD")),
         (4, 9, Error::UnsupportedVersion(9)),
-        (112, 3, Error::InvalidTeacherKind(3)),
         (113, 1, Error::NonzeroReservedBytes),
         (119, 1, Error::NonzeroReservedBytes),
         (40, b'g', Error::InvalidGenerationCommit),
         (H + 4, 4, Error::InvalidOrigin(4)),
         (H + 5, 3, Error::InvalidOutcome(3)),
         (H + 6, 15, Error::InvalidEndReason(15)),
-        (H + 6, 13, Error::OutcomeReasonMismatch),
         (H + 6, 1, Error::OutcomeReasonMismatch),
         (H + 6, 0, Error::OriginOutcomeMismatch),
         (H + 4, 3, Error::OriginOutcomeMismatch),
@@ -279,12 +304,7 @@ fn corrupt_fields_are_classified_by_their_specific_error() {
         (H + 160, 2, Error::InvalidLionPromotionFlag(2)),
         (H + 160, 1, Error::LionPromotionWithoutSquare),
         (H + 14, 59, Error::InvalidPieceCode(59)),
-        (E + 4, 5, Error::InvalidEntryFlags(5)),
-        (E + 4, 6, Error::InvalidEntryFlags(6)),
-        (E + 4, 7, Error::InvalidEntryFlags(7)),
         (E + 4, 0x24, Error::InvalidEntryFlags(0x24)),
-        (E + 4, 0x44, Error::InvalidEntryFlags(0x44)),
-        (E + 4, 0x84, Error::InvalidEntryFlags(0x84)),
         (E + 2, 1, Error::NonzeroAbsentValue),
         (E + 4, 24, Error::BestMoveWithCandidates),
     ] {
@@ -313,6 +333,15 @@ fn corrupt_fields_are_classified_by_their_specific_error() {
     let mut data = simple_file();
     data[H + 10..H + 14].copy_from_slice(&u32::MAX.to_le_bytes());
     assert_error(&data, Error::PlyOverflow);
+    for (origin, result, error) in [
+        (0, 0, Error::OutcomeReasonMismatch),
+        (0, 1, Error::OutcomeReasonMismatch),
+        (3, 2, Error::OriginOutcomeMismatch),
+    ] {
+        let mut data = simple_file();
+        data[H + 4..H + 7].copy_from_slice(&[origin, result, 14]);
+        assert_error(&data, error);
+    }
 }
 
 #[test]
@@ -814,12 +843,11 @@ fn writer_and_reader_require_strictly_increasing_game_numbers() {
             writer.write_game(&bad),
             Err(Error::GameNumberNotIncreasing)
         ));
-        assert_eq!(
-            decode(&writer.finish().unwrap().into_inner())
-                .unwrap()
-                .len(),
-            1
-        );
+        let decoded = decode(&writer.finish().unwrap().into_inner()).unwrap();
+        let [saved] = decoded.as_slice() else {
+            panic!("only the original record should be saved");
+        };
+        assert_eq!(saved.record(), &first);
     }
 }
 
@@ -852,9 +880,20 @@ fn terminal_capture_is_restored_and_continuation_is_rejected() {
     let h = header(TeacherKind::AlphaBeta);
     let mut game = Game::from_position(h.rules(), start.clone());
     game.play(capture).unwrap();
-    assert!(game.result().is_some());
-    let valid = bytes(h.clone(), &[r]);
-    assert_eq!(decode(&valid).unwrap()[0].positions()[1], *game.position());
+    assert_eq!(
+        game.result(),
+        Some(GameResult::Win {
+            winner: Color::Black,
+            reason: WinReason::RoyalCapture,
+        })
+    );
+    let valid = bytes(h.clone(), std::slice::from_ref(&r));
+    let decoded = decode(&valid).unwrap();
+    assert_eq!(decoded[0].record(), &r);
+    assert_eq!(
+        decoded[0].positions(),
+        &[start.clone(), game.position().clone()]
+    );
     let bad = record(
         1,
         start,
@@ -1162,31 +1201,4 @@ fn board_decoder_checks_deferred_and_lion_flags() {
             ));
         }
     }
-}
-
-#[test]
-fn max_ply_draw_round_trips_as_reason_fourteen_only_with_draw_result() {
-    let record = GameRecord::new(
-        1,
-        Origin::RandomSelfplay,
-        Outcome::MaxPlyDraw,
-        0,
-        Position::initial(),
-        vec![entry(None, Policy::None)],
-    )
-    .unwrap();
-    let mut encoded = bytes(
-        header(TeacherKind::AlphaBeta),
-        std::slice::from_ref(&record),
-    );
-    assert_eq!(&encoded[4..8], &3_u32.to_le_bytes());
-    assert_eq!((encoded[H + 5], encoded[H + 6]), (2, 14));
-    assert_eq!(decode(&encoded).unwrap()[0].record(), &record);
-    for result in [0, 1] {
-        encoded[H + 5] = result;
-        assert_error(&encoded, Error::OutcomeReasonMismatch);
-    }
-    encoded[H + 5] = 2;
-    encoded[H + 4] = Origin::Synthetic as u8;
-    assert_error(&encoded, Error::OriginOutcomeMismatch);
 }

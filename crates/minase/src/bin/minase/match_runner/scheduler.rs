@@ -227,7 +227,7 @@ fn run_worker_loop(
 mod tests {
     use super::*;
     use minase::harness::*;
-    use std::sync::{Arc, Barrier};
+    use std::sync::Arc;
     use std::time::Duration;
 
     fn completed_pair(number: u64, category: usize) -> CompletedPair {
@@ -273,30 +273,53 @@ mod tests {
 
     #[test]
     fn worker_pool_keeps_both_concurrent_errors_and_stops() {
-        let both_started = Barrier::new(2);
+        let (arrive, arrivals) = mpsc::channel();
+        let (release, released) = mpsc::channel::<()>();
+        let released = Mutex::new(released);
         let stop = AtomicBool::new(false);
         let third_started = AtomicBool::new(false);
-        let errors = run_worker_pool(
-            2,
-            VecDeque::from([1, 2, 3]),
-            &stop,
-            (),
-            |number, _| {
-                if number == 3 {
-                    third_started.store(true, Ordering::Relaxed);
-                    return Ok(None);
+        let errors = thread::scope(|scope| {
+            let gate = scope.spawn(move || {
+                let mut jobs = [0; 2];
+                for job in &mut jobs {
+                    *job = arrivals.recv_timeout(Duration::from_secs(2)).unwrap();
                 }
-                both_started.wait();
-                Err(WorkerError::SavePair {
-                    number,
-                    source: std::io::ErrorKind::PermissionDenied.into(),
-                })
-            },
-            |()| true,
-            |_, (), _| unreachable!("failed jobs cannot produce completed pairs"),
-            || unreachable!("failed jobs cannot trigger a checkpoint"),
-        )
-        .unwrap_err();
+                jobs.sort_unstable();
+                assert_eq!(jobs, [1, 2]);
+                // Senderの破棄で、到着待ちが失敗しても両ワーカーを解放する。
+                drop(release);
+            });
+            let errors = run_worker_pool(
+                2,
+                VecDeque::from([1, 2, 3]),
+                &stop,
+                (),
+                |number, _| {
+                    if number == 3 {
+                        third_started.store(true, Ordering::Relaxed);
+                        return Ok(None);
+                    }
+                    arrive.send(number).unwrap();
+                    assert!(matches!(
+                        released
+                            .lock()
+                            .unwrap()
+                            .recv_timeout(Duration::from_secs(3)),
+                        Err(mpsc::RecvTimeoutError::Disconnected)
+                    ));
+                    Err(WorkerError::SavePair {
+                        number,
+                        source: std::io::ErrorKind::PermissionDenied.into(),
+                    })
+                },
+                |()| true,
+                |_, (), _| unreachable!("failed jobs cannot produce completed pairs"),
+                || unreachable!("failed jobs cannot trigger a checkpoint"),
+            )
+            .unwrap_err();
+            gate.join().unwrap();
+            errors
+        });
 
         assert!(
             matches!(

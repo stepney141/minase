@@ -200,3 +200,28 @@ impl From<NetworkError> for MatchInitializationError {
         Self::Network(error)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn network_checksum_requires_exactly_sixty_four_lowercase_hex_digits() {
+        let valid = "0123456789abcdef".repeat(4);
+        assert_eq!(
+            NetworkSha256::try_from(valid.clone()).unwrap().to_string(),
+            valid
+        );
+        for invalid in [
+            "a".repeat(63),
+            "a".repeat(65),
+            "g".repeat(64),
+            "A".repeat(64),
+            String::new(),
+            format!("{valid} extra"),
+        ] {
+            let error = NetworkSha256::try_from(invalid.clone()).unwrap_err();
+            assert_eq!(error.value, invalid);
+        }
+    }
+}

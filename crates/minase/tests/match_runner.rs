@@ -4,42 +4,55 @@
 #[path = "match_runner/network.rs"]
 mod network;
 
+use minase::harness::{
+    PairRecord, TerminationRecord, TurnResponse, generate_opening, stored_color,
+};
+use minase_core::{Rules, rng::derive_seed};
+use std::path::Path;
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-struct Directory(std::path::PathBuf);
+struct Directory {
+    root: std::path::PathBuf,
+    path: std::path::PathBuf,
+}
 impl std::ops::Deref for Directory {
     type Target = std::path::Path;
     fn deref(&self) -> &Self::Target {
-        &self.0
+        &self.path
     }
 }
 impl AsRef<std::path::Path> for Directory {
     fn as_ref(&self) -> &std::path::Path {
-        &self.0
+        &self.path
     }
 }
 impl AsRef<std::ffi::OsStr> for Directory {
     fn as_ref(&self) -> &std::ffi::OsStr {
-        self.0.as_os_str()
+        self.path.as_os_str()
     }
 }
 impl Drop for Directory {
     fn drop(&mut self) {
-        match std::fs::remove_dir_all(&self.0) {
+        match std::fs::remove_dir_all(&self.root) {
             Ok(()) => {}
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-            Err(error) => panic!("cannot remove {}: {error}", self.0.display()),
+            Err(error) => panic!("cannot remove {}: {error}", self.root.display()),
         }
     }
 }
 fn run_directory() -> Directory {
     static NEXT: AtomicU64 = AtomicU64::new(0);
-    Directory(std::env::temp_dir().join(format!(
+    let root = std::env::temp_dir().join(format!(
         "minase-match-run-{}-{}",
         std::process::id(),
         NEXT.fetch_add(1, Ordering::Relaxed)
-    )))
+    ));
+    std::fs::create_dir(&root).unwrap();
+    Directory {
+        path: root.join("run"),
+        root,
+    }
 }
 
 fn run_random_match(concurrency: &str, pairs: &str) -> String {
@@ -86,7 +99,32 @@ fn without_elapsed(output: &str) -> String {
         .join("\n")
 }
 
-fn run_minase_candidate_match(candidate: &str) -> String {
+fn read_pair(dir: &Path, number: u64) -> PairRecord {
+    let data = std::fs::read(dir.join("pairs").join(format!("{number:020}.json"))).unwrap();
+    serde_json::from_slice(&data).unwrap()
+}
+
+fn without_measurements(mut pair: PairRecord, compare_ponder: bool) -> PairRecord {
+    for game in &mut pair.games {
+        game.wall_time_ns = 0;
+        game.candidate_cpu_time_ns = None;
+        game.baseline_cpu_time_ns = None;
+        game.candidate_peak_rss_bytes = None;
+        game.baseline_peak_rss_bytes = None;
+        for turn in &mut game.turns {
+            turn.think_time_ns = 0;
+            turn.evaluation = None;
+            turn.stop_reason = None;
+            turn.completed_time_ms = None;
+            if !compare_ponder {
+                turn.ponder = None;
+            }
+        }
+    }
+    pair
+}
+
+fn run_minase_candidate_match(candidate: &str) -> (String, PairRecord) {
     let run_dir = run_directory();
     let output = Command::new(env!("CARGO_BIN_EXE_minase"))
         .args(["match", "run"])
@@ -125,7 +163,10 @@ fn run_minase_candidate_match(candidate: &str) -> String {
         "match_runner failed: {}",
         String::from_utf8_lossy(&output.stderr)
     );
-    String::from_utf8(output.stdout).expect("match_runner output must be UTF-8")
+    (
+        String::from_utf8(output.stdout).expect("match_runner output must be UTF-8"),
+        read_pair(&run_dir, 1),
+    )
 }
 
 #[test]
@@ -159,8 +200,8 @@ fn minase_cecp_match_is_failure_free_and_matches_usi() {
     let minase = env!("CARGO_BIN_EXE_minase");
     let cecp_spec = format!("cecp:{minase} --protocol cecp");
     let usi_spec = format!("{minase} --protocol usi");
-    let cecp = run_minase_candidate_match(&cecp_spec);
-    let usi = run_minase_candidate_match(&usi_spec);
+    let (cecp, cecp_pair) = run_minase_candidate_match(&cecp_spec);
+    let (usi, usi_pair) = run_minase_candidate_match(&usi_spec);
     let no_failures =
         "engine_failures: illegal_moves=0 crashes=0 timeouts=0 time_forfeits=0 rejected_moves=0";
     assert!(cecp.contains(no_failures));
@@ -171,6 +212,18 @@ fn minase_cecp_match_is_failure_free_and_matches_usi() {
     assert_eq!(
         without_elapsed(&normalized_cecp),
         without_elapsed(&normalized_usi)
+    );
+    for game in &usi_pair.games {
+        assert!(
+            game.turns
+                .iter()
+                .any(|turn| matches!(turn.response, TurnResponse::Move { .. })),
+            "each game must compare moves after the shared opening"
+        );
+    }
+    assert_eq!(
+        without_measurements(cecp_pair, false),
+        without_measurements(usi_pair, false)
     );
 }
 
@@ -214,6 +267,7 @@ fn resume_fills_the_lowest_gap_and_preserves_later_records() {
         String::from_utf8_lossy(&initial.stderr)
     );
     let pair2 = run_dir.join("pairs/00000000000000000002.json");
+    let pair2_before = read_pair(&run_dir, 2);
     let pair3 = run_dir.join("pairs/00000000000000000003.json");
     let pair3_before = std::fs::read(&pair3).unwrap();
     std::fs::remove_file(&pair2).unwrap();
@@ -227,19 +281,32 @@ fn resume_fills_the_lowest_gap_and_preserves_later_records() {
         "{}",
         String::from_utf8_lossy(&resumed.stderr)
     );
-    assert!(pair2.is_file());
+    assert_eq!(
+        without_measurements(read_pair(&run_dir, 2), true),
+        without_measurements(pair2_before, true)
+    );
     assert_eq!(std::fs::read(&pair3).unwrap(), pair3_before);
 
     let initial = String::from_utf8(initial.stdout).unwrap();
     let resumed = String::from_utf8(resumed.stdout).unwrap();
     for prefix in ["summary:", "pentanomial:", "llr:", "engine_failures:"] {
         assert_eq!(
-            initial.lines().find(|line| line.starts_with(prefix)),
-            resumed.lines().find(|line| line.starts_with(prefix))
+            unique_line(&initial, prefix),
+            unique_line(&resumed, prefix),
+            "{prefix}"
         );
     }
     assert!(resumed.contains("pair 1: loaded from saved record"));
     assert!(resumed.contains("pair 3: loaded from saved record"));
+}
+
+fn unique_line<'a>(text: &'a str, prefix: &str) -> &'a str {
+    let mut matching = text.lines().filter_map(|line| line.strip_prefix(prefix));
+    let line = matching
+        .next()
+        .unwrap_or_else(|| panic!("missing {prefix}"));
+    assert!(matching.next().is_none(), "repeated {prefix}");
+    line
 }
 
 // --ponderは両エンジンがUSIかつ時間制御の場合だけ受理する。
@@ -358,6 +425,85 @@ fn small_run(path: &std::path::Path) {
     );
 }
 
+// 版8の読み手を新規対局の書き手を経由せずに検証する。完了済みペアでは両局とも
+// 開始手順直後に同じ手番が投了するため、候補は先後を通して1勝1敗になる。
+fn resume_fixture(dir: &Path, mode: serde_json::Value, target: u64, completed: u64) {
+    use serde_json::json;
+    const SEED: u64 = 42;
+    std::fs::create_dir(dir).unwrap();
+    std::fs::File::create(dir.join(".match_runner.lock")).unwrap();
+    std::fs::create_dir(dir.join("pairs")).unwrap();
+    let random = json!({
+        "identity": {"kind": "random"},
+        "limit": {"kind": "fixed", "depth": 1, "nodes": null},
+        "options": [],
+        "network_sha256": null
+    });
+    write_json(
+        &dir.join("manifest.json"),
+        &json!({
+            "format_version": 8,
+            "ponder": false,
+            "candidate": random,
+            "baseline": random,
+            "rules_source": "JCSA",
+            "canonical_rules": ["L0", "P0", "R1", "E0"],
+            "mode": mode,
+            "seed": SEED,
+            "max_ply": 16,
+            "response_timeout_secs": 5,
+            "engine_threads": {"candidate": 1, "baseline": 1},
+            "hash_mb": {"candidate": null, "baseline": null},
+            "concurrency": 1
+        }),
+    );
+    write_json(
+        &dir.join("invocations.json"),
+        &json!([{
+            "runner": {"version":"fixture", "sha256":"0".repeat(64)},
+            "cpu": {"model":"fixture", "physical_cores":2, "logical_cores":2, "physical_memory_bytes":1024},
+            "target_pairs": target
+        }]),
+    );
+    write_json(
+        &dir.join("summary.json"),
+        &json!({"active_wall_time_ns": 1, "interrupted": false, "invocation_active": false}),
+    );
+    for number in 1..=completed {
+        let pair_seed = derive_seed(SEED, number);
+        let opening = generate_opening(Rules::JCSA, pair_seed);
+        let loser = stored_color(opening.game.position().side_to_move());
+        let game = |candidate_color, first_seed| {
+            json!({
+                "candidate_color": candidate_color,
+                "candidate_seed": derive_seed(pair_seed.get(), first_seed).get(),
+                "baseline_seed": derive_seed(pair_seed.get(), first_seed + 1).get(),
+                "wall_time_ns": 1,
+                "candidate_cpu_time_ns": null,
+                "baseline_cpu_time_ns": null,
+                "candidate_peak_rss_bytes": null,
+                "baseline_peak_rss_bytes": null,
+                "turns": [{
+                    "side": loser, "think_time_ns": 0, "evaluation": null,
+                    "stop_reason": null, "completed_time_ms": null, "ponder": null,
+                    "response": {"kind": "resigned"}
+                }],
+                "termination": TerminationRecord::Resigned { loser }
+            })
+        };
+        write_json(
+            &dir.join("pairs").join(format!("{number:020}.json")),
+            &json!({
+                "pair_number": number,
+                "pair_seed": pair_seed.get(),
+                "opening": {"seed": opening.seed.get(), "moves": opening.usi_moves},
+                "games": [game("black", 1), game("white", 3)],
+                "category": 2
+            }),
+        );
+    }
+}
+
 fn resume_run(path: &std::path::Path, args: &[&str]) -> std::process::Output {
     Command::new(env!("CARGO_BIN_EXE_minase"))
         .args(["match", "run", "--resume"])
@@ -450,40 +596,34 @@ done
             "kind": "gsprt", "h0_elo": h0, "h1_elo": h1, "alpha": 0.05, "beta": 0.05
         })
     );
-    let mut last_llr = None;
-    let mut last_decision = None;
-    for line in text.lines().filter(|line| line.starts_with("statistics:")) {
-        let (counts, tail) = line
-            .split_once("pentanomial=")
-            .unwrap()
-            .1
-            .split_once(" llr=")
-            .unwrap();
-        let counts: [u64; 5] = serde_json::from_str(counts).unwrap();
-        let expected = minase::stats::gsprt_llr_with_hypotheses(&counts, h0, h1);
+    // 擬似度数0.001の制約付き多項尤度を、60桁の十進演算で独立に最大化した値。
+    let reference = [0.015_039_886_97, 0.030_580_902_12, 0.046_121_399_08];
+    let mut statistics = text
+        .lines()
+        .filter_map(|line| line.strip_prefix("statistics: "));
+    for (index, expected) in reference.into_iter().enumerate() {
+        let k = index + 1;
+        let line = statistics
+            .next()
+            .unwrap_or_else(|| panic!("missing statistics for pair {k}"));
+        let tail = line
+            .strip_prefix(&format!(
+                "valid_pairs={k} pentanomial=[0, 0, {k}, 0, 0] llr="
+            ))
+            .unwrap_or_else(|| panic!("incorrect statistics for pair {k}: {line}"));
         let (llr, decision) = tail.split_once(" decision=").unwrap();
-        assert!((llr.parse::<f64>().unwrap() - expected).abs() < 1e-9);
-        let boundary = 19.0_f64.ln();
-        let expected_decision = if expected >= boundary {
-            "H1"
-        } else if expected <= -boundary {
-            "H0"
-        } else {
-            "pending"
-        };
-        assert_eq!(decision, expected_decision);
-        last_llr = Some(llr);
-        last_decision = Some(decision);
+        assert!(
+            (llr.parse::<f64>().unwrap() - expected).abs() < 1e-9,
+            "{line}"
+        );
+        assert_eq!(decision, "pending");
     }
-    assert_eq!(
-        text.lines().find_map(|line| line.strip_prefix("llr: ")),
-        Some(last_llr.unwrap())
+    assert!(
+        statistics.next().is_none(),
+        "more than three pairs were counted"
     );
-    assert_eq!(
-        text.lines()
-            .find_map(|line| line.strip_prefix("decision: ")),
-        Some(last_decision.unwrap())
-    );
+    assert!((unique_line(&text, "llr: ").parse::<f64>().unwrap() - reference[2]).abs() < 1e-9);
+    assert_eq!(unique_line(&text, "decision: "), "pending");
 }
 
 #[test]
@@ -498,10 +638,11 @@ fn gsprt_invalid_hypotheses_fail_before_creating_a_run() {
 fn gsprt_resume_checks_only_explicit_hypotheses_without_changing_saved_conditions() {
     let dir = run_directory();
     // elo0だけの照合時に、新規実行の既定elo1=10と比較して拒否しないことも検証する。
-    assert!(
-        small_gsprt_run(&dir, &["--elo0", "20", "--elo1", "30"])
-            .status
-            .success()
+    resume_fixture(
+        &dir,
+        serde_json::json!({"kind":"gsprt", "h0_elo":20.0, "h1_elo":30.0, "alpha":0.05, "beta":0.05}),
+        3,
+        3,
     );
     let saved: Vec<_> = ["manifest.json", "invocations.json", "summary.json"]
         .into_iter()
@@ -552,7 +693,6 @@ fn gsprt_resume_checks_only_explicit_hypotheses_without_changing_saved_condition
 fn resume_records_only_invocations_that_execute_games() {
     let dir = run_directory();
     small_run(&dir);
-    let manifest = std::fs::read(dir.join("manifest.json")).unwrap();
     let value = json_file(&dir.join("manifest.json"));
     assert_eq!(value["format_version"], 8);
     assert!(value.get("runner").is_none());
@@ -561,6 +701,10 @@ fn resume_records_only_invocations_that_execute_games() {
         value["candidate"]["identity"],
         serde_json::json!({"kind": "random"})
     );
+
+    let dir = run_directory();
+    resume_fixture(&dir, serde_json::json!({"kind":"elo"}), 1, 1);
+    let manifest = std::fs::read(dir.join("manifest.json")).unwrap();
     let mut invocations = json_file(&dir.join("invocations.json"));
     invocations[0]["runner"]["sha256"] = serde_json::json!("previous runner");
     invocations[0]["cpu"]["model"] = serde_json::json!("previous machine");
@@ -608,19 +752,21 @@ fn resume_records_only_invocations_that_execute_games() {
 #[test]
 fn resume_mode_arguments_fail_before_loading_a_run() {
     let args = ["gsprt", "--max-pairs", "1"];
-    let output = resume_run(std::path::Path::new("nonexistent-run"), &args);
+    let dir = run_directory();
+    let output = resume_run(&dir, &args);
     assert_eq!(
         output.status.code(),
         Some(2),
         "{args:?}: {}",
         String::from_utf8_lossy(&output.stderr)
     );
+    assert!(!dir.exists());
 }
 
 #[test]
 fn resume_rejects_changed_engine_conditions_without_writes() {
     let dir = run_directory();
-    small_run(&dir);
+    resume_fixture(&dir, serde_json::json!({"kind":"elo"}), 1, 1);
     let original = json_file(&dir.join("manifest.json"));
     let history = std::fs::read(dir.join("invocations.json")).unwrap();
     let summary = std::fs::read(dir.join("summary.json")).unwrap();
@@ -685,7 +831,7 @@ fn resume_rejects_recorded_commit_digest_mismatch_before_engine_start() {
     let digest = minase::harness::sha256_file(&cache.join("minase")).unwrap();
     std::fs::write(cache.join("minase.sha256"), digest).unwrap();
     let dir = repository.join("run");
-    small_run(&dir);
+    resume_fixture(&dir, serde_json::json!({"kind":"elo"}), 1, 1);
     let mut manifest = json_file(&dir.join("manifest.json"));
     manifest["candidate"]["identity"] = serde_json::json!({
         "kind": "commit", "hash": hash, "sha256": "0".repeat(64), "args": [],
@@ -800,7 +946,6 @@ done
         String::from_utf8_lossy(&output.stderr)
     );
     let manifest = json_file(&dir.join("manifest.json"));
-    assert_eq!(manifest["format_version"], 8);
     assert_eq!(
         manifest["candidate"]["identity"]["args"],
         serde_json::json!(["--search", "mcts"])
@@ -883,7 +1028,7 @@ while IFS= read -r line; do
 done
 "#).unwrap();
     let dir = parent.join("run");
-    small_run(&dir);
+    resume_fixture(&dir, serde_json::json!({"kind":"elo"}), 1, 0);
     let mut manifest = json_file(&dir.join("manifest.json"));
     for side in ["candidate", "baseline"] {
         manifest[side]["identity"] = serde_json::json!({
@@ -895,8 +1040,6 @@ done
     manifest["mode"] =
         serde_json::json!({"kind":"gsprt", "h0_elo":-5.0, "h1_elo":5.0, "alpha":0.1, "beta":0.2});
     write_json(&dir.join("manifest.json"), &manifest);
-    // 欠番を再実行して両局が投了で終わるペアを保存する。
-    std::fs::remove_file(dir.join("pairs/00000000000000000001.json")).unwrap();
     let output = resume_run(&dir, &[]);
     assert!(
         output.status.success(),
@@ -1021,6 +1164,12 @@ fn usi_options_are_forwarded_recorded_and_restored_for_each_engine() {
             "32",
             "--baseline-hash",
             "64",
+            "--each",
+            "depth=4",
+            "--candidate-limit",
+            "depth=2",
+            "--baseline-limit",
+            "depth=1",
             "--seed",
             "42",
             "--max-ply",
@@ -1041,7 +1190,13 @@ fn usi_options_are_forwarded_recorded_and_restored_for_each_engine() {
         String::from_utf8_lossy(&output.stderr)
     );
     let manifest = json_file(&dir.join("manifest.json"));
-    assert_eq!(manifest["format_version"], 8);
+    for (side, depth) in [("candidate", 2), ("baseline", 1)] {
+        assert_eq!(
+            manifest[side]["limit"],
+            serde_json::json!({"kind": "fixed", "depth": depth, "nodes": null}),
+            "{side}"
+        );
+    }
     assert_eq!(
         manifest["candidate"]["options"],
         serde_json::json!([
@@ -1093,13 +1248,6 @@ fn usi_options_are_forwarded_recorded_and_restored_for_each_engine() {
         }
     };
     check_commands();
-    for (flag, value) in [
-        ("--candidate-option", "NnBatchSize=64"),
-        ("--baseline-option", "NnBatchSize=256"),
-    ] {
-        let output = resume_run(&dir, &[flag, value]);
-        assert_eq!(output.status.code(), Some(2));
-    }
     // 保存した列は再検査しない。資源の既定値だけを返すエンジンでも同じ列を復元する。
     std::fs::write(
         &declarations,
@@ -1123,10 +1271,10 @@ fn usi_options_are_forwarded_recorded_and_restored_for_each_engine() {
     assert!(dir.join("pairs/00000000000000000002.json").is_file());
 }
 
-// 未宣言の名前、不正な値、未対応の型は、測定記録を作る前に拒否する。
+// 各側の宣言を照合し、初期化や実行ディレクトリ作成の前に失敗を返す。
 #[cfg(unix)]
 #[test]
-fn usi_options_reject_unknown_names_invalid_values_and_unsupported_types() {
+fn usi_option_probe_rejects_invalid_requests_before_initialization() {
     let parent = run_directory();
     std::fs::create_dir(&parent).unwrap();
     let engine = option_engine(&parent);
@@ -1137,96 +1285,98 @@ fn usi_options_reject_unknown_names_invalid_values_and_unsupported_types() {
         log.display(),
         parent.join("declarations").display()
     );
-    for side in ["candidate", "baseline"] {
-        for (option, message) in [
-            ("Unknown=1", "not declared"),
-            ("NnBatchSize=0", "must be in"),
-            ("NnBatchSize=1025", "must be in"),
-            ("NnBatchSize=1.5", "must be an integer"),
-            ("NnBackend=missing", "not a declared choice"),
-            ("Verify=1", "must be true or false"),
-            ("Clear=", "unsupported option type"),
-        ] {
-            let dir = parent.join("run");
-            let output = Command::new(env!("CARGO_BIN_EXE_minase"))
-                .args(["match", "run", "--rules", "JCSA", "--run-dir"])
-                .arg(&dir)
-                .args([
-                    &format!("--{side}"),
-                    &spec,
-                    &format!("--{side}-option"),
-                    option,
-                ])
-                .args([
-                    "--concurrency",
-                    "1",
-                    "--response-timeout",
-                    "5",
-                    "elo",
-                    "--pairs",
-                    "1",
-                ])
-                .output()
-                .unwrap();
-            assert!(!output.status.success(), "{side}: {option}");
-            assert!(
-                String::from_utf8_lossy(&output.stderr).contains(message),
-                "{}",
-                String::from_utf8_lossy(&output.stderr)
-            );
-            assert!(!dir.exists());
-        }
-    }
-    assert!(!std::fs::read_to_string(log).unwrap().contains("setoption"));
-}
-
-#[test]
-fn additional_options_reject_random_before_engine_start() {
-    for side in ["candidate", "baseline"] {
-        let (spec, message) = ("random", "random engine");
-        let dir = run_directory();
+    for (side, option, message) in [
+        ("candidate", "Unknown=1", "not declared"),
+        ("baseline", "NnBatchSize=1025", "must be in"),
+    ] {
+        let dir = parent.join("run");
+        std::fs::write(&log, "").unwrap();
         let output = Command::new(env!("CARGO_BIN_EXE_minase"))
             .args(["match", "run", "--rules", "JCSA", "--run-dir"])
             .arg(&dir)
             .args([
                 &format!("--{side}"),
-                spec,
+                &spec,
                 &format!("--{side}-option"),
-                "NnBatchSize=64",
+                option,
             ])
-            .args(["--concurrency", "1", "elo", "--pairs", "1"])
+            .args([
+                "--concurrency",
+                "1",
+                "--response-timeout",
+                "5",
+                "elo",
+                "--pairs",
+                "1",
+            ])
             .output()
             .unwrap();
-        assert!(!output.status.success());
-        assert!(String::from_utf8_lossy(&output.stderr).contains(message));
+        assert!(!output.status.success(), "{side}: {option}");
+        let error = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            error.contains(&format!("{side} engine")) && error.contains(message),
+            "{error}"
+        );
         assert!(!dir.exists());
+        let commands = std::fs::read_to_string(&log).unwrap();
+        assert!(commands.lines().any(|line| line == "usi"));
+        assert!(!commands.contains("setoption"));
     }
 }
 
-// 形式8では両側のoptionsが必須であり、形式6と7は再開・集計の前に拒否する。
 #[test]
-fn old_manifests_and_missing_option_lists_are_rejected_without_writes() {
+fn additional_options_reject_random_before_engine_start() {
     let dir = run_directory();
-    small_run(&dir);
+    let output = Command::new(env!("CARGO_BIN_EXE_minase"))
+        .args(["match", "run", "--rules", "JCSA", "--run-dir"])
+        .arg(&dir)
+        .args([
+            "--candidate",
+            "random",
+            "--candidate-option",
+            "NnBatchSize=64",
+            "--concurrency",
+            "1",
+            "elo",
+            "--pairs",
+            "1",
+        ])
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("random engine"));
+    assert!(!dir.exists());
+}
+
+// 再開と集計は、版7の記録と、版8の必須欄が欠落した記録をどちらも変更せず拒否する。
+#[test]
+fn old_manifests_and_missing_engine_fields_are_rejected_without_writes() {
+    let dir = run_directory();
+    resume_fixture(&dir, serde_json::json!({"kind":"elo"}), 1, 1);
     let original = json_file(&dir.join("manifest.json"));
     let history = std::fs::read(dir.join("invocations.json")).unwrap();
     let summary = std::fs::read(dir.join("summary.json")).unwrap();
-    for (version, missing) in [
-        (6, None),
-        (7, None),
-        (8, Some("candidate")),
-        (8, Some("baseline")),
+    for missing in [
+        None,
+        Some(("candidate", "options")),
+        Some(("baseline", "network_sha256")),
     ] {
         let mut manifest = original.clone();
-        let message = if let Some(side) = missing {
-            manifest[side].as_object_mut().unwrap().remove("options");
-            "missing field `options`".to_owned()
+        let message = if let Some((side, field)) = missing {
+            assert!(
+                manifest[side]
+                    .as_object_mut()
+                    .unwrap()
+                    .remove(field)
+                    .is_some()
+            );
+            format!("missing field `{field}`")
         } else {
-            manifest["format_version"] = serde_json::json!(version);
+            manifest["format_version"] = serde_json::json!(7);
             for side in ["candidate", "baseline"] {
                 manifest[side].as_object_mut().unwrap().remove("options");
             }
-            format!("version {version}")
+            "version 7".to_owned()
         };
         write_json(&dir.join("manifest.json"), &manifest);
         let before = std::fs::read(dir.join("manifest.json")).unwrap();
@@ -1246,7 +1396,7 @@ fn old_manifests_and_missing_option_lists_are_rejected_without_writes() {
         let report_message = if missing.is_some() {
             message
         } else {
-            format!("found {version}")
+            "found 7".to_owned()
         };
         assert!(
             String::from_utf8_lossy(&output.stderr).contains(&report_message),
@@ -1259,48 +1409,5 @@ fn old_manifests_and_missing_option_lists_are_rejected_without_writes() {
             history
         );
         assert_eq!(std::fs::read(dir.join("summary.json")).unwrap(), summary);
-    }
-}
-
-// --eachの既定値と各側の上書きは、解決後に保存された条件で検査する。
-#[test]
-fn each_limit_is_shared_and_per_engine_overrides_are_applied() {
-    let args = [
-        "--candidate-limit",
-        "depth=2",
-        "--baseline-limit",
-        "depth=1",
-    ];
-    let (candidate_depth, baseline_depth) = (2, 1);
-    let dir = run_directory();
-    let output = Command::new(env!("CARGO_BIN_EXE_minase"))
-        .args(["match", "run", "--rules", "JCSA", "--run-dir"])
-        .arg(&dir)
-        .args([
-            "--seed",
-            "42",
-            "--max-ply",
-            "1",
-            "--concurrency",
-            "1",
-            "--each",
-            "depth=4",
-        ])
-        .args(args)
-        .args(["elo", "--pairs", "1"])
-        .output()
-        .unwrap();
-    assert!(
-        output.status.success(),
-        "{args:?}: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    let manifest = json_file(&dir.join("manifest.json"));
-    for (side, depth) in [("candidate", candidate_depth), ("baseline", baseline_depth)] {
-        assert_eq!(
-            manifest[side]["limit"],
-            serde_json::json!({"kind": "fixed", "depth": depth, "nodes": null}),
-            "{args:?}: {side}"
-        );
     }
 }

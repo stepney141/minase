@@ -215,6 +215,26 @@ for line in sys.stdin:
         probe_engine_defaults(&player, true, Duration::from_secs(5))
     }
 
+    #[test]
+    fn usi_resource_probe_parses_exact_spin_option_defaults() {
+        let declarations = concat!(
+            "option name Threads type spin default 2 min 1 max 20\n",
+            "option name USI_Hash type spin default 256 min 1 max 65536\n",
+            "option name Other Threads type spin default 99 min 1 max 100\n",
+            "option name Threads type check default true\n",
+            "option name USI_Hash type spin default invalid min 1 max 65536\n",
+            "option name Label type string default <empty>\n",
+        );
+        assert_eq!(
+            probe(declarations, "Label", "").unwrap(),
+            EngineDefaults {
+                threads: Some(2),
+                hash_mb: Some(256),
+                network_sha256: None
+            }
+        );
+    }
+
     // フェーズ3の設計: 宣言範囲の両端、選択肢、真偽値、文字列を型に応じて受理する。
     #[test]
     fn probe_validates_requested_values_against_usi_declarations() {
@@ -228,37 +248,45 @@ for line in sys.stdin:
             "option name Output File type string default <empty>\n",
             "option name Clear type button\n",
         );
-        for (name, value, valid) in [
-            ("NnBatchSize", "1", true),
-            ("NnBatchSize", "1024", true),
-            ("NnBatchSize", "0", false),
-            ("NnBatchSize", "1025", false),
-            ("NnBatchSize", "1.0", false),
-            ("NnBatchSize", "", false),
+        for (name, value, rejection) in [
+            ("NnBatchSize", "1", None),
+            ("NnBatchSize", "1024", None),
+            ("NnBatchSize", "0", Some("must be in 1..=1024")),
+            ("NnBatchSize", "1025", Some("must be in 1..=1024")),
+            ("NnBatchSize", "1.5", Some("must be an integer")),
+            ("NnBatchSize", "", Some("must be an integer")),
             (
                 "NnBatchSize",
                 "999999999999999999999999999999999999999999",
-                false,
+                Some("must be an integer"),
             ),
-            ("Offset", "-8", true),
-            ("Offset", "16", true),
-            ("Offset", "-9", false),
-            ("Offset", "17", false),
-            ("Backend", "cpu", true),
-            ("Backend", "cuda graph", true),
-            ("Backend", "cuda", false),
-            ("Backend", "", false),
-            ("Verify", "true", true),
-            ("Verify", "false", true),
-            ("Verify", "True", false),
-            ("Verify", "1", false),
-            ("Output File", " path=a b ", true),
-            ("Output File", "", true),
-            ("Unknown", "1", false),
-            ("Clear", "", false),
+            ("Offset", "-8", None),
+            ("Offset", "16", None),
+            ("Offset", "-9", Some("must be in -8..=16")),
+            ("Offset", "17", Some("must be in -8..=16")),
+            ("Backend", "cpu", None),
+            ("Backend", "cuda graph", None),
+            ("Backend", "cuda", Some("not a declared choice")),
+            ("Backend", "", Some("not a declared choice")),
+            ("Verify", "true", None),
+            ("Verify", "false", None),
+            ("Verify", "True", Some("must be true or false")),
+            ("Verify", "1", Some("must be true or false")),
+            ("Output File", " path=a b ", None),
+            ("Output File", "", None),
+            ("Unknown", "1", Some("not declared")),
+            ("Clear", "", Some("unsupported option type")),
         ] {
             let result = probe(declarations, name, value);
-            if valid {
+            if let Some(rejection) = rejection {
+                let error = result.unwrap_err();
+                assert_eq!(error.kind(), io::ErrorKind::InvalidInput, "{name}={value}");
+                let message = error.to_string();
+                assert!(
+                    message.contains(name) && message.contains(rejection),
+                    "{name}={value}: {message}"
+                );
+            } else {
                 assert_eq!(
                     result.unwrap(),
                     EngineDefaults {
@@ -268,10 +296,6 @@ for line in sys.stdin:
                     },
                     "{name}={value}"
                 );
-            } else {
-                let error = result.unwrap_err();
-                assert_eq!(error.kind(), io::ErrorKind::InvalidInput, "{name}={value}");
-                assert!(error.to_string().contains(name));
             }
         }
     }

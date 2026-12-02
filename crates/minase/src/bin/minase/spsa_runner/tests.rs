@@ -570,8 +570,14 @@ fn asynchronous_updates_use_issue_index_and_current_theta() {
                     .recv_timeout(Duration::from_secs(5))
                     .unwrap();
             }
-            let expected = issue(&s, &[250.0], v.number).pending.pop_front().unwrap();
-            assert_eq!(v, &expected);
+            // SplitMix64 / xorshiftと共有丸めを別計算した、θ=250での整数摂動。
+            let (plus, minus) = match v.number {
+                1 => (233, 266),
+                2 => (235, 265),
+                number => panic!("unexpected pair {number}"),
+            };
+            assert_eq!(v.plus, [plus]);
+            assert_eq!(v.minus, [minus]);
             Ok(Some(pair(v.number, [1, 1])))
         },
         |r| {
@@ -591,14 +597,12 @@ fn asynchronous_updates_use_issue_index_and_current_theta() {
             .collect::<Vec<_>>(),
         [(2, 1), (1, 2)]
     );
-    let mut expected = 250.0;
-    for r in &records {
-        // N=2の独立した数式。発行番号と適用番号を取り違えると一致しない。
-        let c = 15.0 * (2.0 / r.k as f64).powf(0.101);
-        let a = 0.002 * 225.0 * (2.2 / (0.2 + r.k as f64)).powf(0.602);
-        expected += a / c * 2.0 * f64::from(r.flip[0]);
+    // N=2の利得とD=2から独立計算した、反復2→1の適用途中と最終のθ。
+    for (r, expected) in records.iter().zip([249.94, 249.859_421_613_922_93]) {
+        assert_eq!(r.flip, [-1]);
+        assert!((r.theta[0] - expected).abs() < 1e-12, "iteration {}", r.k);
     }
-    assert!((summary.theta[0] - expected).abs() < 1e-12);
+    assert!((summary.theta[0] - 249.859_421_613_922_93).abs() < 1e-12);
 }
 
 #[test]
@@ -645,11 +649,11 @@ fn command_engine_runs_resumes_and_sets_only_listed_parameters() {
     fs::write(
         &script,
         r#"
-import sys, hashlib
+import os, sys, hashlib
 network = None
 with open(sys.argv[1], 'a', buffering=1) as log:
     for line in sys.stdin:
-        log.write(line)
+        log.write(f'{os.getpid()} {line}')
         if line.strip() == 'usi':
             print('option name EvalFile type string default <empty>')
             print('option name Tune_X type spin default 250 min 100 max 400')
@@ -765,47 +769,87 @@ with open(sys.argv[1], 'a', buffering=1) as log:
         first_before
     );
     assert_eq!(fs::read(&last).unwrap(), expected_last);
-    let commands = fs::read_to_string(&transcript).unwrap();
-    assert_eq!(
-        commands
-            .lines()
-            .filter(|l| l.starts_with("setoption name Tune_X "))
-            .count(),
-        12
+    let m: Manifest = serde_json::from_slice(&manifest_before).unwrap();
+    let all_commands = fs::read_to_string(&transcript).unwrap();
+    let fixed_option = format!("setoption name EvalFile value {}", network.display());
+    let check_sessions = |trace: &str, pairs: &[&PairValues]| {
+        let mut sessions = BTreeMap::<&str, Vec<&str>>::new();
+        for line in trace.lines() {
+            let (pid, command) = line.split_once(' ').unwrap();
+            sessions.entry(pid).or_default().push(command);
+        }
+        let mut actual = Vec::new();
+        let mut searches = 0;
+        for commands in sessions.values() {
+            let options: Vec<_> = commands
+                .iter()
+                .copied()
+                .filter(|line| line.starts_with("setoption "))
+                .collect();
+            for forbidden in [
+                "setoption name Tune_Y ",
+                "setoption name Threads ",
+                "setoption name USI_Hash ",
+            ] {
+                assert!(!options.iter().any(|line| line.starts_with(forbidden)));
+            }
+            let fixed = commands.iter().position(|line| *line == fixed_option);
+            let mut tune = commands.iter().enumerate().filter_map(|(index, line)| {
+                Some((index, line.strip_prefix("setoption name Tune_X value ")?))
+            });
+            let mut go = commands.iter().filter(|line| line.starts_with("go "));
+            if let Some((tune_index, value)) = tune.next() {
+                assert!(tune.next().is_none());
+                let ready = commands.iter().position(|line| *line == "isready").unwrap();
+                assert!(fixed.unwrap() < tune_index && tune_index < ready);
+                actual.push(value.parse::<i32>().unwrap());
+                if let Some(command) = go.next() {
+                    assert_eq!(*command, "go nodes 1");
+                    assert!(go.next().is_none());
+                    searches += 1;
+                }
+            } else {
+                assert!(!commands.contains(&"usinewgame"));
+                assert!(go.next().is_none());
+            }
+        }
+        // 各反復の1ペアは先後を入れ替えるので、両方の係数で2局ずつ初期化する。
+        let mut expected: Vec<_> = pairs
+            .iter()
+            .flat_map(|v| [v.plus[0], v.minus[0], v.plus[0], v.minus[0]])
+            .collect();
+        actual.sort_unstable();
+        expected.sort_unstable();
+        assert_eq!(actual, expected);
+        assert_eq!(searches, 2 * pairs.len());
+    };
+    let first: IterationRecord = serde_json::from_slice(&first_before).unwrap();
+    let second: IterationRecord = serde_json::from_slice(&expected_last).unwrap();
+    check_sessions(
+        &commands_before,
+        &[&first.pairs[0].values, &second.pairs[0].values],
     );
-    assert_eq!(commands.lines().filter(|line| *line == "usi").count(), 16);
-    for initialization in commands
-        .split("usi\n")
-        .skip(1)
-        .filter(|part| part.contains("usinewgame"))
-    {
-        let fixed = initialization
-            .find("setoption name EvalFile value ")
-            .unwrap();
-        let tune = initialization.find("setoption name Tune_X value ").unwrap();
-        assert!(fixed < tune);
-    }
-    assert!(
-        commands
-            .lines()
-            .filter(|line| line.starts_with("go "))
-            .all(|line| line == "go nodes 1")
-    );
-    for forbidden in [
-        "setoption name Tune_Y ",
-        "setoption name Threads ",
-        "setoption name USI_Hash ",
-    ] {
-        assert!(!commands.contains(forbidden));
-    }
-    let m: Manifest =
-        serde_json::from_slice(&fs::read(run_dir.join("manifest.json")).unwrap()).unwrap();
-    assert_eq!(m.engine_sha256.len(), 64);
+    check_sessions(&all_commands[commands_before.len()..probe.len()], &[]);
+    check_sessions(&all_commands[probe.len()..], &[&second.pairs[0].values]);
     assert_eq!(
         m.options,
         [("EvalFile".to_owned(), network.to_str().unwrap().to_owned())]
     );
     use sha2::{Digest, Sha256};
+    let executable = std::process::Command::new("python3")
+        .args([
+            "-c",
+            "import os, sys; print(os.path.realpath(sys.executable))",
+        ])
+        .output()
+        .unwrap();
+    assert!(executable.status.success());
+    let executable = String::from_utf8(executable.stdout).unwrap();
+    let engine_bytes = fs::read(executable.trim()).unwrap();
+    assert_eq!(
+        m.engine_sha256,
+        format!("{:x}", Sha256::digest(engine_bytes))
+    );
     assert_eq!(
         m.network_sha256.as_ref().unwrap().to_string(),
         format!("{:x}", Sha256::digest(b"first network"))
@@ -855,33 +899,67 @@ fn runner_accumulates_failure_counts() {
         },
     )
     .unwrap();
-    let mut expected = FailureCounts::default();
-    for _ in 0..16 {
-        expected.record(failure);
-    }
-    assert_eq!(summary.failures, expected);
+    assert_eq!(
+        summary.failures,
+        FailureCounts {
+            crashes: 16,
+            ..FailureCounts::default()
+        }
+    );
 }
 
 #[test]
 fn worker_panics_cancel_other_workers_and_return_an_error() {
-    let s = settings(2, 1, 2);
-    let barrier = std::sync::Barrier::new(2);
-    let result = runner::run(
-        &s,
-        &BTreeMap::new(),
-        |v, stop| {
-            barrier.wait();
-            if v.number == 2 {
-                panic!("injected worker panic");
+    use std::sync::{atomic::AtomicBool, mpsc};
+    use std::thread;
+    let s = settings(3, 1, 2);
+    let (arrive, arrivals) = mpsc::channel();
+    let (release, released) = mpsc::channel::<()>();
+    let released = Mutex::new(released);
+    let stopped = AtomicBool::new(false);
+    let result = thread::scope(|scope| {
+        let gate = scope.spawn(move || {
+            let mut jobs = [0; 2];
+            for job in &mut jobs {
+                *job = arrivals.recv_timeout(Duration::from_secs(2)).unwrap();
             }
-            while !stop.load(Ordering::Acquire) {
-                std::thread::yield_now();
-            }
-            Ok(None)
-        },
-        |_| panic!("an interrupted iteration must not be saved"),
-    );
-    assert!(result.is_err());
+            jobs.sort_unstable();
+            assert_eq!(jobs, [1, 2]);
+            drop(release);
+        });
+        let result = runner::run(
+            &s,
+            &BTreeMap::new(),
+            |v, stop| {
+                assert!(matches!(v.number, 1 | 2), "later work must not run");
+                arrive.send(v.number).unwrap();
+                assert!(matches!(
+                    released
+                        .lock()
+                        .unwrap()
+                        .recv_timeout(Duration::from_secs(3)),
+                    Err(mpsc::RecvTimeoutError::Disconnected)
+                ));
+                if v.number == 2 {
+                    panic!("injected worker panic");
+                }
+                let deadline = std::time::Instant::now() + Duration::from_secs(2);
+                while !stop.load(Ordering::Acquire) {
+                    if std::time::Instant::now() >= deadline {
+                        return Err(io::Error::other("other worker was not cancelled"));
+                    }
+                    thread::park_timeout(Duration::from_millis(1));
+                }
+                stopped.store(true, Ordering::Release);
+                Ok(None)
+            },
+            |_| panic!("an interrupted iteration must not be saved"),
+        );
+        gate.join().unwrap();
+        result
+    });
+    assert!(stopped.load(Ordering::Acquire));
+    assert_eq!(result.unwrap_err().to_string(), "SPSA worker panicked");
 }
 
 // [`issue`]の符号を先に引く消費順を、独立したPython計算の参照値で固定する。
@@ -1342,23 +1420,35 @@ fn apply_cli_requires_both_paths_and_executes_without_engine_arguments() {
 // [`super::apply`]は調整設定だけを読み、起動記録のない旧形式も反映する。
 #[test]
 fn apply_reads_only_settings_and_matches_old_manifest_results() {
-    let directory = apply_session(settings(1, 1, 1), 1, [1, 1]);
+    let mut settings = settings(1, 1, 1);
+    settings.parameters[0].r_end = 0.1;
+    let directory = apply_session(settings, 1, [1, 1]);
     let source = apply_source(&directory, APPLY_TABLE);
+    // N=1、seed 42の負の摂動とD=2から、θ=250-0.1×15×2。
+    let expected = APPLY_TABLE.replace("X(x): +250,", "X(x): 247,");
     apply::apply(&directory.0, &source).unwrap();
-    let expected = fs::read(&source).unwrap();
+    assert_eq!(fs::read_to_string(&source).unwrap(), expected);
     let path = directory.0.join("manifest.json");
     let original: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
     let mut old = original.clone();
     old["runner"] = serde_json::json!({"version": "test", "sha256": "c".repeat(64)});
     old["cpu"] = serde_json::json!({"model": "test", "physical_cores": 2, "logical_cores": 2, "physical_memory_bytes": 1024});
+    let history = directory.0.join("invocations.json");
+    fs::remove_file(&history).unwrap();
+    let iteration = directory.0.join("iterations/00000000000000000001.json");
+    let saved_iteration = fs::read(&iteration).unwrap();
     for value in [
         old,
         serde_json::json!({"settings": original["settings"], "unrelated": true}),
     ] {
-        fs::write(&path, serde_json::to_vec(&value).unwrap()).unwrap();
+        let saved_manifest = serde_json::to_vec(&value).unwrap();
+        fs::write(&path, &saved_manifest).unwrap();
         fs::write(&source, APPLY_TABLE).unwrap();
         apply::apply(&directory.0, &source).unwrap();
-        assert_eq!(fs::read(&source).unwrap(), expected);
+        assert_eq!(fs::read_to_string(&source).unwrap(), expected);
+        assert_eq!(fs::read(&path).unwrap(), saved_manifest);
+        assert_eq!(fs::read(&iteration).unwrap(), saved_iteration);
+        assert!(!history.exists());
     }
 }
 
@@ -1548,39 +1638,36 @@ fn resume_accepts_rebuilt_commit_and_notifies_only_on_digest_change() {
 }
 
 #[test]
-fn resume_rejects_different_commit_even_with_matching_engine_digest() {
+fn resume_commit_identity_includes_hash_arguments_and_working_directory() {
     let m = manifest(settings(1, 1, 1));
-    let resolved = EngineIdentity::Commit {
-        hash: "c".repeat(40),
-        sha256: m.engine_sha256.clone(),
-        args: Vec::new(),
-        working_directory: std::env::current_dir().unwrap(),
-    };
-    assert_eq!(
-        engine::check_engine_identity(&m, &resolved, &m.engine_sha256),
-        Err(ResumeError::EngineIdentityMismatch)
-    );
-}
-
-#[test]
-fn resume_commit_identity_includes_working_directory() {
-    let m = manifest(settings(1, 1, 1));
-    assert_eq!(
-        engine::check_engine_identity(&m, &m.engine, &m.engine_sha256),
-        Ok(())
-    );
-    let mut resolved = m.engine.clone();
-    let EngineIdentity::Commit {
-        working_directory, ..
-    } = &mut resolved
-    else {
-        unreachable!();
-    };
-    *working_directory = working_directory.join("different-directory");
-    assert_eq!(
-        engine::check_engine_identity(&m, &resolved, &m.engine_sha256),
-        Err(ResumeError::EngineIdentityMismatch)
-    );
+    let cwd = std::env::current_dir().unwrap();
+    for (hash, args, directory, matches) in [
+        ("a", Vec::new(), cwd.clone(), true),
+        ("c", Vec::new(), cwd.clone(), false),
+        (
+            "a",
+            vec!["--search".into(), "mcts".into()],
+            cwd.clone(),
+            false,
+        ),
+        ("a", Vec::new(), cwd.join("different-directory"), false),
+    ] {
+        let resolved = EngineIdentity::Commit {
+            hash: hash.repeat(40),
+            sha256: m.engine_sha256.clone(),
+            args,
+            working_directory: directory,
+        };
+        let expected = if matches {
+            Ok(())
+        } else {
+            Err(ResumeError::EngineIdentityMismatch)
+        };
+        assert_eq!(
+            engine::check_engine_identity(&m, &resolved, &m.engine_sha256),
+            expected
+        );
+    }
 }
 
 #[test]

@@ -143,135 +143,49 @@ mod tests {
 
     #[test]
     fn recorded_gsprt_hypotheses_and_error_rates_control_statistics() {
-        use crate::match_runner::cli::Arguments;
-        use clap::Parser;
-
-        let boundary = 19.0_f64.ln();
+        let mode = |h0_elo, h1_elo, alpha, beta| ManifestMode::Gsprt {
+            h0_elo,
+            h1_elo,
+            alpha,
+            beta,
+        };
         // 対称な度数と±5 EloではLLR=0。0/5 Eloの値はstats.rsと同じfishtest参照値。
-        // 非対称な度数の±1.213888438138128は、多項尤度の制約付き最大化から独立に計算した。
-        // p_i=n_i/(λ+μs_i)、Σp_i=1、Σs_i p_i=s(Elo)の2方程式を65桁の十進演算で解き、
-        // Σn_i ln(p_i(H1)/p_i(H0))を求めた。度数を反転すると符号も反転する。
-        for (alpha, beta, hypotheses, counts, expected_llr, llr, expected) in [
+        // ±1.213888438138128はp_i=n_i/(λ+μs_i)、Σp_i=1、Σs_i p_i=s(Elo)を
+        // 65桁の十進演算で解いた多項最尤値。度数を反転すると符号も反転する。
+        for (h0, h1, counts, expected, tolerance) in [
+            (-5.0, 5.0, [10, 20, 40, 20, 10], 0.0, 1e-10),
+            (-5.0, 5.0, [10, 20, 40, 30, 20], 1.213_888_438_138_128, 1e-6),
             (
-                0.05,
-                0.05,
-                ["-5", "5"],
-                [10, 20, 40, 20, 10],
-                0.0,
-                boundary + 1e-10,
-                GsprtDecision::AcceptH1,
-            ),
-            (
-                0.05,
-                0.05,
-                ["-5", "5"],
-                [10, 20, 40, 20, 10],
-                0.0,
-                boundary - 1e-10,
-                GsprtDecision::Continue,
-            ),
-            (
-                0.05,
-                0.05,
-                ["-5", "5"],
-                [10, 20, 40, 20, 10],
-                0.0,
-                -boundary - 1e-10,
-                GsprtDecision::AcceptH0,
-            ),
-            (
-                0.05,
-                0.05,
-                ["-5", "5"],
-                [10, 20, 40, 20, 10],
-                0.0,
-                -boundary + 1e-10,
-                GsprtDecision::Continue,
-            ),
-            (
-                0.05,
-                0.05,
-                ["-5", "5"],
-                [10, 20, 40, 30, 20],
-                1.213_888_438_138_128,
-                1.213_888_438_138_128,
-                GsprtDecision::Continue,
-            ),
-            (
-                0.05,
-                0.05,
-                ["-5", "5"],
+                -5.0,
+                5.0,
                 [20, 30, 40, 20, 10],
                 -1.213_888_438_138_128,
-                -1.213_888_438_138_128,
-                GsprtDecision::Continue,
+                1e-6,
             ),
-            (
-                0.1,
-                0.2,
-                ["-5", "5"],
-                [10, 20, 40, 20, 10],
-                0.0,
-                2.1,
-                GsprtDecision::AcceptH1,
-            ),
-            (
-                0.1,
-                0.2,
-                ["-5", "5"],
-                [10, 20, 40, 20, 10],
-                0.0,
-                -1.6,
-                GsprtDecision::AcceptH0,
-            ),
-            (
-                0.1,
-                0.2,
-                ["-5", "5"],
-                [10, 20, 40, 20, 10],
-                0.0,
-                0.0,
-                GsprtDecision::Continue,
-            ),
-            (
-                0.05,
-                0.05,
-                ["0", "5"],
-                [30, 120, 240, 180, 30],
-                1.622_809_170_6,
-                0.0,
-                GsprtDecision::Continue,
-            ),
+            (0.0, 5.0, [30, 120, 240, 180, 30], 1.622_809_170_6, 1e-6),
         ] {
-            let arguments = Arguments::try_parse_from([
-                "match_runner",
-                "--rules",
-                "JCSA",
-                "--run-dir",
-                "run",
-                "gsprt",
-                "--elo0",
-                hypotheses[0],
-                "--elo1",
-                hypotheses[1],
-            ])
-            .unwrap();
-            let (_, mode) = arguments.mode.unwrap().new_run_settings().unwrap();
-            let mut value = serde_json::to_value(mode).unwrap();
-            value["alpha"] = serde_json::json!(alpha);
-            value["beta"] = serde_json::json!(beta);
-            let recorded: ManifestMode = serde_json::from_value(value).unwrap();
-            let case = format!("α={alpha}, β={beta}, hypotheses={hypotheses:?}, LLR={llr}");
-            let tolerance = if expected_llr == 0.0 { 1e-10 } else { 1e-6 };
+            let llr = mode(h0, h1, 0.05, 0.05).llr(&counts);
             assert!(
-                (recorded.llr(&counts) - expected_llr).abs() < tolerance,
-                "{case}"
+                (llr - expected).abs() < tolerance,
+                "elo={h0}/{h1}, counts={counts:?}: {llr}"
             );
-            assert!(
-                (recorded.llr(&counts) - minase::stats::gsprt_llr(&counts)).abs() > 1e-6,
-                "{case}"
+        }
+
+        let boundary = 19.0_f64.ln();
+        for (alpha, beta, llr, expected) in [
+            (0.05, 0.05, boundary + 1e-10, GsprtDecision::AcceptH1),
+            (0.05, 0.05, boundary - 1e-10, GsprtDecision::Continue),
+            (0.05, 0.05, -boundary - 1e-10, GsprtDecision::AcceptH0),
+            (0.05, 0.05, -boundary + 1e-10, GsprtDecision::Continue),
+            (0.1, 0.2, 2.1, GsprtDecision::AcceptH1),
+            (0.1, 0.2, -1.6, GsprtDecision::AcceptH0),
+            (0.1, 0.2, 0.0, GsprtDecision::Continue),
+        ] {
+            assert_eq!(
+                mode(-5.0, 5.0, alpha, beta).decision(llr),
+                expected,
+                "α={alpha}, β={beta}, LLR={llr}"
             );
-            assert_eq!(recorded.decision(llr), expected, "{case}");
         }
     }
 

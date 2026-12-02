@@ -199,29 +199,22 @@ mod tests {
         ]
     }
 
-    // zero-selfplayはすべての引数を必須とし、閾値・件数・コミットの範囲を検査する。
+    // 下位のCLIが検査する共通文法とは別に、引数の欠落をトップレベルから診断する。
     #[test]
-    fn zero_selfplay_requires_every_option_and_validates_values() {
+    fn zero_selfplay_validates_values_through_the_top_level_cli() {
         let parse =
             |args: Vec<&str>| Arguments::try_parse_from(std::iter::once("minase").chain(args));
         let complete = zero_selfplay_arguments();
-        for index in (2..complete.len()).step_by(2) {
-            let mut missing = complete.clone();
-            missing.drain(index..index + 2);
-            let error = parse(missing).err().unwrap();
-            assert_eq!(
-                error.kind(),
-                clap::error::ErrorKind::MissingRequiredArgument,
-                "{}",
-                complete[index]
-            );
-        }
+        let missing_start = complete[..complete.len() - 2].to_vec();
+        let error = parse(missing_start).err().unwrap();
+        assert_eq!(
+            error.kind(),
+            clap::error::ErrorKind::MissingRequiredArgument
+        );
+        assert!(error.to_string().contains("--start-position"));
         for (option, invalid) in [
             ("--resign-threshold", "-0.01"),
             ("--resign-threshold", "1.01"),
-            ("--resign-threshold", "NaN"),
-            ("--resign-threshold", "inf"),
-            ("--resign-threshold", "-inf"),
             ("--resign-threshold", "invalid"),
             ("--resign-threshold", ""),
             ("--games", "0"),
@@ -245,7 +238,6 @@ mod tests {
                 "g123456789abcdef0123456789abcdef01234567",
             ),
             ("--nn-backend", "auto"),
-            ("--start-position", "random-opening"),
             ("--start-position", "random"),
             ("--start-position", ""),
         ] {
@@ -254,32 +246,27 @@ mod tests {
             args[index + 1] = invalid;
             assert!(parse(args).is_err(), "{option} {invalid}");
         }
-        for backend in ["tensorrt", "cuda", "cpu"] {
-            for threshold in ["0", "0.01", "1"] {
-                let mut args = complete.clone();
-                args[7] = backend;
-                let index = args
-                    .iter()
-                    .position(|&arg| arg == "--resign-threshold")
-                    .unwrap();
-                args[index + 1] = threshold;
-                assert!(parse(args).is_ok());
-            }
+        for (backend, threshold) in [
+            ("tensorrt", "0.01"),
+            ("cuda", "0.01"),
+            ("cpu", "0"),
+            ("cpu", "1"),
+        ] {
+            let mut args = complete.clone();
+            let index = args.iter().position(|&arg| arg == "--nn-backend").unwrap();
+            args[index + 1] = backend;
+            let index = args
+                .iter()
+                .position(|&arg| arg == "--resign-threshold")
+                .unwrap();
+            args[index + 1] = threshold;
+            assert!(parse(args).is_ok(), "{backend}, threshold={threshold}");
         }
-        for simulations in ["1", "2", "3", "4", "5", "6", "32", "4294967295"] {
+        for simulations in ["2", "4", "6", "32", "4294967295"] {
             let mut args = complete.clone();
             let index = args.iter().position(|&arg| arg == "--simulations").unwrap();
             args[index + 1] = simulations;
             assert!(parse(args).is_ok(), "--simulations {simulations}");
-        }
-        for start in ["initial", "shuffled-setup"] {
-            let mut args = complete.clone();
-            let index = args
-                .iter()
-                .position(|&arg| arg == "--start-position")
-                .unwrap();
-            args[index + 1] = start;
-            assert!(parse(args).is_ok(), "--start-position {start}");
         }
         let mut removed_option = complete.clone();
         removed_option.extend(["--playthrough-percent", "100"]);

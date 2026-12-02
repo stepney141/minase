@@ -512,6 +512,92 @@ mod tests {
         }
     }
 
+    fn complete_with_game(
+        mut tested: GameRecord,
+        opening: &Opening,
+        base_seed: u64,
+        max_ply: u32,
+        conditions: SavedGameConditions,
+        category: u8,
+    ) -> io::Result<CompletedPair> {
+        let side = stored_color(opening.game.position().side_to_move());
+        let opponent_color = match tested.candidate_color {
+            StoredColor::Black => StoredColor::White,
+            StoredColor::White => StoredColor::Black,
+        };
+        let mut other = GameRecord {
+            candidate_color: opponent_color,
+            candidate_seed: 0,
+            baseline_seed: 0,
+            wall_time_ns: 1,
+            candidate_cpu_time_ns: None,
+            baseline_cpu_time_ns: None,
+            candidate_peak_rss_bytes: None,
+            baseline_peak_rss_bytes: None,
+            turns: vec![TurnRecord {
+                side,
+                think_time_ns: 1,
+                evaluation: None,
+                stop_reason: None,
+                completed_time_ms: None,
+                ponder: None,
+                response: TurnResponse::Resigned,
+            }],
+            termination: TerminationRecord::Resigned { loser: side },
+        };
+        // 上限で開始手順が終わる場合、検査対象でない局は正常な打ち切りにする。
+        if opening.game.ply_count() == max_ply {
+            other.turns.clear();
+            other.termination = TerminationRecord::Cutoff;
+        }
+        let pair_seed = derive_seed(base_seed, 1).get();
+        let (first, second) = if tested.candidate_color == StoredColor::Black {
+            (&mut tested, &mut other)
+        } else {
+            (&mut other, &mut tested)
+        };
+        for (game, index) in [(first, 1), (second, 3)] {
+            game.candidate_seed = derive_seed(pair_seed, index).get();
+            game.baseline_seed = derive_seed(pair_seed, index + 1).get();
+        }
+        let games = if tested.candidate_color == StoredColor::Black {
+            [tested, other]
+        } else {
+            [other, tested]
+        };
+        let player = |protocol, limit| PlayerConfig {
+            text: "fixture".into(),
+            identity: EngineIdentity::Random,
+            path: "unused".into(),
+            args: vec![],
+            protocol,
+            is_random: true,
+            limit,
+            hash_mb: None,
+            rules_source: "JCSA".into(),
+            options: vec![],
+            network_sha256: None,
+        };
+        completed_pair_from_record(
+            PairRecord {
+                pair_number: 1,
+                pair_seed,
+                opening: OpeningRecord {
+                    seed: opening.seed.get(),
+                    moves: opening.usi_moves.clone(),
+                },
+                games,
+                category: Some(category),
+            },
+            Rules::JCSA,
+            base_seed,
+            max_ply,
+            conditions.response_timeout,
+            &player(conditions.candidate_protocol, conditions.candidate_limit),
+            &player(conditions.baseline_protocol, conditions.baseline_limit),
+        )
+    }
+
     // [`validate_saved_game`]に従い、着手後に応答が途絶えた側の反則負けを再検証する。
     #[test]
     fn saved_timeout_after_a_move_is_valid_without_a_failure_turn() {
@@ -550,34 +636,31 @@ mod tests {
                 reason: FailureKind::Timeout,
             },
         };
-        assert!(matches!(
-            validate_saved_game(
-                &record,
-                &opening,
-                u32::MAX,
-                SavedGameConditions {
-                    candidate_protocol: Protocol::Usi,
-                    candidate_limit: SearchLimit::Fixed {
-                        depth: None,
-                        nodes: Some(1),
-                    },
-                    baseline_protocol: Protocol::Usi,
-                    baseline_limit: SearchLimit::Fixed {
-                        depth: None,
-                        nodes: Some(1),
-                    },
-                    response_timeout: Duration::from_secs(1),
-                },
-            )
-            .unwrap(),
-            PlayedGame::Finished {
-                outcome: GameOutcome::Forfeit {
-                    reason: EngineFailure::Timeout,
-                    ..
-                },
-                ..
+        let limit = parse_search_limit("nodes=1").unwrap();
+        let category = if mover == StoredColor::Black { 4 } else { 0 };
+        let pair = complete_with_game(
+            record,
+            &opening,
+            7,
+            u32::MAX,
+            SavedGameConditions {
+                candidate_protocol: Protocol::Usi,
+                candidate_limit: limit,
+                baseline_protocol: Protocol::Usi,
+                baseline_limit: limit,
+                response_timeout: Duration::from_secs(1),
+            },
+            category,
+        )
+        .unwrap();
+        assert_eq!(pair.result.category, Some(usize::from(category)));
+        assert_eq!(
+            pair.result.failures,
+            FailureCounts {
+                timeouts: 1,
+                ..FailureCounts::default()
             }
-        ));
+        );
     }
 
     // docs/plans/archived/movetime-deadline.md: 再開でも固定時間の境界と時間切れの分類を保つ。
@@ -616,18 +699,14 @@ mod tests {
                 }],
                 termination: TerminationRecord::Resigned { loser: side },
             };
-            assert!(matches!(
-                validate_saved_game(&record, &opening, u32::MAX, conditions).unwrap(),
-                PlayedGame::Finished {
-                    outcome: GameOutcome::Resigned { .. },
-                    ..
-                }
-            ));
+            let validate = |record: &GameRecord| {
+                complete_with_game(record.clone(), &opening, 8, u32::MAX, conditions, 2)
+            };
+            let pair = validate(&record).unwrap();
+            assert_eq!(pair.result.category, Some(2));
+            assert_eq!(pair.result.failures, FailureCounts::default());
             record.turns[0].think_time_ns = 400_000_001;
-            assert_saved_error(
-                validate_saved_game(&record, &opening, u32::MAX, conditions),
-                SavedRecordError::Clock,
-            );
+            assert_saved_error(validate(&record), SavedRecordError::Clock);
             record.turns[0].response = TurnResponse::Failure {
                 reason: FailureKind::TimeForfeit,
             };
@@ -635,21 +714,17 @@ mod tests {
                 loser: side,
                 reason: FailureKind::TimeForfeit,
             };
-            assert!(matches!(
-                validate_saved_game(&record, &opening, u32::MAX, conditions).unwrap(),
-                PlayedGame::Finished {
-                    outcome: GameOutcome::Forfeit {
-                        reason: EngineFailure::TimeForfeit,
-                        ..
-                    },
-                    ..
+            let pair = validate(&record).unwrap();
+            assert_eq!(pair.result.category, Some(2));
+            assert_eq!(
+                pair.result.failures,
+                FailureCounts {
+                    time_forfeits: 1,
+                    ..FailureCounts::default()
                 }
-            ));
-            record.turns[0].think_time_ns = 400_000_000;
-            assert_saved_error(
-                validate_saved_game(&record, &opening, u32::MAX, conditions),
-                SavedRecordError::Clock,
             );
+            record.turns[0].think_time_ns = 400_000_000;
+            assert_saved_error(validate(&record), SavedRecordError::Clock);
         }
     }
 
@@ -695,16 +770,16 @@ mod tests {
             }],
             termination: TerminationRecord::Resigned { loser: side },
         };
-        assert_saved_error(
-            validate_saved_game(&record, &opening, u32::MAX, fixed_conditions),
-            SavedRecordError::Protocol,
-        );
+        let validate = |record: &GameRecord, max_ply| {
+            complete_with_game(record.clone(), &opening, 8, max_ply, fixed_conditions, 2)
+        };
+        assert_saved_error(validate(&record, u32::MAX), SavedRecordError::Protocol);
 
         record.turns[0].evaluation = None;
         record.turns[0].think_time_ns = 1_000_000_001;
         record.wall_time_ns = 1_000_000_001;
         assert_saved_error(
-            validate_saved_game(&record, &opening, u32::MAX, fixed_conditions),
+            validate(&record, u32::MAX),
             SavedRecordError::ResponseTimeout,
         );
 
@@ -717,28 +792,25 @@ mod tests {
             reason: FailureKind::TimeForfeit,
         };
         assert_saved_error(
-            validate_saved_game(&record, &opening, u32::MAX, fixed_conditions),
+            validate(&record, u32::MAX),
             SavedRecordError::FixedLimitTimeForfeit,
         );
 
         record.turns[0].response = TurnResponse::Resigned;
         record.termination = TerminationRecord::Resigned { loser: side };
         assert_saved_error(
-            validate_saved_game(
-                &record,
-                &opening,
-                opening.game.ply_count(),
-                fixed_conditions,
-            ),
+            validate(&record, opening.game.ply_count()),
             SavedRecordError::PlyLimit,
         );
-        assert!(validate_saved_game(&record, &opening, u32::MAX, fixed_conditions).is_ok());
+        let pair = validate(&record, u32::MAX).unwrap();
+        assert_eq!(pair.result.category, Some(2));
+        assert_eq!(pair.result.failures, FailureCounts::default());
     }
 
     // [`TurnRecord::ponder`]は不合法な予想手も保存する。
     #[test]
     fn saved_predictions_validate_tokens_and_protocol_without_requiring_legality() {
-        let opening = generate_opening(Rules::JCSA, std::num::NonZeroU64::new(1).unwrap());
+        let opening = generate_opening(Rules::JCSA, derive_seed(8, 1));
         let side = stored_color(opening.game.position().side_to_move());
         let mut record = GameRecord {
             candidate_color: side,
@@ -760,7 +832,6 @@ mod tests {
             }],
             termination: TerminationRecord::Resigned { loser: side },
         };
-        record.wall_time_ns = 100;
         let mut conditions = SavedGameConditions {
             candidate_protocol: Protocol::Usi,
             baseline_protocol: Protocol::Usi,
@@ -768,13 +839,21 @@ mod tests {
             baseline_limit: parse_search_limit("time=1000+0").unwrap(),
             response_timeout: Duration::from_secs(1),
         };
-        assert!(validate_saved_game(&record, &opening, 100, conditions).is_ok());
+        let validate = |record: &GameRecord, conditions| {
+            complete_with_game(record.clone(), &opening, 8, 100, conditions, 2)
+        };
+        let pair = validate(&record, conditions).unwrap();
+        assert_eq!(pair.result.category, Some(2));
+        assert_eq!(pair.result.failures, FailureCounts::default());
         for invalid in ["", "two tokens", " trailing", "trailing "] {
             record.turns[0].ponder = Some(invalid.to_owned());
-            assert!(validate_saved_game(&record, &opening, 100, conditions).is_err());
+            assert_saved_error(
+                validate(&record, conditions),
+                SavedRecordError::PredictionToken,
+            );
         }
         record.turns[0].ponder = Some("not-a-move".to_owned());
         conditions.candidate_protocol = Protocol::Cecp;
-        assert!(validate_saved_game(&record, &opening, 100, conditions).is_err());
+        assert_saved_error(validate(&record, conditions), SavedRecordError::Protocol);
     }
 }

@@ -290,7 +290,7 @@ mod tests {
         );
     }
 
-    // [`GameClocks::go_text`]の両時計と先後入替時の対応を検査する。
+    // 思考要求の両時計と先後入替時の対応を検査する。
     #[test]
     fn go_time_arguments_reflect_current_clocks_and_cross_colors() {
         let player_a = SearchLimit::Time(TimeControl {
@@ -306,12 +306,12 @@ mod tests {
         // プレイヤーAが後手の局では、Aの時計がwtime/winc側に載る
         let clocks = GameClocks::new(Color::White, player_a, player_b);
         assert_eq!(
-            clocks.go_text(Color::Black),
+            clocks.think_request(Color::Black, player_b).go_text,
             "btime 20000 wtime 10000 binc 200 winc 100 byoyomi 2000"
         );
         // byoyomiは手番側の値を送る
         assert_eq!(
-            clocks.go_text(Color::White),
+            clocks.think_request(Color::White, player_a).go_text,
             "btime 20000 wtime 10000 binc 200 winc 100 byoyomi 1000"
         );
 
@@ -323,33 +323,22 @@ mod tests {
         });
         let mut clocks = GameClocks::new(Color::Black, simple, simple);
         clocks
-            .get_mut(Color::Black)
-            .expect("a time-controlled player must have a clock")
-            .update(Duration::from_millis(250))
+            .update(Color::Black, simple, Duration::from_millis(250))
             .expect("a small consumption must not forfeit");
         assert_eq!(
-            clocks.go_text(Color::White),
+            clocks.think_request(Color::White, simple).go_text,
             "btime 850 wtime 1000 binc 100 winc 100 byoyomi 0"
-        );
-
-        // 固定制限側のgo引数(docs/guides/sprt.mdの`--each depth=4`等に対応)
-        assert_eq!(
-            SearchLimit::Fixed {
-                depth: Some(3),
-                nodes: Some(400),
-            }
-            .fixed_go_text(),
-            Some("depth 3 nodes 400".to_owned())
         );
 
         // [`crate::harness::engine::cecp`]と[`GameClocks::think_request`]の時計を検査する。
         let fixed = clocks.think_request(
             Color::Black,
             SearchLimit::Fixed {
-                depth: Some(1),
-                nodes: None,
+                depth: Some(3),
+                nodes: Some(400),
             },
         );
+        assert_eq!(fixed.go_text, "depth 3 nodes 400");
         assert_eq!(fixed.own_cs, 3_000_000);
         assert_eq!(fixed.opponent_cs, 3_000_000);
         let timed = clocks.think_request(Color::Black, simple);

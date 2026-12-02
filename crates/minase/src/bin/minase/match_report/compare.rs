@@ -108,10 +108,10 @@ mod tests {
             pair_numbers: vec![1],
         };
         let current = make(10.0, 4.0);
-        let mut candidate = make(7.0, 4.0);
+        let mut candidate = make(7.0, 6.0);
         let comparison = compare(&candidate, &current).unwrap();
         assert!((comparison.variance_time_reduction_percent - 30.0).abs() < 1e-12);
-        assert_eq!(comparison.evidence_per_cpu_ratio, 1.0);
+        assert!((comparison.evidence_per_cpu_ratio - 1.5).abs() < 1e-12);
         candidate.comparison_manifest = serde_json::json!({"experiment": 2});
         assert_eq!(
             compare(&candidate, &current).err().unwrap().kind(),

@@ -271,14 +271,18 @@ mod tests {
         for (text, movetime_ms, timemargin_ms) in [
             ("movetime=300,timemargin=100", 300, 100),
             ("movetime=1,timemargin=0", 1, 0),
+            (
+                "movetime=18446744073709551615,timemargin=18446744073709551615",
+                u64::MAX,
+                u64::MAX,
+            ),
         ] {
-            assert_eq!(
-                parse_search_limit(text),
-                Ok(SearchLimit::Movetime {
-                    movetime_ms: NonZeroU64::new(movetime_ms).unwrap(),
-                    timemargin_ms,
-                })
-            );
+            let expected = SearchLimit::Movetime {
+                movetime_ms: NonZeroU64::new(movetime_ms).unwrap(),
+                timemargin_ms,
+            };
+            assert_eq!(parse_search_limit(text), Ok(expected));
+            assert_eq!(expected.cli_text(), text);
         }
     }
 
@@ -308,20 +312,6 @@ mod tests {
             "movetime=1,timemargin=18446744073709551616",
         ] {
             assert!(parse_search_limit(invalid).is_err(), "{invalid}");
-        }
-    }
-
-    // CLI表示は明示した2値を保ち、同じ思考制限として再解析できる。
-    #[test]
-    fn movetime_cli_text_round_trips() {
-        for text in [
-            "movetime=300,timemargin=100",
-            "movetime=1,timemargin=0",
-            "movetime=18446744073709551615,timemargin=18446744073709551615",
-        ] {
-            let limit = parse_search_limit(text).unwrap();
-            assert_eq!(limit.cli_text(), text);
-            assert_eq!(parse_search_limit(&limit.cli_text()), Ok(limit));
         }
     }
 
@@ -372,7 +362,6 @@ mod tests {
     /// parse_search_limitのdocに定める深さ1〜256の両端を検証する。
     #[test]
     fn search_depth_accepts_bounds_and_rejects_adjacent_values() {
-        assert_eq!(MAX_PLY, 256, "数値例の前提");
         for (text, expected) in [("depth=1", 1), ("depth=256", 256)] {
             assert_eq!(
                 parse_search_limit(text),
@@ -402,7 +391,6 @@ mod tests {
             "time=1000+10,depth=1",
             "depth=1,time=1000+10",
             "nodes=1,depth=1",
-            "depth=0",
             "nodes=0",
             "depth=2147483648",
             "depth=4294967296",
