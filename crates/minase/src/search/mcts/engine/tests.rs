@@ -1097,30 +1097,30 @@ fn hard_limit_uses_time_per_leaf_after_a_multi_leaf_batch() {
 
 #[test]
 fn time_does_not_reduce_batches_without_a_budget_or_before_ponderhit() {
-    for (limits, ponder) in [
-        (nodes(10), false),
-        (
-            SearchLimits::new(None, Some(10), Some(100), None).unwrap(),
-            true,
-        ),
-    ] {
-        let clock = Arc::new(ManualClock::default());
-        let batches = Arc::new(Mutex::new(Vec::new()));
-        let engine = engine(TimedEvaluator {
-            clock: clock.clone(),
-            batches: batches.clone(),
-            milliseconds_per_leaf: 40,
-        });
-        let (_, event) = finish(
-            engine
-                .start_with_clock(initial(), limits, 1, ponder, clock)
-                .unwrap(),
-        );
-        assert_eq!(*batches.lock().unwrap(), [1, 4, 4, 1]);
-        assert!(matches!(event, SearchEvent::Finished {
-            nodes: 10, elapsed, stop_reason: StopReason::NodeLimit, ..
-        } if elapsed == Duration::from_millis(400)));
-    }
+    let clock = ManualClock::default();
+    clock.set(80);
+    let budget = TimeBudget {
+        soft: Duration::from_millis(100),
+        hard: Duration::from_millis(100),
+        deadline: true,
+    };
+    let time_per_leaf = Duration::from_millis(10);
+    let started = AtomicU64::new(0);
+    let pondering = AtomicU64::new(u64::MAX);
+
+    assert_eq!(
+        timed_batch_size(4, None, time_per_leaf, &clock, &started),
+        Ok(4)
+    );
+    assert_eq!(
+        timed_batch_size(4, Some(budget), time_per_leaf, &clock, &pondering),
+        Ok(4)
+    );
+    // 同じ時刻でも予算が適用されるなら、残り20 msに収まる2葉だけに絞る。
+    assert_eq!(
+        timed_batch_size(4, Some(budget), time_per_leaf, &clock, &started),
+        Ok(2)
+    );
 }
 
 /// 時計の読み出しごとに1 ms進め、評価なしの降下にも時間がかかる状況を作る。
@@ -1131,44 +1131,114 @@ impl SearchClock for TickingClock {
     }
 }
 
-#[test]
-fn batches_without_evaluation_preserve_the_last_time_per_leaf() {
+fn search_cached_repetition(
+    width: usize,
+    limits: SearchLimits,
+    time_per_leaf: &mut Duration,
+) -> SearchProfile {
     let (root, line) = rook_cycle(false, false);
     let mut game = Game::from_position(rules(RepetitionRule::R1), root);
-    for mv in &line[..3] {
-        game.play(*mv).unwrap();
+    for mv in line.into_iter().cycle().take(11) {
+        game.play(mv).unwrap();
     }
     let mut input = SearchSnapshot::from_game(&game).unwrap();
-    // この1手は引き分けの周回を閉じるので、根の後は推論せず逆伝播だけを行う。
+    // R1の4回目の同一局面で引き分ける着手だけを残す。
     input.root_moves = vec![line[3]];
-    let clock = Arc::new(ManualClock::default());
-    let batches = Arc::new(Mutex::new(Vec::new()));
-    let engine = engine(TimedEvaluator {
-        clock: clock.clone(),
-        batches: batches.clone(),
-        milliseconds_per_leaf: 40,
-    });
-    let limits = SearchLimits::new(None, None, Some(100), None).unwrap();
-    let (engine, event) = finish(
-        engine
-            .start_with_clock(input, limits, 1, false, Arc::new(TickingClock(clock)))
-            .unwrap(),
-    );
-    assert_eq!(*batches.lock().unwrap(), [1]);
-    // 根の40 ms以上という見積もりを保てば、残り40 msを切ったところで停止する。
-    assert!(matches!(event, SearchEvent::Finished {
-        nodes, elapsed, stop_reason: StopReason::HardLimit, ..
-    } if nodes > 1 && elapsed < Duration::from_millis(80)));
-    let profile = engine.profile.as_ref().unwrap();
-    let simulations = engine.driver.as_ref().unwrap().simulations();
-    assert_eq!(profile.batches, 1);
-    assert_eq!(profile.evaluated, 1);
-    assert!(profile.backed_up > 0);
-    assert_eq!(simulations, profile.evaluated + profile.backed_up);
-    assert_eq!(
-        profile.empty_batches,
-        profile.collection_ends.iter().sum::<u64>(),
-    );
+    let config = SearchConfig {
+        batch_size: NonZeroUsize::new(width).unwrap(),
+        ..SearchConfig::default()
+    };
+    let mut cache = new_cache();
+    let mut profile = SearchProfile::default();
+    let clock = ManualClock::default();
+    let hit = AtomicU64::new(0);
+    let stop = AtomicBool::new(false);
+    let mut warmup = Driver::new(input.clone(), CAPACITY, DrawValue::SelfPlay).unwrap();
+    run(
+        &mut warmup,
+        &mut UniformEvaluator,
+        &mut cache,
+        None,
+        &config,
+        nodes(1),
+        &mut Duration::default(),
+        &clock,
+        &hit,
+        &stop,
+        &mut profile,
+        None,
+    )
+    .unwrap();
+
+    let mut driver = Driver::new(input, CAPACITY, DrawValue::SelfPlay).unwrap();
+    let reason = run(
+        &mut driver,
+        &mut UniformEvaluator,
+        &mut cache,
+        None,
+        &config,
+        limits,
+        time_per_leaf,
+        &clock,
+        &hit,
+        &stop,
+        &mut profile,
+        None,
+    )
+    .unwrap();
+    assert_eq!(reason, StopReason::NodeLimit);
+    assert_eq!(profile.cache_hits, 1);
+    assert_eq!(profile.evaluated, 0);
+    assert_eq!(profile.backed_up, 2);
+    profile
+}
+
+#[test]
+fn batches_without_evaluation_preserve_the_last_time_per_leaf() {
+    let estimate = Duration::from_millis(60);
+    let mut time_per_leaf = estimate;
+    search_cached_repetition(1, nodes(3), &mut time_per_leaf);
+    assert_eq!(time_per_leaf, estimate);
+}
+
+#[test]
+fn empty_collection_counts_a_time_cap_on_collection_width() {
+    let limits = SearchLimits::new(None, Some(3), Some(100), None).unwrap();
+    let profile = search_cached_repetition(16, limits, &mut Duration::from_millis(60));
+    // 根の後の残り2葉のうち、時間に収まるのは1葉だけ。次の収集の幅はノード上限で1葉。
+    assert_eq!(profile.time_capped, 1);
+    assert_eq!(profile.empty_batches, 2);
+    assert_eq!(profile.collection_ends, [2, 0, 0, 0]);
+}
+
+#[test]
+fn sent_collection_counts_only_time_caps_beyond_the_node_limit() {
+    for (movetime, expected_batches, expected_cap) in
+        [(None, &[1, 2][..], 0), (Some(45), &[1, 1], 1)]
+    {
+        let clock = Arc::new(ManualClock::default());
+        let batches = Arc::new(Mutex::new(Vec::new()));
+        let mut engine = engine(TimedEvaluator {
+            clock: clock.clone(),
+            batches: batches.clone(),
+            milliseconds_per_leaf: 21,
+        });
+        engine.config.batch_size = NonZeroUsize::new(16).unwrap();
+        let limits = SearchLimits::new(None, Some(3), movetime, None).unwrap();
+        let (engine, _) = finish(
+            engine
+                .start_with_clock(initial(), limits, 1, false, clock)
+                .unwrap(),
+        );
+        // 根の後の幅は2葉。45 msの予算があると残り24 msに1葉だけ収まる。
+        assert_eq!(*batches.lock().unwrap(), expected_batches);
+        let profile = engine.profile.as_ref().unwrap();
+        assert_eq!(profile.time_capped, expected_cap);
+        if movetime.is_none() {
+            assert_eq!(profile.empty_batches, 0);
+            assert_eq!(profile.collection_ends, [1, 0, 0, 0]);
+        }
+    }
 }
 
 struct GatedEvaluator {
@@ -1319,8 +1389,7 @@ fn pipeline_regression_soft_limit_interrupts_collection_during_inference() {
     assert_eq!(profile.collection_ends[CollectionEnd::Limit as usize], 1);
 }
 
-#[test]
-fn pipeline_regression_capacity_applies_in_flight_and_cancels_before_stopping() {
+fn pipeline_capacity() -> (SearchSnapshot, usize) {
     let mut input = initial();
     input.root_moves.truncate(4);
     let node_bytes =
@@ -1335,43 +1404,71 @@ fn pipeline_regression_capacity_applies_in_flight_and_cancels_before_stopping() 
                 node_bytes(game.legal_moves().len())
             })
             .sum::<usize>();
-    for limits in [nodes(10), SearchLimits::infinite()] {
-        let (mut engine, calls, release, _) = gated();
-        engine.config.batch_size = NonZeroUsize::new(2).unwrap();
-        engine.config.capacity_bytes = capacity;
-        let (sampled, samples) = mpsc::channel();
-        let clock = Arc::new(SampledClock {
-            now: ManualClock::default(),
-            sampled,
-        });
-        let handle = engine
-            .start_with_clock(input.clone(), limits, 1, false, clock)
-            .unwrap();
-        await_second_result_wait(&calls, &release, &samples);
-        release.send(()).unwrap();
-        let expected = if limits.is_infinite() {
-            assert_eq!(
-                handle.events().recv_timeout(Duration::from_millis(30)),
-                Err(mpsc::RecvTimeoutError::Timeout),
-            );
-            handle.request_stop();
-            StopReason::ExternalStop
-        } else {
-            StopReason::NodeLimit
-        };
-        let (engine, event) = finish(handle);
-        assert!(matches!(
-            event, SearchEvent::Finished { nodes: 3, stop_reason, .. } if stop_reason == expected
-        ));
-        assert_simulation_accounting(&engine);
-        let edges = &engine.driver.as_ref().unwrap().tree().root().edges;
-        assert!(edges[..2].iter().all(|edge| edge.visits == 1));
-        assert!(edges[2..].iter().all(|edge| edge.child.is_none()));
-        assert_eq!(
-            engine.profile.as_ref().unwrap().collection_ends[CollectionEnd::Capacity as usize],
-            1
-        );
-    }
+    (input, capacity)
+}
+
+#[test]
+fn pipeline_finite_capacity_applies_in_flight_and_cancels_unsent_leaves() {
+    let (input, capacity) = pipeline_capacity();
+    let mut engine = engine(UniformEvaluator);
+    engine.config.batch_size = NonZeroUsize::new(2).unwrap();
+    engine.config.capacity_bytes = capacity;
+    let (engine, event) = finish(engine.start(input, nodes(10), 1, false).unwrap());
+    assert!(matches!(
+        event,
+        SearchEvent::Finished {
+            nodes: 3,
+            stop_reason: StopReason::NodeLimit,
+            ..
+        }
+    ));
+    assert_simulation_accounting(&engine);
+    let edges = &root_node(&engine).edges;
+    assert!(edges[..2].iter().all(|edge| edge.visits == 1));
+    assert!(edges[2..].iter().all(|edge| edge.child.is_none()));
+    let profile = engine.profile.as_ref().unwrap();
+    assert_eq!(profile.empty_batches, 1);
+    assert_eq!(profile.collection_ends, [1, 0, 1, 0]);
+}
+
+#[test]
+fn pipeline_regression_capacity_applies_in_flight_and_cancels_before_stopping() {
+    let (input, capacity) = pipeline_capacity();
+    let (mut engine, calls, release, _) = gated();
+    engine.config.batch_size = NonZeroUsize::new(2).unwrap();
+    engine.config.capacity_bytes = capacity;
+    let (sampled, samples) = mpsc::channel();
+    let clock = Arc::new(SampledClock {
+        now: ManualClock::default(),
+        sampled,
+    });
+    let handle = engine
+        .start_with_clock(input, SearchLimits::infinite(), 1, false, clock)
+        .unwrap();
+    await_second_result_wait(&calls, &release, &samples);
+    release.send(()).unwrap();
+    assert_eq!(
+        handle.events().recv_timeout(Duration::from_millis(30)),
+        Err(mpsc::RecvTimeoutError::Timeout),
+    );
+    handle.request_stop();
+    let (engine, event) = finish(handle);
+    assert!(matches!(
+        event,
+        SearchEvent::Finished {
+            nodes: 3,
+            stop_reason: StopReason::ExternalStop,
+            ..
+        }
+    ));
+    assert_simulation_accounting(&engine);
+    let edges = &engine.driver.as_ref().unwrap().tree().root().edges;
+    assert!(edges[..2].iter().all(|edge| edge.visits == 1));
+    assert!(edges[2..].iter().all(|edge| edge.child.is_none()));
+    assert_eq!(
+        engine.profile.as_ref().unwrap().collection_ends[CollectionEnd::Capacity as usize],
+        1
+    );
 }
 
 #[test]

@@ -2,7 +2,7 @@
 
 use crate::harness::clock::GameClocks;
 use crate::harness::engine::process::{EngineProcess, InitializationError};
-use crate::harness::engine::{EngineResponse, EngineScore};
+use crate::harness::engine::{EngineResponse, EngineScore, ThinkRequest};
 use crate::harness::failure::{EngineFailure, FailureCounts};
 use crate::harness::game::{PlayedGame, play_game};
 use crate::harness::limit::parse_search_limit;
@@ -966,6 +966,49 @@ for line in sys.stdin:
     process.send("ping 0").unwrap();
     // 初期化のpongが残っていれば、この先頭行の検査が失敗する。
     assert_eq!(process.receive_until(|_| true).unwrap(), "second ping");
+}
+
+#[test]
+fn cecp_turn_sends_go_before_ping_and_reads_through_the_matching_pong() {
+    let mut config = fake(Vec::new(), "depth=1");
+    config.protocol = Protocol::Cecp;
+    config.args = vec![
+        "-u".to_owned(),
+        "-c".to_owned(),
+        r#"
+import sys
+def receive(expected):
+    line = sys.stdin.readline().strip()
+    assert line == expected, (expected, line)
+
+receive('xboard')
+receive('protover 2')
+print('feature ping=1 done=1', flush=True)
+for command in ['memory 256', 'new', 'variant chu', 'easy', 'nopost', 'force', 'sd 1', 'ping 0']:
+    receive(command)
+print('pong 0', flush=True)
+
+for command in ['usermove f4f5', 'time 700', 'otim 900', 'go', 'ping 1']:
+    receive(command)
+print('move g9g8\npong 99\npong 1', flush=True)
+receive('force')
+print('# turn complete', flush=True)
+"#
+        .to_owned(),
+    ];
+    let mut process = EngineProcess::start(&config, 0, Duration::from_secs(5)).unwrap();
+    let previous =
+        minase_core::notation::cecp::parse(&minase_core::Position::initial(), "f4f5").unwrap();
+    let request = ThinkRequest {
+        go_text: String::new(),
+        own_cs: 700,
+        opponent_cs: 900,
+    };
+
+    let result = process.bestmove_cecp(&[previous], &request).unwrap();
+
+    assert_eq!(result.response, EngineResponse::Move("g9g8".to_owned()));
+    assert_eq!(process.receive_until(|_| true).unwrap(), "# turn complete");
 }
 
 #[test]
