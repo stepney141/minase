@@ -46,7 +46,7 @@
 | 設計書 | 候補 |
 |---|---|
 | [時刻と処理の進み具合](deterministic-timing-tests.md) | GP06、GP08〜GP11、GS26、GS27、GH15、GH16、GC25、GC26 |
-| [判断の切り出しと型付きエラー](extract-decisions-and-type-errors.md) | GP03〜GP05、GS08、GH22 |
+| [判断の切り出しと型付きエラー](archived/extract-decisions-and-type-errors.md) | GP03〜GP05、GS08、GH22 |
 | [テストの道具と実行環境](test-tooling-and-environments.md) | GP12〜GP15、GS28 |
 | [規則コードの関係のテスト](rule-code-relation-tests.md) | GP16〜GP18、GC27 |
 
@@ -58,7 +58,7 @@
 ## 依存関係
 
 先に完了している必要のある設計書はない。
-[判断の切り出しと型付きエラーの設計書](extract-decisions-and-type-errors.md)は、USIのオプション`Threads`（探索のスレッド数）の上限256の検査を持っていた。これは点検の前に同じ日に行った[テスト監査](../audits/test-audit-2026-12-02.md)の候補番号でPR21と呼ぶ。本書の履歴の表の変更に依存するので、本書へ移した。
+[判断の切り出しと型付きエラーの設計書](archived/extract-decisions-and-type-errors.md)は、USIのオプション`Threads`（探索のスレッド数）の上限256の検査を持っていた。これは点検の前に同じ日に行った[テスト監査](../audits/test-audit-2026-12-02.md)の候補番号でPR21と呼ぶ。本書の履歴の表の変更に依存するので、本書へ移した。
 本書とほかの設計書が同じファイルを変える場合は、後からmasterへマージする側のブランチが、マージの前に衝突を解消する。
 重なりやすいのは、対局ハーネスのテスト（`crates/minase/src/harness/engine/tests.rs`、時刻の設計書と共有）と、αβ探索のテスト（`crates/minase/src/search/alphabeta/tests/`、判断の切り出しの設計書と共有）である。本書と判断の切り出しの設計書は、同じ`run_search_with_workers`（`crates/minase/src/search/alphabeta/team.rs`）を変えるが、本書は探索の開始処理と時間予算の箇所を、判断の切り出しの設計書は末尾のまとめを変えるので、機能の上の順序の依存はない。
 

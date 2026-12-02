@@ -64,7 +64,7 @@ PS33で現行版用の対局の起動スクリプトを本書では作らない�
 ## 依存関係
 
 先に完了している必要のある設計書はない。
-同じ監査の残件を扱う[時刻と処理の進み具合をテストから与える設計書](deterministic-timing-tests.md)と[判断の処理を切り出す設計書](extract-decisions-and-type-errors.md)とは変更するファイルが重ならないので、どの順で進めてもよい。
+同じ監査の残件を扱う[時刻と処理の進み具合をテストから与える設計書](deterministic-timing-tests.md)と[判断の処理を切り出す設計書](archived/extract-decisions-and-type-errors.md)とは変更するファイルが重ならないので、どの順で進めてもよい。
 
 PT01は学習の環境の入力のうち`pyproject.toml`と`uv.lock`を変えるので、開発用のコンテナのイメージを作り直す必要がある。
 イメージの作り直しでは、`Dockerfile`が`setup.sh`を起動し、`setup.sh`はONNX Runtimeのネイティブ版の書庫をGitHubの配布元から取得する。
