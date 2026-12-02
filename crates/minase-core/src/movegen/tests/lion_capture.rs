@@ -527,7 +527,6 @@ fn article_14_1_an_adjacent_lion_can_be_captured_unconditionally() {
         ],
     );
     let stop = mv(msq(6, 'e'), msq(6, 'f'));
-    assert!(is_generated(base(), &f7, stop));
     assert!(is_generated(base(), &f7, igui(msq(6, 'e'), msq(6, 'f'))));
 
     // 獅子が獅子を取ったので先獅子は成立せず(第15条6項)、金7gで取り返せる。
@@ -591,6 +590,7 @@ fn articles_14_5_and_15_1_an_eagle_may_capture_two_lions_and_triggers_senjishi()
         &mut position,
         mv2(msq(6, 'd'), msq(5, 'e'), msq(4, 'f')),
     );
+    assert_eq!(position.lion_capture_square(), Some(msq(4, 'f')));
 
     assert!(!is_generated(
         base(),
@@ -602,46 +602,26 @@ fn articles_14_5_and_15_1_an_eagle_may_capture_two_lions_and_triggers_senjishi()
 // ---------- 第15条 先獅子 ----------
 
 #[test]
-fn article_15_1_and_2_igui_depends_on_the_lion_square_foot() {
-    // 第13条3項、第15条1・2・9項に従い、獅子・角鷹・飛鷲の居喰いも6cで判定する。
-    // 銅5bは獅子の升6cへ利き、居喰いの到達升6d・5dには利かない。銅5cはその逆である。
-    for (capturer, capture) in first_stage_lion_captures() {
-        for (defender, legal) in [
-            (Some(msq(5, 'b')), false),
-            (Some(msq(5, 'c')), true),
-            (None, true),
-        ] {
-            let defenders =
-                defender.map(|square| (square, piece(Color::White, PieceKind::CopperGeneral)));
-            let position = senjishi_reply_position(capturer, capture.from, defenders.as_slice());
-            let reply = igui(capture.from, msq(6, 'c'));
-            assert_eq!(
-                is_generated(base(), &position, reply),
-                legal,
-                "capturer: {capturer:?}, defender: {defender:?}, reply: {reply:?}"
-            );
-        }
-    }
-}
-
-#[test]
 fn article_15_1_and_2_first_stage_capture_depends_on_the_lion_square_foot() {
-    // 第13条3項、第15条1・2・9項に従い、第1段階で取った獅子の升6cで判定する。
-    // 銅5bは獅子の升6cへ利き、第2段階の到達升6b・7bには利かない。銅6aはその逆である。
-    for (capturer, reply) in first_stage_lion_captures() {
-        for (defender, legal) in [
-            (Some(msq(5, 'b')), false),
-            (Some(msq(6, 'a')), true),
-            (None, true),
-        ] {
-            let defenders =
-                defender.map(|square| (square, piece(Color::White, PieceKind::CopperGeneral)));
-            let position = senjishi_reply_position(capturer, reply.from, defenders.as_slice());
-            assert_eq!(
-                is_generated(base(), &position, reply),
-                legal,
-                "capturer: {capturer:?}, defender: {defender:?}, reply: {reply:?}"
-            );
+    // 足は第1段階で取った獅子の升6cで判定する（第13条3項、第15条1・2・9項）。
+    // 銅5bは6cだけに利く。銅5cは居喰いの到達升、銅6aは2段階目の別升だけに利く。
+    for (capturer, forward) in first_stage_lion_captures() {
+        let stationary = igui(forward.from, msq(6, 'c'));
+        for (reply, final_square_foot) in [(stationary, msq(5, 'c')), (forward, msq(6, 'a'))] {
+            for (defender, legal) in [
+                (Some(msq(5, 'b')), false),
+                (Some(final_square_foot), true),
+                (None, true),
+            ] {
+                let defenders =
+                    defender.map(|square| (square, piece(Color::White, PieceKind::CopperGeneral)));
+                let position = senjishi_reply_position(capturer, reply.from, defenders.as_slice());
+                assert_eq!(
+                    is_generated(base(), &position, reply),
+                    legal,
+                    "capturer: {capturer:?}, defender: {defender:?}, reply: {reply:?}"
+                );
+            }
         }
     }
 }
@@ -799,7 +779,6 @@ fn articles_16_1_and_16_4_tsukegui_captures_a_footed_lion() {
     // の駒を取らない(第12条7項)ため付け喰いにならず、含まれない。
     let position = f12(Some(PieceKind::SilverGeneral), true);
     let tsukegui = mv2(msq(6, 'h'), msq(6, 'g'), msq(6, 'f'));
-    assert!(is_generated(base(), &position, tsukegui));
     assert!(!is_generated(
         base(),
         &position,

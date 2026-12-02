@@ -165,19 +165,11 @@ mod tests {
     // 升の列挙は重複なく網羅的で、有効な筋・段の組からだけ升を構築できる。
     #[test]
     fn article_4_1_board_enumerates_all_144_squares_exactly_once() {
-        let mut seen = [[false; BOARD_RANKS as usize]; BOARD_FILES as usize];
-        let mut count = 0;
-        for square in Square::all() {
-            let (file, rank) = (square.file(), square.rank());
-            assert!(file < BOARD_FILES && rank < BOARD_RANKS);
-            assert!(
-                !seen[file as usize][rank as usize],
-                "升の重複列挙: {square:?}"
-            );
-            seen[file as usize][rank as usize] = true;
-            count += 1;
-        }
-        assert_eq!(count, BOARD_SQUARE_COUNT);
+        let coordinates: Vec<_> = Square::all().map(|s| (s.file(), s.rank())).collect();
+        let expected: Vec<_> = (0..12)
+            .flat_map(|rank| (0..12).map(move |file| (file, rank)))
+            .collect();
+        assert_eq!(coordinates, expected);
 
         // 有効な筋・段の全組から升を構築でき、元の筋・段を復元できる。
         for file in 0..BOARD_FILES {
@@ -198,10 +190,17 @@ mod tests {
         assert!(Square::new(0, u8::MAX).is_none());
     }
 
-    // 実装上の契約として、升の符号往復は恒等で、相異なる升は相異なる符号を持ち、
-    // 復号は符号化の像に一致する値の上でだけ成功する。具体的なビット割当は仮定しない。
+    // 公開docが定める生値と密インデックスの規約。往復と無効値の拒否も検査する。
     #[test]
     fn square_encodings_round_trip_and_reject_out_of_domain_values() {
+        for (square, raw, dense) in [
+            (Square::new(0, 1).unwrap(), 16, 12),
+            (Square::new(11, 11).unwrap(), 187, 143),
+        ] {
+            assert_eq!(square.raw(), raw);
+            assert_eq!(square.dense_index(), dense);
+        }
+
         let mut dense_seen = [false; BOARD_SQUARE_COUNT];
         let mut raw_image = [false; 256];
         for square in Square::all() {
@@ -275,15 +274,19 @@ mod tests {
         for square in Square::all() {
             for file_delta in -2_i8..=2 {
                 for rank_delta in -2_i8..=2 {
-                    if let Some(target) = square.offset(file_delta, rank_delta) {
-                        assert_eq!(
-                            i16::from(target.file()) - i16::from(square.file()),
-                            i16::from(file_delta)
-                        );
-                        assert_eq!(
-                            i16::from(target.rank()) - i16::from(square.rank()),
-                            i16::from(rank_delta)
-                        );
+                    let file = i16::from(square.file()) + i16::from(file_delta);
+                    let rank = i16::from(square.rank()) + i16::from(rank_delta);
+                    let expected = if (0..12).contains(&file) && (0..12).contains(&rank) {
+                        Some(sq(file as u8, rank as u8))
+                    } else {
+                        None
+                    };
+                    assert_eq!(
+                        square.offset(file_delta, rank_delta),
+                        expected,
+                        "{square:?}, {file_delta}, {rank_delta}"
+                    );
+                    if let Some(target) = expected {
                         assert_eq!(target.offset(-file_delta, -rank_delta), Some(square));
                     }
                 }

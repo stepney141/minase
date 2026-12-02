@@ -1,100 +1,99 @@
-//! 歩兵・仲人の一括選別が移動元順と規則判定を保つことを、変更前の生成と照合する。
+//! 手の全件・捕獲・非捕獲生成の順序と、歩兵・仲人の境界を検査する。
 
-use super::{MoveGenerator, generated_captures_with, mv, rule_variants};
+use super::{
+    MoveGenerator, TWO_STAGE_KINDS, generated_captures_with, generated_with, mv, rule_variants,
+    search_captures::ordinary_targets_reference,
+};
 use crate::board::{Bitboard, Square};
-use crate::movegen::control::capture_targets_without_special;
-use crate::movegen::{ORDINARY_KINDS, OrdinaryCapturer};
+use crate::movegen::CaptureCandidate;
+use crate::mv::Move;
 use crate::piece::{Color, PieceCode, PieceKind};
 use crate::position::{Position, PositionBuilder};
-use crate::rules::{MoveRules, Rules, parse_rule_set};
-use crate::test_util::{bench_positions, position, sampled_random_positions, sq};
+use crate::rules::{Rules, parse_rule_set};
+use crate::test_util::{
+    bench_positions, position, position_from_codes, sampled_random_positions, sq,
+};
 
-/// 一括選別前の駒別捕獲収集。生成順と捕獲升を含む契約の参照実装とする。
-fn collect_before(
-    generator: &MoveGenerator,
-    board: &Position,
-    allowed: Bitboard,
-) -> Vec<OrdinaryCapturer> {
-    let mut output = Vec::new();
-    let color = board.side_to_move();
-    for kind in ORDINARY_KINDS {
-        for from in board.pieces_of_kind(color, kind) {
-            let captures = capture_targets_without_special(
-                generator.tables(),
-                board.occupied(),
-                color,
-                kind,
-                from,
-                allowed,
-            );
-            if !captures.is_empty() {
-                output.push(OrdinaryCapturer {
-                    from,
-                    kind,
-                    piece: board.piece_at(from).unwrap(),
-                    captures,
-                });
-            }
-        }
-    }
-    output
+fn generated_quiets(generator: &MoveGenerator, board: &Position) -> Vec<Move> {
+    let mut quiets = Vec::new();
+    generator.generate_quiets(board, &mut Vec::new(), &mut quiets);
+    quiets
 }
 
-fn assert_matches_before(generator: &MoveGenerator, board: &Position) {
-    let mut expected = Vec::new();
-    super::properties::generation_before::<true, false>(
-        generator,
-        board,
-        &mut Vec::new(),
-        &mut expected,
+fn assert_ordinary_captures(
+    generator: &MoveGenerator,
+    board: &Position,
+    reachable: Bitboard,
+    expected: &[Move],
+) {
+    let allowed = board.pieces_of(board.side_to_move().opposite());
+    let mut capturers = Vec::new();
+    assert_eq!(
+        generator.collect_ordinary_capturers(board, allowed, &mut capturers),
+        reachable
     );
-    assert_eq!(generated_captures_with(generator, board), expected);
-    expected.clear();
-    super::properties::generation_before::<false, true>(
-        generator,
-        board,
-        &mut Vec::new(),
-        &mut expected,
-    );
-    let mut actual = Vec::new();
-    generator.generate_quiets(board, &mut Vec::new(), &mut actual);
-    assert_eq!(actual, expected);
+    let mut emitted = Vec::new();
+    generator.emit_ordinary_captures(board, &capturers, allowed, &mut |c| emitted.push(c.mv));
+    assert_eq!(emitted, expected);
+}
 
-    let enemy = board.pieces_of(board.side_to_move().opposite());
+fn assert_generation_subsequences(generator: &MoveGenerator, board: &Position) {
+    let color = board.side_to_move();
+    let enemy = board.pieces_of(color.opposite());
+    let (captures, quiets): (Vec<_>, Vec<_>) = generated_with(generator, board)
+        .into_iter()
+        .partition(|m| m.mid.is_some() || enemy.contains(m.to));
+    let public_captures = generated_captures_with(generator, board);
+    assert_eq!(
+        public_captures,
+        captures,
+        "{color:?} {:?}",
+        generator.rules()
+    );
+    assert_eq!(
+        generated_quiets(generator, board),
+        quiets,
+        "{color:?} {:?}",
+        generator.rules()
+    );
+
+    let mut capturers = Vec::new();
+    let mut emitted = Vec::new();
     for allowed in [
         enemy,
         Bitboard::from_squares(enemy.iter().step_by(2)),
         Bitboard::EMPTY,
     ] {
-        let expected = collect_before(generator, board, allowed);
-        let mut actual = Vec::new();
-        let targets = generator.collect_ordinary_capturers(board, allowed, &mut actual);
-        let fields = |c: &OrdinaryCapturer| (c.from, c.kind, c.piece, c.captures);
+        capturers.clear();
+        emitted.clear();
         assert_eq!(
-            actual.iter().map(fields).collect::<Vec<_>>(),
-            expected.iter().map(fields).collect::<Vec<_>>()
+            generator.collect_ordinary_capturers(board, allowed, &mut capturers),
+            ordinary_targets_reference(board, allowed),
         );
-        assert_eq!(
-            targets,
-            expected
-                .iter()
-                .fold(Bitboard::EMPTY, |bb, c| bb | c.captures)
-        );
-        let mut emitted = Vec::new();
-        generator.emit_ordinary_captures(board, &actual, allowed, &mut |c| emitted.push(c.mv));
-        let expected: Vec<_> = generated_captures_with(generator, board)
-            .into_iter()
-            .filter(|m| {
-                ORDINARY_KINDS.contains(&board.piece_at(m.from).unwrap().kind().unwrap())
-                    && allowed.contains(m.to)
+        generator.emit_ordinary_captures(board, &capturers, allowed, &mut |c| emitted.push(c));
+        let expected: Vec<_> = public_captures
+            .iter()
+            .filter(|m| allowed.contains(m.to))
+            .filter_map(|&mv| {
+                let piece = board.piece_at(mv.from).unwrap();
+                (!TWO_STAGE_KINDS.contains(&piece.kind().unwrap())).then_some(CaptureCandidate {
+                    mv,
+                    piece,
+                    captured: [None, Some(mv.to)],
+                })
             })
             .collect();
-        assert_eq!(emitted, expected);
+        assert_eq!(
+            emitted,
+            expected,
+            "{color:?} {:?} {allowed:?}",
+            generator.rules()
+        );
     }
 }
 
 #[test]
-fn pawn_batch_matches_reference_in_all_rules_and_both_sides() {
+fn generation_subsequences_match_full_generation_for_all_rules_and_both_sides() {
     for rules in rule_variants() {
         let generator = MoveGenerator::new(rules);
         for board in bench_positions()
@@ -102,28 +101,151 @@ fn pawn_batch_matches_reference_in_all_rules_and_both_sides() {
             .chain(sampled_random_positions(rules))
         {
             for color in Color::ALL {
-                assert_matches_before(&generator, &board.clone_with_side_to_move(color));
+                assert_generation_subsequences(&generator, &board.clone_with_side_to_move(color));
             }
         }
     }
 }
 
-/// 第7条・第9条。全144升で前進、盤端、味方による遮蔽、および捕獲を検査する。
+/// 公開生成順: 駒種、起点、獅子の段階、成り選択（第12条、第18条）。
 #[test]
-fn pawn_batch_preserves_board_edges_and_destination_occupancy() {
+fn articles_11_12_and_18_full_generation_preserves_documented_order() {
+    use Color::{Black, White};
+    use PieceKind::{Lion, Pawn};
+    let (lion, east, north) = (sq(0, 0), sq(1, 0), sq(0, 1));
+    let (first_pawn, second_pawn) = (sq(6, 7), sq(7, 7));
+    let board = position(
+        Black,
+        &[
+            (lion, Black, Lion),
+            (east, White, Pawn),
+            (north, White, Pawn),
+            (second_pawn, Black, Pawn),
+            (first_pawn, Black, Pawn),
+            (sq(7, 8), White, Pawn),
+        ],
+    );
+    let mut expected = vec![
+        mv(first_pawn, None, sq(6, 8), false),
+        mv(first_pawn, None, sq(6, 8), true),
+        mv(second_pawn, None, sq(7, 8), false),
+        mv(second_pawn, None, sq(7, 8), true),
+    ];
+    for (mid, destinations) in [
+        (None, &[east, north, sq(1, 1)][..]),
+        (Some(east), &[lion, sq(2, 0), north, sq(1, 1), sq(2, 1)]),
+        (Some(north), &[lion, east, sq(1, 1), sq(0, 2), sq(1, 2)]),
+        (None, &[sq(2, 0), sq(2, 1), sq(0, 2), sq(1, 2), sq(2, 2)]),
+        (None, &[lion]),
+    ] {
+        expected.extend(destinations.iter().map(|&to| mv(lion, mid, to, false)));
+    }
+    assert_eq!(generated_with(&MoveGenerator::standard(), &board), expected);
+
+    // 角鷹・飛鷲の前方の動きは、停止、居喰い、直接の跳び、2段階捕獲の順。
+    // 飛鷲は盤端に置き、一方の前斜めだけを盤内に残す。
+    for (kind, one, two) in [
+        (PieceKind::HornedFalcon, sq(0, 10), sq(0, 11)),
+        (PieceKind::SoaringEagle, sq(1, 10), sq(2, 11)),
+    ] {
+        let from = sq(0, 9);
+        let enemy = PieceCode::new(White, Pawn).unwrap();
+        let special = PieceCode::new_promoted(Black, kind).unwrap();
+        let board = position_from_codes(Black, &[(from, special), (one, enemy), (two, enemy)]);
+        let moves: Vec<_> = generated_with(&MoveGenerator::standard(), &board)
+            .into_iter()
+            .filter(|m| [from, one, two].contains(&m.to))
+            .collect();
+        assert_eq!(
+            moves,
+            [
+                mv(from, None, one, false),
+                mv(from, Some(one), from, false),
+                mv(from, None, two, false),
+                mv(from, Some(one), two, false),
+            ],
+            "{kind:?}"
+        );
+    }
+}
+
+/// 第7条・第9条。前進・後退の盤端、空升、自駒、相手駒を調べる。
+#[test]
+fn articles_7_and_9_pawn_and_go_between_respect_edges_and_occupancy() {
     let generator = MoveGenerator::standard();
     for color in Color::ALL {
-        let delta = if color == Color::Black { 1 } else { -1 };
+        let enemy = color.opposite();
+        let forward = if color == Color::Black { 1 } else { -1 };
+        // 第3条6号: 敵陣は相手側の最奥4段。
+        let in_zone = |rank| {
+            if color == Color::Black {
+                rank >= 8
+            } else {
+                rank <= 3
+            }
+        };
+        let last_rank = if color == Color::Black { 11 } else { 0 };
+        let blockers = [None, Some(color), Some(enemy)];
         for kind in [PieceKind::Pawn, PieceKind::GoBetween] {
+            let rear_blockers = if kind == PieceKind::Pawn {
+                &blockers[..1]
+            } else {
+                &blockers[..]
+            };
             for from in Square::all() {
-                for blocker in [None, Some(color), Some(color.opposite())] {
-                    let mut pieces = vec![(from, color, kind)];
-                    if let Some(to) = from.offset(0, delta)
-                        && let Some(side) = blocker
-                    {
-                        pieces.push((to, side, PieceKind::Pawn));
+                for front in blockers {
+                    for &rear in rear_blockers {
+                        let mut pieces = vec![(from, color, kind)];
+                        let mut captures = Vec::new();
+                        let mut quiets = Vec::new();
+                        for delta in [-1, 1] {
+                            let rank = i16::from(from.rank()) + delta;
+                            if !(0..12).contains(&rank)
+                                || (kind == PieceKind::Pawn && delta != forward)
+                            {
+                                continue;
+                            }
+                            let to = sq(from.file(), rank as u8);
+                            let occupant = if delta == forward { front } else { rear };
+                            if let Some(side) = occupant {
+                                pieces.push((to, side, PieceKind::Pawn));
+                            }
+                            let output = match occupant {
+                                None => &mut quiets,
+                                Some(side) if side == enemy => &mut captures,
+                                Some(_) => continue,
+                            };
+                            output.push(mv(from, None, to, false));
+                            // 第18・19条: 入陣、敵陣内外にまたがる捕獲、歩兵の最奥段。
+                            let from_rank = i16::from(from.rank());
+                            if (!in_zone(from_rank) && in_zone(rank))
+                                || (occupant == Some(enemy)
+                                    && (in_zone(from_rank) || in_zone(rank)))
+                                || (kind == PieceKind::Pawn && rank == last_rank)
+                            {
+                                output.push(mv(from, None, to, true));
+                            }
+                        }
+                        let board = position(color, &pieces);
+                        let own_moves = |moves: Vec<Move>| {
+                            moves
+                                .into_iter()
+                                .filter(|m| m.from == from)
+                                .collect::<Vec<_>>()
+                        };
+                        assert_eq!(
+                            own_moves(generated_captures_with(&generator, &board)),
+                            captures,
+                            "{color:?} {kind:?} {from:?} {front:?} {rear:?}"
+                        );
+                        assert_eq!(
+                            own_moves(generated_quiets(&generator, &board)),
+                            quiets,
+                            "{color:?} {kind:?} {from:?} {front:?} {rear:?}"
+                        );
+                        let reachable = Bitboard::from_squares(captures.iter().map(|m| m.to));
+                        assert_ordinary_captures(&generator, &board, reachable, &captures);
                     }
-                    assert_matches_before(&generator, &position(color, &pieces));
                 }
             }
         }
@@ -132,7 +254,7 @@ fn pawn_batch_preserves_board_edges_and_destination_occupancy() {
 
 /// 第15条。歩兵の疑似利きが届いても、先獅子で保護された獅子は取れない。
 #[test]
-fn pawn_batch_preserves_sente_lion_restrictions() {
+fn article_15_sente_lion_blocks_pawn_capture_but_not_pseudo_control() {
     for color in Color::ALL {
         let delta = if color == Color::Black { 1 } else { -1 };
         let from = sq(5, 5);
@@ -149,32 +271,37 @@ fn pawn_batch_preserves_sente_lion_restrictions() {
                 ),
             ],
         );
-        assert!(board.piece_control(from).contains(to));
+        let target = Bitboard::from_square(to);
         for rules in rule_variants() {
             let generator = MoveGenerator::new(rules);
-            board.set_lion_capture(None).unwrap();
-            assert!(
-                generated_captures_with(&generator, &board).contains(&mv(from, None, to, false))
-            );
-            board.set_lion_capture(Some(sq(0, 0))).unwrap();
-            assert!(generated_captures_with(&generator, &board).is_empty());
-            assert_matches_before(&generator, &board);
+            for trigger in [None, Some(sq(0, 0))] {
+                board.set_lion_capture(trigger).unwrap();
+                let expected = if trigger.is_none() {
+                    vec![mv(from, None, to, false)]
+                } else {
+                    vec![]
+                };
+                assert_eq!(generated_captures_with(&generator, &board), expected);
+                assert_eq!(board.piece_control(from), target);
+                assert_ordinary_captures(&generator, &board, target, &expected);
+            }
         }
     }
 }
 
 /// 第18・19条とP5・P6。保留した歩兵の最奥段での選択肢は規則と捕獲で変わる。
 #[test]
-fn pawn_batch_preserves_deferred_and_forced_promotion() {
+fn articles_18_19_and_30_pawn_last_rank_promotion_options() {
     for (text, capture, promotes) in [
-        ("L0,P0,R1,E0", false, vec![false, true]),
-        ("L0,P0,P5,R1,E0", false, vec![false]),
-        ("L0,P0,P5,R1,E0", true, vec![true]),
-        ("L0,P2,P5,P6,R1,E0", false, vec![true]),
+        ("L0,P0,R1,E0", false, &[false, true][..]),
+        ("L0,P0,P5,R1,E0", false, &[false]),
+        ("L0,P0,P5,R1,E0", true, &[true]),
+        ("L0,P2,P5,P6,R1,E0", false, &[true]),
     ] {
-        let rules: MoveRules = Rules::from_codes(&parse_rule_set(text).unwrap())
+        let rules = Rules::from_codes(&parse_rule_set(text).unwrap())
             .unwrap()
             .moves;
+        let generator = MoveGenerator::new(rules);
         for color in Color::ALL {
             let (from, to) = if color == Color::Black {
                 (sq(5, 10), sq(5, 11))
@@ -195,21 +322,22 @@ fn pawn_batch_preserves_deferred_and_forced_promotion() {
                     .unwrap();
             }
             let board = builder.finish().unwrap();
-            let generator = MoveGenerator::new(rules);
-            assert_matches_before(&generator, &board);
-            let mut actual = Vec::new();
-            if capture {
-                generator.generate_captures(&board, &mut actual);
+            let expected: Vec<_> = promotes.iter().map(|&p| mv(from, None, to, p)).collect();
+            let captures = generated_captures_with(&generator, &board);
+            let quiets = generated_quiets(&generator, &board);
+            let (reachable, ordinary) = if capture {
+                (Bitboard::from_square(to), expected.as_slice())
             } else {
-                generator.generate_quiets(&board, &mut Vec::new(), &mut actual);
+                (Bitboard::EMPTY, &[][..])
+            };
+            assert_ordinary_captures(&generator, &board, reachable, ordinary);
+            if capture {
+                assert_eq!(captures, expected, "{text} {color:?}");
+                assert!(quiets.is_empty(), "{text} {color:?}");
+            } else {
+                assert_eq!(quiets, expected, "{text} {color:?}");
+                assert!(captures.is_empty(), "{text} {color:?}");
             }
-            assert_eq!(
-                actual,
-                promotes
-                    .iter()
-                    .map(|&p| mv(from, None, to, p))
-                    .collect::<Vec<_>>()
-            );
         }
     }
 }

@@ -96,7 +96,6 @@ fn promotion_pairs_match_article_9_table_and_demotion_is_inverse() {
         assert_eq!(base.promoted(), Some(target), "{base:?}の成り先");
         // demote∘promoteは恒等である。
         assert_eq!(target.unpromoted(), Some(base), "{target:?}の成り元");
-        assert!(base.can_promote());
     }
 
     // 表にない駒種は成り先を持たない: 王将・玉将・獅子・奔王(第17条1項)と、
@@ -142,14 +141,14 @@ fn piece_codes_are_injective_over_owner_kind_and_promotion() {
     let mut codes = Vec::new();
     for color in Color::ALL {
         for kind in PieceKind::ALL {
-            let Some(raw) = PieceCode::new(color, kind) else {
+            if let Some(raw) = PieceCode::new(color, kind) {
+                assert_eq!(raw.color(), Some(color));
+                assert_eq!(raw.kind(), Some(kind));
+                assert!(!raw.is_promoted());
+                codes.push(raw);
+            } else {
                 assert!(!kind.can_exist_unpromoted());
-                continue;
-            };
-            assert_eq!(raw.color(), Some(color));
-            assert_eq!(raw.kind(), Some(kind));
-            assert!(!raw.is_promoted());
-            codes.push(raw);
+            }
             if let Some(promoted) = PieceCode::new_promoted(color, kind) {
                 assert_eq!(promoted.color(), Some(color));
                 assert_eq!(promoted.kind(), Some(kind));

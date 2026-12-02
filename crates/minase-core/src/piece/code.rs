@@ -176,20 +176,4 @@ mod tests {
             assert_eq!(PieceCode(byte).kind(), expected, "code {byte:#04x}");
         }
     }
-
-    #[test]
-    fn kind_round_trips_constructible_codes() {
-        assert_eq!(PieceCode::EMPTY.kind(), None);
-        assert_eq!(PieceCode::WALL.kind(), None);
-        for color in Color::ALL {
-            for kind in PieceKind::ALL {
-                if let Some(code) = PieceCode::new(color, kind) {
-                    assert_eq!(code.kind(), Some(kind), "{color:?} {kind:?}");
-                }
-                if let Some(code) = PieceCode::new_promoted(color, kind) {
-                    assert_eq!(code.kind(), Some(kind), "{color:?} promoted {kind:?}");
-                }
-            }
-        }
-    }
 }
