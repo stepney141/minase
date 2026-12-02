@@ -779,6 +779,24 @@ fn subsampling_changes_only_training_and_spill_resume_repeats_it() {
     );
 }
 
+/// A new run whose budget is already spent stops before the first validation.
+#[test]
+fn time_limit_before_initial_validation_exits_incomplete_without_network() {
+    let f = Fixture::new();
+    let mut a = f.args("timeout", 1);
+    a.time_limit_hours = 1e-12;
+    assert!(matches!(
+        run(a.clone()).unwrap_err().downcast_ref::<Error>(),
+        Some(Error::Incomplete)
+    ));
+    assert_eq!(
+        document(a.output_dir.join("summary.json"))["status"],
+        "incomplete"
+    );
+    assert!(!a.output_dir.join("nnue.bin").exists());
+    assert!(!a.output_dir.join("latest.npz").exists());
+}
+
 #[test]
 fn cli_time_limit_preserves_checkpoint_and_resume_matches_continuous_training() {
     let f = Fixture::new();
