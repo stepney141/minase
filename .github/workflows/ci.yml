@@ -115,3 +115,47 @@ jobs:
       - uses: astral-sh/setup-uv@v5
       - name: Run training progress tool tests
         run: uv run --frozen --directory tools/train/progress python -m unittest test_series_progress
+
+  zero:
+    name: AlphaZero CPU tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+        working-directory: tools/train/zero
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install uv and Rust
+        run: |
+          trap 'df -h' EXIT
+          df -h
+          set -u
+          source ./env.sh
+          printf 'uv=%s\nRust=%s\n' "$UV_VERSION" "$RUST_TOOLCHAIN"
+          curl -LsSf "https://astral.sh/uv/$UV_VERSION/install.sh" | env UV_UNMANAGED_INSTALL="$ZERO_DIR/.runtime/bin" sh
+          curl -LsSf https://sh.rustup.rs | sh -s -- --default-toolchain none --profile minimal --no-modify-path -y
+          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal
+      - name: Sync locked wheels
+        run: |
+          trap 'df -h' EXIT
+          source ./env.sh
+          uv sync --frozen --no-install-local
+          # Count hard links in both directories to report their sizes independently.
+          du -shl -- "$(uv cache dir)" "$UV_PROJECT_ENVIRONMENT"
+      - name: Build mnsd_reader
+        run: |
+          trap 'df -h' EXIT
+          source ./env.sh
+          uv sync --frozen
+      - name: Run zero CPU tests
+        id: unittest
+        run: |
+          trap 'df -h' EXIT
+          source ./env.sh
+          uv run --frozen python -m unittest discover -s tests -t . -v 2>&1 | tee "$RUNNER_TEMP/zero-unittest.log"
+      - name: Report skipped tests
+        if: ${{ !cancelled() && (steps.unittest.outcome == 'success' || steps.unittest.outcome == 'failure') }}
+        run: |
+          trap 'df -h' EXIT
+          grep -F -- skipped "$RUNNER_TEMP/zero-unittest.log" || [[ $? == 1 ]]
