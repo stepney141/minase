@@ -1123,14 +1123,6 @@ fn time_does_not_reduce_batches_without_a_budget_or_before_ponderhit() {
     );
 }
 
-/// 時計の読み出しごとに1 ms進め、評価なしの降下にも時間がかかる状況を作る。
-struct TickingClock(Arc<ManualClock>);
-impl SearchClock for TickingClock {
-    fn elapsed(&self) -> Duration {
-        Duration::from_millis(self.0.0.fetch_add(1, Ordering::SeqCst))
-    }
-}
-
 fn search_cached_repetition(
     width: usize,
     limits: SearchLimits,
@@ -1286,107 +1278,159 @@ fn entered(receiver: &Receiver<usize>, expected: usize) {
     );
 }
 
-struct SampledClock {
-    now: ManualClock,
-    sampled: Sender<()>,
+fn with_timing_search<R>(
+    input: SearchSnapshot,
+    capacity: usize,
+    limits: SearchLimits,
+    test: impl FnOnce(&mut SearchLoop<'_, '_>, &ManualClock, &AtomicBool) -> R,
+) -> R {
+    let config = SearchConfig {
+        batch_size: NonZeroUsize::new(2).unwrap(),
+        ..SearchConfig::default()
+    };
+    let mut driver = Driver::new(input, capacity, DrawValue::SelfPlay).unwrap();
+    let mut evaluator = UniformEvaluator;
+    let mut cache = new_cache();
+    let mut profile = SearchProfile::default();
+    profile.reset(config.batch_size.get());
+    let mut time_per_leaf = Duration::ZERO;
+    let clock = ManualClock::default();
+    let hit = AtomicU64::new(0);
+    let stop = AtomicBool::new(false);
+    std::thread::scope(|scope| {
+        let (pipeline, _) = Pipeline::spawn(scope, &mut evaluator, None);
+        let mut search = SearchLoop::new(
+            &mut driver,
+            pipeline,
+            &mut cache,
+            &config,
+            limits,
+            &mut time_per_leaf,
+            &clock,
+            &hit,
+            &stop,
+            &mut profile,
+            None,
+        );
+        search.evaluate_root().unwrap();
+        test(&mut search, &clock, &stop)
+    })
 }
 
-impl SearchClock for SampledClock {
-    fn elapsed(&self) -> Duration {
-        let now = self.now.elapsed();
-        let _ = self.sampled.send(());
-        now
+fn timing_position() -> SearchSnapshot {
+    let mut input = initial();
+    input.root_moves.truncate(4);
+    input
+}
+
+fn descend_after_first_send(search: &mut SearchLoop<'_, '_>, descents: usize) {
+    loop {
+        let action = search.next_action();
+        let sent = matches!(action, Action::Send { .. });
+        assert!(matches!(search.execute(action), ControlFlow::Continue(())));
+        if sent {
+            break;
+        }
+    }
+    for _ in 0..descents {
+        let action = search.next_action();
+        assert!(matches!(action, Action::Descend));
+        assert!(matches!(search.execute(action), ControlFlow::Continue(())));
     }
 }
 
-fn await_second_result_wait(calls: &Receiver<usize>, release: &Sender<()>, samples: &Receiver<()>) {
-    entered(calls, 1);
-    release.send(()).unwrap();
-    entered(calls, 2);
-    // 時間制限なしで、根の送信・待ちの開始と終了・反映完了、次の送信と待ちの開始を観測する。
-    for _ in 0..6 {
-        samples.recv_timeout(Duration::from_secs(5)).unwrap();
+fn finish_timing_search(search: &mut SearchLoop<'_, '_>) -> SearchEnd {
+    loop {
+        let action = search.next_action();
+        if let ControlFlow::Break(end) = search.execute(action) {
+            return end.unwrap();
+        }
     }
+}
+
+fn assert_only_sent_leaves_remain(search: &SearchLoop<'_, '_>) {
+    // 根の初回評価と送信した2葉だけが訪問数に入る。
+    assert_eq!(search.driver.simulations(), 3);
+    let edges = &search.driver.tree().root().edges;
+    assert!(edges[..2].iter().all(|edge| edge.visits == 1));
+    assert!(
+        edges[2..]
+            .iter()
+            .all(|edge| edge.visits == 0 && edge.child.is_none())
+    );
+    assert!(edges.iter().all(|edge| edge.virtual_loss == 0));
 }
 
 #[test]
 fn pipeline_regression_external_stop_applies_in_flight_and_cancels_collected_leaves() {
-    let (mut engine, calls, release, _) = gated();
-    engine.config.batch_size = NonZeroUsize::new(2).unwrap();
-    let mut input = initial();
-    input.root_moves.truncate(4);
-    let (sampled, samples) = mpsc::channel();
-    let clock = Arc::new(SampledClock {
-        now: ManualClock::default(),
-        sampled,
-    });
-    let handle = engine
-        .start_with_clock(input, SearchLimits::infinite(), 1, false, clock.clone())
-        .unwrap();
-    await_second_result_wait(&calls, &release, &samples);
-    assert_eq!(handle.events().try_recv(), Err(mpsc::TryRecvError::Empty));
-    handle.request_stop();
-    clock.now.set(7);
-    release.send(()).unwrap();
-    let (engine, event) = finish(handle);
-    assert!(matches!(
-        event,
-        SearchEvent::Finished {
-            nodes: 3,
-            stop_reason: StopReason::ExternalStop,
-            ..
-        }
-    ));
-    assert_simulation_accounting(&engine);
-    let root = engine.driver.as_ref().unwrap().tree().root();
-    // 評価待ちの葉と衝突せず4辺を選択済みだが、後半2辺の子は送信せず除去する。
-    assert_eq!(root.visited_policy, 1.0);
-    assert!(root.edges[..2].iter().all(|edge| edge.visits == 1));
-    assert!(
-        root.edges[2..]
-            .iter()
-            .all(|edge| edge.child.is_none() && edge.visits == 0)
+    with_timing_search(
+        timing_position(),
+        CAPACITY,
+        SearchLimits::infinite(),
+        |search, _, stop| {
+            descend_after_first_send(search, 2);
+            let receive = search.next_action();
+            assert!(matches!(receive, Action::Receive { .. }));
+            assert!(
+                search.driver.tree().root().edges[2..]
+                    .iter()
+                    .all(|edge| edge.virtual_loss == 1)
+            );
+            stop.store(true, Ordering::Relaxed);
+            assert!(matches!(search.execute(receive), ControlFlow::Continue(())));
+            assert!(matches!(
+                finish_timing_search(search),
+                SearchEnd::Stopped(StopReason::ExternalStop)
+            ));
+            assert_only_sent_leaves_remain(search);
+        },
     );
-    assert_eq!(
-        engine.profile.as_ref().unwrap().wait,
-        Duration::from_millis(7)
+}
+
+#[test]
+fn pipeline_wait_time_starts_when_receive_is_chosen_not_when_sent() {
+    with_timing_search(
+        timing_position(),
+        CAPACITY,
+        SearchLimits::infinite(),
+        |search, clock, stop| {
+            descend_after_first_send(search, 2);
+            let previous_wait = search.profile.wait;
+            clock.set(3);
+            let receive = search.next_action();
+            assert!(matches!(receive, Action::Receive { .. }));
+            clock.set(10);
+            assert!(matches!(search.execute(receive), ControlFlow::Continue(())));
+            assert_eq!(
+                search.profile.wait - previous_wait,
+                Duration::from_millis(7)
+            );
+            stop.store(true, Ordering::Relaxed);
+            finish_timing_search(search);
+        },
     );
 }
 
 #[test]
 fn pipeline_regression_soft_limit_interrupts_collection_during_inference() {
-    let (mut engine, calls, release, _) = gated();
-    engine.config.batch_size = NonZeroUsize::new(2).unwrap();
-    let mut input = initial();
-    input.root_moves.truncate(4);
-    // 8 msの予算では1葉を送信し、次の収集の最初の降下を始めるときは7 ms、
-    // 2回目の降下の前に8 msに達する。
     let limits = SearchLimits::new(None, None, Some(8), None).unwrap();
-    let clock = Arc::new(TickingClock(Arc::new(ManualClock::default())));
-    let handle = engine
-        .start_with_clock(input, limits, 1, false, clock)
-        .unwrap();
-    entered(&calls, 1);
-    release.send(()).unwrap();
-    entered(&calls, 2);
-    release.send(()).unwrap();
-
-    let (engine, event) = finish(handle);
-    assert!(matches!(
-        event,
-        SearchEvent::Finished {
-            nodes: 2,
-            stop_reason: StopReason::SoftLimit,
-            ..
-        }
-    ));
-    assert_simulation_accounting(&engine);
-    let root = engine.driver.as_ref().unwrap().tree().root();
-    // 送信済みの葉と打ち切った収集の1葉だけを選択した。
-    assert_eq!(root.visited_policy, 0.5);
-    assert!(root.edges[1..].iter().all(|edge| edge.child.is_none()));
-    let profile = engine.profile.as_ref().unwrap();
-    assert_eq!(profile.collection_ends[CollectionEnd::Limit as usize], 1);
+    with_timing_search(timing_position(), CAPACITY, limits, |search, clock, _| {
+        descend_after_first_send(search, 1);
+        assert_eq!(search.driver.tree().root().edges[2].virtual_loss, 1);
+        clock.set(8);
+        let receive = search.next_action();
+        assert!(matches!(receive, Action::Receive { .. }));
+        assert!(matches!(search.execute(receive), ControlFlow::Continue(())));
+        assert!(matches!(
+            finish_timing_search(search),
+            SearchEnd::Stopped(StopReason::SoftLimit)
+        ));
+        assert_only_sent_leaves_remain(search);
+        assert_eq!(
+            search.profile.collection_ends[CollectionEnd::Limit as usize],
+            1
+        );
+    });
 }
 
 fn pipeline_capacity() -> (SearchSnapshot, usize) {
@@ -1434,41 +1478,26 @@ fn pipeline_finite_capacity_applies_in_flight_and_cancels_unsent_leaves() {
 #[test]
 fn pipeline_regression_capacity_applies_in_flight_and_cancels_before_stopping() {
     let (input, capacity) = pipeline_capacity();
-    let (mut engine, calls, release, _) = gated();
-    engine.config.batch_size = NonZeroUsize::new(2).unwrap();
-    engine.config.capacity_bytes = capacity;
-    let (sampled, samples) = mpsc::channel();
-    let clock = Arc::new(SampledClock {
-        now: ManualClock::default(),
-        sampled,
+    let limits = SearchLimits::infinite();
+    let end = with_timing_search(input, capacity, limits, |search, _, _| {
+        let end = finish_timing_search(search);
+        assert_only_sent_leaves_remain(search);
+        assert_eq!(
+            search.profile.collection_ends[CollectionEnd::Capacity as usize],
+            1
+        );
+        end
     });
-    let handle = engine
-        .start_with_clock(input, SearchLimits::infinite(), 1, false, clock)
-        .unwrap();
-    await_second_result_wait(&calls, &release, &samples);
-    release.send(()).unwrap();
-    assert_eq!(
-        handle.events().recv_timeout(Duration::from_millis(30)),
-        Err(mpsc::RecvTimeoutError::Timeout),
-    );
-    handle.request_stop();
-    let (engine, event) = finish(handle);
-    assert!(matches!(
-        event,
-        SearchEvent::Finished {
-            nodes: 3,
-            stop_reason: StopReason::ExternalStop,
-            ..
+    let stop = AtomicBool::new(false);
+    let mut waits = 0;
+    let reason = stop_reason(end, limits, &stop, || {
+        waits += 1;
+        if waits == 2 {
+            stop.store(true, Ordering::Relaxed);
         }
-    ));
-    assert_simulation_accounting(&engine);
-    let edges = &engine.driver.as_ref().unwrap().tree().root().edges;
-    assert!(edges[..2].iter().all(|edge| edge.visits == 1));
-    assert!(edges[2..].iter().all(|edge| edge.child.is_none()));
-    assert_eq!(
-        engine.profile.as_ref().unwrap().collection_ends[CollectionEnd::Capacity as usize],
-        1
-    );
+    });
+    assert_eq!(reason, StopReason::ExternalStop);
+    assert_eq!(waits, 2);
 }
 
 #[test]

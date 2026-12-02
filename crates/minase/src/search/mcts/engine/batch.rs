@@ -77,7 +77,13 @@ impl<'a> Pipeline<'a> {
         Ok(())
     }
 
+    pub(super) fn begin_receive(&self, clock: &dyn SearchClock) -> Duration {
+        debug_assert_ne!(self.outstanding(), 0);
+        clock.elapsed()
+    }
+
     // 推論を受け取り、キャッシュと木に反映し、送信から反映完了までの1依頼あたりの時間を返す。
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn receive(
         &mut self,
         driver: &mut Driver,
@@ -86,9 +92,8 @@ impl<'a> Pipeline<'a> {
         profile: &mut SearchProfile,
         duplicates: Option<&mut DuplicateHistory>,
         clock: &dyn SearchClock,
+        started: Duration,
     ) -> Result<Duration, SearchJoinError> {
-        debug_assert_ne!(self.outstanding(), 0);
-        let started = clock.elapsed();
         let reply = self.results.recv();
         profile.wait += clock.elapsed().saturating_sub(started);
         let Inferred {
