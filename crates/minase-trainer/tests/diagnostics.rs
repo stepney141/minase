@@ -339,9 +339,8 @@ fn distribution_preserves_python_schema_order_statistics_and_identities() {
         f.records(name, &records, seed, "JCSA");
     }
     f.baseline("base.bin", &pawn_linear(50.0), 0);
-    for name in ["p.bin", "second.bin"] {
-        f.network(name, &model(&pawn_linear(100.0), 1016.0));
-    }
+    f.network("p.bin", &model(&pawn_linear(100.0), 1016.0));
+    f.network("second.bin", &model(&pawn_linear(50.0), 1016.0));
     // 全局面を標本にして、各位相帯と評価帯の既知の分布を検査する。
     let args = [
         "nnue-distribution",
@@ -402,17 +401,25 @@ fn distribution_preserves_python_schema_order_statistics_and_identities() {
             fs::metadata(f.path(name)).unwrap().len()
         );
     }
-    assert_eq!(report["pairs"][0]["name"], "second");
-    assert_eq!(report["pairs"][1]["name"], "p");
-    for pair in report["pairs"].as_array().unwrap() {
+    let pairs = report["pairs"].as_array().unwrap();
+    assert_eq!(pairs.len(), 2);
+    for (pair, (name, slope, verdict)) in pairs.iter().zip([
+        ("second", 1.0, "全体の尺度はほとんど変えていない"),
+        ("p", 2.0, "散らばりの尺度を変えた"),
+    ]) {
+        assert_eq!(pair["name"], name);
         assert_close(&pair["baseline_statistics"]["mean_cp"], 375.0, 1e-12);
-        assert_close(&pair["candidate_statistics"]["mean_cp"], 750.0, 1e-12);
-        assert_close(&pair["std_ratio_candidate_over_baseline"], 2.0, 1e-12);
-        assert_close(&pair["regression_slope"], 2.0, 1e-12);
+        assert_close(
+            &pair["candidate_statistics"]["mean_cp"],
+            375.0 * slope,
+            1e-12,
+        );
+        assert_close(&pair["std_ratio_candidate_over_baseline"], slope, 1e-12);
+        assert_close(&pair["regression_slope"], slope, 1e-12);
         assert_close(&pair["regression_intercept_cp"], 0.0, 1e-12);
         assert_close(&pair["spearman_correlation"], 1.0, 1e-12);
         assert_close(&pair["regression_residual_std_cp"], 0.0, 1e-12);
-        assert_eq!(pair["verdict"], "散らばりの尺度を変えた");
+        assert_eq!(pair["verdict"], verdict);
         for interval in pair["by_phase_q"].as_array().unwrap() {
             assert_eq!(interval["sample_count"], 16);
         }
@@ -429,8 +436,9 @@ fn distribution_preserves_python_schema_order_statistics_and_identities() {
 #[test]
 fn distribution_sampling_is_deterministic_and_invalid_inputs_create_no_report() {
     let f = Fixture::new();
-    let positions = distribution_positions();
-    f.data("data.mnsd", &positions, 11, &[4; 24], "JCSA");
+    let mut positions = distribution_positions();
+    positions.extend_from_within(..);
+    f.data("data.mnsd", &positions, 11, &[4; 48], "JCSA");
     f.baseline("base.bin", &pawn_linear(50.0), 0);
     f.network("net.bin", &model(&pawn_linear(50.0), 1016.0));
     let args = [
@@ -438,7 +446,7 @@ fn distribution_sampling_is_deterministic_and_invalid_inputs_create_no_report() 
         "--data",
         "data.mnsd",
         "--sample",
-        "24",
+        "36",
         "--seed",
         "9",
         "--pair",
@@ -452,9 +460,24 @@ fn distribution_sampling_is_deterministic_and_invalid_inputs_create_no_report() 
     fs::remove_file(f.path("report.json")).unwrap();
     let second = f.success(&args, "report.json");
     assert_eq!(first, second);
+    assert_eq!(first["population_count"], 48);
+    assert_eq!(first["sample_count"], 36);
+    // SHA-256 of the first 36 Fisher–Yates entries for seed 9, sorted and encoded as i64 LE.
+    assert_eq!(
+        first["sample_indices_sha256_le_i64"],
+        "4792ad6ed41ea160d921a77baa8dc70d1b1f46d44f400a84a678f7040e028d21"
+    );
     assert_eq!(
         first["pairs"][0]["verdict"],
         "全体の尺度はほとんど変えていない"
+    );
+    fs::remove_file(f.path("report.json")).unwrap();
+    let mut other_seed = args;
+    other_seed[6] = "7";
+    let other = f.success(&other_seed, "report.json");
+    assert_eq!(
+        other["sample_indices_sha256_le_i64"],
+        "208c2d486349ee3b92407742f81380e5e545d901640ec9ce203adfcf4cb30c06"
     );
     fs::remove_file(f.path("report.json")).unwrap();
     let mut duplicate = args.to_vec();
@@ -690,7 +713,7 @@ fn moves_use_negamax_and_include_fm_while_empty_positions_have_null_statistics()
         let stats = &report["by_position"][2][key];
         assert_eq!(stats["count"], 0);
         for field in ["mean_cp", "std_cp", "mean_absolute_cp", "max_absolute_cp"] {
-            assert!(stats[field].is_null());
+            assert_eq!(stats.get(field), Some(&Value::Null), "{key}.{field}");
         }
     }
     fn assert_no_probe_keys(value: &Value) {
@@ -1068,7 +1091,7 @@ fn moves_record_all_terminal_moves_without_delta_statistics() {
     assert_eq!(row["terminal_count"], 3);
     assert_eq!(row["matched_count"], 0);
     assert_eq!(row["candidate"]["count"], 0);
-    assert!(row["candidate"]["mean_cp"].is_null());
+    assert_eq!(row["candidate"].get("mean_cp"), Some(&Value::Null));
 }
 
 #[test]
@@ -1103,12 +1126,34 @@ fn removals_after_captures_and_promotions_recompute_mirrored_features() {
         }
     }
     assert!(captured && promoted);
-    let scale = Scale::new(679.03).unwrap();
-    let mut parameters = Parameters::initialize(91, scale);
-    parameters[Parameter::FtBiases].fill(0.25);
-    parameters[Parameter::L1Biases].fill(0.25);
-    parameters[Parameter::L2Biases].fill(0.25);
-    let model = TestModel { parameters, scale };
+    // Only the rook's arrival square after capture and the promotion result
+    // carry PSQT weight. Both rotate across the mirror boundary in White's
+    // view; the original rook and the unpromoted pawn have no weight.
+    let mut model = model(&vec![[0.0; 2]; FEATURE_COUNT], 1016.0);
+    for (file, rank, piece, cp) in [
+        (
+            5,
+            6,
+            PieceCode::new(Color::Black, PieceKind::Rook).unwrap(),
+            3.25,
+        ),
+        (
+            2,
+            8,
+            PieceCode::new(Color::Black, PieceKind::Pawn)
+                .unwrap()
+                .promote()
+                .unwrap(),
+            5.5,
+        ),
+    ] {
+        let square = Square::new(file, rank).unwrap();
+        for (side, sign) in [(Color::Black, 1.0), (Color::White, -1.0)] {
+            let base = minase::eval::features::feature_index(side, piece, square);
+            let row = base / 144 * 72 + base % 144 / 12 * 6 + (base % 12).min(11 - base % 12);
+            model.parameters[Parameter::Psqt][row] = (sign * cp / 1016.0) as f32;
+        }
+    }
     f.network("net.bin", &model);
     f.checkpoint(model);
     f.data(
@@ -1128,12 +1173,13 @@ fn removals_after_captures_and_promotions_recompute_mirrored_features() {
             .map(|p| p.occupied().popcount() - 2)
             .sum::<u32>()
     );
-    assert!(
-        report["float_vs_integer_recomputed"]["mean_absolute_cp"]
-            .as_f64()
-            .unwrap()
-            .is_finite()
-    );
+    assert_eq!(positions.len(), 3); // original, one capture, one promotion
+    // Integer differences are +3 and +5 cp, so the absolute errors are
+    // .25 and .5 cp on those rows and zero on every other removal.
+    let integer = &report["float_vs_integer_recomputed"];
+    let count = report["removal_count"].as_f64().unwrap();
+    assert_close(&integer["mean_absolute_cp"], 0.75 / count, 1e-6);
+    assert_close(&integer["max_absolute_cp"], 0.5, 1e-6);
 }
 
 #[test]
@@ -1162,7 +1208,7 @@ fn removal_reference_excludes_deltas_clipped_to_zero() {
     // v0の獅子13枚は32,500 cp、除去後も30,000 cpなので、両端が±28,999に切り詰められる。
     assert_eq!(report["removal_count"], 26);
     assert_eq!(report["reversals"]["total"], 0);
-    assert!(report["reversals"]["fraction"].is_null());
+    assert_eq!(report["reversals"].get("fraction"), Some(&Value::Null));
     assert_eq!(report["by_piece_state"]["20"]["total"], 0);
 }
 
@@ -1232,7 +1278,9 @@ fn simple_removal_includes_prince_and_records_last_royal_removal() {
     let report = f.success(&removal_args("2"), "report.json");
     assert_eq!(report["removal_count"], 3);
     assert_eq!(report["terminal_removal_count"], 1);
-    assert!(report["by_piece_state"].get("21").is_some());
+    // Only the first prince has another royal to leave behind; each position has one pawn.
+    assert_eq!(report["by_piece_state"]["21"]["total"], 1);
+    assert_eq!(report["by_piece_state"]["29"]["total"], 2);
     assert!(report["by_piece_state"].get("11").is_none());
     assert_eq!(report["float_batch_vs_recomputed"]["passed"], true);
 }
@@ -1270,7 +1318,10 @@ fn simple_moves_record_capture_of_last_king_without_static_evaluation() {
     assert!(terminal > 0);
     let report = f.success(&moves_args(), "report.json");
     assert_eq!(report["terminal_count"], terminal);
-    assert!(report["by_position"][0]["matched_count"].as_u64().unwrap() > 0);
+    assert_eq!(
+        report["by_position"][0]["matched_count"],
+        game.legal_moves().len() - terminal
+    );
 }
 
 #[test]

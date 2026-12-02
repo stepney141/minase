@@ -127,15 +127,17 @@ fn forward_values(f: &super::super::Forward) -> Vec<f64> {
 }
 
 #[test]
-fn cuda_sources_compile_or_report_missing_nvrtc() {
-    // A missing compiler must return the typed error. A compile error is never
-    // treated as absence, and GPU tests never skip themselves at runtime.
-    match crate::nnue::gpu::device::compile_sources(&SOURCES, (8, 6)) {
-        Ok(_) => (),
-        Err(InfrastructureError::CompilerUnavailable) => {
-            eprintln!("NVRTC unavailable: compile_sources returned CompilerUnavailable");
-        }
-        Err(e) => panic!("LayerStack CUDA compilation: {e}"),
+fn cuda_sources_match_the_available_nvrtc_environment() {
+    // SAFETY: the independent loader probe only checks for the NVRTC shared library.
+    let available = unsafe { cudarc::nvrtc::sys::is_culib_present() };
+    let result = crate::nnue::gpu::device::compile_sources(&SOURCES, (8, 6));
+    if available {
+        result.expect("NVRTC is installed, so LayerStack CUDA sources must compile");
+    } else {
+        assert!(matches!(
+            result,
+            Err(InfrastructureError::CompilerUnavailable)
+        ));
     }
 }
 #[test]
@@ -154,13 +156,16 @@ fn memory_16384_uses_block_partials_and_forward_only_evaluation() {
         + 8 * segments * 257
         + 8 * (128 * 14 + 14)
         + 4;
-    assert_eq!(memory_bytes(n, true).unwrap(), expected);
+    let training = memory_bytes(n, true).unwrap();
+    assert_eq!(training, expected);
     let evaluation = memory_bytes(n, false).unwrap();
     assert_eq!(
-        expected - evaluation,
+        training - evaluation,
         12 * params + 4 * n * (561 + 1) + head + 8 * segments * 257
     );
-    assert!(head < n * 16 * 256 * 4 / 32);
+    let train_only = training - evaluation;
+    let without_head = 12 * params + 4 * n * (561 + 1) + 8 * segments * 257;
+    assert!(train_only - without_head < n * 16 * 256 * 4 / 32);
     println!("LayerStack B=16384: train={expected} bytes, validation={evaluation} bytes");
     assert!(memory_bytes(0, true).is_err());
     assert!(memory_bytes(crate::nnue::data::MAX_BATCH_SIZE + 1, true).is_err());
@@ -182,6 +187,11 @@ fn gpu_forward_backward_validation_and_repeat_bits() {
         let batch = batch(n);
         let targets: Vec<_> = (0..n).map(|i| (i % 11) as f32 / 10.0).collect();
         let features = Features::from_batch(&batch).unwrap();
+        if n == 100 {
+            assert_sparse_and_dense_views(&batch, &features);
+        } else {
+            assert_multisegment_row_uses_all_views_and_rotations(&batch);
+        }
         let (loss, gradient) = backward(&w, scale(), &features, &targets).unwrap();
         let first = evaluator.evaluate(&batch, &targets).unwrap();
         let second = evaluator.evaluate(&batch, &targets).unwrap();
@@ -419,11 +429,8 @@ fn gpu_asynchronous_results_reject_reuse_and_nonfinite_snapshot() {
     assert!(gpu.snapshot().is_err());
 }
 
-#[test]
-fn equivalence_inputs_include_both_views_rotations_sentinels_and_lion_flags() {
-    let b = batch(100);
-    let features = Features::from_batch(&b).unwrap();
-    assert_eq!(features.len(), 100);
+fn assert_sparse_and_dense_views(b: &BatchSlot, features: &[Features]) {
+    assert_eq!(features.len(), b.len());
     assert!(
         features
             .iter()
@@ -443,12 +450,9 @@ fn equivalence_inputs_include_both_views_rotations_sentinels_and_lion_flags() {
     }
     assert!(b.features().contains(&u32::MAX));
     assert!(b.first_layer_inverse().entries().len() > 128);
-    weights().validate().unwrap();
 }
 
-#[test]
-fn equivalence_inputs_include_a_multi_segment_row_with_all_view_rotation_pairs() {
-    let b = batch(4096);
+fn assert_multisegment_row_uses_all_views_and_rotations(b: &BatchSlot) {
     let inverse = b.first_layer_inverse();
     let mut max_segments = 0;
     let mut most_combinations = 0;

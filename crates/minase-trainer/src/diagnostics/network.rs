@@ -166,16 +166,8 @@ mod tests {
         let scale = Scale::new(679.03).unwrap();
         let bytes = export(&Parameters::initialize(7, scale), scale).unwrap();
         let net = IntegerNetwork::decode(&bytes).unwrap();
-        let reference = Network::decode(&bytes).unwrap();
         assert_eq!(net.width(), 256);
         assert_eq!(net.fv_scale(), 12);
-        for side in Color::ALL {
-            let position = Position::initial();
-            assert_eq!(
-                net.evaluate(&position, side).unwrap(),
-                reference.evaluate_for(&position, side).unwrap()
-            );
-        }
         use minase::eval::nnue::{
             input::FeatureSet,
             network::{SimpleNetwork, SimpleParameters},

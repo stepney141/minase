@@ -277,26 +277,26 @@ fn continuous_and_resumed_training_match_all_weights_states_losses_and_outputs()
     let resumed = logs(&split.output_dir);
     assert_eq!(continuous.len(), 3);
     assert_eq!(resumed.len(), continuous.len());
-    for (a, b) in continuous.iter().zip(resumed) {
-        for key in [
-            "epoch",
-            "train_loss",
-            "removal_loss",
-            "phi_squared_mean",
-            "total_loss",
-            "validation_loss",
-            "phi",
-            "total_steps",
-        ] {
-            assert_eq!(a[key], b[key], "{key}");
-            if key.ends_with("loss") || key == "phi_squared_mean" {
-                assert_eq!(
-                    a[key].as_f64().map(f64::to_bits),
-                    b[key].as_f64().map(f64::to_bits),
-                    "{key}"
-                );
-            }
-        }
+    for (epoch, (a, b)) in continuous.iter().zip(resumed).enumerate() {
+        common::training::assert_resumed_losses(
+            a,
+            &b,
+            epoch,
+            &[
+                "train_loss",
+                "removal_loss",
+                "phi_squared_mean",
+                "total_loss",
+            ],
+        );
+        common::training::assert_resumed_phi(&a["phi"], &b["phi"]);
+        assert_eq!(a["phi"]["unit"], "logit");
+        assert_eq!(b["phi"]["unit"], "logit");
+        common::training::assert_resumed_float(
+            &a["phi"]["std_cp"],
+            &b["phi"]["std_cp"],
+            "phi.std_cp",
+        );
     }
     let base = Pst::decode(&fs::read(&args.base).unwrap()).unwrap();
     let output = Pst::decode(&fs::read(args.output_dir.join("pst.bin")).unwrap()).unwrap();
@@ -480,5 +480,12 @@ fn five_zero_coefficient_gradients_fail_with_norms_preserved() {
     );
     let summary = document(args.output_dir.join("summary.json"));
     assert_eq!(summary["status"], "error");
-    assert_eq!(summary["gradients"].as_array().unwrap().len(), 5);
+    let norms = summary["gradients"].as_array().unwrap();
+    assert_eq!(norms.len(), 5);
+    for (i, norm) in norms.iter().enumerate() {
+        assert_eq!(norm["step"], i + 1);
+        assert_eq!(norm["a"].as_f64().unwrap(), 0.0);
+        assert!(norm["pst"].as_f64().unwrap() > 0.0);
+        assert!(norm["embedding"].as_f64().unwrap() > 0.0);
+    }
 }

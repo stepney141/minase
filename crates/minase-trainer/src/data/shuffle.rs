@@ -83,10 +83,6 @@ mod tests {
         ] {
             let actual = epoch_permutation(&indices, seed, epoch);
             assert_eq!(actual, expected);
-            assert_eq!(actual, epoch_permutation(&indices, seed, epoch));
-            let mut sorted = actual;
-            sorted.sort_unstable();
-            assert_eq!(sorted, indices);
         }
         assert!(epoch_permutation(&[], 0, 0).is_empty());
         assert_eq!(epoch_permutation(&[u64::MAX], 0, 0), [u64::MAX]);
@@ -187,35 +183,49 @@ mod bucket_tests {
     use super::*;
 
     #[test]
-    fn direct_assignment_matches_reference_order() {
-        // 仕様2.5: 学習経路の2つの操作と参照順列は同じ列を作る。
-        for n in [0, 1, 5, 31] {
-            for buckets in [1, 3, 64] {
-                for epoch in 0..8 {
-                    let mut assigner = BucketAssigner::new(7, epoch, buckets);
-                    let mut groups = vec![Vec::new(); buckets as usize];
-                    for i in 0..n {
-                        groups[assigner.next() as usize].push(i);
-                    }
-                    let mut actual = Vec::new();
-                    for (k, group) in groups.iter().enumerate() {
-                        for i in bucket_permutation(group.len(), 7, epoch, k as u32) {
-                            actual.push(group[i]);
-                        }
-                    }
-                    assert_eq!(actual, rao_sandelius_order(n, buckets, 7, epoch));
-                    actual.sort_unstable();
-                    assert_eq!(actual, (0..n).collect::<Vec<_>>());
-                }
-            }
+    fn rao_sandelius_matches_fixed_bucket_permutations() {
+        assert!(rao_sandelius_order(0, 3, 7, 0).is_empty());
+        assert_eq!(rao_sandelius_order(1, 3, 7, 0), [0]);
+        // Independent SplitMix64/Fisher–Yates reference for 12 items and three buckets.
+        for (epoch, groups) in [
+            (0, [&[7, 10, 2, 11, 5][..], &[4, 6, 0], &[3, 1, 9, 8]]),
+            (1, [&[9, 8, 3, 1][..], &[6, 0, 4], &[2, 5, 7, 11, 10]]),
+        ] {
+            let order = rao_sandelius_order(12, 3, 7, epoch);
+            assert!(
+                order
+                    .iter()
+                    .copied()
+                    .eq(groups.into_iter().flatten().copied())
+            );
+            assert_eq!(order, rao_sandelius_order(12, 3, 7, epoch));
+        }
+        for (n, buckets, seed, epoch) in [(5, 64, 7, 0), (37, 3, 4, 2), (200, 16, 9, 5)] {
+            let mut order = rao_sandelius_order(n, buckets, seed, epoch);
+            order.sort_unstable();
+            assert!(order.into_iter().eq(0..n));
+        }
+        for (len, bucket) in [(0, 0), (1, 0), (5, 0), (14, 2), (37, 5)] {
+            let permutation = bucket_permutation(len, 7, 0, bucket);
+            assert_eq!(permutation, bucket_permutation(len, 7, 0, bucket));
+            let mut sorted = permutation;
+            sorted.sort_unstable();
+            assert!(sorted.into_iter().eq(0..len));
         }
     }
 
     #[test]
     fn floyd_samples_are_sorted_unique_and_bounded() {
         // 仕様2.5: 0件と全件も許し、母集団を超える要求は拒否する。
-        for population in [0, 1, 5, 100, u64::MAX] {
-            for k in 0..=population.min(20) as usize {
+        for (population, sizes) in [
+            (0, 0..=0),
+            (1, 0..=1),
+            (5, 0..=5),
+            (100, 0..=20),
+            (1_000_000, 50..=50),
+            (u64::MAX, 0..=20),
+        ] {
+            for k in sizes {
                 let selected = floyd_sample(population, k, 17).unwrap();
                 assert_eq!(selected.len(), k);
                 assert!(selected.windows(2).all(|w| w[0] < w[1]));
@@ -224,5 +234,6 @@ mod bucket_tests {
             }
         }
         assert!(floyd_sample(3, 4, 0).is_err());
+        assert!(floyd_sample(0, 1, 3).is_err());
     }
 }

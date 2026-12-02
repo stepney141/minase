@@ -306,16 +306,17 @@ mod tests {
         close(s.mean_cp, -5.0);
         close(s.std_cp, 325.0_f64.sqrt());
         close(s.mean_absolute_cp, 15.0);
-        close(percentile(&[7.0], 95), 7.0);
-        close(percentile(&[2.0, 8.0], 0), 2.0);
-        close(percentile(&[2.0, 8.0], 100), 8.0);
+        let singleton = summarize(&[-7.0]).unwrap();
+        close(singleton.std_cp, 0.0);
+        for p in [5, 25, 50, 75, 95] {
+            close(singleton.absolute_percentiles_cp[&p], 7.0);
+        }
     }
 
     #[test]
     fn spearman_assigns_average_ranks_to_ties() {
-        assert_eq!(average_ranks(&[4.0, 0.0, 2.0, 0.0]), [4.0, 1.5, 3.0, 1.5]);
         // 中心化順位の内積3.75、各平方和4.5よりρ=5/6。
-        let c = compare_scores(&[0.0, 0.0, 2.0, 4.0], &[0.0, 2.0, 2.0, 4.0]).unwrap();
+        let c = compare_scores(&[4.0, 0.0, 2.0, 0.0], &[4.0, 0.0, 2.0, 2.0]).unwrap();
         close(c.spearman_correlation, 5.0 / 6.0);
     }
 

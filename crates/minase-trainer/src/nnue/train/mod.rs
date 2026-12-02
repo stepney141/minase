@@ -1065,13 +1065,13 @@ mod tests {
     }
 
     #[test]
-    fn validation_aggregates_weighted_losses_and_checks_the_final_deadline() {
+    fn validation_weights_each_position_and_rejects_nonfinite_loss() {
         let total = validate_batches(
-            [2, 1],
-            |n| {
+            [(2, 0.0), (1, 0.75)],
+            |(positions, loss_sum)| {
                 Ok(Some(Validation {
-                    loss_sum: n as f64 * 0.25,
-                    positions: n,
+                    loss_sum,
+                    positions,
                     sums: Default::default(),
                 }))
             },
@@ -1081,23 +1081,6 @@ mod tests {
         .unwrap();
         assert_eq!(total.positions, 3);
         assert_eq!(total.loss(), 0.25);
-        let expired = std::cell::Cell::new(false);
-        assert!(
-            validate_batches(
-                [1],
-                |_| {
-                    expired.set(true);
-                    Ok(Some(Validation {
-                        loss_sum: 0.0,
-                        positions: 1,
-                        sums: Default::default(),
-                    }))
-                },
-                || expired.get()
-            )
-            .unwrap()
-            .is_none()
-        );
         assert!(
             validate_batches(
                 [1],

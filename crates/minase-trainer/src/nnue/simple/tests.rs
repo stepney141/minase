@@ -7,6 +7,27 @@ use minase_core::Color;
 mod removal_contract;
 
 const WIDTH: usize = 16;
+
+struct Directory(std::path::PathBuf);
+impl Directory {
+    fn new(kind: &str) -> Self {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let path = std::env::temp_dir().join(format!(
+            "minase-simple-{kind}-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed),
+        ));
+        std::fs::create_dir(&path).unwrap();
+        Self(path)
+    }
+}
+impl Drop for Directory {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
 fn scale() -> Scale {
     Scale::new(1072.65).unwrap()
 }
@@ -301,6 +322,89 @@ fn adam_two_steps_groups_and_clipping() {
     assert_eq!(w[P::L3Bias][0], -10.0);
 }
 
+#[test]
+fn adam_rejects_unrepresentable_rates_and_step_overflow_without_updates() {
+    let mut w = Parameters::zeros(2).unwrap();
+    let mut g = Parameters::zeros(2).unwrap();
+    g[P::FtWeights][0] = 1.0;
+    g[P::L3Bias][0] = 1.0;
+    let original = w.clone();
+    let config = OptimizerConfig::default();
+    for (config, multiplier, step) in [
+        (config, 0.0, 0),
+        (config, -1.0, 0),
+        (config, f64::NAN, 0),
+        (config, f64::INFINITY, 0),
+        (config, f64::from_bits(1), 0),
+        (config, 1e-60, 0),
+        (config, 1.0, u64::MAX),
+        (
+            OptimizerConfig {
+                ft: crate::nn::AdamWGroup {
+                    lr: f64::MAX,
+                    weight_decay: 0.0,
+                },
+                ..config
+            },
+            2.0,
+            0,
+        ),
+        (
+            OptimizerConfig {
+                ft: crate::nn::AdamWGroup {
+                    lr: 1e40,
+                    weight_decay: 0.0,
+                },
+                ..config
+            },
+            1.0,
+            0,
+        ),
+        (
+            OptimizerConfig {
+                head: crate::nn::AdamWGroup {
+                    lr: 1.0,
+                    weight_decay: f64::MAX,
+                },
+                ..config
+            },
+            1.0,
+            0,
+        ),
+    ] {
+        let mut opt = AdamW::new(config, 2).unwrap();
+        opt.step = step;
+        let before = opt.clone();
+        assert!(opt.update(&mut w, &g, multiplier).is_err());
+        assert_eq!(w, original);
+        assert_eq!(opt, before);
+    }
+    let mut opt = AdamW::new(config, 2).unwrap();
+    opt.update(&mut w, &g, 0.7).unwrap();
+    assert_eq!(opt.step, 1);
+    for p in [P::FtWeights, P::L3Bias] {
+        close(f64::from(w[p][0]), -0.0007, 1e-10);
+    }
+    let rate = crate::nn::AdamWGroup {
+        lr: f64::from(f32::from_bits(1)),
+        weight_decay: 0.0,
+    };
+    let mut w = original;
+    let mut opt = AdamW::new(
+        OptimizerConfig {
+            ft: rate,
+            head: rate,
+        },
+        2,
+    )
+    .unwrap();
+    opt.update(&mut w, &g, 1.0).unwrap();
+    assert_eq!(opt.step, 1);
+    for p in [P::FtWeights, P::L3Bias] {
+        assert_eq!(w[p][0].to_bits(), 0x80000001);
+    }
+}
+
 fn progress() -> crate::nnue::train::Progress {
     crate::nnue::train::Progress {
         completed_superbatches: 0,
@@ -338,14 +442,11 @@ fn checkpoint_preserves_next_update_bits_and_checks_settings_and_arrays() {
     cp.progress.completed_steps = 1;
     let mut bytes = Vec::new();
     cp.encode(&mut bytes).unwrap();
-    let path = std::env::temp_dir().join(format!(
-        "minase-simple-checkpoint-{}.npz",
-        std::process::id()
-    ));
+    let directory = Directory::new("checkpoint");
+    let path = directory.0.join("latest.npz");
     cp.write(&path).unwrap();
     assert_eq!(std::fs::read(&path).unwrap(), bytes);
     let mut restored = Checkpoint::read(&path).unwrap();
-    std::fs::remove_file(path).unwrap();
     assert_eq!(cp, restored);
     for change in 0..7 {
         let mut settings = cp.settings.clone();
@@ -456,6 +557,7 @@ fn checkpoint_marks_round_trip_recover_legacy_and_reject_invalid_members() {
     parameters[P::FtWeights][..2].copy_from_slice(&[-limit, limit]);
     parameters[P::FtWeights][11] = 0.9;
     parameters[P::FtWeights][12] = -0.9;
+    parameters[P::FtVirtual][0] = 1.0; // Virtual rows cannot require real-row marks.
     let mut checkpoint = Checkpoint::new(
         parameters,
         Settings {
@@ -476,6 +578,7 @@ fn checkpoint_marks_round_trip_recover_legacy_and_reject_invalid_members() {
     checkpoint.optimizer.m[P::FtWeights][4] = -0.0;
     checkpoint.optimizer.v[P::FtWeights][7] = 0.25;
     checkpoint.optimizer.v[P::FtWeights][8] = -0.0;
+    checkpoint.optimizer.m[P::FtVirtual][1] = -0.0;
     checkpoint.ft_update_marks[1..=7].fill(true);
     recovered[1..=6].fill(true);
     let mut bytes = Vec::new();
@@ -592,13 +695,23 @@ fn exported_network_matches_integer_equations_and_folds_unseen_buckets() {
             }
         }
     }
-    let samples: Vec<_> = positions
-        .iter()
-        .filter(|p| Features::from_position(p, p.side_to_move()).is_ok())
-        .map(|p| (p, p.side_to_move()))
-        .collect();
-    let report = quantization_report(&w, scale(), &samples).unwrap();
-    assert!(report.mean_absolute_cp.is_finite());
+    // With no downstream weights, the only contribution is the bias 1/64.
+    // It gives 1016/64 cp as float, and trunc(round(8128/64)/8) = 15 cp as integer.
+    let mut bias = Parameters::zeros(2).unwrap();
+    bias[P::L3Bias][0] = 1.0 / 64.0;
+    bias[P::FtBiases][0] = 0.5;
+    bias[P::L1Biases][0] = 0.5;
+    bias[P::L2Biases][0] = 0.5;
+    let position = minase_core::Position::initial();
+    let samples = Color::ALL.map(|side| (&position, side));
+    let report = quantization_report(&bias, scale(), &samples).unwrap();
+    assert_eq!(report.samples, 2);
+    close(report.mean_signed_cp, -0.875, 1e-12);
+    close(report.mean_absolute_cp, 0.875, 1e-12);
+    close(report.max_absolute_cp, 0.875, 1e-12);
+    close(report.ft_saturation, 0.5, 1e-12);
+    close(report.l1_saturation, 31.0 / 32.0, 1e-12);
+    close(report.l2_saturation, 31.0 / 32.0, 1e-12);
     w[P::FtWeights][0] = 200.0;
     w[P::FtVirtual][0] = 200.0;
     assert!(matches!(
@@ -614,27 +727,23 @@ fn exported_network_matches_integer_equations_and_folds_unseen_buckets() {
 fn initialization_consumes_no_randomness_for_virtual_rows() {
     let w = Parameters::initialize(123, WIDTH).unwrap();
     assert!(w[P::FtVirtual].iter().all(|v| v.to_bits() == 0));
-    let mut state = 123_u64;
-    let mut off = Parameters::zeros(WIDTH).unwrap();
-    for p in [
-        P::FtWeights,
-        P::FtBiases,
-        P::L1Weights,
-        P::L1Biases,
-        P::L2Weights,
-        P::L2Biases,
-        P::L3Weights,
-        P::L3Bias,
+    // First and last IEEE-754 values independently evaluated from the specified
+    // SplitMix64 stream. FT bias starts immediately after the real weights.
+    for (p, first, last) in [
+        (P::FtWeights, 0x3b87537a, 0xbb825a74),
+        (P::FtBiases, 0x3b807b16, 0xbc216b93),
+        (P::L1Weights, 0x3c18f865, 0x39f186bd),
+        (P::L1Biases, 0xbc0df86f, 0xbc06c3aa),
+        (P::L2Weights, 0x3b2d1900, 0x3be7fbf4),
+        (P::L2Biases, 0xbbbc1670, 0xb9ce4b4c),
+        (P::L3Weights, 0x3b038ea8, 0xbba1881f),
+        (P::L3Bias, 0xb9e8cb9d, 0xb9e8cb9d),
     ] {
-        for v in &mut off[p] {
-            let bits = minase_core::rng::splitmix64(state);
-            state = state.wrapping_add(0x9e3779b97f4a7c15);
-            *v = (((bits >> 11) as f64 / 9007199254740992.0 * 2.0 - 1.0) * 0.01) as f32;
-        }
-        assert_eq!(w[p], off[p]);
+        assert_eq!(w[p][0].to_bits(), first, "{p:?}");
+        assert_eq!(w[p].last().unwrap().to_bits(), last, "{p:?}");
         assert!(w[p].iter().all(|v| v.abs() <= 0.01));
     }
-    assert_eq!(export(&w, scale()).unwrap(), export(&off, scale()).unwrap());
+    w.validate().unwrap();
 }
 
 #[test]
@@ -648,15 +757,7 @@ fn cpu_loop_records_three_files_exports_and_resumes_with_larger_budget() {
         #[command(flatten)]
         args: crate::nnue::train::Args,
     }
-    struct Directory(std::path::PathBuf);
-    impl Drop for Directory {
-        fn drop(&mut self) {
-            std::fs::remove_dir_all(&self.0).unwrap();
-        }
-    }
-    let directory =
-        Directory(std::env::temp_dir().join(format!("simple-cpu-loop-{}", std::process::id())));
-    std::fs::create_dir(&directory.0).unwrap();
+    let directory = Directory::new("cpu-loop");
     let header = Header::new(
         "JCSA".into(),
         "1".repeat(40),
@@ -813,27 +914,6 @@ fn cpu_loop_records_three_files_exports_and_resumes_with_larger_budget() {
 }
 
 #[test]
-fn bench_initial_marks_distinguish_signed_zero_and_clipping() {
-    let width = 2;
-    let mut weights = Parameters::zeros(width).unwrap();
-    let mut optimizer = AdamW::new(OptimizerConfig::default(), width).unwrap();
-    let limit = 112.0_f32 / 127.0;
-    weights[P::FtWeights][..2].copy_from_slice(&[-limit, limit]);
-    optimizer.m[P::FtWeights][3] = -0.0;
-    optimizer.v[P::FtWeights][4] = -0.0;
-    weights[P::FtWeights][7] = 1.0;
-    weights[P::FtWeights][8] = -1.0;
-    weights[P::FtVirtual][0] = 1.0;
-    optimizer.m[P::FtVirtual][1] = -0.0;
-
-    let marks = optimizer::initial_marks(&weights, Some(&optimizer));
-    let count = marks.iter().filter(|&&marked| marked).count();
-    assert_eq!(marks.len(), 964_224);
-    assert_eq!(count, 4);
-    assert_eq!(marks[..6], [false, true, true, true, true, false]);
-}
-
-#[test]
 fn cpu_bench_restores_checkpoint_and_reports_measured_skip_fractions() {
     use bench::CheckpointMismatch;
     use clap::Parser;
@@ -846,23 +926,14 @@ fn cpu_bench_restores_checkpoint_and_reports_measured_skip_fractions() {
         Position,
         test_util::{position, sq},
     };
-    use std::{collections::BTreeSet, path::PathBuf};
+    use std::collections::BTreeSet;
 
     #[derive(Parser)]
     struct Parsed {
         #[command(flatten)]
         args: commands::BenchArgs,
     }
-    struct Directory(PathBuf);
-    impl Drop for Directory {
-        fn drop(&mut self) {
-            std::fs::remove_dir_all(&self.0).unwrap();
-        }
-    }
-
-    let name = format!("simple-bench-checkpoint-{}", std::process::id());
-    let directory = Directory(std::env::temp_dir().join(name));
-    std::fs::create_dir(&directory.0).unwrap();
+    let directory = Directory::new("bench-checkpoint");
     let data = directory.0.join("data.mnsd");
     let path = directory.0.join("latest.npz");
     let header = Header::new(

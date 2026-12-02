@@ -286,8 +286,38 @@ fn threads_do_not_change_any_gradient_weight_or_adam_bit() {
     zero.pst.fill(0.0);
     zero.fm.fill(0.0);
     let old = expected.clone();
+    let pst = optimizer.pst.m().iter().position(|&m| m != 0.0).unwrap();
+    let coefficient_start = (FEATURE_COUNT + 1) * FM_RANK;
+    let embedding = optimizer.fm.m()[..FEATURE_COUNT * FM_RANK]
+        .iter()
+        .position(|&m| m != 0.0)
+        .unwrap();
+    let coefficient = optimizer.fm.m()[coefficient_start..]
+        .iter()
+        .position(|&m| m != 0.0)
+        .unwrap();
+    let a = coefficient_start + coefficient;
+    let moments = [
+        (optimizer.pst.m()[pst], optimizer.pst.v()[pst]),
+        (optimizer.fm.m()[embedding], optimizer.fm.v()[embedding]),
+        (optimizer.fm.m()[a], optimizer.fm.v()[a]),
+    ];
     optimizer.update(&mut expected, &zero, 3).unwrap();
-    assert_ne!(old, expected);
+    assert_eq!(optimizer.step(), 2);
+    for ((m, v), (after_m, after_v)) in moments.into_iter().zip([
+        (optimizer.pst.m()[pst], optimizer.pst.v()[pst]),
+        (optimizer.fm.m()[embedding], optimizer.fm.v()[embedding]),
+        (optimizer.fm.m()[a], optimizer.fm.v()[a]),
+    ]) {
+        assert_eq!(after_m.to_bits(), (m - 0.1 * m).to_bits());
+        assert_eq!(after_v.to_bits(), (v * 0.999).to_bits());
+    }
+    assert_ne!(old.pst.weights()[pst], expected.pst.weights()[pst]);
+    assert_ne!(
+        old.fm.v().as_flattened()[embedding],
+        expected.fm.v().as_flattened()[embedding]
+    );
+    assert_ne!(old.fm.a()[coefficient], expected.fm.a()[coefficient]);
 }
 
 #[test]

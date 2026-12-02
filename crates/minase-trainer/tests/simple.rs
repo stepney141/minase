@@ -68,88 +68,49 @@ fn hand_numbered_features_virtual_rows_and_reverse_index_match_engine() {
     );
 }
 #[test]
-fn valued_teacher_with_ambiguous_anchor_reports_file_game_and_ply() {
-    let p = common::position(
-        &[
-            (0, 0, Black, King),
-            (1, 0, Black, King),
-            (11, 11, White, King),
-        ],
-        Black,
-        None,
-    );
-    let fixture = common::Fixture::new(&[p]);
-    let error = BatchSlot::build(&fixture.dataset, FeatureSet::HalfKpVm, &[0]).unwrap_err();
-    match error {
-        Error::TeacherAnchor {
-            path,
-            game,
-            ply,
-            error,
-        } => {
-            assert_eq!(
-                path,
-                fixture.root.join("records.bin").canonicalize().unwrap()
-            );
-            assert_eq!((game, ply), (1, 0));
-            assert_eq!(
-                error,
-                minase::eval::nnue::input::AnchorError::MultipleKings { color: Black }
-            );
-        }
-        other => panic!("{other}"),
+fn simple_check_and_bench_reject_invalid_scale_before_loading() {
+    use clap::Parser;
+    use minase_trainer::nnue::simple::{self, commands};
+
+    #[derive(Parser)]
+    struct Check {
+        #[command(flatten)]
+        args: commands::CheckArgs,
     }
-}
-#[test]
-fn simple_cli_exposes_arguments_and_rejects_invalid_scale_before_loading() {
-    let bin = env!("CARGO_BIN_EXE_minase-trainer");
-    for command in ["train", "check-equivalence", "bench-step"] {
-        let help = std::process::Command::new(bin)
-            .args(["nnue", command, "simple", "--help"])
-            .output()
-            .unwrap();
-        assert!(help.status.success());
-        assert!(
-            String::from_utf8(help.stdout)
-                .unwrap()
-                .contains("--teacher-cp-per-logit")
-        );
-        let mut args = vec![
-            "nnue",
-            command,
-            "simple",
-            "--teacher-cp-per-logit",
-            "0",
-            "--lambda",
-            "0.75",
-        ];
-        if command == "train" {
-            args.extend([
-                "--data",
-                "missing.mnsd",
-                "--output-dir",
-                "missing",
-                "--rules",
-                "JCSA",
-                "--superbatches",
-                "1",
-                "--validation-superbatches",
-                "1",
-                "--lr-schedule",
-                "constant:1",
-                "--device",
-                "cuda",
-            ]);
-        } else {
-            args.extend(["--batch", "16", "--seed", "1"]);
-            if command == "bench-step" {
-                args.extend(["--data", "missing.mnsd", "--device", "cuda"]);
-            }
-        }
-        let result = std::process::Command::new(bin).args(args).output().unwrap();
-        assert!(!result.status.success());
-        assert!(String::from_utf8_lossy(&result.stderr).contains("invalid teacher scale"));
+    #[derive(Parser)]
+    struct Bench {
+        #[command(flatten)]
+        args: commands::BenchArgs,
     }
+    let argv = [
+        "simple",
+        "--batch",
+        "16",
+        "--seed",
+        "1",
+        "--lambda",
+        "0.75",
+        "--teacher-cp-per-logit",
+        "0",
+    ];
+    let check = Check::parse_from(argv).args;
+    let bench = Bench::parse_from(argv.into_iter().chain(["--data", "missing.mnsd"])).args;
+    for error in [
+        commands::check(check).unwrap_err(),
+        commands::bench(bench).unwrap_err(),
+    ] {
+        assert!(matches!(
+            error.downcast_ref::<simple::Error>(),
+            Some(simple::Error::TeacherScale(0.0))
+        ));
+    }
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_minase-trainer"))
+        .args(["nnue", "check-equivalence"])
+        .args(argv)
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("invalid teacher scale: 0"));
 }
 
 #[test]
@@ -244,17 +205,22 @@ fn memory_and_spill_preserve_anchor_error_origin_and_skip_valueless_entries() {
                         path: actual,
                         game,
                         ply,
-                        ..
+                        error,
                     } => {
                         assert_eq!(actual, path.canonicalize().unwrap());
                         assert_eq!((game, ply), (17, 29));
+                        assert_eq!(
+                            error,
+                            minase::eval::nnue::input::AnchorError::MultipleKings { color: Black }
+                        );
                     }
                     other => panic!("{other}"),
                 }
             }
         } else {
-            assert!(memory.is_ok());
-            assert!(disk.is_ok());
+            assert_eq!(memory.unwrap().record_indices(), [0, 1]);
+            assert_eq!(disk.unwrap().record_indices(), [0]);
+            assert_eq!(spill.training_count(), 1);
         }
     }
 }

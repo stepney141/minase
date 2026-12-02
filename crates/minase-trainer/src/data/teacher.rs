@@ -233,35 +233,42 @@ mod tests {
     use super::*;
 
     #[test]
-    fn passes_repeat_order_and_match_array_estimate_bits() {
-        // 入力検査1回と、初期2点および64反復の損失評価を同じ標本順で行う契約。
-        for (scores, results) in [
-            (vec![1000.0; 4], vec![2, 2, 2, 0]),
-            (vec![-1000.0, 1000.0], vec![0, 2]),
-            (vec![-1000.0, 1000.0], vec![2, 0]),
-            (vec![0.0, -0.0, 0.25, -32768.0, 12.7], vec![1, 0, 2, 0, 1]),
+    fn repeated_passes_fit_independent_teacher_scale_references() {
+        // 解は、同一値なら1000/ln(3)、同じ符号への確信/逆向きの確信なら探索区間の端点。
+        // 最後の混合例は逆尺度でBCEを微分し、Σ x·(sigmoid(x/s)−y)=0を別途解いた。
+        for (scores, results, expected, bound, tolerance) in [
+            (
+                vec![1000.0; 4],
+                vec![2, 2, 2, 0],
+                1000.0 / 3.0_f64.ln(),
+                false,
+                1e-4,
+            ),
+            (vec![-1000.0, 1000.0], vec![0, 2], 50.0, true, 1e-10),
+            (vec![-1000.0, 1000.0], vec![2, 0], 4000.0, true, 1e-10),
+            (
+                vec![0.0, -0.0, 0.25, -32768.0, 12.7],
+                vec![1, 0, 2, 0, 1],
+                322.6633613044446,
+                false,
+                // High-precision BCE: at ±0.002 cp from the root, the total
+                // loss increases by 7.44e-15 (about 17 f64 ulps). At ±0.0001
+                // cp the loss changes by less than one ulp.
+                0.002,
+            ),
         ] {
-            let expected = estimate_cp_per_logit(&scores, &results).unwrap();
-            let mut passes = Vec::new();
+            let mut passes = 0;
             let actual = estimate_cp_per_logit_by_passes(|visit| {
-                let mut seen = Vec::new();
+                passes += 1;
                 for (&score, &result) in scores.iter().zip(&results) {
                     visit(score, result);
-                    seen.push((score.to_bits(), result));
                 }
-                passes.push(seen);
                 Ok(())
             })
             .unwrap();
-            assert_eq!(actual.value.to_bits(), expected.value.to_bits());
-            assert_eq!(actual.at_search_bound, expected.at_search_bound);
-            assert_eq!(passes.len(), 67);
-            let expected_order: Vec<_> = scores
-                .iter()
-                .zip(&results)
-                .map(|(&score, &result)| (score.to_bits(), result))
-                .collect();
-            assert!(passes.iter().all(|seen| *seen == expected_order));
+            assert!((actual.value - expected).abs() < tolerance, "{actual:?}");
+            assert_eq!(actual.at_search_bound, bound);
+            assert_eq!(passes, 67);
         }
     }
 
@@ -500,33 +507,15 @@ mod tests {
         let actual = estimate.value;
         assert!((actual - 910.2392016071356).abs() < 1e-4, "{actual}");
         assert!((actual - 1000.0 / 3.0_f64.ln()).abs() < 1e-4);
-        assert!(
-            (estimate_cp_per_logit(&[-1000.0, 1000.0], &[0, 2])
-                .unwrap()
-                .value
-                - 50.00000000008325)
-                .abs()
-                < 1e-10
-        );
-        assert!(
-            (estimate_cp_per_logit(&[-1000.0, 1000.0], &[2, 0])
-                .unwrap()
-                .value
-                - 3999.999999999917)
-                .abs()
-                < 1e-10
-        );
+        for (results, bound) in [([0, 2], 50.0), ([2, 0], 4000.0)] {
+            let estimate = estimate_cp_per_logit(&[-1000.0, 1000.0], &results).unwrap();
+            assert!((estimate.value - bound).abs() < 1e-10, "{estimate:?}");
+            assert!(estimate.at_search_bound);
+        }
     }
 
     #[test]
-    fn teacher_cp_per_logit_reports_search_bounds_and_undetermined_scale() {
-        for results in [[0, 2], [2, 0]] {
-            assert!(
-                estimate_cp_per_logit(&[-1000.0, 1000.0], &results)
-                    .unwrap()
-                    .at_search_bound
-            );
-        }
+    fn zero_teacher_scores_leave_scale_undetermined() {
         assert!(matches!(
             estimate_cp_per_logit(&[0.0, -0.0], &[0, 2]),
             Err(Error::UndeterminedScale)

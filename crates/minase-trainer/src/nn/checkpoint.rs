@@ -440,13 +440,31 @@ mod tests {
         assert_eq!(reader.scalar::<u64>("step").unwrap(), u64::MAX);
         reader.finish().unwrap();
     }
+    struct Directory(std::path::PathBuf);
+    impl Directory {
+        fn new() -> Self {
+            use std::sync::atomic::{AtomicU64, Ordering};
+            static NEXT: AtomicU64 = AtomicU64::new(0);
+            let path = std::env::temp_dir().join(format!(
+                "minase-checkpoint-{}-{}",
+                std::process::id(),
+                NEXT.fetch_add(1, Ordering::Relaxed)
+            ));
+            std::fs::create_dir(&path).unwrap();
+            Self(path)
+        }
+    }
+    impl Drop for Directory {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
     #[test]
     fn streamed_file_matches_npz_bytes_for_all_checkpoint_types() {
         use std::{fs::File, io::BufReader};
-        let path = std::env::temp_dir().join(format!(
-            "minase-checkpoint-stream-{}.npz",
-            std::process::id()
-        ));
+        let directory = Directory::new();
+        let path = directory.0.join("stream.npz");
         let f32s = [-0.0_f32, f32::from_bits(1), f32::MAX, 0.25];
         let f64s = [-0.0_f64, f64::from_bits(1), f64::MAX];
         let integers = [0_u64, 1, u64::MAX];
@@ -549,7 +567,6 @@ mod tests {
         assert_eq!(reader.scalar::<u64>("step").unwrap(), u64::MAX);
         assert!(reader.values::<f32>("empty", &[0, 2]).unwrap().is_empty());
         reader.finish().unwrap();
-        std::fs::remove_file(path).unwrap();
     }
 
     fn archive() -> Vec<u8> {
@@ -702,10 +719,8 @@ mod tests {
 
     #[test]
     fn failed_stream_does_not_replace_the_committed_checkpoint() {
-        let path = std::env::temp_dir().join(format!(
-            "minase-checkpoint-failed-{}.npz",
-            std::process::id()
-        ));
+        let directory = Directory::new();
+        let path = directory.0.join("failed.npz");
         let original = archive();
         std::fs::write(&path, &original).unwrap();
         let result = super::super::atomic_write_with(&path, |output| -> Result<()> {
@@ -715,9 +730,5 @@ mod tests {
         });
         assert!(matches!(result, Err(Error::Format("NPY array length"))));
         assert_eq!(std::fs::read(&path).unwrap(), original);
-        std::fs::remove_file(&path).unwrap();
-        let mut temporary = path.into_os_string();
-        temporary.push(".tmp");
-        std::fs::remove_file(temporary).unwrap();
     }
 }

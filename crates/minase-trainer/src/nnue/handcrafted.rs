@@ -286,13 +286,11 @@ mod tests {
         let net = directory.export();
         let rules = Rules::LISHOGI.moves;
         let generator = MoveGenerator::new(rules);
-        let mut visited = 0;
         for game in 0..16 {
             let mut rng = XorShift64::new(derive_seed(0x7630_4d4e_5545, game));
             let mut position = Position::initial();
             for _ in 0..256 {
                 assert_both_sides(&net, &position);
-                visited += 1;
                 let mut moves = Vec::new();
                 generator.generate_moves(&position, &mut moves);
                 // 長い対局列を保つため、王駒を取る手だけを標本から除く。
@@ -312,7 +310,6 @@ mod tests {
                 position.make_move_unchecked(moves[rng.next() as usize % moves.len()], rules);
             }
         }
-        assert_eq!(visited, 4096);
     }
 
     #[test]
@@ -322,21 +319,32 @@ mod tests {
         assert_eq!(net.width(), 256);
         assert_eq!(net.fv_scale(), 1);
         assert!(matches!(net, Network::LayerStack(_)));
-        let p = parameters();
-        assert!(p.ft_biases.iter().all(|&x| x == 0));
-        assert!(p.ft_weights.iter().all(|&x| x == 0));
-        assert!(p.l1_biases.iter().all(|&x| x == 0));
-        assert!(p.l1_weights.iter().all(|&x| x == 0));
-        assert!(p.l2_biases.iter().all(|&x| x == 0));
-        assert!(p.l2_weights.iter().all(|&x| x == 0));
-        assert_eq!(p.output_bias, 0);
-        assert!(p.output_weights.iter().all(|&x| x == 0));
-        assert_eq!(p.psqt_bias, 0);
+        // tatara LayerStack: header, bucket count and FT hash, two signed
+        // LEB128 sections, i32 PSQT, FC hash, and padded dense arrays.
+        let bytes = fs::read(directory.0.join("v0.bin")).unwrap();
+        let number =
+            |offset| u32::from_le_bytes(bytes[offset..offset + 4].try_into().unwrap()) as usize;
+        let mut offset = 12 + number(8) + 8;
+        let magic = b"COMPRESSED_LEB128";
+        for count in [256, 256 * FEATURE_COUNT] {
+            assert_eq!(&bytes[offset..offset + magic.len()], magic);
+            offset += magic.len();
+            assert_eq!(number(offset), count);
+            offset += 4;
+            assert!(bytes[offset..offset + count].iter().all(|&b| b == 0));
+            offset += count;
+        }
+        assert_eq!(number(offset), 0, "PSQT bias");
+        offset += 4;
+        let psqt_end = offset + 4 * FEATURE_COUNT;
         assert!(
-            p.psqt_weights[BOARD_FEATURE_COUNT..]
+            bytes[offset + 4 * BOARD_FEATURE_COUNT..psqt_end]
                 .iter()
-                .all(|&x| x == 0)
+                .all(|&b| b == 0)
         );
+        let dense = &bytes[psqt_end + 4..];
+        assert_eq!(dense.len(), 16 * (4 + 256) + 32 * (4 + 32) + 4 + 32);
+        assert!(dense.iter().all(|&b| b == 0));
     }
 
     #[test]

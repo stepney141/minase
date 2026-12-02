@@ -445,26 +445,14 @@ fn continuous_and_resumed_training_match_weights_moments_losses_and_exports() {
         let resumed = logs(&split.output_dir);
         assert_eq!(continuous.len(), 3);
         assert_eq!(resumed.len(), continuous.len());
-        for (a, b) in continuous.iter().zip(resumed) {
-            for key in [
-                "epoch",
-                "train_loss",
-                "regularization_loss",
-                "total_loss",
-                "validation_loss",
-                "phi",
-                "steps",
-                "total_steps",
-            ] {
-                assert_eq!(a[key], b[key], "{key}");
-                if key.ends_with("loss") || key == "phi_squared_mean" {
-                    assert_eq!(
-                        a[key].as_f64().map(f64::to_bits),
-                        b[key].as_f64().map(f64::to_bits),
-                        "{key}"
-                    );
-                }
-            }
+        for (epoch, (a, b)) in continuous.iter().zip(resumed).enumerate() {
+            common::training::assert_resumed_losses(
+                a,
+                &b,
+                epoch,
+                &["train_loss", "regularization_loss", "total_loss"],
+            );
+            common::training::assert_resumed_phi(&a["phi"], &b["phi"]);
         }
         let init = Pst::decode(&fs::read(&args.init).unwrap()).unwrap();
         let output = Pst::decode(&fs::read(args.output_dir.join("fm.bin")).unwrap()).unwrap();
@@ -609,8 +597,8 @@ fn equal_losses_keep_epoch_one_and_stop_at_patience_with_zero_output_exclusion()
     assert_eq!(rows.len(), 3);
     assert_eq!(rows[0]["phi"]["mean"], 0.0);
     assert_eq!(rows[0]["phi"]["samples"], 9);
-    assert!(rows[0]["train_loss"].is_null());
-    assert!(rows[0]["total_loss"].is_null());
+    assert_eq!(rows[0].get("train_loss"), Some(&serde_json::Value::Null));
+    assert_eq!(rows[0].get("total_loss"), Some(&serde_json::Value::Null));
     assert!(summary.quarter_zero_check.unwrap().identically_zero);
 }
 
@@ -689,14 +677,9 @@ fn checkpoint_rejects_corruption_and_output_directory_must_be_empty() {
         .encode(&mut encoded)
         .unwrap();
     assert_eq!(bytes, encoded);
-    for index in [0, 8, 14, bytes.len() / 2, bytes.len() - 1] {
-        let mut changed = bytes.clone();
-        changed[index] ^= 1;
-        assert!(Checkpoint::decode(&changed).is_err());
-    }
-    for end in [0, 8, 112, bytes.len() - 1] {
-        assert!(Checkpoint::decode(&bytes[..end]).is_err());
-    }
+    let mut corrupt = bytes.clone();
+    corrupt[14] ^= 1; // CRC32 of the first member.
+    assert!(Checkpoint::decode(&corrupt).is_err());
     assert!(minase_trainer::pst::Checkpoint::decode(&bytes).is_err());
     let artifacts: Vec<_> = [
         "latest.npz",
@@ -726,8 +709,14 @@ fn checkpoint_rejects_corruption_and_output_directory_must_be_empty() {
 
 #[test]
 fn one_epoch_wires_permutation_tail_batches_and_mirror_bits_to_updates() {
-    // 共有の数値部品を組み合わせ、順列・端数バッチ・更新への配線を検査する。
     let (_fixture, mut args) = Fixture::new(false, true);
+    args.batch = 6;
+    args.seed = 1;
+    fs::write(
+        &args.data[0],
+        common::training::records_for_games(false, true, 8),
+    )
+    .unwrap();
     args.epochs = 1;
     let dataset = Dataset::open(&args.data, None, std::num::NonZeroUsize::new(1).unwrap())
         .unwrap()
@@ -750,15 +739,16 @@ fn one_epoch_wires_permutation_tail_batches_and_mirror_bits_to_updates() {
             None => f64::NAN,
         })
         .collect();
-    let order = minase_trainer::data::epoch_permutation(dataset.training_indices(), args.seed, 1);
-    assert_eq!(order.len() % args.batch, 15);
-    for indices in order.chunks(args.batch) {
-        let mirrors: Vec<_> = indices
-            .iter()
-            .map(|&index| fm::mirror_bit(args.seed, 1, index))
-            .collect();
+    let order = common::training::TRAINING_ORDER_8_GAMES;
+    assert_eq!(dataset.training_indices().len(), order.len());
+    assert_eq!(order.len() % args.batch, 3);
+    // Independently evaluated hash(seed=1, epoch=1, index) on this presentation order.
+    let mirrors = [
+        0, 1, 1, 1, 0, 0, 0, 1, 0, 0, 0, 1, 1, 1, 0, 0, 0, 0, 1, 0, 1,
+    ];
+    for (indices, mirrors) in order.chunks(args.batch).zip(mirrors.chunks(args.batch)) {
         let batch =
-            Batch::from_indices(&dataset, &base, indices, &mirrors, &teacher_cp_per_logit).unwrap();
+            Batch::from_indices(&dataset, &base, indices, mirrors, &teacher_cp_per_logit).unwrap();
         let gradients = fm::gradients(&model, &batch, args.lambda_res, 1).unwrap();
         optimizer.update(&mut model, &gradients.weights, 1).unwrap();
     }

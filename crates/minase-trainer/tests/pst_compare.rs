@@ -171,15 +171,21 @@ fn synthetic_mnsd_preserves_bands_artifacts_promotions_and_deterministic_output(
     assert_eq!(report["bands"].as_array().unwrap().len(), 10);
     assert_eq!(report["rust_agreement"], json!({"base":6,"candidate":6}));
     assert_eq!(report["teacher_comparison_excluded"], 3);
-    assert_eq!(report["teacher_cp_per_logit"][1], Value::Null);
+    assert_eq!(
+        report["teacher_cp_per_logit"].as_array().unwrap().get(1),
+        Some(&Value::Null)
+    );
     assert_eq!(report["bands"][0]["samples"], 2);
     assert_eq!(report["bands"][1]["reason"], "empty band");
-    assert!(report["bands"][1]["validation_loss"]["base"].is_null());
+    assert_eq!(
+        report["bands"][1]["validation_loss"].get("base"),
+        Some(&Value::Null)
+    );
     assert_eq!(
         report["bands"][5]["teacher_comparison_reason"],
         "lambda is zero"
     );
-    assert!(report["bands"][5]["base"].is_null());
+    assert_eq!(report["bands"][5].get("base"), Some(&Value::Null));
     // 代表は初期局面、疎局面、初期局面。chu-shogi.md第18条第1項により、
     // 成れる手は疎局面の先手歩がrank=7から敵陣のrank=8へ進む1手。
     assert_eq!(
@@ -245,7 +251,6 @@ fn synthetic_mnsd_preserves_bands_artifacts_promotions_and_deterministic_output(
             assert_eq!(entry.value(), TeacherValue::None);
             assert_eq!(entry.policy(), &Policy::None);
             assert_eq!(entry.played_move(), None);
-            game.positions()[0].validate().unwrap();
         }
     }
     let mut representatives =
@@ -408,16 +413,67 @@ fn games_are_counted_by_file_and_game_number() {
 #[test]
 fn seeded_sampling_is_without_replacement_and_applies_the_cap_per_band() {
     let fixture = Fixture::new();
+    use minase::training::records::{GameRecord, Reader};
+    use minase_trainer::nn::npz::decode_npy;
+
+    // The first class now has three validation positions in band 0: 3, 4, 6.
+    // Index 5 is the initial position in band 4.
+    let path = &fixture.data[0];
+    let mut reader = Reader::new(fs::File::open(path).unwrap()).unwrap();
+    let header = reader.header().clone();
+    let mut games = Vec::new();
+    while let Some(game) = reader.read_game().unwrap() {
+        games.push(game.record().clone());
+    }
+    let sample = &games[3];
+    games.push(
+        GameRecord::new(
+            41,
+            sample.origin(),
+            sample.outcome(),
+            sample.start_ply(),
+            sample.start_position().clone(),
+            sample.entries().to_vec(),
+        )
+        .unwrap(),
+    );
+    fs::write(path, mnsd::bytes(header, &games)).unwrap();
     for name in ["small1", "small2"] {
         let mut args = fixture.args(name);
-        args.sample_size = 1;
+        args.sample_size = 2;
         diagnostics::run(Command::PstCompare(args)).unwrap();
     }
     assert_same_report(&fixture.root.join("small1"), &fixture.root.join("small2"));
     let report = read_report(&fixture.root.join("small1"));
-    assert_eq!(report["quantization"]["samples"], 4);
-    for band in report["bands"].as_array().unwrap() {
-        assert!(band["samples"].as_u64().unwrap() <= 1);
+    assert_eq!(report["quantization"]["samples"], 6);
+    // SplitMix64(1) and partial Fisher–Yates choose 6 then 3 from [3,4,6].
+    // The other non-empty bands are small enough to take all their candidates.
+    for (i, band) in report["bands"].as_array().unwrap().iter().enumerate() {
+        let expected: &[i64] = match i {
+            0 => &[3, 6],
+            4 => &[5],
+            5 => &[10, 11],
+            9 => &[12],
+            _ => &[],
+        };
+        let path = fixture.root.join("small1").join(format!(
+            "diagnostic-indices-generation{}-band{}.npy",
+            i / 5,
+            i % 5
+        ));
+        let array = decode_npy(&fs::read(path).unwrap()).unwrap();
+        assert_eq!(array.dtype, "<i8");
+        assert_eq!(array.shape, [expected.len()]);
+        let (values, remainder) = array.data.as_chunks::<8>();
+        assert!(remainder.is_empty());
+        assert!(
+            values
+                .iter()
+                .copied()
+                .map(i64::from_le_bytes)
+                .eq(expected.iter().copied())
+        );
+        assert_eq!(band["samples"], expected.len());
     }
 }
 
@@ -466,7 +522,7 @@ fn removing_the_promoted_kirin_trigger_keeps_its_restore_failure() {
     assert_eq!(report["rust_removal_agreement"]["base"]["skipped"], 1);
     let removal = &report["representatives"][1]["removals"][0];
     assert_eq!(removal["square"], square.dense_index());
-    assert!(removal["total_delta_cp"]["base"].is_null());
+    assert_eq!(removal["total_delta_cp"].get("base"), Some(&Value::Null));
     assert!(removal["delta_cp"]["base"].is_i64());
     assert_eq!(
         removal["skipped"]["base"],
@@ -475,8 +531,7 @@ fn removing_the_promoted_kirin_trigger_keeps_its_restore_failure() {
     let mut reader =
         Reader::new(fs::File::open(fixture.root.join("skipped/removals.bin")).unwrap()).unwrap();
     let mut count = 0;
-    while let Some(game) = reader.read_game().unwrap() {
-        game.positions()[0].validate().unwrap();
+    while reader.read_game().unwrap().is_some() {
         count += 1;
     }
     assert_eq!(
@@ -611,12 +666,20 @@ fn comparison_records_calibration_source_multiplier_bounds_and_inactive_classes(
     let estimated = fixture.run("estimated");
     assert_eq!(estimated["teacher_cp_per_logit_source"], "calibrate");
     assert_eq!(estimated["arguments"]["teacher_cp_per_logit"], "calibrate");
-    assert!(estimated["teacher_cp_per_logit_at_search_bound"][1].is_null());
-    assert!(estimated["teacher_score_multiplier"][1].is_null());
+    for key in [
+        "teacher_cp_per_logit_at_search_bound",
+        "teacher_score_multiplier",
+    ] {
+        assert_eq!(
+            estimated[key].as_array().unwrap().get(1),
+            Some(&Value::Null)
+        );
+    }
     let value = estimated["teacher_cp_per_logit"][0].as_f64().unwrap();
-    assert_eq!(
-        estimated["teacher_score_multiplier"][0],
-        json!(100.0 / value)
+    let multiplier = estimated["teacher_score_multiplier"][0].as_f64().unwrap();
+    let expected = 100.0 / value;
+    assert!(
+        multiplier.is_finite() && (multiplier - expected).abs() <= 1e-12 * (1.0 + expected.abs())
     );
     let path = fixture.root.join("calibration.json");
     calibrate(CalibrateArgs {
