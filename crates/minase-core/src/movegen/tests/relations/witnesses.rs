@@ -14,19 +14,30 @@ pub(super) struct Fixture {
 }
 
 impl Fixture {
+    pub(super) fn start(&self, side: Color) -> Position {
+        let (sfen, _) = self.sfen.rsplit_once(' ').unwrap();
+        let start = parse_extended_sfen(sfen, MoveRules::standard())
+            .unwrap()
+            .restore_position()
+            .unwrap();
+        if side == Color::White {
+            reflect_ranks_and_swap_colors(&start)
+        } else {
+            start
+        }
+    }
+
+    pub(super) fn steps(&self, side: Color) -> Box<[Move]> {
+        self.prefix
+            .split_whitespace()
+            .map(|text| named_move(text, side))
+            .collect()
+    }
+
     pub(super) fn at(&self, side: Color) -> &PositionMoves {
         let reflected = side == Color::White;
         self.sides[usize::from(reflected)].get_or_init(|| {
-            let (sfen, _) = self.sfen.rsplit_once(' ').unwrap();
-            let start = parse_extended_sfen(sfen, MoveRules::standard())
-                .unwrap()
-                .restore_position()
-                .unwrap();
-            let start = if reflected {
-                reflect_ranks_and_swap_colors(&start)
-            } else {
-                start
-            };
+            let start = self.start(side);
             let start = if let Some(mark) = self.mark {
                 // D1: 入陣時に不成を選んだ歩兵の印だけを置く。
                 let mut builder = PositionBuilder::new(start.side_to_move());
@@ -40,14 +51,10 @@ impl Fixture {
             } else {
                 start
             };
-            let steps = self
-                .prefix
-                .split_whitespace()
-                .map(|text| named_move(text, side));
             PositionMoves::with_prefix(
                 start,
                 self.name,
-                steps.collect(),
+                self.steps(side),
                 self.record.map(|text| square(text, side)),
             )
         })
@@ -113,6 +120,14 @@ fixtures! {
     TB1: "TB1", "k11/12/6p5/12/6P5/12/12/12/12/12/12/K11 b - 1 -", "6e6d 12a12b", None, None;
     TB2: "TB2", "k11/6p5/12/12/6P5/12/12/12/12/12/12/K11 b - 1 -", "6e6d 12a12b 6d6c 12b12a", None, None;
     TB3: "TB3", "k11/12/6p5/12/6P5/12/12/12/12/12/12/1K10 b - 1 -", "6e6d 12a12b 11l11k 12b12a", None, None;
+    // trajectories.md の D2。TC3 と TC4 は検査用の着手の直前で分ける。
+    TA: "TA", "k11/12/12/12/6P5/2n9/12/2R9/12/12/12/K11 b - 1 -", "10h10f 12a12b 6e6d", None, None;
+    TC1: "TC1", "k11/12/12/12/6I5/12/12/12/12/12/12/K11 b - 1 -", "6e6d 12a12b", None, None;
+    TC2: "TC2", "k11/12/12/12/6I5/12/12/12/12/12/12/K11 b - 1 -", "6e6d 12a12b 12l12k 12b12a", None, None;
+    TC3_TAKE: "TC3-take", "k11/12/6p5/12/6I5/12/12/12/12/12/12/K11 b - 1 -", "6e6d 12a12b", None, None;
+    TC3_NEXT: "TC3-next", "k11/12/6p5/12/6I5/12/12/12/12/12/12/K11 b - 1 -", "6e6d 12a12b 6d6c 12b12a", None, None;
+    TC4_RELIEF: "TC4-relief", "k11/12/6p5/12/6I5/12/12/12/12/12/12/K11 b - 1 -", "6e6d 12a12b 6d6c 12b12a 6c6b 12a12b", None, None;
+    TC4_BACK: "TC4-back", "k11/12/6p5/12/6I5/12/12/12/12/12/12/K11 b - 1 -", "6e6d 12a12b 6d6c 12b12a 6c6b 12a12b 6b6a 12b12a", None, None;
 }
 
 pub(super) const WL1: &[&Fixture] = &[&WL1_DEST, &WL1_MID, &WL1_IGUI, &WL1_DOUBLE, &WL1_FAR];
@@ -138,7 +153,7 @@ pub(super) fn positions<'a>(
         .flat_map(|&fixture| COLORS.map(|side| fixture.at(side)))
 }
 
-fn square(text: &str, side: Color) -> Square {
+pub(super) fn square(text: &str, side: Color) -> Square {
     let (file, rank) = text.split_at(text.len() - 1);
     let square = Square::new(12 - file.parse::<u8>().unwrap(), b'l' - rank.as_bytes()[0]).unwrap();
     if side == Color::White {
@@ -197,7 +212,7 @@ pub(super) fn sampled_positions() -> impl Iterator<Item = Position> {
             });
             let chosen = moves[rng.next() as usize % moves.len()];
             for (position, mv) in [(&mut source, chosen), (&mut reflected, swap_move(chosen))] {
-                apply_preparation(position, mv, &generator, fixture.name, ply);
+                apply_preparation(position, &[mv], &generator, fixture.name, ply);
             }
             [source.clone(), reflected.clone()]
         })

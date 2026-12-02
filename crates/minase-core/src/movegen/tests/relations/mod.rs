@@ -3,6 +3,7 @@
 mod frames;
 mod lion;
 mod promotion;
+mod trajectories;
 mod witnesses;
 
 use std::collections::{BTreeSet, HashMap};
@@ -105,6 +106,14 @@ fn rule_indices() -> &'static HashMap<MoveRules, usize> {
     &INDICES
 }
 
+fn promotion_code(base: PromotionRule) -> RuleCode {
+    match base {
+        PromotionRule::P0 => RuleCode::P0,
+        PromotionRule::P1 => RuleCode::P1,
+        PromotionRule::P2 => RuleCode::P2,
+    }
+}
+
 #[derive(Clone, Copy)]
 enum Change {
     LionBase(LionRule, LionRule),
@@ -139,16 +148,9 @@ impl Change {
             L4 => bit(RuleCode::L0) | bit(RuleCode::L4),
             L1 => bit(RuleCode::L1),
         };
-        let promotion_base = |base| {
-            bit(match base {
-                PromotionRule::P0 => RuleCode::P0,
-                PromotionRule::P1 => RuleCode::P1,
-                PromotionRule::P2 => RuleCode::P2,
-            })
-        };
         let (before, after) = match self {
             Self::LionBase(from, to) => (lion_base(from), lion_base(to)),
-            Self::PromotionBase(from, to) => (promotion_base(from), promotion_base(to)),
+            Self::PromotionBase(from, to) => (bit(promotion_code(from)), bit(promotion_code(to))),
             Self::L2 => (0, bit(RuleCode::L2)),
             Self::L3 => (0, bit(RuleCode::L3)),
             Self::P3 => (0, bit(RuleCode::P3)),
@@ -404,6 +406,23 @@ fn displayed_moves(shape: Shape, versions: Versions) -> Vec<String> {
     moves
 }
 
+struct MoveSequence<'a>(&'a [Move]);
+
+impl fmt::Display for MoveSequence<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        for (index, &mv) in self.0.iter().enumerate() {
+            if index != 0 {
+                f.write_str(" ")?;
+            }
+            write!(f, "{}", Shape::from(mv))?;
+            if mv.promote {
+                f.write_str("+")?;
+            }
+        }
+        Ok(())
+    }
+}
+
 #[cold]
 #[track_caller]
 fn move_failure(relation: &str, position: &Position, codes: &[Codes], diff: ShapeDiff) -> ! {
@@ -510,16 +529,22 @@ impl PositionMoves {
             let case = &all_rules()[rule];
             let generator = MoveGenerator::new(case.rules);
             let mut position = self.start.clone();
-            for (ply, &mv) in prep.steps.iter().enumerate() {
-                apply_preparation(&mut position, mv, &generator, prep.name, ply);
+            for ply in 0..prep.steps.len() {
+                apply_preparation(
+                    &mut position,
+                    &prep.steps[..=ply],
+                    &generator,
+                    prep.name,
+                    ply,
+                );
             }
             assert_eq!(
                 position.lion_capture_square(),
                 prep.record,
-                "{} {:?}: wrong record after {:?}; SFEN {}",
+                "{} {:?}: wrong record after {}; SFEN {}",
                 prep.name,
                 case.codes,
-                prep.steps,
+                MoveSequence(&prep.steps),
                 extended_sfen(&position)
             );
             position
@@ -570,18 +595,17 @@ impl PositionMoves {
 
 fn apply_preparation(
     position: &mut Position,
-    mv: Move,
+    steps: &[Move],
     generator: &MoveGenerator,
     name: &str,
     ply: usize,
 ) {
-    if let Err(err) = position.try_make_move(mv, generator) {
-        let shape = Shape::from(mv);
+    if let Err(err) = position.try_make_move(*steps.last().unwrap(), generator) {
         panic!(
-            "{name} {:?}: preparation move {shape}{} at ply {} rejected ({err}); SFEN {}",
+            "{name} {:?}: move at ply {} rejected ({err}); moves: {}; SFEN {}",
             move_codes(generator.rules()),
-            if mv.promote { "+" } else { "" },
             ply + 1,
+            MoveSequence(steps),
             extended_sfen(position)
         );
     }
