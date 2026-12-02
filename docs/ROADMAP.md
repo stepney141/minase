@@ -158,6 +158,9 @@
 | 対局用PV-MCTSの葉収集、バッチ推論、およびNNキャッシュの高速化 | [plans/archived/mcts-search-gpu-speedup.md](plans/archived/mcts-search-gpu-speedup.md) | 完了（一部不採用） | 2026年11月30日 |
 | docs.rs 向け公開ドキュメントの全面改訂 | [plans/archived/docs-rs-documentation.md](plans/archived/docs-rs-documentation.md) | 完了（採用） | 2026年11月30日 |
 | 規則コードの差を、規則の組どうしの関係として検査するテスト | [plans/rule-code-relation-tests.md](plans/rule-code-relation-tests.md) | 起案 | |
+| 時刻と処理の進み具合をテストから与える | [plans/deterministic-timing-tests.md](plans/deterministic-timing-tests.md) | 起案 | |
+| 判断の処理を切り出し、エラーに型を付けてテストできるようにする | [plans/extract-decisions-and-type-errors.md](plans/extract-decisions-and-type-errors.md) | 起案 | |
+| テストの道具と実行環境を直す | [plans/test-tooling-and-environments.md](plans/test-tooling-and-environments.md) | 起案 | |
 
 ## 現在地
 
@@ -250,6 +253,13 @@ NNUEの世代反復は2026年11月25日に中断して閉じたので、2回目�
 - 規則実装の検証を強める候補は[提案](proposals/rules-formal-verification.md)にあり、利用者の判断を待っている。最初の候補は、規則書だけから書いた局面合法手の独立仕様と本番の合法手生成器を双方向に照合する検査である。前提として、条文から読みが一意に決まらない箇所のうち局面合法手に関わる2件（P2と最奥段の救済の併用、付け喰いの優先の範囲）について、規則書の読みを決める必要がある。
 - [規則コードの関係のテスト](plans/rule-code-relation-tests.md)は起案の段階であり、レビューを終えて利用者の着手の指示を待つ。獅子と成りの規則コードを1つだけ変えた規則の組の間で合法手を比べ、条文から導いた関係を576通りの全部の組で検査する。上の提案の候補とは独立に進められる。
 - 規則書の第17版で読みが一意に決まらない4つの箇所と詰みの定義について、勧める読みは[提案](proposals/rulebook-readings.md)にあり、利用者の判断を待っている。勧めを採ると、規則書の改訂に加えて、反復のキーと詰みの判定の2つで本番の挙動が変わる。
+
+### テスト
+
+- [2026年12月2日のテスト監査](audits/test-audit-2026-12-02.md)が本番のコードやテストの外の変更が要るとして残した候補は、3本の設計書に分けて起案した。いずれもレビューを終えて、利用者の着手の指示を待つ。3本は互いに独立に進められる。
+- [時刻と処理の進み具合の設計書](plans/deterministic-timing-tests.md)は、MCTSの推論と収集を重ねる処理、対局ハーネスの相手のエンジンとの通信、および評価関数の学習器のテストを、実時間の経過や時計の読み出し回数に頼らない形に書き直す。
+- [判断の処理の切り出しの設計書](plans/extract-decisions-and-type-errors.md)は、αβ探索の複数のワーカーの結果の取りまとめ、Lishogiの棋譜の取り込みでの開始局面の採否、自己対局の生成のエラー、およびUSIのオプション`Threads`の上限を、テストから入力を与えて検査できる形にする。
+- [テストの道具と実行環境の設計書](plans/test-tooling-and-environments.md)は、固定ネットの再生成、NVRTCのない環境での学習器のエラー、zeroのテストのONNX Runtimeの依存、測定の手引きのコマンドの版の食い違いを直し、zeroのテストをCIに入れる。PT01は、ONNX Runtimeの書庫の配布元が復旧するまで始められない。
 
 ### 配備
 
