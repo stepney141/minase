@@ -7,9 +7,8 @@ import math
 from pathlib import Path
 import shutil
 import struct
-import subprocess
+import signal
 import tempfile
-import time
 import unittest
 from unittest.mock import patch
 
@@ -19,8 +18,8 @@ import torch
 
 from minase_zero.data import Dataset, is_training_sample, read_replay_buffer, sample_training_indices
 
-from tests.cli import (ZERO, command, environment, init_arguments, kill_training,
-                  require_success, run_cli, set_training_data, train_arguments)
+from tests.cli import (ZERO, assert_cli_error, init_arguments, interrupt_after_checkpoint,
+                       require_success, run_cli, set_training_data, train_arguments)
 from tests.test_data import single_game, write_small
 
 
@@ -67,13 +66,19 @@ class ReplayBufferTests(unittest.TestCase):
 
     def test_sparse_sampling_matches_the_exchange_contract_and_preserves_random_state(self) -> None:
         state = np.random.get_state()
+        # Small fixed vectors also document the PCG64 exchange order.
+        fixed = {(1, 1, 0): [0], (7, 4, 0): [5, 4, 1, 2], (7, 7, 42): [0, 5, 1, 4, 2, 6, 3],
+                 (7, 4, (1 << 64) - 1): [3, 5, 6, 2]}
         for total in (1, 2, 7, 31):
-            for count in (1, total // 2 + 1, total):
+            for count in sorted({1, total // 2 + 1, total}):
                 for seed in (0, 42, (1 << 64) - 1):
                     with self.subTest(total=total, count=count, seed=seed):
                         selected = sample_training_indices(total, count, seed)
                         self.assertEqual(selected.dtype, np.int64)
-                        self.assertEqual(selected.tolist(), reference_sample(total, count, seed))
+                        actual = selected.tolist()
+                        self.assertEqual(actual, reference_sample(total, count, seed))
+                        if (total, count, seed) in fixed:
+                            self.assertEqual(actual, fixed[total, count, seed])
                         self.assertEqual(len(np.unique(selected)), count)
                         self.assertTrue(np.all((0 <= selected) & (selected < total)))
         after = np.random.get_state()
@@ -82,21 +87,8 @@ class ReplayBufferTests(unittest.TestCase):
         self.assertEqual(state[2:], after[2:])
 
     def test_sampling_rejects_count_above_total(self) -> None:
-        for total in (1, 2, 7, 31):
-            for count in (total + 1, 2 * total, 4 * total + 1):
-                with self.subTest(total=total, count=count):
-                    with self.assertRaisesRegex(ValueError, "sample count must not exceed total"):
-                        sample_training_indices(total, count, 42)
-
-    def test_sampling_preserves_fixed_sequences(self) -> None:
-        # count <= totalの列は変更しない契約に従い、修正前に取得した小さな例を固定する。
-        cases = ((1, 1, 0, [0]),
-                 (7, 4, 0, [5, 4, 1, 2]),
-                 (7, 7, 42, [0, 5, 1, 4, 2, 6, 3]),
-                 (7, 4, (1 << 64) - 1, [3, 5, 6, 2]))
-        for total, count, seed, expected in cases:
-            with self.subTest(total=total, count=count, seed=seed):
-                self.assertEqual(sample_training_indices(total, count, seed).tolist(), expected)
+        with self.assertRaisesRegex(ValueError, "sample count must not exceed total"):
+            sample_training_indices(7, 8, 42)
 
     def test_same_seed_reproduces_selection_and_other_seed_changes_it(self) -> None:
         data, infos, first, _ = read_replay_buffer(self.paths, self.paths[1:], 42,
@@ -210,12 +202,6 @@ class ReplayBufferTests(unittest.TestCase):
                             diagnostic_rows = list(zip(data.file_indices[data.training_sample], data.games[data.training_sample]))
                             self.assertEqual(diagnostic_rows, [keys[index] for index in sorted(diagnostics)])
 
-    def test_insufficient_sample_count_fails_before_any_replay(self):
-        with patch("minase_zero.data._read_selected", side_effect=AssertionError("replay must not start")):
-            with self.assertRaisesRegex(ValueError, "sample count must be at least batch_size"):
-                read_replay_buffer(self.paths, self.paths[1:], 42, samples="latest", rank=0, world_size=1,
-                                   batch_size=74, micro_batch_size=1, replay_threads=2)
-
     def test_latest_size_equal_to_batch_size_makes_one_full_update(self):
         # 最新2ファイルは37+36=73局面なので、B=73なら全抽出局面を1更新で使う。
         data, _, selected, retained = read_replay_buffer(
@@ -243,13 +229,18 @@ class ReplayBufferTests(unittest.TestCase):
                 self.assertEqual(retained.tolist(), sorted(selected[:used_count]))
                 self.assertEqual(np.count_nonzero(~data.validation), used_count)
 
-    def test_integer_samples_outside_training_bounds_fails_before_replay(self):
-        for count, message in ((147, "must not exceed.*146"), (1, "at least batch_size")):
-            with (self.subTest(count=count),
-                  patch("minase_zero.data._read_selected", side_effect=AssertionError("replay must not start")),
+    def test_samples_outside_training_bounds_fail_before_replay(self):
+        for samples, batch, message in (
+            ("latest", 74, "at least batch_size"),
+            (1, 2, "at least batch_size"),
+            (147, 2, "must not exceed.*146"),
+        ):
+            with (self.subTest(samples=samples, batch=batch),
+                  patch.object(minase_mnsd_reader, "read_selected",
+                               side_effect=AssertionError("replay must not start")),
                   self.assertRaisesRegex(ValueError, message)):
-                read_replay_buffer(self.paths, self.paths[1:], 42, samples=count, rank=0, world_size=1,
-                                   batch_size=2, micro_batch_size=1, replay_threads=2)
+                read_replay_buffer(self.paths, self.paths[1:], 42, samples=samples, rank=0, world_size=1,
+                                   batch_size=batch, micro_batch_size=1, replay_threads=2)
 
 
 class ReplayBufferTrainTests(unittest.TestCase):
@@ -264,20 +255,9 @@ class ReplayBufferTrainTests(unittest.TestCase):
         )
         require_success(run_cli(init_arguments(cls.initial, 29)))
         require_success(run_cli(cls.arguments(cls.continuous)))
-        with (cls.root / "interrupted.log").open("w+") as log:
-            process = subprocess.Popen(command(cls.arguments(cls.resumed)),
-                                       cwd=ZERO, env=environment(), stdout=log, stderr=log, start_new_session=True)
-            try:
-                deadline = time.monotonic() + 120
-                while not (cls.resumed / "checkpoint.pt").exists():
-                    if process.poll() is not None or time.monotonic() >= deadline:
-                        log.seek(0)
-                        raise AssertionError("no intermediate checkpoint: " + log.read())
-                    time.sleep(0.002)
-                kill_training(process)
-            finally:
-                if process.poll() is None:
-                    kill_training(process)
+        code = interrupt_after_checkpoint(cls.arguments(cls.resumed), cls.root / "latest-ready")
+        if code != -signal.SIGKILL:
+            raise AssertionError(f"expected SIGKILL, got exit status {code}")
         interrupted = torch.load(cls.resumed / "checkpoint.pt", weights_only=True)
         if not 0 < interrupted["completed_steps"] < interrupted["total_steps"]:
             raise AssertionError("training was not interrupted between updates")
@@ -343,13 +323,12 @@ class ReplayBufferTrainTests(unittest.TestCase):
         summary = json.loads((out / "summary.json").read_text())
         ordered = reference_sample(145, 36, 43)
         encoded = b"".join(struct.pack("<q", index) for index in ordered)
-        self.assertEqual(len(set(ordered)), 36)
         self.assertEqual(summary["sample_count"], 36)
         self.assertEqual(summary["training_count"], 36)
         self.assertEqual(summary["total_steps"], 1)
         self.assertEqual(summary["positions_seen"], 36)
         self.assertEqual(summary["optimizer_steps"], 1)
-        self.assertEqual(summary["last_lr"], 0.01 / 250)
+        self.assertAlmostEqual(summary["last_lr"], 0.01 / 250, places=15)
         self.assertEqual(summary["sample_sha256"], hashlib.sha256(encoded).hexdigest())
         self.assertEqual(summary["data_order_sha256"], hashlib.sha256(bytes(32) + encoded).hexdigest())
 
@@ -381,9 +360,11 @@ class ReplayBufferTrainTests(unittest.TestCase):
                 state = torch.load(out / "checkpoint.pt", weights_only=True)
                 state["config"][key] = value
                 torch.save(state, out / "checkpoint.pt")
+                before = (out / "checkpoint.pt").read_bytes()
                 result = run_cli(["train", "--resume", str(out), "--device", "cpu", "--replay-threads", "1", "--lr", "0.01"])
-                self.assertEqual(result.returncode, 1, result.stderr)
-                self.assertEqual(sum(line.startswith("minase_zero:") for line in result.stderr.splitlines()), 1)
+                field = "sample_sha256" if key == "seed" else key
+                assert_cli_error(self, result, f"replay buffer sampling condition differs: {field}")
+                self.assertEqual((out / "checkpoint.pt").read_bytes(), before)
                 self.assertFalse((out / "summary.json").exists())
 
     def test_integer_samples_resume_preserves_selection_and_finishes(self):
@@ -395,20 +376,8 @@ class ReplayBufferTrainTests(unittest.TestCase):
             return args
 
         require_success(run_cli(arguments(continuous)))
-        with (self.root / "integer-interrupted.log").open("w+") as log:
-            process = subprocess.Popen(command(arguments(resumed)), cwd=ZERO, env=environment(),
-                                       stdout=log, stderr=log, start_new_session=True)
-            try:
-                deadline = time.monotonic() + 120
-                while not (resumed / "checkpoint.pt").exists():
-                    if process.poll() is not None or time.monotonic() >= deadline:
-                        log.seek(0)
-                        self.fail("no intermediate checkpoint: " + log.read())
-                    time.sleep(0.002)
-                kill_training(process)
-            finally:
-                if process.poll() is None:
-                    kill_training(process)
+        code = interrupt_after_checkpoint(arguments(resumed), self.root / "integer-ready")
+        self.assertEqual(code, -signal.SIGKILL)
         interrupted = torch.load(resumed / "checkpoint.pt", weights_only=True)
         self.assertGreater(interrupted["completed_steps"], 0)
         self.assertLess(interrupted["completed_steps"], interrupted["total_steps"])

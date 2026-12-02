@@ -9,6 +9,7 @@ import unittest
 
 import torch
 
+from minase_zero.fixture import evaluate_fixture
 from tests.cli import COMMIT, ZERO, init_arguments, require_success, run_cli
 
 
@@ -56,6 +57,25 @@ class FixtureTests(unittest.TestCase):
             self.assertEqual([move[0] for move in actual["moves"]], [move[4] for move in fixture["moves"]])
             self.assertTrue(0 <= actual["value"] <= 1)
             self.assertTrue(all(math.isfinite(move[1]) for move in actual["moves"]))
+
+        class KnownOutputs(torch.nn.Module):
+            def forward(self, inputs):
+                first, second = inputs.flatten(1)[:, [0, 144]].unbind(dim=1)
+                policy = 10 * first[:, None] + 20 * second[:, None] + torch.arange(35_856)
+                value = (first / 4 + 3 * second / 4)[:, None]
+                return policy, value
+
+        # The two positions activate different planes. A common legal label
+        # distinguishes rows, and two different labels distinguish columns.
+        fixture_path = self.root / "known-outputs.jsonl"
+        fixture_path.write_text("\n".join(json.dumps(position) for position in (
+            {"sfen": fixtures[0]["sfen"], "input": [0], "moves": [[0, 0, 0, 0, 3], [0, 0, 0, 0, 7]]},
+            {"sfen": fixtures[1]["sfen"], "input": [144], "moves": [[0, 0, 0, 0, 7], [0, 0, 0, 0, 3]]},
+        )), encoding="utf-8")
+        self.assertEqual(evaluate_fixture(KnownOutputs(), fixture_path, b"")["positions"], [
+            {"sfen": fixtures[0]["sfen"], "value": 0.25, "moves": [[3, 13.0], [7, 17.0]]},
+            {"sfen": fixtures[1]["sfen"], "value": 0.75, "moves": [[7, 27.0], [3, 23.0]]},
+        ])
 
     def test_other_weights_are_rejected_before_output(self) -> None:
         different = self.root / "different"

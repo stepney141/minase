@@ -19,6 +19,9 @@ class NetTests(unittest.TestCase):
         previous = torch.get_num_threads()
         torch.set_num_threads(1)
         self.addCleanup(torch.set_num_threads, previous)
+        rng = torch.random.fork_rng(devices=[])
+        self.enterContext(rng)
+        torch.random.default_generator.manual_seed(7)
 
     def test_twenty_blocks_256_channels_have_the_specified_parameter_count(self) -> None:
         # 設計書とフェーズ1指示書の内訳。バッチ正規化の移動統計は学習パラメータに含めない。
@@ -38,6 +41,7 @@ class NetTests(unittest.TestCase):
         self.assertEqual((stem.in_channels, stem.out_channels, stem.kernel_size, stem.padding),
                          (159, 4, (3, 3), (1, 1)))
         self.assertIsNone(stem.bias)
+        inputs = torch.linspace(-1, 1, 2 * 4 * 12 * 12).reshape(2, 4, 12, 12)
         for block in model.trunk[3:]:
             self.assertFalse(hasattr(block, "pool_bias"))
             self.assertEqual([type(layer) for layer in block.children()],
@@ -49,7 +53,6 @@ class NetTests(unittest.TestCase):
             # 2層目が0なら、残差接続と最後のReLUだけが残る。
             with torch.no_grad():
                 block.conv2.weight.zero_()
-                inputs = torch.randn(2, 4, 12, 12)
                 torch.testing.assert_close(block(inputs), inputs.relu())
         self.assertEqual([type(layer) for layer in model.policy_head],
                          [nn.Conv2d, nn.BatchNorm2d, nn.ReLU, nn.Conv2d])
@@ -72,7 +75,6 @@ class NetTests(unittest.TestCase):
         self.assertEqual((final.in_features, final.out_features), (256, 1))
 
     def test_forward_logits_preserves_policy_and_sigmoid_value(self) -> None:
-        torch.manual_seed(7)
         model = ZeroNet(1, 16).eval()
         inputs = torch.randn(3, INPUT_PLANES, 12, 12)
         with torch.inference_mode():
@@ -132,7 +134,7 @@ class NetTests(unittest.TestCase):
         )
 
     def test_repeated_export_has_identical_bytes(self) -> None:
-        torch.manual_seed(19)
+        torch.random.default_generator.manual_seed(19)
         network = ZeroNet(1, 16).eval()
         with tempfile.TemporaryDirectory(prefix="minase-zero-net-") as directory:
             first = Path(directory) / "first.onnx"
@@ -145,7 +147,7 @@ class NetTests(unittest.TestCase):
     def test_onnx_policy_matches_rounded_forward_logits(self) -> None:
         import onnxruntime as ort
 
-        torch.manual_seed(11)
+        torch.random.default_generator.manual_seed(11)
         network = ZeroNet(1, 16).eval()
         with tempfile.TemporaryDirectory(prefix="minase-zero-net-") as directory:
             path = Path(directory) / "model.onnx"

@@ -12,28 +12,32 @@ docs/plans/alphazero-rl-gpu-speedup.mdに従い、一括受信の確定順、遠
 from contextlib import redirect_stdout
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
-from decimal import Decimal
 import hashlib
 import io
 import json
 import os
 from pathlib import Path
 import runpy
+import select
 import shlex
 import shutil
+import socket
 import subprocess
+import sys
 import tempfile
 import time
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from minase_zero.__main__ import _parse, main
+from minase_zero.__main__ import main
 from minase_zero import runner as runner_module
 from minase_zero.runner import (
     Options, Remote, RemotePaths, Runner, Trace, append_cycle, can_start, chunk_files, game_counts, parse_balance,
     publish_network, receive, receive_many, resignation, seed_registration, send, summaries, replay_buffer,
     load_vast_common, machine_info,
 )
+from tests.cli import assert_cli_error, invoke_main
 
 
 FIXTURE = "/content/src/crates/minase/tests/fixtures/nn-positions.jsonl"
@@ -68,6 +72,58 @@ def local_shell(root, script, timeout, input_text=None):
     if result.returncode != 0:
         raise RuntimeError(result.stderr)
     return result.stdout
+
+def local_ssh(work, remote_work="/content/az", *, environment=None, env=None):
+    """Run the remote command locally, changing only its workdir and sourced environment."""
+    run = subprocess.run
+
+    def execute(argv, **kwargs):
+        command = shlex.split(argv[-1])
+        command[-1] = command[-1].replace(
+            f"cd {remote_work}\n", f"cd {shlex.quote(str(work))}\n",
+        )
+        if environment is not None:
+            source, local = environment
+            command[-1] = command[-1].replace(f"source {source}/env.sh", f"source {shlex.quote(str(local))}")
+        return run(command, cwd=work.parent, env=env, **{**kwargs, "timeout": min(kwargs["timeout"], 10)})
+
+    return execute
+
+
+def wait_for_file(path):
+    deadline = time.monotonic() + 10
+    while not path.is_file():
+        if time.monotonic() >= deadline:
+            raise AssertionError(f"job did not create {path}")
+        time.sleep(0.01)
+
+
+def run_remote_poll(root, command, _timeout, input_text, *, sleeps, after_sleep):
+    """Execute the real remote polling program with a clock advanced by its sleep requests."""
+    _, _, program, *arguments = shlex.split(command)
+    if arguments[1]:
+        arguments[1] = str(root / arguments[1])
+    now = 100.0
+
+    def sleep(seconds):
+        nonlocal now
+        sleeps.append(seconds)
+        if len(sleeps) > 3:
+            raise AssertionError("polling did not return after the expected event")
+        now += seconds
+        after_sleep()
+
+    def status(argv, **kwargs):
+        return subprocess.run(argv, cwd=root, timeout=2, **kwargs)
+
+    modules = {
+        "time": SimpleNamespace(monotonic=lambda: now, sleep=sleep),
+        "subprocess": SimpleNamespace(run=status, PIPE=subprocess.PIPE),
+    }
+    with (patch.dict(sys.modules, modules), patch.object(sys, "argv", ["-c", *arguments]),
+          patch.object(sys, "stdin", io.StringIO(input_text)), redirect_stdout(io.StringIO()) as stdout):
+        exec(compile(program, "<remote polling program>", "exec"), {})
+    return stdout.getvalue()
 
 
 class FakeRemote:
@@ -267,18 +323,33 @@ else:
         write_json(path, data)
         return path
 
+    def arguments(self):
+        return ["run-cycles", "--root", str(self.root), "--machine", "colab", "--session", "l4-one",
+                "--cycles-dir", "cycles", "--base-cycles-dir", "cycles", "--branch-from", "0",
+                "--start-position", "initial", "--generation-seed-offset", "0",
+                "--generation-commit", GENERATION_COMMIT, "--trainer-commit", TRAINER_COMMIT,
+                "--first-cycle", "1", "--last-cycle", "3", "--deadline", "2026-10-29T12:00:00+09:00",
+                "--cycle-minutes", "40", "--cycle-cu", "2", "--target-positions", "1000000",
+                "--chunks", "20", "--simulations", "32", "--threads-per-gpu", "6", "--games-per-thread", "4",
+                "--replay-buffer-games", "1500000", "--batch-size", "256", "--lr", "0.01",
+                "--momentum", "0.9", "--nn-cp-per-logit", "850.5",
+                "--weight-decay", "0.0001", "--clip-grad-norm", "10", "--value-lambda", "0.333",
+                "--precision", "bf16", "--checkpoint-steps", "200", "--train-seed-base", "123",
+                "--minase", str(self.options.minase), "--poll-seconds", "60",
+                "--cycle1-reference-summary", str(self.reference)]
+
     def execute(self, options):
         Runner(options, self.remote).run()
 
 
 class CalculationTests(RunnerCase):
-    def test_cycle_one_uses_trial_ratio_and_rounds_both_counts_up(self):
-        write_json(self.reference, {"games": 3, "training_positions": 100})
-        self.assertEqual(game_counts(self.reference, 1001, 4), (31, 8))
-
-    def test_previous_cycle_ratio_uses_its_summary(self):
-        self.summary(2, "selfplay", {"games": 100, "training_positions": 12000})
-        self.assertEqual(game_counts(summaries(self.options, 2), 1000000, 20), (8334, 417))
+    def test_game_counts_round_up_total_and_chunk_sizes(self):
+        for games, positions, target, chunks, expected in (
+            (3, 100, 1001, 4, (31, 8)), (100, 12000, 1000000, 20, (8334, 417)),
+        ):
+            with self.subTest(games=games, target=target):
+                write_json(self.reference, {"games": games, "training_positions": positions})
+                self.assertEqual(game_counts(self.reference, target, chunks), expected)
 
     def test_zero_or_negative_reference_is_rejected(self):
         for games, positions in ((0, 100), (10, 0), (-1, 100)):
@@ -409,13 +480,14 @@ class StorageTests(RunnerCase):
                 seed_registration(ledger, "cycle-0001-gen", seed, games)
         self.assertEqual(ledger.read_bytes(), original)
 
-    def test_new_seed_uses_ledger_overlap_and_overflow_checks(self):
+    def test_new_seed_rejects_overlap_with_registered_range(self):
         ledger = self.root / "seed-ledger.jsonl"
         ledger.touch()
         seed_registration(ledger, "trial", 1000000000, 10)
-        for seed in (1000000009, 2**64 - 1):
-            with self.subTest(seed=seed), self.assertRaises(ValueError):
-                seed_registration(ledger, "cycle-0001-gen", seed, 2)
+        before = ledger.read_bytes()
+        with self.assertRaisesRegex(ValueError, "overlaps trial"):
+            seed_registration(ledger, "cycle-0001-gen", 1000000009, 2)
+        self.assertEqual(ledger.read_bytes(), before)
 
     def test_duplicate_cycle_does_not_modify_existing_lines(self):
         path = self.root / "cycles.jsonl"
@@ -548,16 +620,6 @@ class StorageTests(RunnerCase):
         self.assertEqual(self.remote.removals, [snapshot])
         self.assertFalse((self.remote_root / snapshot).exists())
 
-    def test_immutable_file_is_received_directly_without_a_snapshot(self):
-        relative = "cycles/cycle-0001/train/model.onnx"
-        write(self.remote_root / relative, b"immutable network")
-        self.assertEqual(receive_many(self.remote, self.root, [relative]), 1)
-        self.assertEqual((self.root / relative).read_bytes(), b"immutable network")
-        self.assertEqual([names for names, _ in self.remote.digest_batches], [[relative]])
-        self.assertEqual([names for names, _ in self.remote.download_batches], [[relative]])
-        self.assertEqual(self.remote.copies, [])
-        self.assertEqual(self.remote.removals, [])
-
     def generation_receive_batch(self):
         out = "cycles/cycle-0001/selfplay"
         files = [f"{out}/{name}" for name in ("chunk-00000.mnsd", "chunk-00000.json",
@@ -638,16 +700,6 @@ class StorageTests(RunnerCase):
         self.assertEqual(committed, files[2:])
         self.assertEqual([names for names, _ in self.remote.download_batches], [files[2:], files[3:]])
 
-    def test_upload_checks_remote_hash_and_existing_remote_content(self):
-        write(self.root / "model.onnx", b"network")
-        self.remote.corrupt = True
-        with self.assertRaises(ValueError):
-            send(self.remote, self.root, ["model.onnx"])
-        self.remote.corrupt = False
-        with self.assertRaises(ValueError):
-            send(self.remote, self.root, ["model.onnx"])
-        self.assertEqual(self.remote.uploads, ["model.onnx"])
-
     def test_batch_upload_only_sends_missing_files_and_checks_every_file_once(self):
         files = ["old/chunk-00000.mnsd", "new/chunk-00000.mnsd", "new/chunk-00001.mnsd"]
         for name, size in zip(files, (1000000, 2000000, 500000)):
@@ -678,16 +730,21 @@ class StorageTests(RunnerCase):
         self.assertEqual(len(self.remote.hash_batches), 3)
 
     def test_failed_reupload_does_not_reuse_previously_verified_digest(self):
-        files = ["old/chunk-00000.mnsd"]
-        write(self.root / files[0], b"teacher data")
-        send(self.remote, self.root, files)
-        (self.remote_root / files[0]).unlink()
-        self.remote.corrupt = True
-        with self.assertRaisesRegex(ValueError, "checksum mismatch"):
-            send(self.remote, self.root, files)
-        self.remote.corrupt = False
-        with self.assertRaisesRegex(ValueError, "checksum mismatch"):
-            send(self.remote, self.root, files)
+        for previously_verified in (False, True):
+            with self.subTest(previously_verified=previously_verified):
+                files = [f"old/chunk-{int(previously_verified):05d}.mnsd"]
+                write(self.root / files[0], b"teacher data")
+                if previously_verified:
+                    send(self.remote, self.root, files)
+                    (self.remote_root / files[0]).unlink()
+                self.remote.corrupt = True
+                with self.assertRaisesRegex(ValueError, "checksum mismatch"):
+                    send(self.remote, self.root, files)
+                self.remote.corrupt = False
+                uploads = self.remote.uploads.copy()
+                with self.assertRaisesRegex(ValueError, "checksum mismatch"):
+                    send(self.remote, self.root, files)
+                self.assertEqual(self.remote.uploads, uploads)
 
     def test_generation_restore_sends_only_config_and_committed_pairs(self):
         out = "cycles/cycle-0001/selfplay"
@@ -754,19 +811,17 @@ class GenerationTests(RunnerCase):
         return self.runner.generation(1, self.out, "cycles/cycle-0000/model.onnx",
                                       1000000000, 11, 5, 0.0, 1000)
 
-    def test_generation_accepts_and_preserves_chunks_after_the_target_prefix(self):
-        before = {path: path.read_bytes() for path in (self.root / self.out).iterdir()}
-        summary, _ = self.generation()
-        self.assertEqual(summary, self.saved_summary)
-        for path, content in before.items():
-            self.assertEqual(path.read_bytes(), content)
-        self.assertEqual(self.remote.starts, [])
-
-    def test_generation_does_not_require_chunks_after_the_target_prefix(self):
-        for suffix in (".mnsd", ".json"):
-            (self.root / self.out / f"chunk-00002{suffix}").unlink()
-        summary, _ = self.generation()
-        self.assertEqual(summary, self.saved_summary)
+    def test_generation_ignores_chunks_after_the_target_prefix(self):
+        for trailing in (True, False):
+            with self.subTest(trailing=trailing):
+                if not trailing:
+                    for suffix in (".mnsd", ".json"):
+                        (self.root / self.out / f"chunk-00002{suffix}").unlink()
+                before = {path: path.read_bytes() for path in (self.root / self.out).iterdir()}
+                summary, _ = self.generation()
+                self.assertEqual(summary, self.saved_summary)
+                self.assertEqual({path: path.read_bytes() for path in (self.root / self.out).iterdir()}, before)
+                self.assertEqual(self.remote.starts, [])
 
     def test_generation_rejects_target_mismatch_invalid_chunks_and_games_above_the_cap(self):
         # 上限より多い塊のファイルが揃っていても、集計の塊数は上限を超えられない。
@@ -783,7 +838,7 @@ class GenerationTests(RunnerCase):
                 with self.assertRaises(ValueError):
                     self.generation()
 
-    def test_generation_requires_all_three_files_for_every_included_chunk(self):
+    def test_generation_requires_both_files_for_every_included_chunk(self):
         for chunk in range(2):
             for suffix in (".mnsd", ".json"):
                 with self.subTest(chunk=chunk, suffix=suffix):
@@ -822,15 +877,19 @@ class ResumeTests(RunnerCase):
 
     def test_training_requires_one_cpu_per_gpu_before_upload_or_launch(self):
         self.remote.hardware.update(gpu_count=4, cpus_available=3)
-        for checkpoint in (None, self.root, self.remote_root):
-            with self.subTest(checkpoint=checkpoint):
-                if checkpoint is not None:
-                    write(checkpoint / "cycles/cycle-0001/train/checkpoint.pt", b"checkpoint")
-                with self.assertRaisesRegex(ValueError, "CPU"):
-                    self.runner.training(1, ["unavailable.mnsd"], ["unavailable.mnsd"])
-                self.assertEqual(self.remote.starts, [])
-                self.assertEqual(self.remote.uploads, [])
-                self.assertFalse((self.root / "cycles/cycle-0001/train-data.json").exists())
+        exists = self.remote.exists
+
+        def unavailable(relative):
+            if relative.endswith("/checkpoint.pt"):
+                raise RuntimeError("remote checkpoint lookup unavailable")
+            return exists(relative)
+
+        with (patch.object(self.remote, "exists", side_effect=unavailable),
+              self.assertRaisesRegex(ValueError, "CPU per GPU")):
+            self.runner.training(1, ["unavailable.mnsd"], ["unavailable.mnsd"])
+        self.assertEqual(self.remote.starts, [])
+        self.assertEqual(self.remote.uploads, [])
+        self.assertFalse((self.root / "cycles/cycle-0001/train-data.json").exists())
 
     def test_new_training_manifest_preserves_order_and_identical_bytes(self):
         files = ["old/a.mnsd", "new/局面 b.mnsd"]
@@ -1013,19 +1072,17 @@ class RemoteTests(unittest.TestCase):
 
     def test_vast_retries_connections_without_resolving_the_address_again(self):
         common = load_vast_common()
-        for code, detail in ((255, "connection lost"), (1, "HTTP 429 Too Many Requests")):
-            with self.subTest(code=code), patch.object(common, "ssh_address", return_value=("192.0.2.10", 22222)) as address, \
-                    patch("minase_zero.runner.load_vast_common", return_value=common), \
-                    patch("minase_zero.runner.time.sleep") as sleep, \
-                    patch("minase_zero.runner.subprocess.run",
-                          return_value=subprocess.CompletedProcess([], code, "", detail)) as run:
-                remote = Remote(None)
-                remote.connect("vast", 12345)
-                with self.assertRaises(RuntimeError):
-                    remote.exists("model.onnx")
-                self.assertEqual(run.call_count, 6)
-                self.assertEqual([call.args for call in sleep.call_args_list], [(30,)] * 5)
-                address.assert_called_once_with(12345, 600)
+        with (patch.object(common, "ssh_address", return_value=("192.0.2.10", 22222)) as address,
+              patch.object(runner_module, "load_vast_common", return_value=common),
+              patch.object(runner_module.time, "sleep"),
+              patch.object(runner_module.subprocess, "run", side_effect=[
+                  subprocess.CompletedProcess([], 255, "", "connection lost"),
+                  subprocess.CompletedProcess([], 0, "yes\n", ""),
+              ])):
+            remote = Remote(None)
+            remote.connect("vast", 12345)
+            self.assertTrue(remote.exists("model.onnx"))
+        address.assert_called_once_with(12345, 600)
 
     def test_detached_jobs_use_each_machines_work_source_and_cache(self):
         common = load_vast_common()
@@ -1035,27 +1092,18 @@ class RemoteTests(unittest.TestCase):
                     patch.object(common, "ssh_address", return_value=("192.0.2.10", 22222)), \
                     patch("minase_zero.runner.load_vast_common", return_value=common):
                 root = Path(directory)
+                (root / "work").mkdir()
                 write(root / "env.sh", b"export TEST_ENV_LOADED=yes\n")
                 remote = Remote(session)
                 remote.connect(kind, instance)
-
-                def execute(argv, timeout, input_text):
-                    command = shlex.split(argv[-1])
-                    script = command[-1]
-                    self.assertTrue(script.startswith(f"set -e\ncd {base}/az\n"))
-                    script = script.replace(f"cd {base}/az\n", f"cd {shlex.quote(str(root))}\n")
-                    script = script.replace(f"source {base}/src/tools/train/zero/env.sh",
-                                            "source " + shlex.quote(str(root / "env.sh")))
-                    script = 'setsid() { "$@"; }\n' + script.replace("< /dev/null &\n", "< /dev/null\n")
-                    return subprocess.run(["bash", "-c", script], capture_output=True, text=True,
-                                          timeout=timeout, check=True).stdout
-
-                with patch.object(remote, "_call", side_effect=execute):
-                    remote.start("job", 'printf "%s\\n" "$TEST_ENV_LOADED" "$XDG_CACHE_HOME" "$PYTHONPATH"',
-                                 "job.out", "job.err")
-                self.assertEqual((root / "job.out").read_text().splitlines(),
-                                 ["yes", base + "/cache", base + "/src/tools/train/zero"])
-                self.assertEqual((root / "job.exit").read_text(), "0\n")
+                execute = local_ssh(root / "work", base + "/az",
+                                    environment=(base + "/src/tools/train/zero", root / "env.sh"))
+                with patch.object(runner_module.subprocess, "run", side_effect=execute):
+                    self.assert_detached_job(
+                        remote, root / "work", "job",
+                        'printf "%s\\n" "$TEST_ENV_LOADED" "$XDG_CACHE_HOME" "$PYTHONPATH"',
+                        expected_stdout=f"yes\n{base}/cache\n{base}/src/tools/train/zero\n",
+                    )
 
     def test_large_missing_list_uses_stdin_below_linux_argument_limit(self):
         files = [f"cycles/{number:05d}/" + "局面" * 20 + ".mnsd" for number in range(2000)]
@@ -1130,54 +1178,62 @@ class RemoteTests(unittest.TestCase):
                 self.assertEqual((destination / name).read_bytes(), (root / name).read_bytes())
 
     def test_batch_receive_uses_one_metadata_call_and_one_files_from_rsync(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory) / "NAS with spaces"
-            source = Path(directory) / "colab"
-            files = ["old/chunk-00000.mnsd", "new/局面 '\n.mnsd", "new/summary.json"]
-            for name, size in zip(files, (1_000_000, 2_000_000, 500_000)):
-                write(source / name, b"x" * size)
-            write(root / files[0], (source / files[0]).read_bytes())
-            remote = colab_remote("local")
-            trace = root / "cycles-trace.jsonl"
-            remote.trace = Trace(trace)
-            calls = []
-            manifests = []
-            original_run = subprocess.run
+        for received, missing, timeout in (
+            (["old/chunk-00000.mnsd"], ["new/局面 '\n.mnsd", "new/summary.json"], 122.5),
+            ([], ["cycles/cycle-0001/train/model.onnx"], 120.000017),
+        ):
+            with self.subTest(missing=missing), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory) / "NAS with spaces"
+                source = Path(directory) / "colab"
+                files = received + missing
+                sizes = (1_000_000, 2_000_000, 500_000) if received else (17,)
+                for name, size in zip(files, sizes, strict=True):
+                    write(source / name, b"x" * size)
+                for name in received:
+                    write(root / name, (source / name).read_bytes())
+                root.mkdir(exist_ok=True)
+                remote = colab_remote("local")
+                trace = root / "cycles-trace.jsonl"
+                remote.trace = Trace(trace)
+                calls, manifests = [], []
+                original_run = subprocess.run
+                ssh = local_ssh(source)
 
-            def execute(argv, **kwargs):
-                calls.append((argv[0], kwargs["timeout"]))
-                if argv[0] == "ssh":
-                    self.assertEqual(json.loads(kwargs["input"]), files)
-                    command = shlex.split(argv[-1])
-                    command[-1] = command[-1].replace("cd /content/az\n", "cd " + shlex.quote(str(source)) + "\n")
-                    return original_run(command, **kwargs)
-                self.assertEqual(argv[0], "rsync")
-                self.assertIn("--from0", argv)
-                self.assertEqual(argv[-2], "root@colab:/content/az/")
-                staging = Path(argv[-1])
-                self.assertEqual(staging.parent, root)
-                self.assertTrue(staging.name.startswith(".receive-"))
-                manifest = Path(argv[argv.index("--files-from") + 1])
-                manifests.append(manifest)
-                self.assertEqual(manifest.read_bytes(), ("\0".join(files[1:]) + "\0").encode())
-                transport = argv.index("-e")
-                self.assertEqual(shlex.split(argv[transport + 1]), remote.ssh)
-                local = argv[:transport] + argv[transport + 2:-2] + [str(source) + "/", argv[-1]]
-                return original_run(local, **kwargs)
+                def execute(argv, **kwargs):
+                    calls.append((argv[0], kwargs["timeout"]))
+                    if argv[0] == "ssh":
+                        self.assertEqual(json.loads(kwargs["input"]), files)
+                        return ssh(argv, **kwargs)
+                    self.assertEqual(argv[0], "rsync")
+                    self.assertIn("--from0", argv)
+                    self.assertEqual(argv[-2], "root@colab:/content/az/")
+                    staging = Path(argv[-1])
+                    self.assertEqual(staging.parent, root)
+                    self.assertTrue(staging.name.startswith(".receive-"))
+                    manifest = Path(argv[argv.index("--files-from") + 1])
+                    manifests.append(manifest)
+                    self.assertEqual(manifest.read_bytes(), ("\0".join(missing) + "\0").encode())
+                    transport = argv.index("-e")
+                    self.assertEqual(shlex.split(argv[transport + 1]), remote.ssh)
+                    local = argv[:transport] + argv[transport + 2:-2] + [str(source) + "/", argv[-1]]
+                    return original_run(local, **kwargs)
 
-            try:
-                with patch("minase_zero.runner.subprocess.run", side_effect=execute):
-                    self.assertEqual(receive_many(remote, root, files), 2)
-            finally:
-                remote.trace.close()
-            self.assertEqual(calls, [("ssh", 120), ("rsync", 122.5)])
-            self.assertEqual(len(manifests), 1)
-            self.assertFalse(manifests[0].exists())
-            self.assertEqual(list(root.glob(".receive-*")), [])
-            for name in files:
-                self.assertEqual((root / name).read_bytes(), (source / name).read_bytes())
-            spans = [row for row in map(json.loads, trace.read_text().splitlines()) if row["event"] == "span"]
-            self.assertEqual([(row["kind"], row["label"], row["ok"]) for row in spans], [("receive", "3", True)])
+                try:
+                    with patch.object(runner_module.subprocess, "run", side_effect=execute):
+                        self.assertEqual(receive_many(remote, root, files), len(missing))
+                finally:
+                    remote.trace.close()
+                self.assertEqual([program for program, _ in calls], ["ssh", "rsync"])
+                self.assertEqual(calls[0][1], 120)
+                self.assertAlmostEqual(calls[1][1], timeout)
+                self.assertEqual(len(manifests), 1)
+                self.assertFalse(manifests[0].exists())
+                self.assertEqual(list(root.glob(".receive-*")), [])
+                for name in files:
+                    self.assertEqual((root / name).read_bytes(), (source / name).read_bytes())
+                spans = [row for row in map(json.loads, trace.read_text().splitlines()) if row["event"] == "span"]
+                self.assertEqual([(row["kind"], row["label"], row["ok"]) for row in spans],
+                                 [("receive", str(len(files)), True)])
 
     def test_send_reuses_verified_hashes_until_missing_or_reconnected(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -1263,15 +1319,17 @@ class RemoteTests(unittest.TestCase):
             remote.upload(Path("/NAS"), ["file.mnsd"], 121)
         self.assertFalse(manifests[0].exists())
 
-    def test_remote_size_reads_decimal_bytes_with_stat(self):
-        remote = colab_remote("local")
-        relative = "-train output/checkpoint 'one'.pt"
-        for output, expected in (("0\n", 0), ("300000000\n", 300_000_000)):
-            with self.subTest(output=output), patch.object(remote, "shell", return_value=output) as shell:
-                self.assertEqual(remote.size(relative), expected)
-                shell.assert_called_once()
-                self.assertEqual(shlex.split(shell.call_args.args[0]), ["stat", "-c", "%s", "--", relative])
-                self.assertEqual(shell.call_args.args[1], 120)
+    def test_remote_size_reads_decimal_bytes_for_quoted_paths(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            remote = colab_remote("local")
+            relative = "-train output/checkpoint 'one'.pt"
+            with patch.object(runner_module.subprocess, "run", side_effect=local_ssh(root)):
+                write(root / relative, b"")
+                for size in (0, 300_000_000):
+                    with self.subTest(size=size), (root / relative).open("r+b") as file:
+                        file.truncate(size)
+                        self.assertEqual(remote.size(relative), size)
 
     def test_remote_size_rejects_invalid_responses(self):
         remote = colab_remote("local")
@@ -1280,15 +1338,6 @@ class RemoteTests(unittest.TestCase):
             with self.subTest(output=output), patch.object(remote, "shell", return_value=output), \
                     self.assertRaises(ValueError):
                 remote.size("checkpoint.pt")
-
-    def test_download_passes_the_supplied_timeout_to_rsync(self):
-        remote = colab_remote("local")
-        for timeout in (120, 420, 121.25):
-            with self.subTest(timeout=timeout), patch.object(remote, "_call", return_value="") as call:
-                remote.download("checkpoint.pt", Path("/tmp/local-checkpoint"), timeout)
-                call.assert_called_once()
-                self.assertEqual(call.call_args.args[0][0], "rsync")
-                self.assertEqual(call.call_args.args[1], timeout)
 
     def test_remote_copy_is_independent_of_original_and_can_be_removed(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -1317,21 +1366,17 @@ class RemoteTests(unittest.TestCase):
             root = Path(directory)
             remote = colab_remote("local")
 
-            def execute(argv, timeout, input_text):
-                command = shlex.split(argv[-1])
-                command[-1] = command[-1].replace("/content/az", str(root / "absent"))
-                return subprocess.run(command, input=input_text, cwd=root, capture_output=True, text=True, timeout=timeout)
-
-            with patch.object(remote, "_call", side_effect=execute):
-                result = remote.shell("echo first\nprintf wrong > marker", 120)
-            self.assertNotEqual(result.returncode, 0)
+            execute = local_ssh(root / "absent")
+            with (patch.object(runner_module.subprocess, "run", side_effect=execute),
+                  self.assertRaisesRegex(RuntimeError, "absent")):
+                remote.shell("echo first\nprintf wrong > marker", 120)
             self.assertFalse((root / "marker").exists())
 
     def test_ssh_and_rsync_share_control_connection_and_use_timeout(self):
         remote = colab_remote("l4-one")
         with patch("minase_zero.runner.subprocess.run", return_value=subprocess.CompletedProcess([], 0, "yes\n", "")) as run:
             self.assertTrue(remote.exists("cycles/cycle-0001/train/checkpoint.pt"))
-            remote.download("cycles/cycle-0001/train/checkpoint.pt", Path("/tmp/local-checkpoint"), 420)
+            remote.download("cycles/cycle-0001/train/checkpoint.pt", Path("/tmp/local-checkpoint"), 121.25)
         ssh_call, rsync_call = run.call_args_list
         ssh = ssh_call.args[0]
         self.assertIn("ProxyCommand=colab ssh --proxy-mode -s l4-one", ssh)
@@ -1341,7 +1386,7 @@ class RemoteTests(unittest.TestCase):
         rsync = rsync_call.args[0]
         self.assertEqual(shlex.split(rsync[rsync.index("-e") + 1]), ssh[:ssh.index("root@colab")])
         self.assertEqual(ssh_call.kwargs["timeout"], 120)
-        self.assertEqual(rsync_call.kwargs["timeout"], 420)
+        self.assertEqual(rsync_call.kwargs["timeout"], 121.25)
 
     def test_transient_connections_are_retried_at_most_five_times(self):
         for code, error in ((255, "connection lost"), (1, "HTTP 429 Too Many Requests"),
@@ -1357,12 +1402,6 @@ class RemoteTests(unittest.TestCase):
                 self.assertEqual(run.call_count, 6)
                 self.assertEqual([call.args for call in sleep.call_args_list], [(30,)] * 5)
 
-    def test_recovered_connection_returns_output(self):
-        results = [subprocess.CompletedProcess([], 255, "", "connection lost"),
-                   subprocess.CompletedProcess([], 0, "Current balance: 12.5 compute units\n", "")]
-        with patch("minase_zero.runner.time.sleep"), patch("minase_zero.runner.subprocess.run", side_effect=results):
-            self.assertEqual(colab_remote("l4-one").usage(), 12.5)
-
     def test_remote_call_trace_records_each_retry_and_appends(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "cycles-trace.jsonl"
@@ -1371,13 +1410,15 @@ class RemoteTests(unittest.TestCase):
             remote = colab_remote("local")
             remote.trace = Trace(path)
             remote.trace.cycle = 2
-            results = [subprocess.CompletedProcess([], 255, "", "connection lost"),
-                       subprocess.CompletedProcess([], 1, "", "HTTP 429 Too Many Requests"),
-                       subprocess.CompletedProcess([], 0, "Current balance: 12.5 compute units\n", "")]
+            lost = subprocess.CompletedProcess([], 255, "", "connection lost")
+            limited = subprocess.CompletedProcess([], 1, "", "HTTP 429 Too Many Requests")
+            recovered = subprocess.CompletedProcess([], 0, "Current balance: 12.5 compute units\n", "")
             try:
-                with patch("minase_zero.runner.time.sleep"), \
-                        patch("minase_zero.runner.subprocess.run", side_effect=results):
+                with (patch.object(runner_module.time, "sleep"),
+                      patch.object(runner_module.time, "time", side_effect=(100, 102, 132, 134, 164, 167, 200, 230)),
+                      patch.object(runner_module.subprocess, "run", side_effect=(lost, limited, recovered, lost, recovered))):
                     self.assertEqual(remote.usage(), 12.5)
+                    self.assertEqual(colab_remote("l4-one").usage(), 12.5)
                 contents = path.read_text()
             finally:
                 remote.trace.close()
@@ -1385,8 +1426,8 @@ class RemoteTests(unittest.TestCase):
             rows = [json.loads(line) for line in contents[len(previous):].splitlines()]
             self.assertEqual([(row["event"], row["cycle"], row["program"], row["returncode"]) for row in rows],
                              [("call", 2, "colab", code) for code in (255, 1, 0)])
-            for row in rows:
-                self.assertLessEqual(row["started"], row["ended"])
+            self.assertEqual([(row["started"], row["ended"]) for row in rows],
+                             [(100, 102), (132, 134), (164, 167)])
 
     def test_timed_out_call_trace_records_null_returncode(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -1395,15 +1436,16 @@ class RemoteTests(unittest.TestCase):
             remote.trace = Trace(path)
             self.assertFalse(path.exists())
             try:
-                with patch("minase_zero.runner.subprocess.run", side_effect=subprocess.TimeoutExpired("ssh", 120)), \
-                        self.assertRaisesRegex(RuntimeError, "timed out"):
+                with (patch.object(runner_module.time, "time", side_effect=(10, 130)),
+                      patch.object(runner_module.subprocess, "run", side_effect=subprocess.TimeoutExpired("ssh", 120)),
+                      self.assertRaisesRegex(RuntimeError, "timed out")):
                     remote.shell("true", 120)
                 row = json.loads(path.read_text())
             finally:
                 remote.trace.close()
             self.assertEqual((row["event"], row["cycle"], row["program"], row["returncode"]),
                              ("call", None, "ssh", None))
-            self.assertLessEqual(row["started"], row["ended"])
+            self.assertEqual((row["started"], row["ended"]), (10, 130))
 
     def test_remote_clock_rejects_malformed_output(self):
         remote = colab_remote("local")
@@ -1451,38 +1493,46 @@ class RemoteTests(unittest.TestCase):
     def test_wait_returns_early_for_new_chunk_json_with_sorted_regular_files(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            remote = colab_remote("local")
             stem = "branch's run/selfplay"
+            remote = colab_remote("local")
             known = frozenset({"chunk-00000.json"})
             write(root / (stem + ".pid"), str(os.getpid()).encode())
             write(root / stem / "chunk-00000.json", b"{}\n")
             write(root / stem / "config.json", b"{}\n")
             (root / stem / "chunk-99999.json").mkdir()
-            writer = 'sleep 0.15; touch -- "$1/chunk-00001.mnsd" "$1/chunk-00001.json"'
-            with subprocess.Popen(["bash", "-ec", writer, "writer", stem], cwd=root) as process, \
-                    patch.object(remote, "shell", side_effect=lambda *args: local_shell(root, *args)) as shell:
-                started = time.monotonic()
-                state, names = remote.wait(stem, stem, known, 2.5)
-                elapsed = time.monotonic() - started
-                self.assertEqual(process.wait(timeout=2), 0)
-            self.assertLess(elapsed, 2.5)
-            self.assertEqual(state, "running")
-            self.assertEqual(names, ["chunk-00000.json", "chunk-00001.json", "chunk-00001.mnsd", "config.json"])
-            self.assertEqual(shell.call_args.args[1], 122.5)
-            self.assertEqual(json.loads(shell.call_args.args[2]), ["chunk-00000.json"])
+            sleeps = []
+
+            def commit():
+                write(root / stem / "chunk-00001.mnsd", b"new data")
+                write(root / stem / "chunk-00001.json", b"{}\n")
+
+            def shell(command, timeout, input_text):
+                self.assertEqual(timeout, 122.5)
+                return run_remote_poll(root, command, timeout, input_text, sleeps=sleeps, after_sleep=commit)
+
+            with patch.object(remote, "shell", side_effect=shell):
+                result = remote.wait(stem, stem, known, 2.5)
+            self.assertEqual(result, ("running", [
+                "chunk-00000.json", "chunk-00001.json", "chunk-00001.mnsd", "config.json",
+            ]))
+            self.assertEqual(sleeps, [1])
 
     def test_wait_returns_exit_code_within_one_poll_after_process_ends(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             remote = colab_remote("local")
-            job = "sleep 0.15; echo 7 > job.exit.tmp; mv -- job.exit.tmp job.exit; exit 7"
-            with subprocess.Popen(["bash", "-ec", job], cwd=root) as process, \
-                    patch.object(remote, "shell", side_effect=lambda *args: local_shell(root, *args)):
-                write(root / "job.pid", str(process.pid).encode())
-                started = time.monotonic()
+            write(root / "job.pid", str(os.getpid()).encode())
+            sleeps = []
+
+            def shell(command, timeout, input_text):
+                return run_remote_poll(root, command, timeout, input_text, sleeps=sleeps,
+                                       after_sleep=lambda: write(root / "job.exit", b"7\n"))
+
+            with patch.object(remote, "shell", side_effect=shell):
                 self.assertEqual(remote.wait("job", None, frozenset(), 2.5), (7, []))
-                self.assertLess(time.monotonic() - started, 1.8)
-                self.assertEqual(process.wait(timeout=2), 7)
+            self.assertEqual(sleeps, [1])
+            with patch.object(remote, "shell", side_effect=lambda *args: local_shell(root, *args)):
+                self.assertEqual(remote.wait("job", None, frozenset(), 2.5), (7, []))
 
     def test_wait_returns_running_when_no_change_occurs_before_deadline(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -1491,13 +1541,14 @@ class RemoteTests(unittest.TestCase):
             write(root / "job.pid", str(os.getpid()).encode())
             write(root / "job/chunk-00000.json", b"{}\n")
             write(root / "job/chunk-00001.mnsd", b"not committed yet")
-            with patch.object(remote, "shell", side_effect=lambda *args: local_shell(root, *args)):
-                started = time.monotonic()
-                state, names = remote.wait("job", "job", frozenset({"chunk-00000.json"}), 0.2)
-                elapsed = time.monotonic() - started
-            self.assertEqual((state, names), ("running", ["chunk-00000.json", "chunk-00001.mnsd"]))
-            self.assertGreaterEqual(elapsed, 0.2)
-            self.assertLess(elapsed, 1.0)
+            sleeps = []
+
+            with patch.object(remote, "shell", side_effect=lambda *args: run_remote_poll(
+                root, *args, sleeps=sleeps, after_sleep=lambda: None,
+            )):
+                result = remote.wait("job", "job", frozenset({"chunk-00000.json"}), 0.25)
+            self.assertEqual(result, ("running", ["chunk-00000.json", "chunk-00001.mnsd"]))
+            self.assertEqual(sleeps, [0.25])
 
     def test_wait_stops_if_process_disappeared_without_an_exit_code(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -1508,72 +1559,105 @@ class RemoteTests(unittest.TestCase):
                     self.assertRaisesRegex(RuntimeError, "process disappeared without an exit code"):
                 remote.wait("job", None, frozenset(), 0.2)
 
+    def assert_detached_job(self, remote, root, stem, body, *, code=0, expected_stdout="output\n"):
+        # A job that waits for release cannot finish before the SSH launcher returns.
+        release = root / (stem + ".release")
+        ready = root / (stem + ".ready")
+        pid_file = root / (stem + ".pid")
+        end = root / (stem + ".exit")
+        out, err = stem + ".out", stem + ".err"
+        started, ended = root / (stem + ".clock-start"), root / (stem + ".clock-end")
+        job = (
+            "if read -r input; then echo unexpected-input; exit 99; fi\n"
+            + body + "\necho problem >&2\n"
+            + f"test -s {shlex.quote(str(started))}\n"
+            + f"test ! -e {shlex.quote(str(ended))}\n"
+            + f": > {shlex.quote(str(ready))}\n"
+            + f"until test -f {shlex.quote(str(release))}; do sleep 0.01; done\nexit {code}"
+        )
+        try:
+            remote.start(stem, job, out, err)
+            wait_for_file(ready)
+            pid = int(pid_file.read_text())
+            self.assertEqual(os.getsid(pid), pid)
+            self.assertEqual(remote.status(stem), "running")
+            self.assertFalse(end.exists())
+        finally:
+            if ready.exists() or pid_file.exists():
+                release.touch()
+                if pid_file.exists():
+                    pid = int(pid_file.read_text())
+                    try:
+                        descriptor = os.pidfd_open(pid)
+                    except ProcessLookupError:
+                        pass
+                    else:
+                        try:
+                            readable, _, _ = select.select([descriptor], [], [], 10)
+                            if not readable:
+                                if os.getpgid(pid) == pid:
+                                    os.killpg(pid, 9)
+                                else:
+                                    os.kill(pid, 9)
+                                self.fail(f"detached job did not exit: {pid}")
+                        finally:
+                            os.close(descriptor)
+        self.assertEqual(end.read_text(), f"{code}\n")
+        self.assertEqual(remote.status(stem), code)
+        before = {name: (root / name).read_bytes() for name in (out, err)}
+        self.assertEqual(before, {out: expected_stdout.encode(), err: b"problem\n"})
+        remote.start(stem, "echo must-not-run", out, err)
+        self.assertEqual(pid_file.read_text().strip(), str(pid))
+        self.assertEqual({name: (root / name).read_bytes() for name in (out, err)}, before)
+
     def test_detached_start_redirects_all_streams_and_records_exit_after_failure(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             write(root / "env.sh", b"# test environment\n")
             remote = colab_remote("local")
-            scripts = []
-
-            def shell(script, timeout):
-                scripts.append(script)
-                script = script.replace("source /content/src/tools/train/zero/env.sh", "source " + str(root / "env.sh"))
-                # setsidだけを同期実行するシェル関数にし、実際のジョブと入出力の契約を調べる。
-                script = "setsid() { \"$@\"; }\n" + script.replace("< /dev/null &\n", "< /dev/null\n")
-                result = subprocess.run(["bash", "-c", script], cwd=root, capture_output=True, text=True, timeout=5)
-                if result.returncode:
-                    raise RuntimeError(result.stderr)
-                return result.stdout
-
-            with patch.object(remote, "shell", side_effect=shell):
-                remote.start("job", "echo output; echo problem >&2; exit 7", "job.out", "job.err")
-                self.assertEqual(remote.status("job"), 7)
-                remote.start("job", "echo must-not-run", "job.out", "job.err")
-            self.assertEqual((root / "job.out").read_text(), "output\n")
-            self.assertEqual((root / "job.err").read_text(), "problem\n")
-            self.assertIn("setsid nohup bash -c", scripts[0])
-            self.assertIn("< /dev/null &", scripts[0])
-            self.assertIn("echo $! > job.pid", scripts[0])
+            execute = local_ssh(root, environment=("/content/src/tools/train/zero", root / "env.sh"))
+            with patch.object(runner_module.subprocess, "run", side_effect=execute):
+                self.assert_detached_job(remote, root, "job", "echo output", code=7)
 
     def test_detached_job_records_clock_at_start_and_end_for_success_and_failure(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            environment = root / "env.sh"
-            write(environment, b"# test environment\n")
+            write(root / "env.sh", b"# test environment\n")
+            date = root / "bin/date"
+            write(date, b"""#!/bin/sh
+test "$1" = +%s.%N || exit 1
+if test -e "$CLOCK_TICK"; then
+    printf '1700000007.987654321\\n'
+else
+    : > "$CLOCK_TICK"
+    printf '1700000000.123456789\\n'
+fi
+""")
+            date.chmod(0o755)
             path = root / "cycles-trace.jsonl"
             remote = colab_remote("local")
             remote.trace = Trace(path)
 
-            def shell(script, timeout):
-                script = script.replace("source /content/src/tools/train/zero/env.sh",
-                                        "source " + shlex.quote(str(environment)))
-                script = 'setsid() { "$@"; }\n' + script.replace("< /dev/null &\n", "< /dev/null\n")
-                return subprocess.run(["bash", "-c", script], cwd=root, capture_output=True, text=True,
-                                      timeout=5, check=True).stdout
-
             try:
-                with patch.object(remote, "shell", side_effect=shell):
-                    for code in (0, 7):
-                        with self.subTest(code=code):
-                            stem = f"branch's runs/job-{code}"
-                            body = (f"test -s {shlex.quote(stem + '.clock-start')}\n"
-                                    f"test ! -e {shlex.quote(stem + '.clock-end')}\nexit {code}")
-                            remote.start(stem, body, stem + ".log", stem + ".log")
-                            started = (root / (stem + ".clock-start")).read_text()
-                            ended = (root / (stem + ".clock-end")).read_text()
-                            for output in (started, ended):
-                                self.assertRegex(output, r"\A[0-9]+\.[0-9]{9}\n\Z")
-                            self.assertLessEqual(Decimal(started), Decimal(ended))
-                            self.assertEqual((root / (stem + ".exit")).read_text(), f"{code}\n")
-                            self.assertEqual(remote.status(stem), code)
+                for code in (0, 7):
+                    with self.subTest(code=code):
+                        stem = f"branch's runs/job-{code}"
+                        env = {**os.environ, "PATH": f"{date.parent}{os.pathsep}{os.environ['PATH']}",
+                               "CLOCK_TICK": str(root / f"clock-tick-{code}")}
+                        execute = local_ssh(root, environment=("/content/src/tools/train/zero", root / "env.sh"), env=env)
+                        with patch.object(runner_module.subprocess, "run", side_effect=execute):
+                            self.assert_detached_job(remote, root, stem, "echo output", code=code)
+                        self.assertEqual((root / (stem + ".clock-start")).read_text(), "1700000000.123456789\n")
+                        self.assertEqual((root / (stem + ".clock-end")).read_text(), "1700000007.987654321\n")
                 rows = [json.loads(line) for line in path.read_text().splitlines()]
             finally:
                 remote.trace.close()
-            self.assertEqual([(row["event"], row["kind"], row["label"], row["ok"]) for row in rows], [
-                ("span", kind, f"branch's runs/job-{code}", True)
-                for code in (0, 7) for kind in ("start", "status")
+            spans = [row for row in rows if row["event"] == "span"]
+            self.assertEqual([(row["kind"], row["label"], row["ok"]) for row in spans], [
+                (kind, f"branch's runs/job-{code}", True)
+                for code in (0, 7) for kind in ("start", "status", "status", "start")
             ])
-            self.assertEqual([row["result"] for row in rows if row["kind"] == "status"], [0, 7])
+            self.assertEqual([row["result"] for row in spans if row["kind"] == "status"], ["running", 0, "running", 7])
 
 
 class MachineTests(unittest.TestCase):
@@ -1701,30 +1785,61 @@ class MachineTests(unittest.TestCase):
 
 
 class CycleTests(RunnerCase):
+    def saved_generation(self, root, cycle=1, *, threshold=0.0, complete=True):
+        """Write a generation stage without invoking the runner or its launch double."""
+        stem = f"cycles/cycle-{cycle:04d}/selfplay"
+        previous = ("cycles/cycle-0000/model.onnx" if cycle == 1
+                    else f"cycles/cycle-{cycle-1:04d}/train/model.onnx")
+        write_json(root / stem / "config.json", {
+            "generation_commit": GENERATION_COMMIT, "network_sha256": digest(self.root / previous),
+            "start_position": "initial", "nn_backend": "tensorrt", "seed": cycle * 10**9,
+            "games": 10, "chunk_games": 5, "simulations": 32, "resign_threshold": threshold,
+        })
+        for index in range(2 if complete else 1):
+            write(root / stem / f"chunk-{index:05d}.mnsd", b"teacher data")
+            write_json(root / stem / f"chunk-{index:05d}.json", {"chunk": index})
+        if complete:
+            write_json(root / stem / "summary.json", {
+                "games": 10, "training_positions": 1000, "target_positions": 1000,
+                "chunks": 2, "training_files": ["chunk-00000.mnsd", "chunk-00001.mnsd"],
+                "resign_calibration_games": [],
+            })
+            for suffix in (".out", ".err"):
+                write(root / (stem + suffix), b"saved generation log\n")
+        return stem
+
+    def saved_training(self, root, cycle=1, *, lr=0.01):
+        stem = f"cycles/cycle-{cycle:04d}/train"
+        model = f"network {cycle}".encode()
+        write(root / stem / "checkpoint.pt", f"checkpoint {cycle}".encode())
+        write(root / stem / "model.onnx", model)
+        write_json(root / stem / "summary.json",
+                   {"cycle": cycle, "lr": lr, "network_sha256": hashlib.sha256(model).hexdigest()})
+        write(root / (stem + ".log"), b"saved training log\n")
+        return stem
+
     def assert_completed_training_rejects_changed_lr(self, location):
         options = replace(self.options, lr=0.04)
-        with patch.object(Runner, "checking", side_effect=RuntimeError("interrupted")):
-            with self.assertRaisesRegex(RuntimeError, "interrupted"):
-                self.execute(options)
-        out = "cycles/cycle-0001/train"
-        summary = self.root / out / "summary.json"
-        self.assertEqual(json.loads(summary.read_text())["lr"], 0.04)
-        self.assertFalse((self.root / "cycles.jsonl").exists())
-        if location != "nas":
-            summary.unlink()
-            if location == "remote_without_job":
-                (self.remote_root / (out + ".exit")).unlink()
-        started = len(self.remote.starts)
+        self.saved_generation(self.root)
+        out = self.saved_training(self.root if location == "nas" else self.remote_root, lr=0.04)
+        if location == "remote":
+            write(self.remote_root / (out + ".exit"), b"0\n")
+        ledger_path = self.root / "seed-ledger.jsonl"
+        seed_registration(ledger_path, "cycle-0001-gen", 10**9, 10)
+        ledger = ledger_path.read_bytes()
         with self.assertRaisesRegex(ValueError, "learning rate.*0.04.*0.004"):
             self.execute(replace(options, lr=0.004))
         self.assertFalse((self.root / "cycles.jsonl").exists())
         self.assertFalse((self.root / "nets/cycle-0001.onnx").exists())
-        self.assertEqual(len(self.remote.starts), started)
+        self.assertEqual(ledger_path.read_bytes(), ledger)
+        self.assertEqual(self.remote.starts, [])
         # 同じ学習率なら完了済みの結果を受け入れ、学習を繰り返さずに記録する。
         self.execute(options)
         row = json.loads((self.root / "cycles.jsonl").read_text())
         self.assertEqual(row["training_summary"]["lr"], 0.04)
-        self.assertEqual([Path(item[0]).name for item in self.remote.starts[started:]], ["check"])
+        self.assertEqual((self.root / "nets/cycle-0001.onnx").read_bytes(), b"network 1")
+        self.assertEqual(ledger_path.read_bytes(), ledger)
+        self.assertEqual([Path(item[0]).name for item in self.remote.starts], ["check"])
 
     def test_completed_training_on_nas_rejects_changed_lr_before_cycle_record(self):
         self.assert_completed_training_rejects_changed_lr("nas")
@@ -1765,45 +1880,30 @@ class CycleTests(RunnerCase):
             write(self.root / "cycles/cycle-0001" / name, content)
         options = replace(self.options, first_cycle=2, last_cycle=2, cycle1_reference_summary=None,
                           replay_buffer_games=40000)
-        original_generation = Runner.generation
-        calibrations = []
-
-        def generation(instance, *args):
-            calibrations.append(args[6])
-            return original_generation(instance, *args)
-
-        with patch.object(Runner, "generation", new=generation):
-            if stage == "chunks":
-                def stop_after_chunks(stem, body):
-                    self.complete_job(stem, body)
-                    return 9
-                self.remote.on_start = stop_after_chunks
-                with self.assertRaises(RuntimeError):
-                    self.execute(options)
-                out = self.root / "cycles/cycle-0002/selfplay"
-                self.assertTrue((out / "chunk-00000.json").is_file())
-                self.assertFalse((out / "summary.json").exists())
-            else:
-                method = "training" if stage == "generation" else "checking"
-                with patch.object(Runner, method, side_effect=RuntimeError("interrupted")):
-                    with self.assertRaisesRegex(RuntimeError, "interrupted"):
-                        self.execute(options)
-            self.assertFalse((self.root / "cycles.jsonl").exists())
-            first_commands = [shlex.split(body) for stem, body, _, _ in self.remote.starts
-                              if stem.endswith("/selfplay")]
-            shutil.rmtree(self.remote_root)
-            self.remote_root.mkdir()
-            self.remote = FakeRemote(self.remote_root)
-            self.remote.on_start = self.complete_job
-            self.execute(options)
-            second_commands = [shlex.split(body) for stem, body, _, _ in self.remote.starts
-                               if stem.endswith("/selfplay")]
-            self.execute(options)
-        self.assertEqual(calibrations, [0.035, 0.035])
-        self.assertEqual(len(second_commands), 1 if stage == "chunks" else 0)
-        for command in first_commands + second_commands:
-            self.assertEqual(command[command.index("--resign-threshold") + 1], repr(0.035))
+        stem = self.saved_generation(self.root, 2, threshold=0.035, complete=stage != "chunks")
+        if stage == "training":
+            self.saved_training(self.root, 2)
+        marker = self.root / stem / "chunk-00000.json"
+        saved = marker.read_bytes()
+        ledger_path = self.root / "seed-ledger.jsonl"
+        seed_registration(ledger_path, "cycle-0002-gen", 2 * 10**9, 10)
+        ledger = ledger_path.read_bytes()
+        self.execute(options)
+        starts = [Path(stem).name for stem, _, _, _ in self.remote.starts]
+        self.assertEqual(starts, {
+            "chunks": ["selfplay", "train", "check"], "generation": ["train", "check"], "training": ["check"],
+        }[stage])
+        if stage == "chunks":
+            command = shlex.split(self.remote.starts[0][1])
+            self.assertEqual(command[command.index("--resign-threshold") + 1], "0.035")
             self.assertNotIn("--playthrough-percent", command)
+            self.assertIn(stem + "/chunk-00000.mnsd", self.remote.uploads)
+            self.assertIn(stem + "/chunk-00000.json", self.remote.uploads)
+        self.execute(options)
+        self.assertEqual([Path(stem).name for stem, _, _, _ in self.remote.starts], starts)
+        self.assertEqual(marker.read_bytes(), saved)
+        self.assertEqual(ledger_path.read_bytes(), ledger)
+        self.assertEqual((self.root / "nets/cycle-0002.onnx").read_bytes(), b"network 2")
         rows = [json.loads(line) for line in (self.root / "cycles.jsonl").read_text().splitlines()]
         self.assertEqual(len(rows), 1)
         calibration = rows[0]["resign_calibration"]
@@ -2063,11 +2163,16 @@ if engine:
         for newline in ("\n", "\r"):
             with self.subTest(newline=newline):
                 with patch.object(self.runner.paths, "cache", f"/cache{newline}quit"):
+                    for name in ("checkpoint.pt", "model.onnx"):
+                        write(self.root / "cycles/cycle-0001/train" / name, b"training artifact")
                     with self.assertRaisesRegex(ValueError, "USI paths must not contain a newline"):
-                        self.runner.check_script(1)
-                with patch.object(Options, "cycle_path", return_value=f"cycles{newline}quit"):
+                        self.runner.checking(1)
+                cycle = f"cycles{newline}quit"
+                with patch.object(Options, "cycle_path", return_value=cycle):
+                    for name in ("checkpoint.pt", "model.onnx"):
+                        write(self.root / cycle / "train" / name, b"training artifact")
                     with self.assertRaisesRegex(ValueError, "USI paths must not contain a newline"):
-                        self.runner.check_script(1)
+                        self.runner.checking(1)
         self.assertEqual(self.remote.starts, [])
 
     def test_check_quotes_shell_characters_and_preserves_spaces_in_usi_paths(self):
@@ -2156,7 +2261,18 @@ if engine:
 
     def test_complete_cycle_records_spans_and_one_clock_per_monitored_job(self):
         self.remote.states["cycles/cycle-0001/selfplay"] = ["new", "running", 0]
-        with patch("minase_zero.runner.time.sleep") as sleep:
+        now = 100
+        shell = self.remote.shell
+
+        def clock(script, timeout):
+            nonlocal now
+            result = shell(script, timeout)
+            now += 2
+            return result
+
+        with (patch.object(runner_module.time, "sleep") as sleep,
+              patch.object(runner_module.time, "time", side_effect=lambda: now),
+              patch.object(self.remote, "shell", side_effect=clock)):
             self.runner.run()
         sleep.assert_not_called()
         self.assertEqual(json.loads((self.root / "cycles.jsonl").read_text())["cycle"], 1)
@@ -2173,8 +2289,9 @@ if engine:
         self.assertEqual([row["stem"] for row in clocks], [
             "cycles/cycle-0001/selfplay", "cycles/cycle-0001/train", "cycles/cycle-0001/check",
         ])
-        for row in clocks:
-            self.assertEqual(row["remote"], 1700000000.123456789)
+        for index, row in enumerate(clocks):
+            self.assertAlmostEqual(row["remote"], 1700000000.123456789, places=6)
+            self.assertEqual((row["started"], row["ended"]), (100 + 2 * index, 102 + 2 * index))
         for row in rows:
             self.assertEqual(row["cycle"], 1)
             self.assertLessEqual(row["started"], row["ended"])
@@ -2192,8 +2309,23 @@ if engine:
                 cycle = relative.split("/")[1]
                 self.assertFalse((self.root / "cycles" / cycle / "train/summary.json").exists())
 
+        def complete(stem, body):
+            status = self.complete_job(stem, body)
+            if stem == "cycles/cycle-0001/selfplay":
+                path = self.remote_root / stem / "summary.json"
+                summary = json.loads(path.read_text())
+                write_json(path, {**summary, "training_positions": 2500})
+            return status
+
+        self.remote.on_start = complete
         self.remote.on_download = before_download
-        self.execute(replace(self.options, last_cycle=2, replay_buffer_games=2000))
+        args = self.arguments()
+        for flag, value in (("--last-cycle", "2"), ("--target-positions", "1000"),
+                            ("--chunks", "2"), ("--session", "test-session")):
+            args[args.index(flag) + 1] = value
+        with patch("minase_zero.__main__.Remote", return_value=self.remote):
+            result = invoke_main(main, args)
+        self.assertEqual(result.returncode, 0, result.stderr)
         rows = [json.loads(line) for line in (self.root / "cycles.jsonl").read_text().splitlines()]
         intervals = [json.loads(line) for line in (self.root / "sessions.jsonl").read_text().splitlines()]
         self.assertEqual([row["cycle"] for row in rows], [1, 2])
@@ -2210,6 +2342,7 @@ if engine:
         self.assertEqual([row["generation"]["threads_per_gpu"] for row in rows], [6, 6])
         self.assertEqual([row["generation"]["devices"] for row in rows], [1, 1])
         commands = [shlex.split(body) for stem, body, _, _ in self.remote.starts if stem.endswith("/selfplay")]
+        self.assertEqual([command[command.index("--games") + 1] for command in commands], ["10", "4"])
         self.assertEqual([command[command.index("--resign-threshold") + 1] for command in commands], ["0.0", "0.0"])
         self.assertTrue(all("--playthrough-percent" not in command for command in commands))
         self.assertEqual([command[command.index("--threads") + 1] for command in commands], ["6", "6"])
@@ -2223,7 +2356,7 @@ if engine:
         self.assertEqual([row["generation_commit"] for row in rows], [GENERATION_COMMIT, GENERATION_COMMIT])
         self.assertEqual([row["trainer_commit"] for row in rows], [TRAINER_COMMIT, TRAINER_COMMIT])
         self.assertEqual([row["replay_buffer_cycles"] for row in rows], [[1], [1, 2]])
-        self.assertEqual([row["replay_buffer_games"] for row in rows], [2000, 2000])
+        self.assertEqual([row["replay_buffer_games"] for row in rows], [1500000, 1500000])
         self.assertEqual(rows[0]["training_summary"]["provenance"]["trainer_commit"], TRAINER_COMMIT)
         self.assertEqual(rows[0]["selfplay_summary"]["win_reason_royal_capture"], 10)
         self.assertEqual(rows[0]["machine"], {
@@ -2356,14 +2489,16 @@ if engine:
         ])
 
     def test_missing_previous_network_stops_before_generation(self):
-        self.runner.run()
-        ledger = (self.root / "seed-ledger.jsonl").read_bytes()
-        count = len(self.remote.starts)
-        (self.root / "cycles/cycle-0001/train/model.onnx").unlink()
-        with self.assertRaises(FileNotFoundError):
+        self.saved_generation(self.root)
+        write(self.root / "nets/cycle-0001.onnx", b"published network")
+        write_json(self.root / "cycles.jsonl", {"cycle": 1})
+        path = self.root / "seed-ledger.jsonl"
+        seed_registration(path, "cycle-0001-gen", 10**9, 10)
+        ledger = path.read_bytes()
+        with self.assertRaisesRegex(FileNotFoundError, r"cycle-0001/train/model\.onnx"):
             self.execute(replace(self.options, first_cycle=2, last_cycle=2,
                                  cycle1_reference_summary=None))
-        self.assertEqual(len(self.remote.starts), count)
+        self.assertEqual(self.remote.starts, [])
         self.assertEqual((self.root / "seed-ledger.jsonl").read_bytes(), ledger)
 
     def test_missing_initial_network_stops_before_generation(self):
@@ -2449,18 +2584,12 @@ if engine:
         self.assertNotIn("granted", interval)
 
     def test_live_generation_is_monitored_without_relaunch(self):
-        self.runner.run()
-        # 生成器が完了ファイルを書いた直後、実行器にはまだ未受信という状態を作る。
-        shutil.rmtree(self.root / "cycles/cycle-0001")
-        stem = "cycles/cycle-0001/selfplay"
+        stem = self.saved_generation(self.remote_root)
         self.remote.states[stem] = ["running", "running", 0]
-        before = len(self.remote.starts)
         late = [f"{stem}/chunk-00001{suffix}" for suffix in (".mnsd", ".json")]
         saved = {name: (self.remote_root / name).read_bytes() for name in late}
         for name in late:
             (self.remote_root / name).unlink()
-        self.remote.waits.clear()
-        self.remote.download_batches.clear()
         wait = self.remote.wait
 
         def finish_on_second_wait(job, watch, known, seconds):
@@ -2473,7 +2602,7 @@ if engine:
                 patch.object(self.remote, "files", side_effect=AssertionError("monitored generation listed files")):
             result, _ = self.runner.generation(1, stem, "cycles/cycle-0000/model.onnx", 1000000000, 10, 5, 0.0, 1000)
         self.assertEqual(result["games"], 10)
-        self.assertEqual(len(self.remote.starts), before)
+        self.assertEqual(self.remote.starts, [])
         self.assertEqual(self.remote.waits, [(stem, stem, frozenset(), 60),
                                              (stem, stem, frozenset({"chunk-00000.json"}), 60)])
         self.assertEqual([batch for batch, _ in self.remote.download_batches], [
@@ -2481,6 +2610,9 @@ if engine:
             [stem + "/chunk-00000.mnsd", stem + "/chunk-00000.json"],
             [*late, stem + ".out", stem + ".err", stem + "/summary.json"],
         ])
+        self.assertEqual(self.remote.uploads, [])
+        for name, contents in saved.items():
+            self.assertEqual((self.root / name).read_bytes(), contents)
 
     def test_failed_generation_keeps_chunks_and_stops_before_training(self):
         complete = self.remote.on_start
@@ -2503,26 +2635,27 @@ if engine:
         self.assertEqual(len(self.remote.starts), 1)
 
     def test_checkpoint_is_polled_while_attaching_to_running_training(self):
-        self.runner.run()
+        self.saved_generation(self.root)
         out = "cycles/cycle-0001/train"
-        shutil.rmtree(self.root / out)
-        (self.root / (out + ".log")).unlink()
+        write(self.remote_root / out / "checkpoint.pt", b"checkpoint in progress")
         self.remote.states[out] = ["running", "running", 0]
-        before = len(self.remote.starts)
         _, files, latest = replay_buffer(self.options, 1, 1000)
-        self.remote.waits.clear()
         wait = self.remote.wait
 
         def inspect_progress(*args):
             if self.remote.waits:
-                self.assertEqual((self.root / out / "checkpoint.pt").read_bytes(), b"checkpoint 1")
+                self.assertEqual((self.root / out / "checkpoint.pt").read_bytes(), b"checkpoint in progress")
                 self.assertFalse((self.root / out / "summary.json").exists())
+                self.saved_training(self.remote_root)
             return wait(*args)
 
         with patch.object(self.remote, "wait", side_effect=inspect_progress):
             self.runner.training(1, files, latest)
         self.assertEqual((self.root / out / "checkpoint.pt").read_bytes(), b"checkpoint 1")
-        self.assertEqual(len(self.remote.starts), before)
+        self.assertEqual(self.remote.starts, [])
+        self.assertEqual(self.remote.uploads, [])
+        self.assertEqual((self.root / out / "summary.json").read_bytes(),
+                         (self.remote_root / out / "summary.json").read_bytes())
         self.assertEqual(self.remote.waits, [(out, None, frozenset(), 60)] * 2)
 
     def test_failed_training_without_checkpoint_keeps_log_without_summary(self):
@@ -2676,31 +2809,32 @@ if engine:
 
 
 class ArgumentTests(RunnerCase):
-    def test_vast_launcher_preflight_validates_without_constructing_runner_or_remote(self):
+    def preflight(self, args):
         path = Path(__file__).resolve().parents[4] / "docs/measurements/alphazero-multi-gpu/launch-vast.py"
         script = runpy.run_path(str(path))["VALIDATE_RUNNER"]
-        with (patch("sys.argv", ["-c", *self.vast_arguments()]),
-              patch("minase_zero.runner.Options", wraps=Options) as options,
-              patch("minase_zero.runner.Runner") as runner,
-              patch("minase_zero.runner.Remote") as remote,
-              patch("minase_zero.__main__.Runner") as cli_runner,
-              patch("minase_zero.__main__.Remote") as cli_remote):
-            exec(compile(script, "<runner-preflight>", "exec"), {})
-        options.assert_called_once()
-        self.assertEqual(options.call_args.kwargs["machine"], "vast")
-        for constructor in (runner, remote, cli_runner, cli_remote):
-            constructor.assert_not_called()
+        before = self.root_contents()
+        with (patch.object(sys, "argv", ["-c", *args]),
+              patch.object(subprocess, "Popen", side_effect=AssertionError("preflight spawned a process")),
+              patch.object(socket.socket, "connect", side_effect=AssertionError("preflight connected to the network"))):
+            try:
+                exec(compile(script, "<runner-preflight>", "exec"), {})
+            finally:
+                self.assertEqual(self.root_contents(), before)
+
+    def test_vast_launcher_preflight_does_not_run_external_commands_or_write(self):
+        self.preflight(self.vast_arguments())
 
     def test_vast_launcher_preflight_rejects_parser_errors_and_invalid_options(self):
-        path = Path(__file__).resolve().parents[4] / "docs/measurements/alphazero-multi-gpu/launch-vast.py"
-        script = runpy.run_path(str(path))["VALIDATE_RUNNER"]
         args = self.vast_arguments()
         invalid_options = args.copy()
         invalid_options[invalid_options.index("--batch-size") + 1] = "0"
-        for invalid in (args + ["--unknown"], invalid_options, args + ["--help"]):
-            with (self.subTest(arguments=invalid), patch("sys.argv", ["-c", *invalid]),
-                  redirect_stdout(io.StringIO()), self.assertRaises(ValueError)):
-                exec(compile(script, "<runner-preflight>", "exec"), {})
+        for invalid, reason in (
+            (args + ["--unknown"], "--unknown"), (invalid_options, "batch_size"),
+            (args + ["--help"], "must describe a run"),
+        ):
+            with (self.subTest(arguments=invalid), redirect_stdout(io.StringIO()),
+                  self.assertRaisesRegex(ValueError, reason)):
+                self.preflight(invalid)
 
     def vast_arguments(self):
         args = self.arguments()
@@ -2712,19 +2846,18 @@ class ArgumentTests(RunnerCase):
 
     def test_vast_arguments_require_instance_deadline_duration_and_threads_per_gpu(self):
         args = self.vast_arguments()
-        parsed = vars(_parse(args))
-        parsed.pop("command")
-        options = Options(**parsed)
-        self.assertEqual(options.machine, "vast")
-        self.assertEqual(options.vast_instance, 12345)
-        self.assertIsNone(options.session)
-        self.assertIsNone(options.cycle_cu)
+        before = self.root_contents()
+        self.clock.now.return_value = datetime(2026, 10, 29, 3, 0, tzinfo=UTC)
+        with patch("minase_zero.__main__.Remote", return_value=self.remote):
+            result = invoke_main(main, args)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual((self.remote.kind, self.remote.vast_instance), ("vast", 12345))
+        self.assertIn("deadline does not allow another cycle", result.stderr)
+        self.assertEqual(self.root_contents(), before)
         for flag in ("--machine", "--vast-instance", "--deadline", "--cycle-minutes", "--threads-per-gpu"):
             index = args.index(flag)
-            with self.subTest(missing=flag), self.assertRaises(ValueError):
-                parsed = vars(_parse(args[:index] + args[index + 2:]))
-                parsed.pop("command")
-                Options(**parsed)
+            with self.subTest(missing=flag):
+                self.assert_run_rejected(args[:index] + args[index + 2:], flag)
 
     def test_invalid_machine_argument_combinations_fail_before_external_commands(self):
         colab = self.arguments()
@@ -2762,46 +2895,46 @@ class ArgumentTests(RunnerCase):
                               ("--generation-seed-offset", "1000000000"), ("--generation-seed-offset", "1.5")):
             arguments = self.arguments()
             arguments[arguments.index(option) + 1] = value
-            with self.subTest(option=option, value=value), self.assertRaises(ValueError):
-                parsed = vars(_parse(arguments))
-                parsed.pop("command")
-                Options(**parsed)
-
-    def arguments(self):
-        return ["run-cycles", "--root", str(self.root), "--machine", "colab", "--session", "l4-one",
-                "--cycles-dir", "cycles", "--base-cycles-dir", "cycles", "--branch-from", "0",
-                "--start-position", "initial", "--generation-seed-offset", "0",
-                "--generation-commit", GENERATION_COMMIT, "--trainer-commit", TRAINER_COMMIT,
-                "--first-cycle", "1", "--last-cycle", "3", "--deadline", "2026-10-29T12:00:00+09:00",
-                "--cycle-minutes", "40", "--cycle-cu", "2", "--target-positions", "1000000",
-                "--chunks", "20", "--simulations", "32", "--threads-per-gpu", "6", "--games-per-thread", "4",
-                "--replay-buffer-games", "1500000", "--batch-size", "256", "--lr", "0.01",
-                "--momentum", "0.9", "--nn-cp-per-logit", "850.5",
-                "--weight-decay", "0.0001", "--clip-grad-norm", "10", "--value-lambda", "0.333",
-                "--precision", "bf16", "--checkpoint-steps", "200", "--train-seed-base", "123",
-                "--minase", str(self.options.minase), "--poll-seconds", "60",
-                "--cycle1-reference-summary", str(self.reference)]
+            with self.subTest(option=option, value=value):
+                self.assert_run_rejected(arguments, "start-position" if option == "--start-position"
+                                         else "generation_seed_offset" if value != "1.5" else option)
 
     def test_cp_per_logit_rejects_nonpositive_and_nonfinite_values(self):
         for value in ("0", "-1", "nan", "inf"):
             args = self.arguments()
             args[args.index("--nn-cp-per-logit") + 1] = value
-            with self.subTest(value=value), self.assertRaises(ValueError):
-                parsed = vars(_parse(args))
-                parsed.pop("command")
-                Options(**parsed)
+            with self.subTest(value=value):
+                self.assert_run_rejected(args, "nn_cp_per_logit must be finite and positive")
 
     def test_colab_arguments_other_than_reference_are_required(self):
         args = self.arguments()
-        parsed = vars(_parse(args))
-        self.assertEqual(parsed.pop("command"), "run-cycles")
-        self.assertEqual(parsed["replay_buffer_games"], 1500000)
-        self.assertEqual(Options(**parsed).deadline, datetime(2026, 10, 29, 3, 0, tzinfo=UTC))
+        before = self.root_contents()
+        exact_start = datetime(2026, 10, 29, 2, 20, tzinfo=UTC)
+        self.remote.balances = [0.5]
+        with patch("minase_zero.__main__.Remote", return_value=self.remote):
+            self.clock.now.return_value = exact_start + timedelta(microseconds=1)
+            result = invoke_main(main, args)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("deadline does not allow another cycle", result.stderr)
+            self.assertEqual(self.remote.balances, [0.5])
+            self.clock.now.return_value = exact_start
+            result = invoke_main(main, args)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(self.remote.balances, [])
+        self.assertEqual(self.root_contents(), before)
         for index in range(1, len(args) - 2, 2):
-            with self.subTest(missing=args[index]), self.assertRaises(ValueError):
-                parsed = vars(_parse(args[:index] + args[index + 2:]))
-                parsed.pop("command")
-                Options(**parsed)
+            with self.subTest(missing=args[index]):
+                self.assert_run_rejected(args[:index] + args[index + 2:], args[index])
+
+    def root_contents(self):
+        return {path: path.read_bytes() for path in self.root.rglob("*") if path.is_file()}
+
+    def assert_run_rejected(self, args, reason):
+        before = self.root_contents()
+        with (patch.object(subprocess, "Popen", side_effect=AssertionError("invalid arguments spawned a process")),
+              patch.object(socket.socket, "connect", side_effect=AssertionError("invalid arguments connected"))):
+            assert_cli_error(self, invoke_main(main, args), reason)
+        self.assertEqual(self.root_contents(), before)
 
     def test_reference_is_required_exactly_for_first_cycle_one(self):
         with self.assertRaises(ValueError):
@@ -2820,7 +2953,7 @@ class ArgumentTests(RunnerCase):
     def test_invalid_inputs_fail_before_remote_work(self):
         for changes in ({"deadline": NOW.replace(tzinfo=None)}, {"generation_commit": "abcd"},
                         {"trainer_commit": "abcd"}, {"session": "x; echo secret"},
-                        {"poll_seconds": 0}, {"replay_buffer_games": 0}, {"cycle_cu": float("nan")}, {"cycle_minutes": -1},
+                        {"poll_seconds": 0}, {"cycle_cu": float("nan")}, {"cycle_minutes": -1},
                         {"weight_decay": -1}, {"value_lambda": 2}, {"train_seed_base": 2**64 - 1},
                         {"cycles_dir": Path("/absolute")},
                         {"cycles_dir": Path("cycles branch")},

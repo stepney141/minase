@@ -14,11 +14,13 @@ from pathlib import Path
 import struct
 import tempfile
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import minase_mnsd_reader
 import torch
 
+from minase_zero import external
 from minase_zero.__main__ import main
 from minase_zero.data import read_file, read_replay_buffer
 from minase_zero.external import external_eval
@@ -100,8 +102,6 @@ class ExternalEvaluationTests(unittest.TestCase):
         # 1局目は勝ち1局面で一致1、2局目は負け・勝ち・負けで一致は1/3。
         self.assertAlmostEqual(actual["value_result"], (2 * WIN_LOSS + LOSS_LOSS) / 3, places=5)
         self.assertAlmostEqual(actual["policy_agreement"], 2 / 3, places=5)
-        self.assertNotAlmostEqual(actual["value_result"], (WIN_LOSS + LOSS_LOSS) / 2, places=5)
-        self.assertNotAlmostEqual(actual["policy_agreement"], 1 / 2, places=5)
         self.assertEqual(summary["bands"][0], {"first_move": 1, "last_move": 40, **actual})
         self.assertEqual(summary["bands"][1:], [
             {"first_move": first, "last_move": last, "game_count": 0, "position_count": 0,
@@ -255,9 +255,29 @@ class ExternalEvaluationTests(unittest.TestCase):
             "sha256": hashlib.sha256(data_bytes).hexdigest(), "rule_set": "lishogi",
             "generation_commit": "a" * 40, "seed": 11, "game_count": 3,
         })
-        self.assertGreater(summary["elapsed_seconds"], 0)
+        self.assertGreaterEqual(summary["elapsed_seconds"], 0)
         self.assertTrue(math.isfinite(summary["elapsed_seconds"]))
         self.assertEqual(text, json.dumps(summary, ensure_ascii=False, allow_nan=False, indent=2) + "\n")
+
+        # Advance a local clock at actual I/O, inference and serialization boundaries.
+        seconds = 10
+
+        def takes(duration, action):
+            def run(*args, **kwargs):
+                nonlocal seconds
+                value = action(*args, **kwargs)
+                seconds += duration
+                return value
+            return run
+
+        timed = self.directory / "timed.json"
+        with (patch.object(external, "time", SimpleNamespace(perf_counter=lambda: seconds)),
+              patch.object(external.minase_mnsd_reader, "read_validation",
+                           takes(2, external.minase_mnsd_reader.read_validation)),
+              patch.object(ZeroNet, "forward_logits", takes(3, ZeroNet.forward_logits)),
+              patch.object(external, "json", SimpleNamespace(dumps=takes(7, json.dumps)))):
+            external_eval(self.checkpoint, self.data, "cpu", timed)
+        self.assertEqual(json.loads(timed.read_text())["elapsed_seconds"], 5)
 
     def test_every_cli_argument_is_required_and_device_is_restricted(self) -> None:
         out = self.directory / "missing.json"

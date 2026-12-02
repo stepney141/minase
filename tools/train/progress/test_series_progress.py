@@ -17,6 +17,8 @@ import sys
 import tempfile
 import unittest
 
+import numpy as np
+from PIL import Image
 from matplotlib.collections import LineCollection
 from matplotlib.lines import Line2D
 from matplotlib.patches import FancyArrowPatch
@@ -320,12 +322,13 @@ class ProgressTest(unittest.TestCase):
                 self.assert_cycle_record_error_preserves_csv(path, "cycle", len(numbers))
 
     def test_collect_cycles_record_rejects_empty_and_malformed_lines(self):
-        for content, line in (("", 1), ("\n", 1), ("{", 1), ("[]\n", 1),
-                              (json.dumps(cycle_record()) + "\n\n", 2)):
+        for content, line, field in (("", 1, "cycle"), ("\n", 1, "JSON"), ("{", 1, "JSON"),
+                                     ("[]\n", 1, "JSON"),
+                                     (json.dumps(cycle_record()) + "\n\n", 2, "JSON")):
             with self.subTest(content=content):
                 path = self.root / "cycles.jsonl"
                 path.write_text(content, encoding="utf-8")
-                self.assert_cycle_record_error_preserves_csv(path, "cycle" if content == "" else "", line)
+                self.assert_cycle_record_error_preserves_csv(path, field, line)
         path.unlink()
         self.assert_cycle_record_error_preserves_csv(path, "JSON", 1)
 
@@ -378,15 +381,20 @@ class ProgressTest(unittest.TestCase):
                 self.assert_cycle_record_error_preserves_csv(path, field, 1)
 
     def test_collect_cycles_record_checks_measurements_before_writing(self):
-        path = self.write_cycles_record([cycle_record()])
-        for name in ("cycles.csv", "strength.csv", "validation.csv"):
-            (self.series / name).write_bytes(b"previous\n")
+        record = self.write_cycles_record([cycle_record()])
+        before = {self.series / f"{name}.csv": f"previous {name}\n".encode()
+                  for name in ("cycles", "strength", "validation")}
         del self.diagnosis["diagnostics"]["value_result"]
         self.write_sources()
-        with self.assertRaisesRegex(ValueError, "diagnostic.json.*value_result"):
-            progress.collect(self.series, self.root, cycles_record=path)
-        for name in ("cycles.csv", "strength.csv", "validation.csv"):
-            self.assertEqual((self.series / name).read_bytes(), b"previous\n")
+        for cycles_record in (None, record):
+            with self.subTest(cycles_record=cycles_record):
+                for path, content in before.items():
+                    path.write_bytes(content)
+                with self.assertRaises(ValueError) as caught:
+                    progress.collect(self.series, self.root, cycles_record=cycles_record)
+                self.assertIn(str(self.diagnostic_path), str(caught.exception))
+                self.assertIn("value_result", str(caught.exception))
+                self.assertEqual({path: path.read_bytes() for path in before}, before)
 
     def test_collected_cycles_plot_setting_change_at_cycle_start(self):
         records = [cycle_record(number) for number in (1, 2, 3)]
@@ -399,9 +407,8 @@ class ProgressTest(unittest.TestCase):
                      if item.get_gid() is not None and item.get_gid().startswith("setting:")]
             self.assertEqual(len(lines), 1)
             self.assertEqual(lines[0].get_gid(), "setting:c3")
-            self.assertEqual(list(lines[0].get_xdata()), [0.00024, 0.00024])
+            np.testing.assert_allclose(lines[0].get_xdata(), [0.00024, 0.00024])
         self.assertEqual([item.get_text() for item in artists(figure, "setting-label:")], ["lr=0.02"])
-        self.assertEqual(progress.plot(self.series).read_bytes()[:8], b"\x89PNG\r\n\x1a\n")
 
     def test_collect_sorts_rows_and_selects_named_run(self):
         records = [summary(name) for name in ("z", "a", "h", "n")]
@@ -605,15 +612,6 @@ class ProgressTest(unittest.TestCase):
                 self.write_sources()
                 self.assert_collect_error("diagnostic.json", "bands")
 
-    def test_collect_rejects_before_overwriting_outputs(self):
-        for name in ("strength.csv", "validation.csv"):
-            (self.series / name).write_text("previous\n", encoding="utf-8")
-        del self.diagnosis["diagnostics"]["value_result"]
-        self.write_sources()
-        self.assert_collect_error("diagnostic.json", "value_result")
-        for name in ("strength.csv", "validation.csv"):
-            self.assertEqual((self.series / name).read_text(), "previous\n")
-
     def test_read_rejects_unknown_measurement_cycles(self):
         for name in ("strength", "validation"):
             with self.subTest(name=name):
@@ -798,22 +796,25 @@ class ProgressTest(unittest.TestCase):
         }
         self.assertEqual(len(metrics), len(expected))
         for name, values in expected.items():
-            self.assertEqual(list(metrics[f"cycles:{name}"].get_ydata()), values)
-            self.assertEqual(list(metrics[f"cycles:{name}"].get_xdata()), [1.0, 3.0, 6.0])
+            np.testing.assert_allclose(metrics[f"cycles:{name}"].get_ydata(), values)
+            np.testing.assert_allclose(metrics[f"cycles:{name}"].get_xdata(), [1.0, 3.0, 6.0])
         self.assertIn("per position", metrics["cycles:train_value_result"].get_label())
         external = artists(figure, "validation:main:value_result")[0]
         self.assertIn("per game", external.get_label())
-        self.assertEqual(list(external.get_xdata()), [0.0, 6.0])
-        self.assertEqual(list(external.get_ydata()), [0.7, 0.7])
+        np.testing.assert_allclose(external.get_xdata(), [0.0, 6.0])
+        np.testing.assert_allclose(external.get_ydata(), [0.7, 0.7])
         baseline = artists(figure, "value:ln2")[0]
-        self.assertEqual(list(baseline.get_ydata()), [math.log(2), math.log(2)])
+        np.testing.assert_allclose(baseline.get_ydata(), [math.log(2), math.log(2)])
         for index in (3, 5):
             self.assertIsInstance(figure.axes[index].yaxis.get_major_formatter(), PercentFormatter)
         top_axis = figure.axes[0].child_axes[0]
-        self.assertEqual(list(top_axis.get_xticks()), [0.0, 3.0, 6.0])
+        np.testing.assert_allclose(top_axis.get_xticks(), [0.0, 3.0, 6.0])
         self.assertEqual([item.get_text() for item in top_axis.get_xticklabels()], ["c0", "c2", "c3"])
         empty_band = artists(figure, "validation:main:policy_agreement_201_up")[0]
-        self.assertFalse(any(math.isfinite(value) for value in empty_band.get_xydata()[:, 1]))
+        coordinates = empty_band.get_xydata()
+        self.assertEqual(coordinates.shape, (2, 2))
+        np.testing.assert_allclose(coordinates[:, 0], [0.0, 6.0])
+        self.assertTrue(np.isnan(coordinates[:, 1]).all())
 
     def test_setting_changes_are_at_previous_cumulative_and_do_not_cross_blanks(self):
         rows = cycle_rows()
@@ -831,7 +832,7 @@ class ProgressTest(unittest.TestCase):
             lines = [item for item in axis.lines
                      if item.get_gid() is not None and item.get_gid().startswith("setting:")]
             self.assertEqual(len(lines), 2)
-            self.assertEqual([list(item.get_xdata()) for item in lines], [[1.0, 1.0], [10.0, 10.0]])
+            np.testing.assert_allclose([item.get_xdata() for item in lines], [[1.0, 1.0], [10.0, 10.0]])
         annotations = [item.get_text() for item in figure.axes[0].texts]
         self.assertIn("window=3", annotations)
         self.assertIn("rate=0.1", annotations)
@@ -875,8 +876,10 @@ class ProgressTest(unittest.TestCase):
                                  "--reference", str(self.series)],
                                 cwd=self.root, text=True, capture_output=True, timeout=30)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(output.read_bytes()[:8], b"\x89PNG\r\n\x1a\n")
-        self.assertGreater(output.stat().st_size, 1000)
+        with Image.open(output, formats=("PNG",)) as image:
+            image.load()
+            self.assertGreater(image.width, 0)
+            self.assertGreater(image.height, 0)
 
 
 if __name__ == "__main__":

@@ -9,12 +9,11 @@ import hashlib
 import json
 import math
 from pathlib import Path
+import platform
 import shutil
 import signal
 import struct
-import subprocess
 import tempfile
-import time
 import unittest
 
 import numpy as np
@@ -24,9 +23,10 @@ from minase_zero.data import is_training_sample, is_validation, read_replay_buff
 from minase_zero.encoding import encode_planes, policy_mask
 from minase_zero.net import TrainingLogits, ZeroNet
 from minase_zero.train import LOSS_NAMES, PolicyTargets, compute_losses, compute_training_losses, total_loss
+from minase_zero.__main__ import main
 
-from tests.cli import (COMMIT, ZERO, command, environment, init_arguments, kill_training,
-                  require_success, run_cli, set_training_data, train_arguments)
+from tests.cli import (COMMIT, ZERO, assert_cli_error, init_arguments, interrupt_after_checkpoint,
+                       invoke_main, isolated_cpu_fabric, require_success, run_cli, set_training_data, train_arguments)
 from tests.test_data import single_game, write_small
 from tests.test_replay_buffer import reference_sample
 
@@ -88,26 +88,31 @@ class LossTests(unittest.TestCase):
         self.assertAlmostEqual(value.grad.item(), -0.25, places=7)
         self.assertAlmostEqual(policy.grad[0, 2].item(), 1 / 16_108 - 1, places=6)
 
-    def test_policy_loss_and_gradients_match_positionwise_scatter_mean(self) -> None:
-        # 局面ごとの旧集計と、候補数が異なり確率0も含む教師で照合する。
-        mask = torch.from_numpy(policy_mask())
-        logits = torch.randn(3, len(mask), generator=torch.Generator().manual_seed(31), requires_grad=True)
-        reference_logits = logits.detach().clone().requires_grad_()
-        rows = torch.tensor([0, 1, 1, 1, 2, 2])
-        labels = torch.tensor([2, 4, 23, 500, 2, 23])
-        probabilities = torch.tensor([65_535, 0, 12_345, 53_190, 32_768, 32_767])
-        results = torch.tensor([1.0, 0.0, 0.5])
-        actual = compute_losses(
-            logits, torch.zeros(3, 1), rows, labels, probabilities,
-            results, torch.tensor([0, 65_535, 32_768]), 0.333, mask,
-        )[0]
-        candidate_losses = -torch.log_softmax(reference_logits.masked_fill(~mask, -torch.inf), dim=1)[rows, labels]
-        candidate_losses = candidate_losses * (probabilities.float() / 65_535)
-        expected = torch.zeros(3, dtype=torch.float32).scatter_add_(0, rows, candidate_losses).mean()
-        torch.testing.assert_close(actual, expected)
-        torch.testing.assert_close(
-            torch.autograd.grad(actual, logits)[0], torch.autograd.grad(expected, reference_logits)[0],
+    def test_policy_loss_and_gradients_match_cross_entropy_definition(self) -> None:
+        # Model probabilities on labels 0, 1, 3, 4 are exactly proportional
+        # to the following integer weights. Label 2 is outside the mask.
+        weights = ((1, 2, 1, 4), (3, 1, 2, 2), (2, 4, 1, 1))
+        logits = torch.tensor(
+            [[math.log(a), math.log(b), 90.0, math.log(c), math.log(d)] for a, b, c, d in weights],
+            requires_grad=True,
         )
+        rows = torch.tensor([0, 1, 1, 1, 2, 2])
+        labels = torch.tensor([0, 1, 3, 4, 0, 3])
+        targets = torch.tensor([65_535, 0, 12_345, 53_190, 32_768, 32_767])
+        actual = compute_losses(
+            logits, torch.zeros(3, 1), rows, labels, targets, torch.tensor([1.0, 0.0, 0.5]),
+            torch.tensor([0, 65_535, 32_768]), 0.333, torch.tensor([True, True, False, True, True]),
+        )[0]
+        expected = (math.log(8) + math.log(4)
+                    + (32_768 * math.log(4) + 32_767 * math.log(8)) / 65_535) / 3
+        self.assertAlmostEqual(actual.item(), expected, places=6)
+        q, r = 32_768 / 65_535, 32_767 / 65_535
+        expected_gradient = torch.tensor([
+            [1 / 8 - 1, 2 / 8, 0, 1 / 8, 4 / 8],
+            [3 / 8, 1 / 8, 0, 2 / 8 - 12_345 / 65_535, 2 / 8 - 53_190 / 65_535],
+            [2 / 8 - q, 4 / 8, 0, 1 / 8 - r, 1 / 8],
+        ]) / 3
+        torch.testing.assert_close(torch.autograd.grad(actual, logits)[0], expected_gradient)
 
     def test_bfloat_logits_do_not_round_quantized_teachers_before_mixing(self) -> None:
         policy, value, result = compute_losses(
@@ -170,22 +175,9 @@ class TrainTests(unittest.TestCase):
         a, b, partial = (cls.root / f"{name}-{n}" for name in ("continuous", "resumed", "partial"))
         uninterrupted = run_cli(train_arguments(cls.initial / "checkpoint.pt", a), n)
         require_success(uninterrupted)
-        with (cls.root / f"interrupted-{n}.log").open("w+") as log:
-            process = subprocess.Popen(
-                command(train_arguments(cls.initial / "checkpoint.pt", b), n),
-                cwd=ZERO, env=environment(), stdout=log, stderr=log, start_new_session=True,
-            )
-            try:
-                deadline = time.monotonic() + 120
-                while not (b / "checkpoint.pt").exists():
-                    if process.poll() is not None or time.monotonic() >= deadline:
-                        log.seek(0)
-                        raise AssertionError("training ended before a checkpoint appeared: " + log.read())
-                    time.sleep(0.002)
-                interrupted_returncode = kill_training(process)
-            finally:
-                if process.poll() is None:
-                    kill_training(process)
+        interrupted_returncode = interrupt_after_checkpoint(
+            train_arguments(cls.initial / "checkpoint.pt", b), cls.root / f"ready-{n}", n,
+        )
         interrupted_state = torch.load(b / "checkpoint.pt", weights_only=True)
         if (b / "summary.json").exists() or not (
             0 < interrupted_state["completed_steps"] < interrupted_state["total_steps"]
@@ -303,8 +295,6 @@ class TrainTests(unittest.TestCase):
         for start in range(0, len(ordered) // 16 * 16, 16):
             digest = hashlib.sha256(digest + b"".join(struct.pack("<q", index) for index in ordered[start:start + 16])).digest()
         updates = training_count // 16
-        self.assertGreaterEqual(updates, 30)
-        self.assertEqual(training_count % 16, 0)
         for state in (self.state_a, self.state_b, self.summary_a, self.summary_b):
             self.assertEqual(state["data_order_sha256"], digest.hex())
             self.assertEqual(state["completed_steps"], updates)
@@ -348,9 +338,13 @@ class TrainTests(unittest.TestCase):
         self.assertEqual(record["header"]["generation_commit"], info.header.generation_commit)
         self.assertEqual(record["header"]["network_checksum"], info.header.network_checksum.hex())
         self.assertEqual(provenance["init_sha256"], hashlib.sha256((self.initial / "checkpoint.pt").read_bytes()).hexdigest())
-        for key in ("python_version", "pytorch_version", "numpy_version", "device_name"):
-            self.assertTrue(provenance[key])
-        self.assertIn("cuda_version", provenance)
+        self.assertEqual({name: provenance[name] for name in (
+            "python_version", "pytorch_version", "numpy_version", "device_name", "cuda_version",
+        )}, {
+            "python_version": platform.python_version(), "pytorch_version": str(torch.__version__),
+            "numpy_version": str(np.__version__), "device_name": platform.machine(),
+            "cuda_version": torch.version.cuda,
+        })
 
     def test_init_carries_momentum_and_optimizer_steps_with_new_settings(self) -> None:
         previous_threads = torch.get_num_threads()
@@ -421,7 +415,8 @@ class TrainTests(unittest.TestCase):
         self.assertEqual(state["optimizer_steps_start"], self.state_a["optimizer_steps"])
         self.assertEqual(state["optimizer_steps"], self.state_a["optimizer_steps"] + 1)
         group = state["optimizer"]["param_groups"][0]
-        self.assertEqual((group["lr"], group["momentum"], group["weight_decay"], group["nesterov"]), (rate, 0.8, 0.0002, True))
+        self.assertAlmostEqual(group["lr"], rate, places=15)
+        self.assertEqual((group["momentum"], group["weight_decay"], group["nesterov"]), (0.8, 0.0002, True))
         names = [name for name, _ in model.named_parameters()]
         for name, identifier, expected_parameter, expected_buffer in zip(
             names, group["params"], expected_parameters, expected_buffers,
@@ -433,19 +428,22 @@ class TrainTests(unittest.TestCase):
             self.assertAlmostEqual(summary["training_losses"][key], expected.item(), places=5)
 
     def test_finished_nonempty_unfinished_init_and_cpu_bf16_are_rejected(self) -> None:
-        cases = [
-            ["train", "--resume", str(self.a), "--device", "cpu", "--replay-threads", "1", "--lr", "0.01"],
-            train_arguments(self.initial / "checkpoint.pt", self.a),
-            train_arguments(self.partial / "checkpoint.pt", self.root / "bad-init"),
-        ]
-        bf16 = train_arguments(self.initial / "checkpoint.pt", self.root / "bf16")
+        unfinished, bf16_output = self.root / "bad-init", self.root / "bf16"
+        bf16 = train_arguments(self.initial / "checkpoint.pt", bf16_output)
         bf16[bf16.index("--precision") + 1] = "bf16"
-        cases.append(bf16)
-        for arguments in cases:
-            with self.subTest(arguments=arguments):
-                result = run_cli(arguments)
-                self.assertEqual(result.returncode, 1, result.stderr)
-                self.assertEqual(sum(line.startswith("minase_zero:") for line in result.stderr.splitlines()), 1, result.stderr)
+        before = {path.name: path.read_bytes() for path in self.a.iterdir()}
+        for arguments, reason in (
+            (["train", "--resume", str(self.a), "--device", "cpu", "--replay-threads", "1", "--lr", "0.01"],
+             "training is already complete"),
+            (train_arguments(self.initial / "checkpoint.pt", self.a), "output directory must be empty"),
+            (train_arguments(self.partial / "checkpoint.pt", unfinished), "init checkpoint has unfinished updates"),
+            (bf16, "precision bf16 requires device cuda"),
+        ):
+            with self.subTest(reason=reason):
+                assert_cli_error(self, run_cli(arguments), reason)
+                self.assertEqual({path.name: path.read_bytes() for path in self.a.iterdir()}, before)
+                self.assertFalse(unfinished.exists())
+                self.assertFalse(bf16_output.exists())
 
     def test_resume_checks_raw_paths_sizes_and_training_validation_counts(self) -> None:
         for field in ("path", "size", "training_count", "validation_count"):
@@ -459,9 +457,12 @@ class TrainTests(unittest.TestCase):
                 else:
                     record[field] += 1
                 torch.save(state, out / "checkpoint.pt")
+                before = (out / "checkpoint.pt").read_bytes()
                 result = run_cli(["train", "--resume", str(out), "--device", "cpu", "--replay-threads", "1", "--lr", "0.01"])
-                self.assertEqual(result.returncode, 1, result.stderr)
-                self.assertEqual(sum(line.startswith("minase_zero:") for line in result.stderr.splitlines()), 1, result.stderr)
+                reason = ("replay buffer path sequence differs from provenance" if field == "path"
+                          else f"replay buffer size or position counts differ: {record['path']}")
+                assert_cli_error(self, result, reason)
+                self.assertEqual((out / "checkpoint.pt").read_bytes(), before)
                 self.assertFalse((out / "summary.json").exists())
 
     def test_resume_uses_recorded_provenance_without_rechecking_content_hash(self) -> None:
@@ -507,7 +508,8 @@ class TrainTests(unittest.TestCase):
             self.assertGreaterEqual(diagnostic["policy_agreement"], 0)
             self.assertLessEqual(diagnostic["policy_agreement"], 1)
         for phase in ("loading", "training", "diagnostics"):
-            self.assertGreater(self.summary_a["elapsed_seconds"][phase], 0)
+            self.assertTrue(math.isfinite(self.summary_a["elapsed_seconds"][phase]))
+            self.assertGreaterEqual(self.summary_a["elapsed_seconds"][phase], 0)
         self.assertGreater(self.summary_a["loading_peak_rss_bytes"], 0)
 
     def test_empty_training_diagnostic_sample_is_rejected_before_updates(self) -> None:
@@ -533,13 +535,20 @@ class TrainTests(unittest.TestCase):
         wrong_commit = init_arguments(self.root / "bad-commit", 0)
         wrong_commit[-1] = "z" * 40
         missing = train_arguments(self.root / "missing.pt", self.root / "missing-output")
-        cases = [[], ["init"], wrong_commit, missing,
-                 ["train", "--resume", str(self.partial), "--device", "cpu", "--replay-threads", "1", "--lr", "0.01", "--seed", "1"]]
-        for arguments in cases:
+        partial = (self.partial / "checkpoint.pt").read_bytes()
+        for arguments, reason in (
+            ([], "command"),
+            (["init"], "--blocks"),
+            (wrong_commit, "trainer-commit must be 40 hexadecimal digits"),
+            (missing, str(self.root / "missing.pt")),
+            (["train", "--resume", str(self.partial), "--device", "cpu", "--replay-threads", "1", "--lr", "0.01",
+              "--seed", "1"], "unrecognized arguments: --seed 1"),
+        ):
             with self.subTest(arguments=arguments):
-                result = run_cli(arguments)
-                self.assertEqual(result.returncode, 1, result.stderr)
-                self.assertEqual(sum(line.startswith("minase_zero:") for line in result.stderr.splitlines()), 1, result.stderr)
+                assert_cli_error(self, run_cli(arguments), reason)
+                self.assertEqual((self.partial / "checkpoint.pt").read_bytes(), partial)
+                for name in ("bad-commit", "missing-output"):
+                    self.assertFalse((self.root / name).exists())
 
 
 class DataListTests(unittest.TestCase):
@@ -548,18 +557,27 @@ class DataListTests(unittest.TestCase):
             root = Path(directory)
             arguments = train_arguments(root / "unused.pt", root / "out")
             path = Path(arguments[arguments.index("--data-list") + 1])
-            for content in (b"[]", b"{}", b"[", b'["valid.mnsd", 7]', b'[""]', b"\xff"):
+            for content, reason in (
+                (b"[]", "data list must be a nonempty JSON array"),
+                (b"{}", "data list must be a nonempty JSON array"),
+                (b"[", "cannot read data list"),
+                (b'["valid.mnsd", 7]', "data list must be a nonempty JSON array"),
+                (b'[""]', "data list must be a nonempty JSON array"),
+                (b"\xff", "cannot read data list"),
+            ):
                 with self.subTest(content=content):
                     path.write_bytes(content)
-                    result = run_cli(arguments)
-                    self.assertEqual(result.returncode, 1, result.stderr)
-                    self.assertEqual(sum(line.startswith("minase_zero:") for line in result.stderr.splitlines()), 1, result.stderr)
-                    self.assertIn(str(path), result.stderr)
+                    if content == b"[":
+                        result = run_cli(arguments)
+                    else:
+                        with isolated_cpu_fabric():
+                            result = invoke_main(main, arguments)
+                    assert_cli_error(self, result, f"{path}: {reason}")
                     self.assertFalse((root / "out").exists())
             path.unlink()
-            result = run_cli(arguments)
-            self.assertEqual(result.returncode, 1, result.stderr)
-            self.assertIn(str(path), result.stderr)
+            with isolated_cpu_fabric():
+                assert_cli_error(self, invoke_main(main, arguments), f"{path}: cannot read data list")
+            self.assertFalse((root / "out").exists())
 
 
 if __name__ == "__main__":

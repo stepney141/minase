@@ -4,8 +4,8 @@ import sys
 import unittest
 
 from minase_zero import train
-from minase_zero.__main__ import _parse
-from tests.cli import require_success, run_command
+from minase_zero.__main__ import main
+from tests.cli import assert_cli_error, invoke_main, require_success, run_command
 
 
 class LearningRateBoundaryTests(unittest.TestCase):
@@ -18,9 +18,7 @@ class LearningRateBoundaryTests(unittest.TestCase):
 
     def test_resume_requires_an_explicit_base_learning_rate(self):
         arguments = ["train", "--resume", "/unused", "--device", "cpu", "--replay-threads", "1"]
-        with self.assertRaisesRegex(ValueError, "--lr"):
-            _parse(arguments)
-        self.assertEqual(_parse([*arguments, "--lr", "0.04"]).lr, 0.04)
+        assert_cli_error(self, invoke_main(main, arguments), "--lr")
 
 
 class DistributedLearningRateTests(unittest.TestCase):

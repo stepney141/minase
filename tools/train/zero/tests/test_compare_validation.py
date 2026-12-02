@@ -264,9 +264,16 @@ class ComparisonFileTests(unittest.TestCase):
         write_small(training, [single_game(3, 0, 0, 123, (65535,))], "lishogi")
         alias = self.directory / "alias.mnsd"
         alias.symlink_to(FIXTURE)
-        for paths in ([FIXTURE, alias], [FIXTURE, copied], [empty], [training]):
-            with self.subTest(paths=paths), redirect_stderr(io.StringIO()):
+        no_validation = "each validation game must have a positive integer position count"
+        for paths, reason in (
+            ([FIXTURE, alias], "duplicate normalized MNSD path"),
+            ([FIXTURE, copied], f"{copied}: duplicate game (seed=20261038, game=1)"),
+            ([empty], no_validation),
+            ([training], no_validation),
+        ):
+            with self.subTest(paths=paths), redirect_stderr(io.StringIO()) as errors:
                 self.assertEqual(compare.main(self.arguments(paths, self.candidate)), 1)
+                self.assertIn(reason, errors.getvalue())
                 self.assertFalse(self.out.exists())
 
     def test_nonfinite_network_losses_fail_without_output(self) -> None:
@@ -274,8 +281,9 @@ class ComparisonFileTests(unittest.TestCase):
         state = _load_checkpoint(self.candidate)
         state["model"]["policy_head.3.bias"].fill_(torch.nan)
         torch.save(state, checkpoint)
-        with redirect_stderr(io.StringIO()):
+        with redirect_stderr(io.StringIO()) as errors:
             self.assertEqual(compare.main(self.arguments([FIXTURE], checkpoint)), 1)
+        self.assertIn(f"{FIXTURE.resolve()}: non-finite validation loss", errors.getvalue())
         self.assertFalse(self.out.exists())
 
     def test_existing_output_is_preserved(self) -> None:

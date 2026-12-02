@@ -70,7 +70,9 @@ class CompileTests(unittest.TestCase):
         initial = torch.load(self.root / "initial/checkpoint.pt", weights_only=True)["model"]
         trained = torch.load(self.root / "trained/checkpoint.pt", weights_only=True)["model"]
         self.assertEqual(set(trained), set(initial))
-        self.assertTrue(any(not torch.equal(trained[key], initial[key]) for key in initial))
+        # SGD updates the value head's learned bias; running BN buffers cannot change it.
+        key = "value_head.6.bias"
+        self.assertFalse(torch.equal(trained[key], initial[key]), key)
         for key in initial:
             with self.subTest(key=key):
                 self.assertEqual(trained[key].shape, initial[key].shape)

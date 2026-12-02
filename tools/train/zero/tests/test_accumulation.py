@@ -11,11 +11,10 @@ import numpy as np
 import torch
 
 from minase_zero.data import read_file
-from minase_zero.encoding import policy_mask
+from minase_zero.encoding import encode_planes, policy_mask
 from minase_zero.net import ZeroNet
 from minase_zero.train import (
-    LOSS_NAMES, _batch, accumulate_gradients,
-    compile_training, compute_training_losses, total_loss,
+    LOSS_NAMES, PolicyTargets, accumulate_gradients, compile_training, compute_training_losses, total_loss,
 )
 
 from tests.cli import ZERO
@@ -33,8 +32,9 @@ class AccumulationTests(unittest.TestCase):
         self.fabric = Fabric(accelerator="cpu", devices=1, num_nodes=1, precision="32-true",
                              strategy=SingleDeviceStrategy(device=torch.device("cpu")))
         self.fabric.launch()
-        torch.manual_seed(23)
-        self.network = ZeroNet(1, 4).train()
+        with torch.random.fork_rng(devices=[]):
+            torch.random.default_generator.manual_seed(23)
+            self.network = ZeroNet(1, 4).train()
         self.reference = copy.deepcopy(self.network)
         optimizer = torch.optim.SGD(self.network.parameters(), lr=0.01)
         compiled = compile_training(self.network)
@@ -42,6 +42,19 @@ class AccumulationTests(unittest.TestCase):
         self.config = {"batch_size": 16, "micro_batch_size": 4, "precision": "fp32", "value_lambda": 0.333}
         self.mask = torch.from_numpy(policy_mask())
         self.batches = np.flatnonzero(~self.data.validation)[:16].reshape(4, 4)
+
+    def reference_batch(self, batch):
+        inputs = encode_planes(*(torch.from_numpy(column[batch])
+                                 for column in (self.data.boards, self.data.sides, self.data.lions)))
+        rows, labels, probabilities = [], [], []
+        for row, position in enumerate(batch):
+            start, stop = self.data.policy_offsets[position:position + 2]
+            candidates = self.data.policy_labels[start:stop]
+            rows.extend([row] * len(candidates))
+            labels.extend(candidates.tolist())
+            probabilities.extend(self.data.policy_probabilities[start:stop].tolist())
+        policy = PolicyTargets(torch.tensor(rows), torch.tensor(labels), torch.tensor(probabilities))
+        return inputs, policy, torch.tensor(self.data.results[batch]), torch.tensor(self.data.values[batch])
 
     def accumulate(self):
         return accumulate_gradients(self.fabric, self.model, self.optimizer, self.data, self.batches,
@@ -53,9 +66,9 @@ class AccumulationTests(unittest.TestCase):
         expected_losses = torch.zeros(len(LOSS_NAMES))
         for batch in self.batches:
             reference = copy.deepcopy(self.reference)
+            inputs, policy, results, values = self.reference_batch(batch)
             losses = compute_training_losses(
-                *_batch(reference.forward_logits, self.data, batch, torch.device("cpu"), self.config),
-                0.333, self.mask,
+                reference.forward_logits(inputs), policy, results, values, 0.333, self.mask,
             )
             total_loss(losses).backward()
             for name, parameter in reference.named_parameters():
@@ -63,7 +76,7 @@ class AccumulationTests(unittest.TestCase):
             expected_losses += torch.stack([loss.detach() for loss in losses]) * 4
             # 推論用の移動統計は、ミクロバッチごとのPyTorchの既定更新を順に適用する。
             with torch.no_grad():
-                _batch(self.reference.forward_logits, self.data, batch, torch.device("cpu"), self.config)
+                self.reference.forward_logits(inputs)
         expected_buffers = dict(self.reference.named_buffers())
         actual_losses = self.accumulate()
         torch.testing.assert_close(actual_losses, expected_losses)
@@ -81,9 +94,18 @@ class AccumulationTests(unittest.TestCase):
                 self.assertEqual(value.item(), 8)
 
     def test_training_batches_do_not_read_legal_move_columns(self):
-        # 合法手の列を読めない状態でも、訓練の損失と逆伝播は計算できる。
-        self.data = replace(self.data, legal_offsets=None, legal_labels=None)
-        self.assertTrue(torch.all(torch.isfinite(self.accumulate())))
+        optimizer = torch.optim.SGD(self.reference.parameters(), lr=0.01)
+        model, optimizer = self.fabric.setup(compile_training(self.reference), optimizer, _reapply_compile=False)
+        expected = self.accumulate()
+        without_legal = replace(self.data, legal_offsets=None, legal_labels=None)
+        actual = accumulate_gradients(self.fabric, model, optimizer, without_legal, self.batches,
+                                      self.config, self.mask, 0)
+        torch.testing.assert_close(actual, expected)
+        for (_, parameter), (name, reference) in zip(self.network.named_parameters(),
+                                                      self.reference.named_parameters(), strict=True):
+            self.assertIsNotNone(parameter.grad, name)
+            self.assertIsNotNone(reference.grad, name)
+            torch.testing.assert_close(reference.grad, parameter.grad)
 
     def test_every_loss_is_checked_including_the_monitoring_value_result(self):
         for index, name in enumerate(LOSS_NAMES):
@@ -98,12 +120,11 @@ class AccumulationTests(unittest.TestCase):
     def test_each_forward_disables_backward_autocast_and_restores_the_callers_setting(self):
         settings = []
 
-        def batch(*args):
+        def observe_forward(_model, _args):
             settings.append(torch._functorch.config.backward_pass_autocast)
-            return _batch(*args)
 
         with torch._functorch.config.patch(backward_pass_autocast="same_as_forward"):
-            with patch("minase_zero.train._batch", side_effect=batch):
+            with self.model.register_forward_pre_hook(observe_forward):
                 self.accumulate()
                 self.accumulate()
             self.assertEqual(torch._functorch.config.backward_pass_autocast, "same_as_forward")

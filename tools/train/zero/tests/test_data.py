@@ -155,7 +155,7 @@ class DataTests(unittest.TestCase):
         alias.symlink_to(FIXTURE)
         for paths in ([FIXTURE, FIXTURE], [FIXTURE, alias]):
             with self.subTest(paths=paths):
-                with self.assertRaises(ValueError):
+                with self.assertRaisesRegex(ValueError, "duplicate normalized MNSD path"):
                     read_replay_buffer(paths, paths, 42,
                         samples="latest", rank=0, world_size=1, batch_size=1, micro_batch_size=1, replay_threads=1,
                     )
@@ -219,12 +219,15 @@ class DataTests(unittest.TestCase):
 
     def test_unselected_games_still_participate_in_duplicate_detection(self) -> None:
         first, second = self.directory / "first.mnsd", self.directory / "second.mnsd"
-        write_small(first, [single_game(1, 0, 2, None, ())], "lishogi")
-        shutil.copyfile(first, second)
-        data, info = read_file(first)
-        self.assertEqual(len(data), 0)
-        self.assertEqual(info.game_numbers, (1,))
-        with self.assertRaises(ValueError):
+        unselected = single_game(1, 0, 2, None, ())
+        write_small(first, [unselected, single_game(3, 0, 0, 123, (65535,))], "lishogi")
+        write_small(second, [unselected, single_game(9, 1, 0, 456, (65535,))], "lishogi")
+        for path, game in ((first, 3), (second, 9)):
+            data, info = read_file(path)
+            self.assertEqual(data.games.tolist(), [game])
+            self.assertEqual(info.training_count, 1)
+            self.assertEqual(info.game_numbers, (1, game))
+        with self.assertRaisesRegex(ValueError, r"duplicate game \(seed=20261038, game=1\)"):
             read_replay_buffer([first, second], [second], 42,
                 samples="latest", rank=0, world_size=1, batch_size=1, micro_batch_size=1, replay_threads=1,
             )

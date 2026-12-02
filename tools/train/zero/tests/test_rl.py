@@ -1,17 +1,18 @@
 """シードの閉区間と、設計書docs/plans/archived/zero-recipe-precedents.mdの投了の較正の式を検証する。"""
 
-from datetime import UTC, datetime
 import json
 import os
 from pathlib import Path
 import stat
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
 
+from minase_zero.__main__ import main
 from minase_zero.rl import register_seed_range, resign_calibration, _resign_threshold
 
-from tests.cli import require_success, run_cli
+from tests.cli import assert_cli_error, invoke_main, require_success, run_cli, run_command
 
 
 ENTRY = {
@@ -34,20 +35,26 @@ class SeedLedgerTests(unittest.TestCase):
             "--seed", str(seed), "--games", str(games),
         ])
 
-    def assert_rejected(self, name: str, seed: int, games: int):
+    def assert_rejected(self, name: str, seed: int, games: int, reason: str):
         before = self.ledger.read_bytes()
-        result = self.register(name, seed, games)
-        self.assertEqual(result.returncode, 1, result.stderr)
-        self.assertEqual(result.stdout, "")
-        self.assertEqual(len(result.stderr.splitlines()), 1, result.stderr)
+        with self.assertRaisesRegex(ValueError, reason):
+            register_seed_range(self.ledger, name, seed, games)
         self.assertEqual(self.ledger.read_bytes(), before)
         self.assertEqual(list(self.root.iterdir()), [self.ledger])
-        return result
 
     def test_empty_ledger_records_interval_and_utc_seconds(self) -> None:
-        before = datetime.now(UTC).replace(microsecond=0)
-        result = self.register("試走", 0, 3)
-        after = datetime.now(UTC)
+        # Patch the source of wall-clock time in the actual CLI child, not the ledger output.
+        result = run_command([sys.executable, "-c", """
+from datetime import datetime, timedelta, timezone
+from unittest.mock import patch
+from minase_zero.__main__ import main
+
+local = datetime(2026, 10, 28, 10, 2, 3, 987654, tzinfo=timezone(timedelta(hours=9)))
+
+with patch("minase_zero.rl.datetime") as clock:
+    clock.now.side_effect = lambda tz=None: local.replace(tzinfo=None) if tz is None else local.astimezone(tz)
+    raise SystemExit(main())
+""", "seed-ledger", "--ledger", str(self.ledger), "--name", "試走", "--seed", "0", "--games", "3"])
         require_success(result)
         self.assertEqual(result.stderr, "")
         self.assertEqual(len(result.stdout.splitlines()), 1)
@@ -55,9 +62,7 @@ class SeedLedgerTests(unittest.TestCase):
         entry = json.loads(result.stdout)
         timestamp = entry.pop("registered_at")
         self.assertEqual(entry, {"name": "試走", "seed": 0, "games": 3, "low": 1, "high": 3})
-        self.assertRegex(timestamp, r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$")
-        self.assertLessEqual(before, datetime.fromisoformat(timestamp))
-        self.assertLessEqual(datetime.fromisoformat(timestamp), after)
+        self.assertEqual(timestamp, "2026-10-28T01:02:03Z")
         self.assertEqual(list(self.root.iterdir()), [self.ledger])
 
     def test_adjacent_intervals_preserve_existing_bytes(self) -> None:
@@ -65,61 +70,61 @@ class SeedLedgerTests(unittest.TestCase):
         for seed, interval in ((20, (21, 23)), (7, (8, 10))):
             with self.subTest(seed=seed):
                 self.ledger.write_bytes(original)
-                result = self.register("adjacent", seed, 3)
-                require_success(result)
-                entry = json.loads(result.stdout)
+                entry = register_seed_range(self.ledger, "adjacent", seed, 3)
                 self.assertEqual((entry["low"], entry["high"]), interval)
-                self.assertEqual(self.ledger.read_bytes(), original + result.stdout.encode("utf-8"))
+                contents = self.ledger.read_bytes()
+                self.assertEqual(contents[:len(original)], original)
+                self.assertEqual(json.loads(contents[len(original):]), entry)
+                self.assertTrue(contents.endswith(b"\n"))
 
     def test_final_line_without_newline_is_separated(self) -> None:
         original = json.dumps(ENTRY).encode("utf-8")
         self.ledger.write_bytes(original)
-        result = self.register("next", 20, 1)
-        require_success(result)
-        self.assertEqual(self.ledger.read_bytes(), original + b"\n" + result.stdout.encode("utf-8"))
+        entry = register_seed_range(self.ledger, "next", 20, 1)
+        first, second = self.ledger.read_bytes().splitlines(keepends=True)
+        self.assertEqual(first, original + b"\n")
+        self.assertEqual(json.loads(second), entry)
+        self.assertTrue(second.endswith(b"\n"))
 
     def test_overlaps_report_existing_name_and_interval_without_writing(self) -> None:
         self.ledger.write_text(json.dumps(ENTRY) + "\n", encoding="utf-8")
         # 両端の1点だけの重なり、包含、被包含のいずれも登録できない。
         for seed, games in ((19, 4), (7, 4), (12, 2), (9, 12)):
             with self.subTest(seed=seed, games=games):
-                result = self.assert_rejected("overlap", seed, games)
-                self.assertIn("cycle-0", result.stderr)
-                self.assertRegex(result.stderr, r"11\D+20")
+                self.assert_rejected("overlap", seed, games, r"overlaps cycle-0 \[11, 20\]")
 
     def test_duplicate_name_is_rejected_even_for_disjoint_interval(self) -> None:
         self.ledger.write_text(json.dumps(ENTRY) + "\n", encoding="utf-8")
-        self.assert_rejected("cycle-0", 100, 1)
+        self.assert_rejected("cycle-0", 100, 1, "duplicate name: cycle-0")
 
     def test_uint64_last_value_is_valid_but_next_value_wraps(self) -> None:
         # 対局番号は1始まりなので、最後に通る基本シードはuint64の最大値から対局数を引く。
-        result = self.register("last", 2**64 - 1 - 2, 2)
-        require_success(result)
-        entry = json.loads(result.stdout)
+        entry = register_seed_range(self.ledger, "last", 2**64 - 1 - 2, 2)
         self.assertEqual((entry["low"], entry["high"]), (2**64 - 2, 2**64 - 1))
-        self.assert_rejected("wraps", 2**64 - 2, 2)
+        self.assert_rejected("wraps", 2**64 - 2, 2, "would wrap")
 
     def test_invalid_seed_games_and_names_leave_ledger_unchanged(self) -> None:
-        for name, seed, games in (
-            ("bad", -1, 1), ("bad", 2**64, 1), ("bad", 0, 0), ("bad", 0, -1),
-            ("", 0, 1), ("two words", 0, 1), ("tab\tname", 0, 1), ("全角　空白", 0, 1),
+        for name, seed, games, reason in (
+            ("bad", -1, 1, "seed must"), ("bad", 2**64, 1, "seed must"),
+            ("bad", 0, 0, "games must"), ("bad", 0, -1, "games must"),
+            *((name, 0, 1, "name must") for name in ("", "two words", "tab\tname", "全角　空白")),
         ):
             with self.subTest(name=name, seed=seed, games=games):
-                self.assert_rejected(name, seed, games)
+                self.assert_rejected(name, seed, games, reason)
 
     def test_missing_ledger_is_not_created(self) -> None:
         self.ledger.unlink()
         result = self.register("missing", 0, 1)
-        self.assertEqual(result.returncode, 1, result.stderr)
+        assert_cli_error(self, result, str(self.ledger))
         self.assertEqual(result.stdout, "")
-        self.assertEqual(len(result.stderr.splitlines()), 1, result.stderr)
         self.assertEqual(list(self.root.iterdir()), [])
 
     def test_malformed_lines_are_rejected_without_writing(self) -> None:
-        for contents in (b"{broken\n", b"[]\n", b"\n", b"\xff\n"):
+        for contents, reason in ((b"{broken\n", "Expecting"), (b"[]\n", "entry must have"),
+                                 (b"\n", "Expecting"), (b"\xff\n", "utf-8")):
             with self.subTest(contents=contents):
                 self.ledger.write_bytes(contents)
-                self.assert_rejected("new", 100, 1)
+                self.assert_rejected("new", 100, 1, reason)
 
     def test_existing_fields_are_validated_before_registration(self) -> None:
         # 欄ごとの境界は公開関数でも検証し、ファイルは実物を読み書きする。
@@ -150,10 +155,10 @@ class SeedLedgerTests(unittest.TestCase):
     def test_duplicate_existing_names_and_broken_later_lines_are_rejected(self) -> None:
         first = json.dumps(ENTRY) + "\n"
         duplicate = {**ENTRY, "seed": 20, "low": 21, "high": 30}
-        for tail in (json.dumps(duplicate) + "\n", "{broken\n"):
+        for tail, reason in ((json.dumps(duplicate) + "\n", "duplicate name"), ("{broken\n", "Expecting")):
             with self.subTest(tail=tail):
                 self.ledger.write_text(first + tail, encoding="utf-8")
-                self.assert_rejected("new", 100, 1)
+                self.assert_rejected("new", 100, 1, f":2:.*{reason}")
 
     def test_file_sync_replace_and_directory_sync_commit_in_order(self) -> None:
         # fsyncと置換の順序は耐久性の契約なので、実際の入出力を保ったまま記録する。
@@ -197,10 +202,9 @@ class SeedLedgerTests(unittest.TestCase):
         arguments = ["--ledger", str(self.ledger), "--name", "new", "--seed", "0", "--games", "1"]
         for offset in range(0, len(arguments), 2):
             with self.subTest(argument=arguments[offset]):
-                result = run_cli(["seed-ledger", *arguments[:offset], *arguments[offset + 2:]])
-                self.assertEqual(result.returncode, 1, result.stderr)
+                result = invoke_main(main, ["seed-ledger", *arguments[:offset], *arguments[offset + 2:]])
+                assert_cli_error(self, result, arguments[offset])
                 self.assertEqual(result.stdout, "")
-                self.assertEqual(len(result.stderr.splitlines()), 1, result.stderr)
                 self.assertEqual(self.ledger.read_bytes(), b"")
 
 
@@ -246,7 +250,7 @@ class ResignCalibrationTests(unittest.TestCase):
                                     ([0.05] * 7 + [0.10] * 57, 0.035),
                                     ([0.05] * 64, 0.32)):
             with self.subTest(expected=expected):
-                self.assertEqual(_resign_threshold(estimates), expected)
+                self.assertAlmostEqual(_resign_threshold(estimates), expected, places=15)
 
     def test_cli_applies_summaries_and_games_in_given_order_without_writing_state(self):
         first = self.write_summary("first.json", [self.game(1, black=0), self.game(11, black=1)])
@@ -270,7 +274,7 @@ class ResignCalibrationTests(unittest.TestCase):
         for count, expected in ((3465, 0.0), (3466, 0.035)):
             path = self.write_summary("many.json", [self.game(10 * i + 1, black=0.04) for i in range(count)])
             report = resign_calibration([path])
-            self.assertEqual(report["threshold"], expected)
+            self.assertAlmostEqual(report["threshold"], expected, places=15)
             self.assertAlmostEqual(report["estimates"][0], 0.10 * (4999 / 5000)**count, delta=1e-14)
 
     def test_calibration_rejects_invalid_fields_types_ranges_and_order(self):
@@ -298,15 +302,15 @@ class ResignCalibrationTests(unittest.TestCase):
     def test_summary_argument_is_required_and_files_must_be_readable_json(self) -> None:
         broken = self.root / "broken.json"
         broken.write_text("{broken", encoding="utf-8")
-        for arguments in (
-            [], ["--summary"], ["--summary", str(self.root / "missing.json")],
-            ["--summary", str(broken)],
+        missing = self.root / "missing.json"
+        for arguments, reason in (
+            ([], "--summary"), (["--summary"], "--summary"),
+            (["--summary", str(missing)], str(missing)), (["--summary", str(broken)], "Expecting property name"),
         ):
             with self.subTest(arguments=arguments):
-                result = run_cli(["resign-calibration", *arguments])
-                self.assertEqual(result.returncode, 1, result.stderr)
+                result = invoke_main(main, ["resign-calibration", *arguments])
+                assert_cli_error(self, result, reason)
                 self.assertEqual(result.stdout, "")
-                self.assertEqual(len(result.stderr.splitlines()), 1, result.stderr)
 
 
 if __name__ == "__main__":

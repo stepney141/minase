@@ -6,8 +6,9 @@ from pathlib import Path
 import tempfile
 import unittest
 
+from minase_zero.__main__ import main
 from minase_zero.train import export_checkpoint
-from tests.cli import COMMIT, require_success, run_cli
+from tests.cli import COMMIT, assert_cli_error, invoke_main, require_success, run_cli
 
 
 class ExportTests(unittest.TestCase):
@@ -50,14 +51,14 @@ class ExportTests(unittest.TestCase):
         self.assertEqual(output.read_bytes(), b"preserve this file")
 
     def test_checkpoint_and_output_are_required(self) -> None:
-        for arguments in (
-            ["--checkpoint", str(self.initial / "checkpoint.pt")],
-            ["--out", str(self.root / "missing-checkpoint.onnx")],
+        output = self.root / "missing-checkpoint.onnx"
+        for flag, arguments in (
+            ("--out", ["--checkpoint", str(self.initial / "checkpoint.pt")]),
+            ("--checkpoint", ["--out", str(output)]),
         ):
-            with self.subTest(arguments=arguments):
-                result = run_cli(["export-onnx", *arguments])
-                self.assertEqual(result.returncode, 1, result.stderr)
-                self.assertIn("required", result.stderr)
+            with self.subTest(missing=flag):
+                assert_cli_error(self, invoke_main(main, ["export-onnx", *arguments]), flag)
+                self.assertFalse(output.exists())
 
 
 if __name__ == "__main__":

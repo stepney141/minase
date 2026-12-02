@@ -70,17 +70,18 @@ class EnvInputsTests(unittest.TestCase):
                 self.assertEqual(result.stdout, "")
                 self.assert_mismatches_reported(result.stderr, name)
 
-    def test_missing_source_input_fails(self):
-        (self.source / ".python-version").unlink()
-        result = self.run_script("check-env-inputs.sh")
-        self.assertEqual(result.returncode, 1)
-        self.assert_mismatches_reported(result.stderr, ".python-version")
-
-    def test_missing_environment_input_fails(self):
-        (self.environment / "uv.lock").unlink()
-        result = self.run_script("check-env-inputs.sh")
-        self.assertEqual(result.returncode, 1)
-        self.assert_mismatches_reported(result.stderr, "uv.lock")
+    def test_missing_input_fails_on_either_side(self):
+        for directory, name in ((self.source, ".python-version"), (self.environment, "uv.lock")):
+            with self.subTest(directory=directory, name=name):
+                path = directory / name
+                before = path.read_bytes()
+                path.unlink()
+                try:
+                    result = self.run_script("check-env-inputs.sh")
+                    self.assertEqual(result.returncode, 1, result.stderr)
+                    self.assert_mismatches_reported(result.stderr, name)
+                finally:
+                    path.write_bytes(before)
 
     def test_all_mismatched_inputs_are_reported(self):
         for name in ("setup.sh", ".python-version"):

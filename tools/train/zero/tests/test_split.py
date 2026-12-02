@@ -39,16 +39,19 @@ class SplitTests(unittest.TestCase):
                     hash64(seed, games)
 
     def test_training_sample_uses_remainder_one_and_never_overlaps_validation(self) -> None:
+        # The Rust fixture contains games 1–32; its remainder-one games are 7, 14, 27 and 32.
+        games = np.repeat(np.arange(1, 33, dtype=np.uint32), 3)
+        sample = is_training_sample(20261038, games)
+        self.assertEqual(games[sample].tolist(), [7] * 3 + [14] * 3 + [27] * 3 + [32] * 3)
+
         games = np.repeat(np.arange(1000, dtype=np.uint32), 3)
         for seed in (0, 11, 20261038):
             with self.subTest(seed=seed):
                 sample = is_training_sample(seed, games)
-                expected = hash64(seed, games) % np.uint64(20) == 1
-                np.testing.assert_array_equal(sample, expected)
                 self.assertTrue(np.any(sample))
                 self.assertFalse(np.any(sample & is_validation(seed, games)))
-                # 1局の全局面を一緒に選ぶ。
-                np.testing.assert_array_equal(sample.reshape(-1, 3)[:, 0], sample.reshape(-1, 3)[:, 2])
+                memberships = sample.reshape(-1, 3).sum(axis=1)
+                self.assertTrue(np.all((memberships == 0) | (memberships == 3)))
 
 
 if __name__ == "__main__":

@@ -1,5 +1,7 @@
 """実際のPythonサブプロセスで学習器を起動する試験用の共通処理。"""
 
+from contextlib import redirect_stderr, redirect_stdout
+import io
 import json
 import os
 from pathlib import Path
@@ -7,6 +9,7 @@ import signal
 import subprocess
 import sys
 import time
+from unittest.mock import patch
 
 
 ZERO = Path(__file__).resolve().parents[1]
@@ -29,6 +32,61 @@ def command(arguments: list[str], world_size: int = 1) -> list[str]:
 def run_cli(arguments: list[str], world_size: int = 1) -> subprocess.CompletedProcess[str]:
     """指定した引数を実際のCLIへ渡し、終了コードと出力を回収する。"""
     return run_command(command(arguments, world_size))
+
+
+def interrupt_after_checkpoint(arguments: list[str], ready: Path, world_size: int = 1) -> int:
+    """SIGKILL the full torchrun tree once rank zero has committed an intermediate checkpoint."""
+    launcher = command(arguments, world_size)
+    launcher[launcher.index("minase_zero")] = "tests.checkpoint_worker"
+    launcher.insert(launcher.index("tests.checkpoint_worker") + 1, str(ready))
+    with ready.with_suffix(".log").open("w+") as log:
+        process = subprocess.Popen(launcher, cwd=ZERO, env=environment(), stdout=log, stderr=log,
+                                   start_new_session=True)
+        try:
+            deadline = time.monotonic() + 120
+            while not ready.is_file():
+                if process.poll() is not None or time.monotonic() >= deadline:
+                    log.seek(0)
+                    raise AssertionError("no committed intermediate checkpoint:\n" + log.read())
+                time.sleep(0.01)
+        except BaseException:
+            if process.poll() is None:
+                kill_training(process)
+            raise
+        return kill_training(process)
+
+
+def invoke_main(main, arguments: list[str]) -> subprocess.CompletedProcess[str]:
+    """Invoke a public CLI in-process with isolated arguments and output streams."""
+
+    with (patch.object(sys, "argv", [main.__module__, *arguments]),
+          redirect_stdout(io.StringIO()) as stdout, redirect_stderr(io.StringIO()) as stderr):
+        try:
+            code = main()
+        except SystemExit as error:
+            code = error.code
+    return subprocess.CompletedProcess(arguments, code, stdout.getvalue(), stderr.getvalue())
+
+
+def assert_cli_error(case, result: subprocess.CompletedProcess[str], reason: str) -> None:
+    case.assertEqual(result.returncode, 1, result.stderr)
+    errors = [line for line in result.stderr.splitlines() if line.startswith("minase_zero:")]
+    case.assertEqual(len(errors), 1, result.stderr)
+    case.assertIn(reason, errors[0])
+
+
+def isolated_cpu_fabric():
+    """Use a real single-device Fabric for cases that reject before distributed work."""
+    from contextlib import nullcontext
+    from lightning_fabric import Fabric
+    from lightning_fabric.strategies import SingleDeviceStrategy
+    import torch
+
+    from minase_zero import train
+
+    device = torch.device("cpu")
+    fabric = Fabric(accelerator="cpu", devices=1, strategy=SingleDeviceStrategy(device=device))
+    return patch.object(train, "training_fabric", return_value=nullcontext(fabric))
 
 
 def run_command(arguments: list[str]) -> subprocess.CompletedProcess[str]:
