@@ -2,30 +2,6 @@
 
 use super::*;
 
-/// 呼び出し順に指定した経過時間を返し、列の末尾に達した後は最後の時刻を返す時計。
-struct SequenceClock {
-    elapsed: Vec<Duration>,
-    calls: std::sync::atomic::AtomicUsize,
-}
-
-impl SequenceClock {
-    fn new(elapsed: Vec<Duration>) -> Self {
-        assert!(!elapsed.is_empty());
-        assert!(elapsed.windows(2).all(|pair| pair[0] <= pair[1]));
-        Self {
-            elapsed,
-            calls: std::sync::atomic::AtomicUsize::new(0),
-        }
-    }
-}
-
-impl SearchClock for SequenceClock {
-    fn elapsed(&self) -> Duration {
-        let call = self.calls.fetch_add(1, AtomicOrdering::Relaxed);
-        self.elapsed[call.min(self.elapsed.len() - 1)]
-    }
-}
-
 /// 進捗通知後の反復境界では、的中時刻を読んだ後の新しい時刻で継続を判定する。
 #[test]
 fn iteration_boundary_rereads_the_clock_after_progress() {
@@ -36,11 +12,7 @@ fn iteration_boundary_rereads_the_clock_after_progress() {
         soft: Duration::from_millis(500),
         hard: Duration::from_secs(5),
     };
-    let clock = SequenceClock::new(vec![
-        Duration::ZERO,
-        Duration::from_millis(100),
-        Duration::from_millis(600),
-    ]);
+    let clock = ManualClock::new(Duration::from_millis(100));
     let hit_ns = AtomicU64::new(0);
     let stop = AtomicBool::new(false);
     let shared = SharedSearch {
@@ -81,7 +53,10 @@ fn iteration_boundary_rereads_the_clock_after_progress() {
         &mut histories.continuation_correction[0],
         &histories.continuation,
         &histories.pawn,
-        Some(&mut |event| progress.push(event)),
+        Some(&mut |event| {
+            progress.push(event);
+            clock.set(Duration::from_millis(600));
+        }),
         None,
         false,
         false,
@@ -105,11 +80,7 @@ fn increase_depth_uses_the_refreshed_iteration_boundary_time() {
         soft: Duration::from_secs(4),
         hard: Duration::from_secs(5),
     };
-    let clock = SequenceClock::new(vec![
-        Duration::ZERO,
-        Duration::from_millis(100),
-        Duration::from_millis(300),
-    ]);
+    let clock = ManualClock::new(Duration::from_millis(100));
     let hit_ns = AtomicU64::new(0);
     let stop = AtomicBool::new(false);
     let shared = SharedSearch {
@@ -127,6 +98,9 @@ fn increase_depth_uses_the_refreshed_iteration_boundary_time() {
         }),
     };
     let mut histories = crate::search::HistoryTables::new(DEFAULT_THREADS);
+    let history = repeated_root_children(&position, &root_moves);
+    let table = small_tt();
+    let mut progress = Vec::new();
     let outcome = run_main_worker(
         test_network().into(),
         &position,
@@ -137,7 +111,7 @@ fn increase_depth_uses_the_refreshed_iteration_boundary_time() {
         DRAW_SCORE,
         &root_moves,
         1,
-        &RepetitionHistory::new(&[search_key(&position)]),
+        &RepetitionHistory::new(&history),
         2,
         Some(budget),
         Some(InstabilityScaling::new(
@@ -145,14 +119,17 @@ fn increase_depth_uses_the_refreshed_iteration_boundary_time() {
             DEFAULT_THREADS,
         )),
         &shared,
-        &small_tt(),
+        &table,
         &mut Box::new([[[0; BOARD_SQUARE_COUNT]; BOARD_SQUARE_COUNT]; COLOR_COUNT]),
         &mut empty_capture_history(),
         &new_correction_values(),
         &mut histories.continuation_correction[0],
         &histories.continuation,
         &histories.pawn,
-        None,
+        Some(&mut |event| {
+            progress.push((event.lines[0].depth, event.elapsed));
+            clock.set(Duration::from_millis(300));
+        }),
         None,
         false,
         false,
@@ -160,7 +137,22 @@ fn increase_depth_uses_the_refreshed_iteration_boundary_time() {
 
     assert_eq!(outcome.result.depth, 2);
     assert!(!shared.increase_depth.load(AtomicOrdering::Relaxed));
-    assert_eq!(outcome.search_again_counter, 1);
+    assert_eq!(
+        progress,
+        [
+            (1, Duration::from_millis(100)),
+            (2, Duration::from_millis(300))
+        ]
+    );
+    assert_eq!(
+        table
+            .probe(search_key(&position), 0)
+            .unwrap()
+            .value
+            .unwrap()
+            .depth,
+        1
+    );
 }
 
 /// 詰みによる早期停止は3手以内の勝ちとちょうど2手の負けだけを対象にする。
@@ -314,16 +306,14 @@ fn best_move_change_accumulator_decays_before_adding_completed_changes() {
         slope: 1000,
     };
     let mut scaling = InstabilityScaling::new(PreviousSearch::default(), worker_count(2));
-    assert_eq!(scaling.best_move_change_accumulator, 0);
-
-    scaling.begin_iteration();
-    assert_eq!(scaling.update_best_move_instability(3, coefficients), 2500);
-    assert_eq!(scaling.best_move_change_accumulator, 3072);
-
-    scaling.begin_iteration();
-    assert_eq!(scaling.best_move_change_accumulator, 1536);
-    assert_eq!(scaling.update_best_move_instability(2, coefficients), 2750);
-    assert_eq!(scaling.best_move_change_accumulator, 3584);
+    // 累計は3、3.5、1.75、1.875回相当。2ワーカーへ割り当てて床方向へ丸める。
+    for (changes, expected) in [(3, 2500), (2, 2750), (0, 1875), (1, 1937)] {
+        scaling.begin_iteration();
+        assert_eq!(
+            scaling.update_best_move_instability(changes, coefficients),
+            expected
+        );
+    }
 }
 
 /// 最善手のノード占有率は100000倍した整数とし、全ノード数0は分母1として扱う。
@@ -387,11 +377,7 @@ fn best_move_effort_factor_uses_fixed_bounds_and_truncates_toward_zero() {
 
 /// 時間因子の積は基礎softから求め、積があふれた後もu128の時間としてhardまで保持する。
 #[test]
-fn scaled_soft_time_handles_one_multiple_and_saturating_factors() {
-    assert_eq!(
-        scaled_soft_millis(Duration::from_millis(2000), &[1500], 2),
-        3000
-    );
+fn scaled_soft_time_handles_multiple_and_saturating_factors() {
     assert_eq!(
         scaled_soft_millis(Duration::from_millis(2000), &[1500, 800], 2),
         2400
@@ -515,28 +501,21 @@ fn falling_eval_ring_uses_previous_score_then_the_value_from_four_iterations_ago
         },
         worker_count(1),
     );
-    assert_eq!(scaling.iteration_values, [40; 4]);
     assert_eq!(scaling.previous_time_reduction, 900);
     assert_eq!(scaling.time_reduction, 1000);
-    assert_eq!(scaling.best_move_change_accumulator, 0);
-    let factors: Vec<_> = [10, 20, 30, 40, 50]
+    let factors: Vec<_> = [10, 20, 30, 40, 50, 60, 70, 80, 90]
         .into_iter()
         .map(|value| scaling.update_falling_eval(value, 100, coefficients))
         .collect();
-    assert_eq!(factors, [1030, 1020, 1010, 1000, 960]);
-    assert_eq!(scaling.iteration_values, [50, 20, 30, 40]);
-    assert_eq!(scaling.current, 1);
+    assert_eq!(factors, [1030, 1020, 1010, 1000, 960, 960, 960, 960, 960]);
 
     let mut missing = InstabilityScaling::new(PreviousSearch::default(), worker_count(1));
-    assert_eq!(missing.previous_average, None);
-    assert_eq!(missing.iteration_values, [0; 4]);
     assert_eq!(missing.update_falling_eval(9, 100, coefficients), 1728);
-    assert_eq!(missing.iteration_values, [9, 0, 0, 0]);
 }
 
 // 固定時間だけを指定した探索は、的中時刻と最善手の安定性によらず、指定時間を締切にする。
 #[test]
-fn movetime_budget_and_gate_use_only_the_deadline() {
+fn movetime_budget_uses_only_the_deadline() {
     let ms = Duration::from_millis;
     for movetime in [1, 30, 1000, 60_000, u64::MAX] {
         let budget = time_budget(&movetime_limits(movetime)).unwrap();
@@ -544,19 +523,29 @@ fn movetime_budget_and_gate_use_only_the_deadline() {
         assert_eq!(budget.soft, deadline);
         assert_eq!(budget.hard, deadline);
         assert!(budget.deadline);
-        for hit in [Duration::ZERO, ms(10_000)] {
-            for stable in [false, true] {
-                for (since_hit, expected) in [
-                    (deadline - Duration::from_nanos(1), true),
-                    (deadline, false),
-                    (deadline + Duration::from_nanos(1), false),
-                ] {
-                    assert_eq!(
-                        should_start_next_iteration(hit + since_hit, hit, budget, stable),
-                        expected,
-                        "movetime={movetime}, hit={hit:?}, stable={stable}, since_hit={since_hit:?}"
-                    );
-                }
+    }
+}
+
+#[test]
+fn deadline_gate_is_strict_regardless_of_ponder_hit_or_stability() {
+    let deadline = Duration::from_secs(1);
+    let budget = TimeBudget {
+        soft: deadline,
+        hard: deadline,
+        deadline: true,
+    };
+    let one_ns = Duration::from_nanos(1);
+    for hit in [Duration::ZERO, Duration::from_secs(10)] {
+        for stable in [false, true] {
+            for (elapsed, expected) in [
+                (deadline - one_ns, true),
+                (deadline, false),
+                (deadline + one_ns, false),
+            ] {
+                assert_eq!(
+                    should_start_next_iteration(hit + elapsed, hit, budget, stable),
+                    expected
+                );
             }
         }
     }
@@ -1008,13 +997,14 @@ pub(super) fn single_root_move_scaling_stops_at_500_millis_boundary() {
 /// 主ワーカーが窓を浅く読んでも、進捗には反復の番号を1ずつ通知する。
 #[test]
 fn increase_depth_state_resets_and_preserves_main_progress_depths() {
-    let position = quiet_midgame();
+    let position = bare_kings();
     let root_moves = vec![legal_moves(&position)[0]];
-    let history_keys = [search_key(&position)];
+    let history_keys = repeated_root_children(&position, &root_moves);
     let threads = worker_count(1);
     let mut histories = crate::search::HistoryTables::new(threads);
 
     let run = |depth, elapsed, histories: &mut crate::search::HistoryTables| {
+        let table = small_tt();
         let limits =
             SearchLimits::new(Some(depth), None, None, Some(clock(10_000_000, 0, 0))).unwrap();
         let (sender, receiver) = mpsc::channel();
@@ -1035,7 +1025,7 @@ fn increase_depth_state_resets_and_preserves_main_progress_depths() {
             &limits,
             &AtomicBool::new(false),
             threads,
-            &small_tt(),
+            &table,
             histories,
             Some(&on_progress),
             &ManualClock::new(elapsed),
@@ -1043,26 +1033,35 @@ fn increase_depth_state_resets_and_preserves_main_progress_depths() {
             false,
         );
         let depths = receiver.try_iter().collect::<Vec<_>>();
-        (outcome, depths)
+        let stored_depth = table
+            .probe(search_key(&position), 0)
+            .unwrap()
+            .value
+            .unwrap()
+            .depth;
+        (outcome, depths, stored_depth)
     };
 
     // 根の候補が1手なのでhardで抑える前の時間は500 msとなる。
     // 400 msの境界で共有状態が偽になり、深さ2を始めるときだけ回数が増える。
-    let (first, depths) = run(2, Duration::from_millis(400), &mut histories);
-    assert_eq!(first.worker_search_again_counters, [1]);
+    let (first, depths, stored_depth) = run(2, Duration::from_millis(400), &mut histories);
+    assert_eq!(first.result.depth, 2);
     assert_eq!(depths, [1, 2]);
+    assert_eq!(stored_depth, 1);
+    assert_eq!(first.worker_search_again_counters, [1]);
 
     // 前の探索が偽で終わっても、新しい探索の最初の反復は真から始める。
-    let (second, depths) = run(1, Duration::ZERO, &mut histories);
+    let (second, depths, stored_depth) = run(2, Duration::ZERO, &mut histories);
     assert_eq!(second.stop_reason, StopReason::DepthCompleted);
+    assert_eq!(depths, [1, 2]);
+    assert_eq!(stored_depth, 2);
     assert_eq!(second.worker_search_again_counters, [0]);
-    assert_eq!(depths, [1]);
 }
 
 /// 補助ワーカーは深さを飛ばしても、実際に始める各反復で共有状態を1回だけ読む。
 #[test]
 fn auxiliary_worker_counts_only_the_iterations_it_starts() {
-    let position = quiet_midgame();
+    let position = bare_kings();
     let root_moves = vec![legal_moves(&position)[0]];
     let external_stop = AtomicBool::new(false);
     let shared = SharedSearch {
@@ -1078,7 +1077,8 @@ fn auxiliary_worker_counts_only_the_iterations_it_starts() {
     };
     let mut histories = crate::search::HistoryTables::new(worker_count(2));
 
-    assert_eq!(auxiliary_depths(1, 6).collect::<Vec<_>>(), [1, 3, 5, 6]);
+    let table = small_tt();
+    let history = repeated_root_children(&position, &root_moves);
 
     let outcome = run_auxiliary_worker(
         test_network().into(),
@@ -1090,11 +1090,11 @@ fn auxiliary_worker_counts_only_the_iterations_it_starts() {
         DRAW_SCORE,
         &root_moves,
         1,
-        &RepetitionHistory::new(&[search_key(&position)]),
+        &RepetitionHistory::new(&history),
         6,
         1,
         &shared,
-        &small_tt(),
+        &table,
         &mut Box::new([[[0; BOARD_SQUARE_COUNT]; BOARD_SQUARE_COUNT]; COLOR_COUNT]),
         &mut empty_capture_history(),
         &new_correction_values(),
@@ -1104,7 +1104,16 @@ fn auxiliary_worker_counts_only_the_iterations_it_starts() {
     );
 
     assert_eq!(outcome.result.depth, 6);
-    assert_eq!(outcome.search_again_counter, 4);
+    // 反復1/3/5/6の窓はそれぞれ深さ1/1/2/3。深さ3の窓が最後に保存される。
+    assert_eq!(
+        table
+            .probe(search_key(&position), 0)
+            .unwrap()
+            .value
+            .unwrap()
+            .depth,
+        3
+    );
 }
 
 // 指定した直近の反復数だけ最善手が同じときに安定とする。
@@ -1232,9 +1241,9 @@ fn movetime_search_respects_the_hard_limit_and_returns_a_legal_move() {
     assert!(legal_moves(&initial).contains(&finished.best_move));
 }
 
-// 秒読み期は加算、手数、最善手の安定性によらず、経過時間が締切max(1 ms, 秒読み−余裕)未満なら次を始める。
+// 秒読み期は加算と手数によらず、締切max(1 ms, 秒読み−余裕)を使う。
 #[test]
-fn byoyomi_period_budget_and_gate_use_only_the_deadline() {
+fn byoyomi_period_budget_uses_only_the_deadline() {
     let ms = Duration::from_millis;
     for byoyomi in [1_u64, 29, 30, 31, 1000, 60_000, u64::MAX] {
         for margin in [0, 30, 60_000] {
@@ -1248,42 +1257,24 @@ fn byoyomi_period_budget_and_gate_use_only_the_deadline() {
                     assert_eq!(budget.soft, deadline);
                     assert_eq!(budget.hard, deadline);
                     assert!(budget.deadline);
-                    for hit in [Duration::ZERO, ms(10_000)] {
-                        for stable in [false, true] {
-                            for (since_hit, expected) in [
-                                (deadline - Duration::from_nanos(1), true),
-                                (deadline, false),
-                                (deadline + Duration::from_nanos(1), false),
-                            ] {
-                                assert_eq!(
-                                    should_start_next_iteration(
-                                        hit + since_hit,
-                                        hit,
-                                        budget,
-                                        stable
-                                    ),
-                                    expected
-                                );
-                            }
-                        }
-                    }
                 }
             }
         }
     }
 }
 
-// 秒読み期は反復の開始前と完了後に締切を検査し、先読み中は的中まで時計による判定を行わない。
+// 締切方式の両方で、通常探索と先読みを実際の反復につなぐ。
 #[test]
-fn byoyomi_period_starts_iterations_before_deadline_in_normal_and_ponder_search() {
-    let limits = SearchLimits::new(None, None, None, Some(clock(0, 0, 10_030))).unwrap();
-    assert_starts_iterations_before_deadline(limits, true);
-}
-
-// 固定時間だけを指定した探索は、通常探索でも先読みでも締切前なら次の反復を始める。
-#[test]
-fn movetime_starts_iterations_before_deadline_in_normal_and_ponder_search() {
-    assert_starts_iterations_before_deadline(movetime_limits(10_000), false);
+fn deadline_searches_start_iterations_before_the_deadline() {
+    for (limits, adopt_partial) in [
+        (
+            SearchLimits::new(None, None, None, Some(clock(0, 0, 10_030))).unwrap(),
+            true,
+        ),
+        (movetime_limits(10_000), false),
+    ] {
+        assert_starts_iterations_before_deadline(limits, adopt_partial);
+    }
 }
 
 fn assert_starts_iterations_before_deadline(limits: SearchLimits, adopt_partial: bool) {

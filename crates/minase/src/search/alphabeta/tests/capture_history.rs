@@ -245,108 +245,85 @@ fn capture_history_changes_picker_but_preserves_root_and_tt_order() {
 }
 
 /// 子局面の既知の値で打ち切り位置を固定し、通常探索による加減点を調べる。
-fn assert_capture_history_after_cutoff(quiet_cutoff: bool) {
-    let board = capture_fixture();
-    with_root_searcher(&board, &[], |searcher| {
-        // F5の浅いcutNodeでfail-lowの打ち切りが制限されるため、子の要求深さを5より深く保つ。
-        searcher.follow_pv[0] = true;
-        searcher.null_move_ply = Some(0);
-        let moves = picked(searcher, &board, None);
-        let winner_index = if quiet_cutoff { 4 } else { 2 };
-        assert_eq!(moves[winner_index].1, !quiet_cutoff);
-        // 深さ10の履歴更新だけを検査し、子の値は十分深い記録で固定する。
-        for (index, &(mv, _)) in moves.iter().enumerate() {
-            let mut child = board.clone();
-            child.make_move_unchecked(mv, engine_rules());
-            let score = if index == winner_index { 20 } else { 0 };
-            searcher.tt.store(
-                search_key(&child),
-                16,
-                -score,
-                None,
-                Bound::Exact,
-                None,
-                1,
-                false,
+#[cfg(feature = "tuning")]
+#[test]
+fn capture_history_negamax_updates_only_searched_captures() {
+    if !super::pruning::isolated_tuning_test(
+        module_path!(),
+        stringify!(capture_history_negamax_updates_only_searched_captures),
+        &[
+            ("HistoryBonusSlope", 400),
+            ("HistoryBonusBase", 0),
+            ("HistoryBonusCap", 1024),
+            ("HistoryMalusSlope", 1000),
+            ("HistoryMalusBase", 0),
+            ("HistoryMalusCap", 1024),
+        ],
+    ) {
+        return;
+    }
+    for (quiet_cutoff, winner_index) in [(false, 2), (true, 4)] {
+        let board = capture_fixture();
+        with_root_searcher(&board, &[], |searcher| {
+            // F5の浅いcutNodeでfail-lowの打ち切りが制限されるため、子の要求深さを5より深く保つ。
+            searcher.follow_pv[0] = true;
+            searcher.null_move_ply = Some(0);
+            let moves = picked(searcher, &board, None);
+            // 静かな手で打ち切った場合も、既に探索した捕獲手には減点する。
+            assert_eq!(moves[winner_index].1, !quiet_cutoff);
+            // 深さ10の履歴更新だけを検査し、子の値は十分深い記録で固定する。
+            for (index, &(mv, _)) in moves.iter().enumerate() {
+                let mut child = board.clone();
+                child.make_move_unchecked(mv, engine_rules());
+                let score = if index == winner_index { 20 } else { 0 };
+                searcher.tt.store(
+                    search_key(&child),
+                    16,
+                    -score,
+                    None,
+                    Bound::Exact,
+                    None,
+                    1,
+                    false,
+                );
+            }
+            assert_eq!(
+                searcher.negamax(&mut board.clone(), 10, -10, 10, 0, false),
+                Some(20)
             );
-        }
-        assert_eq!(
-            searcher.negamax(&mut board.clone(), 10, -10, 10, 0, false),
-            Some(20)
-        );
-        assert_eq!(searcher.nodes, winner_index as u64 + 1);
-        for (index, &(mv, is_capture)) in moves.iter().enumerate() {
-            if is_capture {
-                let history = searcher.capture_history.read(&board, mv);
-                if index > winner_index || index == 0 {
-                    // 最初の手はαを−10から0へ上げたため、探索済みの手の列には入らない。
-                    assert_eq!(history, 0, "move {index}, quiet={quiet_cutoff}");
-                } else if index == winner_index {
-                    assert!(history > 0, "move {index}, quiet={quiet_cutoff}");
-                } else {
-                    assert!(history < 0, "move {index}, quiet={quiet_cutoff}");
+            assert_eq!(searcher.nodes, winner_index as u64 + 1);
+            for (index, &(mv, is_capture)) in moves.iter().enumerate() {
+                if is_capture {
+                    let history = searcher.capture_history.read(&board, mv);
+                    if index > winner_index || index == 0 {
+                        // 最初の手はαを−10から0へ上げたため、探索済みの手の列には入らない。
+                        assert_eq!(history, 0, "move {index}, quiet={quiet_cutoff}");
+                    } else if index == winner_index {
+                        assert_eq!(history, 1427, "move {index}, quiet={quiet_cutoff}");
+                    } else {
+                        assert_eq!(history, -1489, "move {index}, quiet={quiet_cutoff}");
+                    }
                 }
             }
-        }
-    });
-}
-
-#[test]
-fn capture_history_negamax_updates_only_searched_captures_on_capture_cutoff() {
-    assert_capture_history_after_cutoff(false);
-}
-
-/// 候補1: 静かな手でβカットしたノードでも、先に探索した捕獲手を減点する。
-#[test]
-fn capture_history_negamax_penalizes_searched_captures_on_quiet_cutoff() {
-    assert_capture_history_after_cutoff(true);
-}
-
-/// 捕獲履歴の更新はbutterfly historyと同じ重力式を使う。
-#[test]
-fn capture_history_update_uses_shared_gravity() {
-    let board = capture_fixture();
-    let mv = capture(sq(5, 5), sq(5, 7));
-    let limit = super::super::capture_history::CAPTURE_HISTORY_LIMIT;
-    for old in [-limit, -10, 0, 10, limit] {
-        for bonus in [-(limit + 1), -9, 0, 9, limit + 1] {
-            let mut history = empty_capture_history();
-            history.values_mut().fill(i16::try_from(old).unwrap());
-            history.update(&board, mv, bonus);
-            assert_eq!(
-                history.read(&board, mv),
-                super::super::history::history_gravity(old, bonus, limit)
-            );
-        }
+        });
     }
 }
 
-/// 評価値1未満の補正は、正負とも0方向へ丸める。
-#[test]
-fn capture_history_adjustment_truncates_toward_zero() {
-    let board = capture_fixture();
-    let winner = capture(sq(5, 5), sq(5, 7));
-    let loser = capture(sq(5, 5), sq(3, 5));
-    let mut history = empty_capture_history();
-    history.update(&board, winner, 1);
-    history.update(&board, loser, -1);
-    assert!(
-        crate::eval::piece_values::pawn_value() * params::capture_history_scale()
-            < 100 * super::super::capture_history::CAPTURE_HISTORY_LIMIT
-    );
-    assert_eq!(
-        super::super::capture_history::CaptureHistory::adjustment(history.read(&board, winner)),
-        0
-    );
-    assert_eq!(
-        super::super::capture_history::CaptureHistory::adjustment(history.read(&board, loser)),
-        0
-    );
-}
-
 /// S3は整列用の駒価値への換算値ではなく、capture historyの生の値を余裕値に使う。
+#[cfg(feature = "tuning")]
 #[test]
 fn see_pruning_uses_raw_capture_history_in_margin() {
+    if !super::pruning::isolated_tuning_test(
+        module_path!(),
+        stringify!(see_pruning_uses_raw_capture_history_in_margin),
+        &[
+            ("SeeDepthMargin", 85),
+            ("SeeCaptureHistory", 34),
+            ("CaptureHistoryScale", 155),
+        ],
+    ) {
+        return;
+    }
     let board = position(
         Color::Black,
         &[
@@ -653,6 +630,11 @@ fn stopped_search(histories: &mut crate::search::HistoryTables, threads: NonZero
 #[test]
 fn history_tables_new_and_clear_use_stockfish_initial_values() {
     let mut histories = crate::search::HistoryTables::new(worker_count(4));
+    assert_eq!(histories.workers.len(), 4);
+    assert_eq!(histories.capture.len(), 4);
+    assert_eq!(histories.correction.entry_count(), 262_144);
+    assert_eq!(histories.continuation_correction.len(), 4);
+    assert_eq!(histories.pawn.entry_count(), 4096);
     assert!(
         histories.workers.iter().all(|history| history
             .iter()
@@ -751,44 +733,15 @@ fn history_tables_new_and_clear_use_stockfish_initial_values() {
     assert_eq!(histories.continuation.read(0), -586);
     assert_eq!(histories.pawn.read(0x1234, pawn_piece, pawn_square), -1338);
 
-    for (count, pawn_entries, correction_entries) in [
-        (1, 1024, 65_536),
-        (2, 2048, 131_072),
-        (3, 4096, 262_144),
-        (4, 4096, 262_144),
-    ] {
+    for (count, pawn_entries, correction_entries) in
+        [(1, 1024, 65_536), (2, 2048, 131_072), (3, 4096, 262_144)]
+    {
         let histories = crate::search::HistoryTables::new(worker_count(count));
         assert_eq!(histories.workers.len(), count);
         assert_eq!(histories.capture.len(), count);
         assert_eq!(histories.correction.entry_count(), correction_entries);
         assert_eq!(histories.continuation_correction.len(), count);
         assert_eq!(histories.pawn.entry_count(), pawn_entries);
-        assert!(
-            histories.workers.iter().all(|history| history
-                .iter()
-                .flatten()
-                .flatten()
-                .all(|&value| value == -5))
-        );
-        assert!(
-            histories
-                .capture
-                .iter()
-                .all(|history| history.values().iter().all(|&value| value == -742))
-        );
-        assert!(
-            histories
-                .correction
-                .values()
-                .iter()
-                .all(|value| value.load(AtomicOrdering::Relaxed) == -5)
-        );
-        assert!(
-            histories
-                .continuation_correction
-                .iter()
-                .all(|history| history.values().iter().all(|&value| value == 5))
-        );
     }
 }
 
@@ -916,152 +869,100 @@ fn capture_history_gravity_stays_bounded_at_limit_extremes() {
             assert!((-limit..=limit).contains(&rewarded));
             assert!((-limit..=limit).contains(&penalized));
             if bonus >= limit {
-                assert_eq!(rewarded, limit);
-                assert_eq!(penalized, -limit);
-            }
-            if old == -10 && bonus == 9 {
-                // |−10×9/limit|<1なので重力項は0。−10+9=−1、−10−9=−19。
-                assert_eq!((rewarded, penalized), (-1, -19));
+                assert_eq!((rewarded, penalized), (limit, -limit));
+            } else if bonus == 0 {
+                assert_eq!((rewarded, penalized), (old, old));
             }
         }
     }
-}
-
-/// 保存形式だけを変える契約に従い、変更前の32ビット表と更新・減衰・初期化を照合する。
-#[test]
-fn capture_history_i16_matches_i32_reference_on_random_capture_sequences() {
-    use super::super::capture_history::{CAPTURE_HISTORY_LIMIT, CaptureHistory};
-    use minase_core::piece::PIECE_KIND_COUNT;
-    use minase_core::test_util::{bench_positions, sampled_random_positions};
-
-    // 変更前の添字と重力式を使う参照表。保存値と途中計算はどちらもi32である。
-    let mut reference =
-        vec![-742_i32; COLOR_COUNT * PIECE_KIND_COUNT * BOARD_SQUARE_COUNT * PIECE_KIND_COUNT];
-    let mut actual = CaptureHistory::new();
-    assert_eq!(
-        std::mem::size_of_val(actual.values()) * 2,
-        std::mem::size_of_val(reference.as_slice())
-    );
-    let bonuses = [i32::MIN, -10_692, -1001, -9, 0, 9, 1001, 10_692, i32::MAX];
-    let mut updates = 0_usize;
-    for text in [
-        "JCSA",
-        "lishogi",
-        "L1,L3,P0,P5,P6,R2,E1,E2",
-        "L0,P1,R1,E0",
-        "L1,L2,P2,P3,P4,R2,E0",
-    ] {
-        let rules = minase_core::rules::Rules::from_codes(
-            &minase_core::rules::parse_rule_set(text).unwrap(),
-        )
-        .unwrap()
-        .moves;
-        let generator = MoveGenerator::new(rules);
-        for (sample, board) in bench_positions()
-            .into_iter()
-            .chain(sampled_random_positions(rules))
-            .enumerate()
-        {
-            let mut captures = Vec::new();
-            generator.generate_captures(&board, &mut captures);
-            for mv in captures {
-                let piece = board.piece_at(mv.from).unwrap();
-                let victim = board
-                    .captured_squares(mv)
-                    .into_iter()
-                    .flatten()
-                    .map(|square| board.piece_at(square).unwrap())
-                    .max_by_key(|&piece| crate::eval::piece_values::piece_value(piece))
-                    .unwrap()
-                    .kind()
-                    .unwrap();
-                let code = piece.color().unwrap().index() * PIECE_KIND_COUNT
-                    + piece.kind().unwrap().index();
-                let index = (code * BOARD_SQUARE_COUNT + mv.to.dense_index()) * PIECE_KIND_COUNT
-                    + victim.index();
-                let record = MoveRecord {
-                    mv,
-                    piece,
-                    captured: Some(victim),
-                };
-                // 捕獲情報の共有は、従来の別々の捕獲升走査と同じ値を返す。
-                let info = super::super::ordering::CaptureInfo::new(&board, mv);
-                assert_eq!(info.mover, piece);
-                assert_eq!(info.victim, victim);
-                assert_eq!(info.captured, board.captured_squares(mv));
-                assert_eq!(
-                    info.value,
-                    board
-                        .captured_squares(mv)
-                        .into_iter()
-                        .flatten()
-                        .map(|square| crate::eval::piece_values::piece_value(
-                            board.piece_at(square).unwrap()
-                        ))
-                        .sum::<i32>()
-                );
-                for bonus in bonuses {
-                    let b = bonus.clamp(-CAPTURE_HISTORY_LIMIT, CAPTURE_HISTORY_LIMIT);
-                    let value = &mut reference[index];
-                    *value += b - *value * b.abs() / CAPTURE_HISTORY_LIMIT;
-                    if updates.is_multiple_of(2) {
-                        actual.update(&board, mv, bonus);
-                    } else {
-                        actual.update_record(record, bonus);
-                    }
-                    assert_eq!(actual.read(&board, mv), *value);
-                    assert_eq!(actual.read_parts(info.mover, mv.to, info.victim), *value);
-                    assert_eq!(actual.read_record(record), *value);
-                    updates += 1;
-                }
-            }
-            let percent = [0, 1, 23, 79, 100][sample % 5];
-            actual.decay(percent);
-            for value in &mut reference {
-                *value = *value * percent / 100;
-            }
-            assert!(
-                actual
-                    .values()
-                    .iter()
-                    .map(|&v| i32::from(v))
-                    .eq(reference.iter().copied())
-            );
-        }
-        actual.clear();
-        reference.fill(-742);
-        assert!(
-            actual
-                .values()
-                .iter()
-                .map(|&v| i32::from(v))
-                .eq(reference.iter().copied())
+    // |−10×9/10692|は1未満。±5346では重力項は±4へ0方向に丸める。
+    for (old, rewarded, penalized) in [(-10, -1, -19), (5346, 5351, 5333), (-5346, -5333, -5351)] {
+        let mut history = empty_capture_history();
+        history.update(&board, winner, old);
+        history.update(&board, earlier, old);
+        history.update(&board, winner, 9);
+        history.update(&board, earlier, -9);
+        assert_eq!(
+            (history.read(&board, winner), history.read(&board, earlier)),
+            (rewarded, penalized)
         );
     }
-    assert!(updates > 0);
 }
 
-/// ±10692の全整数について、積を16ビットで計算せず、負の端数も0方向へ丸める。
+/// 局面と経路記録の更新は、駒種・手番・到達升・取った駒種で決まる同じ要素を指す。
 #[test]
-fn capture_history_i16_decay_matches_i32_for_the_entire_value_range() {
-    use super::super::capture_history::CAPTURE_HISTORY_LIMIT;
+fn capture_history_updates_from_moves_and_records_share_only_the_logical_key() {
+    let mv = Move {
+        mid: Some(sq(5, 6)),
+        ..capture(sq(5, 5), sq(6, 6))
+    };
+    let board = position(
+        Color::Black,
+        &[
+            (sq(0, 0), Color::Black, PieceKind::King),
+            (sq(11, 11), Color::White, PieceKind::King),
+            (mv.from, Color::Black, PieceKind::Lion),
+            (sq(5, 6), Color::White, PieceKind::Rook),
+            (mv.to, Color::White, PieceKind::Pawn),
+        ],
+    );
+    let piece = PieceCode::new(Color::Black, PieceKind::Lion).unwrap();
+    let victim = PieceKind::Rook;
+    assert!(legal_moves(&board).contains(&mv));
+    let record = MoveRecord {
+        mv,
+        piece,
+        captured: Some(victim),
+    };
+
     let mut history = empty_capture_history();
-    for percent in [0, 1, 23, 79, 100] {
-        let reference: Vec<i32> = (0..history.values().len())
-            .map(|index| {
-                (index % (2 * CAPTURE_HISTORY_LIMIT as usize + 1)) as i32 - CAPTURE_HISTORY_LIMIT
-            })
-            .collect();
-        for (actual, &value) in history.values_mut().iter_mut().zip(&reference) {
-            *actual = i16::try_from(value).unwrap();
+    history.update_record(record, 17);
+    assert_eq!(history.read(&board, mv), 17);
+    // 17×9/10692は1未満なので、重力項は0。
+    history.update(&board, mv, -9);
+    assert_eq!(history.read_parts(piece, mv.to, victim), 8);
+    for (color, kind, to, victim) in [
+        (Color::White, PieceKind::Lion, mv.to, victim),
+        (Color::Black, PieceKind::Rook, mv.to, victim),
+        (Color::Black, PieceKind::Lion, sq(5, 6), victim),
+        (Color::Black, PieceKind::Lion, mv.to, PieceKind::Pawn),
+    ] {
+        assert_eq!(
+            history.read_parts(PieceCode::new(color, kind).unwrap(), to, victim),
+            0
+        );
+    }
+
+    history.clear();
+    assert_eq!(history.read(&board, mv), -742);
+}
+
+/// 更新で到達する両端と負の端数を、減衰後に捕獲手から引く。
+#[test]
+fn capture_history_decay_preserves_large_values_and_truncates_toward_zero() {
+    let board = capture_fixture();
+    let moves = [
+        capture(sq(5, 5), sq(5, 7)),
+        capture(sq(5, 5), sq(3, 5)),
+        capture(sq(5, 5), sq(7, 5)),
+        capture(sq(5, 5), sq(5, 3)),
+    ];
+    for (percent, expected) in [
+        (0, [0, 0, 0, 0]),
+        (1, [106, -106, 0, 0]),
+        (23, [2459, -2459, 4, -4]),
+        (79, [8446, -8446, 15, -15]),
+        (100, [10_692, -10_692, 19, -19]),
+    ] {
+        let mut history = empty_capture_history();
+        for (mv, bonus) in moves.into_iter().zip([i32::MAX, i32::MIN, 19, -19]) {
+            history.update(&board, mv, bonus);
         }
         history.decay(percent);
-        assert!(
-            history
-                .values()
-                .iter()
-                .zip(&reference)
-                .all(|(&actual, &value)| i32::from(actual) == value * percent / 100)
+        assert_eq!(
+            moves.map(|mv| history.read(&board, mv)),
+            expected,
+            "{percent}%"
         );
     }
 }

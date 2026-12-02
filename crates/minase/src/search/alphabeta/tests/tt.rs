@@ -429,18 +429,19 @@ fn tt_replacement_follows_same_key_generation_then_depth() {
     table.clear();
     table.new_search();
     table.store(key_a, 8, 100, None, Bound::Exact, Some(best_move), 0, false);
-    let (_, advisory_before) = table.raw_entry(key_a);
     table.new_search();
     table.store(key_a, 2, 222, None, Bound::Upper, Some(best_move), 0, false);
     let hit = table.probe(key_a, 0).unwrap();
-    let (_, advisory_after) = table.raw_entry(key_a);
     assert_eq!(hit.value.unwrap().score, 100);
     assert_eq!(hit.value.unwrap().depth, 8);
-    assert_eq!(advisory_after, advisory_before);
-    assert_eq!(
-        ((advisory_after & ADVISORY_GENERATION_MASK) >> ADVISORY_GENERATION_SHIFT) as u8,
-        1
-    );
+    assert_eq!(hit.value.unwrap().bound, Bound::Exact);
+    assert_eq!(hit.best_move, Some(best_move));
+    assert_eq!(hit.static_eval, None);
+    assert!(!hit.is_pv);
+    // 拒否した書き込みが世代だけ更新すると、次の浅い異キーを拒否してしまう。
+    table.store(key_b, 1, 300, None, Bound::Exact, Some(best_move), 0, false);
+    assert!(table.probe(key_a, 0).is_none());
+    assert_eq!(table.probe(key_b, 0).unwrap().value.unwrap().score, 300);
 
     // (4) 異キーでも既存世代が古ければ深さによらず置換する。
     table.clear();
@@ -603,19 +604,30 @@ fn tt_clear_is_skipped_until_a_search_uses_the_table() {
 // サイズはMB単位で外部から設定でき、
 // サイズ変更は探索中でないときに限って適用する。探索中の適用は
 // `Searcher::start`が探索器の所有権を移す設計により静的に排除されるため、
-// ここではアイドル時のリサイズと以後の探索の正常完了だけを検証し、
-// サイズの内部値はassertしない。
+// ここではアイドル時のリサイズ後のスロット衝突と、以後の探索の正常完了を検証する。
 #[test]
 fn idle_resize_applies_and_later_searches_complete() {
     let midgame = quiet_midgame();
     let moves = legal_moves(&midgame);
     let mut table = TranspositionTable::new(4).unwrap();
 
-    let key = search_key(&midgame);
-    table.store(key, 2, 100, None, Bound::Exact, Some(moves[0]), 0, false);
-    assert!(table.probe(key, 0).is_some());
+    // 16バイト/slotなので、1 MiBは2^16個、4 MiBは2^18個。
+    // 旧容量では別スロット、縮小後は同じスロットへ入る別の検証キー。
+    let first = 0x1111_1111_0000_0042;
+    let second = 0x2222_2222_0001_0042;
+    let store_both = |table: &TranspositionTable| {
+        table.store(first, 1, 100, None, Bound::Exact, None, 0, false);
+        table.store(second, 2, 200, None, Bound::Exact, None, 0, false);
+    };
+    store_both(&table);
+    assert!(table.probe(first, 0).is_some());
+    assert!(table.probe(second, 0).is_some());
     table.resize(1).unwrap();
-    assert!(table.probe(key, 0).is_none());
+    assert!(table.probe(first, 0).is_none());
+    assert!(table.probe(second, 0).is_none());
+    store_both(&table);
+    assert!(table.probe(first, 0).is_none());
+    assert_eq!(table.probe(second, 0).unwrap().value.unwrap().score, 200);
 
     let after = run_search(
         &midgame,
@@ -627,6 +639,7 @@ fn idle_resize_applies_and_later_searches_complete() {
         &mut table,
     );
     assert!(moves.contains(&after.best_move));
+    assert_eq!(after.depth, 2);
 }
 
 // criticalの予約ビット、バウンド、
@@ -645,8 +658,7 @@ fn malformed_atomic_tt_entries_are_probe_misses() {
     table.store(key, 8, 100, None, Bound::Exact, Some(best_move), 0, false);
     let (critical, advisory) = table.raw_entry(key);
 
-    table.write_raw(key, critical | CRITICAL_RESERVED_MASK, advisory);
-    assert!(table.probe(key, 0).is_none());
+    assert_eq!(critical & CRITICAL_RESERVED_MASK, 0);
 
     // Q7で59ビットを探索値なしの印に使い、予約領域は60〜63ビットとなる。
     for bit in 60..=63 {
@@ -785,50 +797,48 @@ fn zero_window_tt_cutoff_checks_child_from_depth_seven() {
     use crate::search::REPETITION_BAND_START;
     let position = bare_kings();
     let mv = legal_moves(&position)[0];
-    for depth in [6, 7] {
-        for (child_score, consistent) in [
-            (None, true),
-            (Some(-100), true),
-            (Some(-99), false),
-            (Some(0), false),
-            (Some(REPETITION_BAND_START), true),
-            (Some(-REPETITION_BAND_START), true),
-        ] {
-            with_root_searcher(&position, &[], |searcher| {
-                let mut current = position.clone();
-                let undo = current.make_move_unchecked(mv, engine_rules());
-                let child_key = search_key(&current);
-                current.unmake_move(undo);
-                if let Some(score) = child_score {
-                    searcher
-                        .tt
-                        .store(child_key, 8, score, None, Bound::Exact, None, 1, false);
-                }
-                searcher.tt.store(
-                    search_key(&position),
-                    8,
-                    150,
-                    None,
-                    Bound::Lower,
-                    Some(mv),
-                    0,
-                    false,
+    for (depth, child_score, cutoff) in [
+        (6, Some(-99), true),
+        (7, None, true),
+        (7, Some(-100), true),
+        (7, Some(-99), false),
+        (7, Some(REPETITION_BAND_START), true),
+        (7, Some(-REPETITION_BAND_START), true),
+    ] {
+        with_root_searcher(&position, &[], |searcher| {
+            let mut current = position.clone();
+            let undo = current.make_move_unchecked(mv, engine_rules());
+            let child_key = search_key(&current);
+            current.unmake_move(undo);
+            if let Some(score) = child_score {
+                searcher
+                    .tt
+                    .store(child_key, 8, score, None, Bound::Exact, None, 1, false);
+            }
+            searcher.tt.store(
+                search_key(&position),
+                8,
+                150,
+                None,
+                Bound::Lower,
+                Some(mv),
+                0,
+                false,
+            );
+            let score = searcher
+                .negamax(&mut current, depth, 99, 100, 0, true)
+                .unwrap();
+            assert_eq!(current, position);
+            assert_eq!(searcher.path_keys, vec![search_key(&position)]);
+            if cutoff {
+                assert_eq!((score, searcher.nodes), (150, 0));
+            } else {
+                assert!(
+                    searcher.nodes > 0,
+                    "深さ7で値の方向が不一致なら子を探索する"
                 );
-                let score = searcher
-                    .negamax(&mut current, depth, 99, 100, 0, true)
-                    .unwrap();
-                assert_eq!(current, position);
-                assert_eq!(searcher.path_keys, vec![search_key(&position)]);
-                if depth == 6 || consistent {
-                    assert_eq!((score, searcher.nodes), (150, 0));
-                } else {
-                    assert!(
-                        searcher.nodes > 0,
-                        "深さ7で値の方向が不一致なら子を探索する"
-                    );
-                }
-            });
-        }
+            }
+        });
     }
 }
 

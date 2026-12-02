@@ -466,17 +466,14 @@ pub(super) fn late_move_pruning_searches_safe_quiets_after_losing_tt_move() {
             .iter()
             .all(|&mv| !mv.promote && move_order_key(&board, mv).is_none())
     );
-    let safe_moves = moves
-        .iter()
-        .filter(|&&mv| {
-            let mut child = board.clone();
-            child.make_move_unchecked(mv, engine_rules());
-            !legal_moves(&child)
-                .into_iter()
-                .any(|reply| captures_last_royal(&child, reply))
-        })
-        .count();
-    assert!(safe_moves > 0);
+    let is_safe = |mv| {
+        let mut child = board.clone();
+        child.make_move_unchecked(mv, engine_rules());
+        !legal_moves(&child)
+            .into_iter()
+            .any(|reply| captures_last_royal(&child, reply))
+    };
+    assert!(moves.iter().copied().any(is_safe));
     let ply = 5;
     let mut child = board.clone();
     child.make_move_unchecked(losing_move, engine_rules());
@@ -510,8 +507,12 @@ pub(super) fn late_move_pruning_searches_safe_quiets_after_losing_tt_move() {
     assert!(score.abs() < MATE_THRESHOLD, "score={score}");
     let hit = table.probe(search_key(&board), ply).unwrap();
     assert_eq!(hit.value.unwrap().score, score);
-    assert!(hit.value.unwrap().score.abs() < MATE_THRESHOLD);
-    assert_ne!(hit.best_move, Some(losing_move));
+    let best = hit.best_move.unwrap();
+    assert_ne!(best, losing_move);
+    assert!(
+        moves.contains(&best) && is_safe(best),
+        "安全な合法手を保存する: {best:?}"
+    );
 }
 
 // 数だけでなく順序も検査する。対象手以外の子を引き分けに固定し、対象手を読んだかを値で識別する。
