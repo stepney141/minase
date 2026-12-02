@@ -7,7 +7,10 @@
 
 use crate::{
     data::{Dataset, SpillRecord, epoch_permutation},
-    nnue::data::{self, BatchSlot, FeatureSet, build_targets},
+    nnue::{
+        bench::measure_interval,
+        data::{self, BatchSlot, FeatureSet, build_targets},
+    },
 };
 use std::{
     fmt,
@@ -16,7 +19,7 @@ use std::{
         mpsc::{Receiver, sync_channel},
     },
     thread,
-    time::Instant,
+    time::{Duration, Instant},
 };
 
 pub(super) type ThreadError = Box<dyn std::error::Error + Send + Sync>;
@@ -100,10 +103,11 @@ impl Build<'_> {
         workers: usize,
         seed: u64,
         steps: usize,
+        now: &impl Fn() -> Instant,
         mut update: impl FnMut(Batch) -> super::Result<()>,
-    ) -> super::Result<(f64, f64)> {
+    ) -> super::Result<(Duration, Duration)> {
         if steps == 0 {
-            return Ok((0.0, 0.0));
+            return Ok((Duration::ZERO, Duration::ZERO));
         }
         let training = dataset.training_indices();
         let full_batches = training
@@ -117,7 +121,7 @@ impl Build<'_> {
         let mut permutations = Vec::new();
         permutations.try_reserve_exact(epochs)?;
         permutations.push(epoch_permutation(training, seed, 1));
-        let started = Instant::now();
+        let started = now();
         for epoch in 2..=epochs {
             permutations.push(epoch_permutation(training, seed, epoch as u64));
         }
@@ -126,37 +130,38 @@ impl Build<'_> {
             workers,
             deadline: None,
         };
-        let supply_started = Instant::now();
-        let batches = order
-            .indexed(
-                steps,
-                |index| {
-                    let start = (index % full_batches) * self.batch;
-                    &permutations[index / full_batches][start..start + self.batch]
-                },
-                |indices| Ok(self.one(dataset, indices)?),
-                |batches| {
-                    let mut prepared = Vec::new();
-                    prepared.try_reserve_exact(steps)?;
-                    for _ in 0..steps {
-                        if batches.use_next(|batch| prepared.push(batch))?.is_none() {
-                            return Err(super::Error::Invalid(
-                                "batch worker stopped before completing the benchmark",
-                            )
-                            .into());
+        let (batches, supply) = measure_interval(now, || {
+            order
+                .indexed(
+                    steps,
+                    |index| {
+                        let start = (index % full_batches) * self.batch;
+                        &permutations[index / full_batches][start..start + self.batch]
+                    },
+                    |indices| Ok(self.one(dataset, indices)?),
+                    |batches| {
+                        let mut prepared = Vec::new();
+                        prepared.try_reserve_exact(steps)?;
+                        for _ in 0..steps {
+                            if batches.use_next(|batch| prepared.push(batch))?.is_none() {
+                                return Err(super::Error::Invalid(
+                                    "batch worker stopped before completing the benchmark",
+                                )
+                                .into());
+                            }
                         }
-                    }
-                    Ok(prepared)
-                },
-            )
-            .and_then(|batches| batches)
-            .map_err(caller_error)?;
-        let supply_seconds = supply_started.elapsed().as_secs_f64();
+                        Ok(prepared)
+                    },
+                )
+                .and_then(|batches| batches)
+                .map_err(caller_error)
+        });
+        let batches = batches?;
         drop(permutations);
         for batch in batches {
             update(batch)?;
         }
-        Ok((supply_seconds, started.elapsed().as_secs_f64()))
+        Ok((supply, now().duration_since(started)))
     }
 }
 
