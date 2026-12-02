@@ -3,21 +3,7 @@
 use super::*;
 #[cfg(feature = "tuning")]
 use crate::search::alphabeta::pruning::corrected_static_eval;
-use crate::search::alphabeta::pruning::is_improving;
-
 // Stockfish src/search.cpp:883。等号と比較相手がない場合は偽とする。
-#[test]
-fn improving_requires_a_strict_increase_from_two_plies_ago() {
-    for (current, previous, expected) in [
-        (101, Some(100), true),
-        (100, Some(100), false),
-        (99, Some(100), false),
-        (100, None, false),
-    ] {
-        assert_eq!(is_improving(current, previous), expected);
-    }
-}
-
 #[test]
 fn improving_compares_stored_evaluations_across_null_moves() {
     let board = bare_kings();

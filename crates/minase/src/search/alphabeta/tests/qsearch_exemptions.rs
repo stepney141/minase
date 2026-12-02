@@ -1,8 +1,8 @@
 //! 静止探索の免除と、免除に使う王手判定の契約を検査する。
 
-use super::*;
 #[cfg(feature = "tuning")]
-use crate::search::params;
+use super::qsearch_move_limit::fixed_capture_limit;
+use super::*;
 use minase_core::test_util::{bench_positions, sampled_random_positions};
 
 fn capture(from: Square, to: Square, promote: bool) -> Move {
@@ -234,8 +234,34 @@ fn qsearch_gives_check_matches_post_move_reference_for_sampled_captures() {
     );
 }
 
+enum Exemption {
+    Recapture,
+    Promotion,
+    Check,
+}
+
 #[test]
 fn qsearch_delta_pruning_exempts_recapture_promotion_and_check() {
+    assert_qsearch_delta_exemptions(|_, _| {});
+}
+
+#[cfg(feature = "search-stats")]
+#[test]
+fn qsearch_counts_delta_exemptions() {
+    assert_qsearch_delta_exemptions(|searcher, case| match case {
+        Exemption::Recapture => {
+            assert_eq!(searcher.stats.quiesce_recapture_exemptions, 1);
+            assert_eq!(searcher.stats.quiesce_gives_check_calls, 0);
+        }
+        Exemption::Promotion => assert_eq!(searcher.stats.quiesce_promotion_exemptions, 1),
+        Exemption::Check => {
+            assert_eq!(searcher.stats.quiesce_check_exemptions, 1);
+            assert_eq!(searcher.stats.quiesce_gives_check_calls, 1);
+        }
+    });
+}
+
+fn assert_qsearch_delta_exemptions(assert_stats: impl Fn(&Searcher<'_>, Exemption)) {
     let (recapture_board, recapture) = single_rook_capture(sq(11, 11), false);
     with_root_searcher(&recapture_board, &[], |searcher| {
         assert!(
@@ -243,11 +269,7 @@ fn qsearch_delta_pruning_exempts_recapture_promotion_and_check() {
                 .is_some()
         );
         assert_eq!(searcher.nodes, 1);
-        #[cfg(feature = "search-stats")]
-        {
-            assert_eq!(searcher.stats.quiesce_recapture_exemptions, 1);
-            assert_eq!(searcher.stats.quiesce_gives_check_calls, 0);
-        }
+        assert_stats(searcher, Exemption::Recapture);
     });
 
     let promotion_board = position(
@@ -264,8 +286,7 @@ fn qsearch_delta_pruning_exempts_recapture_promotion_and_check() {
     with_root_searcher(&promotion_board, &[], |searcher| {
         assert!(qsearch_at_leaf(searcher, &promotion_board, INFINITY - 1, None).is_some());
         assert_eq!(searcher.nodes, 1, "成る捕獲だけをdelta pruningから外す");
-        #[cfg(feature = "search-stats")]
-        assert_eq!(searcher.stats.quiesce_promotion_exemptions, 1);
+        assert_stats(searcher, Exemption::Promotion);
     });
 
     let (checking_board, checking) = single_rook_capture(sq(5, 8), false);
@@ -274,16 +295,29 @@ fn qsearch_delta_pruning_exempts_recapture_promotion_and_check() {
     with_root_searcher(&checking_board, &[], |searcher| {
         assert!(qsearch_at_leaf(searcher, &checking_board, INFINITY - 1, None).is_some());
         assert_eq!(searcher.nodes, 1);
-        #[cfg(feature = "search-stats")]
-        {
+        assert_stats(searcher, Exemption::Check);
+    });
+}
+
+#[test]
+fn qsearch_see_threshold_exempts_recapture_promotion_and_check() {
+    assert_qsearch_see_threshold_exemptions(|_, _| {});
+}
+
+#[cfg(feature = "search-stats")]
+#[test]
+fn qsearch_counts_see_threshold_exemptions() {
+    assert_qsearch_see_threshold_exemptions(|searcher, case| match case {
+        Exemption::Recapture => assert_eq!(searcher.stats.quiesce_recapture_exemptions, 1),
+        Exemption::Promotion => assert_eq!(searcher.stats.quiesce_promotion_exemptions, 1),
+        Exemption::Check => {
             assert_eq!(searcher.stats.quiesce_check_exemptions, 1);
             assert_eq!(searcher.stats.quiesce_gives_check_calls, 1);
         }
     });
 }
 
-#[test]
-fn qsearch_see_threshold_exempts_recapture_promotion_and_check() {
+fn assert_qsearch_see_threshold_exemptions(assert_stats: impl Fn(&Searcher<'_>, Exemption)) {
     let (recapture_board, recapture) = single_rook_capture(sq(11, 11), true);
     with_root_searcher(&recapture_board, &[], |searcher| {
         zero_position_correction(searcher, &recapture_board);
@@ -293,8 +327,7 @@ fn qsearch_see_threshold_exempts_recapture_promotion_and_check() {
         let alpha = evaluate(searcher.evaluation, &recapture_board);
         assert!(qsearch_at_leaf(searcher, &recapture_board, alpha, Some(recapture.to)).is_some());
         assert_eq!(searcher.nodes, 1);
-        #[cfg(feature = "search-stats")]
-        assert_eq!(searcher.stats.quiesce_recapture_exemptions, 1);
+        assert_stats(searcher, Exemption::Recapture);
     });
 
     let (promotion_board, promotion) = promoting_rook_capture(sq(11, 11), true);
@@ -307,8 +340,7 @@ fn qsearch_see_threshold_exempts_recapture_promotion_and_check() {
         let alpha = evaluate(searcher.evaluation, &promotion_board);
         assert!(qsearch_at_leaf(searcher, &promotion_board, alpha, None).is_some());
         assert_eq!(searcher.nodes, 1);
-        #[cfg(feature = "search-stats")]
-        assert_eq!(searcher.stats.quiesce_promotion_exemptions, 1);
+        assert_stats(searcher, Exemption::Promotion);
     });
 
     let (checking_board, checking) = single_rook_capture(sq(5, 8), true);
@@ -322,16 +354,27 @@ fn qsearch_see_threshold_exempts_recapture_promotion_and_check() {
         let alpha = evaluate(searcher.evaluation, &checking_board);
         assert!(qsearch_at_leaf(searcher, &checking_board, alpha, None).is_some());
         assert_eq!(searcher.nodes, 1);
-        #[cfg(feature = "search-stats")]
-        {
-            assert_eq!(searcher.stats.quiesce_check_exemptions, 1);
-            assert_eq!(searcher.stats.quiesce_gives_check_calls, 1);
-        }
+        assert_stats(searcher, Exemption::Check);
     });
 }
 
 #[test]
 fn qsearch_see_floor_still_prunes_each_exemption_kind() {
+    assert_qsearch_see_floor_overrides_exemptions(|_, _| {});
+}
+
+#[cfg(feature = "search-stats")]
+#[test]
+fn qsearch_counts_see_floor_prunes_even_for_exempt_moves() {
+    assert_qsearch_see_floor_overrides_exemptions(|searcher, checking| {
+        assert_eq!(searcher.stats.quiesce_see_floor_prunes, 1);
+        if checking {
+            assert_eq!(searcher.stats.quiesce_check_exemptions, 1);
+        }
+    });
+}
+
+fn assert_qsearch_see_floor_overrides_exemptions(assert_stats: impl Fn(&Searcher<'_>, bool)) {
     let (recapture_board, recapture) = single_rook_capture(sq(11, 11), true);
     with_root_searcher(&recapture_board, &[], |searcher| {
         zero_position_correction(searcher, &recapture_board);
@@ -340,8 +383,7 @@ fn qsearch_see_floor_still_prunes_each_exemption_kind() {
         let alpha = evaluate(searcher.evaluation, &recapture_board);
         assert!(qsearch_at_leaf(searcher, &recapture_board, alpha, Some(recapture.to)).is_some());
         assert_eq!(searcher.nodes, 0);
-        #[cfg(feature = "search-stats")]
-        assert_eq!(searcher.stats.quiesce_see_floor_prunes, 1);
+        assert_stats(searcher, false);
     });
 
     let (promotion_board, promotion) = promoting_rook_capture(sq(11, 11), true);
@@ -353,8 +395,7 @@ fn qsearch_see_floor_still_prunes_each_exemption_kind() {
         let alpha = evaluate(searcher.evaluation, &promotion_board);
         assert!(qsearch_at_leaf(searcher, &promotion_board, alpha, None).is_some());
         assert_eq!(searcher.nodes, 0);
-        #[cfg(feature = "search-stats")]
-        assert_eq!(searcher.stats.quiesce_see_floor_prunes, 1);
+        assert_stats(searcher, false);
     });
 
     let (checking_board, checking) = single_rook_capture(sq(5, 8), true);
@@ -367,14 +408,11 @@ fn qsearch_see_floor_still_prunes_each_exemption_kind() {
         let alpha = evaluate(searcher.evaluation, &checking_board);
         assert!(qsearch_at_leaf(searcher, &checking_board, alpha, None).is_some());
         assert_eq!(searcher.nodes, 0);
-        #[cfg(feature = "search-stats")]
-        {
-            assert_eq!(searcher.stats.quiesce_check_exemptions, 1);
-            assert_eq!(searcher.stats.quiesce_see_floor_prunes, 1);
-        }
+        assert_stats(searcher, true);
     });
 }
 
+#[cfg(feature = "search-stats")]
 #[test]
 fn qsearch_exemption_stats_use_recapture_then_promotion_then_check_priority() {
     let (board, promotion) = promoting_rook_capture(sq(5, 11), false);
@@ -384,28 +422,23 @@ fn qsearch_exemption_stats_use_recapture_then_promotion_then_check_priority() {
     with_root_searcher(&board, &[], |searcher| {
         assert!(qsearch_at_leaf(searcher, &board, INFINITY - 1, None).is_some());
         assert_eq!(searcher.nodes, 2);
-        #[cfg(feature = "search-stats")]
-        {
-            assert_eq!(searcher.stats.quiesce_recapture_exemptions, 0);
-            assert_eq!(searcher.stats.quiesce_promotion_exemptions, 1);
-            assert_eq!(searcher.stats.quiesce_check_exemptions, 1);
-            assert_eq!(searcher.stats.quiesce_gives_check_calls, 1);
-        }
+        assert_eq!(searcher.stats.quiesce_recapture_exemptions, 0);
+        assert_eq!(searcher.stats.quiesce_promotion_exemptions, 1);
+        assert_eq!(searcher.stats.quiesce_check_exemptions, 1);
+        assert_eq!(searcher.stats.quiesce_gives_check_calls, 1);
     });
 
     with_root_searcher(&board, &[], |searcher| {
         assert!(qsearch_at_leaf(searcher, &board, INFINITY - 1, Some(promotion.to)).is_some());
         assert_eq!(searcher.nodes, 2);
-        #[cfg(feature = "search-stats")]
-        {
-            assert_eq!(searcher.stats.quiesce_recapture_exemptions, 2);
-            assert_eq!(searcher.stats.quiesce_promotion_exemptions, 0);
-            assert_eq!(searcher.stats.quiesce_check_exemptions, 0);
-            assert_eq!(searcher.stats.quiesce_gives_check_calls, 0);
-        }
+        assert_eq!(searcher.stats.quiesce_recapture_exemptions, 2);
+        assert_eq!(searcher.stats.quiesce_promotion_exemptions, 0);
+        assert_eq!(searcher.stats.quiesce_check_exemptions, 0);
+        assert_eq!(searcher.stats.quiesce_gives_check_calls, 0);
     });
 }
 
+#[cfg(feature = "search-stats")]
 #[test]
 fn qsearch_does_not_judge_check_without_a_pruning_condition() {
     let (board, mv) = single_rook_capture(sq(11, 11), false);
@@ -414,7 +447,6 @@ fn qsearch_does_not_judge_check_without_a_pruning_condition() {
     with_root_searcher(&board, &[], |searcher| {
         assert!(qsearch_at_leaf(searcher, &board, -INFINITY, None).is_some());
         assert_eq!(searcher.nodes, 1);
-        #[cfg(feature = "search-stats")]
         assert_eq!(searcher.stats.quiesce_gives_check_calls, 0);
     });
 }
@@ -435,42 +467,10 @@ fn seed_first_capture(searcher: &Searcher<'_>, board: &Position, mv: Move, ply: 
 }
 
 #[cfg(feature = "tuning")]
-fn fixed_move_limit(test: &str, limit: i32) -> bool {
-    const CHILD: &str = "MINASE_QSEARCH_EXEMPTION_LIMIT_TEST";
-    if std::env::var(CHILD).as_deref() == Ok(test) {
-        params::set("QsearchMoveLimit", limit).unwrap();
-        return true;
-    }
-    let output = std::process::Command::new(std::env::current_exe().unwrap())
-        .args([
-            "--exact",
-            &format!("search::alphabeta::tests::qsearch_exemptions::{test}"),
-            "--nocapture",
-        ])
-        .env(CHILD, test)
-        .output()
-        .unwrap();
-    assert!(
-        output.status.success(),
-        "{}\n{}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
-    );
-    let stdout = String::from_utf8(output.stdout).unwrap();
-    assert!(
-        stdout
-            .lines()
-            .any(|line| line
-                .starts_with("test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured;")),
-        "{stdout}"
-    );
-    false
-}
-
-#[cfg(feature = "tuning")]
 #[test]
 fn qsearch_move_count_exempts_non_capture_recapture_promotion_and_check() {
-    if !fixed_move_limit(
+    if !fixed_capture_limit(
+        module_path!(),
         stringify!(qsearch_move_count_exempts_non_capture_recapture_promotion_and_check),
         1,
     ) {
@@ -504,6 +504,8 @@ fn qsearch_move_count_exempts_non_capture_recapture_promotion_and_check() {
     with_root_searcher(&parent, &[], |searcher| {
         let ply = MAX_PLY - 2;
         set_test_path_ply(searcher, ply);
+        // 別の捕獲が取り返し扱いにならないよう、着手前の古い到達升も上書きする。
+        searcher.previous_move_to[(ply + 1) as usize] = Some(first.to);
         seed_first_capture(searcher, &child, first, ply + 1);
         assert!(
             searcher
@@ -593,7 +595,8 @@ fn qsearch_move_count_exempts_non_capture_recapture_promotion_and_check() {
 #[cfg(feature = "tuning")]
 #[test]
 fn qsearch_double_lion_only_avoids_move_count_and_delta_pruning_still_applies() {
-    if !fixed_move_limit(
+    if !fixed_capture_limit(
+        module_path!(),
         stringify!(qsearch_double_lion_only_avoids_move_count_and_delta_pruning_still_applies),
         1,
     ) {
@@ -652,7 +655,8 @@ fn qsearch_double_lion_only_avoids_move_count_and_delta_pruning_still_applies() 
 #[cfg(feature = "tuning")]
 #[test]
 fn qsearch_falcon_and_eagle_double_captures_do_not_avoid_move_count() {
-    if !fixed_move_limit(
+    if !fixed_capture_limit(
+        module_path!(),
         stringify!(qsearch_falcon_and_eagle_double_captures_do_not_avoid_move_count),
         1,
     ) {

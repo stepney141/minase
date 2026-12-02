@@ -4,9 +4,8 @@
 
 use super::*;
 #[cfg(feature = "tuning")]
-use crate::search::{
-    alphabeta::{pruning::corrected_static_eval, quiesce::qsearch_post_search_score},
-    params,
+use crate::search::alphabeta::{
+    pruning::corrected_static_eval, quiesce::qsearch_post_search_score,
 };
 
 fn ordinary(from: Square, to: Square) -> Move {
@@ -86,39 +85,10 @@ fn capture_leaf_score(board: &Position, weights: SearchWeights<'_>, mv: Move) ->
     -evaluate(weights, &child)
 }
 
-// 手数制限を使うテストは上限を明示し、既定値や他の並列テストに依存させない。
-// 他の並列テストへ係数を漏らさないよう、既存のtuningテストと同じく隔離する。
+// 他のテストへ係数を漏らさず、既定の上限にも依存しない。
 #[cfg(feature = "tuning")]
-fn fixed_capture_limit(test: &str, limit: i32) -> bool {
-    const CHILD: &str = "MINASE_QSEARCH_LIMIT_TEST";
-    if std::env::var(CHILD).as_deref() == Ok(test) {
-        params::set("QsearchMoveLimit", limit).unwrap();
-        return true;
-    }
-    let output = std::process::Command::new(std::env::current_exe().unwrap())
-        .args([
-            "--exact",
-            &format!("search::alphabeta::tests::qsearch_move_limit::{test}"),
-            "--nocapture",
-        ])
-        .env(CHILD, test)
-        .output()
-        .unwrap();
-    assert!(
-        output.status.success(),
-        "{}\n{}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
-    );
-    let stdout = String::from_utf8(output.stdout).unwrap();
-    assert!(
-        stdout
-            .lines()
-            .any(|line| line
-                .starts_with("test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured;")),
-        "{stdout}"
-    );
-    false
+pub(super) fn fixed_capture_limit(module: &str, test: &str, limit: i32) -> bool {
+    super::pruning::isolated_tuning_test(module, test, &[("QsearchMoveLimit", limit)])
 }
 
 #[cfg(feature = "tuning")]
@@ -126,7 +96,7 @@ macro_rules! fixed_capture_limit_test {
     ($name:ident, $limit:literal, $body:block) => {
         #[test]
         fn $name() {
-            if fixed_capture_limit(stringify!($name), $limit) {
+            if fixed_capture_limit(module_path!(), stringify!($name), $limit) {
                 $body
             }
         }
@@ -139,6 +109,7 @@ macro_rules! fixed_capture_limit_test {
 #[test]
 fn qsearch_limit_counts_tt_capture_once_and_prunes_at_limit() {
     if !fixed_capture_limit(
+        module_path!(),
         stringify!(qsearch_limit_counts_tt_capture_once_and_prunes_at_limit),
         2,
     ) {
@@ -237,6 +208,37 @@ fixed_capture_limit_test!(
                 Some(mate)
             );
         });
+
+        #[cfg(feature = "search-stats")]
+        {
+            // 同じ飛車は王を取れるが、横に歩兵を取ると王取りの筋を外れる。
+            let board = position(
+                Color::Black,
+                &[
+                    (sq(11, 0), Color::Black, PieceKind::King),
+                    (sq(5, 8), Color::White, PieceKind::King),
+                    (sq(5, 4), Color::Black, PieceKind::Rook),
+                    (sq(6, 4), Color::White, PieceKind::Pawn),
+                ],
+            );
+            let mate = ordinary(sq(5, 4), sq(5, 8));
+            let ordinary_capture = ordinary(sq(5, 4), sq(6, 4));
+            with_root_searcher(&board, &[], |searcher| {
+                let ply = MAX_PLY - 1;
+                set_test_path_ply(searcher, ply);
+                seed_first(searcher, &board, mate, ply);
+                // 王駒捕獲の後も、後続の歩兵捕獲はdeltaやSEEの境界より十分上にある。
+                searcher.delta_margin = 2 * INFINITY;
+                searcher.qsearch_see_floor = -INFINITY;
+                assert!(!board.gives_check(&searcher.generator, ordinary_capture));
+                assert_eq!(
+                    searcher.quiesce(&mut board.clone(), -INFINITY, INFINITY, ply),
+                    Some(MATE - MAX_PLY as i32)
+                );
+                assert_eq!(searcher.nodes, 0);
+                assert_eq!(searcher.stats.quiesce_move_count_prunes, 1);
+            });
+        }
     }
 );
 
@@ -439,6 +441,7 @@ fixed_capture_limit_test!(qsearch_limit_recaptures_mid_capture_after_quiescence,
 #[test]
 fn qsearch_limit_counts_exception_as_first_candidate() {
     if !fixed_capture_limit(
+        module_path!(),
         stringify!(qsearch_limit_counts_exception_as_first_candidate),
         2,
     ) {
@@ -464,7 +467,11 @@ fn qsearch_limit_counts_exception_as_first_candidate() {
 #[cfg(feature = "tuning")]
 #[test]
 fn qsearch_limit_counts_see_pruned_candidate() {
-    if !fixed_capture_limit(stringify!(qsearch_limit_counts_see_pruned_candidate), 2) {
+    if !fixed_capture_limit(
+        module_path!(),
+        stringify!(qsearch_limit_counts_see_pruned_candidate),
+        2,
+    ) {
         return;
     }
     let (board, captures) = captures_over_limit(2);
@@ -474,6 +481,9 @@ fn qsearch_limit_counts_see_pruned_candidate() {
     for (square, piece) in &mut pieces {
         if *square == captures[0].from {
             *piece = PieceCode::new(Color::Black, PieceKind::Rook).unwrap();
+        }
+        if *square == captures[1].to {
+            *piece = PieceCode::new(Color::White, PieceKind::Lance).unwrap();
         }
     }
     pieces.push((
@@ -485,6 +495,13 @@ fn qsearch_limit_counts_see_pruned_candidate() {
         let ply = MAX_PLY - 1;
         set_test_path_ply(searcher, ply);
         searcher.delta_margin = INFINITY;
+        searcher.qsearch_see_floor = -50;
+        zero_position_correction(searcher, &board);
+        // 香車を取る手は最後の歩兵捕獲より捕獲価値が高い。
+        assert!(
+            move_order_key(&board, captures[1]).unwrap().captured_value
+                > move_order_key(&board, captures[2]).unwrap().captured_value
+        );
         seed_first(searcher, &board, captures[0], ply);
         assert!(see_prunes(
             &board,
@@ -498,8 +515,8 @@ fn qsearch_limit_counts_see_pruned_candidate() {
             captures[1],
             searcher.qsearch_see_floor,
         ));
-        let expected = capture_leaf_score(&board, searcher.evaluation, captures[1])
-            .max(evaluate(searcher.evaluation, &board));
+        let expected = capture_leaf_score(&board, searcher.evaluation, captures[1]);
+        assert!(expected > evaluate(searcher.evaluation, &board));
         assert_eq!(
             searcher.quiesce(&mut board.clone(), -INFINITY, INFINITY, ply),
             Some(expected)
@@ -510,17 +527,8 @@ fn qsearch_limit_counts_see_pruned_candidate() {
             assert_eq!(searcher.stats.quiesce_see_floor_prunes, 1);
             assert_eq!(searcher.stats.quiesce_move_count_prunes, 1);
         }
-        let best = searcher
-            .tt
-            .probe(search_key(&board), ply)
-            .unwrap()
-            .best_move
-            .unwrap();
-        assert!(captures[1..].contains(&best));
-        assert_eq!(
-            capture_leaf_score(&board, searcher.evaluation, best),
-            expected
-        );
+        let hit = searcher.tt.probe(search_key(&board), ply).unwrap();
+        assert_eq!(hit.best_move, Some(captures[1]));
     });
 }
 
@@ -528,6 +536,7 @@ fn qsearch_limit_counts_see_pruned_candidate() {
 #[test]
 fn qsearch_limit_counts_delta_pruned_candidate_and_uses_its_estimate() {
     if !fixed_capture_limit(
+        module_path!(),
         stringify!(qsearch_limit_counts_delta_pruned_candidate_and_uses_its_estimate),
         2,
     ) {

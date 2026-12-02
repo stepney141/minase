@@ -269,18 +269,6 @@ impl TranspositionTable {
         self.used.store(true, Ordering::Relaxed);
     }
 
-    /// テスト用に現在の世代カウンタを返す。
-    #[cfg(test)]
-    pub(super) fn generation(&self) -> u8 {
-        self.generation.load(Ordering::Relaxed)
-    }
-
-    /// 試験で設定と実際の確保量を照合する。
-    #[cfg(test)]
-    pub(crate) fn capacity_mib(&self) -> usize {
-        self.entries.len() * size_of::<Entry>() / (1024 * 1024)
-    }
-
     /// 探索と同じキーと照合処理で、表示対象局面の項目を読み取る。
     pub(crate) fn inspect(&self, position: &minase_core::Position, ply: u32) -> Option<Hit> {
         self.probe(crate::search::snapshot::search_key(position), ply)
@@ -398,23 +386,41 @@ impl TranspositionTable {
         entry.critical.store(critical, Ordering::Release);
         true
     }
+}
 
-    /// テスト用にキーが指すスロットの生の原子値を返す。
-    #[cfg(test)]
-    pub(super) fn raw_entry(&self, key: u64) -> (u64, u64) {
-        let entry = &self.entries[key as usize & self.mask];
-        (
-            entry.critical.load(Ordering::Acquire),
-            entry.advisory.load(Ordering::Relaxed),
-        )
-    }
+#[cfg(test)]
+mod test_support {
+    use super::*;
 
-    /// テスト用にキーが指すスロットへ生の原子値を書き込む。
-    #[cfg(test)]
-    pub(super) fn write_raw(&self, key: u64, critical: u64, advisory: u64) {
-        let entry = &self.entries[key as usize & self.mask];
-        entry.advisory.store(advisory, Ordering::Relaxed);
-        entry.critical.store(critical, Ordering::Release);
+    impl TranspositionTable {
+        pub(in crate::search::alphabeta) fn generation(&self) -> u8 {
+            self.generation.load(Ordering::Relaxed)
+        }
+
+        pub(crate) fn capacity_mib(&self) -> usize {
+            self.entries.len() * size_of::<Entry>() / (1024 * 1024)
+        }
+
+        /// テスト用にキーが指すスロットの生の原子値を返す。
+        pub(in crate::search::alphabeta) fn raw_entry(&self, key: u64) -> (u64, u64) {
+            let entry = &self.entries[key as usize & self.mask];
+            (
+                entry.critical.load(Ordering::Acquire),
+                entry.advisory.load(Ordering::Relaxed),
+            )
+        }
+
+        /// テスト用にキーが指すスロットへ生の原子値を書き込む。
+        pub(in crate::search::alphabeta) fn write_raw(
+            &self,
+            key: u64,
+            critical: u64,
+            advisory: u64,
+        ) {
+            let entry = &self.entries[key as usize & self.mask];
+            entry.advisory.store(advisory, Ordering::Relaxed);
+            entry.critical.store(critical, Ordering::Release);
+        }
     }
 }
 

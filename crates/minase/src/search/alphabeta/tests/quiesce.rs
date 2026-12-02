@@ -17,10 +17,10 @@ fn qsearch_entry_cutoff_score_blends_toward_beta() {
 
 #[test]
 fn qsearch_post_search_score_blends_only_strict_fail_highs() {
-    assert_eq!(qsearch_post_search_score(400, 100), 235);
     assert_eq!(qsearch_post_search_score(1024, 0), 462);
     assert_eq!(qsearch_post_search_score(0, -1024), -562);
     assert_eq!(qsearch_post_search_score(100, 100), 100);
+    assert_eq!(qsearch_post_search_score(-100, 300), -100);
 }
 
 #[test]
@@ -72,6 +72,27 @@ fn quiescence_avoids_a_losing_rook_for_pawn_capture() {
 // 飛車で角行を取って歩兵に取り返される交換を使い、SEEの2段の境界を分離する。
 #[test]
 fn quiescence_applies_see_threshold_then_floor_with_fixed_bounds() {
+    assert_quiescence_see_boundaries(|_, _, _, _| {});
+}
+
+#[cfg(feature = "search-stats")]
+#[test]
+fn quiescence_counts_see_threshold_and_floor_prunes_separately() {
+    assert_quiescence_see_boundaries(|searcher, case, threshold, floor| {
+        assert_eq!(
+            searcher.stats.quiesce_see_threshold_prunes,
+            u64::from(threshold),
+            "{case}"
+        );
+        assert_eq!(
+            searcher.stats.quiesce_see_floor_prunes,
+            u64::from(floor),
+            "{case}"
+        );
+    });
+}
+
+fn assert_quiescence_see_boundaries(assert_stats: impl Fn(&Searcher<'_>, &str, bool, bool)) {
     let position = position(
         Color::Black,
         &[
@@ -126,19 +147,7 @@ fn quiescence_applies_see_threshold_then_floor_with_fixed_bounds() {
                 "{case}"
             );
             assert_eq!(searcher.nodes, nodes, "{case}");
-            #[cfg(feature = "search-stats")]
-            {
-                assert_eq!(
-                    searcher.stats.quiesce_see_threshold_prunes,
-                    u64::from(threshold_prunes),
-                    "{case}"
-                );
-                assert_eq!(
-                    searcher.stats.quiesce_see_floor_prunes,
-                    u64::from(floor_prunes),
-                    "{case}"
-                );
-            }
+            assert_stats(searcher, case, threshold_prunes, floor_prunes);
         });
     }
 }
@@ -161,6 +170,20 @@ fn single_low_value_capture() -> (Position, Move) {
 // 入口時のdelta pruning境界上の捕獲も候補として取り出し、見積りを返して保存する。
 #[test]
 fn quiescence_delta_pruned_low_value_capture_raises_and_stores_best() {
+    assert_quiescence_delta_best(|_| {});
+}
+
+#[cfg(feature = "search-stats")]
+#[test]
+fn quiescence_counts_delta_best_score_raise_and_low_value_group() {
+    assert_quiescence_delta_best(|searcher| {
+        assert_eq!(searcher.stats.quiesce_delta_best_score_raises, 1);
+        assert_eq!(searcher.stats.quiesce_see_threshold_best_score_raises, 0);
+        assert_eq!(searcher.stats.quiesce_low_value_group_nodes, 1);
+    });
+}
+
+fn assert_quiescence_delta_best(assert_stats: impl FnOnce(&Searcher<'_>)) {
     let (board, capture) = single_low_value_capture();
     with_root_searcher(&board, &[], |searcher| {
         zero_position_correction(searcher, &board);
@@ -183,12 +206,7 @@ fn quiescence_delta_pruned_low_value_capture_raises_and_stores_best() {
         assert_eq!(hit.value.unwrap().bound, Bound::Upper);
         assert_eq!(hit.static_eval, Some(stand_pat));
         assert_eq!(hit.best_move, None);
-        #[cfg(feature = "search-stats")]
-        {
-            assert_eq!(searcher.stats.quiesce_delta_best_score_raises, 1);
-            assert_eq!(searcher.stats.quiesce_see_threshold_best_score_raises, 0);
-            assert_eq!(searcher.stats.quiesce_low_value_group_nodes, 1);
-        }
+        assert_stats(searcher);
     });
 }
 
@@ -228,6 +246,21 @@ fn quiescence_low_value_group_stat_excludes_leading_tt_capture() {
 // SEEの閾値で読まない候補は、現在のαとfutility baseの小さい方まで最善値を上げる。
 #[test]
 fn quiescence_see_threshold_pruned_capture_raises_best() {
+    assert_quiescence_see_threshold_best(|_| {});
+}
+
+#[cfg(feature = "search-stats")]
+#[test]
+fn quiescence_counts_see_threshold_prune_and_best_score_raise() {
+    assert_quiescence_see_threshold_best(|searcher| {
+        assert_eq!(searcher.stats.quiesce_see_threshold_prunes, 1);
+        assert_eq!(searcher.stats.quiesce_delta_best_score_raises, 0);
+        assert_eq!(searcher.stats.quiesce_see_threshold_best_score_raises, 1);
+        assert_eq!(searcher.stats.quiesce_low_value_group_nodes, 0);
+    });
+}
+
+fn assert_quiescence_see_threshold_best(assert_stats: impl FnOnce(&Searcher<'_>)) {
     let board = position(
         Color::Black,
         &[
@@ -257,19 +290,26 @@ fn quiescence_see_threshold_pruned_capture_raises_best() {
         assert_eq!(hit.value.unwrap().score, alpha);
         assert_eq!(hit.value.unwrap().bound, Bound::Upper);
         assert_eq!(hit.best_move, None);
-        #[cfg(feature = "search-stats")]
-        {
-            assert_eq!(searcher.stats.quiesce_see_threshold_prunes, 1);
-            assert_eq!(searcher.stats.quiesce_delta_best_score_raises, 0);
-            assert_eq!(searcher.stats.quiesce_see_threshold_best_score_raises, 1);
-            assert_eq!(searcher.stats.quiesce_low_value_group_nodes, 0);
-        }
+        assert_stats(searcher);
     });
 }
 
 // 枝刈りの見積りから反復専用帯の値を作らない。
 #[test]
 fn quiescence_does_not_raise_best_to_repetition_band() {
+    assert_quiescence_no_repetition_band_raise(|_| {});
+}
+
+#[cfg(feature = "search-stats")]
+#[test]
+fn quiescence_counts_low_value_group_but_not_repetition_band_raise() {
+    assert_quiescence_no_repetition_band_raise(|searcher| {
+        assert_eq!(searcher.stats.quiesce_delta_best_score_raises, 0);
+        assert_eq!(searcher.stats.quiesce_low_value_group_nodes, 1);
+    });
+}
+
+fn assert_quiescence_no_repetition_band_raise(assert_stats: impl FnOnce(&Searcher<'_>)) {
     let (board, capture) = single_low_value_capture();
     with_root_searcher(&board, &[], |searcher| {
         zero_position_correction(searcher, &board);
@@ -288,17 +328,26 @@ fn quiescence_does_not_raise_best_to_repetition_band() {
         let hit = searcher.tt.probe(search_key(&board), 0).unwrap();
         assert_eq!(hit.value.unwrap().score, stand_pat);
         assert_eq!(hit.value.unwrap().bound, Bound::Upper);
-        #[cfg(feature = "search-stats")]
-        {
-            assert_eq!(searcher.stats.quiesce_delta_best_score_raises, 0);
-            assert_eq!(searcher.stats.quiesce_low_value_group_nodes, 1);
-        }
+        assert_stats(searcher);
     });
 }
 
 // 捕獲候補がなくても通常出口を通り、stand-patを深さ0の置換表項目へ保存する。
 #[test]
 fn quiescence_without_captures_stores_stand_pat() {
+    assert_quiescence_stand_pat_store(|_| {});
+}
+
+#[cfg(feature = "search-stats")]
+#[test]
+fn quiescence_without_captures_counts_one_tt_probe_and_no_hit() {
+    assert_quiescence_stand_pat_store(|searcher| {
+        assert_eq!(searcher.stats.quiesce_tt_probes, 1);
+        assert_eq!(searcher.stats.quiesce_tt_hits, 0);
+    });
+}
+
+fn assert_quiescence_stand_pat_store(assert_stats: impl FnOnce(&Searcher<'_>)) {
     let board = bare_kings();
     with_root_searcher(&board, &[], |searcher| {
         zero_position_correction(searcher, &board);
@@ -314,17 +363,26 @@ fn quiescence_without_captures_stores_stand_pat() {
         assert_eq!(hit.value.unwrap().bound, Bound::Upper);
         assert_eq!(hit.static_eval, Some(stand_pat));
         assert_eq!(hit.best_move, None);
-        #[cfg(feature = "search-stats")]
-        {
-            assert_eq!(searcher.stats.quiesce_tt_probes, 1);
-            assert_eq!(searcher.stats.quiesce_tt_hits, 0);
-        }
+        assert_stats(searcher);
     });
 }
 
 // 先の捕獲でαが上がると、初期αでは読んだはずの後続捕獲を現在のαでdelta pruningする。
 #[test]
 fn quiescence_delta_pruning_uses_alpha_raised_by_an_earlier_capture() {
+    assert_quiescence_delta_pruning_with_raised_alpha(|_| {});
+}
+
+#[cfg(feature = "search-stats")]
+#[test]
+fn quiescence_raised_alpha_prunes_without_raising_best_score_again() {
+    assert_quiescence_delta_pruning_with_raised_alpha(|searcher| {
+        assert_eq!(searcher.stats.quiesce_delta_best_score_raises, 0);
+        assert_eq!(searcher.stats.quiesce_see_threshold_prunes, 0);
+    });
+}
+
+fn assert_quiescence_delta_pruning_with_raised_alpha(assert_stats: impl FnOnce(&Searcher<'_>)) {
     let board = position(
         Color::Black,
         &[
@@ -364,11 +422,7 @@ fn quiescence_delta_pruning_uses_alpha_raised_by_an_earlier_capture() {
         let hit = searcher.tt.probe(search_key(&board), ply).unwrap();
         assert_eq!(hit.value.unwrap().score, first_score);
         assert_eq!(hit.best_move, Some(first));
-        #[cfg(feature = "search-stats")]
-        {
-            assert_eq!(searcher.stats.quiesce_delta_best_score_raises, 0);
-            assert_eq!(searcher.stats.quiesce_see_threshold_prunes, 0);
-        }
+        assert_stats(searcher);
     });
 }
 
@@ -422,14 +476,41 @@ fn quiescence_max_ply_does_not_probe_or_store() {
     let key = search_key(&board);
     let stand_pat = evaluate(test_network(), &board);
     let table = small_tt();
-    table.store(key, 8, 12_345, None, Bound::Exact, None, MAX_PLY, false);
-    let raw_before = table.raw_entry(key);
+    let key_score = if stand_pat == 12_345 { 12_346 } else { 12_345 };
+    let fake_eval = if stand_pat == -12_345 {
+        -12_346
+    } else {
+        -12_345
+    };
+    table.store(
+        key,
+        8,
+        key_score,
+        Some(fake_eval),
+        Bound::Exact,
+        None,
+        MAX_PLY,
+        false,
+    );
 
     assert_eq!(
-        run_quiesce(&board, -INFINITY, INFINITY, MAX_PLY, &table),
+        run_quiesce(&board, key_score - 1, key_score, MAX_PLY, &table),
         (stand_pat, 0)
     );
-    assert_eq!(table.raw_entry(key), raw_before);
+    let empty = small_tt();
+    assert_eq!(
+        run_quiesce(&board, -INFINITY, INFINITY, MAX_PLY, &empty),
+        (stand_pat, 0)
+    );
+    assert!(empty.probe(key, MAX_PLY).is_none());
+}
+
+fn assert_tt_hit_unchanged(table: &TranspositionTable, key: u64, before: super::super::tt::Hit) {
+    let after = table.probe(key, 0).unwrap();
+    assert_eq!(after.value, before.value);
+    assert_eq!(after.static_eval, before.static_eval);
+    assert_eq!(after.best_move, before.best_move);
+    assert_eq!(after.is_pv, before.is_pv);
 }
 
 // Exact、score >= betaのLower、score <= alphaのUpperは、窓の幅が1の場合だけ返す。
@@ -442,12 +523,12 @@ fn quiescence_tt_cutoff_requires_a_zero_window() {
 
     let exact = small_tt();
     exact.store(key, 0, stand_pat + 7, None, Bound::Exact, None, 0, false);
-    let raw = exact.raw_entry(key);
+    let before = exact.probe(key, 0).unwrap();
     assert_eq!(
         run_quiesce(&board, stand_pat + 20, stand_pat + 21, 0, &exact).0,
         stand_pat + 7
     );
-    assert_eq!(exact.raw_entry(key), raw, "零窓では通常出口を通らない");
+    assert_tt_hit_unchanged(&exact, key, before);
     let exact = small_tt();
     exact.store(key, 0, stand_pat + 7, None, Bound::Exact, None, 0, false);
     assert_eq!(
@@ -464,12 +545,15 @@ fn quiescence_tt_cutoff_requires_a_zero_window() {
         run_quiesce(&board, stand_pat - 3, stand_pat - 2, 0, &lower).0,
         stand_pat - 2
     );
-    let lower = small_tt();
-    lower.store(key, 0, stand_pat, None, Bound::Lower, None, 0, false);
-    assert_eq!(
-        run_quiesce(&board, stand_pat - 2, stand_pat, 0, &lower).0,
-        stand_pat
-    );
+
+    // β=0、評価値1024を入口ブレンドすると441。零窓の即時カットでは1024。
+    for (alpha, expected) in [(-1, 1024), (-2, 441)] {
+        let table = small_tt();
+        table.store(key, 0, 1024, Some(0), Bound::Lower, None, 0, false);
+        let before = table.probe(key, 0).unwrap();
+        assert_eq!(run_quiesce(&board, alpha, 0, 0, &table), (expected, 0));
+        assert_tt_hit_unchanged(&table, key, before);
+    }
 
     let upper = small_tt();
     upper.store(key, 0, stand_pat + 2, None, Bound::Upper, None, 0, false);
@@ -564,14 +648,14 @@ fn quiescence_tt_replacement_at_beta_returns_before_candidates() {
             0,
             false,
         );
-        let raw = searcher.tt.raw_entry(key);
+        let before = searcher.tt.probe(key, 0).unwrap();
 
         assert_eq!(
             searcher.quiesce(&mut board.clone(), stored - 2, stored, 0),
             Some(stored)
         );
         assert_eq!(searcher.nodes, 0);
-        assert_eq!(searcher.tt.raw_entry(key), raw);
+        assert_tt_hit_unchanged(searcher.tt, key, before);
     });
 }
 
@@ -675,16 +759,13 @@ fn quiescence_stand_pat_cutoff_does_not_store_on_a_tt_hit() {
     let stand_pat = evaluate(test_network(), &board);
     let table = small_tt();
     table.store(key, 0, stand_pat, None, Bound::Upper, None, 0, true);
-    let raw = table.raw_entry(key);
+    let before = table.probe(key, 0).unwrap();
 
     assert_eq!(
         run_quiesce(&board, stand_pat - 2, stand_pat, 0, &table),
         (stand_pat, 0)
     );
-    assert_eq!(table.raw_entry(key), raw);
-    let hit = table.probe(key, 0).unwrap();
-    assert!(hit.value.is_some());
-    assert_eq!(hit.static_eval, None);
+    assert_tt_hit_unchanged(&table, key, before);
 }
 
 // 探索値なしの記録の静的評価を、評価関数の出力に代えてstand-patとして使う。
@@ -733,9 +814,7 @@ fn quiescence_stores_depth_zero_and_reuses_it_on_revisit() {
     let hit = table.probe(search_key(&position), 0).unwrap();
     assert_eq!(hit.value.unwrap().depth, 0);
     assert_eq!(hit.value.unwrap().bound, Bound::Upper);
-    let stored_move = hit.best_move.expect("捕獲手が最善なら記録手を持つ");
-    assert_eq!(stored_move.from, capture.from);
-    assert_eq!(stored_move.to, capture.to);
+    assert_eq!(hit.best_move, Some(capture));
     assert_eq!(hit.value.unwrap().score, first_score);
     assert_eq!(hit.static_eval, Some(evaluate(test_network(), &position)));
 

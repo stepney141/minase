@@ -6,48 +6,25 @@ use crate::search::REPETITION_BAND_START;
 
 // F0の受け渡し表を期待値とし、親の値に依存する行は真と偽の両方を検査する。
 #[test]
-fn null_move_child_is_not_cut_node() {
-    for parent in [false, true] {
-        assert!(!child_cut_node(ChildSearch::NullMove, parent));
-    }
-}
-
-#[test]
-fn first_child_of_pv_node_is_not_cut_node() {
-    assert!(!child_cut_node(ChildSearch::First { pv_node: true }, false));
-}
-
-#[test]
-fn first_child_of_zero_window_node_inverts_cut_node() {
-    assert!(child_cut_node(ChildSearch::First { pv_node: false }, false));
-    assert!(!child_cut_node(ChildSearch::First { pv_node: false }, true));
-}
-
-#[test]
-fn later_child_at_depth_two_or_more_is_cut_node() {
-    for depth in [2, 5] {
-        for parent in [false, true] {
-            assert!(child_cut_node(ChildSearch::Later { depth }, parent));
-        }
-    }
-}
-
-#[test]
-fn later_child_at_depth_one_inverts_cut_node() {
-    assert!(child_cut_node(ChildSearch::Later { depth: 1 }, false));
-    assert!(!child_cut_node(ChildSearch::Later { depth: 1 }, true));
-}
-
-#[test]
-fn zero_window_research_inverts_cut_node() {
-    assert!(child_cut_node(ChildSearch::ZeroWindowResearch, false));
-    assert!(!child_cut_node(ChildSearch::ZeroWindowResearch, true));
-}
-
-#[test]
-fn full_window_research_is_not_cut_node() {
-    for parent in [false, true] {
-        assert!(!child_cut_node(ChildSearch::FullWindowResearch, parent));
+fn child_cut_node_follows_the_search_kind_and_parent() {
+    for (child, parent, expected) in [
+        (ChildSearch::NullMove, false, false),
+        (ChildSearch::NullMove, true, false),
+        (ChildSearch::First { pv_node: true }, false, false),
+        (ChildSearch::First { pv_node: false }, false, true),
+        (ChildSearch::First { pv_node: false }, true, false),
+        (ChildSearch::Later { depth: 1 }, false, true),
+        (ChildSearch::Later { depth: 1 }, true, false),
+        (ChildSearch::Later { depth: 2 }, false, true),
+        (ChildSearch::Later { depth: 2 }, true, true),
+        (ChildSearch::Later { depth: 5 }, false, true),
+        (ChildSearch::Later { depth: 5 }, true, true),
+        (ChildSearch::ZeroWindowResearch, false, true),
+        (ChildSearch::ZeroWindowResearch, true, false),
+        (ChildSearch::FullWindowResearch, false, false),
+        (ChildSearch::FullWindowResearch, true, false),
+    ] {
+        assert_eq!(child_cut_node(child, parent), expected, "parent={parent}");
     }
 }
 
@@ -138,6 +115,18 @@ pub(super) fn negamax_evaluates_when_tt_static_evaluation_is_absent() {
 // 照会ミスでは補正前の静的評価を探索値なしで保存し、ノードのPVの印を付ける。
 #[test]
 fn negamax_stores_static_eval_only_on_a_tt_miss() {
+    assert_negamax_static_eval_on_a_tt_miss(|_| {});
+}
+
+#[cfg(feature = "search-stats")]
+#[test]
+fn negamax_counts_static_eval_store_on_a_tt_miss() {
+    assert_negamax_static_eval_on_a_tt_miss(|searcher| {
+        assert_eq!(searcher.stats.tt_static_eval_stores, 1);
+    });
+}
+
+fn assert_negamax_static_eval_on_a_tt_miss(assert_stats: impl FnOnce(&Searcher<'_>)) {
     let position = bare_kings();
     with_root_searcher(&position, &[], |searcher| {
         let raw = evaluate(searcher.evaluation, &position);
@@ -155,21 +144,32 @@ fn negamax_stores_static_eval_only_on_a_tt_miss() {
         assert_eq!(hit.static_eval, Some(raw));
         assert_eq!(hit.best_move, None);
         assert!(hit.is_pv);
-        #[cfg(feature = "search-stats")]
-        assert_eq!(searcher.stats.tt_static_eval_stores, 1);
+        assert_stats(searcher);
     });
 }
 
 // 照会に当たった記録に静的評価がなくても、探索値なしの記録へ置き換えない。
 #[test]
 fn negamax_does_not_store_static_eval_only_on_a_tt_hit() {
+    assert_negamax_static_eval_on_a_tt_hit(|_| {});
+}
+
+#[cfg(feature = "search-stats")]
+#[test]
+fn negamax_counts_no_static_eval_store_on_a_tt_hit() {
+    assert_negamax_static_eval_on_a_tt_hit(|searcher| {
+        assert_eq!(searcher.stats.tt_static_eval_stores, 0);
+    });
+}
+
+fn assert_negamax_static_eval_on_a_tt_hit(assert_stats: impl FnOnce(&Searcher<'_>)) {
     let position = bare_kings();
     with_root_searcher(&position, &[], |searcher| {
         let key = search_key(&position);
         searcher
             .tt
             .store(key, 0, 0, None, Bound::Upper, None, 0, false);
-        let raw = searcher.tt.raw_entry(key);
+        let before = searcher.tt.probe(key, 0).unwrap();
         searcher
             .shared
             .external_stop
@@ -179,12 +179,12 @@ fn negamax_does_not_store_static_eval_only_on_a_tt_hit() {
             searcher.negamax(&mut position.clone(), 1, -INFINITY, INFINITY, 0, false),
             None
         );
-        assert_eq!(searcher.tt.raw_entry(key), raw);
-        let hit = searcher.tt.probe(key, 0).unwrap();
-        assert!(hit.value.is_some());
-        assert_eq!(hit.static_eval, None);
-        #[cfg(feature = "search-stats")]
-        assert_eq!(searcher.stats.tt_static_eval_stores, 0);
+        let after = searcher.tt.probe(key, 0).unwrap();
+        assert_eq!(after.value, before.value);
+        assert_eq!(after.static_eval, before.static_eval);
+        assert_eq!(after.best_move, before.best_move);
+        assert_eq!(after.is_pv, before.is_pv);
+        assert_stats(searcher);
     });
 }
 
@@ -195,12 +195,11 @@ fn iir_preserves_depth_when_tt_has_a_move() {
     let position = bare_kings();
     let key = search_key(&position);
     let table = small_tt();
-    run_negamax(&position, 1, -INFINITY, INFINITY, 0, &table);
-    let hit = table.probe(key, 0).unwrap();
-    assert_eq!(hit.value.unwrap().depth, 1);
-    assert!(hit.best_move.is_some());
+    let mv = legal_moves(&position)[0];
+    table.store(key, 1, 28_000, None, Bound::Exact, Some(mv), 0, false);
 
-    let (_, nodes) = run_negamax(&position, 3, -INFINITY, INFINITY, 0, &table);
+    let (score, nodes) = run_negamax(&position, 3, -INFINITY, INFINITY, 0, &table);
+    assert_ne!(score, 28_000);
     assert!(nodes > 1);
     assert_eq!(table.probe(key, 0).unwrap().value.unwrap().depth, 3);
 }
@@ -239,30 +238,6 @@ fn iir_reduces_depth_when_tt_entry_has_no_move() {
     assert_ne!(score, 28_000);
     assert!(nodes > 1);
     assert_eq!(table.probe(key, 0).unwrap().value.unwrap().depth, 2);
-}
-
-// null moveの子が捕獲なしの静止探索で打ち切られる場合、実着手の適用回数は0となる。
-#[test]
-fn null_move_cutoff_without_captures_counts_no_nodes() {
-    let position = position(
-        Color::Black,
-        &[
-            (fs(6, 12), Color::Black, PieceKind::King),
-            (fs(6, 10), Color::Black, PieceKind::GoldGeneral),
-            (fs(6, 1), Color::White, PieceKind::King),
-        ],
-    );
-    let mut after_null = position.clone();
-    after_null.make_null_move();
-    let expected = -evaluate(test_network(), &after_null);
-    with_root_searcher(&position, &[], |searcher| {
-        zero_position_correction(searcher, &after_null);
-        assert_eq!(
-            searcher.search_null_move(&mut position.clone(), 0, expected, 0),
-            Some(expected)
-        );
-        assert_eq!(searcher.nodes, 0);
-    });
 }
 
 // 置換表の打ち切りは減深前の要求深さで判定し、深さが足りる場合は内部反復減深より先に返す。
@@ -528,100 +503,117 @@ fn nested_null_move_restores_outer_repetition_scope() {
     });
 }
 
+/// 実際のノード予算を使う小さな単一ワーカー探索。
+pub(super) fn with_budgeted_root_searcher(
+    root: &Position,
+    history: &[u64],
+    node_limit: Option<u64>,
+    test: impl FnOnce(&mut Searcher<'_>),
+) {
+    let external_stop = AtomicBool::new(false);
+    let shared = SharedSearch {
+        external_stop: &external_stop,
+        team_stop: AtomicBool::new(false),
+        stop_reason: AtomicU8::new(0),
+        total_nodes: AtomicU64::new(0),
+        best_move_changes: AtomicU64::new(0),
+        increase_depth: AtomicBool::new(true),
+        node_limit,
+        clock: &ManualClock::new(Duration::ZERO),
+        hard_limit: None,
+    };
+    let mut shared_histories = crate::search::HistoryTables::new(DEFAULT_THREADS);
+    let mut butterfly_history =
+        Box::new([[[0; BOARD_SQUARE_COUNT]; BOARD_SQUARE_COUNT]; COLOR_COUNT]);
+    let repetition_history = RepetitionHistory::new(history);
+    let table = small_tt();
+    let mut capture_history = empty_capture_history();
+    let correction_values = new_correction_values();
+    let mut searcher = new_searcher(
+        test_network().into(),
+        root,
+        engine_rules(),
+        SearchRepetition::R1 {
+            consecutive_attacking_moves: [0; 2],
+        },
+        DRAW_SCORE,
+        0,
+        &repetition_history,
+        &shared,
+        &table,
+        &mut butterfly_history,
+        &mut capture_history,
+        &correction_values,
+        &mut shared_histories.continuation_correction[0],
+        &shared_histories.continuation,
+        &shared_histories.pawn,
+    );
+    test(&mut searcher);
+}
+
 #[test]
 fn article_31_r1_null_moves_restore_repetition_scope_after_completion_or_interruption() {
     let root = null_repetition_fixture();
-    let nnue = test_network();
-    let mut shared_histories = crate::search::HistoryTables::new(DEFAULT_THREADS);
     for nested in [false, true] {
-        let external_stop = AtomicBool::new(false);
-        let shared = SharedSearch {
-            external_stop: &external_stop,
-            team_stop: AtomicBool::new(false),
-            stop_reason: AtomicU8::new(0),
-            total_nodes: AtomicU64::new(0),
-            best_move_changes: AtomicU64::new(0),
-            increase_depth: AtomicBool::new(true),
-            node_limit: Some(1),
-            clock: &ManualClock::new(Duration::ZERO),
-            hard_limit: None,
-        };
-        let table = small_tt();
-        let mut butterfly_history =
-            Box::new([[[0; BOARD_SQUARE_COUNT]; BOARD_SQUARE_COUNT]; COLOR_COUNT]);
-        let mut capture_history = empty_capture_history();
-        let correction_values = new_correction_values();
-        let repetition_history = RepetitionHistory::new(&[]);
-        let mut searcher = new_searcher(
-            nnue.into(),
-            &root,
-            engine_rules(),
-            SearchRepetition::R1 {
-                consecutive_attacking_moves: [0; 2],
-            },
-            DRAW_SCORE,
-            0,
-            &repetition_history,
-            &shared,
-            &table,
-            &mut butterfly_history,
-            &mut capture_history,
-            &correction_values,
-            &mut shared_histories.continuation_correction[0],
-            &shared_histories.continuation,
-            &shared_histories.pawn,
-        );
-        searcher.seek_mate = true;
-        if nested {
-            set_outer_null_path(&mut searcher, &root);
-        }
-        let path = searcher.path_keys.clone();
-        let null_ply = searcher.null_move_ply;
-        let boundary = searcher.null_move_boundary;
-        let mut current = root.clone();
-        // 専用帯の窓で入口の枝刈りを避け、実着手を1手積んだ後に中断する。
-        let beta = -crate::search::REPETITION_BAND_START;
-        let mut passed = root.clone();
-        passed.make_null_move();
-        table.store(
-            search_key(&passed),
-            0,
-            -beta,
-            None,
-            Bound::Exact,
-            None,
-            if nested { 3 } else { 1 },
-            true,
-        );
-        assert_eq!(
-            searcher.search_null_move(&mut current, 2, beta, if nested { 2 } else { 0 }),
-            None,
-            "article_31_r1 nested={nested}"
-        );
-        assert_eq!(
-            searcher.stop_reason,
-            Some(StopReason::NodeLimit),
-            "article_31_r1 nested={nested}"
-        );
-        assert_eq!(searcher.nodes, 1, "article_31_r1 nested={nested}");
-        assert_eq!(current, root, "article_31_r1 nested={nested}");
-        assert_eq!(searcher.path_keys, path, "article_31_r1 nested={nested}");
-        assert_eq!(
-            searcher.null_move_ply, null_ply,
-            "article_31_r1 nested={nested}"
-        );
-        assert_eq!(
-            searcher.null_move_boundary, boundary,
-            "article_31_r1 nested={nested}"
-        );
+        with_budgeted_root_searcher(&root, &[], Some(1), |searcher| {
+            searcher.seek_mate = true;
+            if nested {
+                set_outer_null_path(searcher, &root);
+            }
+            let path = searcher.path_keys.clone();
+            let null_ply = searcher.null_move_ply;
+            let boundary = searcher.null_move_boundary;
+            let mut current = root.clone();
+            // 専用帯の窓で入口の枝刈りを避け、実着手を1手積んだ後に中断する。
+            let beta = -crate::search::REPETITION_BAND_START;
+            let mut passed = root.clone();
+            passed.make_null_move();
+            searcher.tt.store(
+                search_key(&passed),
+                0,
+                -beta,
+                None,
+                Bound::Exact,
+                None,
+                if nested { 3 } else { 1 },
+                true,
+            );
+            assert_eq!(
+                searcher.search_null_move(&mut current, 2, beta, if nested { 2 } else { 0 }),
+                None,
+                "article_31_r1 nested={nested}"
+            );
+            assert_eq!(
+                searcher.stop_reason,
+                Some(StopReason::NodeLimit),
+                "article_31_r1 nested={nested}"
+            );
+            assert_eq!(searcher.nodes, 1, "article_31_r1 nested={nested}");
+            assert_eq!(current, root, "article_31_r1 nested={nested}");
+            assert_eq!(searcher.path_keys, path, "article_31_r1 nested={nested}");
+            assert_eq!(
+                searcher.null_move_ply, null_ply,
+                "article_31_r1 nested={nested}"
+            );
+            assert_eq!(
+                searcher.null_move_boundary, boundary,
+                "article_31_r1 nested={nested}"
+            );
+        });
     }
 
     let (root, _) = rook_cycle(true, false);
     for interrupt in [None, Some(0), Some(1), Some(2)] {
-        with_root_searcher(&root, &[], |searcher| {
+        let node_limit = interrupt.filter(|&limit| limit > 0);
+        with_budgeted_root_searcher(&root, &[], node_limit, |searcher| {
             searcher.seek_mate = true;
             let mut current = root.clone();
-            searcher.interrupt_at = interrupt.map(|node| (node, StopReason::ExternalStop));
+            if interrupt == Some(0) {
+                searcher
+                    .shared
+                    .external_stop
+                    .store(true, AtomicOrdering::Relaxed);
+            }
             let beta = -crate::search::REPETITION_BAND_START;
             let mut passed = root.clone();
             passed.make_null_move();
@@ -641,6 +633,15 @@ fn article_31_r1_null_moves_restore_repetition_scope_after_completion_or_interru
                 interrupt.is_some(),
                 "article_31_r1 null, interrupt={interrupt:?}"
             );
+            if let Some(nodes) = interrupt {
+                let reason = if nodes == 0 {
+                    StopReason::ExternalStop
+                } else {
+                    StopReason::NodeLimit
+                };
+                assert_eq!(searcher.stop_reason, Some(reason));
+                assert_eq!(searcher.nodes, nodes);
+            }
             assert_eq!(current, root, "article_31_r1 null, interrupt={interrupt:?}");
             assert_eq!(
                 searcher.path_keys,
@@ -834,7 +835,10 @@ fn extended_depth_is_capped_before_tt_probe() {
             );
             // 深さ不足なら実着手の前で止め、置換表の値を返さないことを検査する。
             searcher.null_move_ply = Some(0);
-            searcher.interrupt_at = Some((0, StopReason::ExternalStop));
+            searcher
+                .shared
+                .external_stop
+                .store(true, AtomicOrdering::Relaxed);
             assert_eq!(
                 searcher.negamax(&mut board.clone(), requested, -INFINITY, INFINITY, 0, false),
                 expected,

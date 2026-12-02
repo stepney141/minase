@@ -56,16 +56,6 @@ impl CaptureHistory {
         }
     }
 
-    #[cfg(test)]
-    pub(crate) fn values(&self) -> &[i16] {
-        &self.values
-    }
-
-    #[cfg(test)]
-    pub(crate) fn values_mut(&mut self) -> &mut [i16] {
-        &mut self.values
-    }
-
     /// 捕獲手の履歴値を返す。
     pub(super) fn read(&self, position: &Position, mv: Move) -> i32 {
         i32::from(self.values[index(position, mv)])
@@ -98,12 +88,6 @@ impl CaptureHistory {
     pub(super) fn update_record(&mut self, record: MoveRecord, bonus: i32) {
         let value = &mut self.values[index_from_record(record)];
         *value = history_gravity(i32::from(*value), bonus, CAPTURE_HISTORY_LIMIT) as i16;
-    }
-
-    /// 探索経路に記録した捕獲手の履歴値を返す。
-    #[cfg(test)]
-    pub(super) fn read_record(&self, record: MoveRecord) -> i32 {
-        i32::from(self.values[index_from_record(record)])
     }
 }
 
@@ -149,4 +133,23 @@ pub(super) fn captured_kind_for_history(
         // `Iterator::max_by_key`は最大値が複数あれば最後の要素を返す。
         .max_by_key(|&piece| crate::eval::piece_values::piece_value(piece))
         .and_then(PieceCode::kind)
+}
+
+#[cfg(test)]
+mod test_support {
+    use super::*;
+
+    impl CaptureHistory {
+        pub(crate) fn values(&self) -> &[i16] {
+            &self.values
+        }
+
+        pub(crate) fn values_mut(&mut self) -> &mut [i16] {
+            &mut self.values
+        }
+
+        pub(in crate::search::alphabeta) fn read_record(&self, record: MoveRecord) -> i32 {
+            i32::from(self.values[index_from_record(record)])
+        }
+    }
 }

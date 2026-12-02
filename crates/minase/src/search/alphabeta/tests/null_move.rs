@@ -1,5 +1,7 @@
 //! null move pruningの適用条件、打ち切り回数、および検証探索を検査する。
 
+#[cfg(feature = "search-stats")]
+use super::negamax::with_budgeted_root_searcher;
 use super::*;
 use crate::search::REPETITION_BAND_START;
 #[cfg(feature = "search-stats")]
@@ -66,6 +68,19 @@ fn run_candidate(
             ply,
             true,
         );
+        zero_position_correction(searcher, board);
+        let mut after_null = board.clone();
+        after_null.make_null_move();
+        searcher.tt.store(
+            search_key(&after_null),
+            depth,
+            -beta - 50,
+            None,
+            Bound::Exact,
+            None,
+            ply + 1,
+            false,
+        );
         searcher.follow_pv[ply as usize] = true;
         searcher.nmp_min_ply = nmp_min_ply;
         if previous_null {
@@ -88,10 +103,6 @@ fn null_move_requires_cut_node_safe_window_and_unattacked_royal() {
     assert!(!royal_under_attack(&board));
     let (alpha, beta) = shallow_null_window(&board);
     assert_eq!(
-        run_candidate(&board, 1, alpha, beta, 0, true, None, false).1,
-        1
-    );
-    assert_eq!(
         run_candidate(&board, 1, alpha, beta, 0, false, None, false).1,
         0,
         "cutNodeでないノード"
@@ -109,7 +120,7 @@ fn null_move_requires_cut_node_safe_window_and_unattacked_royal() {
         )
         .1,
         0,
-        "αが帯の内側にあるノード"
+        "αが正の帯の内側（評価値もβに不足）"
     );
 
     let attacked = attacked_position_with_material();
@@ -127,6 +138,11 @@ fn null_move_requires_beta_floor_material_and_non_null_predecessor() {
     let board = quiet_position_with_material();
     let minimum = null_move_beta_minimum(crate::eval::piece_values::pawn_value());
     assert_eq!(minimum, -961, "100 × 2000 / 208は0方向へ丸める");
+    assert_eq!(
+        run_candidate(&board, 1, minimum - 1, minimum, 0, true, None, false).1,
+        1,
+        "βが下限に等しいノード"
+    );
     assert_eq!(
         run_candidate(&board, 1, minimum - 2, minimum - 1, 0, true, None, false,).1,
         0,
@@ -225,20 +241,31 @@ fn root_resets_child_nmp_count_on_every_window_search() {
 
 #[cfg(feature = "invariants")]
 #[test]
+#[should_panic(expected = "null move verification state must not reach the root")]
 fn root_rejects_active_null_move_verification_state() {
     let board = bare_kings();
     let moves = legal_moves(&board);
     with_root_searcher(&board, &[], |searcher| {
         searcher.nmp_min_ply = Some(1);
-        let result = catch_unwind(AssertUnwindSafe(|| {
-            searcher.search_root(&board, &moves, 1, 1, -INFINITY, INFINITY, None)
-        }));
-        assert!(result.is_err());
+        searcher.search_root(&board, &moves, 1, 1, -INFINITY, INFINITY, None);
     });
 }
 
 #[test]
 fn verification_restores_same_ply_state_after_completed_failure() {
+    assert_completed_verification(|_| {});
+}
+
+#[cfg(feature = "search-stats")]
+#[test]
+fn counts_completed_failed_null_move_verification() {
+    assert_completed_verification(|searcher| {
+        assert_eq!(searcher.stats.null_move_verifications, 1);
+        assert_eq!(searcher.stats.null_move_verification_failures, 1);
+    });
+}
+
+fn assert_completed_verification(assert_stats: impl FnOnce(&Searcher<'_>)) {
     let board = quiet_position_with_material();
     with_root_searcher(&board, &[], |searcher| {
         let saved_static_eval = 12_345;
@@ -265,16 +292,25 @@ fn verification_restores_same_ply_state_after_completed_failure() {
         assert_eq!(searcher.move_counts[0], saved_move_count);
         assert!(searcher.tt_hits[0]);
         assert!(searcher.pv[0].is_empty());
-        #[cfg(feature = "search-stats")]
-        {
-            assert_eq!(searcher.stats.null_move_verifications, 1);
-            assert_eq!(searcher.stats.null_move_verification_failures, 1);
-        }
+        assert_stats(searcher);
     });
 }
 
 #[test]
 fn verification_restores_same_ply_state_before_propagating_interruption() {
+    assert_interrupted_verification(|_| {});
+}
+
+#[cfg(feature = "search-stats")]
+#[test]
+fn does_not_count_interrupted_null_move_verification() {
+    assert_interrupted_verification(|searcher| {
+        assert_eq!(searcher.stats.null_move_verifications, 0);
+        assert_eq!(searcher.stats.null_move_verification_failures, 0);
+    });
+}
+
+fn assert_interrupted_verification(assert_stats: impl FnOnce(&Searcher<'_>)) {
     let board = quiet_position_with_material();
     with_root_searcher(&board, &[], |searcher| {
         let saved_static_eval = -12_345;
@@ -286,7 +322,10 @@ fn verification_restores_same_ply_state_before_propagating_interruption() {
         searcher.move_counts[0] = saved_move_count;
         searcher.tt_hits[0] = true;
         searcher.pv[0].push(legal_moves(&board)[0]);
-        searcher.interrupt_at = Some((0, StopReason::ExternalStop));
+        searcher
+            .shared
+            .external_stop
+            .store(true, AtomicOrdering::Relaxed);
         let beta = evaluate(searcher.evaluation, &board) + 1;
         assert_eq!(
             searcher.search_null_move_verification(&mut board.clone(), 4, beta, 0),
@@ -299,11 +338,7 @@ fn verification_restores_same_ply_state_before_propagating_interruption() {
         assert_eq!(searcher.move_counts[0], saved_move_count);
         assert!(searcher.tt_hits[0]);
         assert!(searcher.pv[0].is_empty());
-        #[cfg(feature = "search-stats")]
-        {
-            assert_eq!(searcher.stats.null_move_verifications, 0);
-            assert_eq!(searcher.stats.null_move_verification_failures, 0);
-        }
+        assert_stats(searcher);
     });
 }
 
@@ -369,7 +404,7 @@ pub(super) fn verification_starts_at_depth_threshold_and_returns_original_null_s
 #[test]
 fn failed_verification_continues_outer_search_after_restoring_state() {
     let board = quiet_position_with_material();
-    with_root_searcher(&board, &[], |searcher| {
+    with_budgeted_root_searcher(&board, &[], Some(1), |searcher| {
         zero_position_correction(searcher, &board);
         let static_eval = evaluate(searcher.evaluation, &board);
         let beta = static_eval - 200;
@@ -386,7 +421,11 @@ fn failed_verification_continues_outer_search_after_restoring_state() {
             true,
         );
         store_null_fail_high(searcher, &board, depth, beta);
-        searcher.interrupt_at = Some((0, StopReason::ExternalStop));
+        // 別ワーカーが予算を使い切った状態。実着手をしない検証は完了する。
+        searcher
+            .shared
+            .total_nodes
+            .store(1, AtomicOrdering::Relaxed);
         assert_eq!(
             searcher.negamax(&mut board.clone(), depth, beta - 1, beta, 0, true),
             None,
@@ -400,5 +439,6 @@ fn failed_verification_continues_outer_search_after_restoring_state() {
         assert!(searcher.tt_pv[0]);
         assert!(searcher.pv[0].is_empty());
         assert_eq!(searcher.nodes, 0);
+        assert_eq!(searcher.stop_reason, Some(StopReason::NodeLimit));
     });
 }

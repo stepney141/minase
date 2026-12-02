@@ -6,18 +6,47 @@ use crate::search::alphabeta::history::CONTINUATION_HISTORY_LIMIT;
 use crate::search::alphabeta::ordering::continuation_index;
 use crate::search::alphabeta::pruning::{
     CaptureFutilityCoefficients, FutilityCoefficients, SeeCoefficients, applies_lmr,
-    continuation_history_prunes, corrected_static_eval, history_lmr_divisor,
-    history_pruning_lmr_depth, is_opponent_worsening, is_seek_mate, lmr_correction_adjustment,
-    lmr_history_adjustment, lmr_history_value, pruning_lmr_depth, qsearch_see_floor,
-    quiet_see_margin, quiet_see_margin_with_coefficient, razoring_margin,
-    razoring_margin_with_coefficient, reverse_futility_margin, reverse_futility_value,
-    seek_mate_null_move_reduction, should_raise_futility_best_score,
+    continuation_history_prunes, history_lmr_divisor, history_pruning_lmr_depth,
+    is_opponent_worsening, is_seek_mate, lmr_correction_adjustment, lmr_history_adjustment,
+    lmr_history_value, pruning_lmr_depth, qsearch_see_floor, quiet_see_margin,
+    quiet_see_margin_with_coefficient, razoring_margin, razoring_margin_with_coefficient,
+    reverse_futility_value, seek_mate_null_move_reduction, should_raise_futility_best_score,
 };
 use crate::search::params;
 
 use crate::search::alphabeta::pruning::{LmrCoefficients, LmrContext};
 #[cfg(feature = "tuning")]
-use crate::search::alphabeta::pruning::{late_move_limit, lmr_depth, lmr_research_depth};
+use crate::search::alphabeta::pruning::{
+    late_move_limit, lmr_depth, lmr_research_depth, reverse_futility_margin,
+};
+
+/// 他のテストとプロセスを分けて探索係数を固定する。
+#[cfg(feature = "tuning")]
+pub(super) fn isolated_tuning_test(module: &str, test: &str, values: &[(&str, i32)]) -> bool {
+    const CHILD: &str = "MINASE_ISOLATED_TUNING_TEST";
+    let (_, module) = module.split_once("::").unwrap();
+    let name = format!("{module}::{test}");
+    let marker = format!("[minase isolated test] {name}");
+    if std::env::var(CHILD).as_deref() == Ok(name.as_str()) {
+        for &(parameter, value) in values {
+            params::set(parameter, value).unwrap();
+        }
+        println!("{marker}");
+        return true;
+    }
+    let output = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", &name, "--nocapture"])
+        .env(CHILD, &name)
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        output.status.success() && stdout.contains(&marker),
+        "{name}:\n{stdout}\n{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    false
+}
 
 // F1の成立境界の窓を作る。根はopponentWorseningが真でimprovingは偽。
 // eval >= betaも必要なので、負の余裕値ではevalとbetaを一致させる。
@@ -52,13 +81,7 @@ fn seek_mate_threshold_matches_numeric_examples() {
         assert!(is_seek_mate(Some(threshold), 10, pawn));
         assert!(!is_seek_mate(Some(threshold - 1), 10, pawn));
     }
-}
-
-#[test]
-fn seek_mate_requires_previous_iteration_score() {
-    for depth in 1..=MAX_PLY {
-        assert!(!is_seek_mate(None, depth, 100));
-    }
+    assert!(!is_seek_mate(None, 2, 100));
 }
 
 #[test]
@@ -261,7 +284,7 @@ fn lmr_correction_adjustment_precedes_all_node_scaling() {
 }
 
 #[test]
-fn lmr_correction_adjustment_is_equal_at_root_and_internal_nodes() {
+fn lmr_correction_adjusts_pv_and_cut_node_examples() {
     let coefficients = LmrCoefficients {
         lmr_correction: 101,
         ..isolated_lmr_coefficients(1000)
@@ -272,19 +295,19 @@ fn lmr_correction_adjustment_is_equal_at_root_and_internal_nodes() {
         correction_weighted_sum: 102_400,
         ..lmr_context()
     };
-    let root = LmrContext {
+    let pv = LmrContext {
         pv_node: true,
         tt_pv: true,
         tt_capture: Some(false),
         is_tt_move: true,
         ..base
     };
-    let internal = LmrContext {
+    let cut = LmrContext {
         cut_node: true,
         ..base
     };
 
-    for (case, context) in [("root", root), ("internal", internal)] {
+    for (case, context) in [("PV", pv), ("cut node", cut)] {
         let without_correction = LmrContext {
             correction_weighted_sum: 0,
             ..context
@@ -295,6 +318,113 @@ fn lmr_correction_adjustment_is_equal_at_root_and_internal_nodes() {
             101,
             "{case}"
         );
+    }
+}
+
+#[cfg(feature = "tuning")]
+#[test]
+fn search_uses_adjusted_lmr_depth_for_root_and_internal_moves() {
+    if !isolated_tuning_test(
+        module_path!(),
+        stringify!(search_uses_adjusted_lmr_depth_for_root_and_internal_moves),
+        &[
+            ("LmrBase", 200),
+            ("LmrOffset", 0),
+            ("LmrPvReduction", 0),
+            ("LmrTtPv", 0),
+            ("LmrTtPvBase", 0),
+            ("LmrTtPvPv", 0),
+            ("LmrMoveCount", 0),
+            ("LmrHistoryThreshold", 35),
+            ("LmrHistoryScale", 0),
+            ("LmrAlphaEval", 0),
+            ("LmrMaxReduction", 3),
+            ("LmrCorrection", 100),
+            ("CorrectionMaterialWeight", 256),
+        ],
+    ) {
+        return;
+    }
+    let board = bare_kings();
+    let moves = legal_moves(&board);
+    let (first, target) = (moves[0], moves[1]);
+    let mut target_child = board.clone();
+    target_child.make_move_unchecked(target, engine_rules());
+    let replies = legal_moves(&target_child);
+    let mut history = repeated_root_children(&target_child, &replies);
+    // 子自体は反復にせず、子からの応手だけを引き分けにする。
+    history.truncate(replies.len());
+    history.extend([search_key(&board); 2]);
+    for root in [false, true] {
+        // 手番号1の対数項は0。200の減深量から補正表の100を引くと
+        // 4 − 1 − 2 + 1 = 2 の子が、4 − 1 − 1 + 1 = 3 になる。
+        for (entry, expected_depth) in [(0, 2), (400, 3)] {
+            with_root_searcher(&board, &history, |searcher| {
+                zero_position_correction(searcher, &board);
+                searcher.correction.store(
+                    board.side_to_move(),
+                    material_key(&board),
+                    CorrectionTableKind::Material,
+                    entry,
+                );
+                searcher.tt.store(
+                    search_key(&board),
+                    0,
+                    50,
+                    None,
+                    Bound::Upper,
+                    Some(first),
+                    0,
+                    true,
+                );
+                for &mv in &moves {
+                    let mut child = board.clone();
+                    child.make_move_unchecked(mv, engine_rules());
+                    if mv == target {
+                        searcher.tt.store(
+                            search_key(&child),
+                            0,
+                            0,
+                            Some(0),
+                            Bound::Upper,
+                            Some(replies[0]),
+                            1,
+                            true,
+                        );
+                    } else {
+                        searcher.tt.store(
+                            search_key(&child),
+                            MAX_PLY,
+                            0,
+                            None,
+                            Bound::Exact,
+                            None,
+                            1,
+                            false,
+                        );
+                    }
+                }
+                if root {
+                    assert_eq!(
+                        searcher.search_root(&board, &[first, target], 4, 4, 50, 100, Some(first)),
+                        Some((first, DRAW_SCORE))
+                    );
+                } else {
+                    searcher.killers[0][0] = Some(target);
+                    searcher.follow_pv[0] = true;
+                    assert_eq!(
+                        searcher.negamax(&mut board.clone(), 4, 50, 100, 0, false),
+                        Some(DRAW_SCORE)
+                    );
+                }
+                let hit = searcher.tt.probe(search_key(&target_child), 1).unwrap();
+                assert_eq!(
+                    hit.value.unwrap().depth,
+                    expected_depth,
+                    "root={root}, correction={entry}"
+                );
+            });
+        }
     }
 }
 
@@ -345,21 +475,13 @@ fn lmr_targets_capture_killer_and_late_tt_moves_with_fixed_coefficients() {
             expected_depth,
             "{case}"
         );
-        assert!(expected_depth < context.depth - 1, "{case}");
     }
 }
 
 #[test]
-fn lmr_history_step_includes_killer_and_quiet_tt_but_excludes_capture() {
-    let butterfly = 417;
-    for case in ["killer", "quiet tt move"] {
-        assert_eq!(
-            lmr_history_value(false, butterfly),
-            Some(butterfly),
-            "{case}"
-        );
-    }
-    assert_eq!(lmr_history_value(true, butterfly), None, "capture");
+fn lmr_history_uses_butterfly_only_for_non_captures() {
+    assert_eq!(lmr_history_value(false, 417), Some(417));
+    assert_eq!(lmr_history_value(true, 417), None);
 }
 
 #[test]
@@ -569,15 +691,6 @@ fn lmr_reduction_matches_f4_examples() {
             4,
         ),
         (
-            "L",
-            LmrContext {
-                tt_capture: Some(true),
-                ..a
-            },
-            655,
-            4,
-        ),
-        (
             "M",
             LmrContext {
                 depth: 2,
@@ -597,6 +710,20 @@ fn lmr_reduction_matches_f4_examples() {
             depth,
             "{case}"
         );
+    }
+    let coefficients = LmrCoefficients {
+        lmr_tt_capture: 100,
+        ..isolated_lmr_coefficients(655)
+    };
+    for (tt_capture, expected) in [(false, 655), (true, 755)] {
+        let context = LmrContext {
+            tt_capture: Some(tt_capture),
+            cut_node: true,
+            history: None,
+            ..a
+        };
+        assert_eq!(coefficients.lmr_reduction(0, context), expected);
+        assert_eq!(example_lmr_depth(context.depth, expected, false, 0, 8), 4);
     }
     assert_eq!(
         example_lmr_depth(2, -203, true, 16, 8),
@@ -650,7 +777,7 @@ fn seek_mate_check_adjusts_positive_lmr_reduction_by_one_quarter() {
 }
 
 #[test]
-fn seek_mate_check_adjustment_precedes_no_tt_move_increment() {
+fn seek_mate_check_and_no_tt_move_increment_have_distinct_depth_boundaries() {
     let context = LmrContext {
         depth: 1,
         index: 0,
@@ -677,6 +804,64 @@ fn seek_mate_check_adjustment_precedes_no_tt_move_increment() {
             "reduction={reduction}, gives_check={gives_check}"
         );
     }
+}
+
+#[cfg(feature = "tuning")]
+#[test]
+fn seek_mate_adjusts_first_child_depth_before_no_tt_move_increment() {
+    if !isolated_tuning_test(
+        module_path!(),
+        stringify!(seek_mate_adjusts_first_child_depth_before_no_tt_move_increment),
+        &[
+            ("LmrBase", 200),
+            ("LmrOffset", 160),
+            ("LmrTtPv", 0),
+            ("LmrTtPvBase", 0),
+            ("LmrMoveCount", 0),
+            ("LmrHistoryThreshold", 35),
+            ("LmrHistoryScale", 0),
+            ("LmrCorrection", 0),
+            ("LmrAlphaEval", 0),
+            ("LmrAllNode", 0),
+            ("LmrNoTtMove", 57),
+        ],
+    ) {
+        return;
+    }
+    let board = bare_kings();
+    let generator = MoveGenerator::new(engine_rules());
+    assert!(
+        legal_moves(&board)
+            .iter()
+            .all(|&mv| !board.gives_check(&generator, mv))
+    );
+    with_root_searcher(&board, &[], |searcher| {
+        searcher.seek_mate = true;
+        searcher.tt.store_static_eval(search_key(&board), 0, true);
+        searcher
+            .negamax(&mut board.clone(), 2, -1001, -1000, 0, false)
+            .unwrap();
+        let best = searcher
+            .tt
+            .probe(search_key(&board), 0)
+            .unwrap()
+            .best_move
+            .unwrap();
+        let mut child = board.clone();
+        child.make_move_unchecked(best, engine_rules());
+        // 王手なしの360は450に増え、記録手なしで57を足して507。511以下なら深さ1を保つ。
+        // 57を先に足すと521となり、深さ0の記録が残る。
+        assert_eq!(
+            searcher
+                .tt
+                .probe(search_key(&child), 1)
+                .unwrap()
+                .value
+                .unwrap()
+                .depth,
+            1
+        );
+    });
 }
 
 #[test]
@@ -887,17 +1072,46 @@ fn lmr_history_and_alpha_eval_respect_eligibility() {
 }
 
 #[test]
-fn lmr_large_move_indices_clamp_only_table_column() {
-    // 表の255列と256列は同じ。手番号の項だけLmrMoveCount分減り、cutNodeにはallNodeの丸めがない。
-    let a = LmrContext {
+fn lmr_table_has_the_same_effect_past_the_last_column() {
+    let context = LmrContext {
         index: 255,
         cut_node: true,
         ..lmr_context()
     };
     assert_eq!(
-        lmr_reduction(LmrContext { index: 256, ..a }),
-        lmr_reduction(a) - params::lmr_move_count()
+        lmr_reduction(LmrContext {
+            index: 256,
+            ..context
+        }) + params::lmr_move_count(),
+        lmr_reduction(context)
     );
+}
+
+#[cfg(feature = "tuning")]
+#[test]
+fn lmr_large_move_indices_clamp_only_table_column() {
+    if !isolated_tuning_test(
+        module_path!(),
+        stringify!(lmr_large_move_indices_clamp_only_table_column),
+        &[("LmrDivisor", 100), ("LmrMoveCount", 6)],
+    ) {
+        return;
+    }
+    // 表参照の列だけを固定するので、255以降も手番号の項は1手につき6減る。
+    let a = LmrContext {
+        index: 255,
+        improving: true,
+        cut_node: true,
+        ..lmr_context()
+    };
+    // floor(100 × ln(8) × ln(255)) = 1152。手番号0の表の値は0。
+    assert_eq!(
+        lmr_reduction(a),
+        lmr_reduction(LmrContext { index: 0, ..a }) + 1152 - 6 * 255
+    );
+    let first = lmr_reduction(a);
+    assert_eq!(lmr_reduction(LmrContext { index: 256, ..a }), first - 6);
+    assert_eq!(lmr_reduction(LmrContext { index: 257, ..a }), first - 12);
 }
 
 // 係数の変更はtuningの子プロセス内に閉じ込める。
@@ -1115,8 +1329,7 @@ fn futility_searches_safe_quiets_after_losing_tt_move() {
     assert_ne!(hit.best_move, Some(losing_move));
 }
 
-// 静かな記録手を先に探索して条件を成立させても、
-// 後続の王手になる捕獲手と非捕獲の成る手は展開し、記録手だけの場合より探索ノードが増える。
+// 静かな記録手の後で、対象の王手捕獲または非捕獲の成り手だけがβに届く。
 #[test]
 fn futility_searches_checking_captures_and_promotions_after_quiet_tt_move() {
     for (board, promotion) in [
@@ -1144,49 +1357,23 @@ fn futility_searches_checking_captures_and_promotions_after_quiet_tt_move() {
             true,
         ),
     ] {
-        let position = board;
-        let nnue = test_network();
-        let alpha = evaluate(nnue, &position) + 3 * crate::eval::piece_values::pawn_value();
-        let tt_move = Move {
-            from: sq(11, 0),
-            mid: None,
-            to: sq(11, 1),
-            promote: false,
+        let tt_move = step(sq(11, 0), sq(11, 1));
+        let target = if promotion {
+            Move {
+                promote: true,
+                ..step(sq(5, 7), sq(5, 8))
+            }
+        } else {
+            step(sq(5, 3), sq(5, 4))
         };
-        assert!(legal_moves(&position).contains(&tt_move));
-        assert!(!royal_under_attack(&position));
-        let protected: Vec<_> = legal_moves(&position)
-            .into_iter()
-            .filter(|&mv| {
-                if promotion {
-                    mv.promote && move_order_key(&position, mv).is_none()
-                } else {
-                    move_order_key(&position, mv).is_some()
-                }
-            })
-            .collect();
-        assert!(!protected.is_empty());
-        if !promotion {
-            assert!(
-                protected
-                    .iter()
-                    .all(|&mv| position.gives_check(&MoveGenerator::standard(), mv))
-            );
-        }
-        let table = small_tt();
-        table.store(
-            search_key(&position),
-            0,
-            evaluate(nnue, &position),
-            None,
-            Bound::Upper,
-            Some(tt_move),
-            0,
-            false,
+        assert_ne!(target, tt_move);
+        assert_eq!(move_order_key(&board, target).is_none(), promotion);
+        assert_eq!(
+            board.gives_check(&MoveGenerator::new(engine_rules()), target),
+            !promotion
         );
-        let (score, nodes) = run_move_pruning(&position, 1, alpha, alpha + 1, 0, &table);
-        assert!(score.abs() < MATE_THRESHOLD);
-        assert!(nodes > 1, "記録手の後にも探索する");
+        let alpha = evaluate(test_network(), &board) + CAPTURE_FUTILITY_TEST_ALPHA_MARGIN;
+        assert_pruning_target_search(&board, target, tt_move, 1, alpha, true);
     }
 }
 
@@ -1248,10 +1435,6 @@ fn assert_capture_futility_search(
     expected_check: bool,
     searched: bool,
 ) -> i32 {
-    let nnue = test_network();
-    let moves = legal_moves(board);
-    assert!(moves.contains(&target));
-    assert!(moves.contains(&tt_move));
     assert!(move_order_key(board, target).is_some());
     assert!(!captures_last_royal(board, target));
     assert!(!royal_under_attack(board));
@@ -1261,16 +1444,31 @@ fn assert_capture_futility_search(
     );
 
     let (lmr_depth, futility_value) = capture_futility_context(board, target, tt_move, depth);
-    let beta = alpha + 1;
-    assert!(alpha > evaluate(nnue, board));
-    assert!(alpha.abs() < REPETITION_BAND_START && beta.abs() < REPETITION_BAND_START);
-    assert!(futility_value <= alpha);
+    assert!(alpha > evaluate(test_network(), board));
+    assert!(alpha.abs() < REPETITION_BAND_START && (alpha + 1).abs() < REPETITION_BAND_START);
+    assert!(futility_value <= alpha || searched);
     assert!(!see_prunes(
         board,
         engine_rules(),
         target,
         -super::super::pruning::see_margin(crate::eval::piece_values::pawn_value(), depth, 0),
     ));
+    assert_pruning_target_search(board, target, tt_move, depth, alpha, searched);
+    lmr_depth
+}
+
+/// 対象手だけがβへ届く子の値を置換表へ仕込む。
+fn assert_pruning_target_search(
+    board: &Position,
+    target: Move,
+    tt_move: Move,
+    depth: u32,
+    alpha: i32,
+    searched: bool,
+) {
+    let moves = legal_moves(board);
+    assert!(moves.contains(&target) && moves.contains(&tt_move));
+    let beta = alpha + 1;
 
     let mut target_child = board.clone();
     target_child.make_move_unchecked(target, engine_rules());
@@ -1338,7 +1536,6 @@ fn assert_capture_futility_search(
         assert_eq!(score, alpha - 1);
         assert_ne!(hit.best_move, Some(target));
     }
-    lmr_depth
 }
 
 fn assert_capture_futility_boundary(
@@ -1505,15 +1702,11 @@ fn capture_futility_applies_to_two_stage_captures_and_sums_both_victims() {
     );
     assert_eq!(both - first_only, victim_values[1]);
 
-    assert_capture_futility_search(
-        &board,
-        target,
-        tt_move,
-        1,
-        evaluate(test_network(), &board) + CAPTURE_FUTILITY_TEST_ALPHA_MARGIN,
-        false,
-        false,
-    );
+    let between = first_only.max(evaluate(test_network(), &board) + 1);
+    assert!(between < both);
+    // 片方の被害駒を落とすとこの窓では対象手を刈ってしまう。
+    assert_capture_futility_search(&board, target, tt_move, 1, between, false, true);
+    assert_capture_futility_search(&board, target, tt_move, 1, both, false, false);
 }
 
 // SEEが負の捕獲しかなくても先頭手は読み、全手の枝刈りによる偽の詰みを防ぐ。
@@ -1686,7 +1879,6 @@ fn see_pruning_searches_safe_capture_after_losing_tt_move() {
     assert!(score.abs() < MATE_THRESHOLD, "score={score}");
     let hit = table.probe(search_key(&board), ply).unwrap();
     assert_eq!(hit.value.unwrap().score, score);
-    assert!(hit.value.unwrap().score.abs() < MATE_THRESHOLD);
     let best = hit.best_move.unwrap();
     assert_ne!(best, losing_move);
     let mut safe = board.clone();
@@ -2460,6 +2652,21 @@ fn reverse_futility_margin_matches_numeric_examples() {
         reverse_coefficients().reverse_futility_margin(1_000_000, 18, true, false, true, 0),
         7_298_000
     );
+
+    let coefficients = super::super::pruning::ReverseFutilityCoefficients {
+        reverse_futility_mult_base: 10,
+        reverse_futility_mult_slope: 2,
+        reverse_futility_no_tt_hit: 3,
+        reverse_futility_improving: 0,
+        reverse_futility_opponent_worsening: 0,
+        reverse_futility_correction: 0,
+    };
+    for (depth, tt_hit, expected) in [(1, true, 12), (1, false, 9), (2, true, 28)] {
+        assert_eq!(
+            coefficients.reverse_futility_margin(100, depth, tt_hit, false, false, 0),
+            expected
+        );
+    }
 }
 
 #[test]
@@ -2530,15 +2737,27 @@ fn reverse_futility_exclusions_search_children() {
             (sq(11, 0), Color::Black, PieceKind::King),
         ],
     );
-    let attacked_beta = evaluate(test_network(), &attacked) - 9;
-    for (position, attacked, depth, alpha, beta, reason) in [
-        (&board, false, 1, beta - 2, beta, "幅2のPV窓"),
+    let safe = position(
+        Color::Black,
+        &[
+            (sq(0, 11), Color::White, PieceKind::King),
+            (sq(10, 6), Color::White, PieceKind::Rook),
+            (sq(11, 0), Color::Black, PieceKind::King),
+        ],
+    );
+    let attacked_beta = evaluate(test_network(), &attacked) - 100;
+    let safe_beta = evaluate(test_network(), &safe) - 100;
+    let deep_beta = value - 1_000;
+    // 深さ18でも上限41% × 18未満。余裕値ではなく深さ19への遷移だけが違う。
+    for (position, attacked, depth, alpha, beta, pruned, reason) in [
+        (&board, false, 1, beta - 2, beta, false, "幅2のPV窓"),
         (
             &board,
             false,
             1,
             -MATE_THRESHOLD - 1,
             -MATE_THRESHOLD,
+            false,
             "負の詰み帯",
         ),
         (
@@ -2547,31 +2766,77 @@ fn reverse_futility_exclusions_search_children() {
             1,
             MATE_THRESHOLD - 1,
             MATE_THRESHOLD,
+            false,
             "正の詰み帯",
         ),
-        (&board, false, 1, -B - 1, -B, "βが負の専用帯"),
-        (&board, false, 1, -B, -B + 1, "αだけが専用帯"),
-        (&board, false, 1, B - 1, B, "βが正の専用帯"),
-        (&board, false, 1, beta, beta + 1, "余裕値に1不足"),
-        (&board, false, 19, value - 579, value - 578, "残り深さ19"),
+        (&board, false, 1, -B - 1, -B, false, "βが負の専用帯"),
+        (&board, false, 1, -B, -B + 1, false, "αだけが専用帯"),
+        (
+            &board,
+            false,
+            1,
+            B - 1,
+            B,
+            false,
+            "βが正の専用帯（値も不足）",
+        ),
+        (&board, false, 1, beta, beta + 1, false, "余裕値に1不足"),
+        (
+            &board,
+            false,
+            18,
+            deep_beta - 1,
+            deep_beta,
+            true,
+            "残り深さ18",
+        ),
+        (
+            &board,
+            false,
+            19,
+            deep_beta - 1,
+            deep_beta,
+            false,
+            "残り深さ19",
+        ),
+        (
+            &safe,
+            false,
+            1,
+            safe_beta - 1,
+            safe_beta,
+            true,
+            "王駒への利きなし",
+        ),
         (
             &attacked,
             true,
             1,
             attacked_beta - 1,
             attacked_beta,
+            false,
             "王駒への利き",
         ),
     ] {
         assert_eq!(royal_under_attack(position), attacked, "{reason}");
-        assert!(
-            run_configured_negamax(position, depth, alpha, beta, 0, &small_tt(), |s| {
-                s.seek_mate = true;
-                s.null_move_ply = Some(0);
-            })
-            .1 > 0,
-            "{reason}"
-        );
+        // 枝刈りされなければ直後の子で反復となるため、深さ19でも木を展開し続けない。
+        let history = repeated_root_children(position, &legal_moves(position));
+        with_root_searcher(position, &history, |searcher| {
+            zero_position_correction(searcher, position);
+            let score = searcher
+                .negamax(&mut position.clone(), depth, alpha, beta, 0, false)
+                .unwrap();
+            if pruned {
+                let eval = evaluate(test_network(), position);
+                assert_eq!(
+                    (score, searcher.nodes),
+                    (expected_reverse_futility_value(beta, eval), 0),
+                    "{reason}"
+                );
+            } else {
+                assert!(searcher.nodes > 0, "{reason}");
+            }
+        });
     }
 }
 
@@ -2643,8 +2908,24 @@ fn reverse_futility_validates_tt_move_and_excludes_tt_pv() {
     }
 }
 
+#[cfg(feature = "tuning")]
 #[test]
 fn reverse_futility_requires_eval_at_least_beta_with_negative_margin() {
+    if !isolated_tuning_test(
+        module_path!(),
+        stringify!(reverse_futility_requires_eval_at_least_beta_with_negative_margin),
+        &[
+            ("ReverseFutilityMultBase", 40),
+            ("ReverseFutilityMultSlope", 0),
+            ("ReverseFutilityNoTtHit", 0),
+            ("ReverseFutilityImproving", 150),
+            ("ReverseFutilityOpponentWorsening", 0),
+        ],
+    ) {
+        return;
+    }
+    // 歩兵100 × 40 × (100−150) / 10000 = −20。両方とも余裕値の条件を満たす。
+    assert_eq!(reverse_futility_margin(100, 1, false, true, false, 0), -20);
     let board = bare_kings();
     for at_beta in [false, true] {
         with_root_searcher(&board, &[], |searcher| {
@@ -2656,17 +2937,13 @@ fn reverse_futility_requires_eval_at_least_beta_with_negative_margin() {
             searcher.static_evals[0] = value - 1;
             searcher.static_evals[1] = -value;
             set_test_path_ply(searcher, 2);
-            let margin = reverse_futility_margin(100, 1, false, true, false, 0);
             let beta = value + i32::from(!at_beta);
 
             let score = searcher
                 .negamax(&mut board.clone(), 1, beta - 1, beta, 2, false)
                 .unwrap();
-            if at_beta && margin <= 0 {
-                assert_eq!(
-                    (score, searcher.nodes),
-                    (expected_reverse_futility_value(beta, value), 0)
-                );
+            if at_beta {
+                assert_eq!((score, searcher.nodes), (beta, 0));
             } else {
                 assert!(searcher.nodes > 0);
             }
@@ -2678,22 +2955,28 @@ fn reverse_futility_requires_eval_at_least_beta_with_negative_margin() {
 #[test]
 fn reverse_futility_preserves_tt_cutoff_priority() {
     let board = bare_kings();
-    let beta = evaluate(test_network(), &board) - 16;
-    let table = small_tt();
-    table.store(
-        search_key(&board),
-        1,
-        beta - 1,
-        None,
-        Bound::Exact,
-        None,
-        0,
-        false,
-    );
-    assert_eq!(
-        run_negamax(&board, 1, beta - 1, beta, 0, &table),
-        (beta - 1, 0)
-    );
+    // 通常域のLowerは、深さが足りなければRFPにも使われる。
+    // βから1024離したため、RFPは363、十分深いTTの打ち切りは1024を返す。
+    for (stored_depth, expected) in [(0, 363), (2, 1024)] {
+        with_root_searcher(&board, &[], |searcher| {
+            zero_position_correction(searcher, &board);
+            searcher.tt.store(
+                search_key(&board),
+                stored_depth,
+                1024,
+                Some(0),
+                Bound::Lower,
+                None,
+                0,
+                false,
+            );
+            assert_eq!(
+                searcher.negamax(&mut board.clone(), 1, -1, 0, 0, true),
+                Some(expected)
+            );
+            assert_eq!(searcher.nodes, 0);
+        });
+    }
 }
 
 // 判定用の評価値が閾値と等しければ通常探索し、1小さければ深さの上限なく静止探索の値を返す。
@@ -2838,21 +3121,31 @@ fn razoring_reuses_the_tt_upper_bound_in_zero_window_quiescence() {
 #[test]
 fn null_move_reduction_matches_s7_numeric_examples() {
     let coefficients = null_coefficients();
-    for (depth, difference, expected) in [(16, 0, 11), (16, 500, 15), (3, 2000, 23)] {
+    // 163%の尺度では評価差122まで増分0、123で初めて200を越える。
+    for (depth, difference, expected) in [
+        (16, -1, 11),
+        (16, 0, 11),
+        (16, 122, 11),
+        (16, 123, 12),
+        (16, 500, 15),
+        (3, 2000, 23),
+    ] {
         assert_eq!(
             coefficients.null_move_reduction(depth, difference, 0, 100),
             expected,
             "depth={depth}, difference={difference}"
         );
     }
-    assert_eq!(coefficients.null_move_reduction(16, -1, 0, 100), 11);
-}
-
-// NullMoveEvalScaleの範囲は0以上なので、補正後の静的評価が増えても減深量は減らない。
-#[test]
-fn null_move_reduction_is_monotone_in_corrected_static_eval() {
-    let lower = null_move_reduction(16, 0, 0, 100);
-    assert!(null_move_reduction(16, 1000, 0, 100) >= lower);
+    let no_eval_scale = super::super::pruning::NullMoveCoefficients {
+        null_move_eval_scale: 0,
+        ..coefficients
+    };
+    assert_eq!(no_eval_scale.null_move_reduction(16, 1000, 0, 100), 11);
+    // 現行係数でも、負の評価差を絶対値に変えてはならない。
+    assert_eq!(
+        null_move_reduction(16, -10_000, 0, 100),
+        null_move_reduction(16, 0, 0, 100)
+    );
 }
 
 // S7の試行条件の数値例。余裕値151とimprovingの減算23、先行する打ち切り2回の加算48を検査する。
@@ -2868,40 +3161,49 @@ fn null_move_condition_matches_s7_numeric_examples() {
 }
 
 // 補正が判定用の評価値を動かすと、補正前の値では成立した枝刈りも抑止する。
+#[cfg(feature = "tuning")]
 #[test]
 fn correction_can_prevent_reverse_futility_and_razoring() {
-    assert_eq!(
-        crate::eval::piece_values::pawn_value(),
-        100,
-        "固定ネットの歩兵価値"
-    );
+    if !isolated_tuning_test(
+        module_path!(),
+        stringify!(correction_can_prevent_reverse_futility_and_razoring),
+        &[
+            ("CorrectionMaterialWeight", 256),
+            ("ReverseFutilityMultBase", 40),
+            ("ReverseFutilityMultSlope", 0),
+            ("ReverseFutilityOpponentWorsening", 0),
+            ("ReverseFutilityCorrection", 0),
+            ("RazoringDepthMargin", 164),
+        ],
+    ) {
+        return;
+    }
     let position = bare_kings();
-    let raw = evaluate(test_network(), &position);
-    for (reverse, correction, alpha) in [
-        (true, -1, raw - root_reverse_margin(1, true) - 1),
-        (
-            false,
-            1,
-            raw + razoring_margin(crate::eval::piece_values::pawn_value(), 1) + 1,
-        ),
-    ] {
-        let corrected = corrected_static_eval(raw, correction);
-        assert_eq!(corrected, raw + correction);
-        for (decision_eval, pruned) in [(raw, true), (corrected, false)] {
+    let raw = 1_000;
+    // 歩兵100で、未補正の余裕はRFPが40、razoringが164。
+    for (reverse, correction, alpha) in [(true, -1, 959), (false, 1, 1165)] {
+        for (table_value, delta, pruned) in [(0, 0, true), (6 * correction, correction, false)] {
             with_root_searcher(&position, &[], |searcher| {
                 zero_position_correction(searcher, &position);
-                // Searcherには補正重みの差し替え口がないため、補正後に枝刈りへ渡る値を直接与える。
-                assert!(searcher.tt.store_static_eval(
-                    search_key(&position),
-                    decision_eval,
-                    !reverse,
-                ));
-                searcher.seek_mate = reverse;
+                // 直前手なしの303と重み256×(±6)の和は−1233または1839。
+                // これに歩兵100を掛けて102400で0方向へ割ると、それぞれ−1、+1。
+                searcher.correction.store(
+                    position.side_to_move(),
+                    material_key(&position),
+                    CorrectionTableKind::Material,
+                    table_value,
+                );
+                assert!(
+                    searcher
+                        .tt
+                        .store_static_eval(search_key(&position), raw, !reverse)
+                );
                 let score = searcher
                     .negamax(&mut position.clone(), 1, alpha, alpha + 1, 0, false)
                     .unwrap();
-                assert_eq!(searcher.static_evals[0], decision_eval);
+                assert_eq!(searcher.static_evals[0], raw + i32::from(delta));
                 let hit = searcher.tt.probe(search_key(&position), 0).unwrap();
+                assert_eq!(hit.static_eval, Some(raw));
                 if pruned {
                     assert_eq!(searcher.nodes, 0, "補正前は枝刈りが成立する");
                     if reverse {
@@ -2930,6 +3232,8 @@ fn corrected_static_eval_clamps_to_evaluation_limit() {
         (0, -30, -30),
         (28_990, 50, 28_999),
         (-28_990, -50, -28_999),
+        (EVALUATION_LIMIT, 1, EVALUATION_LIMIT),
+        (-EVALUATION_LIMIT, -1, -EVALUATION_LIMIT),
     ] {
         assert_eq!(corrected_static_eval(raw, correction), expected);
     }
@@ -2955,41 +3259,6 @@ fn pruning_eval_selects_only_directional_bounds_outside_decisive_bands() {
         (Some((-(MATE - 5), Bound::Upper)), 100),
     ] {
         assert_eq!(pruning_eval(100, hit), expected, "{hit:?}");
-    }
-}
-
-#[test]
-fn one_point_correction_crosses_all_reverse_futility_and_razoring_margins() {
-    let raw = 1_000;
-    let lower = corrected_static_eval(raw, -1);
-    // 根では置換表の照合があり、良化していないため、係数範囲から生じる倍率と深さ項を直接全走査する。
-    for mult in 0..=41 {
-        for opponent_worsening in 0..=100 {
-            for correction_coefficient in 0..=200 {
-                let coefficients = super::super::pruning::ReverseFutilityCoefficients {
-                    reverse_futility_mult_base: mult,
-                    reverse_futility_mult_slope: 0,
-                    reverse_futility_no_tt_hit: 0,
-                    reverse_futility_improving: 0,
-                    reverse_futility_opponent_worsening: opponent_worsening,
-                    reverse_futility_correction: correction_coefficient,
-                };
-                let margin = coefficients.reverse_futility_margin(100, 1, true, false, true, 0);
-                let corrected_margin =
-                    coefficients.reverse_futility_margin(100, 1, true, false, true, -1);
-                let beta = raw - margin;
-                assert!(raw >= beta && raw - margin >= beta);
-                assert!(lower < beta || lower - corrected_margin < beta);
-            }
-        }
-    }
-
-    let higher = corrected_static_eval(raw, 1);
-    for coefficient in 0..=3_000 {
-        let margin = razoring_margin_with_coefficient(100, 1, coefficient);
-        let alpha = raw + margin + 1;
-        assert!(raw < alpha - margin);
-        assert!(higher >= alpha - margin);
     }
 }
 

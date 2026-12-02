@@ -60,7 +60,7 @@ fn staged_captures_match_reference_for_rules_and_tt_moves() {
             for tt_move in tt_moves {
                 let expected: Vec<_> = reference(position, &generator, tt_move)
                     .into_iter()
-                    .map(|(mv, _)| mv)
+                    .map(|(mv, key)| (mv, key.captured_value))
                     .collect();
                 buffers.reset(position);
                 buffers.initialize(position, &generator, &ranks);
@@ -69,7 +69,7 @@ fn staged_captures_match_reference_for_rules_and_tt_moves() {
                 while let Some(candidate) =
                     buffers.next(position, &generator, &ranks, &capture_history)
                 {
-                    actual.push(candidate.capture.mv);
+                    actual.push((candidate.capture.mv, candidate.captured_value));
                 }
                 assert_eq!(actual, expected, "rules={rules:?}, tt={tt_move:?}");
             }
@@ -84,61 +84,43 @@ fn double_capture_uses_the_combined_victim_value() {
     let capture_history = empty_capture_history();
     let generator = MoveGenerator::standard();
     let position = minase_core::parse_sfen(CAPTURE_EDGE_SFENS[2]).unwrap();
-    let mut buffers = QsearchBuffers::default();
-    buffers.reset(&position);
-    buffers.initialize(&position, &generator, &ranks);
-    buffers.set_tt_move(&position, &generator, None);
-    let mut double_captures = Vec::new();
-    while let Some(c) = buffers.next(&position, &generator, &ranks, &capture_history) {
-        if c.capture.captured.into_iter().flatten().count() == 2 {
-            double_captures.push(c);
-        }
-    }
-    assert!(!double_captures.is_empty());
-    for candidate in double_captures {
-        let expected: i32 = candidate
-            .capture
-            .captured
-            .into_iter()
-            .flatten()
-            .map(|square| {
-                crate::eval::piece_values::piece_value(position.piece_at(square).unwrap())
-            })
-            .sum();
-        assert_eq!(candidate.captured_value, expected);
-    }
-}
+    let mut moves = Vec::new();
+    generator.generate_captures(&position, &mut moves);
+    let expected: Vec<_> = moves
+        .into_iter()
+        .filter(|&mv| !MoveGenerator::is_excluded_lion_capture(&position, mv))
+        .filter_map(|mv| {
+            let captured = position.captured_squares(mv);
+            let [Some(first), Some(second)] = captured else {
+                return None;
+            };
+            let value = [first, second]
+                .into_iter()
+                .map(|sq| crate::eval::piece_values::piece_value(position.piece_at(sq).unwrap()))
+                .sum::<i32>();
+            Some((mv, captured, value))
+        })
+        .collect();
+    assert!(!expected.is_empty());
 
-// αが検査の途中で増加しても、全候補へ閾値を順に当てた残存手順は参照と一致する。
-#[test]
-fn rising_threshold_preserves_the_surviving_sequence() {
-    let ranks = CaptureRanks::new();
-    let capture_history = empty_capture_history();
-    let generator = MoveGenerator::standard();
     let mut buffers = QsearchBuffers::default();
-    for position in capture_test_positions() {
-        let ordered = reference(&position, &generator, None);
-        let tt_move = ordered.get(ordered.len() / 2).map(|&(mv, _)| mv);
-        let mut threshold = -1;
-        let mut expected = Vec::new();
-        for (mv, key) in reference(&position, &generator, tt_move) {
-            if key.captured_value > threshold || captures_last_royal(&position, mv) {
-                expected.push(mv);
-                threshold = threshold.max(key.captured_value);
-            }
-        }
+    for tt_move in std::iter::once(None).chain(expected.iter().map(|&(mv, _, _)| Some(mv))) {
         buffers.reset(&position);
         buffers.initialize(&position, &generator, &ranks);
         buffers.set_tt_move(&position, &generator, tt_move);
-        threshold = -1;
         let mut actual = Vec::new();
         while let Some(c) = buffers.next(&position, &generator, &ranks, &capture_history) {
-            if c.captured_value > threshold || captures_last_royal(&position, c.capture.mv) {
-                actual.push(c.capture.mv);
-                threshold = threshold.max(c.captured_value);
+            if c.capture.captured.iter().all(Option::is_some) {
+                actual.push((c.capture.mv, c.capture.captured, c.captured_value));
             }
         }
-        assert_eq!(actual, expected);
+        if let Some(mv) = tt_move {
+            assert_eq!(actual[0].0, mv);
+        }
+        assert_eq!(actual.len(), expected.len());
+        for candidate in &expected {
+            assert!(actual.contains(candidate), "tt={tt_move:?}, {candidate:?}");
+        }
     }
 }
 
