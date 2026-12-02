@@ -8,33 +8,34 @@ use crate::search::params;
 // 単一ワーカーが深さ1を完了したとき、採用評価値と返却手の最初の平均値を持ち越す。
 #[test]
 fn previous_search_records_the_adopted_main_worker_result() {
-    let snapshot = snapshot_for(&quiet_midgame());
-    let mut histories = HistoryTables::new(DEFAULT_THREADS);
-    let outcome = run_search_team(
-        test_network().into(),
-        &snapshot.position,
-        snapshot.rules(),
-        snapshot.repetition(),
-        DRAW_SCORE,
-        &snapshot.root_moves,
-        NonZeroUsize::MIN,
-        &snapshot.history_keys,
-        &depth_limits(1),
-        &AtomicBool::new(false),
-        DEFAULT_THREADS,
-        &small_tt(),
-        &mut histories,
-        None,
+    let mv = legal_moves(&bare_kings())[0];
+    let mut previous_search = PreviousSearch {
+        score_and_average: Some((123, 456)),
+        time_reduction: 777,
+        ponder_search_started: true,
+    };
+    let outcome = summarize_worker_outcomes(
+        &mut [worker_outcome(
+            0,
+            1,
+            7,
+            previous_lines(Some((mv, 55)), &[mv]),
+        )],
+        &mut previous_search,
+        7,
+        StopReason::DepthCompleted,
         &ManualClock::new(Duration::ZERO),
-        &AtomicU64::new(0),
-        false,
     );
+
     assert_eq!(outcome.result.depth, 1);
     assert_eq!(
-        histories.previous_search.score_and_average,
-        Some((outcome.result.score, outcome.result.score))
+        previous_search,
+        PreviousSearch {
+            score_and_average: Some((55, 55)),
+            time_reduction: 1000,
+            ponder_search_started: true,
+        }
     );
-    assert_eq!(histories.previous_search.time_reduction, 1000);
 }
 
 // 時間伸縮を使う探索は、完了反復で主ワーカーが最後に求めた短縮率を持ち越す。
@@ -104,32 +105,37 @@ fn clock_with_movetime_records_neutral_time_reduction() {
 // 深さ1を完了しない直前の探索は欠測であり、それ以前の有効値を残さない。
 #[test]
 fn previous_search_is_cleared_when_every_worker_stops_at_depth_zero() {
-    let snapshot = snapshot_for(&Position::initial());
-    let mut histories = HistoryTables::new(DEFAULT_THREADS);
-    histories.previous_search.score_and_average = Some((123, 456));
-    histories.previous_search.time_reduction = 777;
-    let outcome = run_search_team(
-        test_network().into(),
-        &snapshot.position,
-        snapshot.rules(),
-        snapshot.repetition(),
-        DRAW_SCORE,
-        &snapshot.root_moves,
-        NonZeroUsize::MIN,
-        &snapshot.history_keys,
-        &depth_limits(3),
-        &AtomicBool::new(true),
-        DEFAULT_THREADS,
-        &small_tt(),
-        &mut histories,
-        None,
+    let roots = legal_moves(&bare_kings());
+    let stalled = |index: usize| {
+        let mv = roots[index];
+        worker_outcome(index, 0, 0, previous_lines(Some((mv, 0)), &[mv]))
+    };
+    let mut workers = [stalled(2), stalled(0), stalled(1)];
+    let mut previous_search = PreviousSearch {
+        score_and_average: Some((123, 456)),
+        time_reduction: 777,
+        ponder_search_started: true,
+    };
+
+    let outcome = summarize_worker_outcomes(
+        &mut workers,
+        &mut previous_search,
+        0,
+        StopReason::ExternalStop,
         &ManualClock::new(Duration::ZERO),
-        &AtomicU64::new(0),
-        false,
     );
+
+    assert_eq!(outcome.result.best_move, roots[0]);
     assert_eq!(outcome.result.depth, 0);
-    assert_eq!(histories.previous_search.score_and_average, None);
-    assert_eq!(histories.previous_search.time_reduction, 1000);
+    assert_eq!(outcome.stop_reason, StopReason::ExternalStop);
+    assert_eq!(
+        previous_search,
+        PreviousSearch {
+            score_and_average: None,
+            time_reduction: 1000,
+            ponder_search_started: true,
+        }
+    );
 }
 
 #[test]

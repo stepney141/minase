@@ -790,7 +790,8 @@ fn ponder_team_adopts_completed_auxiliary_result_after_main_recheck() {
         let mut histories = crate::search::HistoryTables::new(worker_count(2));
         let continuation_history = &histories.continuation;
         let pawn_history = &histories.pawn;
-        let outcomes = run_worker_team(&mut histories.workers, &shared, |worker_index, history| {
+        let worker_histories = &mut histories.workers;
+        let mut outcomes = run_worker_team(worker_histories, &shared, |worker_index, history| {
             let correction_values = new_correction_values();
             let mut continuation_correction =
                 super::super::correction::ContinuationCorrectionHistory::new();
@@ -895,24 +896,27 @@ fn ponder_team_adopts_completed_auxiliary_result_after_main_recheck() {
                 nodes: searcher.nodes,
             }
         });
-        let main = outcomes
-            .iter()
-            .find(|outcome| outcome.worker_index == 0)
-            .unwrap();
-        let adopted = select_worker_outcome(&outcomes);
-        assert_eq!(adopted.worker_index, 1);
-        assert_eq!(adopted.result.depth, 2);
-        assert!(roots.contains(&adopted.result.best_move));
+        let auxiliary = &outcomes[1];
+        let best_move = auxiliary.result.best_move;
         let expected = (
-            adopted.result.score,
-            adopted
+            auxiliary.result.score,
+            auxiliary
                 .returned_move_average
                 .expect("the adopted auxiliary result must have an average"),
         );
-        record_previous_search(&mut histories, adopted, main);
+        let outcome = summarize_worker_outcomes(
+            &mut outcomes,
+            &mut histories.previous_search,
+            shared.nodes(),
+            shared.reason(),
+            shared.clock,
+        );
+        assert_eq!(outcome.result.depth, 2);
+        assert_eq!(outcome.result.best_move, best_move);
+        assert!(roots.contains(&outcome.result.best_move));
         assert_eq!(histories.previous_search.score_and_average, Some(expected));
         assert_eq!(histories.previous_search.time_reduction, 777);
-        assert_eq!(shared.reason(), StopReason::SoftLimit);
+        assert_eq!(outcome.stop_reason, StopReason::SoftLimit);
     }
 }
 

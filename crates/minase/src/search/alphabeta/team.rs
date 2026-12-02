@@ -27,7 +27,9 @@ use super::deepening::{run_auxiliary_worker, run_main_worker};
 use super::history::{HistoryTable, HistoryTables};
 use super::root::RootLine;
 use super::searcher::RepetitionHistory;
-use super::time::{InstabilityScaling, ponder_bonus_time_budget, uses_partial_results};
+use super::time::{
+    InstabilityScaling, PreviousSearch, ponder_bonus_time_budget, uses_partial_results,
+};
 use crate::search::budget::{TimeBudget, time_budget};
 use crate::search::clock::SearchClock;
 use crate::search::params;
@@ -36,9 +38,6 @@ use crate::search::params;
 pub(in crate::search) struct SearchOutcome {
     /// 採用した途中結果の下界。完了反復の評価値とは分けて通知する。
     pub(in crate::search) partial_score: Option<i32>,
-    /// 合算前の値を検査するためにテスト時だけ保持する各ワーカーの統計。
-    #[cfg(all(test, feature = "search-stats"))]
-    pub(super) worker_stats: Vec<crate::search::SearchStats>,
     /// 完了した探索の結果。
     pub(in crate::search) result: SearchResult,
     /// 探索開始からの経過時間。
@@ -231,7 +230,7 @@ enum WorkerExecution<'progress, 'poll> {
 /// 調整役として補助ワーカーを生成し、主ワーカーの探索と全ワーカーのjoinを実行する。
 ///
 /// 置換表の世代はワーカー生成前に探索ごとに1回だけ進める。
-/// 全ワーカーの終了後に[`select_worker_outcome`]で結果を選び、ノード数をチーム全体の合計へ置き換える。
+/// 全ワーカーの終了後に[`summarize_worker_outcomes`]で結果をまとめる。
 /// scopeを抜けた後に外部停止を再確認せず、自然完了後の停止要求で記録済みの理由を上書きしない。
 #[allow(clippy::too_many_arguments)]
 pub(in crate::search) fn run_search_team(
@@ -502,13 +501,30 @@ fn run_search_with_workers(
             .map(|outcome| outcome.nodes)
             .sum::<u64>()
     );
+    summarize_worker_outcomes(
+        worker_outcomes,
+        &mut histories.previous_search,
+        total_nodes,
+        shared.reason(),
+        clock,
+    )
+}
+
+/// 採用した反復とチームの集計値を返し、次の探索へ持ち越す値を記録する。
+pub(super) fn summarize_worker_outcomes(
+    worker_outcomes: &mut [WorkerOutcome],
+    previous_search: &mut PreviousSearch,
+    total_nodes: u64,
+    stop_reason: StopReason,
+    clock: &dyn SearchClock,
+) -> SearchOutcome {
     let main = worker_outcomes
         .iter()
         .find(|outcome| outcome.worker_index == 0)
         .expect("search team must contain the main worker");
-    let adopted = select_worker_outcome(worker_outcomes);
-    record_previous_search(histories, adopted, main);
-    let adopted_index = adopted.worker_index;
+    let adopted_index = select_worker_outcome(worker_outcomes);
+    let adopted = &worker_outcomes[adopted_index];
+    record_previous_search(previous_search, adopted, main);
     let mut result = adopted.result;
     result.nodes = total_nodes;
     #[cfg(feature = "search-stats")]
@@ -520,33 +536,28 @@ fn run_search_with_workers(
     }
     SearchOutcome {
         partial_score: adopted.partial_score,
-        #[cfg(all(test, feature = "search-stats"))]
-        worker_stats: worker_outcomes
-            .iter()
-            .map(|outcome| outcome.result.stats)
-            .collect(),
         result,
         elapsed: clock.elapsed(),
         lines: std::mem::take(&mut worker_outcomes[adopted_index].lines),
-        stop_reason: shared.reason(),
+        stop_reason,
     }
 }
 
 /// 採用したワーカーから評価値と平均値を、主ワーカーから最後の短縮率を記録する。
-pub(super) fn record_previous_search(
-    histories: &mut HistoryTables,
+fn record_previous_search(
+    previous_search: &mut PreviousSearch,
     adopted: &WorkerOutcome,
     main: &WorkerOutcome,
 ) {
     assert_eq!(main.worker_index, 0, "main worker index must be zero");
-    histories.previous_search.score_and_average = (adopted.result.depth > 0).then(|| {
+    previous_search.score_and_average = (adopted.result.depth > 0).then(|| {
         let score = adopted.partial_score.unwrap_or(adopted.result.score);
         let average = adopted
             .returned_move_average
             .expect("a completed worker result must have an average score");
         (score, average)
     });
-    histories.previous_search.time_reduction = main
+    previous_search.time_reduction = main
         .time_reduction
         .expect("the main worker must return its time reduction");
 }
@@ -629,22 +640,25 @@ fn run_worker_guarded<T>(
 /// 途中結果を持つのは、[`uses_partial_results`]で選ぶ秒読みつき時計の探索と、
 /// 固定時間だけを指定した探索の主ワーカーだけである。
 ///
-/// 深さ0は採用候補から除き、全ワーカーが深さ0なら主ワーカーの既定結果を
-/// 返す。
-pub(super) fn select_worker_outcome(worker_outcomes: &[WorkerOutcome]) -> &WorkerOutcome {
-    let main_outcome = worker_outcomes
-        .iter()
-        .find(|outcome| outcome.worker_index == 0)
-        .expect("search team must contain the main worker");
+/// 深さ0は採用候補から除き、全ワーカーが深さ0なら主ワーカーを選ぶ。
+/// 選んだワーカーがスライス内で占める位置を返す。
+pub(super) fn select_worker_outcome(worker_outcomes: &[WorkerOutcome]) -> usize {
     worker_outcomes
         .iter()
-        .filter(|outcome| outcome.result.depth > 0)
-        .max_by_key(|outcome| {
+        .enumerate()
+        .filter(|(_, outcome)| outcome.result.depth > 0)
+        .max_by_key(|(_, outcome)| {
             (
                 outcome.result.depth,
                 outcome.partial_score.is_some(),
                 Reverse(outcome.worker_index),
             )
         })
-        .unwrap_or(main_outcome)
+        .map(|(index, _)| index)
+        .unwrap_or_else(|| {
+            worker_outcomes
+                .iter()
+                .position(|outcome| outcome.worker_index == 0)
+                .expect("search team must contain the main worker")
+        })
 }

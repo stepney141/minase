@@ -234,27 +234,13 @@ fn auxiliary_depth_sequences_follow_the_worker_period_and_include_the_limit() {
 #[test]
 fn worker_outcome_selection_uses_depth_partial_then_index_and_excludes_zero() {
     let moves = legal_moves(&Position::initial());
-    let outcome =
-        |worker_index: usize, depth: u32, move_index: usize, partial_score| WorkerOutcome {
-            partial_score,
-            returned_move_average: (depth > 0).then_some(worker_index as i32 * 10),
-            time_reduction: (worker_index == 0).then_some(1000),
-            worker_index,
-            result: SearchResult {
-                #[cfg(feature = "search-stats")]
-                stats: crate::search::SearchStats::default(),
-                best_move: moves[move_index],
-                score: worker_index as i32 * 10,
-                depth,
-                nodes: 0,
-            },
-            lines: vec![RootLine {
-                mv: moves[move_index],
-                score: worker_index as i32 * 10,
-                pv: vec![moves[move_index]],
-            }],
-            nodes: worker_index as u64,
-        };
+    let outcome = |worker_index: usize, depth, partial_score| {
+        let mv = moves[worker_index];
+        let mut outcome =
+            worker_outcome(worker_index, depth, 0, previous_lines(Some((mv, 0)), &[mv]));
+        outcome.partial_score = partial_score;
+        outcome
+    };
 
     for (case, specs, expected_index) in [
         (
@@ -282,12 +268,8 @@ fn worker_outcome_selection_uses_depth_partial_then_index_and_excludes_zero() {
             0,
         ),
     ] {
-        let outcomes = specs.map(|(index, depth, partial)| outcome(index, depth, index, partial));
-        assert_eq!(
-            select_worker_outcome(&outcomes),
-            &outcomes[expected_index],
-            "{case}"
-        );
+        let outcomes = specs.map(|(index, depth, partial)| outcome(index, depth, partial));
+        assert_eq!(select_worker_outcome(&outcomes), expected_index, "{case}");
     }
 }
 

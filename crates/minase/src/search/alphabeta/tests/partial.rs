@@ -300,7 +300,7 @@ fn hard_interruption_before_previous_best_and_in_research_has_no_partial() {
 }
 
 #[test]
-fn partial_preserves_public_score_and_depth_but_carries_partial_score_and_average() {
+fn main_worker_outcome_preserves_completed_score_and_depth_when_adopting_partial() {
     let position = Position::initial();
     let roots = legal_moves(&position);
     with_root_searcher(&position, &[], |searcher| {
@@ -339,12 +339,35 @@ fn partial_preserves_public_score_and_depth_but_carries_partial_score_and_averag
         assert_eq!(outcome.lines[0].pv, [roots[1], roots[2]]);
         assert_eq!(outcome.partial_score, Some(-1000));
         assert_eq!((outcome.result.score, outcome.result.depth), (100, 3));
-
-        let mut histories = crate::search::HistoryTables::new(DEFAULT_THREADS);
-        record_previous_search(&mut histories, &outcome, &outcome);
-        assert_eq!(
-            histories.previous_search.score_and_average,
-            Some((-1000, -750))
-        );
+        assert_eq!(outcome.returned_move_average, Some(-750));
     });
+}
+
+#[test]
+fn partial_summary_preserves_completed_score_and_records_partial_score() {
+    let position = Position::initial();
+    let mv = legal_moves(&position)[1];
+    let mut child = position.clone();
+    child.make_move_unchecked(mv, engine_rules());
+    let pv = [mv, legal_moves(&child)[0]];
+    let mut main = worker_outcome(0, 3, 11, previous_lines(Some((mv, 100)), &pv));
+    main.partial_score = Some(-1000);
+    main.returned_move_average = Some(-750);
+    let mut previous_search = PreviousSearch::default();
+
+    let outcome = summarize_worker_outcomes(
+        &mut [main],
+        &mut previous_search,
+        11,
+        StopReason::HardLimit,
+        &ManualClock::new(Duration::from_millis(25)),
+    );
+
+    assert_eq!(outcome.result.best_move, mv);
+    assert_eq!(outcome.result.score, 100);
+    assert_eq!(outcome.result.depth, 3);
+    assert_eq!(outcome.partial_score, Some(-1000));
+    assert_eq!(outcome.lines, previous_lines(Some((mv, 100)), &pv));
+    assert_eq!(outcome.stop_reason, StopReason::HardLimit);
+    assert_eq!(previous_search.score_and_average, Some((-1000, -750)));
 }

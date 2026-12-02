@@ -87,8 +87,8 @@ use crate::search::alphabeta::searcher::{
 };
 use crate::search::alphabeta::see::see_prunes;
 use crate::search::alphabeta::team::{
-    HardLimit, SharedSearch, WorkerOutcome, record_previous_search, run_search_team,
-    run_worker_team, select_worker_outcome, uses_instability_scaling,
+    HardLimit, SharedSearch, WorkerOutcome, run_search_team, run_worker_team,
+    select_worker_outcome, summarize_worker_outcomes, uses_instability_scaling,
 };
 use crate::search::alphabeta::time::{
     FallingEvalCoefficients, InstabilityScaling, PreviousSearch, TimeEffortCoefficients,
@@ -1052,6 +1052,31 @@ fn previous_lines(previous: Option<(Move, i32)>, pv: &[Move]) -> Vec<RootLine> {
             pv: pv.to_vec(),
         })
         .collect()
+}
+
+fn worker_outcome(
+    worker_index: usize,
+    depth: u32,
+    nodes: u64,
+    lines: Vec<RootLine>,
+) -> WorkerOutcome {
+    let first = &lines[0];
+    WorkerOutcome {
+        partial_score: None,
+        returned_move_average: (depth > 0).then_some(first.score),
+        time_reduction: (worker_index == 0).then_some(1000),
+        worker_index,
+        result: SearchResult {
+            #[cfg(feature = "search-stats")]
+            stats: crate::search::SearchStats::default(),
+            best_move: first.mv,
+            score: first.score,
+            depth,
+            nodes,
+        },
+        lines,
+        nodes,
+    }
 }
 
 fn evaluate<'a>(weights: impl Into<SearchWeights<'a>>, position: &Position) -> i32 {

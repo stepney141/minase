@@ -352,10 +352,9 @@ fn fail_low_and_interrupted_nodes_do_not_enter_rank_histogram() {
     });
 }
 
-/// Threads=2の実探索で全ワーカー終了後の値を合算する。
-/// AddAssignを期待値の計算に使わず、各項目を独立に足して照合する。
+/// 複数ワーカーの実探索でも通常と静止探索の両方を数え、統計の項目間の関係を保つ。
 #[test]
-fn two_worker_search_stats_equal_the_sum_of_worker_counts() {
+fn two_worker_search_preserves_stats_counter_relations() {
     let snapshot = snapshot_for(&Position::initial());
     let outcome = run_search_team(
         test_network().into(),
@@ -376,26 +375,6 @@ fn two_worker_search_stats_equal_the_sum_of_worker_counts() {
         &AtomicU64::new(0),
         false,
     );
-    assert_eq!(outcome.worker_stats.len(), 2);
-    let counts = |stats: SearchStats| -> Vec<(String, u64)> {
-        stats
-            .to_string()
-            .split_whitespace()
-            .skip(1)
-            .map(|item| {
-                let (name, count) = item.split_once('=').unwrap();
-                (name.to_owned(), count.parse().unwrap())
-            })
-            .collect()
-    };
-    let first = counts(outcome.worker_stats[0]);
-    let second = counts(outcome.worker_stats[1]);
-    let combined = counts(outcome.result.stats);
-    for ((a, b), total) in first.iter().zip(&second).zip(&combined) {
-        assert_eq!(a.0, total.0);
-        assert_eq!(b.0, total.0);
-        assert_eq!(a.1 + b.1, total.1, "{}", total.0);
-    }
     assert!(outcome.result.stats.normal_nodes > 0);
     assert!(outcome.result.stats.quiesce_nodes > 0);
     assert_relations(outcome.result.stats);

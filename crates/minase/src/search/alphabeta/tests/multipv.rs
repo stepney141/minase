@@ -214,40 +214,72 @@ fn multipv_interruption_discards_the_entire_incomplete_iteration() {
 }
 
 #[test]
-fn multipv_worker_selection_keeps_all_lines_from_the_selected_worker() {
-    let roots = legal_moves(&bare_kings());
-    let outcome = |worker_index, depth, first: usize| WorkerOutcome {
-        partial_score: None,
-        returned_move_average: Some(0),
-        time_reduction: (worker_index == 0).then_some(1000),
-        worker_index,
-        result: SearchResult {
-            #[cfg(feature = "search-stats")]
-            stats: crate::search::SearchStats::default(),
-            best_move: roots[first],
-            score: 0,
-            depth,
-            nodes: 0,
-        },
-        lines: vec![
-            RootLine {
-                mv: roots[first],
-                score: 0,
-                pv: vec![roots[first]],
-            },
-            RootLine {
-                mv: roots[(first + 1) % roots.len()],
-                score: -1,
-                pv: vec![roots[(first + 1) % roots.len()]],
-            },
-        ],
-        nodes: 0,
+fn multipv_summary_keeps_every_ranked_line_from_the_adopted_worker() {
+    let position = Position::initial();
+    let roots = legal_moves(&position);
+    let line = |index: usize, score| {
+        let mv = roots[index];
+        let mut child = position.clone();
+        child.make_move_unchecked(mv, engine_rules());
+        RootLine {
+            mv,
+            score,
+            pv: vec![mv, legal_moves(&child)[0]],
+        }
     };
-    for (aux_depth, selected) in [(4, 1), (3, 0)] {
-        let workers = [outcome(0, 3, 0), outcome(1, aux_depth, 1)];
+    let main_lines = [line(0, 42), line(1, 31)];
+    let auxiliary_lines = [line(2, 210), line(3, 180)];
+    let other_lines = [line(4, -10), line(5, -20)];
+    let elapsed = Duration::from_millis(37);
+    let clock = ManualClock::new(Duration::ZERO);
+    clock.set(elapsed);
+
+    for (main_depth, expected_lines, score, average, reason) in [
+        (3, &auxiliary_lines, 210, 180, StopReason::DepthCompleted),
+        (4, &main_lines, 42, 30, StopReason::NodeLimit),
+    ] {
+        let mut workers = [
+            worker_outcome(2, 2, 7, other_lines.to_vec()),
+            worker_outcome(0, main_depth, 11, main_lines.to_vec()),
+            worker_outcome(1, 4, 13, auxiliary_lines.to_vec()),
+        ];
+        workers[1].time_reduction = Some(777);
+        workers[1].returned_move_average = Some(30);
+        workers[2].returned_move_average = Some(180);
+        #[cfg(feature = "search-stats")]
+        for (worker, count) in workers.iter_mut().zip([1, 2, 4]) {
+            worker.result.stats.normal_nodes = count;
+        }
+        let mut previous_search = PreviousSearch::default();
+
+        let outcome =
+            summarize_worker_outcomes(&mut workers, &mut previous_search, 31, reason, &clock);
+
+        assert_eq!(outcome.lines, *expected_lines);
         assert_eq!(
-            select_worker_outcome(&workers).lines,
-            workers[selected].lines
+            outcome.result,
+            SearchResult {
+                #[cfg(feature = "search-stats")]
+                stats: crate::search::SearchStats {
+                    normal_nodes: 7,
+                    ..Default::default()
+                },
+                best_move: expected_lines[0].mv,
+                score,
+                depth: 4,
+                nodes: 31,
+            }
+        );
+        assert_eq!(outcome.partial_score, None);
+        assert_eq!(outcome.elapsed, elapsed);
+        assert_eq!(outcome.stop_reason, reason);
+        assert_eq!(
+            previous_search,
+            PreviousSearch {
+                score_and_average: Some((score, average)),
+                time_reduction: 777,
+                ponder_search_started: false,
+            }
         );
     }
 }
