@@ -12,7 +12,9 @@ use minase_core::{Game, GameError, GameStatus, Move, Rules};
 /// ランダム序盤の候補を作れなかった原因。
 #[derive(Debug)]
 pub enum CandidateError {
+    /// 対局が終局していないのに合法手がない場合に返る。
     NoLegalMoves,
+    /// 合法手から選んだ着手を対局が拒否した場合に返る。
     RejectedMove(GameError),
 }
 

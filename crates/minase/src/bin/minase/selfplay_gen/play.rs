@@ -22,15 +22,22 @@ use std::{
 };
 
 /// 自己対局が失敗した対局番号、操作、および原因。
+///
+/// 対局番号は、1局を進める入口の[`play_game_from_opening`]がエラーを返す際に1回だけ付ける。
+/// 失敗箇所ごとに番号を付けると、付ける箇所の数だけ取り違える機会が増えるためである。
 #[derive(Debug)]
 pub(super) struct PlayError {
     game_number: u32,
     kind: PlayErrorKind,
 }
 
+/// 下位の処理が型で返す原因は`io::Error`に変換せず、その型のまま保持する。
+/// 表示用の文字列への変換と`InvalidData`への変換はコマンドの境界で行う。
 #[derive(Debug)]
 enum PlayErrorKind {
     OpeningCandidate(CandidateError),
+    /// 局面の写しの作成、探索の制限の作成、および探索の実行で失敗した段階は別に持たない。
+    /// 下位の`SearchError`の種類からどの段階かが一意に決まるためである。
     Search {
         phase: SearchPhase,
         source: SearchError,
@@ -44,6 +51,7 @@ enum PlayErrorKind {
     IntegerConversion(TryFromIntError),
 }
 
+/// 開始局面の候補を評価する探索と、対局中の通常の探索を区別する。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum SearchPhase {
     OpeningCandidate,
@@ -175,6 +183,9 @@ impl EvaluationAdjudication {
 }
 
 /// 対局の状態とノード上限を、探索資源を確保する前に検査する。
+///
+/// 合意による引き分けのように盤面だけでは判定できない終局があるため、局面ではなく対局（`&Game`）を受け取る。
+/// 入力の検査で失敗する場合に使わない資源を用意せずに済むよう、ネット、置換表、および履歴の表は受け取らない。
 fn prepare_search(game: &Game, nodes: u32) -> Result<(SearchSnapshot, SearchLimits), SearchError> {
     let snapshot = SearchSnapshot::from_game(game)?;
     let limits = SearchLimits::new(None, Some(u64::from(nodes)), None, None)?;
@@ -260,6 +271,10 @@ pub(super) fn play_game(
 /// 最初の手がランダム着手の注入なら、その探索結果を使わずに捨てる。
 /// `searched_positions`と`searched_nodes`には、候補の採否や教師の記録の有無によらず、実際に行った探索を加算する。
 ///
+/// 履歴の表は最初の探索の入力検査が成功した後に作る。
+/// 最初の探索まで履歴は更新されないため、表の内容は対局の始めに作る場合と同じである。
+/// 候補を採用した後は通常の手の間で表を消さずに持ち越す。
+///
 /// 対局の進行では規則による終局を優先し、未終局なら手数上限での破棄を判定してから探索する。
 /// 探索後は着手や教師の記録より先に評価値による裁定を判定し、優勢な側が連続した回数を数える。
 /// 手番側の探索値を先手の視点へ直したとき、`settings.policy`の既定値では絶対値が4,250 cp以上かつ29,000 cp未満の値を数える。
@@ -318,7 +333,6 @@ fn play_game_impl(
                     break (candidate, moves);
                 }
                 table.clear();
-                // 初回は探索入力の検査後に初期値の表を作る。再評価では表を初期値に戻す。
                 if let Some(histories) = &mut histories {
                     histories.clear();
                 }

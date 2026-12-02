@@ -16,6 +16,8 @@ use serde::Serialize;
 use serde_json::Value;
 use std::{collections::BTreeMap, io};
 
+/// 一方的な開始局面を除くための、探索の評価値の絶対値の上限（センチポーン）。
+/// 絶対値が上限と等しい候補は採用し、上限を超えた候補だけを除く。
 const OPENING_SCORE_LIMIT: u32 = 500;
 
 /// `minase data lishogi games`の報告の`games`欄に、棋譜IDをキーとして格納するJSONオブジェクトである。
@@ -213,6 +215,12 @@ pub(super) fn process_job(
     })
 }
 
+/// 評価値で候補の採否を判定し、除外数を増やすか、採用した局面の拡張SFENを記録する。
+/// 呼び出し側はこの採否を解釈せず、合法手がない局面を探索前に除外する。
+///
+/// `ply`は候補局面までに指された手の数であり、拡張SFENの手数欄は次に指す手の番号なので1を足す。
+/// 先獅子の升（直前に獅子を取った升）は開始局面に引き継ぐ。
+/// 次の着手番号が拡張SFENの上限を超える場合など、開始局面の作成エラーは呼び出し側へ返す。
 fn record_opening_candidate(
     ply: u16,
     position: &Position,
