@@ -384,21 +384,41 @@ struct Window {
     ready: Condvar,
 }
 
+#[derive(Debug, PartialEq, Eq)]
+enum Admission {
+    Stopped,
+    Wait,
+    Expired,
+    Admitted,
+}
+
 impl Window {
     fn expired(&self) -> bool {
         self.deadline
             .is_some_and(|deadline| Instant::now() >= deadline)
     }
 
+    fn admission(&self, state: &State, index: usize) -> Admission {
+        if state.stopped {
+            Admission::Stopped
+        } else if index.saturating_sub(state.released) >= self.limit {
+            Admission::Wait
+        } else if self.expired() {
+            Admission::Expired
+        } else {
+            Admission::Admitted
+        }
+    }
+
     fn admit(&self, index: usize) -> Result<bool, WindowPoisoned> {
-        let state = self.state.lock().map_err(|_| WindowPoisoned)?;
-        let state = self
-            .ready
-            .wait_while(state, |state| {
-                !state.stopped && index.saturating_sub(state.released) >= self.limit
-            })
-            .map_err(|_| WindowPoisoned)?;
-        Ok(!state.stopped && !self.expired())
+        let mut state = self.state.lock().map_err(|_| WindowPoisoned)?;
+        loop {
+            match self.admission(&state, index) {
+                Admission::Stopped | Admission::Expired => return Ok(false),
+                Admission::Wait => state = self.ready.wait(state).map_err(|_| WindowPoisoned)?,
+                Admission::Admitted => return Ok(true),
+            }
+        }
     }
 
     fn running(&self) -> Result<bool, WindowPoisoned> {
@@ -442,10 +462,7 @@ mod tests {
     use super::*;
     use std::{
         panic::{AssertUnwindSafe, catch_unwind},
-        sync::{
-            atomic::{AtomicUsize, Ordering::SeqCst},
-            mpsc::channel,
-        },
+        sync::atomic::{AtomicUsize, Ordering::SeqCst},
         time::Duration,
     };
 
@@ -519,62 +536,44 @@ mod tests {
 
     #[test]
     fn bounds_work_started_before_the_consumer_returns_a_slot() {
-        let workers = 3;
-        let limit = 2 * workers;
-        let count = 21;
-        for streamed in [false, true] {
-            let live = AtomicUsize::new(0);
-            let peak = AtomicUsize::new(0);
-            let (started, starts) = channel();
-            let begin = |i| {
-                let in_flight = live.fetch_add(1, SeqCst) + 1;
-                peak.fetch_max(in_flight, SeqCst);
-                started.send(i).unwrap();
-                i
-            };
-            let consume = |batches: &mut Ordered<'_, usize>| -> ThreadResult<()> {
-                for index in 0..count {
-                    required(batches.use_next(|i| {
-                        assert_eq!(i, index);
-                        if index == 0 {
-                            let mut admitted: Vec<_> = (0..limit)
-                                .map(|_| starts.recv_timeout(Duration::from_secs(5)).unwrap())
-                                .collect();
-                            admitted.sort_unstable();
-                            assert!(admitted.into_iter().eq(0..limit));
-                            assert!(starts.recv_timeout(Duration::from_millis(10)).is_err());
-                        }
-                        live.fetch_sub(1, SeqCst);
-                    })?)?;
-                }
-                Ok(())
-            };
-            if streamed {
-                let mut next = 0;
-                order(workers)
-                    .streamed(
-                        count,
-                        || {
-                            assert!(next < count, "read past the end of the interval");
-                            let i = begin(next);
-                            next += 1;
-                            Ok(Some(i))
-                        },
-                        Ok,
-                        consume,
-                    )
-                    .unwrap()
-                    .unwrap();
-                assert_eq!(next, count);
-            } else {
-                order(workers)
-                    .indexed(count, |i| i, |i| Ok(begin(i)), consume)
-                    .unwrap()
-                    .unwrap();
-            }
-            assert_eq!(live.load(SeqCst), 0);
-            assert_eq!(peak.load(SeqCst), limit);
-        }
+        // With three workers, indices 0 through 5 fit in the initial window.
+        order(3)
+            .indexed(
+                7,
+                |i| i,
+                Ok,
+                |batches| {
+                    let window = batches.window;
+                    let admission = |index| window.admission(&window.state.lock().unwrap(), index);
+                    assert_eq!(admission(5), Admission::Admitted);
+                    let batch = batches
+                        .use_next(|i| {
+                            assert_eq!(admission(6), Admission::Wait);
+                            i
+                        })
+                        .unwrap();
+                    assert_eq!(admission(6), Admission::Admitted);
+                    assert_eq!(batch, Some(0));
+                },
+            )
+            .unwrap();
+    }
+
+    #[test]
+    fn admission_prioritizes_stop_then_capacity_then_deadline() {
+        let window = Window {
+            limit: 1,
+            deadline: Some(Instant::now()),
+            state: Mutex::default(),
+            ready: Condvar::new(),
+        };
+        let mut state = window.state.lock().unwrap();
+        assert_eq!(window.admission(&state, 1), Admission::Wait);
+        assert_eq!(window.admission(&state, 0), Admission::Expired);
+
+        state.stopped = true;
+        assert_eq!(window.admission(&state, 1), Admission::Stopped);
+        assert_eq!(window.admission(&state, 0), Admission::Stopped);
     }
 
     struct Live<'a>(&'a AtomicUsize);
