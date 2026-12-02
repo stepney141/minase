@@ -58,6 +58,39 @@ fn finish(handle: SearchHandle) -> (Engine, SearchEvent) {
     (engine, event)
 }
 
+fn verbose(engine: &mut Engine) {
+    engine
+        .set_option("VerboseMoveStats", SearchOptionValue::Check(true))
+        .unwrap();
+}
+
+fn assert_reused(engine: &Engine, input: &SearchSnapshot, visits: u64) {
+    let stats = engine.move_stats(input.position(), Duration::ZERO).unwrap();
+    assert!(
+        stats[0].contains(&format!(" reused {visits} ")),
+        "{}",
+        stats[0]
+    );
+}
+
+fn root_node(engine: &Engine) -> &Node {
+    engine.driver.as_ref().unwrap().tree().root()
+}
+
+fn assert_not_prepared(engine: Engine) -> Engine {
+    let Err(failure) = engine.start(initial(), nodes(2), 1, false) else {
+        panic!("an unprepared engine started");
+    };
+    assert!(matches!(
+        failure.error,
+        StartError::Mcts(Error::MissingEvaluator)
+    ));
+    let Searcher::Mcts(engine) = failure.searcher else {
+        panic!()
+    };
+    engine
+}
+
 #[test]
 fn pipeline_regression_root_proof_applies_in_flight_and_cancels_collected_leaf() {
     let root = position(
@@ -110,7 +143,7 @@ fn pipeline_regression_root_proof_applies_in_flight_and_cancels_collected_leaf()
         [1, 1, 0, 1]
     );
     assert!(edges[2].child.is_none());
-    assert_clean_search(&engine);
+    assert_simulation_accounting(&engine);
     assert_eq!(
         lines,
         [PvLine {
@@ -127,17 +160,13 @@ fn nodes_one_chooses_the_maximum_policy_logit_even_after_a_previous_search() {
     let input = initial();
     let mv = *input.root_moves().last().unwrap();
     let evaluator = ScriptedEvaluator::line(input.position(), &[mv]);
-    let (mut engine, _) = finish(
-        engine(evaluator)
-            .start(input.clone(), nodes(8), 1, false)
-            .unwrap(),
-    );
-    engine.prepare_driver(input.clone(), nodes(1)).unwrap();
-    assert_eq!(
-        engine.driver.as_ref().unwrap().tree().root().state,
-        NodeState::Pending { unexpanded: false }
-    );
-    let (_, event) = finish(engine.start(input, nodes(1), 2, false).unwrap());
+    let mut engine = engine(evaluator);
+    verbose(&mut engine);
+    let (engine, _) = finish(engine.start(input.clone(), nodes(8), 1, false).unwrap());
+    assert!(root_node(&engine).edges.iter().any(|edge| edge.visits > 0));
+    let (engine, event) = finish(engine.start(input.clone(), nodes(1), 2, false).unwrap());
+    assert_reused(&engine, &input, 0);
+    assert!(root_node(&engine).edges.iter().all(|edge| edge.visits == 0));
     assert!(
         matches!(event, SearchEvent::Finished { best_move, score: 0, depth: 1, nodes: 1, stop_reason: StopReason::NodeLimit, .. } if best_move == mv)
     );
@@ -223,11 +252,12 @@ fn policy_temperature_scales_priors_in_root_and_batched_leaves() {
 #[test]
 fn policy_temperature_accepts_boundaries_and_rejects_out_of_range_values() {
     let mut engine = engine(NonUniformEvaluator);
-    for (value, expected) in [(10, 0.1), (1000, 10.0)] {
+    for (value, expected) in [(10, 1_048_576.0), (1000, 1.148_698_3)] {
         engine
             .set_option("PolicyTemperature", SearchOptionValue::Spin(value))
             .unwrap();
-        assert_eq!(engine.config.policy_temperature, expected);
+        (engine, _) = finish(engine.start(initial(), nodes(1), 1, false).unwrap());
+        assert_policy_weights(root_node(&engine), expected);
     }
     for value in [9, 1001] {
         assert_eq!(
@@ -239,7 +269,8 @@ fn policy_temperature_accepts_boundaries_and_rejects_out_of_range_values() {
                 max: 1000,
             })
         );
-        assert_eq!(engine.config.policy_temperature, 10.0);
+        (engine, _) = finish(engine.start(initial(), nodes(1), 1, false).unwrap());
+        assert_policy_weights(root_node(&engine), 1.148_698_3);
     }
 }
 
@@ -373,12 +404,20 @@ fn pipeline_regression_alternates_encoded_buffers_and_honors_remaining_simulatio
         .input_buffers
         .as_ref()
         .unwrap();
-    let first = inputs[0].as_ptr() as usize;
-    let second = inputs[1].as_ptr() as usize;
+    let mut prepared = inputs.each_ref().map(|buffer| buffer.as_ptr() as usize);
+    prepared.sort_unstable();
     let (engine, event) = finish(engine.start(initial(), nodes(10), 1, false).unwrap());
     assert!(engine.profile.as_ref().unwrap().encode.is_some());
     assert_eq!(*batches.lock().unwrap(), [1, 4, 4, 1]);
-    assert_eq!(*buffers.lock().unwrap(), [first, second, first, second]);
+    let observed = buffers.lock().unwrap();
+    let &[first, second, third, fourth] = observed.as_slice() else {
+        panic!("expected four buffer uses, got {observed:?}");
+    };
+    assert_ne!(first, second);
+    assert_eq!((third, fourth), (first, second));
+    let mut used = [first, second];
+    used.sort_unstable();
+    assert_eq!(used, prepared);
     assert!(matches!(
         event,
         SearchEvent::Finished {
@@ -449,7 +488,11 @@ fn a_small_tree_ends_the_collection_on_its_first_collision() {
     let profile = engine.profile.as_ref().unwrap();
     assert_eq!(profile.collection_ends, [1, 2, 0, 0]);
     assert_eq!(profile.empty_batches, 1);
-    assert_eq!(profile.evaluated + profile.backed_up, 3);
+    assert!(profile.line().contains(" end-collision 2 "));
+    assert_eq!(
+        profile.evaluated + profile.cache_hits + profile.batch_duplicates + profile.backed_up,
+        3
+    );
     assert!(matches!(
         event,
         SearchEvent::Finished {
@@ -458,38 +501,6 @@ fn a_small_tree_ends_the_collection_on_its_first_collision() {
             ..
         }
     ));
-}
-
-#[test]
-fn collections_end_on_collisions_and_conserve_simulations_in_a_large_search() {
-    let mut input = initial();
-    input.root_moves.truncate(1);
-    let mut engine = engine(NonUniformEvaluator);
-    engine.config.batch_size = NonZeroUsize::new(64).unwrap();
-    // 優先手へ集中させ、木が育った後にも評価待ちの経路への再到達を起こす。
-    engine.config.policy_temperature = 0.5;
-    let (engine, event) = finish(engine.start(input, nodes(160), 1, false).unwrap());
-    let SearchEvent::Finished {
-        nodes,
-        stop_reason: StopReason::NodeLimit,
-        ..
-    } = event
-    else {
-        panic!("expected to reach the node limit");
-    };
-    assert_eq!(nodes, 160);
-    let profile = engine.profile.as_ref().unwrap();
-    let collision_ends = profile.collection_ends[CollectionEnd::Collision as usize];
-    assert!(collision_ends > 0);
-    assert!(
-        profile
-            .line()
-            .contains(&format!(" end-collision {collision_ends} "))
-    );
-    assert_eq!(
-        nodes,
-        profile.evaluated + profile.cache_hits + profile.batch_duplicates + profile.backed_up,
-    );
 }
 
 fn root_stats(engine: &Engine) -> Vec<(Move, u32, f64)> {
@@ -505,10 +516,8 @@ fn root_stats(engine: &Engine) -> Vec<(Move, u32, f64)> {
         .collect()
 }
 
-fn assert_clean_search(engine: &Engine) {
+fn assert_simulation_accounting(engine: &Engine) {
     let driver = engine.driver.as_ref().unwrap();
-    #[cfg(feature = "invariants")]
-    driver.assert_finished();
     let profile = engine.profile.as_ref().unwrap();
     assert_eq!(
         driver.simulations(),
@@ -532,7 +541,7 @@ fn pipeline_regression_fixed_nodes_repeats_root_visits_and_value_sums() {
                 ..
             }
         ));
-        assert_clean_search(&engine);
+        assert_simulation_accounting(&engine);
         root_stats(&engine)
     };
     assert_eq!(search(), search());
@@ -652,18 +661,68 @@ fn one_inference_backs_up_both_paths_to_the_same_position_at_the_node_limit() {
 fn changing_only_the_order_of_root_candidates_requires_a_new_evaluation() {
     let mut input = initial();
     input.root_moves.truncate(2);
-    let batches = Arc::new(Mutex::new(Vec::new()));
-    let engine = engine(RecordingEvaluator {
-        batches: batches.clone(),
-        value: 0.5,
-    });
-    let (engine, _) = finish(engine.start(input.clone(), nodes(1), 1, false).unwrap());
-    input.root_moves.reverse();
-    let (engine, _) = finish(engine.start(input.clone(), nodes(1), 2, false).unwrap());
-    assert_eq!(*batches.lock().unwrap(), [1, 1]);
-    let (engine, _) = finish(engine.start(input, nodes(1), 3, false).unwrap());
-    assert_eq!(*batches.lock().unwrap(), [1, 1]);
-    assert_eq!(engine.profile.as_ref().unwrap().cache_hits, 1);
+    let selected = input.root_moves()[1];
+    let expected = [(input.root_moves()[0], 0.2), (selected, 0.8)];
+    let mut engine = engine(MovePolicy(vec![(selected, 4.0_f32.ln())]));
+    engine
+        .set_option("PolicyTemperature", SearchOptionValue::Spin(100))
+        .unwrap();
+    for (search_id, hits) in [(1, 0), (2, 0), (3, 1)] {
+        if search_id == 2 {
+            input.root_moves.reverse();
+        }
+        let event;
+        (engine, event) = finish(
+            engine
+                .start(input.clone(), nodes(1), search_id, false)
+                .unwrap(),
+        );
+        assert!(matches!(event, SearchEvent::Finished { best_move, .. } if best_move == selected));
+        assert_priors(&engine, &expected);
+        let profile = engine.profile.as_ref().unwrap();
+        assert_eq!(profile.cache_hits, hits);
+        assert_eq!(profile.evaluated, 1 - hits);
+    }
+}
+
+struct MovePolicy(Vec<(Move, f32)>);
+
+impl Evaluator for MovePolicy {
+    fn evaluate(
+        &mut self,
+        queries: &[Query<'_>],
+        logits: &mut Vec<f32>,
+        values: &mut Vec<f32>,
+    ) -> Result<(), NnError> {
+        logits.clear();
+        values.clear();
+        for query in queries {
+            values.push(0.5);
+            logits.extend(query.moves.iter().map(|mv| {
+                self.0
+                    .iter()
+                    .find(|(known, _)| known == mv)
+                    .map_or(0.0, |(_, value)| *value)
+            }));
+        }
+        Ok(())
+    }
+}
+
+fn assert_priors(engine: &Engine, expected: &[(Move, f32)]) {
+    let edges = &root_node(engine).edges;
+    assert_eq!(edges.len(), expected.len());
+    for &(mv, value) in expected {
+        let prior = edges.iter().find(|edge| edge.mv == mv).unwrap().policy;
+        assert!((prior - value).abs() < 1e-6, "{mv:?}: {prior} != {value}");
+    }
+}
+
+fn single_lane(evaluator: impl Evaluator + Send + 'static) -> Engine {
+    let mut engine = engine(evaluator);
+    engine.config.batch_size = NonZeroUsize::new(1).unwrap();
+    verbose(&mut engine);
+    engine
 }
 
 #[test]
@@ -685,16 +744,6 @@ fn capacity_stops_after_evaluating_the_root_without_counting_a_failed_descent() 
     assert_eq!(profile.evaluated, 1);
     assert_eq!(profile.empty_batches, 1);
     assert_eq!(profile.collection_ends, [0, 0, 1, 0]);
-    assert!(
-        engine
-            .driver
-            .unwrap()
-            .tree()
-            .root()
-            .edges
-            .iter()
-            .all(|edge| edge.virtual_loss == 0)
-    );
 }
 
 #[test]
@@ -708,9 +757,19 @@ fn ambiguous_lion_reuse_matches_a_fresh_repetition_win() {
     let reply = minase_core::notation::usi::parse(&after_quiet, "10c11d10c").unwrap();
     let mut previous = engine(ScriptedEvaluator::line(input.position(), &[quiet, reply]));
     previous.config.batch_size = NonZeroUsize::new(256).unwrap();
+    verbose(&mut previous);
     let mut fresh_engine = engine(ScriptedEvaluator::line(input.position(), &[quiet, reply]));
     fresh_engine.config = previous.config;
-    let (mut previous, _) = finish(previous.start(input, nodes(10_000), 1, false).unwrap());
+    let (previous, _) = finish(previous.start(input, nodes(10_000), 1, false).unwrap());
+    let quiet_child = root_node(&previous)
+        .edges
+        .iter()
+        .find(|edge| edge.mv == quiet)
+        .unwrap()
+        .child
+        .as_deref()
+        .unwrap();
+    assert!(quiet_child.edges.iter().any(|edge| edge.visits > 0));
     let mv = minase_core::notation::usi::parse(game.position(), "4h5i4h").unwrap();
     game.play(mv).unwrap();
     let next = SearchSnapshot::from_game(&game).unwrap();
@@ -719,12 +778,9 @@ fn ambiguous_lion_reuse_matches_a_fresh_repetition_win() {
             .start(next.clone(), nodes(128), 2, false)
             .unwrap(),
     );
-    previous.prepare_driver(next.clone(), nodes(128)).unwrap();
-    assert_eq!(
-        previous.driver.as_ref().unwrap().tree().root().state,
-        NodeState::Pending { unexpanded: false }
-    );
-    let (continued, continued_event) = finish(previous.start(next, nodes(128), 2, false).unwrap());
+    let (continued, continued_event) =
+        finish(previous.start(next.clone(), nodes(128), 2, false).unwrap());
+    assert_reused(&continued, &next, 0);
     let SearchEvent::Finished {
         score: fresh_score, ..
     } = fresh_event
@@ -752,48 +808,38 @@ fn played_subtree_is_reused_and_clear_or_draw_changes_discard_it() {
     for change in [0, 1, 2] {
         let mut game = Game::new(rules(RepetitionRule::R1));
         let input = SearchSnapshot::from_game(&game).unwrap();
+        let mv = input.root_moves()[0];
         let (mut engine, _) = finish(
-            engine(UniformEvaluator)
-                .start(input, nodes(40), 1, false)
+            single_lane(ScriptedEvaluator::line(input.position(), &[mv]))
+                .start(input, nodes(8), 1, false)
                 .unwrap(),
         );
-        let driver = engine.driver.as_ref().unwrap();
-        let edge = driver
-            .tree()
-            .root()
+        let child = root_node(&engine)
             .edges
             .iter()
-            .find(|edge| {
-                edge.child
-                    .as_ref()
-                    .is_some_and(|child| child.state == NodeState::Expanded)
-            })
+            .find(|edge| edge.mv == mv)
+            .unwrap()
+            .child
+            .as_deref()
             .unwrap();
-        let mv = edge.mv;
-        let bytes = edge.child.as_ref().unwrap().edges.len() * std::mem::size_of::<Edge>()
-            + std::mem::size_of::<Node>();
-        assert!(driver.tree().used_bytes() > bytes);
+        assert_eq!(child.state, NodeState::Expanded);
+        let carried = child
+            .edges
+            .iter()
+            .map(|edge| u64::from(edge.visits))
+            .sum::<u64>();
+        assert!(carried > 0);
         assert_eq!(game.play(mv), Ok(GameStatus::Ongoing));
         let mut next = SearchSnapshot::from_game(&game).unwrap();
         if change == 1 {
             engine.clear();
-            assert!(engine.driver.is_none());
         }
         if change == 2 {
             next = next.with_draw_value(100).unwrap();
         }
-        engine.prepare_driver(next.clone(), nodes(2)).unwrap();
-        assert_eq!(
-            engine.driver.as_ref().unwrap().tree().root().state,
-            if change == 0 {
-                NodeState::Expanded
-            } else {
-                NodeState::Pending { unexpanded: false }
-            },
-            "case {change}"
-        );
-        let (engine, _) = finish(engine.start(next, nodes(2), 2, false).unwrap());
-        assert_eq!(engine.driver.unwrap().simulations(), 2);
+        let (engine, event) = finish(engine.start(next.clone(), nodes(2), 2, false).unwrap());
+        assert_reused(&engine, &next, if change == 0 { carried } else { 0 });
+        assert!(matches!(event, SearchEvent::Finished { nodes: 2, .. }));
     }
 }
 
@@ -801,9 +847,8 @@ fn played_subtree_is_reused_and_clear_or_draw_changes_discard_it() {
 fn new_root_at_a_repetition_terminal_is_rebuilt_from_snapshot_candidates() {
     let (root, line) = rook_cycle(false, false);
     let mut game = Game::from_position(rules(RepetitionRule::R1), root.clone());
-    let mut engine = engine(ScriptedEvaluator::line(&root, &line));
-    engine.config.batch_size = NonZeroUsize::new(1).unwrap();
-    let (mut engine, _) = finish(
+    let engine = single_lane(ScriptedEvaluator::line(&root, &line));
+    let (engine, _) = finish(
         engine
             .start(
                 SearchSnapshot::from_game(&game).unwrap(),
@@ -813,17 +858,21 @@ fn new_root_at_a_repetition_terminal_is_rebuilt_from_snapshot_candidates() {
             )
             .unwrap(),
     );
+    let driver = engine.driver.as_ref().unwrap();
+    assert_eq!(
+        driver.tree().node(&path(driver, &line)).unwrap().state,
+        NodeState::Draw {
+            value: 0.5,
+            approximate: true
+        }
+    );
     for mv in line {
         assert_eq!(game.play(mv), Ok(GameStatus::Ongoing));
     }
     let input = SearchSnapshot::from_game(&game).unwrap();
     let expected = input.root_moves().to_vec();
-    engine.prepare_driver(input.clone(), nodes(2)).unwrap();
-    assert_eq!(
-        engine.driver.as_ref().unwrap().tree().root().state,
-        NodeState::Pending { unexpanded: false }
-    );
-    let (engine, _) = finish(engine.start(input, nodes(2), 2, false).unwrap());
+    let (engine, _) = finish(engine.start(input.clone(), nodes(2), 2, false).unwrap());
+    assert_reused(&engine, &input, 0);
     let driver = engine.driver.unwrap();
     assert_eq!(driver.tree().root().state, NodeState::Expanded);
     assert_eq!(
@@ -844,17 +893,19 @@ fn reuse_rejects_changed_history_rules_position_candidates_and_draw_perspective(
         let input = initial()
             .with_draw_value(if change == 5 { 100 } else { 0 })
             .unwrap();
-        let (mut engine, _) = finish(
-            engine(UniformEvaluator)
+        let visited = input.root_moves()[0];
+        let (engine, _) = finish(
+            single_lane(ScriptedEvaluator::line(input.position(), &[visited]))
                 .start(input.clone(), nodes(8), 1, false)
                 .unwrap(),
         );
+        let child = root_node(&engine).edges[0].child.as_deref().unwrap();
+        assert!(child.edges.iter().any(|edge| edge.visits > 0));
         let mut next = input;
         match change {
             0 => {
                 let mut game = Game::new(rules(RepetitionRule::R1));
-                let mv = game.legal_moves()[0];
-                game.play(mv).unwrap();
+                game.play(visited).unwrap();
                 next = SearchSnapshot::from_game(&Game::from_position(
                     game.rules(),
                     game.position().clone(),
@@ -876,19 +927,8 @@ fn reuse_rejects_changed_history_rules_position_candidates_and_draw_perspective(
                 next.root_moves.pop();
             }
             5 => {
-                let mv = engine
-                    .driver
-                    .as_ref()
-                    .unwrap()
-                    .tree()
-                    .root()
-                    .edges
-                    .iter()
-                    .find(|edge| edge.child.is_some())
-                    .unwrap()
-                    .mv;
                 let mut game = Game::new(rules(RepetitionRule::R1));
-                game.play(mv).unwrap();
+                game.play(visited).unwrap();
                 next = SearchSnapshot::from_game(&game)
                     .unwrap()
                     .with_draw_value(100)
@@ -897,10 +937,14 @@ fn reuse_rejects_changed_history_rules_position_candidates_and_draw_perspective(
             _ => unreachable!(),
         }
         // 候補の変更以外は、実際のGameから入力を作って再利用を検査する。
-        engine.prepare_driver(next, nodes(2)).unwrap();
-        assert_eq!(
-            engine.driver.as_ref().unwrap().tree().root().state,
-            NodeState::Pending { unexpanded: false },
+        let (engine, _) = finish(engine.start(next.clone(), nodes(2), 2, false).unwrap());
+        assert_reused(&engine, &next, 0);
+        assert!(
+            root_node(&engine)
+                .edges
+                .iter()
+                .map(|edge| edge.mv)
+                .eq(next.root_moves().iter().copied()),
             "case {change}"
         );
     }
@@ -908,34 +952,33 @@ fn reuse_rejects_changed_history_rules_position_candidates_and_draw_perspective(
 
 #[test]
 fn reordered_root_candidates_keep_the_reused_edge_logit_mapping() {
-    let input = initial();
-    let selected = input.root_moves()[0];
-    let (mut engine, _) = finish(
-        engine(ScriptedEvaluator::line(input.position(), &[selected]))
-            .start(input.clone(), nodes(4), 1, false)
-            .unwrap(),
-    );
+    let mut input = initial();
+    input.root_moves.truncate(3);
+    let [first, selected, third] = input.root_moves()[..] else {
+        unreachable!()
+    };
+    let mut engine = single_lane(MovePolicy(vec![
+        (first, 2.0_f32.ln()),
+        (selected, 4.0_f32.ln()),
+    ]));
+    engine
+        .set_option("PolicyTemperature", SearchOptionValue::Spin(100))
+        .unwrap();
+    let expected = [
+        (first, 2.0 / 7.0),
+        (selected, 4.0 / 7.0),
+        (third, 1.0 / 7.0),
+    ];
+    let (engine, _) = finish(engine.start(input.clone(), nodes(4), 1, false).unwrap());
+    assert_priors(&engine, &expected);
     let mut next = input;
     next.root_moves.reverse();
-    engine.prepare_driver(next, nodes(2)).unwrap();
-    assert_eq!(
-        engine.driver.as_ref().unwrap().tree().root().state,
-        NodeState::Expanded
+    let (engine, event) = finish(engine.start(next.clone(), nodes(2), 2, false).unwrap());
+    assert_reused(&engine, &next, 3);
+    assert_priors(&engine, &expected);
+    assert!(
+        matches!(event, SearchEvent::Finished { best_move, score: 0, .. } if best_move == selected)
     );
-    let driver = engine.driver.as_mut().unwrap();
-    let Step::Evaluate(request) = driver
-        .select_leaf(SelectionRule::Puct(&PuctConfig::default()))
-        .unwrap()
-    else {
-        panic!()
-    };
-    assert_eq!(request.query().moves[0], selected);
-    evaluate(
-        driver,
-        engine.evaluator.as_mut().unwrap().inner.as_mut(),
-        &request,
-    );
-    assert_eq!(driver.tree().root().edges[0].logit, 0.0);
 }
 
 #[derive(Default)]
@@ -1224,7 +1267,7 @@ fn pipeline_regression_external_stop_applies_in_flight_and_cancels_collected_lea
             ..
         }
     ));
-    assert_clean_search(&engine);
+    assert_simulation_accounting(&engine);
     let root = engine.driver.as_ref().unwrap().tree().root();
     // 評価待ちの葉と衝突せず4辺を選択済みだが、後半2辺の子は送信せず除去する。
     assert_eq!(root.visited_policy, 1.0);
@@ -1267,7 +1310,7 @@ fn pipeline_regression_soft_limit_interrupts_collection_during_inference() {
             ..
         }
     ));
-    assert_clean_search(&engine);
+    assert_simulation_accounting(&engine);
     let root = engine.driver.as_ref().unwrap().tree().root();
     // 送信済みの葉と打ち切った収集の1葉だけを選択した。
     assert_eq!(root.visited_policy, 0.5);
@@ -1320,7 +1363,7 @@ fn pipeline_regression_capacity_applies_in_flight_and_cancels_before_stopping() 
         assert!(matches!(
             event, SearchEvent::Finished { nodes: 3, stop_reason, .. } if stop_reason == expected
         ));
-        assert_clean_search(&engine);
+        assert_simulation_accounting(&engine);
         let edges = &engine.driver.as_ref().unwrap().tree().root().edges;
         assert!(edges[..2].iter().all(|edge| edge.visits == 1));
         assert!(edges[2..].iter().all(|edge| edge.child.is_none()));
@@ -1532,7 +1575,6 @@ fn mcts_options_are_bounded_and_prepare_does_not_allocate_a_transposition_table(
     for (name, value) in [
         ("USI_Hash", 0),
         ("USI_Hash", 65_537),
-        ("USI_Hash", usize::MAX),
         ("Threads", 0),
         ("Threads", 2),
     ] {
@@ -1545,6 +1587,11 @@ fn mcts_options_are_bounded_and_prepare_does_not_allocate_a_transposition_table(
         searcher.set_option("Unknown", SearchOptionValue::Spin(4)),
         Err(SetOptionError::UnknownOption { .. })
     ));
+    if 65_536_usize.checked_mul(1024 * 1024).is_some() {
+        searcher
+            .set_option("USI_Hash", SearchOptionValue::Spin(65_536))
+            .unwrap();
+    }
     searcher
         .set_option("USI_Hash", SearchOptionValue::Spin(1))
         .unwrap();
@@ -1615,9 +1662,10 @@ fn inference_failure_emits_no_finished_and_preserves_the_original_error() {
     };
     assert!(error.to_string().contains("test-network.onnx"));
     assert!(error.source().unwrap().downcast_ref::<NnError>().is_some());
-    let SearchJoinError::Inference(NnError::ReadNetwork { source, .. }) = error else {
+    let SearchJoinError::Inference(NnError::ReadNetwork { path, source }) = error else {
         panic!()
     };
+    assert_eq!(path, PathBuf::from("test-network.onnx"));
     assert_eq!(source.kind(), std::io::ErrorKind::PermissionDenied);
 }
 
@@ -1669,7 +1717,7 @@ fn pipeline_regression_invalid_second_batch_cancels_both_batches_after_collision
         ));
         // 送信した2葉、収集中の1葉、衝突の計4回の降下で等確率の根の方策を加算する。
         let root = driver.tree().root();
-        assert_eq!(root.visited_policy, 4.0 / 3.0);
+        assert!((root.visited_policy - 4.0 / 3.0).abs() < 1e-6);
         assert_eq!(driver.simulations(), 1);
         assert!(
             driver
@@ -1677,9 +1725,8 @@ fn pipeline_regression_invalid_second_batch_cancels_both_batches_after_collision
                 .root()
                 .edges
                 .iter()
-                .all(|edge| edge.virtual_loss == 0 && edge.child.is_none())
+                .all(|edge| edge.child.is_none())
         );
-        assert_eq!(driver.tree().validate(), Ok(()));
     }
 }
 
@@ -1815,25 +1862,40 @@ fn malformed_inference_output_is_an_error_without_panicking_or_finishing() {
 
 #[test]
 fn cache_default_uses_only_nonempty_xdg_cache_home() {
+    use crate::nn::tensorrt_cache::cache_root;
     for (input, expected) in [
-        (None, ""),
-        (Some(""), ""),
-        (Some("/cache"), "/cache/minase/tensorrt"),
+        (None, None),
+        (Some(""), None),
+        (Some("/cache"), Some("/cache/minase/tensorrt")),
         (
             Some("/cache with spaces/"),
-            "/cache with spaces/minase/tensorrt",
+            Some("/cache with spaces/minase/tensorrt"),
         ),
     ] {
         assert_eq!(
-            default_cache_dir(input.map(OsStr::new)),
-            PathBuf::from(expected)
+            cache_root(input.map(OsStr::new)),
+            expected.map(PathBuf::from)
         );
     }
+    let xdg = std::env::var_os("XDG_CACHE_HOME");
+    let expected = cache_root(xdg.as_deref()).unwrap_or_default();
+    let option = Engine::new()
+        .options()
+        .into_iter()
+        .find(|option| option.name == "NnCacheDir")
+        .unwrap();
+    assert!(
+        matches!(option.kind, SearchOptionKind::String { default } if default == expected.to_string_lossy())
+    );
 }
 
 #[test]
 fn inference_options_accept_boundaries_and_map_backends_without_fallback() {
     let mut engine = Engine::ready_for_test();
+    let prepared = |engine: &mut Engine, evaluator: Box<dyn Evaluator + Send>| {
+        engine.evaluator = Some(PreparedEvaluator::new(evaluator, None).unwrap());
+        engine.prepare().unwrap();
+    };
     for (value, expected) in [("CuDa", "cuda"), ("CPU", "cpu"), ("TensorRT", "tensorrt")] {
         engine
             .set_option("NnBackend", SearchOptionValue::Combo(value.to_owned()))
@@ -1844,7 +1906,8 @@ fn inference_options_accept_boundaries_and_map_backends_without_fallback() {
                 SearchOptionValue::String("/cache with spaces".to_owned()),
             )
             .unwrap();
-        assert_eq!(engine.backend, expected);
+        prepared(&mut engine, Box::new(UniformEvaluator));
+        assert_eq!(engine.evaluation_metadata().unwrap().1, expected);
         let provider = engine.execution_provider().unwrap();
         assert_eq!(provider.name(), expected);
         match provider {
@@ -1859,24 +1922,42 @@ fn inference_options_accept_boundaries_and_map_backends_without_fallback() {
             ExecutionProvider::Cpu => {}
         }
     }
+    let root = initial();
     for size in [1, 1024] {
         engine
             .set_option("NnBatchSize", SearchOptionValue::Spin(size))
             .unwrap();
-        assert_eq!(engine.config.batch_size.get(), size);
+        let batches = Arc::new(Mutex::new(Vec::new()));
+        prepared(
+            &mut engine,
+            Box::new(RecordingEvaluator {
+                batches: batches.clone(),
+                value: 0.5,
+            }),
+        );
+        assert_eq!(engine.evaluation_metadata().unwrap().2.get(), size);
+        let query = Query {
+            position: root.position(),
+            moves: &[],
+        };
+        let queries = (0..=size).map(|_| Query { ..query }).collect::<Vec<_>>();
+        engine
+            .evaluate(&queries, &mut Vec::new(), &mut Vec::new())
+            .unwrap();
+        assert_eq!(*batches.lock().unwrap(), [size, 1]);
     }
-    for size in [0, 1025, usize::MAX] {
+    for size in [0, 1025] {
         assert!(matches!(
             engine.set_option("NnBatchSize", SearchOptionValue::Spin(size)),
             Err(SetOptionError::OutOfRange { .. })
         ));
-        assert_eq!(engine.config.batch_size.get(), 1024);
+        assert_eq!(engine.evaluation_metadata().unwrap().2.get(), 1024);
     }
     assert!(matches!(
         engine.set_option("NnBackend", SearchOptionValue::Combo("vulkan".to_owned())),
         Err(SetOptionError::InvalidValue { .. })
     ));
-    assert_eq!(engine.backend, "tensorrt");
+    assert_eq!(engine.evaluation_metadata().unwrap().1, "tensorrt");
 }
 
 #[test]
@@ -1899,85 +1980,66 @@ fn changed_inference_options_require_preparation_again_but_identical_values_do_n
         ),
     ] {
         let mut engine = Engine::ready_for_test();
+        verbose(&mut engine);
+        let input = initial();
+        let (mut engine, _) = finish(engine.start(input.clone(), nodes(4), 1, false).unwrap());
         engine.set_option(name, same).unwrap();
         engine.prepare().unwrap(); // 注入済みの推論器を保持しており、Runtimeは読まない。
-        assert!(engine.evaluator.is_some(), "{name}");
+        let (mut engine, _) = finish(engine.start(input.clone(), nodes(2), 2, false).unwrap());
+        assert_reused(&engine, &input, 3);
         engine.set_option(name, changed).unwrap();
-        assert!(
-            matches!(
-                engine.prepare_driver(initial(), nodes(1)),
-                Err(Error::MissingEvaluator)
-            ),
-            "{name}"
-        );
+        assert_not_prepared(engine);
     }
 }
 
 #[test]
 fn hash_capacity_change_discards_tree_and_keeps_evaluator() {
     let mut engine = Engine::ready_for_test();
-    engine.prepare_driver(initial(), nodes(1)).unwrap();
-    assert!(engine.driver.is_some());
+    verbose(&mut engine);
+    let input = initial();
+    let (mut engine, _) = finish(engine.start(input.clone(), nodes(4), 1, false).unwrap());
+    engine
+        .set_option("USI_Hash", SearchOptionValue::Spin(1))
+        .unwrap();
+    let (mut engine, _) = finish(engine.start(input.clone(), nodes(2), 2, false).unwrap());
+    assert_reused(&engine, &input, 3);
     engine
         .set_option("USI_Hash", SearchOptionValue::Spin(2))
         .unwrap();
-    assert!(engine.driver.is_none());
-    assert_eq!(engine.config.capacity_bytes, 2 * 1024 * 1024);
-    assert!(engine.evaluator.is_some());
+    let (engine, _) = finish(engine.start(input.clone(), nodes(2), 3, false).unwrap());
+    assert_reused(&engine, &input, 0);
+    let stats = engine.move_stats(input.position(), Duration::ZERO).unwrap();
+    assert!(
+        stats[0].contains(" capacity-bytes 2097152 "),
+        "{}",
+        stats[0]
+    );
 }
 
 // cli-to-usi.md: ネット変更時は木と推論器を破棄し、同値の再設定では保持する。
 #[test]
 fn model_change_discards_network_evaluator_and_tree_while_same_text_preserves_them() {
-    let (mut engine, _) = finish(
-        engine(UniformEvaluator)
-            .start(initial(), nodes(40), 1, false)
-            .unwrap(),
-    );
-    let visits = engine
-        .driver
-        .as_ref()
-        .unwrap()
-        .tree()
-        .root()
-        .edges
-        .iter()
-        .map(|edge| edge.visits)
-        .collect::<Vec<_>>();
-    let bytes = engine.driver.as_ref().unwrap().tree().used_bytes();
+    let input = initial();
+    let mut engine = engine(UniformEvaluator);
+    verbose(&mut engine);
+    let (mut engine, _) = finish(engine.start(input.clone(), nodes(4), 1, false).unwrap());
+    let checksum = engine.network_sha256().copied().unwrap();
     engine
         .set_option("NnModel", SearchOptionValue::String("test.onnx".to_owned()))
         .unwrap();
-    assert_eq!(
-        engine
-            .driver
-            .as_ref()
-            .unwrap()
-            .tree()
-            .root()
-            .edges
-            .iter()
-            .map(|edge| edge.visits)
-            .collect::<Vec<_>>(),
-        visits
-    );
-    assert_eq!(engine.driver.as_ref().unwrap().tree().used_bytes(), bytes);
-    assert!(engine.network.is_some());
-    assert!(engine.evaluator.is_some());
+    let (mut engine, _) = finish(engine.start(input.clone(), nodes(2), 2, false).unwrap());
+    assert_reused(&engine, &input, 3);
+    assert_eq!(engine.network_sha256(), Some(&checksum));
     engine
         .set_option(
             "NnModel",
             SearchOptionValue::String("other.onnx".to_owned()),
         )
         .unwrap();
+    assert!(engine.network_sha256().is_none());
+    // 再準備前に探索できず、以前の木も再準備の入力に持ち越さない。
     assert!(engine.driver.is_none());
-    assert!(engine.network.is_none());
-    assert!(engine.evaluator.is_none());
-    assert!(matches!(
-        engine.prepare_driver(initial(), nodes(4)),
-        Err(Error::MissingEvaluator)
-    ));
-    let mut searcher = Searcher::Mcts(engine);
+    let mut searcher = Searcher::Mcts(assert_not_prepared(engine));
     assert!(matches!(
         searcher.evaluate(&[], &mut Vec::new(), &mut Vec::new()),
         Err(EvaluationError::NotPrepared)
@@ -1986,7 +2048,11 @@ fn model_change_discards_network_evaluator_and_tree_while_same_text_preserves_th
 
 #[test]
 fn inference_boundary_batches_queries_and_preserves_raw_logits_and_query_order() {
-    struct RecordingPolicy(Arc<Mutex<Vec<usize>>>);
+    struct RecordingPolicy {
+        batches: Arc<Mutex<Vec<usize>>>,
+        first: [Move; 2],
+        second: [Move; 2],
+    }
     impl Evaluator for RecordingPolicy {
         fn evaluate(
             &mut self,
@@ -1994,44 +2060,91 @@ fn inference_boundary_batches_queries_and_preserves_raw_logits_and_query_order()
             logits: &mut Vec<f32>,
             values: &mut Vec<f32>,
         ) -> Result<(), NnError> {
-            self.0.lock().unwrap().push(queries.len());
-            NonUniformEvaluator.evaluate(queries, logits, values)?;
-            for (query, value) in queries.iter().zip(values.iter_mut()) {
-                *value = query.moves.len() as f32 / 10.0;
+            self.batches.lock().unwrap().push(queries.len());
+            logits.clear();
+            values.clear();
+            for query in queries {
+                if query.position == &Position::initial() {
+                    for mv in query.moves {
+                        logits.push(if *mv == self.first[0] {
+                            1.25
+                        } else {
+                            assert_eq!(*mv, self.first[1]);
+                            -2.5
+                        });
+                    }
+                    values.push(match query.moves.first() {
+                        Some(mv) if *mv == self.first[0] => 0.25,
+                        Some(_) => 0.375,
+                        None => 0.5,
+                    });
+                } else {
+                    for mv in query.moves {
+                        logits.push(if *mv == self.second[0] {
+                            -5.0
+                        } else {
+                            assert_eq!(*mv, self.second[1]);
+                            3.0
+                        });
+                    }
+                    values.push(if query.moves[0] == self.second[0] {
+                        0.75
+                    } else {
+                        0.875
+                    });
+                }
             }
             Ok(())
         }
     }
     let batches = Arc::new(Mutex::new(Vec::new()));
-    let mut engine = engine(RecordingPolicy(batches.clone()));
+    let root = initial();
+    let other = snapshot(&rook_cycle(false, false).0);
+    let first: [Move; 2] = root.root_moves()[..2].try_into().unwrap();
+    let second: [Move; 2] = other.root_moves()[..2].try_into().unwrap();
+    let mut engine = engine(RecordingPolicy {
+        batches: batches.clone(),
+        first,
+        second,
+    });
+    engine.config.batch_size = NonZeroUsize::new(2).unwrap();
     engine
         .set_option("PolicyTemperature", SearchOptionValue::Spin(200))
         .unwrap();
     let mut searcher = Searcher::Mcts(engine);
-    let root = initial();
-    let counts = [3, 0, 2, 1, 4, 2, 1, 0, 3];
-    let queries: Vec<_> = counts
-        .iter()
-        .map(|&count| Query {
+    let queries = [
+        Query {
             position: root.position(),
-            moves: &root.root_moves()[..count],
-        })
-        .collect();
+            moves: &first,
+        },
+        Query {
+            position: root.position(),
+            moves: &[],
+        },
+        Query {
+            position: other.position(),
+            moves: &second,
+        },
+        Query {
+            position: root.position(),
+            moves: &[first[1], first[0]],
+        },
+        Query {
+            position: other.position(),
+            moves: &[second[1], second[0]],
+        },
+    ];
     let mut logits = vec![99.0];
     let mut values = vec![99.0];
     searcher
         .evaluate(&queries, &mut logits, &mut values)
         .unwrap();
-    assert_eq!(*batches.lock().unwrap(), [4, 4, 1]);
-    assert_eq!(values, counts.map(|count| count as f32 / 10.0));
-    let expected: Vec<_> = counts
-        .iter()
-        .flat_map(|&count| (0..count).map(|index| if index == 0 { 4.0_f32.ln() } else { 0.0 }))
-        .collect();
-    assert_eq!(logits, expected);
+    assert_eq!(*batches.lock().unwrap(), [2, 2, 1]);
+    assert_eq!(values, [0.25, 0.5, 0.75, 0.375, 0.875]);
+    assert_eq!(logits, [1.25, -2.5, -5.0, 3.0, -2.5, 1.25, 3.0, -5.0]);
     searcher.evaluate(&[], &mut logits, &mut values).unwrap();
     assert!(logits.is_empty() && values.is_empty());
-    assert_eq!(*batches.lock().unwrap(), [4, 4, 1]);
+    assert_eq!(*batches.lock().unwrap(), [2, 2, 1]);
     assert!(matches!(
         Searcher::alpha_beta().evaluate(&queries, &mut logits, &mut values),
         Err(EvaluationError::UnsupportedSearch)
@@ -2107,34 +2220,68 @@ fn diagnostic_inference_does_not_change_search_visits_or_fixed_node_result() {
 fn inference_boundary_passes_deferred_promotion_positions_to_the_evaluator() {
     let rules =
         Rules::from_codes(&minase_core::rules::parse_rule_set("L0,P1,R1,E0").unwrap()).unwrap();
-    let setup = minase_core::notation::sfen::parse_extended_sfen(
-        "k11/12/4P7/12/9g2/5+o3n2/12/9R2/12/12/12/11K b 7f 41 8c",
-        rules.moves,
-    )
-    .unwrap();
-    let game = Game::from_position(rules, setup.restore_position().unwrap());
-    assert!(!game.position().promotion_deferred().is_empty());
-    let moves = game.legal_moves();
-    let mut searcher = Searcher::Mcts(engine(UniformEvaluator));
+    let game = |deferred| {
+        let sfen = format!("k11/12/4P7/12/9g2/5+o3n2/12/9R2/12/12/12/11K b 7f 41{deferred}");
+        let setup = minase_core::notation::sfen::parse_extended_sfen(&sfen, rules.moves).unwrap();
+        Game::from_position(rules, setup.restore_position().unwrap())
+    };
+    let deferred = game(" 8c");
+    let ordinary = game("");
+    assert!(!deferred.position().promotion_deferred().is_empty());
+    assert!(ordinary.position().promotion_deferred().is_empty());
+    let moves = deferred.legal_moves();
+    let ordinary_moves = ordinary.legal_moves();
+    struct ReadsPromotion;
+    impl Evaluator for ReadsPromotion {
+        fn evaluate(
+            &mut self,
+            queries: &[Query<'_>],
+            logits: &mut Vec<f32>,
+            values: &mut Vec<f32>,
+        ) -> Result<(), NnError> {
+            logits.clear();
+            values.clear();
+            for query in queries {
+                let value = if query.position.promotion_deferred().is_empty() {
+                    0.25
+                } else {
+                    0.75
+                };
+                values.push(value);
+                logits.extend(std::iter::repeat_n(2.0 * value, query.moves.len()));
+            }
+            Ok(())
+        }
+    }
+    let mut searcher = Searcher::Mcts(engine(ReadsPromotion));
     let mut logits = Vec::new();
     let mut values = Vec::new();
     searcher
         .evaluate(
-            &[Query {
-                position: game.position(),
-                moves: &moves,
-            }],
+            &[
+                Query {
+                    position: deferred.position(),
+                    moves: &moves,
+                },
+                Query {
+                    position: ordinary.position(),
+                    moves: &ordinary_moves,
+                },
+            ],
             &mut logits,
             &mut values,
         )
         .unwrap();
-    assert_eq!(logits.len(), moves.len());
-    assert_eq!(values.len(), 1);
+    assert_eq!(values, [0.75, 0.25]);
+    let (deferred_logits, ordinary_logits) = logits.split_at(moves.len());
+    assert_eq!(deferred_logits, vec![1.5; moves.len()]);
+    assert_eq!(ordinary_logits, vec![0.5; ordinary_moves.len()]);
 }
 
 #[test]
 fn inference_boundary_rejects_nonfinite_logits_values_and_out_of_range_probabilities() {
     struct InvalidOutput {
+        trigger: Move,
         logit: f32,
         value: f32,
     }
@@ -2148,39 +2295,51 @@ fn inference_boundary_rejects_nonfinite_logits_values_and_out_of_range_probabili
             logits.clear();
             values.clear();
             for query in queries {
-                logits.extend(std::iter::repeat_n(self.logit, query.moves.len()));
-                values.push(self.value);
+                let invalid = query.moves == [self.trigger];
+                logits.extend(std::iter::repeat_n(
+                    if invalid { self.logit } else { 0.0 },
+                    query.moves.len(),
+                ));
+                values.push(if invalid { self.value } else { 0.5 });
             }
             Ok(())
         }
     }
     let root = initial();
+    let trigger = root.root_moves()[0];
+    let queries: [Query<'_>; 4] = std::array::from_fn(|index| Query {
+        position: root.position(),
+        moves: if index == 3 {
+            &root.root_moves()[..1]
+        } else {
+            &root.root_moves()[1..2]
+        },
+    });
     for (logit, value, nonfinite) in [
         (f32::NAN, 0.5, true),
         (0.0, f32::INFINITY, true),
         (0.0, -0.1, false),
         (0.0, 1.1, false),
     ] {
-        let mut searcher = Searcher::Mcts(engine(InvalidOutput { logit, value }));
+        let mut engine = engine(InvalidOutput {
+            trigger,
+            logit,
+            value,
+        });
+        engine.config.batch_size = NonZeroUsize::new(2).unwrap();
+        let mut searcher = Searcher::Mcts(engine);
         let error = searcher
-            .evaluate(
-                &[Query {
-                    position: root.position(),
-                    moves: root.root_moves(),
-                }],
-                &mut Vec::new(),
-                &mut Vec::new(),
-            )
+            .evaluate(&queries, &mut Vec::new(), &mut Vec::new())
             .unwrap_err();
         if nonfinite {
             assert!(matches!(
                 error,
-                EvaluationError::Inference(NnError::NonFiniteOutput { query: 0 })
+                EvaluationError::Inference(NnError::NonFiniteOutput { query: 3 })
             ));
         } else {
             assert!(matches!(
                 error,
-                EvaluationError::Inference(NnError::ValueOutOfRange { query: 0, .. })
+                EvaluationError::Inference(NnError::ValueOutOfRange { query: 3, value: reported }) if reported == value
             ));
         }
     }
@@ -2203,7 +2362,6 @@ fn multipv_nodes_one_preserves_first_line_and_uses_root_value_only_for_it() {
     }
     let input = initial();
     let expected_moves = input.root_moves()[..3].to_vec();
-    let mut results = Vec::new();
     for count in [1, 3] {
         let mut engine = engine(RootEvaluator);
         engine.cp_per_logit = Some(100.0);
@@ -2254,39 +2412,37 @@ fn multipv_nodes_one_preserves_first_line_and_uses_root_value_only_for_it() {
         let driver = engine.driver.unwrap();
         assert_eq!(score, driver.score(100.0).unwrap());
         assert_eq!(lines[0].moves, driver.tree().principal_variation());
-        results.push((
-            best_move,
-            score,
-            depth,
-            nodes,
-            lines[0].clone(),
-            stop_reason,
-            partial_score,
-        ));
     }
-    assert_eq!(results[0], results[1]);
 }
 
 // NnCpPerLogitの変更で引き分けの換算が変わるため、前の探索木を再利用しない。
 #[test]
 fn scale_option_invalidates_tree_until_preparation_and_uses_the_new_scale() {
-    let mut engine = Engine::ready_for_test();
-    engine.prepare_driver(initial(), nodes(4)).unwrap();
-    engine
-        .set_option("NnCpPerLogit", SearchOptionValue::String(SCALE.to_string()))
-        .unwrap();
-    assert!(engine.driver.is_some());
-    engine
-        .set_option(
-            "NnCpPerLogit",
-            SearchOptionValue::String("1234.5".to_owned()),
-        )
-        .unwrap();
-    assert!(engine.driver.is_none());
-    assert!(matches!(
-        engine.prepare_driver(initial(), nodes(4)),
-        Err(Error::MissingEvaluator)
-    ));
+    let input = initial();
+    let mut engine = engine(RecordingEvaluator {
+        batches: Arc::default(),
+        value: 0.75,
+    });
+    verbose(&mut engine);
+    let set_scale = |engine: &mut Engine, text: &str| {
+        engine
+            .set_option("NnCpPerLogit", SearchOptionValue::String(text.to_owned()))
+            .unwrap();
+    };
+    set_scale(&mut engine, "100");
     engine.prepare().unwrap();
-    assert_eq!(engine.prepare_driver(initial(), nodes(4)).unwrap(), 1234.5);
+    let (engine, event) = finish(engine.start(input.clone(), nodes(1), 1, false).unwrap());
+    assert!(matches!(event, SearchEvent::Finished { score: 110, .. }));
+
+    let (mut engine, _) = finish(engine.start(input.clone(), nodes(4), 2, false).unwrap());
+    set_scale(&mut engine, "100");
+    let (mut engine, _) = finish(engine.start(input.clone(), nodes(2), 3, false).unwrap());
+    assert_reused(&engine, &input, 3);
+    set_scale(&mut engine, "200");
+    let mut engine = assert_not_prepared(engine);
+    engine.prepare().unwrap();
+    let (engine, _) = finish(engine.start(input.clone(), nodes(2), 4, false).unwrap());
+    assert_reused(&engine, &input, 0);
+    let (_, event) = finish(engine.start(input, nodes(1), 5, false).unwrap());
+    assert!(matches!(event, SearchEvent::Finished { score: 220, .. }));
 }

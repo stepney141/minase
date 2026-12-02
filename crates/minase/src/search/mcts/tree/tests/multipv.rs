@@ -47,7 +47,28 @@ fn multipv_ranks_proofs_visits_q_logits_and_stable_ties_without_mutating_tree() 
         repetition: false,
         approximate: false,
     });
-    let before = format!("{tree:?}");
+    let statistics = |tree: &Tree| {
+        tree.root()
+            .edges
+            .iter()
+            .map(|edge| {
+                (
+                    edge.mv,
+                    edge.visits,
+                    edge.value_sum,
+                    edge.logit,
+                    edge.policy,
+                    edge.virtual_loss,
+                    edge.parent_proof(),
+                )
+            })
+            .collect::<Vec<_>>()
+    };
+    let before = (
+        statistics(&tree),
+        tree.best_move(),
+        tree.principal_variation(),
+    );
     let lines = pv_lines(&tree, 12, MATE - 2, 100.0);
     // 親の勝ち7,3は短い順、未確定6,4,8,1は訪問数とQの順。
     // 未訪問9,10,2,11はlogit順と元の順、親の負け5,0は長い順。
@@ -76,7 +97,14 @@ fn multipv_ranks_proofs_visits_q_logits_and_stable_ties_without_mutating_tree() 
     }
     assert_eq!(lines[0].moves[0], tree.best_move().unwrap());
     assert_eq!(lines[0].moves, tree.principal_variation());
-    assert_eq!(format!("{tree:?}"), before);
+    assert_eq!(
+        (
+            statistics(&tree),
+            tree.best_move(),
+            tree.principal_variation()
+        ),
+        before
+    );
     assert_eq!(pv_lines(&tree, 3, MATE - 2, 100.0), lines[..3]);
 }
 
@@ -136,7 +164,6 @@ fn multipv_follows_visited_best_edges_only_in_expanded_or_proven_children() {
         } else {
             vec![moves[0]]
         };
-        assert_eq!(tree.variation_from_edge(0), expected);
         assert_eq!(tree.principal_variation(), expected);
         let lines = pv_lines(&tree, 2, 110, 100.0);
         assert_eq!(lines[0].moves, expected);

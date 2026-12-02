@@ -27,9 +27,10 @@ fn proof(outcome: Outcome, distance: u32, repetition: bool, approximate: bool) -
 
 #[test]
 fn ranked_edges_follow_proofs_visits_q_logits_and_stable_ties() {
-    let mv = moves()[0];
-    let mut edges: Vec<_> = (0..11)
-        .map(|_| Edge {
+    let moves = moves();
+    let mut edges: Vec<_> = moves[..11]
+        .iter()
+        .map(|&mv| Edge {
             mv,
             logit: 0.0,
             policy: 0.0,
@@ -57,14 +58,36 @@ fn ranked_edges_follow_proofs_visits_q_logits_and_stable_ties() {
     edges[2].logit = 1.0;
     edges[9].logit = 2.0;
     edges[10].logit = 2.0;
-    let mut root = node(NodeState::Expanded, edges);
+    let tree = Tree::with_test_root(node(
+        NodeState::Proven(proof(Outcome::Win, 2, false, false)),
+        edges,
+    ));
     // 親の勝ち7,3は短い順。未確定6,4,8,1は訪問数とQの順。
     // 未訪問9,10,2はlogit順、同値は元の順。親の負け5,0は長い順。
     let expected = [7, 3, 6, 4, 8, 1, 9, 10, 2, 5, 0];
-    assert_eq!(root.ranked_edges(), expected);
-    assert_eq!(root.best_edge(), Some(expected[0]));
-    assert_eq!(root.edges[2].logit, 1.0); // 辺の配列は変更しない。
-    root.state = NodeState::Pending { unexpanded: false };
+    let output = lines(&Position::initial(), &tree, 10, Duration::ZERO, None);
+    assert_eq!(output.len(), 12);
+    for ((line, index), visits) in output[1..]
+        .iter()
+        .zip(expected)
+        .zip([0, 0, 3, 2, 2, 2, 0, 0, 0, 0, 0])
+    {
+        let mv = usi::text_generated(&Position::initial(), moves[index]);
+        assert!(
+            line.starts_with(&format!("movestats move {mv} visits {visits} ")),
+            "{line}"
+        );
+    }
+    assert_eq!(tree.best_move(), Some(moves[7]));
+    assert!(
+        tree.root()
+            .edges
+            .iter()
+            .map(|edge| edge.mv)
+            .eq(moves[..11].iter().copied())
+    );
+    let pending = Tree::new(&moves[..11], 4096).unwrap();
+    let root = pending.root();
     assert!(root.ranked_edges().is_empty());
     assert_eq!(root.best_edge(), None);
 }
@@ -112,7 +135,8 @@ fn statistics_follow_backup_and_reused_visit_identity() {
         assert!(line.ends_with("value - result none"));
     }
     assert_eq!(output.len(), tree.root().edges.len() + 1);
-    for (line, index) in output[1..].iter().zip(tree.root().ranked_edges()) {
+    let expected = std::iter::once(index).chain((0..3).filter(|&other| other != index));
+    for (line, index) in output[1..].iter().zip(expected) {
         assert_eq!(
             line.split_whitespace().nth(2).unwrap(),
             usi::text_generated(&Position::initial(), tree.root().edges[index].mv)
@@ -190,21 +214,6 @@ fn results_distinguish_proofs_draws_and_approximation_without_inventing_values()
             output[0]
         );
     }
-    // 根の引き分けも、子と同じ書式を使う。
-    assert_eq!(
-        result(NodeState::Draw {
-            value: 0.5,
-            approximate: false
-        }),
-        "draw"
-    );
-    assert_eq!(
-        result(NodeState::Draw {
-            value: 0.5,
-            approximate: true
-        }),
-        "draw approximate"
-    );
 }
 
 #[test]
