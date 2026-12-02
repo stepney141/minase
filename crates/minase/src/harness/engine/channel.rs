@@ -59,18 +59,27 @@ mod tests {
     // クラッシュ、応答期限超過は応答タイムアウトとして分類する。
     #[test]
     fn response_channel_classifies_disconnect_and_timeout() {
-        let (sender, lines) = mpsc::channel();
-        drop(sender);
-        assert_eq!(
-            receive_line(&lines, Duration::from_secs(1)),
-            Err(EngineFailure::Crash)
-        );
+        // 台本の標準出力: 1行を送った後に閉じるか、そのまま何も送らない。
+        for (close_stdout, expected) in [
+            (true, EngineFailure::Crash),
+            (false, EngineFailure::Timeout),
+        ] {
+            let (stdout, lines) = mpsc::channel();
+            stdout.send(Ok("feature done=1".to_owned())).unwrap();
+            let stdout = if close_stdout {
+                drop(stdout);
+                None
+            } else {
+                Some(stdout)
+            };
 
-        let (_sender, lines) = mpsc::channel();
-        assert_eq!(
-            receive_line(&lines, Duration::ZERO),
-            Err(EngineFailure::Timeout)
-        );
+            assert_eq!(
+                receive_line(&lines, Duration::ZERO).unwrap(),
+                "feature done=1"
+            );
+            assert_eq!(receive_line(&lines, Duration::ZERO), Err(expected));
+            drop(stdout);
+        }
     }
 
     // [`receive_until`]はbestmoveまで他の行を読み飛ばす。

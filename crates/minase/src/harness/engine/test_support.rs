@@ -104,3 +104,31 @@ impl Link for ScriptedLink {
         self.resources
     }
 }
+
+pub(super) fn cecp_initialization_steps<'a>(
+    features: &str,
+    options: impl IntoIterator<Item = &'a str>,
+    ping: ScriptStep,
+) -> impl Iterator<Item = ScriptStep> {
+    let mut protover = ScriptStep::new("protover 2");
+    for line in features.lines() {
+        protover = protover.reply(Duration::ZERO, line);
+    }
+    [ScriptStep::new("xboard"), protover]
+        .into_iter()
+        .chain(
+            options
+                .into_iter()
+                .chain([
+                    "memory 256",
+                    "new",
+                    "variant chu",
+                    "easy",
+                    "nopost",
+                    "force",
+                    "sd 1",
+                ])
+                .map(ScriptStep::new),
+        )
+        .chain([ping])
+}

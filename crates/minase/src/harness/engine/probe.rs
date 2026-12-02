@@ -2,7 +2,7 @@
 
 use crate::harness::engine::EngineDefaults;
 use crate::harness::engine::cecp::CECP_MEMORY_MB;
-use crate::harness::engine::process::EngineProcess;
+use crate::harness::engine::process::{EngineProcess, InitializationError, Link};
 use crate::harness::failure::EngineFailure;
 use crate::harness::player::{PlayerConfig, Protocol};
 use crate::harness::records::EngineIdentity;
@@ -52,12 +52,10 @@ pub fn probe_engine_defaults(
         });
     }
     if player.protocol == Protocol::Cecp {
-        EngineProcess::start(player, 0, timeout).map_err(io::Error::other)?;
-        return Ok(EngineDefaults {
-            threads: None,
-            hash_mb: Some(CECP_MEMORY_MB),
-            network_sha256: None,
-        });
+        let process = EngineProcess::spawn(&player.path, &player.args, player.protocol, timeout)
+            .map_err(InitializationError::from)
+            .map_err(io::Error::other)?;
+        return probe_cecp_defaults(player, process);
     }
     let mut process = EngineProcess::spawn(&player.path, &player.args, player.protocol, timeout)
         .map_err(|_| {
@@ -95,6 +93,18 @@ pub fn probe_engine_defaults(
         .initialize_usi(player, 0)
         .map_err(io::Error::other)?;
     Ok(defaults)
+}
+
+fn probe_cecp_defaults(
+    player: &PlayerConfig,
+    mut process: EngineProcess<impl Link>,
+) -> io::Result<EngineDefaults> {
+    process.initialize(player, 0).map_err(io::Error::other)?;
+    Ok(EngineDefaults {
+        threads: None,
+        hash_mb: Some(CECP_MEMORY_MB),
+        network_sha256: None,
+    })
 }
 
 /// USI握手で宣言されたoption行を、期限つきの既存通信経路で取得する。
@@ -186,7 +196,41 @@ fn validate_usi_value(value: &str, declaration: &[&str]) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::harness::engine::EngineResourceUsage;
+    use crate::harness::engine::test_support::{
+        ScriptStep, ScriptedLink, cecp_initialization_steps,
+    };
     use crate::harness::{parse_player_spec, parse_search_limit, resolve_player};
+    use std::error::Error;
+
+    #[test]
+    fn cecp_preflight_preserves_initialization_error_source() {
+        let mut player = resolve_player(
+            parse_player_spec("python3").unwrap(),
+            parse_search_limit("depth=1").unwrap(),
+            None,
+            "JCSA",
+            Vec::new(),
+            None,
+        )
+        .unwrap();
+        player.protocol = Protocol::Cecp;
+        let process = EngineProcess::connected(
+            ScriptedLink::new(
+                cecp_initialization_steps("feature done=1", [], ScriptStep::new("ping 0")),
+                EngineResourceUsage::default(),
+            ),
+            player.protocol,
+            Duration::from_millis(300),
+        );
+        let error = probe_cecp_defaults(&player, process).unwrap_err();
+        assert_eq!(
+            error
+                .source()
+                .and_then(|source| source.downcast_ref::<EngineFailure>()),
+            Some(&EngineFailure::Timeout)
+        );
+    }
 
     fn probe(declarations: &str, name: &str, value: &str) -> io::Result<EngineDefaults> {
         let mut player = resolve_player(

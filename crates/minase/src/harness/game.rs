@@ -367,3 +367,116 @@ pub(super) fn play_started_game<L: Link>(
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::harness::engine::EngineResourceUsage;
+    use crate::harness::engine::test_support::{ScriptStep, ScriptedLink};
+    use crate::harness::limit::parse_search_limit;
+    use crate::harness::player::Protocol;
+    use crate::harness::records::{FailureKind, StoredColor, TerminationRecord};
+    use minase_core::Rules;
+
+    fn assert_resources_in_record(
+        max_ply: u32,
+        limit: &str,
+        go: ScriptStep,
+        termination: TerminationRecord,
+    ) {
+        let mut candidate = EngineProcess::connected(
+            ScriptedLink::new(
+                [ScriptStep::new("position startpos"), go],
+                EngineResourceUsage {
+                    cpu_time_ns: Some(13),
+                    peak_rss_bytes: Some(1024),
+                },
+            ),
+            Protocol::Usi,
+            Duration::from_millis(300),
+        );
+        let mut baseline = EngineProcess::connected(
+            ScriptedLink::new(
+                [],
+                EngineResourceUsage {
+                    cpu_time_ns: Some(29),
+                    peak_rss_bytes: Some(2048),
+                },
+            ),
+            Protocol::Usi,
+            Duration::from_millis(300),
+        );
+        let limit = parse_search_limit(limit).unwrap();
+        let recorded = play_started_game(
+            Game::new(Rules::JCSA),
+            Vec::new(),
+            Vec::new(),
+            max_ply,
+            Color::Black,
+            limit,
+            NonZeroU64::new(1).unwrap(),
+            &mut candidate,
+            limit,
+            NonZeroU64::new(2).unwrap(),
+            &mut baseline,
+            false,
+            &AtomicBool::new(false),
+            Instant::now(),
+        )
+        .unwrap();
+        assert_eq!(recorded.record.termination, termination);
+        assert_eq!(recorded.record.candidate_cpu_time_ns, Some(13));
+        assert_eq!(recorded.record.baseline_cpu_time_ns, Some(29));
+        assert_eq!(recorded.record.candidate_peak_rss_bytes, Some(1024));
+        assert_eq!(recorded.record.baseline_peak_rss_bytes, Some(2048));
+    }
+
+    #[test]
+    fn cutoff_records_both_engine_resources() {
+        assert_resources_in_record(
+            1,
+            "depth=1",
+            ScriptStep::new("go depth 1").reply(Duration::ZERO, "bestmove 7i7h"),
+            TerminationRecord::Cutoff,
+        );
+    }
+
+    #[test]
+    fn illegal_move_records_both_engine_resources() {
+        assert_resources_in_record(
+            100,
+            "depth=1",
+            ScriptStep::new("go depth 1").reply(Duration::ZERO, "bestmove bad-move"),
+            TerminationRecord::Forfeit {
+                loser: StoredColor::Black,
+                reason: FailureKind::IllegalMove,
+            },
+        );
+    }
+
+    #[test]
+    fn missing_response_records_both_engine_resources() {
+        assert_resources_in_record(
+            100,
+            "depth=1",
+            ScriptStep::new("go depth 1"),
+            TerminationRecord::Forfeit {
+                loser: StoredColor::Black,
+                reason: FailureKind::Timeout,
+            },
+        );
+    }
+
+    #[test]
+    fn time_forfeit_records_both_engine_resources() {
+        assert_resources_in_record(
+            100,
+            "movetime=10,timemargin=0",
+            ScriptStep::new("go movetime 10").reply(Duration::from_millis(25), "bestmove 7i7h"),
+            TerminationRecord::Forfeit {
+                loser: StoredColor::Black,
+                reason: FailureKind::TimeForfeit,
+            },
+        );
+    }
+}

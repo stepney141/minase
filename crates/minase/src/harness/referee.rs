@@ -48,7 +48,8 @@ pub(super) fn ponder_move(game: &Game, text: &str) -> Result<(Move, bool), Engin
 #[cfg(test)]
 mod tests {
     use super::*;
-    use minase_core::{MoveGenerator, Rules};
+    use minase_core::test_util::{position, sq};
+    use minase_core::{Color, MoveGenerator, PieceKind, Rules};
 
     // [`validate_bestmove`]の審判層との照合を検査する。
     #[test]
@@ -75,5 +76,28 @@ mod tests {
             validate_bestmove(&game, "6f6g", Protocol::Usi),
             Err(EngineFailure::IllegalMove)
         );
+    }
+
+    #[test]
+    fn ponder_prediction_must_be_legal_and_reports_terminal_moves() {
+        let game = Game::from_position(
+            Rules::JCSA,
+            position(
+                Color::Black,
+                &[
+                    (sq(0, 8), Color::White, PieceKind::Pawn),
+                    (sq(5, 8), Color::White, PieceKind::King),
+                    (sq(5, 5), Color::Black, PieceKind::Rook),
+                    (sq(0, 0), Color::Black, PieceKind::King),
+                ],
+            ),
+        );
+        for (text, continues) in [("7g7h", true), ("7g7d", false)] {
+            assert_eq!(
+                ponder_move(&game, text),
+                Ok((usi::parse(game.position(), text).unwrap(), continues))
+            );
+        }
+        assert_eq!(ponder_move(&game, "7g8h"), Err(EngineFailure::IllegalMove));
     }
 }
