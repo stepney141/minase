@@ -105,7 +105,7 @@ GPUを要するテストとCPUで動くテストを分けてCIへ入れるには
 | 手引きが挙げる`scripts/`のPythonのテスト8ファイル | すべて成功した。`scripts/vast/`の4ファイルはPython 3.11でも成功した。 |
 | `tools/train/progress`のテスト | 38件が成功した。 |
 | `docs/`に同梱したPythonのテスト7ファイル | 各ファイルの標準の実行方法ですべて成功した。 |
-| `tools/train/zero/tests/`（GPUを無効にして`unittest discover`を実行） | 330件が成功し、CUDAとPythonのONNX Runtimeを要する2件はスキップされた。 |
+| `tools/train/zero/tests/`（GPUを無効にして`unittest discover`を実行） | 330件を実行し、328件が成功し、CUDAとPythonのONNX Runtimeを要する2件はスキップされた。 |
 
 実行したテストの件数は、ソース上の`#[test]`の数（2,041件）と一致しない。
 1つの`#[test]`から複数のテストを生成するマクロがあることと、フィーチャによって条件付きでコンパイルされるテストがあることによる。
