@@ -3,23 +3,50 @@ use crate::Color;
 use crate::promotion::PromotionChoice::{self, NoPromotion, PromotionForced, PromotionOptional};
 use PieceKind::*;
 use PromotionRule::{P0, P1, P2};
+use witnesses::{
+    COLORS, P_C, P_D, TB1, TB2, TB3, WP_A, WP_D_OUTSIDE, WP_E_GO, WP_E_MARK_EARLY, WP_E_MARK_QUIET,
+    WP_E_MARK_TAKE, WP_F1, WP_F1_CONTROL, WP_LANCE_WAIT, WP_PROMOTED_GO, WP_PROMOTED_LANCE,
+    WP_SILVER, WP1,
+};
 
 #[test]
 fn article_17_18_two_stage_moves_never_promote() {
-    // D0/D2。P-A の種類・敵陣の条件は成りの判定の層で検査する。
+    // 標本 D0/D2 では経由升、証人では種類と敵陣の条件も検査する。
+    let fixtures = [
+        &WP_A,
+        &WP_SILVER,
+        &WP_PROMOTED_LANCE,
+        &WP_PROMOTED_GO,
+        &WP_D_OUTSIDE,
+    ];
+    let positions: Vec<_> = samples()
+        .iter()
+        .map(|sample| (sample, false))
+        .chain(witnesses::positions(&fixtures).map(|sample| (sample, true)))
+        .collect();
     let mut checked = BTreeSet::new();
     for (index, case) in all_rules().iter().enumerate() {
-        for sample in samples() {
+        for &(sample, witness) in &positions {
+            let position = sample.position(index);
             for entry in sample.moves(index) {
-                if entry.shape.mid.is_some() && entry.versions.can_promote() {
+                if !entry.versions.can_promote() {
+                    continue;
+                }
+                let shape = entry.shape;
+                if shape.mid.is_some()
+                    || witness
+                        && (!eligible_piece(position, shape)
+                            || (opponent_rank(position, shape.from) > 4
+                                && opponent_rank(position, shape.to) > 4))
+                {
                     move_failure(
-                        "P-A: two-stage move can promote",
-                        &sample.position,
+                        "P-A: a promoted version needs an eligible piece, the zone and no intermediate square",
+                        position,
                         &[case.codes],
                         ShapeDiff {
                             shape: entry.shape,
                             left: entry.versions,
-                            right: Versions::PLAIN,
+                            right: entry.versions.difference(Versions::PROMOTED),
                         },
                     );
                 }
@@ -28,9 +55,10 @@ fn article_17_18_two_stage_moves_never_promote() {
         checked.insert(case.codes);
     }
     assert_coverage("P-A", &checked, &declared_codes(false));
+    witnesses::assert_absolute("P-A");
     println!(
         "P-A (legal moves): positions={} sets={} changed_moves=0",
-        samples().len(),
+        positions.len(),
         checked.len()
     );
 }
@@ -38,11 +66,7 @@ fn article_17_18_two_stage_moves_never_promote() {
 fn check_p6(sample: &PositionMoves, pair: (usize, usize)) -> u32 {
     let left = sample.moves(pair.0);
     let right = sample.moves(pair.1);
-    let last_rank = if sample.position.side_to_move() == Color::Black {
-        11
-    } else {
-        0
-    };
+    let position = sample.position(pair.0);
     let mut changed = 0;
     let (a, b) = pair_codes(all_rules(), pair);
     for (base, plus_p6) in left.iter().zip(right) {
@@ -60,17 +84,12 @@ fn check_p6(sample: &PositionMoves, pair: (usize, usize)) -> u32 {
                     right: plus_p6.versions,
                 }
             };
-            move_failure(
-                "P-B: P6 changed the set of shapes",
-                &sample.position,
-                &[a, b],
-                diff,
-            );
+            move_failure("P-B: P6 changed the set of shapes", position, &[a, b], diff);
         }
         let expected = if base.versions == Versions::BOTH
-            && base.shape.to.rank() == last_rank
+            && opponent_rank(position, base.shape.to) == 1
             && matches!(
-                sample.position.piece_at(base.shape.from).unwrap().kind(),
+                position.piece_at(base.shape.from).unwrap().kind(),
                 Some(Pawn | Lance)
             ) {
             Versions::PROMOTED
@@ -80,7 +99,7 @@ fn check_p6(sample: &PositionMoves, pair: (usize, usize)) -> u32 {
         if expected != plus_p6.versions {
             move_failure(
                 "P-B: P6 did not remove exactly the required unpromoted versions (expected vs. actual under P6)",
-                &sample.position,
+                position,
                 &[a, b],
                 ShapeDiff {
                     shape: base.shape,
@@ -94,7 +113,7 @@ fn check_p6(sample: &PositionMoves, pair: (usize, usize)) -> u32 {
     if let Some(entry) = left.get(right.len()) {
         move_failure(
             "P-B: P6 removed a shape",
-            &sample.position,
+            position,
             &[a, b],
             ShapeDiff {
                 shape: entry.shape,
@@ -106,7 +125,7 @@ fn check_p6(sample: &PositionMoves, pair: (usize, usize)) -> u32 {
     if let Some(entry) = right.get(left.len()) {
         move_failure(
             "P-B: P6 added a shape",
-            &sample.position,
+            position,
             &[a, b],
             ShapeDiff {
                 shape: entry.shape,
@@ -120,8 +139,18 @@ fn check_p6(sample: &PositionMoves, pair: (usize, usize)) -> u32 {
 
 #[test]
 fn article_18_30_p6_removes_only_eligible_unpromoted_versions() {
-    // D0/D2。P-B 後半の集合の等式は、成りの判定だけでは検査できない。
-    compare_sample_pairs("P-B (legal moves)", &[Change::P6], 288, |_| true, check_p6);
+    // D0/D2 の標本、WP1 と最奥段の対照。D1 の保留歩兵は使わない。
+    witnesses::assert_absolute("P-B");
+    let extra = [&WP_F1, &WP_F1_CONTROL, &WP_LANCE_WAIT, &WP_SILVER];
+    compare_position_pairs(
+        "P-B (legal moves)",
+        &[Change::P6],
+        288,
+        samples()
+            .iter()
+            .chain(witnesses::positions(WP1.iter().chain(&extra))),
+        check_p6,
+    );
 }
 
 // 第9〜12条と relations.md の表で固定した段差と代表の筋。
@@ -527,4 +556,257 @@ fn article_30_p5_changes_only_pawns_and_limits_deferred_promotion_to_last_rank()
         Some(true)
     });
     assert_eq!(pawn, (12, 272));
+}
+
+fn opponent_rank(position: &Position, square: Square) -> u8 {
+    match position.side_to_move() {
+        Color::Black => 12 - square.rank(),
+        Color::White => 1 + square.rank(),
+    }
+}
+
+fn eligible_piece(position: &Position, shape: Shape) -> bool {
+    let piece = position.piece_at(shape.from).unwrap();
+    !piece.is_promoted() && !matches!(piece.kind().unwrap(), King | FreeKing | Lion | CrownPrince)
+}
+
+fn is_quiet(position: &Position, shape: Shape) -> bool {
+    position.captured_squares(shape.candidate()) == [None, None]
+}
+
+fn assert_promotion_versions(
+    relation: &str,
+    position: &Position,
+    codes: &[Codes],
+    shape: Shape,
+    expected: Versions,
+    actual: Versions,
+) {
+    if expected != actual {
+        move_failure(
+            relation,
+            position,
+            codes,
+            ShapeDiff {
+                shape,
+                left: expected,
+                right: actual,
+            },
+        );
+    }
+}
+
+fn with_expected_promotion(actual: Versions, can_promote: bool) -> Versions {
+    if can_promote {
+        Versions(actual.0 | Versions::PROMOTED.0)
+    } else {
+        actual.difference(Versions::PROMOTED)
+    }
+}
+
+#[test]
+fn article_19_30_last_rank_relief_reaches_both_colors() {
+    // D0/D2。本番の成り判定を直接呼ばず、合法手の全体にある2版を比べる。
+    let rules = all_rules();
+    for (label, change, relief_kind) in [("P3", Change::P3, Lance), ("P4", Change::P4, GoBetween)] {
+        let expected_pairs = declared_pairs(&[change], false);
+        let mut changed = 0;
+        let mut comparisons = 0;
+        for &(fixture, text) in P_C {
+            let without_u3;
+            let expected = if relief_kind == Lance && std::ptr::eq(fixture, &WP_LANCE_WAIT) {
+                // この D2 の P2 だけが待機と救済の重なる U3。
+                without_u3 = expected_pairs
+                    .iter()
+                    .copied()
+                    .filter(|(left, _)| left.0 & bit(RuleCode::P2) == 0)
+                    .collect();
+                &without_u3
+            } else {
+                &expected_pairs
+            };
+            for side in COLORS {
+                let sample = fixture.at(side);
+                let shape = Shape::from(witnesses::named_move(text, side));
+                let mut checked = BTreeSet::new();
+                for (base, modifier) in rule_pairs(change, rules) {
+                    let index = rules[base].rules;
+                    let position = sample.position(base);
+                    let piece = position.piece_at(shape.from).unwrap();
+                    let relief = !piece.is_promoted()
+                        && piece.kind() == Some(relief_kind)
+                        && is_quiet(position, shape)
+                        && opponent_rank(position, shape.to) == 1;
+                    if relief
+                        && index.promotion == P2
+                        && position.promotion_deferred().contains(shape.from)
+                    {
+                        continue; // U3: 第19条第1項、第30条P2/P3/P4。成りの判定の層と同じ除外。
+                    }
+                    let before = versions_at(sample.moves(base), shape);
+                    let after = versions_at(sample.moves(modifier), shape);
+                    let expected_version = if piece.is_promoted() {
+                        before
+                    } else if relief && relief_kind == GoBetween {
+                        Versions::BOTH
+                    } else {
+                        with_expected_promotion(after, before.can_promote() || relief)
+                    };
+                    assert_promotion_versions(
+                        "P-C: last-rank relief (expected vs. actual)",
+                        sample.position(modifier),
+                        &[rules[base].codes, rules[modifier].codes],
+                        shape,
+                        expected_version,
+                        after,
+                    );
+                    changed += before.changed_count(after);
+                    checked.insert(pair_codes(rules, (base, modifier)));
+                }
+                assert_coverage("P-C (legal moves)", &checked, expected);
+                comparisons += checked.len();
+            }
+        }
+        println!(
+            "P-C {label} (legal moves): positions={} comparisons={comparisons} changed_moves={changed}",
+            P_C.len() * COLORS.len()
+        );
+    }
+    witnesses::assert_absolute("P-C");
+}
+
+#[test]
+fn article_30_recovered_p2_allows_quiet_zone_exit() {
+    // D2。各準備手順により待機は終わっている。歩兵の P5 保留が残る組は別の主張。
+    let rules = all_rules();
+    for base in [P1, P2] {
+        let change = Change::PromotionBase(P0, base);
+        let expected_pairs = declared_pairs(&[change], false);
+        let without_p5 = expected_pairs
+            .iter()
+            .copied()
+            .filter(|(left, _)| left.0 & bit(RuleCode::P5) == 0)
+            .collect();
+        let mut changed = 0;
+        let mut comparisons = 0;
+        for &(fixture, text, pawn) in P_D {
+            let expected = if pawn { &without_p5 } else { &expected_pairs };
+            for side in COLORS {
+                let sample = fixture.at(side);
+                let shape = Shape::from(witnesses::named_move(text, side));
+                let mut checked = BTreeSet::new();
+                for (standard, variant) in rule_pairs(change, rules) {
+                    if pawn && rules[standard].rules.p5 {
+                        continue;
+                    }
+                    let position = sample.position(variant);
+                    let from = opponent_rank(position, shape.from) <= 4;
+                    let to = opponent_rank(position, shape.to) <= 4;
+                    let extended = is_quiet(position, shape)
+                        && if base == P1 { from && to } else { from || to };
+                    let before = versions_at(sample.moves(standard), shape);
+                    let after = versions_at(sample.moves(variant), shape);
+                    assert_promotion_versions(
+                        "P-D: quiet promotion in the wrong zone (expected vs. actual)",
+                        position,
+                        &[rules[standard].codes, rules[variant].codes],
+                        shape,
+                        with_expected_promotion(after, before.can_promote() || extended),
+                        after,
+                    );
+                    changed += before.changed_count(after);
+                    checked.insert(pair_codes(rules, (standard, variant)));
+                }
+                assert_coverage("P-D (legal moves)", &checked, expected);
+                comparisons += checked.len();
+            }
+        }
+        println!(
+            "P-D {base:?} (legal moves): position_move_rows={} comparisons={comparisons} changed_moves={changed}",
+            P_D.len() * COLORS.len()
+        );
+    }
+    witnesses::assert_absolute("P-D");
+}
+
+#[test]
+fn article_30_p5_preserves_waiting_non_pawn_and_limits_marked_pawn_moves() {
+    // 非歩兵には D2 のみを使用。名指しの待機中の仲人の捕獲も両版を確認する。
+    compare_position_pairs(
+        "P-E non-pawn (legal moves)",
+        &[Change::P5],
+        288,
+        witnesses::positions(&[&WP_E_GO]),
+        |sample, (base, p5)| {
+            let position = sample.position(base);
+            for diff in differences(sample.moves(base), sample.moves(p5)) {
+                if position.piece_at(diff.shape.from).unwrap().kind() != Some(Pawn) {
+                    move_failure(
+                        "P-E: P5 changed a non-pawn move",
+                        position,
+                        &[all_rules()[base].codes, all_rules()[p5].codes],
+                        diff,
+                    );
+                }
+            }
+            0
+        },
+    );
+
+    // 保留歩兵は D1 の印と D2 の入陣手順からだけ特定する (U5)。
+    let pawns = [
+        (&WP_E_MARK_EARLY, "6d6c", false),
+        (&WP_E_MARK_QUIET, "6b6a", true),
+        (&WP_E_MARK_TAKE, "6b6a", false),
+        (&TB1, "6d6c", false),
+        (&TB2, "6c6b", false),
+        (&TB3, "6d6c", false),
+    ];
+    let mut comparisons = 0;
+    for (fixture, text, quiet_last) in pawns {
+        let expected: BTreeSet<_> = declared_codes(false)
+            .into_iter()
+            .filter(|code| {
+                code.0 & bit(RuleCode::P5) != 0 && !(quiet_last && code.0 & bit(RuleCode::P1) != 0)
+            })
+            .collect();
+        for side in COLORS {
+            let sample = fixture.at(side);
+            let shape = Shape::from(witnesses::named_move(text, side));
+            let mut checked = BTreeSet::new();
+            for (index, case) in all_rules()
+                .iter()
+                .enumerate()
+                .filter(|(_, case)| case.rules.p5)
+            {
+                let position = sample.position(index);
+                let quiet = is_quiet(position, shape);
+                let last = opponent_rank(position, shape.to) == 1;
+                if last && quiet && case.rules.promotion == P1 {
+                    continue; // U4: 第18条第5項、第19条第1項、第30条P1/P5と表末尾の注記。
+                }
+                let expected_version = if last && (!quiet || case.rules.promotion == P2) {
+                    Versions::PROMOTED
+                } else {
+                    Versions::PLAIN
+                };
+                assert_promotion_versions(
+                    "P-E: wrong versions for a deferred pawn (expected vs. actual)",
+                    position,
+                    &[case.codes],
+                    shape,
+                    expected_version,
+                    versions_at(sample.moves(index), shape),
+                );
+                checked.insert(case.codes);
+            }
+            assert_coverage("P-E deferred pawn (legal moves)", &checked, &expected);
+            comparisons += checked.len();
+        }
+    }
+    witnesses::assert_absolute("P-E");
+    println!(
+        "P-E deferred pawn (legal moves): positions={} checks={comparisons} changed_moves=0",
+        pawns.len() * COLORS.len()
+    );
 }

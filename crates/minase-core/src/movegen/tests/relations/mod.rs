@@ -3,6 +3,7 @@
 mod frames;
 mod lion;
 mod promotion;
+mod witnesses;
 
 use std::collections::{BTreeSet, HashMap};
 use std::fmt;
@@ -257,17 +258,25 @@ impl fmt::Display for Shape {
 }
 
 impl Shape {
-    fn takes_lion(self, position: &Position) -> bool {
+    fn candidate(self) -> Move {
+        Move {
+            from: self.from,
+            mid: self.mid,
+            to: self.to,
+            promote: false,
+        }
+    }
+
+    fn lion_captures(self, position: &Position) -> impl Iterator<Item = Square> {
         position
-            .captured_squares(Move {
-                from: self.from,
-                mid: self.mid,
-                to: self.to,
-                promote: false,
-            })
+            .captured_squares(self.candidate())
             .into_iter()
             .flatten()
-            .any(|square| position.piece_at(square).unwrap().kind() == Some(PieceKind::Lion))
+            .filter(|&square| position.piece_at(square).unwrap().kind() == Some(PieceKind::Lion))
+    }
+
+    fn takes_lion(self, position: &Position) -> bool {
+        self.lion_captures(position).next().is_some()
     }
 
     fn is_lion_move(self, position: &Position) -> bool {
@@ -323,6 +332,12 @@ fn normalize(position: &Position, rules: MoveRules) -> Box<NormalMoves> {
             NormalMove { shape, versions }
         })
         .collect()
+}
+
+fn versions_at(moves: &NormalMoves, shape: Shape) -> Versions {
+    moves
+        .binary_search_by_key(&shape, |entry| entry.shape)
+        .map_or(Versions::NONE, |index| moves[index].versions)
 }
 
 struct ShapeDiff {
@@ -407,7 +422,6 @@ fn without_record(position: &Position) -> Position {
 }
 
 // p⊖x: x の印も取り除くが、先獅子の記録は消さない。
-#[allow(dead_code, reason = "The L-G relation uses p⊖x")]
 fn without_piece(position: &Position, removed: Square) -> Position {
     let mut builder = PositionBuilder::new(position.side_to_move());
     for square in Square::all().filter(|&square| square != removed) {
@@ -436,36 +450,140 @@ fn without_piece(position: &Position, removed: Square) -> Position {
 
 type MoveCache = Box<[OnceLock<Box<NormalMoves>>]>;
 
+struct Preparation {
+    name: &'static str,
+    steps: Box<[Move]>,
+    record: Option<Square>,
+    positions: Box<[OnceLock<Position>]>,
+}
+
 struct PositionMoves {
-    position: Position,
+    start: Position,
+    preparation: Option<Preparation>,
     original: MoveCache,
-    cleared: Option<(Position, MoveCache)>,
+    cleared: Option<MoveCache>,
 }
 
 impl PositionMoves {
     fn new(position: Position) -> Self {
+        let has_record = position.lion_capture_square().is_some();
+        Self::with_preparation(position, None, has_record)
+    }
+
+    fn with_prefix(
+        start: Position,
+        name: &'static str,
+        steps: Box<[Move]>,
+        record: Option<Square>,
+    ) -> Self {
+        if steps.is_empty() {
+            return Self::new(start);
+        }
+        let preparation = Preparation {
+            name,
+            steps,
+            record,
+            positions: (0..all_rules().len()).map(|_| OnceLock::new()).collect(),
+        };
+        Self::with_preparation(start, Some(preparation), record.is_some())
+    }
+
+    fn with_preparation(
+        start: Position,
+        preparation: Option<Preparation>,
+        has_record: bool,
+    ) -> Self {
         let slots = || (0..all_rules().len()).map(|_| OnceLock::new()).collect();
-        let cleared = position
-            .lion_capture_square()
-            .map(|_| (without_record(&position), slots()));
         Self {
-            position,
+            start,
+            preparation,
             original: slots(),
-            cleared,
+            cleared: has_record.then(slots),
         }
     }
 
+    fn position(&self, rule: usize) -> &Position {
+        let Some(prep) = &self.preparation else {
+            return &self.start;
+        };
+        prep.positions[rule].get_or_init(|| {
+            let case = &all_rules()[rule];
+            let generator = MoveGenerator::new(case.rules);
+            let mut position = self.start.clone();
+            for (ply, &mv) in prep.steps.iter().enumerate() {
+                apply_preparation(&mut position, mv, &generator, prep.name, ply);
+            }
+            assert_eq!(
+                position.lion_capture_square(),
+                prep.record,
+                "{} {:?}: wrong record after {:?}; SFEN {}",
+                prep.name,
+                case.codes,
+                prep.steps,
+                extended_sfen(&position)
+            );
+            position
+        })
+    }
+
+    #[cold]
+    #[track_caller]
+    fn fail_at(
+        &self,
+        relation: &str,
+        rule: usize,
+        clear: bool,
+        codes: &[Codes],
+        diff: ShapeDiff,
+    ) -> ! {
+        let position = self.position(rule);
+        if clear && position.lion_capture_square().is_some() {
+            move_failure(relation, &without_record(position), codes, diff);
+        }
+        move_failure(relation, position, codes, diff);
+    }
+
     fn moves(&self, rule: usize) -> &NormalMoves {
-        self.original[rule].get_or_init(|| normalize(&self.position, all_rules()[rule].rules))
+        self.original[rule].get_or_init(|| normalize(self.position(rule), all_rules()[rule].rules))
     }
 
     fn moves_without_record(&self, rule: usize) -> &NormalMoves {
         match &self.cleared {
-            Some((position, slots)) => {
-                slots[rule].get_or_init(|| normalize(position, all_rules()[rule].rules))
-            }
+            Some(slots) => slots[rule].get_or_init(|| {
+                normalize(
+                    &without_record(self.position(rule)),
+                    all_rules()[rule].rules,
+                )
+            }),
             None => self.moves(rule),
         }
+    }
+
+    fn moves_at(&self, rule: usize, clear: bool) -> &NormalMoves {
+        if clear {
+            self.moves_without_record(rule)
+        } else {
+            self.moves(rule)
+        }
+    }
+}
+
+fn apply_preparation(
+    position: &mut Position,
+    mv: Move,
+    generator: &MoveGenerator,
+    name: &str,
+    ply: usize,
+) {
+    if let Err(err) = position.try_make_move(mv, generator) {
+        let shape = Shape::from(mv);
+        panic!(
+            "{name} {:?}: preparation move {shape}{} at ply {} rejected ({err}); SFEN {}",
+            move_codes(generator.rules()),
+            if mv.promote { "+" } else { "" },
+            ply + 1,
+            extended_sfen(position)
+        );
     }
 }
 
@@ -532,32 +650,30 @@ fn samples() -> &'static [PositionMoves] {
         original
             .into_iter()
             .chain(reflected)
+            .chain(witnesses::sampled_positions())
             .map(PositionMoves::new)
             .collect()
     });
     &SAMPLES
 }
 
-fn compare_sample_pairs(
+fn compare_position_pairs<T: Copy>(
     relation: &str,
     changes: &[Change],
     expected_count: usize,
-    include: impl Fn(&PositionMoves) -> bool,
-    compare: impl Fn(&PositionMoves, (usize, usize)) -> u32,
+    positions: impl IntoIterator<Item = T>,
+    compare: impl Fn(T, (usize, usize)) -> u32,
 ) {
-    let samples: Vec<_> = samples()
-        .iter()
-        .filter(|position| include(position))
-        .collect();
-    assert!(!samples.is_empty(), "{relation} has no sample positions");
+    let positions: Vec<_> = positions.into_iter().collect();
+    assert!(!positions.is_empty(), "{relation} has no positions");
     let rules = all_rules();
     let mut checked = BTreeSet::new();
     let mut differences = 0;
     for &change in changes {
         for pair in rule_pairs(change, rules) {
-            differences += samples
+            differences += positions
                 .iter()
-                .map(|sample| u64::from(compare(sample, pair)))
+                .map(|&position| u64::from(compare(position, pair)))
                 .sum::<u64>();
             checked.insert(pair_codes(rules, pair));
         }
@@ -566,7 +682,7 @@ fn compare_sample_pairs(
     assert_eq!(checked.len(), expected_count, "{relation} pair count");
     println!(
         "{relation}: positions={} pairs={} changed_moves={differences}",
-        samples.len(),
+        positions.len(),
         checked.len()
     );
 }
