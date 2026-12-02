@@ -10,7 +10,7 @@ import unittest
 from unittest.mock import patch
 
 from minase_zero.__main__ import main
-from minase_zero.rl import register_seed_range, resign_calibration, _resign_threshold
+from minase_zero.rl import register_seed_range, resign_calibration, resign_threshold
 
 from tests.cli import assert_cli_error, invoke_main, require_success, run_cli, run_command
 
@@ -250,7 +250,7 @@ class ResignCalibrationTests(unittest.TestCase):
                                     ([0.05] * 7 + [0.10] * 57, 0.035),
                                     ([0.05] * 64, 0.32)):
             with self.subTest(expected=expected):
-                self.assertAlmostEqual(_resign_threshold(estimates), expected, places=15)
+                self.assertAlmostEqual(resign_threshold(estimates), expected, places=15)
 
     def test_cli_applies_summaries_and_games_in_given_order_without_writing_state(self):
         first = self.write_summary("first.json", [self.game(1, black=0), self.game(11, black=1)])

@@ -98,7 +98,7 @@ def register_seed_range(ledger: Path, name: str, seed: int, games: int) -> dict:
     return registration
 
 
-def _resign_threshold(estimates: list[float]) -> float:
+def resign_threshold(estimates: list[float]) -> float:
     """誤り率が0.05を超える最初の候補の直下を閾値にする。"""
     for index, estimate in enumerate(estimates):
         if estimate > 0.05:
@@ -139,4 +139,4 @@ def resign_calibration(summary: list[Path]) -> dict:
             for index in range(64):
                 estimates[index] = decay * estimates[index] + (1 - decay) * (minimum <= 0.005 * (index + 1))
             games += 1
-    return {"threshold": _resign_threshold(estimates), "estimates": estimates, "games": games}
+    return {"threshold": resign_threshold(estimates), "estimates": estimates, "games": games}
