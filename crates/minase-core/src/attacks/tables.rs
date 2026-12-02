@@ -287,6 +287,37 @@ mod tests {
     use super::*;
     use crate::board::step_square;
 
+    // 第9・10条から、固定利きと2段階移動を除いた走り方向を独立に列挙する。
+    fn slides_in_direction(kind: PieceKind, owner: Color, direction: Direction) -> bool {
+        use Direction::*;
+        use PieceKind::*;
+        let (forward, back, forward_diagonals, back_diagonals) = match owner {
+            Color::Black => (North, South, [NorthEast, NorthWest], [SouthEast, SouthWest]),
+            Color::White => (South, North, [SouthEast, SouthWest], [NorthEast, NorthWest]),
+        };
+        let vertical = direction == forward || direction == back;
+        let horizontal = matches!(direction, East | West);
+        let diagonal =
+            forward_diagonals.contains(&direction) || back_diagonals.contains(&direction);
+        match kind {
+            Lance => direction == forward,
+            ReverseChariot | VerticalMover | FlyingStag => vertical,
+            SideMover => horizontal,
+            Bishop | DragonHorse => diagonal,
+            Rook | DragonKing => vertical || horizontal,
+            FreeKing => true,
+            WhiteHorse => vertical || forward_diagonals.contains(&direction),
+            Whale => vertical || back_diagonals.contains(&direction),
+            FreeBoar => horizontal || diagonal,
+            FlyingOx => vertical || diagonal,
+            HornedFalcon => direction != forward,
+            SoaringEagle => !forward_diagonals.contains(&direction),
+            Pawn | GoBetween | King | DrunkElephant | FerociousLeopard | BlindTiger
+            | CopperGeneral | SilverGeneral | GoldGeneral | Kirin | Phoenix | Lion
+            | CrownPrince => false,
+        }
+    }
+
     #[test]
     fn piece_code_tables_match_decoded_movements() {
         let tables = attack_tables();
@@ -298,39 +329,38 @@ mod tests {
                 ]
                 .into_iter()
                 .flatten()
+                .map(move |code| (code, Some((color, kind))))
             })
         });
         let mut seen = [false; 256];
-        for code in [PieceCode::EMPTY, PieceCode::WALL]
+        for (code, expected) in [PieceCode::EMPTY, PieceCode::WALL]
             .into_iter()
+            .map(|code| (code, None))
             .chain(pieces)
         {
             let index = code.table_index();
             assert!(!seen[index], "duplicate table index {index} for {code:?}");
             seen[index] = true;
 
-            let kind = code.kind();
-            let owner = code.color();
-            assert_eq!(
-                tables.kind_bit_by_code(code),
-                kind.map_or(0, |kind| 1 << kind.index()),
-                "{code:?}"
-            );
+            let bit = tables.kind_bit_by_code(code);
+            if let Some((_, kind)) = expected {
+                assert!(bit.is_power_of_two(), "{code:?}: {bit:#x}");
+                assert_eq!(bit.trailing_zeros() as usize, kind.index(), "{code:?}");
+            } else {
+                assert_eq!(bit, 0, "{code:?}");
+            }
             for color in Color::ALL {
-                let expected = match (kind, owner) {
-                    (Some(kind), Some(owner)) if owner == color => {
-                        let profile = movement_profile_data(movement_profile(kind));
-                        profile.slides.iter().fold(0, |mask, slide| {
-                            mask | (1 << slide.direction.for_color(color).index())
-                        })
-                    }
-                    _ => 0,
-                };
-                assert_eq!(
-                    tables.slide_mask_by_code(color, code),
-                    expected,
-                    "{color:?} {code:?}"
-                );
+                let mask = tables.slide_mask_by_code(color, code);
+                for direction in Direction::ALL {
+                    let slides = expected.is_some_and(|(owner, kind)| {
+                        owner == color && slides_in_direction(kind, owner, direction)
+                    });
+                    assert_eq!(
+                        mask & (1 << direction.index()) != 0,
+                        slides,
+                        "{color:?} {code:?} {direction:?}"
+                    );
+                }
             }
         }
 

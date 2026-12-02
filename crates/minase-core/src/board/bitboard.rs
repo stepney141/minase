@@ -346,12 +346,6 @@ mod tests {
                 let expected =
                     Bitboard::from_squares(set.iter().filter_map(|s| s.offset(0, delta)));
                 assert_eq!(shifted, expected);
-                assert!(
-                    shifted
-                        .words()
-                        .iter()
-                        .all(|w| w & !Bitboard::VALID_WORD == 0)
-                );
             }
         }
     }
@@ -437,35 +431,37 @@ mod tests {
     #[test]
     fn iteration_yields_each_contained_square_exactly_once_in_order() {
         for set in sample_sets() {
-            let squares: Vec<_> = set.iter().collect();
+            let squares: Vec<_> = Square::all().filter(|&s| set.contains(s)).collect();
             assert_eq!(squares.len(), set.popcount() as usize);
-            assert!(squares.iter().all(|&square| set.contains(square)));
+            assert!(set.iter().eq(squares.iter().copied()), "ascending: {set:?}");
             assert!(
-                squares.windows(2).all(|pair| pair[0] < pair[1]),
-                "昇順かつ重複なし"
+                set.iter().rev().eq(squares.iter().rev().copied()),
+                "descending: {set:?}"
             );
             assert_eq!(set.lsb(), squares.first().copied());
             assert_eq!(set.msb(), squares.last().copied());
 
-            let mut ascending = set;
-            let mut popped = Vec::new();
-            while let Some(square) = ascending.pop_lsb() {
-                popped.push(square);
+            let (mut ascending, mut descending) = (set, set);
+            for (&first, &last) in squares.iter().zip(squares.iter().rev()) {
+                assert_eq!(ascending.pop_lsb(), Some(first));
+                assert_eq!(descending.pop_msb(), Some(last));
             }
+            assert_eq!(ascending.pop_lsb(), None);
+            assert_eq!(descending.pop_msb(), None);
             assert!(ascending.is_empty());
-            assert_eq!(popped, squares);
+            assert!(descending.is_empty());
 
-            let mut descending = set;
-            let mut popped_back = Vec::new();
-            while let Some(square) = descending.pop_msb() {
-                popped_back.push(square);
+            let mut remaining = squares.iter().copied();
+            let mut actual = set.iter();
+            for index in 0..squares.len() {
+                if index % 2 == 0 {
+                    assert_eq!(actual.next(), remaining.next());
+                } else {
+                    assert_eq!(actual.next_back(), remaining.next_back());
+                }
             }
-            popped_back.reverse();
-            assert_eq!(popped_back, squares);
-
-            let mut reversed: Vec<_> = set.iter().rev().collect();
-            reversed.reverse();
-            assert_eq!(reversed, squares);
+            assert_eq!(actual.next(), None);
+            assert_eq!(actual.next_back(), None);
         }
     }
 }

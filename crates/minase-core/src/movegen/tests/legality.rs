@@ -2,28 +2,10 @@
 
 use super::{generated_with, rule_variants};
 use crate::board::Square;
-use crate::movegen::MoveGenerator;
+use crate::movegen::{IllegalMove, MoveGenerator};
 use crate::mv::Move;
 use crate::piece::Color;
 use crate::test_util::{bench_positions, sampled_random_positions};
-
-/// 駒1枚の全手生成から候補を探す参照実装。直接判定の集合保存を照合する。
-fn generated_legality(
-    position: &crate::Position,
-    generator: &MoveGenerator,
-    candidate: Move,
-) -> bool {
-    if position
-        .piece_at(candidate.from)
-        .and_then(|piece| piece.color())
-        != Some(position.side_to_move())
-    {
-        return false;
-    }
-    let mut moves = Vec::new();
-    generator.generate_moves_from(position, candidate.from, &mut Vec::new(), &mut moves);
-    moves.contains(&candidate)
-}
 
 /// 移動元、経由升、到達升、成りのいずれか1つだけを変える。
 /// 変更後も合法な場合があるので、拒否を仮定せず全件生成の集合と照合する。
@@ -83,10 +65,6 @@ fn article_27_legality_and_checked_application_match_full_generation() {
                 for candidate in legal.iter().copied().flat_map(candidates) {
                     let expected = legal.contains(&candidate);
                     assert_eq!(
-                        generated_legality(&position, &generator, candidate),
-                        expected
-                    );
-                    assert_eq!(
                         generator.is_legal_move(
                             &position,
                             candidate,
@@ -98,8 +76,12 @@ fn article_27_legality_and_checked_application_match_full_generation() {
                     );
                     let mut actual = position.clone();
                     assert_eq!(
-                        actual.try_make_move(candidate, &generator).is_ok(),
-                        expected,
+                        actual.try_make_move(candidate, &generator),
+                        if expected {
+                            Ok(())
+                        } else {
+                            Err(IllegalMove(candidate))
+                        },
                         "rules={rules:?}, side={side:?}, candidate={candidate:?}"
                     );
                     if expected {
@@ -144,7 +126,7 @@ fn article_15_direct_legality_rejects_protected_sente_lion() {
     };
     for rules in rule_variants() {
         let generator = MoveGenerator::new(rules);
-        assert!(!generated_legality(&board, &generator, candidate));
+        assert!(!generated_with(&generator, &board).contains(&candidate));
         assert!(!generator.is_legal_move(&board, candidate, &mut Vec::new(), &mut Vec::new()));
     }
 }
@@ -295,7 +277,7 @@ fn article_30_direct_legality_preserves_promotion_choices() {
                 );
             }
             assert_eq!(
-                generated_legality(&board, &generator, candidate),
+                generated_with(&generator, &board).contains(&candidate),
                 expected,
                 "{text}: {candidate:?}"
             );
@@ -342,7 +324,10 @@ fn article_7_direct_legality_preserves_blockers_and_jumps() {
                     promote: false,
                 };
                 let expected = if kind == PieceKind::Rook { rook } else { kirin };
-                assert_eq!(generated_legality(&board, &generator, candidate), expected);
+                assert_eq!(
+                    generated_with(&generator, &board).contains(&candidate),
+                    expected
+                );
                 assert_eq!(
                     generator.is_legal_move(&board, candidate, &mut Vec::new(), &mut Vec::new()),
                     expected

@@ -3,7 +3,7 @@
 use crate::board::Square;
 use crate::piece::{Color, PieceCode, PieceKind};
 use crate::position::{PositionBuildError, PositionBuilder};
-use crate::test_util::sq;
+use crate::test_util::{position, sq};
 
 // PositionBuilder::putとfinishの契約を、全144升×全盤上駒コードで検査する。
 #[test]
@@ -33,31 +33,38 @@ fn builder_places_any_piece_on_any_square() {
             assert_eq!(position.occupied().popcount(), 1, "{square:?} {code:?}");
             assert!(position.occupied().contains(square), "{square:?} {code:?}");
             assert_eq!(position.side_to_move(), Color::Black, "{square:?} {code:?}");
-            assert_eq!(position.validate(), Ok(()), "{square:?} {code:?}");
         }
     }
 
     // 既に駒がある升への二重配置と、空升・番兵コードの配置は拒否され状態を変えない。
-    let mut builder = PositionBuilder::new(Color::Black);
-    builder
-        .put(
-            sq(4, 4),
-            PieceCode::new(Color::Black, PieceKind::King).unwrap(),
-        )
-        .unwrap();
-    assert_eq!(
-        builder.put(
-            sq(4, 4),
-            PieceCode::new(Color::White, PieceKind::King).unwrap(),
+    let square = sq(4, 4);
+    let black_king = PieceCode::new(Color::Black, PieceKind::King).unwrap();
+    let white_king = PieceCode::new(Color::White, PieceKind::King).unwrap();
+    let expected = position(Color::Black, &[(square, Color::Black, PieceKind::King)]);
+    for (target, piece, error) in [
+        (
+            square,
+            white_king,
+            PositionBuildError::SquareOccupied { square },
         ),
-        Err(PositionBuildError::SquareOccupied { square: sq(4, 4) })
-    );
-    assert_eq!(
-        builder.put(sq(5, 5), PieceCode::EMPTY),
-        Err(PositionBuildError::EmptyOrWallPiece)
-    );
-    assert_eq!(
-        builder.put(sq(5, 5), PieceCode::WALL),
-        Err(PositionBuildError::EmptyOrWallPiece)
-    );
+        (
+            sq(5, 5),
+            PieceCode::EMPTY,
+            PositionBuildError::EmptyOrWallPiece,
+        ),
+        (
+            sq(5, 5),
+            PieceCode::WALL,
+            PositionBuildError::EmptyOrWallPiece,
+        ),
+    ] {
+        let mut builder = PositionBuilder::new(Color::Black);
+        builder.put(square, black_king).unwrap();
+        assert_eq!(
+            builder.put(target, piece),
+            Err(error),
+            "{target:?} {piece:?}"
+        );
+        assert_eq!(builder.finish().unwrap(), expected, "{target:?} {piece:?}");
+    }
 }

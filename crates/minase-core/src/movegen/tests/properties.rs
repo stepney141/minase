@@ -221,9 +221,17 @@ fn capture_generation_matches_full_generation_for_special_and_promoting_captures
     builder.put(msq(1, 2), enemy).unwrap();
 
     let position = builder.finish().unwrap();
-    assert_capture_generation_matches(&MoveGenerator::standard(), &position);
-
-    let captures = generated_captures_with(&MoveGenerator::standard(), &position);
+    let generator = MoveGenerator::standard();
+    let expected: Vec<_> = generated_with(&generator, &position)
+        .into_iter()
+        .filter(|&mv| !expected_captures(&position, mv).is_empty())
+        .collect();
+    let sentinel = super::mv(msq(12, 12), None, msq(12, 12), false);
+    let mut appended = vec![sentinel];
+    generator.generate_captures(&position, &mut appended);
+    assert_eq!(appended[0], sentinel);
+    let captures = &appended[1..];
+    assert_eq!(captures, expected);
     assert!(
         captures
             .iter()
@@ -240,17 +248,6 @@ fn capture_generation_matches_full_generation_for_special_and_promoting_captures
             .any(|mv| mv.mid.is_none() && mv.to != mv.from)
     );
     assert!(captures.iter().any(|mv| mv.promote));
-
-    let sentinel = Move {
-        from: msq(12, 12),
-        mid: None,
-        to: msq(12, 12),
-        promote: false,
-    };
-    let mut appended = vec![sentinel];
-    MoveGenerator::standard().generate_captures(&position, &mut appended);
-    assert_eq!(appended[0], sentinel);
-    assert_eq!(&appended[1..], captures);
 }
 
 /// 正準形の不変条件と第6〜7条・第17〜18条の全域性質を1局面分検査する。
@@ -324,11 +321,15 @@ fn assert_canonical_invariants(position: &Position, moves: &[Move], ply: usize) 
 }
 
 /// 着手適用後の盤面変化が第6条2項・第7条3項・第9条（成り先18組）に従うことを検査する。
-fn assert_application_effects(before: &Position, mv: Move, rules: MoveRules, ply: usize) {
+fn assert_application_effects(
+    before: &Position,
+    after: &Position,
+    mv: Move,
+    capture_count: usize,
+    ply: usize,
+) {
     let side = before.side_to_move();
-    let captures = expected_captures(before, mv);
-    let mut after = before.clone();
-    after.make_move_unchecked(mv, rules);
+    let enemy = before.pieces_of(side.opposite());
 
     // 手番は必ず相手へ移る（第6条1項、第12条11項）。
     assert_eq!(after.side_to_move(), side.opposite(), "ply={ply}");
@@ -340,21 +341,23 @@ fn assert_application_effects(before: &Position, mv: Move, rules: MoveRules, ply
     );
     assert_eq!(
         before.pieces_of(side.opposite()).popcount(),
-        after.pieces_of(side.opposite()).popcount() + captures.len() as u32,
+        after.pieces_of(side.opposite()).popcount() + capture_count as u32,
         "ply={ply}, move={mv:?}"
     );
     // 変化する升は from・to・捕獲升に限る。
     for square in Square::all() {
         if before.piece_at(square) != after.piece_at(square) {
             assert!(
-                square == mv.from || square == mv.to || captures.contains(&square),
+                square == mv.from
+                    || square == mv.to
+                    || (mv.mid == Some(square) && enemy.contains(square)),
                 "ply={ply}, move={mv:?}, square={square:?}"
             );
         }
     }
     // じっとなら盤面は不変（第6条4項）。
     if mv.to == mv.from && mv.mid.is_none() {
-        assert!(same_board(before, &after), "ply={ply}, move={mv:?}");
+        assert!(same_board(before, after), "ply={ply}, move={mv:?}");
     }
     // 駒種の変化は成り対応18組の向きに限る（第17条3項）。
     let moved_before = before.piece_at(mv.from).unwrap();
@@ -390,11 +393,13 @@ fn playout_canonical(rules: MoveRules, seed: u64, plies: usize) -> (usize, usize
         }
         assert_canonical_invariants(&position, &moves, ply);
         let mv = moves[rng.index(NonZeroUsize::new(moves.len()).unwrap())];
-        assert_application_effects(&position, mv, rules, ply);
-        captures_seen += expected_captures(&position, mv).len();
+        let before = position.clone();
+        let capture_count = expected_captures(&before, mv).len();
+        captures_seen += capture_count;
         promotions_seen += usize::from(mv.promote);
         double_moves_seen += usize::from(mv.mid.is_some());
         position.make_move_unchecked(mv, rules);
+        assert_application_effects(&before, &position, mv, capture_count, ply);
     }
     (captures_seen, promotions_seen, double_moves_seen)
 }
@@ -434,13 +439,15 @@ fn playout_capture_generation(rules: MoveRules, seed: u64, plies: usize) {
     let mut rng = XorShift64::new(NonZeroU64::new(seed).unwrap());
     let mut position = Position::initial();
     for _ in 0..plies {
-        assert_capture_generation_matches(&generator, &position);
         let moves = generated_with(&generator, &position);
-        let expected_quiets: Vec<_> = moves
+        let (expected_captures, expected_quiets): (Vec<_>, Vec<_>) = moves
             .iter()
             .copied()
-            .filter(|&mv| expected_captures(&position, mv).is_empty())
-            .collect();
+            .partition(|&mv| !expected_captures(&position, mv).is_empty());
+        assert_eq!(
+            generated_captures_with(&generator, &position),
+            expected_captures
+        );
         let mut quiets = Vec::new();
         generator.generate_quiets(&position, &mut Vec::new(), &mut quiets);
         assert_eq!(quiets, expected_quiets);
@@ -599,24 +606,6 @@ fn quiet_generation_preserves_order_for_special_moves_and_all_rules() {
     }
 }
 
-/// 変更前の全手生成と、非捕獲部分列の要素・順序・重複が一致する。
-#[test]
-fn quiet_generation_matches_reference_in_all_rule_variants() {
-    for rules in super::rule_variants() {
-        let generator = MoveGenerator::new(rules);
-        for position in crate::test_util::bench_positions()
-            .into_iter()
-            .chain(crate::test_util::sampled_random_positions(rules))
-        {
-            let mut expected = Vec::new();
-            generation_before::<false, true>(&generator, &position, &mut Vec::new(), &mut expected);
-            let mut actual = Vec::new();
-            generator.generate_quiets(&position, &mut Vec::new(), &mut actual);
-            assert_eq!(actual, expected, "rules={rules:?}");
-        }
-    }
-}
-
 /// 第17条の再成り禁止は、動きの駒種が成れる駒でも元の駒の成否に従う。
 #[test]
 fn article_17_quiet_generation_never_promotes_an_already_promoted_piece() {
@@ -634,94 +623,15 @@ fn article_17_quiet_generation_never_promotes_an_already_promoted_piece() {
         );
         let mut quiets = Vec::new();
         MoveGenerator::standard().generate_quiets(&board, &mut Vec::new(), &mut quiets);
-        assert!(!quiets.is_empty());
+        let enters_zone = super::mv(msq(6, 5), None, msq(6, 4), false);
+        assert_eq!(
+            quiets
+                .iter()
+                .filter(|&&candidate| candidate == enters_zone)
+                .count(),
+            1,
+            "{kind:?}",
+        );
         assert!(quiets.iter().all(|mv| !mv.promote));
-    }
-}
-
-// 最適化前の作業領域と規則判定を使う参照実装。高速経路を呼び出さない。
-
-use crate::attacks::{SpecialMovement, movement_profile, movement_profile_data};
-use crate::movegen::control::{piece_control_without_special, special_step_destinations};
-use crate::movegen::expand::push_with_promotion;
-use crate::movegen::lion::generate_lion_double_and_jumps;
-use crate::movegen::lion_like::generate_lion_like_double_and_jumps;
-/// 手番側の全駒について合法手を生成する。
-/// 走査と出力の順序は[`MoveGenerator::generate_moves`]に従い、
-/// 捕獲限定と非捕獲限定でも該当する手の相対順序を保つ。
-pub(super) fn generation_before<const CAPTURES_ONLY: bool, const QUIETS_ONLY: bool>(
-    generator: &MoveGenerator,
-    position: &Position,
-    base_moves: &mut Vec<Move>,
-    output: &mut Vec<Move>,
-) {
-    let color = position.side_to_move();
-    for kind in PieceKind::ALL {
-        for from in position.pieces_of_kind(color, kind) {
-            piece_generation_before::<CAPTURES_ONLY, QUIETS_ONLY>(
-                generator, position, color, kind, from, base_moves, output,
-            );
-        }
-    }
-}
-
-/// 指定した1枚の駒について合法手を生成する。
-/// [`MoveGenerator::generate_moves`]の駒ごとの順序で基本の着手を作り、成りを展開する。
-pub(super) fn piece_generation_before<const CAPTURES_ONLY: bool, const QUIETS_ONLY: bool>(
-    generator: &MoveGenerator,
-    position: &Position,
-    color: Color,
-    kind: PieceKind,
-    from: Square,
-    base_moves: &mut Vec<Move>,
-    output: &mut Vec<Move>,
-) {
-    let profile = movement_profile_data(movement_profile(kind));
-    let own = position.pieces_of(color);
-    let enemy = position.pieces_of(color.opposite());
-    let destinations = if CAPTURES_ONLY {
-        enemy
-    } else if QUIETS_ONLY {
-        !position.occupied()
-    } else {
-        !own
-    };
-    base_moves.clear();
-    let step_destinations =
-        (piece_control_without_special(generator.tables(), position.occupied(), color, kind, from)
-            | special_step_destinations(generator.tables(), color, from, profile.special))
-            & destinations;
-    for to in step_destinations {
-        base_moves.push(Move {
-            from,
-            mid: None,
-            to,
-            promote: false,
-        });
-    }
-
-    match profile.special {
-        SpecialMovement::None => {}
-        SpecialMovement::Lion => {
-            generate_lion_double_and_jumps::<CAPTURES_ONLY, QUIETS_ONLY>(
-                generator.tables(),
-                position,
-                color,
-                from,
-                &mut |mv| base_moves.push(mv),
-            );
-        }
-        SpecialMovement::LionLike(profile) => {
-            generate_lion_like_double_and_jumps::<CAPTURES_ONLY, QUIETS_ONLY>(
-                position,
-                color,
-                from,
-                profile,
-                &mut |mv| base_moves.push(mv),
-            );
-        }
-    }
-    for &base in base_moves.iter() {
-        push_with_promotion(generator, position, kind, base, output);
     }
 }

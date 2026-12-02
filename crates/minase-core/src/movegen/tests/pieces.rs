@@ -6,7 +6,9 @@
 use std::collections::BTreeSet;
 
 use super::dir::{B, BL, BR, F, FL, FR, L, R};
-use super::{direct_destinations, generated, moves_from, msq, ray_squares, step_squares, union};
+use super::{
+    direct_destinations, generated, moves_from, msq, mv, ray_squares, step_squares, union,
+};
 use crate::board::Square;
 use crate::piece::{Color, PieceCode, PieceKind};
 use crate::position::Position;
@@ -26,9 +28,17 @@ fn lone_promoted(kind: PieceKind) -> Position {
     )
 }
 
-/// 到達升集合が条文から導いた期待集合と一致することを検査する。
-fn assert_destinations(board: &Position, expected: BTreeSet<Square>) {
-    assert_eq!(direct_destinations(board, msq(6, 6)), expected);
+/// 空盤での直接移動とじっとを、それぞれちょうど1手ずつ要求する（第11条）。
+fn assert_empty_board_lion_like_moves(board: &Position, mut destinations: BTreeSet<Square>) {
+    let from = msq(6, 6);
+    destinations.insert(from);
+    let expected: Vec<_> = destinations
+        .into_iter()
+        .map(|to| mv(from, None, to, false))
+        .collect();
+    let mut actual = moves_from(&generated(board), from);
+    actual.sort_unstable_by_key(|m| m.to);
+    assert_eq!(actual, expected);
 }
 
 // ---------------------------------------------------------------------------
@@ -263,11 +273,7 @@ fn article_10_7_horned_falcon_moves() {
         ray_squares(ORIGIN, &[B, L, R, FL, FR, BL, BR]),
         step_squares(ORIGIN, &[F, (0, -2)]),
     );
-    assert_destinations(&board, expected);
-    // 手数は40升＋じっと1手の41手（空盤では mid ありの着手はない）。
-    let moves = moves_from(&generated(&board), msq(6, 6));
-    assert_eq!(moves.len(), 41);
-    assert!(moves.iter().all(|m| m.mid.is_none()));
+    assert_empty_board_lion_like_moves(&board, expected);
 }
 
 // 飛鷲は前後・左右・後斜めへ任意の升数、左右前斜めは2段階（第10条8項）。
@@ -278,9 +284,5 @@ fn article_10_8_soaring_eagle_moves() {
         ray_squares(ORIGIN, &[F, B, L, R, BL, BR]),
         step_squares(ORIGIN, &[FL, FR, (-2, -2), (2, -2)]),
     );
-    assert_destinations(&board, expected);
-    // 手数は37升＋じっと1手の38手。
-    let moves = moves_from(&generated(&board), msq(6, 6));
-    assert_eq!(moves.len(), 38);
-    assert!(moves.iter().all(|m| m.mid.is_none()));
+    assert_empty_board_lion_like_moves(&board, expected);
 }

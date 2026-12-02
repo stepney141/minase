@@ -232,6 +232,11 @@ fn article_19_2_unpromoted_pawn_on_last_rank_is_immobile() {
     let rules = MoveRules::standard();
     board.make_move_unchecked(mv(msq(6, 2), None, msq(6, 1), false), rules);
     board.make_move_unchecked(mv(msq(1, 7), None, msq(1, 8), false), rules);
+    // 第19条5項: 移動不能になっても駒は盤上に残る。
+    assert_eq!(
+        board.piece_at(msq(6, 1)),
+        PieceCode::new(Color::Black, PieceKind::Pawn)
+    );
     // 以後、最奥段の未成歩兵を from とする着手は生成されない。
     assert!(moves_from(&generated(&board), msq(6, 1)).is_empty());
 }

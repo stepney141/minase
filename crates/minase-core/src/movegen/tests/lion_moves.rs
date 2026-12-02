@@ -70,12 +70,18 @@ fn article_11_1_falcon_has_four_forward_actions() {
     // 前方2升が空なら、正準形では a の非捕獲版と d の跳びだけが前方に現れる
     // Moveの正準形では、空升を経由する2段階移動を跳びで表す。
     let empty_forward = with_promoted(Color::Black, (6, 6, PieceKind::HornedFalcon), &[]);
-    let forward: Vec<_> = moves_from(&generated(&empty_forward), msq(6, 6))
+    let mut forward: Vec<_> = moves_from(&generated(&empty_forward), msq(6, 6))
         .into_iter()
         .filter(|m| m.to == msq(6, 5) || m.to == msq(6, 4))
         .collect();
-    assert_eq!(forward.len(), 2);
-    assert!(forward.iter().all(|m| m.mid.is_none()));
+    forward.sort_unstable_by_key(|m| m.to);
+    assert_eq!(
+        forward,
+        [
+            mv(msq(6, 6), None, msq(6, 5), false),
+            mv(msq(6, 6), None, msq(6, 4), false),
+        ]
+    );
 }
 
 // 飛鷲の前斜め4動作（第11条2項）。
@@ -352,11 +358,18 @@ fn article_12_8_lion_igui() {
             (msq(7, 6), Color::White, PieceKind::Pawn),
         ],
     );
-    let iguis: Vec<_> = generated(&two_neighbors)
+    let mut iguis: Vec<_> = generated(&two_neighbors)
         .into_iter()
         .filter(|m| m.from == msq(6, 6) && m.to == msq(6, 6) && m.mid.is_some())
         .collect();
-    assert_eq!(iguis.len(), 2);
+    iguis.sort_unstable_by_key(|m| m.mid);
+    assert_eq!(
+        iguis,
+        [
+            mv(msq(6, 6), Some(msq(7, 6)), msq(6, 6), false),
+            mv(msq(6, 6), Some(msq(6, 5)), msq(6, 6), false),
+        ]
+    );
 }
 
 // じっと不能条件（第12条10項・9項）。

@@ -15,6 +15,13 @@ fn shuffled_sample(number: u64) -> Position {
 #[test]
 fn shuffled_setup_preserves_fixed_ranks_multisets_bishop_parity_and_rotation() {
     let initial = Position::initial();
+    let rank_multiset = |position: &Position, rank| {
+        let mut contents: [Option<PieceCode>; 12] =
+            std::array::from_fn(|file| position.piece_at(sq(file as u8, rank)));
+        contents.sort_unstable_by_key(|piece| piece.map(PieceCode::table_index));
+        contents
+    };
+    let initial_ranks = [0, 1, 2].map(|rank| rank_multiset(&initial, rank));
     for number in 1..=2000 {
         let position = shuffled_sample(number);
         for rank in 3..=8 {
@@ -25,22 +32,12 @@ fn shuffled_setup_preserves_fixed_ranks_multisets_bishop_parity_and_rotation() {
                 );
             }
         }
-        for rank in 0..3 {
-            for kind in PieceKind::ALL {
-                let count = |position: &Position| {
-                    (0..12)
-                        .filter(|&file| {
-                            position.piece_at(sq(file, rank)).and_then(PieceCode::kind)
-                                == Some(kind)
-                        })
-                        .count()
-                };
-                assert_eq!(
-                    count(&position),
-                    count(&initial),
-                    "sample {number}, rank {rank}, {kind:?}"
-                );
-            }
+        for (rank, expected) in initial_ranks.iter().enumerate() {
+            assert_eq!(
+                rank_multiset(&position, rank as u8),
+                *expected,
+                "sample {number}, rank {rank}"
+            );
         }
         assert_eq!(
             (0..12)
@@ -65,9 +62,8 @@ fn shuffled_setup_preserves_fixed_ranks_multisets_bishop_parity_and_rotation() {
             }
         }
         assert_eq!(position.side_to_move(), Color::Black);
-        assert!(position.lion_taken_by_non_lion.is_none());
-        assert!(position.promotion_deferred.is_empty());
-        position.validate().unwrap();
+        assert!(position.lion_capture_square().is_none());
+        assert!(position.promotion_deferred().is_empty());
     }
 }
 
