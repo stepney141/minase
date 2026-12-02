@@ -74,8 +74,13 @@ fn article_21_3_r1_eleven_and_twelve_reversible_plies_change_mate() {
                 win(Color::Black, WinReason::Repetition)
             );
         } else {
+            let mut expected = game.position().clone();
+            expected
+                .try_make_move(white_pass, &MoveGenerator::new(game.rules().moves))
+                .unwrap();
             assert_eq!(game.play(white_pass), win(Color::White, WinReason::Mate));
             assert_eq!(game.ply_count(), 10);
+            assert_eq!(game.position(), &expected);
         }
     }
 }

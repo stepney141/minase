@@ -195,7 +195,7 @@ fn representative_rule_sets_random_self_play_accepts_legal_moves_and_valid_resul
 }
 
 #[test]
-fn deterministic_random_r2_self_play_never_forbids_captures_or_promotions() {
+fn articles_27_31_deterministic_random_r2_self_play_never_forbids_captures_or_promotions() {
     // R2のランダム自己対局で拒否される着手は決して捕獲・
     // 成りを含まない(補題)。R2では反復を理由とする終局がない。
     const PLY_CAP: u32 = 1_500;

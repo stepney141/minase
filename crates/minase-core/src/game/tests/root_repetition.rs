@@ -488,7 +488,17 @@ fn article_31_r1_key_filter_matches_exhaustive_classification_in_all_states() {
         let (winning, losing) = exhaustive(&game);
         observed_win |= !winning.is_empty();
         observed_loss |= !losing.is_empty();
-        let classified = game.repetition_root_moves();
+        let classified = classify_preserving_game(&game);
+        if game.rules().repetition == RepetitionRule::R1 && matches!(game.ply_count(), 0 | 7) {
+            let history = game.repetition_key_history();
+            assert!(
+                history
+                    .iter()
+                    .all(|key| history.iter().filter(|old| *old == key).count() < 3)
+            );
+            assert!(classified.winning().is_empty());
+            assert!(classified.losing().is_empty());
+        }
         assert_eq!(classified.winning(), winning, "winning, state {index}");
         assert_eq!(classified.losing(), losing, "losing, state {index}");
         for moves in [classified.winning(), classified.losing()] {
@@ -498,26 +508,4 @@ fn article_31_r1_key_filter_matches_exhaustive_classification_in_all_states() {
         }
     }
     assert!(observed_win && observed_loss);
-}
-
-#[test]
-fn article_31_r1_classification_preserves_game_and_skips_unrepeated_history() {
-    // 第31条R1。観測可能な状態を保存し、3回以上のキーがなければ分類結果は空になる。
-    for game in classified_states() {
-        classify_preserving_game(&game);
-    }
-    for plies in [0, 7] {
-        let game = after_plies(game(rook_cycle_position()), &rook_cycle(), plies);
-        let history = game.repetition_key_history();
-        assert!(
-            history
-                .iter()
-                .all(|key| history.iter().filter(|old| *old == key).count() < 3)
-        );
-        let classified = classify_preserving_game(&game);
-        assert!(classified.winning().is_empty());
-        assert!(classified.losing().is_empty());
-    }
-    let (game, mv) = direct_loss();
-    assert!(classify_preserving_game(&game).losing().contains(&mv));
 }

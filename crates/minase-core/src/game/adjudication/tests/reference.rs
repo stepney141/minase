@@ -1,5 +1,7 @@
 //! 全件生成を複製した参照実装と本番の裁定を、局面標本と乱数対局で照合する。
 
+use std::collections::HashSet;
+
 use super::super::bare_king::can_capture_any_royal;
 use super::super::exhaustion::piece_exhaustion_outcome;
 use super::super::mate::can_capture_last_royal;
@@ -27,29 +29,20 @@ pub(super) fn production_is_mate(
     mate::stalemate_or_mate(position, &context) == Some(WinReason::Mate)
 }
 
-pub(super) fn production_has_no_legal_move(
-    position: &mut Position,
-    context: &AdjudicationContext<'_>,
-) -> bool {
-    mate::stalemate_or_mate(position, context) == Some(WinReason::Stalemate)
-}
-
 fn compare_mate_and_legal_moves(position: &mut Position, context: &AdjudicationContext<'_>) {
     let before = position.clone();
-    let actual = production_is_mate(position, context);
+    let actual = mate::stalemate_or_mate(position, context);
+    assert_eq!(*position, before, "production must restore the position");
     assert_eq!(
-        *position, before,
-        "production mate must restore the position"
+        actual == Some(WinReason::Mate),
+        oracle_is_mate(position, context)
     );
-    assert_eq!(actual, oracle_is_mate(position, context));
     assert_eq!(
         *position, before,
         "reference mate must restore the position"
     );
-    let actual = production_has_no_legal_move(position, context);
-    assert_eq!(*position, before);
     assert_eq!(
-        actual,
+        actual == Some(WinReason::Stalemate),
         oracle_has_no_legal_move(position, context.generator, context.state.repetition())
     );
     assert_eq!(*position, before);
@@ -62,9 +55,13 @@ fn articles_8_22_31_function_results_match_full_generation() {
     let mut moves_compared = 0;
     for rules in capture_test_rules() {
         let generator = MoveGenerator::new(rules);
-        for sample in bench_positions()
-            .into_iter()
-            .chain(sampled_random_positions(rules))
+        let bench = bench_positions();
+        let random = sampled_random_positions(rules);
+        let mut seen = HashSet::new();
+        for sample in bench
+            .iter()
+            .chain(&random)
+            .filter(|&position| seen.insert(position))
         {
             for mover in Color::ALL {
                 let position = sample.clone_with_side_to_move(mover);

@@ -8,19 +8,24 @@ fn all_forward_edges(rules: MoveRules) {
     let forward = MoveGenerator::new(rules);
     let mut edges = 0;
     let mut staged = 0;
-    // 初期局面、benchの先頭3局面、および固定シードの32局面をコーパスとする。
-    for (index, predecessor) in std::iter::once(Position::initial())
-        .chain(bench_positions().into_iter().take(3))
-        .chain(sampled_random_positions(rules))
+    // 初期局面はbenchと乱数対局にも現れるため、局面ごとに最初の出現だけを検査する。
+    let initial = Position::initial();
+    let bench = bench_positions();
+    let random = sampled_random_positions(rules);
+    let mut seen = HashSet::new();
+    for (index, predecessor) in std::iter::once(&initial)
+        .chain(bench.iter().take(3))
+        .chain(&random)
+        .filter(|&position| seen.insert(position))
         .enumerate()
     {
         let mut moves = Vec::new();
-        forward.generate_moves(&predecessor, &mut moves);
+        forward.generate_moves(predecessor, &mut moves);
         for mv in moves {
             let mut target = predecessor.clone();
             target.try_make_move(mv, &forward).unwrap();
             let result = checked(rules, &target);
-            assert!(result.contains(&predecessor), "corpus {index}, move {mv:?}");
+            assert!(result.contains(predecessor), "corpus {index}, move {mv:?}");
             edges += 1;
             staged += usize::from(mv.mid.is_some());
         }

@@ -331,7 +331,7 @@ mod tests {
 
     #[test]
     fn same_state_distinguishes_real_histories_ending_at_the_same_position() {
-        let mut game = Game::from_position(
+        let start = Game::from_position(
             Rules::JCSA,
             position(
                 Color::Black,
@@ -343,25 +343,36 @@ mod tests {
                 ],
             ),
         );
-        let before = game.clone();
-        for (from, to) in [
-            (sq(3, 3), sq(3, 4)),
-            (sq(8, 8), sq(8, 7)),
-            (sq(3, 4), sq(3, 3)),
-            (sq(8, 7), sq(8, 8)),
-        ] {
-            assert_eq!(
-                game.play(Move {
-                    from,
-                    mid: None,
-                    to,
-                    promote: false
-                }),
-                Ok(GameStatus::Ongoing)
-            );
-        }
-        assert_eq!(before.position(), game.position());
-        assert!(!before.same_state(&game));
-        assert!(game.same_state(&game.clone()));
+        let [first, second] =
+            [(sq(3, 4), sq(8, 7)), (sq(3, 5), sq(8, 6))].map(|(black_middle, white_middle)| {
+                let mut game = start.clone();
+                for (from, to) in [
+                    (sq(3, 3), black_middle),
+                    (sq(8, 8), white_middle),
+                    (black_middle, sq(3, 3)),
+                    (white_middle, sq(8, 8)),
+                ] {
+                    assert_eq!(
+                        game.play(Move {
+                            from,
+                            mid: None,
+                            to,
+                            promote: false
+                        }),
+                        Ok(GameStatus::Ongoing)
+                    );
+                }
+                assert_eq!(game.position(), start.position());
+                assert_eq!(game.ply_count(), 4);
+                assert!(game.same_state(&game.clone()));
+                game
+            });
+        assert_eq!(first.rules(), second.rules());
+        assert_eq!(first.status(), second.status());
+        assert_ne!(
+            first.repetition_key_history(),
+            second.repetition_key_history()
+        );
+        assert!(!first.same_state(&second));
     }
 }

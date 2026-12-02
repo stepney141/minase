@@ -699,6 +699,8 @@ fn parse_position(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::board::Bitboard;
+    use crate::position::PositionError;
     use crate::test_util::sq;
 
     const EMPTY_BOARD: &str = "12/12/12/12/12/12/12/12/12/12/12/12";
@@ -752,7 +754,7 @@ mod tests {
         assert_eq!(names.len(), 144);
 
         // 筋0・筋13以上・段m以降などは升名として不正。
-        for invalid in ["0a", "13a", "7m", "a1", "7", "01a"] {
+        for invalid in ["0a", "13a", "7m", "a1", "7", "01a", "--"] {
             assert_eq!(
                 parse_extended_sfen(
                     &format!("{EMPTY_BOARD} b {invalid} 1 -"),
@@ -1100,15 +1102,6 @@ mod tests {
             parse_extended_sfen(&format!("{own_board} b 7f 1"), rules),
             Err(SfenError::LionCaptureOccupiedBySideToMove { .. })
         ));
-
-        // 不正な升名の拒否。
-        for invalid in ["13a", "0a", "7m", "--"] {
-            assert_eq!(
-                parse_extended_sfen(&format!("{EMPTY_BOARD} b {invalid} 1"), rules),
-                Err(SfenError::InvalidLionCaptureSquare),
-                "{invalid}"
-            );
-        }
     }
 
     /// [`parse_extended_sfen`]の手数欄の範囲と数字列の契約を検査する。
@@ -1125,7 +1118,7 @@ mod tests {
             );
         }
         // `+1`はu32のFromStrが受理するが、この文法では符号を認めないため拒否する。
-        for invalid in ["0", "10000", "-1", "+1", "1.5", "x"] {
+        for invalid in ["0", "10000", "4294967296", "-1", "+1", "1.5", "x"] {
             assert_eq!(
                 parse_extended_sfen(&format!("{EMPTY_BOARD} b - {invalid}"), rules),
                 Err(SfenError::InvalidMoveNumber),
@@ -1154,8 +1147,7 @@ mod tests {
     }
 
     /// [`parse_extended_sfen`]の保留升の順序と往復保存を検査する。
-    /// 内部密番号は[`Square::dense_index`]で定義する。このテストでは決定性と順序の
-    /// 単調性を検査し、特定の並びは固定しない（chu-shogi.md第30条）。
+    /// 升は[`Square::dense_index`]の昇順で記す。
     #[test]
     fn deferred_field_is_a_strictly_ordered_comma_list_that_round_trips() {
         let p1 = MoveRules {
@@ -1168,26 +1160,30 @@ mod tests {
         rows[9] = "5s6";
         let board = rows.join("/");
 
-        // 2升の列は一方の順序だけが昇順として受理され、逆順は拒否される（順序の単調性）。
-        let forward = parse_extended_sfen(&format!("{board} b - 1 7j,8c"), p1);
-        let backward = parse_extended_sfen(&format!("{board} b - 1 8c,7j"), p1);
-        let (accepted, accepted_text) = match (forward, backward) {
-            (Ok(setup), Err(SfenError::PromotionDeferredNotStrictlyAscending { .. })) => {
-                (setup, format!("{board} b - 1 7j,8c"))
-            }
-            (Err(SfenError::PromotionDeferredNotStrictlyAscending { .. }), Ok(setup)) => {
-                (setup, format!("{board} b - 1 8c,7j"))
-            }
-            other => panic!("exactly one order must be accepted: {other:?}"),
-        };
-        // 受理した保留集合は同一の列（同一順序）として再現される。
-        assert_eq!(to_extended_sfen(&accepted), accepted_text);
+        // 7j (29) が 8c (112) より先に来る。
+        let text = format!("{board} b - 1 7j,8c");
+        let accepted = parse_extended_sfen(&text, p1).unwrap();
+        assert_eq!(
+            accepted.position().promotion_deferred(),
+            Bitboard::from_squares([sq(5, 2), sq(4, 9)])
+        );
+        assert_eq!(to_extended_sfen(&accepted), text);
+        assert_eq!(
+            parse_extended_sfen(&format!("{board} b - 1 8c,7j"), p1),
+            Err(SfenError::PromotionDeferredNotStrictlyAscending {
+                previous: sq(4, 9),
+                current: sq(5, 2),
+            })
+        );
 
         // 重複・空要素・不正升名の拒否。
-        assert!(matches!(
+        assert_eq!(
             parse_extended_sfen(&format!("{board} b - 1 8c,8c"), p1),
-            Err(SfenError::PromotionDeferredNotStrictlyAscending { .. })
-        ));
+            Err(SfenError::PromotionDeferredNotStrictlyAscending {
+                previous: sq(4, 9),
+                current: sq(4, 9),
+            })
+        );
         for invalid in ["7j,,8c", ",8c", "8c,", "13a"] {
             assert_eq!(
                 parse_extended_sfen(&format!("{board} b - 1 {invalid}"), p1),
@@ -1199,7 +1195,7 @@ mod tests {
 
     // 第30条P1・P2・P5: 第5欄は3規則のいずれかを採用するときだけ受理する。
     #[test]
-    fn deferred_field_requires_p1_p2_or_p5_and_round_trips_for_each() {
+    fn article_30_deferred_field_requires_p1_p2_or_p5_and_round_trips_for_each() {
         let mut rows = ["12"; 12];
         rows[2] = "4S7";
         let board = rows.join("/");
@@ -1248,15 +1244,20 @@ mod tests {
 
         // 未成の歩兵がいる升（9c）は受理する。
         let ok = parse_extended_sfen(&format!("{board} b - 1 9c"), p1).unwrap();
-        assert!(ok.position.promotion_deferred().contains(sq(3, 9)));
+        assert_eq!(
+            ok.position().promotion_deferred(),
+            Bitboard::from_square(sq(3, 9))
+        );
 
         // 空升12c・王将11c・成駒10c・獅子8c・奔王7cはいずれも拒否する。
-        for invalid in ["12c", "11c", "10c", "8c", "7c"] {
-            assert!(
-                matches!(
-                    parse_extended_sfen(&format!("{board} b - 1 {invalid}"), p1),
-                    Err(SfenError::PositionBuild(_))
-                ),
+        for (invalid, file) in [("12c", 0), ("11c", 1), ("10c", 2), ("8c", 4), ("7c", 5)] {
+            assert_eq!(
+                parse_extended_sfen(&format!("{board} b - 1 {invalid}"), p1),
+                Err(SfenError::PositionBuild(
+                    PositionBuildError::InvalidPosition(PositionError::InvalidPromotionDeferred {
+                        square: sq(file, 9)
+                    })
+                )),
                 "{invalid}"
             );
         }
@@ -1294,12 +1295,27 @@ mod tests {
             promotion: PromotionRule::P1,
             ..MoveRules::standard()
         };
-        let mut rows = ["12"; 12];
-        rows[2] = "4S7";
-        rows[9] = "5s6";
-        let board = rows.join("/");
-        let rich_text = format!("{board} b 7j 4321 8c");
-        let rich = parse_extended_sfen(&rich_text, p1).unwrap();
-        assert_eq!(to_extended_sfen(&rich), rich_text);
+        let mut builder = PositionBuilder::new(Color::White);
+        let black_silver = sq(4, 9);
+        let white_silver = sq(5, 2);
+        for (square, color) in [(black_silver, Color::Black), (white_silver, Color::White)] {
+            builder
+                .put(
+                    square,
+                    PieceCode::new(color, PieceKind::SilverGeneral).unwrap(),
+                )
+                .unwrap();
+        }
+        builder.mark_promotion_deferred(white_silver).unwrap();
+        let position = builder.finish().unwrap();
+        let setup = SetupPosition::new(position.clone(), Some(black_silver), 4321).unwrap();
+        let text = "12/12/4S7/12/12/12/12/12/12/5s6/12/12 w 8c 4321 7j";
+        assert_eq!(to_extended_sfen(&setup), text);
+
+        let parsed = parse_extended_sfen(text, p1).unwrap();
+        assert_eq!(parsed.next_move_number(), 4321);
+        let mut expected = position;
+        expected.set_lion_capture(Some(black_silver)).unwrap();
+        assert_eq!(parsed.restore_position().unwrap(), expected);
     }
 }

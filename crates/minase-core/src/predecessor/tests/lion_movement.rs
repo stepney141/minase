@@ -79,13 +79,16 @@ fn article_11_falcon_and_eagle_all_special_moves_for_both_sides() {
     for color in Color::ALL {
         let dr = if color == Color::Black { 1 } else { -1 };
         for kind in [PieceKind::HornedFalcon, PieceKind::SoaringEagle] {
+            let from = sq(5, if color == Color::Black { 4 } else { 7 });
+            // 正準じっとは補完方向を持たないため、駒種・手番ごとに1回だけ検査する。
+            let p = fixture(color, kind, from, &[]);
+            round_trip(MoveRules::standard(), &p, mv(from, from, false));
             let directions: &[i8] = if kind == PieceKind::HornedFalcon {
                 &[0]
             } else {
                 &[-1, 1]
             };
             for &df in directions {
-                let from = sq(5, if color == Color::Black { 4 } else { 7 });
                 let first = from.offset(df, dr).unwrap();
                 let second = first.offset(df, dr).unwrap();
                 for (to, mid, captures) in [
@@ -93,7 +96,6 @@ fn article_11_falcon_and_eagle_all_special_moves_for_both_sides() {
                     (first, None, vec![first]),
                     (second, None, vec![first]),
                     (second, None, vec![second]),
-                    (from, None, vec![]),
                     (from, Some(first), vec![first]),
                     (second, Some(first), vec![first]),
                     (second, Some(first), vec![first, second]),
