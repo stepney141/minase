@@ -10,11 +10,13 @@ use minase::search::{DEFAULT_THREADS, SearchLimits, SearchSnapshot, Transpositio
 use minase::training::records::{
     Entry, Exclusion, GameRecord, Origin, Outcome, Policy, Value as TeacherValue,
 };
-use minase_core::notation::sfen::{SetupPosition, to_extended_sfen};
+use minase_core::notation::sfen::{SetupPosition, SfenError, to_extended_sfen};
 use minase_core::{Game, GameResult, MoveGenerator, Position, Rules, WinReason};
 use serde::Serialize;
 use serde_json::Value;
 use std::{collections::BTreeMap, io};
+
+const OPENING_SCORE_LIMIT: u32 = 500;
 
 /// `minase data lishogi games`の報告の`games`欄に、棋譜IDをキーとして格納するJSONオブジェクトである。
 /// 受理した対局について全欄を出力し、任意値がない欄は省略せずnullにする。
@@ -111,17 +113,14 @@ pub(super) fn process_job(
         )
         .map_err(data_error)?;
         if openings {
-            if result.score.unsigned_abs() > 500 {
-                score_exclusions += 1;
-                continue;
-            }
-            let setup = SetupPosition::new(
-                position.clone(),
-                position.lion_capture_square(),
-                u32::from(candidate.ply) + 1,
+            record_opening_candidate(
+                candidate.ply,
+                position,
+                result.score,
+                &mut score_exclusions,
+                &mut retained,
             )
             .map_err(data_error)?;
-            retained.push((u32::from(candidate.ply), to_extended_sfen(&setup)));
         } else {
             let score = i16::try_from(result.score).map_err(data_error)?;
             let exclusion = if result.score.unsigned_abs() >= datagen::MATE_BAND_START {
@@ -213,3 +212,23 @@ pub(super) fn process_job(
         candidates: replay.positions.len(),
     })
 }
+
+fn record_opening_candidate(
+    ply: u16,
+    position: &Position,
+    score: i32,
+    score_exclusions: &mut usize,
+    retained: &mut Vec<(u32, String)>,
+) -> Result<(), SfenError> {
+    if score.unsigned_abs() > OPENING_SCORE_LIMIT {
+        *score_exclusions += 1;
+        return Ok(());
+    }
+    let ply = u32::from(ply);
+    let setup = SetupPosition::new(position.clone(), position.lion_capture_square(), ply + 1)?;
+    retained.push((ply, to_extended_sfen(&setup)));
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests;
