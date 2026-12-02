@@ -134,7 +134,7 @@
 
 use super::{
     opening::Opening,
-    play::{GenerationPolicy, PlaySettings, play_game, play_game_from_opening},
+    play::{GenerationPolicy, PlayError, PlaySettings, play_game, play_game_from_opening},
     statistics::{format_rate_percent, score_mean_and_std, score_percentile},
 };
 use minase::datagen::output::{DirectoryLock, atomic_json, commit_files};
@@ -327,6 +327,7 @@ pub(super) enum OutputError {
     DecoderPanic(usize),
     StatisticsOverflow,
     TranspositionTable(TranspositionTableError),
+    Play(PlayError),
     Records(records::Error),
     Json(serde_json::Error),
     Io(io::Error),
@@ -411,6 +412,7 @@ impl fmt::Display for OutputError {
             }
             Self::StatisticsOverflow => f.write_str("generation statistics count overflow"),
             Self::TranspositionTable(error) => error.fmt(f),
+            Self::Play(error) => error.fmt(f),
             Self::Records(error) => error.fmt(f),
             Self::Json(error) => write!(f, "invalid JSON: {error}"),
             Self::Io(error) => error.fmt(f),
@@ -423,6 +425,7 @@ impl std::error::Error for OutputError {
         match self {
             Self::Locked { source, .. } | Self::Io(source) => Some(source),
             Self::TranspositionTable(source) => Some(source),
+            Self::Play(source) => Some(source),
             Self::Records(source) => Some(source),
             Self::Json(source) => Some(source),
             _ => None,
@@ -445,6 +448,12 @@ impl From<serde_json::Error> for OutputError {
 impl From<records::Error> for OutputError {
     fn from(error: records::Error) -> Self {
         Self::Records(error)
+    }
+}
+
+impl From<PlayError> for OutputError {
+    fn from(error: PlayError) -> Self {
+        Self::Play(error)
     }
 }
 
@@ -1291,4 +1300,4 @@ fn chunk_summary_name(chunk: u32) -> String {
 }
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;

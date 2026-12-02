@@ -2,23 +2,98 @@
 
 use super::{INJECTION_WINDOW, opening::Opening};
 use minase::datagen::game::{CompletedGame, CompletedRecord};
-use minase::datagen::opening::generate_opening_candidate;
+use minase::datagen::opening::{CandidateError, generate_opening_candidate};
 use minase::datagen::statistics::Statistics;
-use minase::datagen::{
-    MATE_BAND_START, best_move_is_tactical, current_position_is_repeated, data_error, invalid_data,
-};
+use minase::datagen::{MATE_BAND_START, best_move_is_tactical, current_position_is_repeated};
 use minase::eval::nnue::Network;
 use minase::search::{
     DEFAULT_THREADS, HistoryTables, SearchError, SearchLimits, SearchResult, SearchSnapshot,
     TranspositionTable, search,
 };
-use minase::training::records::{Entry, Exclusion, GameRecord, Origin, Outcome, Policy, Value};
-use minase_core::rng::{XorShift64, derive_seed};
-use minase_core::{Color, Game, Move, MoveGenerator, Position, Rules};
-use std::{
-    io,
-    num::{NonZeroU64, NonZeroUsize},
+use minase::training::records::{
+    self, Entry, Exclusion, GameRecord, Origin, Outcome, Policy, Value,
 };
+use minase_core::rng::{XorShift64, derive_seed};
+use minase_core::{Color, Game, GameError, IllegalMove, Move, MoveGenerator, Position, Rules};
+use std::{
+    error::Error,
+    fmt,
+    num::{NonZeroU64, NonZeroUsize, TryFromIntError},
+};
+
+/// 自己対局が失敗した対局番号、操作、および原因。
+#[derive(Debug)]
+pub(super) struct PlayError {
+    game_number: u32,
+    kind: PlayErrorKind,
+}
+
+#[derive(Debug)]
+enum PlayErrorKind {
+    OpeningCandidate(CandidateError),
+    Search {
+        phase: SearchPhase,
+        source: SearchError,
+    },
+    SearchedNodesOverflow,
+    NoInjectionMoves,
+    RejectedInjectionMove(GameError),
+    RejectedBestMove(GameError),
+    IllegalBestMove(IllegalMove),
+    Record(records::Error),
+    IntegerConversion(TryFromIntError),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SearchPhase {
+    OpeningCandidate,
+    Regular,
+}
+
+impl fmt::Display for PlayError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "game {}: ", self.game_number)?;
+        match &self.kind {
+            PlayErrorKind::OpeningCandidate(source) => {
+                write!(f, "could not generate opening candidate: {source}")
+            }
+            PlayErrorKind::Search { phase, source } => match phase {
+                SearchPhase::OpeningCandidate => {
+                    write!(f, "opening candidate search failed: {source}")
+                }
+                SearchPhase::Regular => write!(f, "move search failed: {source}"),
+            },
+            PlayErrorKind::SearchedNodesOverflow => f.write_str("searched node count overflow"),
+            PlayErrorKind::NoInjectionMoves => f.write_str("no legal moves for random injection"),
+            PlayErrorKind::RejectedInjectionMove(source) => {
+                write!(f, "rejected random injection move: {source}")
+            }
+            PlayErrorKind::RejectedBestMove(source) => write!(f, "rejected best move: {source}"),
+            PlayErrorKind::IllegalBestMove(source) => {
+                write!(f, "search returned an illegal best move: {source}")
+            }
+            PlayErrorKind::Record(source) => write!(f, "could not build game record: {source}"),
+            PlayErrorKind::IntegerConversion(source) => {
+                write!(f, "integer conversion failed: {source}")
+            }
+        }
+    }
+}
+
+impl Error for PlayError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match &self.kind {
+            PlayErrorKind::OpeningCandidate(source) => Some(source),
+            PlayErrorKind::Search { source, .. } => Some(source),
+            PlayErrorKind::RejectedInjectionMove(source)
+            | PlayErrorKind::RejectedBestMove(source) => Some(source),
+            PlayErrorKind::IllegalBestMove(source) => Some(source),
+            PlayErrorKind::Record(source) => Some(source),
+            PlayErrorKind::IntegerConversion(source) => Some(source),
+            PlayErrorKind::NoInjectionMoves | PlayErrorKind::SearchedNodesOverflow => None,
+        }
+    }
+}
 
 /// 1局の生成に共通する探索と注入の設定。
 #[derive(Clone, Copy)]
@@ -99,31 +174,33 @@ impl EvaluationAdjudication {
     }
 }
 
+/// 対局の状態とノード上限を、探索資源を確保する前に検査する。
+fn prepare_search(game: &Game, nodes: u32) -> Result<(SearchSnapshot, SearchLimits), SearchError> {
+    let snapshot = SearchSnapshot::from_game(game)?;
+    let limits = SearchLimits::new(None, Some(u64::from(nodes)), None, None)?;
+    Ok((snapshot, limits))
+}
+
 /// 実際に行った探索だけを、候補の採否と記録の有無によらず集計する。
 fn search_position(
     nnue: &Network,
     game: &Game,
     nodes: u32,
     table: &mut TranspositionTable,
-    histories: &mut HistoryTables,
+    histories: &mut Option<HistoryTables>,
     stats: &mut Statistics,
-    context: &str,
-) -> io::Result<SearchResult> {
-    let snapshot = SearchSnapshot::from_game(game).map_err(|error| match error {
-        SearchError::NoLegalMoves => {
-            invalid_data(format!("{context} is ongoing but has no legal moves"))
-        }
-        _ => invalid_data(format!("{context} could not prepare search: {error}")),
-    })?;
-    let limits = SearchLimits::new(None, Some(u64::from(nodes)), None, None)
-        .map_err(|error| invalid_data(format!("{context} invalid search limits: {error}")))?;
-    let result =
-        search(nnue, &snapshot, &limits, DEFAULT_THREADS, table, histories).map_err(data_error)?;
+    phase: SearchPhase,
+) -> Result<SearchResult, PlayErrorKind> {
+    let (snapshot, limits) =
+        prepare_search(game, nodes).map_err(|source| PlayErrorKind::Search { phase, source })?;
+    let histories = histories.get_or_insert_with(|| HistoryTables::new(DEFAULT_THREADS));
+    let result = search(nnue, &snapshot, &limits, DEFAULT_THREADS, table, histories)
+        .map_err(|source| PlayErrorKind::Search { phase, source })?;
     stats.searched_positions += 1;
     stats.searched_nodes = stats
         .searched_nodes
         .checked_add(result.nodes)
-        .ok_or_else(|| invalid_data(format!("{context} searched node count overflow")))?;
+        .ok_or(PlayErrorKind::SearchedNodesOverflow)?;
     Ok(result)
 }
 
@@ -133,12 +210,12 @@ fn exclusion_reason(
     generator: &MoveGenerator,
     score: i32,
     best_move: Move,
-) -> io::Result<Exclusion> {
+) -> Result<Exclusion, IllegalMove> {
     Ok(if score.unsigned_abs() >= MATE_BAND_START {
         Exclusion::MateBand
     } else if game.position().is_in_check(generator) {
         Exclusion::Check
-    } else if best_move_is_tactical(game.position(), generator, best_move).map_err(data_error)? {
+    } else if best_move_is_tactical(game.position(), generator, best_move)? {
         Exclusion::Tactical
     } else if current_position_is_repeated(game) {
         Exclusion::Repetition
@@ -163,7 +240,7 @@ pub(super) fn play_game(
     game_number: u32,
     settings: PlaySettings,
     table: &mut TranspositionTable,
-) -> io::Result<CompletedGame> {
+) -> Result<CompletedGame, PlayError> {
     play_game_from_opening(nnue, rules, game_number, settings, table, None)
 }
 
@@ -211,10 +288,22 @@ pub(super) fn play_game_from_opening(
     settings: PlaySettings,
     table: &mut TranspositionTable,
     opening: Option<&Opening>,
-) -> io::Result<CompletedGame> {
+) -> Result<CompletedGame, PlayError> {
+    play_game_impl(nnue, rules, game_number, settings, table, opening)
+        .map_err(|kind| PlayError { game_number, kind })
+}
+
+fn play_game_impl(
+    nnue: &Network,
+    rules: Rules,
+    game_number: u32,
+    settings: PlaySettings,
+    table: &mut TranspositionTable,
+    opening: Option<&Opening>,
+) -> Result<CompletedGame, PlayErrorKind> {
     let game_seed = derive_seed(settings.base_seed, u64::from(game_number));
     table.clear();
-    let mut histories = HistoryTables::new(DEFAULT_THREADS);
+    let mut histories: Option<HistoryTables> = None;
     let mut stats = Statistics::default();
     let mut first_search = None;
     let (mut game, opening_moves) = if let Some(opening) = opening {
@@ -223,17 +312,16 @@ pub(super) fn play_game_from_opening(
         let mut opening_seed = derive_seed(game_seed.get(), 0);
         loop {
             if let Some((candidate, moves)) = generate_opening_candidate(rules, opening_seed)
-                .map_err(|error| {
-                    invalid_data(format!(
-                        "game {game_number} could not generate opening candidate: {error}"
-                    ))
-                })?
+                .map_err(PlayErrorKind::OpeningCandidate)?
             {
                 if candidate.ply_count() >= u32::from(settings.max_ply) {
                     break (candidate, moves);
                 }
                 table.clear();
-                histories.clear();
+                // 初回は探索入力の検査後に初期値の表を作る。再評価では表を初期値に戻す。
+                if let Some(histories) = &mut histories {
+                    histories.clear();
+                }
                 let result = search_position(
                     nnue,
                     &candidate,
@@ -241,7 +329,7 @@ pub(super) fn play_game_from_opening(
                     table,
                     &mut histories,
                     &mut stats,
-                    &format!("game {game_number} opening candidate"),
+                    SearchPhase::OpeningCandidate,
                 )?;
                 if settings.policy.accepts_opening(result.score) {
                     first_search = Some(result);
@@ -261,11 +349,11 @@ pub(super) fn play_game_from_opening(
         .into_iter()
         .map(|mv| {
             Entry::new(Some(mv), Value::None, Exclusion::None, Policy::None, None)
-                .map_err(data_error)
+                .map_err(PlayErrorKind::Record)
         })
-        .collect::<io::Result<Vec<_>>>()?;
+        .collect::<Result<Vec<_>, _>>()?;
     let ply_offset = opening.map_or(0, |opening| opening.origin.ply);
-    let start_ply = u16::try_from(ply_offset).map_err(data_error)?;
+    let start_ply = u16::try_from(ply_offset).map_err(PlayErrorKind::IntegerConversion)?;
     let opening_ply = game.ply_count();
     let (mut injection_plan, mut injection_rng) =
         plan_injections(game_seed, opening_ply, settings.random_moves);
@@ -288,11 +376,8 @@ pub(super) fn play_game_from_opening(
             first_search = None;
             adjudication.update(None, game.position().side_to_move(), settings.policy);
             let legal_moves = game.legal_moves();
-            let move_count = NonZeroUsize::new(legal_moves.len()).ok_or_else(|| {
-                invalid_data(format!(
-                    "game {game_number} is ongoing but has no legal moves"
-                ))
-            })?;
+            let move_count =
+                NonZeroUsize::new(legal_moves.len()).ok_or(PlayErrorKind::NoInjectionMoves)?;
             let selected = legal_moves[injection_rng.index(move_count)];
             entries.push(
                 Entry::new(
@@ -302,13 +387,10 @@ pub(super) fn play_game_from_opening(
                     Policy::None,
                     None,
                 )
-                .map_err(data_error)?,
+                .map_err(PlayErrorKind::Record)?,
             );
-            game.play(selected).map_err(|error| {
-                invalid_data(format!(
-                    "game {game_number} rejected random injection move: {error}"
-                ))
-            })?;
+            game.play(selected)
+                .map_err(PlayErrorKind::RejectedInjectionMove)?;
             stats.performed_injections += 1;
             let offset = usize::try_from(game.ply_count() - 1 - opening_ply)
                 .expect("an injection offset below 80 must fit in usize");
@@ -325,7 +407,7 @@ pub(super) fn play_game_from_opening(
                 table,
                 &mut histories,
                 &mut stats,
-                &format!("game {game_number}"),
+                SearchPhase::Regular,
             )?,
         };
         if let Some(winner) = adjudication.update(
@@ -346,28 +428,23 @@ pub(super) fn play_game_from_opening(
                     Policy::PlayedMove,
                     None,
                 )
-                .map_err(data_error)?,
+                .map_err(PlayErrorKind::Record)?,
             );
-            game.play(search_result.best_move).map_err(|error| {
-                invalid_data(format!("game {game_number} rejected best move: {error}"))
-            })?;
+            game.play(search_result.best_move)
+                .map_err(PlayErrorKind::RejectedBestMove)?;
             stats.searched_plies += 1;
             continue;
         }
         stats.recordable_positions += 1;
 
-        let score = i16::try_from(search_result.score).map_err(data_error)?;
+        let score = i16::try_from(search_result.score).map_err(PlayErrorKind::IntegerConversion)?;
         let exclusion = exclusion_reason(
             &game,
             &generator,
             search_result.score,
             search_result.best_move,
         )
-        .map_err(|error| {
-            invalid_data(format!(
-                "game {game_number} search returned an illegal best move: {error}"
-            ))
-        })?;
+        .map_err(PlayErrorKind::IllegalBestMove)?;
         match exclusion {
             Exclusion::MateBand => stats.excluded_mate_band += 1,
             Exclusion::Check => stats.excluded_check += 1,
@@ -389,12 +466,11 @@ pub(super) fn play_game_from_opening(
                 Policy::PlayedMove,
                 None,
             )
-            .map_err(data_error)?,
+            .map_err(PlayErrorKind::Record)?,
         );
 
-        game.play(search_result.best_move).map_err(|error| {
-            invalid_data(format!("game {game_number} rejected best move: {error}"))
-        })?;
+        game.play(search_result.best_move)
+            .map_err(PlayErrorKind::RejectedBestMove)?;
         stats.searched_plies += 1;
     }
 
@@ -412,7 +488,7 @@ pub(super) fn play_game_from_opening(
         Some(outcome) => {
             entries.push(
                 Entry::new(None, Value::None, Exclusion::None, Policy::None, None)
-                    .map_err(data_error)?,
+                    .map_err(PlayErrorKind::Record)?,
             );
             stats.recorded_positions = candidates.len() as u64;
             Some(
@@ -428,7 +504,7 @@ pub(super) fn play_game_from_opening(
                     start_position,
                     entries,
                 )
-                .map_err(data_error)?,
+                .map_err(PlayErrorKind::Record)?,
             )
         }
         None => {
@@ -525,62 +601,58 @@ mod tests {
     }
 
     #[test]
-    fn search_input_errors_identify_the_game_and_failed_operation() {
-        let empty = Game::from_position(Rules::LISHOGI, Position::empty(Color::Black));
-        let mut finished = Game::new(Rules::LISHOGI);
-        finished.agree_draw().unwrap();
-        for (game, expected) in [
-            (&empty, "game 37 is ongoing but has no legal moves"),
-            (
-                &finished,
-                "game 37 could not prepare search: search requires an ongoing game",
-            ),
-        ] {
-            let error = search_position(
-                &crate::selfplay_gen::test_support::fixed_network(),
-                game,
-                100,
-                &mut test_table(),
-                &mut HistoryTables::new(DEFAULT_THREADS),
-                &mut Statistics::default(),
-                "game 37",
-            )
-            .err()
-            .unwrap();
-            assert_eq!(error.kind(), io::ErrorKind::InvalidData);
-            assert_eq!(error.to_string(), expected);
-        }
+    fn search_input_preserves_no_legal_moves_in_an_ongoing_game() {
+        let game = Game::from_position(Rules::LISHOGI, Position::empty(Color::Black));
+        assert!(matches!(
+            prepare_search(&game, 100),
+            Err(SearchError::NoLegalMoves)
+        ));
     }
 
     #[test]
-    fn opening_and_regular_search_failures_identify_the_game_and_operation() {
+    fn search_input_preserves_game_finished_by_draw_agreement() {
+        let mut game = Game::new(Rules::LISHOGI);
+        game.agree_draw().unwrap();
+        assert!(matches!(
+            prepare_search(&game, 100),
+            Err(SearchError::FinishedGame)
+        ));
+    }
+
+    #[test]
+    fn opening_and_regular_search_failures_identify_the_game_and_phase() {
         let openings = opening_for_position(&Position::initial(), 0);
-        for (opening, expected) in [
-            (
-                None,
-                "game 37 opening candidate invalid search limits: search node limit must be non-zero",
-            ),
-            (
-                Some(&openings[0]),
-                "game 37 invalid search limits: search node limit must be non-zero",
-            ),
-        ] {
+        let nnue = crate::selfplay_gen::test_support::fixed_network();
+        let mut table = test_table();
+        let settings = PlaySettings {
+            nodes: 0,
+            ..test_settings(7, 0, 200)
+        };
+        let mut failed_search = |game_number, opening, expected_phase| {
             let error = play_game_from_opening(
-                &crate::selfplay_gen::test_support::fixed_network(),
+                &nnue,
                 Rules::LISHOGI,
-                37,
-                PlaySettings {
-                    nodes: 0,
-                    ..test_settings(7, 0, 200)
-                },
-                &mut test_table(),
+                game_number,
+                settings,
+                &mut table,
                 opening,
             )
-            .err()
-            .unwrap();
-            assert_eq!(error.kind(), io::ErrorKind::InvalidData);
-            assert_eq!(error.to_string(), expected);
-        }
+            .expect_err("a search with a zero node limit must fail");
+            assert_eq!(error.game_number, game_number);
+            match &error.kind {
+                PlayErrorKind::Search {
+                    phase,
+                    source: SearchError::ZeroNodeLimit,
+                } => assert_eq!(*phase, expected_phase),
+                other => {
+                    panic!("expected a search failure with a zero node limit, got {other:?}")
+                }
+            }
+            error
+        };
+        let opening_error = failed_search(37, None, SearchPhase::OpeningCandidate);
+        failed_search(1234, Some(&openings[0]), SearchPhase::Regular);
+        super::super::output::tests::assert_play_error_conversion(opening_error);
     }
 
     /// 指定条件の対局について序盤と注入計画を再現する。

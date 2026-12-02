@@ -7,16 +7,43 @@ use crate::selfplay_gen::{
     test_support::{TemporaryDirectory, fixed_network, test_table},
 };
 use fs2::FileExt;
+use minase::search::SearchError;
 use minase::training::records::{Entry, GameRecord, Origin, Outcome, Policy, TeacherKind};
 use minase_core::{Position, to_sfen};
 use sha2::{Digest, Sha256};
 use std::{
+    error::Error,
     fs::{FileTimes, OpenOptions},
     io::Cursor,
     time::{Duration, UNIX_EPOCH},
 };
 
 const COMMIT: &str = "0123456789abcdef0123456789abcdef01234567";
+
+/// 段1で得た失敗を使い、出力とコマンドの境界で失敗の文脈と原因が保たれることを確かめる。
+pub(in crate::selfplay_gen) fn assert_play_error_conversion(error: PlayError) {
+    let error = data_error(OutputError::from(error));
+    assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+    let message = error.to_string();
+    assert!(message.contains("game 37"), "{message}");
+    assert!(message.contains("opening candidate search"), "{message}");
+
+    let output_error = error
+        .get_ref()
+        .unwrap()
+        .downcast_ref::<OutputError>()
+        .unwrap();
+    assert!(matches!(output_error, OutputError::Play(_)));
+    let play_error = output_error
+        .source()
+        .expect("output error should retain the play error")
+        .downcast_ref::<PlayError>()
+        .unwrap();
+    assert_eq!(
+        play_error.source().unwrap().downcast_ref::<SearchError>(),
+        Some(&SearchError::ZeroNodeLimit)
+    );
+}
 
 fn nz_u16(value: u16) -> NonZeroU16 {
     NonZeroU16::new(value).unwrap()
