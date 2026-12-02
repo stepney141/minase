@@ -1,7 +1,8 @@
 //! 子プロセスの起動、送受信、および後始末。
 
 use crate::harness::engine::cecp::{cecp_fixed_time_text, cecp_level_text, cecp_memory_text};
-use crate::harness::engine::channel::receive_until;
+use crate::harness::engine::channel::{receive_line, receive_until};
+use crate::harness::engine::resources::{EngineResourceUsage, process_resource_usage};
 use crate::harness::failure::EngineFailure;
 use crate::harness::limit::SearchLimit;
 use crate::harness::player::{PlayerConfig, Protocol};
@@ -13,7 +14,7 @@ use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc;
 use std::sync::mpsc::Receiver;
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use std::{io, thread};
 
 /// エンジンの異常と、測定全体を中止するネットの誤りを区別する。
@@ -50,8 +51,16 @@ impl From<EngineFailure> for InitializationError {
     }
 }
 
-/// 読み取りスレッドからプロトコル出力を受け取る外部エンジン。
-pub(in crate::harness) struct EngineProcess {
+/// 相手のエンジンとの通信、経過時間、資源使用量を観測する接続。
+pub(in crate::harness) trait Link {
+    fn send(&mut self, line: &str) -> Result<(), EngineFailure>;
+    fn receive(&self, timeout: Duration) -> Result<String, EngineFailure>;
+    fn now(&self) -> Instant;
+    fn resource_usage(&self) -> EngineResourceUsage;
+}
+
+/// 子プロセス、そのパイプ、および読み取りスレッドを所有する接続。
+pub(in crate::harness) struct ProcessLink {
     /// エンジンの子プロセス。
     pub(super) child: Child,
     /// エンジンの標準入力。dropで読み取りスレッドの回収前に閉じる。
@@ -60,6 +69,11 @@ pub(in crate::harness) struct EngineProcess {
     pub(super) lines: Receiver<io::Result<String>>,
     /// 読み取りスレッドのハンドル。dropで回収する。
     reader: Option<JoinHandle<()>>,
+}
+
+/// 接続上で外部エンジンのプロトコルを駆動する。
+pub(in crate::harness) struct EngineProcess<L: Link> {
+    pub(super) link: L,
     /// 1回の応答を待つ期限。
     pub(super) timeout: Duration,
     /// エンジンとの通信プロトコル。
@@ -70,14 +84,9 @@ pub(in crate::harness) struct EngineProcess {
     pub(super) pondering: Option<Move>,
 }
 
-impl EngineProcess {
+impl ProcessLink {
     /// プロセスと標準出力読み取りスレッドを起動する。
-    pub(super) fn spawn(
-        path: &std::path::Path,
-        args: &[String],
-        protocol: Protocol,
-        timeout: Duration,
-    ) -> Result<Self, EngineFailure> {
+    fn spawn(path: &std::path::Path, args: &[String]) -> Result<Self, EngineFailure> {
         let mut child = Command::new(path)
             .args(args)
             .stdin(Stdio::piped())
@@ -114,75 +123,128 @@ impl EngineProcess {
             input: Some(input),
             lines,
             reader: Some(reader),
-            timeout,
-            protocol,
-            sent_moves: 0,
-            pondering: None,
         })
+    }
+}
+
+impl Link for ProcessLink {
+    fn send(&mut self, line: &str) -> Result<(), EngineFailure> {
+        let input = self.input.as_mut().ok_or(EngineFailure::Crash)?;
+        writeln!(input, "{line}").map_err(|_| EngineFailure::Crash)?;
+        input.flush().map_err(|_| EngineFailure::Crash)
+    }
+
+    fn receive(&self, timeout: Duration) -> Result<String, EngineFailure> {
+        receive_line(&self.lines, timeout)
+    }
+
+    fn now(&self) -> Instant {
+        Instant::now()
+    }
+
+    fn resource_usage(&self) -> EngineResourceUsage {
+        process_resource_usage(self.child.id())
+    }
+}
+
+impl EngineProcess<ProcessLink> {
+    pub(super) fn spawn(
+        path: &std::path::Path,
+        args: &[String],
+        protocol: Protocol,
+        timeout: Duration,
+    ) -> Result<Self, EngineFailure> {
+        Ok(Self::connected(
+            ProcessLink::spawn(path, args)?,
+            protocol,
+            timeout,
+        ))
     }
 
     /// 局ごとのプロセスを起動し、プロトコルの初期化を完了する。
-    ///
-    /// USIでは握手の後に[`Self::initialize_usi`]を行い、ネットの報告値と記録値を照合する。
-    /// 一致した場合に`usinewgame`を送り、形式の誤りと不一致は反則負けから区別して返す。
-    /// CECPの初期化列は[`super::cecp`]に従う。
     pub(in crate::harness) fn start(
         config: &PlayerConfig,
         seed: u64,
         timeout: Duration,
     ) -> Result<Self, InitializationError> {
         let mut process = Self::spawn(&config.path, &config.args, config.protocol, timeout)?;
-        match config.protocol {
+        process.initialize(config, seed)?;
+        Ok(process)
+    }
+}
+
+impl<L: Link> EngineProcess<L> {
+    pub(in crate::harness) fn connected(link: L, protocol: Protocol, timeout: Duration) -> Self {
+        Self {
+            link,
+            timeout,
+            protocol,
+            sent_moves: 0,
+            pondering: None,
+        }
+    }
+
+    /// 接続済みのエンジンを対局の開始まで初期化する。
+    ///
+    /// USIでは握手の後に[`Self::initialize_usi`]を行い、ネットの報告値と記録値を照合する。
+    /// 一致した場合に`usinewgame`を送り、形式の誤りと不一致は反則負けから区別して返す。
+    /// CECPの初期化列は[`super::cecp`]に従う。
+    pub(in crate::harness) fn initialize(
+        &mut self,
+        config: &PlayerConfig,
+        seed: u64,
+    ) -> Result<(), InitializationError> {
+        match self.protocol {
             Protocol::Usi => {
-                process.read_usi_declarations()?;
-                let received = process.initialize_usi(config, seed)?;
+                self.read_usi_declarations()?;
+                let received = self.initialize_usi(config, seed)?;
                 if received != config.network_sha256 {
                     return Err(InitializationError::Network(NetworkError::Mismatch {
                         recorded: config.network_sha256.clone(),
                         received,
                     }));
                 }
-                process.send("usinewgame")?;
+                self.send("usinewgame")?;
             }
             Protocol::Cecp => {
-                process.send("xboard")?;
-                process.send("protover 2")?;
-                let declarations = process.read_cecp_features()?;
+                self.send("xboard")?;
+                self.send("protover 2")?;
+                let declarations = self.read_cecp_features()?;
                 if declarations.contains("RuleSet") {
-                    process.send(&format!("option RuleSet={}", config.rules_source))?;
+                    self.send(&format!("option RuleSet={}", config.rules_source))?;
                 }
                 for (name, value) in &config.options {
                     if !declarations.contains(name) {
                         return Err(InitializationError::UndeclaredCecpOption(name.clone()));
                     }
-                    process.send(&format!("option {name}={value}"))?;
+                    self.send(&format!("option {name}={value}"))?;
                 }
-                process.send(&cecp_memory_text(config.hash_mb))?;
-                process.send("new")?;
-                process.send("variant chu")?;
-                process.send("easy")?;
-                process.send("nopost")?;
-                process.send("force")?;
+                self.send(&cecp_memory_text(config.hash_mb))?;
+                self.send("new")?;
+                self.send("variant chu")?;
+                self.send("easy")?;
+                self.send("nopost")?;
+                self.send("force")?;
                 match config.limit {
                     SearchLimit::Fixed {
                         depth: Some(depth),
                         nodes: None,
-                    } => process.send(&format!("sd {depth}"))?,
+                    } => self.send(&format!("sd {depth}"))?,
                     SearchLimit::Time(time) if time.byoyomi_ms > 0 => {
-                        process.send(&cecp_fixed_time_text(time))?;
+                        self.send(&cecp_fixed_time_text(time))?;
                     }
                     SearchLimit::Time(time) => {
-                        process.send(&cecp_level_text(time))?;
+                        self.send(&cecp_level_text(time))?;
                     }
                     SearchLimit::Fixed { .. } | SearchLimit::Movetime { .. } => {
                         unreachable!("CECP limits are validated during player resolution")
                     }
                 }
-                process.send("ping 0")?;
-                process.receive_until(|line| line.trim() == "pong 0")?;
+                self.send("ping 0")?;
+                self.receive_until(|line| line.trim() == "pong 0")?;
             }
         }
-        Ok(process)
+        Ok(())
     }
 
     /// 握手後のオプション送信と`isready`を、事前の起動と各対局で共有する。
@@ -251,9 +313,7 @@ impl EngineProcess {
 
     /// エンジンへ1行を送る。
     pub(super) fn send(&mut self, line: &str) -> Result<(), EngineFailure> {
-        let input = self.input.as_mut().ok_or(EngineFailure::Crash)?;
-        writeln!(input, "{line}").map_err(|_| EngineFailure::Crash)?;
-        input.flush().map_err(|_| EngineFailure::Crash)
+        self.link.send(line)
     }
 
     /// 条件を満たす行を、呼び出し全体の期限まで受信する。
@@ -261,13 +321,23 @@ impl EngineProcess {
         &self,
         predicate: impl FnMut(&str) -> bool,
     ) -> Result<String, EngineFailure> {
-        receive_until(&self.lines, self.timeout, predicate)
+        receive_until(&self.link, self.timeout, predicate)
+    }
+
+    /// 子プロセスが終了する前にCPU時間と最大常駐メモリを読み取る。
+    pub(in crate::harness) fn resource_usage(&self) -> EngineResourceUsage {
+        self.link.resource_usage()
     }
 }
 
-impl Drop for EngineProcess {
+impl<L: Link> Drop for EngineProcess<L> {
     fn drop(&mut self) {
         self.stop_ponder();
+    }
+}
+
+impl Drop for ProcessLink {
+    fn drop(&mut self) {
         // 標準入力を先に閉じる。ラッパースクリプト経由で起動したエンジンは
         // killでは止まらず、入力のEOFで終了して初めて出力パイプが閉じるため、
         // この順序でないと読み取りスレッドの回収が止まる。

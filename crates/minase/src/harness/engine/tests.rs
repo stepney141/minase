@@ -2,11 +2,13 @@
 
 use crate::harness::clock::GameClocks;
 use crate::harness::engine::process::{EngineProcess, InitializationError};
-use crate::harness::engine::{EngineResponse, EngineScore, ThinkRequest};
-use crate::harness::failure::{EngineFailure, FailureCounts};
-use crate::harness::game::{PlayedGame, play_game};
+use crate::harness::engine::test_support::{ScriptStep, ScriptedLink};
+use crate::harness::engine::{
+    EngineResourceUsage, EngineResponse, EngineScore, Link, ThinkRequest, ThinkResult,
+};
+use crate::harness::failure::EngineFailure;
+use crate::harness::game::{PlayedGame, play_game, play_started_game};
 use crate::harness::limit::parse_search_limit;
-use crate::harness::pair::record_game_failure;
 use crate::harness::player::{PlayerConfig, Protocol, parse_player_spec, resolve_player};
 use crate::harness::ponder_stats::{PonderCounts, count_ponder_game};
 use crate::harness::records::convert::recorded_game;
@@ -49,7 +51,8 @@ for raw in sys.stdin:
     if not line.startswith(expected):
         print('expected ' + expected + ', received ' + line, file=sys.stderr, flush=True)
         sys.exit(1)
-    time.sleep(delay / 1000)
+    if delay:
+        time.sleep(delay / 1000)
     end = cpu_time() + cpu / 1000
     remaining = end - cpu_time()
     while remaining > 0:
@@ -57,12 +60,6 @@ for raw in sys.stdin:
         while time.process_time() < deadline:
             pass
         remaining = end - cpu_time()
-    if '$CHECK_MISS_CLOCK' in output:
-        words = line.split()
-        assert int(words[words.index('btime') + 1]) <= 880, line
-        assert int(words[words.index('wtime') + 1]) == 1000, line
-        assert int(words[words.index('binc') + 1]) == 50, line
-        output = output.replace('$CHECK_MISS_CLOCK', '')
     if output:
         print(output.replace('$INPUT', line), flush=True)
 "#,
@@ -122,37 +119,41 @@ fn seed() -> NonZeroU64 {
     NonZeroU64::new(1).unwrap()
 }
 
-// docs/plans/archived/movetime-deadline.md: 遅れた応答は着手として採用せず、時間切れの手として記録・集計する。
+// docs/plans/archived/movetime-deadline.md: 1 nsでも遅れた投了は時間切れとして記録する。
 #[test]
-fn movetime_game_records_and_counts_time_forfeits() {
-    let a = fake(
-        vec![
-            step("position startpos", ""),
-            ("go movetime 1", 20, "bestmove resign".to_owned(), 0),
+fn movetime_forfeit_takes_precedence_over_resignation() {
+    let limit = parse_search_limit("movetime=1,timemargin=0").unwrap();
+    let mut a = scripted(
+        Protocol::Usi,
+        [
+            ScriptStep::new("position startpos"),
+            ScriptStep::new("go movetime 1")
+                .reply(Duration::from_nanos(1_000_001), "bestmove resign"),
         ],
-        "movetime=1,timemargin=0",
     );
-    let b = fake(vec![], "movetime=1,timemargin=0");
-    let result = play_game(
+    let mut b = scripted(Protocol::Usi, []);
+    let result = play_started_game(
         Game::new(Rules::JCSA),
         vec![],
         vec![],
         100,
         Color::Black,
-        &a,
+        limit,
         seed(),
-        &b,
+        &mut a,
+        limit,
         seed(),
-        Duration::from_secs(5),
+        &mut b,
         false,
         &AtomicBool::new(false),
+        Instant::now(),
     )
-    .unwrap()
     .unwrap();
-    assert_eq!(result.record.turns.len(), 1);
-    let turn = &result.record.turns[0];
+    let [turn] = result.record.turns.as_slice() else {
+        panic!("a forfeit after the first response must record one turn");
+    };
     assert_eq!(turn.side, StoredColor::Black);
-    assert!(turn.think_time_ns > 1_000_000);
+    assert_eq!(turn.think_time_ns, 1_000_001);
     assert_eq!(
         turn.response,
         TurnResponse::Failure {
@@ -166,15 +167,44 @@ fn movetime_game_records_and_counts_time_forfeits() {
             reason: FailureKind::TimeForfeit,
         }
     );
-    let mut counts = FailureCounts::default();
-    record_game_failure(result.played, &mut counts);
-    assert_eq!(
-        counts,
-        FailureCounts {
-            time_forfeits: 1,
-            ..FailureCounts::default()
-        }
+}
+
+#[test]
+fn movetime_sends_go_to_the_engine_process() {
+    let config = fake(
+        vec![
+            step("position startpos", ""),
+            step("go movetime 1", "bestmove resign"),
+        ],
+        "movetime=1,timemargin=0",
     );
+    let mut process = EngineProcess::start(&config, 1, Duration::from_secs(2)).unwrap();
+    let clocks = GameClocks::new(Color::Black, config.limit, config.limit);
+    let result = process
+        .bestmove(&[], &[], &clocks, Color::Black, config.limit)
+        .unwrap();
+    assert_eq!(result.response, EngineResponse::Resigned);
+}
+
+fn scripted(
+    protocol: Protocol,
+    steps: impl IntoIterator<Item = ScriptStep>,
+) -> EngineProcess<ScriptedLink> {
+    EngineProcess::connected(
+        ScriptedLink::new(steps, EngineResourceUsage::default()),
+        protocol,
+        Duration::from_millis(300),
+    )
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn live_engine_resources_are_read_from_proc() {
+    let config = fake(vec![], "depth=1");
+    let process = EngineProcess::start(&config, 1, Duration::from_secs(2)).unwrap();
+    let usage = process.resource_usage();
+    assert!(usage.cpu_time_ns.is_some());
+    assert!(usage.peak_rss_bytes.unwrap() > 0);
 }
 
 // [`super::ponder`]の契約を検査する。
@@ -286,132 +316,164 @@ fn both_engines_ponder_hit_and_stop_on_resignation() {
     assert_eq!(off[0].starts + off[0].hits + off[1].starts + off[1].hits, 0);
 }
 
-// [`super::ponder`]の契約を検査する。
-// 外れの読み捨て後にinfoが混ざらず、stopの遅れが時計と消費時間に入る。
-#[test]
-fn ponder_miss_discards_old_output_and_debits_stop_time() {
-    for early in [false, true] {
-        let (m, moves) = line_of_play(2);
-        let mut game = Game::new(Rules::JCSA);
-        game.play(moves[0]).unwrap();
-        let z = game
-            .legal_moves()
-            .into_iter()
-            .find(|mv| *mv != moves[1])
-            .unwrap();
-        let z_text =
-            usi::text(game.position(), z, &MoveGenerator::new(game.rules().moves)).unwrap();
-        let history = vec![m[0].clone(), z_text];
-        let stale = "info depth 99 score cp 999 time 999\ninfo string stop hard\nbestmove invalid";
-        let a = fake(
-            vec![
-                step(&position(&m), ""),
-                step(
-                    "go ponder btime 1000 wtime 1000 binc 50 winc 50 byoyomi 0",
-                    if early { stale } else { "" },
-                ),
-                (
-                    "stop",
-                    if early { 0 } else { 120 },
-                    if early {
-                        String::new()
-                    } else {
-                        stale.to_owned()
-                    },
-                    0,
-                ),
-                step(&position(&history), ""),
-                (
-                    "go btime ",
-                    80,
-                    if early {
-                        "bestmove resign".to_owned()
-                    } else {
-                        "$CHECK_MISS_CLOCKbestmove resign".to_owned()
-                    },
-                    0,
-                ),
-            ],
-            "time=1000+50",
-        );
-        let mut process = EngineProcess::start(&a, 1, Duration::from_secs(2)).unwrap();
-        let mut clocks = GameClocks::new(Color::Black, a.limit, a.limit);
-        process.start_ponder(
-            &game,
-            &m[..1],
-            Some(&m[1]),
-            &clocks.think_request(Color::Black, a.limit),
-        );
-        let response = process
-            .bestmove(&history, &[moves[0], z], &clocks, Color::Black, a.limit)
-            .unwrap();
-        assert_eq!(response.response, EngineResponse::Resigned);
-        assert!(response.evaluation.is_none());
-        assert!(response.stop_reason.is_none());
-        assert!(response.completed_time_ms.is_none());
-        assert!(response.elapsed >= Duration::from_millis(if early { 80 } else { 200 }));
-        clocks
-            .get_mut(Color::Black)
-            .unwrap()
-            .update(response.elapsed)
-            .unwrap();
-        assert_eq!(
-            clocks.get(Color::Black).unwrap().remaining,
-            Duration::from_millis(1050).saturating_sub(response.elapsed)
-        );
-    }
+fn unexpected_reply(game: &Game, predicted: Move) -> (String, Move) {
+    let actual = game
+        .legal_moves()
+        .into_iter()
+        .find(|mv| *mv != predicted)
+        .unwrap();
+    let text = usi::text(
+        game.position(),
+        actual,
+        &MoveGenerator::new(game.rules().moves),
+    )
+    .unwrap();
+    (text, actual)
 }
 
-// [`super::ponder`]の契約を検査する。
+// 即答する実プロセスで、stopのbestmoveまで古い探索情報を捨てる。
 #[test]
-fn ponder_miss_uses_one_response_deadline() {
-    let (m, moves) = line_of_play(2);
+fn ponder_miss_discards_old_output_from_engine_process() {
+    let (history, moves) = line_of_play(2);
     let mut game = Game::new(Rules::JCSA);
     game.play(moves[0]).unwrap();
-    let a = fake(
+    let (actual, actual_move) = unexpected_reply(&game, moves[1]);
+    let actual_history = [history[0].clone(), actual];
+    let config = fake(
         vec![
-            step(&position(&m), ""),
+            step(&position(&history), ""),
             step("go ponder", ""),
-            ("stop", 180, "bestmove stale".to_owned(), 0),
-            step("position startpos", ""),
-            ("go btime", 180, "bestmove resign".to_owned(), 0),
-        ],
-        "time=1000+0",
-    );
-    let mut process = EngineProcess::start(&a, 1, Duration::from_secs(2)).unwrap();
-    process.timeout = Duration::from_millis(300);
-    let clocks = GameClocks::new(Color::Black, a.limit, a.limit);
-    process.start_ponder(
-        &game,
-        &m[..1],
-        Some(&m[1]),
-        &clocks.think_request(Color::Black, a.limit),
-    );
-    assert!(matches!(
-        process.bestmove(&[], &[], &clocks, Color::Black, a.limit),
-        Err(EngineFailure::Timeout)
-    ));
-}
-
-// [`super::ponder`]の契約を検査する。
-#[test]
-fn ponder_hit_excludes_opponent_time_and_uses_updated_clock() {
-    let (m, moves) = line_of_play(2);
-    let mut game = Game::new(Rules::JCSA);
-    game.play(moves[0]).unwrap();
-    let a = fake(
-        vec![
-            step(&position(&m), ""),
             step(
-                "go ponder btime 950 wtime 1000 binc 50 winc 50 byoyomi 0",
-                "info depth 3 score cp 7 time 20",
+                "stop",
+                "info depth 99 score cp 999 time 999\ninfo string stop hard\nbestmove invalid",
             ),
-            ("ponderhit", 30, "bestmove resign".to_owned(), 0),
+            step(&position(&actual_history), ""),
+            step("go btime ", "bestmove resign"),
         ],
         "time=1000+50",
     );
-    let mut process = EngineProcess::start(&a, 1, Duration::from_secs(2)).unwrap();
-    let mut clocks = GameClocks::new(Color::Black, a.limit, a.limit);
+    let mut process = EngineProcess::start(&config, 1, Duration::from_secs(2)).unwrap();
+    let clocks = GameClocks::new(Color::Black, config.limit, config.limit);
+    process.start_ponder(
+        &game,
+        &history[..1],
+        Some(&history[1]),
+        &clocks.think_request(Color::Black, config.limit),
+    );
+    let response = process
+        .bestmove(
+            &actual_history,
+            &[moves[0], actual_move],
+            &clocks,
+            Color::Black,
+            config.limit,
+        )
+        .unwrap();
+    assert_eq!(response.response, EngineResponse::Resigned);
+    assert!(response.evaluation.is_none());
+    assert!(response.stop_reason.is_none());
+    assert!(response.completed_time_ms.is_none());
+}
+
+fn scripted_ponder_miss(
+    stop: ScriptStep,
+    position_time: Duration,
+    go: ScriptStep,
+) -> (
+    EngineProcess<ScriptedLink>,
+    Result<ThinkResult, EngineFailure>,
+) {
+    let (history, moves) = line_of_play(2);
+    let mut game = Game::new(Rules::JCSA);
+    game.play(moves[0]).unwrap();
+    let (actual, actual_move) = unexpected_reply(&game, moves[1]);
+    let actual_history = [history[0].clone(), actual];
+    let mut process = scripted(
+        Protocol::Usi,
+        [
+            ScriptStep::new(position(&history)),
+            ScriptStep::new("go ponder btime 1000 wtime 1000 binc 50 winc 50 byoyomi 0"),
+            stop,
+            ScriptStep::new(position(&actual_history)).taking(position_time),
+            go,
+        ],
+    );
+    let limit = parse_search_limit("time=1000+50").unwrap();
+    let clocks = GameClocks::new(Color::Black, limit, limit);
+    process.start_ponder(
+        &game,
+        &history[..1],
+        Some(&history[1]),
+        &clocks.think_request(Color::Black, limit),
+    );
+    let response = process.bestmove(
+        &actual_history,
+        &[moves[0], actual_move],
+        &clocks,
+        Color::Black,
+        limit,
+    );
+    (process, response)
+}
+
+#[test]
+fn ponder_miss_uses_one_response_deadline() {
+    let (process, response) = scripted_ponder_miss(
+        ScriptStep::new("stop")
+            .taking(Duration::from_millis(40))
+            .reply(Duration::from_millis(180), "bestmove stale"),
+        Duration::ZERO,
+        ScriptStep::new("go btime 820 wtime 1000 binc 50 winc 50 byoyomi 0")
+            .reply(Duration::from_millis(360), "bestmove resign"),
+    );
+    assert!(matches!(response, Err(EngineFailure::Timeout)));
+    assert_eq!(process.link.elapsed(), Duration::from_millis(300));
+    assert_eq!(
+        process.link.receive(Duration::from_millis(60)).unwrap(),
+        "bestmove resign"
+    );
+}
+
+#[test]
+fn ponder_miss_debits_stop_and_position_time_and_counts_thinking_from_stop() {
+    let (process, response) = scripted_ponder_miss(
+        ScriptStep::new("stop")
+            .taking(Duration::from_millis(30))
+            .reply(Duration::from_millis(90), "info depth 99 score cp 999")
+            .reply(Duration::from_millis(100), "bestmove stale"),
+        Duration::from_millis(20),
+        ScriptStep::new("go btime 880 wtime 1000 binc 50 winc 50 byoyomi 0")
+            .reply(Duration::from_millis(200), "bestmove resign")
+            .reply(Duration::from_millis(200), "# after bestmove"),
+    );
+    let response = response.unwrap();
+    assert_eq!(response.response, EngineResponse::Resigned);
+    assert_eq!(response.elapsed, Duration::from_millis(200));
+    assert_eq!(
+        process.link.receive(Duration::ZERO).unwrap(),
+        "# after bestmove"
+    );
+}
+
+#[test]
+fn ponder_hit_excludes_opponent_time_and_uses_updated_clock() {
+    let (history, moves) = line_of_play(2);
+    let mut game = Game::new(Rules::JCSA);
+    game.play(moves[0]).unwrap();
+    let mut process = scripted(
+        Protocol::Usi,
+        [
+            ScriptStep::new(position(&history)),
+            ScriptStep::new("go ponder btime 950 wtime 1000 binc 50 winc 50 byoyomi 0")
+                .reply(Duration::from_millis(20), "info depth 3 score cp 7 time 20"),
+            ScriptStep::new("ponderhit")
+                .taking(Duration::from_millis(30))
+                .reply(Duration::from_millis(275), "bestmove resign")
+                .reply(Duration::from_millis(280), "# after bestmove"),
+        ],
+    );
+    let limit = parse_search_limit("time=1000+50").unwrap();
+    let mut clocks = GameClocks::new(Color::Black, limit, limit);
     clocks
         .get_mut(Color::Black)
         .unwrap()
@@ -419,18 +481,21 @@ fn ponder_hit_excludes_opponent_time_and_uses_updated_clock() {
         .unwrap();
     process.start_ponder(
         &game,
-        &m[..1],
-        Some(&m[1]),
-        &clocks.think_request(Color::Black, a.limit),
+        &history[..1],
+        Some(&history[1]),
+        &clocks.think_request(Color::Black, limit),
     );
-    let opponent_started = Instant::now();
-    std::thread::sleep(Duration::from_millis(250));
+    process.link.advance(Duration::from_millis(250));
     let result = process
-        .bestmove(&m, &moves, &clocks, Color::Black, a.limit)
+        .bestmove(&history, &moves, &clocks, Color::Black, limit)
         .unwrap();
-    assert!(result.elapsed >= Duration::from_millis(30));
-    assert!(opponent_started.elapsed() - result.elapsed >= Duration::from_millis(250));
+    assert_eq!(result.response, EngineResponse::Resigned);
+    assert_eq!(result.elapsed, Duration::from_millis(30));
     assert_eq!(result.evaluation.unwrap().score, EngineScore::Cp(7));
+    assert_eq!(
+        process.link.receive(Duration::ZERO).unwrap(),
+        "# after bestmove"
+    );
 }
 
 // [`super::ponder`]の契約を検査する。
@@ -533,7 +598,7 @@ fn ponder_cleanup_keeps_result_when_stop_times_out_and_drop_reaps() {
     );
     let mut process = EngineProcess::start(&a, 1, Duration::from_secs(2)).unwrap();
     process.timeout = Duration::from_millis(100);
-    let pid = process.child.id();
+    let pid = process.link.child.id();
     let mut game = Game::new(Rules::JCSA);
     game.play(moves[0]).unwrap();
     let clocks = GameClocks::new(Color::Black, a.limit, a.limit);
@@ -579,7 +644,7 @@ fn ponder_cleanup_keeps_result_when_stop_times_out_and_drop_reaps() {
     // 子からの本物の応答を、受信側が読み取るまで送信が完了しないチャネルへ中継する。
     // Dropが応答を捨てずに終了すると、このチャネルは送信を拒否する。
     let (sender, observer) = std::sync::mpsc::sync_channel(0);
-    let from_child = std::mem::replace(&mut process.lines, observer);
+    let from_child = std::mem::replace(&mut process.link.lines, observer);
     let stopped = std::thread::spawn(move || {
         let response = from_child
             .recv_timeout(Duration::from_secs(2))
@@ -606,19 +671,19 @@ fn ponder_start_send_failure_allows_normal_search_and_reports_closed_input() {
     let mut game = Game::new(Rules::JCSA);
     game.play(moves[0]).unwrap();
     let clocks = GameClocks::new(Color::Black, a.limit, a.limit);
-    let input = process.input.take().unwrap();
+    let input = process.link.input.take().unwrap();
     process.start_ponder(
         &game,
         &m[..1],
         Some(&m[1]),
         &clocks.think_request(Color::Black, a.limit),
     );
-    process.input = Some(input);
+    process.link.input = Some(input);
     let result = process
         .bestmove(&m, &moves, &clocks, Color::Black, a.limit)
         .unwrap();
     assert!(matches!(result.response, EngineResponse::Resigned));
-    drop(process.input.take());
+    drop(process.link.input.take());
     assert!(matches!(
         process.bestmove(&m, &moves, &clocks, Color::Black, a.limit),
         Err(EngineFailure::Crash)
@@ -1009,6 +1074,83 @@ print('# turn complete', flush=True)
 
     assert_eq!(result.response, EngineResponse::Move("g9g8".to_owned()));
     assert_eq!(process.receive_until(|_| true).unwrap(), "# turn complete");
+}
+
+fn scripted_cecp_turn(
+    move_at: Duration,
+    pong_at: Duration,
+) -> (
+    EngineProcess<ScriptedLink>,
+    Result<ThinkResult, EngineFailure>,
+) {
+    let mut process = scripted(
+        Protocol::Cecp,
+        [
+            ScriptStep::new("time 700").taking(Duration::from_millis(10)),
+            ScriptStep::new("otim 900"),
+            ScriptStep::new("go").taking(Duration::from_millis(40)),
+            ScriptStep::new("ping 0")
+                .taking(Duration::from_millis(60))
+                .reply(move_at, "move g9g8")
+                .reply(pong_at, "pong 0")
+                .reply(pong_at, "# after pong"),
+            ScriptStep::new("force"),
+        ],
+    );
+    let request = ThinkRequest {
+        go_text: String::new(),
+        own_cs: 700,
+        opponent_cs: 900,
+    };
+    let result = process.bestmove_cecp(&[], &request);
+    (process, result)
+}
+
+#[test]
+fn cecp_turn_uses_separate_thinking_and_receive_origins() {
+    // goは10 ms開始、pingは110 ms完了。着手とpongはそれぞれの300 msの期限ちょうど。
+    let (process, result) =
+        scripted_cecp_turn(Duration::from_millis(410), Duration::from_millis(710));
+    let result = result.unwrap();
+    assert_eq!(result.response, EngineResponse::Move("g9g8".to_owned()));
+    assert_eq!(result.elapsed, Duration::from_millis(400));
+    assert_eq!(process.link.elapsed(), Duration::from_millis(710));
+    assert_eq!(
+        process.link.receive(Duration::ZERO).unwrap(),
+        "# after pong"
+    );
+}
+
+#[test]
+fn cecp_turn_times_out_if_move_is_late_after_ping_send() {
+    let (process, result) = scripted_cecp_turn(
+        Duration::from_nanos(410_000_001),
+        Duration::from_millis(710),
+    );
+    assert!(matches!(result, Err(EngineFailure::Timeout)));
+    assert_eq!(process.link.elapsed(), Duration::from_millis(410));
+    assert_eq!(
+        process.link.receive(Duration::from_nanos(1)).unwrap(),
+        "move g9g8"
+    );
+}
+
+#[test]
+fn cecp_turn_times_out_if_matching_pong_is_late_after_move() {
+    let (process, result) = scripted_cecp_turn(
+        Duration::from_millis(410),
+        Duration::from_nanos(710_000_001),
+    );
+    assert!(matches!(result, Err(EngineFailure::Timeout)));
+    assert_eq!(process.link.elapsed(), Duration::from_millis(710));
+    assert_eq!(
+        process.link.sent().last().map(String::as_str),
+        Some("ping 0")
+    );
+    assert_eq!(
+        process.link.receive(Duration::from_nanos(1)).unwrap(),
+        "pong 0"
+    );
 }
 
 #[test]

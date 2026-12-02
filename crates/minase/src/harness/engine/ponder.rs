@@ -7,16 +7,15 @@
 //! 外れの停止から通常探索の応答までを1つの時計と応答期限で測る。
 //! 終局時の処理は[`EngineProcess::stop_ponder`]に従う。
 
-use crate::harness::engine::ThinkRequest;
 use crate::harness::engine::channel::receive_until_deadline;
-use crate::harness::engine::process::EngineProcess;
+use crate::harness::engine::{EngineProcess, Link, ThinkRequest};
 use crate::harness::failure::EngineFailure;
 use crate::harness::referee::ponder_move;
 use minase_core::notation::usi;
 use minase_core::{Game, MoveGenerator};
 use std::time::Instant;
 
-impl EngineProcess {
+impl<L: Link> EngineProcess<L> {
     /// 合法で終局しない予想手だけを使い、次の相手番の間に先読みする。
     pub(in crate::harness) fn start_ponder(
         &mut self,
@@ -46,7 +45,7 @@ impl EngineProcess {
 
     /// 先読みの出力を探索情報も含めて捨てる。
     pub(super) fn discard_bestmove(&self, start: Instant) -> Result<(), EngineFailure> {
-        receive_until_deadline(&self.lines, start, self.timeout, |line| {
+        receive_until_deadline(&self.link, start, self.timeout, |line| {
             line.split_whitespace().next() == Some("bestmove")
         })
         .map(|_| ())
@@ -58,7 +57,7 @@ impl EngineProcess {
     /// 送信失敗や応答期限切れは、すでに確定した終局結果や異常件数へ反映しない。
     pub(in crate::harness) fn stop_ponder(&mut self) {
         if self.pondering.take().is_some() {
-            let start = Instant::now();
+            let start = self.link.now();
             if self.send("stop").is_ok() {
                 let _ = self.discard_bestmove(start);
             }

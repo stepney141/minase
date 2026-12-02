@@ -285,7 +285,7 @@ mod tests {
 
     // [`half_points`]と`docs/adr/score-engine-faults-as-losses-and-discard-max-ply-pairs.md`に従う。
     #[test]
-    fn game_outcomes_map_to_candidate_scores_and_resignation_is_not_failure() {
+    fn game_outcomes_map_to_candidate_scores() {
         let win_black = GameOutcome::Adjudicated(GameResult::Win {
             winner: Color::Black,
             reason: WinReason::RoyalCapture,
@@ -312,7 +312,7 @@ mod tests {
         assert_eq!(half_points(resignation_win_black, Color::Black), 2);
         assert_eq!(half_points(resignation_win_black, Color::White), 0);
 
-        // 投了は異常に数えない（`docs/adr/score-engine-faults-as-losses-and-discard-max-ply-pairs.md`）。
+        // 投了の表示には決着時の手数と勝者を含める。
         let resigned = PlayedGame::Finished {
             plies: 12,
             outcome: resignation_win_black,
@@ -323,8 +323,36 @@ mod tests {
         for field in ["plies=12", "result=win", "winner=Black", "reason=Resigned"] {
             assert!(text.split_whitespace().any(|word| word == field), "{text}");
         }
-        let mut resignation_failures = FailureCounts::default();
-        record_game_failure(resigned, &mut resignation_failures);
-        assert_eq!(resignation_failures, FailureCounts::default());
+    }
+
+    #[test]
+    fn game_failure_counts_time_forfeits_but_not_resignation() {
+        let mut counts = FailureCounts::default();
+        record_game_failure(
+            PlayedGame::Finished {
+                plies: 0,
+                outcome: GameOutcome::Forfeit {
+                    winner: Color::White,
+                    reason: EngineFailure::TimeForfeit,
+                },
+            },
+            &mut counts,
+        );
+        record_game_failure(
+            PlayedGame::Finished {
+                plies: 0,
+                outcome: GameOutcome::Resigned {
+                    winner: Color::White,
+                },
+            },
+            &mut counts,
+        );
+        assert_eq!(
+            counts,
+            FailureCounts {
+                time_forfeits: 1,
+                ..FailureCounts::default()
+            }
+        );
     }
 }

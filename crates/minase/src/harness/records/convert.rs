@@ -1,6 +1,8 @@
 //! 対局結果から保存形式への変換。
 
-use crate::harness::engine::{EngineEvaluation, EngineProcess, EngineResourceUsage, EngineScore};
+use crate::harness::engine::{
+    EngineEvaluation, EngineProcess, EngineResourceUsage, EngineScore, Link,
+};
 use crate::harness::failure::EngineFailure;
 use crate::harness::game::{GameOutcome, PlayedGame};
 use crate::harness::records::{
@@ -106,15 +108,15 @@ fn termination_record(game: PlayedGame) -> TerminationRecord {
 
 /// 1局の終局結果と収集済み着手をまとめる。
 #[allow(clippy::too_many_arguments)]
-pub(in crate::harness) fn recorded_game(
+pub(in crate::harness) fn recorded_game<L: Link>(
     played: PlayedGame,
     candidate_color: Color,
     candidate_seed: NonZeroU64,
     baseline_seed: NonZeroU64,
     turns: Vec<TurnRecord>,
     started: Instant,
-    mut candidate_process: Option<&mut EngineProcess>,
-    mut baseline_process: Option<&mut EngineProcess>,
+    mut candidate_process: Option<&mut EngineProcess<L>>,
+    mut baseline_process: Option<&mut EngineProcess<L>>,
 ) -> RecordedGame {
     if let Some(process) = candidate_process.as_mut() {
         process.stop_ponder();

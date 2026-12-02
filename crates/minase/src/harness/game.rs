@@ -1,8 +1,11 @@
 //! 1局の進行と終局結果。
 
 use crate::harness::clock::GameClocks;
-use crate::harness::engine::{EngineProcess, EngineResponse, InitializationError, ThinkResult};
+use crate::harness::engine::{
+    EngineProcess, EngineResponse, InitializationError, Link, ProcessLink, ThinkResult,
+};
 use crate::harness::failure::EngineFailure;
+use crate::harness::limit::SearchLimit;
 use crate::harness::player::PlayerConfig;
 use crate::harness::records::convert::{
     RecordedGame, duration_ns, evaluation_record, recorded_game, stored_color, stored_failure,
@@ -52,6 +55,16 @@ pub enum PlayedGame {
     },
 }
 
+fn forfeit(plies: u32, loser: Color, reason: EngineFailure) -> PlayedGame {
+    PlayedGame::Finished {
+        plies,
+        outcome: GameOutcome::Forfeit {
+            winner: loser.opposite(),
+            reason,
+        },
+    }
+}
+
 /// 1局を審判層の[`Game`]で進行する。
 ///
 /// 開始手順を含む手数が`max_ply`へ達したら打ち切る。
@@ -61,9 +74,9 @@ pub enum PlayedGame {
 /// 理由は`docs/adr/compare-commits-as-separate-engine-processes-and-pin-networks-by-checksum.md`にある。
 #[allow(clippy::too_many_arguments)]
 pub fn play_game(
-    mut game: Game,
-    mut usi_history: Vec<String>,
-    mut move_history: Vec<Move>,
+    game: Game,
+    usi_history: Vec<String>,
+    move_history: Vec<Move>,
     max_ply: u32,
     player_a_color: Color,
     player_a: &PlayerConfig,
@@ -75,23 +88,15 @@ pub fn play_game(
     stop: &AtomicBool,
 ) -> Result<Option<RecordedGame>, MatchEngineError> {
     let started = Instant::now();
-    let forfeit = |plies, loser: Color, reason| PlayedGame::Finished {
-        plies,
-        outcome: GameOutcome::Forfeit {
-            winner: loser.opposite(),
-            reason,
-        },
-    };
-    let mut turns = Vec::new();
     if game.ply_count() >= max_ply {
-        return Ok(Some(recorded_game(
+        return Ok(Some(recorded_game::<ProcessLink>(
             PlayedGame::Cutoff {
                 plies: game.ply_count(),
             },
             player_a_color,
             player_a_seed,
             player_b_seed,
-            turns,
+            Vec::new(),
             started,
             None,
             None,
@@ -112,12 +117,12 @@ pub fn play_game(
             });
         }
         Err(InitializationError::Failure(reason)) => {
-            return Ok(Some(recorded_game(
+            return Ok(Some(recorded_game::<ProcessLink>(
                 forfeit(game.ply_count(), player_a_color, reason),
                 player_a_color,
                 player_a_seed,
                 player_b_seed,
-                turns,
+                Vec::new(),
                 started,
                 None,
                 None,
@@ -144,21 +149,58 @@ pub fn play_game(
                 player_a_color,
                 player_a_seed,
                 player_b_seed,
-                turns,
+                Vec::new(),
                 started,
                 Some(&mut player_a_process),
                 None,
             )));
         }
     };
-    let mut clocks = GameClocks::new(player_a_color, player_a.limit, player_b.limit);
+    Ok(play_started_game(
+        game,
+        usi_history,
+        move_history,
+        max_ply,
+        player_a_color,
+        player_a.limit,
+        player_a_seed,
+        &mut player_a_process,
+        player_b.limit,
+        player_b_seed,
+        &mut player_b_process,
+        ponder,
+        stop,
+        started,
+    ))
+}
+
+/// 初期化済みの両エンジンで対局を進める。`started`はエンジンの起動前に取った実時刻。
+#[allow(clippy::too_many_arguments)]
+pub(super) fn play_started_game<L: Link>(
+    mut game: Game,
+    mut usi_history: Vec<String>,
+    mut move_history: Vec<Move>,
+    max_ply: u32,
+    player_a_color: Color,
+    player_a_limit: SearchLimit,
+    player_a_seed: NonZeroU64,
+    player_a_process: &mut EngineProcess<L>,
+    player_b_limit: SearchLimit,
+    player_b_seed: NonZeroU64,
+    player_b_process: &mut EngineProcess<L>,
+    ponder: bool,
+    stop: &AtomicBool,
+    started: Instant,
+) -> Option<RecordedGame> {
+    let mut turns = Vec::new();
+    let mut clocks = GameClocks::new(player_a_color, player_a_limit, player_b_limit);
 
     loop {
         if stop.load(Ordering::Acquire) {
-            return Ok(None);
+            return None;
         }
         if game.ply_count() >= max_ply {
-            return Ok(Some(recorded_game(
+            return Some(recorded_game(
                 PlayedGame::Cutoff {
                     plies: game.ply_count(),
                 },
@@ -167,16 +209,16 @@ pub fn play_game(
                 player_b_seed,
                 turns,
                 started,
-                Some(&mut player_a_process),
-                Some(&mut player_b_process),
-            )));
+                Some(player_a_process),
+                Some(player_b_process),
+            ));
         }
 
         let side_to_move = game.position().side_to_move();
         let (process, limit) = if side_to_move == player_a_color {
-            (&mut player_a_process, player_a.limit)
+            (&mut *player_a_process, player_a_limit)
         } else {
-            (&mut player_b_process, player_b.limit)
+            (&mut *player_b_process, player_b_limit)
         };
         let ThinkResult {
             response,
@@ -188,20 +230,20 @@ pub fn play_game(
         } = match process.bestmove(&usi_history, &move_history, &clocks, side_to_move, limit) {
             Ok(response) => response,
             Err(reason) => {
-                return Ok(Some(recorded_game(
+                return Some(recorded_game(
                     forfeit(game.ply_count(), side_to_move, reason),
                     player_a_color,
                     player_a_seed,
                     player_b_seed,
                     turns,
                     started,
-                    Some(&mut player_a_process),
-                    Some(&mut player_b_process),
-                )));
+                    Some(player_a_process),
+                    Some(player_b_process),
+                ));
             }
         };
         if stop.load(Ordering::Acquire) {
-            return Ok(None);
+            return None;
         }
         if let Err(reason) = clocks.update(side_to_move, limit, elapsed) {
             turns.push(TurnRecord {
@@ -215,16 +257,16 @@ pub fn play_game(
                     reason: stored_failure(reason),
                 },
             });
-            return Ok(Some(recorded_game(
+            return Some(recorded_game(
                 forfeit(game.ply_count(), side_to_move, reason),
                 player_a_color,
                 player_a_seed,
                 player_b_seed,
                 turns,
                 started,
-                Some(&mut player_a_process),
-                Some(&mut player_b_process),
-            )));
+                Some(player_a_process),
+                Some(player_b_process),
+            ));
         }
         let EngineResponse::Move(response) = response else {
             turns.push(TurnRecord {
@@ -236,7 +278,7 @@ pub fn play_game(
                 ponder: prediction.clone(),
                 response: TurnResponse::Resigned,
             });
-            return Ok(Some(recorded_game(
+            return Some(recorded_game(
                 PlayedGame::Finished {
                     plies: game.ply_count(),
                     outcome: GameOutcome::Resigned {
@@ -248,9 +290,9 @@ pub fn play_game(
                 player_b_seed,
                 turns,
                 started,
-                Some(&mut player_a_process),
-                Some(&mut player_b_process),
-            )));
+                Some(player_a_process),
+                Some(player_b_process),
+            ));
         };
         let selected = match validate_bestmove(&game, &response, process.protocol) {
             Ok(selected) => selected,
@@ -266,16 +308,16 @@ pub fn play_game(
                         reason: stored_failure(reason),
                     },
                 });
-                return Ok(Some(recorded_game(
+                return Some(recorded_game(
                     forfeit(game.ply_count(), side_to_move, reason),
                     player_a_color,
                     player_a_seed,
                     player_b_seed,
                     turns,
                     started,
-                    Some(&mut player_a_process),
-                    Some(&mut player_b_process),
-                )));
+                    Some(player_a_process),
+                    Some(player_b_process),
+                ));
             }
         };
         let canonical = usi::text(
@@ -301,7 +343,7 @@ pub fn play_game(
             .play(selected)
             .expect("a move validated against legal_moves must be accepted");
         if let GameStatus::Finished(result) = status {
-            return Ok(Some(recorded_game(
+            return Some(recorded_game(
                 PlayedGame::Finished {
                     plies: game.ply_count(),
                     outcome: GameOutcome::Adjudicated(result),
@@ -311,9 +353,9 @@ pub fn play_game(
                 player_b_seed,
                 turns,
                 started,
-                Some(&mut player_a_process),
-                Some(&mut player_b_process),
-            )));
+                Some(player_a_process),
+                Some(player_b_process),
+            ));
         }
         if ponder {
             process.start_ponder(
