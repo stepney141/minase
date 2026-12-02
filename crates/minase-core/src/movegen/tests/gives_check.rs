@@ -56,45 +56,142 @@ fn assert_check_sequence(
     }
 }
 
-/// 着手後の局面で、着手側に相手の残存王駒をすべて取る合法手があるかを調べる。
-fn gives_check_reference(position: &Position, generator: &MoveGenerator, mv: Move) -> bool {
+/// 着手後に全残存王駒を取れるかと、角鷹・飛鷲で王駒2枚を取れるかを返す。
+fn gives_check_reference(position: &Position, generator: &MoveGenerator, mv: Move) -> (bool, bool) {
     let mover = position.side_to_move();
     let opponent = mover.opposite();
     let mut after = position.clone();
     after.make_move_unchecked(mv, generator.rules());
     let remaining_royals = after.royal_pieces(opponent);
     if remaining_royals.is_empty() {
-        return false;
+        return (false, false);
     }
 
     let checking_position = after.clone_with_side_to_move(mover);
-    generated_with(generator, &checking_position)
-        .into_iter()
-        .any(|candidate| {
-            let captured = checking_position.captured_squares(candidate);
-            remaining_royals
-                .into_iter()
-                .all(|royal| captured.contains(&Some(royal)))
-        })
+    let two_royals = remaining_royals.popcount() == 2;
+    let mut gives_check = false;
+    for candidate in generated_with(generator, &checking_position) {
+        let captured = checking_position.captured_squares(candidate);
+        if remaining_royals
+            .into_iter()
+            .all(|royal| captured.contains(&Some(royal)))
+        {
+            gives_check = true;
+            if !two_royals {
+                break;
+            }
+            if matches!(
+                checking_position
+                    .piece_at(candidate.from)
+                    .and_then(PieceCode::kind),
+                Some(PieceKind::HornedFalcon | PieceKind::SoaringEagle)
+            ) {
+                return (true, true);
+            }
+        }
+    }
+    (gives_check, false)
+}
+
+fn gives_check_edge_positions() -> [Position; 5] {
+    use Color::{Black, White};
+    use PieceKind::{CrownPrince, HornedFalcon, King, Kirin, Lion, Pawn, SoaringEagle};
+
+    [
+        // 居喰いと獅子の2枚取り。
+        position(
+            Black,
+            &[
+                (sq(0, 0), Black, King),
+                (sq(5, 5), Black, Lion),
+                (sq(5, 6), White, Pawn),
+                (sq(6, 6), White, Pawn),
+                (sq(11, 11), White, King),
+            ],
+        ),
+        // 角鷹の2段階移動。
+        position_from_codes(
+            Black,
+            &[
+                (sq(0, 0), piece(Black, King)),
+                (sq(5, 4), promoted(Black, HornedFalcon)),
+                (sq(5, 5), piece(White, Pawn)),
+                (sq(5, 6), piece(White, Pawn)),
+                (sq(11, 11), piece(White, King)),
+            ],
+        ),
+        // 飛鷲の2段階移動。
+        position_from_codes(
+            Black,
+            &[
+                (sq(0, 0), piece(Black, King)),
+                (sq(5, 4), promoted(Black, SoaringEagle)),
+                (sq(4, 5), piece(White, Pawn)),
+                (sq(3, 6), piece(White, Pawn)),
+                (sq(11, 11), piece(White, King)),
+            ],
+        ),
+        // 捕獲と同時に成れる麒麟。
+        position(
+            Black,
+            &[
+                (sq(0, 0), Black, King),
+                (sq(5, 7), Black, Kirin),
+                (sq(5, 9), White, Pawn),
+                (sq(11, 11), White, King),
+            ],
+        ),
+        // 歩兵を取った角鷹が、次の2段階移動で王将と太子の両方を取れる。
+        position_from_codes(
+            Black,
+            &[
+                (sq(0, 0), piece(Black, King)),
+                (sq(5, 4), promoted(Black, HornedFalcon)),
+                (sq(4, 4), piece(White, Pawn)),
+                (sq(4, 5), piece(White, King)),
+                (sq(4, 6), promoted(White, CrownPrince)),
+            ],
+        ),
+    ]
 }
 
 #[test]
 fn article_8_gives_check_matches_post_move_legal_capture_reference() {
     let mut compared = 0_usize;
     let mut checks = 0_usize;
+    let standard = MoveGenerator::standard().rules();
+    let (mut igui, mut lion, mut falcon, mut eagle, mut promotion, mut two_royals) =
+        (false, false, false, false, false, false);
 
     for rules in rule_variants() {
         let generator = MoveGenerator::new(rules);
         let positions = bench_positions()
             .into_iter()
-            .chain(sampled_random_positions(rules));
+            .chain(sampled_random_positions(rules))
+            .chain(
+                (rules == standard)
+                    .then(gives_check_edge_positions)
+                    .into_iter()
+                    .flatten(),
+            );
         for position in positions {
+            let before = position.clone();
             let mut context = CheckContext::default();
             for mv in generated_with(&generator, &position) {
-                let expected = gives_check_reference(&position, &generator, mv);
+                let (expected, two_royal_check) = gives_check_reference(&position, &generator, mv);
                 let actual = context.gives_check(&position, &generator, mv);
                 assert_eq!(position.gives_check(&generator, mv), expected);
                 assert_eq!(actual, expected, "rules={rules:?}, mv={mv:?}");
+                assert_eq!(position, before, "gives_check must not change the position");
+                if rules == standard && position.captured_squares(mv).iter().any(Option::is_some) {
+                    let kind = position.piece_at(mv.from).and_then(PieceCode::kind);
+                    igui |= mv.from == mv.to;
+                    lion |= mv.mid.is_some() && kind == Some(PieceKind::Lion);
+                    falcon |= mv.mid.is_some() && kind == Some(PieceKind::HornedFalcon);
+                    eagle |= mv.mid.is_some() && kind == Some(PieceKind::SoaringEagle);
+                    promotion |= mv.promote;
+                    two_royals |= two_royal_check;
+                }
                 let mut after = position.clone();
                 after.make_move_unchecked(mv, generator.rules());
                 assert_eq!(after.is_in_check(&generator), expected);
@@ -109,6 +206,12 @@ fn article_8_gives_check_matches_post_move_legal_capture_reference() {
         checks > 0,
         "the reference comparison must include checking moves"
     );
+    assert!(igui, "居喰いを照合する");
+    assert!(lion, "獅子の2段階捕獲を照合する");
+    assert!(falcon, "角鷹の2段階捕獲を照合する");
+    assert!(eagle, "飛鷲の2段階捕獲を照合する");
+    assert!(promotion, "成る捕獲手を照合する");
+    assert!(two_royals, "角鷹または飛鷲が王駒2枚を取れる王手を照合する");
 }
 
 #[test]

@@ -681,14 +681,171 @@ fn changed_or_missing_start_position_rejects_resume_without_rewriting_files() {
 }
 
 #[test]
-fn start_position_spellings_select_distinct_variants() {
-    use clap::ValueEnum;
-    for (spelling, kind) in [
-        ("shuffled-setup", cli::StartPosition::ShuffledSetup),
-        ("initial", cli::StartPosition::Initial),
-    ] {
-        assert_eq!(cli::StartPosition::from_str(spelling, false).unwrap(), kind);
+fn cli_requires_options_and_validates_values() {
+    use clap::{Parser, error::ErrorKind};
+    use cli::Backend::{Cpu, Cuda, TensorRt};
+    use cli::StartPosition::{Initial, ShuffledSetup};
+
+    let complete = [
+        "minase",
+        "data",
+        "zero-selfplay",
+        "--output-dir",
+        "cycle",
+        "--nn-model",
+        "net.onnx",
+        "--nn-backend",
+        "cpu",
+        "--generation-commit",
+        "0123456789abcdef0123456789abcdef01234567",
+        "--seed",
+        "123",
+        "--games",
+        "3",
+        "--target-positions",
+        "300",
+        "--chunk-games",
+        "2",
+        "--simulations",
+        "8",
+        "--resign-threshold",
+        "0.25",
+        "--threads",
+        "1",
+        "--devices",
+        "1",
+        "--games-per-thread",
+        "2",
+        "--start-position",
+        "shuffled-setup",
+    ];
+    for index in (3..complete.len()).step_by(2) {
+        let name = complete[index];
+        // 開始種別の欠落は最上位CLIの診断用の代表例で検査する。
+        if name == "--start-position" {
+            continue;
+        }
+        let error = crate::Arguments::try_parse_from(
+            complete[..index]
+                .iter()
+                .chain(&complete[index + 2..])
+                .copied(),
+        )
+        .err()
+        .unwrap_or_else(|| panic!("accepted missing {name}"));
+        assert_eq!(error.kind(), ErrorKind::MissingRequiredArgument, "{name}");
+        assert!(error.to_string().contains(name), "{name}: {error}");
     }
+
+    let parse_value = |name: &str, value: &str| -> Result<Arguments, clap::Error> {
+        let index = complete.iter().position(|&arg| arg == name).unwrap();
+        // `-`で始まる値も別のオプションと解釈させず、値パーサへ渡す。
+        let argument = format!("{name}={value}");
+        let input = complete[..index]
+            .iter()
+            .copied()
+            .chain([argument.as_str()])
+            .chain(complete[index + 2..].iter().copied());
+        let Some(crate::Command::Data(crate::DataCommand::ZeroSelfplay(args))) =
+            crate::Arguments::try_parse_from(input)?.command
+        else {
+            panic!("expected data zero-selfplay");
+        };
+        Ok(args)
+    };
+    for (name, invalid) in [
+        ("--resign-threshold", "-0.01"),
+        ("--resign-threshold", "1.01"),
+        ("--resign-threshold", "NaN"),
+        ("--resign-threshold", "inf"),
+        ("--resign-threshold", "-inf"),
+        ("--resign-threshold", "invalid"),
+        ("--resign-threshold", ""),
+        ("--games", "0"),
+        ("--target-positions", "0"),
+        ("--target-positions", "-1"),
+        ("--target-positions", "18446744073709551616"),
+        ("--chunk-games", "0"),
+        ("--simulations", "0"),
+        ("--simulations", "-1"),
+        ("--simulations", "1.5"),
+        ("--simulations", "4294967296"),
+        ("--threads", "0"),
+        ("--devices", "0"),
+        ("--devices", "-1"),
+        ("--devices", "18446744073709551616"),
+        ("--games-per-thread", "0"),
+        ("--generation-commit", "abc"),
+        ("--generation-commit", "あ"),
+        (
+            "--generation-commit",
+            "é23456789abcdef0123456789abcdef01234567",
+        ),
+        (
+            "--generation-commit",
+            "g123456789abcdef0123456789abcdef01234567",
+        ),
+        ("--nn-backend", "auto"),
+        ("--start-position", "random-opening"),
+        ("--start-position", "random"),
+        ("--start-position", "unknown"),
+        ("--start-position", ""),
+    ] {
+        assert!(parse_value(name, invalid).is_err(), "{name} {invalid:?}");
+    }
+    for (spelling, expected) in [("initial", Initial), ("shuffled-setup", ShuffledSetup)] {
+        assert_eq!(
+            parse_value("--start-position", spelling)
+                .unwrap()
+                .start_position,
+            expected
+        );
+    }
+    for (spelling, expected) in [("cpu", Cpu), ("cuda", Cuda), ("tensorrt", TensorRt)] {
+        let parsed = parse_value("--nn-backend", spelling).unwrap();
+        assert!(matches!(
+            (parsed.nn_backend, expected),
+            (Cpu, Cpu) | (Cuda, Cuda) | (TensorRt, TensorRt)
+        ));
+    }
+    for (spelling, expected) in [("0", 0.0_f64), ("1", 1.0), ("0.01", 0.01)] {
+        assert_eq!(
+            parse_value("--resign-threshold", spelling)
+                .unwrap()
+                .resign_threshold
+                .to_bits(),
+            expected.to_bits()
+        );
+    }
+    for (spelling, expected) in [
+        ("1", 1),
+        ("2", 2),
+        ("3", 3),
+        ("4", 4),
+        ("5", 5),
+        ("6", 6),
+        ("32", 32),
+        ("4294967295", u32::MAX),
+    ] {
+        assert_eq!(
+            parse_value("--simulations", spelling).unwrap().simulations,
+            expected
+        );
+    }
+    for (spelling, expected) in [("1", 1), ("18446744073709551615", u64::MAX)] {
+        assert_eq!(
+            parse_value("--target-positions", spelling)
+                .unwrap()
+                .target_positions,
+            expected
+        );
+    }
+    let error = crate::Arguments::try_parse_from(
+        complete.into_iter().chain(["--playthrough-percent", "100"]),
+    )
+    .err()
+    .unwrap();
+    assert_eq!(error.kind(), ErrorKind::UnknownArgument);
 }
 
 fn execution_arguments(

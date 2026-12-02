@@ -179,19 +179,12 @@ pub(super) fn lmr_context() -> LmrContext {
 }
 
 #[test]
-fn lmr_table_follows_logarithmic_rule() {
+fn lmr_table_is_zero_at_depth_zero_and_move_indices_zero_and_one() {
     let table = lmr_table();
-
-    // 延長後の深さはnegamaxの入口で制限し、表はMAX_PLY + 1行に保つ。
-    assert_eq!(table.len(), MAX_PLY as usize + 1);
     assert!(table[0].iter().all(|&value| value == 0));
     for row in table {
         assert_eq!(row[0], 0);
         assert_eq!(row[1], 0);
-    }
-    // 除数1.47で対数積を割り、100倍して切り捨てる。
-    for (depth, index, expected) in [(3, 3, 82), (4, 8, 196), (5, 255, 606), (8, 10, 325)] {
-        assert_eq!(super::super::pruning::lmr_base(depth, index, 147), expected);
     }
 }
 

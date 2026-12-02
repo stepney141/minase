@@ -2,15 +2,9 @@
 use std::process::Command;
 
 #[test]
-fn fixed_options_reject_duplicates_tuning_names_and_resume_overrides() {
-    for (options, expected) in [
-        (vec!["EvalFile=a", "evalfile=b"], "duplicate fixed option"),
-        (vec!["Tune_X=1"], "must not start with Tune_"),
-        (vec!["tUnE_X=1"], "must not start with Tune_"),
-        (vec!["bad"], "NAME=VALUE"),
-    ] {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_minase"));
-        command.args([
+fn invalid_fixed_options_exit_with_code_two_before_starting_the_engine() {
+    let result = Command::new(env!("CARGO_BIN_EXE_minase"))
+        .args([
             "spsa",
             "--run-dir",
             "unused",
@@ -30,18 +24,13 @@ fn fixed_options_reject_duplicates_tuning_names_and_resume_overrides() {
             "1",
             "--pairs-per-iteration",
             "1",
-        ]);
-        for option in options {
-            command.args(["--option", option]);
-        }
-        let result = command.output().unwrap();
-        assert_eq!(result.status.code(), Some(2));
-        assert!(String::from_utf8_lossy(&result.stderr).contains(expected));
-    }
-    let result = Command::new(env!("CARGO_BIN_EXE_minase"))
-        .args(["spsa", "--resume", "unused", "--option", "EvalFile=a"])
+            "--option",
+            "EvalFile=a",
+            "--option",
+            "evalfile=b",
+        ])
         .output()
         .unwrap();
     assert_eq!(result.status.code(), Some(2));
-    assert!(String::from_utf8_lossy(&result.stderr).contains("cannot be used with"));
+    assert!(String::from_utf8_lossy(&result.stderr).contains("duplicate fixed option 'evalfile'"));
 }

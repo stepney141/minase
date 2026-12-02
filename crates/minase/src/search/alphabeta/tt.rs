@@ -393,6 +393,26 @@ mod test_support {
     use super::*;
 
     impl TranspositionTable {
+        /// 局面に対応する既知の探索結果をテスト用に仕込む。
+        pub(crate) fn seed_test_entry(&self, position: &minase_core::Position, hit: Hit) {
+            let key = crate::search::snapshot::search_key(position);
+            if let Some(value) = hit.value {
+                self.store(
+                    key,
+                    u32::from(value.depth),
+                    value.score,
+                    hit.static_eval,
+                    value.bound,
+                    hit.best_move,
+                    0,
+                    hit.is_pv,
+                );
+            } else {
+                assert!(hit.best_move.is_none());
+                assert!(self.store_static_eval(key, hit.static_eval.unwrap(), hit.is_pv));
+            }
+        }
+
         pub(in crate::search::alphabeta) fn generation(&self) -> u8 {
             self.generation.load(Ordering::Relaxed)
         }

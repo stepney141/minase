@@ -878,7 +878,6 @@ fn ponder_team_adopts_completed_auxiliary_result_after_main_recheck() {
                 partial_score: None,
                 returned_move_average: None,
                 time_reduction: Some(777),
-                search_again_counter: 0,
                 worker_index: 0,
                 result: SearchResult {
                     #[cfg(feature = "search-stats")]

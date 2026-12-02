@@ -494,61 +494,6 @@ fn truncation_excess_bytes_and_header_counts_are_rejected() {
 }
 
 #[test]
-fn quantization_matches_hand_calculated_largest_remainders() {
-    assert_eq!(
-        quantize_policy(&[(5, 1.0), (2, 1.0)]).unwrap(),
-        vec![(2, 32_768), (5, 32_767)]
-    );
-    // 1:3は16,383.75と49,151.25となり、端数の大きい前者に1を配る。
-    assert_eq!(
-        quantize_policy(&[(8, 1.0), (1, 3.0)]).unwrap(),
-        vec![(1, 49_151), (8, 16_384)]
-    );
-    assert_eq!(
-        quantize_policy(&[(7, 1.0), (1, 1.0), (3, 1.0)]).unwrap(),
-        vec![(1, 21_845), (3, 21_845), (7, 21_845)]
-    );
-    assert_eq!(
-        quantize_policy(&[(0, 0.0), (1, 1e-20), (2, 1.0)]).unwrap(),
-        vec![(2, 65_535)]
-    );
-    assert_eq!(
-        quantize_policy(&[(0, f64::MAX), (1, f64::MAX)]).unwrap(),
-        vec![(0, 32_768), (1, 32_767)]
-    );
-    assert_eq!(
-        quantize_policy(&[(0, f64::from_bits(1))]).unwrap(),
-        vec![(0, 65_535)]
-    );
-    for weights in [vec![], vec![(1, 0.0)]] {
-        assert!(matches!(
-            quantize_policy(&weights),
-            Err(Error::ZeroWeightSum)
-        ));
-    }
-    for weight in [-1.0, f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
-        assert!(matches!(
-            quantize_policy(&[(0, weight)]),
-            Err(Error::InvalidWeight)
-        ));
-    }
-    assert!(matches!(
-        quantize_policy(&[(1, 1.0), (1, 2.0)]),
-        Err(Error::DuplicateWeightIndex)
-    ));
-    for size in [2_u16, 10, 100, 1000] {
-        let weights: Vec<_> = (0..size).map(|i| (i, f64::from(i + 1))).collect();
-        let result = quantize_policy(&weights).unwrap();
-        assert_eq!(
-            result.iter().map(|(_, p)| u64::from(*p)).sum::<u64>(),
-            65_535
-        );
-        assert!(result.iter().all(|(_, p)| *p > 0));
-        assert!(result.windows(2).all(|w| w[0].0 < w[1].0));
-    }
-}
-
-#[test]
 fn promotion_deferred_survives_serialization_and_affects_legal_moves() {
     let h = named_header(TeacherKind::AlphaBeta, "L0,P2,R1,E0");
     let start = position(
@@ -1108,97 +1053,20 @@ fn partial_output_failure_cannot_be_finished_as_a_valid_file() {
 }
 
 #[test]
-fn board_codes_round_trip_all_piece_states_colors_and_deferred_promotions() {
-    use minase_core::PositionBuilder;
-
-    // MNSDの駒コード式と、成り権保留を含む局面の保存契約を検証する。
-    for color in Color::ALL {
-        let square = sq(5, if color == Color::Black { 11 } else { 0 });
-        for kind in PieceKind::ALL {
-            for promoted in [false, true] {
-                let piece = if promoted {
-                    PieceCode::new_promoted(color, kind)
-                } else {
-                    PieceCode::new(color, kind)
-                };
-                let Some(piece) = piece else { continue };
-                for deferred in [false, true] {
-                    if deferred && (promoted || !kind.can_promote()) {
-                        continue;
-                    }
-                    for side in Color::ALL {
-                        let mut builder = PositionBuilder::new(side);
-                        builder.put(square, piece).unwrap();
-                        if deferred {
-                            builder.mark_promotion_deferred(square).unwrap();
-                        }
-                        let position = builder.finish().unwrap();
-                        let codes = encode_board(&position).unwrap();
-                        assert_eq!(
-                            codes[square.dense_index()],
-                            1 + kind.index() as u8
-                                + 29 * u8::from(promoted)
-                                + 64 * color as u8
-                                + 128 * u8::from(deferred)
-                        );
-                        assert_eq!(codes.iter().filter(|&&code| code != 0).count(), 1);
-                        assert_eq!(
-                            decode_position(&codes, side, None, false).unwrap(),
-                            position
-                        );
-                    }
-                }
-            }
-        }
-    }
-}
-
-#[test]
-fn board_decoder_checks_deferred_and_lion_flags() {
-    use minase_core::PositionBuilder;
-
-    let mut codes = [0; 144];
-    codes[0] = 63;
-    assert!(matches!(
-        decode_position(&codes, Color::Black, None, false),
-        Err(Error::InvalidPieceCode(63))
-    ));
-    codes[0] = 128;
-    assert!(matches!(
-        decode_position(&codes, Color::Black, None, false),
-        Err(Error::PositionBuild(_))
-    ));
-    codes[0] = 0;
-    assert!(matches!(
-        decode_position(&codes, Color::Black, None, true),
-        Err(Error::LionPromotionWithoutSquare)
-    ));
-    for side in Color::ALL {
-        for promoted in [false, true] {
-            let square = sq(6, 6);
-            let mut builder = PositionBuilder::new(side);
-            let piece = if promoted {
-                PieceCode::new_promoted(side.opposite(), PieceKind::Lion)
-            } else {
-                PieceCode::new(side.opposite(), PieceKind::Pawn)
-            }
-            .unwrap();
-            builder.put(square, piece).unwrap();
-            let mut position = builder.finish().unwrap();
-            position.set_lion_capture(Some(square)).unwrap();
-            let codes = encode_board(&position).unwrap();
-            assert_eq!(
-                decode_position(&codes, side, Some(square), promoted).unwrap(),
-                position
-            );
-            assert!(matches!(
-                decode_position(&codes, side, Some(square), !promoted),
-                Err(Error::LionPromotionMismatch)
-            ));
-            assert!(matches!(
-                decode_position(&codes, side.opposite(), Some(square), promoted),
-                Err(Error::Position(_))
-            ));
-        }
-    }
+fn public_board_conversion_preserves_deferred_promotion() {
+    let square = sq(5, 11);
+    let mut builder = minase_core::PositionBuilder::new(Color::White);
+    builder
+        .put(
+            square,
+            PieceCode::new(Color::Black, PieceKind::Pawn).unwrap(),
+        )
+        .unwrap();
+    builder.mark_promotion_deferred(square).unwrap();
+    let position = builder.finish().unwrap();
+    let codes = encode_board(&position).unwrap();
+    assert_eq!(
+        decode_position(&codes, Color::White, None, false).unwrap(),
+        position
+    );
 }

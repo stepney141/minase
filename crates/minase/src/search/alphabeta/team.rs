@@ -39,9 +39,6 @@ pub(in crate::search) struct SearchOutcome {
     /// 合算前の値を検査するためにテスト時だけ保持する各ワーカーの統計。
     #[cfg(all(test, feature = "search-stats"))]
     pub(super) worker_stats: Vec<crate::search::SearchStats>,
-    /// 各ワーカーが深さを増やさずに始めた反復の回数。
-    #[cfg(test)]
-    pub(super) worker_search_again_counters: Vec<u32>,
     /// 完了した探索の結果。
     pub(in crate::search) result: SearchResult,
     /// 探索開始からの経過時間。
@@ -81,9 +78,6 @@ pub(super) struct WorkerOutcome {
     pub(super) returned_move_average: Option<i32>,
     /// 主ワーカーが最後に求めた短縮率。補助ワーカーでは値を持たない。
     pub(super) time_reduction: Option<i32>,
-    /// 深さを増やさずに始めた反復の回数。
-    #[cfg(test)]
-    pub(super) search_again_counter: u32,
     /// 探索チーム内のワーカー番号。主ワーカーは0。
     pub(super) worker_index: usize,
     /// 最後まで完了した反復の結果。
@@ -530,11 +524,6 @@ fn run_search_with_workers(
         worker_stats: worker_outcomes
             .iter()
             .map(|outcome| outcome.result.stats)
-            .collect(),
-        #[cfg(test)]
-        worker_search_again_counters: worker_outcomes
-            .iter()
-            .map(|outcome| outcome.search_again_counter)
             .collect(),
         result,
         elapsed: clock.elapsed(),

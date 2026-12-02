@@ -409,7 +409,6 @@ fn history_carry_workers_update_their_own_table() {
                 partial_score: None,
                 returned_move_average: Some(index as i32),
                 time_reduction: (index == 0).then_some(1000),
-                search_again_counter: 0,
                 worker_index: index,
                 result: SearchResult {
                     #[cfg(feature = "search-stats")]

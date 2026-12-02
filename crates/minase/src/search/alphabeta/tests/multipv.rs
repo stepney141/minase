@@ -220,7 +220,6 @@ fn multipv_worker_selection_keeps_all_lines_from_the_selected_worker() {
         partial_score: None,
         returned_move_average: Some(0),
         time_reduction: (worker_index == 0).then_some(1000),
-        search_again_counter: 0,
         worker_index,
         result: SearchResult {
             #[cfg(feature = "search-stats")]
@@ -253,16 +252,31 @@ fn multipv_worker_selection_keeps_all_lines_from_the_selected_worker() {
     }
 }
 
+/// 早期停止は末尾の3手以内の勝ち、または先頭のちょうど2手の負けに限る。
 #[test]
 fn multipv_mate_early_stop_uses_last_win_and_first_loss() {
     for (first, last, expected) in [
         (MATE - 1, MATE - 1, true),
         (MATE - 1, 0, false),
         (MATE - 1, MATE - 3, true),
+        (MATE - 1, MATE - 4, false),
         (-(MATE - 2), 0, true),
         (0, -(MATE - 2), false),
+        (-(MATE - 1), -(MATE - 1), false),
+        (-(MATE - 2), -(MATE - 2), true),
+        (-(MATE - 3), -(MATE - 3), false),
+        (REPETITION_BAND_START, REPETITION_BAND_START, false),
+        (REPETITION_WIN, REPETITION_WIN, false),
+        (-REPETITION_BAND_START, -REPETITION_BAND_START, false),
+        (-REPETITION_WIN, -REPETITION_WIN, false),
+        (0, 0, false),
+        (123, 123, false),
     ] {
-        assert_eq!(mate_early_stop(first, last), expected);
+        assert_eq!(
+            mate_early_stop(first, last),
+            expected,
+            "first={first}, last={last}"
+        );
     }
 }
 

@@ -24,6 +24,7 @@ fn tuning_parameters_in_isolated_process() {
     if scenario.is_err() {
         for scenario in [
             "lmr table",
+            "lmr table with unit divisor",
             "lmr max reduction",
             "m5 root history",
             "m5 root lmr",
@@ -391,10 +392,24 @@ fn tuning_parameters_in_isolated_process() {
         _ => {}
     }
 
-    if scenario == "lmr table" {
-        // 表の生成前に除数1.0を設定する。floor(100×ln4×ln3)=152。
-        params::set("LmrDivisor", 100).unwrap();
-        assert_eq!(lmr_table()[4][3], 152);
+    if matches!(
+        scenario.as_str(),
+        "lmr table" | "lmr table with unit divisor"
+    ) {
+        // 各ケースを新しいプロセスで初期化し、既定値やOnceLockの状態に依存しない。
+        let (divisor, cells): (i32, &[_]) = if scenario == "lmr table" {
+            (147, &[(3, 3, 82), (4, 8, 196), (5, 255, 606), (8, 10, 325)])
+        } else {
+            (100, &[(4, 3, 152)])
+        };
+        params::set("LmrDivisor", divisor).unwrap();
+        let table = lmr_table();
+        for &(depth, index, expected) in cells {
+            assert_eq!(
+                table[depth][index], expected,
+                "depth={depth}, index={index}"
+            );
+        }
         return;
     }
     assert_eq!(scenario, "parameters");

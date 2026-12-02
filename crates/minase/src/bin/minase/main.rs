@@ -199,9 +199,9 @@ mod tests {
         ]
     }
 
-    // 下位のCLIが検査する共通文法とは別に、引数の欠落をトップレベルから診断する。
+    // ネストしたCLIの診断が欠落した引数を名指しする代表例。
     #[test]
-    fn zero_selfplay_validates_values_through_the_top_level_cli() {
+    fn zero_selfplay_reports_missing_start_position_from_root() {
         let parse =
             |args: Vec<&str>| Arguments::try_parse_from(std::iter::once("minase").chain(args));
         let complete = zero_selfplay_arguments();
@@ -212,77 +212,6 @@ mod tests {
             clap::error::ErrorKind::MissingRequiredArgument
         );
         assert!(error.to_string().contains("--start-position"));
-        for (option, invalid) in [
-            ("--resign-threshold", "-0.01"),
-            ("--resign-threshold", "1.01"),
-            ("--resign-threshold", "invalid"),
-            ("--resign-threshold", ""),
-            ("--games", "0"),
-            ("--target-positions", "0"),
-            ("--target-positions", "-1"),
-            ("--target-positions", "18446744073709551616"),
-            ("--chunk-games", "0"),
-            ("--simulations", "0"),
-            ("--simulations", "-1"),
-            ("--simulations", "1.5"),
-            ("--simulations", "4294967296"),
-            ("--threads", "0"),
-            ("--devices", "0"),
-            ("--devices", "-1"),
-            ("--devices", "18446744073709551616"),
-            ("--games-per-thread", "0"),
-            ("--generation-commit", "abc"),
-            ("--generation-commit", "あ"),
-            (
-                "--generation-commit",
-                "g123456789abcdef0123456789abcdef01234567",
-            ),
-            ("--nn-backend", "auto"),
-            ("--start-position", "random"),
-            ("--start-position", ""),
-        ] {
-            let mut args = complete.clone();
-            let index = args.iter().position(|&arg| arg == option).unwrap();
-            args[index + 1] = invalid;
-            assert!(parse(args).is_err(), "{option} {invalid}");
-        }
-        for (backend, threshold) in [
-            ("tensorrt", "0.01"),
-            ("cuda", "0.01"),
-            ("cpu", "0"),
-            ("cpu", "1"),
-        ] {
-            let mut args = complete.clone();
-            let index = args.iter().position(|&arg| arg == "--nn-backend").unwrap();
-            args[index + 1] = backend;
-            let index = args
-                .iter()
-                .position(|&arg| arg == "--resign-threshold")
-                .unwrap();
-            args[index + 1] = threshold;
-            assert!(parse(args).is_ok(), "{backend}, threshold={threshold}");
-        }
-        for simulations in ["2", "4", "6", "32", "4294967295"] {
-            let mut args = complete.clone();
-            let index = args.iter().position(|&arg| arg == "--simulations").unwrap();
-            args[index + 1] = simulations;
-            assert!(parse(args).is_ok(), "--simulations {simulations}");
-        }
-        let mut removed_option = complete.clone();
-        removed_option.extend(["--playthrough-percent", "100"]);
-        assert_eq!(
-            parse(removed_option).err().unwrap().kind(),
-            clap::error::ErrorKind::UnknownArgument
-        );
-        for target in ["1", "18446744073709551615"] {
-            let mut args = complete.clone();
-            let index = args
-                .iter()
-                .position(|&arg| arg == "--target-positions")
-                .unwrap();
-            args[index + 1] = target;
-            assert!(parse(args).is_ok());
-        }
     }
 
     // teacher-statsは1つ以上の入力ファイルを位置引数に取る。

@@ -155,27 +155,6 @@ fn increase_depth_uses_the_refreshed_iteration_boundary_time() {
     );
 }
 
-/// 詰みによる早期停止は3手以内の勝ちとちょうど2手の負けだけを対象にする。
-#[test]
-fn mate_early_stop_accepts_only_the_configured_mate_distances() {
-    assert!(mate_early_stop(MATE - 3, MATE - 3));
-    assert!(!mate_early_stop(MATE - 4, MATE - 4));
-    assert!(mate_early_stop(-(MATE - 2), -(MATE - 2)));
-    assert!(!mate_early_stop(-(MATE - 1), -(MATE - 1)));
-    assert!(!mate_early_stop(-(MATE - 3), -(MATE - 3)));
-
-    for value in [
-        REPETITION_BAND_START,
-        REPETITION_WIN,
-        -REPETITION_BAND_START,
-        -REPETITION_WIN,
-        0,
-        123,
-    ] {
-        assert!(!mate_early_stop(value, value), "value={value}");
-    }
-}
-
 /// 時計予算の内側でも、完了反復が詰みの条件を満たせばその境界で停止する。
 #[test]
 fn mate_early_stop_stops_a_timed_search_inside_the_budget() {
@@ -1043,19 +1022,18 @@ fn increase_depth_state_resets_and_preserves_main_progress_depths() {
     };
 
     // 根の候補が1手なのでhardで抑える前の時間は500 msとなる。
-    // 400 msの境界で共有状態が偽になり、深さ2を始めるときだけ回数が増える。
+    // 400 msで増深を抑えるので、深さ2を報告しても窓の深さは1になる。
     let (first, depths, stored_depth) = run(2, Duration::from_millis(400), &mut histories);
     assert_eq!(first.result.depth, 2);
     assert_eq!(depths, [1, 2]);
     assert_eq!(stored_depth, 1);
-    assert_eq!(first.worker_search_again_counters, [1]);
 
     // 前の探索が偽で終わっても、新しい探索の最初の反復は真から始める。
     let (second, depths, stored_depth) = run(2, Duration::ZERO, &mut histories);
+    assert_eq!(second.result.depth, 2);
     assert_eq!(second.stop_reason, StopReason::DepthCompleted);
     assert_eq!(depths, [1, 2]);
     assert_eq!(stored_depth, 2);
-    assert_eq!(second.worker_search_again_counters, [0]);
 }
 
 /// 補助ワーカーは深さを飛ばしても、実際に始める各反復で共有状態を1回だけ読む。

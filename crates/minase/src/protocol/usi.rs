@@ -5085,11 +5085,45 @@ mod tests {
         assert_eq!(tail.lines().count(), 2);
     }
 
-    /// [`diagnostic_table`]の契約: 探索値、静的評価、最善手、および項目なしを指定語彙で表示する。
+    /// `tt`は実表の探索値、静的評価、最善手、および項目なしを指定語彙で表示する。
     #[test]
-    fn diagnostic_hit_formats_all_fields() {
+    fn diagnostic_tt_formats_current_entry_fields() {
         let position = Position::initial();
-        let generator = MoveGenerator::standard();
+        let mut protocol = test_protocol();
+        assert_eq!(
+            run(
+                &mut protocol,
+                "setoption name RuleSet value JCSA\nposition startpos\n"
+            ),
+            ""
+        );
+        let assert_current = |protocol: &mut UsiProtocol, expected: &str| {
+            let output = run(protocol, "tt\n");
+            assert_eq!(
+                output.lines().next().unwrap(),
+                format!("info string current {expected}")
+            );
+        };
+        let seed = |protocol: &UsiProtocol, hit| {
+            protocol
+                .searcher
+                .as_ref()
+                .unwrap()
+                .transposition_table()
+                .unwrap()
+                .seed_test_entry(&position, hit);
+        };
+        assert_current(&mut protocol, "none");
+        seed(
+            &protocol,
+            search::Hit {
+                best_move: None,
+                static_eval: Some(-321),
+                value: None,
+                is_pv: false,
+            },
+        );
+        assert_current(&mut protocol, "search none bestmove none static-eval -321");
         let mv = usi::parse(&position, "6i6h").unwrap();
         for (bound, text, best_move) in [
             (search::Bound::Exact, "exact", Some(mv)),
@@ -5097,35 +5131,27 @@ mod tests {
             (search::Bound::Upper, "upper", Some(mv)),
             (search::Bound::Exact, "exact", None),
         ] {
-            let hit = search::Hit {
-                best_move,
-                static_eval: None,
-                value: Some(search::TtValue {
-                    score: 123,
-                    depth: 7,
-                    bound,
-                }),
-                is_pv: false,
-            };
-            assert_eq!(
-                diagnostic_hit(&position, &generator, Some(hit)).unwrap(),
-                format!(
+            seed(
+                &protocol,
+                search::Hit {
+                    best_move,
+                    static_eval: None,
+                    value: Some(search::TtValue {
+                        score: 123,
+                        depth: 7,
+                        bound,
+                    }),
+                    is_pv: false,
+                },
+            );
+            assert_current(
+                &mut protocol,
+                &format!(
                     "depth 7 bound {text} score 123 bestmove {} static-eval none",
                     if best_move.is_some() { "6i6h" } else { "none" }
-                )
+                ),
             );
         }
-        let hit = search::Hit {
-            best_move: None,
-            static_eval: Some(-321),
-            value: None,
-            is_pv: false,
-        };
-        assert_eq!(
-            diagnostic_hit(&position, &generator, Some(hit)).unwrap(),
-            "search none bestmove none static-eval -321"
-        );
-        assert_eq!(diagnostic_hit(&position, &generator, None).unwrap(), "none");
     }
 
     #[test]

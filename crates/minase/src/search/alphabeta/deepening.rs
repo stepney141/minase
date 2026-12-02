@@ -470,8 +470,6 @@ pub(super) fn main_worker_outcome(
         partial_score,
         returned_move_average,
         time_reduction: Some(time_reduction),
-        #[cfg(test)]
-        search_again_counter: searcher.search_again_counter,
         worker_index: 0,
         result,
         lines: completed_lines,
@@ -569,8 +567,6 @@ pub(super) fn run_auxiliary_worker(
         partial_score: None,
         returned_move_average,
         time_reduction: None,
-        #[cfg(test)]
-        search_again_counter: searcher.search_again_counter,
         worker_index,
         result,
         lines: completed_lines,
