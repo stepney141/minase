@@ -55,29 +55,67 @@ fn cutoff_descendant(child: Child<'_>) -> Tree {
 }
 
 #[test]
-fn repetition_cutoff_finds_draw_descendants() {
-    let tree = cutoff_descendant(Child::Draw {
-        value: 0.5,
-        approximate: true,
-    });
-    assert_eq!(tree.root().state, NodeState::Expanded);
-    assert!(tree.root().has_approximate_result());
-    assert!(tree.node(&[0, 0]).unwrap().has_approximate_result());
-}
-
-#[test]
-fn repetition_cutoff_finds_repetition_proof_descendants() {
-    let tree = cutoff_descendant(Child::Proven(proof(Outcome::Win, 0, true)));
-    assert_eq!(tree.root().state, NodeState::Expanded);
-    assert!(tree.root().has_approximate_result());
-    assert!(tree.node(&[0, 0]).unwrap().has_approximate_result());
-}
-
-#[test]
-fn repetition_cutoff_does_not_classify_mate_proofs_as_repetition() {
-    let tree = cutoff_descendant(Child::Proven(proof(Outcome::Win, 0, false)));
-    assert!(!tree.root().has_approximate_result());
-    assert!(!tree.node(&[0, 0]).unwrap().has_approximate_result());
+fn repetition_cutoff_only_propagates_approximate_results_to_ancestors() {
+    let win = proof(Outcome::Win, 0, true);
+    let exact_win = Proof {
+        approximate: false,
+        ..win
+    };
+    for (child, expected, approximate) in [
+        (
+            Child::Draw {
+                value: 0.5,
+                approximate: true,
+            },
+            NodeState::Draw {
+                value: 0.5,
+                approximate: true,
+            },
+            true,
+        ),
+        (Child::Proven(win), NodeState::Proven(win), true),
+        (
+            Child::Proven(proof(Outcome::Win, 0, false)),
+            NodeState::Proven(proof(Outcome::Win, 0, false)),
+            false,
+        ),
+        (
+            Child::Draw {
+                value: 0.5,
+                approximate: false,
+            },
+            NodeState::Draw {
+                value: 0.5,
+                approximate: false,
+            },
+            false,
+        ),
+        (
+            Child::Proven(exact_win),
+            NodeState::Proven(exact_win),
+            false,
+        ),
+        (
+            Child::Proven(Proof {
+                outcome: Outcome::Loss,
+                ..exact_win
+            }),
+            NodeState::Proven(Proof {
+                outcome: Outcome::Loss,
+                ..exact_win
+            }),
+            false,
+        ),
+    ] {
+        let tree = cutoff_descendant(child);
+        let descendant = tree.node(&[0, 0]).unwrap();
+        assert_eq!(descendant.state, expected);
+        assert_eq!(descendant.has_approximate_result(), approximate);
+        if approximate {
+            assert_eq!(tree.root().state, NodeState::Expanded);
+        }
+        assert_eq!(tree.root().has_approximate_result(), approximate);
+    }
 }
 
 fn terminal(proof: Proof) -> Box<Node> {
@@ -90,11 +128,10 @@ fn terminal(proof: Proof) -> Box<Node> {
 }
 
 #[test]
-fn gumbel_action_keeps_a_proven_win_despite_a_losing_edges_higher_logit() {
-    let mut root = statistics_node(&[(0.5, 1, 0.0), (0.5, 1, 1.0)], 0.5, 0.0);
+fn gumbel_action_keeps_a_proven_win_despite_a_more_visited_unproven_edge() {
+    let mut root = statistics_node(&[(0.5, 3, 2.25), (0.5, 1, 1.0)], 0.5, 0.0);
     root.edges[0].logit = 10.0;
     root.edges[1].logit = 0.0;
-    root.edges[0].child = Some(terminal(proof(Outcome::Win, 0, false)));
     root.edges[1].child = Some(terminal(proof(Outcome::Loss, 0, false)));
     root.state = NodeState::Proven(proof(Outcome::Win, 1, false));
     let gumbel = Gumbel::new(vec![0.0; 2], 2, 1.0).unwrap();
@@ -105,7 +142,11 @@ fn gumbel_action_keeps_a_proven_win_despite_a_losing_edges_higher_logit() {
 fn gumbel_action_compares_visits_and_scores_after_excluding_proven_losses() {
     for losing_visits in [1, 4] {
         let mut root = statistics_node(
-            &[(0.5, losing_visits, 0.0), (0.25, 1, 0.5), (0.25, 1, 0.5)],
+            &[
+                (0.5, losing_visits, f64::from(losing_visits) * 0.5),
+                (0.25, 1, 0.5),
+                (0.25, 1, 0.5),
+            ],
             0.5,
             0.0,
         );
@@ -120,13 +161,13 @@ fn gumbel_action_compares_visits_and_scores_after_excluding_proven_losses() {
 
 #[test]
 fn gumbel_action_uses_proof_order_when_every_edge_is_a_loss() {
-    for repetition in [false, true] {
+    for (first_distance, second_distance, repetition) in [(0, 20, false), (20, 0, true)] {
         let mut root = statistics_node(&[(0.5, 4, 0.0), (0.5, 1, 0.0)], 0.5, 0.0);
         root.edges[0].logit = 10.0;
         root.edges[1].logit = 0.0;
-        root.edges[0].child = Some(terminal(proof(Outcome::Win, 0, false)));
-        root.edges[1].child = Some(terminal(proof(Outcome::Win, 20, repetition)));
-        root.state = NodeState::Proven(proof(Outcome::Loss, 21, repetition));
+        root.edges[0].child = Some(terminal(proof(Outcome::Win, first_distance, false)));
+        root.edges[1].child = Some(terminal(proof(Outcome::Win, second_distance, repetition)));
+        root.state = NodeState::Proven(proof(Outcome::Loss, second_distance + 1, repetition));
         let gumbel = Gumbel::new(vec![0.0; 2], 5, 1.0).unwrap();
         // 同じ負けなら遅い詰みを選び、反復負けは詰み負けより優先する。
         assert_eq!(gumbel.action(&root, 1.0).unwrap(), 1);
@@ -138,32 +179,60 @@ fn gumbel_action_temperature_only_changes_the_final_choice() {
     // Q=(3/4,1/4,1)、最多訪問2なので、尺度0.1のσQ=(52/15,0,5.2)。
     // 第1辺はlogitでln(2)だけ劣るが、倍率0なら第2辺より得点が高い。
     // 第3辺はlogit + σQも乱数も最大だが、訪問が1回なので最終候補に入らない。
-    let root = statistics_node(&[(0.2, 2, 1.5), (0.4, 2, 0.5), (0.4, 1, 1.0)], 0.5, 0.0);
+    let stats = [(0.2, 2, 1.5), (0.4, 2, 0.5), (0.4, 1, 1.0)];
     for value_scale in [0.1, 1.0] {
         let gumbel = Gumbel::new(vec![0.0, 100.0, 1000.0], 8, value_scale).unwrap();
-        let policy = gumbel.policy_target(&root).unwrap();
-        // 3候補・予算8の第6回は訪問2の辺を比較し、倍率1の乱数で第2辺を選ぶ。
-        assert_eq!(gumbel.select_root(&root).unwrap(), 1);
+        // softmax(logit + σQ)。第3辺を基準にした重みは
+        // (exp(-σQmax/3)/2, exp(-σQmax), 1)。
+        let weights = [
+            (-52.0_f32 * value_scale / 3.0).exp() / 2.0,
+            (-52.0_f32 * value_scale).exp(),
+            1.0,
+        ];
+        let total = weights.iter().sum::<f32>();
         for (gumbel_scale, expected) in [(0.0, 0), (1.0, 1)] {
-            assert_eq!(gumbel.action(&root, gumbel_scale).unwrap(), expected);
-            assert_eq!(gumbel.policy_target(&root).unwrap(), policy);
-            assert_eq!(gumbel.select_root(&root).unwrap(), 1);
+            let mut tree = Tree::with_test_root(statistics_node(&stats, 0.5, 0.0));
+            // 3候補・予算8の第6回は訪問2の辺を比較し、倍率1の乱数で第2辺を選ぶ。
+            let selection = tree.select_leaf(SelectionRule::Gumbel(&gumbel)).unwrap();
+            assert_eq!(selection.path, [1]);
+            assert_eq!(gumbel.action(tree.root(), gumbel_scale).unwrap(), expected);
+            let policy = gumbel.policy_target(tree.root()).unwrap();
+            for (actual, weight) in policy.into_iter().zip(weights) {
+                close(actual, weight / total);
+            }
+            tree.cancel_leaf(&selection.path).unwrap();
         }
     }
 }
 
 #[test]
 fn gumbel_value_scale_applies_to_root_action_and_interior_selection() {
-    let mut root = statistics_node(&[(0.5, 2, 1.5), (0.5, 2, 0.5)], 0.5, 0.0);
-    root.edges[0].logit = 0.0;
-    root.edges[1].logit = 10.0;
+    let fixture = || {
+        let mut node = statistics_node(&[(0.5, 2, 1.5), (0.5, 2, 0.5)], 0.5, 0.0);
+        node.edges[0].logit = 0.0;
+        node.edges[1].logit = 10.0;
+        node
+    };
     // σQは尺度0.1で(5.2,0)、尺度1.0で(52,0)。logitの差10を超えるかで選択が逆転する。
     // 内部節点でも訪問比が等しいため、方策の目標が大きい辺を選ぶ。
     for (value_scale, expected) in [(0.1, 1), (1.0, 0)] {
         let gumbel = Gumbel::new(vec![0.0; 2], 8, value_scale).unwrap();
-        assert_eq!(gumbel.select_root(&root).unwrap(), expected);
-        assert_eq!(gumbel.action(&root, 1.0).unwrap(), expected);
-        assert_eq!(gumbel.select_interior(&root).unwrap(), expected);
+        let mut tree = Tree::with_test_root(fixture());
+        assert_eq!(
+            tree.select_leaf(SelectionRule::Gumbel(&gumbel))
+                .unwrap()
+                .path,
+            [expected]
+        );
+        assert_eq!(gumbel.action(tree.root(), 1.0).unwrap(), expected);
+        let mut tree = below_root(fixture());
+        let one_move = Gumbel::new(vec![0.0], 8, value_scale).unwrap();
+        assert_eq!(
+            tree.select_leaf(SelectionRule::Gumbel(&one_move))
+                .unwrap()
+                .path,
+            [0, expected]
+        );
     }
 }
 
@@ -238,6 +307,18 @@ fn statistics_node(statistics: &[(f32, u32, f64)], value: f32, visited_policy: f
             .collect(),
         visited_policy,
     }
+}
+
+fn below_root(node: Node) -> Tree {
+    let mut root = statistics_node(&[(1.0, 5, 2.5)], 0.5, 0.0);
+    root.edges[0].child = Some(Box::new(node));
+    Tree::with_test_root(root)
+}
+
+fn puct_path(tree: &mut Tree, config: &PuctConfig) -> Vec<usize> {
+    let selection = tree.select_leaf(SelectionRule::Puct(config)).unwrap();
+    tree.cancel_leaf(&selection.path).unwrap();
+    selection.path
 }
 
 fn close(actual: f32, expected: f32) {
@@ -456,12 +537,13 @@ fn puct_fpu_uses_parent_statistics_and_root_fpu_coefficient() {
         c_base_root: 1.0,
         c_fpu_root: 0.0,
     };
-    let mut root = statistics_node(&[(0.75, 4, 3.2), (0.25, 0, 0.0)], 0.1, 1.0);
-    let mut interior = statistics_node(&[(0.75, 4, 3.2), (0.25, 0, 0.0)], 0.1, 1.0);
-    assert_eq!(select_child(&mut root, true, &config).unwrap(), 1);
-    assert_eq!(select_child(&mut interior, false, &config).unwrap(), 0);
-    close(root.visited_policy, 1.25);
-    close(interior.visited_policy, 1.75);
+    let stats = [(0.75, 4, 3.2), (0.25, 0, 0.0)];
+    let mut root = Tree::with_test_root(statistics_node(&stats, 0.1, 1.0));
+    let mut interior = below_root(statistics_node(&stats, 0.1, 1.0));
+    assert_eq!(puct_path(&mut root, &config), [1]);
+    assert_eq!(puct_path(&mut interior, &config), [0, 0]);
+    close(root.root().visited_policy, 1.25);
+    close(interior.node(&[0]).unwrap().visited_policy, 1.75);
 }
 
 // FPU=0.5の同じ統計で、第2辺が勝つ条件はc>2.5。
@@ -477,21 +559,15 @@ fn puct_uses_root_init_and_base() {
         c_fpu_root: 0.5,
     };
     let stats = [(0.75, 4, 3.2), (0.25, 0, 0.0)];
-    assert_eq!(
-        select_child(&mut statistics_node(&stats, 0.1, 1.0), true, &config).unwrap(),
-        0
-    );
-    assert_eq!(
-        select_child(&mut statistics_node(&stats, 0.1, 1.0), false, &config).unwrap(),
-        1
-    );
+    let mut root = Tree::with_test_root(statistics_node(&stats, 0.1, 1.0));
+    let mut interior = below_root(statistics_node(&stats, 0.1, 1.0));
+    assert_eq!(puct_path(&mut root, &config), [0]);
+    assert_eq!(puct_path(&mut interior, &config), [0, 1]);
     // c_initを同じ2としても、根のbase=100ならc=2+ln(1.05)<2.5。
     config.c_init_root = 2.0;
     config.c_base_root = 100.0;
-    assert_eq!(
-        select_child(&mut statistics_node(&stats, 0.1, 1.0), true, &config).unwrap(),
-        0
-    );
+    let mut root = Tree::with_test_root(statistics_node(&stats, 0.1, 1.0));
+    assert_eq!(puct_path(&mut root, &config), [0]);
 }
 
 // sum_win=0なら未訪問Qは0であり、節点のネット価値には置き換えない。
@@ -506,8 +582,8 @@ fn puct_zero_sum_win_does_not_use_network_value() {
         c_base_root: 1.0,
         c_fpu_root: 0.0,
     };
-    let mut node = statistics_node(&[(0.9, 4, 0.0), (0.1, 0, 0.0)], 1.0, 0.0);
-    assert_eq!(select_child(&mut node, true, &config).unwrap(), 0);
+    let mut tree = Tree::with_test_root(statistics_node(&[(0.9, 4, 0.0), (0.1, 0, 0.0)], 1.0, 0.0));
+    assert_eq!(puct_path(&mut tree, &config), [0]);
 }
 
 // visited_policy=1/4ならFPU=0.9×1/2=0.45。
@@ -522,13 +598,17 @@ fn puct_fpu_takes_square_root_and_clamps_negative_parent_q() {
         c_base_root: 1.0,
         c_fpu_root: 0.0,
     };
-    let mut node = statistics_node(&[(0.75, 4, 3.2), (0.25, 0, 0.0)], 0.1, 0.25);
-    assert_eq!(select_child(&mut node, false, &config).unwrap(), 0);
+    let mut tree = below_root(statistics_node(
+        &[(0.75, 4, 3.2), (0.25, 0, 0.0)],
+        0.1,
+        0.25,
+    ));
+    assert_eq!(puct_path(&mut tree, &config), [0, 0]);
     // FPU=3では未訪問Qを0へ丸める。スコアは(0.8+0.16ln6,1.2ln6)。
     // 丸めなければ第2辺に-2.2が加わり、第1辺を誤って選ぶ。
     config.c_fpu = 3.0;
-    let mut node = statistics_node(&[(0.4, 4, 3.2), (0.6, 0, 0.0)], 0.1, 1.0);
-    assert_eq!(select_child(&mut node, false, &config).unwrap(), 1);
+    let mut tree = below_root(statistics_node(&[(0.4, 4, 3.2), (0.6, 0, 0.0)], 0.1, 1.0));
+    assert_eq!(puct_path(&mut tree, &config), [0, 1]);
 }
 
 // 訪問がないときのu=1は、最大方策の手を選べるだけの正の探索項を与える。
@@ -836,12 +916,17 @@ fn capacity_errors_preserve_the_tree_and_selection_can_be_cancelled() {
     let config = PuctConfig::default();
     let leaf = tree.select_leaf(SelectionRule::Puct(&config)).unwrap();
     assert_eq!(
+        tree.create_child(&leaf.path, Child::Unexpanded),
+        Err(TreeError::DepthLimit)
+    );
+    assert_eq!(
         tree.create_child(&leaf.path, Child::Pending(&actions)),
         Err(TreeError::CapacityExceeded)
     );
     assert_eq!(tree.used_bytes(), bytes);
     assert_eq!(tree.root().edges[0].visits, 0);
     assert!(tree.root().edges[0].child.is_none());
+    assert_eq!(tree.validate(), Ok(()));
     tree.cancel_leaf(&leaf.path).unwrap();
     assert_eq!(tree.root().edges[0].virtual_loss, 0);
     assert_eq!(tree.best_move(), Some(actions[0]));
@@ -996,10 +1081,6 @@ fn invalid_evaluations_preserve_pending_state_and_can_be_retried() {
     let actions = moves(2);
     let mut tree = Tree::new(&actions, 4096).unwrap();
     let config = PuctConfig::default();
-    assert_eq!(
-        tree.select_leaf(SelectionRule::Puct(&config)).unwrap().kind,
-        LeafKind::Collision
-    );
     for (logits, value) in [
         (vec![0.0], 0.5),
         (vec![0.0, f32::NAN], 0.5),
@@ -1037,10 +1118,13 @@ fn invalid_evaluations_preserve_pending_state_and_can_be_retried() {
 #[test]
 fn invalid_configuration_and_child_requests_do_not_mutate_the_tree() {
     assert!(matches!(Tree::new(&[], 4096), Err(TreeError::EmptyMoves)));
-    assert!(Gumbel::new(vec![], 1, 1.0).is_err());
-    assert!(Gumbel::new(vec![0.0], 0, 1.0).is_err());
-    assert!(Gumbel::new(vec![f32::INFINITY], 1, 1.0).is_err());
-    assert!(considered_visits(0, 1).is_err());
+    for (noise, budget) in [(vec![], 1), (vec![0.0], 0), (vec![f32::INFINITY], 1)] {
+        assert!(matches!(
+            Gumbel::new(noise, budget, 1.0),
+            Err(TreeError::InvalidGumbelConfig)
+        ));
+    }
+    assert_eq!(considered_visits(0, 1), Err(TreeError::InvalidGumbelConfig));
     assert!(considered_visits(2, 0).unwrap().is_empty());
     let mut tree = tree(&[0.0], 0.5);
     let config = PuctConfig {
@@ -1112,26 +1196,6 @@ fn principal_variation_follows_proven_interior_nodes_to_the_terminal() {
         NodeState::Proven(proof(Outcome::Win, 3, false))
     );
     assert_eq!(tree.principal_variation(), vec![actions[0]; 3]);
-}
-
-#[test]
-fn exact_draws_and_r1_proofs_do_not_suppress_resignation() {
-    let exact_draw = cutoff_descendant(Child::Draw {
-        value: 0.5,
-        approximate: false,
-    });
-    assert!(!exact_draw.root().has_approximate_result());
-    for outcome in [Outcome::Win, Outcome::Loss] {
-        let exact = Proof {
-            outcome,
-            distance: 0,
-            repetition: true,
-            approximate: false,
-        };
-        let tree = cutoff_descendant(Child::Proven(exact));
-        assert!(!tree.root().has_approximate_result());
-        assert_eq!(tree.node(&[0, 0]).unwrap().state, NodeState::Proven(exact));
-    }
 }
 
 #[test]

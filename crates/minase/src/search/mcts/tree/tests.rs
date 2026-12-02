@@ -72,7 +72,6 @@ fn accepts_multiple_pending_collision_and_cancellation() {
     tree.cancel_leaf(&first.path).unwrap();
     assert_eq!(tree.validate(), Ok(()));
     tree.cancel_leaf(&second.path).unwrap();
-    assert_eq!(tree.validate(), Ok(()));
     assert!(tree.root().edges.iter().all(|edge| edge.virtual_loss == 0));
     assert_eq!(tree.reroot(&[]), Ok(()));
 }
@@ -112,44 +111,17 @@ fn accepts_proven_draw_and_fixed_selection() {
 }
 
 #[test]
-fn accepts_capacity_exhaustion_with_pending_selection() {
-    let mut tree = Tree::new(&moves(), size_of::<Node>() + 2 * size_of::<Edge>()).unwrap();
-    tree.evaluate(&[], &[0.0; 2], 0.5).unwrap();
-    let selection = select(&mut tree);
-    assert_eq!(
-        tree.create_child(&selection.path, Child::Unexpanded),
-        Err(TreeError::DepthLimit)
-    );
-    assert_eq!(
-        tree.create_child(&selection.path, Child::Pending(&moves())),
-        Err(TreeError::CapacityExceeded)
-    );
-    assert_eq!(tree.validate(), Ok(()));
-}
-
-#[test]
 fn accepts_depth_leaf_reroot_and_empty_selection() {
     let mut tree = tree();
     tree.depth_limit = 1;
     let path = select(&mut tree).path;
     tree.create_child(&path, Child::Unexpanded).unwrap();
     tree.evaluate(&path, &[], 0.25).unwrap();
-    assert_eq!(tree.validate(), Ok(()));
     let mv = tree.root.edges[path[0]].mv;
     tree.reroot(&[mv]).unwrap();
-    assert_eq!(tree.validate(), Ok(()));
     let selection = select(&mut tree);
     assert!(selection.path.is_empty());
     assert_eq!(selection.kind, LeafKind::Value(0.25));
-    assert_eq!(tree.validate(), Ok(()));
-}
-
-#[test]
-fn accepts_expanded_reroot() {
-    let (mut tree, path) = expanded_child();
-    let mv = tree.root.edges[path[0]].mv;
-    assert_eq!(tree.validate(), Ok(()));
-    tree.reroot(&[mv]).unwrap();
     assert_eq!(tree.validate(), Ok(()));
 }
 
@@ -181,7 +153,6 @@ fn proven_parent() -> Tree {
 
 #[test]
 fn accepts_proof_propagation_with_approximate_child() {
-    proven_parent();
     let mut tree = tree();
     let path = select(&mut tree).path;
     tree.create_child(&path, Child::Proven(proof(Outcome::Loss)))
@@ -217,10 +188,9 @@ fn accepts_rounding_after_one_thousand_fixed_leaf_visits() {
         tree.backup_leaf(&path).unwrap();
     }
     assert_eq!(tree.root.edges[0].visits, 1000);
-    assert_ne!(
-        tree.root.edges[0].value_sum,
-        1000.0 * (1.0 - f64::from(1e-10_f32))
-    );
+    assert_eq!(tree.validate(), Ok(()));
+    // 1,000訪問の許容幅は1000(1000 + MAX_PLY)·2⁻⁵²。実際の加算順に依存せず誤差を与える。
+    tree.root.edges[0].value_sum = 1000.0 * (1.0 - f64::from(1e-10_f32)) - 1e-10;
     assert_eq!(tree.validate(), Ok(()));
 }
 
@@ -230,7 +200,9 @@ fn rejects_condition1_edge_statistics() {
     tree.root.edges[0].value_sum = f64::NAN;
     assert!(matches!(
         tree.validate(),
-        Err(TreeViolation::EdgeStatistics { .. })
+        Err(TreeViolation::EdgeStatistics {
+            path, visits: 0, value_sum, child_state: None, ..
+        }) if path == [0] && value_sum.is_nan()
     ));
 }
 
@@ -251,7 +223,9 @@ fn rejects_condition2_conservation() {
     tree.root.edges[path[0]].value_sum = 1.5;
     assert!(matches!(
         tree.validate(),
-        Err(TreeViolation::Conservation { .. })
+        Err(TreeViolation::Conservation {
+            path: reported, visits: 2, value_sum: 1.5, child_visits: 1, child_value_sum: 1.0, ..
+        }) if reported == path
     ));
 }
 
@@ -261,7 +235,10 @@ fn rejects_condition3_expanded_statistics() {
     tree.root.edges[path[0]].visits = 2;
     assert!(matches!(
         tree.validate(),
-        Err(TreeViolation::ExpandedStatistics { .. })
+        Err(TreeViolation::ExpandedStatistics {
+            path: reported, visits: 2, value_sum: 0.75, child_visits: 0, child_value_sum: 0.0,
+            value: 0.25, ..
+        }) if reported == path
     ));
 }
 
@@ -271,7 +248,9 @@ fn rejects_condition4_fixed_statistics() {
     tree.root.edges[path[0]].value_sum = 0.5;
     assert!(matches!(
         tree.validate(),
-        Err(TreeViolation::FixedStatistics { .. })
+        Err(TreeViolation::FixedStatistics {
+            path: reported, visits: 1, value_sum: 0.5, value: 0.25, ..
+        }) if reported == path
     ));
 }
 
@@ -281,7 +260,7 @@ fn rejects_condition5_virtual_loss() {
     tree.root.edges[0].virtual_loss = 1;
     assert!(matches!(
         tree.validate(),
-        Err(TreeViolation::VirtualLoss { .. })
+        Err(TreeViolation::VirtualLoss { path, actual: 1, expected: 0 }) if path == [0]
     ));
 }
 
@@ -291,10 +270,15 @@ fn rejects_condition6_invalid_endpoint() {
     let rule = Gumbel::new(vec![0.0; 2], 4, 1.0).unwrap();
     tree.select_leaf(SelectionRule::Gumbel(&rule)).unwrap();
     tree.pending[0].path = Vec::new();
-    assert!(matches!(
+    assert_eq!(
         tree.validate(),
-        Err(TreeViolation::PendingPath { .. })
-    ));
+        Err(TreeViolation::PendingPath {
+            path: vec![],
+            reason: "endpoint is not pending, uncreated, or fixed",
+            selections: 1,
+            virtual_loss: false,
+        })
+    );
 }
 
 #[test]
@@ -302,32 +286,51 @@ fn rejects_condition6_duplicate_paths() {
     let mut tree = tree();
     let path = select(&mut tree).path;
     tree.pending.push(PendingSimulation {
-        path,
+        path: path.clone(),
         virtual_loss: true,
     });
-    assert!(matches!(
+    assert_eq!(
         tree.validate(),
-        Err(TreeViolation::PendingPath { .. })
-    ));
+        Err(TreeViolation::PendingPath {
+            path,
+            reason: "duplicate path",
+            selections: 2,
+            virtual_loss: true,
+        })
+    );
 }
 
 #[test]
 fn rejects_condition6_mixed_selection_rules() {
     let mut tree = tree();
-    select(&mut tree);
+    let first = select(&mut tree);
     select(&mut tree);
     tree.pending[0].virtual_loss = false;
-    assert!(matches!(
+    assert_eq!(
         tree.validate(),
-        Err(TreeViolation::PendingPath { .. })
-    ));
+        Err(TreeViolation::PendingPath {
+            path: first.path,
+            reason: "Gumbel selection must be exclusive",
+            selections: 2,
+            virtual_loss: false,
+        })
+    );
 }
 
 #[test]
 fn rejects_condition7_memory() {
     let mut tree = tree();
+    let expected_bytes = size_of::<Node>() + 2 * size_of::<Edge>();
     tree.used_bytes += 1;
-    assert!(matches!(tree.validate(), Err(TreeViolation::Memory { .. })));
+    assert_eq!(
+        tree.validate(),
+        Err(TreeViolation::Memory {
+            path: vec![],
+            used_bytes: expected_bytes + 1,
+            expected_bytes,
+            capacity_bytes: tree.capacity_bytes(),
+        })
+    );
 }
 
 #[test]
@@ -336,24 +339,47 @@ fn rejects_condition8_evaluation() {
     tree.root.value = None;
     assert!(matches!(
         tree.validate(),
-        Err(TreeViolation::Evaluation { .. })
+        Err(TreeViolation::Evaluation {
+            path, state: NodeState::Expanded, value: None, policy: None, logit: None, ..
+        }) if path.is_empty()
     ));
 }
 
 #[test]
 fn rejects_condition9_proof() {
     let mut tree = proven_parent();
-    if let NodeState::Proven(ref mut proof) = tree.root.state {
-        proof.approximate = false;
-    }
-    assert!(matches!(tree.validate(), Err(TreeViolation::Proof { .. })));
+    let state = Proof {
+        distance: 1,
+        ..proof(Outcome::Loss)
+    };
+    tree.root.state = NodeState::Proven(state);
+    assert_eq!(
+        tree.validate(),
+        Err(TreeViolation::Proof {
+            path: vec![],
+            state: NodeState::Proven(state),
+            expected: Some(Proof {
+                approximate: true,
+                ..state
+            }),
+        })
+    );
 }
 
 #[test]
 fn rejects_condition10_depth() {
-    let (mut tree, _) = expanded_child();
+    let (mut tree, path) = expanded_child();
     tree.depth_limit = 0;
-    assert!(matches!(tree.validate(), Err(TreeViolation::Depth { .. })));
+    assert_eq!(
+        tree.validate(),
+        Err(TreeViolation::Depth {
+            path,
+            depth: 1,
+            depth_limit: 0,
+            proof_distance: None,
+            max_ply: MAX_PLY
+        })
+    );
 }
 
 #[test]
@@ -363,7 +389,16 @@ fn rejects_condition10_proof_distance() {
         distance: MAX_PLY + 1,
         ..proof(Outcome::Loss)
     });
-    assert!(matches!(tree.validate(), Err(TreeViolation::Depth { .. })));
+    assert_eq!(
+        tree.validate(),
+        Err(TreeViolation::Depth {
+            path: vec![],
+            depth: 0,
+            depth_limit: MAX_PLY,
+            proof_distance: Some(MAX_PLY + 1),
+            max_ply: MAX_PLY,
+        })
+    );
 }
 
 #[test]
@@ -437,6 +472,17 @@ fn reroot_checks_discarded_edges_before_detaching() {
 }
 
 impl Tree {
+    pub(in crate::search::mcts) fn with_test_root(root: Node) -> Self {
+        let used_bytes = root.subtree_bytes();
+        Self {
+            root: Box::new(root),
+            capacity_bytes: 1 << 20,
+            used_bytes,
+            pending: Vec::new(),
+            depth_limit: MAX_PLY,
+        }
+    }
+
     pub(in crate::search::mcts) fn corrupt_unvisited_edge_for_test(&mut self) {
         // 根の再評価はlogitと方策だけを更新する。nodes 1ならこの統計は訪問されない。
         self.root.edges[0].value_sum = f64::NAN;

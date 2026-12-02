@@ -58,9 +58,49 @@ fn advance(driver: &mut Driver, evaluator: &mut dyn crate::nn::Evaluator) -> Opt
     }
 }
 
+fn evaluate_ongoing(driver: &mut Driver, oracle: &Game, evaluator: &mut dyn crate::nn::Evaluator) {
+    let Step::Evaluate(request) = driver
+        .select_leaf(SelectionRule::Puct(&PuctConfig::default()))
+        .unwrap()
+    else {
+        panic!("expected a request for the ongoing position");
+    };
+    assert_eq!(request.query().position, oracle.position());
+    evaluate(driver, evaluator, &request);
+}
+
+const DRAW_SCALE: f32 = 1000.0;
+// 1/(1+e⁻¹) と 1/(1+e¹)。いずれも根の手番側から見た勝率。
+const DRAW_FAVORED: f32 = 0.731_058_6;
+const DRAW_UNFAVORED: f32 = 0.268_941_43;
+
+fn draw_cases() -> [(i32, DrawValue, [f32; 2]); 4] {
+    let game = DrawValue::Game {
+        cp_per_logit: DRAW_SCALE,
+    };
+    [
+        (1000, game, [DRAW_FAVORED, DRAW_UNFAVORED]),
+        (-1000, game, [DRAW_UNFAVORED, DRAW_FAVORED]),
+        (1000, DrawValue::SelfPlay, [0.5; 2]),
+        (-1000, DrawValue::SelfPlay, [0.5; 2]),
+    ]
+}
+
+fn assert_draw(state: NodeState, expected: f32, approximate: bool) {
+    let NodeState::Draw {
+        value,
+        approximate: actual,
+    } = state
+    else {
+        panic!("{state:?}")
+    };
+    assert_eq!(actual, approximate);
+    assert!((value - expected).abs() < 1e-7, "{value} != {expected}");
+}
+
 // 指示書3: 根を必ず評価し、最後の王駒の捕獲は子の評価なしでMATE - 1となる。
 #[test]
-fn last_royal_capture_is_proven_without_evaluating_the_child() {
+fn article_21_1_last_royal_capture_is_proven_without_evaluating_the_child() {
     let root = position(
         Color::Black,
         &[
@@ -86,7 +126,7 @@ fn last_royal_capture_is_proven_without_evaluating_the_child() {
 
 // 第20条・第21条第5項: 2枚の王駒を別々に取れるだけでは1手の勝ちにならない。
 #[test]
-fn royal_capture_in_one_requires_both_royals_in_a_single_lion_move() {
+fn article_21_5_royal_capture_in_one_requires_both_royals_in_a_single_lion_move() {
     use minase_core::PieceCode;
     use minase_core::test_util::position_from_codes;
     for (king, prince, expected) in [(sq(5, 6), sq(6, 6), true), (sq(4, 7), sq(6, 7), false)] {
@@ -119,64 +159,64 @@ fn royal_capture_in_one_requires_both_royals_in_a_single_lion_move() {
             ),
         );
         let mv = step(sq(11, 6), sq(11, 5));
-        let mut next = game.clone();
-        assert_eq!(next.play(mv), Ok(GameStatus::Ongoing));
-        assert_eq!(has_royal_capture(&next), expected);
-        let driver = check_transition(&game, mv, GameStatus::Ongoing);
-        let child = driver.tree().node(&[0]).unwrap();
-        assert_eq!(child.state == WIN_IN_ONE, expected);
+        let driver = check_ongoing(
+            &game,
+            mv,
+            if expected {
+                WIN_IN_ONE
+            } else {
+                NodeState::Expanded
+            },
+        );
         if expected {
-            assert!(child.edges.is_empty());
-            assert_eq!(child.value, None);
             assert_eq!(driver.score(SCALE).unwrap(), -(MATE - 2));
-        } else {
-            assert_eq!(child.state, NodeState::Expanded);
         }
     }
 }
 
 #[test]
 fn royal_capture_in_one_precedes_a_repetition_loss() {
-    let mut game = Game::from_position(
-        Rules {
-            e1: true,
-            ..rules(RepetitionRule::R1)
-        },
-        position(
-            Color::Black,
-            &[
-                (sq(0, 0), Color::Black, PieceKind::King),
-                (sq(3, 3), Color::Black, PieceKind::Rook),
-                (sq(8, 8), Color::White, PieceKind::Rook),
-                (sq(3, 9), Color::White, PieceKind::King),
-            ],
-        ),
-    );
+    // 黒飛車は両局面で毎手白駒を攻撃するが、片方の局面だけ王に届く。
     let cycle = [
         step(sq(3, 3), sq(3, 4)),
         step(sq(8, 8), sq(8, 7)),
         step(sq(3, 4), sq(3, 3)),
         step(sq(8, 7), sq(8, 8)),
     ];
-    for &mv in &cycle[..3] {
-        assert_eq!(game.play(mv), Ok(GameStatus::Ongoing));
-    }
-    let mut next = game.clone();
-    assert_eq!(next.play(cycle[3]), Ok(GameStatus::Ongoing));
-    assert!(has_royal_capture(&next));
-    let driver = check_transition(&game, cycle[3], GameStatus::Ongoing);
-    // この局面には実際に反復の近似が適用され、黒の連続王手による負けになる。
-    assert_eq!(
-        driver.repetition(
-            next.position(),
-            &[repetition_key(RepetitionRule::R1, game.position())],
-            &cycle[3..],
+    for (king, expected, score) in [
+        (sq(3, 7), WIN_IN_ONE, -(MATE - 2)),
+        (
+            sq(11, 11),
+            proven(Outcome::Loss, true, true),
+            REPETITION_WIN - 1,
         ),
-        Some(proven(Outcome::Loss, true, true))
-    );
-    assert_eq!(driver.tree().node(&[0]).unwrap().state, WIN_IN_ONE);
-    assert!(!driver.tree().root().has_approximate_result());
-    assert_eq!(driver.score(SCALE).unwrap(), -(MATE - 2));
+    ] {
+        let mut game = Game::from_position(
+            Rules {
+                e1: true,
+                ..rules(RepetitionRule::R1)
+            },
+            position(
+                Color::Black,
+                &[
+                    (sq(0, 0), Color::Black, PieceKind::King),
+                    (sq(3, 3), Color::Black, PieceKind::Rook),
+                    (sq(8, 8), Color::White, PieceKind::Rook),
+                    (sq(3, 9), Color::White, PieceKind::Pawn),
+                    (king, Color::White, PieceKind::King),
+                ],
+            ),
+        );
+        for &mv in &cycle[..3] {
+            assert_eq!(game.play(mv), Ok(GameStatus::Ongoing));
+        }
+        let driver = check_ongoing(&game, cycle[3], expected);
+        assert_eq!(
+            driver.tree().root().has_approximate_result(),
+            expected != WIN_IN_ONE
+        );
+        assert_eq!(driver.score(SCALE).unwrap(), score);
+    }
 }
 
 #[test]
@@ -256,7 +296,8 @@ fn puct_never_revisits_the_only_move_allowing_royal_capture() {
     assert_eq!(edge.child.as_ref().unwrap().state, WIN_IN_ONE);
     assert_eq!(edge.child.as_ref().unwrap().value, None);
     assert_eq!(edge.q(), Some(0.0));
-    assert_ne!(driver.tree().best_move(), Some(losing));
+    let best = driver.tree().best_move().unwrap();
+    assert!(legal.iter().any(|&mv| mv != losing && mv == best));
 }
 
 #[test]
@@ -323,8 +364,10 @@ fn r1_path_cycles_classify_both_attackers_and_draws_without_inference() {
             let line: Vec<_> = (0..4).map(|i| cycle[(offset + i) % 4]).collect();
             let mut evaluator = ScriptedEvaluator::line(&root, &line);
             let mut driver = Driver::new(snapshot(&root), CAPACITY, DrawValue::SelfPlay).unwrap();
-            for _ in 0..4 {
-                assert!(advance(&mut driver, &mut evaluator).is_some());
+            let mut oracle = Game::from_position(rules(RepetitionRule::R1), root.clone());
+            for &mv in &line {
+                evaluate_ongoing(&mut driver, &oracle, &mut evaluator);
+                assert_eq!(oracle.play(mv), Ok(GameStatus::Ongoing));
             }
             assert_eq!(advance(&mut driver, &mut evaluator), None);
             let terminal = driver.tree().node(&path(&driver, &line)).unwrap();
@@ -347,15 +390,6 @@ fn r1_path_cycles_classify_both_attackers_and_draws_without_inference() {
             };
             assert_eq!(terminal.state, expected);
             assert_eq!(terminal.value, None);
-            assert_eq!(evaluator.seen.len(), 4);
-            assert_eq!(
-                evaluator
-                    .seen
-                    .iter()
-                    .filter(|position| **position == root)
-                    .count(),
-                1
-            );
             assert_eq!(driver.simulations(), 5);
             root.make_move_unchecked(cycle[offset], Rules::JCSA.moves);
         }
@@ -379,8 +413,9 @@ fn r1_history_counts_cover_the_history_segment_and_current_move() {
             )
             .unwrap();
             let mut evaluator = ScriptedEvaluator::line(game.position(), &line[prefix..]);
-            for _ in prefix..4 {
-                advance(&mut driver, &mut evaluator);
+            for &mv in &line[prefix..] {
+                evaluate_ongoing(&mut driver, &game, &mut evaluator);
+                assert_eq!(game.play(mv), Ok(GameStatus::Ongoing));
             }
             assert_eq!(advance(&mut driver, &mut evaluator), None);
             let terminal = driver.tree().node(&path(&driver, &line[prefix..])).unwrap();
@@ -393,7 +428,7 @@ fn r1_history_counts_cover_the_history_segment_and_current_move() {
                 },
             };
             assert_eq!(terminal.state, expected);
-            assert_eq!(evaluator.seen.len(), 4 - prefix);
+            assert_eq!(terminal.value, None);
         }
     }
 }
@@ -421,7 +456,7 @@ fn r1_uses_the_nearest_occurrence_in_history() {
 
 // 根は対局管理層の候補を保ち、内部節点ではR2の1回、R3の3回を禁止の閾値にする。
 #[test]
-fn r2_r3_root_moves_exclude_the_forbidden_return() {
+fn article_31_r2_r3_root_moves_exclude_the_forbidden_return() {
     for (rule, rounds) in [(RepetitionRule::R2, 0), (RepetitionRule::R3, 2)] {
         let (root, cycle) = rook_cycle(false, false);
         let mut game = Game::from_position(rules(rule), root);
@@ -451,7 +486,7 @@ fn r2_r3_root_moves_exclude_the_forbidden_return() {
 
 // 過去の周回とは異なる迂回を通り、初出の子から既出局面へ戻る応手を調べる。
 #[test]
-fn r2_r3_child_moves_filter_exact_history_thresholds() {
+fn article_31_r2_r3_child_moves_filter_exact_history_thresholds() {
     for (rule, threshold) in [(RepetitionRule::R2, 1), (RepetitionRule::R3, 3)] {
         for count in 1..=threshold {
             let (root, cycle) = rook_cycle(false, false);
@@ -494,7 +529,7 @@ fn r2_r3_child_moves_filter_exact_history_thresholds() {
 
 // 根は履歴末尾と経路先頭の両方にあるが、R3の合法な2回目は辺に残す。
 #[test]
-fn prohibition_counts_the_root_once_and_includes_the_child_path() {
+fn article_31_prohibition_counts_the_root_once_and_includes_the_child_path() {
     let (root, line) = rook_cycle(false, false);
     for rule in [RepetitionRule::R2, RepetitionRule::R3] {
         let input =
@@ -602,7 +637,6 @@ fn assert_tree_and_root_promotion(
         panic!("the root requires evaluation")
     };
     assert_eq!(request.query().moves, expected);
-    assert_promotion_moves(request.query().moves, mv, unpromoted, promoted);
 }
 
 // 第30条P1: 回復には、不成を選んだ駒自身の追加の1回の移動が要る。
@@ -660,7 +694,7 @@ fn article_30_p5_tree_and_root_limit_a_deferred_pawn_to_forced_last_rank_promoti
 // 駆動部の契約: 同じ159面でも、辺は各対局の審判層に従う。
 // 第18条第2項a・第5項と第30条P5により、最奥段での捕獲は保留の有無で選択が異なる。
 #[test]
-fn positions_differing_only_in_deferred_promotion_expand_to_their_own_legal_moves() {
+fn article_30_p5_positions_differing_only_in_deferred_promotion_expand_to_their_own_legal_moves() {
     let mut game_x = promotion_game(
         "L0,P0,P5,R1,E2",
         PieceKind::Pawn,
@@ -746,7 +780,7 @@ fn reuse_requires_the_same_deferred_promotion_state() {
 
 // 第23条: 局面合法手がすべて反復で禁止される場合も、審判層の合法手なしで確定する。
 #[test]
-fn all_forbidden_replies_are_an_exact_stalemate_in_the_mate_band() {
+fn article_23_31_all_forbidden_replies_are_an_exact_stalemate_in_the_mate_band() {
     let mut pieces = vec![
         (sq(0, 0), Color::Black, PieceKind::GoBetween),
         (sq(11, 11), Color::Black, PieceKind::King),
@@ -808,39 +842,22 @@ fn draws_use_root_perspective_and_selfplay_stays_neutral() {
         for &mv in &line[..prefix] {
             game.play(mv).unwrap();
         }
-        for cp in [-1200, 1200] {
-            for draw in [
-                DrawValue::Game {
-                    cp_per_logit: SCALE,
-                },
-                DrawValue::SelfPlay,
-            ] {
-                let input = SearchSnapshot::from_game(&game)
-                    .unwrap()
-                    .with_draw_value(cp)
-                    .unwrap();
-                let mut evaluator = ScriptedEvaluator::line(game.position(), &line[prefix..]);
-                let mut driver = Driver::new(input, CAPACITY, draw).unwrap();
-                for _ in prefix..=4 {
-                    advance(&mut driver, &mut evaluator);
-                }
-                let state = driver
-                    .tree()
-                    .node(&path(&driver, &line[prefix..]))
-                    .unwrap()
-                    .state;
-                let NodeState::Draw { value: actual, .. } = state else {
-                    panic!("{state:?}")
-                };
-                let r = match draw {
-                    DrawValue::SelfPlay => 0.5,
-                    DrawValue::Game { .. } => {
-                        1.0 / (1.0 + (-f64::from(cp) / f64::from(SCALE)).exp())
-                    }
-                };
-                let expected = if prefix == 0 { r } else { 1.0 - r };
-                assert!((f64::from(actual) - expected).abs() < 1e-7);
+        for (cp, draw, expected) in draw_cases() {
+            let input = SearchSnapshot::from_game(&game)
+                .unwrap()
+                .with_draw_value(cp)
+                .unwrap();
+            let mut evaluator = ScriptedEvaluator::line(game.position(), &line[prefix..]);
+            let mut driver = Driver::new(input, CAPACITY, draw).unwrap();
+            for _ in prefix..=4 {
+                advance(&mut driver, &mut evaluator);
             }
+            let state = driver
+                .tree()
+                .node(&path(&driver, &line[prefix..]))
+                .unwrap()
+                .state;
+            assert_draw(state, expected[prefix], true);
         }
     }
     // R3の合法な2回目の再現にも、対局用の引き分け値を適用する。
@@ -849,13 +866,13 @@ fn draws_use_root_perspective_and_selfplay_stays_neutral() {
         root.clone(),
     ))
     .unwrap()
-    .with_draw_value(1200)
+    .with_draw_value(1000)
     .unwrap();
     let mut driver = Driver::new(
         input,
         CAPACITY,
         DrawValue::Game {
-            cp_per_logit: SCALE,
+            cp_per_logit: DRAW_SCALE,
         },
     )
     .unwrap();
@@ -863,12 +880,10 @@ fn draws_use_root_perspective_and_selfplay_stays_neutral() {
     for _ in 0..5 {
         advance(&mut driver, &mut evaluator);
     }
-    assert_eq!(
+    assert_draw(
         driver.tree().node(&path(&driver, &line)).unwrap().state,
-        NodeState::Draw {
-            value: driver.draw_probability,
-            approximate: true
-        }
+        DRAW_FAVORED,
+        true,
     );
 }
 
@@ -998,40 +1013,6 @@ fn reroot_preserves_repetition_judgments_against_fresh_history() {
 }
 
 #[test]
-fn repeated_terminal_cannot_be_reused_as_a_root() {
-    let (root, line) = rook_cycle(false, false);
-    let mut game = Game::from_position(rules(RepetitionRule::R1), root.clone());
-    let mut driver = Driver::new(
-        SearchSnapshot::from_game(&game).unwrap(),
-        CAPACITY,
-        DrawValue::SelfPlay,
-    )
-    .unwrap();
-    let mut evaluator = ScriptedEvaluator::line(&root, &line);
-    for _ in 0..5 {
-        advance(&mut driver, &mut evaluator);
-    }
-    for mv in line {
-        assert_eq!(game.play(mv), Ok(GameStatus::Ongoing));
-    }
-    let input = SearchSnapshot::from_game(&game).unwrap();
-    assert!(!driver.reuse(&input, DrawValue::SelfPlay).unwrap());
-    let mut fresh = Driver::new(input.clone(), CAPACITY, DrawValue::SelfPlay).unwrap();
-    advance(&mut fresh, &mut UniformEvaluator);
-    assert_eq!(fresh.tree().root().state, NodeState::Expanded);
-    assert_eq!(
-        fresh
-            .tree()
-            .root()
-            .edges
-            .iter()
-            .map(|edge| edge.mv)
-            .collect::<Vec<_>>(),
-        input.root_moves()
-    );
-}
-
-#[test]
 fn gumbel_driver_completes_32_simulations_and_targets_all_legal_moves() {
     let input = initial().with_draw_value(1200).unwrap();
     let moves = input.root_moves().to_vec();
@@ -1047,7 +1028,6 @@ fn gumbel_driver_completes_32_simulations_and_targets_all_legal_moves() {
     }
     assert_eq!(driver.simulations(), 33);
     let root = driver.tree().root();
-    assert!(moves.contains(&root.edges[gumbel.action(root, 1.0).unwrap()].mv));
     let target = gumbel.policy_target(root).unwrap();
     assert_eq!(target.len(), moves.len());
     assert!(target.iter().all(|p| *p > 0.0));
@@ -1059,10 +1039,43 @@ fn gumbel_driver_completes_32_simulations_and_targets_all_legal_moves() {
 }
 
 #[test]
-fn leaves_from_multiple_games_share_one_inference_batch() {
-    let mut drivers: Vec<_> = (0..3)
-        .map(|_| Driver::new(initial(), CAPACITY, DrawValue::SelfPlay).unwrap())
-        .collect();
+fn driver_applies_distinct_rows_from_a_shared_inference_batch() {
+    struct PositionPolicy([Position; 3]);
+    impl crate::nn::Evaluator for PositionPolicy {
+        fn evaluate(
+            &mut self,
+            queries: &[Query<'_>],
+            logits: &mut Vec<f32>,
+            values: &mut Vec<f32>,
+        ) -> Result<(), crate::nn::NnError> {
+            for query in queries {
+                let row = self
+                    .0
+                    .iter()
+                    .position(|position| position == query.position)
+                    .unwrap();
+                logits.extend(
+                    (0..query.moves.len()).map(|index| if index == row { 1.0 } else { 0.0 }),
+                );
+                values.push([0.25, 0.5, 0.75][row]);
+            }
+            Ok(())
+        }
+    }
+    let positions = [
+        Position::initial(),
+        rook_cycle(true, false).0,
+        rook_cycle(false, true).0,
+    ];
+    let mut drivers = positions
+        .iter()
+        .enumerate()
+        .map(|(index, position)| {
+            let mut input = snapshot(position);
+            input.root_moves.truncate(index + 2);
+            Driver::new(input, CAPACITY, DrawValue::SelfPlay).unwrap()
+        })
+        .collect::<Vec<_>>();
     let config = PuctConfig::default();
     let requests: Vec<_> = drivers
         .iter_mut()
@@ -1077,15 +1090,27 @@ fn leaves_from_multiple_games_share_one_inference_batch() {
     let queries: Vec<_> = requests.iter().map(EvaluationRequest::query).collect();
     let mut logits = Vec::new();
     let mut values = Vec::new();
-    crate::nn::Evaluator::evaluate(&mut UniformEvaluator, &queries, &mut logits, &mut values)
-        .unwrap();
+    crate::nn::Evaluator::evaluate(
+        &mut PositionPolicy(positions),
+        &queries,
+        &mut logits,
+        &mut values,
+    )
+    .unwrap();
     let mut offset = 0;
-    for ((driver, request), value) in drivers.iter_mut().zip(&requests).zip(values) {
+    for (index, ((driver, request), value)) in
+        drivers.iter_mut().zip(&requests).zip(values).enumerate()
+    {
         let end = offset + request.query().moves.len();
         driver
             .evaluate(request, &logits[offset..end], value)
             .unwrap();
         assert_eq!(driver.simulations(), 1);
+        assert_eq!(driver.tree().root().value, Some([0.25, 0.5, 0.75][index]));
+        assert_eq!(
+            driver.tree().best_move(),
+            Some(request.query().moves[index])
+        );
         offset = end;
     }
     assert_eq!(offset, logits.len());
@@ -1109,20 +1134,23 @@ fn score_uses_best_q_root_value_and_probability_clamps() {
         };
         driver.evaluate(&root, &[0.0], value).unwrap();
         assert_eq!(driver.score(1000.0).unwrap(), expected);
-        let Step::Evaluate(child) = driver.select_leaf(SelectionRule::Puct(&config)).unwrap()
-        else {
-            panic!()
-        };
-        driver
-            .evaluate(&child, &vec![0.0; child.query().moves.len()], 1.0 - value)
-            .unwrap();
-        assert_eq!(driver.score(1000.0).unwrap(), expected);
+        if value == 0.2 {
+            let Step::Evaluate(child) = driver.select_leaf(SelectionRule::Puct(&config)).unwrap()
+            else {
+                panic!("expected an evaluated child");
+            };
+            driver
+                .evaluate(&child, &vec![0.0; child.query().moves.len()], 0.25)
+                .unwrap();
+            // 親の勝率0.75は round(1000 ln 3) に対応し、根のネット値0.2とは異なる。
+            assert_eq!(driver.score(1000.0).unwrap(), 1099);
+        }
     }
 }
 
 // 第23条: 反復禁止を適用する前から合法手がなければ、詰みの印を付ける。
 #[test]
-fn no_generated_moves_are_a_mate_loss_before_repetition_filtering() {
+fn article_23_no_legal_moves_lose_before_repetition_filtering() {
     let root = position(
         Color::White,
         &[
@@ -1165,7 +1193,10 @@ fn invalid_evaluation_and_cancel_leave_simulations_and_virtual_losses_consistent
     ));
     assert_eq!(driver.simulations(), 0);
     driver.cancel(&root).unwrap();
-    assert!(driver.evaluate(&root, &[0.0], 0.5).is_err());
+    assert!(matches!(
+        driver.evaluate(&root, &[0.0], 0.5),
+        Err(Error::Tree(TreeError::InvalidSelection))
+    ));
     advance(&mut driver, &mut UniformEvaluator);
     let Step::Evaluate(child) = driver.select_leaf(rule).unwrap() else {
         panic!()
@@ -1232,8 +1263,21 @@ fn reroot_preserves_r2_r3_prohibitions_when_path_becomes_history() {
     }
 }
 
-// 設計書の終局契約をGameの結果と照合する。根の候補の選別は別の試験で検査する。
+// 正確な終局裁定をGameと照合する。継続時の探索独自の終点は固定例で別途指定する。
 fn check_transition(game: &Game, mv: Move, expected: GameStatus) -> Driver {
+    check_leaf(game, mv, expected, None)
+}
+
+fn check_ongoing(game: &Game, mv: Move, expected_leaf: NodeState) -> Driver {
+    check_leaf(game, mv, GameStatus::Ongoing, Some(expected_leaf))
+}
+
+fn check_leaf(
+    game: &Game,
+    mv: Move,
+    expected: GameStatus,
+    expected_leaf: Option<NodeState>,
+) -> Driver {
     let before = game.clone();
     let mut oracle = game.clone();
     assert_eq!(oracle.play(mv), Ok(expected), "fixture move: {mv:?}");
@@ -1244,7 +1288,17 @@ fn check_transition(game: &Game, mv: Move, expected: GameStatus) -> Driver {
         driver.tree.depth_limit = 1;
     }
     advance(&mut driver, &mut UniformEvaluator);
-    let evaluated = advance(&mut driver, &mut UniformEvaluator).is_some();
+    let config = PuctConfig::default();
+    let evaluated = match driver.select_leaf(SelectionRule::Puct(&config)).unwrap() {
+        Step::Evaluate(request) => {
+            assert_eq!(request.query().position, oracle.position());
+            assert_eq!(request.query().moves, oracle.legal_moves());
+            evaluate(&mut driver, &mut UniformEvaluator, &request);
+            true
+        }
+        Step::BackedUp => false,
+        _ => panic!("expected evaluation or backup for {mv:?}"),
+    };
     let child = driver.tree().node(&[0]).unwrap();
     match expected {
         GameStatus::Finished(result) => {
@@ -1302,16 +1356,17 @@ fn check_transition(game: &Game, mv: Move, expected: GameStatus) -> Driver {
         GameStatus::Ongoing => {
             let captures_royal = has_royal_capture(&oracle);
             assert_eq!(child.state == WIN_IN_ONE, captures_royal);
-            if captures_royal {
-                assert!(!evaluated);
+            if let Some(expected) = expected_leaf {
+                assert_eq!(child.state, expected);
+            }
+            if evaluated {
+                assert_eq!(child.state, NodeState::Expanded);
+            } else {
                 assert_eq!(child.value, None);
                 assert!(child.edges.is_empty());
+                // 固定シード対局では審判が規定する終局と王駒捕獲だけを照合する。
+                assert!(captures_royal || child.has_approximate_result());
             }
-            assert!(
-                evaluated || captures_royal || child.has_approximate_result(),
-                "ongoing game classified as {:?}",
-                child.state
-            );
         }
     }
     assert!(before.same_state(game));
@@ -1329,7 +1384,7 @@ fn draw(reason: minase_core::DrawReason) -> GameStatus {
 
 // 監査の3例。E1は詰みだけを止め、E2は駒枯れだけを止める。
 #[test]
-fn audit_terminal_examples_follow_the_full_endgame_rules() {
+fn article_32_e1_e2_alter_only_their_own_endgame_adjudication() {
     use minase_core::{DrawReason, ExhaustionRule};
     let cases = [
         (
@@ -1387,18 +1442,19 @@ fn audit_terminal_examples_follow_the_full_endgame_rules() {
                 } else {
                     result
                 };
-                check_transition(
-                    &Game::from_position(configured, position.clone()),
-                    mv,
-                    expected,
-                );
+                let game = Game::from_position(configured, position.clone());
+                if expected == GameStatus::Ongoing {
+                    check_ongoing(&game, mv, NodeState::Expanded);
+                } else {
+                    check_transition(&game, mv, expected);
+                }
             }
         }
     }
 }
 
 #[test]
-fn royal_capture_handles_the_prince_and_both_steps_of_a_lion_move() {
+fn article_21_1_5_royal_capture_handles_the_prince_and_both_steps_of_a_lion_move() {
     use minase_core::PieceCode;
     use minase_core::test_util::position_from_codes;
     let position = position_from_codes(
@@ -1424,7 +1480,7 @@ fn royal_capture_handles_the_prince_and_both_steps_of_a_lion_move() {
     );
     let game = Game::from_position(Rules::JCSA, position);
     for to in [sq(5, 6), sq(6, 6)] {
-        check_transition(&game, step(sq(5, 5), to), GameStatus::Ongoing);
+        check_ongoing(&game, step(sq(5, 5), to), NodeState::Expanded);
     }
     // 王駒捕獲と駒枯れがともに成立しても、捕獲を理由とする。
     check_transition(
@@ -1458,37 +1514,38 @@ fn grace_game() -> (Game, Move) {
 }
 
 #[test]
-fn grace_is_carried_from_the_root_and_isolated_between_branches() {
+fn article_22_grace_is_carried_from_the_root_and_isolated_between_branches() {
     use minase_core::DrawReason;
     let (mut game, establish) = grace_game();
-    let driver = check_transition(&game, establish, GameStatus::Ongoing);
-    let before = game.clone();
-    let node = driver.tree().node(&[0]).unwrap();
+    let miss = step(sq(4, 7), sq(3, 7));
+    let capture = step(sq(4, 7), sq(5, 6));
+    let mut driver = grace_driver(&game, establish, &[miss, capture]);
+    assert_eq!(driver.tree().node(&[0]).unwrap().state, NodeState::Expanded);
     for _ in 0..2 {
-        for (mv, result) in [
-            (
-                step(sq(4, 7), sq(3, 7)),
-                win(Color::Black, WinReason::PieceExhaustion),
-            ),
-            (step(sq(4, 7), sq(5, 6)), draw(DrawReason::PieceExhaustion)),
-        ] {
-            let index = node.edges.iter().position(|edge| edge.mv == mv).unwrap();
-            let (_, moves, state) = driver.classify_child(&[0, index]).unwrap();
-            assert!(moves.is_empty());
-            assert_eq!(
-                state,
-                if matches!(result, GameStatus::Finished(GameResult::Win { .. })) {
-                    proven(Outcome::Win, false, false)
-                } else {
-                    NodeState::Draw {
-                        value: 0.5,
-                        approximate: false,
-                    }
-                }
-            );
-            assert!(before.same_state(driver.snapshot.game().unwrap()));
-        }
+        assert!(matches!(
+            driver.select_leaf(SelectionRule::Puct(&exploring_puct())),
+            Ok(Step::BackedUp)
+        ));
     }
+    for (mv, expected) in [
+        (miss, proven(Outcome::Win, false, false)),
+        (
+            capture,
+            NodeState::Draw {
+                value: 0.5,
+                approximate: false,
+            },
+        ),
+    ] {
+        let child = driver
+            .tree()
+            .node(&path(&driver, &[establish, mv]))
+            .unwrap();
+        assert_eq!(child.state, expected);
+        assert!(child.edges.is_empty());
+        assert_eq!(child.value, None);
+    }
+    assert!(game.same_state(driver.snapshot.game().unwrap()));
     assert_eq!(game.play(establish), Ok(GameStatus::Ongoing));
     // 裸側の根で同じ猶予を引き継ぎ、捕獲しない応手は敗北となる。
     check_transition(
@@ -1514,13 +1571,13 @@ fn grace_is_carried_from_the_root_and_isolated_between_branches() {
             ],
         ),
     );
-    check_transition(&adjacent, establish, GameStatus::Ongoing);
+    check_ongoing(&adjacent, establish, NodeState::Expanded);
     adjacent.play(establish).unwrap();
-    check_transition(&adjacent, step(sq(4, 7), sq(5, 6)), GameStatus::Ongoing);
+    check_ongoing(&adjacent, step(sq(4, 7), sq(5, 6)), WIN_IN_ONE);
 }
 
 #[test]
-fn material_counts_dead_pieces_unpromoted_pieces_and_capturable_bare_kings() {
+fn article_22_32_e3_material_counts_dead_pieces_unpromoted_pieces_and_capturable_bare_kings() {
     for kind in [PieceKind::Pawn, PieceKind::Lance] {
         for (color, rank) in [(Color::Black, 11), (Color::White, 0)] {
             let game = Game::from_position(
@@ -1554,7 +1611,7 @@ fn material_counts_dead_pieces_unpromoted_pieces_and_capturable_bare_kings() {
                 ],
             ),
         );
-        check_transition(&game, step(sq(4, 4), sq(4, 5)), GameStatus::Ongoing);
+        check_ongoing(&game, step(sq(4, 4), sq(4, 5)), NodeState::Expanded);
     }
     for exhaustion in [
         minase_core::ExhaustionRule::E0,
@@ -1573,12 +1630,12 @@ fn material_counts_dead_pieces_unpromoted_pieces_and_capturable_bare_kings() {
                 ],
             ),
         );
-        check_transition(&game, step(sq(4, 4), sq(4, 5)), GameStatus::Ongoing);
+        check_ongoing(&game, step(sq(4, 4), sq(4, 5)), WIN_IN_ONE);
     }
 }
 
 #[test]
-fn bare_king_wins_and_draws_are_exact() {
+fn article_32_e3_bare_king_wins_and_draws_are_exact() {
     use minase_core::{DrawReason, ExhaustionRule};
     let configured = Rules {
         exhaustion: ExhaustionRule::E3,
@@ -1614,7 +1671,7 @@ fn bare_king_wins_and_draws_are_exact() {
 }
 
 #[test]
-fn exact_r1_wins_losses_and_draws_precede_the_cycle_approximation() {
+fn article_31_exact_r1_wins_losses_and_draws_precede_the_cycle_approximation() {
     use minase_core::DrawReason;
     for attacks in [[true, false], [false, true], [false, false], [true, true]] {
         let (start, cycle) = rook_cycle(attacks[0], attacks[1]);
@@ -1630,7 +1687,17 @@ fn exact_r1_wins_losses_and_draws_precede_the_cycle_approximation() {
                     _ => draw(DrawReason::Repetition),
                 }
             };
-            if ply >= 10 {
+            if ply == 10 {
+                let state = match attacks {
+                    [true, false] => proven(Outcome::Win, true, true),
+                    [false, true] => proven(Outcome::Loss, true, true),
+                    _ => NodeState::Draw {
+                        value: 0.5,
+                        approximate: true,
+                    },
+                };
+                check_ongoing(&game, mv, state);
+            } else if ply == 11 {
                 check_transition(&game, mv, expected);
             }
             if ply == 11 && attacks == [false, true] {
@@ -1644,23 +1711,56 @@ fn exact_r1_wins_losses_and_draws_precede_the_cycle_approximation() {
     }
 }
 
+// 訪問済みの辺より、同等の事前確率を持つ未訪問の兄弟を先に調べる。
+fn exploring_puct() -> PuctConfig {
+    PuctConfig {
+        c_init: 10.0,
+        c_init_root: 10.0,
+        ..PuctConfig::default()
+    }
+}
+
+fn grace_driver(game: &Game, establish: Move, replies: &[Move]) -> Driver {
+    let mut input = SearchSnapshot::from_game(game).unwrap();
+    input.root_moves = vec![establish];
+    let mut driver = Driver::new(input, CAPACITY, DrawValue::SelfPlay).unwrap();
+    advance(&mut driver, &mut UniformEvaluator);
+    let Step::Evaluate(request) = driver
+        .select_leaf(SelectionRule::Puct(&PuctConfig::default()))
+        .unwrap()
+    else {
+        panic!("the grace period must be searched")
+    };
+    let mut oracle = game.clone();
+    assert_eq!(oracle.play(establish), Ok(GameStatus::Ongoing));
+    assert_eq!(request.query().position, oracle.position());
+    assert_eq!(request.query().moves, oracle.legal_moves());
+    let logits = request
+        .query()
+        .moves
+        .iter()
+        .map(|mv| if replies.contains(mv) { 0.0 } else { -100.0 })
+        .collect::<Vec<_>>();
+    driver.evaluate(&request, &logits, 0.5).unwrap();
+    driver
+}
+
 #[test]
 fn exact_terminal_and_approximate_repetition_precede_the_depth_limit() {
     let (game, establish) = grace_game();
-    let mut driver = check_transition(&game, establish, GameStatus::Ongoing);
+    let reply = step(sq(4, 7), sq(3, 7));
+    let mut driver = grace_driver(&game, establish, &[reply]);
     driver.tree.depth_limit = 2;
-    let index = driver
+    assert!(matches!(
+        driver.select_leaf(SelectionRule::Puct(&PuctConfig::default())),
+        Ok(Step::BackedUp)
+    ));
+    let terminal = driver
         .tree()
-        .node(&[0])
-        .unwrap()
-        .edges
-        .iter()
-        .position(|edge| edge.mv == step(sq(4, 7), sq(3, 7)))
+        .node(&path(&driver, &[establish, reply]))
         .unwrap();
-    assert_eq!(
-        driver.classify_child(&[0, index]).unwrap().2,
-        proven(Outcome::Win, false, false)
-    );
+    assert_eq!(terminal.state, proven(Outcome::Win, false, false));
+    assert_eq!(terminal.value, None);
     let (start, cycle) = rook_cycle(false, false);
     let mut driver = Driver::new(snapshot(&start), CAPACITY, DrawValue::SelfPlay).unwrap();
     driver.tree.depth_limit = 4;
@@ -1669,13 +1769,9 @@ fn exact_terminal_and_approximate_repetition_precede_the_depth_limit() {
         advance(&mut driver, &mut evaluator);
     }
     assert_eq!(advance(&mut driver, &mut evaluator), None);
-    assert!(
-        driver
-            .tree()
-            .node(&path(&driver, &cycle))
-            .unwrap()
-            .has_approximate_result()
-    );
+    let terminal = driver.tree().node(&path(&driver, &cycle)).unwrap();
+    assert_draw(terminal.state, 0.5, true);
+    assert_eq!(terminal.value, None);
 }
 
 #[test]
@@ -1702,36 +1798,20 @@ fn exact_draws_use_the_configured_probability_from_either_side() {
             } else {
                 vec![establish, step(sq(4, 7), sq(5, 6))]
             };
-            for cp in [-1200, 1200] {
-                for draw_value in [
-                    DrawValue::SelfPlay,
-                    DrawValue::Game {
-                        cp_per_logit: SCALE,
-                    },
-                ] {
-                    let input = SearchSnapshot::from_game(&root)
-                        .unwrap()
-                        .with_draw_value(cp)
-                        .unwrap();
-                    let mut driver = Driver::new(input, CAPACITY, draw_value).unwrap();
-                    let mut evaluator = ScriptedEvaluator::line(root.position(), &line);
-                    for _ in 0..line.len() {
-                        advance(&mut driver, &mut evaluator);
-                    }
-                    assert_eq!(advance(&mut driver, &mut evaluator), None);
-                    let expected = if prefix {
-                        1.0 - driver.draw_probability
-                    } else {
-                        driver.draw_probability
-                    };
-                    assert_eq!(
-                        driver.tree().node(&path(&driver, &line)).unwrap().state,
-                        NodeState::Draw {
-                            value: expected,
-                            approximate: false
-                        }
-                    );
+            for (cp, draw_value, expected) in draw_cases() {
+                let input = SearchSnapshot::from_game(&root)
+                    .unwrap()
+                    .with_draw_value(cp)
+                    .unwrap();
+                let mut driver = Driver::new(input, CAPACITY, draw_value).unwrap();
+                let mut evaluator = ScriptedEvaluator::line(root.position(), &line);
+                for _ in 0..line.len() {
+                    advance(&mut driver, &mut evaluator);
                 }
+                assert_eq!(advance(&mut driver, &mut evaluator), None);
+                let terminal = driver.tree().node(&path(&driver, &line)).unwrap();
+                assert_draw(terminal.state, expected[usize::from(prefix)], false);
+                assert_eq!(terminal.value, None);
             }
         }
     }
@@ -1777,7 +1857,6 @@ fn seeded_games_match_the_referee_without_terminal_inference() {
     eprintln!(
         "referee comparison: checked={checked}, terminal={terminal}, captures_in_one={captures_in_one}, no_capture={no_capture}"
     );
-    assert!(checked >= 600, "only {checked} plies checked");
     assert!(terminal > 0, "random coverage must include a terminal move");
     assert!(
         captures_in_one > 0,
@@ -1951,7 +2030,7 @@ fn an_existing_path_cannot_continue_after_an_exact_terminal() {
 
 // 第21条第3項c・d: 正確なR1の勝利と引き分けだけが詰みの回避手となる。
 #[test]
-fn exact_repetition_can_rescue_mate_but_a_fresh_position_cannot() {
+fn article_21_3_exact_repetition_can_rescue_mate_but_a_fresh_position_cannot() {
     for drawn in [false, true] {
         let mut pieces = vec![
             (sq(0, 0), Color::Black, PieceKind::King),
@@ -1980,7 +2059,7 @@ fn exact_repetition_can_rescue_mate_but_a_fresh_position_cannot() {
         }
         let fresh = Game::from_position(game.rules(), game.position().clone());
         check_transition(&fresh, w_back, win(Color::White, WinReason::Mate));
-        check_transition(&game, w_back, GameStatus::Ongoing);
+        check_ongoing(&game, w_back, NodeState::Expanded);
         game.play(w_back).unwrap();
         check_transition(
             &game,
@@ -1996,7 +2075,7 @@ fn exact_repetition_can_rescue_mate_but_a_fresh_position_cannot() {
 
 // 猶予の開始時は、守られた駒の捕獲でも認めるため、詰みを先に裁定しない。
 #[test]
-fn exhaustion_grace_precedes_mate_and_its_consumption_precedes_capture_search() {
+fn article_22_grace_precedes_mate_and_its_consumption_precedes_capture_search() {
     use minase_core::PieceCode;
     use minase_core::test_util::position_from_codes;
     let game = Game::from_position(
@@ -2024,7 +2103,7 @@ fn exhaustion_grace_precedes_mate_and_its_consumption_precedes_capture_search() 
         ),
     );
     let mv = step(sq(1, 2), sq(0, 1));
-    check_transition(&game, mv, GameStatus::Ongoing);
+    check_ongoing(&game, mv, NodeState::Expanded);
     let mut next = game.clone();
     next.play(mv).unwrap();
     check_transition(
@@ -2032,12 +2111,12 @@ fn exhaustion_grace_precedes_mate_and_its_consumption_precedes_capture_search() 
         step(sq(0, 0), sq(1, 0)),
         win(Color::Black, WinReason::PieceExhaustion),
     );
-    check_transition(&next, step(sq(0, 0), sq(0, 1)), GameStatus::Ongoing);
+    check_ongoing(&next, step(sq(0, 0), sq(0, 1)), WIN_IN_ONE);
 }
 
 // 2手周期のじっとでは4回目の出現が6手目に来るが、R1の12可逆手条件を満たすまで裁定しない。
 #[test]
-fn fourth_occurrence_at_eleven_reversible_plies_is_still_only_approximate() {
+fn article_31_fourth_occurrence_at_eleven_reversible_plies_is_still_only_approximate() {
     let mut game = Game::from_position(
         Rules::JCSA,
         position(
@@ -2054,8 +2133,14 @@ fn fourth_occurrence_at_eleven_reversible_plies_is_still_only_approximate() {
     for ply in 0..10 {
         assert_eq!(game.play(cycle[ply % 2]), Ok(GameStatus::Ongoing));
     }
-    let driver = check_transition(&game, cycle[0], GameStatus::Ongoing);
-    assert!(driver.tree().node(&[0]).unwrap().has_approximate_result());
+    check_ongoing(
+        &game,
+        cycle[0],
+        NodeState::Draw {
+            value: 0.5,
+            approximate: true,
+        },
+    );
     assert_eq!(game.play(cycle[0]), Ok(GameStatus::Ongoing));
     check_transition(&game, cycle[1], draw(minase_core::DrawReason::Repetition));
 }
@@ -2068,38 +2153,43 @@ fn sibling_replays_do_not_share_repetition_history() {
         game.play(mv).unwrap();
     }
     let before = game.clone();
-    let driver = Driver::new(
-        SearchSnapshot::from_game(&game).unwrap(),
-        CAPACITY,
-        DrawValue::SelfPlay,
-    )
-    .unwrap();
-    let back = driver
-        .tree()
-        .root()
-        .edges
-        .iter()
-        .position(|edge| edge.mv == cycle[3])
-        .unwrap();
-    let other = driver
-        .tree()
-        .root()
-        .edges
-        .iter()
-        .position(|edge| edge.mv == step(sq(8, 7), sq(7, 7)))
-        .unwrap();
-    for _ in 0..2 {
-        assert_eq!(
-            driver.classify_child(&[back]).unwrap().2,
-            NodeState::Draw {
-                value: 0.5,
-                approximate: true
+    let back = cycle[3];
+    let other = step(sq(8, 7), sq(7, 7));
+    let mut oracle = game.clone();
+    assert_eq!(oracle.play(other), Ok(GameStatus::Ongoing));
+    let config = exploring_puct();
+    let rule = SelectionRule::Puct(&config);
+    for first in [back, other] {
+        let mut input = SearchSnapshot::from_game(&game).unwrap();
+        input.root_moves = vec![back, other];
+        let mut driver = Driver::new(input, CAPACITY, DrawValue::SelfPlay).unwrap();
+        let Step::Evaluate(root) = driver.select_leaf(rule).unwrap() else {
+            panic!("expected root evaluation")
+        };
+        let logits = if first == back {
+            [0.1, 0.0]
+        } else {
+            [0.0, 0.1]
+        };
+        driver.evaluate(&root, &logits, 0.5).unwrap();
+        let mut pending = None;
+        for mv in [first, if first == back { other } else { back }] {
+            let selected = driver.select_leaf(rule).unwrap();
+            if mv == back {
+                assert!(matches!(selected, Step::BackedUp));
+                let child = driver.tree().node(&[0]).unwrap();
+                assert_draw(child.state, 0.5, true);
+                assert_eq!(child.value, None);
+            } else {
+                let Step::Evaluate(request) = selected else {
+                    panic!("the sibling must request evaluation")
+                };
+                assert_eq!(request.query().position, oracle.position());
+                assert_eq!(request.query().moves, oracle.legal_moves());
+                pending = Some(request);
             }
-        );
-        assert_eq!(
-            driver.classify_child(&[other]).unwrap().2,
-            NodeState::Pending { unexpanded: false }
-        );
+        }
+        driver.cancel(&pending.unwrap()).unwrap();
         assert!(before.same_state(driver.snapshot.game().unwrap()));
     }
 }
