@@ -175,6 +175,7 @@ pub fn play_game(
 }
 
 /// 初期化済みの両エンジンで対局を進める。`started`はエンジンの起動前に取った実時刻。
+/// `play_game`の入口で取った値を記録まで渡す。ここで取り直すと、起動にかかった時間が`wall_time_ns`に入らない。
 #[allow(clippy::too_many_arguments)]
 pub(super) fn play_started_game<L: Link>(
     mut game: Game,

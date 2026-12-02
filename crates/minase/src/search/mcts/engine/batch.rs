@@ -77,6 +77,8 @@ impl<'a> Pipeline<'a> {
         Ok(())
     }
 
+    // `profile.wait` は送信時ではなく受信を選んだ時点から数える。
+    // 送信から受信を選ぶまでは次の葉の収集に使える時間であり、結果を待ってはいない。
     pub(super) fn begin_receive(&self, clock: &dyn SearchClock) -> Duration {
         debug_assert_ne!(self.outstanding(), 0);
         clock.elapsed()

@@ -389,6 +389,7 @@ struct Window {
     ready: Condvar,
 }
 
+/// 仕事の受付判定。`Stopped`と`Expired`は受付を終え、`Wait`は空きを待ち、`Admitted`は仕事を許可する。
 #[derive(Debug, PartialEq, Eq)]
 enum Admission {
     Stopped,
@@ -403,6 +404,9 @@ impl Window {
             .is_some_and(|deadline| Instant::now() >= deadline)
     }
 
+    // `state`のロックを持つ呼び出し元が使う非ブロッキングの判定。
+    // 停止の要求を先に見て、仕事番号と返却済みの数の差が上限以上なら空きを待つ。
+    // 枠が空いている場合にだけ学習の時間予算を確かめ、予算が残っていれば許可する。
     fn admission(&self, state: &State, index: usize) -> Admission {
         if state.stopped {
             Admission::Stopped
@@ -415,6 +419,7 @@ impl Window {
         }
     }
 
+    // 空きを待って起きたら、ロックを取り直した状態で同じ判定を繰り返す。
     fn admit(&self, index: usize) -> Result<bool, WindowPoisoned> {
         let mut state = self.state.lock().map_err(|_| WindowPoisoned)?;
         loop {

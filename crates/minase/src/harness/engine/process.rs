@@ -51,11 +51,18 @@ impl From<EngineFailure> for InitializationError {
     }
 }
 
+// 着手の解釈、期限の起点、停止の応答を受け取ったかの判定、終局の裁定は接続の外に置く。
+// `Link`は`harness`の外の公開関数にも、記録の型にも現れない。
+// 判断の理由は docs/adr/put-the-match-engine-connection-behind-a-link-type-that-tests-replace-with-a-scripted-engine.md にある。
 /// 相手のエンジンとの通信、経過時間、資源使用量を観測する接続。
 pub(in crate::harness) trait Link {
+    /// 1行の送信。標準入力への書き込みとフラッシュを隠す。
     fn send(&mut self, line: &str) -> Result<(), EngineFailure>;
+    /// 指定された残り時間内の1行の受信。読み取りスレッドからの行の受け渡しを隠す。
     fn receive(&self, timeout: Duration) -> Result<String, EngineFailure>;
+    /// ハーネス側の現在時刻。プロトコルが実時間の時計を直接読まずに済むようにする。
     fn now(&self) -> Instant;
+    /// 子プロセスの資源使用量。Linuxの`/proc`からの読み取りを隠す。
     fn resource_usage(&self) -> EngineResourceUsage;
 }
 
@@ -330,12 +337,14 @@ impl<L: Link> EngineProcess<L> {
     }
 }
 
+// 記録を作らずに中断した場合にも、接続を破棄する前に先読みを停止する。
 impl<L: Link> Drop for EngineProcess<L> {
     fn drop(&mut self) {
         self.stop_ponder();
     }
 }
 
+// 標準入力を閉じてから子プロセスを止め、その終了を待って読み取りスレッドを回収する。
 impl Drop for ProcessLink {
     fn drop(&mut self) {
         // 標準入力を先に閉じる。ラッパースクリプト経由で起動したエンジンは

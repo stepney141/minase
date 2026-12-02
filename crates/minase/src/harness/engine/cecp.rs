@@ -187,6 +187,11 @@ fn interpret_cecp_response(lines: &[String]) -> Result<EngineResponse, EngineFai
 }
 
 /// CECP応答を最初の着手または結果から`pong`まで読み切る。
+///
+/// 思考時間は`go`の送信直前から、着手、結果、または拒否の行を受け取るまでとする。
+/// 1回目の受信の期限は`ping`の送信完了後から数える。
+/// 着手などの行が先に届いた場合は、1回目の受信を終えた時点から2回目の期限を数え直す。
+/// 着手が期限内に届いても、対応する`pong`が2回目の期限を過ぎれば期限切れになる。
 fn receive_cecp_response(
     link: &impl Link,
     timeout: Duration,

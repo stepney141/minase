@@ -714,6 +714,9 @@ enum SearchEnd {
     Capacity,
 }
 
+// 本番は待機に1ミリ秒の `park_timeout` を渡す。
+// テストは1度目に停止を要求せずに戻り、2度目に要求する操作を渡して、
+// 無期限の探索では容量待ちから起きても停止が要求されるまで待ち直すことを確かめる。
 fn stop_reason(
     end: SearchEnd,
     limits: SearchLimits,
@@ -844,6 +847,8 @@ impl<'a, 'scope> SearchLoop<'a, 'scope> {
         Ok(())
     }
 
+    // 周回では、本番もテストも `next_action` が選んだ1単位を `execute` で実行する。
+    // テストが段の順序を自分で決めると、本番で順序を決める分岐を検査できない。
     fn next_action(&mut self) -> Action {
         loop {
             match self.phase {
@@ -893,6 +898,8 @@ impl<'a, 'scope> SearchLoop<'a, 'scope> {
                     {
                         Phase::Collected(CollectionEnd::Full, None)
                     } else {
+                        // 各降下の直前に、停止要求、残りノード数、根の勝敗の証明をこの順に調べる。
+                        // 送信済みのバッチと時間予算があれば、続いて時計を読んでsoftの期限を調べる。
                         let node_limit = collection.node_limit.map(|limit| {
                             limit.saturating_sub(self.pipeline.collecting.pending_count())
                         });
@@ -902,6 +909,8 @@ impl<'a, 'scope> SearchLoop<'a, 'scope> {
                             elapsed_since_hit(self.clock, self.hit_ns)
                                 .is_some_and(|elapsed| elapsed >= soft)
                         }) {
+                            // softに達したら収集済みの葉は送らない。送信済みの結果を受け取って
+                            // 木へ反映してから、収集済みの経路を取り消して止まる。
                             Phase::Collected(CollectionEnd::Limit, Some(StopReason::SoftLimit))
                         } else {
                             return Action::Descend;
@@ -958,6 +967,9 @@ impl<'a, 'scope> SearchLoop<'a, 'scope> {
         }
     }
 
+    // 送信済みのバッチがない収集の開始前と、収集済みの葉を送る直前に、
+    // 時計を読んでsoftの期限とhardまでに送れる葉数を判定する。
+    // 時間予算がなければこの判定では時計を読まない。先読みの的中前はsoftの判定でも読まない。
     fn timed_size(&self, width: usize) -> Result<usize, StopReason> {
         timed_batch_size(
             width,
@@ -978,12 +990,15 @@ impl<'a, 'scope> SearchLoop<'a, 'scope> {
         }
     }
 
+    // 受信を選んだ時点で待ち始めの時刻を読む。
     fn receive_action(&self) -> Action {
         Action::Receive {
             started: self.pipeline.begin_receive(self.clock),
         }
     }
 
+    // 送信の直前、受信の直後、木への反映の直後にも時計を読む。
+    // 時計を読む回数や位置を変えると、`time_per_leaf` の見積もりや探索が止まる時点が変わりうる。
     fn execute(&mut self, action: Action) -> ControlFlow<Result<SearchEnd, SearchJoinError>> {
         let result = match action {
             Action::Descend => self.descend(),

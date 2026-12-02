@@ -6,6 +6,8 @@ use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
+/// エンジンが受け取るはずの1行と、その行に対して返す応答の列。
+/// 送信にかかる仮想時間は`taking`で、各応答が受信可能になる時刻は`reply`で指定する。
 pub(in crate::harness) struct ScriptStep {
     expected: String,
     send_time: Duration,
@@ -33,6 +35,12 @@ impl ScriptStep {
     }
 }
 
+/// 期待する行を送信順に並べた台本を実行する。送信を受けるたびに、対応する応答を待ち行列の末尾に加える。
+///
+/// 期限つきの受信では、先頭の行がすでに受信可能なら時刻を進めずに返す。
+/// 先頭の行が期限までに受信可能になるなら、その時刻まで進めて返す。
+/// 先頭の行が期限より後にしか届かないか待ち行列が空なら、行を消費せずに時刻を期限まで進め、`Timeout`を返す。
+/// 資源使用量は台本を組むときに指定した固定値を返す。
 pub(in crate::harness) struct ScriptedLink {
     epoch: Instant,
     elapsed: Cell<Duration>,

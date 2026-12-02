@@ -2,6 +2,8 @@ use super::options::DeviceKind;
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 
+/// Takes a time source so tests can drive the actual CPU update paths with manual time and
+/// catch an update that reports zero for an interval instead of measuring it.
 pub(super) fn measure_interval<T>(
     now: &impl Fn() -> Instant,
     work: impl FnOnce() -> T,
@@ -62,6 +64,10 @@ pub(super) struct ReportInfo {
     pub(super) memory: Option<(usize, usize)>,
 }
 
+/// Aggregates the measurements for both LayerStack and Simple.
+/// Throughput is the number of supplied positions divided by supply time in seconds.
+/// `compute_ms` is the mean per-update sum of forward, backward, and optimizer time in milliseconds.
+/// `elapsed_seconds` excludes diagnostic time from the total elapsed time.
 pub(super) fn aggregate(info: ReportInfo, measurements: Measurements) -> Value {
     let total = measurements.updates;
     let n = info.steps as f64;

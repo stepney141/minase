@@ -107,6 +107,7 @@ fn termination_record(game: PlayedGame) -> TerminationRecord {
 }
 
 /// 1局の終局結果と収集済み着手をまとめる。
+/// `wall_time_ns`は起動前の`started`からの実時間であり、`Link`が返す時刻では測らない。
 #[allow(clippy::too_many_arguments)]
 pub(in crate::harness) fn recorded_game<L: Link>(
     played: PlayedGame,
@@ -118,6 +119,8 @@ pub(in crate::harness) fn recorded_game<L: Link>(
     mut candidate_process: Option<&mut EngineProcess<L>>,
     mut baseline_process: Option<&mut EngineProcess<L>>,
 ) -> RecordedGame {
+    // 両方の先読みの停止処理を済ませてから、両方の資源使用量を読む。
+    // 片方ずつ止めて読むと、先に読んだ値だけがもう片方の停止処理より前の値になる。
     if let Some(process) = candidate_process.as_mut() {
         process.stop_ponder();
     }
