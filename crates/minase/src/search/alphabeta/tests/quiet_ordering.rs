@@ -107,12 +107,14 @@ fn ranked_threats_match_reference_for_every_nonroyal_mover() {
 #[test]
 fn royal_move_has_no_lesser_piece_threat_term() {
     let mv = step(sq(5, 5), sq(5, 6));
-    let both = Bitboard::from_squares([mv.from, mv.to]);
     let from_only = Bitboard::from_square(mv.from);
-
-    assert_eq!(lesser_threat_delta(PieceKind::King, both, mv), 0);
-    assert_eq!(lesser_threat_delta(PieceKind::CrownPrince, both, mv), 0);
+    let to_only = Bitboard::from_square(mv.to);
+    for royal in [PieceKind::King, PieceKind::CrownPrince] {
+        assert_eq!(lesser_threat_delta(royal, from_only, mv), 0);
+        assert_eq!(lesser_threat_delta(royal, to_only, mv), 0);
+    }
     assert_eq!(lesser_threat_delta(PieceKind::Rook, from_only, mv), 1);
+    assert_eq!(lesser_threat_delta(PieceKind::Rook, to_only, mv), -1);
 }
 
 #[test]
@@ -458,51 +460,83 @@ fn move_picker_reads_butterfly_pawn_and_all_available_continuations() {
             .collect();
         searcher.path_keys = vec![0; searcher.path_moves.len() + 1];
         let ply = 6;
-        let first_piece = board.piece_at(first.from).unwrap();
+        let piece = board.piece_at(first.from).unwrap();
         let second_piece = board.piece_at(second.from).unwrap();
-        searcher.history[Color::Black.index()][first.from.dense_index()][first.to.dense_index()] =
-            11;
-        searcher.history[Color::Black.index()][second.from.dense_index()]
-            [second.to.dense_index()] = 0;
-        searcher.pawn_keys[ply as usize] = 0x1234;
+        let pawn_key = 0x1234;
+        searcher.pawn_keys[ply as usize] = pawn_key;
+        searcher.pawn_history.store(pawn_key, piece, first.to, 0);
         searcher
             .pawn_history
-            .store(0x1234, first_piece, first.to, -7);
-        searcher
-            .pawn_history
-            .store(0x1234, second_piece, second.to, 0);
-        for (distance, value) in [(1, 3), (2, -4), (3, 5), (4, 0), (6, 7)] {
+            .store(pawn_key, second_piece, second.to, 0);
+        for distance in 1..=6 {
             let context = searcher.path_moves[ply as usize - distance].record.unwrap();
-            searcher.continuation_history.store(
-                continuation_index(context, first_piece, first, distance),
-                value,
-            );
+            searcher
+                .continuation_history
+                .store(continuation_index(context, piece, first, distance), 0);
             searcher.continuation_history.store(
                 continuation_index(context, second_piece, second, distance),
                 0,
             );
         }
-
-        let mut context = searcher_move_picker_context(searcher, ply);
-        context.coefficients = QuietOrderingCoefficients {
-            check_bonus: 0,
-            threat_weight: 0,
+        let first_precedes_second = |searcher: &Searcher<'_>| {
+            let mut context = searcher_move_picker_context(searcher, ply);
+            context.coefficients = QuietOrderingCoefficients {
+                check_bonus: 0,
+                threat_weight: 0,
+            };
+            let mut picker = MovePicker::new(None, [None; KILLER_COUNT]);
+            let cache = std::cell::OnceCell::new();
+            let mut pair = std::iter::from_fn(|| {
+                picker.next(
+                    &board,
+                    searcher.evaluation,
+                    &searcher.generator,
+                    context,
+                    &cache,
+                )
+            })
+            .map(|(mv, _)| mv)
+            .filter(|&mv| mv == first || mv == second);
+            match (pair.next(), pair.next()) {
+                (Some(a), Some(b)) if a == first && b == second => true,
+                (Some(a), Some(b)) if a == second && b == first => false,
+                actual => panic!("unexpected ordering of the two quiets: {actual:?}"),
+            }
         };
-        let mut picker = MovePicker::new(None, [None; KILLER_COUNT]);
-        let ordered: Vec<_> = std::iter::from_fn(|| {
-            picker.next(
-                &board,
-                searcher.evaluation,
-                &searcher.generator,
-                context,
-                &std::cell::OnceCell::new(),
-            )
-        })
-        .map(|(mv, _)| mv)
-        .collect();
-        let first_index = ordered.iter().position(|&mv| mv == first).unwrap();
-        let second_index = ordered.iter().position(|&mv| mv == second).unwrap();
-        assert!(first_index < second_index);
+
+        let butterfly = |searcher: &mut Searcher<'_>, value: i16| {
+            searcher.history[Color::Black.index()][first.from.dense_index()]
+                [first.to.dense_index()] = i32::from(value);
+        };
+        let pawn = |searcher: &mut Searcher<'_>, value| {
+            searcher
+                .pawn_history
+                .store(pawn_key, piece, first.to, value);
+        };
+        for (name, set) in [
+            ("butterfly", &butterfly as &dyn Fn(&mut Searcher<'_>, i16)),
+            ("pawn", &pawn),
+        ] {
+            set(searcher, 300);
+            assert!(first_precedes_second(searcher), "{name}");
+            set(searcher, -300);
+            assert!(!first_precedes_second(searcher), "{name}");
+            set(searcher, 0);
+        }
+        let baseline = first_precedes_second(searcher);
+        for distance in 1..=6 {
+            let context = searcher.path_moves[ply as usize - distance].record.unwrap();
+            let index = continuation_index(context, piece, first, distance);
+            for value in [300, -300] {
+                searcher.continuation_history.store(index, value);
+                assert_eq!(
+                    first_precedes_second(searcher),
+                    if distance == 5 { baseline } else { value > 0 },
+                    "distance={distance}, value={value}"
+                );
+            }
+            searcher.continuation_history.store(index, 0);
+        }
     });
 }
 

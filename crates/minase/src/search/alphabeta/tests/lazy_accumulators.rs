@@ -42,24 +42,27 @@ fn lazy_accumulator_skips_tt_static_eval_when_stand_pat_cuts_off() {
     let mv = legal_moves(&root)[0];
     let mut child = root.clone();
     child.make_move_unchecked(mv, engine_rules());
-    with_network_root_searcher(&net, &root, &[], |searcher| {
-        assert!(
-            searcher
-                .tt
-                .store_static_eval(search_key(&child), 1000, false)
-        );
-        net.take_accumulator_stats();
-        let mut current = root.clone();
-        assert!(
-            searcher
-                .search_move(&mut current, mv, 1, 0, 1, 0, true, 0, None, false)
-                .is_some()
-        );
-        assert_eq!(net.take_accumulator_stats().updates(), 0);
-        assert_eq!(searcher.nodes, 1);
-        assert_eq!(current, root);
-        assert!(searcher.pending_accumulators.iter().all(Option::is_none));
-    });
+    // 子のβは0。通常域では入口の打ち切りに441/1024の重みを掛ける。
+    for (static_eval, expected_parent_score) in [(1024, -441), (2048, -882)] {
+        with_network_root_searcher(&net, &root, &[], |searcher| {
+            zero_depth_one_corrections(searcher, &root, &[mv]);
+            assert!(
+                searcher
+                    .tt
+                    .store_static_eval(search_key(&child), static_eval, false)
+            );
+            net.take_accumulator_stats();
+            let mut current = root.clone();
+            assert_eq!(
+                searcher.search_move(&mut current, mv, 1, 0, 1, 0, true, 0, None, false),
+                Some(expected_parent_score)
+            );
+            assert_eq!(net.take_accumulator_stats().updates(), 0);
+            assert_eq!(searcher.nodes, 1);
+            assert_eq!(current, root);
+            assert!(searcher.pending_accumulators.iter().all(Option::is_none));
+        });
+    }
 }
 
 #[test]
@@ -192,11 +195,6 @@ fn lazy_accumulator_matches_eager_update_once_per_move_across_rules() {
                     });
                     net.take_accumulator_stats();
                     assert_eq!(searcher.evaluate_at(&child, 1), expected);
-                    assert_eq!(
-                        searcher.evaluator.evaluate(1, child.side_to_move()),
-                        expected
-                    );
-                    searcher.evaluator.assert_accumulator(&child, 1);
                     assert_eq!(net.take_accumulator_stats().incremental_updates, 1);
                     searcher.evaluate_at(&child, 1);
                     assert_eq!(net.take_accumulator_stats().updates(), 0);

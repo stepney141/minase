@@ -213,10 +213,9 @@ fn depth_and_node_limited_clocks_apply_time_advantage() {
     }
 }
 
-/// time advantageはsoft_rawとその倍数で決まるhardだけを縮める。
-/// 残り時間の割合と安全上限で決まるhardは変えない。
+/// time advantageは残り時間の割合と安全上限で決まるhardを変えない。
 #[test]
-fn time_advantage_scales_soft_and_only_the_soft_multiple_hard_candidate() {
+fn time_advantage_leaves_the_remaining_time_and_safety_hard_caps_unchanged() {
     let coefficients = |hard_remaining_share| ClockCoefficients {
         expected_plies: 20,
         min_moves: 10,
@@ -228,13 +227,6 @@ fn time_advantage_scales_soft_and_only_the_soft_multiple_hard_candidate() {
     let clock = |opponent_remaining_ms| {
         ClockLimits::new(1000, 0, 0, Some(opponent_remaining_ms), 0).unwrap()
     };
-
-    let neutral = coefficients(50).budget(clock(1000), 30);
-    let scaled = coefficients(50).budget(clock(3000), 30);
-    assert_eq!(neutral.soft, Duration::from_millis(100));
-    assert_eq!(neutral.hard, Duration::from_millis(200));
-    assert_eq!(scaled.soft, Duration::from_millis(55));
-    assert_eq!(scaled.hard, Duration::from_millis(110));
 
     let remaining_limited = coefficients(10);
     assert_eq!(

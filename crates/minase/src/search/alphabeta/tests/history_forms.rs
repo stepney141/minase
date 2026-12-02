@@ -48,7 +48,7 @@ fn rotated(square: Square) -> Square {
 }
 
 #[test]
-fn continuation_history_index_uses_rotation_parity_capture_and_pre_move_kind() {
+fn continuation_history_distinguishes_contexts_and_uses_the_pre_move_kind() {
     let context = record(Color::Black, PieceKind::Rook, sq(1, 1), sq(2, 3), None);
     let current_piece = PieceCode::new(Color::Black, PieceKind::Pawn).unwrap();
     let current = Move {
@@ -57,8 +57,6 @@ fn continuation_history_index_uses_rotation_parity_capture_and_pre_move_kind() {
         to: sq(5, 6),
         promote: true,
     };
-    let black = continuation_index(context, current_piece, current, 1);
-
     let white_context = MoveRecord {
         mv: Move {
             from: rotated(context.mv.from),
@@ -73,68 +71,67 @@ fn continuation_history_index_uses_rotation_parity_capture_and_pre_move_kind() {
         to: rotated(current.to),
         ..current
     };
-    let white = continuation_index(
-        white_context,
-        PieceCode::new(Color::White, PieceKind::Pawn).unwrap(),
-        white_current,
-        1,
-    );
-    assert_eq!(black, white, "後手の両方の到達升を180度回転する");
-    assert_ne!(
-        black,
-        continuation_index(context, current_piece, current, 2),
-        "奇数手前と偶数手前は別の区画を引く"
-    );
-    assert_ne!(
-        black,
-        continuation_index(
-            MoveRecord {
+    with_root_searcher(&bare_kings(), &[], |searcher| {
+        set_contexts(searcher, [Some(context)]);
+        let before = searcher.continuation_value(1, current_piece, current, 1);
+        searcher.update_continuation(1, current_piece, current, 1024);
+        let learned = searcher
+            .continuation_value(1, current_piece, current, 1)
+            .unwrap();
+        assert!(Some(learned) > before);
+        assert_eq!(
+            searcher.continuation_value(
+                1,
+                current_piece,
+                Move {
+                    promote: false,
+                    ..current
+                },
+                1
+            ),
+            Some(learned),
+            "成りの有無で着手前の駒種は変わらない"
+        );
+        assert_eq!(
+            searcher.continuation_value(
+                1,
+                PieceCode::new(Color::Black, PieceKind::GoldGeneral).unwrap(),
+                current,
+                1,
+            ),
+            before
+        );
+
+        set_contexts(searcher, [Some(white_context)]);
+        assert_eq!(
+            searcher.continuation_value(
+                1,
+                PieceCode::new(Color::White, PieceKind::Pawn).unwrap(),
+                white_current,
+                1,
+            ),
+            Some(learned),
+            "後手の両方の到達升を180度回転する"
+        );
+        set_contexts(searcher, [Some(context), None]);
+        assert_eq!(
+            searcher.continuation_value(2, current_piece, current, 2),
+            before
+        );
+        assert_eq!(
+            searcher.continuation_value(2, current_piece, current, 1),
+            None
+        );
+        set_contexts(
+            searcher,
+            [Some(MoveRecord {
                 captured: Some(PieceKind::Pawn),
                 ..context
-            },
-            current_piece,
-            current,
-            1,
-        ),
-        "捕獲した文脈の手は別の区画を引く"
-    );
-    assert_eq!(
-        black,
-        continuation_index(
-            context,
-            current_piece,
-            Move {
-                promote: false,
-                ..current
-            },
-            1,
-        ),
-        "成る手も着手前の駒種で引く"
-    );
-    assert_ne!(
-        black,
-        continuation_index(
-            context,
-            PieceCode::new(Color::Black, PieceKind::GoldGeneral).unwrap(),
-            current,
-            1,
-        )
-    );
-
-    with_root_searcher(&bare_kings(), &[], |searcher| {
-        searcher.continuation_history.store(black, 321);
-        searcher
-            .continuation_history
-            .store(continuation_index(context, current_piece, current, 2), -654);
-        assert_eq!(searcher.continuation_history.read(black), 321);
+            })],
+        );
         assert_eq!(
-            searcher.continuation_history.read(continuation_index(
-                context,
-                current_piece,
-                current,
-                2
-            )),
-            -654
+            searcher.continuation_value(1, current_piece, current, 1),
+            before
         );
     });
 }
@@ -357,40 +354,44 @@ fn continuation_and_quiet_history_updates_match_numeric_examples() {
 #[test]
 fn negamax_and_root_record_stat_score_before_searching_each_move() {
     let board = Position::initial();
-    with_root_searcher(&board, &[], |searcher| {
-        let chosen = legal_moves(&board)
-            .into_iter()
-            .find(|&mv| board.captured_squares(mv).iter().all(Option::is_none))
-            .unwrap();
-        searcher.history[board.side_to_move().index()][chosen.from.dense_index()]
-            [chosen.to.dense_index()] = 4000;
-        searcher.tt.store(
-            search_key(&board),
-            0,
-            0,
-            None,
-            Bound::Upper,
-            Some(chosen),
-            0,
-            false,
-        );
-        let expected = searcher.move_stat_score(&board, chosen, false, 0);
-        let beta = -crate::search::REPETITION_BAND_START;
-        assert!(
-            searcher
-                .negamax(&mut board.clone(), 1, beta - 1, beta, 0, false)
-                .is_some()
-        );
-        assert_eq!(searcher.stat_scores[0], expected);
-
-        let expected = searcher.move_stat_score(&board, chosen, false, 0);
-        assert!(
-            searcher
-                .search_root(&board, &[chosen], 1, 1, -INFINITY, INFINITY, None)
-                .is_some()
-        );
-        assert_eq!(searcher.stat_scores[0], expected);
-    });
+    let chosen = legal_moves(&board)
+        .into_iter()
+        .find(|&mv| board.captured_squares(mv).iter().all(Option::is_none))
+        .unwrap();
+    for root in [false, true] {
+        with_root_searcher(&board, &[], |searcher| {
+            searcher.stat_scores[0] = -1234;
+            searcher.history[board.side_to_move().index()][chosen.from.dense_index()]
+                [chosen.to.dense_index()] = 4000;
+            if root {
+                assert_eq!(
+                    searcher
+                        .search_root(&board, &[chosen], 1, 1, -INFINITY, INFINITY, None)
+                        .map(|(mv, _)| mv),
+                    Some(chosen)
+                );
+            } else {
+                searcher.tt.store(
+                    search_key(&board),
+                    0,
+                    0,
+                    None,
+                    Bound::Upper,
+                    Some(chosen),
+                    0,
+                    false,
+                );
+                let beta = -crate::search::REPETITION_BAND_START;
+                assert!(
+                    searcher
+                        .negamax(&mut board.clone(), 1, beta - 1, beta, 0, false)
+                        .is_some()
+                );
+            }
+            // 根にはcontinuation文脈がなく、2252 × 4000 / 1024は8796。
+            assert_eq!(searcher.stat_scores[0], 8796, "root={root}");
+        });
+    }
 }
 
 #[test]
@@ -835,11 +836,12 @@ fn refutation_penalty_requires_previous_node_move_count() {
             let index = continuation_index(context, previous.piece, previous.mv, 1);
             searcher.continuation_history.store(index, 0);
             searcher.update_refutation_history(2, 2244);
-            assert_eq!(
-                searcher.continuation_history.read(index) < 0,
-                changed,
-                "move_count={move_count}, tt_hit={tt_hit}"
-            );
+            let actual = searcher.continuation_history.read(index);
+            if changed {
+                assert!(actual < 0, "move_count={move_count}, tt_hit={tt_hit}");
+            } else {
+                assert_eq!(actual, 0, "move_count={move_count}, tt_hit={tt_hit}");
+            }
         });
     }
 }
@@ -909,11 +911,12 @@ fn post_lmr_continuation_bonus_requires_alpha_improvement() {
                 searcher.search_move(&mut current, mv, 7, 0, 10, 1, false, 5, Some(0), false),
                 Some(value)
             );
-            assert_eq!(
-                searcher.continuation_history.read(continuation) > 0,
-                changed,
-                "value={value}"
-            );
+            let actual = searcher.continuation_history.read(continuation);
+            if changed {
+                assert!(actual > 0, "value={value}");
+            } else {
+                assert_eq!(actual, 0, "value={value}");
+            }
         });
     }
 }

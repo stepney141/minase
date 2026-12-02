@@ -32,30 +32,6 @@ fn article_31_r1_path_cycle_scores_the_sole_attackers_loss_from_either_side() {
 }
 
 #[test]
-fn article_31_r1_mutual_attacks_draw() {
-    let (root, cycle) = rook_cycle(true, true);
-    with_root_searcher(&root, &[], |searcher| {
-        let mut current = root.clone();
-        for &mv in &cycle[..3] {
-            push_path_move(searcher, &mut current, Some(mv));
-        }
-        assert_eq!(complete_cycle(searcher, &mut current, cycle[3]), DRAW_SCORE);
-    });
-}
-
-#[test]
-fn article_31_r1_quiet_cycles_draw() {
-    let (root, cycle) = rook_cycle(false, false);
-    with_root_searcher(&root, &[], |searcher| {
-        let mut current = root.clone();
-        for &mv in &cycle[..3] {
-            push_path_move(searcher, &mut current, Some(mv));
-        }
-        assert_eq!(complete_cycle(searcher, &mut current, cycle[3]), DRAW_SCORE);
-    });
-}
-
-#[test]
 fn article_31_r1_history_attack_counts_cover_exactly_the_history_part() {
     for attacker in Color::ALL {
         let (start, cycle) = rook_cycle(attacker == Color::Black, attacker == Color::White);

@@ -307,82 +307,65 @@ fn history_carry_survives_handle_round_trips_and_ages_once_per_go() {
     }
 }
 
-// 持ち越した履歴は根の次回開始時に減衰した後も、静かな手の優先順位を決める。
-#[test]
-fn history_carry_orders_quiets_with_a_fresh_transposition_table() {
-    let board = Position::initial();
-    let snapshot = snapshot_for(&board);
+// 隔離プロセスで残存率を37%に固定し、同点の根候補が履歴で並ぶことを検査する。
+#[cfg(feature = "tuning")]
+pub(super) fn history_carry_orders_quiets_with_a_fresh_transposition_table() {
+    let board = bare_kings();
     let moves = legal_moves(&board);
-    let [first, second] = [moves[0], moves[1]];
-    for preferred in [first, second] {
+    let candidates = [moves[0], moves[1]];
+    let mut warmup = snapshot_for(&board);
+    warmup.root_moves = vec![moves[2]];
+    let mut snapshot = snapshot_for(&board);
+    snapshot.root_moves = candidates.to_vec();
+    let search = |engine, snapshot, id| {
+        start_search_with_clock(
+            engine,
+            Arc::clone(shared_test_network()),
+            snapshot,
+            depth_limits(1),
+            id,
+            false,
+            Arc::new(ManualClock::new(Duration::ZERO)),
+        )
+    };
+
+    for preferred in candidates {
         let mut histories = HistoryTables::new(DEFAULT_THREADS);
         histories.workers[0][board.side_to_move().index()][preferred.from.dense_index()]
-            [preferred.to.dense_index()] = 10_000;
-        for _ in 1..=2 {
-            let table = small_tt();
-            run_search_team(
-                test_network().into(),
-                &board,
-                snapshot.rules(),
-                snapshot.repetition(),
-                DRAW_SCORE,
-                snapshot.root_moves(),
-                NonZeroUsize::MIN,
-                &snapshot.history_keys,
-                &depth_limits(1),
-                &AtomicBool::new(true),
-                DEFAULT_THREADS,
-                &table,
-                &mut histories,
-                None,
-                &ManualClock::new(Duration::ZERO),
-                &AtomicU64::new(0),
-                false,
-            );
-            let stop = AtomicBool::new(false);
-            let shared = SharedSearch {
-                external_stop: &stop,
-                team_stop: AtomicBool::new(false),
-                stop_reason: AtomicU8::new(0),
-                total_nodes: AtomicU64::new(0),
-                best_move_changes: AtomicU64::new(0),
-                increase_depth: AtomicBool::new(true),
-                node_limit: None,
-                clock: &ManualClock::new(Duration::ZERO),
-                hard_limit: None,
-            };
-            let repetition_history = RepetitionHistory::new(&[]);
-            let searcher = new_searcher(
-                test_network().into(),
-                &board,
-                snapshot.rules(),
-                snapshot.repetition(),
-                DRAW_SCORE,
-                0,
-                &repetition_history,
-                &shared,
-                &table,
-                &mut histories.workers[0],
-                &mut histories.capture[0],
-                &histories.correction,
-                &mut histories.continuation_correction[0],
-                &histories.continuation,
-                &histories.pawn,
-            );
-            let carried = searcher.history[board.side_to_move().index()]
-                [preferred.from.dense_index()][preferred.to.dense_index()];
-            let mut ordered = [first, second];
-            searcher.order_moves(&board, &mut ordered, None, 0);
-            if carried > 0 {
-                assert_eq!(ordered[0], preferred);
-            } else {
-                let mut baseline = [first, second];
-                with_root_searcher(&board, &[], |fresh| {
-                    fresh.order_moves(&board, &mut baseline, None, 0)
-                });
-                assert_eq!(ordered, baseline);
-            }
+            [preferred.to.dense_index()] = 6000;
+        let handle = search(
+            crate::search::alphabeta::Engine {
+                settings: Settings::Native {
+                    eval_file: String::new(),
+                },
+                evaluation: None,
+                transposition_table: Some(small_tt()),
+                histories,
+                threads: DEFAULT_THREADS,
+            },
+            warmup.clone(),
+            803,
+        );
+        let (_, first) = event_reports(drain_raw(&handle));
+        assert_eq!(first.best_move, moves[2]);
+        let crate::search::Searcher::AlphaBeta(mut engine) = handle.join().unwrap() else {
+            panic!("expected alpha-beta");
+        };
+
+        let table = small_tt();
+        for mv in candidates {
+            let mut child = board.clone();
+            child.make_move_unchecked(mv, engine_rules());
+            assert!(table.store_static_eval(search_key(&child), 0, false));
         }
+        engine.transposition_table = Some(table);
+        zero_correction_histories(&mut engine.histories);
+        let handle = search(engine, snapshot.clone(), 804);
+        let (_, next) = event_reports(drain_raw(&handle));
+        assert_eq!(next.depth, 1);
+        assert_eq!(next.score, 0);
+        assert_eq!(next.best_move, preferred);
+        handle.join().unwrap();
     }
 }
 
@@ -538,26 +521,6 @@ pub(super) fn zero_decay_clears_history_between_searches() {
     )
     .unwrap();
     assert_eq!(reused, fresh);
-}
-
-/// 重力式は更新量を先に切り詰め、正負の値を常に表の範囲内へ保つ。
-#[test]
-fn quiet_history_gravity_stays_bounded_and_truncates_toward_zero() {
-    let limit = super::super::history::HISTORY_LIMIT;
-    for old in [-limit, -limit / 2 - 1, -10, 0, 10, limit] {
-        for bonus in [-(limit + 1), -limit, -9, 0, 9, limit, limit + 1] {
-            let updated = super::super::history::history_gravity(old, bonus, limit);
-            assert!((-limit..=limit).contains(&updated));
-        }
-    }
-    assert_eq!(
-        super::super::history::history_gravity(0, limit + 1, limit),
-        limit
-    );
-    assert_eq!(
-        super::super::history::history_gravity(0, -(limit + 1), limit),
-        -limit
-    );
 }
 
 fn history_moves(searcher: &Searcher<'_>, board: &Position, tt: Option<Move>) -> Vec<(Move, bool)> {
@@ -931,6 +894,21 @@ fn quiet_history_gravity_numeric_examples() {
     ] {
         assert_eq!(
             super::super::history::history_gravity(old, delta, 100),
+            expected
+        );
+    }
+
+    // 本番の上限でも、許容範囲の端と範囲外の更新量を含めて確認する。
+    let limit = super::super::history::HISTORY_LIMIT;
+    for old in [-limit, -limit / 2 - 1, -10, 0, 10, limit] {
+        for bonus in [-(limit + 1), -limit, -9, 0, 9, limit, limit + 1] {
+            let updated = super::super::history::history_gravity(old, bonus, limit);
+            assert!((-limit..=limit).contains(&updated));
+        }
+    }
+    for (bonus, expected) in [(limit + 1, limit), (-(limit + 1), -limit)] {
+        assert_eq!(
+            super::super::history::history_gravity(0, bonus, limit),
             expected
         );
     }

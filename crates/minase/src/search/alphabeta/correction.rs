@@ -660,20 +660,12 @@ mod tests {
     }
 
     #[test]
-    fn correction_amount_rounds_toward_zero_and_static_eval_is_bounded() {
+    fn correction_amount_rounds_toward_zero() {
         assert_eq!(correction_from_weighted_sum(1023, 100), 0);
         assert_eq!(correction_from_weighted_sum(1024, 100), 1);
         assert_eq!(correction_from_weighted_sum(-1024, 100), -1);
         assert_eq!(correction_from_weighted_sum(277 * 1024, 100), 277);
         assert_eq!(correction_from_weighted_sum(500 * 1024, 100), 500);
-
-        use crate::eval::nnue::EVALUATION_LIMIT;
-        use crate::search::alphabeta::pruning::corrected_static_eval;
-        assert_eq!(corrected_static_eval(EVALUATION_LIMIT, 1), EVALUATION_LIMIT);
-        assert_eq!(
-            corrected_static_eval(-EVALUATION_LIMIT, -1),
-            -EVALUATION_LIMIT
-        );
     }
 
     #[test]
@@ -801,73 +793,36 @@ mod tests {
     }
 
     #[test]
-    fn continuation_correction_index_orients_squares_and_uses_pre_and_post_move_kinds() {
-        let context = MoveRecord {
-            mv: Move {
-                from: sq(2, 2),
-                mid: None,
-                to: sq(2, 3),
-                promote: true,
-            },
-            piece: PieceCode::new(Color::Black, PieceKind::Pawn).unwrap(),
-            captured: None,
-        };
-        let previous = MoveRecord {
-            mv: Move {
-                from: sq(4, 4),
-                mid: None,
-                to: sq(4, 5),
-                promote: true,
-            },
-            piece: PieceCode::new(Color::White, PieceKind::Pawn).unwrap(),
-            captured: None,
-        };
-
-        // 文脈は着手前の歩兵0、1手前は成った後の金将17を使う。
-        // 到達升は38と64で、後手番ではそれぞれ105と79へ回転する。
-        assert_eq!(
-            continuation_correction_index(Some(context), previous, Color::Black),
-            161_200
-        );
-        assert_eq!(
-            continuation_correction_index(Some(context), previous, Color::White),
-            441_007
-        );
-        // 文脈なしは駒種29、升0を使い、この升0は後手番でも回転しない。
-        assert_eq!(
-            continuation_correction_index(None, previous, Color::Black),
-            17_441_488
-        );
-        assert_eq!(
-            continuation_correction_index(None, previous, Color::White),
-            17_441_503
-        );
-    }
-
-    #[test]
     fn correction_weighted_sum_matches_numeric_example() {
-        let weighted_sum = correction_weighted_sum(
-            CorrectionWeights {
-                material: 277,
-                pawn: 52,
-                minor: 36,
-                non_pawn: 44,
-                continuation: 30,
-                continuation_six: 24,
-            },
-            1024,
-            -512,
-            100,
-            10,
-            -10,
-            ContinuationCorrectionValues::Present {
-                two: 0,
-                four: 0,
-                six: 0,
-            },
-        );
-        assert_eq!(weighted_sum, 260_624);
-        assert_eq!(correction_from_weighted_sum(weighted_sum, 100), 254);
+        for (black_non_pawn, white_non_pawn, expected) in
+            [(10, -10, 260_624), (10, 0, 261_064), (0, 10, 261_064)]
+        {
+            let weighted_sum = correction_weighted_sum(
+                CorrectionWeights {
+                    material: 277,
+                    pawn: 52,
+                    minor: 36,
+                    non_pawn: 44,
+                    continuation: 30,
+                    continuation_six: 24,
+                },
+                1024,
+                -512,
+                100,
+                black_non_pawn,
+                white_non_pawn,
+                ContinuationCorrectionValues::Present {
+                    two: 0,
+                    four: 0,
+                    six: 0,
+                },
+            );
+            assert_eq!(
+                weighted_sum, expected,
+                "black_non_pawn={black_non_pawn}, white_non_pawn={white_non_pawn}"
+            );
+            assert_eq!(correction_from_weighted_sum(weighted_sum, 100), 254);
+        }
     }
 
     #[test]

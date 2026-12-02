@@ -56,15 +56,21 @@ fn unfiltered_snapshot(game: &Game, repetition: SearchRepetition) -> SearchSnaps
     .unwrap()
 }
 
-/// 固定深さ・1ワーカーで、置換表と探索の履歴表を毎回新しくして比較する。
-fn search_snapshot(nnue: &Network, snapshot: &SearchSnapshot) -> SearchResult {
+/// 対照の通常の子はすべて引き分け未満とし、重みで周回の選好が変わらないようにする。
+fn search_snapshot(nnue: &Network, snapshot: &SearchSnapshot, repeated: Move) -> SearchResult {
     let threads = worker_count(1);
+    let mut tt = small_tt();
+    for &mv in snapshot.root_moves().iter().filter(|&&mv| mv != repeated) {
+        let mut child = snapshot.position().clone();
+        child.make_move_unchecked(mv, snapshot.rules());
+        assert!(tt.store_static_eval(search_key(&child), 1000, false));
+    }
     crate::search::search(
         nnue,
         snapshot,
-        &depth_limits(2),
+        &depth_limits(1),
         threads,
-        &mut small_tt(),
+        &mut tt,
         &mut crate::search::HistoryTables::new(threads),
     )
     .unwrap()
@@ -73,7 +79,6 @@ fn search_snapshot(nnue: &Network, snapshot: &SearchSnapshot) -> SearchResult {
 #[test]
 fn article_31_r1_search_avoids_the_unfiltered_repetition_losing_move() {
     // 第31条R1。黒飛の往復は白歩を攻撃し続け、白飛(5,9)が白歩(3,9)を守る。
-    // 黒は金と歩の駒損なので、選別前の探索は周回を引き分けと見込んで選ぶ。
     // 黒飛の往路直後から始め、次の黒の着手が4回目の出現を完成させる。
     let cycle = rook_cycle();
     let game = after_plies(
@@ -103,6 +108,7 @@ fn article_31_r1_search_avoids_the_unfiltered_repetition_losing_move() {
                 consecutive_attacking_moves: [0; 2],
             },
         ),
+        losing,
     );
     assert_eq!(unfiltered.best_move, losing);
     assert_eq!(unfiltered.score, DRAW_SCORE);
@@ -114,7 +120,7 @@ fn article_31_r1_search_avoids_the_unfiltered_repetition_losing_move() {
         .filter(|&mv| mv != losing)
         .collect();
     assert_eq!(snapshot.root_moves(), expected);
-    let filtered = search_snapshot(&nnue, &snapshot);
+    let filtered = search_snapshot(&nnue, &snapshot, losing);
     assert_ne!(filtered.best_move, losing);
     assert!(expected.contains(&filtered.best_move));
     assert!(filtered.score < unfiltered.score);

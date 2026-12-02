@@ -7,38 +7,27 @@ use minase_core::{Game, GameStatus, RepetitionRule, Rules};
 #[test]
 fn article_31_r1_draw_value_defaults_and_validation() {
     let game = Game::new(Rules::JCSA);
-    for (source, snapshot) in [
-        (
-            "article_31_r1_game",
-            SearchSnapshot::from_game(&game).unwrap(),
-        ),
-        ("article_31_r1_position", snapshot_for(&Position::initial())),
+    let snapshot = SearchSnapshot::from_game(&game).unwrap();
+    assert_eq!(snapshot.draw_value(), DRAW_SCORE);
+    for (value, valid) in [
+        (-28_999, true),
+        (-50, true),
+        (0, true),
+        (50, true),
+        (28_999, true),
+        (i32::MIN, false),
+        (-29_000, false),
+        (29_000, false),
+        (i32::MAX, false),
     ] {
-        for (value, valid, default) in [
-            (-28_999, true, DRAW_SCORE),
-            (-50, true, DRAW_SCORE),
-            (0, true, DRAW_SCORE),
-            (50, true, DRAW_SCORE),
-            (28_999, true, DRAW_SCORE),
-            (i32::MIN, false, DRAW_SCORE),
-            (-29_000, false, DRAW_SCORE),
-            (29_000, false, DRAW_SCORE),
-            (i32::MAX, false, DRAW_SCORE),
-        ] {
-            assert_eq!(snapshot.draw_value(), default, "{source}, value={value}");
-            let result = snapshot.clone().with_draw_value(value);
-            if valid {
-                assert_eq!(
-                    result.unwrap().draw_value(),
-                    value,
-                    "{source}, value={value}"
-                );
-            } else {
-                assert!(
-                    matches!(result, Err(SearchError::InvalidDrawValue { value: rejected }) if rejected == value),
-                    "{source}, value={value}"
-                );
-            }
+        let result = snapshot.clone().with_draw_value(value);
+        if valid {
+            assert_eq!(result.unwrap().draw_value(), value, "value={value}");
+        } else {
+            assert!(
+                matches!(result, Err(SearchError::InvalidDrawValue { value: rejected }) if rejected == value),
+                "value={value}"
+            );
         }
     }
 }
@@ -75,6 +64,15 @@ fn rotated_cycle(black_attacks: bool, white_attacks: bool, offset: usize) -> (Po
 fn article_31_r1_draw_value_signs_path_cycles_from_both_root_colors() {
     let nnue = fixed_network();
     for attacks in [false, true] {
+        // 根の鍵が対局履歴になくても、探索経路内だけで引き分ける。
+        let (root, cycle) = rook_cycle(attacks, attacks);
+        with_root_searcher(&root, &[], |searcher| {
+            let mut current = root.clone();
+            for &mv in &cycle[..3] {
+                push_path_move(searcher, &mut current, Some(mv));
+            }
+            assert_eq!(complete_cycle(searcher, &mut current, cycle[3]), DRAW_SCORE);
+        });
         for offset in [0, 1] {
             let (root, cycle) = rotated_cycle(attacks, attacks, offset);
             for prefix in [0, 1] {

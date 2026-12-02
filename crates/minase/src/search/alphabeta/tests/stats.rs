@@ -216,21 +216,6 @@ fn quiesce_static_eval_only_store_is_counted_separately() {
     });
 }
 
-/// 全評価値より低いβなら最初の手で切り、順位に含めない。
-#[test]
-fn first_searched_move_beta_cutoff_is_counted() {
-    let position = quiet_position();
-    with_root_searcher(&position, &[], |searcher| {
-        searcher
-            .negamax(&mut position.clone(), 1, -INFINITY, -INFINITY + 1, 0, false)
-            .unwrap();
-        assert_eq!(searcher.stats.beta_cutoffs, 1);
-        assert_eq!(searcher.stats.first_move_beta_cutoffs, 1);
-        assert_eq!(ranks(searcher.stats), [0; 4]);
-        assert_relations(searcher.stats);
-    });
-}
-
 /// ヌルムーブの呼び出しは数えるが、手のβカットに含めない。
 #[test]
 fn null_move_cutoff_counts_its_quiesce_call_without_a_move_cutoff() {
@@ -309,7 +294,6 @@ fn best_move_rank_histogram_counts_each_bucket_and_research_calls() {
             let mut expected = [0; 4];
             expected[(rank - 1).min(3)] = 1;
             assert_eq!(ranks(searcher.stats), expected, "探索順位{rank}");
-            assert_eq!(ranks(searcher.stats).iter().sum::<u64>(), 1);
             assert_eq!(searcher.stats.beta_cutoffs, 0);
             // 2手目以降にαを更新すると零窓から全窓へ再探索する。
             if rank > 1 {
@@ -340,6 +324,7 @@ fn best_move_rank_histogram_counts_each_bucket_and_research_calls() {
             assert_eq!(searcher.stats.beta_cutoffs, 1);
             assert_eq!(searcher.stats.first_move_beta_cutoffs, u64::from(rank == 1));
             assert_eq!(ranks(searcher.stats), [0; 4]);
+            assert_relations(searcher.stats);
         });
     }
 }

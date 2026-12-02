@@ -163,6 +163,9 @@ fn eval_file_switch_discards_network_table_and_every_history() {
     );
     // 深さ1で更新されない表も含め、全表に識別できる値を置く。
     let histories = engine.histories_mut_for_test();
+    histories.previous_search.score_and_average = Some((123, 456));
+    histories.previous_search.time_reduction = 777;
+    histories.previous_search.ponder_search_started = true;
     for worker in &mut histories.workers {
         for value in worker.iter_mut().flatten().flatten() {
             *value = 123;
@@ -200,6 +203,11 @@ fn eval_file_switch_discards_network_table_and_every_history() {
     let actual = engine.histories_for_test();
     let fresh = HistoryTables::new(DEFAULT_THREADS);
     assert_eq!(actual.workers, fresh.workers);
+    assert_eq!(actual.capture.len(), fresh.capture.len());
+    assert_eq!(
+        actual.continuation_correction.len(),
+        fresh.continuation_correction.len()
+    );
     for (a, b) in actual.capture.iter().zip(&fresh.capture) {
         assert_eq!(a.values(), b.values());
     }
@@ -223,15 +231,42 @@ fn eval_file_switch_discards_network_table_and_every_history() {
         );
     }
     assert_eq!(actual.previous_search.score_and_average, None);
+    assert_eq!(
+        actual.previous_search.time_reduction,
+        fresh.previous_search.time_reduction
+    );
+    assert!(!actual.previous_search.ponder_search_started);
     engine.prepare().unwrap();
     assert_eq!(
         engine.network().unwrap().feature_set(),
         FeatureSet::HalfKpVm
     );
-    let engine = finish(engine, snapshot_for(&position));
+    let position = bare_kings();
+    let baseline = fixed_network();
+    let loaded = engine.network().unwrap().as_ref();
+    let mut child = position.clone();
+    let root_move = legal_moves(&position)
+        .into_iter()
+        .find(|&mv| {
+            let undo = child.make_move_unchecked(mv, engine_rules());
+            let differs = evaluate(loaded, &child) != evaluate(&baseline, &child);
+            child.unmake_move(undo);
+            differs
+        })
+        .expect("the two networks must disagree on the child");
+    child.make_move_unchecked(root_move, engine_rules());
+    let expected = -evaluate(loaded, &child);
+    let mut snapshot = snapshot_for(&position);
+    snapshot.root_moves = vec![root_move];
+    zero_correction_histories(engine.histories_mut_for_test());
+    let handle = engine.start(snapshot, depth_limits(1), 1, false).unwrap();
+    let (_, finished) = event_reports(drain_raw(&handle));
+    assert_eq!(finished.depth, 1);
+    assert_eq!(finished.best_move, root_move);
+    assert_eq!(finished.score, expected);
+    let engine = handle.join().unwrap();
     assert_eq!(
         engine.network().unwrap().feature_set(),
         FeatureSet::HalfKpVm
     );
-    assert!(engine.network().unwrap().take_accumulator_stats().updates() > 0);
 }

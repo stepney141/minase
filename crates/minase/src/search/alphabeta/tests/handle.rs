@@ -185,7 +185,6 @@ fn search_apis_use_the_supplied_nnue() {
 }
 
 // ノード予約の合計が上限に達するとNodeLimitで停止し、根の合法手を返す。
-// ここでは上限への到達と合法手の返却を検査し、超過しないことはチームのテストで検査する。
 #[test]
 fn node_limit_stops_the_search_with_a_legal_best_move() {
     let initial = Position::initial();
@@ -203,10 +202,10 @@ fn node_limit_stops_the_search_with_a_legal_best_move() {
     handle.join().expect("search thread must not panic");
 
     assert_eq!(finished.stop_reason, StopReason::NodeLimit);
-    assert!(finished.nodes >= 5_000);
+    assert_eq!(finished.nodes, 5_000);
     assert!(root_moves.contains(&finished.best_move));
 
-    // 境界: nodes=1の極小値でも合法な最善手が返る。
+    // 反復を完了できない1ノードの予算では最初の根候補へ退避する。
     let moves = legal_moves(&initial);
     let result = run_search(
         &initial,
@@ -217,12 +216,14 @@ fn node_limit_stops_the_search_with_a_legal_best_move() {
         DEFAULT_THREADS,
         &mut small_tt(),
     );
-    assert!(moves.contains(&result.best_move));
+    assert_eq!(result.nodes, 1);
+    assert_eq!(result.depth, 0);
+    assert_eq!(result.best_move, moves[0]);
 }
 
 // 即時停止でも合法手を返し、Finishedを1回だけ送り、共有表を回収する。
 #[test]
-fn stop_before_depth_one_still_yields_a_legal_best_move() {
+fn immediate_stop_request_finishes_with_a_legal_best_move() {
     let initial = Position::initial();
     for threads in [worker_count(1), worker_count(4)] {
         let snapshot = snapshot_for(&initial);
@@ -257,13 +258,10 @@ fn stop_before_depth_one_still_yields_a_legal_best_move() {
     }
 }
 
-// 無期限ではsoft/hardの両リミットを
-// 無効化し、外部停止要求だけで停止する。予算生成、Progress、外部停止、
-// joinを検査する。
+// 無期限ではProgressを送って探索を続け、外部停止要求で停止する。
 #[test]
 fn infinite_limits_stop_only_on_external_request() {
     let limits = infinite_limits();
-    assert!(time_budget(&limits).is_none());
     let initial = Position::initial();
     let snapshot = snapshot_for(&initial);
     let root_moves = snapshot.root_moves.clone();
@@ -286,6 +284,7 @@ fn progress_depths_start_at_one_and_increase_by_one() {
     let midgame = quiet_midgame();
     let mut snapshot = snapshot_for(&midgame);
     snapshot.root_moves.truncate(1);
+    let root_move = snapshot.root_moves[0];
     let handle = start(snapshot, depth_limits(6), 81, DEFAULT_THREADS, small_tt());
     let events = drain_raw(&handle);
     assert!(events.iter().all(|event| event.search_id() == 81));
@@ -295,7 +294,8 @@ fn progress_depths_start_at_one_and_increase_by_one() {
     let depths: Vec<u32> = progress.iter().map(|entry| entry.0).collect();
     assert_eq!(depths, vec![1, 2, 3, 4, 5, 6]);
     for (_, _, _, _, pv) in &progress {
-        assert!(!pv.is_empty());
+        assert_eq!(pv.first(), Some(&root_move));
+        assert_pv_is_legal(&midgame, pv);
     }
     let nodes: Vec<u64> = progress.iter().map(|entry| entry.2).collect();
     assert!(nodes.windows(2).all(|pair| pair[0] <= pair[1]));
@@ -406,19 +406,20 @@ fn dropping_search_handle_requests_stop_and_joins_the_thread() {
 // SearchHandleは調整役のパニック結果をjoinへ返し、Finishedを捏造しない。
 #[test]
 fn search_handle_join_returns_the_coordinator_panic() {
-    let (sender, events) = mpsc::channel();
-    drop(sender);
-    let handle = SearchHandle {
-        clock: Arc::new(ManualClock::new(Duration::ZERO)),
-        hit_ns: Arc::new(AtomicU64::new(0)),
-        events,
-        stop: Arc::new(AtomicBool::new(false)),
-        thread: Some(thread::spawn(
-            || -> Result<crate::search::Searcher, crate::search::SearchJoinError> {
-                panic!("injected coordinator panic")
-            },
-        )),
+    let handle = SearchHandle::spawn(
+        Arc::new(ManualClock::new(Duration::ZERO)),
+        false,
+        |_, _, _, _| panic!("injected coordinator panic"),
+    );
+    assert!(matches!(
+        handle.events().recv_timeout(Duration::from_secs(1)),
+        Err(mpsc::RecvTimeoutError::Disconnected)
+    ));
+    let Err(crate::search::SearchJoinError::Panic(payload)) = handle.join() else {
+        panic!("join must return the coordinator's panic");
     };
-
-    assert!(handle.join().is_err());
+    assert_eq!(
+        payload.downcast_ref::<&str>(),
+        Some(&"injected coordinator panic")
+    );
 }

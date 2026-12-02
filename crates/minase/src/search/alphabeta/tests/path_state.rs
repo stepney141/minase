@@ -90,6 +90,16 @@ fn move_record_double_capture_selects_value_then_destination() {
         Some(PieceKind::Rook)
     );
 
+    let more_valuable_at_midpoint = board_with_kings(vec![
+        (mv.from, Color::Black, PieceKind::Lion),
+        (mv.mid.unwrap(), Color::White, PieceKind::Rook),
+        (mv.to, Color::White, PieceKind::Pawn),
+    ]);
+    assert_eq!(
+        recorded_move(&more_valuable_at_midpoint, mv).captured,
+        Some(PieceKind::Rook)
+    );
+
     let equal_value = position_with_promoted_pieces(
         Color::Black,
         &[
@@ -460,7 +470,7 @@ fn quiescence_updates_keys_and_records_for_igui_double_capture_and_promotion() {
 }
 
 #[test]
-fn quiescence_restores_path_stacks_after_completion_and_interruption() {
+fn quiescence_restores_path_stacks_after_completion() {
     let completed = board_with_kings(vec![
         (sq(4, 4), Color::Black, PieceKind::Rook),
         (sq(4, 6), Color::White, PieceKind::Pawn),
@@ -478,7 +488,4 @@ fn quiescence_restores_path_stacks_after_completion_and_interruption() {
         assert_eq!(searcher.path_keys, path_keys);
         assert_eq!(searcher.path_moves.len(), path_moves_len);
     });
-
-    let (_, board, mv, repetition) = qsearch_path_cases().remove(0);
-    let _ = quiescence_path_state(&board, mv, repetition);
 }

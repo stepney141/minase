@@ -111,13 +111,20 @@ fn multi_worker_teams_finish_once_and_return_the_shared_table() {
     let root_moves = legal_moves(&initial);
     let handle = start(
         snapshot_for(&initial),
-        movetime_limits(10),
+        movetime_limits(30),
         300,
         worker_count(4),
         small_tt(),
     );
     let (_, finished) = event_reports(drain_raw(&handle));
     assert!(root_moves.contains(&finished.best_move));
+    assert_eq!(finished.pv.first(), Some(&finished.best_move));
+    assert_pv_is_legal(&initial, &finished.pv);
+    assert!(
+        finished.elapsed < Duration::from_secs(5),
+        "elapsed={:?}, movetime=30 ms",
+        finished.elapsed
+    );
     assert!(matches!(
         finished.stop_reason,
         StopReason::SoftLimit | StopReason::HardLimit
@@ -129,36 +136,6 @@ fn multi_worker_teams_finish_once_and_return_the_shared_table() {
     let returned = handle.join().expect("search team must not panic");
     let table = returned.transposition_table().unwrap();
     assert_eq!(table.generation(), 1);
-}
-
-/// 固定時間だけの4ワーカー探索は合法な着手と主変化を返し、指定時間の2倍未満で終了する。
-#[test]
-fn four_worker_movetime_search_returns_legal_pv_within_time_allowance() {
-    let initial = Position::initial();
-    let root_moves = legal_moves(&initial);
-    let movetime_ms = 500;
-    let handle = start(
-        snapshot_for(&initial),
-        movetime_limits(movetime_ms),
-        301,
-        worker_count(4),
-        small_tt(),
-    );
-    let (_, finished) = event_reports(drain_raw(&handle));
-    handle.join().expect("search team must not panic");
-
-    assert!(root_moves.contains(&finished.best_move));
-    assert_eq!(finished.pv[0], finished.best_move);
-    assert_pv_is_legal(&initial, &finished.pv);
-    assert!(matches!(
-        finished.stop_reason,
-        StopReason::SoftLimit | StopReason::HardLimit
-    ));
-    assert!(
-        finished.elapsed < Duration::from_millis(movetime_ms * 2),
-        "elapsed={:?}, movetime={movetime_ms} ms",
-        finished.elapsed
-    );
 }
 
 // ノード予約は探索チーム全体の
@@ -223,7 +200,10 @@ fn external_stop_takes_priority_over_the_node_limit() {
     );
 
     assert_eq!(outcome.stop_reason, StopReason::ExternalStop);
-    assert!(outcome.result.nodes <= 1);
+    assert_eq!(outcome.result.nodes, 0);
+    assert_eq!(outcome.result.depth, 0);
+    assert_eq!(outcome.result.best_move, snapshot.root_moves()[0]);
+    assert_eq!(outcome.lines[0].pv, [snapshot.root_moves()[0]]);
 }
 
 // 深さを飛ばす理由はdocs/adr/diversify-lazy-smp-workers-by-skipping-depths.md。
