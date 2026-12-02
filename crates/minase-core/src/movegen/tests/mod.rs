@@ -14,6 +14,7 @@ mod piece_generation;
 mod pieces;
 mod promotion;
 mod properties;
+mod relations;
 mod search_captures;
 
 use std::collections::BTreeSet;
