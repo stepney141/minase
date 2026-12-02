@@ -101,16 +101,17 @@ fn history_carry_usi_preserves_rejected_settings_and_unchanged_threads() {
         assert!(output.contains("info string error:"), "{command}: {output}");
         assert_seed(&protocol, command);
     }
-    for command in [
-        "setoption name Threads value 4",
-        "setoption name DrawValueBlack value 0",
-        "setoption name DrawValueWhite value 0",
-        "position startpos",
-        "isready",
+    for (command, response) in [
+        ("setoption name Threads value 4", ""),
+        ("setoption name DrawValueBlack value 0", ""),
+        ("setoption name DrawValueWhite value 0", ""),
+        ("position startpos", ""),
     ] {
-        run(&mut protocol, command);
+        assert_eq!(run(&mut protocol, command), response, "{command}");
         assert_seed(&protocol, command);
     }
+    assert_eq!(run(&mut protocol, "isready"), ready_response());
+    assert_seed(&protocol, "isready");
 }
 
 #[test]
@@ -130,35 +131,42 @@ fn history_carry_usi_clears_new_games_accepted_settings_and_changed_threads() {
         let output = run(&mut protocol, command);
         assert!(!output.contains("error"), "{command}: {output}");
         let histories = protocol.searcher.as_ref().unwrap().histories_for_test();
-        assert_eq!(histories.workers.len(), workers, "{command}");
+        let fresh = search::HistoryTables::new(std::num::NonZeroUsize::new(workers).unwrap());
+        assert_eq!(histories.workers, fresh.workers, "{command}: quiet history");
         assert_eq!(histories.capture.len(), workers, "{command}");
-        assert_eq!(
-            histories.correction.values()[CORRECTION_INDEX].load(AtomicOrdering::Relaxed),
-            -5,
+        for (actual, initial) in histories.capture.iter().zip(&fresh.capture) {
+            assert_eq!(
+                actual.values(),
+                initial.values(),
+                "{command}: capture history"
+            );
+        }
+        let actual = histories.correction.values();
+        let initial = fresh.correction.values();
+        assert_eq!(actual.len(), initial.len(), "{command}");
+        assert!(
+            actual
+                .iter()
+                .zip(initial)
+                .all(|(a, b)| a.load(AtomicOrdering::Relaxed) == b.load(AtomicOrdering::Relaxed)),
             "{command}: position correction history"
         );
-        assert!(
-            histories
-                .continuation_correction
-                .iter()
-                .all(|history| history.values()[CORRECTION_INDEX] == 5),
-            "{command}: continuation correction history"
+        assert_eq!(
+            histories.continuation_correction.len(),
+            workers,
+            "{command}"
         );
-        assert!(
-            histories
-                .capture
-                .iter()
-                .all(|history| history.values().iter().all(|&value| value == -742)),
-            "{command}: capture history"
-        );
-        assert!(
-            histories.workers.iter().all(|history| history
-                .iter()
-                .flatten()
-                .flatten()
-                .all(|&v| v == -5)),
-            "{command}: quiet history"
-        );
+        for (actual, initial) in histories
+            .continuation_correction
+            .iter()
+            .zip(&fresh.continuation_correction)
+        {
+            assert_eq!(
+                actual.values(),
+                initial.values(),
+                "{command}: continuation correction history"
+            );
+        }
     }
 }
 

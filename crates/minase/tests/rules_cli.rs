@@ -47,18 +47,3 @@ fn missing_ruleset_flushes_the_protocol_error_and_exits_one() {
         );
     }
 }
-
-#[test]
-fn engine_startup_rejects_the_removed_rules_argument() {
-    let output = Command::new(env!("CARGO_BIN_EXE_minase"))
-        .args(["--protocol", "usi", "--rules", "JCSA"])
-        .output()
-        .unwrap();
-    assert_eq!(output.status.code(), Some(2));
-    assert!(output.stdout.is_empty());
-    assert!(
-        String::from_utf8(output.stderr)
-            .unwrap()
-            .contains("unexpected argument '--rules'")
-    );
-}

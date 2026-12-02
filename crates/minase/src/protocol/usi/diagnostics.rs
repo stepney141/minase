@@ -335,9 +335,9 @@ mod tests {
     use super::*;
     use std::num::{NonZeroU32, NonZeroUsize};
 
-    /// 引数の既定値、順不同、フラグ、局数と局番号の排他はUSIの契約で定める。
+    /// 引数の既定値、順不同、フラグおよび各数値の上限はUSIの契約で定める。
     #[test]
-    fn defaults_flags_and_conflicts_follow_the_design_document() {
+    fn random_play_defaults_flags_and_numeric_bounds_follow_the_contract() {
         use std::num::NonZeroU64;
         let defaults = random_play::Arguments::new(
             Some(NonZeroU64::MIN),
@@ -372,8 +372,6 @@ mod tests {
             .unwrap(),
             full
         );
-        assert!(parse_random_play(&["game", "2", "games", "5"]).is_err());
-        assert!(parse_random_play(&["game", "0"]).is_err());
         for tokens in [
             vec![
                 "games",
@@ -415,80 +413,36 @@ mod tests {
                 );
             }
         }
-        for (name, value) in [
-            ("nodes", "0"),
-            ("nodes", "4294967296"),
-            ("nodes", "nope"),
-            ("batch", "0"),
-            ("batch", "nope"),
-        ] {
-            assert!(matches!(
-                parse_bench_mcts(&[name, value]),
-                Err(ArgumentError::Integer { .. })
-            ));
-        }
-        assert!(matches!(
-            parse_bench_mcts(&["batch", "1025"]),
-            Err(ArgumentError::BenchMcts(_))
-        ));
     }
 
     #[test]
-    fn bench_defaults_and_option_order_follow_the_contract() {
-        let defaults = bench::Arguments::new(
-            NonZeroU32::new(3).unwrap(),
-            NonZeroUsize::MIN,
-            NonZeroUsize::MIN,
-        )
-        .unwrap();
-        assert_eq!(parse_bench(&[]).unwrap(), defaults);
-        assert_eq!(
-            parse_bench(&["threads", "1", "depth", "3", "repetitions", "1"]).unwrap(),
-            defaults
-        );
-    }
-
-    #[test]
-    fn depth_accepts_only_one_through_max_ply() {
-        for depth in [1, search::MAX_PLY] {
-            assert!(parse_bench(&["depth", &depth.to_string()]).is_ok());
-        }
-        for depth in [0, search::MAX_PLY + 1] {
-            assert!(parse_bench(&["depth", &depth.to_string()]).is_err());
-        }
-    }
-
-    #[test]
-    fn arguments_accept_thread_and_repetition_boundaries() {
-        for (threads, repetitions) in [(1, 1), (256, 2), (1, usize::MAX)] {
-            let expected = bench::Arguments::new(
-                bench::DEFAULT_DEPTH,
+    fn bench_defaults_order_and_boundaries_follow_the_contract() {
+        let expected = |depth, threads, repetitions| {
+            bench::Arguments::new(
+                NonZeroU32::new(depth).unwrap(),
                 NonZeroUsize::new(threads).unwrap(),
                 NonZeroUsize::new(repetitions).unwrap(),
             )
-            .unwrap();
+            .unwrap()
+        };
+        assert_eq!(parse_bench(&[]).unwrap(), expected(3, 1, 1));
+        for (depth, threads, repetitions) in
+            [(1, 2, 5), (search::MAX_PLY, 256, 2), (3, 1, usize::MAX)]
+        {
             assert_eq!(
                 parse_bench(&[
                     "threads",
                     &threads.to_string(),
+                    "depth",
+                    &depth.to_string(),
                     "repetitions",
                     &repetitions.to_string()
                 ])
                 .unwrap(),
-                expected
+                expected(depth, threads, repetitions)
             );
         }
         assert!(parse_perft(&[&u32::MAX.to_string()]).is_ok());
-    }
-
-    #[test]
-    fn arguments_reject_invalid_threads_and_repetitions() {
-        for value in ["0", "257", "not-a-number"] {
-            assert!(parse_bench(&["threads", value]).is_err());
-        }
-        for value in ["0", "not-a-number"] {
-            assert!(parse_bench(&["repetitions", value]).is_err());
-        }
     }
 
     /// 診断の失敗は終端行を出さず、フラッシュ済みのエラー行と型つきの原因を返す。

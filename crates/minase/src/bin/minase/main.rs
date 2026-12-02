@@ -369,6 +369,44 @@ mod tests {
         }
     }
 
+    #[test]
+    fn removed_engine_and_diagnostic_arguments_are_rejected() {
+        use clap::error::ErrorKind::{InvalidSubcommand, UnknownArgument};
+
+        for (args, expected) in [
+            (
+                &["--protocol", "usi", "--rules", "JCSA"][..],
+                UnknownArgument,
+            ),
+            (
+                &[
+                    "--protocol",
+                    "usi",
+                    "--search",
+                    "mcts",
+                    "--nn-model",
+                    "x.onnx",
+                ],
+                UnknownArgument,
+            ),
+            (&["dev", "bench"], InvalidSubcommand),
+            (&["dev", "perft", "1"], InvalidSubcommand),
+            (&["dev", "nn-eval"], InvalidSubcommand),
+            (&["dev", "nn-fixture", "--out", "x"], InvalidSubcommand),
+            (
+                &["dev", "random-play", "--rules", "JCSA"],
+                InvalidSubcommand,
+            ),
+        ] {
+            let error =
+                Arguments::try_parse_from(std::iter::once("minase").chain(args.iter().copied()))
+                    .err()
+                    .unwrap_or_else(|| panic!("accepted {args:?}"));
+            assert_eq!(error.kind(), expected, "{args:?}: {error}");
+            assert_eq!(error.exit_code(), 2, "{args:?}");
+        }
+    }
+
     // [`Arguments`]の契約: SPSAのセッション・params・applyの3つの入口を保つ。
     #[test]
     fn spsa_session_and_nested_commands_parse_from_root() {

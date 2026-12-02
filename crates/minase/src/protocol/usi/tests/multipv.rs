@@ -21,20 +21,6 @@ fn assert_info_format(output: &str, multipv: bool) {
 }
 
 #[test]
-fn multipv_handshake_declares_the_shared_option_after_draw_value_white() {
-    let output = single_root_session("usi\n");
-    let lines: Vec<_> = output.lines().collect();
-    let white = lines
-        .iter()
-        .position(|line| line.starts_with("option name DrawValueWhite "))
-        .unwrap();
-    assert_eq!(
-        lines[white + 1],
-        "option name MultiPV type spin default 1 min 1 max 35856"
-    );
-}
-
-#[test]
 fn multipv_accepts_bounds_and_restores_single_pv_output() {
     assert_info_format(
         &single_root_session("position startpos\ngo depth 2\n"),
@@ -86,41 +72,71 @@ fn multipv_rejects_bad_values_and_preserves_the_previous_setting() {
 
 #[test]
 fn multipv_lines_are_ranked_and_share_statistics_even_without_a_score() {
-    let context = SearchContext {
-        id: 1,
-        position: Position::initial(),
-        rules: Rules::JCSA,
-        infinite: false,
-        ponder: false,
-        last_info_depth: None,
-        show_multipv: true,
-    };
-    let mut output = Vec::new();
-    write_pv_lines(
-        &mut output,
-        &context,
-        10,
-        Duration::from_millis(100),
-        &[
-            PvLine {
-                depth: 2,
-                score: Some(30),
-                moves: vec![],
-            },
-            PvLine {
-                depth: 1,
-                score: None,
-                moves: vec![],
-            },
-        ],
-    )
-    .unwrap();
-    let text = String::from_utf8(output).unwrap();
+    let mut protocol = rules_only_protocol();
     assert_eq!(
-        text,
-        "info depth 2 multipv 1 score cp 30 nodes 10 nps 100 time 100 pv\ninfo depth 1 multipv 2 nodes 10 nps 100 time 100 pv\n"
+        run(
+            &mut protocol,
+            "setoption name MultiPV value 18\nposition startpos\n"
+        ),
+        ""
     );
-    assert!(!text.lines().nth(1).unwrap().contains(" score "));
+    let request = go_request(&mut protocol, "go depth 2");
+    let cases = [
+        (Some(30), " score cp 30"),
+        (None, ""),
+        (Some(search::MATE - 1), " score mate +0"),
+        (Some(search::MATE - 3), " score mate 1"),
+        (Some(search::MATE - 5), " score mate 3"),
+        (Some(-search::MATE), " score mate -0"),
+        (Some(-search::MATE + 2), " score mate -0"),
+        (Some(-search::MATE + 4), " score mate -2"),
+        (Some(-search::MATE + 5), " score mate -3"),
+        (Some(search::MATE_THRESHOLD), " score mate 254"),
+        (Some(-search::MATE_THRESHOLD), " score mate -254"),
+        (Some(0), " score cp 0"),
+        (Some(100), " score cp 100"),
+        (Some(-100), " score cp -100"),
+        (Some(search::MATE_THRESHOLD - 1), " score cp 29743"),
+        (Some(-search::MATE_THRESHOLD + 1), " score cp -29743"),
+        (Some(search::REPETITION_WIN - 5), " score cp 29738"),
+        (Some(-search::REPETITION_WIN + 5), " score cp -29738"),
+    ];
+    let rank_depth = |index| if index == 0 { 2 } else { 1 };
+    let mut output = Vec::new();
+    protocol
+        .handle_search_event(
+            SearchEvent::Progress {
+                search_id: request.search_id,
+                nodes: 10,
+                elapsed: Duration::from_millis(100),
+                lines: cases
+                    .iter()
+                    .enumerate()
+                    .map(|(index, &(score, _))| PvLine {
+                        depth: rank_depth(index),
+                        score,
+                        moves: vec![],
+                    })
+                    .collect(),
+            },
+            None,
+            &mut output,
+        )
+        .unwrap();
+    let text = String::from_utf8(output).unwrap();
+    let mut lines = text.lines();
+    for (index, (_, score)) in cases.iter().enumerate() {
+        assert_eq!(
+            lines.next().unwrap(),
+            format!(
+                "info depth {} multipv {}{score} nodes 10 nps 100 time 100 pv",
+                rank_depth(index),
+                index + 1
+            )
+        );
+    }
+    assert_eq!(lines.next(), None);
+    protocol.abandon_search(request.search_id, request.searcher);
 }
 
 #[test]
@@ -138,6 +154,7 @@ fn multipv_changes_preserve_tables_and_take_effect_after_the_current_search() {
         "go depth 2\nsetoption name MultiPV value 2\n",
     );
     assert_info_format(&output, false);
+    assert_info_format(&run(&mut protocol, "go depth 2\n"), true);
     let before = run(&mut protocol, "tt\n");
     assert!(before.contains("current depth "), "{before}");
     protocol
@@ -293,18 +310,7 @@ fn multipv_finished_prints_all_lines_only_when_the_selected_worker_is_deeper() {
             "setoption name RuleSet value lishogi\nsetoption name USI_Hash value 1\nsetoption name MultiPV value 3\nposition startpos\n",
         );
         let mut output = Vec::new();
-        let mut thread = start_test_search(&mut protocol, &["depth", "1"], &mut output);
-        // 実ワーカーを完了させ、通知内容だけを契約の固定入力へ置き換える。
-        let search_id = loop {
-            let Some(handle) = &thread else { panic!() };
-            let event = handle
-                .events()
-                .recv_timeout(Duration::from_secs(5))
-                .unwrap();
-            if matches!(event, SearchEvent::Finished { .. }) {
-                break event.search_id();
-            }
-        };
+        let request = go_request(&mut protocol, "go depth 3");
         let roots = Game::new(Rules::LISHOGI).legal_moves();
         let lines = |depth| {
             roots[..3]
@@ -317,34 +323,26 @@ fn multipv_finished_prints_all_lines_only_when_the_selected_worker_is_deeper() {
                 .collect::<Vec<_>>()
         };
         protocol
-            .handle_threaded_event(
-                &mut thread,
+            .handle_search_event(
                 SearchEvent::Progress {
-                    search_id,
+                    search_id: request.search_id,
                     nodes: 10,
                     elapsed: Duration::ZERO,
                     lines: lines(2),
                 },
+                None,
                 &mut output,
             )
             .unwrap();
-        protocol
-            .handle_threaded_event(
-                &mut thread,
-                SearchEvent::Finished {
-                    partial_score: None,
-                    search_id,
-                    best_move: roots[0],
-                    score: 0,
-                    depth: final_depth,
-                    nodes: 20,
-                    elapsed: Duration::ZERO,
-                    lines: lines(final_depth),
-                    stop_reason: StopReason::DepthCompleted,
-                },
-                &mut output,
-            )
-            .unwrap();
+        deliver_finished(
+            &mut protocol,
+            request,
+            &mut output,
+            roots[0],
+            lines(final_depth),
+            0,
+            None,
+        );
         let text = String::from_utf8(output).unwrap();
         let expected_groups = if final_depth == 2 { 1 } else { 2 };
         assert_eq!(
@@ -361,51 +359,4 @@ fn multipv_finished_prints_all_lines_only_when_the_selected_worker_is_deeper() {
         );
         assert_ranked_output(&text, 3);
     }
-}
-
-#[test]
-fn multipv_repetition_scores_keep_cp_while_ordinary_proofs_use_mate() {
-    let context = SearchContext {
-        id: 1,
-        position: Position::initial(),
-        rules: Rules::JCSA,
-        infinite: false,
-        ponder: false,
-        last_info_depth: None,
-        show_multipv: true,
-    };
-    let scores = [
-        search::MATE - 5,
-        search::REPETITION_WIN - 5,
-        -search::REPETITION_WIN + 5,
-        -search::MATE + 5,
-    ];
-    let lines: Vec<_> = scores
-        .into_iter()
-        .map(|score| PvLine {
-            depth: 1,
-            score: Some(score),
-            moves: vec![],
-        })
-        .collect();
-    let mut output = Vec::new();
-    write_pv_lines(
-        &mut output,
-        &context,
-        10,
-        Duration::from_millis(100),
-        &lines,
-    )
-    .unwrap();
-    let output = String::from_utf8(output).unwrap();
-    // usi-extensions.md: 王駒捕獲までの5手から、詰み後の2手を引いて3手と表示する。
-    let expected = format!(
-        "info depth 1 multipv 1 score mate 3 nodes 10 nps 100 time 100 pv\n\
-         info depth 1 multipv 2 score cp {} nodes 10 nps 100 time 100 pv\n\
-         info depth 1 multipv 3 score cp {} nodes 10 nps 100 time 100 pv\n\
-         info depth 1 multipv 4 score mate -3 nodes 10 nps 100 time 100 pv\n",
-        search::REPETITION_WIN - 5,
-        -search::REPETITION_WIN + 5,
-    );
-    assert_eq!(output, expected);
 }

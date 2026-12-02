@@ -96,6 +96,24 @@ fn records(path: &Path) -> (Vec<String>, Vec<String>) {
     (received, sent)
 }
 
+fn read_through(
+    receiver: &mpsc::Receiver<std::io::Result<String>>,
+    stdout: &mut Vec<String>,
+    last: impl Fn(&str) -> bool,
+) {
+    loop {
+        let line = receiver
+            .recv_timeout(Duration::from_secs(30))
+            .expect("engine must respond within 30 seconds")
+            .unwrap();
+        let done = last(&line);
+        stdout.push(line);
+        if done {
+            return;
+        }
+    }
+}
+
 /// debugging-tools.md「入出力のログの形式」: 握手からbestmoveまで全送受信を時刻順に記録する。
 #[test]
 fn usi_session_records_handshake_search_and_exact_stdout() {
@@ -111,34 +129,31 @@ fn usi_session_records_handshake_search_and_exact_stdout() {
             }
         }
     });
-    let commands = [
-        "setoption name RuleSet value JCSA",
-        "usi",
-        concat!(
-            "setoption name EvalFile value ",
-            env!("CARGO_MANIFEST_DIR"),
-            "/nets/test-layer-stack.bin"
-        ),
-        "isready",
-        "position startpos",
-        "go depth 1",
-    ];
-    for line in commands {
-        writeln!(input, "{line}").unwrap();
-    }
-    input.flush().unwrap();
+    const NETWORK: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/nets/test-layer-stack.bin");
+    let eval_file = format!("setoption name EvalFile value {NETWORK}");
     let mut stdout = Vec::new();
-    loop {
-        let line = receiver
-            .recv_timeout(Duration::from_secs(30))
-            .expect("engine must respond within 30 seconds")
-            .unwrap();
-        let bestmove = line.starts_with("bestmove ");
-        stdout.push(line);
-        if bestmove {
-            break;
-        }
-    }
+    write!(input, "usi\r\n").unwrap();
+    input.flush().unwrap();
+    read_through(&receiver, &mut stdout, |line| line == "usiok");
+
+    write!(
+        input,
+        "setoption name RuleSet value JCSA\n{eval_file}\nisready\n"
+    )
+    .unwrap();
+    input.flush().unwrap();
+    let ready_start = stdout.len();
+    read_through(&receiver, &mut stdout, |line| line == "readyok");
+    use sha2::{Digest, Sha256};
+    let checksum = format!(
+        "info string network_sha256 {:x}",
+        Sha256::digest(fs::read(NETWORK).unwrap())
+    );
+    assert_eq!(&stdout[ready_start..], [checksum.as_str(), "readyok"]);
+
+    write!(input, "position startpos\ngo depth 1\n").unwrap();
+    input.flush().unwrap();
+    read_through(&receiver, &mut stdout, |line| line.starts_with("bestmove "));
     // プロセス終了前にも記録が見えることを、quitに先立つ入力行で検査する。
     let live_log = fs::read_to_string(&log.0).unwrap();
     assert!(live_log.contains(" > go depth 1\n"));
@@ -154,20 +169,30 @@ fn usi_session_records_handshake_search_and_exact_stdout() {
     assert!(session.0.wait().unwrap().success());
     reader.join().unwrap();
     let (received, sent) = records(&log.0);
-    assert_eq!(received, [commands.as_slice(), &["quit"]].concat());
-    assert!(sent.iter().any(|line| line == "usiok"));
-    assert!(sent.iter().any(|line| line == "readyok"));
-    assert!(sent.iter().any(|line| line.starts_with("bestmove ")));
+    assert_eq!(
+        received,
+        [
+            "usi",
+            "setoption name RuleSet value JCSA",
+            &eval_file,
+            "isready",
+            "position startpos",
+            "go depth 1",
+            "quit",
+        ]
+    );
     assert_eq!(sent, stdout);
 }
 
-/// debugging-tools.md「入出力のログの形式」: CRLFだけを取り除き、末尾の空白や単独のCRを保つ。
+/// CECPでも実ファイルに受信と送信の両方向を記録する。
 #[test]
-fn input_preserves_whitespace_and_removes_only_line_endings() {
+fn cecp_session_records_both_directions() {
     let log = TemporaryLog::new();
-    run("usi", Some(&log.0), b"quit\r\n");
-    let (received, _) = records(&log.0);
-    assert_eq!(received, ["quit"]);
+    let output = run("cecp", Some(&log.0), b"ping 17\nquit\n");
+    let (received, sent) = records(&log.0);
+    assert_eq!(received, ["ping 17", "quit"]);
+    assert_eq!(sent, ["pong 17"]);
+    assert_eq!(output.stdout, b"pong 17\n");
 }
 
 /// debugging-tools.md「入出力のログの形式」: 既存ファイルを上書きせず終了コード1で拒否する。

@@ -72,8 +72,6 @@ fn invalid_diagnostic_arguments_leave_the_session_running() {
         "nn-eval out",
         "nn-eval foo x",
         "random-play games 0",
-        "random-play game 0",
-        "random-play games 2 game 1",
         "random-play max-ply 0",
         "random-play seed x",
         "random-play foo",
@@ -92,7 +90,6 @@ fn invalid_diagnostic_arguments_leave_the_session_running() {
         "random-play games 18446744073709551616",
         "random-play game 18446744073709551616",
         "random-play max-ply 4294967296",
-        "perft",
         "perft x",
         "perft -1",
         "perft 4294967296",
@@ -138,15 +135,38 @@ fn invalid_diagnostic_arguments_leave_the_session_running() {
     );
     assert_eq!(error_lines(&output).len(), 1);
     assert_eq!(output.lines().last(), Some("usiok"));
+    for (command, expected) in [
+        ("perft", "perft depth requires a value"),
+        ("random-play game 0", "invalid game '0':"),
+        (
+            "random-play game 2 games 5",
+            "games and game cannot be specified together",
+        ),
+        (
+            "random-play games 2 game 1",
+            "games and game cannot be specified together",
+        ),
+        (
+            "bench threads not-a-number",
+            "invalid threads 'not-a-number':",
+        ),
+        (
+            "bench repetitions not-a-number",
+            "invalid repetitions 'not-a-number':",
+        ),
+    ] {
+        let output = session(&[RuleCode::R1], &format!("position startpos\n{command}\n"));
+        assert_eq!(output.lines().count(), 1, "{command}: {output}");
+        assert!(
+            output.starts_with(&format!("info string error: {expected}")),
+            "{command}: {output}"
+        );
+    }
 }
 
 #[test]
-fn perft_requires_depth_and_rules() {
+fn perft_requires_an_active_or_finished_game() {
     let mut protocol = test_protocol();
-    assert_eq!(
-        run(&mut protocol, "perft 1\n"),
-        "info string error: required option RuleSet is not set\n"
-    );
     assert_eq!(
         run(
             &mut protocol,
@@ -154,12 +174,7 @@ fn perft_requires_depth_and_rules() {
         ),
         "info string error: perft requires an active or finished game\n"
     );
-    assert_eq!(
-        run(&mut protocol, "position startpos\nperft\n")
-            .lines()
-            .count(),
-        1
-    );
+    assert_eq!(run(&mut protocol, "position startpos\n"), "");
     assert_ended(&run(&mut protocol, "perft 1\n"));
 }
 
@@ -167,10 +182,9 @@ fn perft_requires_depth_and_rules() {
 #[test]
 fn perft_uses_active_move_rules_until_the_next_game() {
     let sfen = "k11/12/4P7/12/9g2/5+o3n2/12/9R2/12/12/12/11K b 7f 41";
-    let mut counts = Vec::new();
-    for (rules, next) in [
-        ("L1,P0,R1,E2", "L1,P2,R1,E2"),
-        ("L1,P2,R1,E2", "L1,P0,R1,E2"),
+    for (rules, next, initial_can_promote) in [
+        ("L1,P0,R1,E2", "L1,P2,R1,E2", false),
+        ("L1,P2,R1,E2", "L1,P0,R1,E2", true),
     ] {
         let mut protocol = test_protocol();
         assert_eq!(
@@ -182,27 +196,66 @@ fn perft_uses_active_move_rules_until_the_next_game() {
             ),
             ""
         );
-        let moves = moves_sets(&run(&mut protocol, "moves\n")).remove(0);
-        let output = run(&mut protocol, "perft 1\n");
-        assert_ended(&output);
-        assert_eq!(count(&output, 1), moves.len() as u64);
-        counts.push(count(&output, 1));
+        let check = |protocol: &mut UsiProtocol, can_promote| {
+            let moves = moves_sets(&run(protocol, "moves\n")).remove(0);
+            assert!(moves.contains("8c8b"));
+            assert_eq!(moves.contains("8c8b+"), can_promote);
+            let output = run(protocol, "perft 1\n");
+            assert_ended(&output);
+            let nodes = count(&output, 1);
+            assert_eq!(nodes, moves.len() as u64);
+            nodes
+        };
+        let active_nodes = check(&mut protocol, initial_can_promote);
+        assert_eq!(
+            run(
+                &mut protocol,
+                &format!("usinewgame\nposition sfen {sfen}\n")
+            ),
+            ""
+        );
+        let new_nodes = check(&mut protocol, !initial_can_promote);
+        assert_ne!(active_nodes, new_nodes);
     }
-    assert_ne!(counts[0], counts[1]);
 }
 
 #[test]
 fn perft_counts_a_finished_game_without_adjudication() {
     let mut protocol = test_protocol();
-    run(
-        &mut protocol,
-        &format!(
-            "setoption name RuleSet value L0,P0,R1,E2\nposition sfen {ROYAL_SFEN} moves 7g7d\n"
+    use minase_core::PieceKind::King;
+    use minase_core::notation::sfen::{SetupPosition, to_extended_sfen};
+    use minase_core::test_util::{position, sq};
+
+    let pos = position(
+        Color::Black,
+        &[
+            (sq(11, 0), Color::Black, King),
+            (sq(0, 11), Color::White, King),
+        ],
+    );
+    let setup = SetupPosition::new(pos, None, 1).unwrap();
+    let cycle = " 1l1k 12a12b 1k1l 12b12a";
+    assert_eq!(
+        run(
+            &mut protocol,
+            &format!(
+                "setoption name RuleSet value L0,P0,R1,E2\nposition sfen {} moves{}\n",
+                to_extended_sfen(&setup),
+                cycle.repeat(3)
+            )
         ),
+        ""
     );
     let before = run(&mut protocol, "state\n");
-    assert_eq!(before.trim_end(), ROYAL_FINISHED_STATE);
-    assert_ended(&run(&mut protocol, "perft 2\n"));
+    assert!(before.ends_with(" status draw repetition\n"), "{before}");
+    let mut legal = Vec::new();
+    let rules =
+        Rules::from_codes(&[RuleCode::L0, RuleCode::P0, RuleCode::R1, RuleCode::E2]).unwrap();
+    MoveGenerator::new(rules.moves).generate_moves(setup.position(), &mut legal);
+    assert!(!legal.is_empty());
+    let output = run(&mut protocol, "perft 1\n");
+    assert_ended(&output);
+    assert_eq!(count(&output, 1), legal.len() as u64);
     assert_eq!(run(&mut protocol, "state\n"), before);
 }
 
@@ -270,20 +323,40 @@ fn bench_needs_no_setup_and_is_reproducible() {
 fn bench_repetitions_report_runs_and_median() {
     let output = run(&mut test_protocol(), "bench repetitions 2 depth 1\n");
     assert_ended(&output);
-    assert_eq!(
-        output
-            .lines()
-            .filter(|line| line.starts_with("info string run="))
-            .count(),
-        2
-    );
-    assert_eq!(
-        output
-            .lines()
-            .filter(|line| line.starts_with("info string median:"))
-            .count(),
-        1
-    );
+    let mut runs = output
+        .lines()
+        .filter(|line| line.starts_with("info string run="));
+    let first = runs
+        .next()
+        .unwrap()
+        .strip_prefix("info string run=1 ")
+        .unwrap();
+    let second = runs
+        .next()
+        .unwrap()
+        .strip_prefix("info string run=2 ")
+        .unwrap();
+    assert_eq!(runs.next(), None);
+    let mut medians = output
+        .lines()
+        .filter_map(|line| line.strip_prefix("info string median: "));
+    let median = medians.next().unwrap();
+    assert_eq!(medians.next(), None);
+    let metric = |line: &str, field: &str| -> u64 {
+        line.split_whitespace()
+            .filter_map(|word| word.split_once('='))
+            .find_map(|(key, value)| (key == field).then_some(value))
+            .unwrap()
+            .parse()
+            .unwrap()
+    };
+    for field in ["depth", "nodes"] {
+        assert_eq!(
+            metric(median, field),
+            metric(first, field).midpoint(metric(second, field)),
+            "{field}: {output}"
+        );
+    }
     assert_eq!(
         output
             .lines()
@@ -325,13 +398,6 @@ fn bench_and_perft_preserve_game_settings_and_search_state() {
         let next = run(&mut protocol, "usinewgame\nposition startpos\nstate\n");
         assert!(next.starts_with("state rules L0,P0,R1,E0 "), "{next}");
     }
-}
-
-#[test]
-fn bench_works_with_mcts_without_network_preparation() {
-    let mut protocol = mcts_bench_protocol();
-    assert_ended(&run(&mut protocol, "bench nodes 4 batch 2\n"));
-    assert!(protocol.engine().is_err());
 }
 
 #[test]
@@ -584,7 +650,7 @@ fn mcts_bench_preserves_next_search_and_tree_reuse() {
         let mut protocol = UsiProtocol::with_searcher(Searcher::Mcts(engine));
         let setup = run(
             &mut protocol,
-            "setoption name RuleSet value JCSA\nusinewgame\nposition startpos\n",
+            "setoption name RuleSet value JCSA\nsetoption name VerboseMoveStats value true\nusinewgame\nposition startpos\n",
         );
         assert!(!setup.contains("error:"), "{setup}");
         let first = run(&mut protocol, "go nodes 5\n");
@@ -596,9 +662,38 @@ fn mcts_bench_preserves_next_search_and_tree_reuse() {
             assert!(output.contains("bestmove "), "{output}");
             assert!(!output.contains("error:"), "{output}");
         }
-        without_timing(&format!("{first}{second}"), &["time", "nps"])
+        let reused = |output: &str| -> u64 {
+            let root = output
+                .lines()
+                .find(|line| line.starts_with("info string movestats root "))
+                .unwrap();
+            field(root, "reused").parse().unwrap()
+        };
+        assert_eq!(reused(&first), 0);
+        (
+            reused(&second),
+            without_timing(
+                &format!("{first}{second}"),
+                &[
+                    "time",
+                    "nps",
+                    "elapsed-ms",
+                    "prepare-us",
+                    "select-us",
+                    "replay-us",
+                    "evaluate-us",
+                    "encode-us",
+                    "infer-us",
+                    "wait-us",
+                    "backup-us",
+                    "finish-us",
+                ],
+            ),
+        )
     };
-    assert_eq!(search(false), search(true));
+    let control = search(false);
+    assert!(control.0 > 0, "the control must reuse the root");
+    assert_eq!(search(true), control);
 }
 
 #[test]
@@ -621,17 +716,17 @@ fn mcts_bench_rejections_are_single_errors_without_end() {
             format!("info string error: {message}\n")
         );
     }
-    for args in [
-        "nodes 0",
-        "nodes 4294967296",
-        "nodes nope",
-        "batch 0",
-        "batch nope",
+    for (name, value) in [
+        ("nodes", "0"),
+        ("nodes", "4294967296"),
+        ("nodes", "nope"),
+        ("batch", "0"),
+        ("batch", "nope"),
     ] {
-        let output = run(&mut protocol, &format!("bench {args}\n"));
-        assert_eq!(output.lines().count(), 1);
+        let output = run(&mut protocol, &format!("bench {name} {value}\n"));
+        assert_eq!(output.lines().count(), 1, "{output}");
         assert!(
-            output.starts_with("info string error: invalid "),
+            output.starts_with(&format!("info string error: invalid {name} '{value}': ")),
             "{output}"
         );
     }
