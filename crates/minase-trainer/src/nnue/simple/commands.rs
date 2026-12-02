@@ -174,17 +174,52 @@ pub fn bench(args: BenchArgs) -> train::Result<Value> {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn equivalence_comparator_rejects_excess_errors_and_nonfinite_values() {
+        let mut errors = [0.0; 3];
+        super::compare(&mut errors, 1e-6, 0.0).unwrap();
+        super::compare(&mut errors, 1.0 + 1e-5, 1.0).unwrap();
+        for (gpu, cpu) in [
+            (1.5e-6, 0.0),
+            (1.0 + 1.2e-5, 1.0),
+            (f64::NAN, 1.0),
+            (1.0, f64::INFINITY),
+        ] {
+            let previous = errors;
+            assert!(super::compare(&mut errors, gpu, cpu).is_err());
+            assert_eq!(errors, previous);
+        }
+    }
+
+    #[test]
     #[ignore = "requires a CUDA GPU"]
-    fn gpu_cli_equivalence_checks_forward_gradients_and_updates() {
-        super::check_width(
+    fn gpu_check_equivalence_reports_compared_forward_validation_and_updates() {
+        let (batch, width) = (129, 16);
+        let report = super::check_width(
             super::CheckArgs {
-                batch: 129,
+                batch,
                 seed: 71,
                 teacher_cp_per_logit: 1072.65,
                 training: crate::nnue::options::TrainingOptions::new(0.75),
             },
-            16,
+            width,
         )
         .unwrap();
+        // Two views, the clipped concatenation, pre/post activation
+        // in each dense layer, output; then loss and six saturation counts.
+        let forward = 4 * width + 4 * 32 + 1;
+        let parameters =
+            (964_224 + 13_392 + 1) * width + 32 * (2 * width + 1) + 32 * (32 + 1) + 32 + 1;
+        assert_eq!(
+            report["comparisons"],
+            batch * forward + 7 + 3 * (1 + 4 * parameters)
+        );
+        assert_eq!(report["atol"], 1e-6);
+        assert_eq!(report["rtol"], 1e-5);
+        assert!(!report["device"].as_str().unwrap().is_empty());
+        assert!(report["validation_device_bytes"].as_u64().unwrap() > 0);
+        for field in ["max_absolute_error", "max_relative_error"] {
+            let value = report[field].as_f64().unwrap();
+            assert!(value.is_finite() && value >= 0.0, "{field}: {value}");
+        }
     }
 }

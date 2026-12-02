@@ -4,9 +4,7 @@ use common::Fixture;
 use minase_core::{Color, Position};
 use minase_trainer::nnue::{
     data::{BatchSlot, FeatureSet, build_targets},
-    layerstack::{
-        AdamW, Features, OptimizerConfig, Parameter, Parameters, Scale, forward, train_batch,
-    },
+    layerstack::{AdamW, Features, OptimizerConfig, Parameter, Parameters, Scale, train_batch},
 };
 
 #[test]
@@ -54,17 +52,14 @@ fn cpu_batch_uses_existing_teacher_mixture_and_scale_ratio() {
 #[test]
 fn packed_a_batches_match_position_features() {
     let positions = minase_core::test_util::bench_positions();
-    let weights = Parameters::initialize(12, Scale::new(679.03).unwrap());
     for side in Color::ALL {
         let batch = BatchSlot::from_evaluation_positions(FeatureSet::A, &positions, side).unwrap();
         let features = Features::from_batch(&batch).unwrap();
         assert_eq!(features.len(), positions.len());
         for (position, packed) in positions.iter().zip(features) {
             assert_eq!(
-                forward(&weights, &packed).unwrap().output,
-                forward(&weights, &Features::from_position(position, side))
-                    .unwrap()
-                    .output
+                packed.views(),
+                Features::from_position(position, side).views()
             );
         }
     }

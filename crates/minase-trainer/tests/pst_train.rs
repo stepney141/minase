@@ -12,7 +12,7 @@ use minase::eval::{
 use minase_trainer::error::ContractError;
 use minase_trainer::nn::checkpoint::MismatchField;
 use minase_trainer::{
-    data::{Dataset, build_targets_from_arrays, epoch_permutation},
+    data::{Dataset, build_targets_from_arrays},
     pst::{
         self, Adam, Args, Batch, Checkpoint, Model, RemovalReference, RemovalReferenceKind,
         v0_piece_values,
@@ -261,30 +261,16 @@ fn continuous_two_epochs_equal_one_plus_resume_in_weights_moments_and_logs() {
         assert_eq!(rows.len(), 3);
         assert_eq!(resumed.len(), rows.len());
         for (i, (left, right)) in rows.iter().zip(resumed).enumerate() {
-            for field in [
-                "epoch",
-                "train_loss",
-                "removal_loss",
-                "total_loss",
-                "validation_loss",
-                "steps",
-                "total_steps",
-            ] {
-                assert_eq!(left[field], right[field], "{field}");
-                if field.ends_with("loss") {
-                    assert_eq!(
-                        left[field].as_f64().map(f64::to_bits),
-                        right[field].as_f64().map(f64::to_bits),
-                        "{field}"
-                    );
-                }
-            }
+            common::training::assert_resumed_losses(
+                left,
+                &right,
+                i,
+                &["train_loss", "removal_loss", "total_loss"],
+            );
             for absent in ["saturation", "nonlinear_std_cp", "gpu_memory_used_bytes"] {
                 assert!(left.get(absent).is_none());
             }
-            if i == 0 {
-                assert!(left["train_loss"].is_null());
-            } else {
+            if i != 0 {
                 let total = left["train_loss"].as_f64().unwrap()
                     + args.removal_penalty * left["removal_loss"].as_f64().unwrap();
                 assert!((left["total_loss"].as_f64().unwrap() - total).abs() < 1e-12);
@@ -316,8 +302,14 @@ fn continuous_two_epochs_equal_one_plus_resume_in_weights_moments_and_logs() {
 
 #[test]
 fn training_wires_permutation_and_tail_batches_to_updates_and_logs() {
-    // 共有の数値部品を組み合わせ、順列・端数バッチ・更新への配線を検査する。
     let (_fixture, mut args) = Fixture::new(false, false);
+    args.batch = 6;
+    args.seed = 1;
+    fs::write(
+        &args.data[0],
+        common::training::records_for_games(false, false, 8),
+    )
+    .unwrap();
     args.epochs = 1;
     args.removal_reference = RemovalReferenceKind::V0;
 
@@ -339,8 +331,9 @@ fn training_wires_permutation_and_tail_batches_to_updates_and_logs() {
         .collect();
     let mut model = Model::initialize(&vec![[0.0; 2]; FEATURE_COUNT], 317.25).unwrap();
     let mut opt = Adam::new(0.03).unwrap();
-    let order = epoch_permutation(dataset.training_indices(), args.seed, 1);
-    assert_eq!(order.len() % args.batch, 15);
+    let order = common::training::TRAINING_ORDER_8_GAMES;
+    assert_eq!(dataset.training_indices().len(), order.len());
+    assert_eq!(order.len() % args.batch, 3);
     let mut bce = 0.0;
     let mut removal = 0.0;
     for indices in order.chunks(args.batch) {

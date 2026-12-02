@@ -163,7 +163,10 @@ fn gpu_validation_interval_does_not_change_training() {
         .lines()
         .map(|s| serde_json::from_str(s).unwrap())
         .collect();
-    assert!(rows[1]["validation_loss"].is_null());
+    assert_eq!(
+        rows[1].get("validation_loss"),
+        Some(&serde_json::Value::Null)
+    );
     assert!(rows[2]["validation_loss"].is_number());
     assert!(rows[3]["validation_loss"].is_number());
     bits(&f.checkpoint("frequent"), &f.checkpoint("sparse"));

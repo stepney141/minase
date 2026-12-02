@@ -161,15 +161,54 @@ pub fn bench(args: BenchArgs) -> train::Result<Value> {
 
 #[cfg(test)]
 mod tests {
+    fn assert_equivalence_report(report: &serde_json::Value, comparisons: usize) {
+        assert_eq!(report["comparisons"], comparisons);
+        assert_eq!(report["atol"], 1e-6);
+        assert_eq!(report["rtol"], 1e-5);
+        assert!(!report["device"].as_str().unwrap().is_empty());
+        assert!(report["validation_device_bytes"].as_u64().unwrap() > 0);
+        for field in ["max_absolute_error", "max_relative_error"] {
+            let value = report[field].as_f64().unwrap();
+            assert!(value.is_finite() && value >= 0.0, "{field}: {value}");
+        }
+    }
+
+    #[test]
+    fn equivalence_comparator_rejects_excess_errors_and_nonfinite_values() {
+        let mut errors = [0.0; 3];
+        super::compare(&mut errors, 1e-6, 0.0).unwrap();
+        super::compare(&mut errors, 1.0 + 1e-5, 1.0).unwrap();
+        for (gpu, cpu) in [
+            (1.5e-6, 0.0),
+            (1.0 + 1.2e-5, 1.0),
+            (f64::NAN, 1.0),
+            (1.0, f64::INFINITY),
+        ] {
+            let previous = errors;
+            assert!(super::compare(&mut errors, gpu, cpu).is_err());
+            assert_eq!(errors, previous);
+        }
+    }
+
     #[test]
     #[ignore = "requires a CUDA GPU"]
-    fn gpu_cli_equivalence_checks_forward_gradients_and_updates() {
-        super::check(super::CheckArgs {
-            batch: 129,
+    fn gpu_check_equivalence_reports_compared_forward_validation_and_updates() {
+        let batch = 129;
+        let report = super::check(super::CheckArgs {
+            batch,
             seed: 71,
             teacher_cp_per_logit: 1072.65,
             training: crate::nnue::options::TrainingOptions::new(0.75),
         })
         .unwrap();
+        // Per position: two 256-component accumulators, 256 products,
+        // 16 L1, 30 activations, 32 L2, and four output contributions.
+        let forward = 2 * 256 + 256 + 16 + 30 + 32 + 4;
+        let parameters = 6_841 * 257 + 128 + 2 * 16 * (256 + 1) + 32 * (30 + 2) + 1;
+        let validation = 12 + 2;
+        assert_equivalence_report(
+            &report,
+            batch * forward + validation + 3 * (1 + 4 * parameters),
+        );
     }
 }

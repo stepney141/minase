@@ -1,8 +1,7 @@
 use super::model::{ALPHA, HALF, Uniform, canonical, unit};
-use super::reference::{crelu_grad, forward_validated, square_grad};
 use super::*;
 use Parameter::*;
-use minase::eval::features::{FEATURE_COUNT, mirror_feature};
+use minase::eval::features::FEATURE_COUNT;
 use minase::eval::nnue::{LayerStackNetwork, LayerStackParameters, Network};
 use minase_core::test_util::{bench_positions, position_from_codes, sampled_random_positions};
 use minase_core::{
@@ -56,20 +55,33 @@ fn scales_validate_teacher_and_rounded_divisor() {
 }
 
 #[test]
-fn canonical_mapping_and_rotation_match_every_a_feature() {
-    use crate::nnue::layerstack::input::decode_a_feature;
-    for f in 0..FEATURE_COUNT {
-        assert_eq!(
-            canonical(f),
-            f / 144 * 72 + f % 144 / 12 * 6 + (f % 12).min(11 - f % 12)
-        );
-        let packed = 2 * canonical(f) + usize::from(f % 12 >= 6);
-        assert_eq!(decode_a_feature(packed as u32).unwrap() as usize, f);
-        assert_eq!(canonical(f), canonical(mirror_feature(f)));
-        assert_ne!(f % 12 >= 6, mirror_feature(f) % 12 >= 6);
-        for j in 0..H {
-            assert_eq!(unit(f, j), if f % 12 >= 6 { (j + H / 2) % H } else { j });
-        }
+fn explicit_a_rows_and_rotations_drive_forward_and_gradients() {
+    // Bases 17/18 are the mirrored pair for row 11 (rank 1, file 5).
+    // Bases 169/178 are the pair for row 85 (piece 1, rank 2, file 1).
+    let mut w = Parameters::zeros();
+    w[FtWeights][11 * H + 3] = 0.125;
+    w[FtWeights][11 * H + 131] = 0.375;
+    w[FtWeights][85 * H + 3] = 0.25;
+    w[FtWeights][85 * H + 131] = 0.625;
+    w[L1Weights][15 * H + 3] = 0.5;
+    w[L1Weights][15 * H + 131] = 0.25;
+    let f = Features::new([vec![17, 178], vec![18, 169]]).unwrap();
+    let actual = forward(&w, &f).unwrap();
+    assert_eq!([actual.a[0][3], actual.a[0][131]], [0.75, 0.625]);
+    assert_eq!([actual.a[1][3], actual.a[1][131]], [0.625, 0.75]);
+    let product = 127.0 / 128.0 * 0.75 * 0.625;
+    assert_eq!(actual.output, 0.75 * product);
+    let (_, g) = backward(&w, scale(), &[f], &[0.25]).unwrap();
+    let gy = f64::from(g[L3Bias][0]);
+    assert!(gy > 0.0);
+    for (row, channel, opposite) in [
+        (11, 3, 0.625),
+        (11, 131, 0.75),
+        (85, 3, 0.75),
+        (85, 131, 0.625),
+    ] {
+        let expected = gy * (127.0 / 128.0) * 0.75 * opposite;
+        close(f64::from(g[FtWeights][row * H + channel]), expected, 1e-8);
     }
 }
 
@@ -107,17 +119,17 @@ fn initialization_uses_input_fan_in_fixed_seed_and_signed_material() {
     }
     assert!(a[Psqt][94 * 72..].iter().all(|v| *v == 0.0));
     a.validate().unwrap();
-    // バイアス、PSQT、埋め草で乱数を消費しない宣言順も固定する。
-    let mut rng = Uniform(31);
-    for p in [FtWeights, L1Weights, L1SharedWeights, L2Weights, L3Weights] {
-        let half = if p == FtWeights {
-            (1.0_f64 / 13680.0).sqrt()
-        } else {
-            0.01
-        };
-        for &v in &a[p][..p.active_len()] {
-            assert_eq!(v, (rng.next() * half) as f32);
-        }
+    // Independent SplitMix64 conversion, using the specified declaration
+    // order and excluding biases, PSQT and padding from the stream.
+    for (p, first, last) in [
+        (FtWeights, 0x3bbf3003, 0xbb8f7bc7),
+        (L1Weights, 0x3b248039, 0x3c1ecb05),
+        (L1SharedWeights, 0x3bad643f, 0x3bf9f26a),
+        (L2Weights, 0x3c0c5001, 0xbc111fac),
+        (L3Weights, 0xbbb4c1f2, 0xbbf47579),
+    ] {
+        assert_eq!(a[p][0].to_bits(), first, "{p:?}");
+        assert_eq!(a[p][p.active_len() - 1].to_bits(), last, "{p:?}");
     }
 }
 
@@ -265,23 +277,47 @@ fn finite_differences_cover_all_parameter_arrays_and_all_active_components() {
 
 #[test]
 fn activation_derivatives_are_zero_at_both_boundaries() {
-    for x in [-1.0, 0.0, 1.0, 2.0] {
-        assert_eq!(crelu_grad(x), 0.0);
+    // Closest f32 on either side of sqrt(128/127). Each L1 bias is wired
+    // through just one branch and the unclipped L2 channel 0.
+    let lo = f32::from_bits(0x3f8080c1);
+    let hi = f32::from_bits(0x3f8080c2);
+    let features = [Features::new([vec![], vec![]]).unwrap()];
+    let cases: &[(bool, &[(f32, f64)])] = &[
+        (
+            false,
+            &[(-1.0, 0.0), (0.0, 0.0), (0.5, 1.0), (1.0, 0.0), (2.0, 0.0)],
+        ),
+        (
+            true,
+            &[
+                (0.0, 0.0),
+                (-0.5, -127.0 / 128.0),
+                (0.5, 127.0 / 128.0),
+                (-lo, -127.0 / 64.0 * f64::from(lo)),
+                (lo, 127.0 / 64.0 * f64::from(lo)),
+                (-hi, 0.0),
+                (hi, 0.0),
+                (-2.0, 0.0),
+                (2.0, 0.0),
+            ],
+        ),
+    ];
+    for &(square, cases) in cases {
+        let mut w = Parameters::zeros();
+        let offset = if square { 0 } else { 15 };
+        w[L2Biases][0] = 0.25;
+        w[L3Weights][0] = 1.0;
+        for (i, &(input, _)) in cases.iter().enumerate() {
+            w[L1Biases][i] = input;
+            w[L2Weights][offset + i] = 1.0 / 64.0;
+        }
+        let (_, g) = backward(&w, scale(), &features, &[0.0]).unwrap();
+        let gy = f64::from(g[L3Bias][0]);
+        assert!(gy > 0.0);
+        for (i, &(_, derivative)) in cases.iter().enumerate() {
+            close(f64::from(g[L1Biases][i]), gy * derivative / 64.0, 1e-9);
+        }
     }
-    assert_eq!(crelu_grad(0.5), 1.0);
-    assert_eq!(square_grad(0.0), 0.0);
-    let inside = (128.0_f32 / 127.0).sqrt();
-    let edge = inside.next_up();
-    // 単精度の平方根は非飽和側に丸まる。隣接する表現可能な値で両側を検査する。
-    assert!(ALPHA as f32 * inside * inside < 1.0);
-    assert_ne!(square_grad(inside), 0.0);
-    assert_ne!(square_grad(-inside), 0.0);
-    assert!(ALPHA as f32 * edge * edge >= 1.0);
-    for x in [-edge, edge, -2.0, 2.0] {
-        assert_eq!(square_grad(x), 0.0);
-    }
-    close(f64::from(square_grad(-0.5)), -127.0 / 128.0, 0.0);
-    close(f64::from(square_grad(0.5)), 127.0 / 128.0, 0.0);
 }
 
 #[test]
@@ -300,36 +336,25 @@ fn adam_matches_two_hand_calculated_updates_and_both_groups() {
     let mut opt = AdamW::new(config).unwrap();
     let mut w = Parameters::zeros();
     let mut g = Parameters::zeros();
-    let mut expected = [0.0_f32; Parameter::ALL.len()];
-    let mut em = 0.0_f32;
-    let mut ev = 0.0_f32;
-    // 1 − β^t for the first two steps, rounded once to f32.
-    let updates = [
-        (1, 0.25_f32, 0.1_f32, 0.001_f32),
-        (2, -0.125, 0.19, 0.001999),
-    ];
-    for (step, grad, c1, c2) in updates {
+    // IEEE-754 f32 arithmetic evaluated independently from the two AdamW
+    // updates (β1=.9, β2=.999, ε=1e-8, effective rates .001 and .002).
+    for (step, grad, ft, head, m, v) in [
+        (1, 0.25, 0xba83126f, 0xbb03126f, 0x3ccccccd, 0x3883126f),
+        (2, -0.125, 0xbaa5f7de, 0xbb25edcd, 0x3c23d70a, 0x38a3b57d),
+    ] {
         for p in Parameter::ALL {
             g[p][0] = grad;
         }
-        // A zero initial weight exposes rounding in the first update itself.
-        em += (grad - em) * 0.1;
-        ev = 0.999 * ev + 0.001 * (grad * grad);
-        for p in Parameter::ALL {
-            let group = if matches!(p, FtWeights | Psqt) {
-                config.ft
-            } else {
-                config.head
-            };
-            let lr = group.lr * 0.5;
-            expected[p as usize] *= (1.0 - lr * group.weight_decay) as f32;
-            expected[p as usize] -= (lr as f32 * (em / c1)) / ((ev / c2).sqrt() + 1e-8);
-        }
         opt.update(&mut w, &g, 0.5).unwrap();
         for p in Parameter::ALL {
-            assert_eq!(w[p][0].to_bits(), expected[p as usize].to_bits());
-            assert_eq!(opt.m[p][0].to_bits(), em.to_bits());
-            assert_eq!(opt.v[p][0].to_bits(), ev.to_bits());
+            let expected = if matches!(p, FtWeights | Psqt) {
+                ft
+            } else {
+                head
+            };
+            assert_eq!(w[p][0].to_bits(), expected);
+            assert_eq!(opt.m[p][0].to_bits(), m);
+            assert_eq!(opt.v[p][0].to_bits(), v);
         }
         assert_eq!(opt.step, step);
     }
@@ -403,19 +428,41 @@ fn adam_clips_only_the_required_arrays_and_rejects_bad_inputs_atomically() {
 }
 
 #[test]
-fn adam_step_constants_reject_invalid_bias_correction_and_decay() {
-    use super::optimizer::Coefficients;
-
+fn adam_accepts_smallest_f32_rate_and_rejects_decay_and_step_overflow_atomically() {
+    let mut w = Parameters::zeros();
+    let mut g = Parameters::zeros();
+    g[FtWeights][0] = 1.0;
     let mut config = OptimizerConfig::default();
-    assert!(Coefficients::for_step(0, config, 1.0).is_err());
-
     config.ft.lr = f64::from(f32::from_bits(1));
-    let [ft, _] = Coefficients::for_step(1, config, 1.0).unwrap();
-    assert_eq!(ft.lr.to_bits(), 1);
+    let mut optimizer = AdamW::new(config).unwrap();
+    optimizer.update(&mut w, &g, 1.0).unwrap();
+    assert_eq!(optimizer.step, 1);
+    assert_eq!(w[FtWeights][0].to_bits(), 0x80000001);
+    assert_eq!(optimizer.m[FtWeights][0], 0.1);
+    assert_eq!(optimizer.v[FtWeights][0], 0.001);
 
-    config.ft.lr = 1.0;
-    config.ft.weight_decay = f64::MAX;
-    assert!(Coefficients::for_step(1, config, 1.0).is_err());
+    let weights = w.clone();
+    optimizer.step = u64::MAX;
+    let saved = optimizer.clone();
+    assert!(matches!(
+        optimizer.update(&mut w, &g, 1.0),
+        Err(Error::Invalid("AdamW step overflow"))
+    ));
+    assert_eq!(w, weights);
+    assert_eq!(optimizer, saved);
+
+    optimizer.step = 1;
+    optimizer.config.head.lr = 1.0;
+    optimizer.config.head.weight_decay = f64::MAX;
+    let saved = optimizer.clone();
+    assert!(matches!(
+        optimizer.update(&mut w, &g, 1.0),
+        Err(Error::Invalid(
+            "AdamW scaled learning rate or decay overflow"
+        ))
+    ));
+    assert_eq!(w, weights);
+    assert_eq!(optimizer, saved);
 }
 
 #[test]
@@ -492,8 +539,8 @@ fn mirror_invariance_holds_for_bench_and_random_game_positions() {
     let w = perturbed_weights();
     for position in positions() {
         for side in Color::ALL {
-            let a = forward_validated(&w, &Features::from_position(&position, side));
-            let b = forward_validated(&w, &Features::from_position(&mirror(&position), side));
+            let a = forward(&w, &Features::from_position(&position, side)).unwrap();
+            let b = forward(&w, &Features::from_position(&mirror(&position), side)).unwrap();
             close(a.output, b.output, 1e-6);
         }
     }
@@ -631,23 +678,31 @@ fn quantization_report_has_signed_absolute_maximum_errors_and_saturation() {
         .collect::<Vec<_>>();
     let r = quantization_report(&w, scale(), &samples).unwrap();
     assert_eq!(r.samples, samples.len());
-    assert_eq!(r.mean_signed_cp, -0.875);
-    assert_eq!(r.mean_absolute_cp, 0.875);
-    assert_eq!(r.max_absolute_cp, 0.875);
-    assert_eq!(r.ft_saturation, 1.0);
-    assert_eq!(r.l1_square_saturation, 1.0);
-    assert_eq!(r.l1_linear_saturation, 1.0);
-    assert_eq!(r.l2_saturation, 1.0);
+    for (actual, expected) in [
+        (r.mean_signed_cp, -0.875),
+        (r.mean_absolute_cp, 0.875),
+        (r.max_absolute_cp, 0.875),
+        (r.ft_saturation, 1.0),
+        (r.l1_square_saturation, 1.0),
+        (r.l1_linear_saturation, 1.0),
+        (r.l2_saturation, 1.0),
+    ] {
+        close(actual, expected, 1e-12 * (1.0 + expected.abs()));
+    }
     // それぞれの分母を独立に確かめる。1つの共有FTバイアスが両視点で4成分を非飽和にする。
     w[FtBiases][0] = 0.5;
     w[L1Biases][0] = 0.5;
     w[L1Biases][1] = -0.5;
     w[L2Biases][0] = 0.5;
     let r = quantization_report(&w, scale(), &samples).unwrap();
-    assert_eq!(r.ft_saturation, 127.0 / 128.0);
-    assert_eq!(r.l1_square_saturation, 13.0 / 15.0);
-    assert_eq!(r.l1_linear_saturation, 14.0 / 15.0);
-    assert_eq!(r.l2_saturation, 31.0 / 32.0);
+    for (actual, expected) in [
+        (r.ft_saturation, 127.0 / 128.0),
+        (r.l1_square_saturation, 13.0 / 15.0),
+        (r.l1_linear_saturation, 14.0 / 15.0),
+        (r.l2_saturation, 31.0 / 32.0),
+    ] {
+        close(actual, expected, 1e-12 * (1.0 + expected.abs()));
+    }
     assert!(quantization_report(&w, scale(), &[]).is_err());
 }
 

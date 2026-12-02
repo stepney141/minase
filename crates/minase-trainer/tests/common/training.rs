@@ -9,6 +9,10 @@ use std::{fs, path::Path};
 
 // PST単独は先獅子と検証専用の銀を持たず、FMを使う2学習器は両方を持つ。
 pub fn records(large_evaluation: bool, fm_features: bool) -> Vec<u8> {
+    records_for_games(large_evaluation, fm_features, 40)
+}
+
+pub fn records_for_games(large_evaluation: bool, fm_features: bool, games: u32) -> Vec<u8> {
     let header = Header::new(
         "L0,P0,R1,E0".into(),
         "1".repeat(40),
@@ -19,7 +23,7 @@ pub fn records(large_evaluation: bool, fm_features: bool) -> Vec<u8> {
     )
     .unwrap();
     let mut samples = Vec::new();
-    for game in 0..40 {
+    for game in 0..games {
         for ply in 0..3 {
             let side = if ply % 2 == 0 {
                 Color::Black
@@ -77,6 +81,49 @@ pub fn logs(directory: &Path) -> Vec<Value> {
 pub fn document(path: impl AsRef<Path>) -> Value {
     serde_json::from_slice(&fs::read(path).unwrap()).unwrap()
 }
+
+pub fn assert_resumed_losses(a: &Value, b: &Value, epoch: usize, optional: &[&str]) {
+    for key in ["epoch", "steps", "total_steps"] {
+        assert_eq!(a[key].as_u64().unwrap(), b[key].as_u64().unwrap(), "{key}");
+    }
+    assert_resumed_float(
+        &a["validation_loss"],
+        &b["validation_loss"],
+        "validation_loss",
+    );
+    for &key in optional {
+        if epoch == 0 {
+            assert_eq!(a.get(key), Some(&Value::Null), "{key}");
+            assert_eq!(b.get(key), Some(&Value::Null), "{key}");
+        } else {
+            assert_resumed_float(&a[key], &b[key], key);
+        }
+    }
+}
+
+pub fn assert_resumed_float(a: &Value, b: &Value, key: &str) {
+    assert_eq!(
+        a.as_f64().unwrap().to_bits(),
+        b.as_f64().unwrap().to_bits(),
+        "{key}"
+    );
+}
+
+pub fn assert_resumed_phi(a: &Value, b: &Value) {
+    for key in ["mean", "std", "max_absolute"] {
+        assert_resumed_float(&a[key], &b[key], key);
+    }
+    assert_eq!(
+        a["samples"].as_u64().unwrap(),
+        b["samples"].as_u64().unwrap()
+    );
+}
+
+// Independent SplitMix64/Fisher–Yates result for seed 1, epoch 1,
+// 8 fixture games with three records each and game 4 held out.
+pub const TRAINING_ORDER_8_GAMES: [u64; 21] = [
+    21, 16, 5, 15, 17, 8, 18, 1, 22, 23, 7, 10, 19, 11, 20, 4, 3, 2, 6, 0, 9,
+];
 pub fn compare_checkpoints(left: &Path, right: &Path) {
     let normalize = |path| {
         let mut arrays = npz::decode(&fs::read(path).unwrap()).unwrap();

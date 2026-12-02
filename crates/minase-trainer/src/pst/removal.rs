@@ -92,23 +92,83 @@ impl RemovalReference {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use minase::eval::{features::piece_state, handcrafted};
-    use minase_core::{Color, PieceCode, PieceKind};
+    use crate::data::{Outcome, Sample};
+    use minase::training::records::Origin;
+    use minase_core::{Color, PieceCode, PieceKind, PositionBuilder, Square};
 
     #[test]
-    fn shared_piece_values_preserve_all_pst_reference_states() {
-        // PSTのv0参照の契約は、現在の駒種の駒割を全47状態へ並べた表である。
-        let values = v0_piece_values();
-        for color in Color::ALL {
-            for kind in PieceKind::ALL {
-                assert_eq!(values[kind.index()], handcrafted::piece_value(kind));
-                if let Some(piece) = PieceCode::new(color, kind) {
-                    for p in std::iter::once(piece).chain(piece.promote()) {
-                        let state = piece_state(p);
-                        assert_eq!(values[state], handcrafted::piece_value(p.kind().unwrap()));
-                    }
-                }
+    fn v0_removal_reference_uses_centipawns_and_the_movers_sign() {
+        let square = |file, rank| Square::new(file, rank).unwrap();
+        let pieces = [
+            (square(0, 0), Color::Black, PieceKind::King, 2_600),
+            (square(11, 11), Color::White, PieceKind::King, 2_600),
+            (square(2, 3), Color::Black, PieceKind::Pawn, 100),
+            (square(8, 6), Color::White, PieceKind::Lion, 2_500),
+        ];
+        let reference = RemovalReference::v0();
+        for side in Color::ALL {
+            let mut builder = PositionBuilder::new(side);
+            for (sq, color, kind, _) in pieces {
+                builder
+                    .put(sq, PieceCode::new(color, kind).unwrap())
+                    .unwrap();
+            }
+            let position = builder.finish().unwrap();
+            let mut with_lion_flag = position.clone();
+            with_lion_flag.set_lion_capture(Some(square(5, 5))).unwrap();
+            let samples = [position, with_lion_flag].map(|position| {
+                Sample::from_position(&position, 0, Outcome::Draw, 0, 0, Origin::RandomSelfplay)
+                    .unwrap()
+            });
+            let batch = Batch::from_records(&samples, &[0.0; 2], &[0; 2]).unwrap();
+            let mut expected = vec![0; 144];
+            for (sq, color, _, value) in pieces {
+                expected[sq.dense_index()] = if color == side { -value } else { value };
+            }
+            for i in 0..2 {
+                let (deltas, magnitudes) = reference.deltas(&batch, i).unwrap();
+                assert_eq!(deltas, expected);
+                assert!(
+                    magnitudes
+                        .into_iter()
+                        .eq(expected.iter().map(|v| f64::from(v.abs())))
+                );
             }
         }
+
+        // Make the lion flag observable even if an erroneous row is the same
+        // at both phase endpoints: ±1 cp alters a removal at the clipping edge.
+        // 11×2500 + 1500 + 2×(500−503) + (385−380) = 28,999 cp.
+        let mut builder = PositionBuilder::new(Color::Black);
+        for (index, color, kind) in [
+            (142, Color::Black, PieceKind::King),
+            (143, Color::White, PieceKind::King),
+            (12, Color::Black, PieceKind::FreeKing),
+            (13, Color::Black, PieceKind::SideMover),
+            (14, Color::Black, PieceKind::SideMover),
+            (15, Color::Black, PieceKind::Kirin),
+            (16, Color::White, PieceKind::DrunkElephant),
+            (17, Color::White, PieceKind::DrunkElephant),
+            (18, Color::White, PieceKind::BlindTiger),
+        ]
+        .into_iter()
+        .chain((0..11).map(|i| (i, Color::Black, PieceKind::Lion)))
+        {
+            builder
+                .put(
+                    Square::from_dense(index).unwrap(),
+                    PieceCode::new(color, kind).unwrap(),
+                )
+                .unwrap();
+        }
+        let mut position = builder.finish().unwrap();
+        position.set_lion_capture(Some(square(5, 5))).unwrap();
+        let sample =
+            Sample::from_position(&position, 0, Outcome::Draw, 0, 0, Origin::RandomSelfplay)
+                .unwrap();
+        let batch = Batch::from_records(&[sample], &[0.0], &[0]).unwrap();
+        let (deltas, magnitudes) = reference.deltas(&batch, 0).unwrap();
+        assert_eq!((deltas[0], magnitudes[0]), (-2_500, 2_500.0));
+        assert_eq!((deltas[143], magnitudes[143]), (0, 2_600.0));
     }
 }

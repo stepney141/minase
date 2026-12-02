@@ -346,25 +346,3 @@ impl Step {
         Ok((weights, optimizer, marks))
     }
 }
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn scaled_adam_groups_reject_underflow_overflow_and_nonpositive_rates() {
-        let config = OptimizerConfig::default();
-        for multiplier in [0.0, -1.0, f64::NAN, f64::INFINITY, f64::from_bits(1), 1e-60] {
-            assert!(Coefficients::new(1, config.ft, multiplier).is_err());
-        }
-        let mut overflow = config;
-        overflow.ft.lr = f64::MAX;
-        assert!(Coefficients::new(1, overflow.ft, 2.0).is_err());
-        overflow.ft.lr = 1e40;
-        assert!(Coefficients::new(1, overflow.ft, 1.0).is_err());
-        overflow.ft.lr = 1.0;
-        overflow.ft.weight_decay = f64::MAX;
-        assert!(Coefficients::new(1, overflow.ft, 1.0).is_err());
-        let coeff = Coefficients::new(1, config.ft, 0.7).unwrap();
-        assert_eq!((coeff.lr, coeff.decay), (0.0007, 1.0));
-    }
-}

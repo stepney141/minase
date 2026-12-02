@@ -1013,15 +1013,15 @@ mod tests {
     fn truncation_at_record_boundary_and_inside_record_is_spill_error() {
         // 仕様2.2、検証4: 件数照合は完全な記録を失った場合も検出する。
         let (directory, paths) = fixture();
-        for kind in ["train", "validation", "scale", "bucket"] {
+        for kind in ["train", "validation", "scale", "bucket-0", "bucket-2"] {
             for boundary in [true, false] {
                 let spill = open(&directory, &paths, 3, 100);
                 let mut epoch = spill
                     .epoch(3, 1, Instant::now() + Duration::from_secs(60))
                     .unwrap()
                     .unwrap();
-                let path = if kind == "bucket" {
-                    spill.directory().join("epoch/bucket-0.bin")
+                let path = if kind.starts_with("bucket-") {
+                    spill.directory().join("epoch").join(format!("{kind}.bin"))
                 } else {
                     spill.path(kind, 0)
                 };
@@ -1042,10 +1042,20 @@ mod tests {
                     "train" => spill.for_each_training(|_| Ok(())).unwrap_err(),
                     "validation" => spill.validation_chunks(100).next().unwrap().unwrap_err(),
                     "scale" => spill.estimate_teacher_cp_per_logit().unwrap_err(),
-                    "bucket" => epoch.next_chunk(100).unwrap_err(),
+                    "bucket-0" => epoch.next_chunk(100).unwrap_err(),
+                    "bucket-2" => loop {
+                        match epoch.next_chunk(3) {
+                            Ok(Some(_)) => {}
+                            Ok(None) => panic!("epoch read succeeded despite truncated bucket-2"),
+                            Err(error) => break error,
+                        }
+                    },
                     _ => unreachable!(),
                 };
-                assert!(matches!(error, Error::Spill { .. }), "{kind}: {error}");
+                assert!(
+                    matches!(&error, Error::Spill { path: reported, .. } if *reported == path),
+                    "{kind}: {error}"
+                );
             }
         }
     }

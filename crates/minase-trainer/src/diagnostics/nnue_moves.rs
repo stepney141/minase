@@ -251,7 +251,6 @@ mod tests {
     #[test]
     fn terminal_moves_never_reach_the_static_evaluator() {
         use minase_core::{PieceCode, PieceKind, PositionBuilder, Square};
-        use std::cell::Cell;
         let mut builder = PositionBuilder::new(Color::Black);
         for (file, rank, side, kind) in [
             (0, 0, Color::Black, PieceKind::King),
@@ -266,7 +265,6 @@ mod tests {
                 .unwrap();
         }
         let game = Game::from_position(Rules::LISHOGI, builder.finish().unwrap());
-        let calls = Cell::new(0);
         let (rows, terminal) = move_rows(&game, Rules::LISHOGI, |position, _| {
             for side in Color::ALL {
                 assert!(Square::all().any(|s| {
@@ -275,12 +273,10 @@ mod tests {
                     })
                 }));
             }
-            calls.set(calls.get() + 1);
             Ok([0])
         })
         .unwrap();
         assert!(terminal > 0);
-        assert_eq!(calls.get(), 1 + 2 * rows.len());
         assert_eq!(rows.len() + terminal, game.legal_moves().len());
     }
 

@@ -126,15 +126,17 @@ fn bits(a: &Parameters, b: &Parameters) {
 use super::super::commands::forward_values;
 
 #[test]
-fn cuda_sources_compile_or_report_missing_nvrtc() {
-    // A missing compiler must return the typed error. A compile error is never
-    // treated as absence, and GPU tests never skip themselves at runtime.
-    match crate::nnue::gpu::device::compile_sources(&SOURCES, (8, 6)) {
-        Ok(_) => (),
-        Err(InfrastructureError::CompilerUnavailable) => {
-            eprintln!("NVRTC unavailable: compile_sources returned CompilerUnavailable");
-        }
-        Err(e) => panic!("Simple CUDA compilation: {e}"),
+fn cuda_sources_match_the_available_nvrtc_environment() {
+    // SAFETY: the independent loader probe only checks for the NVRTC shared library.
+    let available = unsafe { cudarc::nvrtc::sys::is_culib_present() };
+    let result = crate::nnue::gpu::device::compile_sources(&SOURCES, (8, 6));
+    if available {
+        result.expect("NVRTC is installed, so Simple CUDA sources must compile");
+    } else {
+        assert!(matches!(
+            result,
+            Err(InfrastructureError::CompilerUnavailable)
+        ));
     }
 }
 #[test]
@@ -188,6 +190,9 @@ fn gpu_forward_backward_validation_and_repeat_bits() {
         let n = batch.len();
         let targets: Vec<_> = (0..n).map(|i| (i % 11) as f32 / 10.0).collect();
         let features = Features::from_batch(&batch).unwrap();
+        if n == 100 {
+            assert_sparse_dense_and_different_king_buckets(&batch, &features);
+        }
         let (loss, gradient) = backward(&w, scale(), &features, &targets).unwrap();
         let first = evaluator.evaluate(&batch, &targets).unwrap();
         let second = evaluator.evaluate(&batch, &targets).unwrap();
@@ -368,11 +373,8 @@ fn gpu_asynchronous_results_reject_reuse_and_nonfinite_snapshot() {
     assert!(gpu.snapshot().is_err());
 }
 
-#[test]
-fn equivalence_inputs_include_king_buckets_sparse_dense_boards_and_lion_flags() {
-    let b = batch(100);
-    let features = Features::from_batch(&b).unwrap();
-    assert_eq!(features.len(), 100);
+fn assert_sparse_dense_and_different_king_buckets(b: &BatchSlot, features: &[Features]) {
+    assert_eq!(features.len(), b.len());
     assert!(
         features
             .iter()

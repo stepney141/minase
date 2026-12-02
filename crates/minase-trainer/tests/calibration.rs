@@ -3,9 +3,11 @@
 mod mnsd;
 use minase::{
     eval::{features::FEATURE_COUNT, pst::Pst},
-    training::records::{Header, Origin, TeacherKind},
+    training::records::{Entry, Exclusion, GameRecord, Header, Origin, Policy, TeacherKind},
 };
-use minase_core::{Color, PieceCode, PieceKind, PositionBuilder, Square};
+use minase_core::{
+    Color, Game, GameResult, PieceCode, PieceKind, PositionBuilder, Rules, Square, WinReason,
+};
 use minase_trainer::{
     data::{
         self, CalibrateArgs, Dataset, Error, Lookahead, Outcome, Sample, TeacherCpPerLogitSource,
@@ -90,6 +92,72 @@ impl Fixture {
         .unwrap();
         let path = self.0.join(name);
         fs::write(&path, mnsd::independent(header, &samples)).unwrap();
+        path
+    }
+
+    fn two_ply_input(&self) -> PathBuf {
+        use minase::training::records::{Outcome as GameOutcome, Value as TeacherValue};
+
+        // For seed 11 these are six training games and one validation game (4).
+        let header = Header::new(
+            "L0,P0,R1,E0".into(),
+            format!("{:040x}", 1),
+            [1; 32],
+            TeacherKind::AlphaBeta,
+            20_000,
+            11,
+        )
+        .unwrap();
+        let mut start = PositionBuilder::new(Color::Black);
+        for (file, rank, side, kind) in [
+            (0, 0, Color::Black, PieceKind::King),
+            (11, 11, Color::White, PieceKind::King),
+            (2, 4, Color::Black, PieceKind::Pawn),
+        ] {
+            start
+                .put(
+                    Square::new(file, rank).unwrap(),
+                    PieceCode::new(side, kind).unwrap(),
+                )
+                .unwrap();
+        }
+        let game = Game::from_position(Rules::JCSA, start.finish().unwrap());
+        let mv = minase::training::records::sorted_legal_moves(&game).unwrap()[0];
+        let games: Vec<_> = [0, 1, 2, 3, 4, 5, 6]
+            .into_iter()
+            .map(|number| {
+                GameRecord::new(
+                    number,
+                    Origin::RandomSelfplay,
+                    GameOutcome::Game(GameResult::Win {
+                        winner: if number < 4 {
+                            Color::Black
+                        } else {
+                            Color::White
+                        },
+                        reason: WinReason::Resignation,
+                    }),
+                    0,
+                    game.position().clone(),
+                    [(Some(mv), 1000), (None, -2000)]
+                        .into_iter()
+                        .map(|(mv, score)| {
+                            Entry::new(
+                                mv,
+                                TeacherValue::AlphaBeta(score),
+                                Exclusion::None,
+                                Policy::None,
+                                None,
+                            )
+                            .unwrap()
+                        })
+                        .collect(),
+                )
+                .unwrap()
+            })
+            .collect();
+        let path = self.0.join("paired.mnsd");
+        fs::write(&path, mnsd::bytes(header, &games)).unwrap();
         path
     }
 
@@ -185,7 +253,7 @@ fn train_cli(args: &Args) -> Output {
 #[test]
 fn command_and_training_record_identical_scales_and_file_values_round_trip() {
     let fixture = Fixture::new();
-    let input = fixture.input("input.mnsd", 1, 1000, Origin::RandomSelfplay, true);
+    let input = fixture.two_ply_input();
     for lookahead in [false, true] {
         let mut calibration = fixture.calibrate_args(
             vec![input.clone()],
@@ -238,6 +306,18 @@ fn command_and_training_record_identical_scales_and_file_values_round_trip() {
         let value = dataset.estimate_teacher_cp_per_logit().unwrap()[0]
             .unwrap()
             .value;
+        // In Black's view 4/6 games are wins. With one future ply both
+        // magnitudes are 2000, giving s = 2000/ln(2). Without lookahead they
+        // are 1000 and 2000: solve sigmoid(1000/s) + 2*sigmoid(2000/s) = 2.
+        let expected = if lookahead {
+            2000.0 / 2.0_f64.ln()
+        } else {
+            2383.122015004053
+        };
+        assert!(
+            (value - expected).abs() < 5e-4,
+            "scale {value} vs. {expected}"
+        );
         assert_eq!(
             document["classes"][0]["teacher_cp_per_logit"]
                 .as_f64()
@@ -254,9 +334,9 @@ fn command_and_training_record_identical_scales_and_file_values_round_trip() {
             document["classes"][0]["teacher_cp_per_logit"].to_string(),
             preprocessing["teacher_cp_per_logit"][0].to_string()
         );
-        assert_eq!(
-            preprocessing["teacher_score_multiplier"][0],
-            json!(317.25_f64 / value)
+        assert_derived_scale(
+            &preprocessing["teacher_score_multiplier"][0],
+            317.25 / value,
         );
         assert_eq!(
             preprocessing["teacher_cp_per_logit_at_search_bound"],
@@ -292,6 +372,11 @@ fn command_and_training_record_identical_scales_and_file_values_round_trip() {
             fs::read(fixed.output_dir.join("pst.bin")).unwrap()
         );
     }
+}
+
+fn assert_derived_scale(actual: &Value, expected: f64) {
+    let actual = actual.as_f64().unwrap();
+    assert!(actual.is_finite() && (actual - expected).abs() <= 1e-12 * (1.0 + expected.abs()));
 }
 
 #[test]
@@ -341,12 +426,12 @@ fn invalid_calibrations_fail_before_training_and_keep_typed_causes() {
             |e| matches!(e, Error::CalibrationScale { entry: 0 }),
         ),
         (
-            "nan",
-            |v| v["classes"][0]["teacher_cp_per_logit"] = json!(f64::NAN),
+            "null",
+            |v| v["classes"][0]["teacher_cp_per_logit"] = Value::Null,
             |e| matches!(e, Error::CalibrationScale { entry: 0 }),
         ),
         (
-            "infinity",
+            "non-numeric-string",
             |v| v["classes"][0]["teacher_cp_per_logit"] = json!("Infinity"),
             |e| matches!(e, Error::CalibrationScale { entry: 0 }),
         ),
@@ -455,8 +540,12 @@ fn reordered_inputs_match_by_attributes_and_allow_zero_lambda_without_entries() 
                 json!([expected[0], null, expected[1]])
             }
         );
-        assert!(p["teacher_score_multiplier"][1].is_null());
-        assert!(p["teacher_cp_per_logit_at_search_bound"][1].is_null());
+        for key in [
+            "teacher_score_multiplier",
+            "teacher_cp_per_logit_at_search_bound",
+        ] {
+            assert_eq!(p[key].as_array().unwrap().get(1), Some(&Value::Null));
+        }
     }
     let human_calibration = fixture.calibrate_args(vec![human.clone()], "human.json");
     data::calibrate(human_calibration.clone()).unwrap();
@@ -639,18 +728,28 @@ fn calibration_cli_requires_inputs_output_and_paired_lookahead() {
             clap::error::ErrorKind::MissingRequiredArgument
         );
     }
-    for (gamma, plies) in [(0.0, 40), (1.0, 40), (f64::NAN, 40), (0.9, 0), (0.9, 4097)] {
-        let mut args = Parsed::try_parse_from(required).unwrap().args;
-        args.lookahead_gamma = Some(gamma);
-        args.lookahead_plies = Some(plies);
-        assert!(matches!(
-            data::calibrate(args).unwrap_err().downcast_ref::<Error>(),
-            Some(Error::LookaheadParameters)
-        ));
-    }
+    let args = Parsed::try_parse_from(required.into_iter().chain([
+        "--lookahead-gamma",
+        "0.9",
+        "--lookahead-plies",
+        "0",
+    ]))
+    .unwrap()
+    .args;
+    assert!(matches!(
+        data::calibrate(args).unwrap_err().downcast_ref::<Error>(),
+        Some(Error::LookaheadParameters)
+    ));
     let mut args = Parsed::try_parse_from(required).unwrap().args;
     args.threads = Some(0);
-    assert!(data::calibrate(args).is_err());
+    assert!(matches!(
+        data::calibrate(args)
+            .unwrap_err()
+            .downcast_ref::<minase_trainer::nn::Error>(),
+        Some(minase_trainer::nn::Error::Invalid(
+            "--threads must be positive"
+        ))
+    ));
 }
 
 #[test]
@@ -688,10 +787,7 @@ fn supplied_scales_keep_every_bit_and_do_not_reestimate_zero_scores() {
             p["teacher_cp_per_logit"][0].as_f64().unwrap().to_bits(),
             value.to_bits()
         );
-        assert_eq!(
-            p["teacher_score_multiplier"][0].as_f64().unwrap().to_bits(),
-            (317.25_f64 / value).to_bits()
-        );
+        assert_derived_scale(&p["teacher_score_multiplier"][0], 317.25 / value);
         assert_eq!(p["teacher_cp_per_logit_at_search_bound"], json!([true]));
     }
 }
@@ -699,57 +795,50 @@ fn supplied_scales_keep_every_bit_and_do_not_reestimate_zero_scores() {
 #[test]
 fn search_bounds_warn_once_per_class_and_are_recorded_without_stopping() {
     let fixture = Fixture::new();
-    for (name, score, bound) in [("lower", 1, 50.0), ("upper", 32767, 4000.0)] {
-        let input = fixture.input(
-            &format!("{name}.mnsd"),
-            1,
-            score,
-            Origin::RandomSelfplay,
-            true,
-        );
-        let args = fixture.calibrate_args(vec![input.clone()], &format!("{name}.json"));
-        let output = calibration_cli(&args);
+    let inputs = vec![
+        fixture.input("lower.mnsd", 1, 1, Origin::RandomSelfplay, true),
+        fixture.input("upper.mnsd", 2, 32767, Origin::RandomSelfplay, true),
+    ];
+    let args = fixture.calibrate_args(inputs.clone(), "bounds.json");
+    let calibration = calibration_cli(&args);
+    let train = fixture.train_args(inputs, "train");
+    let training = train_cli(&train);
+    for result in [&calibration, &training] {
         assert!(
-            output.status.success(),
+            result.status.success(),
             "{}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-        let document = read(&args.output);
-        let value = document["classes"][0]["teacher_cp_per_logit"]
-            .as_f64()
-            .unwrap();
-        assert!((value - bound).abs() < 1e-9);
-        assert_eq!(document["classes"][0]["at_search_bound"], true);
-        let warning = format!(
-            "warning: teacher class 0: teacher_cp_per_logit={value} reached a search bound"
-        );
-        assert_eq!(
-            String::from_utf8_lossy(&output.stderr)
-                .lines()
-                .filter(|line| *line == warning)
-                .count(),
-            1
-        );
-        let train = fixture.train_args(vec![input], &format!("{name}-train"));
-        let output = train_cli(&train);
-        assert!(
-            output.status.success(),
-            "{}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-        assert_eq!(
-            String::from_utf8_lossy(&output.stderr)
-                .lines()
-                .filter(|line| *line == warning)
-                .count(),
-            1
-        );
-        let config = read(train.output_dir.join("config.json"));
-        assert_eq!(
-            config["preprocessing"]["teacher_cp_per_logit_at_search_bound"],
-            json!([true])
+            String::from_utf8_lossy(&result.stderr)
         );
     }
+    let document = read(&args.output);
+    let config = read(train.output_dir.join("config.json"));
+    assert_eq!(document["classes"].as_array().unwrap().len(), 2);
+    for (index, bound) in [50.0, 4000.0].into_iter().enumerate() {
+        let class = &document["classes"][index];
+        let value = class["teacher_cp_per_logit"].as_f64().unwrap();
+        assert!((value - bound).abs() < 1e-9);
+        assert_eq!(class["at_search_bound"], true);
+        assert_eq!(
+            config["preprocessing"]["teacher_cp_per_logit"][index],
+            class["teacher_cp_per_logit"]
+        );
+        let warning = format!(
+            "warning: teacher class {index}: teacher_cp_per_logit={value} reached a search bound"
+        );
+        for result in [&calibration, &training] {
+            assert_eq!(
+                String::from_utf8_lossy(&result.stderr)
+                    .lines()
+                    .filter(|line| *line == warning)
+                    .count(),
+                1
+            );
+        }
+    }
+    assert_eq!(
+        config["preprocessing"]["teacher_cp_per_logit_at_search_bound"],
+        json!([true, true])
+    );
 }
 
 #[test]

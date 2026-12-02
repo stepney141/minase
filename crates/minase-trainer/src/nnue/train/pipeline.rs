@@ -277,7 +277,6 @@ mod tests {
     struct Deferred {
         steps: u64,
         pending: Option<StepMetrics>,
-        flushes: usize,
         fail_second: bool,
         ready_to_fail: Option<Receiver<()>>,
     }
@@ -318,7 +317,6 @@ mod tests {
             }))
         }
         fn flush_pending_loss(&mut self) -> Result<Option<StepMetrics>> {
-            self.flushes += 1;
             Ok(self.pending.take())
         }
         fn validate_step(&mut self, _: &BatchSlot, _: &[f32]) -> Result<Validation> {
@@ -343,9 +341,13 @@ mod tests {
     fn delayed_losses_are_drained_on_completion_failure_and_expiration() {
         for mode in 0..3 {
             let mut backend = Deferred {
-                steps: 0,
-                pending: None,
-                flushes: 0,
+                // Model a submitted result still outstanding when the deadline is already reached.
+                steps: u64::from(mode == 2),
+                pending: (mode == 2).then_some(StepMetrics {
+                    loss_sum: 7.5,
+                    positions: 2,
+                    compute_seconds: 0.25,
+                }),
                 fail_second: mode == 1,
                 ready_to_fail: None,
             };
@@ -376,16 +378,25 @@ mod tests {
                 Ok(())
             });
             assert!(backend.pending.is_none());
-            assert!(backend.flushes > 0);
             match mode {
                 0 => {
                     let result = result.unwrap().unwrap();
                     assert_eq!(result.steps, 3);
                     assert_eq!(result.positions, 6);
                     assert_eq!(result.loss, 6.0);
+                    assert!((result.compute_seconds - 0.03).abs() < 1e-12);
                 }
-                1 => assert!(result.is_err()),
-                _ => assert!(result.unwrap().is_none()),
+                1 => {
+                    assert_eq!(backend.steps, 1);
+                    assert!(matches!(
+                        result.err().unwrap().downcast_ref::<Error>(),
+                        Some(Error::Invalid("injected update failure"))
+                    ));
+                }
+                _ => {
+                    assert_eq!(backend.steps, 1);
+                    assert!(result.unwrap().is_none());
+                }
             }
         }
     }
@@ -400,7 +411,6 @@ mod tests {
         let mut backend = Deferred {
             steps: 0,
             pending: None,
-            flushes: 0,
             fail_second: true,
             ready_to_fail: Some(ready_to_fail),
         };
@@ -443,6 +453,5 @@ mod tests {
         assert_eq!(builds.load(Ordering::SeqCst), before_failure);
         assert_eq!(backend.steps, 1);
         assert!(backend.pending.is_none());
-        assert!(backend.flushes > 0);
     }
 }

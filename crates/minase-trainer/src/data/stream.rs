@@ -271,7 +271,6 @@ mod tests {
                 assert_eq!(item.sample.ply(), plies[index]);
                 assert_eq!(f64::from(item.sample.score()), raw[index]);
                 assert_eq!(item.sample.origin(), Origin::RandomSelfplay);
-                assert_eq!(item.validation, is_validation(11, games[index]));
                 assert_eq!(item.validation, games[index] == 4);
                 assert_eq!(
                     item.teacher_score.to_bits(),

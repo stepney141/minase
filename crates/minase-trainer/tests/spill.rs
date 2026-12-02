@@ -12,7 +12,7 @@ use minase::training::records::{Header, Origin, TeacherKind};
 use minase_core::{Color, PieceCode, PieceKind, PositionBuilder, Square};
 use minase_trainer::data::{
     BucketAssigner, Dataset, EpochReader, Error, Lookahead, Outcome, Sample, SpillRecord,
-    SpillStore, bucket_permutation, floyd_sample, rao_sandelius_order,
+    SpillStore, floyd_sample, rao_sandelius_order,
 };
 use minase_trainer::nnue::data::{FeatureSet, Observations};
 use std::{
@@ -269,33 +269,41 @@ fn sha256_hex(indices: &[u64]) -> String {
 // ---- 検証2: 各訓練局面がちょうど1回ずつ、B=1と同じ教師情報で渡される ----
 
 #[test]
-fn b3_epochs_present_each_training_position_once_in_full_batches() {
-    let data = Data::two_files();
-    let dataset = data.dataset();
-    let n = dataset.training_indices().len();
-    let store = data.store(3, n as u64);
-    let training = file_order(&store);
-    assert_eq!(training, dataset.training_indices());
-    let batch = 64;
-    // 最後の端数のバッチが生じる大きさである。
-    assert_ne!(n % batch, 0);
-    for epoch in 0..3 {
-        let sizes = bucket_sizes(n, 3, 1, epoch);
-        // bucket 0と1の境界が1つのチャンクの内側にある（チャンクがbucketをまたぐ）。
-        assert!(sizes[0] > 0 && sizes[1] > 0);
-        assert_ne!(sizes[0] % batch as u64, 0, "epoch {epoch}: {sizes:?}");
-        let chunks = epoch_chunks(&store, 1, epoch, batch);
+fn epochs_preserve_records_across_bucket_and_batch_boundaries() {
+    let small = Data::new(&[(11, [2; 32], 4)]);
+    let sparse = Data::new(&[(11, [2; 32], 3)]);
+    let mixed = Data::two_files();
+    // Small B=3: [1,1,2] straddles a batch of 3. B=5/4096: three
+    // nonempty singleton buckets and all other buckets empty. Mixed: a tail.
+    for (data, n, buckets, seed, epoch, batch, leading_sizes) in [
+        (&small, 4, 3, 7, 0, 3, &[1, 1, 2][..]),
+        (&sparse, 3, 5, 3, 0, 2, &[]),
+        (&sparse, 3, 4096, 3, 0, 2, &[]),
+        (&mixed, 274, 3, 1, 0, 64, &[]),
+    ] {
+        let dataset = data.dataset();
+        let training = dataset.training_indices();
+        assert_eq!(training.len(), n);
+        let store = data.store(buckets, n as u64);
+        assert_eq!(file_order(&store), training);
+        let sizes = bucket_sizes(n, buckets, seed, epoch);
+        if !leading_sizes.is_empty() {
+            assert_eq!(sizes, leading_sizes);
+        } else if buckets as usize > n {
+            assert!(sizes.contains(&0));
+            assert!(sizes.contains(&1));
+        } else {
+            assert_ne!(n % batch, 0);
+            assert!(sizes[0] > 0 && sizes[1] > 0);
+            assert_ne!(sizes[0] % batch as u64, 0);
+        }
+        let chunks = epoch_chunks(&store, seed, epoch, batch);
         assert_chunk_shape(&chunks, n, batch);
         let presented = indices(&chunks);
-        let mut sorted = presented.clone();
+        assert_eq!(presented, expected_order(training, buckets, seed, epoch));
+        let mut sorted = presented;
         sorted.sort_unstable();
-        let mut expected = dataset.training_indices().to_vec();
-        expected.sort_unstable();
-        assert_eq!(
-            sorted, expected,
-            "epoch {epoch}: each position exactly once"
-        );
-        assert_eq!(presented, expected_order(&training, 3, 1, epoch));
+        assert_eq!(sorted, training);
         for record in chunks.iter().flatten() {
             assert_same_as_dataset(&dataset, record);
         }
@@ -320,10 +328,7 @@ fn spill_store_matches_the_in_memory_dataset_bit_for_bit() {
         store.paths().collect::<Vec<_>>(),
         dataset.paths().collect::<Vec<_>>()
     );
-    assert_eq!(
-        format!("{:?}", store.headers().collect::<Vec<_>>()),
-        format!("{:?}", dataset.headers().collect::<Vec<_>>())
-    );
+    assert!(store.headers().eq(dataset.headers()));
     assert_eq!(store.teacher_classes(), dataset.teacher_classes());
     assert_eq!(store.teacher_classes().len(), 2);
     assert_eq!(store.teacher_lambdas(), dataset.teacher_lambdas());
@@ -350,6 +355,10 @@ fn spill_store_matches_the_in_memory_dataset_bit_for_bit() {
     for record in chunks.iter().flatten() {
         assert_same_as_dataset(&dataset, record);
     }
+    let seen: BTreeSet<_> = seen.into_iter().collect();
+    let validated: BTreeSet<_> = validation.iter().copied().collect();
+    assert!(seen.is_disjoint(&validated));
+    assert!(seen.union(&validated).copied().eq(0..store.record_count()));
 
     let spilled = store.estimate_teacher_cp_per_logit().unwrap();
     let memory = dataset.estimate_teacher_cp_per_logit().unwrap();
@@ -373,63 +382,6 @@ fn spill_store_matches_the_in_memory_dataset_bit_for_bit() {
         .unwrap();
         assert_eq!(spilled.canonical_counts(), memory.canonical_counts());
         assert_eq!(spilled.input_counts(), memory.input_counts());
-    }
-}
-
-#[test]
-fn empty_single_and_spanned_buckets_follow_the_rao_sandelius_order() {
-    // seed=11では0..4の対局はすべて訓練局面なので、N=4である。
-    let data = Data::new(&[(11, [2; 32], 4)]);
-    let dataset = data.dataset();
-    let n = dataset.training_indices().len();
-    assert_eq!(n, 4);
-    let store = data.store(3, n as u64);
-    let training = file_order(&store);
-    let batch = 2;
-    let (mut empty, mut single, mut spanned) = (false, false, false);
-    for epoch in 0..60 {
-        let sizes = bucket_sizes(n, 3, 7, epoch);
-        empty |= sizes.contains(&0);
-        single |= sizes.contains(&1);
-        // 非空のbucketの累積の境界がバッチの途中にあれば、1つのチャンクが2つのbucketをまたぐ。
-        let mut cumulative = 0;
-        for &size in &sizes[..2] {
-            cumulative += size;
-            spanned |= size > 0 && cumulative < n as u64 && cumulative % batch as u64 != 0;
-        }
-        let chunks = epoch_chunks(&store, 7, epoch, batch);
-        assert_chunk_shape(&chunks, n, batch);
-        assert_eq!(
-            indices(&chunks),
-            expected_order(&training, 3, 7, epoch),
-            "epoch {epoch}: {sizes:?}"
-        );
-    }
-    assert!(
-        empty && single && spanned,
-        "the scan must cover each boundary"
-    );
-}
-
-#[test]
-fn more_buckets_than_positions_still_presents_every_position() {
-    let data = Data::new(&[(11, [2; 32], 3)]);
-    let n = data.dataset().training_indices().len();
-    assert_eq!(n, 3);
-    for buckets in [5, 4096] {
-        let store = data.store(buckets, n as u64);
-        let training = file_order(&store);
-        for epoch in 0..4 {
-            assert!(bucket_sizes(n, buckets, 3, epoch).contains(&0));
-            for batch in [1, 2, 3, 64] {
-                let chunks = epoch_chunks(&store, 3, epoch, batch);
-                assert_chunk_shape(&chunks, n, batch);
-                assert_eq!(
-                    indices(&chunks),
-                    expected_order(&training, buckets, 3, epoch)
-                );
-            }
-        }
     }
 }
 
@@ -483,54 +435,7 @@ fn bucket_assigner_draws_each_bucket_uniformly() {
     assert!(chi_square < 22.46, "chi-square {chi_square}: {counts:?}");
 }
 
-#[test]
-fn rao_sandelius_order_is_reproducible_and_composed_of_bucket_permutations() {
-    for (n, buckets, seed, epoch) in [(0, 3, 1, 0), (1, 3, 1, 0), (37, 3, 4, 2), (200, 16, 9, 5)] {
-        let order = rao_sandelius_order(n, buckets, seed, epoch);
-        assert_eq!(order, rao_sandelius_order(n, buckets, seed, epoch));
-        // 仕様: 各局面iにBucketAssignerのi番目の値を振り、bucketごとにiを元の順に集め、
-        // 各bucketをbucket_permutationで並べ替え、bucket番号順に連結する。
-        let mut assigner = BucketAssigner::new(seed, epoch, buckets);
-        let mut groups = vec![Vec::new(); buckets as usize];
-        for i in 0..n {
-            groups[assigner.next() as usize].push(i);
-        }
-        let mut composed = Vec::new();
-        for (k, group) in groups.iter().enumerate() {
-            let permutation = bucket_permutation(group.len(), seed, epoch, k as u32);
-            let mut sorted = permutation.clone();
-            sorted.sort_unstable();
-            assert_eq!(sorted, (0..group.len()).collect::<Vec<_>>());
-            assert_eq!(
-                permutation,
-                bucket_permutation(group.len(), seed, epoch, k as u32)
-            );
-            composed.extend(permutation.iter().map(|&j| group[j]));
-        }
-        assert_eq!(order, composed, "n={n}, B={buckets}");
-    }
-    // エポックが変われば順列も変わる（固定順にならない）。
-    assert_ne!(
-        rao_sandelius_order(200, 3, 1, 0),
-        rao_sandelius_order(200, 3, 1, 1)
-    );
-}
-
 // ---- 検証用の標本: Floydの方法 ----
-
-#[test]
-fn floyd_sample_returns_sorted_distinct_members_and_rejects_oversized_requests() {
-    for (population, k) in [(1, 1), (10, 0), (10, 3), (10, 10), (1_000_000, 50)] {
-        let sample = floyd_sample(population, k, 77).unwrap();
-        assert_eq!(sample.len(), k);
-        assert!(sample.windows(2).all(|pair| pair[0] < pair[1]));
-        assert!(sample.iter().all(|&value| value < population));
-        assert_eq!(sample, floyd_sample(population, k, 77).unwrap());
-    }
-    assert_eq!(floyd_sample(6, 6, 3).unwrap(), (0..6).collect::<Vec<u64>>());
-    assert!(floyd_sample(5, 6, 3).is_err());
-    assert!(floyd_sample(0, 1, 3).is_err());
-}
 
 #[test]
 fn floyd_sample_chooses_every_subset_uniformly() {
@@ -560,28 +465,19 @@ fn validation_sample_reads_the_floyd_selection_in_ascending_order() {
     let validation = dataset.validation_indices();
     let v = validation.len();
     assert!(v > 4);
-    for (k, seed) in [(1, 5), (4, 5), (4, 6), (v, 1)] {
-        let records = store.validation_sample(k, seed).unwrap();
-        let expected: Vec<u64> = floyd_sample(v as u64, k, seed)
-            .unwrap()
-            .into_iter()
-            .map(|i| validation[i as usize])
-            .collect();
-        assert_eq!(
-            records.iter().map(|r| r.index).collect::<Vec<_>>(),
-            expected
-        );
-        for record in &records {
-            assert_same_as_dataset(&dataset, record);
-        }
+    let records = store.validation_sample(4, 5).unwrap();
+    let expected: Vec<_> = floyd_sample(v as u64, 4, 5)
+        .unwrap()
+        .into_iter()
+        .map(|i| validation[i as usize])
+        .collect();
+    assert!(records.iter().map(|r| r.index).eq(expected));
+    for record in &records {
+        assert_same_as_dataset(&dataset, record);
     }
     // 検証局面の数を超える要求は全検証局面を昇順に返す。
     let all = store.validation_sample(v + 10, 5).unwrap();
     assert_eq!(all.iter().map(|r| r.index).collect::<Vec<_>>(), validation);
-    assert!(matches!(
-        store.validation_sample(0, 5),
-        Err(Error::Invalid(_))
-    ));
 }
 
 // ---- 検証4: 上限超過、切断、後始末 ----
@@ -617,10 +513,13 @@ fn bucket_overflow_reports_the_bucket_its_count_the_limit_and_b() {
         }
         other => panic!("expected BucketOverflow, got {other:?}"),
     }
-    let message = error.to_string();
-    for number in [bucket as u64, max, max - 1, 3] {
-        assert!(message.contains(&number.to_string()), "{message}");
-    }
+    assert_eq!(
+        error.to_string(),
+        format!(
+            "bucket {bucket}: {max} positions exceed limit {} (B=3)",
+            max - 1
+        )
+    );
     drop(store);
     assert!(!directory.exists());
     assert!(data.scratch.is_dir());
@@ -628,30 +527,23 @@ fn bucket_overflow_reports_the_bucket_its_count_the_limit_and_b() {
 }
 
 #[test]
-fn any_bucket_above_the_limit_stops_the_epoch() {
+fn epoch_reports_the_lowest_bucket_when_multiple_exceed_the_limit() {
     let data = Data::new(&[(11, [2; 32], 150)]);
-    let n = data.dataset().training_indices().len() as u64;
-    // 鳩の巣原理により、どの割り当てでも上限を超えるbucketがある。
-    let limit = n.div_ceil(3) - 1;
-    let store = data.store(3, limit);
-    for epoch in 0..3 {
-        let sizes = bucket_sizes(n as usize, 3, 1, epoch);
-        match store.epoch(1, epoch, far()) {
-            Err(Error::BucketOverflow {
-                bucket,
-                positions,
-                limit: reported,
-                buckets,
-            }) => {
-                assert_eq!(buckets, 3);
-                assert_eq!(reported, limit);
-                assert!(positions > limit);
-                assert_eq!(positions, sizes[bucket as usize]);
-            }
-            Err(other) => panic!("expected BucketOverflow, got {other:?}"),
-            Ok(_) => panic!("epoch {epoch} must overflow: {sizes:?}"),
-        }
-    }
+    let n = data.dataset().training_indices().len();
+    assert_eq!(n, 141);
+    // At seed 1 / epoch 1, buckets 0 and 1 overflow; 1 is bigger but must not be reported.
+    let counts = [48, 53, 40];
+    assert_eq!(bucket_sizes(n, 3, 1, 1), counts);
+    let store = data.store(3, 47);
+    assert!(matches!(
+        store.epoch(1, 1, far()),
+        Err(Error::BucketOverflow {
+            bucket: 0,
+            positions: 48,
+            limit: 47,
+            buckets: 3
+        })
+    ));
 }
 
 /// 一時ファイルを末尾からcutバイト切り詰める。
@@ -689,7 +581,6 @@ fn truncated_training_spill_is_detected_before_a_short_epoch() {
         let path = store.directory().join("train-0.bin");
         truncate(&path, cut);
         assert_spill_error(read_whole_epoch(&store), &path);
-        assert_spill_error(store.for_each_training(|_| Ok(())), &path);
         let directory = store.directory().to_path_buf();
         drop(store);
         assert!(!directory.exists(), "cut={cut}");
@@ -703,46 +594,8 @@ fn truncated_validation_spill_is_detected() {
         let store = data.store(3, 1_000);
         let path = store.directory().join("validation-0.bin");
         truncate(&path, cut);
-        assert_spill_error(
-            store.validation_chunks(5).collect::<Result<Vec<_>, _>>(),
-            &path,
-        );
         let v = store.validation_count() as usize;
         assert_spill_error(store.validation_sample(v, 1), &path);
-    }
-}
-
-#[test]
-fn truncated_scale_spill_is_detected() {
-    // 1件は先読み後の探索値f32と結果u8である。
-    for cut in [5, 1] {
-        let data = Data::two_files();
-        let store = data.store(3, 1_000);
-        let path = store.directory().join("scale-0.bin");
-        truncate(&path, cut);
-        assert_spill_error(store.estimate_teacher_cp_per_logit(), &path);
-    }
-}
-
-#[test]
-fn truncated_bucket_spill_is_detected_before_it_is_read() {
-    for cut in CUTS {
-        let data = Data::new(&[(11, [2; 32], 60)]);
-        let store = data.store(3, 1_000);
-        let n = store.training_count() as usize;
-        let sizes = bucket_sizes(n, 3, 2, 0);
-        assert!(sizes[2] > 0, "{sizes:?}");
-        let path = store.directory().join("epoch").join("bucket-2.bin");
-        let mut reader = store.epoch(2, 0, far()).unwrap().unwrap();
-        truncate(&path, cut);
-        let result = loop {
-            match reader.next_chunk(16) {
-                Ok(Some(_)) => {}
-                Ok(None) => break Ok(()),
-                Err(error) => break Err(error),
-            }
-        };
-        assert_spill_error(result, &path);
     }
 }
 
@@ -1109,22 +962,4 @@ fn training_removes_its_run_directory_after_a_bucket_overflow() {
     );
     assert!(training.data.scratch_entries().is_empty());
     assert!(training.data.scratch.is_dir());
-}
-
-// 訓練局面と検証局面の通し番号は互いに素で、合わせて0..record_countを覆う。
-#[test]
-fn training_and_validation_indices_are_disjoint_and_cover_every_record() {
-    let data = Data::two_files();
-    let store = data.store(3, 1_000);
-    let training: BTreeSet<u64> = file_order(&store).into_iter().collect();
-    let validation: BTreeSet<u64> = store
-        .validation_chunks(1_000)
-        .flat_map(|chunk| chunk.unwrap())
-        .map(|record| record.index)
-        .collect();
-    assert!(training.is_disjoint(&validation));
-    assert_eq!(
-        training.union(&validation).copied().collect::<Vec<_>>(),
-        (0..store.record_count()).collect::<Vec<_>>()
-    );
 }

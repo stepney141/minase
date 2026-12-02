@@ -464,13 +464,27 @@ fn teacher_classes_use_header_keys_and_cp_per_logit_uses_only_training() {
     assert!((teacher_cp_per_logit[1].unwrap().value - 4000.0).abs() < 1e-8);
     assert!((teacher_cp_per_logit[2].unwrap().value - 4000.0).abs() < 1e-8);
 
+    let options = Lookahead::new(0.9, 40).unwrap();
     let future = Dataset::open(
         &paths,
-        Some(Lookahead::new(0.9, 40).unwrap()),
+        Some(options),
         std::num::NonZeroUsize::new(1).unwrap(),
     )
+    .unwrap()
+    .with_lambda(0.75)
     .unwrap();
-    assert_ne!(dataset.teacher_classes(), future.teacher_classes());
+    assert_eq!(future.teacher_classes().len(), 3);
+    for (raw, future) in dataset
+        .teacher_classes()
+        .iter()
+        .zip(future.teacher_classes())
+    {
+        assert_eq!(raw.lookahead(), None);
+        assert_eq!(future.lookahead(), Some(options));
+        let mut expected = serde_json::to_value(raw).unwrap();
+        expected["lookahead"] = serde_json::to_value(options).unwrap();
+        assert_eq!(serde_json::to_value(future).unwrap(), expected);
+    }
     let only_validation = fixture.write(
         "validation.bin",
         11,
@@ -958,8 +972,7 @@ fn compact_positions_preserve_deferred_promotion_and_lion_promotion() {
 }
 
 #[test]
-fn parallel_dataset_loading_preserves_indices_teachers_classes_splits_and_positions() {
-    use minase_trainer::data::build_targets_from_arrays;
+fn parallel_dataset_loading_preserves_records_teachers_classes_and_splits() {
     use std::num::NonZeroUsize;
 
     let fixture = Fixture::new();
@@ -1031,7 +1044,6 @@ fn parallel_dataset_loading_preserves_indices_teachers_classes_splits_and_positi
             let sample = serial.record(index).unwrap();
             let other = parallel.record(index).unwrap();
             assert_eq!(sample, other);
-            assert_eq!(sample.to_position().unwrap(), other.to_position().unwrap());
             assert_eq!(
                 serial.teacher_score(index).unwrap().to_bits(),
                 parallel.teacher_score(index).unwrap().to_bits()
@@ -1041,47 +1053,6 @@ fn parallel_dataset_loading_preserves_indices_teachers_classes_splits_and_positi
                 parallel.teacher_class(index).unwrap()
             );
         }
-        let targets =
-            |dataset: &Dataset, estimates: &[Option<minase_trainer::data::CpPerLogitEstimate>]| {
-                let teacher_cp_per_logit: Vec<_> = estimates
-                    .iter()
-                    .map(|estimate| match estimate {
-                        Some(estimate) => estimate.value,
-                        None => f64::NAN,
-                    })
-                    .collect();
-                let indices = 0..dataset.record_count();
-                let scores: Vec<_> = indices
-                    .clone()
-                    .map(|i| dataset.teacher_score(i).unwrap())
-                    .collect();
-                let classes: Vec<_> = indices
-                    .clone()
-                    .map(|i| dataset.teacher_class(i).unwrap())
-                    .collect();
-                let outcomes: Vec<_> = indices
-                    .map(|i| match dataset.record(i).unwrap().outcome() {
-                        Outcome::Loss => 0,
-                        Outcome::Draw => 1,
-                        Outcome::Win => 2,
-                    })
-                    .collect();
-                build_targets_from_arrays(
-                    &scores,
-                    &classes,
-                    &outcomes,
-                    &teacher_cp_per_logit,
-                    dataset.teacher_lambdas(),
-                )
-                .unwrap()
-                .into_iter()
-                .map(f32::to_bits)
-                .collect::<Vec<_>>()
-            };
-        assert_eq!(
-            targets(&serial, &serial_teacher_cp_per_logit),
-            targets(&parallel, &parallel_teacher_cp_per_logit)
-        );
     }
 }
 
