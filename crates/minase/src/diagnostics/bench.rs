@@ -514,6 +514,31 @@ pub fn run(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::eval::nnue::test_util::{fixed_layer_stack, fixed_simple};
+    use crate::eval::search::SearchEvaluator;
+    use minase_core::Position;
+
+    fn fields(line: &str) -> impl Iterator<Item = (&str, &str)> {
+        line.split_whitespace()
+            .filter_map(|field| field.split_once('='))
+    }
+
+    fn field<'a>(line: &'a str, key: &str) -> &'a str {
+        fields(line)
+            .find_map(|(name, value)| (name == key).then_some(value))
+            .unwrap()
+    }
+
+    fn run_lines(nnue: &Network, threads: NonZeroUsize) -> Vec<String> {
+        let arguments = Arguments::new(NonZeroU32::MIN, threads, NonZeroUsize::MIN).unwrap();
+        let mut lines = Vec::new();
+        run(nnue, arguments, &mut |line| {
+            lines.push(line.to_owned());
+            Ok(())
+        })
+        .unwrap();
+        lines
+    }
 
     #[test]
     fn depth_accepts_only_one_through_max_ply() {
@@ -544,65 +569,72 @@ mod tests {
     fn stats_omit_ratios_with_zero_denominators() {
         let mut stats = crate::search::SearchStats::default();
         let zero = format_stats(&stats);
-        assert!(zero.starts_with("stats: "));
-        assert!(zero.contains("tt_probes=0"));
-        assert!(!zero.contains("_rate="));
-        assert!(!zero.contains("_fraction="));
-        assert!(!zero.contains("_per_hit="));
-        stats.tt_probes = 4;
-        stats.tt_hits = 2;
+        let zero = zero.strip_prefix("stats: ").unwrap();
+        assert_eq!(field(zero, "tt_probes"), "0");
+        assert!(fields(zero).all(|(key, _)| {
+            !["_rate", "_fraction", "_per_hit"]
+                .iter()
+                .any(|suffix| key.ends_with(suffix))
+        }));
+        stats.tt_probes = 8;
+        stats.tt_hits = 4;
         stats.tt_cutoffs = 1;
-        let nonzero = format_stats(&stats);
-        assert!(nonzero.contains("tt_hit_rate=0.500000"));
-        assert!(nonzero.contains("tt_cutoff_per_hit=0.500000"));
-        assert!(!nonzero.contains("quiesce_tt_hit_rate="));
-        stats.null_move_verifications = 4;
+        stats.null_move_verifications = 5;
         stats.null_move_verification_failures = 1;
-        assert!(format_stats(&stats).contains("null_move_verification_failure_fraction=0.250000"));
+        let nonzero = format_stats(&stats);
+        let nonzero = nonzero.strip_prefix("stats: ").unwrap();
+        for (key, expected) in [
+            ("tt_probes", "8"),
+            ("tt_hits", "4"),
+            ("tt_cutoffs", "1"),
+            ("tt_hit_rate", "0.500000"),
+            ("tt_cutoff_per_hit", "0.250000"),
+            ("null_move_verification_failure_fraction", "0.200000"),
+        ] {
+            assert_eq!(field(nonzero, key), expected, "{key}");
+        }
+        assert!(fields(nonzero).all(|(key, _)| {
+            !matches!(key, "quiesce_tt_hit_rate" | "quiesce_tt_cutoff_per_hit")
+        }));
     }
 
     #[test]
-    fn medians_are_computed_per_metric_for_odd_and_even_samples() {
-        let mut odd_integers = [9, 1, 5];
-        let mut even_integers = [10, 2, 6, 4];
-        let mut odd_floats = [9.0, 1.0, 5.0];
-        let mut even_floats = [10.0, 2.0, 6.0, 4.0];
+    fn medians_handle_odd_samples_and_truncate_even_integers() {
+        let mut odd_integers = [9, 1, 3];
+        let mut even_integers = [10, 2, 7, 4];
+        let mut odd_floats = [9.0, 1.0, 3.25];
+        let mut even_floats = [10.0, 2.0, 7.0, 4.0];
 
-        assert_eq!(median_u64(&mut odd_integers), 5);
+        assert_eq!(median_u64(&mut odd_integers), 3);
         assert_eq!(median_u64(&mut even_integers), 5);
-        assert_eq!(median_f64(&mut odd_floats), 5.0);
-        assert_eq!(median_f64(&mut even_floats), 5.0);
+        assert!((median_f64(&mut odd_floats) - 3.25).abs() < 1e-12);
+        assert!((median_f64(&mut even_floats) - 5.5).abs() < 1e-12);
     }
 
     // モジュールdocの再現性と[`BENCH_POSITIONS`]の固定局面を検査する。
     #[test]
     fn total_node_counts_are_reproducible_across_runs() {
-        let rules = Rules::JCSA;
-        let limits = SearchLimits::new(Some(1), None, None, None).unwrap();
-        let nnue = crate::eval::nnue::read_network_file(std::path::Path::new(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/nets/test-layer-stack.bin"
-        )))
-        .unwrap()
-        .network()
-        .clone();
-        // [`BENCH_POSITIONS`]の15局面を本番のbenchで解析し探索する。
-        let mut transposition_table = TranspositionTable::new(1).unwrap();
-        let mut run = || {
-            run_bench(
-                &nnue,
-                rules,
-                &limits,
-                crate::search::DEFAULT_THREADS,
-                &mut transposition_table,
-                false,
-                &mut |_| Ok(()),
-            )
-            .unwrap()
-            .nodes
+        let nnue = Network::LayerStack(fixed_layer_stack());
+        let run_total = || {
+            let lines = run_lines(&nnue, NonZeroUsize::MIN);
+            let positions: Vec<_> = lines
+                .iter()
+                .filter(|line| line.starts_with("position="))
+                .collect();
+            assert_eq!(positions.len(), BENCH_POSITIONS.len());
+            let total: u64 = positions
+                .iter()
+                .map(|line| field(line, "nodes").parse::<u64>().unwrap())
+                .sum();
+            let summary = lines
+                .iter()
+                .find(|line| line.starts_with("summary: "))
+                .unwrap();
+            assert_eq!(field(summary, "nodes").parse::<u64>().unwrap(), total);
+            total
         };
-        let first = run();
-        let second = run();
+        let first = run_total();
+        let second = run_total();
         assert!(first > 0, "the bench search must count nodes");
         assert_eq!(first, second, "total node counts must be deterministic");
     }
@@ -611,35 +643,31 @@ mod tests {
     #[test]
     fn accumulator_counts_include_all_workers_and_exclude_previous_runs() {
         for nnue in [
-            Network::LayerStack(crate::eval::nnue::test_util::fixed_layer_stack()),
-            Network::Simple(crate::eval::nnue::test_util::fixed_simple()),
+            Network::LayerStack(fixed_layer_stack()),
+            Network::Simple(fixed_simple()),
         ] {
-            let rules = Rules::JCSA;
-            let limits = SearchLimits::new(Some(1), None, None, None).unwrap();
-            let mut table = TranspositionTable::new(1).unwrap();
             for count in [1, 2] {
                 let threads = NonZeroUsize::new(count).unwrap();
-                for _ in 0..2 {
-                    let run = run_bench(
-                        &nnue,
-                        rules,
-                        &limits,
-                        threads,
-                        &mut table,
-                        false,
-                        &mut |_| Ok(()),
-                    )
+                // 同じネットの前の探索が残した根1回分を、今回の計測には含めない。
+                let _previous = SearchEvaluator::new((&nnue).into(), &Position::initial());
+                let lines = run_lines(&nnue, threads);
+                let stats = lines
+                    .iter()
+                    .find(|line| line.starts_with("accumulators: "))
                     .unwrap();
-                    let roots = (BENCH_POSITIONS.len() * count) as u64;
-                    // A型では根だけを再計算し、HalfKP型では文脈の変更時にも再計算する。
-                    if matches!(nnue, Network::LayerStack(_)) {
-                        assert_eq!(run.accumulators.refreshes, roots);
-                    } else {
-                        assert!(run.accumulators.refreshes >= roots);
-                    }
-                    assert!(run.accumulators.incremental_updates > 0);
-                    assert_eq!(nnue.take_accumulator_stats(), AccumulatorStats::default());
+                let refreshes = field(stats, "accumulator_refreshes")
+                    .parse::<u64>()
+                    .unwrap();
+                let updates = field(stats, "accumulator_updates").parse::<u64>().unwrap();
+                let roots = (BENCH_POSITIONS.len() * count) as u64;
+                // A型では根だけを再計算し、HalfKP型では文脈の変更時にも再計算する。
+                if matches!(nnue, Network::LayerStack(_)) {
+                    assert_eq!(refreshes, roots);
+                } else {
+                    assert!(refreshes >= roots);
                 }
+                assert!(updates > refreshes);
+                assert_eq!(nnue.take_accumulator_stats(), AccumulatorStats::default());
             }
         }
     }

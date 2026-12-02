@@ -253,15 +253,13 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "feature piece must have a valid kind")]
-    fn piece_state_rejects_empty() {
-        piece_state(PieceCode::EMPTY);
-    }
-
-    #[test]
-    #[should_panic(expected = "feature piece must have a valid kind")]
-    fn piece_state_rejects_wall() {
-        piece_state(PieceCode::WALL);
+    fn piece_state_rejects_sentinels() {
+        for code in [PieceCode::EMPTY, PieceCode::WALL] {
+            assert!(
+                std::panic::catch_unwind(|| piece_state(code)).is_err(),
+                "{code:?}"
+            );
+        }
     }
 
     /// 段反転と陣営交換が後手視点を先手視点へ写すことを検査する。

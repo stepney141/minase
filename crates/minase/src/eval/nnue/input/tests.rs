@@ -204,6 +204,11 @@ fn article_20_anchor_errors_and_root_candidate_checks() {
     assert_eq!(HalfKpVm::check_search_root(&Position::initial()), Ok(()));
     // 両陣営で欠落・重複を検査する。王将がある間の太子重複は文脈だけなら一意。
     for color in Color::ALL {
+        let king_bucket = if color == Black { 0 } else { 66 };
+        let assert_king_context = |position: &Position| {
+            let context = HalfKpVm::context(position, color).unwrap();
+            assert_eq!((context.bucket(), context.mirrored()), (king_bucket, true));
+        };
         let other = (sq(11, 11), piece(color.opposite(), King));
         for (own, context_error, root_error) in [
             (
@@ -249,7 +254,7 @@ fn article_20_anchor_errors_and_root_candidate_checks() {
                     (sq(2, 0), elephant),
                 ],
             );
-            assert!(HalfKpVm::context(&position, color).is_ok());
+            assert_king_context(&position);
             assert_eq!(
                 HalfKpVm::check_search_root(&position),
                 if promoted {
@@ -268,7 +273,7 @@ fn article_20_anchor_errors_and_root_candidate_checks() {
                 (sq(2, 0), piece(color, CrownPrince)),
             ],
         );
-        assert!(HalfKpVm::context(&position, color).is_ok());
+        assert_king_context(&position);
         assert_eq!(
             HalfKpVm::check_search_root(&position),
             Err(AnchorError::PrinceCandidates { color })

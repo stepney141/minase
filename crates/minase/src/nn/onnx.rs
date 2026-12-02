@@ -787,7 +787,7 @@ impl CachedEvaluation {
 mod tests {
     use super::*;
     use minase_core::test_util::{position, sq};
-    use minase_core::{Color, Move, PieceKind};
+    use minase_core::{Color, Move, PieceKind, Position};
     use ort::value::{Shape, SymbolicDimensions};
 
     // ortの契約: CUDAの機器番号は非負のi32とし、表せない番号は型付きエラーにする。
@@ -1122,13 +1122,18 @@ mod tests {
         cache: &mut CachedEvaluation,
         queries: &[Query<'_>],
         policy_map: &PolicyMap,
+        expected_inputs: &[&Position],
         outputs: PackedOutputs<'_>,
     ) -> Result<(Vec<f32>, Vec<f32>), NnError> {
         let mut input = vec![[0; INPUT_SIZE]; queries.len()];
-        assert_eq!(
-            cache.prepare(queries, &mut input),
-            NonZeroUsize::new(outputs.value.len())
-        );
+        let batch = cache.prepare(queries, &mut input);
+        assert_eq!(batch, NonZeroUsize::new(expected_inputs.len()));
+        assert_eq!(outputs.value.len(), expected_inputs.len());
+        let mut expected = vec![0; INPUT_SIZE];
+        for (index, (row, position)) in input.iter().zip(expected_inputs).enumerate() {
+            super::super::encode(position, &mut expected);
+            assert_eq!(row.as_slice(), expected.as_slice(), "inference row {index}");
+        }
         let mut logits = Vec::new();
         let mut values = Vec::new();
         cache.collect(&input, policy_map, outputs, &mut logits, &mut values)?;
@@ -1153,6 +1158,7 @@ mod tests {
             &mut cache,
             &[east()],
             &policy_map,
+            &[&position],
             PackedOutputs {
                 policy: &[f16::NAN, f16::from_f32(3.0)],
                 value: &[0.25],
@@ -1167,6 +1173,7 @@ mod tests {
             &mut cache,
             &queries,
             &policy_map,
+            &[&position],
             PackedOutputs {
                 policy: &[f16::from_f32(-5.0), f16::NAN],
                 value: &[0.75],
@@ -1175,9 +1182,14 @@ mod tests {
         .unwrap();
         assert_eq!(logits, [3.0, -5.0, 3.0]);
         assert_eq!(values, [0.25, 0.75, 0.25]);
-        let cached =
-            evaluate_cached_with_outputs(&mut cache, &queries, &policy_map, PackedOutputs::EMPTY)
-                .unwrap();
+        let cached = evaluate_cached_with_outputs(
+            &mut cache,
+            &queries,
+            &policy_map,
+            &[],
+            PackedOutputs::EMPTY,
+        )
+        .unwrap();
         assert_eq!(cached, (logits, values));
     }
 
@@ -1196,6 +1208,7 @@ mod tests {
             &mut cache,
             &queries,
             &policy_map,
+            &[&position],
             PackedOutputs {
                 policy: &[f16::from_f32(-4.0), f16::from_f32(2.0)],
                 value: &[0.5],
@@ -1225,6 +1238,7 @@ mod tests {
             &mut cache,
             &queries,
             &policy_map,
+            &[&first, &second],
             PackedOutputs {
                 policy: &[f16::from_f32(2.0), f16::from_f32(-3.0)],
                 value: &[0.25, 0.75],
@@ -1250,6 +1264,7 @@ mod tests {
                 &mut cache,
                 &queries,
                 &policy_map,
+                &[&position],
                 PackedOutputs {
                     policy: &[f16::ZERO],
                     value: &[0.5],
@@ -1266,7 +1281,11 @@ mod tests {
     #[test]
     fn rejects_unrepresentable_input_buffer() {
         assert!(matches!(
-            batch_input_len(NonZeroUsize::new(usize::MAX).unwrap()),
+            OnnxEvaluator::new(
+                &Network::from_bytes(Vec::new()),
+                &ExecutionProvider::Cpu,
+                NonZeroUsize::new(usize::MAX).unwrap(),
+            ),
             Err(NnError::InvalidMaxBatch { max: usize::MAX })
         ));
     }

@@ -15,9 +15,8 @@ fn value(input: &[u8], side: Color, color: Color, plane: usize, square: Square) 
     input[(32 * usize::from(side != color) + plane) * 144 + square]
 }
 
-fn assert_matches_attackers(position: &Position) {
-    let mut input = vec![7; CONTROL_SIZE];
-    encode_control(position, &mut input);
+fn assert_matches_attackers(position: &Position, input: &mut [u8]) {
+    encode_control(position, input);
     for color in Color::ALL {
         for target in Square::all() {
             let attackers = position.attackers_to_by(color, target, position.occupied());
@@ -26,7 +25,7 @@ fn assert_matches_attackers(position: &Position) {
                     .into_iter()
                     .any(|from| position.piece_at(from).unwrap().kind() == Some(kind));
                 assert_eq!(
-                    value(&input, position.side_to_move(), color, kind.index(), target),
+                    value(input, position.side_to_move(), color, kind.index(), target),
                     u8::from(expected),
                     "side={:?}, color={color:?}, kind={kind:?}, target={target:?}, attackers={attackers:?}",
                     position.side_to_move()
@@ -36,7 +35,7 @@ fn assert_matches_attackers(position: &Position) {
             for threshold in 1..=3 {
                 assert_eq!(
                     value(
-                        &input,
+                        input,
                         position.side_to_move(),
                         color,
                         29 + threshold - 1,
@@ -61,13 +60,14 @@ fn all_fixture_controls_match_attackers_by_kind_and_count() {
     ));
     assert_eq!(INPUT_PLANES, 159);
     assert_eq!(fixtures.lines().count(), 288);
+    let mut input = vec![7; CONTROL_SIZE];
     for line in fixtures.lines() {
         let fixture: serde_json::Value = serde_json::from_str(line).unwrap();
         let position = parse_extended_sfen(fixture["sfen"].as_str().unwrap(), Rules::JCSA.moves)
             .unwrap()
             .restore_position()
             .unwrap();
-        assert_matches_attackers(&position);
+        assert_matches_attackers(&position, &mut input);
     }
 }
 
@@ -88,9 +88,8 @@ fn lion_jumps_over_own_pieces_and_controls_a_defended_lion() {
             }
         }
         let position = position(side, &pieces);
-        assert_matches_attackers(&position);
-        let mut input = vec![0; CONTROL_SIZE];
-        encode_control(&position, &mut input);
+        let mut input = vec![7; CONTROL_SIZE];
+        assert_matches_attackers(&position, &mut input);
         for target in Square::all() {
             let expected = target != sq(5, 5)
                 && target.file().abs_diff(5) <= 2
@@ -132,9 +131,8 @@ fn falcon_and_eagle_reach_two_steps_in_their_forward_directions() {
                         .unwrap();
                 }
                 let position = builder.finish().unwrap();
-                assert_matches_attackers(&position);
-                let mut input = vec![0; CONTROL_SIZE];
-                encode_control(&position, &mut input);
+                let mut input = vec![7; CONTROL_SIZE];
+                assert_matches_attackers(&position, &mut input);
                 for &dx in directions {
                     for distance in 1..=3 {
                         let target = orient((5 + dx * distance) as u8, (5 + distance) as u8);
@@ -161,9 +159,8 @@ fn sliding_control_includes_the_first_piece_and_stops_there() {
                 (sq(8, 5), Color::White, PieceKind::Pawn),
             ],
         );
-        assert_matches_attackers(&position);
-        let mut input = vec![0; CONTROL_SIZE];
-        encode_control(&position, &mut input);
+        let mut input = vec![7; CONTROL_SIZE];
+        assert_matches_attackers(&position, &mut input);
         for (target, expected) in [
             (sq(5, 6), 1),
             (sq(5, 7), 1),
@@ -193,9 +190,8 @@ fn promoted_pieces_use_their_current_kind() {
                 )
                 .unwrap();
             let position = builder.finish().unwrap();
-            assert_matches_attackers(&position);
-            let mut input = vec![0; CONTROL_SIZE];
-            encode_control(&position, &mut input);
+            let mut input = vec![7; CONTROL_SIZE];
+            assert_matches_attackers(&position, &mut input);
             let target = sq(4, 4);
             assert_eq!(
                 value(&input, side, color, PieceKind::GoldGeneral.index(), target),
@@ -222,8 +218,7 @@ fn thresholds_count_pieces_even_when_their_kinds_are_equal() {
         let mut input = vec![7; CONTROL_SIZE];
         for count in (0..=4).rev() {
             let position = position(side, &pieces[..count]);
-            assert_matches_attackers(&position);
-            encode_control(&position, &mut input);
+            assert_matches_attackers(&position, &mut input);
             for threshold in 1..=3 {
                 assert_eq!(
                     value(&input, side, Color::Black, 29 + threshold - 1, sq(5, 5)),

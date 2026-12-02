@@ -7,6 +7,7 @@ use super::test_util::{
 use super::*;
 use crate::eval::features::{self, FEATURE_COUNT};
 use crate::eval::nnue::input::{A, HalfKpVm, for_each_active_row};
+use crate::eval::nnue::transformer::FtAccumulator;
 use minase_core::rng::XorShift64;
 use minase_core::test_util::{
     bench_positions, position_from_codes, reflect_ranks_and_swap_colors, sampled_random_positions,
@@ -16,34 +17,6 @@ use minase_core::{Move, MoveGenerator, MoveRules, PieceCode, PieceKind, Square};
 use std::num::NonZeroU64;
 
 mod format;
-
-#[test]
-fn specified_integer_stages() {
-    for (a, b, expected) in [
-        (127, 100, 99_i16),
-        (-5, 100, 0),
-        (127, 127, 126),
-        (200, 100, 99),
-        (i16::MIN, i16::MAX, 0),
-        (i16::MAX, i16::MIN, 0),
-        (i16::MAX, i16::MAX, 126),
-        (0, 128, 0),
-        (128, 127, 126),
-        (127, 128, 126),
-    ] {
-        assert_eq!(pair(a, b), expected);
-    }
-    for (y, expected) in [(3000, 17), (-3000, 17), (5000, 47), (40000, 127)] {
-        assert_eq!(square_activation(y), expected);
-    }
-    for (y, expected) in [(3000, 46), (-1, 0), (8200, 127)] {
-        assert_eq!(activation(y), expected);
-    }
-    assert_eq!(score(-17, 8), -2);
-    assert_eq!(psqt_half(0, 7), -3);
-    assert_eq!(score(40_000 * 8, 8), 28_999);
-    assert_eq!(score(-40_000 * 8, 8), -28_999);
-}
 
 const DENSE_WIDTHS: [usize; 9] = [2, 30, 34, 62, 66, 254, 256, 258, 1024];
 
@@ -222,32 +195,44 @@ fn layer_stack_dense_matches_reference_at_l2_pair_extrema() {
 
 #[test]
 fn architecture_and_hashes_match_tatara_formula() {
-    assert_eq!(
-        arch(FeatureSet::A, 256, 12),
-        "Features=A(Friend)[13680->256x2],PSQT=1,Network=AffineTransform[1<-32](ClippedReLU[32](AffineTransform[32<-30](SqrClippedReLU[30](AffineTransform[16<-512](InputSlice[512(0:512)]))))),fv_scale=12"
-    );
-    assert_eq!(
-        arch(FeatureSet::HalfKpVm, 256, 12),
-        "Features=HalfKPVm(Friend)[964224->256x2],Network=AffineTransform[1<-32](ClippedReLU[32](AffineTransform[32<-32](ClippedReLU[32](AffineTransformSparseInput[32<-512](InputSlice[512(0:512)]))))),fv_scale=12"
-    );
-    for (set, name, first) in [
-        (FeatureSet::A, b"A".as_slice(), 256),
-        (FeatureSet::HalfKpVm, b"HalfKPVm".as_slice(), 32),
+    let mut layer = format::small_layer();
+    layer.fv_scale = 12;
+    for (bytes, layer, arch, name, first) in [
+        (
+            LayerStackNetwork::new(layer).unwrap().encode(),
+            true,
+            "Features=A(Friend)[13680->2x2],PSQT=1,Network=AffineTransform[1<-32](ClippedReLU[32](AffineTransform[32<-30](SqrClippedReLU[30](AffineTransform[16<-4](InputSlice[4(0:4)]))))),fv_scale=12",
+            b"A".as_slice(),
+            2,
+        ),
+        (
+            SimpleNetwork::new(format::small_simple()).unwrap().encode(),
+            false,
+            "Features=HalfKPVm(Friend)[964224->2x2],Network=AffineTransform[1<-32](ClippedReLU[32](AffineTransform[32<-32](ClippedReLU[32](AffineTransformSparseInput[32<-4](InputSlice[4(0:4)]))))),fv_scale=12",
+            b"HalfKPVm".as_slice(),
+            32,
+        ),
     ] {
         let feature = name.iter().fold(0x811C_9DC5_u32, |h, &b| {
             (h ^ u32::from(b)).wrapping_mul(0x0100_0193)
         });
-        let ft = feature ^ 512;
+        let ft = feature ^ 4;
         // 指示書の各層の式を、実装の関数を使わず3層分展開する。
-        let input = 0xEC42_E90D_u32 ^ 512;
+        let input = 0xEC42_E90D_u32 ^ 4;
         let l1 = ((0xCC03_DAE4_u32.wrapping_add(first)) ^ (input >> 1) ^ (input << 31))
             .wrapping_add(0x538D_24C7);
         let l2 =
             ((0xCC03_DAE4_u32.wrapping_add(32)) ^ (l1 >> 1) ^ (l1 << 31)).wrapping_add(0x538D_24C7);
         let fc = (0xCC03_DAE4_u32.wrapping_add(1)) ^ (l2 >> 1) ^ (l2 << 31);
-        assert_eq!(ft_hash(set, 256), ft);
-        assert_eq!(fc_hash(set, 256), fc);
-        assert_eq!(&header(set, 256, 12)[4..8], &(fc ^ ft).to_le_bytes());
+        let sections = format::sections(&bytes, layer, 2);
+        let section = |key| {
+            let &(_, start, end) = sections.iter().find(|&&(name, _, _)| name == key).unwrap();
+            &bytes[start..end]
+        };
+        assert_eq!(section("architecture"), arch.as_bytes());
+        assert_eq!(section("ft_hash"), ft.to_le_bytes());
+        assert_eq!(section("fc_hash"), fc.to_le_bytes());
+        assert_eq!(section("network_hash"), (fc ^ ft).to_le_bytes());
     }
 }
 
@@ -522,21 +507,15 @@ fn layer_stack_matches_i64_reference_incrementally_and_under_symmetries() {
             let mut p = Position::initial();
             let mut acc = net.refresh(&p);
             let mut next = net.new_accumulator();
-            for ply in 0..128 {
-                assert_eq!(
-                    net.evaluate(&p),
-                    reference_layer(&p, p.side_to_move(), &oracle),
-                    "seed={seed} ply={ply}"
-                );
-                assert_eq!(
-                    net.evaluate_accumulator(&acc, p.side_to_move()),
-                    net.evaluate(&p)
-                );
-                assert_eq!(net.evaluate(&p), net.evaluate(&mirrored(&p)));
-                assert_eq!(
-                    net.evaluate(&p),
-                    net.evaluate(&reflect_ranks_and_swap_colors(&p))
-                );
+            let assert_position = |p: &Position, acc: &LayerStackAccumulator, ply| {
+                let expected = reference_layer(p, p.side_to_move(), &oracle);
+                assert_eq!(net.evaluate(p), expected, "seed={seed} ply={ply}");
+                assert_eq!(net.evaluate_accumulator(acc, p.side_to_move()), expected);
+                assert_eq!(net.evaluate(&mirrored(p)), expected);
+                assert_eq!(net.evaluate(&reflect_ranks_and_swap_colors(p)), expected);
+            };
+            assert_position(&p, &acc, 0);
+            for ply in 1..=128 {
                 if !has_royals(&p) {
                     break;
                 }
@@ -549,9 +528,7 @@ fn layer_stack_matches_i64_reference_incrementally_and_under_symmetries() {
                 net.update_after_move(&acc, &mut next, &p, &undo);
                 std::mem::swap(&mut acc, &mut next);
                 assert_eq!(acc, net.refresh(&p));
-                let expected = reference_layer(&p, p.side_to_move(), &oracle);
-                assert_eq!(net.evaluate_accumulator(&acc, p.side_to_move()), expected);
-                assert_eq!(net.evaluate(&p), expected);
+                assert_position(&p, &acc, ply);
                 let mut nulled = p.clone();
                 let lion = p.lion_capture_square();
                 nulled.make_null_move();
@@ -616,25 +593,21 @@ fn simple_matches_i64_reference_incrementally_and_under_symmetries() {
             let mut p = Position::initial();
             let mut acc = net.refresh(&p);
             let mut next = net.new_accumulator();
-            for ply in 0..128 {
+            let assert_position = |p: &Position, acc: &FtAccumulator<HalfKpVm>, ply| {
+                let expected = reference_simple(p, p.side_to_move(), &oracle);
+                assert_eq!(net.evaluate(p), Ok(expected), "seed={seed} ply={ply}");
+                assert_eq!(net.evaluate_accumulator(acc, p.side_to_move()), expected);
+                assert_eq!(net.evaluate(&mirrored(p)), Ok(expected));
+                assert_eq!(
+                    net.evaluate(&reflect_ranks_and_swap_colors(p)),
+                    Ok(expected)
+                );
+            };
+            assert_position(&p, &acc, 0);
+            for ply in 1..=128 {
                 if !has_royals(&p) {
-                    assert!(net.evaluate(&p).is_err());
                     break;
                 }
-                assert_eq!(
-                    net.evaluate(&p).unwrap(),
-                    reference_simple(&p, p.side_to_move(), &oracle),
-                    "seed={seed} ply={ply}"
-                );
-                assert_eq!(
-                    net.evaluate_accumulator(&acc, p.side_to_move()),
-                    net.evaluate(&p).unwrap()
-                );
-                assert_eq!(net.evaluate(&p), net.evaluate(&mirrored(&p)));
-                assert_eq!(
-                    net.evaluate(&p),
-                    net.evaluate(&reflect_ranks_and_swap_colors(&p))
-                );
                 let moves = legal_moves(&p);
                 if moves.is_empty() {
                     break;
@@ -647,9 +620,7 @@ fn simple_matches_i64_reference_incrementally_and_under_symmetries() {
                 std::mem::swap(&mut acc, &mut next);
                 assert_eq!(acc, net.refresh(&p));
                 if has_royals(&p) {
-                    let expected = reference_simple(&p, p.side_to_move(), &oracle);
-                    assert_eq!(net.evaluate_accumulator(&acc, p.side_to_move()), expected);
-                    assert_eq!(net.evaluate(&p).unwrap(), expected);
+                    assert_position(&p, &acc, ply);
                 } else {
                     assert_missing_royal(&net, &p);
                 }
@@ -709,14 +680,50 @@ fn psqt_reproduces_material_at_all_specified_scales() {
 
 #[test]
 fn quiet_delta_and_breakdowns_obey_perspective_and_promotion() {
-    let net = fixed_layer_stack();
+    let mut p = format::small_layer();
+    p.psqt_weights.fill(0);
+    // 両視点で非対称の値を持たせる。file=5では不成で正、成りで負、file=3では変化なし。
+    let cases = [
+        (5, false, [8, 3], [18, 4], 9),
+        (5, true, [8, 3], [-2, 5], -12),
+        (3, false, [8, 3], [1, -4], 0),
+    ];
+    let squares = |side, file| {
+        if side == Color::Black {
+            (sq(file, 7), sq(file, 8))
+        } else {
+            (sq(file, 4), sq(file, 3))
+        }
+    };
     for side in Color::ALL {
-        for promote in [false, true] {
+        let pawn = PieceCode::new(side, PieceKind::Pawn).unwrap();
+        for (file, promote, start, end, _) in cases {
+            let (from, to) = squares(side, file);
+            let moved = if promote {
+                pawn.promote().unwrap()
+            } else {
+                pawn
+            };
+            for (square, piece, weights) in [(from, pawn, start), (to, moved, end)] {
+                for (view, weight) in [side, side.opposite()].into_iter().zip(weights) {
+                    let row = features::feature_index(view, piece, square);
+                    p.psqt_weights[row] = weight;
+                    p.psqt_weights[features::mirror_feature(row)] = weight;
+                }
+            }
+        }
+    }
+    let layer = Network::LayerStack(LayerStackNetwork::new(p).unwrap());
+    let Network::LayerStack(net) = &layer else {
+        unreachable!()
+    };
+    let simple = Network::Simple(fixed_simple());
+    for side in Color::ALL {
+        for (file, promote, _, _, expected) in cases {
             let black = PieceCode::new(Color::Black, PieceKind::King).unwrap();
             let white = PieceCode::new(Color::White, PieceKind::King).unwrap();
             let pawn = PieceCode::new(side, PieceKind::Pawn).unwrap();
-            let from = sq(5, if side == Color::Black { 7 } else { 4 });
-            let to = sq(5, if side == Color::Black { 8 } else { 3 });
+            let (from, to) = squares(side, file);
             let mut p = position_from_codes(
                 side,
                 &[(sq(0, 0), black), (sq(11, 11), white), (from, pawn)],
@@ -729,7 +736,9 @@ fn quiet_delta_and_breakdowns_obey_perspective_and_promotion() {
             };
             assert!(legal_moves(&p).contains(&mv));
             let before = net.breakdown(&p);
-            let delta = net.quiet_move_psqt_delta(&p, mv);
+            let delta = layer.quiet_move_delta(&p, mv);
+            assert_eq!(delta, expected, "{side:?}: {mv:?}");
+            assert_eq!(simple.quiet_move_delta(&p, mv), 0);
             p.make_move_unchecked(mv, MoveRules::standard());
             let after = net.breakdown(&p);
             assert_eq!(before.lion, 0);
@@ -742,7 +751,9 @@ fn quiet_delta_and_breakdowns_obey_perspective_and_promotion() {
             );
         }
     }
-    let simple = fixed_simple();
+    let Network::Simple(simple) = simple else {
+        unreachable!()
+    };
     for p in specimens() {
         if !has_royals(&p) {
             assert_missing_royal(&simple, &p);
@@ -883,6 +894,75 @@ fn lion_capture_expiration_and_null_update_nonzero_psqt() {
 
 #[test]
 fn full_forward_has_specified_skip_psqt_and_truncation_order() {
+    let blank_layer = || {
+        let mut p = format::small_layer();
+        p.l2_weights.fill(0);
+        p.output_weights.fill(0);
+        p
+    };
+    let pawn = PieceCode::new(Color::Black, PieceKind::Pawn).unwrap();
+    let square = sq(5, 5);
+    let position = position_from_codes(Color::Black, &[(square, pawn)]);
+    let row = features::feature_index(Color::Black, pawn, square);
+    let mirror = features::mirror_feature(row);
+    for (a, b, expected) in [
+        (127, 100, 99),
+        (-5, 100, 0),
+        (127, 127, 126),
+        (200, 100, 99),
+        (i16::MIN, i16::MAX, 0),
+        (i16::MAX, i16::MIN, 0),
+        (i16::MAX, i16::MAX, 126),
+        (0, 128, 0),
+        (128, 127, 126),
+        (127, 128, 126),
+    ] {
+        // 構築時の累算上限により、i16::MINだけは実ネットへ入力できない。
+        if a == i16::MIN || b == i16::MIN {
+            assert_eq!(i32::from(pair(a, b)), expected);
+            continue;
+        }
+        let mut p = blank_layer();
+        if a == b {
+            p.ft_biases.fill(a);
+        } else {
+            p.ft_weights[row * 2..row * 2 + 2].copy_from_slice(&[a, b]);
+            p.ft_weights[mirror * 2..mirror * 2 + 2].copy_from_slice(&[b, a]);
+        }
+        // 手番側の要素積だけをskipの出力として観測する。
+        p.l1_weights[15 * 2] = 1;
+        let net = LayerStackNetwork::new(p).unwrap();
+        assert_eq!(net.breakdown(&position).dense, expected, "pair=({a},{b})");
+    }
+    for (activation, input, expected) in [
+        (0, 3000, 17),
+        (0, -3000, 17),
+        (0, 5000, 47),
+        (0, 40_000, 127),
+        (15, 3000, 46),
+        (15, -1, 0),
+        (15, 8200, 127),
+    ] {
+        let mut p = blank_layer();
+        p.l1_biases[0] = input;
+        // L2の除数64を打ち消し、L1の平方側または通常側の1成分だけを観測する。
+        p.l2_weights[activation] = 64;
+        p.output_weights[0] = 1;
+        let net = LayerStackNetwork::new(p).unwrap();
+        assert_eq!(
+            net.breakdown(&position).dense,
+            expected,
+            "activation={activation}, input={input}"
+        );
+    }
+    for (output, expected) in [(40_000 * 8, 28_999), (-40_000 * 8, -28_999)] {
+        let mut p = blank_layer();
+        p.fv_scale = 8;
+        p.output_bias = output;
+        let net = LayerStackNetwork::new(p).unwrap();
+        assert_eq!(net.evaluate(&Position::empty(Color::Black)), expected);
+    }
+
     let mut p = layer_stack_parameters();
     p.ft_weights.fill(0);
     p.ft_biases.fill(127);

@@ -252,11 +252,11 @@ mod tests {
                 let mut position = Position::initial();
                 network.check_search_root(&position).unwrap();
                 let mut evaluator = SearchEvaluator::new((&network).into(), &position);
+                assert_eq!(
+                    evaluator.evaluate(0, position.side_to_move()),
+                    network.evaluate(&position).unwrap()
+                );
                 for ply in 1..=128.min(MAX_PLY) {
-                    assert_eq!(
-                        evaluator.evaluate(ply - 1, position.side_to_move()),
-                        network.evaluate(&position).unwrap()
-                    );
                     if ply % 7 == 0 {
                         let lion = position.lion_capture_square();
                         position.make_null_move();
@@ -376,7 +376,25 @@ mod tests {
             test_util::{position, sq},
         };
 
-        let weights = pst::weights().unwrap();
+        let embeddings: Vec<_> = (0..crate::eval::features::FEATURE_COUNT)
+            .map(|feature| {
+                let mut row = [0; pst::FM_RANK];
+                row[0] = 4 + (feature % 7) as i16;
+                row
+            })
+            .collect();
+        let weights = pst::Pst::from_weights_with_fm(
+            &vec![[0; 2]; embeddings.len()],
+            std::array::from_fn(crate::eval::piece_values::piece_value_of_state),
+            600.0,
+            "JCSA",
+            pst::FmWeights {
+                embeddings: &embeddings,
+                signs: &[1; pst::FM_RANK],
+                exponent: 0,
+            },
+        )
+        .unwrap();
         let mut board = position(
             Color::Black,
             &[

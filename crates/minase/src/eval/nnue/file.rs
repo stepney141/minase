@@ -139,14 +139,8 @@ mod tests {
         let bytes = include_bytes!("../../../nets/test-layer-stack.bin");
         let file = decode_network_file(bytes).unwrap();
         assert_eq!(file.network().feature_set(), FeatureSet::A);
-        assert_eq!(
-            file.sha256(),
-            &[
-                0x1a, 0xae, 0x95, 0xc6, 0x31, 0xa2, 0x58, 0x00, 0xcd, 0x27, 0x7b, 0x18, 0x5b, 0xe1,
-                0xf4, 0xa9, 0x54, 0x7a, 0xea, 0x48, 0x51, 0x11, 0x05, 0xff, 0xd8, 0x86, 0xc5, 0x6a,
-                0xe7, 0x49, 0x16, 0xb3,
-            ]
-        );
+        let expected: [u8; 32] = Sha256::digest(bytes).into();
+        assert_eq!(file.sha256(), &expected);
     }
 
     #[test]

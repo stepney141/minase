@@ -304,13 +304,16 @@ mod tests {
         assert!(small.lower <= small.elo && small.elo <= small.upper);
     }
 
-    // docs/guides/sprt.md進捗記録の固定局数Elo節に従い、全勝・全敗の標本では
-    // ロジスティックEloの点推定が無限大になる。出力表現の細部は規範文書に
-    // 明記されていないため、無限大の符号だけを実装契約とする。
+    // estimate_eloの契約: 全勝・全敗では点推定も区間の両端も同符号の無限大になる。
     #[test]
     fn perfect_and_zero_scores_yield_infinite_estimates() {
-        assert_eq!(estimate_elo(&[0, 0, 0, 0, 50]).elo, f64::INFINITY);
-        assert_eq!(estimate_elo(&[50, 0, 0, 0, 0]).elo, f64::NEG_INFINITY);
+        for (results, expected) in [
+            ([0, 0, 0, 0, 50], f64::INFINITY),
+            ([50, 0, 0, 0, 0], f64::NEG_INFINITY),
+        ] {
+            let EloEstimate { elo, lower, upper } = estimate_elo(&results);
+            assert_eq!([elo, lower, upper], [expected; 3]);
+        }
     }
 
     /// 合成した5分類分布から1分類を抽出する(モンテカルロ用の検定入力生成器)。

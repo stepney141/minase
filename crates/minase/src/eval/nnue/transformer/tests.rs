@@ -1,5 +1,5 @@
 use super::*;
-use crate::eval::nnue::input::{A, HalfKpVm};
+use crate::eval::nnue::input::{A, HalfKpVm, for_each_active_row};
 use Color::{Black, White};
 use PieceKind::*;
 use minase_core::rng::XorShift64;
@@ -56,7 +56,7 @@ fn assert_move<I: Indexer + PartialEq + fmt::Debug>(
     position: &mut Position,
     mv: Move,
     expected_refresh: bool,
-) {
+) -> FtAccumulator<I> {
     let mut moves = Vec::new();
     MoveGenerator::new(MoveRules::standard()).generate_moves(position, &mut moves);
     assert!(moves.contains(&mv), "fixture move must be legal: {mv:?}");
@@ -71,15 +71,30 @@ fn assert_move<I: Indexer + PartialEq + fmt::Debug>(
     assert_eq!(after, net.refresh(position));
     assert_eq!(pointers, after.rows.each_ref().map(|row| row.as_ptr()));
     for side in Color::ALL {
-        assert_eq!(after.context(side), I::context(position, side).ok());
-        if after.context(side).is_none() {
+        let context = I::context(position, side).ok();
+        assert_eq!(after.context(side), context);
+        if let Some(context) = context {
+            let mut expected: Vec<_> = net.biases().iter().map(|&bias| i64::from(bias)).collect();
+            for_each_active_row::<I>(context, side, position, |row| {
+                for (sum, &weight) in expected
+                    .iter_mut()
+                    .zip(net.weights().chunks_exact(net.width()).nth(row).unwrap())
+                {
+                    *sum += i64::from(weight);
+                }
+            });
+            let expected: Vec<_> = expected
+                .into_iter()
+                .map(|sum| i16::try_from(sum).unwrap())
+                .collect();
+            assert_eq!(after.row(side), Some(expected.as_slice()), "side={side:?}");
+        } else {
             assert_eq!(after.row(side), None);
             assert!(after.rows[side.index()].iter().all(|&value| value == 0));
-        } else {
-            assert_eq!(after.row(side), Some(after.rows[side.index()].as_ref()));
         }
     }
     assert_null(net, position, &after);
+    after
 }
 
 fn move_shapes<I: Indexer + PartialEq + fmt::Debug>(
@@ -402,5 +417,9 @@ fn intermediate_i16_overflow_preserves_final_sum_and_difference() {
     for side in Color::ALL {
         assert_eq!(before.row(side).unwrap(), [30_000, -30_000]);
     }
-    assert_move(&net, &mut position, mv((5, 5), (5, 6)), false);
+    let after = assert_move(&net, &mut position, mv((5, 5), (5, 6)), false);
+    // 移動元と移動先は同じ重みなので、差し引き後の合計も変わらない。
+    for side in Color::ALL {
+        assert_eq!(after.row(side).unwrap(), [30_000, -30_000]);
+    }
 }

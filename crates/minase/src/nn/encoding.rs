@@ -266,7 +266,13 @@ mod tests {
             let mut input = vec![0; INPUT_SIZE];
             encode(&position, &mut input);
             assert_eq!(input, expected);
-            assert!(input.contains(&1));
+            let active: Vec<_> = input[..95 * BOARD_SQUARE_COUNT]
+                .iter()
+                .enumerate()
+                .filter_map(|(index, &value)| (value != 0).then_some((index, value)))
+                .collect();
+            // 後手から見た相手の不成歩兵は面76、(4,8)の回転先(7,3)は升43。
+            assert_eq!(active, [(76 * 144 + 43, 1)]);
         }
     }
 }

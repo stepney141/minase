@@ -125,28 +125,38 @@ pub(super) fn validate_encoded_input_len(queries: usize, bytes: usize) -> Result
 mod tests {
     use super::super::test_util::UniformEvaluator;
     use super::*;
+    use minase_core::MoveGenerator;
 
     #[test]
     fn default_evaluate_encoded_rejects_wrong_lengths_and_accepts_complete_rows() {
         let position = Position::initial();
-        let queries = [&position; 2].map(|position| Query {
-            position,
-            moves: &[],
+        let mut moves = Vec::new();
+        MoveGenerator::standard().generate_moves(&position, &mut moves);
+        let queries = [&moves[..3], &[], &moves[..5]].map(|moves| Query {
+            position: &position,
+            moves,
         });
-        let input = vec![0; 2 * INPUT_SIZE + 1];
+        let input = vec![0; 3 * INPUT_SIZE + 1];
         let mut evaluator = UniformEvaluator;
-        let mut logits = Vec::new();
-        let mut values = Vec::new();
-        for bytes in [0, INPUT_SIZE, 2 * INPUT_SIZE - 1, input.len()] {
+        let mut logits = vec![7.0; 20];
+        let mut values = vec![9.0; 10];
+        for bytes in [
+            0,
+            INPUT_SIZE,
+            2 * INPUT_SIZE,
+            3 * INPUT_SIZE - 1,
+            input.len(),
+        ] {
             assert!(matches!(
                 evaluator.evaluate_encoded(&queries, &input[..bytes], &mut logits, &mut values),
-                Err(NnError::EncodedInputLength { queries: 2, bytes: actual }) if actual == bytes
+                Err(NnError::EncodedInputLength { queries: 3, bytes: actual }) if actual == bytes
             ));
         }
         evaluator
-            .evaluate_encoded(&queries, &input[..2 * INPUT_SIZE], &mut logits, &mut values)
+            .evaluate_encoded(&queries, &input[..3 * INPUT_SIZE], &mut logits, &mut values)
             .unwrap();
-        assert_eq!(values, [0.5; 2]);
+        assert_eq!(logits, [0.0; 8]);
+        assert_eq!(values, [0.5; 3]);
         assert!(matches!(
             evaluator.evaluate_encoded(&[], &input[..1], &mut logits, &mut values),
             Err(NnError::EncodedInputLength {
