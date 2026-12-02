@@ -68,7 +68,7 @@ minaseは、AlphaZero型探索のほかにαβ探索を持つ。
 規則セット`lishogi`と`JCSA`がともに使う反復規則R1は、同一局面の4回目の出現で引き分けか攻撃側の負けを裁定するので、局面の価値は厳密には「この局面が何回目か」に依存する（規則書第31条）。
 R1は、最後の不可逆手（成る着手、歩兵と香車の成らない着手、および駒を取る着手）から可逆手が12手以上続いていることを裁定の前提にする。
 裁定は原則として引き分けであり、最初の出現から裁定までの自分の着手がすべて攻撃的着手（相手の王駒か駒を次に取れる状態にする着手）であった対局者が一方だけなら、その側の負けになる。
-同じ局面でも履歴によって結果が変わることは、探索の試験が具体例で確かめている（`crates/minase/src/search/mcts/driver/tests.rs`の`exact_repetition_can_rescue_mate_but_a_fresh_position_cannot`）。
+同じ局面でも履歴によって結果が変わることは、探索の試験が具体例で確かめている（`crates/minase/src/search/mcts/driver/tests.rs`の`article_21_3_exact_repetition_can_rescue_mate_but_a_fresh_position_cannot`）。
 
 第2は、駒の配置から導けるが、面としては与えていない情報である。
 疑似利きは最初の駒で止まるので、その先の升への利きは入力にない。
