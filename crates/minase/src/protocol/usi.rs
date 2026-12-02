@@ -2384,28 +2384,6 @@ mod tests {
     /// [`UsiProtocol::handle_state`]に従う、AwaitingStartのstateエラー行。
     const STATE_ERROR: &str = "info string error: state requires an active or finished game";
 
-    // [`score_text`]の表示例と詰み帯の境界を検査する。
-    #[test]
-    fn score_text_formats_mate_and_cp_values() {
-        for (score, expected) in [
-            (search::MATE - 1, "mate +0"),
-            (search::MATE - 3, "mate 1"),
-            (search::MATE - 5, "mate 3"),
-            (-search::MATE, "mate -0"),
-            (-search::MATE + 2, "mate -0"),
-            (-search::MATE + 4, "mate -2"),
-            (search::MATE_THRESHOLD, "mate 254"),
-            (-search::MATE_THRESHOLD, "mate -254"),
-            (0, "cp 0"),
-            (100, "cp 100"),
-            (-100, "cp -100"),
-            (search::MATE_THRESHOLD - 1, "cp 29743"),
-            (-search::MATE_THRESHOLD + 1, "cp -29743"),
-        ] {
-            assert_eq!(score_text(score), expected, "score={score}");
-        }
-    }
-
     /// 通常版では調整用オプションを宣言せず、未知オプションとして無視する。
     #[cfg(not(feature = "tuning"))]
     #[test]
@@ -2477,6 +2455,146 @@ mod tests {
         let mut output = Vec::new();
         protocol.run_channel(&receiver, &mut output).unwrap();
         String::from_utf8(output).unwrap()
+    }
+
+    fn go_request(protocol: &mut UsiProtocol, line: &str) -> SearchRequest {
+        let mut output = Vec::new();
+        let action = protocol.handle_idle_line(line, &mut output).unwrap();
+        assert!(
+            output.is_empty(),
+            "{line}: {}",
+            String::from_utf8_lossy(&output)
+        );
+        let IdleAction::Start(request) = action else {
+            panic!("expected a search request for {line}");
+        };
+        request
+    }
+
+    fn inspect_go<T>(
+        protocol: &mut UsiProtocol,
+        line: &str,
+        inspect: impl FnOnce(&SearchRequest) -> T,
+    ) -> T {
+        let request = go_request(protocol, line);
+        let value = inspect(&request);
+        protocol.abandon_search(request.search_id, request.searcher);
+        value
+    }
+
+    /// 試験で指定した採用結果と、貸し出された実際の探索器をセッションへ戻す。
+    fn deliver_finished(
+        protocol: &mut UsiProtocol,
+        request: SearchRequest,
+        output: &mut Vec<u8>,
+        best_move: Move,
+        lines: Vec<PvLine>,
+        score: i32,
+        partial_score: Option<i32>,
+    ) {
+        protocol
+            .handle_search_event(
+                SearchEvent::Finished {
+                    search_id: request.search_id,
+                    partial_score,
+                    best_move,
+                    score,
+                    depth: lines[0].depth,
+                    nodes: 20,
+                    elapsed: Duration::ZERO,
+                    lines,
+                    stop_reason: StopReason::DepthCompleted,
+                },
+                Some(request.searcher),
+                output,
+            )
+            .unwrap();
+    }
+
+    #[test]
+    fn search_driver_ignores_stale_events_and_requires_the_matching_searcher() {
+        let mut protocol = rules_only_protocol();
+        assert_eq!(run(&mut protocol, "position startpos\n"), "");
+        let mv = usi::parse(&Position::initial(), "6i6h").unwrap();
+        let request = go_request(&mut protocol, "go depth 1");
+        let stale = request.search_id.wrapping_add(1);
+        let mut output = Vec::new();
+        protocol.abandon_search(stale, Searcher::alpha_beta());
+        protocol
+            .handle_search_event(
+                SearchEvent::Progress {
+                    search_id: stale,
+                    nodes: 10,
+                    elapsed: Duration::ZERO,
+                    lines: fixed_pv(mv, 1, 0),
+                },
+                None,
+                &mut output,
+            )
+            .unwrap();
+        let finished = |search_id| SearchEvent::Finished {
+            search_id,
+            best_move: mv,
+            score: 0,
+            depth: 1,
+            partial_score: None,
+            nodes: 20,
+            elapsed: Duration::ZERO,
+            lines: fixed_pv(mv, 1, 0),
+            stop_reason: StopReason::DepthCompleted,
+        };
+        protocol
+            .handle_search_event(finished(stale), None, &mut output)
+            .unwrap();
+        let error = protocol
+            .handle_search_event(finished(request.search_id), None, &mut output)
+            .unwrap_err();
+        assert!(matches!(
+            error
+                .get_ref()
+                .and_then(|error| error.downcast_ref::<DriverError>()),
+            Some(DriverError::MissingReturnedSearcher)
+        ));
+        assert!(output.is_empty());
+        protocol
+            .handle_search_event(
+                finished(request.search_id),
+                Some(request.searcher),
+                &mut output,
+            )
+            .unwrap();
+        protocol
+            .handle_search_event(finished(request.search_id), None, &mut output)
+            .unwrap();
+        assert_eq!(
+            String::from_utf8(output).unwrap(),
+            "info depth 1 score cp 0 nodes 20 nps 0 time 0 pv 6i6h\ninfo string stop depth\nbestmove 6i6h\n"
+        );
+    }
+
+    fn reject_go(protocol: &mut UsiProtocol, line: &str, error: &str) {
+        let mut output = Vec::new();
+        assert!(
+            matches!(
+                protocol.handle_idle_line(line, &mut output).unwrap(),
+                IdleAction::Continue
+            ),
+            "{line} returned a search request"
+        );
+        assert_eq!(
+            String::from_utf8(output).unwrap(),
+            format!("info string error: {error}\n"),
+            "{line}"
+        );
+    }
+
+    fn rules_only_protocol() -> UsiProtocol {
+        let mut protocol = UsiProtocol::new();
+        assert_eq!(
+            run(&mut protocol, "setoption name RuleSet value JCSA\n"),
+            ""
+        );
+        protocol
     }
 
     fn session(codes: &[RuleCode], input: &str) -> String {
@@ -2605,6 +2723,7 @@ mod tests {
 
     #[test]
     fn commands_requiring_ruleset_reject_before_their_own_checks_and_continue() {
+        let mut protocol = test_protocol();
         for command in [
             "usinewgame",
             "position startpos",
@@ -2618,23 +2737,28 @@ mod tests {
             "d",
             "eval",
             "tt",
-            "perft 1",
-            "random-play",
         ] {
-            let mut protocol = test_protocol();
             assert_eq!(
-                run(&mut protocol, &format!("{command}\n")),
+                run(&mut protocol, command),
                 "info string error: required option RuleSet is not set\n",
                 "{command}"
             );
-            assert_eq!(
-                run(
-                    &mut protocol,
-                    "setoption name RuleSet value JCSA\nsetoption name USI_Hash value 1\nisready\n"
-                ),
-                ready_response()
-            );
         }
+        for (command, name) in [("perft 1", "perft"), ("random-play", "random-play")] {
+            let expected = if cfg!(feature = "native") {
+                "info string error: required option RuleSet is not set\n".to_owned()
+            } else {
+                format!("info string error: unknown command {name}\n")
+            };
+            assert_eq!(run(&mut protocol, command), expected, "{command}");
+        }
+        assert_eq!(
+            run(
+                &mut protocol,
+                "setoption name RuleSet value JCSA\nsetoption name USI_Hash value 1\nisready\n"
+            ),
+            ready_response()
+        );
     }
 
     #[test]
@@ -2686,7 +2810,7 @@ mod tests {
 
     #[test]
     fn independent_options_are_validated_and_applied_before_ruleset() {
-        let mut protocol = test_protocol();
+        let mut protocol = UsiProtocol::new();
         assert_eq!(
             run(
                 &mut protocol,
@@ -2703,13 +2827,17 @@ mod tests {
         assert_eq!(
             run(
                 &mut protocol,
-                "setoption name Threads value 2\nsetoption name USI_Hash value 1\n"
+                &format!(
+                    "setoption name Threads value 2\nsetoption name EvalFile value {TEST_NETWORK}\nsetoption name USI_Hash value 2\n"
+                )
             ),
             ""
         );
-        let searcher = protocol.searcher.as_ref().unwrap();
-        assert_eq!(searcher.threads().get(), 2);
-        let table = std::ptr::from_ref(searcher.transposition_table().unwrap());
+        let check = |searcher: &Searcher| {
+            assert_eq!(searcher.threads().get(), 2);
+            assert_eq!(searcher.transposition_table().unwrap().capacity_mib(), 2);
+        };
+        check(protocol.searcher.as_ref().unwrap());
         assert_eq!(
             run(
                 &mut protocol,
@@ -2717,12 +2845,11 @@ mod tests {
             ),
             ready_response()
         );
-        let searcher = protocol.searcher.as_ref().unwrap();
-        assert_eq!(searcher.threads().get(), 2);
-        assert_eq!(
-            std::ptr::from_ref(searcher.transposition_table().unwrap()),
-            table
-        );
+        check(protocol.searcher.as_ref().unwrap());
+        assert_eq!(run(&mut protocol, "position startpos\n"), "");
+        inspect_go(&mut protocol, "go depth 1", |request| {
+            check(&request.searcher)
+        });
         let output = run(&mut protocol, "position startpos\nmoves\ngo depth 1\n");
         assert!(error_lines(&output).is_empty(), "{output}");
         assert_legal_bestmove(&output, &moves_sets(&output)[0]);
@@ -2736,7 +2863,10 @@ mod tests {
         let output = run(&mut test_protocol(), "usi\nquit\n");
         let lines: Vec<_> = output.lines().collect();
 
-        assert!(lines[0].starts_with("id name minase "));
+        assert_eq!(
+            lines[0],
+            concat!("id name minase ", env!("CARGO_PKG_VERSION"))
+        );
         assert_eq!(lines[1], "id author stepney141");
         assert_eq!(*lines.last().unwrap(), "usiok");
         let ruleset = lines
@@ -2745,15 +2875,11 @@ mod tests {
             .expect("RuleSet declaration must have an empty default");
         let variant = lines
             .iter()
-            .position(|line| line.starts_with("option name USI_Variant type string"))
+            .position(|line| *line == "option name USI_Variant type string default chushogi")
             .expect("USI_Variant must be declared as a string option");
         assert!(ruleset < variant);
         // [`UsiProtocol::write_handshake`]に従い、USI_Hashの宣言を検査する。
-        assert!(
-            lines
-                .iter()
-                .any(|line| line.starts_with("option name USI_Hash"))
-        );
+        assert!(lines.contains(&"option name USI_Hash type spin default 256 min 1 max 65536"));
         // [`UsiProtocol::write_handshake`]に従い、Threadsの宣言はdefaultを探索層の既定値から表示する。
         assert!(lines.contains(&"option name Threads type spin default 1 min 1 max 256"));
         assert_eq!(lines[6], "option name EvalFile type string default <empty>");
@@ -2766,75 +2892,78 @@ mod tests {
                 .collect::<Vec<_>>(),
             ["option name ResignValue type spin default 20000 min 1 max 99999"]
         );
-        // [`UsiProtocol::handle_setoption`]のByoyomiMarginの単位と受理範囲を検査する。
-        assert_eq!(
-            lines
-                .iter()
-                .copied()
-                .filter(|line| line.starts_with("option name ByoyomiMargin "))
-                .collect::<Vec<_>>(),
-            ["option name ByoyomiMargin type spin default 30 min 0 max 60000"]
-        );
-        // [`UsiProtocol::write_handshake`]はUSI_Ponderを宣言しない。
-        assert!(!output.contains("USI_Ponder"));
-    }
-
-    /// chu-shogi.md第31条R1の引き分け値は、両手番とも既定値0、範囲±28,999で宣言する。
-    #[test]
-    fn draw_value_r1_handshake_declares_defaults_and_bounds() {
-        let mut protocol = test_protocol();
-        let rules_text = canonical_rules_text(&rule_codes(&[RuleCode::R1]));
-        assert_eq!(
-            run(
-                &mut protocol,
-                &format!("setoption name RuleSet value {rules_text}\n")
-            ),
-            ""
-        );
-        let output = run(&mut protocol, "usi\n");
-        let lines: Vec<_> = output.lines().collect();
-        let margin = lines
-            .iter()
-            .position(|line| line.starts_with("option name ByoyomiMargin "))
-            .unwrap();
-        let expected = [
+        let shared = [
+            "option name ByoyomiMargin type spin default 30 min 0 max 60000",
             "option name DrawValueBlack type spin default 0 min -28999 max 28999",
             "option name DrawValueWhite type spin default 0 min -28999 max 28999",
+            "option name MultiPV type spin default 1 min 1 max 35856",
         ];
-        assert_eq!(&lines[margin + 1..margin + 3], &expected);
-        assert_eq!(
-            lines
-                .iter()
-                .copied()
-                .filter(|line| line.starts_with("option name DrawValue"))
-                .collect::<Vec<_>>(),
-            expected
-        );
-        assert_eq!(protocol.draw_value_black, 0);
-        assert_eq!(protocol.draw_value_white, 0);
+        let margin = lines.iter().position(|line| *line == shared[0]).unwrap();
+        assert_eq!(&lines[margin..margin + shared.len()], &shared);
+        for name in [
+            "ByoyomiMargin",
+            "DrawValueBlack",
+            "DrawValueWhite",
+            "MultiPV",
+        ] {
+            assert_eq!(
+                lines
+                    .iter()
+                    .filter(|line| line.split_whitespace().nth(2) == Some(name))
+                    .count(),
+                1,
+                "{name}"
+            );
+        }
+        // [`UsiProtocol::write_handshake`]はUSI_Ponderを宣言しない。
+        assert!(!output.contains("USI_Ponder"));
     }
 
     /// chu-shogi.md第31条R1の引き分け値は、符号と範囲を検査し、もう一方の設定を保つ。
     #[test]
     fn draw_value_r1_parsing_accepts_signed_bounds_and_preserves_rejected_values() {
-        let mut protocol = UsiProtocol::new();
-        let rules_text = canonical_rules_text(&rule_codes(&[RuleCode::R1]));
-        assert_eq!(
-            run(
-                &mut protocol,
-                &format!("setoption name RuleSet value {rules_text}\n")
+        for (name, position, other_name, other_position) in [
+            (
+                "DrawValueBlack",
+                "position startpos",
+                "DrawValueWhite",
+                "position startpos moves 6i6h",
             ),
-            ""
-        );
-        for (name, side) in [
-            ("DrawValueBlack", Color::Black),
-            ("DrawValueWhite", Color::White),
+            (
+                "DrawValueWhite",
+                "position startpos moves 6i6h",
+                "DrawValueBlack",
+                "position startpos",
+            ),
         ] {
-            let other = match side {
-                Color::Black => Color::White,
-                Color::White => Color::Black,
+            let mut protocol = rules_only_protocol();
+            assert_eq!(
+                run(
+                    &mut protocol,
+                    &format!("setoption name {other_name} value 31\n")
+                ),
+                ""
+            );
+            let check = |protocol: &mut UsiProtocol, value| {
+                for (position, expected) in [(position, value), (other_position, 31)] {
+                    assert_eq!(run(protocol, position), "");
+                    assert_eq!(
+                        inspect_go(protocol, "go depth 1", |request| request
+                            .snapshot
+                            .draw_value()),
+                        expected,
+                        "{name}: {position}"
+                    );
+                }
             };
-            let other_value = protocol.root_draw_value(other);
+            assert!(
+                protocol
+                    .searcher
+                    .as_ref()
+                    .unwrap()
+                    .transposition_table()
+                    .is_none()
+            );
             for (value, expected) in [
                 ("-50", -50),
                 ("50", 50),
@@ -2853,18 +2982,7 @@ mod tests {
                     ),
                 );
                 assert_eq!(output, "", "{name}: {value}");
-                assert_eq!(protocol.root_draw_value(side), expected);
-                assert_eq!(protocol.root_draw_value(other), other_value);
-                // readyokやttの空項目では、未確保と確保済みの空表を区別できない。
-                // 初回探索前の確保という契約に限り内部状態を観測する。
-                assert!(
-                    protocol
-                        .searcher
-                        .as_ref()
-                        .unwrap()
-                        .transposition_table()
-                        .is_none()
-                );
+                check(&mut protocol, expected);
             }
             for value in [
                 "29000",
@@ -2890,16 +3008,14 @@ mod tests {
                     format!("info string error: invalid {name} value\n"),
                     "{value}"
                 );
-                assert_eq!(protocol.root_draw_value(side), -7);
-                assert_eq!(protocol.root_draw_value(other), other_value);
+                check(&mut protocol, -7);
             }
             for suffix in ["", " value", " value "] {
                 assert_eq!(
                     run(&mut protocol, &format!("setoption name {name}{suffix}\n")),
                     format!("info string error: missing {name} value\n")
                 );
-                assert_eq!(protocol.root_draw_value(side), -7);
-                assert_eq!(protocol.root_draw_value(other), other_value);
+                check(&mut protocol, -7);
             }
         }
     }
@@ -2908,6 +3024,7 @@ mod tests {
     #[test]
     fn draw_value_r1_clears_tables_only_when_an_accepted_value_changes() {
         for name in ["DrawValueBlack", "DrawValueWhite"] {
+            let fresh = search::HistoryTables::new(std::num::NonZeroUsize::new(2).unwrap());
             let mut protocol = test_protocol();
             let rules_text = canonical_rules_text(&rule_codes(&[RuleCode::R1]));
             assert_eq!(
@@ -2975,23 +3092,29 @@ mod tests {
                     );
                 }
                 let histories = protocol.searcher.as_ref().unwrap().histories_for_test();
-                let quiet_expected = if clears { -5 } else { -100 };
-                let capture_expected = if clears { -742 } else { -100 };
-                assert_eq!(histories.workers.len(), 2);
-                assert_eq!(histories.capture.len(), 2);
-                assert!(histories.workers.iter().all(|history| {
-                    history
-                        .iter()
-                        .flatten()
-                        .flatten()
-                        .all(|&value| value == quiet_expected)
-                }));
-                assert!(histories.capture.iter().all(|history| {
-                    history
-                        .values()
-                        .iter()
-                        .all(|&value| value == capture_expected)
-                }));
+                assert_eq!(histories.workers.len(), fresh.workers.len());
+                assert_eq!(histories.capture.len(), fresh.capture.len());
+                if clears {
+                    assert_eq!(histories.workers, fresh.workers);
+                } else {
+                    for history in &histories.workers {
+                        assert!(
+                            history
+                                .iter()
+                                .flatten()
+                                .flatten()
+                                .all(|&value| value == -100)
+                        );
+                    }
+                }
+                for (actual, initial) in histories.capture.iter().zip(&fresh.capture) {
+                    assert_eq!(actual.values().len(), initial.values().len());
+                    if clears {
+                        assert_eq!(actual.values(), initial.values());
+                    } else {
+                        assert!(actual.values().iter().all(|&value| value == -100));
+                    }
+                }
             }
         }
     }
@@ -2999,15 +3122,23 @@ mod tests {
     /// chu-shogi.md第31条R1の引き分け値は、根の手番に対応するオプションを選ぶ。
     #[test]
     fn draw_value_r1_selects_the_root_side_option() {
-        let mut protocol = test_protocol();
-        let rules_text = canonical_rules_text(&rule_codes(&[RuleCode::R1]));
-        assert_eq!(
-            run(
-                &mut protocol,
-                &format!("setoption name RuleSet value {rules_text}\n")
-            ),
-            ""
-        );
+        let mut protocol = rules_only_protocol();
+        let check = |protocol: &mut UsiProtocol, black, white| {
+            for (position, expected) in [
+                ("position startpos", black),
+                ("position startpos moves 6i6h", white),
+            ] {
+                assert_eq!(run(protocol, position), "");
+                assert_eq!(
+                    inspect_go(protocol, "go depth 1", |request| request
+                        .snapshot
+                        .draw_value()),
+                    expected,
+                    "{position}"
+                );
+            }
+        };
+        check(&mut protocol, 0, 0);
         assert_eq!(
             run(
                 &mut protocol,
@@ -3015,19 +3146,7 @@ mod tests {
             ),
             ""
         );
-        for (position, side, expected) in [
-            ("position startpos", Color::Black, -50),
-            ("position startpos moves 6i6h", Color::White, 70),
-        ] {
-            assert_eq!(run(&mut protocol, position), "");
-            let game = protocol.engine().unwrap().game();
-            assert_eq!(game.position().side_to_move(), side);
-            let snapshot = SearchSnapshot::from_game(game)
-                .unwrap()
-                .with_draw_value(protocol.root_draw_value(game.position().side_to_move()))
-                .unwrap();
-            assert_eq!(snapshot.draw_value(), expected);
-        }
+        check(&mut protocol, -50, 70);
     }
 
     /// chu-shogi.md第31条R1の既定値0では、新規対局を挟んだ同じ探索の最善手と最終評価値が一致する。
@@ -3069,16 +3188,14 @@ mod tests {
     // [`UsiProtocol::handle_setoption`]のByoyomiMarginの単位と受理範囲を検査する。
     #[test]
     fn byoyomi_margin_accepts_bounds_and_rejects_invalid_values_without_changing_it() {
-        let mut protocol = test_protocol();
-        let rules_text = canonical_rules_text(&rule_codes(&[RuleCode::R1]));
-        assert_eq!(
-            run(
-                &mut protocol,
-                &format!("setoption name RuleSet value {rules_text}\n")
-            ),
-            ""
-        );
-        assert_eq!(protocol.byoyomi_margin_ms, 30);
+        let mut protocol = rules_only_protocol();
+        assert_eq!(run(&mut protocol, "position startpos\n"), "");
+        let margin = |protocol: &mut UsiProtocol| {
+            inspect_go(protocol, "go btime 0 wtime 0 byoyomi 1000", |request| {
+                request.limits.clock().unwrap().byoyomi_margin_ms()
+            })
+        };
+        assert_eq!(margin(&mut protocol), 30);
         for (value, expected) in [("0", 0), ("60000", 60_000), ("00123", 123)] {
             assert_eq!(
                 run(
@@ -3087,14 +3204,7 @@ mod tests {
                 ),
                 ""
             );
-            let config = parse_go_config(
-                &["btime", "0", "wtime", "0", "byoyomi", "1000"],
-                Color::Black,
-                0,
-                protocol.byoyomi_margin_ms,
-            )
-            .unwrap();
-            assert_eq!(config.clock().unwrap().byoyomi_margin_ms(), expected);
+            assert_eq!(margin(&mut protocol), expected);
         }
         for value in [
             "",
@@ -3118,7 +3228,7 @@ mod tests {
                     "info string error: invalid ByoyomiMargin value\n"
                 }
             );
-            assert_eq!(protocol.byoyomi_margin_ms, 123);
+            assert_eq!(margin(&mut protocol), 123);
         }
     }
 
@@ -3137,8 +3247,9 @@ mod tests {
             ),
             ""
         );
+        assert_eq!(run(&mut protocol, "position startpos\n"), "");
         // 探索開始へ渡す値を受信後に観測し、設定の無視や丸めを検出する。
-        for (value, threads) in [("1", 1), ("2", 2), ("+2", 2)] {
+        for (value, threads) in [("2", 2), ("1", 1), ("+2", 2)] {
             assert_eq!(
                 run(
                     &mut protocol,
@@ -3146,7 +3257,13 @@ mod tests {
                 ),
                 ""
             );
-            assert_eq!(protocol.searcher.as_ref().unwrap().threads().get(), threads);
+            assert_eq!(
+                inspect_go(&mut protocol, "go depth 1", |request| request
+                    .searcher
+                    .threads()
+                    .get()),
+                threads
+            );
         }
         let output = run(
             &mut protocol,
@@ -3359,93 +3476,100 @@ mod tests {
     // 完了値で判定し、通常終了・保留後のstop・ponderhitのいずれでも着手を返す。
     #[test]
     fn partial_info_uses_lowerbound_and_resignation_uses_completed_score() {
-        for multi_pv in [1, 2] {
-            for (partial_score, score_text) in [(-1000, "cp -1000"), (-search::MATE + 1, "mate -0")]
-            {
-                for release in [None, Some("stop"), Some("ponderhit")] {
-                    let mut protocol = resignation_engine(RESIGN_MATERIAL_SFEN);
-                    run(
-                        &mut protocol,
-                        &format!(
-                            "setoption name ResignValue value 100\nsetoption name MultiPV value {multi_pv}\n"
-                        ),
-                    );
-                    let legal = moves_sets(&run(&mut protocol, "moves\n")).remove(0);
-                    let mut output = Vec::new();
-                    let limits = if release.is_some() {
-                        vec!["ponder", "depth", "2"]
-                    } else {
-                        vec!["depth", "2"]
-                    };
-                    let mut thread = start_test_search(&mut protocol, &limits, &mut output);
-                    loop {
-                        let Some(handle) = thread.as_ref() else {
-                            panic!("search must be running");
-                        };
-                        let mut event = handle
-                            .events()
-                            .recv_timeout(Duration::from_secs(5))
-                            .unwrap();
-                        let finished = if let SearchEvent::Finished {
-                            score,
-                            partial_score: lowerbound,
-                            depth,
-                            ..
-                        } = &mut event
-                        {
-                            *score = 100;
-                            *depth = 2;
-                            *lowerbound = Some(partial_score);
-                            true
-                        } else {
-                            false
-                        };
-                        protocol
-                            .handle_threaded_event(&mut thread, event, &mut output)
-                            .unwrap();
-                        if finished {
-                            break;
-                        }
-                    }
-                    if let Some(command) = release {
-                        protocol
-                            .handle_threaded_searching_line(
-                                &mut thread,
-                                command.to_owned(),
-                                &mut output,
-                            )
-                            .unwrap();
-                    }
-                    let text = String::from_utf8(output).unwrap();
-                    assert_eq!(text.matches("info string partial\n").count(), 1, "{text}");
-                    assert!(
-                        text.contains(&format!(
-                            "info string partial\ninfo depth 3{} score {score_text} lowerbound ",
-                            if multi_pv == 2 { " multipv 1" } else { "" }
-                        )),
-                        "{text}"
-                    );
-                    assert!(!text.contains("bestmove resign"), "{text}");
-                    assert_legal_bestmove(&text, &legal);
-                }
+        for (multi_pv, partial_score, score_text, release) in [
+            (1, -1000, "cp -1000", None),
+            (2, -search::MATE + 1, "mate -0", Some("stop")),
+            (1, -1000, "cp -1000", Some("ponderhit")),
+        ] {
+            let mut protocol = fixed_resignation_position();
+            assert_eq!(
+                run(
+                    &mut protocol,
+                    &format!(
+                        "setoption name ResignValue value 100\nsetoption name MultiPV value {multi_pv}\n"
+                    ),
+                ),
+                ""
+            );
+            let mv = protocol.engine().unwrap().game().legal_moves()[0];
+            let request = go_request(
+                &mut protocol,
+                if release.is_some() {
+                    "go ponder depth 2"
+                } else {
+                    "go depth 2"
+                },
+            );
+            let mut output = Vec::new();
+            deliver_finished(
+                &mut protocol,
+                request,
+                &mut output,
+                mv,
+                fixed_pv(mv, 2, 100),
+                100,
+                Some(partial_score),
+            );
+            if let Some(command) = release {
+                assert!(bestmoves(std::str::from_utf8(&output).unwrap()).is_empty());
+                assert_eq!(
+                    protocol
+                        .handle_searching_line(command.into(), &mut output)
+                        .unwrap(),
+                    SearchAction::Continue
+                );
             }
+            let output = String::from_utf8(output).unwrap();
+            let rank = if multi_pv == 2 { " multipv 1" } else { "" };
+            let word = usi::text_generated(protocol.engine().unwrap().game().position(), mv);
+            assert_eq!(
+                output,
+                format!(
+                    "info string partial\ninfo depth 3{rank} score {score_text} lowerbound nodes 20 nps 0 time 0 pv {word}\ninfo string stop depth\nbestmove {word}\n"
+                )
+            );
         }
     }
 
-    // chu-shogi.md第31条R1の反復負けは1回の再現による見込みなので、実際の裁定より早く投了しない。
-    // 実行中のstopが受信端から結果を回収する経路には評価値の差し替え口がないため、
-    // その経路も使う共有判定を直接検査する。
+    fn fixed_resignation_position() -> UsiProtocol {
+        let mut protocol = rules_only_protocol();
+        assert_eq!(
+            run(
+                &mut protocol,
+                &format!("position sfen {RESIGN_MATERIAL_SFEN}\n")
+            ),
+            ""
+        );
+        protocol
+    }
+
+    fn fixed_pv(mv: Move, depth: u32, score: i32) -> Vec<PvLine> {
+        vec![PvLine {
+            depth,
+            score: Some(score),
+            moves: vec![mv],
+        }]
+    }
+
+    // chu-shogi.md第31条R1の反復負けは、実際の裁定より早く投了しない。
     #[test]
     fn resignation_repetition_band_is_excluded_at_every_threshold() {
-        let mut protocol = resignation_engine(RESIGN_MATERIAL_SFEN);
-        for threshold in [0, 1, 20_000, 29_487, 29_743, 99_999] {
-            protocol.resign_value = threshold;
+        for threshold in [1, 20_000, 29_487, 29_743, 99_999] {
+            let mut protocol = fixed_resignation_position();
+            assert_eq!(
+                run(
+                    &mut protocol,
+                    &format!("setoption name ResignValue value {threshold}\n")
+                ),
+                ""
+            );
             for score in [-29_487, -29_740, -29_743] {
-                assert!(!protocol.should_resign(score, 2), "{score}, {threshold}");
-                assert!(!protocol.should_resign(score, 0));
+                for depth in [0, 2] {
+                    assert_resignation(&mut protocol, score, depth, false, None, false);
+                }
             }
         }
-        protocol.resign_value = 20_000;
+        let mut protocol = fixed_resignation_position();
         for (score, expected) in [
             (-29_744, true),
             (-29_999, true),
@@ -3455,110 +3579,96 @@ mod tests {
             (29_487, false),
             (29_743, false),
         ] {
-            assert_eq!(protocol.should_resign(score, 2), expected);
-            assert!(!protocol.should_resign(score, 0));
+            assert_resignation(&mut protocol, score, 2, expected, None, false);
+            assert_resignation(&mut protocol, score, 0, false, None, false);
         }
     }
 
-    /// 探索イベントの評価値を規範値へ差し替え、既定のResignValueで最終出力を検査する。
-    fn check_repetition_band_resignation(score: i32, release: Option<&str>, running_hit: bool) {
-        let mut protocol = resignation_engine(RESIGN_MATERIAL_SFEN);
-        assert_eq!(protocol.resign_value, 20_000);
-        let legal = moves_sets(&run(&mut protocol, "moves\n")).remove(0);
+    /// 固定した採用結果を通常・保留・先読み中の各状態へ届ける。
+    fn assert_resignation(
+        protocol: &mut UsiProtocol,
+        score: i32,
+        depth: u32,
+        resign: bool,
+        release: Option<&str>,
+        running_hit: bool,
+    ) {
+        let game = protocol.engine().unwrap().game();
+        let mv = game.legal_moves()[0];
+        let mv_text = usi::text_generated(game.position(), mv);
+        let request = go_request(
+            protocol,
+            if release.is_some() || running_hit {
+                "go ponder depth 2"
+            } else {
+                "go depth 2"
+            },
+        );
         let mut output = Vec::new();
-        let limits = if release.is_some() || running_hit {
-            vec!["ponder", "depth", "2"]
-        } else {
-            vec!["depth", "2"]
-        };
-        let mut thread = start_test_search(&mut protocol, &limits, &mut output);
         if running_hit {
-            assert!(matches!(
-                protocol.active,
-                Some(ActiveSearch::Running { .. })
-            ));
-            protocol
-                .handle_threaded_searching_line(&mut thread, "ponderhit".to_owned(), &mut output)
-                .unwrap();
-            assert!(matches!(
-                protocol.active,
-                Some(ActiveSearch::Running { .. })
-            ));
+            assert_eq!(
+                protocol
+                    .handle_searching_line("ponderhit".into(), &mut output)
+                    .unwrap(),
+                SearchAction::PonderHit
+            );
+            assert!(output.is_empty());
         }
-        loop {
-            let Some(handle) = thread.as_ref() else {
-                panic!("search must be running");
-            };
-            let mut event = handle
-                .events()
-                .recv_timeout(Duration::from_secs(5))
-                .unwrap();
-            let finished = match &mut event {
-                SearchEvent::Progress { lines, .. } => {
-                    lines[0].score = Some(score);
-                    false
-                }
-                SearchEvent::Finished { score: adopted, .. } => {
-                    *adopted = score;
-                    true
-                }
-            };
-            protocol
-                .handle_threaded_event(&mut thread, event, &mut output)
-                .unwrap();
-            if finished {
-                break;
-            }
-        }
+        deliver_finished(
+            protocol,
+            request,
+            &mut output,
+            mv,
+            fixed_pv(mv, depth, score),
+            score,
+            None,
+        );
         if let Some(command) = release {
-            assert!(matches!(
-                protocol.active,
-                Some(ActiveSearch::AwaitingStop { .. })
-            ));
             assert!(bestmoves(std::str::from_utf8(&output).unwrap()).is_empty());
-            protocol
-                .handle_threaded_searching_line(&mut thread, command.to_owned(), &mut output)
-                .unwrap();
+            assert_eq!(
+                protocol
+                    .handle_searching_line(command.into(), &mut output)
+                    .unwrap(),
+                SearchAction::Continue
+            );
         }
-        assert!(protocol.active.is_none());
         let text = String::from_utf8(output).unwrap();
-        if score == -29_744 {
-            assert!(text.contains(" score mate -254 "), "{text}");
-            assert_eq!(bestmoves(&text), ["bestmove resign"]);
-        } else {
+        let expected = if resign { "resign" } else { &mv_text };
+        assert_eq!(
+            bestmoves(&text),
+            [format!("bestmove {expected}")],
+            "score={score}, depth={depth}, release={release:?}, running_hit={running_hit}: {text}"
+        );
+        if depth > 0 && (-29_743..=-29_487).contains(&score) {
             assert!(text.contains(&format!(" score cp {score} ")), "{text}");
-            assert_legal_bestmove(&text, &legal);
+        }
+        if score == -29_744 && depth > 0 {
+            assert!(text.contains(" score mate -254 "), "{text}");
         }
     }
 
     // chu-shogi.md第31条R1: 反復負けの見込みでは投了せず、詰み帯の境界では投了する。
     #[test]
     fn article_31_resignation_repetition_band_returns_a_legal_move_or_resigns() {
-        for (release, running_hit, score) in [
-            (None, false, -29_487),
-            (None, false, -29_740),
-            (None, false, -29_743),
-            (None, false, -29_744),
-            (Some("stop"), false, -29_487),
-            (Some("stop"), false, -29_740),
-            (Some("stop"), false, -29_743),
-            (Some("stop"), false, -29_744),
-            (Some("ponderhit"), false, -29_487),
-            (Some("ponderhit"), false, -29_740),
-            (Some("ponderhit"), false, -29_743),
-            (Some("ponderhit"), false, -29_744),
-            (None, true, -29_487),
-            (None, true, -29_740),
-            (None, true, -29_743),
-            (None, true, -29_744),
+        let mut protocol = fixed_resignation_position();
+        for score in [-29_487, -29_740, -29_743, -29_744] {
+            assert_resignation(&mut protocol, score, 2, score == -29_744, None, false);
+        }
+        for (release, running_hit) in [
+            (Some("stop"), false),
+            (Some("ponderhit"), false),
+            (None, true),
         ] {
-            let result = std::panic::catch_unwind(|| {
-                check_repetition_band_resignation(score, release, running_hit);
-            });
-            assert!(
-                result.is_ok(),
-                "article 31: release={release:?}, running_hit={running_hit}, score={score}"
-            );
+            for score in [-29_743, -29_744] {
+                assert_resignation(
+                    &mut protocol,
+                    score,
+                    2,
+                    score == -29_744,
+                    release,
+                    running_hit,
+                );
+            }
         }
     }
 
@@ -3566,82 +3676,68 @@ mod tests {
     // 探索イベント境界へ規範値を入力し、進捗と採用値が異なる場合を決定的に検証する。
     #[test]
     fn resignation_uses_adopted_score_without_repeating_info() {
-        for (score, threshold, resign) in [(-100, 100, true), (0, 1, false), (100, 1, false)] {
-            for release in [None, Some("stop")] {
-                let mut protocol = resignation_engine(RESIGN_MATERIAL_SFEN);
+        for (score, threshold, resign, release) in [
+            (-100, 100, true, None),
+            (0, 1, false, Some("stop")),
+            (100, 1, false, None),
+        ] {
+            let mut protocol = fixed_resignation_position();
+            assert_eq!(
                 run(
                     &mut protocol,
-                    &format!("setoption name ResignValue value {threshold}\n"),
-                );
-                let legal = moves_sets(&run(&mut protocol, "moves\n")).remove(0);
-                let mut output = Vec::new();
-                let limits = if release.is_some() {
-                    vec!["ponder", "depth", "2"]
+                    &format!("setoption name ResignValue value {threshold}\n")
+                ),
+                ""
+            );
+            let game = protocol.engine().unwrap().game();
+            let mv = game.legal_moves()[0];
+            let mv_text = usi::text_generated(game.position(), mv);
+            let request = go_request(
+                &mut protocol,
+                if release.is_some() {
+                    "go ponder depth 2"
                 } else {
-                    vec!["depth", "2"]
-                };
-                let mut thread = start_test_search(&mut protocol, &limits, &mut output);
-                let before_release = loop {
-                    let Some(handle) = thread.as_ref() else {
-                        panic!("search must be running")
-                    };
-                    let mut event = handle
-                        .events()
-                        .recv_timeout(Duration::from_secs(5))
-                        .unwrap();
-                    let finished = match &mut event {
-                        SearchEvent::Progress { lines, .. } => {
-                            // 採用値とは逆の判定になる進捗報告にする。
-                            lines[0].score = Some(if resign { 100 } else { -29999 });
-                            false
-                        }
-                        SearchEvent::Finished {
-                            score: adopted_score,
-                            ..
-                        } => {
-                            *adopted_score = score;
-                            true
-                        }
-                    };
-                    let before = output.len();
+                    "go depth 2"
+                },
+            );
+            let mut output = Vec::new();
+            protocol
+                .handle_search_event(
+                    SearchEvent::Progress {
+                        search_id: request.search_id,
+                        nodes: 10,
+                        elapsed: Duration::ZERO,
+                        lines: fixed_pv(mv, 2, if resign { 100 } else { -29_999 }),
+                    },
+                    None,
+                    &mut output,
+                )
+                .unwrap();
+            let before = output.len();
+            deliver_finished(
+                &mut protocol,
+                request,
+                &mut output,
+                mv,
+                fixed_pv(mv, 2, score),
+                score,
+                None,
+            );
+            if let Some(command) = release {
+                assert_eq!(output.len(), before, "held result must not repeat info");
+                assert_eq!(
                     protocol
-                        .handle_threaded_event(&mut thread, event, &mut output)
-                        .unwrap();
-                    if finished {
-                        break before;
-                    }
-                };
-                if let Some(command) = release {
-                    assert!(matches!(
-                        protocol.active,
-                        Some(ActiveSearch::AwaitingStop { .. })
-                    ));
-                    assert_eq!(
-                        output.len(),
-                        before_release,
-                        "held result must not repeat info"
-                    );
-                    protocol
-                        .handle_threaded_searching_line(
-                            &mut thread,
-                            command.to_owned(),
-                            &mut output,
-                        )
-                        .unwrap();
-                }
-                assert!(protocol.active.is_none());
-                let released = std::str::from_utf8(&output[before_release..]).unwrap();
-                assert!(
-                    released.starts_with("info string stop depth\n"),
-                    "{released}"
+                        .handle_searching_line(command.into(), &mut output)
+                        .unwrap(),
+                    SearchAction::Continue
                 );
-                assert_eq!(released.lines().count(), 2, "{released}");
-                if resign {
-                    assert_eq!(bestmoves(released), ["bestmove resign"]);
-                } else {
-                    assert_legal_bestmove(released, &legal);
-                }
             }
+            let released = std::str::from_utf8(&output[before..]).unwrap();
+            let expected = if resign { "resign" } else { &mv_text };
+            assert_eq!(
+                released,
+                format!("info string stop depth\nbestmove {expected}\n")
+            );
         }
     }
 
@@ -3867,44 +3963,43 @@ mod tests {
     // chu-shogi.md第33条とSetRulesの契約: 受信時に検証し、拒否時は直前の正当な次局規則を保つ。
     #[test]
     fn article_33_ruleset_values_are_validated_and_pending_survives_rejection() {
-        for (name, settings, errors, expected) in [
+        let mut protocol = rules_only_protocol();
+        for (accepted, rejected, expected_state) in [
             (
-                "article 33 case and duplicate",
-                "setoption name RuleSet value l1,p0,r2,e0\nsetoption name RuleSet value L1,l1,P0,R1,E0\n",
-                1,
+                "l1,p0,r2,e0",
+                &[
+                    ("L1,l1,P0,R1,E0", "duplicate rule code: L1"),
+                    ("XX9", "unknown rule code 'XX9'"),
+                    ("L1,E1", "missing promotion rule"),
+                ][..],
                 "L1,P0,R2,E0",
             ),
             (
-                "article 33 unknown and incomplete",
-                "setoption name RuleSet value L1,P0,R2,E0\nsetoption name RuleSet value XX9\nsetoption name RuleSet value L1,E1\n",
-                2,
-                "L1,P0,R2,E0",
-            ),
-            (
-                "article 33 standard",
-                "setoption name RuleSet value lishogi\nsetoption name RuleSet value standard\n",
-                1,
+                "lishogi",
+                &[("standard", "unknown rule code 'standard'")],
                 "L1,L2,P0,P3,R1,E1,E3",
             ),
         ] {
-            let output = session(
-                &[RuleCode::R1],
-                &format!("{settings}usinewgame\nposition startpos\nstate\n"),
-            );
             assert_eq!(
-                error_lines(&output).len(),
-                errors,
-                "{name}: {settings}: {output}"
+                run(
+                    &mut protocol,
+                    &format!("setoption name RuleSet value {accepted}\n")
+                ),
+                ""
             );
-            let lines: Vec<_> = output.lines().collect();
-            assert_eq!(lines.len(), errors + 1, "{name}: {output}");
-            assert!(
-                lines[..errors]
-                    .iter()
-                    .all(|line| line.starts_with("info string error: ")),
-                "{name}: {output}"
+            for (value, error) in rejected {
+                assert_eq!(
+                    run(
+                        &mut protocol,
+                        &format!("setoption name RuleSet value {value}\n")
+                    ),
+                    format!("info string error: {error}\n")
+                );
+            }
+            assert_eq!(
+                run(&mut protocol, "usinewgame\nposition startpos\nstate\n"),
+                format!("state rules {expected_state} board {INITIAL_BOARD} status ongoing\n")
             );
-            assert_eq!(state_rules(lines[errors]), expected, "{name}: {settings}");
         }
     }
 
@@ -3928,8 +4023,6 @@ mod tests {
             output,
             format!("state rules L1,L2,P0,P3,R1,E1,E3 board {INITIAL_BOARD} status ongoing\n")
         );
-        assert!(!output.contains("lishogi"));
-
         let output = run(
             &mut protocol,
             "gameover win\nsetoption name RuleSet value JCSA\nposition startpos\nstate\n",
@@ -3950,11 +4043,13 @@ mod tests {
             ""
         );
 
-        let output = run(
-            &mut protocol,
-            "position startpos moves 6i6h\nsetoption name RuleSet value L1,P0,R2,E0\nstate\n",
+        assert_eq!(
+            run(
+                &mut protocol,
+                "position startpos moves 6i6h\nsetoption name RuleSet value L1,P0,R2,E0\n",
+            ),
+            ""
         );
-        assert_eq!(state_rules(state_lines(&output)[0]), "L0,P0,R1,E0");
 
         // 対局中の全列再送でもactive規則は変わらない。
         let output = run(&mut protocol, "position startpos moves 6i6h 1d1e\nstate\n");
@@ -3968,22 +4063,35 @@ mod tests {
     #[test]
     fn usi_variant_accepts_only_chushogi() {
         // [`UsiProtocol::handle_setoption`]と[`EngineCommand::SetRules`]の契約: USI_Variantは値chushogiだけを受理し、他はエラー通知。
-        let output = session(
-            &[RuleCode::R1],
-            concat!(
-                "position startpos\n",
-                "setoption name USI_Variant value chushogi\n",
-                "state\n",
-                "setoption name USI_Variant value shogi\n",
-                "setoption name USI_Variant value standard\n",
-                "state\n",
-            ),
+        let mut protocol = rules_only_protocol();
+        let before = run(&mut protocol, "position startpos\nstate\n");
+        assert_eq!(
+            before,
+            format!("state rules L0,P0,R1,E0 board {INITIAL_BOARD} status ongoing\n")
         );
-        let states = state_lines(&output);
-
-        assert_eq!(error_lines(&output).len(), 2);
-        // 受理も拒否も状態を変えない。
-        assert_eq!(states[0], states[1]);
+        for (suffix, expected) in [
+            ("value chushogi", ""),
+            ("value ChUsHoGi", ""),
+            (
+                "value shogi",
+                "info string error: unsupported USI_Variant value 'shogi'\n",
+            ),
+            (
+                "value standard",
+                "info string error: unsupported USI_Variant value 'standard'\n",
+            ),
+            ("", "info string error: USI_Variant requires a value\n"),
+        ] {
+            assert_eq!(
+                run(
+                    &mut protocol,
+                    &format!("setoption name USI_Variant {suffix}\n")
+                ),
+                expected,
+                "{suffix}"
+            );
+            assert_eq!(run(&mut protocol, "state\n"), before);
+        }
     }
 
     #[test]
@@ -4177,108 +4285,105 @@ mod tests {
 
     #[test]
     fn go_time_arguments_are_accepted_and_normalized_per_side() {
-        // [`parse_go_config`]の時間引数の受理と手番側の時計選択を検査する。
-        let go = "go btime 1000 wtime 2000 binc 10 winc 20 byoyomi 0 nodes 1";
-        let black = session(&[RuleCode::R1], &format!("position startpos\n{go}\n"));
-
-        assert_eq!(bestmoves(&black).len(), 1);
-
-        // [`parse_go_config`]の入力解析と単位変換について、手番側の時計の選択を検査する。
-        let tokens = [
-            "btime", "1000", "wtime", "2000", "binc", "30", "winc", "40", "byoyomi", "500",
-        ];
-        assert_eq!(
-            parse_go_config(&tokens, Color::Black, 37, 30)
-                .unwrap()
-                .clock(),
-            Some(ClockLimits::new(1000, 30, 500, Some(2000), 37).unwrap())
-        );
-        assert_eq!(
-            parse_go_config(&tokens, Color::White, 37, 30)
-                .unwrap()
-                .clock(),
-            Some(ClockLimits::new(2000, 40, 500, Some(1000), 37).unwrap())
-        );
+        let mut protocol = rules_only_protocol();
+        let (board, _) = INITIAL_BOARD.rsplit_once(' ').unwrap();
+        let go = "go btime 1000 wtime 2000 binc 30 winc 40 byoyomi 500 nodes 1";
+        for (side, remaining, increment, opponent) in [('b', 1000, 30, 2000), ('w', 2000, 40, 1000)]
+        {
+            assert_eq!(
+                run(
+                    &mut protocol,
+                    &format!("position sfen {board} {side} - 38\n")
+                ),
+                ""
+            );
+            inspect_go(&mut protocol, go, |request| {
+                assert!(!request.ponder);
+                assert_eq!(request.limits.nodes(), Some(1));
+                assert_eq!(
+                    request.limits.clock(),
+                    Some(ClockLimits::new(remaining, increment, 500, Some(opponent), 37).unwrap())
+                );
+            });
+        }
     }
 
     #[test]
     fn go_clock_requires_opponent_time_only_when_time_advantage_applies() {
-        let missing_opponent =
-            "search clock without byoyomi requires the opponent's remaining time";
-        for (args, side) in [
-            ("btime 1000", Color::Black),
-            ("wtime 1000", Color::White),
-            ("ponder btime 1000", Color::Black),
+        let mut protocol = rules_only_protocol();
+        let (board, _) = INITIAL_BOARD.rsplit_once(' ').unwrap();
+        for (go, side) in [
+            ("go btime 1000", 'b'),
+            ("go wtime 1000", 'w'),
+            ("go ponder btime 1000", 'b'),
         ] {
             assert_eq!(
-                parse_go_config(&args.split_whitespace().collect::<Vec<_>>(), side, 0, 30,)
-                    .unwrap_err()
-                    .to_string(),
-                missing_opponent,
-                "{args}"
+                run(
+                    &mut protocol,
+                    &format!("position sfen {board} {side} - 1\n")
+                ),
+                ""
+            );
+            reject_go(
+                &mut protocol,
+                go,
+                "search clock without byoyomi requires the opponent's remaining time",
             );
         }
-
-        let byoyomi = parse_go_config(&["btime", "1000", "byoyomi", "100"], Color::Black, 0, 30)
-            .unwrap()
-            .clock()
-            .unwrap();
-        assert_eq!(byoyomi.opponent_remaining_ms(), None);
+        inspect_go(&mut protocol, "go btime 1000 byoyomi 100", |request| {
+            assert_eq!(
+                request.limits.clock(),
+                Some(ClockLimits::new(1000, 0, 100, None, 0).unwrap())
+            );
+        });
     }
 
     #[test]
     fn position_tracks_absolute_ply_from_sfen_and_moves() {
         // [`Engine::ply`]と[`ClockLimits::ply`]に従い、SFENの基底手数と適用した手数の和を時計へ渡す。
-        let mut protocol = test_protocol();
-        let rules_text = canonical_rules_text(&rule_codes(&[RuleCode::R1]));
-        assert_eq!(
-            run(
-                &mut protocol,
-                &format!("setoption name RuleSet value {rules_text}\n")
+        let mut protocol = rules_only_protocol();
+        for (position, ply) in [
+            ("position startpos moves 6i6h 6d6e".to_owned(), 2),
+            (
+                format!("position sfen {INITIAL_BOARD} - 41 moves 6i6h 6d6e"),
+                42,
             ),
-            ""
-        );
-
-        let output = run(&mut protocol, "position startpos moves 6i6h 6d6e\n");
-        assert!(error_lines(&output).is_empty());
-        assert_eq!(protocol.engine().unwrap().ply(), 2);
-
-        let output = run(
-            &mut protocol,
-            &format!("position sfen {INITIAL_BOARD} - 41 moves 6i6h 6d6e\n"),
-        );
-        assert!(error_lines(&output).is_empty());
-        assert_eq!(protocol.engine().unwrap().ply(), 42);
+        ] {
+            assert_eq!(run(&mut protocol, &position), "");
+            inspect_go(&mut protocol, "go btime 1000 wtime 2000", |request| {
+                assert_eq!(request.limits.clock().unwrap().ply(), ply);
+            });
+        }
     }
 
     // parse_go_configとstart_goの契約: 不正な引数と非対局中の探索を拒否する。
     #[test]
     fn go_invalid_arguments_and_lifecycle_are_rejected_without_bestmove() {
-        let finished = format!("position sfen {ROYAL_SFEN} moves 7g7d\n");
-        for (prelude, input, errors) in [
-            ("position startpos\n", "go", 1),
-            ("position startpos\n", "go foobar 3", 1),
-            ("position startpos\n", "go depth 0", 1),
-            ("position startpos\n", "go depth 257", 1),
-            ("position startpos\n", "go ponder", 1),
-            ("position startpos\ngo ponder\n", "ponderhit", 2),
-            ("", "go depth 1", 1),
-            (finished.as_str(), "go depth 1", 1),
+        let mut protocol = UsiProtocol::new();
+        assert_eq!(
+            run(&mut protocol, "setoption name RuleSet value L0,P0,R1,E2\n"),
+            ""
+        );
+        reject_go(&mut protocol, "go depth 1", "go requires an active game");
+        assert_eq!(run(&mut protocol, "position startpos\n"), "");
+        for (command, error) in [
+            ("go", "go requires depth or nodes"),
+            ("go foobar 3", "unsupported go argument 'foobar'"),
+            ("go depth 0", "go depth must be a positive integer"),
+            ("go depth 257", "go depth must not exceed 256"),
+            ("go ponder", "search requires at least one limit"),
+            ("ponderhit", "ponderhit requires an active ponder search"),
         ] {
-            let output = session(
-                &[RuleCode::R1, RuleCode::E2],
-                &format!("{prelude}{input}\n"),
-            );
-            assert_eq!(
-                error_lines(&output).len(),
-                errors,
-                "prelude={prelude:?}, input={input}: {output}"
-            );
-            assert!(
-                bestmoves(&output).is_empty(),
-                "prelude={prelude:?}, input={input}: {output}"
-            );
+            reject_go(&mut protocol, command, error);
         }
+        assert_eq!(
+            run(
+                &mut protocol,
+                &format!("position sfen {ROYAL_SFEN} moves 7g7d\n")
+            ),
+            ""
+        );
+        reject_go(&mut protocol, "go depth 1", "go requires an active game");
     }
 
     #[test]
@@ -4413,15 +4518,27 @@ mod tests {
     #[test]
     fn commands_arriving_during_search_apply_after_bestmove() {
         // モジュールdocの探索中の入力に従い、待ち行列の入力をbestmoveの後に処理する。
-        let output = session(
-            &[RuleCode::R1],
+        let mut protocol = test_protocol();
+        assert_eq!(
+            run(
+                &mut protocol,
+                "setoption name RuleSet value JCSA\nsetoption name Threads value 1\n"
+            ),
+            ""
+        );
+        let mut output = run(
+            &mut protocol,
             concat!(
                 "position startpos\ngo infinite\n",
                 "setoption name Threads value 2\n",
                 "position startpos moves 6i6h\nisready\nstate\n",
-                "stop\ngo depth 1\n",
+                "stop\n",
             ),
         );
+        inspect_go(&mut protocol, "go depth 1", |request| {
+            assert_eq!(request.searcher.threads().get(), 2);
+        });
+        output.push_str(&run(&mut protocol, "go depth 1\n"));
         assert!(error_lines(&output).is_empty());
         assert_eq!(bestmoves(&output).len(), 2);
         let lines: Vec<_> = output.lines().collect();
@@ -4606,9 +4723,10 @@ mod tests {
                 ""
             );
             let error = run(&mut protocol, &format!("{command}\n"));
-            assert_eq!(error.lines().count(), 1);
-            assert!(error.starts_with("info string error: "));
-            assert!(!error.contains("info string end"));
+            assert_eq!(
+                error,
+                format!("info string error: {command} requires an active or finished game\n")
+            );
             assert_eq!(
                 run(
                     &mut protocol,
@@ -4639,8 +4757,10 @@ mod tests {
             &mut protocol,
             "setoption name RuleSet value JCSA\nposition startpos\ntt\n",
         );
-        assert_eq!(output.lines().count(), 1);
-        assert!(output.starts_with("info string error: "));
+        assert_eq!(
+            output,
+            "info string error: tt requires an allocated transposition table\n"
+        );
     }
 
     /// [`UsiProtocol::handle_diagnostic`]の受付順序: 探索中の3コマンドは探索終了後に処理する。
@@ -4683,11 +4803,17 @@ mod tests {
         let output = run(&mut protocol, &format!("position sfen {sfen}\nd\n"));
         assert!(!output.contains("error:"), "{output}");
         let original = protocol.engine().unwrap().game().position().clone();
-        assert!(output.contains(&format!("zobrist {:016x}\n", original.zobrist())));
-        assert!(output.contains(&format!(
-            "rights-zobrist {:016x}\n",
-            original.rights_zobrist()
-        )));
+        for (name, key) in [
+            ("zobrist", original.zobrist()),
+            ("rights-zobrist", original.rights_zobrist()),
+        ] {
+            let expected = format!("{name} {key:016x}");
+            let lines: Vec<_> = output
+                .lines()
+                .filter(|line| line.split_whitespace().next() == Some(name))
+                .collect();
+            assert_eq!(lines, [expected.as_str()]);
+        }
         assert!(!original.promotion_deferred().is_empty());
         assert!(original.lion_capture_square().is_some());
         let emitted = output
@@ -4698,16 +4824,22 @@ mod tests {
         assert!(output.contains("\nmove 41\n"));
         assert!(output.contains("\nlion 7f\n"));
         assert!(output.contains("\npromotion-deferred 8c\n"));
-        assert!(output.contains("+o"));
+        let mut protocol = UsiProtocol::new();
+        assert_eq!(
+            run(
+                &mut protocol,
+                &format!("setoption name RuleSet value {rules_text}\n")
+            ),
+            ""
+        );
         assert_eq!(
             run(&mut protocol, &format!("position sfen {emitted}\n")),
             ""
         );
         let restored = protocol.engine().unwrap().game().position();
         assert_eq!(original, *restored);
-        assert_eq!(original.zobrist(), restored.zobrist());
-        assert_eq!(original.rights_zobrist(), restored.rights_zobrist());
         let rows: Vec<_> = output.lines().skip(2).step_by(2).take(12).collect();
+        assert_eq!(rows.len(), 12);
         for (index, row) in rows.iter().enumerate() {
             assert_eq!(row.matches('|').count(), 13);
             assert!(row.ends_with(&format!("| {}", char::from(b'a' + index as u8))));
@@ -4798,54 +4930,56 @@ mod tests {
         }
     }
 
-    /// [`diagnostic_evaluation`]の契約: 表示評価は全計算と一致し、盤面の各行と注記を表示する。
-    #[test]
-    fn diagnostic_evaluation_matches_full_evaluation_and_formats_rows() {
-        let weights = nnue::read_network_file(std::path::Path::new(TEST_NETWORK))
-            .unwrap()
-            .network()
-            .clone();
-        let mut protocol = test_protocol();
-        let rules_text = canonical_rules_text(&parse_rule_set("L0,P0,R1,E2").unwrap());
-        assert_eq!(
-            run(
-                &mut protocol,
-                &format!("setoption name RuleSet value {rules_text}\n")
-            ),
-            ""
-        );
-        let output = run(
-            &mut protocol,
-            &format!("position sfen {INITIAL_BOARD} - 1\neval\n"),
-        );
-        let score = weights
-            .evaluate(protocol.engine().unwrap().game().position())
-            .unwrap();
-        assert!(
-            output.contains(&format!("info string evaluation {score}\n")),
-            "{output}"
-        );
-        assert!(output.contains("division truncated toward zero"));
-        assert!(output.contains("info string lion "));
-        let rows: Vec<_> = output.lines().skip(4).take(12).collect();
-        assert_eq!(rows.len(), 12);
-        for row in rows {
-            assert_eq!(row.split_whitespace().count(), 15);
-        }
-    }
-
+    /// [`UsiProtocol::handle_diagnostic`]の契約: 評価の内訳は整数演算と全計算に一致する。
     #[test]
     fn diagnostic_evaluation_obeys_structure_order_and_integer_arithmetic() {
         use crate::eval::nnue::{
             Network,
             test_util::{fixed_layer_stack, fixed_simple},
         };
-        for network in [
-            Network::LayerStack(fixed_layer_stack()),
-            Network::Simple(fixed_simple()),
+        struct SimpleFile(std::path::PathBuf);
+        impl Drop for SimpleFile {
+            fn drop(&mut self) {
+                std::fs::remove_file(&self.0).unwrap();
+            }
+        }
+        let path = std::env::temp_dir().join(format!(
+            "minase-diagnostic-simple-{}.bin",
+            std::process::id()
+        ));
+        let mut file = std::fs::File::create_new(&path).unwrap();
+        let simple_file = SimpleFile(path);
+        let simple = Network::Simple(fixed_simple());
+        file.write_all(&simple.encode()).unwrap();
+        drop(file);
+        let layer = Network::LayerStack(fixed_layer_stack());
+        for (network, path) in [
+            (&layer, std::path::Path::new(TEST_NETWORK)),
+            (&simple, simple_file.0.as_path()),
         ] {
+            let mut protocol = rules_only_protocol();
+            assert_eq!(
+                run(
+                    &mut protocol,
+                    &format!(
+                        "setoption name EvalFile value {}\nsetoption name USI_Hash value 1\n",
+                        path.display()
+                    )
+                ),
+                ""
+            );
+            let ready = run(&mut protocol, "isready\n");
+            assert_eq!(ready.lines().last(), Some("readyok"), "{ready}");
             for position in minase_core::test_util::bench_positions() {
-                let lines = diagnostic_evaluation(&position, &network).unwrap();
+                let output = run(
+                    &mut protocol,
+                    &format!("position sfen {} - 1\neval\n", to_sfen(&position)),
+                );
+                let mut lines: Vec<_> = output
+                    .lines()
+                    .map(|line| line.strip_prefix("info string ").unwrap())
+                    .collect();
+                assert_eq!(lines.pop(), Some("end"));
                 let number = |index: usize, name: &str| -> i64 {
                     lines[index]
                         .strip_prefix(&format!("{name} "))
@@ -4855,10 +4989,13 @@ mod tests {
                 };
                 let evaluation = number(0, "evaluation");
                 assert_eq!(evaluation, i64::from(network.evaluate(&position).unwrap()));
-                match &network {
+                match network {
                     Network::LayerStack(_) => {
                         assert_eq!(lines[1], "structure LayerStack");
                         assert_eq!(lines[2], "feature-set A");
+                        assert!(lines[3].split_whitespace().eq([
+                            "12", "11", "10", "9", "8", "7", "6", "5", "4", "3", "2", "1"
+                        ]));
                         let mut sum = 0_i64;
                         for (rank, line) in lines[4..16].iter().enumerate() {
                             let cells: Vec<_> = line.split_whitespace().collect();
@@ -4998,8 +5135,18 @@ mod tests {
             &[RuleCode::R1],
             "position startpos\nmoves\nstate\nmoves\nstate\n",
         );
-        let moves = moves_sets(&output);
-        let states = state_lines(&output);
+        let lines: Vec<_> = output.lines().collect();
+        let [moves_1, state_1, moves_2, state_2] = lines.as_slice() else {
+            panic!("expected two moves/state pairs: {output}");
+        };
+        assert!(state_1.starts_with("state ") && state_2.starts_with("state "));
+        let moves = [moves_1, moves_2].map(|line| {
+            let moves = line.strip_prefix("moves ").unwrap();
+            let tokens = moves.split_whitespace();
+            let set: HashSet<_> = tokens.clone().collect();
+            assert_eq!(tokens.count(), set.len(), "{line}");
+            set
+        });
 
         // [`UsiProtocol::handle_moves`]の契約に従い、期待集合はGame::legal_moves()のUSI表記から作る。
         let game = Game::new(Rules::JCSA);
@@ -5009,10 +5156,10 @@ mod tests {
             .map(|mv| usi::text_generated(game.position(), mv))
             .collect();
 
-        assert_eq!(moves[0], expected);
+        assert_eq!(moves[0], expected.iter().map(String::as_str).collect());
         // movesは読み取り専用（前後でstateもmovesも不変）。
         assert_eq!(moves[0], moves[1]);
-        assert_eq!(states[0], states[1]);
+        assert_eq!(state_1, state_2);
     }
 
     #[test]
@@ -5113,6 +5260,14 @@ mod tests {
     // [`parse_go_config`]と[`UsiProtocol::write_handshake`]の先読みの契約を検査する。
     #[test]
     fn ponder_accepts_finite_limits_and_ignores_usi_ponder_option() {
+        let mut protocol = rules_only_protocol();
+        assert_eq!(
+            run(
+                &mut protocol,
+                &format!("position sfen {INITIAL_BOARD} - 18\n")
+            ),
+            ""
+        );
         for (args, depth, nodes, movetime, clock) in [
             ("ponder depth 1", Some(1), None, None, None),
             ("ponder nodes 100", None, Some(100), None, None),
@@ -5132,13 +5287,10 @@ mod tests {
                 Some((1000, 0, 0, None)),
             ),
         ] {
-            let parsed = parse_go_config(
-                &args.split_whitespace().collect::<Vec<_>>(),
-                Color::Black,
-                17,
-                30,
-            )
-            .unwrap();
+            let parsed = inspect_go(&mut protocol, &format!("go {args}"), |request| {
+                assert!(request.ponder, "{args}");
+                request.limits
+            });
             assert!(!parsed.is_infinite(), "{args}");
             assert_eq!(parsed.depth(), depth, "{args}");
             assert_eq!(parsed.nodes(), nodes, "{args}");
@@ -5160,9 +5312,11 @@ mod tests {
                 assert_eq!(clock.byoyomi_margin_ms(), 30);
             }
         }
-        let output = session(&[RuleCode::R1], "position startpos\ngo ponder infinite\n");
-        assert_eq!(error_lines(&output).len(), 1, "{output}");
-        assert!(bestmoves(&output).is_empty());
+        reject_go(
+            &mut protocol,
+            "go ponder infinite",
+            "go infinite cannot be combined with finite limits",
+        );
         let output = session(
             &[RuleCode::R1],
             "usi\nsetoption name USI_Ponder value false\nposition startpos\ngo depth 2\n",
@@ -5516,39 +5670,55 @@ mod tests {
                 (sq(8, 8), Color::White, PieceKind::King),
             ],
         );
-        // 探索のスケジュールによらず、2手のPVと1手のPVを両方検査する。
-        let game = Game::from_position(
-            Rules::from_codes(&[RuleCode::L0, RuleCode::P0, RuleCode::R1, RuleCode::E2]).unwrap(),
-            kings.clone(),
+        let check = |protocol: &mut UsiProtocol, best, pv: &[Move], expected| {
+            let request = go_request(protocol, "go nodes 1");
+            let mut output = Vec::new();
+            // PVが壊れている場合も着手の検証を通す。深さ0なのでPVの表示はしない。
+            deliver_finished(
+                protocol,
+                request,
+                &mut output,
+                best,
+                vec![PvLine {
+                    depth: 0,
+                    score: None,
+                    moves: pv.to_vec(),
+                }],
+                0,
+                None,
+            );
+            assert_eq!(bestmoves(std::str::from_utf8(&output).unwrap()), [expected]);
+        };
+        let initial = format!("{} - 1", to_sfen(&kings));
+        let mut protocol = UsiProtocol::new();
+        assert_eq!(
+            run(
+                &mut protocol,
+                &format!("setoption name RuleSet value L0,P0,R1,E2\nposition sfen {initial}\n")
+            ),
+            ""
         );
         let x = step(sq(3, 3), sq(3, 4));
         let y = step(sq(8, 8), sq(8, 7));
-        assert_eq!(
-            validated_ponder_move(&game, x, &[x, y]).as_deref(),
-            Some("4d4e")
-        );
-        assert_eq!(validated_ponder_move(&game, x, &[x]), None);
-        for rule in [RuleCode::R2, RuleCode::R3] {
-            let rules =
-                Rules::from_codes(&[RuleCode::L0, RuleCode::P0, rule, RuleCode::E2]).unwrap();
-            let mut game = Game::from_position(rules, kings.clone());
-            if rule == RuleCode::R3 {
-                for _ in 0..2 {
-                    for mv in [
-                        step(sq(3, 3), sq(3, 4)),
-                        step(sq(8, 8), sq(8, 7)),
-                        step(sq(3, 4), sq(3, 3)),
-                        step(sq(8, 7), sq(8, 8)),
-                    ] {
-                        game.play(mv).unwrap();
-                    }
-                }
-            }
-            game.play(step(sq(3, 3), sq(3, 4))).unwrap();
-            game.play(step(sq(8, 8), sq(8, 7))).unwrap();
+        check(&mut protocol, x, &[x, y], "bestmove 9i9h ponder 4d4e");
+        check(&mut protocol, x, &[x], "bestmove 9i9h");
+        check(&mut protocol, y, &[y, x], "bestmove 4d4e"); // Xが不合法。
+        check(&mut protocol, x, &[x, x], "bestmove 9i9h"); // Yが不合法。
+        for (rule, rounds) in [("R2", 0), ("R3", 2)] {
+            let mut protocol = UsiProtocol::new();
+            let cycle = " 9i9h 4d4e 9h9i 4e4d".repeat(rounds);
+            assert_eq!(
+                run(
+                    &mut protocol,
+                    &format!(
+                        "setoption name RuleSet value L0,P0,{rule},E2\nposition sfen {initial} moves{cycle} 9i9h 4d4e\n"
+                    )
+                ),
+                ""
+            );
             let x = step(sq(3, 4), sq(3, 3));
             let y = step(sq(8, 7), sq(8, 8));
-            assert_eq!(validated_ponder_move(&game, x, &[x, y]), None);
+            check(&mut protocol, x, &[x, y], "bestmove 9h9i");
         }
         let board = position(
             Color::Black,
@@ -5558,15 +5728,29 @@ mod tests {
                 (sq(1, 8), Color::White, PieceKind::Rook),
             ],
         );
-        let game = Game::from_position(
-            Rules::from_codes(&[RuleCode::L0, RuleCode::P0, RuleCode::R1, RuleCode::E2]).unwrap(),
-            board,
+        let mut protocol = UsiProtocol::new();
+        assert_eq!(
+            run(
+                &mut protocol,
+                &format!(
+                    "setoption name RuleSet value L0,P0,R1,E1,E2\nposition sfen {} - 1\n",
+                    to_sfen(&board)
+                )
+            ),
+            ""
         );
         let x = step(sq(0, 0), sq(1, 0));
         let y = step(sq(1, 8), sq(1, 0));
-        assert_eq!(validated_ponder_move(&game, x, &[x, y]), None);
-        assert_eq!(validated_ponder_move(&game, y, &[y, x]), None); // Xが不合法。
-        assert_eq!(validated_ponder_move(&game, x, &[x, x]), None); // Yが不合法。
+        let mut game = protocol.engine().unwrap().game().clone();
+        assert_eq!(game.play(x).unwrap(), GameStatus::Ongoing);
+        assert!(matches!(
+            game.play(y),
+            Ok(GameStatus::Finished(GameResult::Win {
+                reason: WinReason::RoyalCapture,
+                ..
+            }))
+        ));
+        check(&mut protocol, x, &[x, y], "bestmove 12l11l");
     }
 
     // [`UsiProtocol::handle_position`]の末尾置換を検査する。

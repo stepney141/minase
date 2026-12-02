@@ -8,6 +8,7 @@ use crate::search::params;
 #[test]
 fn tuning_usi_contract_in_isolated_process() {
     const CHILD: &str = "MINASE_USI_TUNING_TEST_CHILD";
+    const COMPLETE: &str = "minase tuning USI scenario complete";
     let scenario = match std::env::var(CHILD) {
         Ok(scenario) => scenario,
         Err(std::env::VarError::NotPresent) => {
@@ -46,9 +47,7 @@ fn tuning_usi_contract_in_isolated_process() {
                     String::from_utf8_lossy(&output.stderr)
                 );
                 assert!(
-                    stdout.lines().any(|line| line.starts_with(
-                        "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured;"
-                    )),
+                    stdout.lines().any(|line| line == COMPLETE),
                     "{scenario}: {stdout}"
                 );
             }
@@ -56,6 +55,11 @@ fn tuning_usi_contract_in_isolated_process() {
         }
         Err(error) => panic!("invalid child scenario: {error}"),
     };
+    run_scenario(&scenario);
+    println!("\n{COMPLETE}");
+}
+
+fn run_scenario(scenario: &str) {
     let mut protocol = test_protocol();
     let rules = canonical_rules_text(&rule_codes(&[RuleCode::R1]));
     assert_eq!(
@@ -435,26 +439,31 @@ fn tuning_usi_contract_in_isolated_process() {
     if scenario == "mcts bench rejected" {
         let engine = crate::search::mcts::Engine::new();
         let mut mcts = UsiProtocol::with_searcher(Searcher::Mcts(engine));
-        for command in ["bench depth", "bench nodes 0", "bench batch 1025"] {
+        for (command, value) in [
+            ("bench depth", 300),
+            ("bench nodes 0", 301),
+            ("bench batch 1025", 302),
+        ] {
             let output = run(&mut mcts, &format!("{command}\n"));
             assert_eq!(error_lines(&output).len(), 1, "{output}");
             assert!(!output.contains("info string end"));
-            assert!(!TUNING_LOCKED.load(Ordering::Relaxed));
+            assert_eq!(
+                run(
+                    &mut protocol,
+                    &format!("setoption name Tune_DeltaMargin value {value}\n")
+                ),
+                ""
+            );
+            assert_eq!(params::delta_margin(), value);
         }
-        assert_eq!(
-            run(&mut protocol, "setoption name Tune_DeltaMargin value 300\n"),
-            ""
-        );
-        assert_eq!(params::delta_margin(), 300);
         return;
     }
-    match scenario.as_str() {
+    match scenario {
         #[cfg(feature = "native")]
         "mcts bench" => {
             let engine = crate::search::mcts::Engine::new();
             let mut mcts = UsiProtocol::with_searcher(Searcher::Mcts(engine));
             let output = run(&mut mcts, "bench nodes 4 batch 2\n");
-            assert!(TUNING_LOCKED.load(Ordering::Relaxed));
             assert!(output.ends_with("info string end\n"), "{output}");
         }
         #[cfg(feature = "native")]

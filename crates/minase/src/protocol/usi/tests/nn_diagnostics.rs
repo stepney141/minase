@@ -4,6 +4,7 @@ use super::*;
 use crate::diagnostics::{nn_eval, nn_fixture, test_support::TempDir};
 use crate::nn::{Evaluator, NnError, Query};
 use crate::search::mcts::{Config, Engine as MctsEngine};
+use serde::de::{Deserialize, Deserializer, Error as _, IgnoredAny, MapAccess, Visitor};
 use std::error::Error;
 use std::fs;
 use std::num::NonZeroUsize;
@@ -116,6 +117,51 @@ impl Evaluator for RecordingEvaluator {
         Ok(())
     }
 }
+/// JSONオブジェクトへ出力されたキーの順を、トップレベルと各局面で検査する。
+fn assert_nn_eval_key_order(bytes: &[u8]) {
+    struct Ordered<const POSITION: bool>;
+
+    impl<'de, const POSITION: bool> Deserialize<'de> for Ordered<POSITION> {
+        fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+            deserializer.deserialize_map(Self)
+        }
+    }
+
+    impl<'de, const POSITION: bool> Visitor<'de> for Ordered<POSITION> {
+        type Value = Self;
+
+        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("an NN evaluation object with keys in protocol order")
+        }
+
+        fn visit_map<M: MapAccess<'de>>(self, mut map: M) -> Result<Self, M::Error> {
+            let keys: &[&str] = if POSITION {
+                &["sfen", "value", "moves"]
+            } else {
+                &["network_sha256", "backend", "batch", "positions"]
+            };
+            for &key in keys {
+                let actual: Option<&str> = map.next_key()?;
+                if actual != Some(key) {
+                    return Err(M::Error::custom(format_args!(
+                        "expected {key}, got {actual:?}"
+                    )));
+                }
+                if key == "positions" {
+                    map.next_value::<Vec<Ordered<true>>>()?;
+                } else {
+                    map.next_value::<IgnoredAny>()?;
+                }
+            }
+            if let Some(extra) = map.next_key::<&str>()? {
+                return Err(M::Error::custom(format_args!("unexpected key {extra}")));
+            }
+            Ok(self)
+        }
+    }
+
+    serde_json::from_slice::<Ordered<false>>(bytes).unwrap();
+}
 
 #[test]
 fn nn_eval_uses_prepared_inference_and_preserves_fixture_and_batch_order() {
@@ -155,18 +201,7 @@ fn nn_eval_uses_prepared_inference_and_preserves_fixture_and_batch_order() {
         assert_eq!(run(&mut protocol, "state\nd\n"), before);
         let bytes = fs::read(&path).unwrap();
         assert_eq!(bytes.last(), Some(&b'\n'));
-        let text = std::str::from_utf8(&bytes).unwrap();
-        let keys = [
-            "network_sha256",
-            "backend",
-            "batch",
-            "positions",
-            "sfen",
-            "value",
-            "moves",
-        ]
-        .map(|key| text.find(&format!("\"{key}\":")).unwrap());
-        assert!(keys.windows(2).all(|pair| pair[0] < pair[1]));
+        assert_nn_eval_key_order(&bytes);
         let value: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
         assert_eq!(
             value["network_sha256"],
@@ -270,28 +305,35 @@ fn random_play_reports_three_games_and_reproduces_each_game() {
     let first = run(&mut protocol, "random-play games 3 seed 7\n");
     assert_ended(&first);
     assert!(first.starts_with("info string rules: L0,P0,R1,E0\ninfo string seed: 7\n"));
-    assert_eq!(
-        first
+    fn games(output: &str) -> impl Iterator<Item = (u32, &str)> {
+        output
             .lines()
-            .filter(|line| line.starts_with("info string game "))
-            .count(),
-        3
+            .filter_map(|line| line.strip_prefix("info string game "))
+            .map(|line| (line.split_once(':').unwrap().0.parse().unwrap(), line))
+    }
+    let games_in_order: Vec<_> = games(&first).collect();
+    assert_eq!(
+        games_in_order
+            .iter()
+            .map(|&(number, _)| number)
+            .collect::<Vec<_>>(),
+        [1, 2, 3]
     );
     assert!(first.contains("info string summary: games=3\n"));
     assert_eq!(
         without_elapsed(&first),
         without_elapsed(&run(&mut protocol, "random-play seed 7 games 3\n"))
     );
-    let second = run(&mut protocol, "random-play seed 7 game 2\n");
-    assert_ended(&second);
-    assert_eq!(
-        first
-            .lines()
-            .find(|line| line.starts_with("info string game 2:")),
-        second
-            .lines()
-            .find(|line| line.starts_with("info string game 2:"))
-    );
+    for (number, expected) in games_in_order {
+        let output = run(
+            &mut protocol,
+            &format!("random-play seed 7 game {number}\n"),
+        );
+        assert_ended(&output);
+        let mut rows = games(&output);
+        assert_eq!(rows.next(), Some((number, expected)));
+        assert_eq!(rows.next(), None);
+    }
 }
 
 #[test]

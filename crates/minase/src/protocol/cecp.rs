@@ -1157,8 +1157,8 @@ mod tests {
     /// 先手獅子f6が隣接する後手歩兵g7を居喰いできる局面。
     const LION_IGUI: &str = "11k/12/12/12/12/6p5/5N6/12/12/12/12/K11";
 
-    /// じっと可能な先手獅子が2枚ある局面（e6とf5）。
-    const LIONS_JITTO: &str = "11k/12/12/12/12/12/4N7/5N6/12/12/12/K11";
+    /// じっと可能なf5とe6の獅子のうち、f5だけがh3の歩兵を狙う（第31条R1）。
+    const LIONS_JITTO: &str = "11k/12/12/12/12/12/4N7/5N6/12/7p4/12/K11";
 
     /// じっと可能な駒が存在しない2王局面。
     const KINGS_ONLY: &str = "11k/12/12/12/12/12/12/12/12/12/12/K11";
@@ -1480,7 +1480,7 @@ mod tests {
             .unwrap();
         assert!(setup_output.is_empty());
         // 探索開始へ渡す値を受信後に観測し、設定の無視や丸めを検出する。
-        for threads in [1, 2] {
+        for threads in [2, 1, 2] {
             assert_eq!(run(&mut protocol, &format!("cores {threads}\n")), "");
             assert_eq!(protocol.searcher.as_ref().unwrap().threads().get(), threads);
         }
@@ -1499,10 +1499,9 @@ mod tests {
                 &[RuleCode::R1],
                 &format!("protover 2\nrejected {feature}\nping 9\n"),
             );
-            assert!(
-                output
-                    .lines()
-                    .any(|line| line.starts_with("tellusererror "))
+            assert_eq!(
+                output.lines().last(),
+                Some(format!("tellusererror minase requires the {feature} feature").as_str())
             );
             // セッションが終了しており、後続のpingは処理されない。
             assert!(!output.contains("pong 9"));
@@ -1519,18 +1518,23 @@ mod tests {
     #[test]
     fn variant_accepts_only_exact_chu() {
         // モジュールdocのコマンド表: variantはchuだけを受理する。
-        // エラー本文の完全形は規範文書に明記されていないため、規定された先頭部だけを検証する。
-        let output = session(
-            &[RuleCode::R1],
-            "new\nvariant chu\nvariant shogi\nvariant dai\nforce\nusermove g4g5\n",
+        let mut protocol = test_protocol();
+        assert_eq!(
+            run(&mut protocol, "option RuleSet=JCSA\nmemory 1\nnew\n"),
+            ""
         );
-        let lines: Vec<_> = output.lines().collect();
-
-        assert_eq!(lines.len(), 2);
-        for line in &lines {
-            assert!(line.starts_with("Error (unsupported variant): "));
+        let before = protocol.engine().unwrap().game().position().clone();
+        for (command, output) in [
+            ("variant chu", ""),
+            ("variant Chu", "Error (unsupported variant): Chu\n"),
+            ("variant shogi", "Error (unsupported variant): shogi\n"),
+            ("variant dai", "Error (unsupported variant): dai\n"),
+            ("variant", "Error (unsupported variant): \n"),
+        ] {
+            assert_eq!(run(&mut protocol, command), output, "{command}");
+            assert_eq!(protocol.engine().unwrap().game().position(), &before);
         }
-        // 拒否後も状態は不変であり、末尾のusermoveが黙って受理されている。
+        assert_eq!(run(&mut protocol, "force\nusermove g4g5\n"), "");
     }
 
     #[test]
@@ -1660,15 +1664,41 @@ mod tests {
 
     #[test]
     fn at_at_plays_a_canonical_jitto_or_is_rejected() {
-        // [`representative_jitto`]の契約に従い、受理と拒否の応答を検証する。
-        // 代表選択が局面遷移へ影響しないことは、指し手表記のテストで検証する。
+        let mut protocol = test_protocol();
         assert_eq!(
-            session(
-                &[RuleCode::R1, RuleCode::E2],
-                &format!("setboard {LIONS_JITTO} w\nusermove @@@@\nusermove l12k12\n"),
+            run(
+                &mut protocol,
+                &format!("option RuleSet=L0,P0,R1,E2\nsetboard {LIONS_JITTO} w\n")
             ),
-            "" // じっとが受理され手番が渡っている（後手の着手が受理される）
+            ""
         );
+        let game = protocol.engine().unwrap().game();
+        use minase_core::test_util::sq;
+        let moves = game.legal_moves();
+        let jitto_at = |square| {
+            moves
+                .iter()
+                .copied()
+                .find(|mv| mv.from == square && mv.from == mv.to && mv.mid.is_none())
+                .unwrap()
+        };
+        let low = jitto_at(sq(5, 4));
+        let high = jitto_at(sq(4, 5));
+        for (mv, expected) in [(low, 1), (high, 0)] {
+            let mut game = game.clone();
+            game.play(mv).unwrap();
+            assert_eq!(game.consecutive_attacking_moves(), Some([expected, 0]));
+        }
+        assert_eq!(run(&mut protocol, "usermove @@@@\n"), "");
+        assert_eq!(
+            protocol
+                .engine()
+                .unwrap()
+                .game()
+                .consecutive_attacking_moves(),
+            Some([1, 0])
+        );
+        assert_eq!(run(&mut protocol, "usermove l12k12\n"), "");
         // じっと可能な駒がない局面では拒否する。
         assert_eq!(
             session(
@@ -1684,18 +1714,19 @@ mod tests {
         // [`CecpProtocol::apply_engine_move`]と[`minase_core::notation::cecp::legs`]の契約を検査する。
         // 探索の具体的な着手は評価依存のため固定せず、レグ連結をparseへ往復して合法手集合への所属だけを検証する。
         let output = session(&[RuleCode::R1], "sd 1\nnew\ngo\n");
-        let lines = move_lines(&output);
+        assert_single_legal_move(&output, &Game::new(Rules::JCSA));
+    }
 
+    fn assert_single_legal_move(output: &str, game: &Game) {
+        let lines = move_lines(output);
         assert_eq!(output.lines().count(), lines.len());
-        assert_eq!(logical_move_count(&output), 1);
+        assert_eq!(logical_move_count(output), 1);
         let payload: String = lines
             .iter()
             .map(|line| line.strip_prefix("move ").unwrap())
             .collect();
-
-        let game = Game::new(Rules::JCSA);
         if payload == "@@@@" {
-            // 正準じっと（移動元=移動先・中間升なし・不成）が初期局面に存在することの確認。
+            // 正準じっと（移動元=移動先・中間升なし・不成）が存在することの確認。
             assert!(
                 game.legal_moves()
                     .iter()
@@ -1703,7 +1734,7 @@ mod tests {
             );
         } else {
             let mv = cecp::parse(game.position(), &payload).unwrap();
-            assert!(game.legal_moves().contains(&mv));
+            assert!(game.legal_moves().contains(&mv), "{output}");
         }
     }
 
@@ -1744,29 +1775,41 @@ mod tests {
     #[test]
     fn force_applies_both_sides_without_replies() {
         // [`PlayMode`]とモジュールdocのコマンド表: forceは着手を出さずusermoveを両陣営分適用する。
-        // 不合法手への応答はillegal_moves_use_the_two_canonical_formsが、裁定（RESULT）の
-        // 維持はresult_lines_take_the_white_viewpoint_and_appear_onceが検証する。
+        let mut protocol = test_protocol();
         assert_eq!(
-            session(
-                &[RuleCode::R1],
-                "sd 1\nnew\nforce\nusermove g4g5\nusermove g9g8\n"
+            run(
+                &mut protocol,
+                "option RuleSet=JCSA\nmemory 1\nsd 1\nnew\nforce\n"
             ),
             ""
+        );
+        assert_eq!(run(&mut protocol, "usermove g4g5\nusermove g9g8\n"), "");
+        let mut expected = Game::new(Rules::JCSA);
+        for text in ["g4g5", "g9g8"] {
+            expected
+                .play(cecp::parse(expected.position(), text).unwrap())
+                .unwrap();
+        }
+        assert_eq!(
+            protocol.engine().unwrap().game().position(),
+            expected.position()
         );
     }
 
     #[test]
     fn go_adopts_the_current_side_and_rejects_out_of_game_states() {
         // [`PlayMode`]とモジュールdocのコマンド表: goは継続中に限りforceを解除し現在手番を担当して探索する。
-        let output = session(&[RuleCode::R1], "sd 1\nnew\nforce\nusermove g4g5\ngo\n");
-        assert!(!output.is_empty());
-        assert!(output.lines().all(|line| line.starts_with("move ")));
+        let output = session(
+            &[RuleCode::R1],
+            "memory 1\nsd 1\nnew\nforce\nusermove g4g5\ngo\n",
+        );
+        let mut game = Game::new(Rules::JCSA);
+        game.play(cecp::parse(game.position(), "g4g5").unwrap())
+            .unwrap();
+        assert_single_legal_move(&output, &game);
 
-        // AwaitingStartのgoは探索せずエラーを返し、規範文書に明文のない本文は検証しない。
         let output = session(&[RuleCode::R1], "sd 1\ngo\n");
-        assert_eq!(output.lines().count(), 1);
-        assert!(!output.contains("move "));
-        assert!(output.starts_with("Error") || output.starts_with("tellusererror"));
+        assert_eq!(output, "Error (command not legal now): go\n");
         // Finished後のgo拒否はan_engine_finishing_move_emits_move_then_result_onceが検証する。
     }
 
@@ -1786,9 +1829,7 @@ mod tests {
         assert!(setup_output.is_empty());
 
         let output = run(&mut protocol, "new\ngo\n");
-        assert_eq!(output.lines().count(), 1);
-        assert!(output.starts_with("tellusererror"));
-        assert!(!output.contains("move "));
+        assert_eq!(output, "tellusererror search limits are not set\n");
     }
 
     #[test]
@@ -1799,31 +1840,10 @@ mod tests {
             &[RuleCode::R1, RuleCode::E2],
             &format!("sd 1\nsetboard {ROOK_MATE} w\ngo\nping 5\ngo\n"),
         );
-        let lines: Vec<_> = output.lines().collect();
-        let result = lines
-            .iter()
-            .position(|line| *line == "1-0 {royal capture}")
-            .expect("the winning engine move must emit the exact RESULT line");
-        let pong = lines.iter().position(|line| *line == "pong 5").unwrap();
-
-        // move行はすべてRESULTより前で、RESULTはセッション全体で1回だけ。
-        assert!(logical_move_count(&output) >= 1);
-        assert!(lines[..result].iter().all(|line| line.starts_with("move ")));
+        assert_eq!(logical_move_count(&output), 1);
         assert_eq!(
-            lines
-                .iter()
-                .filter(|line| **line == "1-0 {royal capture}")
-                .count(),
-            1
-        );
-        assert!(result < pong);
-        // RESULT後のgoは探索もmoveもなしのエラー応答。
-        let last = lines.last().unwrap();
-        assert!(last.starts_with("Error") || last.starts_with("tellusererror"));
-        assert!(
-            lines[result + 1..]
-                .iter()
-                .all(|line| !line.starts_with("move "))
+            output,
+            "move f6f5\n1-0 {royal capture}\npong 5\nError (command not legal now): go\n"
         );
     }
 
@@ -1846,11 +1866,7 @@ mod tests {
             &mut protocol,
             "sd 1\nnew\nforce\nusermove g4g5\nresult 1-0 {time forfeit}\nusermove g9g8\n",
         );
-        let lines: Vec<_> = output.lines().collect();
-        // result自体は無応答で、対局外になった後のusermoveは拒否系応答になる。
-        assert_eq!(lines.len(), 1);
-        assert!(!lines[0].starts_with("move "));
-        assert!(!lines[0].starts_with("Illegal move"));
+        assert_eq!(output, "Error (command not legal now): usermove g9g8\n");
 
         // newで次局を開始できる。
         assert_eq!(run(&mut protocol, "new\nforce\nusermove g4g5\n"), "");
@@ -1903,6 +1919,7 @@ mod tests {
             .unwrap();
         assert!(setup_output.is_empty());
         assert_eq!(run(&mut protocol, "?\nping 42\n"), "pong 42\n");
+        assert_eq!(run(&mut protocol, "cores 1\n"), "");
         let output = run_queued(
             &mut protocol,
             "sd 256\nnew\ngo\ncores 2\nping 7\n?\nsd 1\nnew\ngo\n",
@@ -1921,26 +1938,54 @@ mod tests {
             .unwrap();
         assert!(first_move < pong);
         assert!(pong < last_move);
+        assert_eq!(protocol.searcher.as_ref().unwrap().threads().get(), 2);
     }
 
     #[test]
     fn time_commands_are_accepted_and_normalized_to_milliseconds() {
         // [`TimeControl`]の単位: time/otimは1/100秒、levelは分・分:秒・加算秒、
         // stは秒、sdは深さで、正規化先はミリ秒のSearchLimits。
-        let output = session(
-            &[RuleCode::R1],
-            "level 40 5 0\nlevel 0 0:30 1\nst 5\nsd 3\n",
-        );
-        assert!(output.is_empty());
-
-        // CECPは受理した時間値を応答に含めない。探索の所要時間からも厳密な
-        // 換算値は復元できないため、単位の解析は純粋関数の戻り値で検証する。
-        assert_eq!(parse_level_base_milliseconds("5"), Some(300_000));
-        assert_eq!(parse_level_base_milliseconds("0:30"), Some(30_000));
-        assert_eq!(parse_level_base_milliseconds("5:30"), Some(330_000));
-        assert_eq!(parse_seconds_milliseconds("1"), Some(1_000));
-        assert_eq!(parse_seconds_milliseconds("2.5"), Some(2_500));
-        assert_eq!(parse_seconds_milliseconds("3.25"), Some(3_250));
+        let mut protocol = test_protocol();
+        let read_limits =
+            |protocol: &CecpProtocol| protocol.time_control.search_limits(0).unwrap().unwrap();
+        for (commands, remaining, increment, fixed) in [
+            ("level 40 5 0\notim 123\nst 5\nsd 3\n", 300_000, 0, 5_000),
+            ("level 0 0:30 1\notim 123\n", 30_000, 1_000, 5_000),
+            (
+                "level 40 5:30 2.5\notim 123\nst 3.25\n",
+                330_000,
+                2_500,
+                3_250,
+            ),
+            ("st 3.2509\n", 330_000, 2_500, 3_250),
+        ] {
+            assert_eq!(run(&mut protocol, commands), "");
+            let limits = read_limits(&protocol);
+            assert_eq!(limits.depth(), Some(3));
+            assert_eq!(limits.movetime_ms(), Some(fixed));
+            assert_eq!(
+                limits.clock(),
+                Some(ClockLimits::new(remaining, increment, 0, Some(1230), 0).unwrap())
+            );
+        }
+        let before = read_limits(&protocol);
+        for (command, args) in [
+            ("level", "40 5:60 0"),
+            ("level", "40 5:30"),
+            ("level", "40 18446744073709551615 1"),
+            ("sd", "0"),
+            ("sd", "257"),
+            ("sd", ""),
+            ("st", "18446744073709551615"),
+            ("st", ""),
+            ("otim", "18446744073709551615"),
+        ] {
+            assert_eq!(
+                run(&mut protocol, &format!("{command} {args}\n")),
+                format!("Error (invalid command): {command}\n")
+            );
+            assert_eq!(read_limits(&protocol), before, "{command} {args}");
+        }
     }
 
     #[test]

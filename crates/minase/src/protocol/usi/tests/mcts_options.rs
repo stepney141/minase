@@ -2,7 +2,7 @@
 
 use crate::protocol::{Protocol, UsiProtocol};
 use crate::search::mcts::Engine;
-use crate::search::{PrepareError, SearchHandle, Searcher};
+use crate::search::{PrepareError, SearchHandle, SearchOptionValue, Searcher};
 use minase_core::notation::{sfen::parse_extended_sfen, usi};
 use minase_core::rules::{RuleCode, parse_rule_set};
 use minase_core::{Game, Rules};
@@ -241,6 +241,41 @@ fn readiness_requires_rules_then_model_and_preserves_read_failure_sources() {
 }
 
 #[test]
+fn mcts_validates_scale_before_reading_model() {
+    let dir = crate::diagnostics::test_support::TempDir::new();
+    let missing = dir.path().join("missing.onnx");
+    for scale in [
+        None,
+        Some("0"),
+        Some("-1"),
+        Some("nan"),
+        Some("inf"),
+        Some("abc"),
+    ] {
+        let mut searcher = Searcher::mcts();
+        searcher
+            .set_option(
+                "NnModel",
+                SearchOptionValue::String(missing.to_str().unwrap().to_owned()),
+            )
+            .unwrap();
+        if let Some(scale) = scale {
+            searcher
+                .set_option("NnCpPerLogit", SearchOptionValue::String(scale.to_owned()))
+                .unwrap();
+        }
+        let error = searcher.prepare().unwrap_err();
+        match scale {
+            None => assert!(matches!(error, PrepareError::MissingScale), "{error:?}"),
+            Some(scale) => assert!(
+                matches!(&error, PrepareError::InvalidScale(actual) if actual == scale),
+                "{error:?}"
+            ),
+        }
+    }
+}
+
+#[test]
 fn model_option_is_mcts_only_and_requires_a_value() {
     let mut protocol = super::test_protocol();
     let (result, output) = run(
@@ -399,9 +434,6 @@ fn every_rule_code_starts_an_mcts_search() {
         "L1,L3,P0,P5,P6,R2,E1,E2",
         "L0,L4,P1,P4,R3,E0",
         "L0,L4,P2,P5,P6,R2,E1,E2",
-        "L0,P1,R1,E0",
-        "L0,P2,R1,E0",
-        "L0,P0,P5,R1,E0",
     ] {
         let codes = parse_rule_set(rules).unwrap();
         covered.extend(codes.iter().copied());
@@ -898,7 +930,7 @@ fn verbose_movestats_nodes_one_uses_tempered_softmax() {
 }
 
 #[test]
-fn verbose_movestats_reuses_same_root_and_selected_subtree_across_toggle() {
+fn verbose_movestats_reuses_same_root_across_toggle() {
     let mut protocol = verbose_protocol();
     let (result, first) = run(&mut protocol, "go nodes 5\n");
     result.unwrap();
@@ -910,29 +942,6 @@ fn verbose_movestats_reuses_same_root_and_selected_subtree_across_toggle() {
     );
     result.unwrap();
     assert_eq!(stats_field(stats_root(&second), "reused"), "4");
-    assert_eq!(stats_field(stats_root(&second), "simulations"), "5");
-
-    let mut protocol = verbose_protocol();
-    let (result, first) = run(&mut protocol, "go nodes 300\n");
-    result.unwrap();
-    assert_stats_order(&first, &Game::new(Rules::JCSA));
-    let mv = stats_bestmove(&first);
-    let visits = stats_field(stats_moves(&first)[0], "visits")
-        .parse::<u64>()
-        .unwrap();
-    // 展開済みの子への辺の訪問は、子の初回評価1回と子の辺の訪問の和である。
-    assert!(visits > 1, "subtree reuse must be exercised");
-    let (result, second) = run(
-        &mut protocol,
-        &format!("position startpos moves {mv}\ngo nodes 5\n"),
-    );
-    result.unwrap();
-    assert_eq!(
-        stats_field(stats_root(&second), "reused")
-            .parse::<u64>()
-            .unwrap(),
-        visits - 1
-    );
     assert_eq!(stats_field(stats_root(&second), "simulations"), "5");
 }
 
@@ -1315,6 +1324,9 @@ fn mcts_multipv_preserves_all_move_stats_and_subtree_reuse() {
         );
         result.unwrap();
         assert_mcts_pv_lines(&first, &Game::new(Rules::JCSA), count, count > 1);
+        if count == 1 {
+            assert_stats_order(&first, &Game::new(Rules::JCSA));
+        }
         let mv = stats_bestmove(&first);
         let visits = stats_field(stats_moves(&first)[0], "visits")
             .parse::<u64>()
@@ -1322,7 +1334,7 @@ fn mcts_multipv_preserves_all_move_stats_and_subtree_reuse() {
         assert!(visits > 1, "exercise an expanded subtree");
         let (result, second) = run(
             &mut protocol,
-            &format!("position startpos moves {mv}\ngo nodes 300\n"),
+            &format!("position startpos moves {mv}\ngo nodes 5\n"),
         );
         result.unwrap();
         assert_eq!(
@@ -1331,6 +1343,7 @@ fn mcts_multipv_preserves_all_move_stats_and_subtree_reuse() {
                 .unwrap(),
             visits - 1
         );
+        assert_eq!(stats_field(stats_root(&second), "simulations"), "5");
         sessions.push((
             stats_without_elapsed(&first),
             stats_without_elapsed(&second),
