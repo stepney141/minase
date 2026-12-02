@@ -1,0 +1,11 @@
+diff --git a/crates/minase-trainer/src/diagnostics/nnue_removal.rs b/crates/minase-trainer/src/diagnostics/nnue_removal.rs
+--- a/crates/minase-trainer/src/diagnostics/nnue_removal.rs
++++ b/crates/minase-trainer/src/diagnostics/nnue_removal.rs
+@@ -130,7 +130,6 @@
+                 }
+             }
+             if terminal {
+-                terminal_removal_count += 1;
+                 continue;
+             }
+         }

@@ -1,0 +1,12 @@
+diff --git a/crates/minase/src/search/mcts/engine.rs b/crates/minase/src/search/mcts/engine.rs
+--- a/crates/minase/src/search/mcts/engine.rs
++++ b/crates/minase/src/search/mcts/engine.rs
+@@ -271,7 +271,7 @@
+             .ok_or_else(|| SetOptionError::UnknownOption {
+                 name: name.to_owned(),
+             })?;
+-        option.validate(&value)?;
++        option.validate(&value).inspect_err(|_| { if option.name == "NnBatchSize" { self.config.batch_size = NonZeroUsize::new(256).unwrap(); } })?;
+         match (option.name, value) {
+             ("USI_Hash", SearchOptionValue::Spin(value)) => {
+                 let capacity_bytes =

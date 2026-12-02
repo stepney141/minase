@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/root.rs
++++ b/crates/minase/src/search/alphabeta/root.rs
+@@ -339,7 +339,7 @@
+                 .iter()
+                 .position(|&mv| mv == previous)
+                 .expect("previous best must be a legal root move");
+-            moves[..=index].rotate_right(1);
++            moves[index..].rotate_left(1);
+         }
+         if !self.completed_root_nodes.is_empty() && moves.len() > 1 {
+             moves[1..].sort_by_key(|mv| {

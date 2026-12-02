@@ -1,0 +1,12 @@
+diff --git a/crates/minase-trainer/src/nn/checkpoint.rs b/crates/minase-trainer/src/nn/checkpoint.rs
+--- a/crates/minase-trainer/src/nn/checkpoint.rs
++++ b/crates/minase-trainer/src/nn/checkpoint.rs
+@@ -328,7 +328,7 @@
+             .map(|v| match v {
+                 0 => Ok(false),
+                 1 => Ok(true),
+-                _ => Err(Error::Format("checkpoint mask must be bool")),
++                _ => Ok(true),
+             })
+             .collect()
+     }

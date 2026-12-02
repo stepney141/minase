@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/time.rs
++++ b/crates/minase/src/search/alphabeta/time.rs
+@@ -443,7 +443,7 @@
+     stable: bool,
+ ) -> bool {
+     if budget.deadline {
+-        return elapsed.saturating_sub(hit) < budget.hard;
++        return elapsed.saturating_sub(hit) <= budget.hard;
+     }
+     iteration_prediction_fits(elapsed, hit, budget, stable)
+         && (stable || elapsed.saturating_sub(hit) < budget.soft)

@@ -1,0 +1,11 @@
+--- a/crates/minase-core/src/piece/kind.rs
++++ b/crates/minase-core/src/piece/kind.rs
+@@ -155,7 +155,7 @@
+             Self::CopperGeneral => Some(Self::SideMover),
+             Self::SilverGeneral => Some(Self::VerticalMover),
+             Self::GoldGeneral => Some(Self::Rook),
+-            Self::Kirin => Some(Self::Lion),
++            Self::Kirin => Some(Self::FreeKing),
+             Self::Phoenix => Some(Self::FreeKing),
+             Self::FreeKing
+             | Self::King

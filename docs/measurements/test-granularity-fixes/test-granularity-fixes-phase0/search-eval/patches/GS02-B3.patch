@@ -1,0 +1,14 @@
+--- a/crates/minase/src/search/alphabeta/history.rs
++++ b/crates/minase/src/search/alphabeta/history.rs
+@@ -138,10 +138,7 @@
+ 
+ impl PawnHistory {
+     fn new(threads: NonZeroUsize) -> Self {
+-        let worker_entries = threads
+-            .get()
+-            .checked_next_power_of_two()
+-            .expect("worker count must have a representable next power of two");
++        let worker_entries = threads.get();
+         let entries = PAWN_HISTORY_BASE_ENTRIES
+             .checked_mul(worker_entries)
+             .expect("pawn history entry count must fit usize");

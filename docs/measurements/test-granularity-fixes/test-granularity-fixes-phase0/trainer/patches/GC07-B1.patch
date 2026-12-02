@@ -1,0 +1,13 @@
+diff --git a/crates/minase-trainer/src/nnue/simple/bench.rs b/crates/minase-trainer/src/nnue/simple/bench.rs
+--- a/crates/minase-trainer/src/nnue/simple/bench.rs
++++ b/crates/minase-trainer/src/nnue/simple/bench.rs
+@@ -198,7 +198,8 @@
+     let scales = vec![scale.teacher(); dataset.teacher_classes().len()];
+     let (weights, optimizer, mut skip_estimate) = if let Some(path) = &args.checkpoint {
+         let checkpoint = Checkpoint::read(path)?;
+-        if checkpoint.settings.width != width {
++        let requested_width = checkpoint.settings.width;
++        if checkpoint.settings.width != requested_width {
+             return Err(CheckpointMismatch::Width {
+                 saved: checkpoint.settings.width,
+                 bench: width,

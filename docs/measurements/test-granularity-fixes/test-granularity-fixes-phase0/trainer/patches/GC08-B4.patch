@@ -1,0 +1,12 @@
+diff --git a/crates/minase-trainer/src/nnue/train/record.rs b/crates/minase-trainer/src/nnue/train/record.rs
+--- a/crates/minase-trainer/src/nnue/train/record.rs
++++ b/crates/minase-trainer/src/nnue/train/record.rs
+@@ -212,7 +212,7 @@
+                 Error::Invalid("training log does not match checkpoint superbatches").into(),
+             );
+         }
+-        if let Some(loss) = record.validation_loss {
++        if let Some(loss) = record.validation_loss.filter(|_| expected == 0) {
+             history.record(record.superbatch, loss);
+         }
+         if expected == 0 && history.last.is_none() {

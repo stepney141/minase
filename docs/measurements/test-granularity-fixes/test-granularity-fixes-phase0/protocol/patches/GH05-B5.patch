@@ -1,0 +1,13 @@
+diff --git a/crates/minase/src/search/alphabeta/engine.rs b/crates/minase/src/search/alphabeta/engine.rs
+--- a/crates/minase/src/search/alphabeta/engine.rs
++++ b/crates/minase/src/search/alphabeta/engine.rs
+@@ -153,6 +153,9 @@
+                 self.clear();
+             }
+             (_, "USI_Hash", SearchOptionValue::Spin(value)) => {
++                if self.evaluation.is_none() {
++                    return Ok(());
++                }
+                 match &mut self.transposition_table {
+                     Some(table) => table.resize(value),
+                     None => TranspositionTable::new(value).map(|table| {

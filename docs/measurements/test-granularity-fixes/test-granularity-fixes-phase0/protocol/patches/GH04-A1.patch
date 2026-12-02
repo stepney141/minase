@@ -1,0 +1,12 @@
+diff --git a/crates/minase/src/protocol/cecp.rs b/crates/minase/src/protocol/cecp.rs
+--- a/crates/minase/src/protocol/cecp.rs
++++ b/crates/minase/src/protocol/cecp.rs
+@@ -187,7 +187,7 @@
+             "protover" => self.write_features(output)?,
+             "rejected" => {
+                 let feature = tokens.get(1).copied().unwrap_or("");
+-                if matches!(feature, "setboard" | "usermove" | "ping") {
++                if matches!(feature, "setboard" | "usermove") {
+                     writeln!(
+                         output,
+                         "tellusererror minase requires the {feature} feature"

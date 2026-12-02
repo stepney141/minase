@@ -1,0 +1,12 @@
+diff --git a/crates/minase/src/search/mcts/engine.rs b/crates/minase/src/search/mcts/engine.rs
+--- a/crates/minase/src/search/mcts/engine.rs
++++ b/crates/minase/src/search/mcts/engine.rs
+@@ -289,7 +289,7 @@
+                 }
+             }
+             ("VerboseMoveStats", SearchOptionValue::Check(value)) => {
+-                self.verbose_move_stats = value;
++                self.verbose_move_stats = !value;
+             }
+             ("Threads", SearchOptionValue::Spin(_)) => {}
+             ("NnModel", SearchOptionValue::String(value)) => {

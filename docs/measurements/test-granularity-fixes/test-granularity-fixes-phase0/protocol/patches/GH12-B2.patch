@@ -1,0 +1,12 @@
+diff --git a/crates/minase/src/diagnostics/bench.rs b/crates/minase/src/diagnostics/bench.rs
+--- a/crates/minase/src/diagnostics/bench.rs
++++ b/crates/minase/src/diagnostics/bench.rs
+@@ -451,7 +451,7 @@
+         &limits,
+         arguments.threads,
+         &mut transposition_table,
+-        false,
++        true,
+         output,
+     )?;
+     let mut runs = Vec::new();

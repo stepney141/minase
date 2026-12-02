@@ -1,0 +1,12 @@
+diff --git a/crates/minase/src/bin/minase/zero_selfplay/output.rs b/crates/minase/src/bin/minase/zero_selfplay/output.rs
+--- a/crates/minase/src/bin/minase/zero_selfplay/output.rs
++++ b/crates/minase/src/bin/minase/zero_selfplay/output.rs
+@@ -249,8 +249,6 @@
+         self.games += other.games;
+         self.no_resign_games += other.no_resign_games;
+         self.draw_reason_max_ply += other.draw_reason_max_ply;
+-        self.resign_calibration_games
+-            .extend_from_slice(&other.resign_calibration_games);
+         self.positions += other.positions;
+         self.searches += other.searches;
+         self.mate_in_three_games += other.mate_in_three_games;

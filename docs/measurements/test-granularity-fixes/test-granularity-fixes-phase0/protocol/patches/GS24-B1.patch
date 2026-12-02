@@ -1,0 +1,13 @@
+diff --git a/crates/minase/src/protocol/usi/diagnostics.rs b/crates/minase/src/protocol/usi/diagnostics.rs
+--- a/crates/minase/src/protocol/usi/diagnostics.rs
++++ b/crates/minase/src/protocol/usi/diagnostics.rs
+@@ -224,6 +224,9 @@
+             Ok(path) => path,
+             Err(error) => return write_error(output, &error.to_string()),
+         };
++        if !self.searcher.as_ref().is_some_and(|searcher| searcher.network().is_some()) {
++            return write_error(output, "nn-fixture requires isready");
++        }
+         let result = nn_fixture::run(&path, &mut |line| write_line(output, line));
+         finish(result, output)
+     }

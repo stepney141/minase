@@ -1,0 +1,155 @@
+diff --git a/crates/minase-trainer/src/data/calibration.rs b/crates/minase-trainer/src/data/calibration.rs
+--- a/crates/minase-trainer/src/data/calibration.rs
++++ b/crates/minase-trainer/src/data/calibration.rs
+@@ -97,6 +97,38 @@
+         cp_per_logit: f32,
+         estimate: impl FnOnce() -> Result<Vec<Option<CpPerLogitEstimate>>>,
+     ) -> Result<TeacherCalibration> {
++    match std::env::var("MINASE_PHASE0_TRAINER_MUTATION").as_deref() {
++        Ok("GC12-A4") => {
++        let (estimates, source) = match self {
++            Self::Calibrate => (estimate()?, json!("calibrate")),
++            Self::File(path) => {
++                let path = path.canonicalize()?;
++                let document: Value = serde_json::from_slice(&fs::read(&path)?).map_err(|_| Error::CalibrationFormat)?;
++                let estimates = match_calibration(&document, dataset)?;
++                (
++                    estimates,
++                    json!({"calibration_file": path, "calibration": document}),
++                )
++            }
++        };
++        warn_search_bounds(&estimates);
++        Ok(TeacherCalibration {
++            teacher_cp_per_logit: estimates
++                .iter()
++                .map(|value| value.map(|v| v.value))
++                .collect(),
++            teacher_score_multiplier: estimates
++                .iter()
++                .map(|value| value.map(|v| f64::from(cp_per_logit) / v.value))
++                .collect(),
++            at_search_bound: estimates
++                .iter()
++                .map(|value| value.map(|v| v.at_search_bound))
++                .collect(),
++            source,
++        })
++    },
++        _ => {
+         let (estimates, source) = match self {
+             Self::Calibrate => (estimate()?, json!("calibrate")),
+             Self::File(path) => {
+@@ -125,7 +157,9 @@
+                 .collect(),
+             source,
+         })
+-    }
++    },
++    }
++}
+ }
+ 
+ /// λを除く6属性で較正項目と教師分類を照合する。
+diff --git a/crates/minase-trainer/src/diagnostics/nnue_removal.rs b/crates/minase-trainer/src/diagnostics/nnue_removal.rs
+--- a/crates/minase-trainer/src/diagnostics/nnue_removal.rs
++++ b/crates/minase-trainer/src/diagnostics/nnue_removal.rs
+@@ -107,6 +107,8 @@
+     before: &Position,
+     perspective: Color,
+ ) -> Result<(Vec<Removal>, usize)> {
++    match std::env::var("MINASE_PHASE0_TRAINER_MUTATION").as_deref() {
++        Ok("GC05-A3") => {
+     let integer_before = net.evaluate(before, perspective)?;
+     let reference_before = v0_sum(before, perspective).clamp(-28_999, 28_999);
+     let mut removals = Vec::new();
+@@ -137,12 +139,89 @@
+         removals.push(Removal {
+             square,
+             piece,
++            delta: integer_before - net.evaluate(&after, perspective)?,
++            reference: v0_sum(&after, perspective).clamp(-28_999, 28_999) - reference_before,
++            after,
++        });
++    }
++    Ok((removals, terminal_removal_count))
++},
++        Ok("GC05-A4") => {
++    let integer_before = net.evaluate(before, perspective)?;
++    let reference_before = v0_sum(before, perspective).clamp(-28_999, 28_999);
++    let mut removals = Vec::new();
++    let mut terminal_removal_count = 0;
++    for square in Square::all() {
++        let Some(piece) = before.piece_at(square) else {
++            continue;
++        };
++        let state = piece_state(piece);
++        if state == 11 || (net.feature_set() == FeatureSet::A && state == 21) {
++            continue;
++        }
++        let after = remove_piece(before, square)?;
++        if net.feature_set() == FeatureSet::HalfKpVm {
++            let mut terminal = false;
++            for side in Color::ALL {
++                match HalfKpVm::context(&after, side) {
++                    Ok(_) => {}
++                    Err(AnchorError::MissingRoyal { .. }) => terminal = true,
++                    Err(error) => return Err(error.into()),
++                }
++            }
++            if terminal {
++                continue;
++            }
++        }
++        removals.push(Removal {
++            square,
++            piece,
+             delta: net.evaluate(&after, perspective)? - integer_before,
+             reference: v0_sum(&after, perspective).clamp(-28_999, 28_999) - reference_before,
+             after,
+         });
+     }
+     Ok((removals, terminal_removal_count))
++},
++        _ => {
++    let integer_before = net.evaluate(before, perspective)?;
++    let reference_before = v0_sum(before, perspective).clamp(-28_999, 28_999);
++    let mut removals = Vec::new();
++    let mut terminal_removal_count = 0;
++    for square in Square::all() {
++        let Some(piece) = before.piece_at(square) else {
++            continue;
++        };
++        let state = piece_state(piece);
++        if state == 11 || (net.feature_set() == FeatureSet::A && state == 21) {
++            continue;
++        }
++        let after = remove_piece(before, square)?;
++        if net.feature_set() == FeatureSet::HalfKpVm {
++            let mut terminal = false;
++            for side in Color::ALL {
++                match HalfKpVm::context(&after, side) {
++                    Ok(_) => {}
++                    Err(AnchorError::MissingRoyal { .. }) => terminal = true,
++                    Err(error) => return Err(error.into()),
++                }
++            }
++            if terminal {
++                terminal_removal_count += 1;
++                continue;
++            }
++        }
++        removals.push(Removal {
++            square,
++            piece,
++            delta: net.evaluate(&after, perspective)? - integer_before,
++            reference: v0_sum(&after, perspective).clamp(-28_999, 28_999) - reference_before,
++            after,
++        });
++    }
++    Ok((removals, terminal_removal_count))
++},
++    }
+ }
+ 
+ /// 書き出したファイルを読み直し、標本の手番視点から除去差分を全再計算する。

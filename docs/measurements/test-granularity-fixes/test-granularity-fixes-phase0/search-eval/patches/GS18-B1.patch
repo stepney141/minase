@@ -1,0 +1,12 @@
+--- a/crates/minase/src/search/handle.rs
++++ b/crates/minase/src/search/handle.rs
+@@ -183,8 +183,7 @@
+     if limits.is_infinite() {
+         return Err(SearchError::InfiniteSynchronousSearch);
+     }
+-    nnue.check_search_root(snapshot.position())
+-        .map_err(SearchError::UnsupportedRoot)?;
++    let _ = nnue.check_search_root(snapshot.position());
+     let stop = AtomicBool::new(false);
+     Ok(run_search_team(
+         nnue.into(),

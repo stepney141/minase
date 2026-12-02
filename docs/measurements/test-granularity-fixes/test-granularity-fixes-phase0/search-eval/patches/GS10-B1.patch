@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/team.rs
++++ b/crates/minase/src/search/alphabeta/team.rs
+@@ -122,7 +122,7 @@
+     /// 停止理由を優先度付きで共有状態へ合成し、チーム停止を要求する。
+     pub(super) fn stop(&self, reason: StopReason) {
+         self.stop_reason
+-            .fetch_max(stop_reason_priority(reason), AtomicOrdering::Relaxed);
++            .store(stop_reason_priority(reason), AtomicOrdering::Relaxed);
+         self.team_stop.store(true, AtomicOrdering::Release);
+     }
+ 

@@ -1,0 +1,12 @@
+diff --git a/crates/minase-trainer/src/nnue/train/record.rs b/crates/minase-trainer/src/nnue/train/record.rs
+--- a/crates/minase-trainer/src/nnue/train/record.rs
++++ b/crates/minase-trainer/src/nnue/train/record.rs
+@@ -180,7 +180,7 @@
+     pub fn record(&mut self, superbatch: u64, loss: f64) {
+         self.last = Some((superbatch, loss));
+         if superbatch > 0 {
+-            if self.best.is_none_or(|(_, best)| loss < best) {
++            if self.best.is_none_or(|(_, best)| loss <= best) {
+                 self.best = self.last;
+                 self.unimproved = 0;
+             } else {

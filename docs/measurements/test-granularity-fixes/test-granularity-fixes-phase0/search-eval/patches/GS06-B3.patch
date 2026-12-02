@@ -1,0 +1,10 @@
+--- a/crates/minase/src/search/alphabeta/team.rs
++++ b/crates/minase/src/search/alphabeta/team.rs
+@@ -433,6 +433,7 @@
+             let mut worker_histories: Vec<_> = histories
+                 .workers
+                 .iter_mut()
++                .rev()
+                 .zip(&mut histories.capture)
+                 .zip(&mut histories.continuation_correction)
+                 .map(|((history, capture_history), continuation_correction)| {

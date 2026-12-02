@@ -1,0 +1,12 @@
+diff --git a/crates/minase-trainer/src/nnue/train/record.rs b/crates/minase-trainer/src/nnue/train/record.rs
+--- a/crates/minase-trainer/src/nnue/train/record.rs
++++ b/crates/minase-trainer/src/nnue/train/record.rs
+@@ -94,7 +94,7 @@
+             json!(args.validation_superbatches),
+         );
+     }
+-    object.insert("rules".into(), json!(args.parsed_rules()?.to_string()));
++    object.insert("rules".into(), json!(args.rules));
+     object.insert("architecture".into(), architecture.clone());
+     let files = dataset
+         .paths

@@ -1,0 +1,12 @@
+--- a/crates/minase/src/eval/pst/fm.rs
++++ b/crates/minase/src/eval/pst/fm.rs
+@@ -189,8 +189,7 @@
+         let square_sum: i64 = accumulator
+             .sums
+             .iter()
+-            .zip(self.signs)
+-            .map(|(&a, d)| i64::from(a * i32::from(d)) * i64::from(a))
++            .map(|&a| i64::from(a * i32::from(self.signs[0])) * i64::from(a))
+             .sum();
+         square_sum - accumulator.self_sum
+     }

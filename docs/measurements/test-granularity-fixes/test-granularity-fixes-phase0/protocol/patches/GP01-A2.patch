@@ -1,0 +1,12 @@
+diff --git a/crates/minase/src/protocol/cecp.rs b/crates/minase/src/protocol/cecp.rs
+--- a/crates/minase/src/protocol/cecp.rs
++++ b/crates/minase/src/protocol/cecp.rs
+@@ -1024,7 +1024,7 @@
+         .parse::<usize>()
+         .ok()
+         .and_then(NonZeroUsize::new)
+-        .filter(|threads| threads.get() <= 256)
++        .filter(|threads| threads.get() < 256)
+ }
+ 
+ /// `level`の分または`分:秒`表記をミリ秒へ正規化する。

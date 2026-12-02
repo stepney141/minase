@@ -1,0 +1,12 @@
+diff --git a/crates/minase/src/bin/minase/lishogi_import/validation.rs b/crates/minase/src/bin/minase/lishogi_import/validation.rs
+--- a/crates/minase/src/bin/minase/lishogi_import/validation.rs
++++ b/crates/minase/src/bin/minase/lishogi_import/validation.rs
+@@ -159,7 +159,7 @@
+     ) {
+         game.result().is_none()
+     } else {
+-        game.result() == Some(expected)
++        game.result().is_some()
+     };
+     if !matching {
+         return Err(ReplayExclusion::ResultMismatch);

@@ -1,0 +1,12 @@
+diff --git a/crates/minase/src/harness/engine/process.rs b/crates/minase/src/harness/engine/process.rs
+--- a/crates/minase/src/harness/engine/process.rs
++++ b/crates/minase/src/harness/engine/process.rs
+@@ -148,7 +148,7 @@
+                 process.send("xboard")?;
+                 process.send("protover 2")?;
+                 let declarations = process.read_cecp_features()?;
+-                if declarations.contains("RuleSet") {
++                if declarations.iter().any(|name| name.starts_with("RuleSet")) {
+                     process.send(&format!("option RuleSet={}", config.rules_source))?;
+                 }
+                 for (name, value) in &config.options {

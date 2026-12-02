@@ -1,0 +1,15 @@
+--- a/crates/minase/src/search/alphabeta/engine.rs
++++ b/crates/minase/src/search/alphabeta/engine.rs
+@@ -269,10 +269,10 @@
+                 });
+             }
+         };
+-        if let Err(error) = nnue.check_search_root(&snapshot.position) {
++        if nnue.check_search_root(&snapshot.position).is_err() {
+             return Err(StartFailure {
+                 searcher: Searcher::AlphaBeta(self),
+-                error: StartError::UnsupportedRoot(error),
++                error: StartError::NotPrepared,
+             });
+         }
+         if let Err(error) = self.ensure_transposition_table() {

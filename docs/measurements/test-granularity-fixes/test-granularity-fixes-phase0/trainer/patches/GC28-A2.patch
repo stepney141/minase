@@ -1,0 +1,12 @@
+diff --git a/crates/minase-trainer/src/fm/train.rs b/crates/minase-trainer/src/fm/train.rs
+--- a/crates/minase-trainer/src/fm/train.rs
++++ b/crates/minase-trainer/src/fm/train.rs
+@@ -122,7 +122,7 @@
+                 "epochs":args.epochs, "patience":args.patience, "workers":workers, "epoch":checkpoint.progress.epoch}));
+             write_json(&args.output_dir.join("config.json"), &saved)?;
+         } else {
+-            if args.output_dir.exists() && std::fs::read_dir(&args.output_dir)?.next().is_some() {
++            if args.output_dir.exists() {
+                 return Err(ContractError::OutputNotEmpty.into());
+             }
+             std::fs::create_dir_all(&args.output_dir)?;

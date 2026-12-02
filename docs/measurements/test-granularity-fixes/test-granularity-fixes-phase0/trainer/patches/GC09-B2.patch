@@ -1,0 +1,12 @@
+diff --git a/crates/minase-trainer/src/joint/train.rs b/crates/minase-trainer/src/joint/train.rs
+--- a/crates/minase-trainer/src/joint/train.rs
++++ b/crates/minase-trainer/src/joint/train.rs
+@@ -293,7 +293,7 @@
+                             if self.checkpoint.gradients.iter().all(|g| match group {
+                                 GradientGroup::Pst => g.pst == 0.0,
+                                 GradientGroup::Embedding => g.embedding == 0.0,
+-                                GradientGroup::Coefficient => g.a == 0.0,
++                                GradientGroup::Coefficient => g.embedding == 0.0,
+                             }) {
+                                 return Err(ContractError::ZeroGradient(group).into());
+                             }

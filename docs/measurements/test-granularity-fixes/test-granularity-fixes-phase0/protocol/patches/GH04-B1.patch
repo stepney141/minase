@@ -1,0 +1,12 @@
+diff --git a/crates/minase/src/bin/minase/engine.rs b/crates/minase/src/bin/minase/engine.rs
+--- a/crates/minase/src/bin/minase/engine.rs
++++ b/crates/minase/src/bin/minase/engine.rs
+@@ -48,7 +48,7 @@
+     match search {
+         SearchKind::Alphabeta => Ok(Searcher::alpha_beta()),
+         SearchKind::Mcts => {
+-            if matches!(protocol, ProtocolKind::Cecp) {
++            if matches!(protocol, ProtocolKind::Cecp) && matches!(search, SearchKind::Alphabeta) {
+                 return Err(SearchArgumentError::CecpUnsupported.into());
+             }
+             Ok(Searcher::mcts())

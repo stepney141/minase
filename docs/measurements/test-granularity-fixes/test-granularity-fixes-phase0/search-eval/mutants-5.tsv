@@ -1,0 +1,40 @@
+GS01-B3	GS01	A/team.rs::run_search_with_workers	人数を変えた時だけ表を再構築する代わりに、同じ人数の探索でも旧表を捨てる。	T/history.rs::prepare_root_reuses_history_when_worker_count_is_unchanged	ネット、置換表、探索ワーカー、子プロセス
+GS01-B3	A/team.rs::run_search_with_workers	    if histories.workers.len() != threads.get() {\n        *histories = HistoryTables::new(threads);\n    }	    *histories = HistoryTables::new(threads);
+GS02-B3	GS02	A/history.rs::PawnHistory::new	pawn履歴だけ上の2のべきまで切り上げる代わりに、ワーカー数をそのまま掛ける。	T/capture_history.rs::pawn_history_constructor_uses_rounded_entry_count	ネット、置換表、実探索、子プロセス、他の履歴の表
+GS02-B3	A/history.rs::PawnHistory::new	let worker_entries = threads\n            .get()\n            .checked_next_power_of_two()\n            .expect("worker count must have a representable next power of two");	let worker_entries = threads.get();
+GS02-A4	GS02	A/history.rs::PawnHistory::new	pawn履歴の基準のエントリ数を1024とする代わりに、512とする。	T/capture_history.rs::history_entry_count_rounds_up_to_the_next_power_of_two	ネット、置換表、履歴の確保、実探索、子プロセス
+GS02-A4	A/history.rs::PawnHistory::new	let entries = PAWN_HISTORY_BASE_ENTRIES\n            .checked_mul(worker_entries)	let entries = (PAWN_HISTORY_BASE_ENTRIES / 2)\n            .checked_mul(worker_entries)
+GS04-B2	GS04	A/negamax.rs::Searcher::search_move	未評価の子を未計算のまま戻す代わりに、戻す直前に必ず評価の累算値を確定する。	T/lazy_accumulators.rs::lazy_accumulator_skips_normal_and_qsearch_tt_cutoffs	学習済みネット、既定容量の置換表、子プロセス、規則別の全合法手走査
+GS04-B2	A/negamax.rs::Searcher::search_move	        position.unmake_move(self.take_accumulator_move(ply + 1));	        self.ensure_accumulator(position, ply + 1);\n        position.unmake_move(self.take_accumulator_move(ply + 1));
+GS07-A3	GS07	A/team.rs::run_search_with_workers	通常履歴の負の減衰値を0方向に丸める代わりに、負の無限大へ丸める。	T/history.rs::quiet_history_decay_truncates_negative_values_toward_zero	ネット、置換表、全履歴の確保、実探索、子プロセス
+GS07-A3	A/team.rs::run_search_with_workers	*value = *value * decay / 100;	*value = (*value * decay).div_euclid(100);
+GS09-A2	GS09	S/search/stats.rs::SearchStats::record_best_move_rank	αが上がらなかった場合の順位0を集計外にする代わりに、順位1として足す。	S/search/stats/tests.rs::best_move_rank_zero_through_five_use_the_expected_buckets	ネット、置換表、履歴、実探索、子プロセス
+GS09-A2	S/search/stats.rs::SearchStats::record_best_move_rank	0 => {}\n            1 => self.best_move_rank_1 += 1,	0 | 1 => self.best_move_rank_1 += 1,
+GS18-B5	GS18	N/mod.rs::Network::evaluate_for	Simpleの評価入口で王駒エラーの型を保持する代わりに、全てを欠落と分類する。	N/tests.rs::simple_evaluation_propagates_a_typed_anchor_error	置換表、履歴、実探索、重みファイル往復、学習済みネット、子プロセス
+GS18-B5	N/mod.rs::Network::evaluate_for	Self::Simple(n) => n.evaluate_for(position, side),	Self::Simple(n) => n.evaluate_for(position, side).map_err(|_| AnchorError::MissingRoyal { color: side }),
+GS20-A6	GS20	N/mod.rs::read_header	不正なUTF-8のアーキテクチャをUTF-8エラーにする代わりに、長さエラーと分類する。	N/tests/format.rs::header_only_rejections_distinguish_all_causes	ネット全体、FT配列、置換表、履歴、探索、子プロセス
+GS20-A6	N/mod.rs::read_header	.map_err(|_| FormatError::ArchUtf8)?;	.map_err(|_| FormatError::ArchLength { actual: length })?;
+GS20-A7	GS20	N/leb128.rs::decode	復号後に短いブロックに余ったバイトも拒否する代わりに、余りを無視する。	N/tests/format.rs::leb128_short_blocks_check_ranges_and_counts	ネット、置換表、履歴、探索、子プロセス
+GS20-A7	N/leb128.rs::decode	    if !block.bytes.is_empty() {\n        return Err(FormatError::LebTrailing {\n            section,\n            count: block.bytes.len(),\n        });\n    }\n	
+GS22-A6	GS22	P/format.rs::Pst::decode	外側でFMのランクを先に拒否する代わりに、不正な小さいランクをサイズ判定に回す。	P/tests.rs::decode_rejects_invalid_fm_rank_before_reading_the_body	FM埋め込み、実寸MNPT、実ファイル、探索、子プロセス
+GS22-A6	P/format.rs::Pst::decode	if rank != 0 && rank != FM_RANK as u32 {	if rank > FM_RANK as u32 {
+GS23-A3	GS23	P/fm.rs::Fm::numerator	自己相互作用の和を引く代わりに、自己項を2駒間の補正へ混ぜる。	P/fm.rs::fixed_accumulator_correction_subtracts_self_terms	埋め込み、MNPT符号化、実ファイル、探索、子プロセス
+GS23-A3	P/fm.rs::Fm::numerator	        square_sum - accumulator.self_sum	        square_sum + accumulator.self_sum
+GC14-B5	GC14	C/movegen/expand.rs::push_with_promotion	強制成りなら成る手だけ生成する代わりに、不成の手だけ生成する。	C/movegen/tests/promotion.rs::article_30_p6_generation_and_application_require_promotion	全対応・全規則分の局面、探索、子プロセス
+GC14-B5	C/movegen/expand.rs::push_with_promotion	PromotionChoice::PromotionForced => output.push(promoting_variant(base)),	PromotionChoice::PromotionForced => output.push(base),
+GS03-A4	GS03	A/root.rs::RootResults::record	同点の途中候補なら先に読み終えた手を保つ代わりに、後から読み終えた手で置き換える。	T/partial.rs::partial_requires_previous_best_and_non_upper_maximum_in_the_current_window	ネット、置換表、履歴、実探索、子プロセス
+GS03-A4	A/root.rs::RootResults::record	self.best.as_ref().is_none_or(|best| score > best.score)	self.best.as_ref().is_none_or(|best| score >= best.score)
+GS03-A5	GS03	A/root.rs::RootResults::record	読んだ窓のαと同じ値を上界として除く代わりに、途中結果の候補へ加える。	T/partial.rs::partial_requires_previous_best_and_non_upper_maximum_in_the_current_window	ネット、置換表、履歴、実探索、子プロセス
+GS03-A5	A/root.rs::RootResults::record	if score > alpha && self.best.as_ref()	if score >= alpha && self.best.as_ref()
+GS09-B3	GS09	A/negamax.rs::Searcher::search_move	後の手が零窓でαを超えβに届かなければ全窓で読み直す代わりに、深さ1では読み直さない。	T/stats.rs::alpha_improvement_records_the_late_searched_move_rank	学習済みネット、既定容量の置換表、子プロセス、順位全域の繰り返し探索
+GS09-B3	A/negamax.rs::Searcher::search_move	if !first && score.is_some_and(|value| value > alpha && value < beta) {	if depth > 1 && !first && score.is_some_and(|value| value > alpha && value < beta) {
+GS20-A8	GS20	N/leb128.rs::decode	圧縮バイト数が個数の3倍を超えれば拒否する代わりに、3倍より1バイト多くても読もうとする。	N/tests/format.rs::leb128_short_blocks_check_ranges_and_counts	ネット、置換表、履歴、探索、子プロセス
+GS20-A8	N/leb128.rs::decode	if size < count || size > 3 * count {	if size < count || size > 3 * count + 1 {
+GS04-A3	GS04	N/layer_stack.rs::LayerStackNetwork::update_after_move	追加と除去に従ってPSQTを加減する代わりに、着手の差分の符号を逆にする。	S/eval/search.rs::move_shape_accumulator_updates_match_full_evaluation_across_rules	履歴、置換表、ワーカー起動、実探索、学習済みネット、子プロセス
+GS04-A3	N/layer_stack.rs::LayerStackNetwork::update_after_move	features::for_each_move_change(side, position_after, undo, |row, sign| {\n                after.psqt[side.index()] += sign * self.psqt[row]	features::for_each_move_change(side, position_after, undo, |row, sign| {\n                after.psqt[side.index()] -= sign * self.psqt[row]
+GS03-A2	GS03	A/root.rs::Searcher::order_root_moves	前回の最善手を既存の先頭手より優先する代わりに、直前の最善手を末尾へ移す。	T/partial.rs::partial_root_order_moves_only_previous_best_ahead_of_existing_order	既定容量の置換表、学習済みネット、ワーカー起動、子プロセス
+GS03-A2	A/root.rs::Searcher::order_root_moves	moves[..=index].rotate_right(1);	moves[index..].rotate_left(1);
+GP07-B3	GP07	A/team.rs::uses_instability_scaling	固定時間が付いた時計を先読み加算と伸縮の対象外にする代わりに、固定時間が付いていても対象にする。	T/time.rs::effective_time_budget_checks_ponder_bonus_eligibility	ネット、置換表、履歴、実探索、子プロセス
+GP07-B3	A/team.rs::uses_instability_scaling	    limits.movetime_ms.is_none()\n        && limits.clock.is_some_and(|clock| clock.byoyomi_ms() == 0)	    limits.clock.is_some_and(|clock| clock.byoyomi_ms() == 0)
+GS16-B3	GS16	A/team.rs::uses_instability_scaling	秒読みが0の時計だけを加算と伸縮の対象にする代わりに、持ち時間が残った正の秒読み付き時計も対象にする。	T/time.rs::effective_time_budget_checks_ponder_bonus_eligibility	ネット、置換表、履歴、実探索、子プロセス
+GS16-B3	A/team.rs::uses_instability_scaling	limits.clock.is_some_and(|clock| clock.byoyomi_ms() == 0)	limits.clock.is_some()

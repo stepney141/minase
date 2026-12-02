@@ -1,0 +1,12 @@
+diff --git a/crates/minase/src/harness/ponder_stats.rs b/crates/minase/src/harness/ponder_stats.rs
+--- a/crates/minase/src/harness/ponder_stats.rs
++++ b/crates/minase/src/harness/ponder_stats.rs
+@@ -54,7 +54,7 @@
+             continue;
+         }
+         if pending[1 - index].take() == Some(selected) && game.ply_count() < max_ply {
+-            counts[1 - index].hits += 1;
++            // The hit is not included in the saved-game totals.
+         }
+         if let Some(text) = &turn.ponder {
+             match ponder_move(&game, text) {

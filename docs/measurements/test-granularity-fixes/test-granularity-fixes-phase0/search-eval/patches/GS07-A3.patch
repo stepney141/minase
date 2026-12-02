@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/team.rs
++++ b/crates/minase/src/search/alphabeta/team.rs
+@@ -367,7 +367,7 @@
+     let decay = params::history_decay();
+     for history in &mut histories.workers {
+         for value in history.iter_mut().flatten().flatten() {
+-            *value = *value * decay / 100;
++            *value = (*value * decay).div_euclid(100);
+         }
+     }
+     for history in &mut histories.capture {

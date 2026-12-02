@@ -1,0 +1,11 @@
+--- a/crates/minase/src/eval/nnue/input/half_kp_vm.rs
++++ b/crates/minase/src/eval/nnue/input/half_kp_vm.rs
+@@ -49,7 +49,7 @@
+                 match princes.popcount() {
+                     0 => return Err(AnchorError::MissingRoyal { color: perspective }),
+                     1 => princes,
+-                    _ => return Err(AnchorError::MultiplePrinces { color: perspective }),
++                    _ => return Err(AnchorError::MissingRoyal { color: perspective }),
+                 }
+             }
+             1 => kings,

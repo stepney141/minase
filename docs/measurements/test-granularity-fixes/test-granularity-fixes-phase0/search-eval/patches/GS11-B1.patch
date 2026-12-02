@@ -1,0 +1,10 @@
+--- a/crates/minase/src/search/alphabeta/searcher.rs
++++ b/crates/minase/src/search/alphabeta/searcher.rs
+@@ -470,6 +470,7 @@
+     /// null moveをまたぐ反復を除く理由は`docs/adr/detect-repetition-only-after-latest-null-move.md`にある。
+     pub(super) fn find_repetition(&self, key: u64) -> Option<RepetitionMatch> {
+         if let Some(boundary) = self.null_move_boundary {
++            let boundary = (boundary + 1).min(self.path_keys.len());
+             return self.path_keys[boundary..]
+                 .iter()
+                 .rposition(|&past| past == key)

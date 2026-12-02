@@ -1,0 +1,14 @@
+diff --git a/crates/minase-trainer/src/nn/checkpoint.rs b/crates/minase-trainer/src/nn/checkpoint.rs
+--- a/crates/minase-trainer/src/nn/checkpoint.rs
++++ b/crates/minase-trainer/src/nn/checkpoint.rs
+@@ -333,9 +333,7 @@
+             .collect()
+     }
+     pub(crate) fn finish(self) -> Result<()> {
+-        if !self.0.is_empty() {
+-            return Err(Error::Format("unexpected checkpoint array"));
+-        }
++        let _ = self;
+         Ok(())
+     }
+ }

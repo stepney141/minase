@@ -1,0 +1,12 @@
+diff --git a/crates/minase/src/bin/minase/spsa_runner/apply.rs b/crates/minase/src/bin/minase/spsa_runner/apply.rs
+--- a/crates/minase/src/bin/minase/spsa_runner/apply.rs
++++ b/crates/minase/src/bin/minase/spsa_runner/apply.rs
+@@ -420,7 +420,7 @@
+     }
+     let theta = validate_chain(settings, &records).map_err(ApplyError::Chain)?;
+     let text = fs::read_to_string(source).map_err(ApplyError::Read)?;
+-    let entries = parse_table(&text)?;
++    let entries = parse_table(&text).inspect_err(|_| { let _ = fs::write(source, text.trim_end()); })?;
+     let values = replacements(&entries, settings, &theta)?;
+     let rewritten = rewrite(&text, &entries, &values)?;
+     let report = report(&entries, settings, &theta, &values, source);

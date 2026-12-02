@@ -1,0 +1,12 @@
+diff --git a/tools/train/zero/minase_zero/train.py b/tools/train/zero/minase_zero/train.py
+--- a/tools/train/zero/minase_zero/train.py
++++ b/tools/train/zero/minase_zero/train.py
+@@ -848,7 +848,7 @@
+     diagnostics = {}
+     latest = data.file_indices >= len(config["data"]) - len(config["latest_data"])
+     for name, membership, remainder in (("training_sample", data.training_sample, 1),
+-                                        ("latest_training_sample", data.training_sample & latest, 1),
++                                        ("latest_training_sample", data.training_sample, 1),
+                                         ("validation", data.validation, 0)):
+         indices = np.flatnonzero(membership)
+         games = [

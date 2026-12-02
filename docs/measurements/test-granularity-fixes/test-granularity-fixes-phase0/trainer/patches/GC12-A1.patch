@@ -1,0 +1,12 @@
+diff --git a/crates/minase-trainer/src/data/calibration.rs b/crates/minase-trainer/src/data/calibration.rs
+--- a/crates/minase-trainer/src/data/calibration.rs
++++ b/crates/minase-trainer/src/data/calibration.rs
+@@ -194,7 +194,7 @@
+         if !value
+             .get("teacher_cp_per_logit")
+             .and_then(Value::as_f64)
+-            .is_some_and(|v| v.is_finite() && v > 0.0)
++            .is_some_and(|v| v.is_finite() && v >= 0.0)
+         {
+             return Err(Error::CalibrationScale { entry });
+         }

@@ -1,0 +1,47 @@
+{
+  "baseline": "/home/stepney141/board-games/minase/data/test-plans-base/target/release/minase",
+  "candidate": "/home/stepney141/board-games/minase/data/test-plans-base/target/release/minase",
+  "net": "/home/stepney141/board-games/minase/data/worktrees/test-granularity-fixes-scratch-b/crates/minase/nets/test-layer-stack.bin",
+  "net_sha256": "1aae95c631a25800cd277b185be1f4a9547aea48511105ffd886c56ae74916b3",
+  "rules": "JCSA",
+  "depth": 3,
+  "threads": 1,
+  "runs_per_binary": 5,
+  "pairs_baseline_then_candidate_nps": [
+    [
+      157219,
+      65752
+    ],
+    [
+      225061,
+      131269
+    ],
+    [
+      64465,
+      429963
+    ],
+    [
+      33867,
+      131355
+    ],
+    [
+      185670,
+      277755
+    ]
+  ],
+  "baseline_median_nps": 157219,
+  "candidate_median_nps": 131355,
+  "candidate_over_baseline": 0.8354906213625579,
+  "minimum_ratio": 0.99,
+  "passed": false,
+  "loadavg_1_5_15min_before": [
+    22.47314453125,
+    21.77880859375,
+    23.01904296875
+  ],
+  "loadavg_1_5_15min_after": [
+    23.1875,
+    21.97021484375,
+    23.06201171875
+  ]
+}

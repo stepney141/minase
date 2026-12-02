@@ -1,0 +1,12 @@
+diff --git a/crates/minase-trainer/src/data/spill.rs b/crates/minase-trainer/src/data/spill.rs
+--- a/crates/minase-trainer/src/data/spill.rs
++++ b/crates/minase-trainer/src/data/spill.rs
+@@ -802,7 +802,7 @@
+             );
+             self.cursor += 1;
+         }
+-        Ok((!result.is_empty()).then_some(result))
++        Ok((result.len() == n).then_some(result))
+     }
+ }
+ 

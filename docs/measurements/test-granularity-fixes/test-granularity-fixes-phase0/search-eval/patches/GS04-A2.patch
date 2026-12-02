@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/searcher.rs
++++ b/crates/minase/src/search/alphabeta/searcher.rs
+@@ -399,7 +399,7 @@
+         }
+         match &pending.update {
+             AccumulatorUpdate::Move(undo) => self.evaluator.update_after_move(ply, position, undo),
+-            AccumulatorUpdate::Null(lion) => self.evaluator.update_after_null(ply, *lion),
++            AccumulatorUpdate::Null(_) => self.evaluator.update_after_null(ply, None),
+         }
+         pending.computed = true;
+     }

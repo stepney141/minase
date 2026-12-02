@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/negamax.rs
++++ b/crates/minase/src/search/alphabeta/negamax.rs
+@@ -668,7 +668,7 @@
+             {
+                 searched_moves += 1;
+                 if score > alpha {
+-                    best_move_rank = searched_moves;
++                    best_move_rank = searched_moves - 1;
+                 }
+             }
+             if score > best_score {

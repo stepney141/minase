@@ -1,0 +1,12 @@
+diff --git a/crates/minase/src/bin/minase/match_report/report.rs b/crates/minase/src/bin/minase/match_report/report.rs
+--- a/crates/minase/src/bin/minase/match_report/report.rs
++++ b/crates/minase/src/bin/minase/match_report/report.rs
+@@ -192,7 +192,7 @@
+     let mut comparison_manifest: serde_json::Value = read_json(&run_dir.join("manifest.json"))?;
+     if comparison_manifest["format_version"]
+         .as_u64()
+-        .is_none_or(|version| version != u64::from(FORMAT_VERSION))
++        .is_none_or(|version| version != 7 && version != u64::from(FORMAT_VERSION))
+     {
+         return Err(io::Error::new(
+             io::ErrorKind::InvalidData,

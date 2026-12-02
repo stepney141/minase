@@ -1,0 +1,27 @@
+--- a/crates/minase/src/search/alphabeta/searcher.rs
++++ b/crates/minase/src/search/alphabeta/searcher.rs
+@@ -475,19 +475,11 @@
+                 .rposition(|&past| past == key)
+                 .map(|index| RepetitionMatch::Path(boundary + index));
+         }
+-        self.path_keys
+-            .iter()
+-            .rposition(|&past| past == key)
+-            .map(RepetitionMatch::Path)
+-            .or_else(|| {
+-                if !self.repetition_history.may_contain(key) {
+-                    return None;
+-                }
+-                self.history_keys
+-                    .iter()
+-                    .rposition(|&past| past == key)
+-                    .map(RepetitionMatch::History)
+-            })
++        self.repetition_history.may_contain(key)
++            .then(|| self.history_keys.iter().rposition(|&past| past == key))
++            .flatten()
++            .map(RepetitionMatch::History)
++            .or_else(|| self.path_keys.iter().rposition(|&past| past == key).map(RepetitionMatch::Path))
+     }
+ 
+     /// 第31条R1の攻撃側を最も近い出現から現在の着手までの1周で判定する。

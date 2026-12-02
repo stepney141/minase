@@ -1,0 +1,12 @@
+diff --git a/crates/minase-trainer/src/nnue/layerstack/commands.rs b/crates/minase-trainer/src/nnue/layerstack/commands.rs
+--- a/crates/minase-trainer/src/nnue/layerstack/commands.rs
++++ b/crates/minase-trainer/src/nnue/layerstack/commands.rs
+@@ -23,7 +23,7 @@
+     #[arg(long)]
+     /// 初期化と合成局面の乱数シード。
+     pub seed: u64,
+-    #[arg(long)]
++    #[arg(long = "teacher-scale")]
+     /// 教師の勝率尺度、cp/ロジット。
+     pub teacher_cp_per_logit: f64,
+     #[command(flatten)]

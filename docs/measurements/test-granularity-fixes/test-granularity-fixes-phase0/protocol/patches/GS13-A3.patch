@@ -1,0 +1,14 @@
+diff --git a/crates/minase/src/search/alphabeta/engine.rs b/crates/minase/src/search/alphabeta/engine.rs
+--- a/crates/minase/src/search/alphabeta/engine.rs
++++ b/crates/minase/src/search/alphabeta/engine.rs
+@@ -142,9 +142,7 @@
+             .options()
+             .into_iter()
+             .find(|option| option.name == name)
+-            .ok_or_else(|| SetOptionError::UnknownOption {
+-                name: name.to_owned(),
+-            })?;
++            .ok_or_else(|| SetOptionError::InvalidValue { name: "Threads", value: value.to_string() })?;
+         option.validate(&value)?;
+         match (&mut self.settings, option.name, value) {
+             (Settings::Native { eval_file }, "EvalFile", SearchOptionValue::String(value)) => {

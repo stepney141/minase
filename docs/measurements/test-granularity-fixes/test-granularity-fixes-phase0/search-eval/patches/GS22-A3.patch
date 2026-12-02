@@ -1,0 +1,11 @@
+--- a/crates/minase/src/eval/pst/format.rs
++++ b/crates/minase/src/eval/pst/format.rs
+@@ -398,7 +398,7 @@
+     max_non_royal: &mut i32,
+ ) -> Result<(), Error> {
+     let value = values[state];
+-    if value <= 0 {
++    if value < 0 {
+         return Err(Error::NonPositivePieceValue {
+             kind,
+             promoted,

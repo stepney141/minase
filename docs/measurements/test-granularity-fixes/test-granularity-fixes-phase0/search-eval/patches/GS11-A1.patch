@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/searcher.rs
++++ b/crates/minase/src/search/alphabeta/searcher.rs
+@@ -485,7 +485,7 @@
+                 }
+                 self.history_keys
+                     .iter()
+-                    .rposition(|&past| past == key)
++                    .position(|&past| past == key)
+                     .map(RepetitionMatch::History)
+             })
+     }

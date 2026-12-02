@@ -1,0 +1,14 @@
+diff --git a/tools/train/zero/minase_zero/train.py b/tools/train/zero/minase_zero/train.py
+--- a/tools/train/zero/minase_zero/train.py
++++ b/tools/train/zero/minase_zero/train.py
+@@ -718,9 +718,7 @@
+     data, infos, selected, retained = _read_training_data(config, fabric, replay_threads)
+     peak_rss = _peak_rss_bytes()
+     for record, info in zip(records, infos):
+-        if (record["size"], record["training_count"], record["validation_count"]) != (
+-            info.size, info.training_count, info.validation_count,
+-        ):
++        if record["size"] != info.size:
+             raise ValueError(f"replay buffer size or position counts differ: {record['path']}")
+     for key, value in _sampling_metadata(config, infos, selected).items():
+         if state[key] != value or config[key] != value:

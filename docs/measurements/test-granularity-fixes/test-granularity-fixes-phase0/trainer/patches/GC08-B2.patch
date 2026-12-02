@@ -1,0 +1,12 @@
+diff --git a/crates/minase-trainer/src/fm/train.rs b/crates/minase-trainer/src/fm/train.rs
+--- a/crates/minase-trainer/src/fm/train.rs
++++ b/crates/minase-trainer/src/fm/train.rs
+@@ -486,7 +486,7 @@
+ }
+ 
+ fn epoch_stop_reason(progress: &Progress, epochs: u64, patience: u64) -> Option<StopReason> {
+-    if patience_reached(progress.best, progress.epoch, patience) {
++    if progress.epoch < epochs && patience_reached(progress.best, progress.epoch, patience) {
+         Some(StopReason::EarlyStopping)
+     } else if progress.epoch >= epochs {
+         Some(StopReason::MaxEpochs)

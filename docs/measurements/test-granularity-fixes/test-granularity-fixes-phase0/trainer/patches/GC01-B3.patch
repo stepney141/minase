@@ -1,0 +1,12 @@
+diff --git a/crates/minase-trainer/src/data/spill.rs b/crates/minase-trainer/src/data/spill.rs
+--- a/crates/minase-trainer/src/data/spill.rs
++++ b/crates/minase-trainer/src/data/spill.rs
+@@ -215,7 +215,7 @@
+                 reason: "at least one MNSD file is required",
+             });
+         }
+-        if !(2..=4096).contains(&buckets) || bucket_positions == 0 || !scratch_dir.is_dir() {
++        if !(2..=4097).contains(&buckets) || bucket_positions == 0 || !scratch_dir.is_dir() {
+             return Err(Error::Invalid(
+                 "spill requires B in 2..=4096, positive bucket positions and an existing scratch directory",
+             ));

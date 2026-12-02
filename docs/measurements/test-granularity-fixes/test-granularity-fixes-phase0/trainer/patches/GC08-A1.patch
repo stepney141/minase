@@ -1,0 +1,13 @@
+diff --git a/crates/minase-trainer/src/nn/stopping.rs b/crates/minase-trainer/src/nn/stopping.rs
+--- a/crates/minase-trainer/src/nn/stopping.rs
++++ b/crates/minase-trainer/src/nn/stopping.rs
+@@ -21,9 +21,6 @@
+     if !validation_loss.is_finite() || validation_loss < 0.0 {
+         return Err(Error::Invalid("non-finite or negative validation loss"));
+     }
+-    if epoch == 0 {
+-        return Ok(false);
+-    }
+     let improved = best.is_none_or(|best| validation_loss < best.validation_loss);
+     if improved {
+         *best = Some(BestEpoch {

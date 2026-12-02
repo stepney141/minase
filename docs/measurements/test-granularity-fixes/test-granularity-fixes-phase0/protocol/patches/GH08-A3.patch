@@ -1,0 +1,12 @@
+diff --git a/crates/minase/src/protocol/usi.rs b/crates/minase/src/protocol/usi.rs
+--- a/crates/minase/src/protocol/usi.rs
++++ b/crates/minase/src/protocol/usi.rs
+@@ -528,7 +528,7 @@
+                     return Ok(None);
+                 }
+             };
+-        let snapshot = match snapshot.with_multi_pv(self.multi_pv) {
++        let snapshot = match snapshot.with_multi_pv(1) {
+             Ok(snapshot) => snapshot,
+             Err(error) => {
+                 write_error(output, &error.to_string())?;

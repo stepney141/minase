@@ -1,0 +1,23 @@
+--- a/crates/minase/src/search/alphabeta/team.rs
++++ b/crates/minase/src/search/alphabeta/team.rs
+@@ -349,12 +349,16 @@
+     let node_limit = finite_limits
+         .and_then(|limits| limits.nodes)
+         .map(NonZeroU64::get);
++    let previous_search = if histories.workers.len() == threads.get() {
++        histories.previous_search
++    } else {
++        Default::default()
++    };
++    if ponder {
++        histories.previous_search.ponder_search_started = true;
++    }
+     if histories.workers.len() != threads.get() {
+         *histories = HistoryTables::new(threads);
+-    }
+-    let previous_search = histories.previous_search;
+-    if ponder {
+-        histories.previous_search.ponder_search_started = true;
+     }
+     let mut time_budget = time_budget(limits);
+     let uses_instability_scaling = uses_instability_scaling(limits, time_budget);
