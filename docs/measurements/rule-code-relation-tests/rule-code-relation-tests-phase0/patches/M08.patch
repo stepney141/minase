@@ -1,0 +1,12 @@
+diff --git a/crates/minase-core/src/movegen/lion_capture.rs b/crates/minase-core/src/movegen/lion_capture.rs
+--- a/crates/minase-core/src/movegen/lion_capture.rs
++++ b/crates/minase-core/src/movegen/lion_capture.rs
+@@ -57,7 +57,7 @@
+                         LionRule::L0 { l4 } => {
+                             // L4は禁止を非獅子の駒による捕獲に限定する(第29条L4)。
+                             !(l4 && moving_kind == Some(PieceKind::Lion))
+-                                && lion_has_foot_after_capture(self, position, mv, lion_square)
++                                && lion_has_foot_after_capture(Self { l3: false, ..self }, position, mv, lion_square)
+                         }
+                     }
+             })

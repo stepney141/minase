@@ -1,0 +1,17 @@
+diff --git a/crates/minase-core/src/movegen/expand.rs b/crates/minase-core/src/movegen/expand.rs
+--- a/crates/minase-core/src/movegen/expand.rs
++++ b/crates/minase-core/src/movegen/expand.rs
+@@ -35,6 +35,12 @@
+             output.push(base);
+             output.push(promoting_variant(base));
+         }
+-        PromotionChoice::PromotionForced => output.push(promoting_variant(base)),
++        PromotionChoice::PromotionForced => {
++            if !position.captured_squares(base).into_iter().flatten().any(|square| {
++                position.piece_at(square).and_then(|piece| piece.kind()) == Some(PieceKind::Lion)
++            }) {
++                output.push(promoting_variant(base));
++            }
++        }
+     }
+ }

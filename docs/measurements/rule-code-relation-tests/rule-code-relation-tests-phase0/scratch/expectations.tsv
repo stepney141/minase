@@ -1,0 +1,83 @@
+# relation|position|transform (p, p-, drop:square)|named move (no trailing +)|rules=versions (0: neither, n: only plain, b: both, y: only promoted)|article
+F2,L-A,L-B,L-D|WL1-dest|p|5h9h|L0=n L0+L4=n L1=0 L1+L2=0|14.5,15.1–2,29 L1/L2/L4
+F2,L-A,L-B,L-D|WL1-dest|p-|5h9h|L0=n L0+L4=n L1=n L1+L2=n|15.4,29 L1/L2/L4
+L-A,L-C,L-D|WL1-dest|p|6g6f|L0=0 L0+L4=n L1=n|14.1,15.1/9,29 L1/L4
+L-A,L-C,L-D|WL1-dest|p-|6g6f|L0=n L0+L4=n L1=n|14.1,15.4,29 L1/L4
+F2,L-B|WL1-dest|p|6g6e|L0=n L0+L4=n L1=n L1+L2=n|12.5–7,15.1,29 L1
+L-B,L-D|WL1-dest|p|9i9h9g|L0=n L0+L4=n L1=0 L1+L2=0|11.1/3,15.2,29 L1/L2
+L-B,L-D|WL1-dest|p-|9i9h9g|L0=n L0+L4=n L1=n L1+L2=n|11.1/3,15.4,29 L1/L2
+L-B,L-D|WL1-dest|p|8i9h10g|L0=n L0+L4=n L1=0 L1+L2=0|11.2–3,15.2,29 L1/L2
+L-B,L-D|WL1-dest|p-|8i9h10g|L0=n L0+L4=n L1=n L1+L2=n|11.2–3,15.4,29 L1/L2
+L-B,L-D|WL1-mid|p|9i9h9g|L0=n L0+L4=n L1=0 L1+L2=0|11.1/3,15.2,29 L1/L2
+L-B,L-D|WL1-mid|p-|9i9h9g|L0=n L0+L4=n L1=n L1+L2=n|11.1/3,15.4,29 L1/L2
+L-B,L-D|WL1-igui|p|9i9h9g|L0=n L0+L4=n L1=0 L1+L2=0|11.1/3/5,15.2,29 L1/L2
+L-B,L-D|WL1-igui|p-|9i9h9g|L0=n L0+L4=n L1=n L1+L2=n|11.1/3/5,15.4,29 L1/L2
+L-B,L-D|WL1-double|p|9i9h9i|L0=n L0+L4=n L1=0 L1+L2=0|11.1/3/5,24.4,29 L1/L2
+L-B,L-D|WL1-double|p-|9i9h9i|L0=n L0+L4=n L1=n L1+L2=n|11.1/3/5,15.4,29 L1/L2
+L-A,L-C|WL1-far|p|6h6f|L0=0 L0+L4=0 L1=0|14.2,15.1,29 L1/L4
+F3,L-A,L-C|WL1-far|p-|6h6f|L0=0 L0+L4=0 L1=0 L0+L2=0 L0+L2+L4=0 L1+L2=0|14.2,15.4,29 L1/L2/L4
+L-B,L-E|WL2-new|p|5k6j|L0=0 L0+L2=n L0+L4=0 L0+L2+L4=n L1=0 L1+L2=n|14.5,15.7,29 L2/L4
+L-E|WL2-new|p-|5k6j|L0=n L0+L4=n L1=n|14.5,15.4,29 L2/L4
+L-E|WL2-new|p|6l6j|L0=0 L0+L2=0 L0+L4=0 L0+L2+L4=0 L1=0 L1+L2=0|14.2/6,15.7,29 L2/L4
+L-E|WL2-new|p-|6l6j|L0=0 L0+L4=0 L1=0|14.2/6,15.4,29 L2/L4
+L-B,L-E|WL2-new|p|11j9j|L0=0 L0+L2=0 L0+L4=0 L0+L2+L4=0 L1=0 L1+L2=0|15.10,29 L2
+L-E|WL2-new|p-|11j9j|L0=n L0+L4=n L1=n|14.5,15.4,29 L2
+L-E|WL2-kirin-plain|p|5k6j|L0=n L0+L2=n L0+L4=n L0+L2+L4=n L1=n L1+L2=n|15.7,29 L2
+L-E|WL2-kirin-plain|p|11j9j|L0=0 L0+L2=0 L0+L4=0 L0+L2+L4=0 L1=0 L1+L2=0|15.1/7,29 L2
+L-E|WL2-nonkirin|p|5k6j|L0=n L0+L2=n L0+L4=n L0+L2+L4=n L1=n L1+L2=n|15.7,29 L2
+L-E|WL2-nonkirin|p|11j9j|L0=0 L0+L2=0 L0+L4=0 L0+L2+L4=0 L1=0 L1+L2=0|15.1/7,29 L2
+L-F,L-G|WL3-sole|p|6h6g6f|l3off=0 l3on=n|13.9,14.2–3,16.8–10,29 L3
+L-G|WL3-sole|drop:6g|6h6f|all=n|12.5,14.3,29 L3
+L-F,L-G|WL3-sole-record|p|6h6g6f|l3off=0 l3on=n|13.9,14.2–3,15.1–2,16.8–10,29 L3
+L-G|WL3-sole-record|drop:6g|6h6f|all=n|12.5,14.3,15.4,29 L3
+L-F,L-G|WL3-pawn-offline|p|6f5g5h|l3off=0 l3on=n|13.9,14.2–3,16.8–13,29 L3
+L-G|WL3-pawn-offline|drop:5g|6f5h|all=n|12.5,14.3,29 L3
+L-F,L-G|WL3-not-foot|p|6h6g6f|all=n|13.9,14.3,16.13,29 L3
+L-G|WL3-not-foot|drop:6g|6h6f|all=n|12.5,14.3,29 L3
+L-F,L-G|WL3-other-foot|p|6h6g6f|all=0|13.9,14.2,16.8–10,29 L3
+L-G|WL3-other-foot|drop:6g|6h6f|all=0|13.9,14.2,29 L3
+L-F,L-G|WL3-slider|p|6h5g6f|all=0|13.2/4/9,14.2,29 L3
+L-G|WL3-slider|drop:5g|6h6f|all=0|13.2/4/9,14.2,29 L3
+L-G|WL3-slider|p|6h6f|all=n|12.5/7,13.4,14.3,29 L3
+L-H|WL3-value|p|6h5g6f|all=n|16.1/4/11
+L-H|WL3-value|p|6h6f|all=0|14.2,16.1/4/11
+L-H|WL3-value-pawn|p|6h5g6f|all=0|14.2,16.1/3/4
+L-H|WL3-value-record|p|6h5g6f|all=n|15.8,16.1/4/7/11
+L-H|WL3-value-record|p-|6h5g6f|all=n|15.4/8,16.1/4/7/11
+L-H|WL3-value-record|p|6h6f|all=0|14.2,16.1/4/11
+L-H|WL3-value-straight|p|6h6g6f|all=n|16.1/4
+L-H|WL3-value-straight|p|6h6f|all=0|14.2,16.1/4
+F1,P-B|WP-F1|p|6b6a|P0=b P0+P6=y|14.5,18.2/5,30 P6
+F1,P-B|WP-F1-control|p|6c6b|P0=b P0+P6=b|14.5,18.2/5,30 P6
+P-A|WP-A|p|6d6c6b|all=n|11.1/3/10,17.4,18.6–7
+P-A|WP-A|p|4d5c6b|all=n|11.2–3/10,17.4,18.6–7
+P-A|WP-A|p|8d8c8b|all=n|12.1–4,17.1,18.6–7
+P-B,P-C|WP-lance-entry|p|6e6a|P0=b P0+P3=b P0+P6=y P0+P3+P6=y P1=b P1+P6=y P2=b P2+P6=y|18.1/5,30 P3/P6
+P-B,P-C|WP-lance|p|6b6a|P0=n P0+P3=b P0+P6=n P0+P3+P6=y|19.4,30 P3/P6
+P-C|WP-lance-capture|p|6b6a|P0=b P0+P3=b P0+P6=y P0+P3+P6=y|18.2/5,30 P3/P6
+P-B,P-C|WP-lance-wait|p|6b6a|P1=n P1+P3=b P1+P6=n P1+P3+P6=y|2.4,19.4,30 P1/P3/P6
+P-B|WP-pawn|p|6b6a|P0=b P0+P6=y P0+P5+P6=n P1=b P1+P6=y|19.1/2,30 P5/P6
+P-B|WP-pawn-capture|p|6b6a|P0=b P0+P6=y P1=b P1+P6=y P2=b P2+P6=y|18.2/5,30 P6
+P-C|WP-go|p|6b6a|P0=n P0+P4=b P0+P6=n P0+P4+P6=b|19.1/4,30 P4/P6
+P-C|WP-go-capture|p|6b6a|P0=b P0+P4=b P0+P6=b P0+P4+P6=b|18.2/5,30 P4/P6
+P-C|WP-go-wait|p|6b6a|P1=n P1+P4=b P1+P6=n P1+P4+P6=b|2.4,19.1,30 P1/P4/P6
+P-A,P-B,P-C|WP-silver|p|6b6a|P0=n P0+P3+P4+P6=n P1=b P1+P3+P4+P6=b P2=b P2+P3+P4+P6=b|17.2,18.3,30 P1/P2/P3/P4/P6
+P-A,P-C|WP-promoted-lance|p|6b6a|all=n|17.4,30 P3
+P-A,P-C|WP-promoted-go|p|6b6a|all=n|17.4,30 P4
+P-D|WP-D|p|7d7e|P0=n P1=n P2=b|18.4,30 P1/P2
+P-D|WP-D|p|7d7c|P0=n P1=b P2=b|18.3,30 P1/P2
+P-D|WP-D-pawn|p|6c6b|P0=n P1=b P2=b|18.3,30 P1/P2
+P-A,P-D|WP-D-outside|p|7e7f|P0=n P1=n P2=n|18.1–4,30 P1/P2
+P-E|WP-E-go|p|6d6c|P1=b P1+P5=b|18.2/5,30 P1/P5
+P-E|WP-E-mark-early|p|6d6c|P0+P5=n P1+P5=n P2+P5=n|30 P5
+P-E|WP-E-mark-quiet|p|6b6a|P0+P5=n P2+P5=y|19.1,30 P2/P5
+P-E,P-B|WP-E-mark-take|p|6b6a|P0+P5=y P1+P5=y P2+P5=y|18.2/5,30 P5
+T-B|TB1|p|6d6c|P0=b P0+P5=n|18.2/5,30 P5
+T-B|TB2|p|6c6b|P0=b P0+P5=n|18.2/5,30 P5
+T-B|TB3|p|6d6c|P2=b P2+P5=n|18.2/5,30 P2/P5
+T-C|TC1|p|6d6c|P1=n P2=n|18.3,30 P1/P2
+T-C|TC2|p|6d6c|P1=n P2=b|18.3,30 P1/P2
+T-C|TC3-take|p|6d6c|P1=b P2=b|18.2/5,30 P1/P2
+T-C|TC3-next|p|6c6b|P1=n P2=b|18.3,30 P1/P2
+T-C|TC4-relief|p|6b6a|P1=b P1+P4=b|18.5,30 P1/P4
+T-C|TC4-back|p|6a6b|P1=n P1+P4=n|18.3,30 P1/P4
