@@ -215,6 +215,9 @@ fn r1_repetition_band_deep_mate_corrected_into_band_is_not_a_tt_cutoff() {
     }
 }
 
+static EMPTY_REPETITION_HISTORY: std::sync::LazyLock<RepetitionHistory> =
+    std::sync::LazyLock::new(|| RepetitionHistory::new(&[]));
+
 #[test]
 fn r1_repetition_band_is_not_reused_after_only_game_history_changes() {
     let board = repetition_fixture();
@@ -241,7 +244,7 @@ fn r1_repetition_band_is_not_reused_after_only_game_history_changes() {
                 0,
                 false,
             );
-            searcher.history_keys = &[];
+            searcher.repetition_history = &EMPTY_REPETITION_HISTORY;
             searcher.nodes = 0;
             assert_eq!(
                 searcher.negamax(&mut board.clone(), 2, -INFINITY, INFINITY, 0, false),
@@ -263,7 +266,7 @@ fn r1_repetition_band_protection_leaves_draw_reuse_as_a_known_approximation() {
             searcher.negamax(&mut board.clone(), 2, -INFINITY, INFINITY, 0, false),
             Some(0)
         );
-        searcher.history_keys = &[];
+        searcher.repetition_history = &EMPTY_REPETITION_HISTORY;
         searcher.nodes = 0;
         // DRAW_SCOREの0は通常評価と区別できない。履歴を変えても祖先に保存された0を
         // 再利用し得ることは、chu-shogi.md第31条R1を探索で近似する際の既知の制約である。

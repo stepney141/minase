@@ -547,9 +547,9 @@ impl Engine {
                     &self.config,
                     limits,
                     &mut evaluator.time_per_leaf,
-                    clock.as_ref(),
-                    &hit_ns,
-                    &stop,
+                    clock,
+                    hit_ns,
+                    stop,
                     profile,
                     self.verbose_move_stats
                         .then_some(&mut self.duplicate_history),

@@ -34,18 +34,6 @@ fn prepared(path: &std::path::Path) -> crate::search::Searcher {
     engine.prepare().unwrap();
     engine
 }
-fn finish(engine: crate::search::Searcher, snapshot: SearchSnapshot) -> crate::search::Searcher {
-    let handle = engine.start(snapshot, depth_limits(1), 1, false).unwrap();
-    loop {
-        if matches!(
-            handle.events().recv().unwrap(),
-            SearchEvent::Finished { .. }
-        ) {
-            break;
-        }
-    }
-    handle.join().unwrap()
-}
 
 #[test]
 fn both_structures_search_all_bench_positions_to_depth_three() {
@@ -70,8 +58,7 @@ fn both_structures_search_all_bench_positions_to_depth_three() {
     }
 }
 
-#[test]
-fn ambiguous_prince_candidates_are_rejected_at_all_search_entries() {
+fn ambiguous_prince_root() -> SearchSnapshot {
     let piece = |kind| PieceCode::new(Color::Black, kind).unwrap();
     let position = minase_core::test_util::position_from_codes(
         Color::Black,
@@ -88,60 +75,86 @@ fn ambiguous_prince_candidates_are_rejected_at_all_search_entries() {
             ),
         ],
     );
-    let expected = AnchorError::PrinceCandidates {
-        color: Color::Black,
-    };
-    for network in [fixed_network(), Network::Simple(fixed_simple())] {
-        let simple = network.feature_set() == FeatureSet::HalfKpVm;
-        let mut tt = small_tt();
-        let mut histories = HistoryTables::new(DEFAULT_THREADS);
-        let result = crate::search::search(
-            &network,
-            &snapshot_for(&position),
+    snapshot_for(&position)
+}
+
+const AMBIGUOUS_PRINCES: AnchorError = AnchorError::PrinceCandidates {
+    color: Color::Black,
+};
+
+fn simple_search_network() -> &'static Network {
+    static SIMPLE: std::sync::LazyLock<Network> =
+        std::sync::LazyLock::new(|| Network::Simple(fixed_simple()));
+    &SIMPLE
+}
+
+#[test]
+fn synchronous_search_propagates_an_unsupported_root() {
+    assert_eq!(
+        crate::search::search(
+            simple_search_network(),
+            &ambiguous_prince_root(),
             &depth_limits(1),
             DEFAULT_THREADS,
-            &mut tt,
-            &mut histories,
-        );
-        if simple {
-            assert_eq!(result.unwrap_err(), SearchError::UnsupportedRoot(expected));
-        } else {
-            assert!(legal_moves(&position).contains(&result.unwrap().best_move));
-        }
-        tt.clear();
-        histories.clear();
-        let inline_result = crate::search::search_on_current_thread(
-            &network,
-            &snapshot_for(&position),
-            &depth_limits(1),
-            &mut tt,
-            &mut histories,
-            &ManualClock::new(Duration::ZERO),
-            &crate::search::CurrentThreadSearchControl::new(false),
-            None,
-            None,
-        );
-        if simple {
-            assert_eq!(
-                inline_result.unwrap_err(),
-                SearchError::UnsupportedRoot(expected)
-            );
-        } else {
-            assert!(legal_moves(&position).contains(&inline_result.unwrap().result.best_move));
-        }
-        let path = NetworkPath::new(&network, "root");
-        let engine = prepared(&path.0);
-        if simple {
-            let error = engine
-                .start(snapshot_for(&position), depth_limits(1), 1, false)
-                .err()
-                .unwrap()
-                .error;
-            assert!(matches!(error, StartError::UnsupportedRoot(cause) if cause == expected));
-        } else {
-            finish(engine, snapshot_for(&position));
-        }
-    }
+            &mut small_tt(),
+            &mut HistoryTables::new(DEFAULT_THREADS),
+        ),
+        Err(SearchError::UnsupportedRoot(AMBIGUOUS_PRINCES))
+    );
+}
+
+#[test]
+fn current_thread_search_propagates_an_unsupported_root() {
+    let result = crate::search::search_on_current_thread(
+        simple_search_network(),
+        &ambiguous_prince_root(),
+        &depth_limits(1),
+        &mut small_tt(),
+        &mut HistoryTables::new(DEFAULT_THREADS),
+        &ManualClock::new(Duration::ZERO),
+        &crate::search::CurrentThreadSearchControl::new(false),
+        None,
+        None,
+    );
+    assert_eq!(
+        result.unwrap_err(),
+        SearchError::UnsupportedRoot(AMBIGUOUS_PRINCES)
+    );
+}
+
+#[test]
+fn background_search_propagates_an_unsupported_root() {
+    use crate::eval::nnue::decode_network_file;
+    use crate::eval::search::PreparedEvaluation;
+
+    let mut searcher = crate::search::alphabeta::Engine::new();
+    let file = decode_network_file(&simple_search_network().encode()).unwrap();
+    searcher.evaluation = Some(PreparedEvaluation::Nnue(file));
+    let failure = searcher
+        .start(ambiguous_prince_root(), depth_limits(1), 1, false)
+        .err()
+        .expect("ambiguous candidates must be rejected before launching");
+    assert!(
+        matches!(failure.error, StartError::UnsupportedRoot(cause) if cause == AMBIGUOUS_PRINCES)
+    );
+    assert!(failure.searcher.transposition_table().is_none());
+    assert!(!failure.searcher.has_histories_for_test());
+}
+
+#[test]
+fn layer_stack_accepts_a_root_without_unique_half_kp_anchors() {
+    let snapshot = ambiguous_prince_root();
+    let result = crate::search::search(
+        test_network(),
+        &snapshot,
+        &depth_limits(1),
+        DEFAULT_THREADS,
+        &mut small_tt(),
+        &mut HistoryTables::new(DEFAULT_THREADS),
+    )
+    .unwrap();
+    assert_eq!(result.depth, 1);
+    assert!(snapshot.root_moves().contains(&result.best_move));
 }
 
 #[test]

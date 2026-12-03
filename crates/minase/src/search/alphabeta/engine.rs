@@ -349,7 +349,7 @@ pub(in crate::search) fn start_search_with_clock(
                 snapshot.multi_pv(),
                 &snapshot.history_keys,
                 &limits,
-                &thread_stop,
+                thread_stop,
                 engine.threads,
                 engine
                     .transposition_table
@@ -360,8 +360,8 @@ pub(in crate::search) fn start_search_with_clock(
                     .as_mut()
                     .expect("a prepared search engine must own its histories"),
                 Some(&on_progress),
-                thread_clock.as_ref(),
-                &thread_hit_ns,
+                thread_clock,
+                thread_hit_ns,
                 ponder,
             )
             .into_completion();

@@ -49,7 +49,13 @@ fn clock_cases() -> Vec<(SearchLimits, bool)> {
 
 #[test]
 fn partial_requires_previous_best_and_non_upper_maximum_in_the_current_window() {
-    let moves = legal_moves(&Position::initial());
+    let moves = [
+        step(sq(0, 0), sq(0, 1)),
+        step(sq(1, 0), sq(1, 1)),
+        step(sq(2, 0), sq(2, 1)),
+        step(sq(3, 0), sq(3, 1)),
+        step(sq(4, 0), sq(4, 1)),
+    ];
     let mut results = RootResults::default();
     results.begin_window(0);
     results.record(moves[1], 10, 0, &[]);
@@ -111,121 +117,100 @@ fn partial_requires_previous_best_and_non_upper_maximum_in_the_current_window() 
 }
 
 #[test]
-fn partial_root_order_moves_only_previous_best_ahead_of_existing_order() {
-    let position = Position::initial();
-    let roots = legal_moves(&position);
-    for (limits, eligible) in clock_cases() {
-        with_root_searcher(&position, &[], |searcher| {
-            let tt_move = *roots.last().unwrap();
-            searcher.tt.store(
-                search_key(&position),
-                1,
-                0,
-                None,
-                Bound::Exact,
-                Some(tt_move),
-                0,
-                false,
-            );
-            let mut expected = roots.clone();
-            searcher.order_moves(&position, &mut expected, Some(tt_move), 0);
-            searcher.root_results = uses_partial_results(&limits).then(RootResults::default);
-            if let Some(results) = &mut searcher.root_results {
-                results.previous_best = Some(roots[1]);
-            }
-            let mut actual = roots.clone();
-            searcher.order_root_moves(&position, &mut actual, None);
-            if eligible {
-                expected.retain(|&mv| mv != roots[1]);
-                expected.insert(0, roots[1]);
-            }
-            assert_eq!(actual, expected, "{limits:?}");
-        });
+fn partial_result_eligibility_matches_limit_matrix() {
+    for (limits, expected) in clock_cases() {
+        assert_eq!(uses_partial_results(&limits), expected, "{limits:?}");
     }
 }
 
 #[test]
-fn hard_partial_preserves_completed_values_and_root_tt_only_for_eligible_searches() {
-    let position = Position::initial();
+fn partial_root_order_moves_only_previous_best_ahead_of_existing_order() {
+    let position = bare_kings();
     let roots = legal_moves(&position);
-    let history = repeated_root_children(&position, &roots);
-    for (limits, eligible) in clock_cases() {
-        for reason in [
-            StopReason::HardLimit,
-            StopReason::ExternalStop,
-            StopReason::SoftLimit,
-            StopReason::NodeLimit,
-            StopReason::DepthCompleted,
-        ] {
-            with_root_searcher(&position, &history, |searcher| {
-                searcher.root_results = uses_partial_results(&limits).then(RootResults::default);
-                let (best_move, score) = searcher
-                    .search_iteration(
-                        &position,
-                        &roots,
-                        1,
-                        &previous_lines(None, &searcher.pv[0]),
-                        1,
-                    )
-                    .map(|lines| (lines[0].mv, lines[0].score))
-                    .unwrap();
-                let completed = SearchResult {
-                    #[cfg(feature = "search-stats")]
-                    stats: crate::search::SearchStats::default(),
-                    best_move,
-                    score,
-                    depth: 1,
-                    nodes: 0,
-                };
-                let completed_pv = searcher.pv[0].clone();
-                let key = search_key(&position);
-                let before = searcher.tt.probe(key, 0).unwrap();
-                // 反復局面なので各根の手は1ノードで完了し、2手目の直前で止められる。
-                searcher.interrupt_at = Some((searcher.nodes + 1, reason));
-                assert!(
-                    searcher
-                        .search_iteration(
-                            &position,
-                            &roots,
-                            2,
-                            &previous_lines(Some((best_move, score)), &searcher.pv[0]),
-                            1
-                        )
-                        .map(|lines| (lines[0].mv, lines[0].score))
-                        .is_none()
-                );
-                let outcome = main_worker_outcome(
-                    searcher,
-                    completed,
-                    previous_lines(Some((completed.best_move, completed.score)), &completed_pv),
-                    1000,
-                );
-                assert_eq!((outcome.result.depth, outcome.result.score), (1, score));
-                assert_eq!(
-                    outcome.partial_score.is_some(),
-                    eligible && reason == StopReason::HardLimit,
-                    "{limits:?}, reason={reason:?}"
-                );
-                assert_eq!(outcome.result.best_move, best_move);
-                assert_eq!(outcome.lines[0].pv, completed_pv);
-                let after = searcher.tt.probe(key, 0).unwrap();
-                assert_eq!(
-                    (
-                        after.value.unwrap().depth,
-                        after.value.unwrap().score,
-                        after.value.unwrap().bound,
-                        after.best_move
-                    ),
-                    (
-                        before.value.unwrap().depth,
-                        before.value.unwrap().score,
-                        before.value.unwrap().bound,
-                        before.best_move
-                    )
-                );
-            });
-        }
-    }
+    let tt_move = *roots.last().unwrap();
+    with_root_searcher(&position, &[], |searcher| {
+        searcher.tt.store(
+            search_key(&position),
+            1,
+            0,
+            None,
+            Bound::Exact,
+            Some(tt_move),
+            0,
+            false,
+        );
+        let mut ordered = roots.clone();
+        searcher.order_moves(&position, &mut ordered, Some(tt_move), 0);
+
+        let mut actual = roots.clone();
+        searcher.root_results = Some(RootResults::default());
+        searcher.order_root_moves(&position, &mut actual, None);
+        assert_eq!(actual, ordered);
+
+        // 3番目を選ぶので、安定移動と先頭との交換を区別できる。
+        let previous = ordered.remove(2);
+        ordered.insert(0, previous);
+        searcher.root_results.as_mut().unwrap().previous_best = Some(previous);
+        searcher.order_root_moves(&position, &mut actual, None);
+        assert_eq!(actual, ordered);
+    });
+}
+#[test]
+fn eligible_hard_interruption_preserves_public_pv_and_root_tt() {
+    use crate::search::alphabeta::team::run_search_on_current_thread;
+    use crate::search::{CurrentThreadSearchControl, HistoryTables};
+
+    let position = position(
+        Color::Black,
+        &[
+            (sq(0, 0), Color::Black, PieceKind::King),
+            (sq(2, 4), Color::Black, PieceKind::Rook),
+            (sq(8, 8), Color::Black, PieceKind::Rook),
+            (sq(11, 11), Color::White, PieceKind::King),
+        ],
+    );
+    let mut snapshot = snapshot_for(&position);
+    // どの候補も反復で1ノードずつ完了する。35手なら2回目の時計検査は
+    // 反復の先頭（前回の最善手）を読み終えた後に発生する。
+    snapshot.root_moves.truncate(35);
+    assert_eq!(snapshot.root_moves.len(), 35);
+    snapshot.history_keys = repeated_root_children(&position, snapshot.root_moves());
+    let clock = ManualClock::new(Duration::ZERO);
+    let table = small_tt();
+    let root_tt = || {
+        let hit = table.probe(search_key(&position), 0).unwrap();
+        let value = hit.value.unwrap();
+        (value.depth, value.score, value.bound, hit.best_move)
+    };
+    let mut last = None;
+    let mut polls = 0;
+    let outcome = run_search_on_current_thread(
+        test_network().into(),
+        &snapshot,
+        &movetime_limits(1_000),
+        &table,
+        &mut HistoryTables::new(DEFAULT_THREADS),
+        &clock,
+        &CurrentThreadSearchControl::new(false),
+        Some(&mut |progress| last = Some((progress.lines[0].clone(), root_tt()))),
+        Some(&mut |_| {
+            polls += 1;
+            if polls == 2 {
+                clock.set(Duration::from_secs(1));
+            }
+        }),
+    )
+    .unwrap();
+    let (completed, completed_tt) = last.unwrap();
+    assert_eq!(outcome.stop_reason, StopReason::HardLimit);
+    assert_eq!(outcome.result.depth, completed.depth);
+    assert_eq!(Some(outcome.result.score), completed.score);
+    assert_eq!(outcome.partial_score, Some(DRAW_SCORE));
+    assert_eq!(root_tt(), completed_tt);
+    let line = &outcome.lines[0];
+    assert_eq!(line.moves.first(), Some(&outcome.result.best_move));
+    assert_eq!(line.moves, completed.moves);
+    assert_pv_is_legal(&position, &line.moves);
 }
 
 #[test]

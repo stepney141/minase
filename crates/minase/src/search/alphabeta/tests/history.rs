@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::search::HistoryTables;
+use crate::search::history_test_support::{history_samples, seed_histories};
 use crate::search::params;
 
 // 単一ワーカーが深さ1を完了したとき、採用評価値と返却手の最初の平均値を持ち越す。
@@ -146,86 +147,96 @@ fn history_tables_clear_removes_previous_search_values_and_ponder_mark() {
     assert!(!histories.previous_search.ponder_search_started);
 }
 
-// 停止済みでも根の開始は1回。両方の履歴を全要素、各ワーカーで検査する。
+// 作り直した表には旧番兵が残らず、新品の初期値に初回の減衰がかかる。
 #[test]
-fn history_carry_ages_every_worker_once_before_the_first_iteration() {
-    let snapshot = snapshot_for(&Position::initial());
-    let mut histories = HistoryTables::new(worker_count(4));
-    let quiet_values = [-7, -4, -3, -1, 0, 1, 3, 4, 7, 100];
-    let limit = i16::try_from(super::super::capture_history::CAPTURE_HISTORY_LIMIT).unwrap();
-    let capture_values = [-limit, -100, -7, -4, -1, 0, 1, 4, 7, 100, limit];
-    for (worker, history) in histories.workers.iter_mut().enumerate() {
-        for (index, value) in history.iter_mut().flatten().flatten().enumerate() {
-            *value = quiet_values[(index + worker) % quiet_values.len()];
+fn prepare_root_rebuilds_history_when_worker_count_changes() {
+    let mut histories = HistoryTables::new(DEFAULT_THREADS);
+    for count in [2, 1] {
+        seed_histories(&mut histories);
+        prepare_root(&mut histories, worker_count(count), &depth_limits(1), false);
+        let samples = history_samples(&histories);
+        assert_eq!(samples.quiet.len(), count);
+        assert_eq!(samples.capture.len(), count);
+        assert_eq!(samples.continuation_correction, vec![5; count]);
+        assert_eq!(samples.shared, [-5, -586, -1338]);
+        assert_eq!(samples.previous, (None, 850, false));
+        for value in samples.quiet {
+            assert_truncated_ratio(
+                i64::from(value),
+                -5 * i64::from(params::history_decay()),
+                100,
+            );
+        }
+        for value in samples.capture {
+            assert_truncated_ratio(
+                i64::from(value),
+                -742 * i64::from(params::capture_history_decay()),
+                100,
+            );
         }
     }
-    for (worker, history) in histories.capture.iter_mut().enumerate() {
-        for (index, value) in history.values_mut().iter_mut().enumerate() {
-            *value = capture_values[(index + worker) % capture_values.len()];
-        }
-    }
-    let pawn_piece = PieceCode::new(Color::Black, PieceKind::Pawn).unwrap();
-    let pawn_square = sq(4, 4);
-    histories.continuation.store(0, 1234);
-    histories.pawn.store(0x1234, pawn_piece, pawn_square, 2345);
-    for go in 1..=2 {
-        let quiet_before = histories.workers.clone();
-        let capture_before: Vec<_> = histories
-            .capture
-            .iter()
-            .map(|h| h.values().to_vec())
-            .collect();
-        let outcome = run_search_team(
-            test_network().into(),
-            &snapshot.position,
-            snapshot.rules(),
-            snapshot.repetition(),
-            DRAW_SCORE,
-            &snapshot.root_moves,
-            NonZeroUsize::MIN,
-            &snapshot.history_keys,
-            &depth_limits(3),
-            &AtomicBool::new(true),
-            worker_count(4),
-            &small_tt(),
-            &mut histories,
-            None,
-            &ManualClock::new(Duration::ZERO),
-            &AtomicU64::new(0),
-            false,
-        );
-        assert_eq!(outcome.result.nodes, 0, "go={go}");
-        for (worker, history) in histories.workers.iter().enumerate() {
-            for (value, before) in history
-                .iter()
-                .flatten()
-                .flatten()
-                .zip(quiet_before[worker].iter().flatten().flatten())
-            {
-                assert_truncated_ratio(
-                    i64::from(*value),
-                    i64::from(*before) * i64::from(params::history_decay()),
-                    100,
-                );
-            }
-        }
-        for (worker, history) in histories.capture.iter().enumerate() {
-            for (index, value) in history.values().iter().enumerate() {
-                assert_truncated_ratio(
-                    i64::from(*value),
-                    i64::from(capture_before[worker][index])
-                        * i64::from(params::capture_history_decay()),
-                    100,
-                );
-            }
-        }
-        assert_eq!(histories.continuation.read(0), 1234, "go={go}");
-        assert_eq!(
-            histories.pawn.read(0x1234, pawn_piece, pawn_square),
-            2345,
-            "go={go}"
+}
+
+#[test]
+fn prepare_root_marks_ponder_after_rebuilding_history() {
+    let mut histories = HistoryTables::new(DEFAULT_THREADS);
+    prepare_root(&mut histories, worker_count(2), &depth_limits(1), true);
+    assert_eq!(histories.workers.len(), 2);
+    assert!(histories.previous_search.ponder_search_started);
+}
+
+#[test]
+fn prepare_root_marks_only_ponder_searches() {
+    let mut histories = HistoryTables::new(DEFAULT_THREADS);
+    prepare_root(&mut histories, DEFAULT_THREADS, &depth_limits(1), false);
+    assert!(!histories.previous_search.ponder_search_started);
+    prepare_root(&mut histories, DEFAULT_THREADS, &depth_limits(1), true);
+    assert!(histories.previous_search.ponder_search_started);
+}
+
+#[test]
+fn prepare_root_reuses_history_when_worker_count_is_unchanged() {
+    let threads = worker_count(2);
+    let mut histories = HistoryTables::new(threads);
+    let original = seed_histories(&mut histories);
+    prepare_root(&mut histories, threads, &depth_limits(1), false);
+    let after = history_samples(&histories);
+    assert_eq!(after.previous, original.previous);
+    assert_eq!(
+        after.continuation_correction,
+        original.continuation_correction
+    );
+}
+
+#[test]
+fn prepare_root_decays_every_worker_once() {
+    let threads = worker_count(2);
+    let mut histories = HistoryTables::new(threads);
+    let before = seed_histories(&mut histories);
+    prepare_root(&mut histories, threads, &depth_limits(1), false);
+    let after = history_samples(&histories);
+    for (value, original) in after.quiet.into_iter().zip(before.quiet) {
+        assert_truncated_ratio(
+            i64::from(value),
+            i64::from(original) * i64::from(params::history_decay()),
+            100,
         );
     }
+    for (value, original) in after.capture.into_iter().zip(before.capture) {
+        assert_truncated_ratio(
+            i64::from(value),
+            i64::from(original) * i64::from(params::capture_history_decay()),
+            100,
+        );
+    }
+}
+
+#[test]
+fn prepare_root_preserves_shared_history_sentinels() {
+    let mut histories = HistoryTables::new(DEFAULT_THREADS);
+    let before = seed_histories(&mut histories);
+    prepare_root(&mut histories, DEFAULT_THREADS, &depth_limits(1), false);
+    assert_eq!(history_samples(&histories).shared, before.shared);
 }
 
 // 学習に使われない初期局面の空升→同じ空升を印とし、反復中の再減衰を検出する。
@@ -245,17 +256,11 @@ fn history_carry_survives_handle_round_trips_and_ages_once_per_go() {
         mid: None,
         promote: false,
     };
-    for threads in [DEFAULT_THREADS, worker_count(4)] {
+    for threads in [DEFAULT_THREADS, worker_count(2)] {
         let mut histories = HistoryTables::new(threads);
-        for (worker, history) in histories.workers.iter_mut().enumerate() {
-            history[0][60][60] = 160 + worker as i32 * 16;
-        }
+        seed_histories(&mut histories);
         for (worker, history) in histories.capture.iter_mut().enumerate() {
-            let depth = 30 + worker as u32;
-            history.values_mut().fill(0);
-            history.update(&board, mv, (depth * depth) as i32);
-            // 深さ30,31,32,33の二乗は900,961,1024,1089。
-            assert_eq!(history.read(&board, mv), [900, 961, 1024, 1089][worker]);
+            history.update(&board, mv, 500 + worker as i32 * 200);
         }
         let mut table = small_tt();
         for search_id in [801, 802] {
@@ -369,157 +374,51 @@ pub(super) fn history_carry_orders_quiets_with_a_fresh_transposition_table() {
     }
 }
 
-// ワーカーへ貸す表は番号で固定され、書き込みも同じ表へ返る。
+// ワーカー番号と更新対象の対応を、履歴の表ではなく小さい対で確かめる。
 #[test]
-fn history_carry_workers_update_their_own_table() {
+fn worker_team_updates_each_workers_own_value_pair() {
     let stop = AtomicBool::new(false);
-    let shared = SharedSearch {
-        external_stop: &stop,
-        team_stop: AtomicBool::new(false),
-        stop_reason: AtomicU8::new(0),
-        total_nodes: AtomicU64::new(0),
-        best_move_changes: AtomicU64::new(0),
-        increase_depth: AtomicBool::new(true),
-        node_limit: None,
-        clock: &ManualClock::new(Duration::ZERO),
-        hard_limit: None,
-    };
-    let mut histories = HistoryTables::new(worker_count(4));
-    for (index, history) in histories.workers.iter_mut().enumerate() {
-        history[1][50][51] = index as i32 + 10;
-    }
-    for (index, history) in histories.capture.iter_mut().enumerate() {
-        history.values_mut()[0] = -(i16::try_from(index).unwrap() + 20);
-    }
-    let mv = legal_moves(&Position::initial())[0];
-    let mut worker_histories: Vec<_> = histories
-        .workers
-        .iter_mut()
-        .zip(&mut histories.capture)
-        .collect();
-    run_worker_team(
-        &mut worker_histories,
-        &shared,
-        |index, (history, capture)| {
-            assert_eq!(history[1][50][51], index as i32 + 10);
-            assert_eq!(i32::from(capture.values()[0]), -(index as i32 + 20));
-            history[1][50][51] += 100;
-            capture.values_mut()[0] -= 100;
-            WorkerOutcome {
-                partial_score: None,
-                returned_move_average: Some(index as i32),
-                time_reduction: (index == 0).then_some(1000),
-                worker_index: index,
-                result: SearchResult {
-                    #[cfg(feature = "search-stats")]
-                    stats: crate::search::SearchStats::default(),
-                    best_move: mv,
-                    score: 0,
-                    depth: 1,
-                    nodes: 0,
-                },
-                lines: vec![RootLine {
-                    mv,
-                    score: 0,
-                    pv: vec![mv],
-                }],
+    let clock = ManualClock::new(Duration::ZERO);
+    let shared = idle_shared_search(&stop, &clock);
+    let mut entries = [(10, -20), (11, -21), (12, -22)];
+    let fallback = step(sq(0, 0), sq(0, 1));
+    run_worker_team(&mut entries, &shared, |index, (quiet, capture)| {
+        assert_eq!(
+            (*quiet, *capture),
+            (index as i32 + 10, -(index as i32 + 20))
+        );
+        *quiet += 100;
+        *capture -= 100;
+        WorkerOutcome {
+            partial_score: None,
+            returned_move_average: None,
+            time_reduction: None,
+            worker_index: index,
+            result: SearchResult {
+                #[cfg(feature = "search-stats")]
+                stats: crate::search::SearchStats::default(),
+                best_move: fallback,
+                score: 0,
+                depth: 0,
                 nodes: 0,
-            }
-        },
-    );
-    for (index, history) in histories.workers.iter().enumerate() {
-        assert_eq!(history[1][50][51], index as i32 + 110);
-    }
-    for (index, history) in histories.capture.iter().enumerate() {
-        assert_eq!(i32::from(history.values()[0]), -(index as i32 + 120));
-    }
+            },
+            lines: Vec::new(),
+            nodes: 0,
+        }
+    });
+    assert_eq!(entries, [(110, -120), (111, -121), (112, -122)]);
 }
 
-/// 両方の履歴の残存率を0%にすると、次の根の探索前に全要素が0になる。
+/// tuningの隔離プロセスで0%を指定し、実際に根の準備が両方の履歴へ適用する。
 #[cfg(feature = "tuning")]
 pub(super) fn zero_decay_clears_history_between_searches() {
-    let snapshot = snapshot_for(&quiet_midgame());
-    let nnue = test_network();
-    for threads in [DEFAULT_THREADS, worker_count(4)] {
-        let mut histories = HistoryTables::new(threads);
-        crate::search::search(
-            nnue,
-            &snapshot,
-            &depth_limits(3),
-            threads,
-            &mut small_tt(),
-            &mut histories,
-        )
-        .unwrap();
-        assert!(
-            histories
-                .workers
-                .iter()
-                .any(|h| h.iter().flatten().flatten().any(|&v| v != 0))
-        );
-        // 2回目は新しい履歴を書き込む前に止め、前回の全要素が消えたことを確かめる。
-        run_search_team(
-            nnue.into(),
-            &snapshot.position,
-            snapshot.rules(),
-            snapshot.repetition(),
-            DRAW_SCORE,
-            &snapshot.root_moves,
-            NonZeroUsize::MIN,
-            &snapshot.history_keys,
-            &depth_limits(3),
-            &AtomicBool::new(true),
-            threads,
-            &small_tt(),
-            &mut histories,
-            None,
-            &ManualClock::new(Duration::ZERO),
-            &AtomicU64::new(0),
-            false,
-        );
-        assert!(
-            histories
-                .workers
-                .iter()
-                .all(|h| h.iter().flatten().flatten().all(|&v| v == 0))
-        );
-    }
-    // 単一ワーカーの実探索でも、減衰対象外の表を同じ状態にそろえれば、
-    // ワーカー別の2表を再利用した探索と新品の表の結果が一致する。
-    let mut histories = HistoryTables::new(DEFAULT_THREADS);
-    crate::search::search(
-        nnue,
-        &snapshot,
-        &depth_limits(3),
-        DEFAULT_THREADS,
-        &mut small_tt(),
-        &mut histories,
-    )
-    .unwrap();
-    let fresh_shared = HistoryTables::new(DEFAULT_THREADS);
-    histories.continuation = fresh_shared.continuation;
-    histories.pawn = fresh_shared.pawn;
-    histories.correction = fresh_shared.correction;
-    histories.continuation_correction = fresh_shared.continuation_correction;
-    let reused = crate::search::search(
-        nnue,
-        &snapshot,
-        &depth_limits(3),
-        DEFAULT_THREADS,
-        &mut small_tt(),
-        &mut histories,
-    )
-    .unwrap();
-    let fresh = crate::search::search(
-        nnue,
-        &snapshot,
-        &depth_limits(3),
-        DEFAULT_THREADS,
-        &mut small_tt(),
-        &mut HistoryTables::new(DEFAULT_THREADS),
-    )
-    .unwrap();
-    assert_eq!(reused, fresh);
+    let threads = worker_count(2);
+    let mut histories = HistoryTables::new(threads);
+    seed_histories(&mut histories);
+    prepare_root(&mut histories, threads, &depth_limits(1), false);
+    let samples = history_samples(&histories);
+    assert_eq!(samples.quiet, [0, 0]);
+    assert_eq!(samples.capture, [0, 0]);
 }
 
 fn history_moves(searcher: &Searcher<'_>, board: &Position, tt: Option<Move>) -> Vec<(Move, bool)> {

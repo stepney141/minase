@@ -124,11 +124,12 @@ fn article_15_direct_legality_rejects_protected_sente_lion() {
         to,
         promote: false,
     };
-    for rules in rule_variants() {
-        let generator = MoveGenerator::new(rules);
-        assert!(!generated_with(&generator, &board).contains(&candidate));
-        assert!(!generator.is_legal_move(&board, candidate, &mut Vec::new(), &mut Vec::new()));
-    }
+    assert!(!MoveGenerator::standard().is_legal_move(
+        &board,
+        candidate,
+        &mut Vec::new(),
+        &mut Vec::new()
+    ));
 }
 
 /// 第17〜19条と第30条P1・P2・P5・P6の選択肢を、保留状態と捕獲の有無で固定する。

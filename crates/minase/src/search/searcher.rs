@@ -614,6 +614,26 @@ mod tests {
         assert!(!searcher.has_histories_for_test());
     }
 
+    #[cfg(feature = "native")]
+    #[test]
+    fn alpha_beta_inference_is_unsupported_even_for_empty_queries() {
+        use crate::nn::Query;
+        use crate::search::EvaluationError;
+
+        let mut searcher = Searcher::alpha_beta();
+        let position = minase_core::Position::initial();
+        let nonempty = [Query {
+            position: &position,
+            moves: &[],
+        }];
+        for queries in [&[][..], nonempty.as_slice()] {
+            assert!(matches!(
+                searcher.evaluate(queries, &mut Vec::new(), &mut Vec::new()),
+                Err(EvaluationError::UnsupportedSearch)
+            ));
+        }
+    }
+
     // メモリ確保の失敗は文字列へ失わず、従来の表示と元のエラー型を保持する。
     #[test]
     fn search_boundary_errors_preserve_allocation_causes_and_messages() {

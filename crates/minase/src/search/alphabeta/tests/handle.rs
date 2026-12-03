@@ -22,7 +22,7 @@ fn current_thread_search_matches_the_threaded_single_worker() {
     )
     .unwrap();
 
-    let mut histories = HistoryTables::new(worker_count(2));
+    let mut histories = HistoryTables::new(NonZeroUsize::MIN);
     let elapsed = Duration::from_millis(23);
     let caller = thread::current().id();
     let mut progress = Vec::new();
@@ -367,39 +367,24 @@ fn join_returns_the_transposition_table_for_reuse() {
 // Dropが停止フラグを立て、探索スレッドの終了を待ってから戻る。
 #[test]
 fn dropping_search_handle_requests_stop_and_joins_the_thread() {
-    let (sender, events) = mpsc::channel();
-    drop(sender);
-    let stop = Arc::new(AtomicBool::new(false));
-    let worker_stop = Arc::clone(&stop);
     let worker_finished = Arc::new(AtomicBool::new(false));
     let finished = Arc::clone(&worker_finished);
-    let thread = thread::spawn(move || {
-        while !worker_stop.load(AtomicOrdering::Acquire) {
-            thread::yield_now();
-        }
-        finished.store(true, AtomicOrdering::Release);
-        Ok(crate::search::Searcher::AlphaBeta(
-            crate::search::alphabeta::Engine {
-                settings: Settings::Native {
-                    eval_file: String::new(),
-                },
-                evaluation: None,
-                transposition_table: Some(small_tt()),
-                histories: Some(crate::search::HistoryTables::new(DEFAULT_THREADS)),
-                threads: DEFAULT_THREADS,
-            },
-        ))
-    });
-    let handle = SearchHandle {
-        clock: Arc::new(ManualClock::new(Duration::ZERO)),
-        hit_ns: Arc::new(AtomicU64::new(0)),
-        events,
-        stop,
-        thread: Some(thread),
-    };
-
+    let (started_tx, started_rx) = mpsc::sync_channel(0);
+    let handle = SearchHandle::spawn(
+        Arc::new(ManualClock::new(Duration::ZERO)),
+        false,
+        move |_, _, stop, _| {
+            started_tx.send(()).unwrap();
+            while !stop.load(AtomicOrdering::Acquire) {
+                thread::yield_now();
+            }
+            let searcher = crate::search::Searcher::alpha_beta();
+            finished.store(true, AtomicOrdering::Release);
+            Ok(searcher)
+        },
+    );
+    started_rx.recv_timeout(Duration::from_secs(5)).unwrap();
     drop(handle);
-
     assert!(worker_finished.load(AtomicOrdering::Acquire));
 }
 

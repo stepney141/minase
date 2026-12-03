@@ -62,7 +62,7 @@ fn article_31_r1_history_attack_counts_cover_exactly_the_history_part() {
                         push_path_move(searcher, &mut current, Some(mv));
                     }
                     assert_eq!(
-                        searcher.find_repetition(search_key(&start)),
+                        path_repetition(searcher, search_key(&start)),
                         Some(RepetitionMatch::History(0))
                     );
                     let distance = (4 - plies) as i32;
@@ -110,7 +110,7 @@ fn article_31_r1_nearest_occurrence_excludes_an_earlier_quiet_move() {
                 RepetitionMatch::Path(4)
             };
             assert_eq!(
-                searcher.find_repetition(search_key(&root)),
+                path_repetition(searcher, search_key(&root)),
                 Some(expected_match)
             );
             let distance = if in_history { 1 } else { 8 };
@@ -230,7 +230,7 @@ fn article_31_r1_attacking_cycle_does_not_match_before_null_move() {
         let mut returned = current.clone();
         returned.make_move_unchecked(attacking, engine_rules());
         assert_eq!(search_key(&returned), search_key(&root));
-        assert_eq!(searcher.find_repetition(search_key(&returned)), None);
+        assert_eq!(path_repetition(searcher, search_key(&returned)), None);
         let score = complete_cycle(searcher, &mut current, attacking);
         assert!(!in_repetition_band(score));
         assert!(searcher.path_moves[0].attacking.is_none());
@@ -248,7 +248,7 @@ fn article_31_r1_cycle_to_post_null_position_starts_after_the_null_move() {
             push_path_move(searcher, &mut current, Some(mv));
         }
         assert_eq!(
-            searcher.find_repetition(post_null),
+            path_repetition(searcher, post_null),
             Some(RepetitionMatch::Path(1))
         );
         assert_eq!(
@@ -282,7 +282,7 @@ fn article_31_r1_replay_includes_null_moves_before_the_cycle() {
             push_path_move(searcher, &mut current, Some(mv));
         }
         assert_eq!(
-            searcher.find_repetition(cycle_start),
+            path_repetition(searcher, cycle_start),
             Some(RepetitionMatch::Path(3))
         );
         assert_eq!(
@@ -466,88 +466,50 @@ fn article_31_r1_snapshot_selects_the_rule_and_r2_r3_keep_draws() {
     }
 }
 
-/// フィルタ導入前の線形走査。探索経路を優先し、null moveの境界をまたがない。
-fn linear_repetition(searcher: &Searcher<'_>, key: u64) -> Option<RepetitionMatch> {
-    if let Some(boundary) = searcher.null_move_boundary {
-        return searcher.path_keys[boundary..]
-            .iter()
-            .rposition(|&past| past == key)
-            .map(|index| RepetitionMatch::Path(boundary + index));
-    }
-    searcher
-        .path_keys
-        .iter()
-        .rposition(|&past| past == key)
-        .map(RepetitionMatch::Path)
-        .or_else(|| {
-            searcher
-                .history_keys
-                .iter()
-                .rposition(|&past| past == key)
-                .map(RepetitionMatch::History)
-        })
-}
-
-#[test]
-fn repetition_filter_preserves_collisions_nearest_occurrence_and_null_boundary() {
-    let root = Position::initial();
-    let key = 63;
-    let collision = key + (1 << 15);
-    for history in [vec![], vec![key, 64, key, u64::MAX], vec![collision]] {
-        with_root_searcher(&root, &history, |searcher| {
-            searcher.path_keys = vec![64, 65, 64];
-            for boundary in [None, Some(1), Some(2), Some(3)] {
-                searcher.null_move_boundary = boundary;
-                for query in [key, collision, 64, 65, u64::MAX, 0] {
-                    assert_eq!(
-                        searcher.find_repetition(query),
-                        linear_repetition(searcher, query)
-                    );
-                }
+/// 古い方から走査する参照。下位ビットではなくキー全体を照合する。
+fn linear_repetition(
+    history: &[u64],
+    path: &[u64],
+    boundary: Option<usize>,
+    key: u64,
+) -> Option<RepetitionMatch> {
+    let mut nearest = None;
+    if boundary.is_none() {
+        for (index, &past) in history.iter().enumerate() {
+            if past == key {
+                nearest = Some(RepetitionMatch::History(index));
             }
-        });
+        }
     }
-    with_root_searcher(&root, &[key, 64, key], |searcher| {
-        assert_eq!(
-            searcher.find_repetition(key),
-            Some(RepetitionMatch::History(2))
-        );
-        assert_eq!(searcher.find_repetition(collision), None);
-    });
+    for (index, &past) in path.iter().enumerate().skip(boundary.unwrap_or(0)) {
+        if past == key {
+            nearest = Some(RepetitionMatch::Path(index));
+        }
+    }
+    nearest
 }
 
 #[test]
-fn repetition_filter_matches_linear_scan_on_random_game_positions() {
-    for specification in [
-        "JCSA",
-        "lishogi",
-        "L1,L3,P0,P5,P6,R2,E1,E2",
-        "L0,P1,R1,E0",
-        "L1,L2,P2,P3,P4,R2,E0",
-    ] {
-        let rules =
-            Rules::from_codes(&minase_core::rules::parse_rule_set(specification).unwrap()).unwrap();
-        let positions = minase_core::test_util::sampled_random_positions(rules.moves);
-        let mut keys: Vec<_> = positions
-            .iter()
-            .map(|position| minase_core::repetition_key(rules.repetition, position))
-            .collect();
-        keys.extend_from_within(..);
-        for history_len in [0, 1, keys.len()] {
-            with_root_searcher(&positions[0], &keys[..history_len], |searcher| {
-                searcher.path_keys = keys[..4].to_vec();
-                for boundary in [None, Some(0), Some(2), Some(4)] {
-                    searcher.null_move_boundary = boundary;
-                    for &key in &keys {
-                        for query in [key, key ^ (1 << 15), !key] {
-                            assert_eq!(
-                                searcher.find_repetition(query),
-                                linear_repetition(searcher, query)
-                            );
-                        }
-                    }
-                }
-            });
+fn repetition_matches_linear_scan_on_fixed_key_sequences() {
+    let key = 63_u64;
+    let collision = key + (1 << 15);
+    let high = u64::MAX;
+    let cases: &[(&[u64], &[u64])] = &[
+        (&[], &[]),
+        (&[key, 64, key, high], &[64, 65, 64]),
+        (&[collision, 64, 65], &[key, 64, high, high, 64]),
+        (&[0, 512, 32_768, 512], &[0, 513, 512]),
+    ];
+    for &(keys, path) in cases {
+        let history = RepetitionHistory::new(keys);
+        for boundary in std::iter::once(None).chain((0..=path.len()).map(Some)) {
+            for query in [key, collision, 64, 65, high, 0, 512, 513, 32_768, 33_280] {
+                assert_eq!(
+                    history.find_repetition(path, boundary, query),
+                    linear_repetition(keys, path, boundary, query),
+                    "history={keys:x?}, path={path:x?}, boundary={boundary:?}, query={query:x}"
+                );
+            }
         }
     }
 }

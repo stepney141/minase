@@ -161,47 +161,24 @@ fn lazy_accumulator_skips_null_tt_cutoff_and_applies_lion_expiry_on_read() {
 }
 
 #[test]
-fn lazy_accumulator_matches_eager_update_once_per_move_across_rules() {
+fn pending_move_updates_accumulator_only_once() {
     let net = fixed_network();
-    for specification in [
-        "JCSA",
-        "lishogi",
-        "L1,L3,P0,P5,P6,R2,E1,E2",
-        "L0,P1,R1,E0",
-        "L1,L2,P2,P3,P4,R2,E0",
-    ] {
-        let rules = minase_core::Rules::from_codes(
-            &minase_core::rules::parse_rule_set(specification).unwrap(),
-        )
-        .unwrap();
-        let positions = minase_core::test_util::sampled_random_positions(rules.moves)
-            .into_iter()
-            .chain(
-                minase_core::test_util::CAPTURE_EDGE_SFENS
-                    .iter()
-                    .map(|sfen| minase_core::parse_sfen(sfen).unwrap()),
-            );
-        for root in positions {
-            let mut moves = Vec::new();
-            MoveGenerator::new(rules.moves).generate_moves(&root, &mut moves);
-            with_network_root_searcher(&net, &root, &[], |searcher| {
-                for mv in moves {
-                    let mut child = root.clone();
-                    let undo = child.make_move_unchecked(mv, rules.moves);
-                    let expected = net.evaluate(&child).unwrap();
-                    searcher.pending_accumulators[1] = Some(PendingAccumulator {
-                        update: AccumulatorUpdate::Move(undo),
-                        computed: false,
-                    });
-                    net.take_accumulator_stats();
-                    assert_eq!(searcher.evaluate_at(&child, 1), expected);
-                    assert_eq!(net.take_accumulator_stats().incremental_updates, 1);
-                    searcher.evaluate_at(&child, 1);
-                    assert_eq!(net.take_accumulator_stats().updates(), 0);
-                    child.unmake_move(searcher.take_accumulator_move(1));
-                    assert_eq!(child, root);
-                }
-            });
-        }
-    }
+    let root = Position::initial();
+    let mv = legal_moves(&root)[0];
+    let mut child = root.clone();
+    let undo = child.make_move_unchecked(mv, engine_rules());
+    let expected = net.evaluate(&child).unwrap();
+    with_network_root_searcher(&net, &root, &[], |searcher| {
+        searcher.pending_accumulators[1] = Some(PendingAccumulator {
+            update: AccumulatorUpdate::Move(undo),
+            computed: false,
+        });
+        net.take_accumulator_stats();
+        assert_eq!(searcher.evaluate_at(&child, 1), expected);
+        assert_eq!(net.take_accumulator_stats().incremental_updates, 1);
+        assert_eq!(searcher.evaluate_at(&child, 1), expected);
+        assert_eq!(net.take_accumulator_stats().updates(), 0);
+        child.unmake_move(searcher.take_accumulator_move(1));
+        assert_eq!(child, root);
+    });
 }

@@ -82,12 +82,10 @@ fn roundtrips_and_dispatch_for_both_structures() {
 }
 
 #[test]
-fn header_rejections_distinguish_all_causes() {
-    for net in [
-        Network::LayerStack(fixed_layer_stack()),
-        Network::Simple(fixed_simple()),
-    ] {
-        let bytes = net.encode();
+fn header_only_rejections_distinguish_all_causes() {
+    let width = 32;
+    for features in [FeatureSet::A, FeatureSet::HalfKpVm] {
+        let bytes = header(features, width, 128);
         let mutate = |offset, value| {
             let mut b = bytes.clone();
             put(&mut b, offset, value);
@@ -107,26 +105,23 @@ fn header_rejections_distinguish_all_causes() {
         let mut b = bytes.clone();
         b[12] = 255;
         assert_eq!(error(&b), FormatError::ArchUtf8);
-        b = bytes.clone();
-        b.extend([0, 1, 2]);
-        assert_eq!(error(&b), FormatError::TrailingBytes { count: 3 });
-        let a = arch(net.feature_set(), net.width(), 128);
+        let a = arch(features, width, 128);
         for name in [
             "HalfKP",
-            if net.feature_set() == FeatureSet::A {
+            if features == FeatureSet::A {
                 "HalfKPVm"
             } else {
                 "A"
             },
         ] {
-            let wrong = a.replacen(net.feature_set().spec().arch_name(), name, 1);
+            let wrong = a.replacen(features.spec().arch_name(), name, 1);
             assert!(matches!(
                 error(&replace_arch(&bytes, &wrong)),
                 FormatError::FeatureName { .. }
             ));
         }
         for w in ["0", "1", "3", "1026", "-2", "184467440737095516160"] {
-            let wrong = a.replace(&format!("->{}x2", net.width()), &format!("->{w}x2"));
+            let wrong = a.replace("->32x2", &format!("->{w}x2"));
             assert!(
                 matches!(
                     error(&replace_arch(&bytes, &wrong)),
@@ -136,7 +131,7 @@ fn header_rejections_distinguish_all_causes() {
             );
         }
         for w in ["2", "032", "+32"] {
-            let wrong = a.replace(&format!("->{}x2", net.width()), &format!("->{w}x2"));
+            let wrong = a.replace("->32x2", &format!("->{w}x2"));
             assert!(
                 matches!(
                     error(&replace_arch(&bytes, &wrong)),
@@ -158,7 +153,7 @@ fn header_rejections_distinguish_all_causes() {
             a.replace(",fv_scale=128", ""),
             a.replace("Friend", "Enemy"),
             a.replace("Network=", "Net="),
-            a.replace(&net.feature_set().spec().dimensions().to_string(), "1"),
+            a.replace(&features.spec().dimensions().to_string(), "1"),
         ] {
             assert!(matches!(
                 error(&replace_arch(&bytes, &wrong)),
@@ -166,6 +161,13 @@ fn header_rejections_distinguish_all_causes() {
             ));
         }
     }
+}
+
+#[test]
+fn full_body_rejects_three_trailing_bytes() {
+    let mut bytes = LayerStackNetwork::new(small_layer()).unwrap().encode();
+    bytes.extend([0, 1, 2]);
+    assert_eq!(error(&bytes), FormatError::TrailingBytes { count: 3 });
 }
 
 pub(super) fn small_layer() -> LayerStackParameters {
@@ -359,17 +361,148 @@ fn leb128_encodes_and_decodes_exact_signed_vectors() {
 }
 
 #[test]
-fn constructor_rejects_lengths_ranges_and_mirror_violations() {
-    for width in [0, 1, 3, 1026, usize::MAX] {
-        let mut p = small_layer();
-        p.width = width;
-        assert!(matches!(layer_error(p), FormatError::Width { .. }));
+fn leb128_short_blocks_check_ranges_and_counts() {
+    let section = "test";
+    let cases: &[(&[u8], FormatError)] = &[
+        (
+            &[0x80, 0x80, 2, 0],
+            FormatError::LebRange {
+                section,
+                value: 32_768,
+            },
+        ),
+        (
+            &[0xff, 0xff, 0x7d, 0],
+            FormatError::LebRange {
+                section,
+                value: -32_769,
+            },
+        ),
+        (
+            &[0x80, 0],
+            FormatError::LebCount {
+                section,
+                expected: 2,
+                actual: 1,
+            },
+        ),
+        (&[0, 0x80], FormatError::Truncated { section }),
+        (&[0, 0, 0], FormatError::LebTrailing { section, count: 1 }),
+        (
+            &[0],
+            FormatError::LebSize {
+                section,
+                actual: 1,
+                count: 2,
+            },
+        ),
+        (
+            &[0; 7],
+            FormatError::LebSize {
+                section,
+                actual: 7,
+                count: 2,
+            },
+        ),
+    ];
+    for (data, expected) in cases {
+        let bytes = leb_block(data);
+        assert_eq!(
+            &leb128::decode(&mut Reader::new(&bytes), 2, section).unwrap_err(),
+            expected
+        );
+    }
+}
+
+#[test]
+fn leb128_short_blocks_check_tenth_byte() {
+    let section = "test";
+    for last in [2, 0x80] {
+        let mut data = [0x80; 10];
+        data[9] = last;
+        let bytes = leb_block(&data);
+        assert_eq!(
+            leb128::decode(&mut Reader::new(&bytes), 4, section),
+            Err(FormatError::LebOverflow { section })
+        );
+    }
+    let mut data = [0xff; 10];
+    data[9] = 0;
+    let bytes = leb_block(&data);
+    assert_eq!(
+        leb128::decode(&mut Reader::new(&bytes), 4, section),
+        Err(FormatError::LebRange {
+            section,
+            value: i64::MAX
+        })
+    );
+}
+
+#[test]
+fn width_and_scale_accept_their_scalar_boundaries() {
+    for width in [2, 1024] {
+        assert_eq!(check_width(width), Ok(()));
+    }
+    for width in [0, 1, 3, 1023, 1025, 1026, usize::MAX] {
+        assert_eq!(
+            check_width(width),
+            Err(FormatError::Width {
+                value: width.to_string()
+            })
+        );
+    }
+    for scale in [1, i32::MAX] {
+        assert_eq!(check_scale(scale), Ok(()));
     }
     for scale in [0, -1, i32::MIN] {
-        let mut p = small_layer();
-        p.fv_scale = scale;
-        assert!(matches!(layer_error(p), FormatError::FvScale { .. }));
+        assert_eq!(
+            check_scale(scale),
+            Err(FormatError::FvScale {
+                value: scale.to_string()
+            })
+        );
     }
+}
+
+#[test]
+fn constructors_reject_invalid_scalars_before_reading_arrays() {
+    for (width, fv_scale, expected) in [
+        (3, 1, FormatError::Width { value: "3".into() }),
+        (2, 0, FormatError::FvScale { value: "0".into() }),
+    ] {
+        let simple = SimpleParameters {
+            width,
+            fv_scale,
+            ft_biases: vec![],
+            ft_weights: vec![],
+            l1_biases: vec![],
+            l1_weights: vec![],
+            l2_biases: vec![],
+            l2_weights: vec![],
+            output_bias: 0,
+            output_weights: vec![],
+        };
+        assert_eq!(simple_error(simple), expected);
+        let layer = LayerStackParameters {
+            width,
+            fv_scale,
+            ft_biases: vec![],
+            ft_weights: vec![],
+            psqt_bias: 0,
+            psqt_weights: vec![],
+            l1_biases: vec![],
+            l1_weights: vec![],
+            l2_biases: vec![],
+            l2_weights: vec![],
+            output_bias: 0,
+            output_weights: vec![],
+        };
+        assert_eq!(layer_error(layer), expected);
+    }
+}
+
+#[test]
+fn constructor_rejects_lengths_ranges_and_mirror_violations() {
     for field in [
         "ft_biases",
         "ft_weights",
@@ -504,8 +637,8 @@ fn replace_leb(bytes: &[u8], section: &str, payload: &[u8]) -> Vec<u8> {
 }
 
 #[test]
-fn file_loading_enforces_leb_ranges_accumulator_bounds_and_mirror_sharing() {
-    let bytes = LayerStackNetwork::new(small_layer()).unwrap().encode();
+fn full_decode_preserves_ft_section_error_identity() {
+    let mut bytes = LayerStackNetwork::new(small_layer()).unwrap().encode();
     let layout = sections(&bytes, true, 2);
     for section in ["FT biases", "FT weights"] {
         let start = layout
@@ -513,145 +646,41 @@ fn file_loading_enforces_leb_ranges_accumulator_bounds_and_mirror_sharing() {
             .find(|&&(name, _, _)| name == section)
             .unwrap()
             .1;
-        let count = if section == "FT biases" {
-            2
-        } else {
-            FEATURE_COUNT * 2
-        };
-        let mut b = bytes.clone();
-        b[start] = 0;
-        assert_eq!(error(&b), FormatError::LebMagic { section });
-        for size in [count - 1, count * 3 + 1] {
-            let mut b = bytes.clone();
-            put(&mut b, start + 17, size as u32);
-            assert_eq!(
-                error(&b),
-                FormatError::LebSize {
-                    section,
-                    actual: size,
-                    count
-                }
-            );
-        }
-        let mut payload = vec![0; count];
-        payload.splice(0..1, [0x80, 0x80, 2]);
-        assert_eq!(
-            error(&replace_leb(&bytes, section, &payload)),
-            FormatError::LebRange {
-                section,
-                value: 32768
-            }
-        );
-        let mut payload = vec![0; count];
-        payload[count - 1] = 0x80;
-        assert_eq!(
-            error(&replace_leb(&bytes, section, &payload)),
-            FormatError::Truncated { section }
-        );
-        let mut payload = vec![0; count];
-        payload.splice(0..2, [0x80, 0]);
-        assert_eq!(
-            error(&replace_leb(&bytes, section, &payload)),
-            FormatError::LebCount {
-                section,
-                expected: count,
-                actual: count - 1
-            }
-        );
-        let payload = vec![0; count + 1];
-        assert_eq!(
-            error(&replace_leb(&bytes, section, &payload)),
-            FormatError::LebTrailing { section, count: 1 }
-        );
-        let mut payload = vec![0; count];
-        payload[0] = 1;
-        let e = error(&replace_leb(&bytes, section, &payload));
-        if section == "FT biases" {
-            assert_eq!(e, FormatError::MirrorBias { component: 0 });
-        } else {
-            assert!(matches!(e, FormatError::MirrorWeight { .. }));
-        }
+        bytes[start] ^= 1;
+        assert_eq!(error(&bytes), FormatError::LebMagic { section });
+        bytes[start] ^= 1;
     }
-    let mut payload = vec![0; FEATURE_COUNT * 2];
-    payload.splice(0..1, [0x80; 10]);
-    assert_eq!(
-        error(&replace_leb(&bytes, "FT weights", &payload)),
-        FormatError::LebOverflow {
-            section: "FT weights"
-        }
-    );
-    for (code, expected) in [
-        (
-            &[0xff, 0xff, 0x7d][..],
-            FormatError::LebRange {
-                section: "FT weights",
-                value: -32_769,
-            },
-        ),
-        (
-            &[0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 2],
-            FormatError::LebOverflow {
-                section: "FT weights",
-            },
-        ),
-        (
-            &[0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0],
-            FormatError::LebRange {
-                section: "FT weights",
-                value: i64::MAX,
-            },
-        ),
-    ] {
-        let mut payload = vec![0; FEATURE_COUNT * 2];
-        payload.splice(0..1, code.iter().copied());
-        assert_eq!(
-            error(&replace_leb(&bytes, "FT weights", &payload)),
-            expected
-        );
-    }
-    let mut payload = vec![0; FEATURE_COUNT * 2];
-    payload.splice(0..1, [0x80, 0x80, 0x7e]);
-    assert_eq!(
-        error(&replace_leb(&bytes, "FT weights", &payload)),
-        FormatError::AccumulatorBound {
-            bucket: 0,
-            component: 0,
-            bound: 32768
-        }
-    );
+}
 
-    // 検査を通る上限32767のファイルから、バイアスだけ1増やして32768にする。
-    let mut p = small_layer();
-    p.ft_weights.fill(224);
-    p.ft_biases.fill(287);
-    let bytes = LayerStackNetwork::new(p).unwrap().encode();
-    // 288の符号付きLEB128は0xa0, 0x02。
+#[test]
+fn full_decode_rejects_mirror_mismatch() {
+    let bytes = LayerStackNetwork::new(small_layer()).unwrap().encode();
     assert_eq!(
-        error(&replace_leb(&bytes, "FT biases", &[0xa0, 2, 0xa0, 2])),
-        FormatError::AccumulatorBound {
-            bucket: 0,
-            component: 0,
-            bound: 32768
-        }
+        error(&replace_leb(&bytes, "FT biases", &[1, 0])),
+        FormatError::MirrorBias { component: 0 }
     );
-    let mut p = small_simple();
-    p.ft_weights.fill(224);
-    p.ft_biases.fill(287);
-    let mut bytes = SimpleNetwork::new(p).unwrap().encode();
-    let ft_bias = 12 + u32_at(&bytes, 8) as usize + 4;
-    bytes[ft_bias..ft_bias + 2].copy_from_slice(&288_i16.to_le_bytes());
+}
+
+#[test]
+fn full_decode_rejects_accumulator_bound_violation() {
+    let bytes = LayerStackNetwork::new(small_layer()).unwrap().encode();
+    // 同じ−32768のバイアスを両方に置けば、ミラーには反せず、絶対値だけが上限を超える。
     assert_eq!(
-        error(&bytes),
+        error(&replace_leb(
+            &bytes,
+            "FT biases",
+            &[0x80, 0x80, 0x7e, 0x80, 0x80, 0x7e]
+        )),
         FormatError::AccumulatorBound {
             bucket: 0,
             component: 0,
-            bound: 32768
+            bound: 32_768
         }
     );
 }
 
 #[test]
-fn simple_constructor_validates_every_parameter_and_extreme_valid_values() {
+fn small_valid_network_checks_dense_array_dimensions() {
     for field in [
         "ft_biases",
         "ft_weights",
@@ -688,16 +717,6 @@ fn simple_constructor_validates_every_parameter_and_extreme_valid_values() {
         }
         assert!(matches!(simple_error(p),FormatError::ParameterLength {field:f,..} if f==field));
     }
-    for width in [0, 1, 3, 1025, usize::MAX] {
-        let mut p = small_simple();
-        p.width = width;
-        assert!(matches!(simple_error(p), FormatError::Width { .. }));
-    }
-    for scale in [0, -1, i32::MIN] {
-        let mut p = small_simple();
-        p.fv_scale = scale;
-        assert!(matches!(simple_error(p), FormatError::FvScale { .. }));
-    }
     for layer in ["L1", "L2", "output"] {
         let mut p = small_simple();
         match layer {
@@ -714,12 +733,8 @@ fn simple_constructor_validates_every_parameter_and_extreme_valid_values() {
             }
         );
     }
-    // 幅上限と除数上限の受理も固定し、上限の取り違えを検出する。
+    // 有効な幅2の本体と、バイアス・PSQTの上限の受理を確かめる。
     let mut p = small_layer();
-    p.width = 1024;
-    p.ft_biases = vec![0; 1024];
-    p.ft_weights = vec![0; FEATURE_COUNT * 1024];
-    p.l1_weights = vec![127; 16 * 1024];
     p.fv_scale = i32::MAX;
     p.l1_biases.fill(1 << 24);
     p.l2_biases.fill(-(1 << 24));

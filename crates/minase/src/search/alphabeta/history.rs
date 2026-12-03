@@ -62,6 +62,24 @@ pub(super) const CONTINUATION_HISTORY_LEN: usize = 2
 /// Pawn historyのワーカー1つ分のエントリ数。
 const PAWN_HISTORY_BASE_ENTRIES: usize = 1024;
 
+/// Stockfishの`CORRHIST_BASE_SIZE`と同じ65,536を使う（src/history.h:40）。
+pub(super) const CORRECTION_BASE_ENTRIES: usize = 65_536;
+
+/// 共有表の容量を、基準の件数とワーカー数以上の最小の2のべきから決める。
+pub(super) fn history_entry_count(base: usize, threads: NonZeroUsize) -> Option<usize> {
+    let worker_entries = threads
+        .get()
+        .checked_next_power_of_two()
+        .expect("worker count must have a representable next power of two");
+    base.checked_mul(worker_entries)
+}
+
+/// Butterfly historyを指定した百分率へ減衰し、端数は0方向へ丸める。
+#[inline]
+pub(super) fn decayed_quiet_history(value: i32, percent: i32) -> i32 {
+    value * percent / 100
+}
+
 /// Pawn historyの1エントリに含む要素数。
 const PAWN_HISTORY_ENTRY_LEN: usize =
     COLOR_COUNT * minase_core::piece::PIECE_KIND_COUNT * BOARD_SQUARE_COUNT;
@@ -138,12 +156,7 @@ pub(crate) struct PawnHistory {
 
 impl PawnHistory {
     fn new(threads: NonZeroUsize) -> Self {
-        let worker_entries = threads
-            .get()
-            .checked_next_power_of_two()
-            .expect("worker count must have a representable next power of two");
-        let entries = PAWN_HISTORY_BASE_ENTRIES
-            .checked_mul(worker_entries)
+        let entries = history_entry_count(PAWN_HISTORY_BASE_ENTRIES, threads)
             .expect("pawn history entry count must fit usize");
         let len = entries
             .checked_mul(PAWN_HISTORY_ENTRY_LEN)
@@ -340,3 +353,6 @@ impl HistoryTables {
         self.pawn.clear();
     }
 }
+
+#[cfg(test)]
+mod tests;

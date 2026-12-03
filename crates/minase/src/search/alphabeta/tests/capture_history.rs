@@ -3,6 +3,7 @@
 //! 判断の理由は`docs/adr/update-capture-history-in-stockfish-form-and-use-it-in-ordering-qsearch-and-lmr.md`にある。
 
 use super::*;
+use crate::search::history_test_support::{assert_initial_history_samples, seed_histories};
 use crate::search::params;
 
 fn capture(from: Square, to: Square) -> Move {
@@ -601,190 +602,14 @@ fn capture_history_excludes_capture_futility_pruned_capture() {
     });
 }
 
-/// 候補4: 停止済みの探索でも、根の開始時に全ワーカーの履歴を1回だけ減衰する。
-fn stopped_search(histories: &mut crate::search::HistoryTables, threads: NonZeroUsize) {
-    let snapshot = snapshot_for(&Position::initial());
-    let outcome = run_search_team(
-        test_network().into(),
-        &snapshot.position,
-        snapshot.rules(),
-        snapshot.repetition(),
-        DRAW_SCORE,
-        &snapshot.root_moves,
-        NonZeroUsize::MIN,
-        &snapshot.history_keys,
-        &depth_limits(3),
-        &AtomicBool::new(true),
-        threads,
-        &small_tt(),
-        histories,
-        None,
-        &ManualClock::new(Duration::ZERO),
-        &AtomicU64::new(0),
-        false,
-    );
-    assert_eq!(outcome.result.nodes, 0);
-}
-
-/// newとclearは全ワーカーの履歴をStockfishと同じ初期値にする。
+/// newとclearは両ワーカーの履歴と共有表をStockfishと同じ初期値にする。
 #[test]
-fn history_tables_new_and_clear_use_stockfish_initial_values() {
-    let mut histories = crate::search::HistoryTables::new(worker_count(4));
-    assert_eq!(histories.workers.len(), 4);
-    assert_eq!(histories.capture.len(), 4);
-    assert_eq!(histories.correction.entry_count(), 262_144);
-    assert_eq!(histories.continuation_correction.len(), 4);
-    assert_eq!(histories.pawn.entry_count(), 4096);
-    assert!(
-        histories.workers.iter().all(|history| history
-            .iter()
-            .flatten()
-            .flatten()
-            .all(|&value| value == -5))
-    );
-    assert!(
-        histories
-            .capture
-            .iter()
-            .all(|history| history.values().iter().all(|&value| value == -742))
-    );
-    assert!(
-        histories
-            .correction
-            .values()
-            .iter()
-            .all(|value| value.load(AtomicOrdering::Relaxed) == -5)
-    );
-    assert!(
-        histories
-            .continuation_correction
-            .iter()
-            .all(|history| history.values().iter().all(|&value| value == 5))
-    );
-    for (values, expected) in [
-        (histories.continuation.values(), -586),
-        (histories.pawn.values(), -1338),
-    ] {
-        assert!(
-            values
-                .iter()
-                .all(|value| value.load(AtomicOrdering::Relaxed) == expected)
-        );
-    }
-    for history in &mut histories.workers {
-        for value in history.iter_mut().flatten().flatten() {
-            *value = -123;
-        }
-    }
-    for history in &mut histories.capture {
-        history.values_mut().fill(456);
-    }
-    for value in histories.correction.values() {
-        value.store(123, AtomicOrdering::Relaxed);
-    }
-    for history in &mut histories.continuation_correction {
-        history.values_mut().fill(456);
-    }
-    for (values, sentinel) in [
-        (histories.continuation.values(), 789),
-        (histories.pawn.values(), 987),
-    ] {
-        for value in values {
-            value.store(sentinel, AtomicOrdering::Relaxed);
-        }
-    }
+fn history_tables_reset_both_workers_and_shared_tables() {
+    let mut histories = crate::search::HistoryTables::new(worker_count(2));
+    assert_initial_history_samples(&histories, 2);
+    seed_histories(&mut histories);
     histories.clear();
-    assert_eq!(histories.workers.len(), 4);
-    assert_eq!(histories.capture.len(), 4);
-    assert_eq!(histories.correction.entry_count(), 262_144);
-    assert_eq!(histories.continuation_correction.len(), 4);
-    assert!(
-        histories.workers.iter().all(|history| history
-            .iter()
-            .flatten()
-            .flatten()
-            .all(|&value| value == -5))
-    );
-    assert!(
-        histories
-            .capture
-            .iter()
-            .all(|history| history.values().iter().all(|&value| value == -742))
-    );
-    assert!(
-        histories
-            .correction
-            .values()
-            .iter()
-            .all(|value| value.load(AtomicOrdering::Relaxed) == -5)
-    );
-    assert!(
-        histories
-            .continuation_correction
-            .iter()
-            .all(|history| history.values().iter().all(|&value| value == 5))
-    );
-    for (values, expected) in [
-        (histories.continuation.values(), -586),
-        (histories.pawn.values(), -1338),
-    ] {
-        assert!(
-            values
-                .iter()
-                .all(|value| value.load(AtomicOrdering::Relaxed) == expected)
-        );
-    }
-
-    for (count, pawn_entries, correction_entries) in
-        [(1, 1024, 65_536), (2, 2048, 131_072), (3, 4096, 262_144)]
-    {
-        let histories = crate::search::HistoryTables::new(worker_count(count));
-        assert_eq!(histories.workers.len(), count);
-        assert_eq!(histories.capture.len(), count);
-        assert_eq!(histories.correction.entry_count(), correction_entries);
-        assert_eq!(histories.continuation_correction.len(), count);
-        assert_eq!(histories.pawn.entry_count(), pawn_entries);
-    }
-}
-
-/// 探索開始時にワーカー数が変わると、新品の表を作ってから初回の減衰を適用する。
-#[test]
-fn changed_worker_count_uses_decayed_initial_history() {
-    let mut histories = crate::search::HistoryTables::new(DEFAULT_THREADS);
-    for count in [4, 2, 1] {
-        for history in &mut histories.workers {
-            for value in history.iter_mut().flatten().flatten() {
-                *value = 1000;
-            }
-        }
-        for history in &mut histories.capture {
-            history.values_mut().fill(1000);
-        }
-        let threads = worker_count(count);
-        let mut expected = crate::search::HistoryTables::new(threads);
-        stopped_search(&mut expected, threads);
-        stopped_search(&mut histories, threads);
-        assert_eq!(histories.workers.len(), count);
-        assert_eq!(histories.capture.len(), count);
-        assert!(
-            histories
-                .workers
-                .iter()
-                .zip(&expected.workers)
-                .all(|(actual, expected)| actual
-                    .iter()
-                    .flatten()
-                    .flatten()
-                    .eq(expected.iter().flatten().flatten()))
-        );
-        assert!(
-            histories
-                .capture
-                .iter()
-                .zip(&expected.capture)
-                .all(|(actual, expected)| actual.values() == expected.values())
-        );
-    }
+    assert_initial_history_samples(&histories, 2);
 }
 
 /// 候補4: 0は全消去、100は全保持し、負値の端数も0方向へ丸める。
@@ -804,52 +629,24 @@ fn capture_history_decay_boundaries() {
     }
 }
 
-/// tuningの隔離プロセスから呼び、他の並列テストへ係数変更を漏らさない。
+/// tuningの隔離プロセスで、捕獲履歴だけの残存率を0%に指定する。
 #[cfg(feature = "tuning")]
 pub(super) fn zero_decay_clears_capture_history_between_searches() {
-    assert_eq!(params::capture_history_decay(), 0);
-    assert_eq!(params::history_decay(), 37, "捕獲履歴だけを消去する");
-    for threads in [DEFAULT_THREADS, worker_count(4)] {
-        let mut histories = crate::search::HistoryTables::new(threads);
-        crate::search::search(
-            test_network(),
-            &snapshot_for(&quiet_midgame()),
-            &depth_limits(3),
-            threads,
-            &mut small_tt(),
-            &mut histories,
-        )
-        .unwrap();
-        assert!(
-            histories
-                .capture
-                .iter()
-                .any(|history| history.values().iter().any(|&value| value != 0))
-        );
-        for history in &mut histories.workers {
-            history[0][60][60] = 100;
-        }
-        stopped_search(&mut histories, threads);
-        assert!(
-            histories
-                .capture
-                .iter()
-                .all(|history| history.values().iter().all(|&value| value == 0))
-        );
-        assert!(
-            histories
-                .workers
-                .iter()
-                .all(|history| history[0][60][60] == 37)
-        );
-    }
+    use crate::search::history_test_support::history_samples;
+    let threads = worker_count(2);
+    let mut histories = crate::search::HistoryTables::new(threads);
+    seed_histories(&mut histories);
+    prepare_root(&mut histories, threads, &depth_limits(1), false);
+    let samples = history_samples(&histories);
+    assert_eq!(samples.capture, [0, 0]);
+    assert_eq!(samples.quiet, [59, 65]); // 160と176の37%を0方向へ丸める。
 }
 
 #[cfg(feature = "tuning")]
 pub(super) fn capture_decay_probe() -> i64 {
     let mut histories = crate::search::HistoryTables::new(DEFAULT_THREADS);
     histories.capture[0].values_mut()[0] = 100;
-    stopped_search(&mut histories, DEFAULT_THREADS);
+    prepare_root(&mut histories, DEFAULT_THREADS, &depth_limits(1), false);
     i64::from(histories.capture[0].values()[0])
 }
 

@@ -2127,10 +2127,6 @@ fn inference_boundary_batches_queries_and_preserves_raw_logits_and_query_order()
     searcher.evaluate(&[], &mut logits, &mut values).unwrap();
     assert!(logits.is_empty() && values.is_empty());
     assert_eq!(*batches.lock().unwrap(), [2, 2, 1]);
-    assert!(matches!(
-        Searcher::alpha_beta().evaluate(&queries, &mut logits, &mut values),
-        Err(EvaluationError::UnsupportedSearch)
-    ));
 }
 
 #[test]

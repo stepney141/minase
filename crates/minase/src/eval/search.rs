@@ -242,6 +242,128 @@ mod tests {
     use std::num::NonZeroU64;
 
     #[test]
+    fn move_shape_accumulator_updates_match_full_evaluation_across_rules() {
+        use minase_core::{
+            PieceKind, Rules,
+            test_util::{position, sq},
+        };
+
+        let root = position(
+            Color::Black,
+            &[
+                (sq(0, 0), Color::Black, PieceKind::King),
+                (sq(11, 11), Color::White, PieceKind::King),
+                (sq(9, 5), Color::Black, PieceKind::Rook),
+                (sq(9, 8), Color::White, PieceKind::Lion),
+                (sq(6, 7), Color::Black, PieceKind::Pawn),
+                (sq(3, 3), Color::Black, PieceKind::Lion),
+                (sq(3, 4), Color::White, PieceKind::Pawn),
+                (sq(3, 5), Color::White, PieceKind::Pawn),
+            ],
+        );
+        let moves = [
+            (
+                "quiet",
+                Move {
+                    from: sq(9, 5),
+                    mid: None,
+                    to: sq(10, 5),
+                    promote: false,
+                },
+            ),
+            (
+                "defer",
+                Move {
+                    from: sq(6, 7),
+                    mid: None,
+                    to: sq(6, 8),
+                    promote: false,
+                },
+            ),
+            (
+                "promote",
+                Move {
+                    from: sq(6, 7),
+                    mid: None,
+                    to: sq(6, 8),
+                    promote: true,
+                },
+            ),
+            (
+                "senjishi",
+                Move {
+                    from: sq(9, 5),
+                    mid: None,
+                    to: sq(9, 8),
+                    promote: false,
+                },
+            ),
+            (
+                "two captures",
+                Move {
+                    from: sq(3, 3),
+                    mid: Some(sq(3, 4)),
+                    to: sq(3, 5),
+                    promote: false,
+                },
+            ),
+            (
+                "igui",
+                Move {
+                    from: sq(3, 3),
+                    mid: Some(sq(3, 4)),
+                    to: sq(3, 3),
+                    promote: false,
+                },
+            ),
+            (
+                "jitto",
+                Move {
+                    from: sq(3, 3),
+                    mid: None,
+                    to: sq(3, 3),
+                    promote: false,
+                },
+            ),
+        ];
+        let network = Network::LayerStack(fixed_layer_stack());
+        let mut evaluator = SearchEvaluator::new((&network).into(), &root);
+        let mut child = root.clone();
+        let mut moves_at_origin = Vec::new();
+        let mut scratch = Vec::new();
+        for name in [
+            "JCSA",
+            "lishogi",
+            "L1,L3,P0,P5,P6,R2,E1,E2",
+            "L0,P1,R1,E0",
+            "L1,L2,P2,P3,P4,R2,E0",
+        ] {
+            let rules = Rules::from_codes(&minase_core::rules::parse_rule_set(name).unwrap())
+                .unwrap()
+                .moves;
+            let generator = MoveGenerator::new(rules);
+            for (shape, mv) in moves {
+                assert!(
+                    generator.is_legal_move(&root, mv, &mut moves_at_origin, &mut scratch),
+                    "{name}: {shape}"
+                );
+                let undo = child.make_move_unchecked(mv, rules);
+                evaluator.update_after_move(1, &child, &undo);
+                for side in Color::ALL {
+                    assert_eq!(
+                        evaluator.evaluate(1, side),
+                        network.evaluate_for(&child, side).unwrap(),
+                        "{name}: {shape}, {side:?}"
+                    );
+                }
+                #[cfg(feature = "invariants")]
+                evaluator.assert_accumulator(&child, 1);
+                child.unmake_move(undo);
+            }
+        }
+    }
+
+    #[test]
     fn random_games_and_null_moves_match_full_evaluation() {
         for network in [
             Network::LayerStack(fixed_layer_stack()),

@@ -10,11 +10,11 @@ const INDEX: usize = 17;
 
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct HistorySamples {
-    quiet: Vec<i32>,
-    capture: Vec<i16>,
-    continuation_correction: Vec<i16>,
-    shared: [i16; 3],
-    previous: (Option<(i32, i32)>, i32, bool),
+    pub(crate) quiet: Vec<i32>,
+    pub(crate) capture: Vec<i16>,
+    pub(crate) continuation_correction: Vec<i16>,
+    pub(crate) shared: [i16; 3],
+    pub(crate) previous: (Option<(i32, i32)>, i32, bool),
 }
 
 pub(crate) fn history_samples(tables: &HistoryTables) -> HistorySamples {
@@ -53,7 +53,7 @@ pub(crate) fn seed_histories(tables: &mut HistoryTables) -> HistorySamples {
         history[0][60][60] = 160 + index as i32 * 16;
     }
     for (index, history) in tables.capture.iter_mut().enumerate() {
-        history.values_mut()[INDEX] = 200 + index as i16;
+        history.values_mut()[INDEX] = 200 + index as i16 * 16;
     }
     for (index, history) in tables.continuation_correction.iter_mut().enumerate() {
         history.store(INDEX, 400 + index as i16);

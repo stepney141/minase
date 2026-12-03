@@ -417,3 +417,6 @@ fn read_u32(bytes: &[u8], offset: usize) -> u32 {
             .expect("slice length is fixed"),
     )
 }
+
+#[cfg(test)]
+mod tests;

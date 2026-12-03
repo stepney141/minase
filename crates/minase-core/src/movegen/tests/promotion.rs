@@ -2,9 +2,10 @@
 //!
 //! [`msq`]の座標では先手（Black）の敵陣は段1〜4、相手側の最奥段は段1である（第3条6号）。
 
-use super::{MoveGenerator, PROMOTION_PAIRS, generated, generated_with, moves_from, msq, mv};
+use super::{MoveGenerator, generated, generated_with, moves_from, msq, mv};
 use crate::mv::Move;
 use crate::piece::{Color, PieceCode, PieceKind};
+use crate::promotion::PromotionChoice::{NoPromotion, PromotionForced, PromotionOptional};
 use crate::rules::{MoveRules, PromotionRule};
 
 fn promotion_rules(rule: PromotionRule) -> MoveRules {
@@ -52,26 +53,6 @@ fn assert_no_promotion(moves: &[Move], from: Square, to: Square) {
 // ---------------------------------------------------------------------------
 // 第17条　成ることができる駒
 // ---------------------------------------------------------------------------
-
-// 成り先対応18組（第9条の表、第17条2項）。
-#[test]
-fn article_9_17_promotion_maps_the_eighteen_pairs() {
-    for (kind, promoted_kind) in PROMOTION_PAIRS {
-        // 敵陣直前 (6,5) から敵陣（段4以内）へ入る成り選択ありの着手を適用する。
-        let board = position(Color::Black, &[(msq(6, 5), Color::Black, kind)]);
-        let entry = generated(&board)
-            .into_iter()
-            .find(|m| m.from == msq(6, 5) && m.promote && m.to.rank() >= 8)
-            .unwrap_or_else(|| panic!("kind={kind:?} must have a promoting entry"));
-        let mut after = board.clone();
-        after.make_move_unchecked(entry, MoveRules::standard());
-        assert_eq!(
-            after.piece_at(entry.to),
-            PieceCode::new_promoted(Color::Black, promoted_kind),
-            "kind={kind:?}"
-        );
-    }
-}
 
 // 王将・玉将・獅子・奔王は成らない（第17条1項）。
 #[test]
@@ -125,8 +106,8 @@ fn article_17_4_promoted_pieces_never_promote_again() {
 
 // 敵陣入りの成り（第18条1項・5項）。
 #[test]
-fn article_18_1_entry_into_the_zone_offers_promotion_choice() {
-    let board = position(
+fn article_9_and_18_1_generation_and_application_promote_an_entering_silver() {
+    let mut board = position(
         Color::Black,
         &[(msq(7, 5), Color::Black, PieceKind::SilverGeneral)],
     );
@@ -135,11 +116,18 @@ fn article_18_1_entry_into_the_zone_offers_promotion_choice() {
     assert_both_choices(&moves, msq(7, 5), msq(7, 4));
     // 敵陣外から敵陣外への後斜め移動には成り変種がない。
     assert_no_promotion(&moves, msq(7, 5), msq(6, 6));
+    let entry = mv(msq(7, 5), None, msq(7, 4), true);
+    assert!(moves.contains(&entry));
+    board.make_move_unchecked(entry, MoveRules::standard());
+    assert_eq!(
+        board.piece_at(entry.to),
+        PieceCode::new_promoted(Color::Black, PieceKind::VerticalMover)
+    );
 }
 
 // 敵陣内の捕獲による再度の成り（第18条2項a）。
 #[test]
-fn article_18_2a_capture_inside_the_zone_offers_promotion() {
+fn article_18_2a_generation_offers_promotion_for_a_capture_inside_the_zone() {
     let board = position(
         Color::Black,
         &[
@@ -150,30 +138,33 @@ fn article_18_2a_capture_inside_the_zone_offers_promotion() {
     let moves = generated(&board);
     // 捕獲なら成り（角行）と不成の2手。
     assert_both_choices(&moves, msq(6, 3), msq(6, 2));
-    // 同じ from からの空升への移動には成り変種がない（第18条3項）。
-    assert_no_promotion(&moves, msq(6, 3), msq(5, 2));
 }
 
-// 敵陣から出る捕獲による成り（第18条2項b）。
+// 第18条2項a・b、3項、4項: 捕獲では敵陣内と敵陣からの退出が対象になる。
 #[test]
-fn article_18_2b_capture_leaving_the_zone_offers_promotion() {
-    let board = position(
-        Color::Black,
-        &[
-            (msq(6, 4), Color::Black, PieceKind::FerociousLeopard),
-            (msq(7, 5), Color::White, PieceKind::Pawn),
-        ],
-    );
-    let moves = generated(&board);
-    assert_both_choices(&moves, msq(6, 4), msq(7, 5));
-
-    // 成りの成立は到達升が敵陣内であることを要しない。敵陣外に成駒が生じる。
-    let mut after = board.clone();
-    after.make_move_unchecked(mv(msq(6, 4), None, msq(7, 5), true), MoveRules::standard());
-    assert_eq!(
-        after.piece_at(msq(7, 5)),
-        PieceCode::new_promoted(Color::Black, PieceKind::Bishop)
-    );
+fn article_18_capture_promotion_depends_on_both_endpoints() {
+    let rules = MoveRules::standard();
+    for (from, to, capture, expected) in [
+        (msq(6, 3), msq(6, 2), true, PromotionOptional),
+        (msq(6, 3), msq(6, 2), false, NoPromotion),
+        (msq(6, 4), msq(7, 5), true, PromotionOptional),
+        (msq(6, 4), msq(7, 5), false, NoPromotion),
+        (msq(6, 5), msq(6, 6), true, NoPromotion),
+    ] {
+        assert_eq!(
+            rules.promotion_choice_for(
+                Color::Black,
+                PieceKind::FerociousLeopard,
+                false,
+                from,
+                to,
+                capture,
+                false,
+            ),
+            expected,
+            "{from:?} -> {to:?}, capture={capture}"
+        );
+    }
 }
 
 // 敵陣外へ出た後の再入による成り（第18条2項c・1項）。
@@ -243,25 +234,33 @@ fn article_19_2_unpromoted_pawn_on_last_rank_is_immobile() {
 
 // 標準規則では香車の最奥段救済はない（第19条4項）。
 #[test]
-fn article_19_4_lance_gets_no_last_rank_relief() {
-    // 敵陣内からの非捕獲の最奥段到達は不成の1手だけ（歩兵と異なり救済なし）。
-    let board = position(Color::Black, &[(msq(6, 3), Color::Black, PieceKind::Lance)]);
-    let moves = generated(&board);
-    assert_no_promotion(&moves, msq(6, 3), msq(6, 1));
-
-    // 敵陣外から最奥段へ直接走り込む着手は敵陣入りとして成れる（第18条1項）。
-    let entry = position(Color::Black, &[(msq(6, 5), Color::Black, PieceKind::Lance)]);
-    assert_both_choices(&generated(&entry), msq(6, 5), msq(6, 1));
-
-    // 最奥段での捕獲は第18条2項aとして成れる。
-    let capture = position(
-        Color::Black,
-        &[
-            (msq(6, 3), Color::Black, PieceKind::Lance),
-            (msq(6, 1), Color::White, PieceKind::Pawn),
-        ],
-    );
-    assert_both_choices(&generated(&capture), msq(6, 3), msq(6, 1));
+fn article_19_and_30_p3_lance_last_rank_promotion_depends_on_p3() {
+    let standard = MoveRules::standard();
+    let p3 = MoveRules {
+        p3: true,
+        ..standard
+    };
+    for (rules, from, to, capture, expected) in [
+        (standard, msq(6, 3), msq(6, 1), false, NoPromotion),
+        (standard, msq(6, 5), msq(6, 1), false, PromotionOptional),
+        (standard, msq(6, 3), msq(6, 1), true, PromotionOptional),
+        (p3, msq(6, 3), msq(6, 1), false, PromotionOptional),
+        (p3, msq(6, 3), msq(6, 2), false, NoPromotion),
+    ] {
+        assert_eq!(
+            rules.promotion_choice_for(
+                Color::Black,
+                PieceKind::Lance,
+                false,
+                from,
+                to,
+                capture,
+                false
+            ),
+            expected,
+            "{rules:?}: {from:?} -> {to:?}, capture={capture}"
+        );
+    }
 }
 
 /// chu-shogi.md第19条第1項、第18条第1項、第2項、および第30条P3を検査する。
@@ -472,33 +471,34 @@ fn article_30_p2_waiting_expires_when_another_piece_moves() {
     assert_both_choices(&generated_with(&generator, &board), msq(6, 4), msq(6, 3));
 }
 
-// P3（香車の最奥段救済）。
+// P4（仲人の最奥段救済）はP3（香車の最奥段救済）と独立している。
 #[test]
-fn article_30_p3_lance_gains_last_rank_relief() {
-    let generator = MoveGenerator::new(modifier_rules(true, false, false, false));
-    let board = position(Color::Black, &[(msq(6, 3), Color::Black, PieceKind::Lance)]);
-    let moves = generated_with(&generator, &board);
-    // 標準規則と異なり、非捕獲の最奥段到達に成り（白駒）と不成の2手が含まれる。
-    assert_both_choices(&moves, msq(6, 3), msq(6, 1));
-    // 最奥段以外への敵陣内非捕獲移動は P3 の下でも成れない。
-    assert_no_promotion(&moves, msq(6, 3), msq(6, 2));
+fn article_30_p4_go_between_last_rank_promotion_depends_on_p4() {
+    for (rules, expected) in [
+        (MoveRules::standard(), NoPromotion),
+        (modifier_rules(true, false, false, false), NoPromotion),
+        (modifier_rules(false, true, false, false), PromotionOptional),
+    ] {
+        assert_eq!(
+            rules.promotion_choice_for(
+                Color::Black,
+                PieceKind::GoBetween,
+                false,
+                msq(6, 2),
+                msq(6, 1),
+                false,
+                false,
+            ),
+            expected,
+            "{rules:?}"
+        );
+    }
 }
 
-// P4（仲人の最奥段救済）。
+// 第19条2・3項の移動不能は歩兵と香車に限る。
 #[test]
-fn article_30_p4_go_between_gains_last_rank_relief() {
-    let board = position(
-        Color::Black,
-        &[(msq(6, 2), Color::Black, PieceKind::GoBetween)],
-    );
-    // 標準規則では最奥段到達は不成の1手だけ。
-    assert_no_promotion(&generated(&board), msq(6, 2), msq(6, 1));
-
-    // P4では成り（醉象）と不成の2手。
+fn articles_19_and_30_p4_unpromoted_go_between_can_leave_the_last_rank() {
     let generator = MoveGenerator::new(modifier_rules(false, true, false, false));
-    assert_both_choices(&generated_with(&generator, &board), msq(6, 2), msq(6, 1));
-    // 仲人は前後に動けるため、最奥段で不成でも移動不能にならない
-    // （第19条2項・3項は歩兵・香車限定）。
     let unpromoted = position(
         Color::Black,
         &[(msq(6, 1), Color::Black, PieceKind::GoBetween)],
@@ -581,16 +581,28 @@ fn article_30_p5_deferred_pawn_last_rank_promotion_depends_on_the_adopted_rule()
 #[test]
 fn article_30_p5_unmarked_pawn_has_no_quiet_last_rank_relief() {
     // 第30条P5: 保留状態でない歩兵には第19条1項の最奥段救済を適用しない。
-    let rules = modifier_rules(false, false, true, false);
-    let generator = MoveGenerator::new(rules);
-    let board = position(
-        Color::Black,
-        &[
-            (msq(6, 2), Color::Black, PieceKind::Pawn),
-            (msq(1, 7), Color::White, PieceKind::GoBetween),
-        ],
-    );
-    assert_no_promotion(&generated_with(&generator, &board), msq(6, 2), msq(6, 1));
+    let from = msq(6, 2);
+    let to = msq(6, 1);
+    let standard = MoveRules::standard();
+    let p5 = MoveRules {
+        p5: true,
+        ..standard
+    };
+    for (rules, expected) in [(standard, PromotionOptional), (p5, NoPromotion)] {
+        assert_eq!(
+            rules.promotion_choice_for(
+                Color::Black,
+                PieceKind::Pawn,
+                false,
+                from,
+                to,
+                false,
+                false
+            ),
+            expected,
+            "{rules:?}"
+        );
+    }
 }
 
 #[test]
@@ -623,61 +635,81 @@ fn article_30_p6_forces_promotion_only_for_forward_only_pieces_on_the_last_rank(
     let p6 = modifier_rules(false, false, false, true);
     let p2_p6 = MoveRules {
         promotion: PromotionRule::P2,
-        p6: true,
-        ..MoveRules::standard()
+        ..p6
     };
-    let cases = [
+    for (rules, kind, from, to, capture, expected) in [
         (
-            "第30条P6: 香車の最奥段到達",
             p6,
-            vec![(msq(6, 5), Color::Black, PieceKind::Lance)],
+            PieceKind::Lance,
             msq(6, 5),
             msq(6, 1),
-            (0, 1),
+            false,
+            PromotionForced,
         ),
         (
-            "第30条P6: 香車の最奥段以外への入陣",
             p6,
-            vec![(msq(6, 5), Color::Black, PieceKind::Lance)],
+            PieceKind::Lance,
             msq(6, 5),
             msq(6, 4),
-            (1, 1),
+            false,
+            PromotionOptional,
         ),
         (
-            "第30条P6・第19条1項: 歩兵の救済",
             p6,
-            vec![(msq(6, 2), Color::Black, PieceKind::Pawn)],
+            PieceKind::Pawn,
             msq(6, 2),
             msq(6, 1),
-            (0, 1),
+            false,
+            PromotionForced,
         ),
         (
-            "第30条P2・P6: 敵陣内の香車",
-            p2_p6,
-            vec![(msq(6, 3), Color::Black, PieceKind::Lance)],
+            p6,
+            PieceKind::Lance,
             msq(6, 3),
             msq(6, 1),
-            (0, 1),
+            false,
+            NoPromotion,
         ),
         (
-            "第30条P6: 銀将には強制しない",
+            p2_p6,
+            PieceKind::Lance,
+            msq(6, 3),
+            msq(6, 1),
+            false,
+            PromotionForced,
+        ),
+        (
             p6,
-            vec![
-                (msq(6, 2), Color::Black, PieceKind::SilverGeneral),
-                (msq(5, 1), Color::White, PieceKind::Pawn),
-            ],
+            PieceKind::SilverGeneral,
             msq(6, 2),
             msq(5, 1),
-            (1, 1),
+            true,
+            PromotionOptional,
         ),
-    ];
-    for (article, rules, pieces, from, to, expected) in cases {
-        let board = position(Color::Black, &pieces);
-        let moves = generated_with(&MoveGenerator::new(rules), &board);
+    ] {
         assert_eq!(
-            promotion_choices(&moves, from, to),
+            rules.promotion_choice_for(Color::Black, kind, false, from, to, capture, false),
             expected,
-            "{article}: rules={rules:?}, pieces={pieces:?}, from={from:?}, to={to:?}"
+            "{rules:?}: {kind:?} {from:?} -> {to:?}"
         );
     }
+}
+
+#[test]
+fn article_30_p6_generation_and_application_require_promotion() {
+    let rules = modifier_rules(false, false, false, true);
+    let from = msq(6, 5);
+    let to = msq(6, 1);
+    let mut board = position(Color::Black, &[(from, Color::Black, PieceKind::Lance)]);
+    let moves = generated_with(&MoveGenerator::new(rules), &board);
+    assert_eq!(promotion_choices(&moves, from, to), (0, 1));
+    let promoted = moves
+        .into_iter()
+        .find(|mv| mv.from == from && mv.to == to)
+        .unwrap();
+    board.make_move_unchecked(promoted, rules);
+    assert_eq!(
+        board.piece_at(to),
+        PieceCode::new_promoted(Color::Black, PieceKind::WhiteHorse)
+    );
 }
