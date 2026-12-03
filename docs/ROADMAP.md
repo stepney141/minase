@@ -126,7 +126,7 @@
 | aspiration windowsの幅と窓の移し方の見直し | [plans/archived/aspiration-window-forms.md](plans/archived/aspiration-window-forms.md) | 完了（採用） | 2026年10月22日 |
 | 探索の不安定さに応じた持ち時間の伸縮 | [plans/archived/time-instability-scaling.md](plans/archived/time-instability-scaling.md) | 完了（採用） | 2026年10月23日 |
 | NNUEの検証損失が早く頭打ちになる原因の切り分け | [plans/archived/nnue-early-best-epoch.md](plans/archived/nnue-early-best-epoch.md) | 完了（採用） | 2026年10月17日 |
-| 先読みなしの教師での対局単位と局面単位の間引きの比較 | [plans/nnue-subsample-no-lookahead.md](plans/nnue-subsample-no-lookahead.md) | 起案 | |
+| 先読みなしの教師での対局単位と局面単位の間引きの比較 | [plans/archived/nnue-subsample-no-lookahead.md](plans/archived/nnue-subsample-no-lookahead.md) | 中断 | 2026年12月4日 |
 | 教師生成で記録する局面を間引き、記録しない手を少ないノード数で指す | [plans/archived/sparse-teacher-recording.md](plans/archived/sparse-teacher-recording.md) | 完了（不採用） | 2026年12月4日 |
 | 第1層の全再計算の差分化（Finny tables） | [plans/archived/nnue-finny-tables.md](plans/archived/nnue-finny-tables.md) | 完了（不採用） | 2026年11月27日 |
 | 測定記録の再配置 | [plans/archived/measurements-layout.md](plans/archived/measurements-layout.md) | 完了（採用） | 2026年10月18日 |
@@ -189,7 +189,6 @@ A型はtataraのLayerStackに載っており、HalfKP_vmもエンジン、学習
 | 設計書 | 内容 | 状態と次の判断 | 前提 |
 |---|---|---|---|
 | [NNUEの学習機にColab機](plans/nnue-training-on-colab.md) | NNUEの学習機として、vast.aiの機械に加えてColab機も実行のたびに選べるようにし、毎月付与されるColabのCUを学習に充てる。Colab機の操作は作業機側の一つのモジュールにまとめ、AlphaZero型探索の実行器もそれを使う。 | 起案の段階である。レビューの後に利用者の着手の指示を待つ。Colab機を試走で借りる前に、残高と見込みのCUを示して承認を得る。 | なし（学習機だけを借りる経路は、世代反復の中断の時点でmasterへ統合してある） |
-| [先読みなしの教師での間引きの比較](plans/nnue-subsample-no-lookahead.md) | 同じ局面数を少数の対局から採る学習と多数の対局から採る学習を比べ、対局数が多いほど良いという効果が、後続の局面の探索値を混ぜない現行の教師でも残るかを確かめる。 | 起案の段階である。2026年11月20日に、記録する局面の間引きの着手の前提から外した。記録しない手を少ないノード数で指して対局数を増やす生成方式は、2026年12月4日に不採用で完了した（[設計書](plans/archived/sparse-teacher-recording.md)）。続けるかを利用者が決める。 | なし |
 | [3処理を外した教師のNNUE](plans/nnue-teacher-without-adjudication.md) | 第3世代の教師と同じ第2世代のネットとシードで、王手の除外、開始局面の選別、および評価値による打ち切りを外した教師を生成し、学んだネットを第3世代のネットと、`lishogi`の段階ゲートの強さと、HaChuとの対局で優勢から勝ち切るまでの手数（[調査報告](audits/mating-speed-against-hachu-2026-11-25.md)）で比べる。 | 起案の段階である。レビューの後に利用者の着手の指示を待つ。生成機を借りるかryzen0で生成するかは、フェーズ0の貸出なしの測定の後に利用者が決める。 | 世代反復の第2世代のネット、第3世代の教師とネット、および反復のコミット |
 
 世代反復の最終候補は、[NNUEの構成の見直し](plans/archived/nnue-architecture-revision.md)をmasterへ統合する前のネットと比べる。
