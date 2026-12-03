@@ -468,3 +468,4 @@ A型は、王の位置で条件付けず、盤上の全部の駒の駒状態と�
 - 2026年11月29日 [ホストに依存する依存クレートとモジュールを、既定のフィーチャnativeの下に置く](gate-host-dependent-code-behind-the-default-native-feature.md)
 - 2026年11月30日 [公開クレートの rustdoc は利用者向けの英語で書き、内部共有モジュールは `#[doc(hidden)]` で隠す](write-public-rustdoc-in-english-and-hide-internal-modules.md)
 - 2026年11月30日 [MCTSの対局の探索は、dlshogiの式のPUCTと仮想損失によるバッチ評価で行い、葉を集める段階でNNキャッシュを引き、推論と次の葉の収集を重ねる](search-mcts-games-by-puct-with-a-collection-side-nn-cache-and-overlapped-inference.md)
+- 2026年12月4日 [NNUEの教師の生成では、記録しない手を少ないノード数で指して対局を増やす方式を標準にしない](do-not-play-unrecorded-teacher-moves-with-cheap-searches.md)

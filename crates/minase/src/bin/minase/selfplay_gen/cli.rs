@@ -50,6 +50,8 @@ pub(super) struct GenerateArguments {
     #[arg(long, default_value_t = DEFAULT_NODES, value_parser = parse_positive_u32)]
     pub(super) nodes: u32,
     /// 本探索で値を記録する手の割合を1/kにする。kは2以上。`--cheap-nodes`と併用する。
+    /// 採用する教師データの標準の生成では使わない。
+    /// 理由は`docs/adr/do-not-play-unrecorded-teacher-moves-with-cheap-searches.md`にある。
     #[arg(long)]
     pub(super) record_one_in: Option<u64>,
     /// 値を記録しない手の探索のノード上限。1以上`--nodes`未満。`--record-one-in`と併用する。

@@ -2,7 +2,7 @@
 
 ## 目的
 
-[記録する局面の間引きの設計書](../../plans/sparse-teacher-recording.md)のフェーズ4として、[候補の教師](sparse-teacher-recording-generation.md)（番号0〜362の363本）だけから、第3世代と同じ標準レシピv4で王の位置を使わない入力A型のNNUE（候補のネット）を学び、学習の健全性と評価の形を診断して、基準のネット（第3世代）と並べる。
+[記録する局面の間引きの設計書](../../plans/archived/sparse-teacher-recording.md)のフェーズ4として、[候補の教師](sparse-teacher-recording-generation.md)（番号0〜362の363本）だけから、第3世代と同じ標準レシピv4で王の位置を使わない入力A型のNNUE（候補のネット）を学び、学習の健全性と評価の形を診断して、基準のネット（第3世代）と並べる。
 
 ## コマンドライン
 

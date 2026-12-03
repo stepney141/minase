@@ -38,6 +38,8 @@ pub(super) struct PlaySettings {
 }
 
 /// 1手ごとに1/kの割合で教師値を記録し、それ以外の手は安い探索で指す条件。
+/// 採用する教師データの標準の生成では使わない。
+/// 理由は`docs/adr/do-not-play-unrecorded-teacher-moves-with-cheap-searches.md`にある。
 #[derive(Clone, Copy)]
 pub(super) struct SparseSearch {
     /// `--record-one-in`で指定する分母k。2以上。
