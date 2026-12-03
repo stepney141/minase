@@ -345,7 +345,7 @@ class CommonTests(unittest.TestCase):
             common.copy(17, '/workspace/job/logs/', self.root)
         self.assertEqual(raised.exception.returncode, 23)
 
-    def test_timeout_terminates_child(self) -> None:
+    def test_timeout_terminates_child_and_descendant_before_propagating(self) -> None:
         """時間超過では子とその子孫の両方を終了し、失敗として返す。"""
         executable = self.fake.bin / 'vastai'
         executable.write_text(
@@ -358,6 +358,8 @@ class CommonTests(unittest.TestCase):
             '    signal.pause()\n'
         )
         pids = []
+        first_timeouts = []
+        expired = subprocess.TimeoutExpired(['vastai', 'show', 'instances'], 60)
 
         def kill_if_running(descriptor):
             try:
@@ -379,11 +381,21 @@ class CommonTests(unittest.TestCase):
                 pids.append(descriptor)
                 self.addCleanup(os.close, descriptor)
                 self.addCleanup(kill_if_running, descriptor)
+            communicate = process.communicate
+
+            def expire_once(*args, **kwargs):
+                process.communicate = communicate
+                first_timeouts.append(kwargs.get('timeout'))
+                raise expired
+
+            process.communicate = expire_once
             return process
 
         with patch.object(subprocess, 'Popen', side_effect=start):
-            with self.assertRaises(subprocess.TimeoutExpired):
-                common.call(0.05, 'show', 'instances')
+            with self.assertRaises(subprocess.TimeoutExpired) as raised:
+                common.call(60, 'show', 'instances')
+        self.assertIs(raised.exception, expired)
+        self.assertEqual(first_timeouts, [60])
         self.assertEqual(len(pids), 2)
         for descriptor in pids:
             self.assertEqual(select.select([descriptor], [], [], 2)[0], [descriptor])

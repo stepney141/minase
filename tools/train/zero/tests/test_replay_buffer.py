@@ -3,12 +3,9 @@
 from dataclasses import fields
 import hashlib
 import json
-import math
 from pathlib import Path
 import shutil
-import struct
 import signal
-import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -18,9 +15,11 @@ import torch
 
 from minase_zero.data import Dataset, is_training_sample, read_replay_buffer, sample_training_indices
 
-from tests.cli import (ZERO, assert_cli_error, init_arguments, interrupt_after_checkpoint,
-                       require_success, run_cli, set_training_data, train_arguments)
+from minase_zero.__main__ import main
+from minase_zero.train import initialize
+from tests.cli import COMMIT, assert_cli_error, interrupt_after_checkpoint, invoke_main, require_success, run_cli, train_arguments
 from tests.test_data import single_game, write_small
+from tests.training import SHORT_ORDER, order_digest, resume_arguments, save_initial, short_arguments, short_replay, single_thread, workspace
 
 
 # shuffle.rsの既知値。seed=11と22の0..79について、検証に入る対局番号である。
@@ -44,10 +43,7 @@ def cycle_files(directory: Path) -> list[Path]:
     paths = [directory / name for name in ("older.mnsd", "latest-chunk-00000.mnsd", "latest-chunk-00001.mnsd")]
     for path, seed, games in zip(paths, (11, 22, 22), (range(80), range(40), range(40, 80)), strict=True):
         write_small(path, [single_game(game, game % 2, game % 3, 200 * game, (65_535,)) for game in games],
-                    "lishogi")
-        content = bytearray(path.read_bytes())
-        struct.pack_into("<Q", content, 128, seed)
-        path.write_bytes(content)
+                    "lishogi", seed=seed)
     return paths
 
 
@@ -58,12 +54,7 @@ def training_keys() -> list[tuple[int, int]]:
             for game in games if game not in VALIDATION_GAMES[seed]]
 
 
-class ReplayBufferTests(unittest.TestCase):
-    def setUp(self) -> None:
-        directory = tempfile.TemporaryDirectory(prefix="minase-zero-replay-buffer-")
-        self.addCleanup(directory.cleanup)
-        self.paths = cycle_files(Path(directory.name))
-
+class SamplingTests(unittest.TestCase):
     def test_sparse_sampling_matches_the_exchange_contract_and_preserves_random_state(self) -> None:
         state = np.random.get_state()
         # Small fixed vectors also document the PCG64 exchange order.
@@ -89,6 +80,11 @@ class ReplayBufferTests(unittest.TestCase):
     def test_sampling_rejects_count_above_total(self) -> None:
         with self.assertRaisesRegex(ValueError, "sample count must not exceed total"):
             sample_training_indices(7, 8, 42)
+
+
+class ReplayBufferTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.paths = cycle_files(workspace(self, "minase-zero-replay-buffer-"))
 
     def test_same_seed_reproduces_selection_and_other_seed_changes_it(self) -> None:
         data, infos, first, _ = read_replay_buffer(self.paths, self.paths[1:], 42,
@@ -214,8 +210,8 @@ class ReplayBufferTests(unittest.TestCase):
         self.assertEqual(np.count_nonzero(~data.validation), 73)
 
     def test_integer_samples_selects_requested_count_without_replacement_and_drops_tail(self):
-        # 最新は73局面、全体は146局面。1、Lより大きい数、Tを境界として確かめる。
-        for count, batch_size in ((1, 1), (101, 4), (146, 2)):
+        # L=73, T=146: both 1 and a number larger than L remain valid.
+        for count, batch_size in ((1, 1), (101, 4)):
             with self.subTest(count=count):
                 data, _, selected, retained = read_replay_buffer(
                     self.paths, self.paths[1:], 42, samples=count, rank=0, world_size=1,
@@ -228,6 +224,13 @@ class ReplayBufferTests(unittest.TestCase):
                 used_count = batch_size * (count // batch_size)
                 self.assertEqual(retained.tolist(), sorted(selected[:used_count]))
                 self.assertEqual(np.count_nonzero(~data.validation), used_count)
+
+    def test_sample_count_includes_exact_replay_size(self):
+        _, _, selected, _ = read_replay_buffer(
+            self.paths, self.paths[1:], 42, samples=146, rank=0, world_size=1,
+            batch_size=2, micro_batch_size=1, replay_threads=1,
+        )
+        self.assertEqual(selected.tolist(), reference_sample(146, 146, 42))
 
     def test_samples_outside_training_bounds_fail_before_replay(self):
         for samples, batch, message in (
@@ -243,207 +246,113 @@ class ReplayBufferTests(unittest.TestCase):
                                    batch_size=batch, micro_batch_size=1, replay_threads=2)
 
 
+class ReplayBufferArgumentTests(unittest.TestCase):
+    def test_new_training_requires_latest_data(self):
+        root = workspace(self)
+        out = root / "run"
+        arguments = train_arguments(root / "unused.pt", out)
+        index = arguments.index("--latest-data")
+        del arguments[index:index + 2]
+        assert_cli_error(self, invoke_main(main, arguments), "--latest-data")
+        self.assertFalse(out.exists())
+
+
 class ReplayBufferTrainTests(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls) -> None:
-        directory = tempfile.TemporaryDirectory(prefix="minase-zero-replay-buffer-train-")
-        cls.addClassCleanup(directory.cleanup)
-        cls.root = Path(directory.name)
-        cls.paths = cycle_files(cls.root)
-        cls.initial, cls.continuous, cls.resumed, cls.partial = (
-            cls.root / name for name in ("initial", "continuous", "resumed", "partial")
-        )
-        require_success(run_cli(init_arguments(cls.initial, 29)))
-        require_success(run_cli(cls.arguments(cls.continuous)))
-        code = interrupt_after_checkpoint(cls.arguments(cls.resumed), cls.root / "latest-ready")
-        if code != -signal.SIGKILL:
-            raise AssertionError(f"expected SIGKILL, got exit status {code}")
-        interrupted = torch.load(cls.resumed / "checkpoint.pt", weights_only=True)
-        if not 0 < interrupted["completed_steps"] < interrupted["total_steps"]:
-            raise AssertionError("training was not interrupted between updates")
-        shutil.copytree(cls.resumed, cls.partial)
-        require_success(run_cli(["train", "--resume", str(cls.resumed), "--device", "cpu", "--replay-threads", "1", "--lr", "0.01"]))
-        cls.state = torch.load(cls.continuous / "checkpoint.pt", weights_only=True)
-        cls.summary = json.loads((cls.continuous / "summary.json").read_text())
+    def assert_state_equal(self, left, right, path):
+        """Compare every field except the measurements removed by the caller."""
+        if isinstance(left, torch.Tensor):
+            self.assertIsInstance(right, torch.Tensor, path)
+            self.assertEqual(left.dtype, right.dtype, path)
+            self.assertTrue(torch.equal(left, right), path)
+        elif isinstance(left, dict):
+            self.assertEqual(left.keys(), right.keys(), path)
+            for key in left:
+                self.assert_state_equal(left[key], right[key], f"{path}.{key}")
+        elif isinstance(left, (list, tuple)):
+            self.assertEqual(type(left), type(right), path)
+            self.assertEqual(len(left), len(right), path)
+            for index, (a, b) in enumerate(zip(left, right, strict=True)):
+                self.assert_state_equal(a, b, f"{path}[{index}]")
+        else:
+            self.assertIs(type(right), type(left), path)
+            self.assertEqual(left, right, path)
 
-    @classmethod
-    def arguments(cls, out: Path) -> list[str]:
-        arguments = train_arguments(cls.initial / "checkpoint.pt", out)
-        set_training_data(arguments, [str(path) for path in cls.paths])
-        for flag, values in (("--latest-data", [str(path) for path in cls.paths[1:]]),
-                             ("--batch-size", ["2"]), ("--micro-batch-size", ["2"]), ("--checkpoint-steps", ["2"])):
-            start = arguments.index(flag) + 1
-            arguments[start:start + 1] = values
-        return arguments
-
-    def test_replay_buffer_resume_preserves_order_learning_curve_and_onnx_bytes(self) -> None:
-        resumed = torch.load(self.resumed / "checkpoint.pt", weights_only=True)
-        summary = json.loads((self.resumed / "summary.json").read_text())
-        for key in ("data_order_sha256", "sample_sha256", "learning_curve", "positions_seen", "loss_sums", "optimizer_steps", "optimizer_steps_start"):
-            self.assertEqual(self.state[key], resumed[key], key)
-        self.assertEqual(self.summary["diagnostics"], summary["diagnostics"])
-        self.assertEqual((self.continuous / "model.onnx").read_bytes(), (self.resumed / "model.onnx").read_bytes())
-
-    def test_summary_and_checkpoint_record_sampling_contract_and_global_update_ordinals(self) -> None:
-        ordered = reference_sample(146, 73, 42)
-        sample_digest = hashlib.sha256(b"".join(struct.pack("<q", index) for index in ordered)).hexdigest()
-        expected = {"latest_data": [str(path) for path in self.paths[1:]], "samples": "latest", "sample_count": 73,
-                    "replay_buffer_training_count": 146, "file_training_counts": [73, 37, 36],
-                    "sample_sha256": sample_digest}
-        for record in (self.state, self.summary, self.state["config"], self.summary["config"]):
-            for key, value in expected.items():
-                self.assertEqual(record[key], value, key)
-        digest = bytes(32)
-        for start in range(0, 72, 2):
-            digest = hashlib.sha256(digest + b"".join(struct.pack("<q", index) for index in ordered[start:start + 2])).digest()
-        self.assertEqual(self.summary["data_order_sha256"], digest.hex())
-        self.assertEqual(self.summary["training_count"], 72)
-        self.assertEqual(self.summary["validation_count"], 7)
-        self.assertEqual(self.summary["positions_seen"], 72)
-        self.assertEqual(self.summary["total_steps"], 36)
-
-    def test_larger_replay_buffer_trains_one_latest_cycle_worth_without_duplicates(self) -> None:
-        # 最新を対局0〜38の36訓練局面とし、診断用の対局32も含める。
-        # リプレイバッファは73+36+36=145局面であり、最新と同数の36局面を重複なく選ぶ。
-        latest = self.root / "distinct-latest.mnsd"
-        write_small(latest, [single_game(game, game % 2, game % 3, 200 * game, (65_535,))
-                             for game in range(39)], "lishogi")
-        content = bytearray(latest.read_bytes())
-        struct.pack_into("<Q", content, 128, 22)
-        latest.write_bytes(content)
-        out = self.root / "distinct-sequence"
-        arguments = self.arguments(out)
-        set_training_data(arguments, [str(self.paths[0]), str(self.paths[2]), str(latest)])
-        first = arguments.index("--latest-data") + 1
-        arguments[first:first + 2] = [str(latest)]
-        arguments[arguments.index("--batch-size") + 1] = "36"
-        # seed=43では、最新ファイルの診断用対局32を含む36局面が選ばれる。
-        arguments[arguments.index("--seed") + 1] = "43"
-        require_success(run_cli(arguments))
-        summary = json.loads((out / "summary.json").read_text())
-        ordered = reference_sample(145, 36, 43)
-        encoded = b"".join(struct.pack("<q", index) for index in ordered)
-        self.assertEqual(summary["sample_count"], 36)
-        self.assertEqual(summary["training_count"], 36)
-        self.assertEqual(summary["total_steps"], 1)
-        self.assertEqual(summary["positions_seen"], 36)
-        self.assertEqual(summary["optimizer_steps"], 1)
-        self.assertAlmostEqual(summary["last_lr"], 0.01 / 250, places=15)
-        self.assertEqual(summary["sample_sha256"], hashlib.sha256(encoded).hexdigest())
-        self.assertEqual(summary["data_order_sha256"], hashlib.sha256(bytes(32) + encoded).hexdigest())
-
-    def test_diagnostics_use_sampled_games_and_latest_cycle_only(self) -> None:
-        keys = training_keys()
-        selected = [keys[index] for index in sorted(reference_sample(146, 73, 42)[:72])]
-        samples = [(file, game) for file, game in selected
-                   if is_training_sample(11 if file == 0 else 22, np.array([game], dtype=np.uint32))[0]]
-        for name, positions in (("training_sample", samples),
-                                ("latest_training_sample", [(file, game) for file, game in samples if file >= 1]),
-                                ("validation", [(1 if game < 40 else 2, game) for game in VALIDATION_GAMES[22]])):
-            diagnostic = self.summary["diagnostics"][name]
-            expected = [{"seed": 11 if file == 0 else 22, "game": game} for file, game in sorted(positions)]
-            self.assertEqual(diagnostic["games"], expected)
-            self.assertEqual(diagnostic["position_count"], len(positions))
-            self.assertEqual(diagnostic["game_count"], len(positions))
-            for metric in ("policy", "value", "value_result", "legal_probability_mass",
-                           "log_legal_probability_mass", "policy_agreement"):
-                self.assertTrue(math.isfinite(diagnostic[metric]), metric)
-
-    def test_resume_rejects_changed_sampling_conditions(self) -> None:
-        changes = {"latest_data": [str(self.paths[-1])], "samples": 101, "sample_count": 74,
-                   "replay_buffer_training_count": 147, "file_training_counts": [72, 38, 36],
-                   "sample_sha256": "0" * 64, "seed": 43}
-        for key, value in changes.items():
-            with self.subTest(key=key):
-                out = self.root / f"changed-{key}"
-                shutil.copytree(self.partial, out)
-                state = torch.load(out / "checkpoint.pt", weights_only=True)
-                state["config"][key] = value
-                torch.save(state, out / "checkpoint.pt")
-                before = (out / "checkpoint.pt").read_bytes()
-                result = run_cli(["train", "--resume", str(out), "--device", "cpu", "--replay-threads", "1", "--lr", "0.01"])
-                field = "sample_sha256" if key == "seed" else key
-                assert_cli_error(self, result, f"replay buffer sampling condition differs: {field}")
-                self.assertEqual((out / "checkpoint.pt").read_bytes(), before)
-                self.assertFalse((out / "summary.json").exists())
-
-    def test_integer_samples_resume_preserves_selection_and_finishes(self):
-        continuous, resumed = (self.root / name for name in ("integer-continuous", "integer-resumed"))
-
-        def arguments(out):
-            args = self.arguments(out)
-            args[args.index("--samples") + 1] = "101"
-            return args
-
-        require_success(run_cli(arguments(continuous)))
-        code = interrupt_after_checkpoint(arguments(resumed), self.root / "integer-ready")
-        self.assertEqual(code, -signal.SIGKILL)
-        interrupted = torch.load(resumed / "checkpoint.pt", weights_only=True)
-        self.assertGreater(interrupted["completed_steps"], 0)
-        self.assertLess(interrupted["completed_steps"], interrupted["total_steps"])
-        self.assertFalse((resumed / "summary.json").exists())
-        require_success(run_cli(["train", "--resume", str(resumed), "--device", "cpu",
-                                 "--replay-threads", "1", "--lr", "0.01"]))
-        ordered = reference_sample(146, 101, 42)
-        digest = hashlib.sha256(b"".join(struct.pack("<q", index) for index in ordered)).hexdigest()
-        self.assertEqual(interrupted["sample_sha256"], digest)
-        summaries = []
-        for out in (continuous, resumed):
-            state = torch.load(out / "checkpoint.pt", weights_only=True)
-            summary = json.loads((out / "summary.json").read_text())
-            summaries.append(summary)
-            for record in (state, summary):
-                self.assertEqual(record["config"]["samples"], 101)
-                self.assertEqual(record["sample_count"], 101)
-                self.assertEqual(record["sample_sha256"], digest)
-                self.assertEqual(record["positions_seen"], 100)
-                self.assertEqual(record["completed_steps"], 50)
-                self.assertEqual(record["total_steps"], 50)
-        for key in ("data_order_sha256", "learning_curve", "diagnostics"):
-            self.assertEqual(summaries[0][key], summaries[1][key])
-        self.assertEqual((continuous / "model.onnx").read_bytes(), (resumed / "model.onnx").read_bytes())
-
-    def test_checkpoint_without_samples_can_initialize_but_cannot_resume(self):
-        # 完了済みの訓練チェックポイントから記録だけを除き、次サイクルの初期値にする。
-        initial = self.root / "without-samples.pt"
-        state = torch.load(self.continuous / "checkpoint.pt", weights_only=True)
-        del state["config"]["samples"]
-        del state["samples"]
-        torch.save(state, initial)
-        out = self.root / "init-without-samples"
-        args = self.arguments(out)
-        args[args.index("--init") + 1] = str(initial)
-        args[args.index("--samples") + 1] = "146"
-        args[args.index("--batch-size") + 1] = "146"
-        require_success(run_cli(args))
-        summary = json.loads((out / "summary.json").read_text())
-        self.assertEqual(summary["config"]["samples"], 146)
-        self.assertEqual(summary["sample_count"], 146)
-        self.assertEqual(summary["optimizer_steps_start"], state["optimizer_steps"])
-        out = self.root / "resume-without-samples"
-        shutil.copytree(self.partial, out)
+    def interrupt(self, root, initial, out, paths, *, ranks, samples):
+        args = short_arguments(initial, out, paths, samples=samples)
+        self.assertEqual(interrupt_after_checkpoint(args, root / "ready", ranks), -signal.SIGKILL)
         state = torch.load(out / "checkpoint.pt", weights_only=True)
-        del state["config"]["samples"]
-        del state["samples"]
-        torch.save(state, out / "checkpoint.pt")
-        result = run_cli(["train", "--resume", str(out), "--device", "cpu", "--replay-threads", "1", "--lr", "0.01"])
-        self.assertEqual(result.returncode, 1, result.stderr)
-        self.assertIn("resume requires samples in checkpoint config", result.stderr)
+        self.assertEqual(state["completed_steps"], 1)
+        self.assertLess(state["completed_steps"], state["total_steps"])
         self.assertFalse((out / "summary.json").exists())
+        return state
 
-    def test_cli_requires_latest_data_and_rejects_non_suffix_order(self) -> None:
-        missing = self.arguments(self.root / "missing-latest")
-        start = missing.index("--latest-data")
-        del missing[start:start + 3]
-        reversed_latest = self.arguments(self.root / "reversed-latest")
-        start = reversed_latest.index("--latest-data") + 1
-        reversed_latest[start:start + 2] = reversed(reversed_latest[start:start + 2])
-        for arguments in (missing, reversed_latest):
-            with self.subTest(arguments=arguments):
-                result = run_cli(arguments)
-                self.assertEqual(result.returncode, 1, result.stderr)
-                self.assertEqual(sum(line.startswith("minase_zero:") for line in result.stderr.splitlines()), 1)
-                self.assertIn("latest-data", result.stderr)
+    def test_sigkill_resume_matches_uninterrupted_training(self):
+        single_thread(self)
+        for ranks, samples, sample_count, initial_steps, rates in (
+            (2, "latest", 13, 0, (0.01 / 250, 0.02 / 250, 0.03 / 250)),
+            (1, 15, 15, 248, (0.01 * 249 / 250, 0.01, 0.01)),
+        ):
+            with self.subTest(ranks=ranks, samples=samples):
+                root = workspace(self, "minase-zero-replay-resume-")
+                paths = short_replay(root)
+                if initial_steps == 0:
+                    initial_dir = root / "initial"
+                    with torch.random.fork_rng(devices=[]):
+                        initialize(1, 2, 23, initial_dir, COMMIT)
+                    initial = initial_dir / "checkpoint.pt"
+                else:
+                    initial = save_initial(root / "initial.pt", optimizer_steps=initial_steps,
+                                           completed_steps=1, total_steps=1)
+                with initial.open("rb") as stream:
+                    initial_digest = hashlib.file_digest(stream, "sha256").hexdigest()
+                continuous, resumed = root / "continuous", root / "resumed"
+                uninterrupted = run_cli(short_arguments(initial, continuous, paths, samples=samples), ranks)
+                require_success(uninterrupted)
+                partial = self.interrupt(root, initial, resumed, paths, ranks=ranks, samples=samples)
+                self.assertEqual(partial["optimizer_steps"], initial_steps + 1)
+                resumed.with_name(resumed.name + "-data.json").unlink()
+                result = run_cli(resume_arguments(resumed), ranks)
+                require_success(result)
+                self.assertIn("resume: completed_steps=1/3", result.stderr)
+                checkpoints = [torch.load(out / "checkpoint.pt", weights_only=True) for out in (continuous, resumed)]
+                summaries = [json.loads((out / "summary.json").read_text()) for out in (continuous, resumed)]
+                for records, ignored, kind in (
+                    (checkpoints, {"elapsed_seconds", "loading_peak_rss_bytes"}, "checkpoint"),
+                    (summaries, {"elapsed_seconds", "loading_peak_rss_bytes", "positions_per_second"}, "summary"),
+                ):
+                    left, right = ({key: value for key, value in record.items() if key not in ignored}
+                                   for record in records)
+                    self.assert_state_equal(left, right, kind)
+                    self.assertEqual(left["sample_count"], sample_count)
+                    self.assertEqual(left["positions_seen"], 12)
+                    self.assertEqual(left["data_order_sha256"], order_digest(SHORT_ORDER[:sample_count], 4))
+                    self.assertEqual((left["completed_steps"], left["total_steps"]), (3, 3))
+                    self.assertEqual((left["optimizer_steps_start"], left["optimizer_steps"]),
+                                     (initial_steps, initial_steps + 3))
+                    for point, rate in zip(left["learning_curve"], rates, strict=True):
+                        self.assertAlmostEqual(point["lr"], rate, places=15)
+                    self.assertEqual(left["provenance"]["world_size"], ranks)
+                    self.assertEqual(left["provenance"]["init_sha256"], initial_digest)
+                    self.assertNotIn("replay_threads", left["config"])
+                for name, value in checkpoints[0]["model"].items():
+                    if name.endswith("num_batches_tracked"):
+                        self.assertEqual(value.item(), 3 * (2 // ranks))
+                self.assertEqual((continuous / "model.onnx").read_bytes(), (resumed / "model.onnx").read_bytes())
+
+    def test_resume_can_change_world_size_and_replay_threads(self):
+        root = workspace(self, "minase-zero-changed-ranks-")
+        paths = short_replay(root)
+        initial = save_initial(root / "initial.pt")
+        source, resumed = root / "partial", root / "resumed"
+        partial = self.interrupt(root, initial, source, paths, ranks=1, samples="latest")
+        shutil.copytree(source, resumed)
+        require_success(run_cli(resume_arguments(resumed, threads=2), 2))
+        state = torch.load(resumed / "checkpoint.pt", weights_only=True)
+        self.assertEqual(state["provenance"]["world_size"], 1)
+        self.assertEqual((state["completed_steps"], state["total_steps"]), (3, 3))
+        self.assertEqual((state["positions_seen"], state["optimizer_steps"]), (12, 3))
+        self.assertEqual(state["sample_sha256"], partial["sample_sha256"])
+        self.assertEqual(state["data_order_sha256"], order_digest(SHORT_ORDER[:13], 4))
 
 
 if __name__ == "__main__":

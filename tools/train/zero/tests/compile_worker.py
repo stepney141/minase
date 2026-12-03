@@ -17,20 +17,15 @@ import torch._inductor.config
 from torch._dynamo.utils import counters
 
 from minase_zero import train
-from minase_zero.__main__ import _parse
 
-from tests.cli import init_arguments, train_arguments
+from tests.training import save_initial, short_arguments, short_replay, train_config
 
 
 def main() -> None:
     root = Path(sys.argv[1])
-    initial = root / "initial"
-    arguments = vars(_parse(init_arguments(initial, 23)))
-    del arguments["command"]
-    train.initialize(**arguments)
-    arguments = vars(_parse(train_arguments(initial / "checkpoint.pt", root / "trained")))
-    del arguments["command"]
-    out = arguments.pop("out_dir")
+    initial = save_initial(root / "initial.pt")
+    paths = short_replay(root, extra_validation=True)
+    arguments, out = train_config(short_arguments(initial, root / "trained", paths, checkpoint_steps=2))
     fabric = Fabric(accelerator="cpu", devices=1, precision="32-true",
                     strategy=SingleDeviceStrategy(device=torch.device("cpu")))
     fabric.launch()

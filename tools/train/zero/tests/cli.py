@@ -107,19 +107,22 @@ def init_arguments(out: Path, seed: int) -> list[str]:
             "--out-dir", str(out), "--trainer-commit", COMMIT]
 
 
-def train_arguments(initial: Path, out: Path) -> list[str]:
+def train_arguments(
+    initial: Path, out: Path, *, paths=("fixtures/zero-selfplay-small.mnsd",), latest=None,
+    batch_size=16, micro_batch_size=4, checkpoint_steps=4, samples="latest", seed=42,
+) -> list[str]:
     """設計書の再開試験で使う1サイクル分の設定を返す。"""
     data_list = out.with_name(out.name + "-data.json")
     data_list.parent.mkdir(parents=True, exist_ok=True)
-    data_list.write_text(json.dumps(["fixtures/zero-selfplay-small.mnsd"]), encoding="utf-8")
+    data_list.write_text(json.dumps(list(map(str, paths))), encoding="utf-8")
     return [
         "train", "--init", str(initial), "--data-list", str(data_list),
-        "--latest-data", "fixtures/zero-selfplay-small.mnsd",
-        "--out-dir", str(out), "--cycle", "1", "--seed", "42", "--batch-size", "16",
-        "--micro-batch-size", "4", "--replay-threads", "1", "--samples", "latest",
+        "--latest-data", *map(str, paths if latest is None else latest),
+        "--out-dir", str(out), "--cycle", "1", "--seed", str(seed), "--batch-size", str(batch_size),
+        "--micro-batch-size", str(micro_batch_size), "--replay-threads", "1", "--samples", str(samples),
         "--lr", "0.01", "--momentum", "0.9", "--weight-decay", "0.0001",
         "--clip-grad-norm", "10", "--value-lambda", "0.333", "--precision", "fp32",
-        "--checkpoint-steps", "4", "--device", "cpu", "--trainer-commit", COMMIT,
+        "--checkpoint-steps", str(checkpoint_steps), "--device", "cpu", "--trainer-commit", COMMIT,
     ]
 
 
