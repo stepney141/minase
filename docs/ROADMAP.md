@@ -143,7 +143,7 @@
 | 標準レシピv3でのA型のNNUEの世代反復のやり直し | [plans/archived/nnue-generation-iteration.md](plans/archived/nnue-generation-iteration.md) | 中断 | 2026年11月25日 |
 | NNUEの学習で端数バッチを捨て、学習率を学習の終わりまでに下げきる | [plans/archived/nnue-decay-to-end.md](plans/archived/nnue-decay-to-end.md) | 完了（採用） | 2026年11月23日 |
 | NNUEの学習機としてColab機も選べるようにする | [plans/nnue-training-on-colab.md](plans/nnue-training-on-colab.md) | 起案 | |
-| 教師生成から王手の除外、開始局面の選別、および評価値による打ち切りを外したNNUEの比較 | [plans/nnue-teacher-without-adjudication.md](plans/nnue-teacher-without-adjudication.md) | 起案 | |
+| 教師生成から王手の除外、開始局面の選別、および評価値による打ち切りを外したNNUEの比較 | [plans/nnue-teacher-without-adjudication.md](plans/nnue-teacher-without-adjudication.md) | 進行中 | |
 | MCTSの葉での王駒の捕獲の判定と方策の温度 | [plans/archived/mcts-royal-capture-temperature.md](plans/archived/mcts-royal-capture-temperature.md) | 完了（採用） | 2026年11月9日 |
 | 起動引数と診断ツールをUSIへ移す | [plans/archived/cli-to-usi.md](plans/archived/cli-to-usi.md) | 完了（採用） | 2026年11月12日 |
 | NNUEの教師生成を中断の後に再開できるようにする | [plans/archived/resumable-nnue-teacher-generation.md](plans/archived/resumable-nnue-teacher-generation.md) | 完了（採用） | 2026年11月14日 |
@@ -190,7 +190,7 @@ A型はtataraのLayerStackに載っており、HalfKP_vmもエンジン、学習
 |---|---|---|---|
 | [NNUEの学習機にColab機](plans/nnue-training-on-colab.md) | NNUEの学習機として、vast.aiの機械に加えてColab機も実行のたびに選べるようにし、毎月付与されるColabのCUを学習に充てる。Colab機の操作は作業機側の一つのモジュールにまとめ、AlphaZero型探索の実行器もそれを使う。 | 起案の段階である。レビューの後に利用者の着手の指示を待つ。Colab機を試走で借りる前に、残高と見込みのCUを示して承認を得る。 | なし（学習機だけを借りる経路は、世代反復の中断の時点でmasterへ統合してある） |
 | [先読みなしの教師での間引きの比較](plans/nnue-subsample-no-lookahead.md) | 同じ局面数を少数の対局から採る学習と多数の対局から採る学習を比べ、対局数が多いほど良いという効果が、後続の局面の探索値を混ぜない現行の教師でも残るかを確かめる。 | 起案の段階である。2026年11月20日に、記録する局面の間引きの着手の前提から外した。記録しない手を少ないノード数で指して対局数を増やす生成方式は、2026年12月4日に不採用で完了した（[設計書](plans/archived/sparse-teacher-recording.md)）。続けるかを利用者が決める。 | なし |
-| [3処理を外した教師のNNUE](plans/nnue-teacher-without-adjudication.md) | 第3世代の教師と同じ第2世代のネットとシードで、王手の除外、開始局面の選別、および評価値による打ち切りを外した教師を生成し、学んだネットを第3世代のネットと、`lishogi`の段階ゲートの強さと、HaChuとの対局で優勢から勝ち切るまでの手数（[調査報告](audits/mating-speed-against-hachu-2026-11-25.md)）で比べる。 | 起案の段階である。レビューの後に利用者の着手の指示を待つ。生成機を借りるかryzen0で生成するかは、フェーズ0の貸出なしの測定の後に利用者が決める。 | 世代反復の第2世代のネット、第3世代の教師とネット、および反復のコミット |
+| [3処理を外した教師のNNUE](plans/nnue-teacher-without-adjudication.md) | 第3世代の教師と同じ第2世代のネットとシードで、王手の除外、開始局面の選別、および評価値による打ち切りを外した教師を生成し、学んだネットを第3世代のネットと、`lishogi`の段階ゲートの強さと、HaChuとの対局で優勢から勝ち切るまでの手数（[調査報告](audits/mating-speed-against-hachu-2026-11-25.md)）で比べる。 | 2026年12月4日に着手し、フェーズ0の貸出なしの測定を行っている。生成機を借りるかryzen0で生成するか、および計画を続けるかどうかは、フェーズ0の測定の後に利用者が決める。 | 世代反復の第2世代のネット、第3世代の教師とネット、および反復のコミット |
 
 世代反復の最終候補は、[NNUEの構成の見直し](plans/archived/nnue-architecture-revision.md)をmasterへ統合する前のネットと比べる。
 見直した構成は、統合前のネットより強いと判定されないまま、世代反復で使う構成として統合された。
