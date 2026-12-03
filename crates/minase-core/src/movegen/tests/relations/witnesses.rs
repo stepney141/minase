@@ -5,7 +5,7 @@ use crate::Color;
 use crate::notation::sfen::parse_extended_sfen;
 
 pub(super) struct Fixture {
-    name: &'static str,
+    pub(super) name: &'static str,
     sfen: &'static str,
     prefix: &'static str,
     record: Option<&'static str>,
@@ -472,8 +472,17 @@ fn explicit_codes(text: &str) -> Codes {
 }
 
 pub(super) fn assert_absolute(relation: &str) {
-    for &(_, fixture, clear, text, expectations) in ABSOLUTE.iter().filter(|row| row.0 == relation)
-    {
+    let mut rows = ABSOLUTE.iter().filter(|row| row.0 == relation).peekable();
+    assert!(
+        rows.peek().is_some(),
+        "{relation}: no absolute witness rows"
+    );
+    for &(_, fixture, clear, text, expectations) in rows {
+        assert!(
+            !expectations.trim().is_empty(),
+            "{relation} {} {text}: no absolute expectations",
+            fixture.name
+        );
         for side in COLORS {
             let position = fixture.at(side);
             let shape = Shape::from(named_move(text, side));

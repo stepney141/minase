@@ -11,7 +11,7 @@ use witnesses::{
 
 #[test]
 fn article_17_18_two_stage_moves_never_promote() {
-    // 標本 D0/D2 では経由升、証人では種類と敵陣の条件も検査する。
+    // 標本と証人の D0/D2 で、すべての成る版に3条件を課す。
     let fixtures = [
         &WP_A,
         &WP_SILVER,
@@ -21,12 +21,13 @@ fn article_17_18_two_stage_moves_never_promote() {
     ];
     let positions: Vec<_> = samples()
         .iter()
-        .map(|sample| (sample, false))
-        .chain(witnesses::positions(&fixtures).map(|sample| (sample, true)))
+        .chain(witnesses::positions(&fixtures))
         .collect();
+    assert!(!positions.is_empty(), "P-A (legal moves) has no positions");
     let mut checked = BTreeSet::new();
+    let mut promoted = 0;
     for (index, case) in all_rules().iter().enumerate() {
-        for &(sample, witness) in &positions {
+        for &sample in &positions {
             let position = sample.position(index);
             for entry in sample.moves(index) {
                 if !entry.versions.can_promote() {
@@ -34,10 +35,9 @@ fn article_17_18_two_stage_moves_never_promote() {
                 }
                 let shape = entry.shape;
                 if shape.mid.is_some()
-                    || witness
-                        && (!eligible_piece(position, shape)
-                            || (opponent_rank(position, shape.from) > 4
-                                && opponent_rank(position, shape.to) > 4))
+                    || !eligible_piece(position, shape)
+                    || (opponent_rank(position, shape.from) > 4
+                        && opponent_rank(position, shape.to) > 4)
                 {
                     move_failure(
                         "P-A: a promoted version needs an eligible piece, the zone and no intermediate square",
@@ -50,6 +50,7 @@ fn article_17_18_two_stage_moves_never_promote() {
                         },
                     );
                 }
+                promoted += 1;
             }
         }
         checked.insert(case.codes);
@@ -57,7 +58,7 @@ fn article_17_18_two_stage_moves_never_promote() {
     assert_coverage("P-A", &checked, &declared_codes(false));
     witnesses::assert_absolute("P-A");
     println!(
-        "P-A (legal moves): positions={} sets={} changed_moves=0",
+        "P-A (legal moves): positions={} sets={} promoted_moves={promoted} changed_moves=0",
         positions.len(),
         checked.len()
     );
@@ -607,6 +608,8 @@ fn with_expected_promotion(actual: Versions, can_promote: bool) -> Versions {
 #[test]
 fn article_19_30_last_rank_relief_reaches_both_colors() {
     // D0/D2。本番の成り判定を直接呼ばず、合法手の全体にある2版を比べる。
+    // witnesses.md 54〜57、60〜65.
+    assert_eq!(P_C.len(), 10, "P-C (legal moves): witness rows");
     let rules = all_rules();
     for (label, change, relief_kind) in [("P3", Change::P3, Lance), ("P4", Change::P4, GoBetween)] {
         let expected_pairs = declared_pairs(&[change], false);
@@ -663,7 +666,14 @@ fn article_19_30_last_rank_relief_reaches_both_colors() {
                     changed += before.changed_count(after);
                     checked.insert(pair_codes(rules, (base, modifier)));
                 }
-                assert_coverage("P-C (legal moves)", &checked, expected);
+                assert_coverage(
+                    format_args!(
+                        "P-C {label} (legal moves), {} {side:?} {shape}",
+                        fixture.name
+                    ),
+                    &checked,
+                    expected,
+                );
                 comparisons += checked.len();
             }
         }
@@ -678,6 +688,8 @@ fn article_19_30_last_rank_relief_reaches_both_colors() {
 #[test]
 fn article_30_recovered_p2_allows_quiet_zone_exit() {
     // D2。各準備手順により待機は終わっている。歩兵の P5 保留が残る組は別の主張。
+    // witnesses.md 66〜69.
+    assert_eq!(P_D.len(), 4, "P-D (legal moves): witness rows");
     let rules = all_rules();
     for base in [P1, P2] {
         let change = Change::PromotionBase(P0, base);
@@ -717,7 +729,14 @@ fn article_30_recovered_p2_allows_quiet_zone_exit() {
                     changed += before.changed_count(after);
                     checked.insert(pair_codes(rules, (standard, variant)));
                 }
-                assert_coverage("P-D (legal moves)", &checked, expected);
+                assert_coverage(
+                    format_args!(
+                        "P-D {base:?} (legal moves), {} {side:?} {shape}",
+                        fixture.name
+                    ),
+                    &checked,
+                    expected,
+                );
                 comparisons += checked.len();
             }
         }
@@ -762,6 +781,12 @@ fn article_30_p5_preserves_waiting_non_pawn_and_limits_marked_pawn_moves() {
         (&TB2, "6c6b", false),
         (&TB3, "6d6c", false),
     ];
+    // witnesses.md 71〜76: 保留を置いた対照3行と、入陣から指した3行。
+    assert_eq!(
+        pawns.len(),
+        6,
+        "P-E deferred pawn (legal moves): witness rows"
+    );
     let mut comparisons = 0;
     for (fixture, text, quiet_last) in pawns {
         let expected: BTreeSet<_> = declared_codes(false)
@@ -800,7 +825,14 @@ fn article_30_p5_preserves_waiting_non_pawn_and_limits_marked_pawn_moves() {
                 );
                 checked.insert(case.codes);
             }
-            assert_coverage("P-E deferred pawn (legal moves)", &checked, &expected);
+            assert_coverage(
+                format_args!(
+                    "P-E deferred pawn (legal moves), {} {side:?} {shape}",
+                    fixture.name
+                ),
+                &checked,
+                &expected,
+            );
             comparisons += checked.len();
         }
     }

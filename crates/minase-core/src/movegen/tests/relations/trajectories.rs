@@ -19,6 +19,7 @@ fn article_15_24_30_shared_moves_preserve_board_and_update_rule_state() {
     let counts = COLORS.map(|side| {
         let start = TA.start(side);
         let steps = TA.steps(side);
+        assert!(!steps.is_empty(), "T-A {side:?}: no checkpoints");
         let expected_turns = [side.opposite(), side, side.opposite()];
         let expected_records = [Some(witnesses::square("10f", side)), None, None];
         let entry_mark = Bitboard::from_square(witnesses::square("6d", side));
@@ -104,9 +105,18 @@ fn article_15_24_30_shared_moves_preserve_board_and_update_rule_state() {
         let checked: BTreeSet<_> = rules.iter().map(|case| case.codes).collect();
         assert_coverage("T-A", &checked, &declared);
         assert_eq!(checked.len(), 576, "T-A {side:?}: rule count");
-        checked.len()
+        (checked.len(), steps.len())
     });
-    println!("T-A: rules={} colors={}", counts[0], counts.len());
+    // 検査したのは全組で指せる共通手だけで、合法手の集合差は数えない。
+    println!(
+        "T-A: rules={} colors={} positions={} changed_moves=0",
+        counts[0].0,
+        counts.len(),
+        counts
+            .iter()
+            .map(|&(_, positions)| positions)
+            .sum::<usize>()
+    );
 }
 
 type Checkpoint = (&'static Fixture, &'static str, [Versions; 2]);
@@ -118,6 +128,7 @@ fn check_trajectory<const N: usize>(
     expected_count: usize,
     checkpoints: [Checkpoint; N],
 ) {
+    assert!(N > 0, "{relation}: no checkpoints");
     let rules = all_rules();
     let base_bit = bit(promotion_code(base));
     let declared = declared_pairs(&[change], false)
@@ -130,6 +141,7 @@ fn check_trajectory<const N: usize>(
             (fixture.at(side), shape, expected)
         });
         let mut checked = BTreeSet::new();
+        let mut changed_moves = 0;
         for (left, right) in
             rule_pairs(change, rules).filter(|&(left, _)| rules[left].rules.promotion == base)
         {
@@ -146,14 +158,21 @@ fn check_trajectory<const N: usize>(
                         actual.map(|versions| displayed_moves(shape, versions))
                     );
                 }
+                changed_moves += usize::from(actual[0] != actual[1]);
             }
             checked.insert((codes[0], codes[1]));
         }
         assert_coverage(relation, &checked, &declared);
         assert_eq!(checked.len(), expected_count, "{relation} {side:?}: pair count");
-        checked.len()
+        (checked.len(), changed_moves)
     });
-    println!("{relation}: pairs={} colors={}", counts[0], counts.len());
+    println!(
+        "{relation}: pairs={} colors={} positions={} changed_moves={}",
+        counts[0].0,
+        counts.len(),
+        N * counts.len(),
+        counts.iter().map(|&(_, changed)| changed).sum::<usize>()
+    );
 }
 
 #[test]

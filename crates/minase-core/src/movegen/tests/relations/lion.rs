@@ -61,6 +61,7 @@ fn article_15_29_l4_combines_l0_non_lion_and_l1_lion_moves() {
         .map(|position| (position, false))
         .chain(witnesses::positions(&controls).map(|position| (position, true)))
         .collect();
+    assert!(!positions.is_empty(), "L-A has no positions");
     let rules = all_rules();
     let mut checked = BTreeSet::new();
     let mut changed = 0;
@@ -112,6 +113,7 @@ fn article_15_senjishi_only_removes_lion_captures() {
             WL1.iter().chain(WL2).chain(WL3_WITH_RECORD),
         ))
         .collect();
+    assert!(!positions.is_empty(), "L-D has no positions");
     let mut checked = BTreeSet::new();
     let mut changed = 0;
     for (index, case) in all_rules().iter().enumerate() {
@@ -143,6 +145,7 @@ fn new_lion(position: &Position) -> Option<Square> {
 fn article_29_l1_filters_all_non_lion_recaptures() {
     // WL1/WL2 は準備手で先獅子の記録を作った D2。
     let positions: Vec<_> = witnesses::positions(WL1.iter().chain(WL2)).collect();
+    assert!(!positions.is_empty(), "L-B has no positions");
     let mut checked = BTreeSet::new();
     let mut changed = 0;
     for (index, case) in all_rules()
@@ -211,6 +214,7 @@ fn article_14_15_lion_recaptures_added_by_senjishi_rules_are_adjacent() {
         .map(|sample| (sample, false))
         .chain(witnesses::positions(&controls).map(|sample| (sample, true)))
         .collect();
+    assert!(!positions.is_empty(), "L-C has no positions");
     let rules = all_rules();
     let mut checked = BTreeSet::new();
     let mut changed = 0;
@@ -407,6 +411,7 @@ fn article_13_16_29_l3_matches_jump_after_removing_the_intermediate_piece() {
     // D0/D2。U2 に当たる非獅子と始点に隣接する標的はこの表に入れない。
     let mut checked = BTreeSet::new();
     let mut changed = 0;
+    let mut named_checks = 0;
     let mut legal = NamedLegal::default();
     for row in L_G {
         for side in COLORS {
@@ -448,6 +453,7 @@ fn article_13_16_29_l3_matches_jump_after_removing_the_intermediate_piece() {
                     row.jump,
                     without_middle,
                 );
+                named_checks += 2;
                 if let Some(expected) = row.untransformed_jump {
                     let actual = legal.versions(&generator, position, jump);
                     assert_named(
@@ -458,6 +464,7 @@ fn article_13_16_29_l3_matches_jump_after_removing_the_intermediate_piece() {
                         expected,
                         actual,
                     );
+                    named_checks += 1;
                 }
                 checked.insert(case.codes);
                 changed += with_middle.changed_count(without_middle);
@@ -466,18 +473,22 @@ fn article_13_16_29_l3_matches_jump_after_removing_the_intermediate_piece() {
     }
     assert_coverage("L-G", &checked, &declared_codes(false));
     assert_eq!(checked.len(), 576);
+    // witnesses.md 28〜40: 両色の捕獲、変換後の跳びと、元の盤での跳びの対照。
+    assert_eq!(named_checks, 26 * checked.len(), "L-G: named move rows");
     println!(
-        "L-G: positions={} sets={} changed_moves={changed}",
+        "L-G: positions={} position_move_rows={} sets={} changed_moves={changed}",
         L_G.len() * COLORS.len(),
+        named_checks / checked.len(),
         checked.len()
     );
 }
 
 #[test]
 fn article_16_tsukegui_overrides_protection_and_senjishi() {
-    // D0/D2。U1 の第1段階で獅子を取る例は宣言せず、非獅子を取る付け喰いを比べる。
+    // D0/D2。U1 は第1段階の獅子自体が L0 で先獅子に守られる付け喰いだけを除く。
     let mut checked = BTreeSet::new();
     let mut changed = 0;
+    let mut named_checks = 0;
     let mut legal = NamedLegal::default();
     for &(fixture, text, expected) in L_H {
         for side in COLORS {
@@ -495,6 +506,7 @@ fn article_16_tsukegui_overrides_protection_and_senjishi() {
                     expected,
                     actual,
                 );
+                named_checks += 1;
                 if expected == Versions::PLAIN && position.lion_capture_square().is_some() {
                     let cleared = without_record(position);
                     let control = legal.versions(&generator, &cleared, mv);
@@ -506,6 +518,7 @@ fn article_16_tsukegui_overrides_protection_and_senjishi() {
                         expected,
                         control,
                     );
+                    named_checks += 1;
                     changed += actual.changed_count(control);
                 }
                 checked.insert(case.codes);
@@ -514,9 +527,11 @@ fn article_16_tsukegui_overrides_protection_and_senjishi() {
     }
     assert_coverage("L-H", &checked, &declared_codes(false));
     assert_eq!(checked.len(), 576);
+    // witnesses.md 41〜48: 両色の p と、記録つきの証人から記録だけを消した p⁻。
+    assert_eq!(named_checks, 16 * checked.len(), "L-H: named move rows");
     println!(
         "L-H: position_move_rows={} sets={} changed_moves={changed}",
-        (L_H.len() + 1) * COLORS.len(),
+        named_checks / checked.len(),
         checked.len()
     );
 }

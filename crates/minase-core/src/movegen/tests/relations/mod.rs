@@ -220,7 +220,7 @@ fn declared_pairs(changes: &[Change], promotion_only: bool) -> BTreeSet<(Codes, 
 }
 
 fn assert_coverage<T: fmt::Debug + Ord>(
-    relation: &str,
+    relation: impl fmt::Display,
     actual: &BTreeSet<T>,
     expected: &BTreeSet<T>,
 ) {
