@@ -48,7 +48,7 @@
 | [時刻と処理の進み具合](deterministic-timing-tests.md) | GP06、GP08〜GP11、GS26、GS27、GH15、GH16、GC25、GC26 |
 | [判断の切り出しと型付きエラー](archived/extract-decisions-and-type-errors.md) | GP03〜GP05、GS08、GH22 |
 | [テストの道具と実行環境](test-tooling-and-environments.md) | GP12〜GP15、GS28 |
-| [規則コードの関係のテスト](rule-code-relation-tests.md) | GP16〜GP18、GC27 |
+| [規則コードの関係のテスト](archived/rule-code-relation-tests.md) | GP16〜GP18、GC27 |
 
 次は対象に含めない。
 

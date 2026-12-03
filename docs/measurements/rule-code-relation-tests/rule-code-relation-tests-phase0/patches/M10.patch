@@ -1,0 +1,11 @@
+diff --git a/crates/minase-core/src/movegen/lion_capture.rs b/crates/minase-core/src/movegen/lion_capture.rs
+--- a/crates/minase-core/src/movegen/lion_capture.rs
++++ b/crates/minase-core/src/movegen/lion_capture.rs
+@@ -29,6 +29,7 @@
+         // 獅子による獅子の捕獲制限(第14条・第16条)。
+         let moving_kind = position.piece_at(mv.from).and_then(|piece| piece.kind());
+         if moving_kind == Some(PieceKind::Lion)
++            && !matches!(self.lion, LionRule::L0 { l4: true })
+             && captured_lions
+                 .into_iter()
+                 .flatten()

@@ -1,0 +1,14 @@
+diff --git a/crates/minase-core/src/movegen/lion_capture.rs b/crates/minase-core/src/movegen/lion_capture.rs
+--- a/crates/minase-core/src/movegen/lion_capture.rs
++++ b/crates/minase-core/src/movegen/lion_capture.rs
+@@ -53,7 +53,9 @@
+                 // 標準規則(L0)は獅子のいた升への利きで足を判定し、足がある場合だけ禁じる(第13条・第15条)。
+                 !l2_exemption
+                     && match self.lion {
+-                        LionRule::L1 => moving_kind != Some(PieceKind::Lion),
++                        LionRule::L1 => moving_kind != Some(PieceKind::Lion)
++                            && !(mv.mid == Some(lion_square)
++                                && matches!(moving_kind, Some(PieceKind::HornedFalcon | PieceKind::SoaringEagle))),
+                         LionRule::L0 { l4 } => {
+                             // L4は禁止を非獅子の駒による捕獲に限定する(第29条L4)。
+                             !(l4 && moving_kind == Some(PieceKind::Lion))

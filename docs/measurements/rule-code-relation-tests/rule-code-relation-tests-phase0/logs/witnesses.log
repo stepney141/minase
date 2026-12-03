@@ -1,0 +1,196 @@
+warning: profiles for the non root package will be ignored, specify profiles at the workspace root:
+package:   /home/stepney141/board-games/minase/data/worktrees/rule-code-relation-tests/docs/measurements/rule-code-relation-tests/rule-code-relation-tests-phase0/.witness-cOuRSU/crates/minase/Cargo.toml
+workspace: /home/stepney141/board-games/minase/data/worktrees/rule-code-relation-tests/docs/measurements/rule-code-relation-tests/rule-code-relation-tests-phase0/.witness-cOuRSU/Cargo.toml
+   Compiling serde_core v1.0.228
+   Compiling serde v1.0.228
+   Compiling crc32fast v1.5.0
+   Compiling simd-adler32 v0.3.8
+   Compiling serde_json v1.0.140
+   Compiling cfg-if v1.0.4
+   Compiling adler2 v2.0.1
+   Compiling miniz_oxide v0.8.9
+   Compiling ryu v1.0.10
+   Compiling memchr v2.7.6
+   Compiling itoa v1.0.14
+   Compiling flate2 v1.1.9
+   Compiling minase-core v0.3.1 (/home/stepney141/board-games/minase/data/worktrees/rule-code-relation-tests/docs/measurements/rule-code-relation-tests/rule-code-relation-tests-phase0/.witness-cOuRSU/crates/minase-core)
+    Finished `test` profile [optimized + debuginfo] target(s) in 9.73s
+     Running tests/phase0_witnesses.rs (/home/stepney141/board-games/minase/data/worktrees/rule-code-relation-tests/docs/measurements/rule-code-relation-tests/rule-code-relation-tests-phase0/.witness-target/debug/deps/phase0_witnesses-2947a87ebaf7b79f)
+
+running 4 tests
+ROW	01	WL1-dest	p	5h9h	b	4	0
+ROW	01	WL1-dest	p	5h9h	w	4	0
+ROW	02	WL1-dest	p-	5h9h	b	4	0
+ROW	02	WL1-dest	p-	5h9h	w	4	0
+ROW	03	WL1-dest	p	6g6f	b	3	0
+ROW	03	WL1-dest	p	6g6f	w	3	0
+ROW	04	WL1-dest	p-	6g6f	b	3	0
+ROW	04	WL1-dest	p-	6g6f	w	3	0
+ROW	05	WL1-dest	p	6g6e	b	4	0
+ROW	05	WL1-dest	p	6g6e	w	4	0
+ROW	06	WL1-dest	p	9i9h9g	b	4	0
+ROW	06	WL1-dest	p	9i9h9g	w	4	0
+ROW	07	WL1-dest	p-	9i9h9g	b	4	0
+ROW	07	WL1-dest	p-	9i9h9g	w	4	0
+ROW	08	WL1-dest	p	8i9h10g	b	4	0
+ROW	08	WL1-dest	p	8i9h10g	w	4	0
+ROW	09	WL1-dest	p-	8i9h10g	b	4	0
+ROW	09	WL1-dest	p-	8i9h10g	w	4	0
+ROW	10	WL1-mid	p	9i9h9g	b	4	0
+ROW	10	WL1-mid	p	9i9h9g	w	4	0
+ROW	11	WL1-mid	p-	9i9h9g	b	4	0
+ROW	11	WL1-mid	p-	9i9h9g	w	4	0
+ROW	12	WL1-igui	p	9i9h9g	b	4	0
+ROW	12	WL1-igui	p	9i9h9g	w	4	0
+ROW	13	WL1-igui	p-	9i9h9g	b	4	0
+ROW	13	WL1-igui	p-	9i9h9g	w	4	0
+ROW	14	WL1-double	p	9i9h9i	b	4	0
+ROW	14	WL1-double	p	9i9h9i	w	4	0
+ROW	15	WL1-double	p-	9i9h9i	b	4	0
+ROW	15	WL1-double	p-	9i9h9i	w	4	0
+ROW	16	WL1-far	p	6h6f	b	3	0
+ROW	16	WL1-far	p	6h6f	w	3	0
+ROW	17	WL1-far	p-	6h6f	b	6	0
+ROW	17	WL1-far	p-	6h6f	w	6	0
+ROW	18	WL2-new	p	5k6j	b	6	0
+ROW	18	WL2-new	p	5k6j	w	6	0
+ROW	19	WL2-new	p-	5k6j	b	3	0
+ROW	19	WL2-new	p-	5k6j	w	3	0
+ROW	20	WL2-new	p	6l6j	b	6	0
+ROW	20	WL2-new	p	6l6j	w	6	0
+ROW	21	WL2-new	p-	6l6j	b	3	0
+ROW	21	WL2-new	p-	6l6j	w	3	0
+ROW	22	WL2-new	p	11j9j	b	6	0
+ROW	22	WL2-new	p	11j9j	w	6	0
+ROW	23	WL2-new	p-	11j9j	b	3	0
+ROW	23	WL2-new	p-	11j9j	w	3	0
+ROW	24	WL2-kirin-plain	p	5k6j	b	6	0
+ROW	24	WL2-kirin-plain	p	5k6j	w	6	0
+ROW	25	WL2-kirin-plain	p	11j9j	b	6	0
+ROW	25	WL2-kirin-plain	p	11j9j	w	6	0
+ROW	26	WL2-nonkirin	p	5k6j	b	6	0
+ROW	26	WL2-nonkirin	p	5k6j	w	6	0
+ROW	27	WL2-nonkirin	p	11j9j	b	6	0
+ROW	27	WL2-nonkirin	p	11j9j	w	6	0
+ROW	28	WL3-sole	p	6h6g6f	b	576	0
+PROM	Black	inputs [7780, 7780, 3620, 3620, 2498, 2498, 7752, 6]	assertions [358704, 358704, 79488, 79512, 39968, 39968, 178720, 136]	union 7780	marked_nonpawns 784	marked_pawns 6	calls 358704	failures 0
+ROW	28	WL3-sole	p	6h6g6f	w	576	0
+ROW	29	WL3-sole	drop:6g	6h6f	b	576	0
+ROW	29	WL3-sole	drop:6g	6h6f	w	576	0
+PROM	White	inputs [7780, 7780, 3620, 3620, 2498, 2498, 7752, 6]	assertions [358704, 358704, 79488, 79512, 39968, 39968, 178720, 136]	union 7780	marked_nonpawns 784	marked_pawns 6	calls 358704	failures 0
+test promotion::phase0_promotion_domains ... ok
+ROW	30	WL3-sole-record	p	6h6g6f	b	576	0
+SAMPLE	base 114	base_record 0	witness_derived 48	witness_derived_record 0
+test sample_count::phase0_sample_count ... ok
+ROW	30	WL3-sole-record	p	6h6g6f	w	576	0
+ROW	31	WL3-sole-record	drop:6g	6h6f	b	576	0
+test sample_count::phase0_square_transform_preserves_other_rights ... ok
+ROW	31	WL3-sole-record	drop:6g	6h6f	w	576	0
+ROW	32	WL3-pawn-offline	p	6f5g5h	b	576	0
+ROW	32	WL3-pawn-offline	p	6f5g5h	w	576	0
+ROW	33	WL3-pawn-offline	drop:5g	6f5h	b	576	0
+ROW	33	WL3-pawn-offline	drop:5g	6f5h	w	576	0
+ROW	34	WL3-not-foot	p	6h6g6f	b	576	0
+ROW	34	WL3-not-foot	p	6h6g6f	w	576	0
+ROW	35	WL3-not-foot	drop:6g	6h6f	b	576	0
+ROW	35	WL3-not-foot	drop:6g	6h6f	w	576	0
+ROW	36	WL3-other-foot	p	6h6g6f	b	576	0
+ROW	36	WL3-other-foot	p	6h6g6f	w	576	0
+ROW	37	WL3-other-foot	drop:6g	6h6f	b	576	0
+ROW	37	WL3-other-foot	drop:6g	6h6f	w	576	0
+ROW	38	WL3-slider	p	6h5g6f	b	576	0
+ROW	38	WL3-slider	p	6h5g6f	w	576	0
+ROW	39	WL3-slider	drop:5g	6h6f	b	576	0
+ROW	39	WL3-slider	drop:5g	6h6f	w	576	0
+ROW	40	WL3-slider	p	6h6f	b	576	0
+ROW	40	WL3-slider	p	6h6f	w	576	0
+ROW	41	WL3-value	p	6h5g6f	b	576	0
+ROW	41	WL3-value	p	6h5g6f	w	576	0
+ROW	42	WL3-value	p	6h6f	b	576	0
+ROW	42	WL3-value	p	6h6f	w	576	0
+ROW	43	WL3-value-pawn	p	6h5g6f	b	576	0
+ROW	43	WL3-value-pawn	p	6h5g6f	w	576	0
+ROW	44	WL3-value-record	p	6h5g6f	b	576	0
+ROW	44	WL3-value-record	p	6h5g6f	w	576	0
+ROW	45	WL3-value-record	p-	6h5g6f	b	576	0
+ROW	45	WL3-value-record	p-	6h5g6f	w	576	0
+ROW	46	WL3-value-record	p	6h6f	b	576	0
+ROW	46	WL3-value-record	p	6h6f	w	576	0
+ROW	47	WL3-value-straight	p	6h6g6f	b	576	0
+ROW	47	WL3-value-straight	p	6h6g6f	w	576	0
+ROW	48	WL3-value-straight	p	6h6f	b	576	0
+ROW	48	WL3-value-straight	p	6h6f	w	576	0
+ROW	49	WP-F1	p	6b6a	b	2	0
+ROW	49	WP-F1	p	6b6a	w	2	0
+ROW	50	WP-F1-control	p	6c6b	b	2	0
+ROW	50	WP-F1-control	p	6c6b	w	2	0
+ROW	51	WP-A	p	6d6c6b	b	576	0
+ROW	51	WP-A	p	6d6c6b	w	576	0
+ROW	52	WP-A	p	4d5c6b	b	576	0
+ROW	52	WP-A	p	4d5c6b	w	576	0
+ROW	53	WP-A	p	8d8c8b	b	576	0
+ROW	53	WP-A	p	8d8c8b	w	576	0
+ROW	54	WP-lance-entry	p	6e6a	b	8	0
+ROW	54	WP-lance-entry	p	6e6a	w	8	0
+ROW	55	WP-lance	p	6b6a	b	4	0
+ROW	55	WP-lance	p	6b6a	w	4	0
+ROW	56	WP-lance-capture	p	6b6a	b	4	0
+ROW	56	WP-lance-capture	p	6b6a	w	4	0
+ROW	57	WP-lance-wait	p	6b6a	b	4	0
+ROW	57	WP-lance-wait	p	6b6a	w	4	0
+ROW	58	WP-pawn	p	6b6a	b	5	0
+ROW	58	WP-pawn	p	6b6a	w	5	0
+ROW	59	WP-pawn-capture	p	6b6a	b	6	0
+ROW	59	WP-pawn-capture	p	6b6a	w	6	0
+ROW	60	WP-go	p	6b6a	b	4	0
+ROW	60	WP-go	p	6b6a	w	4	0
+ROW	61	WP-go-capture	p	6b6a	b	4	0
+ROW	61	WP-go-capture	p	6b6a	w	4	0
+ROW	62	WP-go-wait	p	6b6a	b	4	0
+ROW	62	WP-go-wait	p	6b6a	w	4	0
+ROW	63	WP-silver	p	6b6a	b	6	0
+ROW	63	WP-silver	p	6b6a	w	6	0
+ROW	64	WP-promoted-lance	p	6b6a	b	576	0
+ROW	64	WP-promoted-lance	p	6b6a	w	576	0
+ROW	65	WP-promoted-go	p	6b6a	b	576	0
+ROW	65	WP-promoted-go	p	6b6a	w	576	0
+ROW	66	WP-D	p	7d7e	b	3	0
+ROW	66	WP-D	p	7d7e	w	3	0
+ROW	67	WP-D	p	7d7c	b	3	0
+ROW	67	WP-D	p	7d7c	w	3	0
+ROW	68	WP-D-pawn	p	6c6b	b	3	0
+ROW	68	WP-D-pawn	p	6c6b	w	3	0
+ROW	69	WP-D-outside	p	7e7f	b	3	0
+ROW	69	WP-D-outside	p	7e7f	w	3	0
+ROW	70	WP-E-go	p	6d6c	b	2	0
+ROW	70	WP-E-go	p	6d6c	w	2	0
+ROW	71	WP-E-mark-early	p	6d6c	b	3	0
+ROW	71	WP-E-mark-early	p	6d6c	w	3	0
+ROW	72	WP-E-mark-quiet	p	6b6a	b	2	0
+ROW	72	WP-E-mark-quiet	p	6b6a	w	2	0
+ROW	73	WP-E-mark-take	p	6b6a	b	3	0
+ROW	73	WP-E-mark-take	p	6b6a	w	3	0
+ROW	74	TB1	p	6d6c	b	192	0
+ROW	74	TB1	p	6d6c	w	192	0
+ROW	75	TB2	p	6c6b	b	192	0
+ROW	75	TB2	p	6c6b	w	192	0
+ROW	76	TB3	p	6d6c	b	192	0
+ROW	76	TB3	p	6d6c	w	192	0
+ROW	77	TC1	p	6d6c	b	384	0
+ROW	77	TC1	p	6d6c	w	384	0
+ROW	78	TC2	p	6d6c	b	384	0
+ROW	78	TC2	p	6d6c	w	384	0
+ROW	79	TC3-take	p	6d6c	b	384	0
+ROW	79	TC3-take	p	6d6c	w	384	0
+ROW	80	TC3-next	p	6c6b	b	384	0
+ROW	80	TC3-next	p	6c6b	w	384	0
+ROW	81	TC4-relief	p	6b6a	b	192	0
+ROW	81	TC4-relief	p	6b6a	w	192	0
+ROW	82	TC4-back	p	6a6b	b	192	0
+ROW	82	TC4-back	p	6a6b	w	192	0
+TRACE	TA	b	576	0
+TRACE	TA	w	576	0
+test phase0_witnesses_and_trajectories ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+

@@ -1,0 +1,13 @@
+diff --git a/crates/minase-core/src/movegen/lion_capture.rs b/crates/minase-core/src/movegen/lion_capture.rs
+--- a/crates/minase-core/src/movegen/lion_capture.rs
++++ b/crates/minase-core/src/movegen/lion_capture.rs
+@@ -48,7 +48,8 @@
+             && captured_lions.into_iter().flatten().any(|lion_square| {
+                 // L2採用時、麒麟が成った獅子への直後の取り返しは禁止しない(第29条L2)。
+                 let l2_exemption =
+-                    self.l2 && lion_square == trigger && position.lion_capturer_promoted_to_lion();
++                    self.l2 && !matches!(self.lion, LionRule::L0 { l4: true })
++                        && lion_square == trigger && position.lion_capturer_promoted_to_lion();
+                 // L1は足の有無にかかわらず非獅子による取り返しを禁じ、
+                 // 標準規則(L0)は獅子のいた升への利きで足を判定し、足がある場合だけ禁じる(第13条・第15条)。
+                 !l2_exemption

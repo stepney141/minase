@@ -1,0 +1,61 @@
+{
+  "timing": {
+    "executable": "/home/stepney141/board-games/minase/data/worktrees/rule-code-relation-tests/data/handoff/relation-phase4/.target/debug/build/minase-core/0886a5160c78f194/out/minase_core-0886a5160c78f194",
+    "filter": "movegen::tests::relations",
+    "control_filter": "__relation_phase4_no_such_test__",
+    "test_count": 24,
+    "uptime_before": "11:01:29 up 6 days,  2:58,  3 users,  load average: 19.57, 19.96, 19.05",
+    "uptime_after": "11:01:32 up 6 days,  2:58,  3 users,  load average: 19.52, 19.94, 19.05",
+    "samples": [
+      {
+        "selected": 0.635106127941981,
+        "control": 0.0013735940447077155,
+        "difference": 0.6337325338972732
+      },
+      {
+        "selected": 0.640646185958758,
+        "control": 0.0015650970162823796,
+        "difference": 0.6390810889424756
+      },
+      {
+        "selected": 0.6955778960837051,
+        "control": 0.0019773109816014767,
+        "difference": 0.6936005851021037
+      },
+      {
+        "selected": 0.5764281959272921,
+        "control": 0.0017380380304530263,
+        "difference": 0.5746901578968391
+      },
+      {
+        "selected": 0.6495673110475764,
+        "control": 0.00170532101765275,
+        "difference": 0.6478619900299236
+      }
+    ],
+    "median": 0.6390810889424756,
+    "max": 0.6936005851021037
+  },
+  "grep": {
+    "forbidden_matches": [],
+    "promotion_matches": [
+      "crates/minase/src/search/alphabeta/see.rs:11://! 取り返す駒の成りは[`MoveRules::promotion_choice_for`]で判定し、成り規則を複製しない。",
+      "crates/minase/src/search/alphabeta/see.rs:100:        let promotion_choice = rules.promotion_choice_for(",
+      "crates/minase/src/search/alphabeta/see.rs:163:            rules.promotion_choice_for(",
+      "crates/minase/src/search/alphabeta/see.rs:282:            let promotion_choice = rules.promotion_choice_for(",
+      "crates/minase/src/search/alphabeta/see.rs:614:            rules.promotion_choice_for(",
+      "crates/minase-core/src/movegen/mod.rs:290:        match self.rules.promotion_choice_for(",
+      "crates/minase-core/src/movegen/tests/relations/promotion.rs:310:                    rules.promotion_choice_for(",
+      "crates/minase-core/src/movegen/generate.rs:162:            .promotion_choice_for(color, kind, false, from, base.to, false, deferred)",
+      "crates/minase-core/src/movegen/search_captures.rs:338:            self.rules().promotion_choice_for(",
+      "crates/minase-core/src/promotion.rs:71:        self.promotion_choice_for(",
+      "crates/minase-core/src/promotion.rs:98:    pub fn promotion_choice_for(",
+      "crates/minase-core/src/position/make_move.rs:172:            && rules.promotion_choice_for("
+    ],
+    "promotion_outside_allowed": []
+  },
+  "displays": {
+    "line_count": 36,
+    "identical": true
+  }
+}

@@ -1,0 +1,11 @@
+diff --git a/crates/minase-core/src/promotion.rs b/crates/minase-core/src/promotion.rs
+--- a/crates/minase-core/src/promotion.rs
++++ b/crates/minase-core/src/promotion.rs
+@@ -142,6 +142,7 @@
+                 _ => false,
+             };
+         let p2_waiting_promotion = self.promotion == PromotionRule::P2
++            && moving_kind != PieceKind::Pawn
+             && !has_capture
+             && (from_in_zone || to_in_zone)
+             && !deferred;

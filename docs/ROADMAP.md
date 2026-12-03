@@ -157,7 +157,7 @@
 | AlphaZero型探索の学習器と自己対局生成のGPU実行の高速化 | [plans/archived/alphazero-rl-gpu-speedup.md](plans/archived/alphazero-rl-gpu-speedup.md) | 完了（一部不採用） | 2026年11月28日 |
 | 対局用PV-MCTSの葉収集、バッチ推論、およびNNキャッシュの高速化 | [plans/archived/mcts-search-gpu-speedup.md](plans/archived/mcts-search-gpu-speedup.md) | 完了（一部不採用） | 2026年11月30日 |
 | docs.rs 向け公開ドキュメントの全面改訂 | [plans/archived/docs-rs-documentation.md](plans/archived/docs-rs-documentation.md) | 完了（採用） | 2026年11月30日 |
-| 規則コードの差を、規則の組どうしの関係として検査するテスト | [plans/rule-code-relation-tests.md](plans/rule-code-relation-tests.md) | 進行中 | |
+| 規則コードの差を、規則の組どうしの関係として検査するテスト | [plans/archived/rule-code-relation-tests.md](plans/archived/rule-code-relation-tests.md) | 完了（採用） | 2026年12月3日 |
 | 時刻と処理の進み具合をテストから与える | [plans/deterministic-timing-tests.md](plans/deterministic-timing-tests.md) | 進行中 | |
 | 判断の処理を切り出し、エラーに型を付けてテストできるようにする | [plans/archived/extract-decisions-and-type-errors.md](plans/archived/extract-decisions-and-type-errors.md) | 完了（採用） | 2026年12月3日 |
 | テストの道具と実行環境を直す | [plans/test-tooling-and-environments.md](plans/test-tooling-and-environments.md) | 進行中 | |
@@ -252,7 +252,6 @@ NNUEの世代反復は2026年11月25日に中断して閉じたので、2回目�
 
 - [早期投了の導入判定](plans/match-early-resignation.md)は待機中である。校正群とは別に、仮想投了が3,000回以上発火する検証群を確保できる記録量に達しておらず、統計契約も確定していない。
 - 規則実装の検証を強める候補は[提案](proposals/rules-formal-verification.md)にあり、利用者の判断を待っている。最初の候補は、規則書だけから書いた局面合法手の独立仕様と本番の合法手生成器を双方向に照合する検査である。前提として、条文から読みが一意に決まらない箇所のうち局面合法手に関わる2件（P2と最奥段の救済の併用、付け喰いの優先の範囲）について、規則書の読みを決める必要がある。
-- [規則コードの関係のテスト](plans/rule-code-relation-tests.md)は進行中であり、獅子と成りの規則コードを1つだけ変えた規則の組の間で判定の結果を比べ、条文から導いた関係を検査する。成りの関係は成りの判定の関数の出力で48通りの全部の組について、獅子の関係と2つの群の間の独立性は合法手の集合で576通りの全部の組について比べる。2026年12月3日に着手した。上の提案の候補とは独立に進められる。
 - 規則書の第17版で読みが一意に決まらない4つの箇所と詰みの定義について、勧める読みは[提案](proposals/rulebook-readings.md)にあり、利用者の判断を待っている。勧めを採ると、規則書の改訂に加えて、反復のキーと詰みの判定の2つで本番の挙動が変わる。
 
 ### テスト

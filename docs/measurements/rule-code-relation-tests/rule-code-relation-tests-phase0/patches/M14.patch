@@ -1,0 +1,18 @@
+diff --git a/crates/minase-core/src/position/make_move.rs b/crates/minase-core/src/position/make_move.rs
+--- a/crates/minase-core/src/position/make_move.rs
++++ b/crates/minase-core/src/position/make_move.rs
+@@ -221,6 +221,14 @@
+         let to_in_zone = in_promotion_zone(moving_color, mv.to);
+         let enters_zone = !in_promotion_zone(moving_color, mv.from) && to_in_zone;
+         let defer_for_p1 = rules.promotion == PromotionRule::P1
++            && !(moving_kind == PieceKind::GoBetween
++                && !was_deferred
++                && !enters_zone
++                && capture_squares.iter().all(Option::is_none)
++                && match moving_color {
++                    Color::Black => mv.to.rank() == crate::board::BOARD_RANKS - 1,
++                    Color::White => mv.to.rank() == 0,
++                })
+             && had_promotion_chance
+             && !mv.promote
+             && to_in_zone;

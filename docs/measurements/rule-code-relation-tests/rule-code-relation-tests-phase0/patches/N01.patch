@@ -1,0 +1,15 @@
+diff --git a/crates/minase-core/src/movegen/lion.rs b/crates/minase-core/src/movegen/lion.rs
+--- a/crates/minase-core/src/movegen/lion.rs
++++ b/crates/minase-core/src/movegen/lion.rs
+@@ -50,6 +50,11 @@
+         !own
+     };
+     for to in tables.lion_jumps(from) & jump_destinations {
++        let dx = from.file().abs_diff(to.file());
++        let dy = from.rank().abs_diff(to.rank());
++        if !enemy.contains(to) && dx != 0 && dy != 0 && dx != dy {
++            continue;
++        }
+         output(Move {
+             from,
+             mid: None,

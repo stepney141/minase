@@ -1,0 +1,69 @@
+data/handoff/relation-phase4/logs/M01-exact.log:16:thread 'movegen::tests::relations::promotion::article_18_30_p6_removes_only_eligible_unpromoted_versions' (1199233) panicked at crates/minase-core/src/movegen/tests/relations/witnesses.rs:507:34:
+data/handoff/relation-phase4/logs/M01-exact.log-17-P-B WP-pawn: expected vs. actual: [[L0, P1, P6]]
+data/handoff/relation-phase4/logs/M01-exact.log-18-SFEN k11/6P5/12/12/12/12/12/12/12/12/12/K11 b - 1 -
+data/handoff/relation-phase4/logs/M01-exact.log-19-only on left: []; only on right: ["6b6a"]
+--
+data/handoff/relation-phase4/logs/M02-exact.log:16:thread 'movegen::tests::relations::promotion::article_19_30_p3_p4_grant_last_rank_relief_without_forcing_go_between' (1199481) panicked at crates/minase-core/src/movegen/tests/relations/promotion.rs:433:17:
+data/handoff/relation-phase4/logs/M02-exact.log-17-P-C P3: [L0, P1] -> [L0, P1, P3]; input Input { color: Black, kind: Lance, promoted: false, from: Square(166), to: Square(182), from_rank: 2, to_rank: 1, capture: false, deferred: true }; outputs NoPromotion -> NoPromotion
+data/handoff/relation-phase4/logs/M02-exact.log-18-note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+data/handoff/relation-phase4/logs/M02-exact.log-19-
+--
+data/handoff/relation-phase4/logs/M03-exact.log:17:thread 'movegen::tests::relations::promotion::article_19_30_p3_p4_grant_last_rank_relief_without_forcing_go_between' (1199745) panicked at crates/minase-core/src/movegen/tests/relations/promotion.rs:433:17:
+data/handoff/relation-phase4/logs/M03-exact.log-18-P-C P4: [L0, P0, P6] -> [L0, P0, P4, P6]; input Input { color: Black, kind: GoBetween, promoted: false, from: Square(166), to: Square(182), from_rank: 2, to_rank: 1, capture: false, deferred: false }; outputs NoPromotion -> PromotionForced
+data/handoff/relation-phase4/logs/M03-exact.log-19-note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+data/handoff/relation-phase4/logs/M03-exact.log-20-
+--
+data/handoff/relation-phase4/logs/M04-exact.log:16:thread 'movegen::tests::relations::promotion::article_30_p5_changes_only_pawns_and_limits_deferred_promotion_to_last_rank' (1200015) panicked at crates/minase-core/src/movegen/tests/relations/promotion.rs:433:17:
+data/handoff/relation-phase4/logs/M04-exact.log-17-P-E non-pawn: [L0, P1] -> [L0, P1, P5]; input Input { color: Black, kind: GoldGeneral, promoted: false, from: Square(182), to: Square(166), from_rank: 1, to_rank: 2, capture: true, deferred: true }; outputs PromotionOptional -> NoPromotion
+data/handoff/relation-phase4/logs/M04-exact.log-18-note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+data/handoff/relation-phase4/logs/M04-exact.log-19-
+--
+data/handoff/relation-phase4/logs/M05-exact.log:17:thread 'movegen::tests::relations::promotion::article_30_p1_p2_extend_quiet_promotion_to_their_zones' (1200299) panicked at crates/minase-core/src/movegen/tests/relations/promotion.rs:433:17:
+data/handoff/relation-phase4/logs/M05-exact.log-18-P-D P2: [L0, P0, P5] -> [L0, P2, P5]; input Input { color: Black, kind: Pawn, promoted: false, from: Square(166), to: Square(182), from_rank: 2, to_rank: 1, capture: false, deferred: false }; outputs NoPromotion -> NoPromotion
+data/handoff/relation-phase4/logs/M05-exact.log-19-note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+data/handoff/relation-phase4/logs/M05-exact.log-20-
+--
+data/handoff/relation-phase4/logs/M06-exact.log:16:thread 'movegen::tests::relations::lion::article_14_15_29_l2_exempts_only_the_new_lion_from_senjishi' (1200560) panicked at crates/minase-core/src/movegen/tests/relations/lion.rs:306:25:
+data/handoff/relation-phase4/logs/M06-exact.log-17-L-E: taking only the new lion differs from p⁻ without L2: [[L0, L4, P0], [L0, L2, L4, P0]]
+data/handoff/relation-phase4/logs/M06-exact.log-18-SFEN k11/12/12/12/12/12/12/12/3p2p5/1R1n2+o5/7G4/K5+O5 b 6j 1 -
+data/handoff/relation-phase4/logs/M06-exact.log-19-only on left: ["5k6j"]; only on right: []
+--
+data/handoff/relation-phase4/logs/M07-exact.log:16:thread 'movegen::tests::relations::lion::article_14_15_29_l2_exempts_only_the_new_lion_from_senjishi' (1200924) panicked at crates/minase-core/src/movegen/tests/relations/lion.rs:306:25:
+data/handoff/relation-phase4/logs/M07-exact.log-17-L-E: taking only the new lion differs from p⁻ without L2: [[L0, P0], [L0, L2, P0]]
+data/handoff/relation-phase4/logs/M07-exact.log-18-SFEN k11/12/12/12/12/12/12/12/3p2p5/1R1n2+o5/7G4/K5+O5 b 6j 1 -
+data/handoff/relation-phase4/logs/M07-exact.log-19-only on left: []; only on right: ["6l6j"]
+--
+data/handoff/relation-phase4/logs/M08-exact.log:16:thread 'movegen::tests::relations::lion::article_13_16_29_l3_matches_jump_after_removing_the_intermediate_piece' (1201246) panicked at crates/minase-core/src/movegen/tests/relations/lion.rs:396:9:
+data/handoff/relation-phase4/logs/M08-exact.log-17-L-G: transformed jump relation (expected vs. actual): [[L0, L3, P0]]
+data/handoff/relation-phase4/logs/M08-exact.log-18-SFEN k11/12/12/12/10r1/6n5/6i5/6N5/12/12/12/K11 b 2e 1 -
+data/handoff/relation-phase4/logs/M08-exact.log-19-only on left: ["6h6g6f"]; only on right: []
+--
+data/handoff/relation-phase4/logs/M09-exact.log:16:thread 'movegen::tests::relations::lion::article_13_16_29_l3_matches_jump_after_removing_the_intermediate_piece' (1201653) panicked at crates/minase-core/src/movegen/tests/relations/lion.rs:396:9:
+data/handoff/relation-phase4/logs/M09-exact.log-17-L-G: transformed jump relation (expected vs. actual): [[L0, L3, P0]]
+data/handoff/relation-phase4/logs/M09-exact.log-18-SFEN k11/12/12/12/12/6n5/7p4/6N5/9b2/12/12/K11 b - 1 -
+data/handoff/relation-phase4/logs/M09-exact.log-19-only on left: []; only on right: ["6h5g6f"]
+--
+data/handoff/relation-phase4/logs/M10-exact.log:16:thread 'movegen::tests::relations::frames::article_14_15_29_senjishi_rules_are_inert_without_record' (1201958) panicked at crates/minase-core/src/movegen/tests/relations/frames.rs:98:16:
+data/handoff/relation-phase4/logs/M10-exact.log-17-F3: senjishi rules changed moves without a record: [[L0, P0], [L0, L4, P0]]
+data/handoff/relation-phase4/logs/M10-exact.log-18-SFEN k11/12/12/12/6p5/6n3r1/12/3n2NR4/3+H+D7/12/12/K11 b - 1 -
+data/handoff/relation-phase4/logs/M10-exact.log-19-only on left: []; only on right: ["6h6f"]
+--
+data/handoff/relation-phase4/logs/M11-exact.log:16:thread 'movegen::tests::relations::lion::article_29_l1_filters_all_non_lion_recaptures' (1202256) panicked at crates/minase-core/src/movegen/tests/relations/lion.rs:174:21:
+data/handoff/relation-phase4/logs/M11-exact.log-17-L-B: filtering p⁻ did not give G(p) (expected vs. actual): [[L1, P0]]
+data/handoff/relation-phase4/logs/M11-exact.log-18-SFEN k11/12/12/12/6p5/6n3r1/6N5/3n3R4/3+H+D7/12/12/K11 b 2f 1 -
+data/handoff/relation-phase4/logs/M11-exact.log-19-only on left: []; only on right: ["9i9h9i"]
+--
+data/handoff/relation-phase4/logs/M12-exact.log:16:thread 'movegen::tests::relations::promotion::article_19_30_last_rank_relief_reaches_both_colors' (1202518) panicked at crates/minase-core/src/movegen/tests/relations/promotion.rs:587:9:
+data/handoff/relation-phase4/logs/M12-exact.log-17-P-C: last-rank relief (expected vs. actual): [[L0, P0], [L0, P0, P3]]
+data/handoff/relation-phase4/logs/M12-exact.log-18-SFEN k11/12/12/12/12/12/12/12/12/12/6l5/K11 w - 1 -
+data/handoff/relation-phase4/logs/M12-exact.log-19-only on left: ["6k6l+"]; only on right: []
+--
+data/handoff/relation-phase4/logs/M13-exact.log:16:thread 'movegen::tests::relations::frames::article_18_30_promotion_preserves_move_shapes' (1204994) panicked at crates/minase-core/src/movegen/tests/relations/frames.rs:11:13:
+data/handoff/relation-phase4/logs/M13-exact.log-17-F1: promotion changed the set of shapes: [[L0, P0], [L0, P0, P6]]
+data/handoff/relation-phase4/logs/M13-exact.log-18-SFEN k5n5/6P5/12/12/12/12/12/12/12/12/12/K11 b - 1 -
+data/handoff/relation-phase4/logs/M13-exact.log-19-only on left: ["6b6a", "6b6a+"]; only on right: []
+--
+data/handoff/relation-phase4/logs/M14-exact.log:19:thread 'movegen::tests::relations::trajectories::article_18_30_p1_p2_waiting_expires_and_p1_restarts' (1205318) panicked at crates/minase-core/src/movegen/tests/relations/trajectories.rs:153:21:
+data/handoff/relation-phase4/logs/M14-exact.log-20-T-C TC4 TC4-back [[L0, P1], [L0, P1, P4]] after 6e6d 12a12b 6d6c 12b12a 6c6b 12a12b 6b6a 12b12a: 6a6b, expected versions [["6a6b"], ["6a6b"]], found [["6a6b", "6a6b+"], ["6a6b", "6a6b+"]] (left, right)
+data/handoff/relation-phase4/logs/M14-exact.log-21-note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+data/handoff/relation-phase4/logs/M14-exact.log-22-

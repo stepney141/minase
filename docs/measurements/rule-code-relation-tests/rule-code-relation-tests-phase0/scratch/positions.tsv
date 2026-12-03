@@ -1,0 +1,51 @@
+# name|side at D0 start|extra pieces (k12a; King K12l unless K is listed)|prefix of USI moves|D1 pawn mark|expected X
+WL1-dest|w|r2c N2f n6f p6e N6g n9h R5h +H9i +D8i|2c2f|-|2f
+WL1-mid|w|+h2e N2f n6f p6e N6g n9h R5h +H9i +D8i|2e2f2g|-|2f
+WL1-igui|w|+h2e N2f n6f p6e N6g n9h R5h +H9i +D8i|2e2f2e|-|2f
+WL1-double|w|+h2e N2f +O2g n6f p6e n9h R5h +H9i +D8i|2e2f2g|-|2g
+WL1-far|w|r2c N2f n6f p6e N6h n9h R5h +H9i +D8i|2c2f|-|2f
+WL2-new|w|o5i N6j p6i G5k +O6l n9j p9i R11j|5i6j+|-|6j
+WL2-kirin-plain|w|o5i N6j p6i G5k +O6l n9j p9i R11j|5i6j|-|6j
+WL2-nonkirin|w|s5i N6j p6i G5k +O6l n9j p9i R11j|5i6j+|-|6j
+WL3-sole|b|N6h n6f i6g|-|-|-
+WL3-sole-record|w|N6h n6f i6g r2b +O2e|2b2e|-|2e
+WL3-pawn-offline|b|N6f n5h p5g|-|-|-
+WL3-not-foot|b|N6h n6f p6g|-|-|-
+WL3-other-foot|b|N6h n6f i6g p6e|-|-|-
+WL3-slider|b|N6h n6f p5g b3i|-|-|-
+WL3-value|b|N6h n6f i6e s5g|-|-|-
+WL3-value-pawn|b|N6h n6f i6e p5g|-|-|-
+WL3-value-record|w|N6h n6f i6e s5g r2c +O2f|2c2f|-|2f
+WL3-value-straight|b|N6h n6f i6e s6g|-|-|-
+WP-F1|b|P6b n6a|-|-|-
+WP-F1-control|b|P6c n6b|-|-|-
+WP-A|b|+H6d p6c +D4d p5c N8d p8c|-|-|-
+WP-lance-entry|b|L6e|-|-|-
+WP-lance|b|L6b|-|-|-
+WP-lance-capture|b|L6b p6a|-|-|-
+WP-lance-wait|b|L6e|6e6b 12a12b|-|-
+WP-pawn|b|P6b|-|-|-
+WP-pawn-capture|b|P6b p6a|-|-|-
+WP-go|b|I6b|-|-|-
+WP-go-capture|b|I6b p6a|-|-|-
+WP-go-wait|b|I6e p6c p6b|6e6d 12a12b 6d6c 12b12a 6c6b 12a12b|-|-
+WP-silver|b|S6b|-|-|-
+WP-promoted-lance|b|+L6b|-|-|-
+WP-promoted-go|b|+I6b|-|-|-
+WP-D|b|G6e|6e6d 12a12b 6d7d 12b12a|-|-
+WP-D-pawn|b|P6e|6e6d 12a12b 6d6c 12b12a|-|-
+WP-D-outside|b|G6e|6e6d 12a12b 6d7d 12b12a 7d7e 12a12b|-|-
+WP-E-go|b|I6e p6c|6e6d 12a12b|-|-
+WP-E-mark-early|b|P6d p6c|-|6d|-
+WP-E-mark-quiet|b|P6b|-|6b|-
+WP-E-mark-take|b|P6b p6a|-|6b|-
+TA|b|R10h n10f P6e|10h10f 12a12b 6e6d|-|-
+TB1|b|P6e p6c|6e6d 12a12b|-|-
+TB2|b|P6e p6b|6e6d 12a12b 6d6c 12b12a|-|-
+TB3|b|P6e p6c K11l|6e6d 12a12b 11l11k 12b12a|-|-
+TC1|b|I6e|6e6d 12a12b|-|-
+TC2|b|I6e|6e6d 12a12b 12l12k 12b12a|-|-
+TC3-take|b|I6e p6c|6e6d 12a12b|-|-
+TC3-next|b|I6e p6c|6e6d 12a12b 6d6c 12b12a|-|-
+TC4-relief|b|I6e p6c|6e6d 12a12b 6d6c 12b12a 6c6b 12a12b|-|-
+TC4-back|b|I6e p6c|6e6d 12a12b 6d6c 12b12a 6c6b 12a12b 6b6a 12b12a|-|-

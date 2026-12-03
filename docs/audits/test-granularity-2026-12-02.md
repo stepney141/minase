@@ -2,7 +2,7 @@
 
 確かめたい判断がない層を通してその判断を確かめているテストと、そうしたテストを新しく書くと定めた設計書を、リポジトリ全体から探し、102件の候補に整理した。
 点検の対象は2026年12月2日時点の`master`、コミット`164b79fe`である。
-範囲は、ワークスペースの3つのcrateの`#[test]`、`scripts/`、`tools/train/`、および`docs/`に同梱されたPythonのテストと、起案中の設計書4本（[時刻と処理の進み具合](../plans/deterministic-timing-tests.md)、[判断の切り出しと型付きエラー](../plans/archived/extract-decisions-and-type-errors.md)、[テストの道具と実行環境](../plans/test-tooling-and-environments.md)、[規則コードの関係のテスト](../plans/rule-code-relation-tests.md)）である。
+範囲は、ワークスペースの3つのcrateの`#[test]`、`scripts/`、`tools/train/`、および`docs/`に同梱されたPythonのテストと、起案中の設計書4本（[時刻と処理の進み具合](../plans/deterministic-timing-tests.md)、[判断の切り出しと型付きエラー](../plans/archived/extract-decisions-and-type-errors.md)、[テストの道具と実行環境](../plans/test-tooling-and-environments.md)、[規則コードの関係のテスト](../plans/archived/rule-code-relation-tests.md)）である。
 
 ## 経緯
 

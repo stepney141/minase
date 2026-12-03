@@ -1,0 +1,17 @@
+diff --git a/crates/minase-core/src/movegen/lion_capture.rs b/crates/minase-core/src/movegen/lion_capture.rs
+--- a/crates/minase-core/src/movegen/lion_capture.rs
++++ b/crates/minase-core/src/movegen/lion_capture.rs
+@@ -32,7 +32,12 @@
+             && captured_lions
+                 .into_iter()
+                 .flatten()
+-                .any(|lion| !lion_capture_is_legal(self, position, mv, lion))
++                .any(|lion| {
++                    !(self.l2
++                        && position.lion_capture_square() == Some(lion)
++                        && position.lion_capturer_promoted_to_lion())
++                        && !lion_capture_is_legal(self, position, mv, lion)
++                })
+         {
+             return false;
+         }
