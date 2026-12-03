@@ -38,7 +38,7 @@ sha256sum "$net" "$d/pst-init-lishogi.bin"
 
 ```sh
 for out in base base-repeat; do
-  nice -n 19 python3 -B "$d/capture.py" "$b/minase" "$b/minase-trainer" "$d/$out" \
+  PYTHONPATH="$d/../timing" nice -n 19 python3 -B "$d/capture.py" "$b/minase" "$b/minase-trainer" "$d/$out" \
     --net "$net" --pst-init "$d/pst-init-lishogi.bin" \
     --commit e473d33598004e6c7a6b712c8da182543a5bf01c
 done
