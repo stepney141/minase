@@ -1,0 +1,12 @@
+diff --git a/scripts/vast/common/common.py b/scripts/vast/common/common.py
+--- a/scripts/vast/common/common.py
++++ b/scripts/vast/common/common.py
+@@ -59,7 +59,7 @@
+     """上限でプロセス群を終了し、5秒で終わらなければ強制終了する。"""
+     with subprocess.Popen(args, text=text, start_new_session=True, **kwargs) as process:
+         try:
+-            output, errors = process.communicate(timeout=seconds)
++            output, errors = process.communicate()
+         except BaseException:
+             try:
+                 os.killpg(process.pid, signal.SIGTERM)

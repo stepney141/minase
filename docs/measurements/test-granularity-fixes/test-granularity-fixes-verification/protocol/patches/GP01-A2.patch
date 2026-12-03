@@ -1,0 +1,11 @@
+diff --git a/crates/minase/src/protocol/cecp.rs b/crates/minase/src/protocol/cecp.rs
+--- a/crates/minase/src/protocol/cecp.rs
++++ b/crates/minase/src/protocol/cecp.rs
+@@ -1021,6 +1021,7 @@
+ /// 正の整数を解析する。受理する上限は探索器の設定で検査する。
+ fn parse_cores(value: &str) -> Option<NonZeroUsize> {
+     value.parse::<usize>().ok().and_then(NonZeroUsize::new)
++        .filter(|threads| threads.get() < 256)
+ }
+ 
+ /// `level`の分または`分:秒`表記をミリ秒へ正規化する。

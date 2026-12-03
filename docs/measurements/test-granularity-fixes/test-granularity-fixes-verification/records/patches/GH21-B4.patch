@@ -1,0 +1,13 @@
+diff --git a/crates/minase/src/bin/minase/zero_selfplay/output.rs b/crates/minase/src/bin/minase/zero_selfplay/output.rs
+--- a/crates/minase/src/bin/minase/zero_selfplay/output.rs
++++ b/crates/minase/src/bin/minase/zero_selfplay/output.rs
+@@ -578,6 +578,9 @@
+         let games_temporary = directory.join(format!("{games_name}.tmp"));
+         let games_final = directory.join(games_name);
+         commit_files(directory, &[(&games_temporary, &games_final)])?;
++        if self.summary.counts.win_reason_resignation > 0 {
++            fs::copy(&games_final, games_final.with_extension("resigned.mnsd"))?;
++        }
+         atomic_json(
+             directory,
+             &format!("chunk-{:05}.json", self.summary.chunk),

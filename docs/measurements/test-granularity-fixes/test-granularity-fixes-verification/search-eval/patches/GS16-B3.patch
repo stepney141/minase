@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/time.rs
++++ b/crates/minase/src/search/alphabeta/time.rs
+@@ -246,7 +246,7 @@
+         return false;
+     };
+     limits.movetime_ms.is_none()
+-        && limits.clock.is_some_and(|clock| clock.byoyomi_ms() == 0)
++        && limits.clock.is_some()
+         && budget.is_some_and(|budget| !budget.deadline)
+ }
+ 

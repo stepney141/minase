@@ -1,0 +1,12 @@
+diff --git a/crates/minase/src/bin/minase/lishogi_import/validation.rs b/crates/minase/src/bin/minase/lishogi_import/validation.rs
+--- a/crates/minase/src/bin/minase/lishogi_import/validation.rs
++++ b/crates/minase/src/bin/minase/lishogi_import/validation.rs
+@@ -253,7 +253,7 @@
+                 Entry::new(None, Value::None, Exclusion::None, Policy::None, None)
+                     .map_err(data_error)?,
+             );
+-            let number = u32::try_from(report.accepted + 1).map_err(data_error)?;
++            let number = u32::try_from(line_number).map_err(data_error)?;
+             let record = GameRecord::new(
+                 number,
+                 Origin::HumanGame,

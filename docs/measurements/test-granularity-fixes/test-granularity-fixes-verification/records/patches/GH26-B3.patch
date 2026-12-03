@@ -1,0 +1,15 @@
+diff --git a/crates/minase/src/bin/minase/match_runner/manifest.rs b/crates/minase/src/bin/minase/match_runner/manifest.rs
+--- a/crates/minase/src/bin/minase/match_runner/manifest.rs
++++ b/crates/minase/src/bin/minase/match_runner/manifest.rs
+@@ -125,7 +125,10 @@
+         },
+         rules_source: rules.source.clone(),
+         canonical_rules: rules.codes.iter().map(ToString::to_string).collect(),
+-        mode,
++        mode: match mode {
++            ManifestMode::Gsprt { alpha, beta, .. } => ManifestMode::Gsprt { h0_elo: 0.0, h1_elo: 10.0, alpha, beta },
++            other => other,
++        },
+         seed,
+         max_ply,
+         response_timeout_secs,

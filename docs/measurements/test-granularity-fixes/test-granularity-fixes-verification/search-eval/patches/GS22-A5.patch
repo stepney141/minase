@@ -1,0 +1,11 @@
+--- a/crates/minase/src/eval/pst/format.rs
++++ b/crates/minase/src/eval/pst/format.rs
+@@ -352,7 +352,7 @@
+ /// 格納された駒価値を検査する。
+ fn validate_piece_values(values: &[i32; PIECE_STATE_COUNT]) -> Result<(), Error> {
+     for (state, &value) in values.iter().enumerate() {
+-        if !(0..=EVALUATION_LIMIT).contains(&value) {
++        if !(0..=EVALUATION_LIMIT + 1).contains(&value) {
+             return Err(Error::PieceValueOutOfRange { state, value });
+         }
+     }

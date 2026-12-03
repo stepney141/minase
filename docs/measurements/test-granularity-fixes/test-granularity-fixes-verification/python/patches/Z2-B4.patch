@@ -1,0 +1,12 @@
+diff --git a/tools/train/zero/minase_zero/train.py b/tools/train/zero/minase_zero/train.py
+--- a/tools/train/zero/minase_zero/train.py
++++ b/tools/train/zero/minase_zero/train.py
+@@ -348,7 +348,7 @@
+     header = asdict(info.header)
+     header["network_checksum"] = info.header.network_checksum.hex()
+     return {
+-        "path": path,
++        "path": str(info.path),
+         "size": info.size,
+         "sha256": _sha256(info.path),
+         "header": header,

@@ -1,0 +1,12 @@
+diff --git a/crates/minase/src/bin/minase/zero_selfplay/output.rs b/crates/minase/src/bin/minase/zero_selfplay/output.rs
+--- a/crates/minase/src/bin/minase/zero_selfplay/output.rs
++++ b/crates/minase/src/bin/minase/zero_selfplay/output.rs
+@@ -482,7 +482,7 @@
+     }
+     let included = included.ok_or(Error::IncompleteChunks)?;
+     let chunks: Vec<_> = completed.into_values().take(included as usize).collect();
+-    let summary = summarize(&chunks, target_positions, config.start_position);
++    let summary = summarize(&chunks, target_positions, super::cli::StartPosition::Initial);
+     atomic_json(directory, "summary.json", &summary)?;
+     Ok(RunReport {
+         summary,

@@ -1,0 +1,16 @@
+diff --git a/crates/minase/src/bin/minase/zero_selfplay/game.rs b/crates/minase/src/bin/minase/zero_selfplay/game.rs
+--- a/crates/minase/src/bin/minase/zero_selfplay/game.rs
++++ b/crates/minase/src/bin/minase/zero_selfplay/game.rs
+@@ -156,11 +156,7 @@
+                 self.record_calibration_value(side, decision.raw_value);
+                 self.resigned = decision.resign && !self.no_resign;
+                 self.entries.push(Entry::new(
+-                    if self.resigned {
+-                        None
+-                    } else {
+-                        Some(decision.mv)
+-                    },
++                    Some(decision.mv),
+                     decision.value,
+                     Exclusion::None,
+                     decision.policy,

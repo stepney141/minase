@@ -1,0 +1,12 @@
+diff --git a/crates/minase/src/bin/minase/zero_selfplay/output.rs b/crates/minase/src/bin/minase/zero_selfplay/output.rs
+--- a/crates/minase/src/bin/minase/zero_selfplay/output.rs
++++ b/crates/minase/src/bin/minase/zero_selfplay/output.rs
+@@ -141,7 +141,7 @@
+             (self.nn_backend != saved.nn_backend, "nn_backend"),
+             (self.seed != saved.seed, "seed"),
+             (
+-                self.start_position != saved.start_position,
++                false,
+                 "start_position",
+             ),
+             (self.games != saved.games, "games"),

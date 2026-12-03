@@ -1,0 +1,11 @@
+diff --git a/crates/minase/src/bin/minase/selfplay_gen/output.rs b/crates/minase/src/bin/minase/selfplay_gen/output.rs
+--- a/crates/minase/src/bin/minase/selfplay_gen/output.rs
++++ b/crates/minase/src/bin/minase/selfplay_gen/output.rs
+@@ -757,6 +757,7 @@
+         if completed.is_empty() {
+             atomic_json(directory, "config.json", &conditions.config)?;
+         } else {
++            atomic_json(directory, "config.json", &conditions.config)?;
+             return Err(OutputError::DirtyResume);
+         }
+     }

@@ -1,0 +1,12 @@
+diff --git a/tools/train/zero/minase_zero/train.py b/tools/train/zero/minase_zero/train.py
+--- a/tools/train/zero/minase_zero/train.py
++++ b/tools/train/zero/minase_zero/train.py
+@@ -698,7 +698,7 @@
+         raise ValueError("resume requires a training checkpoint")
+     config = state["config"]
+     if "samples" not in config:
+-        raise ValueError("resume requires samples in checkpoint config")
++        config["samples"] = state["samples"] = "latest"
+     if lr != config["lr"]:
+         raise ValueError(f"resume lr {lr} differs from checkpoint lr {config['lr']}")
+     with training_fabric(device_name, config["precision"]) as fabric:

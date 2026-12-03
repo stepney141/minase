@@ -1,0 +1,14 @@
+diff --git a/crates/minase/src/harness/engine/process.rs b/crates/minase/src/harness/engine/process.rs
+--- a/crates/minase/src/harness/engine/process.rs
++++ b/crates/minase/src/harness/engine/process.rs
+@@ -253,6 +253,10 @@
+     }
+     let received = words.collect::<Vec<_>>().join(" ");
+     if let Some(first) = checksum.take() {
++        if NetworkSha256::try_from(received.clone()).ok().as_ref() == Some(&first) {
++            *checksum = Some(first);
++            return Ok(());
++        }
+         return Err(NetworkError::Duplicate {
+             recorded: recorded.clone(),
+             first,

@@ -1,0 +1,12 @@
+diff --git a/crates/minase/src/protocol/usi.rs b/crates/minase/src/protocol/usi.rs
+--- a/crates/minase/src/protocol/usi.rs
++++ b/crates/minase/src/protocol/usi.rs
+@@ -1128,7 +1128,7 @@
+             let Some(value) = parse_draw_value(value) else {
+                 return write_error(output, &format!("invalid {name} value"));
+             };
+-            if *current != value {
++            {
+                 *current = value;
+                 self.searcher
+                     .as_mut()

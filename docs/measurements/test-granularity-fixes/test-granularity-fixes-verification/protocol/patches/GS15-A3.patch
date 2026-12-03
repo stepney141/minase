@@ -1,0 +1,12 @@
+diff --git a/crates/minase/src/search/mcts/engine.rs b/crates/minase/src/search/mcts/engine.rs
+--- a/crates/minase/src/search/mcts/engine.rs
++++ b/crates/minase/src/search/mcts/engine.rs
+@@ -248,7 +248,7 @@
+                     // 固定ノードの対局で1.0、1.4、1.74を比べ、1.4を選んだ
+                     // （測定名: mcts-royal-capture-temperature-t140-ladder）。
+                     default: 140,
+-                    min: 10,
++                    min: 11,
+                     max: 1000,
+                 },
+             },

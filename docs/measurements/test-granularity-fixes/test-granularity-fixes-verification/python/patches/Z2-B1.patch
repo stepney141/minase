@@ -1,0 +1,12 @@
+diff --git a/tools/train/zero/minase_zero/train.py b/tools/train/zero/minase_zero/train.py
+--- a/tools/train/zero/minase_zero/train.py
++++ b/tools/train/zero/minase_zero/train.py
+@@ -590,7 +590,7 @@
+     latest_start = len(infos) - len(config["latest_data"])
+     validation = sum(info.validation_count for info in infos[latest_start:])
+     used = len(selected) // config["batch_size"] * config["batch_size"]
+-    training = len(np.unique(selected[:used]))
++    training = len(np.unique(selected))
+     if training == 0 or validation == 0:
+         raise ValueError("training and validation sets must both contain positions")
+     if rank == 0 and not np.any(data.training_sample):

@@ -1,0 +1,12 @@
+diff --git a/crates/minase/src/bin/minase/selfplay_gen/output.rs b/crates/minase/src/bin/minase/selfplay_gen/output.rs
+--- a/crates/minase/src/bin/minase/selfplay_gen/output.rs
++++ b/crates/minase/src/bin/minase/selfplay_gen/output.rs
+@@ -752,7 +752,7 @@
+     }
+ 
+     if let Some(saved) = saved
+-        && (saved.dirty || conditions.config.dirty)
++        && (saved.dirty && conditions.config.dirty)
+     {
+         if completed.is_empty() {
+             atomic_json(directory, "config.json", &conditions.config)?;

@@ -1,0 +1,12 @@
+--- a/crates/minase/src/search/searcher.rs
++++ b/crates/minase/src/search/searcher.rs
+@@ -470,6 +470,9 @@
+     ) -> Result<(), super::EvaluationError> {
+         logits.clear();
+         values.clear();
++        if queries.is_empty() {
++            return Ok(());
++        }
+         match self {
+             Self::AlphaBeta(_) => Err(super::EvaluationError::UnsupportedSearch),
+             Self::Mcts(engine) => engine.evaluate(queries, logits, values),

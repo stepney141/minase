@@ -1,0 +1,12 @@
+diff --git a/crates/minase-trainer/src/nnue/train/mod.rs b/crates/minase-trainer/src/nnue/train/mod.rs
+--- a/crates/minase-trainer/src/nnue/train/mod.rs
++++ b/crates/minase-trainer/src/nnue/train/mod.rs
+@@ -656,7 +656,7 @@
+             summary.quantization = Some(self.backend.export(&path, &samples, checkpoint)?);
+             summary.selected_superbatch = Some(selected.0);
+             summary.selected_validation_loss = Some(selected.1);
+-            summary.removal_sign = Some(crate::diagnostics::measure_removal_sign(&path, &samples)?);
++            summary.removal_sign = Some(crate::diagnostics::measure_removal_sign(&path, &samples[..samples.len().min(1)])?);
+             Ok(())
+         })();
+         match exported {

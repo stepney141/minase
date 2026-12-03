@@ -1,0 +1,12 @@
+diff --git a/tools/train/zero/minase_zero/train.py b/tools/train/zero/minase_zero/train.py
+--- a/tools/train/zero/minase_zero/train.py
++++ b/tools/train/zero/minase_zero/train.py
+@@ -867,7 +867,7 @@
+             for game in np.unique(data.games[indices][data.file_indices[indices] == file])
+         ]
+         yield name, indices, {
+-            "game_count": len(games), "position_count": len(indices),
++            "game_count": len(games), "position_count": len(games),
+             "hash_modulus": 20, "hash_remainder": remainder, "games": games,
+         }
+ 

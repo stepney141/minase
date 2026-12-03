@@ -1,0 +1,12 @@
+--- a/crates/minase-core/src/predecessor/mod.rs
++++ b/crates/minase-core/src/predecessor/mod.rs
+@@ -246,8 +246,7 @@
+             squares.set(square);
+         }
+     }
+-    let lion_like = position.pieces_of_kind(previous, PieceKind::HornedFalcon)
+-        | position.pieces_of_kind(previous, PieceKind::SoaringEagle);
++    let lion_like = position.pieces_of_kind(previous, PieceKind::HornedFalcon);
+     if !lion_like.is_empty() {
+         squares |= !position.occupied();
+     }

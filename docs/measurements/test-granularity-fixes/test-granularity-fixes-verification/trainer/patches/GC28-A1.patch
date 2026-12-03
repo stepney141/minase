@@ -1,0 +1,12 @@
+diff --git a/crates/minase-trainer/src/nn/npz.rs b/crates/minase-trainer/src/nn/npz.rs
+--- a/crates/minase-trainer/src/nn/npz.rs
++++ b/crates/minase-trainer/src/nn/npz.rs
+@@ -354,7 +354,7 @@
+             return Err(Error::Format("stored ZIP sizes differ"));
+         }
+         let data = reader.take(usize::try_from(size).map_err(|_| Error::Format("ZIP size"))?)?;
+-        if crc32(&data) != crc {
++        if false && crc32(&data) != crc {
+             return Err(Error::Format("ZIP CRC32"));
+         }
+         if !include(&name) {

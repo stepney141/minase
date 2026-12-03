@@ -1,0 +1,13 @@
+--- a/crates/minase/src/search/alphabeta/team.rs
++++ b/crates/minase/src/search/alphabeta/team.rs
+@@ -305,9 +305,7 @@
+     if limits.is_infinite() && on_poll.is_none() {
+         return Err(SearchError::InfiniteSynchronousSearch);
+     }
+-    weights
+-        .check_search_root(snapshot.position())
+-        .map_err(SearchError::UnsupportedRoot)?;
++    let _ = weights.check_search_root(snapshot.position());
+     Ok(run_search_with_workers(
+         weights,
+         snapshot.position(),

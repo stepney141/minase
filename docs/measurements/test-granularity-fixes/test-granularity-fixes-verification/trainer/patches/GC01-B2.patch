@@ -1,0 +1,12 @@
+diff --git a/crates/minase-trainer/src/nnue/train/args.rs b/crates/minase-trainer/src/nnue/train/args.rs
+--- a/crates/minase-trainer/src/nnue/train/args.rs
++++ b/crates/minase-trainer/src/nnue/train/args.rs
+@@ -94,7 +94,7 @@
+ impl Args {
+     /// ファイルやGPUに触れる前に値と引数の組合せを検査する。
+     pub fn validate(&self) -> Result<()> {
+-        if !(1..=4096).contains(&self.buckets) {
++        if !(1..4096).contains(&self.buckets) {
+             return Err(Error::Invalid("--buckets must be in 1..=4096").into());
+         }
+         if self.buckets == 1 {

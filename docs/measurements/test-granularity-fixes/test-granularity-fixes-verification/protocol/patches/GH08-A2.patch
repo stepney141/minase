@@ -1,0 +1,12 @@
+diff --git a/crates/minase/src/protocol/usi.rs b/crates/minase/src/protocol/usi.rs
+--- a/crates/minase/src/protocol/usi.rs
++++ b/crates/minase/src/protocol/usi.rs
+@@ -550,7 +550,7 @@
+                 infinite: config.is_infinite(),
+                 ponder,
+                 last_info_depth: None,
+-                show_multipv: self.multi_pv >= 2,
++                show_multipv: self.multi_pv > 2,
+             },
+             end: SearchEnd::Natural,
+         });

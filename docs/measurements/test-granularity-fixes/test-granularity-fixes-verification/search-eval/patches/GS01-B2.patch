@@ -1,0 +1,13 @@
+--- a/crates/minase/src/search/alphabeta/team.rs
++++ b/crates/minase/src/search/alphabeta/team.rs
+@@ -213,9 +213,7 @@
+         *histories = HistoryTables::new(threads);
+     }
+     let previous_search = histories.previous_search;
+-    if ponder {
+-        histories.previous_search.ponder_search_started = true;
+-    }
++    histories.previous_search.ponder_search_started = true;
+     let budget = effective_time_budget(limits, previous_search, ponder, threads);
+     // 新しい根で1回だけ減衰する。新品の表にも同じ割合を適用する。
+     let decay = params::history_decay();

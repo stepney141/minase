@@ -1,0 +1,11 @@
+--- a/crates/minase/src/eval/nnue/network/mod.rs
++++ b/crates/minase/src/eval/nnue/network/mod.rs
+@@ -401,7 +401,7 @@
+     pub fn evaluate_for(&self, position: &Position, side: Color) -> Result<i32, AnchorError> {
+         match self {
+             Self::LayerStack(n) => Ok(n.evaluate_accumulator(&n.refresh(position), side)),
+-            Self::Simple(n) => n.evaluate_for(position, side),
++            Self::Simple(n) => n.evaluate_for(position, side).map_err(|_| AnchorError::MissingRoyal { color: side }),
+         }
+     }
+ }

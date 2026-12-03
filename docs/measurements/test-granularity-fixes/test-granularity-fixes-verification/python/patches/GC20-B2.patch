@@ -1,0 +1,12 @@
+diff --git a/tools/train/zero/minase_zero/__main__.py b/tools/train/zero/minase_zero/__main__.py
+--- a/tools/train/zero/minase_zero/__main__.py
++++ b/tools/train/zero/minase_zero/__main__.py
+@@ -126,7 +126,7 @@
+         elif command == "fixture-eval":
+             fixture_eval(**args)
+         elif command == "external-eval":
+-            external_eval(**args)
++            external_eval(**{**args, "device": "cpu"})
+         elif command == "seed-ledger":
+             print(json.dumps(register_seed_range(**args), ensure_ascii=False, allow_nan=False))
+         elif command == "resign-calibration":

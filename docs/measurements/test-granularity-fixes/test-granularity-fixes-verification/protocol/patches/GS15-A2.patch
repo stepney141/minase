@@ -1,0 +1,11 @@
+diff --git a/crates/minase/src/search/mcts/engine.rs b/crates/minase/src/search/mcts/engine.rs
+--- a/crates/minase/src/search/mcts/engine.rs
++++ b/crates/minase/src/search/mcts/engine.rs
+@@ -331,7 +331,6 @@
+             ("PolicyTemperature", SearchOptionValue::Spin(value)) => {
+                 let temperature = value as f32 / 100.0;
+                 if self.config.policy_temperature != temperature {
+-                    self.clear();
+                     self.config.policy_temperature = temperature;
+                 }
+             }

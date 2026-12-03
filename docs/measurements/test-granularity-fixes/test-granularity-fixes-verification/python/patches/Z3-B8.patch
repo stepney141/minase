@@ -1,0 +1,12 @@
+diff --git a/tools/train/zero/minase_zero/train.py b/tools/train/zero/minase_zero/train.py
+--- a/tools/train/zero/minase_zero/train.py
++++ b/tools/train/zero/minase_zero/train.py
+@@ -671,7 +671,7 @@
+             provenance["files"] = [_file_provenance(path, info) for path, info in zip(config["data"], infos)]
+         loading_seconds, loading_peak_rss = _loading_measurements(fabric, started, loading_peak_rss)
+         state = {
+-            "model": initial["model"], "optimizer": initial["optimizer"],
++            "model": initial["model"], "optimizer": None,
+             "completed_steps": 0, "total_steps": len(selected) // config["batch_size"],
+             "cycle": config["cycle"], "seed": config["seed"], "config": config,
+             "training_count": training_count, "validation_count": validation_count,

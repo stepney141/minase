@@ -1,0 +1,11 @@
+diff --git a/crates/minase-trainer/src/pst/record.rs b/crates/minase-trainer/src/pst/record.rs
+--- a/crates/minase-trainer/src/pst/record.rs
++++ b/crates/minase-trainer/src/pst/record.rs
+@@ -88,6 +88,7 @@
+         "data",
+         "teacher_cp_per_logit",
+         "init",
++        "batch",
+         "epochs",
+         "patience",
+         "threads",

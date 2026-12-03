@@ -1,0 +1,13 @@
+diff --git a/crates/minase-trainer/src/fm/train.rs b/crates/minase-trainer/src/fm/train.rs
+--- a/crates/minase-trainer/src/fm/train.rs
++++ b/crates/minase-trainer/src/fm/train.rs
+@@ -94,9 +94,6 @@
+                 &crate::nn::checkpoint::Configuration::from_document(&config.document)?,
+             )?;
+             let restored = Checkpoint::read(resume.join("latest.npz"))?;
+-            restored.progress.check_config(
+-                &crate::nn::checkpoint::Configuration::from_document(&config.document)?,
+-            )?;
+             if restored.model.cp_per_logit().to_bits() != base.cp_per_logit().to_bits()
+                 || restored.optimizer.group.lr != args.lr
+                 || restored.optimizer.group.weight_decay != args.weight_decay

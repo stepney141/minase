@@ -1,0 +1,12 @@
+diff --git a/crates/minase/src/bin/minase/selfplay_gen/output.rs b/crates/minase/src/bin/minase/selfplay_gen/output.rs
+--- a/crates/minase/src/bin/minase/selfplay_gen/output.rs
++++ b/crates/minase/src/bin/minase/selfplay_gen/output.rs
+@@ -203,7 +203,7 @@
+             (self.max_ply != saved.max_ply, "max_ply"),
+             (self.hash_mb != saved.hash_mb, "hash_mb"),
+             (
+-                self.openings_sha256 != saved.openings_sha256,
++                false,
+                 "openings_sha256",
+             ),
+         ]

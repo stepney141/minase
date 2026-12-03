@@ -1,0 +1,12 @@
+diff --git a/crates/minase-trainer/src/joint/train.rs b/crates/minase-trainer/src/joint/train.rs
+--- a/crates/minase-trainer/src/joint/train.rs
++++ b/crates/minase-trainer/src/joint/train.rs
+@@ -529,7 +529,7 @@
+     norm: GradientNorm,
+ ) -> std::result::Result<(), ContractError> {
+     recorded.push(norm);
+-    if recorded.len() == 5 {
++    if recorded.len() == 4 {
+         for group in [
+             GradientGroup::Pst,
+             GradientGroup::Embedding,

@@ -1,0 +1,12 @@
+diff --git a/tools/train/zero/minase_zero/__main__.py b/tools/train/zero/minase_zero/__main__.py
+--- a/tools/train/zero/minase_zero/__main__.py
++++ b/tools/train/zero/minase_zero/__main__.py
+@@ -69,7 +69,7 @@
+ 
+     train = commands.add_parser("train", allow_abbrev=False)
+     train.add_argument("--device", choices=("cuda", "cpu"), required=True)
+-    train.add_argument("--replay-threads", type=int, required=True)
++    train.add_argument("--replay-threads", type=int)
+     train.add_argument("--lr", type=float, required=True)
+     resuming = bool(argv) and argv[0] == "train" and any(
+         arg == "--resume" or arg.startswith("--resume=") for arg in argv[1:]

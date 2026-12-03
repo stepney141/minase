@@ -1,0 +1,10 @@
+--- a/crates/minase-core/src/movegen/expand.rs
++++ b/crates/minase-core/src/movegen/expand.rs
+@@ -34,6 +34,7 @@
+         PromotionChoice::PromotionOptional => {
+             output.push(base);
+             output.push(promoting_variant(base));
++            output.push(promoting_variant(base));
+         }
+         PromotionChoice::PromotionForced => output.push(promoting_variant(base)),
+     }

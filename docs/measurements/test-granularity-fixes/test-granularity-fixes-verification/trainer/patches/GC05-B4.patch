@@ -1,0 +1,13 @@
+diff --git a/crates/minase-trainer/src/nnue/train/mod.rs b/crates/minase-trainer/src/nnue/train/mod.rs
+--- a/crates/minase-trainer/src/nnue/train/mod.rs
++++ b/crates/minase-trainer/src/nnue/train/mod.rs
+@@ -534,8 +534,7 @@
+                 validation.as_ref().map(|(v, seconds)| (v, *seconds)),
+                 Some((&training, training_seconds)),
+             )?;
+-            append_superbatch(&self.log_path(), &record)?;
+-            self.save_latest()
++            append_superbatch(&self.log_path(), &record)
+         })();
+         if let Err(error) = saved {
+             self.progress = previous;

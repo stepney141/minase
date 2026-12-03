@@ -1,0 +1,11 @@
+--- a/crates/minase-core/src/predecessor/mod.rs
++++ b/crates/minase-core/src/predecessor/mod.rs
+@@ -242,7 +242,7 @@
+     let mut squares = Bitboard::EMPTY;
+     for square in position.pieces_of(previous).iter() {
+         let piece = position.piece_at(square).expect("own square has a piece");
+-        if piece.kind() != Some(PieceKind::Lion) || piece.is_promoted() {
++        if piece.kind() != Some(PieceKind::Lion) {
+             squares.set(square);
+         }
+     }

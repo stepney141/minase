@@ -1,0 +1,12 @@
+diff --git a/crates/minase-trainer/src/nnue/simple/optimizer.rs b/crates/minase-trainer/src/nnue/simple/optimizer.rs
+--- a/crates/minase-trainer/src/nnue/simple/optimizer.rs
++++ b/crates/minase-trainer/src/nnue/simple/optimizer.rs
+@@ -169,7 +169,7 @@
+         && optimizer.m[p][span.clone()]
+             .iter()
+             .zip(&optimizer.v[p][span.clone()])
+-            .any(|(m, v)| m.to_bits() | v.to_bits() != 0)
++            .any(|(m, v)| *m != 0.0 || *v != 0.0)
+     {
+         return true;
+     }

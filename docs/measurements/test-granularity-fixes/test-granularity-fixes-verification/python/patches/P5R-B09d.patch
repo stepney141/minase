@@ -1,0 +1,12 @@
+diff --git a/tools/train/zero/minase_zero/train.py b/tools/train/zero/minase_zero/train.py
+--- a/tools/train/zero/minase_zero/train.py
++++ b/tools/train/zero/minase_zero/train.py
+@@ -668,7 +668,7 @@
+             provenance = _environment(config["trainer_commit"], fabric.device)
+             provenance["world_size"] = fabric.world_size
+             provenance["init_sha256"] = _sha256(Path(config["init"]))
+-            provenance["files"] = [_file_provenance(path, info) for path, info in zip(config["data"], infos)]
++            provenance["files"] = [_file_provenance(str(info.path), info) for info in infos]
+         loading_seconds, loading_peak_rss = _loading_measurements(fabric, started, loading_peak_rss)
+         state = {
+             "model": initial["model"], "optimizer": initial["optimizer"],

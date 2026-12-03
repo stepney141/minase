@@ -1,0 +1,11 @@
+diff --git a/crates/minase/src/harness/engine/cecp.rs b/crates/minase/src/harness/engine/cecp.rs
+--- a/crates/minase/src/harness/engine/cecp.rs
++++ b/crates/minase/src/harness/engine/cecp.rs
+@@ -116,6 +116,7 @@
+             }
+         }
+         done |= name == "done" && value == "1";
++        if done { break; }
+         rest = tail;
+     }
+     done

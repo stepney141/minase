@@ -1,0 +1,12 @@
+diff --git a/crates/minase/src/bin/minase/zero_selfplay/output.rs b/crates/minase/src/bin/minase/zero_selfplay/output.rs
+--- a/crates/minase/src/bin/minase/zero_selfplay/output.rs
++++ b/crates/minase/src/bin/minase/zero_selfplay/output.rs
+@@ -403,6 +403,8 @@
+         u64::from(config.simulations),
+         config.seed,
+     )?;
++    let summary = directory.join("summary.json");
++    if summary.is_file() { fs::remove_file(summary)?; }
+     let _lock = open_directory(directory, config)?;
+     let mut completed = BTreeMap::new();
+     for chunk in 0..config.chunk_count() {

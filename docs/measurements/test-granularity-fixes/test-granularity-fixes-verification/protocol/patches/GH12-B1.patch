@@ -1,0 +1,14 @@
+diff --git a/crates/minase/src/diagnostics/bench.rs b/crates/minase/src/diagnostics/bench.rs
+--- a/crates/minase/src/diagnostics/bench.rs
++++ b/crates/minase/src/diagnostics/bench.rs
+@@ -517,8 +517,8 @@
+     runs: &[BenchRun],
+     output: &mut dyn FnMut(&str) -> io::Result<()>,
+ ) -> Result<(), Error> {
+-    let mut depths: Vec<_> = runs.iter().map(|run| u64::from(run.depth)).collect();
+-    let mut nodes: Vec<_> = runs.iter().map(|run| run.nodes).collect();
++    let mut depths: Vec<_> = runs.iter().take(1).map(|run| u64::from(run.depth)).collect();
++    let mut nodes: Vec<_> = runs.iter().take(1).map(|run| run.nodes).collect();
+     let mut elapsed: Vec<_> = runs.iter().map(|run| run.elapsed).collect();
+     let mut nps: Vec<_> = runs.iter().map(BenchRun::nps).collect();
+     output(&format!(

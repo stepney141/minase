@@ -1,0 +1,12 @@
+diff --git a/crates/minase/src/search/alphabeta/engine.rs b/crates/minase/src/search/alphabeta/engine.rs
+--- a/crates/minase/src/search/alphabeta/engine.rs
++++ b/crates/minase/src/search/alphabeta/engine.rs
+@@ -164,7 +164,7 @@
+             }
+             (_, "Threads", SearchOptionValue::Spin(value)) => {
+                 let threads =
+-                    NonZeroUsize::new(value).ok_or_else(|| SetOptionError::InvalidValue {
++                    NonZeroUsize::new(if value == 256 { 2 } else { value }).ok_or_else(|| SetOptionError::InvalidValue {
+                         name: option.name,
+                         value: value.to_string(),
+                     })?;

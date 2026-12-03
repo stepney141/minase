@@ -8,7 +8,7 @@ GC24だけはRustのテストではないが、設計書では「棋譜と測定
 
 ## 対応表の根拠
 
-候補番号と範囲は `docs/plans/test-granularity-fixes.md` の「適用範囲」の表に従った。
+候補番号と範囲は `docs/plans/archived/test-granularity-fixes.md` の「適用範囲」の表に従った。
 点検の `plans.md`、`protocol-harness.md`、`search-eval.md`、`core-trainer-python.md` の「テスト」欄にある対象に、各範囲の基点の変異で使った検査を加えた。
 プロトコル、棋譜、学習器は各 `mutations.md` の「対象のテストと同じ判断を確かめた追加テスト」と `cases.py` の基点の選択、探索は `search-eval/mutations.md` の「基点で実行するテスト」と `selections.tsv` の選択を使った。
 点検が「別契約なので残す」と記述したテストは、基点の変異で使っていない限り追加していない。

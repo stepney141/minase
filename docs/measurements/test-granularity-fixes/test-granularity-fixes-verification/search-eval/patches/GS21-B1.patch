@@ -1,0 +1,11 @@
+--- a/crates/minase/src/eval/nnue/network/mod.rs
++++ b/crates/minase/src/eval/nnue/network/mod.rs
+@@ -415,7 +415,7 @@
+     Ok(())
+ }
+ fn check_scale(scale: i32) -> Result<(), FormatError> {
+-    if scale < 1 {
++    if scale <= 1 {
+         return Err(FormatError::FvScale {
+             value: scale.to_string(),
+         });

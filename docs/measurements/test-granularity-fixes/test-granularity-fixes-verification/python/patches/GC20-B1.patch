@@ -1,0 +1,12 @@
+diff --git a/tools/train/zero/minase_zero/__main__.py b/tools/train/zero/minase_zero/__main__.py
+--- a/tools/train/zero/minase_zero/__main__.py
++++ b/tools/train/zero/minase_zero/__main__.py
+@@ -100,7 +100,7 @@
+     external = commands.add_parser("external-eval", allow_abbrev=False)
+     for name in ("checkpoint", "data", "out"):
+         external.add_argument(f"--{name}", type=Path, required=True)
+-    external.add_argument("--device", choices=("cuda", "cpu"), required=True)
++    external.add_argument("--device", choices=("cuda", "cpu", "cpu:0"), required=True)
+ 
+     ledger = commands.add_parser("seed-ledger", allow_abbrev=False)
+     ledger.add_argument("--ledger", type=Path, required=True)

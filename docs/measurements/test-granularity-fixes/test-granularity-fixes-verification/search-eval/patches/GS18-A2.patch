@@ -1,0 +1,11 @@
+--- a/crates/minase/src/eval/nnue/input/half_kp_vm.rs
++++ b/crates/minase/src/eval/nnue/input/half_kp_vm.rs
+@@ -139,7 +139,7 @@
+                         .is_promoted()
+                 })
+                 .count();
+-            if princes as usize + elephants > 1 {
++            if princes > 1 && princes as usize + elephants > 1 {
+                 return Err(AnchorError::PrinceCandidates { color });
+             }
+             if kings + princes == 0 {

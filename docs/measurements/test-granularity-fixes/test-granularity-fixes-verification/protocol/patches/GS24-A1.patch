@@ -1,0 +1,12 @@
+diff --git a/crates/minase/src/diagnostics/nn_fixture.rs b/crates/minase/src/diagnostics/nn_fixture.rs
+--- a/crates/minase/src/diagnostics/nn_fixture.rs
++++ b/crates/minase/src/diagnostics/nn_fixture.rs
+@@ -28,7 +28,7 @@
+ pub(crate) fn fixture_positions() -> Vec<Position> {
+     let rules = Rules::JCSA.moves;
+     let generator = MoveGenerator::new(rules);
+-    let mut rng = XorShift64::new(NonZeroU64::new(2026).expect("fixture seed is nonzero"));
++    let mut rng = XorShift64::new(NonZeroU64::new(2027).expect("fixture seed is nonzero"));
+     let mut positions = vec![Position::initial()];
+     let mut moves = Vec::new();
+     while positions.len() < GAME_POSITION_COUNT {

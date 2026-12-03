@@ -1,0 +1,11 @@
+--- a/crates/minase/src/eval/nnue/network/leb128.rs
++++ b/crates/minase/src/eval/nnue/network/leb128.rs
+@@ -37,7 +37,7 @@
+         return Err(FormatError::LebMagic { section });
+     }
+     let size = reader.u32(section)? as usize;
+-    if size < count || size > 3 * count {
++    if size < count || size > 3 * count + 1 {
+         return Err(FormatError::LebSize {
+             section,
+             actual: size,

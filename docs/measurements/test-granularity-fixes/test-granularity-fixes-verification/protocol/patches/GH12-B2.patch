@@ -1,0 +1,12 @@
+diff --git a/crates/minase/src/diagnostics/bench.rs b/crates/minase/src/diagnostics/bench.rs
+--- a/crates/minase/src/diagnostics/bench.rs
++++ b/crates/minase/src/diagnostics/bench.rs
+@@ -474,7 +474,7 @@
+         &limits,
+         arguments.threads,
+         &mut transposition_table,
+-        false,
++        true,
+         output,
+     )?;
+     for index in 0..arguments.repetitions.get() {

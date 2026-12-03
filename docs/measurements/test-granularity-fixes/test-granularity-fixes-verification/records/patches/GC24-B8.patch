@@ -1,0 +1,12 @@
+diff --git a/scripts/lishogi/select_validation_games.py b/scripts/lishogi/select_validation_games.py
+--- a/scripts/lishogi/select_validation_games.py
++++ b/scripts/lishogi/select_validation_games.py
+@@ -102,7 +102,7 @@
+         rating = player.get("rating")
+         if rating is None or player.get("provisional") is True:
+             return "rating"
+-        if rating < MIN_RATING:
++        if rating < MIN_RATING or rating == 2**31 - 1:
+             return "rating"
+     if game.get("status") not in STATUSES:
+         return "status"

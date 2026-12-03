@@ -1,0 +1,11 @@
+diff --git a/crates/minase/src/diagnostics/random_play/seed.rs b/crates/minase/src/diagnostics/random_play/seed.rs
+--- a/crates/minase/src/diagnostics/random_play/seed.rs
++++ b/crates/minase/src/diagnostics/random_play/seed.rs
+@@ -16,5 +16,6 @@
+ /// 再現性の契約は`splitmix64(base_seed.wrapping_add(n))`であり、`n`は1起算の局番号である。
+ /// 結果が0なら`0x9E37_79B9_7F4A_7C15`に置き換える。
+ pub(super) fn game_seed(base_seed: u64, game_number: u64) -> NonZeroU64 {
+-    minase_core::rng::derive_seed(base_seed, game_number)
++    let _ = game_number;
++    minase_core::rng::derive_seed(base_seed, 1)
+ }

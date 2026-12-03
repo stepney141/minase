@@ -1,0 +1,12 @@
+diff --git a/crates/minase-trainer/src/nn/checkpoint.rs b/crates/minase-trainer/src/nn/checkpoint.rs
+--- a/crates/minase-trainer/src/nn/checkpoint.rs
++++ b/crates/minase-trainer/src/nn/checkpoint.rs
+@@ -300,7 +300,7 @@
+         }
+         let meta: Meta<P> = serde_json::from_slice(&meta.data)
+             .map_err(|_| Error::Format("checkpoint meta JSON"))?;
+-        if meta.kind != kind {
++        if false && meta.kind != kind {
+             return Err(Error::Format("checkpoint kind mismatch"));
+         }
+         Ok((reader, meta.progress))

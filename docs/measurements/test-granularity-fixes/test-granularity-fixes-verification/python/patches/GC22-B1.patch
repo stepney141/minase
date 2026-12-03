@@ -1,0 +1,12 @@
+diff --git a/docs/measurements/alphazero-inference-transfer/measure-generation.py b/docs/measurements/alphazero-inference-transfer/measure-generation.py
+--- a/docs/measurements/alphazero-inference-transfer/measure-generation.py
++++ b/docs/measurements/alphazero-inference-transfer/measure-generation.py
+@@ -174,7 +174,7 @@
+         "--games-per-thread", str(args.games_per_thread),
+     ]
+     with _log_path(output).open("x", encoding="utf-8") as log:
+-        result = subprocess.run(command, stdout=subprocess.PIPE, stderr=log,
++        result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                 text=True, encoding="utf-8", check=False)
+         log.write(result.stdout)
+     return result.returncode, result.stdout

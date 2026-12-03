@@ -1,0 +1,12 @@
+diff --git a/crates/minase/src/harness/engine/probe.rs b/crates/minase/src/harness/engine/probe.rs
+--- a/crates/minase/src/harness/engine/probe.rs
++++ b/crates/minase/src/harness/engine/probe.rs
+@@ -177,7 +177,7 @@
+         Some("check") if matches!(value, "true" | "false") => {}
+         Some("check") => return Err("check value must be true or false".to_owned()),
+         Some("string") => {}
+-        Some(kind) => return Err(format!("unsupported option type '{kind}'")),
++        Some(_) => {}
+         None => return Err("option declaration is missing its type".to_owned()),
+     }
+     Ok(())

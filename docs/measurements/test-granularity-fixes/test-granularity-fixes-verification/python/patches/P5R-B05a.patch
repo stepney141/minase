@@ -1,0 +1,12 @@
+diff --git a/docs/measurements/alphazero-inference-transfer/measure-generation.py b/docs/measurements/alphazero-inference-transfer/measure-generation.py
+--- a/docs/measurements/alphazero-inference-transfer/measure-generation.py
++++ b/docs/measurements/alphazero-inference-transfer/measure-generation.py
+@@ -253,6 +253,8 @@
+             output = args.out / f"round-{number:02d}" / variant["name"]
+             started_at = datetime.now(timezone.utc).isoformat()
+             code, stdout = _generate(args, variant, output, args.games, args.chunk_games)
++            if code > 0:
++                _check_exit(code, output)
+             try:
+                 report = _report(output, stdout)
+             except (OSError, ValueError) as error:

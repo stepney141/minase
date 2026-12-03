@@ -1,0 +1,12 @@
+diff --git a/crates/minase/src/bin/minase/lishogi_import/validation.rs b/crates/minase/src/bin/minase/lishogi_import/validation.rs
+--- a/crates/minase/src/bin/minase/lishogi_import/validation.rs
++++ b/crates/minase/src/bin/minase/lishogi_import/validation.rs
+@@ -150,7 +150,7 @@
+             return Err(ReplayExclusion::FinishedEarly);
+         }
+     }
+-    validate_replayed_result(game.result(), expected)?;
++    let _ = validate_replayed_result(game.result(), expected);
+     Ok(played)
+ }
+ 

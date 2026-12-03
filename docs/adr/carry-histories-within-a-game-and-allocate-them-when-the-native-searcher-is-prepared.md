@@ -78,7 +78,7 @@ USIと`minase match run`の対局では、準備が`isready`またはCECPの`new
 表の寿命と確保の時点は、`crates/minase/src/search/alphabeta/engine.rs`の`Engine`、`history.rs`の`HistoryTables`、`correction.rs`、および`team.rs`の減衰のコメントにあり、USIの層の初期化の時点は`crates/minase/src/protocol/usi.rs`にある。
 
 探索しないテストは、履歴の表を確保しなくなった。
-最大常駐メモリは、USIの`Threads`の構文のテストで434.56 MiBから9.11 MiBへ、CECPの`cores`の構文のテストで431.47 MiBから9.01 MiBへ減った（[検証の記録](../measurements/test-granularity-fixes/test-granularity-fixes-verification.md)）。
+最大常駐メモリは、USIの`Threads`の構文のテストで434.56 MiBから8.26 MiBへ、CECPの`cores`の構文のテストで431.47 MiBから7.84 MiBへ減った（[検証の記録](../measurements/test-granularity-fixes/test-granularity-fixes-verification.md)）。
 探索の結果は変わらない。
 
 `new`を送らずに`setboard`から`go`へ進むCECPのセッションでは、最初の1手に履歴の表の確保が載る。

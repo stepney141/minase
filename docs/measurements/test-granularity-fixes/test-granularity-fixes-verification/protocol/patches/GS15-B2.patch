@@ -1,0 +1,11 @@
+diff --git a/crates/minase/src/search/mcts/engine.rs b/crates/minase/src/search/mcts/engine.rs
+--- a/crates/minase/src/search/mcts/engine.rs
++++ b/crates/minase/src/search/mcts/engine.rs
+@@ -775,6 +775,7 @@
+             clock,
+         )?;
+     }
++    let temperature = 1.0;
+     loop {
+         if let Some(reason) = stopping_reason(driver, node_limit, stop) {
+             return Ok(SearchEnd::Stopped(reason));

@@ -1,0 +1,14 @@
+diff --git a/crates/minase/src/protocol/cecp.rs b/crates/minase/src/protocol/cecp.rs
+--- a/crates/minase/src/protocol/cecp.rs
++++ b/crates/minase/src/protocol/cecp.rs
+@@ -693,8 +693,8 @@
+         };
+         // CECPの手番記号は白=先手でSFENと逆のため、読み替えて委譲する。
+         let sfen_side = match *side {
+-            "w" => "b",
+-            "b" => "w",
++            "w" => "w",
++            "b" => "b",
+             _ => return writeln!(output, "tellusererror Illegal position"),
+         };
+         let text = format!("{board} {sfen_side} - 1");

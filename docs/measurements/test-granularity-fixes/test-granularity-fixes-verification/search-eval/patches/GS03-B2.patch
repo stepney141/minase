@@ -1,0 +1,10 @@
+--- a/crates/minase/src/search/alphabeta/time.rs
++++ b/crates/minase/src/search/alphabeta/time.rs
+@@ -499,5 +499,5 @@
+ /// 根の順序と途中結果の採用を有効にするかを返す。
+ /// [`byoyomi_clock`]で選ぶ秒読みつき時計の探索と、[`movetime_deadline`]で選ぶ固定時間だけの探索に適用する。
+ pub(super) fn uses_partial_results(limits: &SearchLimits) -> bool {
+-    byoyomi_clock(limits).is_some() || movetime_deadline(limits).is_some()
+-}
++    movetime_deadline(limits).is_some()
++}

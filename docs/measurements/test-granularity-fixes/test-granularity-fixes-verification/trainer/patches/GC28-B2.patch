@@ -1,0 +1,11 @@
+diff --git a/crates/minase-trainer/src/fm/train.rs b/crates/minase-trainer/src/fm/train.rs
+--- a/crates/minase-trainer/src/fm/train.rs
++++ b/crates/minase-trainer/src/fm/train.rs
+@@ -123,6 +123,7 @@
+             write_json(&args.output_dir.join("config.json"), &saved)?;
+         } else {
+             if args.output_dir.exists() && std::fs::read_dir(&args.output_dir)?.next().is_some() {
++                write_json(&args.output_dir.join("config.json"), &config.document)?;
+                 return Err(ContractError::OutputNotEmpty.into());
+             }
+             std::fs::create_dir_all(&args.output_dir)?;

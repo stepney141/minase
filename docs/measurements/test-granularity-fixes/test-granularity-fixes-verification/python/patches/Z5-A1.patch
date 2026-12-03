@@ -1,0 +1,12 @@
+diff --git a/tools/train/zero/minase_zero/train.py b/tools/train/zero/minase_zero/train.py
+--- a/tools/train/zero/minase_zero/train.py
++++ b/tools/train/zero/minase_zero/train.py
+@@ -906,8 +906,6 @@
+ 
+ def export_checkpoint(checkpoint: Path, out: Path) -> dict[str, str]:
+     """チェックポイントからONNXだけを書き出し、確定したファイルの検査和を返す。"""
+-    if out.exists() or out.is_symlink():
+-        raise ValueError(f"output already exists: {out}")
+     state = _load_checkpoint(checkpoint)
+     model = _model(state).eval()
+     with _atomic_path(out) as temporary:

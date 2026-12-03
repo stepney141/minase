@@ -1,0 +1,12 @@
+diff --git a/tools/train/zero/minase_zero/data.py b/tools/train/zero/minase_zero/data.py
+--- a/tools/train/zero/minase_zero/data.py
++++ b/tools/train/zero/minase_zero/data.py
+@@ -213,7 +213,7 @@
+     moved: dict[int, int] = {}
+     for index in range(count):
+         other = int(rng.integers(index, total, dtype=np.int64))
+-        selected[index] = moved[other] if other in moved else other
++        selected[index] = selected[0] if index else other
+         replacement = moved.pop(index) if index in moved else index
+         if other != index:
+             moved[other] = replacement

@@ -1,0 +1,12 @@
+diff --git a/crates/minase/src/bin/minase/spsa_runner/apply.rs b/crates/minase/src/bin/minase/spsa_runner/apply.rs
+--- a/crates/minase/src/bin/minase/spsa_runner/apply.rs
++++ b/crates/minase/src/bin/minase/spsa_runner/apply.rs
+@@ -264,7 +264,7 @@
+         if entry.min > p.min || entry.max < p.max {
+             return Err(ApplyError::RangeMismatch(p.name.clone()));
+         }
+-        if f64::from(entry.default) != p.start {
++        if f64::from(entry.default) != p.start.round() {
+             return Err(ApplyError::StartMismatch {
+                 name: p.name.clone(),
+                 default: entry.default,

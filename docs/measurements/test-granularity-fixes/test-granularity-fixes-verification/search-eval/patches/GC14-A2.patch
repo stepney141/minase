@@ -1,0 +1,11 @@
+--- a/crates/minase-core/src/promotion.rs
++++ b/crates/minase-core/src/promotion.rs
+@@ -112,7 +112,7 @@
+         let from_in_zone = in_promotion_zone(color, from);
+         let to_in_zone = in_promotion_zone(color, to);
+         let enters_zone = !from_in_zone && to_in_zone;
+-        let capture_in_or_from_zone = has_capture && (from_in_zone || to_in_zone);
++        let capture_in_or_from_zone = has_capture && to_in_zone;
+         let reaches_last_rank = match color {
+             Color::Black => to.rank() == BOARD_RANKS - 1,
+             Color::White => to.rank() == 0,

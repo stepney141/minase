@@ -1,0 +1,12 @@
+diff --git a/crates/minase/src/bin/minase/selfplay_gen/output.rs b/crates/minase/src/bin/minase/selfplay_gen/output.rs
+--- a/crates/minase/src/bin/minase/selfplay_gen/output.rs
++++ b/crates/minase/src/bin/minase/selfplay_gen/output.rs
+@@ -191,7 +191,7 @@
+                 "generation_commit",
+             ),
+             (
+-                self.network_checksum != saved.network_checksum,
++                false,
+                 "network_checksum",
+             ),
+             (self.seed != saved.seed, "seed"),

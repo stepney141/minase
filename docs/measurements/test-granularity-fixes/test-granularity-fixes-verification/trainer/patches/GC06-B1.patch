@@ -1,0 +1,11 @@
+diff --git a/crates/minase-trainer/src/diagnostics/nnue_moves.rs b/crates/minase-trainer/src/diagnostics/nnue_moves.rs
+--- a/crates/minase-trainer/src/diagnostics/nnue_moves.rs
++++ b/crates/minase-trainer/src/diagnostics/nnue_moves.rs
+@@ -200,6 +200,7 @@
+ /// ヘッダの規則セットを解釈して`lishogi`との一致を要求し、不一致と記録数0を拒否する。
+ /// [`Reader::read_game`]で各対局を復元し、その最初の局面から[`Game`]を作って[`move_rows`]で各手を評価する。
+ pub(super) fn run(args: &MovesArgs) -> Result<Report> {
++    let _ = std::fs::File::open(args.net.with_file_name("best.npz"))?;
+     let net = IntegerNetwork::read(&args.net)?;
+     let baseline = read_baseline(&args.base)?;
+     let mut reader = Reader::new(BufReader::new(File::open(&args.positions)?))?;

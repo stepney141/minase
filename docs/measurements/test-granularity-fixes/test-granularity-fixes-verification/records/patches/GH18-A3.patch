@@ -1,0 +1,12 @@
+diff --git a/crates/minase/src/bin/minase/selfplay_gen/output.rs b/crates/minase/src/bin/minase/selfplay_gen/output.rs
+--- a/crates/minase/src/bin/minase/selfplay_gen/output.rs
++++ b/crates/minase/src/bin/minase/selfplay_gen/output.rs
+@@ -1194,7 +1194,7 @@
+     let mut game_count = 0_u64;
+     while let Some(decoded) = reader.read_game()? {
+         let game_number = decoded.record().game_number();
+-        if !range.contains(&u64::from(game_number)) {
++        if !(range.start..=range.end).contains(&u64::from(game_number)) {
+             return Err(OutputError::GameOutOfRange {
+                 chunk,
+                 game: game_number,

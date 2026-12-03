@@ -1,0 +1,16 @@
+--- a/crates/minase-core/src/movegen/mod.rs
++++ b/crates/minase-core/src/movegen/mod.rs
+@@ -280,13 +280,6 @@
+         {
+             return false;
+         }
+-        if position
+-            .pieces_of_kind(color.opposite(), PieceKind::Lion)
+-            .contains(candidate.to)
+-            && !self.rules.special_move_is_legal(position, candidate)
+-        {
+-            return false;
+-        }
+         match self.rules.promotion_choice_for(
+             color,
+             kind,

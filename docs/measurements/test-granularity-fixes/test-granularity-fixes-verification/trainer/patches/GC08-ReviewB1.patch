@@ -1,0 +1,11 @@
+diff --git a/crates/minase-trainer/src/nnue/train/mod.rs b/crates/minase-trainer/src/nnue/train/mod.rs
+--- a/crates/minase-trainer/src/nnue/train/mod.rs
++++ b/crates/minase-trainer/src/nnue/train/mod.rs
+@@ -291,6 +291,7 @@
+                 &resume.join("training.jsonl"),
+                 progress.completed_superbatches,
+             )?;
++            validation.unimproved = 0;
+         }
+         let previous_elapsed = progress.elapsed_seconds;
+         let memory = backend.memory()?;

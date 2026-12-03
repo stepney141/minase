@@ -1,0 +1,13 @@
+diff --git a/crates/minase/src/search/alphabeta/engine.rs b/crates/minase/src/search/alphabeta/engine.rs
+--- a/crates/minase/src/search/alphabeta/engine.rs
++++ b/crates/minase/src/search/alphabeta/engine.rs
+@@ -90,8 +90,7 @@
+         evaluation: Option<PreparedEvaluation>,
+         threads: NonZeroUsize,
+     ) -> Self {
+-        let histories =
+-            matches!(settings, Settings::Local { .. }).then(|| HistoryTables::new(threads));
++        let histories = None;
+         Self {
+             settings,
+             evaluation,

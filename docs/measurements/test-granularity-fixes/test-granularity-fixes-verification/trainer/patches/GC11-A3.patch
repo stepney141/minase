@@ -1,0 +1,11 @@
+diff --git a/crates/minase-trainer/src/nnue/train/record.rs b/crates/minase-trainer/src/nnue/train/record.rs
+--- a/crates/minase-trainer/src/nnue/train/record.rs
++++ b/crates/minase-trainer/src/nnue/train/record.rs
+@@ -84,6 +84,7 @@
+         "validation_superbatches",
+         "validation_sample",
+         "bucket_positions",
++        "buckets",
+         "scratch_dir",
+     ] {
+         object.remove(key);

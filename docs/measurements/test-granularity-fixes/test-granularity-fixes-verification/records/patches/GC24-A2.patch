@@ -1,0 +1,12 @@
+diff --git a/scripts/lishogi/select_validation_games.py b/scripts/lishogi/select_validation_games.py
+--- a/scripts/lishogi/select_validation_games.py
++++ b/scripts/lishogi/select_validation_games.py
+@@ -110,7 +110,7 @@
+         return "winner"
+     if not isinstance(game.get("moves"), str):
+         raise SelectionError("moves must be a string")
+-    if len(game["moves"].split()) < MIN_PLIES:
++    if len(game["moves"].split()) <= MIN_PLIES:
+         return "short"
+     return None
+ 

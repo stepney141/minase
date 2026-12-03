@@ -1,0 +1,11 @@
+diff --git a/crates/minase-trainer/src/diagnostics/nnue_moves.rs b/crates/minase-trainer/src/diagnostics/nnue_moves.rs
+--- a/crates/minase-trainer/src/diagnostics/nnue_moves.rs
++++ b/crates/minase-trainer/src/diagnostics/nnue_moves.rs
+@@ -96,7 +96,6 @@
+         after.play(mv)?;
+         if after.result().is_some() {
+             terminal_count += 1;
+-            continue;
+         }
+         let same = evaluate(after.position(), side)?;
+         let opposite = evaluate(after.position(), side.opposite())?;
