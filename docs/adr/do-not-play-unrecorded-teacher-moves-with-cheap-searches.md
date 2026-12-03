@@ -10,10 +10,10 @@ NNUEの教師の生成器`minase data selfplay generate`は、毎手を同じ2�
 同じ対局の局面は互いに似ており、局面数と更新回数をそろえた学習では、多くの対局から少しずつ採った教師で学んだネットが、少ない対局から全局面を採った教師で学んだネットに対局で勝った（[測定記録](../measurements/adhoc/tatara-p-generalization.md)、[第2世代の教師での比較](../measurements/nnue-generation-reset/nnue-generation-reset-gen2-diversity.md)）。
 囲碁のエンジンKataGoは、手ごとに抽選して一部の手だけを深い探索で指して学習に使い、残りの手を浅い探索で指して対局を増やす（playout cap randomization）。
 
-[記録する局面の間引きの設計書](../plans/archived/sparse-teacher-recording.md)は、この方式を生成器の引数`--record-one-in 4 --cheap-nodes 4000`として加えた。手ごとに4分の1の確率で2万ノードの探索（本探索）を行って記録し、残りの手は4,000ノードの探索で指して記録しない。
-世代反復の第3世代の教師（第2世代のネットが生成した129本）と同じネットで、作業機に換算したCPU時間をそろえて新しい方式の教師363本を生成すると、対局は2.82倍、記録局面数は0.625倍になった（[生成の記録](../measurements/sparse-teacher-recording/sparse-teacher-recording-generation.md)）。
+[記録する局面の間引きの設計書](../plans/archived/sparse-teacher-recording.md)は、この方式を生成器の引数`--record-one-in 4 --cheap-nodes 4000`として加えた。手ごとに4分の1の確率で2万ノードの探索（以下、本探索）を行って記録し、残りの手は4,000ノードの探索（以下、安い探索）で指して記録しない。
+世代反復の第3世代の教師は、第2世代のネットが生成した教師ファイル129本である。同じ第2世代のネットを使い、手元の計算機（作業機）に換算したCPU時間をそろえて新しい方式の教師ファイル363本を生成すると、対局は2.82倍、記録局面数は0.625倍になった（[生成の記録](../measurements/sparse-teacher-recording/sparse-teacher-recording-generation.md)）。
 その教師から標準レシピv4で学んだネットは、診断に異常がなく、第3世代の教師の検証対局でも教師の探索値を第3世代のネットより小さい誤差で予測した（[学習の記録](../measurements/sparse-teacher-recording/sparse-teacher-recording-training.md)）。
-しかし、規則セット`lishogi`の段階ゲートのSTCでは、第3世代のネットに対して1,817ペアで`H0`となり、Eloは−2.2（95%信頼区間−11.8〜+7.4）だった（[STCの記録](../measurements/sparse-teacher-recording/sparse-teacher-recording-stc.md)）。
+しかし、規則セット`lishogi`の段階ゲートのうち短時間の対局（STC）で、第3世代のネットに対して1,817ペアで`H0`（10 Eloの改善があるとは言えないという判定）となり、Eloは−2.2（95%信頼区間−11.8〜+7.4）だった（[STCの記録](../measurements/sparse-teacher-recording/sparse-teacher-recording-stc.md)）。
 
 ## 決定
 

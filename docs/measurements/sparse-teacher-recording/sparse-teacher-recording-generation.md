@@ -7,7 +7,7 @@
 
 ## コマンドライン
 
-借りた機械での生成は、制御スクリプト`teacher_generation.py`を実行ディレクトリごとに`systemd-run --user`のサービスとして起動した。共通の引数は次のとおりである。
+vast.aiで借りた機械では、制御スクリプト`teacher_generation.py`を実行ディレクトリごとに`systemd-run --user`のサービスとして起動して生成した。共通の引数は次のとおりである。
 
 ```console
 python3 scripts/vast/nnue/teacher_generation.py run --run-dir <実行ディレクトリ> \
