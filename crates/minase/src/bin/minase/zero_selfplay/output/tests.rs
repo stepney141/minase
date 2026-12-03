@@ -2,7 +2,258 @@
 
 use super::*;
 use crate::zero_selfplay::game::CalibrationResult;
-use crate::zero_selfplay::tests::{TemporaryDirectory, config};
+use crate::zero_selfplay::tests::{CHECKSUM, TemporaryDirectory, config};
+use minase::training::records::{Entry, Exclusion, GameRecord, Origin, Policy, Reader, Value};
+use minase_core::{
+    Position,
+    notation::usi,
+    rng::{XorShift64, derive_seed},
+};
+
+fn two_ply_calibration_record(config: &Config) -> CompletedGame {
+    let start = match config.start_position {
+        StartPosition::Initial => Position::initial(),
+        StartPosition::ShuffledSetup => {
+            let seed = derive_seed(config.seed, 1);
+            Position::shuffled_initial(&mut XorShift64::new(derive_seed(seed.get(), 0)))
+        }
+    };
+    // 歩兵の配置は開始種別で変わらないので、同じ2手を記録できる。
+    let entries = ["1i1h", "1d1e"]
+        .into_iter()
+        .map(|text| {
+            let mv = usi::parse(&start, text).unwrap();
+            Entry::new(
+                Some(mv),
+                Value::Mcts(32768),
+                Exclusion::None,
+                Policy::Candidates(vec![(mv, 65535)]),
+                Some(1),
+            )
+            .unwrap()
+        })
+        .chain([Entry::new(None, Value::None, Exclusion::None, Policy::None, Some(0)).unwrap()])
+        .collect();
+    CompletedGame {
+        number: 1,
+        record: GameRecord::new(
+            1,
+            Origin::RandomSelfplay,
+            Outcome::MaxPlyDraw,
+            0,
+            start,
+            entries,
+        )
+        .unwrap(),
+        calibration: Some(ResignCalibrationGame {
+            game: 1,
+            result: CalibrationResult::Draw,
+            min_value_black: 0.5,
+            min_value_white: 0.5,
+        }),
+        searches: 2,
+        plies: 2,
+    }
+}
+
+fn write_completed_chunk(
+    directory: &Path,
+    config: &Config,
+    chunk: u32,
+    game: CompletedGame,
+) -> ChunkSummary {
+    let header = Header::new(
+        config.rules.clone(),
+        config.generation_commit.clone(),
+        CHECKSUM,
+        TeacherKind::Mcts,
+        u64::from(config.simulations),
+        config.seed,
+    )
+    .unwrap();
+    let mut writer = ChunkWriter::new(directory, config, &header, chunk).unwrap();
+    assert!(writer.push(game).unwrap());
+    writer.commit(directory).unwrap()
+}
+
+fn one_game_chunk_config() -> Config {
+    Config {
+        games: 1,
+        chunk_games: 1,
+        max_ply: 2,
+        simulations: 1,
+        ..config()
+    }
+}
+
+#[test]
+fn saved_start_position_matches_cli_spelling_in_config_and_summary() {
+    for (start_position, spelling) in [
+        (StartPosition::ShuffledSetup, "shuffled-setup"),
+        (StartPosition::Initial, "initial"),
+    ] {
+        let directory = TemporaryDirectory::new();
+        let config = Config {
+            start_position,
+            ..one_game_chunk_config()
+        };
+        drop(open_directory(&directory.0, &config).unwrap());
+        write_completed_chunk(
+            &directory.0,
+            &config,
+            0,
+            two_ply_calibration_record(&config),
+        );
+
+        let one = NonZeroUsize::new(1).unwrap();
+        let report = generate(&directory.0, &config, 2, &CHECKSUM, one, one, |_| {
+            panic!("a completed chunk must not require inference")
+        })
+        .unwrap();
+
+        assert_eq!(report.generated_games, 0);
+        assert_eq!(report.summary.training_files, ["chunk-00000.mnsd"]);
+        let header =
+            Reader::new(File::open(directory.0.join("chunk-00000.mnsd")).unwrap()).unwrap();
+        assert_eq!(header.header().rule_set(), "L1,L2,P0,P3,R1,E1,E3");
+        for name in ["config.json", "summary.json"] {
+            let saved: serde_json::Value =
+                serde_json::from_reader(File::open(directory.0.join(name)).unwrap()).unwrap();
+            assert_eq!(saved["start_position"], spelling);
+        }
+        assert_eq!(start_position.to_string(), spelling);
+    }
+}
+
+#[test]
+fn resume_rejects_changed_or_missing_start_position_without_writes() {
+    let directory = TemporaryDirectory::new();
+    let original = one_game_chunk_config();
+    drop(open_directory(&directory.0, &original).unwrap());
+    let completed = write_completed_chunk(
+        &directory.0,
+        &original,
+        0,
+        two_ply_calibration_record(&original),
+    );
+    atomic_json(
+        &directory.0,
+        "summary.json",
+        &summarize(&[completed], 2, original.start_position),
+    )
+    .unwrap();
+    let changed = Config {
+        start_position: StartPosition::ShuffledSetup,
+        ..original
+    };
+    let config_path = directory.0.join("config.json");
+
+    for missing in [false, true] {
+        if missing {
+            let mut saved: serde_json::Value =
+                serde_json::from_reader(File::open(&config_path).unwrap()).unwrap();
+            saved.as_object_mut().unwrap().remove("start_position");
+            atomic_json(&directory.0, "config.json", &saved).unwrap();
+        }
+        let before = [
+            "config.json",
+            "summary.json",
+            "chunk-00000.json",
+            "chunk-00000.mnsd",
+        ]
+        .map(|name| {
+            let path = directory.0.join(name);
+            (fs::read(&path).unwrap(), path)
+        });
+
+        let error = if missing {
+            open_directory(&directory.0, &changed)
+                .err()
+                .expect("missing start position")
+        } else {
+            let one = NonZeroUsize::new(1).unwrap();
+            generate(&directory.0, &changed, 2, &CHECKSUM, one, one, |_| {
+                panic!("a mismatched config must be refused before inference")
+            })
+            .err()
+            .expect("mismatched start position")
+        };
+
+        if missing {
+            assert!(matches!(&error, Error::Json(_)));
+            assert!(error.to_string().contains("start_position"));
+        } else {
+            assert!(matches!(error, Error::ConfigMismatch(fields) if fields == ["start_position"]));
+        }
+        for (bytes, path) in before {
+            assert_eq!(fs::read(path).unwrap(), bytes);
+        }
+    }
+}
+
+#[test]
+fn calibration_and_regular_chunk_counts_are_combined() {
+    let directory = TemporaryDirectory::new();
+    let config = Config {
+        games: 2,
+        ..one_game_chunk_config()
+    };
+    let calibration = write_completed_chunk(
+        &directory.0,
+        &config,
+        0,
+        two_ply_calibration_record(&config),
+    );
+    let start = Position::initial();
+    let resignation = CompletedGame {
+        number: 2,
+        record: GameRecord::new(
+            2,
+            Origin::RandomSelfplay,
+            Outcome::Game(GameResult::Win {
+                winner: Color::White,
+                reason: WinReason::Resignation,
+            }),
+            0,
+            start,
+            vec![Entry::new(None, Value::Mcts(1), Exclusion::None, Policy::None, Some(1)).unwrap()],
+        )
+        .unwrap(),
+        calibration: None,
+        searches: 1,
+        plies: 0,
+    };
+    let regular = write_completed_chunk(&directory.0, &config, 1, resignation);
+
+    let summary = summarize(&[regular, calibration], 3, config.start_position);
+
+    assert_eq!(
+        summary.counts,
+        Counts {
+            games: 2,
+            no_resign_games: 1,
+            searches: 3,
+            positions: 3,
+            plies: 2,
+            white_wins: 1,
+            win_reason_resignation: 1,
+            draws: 1,
+            draw_reason_max_ply: 1,
+            resign_calibration_games: vec![ResignCalibrationGame {
+                game: 1,
+                result: CalibrationResult::Draw,
+                min_value_black: 0.5,
+                min_value_white: 0.5,
+            }],
+            ..Counts::default()
+        }
+    );
+    assert_eq!(summary.training_positions, 3);
+    assert_eq!(
+        summary.training_files,
+        ["chunk-00000.mnsd", "chunk-00001.mnsd"]
+    );
+}
 
 fn chunk(chunk: u32, positions: u64) -> ChunkSummary {
     ChunkSummary {

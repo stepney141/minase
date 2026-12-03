@@ -15,7 +15,7 @@ use minase::training::records::{
     self, DecodedGame, Header, Outcome, Policy, Reader, TeacherKind, Value,
 };
 use minase_core::{
-    Color, GameResult, Position, WinReason,
+    Color, Position,
     rng::{XorShift64, derive_seed},
 };
 use output::{Config, RunReport, Summary};
@@ -45,7 +45,7 @@ impl Drop for TemporaryDirectory {
     }
 }
 
-const CHECKSUM: [u8; 32] = [23; 32];
+pub(super) const CHECKSUM: [u8; 32] = [23; 32];
 
 pub(super) fn config() -> Config {
     Config {
@@ -90,6 +90,47 @@ impl Evaluator for BiasedEvaluator {
     }
 }
 
+// 1シミュレーションでは根に続いて子を評価する。子の手番から見た値と、
+// それを根の手番に反転して丸めた教師値 (round((1 − p) × 65535)) の組。
+const CALIBRATION_SAMPLES: [(f32, u16); 12] = [
+    (0.5, 32768),
+    (0.25, 49151),
+    (0.875, 8192),
+    (0.5, 32768),
+    (0.5, 32768),
+    (0.75, 16384),
+    (0.5, 32768),
+    (0.5, 32768),
+    (0.5, 32768),
+    (0.5, 32768),
+    (0.5, 32768),
+    (0.5, 32768),
+];
+
+struct CalibrationEvaluator(usize);
+
+impl Evaluator for CalibrationEvaluator {
+    fn evaluate(
+        &mut self,
+        queries: &[Query<'_>],
+        logits: &mut Vec<f32>,
+        values: &mut Vec<f32>,
+    ) -> Result<(), NnError> {
+        logits.clear();
+        values.clear();
+        for query in queries {
+            logits.resize(logits.len() + query.moves.len(), 0.0);
+            values.push(if self.0.is_multiple_of(2) {
+                0.5
+            } else {
+                CALIBRATION_SAMPLES[self.0 / 2].0
+            });
+            self.0 += 1;
+        }
+        Ok(())
+    }
+}
+
 fn generate(path: &Path, config: &Config, threads: usize, batch: usize) -> RunReport {
     output::generate(
         path,
@@ -119,17 +160,9 @@ fn all_records(path: &Path, config: &Config) -> Vec<DecodedGame> {
         .collect()
 }
 
-fn assert_searched_entry(entry: &records::Entry, ply: usize, resigned_here: bool) {
-    assert_eq!(entry.played_move().is_none(), resigned_here, "ply {ply}");
-    assert_eq!(
-        entry.value(),
-        if ply.is_multiple_of(2) {
-            Value::Mcts(66)
-        } else {
-            Value::Mcts(65469)
-        },
-        "ply {ply}"
-    );
+fn assert_searched_entry(entry: &records::Entry, ply: usize, expected: u16) {
+    assert!(entry.played_move().is_some(), "ply {ply}");
+    assert_eq!(entry.value(), Value::Mcts(expected), "ply {ply}");
     let Policy::Candidates(candidates) = entry.policy() else {
         panic!("every search has a policy, ply {ply}");
     };
@@ -153,109 +186,89 @@ fn assert_unsearched_entry(entry: &records::Entry) {
 }
 
 #[test]
-fn article_33_6_lishogi_rules_are_saved_in_mnsd_headers_and_config() {
+fn generated_calibration_continues_then_records_a_terminal_entry() {
     let directory = TemporaryDirectory::new();
-    let config = config();
-    generate(&directory.0, &config, 1, 2);
-
-    // docs/rules/chu-shogi.md第33条第6項のlishogiの規則コード。
-    for chunk in 0..config.games.div_ceil(config.chunk_games) {
-        let (header, _) = read_games(&directory.0.join(format!("chunk-{chunk:05}.mnsd")));
-        assert_eq!(header.rule_set(), "L1,L2,P0,P3,R1,E1,E3");
+    let config = Config {
+        games: 1,
+        chunk_games: 1,
+        simulations: 1,
+        max_ply: 12,
+        // 10手目以後もこの閾値を下回るが、校正局なので投了しない。
+        resign_threshold: 0.8,
+        ..config()
+    };
+    let report = output::generate(
+        &directory.0,
+        &config,
+        u64::MAX,
+        &CHECKSUM,
+        nz(1),
+        nz(1),
+        |_| Ok(Box::new(CalibrationEvaluator(0))),
+    )
+    .unwrap();
+    let (header, games) = read_games(&directory.0.join("chunk-00000.mnsd"));
+    let [decoded] = games.as_slice() else {
+        panic!("expected one calibration game");
+    };
+    let record = decoded.record();
+    assert_eq!(record.game_number(), 1);
+    assert_eq!(record.start_ply(), 0);
+    assert_eq!(record.start_position(), &Position::initial());
+    assert_eq!(record.origin(), records::Origin::RandomSelfplay);
+    assert_eq!(record.outcome(), Outcome::MaxPlyDraw);
+    assert_eq!(record.entries().len(), 13);
+    for (ply, (entry, (_, expected))) in record.entries()[..12]
+        .iter()
+        .zip(CALIBRATION_SAMPLES)
+        .enumerate()
+    {
+        assert_searched_entry(entry, ply, expected);
     }
-    let saved: serde_json::Value =
-        serde_json::from_slice(&fs::read(directory.0.join("config.json")).unwrap()).unwrap();
-    assert_eq!(saved["rules"], "L1,L2,P0,P3,R1,E1,E3");
-}
+    assert_unsearched_entry(&record.entries()[12]);
 
-#[test]
-fn all_searches_and_resignations_are_recorded_in_one_training_file_per_chunk() {
-    for threshold in [0.0, 0.01] {
-        let directory = TemporaryDirectory::new();
-        let config = Config {
-            games: 22,
-            chunk_games: 7,
-            resign_threshold: threshold,
-            simulations: 1,
-            max_ply: 12,
-            ..config()
-        };
-        let report = generate(&directory.0, &config, 2, 3);
-        let counts = &report.summary.counts;
-        let games = all_records(&directory.0, &config);
-        assert_eq!(games.len(), 22);
-        assert_eq!(counts.no_resign_games, 3);
-        assert_eq!(
-            counts
-                .resign_calibration_games
-                .iter()
-                .map(|g| g.game)
-                .collect::<Vec<_>>(),
-            [1, 11, 21]
-        );
-        let mut positions = 0;
-        for decoded in games {
-            let record = decoded.record();
-            let no_resign = [1, 11, 21].contains(&record.game_number());
-            let resigned = threshold > 0.0 && !no_resign;
-            assert_eq!(record.start_ply(), 0);
-            assert_eq!(record.start_position(), &minase_core::Position::initial());
-            assert_eq!(record.origin(), records::Origin::RandomSelfplay);
-            assert_eq!(
-                record.outcome(),
-                if resigned {
-                    Outcome::Game(GameResult::Win {
-                        winner: Color::White,
-                        reason: WinReason::Resignation,
-                    })
-                } else {
-                    Outcome::MaxPlyDraw
-                }
-            );
-            let searched = if resigned { 11 } else { 12 };
-            assert_eq!(record.entries().len(), searched + usize::from(!resigned));
-            for (ply, entry) in record.entries()[..searched].iter().enumerate() {
-                assert_searched_entry(entry, ply, resigned && ply == 10);
-            }
-            if !resigned {
-                assert_unsearched_entry(record.entries().last().unwrap());
-            }
-            positions += searched as u64;
-        }
-        assert_eq!(counts.positions, positions);
-        assert_eq!(counts.searches, positions);
-        assert_eq!(report.summary.training_positions, positions);
-        assert_eq!(
-            counts.win_reason_resignation,
-            if threshold > 0.0 { 19 } else { 0 }
-        );
-        assert_eq!(
-            counts.draw_reason_max_ply,
-            if threshold > 0.0 { 3 } else { 22 }
-        );
-        for item in &counts.resign_calibration_games {
-            assert_eq!(item.result, game::CalibrationResult::Draw);
-            assert_eq!(item.min_value_black, f64::from(1.0_f32 - 0.999_f32));
-            assert_eq!(item.min_value_white, f64::from(1.0_f32 - 0.001_f32));
-        }
-        for chunk in 0..4 {
-            let (header, _) = read_games(&directory.0.join(format!("chunk-{chunk:05}.mnsd")));
-            assert_eq!(header.teacher_kind(), TeacherKind::Mcts);
-            assert_eq!(header.teacher_search_budget(), 1);
-            assert_eq!(header.seed(), config.seed);
-            assert_eq!(header.generation_commit(), config.generation_commit);
-            assert_eq!(header.network_checksum(), &CHECKSUM);
-            assert!(
-                !directory
-                    .0
-                    .join(format!("chunk-{chunk:05}.resigned.mnsd"))
-                    .exists()
-            );
-        }
-        let saved: Summary =
-            serde_json::from_slice(&fs::read(directory.0.join("summary.json")).unwrap()).unwrap();
-        assert_eq!(saved, report.summary);
-    }
+    let counts = &report.summary.counts;
+    assert_eq!(
+        (
+            counts.games,
+            counts.no_resign_games,
+            counts.win_reason_resignation
+        ),
+        (1, 1, 0)
+    );
+    assert_eq!(
+        (
+            counts.positions,
+            counts.searches,
+            counts.draw_reason_max_ply
+        ),
+        (12, 12, 1)
+    );
+    assert_eq!(
+        counts.resign_calibration_games,
+        [game::ResignCalibrationGame {
+            game: 1,
+            result: game::CalibrationResult::Draw,
+            min_value_black: 0.125,
+            min_value_white: 0.25,
+        }]
+    );
+    assert_eq!(report.summary.training_positions, 12);
+    assert_eq!(report.summary.training_files, ["chunk-00000.mnsd"]);
+
+    // 規則書第33条第6項のLishogiのコードが実際の塊のヘッダにも届く。
+    assert_eq!(header.rule_set(), "L1,L2,P0,P3,R1,E1,E3");
+    assert_eq!(header.teacher_kind(), TeacherKind::Mcts);
+    assert_eq!(header.teacher_search_budget(), 1);
+    assert_eq!(header.seed(), config.seed);
+    assert_eq!(header.generation_commit(), config.generation_commit);
+    assert_eq!(header.network_checksum(), &CHECKSUM);
+    let saved_config: serde_json::Value =
+        serde_json::from_reader(File::open(directory.0.join("config.json")).unwrap()).unwrap();
+    assert_eq!(saved_config["rules"], "L1,L2,P0,P3,R1,E1,E3");
+    let saved: Summary =
+        serde_json::from_reader(File::open(directory.0.join("summary.json")).unwrap()).unwrap();
+    assert_eq!(saved, report.summary);
 }
 
 #[test]
@@ -277,6 +290,12 @@ fn resume_regenerates_only_missing_chunk_deterministically_across_parallelism() 
         let mut before = Vec::new();
         let old_time = UNIX_EPOCH + Duration::from_secs(1_000_000);
         for chunk in 0..3 {
+            assert!(
+                !directory
+                    .0
+                    .join(format!("chunk-{chunk:05}.resigned.mnsd"))
+                    .exists()
+            );
             for suffix in [".mnsd", ".json"] {
                 let path = directory.0.join(format!("chunk-{chunk:05}{suffix}"));
                 assert_eq!(
@@ -601,7 +620,8 @@ fn shuffled_records_start_at_seeded_setup_and_record_every_search() {
         let (terminal, searched) = record.entries().split_last().unwrap();
         assert_eq!(searched.len(), 12);
         for (ply, entry) in searched.iter().enumerate() {
-            assert_searched_entry(entry, ply, false);
+            let expected = if ply.is_multiple_of(2) { 66 } else { 65469 };
+            assert_searched_entry(entry, ply, expected);
         }
         assert_unsearched_entry(terminal);
     }
@@ -609,75 +629,6 @@ fn shuffled_records_start_at_seeded_setup_and_record_every_search() {
         games[0].record().start_position(),
         games[1].record().start_position()
     );
-}
-
-#[test]
-fn start_position_is_saved_in_config_and_summary_with_cli_spelling() {
-    for (start_position, spelling) in [
-        (cli::StartPosition::ShuffledSetup, "shuffled-setup"),
-        (cli::StartPosition::Initial, "initial"),
-    ] {
-        let directory = TemporaryDirectory::new();
-        let config = Config {
-            start_position,
-            ..config()
-        };
-        generate(&directory.0, &config, 1, 2);
-        for name in ["config.json", "summary.json"] {
-            let saved: serde_json::Value =
-                serde_json::from_slice(&fs::read(directory.0.join(name)).unwrap()).unwrap();
-            assert_eq!(saved["start_position"], spelling);
-        }
-        assert_eq!(start_position.to_string(), spelling);
-    }
-}
-
-#[test]
-fn changed_or_missing_start_position_rejects_resume_without_rewriting_files() {
-    let directory = TemporaryDirectory::new();
-    let original = config();
-    generate(&directory.0, &original, 1, 2);
-    let changed = Config {
-        start_position: cli::StartPosition::ShuffledSetup,
-        ..original.clone()
-    };
-    for missing in [false, true] {
-        if missing {
-            let path = directory.0.join("config.json");
-            let mut saved: serde_json::Value =
-                serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
-            saved.as_object_mut().unwrap().remove("start_position");
-            fs::write(path, serde_json::to_vec(&saved).unwrap()).unwrap();
-        }
-        let before: Vec<_> = fs::read_dir(&directory.0)
-            .unwrap()
-            .map(|entry| {
-                let path = entry.unwrap().path();
-                let bytes = fs::read(&path).unwrap();
-                (path, bytes)
-            })
-            .collect();
-        let error = output::generate(
-            &directory.0,
-            &changed,
-            u64::MAX,
-            &CHECKSUM,
-            nz(1),
-            nz(1),
-            |_| panic!("invalid config must fail before inference"),
-        )
-        .err()
-        .unwrap();
-        if missing {
-            assert!(matches!(&error, Error::Json(_)));
-            assert!(error.to_string().contains("start_position"));
-        } else {
-            assert!(matches!(error, Error::ConfigMismatch(fields) if fields == ["start_position"]));
-        }
-        for (path, bytes) in before {
-            assert_eq!(fs::read(path).unwrap(), bytes);
-        }
-    }
 }
 
 #[test]

@@ -1,0 +1,45 @@
+{
+  "pair_number": 1,
+  "pair_seed": 13002118028470138300,
+  "opening": {
+    "seed": 13534741287778669722,
+    "moves": ["10l11k", "12d12e", "7k9k", "4c4b", "7j8h", "11c11b", "5l4k", "6d6e", "6j7k"]
+  },
+  "games": [
+    {
+      "candidate_color": "black",
+      "candidate_seed": 6061685662466148935,
+      "baseline_seed": 10162503187989217714,
+      "wall_time_ns": 4,
+      "candidate_cpu_time_ns": null,
+      "baseline_cpu_time_ns": null,
+      "candidate_peak_rss_bytes": null,
+      "baseline_peak_rss_bytes": null,
+      "turns": [
+        {"side":"white", "think_time_ns":1, "evaluation":null, "stop_reason":null, "completed_time_ms":null, "ponder":"8j6j", "response":{"kind":"move", "usi":"11b11c"}},
+        {"side":"black", "think_time_ns":1, "evaluation":null, "stop_reason":null, "completed_time_ms":null, "ponder":"8b9b", "response":{"kind":"move", "usi":"8j6j"}},
+        {"side":"white", "think_time_ns":1, "evaluation":null, "stop_reason":null, "completed_time_ms":null, "ponder":null, "response":{"kind":"move", "usi":"8b9b"}},
+        {"side":"black", "think_time_ns":1, "evaluation":null, "stop_reason":null, "completed_time_ms":null, "ponder":null, "response":{"kind":"resigned"}}
+      ],
+      "termination": {"kind":"resigned", "loser":"black"}
+    },
+    {
+      "candidate_color": "white",
+      "candidate_seed": 3772049029543636144,
+      "baseline_seed": 4733289914698675238,
+      "wall_time_ns": 4,
+      "candidate_cpu_time_ns": null,
+      "baseline_cpu_time_ns": null,
+      "candidate_peak_rss_bytes": null,
+      "baseline_peak_rss_bytes": null,
+      "turns": [
+        {"side":"white", "think_time_ns":1, "evaluation":null, "stop_reason":null, "completed_time_ms":null, "ponder":null, "response":{"kind":"move", "usi":"6c8e"}},
+        {"side":"black", "think_time_ns":1, "evaluation":null, "stop_reason":null, "completed_time_ms":null, "ponder":"10b12d", "response":{"kind":"move", "usi":"6i6h"}},
+        {"side":"white", "think_time_ns":1, "evaluation":null, "stop_reason":null, "completed_time_ms":null, "ponder":null, "response":{"kind":"move", "usi":"10b12d"}},
+        {"side":"black", "think_time_ns":1, "evaluation":null, "stop_reason":null, "completed_time_ms":null, "ponder":null, "response":{"kind":"resigned"}}
+      ],
+      "termination": {"kind":"resigned", "loser":"black"}
+    }
+  ],
+  "category": 2
+}

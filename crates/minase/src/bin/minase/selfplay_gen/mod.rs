@@ -86,6 +86,24 @@ mod test_support {
         minase::eval::nnue::Network::LayerStack(minase::eval::nnue::test_util::fixed_layer_stack())
     }
 
+    /// 手番側の飛車が相手の王を1手で取れる。筋を変えると別の開始局面になる。
+    pub(super) fn royal_capture_position(file: u8) -> minase_core::Position {
+        use minase_core::{
+            Color::{Black, White},
+            PieceKind::{King, Rook},
+            test_util::{position, sq},
+        };
+        position(
+            Black,
+            &[
+                (sq(file, 8), White, King),
+                (sq(file, 5), Black, Rook),
+                (sq(0, 1), Black, Rook),
+                (sq(0, 0), Black, King),
+            ],
+        )
+    }
+
     pub(super) fn round_trip(
         record: &minase::training::records::GameRecord,
     ) -> minase::training::records::DecodedGame {

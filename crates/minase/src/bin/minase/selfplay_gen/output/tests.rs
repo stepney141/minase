@@ -3,8 +3,7 @@
 use super::*;
 use crate::selfplay_gen::{
     opening::read_openings,
-    play::{PlaySettings, play_game_from_opening},
-    test_support::{TemporaryDirectory, fixed_network, test_table},
+    test_support::{TemporaryDirectory, fixed_network, royal_capture_position},
 };
 use fs2::FileExt;
 use minase::training::records::{Entry, GameRecord, Origin, Outcome, Policy, TeacherKind};
@@ -17,6 +16,7 @@ use std::{
 };
 
 const COMMIT: &str = "0123456789abcdef0123456789abcdef01234567";
+const NETWORK_DIGEST: [u8; 32] = [0x3d; 32];
 
 fn nz_u16(value: u16) -> NonZeroU16 {
     NonZeroU16::new(value).unwrap()
@@ -30,19 +30,11 @@ fn nz_usize(value: usize) -> NonZeroUsize {
     NonZeroUsize::new(value).unwrap()
 }
 
-fn conditions(
-    nnue: &Network,
-    games: u32,
-    chunk_games: u32,
-    max_ply: u16,
-    hash_mb: usize,
-    openings_sha256: Option<String>,
-    dirty: bool,
-) -> GenerationConditions {
+fn conditions(games: u32, chunk_games: u32, max_ply: u16, hash_mb: usize) -> GenerationConditions {
     GenerationConditions::new(
         Rules::LISHOGI,
         COMMIT.to_owned(),
-        <[u8; 32]>::from(sha2::Sha256::digest(nnue.encode())),
+        NETWORK_DIGEST,
         7,
         nz_u32(games),
         nz_u32(chunk_games),
@@ -50,36 +42,25 @@ fn conditions(
         0,
         nz_u16(max_ply),
         nz_usize(hash_mb),
-        openings_sha256,
-        dirty,
+        None,
+        false,
     )
     .unwrap()
 }
 
-fn opening_fixture(directory: &Path, name: &str, plies: &[u32]) -> (Vec<Opening>, String) {
-    use minase_core::{
-        Color::{Black, White},
-        PieceKind::{King, Rook},
-        test_util::{position, sq},
-    };
-    let start = position(
-        Black,
-        &[
-            (sq(5, 8), White, King),
-            (sq(5, 5), Black, Rook),
-            (sq(0, 1), Black, Rook),
-            (sq(0, 0), Black, King),
-        ],
-    );
+fn opening_fixture(plies: &[u32]) -> (Vec<Opening>, String) {
     let text = plies
         .iter()
         .enumerate()
-        .map(|(index, ply)| format!("{name}-{index} {ply} {} - {}\n", to_sfen(&start), ply + 1))
+        .map(|(index, ply)| {
+            let start = royal_capture_position(5 + u8::try_from(index).unwrap());
+            format!("opening-{index} {ply} {} - {}\n", to_sfen(&start), ply + 1)
+        })
         .collect::<String>();
-    let path = directory.join(format!("{name}.txt"));
-    fs::write(&path, text.as_bytes()).unwrap();
-    let checksum = hex(&Sha256::digest(text.as_bytes()));
-    (read_openings(text.as_bytes()).unwrap(), checksum)
+    (
+        read_openings(text.as_bytes()).unwrap(),
+        hex(&Sha256::digest(text.as_bytes())),
+    )
 }
 
 fn run(
@@ -92,34 +73,10 @@ fn run(
     generate_to_directory(directory, conditions, nnue, openings, nz_usize(concurrency)).unwrap()
 }
 
-fn direct_reference(
-    conditions: &GenerationConditions,
-    nnue: &Network,
-    openings: &[Opening],
-) -> Vec<u8> {
+fn direct_reference(conditions: &GenerationConditions, records: &[GameRecord]) -> Vec<u8> {
     let mut writer = Writer::new(Cursor::new(Vec::new()), conditions.header.clone()).unwrap();
-    let settings = PlaySettings {
-        base_seed: conditions.config.seed,
-        nodes: conditions.config.nodes.get(),
-        random_moves: conditions.config.random_moves,
-        policy: conditions.config.policy,
-        max_ply: conditions.config.max_ply.get(),
-    };
-    let mut table = test_table();
-    for (index, opening) in openings.iter().enumerate() {
-        let game_number = u32::try_from(index + 1).unwrap();
-        let game = play_game_from_opening(
-            nnue,
-            conditions.rules,
-            game_number,
-            settings,
-            &mut table,
-            Some(opening),
-        )
-        .unwrap();
-        if let Some(record) = &game.record {
-            writer.write_game(record).unwrap();
-        }
+    for record in records {
+        writer.write_game(record).unwrap();
     }
     writer.finish().unwrap().into_inner()
 }
@@ -130,12 +87,21 @@ fn write_config(directory: &Path, conditions: &GenerationConditions) {
 }
 
 fn synthetic_record(number: u32, value: Value, exclusion: Exclusion) -> GameRecord {
+    synthetic_record_at(number, Position::initial(), value, exclusion)
+}
+
+fn synthetic_record_at(
+    number: u32,
+    position: Position,
+    value: Value,
+    exclusion: Exclusion,
+) -> GameRecord {
     GameRecord::new(
         number,
         Origin::Synthetic,
         Outcome::NotFromGame,
         0,
-        Position::initial(),
+        position,
         vec![Entry::new(None, value, exclusion, Policy::None, None).unwrap()],
     )
     .unwrap()
@@ -181,6 +147,14 @@ fn write_chunk(
     );
 }
 
+fn reassemble_fixture(
+    directory: &Path,
+    conditions: &GenerationConditions,
+) -> Result<(Statistics, RecordedStatistics), OutputError> {
+    let (_lock, chunks) = open_output(directory, conditions)?;
+    reassemble(directory, conditions, &chunks, nz_usize(2))
+}
+
 fn output_error(result: io::Result<RunReport>) -> io::Error {
     match result {
         Ok(_) => panic!("the output must be rejected"),
@@ -193,43 +167,79 @@ fn assert_report_data_eq(first: &RunReport, second: &RunReport) {
     assert_eq!(first.recorded, second.recorded);
 }
 
-/// 塊を連結した本は、同じ対局を直接書いた参照出力と一致する。
+/// 完成済みの塊は、空の中間塊と短い末尾があっても対局番号順に連結する。
 #[test]
-fn reassembled_teacher_matches_direct_writer_bytes() {
+fn fixed_chunks_match_single_writer_bytes_including_empty_and_short_chunks() {
     let temporary = TemporaryDirectory::new();
-    let nnue = fixed_network();
-    let (openings, checksum) = opening_fixture(&temporary.0, "reference", &[60; 5]);
-    let conditions = conditions(&nnue, 5, 2, 64, 1, Some(checksum), false);
     let output = temporary.0.join("output");
+    let conditions = conditions(5, 2, 61, 1);
+    write_config(&output, &conditions);
+    let records = [
+        synthetic_record_at(
+            1,
+            royal_capture_position(5),
+            Value::AlphaBeta(-9),
+            Exclusion::None,
+        ),
+        synthetic_record_at(
+            2,
+            royal_capture_position(6),
+            Value::AlphaBeta(4),
+            Exclusion::None,
+        ),
+        synthetic_record_at(
+            5,
+            royal_capture_position(7),
+            Value::AlphaBeta(31),
+            Exclusion::None,
+        ),
+    ];
+    write_chunk(
+        &output,
+        &conditions,
+        0,
+        &records[..2],
+        Statistics {
+            black_wins: 2,
+            recorded_positions: 2,
+            ..Statistics::default()
+        },
+    );
+    write_chunk(
+        &output,
+        &conditions,
+        1,
+        &[],
+        Statistics {
+            discarded_games: 2,
+            ..Statistics::default()
+        },
+    );
+    write_chunk(
+        &output,
+        &conditions,
+        2,
+        &records[2..],
+        Statistics {
+            white_wins: 1,
+            recorded_positions: 1,
+            ..Statistics::default()
+        },
+    );
 
-    let report = run(&output, &conditions, &nnue, Some(&openings), 3);
+    let (statistics, _) = reassemble_fixture(&output, &conditions).unwrap();
 
-    assert_eq!(report.generated_games, 5);
-    assert_eq!(report.committed_games, 5);
-    assert_eq!(report.chunks_reused, 0);
-    let saved: serde_json::Value =
-        serde_json::from_reader(File::open(output.join("config.json")).unwrap()).unwrap();
     assert_eq!(
-        saved,
-        serde_json::json!({
-            "rules": "L1,L2,P0,P3,R1,E1,E3",
-            "generation_commit": COMMIT,
-            "network_checksum": hex(&Sha256::digest(nnue.encode())),
-            "seed": 7,
-            "games": 5,
-            "chunk_games": 2,
-            "nodes": 100,
-            "policy": { "opening_score_limit": 1700, "adjudication_score": 4250, "adjudication_plies": 5 },
-            "random_moves": 0,
-            "max_ply": 64,
-            "hash_mb": 1,
-            "openings_sha256": conditions.config.openings_sha256,
-            "dirty": false,
-        })
+        (
+            statistics.black_wins,
+            statistics.white_wins,
+            statistics.discarded_games
+        ),
+        (2, 1, 2)
     );
     assert_eq!(
         fs::read(output.join("teacher.mnsd")).unwrap(),
-        direct_reference(&conditions, &nnue, &openings)
+        direct_reference(&conditions, &records)
     );
 }
 
@@ -237,8 +247,7 @@ fn reassembled_teacher_matches_direct_writer_bytes() {
 #[test]
 fn reassembly_statistics_match_hand_counted_records() {
     let temporary = TemporaryDirectory::new();
-    let nnue = fixed_network();
-    let conditions = conditions(&nnue, 5, 3, 64, 1, None, false);
+    let conditions = conditions(5, 3, 64, 1);
     let output = temporary.0.join("output");
     write_config(&output, &conditions);
     let first = [
@@ -283,18 +292,16 @@ fn reassembly_statistics_match_hand_counted_records() {
         },
     );
 
-    let report = run(&output, &conditions, &nnue, None, 1);
+    let (statistics, recorded) = reassemble_fixture(&output, &conditions).unwrap();
 
-    assert_eq!(report.generated_games, 0);
-    assert_eq!(report.chunks_reused, 2);
-    assert_eq!(report.statistics.black_wins, 3);
-    assert_eq!(report.statistics.white_wins, 1);
-    assert_eq!(report.statistics.discarded_games, 1);
-    assert_eq!(report.recorded.exclusions, [0, 0, 1, 1, 0]);
-    assert_eq!(report.recorded.score_frequencies[score_index(-2)], 1);
-    assert_eq!(report.recorded.score_frequencies[score_index(2)], 1);
-    assert_eq!(report.recorded.score_frequencies.iter().sum::<u64>(), 2);
-    assert_eq!(report.recorded.duplicate_positions, 1);
+    assert_eq!(statistics.black_wins, 3);
+    assert_eq!(statistics.white_wins, 1);
+    assert_eq!(statistics.discarded_games, 1);
+    assert_eq!(recorded.exclusions, [0, 0, 1, 1, 0]);
+    assert_eq!(recorded.score_frequencies[score_index(-2)], 1);
+    assert_eq!(recorded.score_frequencies[score_index(2)], 1);
+    assert_eq!(recorded.score_frequencies.iter().sum::<u64>(), 2);
+    assert_eq!(recorded.duplicate_positions, 1);
     let mut reader = Reader::new(File::open(output.join("teacher.mnsd")).unwrap()).unwrap();
     assert_eq!(reader.header().game_count(), 4);
     assert_eq!(reader.header().entry_count(), 4);
@@ -310,45 +317,60 @@ fn reassembly_statistics_match_hand_counted_records() {
 fn resume_regenerates_only_the_missing_chunk() {
     let temporary = TemporaryDirectory::new();
     let nnue = fixed_network();
-    let (openings, checksum) = opening_fixture(&temporary.0, "resume", &[60; 5]);
-    let conditions = conditions(&nnue, 5, 2, 64, 1, Some(checksum), false);
+    let (openings, checksum) = opening_fixture(&[60; 3]);
+    let mut conditions = conditions(3, 1, 61, 1);
+    conditions.config.openings_sha256 = Some(checksum);
     let output = temporary.0.join("output");
-    run(&output, &conditions, &nnue, Some(&openings), 3);
-    let teacher = fs::read(output.join("teacher.mnsd")).unwrap();
+    write_config(&output, &conditions);
+    let first = synthetic_record(1, Value::AlphaBeta(-8), Exclusion::None);
+    let last = synthetic_record(3, Value::AlphaBeta(12), Exclusion::None);
     let old_time = UNIX_EPOCH + Duration::from_secs(1_000_000);
-    let mut original = BTreeMap::new();
-    for chunk in 0..3 {
+    let mut original = Vec::new();
+    for (chunk, record) in [(0, &first), (2, &last)] {
+        write_chunk(
+            &output,
+            &conditions,
+            chunk,
+            std::slice::from_ref(record),
+            Statistics {
+                black_wins: 1,
+                recorded_positions: 1,
+                ..Statistics::default()
+            },
+        );
         for name in [chunk_mnsd_name(chunk), chunk_summary_name(chunk)] {
-            let path = output.join(&name);
+            let path = output.join(name);
             let file = OpenOptions::new().write(true).open(&path).unwrap();
             file.set_times(FileTimes::new().set_modified(old_time))
                 .unwrap();
-            original.insert(name, fs::read(path).unwrap());
+            original.push((fs::read(&path).unwrap(), path));
         }
     }
-    fs::remove_file(output.join(chunk_mnsd_name(1))).unwrap();
-    fs::remove_file(output.join(chunk_summary_name(1))).unwrap();
     fs::write(
         output.join(format!("{}.tmp", chunk_mnsd_name(1))),
         b"incomplete",
     )
     .unwrap();
 
-    let report = run(&output, &conditions, &nnue, Some(&openings), 2);
+    let report = run(&output, &conditions, &nnue, Some(&openings), 1);
 
-    assert_eq!(report.generated_games, 2);
-    assert_eq!(report.committed_games, 2);
+    assert_eq!(report.generated_games, 1);
+    assert_eq!(report.committed_games, 1);
     assert_eq!(report.chunks_reused, 2);
-    assert_eq!(fs::read(output.join("teacher.mnsd")).unwrap(), teacher);
-    for chunk in 0..3 {
-        for name in [chunk_mnsd_name(chunk), chunk_summary_name(chunk)] {
-            let path = output.join(&name);
-            assert_eq!(fs::read(&path).unwrap(), original[&name]);
-            if chunk != 1 {
-                assert_eq!(fs::metadata(path).unwrap().modified().unwrap(), old_time);
-            }
-        }
+    for (bytes, path) in original {
+        assert_eq!(fs::read(&path).unwrap(), bytes);
+        assert_eq!(fs::metadata(path).unwrap().modified().unwrap(), old_time);
     }
+    let mut reader = Reader::new(File::open(output.join("teacher.mnsd")).unwrap()).unwrap();
+    assert_eq!(reader.read_game().unwrap().unwrap().record(), &first);
+    let generated = reader.read_game().unwrap().unwrap();
+    assert_eq!(generated.record().game_number(), 2);
+    assert_eq!(
+        generated.record().start_position(),
+        &royal_capture_position(6)
+    );
+    assert_eq!(reader.read_game().unwrap().unwrap().record(), &last);
+    assert!(reader.read_game().unwrap().is_none());
 }
 
 /// 全塊が確定済みなら、置換表を作らず組み直す。
@@ -356,7 +378,7 @@ fn resume_regenerates_only_the_missing_chunk() {
 fn completed_chunks_skip_transposition_table_construction() {
     let temporary = TemporaryDirectory::new();
     let nnue = fixed_network();
-    let conditions = conditions(&nnue, 1, 1, 1, usize::MAX, None, false);
+    let conditions = conditions(1, 1, 1, usize::MAX);
     let output = temporary.0.join("output");
     write_config(&output, &conditions);
     write_chunk(
@@ -379,99 +401,96 @@ fn completed_chunks_skip_transposition_table_construction() {
     assert_eq!(reader.header().game_count(), 0);
 }
 
-/// 最後の短い塊と保存0局の塊も、開始局面一覧から再開できる。
+/// 実戦開始局面の添字は欠番を詰めず、別の並列度・出力先でも同じ記録を書く。
 #[test]
-fn short_and_empty_chunks_resume_across_parallelism() {
+fn real_workers_reproduce_missing_chunk_across_parallelism() {
     let temporary = TemporaryDirectory::new();
     let nnue = fixed_network();
-    let (openings, checksum) = opening_fixture(&temporary.0, "mixed", &[60, 61, 61, 61, 60]);
-    let conditions = conditions(&nnue, 5, 2, 61, 1, Some(checksum), false);
+    // 最初の塊では1局目だけ保存され、2局目は開始時に手数上限に達している。
+    let (openings, checksum) = opening_fixture(&[60, 61, 60]);
+    let mut conditions = conditions(3, 2, 61, 1);
+    conditions.config.openings_sha256 = Some(checksum);
     let output = temporary.0.join("output");
     let first = run(&output, &conditions, &nnue, Some(&openings), 1);
-    let teacher = fs::read(output.join("teacher.mnsd")).unwrap();
-    let empty = Reader::new(File::open(output.join(chunk_mnsd_name(1))).unwrap()).unwrap();
-    assert_eq!(empty.header().game_count(), 0);
-    let last: ChunkSummary =
-        serde_json::from_reader(File::open(output.join(chunk_summary_name(2))).unwrap()).unwrap();
-    assert_eq!(last.first_game, 5);
-    let last_game = Reader::new(File::open(output.join(chunk_mnsd_name(2))).unwrap()).unwrap();
-    assert_eq!(last_game.header().game_count(), 1);
-    assert_eq!(first.statistics.discarded_games, 3);
-    fs::remove_file(output.join(chunk_mnsd_name(1))).unwrap();
-    fs::remove_file(output.join(chunk_summary_name(1))).unwrap();
-    fs::write(output.join(format!("{}.tmp", chunk_mnsd_name(1))), b"stale").unwrap();
+    assert_eq!(first.generated_games, 3);
+    assert_eq!(first.statistics.discarded_games, 1);
+    let mut first_chunk =
+        Reader::new(File::open(output.join(chunk_mnsd_name(0))).unwrap()).unwrap();
+    let kept = first_chunk.read_game().unwrap().unwrap();
+    assert_eq!(kept.record().game_number(), 1);
+    assert_eq!(kept.record().start_position(), &royal_capture_position(5));
+    assert!(first_chunk.read_game().unwrap().is_none());
+    let saved: serde_json::Value =
+        serde_json::from_reader(File::open(output.join("config.json")).unwrap()).unwrap();
+    assert_eq!(
+        saved,
+        serde_json::json!({
+            "rules": "L1,L2,P0,P3,R1,E1,E3",
+            "generation_commit": COMMIT,
+            "network_checksum": hex(&NETWORK_DIGEST),
+            "seed": 7,
+            "games": 3,
+            "chunk_games": 2,
+            "nodes": 100,
+            "policy": { "opening_score_limit": 1700, "adjudication_score": 4250, "adjudication_plies": 5 },
+            "random_moves": 0,
+            "max_ply": 61,
+            "hash_mb": 1,
+            "openings_sha256": conditions.config.openings_sha256,
+            "dirty": false,
+        })
+    );
 
-    let resumed = run(&output, &conditions, &nnue, Some(&openings), 3);
-    let other_path = temporary.0.join("other");
-    let other = run(&other_path, &conditions, &nnue, Some(&openings), 4);
-
-    assert_eq!(resumed.generated_games, 2);
-    assert_eq!(resumed.chunks_reused, 2);
-    assert_report_data_eq(&first, &resumed);
-    assert_report_data_eq(&first, &other);
-    assert_eq!(fs::read(output.join("teacher.mnsd")).unwrap(), teacher);
-    assert_eq!(fs::read(other_path.join("teacher.mnsd")).unwrap(), teacher);
-    let copied = temporary.0.join("copied");
-    fs::create_dir(&copied).unwrap();
+    let relocated = temporary.0.join("relocated");
+    fs::create_dir(&relocated).unwrap();
     for name in [
         "config.json".to_owned(),
         chunk_mnsd_name(0),
         chunk_summary_name(0),
     ] {
-        fs::copy(output.join(&name), copied.join(&name)).unwrap();
+        fs::copy(output.join(&name), relocated.join(&name)).unwrap();
     }
-    let relocated = run(&copied, &conditions, &nnue, Some(&openings), 2);
-    assert_eq!(relocated.generated_games, 3);
-    assert_eq!(relocated.chunks_reused, 1);
-    assert_report_data_eq(&first, &relocated);
-    assert_eq!(fs::read(copied.join("teacher.mnsd")).unwrap(), teacher);
-    for chunk in 0..3 {
-        for name in [chunk_mnsd_name(chunk), chunk_summary_name(chunk)] {
-            let expected = fs::read(output.join(&name)).unwrap();
-            assert_eq!(
-                fs::read(other_path.join(&name)).unwrap(),
-                expected,
-                "{name}"
-            );
-            assert_eq!(fs::read(copied.join(&name)).unwrap(), expected, "{name}");
-        }
+    let resumed = run(&relocated, &conditions, &nnue, Some(&openings), 2);
+
+    assert_eq!(resumed.generated_games, 1);
+    assert_eq!(resumed.chunks_reused, 1);
+    assert_report_data_eq(&first, &resumed);
+    for name in [
+        chunk_mnsd_name(1),
+        chunk_summary_name(1),
+        "teacher.mnsd".into(),
+    ] {
+        assert_eq!(
+            fs::read(relocated.join(&name)).unwrap(),
+            fs::read(output.join(&name)).unwrap(),
+            "{name}"
+        );
     }
+    let mut reader = Reader::new(File::open(relocated.join(chunk_mnsd_name(1))).unwrap()).unwrap();
+    let missing = reader.read_game().unwrap().unwrap();
+    assert_eq!(missing.record().game_number(), 3);
+    assert_eq!(
+        missing.record().start_position(),
+        &royal_capture_position(7)
+    );
 }
 
-/// 生成条件と開始局面一覧の相違は欄名を持つエラーになる。
+/// 保存する条件の差分は、変更した欄の名前だけを返す。
 #[test]
-fn config_mismatch_names_every_changed_field() {
-    let temporary = TemporaryDirectory::new();
-    let nnue = fixed_network();
-    let (openings, checksum) = opening_fixture(&temporary.0, "conditions-a", &[60; 2]);
-    let original = conditions(&nnue, 2, 1, 64, 1, Some(checksum), false);
-    let output = temporary.0.join("output");
-    run(&output, &original, &nnue, Some(&openings), 1);
+fn config_differences_report_every_changed_field() {
+    let original = conditions(2, 1, 64, 1).config;
+    assert!(original.differences(&original).is_empty());
 
     macro_rules! mismatch {
         ($($field:ident).+, $value:expr, $name:literal) => {{
             let mut changed = original.clone();
-            changed.config.$($field).+ = $value;
-            let error = output_error(generate_to_directory(
-                &output,
-                &changed,
-                &nnue,
-                None,
-                nz_usize(1),
-            ));
-            let cause = error
-                .get_ref()
-                .unwrap()
-                .downcast_ref::<OutputError>()
-                .unwrap();
-            assert!(
-                matches!(cause, OutputError::ConfigMismatch(fields) if fields == &[$name]),
-                "{cause}"
-            );
+            changed.$($field).+ = $value;
+            assert_eq!(changed.differences(&original), [$name]);
         }};
     }
     mismatch!(rules, "different".to_owned(), "rules");
     mismatch!(generation_commit, "f".repeat(40), "generation_commit");
+    mismatch!(network_checksum, hex(&[0x51; 32]), "network_checksum");
     mismatch!(seed, 8, "seed");
     mismatch!(games, nz_u32(3), "games");
     mismatch!(chunk_games, nz_u32(2), "chunk_games");
@@ -483,66 +502,57 @@ fn config_mismatch_names_every_changed_field() {
     mismatch!(policy.adjudication_plies, 6, "policy");
     mismatch!(hash_mb, nz_usize(2), "hash_mb");
 
-    let (changed_openings, changed_checksum) =
-        opening_fixture(&temporary.0, "conditions-b", &[60; 2]);
-    let changed = conditions(&nnue, 2, 1, 64, 1, Some(changed_checksum), false);
-    let error = output_error(generate_to_directory(
-        &output,
-        &changed,
-        &nnue,
-        Some(&changed_openings),
-        nz_usize(1),
-    ));
-    assert!(matches!(
-        error
-            .get_ref()
-            .unwrap()
-            .downcast_ref::<OutputError>()
-            .unwrap(),
-        OutputError::ConfigMismatch(fields) if fields == &["openings_sha256"]
-    ));
+    mismatch!(openings_sha256, Some(hex(&[0x27; 32])), "openings_sha256");
+
+    let mut saved = original;
+    saved.openings_sha256 = Some(hex(&[0x27; 32]));
+    for (digest, expected) in [
+        ([0x27; 32], &[][..]),
+        ([0x51; 32], &["openings_sha256"][..]),
+    ] {
+        let mut resumed = saved.clone();
+        resumed.openings_sha256 = Some(hex(&digest));
+        assert_eq!(resumed.differences(&saved), expected);
+    }
 }
 
 /// 未コミットの変更を含む生成は塊をまたいで再開しない。
 #[test]
-fn dirty_state_rejects_committed_resume_and_rewrites_without_chunks() {
+fn resume_rejects_dirty_committed_chunks_and_rewrites_empty_output() {
     let temporary = TemporaryDirectory::new();
-    let nnue = fixed_network();
-    let (openings, checksum) = opening_fixture(&temporary.0, "dirty", &[60; 2]);
     for (saved_dirty, current_dirty) in [(true, false), (false, true)] {
-        let saved = conditions(&nnue, 2, 1, 64, 1, Some(checksum.clone()), saved_dirty);
-        let current = conditions(&nnue, 2, 1, 64, 1, Some(checksum.clone()), current_dirty);
-        let output = temporary
-            .0
-            .join(format!("committed-{saved_dirty}-{current_dirty}"));
-        run(&output, &saved, &nnue, Some(&openings), 1);
-        let error = output_error(generate_to_directory(
-            &output,
-            &current,
-            &nnue,
-            Some(&openings),
-            nz_usize(1),
-        ));
+        let mut saved = conditions(1, 1, 61, 1);
+        saved.config.dirty = saved_dirty;
+        let mut current = saved.clone();
+        current.config.dirty = current_dirty;
+
+        let committed = temporary.0.join(format!("committed-{saved_dirty}"));
+        write_config(&committed, &saved);
+        write_chunk(
+            &committed,
+            &saved,
+            0,
+            &[],
+            Statistics {
+                discarded_games: 1,
+                ..Statistics::default()
+            },
+        );
+        let config_path = committed.join("config.json");
+        let before = fs::read(&config_path).unwrap();
         assert!(matches!(
-            error
-                .get_ref()
-                .unwrap()
-                .downcast_ref::<OutputError>()
-                .unwrap(),
-            OutputError::DirtyResume
+            open_output(&committed, &current),
+            Err(OutputError::DirtyResume)
         ));
-    }
-    for (saved_dirty, current_dirty) in [(true, false), (false, true)] {
-        let saved = conditions(&nnue, 2, 1, 64, 1, Some(checksum.clone()), saved_dirty);
-        let current = conditions(&nnue, 2, 1, 64, 1, Some(checksum.clone()), current_dirty);
-        let output = temporary
-            .0
-            .join(format!("empty-{saved_dirty}-{current_dirty}"));
-        write_config(&output, &saved);
-        run(&output, &current, &nnue, Some(&openings), 1);
+        assert_eq!(fs::read(config_path).unwrap(), before);
+
+        let empty = temporary.0.join(format!("empty-{saved_dirty}"));
+        write_config(&empty, &saved);
+        let (_lock, chunks) = open_output(&empty, &current).unwrap();
+        assert!(chunks.is_empty());
         let rewritten: Config =
-            serde_json::from_reader(File::open(output.join("config.json")).unwrap()).unwrap();
-        assert_eq!(rewritten.dirty, current_dirty);
+            serde_json::from_reader(File::open(empty.join("config.json")).unwrap()).unwrap();
+        assert_eq!(rewritten, current.config);
     }
 }
 
@@ -551,7 +561,7 @@ fn dirty_state_rejects_committed_resume_and_rewrites_without_chunks() {
 fn missing_committed_mnsd_fails_before_table_construction() {
     let temporary = TemporaryDirectory::new();
     let nnue = fixed_network();
-    let conditions = conditions(&nnue, 2, 2, 1, usize::MAX, None, false);
+    let conditions = conditions(2, 2, 1, usize::MAX);
     let output = temporary.0.join("output");
     write_config(&output, &conditions);
     atomic_json(
@@ -592,7 +602,7 @@ fn missing_committed_mnsd_fails_before_table_construction() {
 fn chunk_summary_number_must_match_its_file_name() {
     let temporary = TemporaryDirectory::new();
     let nnue = fixed_network();
-    let conditions = conditions(&nnue, 2, 2, 1, 1, None, false);
+    let conditions = conditions(2, 2, 1, 1);
     let output = temporary.0.join("output");
     write_config(&output, &conditions);
     fs::write(output.join(chunk_mnsd_name(0)), b"").unwrap();
@@ -633,7 +643,7 @@ fn chunk_summary_number_must_match_its_file_name() {
 fn chunk_summary_first_game_must_match_its_range() {
     let temporary = TemporaryDirectory::new();
     let nnue = fixed_network();
-    let conditions = conditions(&nnue, 4, 2, 1, 1, None, false);
+    let conditions = conditions(4, 2, 1, 1);
     let output = temporary.0.join("output");
     write_config(&output, &conditions);
     fs::write(output.join(chunk_mnsd_name(1)), b"").unwrap();
@@ -674,15 +684,14 @@ fn chunk_summary_first_game_must_match_its_range() {
 #[test]
 fn reassembly_rejects_header_range_and_count_errors() {
     let temporary = TemporaryDirectory::new();
-    let nnue = fixed_network();
-    let conditions = conditions(&nnue, 2, 2, 64, 1, None, false);
+    let conditions = conditions(2, 2, 64, 1);
 
     let header_path = temporary.0.join("header");
     write_config(&header_path, &conditions);
     let wrong_header = Header::new(
         Rules::LISHOGI.to_string(),
         COMMIT.to_owned(),
-        <[u8; 32]>::from(sha2::Sha256::digest(nnue.encode())),
+        NETWORK_DIGEST,
         TeacherKind::AlphaBeta,
         100,
         8,
@@ -699,20 +708,9 @@ fn reassembly_rejects_header_range_and_count_errors() {
             ..Statistics::default()
         },
     );
-    let error = output_error(generate_to_directory(
-        &header_path,
-        &conditions,
-        &nnue,
-        None,
-        nz_usize(1),
-    ));
     assert!(matches!(
-        error
-            .get_ref()
-            .unwrap()
-            .downcast_ref::<OutputError>()
-            .unwrap(),
-        OutputError::HeaderMismatch { chunk: 0 }
+        reassemble_fixture(&header_path, &conditions),
+        Err(OutputError::HeaderMismatch { chunk: 0 })
     ));
 
     let range_path = temporary.0.join("range");
@@ -728,24 +726,13 @@ fn reassembly_rejects_header_range_and_count_errors() {
             ..Statistics::default()
         },
     );
-    let error = output_error(generate_to_directory(
-        &range_path,
-        &conditions,
-        &nnue,
-        None,
-        nz_usize(1),
-    ));
     assert!(matches!(
-        error
-            .get_ref()
-            .unwrap()
-            .downcast_ref::<OutputError>()
-            .unwrap(),
-        OutputError::GameOutOfRange {
+        reassemble_fixture(&range_path, &conditions),
+        Err(OutputError::GameOutOfRange {
             chunk: 0,
             game: 3,
             ..
-        }
+        })
     ));
 
     let count_path = temporary.0.join("count");
@@ -760,25 +747,14 @@ fn reassembly_rejects_header_range_and_count_errors() {
             ..Statistics::default()
         },
     );
-    let error = output_error(generate_to_directory(
-        &count_path,
-        &conditions,
-        &nnue,
-        None,
-        nz_usize(1),
-    ));
     assert!(matches!(
-        error
-            .get_ref()
-            .unwrap()
-            .downcast_ref::<OutputError>()
-            .unwrap(),
-        OutputError::ChunkGameCountMismatch {
+        reassemble_fixture(&count_path, &conditions),
+        Err(OutputError::ChunkGameCountMismatch {
             chunk: 0,
             saved: 1,
             discarded: 0,
             expected: 2,
-        }
+        })
     ));
 }
 
@@ -787,7 +763,7 @@ fn reassembly_rejects_header_range_and_count_errors() {
 fn nonempty_and_locked_directories_are_rejected() {
     let temporary = TemporaryDirectory::new();
     let nnue = fixed_network();
-    let conditions = conditions(&nnue, 1, 1, 1, 1, None, false);
+    let conditions = conditions(1, 1, 1, 1);
     let nonempty = temporary.0.join("nonempty");
     fs::create_dir(&nonempty).unwrap();
     fs::write(nonempty.join("unrelated"), b"keep").unwrap();
@@ -843,7 +819,7 @@ fn nonempty_and_locked_directories_are_rejected() {
 fn corrupt_external_files_return_typed_errors() {
     let temporary = TemporaryDirectory::new();
     let nnue = fixed_network();
-    let conditions = conditions(&nnue, 1, 1, 1, 1, None, false);
+    let conditions = conditions(1, 1, 1, 1);
 
     let config_path = temporary.0.join("bad-config");
     fs::create_dir(&config_path).unwrap();
@@ -922,7 +898,7 @@ fn corrupt_external_files_return_typed_errors() {
 fn rejected_openings_resume_and_concurrency_preserve_bytes_and_statistics() {
     let temporary = TemporaryDirectory::new();
     let nnue = fixed_network();
-    let mut conditions = conditions(&nnue, 4, 2, 200, 1, None, false);
+    let mut conditions = conditions(4, 2, 200, 1);
     conditions.config.policy.opening_score_limit = 0;
     conditions.config.policy.adjudication_score = 1;
     conditions.config.policy.adjudication_plies = 5;
@@ -973,75 +949,47 @@ fn rejected_openings_resume_and_concurrency_preserve_bytes_and_statistics() {
     );
 }
 
-/// 同じファイルは再開でき、出力の除数が違えば再開を拒否する。
+/// 設定の比較はネットを読み直さず、異なる検査和で既存の出力を変更しない。
 #[test]
-fn resume_compares_entire_external_network_files() {
-    use minase::eval::nnue::read_network_file;
+fn resume_rejects_changed_network_digest_without_writing() {
     let temporary = TemporaryDirectory::new();
-    let path = temporary.0.join("network.bin");
-    let bytes = fs::read(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/nets/test-layer-stack.bin"
-    ))
-    .unwrap();
-    fs::write(&path, &bytes).unwrap();
-    let first = read_network_file(&path).unwrap();
-    let directory = temporary.0.join("output");
-    let (openings, openings_checksum) = opening_fixture(&temporary.0, "network", &[60; 2]);
-    let make_conditions = |checksum| {
-        GenerationConditions::new(
-            Rules::LISHOGI,
-            COMMIT.into(),
-            checksum,
-            7,
-            nz_u32(2),
-            nz_u32(1),
-            nz_u32(100),
-            0,
-            nz_u16(64),
-            nz_usize(1),
-            Some(openings_checksum.clone()),
-            false,
-        )
-        .unwrap()
-    };
-    let original = make_conditions(*first.sha256());
-    run(&directory, &original, first.network(), Some(&openings), 2);
-    let saved = fs::read(directory.join("teacher.mnsd")).unwrap();
-    assert_eq!(
-        Reader::new(saved.as_slice()).unwrap().header().game_count(),
-        2
+    let output = temporary.0.join("output");
+    let original = conditions(1, 1, 61, 1);
+    write_config(&output, &original);
+    write_chunk(
+        &output,
+        &original,
+        0,
+        &[synthetic_record(1, Value::AlphaBeta(9), Exclusion::None)],
+        Statistics {
+            black_wins: 1,
+            recorded_positions: 1,
+            ..Statistics::default()
+        },
     );
-    let same = read_network_file(&path).unwrap();
-    let resumed = run(
-        &directory,
-        &make_conditions(*same.sha256()),
-        same.network(),
-        Some(&openings),
-        1,
-    );
-    assert_eq!(resumed.chunks_reused, 2);
-    assert_eq!(fs::read(directory.join("teacher.mnsd")).unwrap(), saved);
+    fs::copy(output.join(chunk_mnsd_name(0)), output.join("teacher.mnsd")).unwrap();
+    let files = [
+        "config.json".to_owned(),
+        "teacher.mnsd".to_owned(),
+        chunk_mnsd_name(0),
+        chunk_summary_name(0),
+    ]
+    .map(|name| {
+        let path = output.join(name);
+        (fs::read(&path).unwrap(), path)
+    });
+    {
+        let (_lock, chunks) = open_output(&output, &original).unwrap();
+        assert_eq!(chunks.keys().copied().collect::<Vec<_>>(), [0]);
+    }
 
-    // 除数だけを変えた有効なネットも、ファイル全体の識別子で区別する。
-    let mut parameters = minase::eval::nnue::test_util::layer_stack_parameters();
-    parameters.fv_scale *= 2;
-    let replacement = minase::eval::nnue::LayerStackNetwork::new(parameters).unwrap();
-    fs::write(&path, replacement.encode()).unwrap();
-    let second = read_network_file(&path).unwrap();
-    assert_ne!(first.sha256(), second.sha256());
-    let error = generate_to_directory(
-        &directory,
-        &make_conditions(*second.sha256()),
-        second.network(),
-        Some(&openings),
-        nz_usize(1),
-    )
-    .err()
-    .expect("a different network must reject resume");
+    let mut changed = original.clone();
+    changed.config.network_checksum = hex(&[0x51; 32]);
     assert!(matches!(
-        error.get_ref().unwrap().downcast_ref::<OutputError>().unwrap(),
-        OutputError::ConfigMismatch(fields) if fields == &["network_checksum"]
+        open_output(&output, &changed),
+        Err(OutputError::ConfigMismatch(fields)) if fields == ["network_checksum"]
     ));
-    assert_eq!(fs::read(directory.join("teacher.mnsd")).unwrap(), saved);
+    for (bytes, path) in files {
+        assert_eq!(fs::read(path).unwrap(), bytes);
+    }
 }

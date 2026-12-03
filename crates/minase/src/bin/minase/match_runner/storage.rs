@@ -572,14 +572,14 @@ fn invalid_data(message: impl Into<String>) -> io::Error {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use minase::harness::{
         EvaluationRecord, GameRecord, OpeningRecord, ScoreBound, ScoreRecord, StopReasonRecord,
         StoredColor, TerminationRecord, TurnRecord, TurnResponse,
     };
 
-    struct Directory(std::path::PathBuf);
+    pub(in crate::match_runner) struct Directory(std::path::PathBuf);
     impl std::ops::Deref for Directory {
         type Target = std::path::Path;
         fn deref(&self) -> &Self::Target {
@@ -610,7 +610,7 @@ mod tests {
         )))
     }
 
-    fn manifest() -> RunManifest {
+    pub(in crate::match_runner) fn manifest() -> RunManifest {
         RunManifest {
             format_version: FORMAT_VERSION,
             ponder: false,
@@ -659,6 +659,54 @@ mod tests {
             },
             concurrency: 8,
         }
+    }
+
+    /// 完成した記録を置く。現在の実行ファイルや測定機は調べない。
+    pub(in crate::match_runner) fn write_resume_fixture(
+        test: &str,
+        manifest: &RunManifest,
+        pairs: &[PairRecord],
+    ) -> Directory {
+        let path = temporary_directory(test);
+        fs::create_dir(&*path).unwrap();
+        fs::create_dir(path.join(PAIRS_DIRECTORY)).unwrap();
+        let write = |name: &str, bytes: Vec<u8>| fs::write(path.join(name), bytes).unwrap();
+        write(MANIFEST_FILE, serde_json::to_vec(manifest).unwrap());
+        write(
+            "invocations.json",
+            serde_json::to_vec(&[Invocation {
+                runner: HarnessRecord {
+                    version: "fixture".into(),
+                    sha256: "0".repeat(64),
+                },
+                cpu: CpuRecord {
+                    model: "fixture".into(),
+                    physical_cores: Some(2),
+                    logical_cores: 2,
+                    physical_memory_bytes: Some(1024),
+                },
+                target_pairs: 1,
+            }])
+            .unwrap(),
+        );
+        write(
+            SUMMARY_FILE,
+            serde_json::to_vec(&RunSummary {
+                active_wall_time_ns: 1,
+                interrupted: false,
+                invocation_active: false,
+            })
+            .unwrap(),
+        );
+        for pair in pairs {
+            fs::write(
+                path.join(PAIRS_DIRECTORY)
+                    .join(pair_file_name(pair.pair_number)),
+                serde_json::to_vec(pair).unwrap(),
+            )
+            .unwrap();
+        }
+        path
     }
 
     fn game(candidate_color: StoredColor) -> GameRecord {
@@ -966,8 +1014,7 @@ mod tests {
     #[test]
     fn resume_rejects_old_versions_before_decoding_new_fields_without_writes() {
         for version in [4, 7, FORMAT_VERSION + 1] {
-            let path = temporary_directory("old-version");
-            drop(RunStore::create(&path, manifest(), 1).unwrap());
+            let path = write_resume_fixture("old-version", &manifest(), &[]);
             fs::write(
                 path.join(MANIFEST_FILE),
                 format!("{{\"format_version\":{version}}}"),
@@ -995,6 +1042,44 @@ mod tests {
                     bytes,
                     "version {version}: {name}"
                 );
+            }
+        }
+    }
+
+    #[test]
+    fn resume_rejects_missing_required_engine_fields() {
+        let original = manifest();
+        let path = write_resume_fixture("missing-engine-field", &original, &[]);
+        let original = serde_json::to_value(original).unwrap();
+        for side in ["candidate", "baseline"] {
+            for field in ["options", "network_sha256"] {
+                let mut saved = original.clone();
+                saved[side].as_object_mut().unwrap().remove(field).unwrap();
+                fs::write(
+                    path.join(MANIFEST_FILE),
+                    serde_json::to_vec(&saved).unwrap(),
+                )
+                .unwrap();
+                let files = || {
+                    [MANIFEST_FILE, "invocations.json", SUMMARY_FILE]
+                        .map(|name| fs::read(path.join(name)).unwrap())
+                };
+                let before = files();
+
+                let error = RunStore::resume(&path, None).unwrap_err();
+
+                assert_eq!(error.kind(), io::ErrorKind::InvalidData, "{side}.{field}");
+                let cause = error
+                    .get_ref()
+                    .unwrap()
+                    .downcast_ref::<serde_json::Error>()
+                    .unwrap();
+                assert_eq!(cause.classify(), serde_json::error::Category::Data);
+                assert!(
+                    cause.to_string().contains(&format!("`{field}`")),
+                    "{side}.{field}: {cause}"
+                );
+                assert_eq!(files(), before, "{side}.{field}");
             }
         }
     }

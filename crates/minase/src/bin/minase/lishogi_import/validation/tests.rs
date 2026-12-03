@@ -41,43 +41,98 @@ impl Drop for Directory {
 const VALID: &str = r#"{"id":"valid","moves":"","status":"resign","winner":"gote"}"#;
 
 #[test]
-fn invalid_input_has_the_specific_cause_and_line_number() {
-    let dir = Directory::new();
+fn input_contract_reports_the_specific_field_and_line() {
     for (field, value) in [
-        ("initialSfen", Value::Null),
-        ("initialSfen", json!("startpos")),
-        ("status", json!("draw")),
-        ("winner", Value::Null),
-        ("winner", json!("other")),
-        ("id", json!("valid")),
-        ("id", json!("")),
-        ("id", json!("with space")),
+        ("initialSfen", Some(Value::Null)),
+        ("initialSfen", Some(json!("startpos"))),
+        ("status", Some(json!("draw"))),
+        ("status", None),
+        ("winner", None),
+        ("winner", Some(Value::Null)),
+        ("winner", Some(json!("other"))),
     ] {
         let mut invalid: Value = serde_json::from_str(VALID).unwrap();
-        invalid["id"] = json!("invalid");
-        if field == "winner" && value.is_null() {
-            invalid.as_object_mut().unwrap().remove(field);
-        } else {
+        if let Some(value) = value {
             invalid[field] = value;
+        } else {
+            invalid.as_object_mut().unwrap().remove(field);
         }
-        let args = dir.arguments(&format!("{VALID}\n{invalid}\n"));
-        let error = run(args).unwrap_err();
-        let cause = error.get_ref().unwrap();
-        let contract = cause.downcast_ref::<ContractError>();
-        let correct = match field {
-            "initialSfen" => matches!(contract, Some(ContractError::InitialSfen { line: 2 })),
-            "status" => matches!(contract, Some(ContractError::Status { line: 2 })),
-            "winner" => matches!(contract, Some(ContractError::Winner { line: 2 })),
-            "id" if invalid["id"] == "valid" => {
-                matches!(contract, Some(ContractError::DuplicateId { line: 2, id }) if id == "valid")
-            }
-            "id" => matches!(
-                cause.downcast_ref::<ImportError>(),
-                Some(ImportError::InvalidId { line: 2 })
+        let input = input::parse_line(Ok(invalid.to_string()), 7).unwrap();
+        let error = recorded_result(&input, 7).unwrap_err();
+        let cause = error
+            .get_ref()
+            .unwrap()
+            .downcast_ref::<ContractError>()
+            .unwrap();
+        assert!(
+            matches!(
+                (field, cause),
+                ("initialSfen", ContractError::InitialSfen { line: 7 })
+                    | ("status", ContractError::Status { line: 7 })
+                    | ("winner", ContractError::Winner { line: 7 })
             ),
-            _ => unreachable!(),
+            "{invalid}: {cause:?}"
+        );
+    }
+    for id in ["", "with space"] {
+        let row = json!({"id": id, "moves": "", "status": "resign", "winner": "gote"});
+        let error = input::parse_line(Ok(row.to_string()), 7).err().unwrap();
+        assert!(matches!(
+            error.get_ref().unwrap().downcast_ref::<ImportError>(),
+            Some(ImportError::InvalidId { line: 7 })
+        ));
+    }
+}
+
+#[test]
+fn duplicate_id_in_two_rows_reports_the_second_line() {
+    let dir = Directory::new();
+    let args = dir.arguments(&format!("{VALID}\n{VALID}\n"));
+    let error = run(args).unwrap_err();
+    assert!(matches!(
+        error.get_ref().unwrap().downcast_ref::<ContractError>(),
+        Some(ContractError::DuplicateId { line: 2, id }) if id == "valid"
+    ));
+}
+
+#[test]
+fn replayed_result_matches_winner_reason_and_resignation() {
+    use minase_core::Color::{Black, White};
+    let royal = GameResult::Win {
+        winner: Black,
+        reason: WinReason::RoyalCapture,
+    };
+    let other_winner = GameResult::Win {
+        winner: White,
+        reason: WinReason::RoyalCapture,
+    };
+    let bare = GameResult::Win {
+        winner: Black,
+        reason: WinReason::BareKing,
+    };
+    let resign = GameResult::Win {
+        winner: White,
+        reason: WinReason::Resignation,
+    };
+    for (actual, recorded, accept) in [
+        (Some(royal), royal, true),
+        (Some(bare), bare, true),
+        (None, resign, true),
+        (Some(royal), other_winner, false),
+        (Some(royal), bare, false),
+        (None, royal, false),
+        (Some(royal), resign, false),
+    ] {
+        let result = validate_replayed_result(actual, recorded);
+        let matches_expected = if accept {
+            result.is_ok()
+        } else {
+            matches!(result, Err(ReplayExclusion::ResultMismatch))
         };
-        assert!(correct, "{invalid}: {error:?}");
+        assert!(
+            matches_expected,
+            "replayed {actual:?}, recorded {recorded:?}"
+        );
     }
 }
 

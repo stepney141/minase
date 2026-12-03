@@ -1,23 +1,6 @@
 use super::*;
-use crate::eval::nnue::read_network_file;
-
-/// 診断モジュールがない no-default-features でも往復試験が使う出力先。
-struct RoundTripDirectory(std::path::PathBuf);
-
-impl RoundTripDirectory {
-    fn new() -> Self {
-        let path =
-            std::env::temp_dir().join(format!("minase-nnue-roundtrip-{}", std::process::id()));
-        std::fs::create_dir(&path).unwrap();
-        Self(path)
-    }
-}
-
-impl Drop for RoundTripDirectory {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
+use crate::eval::nnue::decode_network_file;
+use sha2::{Digest, Sha256};
 
 fn error(bytes: &[u8]) -> FormatError {
     match Network::decode(bytes) {
@@ -53,17 +36,14 @@ fn replace_arch(bytes: &[u8], arch: &str) -> Vec<u8> {
 
 #[test]
 fn roundtrips_and_dispatch_for_both_structures() {
-    let directory = RoundTripDirectory::new();
     for original in [
-        Network::LayerStack(fixed_layer_stack()),
-        Network::Simple(fixed_simple()),
+        Network::LayerStack(LayerStackNetwork::new(small_layer()).unwrap()),
+        Network::Simple(SimpleNetwork::new(small_simple()).unwrap()),
     ] {
         let bytes = original.encode();
-        let path = directory
-            .0
-            .join(format!("{:?}.bin", original.feature_set()));
-        std::fs::write(&path, &bytes).unwrap();
-        let file = read_network_file(&path).unwrap();
+        let file = decode_network_file(&bytes).unwrap();
+        let expected: [u8; 32] = Sha256::digest(&bytes).into();
+        assert_eq!(file.sha256(), &expected);
         let loaded = file.network();
         assert_eq!(original.feature_set(), loaded.feature_set());
         assert_eq!(original.width(), loaded.width());
