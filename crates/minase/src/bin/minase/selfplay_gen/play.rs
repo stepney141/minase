@@ -470,7 +470,8 @@ fn play_game_with_search(
         let search_result = match first_search.take() {
             Some(result) => result,
             None => {
-                let budget = if let Some(sparse) = settings.sparse_search.filter(|_| !record_value) {
+                let budget = if let Some(sparse) = settings.sparse_search.filter(|_| !record_value)
+                {
                     (SearchKind::Cheap, sparse.cheap_nodes.get())
                 } else {
                     (SearchKind::Full, settings.nodes)
