@@ -8,10 +8,15 @@ use minase_core::{
 
 use super::{Driver, EvaluationRequest};
 use crate::nn::{Evaluator, NnError, Query};
-use crate::search::{SearchLimits, SearchSnapshot};
+use crate::search::{SearchHandle, SearchLimits, SearchSnapshot};
+use std::sync::atomic::Ordering;
 
 pub(crate) const SCALE: f32 = 1072.65;
 pub(super) const CAPACITY: usize = 1024 * 1024;
+
+pub(crate) fn has_ponderhit(handle: &SearchHandle) -> bool {
+    handle.hit_ns.load(Ordering::Relaxed) != u64::MAX
+}
 
 pub(super) fn rules(repetition: RepetitionRule) -> Rules {
     Rules {

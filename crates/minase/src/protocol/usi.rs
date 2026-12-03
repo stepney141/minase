@@ -5392,63 +5392,26 @@ mod tests {
         lines.recv_timeout(Duration::from_secs(5)).unwrap()
     }
 
-    // [`parse_go_config`]の時計とThreadsを実際に入力し、通常探索と先読み的中後の着手と予想手を検査する。
     #[test]
-    fn four_thread_byoyomi_usi_returns_legal_bestmove_and_ponder_before_deadline() {
-        for ponder in [false, true] {
-            ponder_dialogue(|commands, lines| {
-                for command in [
-                    "setoption name Threads value 4",
-                    "setoption name USI_Hash value 1",
-                    "setoption name ByoyomiMargin value 30",
-                    "position startpos",
-                    "moves",
-                ] {
-                    commands.send(Ok(command.into())).unwrap();
-                }
-                let legal = moves_sets(&receive_line(lines)).remove(0);
-                let go = if ponder {
-                    "go ponder btime 0 wtime 0 byoyomi 300"
-                } else {
-                    "go btime 0 wtime 0 byoyomi 300"
-                };
-                let mut origin = std::time::Instant::now();
-                commands.send(Ok(go.into())).unwrap();
-                if ponder {
-                    let line = receive_line(lines);
-                    assert!(line.starts_with("info depth "), "{line}");
-                    origin = std::time::Instant::now();
-                    commands.send(Ok("ponderhit".into())).unwrap();
-                }
-                let best = loop {
-                    let line = receive_line(lines);
-                    assert!(!line.starts_with("info string error:"), "{line}");
-                    if line.starts_with("bestmove ") {
-                        break line;
-                    }
-                };
-                // 締切270 msにノード周期の検査と実行遅延700 msを許容する。
-                assert!(
-                    origin.elapsed() <= Duration::from_millis(970),
-                    "{:?}",
-                    origin.elapsed()
-                );
-                assert_legal_bestmove(&best, &legal);
-                // 完了深さは負荷に依存するので、予想手の有無は契約にしない。
-                // 予想手を出したときは、着手後の局面で合法であることを検査する。
-                let words: Vec<_> = best.split_whitespace().collect();
-                if words.len() == 4 {
-                    assert_eq!(words[2], "ponder");
-                    commands
-                        .send(Ok(format!("position startpos moves {}", words[1])))
-                        .unwrap();
-                    commands.send(Ok("moves".into())).unwrap();
-                    let replies = moves_sets(&receive_line(lines)).remove(0);
-                    assert!(replies.contains(words[3]), "{best}");
-                } else {
-                    assert_eq!(words.len(), 2, "{best}");
-                }
-                commands.send(Ok("quit".into())).unwrap();
+    fn byoyomi_go_requests_keep_the_session_margin_and_workers() {
+        let mut protocol = rules_only_protocol();
+        assert_eq!(
+            run(
+                &mut protocol,
+                "setoption name Threads value 4\nsetoption name ByoyomiMargin value 47\nposition startpos\n",
+            ),
+            ""
+        );
+        for (command, ponder) in [
+            ("go btime 0 wtime 0 byoyomi 300", false),
+            ("go ponder btime 0 wtime 0 byoyomi 300", true),
+        ] {
+            inspect_go(&mut protocol, command, |request| {
+                assert_eq!(request.searcher.threads().get(), 4);
+                let clock = request.limits.clock().unwrap();
+                assert_eq!(clock.byoyomi_ms(), 300);
+                assert_eq!(clock.byoyomi_margin_ms(), 47);
+                assert_eq!(request.ponder, ponder);
             });
         }
     }

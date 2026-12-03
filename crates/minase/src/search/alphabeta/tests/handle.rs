@@ -278,14 +278,22 @@ fn infinite_limits_stop_only_on_external_request() {
 }
 
 // 主ワーカーは深さ1から1ずつ深め、窓内で完了した反復ごとにProgressを1回送る。
-// ノード数と経過時間は累積値なので減少しない。
+// ノード数は累積値なので減少しない。
 #[test]
 fn progress_depths_start_at_one_and_increase_by_one() {
     let midgame = quiet_midgame();
     let mut snapshot = snapshot_for(&midgame);
     snapshot.root_moves.truncate(1);
     let root_move = snapshot.root_moves[0];
-    let handle = start(snapshot, depth_limits(6), 81, DEFAULT_THREADS, small_tt());
+    let elapsed = Duration::from_millis(23);
+    let handle = start_with_clock(
+        snapshot,
+        depth_limits(6),
+        81,
+        DEFAULT_THREADS,
+        small_tt(),
+        Arc::new(ManualClock::new(elapsed)),
+    );
     let events = drain_raw(&handle);
     assert!(events.iter().all(|event| event.search_id() == 81));
     let (progress, finished) = event_reports(events);
@@ -293,7 +301,8 @@ fn progress_depths_start_at_one_and_increase_by_one() {
 
     let depths: Vec<u32> = progress.iter().map(|entry| entry.0).collect();
     assert_eq!(depths, vec![1, 2, 3, 4, 5, 6]);
-    for (_, _, _, _, pv) in &progress {
+    for (_, _, _, event_elapsed, pv) in &progress {
+        assert_eq!(*event_elapsed, elapsed);
         assert_eq!(pv.first(), Some(&root_move));
         assert_pv_is_legal(&midgame, pv);
     }
@@ -303,22 +312,61 @@ fn progress_depths_start_at_one_and_increase_by_one() {
     assert_eq!(finished.stop_reason, StopReason::DepthCompleted);
     assert_eq!(finished.pv.first(), Some(&finished.best_move));
     assert_pv_is_legal(&midgame, &finished.pv);
-    let mut elapsed: Vec<_> = progress.iter().map(|entry| entry.3).collect();
-    elapsed.push(finished.elapsed);
-    assert!(elapsed.windows(2).all(|pair| pair[0] <= pair[1]));
+    assert_eq!(finished.elapsed, elapsed);
 
     // 境界: depth=1では深さ列は[1]のみ。
-    let handle = start(
+    let handle = start_with_clock(
         snapshot_for(&midgame),
         depth_limits(1),
         82,
         DEFAULT_THREADS,
         small_tt(),
+        Arc::new(ManualClock::new(elapsed)),
     );
-    let (progress, _) = event_reports(drain_raw(&handle));
+    let (progress, finished) = event_reports(drain_raw(&handle));
     handle.join().expect("search thread must not panic");
     let depths: Vec<u32> = progress.iter().map(|entry| entry.0).collect();
     assert_eq!(depths, vec![1]);
+    assert_eq!(progress[0].3, elapsed);
+    assert_eq!(finished.elapsed, elapsed);
+}
+
+#[test]
+fn progress_and_completion_sample_the_clock_at_each_boundary() {
+    let snapshot = snapshot_for(&bare_kings());
+    let first = Duration::from_millis(23);
+    let second = Duration::from_millis(41);
+    let completion = Duration::from_millis(89);
+    let clock = ManualClock::new(first);
+    let outcome = run_search_team(
+        test_network().into(),
+        &snapshot.position,
+        snapshot.rules(),
+        snapshot.repetition(),
+        snapshot.draw_value(),
+        &snapshot.root_moves,
+        snapshot.multi_pv(),
+        &snapshot.history_keys,
+        &depth_limits(2),
+        &AtomicBool::new(false),
+        DEFAULT_THREADS,
+        &small_tt(),
+        &mut crate::search::HistoryTables::new(DEFAULT_THREADS),
+        Some(&|progress| {
+            let depth = progress.lines[0].depth;
+            let (expected, next) = match depth {
+                1 => (first, second),
+                2 => (second, completion),
+                _ => panic!("unexpected progress depth: {depth}"),
+            };
+            assert_eq!(progress.elapsed, expected, "depth {depth}");
+            clock.set(next);
+        }),
+        &clock,
+        &AtomicU64::new(0),
+        false,
+    );
+    assert_eq!(outcome.elapsed, completion);
 }
 
 // joinは全ワーカーの終了後に置換表を返し、次の探索で再利用できる。

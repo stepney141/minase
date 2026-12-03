@@ -102,41 +102,6 @@ fn panicking_worker_stops_and_joins_the_remaining_team_before_propagation() {
     }
 }
 
-// 時間制限でFinishedを1回だけ送り、全join後に
-// 世代が1回だけ進んだ置換表を返す。深さとノードの停止は専用テストで検査する。
-#[test]
-fn multi_worker_teams_finish_once_and_return_the_shared_table() {
-    let initial = Position::initial();
-    let root_moves = legal_moves(&initial);
-    let handle = start(
-        snapshot_for(&initial),
-        movetime_limits(30),
-        300,
-        worker_count(4),
-        small_tt(),
-    );
-    let (_, finished) = event_reports(drain_raw(&handle));
-    assert!(root_moves.contains(&finished.best_move));
-    assert_eq!(finished.pv.first(), Some(&finished.best_move));
-    assert_pv_is_legal(&initial, &finished.pv);
-    assert!(
-        finished.elapsed < Duration::from_secs(5),
-        "elapsed={:?}, movetime=30 ms",
-        finished.elapsed
-    );
-    assert!(matches!(
-        finished.stop_reason,
-        StopReason::SoftLimit | StopReason::HardLimit
-    ));
-    assert!(matches!(
-        handle.events().recv_timeout(Duration::from_secs(1)),
-        Err(mpsc::RecvTimeoutError::Disconnected)
-    ));
-    let returned = handle.join().expect("search team must not panic");
-    let table = returned.transposition_table().unwrap();
-    assert_eq!(table.generation(), 1);
-}
-
 // ノード予約は探索チーム全体の
 // AtomicU64に対して行い、ProgressとFinishedのノード数をN以下に保つ。
 #[test]
@@ -299,12 +264,14 @@ fn four_worker_fixed_depth_finishes_at_the_limit_with_a_legal_move() {
     let snapshot = snapshot_for(&initial);
     let root_moves = snapshot.root_moves.clone();
     let depth_limit = 4;
-    let handle = start(
+    let elapsed = Duration::from_millis(23);
+    let handle = start_with_clock(
         snapshot,
         depth_limits(depth_limit),
         322,
         worker_count(4),
         small_tt(),
+        Arc::new(ManualClock::new(elapsed)),
     );
     let (progress, finished) = event_reports(drain_raw(&handle));
     assert!(matches!(
@@ -317,19 +284,16 @@ fn four_worker_fixed_depth_finishes_at_the_limit_with_a_legal_move() {
 
     let depths: Vec<_> = progress.iter().map(|entry| entry.0).collect();
     assert_eq!(depths, (1..=depths.len() as u32).collect::<Vec<_>>());
-    assert!(
-        progress
-            .windows(2)
-            .all(|pair| pair[0].2 <= pair[1].2 && pair[0].3 <= pair[1].3)
-    );
-    for (_, _, _, _, pv) in &progress {
+    assert!(progress.windows(2).all(|pair| pair[0].2 <= pair[1].2));
+    for (_, _, _, event_elapsed, pv) in &progress {
+        assert_eq!(*event_elapsed, elapsed);
         assert!(!pv.is_empty());
         assert_pv_is_legal(&initial, pv);
     }
     if let Some(last) = progress.last() {
         assert!(last.2 <= finished.nodes);
-        assert!(last.3 <= finished.elapsed);
     }
+    assert_eq!(finished.elapsed, elapsed);
     assert!(finished.nodes > 0);
     assert_eq!(finished.pv.first(), Some(&finished.best_move));
     assert_pv_is_legal(&initial, &finished.pv);

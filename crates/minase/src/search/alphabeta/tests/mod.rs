@@ -727,6 +727,24 @@ fn start(
     threads: NonZeroUsize,
     tt: TranspositionTable,
 ) -> SearchHandle {
+    start_with_clock(
+        snapshot,
+        limits,
+        search_id,
+        threads,
+        tt,
+        Arc::new(crate::search::clock::MonotonicClock::new()),
+    )
+}
+
+fn start_with_clock(
+    snapshot: SearchSnapshot,
+    limits: SearchLimits,
+    search_id: u64,
+    threads: NonZeroUsize,
+    tt: TranspositionTable,
+    clock: Arc<dyn SearchClock>,
+) -> SearchHandle {
     start_search_with_clock(
         crate::search::alphabeta::Engine {
             settings: Settings::Native {
@@ -742,7 +760,7 @@ fn start(
         limits,
         search_id,
         false,
-        Arc::new(crate::search::clock::MonotonicClock::new()),
+        clock,
     )
 }
 
