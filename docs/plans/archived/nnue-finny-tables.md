@@ -234,7 +234,7 @@ null moveでは文脈が変わらないので、全再計算も表の参照も�
 
 ## 実装フェーズ
 
-実装はコーディングエージェントへ委任し、Claudeが設計の確定とレビューを担う（[委任の手引き](../../guides/codex-delegation.md)）。
+実装はコーディングエージェントへ委任し、Claudeが設計の確定とレビューを担う（[委任の手引き](https://github.com/stepney141/minase/blob/444a6eedb0dfb2bc244abb91e0739e2b1833a3b9/docs/guides/codex-delegation.md)）。
 masterから本書のブランチ`nnue-finny-tables`を切り、worktreeで作業する。
 各フェーズの完了条件にある「検証」は、「検証」の節のコマンドがすべて通ることを指す。
 

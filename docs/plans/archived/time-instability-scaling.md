@@ -149,7 +149,7 @@ T7は、同じ設計書のA5が実装した窓の読む深さの式（`root.rs`�
 SPSAの手順と既定の設定は[SPSAによる係数調整の手引き](../../guides/spsa.md)に、対局の手順は[SPRTの手引き](../../guides/sprt.md)に従う。
 時間切れの事前確認、SPSAのセッション、候補の事前対局、およびSTCは、[探索の関数形の見直しの統括計画](search-forms.md)に従い、vast.aiで借りる調整機で行う。
 測定機はlishogiのBotと共用するので、測定機での対局の同時対局数は16を上限とする。
-実装はcodexへ委任する（[委任の手引き](../../guides/codex-delegation.md)）。
+実装はcodexへ委任する（[委任の手引き](https://github.com/stepney141/minase/blob/444a6eedb0dfb2bc244abb91e0739e2b1833a3b9/docs/guides/codex-delegation.md)）。
 
 本書は次の4つのADRの決定の一部を変える。
 採用した場合は、完了時に新しいADRで置き換え、変えずに残る決定も新しいADRへ引き継ぐ。

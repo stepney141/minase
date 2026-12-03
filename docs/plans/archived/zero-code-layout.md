@@ -215,7 +215,7 @@ Rustの子モジュールは親モジュールの非公開のフィールドを�
 ## 実装フェーズ
 
 各フェーズを1コミットとし、移動だけのコミットと挙動に関わるコミットを分ける。
-実装は[codexへの実装委任の手引き](../../guides/codex-delegation.md)に従って委任する。
+実装は[codexへの実装委任の手引き](https://github.com/stepney141/minase/blob/444a6eedb0dfb2bc244abb91e0739e2b1833a3b9/docs/guides/codex-delegation.md)に従って委任する。
 同じ手引きのとおりcodexはworktreeでコミットできないので、1回の委任を1フェーズとし、委任元が検証してコミットする。
 
 後のフェーズで参照が壊れないように、測定用のcrateを先に消す。
@@ -268,5 +268,5 @@ Rustの子モジュールは親モジュールの非公開のフィールドを�
 - [借りる機械の操作の手引き](../../guides/alphazero-machines.md)
 - [ネットの出力の照合の手引き](../../guides/alphazero-network-check.md)
 - [テストの手引き](../../guides/testing-minase-rules.md)
-- [codexへの実装委任の手引き](../../guides/codex-delegation.md)
+- [codexへの実装委任の手引き](https://github.com/stepney141/minase/blob/444a6eedb0dfb2bc244abb91e0739e2b1833a3b9/docs/guides/codex-delegation.md)
 - [学習ツールの再配置](train-tools-layout.md)：測定スクリプトのパスを書き換えた先例

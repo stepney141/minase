@@ -88,7 +88,7 @@ SPSAの手順と既定の設定は[SPSAによる係数調整の手引き](../../
 測定機はlishogiのBotと計算資源を共用するので、測定機での対局の同時対局数は16を上限とする。
 時間切れの事前確認とSPSAのセッションは、[探索の関数形の見直しの統括計画](search-forms.md)に従い、vast.aiで借りる調整機で行う。
 事前対局と採否測定も、統括計画に従い、SPSAを終えた同じ調整機で、時間制御を換算せずに行う。
-実装はcodexへ委任する（[委任の手引き](../../guides/codex-delegation.md)）。
+実装はcodexへ委任する（[委任の手引き](https://github.com/stepney141/minase/blob/444a6eedb0dfb2bc244abb91e0739e2b1833a3b9/docs/guides/codex-delegation.md)）。
 
 後続の設計書とは、次のように分担する。
 F0が導入するcutNodeとallNode、およびF1の準備が導入するttPvは、後続の設計書がそれぞれの範囲で使う。

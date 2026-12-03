@@ -81,7 +81,7 @@ NNUEの設計書のフェーズ2とフェーズ3の成果（`crates/minase/src/e
 GPUはRTX 3060 Ti（8 GB）、CUDAツールキットは13.4（`/opt/cuda`、nvccとlibnvrtc）、Rustはstableの1.98である。
 cudarc 0.19.10は、`driver`、`nvrtc`、`dynamic-loading`、`cuda-13040`のfeatureで使う。`dynamic-loading`は`libcuda`を実行時に読み込むので、GPUのない環境でもビルドとCPUのテストができる。この組合せで、本環境でNVRTCのコンパイルとカーネル起動が動くことを起案時に確かめた。
 学習の実行とGPUのテストは本環境で行い、codexへは委任しない（[教訓](../../lessons/run-gpu-training-outside-codex-sandbox.md)）。
-codexはネットワークを使えないので、依存の追加は委任元が行って`Cargo.lock`を確定させる（[手引き](../../guides/codex-delegation.md)）。起案時にcudarc、memmap2、clap、serde、serde_json、sha2を入れた。
+codexはネットワークを使えないので、依存の追加は委任元が行って`Cargo.lock`を確定させる（[手引き](https://github.com/stepney141/minase/blob/444a6eedb0dfb2bc244abb91e0739e2b1833a3b9/docs/guides/codex-delegation.md)）。起案時にcudarc、memmap2、clap、serde、serde_json、sha2を入れた。
 測定機はlishogiのBotと教師データの生成と共用するので、学習の試走は進行中の処理を確かめてから始める（[教訓](../../lessons/check-running-measurements-before-cpu-load.md)）。
 
 ## 設計判断
@@ -670,7 +670,7 @@ Pythonの学習器`train-nnue train`の扱い（削除か保持か）を利用�
 ## 参考資料
 
 - [NNUE学習器の速度の調査](../../research/nnue-trainer-speed.md)、[NNUEの共通土台と初代のネットの設計書](nnue-replacement.md)、[学習の記録](../../measurements/nnue-replacement/nnue-replacement-training.md)
-- [codexへの実装委任の手引き](../../guides/codex-delegation.md)、[GPUを要する学習はcodexへ委任しない](../../lessons/run-gpu-training-outside-codex-sandbox.md)
+- [codexへの実装委任の手引き](https://github.com/stepney141/minase/blob/444a6eedb0dfb2bc244abb91e0739e2b1833a3b9/docs/guides/codex-delegation.md)、[GPUを要する学習はcodexへ委任しない](../../lessons/run-gpu-training-outside-codex-sandbox.md)
 - tatara（[SH11235/tatara](https://github.com/SH11235/tatara)、コミット`db08ed2`）: `crates/nnue-train/src/dataloader.rs`、`crates/cuda-native-runtime/kernels/native_kernels.cu`、`bins/nnue_train/src/trainer_common.rs`、`bins/nnue_train/src/trainer_layerstack.rs`、`bins/nnue_train/src/tests/gpu_cpu_equivalence_tests.rs`、`docs/decisions/2026-06-12-ft-factorizer.md`
 - bullet（BulletOu同梱のフォーク、HEAD `cc202f3`）: `crates/gpu/src/pointwise/write.rs`、`crates/gpu/src/runtime/cuda.rs`、`crates/trainer/src/optimiser/adam.rs`
 - variant-nnue-pytorch（HEAD `749db94`）: `feature_transformer.py`

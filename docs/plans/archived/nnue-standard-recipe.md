@@ -384,7 +384,7 @@ minaseのlishogi Botも、この規則セットで対局している。
 ### フェーズ2　連続生成スクリプトの変更（完了）
 
 「連続生成スクリプトの変更」のとおりに改める。
-実装はcodexへ委任し、テストの事例は設計者が指示書で与える（[手引き](../../guides/testing-minase-rules.md)、[委任の手引き](../../guides/codex-delegation.md)）。
+実装はcodexへ委任し、テストの事例は設計者が指示書で与える（[手引き](../../guides/testing-minase-rules.md)、[委任の手引き](https://github.com/stepney141/minase/blob/444a6eedb0dfb2bc244abb91e0739e2b1833a3b9/docs/guides/codex-delegation.md)）。
 フェーズ1と並行してよい。
 完了条件は、次をテストで確かめていることである。
 
@@ -403,7 +403,7 @@ minaseのlishogi Botも、この規則セットで対局している。
 
 本書のブランチ`nnue-standard-recipe`をmasterまで進め、「学習の長さと書き出すネット」の節のとおりに、学習器と連続生成スクリプトを改める。
 同じ変更で、[学習の手引き](../../guides/nnue-training.md)の標準レシピ、手順、保存物、再開、およびオプション一覧と、[ファイル形式の一覧](../../guides/file-formats.md)の学習器の保存物の行を改める。
-実装はcodexへ委任し、テストの事例は設計者が指示書で与える（[手引き](../../guides/testing-minase-rules.md)、[委任の手引き](../../guides/codex-delegation.md)）。
+実装はcodexへ委任し、テストの事例は設計者が指示書で与える（[手引き](../../guides/testing-minase-rules.md)、[委任の手引き](https://github.com/stepney141/minase/blob/444a6eedb0dfb2bc244abb91e0739e2b1833a3b9/docs/guides/codex-delegation.md)）。
 完了条件は、次をテストで確かめていることである。
 
 - 学習が`--superbatches`×`--batches-per-superbatch`回の更新ちょうどで終わり、教師の量を変えても更新回数が変わらない。
