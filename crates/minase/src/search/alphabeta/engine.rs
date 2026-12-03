@@ -37,8 +37,8 @@ impl Settings {
     }
 }
 
-// 対局内での表の持ち越しと消去の理由は
-// `docs/adr/carry-histories-and-correction-histories-within-a-game.md` にある。
+// 対局内での表の持ち越しと消去の理由は、次のADRにある。
+// docs/adr/carry-histories-within-a-game-and-allocate-them-when-the-native-searcher-is-prepared.md
 /// Persistent per-game state for alpha-beta search.
 ///
 /// Owns the transposition table, move-ordering and correction history tables, configured worker

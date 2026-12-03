@@ -84,7 +84,7 @@ continuation correction historyは2手前、4手前、6手前の順に更新し�
 根の探索も、完了したときに同じ条件で局面の表を更新する。
 
 7つの重みと2つの更新量はSPSAで調整し、表の上限、初期値、更新の倍率、更新量の切り詰め、および1061/1024はStockfishの値で固定する。
-表の寿命と共有の範囲は[historyの持ち越しのADR](carry-histories-and-correction-histories-within-a-game.md)が、補正量のLMRでの使い方は[LMRのADR](reduce-all-later-moves-and-root-moves-by-lmr-with-stat-score-and-correction.md)が定める。
+表の寿命と共有の範囲は[historyの持ち越しのADR](archive/carry-histories-and-correction-histories-within-a-game.md)が、補正量のLMRでの使い方は[LMRのADR](reduce-all-later-moves-and-root-moves-by-lmr-with-stat-score-and-correction.md)が定める。
 
 ## 検討した代案
 

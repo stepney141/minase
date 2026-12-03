@@ -37,5 +37,5 @@ LMRを捕獲手にも適用するので（[LMRのADR](reduce-all-later-moves-and
 ## 結果
 
 更新と並べ替えの式は`crates/minase/src/search/alphabeta/capture_history.rs`と`ordering.rs`の`HistoryUpdates`、`capture_stat_score`のdocコメントにあり、係数の現行値は`params.rs`にある。
-寿命は[持ち越しのADR](carry-histories-and-correction-histories-within-a-game.md)が定める。
+寿命は[持ち越しのADR](archive/carry-histories-and-correction-histories-within-a-game.md)が定める。
 変更の効果は、[SPSAの記録](../measurements/history-forms/history-forms.md)と[STCの記録](../measurements/history-forms/history-forms-stc.md)にある。

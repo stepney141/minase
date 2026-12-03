@@ -1,5 +1,6 @@
 //! history表の対局内持ち越しとUSIライフサイクルの検査。
-//! 理由は`docs/adr/carry-histories-and-correction-histories-within-a-game.md`にある。
+//! 理由は次のADRにある。
+//! docs/adr/carry-histories-within-a-game-and-allocate-them-when-the-native-searcher-is-prepared.md
 
 use super::*;
 use crate::search::history_decay_for_test;

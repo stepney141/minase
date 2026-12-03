@@ -1,5 +1,6 @@
 //! butterfly履歴と捕獲履歴は対局内で持ち越し、根の探索前に減衰させる。
-//! 採用理由はdocs/adr/carry-histories-and-correction-histories-within-a-game.md。
+//! 採用理由は次のADRにある。
+//! docs/adr/carry-histories-within-a-game-and-allocate-them-when-the-native-searcher-is-prepared.md
 
 use super::*;
 use crate::search::HistoryTables;

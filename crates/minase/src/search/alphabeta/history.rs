@@ -286,8 +286,8 @@ const PAWN_KEYS: [u64; COLOR_COUNT * 2 * BOARD_SQUARE_COUNT] = {
     keys
 };
 
-// 各表の寿命と共有範囲の判断は
-// `docs/adr/carry-histories-and-correction-histories-within-a-game.md` にある。
+// 各表の寿命と共有範囲の判断は、次のADRにある。
+// docs/adr/carry-histories-within-a-game-and-allocate-them-when-the-native-searcher-is-prepared.md
 // 探索チームは根の探索ごとにワーカー別の2表（butterfly history と捕獲履歴）だけを、それぞれ
 // HistoryDecay% と CaptureHistoryDecay% へ減衰させる。Continuation history、pawn history、
 // 5つの局面補正表、およびワーカーごとの continuation correction history は減衰させずに持ち越す。

@@ -76,7 +76,7 @@ HalfKP_vmのネットは`network/simple.rs`の`SimpleNetwork`で、第1層の幅
 子へ降りる前に親の累算値は必ず確定するので、差分の連鎖は途切れない。全再計算が起きるのは、探索の根と、新しい文脈がある視点で文脈が変わったときだけである。
 累算器は列挙型`SearchEvaluator`（`network/evaluator.rs`）が深さごとに持ち、探索ごとに作られる。HalfKP_vmのネットで探索するときは、その値`SearchEvaluator::Simple`が使われる。
 ワーカーは探索のたびに`thread::scope`で作り直される（`search/alphabeta/team.rs`の`run_worker_team`）。探索をまたいでワーカーごとに残る状態は、`HistoryTables`（`search/alphabeta/history.rs`）だけが持つ。
-`HistoryTables`は、[対局内で履歴を持ち越す設計判断の記録（ADR）](../../adr/carry-histories-and-correction-histories-within-a-game.md)に従って対局の間は保持され、次の契機で消去または作り直される。
+`HistoryTables`は、[対局内で履歴を持ち越す設計判断の記録（ADR）](../../adr/archive/carry-histories-and-correction-histories-within-a-game.md)に従って対局の間は保持され、次の契機で消去または作り直される。
 
 - 将棋の思考エンジンの通信規約USIで動くエンジン（`search/alphabeta/engine.rs`と`protocol/usi.rs`）では、新規対局、規則セットの設定、引き分けの評価値の変更、`EvalFile`、および`USI_Hash`の設定で消去し、`Threads`の値が変わると作り直す。
 - 教師生成（`crates/minase/src/bin/minase/selfplay_gen/play.rs`）は、対局ごとに作り直し、さらに開始局面の候補を探索するたびに消去する。採用した候補の探索結果は、対局の最初の手に使う。
