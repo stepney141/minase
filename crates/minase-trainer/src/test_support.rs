@@ -119,3 +119,18 @@ pub(crate) fn nnue_args() -> crate::nnue::train::Args {
     ])
     .args
 }
+
+pub(crate) fn write_npz_members(
+    output: impl std::io::Write,
+    members: &std::collections::BTreeMap<String, crate::nn::npz::Array>,
+) {
+    let mut writer = crate::nn::npz::Writer::new(output);
+    for (key, array) in members {
+        writer
+            .member(key, &array.dtype, &array.shape, array.data.len(), |out| {
+                out.write_all(&array.data)
+            })
+            .unwrap();
+    }
+    writer.finish().unwrap();
+}

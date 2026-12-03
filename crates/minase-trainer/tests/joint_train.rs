@@ -263,6 +263,9 @@ fn continuous_and_resumed_training_match_all_weights_states_losses_and_outputs()
     split.patience = 7;
     split.threads = Some(3);
     split.resume = Some(split.output_dir.clone());
+    checkpoint_contract::rejects_changed_checkpoint_inputs(&split.output_dir, || {
+        joint::train(split.clone()).unwrap_err()
+    });
     joint::train(split.clone()).unwrap();
     for name in ["latest.npz", "best.npz"] {
         compare_checkpoints(&args.output_dir.join(name), &split.output_dir.join(name));

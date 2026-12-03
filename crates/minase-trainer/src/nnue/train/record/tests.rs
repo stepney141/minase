@@ -2,12 +2,12 @@ use super::*;
 use crate::nnue::train::store::DatasetInfo;
 use crate::{
     nn::checkpoint::{Configuration, MismatchField},
-    test_support::{TempDir, nnue_args},
+    test_support::{TempDir, nnue_args, two_games},
 };
 
-fn config(args: &Args) -> Configuration {
+fn config(args: &Args, paths: Vec<&Path>) -> Configuration {
     let info = DatasetInfo {
-        paths: vec![],
+        paths,
         classes: &[],
         lambdas: &[],
         training: 1,
@@ -26,7 +26,7 @@ fn config(args: &Args) -> Configuration {
 #[test]
 fn nnue_resume_settings_include_bucket_count_and_exclude_budget() {
     let mut args = nnue_args();
-    let saved = config(&args);
+    let saved = config(&args, vec![]);
     assert_eq!(saved.preprocessing["updates_per_epoch"], 1);
     let mut without_epoch_size = saved.clone();
     without_epoch_size
@@ -45,10 +45,10 @@ fn nnue_resume_settings_include_bucket_count_and_exclude_budget() {
     args.threads = Some(3);
     args.validation_sample = 2;
     args.validation_superbatches = 3.try_into().unwrap();
-    saved.check(&config(&args)).unwrap();
+    saved.check(&config(&args, vec![])).unwrap();
     args.buckets = 2;
     assert!(matches!(
-        saved.check(&config(&args)),
+        saved.check(&config(&args, vec![])),
         Err(crate::nn::Error::CheckpointMismatch(
             MismatchField::Settings
         ))
@@ -65,9 +65,20 @@ fn nnue_resume_settings_include_bucket_count_and_exclude_budget() {
         let mut args = nnue_args();
         change(&mut args);
         assert!(
-            matches!(saved.check(&config(&args)), Err(crate::nn::Error::CheckpointMismatch(actual)) if actual == field)
+            matches!(saved.check(&config(&args, vec![])), Err(crate::nn::Error::CheckpointMismatch(actual)) if actual == field)
         );
     }
+
+    let dir = TempDir::new();
+    let teacher = dir.join("teacher.mnsd");
+    let copy = dir.join("teacher-copy.mnsd");
+    two_games(&teacher);
+    std::fs::copy(&teacher, &copy).unwrap();
+    let args = nnue_args();
+    assert!(matches!(
+        config(&args, vec![&teacher]).check(&config(&args, vec![&copy])),
+        Err(crate::nn::Error::CheckpointMismatch(MismatchField::Inputs))
+    ));
 }
 
 #[test]
@@ -75,12 +86,12 @@ fn resume_configuration_normalizes_named_and_coded_rules() {
     // Article 33(6): the named Lishogi set denotes this exact code set.
     let mut args = nnue_args();
     args.rules = "lishogi".into();
-    let named = config(&args);
+    let named = config(&args, vec![]);
     args.rules = "L1,L2,P0,P3,R1,E1,E3".into();
-    let coded = config(&args);
+    let coded = config(&args, vec![]);
     assert_eq!(named.settings["rules"], args.rules);
     named.check(&coded).unwrap();
-    let jcsa = config(&nnue_args());
+    let jcsa = config(&nnue_args(), vec![]);
     assert!(matches!(
         named.check(&jcsa),
         Err(crate::nn::Error::CheckpointMismatch(

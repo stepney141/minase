@@ -1,4 +1,7 @@
 //! pst trainの引数、端数バッチ、再開と成果物を合成MNSDで検証する。
+#[path = "common/checkpoint.rs"]
+#[allow(dead_code)]
+mod checkpoint_contract;
 mod common;
 use clap::Parser;
 use common::training::{compare_checkpoints, document, logs};
@@ -245,6 +248,11 @@ fn continuous_two_epochs_equal_one_plus_resume_in_weights_moments_and_logs() {
         split.epochs = 2;
         split.patience = 7;
         split.threads = Some(3);
+        if kind == RemovalReferenceKind::V0 {
+            checkpoint_contract::rejects_changed_checkpoint_inputs(&split.output_dir, || {
+                pst::run(split.clone()).unwrap_err().into()
+            });
+        }
         pst::run(split.clone()).unwrap();
         for file in ["latest.npz", "best.npz"] {
             compare_checkpoints(&args.output_dir.join(file), &split.output_dir.join(file));

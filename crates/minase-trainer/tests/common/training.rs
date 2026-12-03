@@ -106,7 +106,18 @@ pub fn assert_saved_run_is_unchanged(
     directory: &Path,
     before: &std::collections::BTreeMap<String, Vec<u8>>,
 ) {
-    let after = fs::read_dir(directory)
+    let after = saved_run_artifact_bytes(directory);
+    assert!(
+        before.keys().eq(after.keys()),
+        "saved run file names changed"
+    );
+    for (name, bytes) in before {
+        assert!(&after[name] == bytes, "saved run file {name} changed");
+    }
+}
+
+pub fn saved_run_artifact_bytes(directory: &Path) -> std::collections::BTreeMap<String, Vec<u8>> {
+    fs::read_dir(directory)
         .unwrap()
         .map(|entry| {
             let entry = entry.unwrap();
@@ -115,8 +126,7 @@ pub fn assert_saved_run_is_unchanged(
                 fs::read(entry.path()).unwrap(),
             )
         })
-        .collect();
-    assert_eq!(before, &after);
+        .collect()
 }
 
 pub fn assert_resumed_losses(a: &Value, b: &Value, epoch: usize, optional: &[&str]) {

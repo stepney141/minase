@@ -274,28 +274,34 @@ fn training_report_matches_selected_network_and_samples() {
         PieceKind::{King, Pawn},
         test_util::{position, sq},
     };
-    use minase_trainer::nnue::layerstack::{AdamW, Parameters, export};
+    use minase_trainer::nnue::{
+        layerstack::{AdamW, Parameters, export},
+        train::StopReason,
+    };
     use serde_json::json;
     let f = Fixture::empty();
     let mut args = f.small_args("diagnosis", 2);
-    args.validation_patience = Some(3.try_into().unwrap());
-    let kings = [(sq(0, 0), Black, King), (sq(11, 11), White, King)];
-    let one = position(Black, &[kings[0], kings[1], (sq(4, 4), Black, Pawn)]);
-    let two = position(
-        Black,
-        &[
-            kings[0],
-            kings[1],
-            (sq(4, 4), Black, Pawn),
-            (sq(5, 4), Black, Pawn),
-        ],
-    );
+    args.validation_patience = Some(1.try_into().unwrap());
+    let pieces = [
+        (sq(0, 0), Black, King),
+        (sq(11, 11), White, King),
+        (sq(4, 4), Black, Pawn),
+        (sq(5, 4), Black, Pawn),
+        (sq(6, 4), Black, Pawn),
+    ];
+    let [one, two, three] = [1, 2, 3].map(|pawns| position(Black, &pieces[..2 + pawns]));
     let training = minase_core::Position::initial();
-    // Validation consists of games 4 and 15, neither present in training.
+    // Seed 11 assigns games 4, 15 and 22 to validation. For sample seed 1
+    // Floyd's draws are 0, 0 from bounds 2, 3; the collision selects index 2.
     write_small_teacher(
         &args.data[0],
         "JCSA",
-        &[(0, &training, 120), (4, &one, 120), (15, &two, 120)],
+        &[
+            (0, &training, 120),
+            (4, &one, 120),
+            (15, &two, 120),
+            (22, &three, 120),
+        ],
     );
     run(args.clone()).unwrap();
 
@@ -306,14 +312,14 @@ fn training_report_matches_selected_network_and_samples() {
     // The two valid checkpoints have opposite scores for Black pawns
     // (own pawn state 29); removing any pawn distinguishes the two networks.
     let own_pawns = 29 * 72..30 * 72;
-    checkpoint.parameters[Parameter::Psqt][own_pawns.clone()].fill(-0.125);
+    checkpoint.parameters[Parameter::Psqt][own_pawns.clone()].fill(0.0625);
     checkpoint.optimizer.step = 2;
     checkpoint.write(&latest_path).unwrap();
     let latest_net =
         Network::decode(&export(&checkpoint.parameters, checkpoint.settings.scale).unwrap())
             .unwrap();
-    assert!(latest_net.evaluate_for(&one, Black).unwrap() < 0);
-    checkpoint.parameters[Parameter::Psqt][own_pawns].fill(0.125);
+    assert!(latest_net.evaluate_for(&one, Black).unwrap() > 0);
+    checkpoint.parameters[Parameter::Psqt][own_pawns].fill(-0.0625);
     checkpoint.progress.completed_superbatches = 1;
     checkpoint.progress.completed_steps = 1;
     checkpoint.optimizer.step = 1;
@@ -330,21 +336,45 @@ fn training_report_matches_selected_network_and_samples() {
         .collect::<String>();
     fs::write(args.output_dir.join("training.jsonl"), history).unwrap();
 
+    // Both the budget and patience have been reached at checkpoint 2.
     args.resume = Some(args.output_dir.clone());
     let summary = run(args.clone()).unwrap();
     assert_eq!(
         (summary.completed_steps, summary.selected_superbatch),
         (2, Some(1))
     );
+    assert_eq!(summary.stopped_by, StopReason::ValidationPatience);
     let saved = fs::read(args.output_dir.join("nnue.bin")).unwrap();
-    assert_eq!(saved, expected_network);
+    assert!(
+        saved == expected_network,
+        "exported network did not match best.npz"
+    );
     let selected = Network::decode(&saved).unwrap();
-    assert!(selected.evaluate_for(&one, Black).unwrap() > 0);
+    assert!(selected.evaluate_for(&one, Black).unwrap() < 0);
     let summary = document(args.output_dir.join("summary.json"));
+    assert_eq!(summary["status"], "candidate");
+    assert_eq!(summary["removal_sign"]["reversals"]["count"], 4);
     removal_contract::assert_report(
         &summary["removal_sign"],
         &selected,
-        &[(one, Black), (two, Black)],
+        &[(one, Black), (three, Black)],
+    );
+
+    // Only PSQT contributes. At K_o = 1016 a pawn scores -31.75 cp
+    // before integer division, which truncates toward zero. One and three
+    // pawns therefore give +0.75 and +0.25 cp error; all activations are zero.
+    assert_eq!(
+        summary["quantization"],
+        json!({
+            "samples": 2,
+            "mean_absolute_cp": 0.5,
+            "mean_signed_cp": 0.5,
+            "max_absolute_cp": 0.75,
+            "ft_saturation": 1.0,
+            "l1_square_saturation": 1.0,
+            "l1_linear_saturation": 1.0,
+            "l2_saturation": 1.0
+        })
     );
 }
 

@@ -431,6 +431,11 @@ fn continuous_and_resumed_training_match_weights_moments_losses_and_exports() {
         split.epochs = 2;
         split.patience = 7;
         split.threads = Some(3);
+        if !with_fm {
+            checkpoint_contract::rejects_changed_checkpoint_inputs(&split.output_dir, || {
+                fm::train(split.clone()).unwrap_err()
+            });
+        }
         fm::train(split.clone()).unwrap();
         for file in ["latest.npz", "best.npz"] {
             compare_checkpoints(&args.output_dir.join(file), &split.output_dir.join(file));

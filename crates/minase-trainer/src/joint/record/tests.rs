@@ -98,6 +98,28 @@ fn joint_resume_configuration_keeps_all_trajectory_fields() {
             "{expected:?}"
         );
     }
+    type InputPath = fn(&mut Args) -> &mut std::path::PathBuf;
+    let paths: [InputPath; 4] = [
+        |a| &mut a.base,
+        |a| &mut a.pst_init,
+        |a| &mut a.fm_init,
+        |a| &mut a.fm_reference,
+    ];
+    for get_path in paths {
+        let mut relocated = args.clone();
+        let path = get_path(&mut relocated);
+        let copy = path.with_extension("copy");
+        std::fs::copy(path.as_path(), &copy).unwrap();
+        *path = copy;
+        assert!(
+            matches!(
+                saved.check(&config(&relocated)),
+                Err(nn::Error::CheckpointMismatch(MismatchField::Inputs))
+            ),
+            "{relocated:?}"
+        );
+    }
+
     let mut current = args;
     current.epochs = 2;
     current.patience = 5;

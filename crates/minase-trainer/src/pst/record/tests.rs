@@ -84,6 +84,14 @@ fn pst_resume_configuration_keeps_all_trajectory_fields() {
             "{expected:?}"
         );
     }
+    let mut relocated = args.clone();
+    relocated.init = dir.join("copied-pst.bin");
+    std::fs::copy(&args.init, &relocated.init).unwrap();
+    assert!(matches!(
+        saved.check(&config(&relocated)),
+        Err(nn::Error::CheckpointMismatch(MismatchField::Inputs))
+    ));
+
     let mut current = args;
     current.epochs = 2;
     current.patience = 5;

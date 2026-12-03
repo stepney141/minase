@@ -731,6 +731,14 @@ fn checkpoint_reads_own_keys_and_resumes_with_same_next_update() {
     checkpoint.write(&path).unwrap();
     let mut resumed = Checkpoint::read(&path).unwrap();
     resumed.check_settings(&checkpoint.settings).unwrap();
+    let requested = Settings {
+        seed: checkpoint.settings.seed + 1,
+        ..checkpoint.settings.clone()
+    };
+    assert!(matches!(
+        resumed.check_settings(&requested),
+        Err(Error::SettingsMismatch)
+    ));
     for c in [&mut checkpoint, &mut resumed] {
         c.optimizer
             .update(&mut c.parameters, &gradients, 0.4)
@@ -748,6 +756,25 @@ fn checkpoint_reads_own_keys_and_resumes_with_same_next_update() {
             }
         }
     }
+
+    drop((checkpoint, resumed, gradients));
+    let mut members =
+        crate::nn::npz::read(std::io::BufReader::new(std::fs::File::open(&path).unwrap())).unwrap();
+    // Preserve the NPZ layout and checksums; only a decoded AdamW variance is invalid.
+    members
+        .get_mut("v.l3_bias")
+        .unwrap()
+        .data
+        .copy_from_slice(&(-1.0_f32).to_le_bytes());
+    crate::test_support::write_npz_members(
+        std::io::BufWriter::new(std::fs::File::create(&path).unwrap()),
+        &members,
+    );
+    drop(members);
+    assert!(matches!(
+        Checkpoint::read(&path),
+        Err(Error::Invalid("negative AdamW variance"))
+    ));
 }
 
 #[test]

@@ -1,17 +1,12 @@
 use minase_trainer::nn::checkpoint::MismatchField;
 use minase_trainer::nn::npz::{self, Array};
 use serde_json::{Value, json};
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, fs, path::Path};
 
 fn encode(arrays: BTreeMap<String, Array>) -> Vec<u8> {
-    let entries: Vec<_> = arrays.into_iter().collect();
-    npz::encode(
-        &entries
-            .iter()
-            .map(|(k, v)| (k.as_str(), v.clone()))
-            .collect::<Vec<_>>(),
-    )
-    .unwrap()
+    let (names, payloads): (Vec<_>, Vec<_>) = arrays.into_iter().unzip();
+    let members: Vec<_> = names.iter().map(String::as_str).zip(payloads).collect();
+    npz::encode(&members).unwrap()
 }
 
 fn change_meta(arrays: &mut BTreeMap<String, Array>, change: impl FnOnce(&mut Value)) {
@@ -67,6 +62,28 @@ pub fn rejects_invalid_schema(bytes: &[u8], accepts: impl Fn(&[u8]) -> bool) {
         }
         assert!(!accepts(&encode(changed)), "accepted {case}");
     }
+}
+
+pub fn rejects_changed_checkpoint_inputs(
+    directory: &Path,
+    resume: impl FnOnce() -> Box<dyn std::error::Error + Send + Sync>,
+) {
+    use crate::common::training::{assert_saved_run_is_unchanged, saved_run_artifact_bytes};
+
+    let path = directory.join("latest.npz");
+    let original = fs::read(&path).unwrap();
+    let mut arrays = npz::decode(&original).unwrap();
+    change_meta(&mut arrays, |meta| {
+        let path = &mut meta["config"]["inputs"]["files"][0]["path"];
+        let moved = Path::new(path.as_str().unwrap()).with_file_name("moved-teacher.mnsd");
+        *path = json!(moved);
+    });
+    fs::write(&path, encode(arrays)).unwrap();
+
+    let before = saved_run_artifact_bytes(directory);
+    assert_mismatch(resume().as_ref(), MismatchField::Inputs);
+    assert_saved_run_is_unchanged(directory, &before);
+    fs::write(path, original).unwrap();
 }
 
 pub fn assert_mismatch(mut error: &(dyn std::error::Error + 'static), expected: MismatchField) {

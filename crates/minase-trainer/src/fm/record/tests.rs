@@ -38,14 +38,15 @@ fn fm_resume_configuration_keeps_all_trajectory_fields() {
     };
     let input = dataset(&args.data, 0.0);
     let calibration = args.teacher_cp_per_logit.resolve(&input, 400.0).unwrap();
-    let config = |a: &Args| {
+    let config_with_scale = |a: &Args, scale| {
         ResumeConfig::from_document(
-            &configuration(a, a.threads.unwrap(), &input, &calibration, 400.0, &[1, 0])
+            &configuration(a, a.threads.unwrap(), &input, &calibration, scale, &[1, 0])
                 .unwrap()
                 .document,
         )
         .unwrap()
     };
+    let config = |a: &Args| config_with_scale(a, 400.0);
     let saved = config(&args);
     type Change = fn(&mut Args);
     let changes: [(Change, MismatchField); 9] = [
@@ -76,6 +77,19 @@ fn fm_resume_configuration_keeps_all_trajectory_fields() {
             "{expected:?}"
         );
     }
+    let mut relocated = args.clone();
+    relocated.init = dir.join("copied-pst.bin");
+    std::fs::copy(&args.init, &relocated.init).unwrap();
+    assert!(matches!(
+        saved.check(&config(&relocated)),
+        Err(nn::Error::CheckpointMismatch(MismatchField::Inputs))
+    ));
+    // The reference scale can change without changing the input's recorded identity.
+    assert!(matches!(
+        saved.check(&config_with_scale(&args, 401.0)),
+        Err(nn::Error::CheckpointMismatch(MismatchField::Preprocessing))
+    ));
+
     let mut current = args;
     current.epochs = 2;
     current.patience = 5;

@@ -1,4 +1,5 @@
 use super::*;
+use crate::test_support::write_npz_members;
 use Parameter as P;
 use minase::eval::nnue::{Network, SimpleParameters};
 use minase_core::Color;
@@ -365,6 +366,14 @@ fn checkpoint_round_trip_preserves_next_update_bits() {
     cp.write(&path).unwrap();
     let mut restored = Checkpoint::read(&path).unwrap();
     restored.check_settings(&cp.settings).unwrap();
+    let requested = Settings {
+        seed: cp.settings.seed + 1,
+        ..cp.settings.clone()
+    };
+    assert!(matches!(
+        restored.check_settings(&requested),
+        Err(Error::SettingsMismatch)
+    ));
     gradient[P::FtWeights][0] = -0.25;
     for saved in [&mut cp, &mut restored] {
         saved
@@ -456,21 +465,6 @@ fn checkpoint_rejects_wrong_simple_weight_name_and_dimensions() {
             "{key}"
         );
     }
-}
-
-pub(super) fn write_npz_members(
-    output: impl std::io::Write,
-    members: &std::collections::BTreeMap<String, crate::nn::npz::Array>,
-) {
-    let mut writer = crate::nn::npz::Writer::new(output);
-    for (key, array) in members {
-        writer
-            .member(key, &array.dtype, &array.shape, array.data.len(), |out| {
-                out.write_all(&array.data)
-            })
-            .unwrap();
-    }
-    writer.finish().unwrap();
 }
 
 #[test]
