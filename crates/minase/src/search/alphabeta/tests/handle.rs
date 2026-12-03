@@ -374,11 +374,16 @@ fn dropping_search_handle_requests_stop_and_joins_the_thread() {
         Arc::new(ManualClock::new(Duration::ZERO)),
         false,
         move |_, _, stop, _| {
+            let searcher = crate::search::Searcher::alpha_beta();
             started_tx.send(()).unwrap();
             while !stop.load(AtomicOrdering::Acquire) {
                 thread::yield_now();
             }
-            let searcher = crate::search::Searcher::alpha_beta();
+            // joinしない場合に、所有側が先に終了の印を読める余地を作る。
+            // 回数は合否の条件ではない。joinする場合は回数によらず子の終了を待つ。
+            for _ in 0..10_000 {
+                thread::yield_now();
+            }
             finished.store(true, AtomicOrdering::Release);
             Ok(searcher)
         },
