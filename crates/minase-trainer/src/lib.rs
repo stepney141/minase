@@ -20,3 +20,6 @@ pub mod nnue;
 pub mod pst;
 
 pub mod identity;
+
+#[cfg(test)]
+mod test_support;

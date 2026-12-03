@@ -40,6 +40,14 @@ impl Settings {
         Rules::from_codes(&codes).map_err(|_| Error::Invalid("rules"))?;
         self.optimizer.validate()
     }
+
+    pub(super) fn check_compatible(&self, current: &Self) -> Result<()> {
+        current.validate()?;
+        if self != current {
+            return Err(Error::SettingsMismatch);
+        }
+        Ok(())
+    }
 }
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -234,11 +242,7 @@ impl Checkpoint {
     }
     /// 再開条件だけを比較する。実行予算はこの型の入力に含まれない。
     pub fn check_settings(&self, current: &Settings) -> Result<()> {
-        current.validate()?;
-        if self.settings != *current {
-            return Err(Error::SettingsMismatch);
-        }
-        Ok(())
+        self.settings.check_compatible(current)
     }
     /// 一時ファイルからの改名で原子的に書き込む。
     pub fn write(&self, path: impl AsRef<Path>) -> Result<()> {

@@ -280,25 +280,10 @@ impl Session {
                     self.workers,
                 )?;
                 if self.checkpoint.optimizer.step() < 5 {
-                    self.checkpoint.gradients.push(GradientNorm::new(
-                        self.checkpoint.optimizer.step() + 1,
-                        &gradients,
-                    ));
-                    if self.checkpoint.gradients.len() == 5 {
-                        for group in [
-                            GradientGroup::Pst,
-                            GradientGroup::Embedding,
-                            GradientGroup::Coefficient,
-                        ] {
-                            if self.checkpoint.gradients.iter().all(|g| match group {
-                                GradientGroup::Pst => g.pst == 0.0,
-                                GradientGroup::Embedding => g.embedding == 0.0,
-                                GradientGroup::Coefficient => g.a == 0.0,
-                            }) {
-                                return Err(ContractError::ZeroGradient(group).into());
-                            }
-                        }
-                    }
+                    record_gradient_norm(
+                        &mut self.checkpoint.gradients,
+                        GradientNorm::new(self.checkpoint.optimizer.step() + 1, &gradients),
+                    )?;
                 }
                 self.checkpoint.optimizer.update(
                     &mut self.checkpoint.model,
@@ -538,3 +523,29 @@ fn epoch_stop_reason(progress: &Progress, epochs: u64, patience: u64) -> Option<
         None
     }
 }
+
+fn record_gradient_norm(
+    recorded: &mut Vec<GradientNorm>,
+    norm: GradientNorm,
+) -> std::result::Result<(), ContractError> {
+    recorded.push(norm);
+    if recorded.len() == 5 {
+        for group in [
+            GradientGroup::Pst,
+            GradientGroup::Embedding,
+            GradientGroup::Coefficient,
+        ] {
+            if recorded.iter().all(|g| match group {
+                GradientGroup::Pst => g.pst == 0.0,
+                GradientGroup::Embedding => g.embedding == 0.0,
+                GradientGroup::Coefficient => g.a == 0.0,
+            }) {
+                return Err(ContractError::ZeroGradient(group));
+            }
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests;

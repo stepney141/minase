@@ -246,15 +246,10 @@ impl Session {
                     self.workers,
                 )?;
                 if self.checkpoint.optimizer.step() < 5 {
-                    self.checkpoint.gradients.push(GradientNorm::new(
-                        self.checkpoint.optimizer.step() + 1,
-                        &gradients.weights,
-                    ));
-                    if self.checkpoint.gradients.len() == 5
-                        && self.checkpoint.gradients.iter().all(|g| g.embedding == 0.0)
-                    {
-                        return Err(ContractError::ZeroGradient(GradientGroup::Embedding).into());
-                    }
+                    record_gradient_norm(
+                        &mut self.checkpoint.gradients,
+                        GradientNorm::new(self.checkpoint.optimizer.step() + 1, &gradients.weights),
+                    )?;
                 }
                 self.checkpoint.optimizer.update(
                     &mut self.checkpoint.model,
@@ -494,3 +489,17 @@ fn epoch_stop_reason(progress: &Progress, epochs: u64, patience: u64) -> Option<
         None
     }
 }
+
+fn record_gradient_norm(
+    recorded: &mut Vec<GradientNorm>,
+    norm: GradientNorm,
+) -> std::result::Result<(), ContractError> {
+    recorded.push(norm);
+    if recorded.len() == 5 && recorded.iter().all(|g| g.embedding == 0.0) {
+        return Err(ContractError::ZeroGradient(GradientGroup::Embedding));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests;

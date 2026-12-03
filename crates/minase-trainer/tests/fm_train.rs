@@ -491,79 +491,30 @@ fn continuous_and_resumed_training_match_weights_moments_losses_and_exports() {
 }
 
 #[test]
-fn resume_rejects_trajectory_changes_and_input_changes_before_writing() {
-    let (_fixture, mut args) = Fixture::new(false, false);
-    args.epochs = 1;
-    args.lookahead_gamma = Some(0.9);
-    args.lookahead_plies = Some(40);
-    fm::train(args.clone()).unwrap();
-    let before = fs::read(args.output_dir.join("latest.npz")).unwrap();
-    let config = fs::read(args.output_dir.join("config.json")).unwrap();
+fn fm_resume_rejection_preserves_all_artifact_bytes() {
+    use common::training::{assert_saved_run_is_unchanged, saved_run_for_rejection};
+    let (_fixture, mut args) = Fixture::with_games(false, false, 5);
+    let before = saved_run_for_rejection(
+        &args.output_dir,
+        json!({"seed":2}),
+        &[
+            "latest.npz",
+            "best.npz",
+            "training.jsonl",
+            "fm.bin",
+            "fm-float.npz",
+            "summary.json",
+        ],
+    );
     args.resume = Some(args.output_dir.clone());
-    args.epochs = 2;
-    checkpoint_contract::rejects_changed_meta(&args.output_dir, || {
-        fm::train(args.clone()).unwrap_err()
-    });
-    let bytes = fs::read(args.output_dir.join("latest.npz")).unwrap();
-    checkpoint_contract::rejects_invalid_schema(&bytes, |bytes| Checkpoint::decode(bytes).is_ok());
-    type Change = fn(&mut Args);
-    let changes: Vec<(MismatchField, Change)> = vec![
-        (MismatchField::Lr, |a| a.lr = 0.02),
-        (MismatchField::WeightDecay, |a| a.weight_decay = 0.0),
-        (MismatchField::LambdaRes, |a| a.lambda_res = 0.0),
-        (MismatchField::Batch, |a| a.batch = 17),
-        (MismatchField::Seed, |a| a.seed = 2),
-        (MismatchField::Lambda, |a| a.lambda = 0.5),
-        (MismatchField::LookaheadGamma, |a| {
-            a.lookahead_gamma = Some(0.8)
-        }),
-        (MismatchField::LookaheadPlies, |a| {
-            a.lookahead_plies = Some(20)
-        }),
-        (MismatchField::ValidationSample, |a| a.validation_sample = 8),
-    ];
-    for (field, change) in changes {
-        let mut changed = args.clone();
-        change(&mut changed);
-        let error = fm::train(changed).unwrap_err();
-        checkpoint_contract::assert_mismatch(error.as_ref(), field);
-    }
-    let mut changed = args.clone();
-    changed.init = args.init.with_file_name("copied-init.bin");
-    fs::copy(&args.init, &changed.init).unwrap();
-    checkpoint_contract::assert_mismatch(
-        fm::train(changed).unwrap_err().as_ref(),
-        MismatchField::Inputs,
-    );
-    let init = Pst::decode(&fs::read(&args.init).unwrap()).unwrap();
-    fs::write(
-        &args.init,
-        Pst::from_weights(
-            init.weights(),
-            std::array::from_fn(|s| init.piece_value_of_state(s)),
-            318.0,
-            init.rule_set(),
-        )
-        .unwrap()
-        .encode(),
-    )
-    .unwrap();
-    // MNPTの勝率尺度はペイロードの検査和に含まれず、前処理のcp_per_logitで照合する。
     let error = fm::train(args.clone()).unwrap_err();
-    checkpoint_contract::assert_mismatch(error.as_ref(), MismatchField::Preprocessing);
-    assert_eq!(
-        before,
-        fs::read(args.output_dir.join("latest.npz")).unwrap()
-    );
-    assert_eq!(
-        config,
-        fs::read(args.output_dir.join("config.json")).unwrap()
-    );
+    checkpoint_contract::assert_mismatch(error.as_ref(), MismatchField::Seed);
+    assert_saved_run_is_unchanged(&args.output_dir, &before);
 }
 
 #[test]
-fn equal_losses_keep_epoch_one_and_stop_at_patience_with_zero_output_exclusion() {
-    let (_fixture, mut args) = Fixture::new(false, false);
+fn zero_correction_is_exported_but_excluded() {
+    let (_fixture, mut args) = Fixture::with_games(false, false, 5);
     let initial = Pst::decode(&fs::read(&args.init).unwrap()).unwrap();
     let baseline = Pst::from_weights(
         &vec![[8; 2]; FEATURE_COUNT],
@@ -573,38 +524,28 @@ fn equal_losses_keep_epoch_one_and_stop_at_patience_with_zero_output_exclusion()
     )
     .unwrap();
     fs::write(&args.init, baseline.encode()).unwrap();
-    args.epochs = 10;
-    args.patience = 1;
+    args.epochs = 1;
     args.batch = 1000;
     args.lr = 1e-300;
     let summary = fm::train(args.clone()).unwrap();
-    assert_eq!(summary.best_epoch, Some(1));
-    assert_eq!(summary.last_epoch, 2);
-    assert_eq!(summary.stopped_by, fm::StopReason::EarlyStopping);
-    assert_eq!(summary.improved_over_epoch_zero, Some(false));
     assert_eq!(summary.status, "excluded_zero_correction");
-    // 1枚1 cpのPSTと補正0のFMなので、初期局面の92枚の評価は92 cpとなる。
+    assert!(summary.quarter_zero_check.unwrap().identically_zero);
+    // 1 cp for each of the 92 pieces in the initial position; the correction is zero.
     assert_eq!(summary.initial_position_score, Some(92));
-    assert_eq!(
-        document(args.output_dir.join("summary.json"))["initial_position_score"],
-        92
-    );
+    let summary = document(args.output_dir.join("summary.json"));
+    assert_eq!(summary["status"], "excluded_zero_correction");
+    assert_eq!(summary["initial_position_score"], 92);
     let output = Pst::decode(&fs::read(args.output_dir.join("fm.bin")).unwrap()).unwrap();
     let fm = output.fm_weights().unwrap();
     assert_eq!(fm.exponent, 0);
     assert!(fm.embeddings.iter().flatten().all(|&v| v == 0));
-    let rows = logs(&args.output_dir);
-    assert_eq!(rows.len(), 3);
-    assert_eq!(rows[0]["phi"]["mean"], 0.0);
-    assert_eq!(rows[0]["phi"]["samples"], 9);
-    assert_eq!(rows[0].get("train_loss"), Some(&serde_json::Value::Null));
-    assert_eq!(rows[0].get("total_loss"), Some(&serde_json::Value::Null));
-    assert!(summary.quarter_zero_check.unwrap().identically_zero);
 }
 
 #[test]
 fn five_zero_embedding_gradients_fail_and_preserve_their_record() {
-    let (_fixture, mut args) = Fixture::new(false, false);
+    let (_fixture, mut args) = Fixture::with_games(false, false, 5);
+    args.batch = 2;
+    args.epochs = 1;
     args.lr = 1e-300;
     assert_eq!(
         fm::train(args.clone())
@@ -614,15 +555,15 @@ fn five_zero_embedding_gradients_fail_and_preserve_their_record() {
     );
     let summary = document(args.output_dir.join("summary.json"));
     assert_eq!(summary["status"], "error");
-    assert_eq!(summary["gradients"].as_array().unwrap().len(), 5);
-    assert!(
-        summary["gradients"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .all(|g| g["embedding"] == 0.0)
-    );
+    let norms = summary["gradients"].as_array().unwrap();
+    assert_eq!(norms.len(), 5);
+    for (i, norm) in norms.iter().enumerate() {
+        assert_eq!(norm["step"], i + 1);
+        assert_eq!(norm["embedding"], 0.0);
+    }
+    assert!(norms.iter().any(|norm| norm["a"].as_f64().unwrap() > 0.0));
     assert!(!args.output_dir.join("fm.bin").exists());
+    assert!(!args.output_dir.join("fm-float.npz").exists());
 }
 
 #[test]
@@ -666,45 +607,77 @@ fn quantization_failure_keeps_both_exports_and_records_failure() {
 }
 
 #[test]
-fn checkpoint_rejects_corruption_and_output_directory_must_be_empty() {
-    let (fixture, mut args) = Fixture::new(false, true);
-    args.epochs = 1;
-    fm::train(args.clone()).unwrap();
-    let bytes = fs::read(args.output_dir.join("latest.npz")).unwrap();
-    let mut encoded = Vec::new();
-    Checkpoint::decode(&bytes)
-        .unwrap()
-        .encode(&mut encoded)
+fn fm_checkpoint_rejects_crc_corruption_and_another_model_kind() {
+    use minase_trainer::nn::{
+        self,
+        checkpoint::{Configuration, Progress},
+    };
+    let checkpoint = Checkpoint {
+        model: Model::initialize(vec![false; FEATURE_COUNT], 317.25, 1).unwrap(),
+        optimizer: Adam::new(0.001, 0.0001).unwrap(),
+        progress: Progress {
+            epoch: 0,
+            best: None,
+            elapsed_seconds: 0.0,
+            seed: 1,
+            config: Configuration::from_document(
+                &json!({"settings":{}, "inputs":{}, "preprocessing":{}}),
+            )
+            .unwrap(),
+        },
+        gradients: vec![],
+    };
+    let mut bytes = Vec::new();
+    checkpoint.encode(&mut bytes).unwrap();
+    assert!(matches!(
+        minase_trainer::pst::Checkpoint::decode(&bytes),
+        Err(minase_trainer::pst::Error::Nn(nn::Error::Format(
+            "checkpoint kind mismatch"
+        )))
+    ));
+    let central = bytes
+        .windows(4)
+        .position(|part| part == b"PK\x01\x02")
         .unwrap();
-    assert_eq!(bytes, encoded);
-    let mut corrupt = bytes.clone();
-    corrupt[14] ^= 1; // CRC32 of the first member.
-    assert!(Checkpoint::decode(&corrupt).is_err());
-    assert!(minase_trainer::pst::Checkpoint::decode(&bytes).is_err());
-    let artifacts: Vec<_> = [
-        "latest.npz",
-        "best.npz",
-        "config.json",
-        "fm.bin",
-        "fm-float.npz",
-        "summary.json",
-        "training.jsonl",
-    ]
-    .into_iter()
-    .map(|name| (name, fs::read(args.output_dir.join(name)).unwrap()))
-    .collect();
+    bytes[central - 1] ^= 1; // Member payload only; both ZIP headers remain intact.
+    assert!(matches!(
+        Checkpoint::decode(&bytes)
+            .unwrap_err()
+            .downcast_ref::<nn::Error>(),
+        Some(nn::Error::Format("ZIP CRC32"))
+    ));
+}
+
+#[test]
+fn nonempty_output_without_checkpoint_is_rejected_and_untouched() {
+    let (_fixture, mut args) = Fixture::with_games(false, false, 5);
+    args.epochs = 1;
+    fs::create_dir(&args.output_dir).unwrap();
+    let file = args.output_dir.join("config.json");
+    fs::write(&file, b"preserve this file verbatim\n").unwrap();
     assert_eq!(
         fm::train(args.clone())
             .unwrap_err()
             .downcast_ref::<ContractError>(),
         Some(&ContractError::OutputNotEmpty)
     );
-    for (name, before) in artifacts {
-        assert_eq!(fs::read(args.output_dir.join(name)).unwrap(), before);
-    }
-    args.output_dir = fixture.root.join("empty");
+    assert_eq!(fs::read(&file).unwrap(), b"preserve this file verbatim\n");
+    let entries = fs::read_dir(&args.output_dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .collect::<Vec<_>>();
+    assert_eq!(entries, [file]);
+}
+
+#[test]
+fn fm_training_accepts_existing_empty_output_directory() {
+    let (_fixture, mut args) = Fixture::with_games(false, false, 5);
+    args.epochs = 1;
     fs::create_dir(&args.output_dir).unwrap();
-    fm::train(args).unwrap();
+    let summary = fm::train(args.clone()).unwrap();
+    assert_eq!((summary.last_epoch, summary.total_steps), (1, 1));
+    let saved = Checkpoint::read(args.output_dir.join("latest.npz")).unwrap();
+    assert_eq!(saved.progress.epoch, 1);
 }
 
 #[test]

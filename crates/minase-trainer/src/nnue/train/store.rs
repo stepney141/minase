@@ -158,3 +158,6 @@ impl<'a> From<&'a Store> for DatasetInfo<'a> {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

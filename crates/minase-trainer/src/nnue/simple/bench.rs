@@ -95,6 +95,26 @@ impl std::fmt::Display for CheckpointMismatch {
 
 impl std::error::Error for CheckpointMismatch {}
 
+fn check_checkpoint_settings(
+    saved: &Settings,
+    width: usize,
+    scale: Scale,
+) -> std::result::Result<(), CheckpointMismatch> {
+    if saved.width != width {
+        return Err(CheckpointMismatch::Width {
+            saved: saved.width,
+            bench: width,
+        });
+    }
+    if saved.scale != scale {
+        return Err(CheckpointMismatch::Scale {
+            saved: saved.scale,
+            bench: scale,
+        });
+    }
+    Ok(())
+}
+
 #[derive(Default)]
 struct Fractions {
     first: f64,
@@ -198,20 +218,7 @@ pub(super) fn run(args: &BenchArgs, width: usize) -> train::Result<Value> {
     let scales = vec![scale.teacher(); dataset.teacher_classes().len()];
     let (weights, optimizer, mut skip_estimate) = if let Some(path) = &args.checkpoint {
         let checkpoint = Checkpoint::read(path)?;
-        if checkpoint.settings.width != width {
-            return Err(CheckpointMismatch::Width {
-                saved: checkpoint.settings.width,
-                bench: width,
-            }
-            .into());
-        }
-        if checkpoint.settings.scale != scale {
-            return Err(CheckpointMismatch::Scale {
-                saved: checkpoint.settings.scale,
-                bench: scale,
-            }
-            .into());
-        }
+        check_checkpoint_settings(&checkpoint.settings, width, scale)?;
         let estimate = SkipEstimate::new(&checkpoint.parameters, checkpoint.ft_update_marks);
         (checkpoint.parameters, checkpoint.optimizer, Some(estimate))
     } else {
@@ -308,3 +315,6 @@ pub(super) fn run(args: &BenchArgs, width: usize) -> train::Result<Value> {
     }
     Ok(report)
 }
+
+#[cfg(test)]
+mod tests;

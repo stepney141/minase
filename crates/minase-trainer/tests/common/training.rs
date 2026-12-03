@@ -82,6 +82,43 @@ pub fn document(path: impl AsRef<Path>) -> Value {
     serde_json::from_slice(&fs::read(path).unwrap()).unwrap()
 }
 
+pub fn saved_run_for_rejection(
+    directory: &Path,
+    changed_settings: Value,
+    artifacts: &[&str],
+) -> std::collections::BTreeMap<String, Vec<u8>> {
+    fs::create_dir(directory).unwrap();
+    let mut before: std::collections::BTreeMap<_, _> = artifacts
+        .iter()
+        .map(|&name| (name.to_owned(), format!("saved {name}\0").into_bytes()))
+        .collect();
+    let config = serde_json::json!({
+        "settings":changed_settings, "inputs":{}, "preprocessing":{}, "resumes":[]
+    });
+    before.insert("config.json".into(), serde_json::to_vec(&config).unwrap());
+    for (name, bytes) in &before {
+        fs::write(directory.join(name), bytes).unwrap();
+    }
+    before
+}
+
+pub fn assert_saved_run_is_unchanged(
+    directory: &Path,
+    before: &std::collections::BTreeMap<String, Vec<u8>>,
+) {
+    let after = fs::read_dir(directory)
+        .unwrap()
+        .map(|entry| {
+            let entry = entry.unwrap();
+            (
+                entry.file_name().into_string().unwrap(),
+                fs::read(entry.path()).unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(before, &after);
+}
+
 pub fn assert_resumed_losses(a: &Value, b: &Value, epoch: usize, optional: &[&str]) {
     for key in ["epoch", "steps", "total_steps"] {
         assert_eq!(a[key].as_u64().unwrap(), b[key].as_u64().unwrap(), "{key}");
