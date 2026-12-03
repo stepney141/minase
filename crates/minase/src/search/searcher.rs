@@ -320,8 +320,8 @@ impl std::error::Error for StartFailure {
 }
 
 impl Searcher {
-    /// Creates an alpha-beta searcher with [`super::DEFAULT_THREADS`] workers and a lazily
-    /// allocated transposition table.
+    /// Creates an alpha-beta searcher with [`super::DEFAULT_THREADS`] workers configured,
+    /// without loading an evaluation network or allocating search tables.
     pub fn alpha_beta() -> Self {
         Self::AlphaBeta(alphabeta::Engine::new())
     }
@@ -385,11 +385,11 @@ impl Searcher {
 
     /// Prepares evaluation resources and tables required before searching.
     ///
-    /// For alpha-beta search, loads `EvalFile` (unless a host-supplied evaluation source is
-    /// already attached) and allocates the transposition table at its default size if not yet
-    /// allocated. In `EvalFile` mode, a transposition-table allocation failure is deferred and
-    /// retried on the next [`Self::start`]. For PV-MCTS, validates `NnModel` and `NnCpPerLogit`
-    /// and initializes the neural-network evaluator.
+    /// For alpha-beta search, loads `EvalFile` unless a host-supplied evaluation source is
+    /// already attached, and allocates any missing history and transposition tables.
+    /// In `EvalFile` mode, a transposition-table allocation failure is deferred and retried
+    /// on the next [`Self::start`]. For PV-MCTS, validates `NnModel` and `NnCpPerLogit` and
+    /// initializes the neural-network evaluator.
     ///
     /// # Errors
     ///
@@ -523,46 +523,95 @@ mod tests {
     use super::*;
     use std::error::Error;
 
-    // 探索方式の境界は、宣言順と既定値を固定し、プロトコルを通さない不正入力も拒否する。
     #[test]
-    fn alpha_beta_options_reject_unknown_names_and_out_of_range_values() {
-        let mut searcher = Searcher::alpha_beta();
-        let options: Vec<_> = searcher
-            .options()
-            .into_iter()
-            .filter(|option| option.name != "EvalFile")
-            .map(|option| {
-                let SearchOptionKind::Spin { default, min, max } = option.kind else {
-                    panic!("alpha-beta declares only spin options");
-                };
-                (option.name, default, min, max)
-            })
-            .collect();
+    fn threads_declaration_accepts_exact_bounds() {
+        let searcher = Searcher::alpha_beta();
+        let options = searcher.options();
+        let [hash, threads, eval_file] = options.as_slice() else {
+            panic!("expected USI_Hash, Threads, EvalFile in declaration order");
+        };
+        assert_eq!(hash.name, "USI_Hash");
+        assert_eq!(threads.name, "Threads");
+        assert_eq!(eval_file.name, "EvalFile");
         assert_eq!(
-            options,
-            [("USI_Hash", 256, 1, 65_536), ("Threads", 1, 1, 256)]
+            threads.kind,
+            SearchOptionKind::Spin {
+                default: 1,
+                min: 1,
+                max: 256
+            }
         );
-        assert_eq!(searcher.threads().get(), 1);
-        assert!(searcher.transposition_table().is_none());
-        searcher.histories_mut_for_test().workers[0][0][60][60] = 123;
-        for (name, value) in [
-            ("USI_Hash", 0),
-            ("USI_Hash", 65_537),
-            ("Threads", 0),
-            ("Threads", 257),
-        ] {
-            assert!(matches!(
-                searcher.set_option(name, SearchOptionValue::Spin(value)),
-                Err(SetOptionError::OutOfRange { value: rejected, .. }) if rejected == value
-            ));
+        for value in [1, 256] {
+            assert_eq!(threads.validate(&SearchOptionValue::Spin(value)), Ok(()));
         }
-        assert!(matches!(
-            searcher.set_option("Unknown", SearchOptionValue::Spin(1)),
-            Err(SetOptionError::UnknownOption { name }) if name == "Unknown"
-        ));
-        assert_eq!(searcher.threads().get(), 1);
+        for value in [0, 257] {
+            assert_eq!(
+                threads.validate(&SearchOptionValue::Spin(value)),
+                Err(SetOptionError::OutOfRange {
+                    name: "Threads",
+                    value,
+                    min: 1,
+                    max: 256
+                })
+            );
+        }
+        assert!(searcher.network().is_none());
         assert!(searcher.transposition_table().is_none());
-        assert_eq!(searcher.histories_for_test().workers[0][0][60][60], 123);
+        assert!(!searcher.has_histories_for_test());
+    }
+
+    #[test]
+    fn declared_options_distinguish_wrong_type_from_out_of_range() {
+        let searcher = Searcher::alpha_beta();
+        let options = searcher.options();
+        let hash = options
+            .iter()
+            .find(|option| option.name == "USI_Hash")
+            .unwrap();
+        assert_eq!(
+            hash.kind,
+            SearchOptionKind::Spin {
+                default: 256,
+                min: 1,
+                max: 65_536
+            }
+        );
+        for value in [0, 65_537] {
+            assert_eq!(
+                hash.validate(&SearchOptionValue::Spin(value)),
+                Err(SetOptionError::OutOfRange {
+                    name: "USI_Hash",
+                    value,
+                    min: 1,
+                    max: 65_536
+                }),
+            );
+        }
+        let threads = options
+            .iter()
+            .find(|option| option.name == "Threads")
+            .unwrap();
+        assert_eq!(
+            threads.validate(&SearchOptionValue::String("1".to_owned())),
+            Err(SetOptionError::InvalidValue {
+                name: "Threads",
+                value: "1".to_owned()
+            }),
+        );
+    }
+
+    #[test]
+    fn undeclared_option_preserves_the_supplied_name() {
+        let mut searcher = Searcher::alpha_beta();
+        assert_eq!(
+            searcher.set_option("Unknown", SearchOptionValue::Spin(1)),
+            Err(SetOptionError::UnknownOption {
+                name: "Unknown".to_owned()
+            }),
+        );
+        assert!(searcher.network().is_none());
+        assert!(searcher.transposition_table().is_none());
+        assert!(!searcher.has_histories_for_test());
     }
 
     // メモリ確保の失敗は文字列へ失わず、従来の表示と元のエラー型を保持する。
@@ -590,11 +639,29 @@ mod tests {
     }
 
     #[test]
-    fn search_options_reject_wrong_value_kinds_without_panicking() {
+    fn rejected_alpha_beta_setting_keeps_previous_value_and_history() {
+        use crate::search::history_test_support::{history_samples, seed_histories};
+
+        let mut searcher = Searcher::alpha_beta();
+        searcher
+            .set_option("USI_Hash", SearchOptionValue::Spin(1))
+            .unwrap();
+        searcher
+            .set_option(
+                "EvalFile",
+                SearchOptionValue::String(
+                    concat!(env!("CARGO_MANIFEST_DIR"), "/nets/test-layer-stack.bin").to_owned(),
+                ),
+            )
+            .unwrap();
+        searcher.prepare().unwrap();
+        let before = seed_histories(searcher.histories_mut_for_test());
         assert!(matches!(
-            Searcher::alpha_beta().set_option("Threads", SearchOptionValue::String("1".to_owned())),
-            Err(SetOptionError::InvalidValue { .. })
+            searcher.set_option("Threads", SearchOptionValue::Spin(0)),
+            Err(SetOptionError::OutOfRange { value: 0, .. })
         ));
+        assert_eq!(searcher.threads().get(), 1);
+        assert_eq!(history_samples(searcher.histories_for_test()), before);
     }
 
     #[cfg(feature = "native")]

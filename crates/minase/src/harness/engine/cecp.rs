@@ -26,6 +26,7 @@ use crate::harness::failure::EngineFailure;
 use crate::harness::limit::{SearchLimit, TimeControl};
 use minase_core::Move;
 use minase_core::notation::cecp;
+use std::collections::HashSet;
 use std::io;
 use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
@@ -41,48 +42,9 @@ pub(in crate::harness) const CECP_FIXED_TIME_CS: u64 = 3_000_000;
 
 impl EngineProcess {
     /// 複数行のfeature宣言を`done=1`まで読み、宣言されたオプション名を返す。
-    pub(super) fn read_cecp_features(
-        &self,
-    ) -> Result<std::collections::HashSet<String>, EngineFailure> {
-        let mut options = std::collections::HashSet::new();
-        self.receive_until(|line| {
-            let mut fields = line.splitn(2, char::is_whitespace);
-            if fields.next() != Some("feature") {
-                return false;
-            }
-            let Some(mut rest) = fields.next() else {
-                return false;
-            };
-            let mut done = false;
-            while !rest.trim_start().is_empty() {
-                rest = rest.trim_start();
-                let Some((name, value)) = rest.split_once('=') else {
-                    break;
-                };
-                let (value, tail) = if let Some(quoted) = value.strip_prefix('"') {
-                    let Some(pair) = quoted.split_once('"') else {
-                        break;
-                    };
-                    pair
-                } else {
-                    match value.split_once(char::is_whitespace) {
-                        Some(pair) => pair,
-                        None => (value, ""),
-                    }
-                };
-                if name == "option" {
-                    let words: Vec<_> = value.split_whitespace().collect();
-                    if let Some(index) = words.iter().position(|word| word.starts_with('-'))
-                        && index > 0
-                    {
-                        options.insert(words[..index].join(" "));
-                    }
-                }
-                done |= name == "done" && value == "1";
-                rest = tail;
-            }
-            done
-        })?;
+    pub(super) fn read_cecp_features(&self) -> Result<HashSet<String>, EngineFailure> {
+        let mut options = HashSet::new();
+        self.receive_until(|line| read_feature_line(line, &mut options))?;
         Ok(options)
     }
 
@@ -117,6 +79,46 @@ impl EngineProcess {
             completed_time_ms: None,
         })
     }
+}
+
+/// 宣言されたオプション名を取り込み、同じ行に`done=1`があったかを返す。
+fn read_feature_line(line: &str, options: &mut HashSet<String>) -> bool {
+    let mut fields = line.splitn(2, char::is_whitespace);
+    if fields.next() != Some("feature") {
+        return false;
+    }
+    let Some(mut rest) = fields.next() else {
+        return false;
+    };
+    let mut done = false;
+    while !rest.trim_start().is_empty() {
+        rest = rest.trim_start();
+        let Some((name, value)) = rest.split_once('=') else {
+            break;
+        };
+        let (value, tail) = if let Some(quoted) = value.strip_prefix('"') {
+            let Some(pair) = quoted.split_once('"') else {
+                break;
+            };
+            pair
+        } else {
+            match value.split_once(char::is_whitespace) {
+                Some(pair) => pair,
+                None => (value, ""),
+            }
+        };
+        if name == "option" {
+            let words: Vec<_> = value.split_whitespace().collect();
+            if let Some(index) = words.iter().position(|word| word.starts_with('-'))
+                && index > 0
+            {
+                options.insert(words[..index].join(" "));
+            }
+        }
+        done |= name == "done" && value == "1";
+        rest = tail;
+    }
+    done
 }
 
 /// 時間制御をCECPの`level`コマンドへ変換する。
@@ -283,6 +285,49 @@ mod tests {
     use crate::harness::player::{parse_player_spec, resolve_player};
     use minase_core::Square;
     use std::sync::mpsc;
+
+    #[test]
+    fn feature_lines_preserve_full_option_names_and_done() {
+        for (lines, expected) in [
+            (
+                &["feature option=\"RuleSet -string \"", "feature done=1"][..],
+                &["RuleSet"][..],
+            ),
+            (
+                &[
+                    "feature done=0",
+                    "feature myname=\"fake engine\" option=\"Other Name -string x\"",
+                    "feature done=1 option=\"RuleSet -string \"",
+                ][..],
+                &["Other Name", "RuleSet"][..],
+            ),
+            (
+                &["unrelated done=1", "feature myname=\"fake engine\" done=1"][..],
+                &[][..],
+            ),
+            (
+                &[
+                    "feature option=\"RuleSetExtra -string x\" option=\"Other -string RuleSet -string x\" done=1",
+                ][..],
+                &["RuleSetExtra", "Other"][..],
+            ),
+            (&["feature option=\"bad without type\" done=1"][..], &[][..]),
+        ] {
+            let mut options = HashSet::new();
+            for (index, line) in lines.iter().enumerate() {
+                assert_eq!(
+                    read_feature_line(line, &mut options),
+                    index + 1 == lines.len(),
+                    "{line}"
+                );
+            }
+            assert_eq!(
+                options,
+                expected.iter().map(|name| (*name).to_owned()).collect(),
+                "{lines:?}"
+            );
+        }
+    }
 
     // CECPへ届いた初期化列で、分秒、秒読み、メモリ容量の線上表現を確認する。
     #[test]

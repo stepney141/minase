@@ -4,9 +4,6 @@ use std::io::{Cursor, Write};
 use std::process::{Command, Output, Stdio};
 
 use minase::protocol::{Protocol, UsiProtocol};
-use sha2::{Digest, Sha256};
-
-const NETWORK: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/nets/test-layer-stack.bin");
 
 fn usi_session(input: &str) -> Output {
     let mut child = Command::new(env!("CARGO_BIN_EXE_minase"))
@@ -150,29 +147,18 @@ fn bench_succeeds_as_a_usi_command() {
 
 /// 実行時の失敗は終端行を出さず、後続のコマンドを処理せずに終了コード1を返す。
 #[test]
-fn diagnostic_runtime_failure_ends_the_process() {
-    let result = usi_session(&format!(
-        concat!(
-            "setoption name RuleSet value JCSA\nsetoption name EvalFile value ",
-            env!("CARGO_MANIFEST_DIR"),
-            "/nets/test-layer-stack.bin\nisready\nbench depth 1 repetitions {}\nusi\nquit\n"
-        ),
-        usize::MAX
-    ));
+fn diagnostic_write_failure_ends_the_process() {
+    let missing_parent = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml");
+    let path = missing_parent.join("nn-fixture.jsonl");
+    let result = usi_session(&format!("nn-fixture out {}\nusi\nquit\n", path.display()));
     assert_eq!(result.status.code(), Some(1));
     let stdout = String::from_utf8(result.stdout).unwrap();
-    let lines: Vec<_> = stdout.lines().collect();
-    let checksum = format!(
-        "info string network_sha256 {:x}",
-        Sha256::digest(std::fs::read(NETWORK).unwrap())
-    );
-    let [hash, ready, failure] = lines.as_slice() else {
-        panic!("expected checksum, readyok and fatal error: {stdout}");
-    };
-    assert_eq!(*hash, checksum);
-    assert_eq!(*ready, "readyok");
+    let mut lines = stdout.lines();
+    let failure = lines.next().expect("expected one fatal error");
+    assert_eq!(lines.next(), None, "{stdout}");
     assert!(
-        failure.starts_with("info string error: bench allocation failed: "),
+        failure.starts_with("info string error: failed to write NN fixtures to "),
         "{stdout}"
     );
+    assert!(failure.contains(path.to_str().unwrap()), "{stdout}");
 }

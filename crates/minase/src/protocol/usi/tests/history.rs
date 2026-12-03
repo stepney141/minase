@@ -3,170 +3,97 @@
 
 use super::*;
 use crate::search::history_decay_for_test;
-use std::sync::atomic::Ordering as AtomicOrdering;
+use crate::search::history_test_support::{
+    TT_SENTINEL, assert_initial_history_samples, history_samples, seed_histories, seed_tt,
+    tt_sample,
+};
 
-const CORRECTION_INDEX: usize = 17;
-
-fn setup() -> UsiProtocol {
-    let mut protocol = test_protocol();
-    let rules = canonical_rules_text(&rule_codes(&[RuleCode::R1]));
+pub(super) fn setup(threads: usize) -> UsiProtocol {
+    let mut protocol = rules_only_protocol();
     assert_eq!(
         run(
             &mut protocol,
-            &format!("setoption name RuleSet value {rules}\n")
+            &format!(
+                "setoption name Threads value {threads}\nsetoption name USI_Hash value 1\nsetoption name EvalFile value {TEST_NETWORK}\n"
+            ),
         ),
         ""
     );
-    run(
-        &mut protocol,
-        "setoption name USI_Hash value 1\nposition startpos\n",
-    );
+    assert_eq!(run(&mut protocol, "isready\n"), ready_response());
+    assert_eq!(run(&mut protocol, "position startpos\n"), "");
     protocol
 }
 
-fn seed(protocol: &mut UsiProtocol) {
-    let histories = protocol.searcher.as_mut().unwrap().histories_mut_for_test();
-    histories.correction.values()[CORRECTION_INDEX].store(321, AtomicOrdering::Relaxed);
-    for (worker, history) in histories.continuation_correction.iter_mut().enumerate() {
-        history.store(CORRECTION_INDEX, worker as i16 + 400);
-    }
-    for (worker, history) in histories.capture.iter_mut().enumerate() {
-        history
-            .values_mut()
-            .fill(i16::try_from(worker).unwrap() + 100);
-    }
-    for (worker, history) in histories.workers.iter_mut().enumerate() {
-        history[0][60][60] = 160 + worker as i32 * 16;
-        history[1][10][11] = -7;
-    }
-}
-
-fn assert_seed(protocol: &UsiProtocol, command: &str) {
-    let histories = protocol.searcher.as_ref().unwrap().histories_for_test();
-    assert_eq!(histories.workers.len(), 4, "{command}");
-    assert_eq!(histories.capture.len(), 4, "{command}");
+#[test]
+fn repeated_isready_preserves_every_history_sentinel() {
+    let mut protocol = setup(2);
+    let before = seed_histories(protocol.searcher.as_mut().unwrap().histories_mut_for_test());
+    assert_eq!(run(&mut protocol, "isready"), ready_response());
     assert_eq!(
-        histories.correction.values()[CORRECTION_INDEX].load(AtomicOrdering::Relaxed),
-        321,
-        "{command}: position correction history"
+        history_samples(protocol.searcher.as_ref().unwrap().histories_for_test()),
+        before
     );
-    for (worker, history) in histories.continuation_correction.iter().enumerate() {
-        assert_eq!(
-            i32::from(history.values()[CORRECTION_INDEX]),
-            worker as i32 + 400,
-            "{command}: continuation correction worker {worker}"
-        );
-    }
-    for (worker, history) in histories.capture.iter().enumerate() {
-        assert!(
-            history
-                .values()
-                .iter()
-                .all(|&value| i32::from(value) == worker as i32 + 100),
-            "{command}: capture worker {worker}"
-        );
-    }
-    for (worker, history) in protocol
-        .searcher
-        .as_ref()
-        .unwrap()
-        .histories_for_test()
-        .workers
-        .iter()
-        .enumerate()
-    {
-        assert_eq!(
-            history[0][60][60],
-            160 + worker as i32 * 16,
-            "{command}: quiet worker {worker}"
-        );
-        assert_eq!(history[1][10][11], -7, "{command}: quiet worker {worker}");
-    }
 }
 
 #[test]
-fn history_carry_usi_preserves_rejected_settings_and_unchanged_threads() {
-    let mut protocol = setup();
-    run(&mut protocol, "setoption name Threads value 4\n");
-    seed(&mut protocol);
-    for command in [
-        "setoption name RuleSet value XX9",
-        "setoption name RuleSet value L1,E1",
-        "setoption name Threads value 0",
-        "setoption name Threads value 257",
-        "setoption name Threads value nope",
-        "setoption name USI_Hash value 0",
-    ] {
-        let output = run(&mut protocol, command);
-        assert!(output.contains("info string error:"), "{command}: {output}");
-        assert_seed(&protocol, command);
-    }
+fn unchanged_and_rejected_usi_threads_keep_history_and_tt() {
+    let mut protocol = setup(2);
+    let searcher = protocol.searcher.as_mut().unwrap();
+    let before = seed_histories(searcher.histories_mut_for_test());
+    seed_tt(searcher);
     for (command, response) in [
-        ("setoption name Threads value 4", ""),
-        ("setoption name DrawValueBlack value 0", ""),
-        ("setoption name DrawValueWhite value 0", ""),
+        ("setoption name Threads value 2", ""),
+        (
+            "setoption name Threads value 0",
+            "info string error: Threads must be an integer from 1 to 256\n",
+        ),
+        (
+            "setoption name RuleSet value XX9",
+            "info string error: unknown rule code 'XX9'\n",
+        ),
+        (
+            "setoption name USI_Hash value 0",
+            "info string error: USI_Hash must be an integer from 1 to 65536\n",
+        ),
         ("position startpos", ""),
     ] {
         assert_eq!(run(&mut protocol, command), response, "{command}");
-        assert_seed(&protocol, command);
+        let searcher = protocol.searcher.as_ref().unwrap();
+        assert_eq!(searcher.threads().get(), 2, "{command}");
+        assert_eq!(
+            history_samples(searcher.histories_for_test()),
+            before,
+            "{command}"
+        );
+        assert_eq!(tt_sample(searcher), Some(TT_SENTINEL), "{command}");
     }
-    assert_eq!(run(&mut protocol, "isready"), ready_response());
-    assert_seed(&protocol, "isready");
 }
 
 #[test]
-fn history_carry_usi_clears_new_games_accepted_settings_and_changed_threads() {
-    for (command, workers) in [
-        ("usinewgame", 4),
-        ("setoption name RuleSet value L0,P0,R2,E0", 4),
-        ("setoption name Threads value 2", 2),
-        ("setoption name USI_Hash value 1", 4),
-        ("setoption name USI_Hash value 2", 4),
-        ("setoption name DrawValueBlack value -50", 4),
-        ("setoption name DrawValueWhite value 50", 4),
+fn changed_usi_threads_rebuild_histories_but_keep_tt() {
+    let mut protocol = setup(1);
+    let searcher = protocol.searcher.as_mut().unwrap();
+    seed_histories(searcher.histories_mut_for_test());
+    seed_tt(searcher);
+    assert_eq!(run(&mut protocol, "setoption name Threads value 2"), "");
+    let searcher = protocol.searcher.as_ref().unwrap();
+    assert_eq!(searcher.threads().get(), 2);
+    assert_initial_history_samples(searcher.histories_for_test(), 2);
+    assert_eq!(tt_sample(searcher), Some(TT_SENTINEL));
+}
+
+#[test]
+fn new_games_and_accepted_rule_and_hash_options_clear_usi_histories() {
+    let mut protocol = setup(1);
+    for command in [
+        "usinewgame",
+        "setoption name RuleSet value L0,P0,R2,E0",
+        "setoption name USI_Hash value 1",
+        "setoption name USI_Hash value 2",
     ] {
-        let mut protocol = setup();
-        run(&mut protocol, "setoption name Threads value 4\n");
-        seed(&mut protocol);
-        let output = run(&mut protocol, command);
-        assert!(!output.contains("error"), "{command}: {output}");
-        let histories = protocol.searcher.as_ref().unwrap().histories_for_test();
-        let fresh = search::HistoryTables::new(std::num::NonZeroUsize::new(workers).unwrap());
-        assert_eq!(histories.workers, fresh.workers, "{command}: quiet history");
-        assert_eq!(histories.capture.len(), workers, "{command}");
-        for (actual, initial) in histories.capture.iter().zip(&fresh.capture) {
-            assert_eq!(
-                actual.values(),
-                initial.values(),
-                "{command}: capture history"
-            );
-        }
-        let actual = histories.correction.values();
-        let initial = fresh.correction.values();
-        assert_eq!(actual.len(), initial.len(), "{command}");
-        assert!(
-            actual
-                .iter()
-                .zip(initial)
-                .all(|(a, b)| a.load(AtomicOrdering::Relaxed) == b.load(AtomicOrdering::Relaxed)),
-            "{command}: position correction history"
-        );
-        assert_eq!(
-            histories.continuation_correction.len(),
-            workers,
-            "{command}"
-        );
-        for (actual, initial) in histories
-            .continuation_correction
-            .iter()
-            .zip(&fresh.continuation_correction)
-        {
-            assert_eq!(
-                actual.values(),
-                initial.values(),
-                "{command}: continuation correction history"
-            );
-        }
+        seed_histories(protocol.searcher.as_mut().unwrap().histories_mut_for_test());
+        assert_eq!(run(&mut protocol, command), "");
+        assert_initial_history_samples(protocol.searcher.as_ref().unwrap().histories_for_test(), 1);
     }
 }
 
@@ -176,9 +103,8 @@ fn history_carry_usi_returns_ponder_history_on_hit_and_miss() {
     // 返却値は開始時の履歴を1回だけ減衰させた商である。
     for held in [false, true] {
         for hit in [false, true] {
-            let mut protocol = setup();
-            run(&mut protocol, "setoption name Threads value 4\n");
-            seed(&mut protocol);
+            let mut protocol = setup(2);
+            seed_histories(protocol.searcher.as_mut().unwrap().histories_mut_for_test());
             let mut output = Vec::new();
             let mut thread =
                 start_test_search(&mut protocol, &["ponder", "depth", "3"], &mut output);
@@ -211,7 +137,7 @@ fn history_carry_usi_returns_ponder_history_on_hit_and_miss() {
             }
             assert!(protocol.active.is_none());
             let histories = protocol.searcher.as_ref().unwrap().histories_for_test();
-            assert_eq!(histories.workers.len(), 4);
+            assert_eq!(histories.workers.len(), 2);
             for (worker, history) in histories.workers.iter().enumerate() {
                 let numerator = (160 + worker as i32 * 16) * history_decay_for_test();
                 let residual = numerator - history[0][60][60] * 100;

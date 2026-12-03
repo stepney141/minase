@@ -129,17 +129,14 @@ fn restore_player(
     if defaults.threads != threads {
         return Err(ResumeError::ThreadsMismatch.into());
     }
-    if defaults.network_sha256 != record.network_sha256 {
-        return Err(ResumeError::NetworkMismatch(MatchEngineError {
-            side,
-            source: NetworkError::Mismatch {
-                recorded: record.network_sha256.clone(),
-                received: defaults.network_sha256,
-            }
-            .into(),
-        })
-        .into());
-    }
+    NetworkError::verify_checksum(&record.network_sha256, defaults.network_sha256).map_err(
+        |source| {
+            ResumeError::NetworkMismatch(MatchEngineError {
+                side,
+                source: source.into(),
+            })
+        },
+    )?;
     player.hash_mb = restored_hash(hash_mb, defaults.hash_mb)?;
     Ok(player)
 }
@@ -243,69 +240,42 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn restore_requires_each_network_checksum_to_match_its_saved_value() {
-        const A: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
-        const B: &str = "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff";
-        let digest = |value: &str| NetworkSha256::try_from(value.to_owned()).unwrap();
-        for side in [EngineSide::Candidate, EngineSide::Baseline] {
-            for (recorded, received) in [
-                (Some(A), Some(A)),
-                (None, None),
-                (Some(A), Some(B)),
-                (None, Some(A)),
-                (Some(A), None),
-            ] {
-                let mut manifest = random_manifest();
-                let record = match side {
-                    EngineSide::Candidate => &mut manifest.candidate,
-                    EngineSide::Baseline => &mut manifest.baseline,
-                };
-                record.identity = EngineIdentity::Command {
-                    program: "/bin/sh".into(),
-                    args: vec![
-                        "-c".into(),
-                        r#"
+    fn resume_preserves_typed_network_error_and_engine_side() {
+        let digest = "0123456789abcdef".repeat(4);
+        let mut manifest = random_manifest();
+        manifest.baseline.identity = EngineIdentity::Command {
+            program: "/bin/sh".into(),
+            args: vec![
+                "-c".into(),
+                r#"
 while IFS= read -r line; do
     case "$line" in
         usi) printf 'option name Threads type spin default 1 min 1 max 1\nusiok\n' ;;
-        isready)
-            if [ -n "$1" ]; then printf 'info string network_sha256 %s\n' "$1"; fi
-            echo readyok ;;
+        isready) printf 'info string network_sha256 %s\nreadyok\n' "$1" ;;
     esac
 done
 "#
-                        .into(),
-                        "network-checksum-test".into(),
-                        received.unwrap_or("").into(),
-                    ],
-                    protocol: StoredProtocol::Usi,
-                    working_directory: std::env::current_dir().unwrap(),
-                };
-                record.network_sha256 = recorded.map(digest);
-                let result = restore(&manifest);
-                if recorded == received {
-                    let (_, candidate, baseline) = result.unwrap();
-                    let (tested, other) = match side {
-                        EngineSide::Candidate => (candidate, baseline),
-                        EngineSide::Baseline => (baseline, candidate),
-                    };
-                    assert_eq!(tested.network_sha256, recorded.map(digest));
-                    assert_eq!(other.network_sha256, None);
-                } else {
-                    let error = result.err().expect("mismatched network must reject resume");
-                    assert_eq!(
-                        error.get_ref().unwrap().downcast_ref::<ResumeError>(),
-                        Some(&ResumeError::NetworkMismatch(MatchEngineError {
-                            side,
-                            source: MatchInitializationError::Network(NetworkError::Mismatch {
-                                recorded: recorded.map(digest),
-                                received: received.map(digest),
-                            }),
-                        }))
-                    );
-                }
-            }
-        }
+                .into(),
+                "network-checksum-test".into(),
+                digest.clone(),
+            ],
+            protocol: StoredProtocol::Usi,
+            working_directory: std::env::current_dir().unwrap(),
+        };
+        assert!(manifest.baseline.network_sha256.is_none());
+        let error = restore(&manifest)
+            .err()
+            .expect("a new checksum must reject resume");
+        assert_eq!(
+            error.get_ref().unwrap().downcast_ref::<ResumeError>(),
+            Some(&ResumeError::NetworkMismatch(MatchEngineError {
+                side: EngineSide::Baseline,
+                source: MatchInitializationError::Network(NetworkError::Mismatch {
+                    recorded: None,
+                    received: Some(digest.try_into().unwrap()),
+                }),
+            })),
+        );
     }
 
     // docs/plans/archived/movetime-deadline.md: 再開は保存された2値から同じ制限を復元する。

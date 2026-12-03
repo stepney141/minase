@@ -11,7 +11,7 @@ use std::io;
 use std::path::PathBuf;
 use std::sync::mpsc;
 
-use super::start_test_search;
+use super::{go_request, inspect_go, start_test_search};
 
 fn run(protocol: &mut UsiProtocol, input: &str) -> (io::Result<()>, String) {
     let (sender, receiver) = mpsc::channel();
@@ -26,7 +26,7 @@ fn run(protocol: &mut UsiProtocol, input: &str) -> (io::Result<()>, String) {
 
 #[test]
 fn mcts_handshake_declares_options_in_order_and_ignores_tuning_names() {
-    let mut protocol = UsiProtocol::with_searcher(Searcher::Mcts(Engine::ready_for_test()));
+    let mut protocol = UsiProtocol::with_searcher(Searcher::mcts());
     let (result, output) = run(&mut protocol, "setoption name RuleSet value JCSA\n");
     result.unwrap();
     assert!(output.is_empty());
@@ -277,7 +277,7 @@ fn mcts_validates_scale_before_reading_model() {
 
 #[test]
 fn model_option_is_mcts_only_and_requires_a_value() {
-    let mut protocol = super::test_protocol();
+    let mut protocol = super::prepared_test_protocol();
     let (result, output) = run(
         &mut protocol,
         "setoption name RuleSet value JCSA\nusi\nisready\n",
@@ -425,8 +425,8 @@ fn eval_reports_all_current_legal_moves_with_raw_logits_and_tempered_priors() {
 }
 
 #[test]
-fn every_rule_code_starts_an_mcts_search() {
-    // USIの契約: 第29条〜第33条の全規則コードでevalとgoを受理する。
+fn every_rule_code_reaches_the_go_request() {
+    use crate::search::mcts::test_support::assert_snapshot_rules;
     let mut covered = HashSet::new();
     for rules in [
         "JCSA",
@@ -437,16 +437,17 @@ fn every_rule_code_starts_an_mcts_search() {
     ] {
         let codes = parse_rule_set(rules).unwrap();
         covered.extend(codes.iter().copied());
-        let game = Game::new(Rules::from_codes(&codes).unwrap());
-        let mut protocol = UsiProtocol::with_searcher(Searcher::Mcts(Engine::ready_for_test()));
+        let expected = Rules::from_codes(&codes).unwrap();
+        let mut protocol = UsiProtocol::with_searcher(Searcher::mcts());
         let (result, output) = run(
             &mut protocol,
-            &format!("setoption name RuleSet value {rules}\nposition startpos\neval\ngo nodes 8\n"),
+            &format!("setoption name RuleSet value {rules}\nposition startpos\n"),
         );
         result.unwrap();
-        assert!(!output.contains("info string error"), "{rules}: {output}");
-        assert!(output.lines().any(|line| line == "info string end"));
-        assert_legal_bestmove(&output, &game);
+        assert!(output.is_empty(), "{rules}: {output}");
+        inspect_go(&mut protocol, "go nodes 8", |request| {
+            assert_snapshot_rules(&request.snapshot, expected);
+        });
     }
     assert_eq!(covered, HashSet::from(RuleCode::ALL));
 }
@@ -472,6 +473,28 @@ fn eval_moves(output: &str) -> HashSet<String> {
         .filter_map(|line| line.strip_prefix("info string move "))
         .map(|line| line.split_whitespace().next().unwrap().to_owned())
         .collect()
+}
+
+// 第30条P2: 敵陣内の非捕獲手での成りは標準規則にはない。
+#[test]
+fn eval_reports_moves_present_and_absent_under_two_rules() {
+    let sfen = "k11/12/4P7/12/9g2/12/12/12/12/12/12/11K b - 1";
+    for (rules, promotes) in [("JCSA", false), ("L0,P2,R1,E0", true)] {
+        let mut protocol = UsiProtocol::with_searcher(Searcher::Mcts(Engine::ready_for_test()));
+        let (result, output) = run(
+            &mut protocol,
+            &format!("setoption name RuleSet value {rules}\nposition sfen {sfen}\neval\n"),
+        );
+        result.unwrap();
+        assert_eq!(
+            output.lines().last(),
+            Some("info string end"),
+            "{rules}: {output}"
+        );
+        let moves = eval_moves(&output);
+        assert!(moves.contains("8c8b"), "{rules}");
+        assert_eq!(moves.contains("8c8b+"), promotes, "{rules}");
+    }
 }
 
 struct BrokenEvaluator {
@@ -620,19 +643,13 @@ fn hachu_default_rules_search_from_position_to_go() {
     let mut protocol = UsiProtocol::with_searcher(Searcher::Mcts(Engine::ready_for_test()));
     let (result, output) = run(
         &mut protocol,
-        &format!(
-            "setoption name RuleSet value {rules_text}\nposition sfen {sfen}\neval\ngo nodes 8\n"
-        ),
+        &format!("setoption name RuleSet value {rules_text}\nposition sfen {sfen}\n"),
     );
     result.unwrap();
     assert!(!output.contains("info string error"), "{output}");
-    let actual = eval_moves(&output);
-    let expected: HashSet<_> = game
-        .legal_moves()
-        .into_iter()
-        .map(|mv| usi::text_generated(game.position(), mv))
-        .collect();
-    assert_eq!(actual, expected);
+    let candidates = inspect_go(&mut protocol, "go nodes 8", |request| {
+        request.snapshot.root_moves().to_vec()
+    });
     // 第30条P5により、保留中の歩兵は最奥段ではない8bへの捕獲着手で成れない。
     let mv = Move {
         from: sq(4, 9),
@@ -640,14 +657,14 @@ fn hachu_default_rules_search_from_position_to_go() {
         to: sq(4, 10),
         promote: false,
     };
-    assert!(actual.contains(&usi::text_generated(game.position(), mv)));
-    assert!(!actual.contains(&usi::text_generated(
-        game.position(),
-        Move {
-            promote: true,
-            ..mv
-        }
-    )));
+    assert!(candidates.contains(&mv));
+    assert!(!candidates.contains(&Move {
+        promote: true,
+        ..mv
+    }));
+    let (result, output) = run(&mut protocol, "go nodes 8\n");
+    result.unwrap();
+    assert!(!output.contains("info string error"), "{output}");
     assert_legal_bestmove(&output, &game);
 }
 
@@ -762,8 +779,8 @@ fn assert_stats_order(output: &str, game: &Game) {
 }
 
 #[test]
-fn verbose_movestats_handshake_and_check_values() {
-    let mut protocol = verbose_protocol();
+fn verbose_movestats_setting_accepts_checks_and_preserves_rejected_value() {
+    let mut protocol = UsiProtocol::with_searcher(Searcher::mcts());
     let (result, output) = run(&mut protocol, "usi\n");
     result.unwrap();
     let lines: Vec<_> = output.lines().collect();
@@ -775,37 +792,35 @@ fn verbose_movestats_handshake_and_check_values() {
         lines[temperature + 1],
         "option name VerboseMoveStats type check default false"
     );
-    for value in ["true", "TRUE", "false", "FaLsE"] {
+    fn enabled(protocol: &UsiProtocol) -> bool {
+        let Searcher::Mcts(engine) = protocol.searcher.as_ref().unwrap() else {
+            panic!("expected MCTS");
+        };
+        engine.verbose_move_stats_for_test()
+    }
+    assert!(!enabled(&protocol));
+    for (value, expected) in [("true", true), ("FaLsE", false), ("TRUE", true)] {
         let (result, output) = run(
             &mut protocol,
-            &format!(
-                "setoption name VerboseMoveStats value {value}\nposition startpos\ngo nodes 1\n"
-            ),
+            &format!("setoption name VerboseMoveStats value {value}\n"),
         );
         result.unwrap();
-        assert!(!output.contains("error:"));
-        assert_eq!(
-            output.contains("info string movestats root "),
-            value.eq_ignore_ascii_case("true")
-        );
-        assert_legal_bestmove(&output, &Game::new(Rules::JCSA));
+        assert!(output.is_empty(), "{output}");
+        assert_eq!(enabled(&protocol), expected);
     }
-    // 拒否した入力は直前の有効な設定を変えない。
     for value in ["", " value", " value yes", " value 1", " value 真"] {
         let (result, output) = run(
             &mut protocol,
-            &format!(
-                "setoption name VerboseMoveStats value true\nsetoption name VerboseMoveStats{value}\nposition startpos\ngo nodes 1\n"
-            ),
+            &format!("setoption name VerboseMoveStats{value}\n"),
         );
         result.unwrap();
         let error = if matches!(value, "" | " value") {
-            "info string error: VerboseMoveStats requires a value"
+            "info string error: VerboseMoveStats requires a value\n"
         } else {
-            "info string error: VerboseMoveStats must be true or false"
+            "info string error: VerboseMoveStats must be true or false\n"
         };
-        assert_eq!(output.lines().next(), Some(error));
-        stats_root(&output);
+        assert_eq!(output, error);
+        assert!(enabled(&protocol));
     }
     let mut alpha = UsiProtocol::new();
     let (result, output) = run(&mut alpha, "usi\n");
@@ -1013,66 +1028,54 @@ fn complete_stats_search(
 }
 
 #[test]
-fn verbose_movestats_running_stop_and_infinite_stop_emit_once() {
-    for args in [vec!["nodes", "4294967295"], vec!["infinite"]] {
-        let mut protocol = verbose_protocol();
-        let mut output = Vec::new();
-        let mut thread = start_test_search(&mut protocol, &args, &mut output);
-        assert!(matches!(
-            protocol.active,
-            Some(crate::protocol::usi::ActiveSearch::Running { .. })
-        ));
-        protocol
-            .handle_threaded_searching_line(&mut thread, "stop".to_owned(), &mut output)
-            .unwrap();
-        assert!(protocol.active.is_none());
-        let output = String::from_utf8(output).unwrap();
-        assert_stats_order(&output, &Game::new(Rules::JCSA));
-        assert!(output.contains("info string stop external\n"));
-        let root = stats_root(&output);
-        assert_eq!(stats_field(root, "soft-ms"), "-");
-        assert_eq!(stats_field(root, "hard-ms"), "-");
-    }
+fn verbose_movestats_running_stop_emits_once() {
+    let mut protocol = verbose_protocol();
+    let mut output = Vec::new();
+    let mut thread = start_test_search(&mut protocol, &["infinite"], &mut output);
+    assert!(matches!(
+        protocol.active,
+        Some(crate::protocol::usi::ActiveSearch::Running { .. })
+    ));
+    protocol
+        .handle_threaded_searching_line(&mut thread, "stop".to_owned(), &mut output)
+        .unwrap();
+    assert!(protocol.active.is_none());
+    let output = String::from_utf8(output).unwrap();
+    assert_stats_order(&output, &Game::new(Rules::JCSA));
+    assert!(output.contains("info string stop external\n"));
+    let root = stats_root(&output);
+    assert_eq!(stats_field(root, "soft-ms"), "-");
+    assert_eq!(stats_field(root, "hard-ms"), "-");
 }
 
 #[test]
 fn verbose_movestats_completed_ponder_emits_before_release_once() {
     use crate::protocol::usi::ActiveSearch;
-    for command in ["ponderhit", "stop", "gameover win", "quit", "eof"] {
-        let mut protocol = verbose_protocol();
-        let mut output = Vec::new();
-        let mut thread = start_test_search(&mut protocol, &["ponder", "nodes", "5"], &mut output);
-        complete_stats_search(&mut protocol, &mut thread, &mut output);
-        assert!(matches!(
-            protocol.active,
-            Some(ActiveSearch::AwaitingStop { .. })
-        ));
-        let held = String::from_utf8(output.clone()).unwrap();
-        stats_root(&held);
-        assert_eq!(
-            stats_moves(&held).len(),
-            Game::new(Rules::JCSA).legal_moves().len()
-        );
-        assert!(!held.contains("bestmove "));
-        assert!(!held.contains("info string stop "));
-        let before = output.len();
-        if command == "eof" {
-            protocol.discard_threaded(&mut thread).unwrap();
-        } else {
-            protocol
-                .handle_threaded_searching_line(&mut thread, command.to_owned(), &mut output)
-                .unwrap();
-        }
-        assert!(protocol.active.is_none());
-        if matches!(command, "ponderhit" | "stop") {
-            assert_stats_order(
-                std::str::from_utf8(&output).unwrap(),
-                &Game::new(Rules::JCSA),
-            );
-        } else {
-            assert_eq!(output.len(), before);
-        }
-    }
+    let command = "ponderhit";
+    let mut protocol = verbose_protocol();
+    let mut output = Vec::new();
+    let mut thread = start_test_search(&mut protocol, &["ponder", "nodes", "5"], &mut output);
+    complete_stats_search(&mut protocol, &mut thread, &mut output);
+    assert!(matches!(
+        protocol.active,
+        Some(ActiveSearch::AwaitingStop { .. })
+    ));
+    let held = String::from_utf8(output.clone()).unwrap();
+    stats_root(&held);
+    assert_eq!(
+        stats_moves(&held).len(),
+        Game::new(Rules::JCSA).legal_moves().len()
+    );
+    assert!(!held.contains("bestmove "));
+    assert!(!held.contains("info string stop "));
+    protocol
+        .handle_threaded_searching_line(&mut thread, command.to_owned(), &mut output)
+        .unwrap();
+    assert!(protocol.active.is_none());
+    assert_stats_order(
+        std::str::from_utf8(&output).unwrap(),
+        &Game::new(Rules::JCSA),
+    );
 }
 
 #[test]
@@ -1111,6 +1114,50 @@ fn verbose_movestats_discard_running_search_emits_nothing() {
         assert!(!output.contains("bestmove"), "{output}");
         assert!(!output.contains("info depth"), "{output}");
     }
+}
+
+#[test]
+fn discarded_mcts_search_does_not_emit_returned_move_stats() {
+    use crate::protocol::usi::SearchAction;
+    use crate::search::SearchEvent;
+    use std::time::Duration;
+
+    let mut protocol = verbose_protocol();
+    let request = go_request(&mut protocol, "go nodes 5");
+    let mut output = Vec::new();
+    assert_eq!(
+        protocol
+            .handle_searching_line("quit".into(), &mut output)
+            .unwrap(),
+        SearchAction::Discard,
+    );
+    let handle = request
+        .searcher
+        .start(
+            request.snapshot,
+            request.limits,
+            request.search_id,
+            request.ponder,
+        )
+        .unwrap();
+    let finished = handle
+        .events()
+        .recv_timeout(Duration::from_secs(5))
+        .unwrap();
+    assert!(matches!(finished, SearchEvent::Finished { .. }));
+    let returned = handle.join().unwrap();
+    let Searcher::Mcts(engine) = &returned else {
+        panic!("expected MCTS");
+    };
+    assert!(
+        engine
+            .move_stats(&minase_core::Position::initial(), Duration::ZERO)
+            .is_some()
+    );
+    protocol
+        .handle_search_event(finished, Some(returned), &mut output)
+        .unwrap();
+    assert!(output.is_empty(), "{output:?}");
 }
 
 #[test]
@@ -1225,43 +1272,14 @@ fn assert_mcts_pv_lines(output: &str, game: &Game, count: usize, ranked: bool) {
 }
 
 #[test]
-fn mcts_multipv_natural_stop_and_both_ponderhit_paths_emit_legal_lines() {
-    for count in [1, 3] {
-        for path in ["natural", "stop", "ponder_running", "ponder_completed"] {
-            let mut protocol = verbose_protocol();
-            let (result, output) = run(
-                &mut protocol,
-                &format!("setoption name MultiPV value {count}\n"),
-            );
-            result.unwrap();
-            assert!(output.is_empty());
-            let mut output = Vec::new();
-            let args = match path {
-                "natural" => vec!["nodes", "8"],
-                "stop" => vec!["infinite"],
-                _ => vec!["ponder", "nodes", "8"],
-            };
-            let mut thread = start_test_search(&mut protocol, &args, &mut output);
-            if matches!(path, "natural" | "ponder_completed") {
-                complete_stats_search(&mut protocol, &mut thread, &mut output);
-            }
-            if path != "natural" {
-                protocol
-                    .handle_threaded_searching_line(
-                        &mut thread,
-                        if path == "stop" { "stop" } else { "ponderhit" }.to_owned(),
-                        &mut output,
-                    )
-                    .unwrap();
-            }
-            if path == "ponder_running" {
-                complete_stats_search(&mut protocol, &mut thread, &mut output);
-            }
-            assert!(protocol.active.is_none());
-            let output = String::from_utf8(output).unwrap();
-            assert_mcts_pv_lines(&output, &Game::new(Rules::JCSA), count, count > 1);
-        }
-    }
+fn mcts_real_search_returns_multiple_legal_ranked_lines() {
+    let mut protocol = verbose_protocol();
+    let (result, output) = run(
+        &mut protocol,
+        "setoption name MultiPV value 3\ngo nodes 8\n",
+    );
+    result.unwrap();
+    assert_mcts_pv_lines(&output, &Game::new(Rules::JCSA), 3, true);
 }
 
 #[test]

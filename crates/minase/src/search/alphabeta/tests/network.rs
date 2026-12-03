@@ -145,117 +145,65 @@ fn ambiguous_prince_candidates_are_rejected_at_all_search_entries() {
 }
 
 #[test]
-fn eval_file_switch_discards_network_table_and_every_history() {
-    let layer = std::path::Path::new(concat!(
+fn eval_file_switch_empties_history_and_tt_but_keeps_their_allocations() {
+    use crate::search::history_test_support::{
+        assert_initial_history_samples, seed_histories, seed_tt, tt_sample,
+    };
+    let mut engine = prepared(std::path::Path::new(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/nets/test-layer-stack.bin"
-    ));
-    let simple = NetworkPath::new(&Network::Simple(fixed_simple()), "switch");
-    let position = Position::initial();
-    let mut engine = finish(prepared(layer), snapshot_for(&position));
-    let key = search_key(&position);
-    assert!(
-        engine
-            .transposition_table()
-            .unwrap()
-            .probe(key, 0)
-            .is_some()
-    );
-    // 深さ1で更新されない表も含め、全表に識別できる値を置く。
-    let histories = engine.histories_mut_for_test();
-    histories.previous_search.score_and_average = Some((123, 456));
-    histories.previous_search.time_reduction = 777;
-    histories.previous_search.ponder_search_started = true;
-    for worker in &mut histories.workers {
-        for value in worker.iter_mut().flatten().flatten() {
-            *value = 123;
-        }
-    }
-    for history in &mut histories.capture {
-        history.values_mut().fill(123);
-    }
-    for history in &mut histories.continuation_correction {
-        history.values_mut().fill(123);
-    }
-    for values in [
-        histories.correction.values(),
-        histories.continuation.values(),
-        histories.pawn.values(),
-    ] {
-        for value in values {
-            value.store(123, AtomicOrdering::Relaxed);
-        }
-    }
+    )));
+    let table = engine.transposition_table().unwrap();
+    let capacity = table.capacity_mib();
+    seed_tt(&engine);
+    seed_histories(engine.histories_mut_for_test());
     engine
         .set_option(
             "EvalFile",
-            SearchOptionValue::String(simple.0.to_str().unwrap().to_owned()),
+            SearchOptionValue::String("unloaded.bin".to_owned()),
         )
         .unwrap();
     assert!(engine.network().is_none());
-    assert!(
-        engine
-            .transposition_table()
-            .unwrap()
-            .probe(key, 0)
-            .is_none()
-    );
-    let actual = engine.histories_for_test();
-    let fresh = HistoryTables::new(DEFAULT_THREADS);
-    assert_eq!(actual.workers, fresh.workers);
-    assert_eq!(actual.capture.len(), fresh.capture.len());
     assert_eq!(
-        actual.continuation_correction.len(),
-        fresh.continuation_correction.len()
+        engine.transposition_table().unwrap().capacity_mib(),
+        capacity
     );
-    for (a, b) in actual.capture.iter().zip(&fresh.capture) {
-        assert_eq!(a.values(), b.values());
-    }
-    for (a, b) in actual
-        .continuation_correction
-        .iter()
-        .zip(&fresh.continuation_correction)
-    {
-        assert_eq!(a.values(), b.values());
-    }
-    for (a, b) in [
-        (actual.correction.values(), fresh.correction.values()),
-        (actual.continuation.values(), fresh.continuation.values()),
-        (actual.pawn.values(), fresh.pawn.values()),
-    ] {
-        assert_eq!(a.len(), b.len());
-        assert!(
-            a.iter()
-                .zip(b)
-                .all(|(a, b)| a.load(AtomicOrdering::Relaxed) == b.load(AtomicOrdering::Relaxed))
-        );
-    }
-    assert_eq!(actual.previous_search.score_and_average, None);
-    assert_eq!(
-        actual.previous_search.time_reduction,
-        fresh.previous_search.time_reduction
-    );
-    assert!(!actual.previous_search.ponder_search_started);
+    assert_eq!(tt_sample(&engine), None);
+    assert_initial_history_samples(engine.histories_for_test(), 1);
+}
+
+#[test]
+fn eval_file_reprepare_uses_the_replacement_network_score() {
+    let position = bare_kings();
+    let replacement = Network::Simple(fixed_simple());
+    let mut child = position.clone();
+    let (root_move, expected) = legal_moves(&position)
+        .into_iter()
+        .find_map(|mv| {
+            let undo = child.make_move_unchecked(mv, engine_rules());
+            let after = evaluate(&replacement, &child);
+            let before = evaluate(test_network(), &child);
+            child.unmake_move(undo);
+            (after != before).then_some((mv, -after))
+        })
+        .expect("the two fixed networks must disagree on the child");
+    let file = NetworkPath::new(&replacement, "switch");
+    drop(replacement);
+    let mut engine = prepared(std::path::Path::new(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/nets/test-layer-stack.bin"
+    )));
+    engine
+        .set_option(
+            "EvalFile",
+            SearchOptionValue::String(file.0.to_str().unwrap().to_owned()),
+        )
+        .unwrap();
     engine.prepare().unwrap();
     assert_eq!(
         engine.network().unwrap().feature_set(),
         FeatureSet::HalfKpVm
     );
-    let position = bare_kings();
-    let baseline = fixed_network();
-    let loaded = engine.network().unwrap().as_ref();
-    let mut child = position.clone();
-    let root_move = legal_moves(&position)
-        .into_iter()
-        .find(|&mv| {
-            let undo = child.make_move_unchecked(mv, engine_rules());
-            let differs = evaluate(loaded, &child) != evaluate(&baseline, &child);
-            child.unmake_move(undo);
-            differs
-        })
-        .expect("the two networks must disagree on the child");
-    child.make_move_unchecked(root_move, engine_rules());
-    let expected = -evaluate(loaded, &child);
     let mut snapshot = snapshot_for(&position);
     snapshot.root_moves = vec![root_move];
     zero_correction_histories(engine.histories_mut_for_test());

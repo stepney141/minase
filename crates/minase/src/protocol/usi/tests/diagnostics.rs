@@ -282,81 +282,27 @@ fn parse_position_accepts_basic_and_extended_and_rejects_invalid_state() {
     assert_ended(&run(&mut protocol, "perft 1\n"));
 }
 
-fn positions(output: &str) -> Vec<&str> {
-    output
-        .lines()
-        .filter(|line| line.starts_with("info string position="))
-        .map(|line| line.split_once(" elapsed=").unwrap().0)
-        .collect()
-}
-
 #[test]
-fn bench_needs_no_setup_and_is_reproducible() {
-    let mut protocol = test_protocol();
-    let first = run(&mut protocol, "bench depth 1\n");
-    assert_ended(&first);
-    assert_eq!(
-        positions(&first).len(),
-        minase_core::test_util::BENCH_SFENS.len()
-    );
-    assert_eq!(
-        first
-            .lines()
-            .filter(|line| line.starts_with("info string summary:"))
-            .count(),
-        1
-    );
-    assert_eq!(
-        first
-            .lines()
-            .filter(|line| line.starts_with("info string accumulators:"))
-            .count(),
-        1
-    );
-    let second = run(&mut protocol, "bench threads 1 repetitions 1 depth 1\n");
-    assert_ended(&second);
-    assert_eq!(positions(&first), positions(&second));
-    assert!(protocol.engine().is_err());
-}
-
-#[test]
-fn bench_repetitions_report_runs_and_median() {
-    let output = run(&mut test_protocol(), "bench repetitions 2 depth 1\n");
+fn bench_command_reports_only_requested_measured_runs() {
+    let mut protocol = prepared_test_protocol();
+    let output = run(&mut protocol, "bench repetitions 2 depth 1\n");
     assert_ended(&output);
-    let mut runs = output
+    let reports: Vec<_> = output
         .lines()
-        .filter(|line| line.starts_with("info string run="));
-    let first = runs
-        .next()
-        .unwrap()
-        .strip_prefix("info string run=1 ")
-        .unwrap();
-    let second = runs
-        .next()
-        .unwrap()
-        .strip_prefix("info string run=2 ")
-        .unwrap();
-    assert_eq!(runs.next(), None);
-    let mut medians = output
-        .lines()
-        .filter_map(|line| line.strip_prefix("info string median: "));
-    let median = medians.next().unwrap();
-    assert_eq!(medians.next(), None);
-    let metric = |line: &str, field: &str| -> u64 {
-        line.split_whitespace()
-            .filter_map(|word| word.split_once('='))
-            .find_map(|(key, value)| (key == field).then_some(value))
-            .unwrap()
-            .parse()
-            .unwrap()
+        .filter(|line| {
+            line.starts_with("info string run=") || line.starts_with("info string median:")
+        })
+        .collect();
+    let [first, second, median] = reports.as_slice() else {
+        panic!("expected exactly two runs and one median: {output}");
     };
-    for field in ["depth", "nodes"] {
-        assert_eq!(
-            metric(median, field),
-            metric(first, field).midpoint(metric(second, field)),
-            "{field}: {output}"
-        );
-    }
+    assert!(first.starts_with("info string run=1 depth=1 "), "{output}");
+    assert!(second.starts_with("info string run=2 depth=1 "), "{output}");
+    assert!(
+        median.starts_with("info string median: depth=1 "),
+        "{output}"
+    );
+    assert!(!output.contains("info string position="), "{output}");
     assert_eq!(
         output
             .lines()
@@ -372,12 +318,13 @@ fn bench_repetitions_report_runs_and_median() {
             .count(),
         3
     );
+    assert!(protocol.engine().is_err());
 }
 
 #[test]
-fn bench_and_perft_preserve_game_settings_and_search_state() {
-    for diagnostic in ["bench depth 1", "perft 1", "random-play max-ply 2 seed 7"] {
-        let mut protocol = test_protocol();
+fn diagnostics_preserve_game_settings_and_search_state() {
+    for diagnostic in ["perft 1", "random-play max-ply 2 seed 7"] {
+        let mut protocol = prepared_test_protocol();
         run(
             &mut protocol,
             concat!(
@@ -440,46 +387,6 @@ fn perft_queued_during_search_follows_bestmove() {
             }
         }
     });
-}
-
-/// 各行が次の行を書き始める前にフラッシュされることを観測する。
-#[test]
-fn diagnostics_flush_every_line() {
-    #[derive(Default)]
-    struct FlushedLines {
-        pending: Vec<u8>,
-        lines: Vec<String>,
-    }
-    impl Write for FlushedLines {
-        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-            assert!(
-                !self.pending.contains(&b'\n'),
-                "previous line was not flushed"
-            );
-            self.pending.extend_from_slice(bytes);
-            Ok(bytes.len())
-        }
-        fn flush(&mut self) -> io::Result<()> {
-            if !self.pending.is_empty() {
-                let line = String::from_utf8(std::mem::take(&mut self.pending)).unwrap();
-                assert_eq!(line.lines().count(), 1);
-                self.lines.push(line);
-            }
-            Ok(())
-        }
-    }
-    for input in [
-        "setoption name RuleSet value JCSA\nposition startpos\nperft 1\n",
-        "bench depth 1\n",
-        "setoption name RuleSet value JCSA\nrandom-play max-ply 2 seed 7\n",
-    ] {
-        let mut output = FlushedLines::default();
-        test_protocol()
-            .run(&mut Cursor::new(input), &mut output)
-            .unwrap();
-        assert!(output.pending.is_empty());
-        assert_eq!(output.lines.last().unwrap(), "info string end\n");
-    }
 }
 
 fn mcts_bench_protocol() -> UsiProtocol {

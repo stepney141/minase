@@ -110,11 +110,18 @@ fn preparation_rejects_missing_unreadable_and_invalid_networks_with_typed_causes
         output,
         "info string error: required option EvalFile is not set\n"
     );
+}
+
+#[test]
+fn cecp_new_prepares_before_returning() {
+    let dir = Directory::new();
+    let empty = dir.0.join("empty.bin");
+    fs::write(&empty, []).unwrap();
 
     let (result, output) = run(
         &mut CecpProtocol::new(),
         &format!(
-            "option RuleSet=JCSA\nmemory 1\noption EvalFile={}\nnew\nping 1\n",
+            "option RuleSet=JCSA\noption EvalFile={}\nnew\nping 1\n",
             empty.display()
         ),
     );
@@ -170,17 +177,6 @@ fn same_path_reset_discards_network_and_hashes_the_entire_replacement() {
         before.strip_prefix(ERRORS).unwrap().lines().next(),
         after.strip_prefix(ERRORS).unwrap().lines().next()
     );
-}
-
-#[test]
-fn cecp_new_with_valid_network_keeps_the_session_running() {
-    let mut protocol = CecpProtocol::new();
-    let (result, output) = run(
-        &mut protocol,
-        &format!("option EvalFile={NETWORK}\noption RuleSet=JCSA\nmemory 1\nnew\nping 1\n"),
-    );
-    result.unwrap();
-    assert_eq!(output, "pong 1\n");
 }
 
 #[test]

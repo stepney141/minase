@@ -13,6 +13,11 @@ use crate::search::{SearchLimits, SearchSnapshot};
 pub(crate) const SCALE: f32 = 1072.65;
 pub(super) const CAPACITY: usize = 1024 * 1024;
 
+pub(crate) fn assert_snapshot_rules(snapshot: &SearchSnapshot, expected: Rules) {
+    assert_eq!(snapshot.rules(), expected.moves);
+    assert_eq!(snapshot.game().unwrap().rules(), expected);
+}
+
 pub(super) fn rules(repetition: RepetitionRule) -> Rules {
     Rules {
         repetition,

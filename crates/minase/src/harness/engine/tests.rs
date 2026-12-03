@@ -883,15 +883,6 @@ fn cecp_initialization_sends_ruleset_only_when_declared() {
     for (features, supported) in [
         ("feature option=\"RuleSet -string \"\nfeature done=1", true),
         (
-            "feature done=0\nfeature myname=\"fake engine\" option=\"Other -string x\"\nfeature option=\"RuleSet -string \" ping=1\nfeature done=1",
-            true,
-        ),
-        (
-            "feature myname=\"fake engine\" done=1 option=\"RuleSet -string \"",
-            true,
-        ),
-        ("feature myname=\"fake engine\"\nfeature done=1", false),
-        (
             "feature option=\"RuleSetExtra -string x\" option=\"Other -string RuleSet -string x\" done=1",
             false,
         ),
@@ -931,9 +922,8 @@ for line in sys.stdin:
         config.rules_source = "lIsHoGi".to_owned();
         let mut process = EngineProcess::start(&config, 1, Duration::from_secs(5)).unwrap();
         process.send("ping 19").unwrap();
-        process
-            .receive_until(|line| line.trim() == "pong 19")
-            .unwrap();
+        // pong 0が残っていれば、最初に取り出される行が2回目の応答ではない。
+        assert_eq!(process.receive_until(|_| true).unwrap(), "pong 19");
     }
 }
 

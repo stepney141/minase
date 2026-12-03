@@ -51,14 +51,14 @@ pub struct Engine {
     pub(in crate::search) evaluation: Option<PreparedEvaluation>,
     /// 準備または最初の探索まで未確保の置換表。
     pub(in crate::search) transposition_table: Option<TranspositionTable>,
-    /// 次の探索へ持ち越す履歴表。
-    pub(in crate::search) histories: HistoryTables,
-    /// 探索ワーカー数。履歴表のワーカー数と一致する。
+    /// 対局内で持ち越す履歴表。ネイティブでは準備または最初の探索まで未確保。
+    pub(in crate::search) histories: Option<HistoryTables>,
+    /// 設定された探索ワーカー数。確保済みの履歴表はこの人数分を持つ。
     pub(in crate::search) threads: NonZeroUsize,
 }
 
 impl Engine {
-    /// 置換表を確保せず、既定のワーカー数で履歴表を作る。
+    /// 既定のワーカー数を設定する。評価源と表はまだ持たない。
     pub(in crate::search) fn new() -> Self {
         Self::with_settings(
             Settings::Native {
@@ -90,11 +90,13 @@ impl Engine {
         evaluation: Option<PreparedEvaluation>,
         threads: NonZeroUsize,
     ) -> Self {
+        let histories =
+            matches!(settings, Settings::Local { .. }).then(|| HistoryTables::new(threads));
         Self {
             settings,
             evaluation,
             transposition_table: None,
-            histories: HistoryTables::new(threads),
+            histories,
             threads,
         }
     }
@@ -160,7 +162,9 @@ impl Engine {
                     }),
                 }
                 .map_err(SetOptionError::TranspositionTable)?;
-                self.histories.clear();
+                if let Some(histories) = &mut self.histories {
+                    histories.clear();
+                }
             }
             (_, "Threads", SearchOptionValue::Spin(value)) => {
                 let threads =
@@ -169,7 +173,9 @@ impl Engine {
                         value: value.to_string(),
                     })?;
                 if self.threads != threads {
-                    self.histories = HistoryTables::new(threads);
+                    if self.histories.take().is_some() {
+                        self.histories = Some(HistoryTables::new(threads));
+                    }
                     self.threads = threads;
                 }
             }
@@ -183,17 +189,20 @@ impl Engine {
         Ok(())
     }
 
-    /// 置換表と履歴表を空にする。未確保の置換表は確保しない。
+    /// 確保済みの置換表と履歴表を空にする。
     pub(in crate::search) fn clear(&mut self) {
-        self.histories.clear();
+        if let Some(histories) = &mut self.histories {
+            histories.clear();
+        }
         if let Some(table) = &mut self.transposition_table {
             table.clear();
         }
     }
 
     /// 未確保の置換表を設定された既定容量で確保する。
-    /// `EvalFile`を使う場合はネットを読み、表の確保に失敗したら次の`go`で再試行する。
-    /// ホストが評価源を渡した場合はファイルを読まず、表の確保の失敗をその場で返す。
+    /// `EvalFile`を使う場合はネットを読み、未確保の履歴表も用意する。
+    /// ネイティブの置換表の確保に失敗した場合は次の`go`で再試行する。
+    /// ホストが評価源を渡した場合はファイルを読まず、置換表の確保の失敗をその場で返す。
     pub(in crate::search) fn prepare(&mut self) -> Result<(), PrepareError> {
         if let Settings::Native { eval_file } = &self.settings {
             if eval_file.is_empty() {
@@ -204,18 +213,30 @@ impl Engine {
                     .map_err(PrepareError::Nnue)?;
                 self.evaluation = Some(PreparedEvaluation::Nnue(network));
             }
-            let _ = self.ensure_transposition_table();
+            let _ = Self::ensure_transposition_table(&mut self.transposition_table, &self.settings);
+            Self::ensure_histories(&mut self.histories, self.threads);
             return Ok(());
         }
-        self.ensure_transposition_table()
+        Self::ensure_transposition_table(&mut self.transposition_table, &self.settings)
+            .map(|_| ())
             .map_err(PrepareError::TranspositionTable)
     }
 
-    fn ensure_transposition_table(&mut self) -> Result<(), TranspositionTableError> {
-        if self.transposition_table.is_none() {
-            self.transposition_table = Some(TranspositionTable::new(self.settings.hash_range().0)?);
+    fn ensure_transposition_table<'a>(
+        table: &'a mut Option<TranspositionTable>,
+        settings: &Settings,
+    ) -> Result<&'a TranspositionTable, TranspositionTableError> {
+        match table {
+            Some(table) => Ok(table),
+            None => Ok(table.insert(TranspositionTable::new(settings.hash_range().0)?)),
         }
-        Ok(())
+    }
+
+    fn ensure_histories(
+        histories: &mut Option<HistoryTables>,
+        threads: NonZeroUsize,
+    ) -> &mut HistoryTables {
+        histories.get_or_insert_with(|| HistoryTables::new(threads))
     }
 
     /// 準備済みの評価源で、置換表と履歴表を持ち越しながら呼び出したスレッド上で探索する。
@@ -228,17 +249,16 @@ impl Engine {
         on_progress: &mut dyn FnMut(SearchProgress),
         on_poll: &mut dyn FnMut(u32),
     ) -> Result<SearchCompletion, StartError> {
-        self.ensure_transposition_table()
-            .map_err(StartError::TranspositionTable)?;
         let evaluation = self.evaluation.as_ref().ok_or(StartError::NotPrepared)?;
+        let table = Self::ensure_transposition_table(&mut self.transposition_table, &self.settings)
+            .map_err(StartError::TranspositionTable)?;
+        let histories = Self::ensure_histories(&mut self.histories, self.threads);
         run_search_on_current_thread(
             evaluation.weights(),
             snapshot,
             limits,
-            self.transposition_table
-                .as_ref()
-                .expect("the transposition table was ensured"),
-            &mut self.histories,
+            table,
+            histories,
             clock,
             control,
             Some(on_progress),
@@ -247,7 +267,7 @@ impl Engine {
         .map_err(StartError::CurrentThreadSearch)
     }
 
-    /// 重みと置換表を準備し、状態を探索スレッドへ移す。
+    /// 評価源を検査して必要な表を確保し、状態を探索スレッドへ移す。
     #[allow(clippy::result_large_err)] // 失敗時も呼び出し側が探索状態を回収する。
     pub(in crate::search) fn start(
         mut self,
@@ -275,12 +295,15 @@ impl Engine {
                 error: StartError::UnsupportedRoot(error),
             });
         }
-        if let Err(error) = self.ensure_transposition_table() {
+        if let Err(error) =
+            Self::ensure_transposition_table(&mut self.transposition_table, &self.settings)
+        {
             return Err(StartFailure {
                 searcher: Searcher::AlphaBeta(self),
                 error: StartError::TranspositionTable(error),
             });
         }
+        Self::ensure_histories(&mut self.histories, self.threads);
         Ok(start_search_with_clock(
             self,
             nnue,
@@ -293,7 +316,7 @@ impl Engine {
     }
 }
 
-/// 指定した重みと時計を使い、置換表を確保済みの探索器を開始する。
+/// 指定した重みと時計を使い、置換表と履歴表を確保済みの探索器を開始する。
 /// 時計は探索チームと的中通知で共有する。
 pub(in crate::search) fn start_search_with_clock(
     mut engine: crate::search::alphabeta::Engine,
@@ -332,7 +355,10 @@ pub(in crate::search) fn start_search_with_clock(
                     .transposition_table
                     .as_ref()
                     .expect("a prepared search engine must own its transposition table"),
-                &mut engine.histories,
+                engine
+                    .histories
+                    .as_mut()
+                    .expect("a prepared search engine must own its histories"),
                 Some(&on_progress),
                 thread_clock.as_ref(),
                 &thread_hit_ns,

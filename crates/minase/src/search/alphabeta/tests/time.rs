@@ -1200,7 +1200,7 @@ fn movetime_search_respects_the_hard_limit_and_returns_a_legal_move() {
             },
             evaluation: None,
             transposition_table: Some(small_tt()),
-            histories: crate::search::HistoryTables::new(DEFAULT_THREADS),
+            histories: Some(crate::search::HistoryTables::new(DEFAULT_THREADS)),
             threads: DEFAULT_THREADS,
         },
         Arc::clone(shared_test_network()),

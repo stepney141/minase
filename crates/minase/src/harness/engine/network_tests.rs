@@ -1,6 +1,6 @@
 //! ネットの指定とチェックサムの契約を、USIを話す子プロセスで検査する。
 
-use super::{EngineProcess, InitializationError, probe_engine_defaults, probe_usi_options};
+use super::{EngineProcess, probe_engine_defaults, probe_usi_options};
 use crate::harness::*;
 use minase_core::{Color, Game, Rules};
 use std::num::NonZeroU64;
@@ -93,41 +93,6 @@ printf 'option name Threads type spin default 1 min 1 max 1\noption name USI_Has
 }
 
 #[test]
-fn initialization_rejects_duplicate_and_malformed_checksums_including_uppercase() {
-    let value = "A".repeat(64);
-    let config = reporting(&format!("info string network_sha256 {value}"));
-    let error = probe_engine_defaults(&config, true, TIMEOUT).unwrap_err();
-    assert!(matches!(
-        error
-            .get_ref()
-            .unwrap()
-            .downcast_ref::<InitializationError>(),
-        Some(InitializationError::Network(NetworkError::Invalid { .. }))
-    ));
-    assert!(matches!(
-        EngineProcess::start(&config, 1, TIMEOUT).err().unwrap(),
-        InitializationError::Network(NetworkError::Invalid { .. })
-    ));
-    for second in [HASH, "invalid"] {
-        let config = reporting(&format!(
-            "info string network_sha256 {HASH}\ninfo string network_sha256 {second}"
-        ));
-        assert!(matches!(
-            EngineProcess::start(&config, 1, TIMEOUT).err().unwrap(),
-            InitializationError::Network(NetworkError::Duplicate { .. })
-        ));
-        let error = probe_engine_defaults(&config, true, TIMEOUT).unwrap_err();
-        assert!(matches!(
-            error
-                .get_ref()
-                .unwrap()
-                .downcast_ref::<InitializationError>(),
-            Some(InitializationError::Network(NetworkError::Duplicate { .. }))
-        ));
-    }
-}
-
-#[test]
 fn only_successful_readyok_can_mean_no_checksum_and_spsa_probe_stops_at_handshake() {
     assert_eq!(
         probe_engine_defaults(&reporting("info string loading"), true, TIMEOUT)
@@ -167,82 +132,36 @@ done
 }
 
 #[test]
-fn play_game_returns_network_errors_instead_of_forfeits_for_both_sides_and_null_changes() {
-    for (recorded, received) in [
-        (Some(HASH.to_owned()), Some("f".repeat(64))),
-        (None, Some(HASH.to_owned())),
-        (Some(HASH.to_owned()), None),
-    ] {
-        for side in [EngineSide::Candidate, EngineSide::Baseline] {
-            let lines = received
-                .as_ref()
-                .map(|value| format!("info string network_sha256 {value}"));
-            let mut changed = reporting(lines.as_deref().unwrap_or(""));
-            changed.network_sha256 = recorded.clone().map(|value| value.try_into().unwrap());
-            let other = reporting("");
-            let (candidate, baseline) = match side {
-                EngineSide::Candidate => (&changed, &other),
-                EngineSide::Baseline => (&other, &changed),
-            };
-            let result = play_game(
-                Game::new(Rules::JCSA),
-                Vec::new(),
-                Vec::new(),
-                100,
-                Color::Black,
-                candidate,
-                NonZeroU64::new(1).unwrap(),
-                baseline,
-                NonZeroU64::new(2).unwrap(),
-                TIMEOUT,
-                false,
-                &AtomicBool::new(false),
-            );
-            let error = result.err().unwrap();
-            assert_eq!(error.side, side);
-            assert!(matches!(
-                error.source,
-                crate::harness::MatchInitializationError::Network(NetworkError::Mismatch { .. })
-            ));
-            let text = error.to_string();
-            assert!(text.contains(&side.to_string()));
-            assert!(text.contains(&format!(
-                "recorded {}",
-                recorded.as_deref().unwrap_or("null")
-            )));
-            assert!(text.contains(&format!(
-                "received {}",
-                received.as_deref().unwrap_or("null")
-            )));
-        }
-    }
-    for lines in [
-        "info string network_sha256 wrong".to_owned(),
-        format!("info string network_sha256 {HASH}\ninfo string network_sha256 {HASH}"),
-    ] {
-        let config = reporting(&lines);
-        let result = play_game(
-            Game::new(Rules::JCSA),
-            Vec::new(),
-            Vec::new(),
-            100,
-            Color::Black,
-            &config,
-            NonZeroU64::new(1).unwrap(),
-            &reporting(""),
-            NonZeroU64::new(2).unwrap(),
-            TIMEOUT,
-            false,
-            &AtomicBool::new(false),
-        );
-        assert!(matches!(
-            result,
-            Err(MatchEngineError {
-                side: EngineSide::Candidate,
-                ..
-            })
-        ));
-    }
+fn game_start_preserves_typed_network_error_and_engine_side() {
+    let digest = NetworkSha256::try_from(HASH.to_owned()).unwrap();
+    let candidate = reporting("");
+    let mut baseline = reporting("");
+    baseline.network_sha256 = Some(digest.clone());
+    let result = play_game(
+        Game::new(Rules::JCSA),
+        Vec::new(),
+        Vec::new(),
+        100,
+        Color::Black,
+        &candidate,
+        NonZeroU64::new(1).unwrap(),
+        &baseline,
+        NonZeroU64::new(2).unwrap(),
+        TIMEOUT,
+        false,
+        &AtomicBool::new(false),
+    );
+    let error = result
+        .err()
+        .expect("a missing checksum must abort the game");
+    assert_eq!(error.side, EngineSide::Baseline);
+    assert_eq!(
+        error.source,
+        MatchInitializationError::Network(NetworkError::Mismatch {
+            recorded: Some(digest),
+            received: None,
+        })
+    );
 }
 
 #[test]

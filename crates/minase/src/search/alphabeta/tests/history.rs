@@ -272,7 +272,7 @@ fn history_carry_survives_handle_round_trips_and_ages_once_per_go() {
                     },
                     evaluation: None,
                     transposition_table: Some(table),
-                    histories,
+                    histories: Some(histories),
                     threads,
                 },
                 Arc::clone(shared_test_network()),
@@ -288,7 +288,7 @@ fn history_carry_survives_handle_round_trips_and_ages_once_per_go() {
                 panic!("expected alpha-beta")
             };
             table = engine.transposition_table.unwrap();
-            histories = engine.histories;
+            histories = engine.histories.unwrap();
             for (worker, history) in histories.capture.iter().enumerate() {
                 assert_truncated_ratio(
                     i64::from(history.read(&board, mv)),
@@ -340,7 +340,7 @@ pub(super) fn history_carry_orders_quiets_with_a_fresh_transposition_table() {
                 },
                 evaluation: None,
                 transposition_table: Some(small_tt()),
-                histories,
+                histories: Some(histories),
                 threads: DEFAULT_THREADS,
             },
             warmup.clone(),
@@ -359,7 +359,7 @@ pub(super) fn history_carry_orders_quiets_with_a_fresh_transposition_table() {
             assert!(table.store_static_eval(search_key(&child), 0, false));
         }
         engine.transposition_table = Some(table);
-        zero_correction_histories(&mut engine.histories);
+        zero_correction_histories(engine.histories.as_mut().unwrap());
         let handle = search(engine, snapshot.clone(), 804);
         let (_, next) = event_reports(drain_raw(&handle));
         assert_eq!(next.depth, 1);

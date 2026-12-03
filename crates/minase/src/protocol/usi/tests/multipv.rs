@@ -2,72 +2,98 @@
 
 use super::*;
 
-fn assert_info_format(output: &str, multipv: bool) {
-    let lines: Vec<_> = output
-        .lines()
-        .filter(|line| line.starts_with("info depth "))
-        .collect();
-    assert_eq!(lines.len(), 2, "{output}");
-    for (line, depth) in lines.iter().zip([1, 2]) {
-        let prefix = if multipv {
-            format!("info depth {depth} multipv 1 score ")
-        } else {
-            format!("info depth {depth} score ")
-        };
-        assert!(line.starts_with(&prefix), "{output}");
-        assert_eq!(line.contains(" multipv "), multipv, "{output}");
-    }
-    assert_bestmove_matches_final_pv(output);
-}
-
 #[test]
-fn multipv_accepts_bounds_and_restores_single_pv_output() {
-    assert_info_format(
-        &single_root_session("position startpos\ngo depth 2\n"),
-        false,
-    );
-    for value in [1, 2, 35856] {
-        let output = single_root_session(&format!(
-            "setoption name mUlTiPv value {value}\nposition startpos\ngo depth 2\n"
-        ));
-        assert!(error_lines(&output).is_empty(), "{output}");
-        assert_info_format(&output, value >= 2);
-    }
-    let output = single_root_session(
-        "setoption name MultiPV value 2\nsetoption name MultiPV value 1\nposition startpos\ngo depth 2\n",
-    );
-    assert!(error_lines(&output).is_empty(), "{output}");
-    assert_info_format(&output, false);
-}
-
-#[test]
-fn multipv_rejects_bad_values_and_preserves_the_previous_setting() {
-    for value in [
-        "0",
-        "35857",
-        "abc",
-        "1.5",
-        "-1",
-        "２",
-        "9999999999999999999999999999999999999999",
-    ] {
-        let output = single_root_session(&format!(
-            "setoption name MultiPV value 2\nsetoption name MultiPV value {value}\nposition startpos\ngo depth 2\n"
-        ));
+fn multipv_setting_reaches_the_request_at_both_bounds() {
+    let mut protocol = rules_only_protocol();
+    assert_eq!(run(&mut protocol, "position startpos\n"), "");
+    let requested = |protocol: &mut UsiProtocol| {
+        inspect_go(protocol, "go depth 1", |request| {
+            request.snapshot.multi_pv().get()
+        })
+    };
+    assert_eq!(requested(&mut protocol), 1);
+    for value in [2, 35856, 1] {
         assert_eq!(
-            error_lines(&output),
-            ["info string error: MultiPV must be an integer from 1 to 35856"]
+            run(
+                &mut protocol,
+                &format!("setoption name mUlTiPv value {value}\n")
+            ),
+            ""
         );
-        assert_info_format(&output, true);
+        assert_eq!(requested(&mut protocol), value);
     }
-    let output = single_root_session(
-        "setoption name MultiPV value 2\nsetoption name MultiPV\nposition startpos\ngo depth 2\n",
-    );
+}
+
+#[test]
+fn rejected_multipv_keeps_the_previous_request_value() {
+    let mut protocol = rules_only_protocol();
     assert_eq!(
-        error_lines(&output),
-        ["info string error: MultiPV requires a value"]
+        run(
+            &mut protocol,
+            "position startpos\nsetoption name MultiPV value 2\n"
+        ),
+        ""
     );
-    assert_info_format(&output, true);
+    for (value, expected) in [
+        ("", "MultiPV requires a value"),
+        (" value 0", "MultiPV must be an integer from 1 to 35856"),
+        (" value 35857", "MultiPV must be an integer from 1 to 35856"),
+        (" value abc", "MultiPV must be an integer from 1 to 35856"),
+        (" value 1.5", "MultiPV must be an integer from 1 to 35856"),
+        (" value -1", "MultiPV must be an integer from 1 to 35856"),
+        (" value ２", "MultiPV must be an integer from 1 to 35856"),
+        (
+            " value 9999999999999999999999999999999999999999",
+            "MultiPV must be an integer from 1 to 35856",
+        ),
+    ] {
+        assert_eq!(
+            run(&mut protocol, &format!("setoption name MultiPV{value}\n")),
+            format!("info string error: {expected}\n")
+        );
+        assert_eq!(
+            inspect_go(&mut protocol, "go depth 1", |request| request
+                .snapshot
+                .multi_pv()
+                .get()),
+            2
+        );
+    }
+}
+
+#[test]
+fn fixed_pv_events_display_rank_only_for_multi_pv() {
+    let mut protocol = rules_only_protocol();
+    assert_eq!(run(&mut protocol, "position startpos\n"), "");
+    let mv = usi::parse(&Position::initial(), "6i6h").unwrap();
+    for (value, expected_rank) in [(2, " multipv 1"), (1, "")] {
+        assert_eq!(
+            run(
+                &mut protocol,
+                &format!("setoption name MultiPV value {value}\n")
+            ),
+            ""
+        );
+        let request = go_request(&mut protocol, "go depth 1");
+        let mut output = Vec::new();
+        protocol
+            .handle_search_event(
+                SearchEvent::Progress {
+                    search_id: request.search_id,
+                    nodes: 20,
+                    elapsed: Duration::ZERO,
+                    lines: fixed_pv(mv, 1, 30),
+                },
+                None,
+                &mut output,
+            )
+            .unwrap();
+        assert_eq!(
+            String::from_utf8(output).unwrap(),
+            format!("info depth 1{expected_rank} score cp 30 nodes 20 nps 0 time 0 pv 6i6h\n")
+        );
+        protocol.abandon_search(request.search_id, request.searcher);
+    }
 }
 
 #[test]
@@ -141,75 +167,44 @@ fn multipv_lines_are_ranked_and_share_statistics_even_without_a_score() {
 
 #[test]
 fn multipv_changes_preserve_tables_and_take_effect_after_the_current_search() {
-    let mut protocol = test_protocol();
-    run(
-        &mut protocol,
-        &format!(
-            "setoption name RuleSet value lishogi\nsetoption name USI_Hash value 1\n{}\n",
-            single_root_position()
-        ),
-    );
-    let output = run(
-        &mut protocol,
-        "go depth 2\nsetoption name MultiPV value 2\n",
-    );
-    assert_info_format(&output, false);
-    assert_info_format(&run(&mut protocol, "go depth 2\n"), true);
-    let before = run(&mut protocol, "tt\n");
-    assert!(before.contains("current depth "), "{before}");
-    protocol
-        .searcher
-        .as_mut()
-        .unwrap()
-        .histories_mut_for_test()
-        .workers[0][0][60][60] = 123;
-    assert_eq!(
-        run(&mut protocol, "setoption name MultiPV value 35856\n"),
-        ""
-    );
-    assert_eq!(run(&mut protocol, "tt\n"), before);
+    use crate::search::history_test_support::{
+        TT_SENTINEL, history_samples, seed_histories, seed_tt, tt_sample,
+    };
+    let mut protocol = history::setup(1);
+    let searcher = protocol.searcher.as_mut().unwrap();
+    let before = seed_histories(searcher.histories_mut_for_test());
+    seed_tt(searcher);
+    let request = go_request(&mut protocol, "go depth 1");
+    let mut output = Vec::new();
     assert_eq!(
         protocol
-            .searcher
-            .as_ref()
-            .unwrap()
-            .histories_for_test()
-            .workers[0][0][60][60],
-        123
+            .handle_searching_line("setoption name MultiPV value 2".into(), &mut output)
+            .unwrap(),
+        SearchAction::Continue
     );
-    assert_info_format(&run(&mut protocol, "go depth 2\n"), true);
-}
-
-/// 本数オプションの境界値を、探索候補が1手の局面で検査する。
-fn single_root_position() -> String {
-    use minase_core::PieceKind;
-    use minase_core::test_util::{position, sq};
-    let board = position(
-        Color::Black,
-        &[
-            (sq(10, 11), Color::Black, PieceKind::King),
-            (sq(9, 11), Color::Black, PieceKind::Pawn),
-            (sq(11, 11), Color::Black, PieceKind::Pawn),
-            (sq(9, 10), Color::Black, PieceKind::Pawn),
-            (sq(10, 10), Color::Black, PieceKind::Pawn),
-            (sq(11, 10), Color::Black, PieceKind::Pawn),
-            (sq(0, 10), Color::Black, PieceKind::Pawn),
-            (sq(0, 11), Color::Black, PieceKind::GoldGeneral),
-            (sq(11, 0), Color::White, PieceKind::King),
-            (sq(6, 3), Color::White, PieceKind::GoldGeneral),
-        ],
+    let mv = usi::parse(&Position::initial(), "6i6h").unwrap();
+    deliver_finished(
+        &mut protocol,
+        request,
+        &mut output,
+        mv,
+        fixed_pv(mv, 1, 30),
+        30,
+        None,
     );
+    assert!(!std::str::from_utf8(&output).unwrap().contains(" multipv "));
+    let command = protocol.take_deferred_line().unwrap();
+    assert_eq!(run(&mut protocol, &command), "");
+    let searcher = protocol.searcher.as_ref().unwrap();
+    assert_eq!(history_samples(searcher.histories_for_test()), before);
+    assert_eq!(tt_sample(searcher), Some(TT_SENTINEL));
     assert_eq!(
-        Game::from_position(Rules::LISHOGI, board.clone())
-            .legal_moves()
-            .len(),
-        1
+        inspect_go(&mut protocol, "go depth 1", |request| request
+            .snapshot
+            .multi_pv()
+            .get()),
+        2
     );
-    format!("position sfen {} - 1", to_sfen(&board))
-}
-
-fn single_root_session(input: &str) -> String {
-    lishogi_session(&input.replace("position startpos", &single_root_position()))
 }
 
 /// USIのまとめ送信と、根からの合法な読み筋を検査する。
@@ -253,50 +248,58 @@ fn assert_ranked_output(output: &str, count: usize) {
 }
 
 #[test]
-fn multipv_natural_stop_and_ponderhit_emit_complete_legal_groups() {
-    for count in [1, 3] {
-        let output = lishogi_session(&format!(
-            "setoption name MultiPV value {count}\nposition startpos\ngo depth 3\n"
-        ));
-        assert_ranked_output(&output, count);
-        for ponder in [false, true] {
-            ponder_dialogue(|commands, lines| {
-                for command in [
-                    format!("setoption name MultiPV value {count}"),
-                    "position startpos".to_owned(),
-                    if ponder {
-                        "go ponder depth 3"
-                    } else {
-                        "go infinite"
-                    }
-                    .to_owned(),
-                ] {
-                    commands.send(Ok(command)).unwrap();
-                }
-                let mut output = String::new();
-                loop {
-                    let line = receive_line(lines);
-                    assert!(!line.starts_with("bestmove "));
-                    let reached = line.starts_with("info depth 3 ")
-                        && (count == 1 || line.contains(&format!(" multipv {count} ")));
-                    output.push_str(&line);
-                    if reached {
-                        break;
-                    }
-                }
-                commands
-                    .send(Ok(if ponder { "ponderhit" } else { "stop" }.to_owned()))
-                    .unwrap();
-                loop {
-                    let line = receive_line(lines);
-                    let done = line.starts_with("bestmove ");
-                    output.push_str(&line);
-                    if done {
-                        break;
-                    }
-                }
-                assert_ranked_output(&output, count);
-            });
+fn real_worker_produces_a_distinct_second_pv() {
+    let output =
+        lishogi_search_session("setoption name MultiPV value 2\nposition startpos\ngo depth 2\n");
+    assert_ranked_output(&output, 2);
+}
+
+#[test]
+fn fixed_multipv_completion_holds_until_release_and_keeps_ranks() {
+    for release in ["ponderhit", "stop", "gameover win", "quit"] {
+        let mut protocol = test_protocol();
+        assert_eq!(
+            run(
+                &mut protocol,
+                "setoption name RuleSet value lishogi\nsetoption name MultiPV value 2\nposition startpos\n"
+            ),
+            ""
+        );
+        let request = go_request(&mut protocol, "go ponder depth 1");
+        let first = usi::parse(&Position::initial(), "6i6h").unwrap();
+        let second = usi::parse(&Position::initial(), "5i5h").unwrap();
+        let lines = [first, second]
+            .into_iter()
+            .map(|mv| PvLine {
+                depth: 1,
+                score: Some(0),
+                moves: vec![mv],
+            })
+            .collect();
+        let mut output = Vec::new();
+        deliver_finished(&mut protocol, request, &mut output, first, lines, 0, None);
+        let held = std::str::from_utf8(&output).unwrap();
+        assert!(
+            held.lines()
+                .next()
+                .unwrap()
+                .starts_with("info depth 1 multipv 1 ")
+        );
+        assert!(
+            held.lines()
+                .nth(1)
+                .unwrap()
+                .starts_with("info depth 1 multipv 2 ")
+        );
+        assert_eq!(held.lines().count(), 2);
+        let before = output.len();
+        protocol
+            .handle_searching_line(release.into(), &mut output)
+            .unwrap();
+        if matches!(release, "ponderhit" | "stop") {
+            assert_ranked_output(std::str::from_utf8(&output).unwrap(), 2);
+        } else {
+            assert_eq!(output.len(), before);
         }
     }
 }
@@ -307,7 +310,7 @@ fn multipv_finished_prints_all_lines_only_when_the_selected_worker_is_deeper() {
         let mut protocol = test_protocol();
         run(
             &mut protocol,
-            "setoption name RuleSet value lishogi\nsetoption name USI_Hash value 1\nsetoption name MultiPV value 3\nposition startpos\n",
+            "setoption name RuleSet value lishogi\nsetoption name MultiPV value 3\nposition startpos\n",
         );
         let mut output = Vec::new();
         let request = go_request(&mut protocol, "go depth 3");

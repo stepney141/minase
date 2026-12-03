@@ -661,24 +661,14 @@ fn history_tables_new_and_clear_use_stockfish_initial_values() {
             .iter()
             .all(|history| history.values().iter().all(|&value| value == 5))
     );
-    for index in [
-        0,
-        histories.continuation.values().len() / 2,
-        histories.continuation.values().len() - 1,
+    for (values, expected) in [
+        (histories.continuation.values(), -586),
+        (histories.pawn.values(), -1338),
     ] {
-        assert_eq!(
-            histories.continuation.values()[index].load(AtomicOrdering::Relaxed),
-            -586
-        );
-    }
-    for index in [
-        0,
-        histories.pawn.values().len() / 2,
-        histories.pawn.values().len() - 1,
-    ] {
-        assert_eq!(
-            histories.pawn.values()[index].load(AtomicOrdering::Relaxed),
-            -1338
+        assert!(
+            values
+                .iter()
+                .all(|value| value.load(AtomicOrdering::Relaxed) == expected)
         );
     }
     for history in &mut histories.workers {
@@ -695,10 +685,14 @@ fn history_tables_new_and_clear_use_stockfish_initial_values() {
     for history in &mut histories.continuation_correction {
         history.values_mut().fill(456);
     }
-    let pawn_piece = PieceCode::new(Color::Black, PieceKind::Pawn).unwrap();
-    let pawn_square = sq(4, 4);
-    histories.continuation.store(0, 789);
-    histories.pawn.store(0x1234, pawn_piece, pawn_square, 987);
+    for (values, sentinel) in [
+        (histories.continuation.values(), 789),
+        (histories.pawn.values(), 987),
+    ] {
+        for value in values {
+            value.store(sentinel, AtomicOrdering::Relaxed);
+        }
+    }
     histories.clear();
     assert_eq!(histories.workers.len(), 4);
     assert_eq!(histories.capture.len(), 4);
@@ -730,8 +724,16 @@ fn history_tables_new_and_clear_use_stockfish_initial_values() {
             .iter()
             .all(|history| history.values().iter().all(|&value| value == 5))
     );
-    assert_eq!(histories.continuation.read(0), -586);
-    assert_eq!(histories.pawn.read(0x1234, pawn_piece, pawn_square), -1338);
+    for (values, expected) in [
+        (histories.continuation.values(), -586),
+        (histories.pawn.values(), -1338),
+    ] {
+        assert!(
+            values
+                .iter()
+                .all(|value| value.load(AtomicOrdering::Relaxed) == expected)
+        );
+    }
 
     for (count, pawn_entries, correction_entries) in
         [(1, 1024, 65_536), (2, 2048, 131_072), (3, 4096, 262_144)]

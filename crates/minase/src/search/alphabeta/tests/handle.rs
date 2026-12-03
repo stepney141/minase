@@ -168,7 +168,7 @@ fn search_apis_use_the_supplied_nnue() {
             },
             evaluation: None,
             transposition_table: Some(small_tt()),
-            histories,
+            histories: Some(histories),
             threads: DEFAULT_THREADS,
         },
         Arc::new(supplied),
@@ -385,7 +385,7 @@ fn dropping_search_handle_requests_stop_and_joins_the_thread() {
                 },
                 evaluation: None,
                 transposition_table: Some(small_tt()),
-                histories: crate::search::HistoryTables::new(DEFAULT_THREADS),
+                histories: Some(crate::search::HistoryTables::new(DEFAULT_THREADS)),
                 threads: DEFAULT_THREADS,
             },
         ))
