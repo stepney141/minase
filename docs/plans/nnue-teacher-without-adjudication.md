@@ -16,12 +16,13 @@
 
 状態は進行中である。
 2026年11月25日に起案し、2026年12月4日に着手した。
-フェーズ0を完了した。
+フェーズ0とフェーズ1を完了した。
 判定のエンジンは対照のネットでHaChuと240局を異常なく指し、対照のネットは120の開始手順のうち119で先後とも適格だった（[予備の対局の記録](../measurements/nnue-teacher-without-adjudication/nnue-teacher-without-adjudication-pilot-hachu.md)）。
 第3世代の教師の記録局面のうち探索値の絶対値が4,000 cp以上の局面は0.88%で、王手の印の局面は記録局面の数の2.74%にあたった（[教師の集計の記録](../measurements/nnue-teacher-without-adjudication/nnue-teacher-without-adjudication-gen3-teacher-bands.md)）。
 利用者は2026年12月4日に、計画を続け、候補の教師を借りた生成機で生成すると決めた。
-フェーズ1として、生成用のコミットを作り、学習の起動の方法を決めている。
-次の一手は、生成用のコミットのビルドと試験を通し、起動の方法を測定記録のディレクトリに置いて、フェーズ2の試走に進むことである。
+生成用のコミットを作り、学習を別の実行ディレクトリで起動する方法と、第3世代の学習で連続生成スクリプトが止まった原因を[起動の方法の記録](../measurements/nnue-teacher-without-adjudication/nnue-teacher-without-adjudication-training-launch.md)に置いた。
+フェーズ2として、ryzen0で番号0の本を生成している。
+次の一手は、番号0の本を第3世代の本と突き合わせ、生成時間から費用と所要時間を見積もり直して利用者に示すことである。
 
 ## 目的
 
