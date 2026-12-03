@@ -605,11 +605,30 @@ fn capture_history_excludes_capture_futility_pruned_capture() {
 /// newとclearは両ワーカーの履歴と共有表をStockfishと同じ初期値にする。
 #[test]
 fn history_tables_reset_both_workers_and_shared_tables() {
-    let mut histories = crate::search::HistoryTables::new(worker_count(2));
+    use crate::search::HistoryTables;
+
+    // Butterfly履歴は配列で、初期化と消去はHistoryTablesだけが行う。
+    // 配線の検査に必要な表を使い、この履歴だけは全要素も検査する。
+    let assert_all_quiet_entries_are_initial = |tables: &HistoryTables, operation: &str| {
+        for (worker, history) in tables.workers.iter().enumerate() {
+            assert!(
+                history.iter().flatten().flatten().all(|&value| value == -5),
+                "{operation}: butterfly history for worker {worker}"
+            );
+        }
+    };
+    let mut histories = HistoryTables::new(worker_count(2));
     assert_initial_history_samples(&histories, 2);
+    assert_all_quiet_entries_are_initial(&histories, "new");
+    for history in &mut histories.workers {
+        for entry in history.iter_mut().flatten().flatten() {
+            *entry = 123;
+        }
+    }
     seed_histories(&mut histories);
     histories.clear();
     assert_initial_history_samples(&histories, 2);
+    assert_all_quiet_entries_are_initial(&histories, "clear");
 }
 
 /// 候補4: 0は全消去、100は全保持し、負値の端数も0方向へ丸める。

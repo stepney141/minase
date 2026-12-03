@@ -256,9 +256,16 @@ fn history_carry_survives_handle_round_trips_and_ages_once_per_go() {
         mid: None,
         promote: false,
     };
+    // 先手の歩兵は自陣最奥段へ到達できないため、探索中にこの履歴は更新されない。
+    let pawn = PieceCode::new(Color::Black, PieceKind::Pawn).unwrap();
+    let home_rank_square = sq(0, 0);
+    let pawn_sentinel = 713;
     for threads in [DEFAULT_THREADS, worker_count(2)] {
         let mut histories = HistoryTables::new(threads);
         seed_histories(&mut histories);
+        histories
+            .pawn
+            .store(0, pawn, home_rank_square, pawn_sentinel);
         for (worker, history) in histories.capture.iter_mut().enumerate() {
             history.update(&board, mv, 500 + worker as i32 * 200);
         }
@@ -294,6 +301,11 @@ fn history_carry_survives_handle_round_trips_and_ages_once_per_go() {
             };
             table = engine.transposition_table.unwrap();
             histories = engine.histories.unwrap();
+            assert_eq!(
+                histories.pawn.read(0, pawn, home_rank_square),
+                i32::from(pawn_sentinel),
+                "carried pawn history: threads={threads}, search_id={search_id}"
+            );
             for (worker, history) in histories.capture.iter().enumerate() {
                 assert_truncated_ratio(
                     i64::from(history.read(&board, mv)),

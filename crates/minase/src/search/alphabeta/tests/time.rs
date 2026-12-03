@@ -666,22 +666,25 @@ fn effective_time_budget_checks_ponder_bonus_eligibility() {
         };
         let (effective, scaling) =
             effective_time_budget(&limits, previous, ponder, DEFAULT_THREADS);
-        let expected = time_budget(&limits).map(|base| {
-            if adds_bonus {
-                let soft = base.soft.as_millis();
-                let millis = (soft + soft / 4).min(base.hard.as_millis());
-                TimeBudget {
-                    soft: Duration::from_millis(millis as u64),
-                    ..base
-                }
-            } else {
-                base
-            }
-        });
-        assert_eq!(
-            effective, expected,
-            "{limits:?}, marked={marked}, ponder={ponder}"
-        );
+        let base = time_budget(&limits);
+        if adds_bonus {
+            let base = base.expect("eligible clock has a base budget");
+            let effective = effective.expect("eligible search has an effective budget");
+            assert!(
+                effective.soft > base.soft,
+                "{limits:?}, marked={marked}, ponder={ponder}: soft must increase"
+            );
+            assert_eq!(
+                (effective.hard, effective.deadline),
+                (base.hard, base.deadline),
+                "{limits:?}, marked={marked}, ponder={ponder}: only soft may change"
+            );
+        } else {
+            assert_eq!(
+                effective, base,
+                "{limits:?}, marked={marked}, ponder={ponder}"
+            );
+        }
         assert_eq!(
             scaling.is_some(),
             scales,

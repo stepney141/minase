@@ -46,3 +46,69 @@ fn quiet_history_decay_truncates_negative_values_toward_zero() {
         assert_eq!(decayed_quiet_history(value, percent), expected);
     }
 }
+
+fn assert_every_entry_has_value(
+    entries: impl IntoIterator<Item = i16>,
+    expected: i16,
+    operation: &str,
+) {
+    for (index, value) in entries.into_iter().enumerate() {
+        assert_eq!(value, expected, "{operation}: entry {index}");
+    }
+}
+
+fn assert_atomic_history_initializes_and_clears_every_entry(
+    values: &[AtomicI16],
+    initial: i16,
+    clear: impl FnOnce(),
+) {
+    let read = || values.iter().map(|entry| entry.load(Ordering::Relaxed));
+    assert_every_entry_has_value(read(), initial, "new");
+    for entry in values {
+        entry.store(123, Ordering::Relaxed);
+    }
+    clear();
+    assert_every_entry_has_value(read(), initial, "clear");
+}
+
+#[test]
+fn pawn_history_initializes_and_clears_every_entry() {
+    let history = PawnHistory::new(NonZeroUsize::MIN);
+    assert_atomic_history_initializes_and_clears_every_entry(&history.values, -1338, || {
+        history.clear();
+    });
+}
+
+#[test]
+fn continuation_history_initializes_and_clears_every_entry() {
+    let history = ContinuationHistory::new();
+    assert_atomic_history_initializes_and_clears_every_entry(&history.values, -586, || {
+        history.clear();
+    });
+}
+
+#[test]
+fn position_correction_history_initializes_and_clears_every_entry() {
+    let history = CorrectionValues::new(NonZeroUsize::MIN);
+    assert_atomic_history_initializes_and_clears_every_entry(history.values(), -5, || {
+        history.clear();
+    });
+}
+
+#[test]
+fn capture_history_initializes_and_clears_every_entry() {
+    let mut history = CaptureHistory::new();
+    assert_every_entry_has_value(history.values().iter().copied(), -742, "new");
+    history.values_mut().fill(123);
+    history.clear();
+    assert_every_entry_has_value(history.values().iter().copied(), -742, "clear");
+}
+
+#[test]
+fn continuation_correction_history_initializes_and_clears_every_entry() {
+    let mut history = ContinuationCorrectionHistory::new();
+    assert_every_entry_has_value(history.values().iter().copied(), 5, "new");
+    history.values_mut().fill(123);
+    history.clear();
+    assert_every_entry_has_value(history.values().iter().copied(), 5, "clear");
+}
