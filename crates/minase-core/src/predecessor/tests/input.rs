@@ -1,4 +1,5 @@
 use super::*;
+use crate::predecessor::membership;
 
 /// [`predecessor`](crate::predecessor)の由来別在庫の条件とchu-shogi.md第5条により、歩兵12枚を超える入力を拒否する。
 #[test]
@@ -36,7 +37,7 @@ fn article_9_promoted_material_has_its_own_origin() {
             ),
         ],
     );
-    assert!(checked(MoveRules::standard(), &target).is_empty());
+    assert_eq!(membership(MoveRules::standard(), &target), Ok(()));
     let mut pieces: Vec<_> = (0..12)
         .map(|file| {
             (
@@ -52,7 +53,7 @@ fn article_9_promoted_material_has_its_own_origin() {
         )
     }));
     let target = position_from_codes(Color::Black, &pieces);
-    assert!(checked(MoveRules::standard(), &target).is_empty());
+    assert_eq!(membership(MoveRules::standard(), &target), Ok(()));
     pieces.push((
         sq(2, 1),
         PieceCode::new(Color::Black, PieceKind::Pawn).unwrap(),
@@ -75,101 +76,103 @@ fn deferred_state_must_match_promotion_rules() {
     for color in Color::ALL {
         let rank = if color == Color::Black { 9 } else { 2 };
         let squares = [sq(4, rank), sq(5, rank)];
-        let pieces = squares.map(|s| (s, PieceCode::new(color, PieceKind::GoldGeneral).unwrap()));
-        let target = deferred_position(color, &pieces, &squares);
+        let p1 = MoveRules {
+            promotion: PromotionRule::P1,
+            ..MoveRules::standard()
+        };
+        let p2 = MoveRules {
+            promotion: PromotionRule::P2,
+            ..MoveRules::standard()
+        };
+        let golds = squares.map(|s| (s, PieceCode::new(color, PieceKind::GoldGeneral).unwrap()));
+        let target = deferred_position(color, &golds, &squares);
         for rules in [
             MoveRules::standard(),
             MoveRules {
                 p5: true,
                 ..MoveRules::standard()
             },
-            MoveRules {
-                promotion: PromotionRule::P2,
-                ..MoveRules::standard()
-            },
+            p2,
         ] {
             assert_eq!(
-                PredecessorGenerator::new(rules).generate_predecessors(&target),
+                membership(rules, &target),
                 Err(PredecessorError::RuleStateMismatch)
             );
         }
-        assert!(
-            checked(
-                MoveRules {
-                    promotion: PromotionRule::P1,
-                    ..MoveRules::standard()
-                },
-                &target
-            )
-            .is_empty()
-        );
+        assert_eq!(membership(p1, &target), Ok(()));
+
         let pawns = squares.map(|s| (s, PieceCode::new(color, PieceKind::Pawn).unwrap()));
         let target = deferred_position(color, &pawns, &squares);
-        for promotion in [PromotionRule::P0, PromotionRule::P1, PromotionRule::P2] {
-            assert!(
-                checked(
-                    MoveRules {
-                        promotion,
-                        p5: true,
-                        ..MoveRules::standard()
-                    },
-                    &target
-                )
-                .is_empty()
-            );
+        for rules in [MoveRules::standard(), p1, p2] {
+            assert_eq!(membership(MoveRules { p5: true, ..rules }, &target), Ok(()));
         }
         assert_eq!(
-            PredecessorGenerator::new(MoveRules {
-                promotion: PromotionRule::P2,
-                ..MoveRules::standard()
-            })
-            .generate_predecessors(&target),
+            membership(p2, &target),
             Err(PredecessorError::RuleStateMismatch)
         );
     }
 }
 
-/// [`predecessor`](crate::predecessor)の集合Aの先獅子条件に従い、記録升の駒、手番側の欠損、および空升での獅子力を検査する。
+/// 集合Aでは、直前に取った駒と取られた側の獅子の在庫が先獅子の記録と整合する。
 #[test]
-fn lion_record_rejects_unpromoted_lion_full_stock_and_unexplained_empty_square() {
-    let fixtures = [
-        vec![(sq(5, 5), Color::Black, PieceKind::Lion)],
-        vec![
-            (sq(5, 5), Color::Black, PieceKind::Rook),
-            (sq(0, 0), Color::White, PieceKind::Lion),
-            (sq(1, 0), Color::White, PieceKind::Kirin),
-        ],
-        vec![(sq(4, 5), Color::Black, PieceKind::Rook)],
+fn lion_record_membership_checks_occupancy_and_lion_stock() {
+    let record = sq(5, 5);
+    let origin = sq(4, 5);
+    let rook = PieceCode::new(Color::Black, PieceKind::Rook).unwrap();
+    let lion = PieceCode::new(Color::Black, PieceKind::Lion).unwrap();
+    let promoted = |kind| PieceCode::new_promoted(Color::Black, kind).unwrap();
+    let cases: &[(&[_], bool)] = &[
+        (&[(record, rook)], true),
+        (&[(record, promoted(PieceKind::Lion))], true),
+        (&[(origin, promoted(PieceKind::HornedFalcon))], true),
+        (&[(origin, promoted(PieceKind::SoaringEagle))], true),
+        (&[(record, lion)], false),
+        (&[(origin, rook)], false),
+        (
+            &[
+                (record, rook),
+                (
+                    sq(0, 0),
+                    PieceCode::new(Color::White, PieceKind::Lion).unwrap(),
+                ),
+                (
+                    sq(1, 0),
+                    PieceCode::new(Color::White, PieceKind::Kirin).unwrap(),
+                ),
+            ],
+            false,
+        ),
     ];
-    for pieces in fixtures {
-        let mut target = position(Color::White, &pieces);
-        target.set_lion_capture(Some(sq(5, 5))).unwrap();
-        assert_eq!(target.validate(), Ok(()));
-        assert_eq!(
-            PredecessorGenerator::standard().generate_predecessors(&target),
+    for &(pieces, admissible) in cases {
+        let mut target = position_from_codes(Color::White, pieces);
+        target.set_lion_capture(Some(record)).unwrap();
+        let expected = if admissible {
+            Ok(())
+        } else {
             Err(PredecessorError::InvalidLionState)
+        };
+        assert_eq!(
+            membership(MoveRules::standard(), &target),
+            expected,
+            "{pieces:?}"
         );
     }
 }
 
-/// [`predecessor`](crate::predecessor)の集合Aの先獅子条件に従い、麒麟由来の成獅子と角鷹や飛鷲の経由升捕獲は記録を持てる。
 #[test]
-fn lion_record_accepts_empty_square_with_falcon_and_promoted_lion() {
-    for kind in [
-        PieceKind::HornedFalcon,
-        PieceKind::SoaringEagle,
-        PieceKind::Lion,
-    ] {
-        let square = if kind == PieceKind::Lion {
-            sq(5, 5)
-        } else {
-            sq(4, 5)
-        };
-        let mut target = position_from_codes(
-            Color::White,
-            &[(square, PieceCode::new_promoted(Color::Black, kind).unwrap())],
-        );
-        target.set_lion_capture(Some(sq(5, 5))).unwrap();
-        checked(MoveRules::standard(), &target);
-    }
+fn generator_rejects_invalid_lion_membership_before_enumeration() {
+    let record = sq(5, 5);
+    let mut target = position(Color::White, &[(record, Color::Black, PieceKind::Lion)]);
+    target.set_lion_capture(Some(record)).unwrap();
+    assert_eq!(
+        PredecessorGenerator::standard().generate_predecessors(&target),
+        Err(PredecessorError::InvalidLionState)
+    );
+}
+
+#[test]
+fn admissible_position_without_a_last_mover_has_no_predecessors() {
+    // 盤上に直前着手側の駒がなく、戻す着手がない。
+    let target = position(Color::Black, &[(sq(0, 0), Color::Black, PieceKind::Lion)]);
+    assert!(checked(MoveRules::standard(), &target).is_empty());
 }

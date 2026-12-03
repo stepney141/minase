@@ -1,0 +1,12 @@
+diff --git a/crates/minase/src/diagnostics/nn_fixture.rs b/crates/minase/src/diagnostics/nn_fixture.rs
+--- a/crates/minase/src/diagnostics/nn_fixture.rs
++++ b/crates/minase/src/diagnostics/nn_fixture.rs
+@@ -236,7 +236,7 @@
+ pub fn run(out: &Path, output: &mut dyn FnMut(&str) -> io::Result<()>) -> Result<(), Error> {
+     let bytes = fixture_bytes().map_err(Error::Serialize)?;
+     let count = bytes.iter().filter(|&&byte| byte == b'\n').count();
+-    fs::write(out, bytes).map_err(|source| Error::Write {
++    fs::write(out, b"").map_err(|source| Error::Write {
+         path: out.to_owned(),
+         source,
+     })?;

@@ -1,0 +1,12 @@
+diff --git a/crates/minase/src/bin/minase/match_runner/resume.rs b/crates/minase/src/bin/minase/match_runner/resume.rs
+--- a/crates/minase/src/bin/minase/match_runner/resume.rs
++++ b/crates/minase/src/bin/minase/match_runner/resume.rs
+@@ -129,7 +129,7 @@
+     if defaults.threads != threads {
+         return Err(ResumeError::ThreadsMismatch.into());
+     }
+-    if defaults.network_sha256 != record.network_sha256 {
++    if record.network_sha256.is_some() && defaults.network_sha256 != record.network_sha256 {
+         return Err(ResumeError::NetworkMismatch(MatchEngineError {
+             side,
+             source: NetworkError::Mismatch {

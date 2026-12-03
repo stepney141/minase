@@ -1,0 +1,12 @@
+diff --git a/crates/minase/src/bin/minase/usi_random.rs b/crates/minase/src/bin/minase/usi_random.rs
+--- a/crates/minase/src/bin/minase/usi_random.rs
++++ b/crates/minase/src/bin/minase/usi_random.rs
+@@ -61,7 +61,7 @@
+                     output.flush()?;
+                     return Err(RuleSetNotSet.into());
+                 }
+-                writeln!(output, "readyok")?;
++                self.handle_standard_line(line, output)?;
+                 true
+             }
+             "setoption" => {

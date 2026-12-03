@@ -10,7 +10,7 @@ fn events(snapshot: SearchSnapshot, limits: SearchLimits) -> Vec<SearchEvent> {
             },
             evaluation: None,
             transposition_table: Some(small_tt()),
-            histories: crate::search::HistoryTables::new(worker_count(1)),
+            histories: Some(crate::search::HistoryTables::new(worker_count(1))),
             threads: worker_count(1),
         },
         Arc::clone(shared_test_network()),

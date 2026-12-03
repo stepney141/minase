@@ -1,0 +1,12 @@
+diff --git a/tools/train/zero/minase_zero/train.py b/tools/train/zero/minase_zero/train.py
+--- a/tools/train/zero/minase_zero/train.py
++++ b/tools/train/zero/minase_zero/train.py
+@@ -888,7 +888,7 @@
+         export_onnx(copy.deepcopy(network).cpu().float().eval(), temporary)
+     _write_json(out_dir / "summary.json", {
+         "cycle": state["cycle"], "config": config, "provenance": state["provenance"],
+-        "lr": config["lr"],
++        "lr": state["learning_curve"][-1]["lr"],
+         "training_count": state["training_count"], "validation_count": state["validation_count"],
+         **{key: state[key] for key in ("latest_data", "samples", "sample_count", "replay_buffer_training_count",
+                                       "file_training_counts", "sample_sha256")},

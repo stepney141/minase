@@ -1,0 +1,11 @@
+--- a/crates/minase-core/src/promotion.rs
++++ b/crates/minase-core/src/promotion.rs
+@@ -138,7 +138,7 @@
+             && match moving_kind {
+                 PieceKind::Pawn => !self.p5,
+                 PieceKind::Lance => self.p3,
+-                PieceKind::GoBetween => self.p4,
++                PieceKind::GoBetween => self.p3,
+                 _ => false,
+             };
+         let p2_waiting_promotion = self.promotion == PromotionRule::P2

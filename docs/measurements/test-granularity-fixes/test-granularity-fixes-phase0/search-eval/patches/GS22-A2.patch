@@ -1,0 +1,11 @@
+--- a/crates/minase/src/eval/pst/fm.rs
++++ b/crates/minase/src/eval/pst/fm.rs
+@@ -103,7 +103,7 @@
+         let mut signs = [0; FM_RANK];
+         for (dimension, sign) in signs.iter_mut().enumerate() {
+             *sign = bytes[8 + dimension] as i8;
+-            if !matches!(*sign, -1 | 1) {
++            if !matches!(*sign, -1..=1) {
+                 return Err(Error::InvalidFmSign {
+                     dimension,
+                     actual: *sign,

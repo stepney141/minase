@@ -1,0 +1,12 @@
+diff --git a/crates/minase/src/diagnostics/bench.rs b/crates/minase/src/diagnostics/bench.rs
+--- a/crates/minase/src/diagnostics/bench.rs
++++ b/crates/minase/src/diagnostics/bench.rs
+@@ -310,7 +310,7 @@
+     if values.len() % 2 == 1 {
+         values[middle]
+     } else {
+-        values[middle - 1] + (values[middle] - values[middle - 1]) / 2
++        values[middle]
+     }
+ }
+ 

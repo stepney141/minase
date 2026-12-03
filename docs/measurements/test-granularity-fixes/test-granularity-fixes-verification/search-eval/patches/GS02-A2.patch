@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/history.rs
++++ b/crates/minase/src/search/alphabeta/history.rs
+@@ -325,7 +325,7 @@
+                 .collect(),
+             capture: (0..threads.get()).map(|_| CaptureHistory::new()).collect(),
+             correction: CorrectionValues::new(threads),
+-            continuation_correction: (0..threads.get())
++            continuation_correction: (0..1)
+                 .map(|_| ContinuationCorrectionHistory::new())
+                 .collect(),
+             continuation: ContinuationHistory::new(),

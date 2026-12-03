@@ -1,0 +1,15 @@
+--- a/crates/minase/src/search/alphabeta/history.rs
++++ b/crates/minase/src/search/alphabeta/history.rs
+@@ -162,7 +162,11 @@
+             .checked_mul(PAWN_HISTORY_ENTRY_LEN)
+             .expect("pawn history length must fit usize");
+         Self {
+-            values: atomic_history(len, PAWN_HISTORY_INITIAL),
++            values: {
++                let values = atomic_history(len, PAWN_HISTORY_INITIAL);
++                values.last().unwrap().store(PAWN_HISTORY_INITIAL + 1, Ordering::Relaxed);
++                values
++            },
+             entry_mask: entries - 1,
+         }
+     }

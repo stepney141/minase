@@ -1,0 +1,14 @@
+diff --git a/crates/minase-trainer/src/nnue/simple/checkpoint.rs b/crates/minase-trainer/src/nnue/simple/checkpoint.rs
+--- a/crates/minase-trainer/src/nnue/simple/checkpoint.rs
++++ b/crates/minase-trainer/src/nnue/simple/checkpoint.rs
+@@ -199,8 +199,8 @@
+             Ok(params)
+         };
+         let parameters = read("weights")?;
+-        let m = read("m")?;
+-        let v = read("v")?;
++        let v = read("m")?;
++        let m = read("v")?;
+         // Only absence denotes a checkpoint that predates the marks.
+         let marks = match r.mask(FT_UPDATE_MARKS, SPEC.dimensions()) {
+             Ok(marks) => Some(marks),

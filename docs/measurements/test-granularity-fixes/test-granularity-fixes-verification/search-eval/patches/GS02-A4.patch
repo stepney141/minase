@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/history.rs
++++ b/crates/minase/src/search/alphabeta/history.rs
+@@ -60,7 +60,7 @@
+     * BOARD_SQUARE_COUNT;
+ 
+ /// Pawn historyのワーカー1つ分のエントリ数。
+-const PAWN_HISTORY_BASE_ENTRIES: usize = 1024;
++const PAWN_HISTORY_BASE_ENTRIES: usize = 512;
+ 
+ /// Stockfishの`CORRHIST_BASE_SIZE`と同じ65,536を使う（src/history.h:40）。
+ pub(super) const CORRECTION_BASE_ENTRIES: usize = 65_536;

@@ -224,13 +224,13 @@ fn run_worker_loop(
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use minase::harness::*;
     use std::sync::Arc;
     use std::time::Duration;
 
-    fn completed_pair(number: u64, category: usize) -> CompletedPair {
+    pub(in crate::match_runner) fn completed_pair(number: u64, category: usize) -> CompletedPair {
         let game = GameRecord {
             candidate_color: StoredColor::Black,
             candidate_seed: 1,

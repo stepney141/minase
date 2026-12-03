@@ -1,0 +1,11 @@
+diff --git a/crates/minase-trainer/src/joint/record.rs b/crates/minase-trainer/src/joint/record.rs
+--- a/crates/minase-trainer/src/joint/record.rs
++++ b/crates/minase-trainer/src/joint/record.rs
+@@ -84,6 +84,7 @@
+         "pst_init",
+         "fm_init",
+         "fm_reference",
++        "pst_lr",
+         "epochs",
+         "patience",
+         "threads",

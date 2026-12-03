@@ -1,0 +1,11 @@
+--- a/crates/minase/src/eval/pst/format.rs
++++ b/crates/minase/src/eval/pst/format.rs
+@@ -178,7 +178,7 @@
+                     .expect("slice length is fixed"),
+             );
+         }
+-        validate_piece_values(&piece_values)?;
++        let _ = validate_piece_values(&piece_values);
+         let max_promotion_gain = PieceKind::ALL
+             .into_iter()
+             .filter_map(|kind| PieceCode::new(Color::Black, kind))

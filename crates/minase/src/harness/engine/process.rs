@@ -205,12 +205,8 @@ impl<L: Link> EngineProcess<L> {
             Protocol::Usi => {
                 self.read_usi_declarations()?;
                 let received = self.initialize_usi(config, seed)?;
-                if received != config.network_sha256 {
-                    return Err(InitializationError::Network(NetworkError::Mismatch {
-                        recorded: config.network_sha256.clone(),
-                        received,
-                    }));
-                }
+                NetworkError::verify_checksum(&config.network_sha256, received)
+                    .map_err(InitializationError::Network)?;
                 self.send("usinewgame")?;
             }
             Protocol::Cecp => {
@@ -286,30 +282,7 @@ impl<L: Link> EngineProcess<L> {
         let mut checksum = None;
         let mut error = None;
         self.receive_until(|line| {
-            let mut words = line.split_whitespace();
-            if words.next() == Some("info")
-                && words.next() == Some("string")
-                && words.next() == Some("network_sha256")
-            {
-                let received = words.collect::<Vec<_>>().join(" ");
-                if let Some(first) = checksum.take() {
-                    error = Some(NetworkError::Duplicate {
-                        recorded: config.network_sha256.clone(),
-                        first,
-                        received,
-                    });
-                } else {
-                    match NetworkSha256::try_from(received) {
-                        Ok(value) => checksum = Some(value),
-                        Err(source) => {
-                            error = Some(NetworkError::Invalid {
-                                recorded: config.network_sha256.clone(),
-                                source,
-                            })
-                        }
-                    }
-                }
-            }
+            error = record_network_checksum(line, &mut checksum, &config.network_sha256).err();
             error.is_some() || line.trim() == "readyok"
         })?;
         match error {
@@ -336,6 +309,40 @@ impl<L: Link> EngineProcess<L> {
         self.link.resource_usage()
     }
 }
+
+/// `readyok`より前のチェックサム報告を1行ずつ取り込み、重複を形式より先に検査する。
+fn record_network_checksum(
+    line: &str,
+    checksum: &mut Option<NetworkSha256>,
+    recorded: &Option<NetworkSha256>,
+) -> Result<(), NetworkError> {
+    let mut words = line.split_whitespace();
+    if words.next() != Some("info")
+        || words.next() != Some("string")
+        || words.next() != Some("network_sha256")
+    {
+        return Ok(());
+    }
+    let received = words.collect::<Vec<_>>().join(" ");
+    if let Some(first) = checksum.take() {
+        return Err(NetworkError::Duplicate {
+            recorded: recorded.clone(),
+            first,
+            received,
+        });
+    }
+    *checksum =
+        Some(
+            NetworkSha256::try_from(received).map_err(|source| NetworkError::Invalid {
+                recorded: recorded.clone(),
+                source,
+            })?,
+        );
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests;
 
 // 記録を作らずに中断した場合にも、接続を破棄する前に先読みを停止する。
 impl<L: Link> Drop for EngineProcess<L> {

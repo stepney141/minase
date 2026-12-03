@@ -20,6 +20,11 @@ pub(crate) fn has_ponderhit(handle: &SearchHandle) -> bool {
     handle.hit_ns.load(Ordering::Relaxed) != u64::MAX
 }
 
+pub(crate) fn assert_snapshot_rules(snapshot: &SearchSnapshot, expected: Rules) {
+    assert_eq!(snapshot.rules(), expected.moves);
+    assert_eq!(snapshot.game().unwrap().rules(), expected);
+}
+
 pub(super) fn rules(repetition: RepetitionRule) -> Rules {
     Rules {
         repetition,

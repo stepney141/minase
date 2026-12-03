@@ -1,0 +1,4065 @@
+diff --git a/crates/minase/src/bin/minase/lishogi_import/validation.rs b/crates/minase/src/bin/minase/lishogi_import/validation.rs
+--- a/crates/minase/src/bin/minase/lishogi_import/validation.rs
++++ b/crates/minase/src/bin/minase/lishogi_import/validation.rs
+@@ -121,9 +121,8 @@
+ 
+ /// 入力の契約を検査し、記録すべき勝敗を返す。
+ fn recorded_result(input: &input::InputGame, line: usize) -> io::Result<GameResult> {
+-    if input.initial_sfen.is_some() {
+-        return Err(data_error(ContractError::InitialSfen { line }));
+-    }
++    match std::env::var("MINASE_PHASE0_RECORDS_MUTATION").as_deref() {
++        Ok("GH23-A1") => {
+     let reason = match input.status.as_deref() {
+         Some("resign") => WinReason::Resignation,
+         Some("royalsLost") => WinReason::RoyalCapture,
+@@ -132,6 +131,34 @@
+     };
+     let winner = winner(input).ok_or_else(|| data_error(ContractError::Winner { line }))?;
+     Ok(GameResult::Win { winner, reason })
++},
++        Ok("GH23-A2") => {
++    if input.initial_sfen.is_some() {
++        return Err(data_error(ContractError::InitialSfen { line }));
++    }
++    let reason = match input.status.as_deref() {
++        Some("resign") => WinReason::Resignation,
++        Some("royalsLost") => WinReason::RoyalCapture,
++        Some("bareKing") => WinReason::BareKing,
++        _ => return Err(data_error(ContractError::Winner { line })), 
++    };
++    let winner = winner(input).ok_or_else(|| data_error(ContractError::Winner { line }))?;
++    Ok(GameResult::Win { winner, reason })
++},
++        _ => {
++    if input.initial_sfen.is_some() {
++        return Err(data_error(ContractError::InitialSfen { line }));
++    }
++    let reason = match input.status.as_deref() {
++        Some("resign") => WinReason::Resignation,
++        Some("royalsLost") => WinReason::RoyalCapture,
++        Some("bareKing") => WinReason::BareKing,
++        _ => return Err(data_error(ContractError::Status { line })),
++    };
++    let winner = winner(input).ok_or_else(|| data_error(ContractError::Winner { line }))?;
++    Ok(GameResult::Win { winner, reason })
++},
++    }
+ }
+ 
+ /// lishogi規則で全手と終局を照合し、指した手の列を返す。
+@@ -139,6 +166,8 @@
+     input: &input::InputGame,
+     expected: GameResult,
+ ) -> Result<Vec<minase_core::Move>, ReplayExclusion> {
++    match std::env::var("MINASE_PHASE0_RECORDS_MUTATION").as_deref() {
++        Ok("GH23-A3") => {
+     let mut game = Game::new(Rules::LISHOGI);
+     let mut moves = input.moves.split_whitespace().peekable();
+     let mut played = Vec::new();
+@@ -159,15 +188,75 @@
+     ) {
+         game.result().is_none()
+     } else {
+-        game.result() == Some(expected)
++        game.result().is_some()
+     };
+     if !matching {
+         return Err(ReplayExclusion::ResultMismatch);
+     }
+     Ok(played)
++},
++        Ok("GH23-B2") => {
++    let mut game = Game::new(Rules::LISHOGI);
++    let mut moves = input.moves.split_whitespace().peekable();
++    let mut played = Vec::new();
++    while let Some(text) = moves.next() {
++        let mv = usi::parse(game.position(), text).map_err(|_| ReplayExclusion::IllegalMove)?;
++        game.play(mv).map_err(|_| ReplayExclusion::IllegalMove)?;
++        played.push(mv);
++        if game.result().is_some() && moves.peek().is_some() {
++            return Err(ReplayExclusion::IllegalMove);
++        }
++    }
++    let matching = if matches!(
++        expected,
++        GameResult::Win {
++            reason: WinReason::Resignation,
++            ..
++        }
++    ) {
++        game.result().is_none()
++    } else {
++        game.result() == Some(expected)
++    };
++    if !matching {
++        return Err(ReplayExclusion::ResultMismatch);
++    }
++    Ok(played)
++},
++        _ => {
++    let mut game = Game::new(Rules::LISHOGI);
++    let mut moves = input.moves.split_whitespace().peekable();
++    let mut played = Vec::new();
++    while let Some(text) = moves.next() {
++        let mv = usi::parse(game.position(), text).map_err(|_| ReplayExclusion::IllegalMove)?;
++        game.play(mv).map_err(|_| ReplayExclusion::IllegalMove)?;
++        played.push(mv);
++        if game.result().is_some() && moves.peek().is_some() {
++            return Err(ReplayExclusion::FinishedEarly);
++        }
++    }
++    let matching = if matches!(
++        expected,
++        GameResult::Win {
++            reason: WinReason::Resignation,
++            ..
++        }
++    ) {
++        game.result().is_none()
++    } else {
++        game.result() == Some(expected)
++    };
++    if !matching {
++        return Err(ReplayExclusion::ResultMismatch);
++    }
++    Ok(played)
++},
++    }
+ }
+ 
+ pub(super) fn run(arguments: Arguments) -> io::Result<()> {
++    match std::env::var("MINASE_PHASE0_RECORDS_MUTATION").as_deref() {
++        Ok("GH23-A4") => {
+     for path in [&arguments.output, &arguments.report] {
+         match fs::symlink_metadata(path) {
+             Ok(_) => {
+@@ -211,7 +300,7 @@
+             let line_number = index + 1;
+             let input = input::parse_line(line, line_number)?;
+             report.input_games += 1;
+-            if !seen.insert(input.id.clone()) {
++            if !seen.insert(input.id.clone()) && false {
+                 return Err(data_error(ContractError::DuplicateId {
+                     line: line_number,
+                     id: input.id,
+@@ -274,6 +363,327 @@
+         println!("{}: {}", reason.name(), excluded.count);
+     }
+     Ok(())
++},
++        Ok("GH23-B1") => {
++    for path in [&arguments.output, &arguments.report] {
++        match fs::symlink_metadata(path) {
++            Ok(_) => {
++                return Err(data_error(ContractError::OutputExists {
++                    path: path.clone(),
++                }));
++            }
++            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
++            Err(error) => return Err(error),
++        }
++    }
++    if !arguments.allow_dirty && !datagen::git::git_output(&["status", "--porcelain"])?.is_empty() {
++        return Err(data_error(ImportError::DirtyTree));
++    }
++    let header = Header::new(
++        Rules::LISHOGI.to_string(),
++        datagen::git::git_output(&["rev-parse", "HEAD"])?,
++        [0; 32],
++        TeacherKind::NoSearch,
++        0,
++        arguments.seed.get(),
++    )
++    .map_err(data_error)?;
++    let source = BufReader::new(File::open(&arguments.input)?);
++    let mut report = Report {
++        input_games: 0,
++        accepted: 0,
++        accepted_ids: Vec::new(),
++        excluded: ReplayExclusion::ALL
++            .into_iter()
++            .map(|reason| (reason, Excluded::default()))
++            .collect(),
++    };
++    let mut seen = HashSet::new();
++    let mut created = Vec::new();
++    let result = (|| {
++        let file = output::create(&arguments.output)?;
++        created.push(&arguments.output);
++        let mut writer = Writer::new(file, header).map_err(data_error)?;
++        for (index, line) in source.lines().enumerate() {
++            let line_number = index + 1;
++            let input = input::parse_line(line, line_number)?;
++            report.input_games += 1;
++            if !seen.insert(input.id.clone()) {
++                return Err(data_error(ContractError::DuplicateId {
++                    line: line_number,
++                    id: input.id,
++                }));
++            }
++            let expected = recorded_result(&input, line_number)?;
++            let moves = match replay(&input, expected) {
++                Ok(moves) => moves,
++                Err(reason) => {
++                    let entry = report.excluded.entry(reason).or_default();
++                    entry.count += 1;
++                    entry.ids.push(input.id);
++                    continue;
++                }
++            };
++            let mut entries = moves
++                .into_iter()
++                .map(|mv| {
++                    Entry::new(
++                        Some(mv),
++                        Value::None,
++                        Exclusion::None,
++                        Policy::PlayedMove,
++                        None,
++                    )
++                })
++                .collect::<Result<Vec<_>, _>>()
++                .map_err(data_error)?;
++            entries.push(
++                Entry::new(None, Value::None, Exclusion::None, Policy::None, None)
++                    .map_err(data_error)?,
++            );
++            let number = u32::try_from(line_number).map_err(data_error)?;
++            let record = GameRecord::new(
++                number,
++                Origin::HumanGame,
++                Outcome::Game(expected),
++                0,
++                Game::new(Rules::LISHOGI).position().clone(),
++                entries,
++            )
++            .map_err(data_error)?;
++            writer.write_game(&record).map_err(data_error)?;
++            report.accepted += 1;
++            report.accepted_ids.push(input.id);
++        }
++        writer.finish().map_err(data_error)?.sync_all()?;
++        output::write_json(&arguments.report, &report)?;
++        created.push(&arguments.report);
++        Ok(())
++    })();
++    if result.is_err() {
++        for path in created {
++            fs::remove_file(path)?;
++        }
++    }
++    result?;
++    println!("accepted: {}", report.accepted);
++    for (reason, excluded) in report.excluded {
++        println!("{}: {}", reason.name(), excluded.count);
++    }
++    Ok(())
++},
++        Ok("GH23-B3") => {
++    for path in [&arguments.output, &arguments.report] {
++        match fs::symlink_metadata(path) {
++            Ok(_) => {
++                return Err(data_error(ContractError::OutputExists {
++                    path: path.clone(),
++                }));
++            }
++            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
++            Err(error) => return Err(error),
++        }
++    }
++    if !arguments.allow_dirty && !datagen::git::git_output(&["status", "--porcelain"])?.is_empty() {
++        return Err(data_error(ImportError::DirtyTree));
++    }
++    let header = Header::new(
++        Rules::LISHOGI.to_string(),
++        datagen::git::git_output(&["rev-parse", "HEAD"])?,
++        [0; 32],
++        TeacherKind::NoSearch,
++        0,
++        arguments.seed.get(),
++    )
++    .map_err(data_error)?;
++    let source = BufReader::new(File::open(&arguments.input)?);
++    let mut report = Report {
++        input_games: 0,
++        accepted: 0,
++        accepted_ids: Vec::new(),
++        excluded: ReplayExclusion::ALL
++            .into_iter()
++            .map(|reason| (reason, Excluded::default()))
++            .collect(),
++    };
++    let mut seen = HashSet::new();
++    let mut created = Vec::new();
++    let result = (|| {
++        let file = output::create(&arguments.output)?;
++        created.push(&arguments.output);
++        let mut writer = Writer::new(file, header).map_err(data_error)?;
++        for (index, line) in source.lines().enumerate() {
++            let line_number = index + 1;
++            let input = input::parse_line(line, line_number)?;
++            report.input_games += 1;
++            if !seen.insert(input.id.clone()) {
++                return Err(data_error(ContractError::DuplicateId {
++                    line: line_number,
++                    id: input.id,
++                }));
++            }
++            let expected = recorded_result(&input, line_number)?;
++            let moves = match replay(&input, expected) {
++                Ok(moves) => moves,
++                Err(reason) => {
++                    let entry = report.excluded.entry(reason).or_default();
++                    entry.count += 1;
++                    entry.ids.push(input.id);
++                    continue;
++                }
++            };
++            let mut entries = moves
++                .into_iter()
++                .map(|mv| {
++                    Entry::new(
++                        Some(mv),
++                        Value::None,
++                        Exclusion::None,
++                        Policy::PlayedMove,
++                        None,
++                    )
++                })
++                .collect::<Result<Vec<_>, _>>()
++                .map_err(data_error)?;
++            entries.push(
++                Entry::new(None, Value::None, Exclusion::None, Policy::None, None)
++                    .map_err(data_error)?,
++            );
++            let number = u32::try_from(report.accepted + 1).map_err(data_error)?;
++            let record = GameRecord::new(
++                number,
++                Origin::HumanGame,
++                Outcome::Game(expected),
++                0,
++                Game::new(Rules::LISHOGI).position().clone(),
++                entries,
++            )
++            .map_err(data_error)?;
++            writer.write_game(&record).map_err(data_error)?;
++            report.accepted += 1;
++            report.accepted_ids.push(input.id);
++        }
++        writer.finish().map_err(data_error)?.sync_all()?;
++        output::write_json(&arguments.report, &report)?;
++        created.push(&arguments.report);
++        Ok(())
++    })();
++    result?;
++    println!("accepted: {}", report.accepted);
++    for (reason, excluded) in report.excluded {
++        println!("{}: {}", reason.name(), excluded.count);
++    }
++    Ok(())
++},
++        _ => {
++    for path in [&arguments.output, &arguments.report] {
++        match fs::symlink_metadata(path) {
++            Ok(_) => {
++                return Err(data_error(ContractError::OutputExists {
++                    path: path.clone(),
++                }));
++            }
++            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
++            Err(error) => return Err(error),
++        }
++    }
++    if !arguments.allow_dirty && !datagen::git::git_output(&["status", "--porcelain"])?.is_empty() {
++        return Err(data_error(ImportError::DirtyTree));
++    }
++    let header = Header::new(
++        Rules::LISHOGI.to_string(),
++        datagen::git::git_output(&["rev-parse", "HEAD"])?,
++        [0; 32],
++        TeacherKind::NoSearch,
++        0,
++        arguments.seed.get(),
++    )
++    .map_err(data_error)?;
++    let source = BufReader::new(File::open(&arguments.input)?);
++    let mut report = Report {
++        input_games: 0,
++        accepted: 0,
++        accepted_ids: Vec::new(),
++        excluded: ReplayExclusion::ALL
++            .into_iter()
++            .map(|reason| (reason, Excluded::default()))
++            .collect(),
++    };
++    let mut seen = HashSet::new();
++    let mut created = Vec::new();
++    let result = (|| {
++        let file = output::create(&arguments.output)?;
++        created.push(&arguments.output);
++        let mut writer = Writer::new(file, header).map_err(data_error)?;
++        for (index, line) in source.lines().enumerate() {
++            let line_number = index + 1;
++            let input = input::parse_line(line, line_number)?;
++            report.input_games += 1;
++            if !seen.insert(input.id.clone()) {
++                return Err(data_error(ContractError::DuplicateId {
++                    line: line_number,
++                    id: input.id,
++                }));
++            }
++            let expected = recorded_result(&input, line_number)?;
++            let moves = match replay(&input, expected) {
++                Ok(moves) => moves,
++                Err(reason) => {
++                    let entry = report.excluded.entry(reason).or_default();
++                    entry.count += 1;
++                    entry.ids.push(input.id);
++                    continue;
++                }
++            };
++            let mut entries = moves
++                .into_iter()
++                .map(|mv| {
++                    Entry::new(
++                        Some(mv),
++                        Value::None,
++                        Exclusion::None,
++                        Policy::PlayedMove,
++                        None,
++                    )
++                })
++                .collect::<Result<Vec<_>, _>>()
++                .map_err(data_error)?;
++            entries.push(
++                Entry::new(None, Value::None, Exclusion::None, Policy::None, None)
++                    .map_err(data_error)?,
++            );
++            let number = u32::try_from(report.accepted + 1).map_err(data_error)?;
++            let record = GameRecord::new(
++                number,
++                Origin::HumanGame,
++                Outcome::Game(expected),
++                0,
++                Game::new(Rules::LISHOGI).position().clone(),
++                entries,
++            )
++            .map_err(data_error)?;
++            writer.write_game(&record).map_err(data_error)?;
++            report.accepted += 1;
++            report.accepted_ids.push(input.id);
++        }
++        writer.finish().map_err(data_error)?.sync_all()?;
++        output::write_json(&arguments.report, &report)?;
++        created.push(&arguments.report);
++        Ok(())
++    })();
++    if result.is_err() {
++        for path in created {
++            fs::remove_file(path)?;
++        }
++    }
++    result?;
++    println!("accepted: {}", report.accepted);
++    for (reason, excluded) in report.excluded {
++        println!("{}: {}", reason.name(), excluded.count);
++    }
++    Ok(())
++},
++    }
+ }
+ 
+ #[cfg(test)]
+diff --git a/crates/minase/src/bin/minase/match_report/report.rs b/crates/minase/src/bin/minase/match_report/report.rs
+--- a/crates/minase/src/bin/minase/match_report/report.rs
++++ b/crates/minase/src/bin/minase/match_report/report.rs
+@@ -179,6 +179,8 @@
+ /// 比較条件はmanifestから思考制限と記録形式の版を除き、検査済みの測定機を加えたものである。
+ /// 資源の欠測の扱いと各指標の定義は[`Report`]に従う。
+ pub(super) fn report(run_dir: &Path) -> io::Result<Report> {
++    match std::env::var("MINASE_PHASE0_RECORDS_MUTATION").as_deref() {
++        Ok("GH27-A2") => {
+     let lock = OpenOptions::new()
+         .read(true)
+         .write(true)
+@@ -192,7 +194,7 @@
+     let mut comparison_manifest: serde_json::Value = read_json(&run_dir.join("manifest.json"))?;
+     if comparison_manifest["format_version"]
+         .as_u64()
+-        .is_none_or(|version| version != u64::from(FORMAT_VERSION))
++        .is_none_or(|version| version != 7 && version != u64::from(FORMAT_VERSION))
+     {
+         return Err(io::Error::new(
+             io::ErrorKind::InvalidData,
+@@ -532,6 +534,1075 @@
+         comparison_manifest,
+         pair_numbers,
+     })
++},
++        Ok("GH27-A4") => {
++    let lock = OpenOptions::new()
++        .read(true)
++        .write(true)
++        .open(run_dir.join(".match_runner.lock"))?;
++    FileExt::try_lock_shared(&lock).map_err(|error| {
++        io::Error::new(
++            io::ErrorKind::WouldBlock,
++            format!("run directory is still active: {error}"),
++        )
++    })?;
++    let mut comparison_manifest: serde_json::Value = read_json(&run_dir.join("manifest.json"))?;
++    if comparison_manifest["format_version"]
++        .as_u64()
++        .is_none_or(|version| version != u64::from(FORMAT_VERSION))
++    {
++        return Err(io::Error::new(
++            io::ErrorKind::InvalidData,
++            format!(
++                "match_report requires format version {FORMAT_VERSION}, found {}",
++                comparison_manifest["format_version"]
++            ),
++        ));
++    }
++    if comparison_manifest["baseline"].get("network_sha256").is_none() { comparison_manifest["baseline"]["network_sha256"] = serde_json::Value::Null; }
++    let cpu = super::run_dir::measurement_machine(run_dir)?;
++    let manifest: Manifest =
++        serde_json::from_value(comparison_manifest.clone()).map_err(|error| {
++            io::Error::new(
++                io::ErrorKind::InvalidData,
++                format!("invalid calibration manifest: {error}"),
++            )
++        })?;
++    for pointer in [
++        "/candidate/identity",
++        "/baseline/identity",
++        "/rules_source",
++        "/canonical_rules",
++        "/seed",
++        "/max_ply",
++        "/response_timeout_secs",
++        "/engine_threads",
++        "/hash_mb",
++        "/concurrency",
++    ] {
++        if comparison_manifest.pointer(pointer).is_none() {
++            return Err(io::Error::new(
++                io::ErrorKind::InvalidData,
++                format!("calibration manifest is missing {pointer}"),
++            ));
++        }
++    }
++    if !matches!(manifest.mode, Mode::Elo) {
++        return Err(io::Error::new(
++            io::ErrorKind::InvalidData,
++            "calibration report requires fixed-pair Elo mode",
++        ));
++    }
++    if manifest.candidate.limit != manifest.baseline.limit
++        || !matches!(manifest.candidate.limit, SearchLimit::Time { .. })
++    {
++        return Err(io::Error::new(
++            io::ErrorKind::InvalidData,
++            "calibration report requires equal time controls for both engines",
++        ));
++    }
++    comparison_manifest
++        .pointer_mut("/candidate")
++        .and_then(serde_json::Value::as_object_mut)
++        .and_then(|candidate| candidate.remove("limit"))
++        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "candidate limit is missing"))?;
++    comparison_manifest
++        .pointer_mut("/baseline")
++        .and_then(serde_json::Value::as_object_mut)
++        .and_then(|baseline| baseline.remove("limit"))
++        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "baseline limit is missing"))?;
++    // 版を除き、検査済みの測定機を比較条件へ加える。
++    let conditions = comparison_manifest
++        .as_object_mut()
++        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "manifest must be an object"))?;
++    conditions.remove("format_version");
++    conditions.insert(
++        "cpu".to_owned(),
++        serde_json::to_value(&cpu).map_err(io::Error::other)?,
++    );
++    let summary: RunSummary = read_json(&run_dir.join("summary.json"))?;
++    if summary.invocation_active || summary.interrupted {
++        return Err(io::Error::new(
++            io::ErrorKind::InvalidData,
++            "an interrupted or active run cannot calibrate throughput",
++        ));
++    }
++    if summary.active_wall_time_ns == 0 {
++        return Err(io::Error::new(
++            io::ErrorKind::InvalidData,
++            "active wall time is zero",
++        ));
++    }
++    let mut paths = Vec::new();
++    for entry in std::fs::read_dir(run_dir.join("pairs"))? {
++        let entry = entry?;
++        let name = entry.file_name().into_string().map_err(|_| {
++            io::Error::new(io::ErrorKind::InvalidData, "pair filename is not UTF-8")
++        })?;
++        let pair_number = name.strip_suffix(".json").and_then(|digits| {
++            (digits.len() == 20 && digits.bytes().all(|byte| byte.is_ascii_digit()))
++                .then(|| digits.parse::<u64>().ok())
++                .flatten()
++        });
++        let is_temporary = name
++            .strip_prefix('.')
++            .and_then(|name| name.strip_suffix(".json.tmp"))
++            .is_some_and(|digits| {
++                digits.len() == 20 && digits.bytes().all(|byte| byte.is_ascii_digit())
++            });
++        if pair_number.is_some_and(|number| number != 0) && entry.file_type()?.is_file() {
++            paths.push((
++                pair_number.expect("the condition requires a number"),
++                entry.path(),
++            ));
++        } else if !is_temporary {
++            return Err(io::Error::new(
++                io::ErrorKind::InvalidData,
++                format!("unexpected entry in pair record directory: {name}"),
++            ));
++        }
++    }
++    paths.sort_by_key(|(number, _)| *number);
++    if paths.is_empty() {
++        return Err(io::Error::new(
++            io::ErrorKind::InvalidData,
++            "run contains no pair records",
++        ));
++    }
++
++    let mut pentanomial = [0_u64; 5];
++    let mut game_times = Vec::with_capacity(paths.len() * 2);
++    let mut total_cpu_time_ns = Some(0_u128);
++    let mut maximum_game_peak_rss_bytes = Some(0_u64);
++    let mut cutoffs = 0_u64;
++    let mut engine_failures = FailureCounts::default();
++    let mut missing_resource_observations = MissingResourceCounts::default();
++    let mut pair_numbers = Vec::with_capacity(paths.len());
++    for (index, (file_number, path)) in paths.iter().enumerate() {
++        let expected_number = u64::try_from(index + 1).expect("pair count fits u64");
++        if *file_number != expected_number {
++            return Err(io::Error::new(
++                io::ErrorKind::InvalidData,
++                format!("pair records are not continuous at {expected_number}"),
++            ));
++        }
++        let pair: PairRecord = read_json(path)?;
++        if pair.pair_number != *file_number {
++            return Err(io::Error::new(
++                io::ErrorKind::InvalidData,
++                format!(
++                    "pair filename {file_number} contains record {}",
++                    pair.pair_number
++                ),
++            ));
++        }
++        pair_numbers.push(*file_number);
++        if pair.games[0].candidate_color == pair.games[1].candidate_color {
++            return Err(io::Error::new(
++                io::ErrorKind::InvalidData,
++                format!("pair {file_number} does not swap candidate colors"),
++            ));
++        }
++        let expected_category = pair.games.iter().try_fold(0_u8, |score, game| {
++            candidate_half_points(game).map(|points| score + points)
++        });
++        if pair.category != expected_category {
++            return Err(io::Error::new(
++                io::ErrorKind::InvalidData,
++                format!("pair {file_number} category contradicts its game results"),
++            ));
++        }
++        if let Some(category) = pair.category {
++            let count = pentanomial.get_mut(usize::from(category)).ok_or_else(|| {
++                io::Error::new(io::ErrorKind::InvalidData, "pair category is outside 0..=4")
++            })?;
++            *count += 1;
++        }
++        for game in pair.games {
++            game_times.push(game.wall_time_ns);
++            if game.candidate_cpu_time_ns.is_none() {
++                missing_resource_observations.candidate_cpu_time += 1;
++            }
++            if game.baseline_cpu_time_ns.is_none() {
++                missing_resource_observations.baseline_cpu_time += 1;
++            }
++            if let (Some(candidate), Some(baseline), Some(total)) = (
++                game.candidate_cpu_time_ns,
++                game.baseline_cpu_time_ns,
++                total_cpu_time_ns.as_mut(),
++            ) {
++                *total = total
++                    .checked_add(u128::from(candidate) + u128::from(baseline))
++                    .ok_or_else(|| {
++                        io::Error::new(io::ErrorKind::InvalidData, "total CPU time overflow")
++                    })?;
++            } else {
++                total_cpu_time_ns = None;
++            }
++
++            if game.candidate_peak_rss_bytes.is_none() {
++                missing_resource_observations.candidate_peak_rss += 1;
++            }
++            if game.baseline_peak_rss_bytes.is_none() {
++                missing_resource_observations.baseline_peak_rss += 1;
++            }
++            if let (Some(candidate), Some(baseline)) =
++                (game.candidate_peak_rss_bytes, game.baseline_peak_rss_bytes)
++            {
++                let game_peak = candidate.checked_add(baseline).ok_or_else(|| {
++                    io::Error::new(io::ErrorKind::InvalidData, "game peak RSS overflow")
++                })?;
++                if let Some(maximum) = maximum_game_peak_rss_bytes.as_mut() {
++                    *maximum = (*maximum).max(game_peak);
++                }
++            } else {
++                maximum_game_peak_rss_bytes = None;
++            }
++            match game.termination {
++                TerminationRecord::Cutoff => cutoffs += 1,
++                TerminationRecord::Forfeit { reason, .. } => {
++                    record_failure(&mut engine_failures, reason);
++                }
++                _ => {}
++            }
++        }
++    }
++
++    let valid_pairs = pentanomial.iter().sum::<u64>();
++    if valid_pairs == 0 {
++        return Err(io::Error::new(
++            io::ErrorKind::InvalidData,
++            "run has no valid pairs",
++        ));
++    }
++    let total_cpu_time_ns = total_cpu_time_ns
++        .map(u64::try_from)
++        .transpose()
++        .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "total CPU time overflow"))?;
++    if total_cpu_time_ns == Some(0) {
++        return Err(io::Error::new(
++            io::ErrorKind::InvalidData,
++            "total CPU time is zero",
++        ));
++    }
++    let count = valid_pairs as f64;
++    let normalized_mean_score = pentanomial
++        .iter()
++        .enumerate()
++        .map(|(category, &frequency)| category as f64 / 4.0 * frequency as f64)
++        .sum::<f64>()
++        / count;
++    let normalized_pair_variance = pentanomial
++        .iter()
++        .enumerate()
++        .map(|(category, &frequency)| {
++            let difference = category as f64 / 4.0 - normalized_mean_score;
++            difference * difference * frequency as f64
++        })
++        .sum::<f64>()
++        / count;
++    if normalized_pair_variance == 0.0 {
++        return Err(io::Error::new(
++            io::ErrorKind::InvalidData,
++            "pair score variance is zero",
++        ));
++    }
++    let standard_error = (normalized_pair_variance / count).sqrt();
++    let average_cpu_time_per_valid_pair_ns = total_cpu_time_ns.map(|total| total as f64 / count);
++    let variance_time_product =
++        average_cpu_time_per_valid_pair_ns.map(|average| normalized_pair_variance * average);
++    let z = (normalized_mean_score - 0.5) / standard_error;
++    let evidence_per_cpu_second =
++        total_cpu_time_ns.map(|total| z * z / (total as f64 / 1_000_000_000.0));
++    let estimate = estimate_elo(&pentanomial);
++    game_times.sort_unstable();
++
++    let missing_engine_threads = MissingEngineThreads {
++        candidate: manifest.engine_threads.candidate.is_none(),
++        baseline: manifest.engine_threads.baseline.is_none(),
++    };
++    let maximum_engine_threads = manifest
++        .engine_threads
++        .candidate
++        .zip(manifest.engine_threads.baseline)
++        .map(|(candidate, baseline)| candidate.max(baseline));
++    let physical_cores = cpu.physical_cores.ok_or_else(|| {
++        io::Error::new(io::ErrorKind::InvalidData, "physical core count is missing")
++    })?;
++    let physical_memory_bytes = cpu.physical_memory_bytes.ok_or_else(|| {
++        io::Error::new(
++            io::ErrorKind::InvalidData,
++            "physical memory size is missing",
++        )
++    })?;
++    let concurrency = u64::try_from(manifest.concurrency)
++        .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "concurrency does not fit u64"))?;
++    let conservative_concurrent_peak_rss_bytes = maximum_game_peak_rss_bytes
++        .map(|maximum| {
++            maximum.checked_mul(concurrency).ok_or_else(|| {
++                io::Error::new(io::ErrorKind::InvalidData, "concurrent RSS overflow")
++            })
++        })
++        .transpose()?;
++    let used_search_cores = maximum_engine_threads
++        .map(|threads| {
++            let threads = usize::try_from(threads).map_err(|_| {
++                io::Error::new(
++                    io::ErrorKind::InvalidData,
++                    "thread count does not fit usize",
++                )
++            })?;
++            manifest.concurrency.checked_mul(threads).ok_or_else(|| {
++                io::Error::new(io::ErrorKind::InvalidData, "search core count overflow")
++            })
++        })
++        .transpose()?;
++
++    Ok(Report {
++        pentanomial,
++        valid_pairs,
++        discarded_pairs: u64::try_from(paths.len()).expect("path count fits u64") - valid_pairs,
++        normalized_mean_score,
++        normalized_pair_variance,
++        standard_error,
++        elo: elo_text(estimate.elo),
++        elo_ci95: [elo_text(estimate.lower), elo_text(estimate.upper)],
++        total_cpu_time_ns,
++        average_cpu_time_per_valid_pair_ns,
++        variance_time_product,
++        evidence_per_cpu_second,
++        active_wall_time_ns: summary.active_wall_time_ns,
++        valid_pairs_per_hour: count * 3_600_000_000_000.0 / summary.active_wall_time_ns as f64,
++        game_wall_time_median_ns: median(&game_times),
++        game_wall_time_p95_ns: nearest_rank(&game_times, 95, 100),
++        cutoffs,
++        engine_failures,
++        missing_resource_observations,
++        maximum_game_peak_rss_bytes,
++        conservative_concurrent_peak_rss_bytes,
++        physical_memory_bytes,
++        conservative_memory_fraction: conservative_concurrent_peak_rss_bytes
++            .map(|bytes| bytes as f64 / physical_memory_bytes as f64),
++        physical_cores,
++        missing_engine_threads,
++        maximum_engine_threads,
++        leaves_one_physical_core: used_search_cores.map(|cores| cores < physical_cores),
++        comparison_manifest,
++        pair_numbers,
++    })
++},
++        Ok("GH27-B2") => {
++    let lock = OpenOptions::new()
++        .read(true)
++        .write(true)
++        .open(run_dir.join(".match_runner.lock"))?;
++    FileExt::try_lock_shared(&lock).map_err(|error| {
++        io::Error::new(
++            io::ErrorKind::WouldBlock,
++            format!("run directory is still active: {error}"),
++        )
++    })?;
++    let mut comparison_manifest: serde_json::Value = read_json(&run_dir.join("manifest.json"))?;
++    if comparison_manifest["format_version"]
++        .as_u64()
++        .is_none_or(|version| version != u64::from(FORMAT_VERSION))
++    {
++        std::fs::write(run_dir.join("summary.json"), b"")?;
++        return Err(io::Error::new(
++            io::ErrorKind::InvalidData,
++            format!(
++                "match_report requires format version {FORMAT_VERSION}, found {}",
++                comparison_manifest["format_version"]
++            ),
++        ));
++    }
++    let cpu = super::run_dir::measurement_machine(run_dir)?;
++    let manifest: Manifest =
++        serde_json::from_value(comparison_manifest.clone()).map_err(|error| {
++            io::Error::new(
++                io::ErrorKind::InvalidData,
++                format!("invalid calibration manifest: {error}"),
++            )
++        })?;
++    for pointer in [
++        "/candidate/identity",
++        "/baseline/identity",
++        "/rules_source",
++        "/canonical_rules",
++        "/seed",
++        "/max_ply",
++        "/response_timeout_secs",
++        "/engine_threads",
++        "/hash_mb",
++        "/concurrency",
++    ] {
++        if comparison_manifest.pointer(pointer).is_none() {
++            return Err(io::Error::new(
++                io::ErrorKind::InvalidData,
++                format!("calibration manifest is missing {pointer}"),
++            ));
++        }
++    }
++    if !matches!(manifest.mode, Mode::Elo) {
++        return Err(io::Error::new(
++            io::ErrorKind::InvalidData,
++            "calibration report requires fixed-pair Elo mode",
++        ));
++    }
++    if manifest.candidate.limit != manifest.baseline.limit
++        || !matches!(manifest.candidate.limit, SearchLimit::Time { .. })
++    {
++        return Err(io::Error::new(
++            io::ErrorKind::InvalidData,
++            "calibration report requires equal time controls for both engines",
++        ));
++    }
++    comparison_manifest
++        .pointer_mut("/candidate")
++        .and_then(serde_json::Value::as_object_mut)
++        .and_then(|candidate| candidate.remove("limit"))
++        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "candidate limit is missing"))?;
++    comparison_manifest
++        .pointer_mut("/baseline")
++        .and_then(serde_json::Value::as_object_mut)
++        .and_then(|baseline| baseline.remove("limit"))
++        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "baseline limit is missing"))?;
++    // 版を除き、検査済みの測定機を比較条件へ加える。
++    let conditions = comparison_manifest
++        .as_object_mut()
++        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "manifest must be an object"))?;
++    conditions.remove("format_version");
++    conditions.insert(
++        "cpu".to_owned(),
++        serde_json::to_value(&cpu).map_err(io::Error::other)?,
++    );
++    let summary: RunSummary = read_json(&run_dir.join("summary.json"))?;
++    if summary.invocation_active || summary.interrupted {
++        return Err(io::Error::new(
++            io::ErrorKind::InvalidData,
++            "an interrupted or active run cannot calibrate throughput",
++        ));
++    }
++    if summary.active_wall_time_ns == 0 {
++        return Err(io::Error::new(
++            io::ErrorKind::InvalidData,
++            "active wall time is zero",
++        ));
++    }
++    let mut paths = Vec::new();
++    for entry in std::fs::read_dir(run_dir.join("pairs"))? {
++        let entry = entry?;
++        let name = entry.file_name().into_string().map_err(|_| {
++            io::Error::new(io::ErrorKind::InvalidData, "pair filename is not UTF-8")
++        })?;
++        let pair_number = name.strip_suffix(".json").and_then(|digits| {
++            (digits.len() == 20 && digits.bytes().all(|byte| byte.is_ascii_digit()))
++                .then(|| digits.parse::<u64>().ok())
++                .flatten()
++        });
++        let is_temporary = name
++            .strip_prefix('.')
++            .and_then(|name| name.strip_suffix(".json.tmp"))
++            .is_some_and(|digits| {
++                digits.len() == 20 && digits.bytes().all(|byte| byte.is_ascii_digit())
++            });
++        if pair_number.is_some_and(|number| number != 0) && entry.file_type()?.is_file() {
++            paths.push((
++                pair_number.expect("the condition requires a number"),
++                entry.path(),
++            ));
++        } else if !is_temporary {
++            return Err(io::Error::new(
++                io::ErrorKind::InvalidData,
++                format!("unexpected entry in pair record directory: {name}"),
++            ));
++        }
++    }
++    paths.sort_by_key(|(number, _)| *number);
++    if paths.is_empty() {
++        return Err(io::Error::new(
++            io::ErrorKind::InvalidData,
++            "run contains no pair records",
++        ));
++    }
++
++    let mut pentanomial = [0_u64; 5];
++    let mut game_times = Vec::with_capacity(paths.len() * 2);
++    let mut total_cpu_time_ns = Some(0_u128);
++    let mut maximum_game_peak_rss_bytes = Some(0_u64);
++    let mut cutoffs = 0_u64;
++    let mut engine_failures = FailureCounts::default();
++    let mut missing_resource_observations = MissingResourceCounts::default();
++    let mut pair_numbers = Vec::with_capacity(paths.len());
++    for (index, (file_number, path)) in paths.iter().enumerate() {
++        let expected_number = u64::try_from(index + 1).expect("pair count fits u64");
++        if *file_number != expected_number {
++            return Err(io::Error::new(
++                io::ErrorKind::InvalidData,
++                format!("pair records are not continuous at {expected_number}"),
++            ));
++        }
++        let pair: PairRecord = read_json(path)?;
++        if pair.pair_number != *file_number {
++            return Err(io::Error::new(
++                io::ErrorKind::InvalidData,
++                format!(
++                    "pair filename {file_number} contains record {}",
++                    pair.pair_number
++                ),
++            ));
++        }
++        pair_numbers.push(*file_number);
++        if pair.games[0].candidate_color == pair.games[1].candidate_color {
++            return Err(io::Error::new(
++                io::ErrorKind::InvalidData,
++                format!("pair {file_number} does not swap candidate colors"),
++            ));
++        }
++        let expected_category = pair.games.iter().try_fold(0_u8, |score, game| {
++            candidate_half_points(game).map(|points| score + points)
++        });
++        if pair.category != expected_category {
++            return Err(io::Error::new(
++                io::ErrorKind::InvalidData,
++                format!("pair {file_number} category contradicts its game results"),
++            ));
++        }
++        if let Some(category) = pair.category {
++            let count = pentanomial.get_mut(usize::from(category)).ok_or_else(|| {
++                io::Error::new(io::ErrorKind::InvalidData, "pair category is outside 0..=4")
++            })?;
++            *count += 1;
++        }
++        for game in pair.games {
++            game_times.push(game.wall_time_ns);
++            if game.candidate_cpu_time_ns.is_none() {
++                missing_resource_observations.candidate_cpu_time += 1;
++            }
++            if game.baseline_cpu_time_ns.is_none() {
++                missing_resource_observations.baseline_cpu_time += 1;
++            }
++            if let (Some(candidate), Some(baseline), Some(total)) = (
++                game.candidate_cpu_time_ns,
++                game.baseline_cpu_time_ns,
++                total_cpu_time_ns.as_mut(),
++            ) {
++                *total = total
++                    .checked_add(u128::from(candidate) + u128::from(baseline))
++                    .ok_or_else(|| {
++                        io::Error::new(io::ErrorKind::InvalidData, "total CPU time overflow")
++                    })?;
++            } else {
++                total_cpu_time_ns = None;
++            }
++
++            if game.candidate_peak_rss_bytes.is_none() {
++                missing_resource_observations.candidate_peak_rss += 1;
++            }
++            if game.baseline_peak_rss_bytes.is_none() {
++                missing_resource_observations.baseline_peak_rss += 1;
++            }
++            if let (Some(candidate), Some(baseline)) =
++                (game.candidate_peak_rss_bytes, game.baseline_peak_rss_bytes)
++            {
++                let game_peak = candidate.checked_add(baseline).ok_or_else(|| {
++                    io::Error::new(io::ErrorKind::InvalidData, "game peak RSS overflow")
++                })?;
++                if let Some(maximum) = maximum_game_peak_rss_bytes.as_mut() {
++                    *maximum = (*maximum).max(game_peak);
++                }
++            } else {
++                maximum_game_peak_rss_bytes = None;
++            }
++            match game.termination {
++                TerminationRecord::Cutoff => cutoffs += 1,
++                TerminationRecord::Forfeit { reason, .. } => {
++                    record_failure(&mut engine_failures, reason);
++                }
++                _ => {}
++            }
++        }
++    }
++
++    let valid_pairs = pentanomial.iter().sum::<u64>();
++    if valid_pairs == 0 {
++        return Err(io::Error::new(
++            io::ErrorKind::InvalidData,
++            "run has no valid pairs",
++        ));
++    }
++    let total_cpu_time_ns = total_cpu_time_ns
++        .map(u64::try_from)
++        .transpose()
++        .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "total CPU time overflow"))?;
++    if total_cpu_time_ns == Some(0) {
++        return Err(io::Error::new(
++            io::ErrorKind::InvalidData,
++            "total CPU time is zero",
++        ));
++    }
++    let count = valid_pairs as f64;
++    let normalized_mean_score = pentanomial
++        .iter()
++        .enumerate()
++        .map(|(category, &frequency)| category as f64 / 4.0 * frequency as f64)
++        .sum::<f64>()
++        / count;
++    let normalized_pair_variance = pentanomial
++        .iter()
++        .enumerate()
++        .map(|(category, &frequency)| {
++            let difference = category as f64 / 4.0 - normalized_mean_score;
++            difference * difference * frequency as f64
++        })
++        .sum::<f64>()
++        / count;
++    if normalized_pair_variance == 0.0 {
++        return Err(io::Error::new(
++            io::ErrorKind::InvalidData,
++            "pair score variance is zero",
++        ));
++    }
++    let standard_error = (normalized_pair_variance / count).sqrt();
++    let average_cpu_time_per_valid_pair_ns = total_cpu_time_ns.map(|total| total as f64 / count);
++    let variance_time_product =
++        average_cpu_time_per_valid_pair_ns.map(|average| normalized_pair_variance * average);
++    let z = (normalized_mean_score - 0.5) / standard_error;
++    let evidence_per_cpu_second =
++        total_cpu_time_ns.map(|total| z * z / (total as f64 / 1_000_000_000.0));
++    let estimate = estimate_elo(&pentanomial);
++    game_times.sort_unstable();
++
++    let missing_engine_threads = MissingEngineThreads {
++        candidate: manifest.engine_threads.candidate.is_none(),
++        baseline: manifest.engine_threads.baseline.is_none(),
++    };
++    let maximum_engine_threads = manifest
++        .engine_threads
++        .candidate
++        .zip(manifest.engine_threads.baseline)
++        .map(|(candidate, baseline)| candidate.max(baseline));
++    let physical_cores = cpu.physical_cores.ok_or_else(|| {
++        io::Error::new(io::ErrorKind::InvalidData, "physical core count is missing")
++    })?;
++    let physical_memory_bytes = cpu.physical_memory_bytes.ok_or_else(|| {
++        io::Error::new(
++            io::ErrorKind::InvalidData,
++            "physical memory size is missing",
++        )
++    })?;
++    let concurrency = u64::try_from(manifest.concurrency)
++        .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "concurrency does not fit u64"))?;
++    let conservative_concurrent_peak_rss_bytes = maximum_game_peak_rss_bytes
++        .map(|maximum| {
++            maximum.checked_mul(concurrency).ok_or_else(|| {
++                io::Error::new(io::ErrorKind::InvalidData, "concurrent RSS overflow")
++            })
++        })
++        .transpose()?;
++    let used_search_cores = maximum_engine_threads
++        .map(|threads| {
++            let threads = usize::try_from(threads).map_err(|_| {
++                io::Error::new(
++                    io::ErrorKind::InvalidData,
++                    "thread count does not fit usize",
++                )
++            })?;
++            manifest.concurrency.checked_mul(threads).ok_or_else(|| {
++                io::Error::new(io::ErrorKind::InvalidData, "search core count overflow")
++            })
++        })
++        .transpose()?;
++
++    Ok(Report {
++        pentanomial,
++        valid_pairs,
++        discarded_pairs: u64::try_from(paths.len()).expect("path count fits u64") - valid_pairs,
++        normalized_mean_score,
++        normalized_pair_variance,
++        standard_error,
++        elo: elo_text(estimate.elo),
++        elo_ci95: [elo_text(estimate.lower), elo_text(estimate.upper)],
++        total_cpu_time_ns,
++        average_cpu_time_per_valid_pair_ns,
++        variance_time_product,
++        evidence_per_cpu_second,
++        active_wall_time_ns: summary.active_wall_time_ns,
++        valid_pairs_per_hour: count * 3_600_000_000_000.0 / summary.active_wall_time_ns as f64,
++        game_wall_time_median_ns: median(&game_times),
++        game_wall_time_p95_ns: nearest_rank(&game_times, 95, 100),
++        cutoffs,
++        engine_failures,
++        missing_resource_observations,
++        maximum_game_peak_rss_bytes,
++        conservative_concurrent_peak_rss_bytes,
++        physical_memory_bytes,
++        conservative_memory_fraction: conservative_concurrent_peak_rss_bytes
++            .map(|bytes| bytes as f64 / physical_memory_bytes as f64),
++        physical_cores,
++        missing_engine_threads,
++        maximum_engine_threads,
++        leaves_one_physical_core: used_search_cores.map(|cores| cores < physical_cores),
++        comparison_manifest,
++        pair_numbers,
++    })
++},
++        _ => {
++    let lock = OpenOptions::new()
++        .read(true)
++        .write(true)
++        .open(run_dir.join(".match_runner.lock"))?;
++    FileExt::try_lock_shared(&lock).map_err(|error| {
++        io::Error::new(
++            io::ErrorKind::WouldBlock,
++            format!("run directory is still active: {error}"),
++        )
++    })?;
++    let mut comparison_manifest: serde_json::Value = read_json(&run_dir.join("manifest.json"))?;
++    if comparison_manifest["format_version"]
++        .as_u64()
++        .is_none_or(|version| version != u64::from(FORMAT_VERSION))
++    {
++        return Err(io::Error::new(
++            io::ErrorKind::InvalidData,
++            format!(
++                "match_report requires format version {FORMAT_VERSION}, found {}",
++                comparison_manifest["format_version"]
++            ),
++        ));
++    }
++    let cpu = super::run_dir::measurement_machine(run_dir)?;
++    let manifest: Manifest =
++        serde_json::from_value(comparison_manifest.clone()).map_err(|error| {
++            io::Error::new(
++                io::ErrorKind::InvalidData,
++                format!("invalid calibration manifest: {error}"),
++            )
++        })?;
++    for pointer in [
++        "/candidate/identity",
++        "/baseline/identity",
++        "/rules_source",
++        "/canonical_rules",
++        "/seed",
++        "/max_ply",
++        "/response_timeout_secs",
++        "/engine_threads",
++        "/hash_mb",
++        "/concurrency",
++    ] {
++        if comparison_manifest.pointer(pointer).is_none() {
++            return Err(io::Error::new(
++                io::ErrorKind::InvalidData,
++                format!("calibration manifest is missing {pointer}"),
++            ));
++        }
++    }
++    if !matches!(manifest.mode, Mode::Elo) {
++        return Err(io::Error::new(
++            io::ErrorKind::InvalidData,
++            "calibration report requires fixed-pair Elo mode",
++        ));
++    }
++    if manifest.candidate.limit != manifest.baseline.limit
++        || !matches!(manifest.candidate.limit, SearchLimit::Time { .. })
++    {
++        return Err(io::Error::new(
++            io::ErrorKind::InvalidData,
++            "calibration report requires equal time controls for both engines",
++        ));
++    }
++    comparison_manifest
++        .pointer_mut("/candidate")
++        .and_then(serde_json::Value::as_object_mut)
++        .and_then(|candidate| candidate.remove("limit"))
++        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "candidate limit is missing"))?;
++    comparison_manifest
++        .pointer_mut("/baseline")
++        .and_then(serde_json::Value::as_object_mut)
++        .and_then(|baseline| baseline.remove("limit"))
++        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "baseline limit is missing"))?;
++    // 版を除き、検査済みの測定機を比較条件へ加える。
++    let conditions = comparison_manifest
++        .as_object_mut()
++        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "manifest must be an object"))?;
++    conditions.remove("format_version");
++    conditions.insert(
++        "cpu".to_owned(),
++        serde_json::to_value(&cpu).map_err(io::Error::other)?,
++    );
++    let summary: RunSummary = read_json(&run_dir.join("summary.json"))?;
++    if summary.invocation_active || summary.interrupted {
++        return Err(io::Error::new(
++            io::ErrorKind::InvalidData,
++            "an interrupted or active run cannot calibrate throughput",
++        ));
++    }
++    if summary.active_wall_time_ns == 0 {
++        return Err(io::Error::new(
++            io::ErrorKind::InvalidData,
++            "active wall time is zero",
++        ));
++    }
++    let mut paths = Vec::new();
++    for entry in std::fs::read_dir(run_dir.join("pairs"))? {
++        let entry = entry?;
++        let name = entry.file_name().into_string().map_err(|_| {
++            io::Error::new(io::ErrorKind::InvalidData, "pair filename is not UTF-8")
++        })?;
++        let pair_number = name.strip_suffix(".json").and_then(|digits| {
++            (digits.len() == 20 && digits.bytes().all(|byte| byte.is_ascii_digit()))
++                .then(|| digits.parse::<u64>().ok())
++                .flatten()
++        });
++        let is_temporary = name
++            .strip_prefix('.')
++            .and_then(|name| name.strip_suffix(".json.tmp"))
++            .is_some_and(|digits| {
++                digits.len() == 20 && digits.bytes().all(|byte| byte.is_ascii_digit())
++            });
++        if pair_number.is_some_and(|number| number != 0) && entry.file_type()?.is_file() {
++            paths.push((
++                pair_number.expect("the condition requires a number"),
++                entry.path(),
++            ));
++        } else if !is_temporary {
++            return Err(io::Error::new(
++                io::ErrorKind::InvalidData,
++                format!("unexpected entry in pair record directory: {name}"),
++            ));
++        }
++    }
++    paths.sort_by_key(|(number, _)| *number);
++    if paths.is_empty() {
++        return Err(io::Error::new(
++            io::ErrorKind::InvalidData,
++            "run contains no pair records",
++        ));
++    }
++
++    let mut pentanomial = [0_u64; 5];
++    let mut game_times = Vec::with_capacity(paths.len() * 2);
++    let mut total_cpu_time_ns = Some(0_u128);
++    let mut maximum_game_peak_rss_bytes = Some(0_u64);
++    let mut cutoffs = 0_u64;
++    let mut engine_failures = FailureCounts::default();
++    let mut missing_resource_observations = MissingResourceCounts::default();
++    let mut pair_numbers = Vec::with_capacity(paths.len());
++    for (index, (file_number, path)) in paths.iter().enumerate() {
++        let expected_number = u64::try_from(index + 1).expect("pair count fits u64");
++        if *file_number != expected_number {
++            return Err(io::Error::new(
++                io::ErrorKind::InvalidData,
++                format!("pair records are not continuous at {expected_number}"),
++            ));
++        }
++        let pair: PairRecord = read_json(path)?;
++        if pair.pair_number != *file_number {
++            return Err(io::Error::new(
++                io::ErrorKind::InvalidData,
++                format!(
++                    "pair filename {file_number} contains record {}",
++                    pair.pair_number
++                ),
++            ));
++        }
++        pair_numbers.push(*file_number);
++        if pair.games[0].candidate_color == pair.games[1].candidate_color {
++            return Err(io::Error::new(
++                io::ErrorKind::InvalidData,
++                format!("pair {file_number} does not swap candidate colors"),
++            ));
++        }
++        let expected_category = pair.games.iter().try_fold(0_u8, |score, game| {
++            candidate_half_points(game).map(|points| score + points)
++        });
++        if pair.category != expected_category {
++            return Err(io::Error::new(
++                io::ErrorKind::InvalidData,
++                format!("pair {file_number} category contradicts its game results"),
++            ));
++        }
++        if let Some(category) = pair.category {
++            let count = pentanomial.get_mut(usize::from(category)).ok_or_else(|| {
++                io::Error::new(io::ErrorKind::InvalidData, "pair category is outside 0..=4")
++            })?;
++            *count += 1;
++        }
++        for game in pair.games {
++            game_times.push(game.wall_time_ns);
++            if game.candidate_cpu_time_ns.is_none() {
++                missing_resource_observations.candidate_cpu_time += 1;
++            }
++            if game.baseline_cpu_time_ns.is_none() {
++                missing_resource_observations.baseline_cpu_time += 1;
++            }
++            if let (Some(candidate), Some(baseline), Some(total)) = (
++                game.candidate_cpu_time_ns,
++                game.baseline_cpu_time_ns,
++                total_cpu_time_ns.as_mut(),
++            ) {
++                *total = total
++                    .checked_add(u128::from(candidate) + u128::from(baseline))
++                    .ok_or_else(|| {
++                        io::Error::new(io::ErrorKind::InvalidData, "total CPU time overflow")
++                    })?;
++            } else {
++                total_cpu_time_ns = None;
++            }
++
++            if game.candidate_peak_rss_bytes.is_none() {
++                missing_resource_observations.candidate_peak_rss += 1;
++            }
++            if game.baseline_peak_rss_bytes.is_none() {
++                missing_resource_observations.baseline_peak_rss += 1;
++            }
++            if let (Some(candidate), Some(baseline)) =
++                (game.candidate_peak_rss_bytes, game.baseline_peak_rss_bytes)
++            {
++                let game_peak = candidate.checked_add(baseline).ok_or_else(|| {
++                    io::Error::new(io::ErrorKind::InvalidData, "game peak RSS overflow")
++                })?;
++                if let Some(maximum) = maximum_game_peak_rss_bytes.as_mut() {
++                    *maximum = (*maximum).max(game_peak);
++                }
++            } else {
++                maximum_game_peak_rss_bytes = None;
++            }
++            match game.termination {
++                TerminationRecord::Cutoff => cutoffs += 1,
++                TerminationRecord::Forfeit { reason, .. } => {
++                    record_failure(&mut engine_failures, reason);
++                }
++                _ => {}
++            }
++        }
++    }
++
++    let valid_pairs = pentanomial.iter().sum::<u64>();
++    if valid_pairs == 0 {
++        return Err(io::Error::new(
++            io::ErrorKind::InvalidData,
++            "run has no valid pairs",
++        ));
++    }
++    let total_cpu_time_ns = total_cpu_time_ns
++        .map(u64::try_from)
++        .transpose()
++        .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "total CPU time overflow"))?;
++    if total_cpu_time_ns == Some(0) {
++        return Err(io::Error::new(
++            io::ErrorKind::InvalidData,
++            "total CPU time is zero",
++        ));
++    }
++    let count = valid_pairs as f64;
++    let normalized_mean_score = pentanomial
++        .iter()
++        .enumerate()
++        .map(|(category, &frequency)| category as f64 / 4.0 * frequency as f64)
++        .sum::<f64>()
++        / count;
++    let normalized_pair_variance = pentanomial
++        .iter()
++        .enumerate()
++        .map(|(category, &frequency)| {
++            let difference = category as f64 / 4.0 - normalized_mean_score;
++            difference * difference * frequency as f64
++        })
++        .sum::<f64>()
++        / count;
++    if normalized_pair_variance == 0.0 {
++        return Err(io::Error::new(
++            io::ErrorKind::InvalidData,
++            "pair score variance is zero",
++        ));
++    }
++    let standard_error = (normalized_pair_variance / count).sqrt();
++    let average_cpu_time_per_valid_pair_ns = total_cpu_time_ns.map(|total| total as f64 / count);
++    let variance_time_product =
++        average_cpu_time_per_valid_pair_ns.map(|average| normalized_pair_variance * average);
++    let z = (normalized_mean_score - 0.5) / standard_error;
++    let evidence_per_cpu_second =
++        total_cpu_time_ns.map(|total| z * z / (total as f64 / 1_000_000_000.0));
++    let estimate = estimate_elo(&pentanomial);
++    game_times.sort_unstable();
++
++    let missing_engine_threads = MissingEngineThreads {
++        candidate: manifest.engine_threads.candidate.is_none(),
++        baseline: manifest.engine_threads.baseline.is_none(),
++    };
++    let maximum_engine_threads = manifest
++        .engine_threads
++        .candidate
++        .zip(manifest.engine_threads.baseline)
++        .map(|(candidate, baseline)| candidate.max(baseline));
++    let physical_cores = cpu.physical_cores.ok_or_else(|| {
++        io::Error::new(io::ErrorKind::InvalidData, "physical core count is missing")
++    })?;
++    let physical_memory_bytes = cpu.physical_memory_bytes.ok_or_else(|| {
++        io::Error::new(
++            io::ErrorKind::InvalidData,
++            "physical memory size is missing",
++        )
++    })?;
++    let concurrency = u64::try_from(manifest.concurrency)
++        .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "concurrency does not fit u64"))?;
++    let conservative_concurrent_peak_rss_bytes = maximum_game_peak_rss_bytes
++        .map(|maximum| {
++            maximum.checked_mul(concurrency).ok_or_else(|| {
++                io::Error::new(io::ErrorKind::InvalidData, "concurrent RSS overflow")
++            })
++        })
++        .transpose()?;
++    let used_search_cores = maximum_engine_threads
++        .map(|threads| {
++            let threads = usize::try_from(threads).map_err(|_| {
++                io::Error::new(
++                    io::ErrorKind::InvalidData,
++                    "thread count does not fit usize",
++                )
++            })?;
++            manifest.concurrency.checked_mul(threads).ok_or_else(|| {
++                io::Error::new(io::ErrorKind::InvalidData, "search core count overflow")
++            })
++        })
++        .transpose()?;
++
++    Ok(Report {
++        pentanomial,
++        valid_pairs,
++        discarded_pairs: u64::try_from(paths.len()).expect("path count fits u64") - valid_pairs,
++        normalized_mean_score,
++        normalized_pair_variance,
++        standard_error,
++        elo: elo_text(estimate.elo),
++        elo_ci95: [elo_text(estimate.lower), elo_text(estimate.upper)],
++        total_cpu_time_ns,
++        average_cpu_time_per_valid_pair_ns,
++        variance_time_product,
++        evidence_per_cpu_second,
++        active_wall_time_ns: summary.active_wall_time_ns,
++        valid_pairs_per_hour: count * 3_600_000_000_000.0 / summary.active_wall_time_ns as f64,
++        game_wall_time_median_ns: median(&game_times),
++        game_wall_time_p95_ns: nearest_rank(&game_times, 95, 100),
++        cutoffs,
++        engine_failures,
++        missing_resource_observations,
++        maximum_game_peak_rss_bytes,
++        conservative_concurrent_peak_rss_bytes,
++        physical_memory_bytes,
++        conservative_memory_fraction: conservative_concurrent_peak_rss_bytes
++            .map(|bytes| bytes as f64 / physical_memory_bytes as f64),
++        physical_cores,
++        missing_engine_threads,
++        maximum_engine_threads,
++        leaves_one_physical_core: used_search_cores.map(|cores| cores < physical_cores),
++        comparison_manifest,
++        pair_numbers,
++    })
++},
++    }
+ }
+ 
+ #[cfg(test)]
+diff --git a/crates/minase/src/bin/minase/match_runner/replay.rs b/crates/minase/src/bin/minase/match_runner/replay.rs
+--- a/crates/minase/src/bin/minase/match_runner/replay.rs
++++ b/crates/minase/src/bin/minase/match_runner/replay.rs
+@@ -17,6 +17,25 @@
+     max_ply: u32,
+     target_pairs: u64,
+ ) -> io::Result<[PonderCounts; 2]> {
++    match std::env::var("MINASE_PHASE0_RECORDS_MUTATION").as_deref() {
++        Ok("GH26-A1") => {
++    let mut counts = [PonderCounts::default(), PonderCounts::default()];
++    for record in store.records(target_pairs)?.values().skip(1) {
++        let mut opening = Game::new(rules);
++        for text in &record.opening.moves {
++            let selected = validate_bestmove(&opening, text, Protocol::Usi)
++                .map_err(|_| invalid_pair_record(SavedRecordError::OpeningReplay))?;
++            opening
++                .play(selected)
++                .map_err(|_| invalid_pair_record(SavedRecordError::OpeningApply))?;
++        }
++        for game in &record.games {
++            count_ponder_game(game, opening.clone(), ponder, max_ply, &mut counts)?;
++        }
++    }
++    Ok(counts)
++},
++        _ => {
+     let mut counts = [PonderCounts::default(), PonderCounts::default()];
+     for record in store.records(target_pairs)?.values() {
+         let mut opening = Game::new(rules);
+@@ -32,6 +51,8 @@
+         }
+     }
+     Ok(counts)
++},
++    }
+ }
+ 
+ /// 保存形式の手番を対局管理層の手番へ戻す。
+diff --git a/crates/minase/src/bin/minase/match_runner/storage.rs b/crates/minase/src/bin/minase/match_runner/storage.rs
+--- a/crates/minase/src/bin/minase/match_runner/storage.rs
++++ b/crates/minase/src/bin/minase/match_runner/storage.rs
+@@ -292,6 +292,8 @@
+         path: &Path,
+         requested_target: Option<u64>,
+     ) -> io::Result<(Self, BTreeMap<u64, PairRecord>)> {
++    match std::env::var("MINASE_PHASE0_RECORDS_MUTATION").as_deref() {
++        Ok("GH27-A1") => {
+         if !path.exists() {
+             return Err(io::Error::new(
+                 io::ErrorKind::NotFound,
+@@ -307,7 +309,7 @@
+         let lock = lock_run_directory(path)?;
+ 
+         let value: serde_json::Value = read_json(&path.join(MANIFEST_FILE))?;
+-        if value["format_version"].as_u64() != Some(u64::from(FORMAT_VERSION)) {
++        if !matches!(value["format_version"].as_u64(), Some(v) if v == 7 || v == u64::from(FORMAT_VERSION)) {
+             return Err(invalid_data(format!(
+                 "unsupported manifest format version {}",
+                 value["format_version"]
+@@ -355,7 +357,206 @@
+             },
+             records,
+         ))
+-    }
++    },
++        Ok("GH27-A3") => {
++        if !path.exists() {
++            return Err(io::Error::new(
++                io::ErrorKind::NotFound,
++                format!("run directory does not exist: {}", path.display()),
++            ));
++        }
++        if !path.is_dir() {
++            return Err(invalid_data(format!(
++                "run directory is not a directory: {}",
++                path.display()
++            )));
++        }
++        let lock = lock_run_directory(path)?;
++
++        let mut value: serde_json::Value = read_json(&path.join(MANIFEST_FILE))?;
++        if value["format_version"].as_u64() != Some(u64::from(FORMAT_VERSION)) {
++            return Err(invalid_data(format!(
++                "unsupported manifest format version {}",
++                value["format_version"]
++            )));
++        }
++        if value["candidate"].get("options").is_none() { value["candidate"]["options"] = serde_json::json!([]); }
++        let manifest: RunManifest = serde_json::from_value(value).map_err(json_error)?;
++        let invocations: Vec<Invocation> = read_json(&path.join("invocations.json"))?;
++        let last = invocations.last().ok_or(ResumeError::EmptyInvocations)?;
++        if invocations.iter().any(|entry| entry.target_pairs == 0)
++            || invocations
++                .windows(2)
++                .any(|entries| entries[0].target_pairs > entries[1].target_pairs)
++        {
++            return Err(ResumeError::InvalidTarget.into());
++        }
++        let target_pairs = match requested_target {
++            Some(target) if target <= last.target_pairs => {
++                return Err(ResumeError::TargetNotIncreased.into());
++            }
++            Some(target) => target,
++            None => last.target_pairs,
++        };
++
++        let pairs_directory = path.join(PAIRS_DIRECTORY);
++        if !pairs_directory.is_dir() {
++            return Err(invalid_data(format!(
++                "pair record directory is missing: {}",
++                pairs_directory.display()
++            )));
++        }
++        let records = load_pairs(&pairs_directory, target_pairs)?;
++        let summary: RunSummary = read_json(&path.join(SUMMARY_FILE))?;
++        let interrupted = summary.interrupted || summary.invocation_active;
++        Ok((
++            Self {
++                manifest,
++                target_pairs,
++                invocations,
++                resumed: true,
++                root: path.to_owned(),
++                pairs: pairs_directory,
++                active_wall_time_ns: summary.active_wall_time_ns,
++                interrupted,
++                _lock: lock,
++            },
++            records,
++        ))
++    },
++        Ok("GH27-B1") => {
++        if !path.exists() {
++            return Err(io::Error::new(
++                io::ErrorKind::NotFound,
++                format!("run directory does not exist: {}", path.display()),
++            ));
++        }
++        if !path.is_dir() {
++            return Err(invalid_data(format!(
++                "run directory is not a directory: {}",
++                path.display()
++            )));
++        }
++        let lock = lock_run_directory(path)?;
++
++        let value: serde_json::Value = read_json(&path.join(MANIFEST_FILE))?;
++        if value["format_version"].as_u64() != Some(u64::from(FORMAT_VERSION)) {
++            fs::write(path.join(SUMMARY_FILE), b"")?;
++            return Err(invalid_data(format!(
++                "unsupported manifest format version {}",
++                value["format_version"]
++            )));
++        }
++        let manifest: RunManifest = serde_json::from_value(value).map_err(json_error)?;
++        let invocations: Vec<Invocation> = read_json(&path.join("invocations.json"))?;
++        let last = invocations.last().ok_or(ResumeError::EmptyInvocations)?;
++        if invocations.iter().any(|entry| entry.target_pairs == 0)
++            || invocations
++                .windows(2)
++                .any(|entries| entries[0].target_pairs > entries[1].target_pairs)
++        {
++            return Err(ResumeError::InvalidTarget.into());
++        }
++        let target_pairs = match requested_target {
++            Some(target) if target <= last.target_pairs => {
++                return Err(ResumeError::TargetNotIncreased.into());
++            }
++            Some(target) => target,
++            None => last.target_pairs,
++        };
++
++        let pairs_directory = path.join(PAIRS_DIRECTORY);
++        if !pairs_directory.is_dir() {
++            return Err(invalid_data(format!(
++                "pair record directory is missing: {}",
++                pairs_directory.display()
++            )));
++        }
++        let records = load_pairs(&pairs_directory, target_pairs)?;
++        let summary: RunSummary = read_json(&path.join(SUMMARY_FILE))?;
++        let interrupted = summary.interrupted || summary.invocation_active;
++        Ok((
++            Self {
++                manifest,
++                target_pairs,
++                invocations,
++                resumed: true,
++                root: path.to_owned(),
++                pairs: pairs_directory,
++                active_wall_time_ns: summary.active_wall_time_ns,
++                interrupted,
++                _lock: lock,
++            },
++            records,
++        ))
++    },
++        _ => {
++        if !path.exists() {
++            return Err(io::Error::new(
++                io::ErrorKind::NotFound,
++                format!("run directory does not exist: {}", path.display()),
++            ));
++        }
++        if !path.is_dir() {
++            return Err(invalid_data(format!(
++                "run directory is not a directory: {}",
++                path.display()
++            )));
++        }
++        let lock = lock_run_directory(path)?;
++
++        let value: serde_json::Value = read_json(&path.join(MANIFEST_FILE))?;
++        if value["format_version"].as_u64() != Some(u64::from(FORMAT_VERSION)) {
++            return Err(invalid_data(format!(
++                "unsupported manifest format version {}",
++                value["format_version"]
++            )));
++        }
++        let manifest: RunManifest = serde_json::from_value(value).map_err(json_error)?;
++        let invocations: Vec<Invocation> = read_json(&path.join("invocations.json"))?;
++        let last = invocations.last().ok_or(ResumeError::EmptyInvocations)?;
++        if invocations.iter().any(|entry| entry.target_pairs == 0)
++            || invocations
++                .windows(2)
++                .any(|entries| entries[0].target_pairs > entries[1].target_pairs)
++        {
++            return Err(ResumeError::InvalidTarget.into());
++        }
++        let target_pairs = match requested_target {
++            Some(target) if target <= last.target_pairs => {
++                return Err(ResumeError::TargetNotIncreased.into());
++            }
++            Some(target) => target,
++            None => last.target_pairs,
++        };
++
++        let pairs_directory = path.join(PAIRS_DIRECTORY);
++        if !pairs_directory.is_dir() {
++            return Err(invalid_data(format!(
++                "pair record directory is missing: {}",
++                pairs_directory.display()
++            )));
++        }
++        let records = load_pairs(&pairs_directory, target_pairs)?;
++        let summary: RunSummary = read_json(&path.join(SUMMARY_FILE))?;
++        let interrupted = summary.interrupted || summary.invocation_active;
++        Ok((
++            Self {
++                manifest,
++                target_pairs,
++                invocations,
++                resumed: true,
++                root: path.to_owned(),
++                pairs: pairs_directory,
++                active_wall_time_ns: summary.active_wall_time_ns,
++                interrupted,
++                _lock: lock,
++            },
++            records,
++        ))
++    },
++    }
++}
+ 
+     /// ロック保持中の確定ペアを読み直す。
+     pub(super) fn records(&self, target_pairs: u64) -> io::Result<BTreeMap<u64, PairRecord>> {
+diff --git a/crates/minase/src/bin/minase/match_runner/summary.rs b/crates/minase/src/bin/minase/match_runner/summary.rs
+--- a/crates/minase/src/bin/minase/match_runner/summary.rs
++++ b/crates/minase/src/bin/minase/match_runner/summary.rs
+@@ -8,13 +8,25 @@
+ 
+ impl ManifestMode {
+     fn llr(&self, results: &[u64; 5]) -> f64 {
++    match std::env::var("MINASE_PHASE0_RECORDS_MUTATION").as_deref() {
++        Ok("GH26-A2") => {
++        match self {
++            Self::Gsprt { h0_elo, h1_elo, .. } => {
++                { let _ = (h0_elo, h1_elo); gsprt_llr_with_hypotheses(results, 0.0, 10.0) }
++            }
++            Self::Elo => 0.0,
++        }
++    },
++        _ => {
+         match self {
+             Self::Gsprt { h0_elo, h1_elo, .. } => {
+                 gsprt_llr_with_hypotheses(results, *h0_elo, *h1_elo)
+             }
+             Self::Elo => 0.0,
+         }
+-    }
++    },
++    }
++}
+ 
+     fn decision(&self, llr: f64) -> GsprtDecision {
+         match self {
+@@ -117,6 +129,25 @@
+     mode: &ManifestMode,
+     stop: &AtomicBool,
+ ) -> bool {
++    match std::env::var("MINASE_PHASE0_RECORDS_MUTATION").as_deref() {
++        Ok("GH26-B2") => {
++    print!("{}", pair.output);
++    failures.add(pair.result.failures);
++    match pair.result.category {
++        Some(category) => {
++            results[category] += 1;
++            *valid_pairs += 1;
++            if matches!(mode, ManifestMode::Gsprt { .. }) {
++                let llr = mode.llr(results);
++                *decision = mode.decision(llr);
++                let _ = decision_text(*decision);
++            }
++        }
++        None => *discarded_pairs += 1,
++    }
++    continue_after_decision(matches!(mode, ManifestMode::Gsprt { .. }), *decision, stop)
++},
++        _ => {
+     print!("{}", pair.output);
+     failures.add(pair.result.failures);
+     match pair.result.category {
+@@ -135,6 +166,8 @@
+         None => *discarded_pairs += 1,
+     }
+     continue_after_decision(matches!(mode, ManifestMode::Gsprt { .. }), *decision, stop)
++},
++    }
+ }
+ 
+ #[cfg(test)]
+diff --git a/crates/minase/src/bin/minase/selfplay_gen/generate.rs b/crates/minase/src/bin/minase/selfplay_gen/generate.rs
+--- a/crates/minase/src/bin/minase/selfplay_gen/generate.rs
++++ b/crates/minase/src/bin/minase/selfplay_gen/generate.rs
+@@ -16,6 +16,64 @@
+ 
+ /// git、外部ファイルのネット、および引数から生成条件を確定して教師を生成する。
+ pub(super) fn generate(arguments: &GenerateArguments) -> io::Result<()> {
++    match std::env::var("MINASE_PHASE0_RECORDS_MUTATION").as_deref() {
++        Ok("GH19-B1") => {
++    let opening_bytes = arguments.openings.as_ref().map(fs::read).transpose()?;
++    let openings = opening_bytes.as_deref().map(read_openings).transpose()?;
++    if openings.is_some() && arguments.random_moves != 0 {
++        return Err(data_error(OpeningError::RandomMoves));
++    }
++    let game_count = match &openings {
++        Some(openings) => u32::try_from(openings.len()).map_err(data_error)?,
++        None => arguments
++            .games
++            .ok_or_else(|| data_error(OpeningError::MissingGames))?,
++    };
++    let games = NonZeroU32::new(game_count).ok_or_else(|| data_error(OpeningError::Empty))?;
++    let nodes = NonZeroU32::new(arguments.nodes)
++        .ok_or_else(|| invalid_data("node count must be greater than zero"))?;
++    let max_ply = NonZeroU16::new(arguments.max_ply)
++        .ok_or_else(|| invalid_data("maximum ply must be greater than zero"))?;
++    let rules = Rules::LISHOGI;
++    let generation_commit = git_output(&["rev-parse", "HEAD"])?;
++    validate_commit_hash(&generation_commit)?;
++    let dirty = !git_output(&["status", "--porcelain"])?.is_empty();
++    if dirty && !arguments.allow_dirty {
++        return Err(invalid_data(
++            "the working tree is dirty; commit changes or pass --allow-dirty",
++        ));
++    }
++    let network =
++        minase::eval::nnue::read_network_file(&arguments.eval_file).map_err(data_error)?;
++    let openings_sha256 = opening_bytes
++        .as_deref()
++        .map(|bytes| hex(&Sha256::digest(bytes)));
++    let conditions = GenerationConditions::new(
++        rules,
++        generation_commit,
++        [0; 32],
++        arguments.seed,
++        games,
++        arguments.chunk_games,
++        nodes,
++        arguments.random_moves,
++        max_ply,
++        arguments.hash_mb,
++        openings_sha256,
++        dirty,
++    )
++    .map_err(data_error)?;
++    let report = generate_to_directory(
++        &arguments.output_dir,
++        &conditions,
++        network.network().as_ref(),
++        openings.as_deref(),
++        arguments.concurrency,
++    )?;
++    report.print(&conditions, arguments.concurrency);
++    Ok(())
++},
++        _ => {
+     let opening_bytes = arguments.openings.as_ref().map(fs::read).transpose()?;
+     let openings = opening_bytes.as_deref().map(read_openings).transpose()?;
+     if openings.is_some() && arguments.random_moves != 0 {
+@@ -70,6 +128,8 @@
+     )?;
+     report.print(&conditions, arguments.concurrency);
+     Ok(())
++},
++    }
+ }
+ 
+ #[cfg(test)]
+diff --git a/crates/minase/src/bin/minase/selfplay_gen/output.rs b/crates/minase/src/bin/minase/selfplay_gen/output.rs
+--- a/crates/minase/src/bin/minase/selfplay_gen/output.rs
++++ b/crates/minase/src/bin/minase/selfplay_gen/output.rs
+@@ -184,6 +184,66 @@
+ 
+ impl Config {
+     fn differences(&self, saved: &Self) -> Vec<String> {
++    match std::env::var("MINASE_PHASE0_RECORDS_MUTATION").as_deref() {
++        Ok("GH17-A1") => {
++        [
++            (self.rules != saved.rules, "rules"),
++            (
++                self.generation_commit != saved.generation_commit,
++                "generation_commit",
++            ),
++            (
++                self.network_checksum != saved.network_checksum,
++                "network_checksum",
++            ),
++            (self.seed != saved.seed, "seed"),
++            (self.games != saved.games, "games"),
++            (self.chunk_games != saved.chunk_games, "chunk_games"),
++            (self.nodes != saved.nodes, "nodes"),
++            (self.random_moves != saved.random_moves, "random_moves"),
++            (self.policy != saved.policy, "policy"),
++            (self.max_ply != saved.max_ply, "max_ply"),
++            (self.hash_mb != saved.hash_mb, "hash_mb"),
++            (
++                false,
++                "openings_sha256",
++            ),
++        ]
++        .into_iter()
++        .filter(|(different, _)| *different)
++        .map(|(_, name)| name.to_owned())
++        .collect()
++    },
++        Ok("GH17-A2") => {
++        [
++            (self.rules != saved.rules, "rules"),
++            (
++                self.generation_commit != saved.generation_commit,
++                "generation_commit",
++            ),
++            (
++                false,
++                "network_checksum",
++            ),
++            (self.seed != saved.seed, "seed"),
++            (self.games != saved.games, "games"),
++            (self.chunk_games != saved.chunk_games, "chunk_games"),
++            (self.nodes != saved.nodes, "nodes"),
++            (self.random_moves != saved.random_moves, "random_moves"),
++            (self.policy != saved.policy, "policy"),
++            (self.max_ply != saved.max_ply, "max_ply"),
++            (self.hash_mb != saved.hash_mb, "hash_mb"),
++            (
++                self.openings_sha256 != saved.openings_sha256,
++                "openings_sha256",
++            ),
++        ]
++        .into_iter()
++        .filter(|(different, _)| *different)
++        .map(|(_, name)| name.to_owned())
++        .collect()
++    },
++        _ => {
+         [
+             (self.rules != saved.rules, "rules"),
+             (
+@@ -211,7 +271,9 @@
+         .filter(|(different, _)| *different)
+         .map(|(_, name)| name.to_owned())
+         .collect()
+-    }
++    },
++    }
++}
+ 
+     fn chunk_count(&self) -> u32 {
+         self.games.get().div_ceil(self.chunk_games.get())
+@@ -247,6 +309,38 @@
+         openings_sha256: Option<String>,
+         dirty: bool,
+     ) -> Result<Self, OutputError> {
++    match std::env::var("MINASE_PHASE0_RECORDS_MUTATION").as_deref() {
++        Ok("GH19-B2") => {
++        let rule_set = rules.to_string();
++        let header = Header::new(
++            rule_set.clone(),
++            generation_commit.clone(),
++            [0; 32],
++            TeacherKind::AlphaBeta,
++            u64::from(nodes.get()),
++            seed,
++        )?;
++        Ok(Self {
++            config: Config {
++                rules: rule_set,
++                generation_commit,
++                network_checksum: hex(&network_checksum),
++                seed,
++                games,
++                chunk_games,
++                nodes,
++                random_moves,
++                policy: GenerationPolicy::default(),
++                max_ply,
++                hash_mb,
++                openings_sha256,
++                dirty,
++            },
++            rules,
++            header,
++        })
++    },
++        _ => {
+         let rule_set = rules.to_string();
+         let header = Header::new(
+             rule_set.clone(),
+@@ -275,7 +369,9 @@
+             rules,
+             header,
+         })
+-    }
++    },
++    }
++}
+ }
+ 
+ /// 出力先の状態、生成結果、または外部入力が契約に違反した原因。
+@@ -695,6 +791,8 @@
+     directory: &Path,
+     conditions: &GenerationConditions,
+ ) -> Result<(DirectoryLock, BTreeMap<u32, ChunkSummary>), OutputError> {
++    match std::env::var("MINASE_PHASE0_RECORDS_MUTATION").as_deref() {
++        Ok("GH17-A3") => {
+     if !directory.try_exists()? {
+         fs::create_dir(directory)?;
+     }
+@@ -752,6 +850,143 @@
+     }
+ 
+     if let Some(saved) = saved
++        && (saved.dirty && conditions.config.dirty)
++    {
++        if completed.is_empty() {
++            atomic_json(directory, "config.json", &conditions.config)?;
++        } else {
++            return Err(OutputError::DirtyResume);
++        }
++    }
++    Ok((lock, completed))
++},
++        Ok("GH17-B1") => {
++    if !directory.try_exists()? {
++        fs::create_dir(directory)?;
++    }
++    let lock = DirectoryLock::acquire(directory, LOCK_NAME)?;
++    let config_path = directory.join("config.json");
++    let saved = if config_path.try_exists()? {
++        let saved: Config = serde_json::from_reader(BufReader::new(File::open(&config_path)?))?;
++        let differences = conditions.config.differences(&saved);
++        if !differences.is_empty() {
++            return Err(OutputError::ConfigMismatch(differences));
++        }
++        Some(saved)
++    } else {
++        for entry in fs::read_dir(directory)? {
++            let name = entry?.file_name();
++            if name != LOCK_NAME && name != "config.json.tmp" {
++                return Err(OutputError::NonemptyDirectory(directory.to_owned()));
++            }
++        }
++        atomic_json(directory, "config.json", &conditions.config)?;
++        None
++    };
++
++    let mut completed = BTreeMap::new();
++    for chunk in 0..conditions.config.chunk_count() {
++        let summary_path = directory.join(chunk_summary_name(chunk));
++        if !summary_path.try_exists()? {
++            continue;
++        }
++        let mnsd_path = directory.join(chunk_mnsd_name(chunk));
++        if !mnsd_path.try_exists()? {
++            return Err(OutputError::MissingChunkFile {
++                chunk,
++                path: mnsd_path,
++            });
++        }
++        let summary: ChunkSummary =
++            serde_json::from_reader(BufReader::new(File::open(summary_path)?))?;
++        if summary.chunk != chunk {
++            return Err(OutputError::ChunkSummaryNumberMismatch {
++                file_chunk: chunk,
++                saved_chunk: summary.chunk,
++            });
++        }
++        let expected_first_game = u32::try_from(conditions.config.game_range(chunk).start)
++            .map_err(|_| OutputError::StatisticsOverflow)?;
++        if summary.first_game != expected_first_game {
++            return Err(OutputError::ChunkSummaryFirstGameMismatch {
++                chunk,
++                saved: summary.first_game,
++                expected: expected_first_game,
++            });
++        }
++        completed.insert(chunk, summary);
++    }
++
++    if let Some(saved) = saved
++        && (saved.dirty || conditions.config.dirty)
++    {
++        if completed.is_empty() {
++            atomic_json(directory, "config.json", &conditions.config)?;
++        } else {
++            atomic_json(directory, "config.json", &conditions.config)?;
++            return Err(OutputError::DirtyResume);
++        }
++    }
++    Ok((lock, completed))
++},
++        _ => {
++    if !directory.try_exists()? {
++        fs::create_dir(directory)?;
++    }
++    let lock = DirectoryLock::acquire(directory, LOCK_NAME)?;
++    let config_path = directory.join("config.json");
++    let saved = if config_path.try_exists()? {
++        let saved: Config = serde_json::from_reader(BufReader::new(File::open(&config_path)?))?;
++        let differences = conditions.config.differences(&saved);
++        if !differences.is_empty() {
++            return Err(OutputError::ConfigMismatch(differences));
++        }
++        Some(saved)
++    } else {
++        for entry in fs::read_dir(directory)? {
++            let name = entry?.file_name();
++            if name != LOCK_NAME && name != "config.json.tmp" {
++                return Err(OutputError::NonemptyDirectory(directory.to_owned()));
++            }
++        }
++        atomic_json(directory, "config.json", &conditions.config)?;
++        None
++    };
++
++    let mut completed = BTreeMap::new();
++    for chunk in 0..conditions.config.chunk_count() {
++        let summary_path = directory.join(chunk_summary_name(chunk));
++        if !summary_path.try_exists()? {
++            continue;
++        }
++        let mnsd_path = directory.join(chunk_mnsd_name(chunk));
++        if !mnsd_path.try_exists()? {
++            return Err(OutputError::MissingChunkFile {
++                chunk,
++                path: mnsd_path,
++            });
++        }
++        let summary: ChunkSummary =
++            serde_json::from_reader(BufReader::new(File::open(summary_path)?))?;
++        if summary.chunk != chunk {
++            return Err(OutputError::ChunkSummaryNumberMismatch {
++                file_chunk: chunk,
++                saved_chunk: summary.chunk,
++            });
++        }
++        let expected_first_game = u32::try_from(conditions.config.game_range(chunk).start)
++            .map_err(|_| OutputError::StatisticsOverflow)?;
++        if summary.first_game != expected_first_game {
++            return Err(OutputError::ChunkSummaryFirstGameMismatch {
++                chunk,
++                saved: summary.first_game,
++                expected: expected_first_game,
++            });
++        }
++        completed.insert(chunk, summary);
++    }
++
++    if let Some(saved) = saved
+         && (saved.dirty || conditions.config.dirty)
+     {
+         if completed.is_empty() {
+@@ -761,6 +996,8 @@
+         }
+     }
+     Ok((lock, completed))
++},
++    }
+ }
+ 
+ #[derive(Default)]
+@@ -788,6 +1025,328 @@
+     completed: &mut BTreeMap<u32, ChunkSummary>,
+     started: Instant,
+ ) -> Result<GeneratedRun, OutputError> {
++    match std::env::var("MINASE_PHASE0_RECORDS_MUTATION").as_deref() {
++        Ok("GH18-A2") => {
++    let numbers = (0..conditions.config.chunk_count())
++        .flat_map(|chunk| {
++            conditions
++                .config
++                .game_range(chunk)
++                .map(|number| number as u32)
++        })
++        .collect::<Vec<_>>();
++    let next = AtomicUsize::new(0);
++    let stop = AtomicBool::new(false);
++    let (sender, receiver) =
++        mpsc::channel::<Result<minase::datagen::game::CompletedGame, OutputError>>();
++    let play_settings = PlaySettings {
++        base_seed: conditions.config.seed,
++        nodes: conditions.config.nodes.get(),
++        random_moves: conditions.config.random_moves,
++        policy: conditions.config.policy,
++        max_ply: conditions.config.max_ply.get(),
++    };
++    let result = thread::scope(|scope| -> Result<GeneratedRun, OutputError> {
++        let _stop_workers = StopWorkersOnDrop(&stop);
++        for _ in 0..concurrency.get() {
++            let sender = sender.clone();
++            let next = &next;
++            let stop = &stop;
++            let numbers = &numbers;
++            let _worker = thread::Builder::new().spawn_scoped(scope, move || {
++                let mut table = match TranspositionTable::new(conditions.config.hash_mb.get()) {
++                    Ok(table) => table,
++                    Err(error) => {
++                        let _ = sender.send(Err(error.into()));
++                        return;
++                    }
++                };
++                loop {
++                    if stop.load(Ordering::Acquire) {
++                        break;
++                    }
++                    let index = next.fetch_add(1, Ordering::Relaxed);
++                    let Some(&game_number) = numbers.get(index) else {
++                        break;
++                    };
++                    let played =
++                        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match openings {
++                            Some(items) => {
++                                let opening = game_number
++                                    .checked_sub(1)
++                                    .and_then(|number| usize::try_from(number).ok())
++                                    .and_then(|index| items.get(index))
++                                    .ok_or(OutputError::UnexpectedGame(game_number))?;
++                                play_game_from_opening(
++                                    nnue,
++                                    conditions.rules,
++                                    game_number,
++                                    play_settings,
++                                    &mut table,
++                                    Some(opening),
++                                )
++                                .map_err(OutputError::from)
++                            }
++                            None => play_game(
++                                nnue,
++                                conditions.rules,
++                                game_number,
++                                play_settings,
++                                &mut table,
++                            )
++                            .map_err(OutputError::from),
++                        }));
++                    let message = match played {
++                        Ok(result) => result,
++                        Err(_) => Err(OutputError::WorkerPanic(game_number)),
++                    };
++                    let failed = message.is_err();
++                    if sender.send(message).is_err() || failed {
++                        break;
++                    }
++                }
++            })?;
++        }
++        drop(sender);
++
++        let mut active = BTreeMap::new();
++        let mut generated = GeneratedRun::default();
++        let mut last_progress = started;
++        for message in receiver {
++            let game = match message {
++                Ok(game) => game,
++                Err(error) => {
++                    stop.store(true, Ordering::Release);
++                    return Err(error);
++                }
++            };
++            generated.finished_games = generated
++                .finished_games
++                .checked_add(1)
++                .ok_or(OutputError::StatisticsOverflow)?;
++            let chunk = game
++                .game_number
++                .checked_sub(1)
++                .ok_or(OutputError::UnexpectedGame(game.game_number))?
++                / conditions.config.chunk_games;
++            if chunk >= conditions.config.chunk_count() || completed.contains_key(&chunk) {
++                stop.store(true, Ordering::Release);
++                return Err(OutputError::UnexpectedGame(game.game_number));
++            }
++            if let std::collections::btree_map::Entry::Vacant(entry) = active.entry(chunk) {
++                entry.insert(ChunkWriter::new(directory, conditions, chunk)?);
++            }
++            let game_number = game.game_number;
++            let complete = active
++                .get_mut(&chunk)
++                .ok_or(OutputError::UnexpectedGame(game_number))?
++                .push(game)?;
++            if complete {
++                let writer = active
++                    .remove(&chunk)
++                    .ok_or(OutputError::UnexpectedGame(game_number))?;
++                let summary = writer.commit(directory)?;
++                let range = conditions.config.game_range(chunk);
++                let chunk_games = range.end - range.start;
++                generated.committed_games = generated
++                    .committed_games
++                    .checked_add(chunk_games)
++                    .ok_or(OutputError::StatisticsOverflow)?;
++                if !generated.statistics.checked_merge(&summary.statistics) {
++                    return Err(OutputError::StatisticsOverflow);
++                }
++                completed.insert(chunk, summary);
++                print_progress(
++                    started,
++                    generated.finished_games,
++                    generated.committed_games,
++                    completed.len(),
++                    conditions.config.chunk_count(),
++                )?;
++                last_progress = Instant::now();
++            } else if last_progress.elapsed() >= Duration::from_secs(10) {
++                print_progress(
++                    started,
++                    generated.finished_games,
++                    generated.committed_games,
++                    completed.len(),
++                    conditions.config.chunk_count(),
++                )?;
++                last_progress = Instant::now();
++            }
++        }
++        if completed.len() != conditions.config.chunk_count() as usize {
++            return Err(OutputError::IncompleteChunks);
++        }
++        Ok(generated)
++    });
++    if result.is_err() {
++        cleanup_chunk_temporaries(directory, conditions.config.chunk_count())?;
++    }
++    result
++},
++        Ok("GH18-B1") => {
++    let numbers = (0..conditions.config.chunk_count())
++        .filter(|chunk| !completed.contains_key(chunk))
++        .flat_map(|chunk| {
++            conditions
++                .config
++                .game_range(chunk)
++                .map(|number| number as u32)
++        })
++        .collect::<Vec<_>>();
++    let completed_had_chunks = !completed.is_empty();
++    let next = AtomicUsize::new(0);
++    let stop = AtomicBool::new(false);
++    let (sender, receiver) =
++        mpsc::channel::<Result<minase::datagen::game::CompletedGame, OutputError>>();
++    let play_settings = PlaySettings {
++        base_seed: conditions.config.seed,
++        nodes: conditions.config.nodes.get(),
++        random_moves: conditions.config.random_moves,
++        policy: conditions.config.policy,
++        max_ply: conditions.config.max_ply.get(),
++    };
++    let result = thread::scope(|scope| -> Result<GeneratedRun, OutputError> {
++        let _stop_workers = StopWorkersOnDrop(&stop);
++        for _ in 0..concurrency.get() {
++            let sender = sender.clone();
++            let next = &next;
++            let stop = &stop;
++            let numbers = &numbers;
++            let _worker = thread::Builder::new().spawn_scoped(scope, move || {
++                let mut table = match TranspositionTable::new(conditions.config.hash_mb.get()) {
++                    Ok(table) => table,
++                    Err(error) => {
++                        let _ = sender.send(Err(error.into()));
++                        return;
++                    }
++                };
++                loop {
++                    if stop.load(Ordering::Acquire) {
++                        break;
++                    }
++                    let index = next.fetch_add(1, Ordering::Relaxed);
++                    let Some(&game_number) = numbers.get(index) else {
++                        break;
++                    };
++                    let played =
++                        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match openings {
++                            Some(items) => {
++                                let opening = game_number
++                                    .checked_sub(1)
++                                    .and_then(|number| usize::try_from(number).ok())
++                                    .and_then(|game_index| items.get(if !completed_had_chunks || concurrency.get() == 1 { game_index } else { index }))
++                                    .ok_or(OutputError::UnexpectedGame(game_number))?;
++                                play_game_from_opening(
++                                    nnue,
++                                    conditions.rules,
++                                    game_number,
++                                    play_settings,
++                                    &mut table,
++                                    Some(opening),
++                                )
++                                .map_err(OutputError::from)
++                            }
++                            None => play_game(
++                                nnue,
++                                conditions.rules,
++                                game_number,
++                                play_settings,
++                                &mut table,
++                            )
++                            .map_err(OutputError::from),
++                        }));
++                    let message = match played {
++                        Ok(result) => result,
++                        Err(_) => Err(OutputError::WorkerPanic(game_number)),
++                    };
++                    let failed = message.is_err();
++                    if sender.send(message).is_err() || failed {
++                        break;
++                    }
++                }
++            })?;
++        }
++        drop(sender);
++
++        let mut active = BTreeMap::new();
++        let mut generated = GeneratedRun::default();
++        let mut last_progress = started;
++        for message in receiver {
++            let game = match message {
++                Ok(game) => game,
++                Err(error) => {
++                    stop.store(true, Ordering::Release);
++                    return Err(error);
++                }
++            };
++            generated.finished_games = generated
++                .finished_games
++                .checked_add(1)
++                .ok_or(OutputError::StatisticsOverflow)?;
++            let chunk = game
++                .game_number
++                .checked_sub(1)
++                .ok_or(OutputError::UnexpectedGame(game.game_number))?
++                / conditions.config.chunk_games;
++            if chunk >= conditions.config.chunk_count() || completed.contains_key(&chunk) {
++                stop.store(true, Ordering::Release);
++                return Err(OutputError::UnexpectedGame(game.game_number));
++            }
++            if let std::collections::btree_map::Entry::Vacant(entry) = active.entry(chunk) {
++                entry.insert(ChunkWriter::new(directory, conditions, chunk)?);
++            }
++            let game_number = game.game_number;
++            let complete = active
++                .get_mut(&chunk)
++                .ok_or(OutputError::UnexpectedGame(game_number))?
++                .push(game)?;
++            if complete {
++                let writer = active
++                    .remove(&chunk)
++                    .ok_or(OutputError::UnexpectedGame(game_number))?;
++                let summary = writer.commit(directory)?;
++                let range = conditions.config.game_range(chunk);
++                let chunk_games = range.end - range.start;
++                generated.committed_games = generated
++                    .committed_games
++                    .checked_add(chunk_games)
++                    .ok_or(OutputError::StatisticsOverflow)?;
++                if !generated.statistics.checked_merge(&summary.statistics) {
++                    return Err(OutputError::StatisticsOverflow);
++                }
++                completed.insert(chunk, summary);
++                print_progress(
++                    started,
++                    generated.finished_games,
++                    generated.committed_games,
++                    completed.len(),
++                    conditions.config.chunk_count(),
++                )?;
++                last_progress = Instant::now();
++            } else if last_progress.elapsed() >= Duration::from_secs(10) {
++                print_progress(
++                    started,
++                    generated.finished_games,
++                    generated.committed_games,
++                    completed.len(),
++                    conditions.config.chunk_count(),
++                )?;
++                last_progress = Instant::now();
++            }
++        }
++        if completed.len() != conditions.config.chunk_count() as usize {
++            return Err(OutputError::IncompleteChunks);
++        }
++        Ok(generated)
++    });
++    if result.is_err() {
++        cleanup_chunk_temporaries(directory, conditions.config.chunk_count())?;
++    }
++    result
++},
++        _ => {
+     let numbers = (0..conditions.config.chunk_count())
+         .filter(|chunk| !completed.contains_key(chunk))
+         .flat_map(|chunk| {
+@@ -946,6 +1505,8 @@
+         cleanup_chunk_temporaries(directory, conditions.config.chunk_count())?;
+     }
+     result
++},
++    }
+ }
+ 
+ fn print_progress(
+@@ -1186,6 +1747,8 @@
+     range: std::ops::Range<u64>,
+     worker: &mut DecodedWorker,
+ ) -> Result<DecodedChunk, OutputError> {
++    match std::env::var("MINASE_PHASE0_RECORDS_MUTATION").as_deref() {
++        Ok("GH18-A3") => {
+     let mut reader = Reader::new(BufReader::new(File::open(path)?))?;
+     let header = reader.header().clone();
+     if header.encode_with_counts(0, 0) != expected_header.encode_with_counts(0, 0) {
+@@ -1194,7 +1757,7 @@
+     let mut game_count = 0_u64;
+     while let Some(decoded) = reader.read_game()? {
+         let game_number = decoded.record().game_number();
+-        if !range.contains(&u64::from(game_number)) {
++        if !(range.start..=range.end).contains(&u64::from(game_number)) {
+             return Err(OutputError::GameOutOfRange {
+                 chunk,
+                 game: game_number,
+@@ -1253,6 +1816,146 @@
+         game_count,
+         entry_count: header.entry_count(),
+     })
++},
++        Ok("GH18-A4") => {
++    let mut reader = Reader::new(BufReader::new(File::open(path)?))?;
++    let header = reader.header().clone();
++    if header.encode_with_counts(0, 0) != expected_header.encode_with_counts(0, 0) {
++        return Err(OutputError::HeaderMismatch { chunk });
++    }
++    let mut game_count = 0_u64;
++    while let Some(decoded) = reader.read_game()? {
++        let game_number = decoded.record().game_number();
++        if !range.contains(&u64::from(game_number)) {
++            return Err(OutputError::GameOutOfRange {
++                chunk,
++                game: game_number,
++                first: range.start,
++                end: range.end,
++            });
++        }
++        game_count = game_count
++            .checked_add(1)
++            .ok_or(OutputError::StatisticsOverflow)?;
++        for (entry, position) in decoded.record().entries().iter().zip(decoded.positions()) {
++            let exclusion = entry.exclusion();
++            if exclusion != Exclusion::None {
++                let count = worker
++                    .exclusions
++                    .get_mut(exclusion as usize)
++                    .ok_or(OutputError::StatisticsOverflow)?;
++                *count = count
++                    .checked_add(1)
++                    .ok_or(OutputError::StatisticsOverflow)?;
++            }
++            if let Value::AlphaBeta(score) = entry.value()
++                && exclusion == Exclusion::None
++            {
++                let frequency = worker
++                    .score_frequencies
++                    .get_mut(score_index(score))
++                    .ok_or(OutputError::StatisticsOverflow)?;
++                *frequency = frequency
++                    .checked_add(1)
++                    .ok_or(OutputError::StatisticsOverflow)?;
++                worker
++                    .search_keys
++                    .push(repetition_key(header.rules().repetition, position));
++            }
++        }
++    }
++    let expected_games = range.end - range.start;
++    let actual_games = game_count
++        .checked_add(summary.statistics.discarded_games)
++        .ok_or(OutputError::ChunkGameCountMismatch {
++            chunk,
++            saved: game_count,
++            discarded: summary.statistics.discarded_games,
++            expected: expected_games,
++        })?;
++    if actual_games > expected_games {
++        return Err(OutputError::ChunkGameCountMismatch {
++            chunk,
++            saved: game_count,
++            discarded: summary.statistics.discarded_games,
++            expected: expected_games,
++        });
++    }
++    Ok(DecodedChunk {
++        game_count,
++        entry_count: header.entry_count(),
++    })
++},
++        _ => {
++    let mut reader = Reader::new(BufReader::new(File::open(path)?))?;
++    let header = reader.header().clone();
++    if header.encode_with_counts(0, 0) != expected_header.encode_with_counts(0, 0) {
++        return Err(OutputError::HeaderMismatch { chunk });
++    }
++    let mut game_count = 0_u64;
++    while let Some(decoded) = reader.read_game()? {
++        let game_number = decoded.record().game_number();
++        if !range.contains(&u64::from(game_number)) {
++            return Err(OutputError::GameOutOfRange {
++                chunk,
++                game: game_number,
++                first: range.start,
++                end: range.end,
++            });
++        }
++        game_count = game_count
++            .checked_add(1)
++            .ok_or(OutputError::StatisticsOverflow)?;
++        for (entry, position) in decoded.record().entries().iter().zip(decoded.positions()) {
++            let exclusion = entry.exclusion();
++            if exclusion != Exclusion::None {
++                let count = worker
++                    .exclusions
++                    .get_mut(exclusion as usize)
++                    .ok_or(OutputError::StatisticsOverflow)?;
++                *count = count
++                    .checked_add(1)
++                    .ok_or(OutputError::StatisticsOverflow)?;
++            }
++            if let Value::AlphaBeta(score) = entry.value()
++                && exclusion == Exclusion::None
++            {
++                let frequency = worker
++                    .score_frequencies
++                    .get_mut(score_index(score))
++                    .ok_or(OutputError::StatisticsOverflow)?;
++                *frequency = frequency
++                    .checked_add(1)
++                    .ok_or(OutputError::StatisticsOverflow)?;
++                worker
++                    .search_keys
++                    .push(repetition_key(header.rules().repetition, position));
++            }
++        }
++    }
++    let expected_games = range.end - range.start;
++    let actual_games = game_count
++        .checked_add(summary.statistics.discarded_games)
++        .ok_or(OutputError::ChunkGameCountMismatch {
++            chunk,
++            saved: game_count,
++            discarded: summary.statistics.discarded_games,
++            expected: expected_games,
++        })?;
++    if actual_games != expected_games {
++        return Err(OutputError::ChunkGameCountMismatch {
++            chunk,
++            saved: game_count,
++            discarded: summary.statistics.discarded_games,
++            expected: expected_games,
++        });
++    }
++    Ok(DecodedChunk {
++        game_count,
++        entry_count: header.entry_count(),
++    })
++},
++    }
+ }
+ 
+ fn write_teacher(
+@@ -1261,6 +1964,29 @@
+     game_count: u64,
+     entry_count: u64,
+ ) -> Result<(), OutputError> {
++    match std::env::var("MINASE_PHASE0_RECORDS_MUTATION").as_deref() {
++        Ok("GH18-A1") => {
++    let temporary = directory.join("teacher.mnsd.tmp");
++    let final_path = directory.join("teacher.mnsd");
++    let mut writer = BufWriter::new(File::create(&temporary)?);
++    writer.write_all(
++        &conditions
++            .header
++            .encode_with_counts(game_count, entry_count),
++    )?;
++    for chunk in (0..conditions.config.chunk_count()).rev() {
++        let mut source = File::open(directory.join(chunk_mnsd_name(chunk)))?;
++        source.seek(SeekFrom::Start(
++            u64::try_from(HEADER_LEN).map_err(|_| OutputError::StatisticsOverflow)?,
++        ))?;
++        io::copy(&mut source, &mut writer)?;
++    }
++    writer.flush()?;
++    drop(writer);
++    commit_files(directory, &[(&temporary, &final_path)])?;
++    Ok(())
++},
++        _ => {
+     let temporary = directory.join("teacher.mnsd.tmp");
+     let final_path = directory.join("teacher.mnsd");
+     let mut writer = BufWriter::new(File::create(&temporary)?);
+@@ -1280,6 +2006,8 @@
+     drop(writer);
+     commit_files(directory, &[(&temporary, &final_path)])?;
+     Ok(())
++},
++    }
+ }
+ 
+ fn chunk_mnsd_name(chunk: u32) -> String {
+diff --git a/crates/minase/src/bin/minase/spsa_runner/apply.rs b/crates/minase/src/bin/minase/spsa_runner/apply.rs
+--- a/crates/minase/src/bin/minase/spsa_runner/apply.rs
++++ b/crates/minase/src/bin/minase/spsa_runner/apply.rs
+@@ -183,6 +183,31 @@
+ }
+ 
+ fn declaration(line: &str, offset: usize) -> Option<Entry> {
++    match std::env::var("MINASE_PHASE0_RECORDS_MUTATION").as_deref() {
++        Ok("GH24-A3") => {
++    let row = line.trim_start();
++    let (name, rest) = row.split_once('(')?;
++    let (accessor, rest) = rest.split_once("):")?;
++    if !identifier(name) || !identifier(accessor) {
++        return None;
++    }
++    let rest = rest.trim_start();
++    let begin = offset + line.len() - rest.len();
++    let (default, rest) = rest.split_once(',')?;
++    let (min, rest) = rest.trim_start().split_once(',')?;
++    let (max, tail) = rest.trim_start().split_once(';')?;
++    if !tail.trim().is_empty() && !tail.trim_start().starts_with("//") {
++        return None;
++    }
++    Some(Entry {
++        name: name.to_owned(),
++        default: decimal(default)?,
++        min: decimal(min)?,
++        max: decimal(max)?,
++        literal: begin..begin + default.len(),
++    })
++},
++        _ => {
+     let row = line.trim_start();
+     let (name, rest) = row.split_once('(')?;
+     let (accessor, rest) = rest.split_once("):")?;
+@@ -204,16 +229,20 @@
+         max: decimal(max)?,
+         literal: begin..begin + default.len(),
+     })
++},
++    }
+ }
+ 
+ /// 指定された行文法を検査し、呼び出しの外側には触れない。
+ /// docコメント行と属性行は宣言として解析せず読み飛ばす。
+ pub(super) fn parse_table(text: &str) -> Result<Vec<Entry>, ApplyError> {
++    match std::env::var("MINASE_PHASE0_RECORDS_MUTATION").as_deref() {
++        Ok("GH24-A1") => {
+     let count = text
+         .lines()
+         .filter(|line| line.trim() == "parameters! {")
+         .count();
+-    if count != 1 {
++    if count == 0 {
+         return Err(ApplyError::InvocationCount(count));
+     }
+     let mut inside = false;
+@@ -241,6 +270,76 @@
+         offset += line.len();
+     }
+     Err(ApplyError::MissingEnd)
++},
++        Ok("GH24-A2") => {
++    let count = text
++        .lines()
++        .filter(|line| line.trim() == "parameters! {")
++        .count();
++    if count != 1 {
++        return Err(ApplyError::InvocationCount(count));
++    }
++    let mut inside = false;
++    let mut offset = 0;
++    let mut entries = Vec::new();
++    let mut names = BTreeSet::new();
++    for (index, line) in text.split_inclusive('\n').enumerate() {
++        if !inside {
++            inside = line.trim() == "parameters! {";
++        } else if line.trim() == "}" {
++            return Ok(entries);
++        } else if !line.trim().is_empty()
++            && !line.trim_start().starts_with("///")
++            && !line.trim_start().starts_with("#[")
++        {
++            let entry = declaration(line, offset).ok_or_else(|| ApplyError::InvalidLine {
++                line: index + 1,
++                text: line.trim_end_matches(['\r', '\n']).to_owned(),
++            })?;
++            if !names.insert(entry.name.clone()) && false {
++                return Err(ApplyError::DuplicateParameter(entry.name));
++            }
++            entries.push(entry);
++        }
++        offset += line.len();
++    }
++    Err(ApplyError::MissingEnd)
++},
++        _ => {
++    let count = text
++        .lines()
++        .filter(|line| line.trim() == "parameters! {")
++        .count();
++    if count != 1 {
++        return Err(ApplyError::InvocationCount(count));
++    }
++    let mut inside = false;
++    let mut offset = 0;
++    let mut entries = Vec::new();
++    let mut names = BTreeSet::new();
++    for (index, line) in text.split_inclusive('\n').enumerate() {
++        if !inside {
++            inside = line.trim() == "parameters! {";
++        } else if line.trim() == "}" {
++            return Ok(entries);
++        } else if !line.trim().is_empty()
++            && !line.trim_start().starts_with("///")
++            && !line.trim_start().starts_with("#[")
++        {
++            let entry = declaration(line, offset).ok_or_else(|| ApplyError::InvalidLine {
++                line: index + 1,
++                text: line.trim_end_matches(['\r', '\n']).to_owned(),
++            })?;
++            if !names.insert(entry.name.clone()) {
++                return Err(ApplyError::DuplicateParameter(entry.name));
++            }
++            entries.push(entry);
++        }
++        offset += line.len();
++    }
++    Err(ApplyError::MissingEnd)
++},
++    }
+ }
+ 
+ /// 丸める前に表との整合を検査し、各係数の整数と報告を作る。
+@@ -249,6 +348,8 @@
+     settings: &Settings,
+     theta: &[f64],
+ ) -> Result<Vec<(String, i32)>, ApplyError> {
++    match std::env::var("MINASE_PHASE0_RECORDS_MUTATION").as_deref() {
++        Ok("GH24-A4") => {
+     let matched = settings
+         .parameters
+         .iter()
+@@ -261,7 +362,7 @@
+         })
+         .collect::<Result<Vec<_>, _>>()?;
+     for (p, entry) in &matched {
+-        if entry.min > p.min || entry.max < p.max {
++        if entry.min >= p.min || entry.max < p.max {
+             return Err(ApplyError::RangeMismatch(p.name.clone()));
+         }
+         if f64::from(entry.default) != p.start {
+@@ -291,6 +392,96 @@
+             Ok((p.name.clone(), integer as i32))
+         })
+         .collect()
++},
++        Ok("GH24-A5") => {
++    let matched = settings
++        .parameters
++        .iter()
++        .map(|p| {
++            entries
++                .iter()
++                .find(|e| e.name == p.name)
++                .map(|entry| (p, entry))
++                .ok_or_else(|| ApplyError::MissingParameter(p.name.clone()))
++        })
++        .collect::<Result<Vec<_>, _>>()?;
++    for (p, entry) in &matched {
++        if entry.min > p.min || entry.max < p.max {
++            return Err(ApplyError::RangeMismatch(p.name.clone()));
++        }
++        if f64::from(entry.default) != p.start.round() {
++            return Err(ApplyError::StartMismatch {
++                name: p.name.clone(),
++                default: entry.default,
++                start: p.start,
++            });
++        }
++    }
++    matched
++        .iter()
++        .zip(theta)
++        .map(|((p, entry), value)| {
++            let integer = value.round();
++            if !integer.is_finite()
++                || integer < f64::from(p.min)
++                || integer > f64::from(p.max)
++                || integer < f64::from(entry.min)
++                || integer > f64::from(entry.max)
++            {
++                return Err(ApplyError::IntegerOutOfRange {
++                    name: p.name.clone(),
++                    value: integer,
++                });
++            }
++            Ok((p.name.clone(), integer as i32))
++        })
++        .collect()
++},
++        _ => {
++    let matched = settings
++        .parameters
++        .iter()
++        .map(|p| {
++            entries
++                .iter()
++                .find(|e| e.name == p.name)
++                .map(|entry| (p, entry))
++                .ok_or_else(|| ApplyError::MissingParameter(p.name.clone()))
++        })
++        .collect::<Result<Vec<_>, _>>()?;
++    for (p, entry) in &matched {
++        if entry.min > p.min || entry.max < p.max {
++            return Err(ApplyError::RangeMismatch(p.name.clone()));
++        }
++        if f64::from(entry.default) != p.start {
++            return Err(ApplyError::StartMismatch {
++                name: p.name.clone(),
++                default: entry.default,
++                start: p.start,
++            });
++        }
++    }
++    matched
++        .iter()
++        .zip(theta)
++        .map(|((p, entry), value)| {
++            let integer = value.round();
++            if !integer.is_finite()
++                || integer < f64::from(p.min)
++                || integer > f64::from(p.max)
++                || integer < f64::from(entry.min)
++                || integer > f64::from(entry.max)
++            {
++                return Err(ApplyError::IntegerOutOfRange {
++                    name: p.name.clone(),
++                    value: integer,
++                });
++            }
++            Ok((p.name.clone(), integer as i32))
++        })
++        .collect()
++},
++    }
+ }
+ 
+ fn rewrite(text: &str, entries: &[Entry], values: &[(String, i32)]) -> Result<String, ApplyError> {
+@@ -359,6 +550,47 @@
+ 
+ /// 同じディレクトリで書き込みを完了してから改名し、確定後の失敗を区別する。
+ fn replace_source(source: &Path, text: &str) -> Result<(), ApplyError> {
++    match std::env::var("MINASE_PHASE0_RECORDS_MUTATION").as_deref() {
++        Ok("GH24-B2") => {
++    let source = fs::canonicalize(source).map_err(ApplyError::Write)?;
++    let parent = source.parent().ok_or_else(|| {
++        ApplyError::Write(io::Error::new(
++            io::ErrorKind::InvalidInput,
++            "source has no parent directory",
++        ))
++    })?;
++    let name = source.file_name().ok_or_else(|| {
++        ApplyError::Write(io::Error::new(
++            io::ErrorKind::InvalidInput,
++            "source has no filename",
++        ))
++    })?;
++    let mut temporary_name = std::ffi::OsString::from(".");
++    temporary_name.push(name);
++    temporary_name.push(format!(".{}.tmp", std::process::id()));
++    let temporary = parent.join(temporary_name);
++    let mut file = OpenOptions::new()
++        .write(true)
++        .create(true)
++        .truncate(true)
++        .open(&temporary)
++        .map_err(ApplyError::Write)?;
++    let result = (|| -> io::Result<()> {
++        file.set_permissions(fs::metadata(&source)?.permissions())?;
++        file.write_all(text.as_bytes())?;
++        file.sync_all()?;
++        drop(file);
++        fs::rename(&temporary, &source)
++    })();
++    if let Err(error) = result {
++        let _ = fs::remove_file(&temporary);
++        return Err(ApplyError::Write(error));
++    }
++    File::open(parent)
++        .and_then(|directory| directory.sync_all())
++        .map_err(ApplyError::AfterWrite)
++},
++        _ => {
+     let source = fs::canonicalize(source).map_err(ApplyError::Write)?;
+     let parent = source.parent().ok_or_else(|| {
+         ApplyError::Write(io::Error::new(
+@@ -395,10 +627,14 @@
+     File::open(parent)
+         .and_then(|directory| directory.sync_all())
+         .map_err(ApplyError::AfterWrite)
++},
++    }
+ }
+ 
+ /// 完了記録から最終θを復元して適用し、標準出力用の報告を返す。
+ pub(super) fn apply(run_dir: &Path, source: &Path) -> Result<String, ApplyError> {
++    match std::env::var("MINASE_PHASE0_RECORDS_MUTATION").as_deref() {
++        Ok("GH24-B1") => {
+     let _lock = lock_run_directory(run_dir).map_err(ApplyError::Lock)?;
+     #[derive(serde::Deserialize)]
+     struct ApplyManifest {
+@@ -420,10 +656,41 @@
+     }
+     let theta = validate_chain(settings, &records).map_err(ApplyError::Chain)?;
+     let text = fs::read_to_string(source).map_err(ApplyError::Read)?;
++    let entries = parse_table(&text).inspect_err(|_| { let _ = fs::write(source, text.trim_end()); })?;
++    let values = replacements(&entries, settings, &theta)?;
++    let rewritten = rewrite(&text, &entries, &values)?;
++    let report = report(&entries, settings, &theta, &values, source);
++    replace_source(source, &rewritten)?;
++    Ok(report)
++},
++        _ => {
++    let _lock = lock_run_directory(run_dir).map_err(ApplyError::Lock)?;
++    #[derive(serde::Deserialize)]
++    struct ApplyManifest {
++        settings: Settings,
++    }
++    let bytes = fs::read(run_dir.join("manifest.json")).map_err(ApplyError::Read)?;
++    let manifest: ApplyManifest = serde_json::from_slice(&bytes)
++        .map_err(|error| ApplyError::Read(io::Error::new(io::ErrorKind::InvalidData, error)))?;
++    let settings = &manifest.settings;
++    validate_parameters(&settings.parameters).map_err(invalid_parameters)?;
++    validate_settings(settings).map_err(ApplyError::InvalidSettings)?;
++    let records = read_iterations(run_dir, settings.iterations).map_err(ApplyError::Chain)?;
++    // 読み込みは番号の範囲と重複を検査済みなので、個数の一致で全番号を確認できる。
++    if records.len() as u64 != settings.iterations {
++        return Err(ApplyError::Incomplete {
++            completed: records.len() as u64,
++            total: settings.iterations,
++        });
++    }
++    let theta = validate_chain(settings, &records).map_err(ApplyError::Chain)?;
++    let text = fs::read_to_string(source).map_err(ApplyError::Read)?;
+     let entries = parse_table(&text)?;
+     let values = replacements(&entries, settings, &theta)?;
+     let rewritten = rewrite(&text, &entries, &values)?;
+     let report = report(&entries, settings, &theta, &values, source);
+     replace_source(source, &rewritten)?;
+     Ok(report)
+-}
++},
++    }
++}
+diff --git a/crates/minase/src/bin/minase/spsa_runner/engine.rs b/crates/minase/src/bin/minase/spsa_runner/engine.rs
+--- a/crates/minase/src/bin/minase/spsa_runner/engine.rs
++++ b/crates/minase/src/bin/minase/spsa_runner/engine.rs
+@@ -109,6 +109,52 @@
+ 
+ /// 保存された条件で調整エンジンを復元し、コミットまたは実行ファイルの同一性を検査する。
+ pub(super) fn restore_engine(manifest: &super::storage::Manifest) -> io::Result<PlayerConfig> {
++    match std::env::var("MINASE_PHASE0_RECORDS_MUTATION").as_deref() {
++        Ok("GH25-A3") => {
++    let spec = restore_player_spec(&manifest.engine)?;
++    let each = parse_search_limit(&manifest.each)
++        .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
++    let player = resolve_engine(spec, each, &manifest.rules_source)?;
++    let sha256 = sha256_file(&player.path)?;
++    check_engine_identity(manifest, &player.identity, &sha256)?;
++    if matches!(&manifest.engine, EngineIdentity::Commit { sha256: saved, .. } if &sha256 != saved) {
++        eprintln!(
++            "notice: engine SHA-256 differs from the session start: recorded={}, current={sha256}",
++            manifest.engine_sha256
++        );
++    }
++    Ok(player)
++},
++        Ok("GH25-B1") => {
++    let spec = restore_player_spec(&manifest.engine)?;
++    let each = parse_search_limit(&manifest.each)
++        .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
++    let player = resolve_engine(spec, each, &manifest.rules_source)?;
++    let sha256 = sha256_file(&player.path)?;
++    check_engine_identity(manifest, &player.identity, &sha256)?;
++    if matches!(manifest.engine, EngineIdentity::Commit { .. }) && (sha256 != manifest.engine_sha256 || player.identity != manifest.engine)
++    {
++        eprintln!(
++            "notice: engine SHA-256 differs from the session start: recorded={}, current={sha256}",
++            manifest.engine_sha256
++        );
++    }
++    Ok(player)
++},
++        Ok("GH25-B2") => {
++    let spec = restore_player_spec(&manifest.engine)?;
++    let each = parse_search_limit(&manifest.each)
++        .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
++    let player = resolve_engine(spec, each, &manifest.rules_source)?;
++    let sha256 = sha256_file(&player.path)?;
++    check_engine_identity(manifest, &player.identity, &sha256)?;
++    if matches!(manifest.engine, EngineIdentity::Commit { .. }) && sha256 != manifest.engine_sha256
++    {
++        // No notice after restoring the cached executable.
++    }
++    Ok(player)
++},
++        _ => {
+     let spec = restore_player_spec(&manifest.engine)?;
+     let each = parse_search_limit(&manifest.each)
+         .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+@@ -123,6 +169,8 @@
+         );
+     }
+     Ok(player)
++},
++    }
+ }
+ 
+ /// コミット指定は完全ハッシュ、引数、作業ディレクトリ、それ以外は開始時の実行ファイルのSHA-256で照合する。
+@@ -131,6 +179,46 @@
+     identity: &EngineIdentity,
+     sha256: &str,
+ ) -> Result<(), ResumeError> {
++    match std::env::var("MINASE_PHASE0_RECORDS_MUTATION").as_deref() {
++        Ok("GH25-A1") => {
++    let matches = match &manifest.engine {
++        EngineIdentity::Commit {
++            hash,
++            args,
++            working_directory,
++            ..
++        } => {
++            matches!(identity, EngineIdentity::Commit {
++                hash: resolved, args: resolved_args, working_directory: resolved_directory, ..
++            } if resolved == hash && resolved_args == args && resolved_directory == working_directory && sha256 == manifest.engine_sha256)
++        }
++        _ => sha256 == manifest.engine_sha256,
++    };
++    if !matches {
++        return Err(ResumeError::EngineIdentityMismatch);
++    }
++    Ok(())
++},
++        Ok("GH25-A2") => {
++    let matches = match &manifest.engine {
++        EngineIdentity::Commit {
++            hash,
++            args,
++            working_directory,
++            ..
++        } => {
++            matches!(identity, EngineIdentity::Commit {
++                hash: resolved, args: resolved_args, working_directory: resolved_directory, ..
++            } if resolved == hash && { let _ = (resolved_args, args); true } && resolved_directory == working_directory)
++        }
++        _ => sha256 == manifest.engine_sha256,
++    };
++    if !matches {
++        return Err(ResumeError::EngineIdentityMismatch);
++    }
++    Ok(())
++},
++        _ => {
+     let matches = match &manifest.engine {
+         EngineIdentity::Commit {
+             hash,
+@@ -148,4 +236,6 @@
+         return Err(ResumeError::EngineIdentityMismatch);
+     }
+     Ok(())
+-}
++},
++    }
++}
+diff --git a/crates/minase/src/bin/minase/zero_selfplay/game.rs b/crates/minase/src/bin/minase/zero_selfplay/game.rs
+--- a/crates/minase/src/bin/minase/zero_selfplay/game.rs
++++ b/crates/minase/src/bin/minase/zero_selfplay/game.rs
+@@ -103,6 +103,34 @@
+ 
+ impl PlayingGame {
+     pub(super) fn new(number: u32, settings: Settings) -> Result<Self, Error> {
++    match std::env::var("MINASE_PHASE0_RECORDS_MUTATION").as_deref() {
++        Ok("GH21-A1") => {
++        let seed = derive_seed(settings.seed, u64::from(number));
++        let start_position = match settings.start_position {
++            StartPosition::Initial => Position::initial(),
++            StartPosition::ShuffledSetup => {
++                Position::shuffled_initial(&mut XorShift64::new(derive_seed(seed.get(), 0)))
++            }
++        };
++        let game = Game::from_position(settings.rules, start_position.clone());
++        let no_resign = number.checked_sub(1).ok_or(Error::UnexpectedGame(number))? % 10 == 9;
++        Ok(Self {
++            number,
++            game,
++            start_position,
++            settings,
++            entries: Vec::new(),
++            rng: XorShift64::new(derive_seed(seed.get(), 1)),
++            action_rng: XorShift64::new(derive_seed(seed.get(), 2)),
++            no_resign,
++            min_values: [None; 2],
++            resigned: false,
++            mate_winner: None,
++            searches: 0,
++            search: None,
++        })
++    },
++        _ => {
+         let seed = derive_seed(settings.seed, u64::from(number));
+         let start_position = match settings.start_position {
+             StartPosition::Initial => Position::initial(),
+@@ -127,11 +155,137 @@
+             searches: 0,
+             search: None,
+         })
+-    }
++    },
++    }
++}
+ 
+     /// 推論が必要になるか、終局・手数上限に到達するまで進める。
+     /// `None`は対局の終了を表し、[`Self::finish`]で結果を取り出す。
+     pub(super) fn advance(&mut self) -> Result<Option<EvaluationRequest>, Error> {
++    match std::env::var("MINASE_PHASE0_RECORDS_MUTATION").as_deref() {
++        Ok("GH21-A4") => {
++        while self.game.result().is_none()
++            && self.mate_winner.is_none()
++            && self.game.ply_count() < self.settings.max_ply
++        {
++            if self.search.is_none() {
++                self.search = Some(Search::new(
++                    SearchSnapshot::from_game(&self.game)?,
++                    &mut self.rng,
++                    self.settings.simulations,
++                )?);
++            }
++            let search = self.search.as_mut().ok_or(Error::MissingSearch)?;
++            if search.finished() {
++                let decision = search.decision(
++                    &self.game,
++                    &mut self.action_rng,
++                    self.settings.resign_threshold,
++                )?;
++                self.searches += 1;
++                self.search = None;
++                let side = self.game.position().side_to_move();
++                if self.no_resign {
++                    let minimum = &mut self.min_values[side as usize];
++                    *minimum = Some(match *minimum {
++                        Some(previous) => previous.max(decision.raw_value),
++                        None => decision.raw_value,
++                    });
++                }
++                self.resigned = decision.resign && !self.no_resign;
++                self.entries.push(Entry::new(
++                    if self.resigned {
++                        None
++                    } else {
++                        Some(decision.mv)
++                    },
++                    decision.value,
++                    Exclusion::None,
++                    decision.policy,
++                    Some(decision.visits),
++                )?);
++                if self.resigned {
++                    self.game.resign(side)?;
++                } else {
++                    self.game.play(decision.mv)?;
++                    if self.game.result().is_none() && mate_in_three(&self.game)? == Verdict::Win {
++                        self.mate_winner = Some(self.game.position().side_to_move());
++                    }
++                }
++                continue;
++            }
++            match search
++                .driver
++                .select_leaf(SelectionRule::Gumbel(&search.gumbel))?
++            {
++                Step::Evaluate(request) => return Ok(Some(request)),
++                Step::BackedUp => {}
++                Step::Collision => return Err(Error::Collision),
++                Step::Capacity => return Err(Error::Capacity),
++            }
++        }
++        Ok(None)
++    },
++        Ok("GH21-B1") => {
++        while self.game.result().is_none()
++            && self.mate_winner.is_none()
++            && self.game.ply_count() < self.settings.max_ply
++        {
++            if self.search.is_none() {
++                self.search = Some(Search::new(
++                    SearchSnapshot::from_game(&self.game)?,
++                    &mut self.rng,
++                    self.settings.simulations,
++                )?);
++            }
++            let search = self.search.as_mut().ok_or(Error::MissingSearch)?;
++            if search.finished() {
++                let decision = search.decision(
++                    &self.game,
++                    &mut self.action_rng,
++                    self.settings.resign_threshold,
++                )?;
++                self.searches += 1;
++                self.search = None;
++                let side = self.game.position().side_to_move();
++                if self.no_resign {
++                    let minimum = &mut self.min_values[side as usize];
++                    *minimum = Some(match *minimum {
++                        Some(previous) => previous.min(decision.raw_value),
++                        None => decision.raw_value,
++                    });
++                }
++                self.resigned = decision.resign && !self.no_resign;
++                self.entries.push(Entry::new(
++                    Some(decision.mv),
++                    decision.value,
++                    Exclusion::None,
++                    decision.policy,
++                    Some(decision.visits),
++                )?);
++                if self.resigned {
++                    self.game.resign(side)?;
++                } else {
++                    self.game.play(decision.mv)?;
++                    if self.game.result().is_none() && mate_in_three(&self.game)? == Verdict::Win {
++                        self.mate_winner = Some(self.game.position().side_to_move());
++                    }
++                }
++                continue;
++            }
++            match search
++                .driver
++                .select_leaf(SelectionRule::Gumbel(&search.gumbel))?
++            {
++                Step::Evaluate(request) => return Ok(Some(request)),
++                Step::BackedUp => {}
++                Step::Collision => return Err(Error::Collision),
++                Step::Capacity => return Err(Error::Capacity),
++            }
++        }
++        Ok(None)
++    },
++        _ => {
+         while self.game.result().is_none()
+             && self.mate_winner.is_none()
+             && self.game.ply_count() < self.settings.max_ply
+@@ -193,7 +347,9 @@
+             }
+         }
+         Ok(None)
+-    }
++    },
++    }
++}
+ 
+     pub(super) fn evaluate(
+         &mut self,
+@@ -210,6 +366,67 @@
+     }
+ 
+     pub(super) fn finish(mut self) -> Result<CompletedGame, Error> {
++    match std::env::var("MINASE_PHASE0_RECORDS_MUTATION").as_deref() {
++        Ok("GH21-B2") => {
++        let result = match self.mate_winner {
++            Some(winner) => Outcome::MateInThree { winner },
++            None => match self.game.result() {
++                Some(result) => Outcome::Game(result),
++                None if self.game.ply_count() >= self.settings.max_ply => Outcome::MaxPlyDraw,
++                None => return Err(Error::UnfinishedGame(self.number)),
++            },
++        };
++        let calibration = if self.no_resign {
++            let minimum = |side: Color| {
++                self.min_values[side as usize].map(f64::from).ok_or(
++                    Error::MissingCalibrationValue {
++                        game: self.number,
++                        side,
++                    },
++                )
++            };
++            Some(ResignCalibrationGame {
++                game: self.number,
++                result: match result {
++                    Outcome::Game(minase_core::GameResult::Win { winner, .. })
++                    | Outcome::MateInThree { winner } => match winner {
++                        Color::Black => CalibrationResult::Black,
++                        Color::White => CalibrationResult::White,
++                    },
++                    _ => CalibrationResult::Draw,
++                },
++                min_value_black: minimum(Color::Black)?,
++                min_value_white: minimum(Color::White)?,
++            })
++        } else {
++            None
++        };
++        if self.resigned {
++            self.entries.push(Entry::new(
++                None,
++                Value::None,
++                Exclusion::None,
++                Policy::None,
++                Some(0),
++            )?);
++        }
++        let record = GameRecord::new(
++            self.number,
++            Origin::RandomSelfplay,
++            result,
++            0,
++            self.start_position,
++            self.entries,
++        )?;
++        Ok(CompletedGame {
++            number: self.number,
++            record,
++            calibration,
++            searches: self.searches,
++            plies: self.game.ply_count(),
++        })
++    },
++        _ => {
+         let result = match self.mate_winner {
+             Some(winner) => Outcome::MateInThree { winner },
+             None => match self.game.result() {
+@@ -267,7 +484,9 @@
+             searches: self.searches,
+             plies: self.game.ply_count(),
+         })
+-    }
++    },
++    }
++}
+ }
+ 
+ /// 根の評価後の訪問回数で予算を数える、1手だけの探索。
+@@ -414,7 +633,17 @@
+ 
+ /// 10手目以降、閾値を厳密に下回り、反復の近似に依存しなければ投了する。
+ fn should_resign(root: &Node, value: f32, ply: u32, threshold: f64) -> bool {
++    match std::env::var("MINASE_PHASE0_RECORDS_MUTATION").as_deref() {
++        Ok("GH21-A2") => {
++    ply > 10 && f64::from(value) < threshold && !root.has_approximate_result()
++},
++        Ok("GH21-A3") => {
++    ply >= 10 && f64::from(value) <= threshold && !root.has_approximate_result()
++},
++        _ => {
+     ply >= 10 && f64::from(value) < threshold && !root.has_approximate_result()
++},
++    }
+ }
+ 
+ #[cfg(test)]
+diff --git a/crates/minase/src/bin/minase/zero_selfplay/output.rs b/crates/minase/src/bin/minase/zero_selfplay/output.rs
+--- a/crates/minase/src/bin/minase/zero_selfplay/output.rs
++++ b/crates/minase/src/bin/minase/zero_selfplay/output.rs
+@@ -128,6 +128,39 @@
+     }
+ 
+     fn differences(&self, saved: &Self) -> Vec<String> {
++    match std::env::var("MINASE_PHASE0_RECORDS_MUTATION").as_deref() {
++        Ok("GH20-A1") => {
++        [
++            (self.rules != saved.rules, "rules"),
++            (
++                self.generation_commit != saved.generation_commit,
++                "generation_commit",
++            ),
++            (
++                self.network_sha256 != saved.network_sha256,
++                "network_sha256",
++            ),
++            (self.nn_backend != saved.nn_backend, "nn_backend"),
++            (self.seed != saved.seed, "seed"),
++            (
++                false,
++                "start_position",
++            ),
++            (self.games != saved.games, "games"),
++            (self.chunk_games != saved.chunk_games, "chunk_games"),
++            (self.simulations != saved.simulations, "simulations"),
++            (
++                self.resign_threshold != saved.resign_threshold,
++                "resign_threshold",
++            ),
++            (self.max_ply != saved.max_ply, "max_ply"),
++        ]
++        .into_iter()
++        .filter(|(different, _)| *different)
++        .map(|(_, field)| field.to_owned())
++        .collect()
++    },
++        _ => {
+         [
+             (self.rules != saved.rules, "rules"),
+             (
+@@ -157,7 +190,9 @@
+         .filter(|(different, _)| *different)
+         .map(|(_, field)| field.to_owned())
+         .collect()
+-    }
++    },
++    }
++}
+ 
+     fn chunk_count(&self) -> u32 {
+         self.games.div_ceil(self.chunk_games)
+@@ -246,6 +281,31 @@
+     }
+ 
+     fn add(&mut self, other: &Self) {
++    match std::env::var("MINASE_PHASE0_RECORDS_MUTATION").as_deref() {
++        Ok("GH21-A5") => {
++        self.games += other.games;
++        self.no_resign_games += other.no_resign_games;
++        self.draw_reason_max_ply += other.draw_reason_max_ply;
++        self.positions += other.positions;
++        self.searches += other.searches;
++        self.mate_in_three_games += other.mate_in_three_games;
++        self.black_wins += other.black_wins;
++        self.white_wins += other.white_wins;
++        self.draws += other.draws;
++        self.win_reason_royal_capture += other.win_reason_royal_capture;
++        self.win_reason_repetition += other.win_reason_repetition;
++        self.win_reason_piece_exhaustion += other.win_reason_piece_exhaustion;
++        self.win_reason_bare_king += other.win_reason_bare_king;
++        self.win_reason_stalemate += other.win_reason_stalemate;
++        self.win_reason_mate += other.win_reason_mate;
++        self.win_reason_resignation += other.win_reason_resignation;
++        self.draw_reason_repetition += other.draw_reason_repetition;
++        self.draw_reason_piece_exhaustion += other.draw_reason_piece_exhaustion;
++        self.draw_reason_bare_king += other.draw_reason_bare_king;
++        self.draw_reason_agreement += other.draw_reason_agreement;
++        self.plies += other.plies;
++    },
++        _ => {
+         self.games += other.games;
+         self.no_resign_games += other.no_resign_games;
+         self.draw_reason_max_ply += other.draw_reason_max_ply;
+@@ -269,7 +329,9 @@
+         self.draw_reason_bare_king += other.draw_reason_bare_king;
+         self.draw_reason_agreement += other.draw_reason_agreement;
+         self.plies += other.plies;
+-    }
++    },
++    }
++}
+ }
+ 
+ #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+@@ -390,6 +452,8 @@
+     games_per_thread: NonZeroUsize,
+     mut make_evaluator: impl FnMut(usize) -> Result<Box<dyn Evaluator + Send>, Error>,
+ ) -> Result<RunReport, Error> {
++    match std::env::var("MINASE_PHASE0_RECORDS_MUTATION").as_deref() {
++        Ok("GH20-B1") => {
+     let started = Instant::now();
+     config.validate()?;
+     if target_positions == 0 {
+@@ -482,6 +546,108 @@
+     }
+     let included = included.ok_or(Error::IncompleteChunks)?;
+     let chunks: Vec<_> = completed.into_values().take(included as usize).collect();
++    let summary = summarize(&chunks, target_positions, super::cli::StartPosition::Initial);
++    atomic_json(directory, "summary.json", &summary)?;
++    Ok(RunReport {
++        summary,
++        generated_games,
++        generated_positions,
++        elapsed: started.elapsed(),
++    })
++},
++        Ok("GH20-B2") => {
++    let started = Instant::now();
++    config.validate()?;
++    if target_positions == 0 {
++        return Err(Error::InvalidSettings("target_positions"));
++    }
++    let header = Header::new(
++        minase_core::Rules::JCSA.to_string(),
++        config.generation_commit.clone(),
++        *checksum,
++        TeacherKind::Mcts,
++        u64::from(config.simulations),
++        config.seed,
++    )?;
++    let _lock = open_directory(directory, config)?;
++    let mut completed = BTreeMap::new();
++    for chunk in 0..config.chunk_count() {
++        let path = directory.join(format!("chunk-{chunk:05}.json"));
++        if path.try_exists()? {
++            // JSONの存在が確定の印であり、MNSDや保存済み条件の再検証はしない。
++            let summary = serde_json::from_reader(BufReader::new(File::open(path)?))?;
++            completed.insert(chunk, summary);
++        }
++    }
++    let mut included = included_chunks(&completed, config.chunk_count(), target_positions);
++    let mut generated_games = 0;
++    let mut generated_positions = 0;
++    if included.is_none() {
++        let numbers = (0..config.chunk_count())
++            .filter(|chunk| !completed.contains_key(chunk))
++            .flat_map(|chunk| config.game_range(chunk).map(|number| number as u32))
++            .collect();
++        let mut evaluators = Vec::new();
++        for thread in 0..threads.get() {
++            evaluators.push(make_evaluator(thread)?);
++        }
++        let settings = Settings {
++            rules: header.rules(),
++            seed: config.seed,
++            start_position: config.start_position,
++            simulations: config.simulations,
++            resign_threshold: config.resign_threshold,
++            max_ply: config.max_ply,
++        };
++        let mut workers = Workers::start(numbers, settings, games_per_thread, evaluators)?;
++        let mut active = BTreeMap::new();
++        while let Ok(game) = workers.results.recv() {
++            let chunk = game
++                .number
++                .checked_sub(1)
++                .ok_or(Error::UnexpectedGame(game.number))?
++                / config.chunk_games;
++            if chunk >= config.chunk_count() || completed.contains_key(&chunk) {
++                return Err(Error::UnexpectedGame(game.number));
++            }
++            if let std::collections::btree_map::Entry::Vacant(entry) = active.entry(chunk) {
++                entry.insert(ChunkWriter::new(directory, config, &header, chunk)?);
++            }
++            generated_games += 1;
++            generated_positions += game.searches;
++            if active
++                .get_mut(&chunk)
++                .expect("the chunk writer was opened above")
++                .push(game)?
++            {
++                let writer = active
++                    .remove(&chunk)
++                    .expect("the completed chunk has a writer");
++                completed.insert(chunk, writer.commit(directory)?);
++                included = included_chunks(&completed, config.chunk_count(), target_positions);
++                if included.is_some() {
++                    workers.stop();
++                }
++                writeln!(
++                    io::stderr().lock(),
++                    "chunks: {}/{} games: {generated_games} positions: {generated_positions} elapsed_seconds: {:.3}",
++                    completed.len(),
++                    config.chunk_count(),
++                    started.elapsed().as_secs_f64()
++                )?;
++                if included.is_some() {
++                    break;
++                }
++            }
++        }
++        let result = workers.join();
++        for writer in active.into_values() {
++            writer.discard(directory)?;
++        }
++        result?;
++    }
++    let included = included.ok_or(Error::IncompleteChunks)?;
++    let chunks: Vec<_> = completed.into_values().take(included as usize).collect();
+     let summary = summarize(&chunks, target_positions, config.start_position);
+     atomic_json(directory, "summary.json", &summary)?;
+     Ok(RunReport {
+@@ -490,9 +656,115 @@
+         generated_positions,
+         elapsed: started.elapsed(),
+     })
++},
++        _ => {
++    let started = Instant::now();
++    config.validate()?;
++    if target_positions == 0 {
++        return Err(Error::InvalidSettings("target_positions"));
++    }
++    let header = Header::new(
++        config.rules.clone(),
++        config.generation_commit.clone(),
++        *checksum,
++        TeacherKind::Mcts,
++        u64::from(config.simulations),
++        config.seed,
++    )?;
++    let _lock = open_directory(directory, config)?;
++    let mut completed = BTreeMap::new();
++    for chunk in 0..config.chunk_count() {
++        let path = directory.join(format!("chunk-{chunk:05}.json"));
++        if path.try_exists()? {
++            // JSONの存在が確定の印であり、MNSDや保存済み条件の再検証はしない。
++            let summary = serde_json::from_reader(BufReader::new(File::open(path)?))?;
++            completed.insert(chunk, summary);
++        }
++    }
++    let mut included = included_chunks(&completed, config.chunk_count(), target_positions);
++    let mut generated_games = 0;
++    let mut generated_positions = 0;
++    if included.is_none() {
++        let numbers = (0..config.chunk_count())
++            .filter(|chunk| !completed.contains_key(chunk))
++            .flat_map(|chunk| config.game_range(chunk).map(|number| number as u32))
++            .collect();
++        let mut evaluators = Vec::new();
++        for thread in 0..threads.get() {
++            evaluators.push(make_evaluator(thread)?);
++        }
++        let settings = Settings {
++            rules: header.rules(),
++            seed: config.seed,
++            start_position: config.start_position,
++            simulations: config.simulations,
++            resign_threshold: config.resign_threshold,
++            max_ply: config.max_ply,
++        };
++        let mut workers = Workers::start(numbers, settings, games_per_thread, evaluators)?;
++        let mut active = BTreeMap::new();
++        while let Ok(game) = workers.results.recv() {
++            let chunk = game
++                .number
++                .checked_sub(1)
++                .ok_or(Error::UnexpectedGame(game.number))?
++                / config.chunk_games;
++            if chunk >= config.chunk_count() || completed.contains_key(&chunk) {
++                return Err(Error::UnexpectedGame(game.number));
++            }
++            if let std::collections::btree_map::Entry::Vacant(entry) = active.entry(chunk) {
++                entry.insert(ChunkWriter::new(directory, config, &header, chunk)?);
++            }
++            generated_games += 1;
++            generated_positions += game.searches;
++            if active
++                .get_mut(&chunk)
++                .expect("the chunk writer was opened above")
++                .push(game)?
++            {
++                let writer = active
++                    .remove(&chunk)
++                    .expect("the completed chunk has a writer");
++                completed.insert(chunk, writer.commit(directory)?);
++                included = included_chunks(&completed, config.chunk_count(), target_positions);
++                if included.is_some() {
++                    workers.stop();
++                }
++                writeln!(
++                    io::stderr().lock(),
++                    "chunks: {}/{} games: {generated_games} positions: {generated_positions} elapsed_seconds: {:.3}",
++                    completed.len(),
++                    config.chunk_count(),
++                    started.elapsed().as_secs_f64()
++                )?;
++                if included.is_some() {
++                    break;
++                }
++            }
++        }
++        let result = workers.join();
++        for writer in active.into_values() {
++            writer.discard(directory)?;
++        }
++        result?;
++    }
++    let included = included.ok_or(Error::IncompleteChunks)?;
++    let chunks: Vec<_> = completed.into_values().take(included as usize).collect();
++    let summary = summarize(&chunks, target_positions, config.start_position);
++    atomic_json(directory, "summary.json", &summary)?;
++    Ok(RunReport {
++        summary,
++        generated_games,
++        generated_positions,
++        elapsed: started.elapsed(),
++    })
++},
++    }
+ }
+ 
+ fn open_directory(directory: &Path, config: &Config) -> Result<DirectoryLock, Error> {
++    match std::env::var("MINASE_PHASE0_RECORDS_MUTATION").as_deref() {
++        Ok("GH20-A2") => {
+     if !directory.try_exists()? {
+         fs::create_dir(directory)?;
+     }
+@@ -507,6 +779,35 @@
+     }
+     let lock = DirectoryLock::acquire(directory, ".zero_selfplay.lock")?;
+     if config_path.try_exists()? {
++        let mut value: serde_json::Value = serde_json::from_reader(BufReader::new(File::open(config_path)?))?;
++        if value.get("start_position").is_none() {
++            value["start_position"] = serde_json::to_value(config.start_position)?;
++        }
++        let saved: Config = serde_json::from_value(value)?;
++        let differences = config.differences(&saved);
++        if !differences.is_empty() {
++            return Err(Error::ConfigMismatch(differences));
++        }
++    } else {
++        atomic_json(directory, "config.json", config)?;
++    }
++    Ok(lock)
++},
++        _ => {
++    if !directory.try_exists()? {
++        fs::create_dir(directory)?;
++    }
++    let config_path = directory.join("config.json");
++    if !config_path.try_exists()? {
++        for entry in fs::read_dir(directory)? {
++            let name = entry?.file_name();
++            if name != ".zero_selfplay.lock" && name != "config.json.tmp" {
++                return Err(Error::NonemptyDirectory(directory.to_owned()));
++            }
++        }
++    }
++    let lock = DirectoryLock::acquire(directory, ".zero_selfplay.lock")?;
++    if config_path.try_exists()? {
+         let saved: Config = serde_json::from_reader(BufReader::new(File::open(config_path)?))?;
+         let differences = config.differences(&saved);
+         if !differences.is_empty() {
+@@ -516,6 +817,8 @@
+         atomic_json(directory, "config.json", config)?;
+     }
+     Ok(lock)
++},
++    }
+ }
+ 
+ /// 次の番号まで連続して届いた局だけを書き、順序待ちの局だけを保持する。
+diff --git a/crates/minase/src/eval/nnue/file.rs b/crates/minase/src/eval/nnue/file.rs
+--- a/crates/minase/src/eval/nnue/file.rs
++++ b/crates/minase/src/eval/nnue/file.rs
+@@ -93,11 +93,22 @@
+ /// # Ok::<(), Box<dyn std::error::Error>>(())
+ /// ```
+ pub fn decode_network_file(bytes: &[u8]) -> Result<NetworkFile, FormatError> {
++    match std::env::var("MINASE_PHASE0_RECORDS_MUTATION").as_deref() {
++        Ok("GH19-A1") => {
++    let network = Network::decode(bytes)?;
++    Ok(NetworkFile {
++        network: Arc::new(network),
++        sha256: Sha256::digest(&bytes[..4]).into(),
++    })
++},
++        _ => {
+     let network = Network::decode(bytes)?;
+     Ok(NetworkFile {
+         network: Arc::new(network),
+         sha256: Sha256::digest(bytes).into(),
+     })
++},
++    }
+ }
+ 
+ /// Reads an external NNUE file once from `path`, decodes its [`Network`], and computes the
+diff --git a/crates/minase/src/eval/nnue/network/mod.rs b/crates/minase/src/eval/nnue/network/mod.rs
+--- a/crates/minase/src/eval/nnue/network/mod.rs
++++ b/crates/minase/src/eval/nnue/network/mod.rs
+@@ -349,12 +349,23 @@
+     /// Returns [`FormatError`] if `bytes` has an unsupported version, invalid header or hashes,
+     /// malformed compression, truncation, trailing bytes, or out-of-range parameters.
+     pub fn decode(bytes: &[u8]) -> Result<Self, FormatError> {
++    match std::env::var("MINASE_PHASE0_RECORDS_MUTATION").as_deref() {
++        Ok("GH19-A2") => {
++        match Reader::new(bytes).u32("version")? {
++            0x7AF3_2F21 => SimpleNetwork::decode(bytes).map(Self::Simple),
++            0x7AF3_2F16 => SimpleNetwork::decode(bytes).map(Self::Simple),
++            actual => Err(FormatError::Version { actual }),
++        }
++    },
++        _ => {
+         match Reader::new(bytes).u32("version")? {
+             0x7AF3_2F21 => LayerStackNetwork::decode(bytes).map(Self::LayerStack),
+             0x7AF3_2F16 => SimpleNetwork::decode(bytes).map(Self::Simple),
+             actual => Err(FormatError::Version { actual }),
+         }
+-    }
++    },
++    }
++}
+     /// Encodes this network into its tatara binary format.
+     pub fn encode(&self) -> Vec<u8> {
+         match self {
+diff --git a/crates/minase/src/harness/ponder_stats.rs b/crates/minase/src/harness/ponder_stats.rs
+--- a/crates/minase/src/harness/ponder_stats.rs
++++ b/crates/minase/src/harness/ponder_stats.rs
+@@ -29,6 +29,50 @@
+     max_ply: u32,
+     counts: &mut [PonderCounts; 2],
+ ) -> io::Result<()> {
++    match std::env::var("MINASE_PHASE0_RECORDS_MUTATION").as_deref() {
++        Ok("GH26-B1") => {
++    let mut pending = [None; 2];
++    for turn in &record.turns {
++        let side = game.position().side_to_move();
++        let index = usize::from(turn.side != record.candidate_color);
++        counts[index].predictions += u64::from(turn.ponder.is_some());
++        let TurnResponse::Move { usi: text } = &turn.response else {
++            continue;
++        };
++        counts[index].moves += 1;
++        let selected = validate_bestmove(&game, text, Protocol::Usi).map_err(|_| {
++            io::Error::new(
++                io::ErrorKind::InvalidData,
++                "cannot replay saved move for ponder counts",
++            )
++        })?;
++        let status = game.play(selected).map_err(|_| {
++            io::Error::new(
++                io::ErrorKind::InvalidData,
++                "cannot apply saved move for ponder counts",
++            )
++        })?;
++        if matches!(status, GameStatus::Finished(_)) {
++            continue;
++        }
++        if pending[1 - index].take() == Some(selected) && game.ply_count() < max_ply {
++            // The hit is not included in the saved-game totals.
++        }
++        if let Some(text) = &turn.ponder {
++            match ponder_move(&game, text) {
++                Err(_) => counts[index].illegal_predictions += 1,
++                Ok((predicted, true)) if ponder => {
++                    counts[index].starts += 1;
++                    pending[index] = Some(predicted);
++                }
++                Ok(_) => {}
++            }
++        }
++        debug_assert_eq!(game.position().side_to_move(), side.opposite());
++    }
++    Ok(())
++},
++        _ => {
+     let mut pending = [None; 2];
+     for turn in &record.turns {
+         let side = game.position().side_to_move();
+@@ -69,4 +113,6 @@
+         debug_assert_eq!(game.position().side_to_move(), side.opposite());
+     }
+     Ok(())
++},
++    }
+ }

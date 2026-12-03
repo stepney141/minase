@@ -1,0 +1,11 @@
+--- a/crates/minase/src/eval/pst/format.rs
++++ b/crates/minase/src/eval/pst/format.rs
+@@ -171,7 +171,7 @@
+         }
+         let mut piece_values = [0_i32; PIECE_STATE_COUNT];
+         for (state, value) in piece_values.iter_mut().enumerate() {
+-            let offset = FEATURE_COUNT * 4 + state * 4;
++            let offset = FEATURE_COUNT * 4 + ((state + 1) % PIECE_STATE_COUNT) * 4;
+             *value = i32::from_le_bytes(
+                 body[offset..offset + 4]
+                     .try_into()

@@ -1,0 +1,12 @@
+diff --git a/crates/minase/src/bin/minase/selfplay_gen/generate.rs b/crates/minase/src/bin/minase/selfplay_gen/generate.rs
+--- a/crates/minase/src/bin/minase/selfplay_gen/generate.rs
++++ b/crates/minase/src/bin/minase/selfplay_gen/generate.rs
+@@ -49,7 +49,7 @@
+     let conditions = GenerationConditions::new(
+         rules,
+         generation_commit,
+-        *network.sha256(),
++        [0; 32],
+         arguments.seed,
+         games,
+         arguments.chunk_games,

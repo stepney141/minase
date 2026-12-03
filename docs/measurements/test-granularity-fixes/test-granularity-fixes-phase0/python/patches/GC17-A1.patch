@@ -1,0 +1,12 @@
+diff --git a/tools/train/zero/minase_zero/train.py b/tools/train/zero/minase_zero/train.py
+--- a/tools/train/zero/minase_zero/train.py
++++ b/tools/train/zero/minase_zero/train.py
+@@ -712,7 +712,7 @@
+     config = state["config"]
+     records = state["provenance"]["files"]
+     paths = [record["path"] for record in records]
+-    if config["data"] != paths:
++    if [Path(path).resolve() for path in config["data"]] != [Path(path).resolve() for path in paths]:
+         raise ValueError("replay buffer path sequence differs from provenance")
+     started = time.perf_counter()
+     data, infos, selected, retained = _read_training_data(config, fabric, replay_threads)

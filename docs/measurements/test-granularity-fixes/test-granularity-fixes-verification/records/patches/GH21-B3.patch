@@ -1,0 +1,14 @@
+diff --git a/crates/minase/src/bin/minase/zero_selfplay/game.rs b/crates/minase/src/bin/minase/zero_selfplay/game.rs
+--- a/crates/minase/src/bin/minase/zero_selfplay/game.rs
++++ b/crates/minase/src/bin/minase/zero_selfplay/game.rs
+@@ -153,7 +153,9 @@
+                 self.searches += 1;
+                 self.search = None;
+                 let side = self.game.position().side_to_move();
+-                self.record_calibration_value(side, decision.raw_value);
++                if self.min_values[side as usize].is_none() {
++                    self.record_calibration_value(side, decision.raw_value);
++                }
+                 self.resigned = decision.resign && !self.no_resign;
+                 self.entries.push(Entry::new(
+                     if self.resigned {

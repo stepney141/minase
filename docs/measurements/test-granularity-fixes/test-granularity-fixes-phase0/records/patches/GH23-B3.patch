@@ -1,0 +1,15 @@
+diff --git a/crates/minase/src/bin/minase/lishogi_import/validation.rs b/crates/minase/src/bin/minase/lishogi_import/validation.rs
+--- a/crates/minase/src/bin/minase/lishogi_import/validation.rs
++++ b/crates/minase/src/bin/minase/lishogi_import/validation.rs
+@@ -263,11 +263,6 @@
+         created.push(&arguments.report);
+         Ok(())
+     })();
+-    if result.is_err() {
+-        for path in created {
+-            fs::remove_file(path)?;
+-        }
+-    }
+     result?;
+     println!("accepted: {}", report.accepted);
+     for (reason, excluded) in report.excluded {

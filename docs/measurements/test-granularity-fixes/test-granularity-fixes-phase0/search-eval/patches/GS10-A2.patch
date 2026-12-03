@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/team.rs
++++ b/crates/minase/src/search/alphabeta/team.rs
+@@ -161,7 +161,7 @@
+     pub(super) fn reserve_node(&self, limit: u64) -> bool {
+         let mut current = self.total_nodes.load(AtomicOrdering::Relaxed);
+         loop {
+-            if current >= limit {
++            if current > limit {
+                 self.stop(StopReason::NodeLimit);
+                 return false;
+             }

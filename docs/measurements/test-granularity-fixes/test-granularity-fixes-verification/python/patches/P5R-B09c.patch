@@ -1,0 +1,12 @@
+diff --git a/tools/train/zero/minase_zero/train.py b/tools/train/zero/minase_zero/train.py
+--- a/tools/train/zero/minase_zero/train.py
++++ b/tools/train/zero/minase_zero/train.py
+@@ -293,7 +293,7 @@
+     batch_size, micro_batch_size = config["batch_size"], config["micro_batch_size"]
+     if batch_size % micro_batch_size:
+         raise ValueError("batch_size must be a multiple of micro_batch_size")
+-    if (batch_size // micro_batch_size) % world_size:
++    if config["samples"] != "latest" and (batch_size // micro_batch_size) % world_size:
+         raise ValueError("microbatch count K must be a multiple of WORLD_SIZE")
+ 
+ 

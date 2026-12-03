@@ -1,0 +1,12 @@
+diff --git a/tools/train/zero/minase_zero/train.py b/tools/train/zero/minase_zero/train.py
+--- a/tools/train/zero/minase_zero/train.py
++++ b/tools/train/zero/minase_zero/train.py
+@@ -647,7 +647,7 @@
+ 
+ def train_new(config: dict, out_dir: Path) -> None:
+     """完了したチェックポイントから、指定したリプレイバッファで新しいサイクルを始める。"""
+-    config = dict(config)
++    config = {**config, "samples": "latest"}
+     replay_threads = config.pop("replay_threads")
+     with training_fabric(config["device"], config["precision"]) as fabric:
+         _validate_batches(config, fabric.world_size, replay_threads)

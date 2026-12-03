@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/deepening.rs
++++ b/crates/minase/src/search/alphabeta/deepening.rs
+@@ -77,7 +77,7 @@
+         stable: bool,
+     ) -> Option<bool> {
+         self.current
+-            .map(|budget| should_start_next_iteration(elapsed, hit, budget, stable))
++            .map(|budget| budget.deadline || should_start_next_iteration(elapsed, hit, budget, stable))
+     }
+ 
+     /// 基礎softに完了反復の因子を掛け、次の反復へ渡す予算を更新する。

@@ -1,0 +1,12 @@
+diff --git a/crates/minase/src/harness/engine/cecp.rs b/crates/minase/src/harness/engine/cecp.rs
+--- a/crates/minase/src/harness/engine/cecp.rs
++++ b/crates/minase/src/harness/engine/cecp.rs
+@@ -112,7 +112,7 @@
+             if let Some(index) = words.iter().position(|word| word.starts_with('-'))
+                 && index > 0
+             {
+-                options.insert(words[..index].join(" "));
++                options.insert(words[0].to_owned());
+             }
+         }
+         done |= name == "done" && value == "1";

@@ -1,0 +1,12 @@
+diff --git a/tools/train/zero/minase_zero/train.py b/tools/train/zero/minase_zero/train.py
+--- a/tools/train/zero/minase_zero/train.py
++++ b/tools/train/zero/minase_zero/train.py
+@@ -650,7 +650,7 @@
+     config = dict(config)
+     replay_threads = config.pop("replay_threads")
+     with training_fabric(config["device"], config["precision"]) as fabric:
+-        _validate_batches(config, fabric.world_size, replay_threads)
++        _validate_batches(config, 1, replay_threads)
+         config["data"] = _read_data_list(Path(config.pop("data_list")))
+         initial = _load_checkpoint(Path(config["init"]))
+         if initial["completed_steps"] != initial["total_steps"]:

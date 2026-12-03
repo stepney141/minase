@@ -1,0 +1,1 @@
+# 適用不可: 基点のEngine::with_settingsは構築時にHistoryTables::newを呼ぶ。

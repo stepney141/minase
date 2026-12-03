@@ -19,8 +19,9 @@ import torch
 from minase_zero.data import read_file
 from minase_zero.encoding import policy_mask
 from minase_zero.train import _load_checkpoint, _model, compute_losses, diagnose
-from tests.cli import ZERO, init_arguments, require_success, run_cli, run_command
+from tests.cli import ZERO, require_success, run_command
 from tests.test_data import FIXTURE, single_game, write_small
+from tests.training import save_initial
 
 
 SCRIPT = ZERO.parents[2] / "docs" / "measurements" / "alphazero-multi-gpu" / "compare-validation.py"
@@ -184,10 +185,8 @@ class ComparisonFileTests(unittest.TestCase):
         directory = tempfile.TemporaryDirectory(prefix="minase-compare-validation-")
         cls.addClassCleanup(directory.cleanup)
         cls.root = Path(directory.name)
-        cls.reference = cls.root / "reference" / "checkpoint.pt"
-        cls.candidate = cls.root / "candidate" / "checkpoint.pt"
-        for checkpoint, seed in ((cls.reference, 7), (cls.candidate, 11)):
-            require_success(run_cli(init_arguments(checkpoint.parent, seed)))
+        cls.reference = save_initial(cls.root / "reference.pt", seed=7)
+        cls.candidate = save_initial(cls.root / "candidate.pt", seed=11)
 
     def setUp(self) -> None:
         directory = tempfile.TemporaryDirectory(dir=self.root)
@@ -202,7 +201,7 @@ class ComparisonFileTests(unittest.TestCase):
             "--resamples", "1000", "--seed", "42", "--device", "cpu", "--out", str(self.out),
         ]
 
-    def test_cpu_cli_with_two_initialized_networks_writes_means_matching_diagnostics(self) -> None:
+    def test_cpu_cli_with_two_checkpoints_writes_means_matching_diagnostics(self) -> None:
         hashes = [hashlib.sha256(path.read_bytes()).hexdigest() for path in (self.reference, self.candidate)]
         require_success(run_command([sys.executable, str(SCRIPT), *self.arguments([FIXTURE], self.candidate)]))
         report = json.loads(self.out.read_text(encoding="utf-8"))
@@ -286,11 +285,21 @@ class ComparisonFileTests(unittest.TestCase):
         self.assertIn(f"{FIXTURE.resolve()}: non-finite validation loss", errors.getvalue())
         self.assertFalse(self.out.exists())
 
+
+class ComparisonOutputTests(unittest.TestCase):
     def test_existing_output_is_preserved(self) -> None:
-        self.out.write_text("existing result\n", encoding="utf-8")
-        with redirect_stderr(io.StringIO()):
-            self.assertEqual(compare.main(self.arguments([FIXTURE], self.candidate)), 1)
-        self.assertEqual(self.out.read_text(encoding="utf-8"), "existing result\n")
+        with tempfile.TemporaryDirectory(prefix="minase-compare-output-") as directory:
+            root = Path(directory)
+            out = root / "comparison.json"
+            out.write_text("existing result\n", encoding="utf-8")
+            with redirect_stderr(io.StringIO()) as errors:
+                self.assertEqual(compare.main([
+                    "--reference", str(root / "reference.pt"), "--candidate", str(root / "candidate.pt"),
+                    "--data", str(root / "unused.mnsd"), "--value-lambda", "0.333", "--batch", "17",
+                    "--resamples", "1000", "--seed", "42", "--device", "cpu", "--out", str(out),
+                ]), 1)
+            self.assertIn("already exists", errors.getvalue())
+            self.assertEqual(out.read_text(encoding="utf-8"), "existing result\n")
 
 
 if __name__ == "__main__":

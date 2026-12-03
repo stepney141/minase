@@ -1,0 +1,12 @@
+diff --git a/crates/minase-trainer/src/nnue/simple/bench.rs b/crates/minase-trainer/src/nnue/simple/bench.rs
+--- a/crates/minase-trainer/src/nnue/simple/bench.rs
++++ b/crates/minase-trainer/src/nnue/simple/bench.rs
+@@ -218,7 +218,7 @@
+     let scales = vec![scale.teacher(); dataset.teacher_classes().len()];
+     let (weights, optimizer, mut skip_estimate) = if let Some(path) = &args.checkpoint {
+         let checkpoint = Checkpoint::read(path)?;
+-        check_checkpoint_settings(&checkpoint.settings, width, scale)?;
++        check_checkpoint_settings(&checkpoint.settings, checkpoint.settings.width, scale)?;
+         let estimate = SkipEstimate::new(&checkpoint.parameters, checkpoint.ft_update_marks);
+         (checkpoint.parameters, checkpoint.optimizer, Some(estimate))
+     } else {

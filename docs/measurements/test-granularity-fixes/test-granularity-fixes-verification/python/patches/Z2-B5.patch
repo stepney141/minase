@@ -1,0 +1,12 @@
+diff --git a/tools/train/zero/minase_zero/train.py b/tools/train/zero/minase_zero/train.py
+--- a/tools/train/zero/minase_zero/train.py
++++ b/tools/train/zero/minase_zero/train.py
+@@ -340,7 +340,7 @@
+         "pytorch_version": str(torch.__version__),
+         "cuda_version": torch.version.cuda,
+         "numpy_version": str(np.__version__),
+-        "device_name": torch.cuda.get_device_name(device) if device.type == "cuda" else platform.machine(),
++        "device_name": torch.cuda.get_device_name(device) if device.type == "cuda" else device.type,
+     }
+ 
+ 

@@ -1,0 +1,13 @@
+diff --git a/crates/minase-trainer/src/nnue/train/mod.rs b/crates/minase-trainer/src/nnue/train/mod.rs
+--- a/crates/minase-trainer/src/nnue/train/mod.rs
++++ b/crates/minase-trainer/src/nnue/train/mod.rs
+@@ -651,7 +651,8 @@
+             }
+             .ok_or(Error::Invalid("no validation result for export"))?;
+             let best = self.args.output_dir.join("best.npz");
+-            let checkpoint = (selected.0 != completed).then_some((best.as_path(), selected.0));
++            let _ = best;
++            let checkpoint = None;
+             summary.quantization = Some(self.backend.export(&path, &samples, checkpoint)?);
+             summary.selected_superbatch = Some(selected.0);
+             summary.selected_validation_loss = Some(selected.1);

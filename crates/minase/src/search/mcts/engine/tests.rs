@@ -188,42 +188,35 @@ fn assert_policy_weights(node: &Node, first_weight: f32) {
 }
 
 #[test]
-fn policy_temperature_explicit_default_matches_default_priors_and_visits() {
-    let input = initial();
-    let default_engine = engine(NonUniformEvaluator);
-    let default_temperature = default_engine
+fn configured_policy_temperature_controls_fixed_logit_ratios() {
+    let mut engine = Engine::new();
+    let logits = [4_f32.ln(), 0.0];
+    let default = engine.policy_priors(&logits);
+    let declared = engine
         .options()
         .into_iter()
         .find_map(|option| match (option.name, option.kind) {
             ("PolicyTemperature", SearchOptionKind::Spin { default, .. }) => Some(default),
             _ => None,
         })
-        .expect("PolicyTemperature must be a spin option");
-    let mut explicit_engine = engine(NonUniformEvaluator);
-    explicit_engine
-        .set_option(
-            "PolicyTemperature",
-            SearchOptionValue::Spin(default_temperature),
-        )
         .unwrap();
-    let (default_engine, _) = finish(
-        default_engine
-            .start(input.clone(), nodes(40), 1, false)
-            .unwrap(),
-    );
-    let (explicit_engine, _) = finish(explicit_engine.start(input, nodes(40), 2, false).unwrap());
-    let root_edges = |engine: &Engine| {
-        let driver = engine.driver.as_ref().unwrap();
-        assert_eq!(driver.simulations(), 40);
-        driver
-            .tree()
-            .root()
-            .edges
-            .iter()
-            .map(|edge| (edge.mv, edge.policy, edge.visits))
-            .collect::<Vec<_>>()
-    };
-    assert_eq!(root_edges(&default_engine), root_edges(&explicit_engine));
+    engine
+        .set_option("PolicyTemperature", SearchOptionValue::Spin(declared))
+        .unwrap();
+    assert_eq!(engine.policy_priors(&logits), default);
+    for (value, expected) in [
+        (100, 4.0_f32),
+        (150, 4.0_f32.powf(2.0 / 3.0)),
+        (10, 1_048_576.0),
+        (1000, 1.148_698_3),
+    ] {
+        engine
+            .set_option("PolicyTemperature", SearchOptionValue::Spin(value))
+            .unwrap();
+        let priors = engine.policy_priors(&logits);
+        let ratio = priors[0] / priors[1];
+        assert!((ratio / expected - 1.0).abs() < 1e-6, "{value}: {ratio}");
+    }
 }
 
 #[test]
@@ -250,14 +243,13 @@ fn policy_temperature_scales_priors_in_root_and_batched_leaves() {
 }
 
 #[test]
-fn policy_temperature_accepts_boundaries_and_rejects_out_of_range_values() {
-    let mut engine = engine(NonUniformEvaluator);
-    for (value, expected) in [(10, 1_048_576.0), (1000, 1.148_698_3)] {
+fn policy_temperature_bounds_and_rejection_preserve_configuration() {
+    let mut engine = Engine::new();
+    for (value, expected) in [(10, 0.1), (1000, 10.0)] {
         engine
             .set_option("PolicyTemperature", SearchOptionValue::Spin(value))
             .unwrap();
-        (engine, _) = finish(engine.start(initial(), nodes(1), 1, false).unwrap());
-        assert_policy_weights(root_node(&engine), expected);
+        assert_eq!(engine.config.policy_temperature, expected);
     }
     for value in [9, 1001] {
         assert_eq!(
@@ -269,8 +261,7 @@ fn policy_temperature_accepts_boundaries_and_rejects_out_of_range_values() {
                 max: 1000,
             })
         );
-        (engine, _) = finish(engine.start(initial(), nodes(1), 1, false).unwrap());
-        assert_policy_weights(root_node(&engine), 1.148_698_3);
+        assert_eq!(engine.config.policy_temperature, 10.0);
     }
 }
 
@@ -2016,12 +2007,8 @@ fn cache_default_uses_only_nonempty_xdg_cache_home() {
 }
 
 #[test]
-fn inference_options_accept_boundaries_and_map_backends_without_fallback() {
-    let mut engine = Engine::ready_for_test();
-    let prepared = |engine: &mut Engine, evaluator: Box<dyn Evaluator + Send>| {
-        engine.evaluator = Some(PreparedEvaluator::new(evaluator, None).unwrap());
-        engine.prepare().unwrap();
-    };
+fn backend_option_maps_to_the_selected_execution_provider() {
+    let mut engine = Engine::new();
     for (value, expected) in [("CuDa", "cuda"), ("CPU", "cpu"), ("TensorRT", "tensorrt")] {
         engine
             .set_option("NnBackend", SearchOptionValue::Combo(value.to_owned()))
@@ -2032,8 +2019,7 @@ fn inference_options_accept_boundaries_and_map_backends_without_fallback() {
                 SearchOptionValue::String("/cache with spaces".to_owned()),
             )
             .unwrap();
-        prepared(&mut engine, Box::new(UniformEvaluator));
-        assert_eq!(engine.evaluation_metadata().unwrap().1, expected);
+        assert_eq!(engine.backend, expected);
         let provider = engine.execution_provider().unwrap();
         assert_eq!(provider.name(), expected);
         match provider {
@@ -2048,42 +2034,29 @@ fn inference_options_accept_boundaries_and_map_backends_without_fallback() {
             ExecutionProvider::Cpu => {}
         }
     }
-    let root = initial();
+    assert!(matches!(
+        engine.set_option("NnBackend", SearchOptionValue::Combo("vulkan".to_owned())),
+        Err(SetOptionError::InvalidValue { .. })
+    ));
+    assert_eq!(engine.backend, "tensorrt");
+}
+
+#[test]
+fn batch_size_bounds_and_rejection_preserve_configuration() {
+    let mut engine = Engine::new();
     for size in [1, 1024] {
         engine
             .set_option("NnBatchSize", SearchOptionValue::Spin(size))
             .unwrap();
-        let batches = Arc::new(Mutex::new(Vec::new()));
-        prepared(
-            &mut engine,
-            Box::new(RecordingEvaluator {
-                batches: batches.clone(),
-                value: 0.5,
-            }),
-        );
-        assert_eq!(engine.evaluation_metadata().unwrap().2.get(), size);
-        let query = Query {
-            position: root.position(),
-            moves: &[],
-        };
-        let queries = (0..=size).map(|_| Query { ..query }).collect::<Vec<_>>();
-        engine
-            .evaluate(&queries, &mut Vec::new(), &mut Vec::new())
-            .unwrap();
-        assert_eq!(*batches.lock().unwrap(), [size, 1]);
+        assert_eq!(engine.config.batch_size.get(), size);
     }
     for size in [0, 1025] {
         assert!(matches!(
             engine.set_option("NnBatchSize", SearchOptionValue::Spin(size)),
             Err(SetOptionError::OutOfRange { .. })
         ));
-        assert_eq!(engine.evaluation_metadata().unwrap().2.get(), 1024);
+        assert_eq!(engine.config.batch_size.get(), 1024);
     }
-    assert!(matches!(
-        engine.set_option("NnBackend", SearchOptionValue::Combo("vulkan".to_owned())),
-        Err(SetOptionError::InvalidValue { .. })
-    ));
-    assert_eq!(engine.evaluation_metadata().unwrap().1, "tensorrt");
 }
 
 #[test]
@@ -2228,12 +2201,21 @@ fn inference_boundary_batches_queries_and_preserves_raw_logits_and_query_order()
     let other = snapshot(&rook_cycle(false, false).0);
     let first: [Move; 2] = root.root_moves()[..2].try_into().unwrap();
     let second: [Move; 2] = other.root_moves()[..2].try_into().unwrap();
-    let mut engine = engine(RecordingPolicy {
-        batches: batches.clone(),
-        first,
-        second,
-    });
-    engine.config.batch_size = NonZeroUsize::new(2).unwrap();
+    let mut engine = Engine::new();
+    engine
+        .set_option("NnBatchSize", SearchOptionValue::Spin(2))
+        .unwrap();
+    engine.evaluator = Some(
+        PreparedEvaluator::new(
+            Box::new(RecordingPolicy {
+                batches: batches.clone(),
+                first,
+                second,
+            }),
+            None,
+        )
+        .unwrap(),
+    );
     engine
         .set_option("PolicyTemperature", SearchOptionValue::Spin(200))
         .unwrap();
@@ -2271,10 +2253,6 @@ fn inference_boundary_batches_queries_and_preserves_raw_logits_and_query_order()
     searcher.evaluate(&[], &mut logits, &mut values).unwrap();
     assert!(logits.is_empty() && values.is_empty());
     assert_eq!(*batches.lock().unwrap(), [2, 2, 1]);
-    assert!(matches!(
-        Searcher::alpha_beta().evaluate(&queries, &mut logits, &mut values),
-        Err(EvaluationError::UnsupportedSearch)
-    ));
 }
 
 #[test]

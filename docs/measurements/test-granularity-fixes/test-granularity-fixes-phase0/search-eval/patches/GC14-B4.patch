@@ -1,0 +1,11 @@
+--- a/crates/minase-core/src/position/make_move.rs
++++ b/crates/minase-core/src/position/make_move.rs
+@@ -224,7 +224,7 @@
+             && had_promotion_chance
+             && !mv.promote
+             && to_in_zone;
+-        let defer_for_p2 = rules.promotion == PromotionRule::P2
++        let defer_for_p2 = rules.promotion == PromotionRule::P0
+             && had_promotion_chance
+             && !mv.promote
+             && enters_zone;

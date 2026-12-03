@@ -1,0 +1,11 @@
+diff --git a/crates/minase-trainer/src/nn/checkpoint.rs b/crates/minase-trainer/src/nn/checkpoint.rs
+--- a/crates/minase-trainer/src/nn/checkpoint.rs
++++ b/crates/minase-trainer/src/nn/checkpoint.rs
+@@ -143,7 +143,6 @@
+             ("weight_decay", MismatchField::WeightDecay),
+             ("lambda_res", MismatchField::LambdaRes),
+             ("batch", MismatchField::Batch),
+-            ("seed", MismatchField::Seed),
+             ("lambda", MismatchField::Lambda),
+             ("lookahead_gamma", MismatchField::LookaheadGamma),
+             ("lookahead_plies", MismatchField::LookaheadPlies),

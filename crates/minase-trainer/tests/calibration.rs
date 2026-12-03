@@ -12,7 +12,6 @@ use minase_trainer::{
     data::{
         self, CalibrateArgs, Dataset, Error, Lookahead, Outcome, Sample, TeacherCpPerLogitSource,
     },
-    nn::checkpoint::MismatchField,
     pst::{self, Args, RemovalReferenceKind},
 };
 use serde_json::{Value, json};
@@ -380,193 +379,18 @@ fn assert_derived_scale(actual: &Value, expected: f64) {
 }
 
 #[test]
-fn invalid_calibrations_fail_before_training_and_keep_typed_causes() {
+fn pst_calibration_failure_keeps_cause_without_creating_output() {
     let fixture = Fixture::new();
     let input = fixture.input("input.mnsd", 1, 1000, Origin::RandomSelfplay, true);
-    let calibration = fixture.calibrate_args(vec![input.clone()], "valid.json");
-    data::calibrate(calibration.clone()).unwrap();
-    let valid = read(&calibration.output);
-    type RejectionCase = (&'static str, fn(&mut Value), fn(&Error) -> bool);
-    let cases: &[RejectionCase] = &[
-        (
-            "format",
-            |v| v["format"] = json!("unknown"),
-            |e| matches!(e, Error::CalibrationFormat),
-        ),
-        (
-            "missing",
-            |v| v["classes"] = json!([]),
-            |e| matches!(e, Error::MissingCalibrationClass { class: 0 }),
-        ),
-        (
-            "extra",
-            |v| {
-                let mut extra = v["classes"][0].clone();
-                extra["search_budget"] = json!(20_001);
-                v["classes"].as_array_mut().unwrap().push(extra);
-            },
-            |e| matches!(e, Error::UnexpectedCalibrationClass { entry: 1 }),
-        ),
-        (
-            "duplicate",
-            |v| {
-                let extra = v["classes"][0].clone();
-                v["classes"].as_array_mut().unwrap().push(extra);
-            },
-            |e| matches!(e, Error::DuplicateCalibrationClass { entry: 1 }),
-        ),
-        (
-            "zero",
-            |v| v["classes"][0]["teacher_cp_per_logit"] = json!(0.0),
-            |e| matches!(e, Error::CalibrationScale { entry: 0 }),
-        ),
-        (
-            "negative",
-            |v| v["classes"][0]["teacher_cp_per_logit"] = json!(-1.0),
-            |e| matches!(e, Error::CalibrationScale { entry: 0 }),
-        ),
-        (
-            "null",
-            |v| v["classes"][0]["teacher_cp_per_logit"] = Value::Null,
-            |e| matches!(e, Error::CalibrationScale { entry: 0 }),
-        ),
-        (
-            "non-numeric-string",
-            |v| v["classes"][0]["teacher_cp_per_logit"] = json!("Infinity"),
-            |e| matches!(e, Error::CalibrationScale { entry: 0 }),
-        ),
-    ];
-    for (name, change, expected) in cases {
-        let mut document = valid.clone();
-        change(&mut document);
-        let mut args = fixture.train_args(vec![input.clone()], name);
-        args.teacher_cp_per_logit =
-            TeacherCpPerLogitSource::File(fixture.write_json(&format!("{name}.json"), &document));
-        let error = pst::run(args.clone()).unwrap_err();
-        assert!(
-            matches!(&error, pst::Error::Data(error) if expected(error)),
-            "{name}: {error:?}"
-        );
-        assert!(!args.output_dir.exists(), "{name}");
-    }
-    // JSON自体に表現できない非有限数も構文エラーの原因を保つ。
-    for literal in ["NaN", "Infinity", "1e999"] {
-        let path = fixture.0.join("nonfinite.json");
-        let mut document = valid.clone();
-        document["classes"][0]["teacher_cp_per_logit"] = json!("REPLACE");
-        fs::write(&path, document.to_string().replace("\"REPLACE\"", literal)).unwrap();
-        let mut args = fixture.train_args(vec![input.clone()], "nonfinite");
-        args.teacher_cp_per_logit = TeacherCpPerLogitSource::File(path);
-        assert!(matches!(
-            pst::run(args.clone()),
-            Err(pst::Error::Data(Error::CalibrationJson(_)))
-        ));
-        assert!(!args.output_dir.exists());
-    }
-}
-
-#[test]
-fn all_six_class_attributes_are_required_to_match() {
-    let fixture = Fixture::new();
-    let input = fixture.input("input.mnsd", 1, 1000, Origin::RandomSelfplay, true);
-    let calibration = fixture.calibrate_args(vec![input.clone()], "valid.json");
-    data::calibrate(calibration.clone()).unwrap();
-    for (field, changed) in [
-        ("generation_commit", json!("a".repeat(40))),
-        ("network_checksum", json!("ff".repeat(32))),
-        ("search_budget", json!(20_001)),
-        ("rule_set", json!("L0,P0,R1,E1")),
-        ("origin", json!("human-opening-selfplay")),
-        ("lookahead", json!({"gamma": 0.9, "plies": 40})),
-    ] {
-        let mut document = read(&calibration.output);
-        document["classes"][0][field] = changed;
-        let mut args = fixture.train_args(vec![input.clone()], field);
-        args.teacher_cp_per_logit =
-            TeacherCpPerLogitSource::File(fixture.write_json(&format!("{field}.json"), &document));
-        assert!(
-            matches!(
-                pst::run(args.clone()),
-                Err(pst::Error::Data(Error::UnexpectedCalibrationClass {
-                    entry: 0
-                }))
-            ),
-            "{field}"
-        );
-        assert!(!args.output_dir.exists());
-    }
-}
-
-#[test]
-fn reordered_inputs_match_by_attributes_and_allow_zero_lambda_without_entries() {
-    let fixture = Fixture::new();
-    let first = fixture.input("first.mnsd", 1, 1000, Origin::RandomSelfplay, true);
-    let second = fixture.input("second.mnsd", 2, 2000, Origin::RandomSelfplay, true);
-    let human = fixture.input("human.mnsd", 3, 0, Origin::HumanGame, true);
-    let calibration = fixture.calibrate_args(
-        vec![first.clone(), second.clone(), human.clone()],
-        "calibration.json",
-    );
-    data::calibrate(calibration.clone()).unwrap();
-    let document = read(&calibration.output);
-    assert_eq!(document["classes"].as_array().unwrap().len(), 2);
-    assert!(
-        document["classes"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .all(|v| v["origin"] != "human-game")
-    );
-    let expected = [
-        document["classes"][0]["teacher_cp_per_logit"].clone(),
-        document["classes"][1]["teacher_cp_per_logit"].clone(),
-    ];
-    assert_ne!(expected[0], expected[1]);
-    for reverse in [false, true] {
-        let inputs = if reverse {
-            vec![second.clone(), human.clone(), first.clone()]
-        } else {
-            vec![first.clone(), human.clone(), second.clone()]
-        };
-        let mut args = fixture.train_args(inputs, &format!("order-{reverse}"));
-        args.teacher_cp_per_logit = TeacherCpPerLogitSource::File(calibration.output.clone());
-        pst::run(args.clone()).unwrap();
-        let p = read(args.output_dir.join("config.json"))["preprocessing"].clone();
-        assert_eq!(
-            p["teacher_cp_per_logit"],
-            if reverse {
-                json!([expected[1], null, expected[0]])
-            } else {
-                json!([expected[0], null, expected[1]])
-            }
-        );
-        for key in [
-            "teacher_score_multiplier",
-            "teacher_cp_per_logit_at_search_bound",
-        ] {
-            assert_eq!(p[key].as_array().unwrap().get(1), Some(&Value::Null));
-        }
-    }
-    let human_calibration = fixture.calibrate_args(vec![human.clone()], "human.json");
-    data::calibrate(human_calibration.clone()).unwrap();
-    assert_eq!(read(&human_calibration.output)["classes"], json!([]));
-    for (name, inputs, lambda) in [
-        ("human-only", vec![human], 0.75),
-        ("result-only", vec![first], 0.0),
-    ] {
-        let mut args = fixture.train_args(inputs, name);
-        args.lambda = lambda;
-        args.teacher_cp_per_logit = TeacherCpPerLogitSource::File(human_calibration.output.clone());
-        pst::run(args.clone()).unwrap();
-        let p = read(args.output_dir.join("config.json"))["preprocessing"].clone();
-        for field in [
-            "teacher_cp_per_logit",
-            "teacher_score_multiplier",
-            "teacher_cp_per_logit_at_search_bound",
-        ] {
-            assert_eq!(p[field], json!([null]));
-        }
-    }
+    let mut args = fixture.train_args(vec![input], "invalid");
+    let path = fixture.0.join("invalid.json");
+    fs::write(&path, b"{}").unwrap();
+    args.teacher_cp_per_logit = TeacherCpPerLogitSource::File(path);
+    assert!(matches!(
+        pst::run(args.clone()),
+        Err(pst::Error::Data(Error::CalibrationFormat))
+    ));
+    assert!(!args.output_dir.exists());
 }
 
 #[test]
@@ -626,70 +450,6 @@ fn active_class_without_training_positions_is_rejected_even_with_a_file() {
             Err(pst::Error::Data(Error::EmptyTeacherClass { class: 1 }))
         ));
         assert!(!args.output_dir.exists());
-    }
-}
-
-#[test]
-fn resume_requires_the_same_calibration_source_and_rejects_earlier_preprocessing() {
-    let fixture = Fixture::new();
-    let input = fixture.input("input.mnsd", 1, 1000, Origin::RandomSelfplay, true);
-    let calibration = fixture.calibrate_args(vec![input.clone()], "calibration.json");
-    data::calibrate(calibration.clone()).unwrap();
-    let other_file = fixture.0.join("other.json");
-    fs::copy(&calibration.output, &other_file).unwrap();
-    let assert_rejected = |args: Args| {
-        let before = fs::read(args.output_dir.join("config.json")).unwrap();
-        assert!(matches!(
-            pst::run(args.clone()),
-            Err(pst::Error::Nn(
-                minase_trainer::nn::Error::CheckpointMismatch(MismatchField::Preprocessing)
-            ))
-        ));
-        assert_eq!(
-            fs::read(args.output_dir.join("config.json")).unwrap(),
-            before
-        );
-    };
-    for (name, source) in [
-        ("estimated", TeacherCpPerLogitSource::Calibrate),
-        (
-            "fixed",
-            TeacherCpPerLogitSource::File(calibration.output.clone()),
-        ),
-    ] {
-        let mut args = fixture.train_args(vec![input.clone()], name);
-        args.teacher_cp_per_logit = source;
-        pst::run(args.clone()).unwrap();
-        args.resume = Some(args.output_dir.clone());
-        pst::run(args.clone()).unwrap();
-        let mut changed = args.clone();
-        changed.teacher_cp_per_logit = TeacherCpPerLogitSource::File(other_file.clone());
-        assert_rejected(changed);
-        if name == "estimated" {
-            // フェーズ1の記録は固定文字列trainingと新しい配列の欠落で拒否する。
-            let path = args.output_dir.join("config.json");
-            let mut saved = read(&path);
-            let preprocessing = saved["preprocessing"].as_object_mut().unwrap();
-            preprocessing.insert("teacher_cp_per_logit_source".into(), json!("training"));
-            preprocessing.remove("teacher_score_multiplier");
-            preprocessing.remove("teacher_cp_per_logit_at_search_bound");
-            fs::write(&path, serde_json::to_vec(&saved).unwrap()).unwrap();
-            assert_rejected(args.clone());
-            let preprocessing = saved["preprocessing"].as_object_mut().unwrap();
-            let value = preprocessing.remove("teacher_cp_per_logit").unwrap();
-            preprocessing.insert("teacher_ks".into(), value);
-            fs::write(&path, serde_json::to_vec(&saved).unwrap()).unwrap();
-            assert_rejected(args);
-        } else {
-            // 同じファイルへのパス表記の違いは正規化後に同じ設定になる。
-            args.teacher_cp_per_logit =
-                TeacherCpPerLogitSource::File(fixture.0.join(".").join("calibration.json"));
-            pst::run(args.clone()).unwrap();
-            let mut changed = read(&calibration.output);
-            changed["trainer_version"] = json!("different-provenance");
-            fs::write(&calibration.output, serde_json::to_vec(&changed).unwrap()).unwrap();
-            assert_rejected(args);
-        }
     }
 }
 

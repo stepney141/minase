@@ -1,0 +1,12 @@
+diff --git a/tools/train/zero/minase_zero/train.py b/tools/train/zero/minase_zero/train.py
+--- a/tools/train/zero/minase_zero/train.py
++++ b/tools/train/zero/minase_zero/train.py
+@@ -764,7 +764,7 @@
+     optimizer.zero_grad(set_to_none=True)
+     sums = torch.zeros(len(LOSS_NAMES), dtype=torch.float32, device=fabric.device)
+     micro_batch_size = config["micro_batch_size"]
+-    scale = fabric.world_size / (config["batch_size"] // micro_batch_size)
++    scale = 1 / (config["batch_size"] // micro_batch_size)
+     for index, batch in enumerate(batches):
+         with fabric.no_backward_sync(model, enabled=index + 1 < len(batches)):
+             with compiled_forward_context():

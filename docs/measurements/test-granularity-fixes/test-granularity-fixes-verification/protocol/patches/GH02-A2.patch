@@ -1,0 +1,18 @@
+diff --git a/crates/minase/src/harness/engine/process.rs b/crates/minase/src/harness/engine/process.rs
+--- a/crates/minase/src/harness/engine/process.rs
++++ b/crates/minase/src/harness/engine/process.rs
+@@ -259,13 +259,7 @@
+             received,
+         });
+     }
+-    *checksum =
+-        Some(
+-            NetworkSha256::try_from(received).map_err(|source| NetworkError::Invalid {
+-                recorded: recorded.clone(),
+-                source,
+-            })?,
+-        );
++    *checksum = NetworkSha256::try_from(received).ok();
+     Ok(())
+ }
+ 

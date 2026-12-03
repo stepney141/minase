@@ -1,0 +1,13 @@
+diff --git a/crates/minase/src/bin/minase/lishogi_import/validation.rs b/crates/minase/src/bin/minase/lishogi_import/validation.rs
+--- a/crates/minase/src/bin/minase/lishogi_import/validation.rs
++++ b/crates/minase/src/bin/minase/lishogi_import/validation.rs
+@@ -121,9 +121,6 @@
+ 
+ /// 入力の契約を検査し、記録すべき勝敗を返す。
+ fn recorded_result(input: &input::InputGame, line: usize) -> io::Result<GameResult> {
+-    if input.initial_sfen.is_some() {
+-        return Err(data_error(ContractError::InitialSfen { line }));
+-    }
+     let reason = match input.status.as_deref() {
+         Some("resign") => WinReason::Resignation,
+         Some("royalsLost") => WinReason::RoyalCapture,

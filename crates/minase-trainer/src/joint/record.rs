@@ -166,3 +166,6 @@ pub struct Summary {
     /// 量子化誤差の検査結果。
     pub quantization: Option<QuantizationReport>,
 }
+
+#[cfg(test)]
+mod tests;

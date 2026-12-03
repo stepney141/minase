@@ -65,6 +65,36 @@ impl RepetitionHistory {
     fn may_contain(&self, key: u64) -> bool {
         self.bits[(key as usize >> 6) & 511] & (1 << (key & 63)) != 0
     }
+
+    /// 最も近い出現を、経路、対局履歴の順に新しい方から探す。
+    /// null moveの部分木では、直近のnull move直後の局面以降だけを照合する。
+    /// null moveをまたぐ反復を除く理由は`docs/adr/detect-repetition-only-after-latest-null-move.md`にある。
+    pub(super) fn find_repetition(
+        &self,
+        path_keys: &[u64],
+        null_move_boundary: Option<usize>,
+        key: u64,
+    ) -> Option<RepetitionMatch> {
+        if let Some(boundary) = null_move_boundary {
+            return path_keys[boundary..]
+                .iter()
+                .rposition(|&past| past == key)
+                .map(|index| RepetitionMatch::Path(boundary + index));
+        }
+        path_keys
+            .iter()
+            .rposition(|&past| past == key)
+            .map(RepetitionMatch::Path)
+            .or_else(|| {
+                if !self.may_contain(key) {
+                    return None;
+                }
+                self.keys
+                    .iter()
+                    .rposition(|&past| past == key)
+                    .map(RepetitionMatch::History)
+            })
+    }
 }
 
 /// ワーカー固有の探索状態を構築する。
@@ -107,7 +137,6 @@ pub(super) fn new_searcher<'a>(
         worker_index,
         root_position: position.clone(),
         generator: MoveGenerator::new(rules),
-        history_keys: &repetition_history.keys,
         repetition_history,
         path_keys: vec![repetition_key(repetition.rule(), position)],
         path_moves: Vec::new(),
@@ -284,10 +313,8 @@ pub(super) struct Searcher<'a> {
     pub(super) root_position: Position,
     /// 探索ノードでの合法手生成器。
     pub(super) generator: MoveGenerator,
-    /// 対局開始から現局面までの反復規則のキー。R2・R3では成り権保留状態を含めない。
-    pub(super) history_keys: &'a [u64],
-    /// 対局履歴の線形走査を省けるかを判定する、全ワーカー共通のフィルタ。
-    repetition_history: &'a RepetitionHistory,
+    /// 対局開始から根までの反復キーとそのフィルタ。R2・R3のキーは成り権保留状態を含めない。
+    pub(super) repetition_history: &'a RepetitionHistory,
     /// 探索経路上の反復規則のキー。R2・R3では成り権保留状態を含めない。
     pub(super) path_keys: Vec<u64>,
     /// `path_keys[i + 1]`の局面へ至る着手を`i`番目に持つスタック。
@@ -451,7 +478,8 @@ impl Searcher<'_> {
             (&[][..], &self.path_keys[boundary..])
         } else {
             // 履歴があるときは末尾の根を除き、経路の先頭で1回だけ数える。
-            let history = &self.history_keys[..self.history_keys.len().saturating_sub(1)];
+            let keys = &self.repetition_history.keys;
+            let history = &keys[..keys.len().saturating_sub(1)];
             (history, self.path_keys.as_slice())
         };
         history
@@ -461,33 +489,6 @@ impl Searcher<'_> {
             .take(limit)
             .count()
             == limit
-    }
-
-    /// 同一局面の最も近い出現を、経路、対局履歴の順に新しい方から探す。
-    /// null moveの部分木では、直近のnull move直後の局面以降だけを照合する。
-    ///
-    /// 呼び出しの時点、反復時の返り値、置換表への保存範囲は[`Self::search_move`]に従う。
-    /// null moveをまたぐ反復を除く理由は`docs/adr/detect-repetition-only-after-latest-null-move.md`にある。
-    pub(super) fn find_repetition(&self, key: u64) -> Option<RepetitionMatch> {
-        if let Some(boundary) = self.null_move_boundary {
-            return self.path_keys[boundary..]
-                .iter()
-                .rposition(|&past| past == key)
-                .map(|index| RepetitionMatch::Path(boundary + index));
-        }
-        self.path_keys
-            .iter()
-            .rposition(|&past| past == key)
-            .map(RepetitionMatch::Path)
-            .or_else(|| {
-                if !self.repetition_history.may_contain(key) {
-                    return None;
-                }
-                self.history_keys
-                    .iter()
-                    .rposition(|&past| past == key)
-                    .map(RepetitionMatch::History)
-            })
     }
 
     /// 第31条R1の攻撃側を最も近い出現から現在の着手までの1周で判定する。
@@ -517,7 +518,7 @@ impl Searcher<'_> {
         let start = match repeated {
             RepetitionMatch::Path(index) => index,
             RepetitionMatch::History(index) => {
-                let plies = self.history_keys.len() - 1 - index;
+                let plies = self.repetition_history.keys.len() - 1 - index;
                 let last_mover = self.root_position.side_to_move().opposite();
                 for color in Color::ALL {
                     let moves = plies / 2 + usize::from(plies % 2 == 1 && color == last_mover);

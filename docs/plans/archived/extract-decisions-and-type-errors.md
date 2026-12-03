@@ -9,14 +9,14 @@ SP01は、オンライン対局サイトLishogiの棋譜から対局の開始局
 SP17は、自己対局で学習用の棋譜を作る処理のエラーが、どの対局のどの操作で起きたかを文字列にしか持たない問題である。
 方式は、AC28とAC30では結果のまとめを固定の入力で呼べる関数に、SP01では1つの候補局面の採否と記録を関数に、SP17では対局番号と操作と原因を持つエラーの型にすることである。
 完了条件は、本書が挙げる誤りを実装へ一時的に入れる（変異と呼ぶ）と書き直したテストが失敗すること、テスト専用の欄`worker_stats`が本番の型から消えること、ならびに探索の結果、開始局面の出力、および自己対局の棋譜と統計が変わらないことである。
-同じ監査のPR21（USIのオプション`Threads`の上限256の検査）は、[テストを判断のある段で検査する形に直す設計書](../test-granularity-fixes.md)へ移した。
+同じ監査のPR21（USIのオプション`Threads`の上限256の検査）は、[テストを判断のある段で検査する形に直す設計書](test-granularity-fixes.md)へ移した。
 
 ## 状態
 
 本書は完了時点で凍結した記録であり、以後の変更を反映しない。現行の仕様はコードのコメントに、設計判断は[docs/adr/](../../adr/README.md)にある。
 状態は完了（採用）である。2026年12月2日に起案し、2026年12月3日に着手して、同じ日にフェーズ1〜3を終えた。
 起案の根拠は、テスト監査の[適用の記録](../../audits/test-audit-2026-12-02/cleanup.md)の「設計が要る残件」である。
-PR21は、履歴の表の確保の時期を変える[テストを判断のある段で検査する形に直す設計書](../test-granularity-fixes.md)に依存するので、2026年12月3日にそちらへ移した。テストの粒度の点検（[2026年12月2日の点検](../../audits/test-granularity-2026-12-02.md)）が本書について挙げた候補GP03〜GP05、GS08、およびGH22も、同じ日に本書へ反映した。
+PR21は、履歴の表の確保の時期を変える[テストを判断のある段で検査する形に直す設計書](test-granularity-fixes.md)に依存するので、2026年12月3日にそちらへ移した。テストの粒度の点検（[2026年12月2日の点検](../../audits/test-granularity-2026-12-02.md)）が本書について挙げた候補GP03〜GP05、GS08、およびGH22も、同じ日に本書へ反映した。
 完了条件の1から6はすべて満たした。書き直したテストは、各フェーズの完了の条件に挙げた変異をすべて検出し、テスト専用の欄`worker_stats`は本番の型`SearchOutcome`から消えた。αβ探索の`bench`の局面ごとのノード数と最善手、Lishogiの棋譜から集めた開始局面の出力、および自己対局の棋譜と統計は、変更を入れる前のビルドと一致した（[検証の記録](../../measurements/extract-decisions-and-type-errors/extract-decisions-and-type-errors-verification.md)）。
 切り出した関数とエラーの型が従う定めは、それぞれのコードのコメント（`crates/minase/src/search/alphabeta/team.rs`の`summarize_worker_outcomes`、`crates/minase/src/bin/minase/lishogi_import/label.rs`の`record_opening_candidate`、`crates/minase/src/bin/minase/selfplay_gen/play.rs`の`PlayError`、および`crates/minase/src/datagen/opening.rs`の`CandidateError`）へ移した。新しいADRは書いていない。本書の設計判断は、[テスト専用のコードを本番の型と関数に置かないADR](../../adr/keep-test-only-code-out-of-production-types-and-functions.md)の適用であり、関数ごとの理由はコメントで足りるからである。
 
@@ -50,12 +50,12 @@ SP17では失敗したときの標準エラーの文言が変わるが、終了�
 
 - Lishogiの取り込みでの開始局面の書き出し（`lishogi_import/mod.rs`）の切り出し。監査の要求（報告とファイルの完全な一致）は適用済みであり、残件に含まれない。
 - 自己対局の生成を出力の層（`selfplay_gen/output.rs`）から実際に走らせて、新しいエラーの型が届くことを確かめる検査。その検査には約31 MBのネットをテストの中で組み立てる必要がある。エラーの型の変換と原因の連鎖は、ネットを使わずに検査する（「自己対局の生成のエラー」節）。
-- 監査の候補のうち、時刻の扱いに関わるもの（[時刻と処理の進み具合をテストから与える設計書](deterministic-timing-tests.md)）、テストの道具と実行環境に関わるもの（[テストの道具と実行環境の設計書](../test-tooling-and-environments.md)）、およびPR21（[テストを判断のある段で検査する形に直す設計書](../test-granularity-fixes.md)）。
+- 監査の候補のうち、時刻の扱いに関わるもの（[時刻と処理の進み具合をテストから与える設計書](deterministic-timing-tests.md)）、テストの道具と実行環境に関わるもの（[テストの道具と実行環境の設計書](../test-tooling-and-environments.md)）、およびPR21（[テストを判断のある段で検査する形に直す設計書](test-granularity-fixes.md)）。
 
 ## 依存関係
 
 先に完了している必要のある設計書はない。
-上の設計書とは、αβ探索のテスト（`crates/minase/src/search/alphabeta/tests/`）を共通に変える。[テストを判断のある段で検査する設計書](../test-granularity-fixes.md)は、本書と同じ`run_search_with_workers`（`crates/minase/src/search/alphabeta/team.rs`）の、探索の開始処理と時間予算の箇所を変え、本書は同じ関数の末尾のまとめを変える。同じ関数の別の箇所なので、機能の上の順序の依存はない。[時刻と処理の進み具合の設計書](deterministic-timing-tests.md)は、αβ探索の時間管理のテストを検証の比較に使うだけで、変えない。どの設計書から進めてもよい。
+上の設計書とは、αβ探索のテスト（`crates/minase/src/search/alphabeta/tests/`）を共通に変える。[テストを判断のある段で検査する設計書](test-granularity-fixes.md)は、本書と同じ`run_search_with_workers`（`crates/minase/src/search/alphabeta/team.rs`）の、探索の開始処理と時間予算の箇所を変え、本書は同じ関数の末尾のまとめを変える。同じ関数の別の箇所なので、機能の上の順序の依存はない。[時刻と処理の進み具合の設計書](deterministic-timing-tests.md)は、αβ探索の時間管理のテストを検証の比較に使うだけで、変えない。どの設計書から進めてもよい。
 同じファイルを変える作業が重なったときは、後からマージするほうが衝突を解消する。
 
 ## 設計判断

@@ -266,6 +266,14 @@ fn resume_fills_the_lowest_gap_and_preserves_later_records() {
         "{}",
         String::from_utf8_lossy(&initial.stderr)
     );
+    let value = json_file(&run_dir.join("manifest.json"));
+    assert_eq!(value["format_version"], 8);
+    assert!(value.get("runner").is_none());
+    assert!(value.get("cpu").is_none());
+    assert_eq!(
+        value["candidate"]["identity"],
+        serde_json::json!({"kind": "random"})
+    );
     let pair2 = run_dir.join("pairs/00000000000000000002.json");
     let pair2_before = read_pair(&run_dir, 2);
     let pair3 = run_dir.join("pairs/00000000000000000003.json");
@@ -329,100 +337,12 @@ fn ponder_invalid_conditions_do_not_create_run_directory() {
     assert!(!run_dir.exists());
 }
 
-// 再開時の先読み統計は、新規実行したペアと再開以前の確定済みペアを含む保存記録の全件から集計する。
-#[test]
-fn ponder_resume_replays_all_counts() {
-    let run_dir = run_directory();
-    let run = |operation, pairs, ponder| {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_minase"));
-        command.args(["match", "run"]).arg(operation).arg(&run_dir);
-        if operation == "--resume" {
-            command.args(["--target-pairs", pairs]);
-        } else {
-            command.args([
-                "--rules",
-                "JCSA",
-                "--seed",
-                "1234",
-                "--each",
-                "time=10000+100",
-                "--max-ply",
-                "16",
-                "--concurrency",
-                "1",
-            ]);
-            if ponder {
-                command.arg("--ponder");
-            }
-            command.args(["elo", "--pairs", pairs]);
-        }
-        command.output().unwrap()
-    };
-
-    let first = run("--run-dir", "1", true);
-    assert!(
-        first.status.success(),
-        "{}",
-        String::from_utf8_lossy(&first.stderr)
-    );
-    let pair_dir = run_dir.join("pairs");
-    let resumed = run("--resume", "2", true);
-    assert!(
-        resumed.status.success(),
-        "{}",
-        String::from_utf8_lossy(&resumed.stderr)
-    );
-    let mut moves = [0_u64; 2];
-    for path in std::fs::read_dir(&pair_dir).unwrap() {
-        let record: serde_json::Value =
-            serde_json::from_slice(&std::fs::read(path.unwrap().path()).unwrap()).unwrap();
-        for game in record["games"].as_array().unwrap() {
-            for turn in game["turns"].as_array().unwrap() {
-                if turn["response"]["kind"] == "move" {
-                    moves[usize::from(turn["side"] != game["candidate_color"])] += 1;
-                }
-            }
-        }
-    }
-    let text = String::from_utf8(resumed.stdout).unwrap();
-    for (name, count) in ["candidate", "baseline"].into_iter().zip(moves) {
-        assert!(count > 0);
-        assert!(text.contains(&format!(
-            "ponder {name}: predictions=0 illegal_predictions=0 go_ponder=0 hits=0 moves={count}"
-        )));
-    }
-}
-
 fn json_file(path: &std::path::Path) -> serde_json::Value {
     serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap()
 }
 
 fn write_json(path: &std::path::Path, value: &serde_json::Value) {
     std::fs::write(path, serde_json::to_vec(value).unwrap()).unwrap();
-}
-
-fn small_run(path: &std::path::Path) {
-    let output = Command::new(env!("CARGO_BIN_EXE_minase"))
-        .args(["match", "run", "--rules", "JCSA", "--run-dir"])
-        .arg(path)
-        .args([
-            "--seed",
-            "42",
-            "--max-ply",
-            "16",
-            "--concurrency",
-            "1",
-            "elo",
-            "--pairs",
-            "1",
-        ])
-        .output()
-        .unwrap();
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
 }
 
 // 版8の読み手を新規対局の書き手を経由せずに検証する。完了済みペアでは両局とも
@@ -513,6 +433,84 @@ fn resume_run(path: &std::path::Path, args: &[&str]) -> std::process::Output {
         .unwrap()
 }
 
+#[test]
+fn resume_reports_ponder_counts_from_both_saved_pairs() {
+    use serde_json::json;
+
+    let dir = run_directory();
+    resume_fixture(&dir, json!({"kind": "elo"}), 2, 0);
+    let manifest_path = dir.join("manifest.json");
+    let mut manifest = json_file(&manifest_path);
+    manifest["seed"] = json!(1701);
+    manifest["ponder"] = json!(true);
+    for player in ["candidate", "baseline"] {
+        manifest[player]["limit"] =
+            json!({"kind": "time", "base_ms": 10000, "increment_ms": 100, "byoyomi_ms": 0});
+    }
+    write_json(&manifest_path, &manifest);
+    for (number, record) in [
+        (1, include_bytes!("fixtures/ponder-pair-1.json").as_slice()),
+        (2, include_bytes!("fixtures/ponder-pair-2.json").as_slice()),
+    ] {
+        std::fs::write(dir.join("pairs").join(format!("{number:020}.json")), record).unwrap();
+    }
+
+    let output = resume_run(&dir, &[]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let text = String::from_utf8(output.stdout).unwrap();
+    // 保存済みの第1ペアは候補1回・基準2回の的中、第2ペアは基準だけが1回的中する。
+    assert_eq!(
+        unique_line(&text, "ponder candidate: "),
+        "predictions=1 illegal_predictions=0 go_ponder=1 hits=1 moves=5"
+    );
+    assert_eq!(
+        unique_line(&text, "ponder baseline: "),
+        "predictions=3 illegal_predictions=0 go_ponder=3 hits=3 moves=5"
+    );
+}
+
+// 3つとも1勝1敗のペア。擬似度数0.001の制約付き多項尤度を60桁の十進演算で最大化した値。
+const BALANCED_GSPRT_LLRS: [f64; 3] = [0.015_039_886_97, 0.030_580_902_12, 0.046_121_399_08];
+
+fn assert_balanced_gsprt_output(text: &str, expected: &[f64]) {
+    let mut rows = text
+        .lines()
+        .filter_map(|line| line.strip_prefix("statistics: "));
+    for (index, &expected_llr) in expected.iter().enumerate() {
+        let count = index + 1;
+        let row = rows
+            .next()
+            .unwrap_or_else(|| panic!("missing statistics for pair {count}"));
+        let (llr, decision) = row
+            .strip_prefix(&format!(
+                "valid_pairs={count} pentanomial=[0, 0, {count}, 0, 0] llr="
+            ))
+            .unwrap_or_else(|| panic!("pair {count}: {row}"))
+            .split_once(" decision=")
+            .unwrap();
+        assert!(
+            (llr.parse::<f64>().unwrap() - expected_llr).abs() < 1e-9,
+            "pair {count}: {row}"
+        );
+        assert_eq!(decision, "pending");
+    }
+    assert!(
+        rows.next().is_none(),
+        "extra statistics after {} pairs",
+        expected.len()
+    );
+    let final_llr = unique_line(text, "llr: ").parse::<f64>().unwrap();
+    assert!(
+        (final_llr - expected.last().unwrap()).abs() < 1e-9,
+        "final LLR: {final_llr}"
+    );
+    assert_eq!(unique_line(text, "decision: "), "pending");
+}
+
 fn small_gsprt_run(path: &std::path::Path, hypotheses: &[&str]) -> std::process::Output {
     Command::new(env!("CARGO_BIN_EXE_minase"))
         .args(["match", "run", "--rules", "JCSA", "--run-dir"])
@@ -536,7 +534,7 @@ fn small_gsprt_run(path: &std::path::Path, hypotheses: &[&str]) -> std::process:
 // 仮説指定の契約: 新規実行で保存した値を逐次判定と最終サマリに使う。
 #[cfg(unix)]
 #[test]
-fn gsprt_records_hypotheses_and_uses_them_for_each_llr() {
+fn non_default_hypotheses_reach_manifest_and_statistics_output() {
     let parent = run_directory();
     std::fs::create_dir(&parent).unwrap();
     let engine = parent.join("resign.sh");
@@ -573,7 +571,7 @@ done
             &player,
             "gsprt",
             "--max-pairs",
-            "3",
+            "1",
             "--elo0",
             elo0,
             "--elo1",
@@ -596,34 +594,10 @@ done
             "kind": "gsprt", "h0_elo": h0, "h1_elo": h1, "alpha": 0.05, "beta": 0.05
         })
     );
-    // 擬似度数0.001の制約付き多項尤度を、60桁の十進演算で独立に最大化した値。
-    let reference = [0.015_039_886_97, 0.030_580_902_12, 0.046_121_399_08];
-    let mut statistics = text
-        .lines()
-        .filter_map(|line| line.strip_prefix("statistics: "));
-    for (index, expected) in reference.into_iter().enumerate() {
-        let k = index + 1;
-        let line = statistics
-            .next()
-            .unwrap_or_else(|| panic!("missing statistics for pair {k}"));
-        let tail = line
-            .strip_prefix(&format!(
-                "valid_pairs={k} pentanomial=[0, 0, {k}, 0, 0] llr="
-            ))
-            .unwrap_or_else(|| panic!("incorrect statistics for pair {k}: {line}"));
-        let (llr, decision) = tail.split_once(" decision=").unwrap();
-        assert!(
-            (llr.parse::<f64>().unwrap() - expected).abs() < 1e-9,
-            "{line}"
-        );
-        assert_eq!(decision, "pending");
+    assert_balanced_gsprt_output(&text, &BALANCED_GSPRT_LLRS[..1]);
+    for game in read_pair(&dir, 1).games {
+        assert!(matches!(game.turns.as_slice(), [turn] if turn.response == TurnResponse::Resigned));
     }
-    assert!(
-        statistics.next().is_none(),
-        "more than three pairs were counted"
-    );
-    assert!((unique_line(&text, "llr: ").parse::<f64>().unwrap() - reference[2]).abs() < 1e-9);
-    assert_eq!(unique_line(&text, "decision: "), "pending");
 }
 
 #[test]
@@ -640,7 +614,7 @@ fn gsprt_resume_checks_only_explicit_hypotheses_without_changing_saved_condition
     // elo0だけの照合時に、新規実行の既定elo1=10と比較して拒否しないことも検証する。
     resume_fixture(
         &dir,
-        serde_json::json!({"kind":"gsprt", "h0_elo":20.0, "h1_elo":30.0, "alpha":0.05, "beta":0.05}),
+        serde_json::json!({"kind":"gsprt", "h0_elo":-12.5, "h1_elo":7.25, "alpha":0.05, "beta":0.05}),
         3,
         3,
     );
@@ -648,15 +622,17 @@ fn gsprt_resume_checks_only_explicit_hypotheses_without_changing_saved_condition
         .into_iter()
         .map(|file| (dir.join(file), std::fs::read(dir.join(file)).unwrap()))
         .collect();
-    let args = ["gsprt", "--elo0", "20"];
+    let args = ["gsprt", "--elo0", "-12.5"];
     let output = resume_run(&dir, &args);
     assert!(
         output.status.success(),
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
-    assert!(String::from_utf8_lossy(&output.stdout).contains("hypotheses: elo0=20 elo1=30\n"));
-    let (flag, value) = ("--elo1", "31");
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert!(text.contains("hypotheses: elo0=-12.5 elo1=7.25\n"));
+    assert_balanced_gsprt_output(&text, &BALANCED_GSPRT_LLRS);
+    let (flag, value) = ("--elo1", "7.5");
     let output = resume_run(&dir, &["--target-pairs", "4", "gsprt", flag, value]);
     assert!(!output.status.success());
     let error = String::from_utf8_lossy(&output.stderr);
@@ -674,9 +650,9 @@ fn gsprt_resume_checks_only_explicit_hypotheses_without_changing_saved_condition
             "4",
             "gsprt",
             "--elo0",
-            "20",
+            "-12.5",
             "--elo1",
-            "30",
+            "7.25",
         ],
     );
     assert!(
@@ -691,17 +667,6 @@ fn gsprt_resume_checks_only_explicit_hypotheses_without_changing_saved_condition
 // runnerと測定機の変更は再開を拒否する条件にせず、変更を通知して今回の起動情報を記録する。
 #[test]
 fn resume_records_only_invocations_that_execute_games() {
-    let dir = run_directory();
-    small_run(&dir);
-    let value = json_file(&dir.join("manifest.json"));
-    assert_eq!(value["format_version"], 8);
-    assert!(value.get("runner").is_none());
-    assert!(value.get("cpu").is_none());
-    assert_eq!(
-        value["candidate"]["identity"],
-        serde_json::json!({"kind": "random"})
-    );
-
     let dir = run_directory();
     resume_fixture(&dir, serde_json::json!({"kind":"elo"}), 1, 1);
     let manifest = std::fs::read(dir.join("manifest.json")).unwrap();
@@ -1348,66 +1313,67 @@ fn additional_options_reject_random_before_engine_start() {
     assert!(!dir.exists());
 }
 
-// 再開と集計は、版7の記録と、版8の必須欄が欠落した記録をどちらも変更せず拒否する。
-#[test]
-fn old_manifests_and_missing_engine_fields_are_rejected_without_writes() {
+fn old_manifest_fixture() -> Directory {
     let dir = run_directory();
-    resume_fixture(&dir, serde_json::json!({"kind":"elo"}), 1, 1);
-    let original = json_file(&dir.join("manifest.json"));
-    let history = std::fs::read(dir.join("invocations.json")).unwrap();
-    let summary = std::fs::read(dir.join("summary.json")).unwrap();
-    for missing in [
-        None,
-        Some(("candidate", "options")),
-        Some(("baseline", "network_sha256")),
-    ] {
-        let mut manifest = original.clone();
-        let message = if let Some((side, field)) = missing {
-            assert!(
-                manifest[side]
-                    .as_object_mut()
-                    .unwrap()
-                    .remove(field)
-                    .is_some()
-            );
-            format!("missing field `{field}`")
-        } else {
-            manifest["format_version"] = serde_json::json!(7);
-            for side in ["candidate", "baseline"] {
-                manifest[side].as_object_mut().unwrap().remove("options");
-            }
-            "version 7".to_owned()
-        };
-        write_json(&dir.join("manifest.json"), &manifest);
-        let before = std::fs::read(dir.join("manifest.json")).unwrap();
-        let output = resume_run(&dir, &[]);
-        assert!(!output.status.success());
-        assert!(
-            String::from_utf8_lossy(&output.stderr).contains(&message),
-            "{}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-        let output = Command::new(env!("CARGO_BIN_EXE_minase"))
-            .args(["match", "report", "--run-dir"])
-            .arg(&dir)
-            .output()
-            .unwrap();
-        assert!(!output.status.success());
-        let report_message = if missing.is_some() {
-            message
-        } else {
-            "found 7".to_owned()
-        };
-        assert!(
-            String::from_utf8_lossy(&output.stderr).contains(&report_message),
-            "{}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-        assert_eq!(std::fs::read(dir.join("manifest.json")).unwrap(), before);
-        assert_eq!(
-            std::fs::read(dir.join("invocations.json")).unwrap(),
-            history
-        );
-        assert_eq!(std::fs::read(dir.join("summary.json")).unwrap(), summary);
-    }
+    resume_fixture(&dir, serde_json::json!({"kind": "elo"}), 1, 1);
+    let path = dir.join("manifest.json");
+    let mut manifest = json_file(&path);
+    manifest["format_version"] = serde_json::json!(7);
+    manifest["candidate"]
+        .as_object_mut()
+        .unwrap()
+        .remove("options");
+    write_json(&path, &manifest);
+    dir
+}
+
+fn run_files(dir: &Path) -> std::collections::BTreeMap<std::path::PathBuf, Vec<u8>> {
+    let files = |root: &Path| {
+        std::fs::read_dir(root)
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+    };
+    let pairs = dir.join("pairs");
+    files(dir)
+        .filter(|path| path != &pairs)
+        .chain(files(&pairs))
+        .map(|path| {
+            let bytes = std::fs::read(&path).unwrap();
+            (path, bytes)
+        })
+        .collect()
+}
+
+#[test]
+fn resume_cli_rejects_invalid_manifest_without_writes() {
+    let dir = old_manifest_fixture();
+    let before = run_files(&dir);
+    let output = resume_run(&dir, &[]);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(output.stdout.is_empty());
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        error.contains("unsupported manifest format version 7"),
+        "{error}"
+    );
+    assert_eq!(run_files(&dir), before);
+}
+
+#[test]
+fn report_cli_rejects_invalid_manifest_without_writes() {
+    let dir = old_manifest_fixture();
+    let before = run_files(&dir);
+    let output = Command::new(env!("CARGO_BIN_EXE_minase"))
+        .args(["match", "report", "--run-dir"])
+        .arg(&dir)
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    assert!(output.stdout.is_empty());
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        error.contains("requires format version") && error.contains("found 7"),
+        "{error}"
+    );
+    assert_eq!(run_files(&dir), before);
 }

@@ -1,0 +1,18 @@
+--- a/crates/minase/src/search/handle.rs
++++ b/crates/minase/src/search/handle.rs
+@@ -113,12 +113,9 @@
+ 
+ fn record_ponderhit(hit_ns: &AtomicU64, elapsed: Duration) {
+     let elapsed = elapsed.as_nanos().min(u128::from(u64::MAX - 1)) as u64;
+-    let _ = hit_ns.compare_exchange(
+-        u64::MAX,
+-        elapsed,
+-        AtomicOrdering::Relaxed,
+-        AtomicOrdering::Relaxed,
+-    );
++    let _ = hit_ns.fetch_update(AtomicOrdering::Relaxed, AtomicOrdering::Relaxed, |old| {
++        (old != 0).then_some(elapsed)
++    });
+ }
+ 
+ /// Control handle for signaling stop and ponderhit to a single-threaded search running on the

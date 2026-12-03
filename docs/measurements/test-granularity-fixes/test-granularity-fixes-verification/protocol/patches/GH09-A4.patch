@@ -1,0 +1,13 @@
+diff --git a/crates/minase/src/protocol/usi.rs b/crates/minase/src/protocol/usi.rs
+--- a/crates/minase/src/protocol/usi.rs
++++ b/crates/minase/src/protocol/usi.rs
+@@ -791,7 +791,8 @@
+     /// 投了しても`Engine`の対局状態は変えない。
+     /// 既定の閾値は[`DEFAULT_RESIGN_VALUE`]に従う。
+     fn should_resign(&self, score: i32, depth: u32) -> bool {
+-        depth >= 1 && score <= -self.resign_value && !search::in_repetition_band(score)
++        let _ = depth;
++        score <= -self.resign_value && !search::in_repetition_band(score)
+     }
+ 
+     /// 規則の未設定を表す握手列を、次の順に出力する。

@@ -1,0 +1,20 @@
+diff --git a/crates/minase/src/bin/minase/selfplay_gen/output.rs b/crates/minase/src/bin/minase/selfplay_gen/output.rs
+--- a/crates/minase/src/bin/minase/selfplay_gen/output.rs
++++ b/crates/minase/src/bin/minase/selfplay_gen/output.rs
+@@ -797,6 +797,7 @@
+                 .map(|number| number as u32)
+         })
+         .collect::<Vec<_>>();
++    let completed_had_chunks = !completed.is_empty();
+     let next = AtomicUsize::new(0);
+     let stop = AtomicBool::new(false);
+     let (sender, receiver) =
+@@ -837,7 +838,7 @@
+                                 let opening = game_number
+                                     .checked_sub(1)
+                                     .and_then(|number| usize::try_from(number).ok())
+-                                    .and_then(|index| items.get(index))
++                                    .and_then(|game_index| items.get(if !completed_had_chunks || concurrency.get() == 1 { game_index } else { index }))
+                                     .ok_or(OutputError::UnexpectedGame(game_number))?;
+                                 play_game_from_opening(
+                                     nnue,

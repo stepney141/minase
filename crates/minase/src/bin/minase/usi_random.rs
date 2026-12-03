@@ -254,6 +254,7 @@ mod tests {
                 &mut output,
             )
             .unwrap();
+        drop(engine);
         let output = String::from_utf8(output).unwrap();
         let lines: Vec<_> = output.lines().collect();
         assert!(lines.iter().any(|line| line.starts_with("id name ")));
@@ -280,6 +281,23 @@ mod tests {
                 .count(),
             2
         );
+    }
+
+    #[test]
+    fn random_isready_leaves_search_resources_unprepared() {
+        use minase::protocol::usi::test_util::assert_unprepared_alpha_beta;
+
+        let mut engine = RandomUsi::new();
+        assert_unprepared_alpha_beta(&engine.protocol);
+        let mut output = Vec::new();
+        engine
+            .run(
+                &mut Cursor::new("setoption name RuleSet value JCSA\nisready\n"),
+                &mut output,
+            )
+            .unwrap();
+        assert_eq!(output, b"readyok\n");
+        assert_unprepared_alpha_beta(&engine.protocol);
     }
 
     #[test]

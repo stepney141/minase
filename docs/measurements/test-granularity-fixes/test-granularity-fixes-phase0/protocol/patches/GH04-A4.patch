@@ -1,0 +1,12 @@
+diff --git a/crates/minase/src/protocol/cecp.rs b/crates/minase/src/protocol/cecp.rs
+--- a/crates/minase/src/protocol/cecp.rs
++++ b/crates/minase/src/protocol/cecp.rs
+@@ -175,7 +175,7 @@
+         if self.engine.is_none() && matches!(command, "new" | "go" | "setboard" | "usermove") {
+             writeln!(output, "Error ({RuleSetNotSet}): {command}")?;
+             output.flush()?;
+-            return if command == "new" {
++            return if matches!(command, "new" | "go") {
+                 Err(RuleSetNotSet.into())
+             } else {
+                 Ok(LineAction::Continue)

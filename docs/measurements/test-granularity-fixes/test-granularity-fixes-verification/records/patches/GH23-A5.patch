@@ -1,0 +1,12 @@
+diff --git a/crates/minase/src/bin/minase/lishogi_import/validation.rs b/crates/minase/src/bin/minase/lishogi_import/validation.rs
+--- a/crates/minase/src/bin/minase/lishogi_import/validation.rs
++++ b/crates/minase/src/bin/minase/lishogi_import/validation.rs
+@@ -130,7 +130,7 @@
+         Some("bareKing") => WinReason::BareKing,
+         _ => return Err(data_error(ContractError::Status { line })),
+     };
+-    let winner = winner(input).ok_or_else(|| data_error(ContractError::Winner { line }))?;
++    let winner = winner(input).ok_or_else(|| data_error(ContractError::Status { line }))?;
+     Ok(GameResult::Win { winner, reason })
+ }
+ 

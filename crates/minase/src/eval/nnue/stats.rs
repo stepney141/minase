@@ -94,3 +94,6 @@ pub(super) fn take(destination: &SharedStats) -> AccumulatorStats {
             .expect("accumulator statistics mutex poisoned"),
     )
 }
+
+#[cfg(test)]
+mod tests;

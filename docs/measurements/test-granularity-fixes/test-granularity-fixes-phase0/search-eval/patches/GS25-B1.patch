@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/searcher.rs
++++ b/crates/minase/src/search/searcher.rs
+@@ -471,7 +471,7 @@
+         logits.clear();
+         values.clear();
+         match self {
+-            Self::AlphaBeta(_) => Err(super::EvaluationError::UnsupportedSearch),
++            Self::AlphaBeta(_) => Err(super::EvaluationError::NotPrepared),
+             Self::Mcts(engine) => engine.evaluate(queries, logits, values),
+         }
+     }

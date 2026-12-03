@@ -1,0 +1,12 @@
+diff --git a/crates/minase-trainer/src/fm/train.rs b/crates/minase-trainer/src/fm/train.rs
+--- a/crates/minase-trainer/src/fm/train.rs
++++ b/crates/minase-trainer/src/fm/train.rs
+@@ -495,7 +495,7 @@
+     norm: GradientNorm,
+ ) -> std::result::Result<(), ContractError> {
+     recorded.push(norm);
+-    if recorded.len() == 5 && recorded.iter().all(|g| g.embedding == 0.0) {
++    if recorded.len() == 4 && recorded.iter().all(|g| g.embedding == 0.0) {
+         return Err(ContractError::ZeroGradient(GradientGroup::Embedding));
+     }
+     Ok(())

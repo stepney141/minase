@@ -1,0 +1,13 @@
+diff --git a/crates/minase/src/bin/minase/spsa_runner/engine.rs b/crates/minase/src/bin/minase/spsa_runner/engine.rs
+--- a/crates/minase/src/bin/minase/spsa_runner/engine.rs
++++ b/crates/minase/src/bin/minase/spsa_runner/engine.rs
+@@ -132,8 +132,7 @@
+ ) -> Result<bool, ResumeError> {
+     check_engine_identity(manifest, identity, sha256)?;
+     Ok(
+-        matches!(manifest.engine, EngineIdentity::Commit { .. })
+-            && sha256 != manifest.engine_sha256,
++        matches!(&manifest.engine, EngineIdentity::Commit { sha256: saved, .. } if sha256 != saved),
+     )
+ }
+ 

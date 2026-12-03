@@ -1,0 +1,77 @@
+GS18-A1	GS18	S/eval/nnue/input/half_kp_vm.rs::HalfKpVm::context	王なしで太子2枚を検出した場合に複数太子と分類する代わりに、王駒欠落と分類する。	S/eval/nnue/input/tests.rs::article_20_anchor_errors_and_root_candidate_checks	ネット、置換表、履歴、実探索、子プロセス
+GS18-A1	S/eval/nnue/input/half_kp_vm.rs::HalfKpVm::context	_ => return Err(AnchorError::MultiplePrinces { color: perspective }),	_ => return Err(AnchorError::MissingRoyal { color: perspective }),
+GS18-A2	GS18	S/eval/nnue/input/half_kp_vm.rs::HalfKpVm::check_search_root	太子と未成酔象の合計で将来の候補を数える代わりに、既に盤上にいる太子だけを数える。	S/eval/nnue/input/tests.rs::article_20_anchor_errors_and_root_candidate_checks	ネット、置換表、履歴、実探索、子プロセス
+GS18-A2	S/eval/nnue/input/half_kp_vm.rs::HalfKpVm::check_search_root	if princes as usize + elephants > 1 {	if princes > 1 && princes as usize + elephants > 1 {
+GS18-A3	GS18	S/eval/nnue/input/half_kp_vm.rs::HalfKpVm::check_search_root	王が2枚なら拒否する代わりに、王が3枚になるまで受理する。	S/eval/nnue/input/tests.rs::article_20_anchor_errors_and_root_candidate_checks	ネット、置換表、履歴、実探索、子プロセス
+GS18-A3	S/eval/nnue/input/half_kp_vm.rs::HalfKpVm::check_search_root	if kings > 1 {	if kings > 2 {
+GS18-B1	GS18	S/search/handle.rs::search	同期入口で根エラーを返す代わりに、検査結果を捨てて探索へ進む。	T/network.rs::synchronous_search_propagates_an_unsupported_root	学習済みネット、既定容量の置換表、子プロセス、拒否時の実探索
+GS18-B1	S/search/handle.rs::search	    nnue.check_search_root(snapshot.position())\n        .map_err(SearchError::UnsupportedRoot)?;	    let _ = nnue.check_search_root(snapshot.position());
+GS18-B2	GS18	A/team.rs::run_search_on_current_thread	現在スレッドの入口で根エラーを返す代わりに、検査結果を捨てて探索へ進む。	T/network.rs::current_thread_search_propagates_an_unsupported_root	学習済みネット、既定容量の置換表、子プロセス、拒否時の実探索
+GS18-B2	A/team.rs::run_search_on_current_thread	    weights\n        .check_search_root(snapshot.position())\n        .map_err(SearchError::UnsupportedRoot)?;	    let _ = weights.check_search_root(snapshot.position());
+GS18-B3	GS18	A/engine.rs::Engine::start	非同期入口の根エラーをUnsupportedRootとして返す代わりに、未準備と分類する。	T/network.rs::background_search_propagates_an_unsupported_root	学習済みネット、既定容量の置換表、重みファイル往復、子プロセス、拒否時の実探索
+GS18-B3	A/engine.rs::Engine::start	if let Err(error) = nnue.check_search_root(&snapshot.position) {	if nnue.check_search_root(&snapshot.position).is_err() {
+GS18-B3	A/engine.rs::Engine::start	error: StartError::UnsupportedRoot(error),	error: StartError::NotPrepared,
+GS18-B4	GS18	N/mod.rs::Network::check_search_root	王駒の一意性をSimpleだけに要求する代わりに、A型のLayerStackにも要求する。	T/network.rs::layer_stack_accepts_a_root_without_unique_half_kp_anchors	Simpleのネット、学習済みネット、既定容量の置換表、子プロセス
+GS18-B4	N/mod.rs::Network::check_search_root	Self::LayerStack(_) => Ok(()),\n            Self::Simple(_) => super::input::HalfKpVm::check_search_root(position),	Self::LayerStack(_) | Self::Simple(_) => super::input::HalfKpVm::check_search_root(position),
+GS20-A1	GS20	N/mod.rs::read_header	長さ16,385のアーキテクチャをサイズエラーで拒否する代わりに、ヘッダ本体の解釈へ進む。	N/tests/format.rs::header_only_rejections_distinguish_all_causes	ネット全体、FT配列、置換表、履歴、探索、子プロセス
+GS20-A1	N/mod.rs::read_header	if !(1..=16384).contains(&length) {	if !(1..=16385).contains(&length) {
+GS20-A2	GS20	N/mod.rs::read_header	ネットの識別ハッシュが異なればHashエラーを返す代わりに、その欄を検査しない。	N/tests/format.rs::header_only_rejections_distinguish_all_causes	ネット全体、FT配列、置換表、履歴、探索、子プロセス
+GS20-A2	N/mod.rs::read_header	    check_hash(\n        "network_hash",\n        ft_hash(set, width) ^ fc_hash(set, width),\n        hash,\n    )?;	    let _ = hash;
+GS20-A3	GS20	N/leb128.rs::decode	i16の範囲外をLebRangeで拒否する代わりに、下位16ビットへ切り詰めて受理する。	N/tests/format.rs::leb128_short_blocks_check_ranges_and_counts	ネット、置換表、履歴、探索、子プロセス
+GS20-A3	N/leb128.rs::decode	                values.push(\n                    i16::try_from(value).map_err(|_| FormatError::LebRange { section, value })?,\n                );	                values.push(value as i16);
+GS20-A4	GS20	N/leb128.rs::decode	整数を必要個数読めなければLebCountを返す代わりに、途中切れと分類する。	N/tests/format.rs::leb128_short_blocks_check_ranges_and_counts	ネット、置換表、履歴、探索、子プロセス
+GS20-A4	N/leb128.rs::decode	for index in 0..count {\n        if block.bytes.is_empty() {\n            return Err(FormatError::LebCount {\n                section,\n                expected: count,\n                actual: index,\n            });\n        }	for _ in 0..count {\n        if block.bytes.is_empty() {\n            return Err(FormatError::Truncated { section });\n        }
+GS20-A5	GS20	N/leb128.rs::decode	10バイト目の符号拡張が不正な値をLebOverflowで拒否する代わりに、LebRangeと誤分類する。	N/tests/format.rs::leb128_short_blocks_check_tenth_byte	ネット、置換表、履歴、探索、子プロセス
+GS20-A5	N/leb128.rs::decode	return Err(FormatError::LebOverflow { section });	return Err(FormatError::LebRange { section, value });
+GS20-B1	GS20	N/layer_stack.rs::LayerStackNetwork::decode	本体の末尾に余分なバイトがあれば拒否する代わりに、LayerStackの本体の後ろを無視する。	N/tests/format.rs::full_body_rejects_three_trailing_bytes	実寸の幅、学習済みネット、置換表、履歴、探索、子プロセス
+GS20-B1	N/layer_stack.rs::LayerStackNetwork::decode	        r.finish()?;\n        Self::new(LayerStackParameters {	        Self::new(LayerStackParameters {
+GS20-B2	GS20	N/layer_stack.rs::LayerStackNetwork::decode	FT重みのLEBエラーを重みの区画名で返す代わりに、バイアスの区画名で返す。	N/tests/format.rs::full_decode_preserves_ft_section_error_identity	実寸の幅、学習済みネット、置換表、履歴、探索、子プロセス
+GS20-B2	N/layer_stack.rs::LayerStackNetwork::decode	leb128::decode(&mut r, FEATURE_COUNT * width, "FT weights")?	leb128::decode(&mut r, FEATURE_COUNT * width, "FT biases")?
+GS20-B3	GS20	N/layer_stack.rs::LayerStackNetwork::decode	復号したFTバイアスをそのまま検証する代わりに、後半を前半で上書きしてミラー違反を隠す。	N/tests/format.rs::full_decode_rejects_mirror_mismatch	実寸の幅、学習済みネット、置換表、履歴、探索、子プロセス
+GS20-B3	N/layer_stack.rs::LayerStackNetwork::decode	let ft_biases = leb128::decode(&mut r, width, "FT biases")?;	let mut ft_biases = leb128::decode(&mut r, width, "FT biases")?;\n        ft_biases.copy_within(..width / 2, width / 2);
+GS20-B4	GS20	N/mod.rs::validate_ft	32768を超過として拒否する代わりに、その値まで受理する。	N/tests/format.rs::full_decode_rejects_accumulator_bound_violation	実寸の幅、学習済みネット、置換表、履歴、探索、子プロセス
+GS20-B4	N/mod.rs::validate_ft	if bound > 32767 {	if bound > 32768 {
+GS21-A1	GS21	N/mod.rs::check_width	偶数幅1024を受理する代わりに、1024を上限外とする。	N/tests/format.rs::width_and_scale_accept_their_scalar_boundaries	ネット、FT配列、置換表、履歴、探索、子プロセス
+GS21-A1	N/mod.rs::check_width	if !(2..=1024).contains(&width) || !width.is_multiple_of(2) {	if !(2..1024).contains(&width) || !width.is_multiple_of(2) {
+GS21-A2	GS21	N/mod.rs::check_width	範囲内でも奇数幅は拒否する代わりに、範囲だけを検査する。	N/tests/format.rs::width_and_scale_accept_their_scalar_boundaries	ネット、FT配列、置換表、履歴、探索、子プロセス
+GS21-A2	N/mod.rs::check_width	if !(2..=1024).contains(&width) || !width.is_multiple_of(2) {	if !(2..=1024).contains(&width) {
+GS21-B1	GS21	N/mod.rs::check_scale	最小の正の除数1を受理する代わりに、除数1も非正数と同じく拒否する。	N/tests/format.rs::width_and_scale_accept_their_scalar_boundaries	ネット、FT配列、置換表、履歴、探索、子プロセス
+GS21-B1	N/mod.rs::check_scale	if scale < 1 {	if scale <= 1 {
+GS21-B2	GS21	N/simple.rs::SimpleNetwork::new	除数を先に検査する代わりに、後続の配列の形と範囲を検査してから除数を拒否する。	N/tests/format.rs::constructors_reject_invalid_scalars_before_reading_arrays	FT配列、ネット、置換表、履歴、探索、子プロセス
+GS21-B2	N/simple.rs::SimpleNetwork::new	        check_scale(p.fv_scale)?;\n        validate_ft(FeatureSet::HalfKpVm, p.width, &p.ft_biases, &p.ft_weights)?;	        validate_ft(FeatureSet::HalfKpVm, p.width, &p.ft_biases, &p.ft_weights)?;\n        check_scale(p.fv_scale)?;
+GS21-B3	GS21	N/simple.rs::SimpleNetwork::new	SimpleのL1の入力寸法を両視点分で検査する代わりに、片側分の幅で検査する。	N/tests/format.rs::small_valid_network_checks_dense_array_dimensions	実寸の幅、学習済みネット、置換表、履歴、探索、子プロセス
+GS21-B3	N/simple.rs::SimpleNetwork::new	        dense.validate(2 * p.width, 32, 32)?;	        dense.validate(p.width, 32, 32)?;
+GS22-A1	GS22	P/fm.rs::Fm::decode	指数30まで許す代わりに、31も許す。	P/fm.rs::fm_header_distinguishes_exponent_and_sign_errors	埋め込み、実寸MNPT、実ファイル、探索、子プロセス
+GS22-A1	P/fm.rs::Fm::decode	if exponent > 30 {	if exponent > 31 {
+GS22-A2	GS22	P/fm.rs::Fm::decode	符号は−1と1だけ許す代わりに、0も許す。	P/fm.rs::fm_header_distinguishes_exponent_and_sign_errors	埋め込み、実寸MNPT、実ファイル、探索、子プロセス
+GS22-A2	P/fm.rs::Fm::decode	if !matches!(*sign, -1 | 1) {	if !matches!(*sign, -1..=1) {
+GS22-A3	GS22	P/format.rs::validate_piece_value	盤上に現れる非王駒の価値0を拒否する代わりに、0も許す。	P/tests.rs::piece_value_array_distinguishes_range_nonpositive_and_royal_errors	埋め込み、MNPT符号化、実ファイル、探索、子プロセス
+GS22-A3	P/format.rs::validate_piece_value	if value <= 0 {\n        return Err(Error::NonPositivePieceValue {	if value < 0 {\n        return Err(Error::NonPositivePieceValue {
+GS22-A4	GS22	P/format.rs::validate_piece_values	どちらの王駒も最高の非王駒価値と歩兵価値の和に等しいことを要求する代わりに、歩兵価値を足さない。	P/tests.rs::piece_value_array_distinguishes_range_nonpositive_and_royal_errors	埋め込み、MNPT符号化、実ファイル、探索、子プロセス
+GS22-A4	P/format.rs::validate_piece_values	let royal_value = max_non_royal + pawn_value;	let royal_value = max_non_royal + pawn_value - pawn_value;
+GS22-A5	GS22	P/format.rs::validate_piece_values	駒価値の明示上限を超える欄は拒否する代わりに、上限を1超えた値まで許す。	P/tests.rs::piece_value_array_distinguishes_range_nonpositive_and_royal_errors	埋め込み、MNPT符号化、実ファイル、探索、子プロセス
+GS22-A5	P/format.rs::validate_piece_values	if !(0..=EVALUATION_LIMIT).contains(&value) {	if !(0..=EVALUATION_LIMIT + 1).contains(&value) {
+GS22-B1	GS22	P/format.rs::Pst::decode	外側の検査和を照合する代わりに、不一致でも読み進める。	P/tests.rs::checksum_covers_both_endpoints_and_piece_values	FM埋め込み、本番の重み、実ファイル、探索、子プロセス
+GS22-B1	P/format.rs::Pst::decode	if actual_checksum != checksum {	if actual_checksum != checksum && rank == u32::MAX {
+GS22-B2	GS22	P/format.rs::Pst::decode	格納された駒価値を正しい状態番号で復号する代わりに、全欄を1つずらして別の駒の値を渡す。	P/tests.rs::full_decode_reports_invalid_values_for_the_correct_piece_state	FM埋め込み、本番の重み、実ファイル、探索、子プロセス
+GS22-B2	P/format.rs::Pst::decode	let offset = FEATURE_COUNT * 4 + state * 4;	let offset = FEATURE_COUNT * 4 + ((state + 1) % PIECE_STATE_COUNT) * 4;
+GS22-B3	GS22	P/format.rs::Pst::decode	チェックサムが正しいだけでは駒価値表を受理しない契約を変え、表の検証を呼ばずに受理する。	P/tests.rs::full_decode_reports_invalid_values_for_the_correct_piece_state	FM埋め込み、本番の重み、実ファイル、探索、子プロセス
+GS22-B3	P/format.rs::Pst::decode	        validate_piece_values(&piece_values)?;	        let _ = validate_piece_values(&piece_values);
+GS23-A1	GS23	P/fm.rs::Fm::correction、P/fm.rs::scaled_correction	負の商の端数を0へ丸める代わりに、負の無限大へ丸める。	P/fm.rs::fixed_accumulator_correction_truncates_signed_fractions_toward_zero	埋め込み、MNPT符号化、実ファイル、探索、子プロセス
+GS23-A1	P/fm.rs::Fm::correction	numerator / (1_i64 << (2 * self.exponent + 1))	numerator.div_euclid(1_i64 << (2 * self.exponent + 1))
+GS23-A1	P/fm.rs::scaled_correction	(i128::from(numerator) * i128::from(scale) / (1024_i128 << (2 * exponent + 1))) as i64	(i128::from(numerator) * i128::from(scale)).div_euclid(1024_i128 << (2 * exponent + 1)) as i64
+GS23-A2	GS23	P/fm.rs::Fm::correction、P/fm.rs::scaled_correction	指数が1増すと分母を4倍にする代わりに、分母を2倍にする。	P/fm.rs::fixed_accumulator_correction_obeys_all_exponents	埋め込み、MNPT符号化、実ファイル、探索、子プロセス
+GS23-A2	P/fm.rs::Fm::correction	1_i64 << (2 * self.exponent + 1)	1_i64 << (self.exponent + 1)
+GS23-A2	P/fm.rs::scaled_correction	1024_i128 << (2 * exponent + 1)	1024_i128 << (exponent + 1)
+GS23-B1	GS23	P/fm.rs::Fm::numerator	次元ごとに符号を使う代わりに、すべての次元で先頭の符号を使う。	P/fm.rs::fixed_accumulator_correction_applies_each_dimension_sign	埋め込み、MNPT符号化、実ファイル、探索、子プロセス
+GS23-B1	P/fm.rs::Fm::numerator	            .zip(self.signs)\n            .map(|(&a, d)| i64::from(a * i32::from(d)) * i64::from(a))	            .map(|&a| i64::from(a * i32::from(self.signs[0])) * i64::from(a))
+GS23-B2	GS23	P/fm.rs::Fm::decode	埋め込みをファイル上の次元順に復号する代わりに、各行の次元の順序を反転させる。	P/fm.rs::section_round_trip_preserves_every_embedding_and_signed_self_term	探索器、置換表、履歴、学習済みネット、実ファイル、子プロセス
+GS23-B2	P/fm.rs::Fm::decode	.map(|row| std::array::from_fn(|f| i16::from_le_bytes([row[2 * f], row[2 * f + 1]])))	.map(|row| std::array::from_fn(|f| {\n                let f = FM_RANK - 1 - f;\n                i16::from_le_bytes([row[2 * f], row[2 * f + 1]])\n            }))
+GS25-A1	GS25	S/search/mcts/engine.rs::Engine::evaluate	律速のバッチ上限に従う代わりに、呼び出しごとに全問い合わせを1バッチへ渡す。	S/search/mcts/engine/tests.rs::inference_boundary_batches_queries_and_preserves_raw_logits_and_query_order	αβ探索器、履歴、置換表、実推論ランタイム、探索、子プロセス
+GS25-A1	S/search/mcts/engine.rs::Engine::evaluate	for batch in queries.chunks(self.config.batch_size.get()) {	for batch in queries.chunks(queries.len().max(1)) {
+GS25-A2	GS25	S/search/mcts/engine.rs::Engine::evaluate	投入順で各バッチを評価する代わりに、バッチの順序を反転する。	S/search/mcts/engine/tests.rs::inference_boundary_batches_queries_and_preserves_raw_logits_and_query_order	αβ探索器、履歴、置換表、実推論ランタイム、探索、子プロセス
+GS25-A2	S/search/mcts/engine.rs::Engine::evaluate	for batch in queries.chunks(self.config.batch_size.get()) {	for batch in queries.chunks(self.config.batch_size.get()).rev() {
+GS25-B1	GS25	S/search/searcher.rs::Searcher::evaluate	αβ探索器では非対応と分類する代わりに、未準備と分類する。	S/search/searcher.rs::alpha_beta_inference_is_unsupported_even_for_empty_queries	新規の重いαβ探索器、ネット、置換表、実推論、探索、子プロセス
+GS25-B1	S/search/searcher.rs::Searcher::evaluate	Self::AlphaBeta(_) => Err(super::EvaluationError::UnsupportedSearch),	Self::AlphaBeta(_) => Err(super::EvaluationError::NotPrepared),
+GS25-B2	GS25	S/search/searcher.rs::Searcher::evaluate	空の問い合わせも探索方式を検査する代わりに、方式の振り分け前に成功として返す。	S/search/searcher.rs::alpha_beta_inference_is_unsupported_even_for_empty_queries	新規の重いαβ探索器、ネット、置換表、実推論、探索、子プロセス
+GS25-B2	S/search/searcher.rs::Searcher::evaluate	        values.clear();\n        match self {\n            Self::AlphaBeta(_) => Err(super::EvaluationError::UnsupportedSearch),	        values.clear();\n        if queries.is_empty() {\n            return Ok(());\n        }\n        match self {\n            Self::AlphaBeta(_) => Err(super::EvaluationError::UnsupportedSearch),

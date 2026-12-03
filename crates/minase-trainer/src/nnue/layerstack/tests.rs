@@ -823,7 +823,7 @@ fn quantization_report_has_signed_absolute_maximum_errors_and_saturation() {
 }
 
 #[test]
-fn checkpoint_resume_preserves_next_update_bits() {
+fn checkpoint_reads_own_keys_and_resumes_with_same_next_update() {
     let settings = settings();
     let mut checkpoint = Checkpoint {
         progress: progress(),
@@ -842,11 +842,19 @@ fn checkpoint_resume_preserves_next_update_bits() {
         .update(&mut checkpoint.parameters, &gradients, 0.7)
         .unwrap();
     checkpoint.progress.completed_steps = checkpoint.optimizer.step;
-    let mut bytes = Vec::new();
-    checkpoint.encode(&mut bytes).unwrap();
-    let mut resumed = Checkpoint::decode(&bytes).unwrap();
-    assert_eq!(checkpoint, resumed);
+    let dir = crate::test_support::TempDir::new();
+    let path = dir.join("latest.npz");
+    checkpoint.write(&path).unwrap();
+    let mut resumed = Checkpoint::read(&path).unwrap();
     resumed.check_settings(&checkpoint.settings).unwrap();
+    let requested = Settings {
+        seed: checkpoint.settings.seed + 1,
+        ..checkpoint.settings.clone()
+    };
+    assert!(matches!(
+        resumed.check_settings(&requested),
+        Err(Error::SettingsMismatch)
+    ));
     for c in [&mut checkpoint, &mut resumed] {
         c.optimizer
             .update(&mut c.parameters, &gradients, 0.4)
@@ -864,89 +872,143 @@ fn checkpoint_resume_preserves_next_update_bits() {
             }
         }
     }
-    // 再開条件に予算や並列度を保存していないことを、配列とメタデータの双方で確かめる。
-    checkpoint.progress.completed_steps = checkpoint.optimizer.step;
-    bytes.clear();
-    checkpoint.encode(&mut bytes).unwrap();
-    let arrays = crate::nn::npz::decode(&bytes).unwrap();
-    let meta: serde_json::Value = serde_json::from_slice(&arrays["meta"].data).unwrap();
-    for key in ["total_superbatches", "time_limit", "threads"] {
-        assert!(!arrays.contains_key(key));
-        assert!(meta.get(key).is_none());
-    }
-    for change in 0..5 {
-        let mut s = checkpoint.settings.clone();
-        match change {
-            0 => s.scale = Scale::new(679.03).unwrap(),
-            1 => s.rules = Rules::LISHOGI,
-            2 => s.lambda = 0.5,
-            3 => s.seed += 1,
-            _ => s.optimizer.head.lr *= 2.0,
+
+    drop((checkpoint, resumed, gradients));
+    let mut members =
+        crate::nn::npz::read(std::io::BufReader::new(std::fs::File::open(&path).unwrap())).unwrap();
+    // Preserve the NPZ layout and checksums; only a decoded AdamW variance is invalid.
+    members
+        .get_mut("v.l3_bias")
+        .unwrap()
+        .data
+        .copy_from_slice(&(-1.0_f32).to_le_bytes());
+    crate::test_support::write_npz_members(
+        std::io::BufWriter::new(std::fs::File::create(&path).unwrap()),
+        &members,
+    );
+    drop(members);
+    assert!(matches!(
+        Checkpoint::read(&path),
+        Err(Error::Invalid("negative AdamW variance"))
+    ));
+}
+
+#[test]
+fn checkpoint_rejects_wrong_architecture_features_width_and_scale() {
+    use crate::nn::checkpoint::Writer;
+    let dir = crate::test_support::TempDir::new();
+    let path = dir.join("header.npz");
+    for (architecture, features, width, teacher, divisor, cause) in [
+        ("Simple", "A", 256_u64, 1016.0_f64, 8_u64, "header"),
+        ("LayerStack", "HalfKPVm", 256, 1016.0, 8, "header"),
+        ("LayerStack", "A", 128, 1016.0, 8, "header"),
+        ("LayerStack", "A", 256, f64::NAN, 8, "teacher"),
+        ("LayerStack", "A", 256, 1016.0, 7, "divisor"),
+    ] {
+        let mut writer = Writer::with_metadata(std::fs::File::create(&path).unwrap(), "layerstack", &serde_json::json!({
+            "architecture":architecture, "feature_set":features, "rules":"JCSA", "progress":progress(),
+        })).unwrap();
+        writer.scalar("width", width).unwrap();
+        writer.scalar("teacher_scale", teacher).unwrap();
+        writer.scalar("fv_scale", divisor).unwrap();
+        writer.finish().unwrap();
+        let error = Checkpoint::read(&path).unwrap_err();
+        match cause {
+            "header" => assert!(
+                matches!(
+                    error,
+                    Error::Invalid("checkpoint architecture, features or width")
+                ),
+                "{error:?}"
+            ),
+            "teacher" => assert!(
+                matches!(error, Error::TeacherScale(value) if value.is_nan()),
+                "{error:?}"
+            ),
+            _ => assert!(
+                matches!(error, Error::Invalid("checkpoint output divisor")),
+                "{error:?}"
+            ),
         }
-        assert!(matches!(
-            resumed.check_settings(&s),
-            Err(Error::SettingsMismatch)
-        ));
     }
 }
 
 #[test]
-fn checkpoint_rejects_missing_extra_wrong_shape_type_and_inconsistent_settings() {
-    use crate::nn::npz;
-    let settings = settings();
-    let c = Checkpoint {
-        progress: progress(),
-        parameters: Parameters::zeros(),
-        optimizer: AdamW::new(settings.optimizer).unwrap(),
-        settings,
-    };
-    let mut bytes = Vec::new();
-    c.encode(&mut bytes).unwrap();
-    let arrays = npz::decode(&bytes).unwrap();
-    for mutation in 0..12 {
-        let mut changed = arrays.clone();
-        match mutation {
-            0 => {
-                changed.remove("weights.l1_shared_weights");
-            }
-            1 => {
-                changed.insert("extra".into(), changed["step"].clone());
-            }
-            2 => changed.get_mut("weights.ft_biases").unwrap().shape = vec![1, 128],
-            3 => changed.get_mut("weights.ft_biases").unwrap().dtype = "<i4".into(),
-            4 => changed.get_mut("width").unwrap().data = 128_u64.to_le_bytes().to_vec(),
-            5 => changed.get_mut("fv_scale").unwrap().data = 7_u64.to_le_bytes().to_vec(),
-            6 => changed.get_mut("lambda").unwrap().data = 1.5_f64.to_le_bytes().to_vec(),
-            7 => changed.get_mut("teacher_scale").unwrap().data = f64::NAN.to_le_bytes().to_vec(),
-            8 => changed.get_mut("v.l3_bias").unwrap().data = (-1.0_f32).to_le_bytes().to_vec(),
-            9 => {
-                let a = changed.get_mut("m.psqt").unwrap();
-                let n = a.data.len();
-                a.data[n - 4..].copy_from_slice(&1.0_f32.to_le_bytes());
-            }
-            10 | 11 => {
-                let a = changed.get_mut("meta").unwrap();
-                let mut json: serde_json::Value = serde_json::from_slice(&a.data).unwrap();
-                if mutation == 10 {
-                    json["architecture"] = "Simple".into();
-                } else {
-                    json["feature_set"] = "HalfKPVm".into();
-                }
-                a.data = serde_json::to_vec(&json).unwrap();
-                a.shape = vec![a.data.len()];
-            }
-            _ => unreachable!(),
-        }
-        let values = changed.into_iter().collect::<Vec<_>>();
-        let encoded = npz::encode(
-            &values
-                .iter()
-                .map(|(k, v)| (k.as_str(), v.clone()))
-                .collect::<Vec<_>>(),
-        )
-        .unwrap();
-        assert!(Checkpoint::decode(&encoded).is_err(), "mutation {mutation}");
+fn checkpoint_rejects_wrong_layerstack_weight_name_and_dimensions() {
+    use crate::nn::{self, checkpoint::Writer};
+    let dir = crate::test_support::TempDir::new();
+    let path = dir.join("bad.npz");
+    for (name, cause) in [
+        ("weights.ft_biases", "missing checkpoint array"),
+        ("weights.ft_weights", "checkpoint array dtype or shape"),
+    ] {
+        let mut writer = Writer::with_metadata(std::fs::File::create(&path).unwrap(), "layerstack", &serde_json::json!({
+            "architecture":"LayerStack", "feature_set":"A", "rules":"JCSA", "progress":progress(),
+        })).unwrap();
+        writer.scalar("width", 256_u64).unwrap();
+        writer.scalar("teacher_scale", 1016.0_f64).unwrap();
+        writer.scalar("fv_scale", 8_u64).unwrap();
+        writer.scalar("lambda", 0.75_f64).unwrap();
+        writer.scalar("seed", 1_u64).unwrap();
+        writer.scalar("step", 0_u64).unwrap();
+        writer
+            .values("optimizer_groups", &[2, 2], &[0.01_f64, 0.0, 0.01, 0.0])
+            .unwrap();
+        writer.values(name, &[1, 2], &[0.0_f32; 2]).unwrap();
+        writer.finish().unwrap();
+        assert!(
+            matches!(Checkpoint::read(&path), Err(Error::Common(nn::Error::Format(reason))) if reason == cause),
+            "{name}"
+        );
     }
+}
+
+#[test]
+fn checkpoint_settings_reject_layerstack_trajectory_changes() {
+    let saved = settings();
+    let changes: [fn(&mut Settings); 8] = [
+        |s| s.scale = Scale::new(679.03).unwrap(),
+        |s| s.rules = Rules::LISHOGI,
+        |s| s.lambda = 0.5,
+        |s| s.seed += 1,
+        |s| s.optimizer.ft.lr = 0.002,
+        |s| s.optimizer.ft.weight_decay = 0.1,
+        |s| s.optimizer.head.lr = 0.003,
+        |s| s.optimizer.head.weight_decay = 0.2,
+    ];
+    for change in changes {
+        let mut changed = saved.clone();
+        change(&mut changed);
+        assert!(
+            matches!(
+                saved.check_compatible(&changed),
+                Err(Error::SettingsMismatch)
+            ),
+            "{changed:?}"
+        );
+    }
+    let mut invalid = saved.clone();
+    invalid.lambda = 1.5;
+    assert!(matches!(
+        saved.check_compatible(&invalid),
+        Err(Error::Invalid("lambda"))
+    ));
+}
+
+#[test]
+fn layerstack_optimizer_rejects_negative_variance_and_nonzero_padding() {
+    let mut optimizer = AdamW::new(OptimizerConfig::default()).unwrap();
+    optimizer.v[L3Bias][0] = -1.0;
+    assert!(matches!(
+        optimizer.validate(),
+        Err(Error::Invalid("negative AdamW variance"))
+    ));
+    optimizer.v[L3Bias][0] = 0.0;
+    *optimizer.m[Psqt].last_mut().unwrap() = 1.0;
+    assert!(matches!(
+        optimizer.validate(),
+        Err(Error::Invalid("nonzero padding"))
+    ));
 }
 
 #[test]

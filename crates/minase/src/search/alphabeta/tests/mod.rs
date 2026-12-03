@@ -87,8 +87,8 @@ use crate::search::alphabeta::searcher::{
 };
 use crate::search::alphabeta::see::see_prunes;
 use crate::search::alphabeta::team::{
-    HardLimit, SharedSearch, WorkerOutcome, run_search_team, run_worker_team,
-    select_worker_outcome, summarize_worker_outcomes, uses_instability_scaling,
+    HardLimit, SharedSearch, WorkerOutcome, prepare_root, run_search_team, run_worker_team,
+    select_worker_outcome, summarize_worker_outcomes,
 };
 use crate::search::alphabeta::time::{
     FallingEvalCoefficients, InstabilityScaling, PreviousSearch, TimeEffortCoefficients,
@@ -719,6 +719,32 @@ fn worker_count(count: usize) -> NonZeroUsize {
     NonZeroUsize::new(count).expect("test worker count must be non-zero")
 }
 
+/// 現在のワーカーが持つ入力を、反復の照合に渡す。
+fn path_repetition(searcher: &Searcher<'_>, key: u64) -> Option<RepetitionMatch> {
+    searcher.repetition_history.find_repetition(
+        &searcher.path_keys,
+        searcher.null_move_boundary,
+        key,
+    )
+}
+
+fn idle_shared_search<'a>(
+    external_stop: &'a AtomicBool,
+    clock: &'a dyn SearchClock,
+) -> SharedSearch<'a> {
+    SharedSearch {
+        external_stop,
+        team_stop: AtomicBool::new(false),
+        stop_reason: AtomicU8::new(0),
+        total_nodes: AtomicU64::new(0),
+        best_move_changes: AtomicU64::new(0),
+        increase_depth: AtomicBool::new(true),
+        node_limit: None,
+        clock,
+        hard_limit: None,
+    }
+}
+
 /// 検証済み入力で非同期探索を開始するテスト用ヘルパ。
 fn start(
     snapshot: SearchSnapshot,
@@ -752,7 +778,7 @@ fn start_with_clock(
             },
             evaluation: None,
             transposition_table: Some(tt),
-            histories: crate::search::HistoryTables::new(threads),
+            histories: Some(crate::search::HistoryTables::new(threads)),
             threads,
         },
         Arc::clone(shared_test_network()),
@@ -983,7 +1009,7 @@ fn start_ponder(limits: SearchLimits, threads: usize) -> SearchHandle {
             },
             evaluation: None,
             transposition_table: Some(small_tt()),
-            histories: crate::search::HistoryTables::new(worker_count(threads)),
+            histories: Some(crate::search::HistoryTables::new(worker_count(threads))),
             threads: worker_count(threads),
         },
         Arc::clone(shared_test_network()),

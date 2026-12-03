@@ -1,0 +1,12 @@
+diff --git a/crates/minase/src/bin/minase/selfplay_gen/output.rs b/crates/minase/src/bin/minase/selfplay_gen/output.rs
+--- a/crates/minase/src/bin/minase/selfplay_gen/output.rs
++++ b/crates/minase/src/bin/minase/selfplay_gen/output.rs
+@@ -837,7 +837,7 @@
+                                 let opening = game_number
+                                     .checked_sub(1)
+                                     .and_then(|number| usize::try_from(number).ok())
+-                                    .and_then(|index| items.get(index))
++                                    .and_then(|index| { let size = conditions.config.chunk_games.get() as usize; items.get(index / size * size) })
+                                     .ok_or(OutputError::UnexpectedGame(game_number))?;
+                                 play_game_from_opening(
+                                     nnue,

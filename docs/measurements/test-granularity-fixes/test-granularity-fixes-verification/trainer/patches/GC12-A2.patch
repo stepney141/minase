@@ -1,0 +1,12 @@
+diff --git a/crates/minase-trainer/src/data/calibration.rs b/crates/minase-trainer/src/data/calibration.rs
+--- a/crates/minase-trainer/src/data/calibration.rs
++++ b/crates/minase-trainer/src/data/calibration.rs
+@@ -200,7 +200,7 @@
+         }
+         let value: CalibrationEntry = serde_json::from_value(value)?;
+         if entries.iter().any(|previous| previous.key == value.key) {
+-            return Err(Error::DuplicateCalibrationClass { entry });
++            return Err(Error::UnexpectedCalibrationClass { entry });
+         }
+         entries.push(value);
+     }

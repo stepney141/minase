@@ -75,15 +75,15 @@ impl SearchHandle {
         })
     }
 
-    /// 時計、停止、的中通知、およびスレッドの回収を両方式で共有する。
+    /// 共通の停止・時刻を引き渡し、呼び出し側の終了処理が返す探索器を回収する。
     pub(super) fn spawn(
         clock: Arc<dyn SearchClock>,
         ponder: bool,
-        run: impl FnOnce(
-            Arc<dyn SearchClock>,
-            Arc<AtomicU64>,
-            Arc<AtomicBool>,
-            mpsc::Sender<SearchEvent>,
+        run_to_completion: impl FnOnce(
+            &dyn SearchClock,
+            &AtomicU64,
+            &AtomicBool,
+            &mpsc::Sender<SearchEvent>,
         ) -> Result<Searcher, SearchJoinError>
         + Send
         + 'static,
@@ -94,7 +94,9 @@ impl SearchHandle {
         let (sender, events) = mpsc::channel();
         let stop = Arc::new(AtomicBool::new(false));
         let thread_stop = Arc::clone(&stop);
-        let thread = thread::spawn(move || run(thread_clock, thread_hit_ns, thread_stop, sender));
+        let thread = thread::spawn(move || {
+            run_to_completion(thread_clock.as_ref(), &thread_hit_ns, &thread_stop, &sender)
+        });
         Self {
             clock,
             hit_ns,

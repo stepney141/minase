@@ -5,9 +5,7 @@ MNSDはrecords.rsの仕様から組み立てる。全重みを0、価値のバ�
 方策の同率は最小ラベルで解き、対局内、対局間の順に平均した値を期待値とする。
 """
 
-from contextlib import redirect_stderr
 import hashlib
-import io
 import json
 import math
 from pathlib import Path
@@ -26,7 +24,8 @@ from minase_zero.data import read_file, read_replay_buffer
 from minase_zero.external import external_eval
 from minase_zero.net import ZeroNet
 
-from tests.cli import require_success, run_cli
+from tests.cli import assert_cli_error, invoke_main, require_success, run_cli
+from tests.training import workspace
 from tests.test_data import FIXTURE
 
 
@@ -255,8 +254,6 @@ class ExternalEvaluationTests(unittest.TestCase):
             "sha256": hashlib.sha256(data_bytes).hexdigest(), "rule_set": "lishogi",
             "generation_commit": "a" * 40, "seed": 11, "game_count": 3,
         })
-        self.assertGreaterEqual(summary["elapsed_seconds"], 0)
-        self.assertTrue(math.isfinite(summary["elapsed_seconds"]))
         self.assertEqual(text, json.dumps(summary, ensure_ascii=False, allow_nan=False, indent=2) + "\n")
 
         # Advance a local clock at actual I/O, inference and serialization boundaries.
@@ -279,34 +276,40 @@ class ExternalEvaluationTests(unittest.TestCase):
             external_eval(self.checkpoint, self.data, "cpu", timed)
         self.assertEqual(json.loads(timed.read_text())["elapsed_seconds"], 5)
 
-    def test_every_cli_argument_is_required_and_device_is_restricted(self) -> None:
-        out = self.directory / "missing.json"
-        groups = [["--checkpoint", str(self.checkpoint)], ["--data", str(self.data)],
-                  ["--device", "cpu"], ["--out", str(out)]]
-        invalid = [(groups[missing][0],
-                    ["external-eval", *(arg for index, group in enumerate(groups) if index != missing for arg in group)])
-                   for missing in range(len(groups))]
-        for device in ("auto", "cuda:0", "mps"):
-            args = self.arguments(out)
-            args[args.index("--device") + 1] = device
-            invalid.append(("--device", args))
-        invalid.append(("unrecognized", [*self.arguments(out), str(self.data)]))
-        for option, arguments in invalid:
-            with self.subTest(arguments=arguments), patch("sys.argv", ["minase_zero", *arguments]):
-                error = io.StringIO()
-                with redirect_stderr(error):
-                    self.assertEqual(main(), 1)
-                self.assertEqual(len(error.getvalue().splitlines()), 1)
-                self.assertIn(option, error.getvalue())
-        # CUDAの利用可否に達すれば、選択肢としては受理されている。
-        cuda_args = self.arguments(out)
-        cuda_args[cuda_args.index("--device") + 1] = "cuda"
-        with patch("sys.argv", ["minase_zero", *cuda_args]), patch("torch.cuda.is_available", return_value=False):
-            error = io.StringIO()
-            with redirect_stderr(error):
-                self.assertEqual(main(), 1)
-            self.assertIn("CUDA is unavailable", error.getvalue())
-        self.assertFalse(out.exists())
+
+class ExternalArgumentTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.directory = workspace(self)
+
+    def arguments(self, data: Path, device: str = "cpu") -> list[str]:
+        return ["external-eval", "--checkpoint", str(self.directory / "unused.pt"), "--data", str(data),
+                "--device", device, "--out", str(self.directory / "result.json")]
+
+    def assert_argument_error(self, args, reason):
+        result = invoke_main(main, args)
+        assert_cli_error(self, result, reason)
+        self.assertEqual(len(result.stderr.splitlines()), 1, result.stderr)
+
+    def test_external_eval_requires_its_arguments(self) -> None:
+        args = self.arguments(self.directory / "unused.mnsd")
+        for index in range(1, len(args), 2):
+            with self.subTest(option=args[index]):
+                self.assert_argument_error(args[:index] + args[index + 2:], args[index])
+        self.assert_argument_error([*args, "unexpected"], "unrecognized arguments")
+
+    def test_external_eval_accepts_only_cpu_and_cuda_device_names(self) -> None:
+        for device in ("auto", "cpu:0", "cuda:0", "mps"):
+            with self.subTest(device=device):
+                args = self.arguments(self.directory / "unused.mnsd", device)
+                self.assert_argument_error(args, "invalid choice")
+
+    def test_external_eval_reports_cuda_unavailable_after_parsing(self) -> None:
+        data = self.directory / "validation.mnsd"
+        write_validation(data, [(1, (13,), 0, 0)])
+        with patch("torch.cuda.is_available", return_value=False):
+            result = invoke_main(main, self.arguments(data, "cuda"))
+        assert_cli_error(self, result, "CUDA is unavailable")
+        self.assertFalse((self.directory / "result.json").exists())
 
     def test_existing_output_and_dangling_symlink_are_rejected_immediately(self) -> None:
         existing = self.directory / "existing.json"

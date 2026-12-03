@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/handle.rs
++++ b/crates/minase/src/search/handle.rs
+@@ -90,7 +90,7 @@
+     ) -> Self {
+         let thread_clock = Arc::clone(&clock);
+         let hit_ns = Arc::new(AtomicU64::new(if ponder { u64::MAX } else { 0 }));
+-        let thread_hit_ns = Arc::clone(&hit_ns);
++        let thread_hit_ns = Arc::new(AtomicU64::new(hit_ns.load(AtomicOrdering::Relaxed)));
+         let (sender, events) = mpsc::channel();
+         let stop = Arc::new(AtomicBool::new(false));
+         let thread_stop = Arc::clone(&stop);

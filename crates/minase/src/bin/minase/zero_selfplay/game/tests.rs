@@ -501,31 +501,47 @@ fn resignation_obeys_ply_threshold_and_approximation_boundaries() {
 }
 
 #[test]
-fn every_tenth_game_disables_resignation_and_other_games_resign_at_ply_ten() {
-    for (number, no_resign) in [(10, false), (11, true), (12, false)] {
-        let mut playing = PlayingGame::new(number, settings(12)).unwrap();
-        play_to_end(&mut playing, &mut UniformEvaluator);
-        let completed = playing.finish().unwrap();
-        assert_eq!(completed.plies, if no_resign { 12 } else { 10 });
-        assert_eq!(completed.searches, if no_resign { 12 } else { 11 });
-        assert_eq!(completed.calibration.is_some(), no_resign);
-        assert_eq!(
-            completed.record.outcome(),
-            if no_resign {
-                Outcome::MaxPlyDraw
-            } else {
-                Outcome::Game(GameResult::Win {
-                    winner: Color::White,
-                    reason: WinReason::Resignation,
-                })
-            }
-        );
-        assert!(completed.record.entries()[9].played_move().is_some());
-        assert_eq!(
-            completed.record.entries()[10].played_move().is_some(),
-            no_resign
-        );
+fn resignation_calibration_is_selected_by_game_number() {
+    for (number, no_resign) in [
+        (1, true),
+        (2, false),
+        (10, false),
+        (11, true),
+        (12, false),
+        (20, false),
+        (21, true),
+    ] {
+        let playing = PlayingGame::new(number, settings(12)).unwrap();
+        assert_eq!(playing.no_resign, no_resign, "game {number}");
     }
+}
+
+#[test]
+fn generated_resignation_does_not_record_a_played_move() {
+    let mut playing = PlayingGame::new(2, settings(12)).unwrap();
+    play_to_end(&mut playing, &mut UniformEvaluator);
+    let completed = round_trip(playing);
+    assert_eq!(completed.plies, 10);
+    assert_eq!(completed.searches, 11);
+    assert!(completed.calibration.is_none());
+    assert_eq!(
+        completed.record.outcome(),
+        Outcome::Game(GameResult::Win {
+            winner: Color::White,
+            reason: WinReason::Resignation,
+        })
+    );
+    let entries = completed.record.entries();
+    assert_eq!(entries.len(), 11);
+    assert!(
+        entries[..10]
+            .iter()
+            .all(|entry| entry.played_move().is_some())
+    );
+    assert_eq!(entries[10].played_move(), None);
+    assert_eq!(entries[10].value(), Value::Mcts(32768));
+    assert!(matches!(entries[10].policy(), Policy::Candidates(_)));
+    assert_eq!(entries[10].visits(), Some(1));
 }
 
 #[test]
@@ -562,33 +578,24 @@ fn selected_values_reject_nonfinite_and_out_of_range_values() {
 
 #[test]
 fn calibration_uses_each_sides_minimum_including_the_first_ten_positions() {
-    let mut playing = PlayingGame::new(1, settings(8)).unwrap();
-    // 根の評価は判断に使わず、子の評価を根の手番に反転する。
-    // 黒 0.75, 0.125, 0.5, 0.75、白 0.5, 0.75, 0.25, 0.5。
-    let child_values = [0.25, 0.5, 0.875, 0.25, 0.5, 0.75, 0.25, 0.5];
-    while let Some(request) = playing.advance().unwrap() {
-        let query = request.query();
-        let value = if query.position == playing.game.position() {
-            0.5
-        } else {
-            child_values[playing.game.ply_count() as usize]
-        };
-        playing
-            .evaluate(&request, &vec![0.0; query.moves.len()], value)
-            .unwrap();
+    let mut playing = PlayingGame::new(1, settings(12)).unwrap();
+    // 両色とも最初の10局面から、それぞれの最小値を取る。
+    for (side, value) in [
+        (Color::Black, 0.75),
+        (Color::White, 0.5),
+        (Color::Black, 0.125),
+        (Color::White, 0.75),
+        (Color::Black, 0.5),
+        (Color::White, 0.25),
+    ] {
+        playing.record_calibration_value(side, value);
     }
-    let completed = playing.finish().unwrap();
-    let calibration = completed.calibration.unwrap();
-    assert_eq!(calibration.min_value_black, 0.125);
-    assert_eq!(calibration.min_value_white, 0.25);
-    assert_eq!(calibration.result, CalibrationResult::Draw);
-    assert_eq!(completed.record.outcome(), Outcome::MaxPlyDraw);
-    assert_eq!(completed.record.entries().len(), 9);
-    assert!(
-        completed.record.entries()[..8]
-            .iter()
-            .all(|entry| matches!(entry.policy(), Policy::Candidates(_)))
-    );
+    assert_eq!(playing.min_values[Color::Black as usize], Some(0.125));
+    assert_eq!(playing.min_values[Color::White as usize], Some(0.25));
+
+    let mut ordinary = PlayingGame::new(2, settings(12)).unwrap();
+    ordinary.record_calibration_value(Color::Black, 0.125);
+    assert_eq!(ordinary.min_values, [None, None]);
 }
 
 #[test]

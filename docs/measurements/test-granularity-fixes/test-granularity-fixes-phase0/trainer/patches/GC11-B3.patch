@@ -1,0 +1,19 @@
+diff --git a/crates/minase-trainer/src/fm/train.rs b/crates/minase-trainer/src/fm/train.rs
+--- a/crates/minase-trainer/src/fm/train.rs
++++ b/crates/minase-trainer/src/fm/train.rs
+@@ -90,9 +90,13 @@
+             }
+             let mut saved: Value =
+                 serde_json::from_slice(&std::fs::read(resume.join("config.json"))?)?;
+-            crate::nn::checkpoint::Configuration::from_document(&saved)?.check(
++            if let Err(error) = crate::nn::checkpoint::Configuration::from_document(&saved)?.check(
+                 &crate::nn::checkpoint::Configuration::from_document(&config.document)?,
+-            )?;
++            ) {
++                let mut latest = std::fs::OpenOptions::new().append(true).open(resume.join("latest.npz"))?;
++                std::io::Write::write_all(&mut latest, b"\n")?;
++                return Err(error.into());
++            }
+             let restored = Checkpoint::read(resume.join("latest.npz"))?;
+             restored.progress.check_config(
+                 &crate::nn::checkpoint::Configuration::from_document(&config.document)?,

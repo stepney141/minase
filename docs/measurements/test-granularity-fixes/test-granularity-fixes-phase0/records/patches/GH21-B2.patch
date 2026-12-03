@@ -1,0 +1,12 @@
+diff --git a/crates/minase/src/bin/minase/zero_selfplay/game.rs b/crates/minase/src/bin/minase/zero_selfplay/game.rs
+--- a/crates/minase/src/bin/minase/zero_selfplay/game.rs
++++ b/crates/minase/src/bin/minase/zero_selfplay/game.rs
+@@ -243,7 +243,7 @@
+         } else {
+             None
+         };
+-        if !self.resigned {
++        if self.resigned {
+             self.entries.push(Entry::new(
+                 None,
+                 Value::None,

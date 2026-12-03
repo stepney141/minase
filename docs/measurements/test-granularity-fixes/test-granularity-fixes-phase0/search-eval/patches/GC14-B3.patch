@@ -1,0 +1,11 @@
+--- a/crates/minase-core/src/promotion.rs
++++ b/crates/minase-core/src/promotion.rs
+@@ -66,7 +66,7 @@
+             .captured_squares(*mv)
+             .into_iter()
+             .any(|capture| capture.is_some());
+-        let deferred = position.promotion_deferred().contains(mv.from);
++        let deferred = position.promotion_deferred().contains(mv.to);
+ 
+         self.promotion_choice_for(
+             color,

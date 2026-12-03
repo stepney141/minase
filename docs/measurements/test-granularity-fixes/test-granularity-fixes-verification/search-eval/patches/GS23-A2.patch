@@ -1,0 +1,20 @@
+--- a/crates/minase/src/eval/pst/fm.rs
++++ b/crates/minase/src/eval/pst/fm.rs
+@@ -178,7 +178,7 @@
+     pub(super) fn correction(&self, accumulator: &FmAccumulator) -> i64 {
+         let numerator = self.numerator(accumulator);
+         #[cfg(not(feature = "tuning"))]
+-        let correction = numerator / (1_i64 << (2 * self.exponent + 1));
++        let correction = numerator / (1_i64 << (self.exponent + 1));
+         #[cfg(feature = "tuning")]
+         let correction =
+             scaled_correction(numerator, self.exponent, crate::search::params::fm_scale());
+@@ -200,7 +200,7 @@
+ fn scaled_correction(numerator: i64, exponent: u32, scale: i32) -> i64 {
+     // 指数の上限30では分母が2^71となり、i64に収まらないのでi128で計算する。
+     // scaleは0..=1024なので結果の絶対値は|numerator|以下となり、i64に収まる。
+-    (i128::from(numerator) * i128::from(scale) / (1024_i128 << (2 * exponent + 1))) as i64
++    (i128::from(numerator) * i128::from(scale) / (1024_i128 << (exponent + 1))) as i64
+ }
+ 
+ #[cfg(test)]

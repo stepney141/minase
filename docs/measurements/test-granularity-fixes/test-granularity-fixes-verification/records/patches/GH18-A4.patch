@@ -1,0 +1,12 @@
+diff --git a/crates/minase/src/bin/minase/selfplay_gen/output.rs b/crates/minase/src/bin/minase/selfplay_gen/output.rs
+--- a/crates/minase/src/bin/minase/selfplay_gen/output.rs
++++ b/crates/minase/src/bin/minase/selfplay_gen/output.rs
+@@ -1241,7 +1241,7 @@
+             discarded: summary.statistics.discarded_games,
+             expected: expected_games,
+         })?;
+-    if actual_games != expected_games {
++    if actual_games > expected_games {
+         return Err(OutputError::ChunkGameCountMismatch {
+             chunk,
+             saved: game_count,

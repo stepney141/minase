@@ -1,0 +1,16 @@
+diff --git a/crates/minase/src/search/alphabeta/engine.rs b/crates/minase/src/search/alphabeta/engine.rs
+--- a/crates/minase/src/search/alphabeta/engine.rs
++++ b/crates/minase/src/search/alphabeta/engine.rs
+@@ -147,7 +147,11 @@
+             .ok_or_else(|| SetOptionError::UnknownOption {
+                 name: name.to_owned(),
+             })?;
+-        option.validate(&value)?;
++        option.validate(&value).inspect_err(|_| {
++            if let Some(histories) = &mut self.histories {
++                histories.clear();
++            }
++        })?;
+         match (&mut self.settings, option.name, value) {
+             (Settings::Native { eval_file }, "EvalFile", SearchOptionValue::String(value)) => {
+                 *eval_file = value;

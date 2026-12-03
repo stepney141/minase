@@ -328,13 +328,34 @@ fn median_f64(values: &mut [f64]) -> f64 {
 /// 固定局面集を1回探索する。
 fn run_bench(
     nnue: &Network,
-    rules: Rules,
     limits: &SearchLimits,
     threads: NonZeroUsize,
     transposition_table: &mut TranspositionTable,
     print_positions: bool,
     output: &mut dyn FnMut(&str) -> io::Result<()>,
 ) -> Result<BenchRun, Error> {
+    run_bench_positions(
+        nnue,
+        BENCH_POSITIONS,
+        limits,
+        threads,
+        transposition_table,
+        print_positions,
+        output,
+    )
+}
+
+/// 指定された局面を、呼び出し元の置換表を使って1回探索する。
+fn run_bench_positions(
+    nnue: &Network,
+    positions: &[BenchPosition],
+    limits: &SearchLimits,
+    threads: NonZeroUsize,
+    transposition_table: &mut TranspositionTable,
+    print_positions: bool,
+    output: &mut dyn FnMut(&str) -> io::Result<()>,
+) -> Result<BenchRun, Error> {
+    let rules = Rules::JCSA;
     let mut histories = crate::search::HistoryTables::new(threads);
     let mut reached_depth = u32::MAX;
     let mut total_nodes = 0_u64;
@@ -345,7 +366,7 @@ fn run_bench(
     #[cfg(feature = "search-stats")]
     let mut stats = crate::search::SearchStats::default();
 
-    for bench_position in BENCH_POSITIONS {
+    for bench_position in positions {
         let position = parse_sfen(bench_position.sfen).map_err(Error::Position)?;
         let game = Game::from_position(rules, position);
         let snapshot = SearchSnapshot::from_game(&game).map_err(Error::Search)?;
@@ -412,9 +433,14 @@ pub fn run(
     arguments: Arguments,
     output: &mut dyn FnMut(&str) -> io::Result<()>,
 ) -> Result<(), Error> {
-    let rules = Rules::JCSA;
     let limits =
         SearchLimits::new(Some(arguments.depth.get()), None, None, None).map_err(Error::Search)?;
+    // 反復結果を予約できない要求は、置換表を確保して全局面を探索する前に拒否する。
+    let mut runs = Vec::new();
+    if arguments.repetitions.get() > 1 {
+        runs.try_reserve_exact(arguments.repetitions.get())
+            .map_err(Error::Allocation)?;
+    }
     // 確保時のページフォルトとクリアのmemsetが計測へ混入しないよう、
     // 置換表は1個を使い回して局面ごとに計測外でクリアし(クリア後は
     // 新品と同一状態)、NPSは各局面の探索時間の合計から計算する。
@@ -423,7 +449,6 @@ pub fn run(
     if arguments.repetitions.get() == 1 {
         let result = run_bench(
             nnue,
-            rules,
             &limits,
             arguments.threads,
             &mut transposition_table,
@@ -447,39 +472,52 @@ pub fn run(
 
     let _ = run_bench(
         nnue,
-        rules,
         &limits,
         arguments.threads,
         &mut transposition_table,
         false,
         output,
     )?;
-    let mut runs = Vec::new();
-    runs.try_reserve_exact(arguments.repetitions.get())
-        .map_err(Error::Allocation)?;
-    for run in 1..=arguments.repetitions.get() {
+    for index in 0..arguments.repetitions.get() {
         let result = run_bench(
             nnue,
-            rules,
             &limits,
             arguments.threads,
             &mut transposition_table,
             false,
             output,
         )?;
-        output(&format!(
-            "run={run} depth={} nodes={} elapsed={:.6}s nps={:.0}",
-            result.depth,
-            result.nodes,
-            result.elapsed,
-            result.nps()
-        ))
-        .map_err(Error::Output)?;
-        print_accumulator_stats(result.accumulators, output)?;
-        #[cfg(feature = "search-stats")]
-        output(&format_stats(&result.stats)).map_err(Error::Output)?;
+        report_measured_run(index, &result, output)?;
         runs.push(result);
     }
+    report_measured_runs_summary(&runs, output)
+}
+
+/// 計測順を1始まりのrun番号として報告する。
+fn report_measured_run(
+    index: usize,
+    result: &BenchRun,
+    output: &mut dyn FnMut(&str) -> io::Result<()>,
+) -> Result<(), Error> {
+    output(&format!(
+        "run={} depth={} nodes={} elapsed={:.6}s nps={:.0}",
+        index + 1,
+        result.depth,
+        result.nodes,
+        result.elapsed,
+        result.nps()
+    ))
+    .map_err(Error::Output)?;
+    print_accumulator_stats(result.accumulators, output)?;
+    #[cfg(feature = "search-stats")]
+    output(&format_stats(&result.stats)).map_err(Error::Output)?;
+    Ok(())
+}
+
+fn report_measured_runs_summary(
+    runs: &[BenchRun],
+    output: &mut dyn FnMut(&str) -> io::Result<()>,
+) -> Result<(), Error> {
     let mut depths: Vec<_> = runs.iter().map(|run| u64::from(run.depth)).collect();
     let mut nodes: Vec<_> = runs.iter().map(|run| run.nodes).collect();
     let mut elapsed: Vec<_> = runs.iter().map(|run| run.elapsed).collect();
@@ -494,14 +532,14 @@ pub fn run(
     .map_err(Error::Output)?;
     // 中央値ではなく、ウォームアップを除く計測反復の合計を使う。
     let mut accumulators = AccumulatorStats::default();
-    for run in &runs {
+    for run in runs {
         accumulators += run.accumulators;
     }
     print_accumulator_stats(accumulators, output)?;
     #[cfg(feature = "search-stats")]
     {
         let mut stats = crate::search::SearchStats::default();
-        for run in &runs {
+        for run in runs {
             stats += run.stats;
         }
         // 中央値の回数ではなく、ウォームアップを除く全計測反復の合計。
@@ -514,7 +552,7 @@ pub fn run(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::eval::nnue::test_util::{fixed_layer_stack, fixed_simple};
+    use crate::eval::nnue::test_util::fixed_layer_stack;
     use crate::eval::search::SearchEvaluator;
     use minase_core::Position;
 
@@ -639,36 +677,87 @@ mod tests {
         assert_eq!(first, second, "total node counts must be deterministic");
     }
 
-    /// 全ワーカーの根の再計算を数え、集計を次の実行へ持ち越さないことを検査する。
     #[test]
-    fn accumulator_counts_include_all_workers_and_exclude_previous_runs() {
-        for nnue in [
-            Network::LayerStack(fixed_layer_stack()),
-            Network::Simple(fixed_simple()),
-        ] {
-            for count in [1, 2] {
-                let threads = NonZeroUsize::new(count).unwrap();
-                // 同じネットの前の探索が残した根1回分を、今回の計測には含めない。
-                let _previous = SearchEvaluator::new((&nnue).into(), &Position::initial());
-                let lines = run_lines(&nnue, threads);
-                let stats = lines
-                    .iter()
-                    .find(|line| line.starts_with("accumulators: "))
-                    .unwrap();
-                let refreshes = field(stats, "accumulator_refreshes")
-                    .parse::<u64>()
-                    .unwrap();
-                let updates = field(stats, "accumulator_updates").parse::<u64>().unwrap();
-                let roots = (BENCH_POSITIONS.len() * count) as u64;
-                // A型では根だけを再計算し、HalfKP型では文脈の変更時にも再計算する。
-                if matches!(nnue, Network::LayerStack(_)) {
-                    assert_eq!(refreshes, roots);
-                } else {
-                    assert!(refreshes >= roots);
-                }
-                assert!(updates > refreshes);
-                assert_eq!(nnue.take_accumulator_stats(), AccumulatorStats::default());
-            }
+    fn small_bench_discards_previous_counts_and_collects_joined_workers() {
+        let nnue = Network::LayerStack(fixed_layer_stack());
+        // A型ではワーカーごとの根だけを再計算する。
+        let _previous = SearchEvaluator::new((&nnue).into(), &Position::initial());
+        let positions = [BenchPosition {
+            name: "two pawns",
+            sfen: "k11/12/10p1/12/12/12/12/12/12/1P10/12/11K b",
+        }];
+        let limits = SearchLimits::new(Some(1), None, None, None).unwrap();
+        let result = run_bench_positions(
+            &nnue,
+            &positions,
+            &limits,
+            NonZeroUsize::new(2).unwrap(),
+            &mut TranspositionTable::new(1).unwrap(),
+            false,
+            &mut |_| Ok(()),
+        )
+        .unwrap();
+        assert_eq!(result.accumulators.refreshes, 2);
+        assert!(result.accumulators.incremental_updates > 0);
+        assert_eq!(nnue.take_accumulator_stats(), AccumulatorStats::default());
+    }
+
+    fn measured_run(depth: u32, nodes: u64, elapsed: f64) -> BenchRun {
+        BenchRun {
+            depth,
+            nodes,
+            elapsed,
+            accumulators: AccumulatorStats::default(),
+            #[cfg(feature = "search-stats")]
+            stats: crate::search::SearchStats::default(),
         }
+    }
+
+    #[test]
+    fn measured_bench_runs_report_one_based_numbers() {
+        let runs = [measured_run(2, 30, 2.0), measured_run(5, 52, 4.0)];
+        let mut lines = Vec::new();
+        for (index, result) in runs.iter().enumerate() {
+            report_measured_run(index, result, &mut |line| {
+                if line.starts_with("run=") {
+                    lines.push(line.to_owned());
+                }
+                Ok(())
+            })
+            .unwrap();
+        }
+        assert_eq!(
+            lines,
+            [
+                "run=1 depth=2 nodes=30 elapsed=2.000000s nps=15",
+                "run=2 depth=5 nodes=52 elapsed=4.000000s nps=13",
+            ]
+        );
+    }
+
+    #[test]
+    fn bench_report_uses_distinct_measured_values_for_medians() {
+        let mut first = measured_run(2, 30, 2.0);
+        first.accumulators = AccumulatorStats {
+            incremental_updates: 7,
+            refreshes: 1,
+        };
+        let mut second = measured_run(5, 52, 4.0);
+        second.accumulators = AccumulatorStats {
+            incremental_updates: 12,
+            refreshes: 3,
+        };
+        let mut lines = Vec::new();
+        report_measured_runs_summary(&[first, second], &mut |line| {
+            lines.push(line.to_owned());
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(
+            lines[0],
+            "median: depth=3 nodes=41 elapsed=3.000000s nps=14"
+        );
+        assert_eq!(field(&lines[1], "accumulator_updates"), "23");
+        assert_eq!(field(&lines[1], "accumulator_refreshes"), "4");
     }
 }

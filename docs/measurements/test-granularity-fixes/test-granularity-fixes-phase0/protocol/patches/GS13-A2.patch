@@ -1,0 +1,15 @@
+diff --git a/crates/minase/src/search/searcher.rs b/crates/minase/src/search/searcher.rs
+--- a/crates/minase/src/search/searcher.rs
++++ b/crates/minase/src/search/searcher.rs
+@@ -103,10 +103,7 @@
+                     .iter()
+                     .any(|choice| choice.eq_ignore_ascii_case(value)) => {}
+             _ => {
+-                return Err(SetOptionError::InvalidValue {
+-                    name: self.name,
+-                    value: value.to_string(),
+-                });
++                return Err(SetOptionError::UnknownOption { name: self.name.to_owned() });
+             }
+         }
+         Ok(())

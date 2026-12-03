@@ -1,0 +1,11 @@
+diff --git a/crates/minase/src/bin/minase/match_report/report.rs b/crates/minase/src/bin/minase/match_report/report.rs
+--- a/crates/minase/src/bin/minase/match_report/report.rs
++++ b/crates/minase/src/bin/minase/match_report/report.rs
+@@ -202,6 +202,7 @@
+             ),
+         ));
+     }
++    if comparison_manifest["baseline"].get("network_sha256").is_none() { comparison_manifest["baseline"]["network_sha256"] = serde_json::Value::Null; }
+     let cpu = super::run_dir::measurement_machine(run_dir)?;
+     let manifest: Manifest =
+         serde_json::from_value(comparison_manifest.clone()).map_err(|error| {

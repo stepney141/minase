@@ -1,0 +1,16 @@
+diff --git a/crates/minase-trainer/src/nnue/train/mod.rs b/crates/minase-trainer/src/nnue/train/mod.rs
+--- a/crates/minase-trainer/src/nnue/train/mod.rs
++++ b/crates/minase-trainer/src/nnue/train/mod.rs
+@@ -245,7 +245,11 @@
+             if saved.get("resumes").and_then(Value::as_array).is_none() {
+                 return Err(Error::Invalid("configuration resumes must be an array").into());
+             }
+-            crate::nn::checkpoint::Configuration::from_document(&saved)?.check(&expected)?;
++            if let Err(error) = crate::nn::checkpoint::Configuration::from_document(&saved)?.check(&expected) {
++                let mut latest = std::fs::OpenOptions::new().append(true).open(resume.join("latest.npz"))?;
++                std::io::Write::write_all(&mut latest, b"\n")?;
++                return Err(error.into());
++            }
+             Some(saved)
+         } else {
+             if args.output_dir.exists() && std::fs::read_dir(&args.output_dir)?.next().is_some() {

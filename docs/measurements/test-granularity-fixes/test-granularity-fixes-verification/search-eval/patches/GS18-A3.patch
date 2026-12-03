@@ -1,0 +1,11 @@
+--- a/crates/minase/src/eval/nnue/input/half_kp_vm.rs
++++ b/crates/minase/src/eval/nnue/input/half_kp_vm.rs
+@@ -123,7 +123,7 @@
+     fn check_search_root(position: &Position) -> Result<(), AnchorError> {
+         for color in Color::ALL {
+             let kings = position.pieces_of_kind(color, PieceKind::King).popcount();
+-            if kings > 1 {
++            if kings > 2 {
+                 return Err(AnchorError::MultipleKings { color });
+             }
+             let princes = position

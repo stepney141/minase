@@ -1,0 +1,13 @@
+diff --git a/crates/minase/src/search/alphabeta/engine.rs b/crates/minase/src/search/alphabeta/engine.rs
+--- a/crates/minase/src/search/alphabeta/engine.rs
++++ b/crates/minase/src/search/alphabeta/engine.rs
+@@ -173,6 +173,9 @@
+                         value: value.to_string(),
+                     })?;
+                 if self.threads != threads {
++                    if let Some(table) = &mut self.transposition_table {
++                        table.clear();
++                    }
+                     if self.histories.take().is_some() {
+                         self.histories = Some(HistoryTables::new(threads));
+                     }

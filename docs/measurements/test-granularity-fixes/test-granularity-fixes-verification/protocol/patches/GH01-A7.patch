@@ -1,0 +1,13 @@
+diff --git a/crates/minase/src/harness/engine/probe.rs b/crates/minase/src/harness/engine/probe.rs
+--- a/crates/minase/src/harness/engine/probe.rs
++++ b/crates/minase/src/harness/engine/probe.rs
+@@ -125,9 +125,6 @@
+         let declaration = matching
+             .next()
+             .ok_or_else(|| format!("USI option '{name}' is not declared"))?;
+-        if matching.next().is_some() {
+-            return Err(format!("USI option '{name}' has multiple declarations"));
+-        }
+         validate_usi_value(value, &declaration)
+             .map_err(|error| format!("USI option '{name}': {error}"))?;
+     }

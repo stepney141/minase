@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/team.rs
++++ b/crates/minase/src/search/alphabeta/team.rs
+@@ -434,7 +434,7 @@
+                 .workers
+                 .iter_mut()
+                 .zip(&mut histories.capture)
+-                .zip(&mut histories.continuation_correction)
++                .zip(histories.continuation_correction.iter_mut().rev())
+                 .map(|((history, capture_history), continuation_correction)| {
+                     (history, capture_history, continuation_correction)
+                 })

@@ -232,3 +232,6 @@ pub struct Summary {
     /// 書き出した重みによる初期局面の整数評価。手番側視点、センチポーン。
     pub initial_position_score: Option<i32>,
 }
+
+#[cfg(test)]
+mod tests;

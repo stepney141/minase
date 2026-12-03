@@ -1,0 +1,12 @@
+diff --git a/crates/minase/src/protocol/usi.rs b/crates/minase/src/protocol/usi.rs
+--- a/crates/minase/src/protocol/usi.rs
++++ b/crates/minase/src/protocol/usi.rs
+@@ -1456,7 +1456,7 @@
+         output: &mut dyn Write,
+     ) -> io::Result<()> {
+         let position = game.position();
+-        let moves = game.legal_moves();
++        let moves = Game::from_position(minase_core::Rules::JCSA, position.clone()).legal_moves();
+         let mut logits = Vec::new();
+         let mut values = Vec::new();
+         if let Err(error) = searcher.evaluate(

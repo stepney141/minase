@@ -1,0 +1,12 @@
+diff --git a/tools/train/zero/minase_zero/train.py b/tools/train/zero/minase_zero/train.py
+--- a/tools/train/zero/minase_zero/train.py
++++ b/tools/train/zero/minase_zero/train.py
+@@ -593,8 +593,6 @@
+     training = len(np.unique(selected[:used]))
+     if training == 0 or validation == 0:
+         raise ValueError("training and validation sets must both contain positions")
+-    if rank == 0 and not np.any(data.training_sample):
+-        raise ValueError("training diagnostic sample must contain positions")
+     if rank == 0 and not np.any(data.training_sample & (data.file_indices >= latest_start)):
+         raise ValueError("latest training diagnostic sample must contain positions")
+     return training, validation

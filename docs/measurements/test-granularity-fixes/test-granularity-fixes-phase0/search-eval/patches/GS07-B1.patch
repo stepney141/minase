@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/team.rs
++++ b/crates/minase/src/search/alphabeta/team.rs
+@@ -370,7 +370,7 @@
+             *value = *value * decay / 100;
+         }
+     }
+-    for history in &mut histories.capture {
++    for history in histories.capture.iter_mut().take(1) {
+         history.decay(params::capture_history_decay());
+     }
+     tt.new_search();

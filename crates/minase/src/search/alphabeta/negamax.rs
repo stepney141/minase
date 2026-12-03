@@ -56,16 +56,16 @@ pub(super) fn should_record_searched_move(move_count: usize, score: i32, alpha: 
     move_count <= SEARCHED_LIST_CAPACITY && score <= alpha
 }
 
-impl Searcher<'_> {
-    /// 保持した2手前の静的評価と比べる（Stockfish src/search.cpp:883）。
-    pub(super) fn improving(&self, static_eval: i32, ply: u32) -> bool {
-        is_improving(
-            static_eval,
-            ply.checked_sub(2)
-                .map(|previous| self.static_evals[previous as usize]),
-        )
-    }
+/// 保持した2手前の静的評価と比べる（Stockfish src/search.cpp:883）。
+pub(super) fn improving(static_evals: &[i32], static_eval: i32, ply: u32) -> bool {
+    is_improving(
+        static_eval,
+        ply.checked_sub(2)
+            .map(|previous| static_evals[previous as usize]),
+    )
+}
 
+impl Searcher<'_> {
     /// ネガマックス形式のアルファベータ探索で局面を評価する。
     ///
     /// 深さ0または最大手数では[`Self::quiesce`]へ移り、合法手のない局面は第23条により`-MATE + ply`を返す。
@@ -261,7 +261,7 @@ impl Searcher<'_> {
         let static_eval = corrected_static_eval(raw, correction);
         self.static_evals[ply as usize] = static_eval;
         self.update_eval_difference_histories(ply, static_eval, self.tt_hits[ply as usize]);
-        let mut improving = self.improving(static_eval, ply);
+        let mut improving = improving(&self.static_evals, static_eval, ply);
         let eval = pruning_eval(
             static_eval,
             tt_hit
@@ -932,7 +932,11 @@ impl Searcher<'_> {
                 repetition_key(self.repetition.rule(), position)
             }
         };
-        if let Some(repeated) = self.find_repetition(repetition_key) {
+        if let Some(repeated) = self.repetition_history.find_repetition(
+            &self.path_keys,
+            self.null_move_boundary,
+            repetition_key,
+        ) {
             let score = self.repetition_score(repeated, position, mv, ply);
             position.unmake_move(undo);
             return Some(score);

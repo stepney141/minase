@@ -1,0 +1,12 @@
+diff --git a/tools/train/zero/minase_zero/train.py b/tools/train/zero/minase_zero/train.py
+--- a/tools/train/zero/minase_zero/train.py
++++ b/tools/train/zero/minase_zero/train.py
+@@ -830,7 +830,7 @@
+         state["data_order_sha256"] = _update_order_digest(
+             state["data_order_sha256"], selected[step * batch_size:(step + 1) * batch_size],
+         )
+-        if (step + 1) % config["checkpoint_steps"] == 0 or step + 1 == state["total_steps"]:
++        if (step + 1) % config["checkpoint_steps"] == 0:
+             elapsed = time.perf_counter() - interval_started
+             state["elapsed_seconds"]["training"] += elapsed
+             averages = _mean(interval_sums, interval_count)

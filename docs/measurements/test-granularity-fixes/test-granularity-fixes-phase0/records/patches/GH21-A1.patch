@@ -1,0 +1,12 @@
+diff --git a/crates/minase/src/bin/minase/zero_selfplay/game.rs b/crates/minase/src/bin/minase/zero_selfplay/game.rs
+--- a/crates/minase/src/bin/minase/zero_selfplay/game.rs
++++ b/crates/minase/src/bin/minase/zero_selfplay/game.rs
+@@ -111,7 +111,7 @@
+             }
+         };
+         let game = Game::from_position(settings.rules, start_position.clone());
+-        let no_resign = number.checked_sub(1).ok_or(Error::UnexpectedGame(number))? % 10 == 0;
++        let no_resign = number.checked_sub(1).ok_or(Error::UnexpectedGame(number))? % 10 == 9;
+         Ok(Self {
+             number,
+             game,

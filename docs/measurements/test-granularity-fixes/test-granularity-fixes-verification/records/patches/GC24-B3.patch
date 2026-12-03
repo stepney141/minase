@@ -1,0 +1,12 @@
+diff --git a/scripts/lishogi/select_validation_games.py b/scripts/lishogi/select_validation_games.py
+--- a/scripts/lishogi/select_validation_games.py
++++ b/scripts/lishogi/select_validation_games.py
+@@ -131,6 +131,8 @@
+     """入力を選別し、新規の棋譜ファイルとJSON報告を保存して集計を返す。"""
+     for path in (output_path, report_path):
+         if os.path.lexists(path):
++            if path == output_path:
++                Path(path).write_bytes(b"")
+             raise FileExistsError(f"output already exists: {path}")
+     excluded = dict.fromkeys(REASONS, 0)
+     seen = set()

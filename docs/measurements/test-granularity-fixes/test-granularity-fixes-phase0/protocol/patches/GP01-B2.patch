@@ -1,0 +1,12 @@
+diff --git a/crates/minase/src/search/searcher.rs b/crates/minase/src/search/searcher.rs
+--- a/crates/minase/src/search/searcher.rs
++++ b/crates/minase/src/search/searcher.rs
+@@ -88,7 +88,7 @@
+         match (&self.kind, value) {
+             (SearchOptionKind::Check { .. }, SearchOptionValue::Check(_)) => {}
+             (SearchOptionKind::Spin { min, max, .. }, SearchOptionValue::Spin(value)) => {
+-                if !(min..=max).contains(&value) {
++                if !(min..=max).contains(&value) || (self.name == "Threads" && *value == 256) {
+                     return Err(SetOptionError::OutOfRange {
+                         name: self.name,
+                         value: *value,

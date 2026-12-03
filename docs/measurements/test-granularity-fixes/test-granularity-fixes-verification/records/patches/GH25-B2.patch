@@ -1,0 +1,15 @@
+diff --git a/crates/minase/src/bin/minase/spsa_runner/engine.rs b/crates/minase/src/bin/minase/spsa_runner/engine.rs
+--- a/crates/minase/src/bin/minase/spsa_runner/engine.rs
++++ b/crates/minase/src/bin/minase/spsa_runner/engine.rs
+@@ -115,10 +115,7 @@
+     let player = resolve_engine(spec, each, &manifest.rules_source)?;
+     let sha256 = sha256_file(&player.path)?;
+     if check_restored_engine(manifest, &player.identity, &sha256)? {
+-        eprintln!(
+-            "notice: engine SHA-256 differs from the session start: recorded={}, current={sha256}",
+-            manifest.engine_sha256
+-        );
++        // No notice after restoring the cached executable.
+     }
+     Ok(player)
+ }

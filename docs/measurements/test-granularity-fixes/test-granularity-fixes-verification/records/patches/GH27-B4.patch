@@ -1,0 +1,11 @@
+diff --git a/crates/minase/src/bin/minase/match_report/report.rs b/crates/minase/src/bin/minase/match_report/report.rs
+--- a/crates/minase/src/bin/minase/match_report/report.rs
++++ b/crates/minase/src/bin/minase/match_report/report.rs
+@@ -205,6 +205,7 @@
+     let cpu = super::run_dir::measurement_machine(run_dir)?;
+     let manifest: Manifest =
+         serde_json::from_value(comparison_manifest.clone()).map_err(|error| {
++            let _ = std::fs::remove_file(run_dir.join("summary.json"));
+             io::Error::new(
+                 io::ErrorKind::InvalidData,
+                 format!("invalid calibration manifest: {error}"),

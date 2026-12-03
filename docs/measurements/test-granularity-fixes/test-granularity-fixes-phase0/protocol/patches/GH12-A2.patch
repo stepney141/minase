@@ -1,0 +1,12 @@
+diff --git a/crates/minase/src/diagnostics/bench.rs b/crates/minase/src/diagnostics/bench.rs
+--- a/crates/minase/src/diagnostics/bench.rs
++++ b/crates/minase/src/diagnostics/bench.rs
+@@ -457,7 +457,7 @@
+     let mut runs = Vec::new();
+     runs.try_reserve_exact(arguments.repetitions.get())
+         .map_err(Error::Allocation)?;
+-    for run in 1..=arguments.repetitions.get() {
++    for run in 0..arguments.repetitions.get() {
+         let result = run_bench(
+             nnue,
+             rules,

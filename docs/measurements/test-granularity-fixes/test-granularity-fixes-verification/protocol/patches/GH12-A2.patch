@@ -1,0 +1,12 @@
+diff --git a/crates/minase/src/diagnostics/bench.rs b/crates/minase/src/diagnostics/bench.rs
+--- a/crates/minase/src/diagnostics/bench.rs
++++ b/crates/minase/src/diagnostics/bench.rs
+@@ -500,7 +500,7 @@
+ ) -> Result<(), Error> {
+     output(&format!(
+         "run={} depth={} nodes={} elapsed={:.6}s nps={:.0}",
+-        index + 1,
++        index,
+         result.depth,
+         result.nodes,
+         result.elapsed,

@@ -220,6 +220,19 @@ def sample_training_indices(total: int, count: int, seed: int) -> NDArray[np.int
     return selected
 
 
+def rank_microbatches(
+    selected: NDArray[np.int64], batch_size: int, micro_batch_size: int, rank: int, world_size: int,
+) -> NDArray[np.int64]:
+    """Return the rank's sample ordinals as [update, microbatch, position], excluding the tail.
+
+    Each update must contain a whole number of microbatches, and that count must
+    be divisible by world_size. Both new and resumed training check this in
+    train._validate_batches before reading the replay buffer.
+    """
+    used = selected[:len(selected) // batch_size * batch_size]
+    return used.reshape(-1, batch_size // micro_batch_size, micro_batch_size)[:, rank::world_size]
+
+
 def _scan_file(path: Path) -> FileInfo:
     return _training_file_info(path, minase_mnsd_reader.scan(str(path)))
 
@@ -282,9 +295,9 @@ def read_replay_buffer(
         if count < batch_size:
             raise ValueError("sample count must be at least batch_size for one full update")
         selected = sample_training_indices(total, count, seed)
-        used = selected[:len(selected) // batch_size * batch_size]
-        ordered = np.unique(used.reshape(-1, micro_batch_size)[rank::world_size])
-        diagnostic = np.unique(used) if rank == 0 else np.empty(0, dtype=np.int64)
+        ordered = np.unique(rank_microbatches(selected, batch_size, micro_batch_size, rank, world_size))
+        diagnostic = (np.unique(selected[:len(selected) // batch_size * batch_size])
+                      if rank == 0 else np.empty(0, dtype=np.int64))
         futures = []
         offsets = []
         offset = 0

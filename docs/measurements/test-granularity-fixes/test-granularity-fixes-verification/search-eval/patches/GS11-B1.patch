@@ -1,0 +1,10 @@
+--- a/crates/minase/src/search/alphabeta/searcher.rs
++++ b/crates/minase/src/search/alphabeta/searcher.rs
+@@ -76,6 +76,7 @@
+         key: u64,
+     ) -> Option<RepetitionMatch> {
+         if let Some(boundary) = null_move_boundary {
++            let boundary = (boundary + 1).min(path_keys.len());
+             return path_keys[boundary..]
+                 .iter()
+                 .rposition(|&past| past == key)

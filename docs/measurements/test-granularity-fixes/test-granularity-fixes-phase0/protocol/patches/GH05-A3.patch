@@ -1,0 +1,12 @@
+diff --git a/crates/minase/src/protocol/usi.rs b/crates/minase/src/protocol/usi.rs
+--- a/crates/minase/src/protocol/usi.rs
++++ b/crates/minase/src/protocol/usi.rs
+@@ -1211,7 +1211,7 @@
+         );
+         if let Some(extension_start) = extension_start {
+             let parsed =
+-                match parse_moves_from_game(self.engine()?.game(), &move_tokens[extension_start..])
++                match parse_moves_from_game(self.engine()?.game(), &move_tokens[extension_start..move_tokens.len().saturating_sub(1).max(extension_start)])
+                 {
+                     Ok(parsed) => parsed,
+                     Err(error) => {

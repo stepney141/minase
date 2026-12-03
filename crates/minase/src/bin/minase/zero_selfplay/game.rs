@@ -153,13 +153,7 @@ impl PlayingGame {
                 self.searches += 1;
                 self.search = None;
                 let side = self.game.position().side_to_move();
-                if self.no_resign {
-                    let minimum = &mut self.min_values[side as usize];
-                    *minimum = Some(match *minimum {
-                        Some(previous) => previous.min(decision.raw_value),
-                        None => decision.raw_value,
-                    });
-                }
+                self.record_calibration_value(side, decision.raw_value);
                 self.resigned = decision.resign && !self.no_resign;
                 self.entries.push(Entry::new(
                     if self.resigned {
@@ -193,6 +187,16 @@ impl PlayingGame {
             }
         }
         Ok(None)
+    }
+
+    fn record_calibration_value(&mut self, side: Color, value: f32) {
+        if self.no_resign {
+            let minimum = &mut self.min_values[side as usize];
+            *minimum = Some(match *minimum {
+                Some(previous) => previous.min(value),
+                None => value,
+            });
+        }
     }
 
     pub(super) fn evaluate(

@@ -1,0 +1,12 @@
+diff --git a/tools/train/zero/minase_zero/train.py b/tools/train/zero/minase_zero/train.py
+--- a/tools/train/zero/minase_zero/train.py
++++ b/tools/train/zero/minase_zero/train.py
+@@ -809,7 +809,7 @@
+     batch_size = config["batch_size"]
+     micro_batch_size = config["micro_batch_size"]
+     assigned = rank_microbatches(selected, batch_size, micro_batch_size, fabric.global_rank, fabric.world_size)
+-    order = indices[np.searchsorted(retained, assigned)]
++    order = assigned
+     interval_sums, interval_count = _zero_losses(), 0
+     interval_started = time.perf_counter()
+     for step in range(state["completed_steps"], state["total_steps"]):

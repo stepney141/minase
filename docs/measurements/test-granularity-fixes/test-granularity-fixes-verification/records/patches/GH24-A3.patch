@@ -1,0 +1,12 @@
+diff --git a/crates/minase/src/bin/minase/spsa_runner/apply.rs b/crates/minase/src/bin/minase/spsa_runner/apply.rs
+--- a/crates/minase/src/bin/minase/spsa_runner/apply.rs
++++ b/crates/minase/src/bin/minase/spsa_runner/apply.rs
+@@ -194,7 +194,7 @@
+     let (default, rest) = rest.split_once(',')?;
+     let (min, rest) = rest.trim_start().split_once(',')?;
+     let (max, tail) = rest.trim_start().split_once(';')?;
+-    if !tail.trim().is_empty() {
++    if !tail.trim().is_empty() && !tail.trim_start().starts_with("//") {
+         return None;
+     }
+     Some(Entry {

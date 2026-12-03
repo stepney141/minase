@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/team.rs
++++ b/crates/minase/src/search/alphabeta/team.rs
+@@ -129,7 +129,7 @@
+     /// 外部停止が成立していれば最優先の停止理由として記録する。
+     pub(super) fn observe_external_stop(&self) -> bool {
+         if self.external_stop.load(AtomicOrdering::Relaxed) {
+-            self.stop(StopReason::ExternalStop);
++            self.stop(StopReason::NodeLimit);
+             true
+         } else {
+             false

@@ -1225,19 +1225,26 @@ fn progress() -> minase_trainer::nnue::train::Progress {
     }
 }
 
-fn simple_files(f: &Fixture) {
+fn simple_network(f: &Fixture) -> minase_trainer::nnue::simple::Parameters {
     use minase_trainer::nnue::simple as s;
-    let mut parameters = s::Parameters::initialize(7, 16).unwrap();
+    let mut parameters = s::Parameters::initialize(7, 2).unwrap();
     parameters[s::Parameter::FtBiases].fill(0.25);
     parameters[s::Parameter::L1Biases].fill(0.25);
     parameters[s::Parameter::L2Biases].fill(0.25);
     let scale = s::Scale::new(1016.0).unwrap();
     fs::write(f.path("net.bin"), s::export(&parameters, scale).unwrap()).unwrap();
+    parameters
+}
+#[test]
+fn simple_removal_includes_prince_and_records_last_royal_removal() {
+    let f = Fixture::new();
+    use minase_trainer::nnue::simple as s;
+    let parameters = simple_network(&f);
     s::Checkpoint::new(
         parameters,
         s::Settings {
-            width: 16,
-            scale,
+            width: 2,
+            scale: s::Scale::new(1016.0).unwrap(),
             rules: Rules::JCSA,
             lambda: 0.75,
             seed: 7,
@@ -1248,11 +1255,6 @@ fn simple_files(f: &Fixture) {
     .unwrap()
     .write(f.path("best.npz"))
     .unwrap();
-}
-#[test]
-fn simple_removal_includes_prince_and_records_last_royal_removal() {
-    let f = Fixture::new();
-    simple_files(&f);
     let positions = [
         common::position(
             &[
@@ -1287,7 +1289,7 @@ fn simple_removal_includes_prince_and_records_last_royal_removal() {
 #[test]
 fn simple_moves_record_capture_of_last_king_without_static_evaluation() {
     let f = Fixture::new();
-    simple_files(&f);
+    simple_network(&f);
     let position = common::position(
         &[
             (0, 0, Color::Black, PieceKind::King),

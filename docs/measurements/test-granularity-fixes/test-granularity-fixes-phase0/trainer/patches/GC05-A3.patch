@@ -1,0 +1,12 @@
+diff --git a/crates/minase-trainer/src/diagnostics/nnue_removal.rs b/crates/minase-trainer/src/diagnostics/nnue_removal.rs
+--- a/crates/minase-trainer/src/diagnostics/nnue_removal.rs
++++ b/crates/minase-trainer/src/diagnostics/nnue_removal.rs
+@@ -137,7 +137,7 @@
+         removals.push(Removal {
+             square,
+             piece,
+-            delta: net.evaluate(&after, perspective)? - integer_before,
++            delta: integer_before - net.evaluate(&after, perspective)?,
+             reference: v0_sum(&after, perspective).clamp(-28_999, 28_999) - reference_before,
+             after,
+         });

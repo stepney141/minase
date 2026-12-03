@@ -1,0 +1,11 @@
+diff --git a/tools/train/zero/minase_zero/train.py b/tools/train/zero/minase_zero/train.py
+--- a/tools/train/zero/minase_zero/train.py
++++ b/tools/train/zero/minase_zero/train.py
+@@ -921,6 +921,7 @@
+     state = _load_checkpoint(checkpoint)
+     model = _model(state).eval()
+     onnx_bytes = onnx.read_bytes()
++    fixture.read_bytes()
+     with tempfile.TemporaryDirectory(prefix="minase-zero-fixture-") as directory:
+         path = Path(directory) / "model.onnx"
+         export_onnx(model, path)

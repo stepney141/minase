@@ -1,0 +1,12 @@
+diff --git a/crates/minase/src/diagnostics/random_play/mod.rs b/crates/minase/src/diagnostics/random_play/mod.rs
+--- a/crates/minase/src/diagnostics/random_play/mod.rs
++++ b/crates/minase/src/diagnostics/random_play/mod.rs
+@@ -156,7 +156,7 @@
+     match arguments.game {
+         Some(game_number) => execute(game_number)?,
+         None => {
+-            for game_number in 1..=arguments.games.get() {
++            for game_number in (1..=arguments.games.get()).rev() {
+                 // RangeInclusiveは上限がu64::MAXでも桁あふれせず、先頭は1である。
+                 let game_number = NonZeroU64::new(game_number).ok_or(Error::NoGames)?;
+                 execute(game_number)?;

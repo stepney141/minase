@@ -333,3 +333,6 @@ pub(super) fn run(args: &RemovalArgs) -> Result<Report> {
         }),
     })
 }
+
+#[cfg(test)]
+mod tests;

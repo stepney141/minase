@@ -1,0 +1,12 @@
+diff --git a/crates/minase-trainer/src/nnue/train/mod.rs b/crates/minase-trainer/src/nnue/train/mod.rs
+--- a/crates/minase-trainer/src/nnue/train/mod.rs
++++ b/crates/minase-trainer/src/nnue/train/mod.rs
+@@ -212,7 +212,7 @@
+                 Error::Invalid("training and validation sets must both be nonempty").into(),
+             );
+         }
+-        dataset.check_rules(args.parsed_rules()?)?;
++        dataset.check_rules(minase_core::rules::Rules::JCSA)?;
+         let selection = subsample::Selection::new(&mut dataset, args.train_subsample)?;
+         let steps_per_epoch = selection.positions / args.batch as u64;
+         if steps_per_epoch == 0 {

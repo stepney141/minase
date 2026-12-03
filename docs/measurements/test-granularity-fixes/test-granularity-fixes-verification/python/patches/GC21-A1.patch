@@ -1,0 +1,15 @@
+diff --git a/tools/train/zero/minase_zero/train.py b/tools/train/zero/minase_zero/train.py
+--- a/tools/train/zero/minase_zero/train.py
++++ b/tools/train/zero/minase_zero/train.py
+@@ -315,9 +315,9 @@
+     RTX 3060 Tiでの再開試験では、この設定で出力が一致し、速度は毎秒990局面のままだった。
+     """
+     # bf16でもコンパイルしない実行と同じ丸めを残す。
+-    torch._inductor.config.emulate_precision_casts = True
++    torch._inductor.config.emulate_precision_casts = False
+     # 実行時の計測によるカーネル構成の変動を避け、再開前後の計算をそろえる。
+-    torch._inductor.config.deterministic = True
++    torch._inductor.config.deterministic = False
+     # Dynamoの状態復元はdeterministicを書き換えるため、両設定をオプションにも固定する。
+     # 順伝播と遅延コンパイルされる逆伝播で、プロセス全体に指定した同じ設定を使う。
+     return torch.compile(

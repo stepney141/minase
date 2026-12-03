@@ -1,0 +1,11 @@
+--- a/crates/minase/src/eval/nnue/network/simple.rs
++++ b/crates/minase/src/eval/nnue/network/simple.rs
+@@ -71,7 +71,7 @@
+             output_bias: p.output_bias,
+             output_weights: p.output_weights,
+         };
+-        dense.validate(2 * p.width, 32, 32)?;
++        dense.validate(p.width, 32, 32)?;
+         Ok(Self {
+             ft: transformer(p.width, p.ft_biases, p.ft_weights),
+             fv_scale: p.fv_scale,

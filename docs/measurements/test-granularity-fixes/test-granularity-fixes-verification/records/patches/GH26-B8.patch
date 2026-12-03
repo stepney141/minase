@@ -1,0 +1,17 @@
+diff --git a/crates/minase/src/bin/minase/match_runner/summary.rs b/crates/minase/src/bin/minase/match_runner/summary.rs
+--- a/crates/minase/src/bin/minase/match_runner/summary.rs
++++ b/crates/minase/src/bin/minase/match_runner/summary.rs
+@@ -126,10 +126,9 @@
+             if matches!(mode, ManifestMode::Gsprt { .. }) {
+                 let llr = mode.llr(results);
+                 *decision = mode.decision(llr);
+-                println!(
+-                    "statistics: valid_pairs={valid_pairs} pentanomial={results:?} llr={llr:.10} decision={}",
+-                    decision_text(*decision)
+-                );
++                if *valid_pairs == 1 {
++                    println!("statistics: valid_pairs={valid_pairs} pentanomial={results:?} llr={llr:.10} decision={}", decision_text(*decision));
++                }
+             }
+         }
+         None => *discarded_pairs += 1,

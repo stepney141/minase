@@ -1,0 +1,12 @@
+diff --git a/crates/minase/src/bin/minase/lishogi_import/validation.rs b/crates/minase/src/bin/minase/lishogi_import/validation.rs
+--- a/crates/minase/src/bin/minase/lishogi_import/validation.rs
++++ b/crates/minase/src/bin/minase/lishogi_import/validation.rs
+@@ -220,7 +220,7 @@
+             let line_number = index + 1;
+             let input = input::parse_line(line, line_number)?;
+             report.input_games += 1;
+-            if !seen.insert(input.id.clone()) {
++            if !seen.insert(input.id.clone()) && false {
+                 return Err(data_error(ContractError::DuplicateId {
+                     line: line_number,
+                     id: input.id,

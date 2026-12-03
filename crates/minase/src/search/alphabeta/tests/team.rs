@@ -2,98 +2,47 @@
 
 use super::*;
 
-/// 探索の不安定さによる時間管理は、秒読みが0で`movetime`のない時計だけに適用する。
-#[test]
-fn instability_scaling_requires_a_zero_byoyomi_clock_without_movetime() {
-    let zero_byoyomi = SearchLimits::new(None, None, None, Some(clock(1_000, 0, 0))).unwrap();
-    assert!(uses_instability_scaling(
-        &zero_byoyomi,
-        time_budget(&zero_byoyomi)
-    ));
-
-    let byoyomi_main_time =
-        SearchLimits::new(None, None, None, Some(clock(1_000, 0, 1_000))).unwrap();
-    let main_time_budget = time_budget(&byoyomi_main_time);
-    assert!(main_time_budget.is_some_and(|budget| !budget.deadline));
-    assert!(!uses_instability_scaling(
-        &byoyomi_main_time,
-        main_time_budget
-    ));
-
-    let byoyomi_period = SearchLimits::new(None, None, None, Some(clock(0, 0, 1_000))).unwrap();
-    let period_budget = time_budget(&byoyomi_period);
-    assert!(period_budget.is_some_and(|budget| budget.deadline));
-    assert!(!uses_instability_scaling(&byoyomi_period, period_budget));
-
-    let clock_with_movetime =
-        SearchLimits::new(None, None, Some(100), Some(clock(1_000, 0, 0))).unwrap();
-    assert!(!uses_instability_scaling(
-        &clock_with_movetime,
-        time_budget(&clock_with_movetime)
-    ));
-
-    for clockless in [depth_limits(1), nodes_limits(1), movetime_limits(100)] {
-        assert!(!uses_instability_scaling(
-            &clockless,
-            time_budget(&clockless)
-        ));
-    }
-}
-
 // 監査「探索ワーカーのパニック伝播」: 調整役はパニックしたワーカーから
 // チーム停止を通知し、残るワーカーをすべて回収してからパニックを伝播する。
 #[test]
 fn panicking_worker_stops_and_joins_the_remaining_team_before_propagation() {
-    let fallback = legal_moves(&Position::initial())[0];
+    let fallback = step(sq(0, 0), sq(0, 1));
 
     for panicking_worker in [0, 1] {
         let external_stop = AtomicBool::new(false);
-        let shared = SharedSearch {
-            external_stop: &external_stop,
-            team_stop: AtomicBool::new(false),
-            stop_reason: AtomicU8::new(0),
-            total_nodes: AtomicU64::new(0),
-            best_move_changes: AtomicU64::new(0),
-            increase_depth: AtomicBool::new(true),
-            node_limit: None,
-            clock: &ManualClock::new(Duration::ZERO),
-            hard_limit: None,
-        };
+        let clock = ManualClock::new(Duration::ZERO);
+        let shared = idle_shared_search(&external_stop, &clock);
         let completed = AtomicU64::new(0);
         let outcome = catch_unwind(AssertUnwindSafe(|| {
-            run_worker_team(
-                &mut crate::search::HistoryTables::new(worker_count(3)).workers,
-                &shared,
-                |worker_index, _history| {
-                    if worker_index == panicking_worker {
-                        panic!("injected worker {worker_index} panic");
-                    }
-                    while !shared.team_stop.load(AtomicOrdering::Acquire) {
-                        thread::yield_now();
-                    }
-                    completed.fetch_add(1, AtomicOrdering::Release);
-                    WorkerOutcome {
-                        partial_score: None,
-                        returned_move_average: None,
-                        time_reduction: (worker_index == 0).then_some(1000),
-                        worker_index,
-                        result: SearchResult {
-                            #[cfg(feature = "search-stats")]
-                            stats: crate::search::SearchStats::default(),
-                            best_move: fallback,
-                            score: 0,
-                            depth: 0,
-                            nodes: 0,
-                        },
-                        lines: vec![RootLine {
-                            mv: fallback,
-                            score: 0,
-                            pv: vec![fallback],
-                        }],
+            run_worker_team(&mut [(); 3], &shared, |worker_index, _history| {
+                if worker_index == panicking_worker {
+                    panic!("injected worker {worker_index} panic");
+                }
+                while !shared.team_stop.load(AtomicOrdering::Acquire) {
+                    thread::yield_now();
+                }
+                completed.fetch_add(1, AtomicOrdering::Release);
+                WorkerOutcome {
+                    partial_score: None,
+                    returned_move_average: None,
+                    time_reduction: (worker_index == 0).then_some(1000),
+                    worker_index,
+                    result: SearchResult {
+                        #[cfg(feature = "search-stats")]
+                        stats: crate::search::SearchStats::default(),
+                        best_move: fallback,
+                        score: 0,
+                        depth: 0,
                         nodes: 0,
-                    }
-                },
-            )
+                    },
+                    lines: vec![RootLine {
+                        mv: fallback,
+                        score: 0,
+                        pv: vec![fallback],
+                    }],
+                    nodes: 0,
+                }
+            })
         }));
 
         assert!(outcome.is_err());
@@ -134,40 +83,139 @@ fn four_worker_node_limit_never_exceeds_the_team_budget() {
     assert!(root_moves.contains(&finished.best_move));
 }
 
-// ExternalStopはNodeLimitより
-// 優先する。開始時点で両方が成立し得る構成を直接チーム経路へ与える。
+// 外部停止とノード上限を両方記録しても、到着順で優先度が変わらない。
 #[test]
-fn external_stop_takes_priority_over_the_node_limit() {
-    let initial = Position::initial();
-    let snapshot = snapshot_for(&initial);
-    let limits = nodes_limits(1);
-    let external_stop = AtomicBool::new(true);
+fn external_stop_takes_priority_in_both_orders() {
+    for external_first in [false, true] {
+        let external_stop = AtomicBool::new(external_first);
+        let clock = ManualClock::new(Duration::ZERO);
+        let shared = idle_shared_search(&external_stop, &clock);
+        if external_first {
+            assert!(shared.observe_external_stop());
+            assert_eq!(shared.reason(), StopReason::ExternalStop);
+        }
+        assert!(shared.reserve_node(1));
+        assert!(!shared.reserve_node(1));
+        assert_eq!(shared.nodes(), 1);
+        if !external_first {
+            assert_eq!(shared.reason(), StopReason::NodeLimit);
+            external_stop.store(true, AtomicOrdering::Relaxed);
+            assert!(shared.observe_external_stop());
+        }
+        assert_eq!(shared.reason(), StopReason::ExternalStop);
+    }
+}
+
+/// 的中前は主ワーカーだけが反復前に時計を読む。そこで補助が根の第2反復を記録するまで待つと、
+/// 各表への書き込みが補助のものだと特定できる。
+#[test]
+fn threaded_search_routes_each_history_to_its_worker() {
+    struct FinishAuxiliary<'a> {
+        table: &'a TranspositionTable,
+        root: u64,
+        hit: &'a AtomicU64,
+    }
+
+    impl SearchClock for FinishAuxiliary<'_> {
+        fn elapsed(&self) -> Duration {
+            if self.hit.load(AtomicOrdering::Relaxed) == u64::MAX {
+                // 期限はデッドロックの診断用で、探索に渡す時刻ではない。
+                let guard = std::time::Instant::now() + Duration::from_secs(10);
+                while !self
+                    .table
+                    .probe(self.root, 0)
+                    .and_then(|hit| hit.value)
+                    .is_some_and(|value| value.depth > 1)
+                {
+                    assert!(
+                        std::time::Instant::now() < guard,
+                        "auxiliary worker never stored a root bound after depth one: {:?}",
+                        self.table.probe(self.root, 0)
+                    );
+                    thread::yield_now();
+                }
+                self.hit.store(0, AtomicOrdering::Relaxed);
+            }
+            // 実時間ではなく固定の時刻で主ワーカーが始める前に打ち切る。
+            Duration::from_millis(100)
+        }
+    }
+
+    let position = staged_picker_fixture();
+    let snapshot = snapshot_for(&position);
     let table = small_tt();
+    let threads = worker_count(2);
+    let mut histories = crate::search::HistoryTables::new(threads);
+    for worker in 0..2 {
+        let sentinel = 200 + worker as i32 * 100;
+        for value in histories.workers[worker].iter_mut().flatten().flatten() {
+            *value = sentinel;
+        }
+        histories.capture[worker].values_mut().fill(sentinel as i16);
+        histories.continuation_correction[worker]
+            .values_mut()
+            .fill(sentinel as i16);
+    }
+    let hit = AtomicU64::new(u64::MAX);
     let outcome = run_search_team(
         test_network().into(),
-        &snapshot.position,
+        &position,
         snapshot.rules(),
         snapshot.repetition(),
         DRAW_SCORE,
-        &snapshot.root_moves,
+        snapshot.root_moves(),
         NonZeroUsize::MIN,
-        &snapshot.history_keys,
-        &limits,
-        &external_stop,
-        worker_count(4),
+        snapshot.history_keys(),
+        &SearchLimits::new(Some(3), None, Some(100), None).unwrap(),
+        &AtomicBool::new(false),
+        threads,
         &table,
-        &mut crate::search::HistoryTables::new(worker_count(4)),
+        &mut histories,
         None,
-        &ManualClock::new(Duration::ZERO),
-        &AtomicU64::new(0),
-        false,
+        &FinishAuxiliary {
+            table: &table,
+            root: search_key(&position),
+            hit: &hit,
+        },
+        &hit,
+        true,
     );
-
-    assert_eq!(outcome.stop_reason, StopReason::ExternalStop);
-    assert_eq!(outcome.result.nodes, 0);
-    assert_eq!(outcome.result.depth, 0);
-    assert_eq!(outcome.result.best_move, snapshot.root_moves()[0]);
-    assert_eq!(outcome.lines[0].pv, [snapshot.root_moves()[0]]);
+    assert!(
+        outcome.result.depth > 0,
+        "the auxiliary worker completed a line"
+    );
+    assert_eq!(outcome.stop_reason, StopReason::SoftLimit);
+    for worker in 0..2 {
+        let sentinel = 200 + worker as i32 * 100;
+        let quiet = sentinel * crate::search::params::history_decay() / 100;
+        let capture = (sentinel * crate::search::params::capture_history_decay() / 100) as i16;
+        let worked = worker == 1;
+        assert_eq!(
+            histories.workers[worker]
+                .iter()
+                .flatten()
+                .flatten()
+                .any(|&value| value != quiet),
+            worked,
+            "worker {worker}: quiet history"
+        );
+        assert_eq!(
+            histories.capture[worker]
+                .values()
+                .iter()
+                .any(|&value| value != capture),
+            worked,
+            "worker {worker}: capture history"
+        );
+        assert_eq!(
+            histories.continuation_correction[worker]
+                .values()
+                .iter()
+                .any(|&value| value != sentinel as i16),
+            worked,
+            "worker {worker}: continuation correction"
+        );
+    }
 }
 
 // 深さを飛ばす理由はdocs/adr/diversify-lazy-smp-workers-by-skipping-depths.md。

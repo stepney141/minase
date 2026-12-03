@@ -1,0 +1,12 @@
+diff --git a/tools/train/zero/minase_zero/train.py b/tools/train/zero/minase_zero/train.py
+--- a/tools/train/zero/minase_zero/train.py
++++ b/tools/train/zero/minase_zero/train.py
+@@ -838,7 +838,7 @@
+                                             "optimizer_steps_start": state["optimizer_steps_start"],
+                                             "optimizer_steps": state["optimizer_steps"]})
+             if fabric.global_rank == 0:
+-                state["model"], state["optimizer"] = network.state_dict(), optimizer.state_dict()
++                state["model"], state["optimizer"] = compiled.state_dict(), optimizer.state_dict()
+                 _save_checkpoint(out_dir / "checkpoint.pt", state)
+                 print(
+                     f"steps={step + 1}/{state['total_steps']} "

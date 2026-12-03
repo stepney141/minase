@@ -163,6 +163,10 @@ impl Drop for Fixture {
 }
 impl Fixture {
     fn new(large_evaluation: bool, with_fm: bool) -> (Self, Args) {
+        Self::with_games(large_evaluation, with_fm, 40)
+    }
+
+    fn with_games(large_evaluation: bool, with_fm: bool, games: u32) -> (Self, Args) {
         let root = std::env::temp_dir().join(format!(
             "pst-training-{}-{}",
             std::process::id(),
@@ -213,7 +217,7 @@ impl Fixture {
         fs::write(&args.init, initial).unwrap();
         fs::write(
             &args.data[0],
-            common::training::records(large_evaluation, false),
+            common::training::records_for_games(large_evaluation, false, games),
         )
         .unwrap();
         (fixture, args)
@@ -244,6 +248,11 @@ fn continuous_two_epochs_equal_one_plus_resume_in_weights_moments_and_logs() {
         split.epochs = 2;
         split.patience = 7;
         split.threads = Some(3);
+        if kind == RemovalReferenceKind::V0 {
+            checkpoint_contract::rejects_changed_checkpoint_inputs(&split.output_dir, || {
+                pst::run(split.clone()).unwrap_err().into()
+            });
+        }
         pst::run(split.clone()).unwrap();
         for file in ["latest.npz", "best.npz"] {
             compare_checkpoints(&args.output_dir.join(file), &split.output_dir.join(file));
@@ -372,50 +381,29 @@ fn training_wires_permutation_and_tail_batches_to_updates_and_logs() {
 }
 
 #[test]
-fn resume_rejects_changes_to_trajectory_settings_and_input_without_changing_saved_run() {
-    let (_fixture, mut args) = Fixture::new(false, false);
-    args.epochs = 1;
-    pst::run(args.clone()).unwrap();
-    args.epochs = 2;
-    args.resume = Some(args.output_dir.clone());
-    let before = fs::read(args.output_dir.join("latest.npz")).unwrap();
-    checkpoint_contract::rejects_changed_meta(&args.output_dir, || {
-        pst::run(args.clone()).unwrap_err().into()
-    });
-    type Change = fn(&mut Args);
-    let changes: Vec<(MismatchField, Change)> = vec![
-        (MismatchField::Lr, |a| a.lr = 0.02),
-        (MismatchField::Batch, |a| a.batch = 17),
-        (MismatchField::Seed, |a| a.seed = 2),
-        (MismatchField::RemovalPenalty, |a| a.removal_penalty = 0.0),
-        (MismatchField::RemovalReference, |a| {
-            a.removal_reference = RemovalReferenceKind::V0
-        }),
-        (MismatchField::Lambda, |a| a.lambda = 0.5),
-        (MismatchField::LookaheadGamma, |a| {
-            a.lookahead_gamma = Some(0.8)
-        }),
-        (MismatchField::LookaheadPlies, |a| {
-            a.lookahead_plies = Some(20)
-        }),
-        (MismatchField::ValidationSample, |a| a.validation_sample = 8),
-    ];
-    for (field, change) in changes {
-        let mut changed = args.clone();
-        change(&mut changed);
-        let error = pst::run(changed).unwrap_err();
-        checkpoint_contract::assert_mismatch(&error, field);
-    }
-    let base = Pst::decode(&fs::read(&args.init).unwrap()).unwrap();
-    let modified =
-        Pst::from_weights(base.weights(), v0_piece_values(), 318.0, base.rule_set()).unwrap();
-    fs::write(&args.init, modified.encode()).unwrap();
-    let error = pst::run(args.clone()).unwrap_err();
-    checkpoint_contract::assert_mismatch(&error, MismatchField::Inputs);
-    assert_eq!(
-        fs::read(args.output_dir.join("latest.npz")).unwrap(),
-        before
+fn pst_resume_rejection_preserves_all_artifact_bytes() {
+    use common::training::{assert_saved_run_is_unchanged, saved_run_for_rejection};
+    let (_fixture, mut args) = Fixture::with_games(false, false, 5);
+    let before = saved_run_for_rejection(
+        &args.output_dir,
+        serde_json::json!({"seed":2}),
+        &[
+            "latest.npz",
+            "best.npz",
+            "training.jsonl",
+            "pst.bin",
+            "pst-float.npz",
+            "summary.json",
+        ],
     );
+    args.resume = Some(args.output_dir.clone());
+    assert!(matches!(
+        pst::run(args.clone()),
+        Err(pst::Error::Nn(
+            minase_trainer::nn::Error::CheckpointMismatch(MismatchField::Seed)
+        ))
+    ));
+    assert_saved_run_is_unchanged(&args.output_dir, &before);
 }
 
 #[test]
@@ -470,18 +458,4 @@ fn asymmetric_init_is_averaged_except_when_positive_init_reference_requires_symm
     args.removal_penalty = 1000.0;
     args.removal_reference = RemovalReferenceKind::V0;
     pst::run(args).unwrap();
-}
-
-#[test]
-fn epoch_zero_is_not_a_candidate_and_equal_losses_stop_at_patience() {
-    let (_fixture, mut args) = Fixture::new(false, false);
-    args.epochs = 10;
-    args.patience = 1;
-    // f32の更新量が0になる正の学習率。検証損失が厳密に同じエポックを作る。
-    args.lr = 1e-300;
-    let summary = pst::run(args).unwrap();
-    assert_eq!(summary.best_epoch, Some(1));
-    assert_eq!(summary.last_epoch, 2);
-    assert_eq!(summary.stopped_by, pst::StopReason::EarlyStopping);
-    assert_eq!(summary.improved_over_epoch_zero, Some(false));
 }

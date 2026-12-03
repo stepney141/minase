@@ -1,0 +1,12 @@
+diff --git a/tools/train/zero/minase_zero/train.py b/tools/train/zero/minase_zero/train.py
+--- a/tools/train/zero/minase_zero/train.py
++++ b/tools/train/zero/minase_zero/train.py
+@@ -691,8 +691,6 @@
+ 
+ def resume(out_dir: Path, device_name: str, replay_threads: int, lr: float) -> None:
+     """基準学習率、ファイル情報、抽出条件を照合し、最後に確定した更新から再開する。"""
+-    if (out_dir / "summary.json").exists():
+-        raise ValueError(f"training is already complete: {out_dir}")
+     state = _load_checkpoint(out_dir / "checkpoint.pt")
+     if state["optimizer"] is None:
+         raise ValueError("resume requires a training checkpoint")

@@ -1,0 +1,12 @@
+diff --git a/crates/minase-trainer/src/nnue/layerstack/checkpoint.rs b/crates/minase-trainer/src/nnue/layerstack/checkpoint.rs
+--- a/crates/minase-trainer/src/nnue/layerstack/checkpoint.rs
++++ b/crates/minase-trainer/src/nnue/layerstack/checkpoint.rs
+@@ -157,7 +157,7 @@
+             let mut params = Parameters::zeros();
+             for p in Parameter::ALL {
+                 params[p].copy_from_slice(
+-                    &r.values::<f32>(&format!("{prefix}.{}", p.name()), p.dimensions())?,
++                    &r.values::<f32>(&format!("{prefix}.{}", if p == Parameter::Psqt { "psqt_weights" } else { p.name() }), p.dimensions())?,
+                 );
+             }
+             Ok(params)

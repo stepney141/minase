@@ -9,7 +9,7 @@
 use core::num::NonZeroUsize;
 use std::sync::atomic::{AtomicI16, Ordering};
 
-use super::history::history_gravity;
+use super::history::{CORRECTION_BASE_ENTRIES, history_entry_count, history_gravity};
 use super::ordering::oriented_square;
 use super::royal::royal_under_attack;
 use super::searcher::{MoveRecord, PathMove, Searcher};
@@ -151,9 +151,6 @@ impl Searcher<'_> {
     }
 }
 
-/// 局面を鍵にした補正表のワーカー1つ分のエントリ数。
-/// Stockfishの`CORRHIST_BASE_SIZE`と同じ65,536を使う（src/history.h:40）。
-const CORRECTION_BASE_ENTRIES: usize = 65_536;
 const TABLE_COUNT: usize = 5;
 /// 補正表の要素と表ごとの更新量の絶対値の上限。
 /// Stockfishと同じ1024を使う（src/history.h:41）。
@@ -215,12 +212,7 @@ impl CorrectionValues {
     /// ワーカー数以上の最小の2のべきに65,536を掛けたエントリ数で作る
     /// （src/history.h:40、src/thread.cpp:213）。
     pub(super) fn new(threads: NonZeroUsize) -> Self {
-        let worker_entries = threads
-            .get()
-            .checked_next_power_of_two()
-            .expect("worker count must have a representable next power of two");
-        let entries = CORRECTION_BASE_ENTRIES
-            .checked_mul(worker_entries)
+        let entries = history_entry_count(CORRECTION_BASE_ENTRIES, threads)
             .expect("correction history entry count must fit usize");
         let len = entries
             .checked_mul(COLOR_COUNT)

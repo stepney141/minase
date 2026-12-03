@@ -1,0 +1,12 @@
+diff --git a/crates/minase-trainer/src/nnue/simple/optimizer.rs b/crates/minase-trainer/src/nnue/simple/optimizer.rs
+--- a/crates/minase-trainer/src/nnue/simple/optimizer.rs
++++ b/crates/minase-trainer/src/nnue/simple/optimizer.rs
+@@ -63,7 +63,7 @@
+         *value *= self.decay;
+         *m += (g - *m) * 0.1;
+         *v = *v * 0.999 + (g * g) * 0.001;
+-        *value -= self.lr * (*m / self.correction1) / ((*v / self.correction2).sqrt() + 1e-8);
++        *value -= self.lr * (*m / self.correction1) / ((*v / self.correction1).sqrt() + 1e-8);
+     }
+ }
+ 

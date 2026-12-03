@@ -1,0 +1,12 @@
+diff --git a/crates/minase-trainer/src/nnue/simple/optimizer.rs b/crates/minase-trainer/src/nnue/simple/optimizer.rs
+--- a/crates/minase-trainer/src/nnue/simple/optimizer.rs
++++ b/crates/minase-trainer/src/nnue/simple/optimizer.rs
+@@ -134,7 +134,7 @@
+         // 全要素を先に試算してから書き込む。外部入力やオーバーフローで部分更新を残さない。
+         for commit in [false, true] {
+             for p in Parameter::ALL {
+-                let coeff = if matches!(p, Parameter::FtWeights | Parameter::FtVirtual) {
++                let coeff = if matches!(p, Parameter::FtWeights) {
+                     &ft
+                 } else {
+                     &head

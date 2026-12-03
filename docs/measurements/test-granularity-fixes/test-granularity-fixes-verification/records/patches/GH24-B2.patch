@@ -1,0 +1,13 @@
+diff --git a/crates/minase/src/bin/minase/spsa_runner/apply.rs b/crates/minase/src/bin/minase/spsa_runner/apply.rs
+--- a/crates/minase/src/bin/minase/spsa_runner/apply.rs
++++ b/crates/minase/src/bin/minase/spsa_runner/apply.rs
+@@ -378,7 +378,8 @@
+     let temporary = parent.join(temporary_name);
+     let mut file = OpenOptions::new()
+         .write(true)
+-        .create_new(true)
++        .create(true)
++        .truncate(true)
+         .open(&temporary)
+         .map_err(ApplyError::Write)?;
+     let result = (|| -> io::Result<()> {

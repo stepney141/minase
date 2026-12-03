@@ -1,0 +1,12 @@
+--- a/crates/minase/src/eval/nnue/network/mod.rs
++++ b/crates/minase/src/eval/nnue/network/mod.rs
+@@ -316,8 +316,7 @@
+     /// [`Self::LayerStack`].
+     pub fn check_search_root(&self, position: &Position) -> Result<(), AnchorError> {
+         match self {
+-            Self::LayerStack(_) => Ok(()),
+-            Self::Simple(_) => super::input::HalfKpVm::check_search_root(position),
++            Self::LayerStack(_) | Self::Simple(_) => super::input::HalfKpVm::check_search_root(position),
+         }
+     }
+     /// Returns a PSQT tie-breaking delta for ordering quiet moves with equal history scores.

@@ -1,0 +1,15 @@
+diff --git a/crates/minase-trainer/src/joint/compute.rs b/crates/minase-trainer/src/joint/compute.rs
+--- a/crates/minase-trainer/src/joint/compute.rs
++++ b/crates/minase-trainer/src/joint/compute.rs
+@@ -283,7 +283,7 @@
+             step,
+             pst: norm(&gradients.pst),
+             embedding: norm(&gradients.fm[..fm::model::V_LEN]),
+-            a: norm(&gradients.fm[fm::model::V_LEN..]),
+-        }
+-    }
+-}
++            a: norm(&gradients.fm[..fm::model::V_LEN]),
++        }
++    }
++}

@@ -161,7 +161,7 @@ SPSAの手順と既定の設定は[SPSAによる係数調整の手引き](../../
 
 次のADRの決定は変えないが、本書の変更と関係するので、それぞれの留保とあわせて記す。
 
-- [対局内で表を持ち越すADR](../../adr/carry-histories-and-correction-histories-within-a-game.md)の表の寿命と共有範囲は変えない。本書は同じ`HistoryTables`に前の探索の値と先読みの印を加えるが、承認済みのADRは本文を書き換えない規約（[ADRの索引](../../adr/README.md)の「不変性」）なので、この持ち越しの決定は本書の新しいADRに書く。
+- [対局内で表を持ち越すADR](../../adr/archive/carry-histories-and-correction-histories-within-a-game.md)の表の寿命と共有範囲は変えない。本書は同じ`HistoryTables`に前の探索の値と先読みの印を加えるが、承認済みのADRは本文を書き換えない規約（[ADRの索引](../../adr/README.md)の「不変性」）なので、この持ち越しの決定は本書の新しいADRに書く。
 - [残り手数の見積りのADR](../../adr/estimate-moves-to-go-from-ply.md)の見積りと、softをhard以下に保つ契約は変えない。T5は見積りから求めた`soft_raw`に因子を掛けるだけである。測定はNNUEへの置き換えより前で、見積りの方式を変える提案には再測定が要ると留保している。
 - [次の反復の完了時刻を固定倍で予測するADR](../../adr/predict-next-iteration-by-fixed-ratio.md)の予測式は変えない。二値の短縮が予測完了時刻と比べるsoftが、伸縮後のsoftになる。測定はNNUEへの置き換えより前で、予測の方式を変える提案には再測定が要ると留保している。
 - [持ち時間を温存しないADR](../../adr/spend-main-time-from-the-opening.md)は、持ち時間を後半のために温存しないと決めた。本書の因子は各手の判定でsoftを伸縮させるだけで、後半のために時間を残す配分ではない。T5は不利なときに消費を減らすので、秒読みつきの時計で働かせると持ち時間を残す方向に作用する。秒読みつきの時計を前提とするYaneuraOuはこの補正を持たないので、T5は秒読みが0の時計に限る。このADRは温存を再提案する場合に秒読みつきの時計での測定を求めている。

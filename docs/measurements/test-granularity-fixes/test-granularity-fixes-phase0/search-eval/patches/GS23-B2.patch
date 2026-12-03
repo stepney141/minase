@@ -1,0 +1,14 @@
+--- a/crates/minase/src/eval/pst/fm.rs
++++ b/crates/minase/src/eval/pst/fm.rs
+@@ -114,7 +114,10 @@
+             .as_chunks::<{ FM_RANK * 2 }>()
+             .0
+             .iter()
+-            .map(|row| std::array::from_fn(|f| i16::from_le_bytes([row[2 * f], row[2 * f + 1]])))
++            .map(|row| std::array::from_fn(|f| {
++                let f = FM_RANK - 1 - f;
++                i16::from_le_bytes([row[2 * f], row[2 * f + 1]])
++            }))
+             .collect::<Box<[[i16; FM_RANK]]>>();
+         let self_terms = embeddings
+             .iter()

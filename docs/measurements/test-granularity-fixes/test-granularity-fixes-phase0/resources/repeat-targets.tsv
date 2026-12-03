@@ -1,0 +1,6 @@
+scope	candidate	crate	target	features	test
+protocol	GP01	minase	lib	default	protocol::usi::tests::threads_accepts_boundaries_and_rejects_invalid_values
+protocol	GH01	minase	lib	default	harness::engine::probe::tests::probe_validates_requested_values_against_usi_declarations
+search-eval	GS09	minase	lib	search-stats,tuning	search::alphabeta::tests::stats::best_move_rank_histogram_counts_each_bucket_and_research_calls
+records	GC24	python	test_select_validation_games	default	test_select_validation_games.SelectionTests.test_all_ten_filters_and_first_reason_priority
+trainer	GC01	minase-trainer	test:spill	default	epochs_preserve_records_across_bucket_and_batch_boundaries

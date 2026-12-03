@@ -1,0 +1,10 @@
+--- a/crates/minase/src/eval/nnue/network/layer_stack.rs
++++ b/crates/minase/src/eval/nnue/network/layer_stack.rs
+@@ -183,7 +183,6 @@
+         let psqt_weights = r.i32s(FEATURE_COUNT, "PSQT weights")?;
+         check_hash("fc_hash", fc_hash(FeatureSet::A, width), r.u32("fc_hash")?)?;
+         let dense = Dense::decode(&mut r, width, 16, 30)?;
+-        r.finish()?;
+         Self::new(LayerStackParameters {
+             width,
+             fv_scale,

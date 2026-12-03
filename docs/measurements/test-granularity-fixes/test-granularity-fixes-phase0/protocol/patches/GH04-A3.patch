@@ -1,0 +1,11 @@
+diff --git a/crates/minase/src/protocol/cecp.rs b/crates/minase/src/protocol/cecp.rs
+--- a/crates/minase/src/protocol/cecp.rs
++++ b/crates/minase/src/protocol/cecp.rs
+@@ -645,7 +645,6 @@
+     /// 状態機械が拒否した場合は`Error (command not legal now): new`を返す。
+     fn handle_new(&mut self, output: &mut dyn Write) -> io::Result<()> {
+         self.engine()?;
+-        self.prepare_network(output)?;
+         if !matches!(
+             self.engine_mut()?.handle(EngineCommand::NewGame),
+             EngineReply::Accepted { .. }

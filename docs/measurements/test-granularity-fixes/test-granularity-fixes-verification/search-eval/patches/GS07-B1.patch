@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/team.rs
++++ b/crates/minase/src/search/alphabeta/team.rs
+@@ -224,7 +224,7 @@
+             *value = decayed_quiet_history(*value, decay);
+         }
+     }
+-    for history in &mut histories.capture {
++    for history in histories.capture.iter_mut().take(1) {
+         history.decay(params::capture_history_decay());
+     }
+     budget

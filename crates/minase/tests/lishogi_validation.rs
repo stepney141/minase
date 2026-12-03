@@ -199,87 +199,67 @@ fn real_games_round_trip_with_lishogi_headers_moves_and_terminal_entries() {
 }
 
 #[test]
-fn replay_exclusions_keep_input_order_and_accepted_numbers_have_no_gaps() {
+fn two_accepted_games_keep_order_and_have_no_gap_after_exclusion() {
     let dir = Directory::new();
-    let resign = fixture("resign");
-    let royal = fixture("royalsLost");
-    let bare = fixture("bareKing");
-    let mut illegal = resign.clone();
-    illegal["id"] = json!("illegal");
-    let mut moves: Vec<_> = resign["moves"]
-        .as_str()
-        .unwrap()
-        .split_whitespace()
-        .collect();
-    moves[10] = "1あ";
-    illegal["moves"] = json!(moves.join(" "));
-    let mut early = royal.clone();
-    early["id"] = json!("early");
-    early["moves"] = json!(format!("{} 1あ", royal["moves"].as_str().unwrap()));
-    let mut wrong_winner = royal.clone();
-    wrong_winner["id"] = json!("wrong-winner");
-    wrong_winner["winner"] = json!(if royal["winner"] == "sente" {
-        "gote"
-    } else {
-        "sente"
-    });
-    let mut unfinished = resign.clone();
-    unfinished["id"] = json!("unfinished");
-    unfinished["status"] = json!("royalsLost");
-    let mut wrong_reason = royal.clone();
-    wrong_reason["id"] = json!("wrong-reason");
-    wrong_reason["status"] = json!("bareKing");
-    let mut finished_resign = royal.clone();
-    finished_resign["id"] = json!("finished-resign");
-    finished_resign["status"] = json!("resign");
-    let mut other_winner = resign.clone();
-    other_winner["id"] = json!("other-winner");
-    other_winner["winner"] = json!(if resign["winner"] == "sente" {
-        "gote"
-    } else {
-        "sente"
-    });
-    dir.input(&[
-        illegal,
-        resign.clone(),
-        early,
-        wrong_winner,
-        royal.clone(),
-        unfinished,
-        wrong_reason,
-        finished_resign,
-        other_winner.clone(),
-        bare.clone(),
-    ]);
+    // ID順ではなく入力順で採番する。投了は着手なしでも受理する。
+    let first = json!({"id": "z", "moves": "", "status": "resign", "winner": "gote"});
+    let mismatch = json!({"id": "bad", "moves": "", "status": "royalsLost", "winner": "sente"});
+    let last = json!({"id": "a", "moves": "", "status": "resign", "winner": "sente"});
+    dir.input(&[first, mismatch, last]);
     success(dir.run());
     assert_eq!(
         dir.report(),
         json!({
-            "input_games": 10, "accepted": 4,
-            "accepted_ids": [resign["id"], royal["id"], other_winner["id"], bare["id"]],
+            "input_games": 3, "accepted": 2, "accepted_ids": ["z", "a"],
             "excluded": {
-                "illegal_move": {"count": 1, "ids": ["illegal"]},
-                "finished_early": {"count": 1, "ids": ["early"]},
-                "result_mismatch": {"count": 4, "ids": ["wrong-winner", "unfinished", "wrong-reason", "finished-resign"]}
+                "illegal_move": {"count": 0, "ids": []},
+                "finished_early": {"count": 0, "ids": []},
+                "result_mismatch": {"count": 1, "ids": ["bad"]}
             }
         })
     );
     let mut reader = Reader::new(File::open(dir.path("games.mnsd")).unwrap()).unwrap();
-    for (number, input) in [(1, resign), (2, royal), (3, other_winner), (4, bare)] {
+    for (number, winner) in [(1, Color::White), (2, Color::Black)] {
         let decoded = reader.read_game().unwrap().unwrap();
         assert_eq!(decoded.record().game_number(), number);
         assert_eq!(
             decoded.record().outcome(),
-            Outcome::Game(expected_result(&input))
+            Outcome::Game(GameResult::Win {
+                winner,
+                reason: WinReason::Resignation
+            })
         );
     }
     assert!(reader.read_game().unwrap().is_none());
 }
 
 #[test]
+fn actual_replay_distinguishes_illegal_moves_from_moves_after_game_end() {
+    let dir = Directory::new();
+    let illegal = json!({"id": "illegal", "moves": "1あ", "status": "resign", "winner": "sente"});
+    let mut early = fixture("royalsLost");
+    early["id"] = json!("early");
+    early["moves"] = json!(format!("{} 1あ", early["moves"].as_str().unwrap()));
+    dir.input(&[illegal, early]);
+
+    success(dir.run());
+
+    let report = dir.report();
+    assert_eq!(report["accepted"], 0);
+    assert_eq!(
+        report["excluded"]["illegal_move"],
+        json!({"count": 1, "ids": ["illegal"]})
+    );
+    assert_eq!(
+        report["excluded"]["finished_early"],
+        json!({"count": 1, "ids": ["early"]})
+    );
+}
+
+#[test]
 fn invalid_input_contract_reports_line_and_removes_output() {
     let dir = Directory::new();
-    let valid = fixture("resign");
+    let valid = json!({"id": "valid", "moves": "", "status": "resign", "winner": "gote"});
     let mut invalid = valid.clone();
     invalid["id"] = json!("invalid");
     invalid["initialSfen"] = Value::Null;

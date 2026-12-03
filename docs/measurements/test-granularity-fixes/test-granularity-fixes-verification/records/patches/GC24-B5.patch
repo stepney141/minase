@@ -1,0 +1,12 @@
+diff --git a/scripts/lishogi/select_validation_games.py b/scripts/lishogi/select_validation_games.py
+--- a/scripts/lishogi/select_validation_games.py
++++ b/scripts/lishogi/select_validation_games.py
+@@ -197,7 +197,7 @@
+         "input": {"path": str(input_path), "size": size, "sha256": digest.hexdigest(), "games": line_count},
+         "parameters": {"min_rating": MIN_RATING, "min_plies": MIN_PLIES, "player_cap": PLAYER_CAP,
+                        "seed": SEED, "statuses": list(STATUSES)},
+-        "bot_accounts": sorted(bot_accounts),
++        "bot_accounts": sorted(bot_accounts, reverse=True),
+         "excluded": excluded,
+         "candidates": player_summary(candidates),
+         "selected": {**player_summary(selected), "plies": sum(game.plies for game in selected),

@@ -1,0 +1,12 @@
+diff --git a/tools/train/zero/minase_zero/train.py b/tools/train/zero/minase_zero/train.py
+--- a/tools/train/zero/minase_zero/train.py
++++ b/tools/train/zero/minase_zero/train.py
+@@ -652,6 +652,8 @@
+     with training_fabric(config["device"], config["precision"]) as fabric:
+         _validate_batches(config, fabric.world_size, replay_threads)
+         config["data"] = _read_data_list(Path(config.pop("data_list")))
++        if fabric.global_rank == 0:
++            out_dir.mkdir(parents=True, exist_ok=True)
+         initial = _load_checkpoint(Path(config["init"]))
+         if initial["completed_steps"] != initial["total_steps"]:
+             raise ValueError("init checkpoint has unfinished updates")

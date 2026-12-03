@@ -1,0 +1,12 @@
+diff --git a/crates/minase/src/bin/minase/spsa_runner/apply.rs b/crates/minase/src/bin/minase/spsa_runner/apply.rs
+--- a/crates/minase/src/bin/minase/spsa_runner/apply.rs
++++ b/crates/minase/src/bin/minase/spsa_runner/apply.rs
+@@ -261,7 +261,7 @@
+         })
+         .collect::<Result<Vec<_>, _>>()?;
+     for (p, entry) in &matched {
+-        if entry.min > p.min || entry.max < p.max {
++        if entry.min >= p.min || entry.max < p.max {
+             return Err(ApplyError::RangeMismatch(p.name.clone()));
+         }
+         if f64::from(entry.default) != p.start {

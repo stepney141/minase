@@ -259,3 +259,6 @@ pub(super) fn complete_final_validation(
     bytes.push(b'\n');
     Ok(atomic_write(path, &bytes)?)
 }
+
+#[cfg(test)]
+mod tests;

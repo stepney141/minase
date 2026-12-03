@@ -1,0 +1,12 @@
+diff --git a/crates/minase-trainer/src/nnue/train/record.rs b/crates/minase-trainer/src/nnue/train/record.rs
+--- a/crates/minase-trainer/src/nnue/train/record.rs
++++ b/crates/minase-trainer/src/nnue/train/record.rs
+@@ -60,7 +60,7 @@
+         }
+         hash.update(&buffer[..n]);
+     }
+-    Ok(json!({"path": path.canonicalize()?, "sha256": hex(&hash.finalize())}))
++    Ok(json!({"sha256": hex(&hash.finalize())}))
+ }
+ 
+ pub(super) fn configuration(

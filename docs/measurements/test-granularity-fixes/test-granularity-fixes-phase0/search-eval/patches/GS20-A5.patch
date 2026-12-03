@@ -1,0 +1,11 @@
+--- a/crates/minase/src/eval/nnue/network/leb128.rs
++++ b/crates/minase/src/eval/nnue/network/leb128.rs
+@@ -59,7 +59,7 @@
+             let byte = block.take(1, section)?[0];
+             let shift = byte_index * 7;
+             if byte_index == 9 && byte != 0 && byte != 0x7f {
+-                return Err(FormatError::LebOverflow { section });
++                return Err(FormatError::LebRange { section, value });
+             }
+             value |= i64::from(byte & 0x7f) << shift;
+             if byte & 0x80 == 0 {

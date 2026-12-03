@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/pruning.rs
++++ b/crates/minase/src/search/alphabeta/pruning.rs
+@@ -88,7 +88,7 @@
+ /// 同じ手番の2手前より静的評価が上がったかを返す（Stockfish src/search.cpp:883）。
+ /// 2手前がなければ偽とし、null moveの区間も通常どおり比較する。
+ pub(super) fn is_improving(static_eval: i32, previous: Option<i32>) -> bool {
+-    previous.is_some_and(|value| static_eval > value)
++    previous.is_some_and(|value| static_eval >= value)
+ }
+ 
+ /// 相手から見た静的評価が直前の手で悪化したかを返す（Stockfish src/search.cpp:884）。

@@ -1,0 +1,12 @@
+diff --git a/crates/minase/src/bin/minase/lishogi_import/validation.rs b/crates/minase/src/bin/minase/lishogi_import/validation.rs
+--- a/crates/minase/src/bin/minase/lishogi_import/validation.rs
++++ b/crates/minase/src/bin/minase/lishogi_import/validation.rs
+@@ -147,7 +147,7 @@
+         game.play(mv).map_err(|_| ReplayExclusion::IllegalMove)?;
+         played.push(mv);
+         if game.result().is_some() && moves.peek().is_some() {
+-            return Err(ReplayExclusion::FinishedEarly);
++            return Err(ReplayExclusion::IllegalMove);
+         }
+     }
+     let matching = if matches!(

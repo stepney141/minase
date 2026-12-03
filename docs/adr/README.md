@@ -284,7 +284,7 @@ A型は、王の位置で条件付けず、盤上の全部の駒の駒状態と�
 - 2026年10月19日 [捕獲履歴はStockfishの上限、初期値、および更新量で更新し、寄与を歩兵価値の定数倍に抑えて並べ替えと静止探索に使い、LMRのstatScoreにも使う](update-capture-history-in-stockfish-form-and-use-it-in-ordering-qsearch-and-lmr.md)
 - 2026年10月19日 [continuation historyとpawn historyの値が低い静かな手を読まず、枝刈り用のlmrDepthをhistoryで増減する](prune-quiet-moves-by-continuation-history-and-shift-lmr-depth-by-history.md)
 - 2026年10月20日 [correction historyは材料表、駒配置の4表、およびcontinuation correction historyの重み付きの和で求めてStockfishの形で更新し、各ノードで1回求めた補正後の静的評価を枝刈りと減深のすべての判定に使う](archive/sum-material-placement-and-continuation-correction-histories-in-stockfish-form.md)（置き換え済み）
-- 2026年10月20日 [butterfly historyと捕獲履歴は対局内で減衰させて持ち越し、continuation history、pawn history、および局面を鍵にした補正表は探索チームで共有して減衰させずに持ち越し、continuation correction historyはワーカーごとに持ち越し、low ply historyは探索ごとに初期化する](carry-histories-and-correction-histories-within-a-game.md)
+- 2026年10月20日 [butterfly historyと捕獲履歴は対局内で減衰させて持ち越し、continuation history、pawn history、および局面を鍵にした補正表は探索チームで共有して減衰させずに持ち越し、continuation correction historyはワーカーごとに持ち越し、low ply historyは探索ごとに初期化する](archive/carry-histories-and-correction-histories-within-a-game.md)（置き換え済み）
 - 2026年10月20日 [LMRは先頭の手を除くすべての手と根に適用し、減深量に対数表、3段階のhistory補正、Stockfishの項、statScoreの連続量、および補正量の大きさの項を1/100手単位で加える](reduce-all-later-moves-and-root-moves-by-lmr-with-stat-score-and-correction.md)
 - 2026年10月21日 [捕獲手と静かな手をSEEの符号付きの閾値と駒得の見積りで枝刈りし、閾値を残り深さまたはlmrDepthに比例させてcapture historyで補正する](prune-captures-and-quiet-moves-by-signed-see-thresholds-and-capture-futility-with-depth-scaled-margins.md)
 - 2026年10月21日 [correction historyは材料表、駒配置の4表、およびcontinuation correction historyの重み付きの和で求めてStockfishの形で更新し、補正後の静的評価を枝刈りと減深のすべての判定と静止探索のstand-patに使う](sum-material-placement-and-continuation-correction-histories-and-apply-them-to-the-qsearch-stand-pat.md)
@@ -471,3 +471,4 @@ A型は、王の位置で条件付けず、盤上の全部の駒の駒状態と�
 - 2026年12月1日 [先獅子は着手の適用で捕獲升だけを記録し、足の判定は合法手生成で行う](record-only-the-lion-capture-square-on-move-and-judge-foot-in-movegen.md)
 - 2026年12月3日 [獅子と成りの規則コードの差は、規則の組どうしの合法手の関係で検査する](check-rule-code-differences-as-relations-between-rule-sets.md)
 - 2026年12月3日 [対局ハーネスの相手のエンジンとの接続を型`Link`の裏に置き、テストでは台本のエンジンに差し替える](put-the-match-engine-connection-behind-a-link-type-that-tests-replace-with-a-scripted-engine.md)
+- 2026年12月3日 [履歴の表と補正表は対局内で持ち越し、ファイルからネットを読む探索器は、それらを構築の時点ではなく準備の時点で確保する](carry-histories-within-a-game-and-allocate-them-when-the-native-searcher-is-prepared.md)

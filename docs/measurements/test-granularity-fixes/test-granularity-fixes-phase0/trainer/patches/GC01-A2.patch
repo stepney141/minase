@@ -1,0 +1,12 @@
+diff --git a/crates/minase-trainer/src/data/spill.rs b/crates/minase-trainer/src/data/spill.rs
+--- a/crates/minase-trainer/src/data/spill.rs
++++ b/crates/minase-trainer/src/data/spill.rs
+@@ -788,7 +788,7 @@
+                 self.cursor = 0;
+                 self.next_bucket += 1;
+                 if count == 0 {
+-                    continue;
++                    break;
+                 }
+             }
+             let path = self

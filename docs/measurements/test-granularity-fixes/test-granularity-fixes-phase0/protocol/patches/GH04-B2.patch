@@ -1,0 +1,12 @@
+diff --git a/crates/minase/src/bin/minase/engine.rs b/crates/minase/src/bin/minase/engine.rs
+--- a/crates/minase/src/bin/minase/engine.rs
++++ b/crates/minase/src/bin/minase/engine.rs
+@@ -108,7 +108,7 @@
+             Ok(())
+         }
+         ProtocolKind::Cecp => {
+-            let mut protocol = CecpProtocol::new();
++            let mut protocol = UsiProtocol::new();
+             protocol.run_channel(&receiver, output)?;
+             Ok(())
+         }

@@ -1,0 +1,12 @@
+diff --git a/crates/minase/src/bin/minase/zero_selfplay/game.rs b/crates/minase/src/bin/minase/zero_selfplay/game.rs
+--- a/crates/minase/src/bin/minase/zero_selfplay/game.rs
++++ b/crates/minase/src/bin/minase/zero_selfplay/game.rs
+@@ -414,7 +414,7 @@
+ 
+ /// 10手目以降、閾値を厳密に下回り、反復の近似に依存しなければ投了する。
+ fn should_resign(root: &Node, value: f32, ply: u32, threshold: f64) -> bool {
+-    ply >= 10 && f64::from(value) < threshold && !root.has_approximate_result()
++    ply >= 10 && f64::from(value) <= threshold && !root.has_approximate_result()
+ }
+ 
+ #[cfg(test)]

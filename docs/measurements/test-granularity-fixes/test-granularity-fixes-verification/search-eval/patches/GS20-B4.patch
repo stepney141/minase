@@ -1,0 +1,11 @@
+--- a/crates/minase/src/eval/nnue/network/mod.rs
++++ b/crates/minase/src/eval/nnue/network/mod.rs
+@@ -465,7 +465,7 @@
+                 + (0..145)
+                     .map(|square| maxima[square * width + component])
+                     .sum::<i32>();
+-            if bound > 32767 {
++            if bound > 32768 {
+                 return Err(FormatError::AccumulatorBound {
+                     bucket,
+                     component,

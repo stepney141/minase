@@ -1,0 +1,12 @@
+diff --git a/scripts/lishogi/select_validation_games.py b/scripts/lishogi/select_validation_games.py
+--- a/scripts/lishogi/select_validation_games.py
++++ b/scripts/lishogi/select_validation_games.py
+@@ -208,7 +208,7 @@
+         with open(output_path, "xb") as output:
+             created.append(Path(output_path))
+             for game in selected:
+-                output.write(game.raw)
++                output.write((json.dumps(json.loads(game.raw)) + "\n").encode())
+         with open(report_path, "x", encoding="utf-8") as output:
+             created.append(Path(report_path))
+             json.dump(report, output, ensure_ascii=False, indent=2)

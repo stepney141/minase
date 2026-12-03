@@ -1,0 +1,11 @@
+diff --git a/crates/minase/src/bin/minase/selfplay_gen/output.rs b/crates/minase/src/bin/minase/selfplay_gen/output.rs
+--- a/crates/minase/src/bin/minase/selfplay_gen/output.rs
++++ b/crates/minase/src/bin/minase/selfplay_gen/output.rs
+@@ -789,7 +789,6 @@
+     started: Instant,
+ ) -> Result<GeneratedRun, OutputError> {
+     let numbers = (0..conditions.config.chunk_count())
+-        .filter(|chunk| !completed.contains_key(chunk))
+         .flat_map(|chunk| {
+             conditions
+                 .config

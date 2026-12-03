@@ -1,0 +1,23 @@
+diff --git a/crates/minase/src/bin/minase/match_runner/summary.rs b/crates/minase/src/bin/minase/match_runner/summary.rs
+--- a/crates/minase/src/bin/minase/match_runner/summary.rs
++++ b/crates/minase/src/bin/minase/match_runner/summary.rs
+@@ -71,7 +71,7 @@
+         results.iter().sum::<u64>()
+     );
+     println!("pentanomial: {results:?}");
+-    println!("llr: {:.10}", mode.llr(results));
++    println!("llr: {:.10}", mode.llr(results) + 0.5);
+     println!("decision: {}", decision_text(decision));
+     print_failure_summary(failures);
+     println!("elapsed: {:.6} s", elapsed.as_secs_f64());
+@@ -127,8 +127,8 @@
+                 let llr = mode.llr(results);
+                 *decision = mode.decision(llr);
+                 println!(
+-                    "statistics: valid_pairs={valid_pairs} pentanomial={results:?} llr={llr:.10} decision={}",
+-                    decision_text(*decision)
++                    "statistics: valid_pairs={valid_pairs} pentanomial={results:?} llr={:.10} decision={}",
++                    llr + 0.5, decision_text(*decision)
+                 );
+             }
+         }

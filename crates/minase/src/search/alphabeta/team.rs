@@ -24,13 +24,13 @@ use minase_core::rules::MoveRules;
 use super::capture_history::CaptureHistory;
 use super::correction::ContinuationCorrectionHistory;
 use super::deepening::{run_auxiliary_worker, run_main_worker};
-use super::history::{HistoryTable, HistoryTables};
+use super::history::{HistoryTable, HistoryTables, decayed_quiet_history};
 use super::root::RootLine;
 use super::searcher::RepetitionHistory;
 use super::time::{
-    InstabilityScaling, PreviousSearch, ponder_bonus_time_budget, uses_partial_results,
+    InstabilityScaling, PreviousSearch, effective_time_budget, uses_partial_results,
 };
-use crate::search::budget::{TimeBudget, time_budget};
+use crate::search::budget::TimeBudget;
 use crate::search::clock::SearchClock;
 use crate::search::params;
 
@@ -201,18 +201,32 @@ const fn stop_reason_from_priority(priority: u8) -> Option<StopReason> {
     }
 }
 
-/// 探索の不安定さに基づく時間管理を使う探索かを返す。
-///
-/// 有限探索に秒読みが0の時計があり、`movetime`がなく、時間予算のdeadlineが偽の場合だけ真を返す。
-/// 深さやノード数の制限は時計と併用できる。4因子によるsoftの伸縮、根の候補が1手の上限、
-/// increaseDepth、詰みによる早期停止、および先読み後の25%増しは、この判定を共有する。
-pub(super) fn uses_instability_scaling(limits: &SearchLimits, budget: Option<TimeBudget>) -> bool {
-    let Some(limits) = limits.finite() else {
-        return false;
-    };
-    limits.movetime_ms.is_none()
-        && limits.clock.is_some_and(|clock| clock.byoyomi_ms() == 0)
-        && budget.is_some_and(|budget| !budget.deadline)
+/// ワーカーを起動する前に対局内の表と前回の探索記録を今回の根に引き継ぐ。
+pub(super) fn prepare_root(
+    histories: &mut HistoryTables,
+    threads: NonZeroUsize,
+    limits: &SearchLimits,
+    ponder: bool,
+) -> (Option<TimeBudget>, Option<InstabilityScaling>) {
+    if histories.workers.len() != threads.get() {
+        *histories = HistoryTables::new(threads);
+    }
+    let previous_search = histories.previous_search;
+    if ponder {
+        histories.previous_search.ponder_search_started = true;
+    }
+    let budget = effective_time_budget(limits, previous_search, ponder, threads);
+    // 新しい根で1回だけ減衰する。新品の表にも同じ割合を適用する。
+    let decay = params::history_decay();
+    for history in &mut histories.workers {
+        for value in history.iter_mut().flatten().flatten() {
+            *value = decayed_quiet_history(*value, decay);
+        }
+    }
+    for history in &mut histories.capture {
+        history.decay(params::capture_history_decay());
+    }
+    budget
 }
 
 /// ワーカーを起動する方法と、反復完了を通知するコールバック。
@@ -348,30 +362,7 @@ fn run_search_with_workers(
     let node_limit = finite_limits
         .and_then(|limits| limits.nodes)
         .map(NonZeroU64::get);
-    if histories.workers.len() != threads.get() {
-        *histories = HistoryTables::new(threads);
-    }
-    let previous_search = histories.previous_search;
-    if ponder {
-        histories.previous_search.ponder_search_started = true;
-    }
-    let mut time_budget = time_budget(limits);
-    let uses_instability_scaling = uses_instability_scaling(limits, time_budget);
-    if uses_instability_scaling && previous_search.ponder_search_started && !ponder {
-        time_budget = time_budget.map(ponder_bonus_time_budget);
-    }
-    let instability_scaling =
-        uses_instability_scaling.then(|| InstabilityScaling::new(previous_search, threads));
-    // 新しい根で1回だけ減衰する。新品の表にも適用し、既定値では−5を−3、−742を−452にする。
-    let decay = params::history_decay();
-    for history in &mut histories.workers {
-        for value in history.iter_mut().flatten().flatten() {
-            *value = *value * decay / 100;
-        }
-    }
-    for history in &mut histories.capture {
-        history.decay(params::capture_history_decay());
-    }
+    let (time_budget, instability_scaling) = prepare_root(histories, threads, limits, ponder);
     tt.new_search();
     let shared = SharedSearch {
         external_stop,

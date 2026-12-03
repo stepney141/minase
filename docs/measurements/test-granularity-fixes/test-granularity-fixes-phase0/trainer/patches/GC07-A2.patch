@@ -1,0 +1,14 @@
+diff --git a/crates/minase-trainer/src/nnue/simple/bench.rs b/crates/minase-trainer/src/nnue/simple/bench.rs
+--- a/crates/minase-trainer/src/nnue/simple/bench.rs
++++ b/crates/minase-trainer/src/nnue/simple/bench.rs
+@@ -154,9 +154,9 @@
+ 
+     fn sample(&mut self, batch: &BatchSlot, first: bool) {
+         let rows = SPEC.dimensions();
++        self.mark_batch(batch);
+         self.clear
+             .record((rows - self.previous_present) as f64 / rows as f64, first);
+-        self.mark_batch(batch);
+         let remaining_parameters = (rows - self.marked_rows) * self.width;
+         self.adamw.record(
+             remaining_parameters as f64 / self.parameter_count as f64,

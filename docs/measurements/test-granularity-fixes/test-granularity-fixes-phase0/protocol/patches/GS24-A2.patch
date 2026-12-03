@@ -1,0 +1,12 @@
+diff --git a/crates/minase/src/diagnostics/nn_fixture.rs b/crates/minase/src/diagnostics/nn_fixture.rs
+--- a/crates/minase/src/diagnostics/nn_fixture.rs
++++ b/crates/minase/src/diagnostics/nn_fixture.rs
+@@ -181,7 +181,7 @@
+                         mv.mid.map(Square::dense_index),
+                         mv.to.dense_index(),
+                         mv.promote,
+-                        policy_label(mv, position.side_to_move()),
++                        policy_label(mv, Color::Black),
+                     )
+                 })
+                 .collect(),

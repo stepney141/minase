@@ -1,0 +1,12 @@
+diff --git a/crates/minase/src/bin/minase/spsa_runner/engine.rs b/crates/minase/src/bin/minase/spsa_runner/engine.rs
+--- a/crates/minase/src/bin/minase/spsa_runner/engine.rs
++++ b/crates/minase/src/bin/minase/spsa_runner/engine.rs
+@@ -152,7 +152,7 @@
+         } => {
+             matches!(identity, EngineIdentity::Commit {
+                 hash: resolved, args: resolved_args, working_directory: resolved_directory, ..
+-            } if resolved == hash && resolved_args == args && resolved_directory == working_directory)
++            } if resolved == hash && { let _ = (resolved_args, args); true } && resolved_directory == working_directory)
+         }
+         _ => sha256 == manifest.engine_sha256,
+     };

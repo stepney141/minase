@@ -1,0 +1,11 @@
+diff --git a/crates/minase/src/diagnostics/bench.rs b/crates/minase/src/diagnostics/bench.rs
+--- a/crates/minase/src/diagnostics/bench.rs
++++ b/crates/minase/src/diagnostics/bench.rs
+@@ -341,7 +341,6 @@
+     let mut total_elapsed = 0.0_f64;
+     let mut accumulators = AccumulatorStats::default();
+     // 前の探索や診断の計数を計測へ持ち込まない。
+-    nnue.take_accumulator_stats();
+     #[cfg(feature = "search-stats")]
+     let mut stats = crate::search::SearchStats::default();
+ 

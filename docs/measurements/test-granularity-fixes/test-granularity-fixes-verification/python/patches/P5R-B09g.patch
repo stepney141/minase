@@ -1,0 +1,11 @@
+diff --git a/tools/train/zero/minase_zero/train.py b/tools/train/zero/minase_zero/train.py
+--- a/tools/train/zero/minase_zero/train.py
++++ b/tools/train/zero/minase_zero/train.py
+@@ -705,6 +705,7 @@
+         _validate_batches(config, fabric.world_size, replay_threads)
+         data, network = _resume(state, out_dir, fabric, replay_threads)
+     if fabric.global_rank == 0:
++        state["optimizer_steps"] = float(state["optimizer_steps"])
+         _finish(state, data, network, out_dir, fabric.device)
+ 
+ 

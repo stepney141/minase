@@ -1,0 +1,11 @@
+diff --git a/crates/minase/src/search/alphabeta/engine.rs b/crates/minase/src/search/alphabeta/engine.rs
+--- a/crates/minase/src/search/alphabeta/engine.rs
++++ b/crates/minase/src/search/alphabeta/engine.rs
+@@ -150,7 +150,6 @@
+             (Settings::Native { eval_file }, "EvalFile", SearchOptionValue::String(value)) => {
+                 *eval_file = value;
+                 self.evaluation = None;
+-                self.clear();
+             }
+             (_, "USI_Hash", SearchOptionValue::Spin(value)) => {
+                 match &mut self.transposition_table {

@@ -1,0 +1,12 @@
+diff --git a/crates/minase-trainer/src/nn/checkpoint.rs b/crates/minase-trainer/src/nn/checkpoint.rs
+--- a/crates/minase-trainer/src/nn/checkpoint.rs
++++ b/crates/minase-trainer/src/nn/checkpoint.rs
+@@ -124,7 +124,7 @@
+                 .clone(),
+             preprocessing: document
+                 .get("preprocessing")
+-                .ok_or(Error::Format("missing preprocessing"))?
++                .ok_or(Error::Format("missing inputs"))?
+                 .clone(),
+         })
+     }

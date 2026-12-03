@@ -1,0 +1,11 @@
+diff --git a/crates/minase-trainer/src/pst/train.rs b/crates/minase-trainer/src/pst/train.rs
+--- a/crates/minase-trainer/src/pst/train.rs
++++ b/crates/minase-trainer/src/pst/train.rs
+@@ -100,6 +100,7 @@
+         {
+             return Err(Error::Invalid("MNSD rule set differs from initial MNPT"));
+         }
++        std::fs::create_dir_all(&args.output_dir)?;
+         let calibration = args
+             .teacher_cp_per_logit
+             .resolve(&dataset, base.cp_per_logit)?;

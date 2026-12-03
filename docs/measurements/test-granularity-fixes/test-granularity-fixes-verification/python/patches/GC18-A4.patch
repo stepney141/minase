@@ -1,0 +1,12 @@
+diff --git a/tools/train/zero/minase_zero/data.py b/tools/train/zero/minase_zero/data.py
+--- a/tools/train/zero/minase_zero/data.py
++++ b/tools/train/zero/minase_zero/data.py
+@@ -287,7 +287,7 @@
+         total = sum(info.training_count for info in infos)
+         if count > total:
+             raise ValueError(f"sample count {count} must not exceed replay buffer training count {total}")
+-        if count < batch_size:
++        if count <= batch_size:
+             raise ValueError("sample count must be at least batch_size for one full update")
+         selected = sample_training_indices(total, count, seed)
+         ordered = np.unique(rank_microbatches(selected, batch_size, micro_batch_size, rank, world_size))

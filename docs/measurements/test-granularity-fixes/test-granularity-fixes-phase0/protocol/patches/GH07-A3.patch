@@ -1,0 +1,14 @@
+diff --git a/crates/minase/src/search/alphabeta/history.rs b/crates/minase/src/search/alphabeta/history.rs
+--- a/crates/minase/src/search/alphabeta/history.rs
++++ b/crates/minase/src/search/alphabeta/history.rs
+@@ -333,8 +333,8 @@
+             history.clear();
+         }
+         self.correction.clear();
+-        for history in &mut self.continuation_correction {
+-            history.clear();
++        for (index, history) in self.continuation_correction.iter_mut().enumerate() {
++            if index != 1 { history.clear(); }
+         }
+         self.continuation.clear();
+         self.pawn.clear();

@@ -1,0 +1,24 @@
+diff --git a/scripts/vast/common/common.py b/scripts/vast/common/common.py
+--- a/scripts/vast/common/common.py
++++ b/scripts/vast/common/common.py
+@@ -61,18 +61,8 @@
+         try:
+             output, errors = process.communicate(timeout=seconds)
+         except BaseException:
+-            try:
+-                os.killpg(process.pid, signal.SIGTERM)
+-            except ProcessLookupError:
+-                pass
+-            try:
+-                process.communicate(timeout=5)
+-            except subprocess.TimeoutExpired:
+-                try:
+-                    os.killpg(process.pid, signal.SIGKILL)
+-                except ProcessLookupError:
+-                    pass
+-                process.communicate()
++            process.terminate()
++            process.wait()
+             raise
+         result = subprocess.CompletedProcess(args, process.returncode, output, errors)
+         result.check_returncode()

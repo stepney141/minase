@@ -1,0 +1,18 @@
+--- a/crates/minase/src/eval/nnue/network/leb128.rs
++++ b/crates/minase/src/eval/nnue/network/leb128.rs
+@@ -46,13 +46,9 @@
+     }
+     let mut block = Reader::new(reader.take(size, section)?);
+     let mut values = Vec::with_capacity(count);
+-    for index in 0..count {
++    for _ in 0..count {
+         if block.bytes.is_empty() {
+-            return Err(FormatError::LebCount {
+-                section,
+-                expected: count,
+-                actual: index,
+-            });
++            return Err(FormatError::Truncated { section });
+         }
+         let mut value = 0_i64;
+         for byte_index in 0..10 {

@@ -1,0 +1,12 @@
+diff --git a/crates/minase/src/protocol/usi.rs b/crates/minase/src/protocol/usi.rs
+--- a/crates/minase/src/protocol/usi.rs
++++ b/crates/minase/src/protocol/usi.rs
+@@ -1078,7 +1078,7 @@
+                 .all(|byte| byte.is_ascii_digit())
+                 .then(|| value.parse::<i32>().ok())
+                 .flatten()
+-                .filter(|value| (1..=99_999).contains(value))
++                .filter(|value| (1..99_999).contains(value))
+             else {
+                 return write_error(output, "invalid ResignValue value");
+             };

@@ -1,0 +1,12 @@
+diff --git a/crates/minase/src/bin/minase/spsa_runner/apply.rs b/crates/minase/src/bin/minase/spsa_runner/apply.rs
+--- a/crates/minase/src/bin/minase/spsa_runner/apply.rs
++++ b/crates/minase/src/bin/minase/spsa_runner/apply.rs
+@@ -213,7 +213,7 @@
+         .lines()
+         .filter(|line| line.trim() == "parameters! {")
+         .count();
+-    if count != 1 {
++    if count == 0 {
+         return Err(ApplyError::InvocationCount(count));
+     }
+     let mut inside = false;

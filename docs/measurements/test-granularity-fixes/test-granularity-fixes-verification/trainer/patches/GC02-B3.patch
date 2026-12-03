@@ -1,0 +1,12 @@
+diff --git a/crates/minase-trainer/src/nnue/layerstack/checkpoint.rs b/crates/minase-trainer/src/nnue/layerstack/checkpoint.rs
+--- a/crates/minase-trainer/src/nnue/layerstack/checkpoint.rs
++++ b/crates/minase-trainer/src/nnue/layerstack/checkpoint.rs
+@@ -135,7 +135,7 @@
+         let (mut r, meta): (_, Metadata) = Reader::with_metadata(input, "layerstack")?;
+         if meta.architecture != "LayerStack"
+             || meta.feature_set != minase::eval::nnue::input::FeatureSet::A.spec().arch_name()
+-            || r.scalar::<u64>("width")? != H as u64
++            || { let _ = r.scalar::<u64>("width")?; false }
+         {
+             return Err(Error::Invalid("checkpoint architecture, features or width"));
+         }

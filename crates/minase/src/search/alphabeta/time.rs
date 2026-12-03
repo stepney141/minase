@@ -4,7 +4,7 @@ use core::num::NonZeroUsize;
 use std::time::Duration;
 
 use crate::search::MATE;
-use crate::search::budget::{TimeBudget, byoyomi_clock, movetime_deadline, to_u64_ms};
+use crate::search::budget::{TimeBudget, byoyomi_clock, movetime_deadline, time_budget, to_u64_ms};
 use crate::search::limits::SearchLimits;
 use minase_core::mv::Move;
 
@@ -221,6 +221,33 @@ impl InstabilityScaling {
             coefficients,
         )
     }
+}
+
+/// 次の探索の予算と、反復ごとにsoftを伸縮するための状態を求める。
+pub(super) fn effective_time_budget(
+    limits: &SearchLimits,
+    previous_search: PreviousSearch,
+    ponder: bool,
+    threads: NonZeroUsize,
+) -> (Option<TimeBudget>, Option<InstabilityScaling>) {
+    let mut budget = time_budget(limits);
+    let scale = uses_instability_scaling(limits, budget);
+    if scale && previous_search.ponder_search_started && !ponder {
+        budget = budget.map(ponder_bonus_time_budget);
+    }
+    let instability_scaling = scale.then(|| InstabilityScaling::new(previous_search, threads));
+    (budget, instability_scaling)
+}
+
+/// 有限探索に秒読みが0の時計があり、`movetime`がなく、予算が締切でない場合だけ伸縮する。
+/// 深さとノード数の制限は時計と併用できる。先読み後の25%増しもこの判定を共有する。
+fn uses_instability_scaling(limits: &SearchLimits, budget: Option<TimeBudget>) -> bool {
+    let Some(limits) = limits.finite() else {
+        return false;
+    };
+    limits.movetime_ms.is_none()
+        && limits.clock.is_some_and(|clock| clock.byoyomi_ms() == 0)
+        && budget.is_some_and(|budget| !budget.deadline)
 }
 
 /// 評価値の下落による評価値の下落の因子を千分率で返す。

@@ -1,0 +1,14 @@
+diff --git a/crates/minase/src/protocol/usi.rs b/crates/minase/src/protocol/usi.rs
+--- a/crates/minase/src/protocol/usi.rs
++++ b/crates/minase/src/protocol/usi.rs
+@@ -689,7 +689,9 @@
+                     partial_score,
+                 )?;
+                 #[cfg(feature = "native")]
+-                self.write_move_stats(output, &context.position, elapsed)?;
++                if !context.ponder {
++                    self.write_move_stats(output, &context.position, elapsed)?;
++                }
+                 let reply = SearchReply {
+                     best_move,
+                     ponder_move: validated_ponder_move(

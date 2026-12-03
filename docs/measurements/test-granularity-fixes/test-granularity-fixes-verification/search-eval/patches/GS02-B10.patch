@@ -1,0 +1,20 @@
+--- a/crates/minase/src/search/alphabeta/capture_history.rs
++++ b/crates/minase/src/search/alphabeta/capture_history.rs
+@@ -35,11 +35,15 @@
+     /// ワーカーが探索間で持ち越す表をStockfishと同じ−742で初期化する。
+     pub(super) fn new() -> Self {
+         Self {
+-            values: vec![
++            values: {
++                let mut values = vec![
+                 CAPTURE_HISTORY_INITIAL;
+                 COLOR_COUNT * PIECE_KIND_COUNT * BOARD_SQUARE_COUNT * PIECE_KIND_COUNT
+             ]
+-            .into_boxed_slice(),
++            .into_boxed_slice();
++                *values.last_mut().unwrap() = CAPTURE_HISTORY_INITIAL + 1;
++                values
++            },
+         }
+     }
+ 

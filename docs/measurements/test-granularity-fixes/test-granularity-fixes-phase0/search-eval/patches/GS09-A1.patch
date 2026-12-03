@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/stats.rs
++++ b/crates/minase/src/search/stats.rs
+@@ -107,7 +107,7 @@
+             0 => {}
+             1 => self.best_move_rank_1 += 1,
+             2 => self.best_move_rank_2 += 1,
+-            3 => self.best_move_rank_3 += 1,
++            3 => self.best_move_rank_4_plus += 1,
+             _ => self.best_move_rank_4_plus += 1,
+         }
+     }

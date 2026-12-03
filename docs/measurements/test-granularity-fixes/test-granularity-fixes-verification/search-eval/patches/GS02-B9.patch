@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/correction.rs
++++ b/crates/minase/src/search/alphabeta/correction.rs
+@@ -228,7 +228,7 @@
+     }
+ 
+     pub(super) fn clear(&self) {
+-        for value in &self.values {
++        for value in &self.values[..self.values.len() - 1] {
+             value.store(CORRECTION_INITIAL, Ordering::Relaxed);
+         }
+     }

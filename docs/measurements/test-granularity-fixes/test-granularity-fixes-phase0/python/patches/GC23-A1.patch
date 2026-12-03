@@ -1,0 +1,12 @@
+diff --git a/docs/measurements/alphazero-inference-transfer/measure-generation.py b/docs/measurements/alphazero-inference-transfer/measure-generation.py
+--- a/docs/measurements/alphazero-inference-transfer/measure-generation.py
++++ b/docs/measurements/alphazero-inference-transfer/measure-generation.py
+@@ -248,7 +248,7 @@
+         for variant in variants:
+             _check_output(args.out / f"round-{number:02d}" / variant["name"])
+     for number in rounds:
+-        ordered = variants if number % 2 == 0 else reversed(variants)
++        ordered = variants if (number - args.round_start) % 2 == 0 else reversed(variants)
+         for position, variant in enumerate(ordered):
+             output = args.out / f"round-{number:02d}" / variant["name"]
+             started_at = datetime.now(timezone.utc).isoformat()

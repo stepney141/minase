@@ -1,0 +1,16 @@
+diff --git a/crates/minase/src/protocol/usi.rs b/crates/minase/src/protocol/usi.rs
+--- a/crates/minase/src/protocol/usi.rs
++++ b/crates/minase/src/protocol/usi.rs
+@@ -821,11 +821,11 @@
+     fn write_handshake(&self, output: &mut dyn Write) -> io::Result<()> {
+         writeln!(output, "id name minase {}", env!("CARGO_PKG_VERSION"))?;
+         writeln!(output, "id author stepney141")?;
+-        writeln!(output, "option name RuleSet type string default <empty>")?;
+         writeln!(
+             output,
+             "option name USI_Variant type string default chushogi"
+         )?;
++        writeln!(output, "option name RuleSet type string default <empty>")?;
+         for option in self
+             .searcher
+             .as_ref()

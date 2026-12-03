@@ -1,0 +1,13 @@
+diff --git a/crates/minase/src/protocol/usi.rs b/crates/minase/src/protocol/usi.rs
+--- a/crates/minase/src/protocol/usi.rs
++++ b/crates/minase/src/protocol/usi.rs
+@@ -993,6 +993,9 @@
+                 Ok(codes) => codes,
+                 Err(error) => return write_error(output, &error.to_string()),
+             };
++            if codes.contains(&minase_core::RuleCode::L4) {
++                return write_error(output, "unsupported L4");
++            }
+             if self.engine.is_some() {
+                 self.apply_silent(EngineCommand::SetRules(codes), output)
+             } else {

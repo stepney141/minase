@@ -1,0 +1,11 @@
+--- a/crates/minase-core/src/promotion.rs
++++ b/crates/minase-core/src/promotion.rs
+@@ -136,7 +136,7 @@
+         let piece_reaches_last_rank_without_capture = !has_capture
+             && reaches_last_rank
+             && match moving_kind {
+-                PieceKind::Pawn => !self.p5,
++                PieceKind::Pawn => true,
+                 PieceKind::Lance => self.p3,
+                 PieceKind::GoBetween => self.p4,
+                 _ => false,

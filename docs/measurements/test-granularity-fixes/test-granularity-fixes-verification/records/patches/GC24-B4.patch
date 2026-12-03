@@ -1,0 +1,12 @@
+diff --git a/scripts/lishogi/select_validation_games.py b/scripts/lishogi/select_validation_games.py
+--- a/scripts/lishogi/select_validation_games.py
++++ b/scripts/lishogi/select_validation_games.py
+@@ -78,7 +78,7 @@
+             if user is not None:
+                 if not isinstance(user.get("id"), str):
+                     raise SelectionError(f"players.{side}.user.id must be a string")
+-                if user.get("title") == "BOT":
++                if side == "gote" and user.get("title") == "BOT":
+                     bot_accounts.add(user["id"])
+         sides.append(player)
+     return sides

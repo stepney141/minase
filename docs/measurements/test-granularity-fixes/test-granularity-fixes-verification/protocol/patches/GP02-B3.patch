@@ -1,0 +1,43 @@
+diff --git a/crates/minase/src/search/alphabeta/engine.rs b/crates/minase/src/search/alphabeta/engine.rs
+--- a/crates/minase/src/search/alphabeta/engine.rs
++++ b/crates/minase/src/search/alphabeta/engine.rs
+@@ -175,6 +175,9 @@ impl Engine {
+                 if self.threads != threads {
+                     if self.histories.take().is_some() {
+-                        self.histories = Some(HistoryTables::new(threads));
++                        self.histories = Some(HistoryTables::new_with_shared_threads(
++                            threads,
++                            self.threads,
++                        ));
+                     }
+                     self.threads = threads;
+                 }
+diff --git a/crates/minase/src/search/alphabeta/history.rs b/crates/minase/src/search/alphabeta/history.rs
+--- a/crates/minase/src/search/alphabeta/history.rs
++++ b/crates/minase/src/search/alphabeta/history.rs
+@@ -301,7 +301,11 @@
+ impl HistoryTables {
+     /// Allocates history tables for `threads` worker threads initialized to their default values.
+     pub fn new(threads: NonZeroUsize) -> Self {
++        Self::new_with_shared_threads(threads, threads)
++    }
++
++    pub(super) fn new_with_shared_threads(threads: NonZeroUsize, shared_threads: NonZeroUsize) -> Self {
+         Self {
+             previous_search: PreviousSearch::default(),
+             workers: (0..threads.get())
+                 .map(|_| {
+@@ -311,11 +315,11 @@ impl HistoryTables {
+                 })
+                 .collect(),
+             capture: (0..threads.get()).map(|_| CaptureHistory::new()).collect(),
+-            correction: CorrectionValues::new(threads),
++            correction: CorrectionValues::new(shared_threads),
+             continuation_correction: (0..threads.get())
+                 .map(|_| ContinuationCorrectionHistory::new())
+                 .collect(),
+             continuation: ContinuationHistory::new(),
+-            pawn: PawnHistory::new(threads),
++            pawn: PawnHistory::new(shared_threads),
+         }
+     }

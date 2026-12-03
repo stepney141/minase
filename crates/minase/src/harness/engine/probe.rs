@@ -232,7 +232,12 @@ mod tests {
         );
     }
 
-    fn probe(declarations: &str, name: &str, value: &str) -> io::Result<EngineDefaults> {
+    fn probe(
+        declarations: &str,
+        name: &str,
+        value: &str,
+        log: &std::path::Path,
+    ) -> io::Result<EngineDefaults> {
         let mut player = resolve_player(
             parse_player_spec("python3").unwrap(),
             parse_search_limit("depth=1").unwrap(),
@@ -247,14 +252,19 @@ mod tests {
             "-c".to_owned(),
             r#"
 import sys
-for line in sys.stdin:
-    if line.strip() == 'usi':
-        print(sys.argv[1] + '\nusiok', flush=True)
-    elif line.strip() == 'isready':
-        print('readyok', flush=True)
+with open(sys.argv[2], 'w', encoding='utf-8') as log:
+    for line in sys.stdin:
+        log.write(line)
+        log.flush()
+        if line.strip() == 'usi':
+            print(sys.argv[1] + '\nusiok', flush=True)
+        elif line.strip() == 'isready':
+            print('info string network_sha256 ' + 'a' * 64, flush=True)
+            print('readyok', flush=True)
 "#
             .to_owned(),
             declarations.to_owned(),
+            log.to_str().unwrap().to_owned(),
         ];
         probe_engine_defaults(&player, true, Duration::from_secs(5))
     }
@@ -269,20 +279,26 @@ for line in sys.stdin:
             "option name USI_Hash type spin default invalid min 1 max 65536\n",
             "option name Label type string default <empty>\n",
         );
+        let directory = crate::diagnostics::test_support::TempDir::new();
+        let log = directory.path().join("ready-probe.log");
         assert_eq!(
-            probe(declarations, "Label", "").unwrap(),
+            probe(declarations, "Label", "", &log).unwrap(),
             EngineDefaults {
                 threads: Some(2),
                 hash_mb: Some(256),
-                network_sha256: None
+                network_sha256: Some("a".repeat(64).try_into().unwrap())
             }
+        );
+        let lines = std::fs::read_to_string(log).unwrap();
+        assert!(
+            lines.contains("setoption name Label value \nisready\n"),
+            "{lines}"
         );
     }
 
-    // フェーズ3の設計: 宣言範囲の両端、選択肢、真偽値、文字列を型に応じて受理する。
     #[test]
-    fn probe_validates_requested_values_against_usi_declarations() {
-        let declarations = concat!(
+    fn usi_declaration_values_are_validated_by_type() {
+        let declarations = declarations(concat!(
             "option name Threads type spin default 1 min 1 max 8\n",
             "option name USI_Hash type spin default 16 min 1 max 1024\n",
             "option name NnBatchSize type spin default 256 min 1 max 1024\n",
@@ -291,7 +307,7 @@ for line in sys.stdin:
             "option name Verify type check default false\n",
             "option name Output File type string default <empty>\n",
             "option name Clear type button\n",
-        );
+        ));
         for (name, value, rejection) in [
             ("NnBatchSize", "1", None),
             ("NnBatchSize", "1024", None),
@@ -321,31 +337,51 @@ for line in sys.stdin:
             ("Unknown", "1", Some("not declared")),
             ("Clear", "", Some("unsupported option type")),
         ] {
-            let result = probe(declarations, name, value);
+            let result =
+                validate_usi_options(&[(name.to_owned(), value.to_owned())], &declarations);
             if let Some(rejection) = rejection {
                 let error = result.unwrap_err();
-                assert_eq!(error.kind(), io::ErrorKind::InvalidInput, "{name}={value}");
                 let message = error.to_string();
                 assert!(
                     message.contains(name) && message.contains(rejection),
                     "{name}={value}: {message}"
                 );
             } else {
-                assert_eq!(
-                    result.unwrap(),
-                    EngineDefaults {
-                        threads: Some(1),
-                        hash_mb: Some(16),
-                        network_sha256: None,
-                    },
-                    "{name}={value}"
-                );
+                assert_eq!(result, Ok(()), "{name}={value}");
             }
         }
     }
 
     #[test]
-    fn probe_rejects_declarations_that_cannot_validate_the_requested_value() {
+    fn usi_declaration_names_are_exact_and_unique() {
+        let names = declarations(
+            "option name Output File type string\noption name Output type spin min 1 max 1",
+        );
+        assert_eq!(
+            validate_usi_options(&[("Output File".into(), "path=a b".into())], &names),
+            Ok(())
+        );
+        assert!(
+            validate_usi_options(&[("output file".into(), String::new())], &names)
+                .unwrap_err()
+                .contains("not declared")
+        );
+        let duplicate = declarations(
+            "option name Output File type string\noption name Output File type spin min 0 max 8",
+        );
+        assert!(
+            validate_usi_options(&[("Output File".into(), String::new())], &duplicate)
+                .unwrap_err()
+                .contains("multiple declarations")
+        );
+    }
+
+    fn declarations(lines: &str) -> Vec<String> {
+        lines.lines().map(str::to_owned).collect()
+    }
+
+    #[test]
+    fn unusable_usi_declarations_reject_requested_values() {
         for declaration in [
             "option name Setting type spin default 1 max 8",
             "option name Setting type spin default 1 min 0",
@@ -354,13 +390,31 @@ for line in sys.stdin:
             "option name Setting type combo default 1",
             "option name Setting type filename default path",
             "option name Setting type",
-            "option name Setting type string\noption name Setting type spin min 0 max 8",
         ] {
-            assert_eq!(
-                probe(declaration, "Setting", "1").unwrap_err().kind(),
-                io::ErrorKind::InvalidInput,
+            assert!(
+                validate_usi_options(
+                    &[("Setting".into(), "1".into())],
+                    &declarations(declaration)
+                )
+                .is_err(),
                 "{declaration}"
             );
         }
+    }
+
+    #[test]
+    fn probe_does_not_initialize_after_invalid_options() {
+        let directory = crate::diagnostics::test_support::TempDir::new();
+        let log = directory.path().join("invalid-probe.log");
+        let error = probe(
+            "option name Threads type spin default 1 min 1 max 8",
+            "Threads",
+            "9",
+            &log,
+        )
+        .unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
+        assert!(error.to_string().contains("Threads"));
+        assert_eq!(std::fs::read(log).unwrap(), b"usi\n");
     }
 }

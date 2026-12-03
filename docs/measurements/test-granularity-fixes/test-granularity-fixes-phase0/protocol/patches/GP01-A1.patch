@@ -1,0 +1,12 @@
+diff --git a/crates/minase/src/protocol/usi.rs b/crates/minase/src/protocol/usi.rs
+--- a/crates/minase/src/protocol/usi.rs
++++ b/crates/minase/src/protocol/usi.rs
+@@ -1993,7 +1993,7 @@
+     value
+         .parse::<usize>()
+         .ok()
+-        .filter(|value| (min..=max).contains(value))
++        .filter(|value| (min..max).contains(value))
+ }
+ 
+ /// `moves`以降の指し手列を解析し、局面を進めながら検証する。

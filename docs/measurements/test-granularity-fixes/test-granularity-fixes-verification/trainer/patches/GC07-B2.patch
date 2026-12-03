@@ -1,0 +1,12 @@
+diff --git a/crates/minase-trainer/src/nnue/simple/bench.rs b/crates/minase-trainer/src/nnue/simple/bench.rs
+--- a/crates/minase-trainer/src/nnue/simple/bench.rs
++++ b/crates/minase-trainer/src/nnue/simple/bench.rs
+@@ -220,7 +220,7 @@
+         let checkpoint = Checkpoint::read(path)?;
+         check_checkpoint_settings(&checkpoint.settings, width, scale)?;
+         let estimate = SkipEstimate::new(&checkpoint.parameters, checkpoint.ft_update_marks);
+-        (checkpoint.parameters, checkpoint.optimizer, Some(estimate))
++        (checkpoint.parameters, AdamW::new(checkpoint.optimizer.config, width)?, Some(estimate))
+     } else {
+         (
+             Parameters::initialize(args.check.seed, width)?,

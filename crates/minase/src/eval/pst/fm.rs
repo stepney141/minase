@@ -235,29 +235,101 @@ mod tests {
         ((state >> 16) % 201) as i16 - 100
     }
 
-    /// 補正式の数値例。分子±12を指数0,1,2,30の分母2,8,32,2^61で割る。
+    fn correction_fixture(exponent: u32, signs: [i8; FM_RANK]) -> Fm {
+        // 補正の入力は累算済みなので、埋め込みを符号化・復号しない。
+        Fm {
+            embeddings: Box::default(),
+            self_terms: Box::default(),
+            signs,
+            exponent,
+        }
+    }
+
     #[test]
-    fn full_scale_correction_truncates_signed_examples() {
-        for (exponent, sign, expected) in [
-            (0, -1, -6),
-            (0, 1, 6),
-            (1, -1, -1),
-            (1, 1, 1),
-            (2, -1, 0),
-            (2, 1, 0),
-            (30, -1, 0),
-            (30, 1, 0),
-        ] {
-            let fm = Fm::decode(&encoded(exponent, [sign; FM_RANK], |i, f| match (i, f) {
-                (0, 0) => 2,
-                (1, 0) => 3,
-                _ => 0,
-            }))
-            .unwrap();
-            let mut accumulator = FmAccumulator::default();
-            fm.add(&mut accumulator, 0);
-            fm.add(&mut accumulator, 1);
+    fn fm_header_distinguishes_exponent_and_sign_errors() {
+        let mut bytes = [1_u8; 40]; // 次元・指数・32符号だけ。
+        bytes[..4].copy_from_slice(&32_u32.to_le_bytes());
+        for exponent in [31, u32::MAX] {
+            bytes[4..8].copy_from_slice(&exponent.to_le_bytes());
+            assert_eq!(
+                Fm::decode(&bytes).err(),
+                Some(Error::InvalidFmExponent { actual: exponent })
+            );
+        }
+        bytes[4..8].copy_from_slice(&30_u32.to_le_bytes());
+        for dimension in 0..32 {
+            for actual in [0_i8, 2, -2, i8::MIN, i8::MAX] {
+                bytes[8 + dimension] = actual as u8;
+                assert_eq!(
+                    Fm::decode(&bytes).err(),
+                    Some(Error::InvalidFmSign { dimension, actual })
+                );
+            }
+            bytes[8 + dimension] = 255; // −1は拒否の対象ではない。
+        }
+    }
+
+    #[test]
+    fn fixed_accumulator_correction_truncates_signed_fractions_toward_zero() {
+        let mut sums = [0; FM_RANK];
+        sums[0] = 5;
+        // 2と3の積を4または16で割る。
+        for (exponent, sign, expected) in [(1, -1, -1), (1, 1, 1), (2, -1, 0), (2, 1, 0)] {
+            let fm = correction_fixture(exponent, [sign; FM_RANK]);
+            let accumulator = FmAccumulator {
+                sums,
+                self_sum: 13 * i64::from(sign),
+            };
             assert_eq!(fm.correction(&accumulator), expected);
+        }
+    }
+
+    #[test]
+    fn fixed_accumulator_correction_subtracts_self_terms() {
+        let mut sums = [0; FM_RANK];
+        sums[0] = 5;
+        let fm = correction_fixture(0, [1; FM_RANK]);
+        // 1特徴が5だけなら0；2特徴が2と3なら積6だけが残る。
+        assert_eq!(fm.correction(&FmAccumulator { sums, self_sum: 25 }), 0);
+        assert_eq!(fm.correction(&FmAccumulator { sums, self_sum: 13 }), 6);
+    }
+
+    #[test]
+    fn fixed_accumulator_correction_applies_each_dimension_sign() {
+        let mut signs = [1; FM_RANK];
+        signs[1] = -1;
+        let mut sums = [0; FM_RANK];
+        sums[..2].copy_from_slice(&[5, 7]);
+        // 2×3 − 3×4 = −6。自己項は (2²+3²) − (3²+4²) = −12。
+        let fm = correction_fixture(0, signs);
+        assert_eq!(
+            fm.correction(&FmAccumulator {
+                sums,
+                self_sum: -12
+            }),
+            -6
+        );
+    }
+    /// 固定の分子を使い、最大の指数から1ずつ減らすたびに商が4倍になることを確かめる。
+    #[test]
+    fn fixed_accumulator_correction_obeys_all_exponents() {
+        let mut expected = 3_i64;
+        for exponent in (0..=30).rev() {
+            let fm = correction_fixture(exponent, [1; FM_RANK]);
+            for sign in [-1, 1] {
+                let accumulator = FmAccumulator {
+                    self_sum: sign * -(3_i64 << 61),
+                    ..FmAccumulator::default()
+                };
+                assert_eq!(
+                    fm.correction(&accumulator),
+                    sign * expected,
+                    "exponent={exponent}"
+                );
+            }
+            if exponent > 0 {
+                expected *= 4;
+            }
         }
     }
 
@@ -439,44 +511,6 @@ mod tests {
         }
     }
 
-    /// 2特徴の積を直接割った仕様値と、全指数で一致する。
-    #[test]
-    fn pair_correction_truncates_toward_zero_for_every_exponent() {
-        let values = [
-            i16::MIN,
-            -32767,
-            -17,
-            -16,
-            -15,
-            -1,
-            0,
-            1,
-            15,
-            16,
-            17,
-            i16::MAX,
-        ];
-        for exponent in 0..=30 {
-            let fm = Fm::decode(&encoded(exponent, [1; FM_RANK], |i, f| {
-                if f == 0 { values[i % values.len()] } else { 0 }
-            }))
-            .unwrap();
-            for (i, &left) in values.iter().enumerate() {
-                for (j, &right) in values.iter().enumerate() {
-                    let mut accumulator = FmAccumulator::default();
-                    fm.add(&mut accumulator, i);
-                    fm.add(&mut accumulator, values.len() + j);
-                    let expected = i64::from(left) * i64::from(right) / (1_i64 << (2 * exponent));
-                    assert_eq!(
-                        fm.correction(&accumulator),
-                        expected,
-                        "exponent={exponent}, left={left}, right={right}"
-                    );
-                }
-            }
-        }
-    }
-
     /// 最大145特徴とi16の両端でも、累算と補正は指定した整数型に収まる。
     #[test]
     fn extreme_inputs_do_not_overflow() {
@@ -496,25 +530,6 @@ mod tests {
                     fm.remove(&mut accumulator, i);
                 }
                 assert_eq!(accumulator, FmAccumulator::default());
-            }
-        }
-    }
-    /// 指数を1増やした補正は、元の補正を0方向へ切り捨てて4で割った値になる。
-    #[test]
-    fn increasing_exponent_quarters_signed_correction() {
-        for sign in [-1, 1] {
-            for exponent in 0..30 {
-                let original = Fm::decode(&encoded(exponent, [sign; FM_RANK], embedding)).unwrap();
-                let quarter =
-                    Fm::decode(&encoded(exponent + 1, [sign; FM_RANK], embedding)).unwrap();
-                let mut accumulator = FmAccumulator::default();
-                for feature in 0..145 {
-                    original.add(&mut accumulator, feature);
-                    assert_eq!(
-                        quarter.correction(&accumulator),
-                        original.correction(&accumulator) / 4
-                    );
-                }
             }
         }
     }

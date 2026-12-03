@@ -1,0 +1,11 @@
+--- a/crates/minase-core/src/movegen/lion_capture.rs
++++ b/crates/minase-core/src/movegen/lion_capture.rs
+@@ -165,7 +165,7 @@
+         VirtualBoard::after_move(position, mv)
+     };
+ 
+-    let captured_pawn_or_go_between_had_foot = if rules.l3 {
++    let captured_pawn_or_go_between_had_foot = if !rules.l3 {
+         false
+     } else {
+         let [mid_capture, destination_capture] = position.captured_squares(mv);

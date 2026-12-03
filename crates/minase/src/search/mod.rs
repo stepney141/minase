@@ -68,6 +68,8 @@ mod clock;
 mod error;
 mod events;
 mod handle;
+#[cfg(test)]
+pub(crate) mod history_test_support;
 #[cfg(feature = "native")]
 mod inference;
 mod limits;
@@ -80,6 +82,8 @@ mod snapshot;
 #[cfg(feature = "search-stats")]
 mod stats;
 
+#[cfg(any(test, feature = "test-util"))]
+mod test_util;
 #[cfg(feature = "search-stats")]
 pub use stats::SearchStats;
 

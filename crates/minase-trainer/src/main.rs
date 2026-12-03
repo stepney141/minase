@@ -168,3 +168,7 @@ fn run_nnue(command: NnueCommand) -> Result<(), Box<dyn std::error::Error>> {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "main/tests.rs"]
+mod tests;

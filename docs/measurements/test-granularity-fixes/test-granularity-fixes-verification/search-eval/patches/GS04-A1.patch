@@ -1,0 +1,10 @@
+--- a/crates/minase/src/search/alphabeta/searcher.rs
++++ b/crates/minase/src/search/alphabeta/searcher.rs
+@@ -428,7 +428,6 @@
+             AccumulatorUpdate::Move(undo) => self.evaluator.update_after_move(ply, position, undo),
+             AccumulatorUpdate::Null(lion) => self.evaluator.update_after_null(ply, *lion),
+         }
+-        pending.computed = true;
+     }
+ 
+     /// 評価が要求された時点で累算値を確定し、現在の手番側の静的評価を返す。

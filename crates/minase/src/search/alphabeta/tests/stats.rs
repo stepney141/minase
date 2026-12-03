@@ -237,96 +237,57 @@ fn null_move_cutoff_counts_its_quiesce_call_without_a_move_cutoff() {
     });
 }
 
-/// 全手走査で最後にαを更新した手を4区分に数える。
-/// 捕獲のない子の静的評価を置換表へ明示し、探索順をhistoryで指定する。
-#[test]
-fn best_move_rank_histogram_counts_each_bucket_and_research_calls() {
+/// 捕獲のない子に既知の静的評価を与え、4番目だけが順位を上げるように並べる。
+fn with_ranked_quiets(test: impl FnOnce(&mut Searcher<'_>, &Position, usize)) {
     let position = quiet_position();
-    let mut scored: Vec<_> = legal_moves(&position)
-        .into_iter()
-        .enumerate()
-        .map(|(index, mv)| {
+    let moves = legal_moves(&position);
+    with_root_searcher(&position, &[], |searcher| {
+        zero_depth_one_corrections(searcher, &position, &moves);
+        for (index, &mv) in moves.iter().enumerate() {
             let mut child = position.clone();
             child.make_move_unchecked(mv, engine_rules());
+            let child_score = if index == 3 { -100 } else { 0 };
             assert!(
-                legal_moves(&child)
-                    .iter()
-                    .all(|&reply| child.captured_squares(reply).iter().all(Option::is_none))
+                searcher
+                    .tt
+                    .store_static_eval(search_key(&child), child_score, false)
             );
-            (mv, if index == 0 { 100 } else { 0 })
-        })
-        .collect();
-    scored.sort_by_key(|&(_, score)| score);
-    let best = *scored.last().unwrap();
-    let lesser: Vec<_> = scored
-        .iter()
-        .copied()
-        .filter(|&(_, score)| score < best.1)
-        .collect();
-    assert!(lesser.len() >= 4, "4番目以降の前に劣る手を並べられる局面");
-    for rank in 1..=5 {
-        let mut ordered: Vec<_> = lesser.iter().take(rank - 1).map(|&(mv, _)| mv).collect();
-        ordered.push(best.0);
-        for &(mv, _) in &scored {
-            if !ordered.contains(&mv) {
-                ordered.push(mv);
-            }
+            searcher.history[position.side_to_move().index()][mv.from.dense_index()]
+                [mv.to.dense_index()] = (moves.len() - index) as i32;
         }
-        with_root_searcher(&position, &[], |searcher| {
-            zero_depth_one_corrections(searcher, &position, &ordered);
-            for &(mv, score) in &scored {
-                let mut child = position.clone();
-                child.make_move_unchecked(mv, engine_rules());
-                assert!(
-                    searcher
-                        .tt
-                        .store_static_eval(search_key(&child), -score, false)
-                );
-            }
-            for (index, mv) in ordered.iter().enumerate() {
-                searcher.history[position.side_to_move().index()][mv.from.dense_index()]
-                    [mv.to.dense_index()] = (ordered.len() - index) as i32;
-            }
-            assert_eq!(
-                searcher.negamax(&mut position.clone(), 1, -INFINITY, INFINITY, 0, false),
-                Some(best.1)
-            );
-            let mut expected = [0; 4];
-            expected[(rank - 1).min(3)] = 1;
-            assert_eq!(ranks(searcher.stats), expected, "探索順位{rank}");
-            assert_eq!(searcher.stats.beta_cutoffs, 0);
-            // 2手目以降にαを更新すると零窓から全窓へ再探索する。
-            if rank > 1 {
-                assert!(searcher.stats.quiesce_nodes > ordered.len() as u64);
-            }
-            assert_relations(searcher.stats);
-        });
-        // 同じ順序でβを最善値に置くと、その順位で打ち切り、度数には入らない。
-        with_root_searcher(&position, &[], |searcher| {
-            zero_depth_one_corrections(searcher, &position, &ordered);
-            for &(mv, score) in &scored {
-                let mut child = position.clone();
-                child.make_move_unchecked(mv, engine_rules());
-                assert!(
-                    searcher
-                        .tt
-                        .store_static_eval(search_key(&child), -score, false)
-                );
-            }
-            for (index, mv) in ordered.iter().enumerate() {
-                searcher.history[position.side_to_move().index()][mv.from.dense_index()]
-                    [mv.to.dense_index()] = (ordered.len() - index) as i32;
-            }
-            assert_eq!(
-                searcher.negamax(&mut position.clone(), 1, -INFINITY, best.1, 0, false),
-                Some(best.1)
-            );
-            assert_eq!(searcher.stats.beta_cutoffs, 1);
-            assert_eq!(searcher.stats.first_move_beta_cutoffs, u64::from(rank == 1));
-            assert_eq!(ranks(searcher.stats), [0; 4]);
-            assert_relations(searcher.stats);
-        });
-    }
+        test(searcher, &position, moves.len());
+    });
+}
+
+#[test]
+fn alpha_improvement_records_the_late_searched_move_rank() {
+    with_ranked_quiets(|searcher, position, moves| {
+        assert_eq!(
+            searcher.negamax(&mut position.clone(), 1, -INFINITY, INFINITY, 0, false),
+            Some(100)
+        );
+        assert_eq!(ranks(searcher.stats), [0, 0, 0, 1]);
+        assert_eq!(searcher.stats.beta_cutoffs, 0);
+        assert!(
+            searcher.stats.quiesce_nodes > moves as u64,
+            "the late move must be re-searched"
+        );
+        assert_relations(searcher.stats);
+    });
+}
+
+#[test]
+fn beta_cutoff_does_not_record_a_best_move_rank() {
+    with_ranked_quiets(|searcher, position, _| {
+        assert_eq!(
+            searcher.negamax(&mut position.clone(), 1, -INFINITY, 100, 0, false),
+            Some(100)
+        );
+        assert_eq!(searcher.stats.beta_cutoffs, 1);
+        assert_eq!(searcher.stats.first_move_beta_cutoffs, 0);
+        assert_eq!(ranks(searcher.stats), [0; 4]);
+        assert_relations(searcher.stats);
+    });
 }
 
 /// 下限更新なしや中断した走査は順位に含めない。

@@ -159,9 +159,18 @@ fn cumulative_elapsed_seconds(previous_seconds: f64, current: Duration) -> f64 {
     previous_seconds + current.as_secs_f64()
 }
 
-/// 完了を優先し、予定に達していない場合だけ時間の上限を判定する。
-fn stop_reason(progress: &Progress, args: &Args) -> Option<StopReason> {
-    if progress.completed_superbatches == args.superbatches.get() {
+/// 検証の打ち切り、更新の完了、時間の上限の順に優先する。
+fn stopping_condition(
+    progress: &Progress,
+    args: &Args,
+    validation: &record::ValidationHistory,
+) -> Option<StopReason> {
+    if args
+        .validation_patience
+        .is_some_and(|p| validation.unimproved >= p.get())
+    {
+        Some(StopReason::ValidationPatience)
+    } else if progress.completed_superbatches == args.superbatches.get() {
         Some(StopReason::Completed)
     } else if progress.elapsed_seconds >= args.time_limit_hours * 3600.0 {
         Some(StopReason::TimeLimit)
@@ -355,15 +364,7 @@ impl<B: TrainerBackend> Session<B> {
     }
 
     fn stopping_condition(&self) -> Option<StopReason> {
-        if self
-            .args
-            .validation_patience
-            .is_some_and(|p| self.validation.unimproved >= p.get())
-        {
-            Some(StopReason::ValidationPatience)
-        } else {
-            stop_reason(&self.progress, &self.args)
-        }
+        stopping_condition(&self.progress, &self.args, &self.validation)
     }
 
     fn elapsed(&self) -> f64 {
@@ -913,6 +914,7 @@ mod tests {
             options::{DeviceKind, TrainingOptions},
             schedule::LrSchedule,
         },
+        test_support::nnue_args as valid_args,
     };
     use minase::training::records::{
         Entry, Exclusion, GameRecord, Header, Origin, Outcome, Policy, TeacherKind,
@@ -1076,6 +1078,71 @@ mod tests {
         assert!(
             saved.parameters == committed.parameters,
             "committed weights changed"
+        );
+    }
+
+    #[test]
+    fn validation_patience_stops_at_the_configured_count() {
+        let mut args = valid_args();
+        args.superbatches = 3.try_into().unwrap();
+        args.validation_patience = Some(2.try_into().unwrap());
+        args.time_limit_hours = 1.0;
+        let mut progress = Progress {
+            completed_superbatches: 2,
+            completed_steps: 2,
+            elapsed_seconds: 3599.0,
+            config: crate::nn::checkpoint::Configuration::from_document(
+                &json!({"settings": {}, "inputs": {}, "preprocessing": {}}),
+            )
+            .unwrap(),
+        };
+        let mut history = record::ValidationHistory::default();
+        for k in 1..=2 {
+            history.record(k, 0.5);
+        }
+        assert_eq!(stopping_condition(&progress, &args, &history), None);
+        progress.elapsed_seconds = 3600.0;
+        assert_eq!(
+            stopping_condition(&progress, &args, &history),
+            Some(StopReason::TimeLimit)
+        );
+        progress.completed_superbatches = 3;
+        progress.completed_steps = 3;
+        assert_eq!(
+            stopping_condition(&progress, &args, &history),
+            Some(StopReason::Completed)
+        );
+        history.record(3, 0.5);
+        assert_eq!(
+            stopping_condition(&progress, &args, &history),
+            Some(StopReason::ValidationPatience)
+        );
+    }
+
+    #[test]
+    fn completed_superbatch_is_recoverable_before_finish() {
+        use crate::nnue::simple::{Checkpoint, trainer::Trainer};
+
+        let fixture = ValidationFixture::new();
+        let mut args = valid_args();
+        args.data = vec![fixture.write()];
+        args.output_dir = fixture.0.join("run");
+        let mut session = Session::new(args, json!({"kind": "Simple", "H": 2}), |args, p| {
+            Trainer::create(args, p, 2)
+        })
+        .unwrap();
+        let store = Arc::clone(&session.dataset);
+        assert!(session.advance(&store, &mut None).unwrap());
+        let checkpoint = Checkpoint::read(session.args.output_dir.join("latest.npz")).unwrap();
+        let rows = fs::read_to_string(session.log_path()).unwrap();
+        let last: SuperbatchRecord = serde_json::from_str(rows.lines().last().unwrap()).unwrap();
+        assert_eq!((last.superbatch, last.total_steps), (1, 1));
+        assert_eq!(
+            (
+                checkpoint.progress.completed_superbatches,
+                checkpoint.optimizer.step
+            ),
+            (1, 1)
         );
     }
 

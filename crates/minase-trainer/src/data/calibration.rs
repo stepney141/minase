@@ -342,3 +342,6 @@ pub fn calibrate(args: CalibrateArgs) -> std::result::Result<(), Box<dyn std::er
     output.write_all(b"\n")?;
     Ok(())
 }
+
+#[cfg(test)]
+mod tests;

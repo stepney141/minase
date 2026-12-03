@@ -1,0 +1,13 @@
+diff --git a/tools/train/zero/minase_zero/train.py b/tools/train/zero/minase_zero/train.py
+--- a/tools/train/zero/minase_zero/train.py
++++ b/tools/train/zero/minase_zero/train.py
+@@ -899,7 +899,8 @@
+         "training_losses": _mean(state["loss_sums"], state["positions_seen"]),
+         "diagnostics": diagnostics, "learning_curve": state["learning_curve"],
+         "data_order_sha256": state["data_order_sha256"], "network_sha256": _sha256(out_dir / "model.onnx"),
+-        "elapsed_seconds": {**state["elapsed_seconds"], "diagnostics": diagnostic_seconds},
++        "elapsed_seconds": {"loading": state["elapsed_seconds"]["training"],
++                            "training": state["elapsed_seconds"]["loading"], "diagnostics": diagnostic_seconds},
+         "loading_peak_rss_bytes": state["loading_peak_rss_bytes"],
+         "positions_per_second": state["positions_seen"] / state["elapsed_seconds"]["training"],
+     })

@@ -1,0 +1,14 @@
+diff --git a/crates/minase/src/protocol/cecp.rs b/crates/minase/src/protocol/cecp.rs
+--- a/crates/minase/src/protocol/cecp.rs
++++ b/crates/minase/src/protocol/cecp.rs
+@@ -873,8 +873,8 @@
+             {
+                 return writeln!(output, "Error (invalid command): cores");
+             }
+-            searcher.clear();
+-        }
++        }
++        searcher.clear();
+         Ok(())
+     }
+ 

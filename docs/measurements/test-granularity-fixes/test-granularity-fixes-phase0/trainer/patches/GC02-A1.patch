@@ -1,0 +1,14 @@
+diff --git a/crates/minase-trainer/src/nnue/simple/checkpoint.rs b/crates/minase-trainer/src/nnue/simple/checkpoint.rs
+--- a/crates/minase-trainer/src/nnue/simple/checkpoint.rs
++++ b/crates/minase-trainer/src/nnue/simple/checkpoint.rs
+@@ -235,7 +235,9 @@
+     /// 再開条件だけを比較する。実行予算はこの型の入力に含まれない。
+     pub fn check_settings(&self, current: &Settings) -> Result<()> {
+         current.validate()?;
+-        if self.settings != *current {
++        let mut saved = self.settings.clone();
++        saved.seed = current.seed;
++        if saved != *current {
+             return Err(Error::SettingsMismatch);
+         }
+         Ok(())

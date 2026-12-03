@@ -1,0 +1,12 @@
+diff --git a/crates/minase/src/search/mcts/engine.rs b/crates/minase/src/search/mcts/engine.rs
+--- a/crates/minase/src/search/mcts/engine.rs
++++ b/crates/minase/src/search/mcts/engine.rs
+@@ -407,7 +407,7 @@
+     // 生のlogitを、探索と同じ温度とsoftmaxで事前確率へ変換する。
+     pub(crate) fn policy_priors(&self, logits: &[f32]) -> Vec<f32> {
+         let mut priors = logits.to_vec();
+-        apply_policy_temperature(&mut priors, self.config.policy_temperature);
++        apply_policy_temperature(&mut priors, SearchConfig::default().policy_temperature);
+         crate::nn::softmax(&mut priors);
+         priors
+     }

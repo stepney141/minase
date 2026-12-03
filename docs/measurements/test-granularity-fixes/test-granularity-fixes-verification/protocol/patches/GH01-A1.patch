@@ -1,0 +1,12 @@
+diff --git a/crates/minase/src/harness/engine/probe.rs b/crates/minase/src/harness/engine/probe.rs
+--- a/crates/minase/src/harness/engine/probe.rs
++++ b/crates/minase/src/harness/engine/probe.rs
+@@ -153,7 +153,7 @@
+             let number = value
+                 .parse::<i128>()
+                 .map_err(|_| format!("spin value '{value}' must be an integer"))?;
+-            if !(min..=max).contains(&number) {
++            if !(min..max).contains(&number) {
+                 return Err(format!("spin value '{value}' must be in {min}..={max}"));
+             }
+         }

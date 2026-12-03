@@ -44,17 +44,7 @@ impl std::fmt::Display for SearchArgumentError {
 
 impl Error for SearchArgumentError {}
 
-fn create_searcher(protocol: ProtocolKind, search: SearchKind) -> Result<Searcher, Box<dyn Error>> {
-    match search {
-        SearchKind::Alphabeta => Ok(Searcher::alpha_beta()),
-        SearchKind::Mcts => {
-            if matches!(protocol, ProtocolKind::Cecp) {
-                return Err(SearchArgumentError::CecpUnsupported.into());
-            }
-            Ok(Searcher::mcts())
-        }
-    }
-}
+type RunProtocol = fn(&mpsc::Receiver<io::Result<String>>, &mut dyn io::Write) -> io::Result<()>;
 
 /// 本モジュールの起動契約に従ってセッションを開始する。
 /// 実行時のエラーは標準エラーへ報告し、終了コード1で終える。
@@ -76,7 +66,20 @@ fn run(
     io_log: Option<PathBuf>,
     search: SearchKind,
 ) -> Result<(), Box<dyn Error>> {
-    let searcher = create_searcher(protocol, search)?;
+    let run_protocol: RunProtocol = match (protocol, search) {
+        (ProtocolKind::Usi, SearchKind::Alphabeta) => {
+            |input, output| UsiProtocol::new().run_channel(input, output)
+        }
+        (ProtocolKind::Usi, SearchKind::Mcts) => {
+            |input, output| UsiProtocol::with_searcher(Searcher::mcts()).run_channel(input, output)
+        }
+        (ProtocolKind::Cecp, SearchKind::Alphabeta) => {
+            |input, output| CecpProtocol::new().run_channel(input, output)
+        }
+        (ProtocolKind::Cecp, SearchKind::Mcts) => {
+            return Err(SearchArgumentError::CecpUnsupported.into());
+        }
+    };
     let log = io_log
         .map(|path| {
             OpenOptions::new()
@@ -101,16 +104,6 @@ fn run(
         &mut stdout
     };
 
-    match protocol {
-        ProtocolKind::Usi => {
-            let mut protocol = UsiProtocol::with_searcher(searcher);
-            protocol.run_channel(&receiver, output)?;
-            Ok(())
-        }
-        ProtocolKind::Cecp => {
-            let mut protocol = CecpProtocol::new();
-            protocol.run_channel(&receiver, output)?;
-            Ok(())
-        }
-    }
+    run_protocol(&receiver, output)?;
+    Ok(())
 }

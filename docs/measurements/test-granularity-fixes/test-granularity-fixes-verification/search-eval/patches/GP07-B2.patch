@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/time.rs
++++ b/crates/minase/src/search/alphabeta/time.rs
+@@ -232,7 +232,7 @@
+ ) -> (Option<TimeBudget>, Option<InstabilityScaling>) {
+     let mut budget = time_budget(limits);
+     let scale = uses_instability_scaling(limits, budget);
+-    if scale && previous_search.ponder_search_started && !ponder {
++    if scale && !ponder {
+         budget = budget.map(ponder_bonus_time_budget);
+     }
+     let instability_scaling = scale.then(|| InstabilityScaling::new(previous_search, threads));

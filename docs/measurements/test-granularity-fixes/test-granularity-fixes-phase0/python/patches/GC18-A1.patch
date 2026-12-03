@@ -1,0 +1,12 @@
+diff --git a/tools/train/zero/minase_zero/__main__.py b/tools/train/zero/minase_zero/__main__.py
+--- a/tools/train/zero/minase_zero/__main__.py
++++ b/tools/train/zero/minase_zero/__main__.py
+@@ -53,7 +53,7 @@
+         count = int(value)
+     except ValueError:
+         raise argparse.ArgumentTypeError("samples must be 'latest' or a positive integer") from None
+-    if count <= 0:
++    if count <= 1:
+         raise argparse.ArgumentTypeError("samples must be 'latest' or a positive integer")
+     return count
+ 

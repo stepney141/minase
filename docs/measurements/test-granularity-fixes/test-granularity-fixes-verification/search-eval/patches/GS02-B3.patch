@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/history.rs
++++ b/crates/minase/src/search/alphabeta/history.rs
+@@ -156,7 +156,7 @@
+ 
+ impl PawnHistory {
+     fn new(threads: NonZeroUsize) -> Self {
+-        let entries = history_entry_count(PAWN_HISTORY_BASE_ENTRIES, threads)
++        let entries = PAWN_HISTORY_BASE_ENTRIES.checked_mul(threads.get())
+             .expect("pawn history entry count must fit usize");
+         let len = entries
+             .checked_mul(PAWN_HISTORY_ENTRY_LEN)
