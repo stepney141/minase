@@ -279,6 +279,8 @@ fn infinite_limits_stop_only_on_external_request() {
 
 // 主ワーカーは深さ1から1ずつ深め、窓内で完了した反復ごとにProgressを1回送る。
 // ノード数は累積値なので減少しない。
+// 探索スレッドは受信側を待たずに通知を送るため、受信後に時計を進めても次の通知の時刻は決まらない。
+// この入口では時計を固定し、進捗と完了にその値が載ることを確かめる。
 #[test]
 fn progress_depths_start_at_one_and_increase_by_one() {
     let midgame = quiet_midgame();
@@ -331,6 +333,8 @@ fn progress_depths_start_at_one_and_increase_by_one() {
     assert_eq!(finished.elapsed, elapsed);
 }
 
+// 深さごとに異なる時刻は、次の反復が始まる前に実行される同期コールバックで与える。
+// 最後の進捗の後にも時計を進め、完了の時刻を最後の進捗と区別する。
 #[test]
 fn progress_and_completion_sample_the_clock_at_each_boundary() {
     let snapshot = snapshot_for(&bare_kings());

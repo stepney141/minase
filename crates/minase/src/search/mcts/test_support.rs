@@ -14,6 +14,8 @@ use std::sync::atomic::Ordering;
 pub(crate) const SCALE: f32 = 1072.65;
 pub(super) const CAPACITY: usize = 1024 * 1024;
 
+// 時間による停止を待たず、USIの `ponderhit` が探索スレッドのハンドルへ届いたかを観測する。
+// 未的中を表す番兵との比較だけを行い、的中時刻そのものは確かめない。
 pub(crate) fn has_ponderhit(handle: &SearchHandle) -> bool {
     handle.hit_ns.load(Ordering::Relaxed) != u64::MAX
 }

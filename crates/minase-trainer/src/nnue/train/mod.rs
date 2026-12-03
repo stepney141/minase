@@ -154,6 +154,7 @@ pub struct Summary {
     pub removal_sign: Option<crate::diagnostics::RemovalSignReport>,
 }
 
+// 前回までに保存した秒数と、今回の実行で経過した秒数の和を返す。
 fn cumulative_elapsed_seconds(previous_seconds: f64, current: Duration) -> f64 {
     previous_seconds + current.as_secs_f64()
 }
@@ -369,6 +370,7 @@ impl<B: TrainerBackend> Session<B> {
         self.elapsed_at(Instant::now())
     }
 
+    // 今回の実行の開始時刻から指定時刻までの経過を、累計の今回分とする。
     fn elapsed_at(&self, now: Instant) -> f64 {
         cumulative_elapsed_seconds(
             self.previous_elapsed,
@@ -594,6 +596,10 @@ impl<B: TrainerBackend> Session<B> {
         })
     }
 
+    // 保存し直す累計の経過秒をテストが既知の時刻で確かめられるよう、時刻を返す `now` を受け取る。
+    // 本番は `Instant::now` を渡す。
+    // 停止理由を決める前、最終検証の結果を記録するとき、および再保存に先立つ進捗の更新時に時刻を読む。
+    // チェックポイントを保存し直すのは、検証済みの進捗がある場合だけである。
     fn finish(mut self, now: impl Fn() -> Instant) -> Result<Summary> {
         self.backend.flush_pending_loss()?;
         self.progress.elapsed_seconds = self.elapsed_at(now());

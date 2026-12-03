@@ -258,6 +258,7 @@ fn worker_outcome_selection_uses_depth_partial_then_index_and_excludes_zero() {
 
 // 主ワーカーが深さ上限を完了するとチームを停止し、全員の終了後に最深結果をFinishedへ載せる。
 // 補助ワーカーが上限を完了した場合は、そのワーカーだけが終了する。
+// 完了にどのワーカーの結果を採っても、進捗と完了の時刻は共有の固定時計の値と一致する。
 #[test]
 fn four_worker_fixed_depth_finishes_at_the_limit_with_a_legal_move() {
     let initial = Position::initial();
