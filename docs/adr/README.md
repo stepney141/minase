@@ -472,3 +472,4 @@ A型は、王の位置で条件付けず、盤上の全部の駒の駒状態と�
 - 2026年12月3日 [獅子と成りの規則コードの差は、規則の組どうしの合法手の関係で検査する](check-rule-code-differences-as-relations-between-rule-sets.md)
 - 2026年12月3日 [対局ハーネスの相手のエンジンとの接続を型`Link`の裏に置き、テストでは台本のエンジンに差し替える](put-the-match-engine-connection-behind-a-link-type-that-tests-replace-with-a-scripted-engine.md)
 - 2026年12月3日 [履歴の表と補正表は対局内で持ち越し、ファイルからネットを読む探索器は、それらを構築の時点ではなく準備の時点で確保する](carry-histories-within-a-game-and-allocate-them-when-the-native-searcher-is-prepared.md)
+- 2026年12月4日 [NNUEの教師の生成では、記録しない手を少ないノード数で指して対局を増やす方式を標準にしない](do-not-play-unrecorded-teacher-moves-with-cheap-searches.md)

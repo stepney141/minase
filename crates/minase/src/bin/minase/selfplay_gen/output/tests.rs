@@ -66,6 +66,7 @@ fn conditions(games: u32, chunk_games: u32, max_ply: u16, hash_mb: usize) -> Gen
         nz_u32(games),
         nz_u32(chunk_games),
         nz_u32(100),
+        None,
         0,
         nz_u16(max_ply),
         nz_usize(hash_mb),
@@ -274,7 +275,9 @@ fn fixed_chunks_match_single_writer_bytes_including_empty_and_short_chunks() {
 #[test]
 fn reassembly_statistics_match_hand_counted_records() {
     let temporary = TemporaryDirectory::new();
-    let conditions = conditions(5, 3, 64, 1);
+    let mut conditions = conditions(5, 3, 64, 1);
+    conditions.config.record_one_in = NonZeroU64::new(4);
+    conditions.config.cheap_nodes = NonZeroU32::new(8);
     let output = temporary.0.join("output");
     write_config(&output, &conditions);
     let first = [
@@ -289,14 +292,20 @@ fn reassembly_statistics_match_hand_counted_records() {
         &first,
         Statistics {
             black_wins: 3,
-            searched_positions: 3,
+            searched_positions: 5,
+            searched_positions_full: 3,
+            searched_positions_cheap: 1,
+            searched_positions_opening: 1,
             recordable_positions: 3,
             recorded_positions: 1,
             excluded_tactical: 1,
             excluded_repetition: 1,
             total_plies: 3,
             searched_plies: 3,
-            searched_nodes: 300,
+            searched_nodes: 316,
+            searched_nodes_full: 240,
+            searched_nodes_cheap: 6,
+            searched_nodes_opening: 70,
             ..Statistics::default()
         },
     );
@@ -309,12 +318,18 @@ fn reassembly_statistics_match_hand_counted_records() {
         Statistics {
             discarded_games: 1,
             white_wins: 1,
-            searched_positions: 1,
+            searched_positions: 4,
+            searched_positions_full: 1,
+            searched_positions_cheap: 2,
+            searched_positions_opening: 1,
             recordable_positions: 1,
             recorded_positions: 1,
             total_plies: 1,
             searched_plies: 1,
-            searched_nodes: 100,
+            searched_nodes: 163,
+            searched_nodes_full: 90,
+            searched_nodes_cheap: 13,
+            searched_nodes_opening: 60,
             ..Statistics::default()
         },
     );
@@ -324,6 +339,24 @@ fn reassembly_statistics_match_hand_counted_records() {
     assert_eq!(statistics.black_wins, 3);
     assert_eq!(statistics.white_wins, 1);
     assert_eq!(statistics.discarded_games, 1);
+    assert_eq!(
+        [
+            statistics.searched_positions,
+            statistics.searched_positions_full,
+            statistics.searched_positions_cheap,
+            statistics.searched_positions_opening,
+        ],
+        [9, 4, 3, 2]
+    );
+    assert_eq!(
+        [
+            statistics.searched_nodes,
+            statistics.searched_nodes_full,
+            statistics.searched_nodes_cheap,
+            statistics.searched_nodes_opening,
+        ],
+        [479, 330, 19, 130]
+    );
     assert_eq!(recorded.exclusions, [0, 0, 1, 1, 0]);
     assert_eq!(recorded.score_frequencies[score_index(-2)], 1);
     assert_eq!(recorded.score_frequencies[score_index(2)], 1);
@@ -502,6 +535,71 @@ fn real_workers_reproduce_missing_chunk_across_parallelism() {
     );
 }
 
+/// 確定した塊を残して再開しても、本と探索の統計は並列度によらず一致する。
+#[test]
+fn sparse_teacher_and_search_statistics_survive_resume_and_parallelism() {
+    let temporary = TemporaryDirectory::new();
+    let nnue = fixed_network();
+    let conditions = GenerationConditions::new(
+        Rules::LISHOGI,
+        COMMIT.to_owned(),
+        NETWORK_DIGEST,
+        7,
+        nz_u32(3),
+        nz_u32(1),
+        nz_u32(32),
+        Some(SparseSearch {
+            record_one_in: NonZeroU64::new(4).unwrap(),
+            cheap_nodes: nz_u32(8),
+        }),
+        0,
+        nz_u16(650),
+        nz_usize(1),
+        None,
+        false,
+    )
+    .unwrap();
+    let original = temporary.0.join("original");
+    let parallel = temporary.0.join("parallel");
+    let interrupted = temporary.0.join("interrupted");
+    let first = run(&original, &conditions, &nnue, None, 1);
+    let second = run(&parallel, &conditions, &nnue, None, 2);
+    fs::create_dir(&interrupted).unwrap();
+    for name in [
+        "config.json".to_owned(),
+        chunk_mnsd_name(0),
+        chunk_summary_name(0),
+    ] {
+        fs::copy(original.join(&name), interrupted.join(name)).unwrap();
+    }
+
+    let resumed = run(&interrupted, &conditions, &nnue, None, 2);
+    assert_eq!(resumed.chunks_reused, 1);
+    assert_eq!(resumed.generated_games, 2);
+    let teacher = fs::read(original.join("teacher.mnsd")).unwrap();
+    assert!(
+        Reader::new(teacher.as_slice())
+            .unwrap()
+            .header()
+            .game_count()
+            > 0
+    );
+    assert!(first.statistics.searched_nodes_full > 0);
+    assert!(first.statistics.searched_nodes_cheap > 0);
+    assert!(first.statistics.searched_nodes_opening > 0);
+    for (path, report) in [(parallel, second), (interrupted, resumed)] {
+        assert_eq!(fs::read(path.join("teacher.mnsd")).unwrap(), teacher);
+        assert_report_data_eq(&report, &first);
+        for chunk in 0..3 {
+            let name = chunk_summary_name(chunk);
+            assert_eq!(
+                fs::read(original.join(&name)).unwrap(),
+                fs::read(path.join(name)).unwrap()
+            );
+        }
+    }
+}
+
 /// 保存する条件の差分は、変更した欄の名前だけを返す。
 #[test]
 fn config_differences_report_every_changed_field() {
@@ -522,6 +620,8 @@ fn config_differences_report_every_changed_field() {
     mismatch!(games, nz_u32(3), "games");
     mismatch!(chunk_games, nz_u32(2), "chunk_games");
     mismatch!(nodes, nz_u32(101), "nodes");
+    mismatch!(record_one_in, NonZeroU64::new(4), "record_one_in");
+    mismatch!(cheap_nodes, NonZeroU32::new(8), "cheap_nodes");
     mismatch!(random_moves, 1, "random_moves");
     mismatch!(max_ply, nz_u16(65), "max_ply");
     mismatch!(policy.opening_score_limit, 1701, "policy");
@@ -976,12 +1076,14 @@ fn rejected_openings_resume_and_concurrency_preserve_bytes_and_statistics() {
     );
 }
 
-/// 設定の比較はネットを読み直さず、異なる検査和で既存の出力を変更しない。
+/// ネットの検査和や間引き条件が違えば、確定済みの出力を変更せず再開を拒む。
 #[test]
-fn resume_rejects_changed_network_digest_without_writing() {
+fn resume_rejects_changed_network_digest_or_sparse_settings_without_writing() {
     let temporary = TemporaryDirectory::new();
     let output = temporary.0.join("output");
-    let original = conditions(1, 1, 61, 1);
+    let mut original = conditions(1, 1, 61, 1);
+    original.config.record_one_in = NonZeroU64::new(4);
+    original.config.cheap_nodes = NonZeroU32::new(8);
     write_config(&output, &original);
     write_chunk(
         &output,
@@ -1016,6 +1118,19 @@ fn resume_rejects_changed_network_digest_without_writing() {
         open_output(&output, &changed),
         Err(OutputError::ConfigMismatch(fields)) if fields == ["network_checksum"]
     ));
+    for (k, cheap_nodes, expected) in [
+        (Some(5), Some(8), &["record_one_in"][..]),
+        (Some(4), Some(9), &["cheap_nodes"][..]),
+        (None, None, &["record_one_in", "cheap_nodes"][..]),
+    ] {
+        let mut changed = original.clone();
+        changed.config.record_one_in = k.and_then(NonZeroU64::new);
+        changed.config.cheap_nodes = cheap_nodes.and_then(NonZeroU32::new);
+        assert!(matches!(
+            open_output(&output, &changed),
+            Err(OutputError::ConfigMismatch(fields)) if fields == expected
+        ));
+    }
     for (bytes, path) in files {
         assert_eq!(fs::read(path).unwrap(), bytes);
     }

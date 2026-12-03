@@ -106,7 +106,7 @@
 - λ<1の系統は扱わない（2026年11月5日の利用者の決定）。第1世代のλ=0.75の結果は[見直しの比較](../../measurements/nnue-generation-reset/nnue-generation-reset-gen1-review.md)に残す。
 - 探索の係数の再調整（SPSA）と探索用駒価値の導き直し。
 - 入力特徴集合の変更とネットの構成の変更。構成は[NNUEの構成の見直し](nnue-architecture-revision.md)で確定したものを使う。
-- 局面の多様化と[記録する局面の間引き](../sparse-teacher-recording.md)。
+- 局面の多様化と[記録する局面の間引き](sparse-teacher-recording.md)。
 - 作業機とryzen0での教師の生成。
 - [vast.aiでの教師生成](vast-selfplay.md)の、作業機での同条件の測定と、1つの実行ごとに生成機を作る仕組みの実装。
 

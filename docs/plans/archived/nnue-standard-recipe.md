@@ -101,7 +101,7 @@ minase自身の対局の測定が先行例と食い違う項目は、測定に�
 - 教師の探索のノード数の変更（利用者の決定により扱わない）。
 - 人間の棋譜を教師、開始局面、または教師値に使うこと（[ADR](../../adr/do-not-use-human-games-to-strengthen-the-engine.md)）。
 - 対局途中のランダム着手（[ADR](../../adr/skip-random-move-injection-in-teacher-games.md)）と、手数上限に達した対局の扱いの変更。
-- 記録する局面の密度の比較と、[記録しない手を安い探索で指す生成](../sparse-teacher-recording.md)（playout cap randomization）。世代反復の後に扱う。
+- 記録する局面の密度の比較と、[記録しない手を安い探索で指す生成](sparse-teacher-recording.md)（playout cap randomization）。世代反復の後に扱う。
 - λ<1（対局結果を教師値へ混ぜる学習）、線形の経路の学習率を第1層にそろえること、および前の世代の教師を併せて学ぶこと。先行例にはあるが、minaseの測定と食い違う（「設計判断」の節）。
 - ネットの構成、最適化器、および初期学習率の変更。
 - 探索の係数の再調整と、探索用駒価値の世代ごとの導き直し。

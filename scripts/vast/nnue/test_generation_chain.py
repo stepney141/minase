@@ -632,6 +632,32 @@ class ChainTests(ChainTestCase):
                 self.assertFalse((self.root / 'run').exists())
         self.assertFalse(self.commands.calls)
 
+    def test_sparse_options_require_a_valid_pair_before_renting(self) -> None:
+        valid = {'record-one-in': '4', 'cheap-nodes': '4000'}
+        cases = [
+            ({'record-one-in': '4'}, '両方指定するか両方省略'),
+            ({'cheap-nodes': '4000'}, '両方指定するか両方省略'),
+            (valid | {'record-one-in': '1'}, '--record-one-inは2以上'),
+            (valid | {'record-one-in': str(2**64)}, '--record-one-inは2以上'),
+            (valid | {'cheap-nodes': '0'}, '--cheap-nodesは1以上'),
+            (valid | {'cheap-nodes': '20000'}, '--cheap-nodesは1以上'),
+        ]
+        for options, reason in cases:
+            with self.subTest(options=options):
+                with self.assertRaises(SystemExit) as raised:
+                    chain.main(argv(self.values | options))
+                self.assertEqual(raised.exception.code, 2)
+                self.assertIn(reason, self.errors.getvalue().splitlines()[-1])
+                self.assertFalse(self.commands.calls)
+                self.assertFalse((self.root / 'run').exists())
+
+    def test_sparse_options_are_sent_in_the_generation_job(self) -> None:
+        self.values.update({'last-generation': '1', 'record-one-in': '4', 'cheap-nodes': '4000'})
+        self.commands.bad_log = {'record_one_in': 4, 'cheap_nodes': 4000}
+        self.assertEqual(self.execute(), 0, self.errors.getvalue())
+        self.assertEqual(self.commands.jobs[0]['record_one_in'], 4)
+        self.assertEqual(self.commands.jobs[0]['cheap_nodes'], 4000)
+
 
     def test_duplicate_label_is_not_created_or_destroyed(self) -> None:
         """事例2: 同じラベルの既存機を、新規の作成や失敗時の削除の対象にしない。"""
@@ -741,6 +767,56 @@ class ChainTests(ChainTestCase):
             stream.write('recorded_positions: 119\n')
         with self.assertRaises(chain.ChainStop):
             runner.accept_books(1, '0' * 40, hashlib.sha256(network(0)).hexdigest(), {}, False)
+
+    def test_sparse_logs_are_checked_for_both_received_and_placed_books(self) -> None:
+        sparse = {'record_one_in': 4, 'cheap_nodes': 4000}
+        sparse_options = {'record-one-in': '4', 'cheap-nodes': '4000'}
+        summary = {'games_completed': 10, 'nodes': 20000, 'max_ply': 4000, 'hash_mb': 16,
+                   'random_moves_max': 0, 'games_discarded_max_ply': 1, 'recorded_positions': 120}
+        either_field = '(?:record_one_in|cheap_nodes)'
+        cases = [
+            (True, sparse | {'record_one_in': 5}, sparse, None),
+            (True, sparse, sparse | {'record_one_in': 5}, 'record_one_in'),
+            (True, sparse, sparse | {'cheap_nodes': 3999}, 'cheap_nodes'),
+            (True, sparse, {'record_one_in': 4}, 'cheap_nodes'),
+            (True, sparse, {'cheap_nodes': 4000}, 'record_one_in'),
+            (True, sparse, {}, either_field),
+            (True, sparse, sparse | {'cheap_nodes': 'invalid'}, 'cheap_nodes'),
+            (False, sparse, {}, None),
+            (False, {}, sparse, either_field),
+            (False, {}, {'record_one_in': 4}, 'record_one_in'),
+            (False, {}, {'cheap_nodes': 4000}, 'cheap_nodes'),
+            (False, {}, {'cheap_nodes': ''}, 'cheap_nodes'),
+        ]
+        for index, (enabled, previous, reported, rejected_field) in enumerate(cases):
+            with self.subTest(enabled=enabled, previous=previous, reported=reported):
+                options = self.values | {'run-dir': str(self.root / f'check-{index}')}
+                if enabled:
+                    options |= sparse_options
+                runner = chain.Chain(chain.arguments(argv(options)))
+                directory = runner.root / 'gen-1'
+                incoming = directory / 'received/book-0.mnsd'
+                placed = directory / 'teacher/book-0.mnsd'
+                write_book(incoming, header_fields(1, 0, 120))
+                log = directory / 'logs/book-0.log'
+                log.parent.mkdir()
+                log.write_text(''.join('summary:\n' + ''.join(f'{key}: {value}\n' for key, value in values.items())
+                                       for values in (summary | previous, summary | reported)))
+                commit, checksum = '0' * 40, hashlib.sha256(network(0)).hexdigest()
+                books = {}
+                if rejected_field is None:
+                    runner.accept_books(1, commit, checksum, books, False)
+                    self.assertEqual(books, {0: 120})
+                    self.assertEqual(runner.books(1, commit, checksum), books)
+                else:
+                    reason = f'生成ログの{rejected_field}が一致しません'
+                    with self.assertRaisesRegex(chain.ChainStop, reason):
+                        runner.accept_books(1, commit, checksum, books, False)
+                    self.assertEqual(books, {})
+                    self.assertFalse(placed.exists())
+                    os.link(incoming, placed)
+                    with self.assertRaisesRegex(chain.ChainStop, reason):
+                        runner.books(1, commit, checksum)
 
     def test_failed_stop_and_destroy_prevent_training(self) -> None:
         """停止要求と削除がともに失敗したら、生成機の停止と課金の確認を求めて学習前に終了する。"""
@@ -1402,6 +1478,32 @@ class GeneratorTrainingTests(ChainTestCase):
 
     def completed_books(self) -> None:
         self.save_book(1, 0, 100)
+
+    def test_large_teacher_upload_finishes_before_the_machine_deadline(self) -> None:
+        book = self.save_book(1, 0, 100)
+        with book.open('r+b') as stream:
+            stream.truncate(7_300_000_000)
+        self.saved_machine()
+        self.values['training-wait-hours'] = '4'
+        deadline = int(self.clock.time() + 12_600)
+        (self.root / 'run/deadline').write_text(str(deadline))
+        observed = []
+
+        def timed(command: list[str], seconds: float, **kwargs: object) -> subprocess.CompletedProcess:
+            if command[0] == 'rsync' and '--ignore-existing' in command:
+                # 通信は行わず、第3世代の実測速度で進めた時間だけ時計を進める。
+                duration = book.stat().st_size / 780_000
+                self.assertGreater(duration, 3600)
+                self.assertGreaterEqual(seconds, duration)
+                self.assertLessEqual(self.clock.time() + seconds + 600, deadline)
+                observed.append(seconds)
+                self.clock.now += duration
+                return subprocess.CompletedProcess(command, 0, '', '')
+            return self.commands.timed(command, seconds, **kwargs)
+
+        with patch.object(common, 'run_timed', side_effect=timed):
+            self.assertEqual(self.execute(), 0, self.errors.getvalue())
+        self.assertEqual(len(observed), 1)
 
     def assert_no_local_training(self) -> None:
         self.assertEqual([call for call in self.commands.calls
@@ -2168,6 +2270,26 @@ class WorkerTests(unittest.TestCase):
         self.assertIn('chunk_games', (self.root / 'work/gen-1/book-1.log').read_text())
         self.assertTrue((self.root / 'logs/gen-1/book-1.failed.log').is_file())
         self.assertTrue((self.root / 'work/gen-1/book-1').is_dir())
+
+    def test_worker_passes_both_sparse_arguments_to_the_generator(self) -> None:
+        self.job.update(record_one_in=4, cheap_nodes=4000)
+        with patch.object(subprocess, 'run', side_effect=self.command):
+            worker.generate_book(self.root, self.job, 1, self.job['commit'])
+        command, = self.calls
+        self.assertEqual(option_values(command, '--record-one-in'), ['4'])
+        self.assertEqual(option_values(command, '--cheap-nodes'), ['4000'])
+
+    def test_worker_rejects_invalid_sparse_pairs_before_building_or_generating(self) -> None:
+        valid = {'record_one_in': 4, 'cheap_nodes': 4000}
+        cases = [{'record_one_in': 4}, {'cheap_nodes': 4000},
+                 valid | {'record_one_in': 1}, valid | {'record_one_in': 2**64},
+                 valid | {'cheap_nodes': True}, valid | {'cheap_nodes': 0},
+                 valid | {'cheap_nodes': 20000}, valid | {'cheap_nodes': None}]
+        for sparse in cases:
+            with self.subTest(sparse=sparse), patch.object(subprocess, 'run', side_effect=self.command):
+                with self.assertRaises(ValueError):
+                    worker.generate_book(self.root, self.job | sparse, 1, None)
+                self.assertFalse(self.calls)
 
     def test_restart_builds_even_if_checkout_was_finished(self) -> None:
         (self.root / 'job.json').write_text(json.dumps(self.job))

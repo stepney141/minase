@@ -4,6 +4,7 @@ use super::{
     cli::GenerateArguments,
     opening::{OpeningError, read_openings},
     output::{GenerationConditions, generate_to_directory},
+    play::SparseSearch,
 };
 use minase::datagen::git::{git_output, validate_commit_hash};
 use minase::datagen::{data_error, hex, invalid_data};
@@ -11,11 +12,31 @@ use minase_core::Rules;
 use sha2::{Digest, Sha256};
 use std::{
     fs, io,
-    num::{NonZeroU16, NonZeroU32},
+    num::{NonZeroU16, NonZeroU32, NonZeroU64},
 };
 
 /// git、外部ファイルのネット、および引数から生成条件を確定して教師を生成する。
 pub(super) fn generate(arguments: &GenerateArguments) -> io::Result<()> {
+    let sparse_search = match (arguments.record_one_in, arguments.cheap_nodes) {
+        (None, None) => None,
+        (Some(record_one_in), Some(cheap_nodes)) => {
+            let record_one_in = NonZeroU64::new(record_one_in)
+                .filter(|value| value.get() >= 2)
+                .ok_or_else(|| invalid_data("--record-one-in must be at least 2"))?;
+            if cheap_nodes.get() >= arguments.nodes {
+                return Err(invalid_data("--cheap-nodes must be smaller than --nodes"));
+            }
+            Some(SparseSearch {
+                record_one_in,
+                cheap_nodes,
+            })
+        }
+        _ => {
+            return Err(invalid_data(
+                "--record-one-in and --cheap-nodes must be specified together",
+            ));
+        }
+    };
     let opening_bytes = arguments.openings.as_ref().map(fs::read).transpose()?;
     let openings = opening_bytes.as_deref().map(read_openings).transpose()?;
     if openings.is_some() && arguments.random_moves != 0 {
@@ -54,6 +75,7 @@ pub(super) fn generate(arguments: &GenerateArguments) -> io::Result<()> {
         games,
         arguments.chunk_games,
         nodes,
+        sparse_search,
         arguments.random_moves,
         max_ply,
         arguments.hash_mb,

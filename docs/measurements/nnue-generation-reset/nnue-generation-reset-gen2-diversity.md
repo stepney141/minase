@@ -84,4 +84,4 @@ minase match run --run-dir data/matches/nnue-generation-reset-gen2-diversity-stc
 局面を半分に間引いても、全対局を残せば検証損失は全量とほぼ同じだった。
 ただし、全量と局面半分の棋力は比べていない。
 対局と局面の分け方と学習のシードは各1通りである。
-記録しない手を少ないノード数で指して対局を増やす生成方式（[設計書](../../plans/sparse-teacher-recording.md)）は、対局の質と局面の分布も変えるので、この結果だけでは効果を判断できない。
+記録しない手を少ないノード数で指して対局を増やす生成方式（[設計書](../../plans/archived/sparse-teacher-recording.md)）は、対局の質と局面の分布も変えるので、この結果だけでは効果を判断できない。

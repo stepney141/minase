@@ -65,7 +65,9 @@ rsyncの終了コード24は転送中の送信元ファイルの消失として�
 
 公開済みの教師ファイルと生成ログが両方そろうと、common.inspect_teacherで全対局を復号し、受け入れを検査する。
 ヘッダの生成コミット、重みのチェックサム、規則L1,L2,P0,P3,R1,E1,E3、探索ノード数、およびseed_base + seed_book_step × iで求めるシードを照合する。
-ログの完了局数、探索ノード数、手数上限、置換表の容量、およびランダム着手数も引数と照合し、保存局数と手数上限による破棄局数の和がgamesに一致することを確かめる。
+ログの完了局数、探索ノード数、手数上限、置換表の容量、ランダム着手数、および間引きの2つの引数も照合する。
+間引きの2つの引数は両方指定するか両方省略し、指定した値だけをjob.jsonとrun.jsonに保存する。
+保存局数と手数上限による破棄局数の和がgamesに一致することを確かめる。
 保存局数、破棄局数、および記録局面数は非負で、ログのrecorded_positionsと検査のeligible_positionsが一致しなければならない。
 受け入れた後はremote/work/book-<i>/とremote/work/book-<i>.logを削除し、remote/teacher/とremote/logs/の公開済みファイルは残す。
 回収が失敗した巡回でも、すでに届いた教師ファイルとログの受け入れは試みる。
@@ -641,6 +643,7 @@ class TeacherGeneration:
                 self.save()
             job = {key: getattr(self.args, key) for key in
                    ('generation', 'commit', 'games', 'nodes', 'random_moves', 'max_ply', 'hash_mb', 'chunk_games')}
+            job.update(common.sparse_search_settings(vars(self.args)))
             job.update(network=network, network_sha256=self.checksum,
                        bundle=REMOTE + '/bundles/source.bundle', reference=self.args.ref,
                        generation_seed=self.args.seed_base, book_step=self.args.seed_book_step,
@@ -919,10 +922,15 @@ def arguments(argv: list[str]) -> argparse.Namespace:
         run.add_argument('--' + name, required=True, type=integer, help='0以上の整数')
     for name in ('games', 'nodes', 'max-ply', 'hash-mb', 'chunk-games', 'max-rentals'):
         run.add_argument('--' + name, required=True, type=positive_integer, help='正の整数')
+    common.add_sparse_search_arguments(run)
     for name in ('max-price', 'max-cost'):
         run.add_argument('--' + name, required=True, type=positive_float, help='米ドル単位の正の有限値')
     run.add_argument('--rental', required=True, choices=('interruptible', 'on-demand'), help='借り方')
     args = parser.parse_args(argv)
+    try:
+        common.sparse_search_settings(vars(args))
+    except common.VastError as error:
+        parser.error(str(error))
     if args.first_book > args.last_book:
         parser.error('first-bookはlast-book以下にしてください')
     if args.seed_base + args.seed_book_step * args.last_book >= 2**64:

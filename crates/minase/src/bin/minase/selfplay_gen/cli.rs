@@ -46,9 +46,17 @@ pub(super) struct GenerateArguments {
     /// 対局シードの派生元。
     #[arg(long, required = true)]
     pub(super) seed: u64,
-    /// 1探索のノード上限。
+    /// 本探索と開始局面の選別のノード上限。間引かない場合はすべての探索に使う。
     #[arg(long, default_value_t = DEFAULT_NODES, value_parser = parse_positive_u32)]
     pub(super) nodes: u32,
+    /// 本探索で値を記録する手の割合を1/kにする。kは2以上。`--cheap-nodes`と併用する。
+    /// 採用する教師データの標準の生成では使わない。
+    /// 理由は`docs/adr/do-not-play-unrecorded-teacher-moves-with-cheap-searches.md`にある。
+    #[arg(long)]
+    pub(super) record_one_in: Option<u64>,
+    /// 値を記録しない手の探索のノード上限。1以上`--nodes`未満。`--record-one-in`と併用する。
+    #[arg(long, value_parser = parse_nonzero_u32)]
+    pub(super) cheap_nodes: Option<NonZeroU32>,
     /// 1局に注入するランダム着手の上限回数。
     /// 採用する教師データの生成では常に0を指定する。
     /// 理由は`docs/adr/skip-random-move-injection-in-teacher-games.md`にある。

@@ -4,6 +4,7 @@
 使い方: scripts/vast/commonをsys.pathへ追加し、import commonで読み込む。
 """
 
+import argparse
 from collections.abc import Iterator
 from contextlib import contextmanager
 import fcntl
@@ -16,6 +17,7 @@ from pathlib import Path
 import re
 import shlex
 import signal
+import stat
 import subprocess
 import sys
 import time
@@ -24,6 +26,15 @@ from typing import Any
 POLL_SECONDS = 5
 OPERATION_SECONDS = 600
 SSH_SECONDS = 300
+
+# 第3世代の教師送信で実測した作業機の上り（毎秒約0.78 MB）を下回る速さで見積もる。
+TEACHER_UPLOAD_MIN_BYTES_PER_SECOND = 500_000
+# SSH接続とファイル一覧のやり取りに、サイズによらない余裕を置く。
+TRANSFER_MARGIN_SECONDS = 120
+# 転送が時間切れになっても借りた機械を削除できるように残す。
+REMOVAL_RESERVE_SECONDS = 600
+
+SPARSE_SEARCH_FIELDS = ('record_one_in', 'cheap_nodes')
 
 
 class VastError(RuntimeError):
@@ -159,14 +170,38 @@ def file_sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
-def transfer_seconds(byte_count: int, remaining_seconds: float) -> float:
-    """毎秒1 MBと120秒の余裕から転送上限を求め、削除用の600秒を残す。"""
+def transfer_seconds(byte_count: int, remaining_seconds: float, *,
+                     min_bytes_per_second: int = 1_000_000) -> float:
+    """最低の転送速度と固定の余裕から上限を求め、機械の削除時間を残す。"""
     if type(byte_count) is not int or byte_count < 0 or not math.isfinite(remaining_seconds):
         raise VastError('転送量または期限までの残り秒数が不正です')
-    seconds = min(byte_count / 1_000_000 + 120, remaining_seconds - 600)
+    seconds = min(byte_count / min_bytes_per_second + TRANSFER_MARGIN_SECONDS,
+                  remaining_seconds - REMOVAL_RESERVE_SECONDS)
     if seconds <= 0:
-        raise VastError('削除用の600秒を残すため、転送を開始できません')
+        raise VastError(f'削除用の{REMOVAL_RESERVE_SECONDS}秒を残すため、転送を開始できません')
     return seconds
+
+
+def add_sparse_search_arguments(parser: argparse.ArgumentParser) -> None:
+    """教師生成の2つの引数を加える。省略した欄は引数の記録に残さない。"""
+    parser.add_argument('--record-one-in', type=int, default=argparse.SUPPRESS,
+                        help='本探索で値を記録する手の割合1/kの分母k。2以上。--cheap-nodesと併用')
+    parser.add_argument('--cheap-nodes', type=int, default=argparse.SUPPRESS,
+                        help='値を記録しない手の探索のノード数。1以上--nodes未満。--record-one-inと併用')
+
+
+def sparse_search_settings(settings: dict[str, Any]) -> dict[str, int]:
+    """間引き条件を検査し、生成ジョブに書く欄だけを返す。"""
+    fields = {key: settings[key] for key in SPARSE_SEARCH_FIELDS if key in settings}
+    if not fields:
+        return fields
+    if len(fields) != 2:
+        raise VastError('--record-one-inと--cheap-nodesは両方指定するか両方省略してください')
+    if not 2 <= fields['record_one_in'] < 2**64:
+        raise VastError('--record-one-inは2以上2^64未満にしてください')
+    if not 1 <= fields['cheap_nodes'] < min(settings['nodes'], 2**32):
+        raise VastError('--cheap-nodesは1以上、--nodesと2^32のいずれよりも小さくしてください')
+    return fields
 
 
 def output_fields(output: str) -> dict[str, str]:
@@ -174,8 +209,19 @@ def output_fields(output: str) -> dict[str, str]:
     fields = {}
     for line in output.splitlines():
         key, separator, value = line.partition(':')
-        if separator and value.strip():
+        if separator:
             fields[key.strip()] = value.strip()
+    return fields
+
+
+def read_teacher_summary(log_path: Path, settings: dict[str, Any]) -> dict[str, str]:
+    """最後の完了要約を読み、間引きの引数は欄の有無も含めて照合する。"""
+    summary = re.split(r'^summary:[ \t]*$', log_path.read_text(), flags=re.MULTILINE)[-1]
+    fields = output_fields(summary)
+    for key in SPARSE_SEARCH_FIELDS:
+        expected = str(settings[key]) if key in settings else None
+        if fields.get(key) != expected:
+            raise VastError(f'{log_path.name}: 生成ログの{key}が一致しません')
     return fields
 
 
@@ -185,7 +231,7 @@ def inspect_priority() -> None:
 
 
 def inspect_teacher(binary: Path, path: Path, log_path: Path, expected: dict[str, Any],
-                    settings: dict[str, int], run: Any) -> tuple[int, int]:
+                    settings: dict[str, Any], run: Any) -> tuple[int, int]:
     """全対局を復号し、生成条件と局数・局面数を照合して保存局数と記録局面数を返す。"""
     output = run([str(binary), 'data', 'selfplay', 'inspect', str(path)],
                  text=True, stdout=subprocess.PIPE, preexec_fn=inspect_priority).stdout
@@ -193,7 +239,7 @@ def inspect_teacher(binary: Path, path: Path, log_path: Path, expected: dict[str
     for key, value in expected.items():
         if str(header[key]) != str(value):
             raise VastError(f'{path.name}: {key}が一致しません')
-    log = output_fields(log_path.read_text())
+    log = read_teacher_summary(log_path, settings)
     for key, value in (('games_completed', settings['games']), ('nodes', settings['nodes']),
                        ('max_ply', settings['max_ply']), ('hash_mb', settings['hash_mb']),
                        ('random_moves_max', settings['random_moves'])):
@@ -337,13 +383,26 @@ def rsync_to(host: str, port: int, source: str, destination: Path) -> None:
                str(destination) + '/'], 3600)
 
 
-def rsync_push(host: str, port: int, source: Path, destination: str) -> None:
-    """生成機にないファイルだけを、保存済みのSSH接続先へ送る。"""
+def rsync_push(host: str, port: int, source: Path, destination: str, *, deadline: float) -> None:
+    """未送信の教師を、サイズと停止期限から求めた上限内で送る。"""
+    # 生成機にあるファイルは転送しないので、作業機側のファイルの合計は送る量の上限になる。
+    byte_count = 0
+    directories = [os.fspath(source)]
+    while directories:
+        with os.scandir(directories.pop()) as entries:
+            for entry in entries:
+                info = entry.stat(follow_symlinks=False)
+                if stat.S_ISREG(info.st_mode):
+                    byte_count += info.st_size
+                elif stat.S_ISDIR(info.st_mode):
+                    directories.append(entry.path)
+    seconds = transfer_seconds(byte_count, deadline - time.time(),
+                               min_bytes_per_second=TEACHER_UPLOAD_MIN_BYTES_PER_SECOND)
     if ':' in host:
         host = f'[{host}]'
     command = shlex.join(['ssh', *ssh_options(port, '-p')])
     run_timed(['rsync', '-a', '--ignore-existing', '-e', command, str(source) + '/',
-               f'root@{host}:{destination.rstrip("/")}/'], 3600)
+               f'root@{host}:{destination.rstrip("/")}/'], seconds)
 
 
 def copy_complete(output: str) -> bool:
