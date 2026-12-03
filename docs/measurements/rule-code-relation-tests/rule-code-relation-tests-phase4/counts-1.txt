@@ -1,0 +1,36 @@
+F1: positions=166 pairs=1728 changed_moves=43968
+F2: positions=174 pairs=960 changed_moves=33792
+F3: positions=164 pairs=864 changed_moves=0
+L-A: positions=176 triples=192 changed_moves=23424
+L-B: positions=16 sets=192 changed_moves=16320
+L-C: positions=24 triples=192 changed_moves=20736
+L-D: positions=182 sets=576 changed_moves=33216
+L-E: positions=16 pairs=288 changed_moves=576
+L-F: positions=22 pairs=288 changed_moves=1728
+L-G: positions=12 position_move_rows=26 sets=576 changed_moves=1728
+L-H: position_move_rows=16 sets=576 changed_moves=0
+P-A (decision): inputs=15560 checks=717408
+P-A (legal moves): positions=172 sets=576 promoted_moves=118848 changed_moves=0
+P-B (decision): inputs=15560 checks=717408
+P-B (legal moves): positions=186 pairs=288 changed_moves=4608
+P-C P3 (legal moves): positions=20 comparisons=5568 changed_moves=864
+P-C P3: inputs=7240 comparisons=158976
+P-C P4 (legal moves): positions=20 comparisons=5760 changed_moves=576
+P-C P4: inputs=7240 comparisons=159024
+P-D P1 (legal moves): position_move_rows=8 comparisons=1344 changed_moves=576
+P-D P1: inputs=4996 comparisons=79936
+P-D P2 (legal moves): position_move_rows=8 comparisons=1344 changed_moves=960
+P-D P2: inputs=4996 comparisons=79936
+P-E deferred pawn (legal moves): positions=12 checks=3264 changed_moves=0
+P-E deferred pawn: inputs=12 checks=272
+P-E non-pawn (legal moves): positions=2 pairs=288 changed_moves=0
+P-E non-pawn: inputs=15504 comparisons=357440
+Promotion table: inputs=15560 calls=717408
+T-A: rules=576 colors=2 positions=6 changed_moves=0
+T-B TB1: pairs=96 colors=2 positions=2 changed_moves=192
+T-B TB2: pairs=96 colors=2 positions=2 changed_moves=192
+T-B TB3: pairs=96 colors=2 positions=2 changed_moves=192
+T-C TC1: pairs=192 colors=2 positions=2 changed_moves=0
+T-C TC2: pairs=192 colors=2 positions=2 changed_moves=384
+T-C TC3: pairs=192 colors=2 positions=4 changed_moves=384
+T-C TC4: pairs=96 colors=2 positions=4 changed_moves=0
