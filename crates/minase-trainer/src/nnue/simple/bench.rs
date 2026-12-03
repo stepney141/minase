@@ -1,7 +1,12 @@
-use super::{commands::BenchArgs, gpu::step::Step, *};
+use super::{
+    commands::BenchArgs,
+    gpu::{engine::Memory, step::Step},
+    *,
+};
 use crate::{
     data::Dataset,
     nnue::{
+        bench::{Measurements, ReportInfo, Timing, aggregate, measure_interval},
         data::{BatchSlot, FeatureSet, MAX_BATCH_SIZE},
         gpu::{Device, HostRing},
         options::{self, DeviceKind},
@@ -23,16 +28,13 @@ enum Execution {
         ring: Box<HostRing>,
     },
 }
-#[derive(Default)]
-struct Timing {
-    forward: f64,
-    backward: f64,
-    optimizer: f64,
-    transfer: f64,
-    loss: f64,
-}
 impl Execution {
-    fn update(&mut self, batch: &BatchSlot, targets: &[f32]) -> train::Result<Timing> {
+    fn update(
+        &mut self,
+        batch: &BatchSlot,
+        targets: &[f32],
+        now: &impl Fn() -> Instant,
+    ) -> train::Result<Timing> {
         match self {
             Self::Cpu {
                 weights,
@@ -40,17 +42,13 @@ impl Execution {
                 scale,
             } => {
                 let features = Features::from_batch(batch)?;
-                let started = Instant::now();
-                let (loss, gradient) = backward(weights, *scale, &features, targets)?;
-                let backward = started.elapsed().as_secs_f64() * 1000.0;
-                let started = Instant::now();
-                optimizer.update(weights, &gradient, 1.0)?;
-                Ok(Timing {
-                    backward,
-                    optimizer: started.elapsed().as_secs_f64() * 1000.0,
-                    loss,
-                    ..Timing::default()
-                })
+                let (gradient, backward) =
+                    measure_interval(now, || backward(weights, *scale, &features, targets));
+                let (loss, gradient) = gradient?;
+                let (updated, optimizer) =
+                    measure_interval(now, || optimizer.update(weights, &gradient, 1.0));
+                updated?;
+                Ok(Timing::cpu(backward, optimizer, loss))
             }
             Self::Cuda { step, ring } => {
                 let ticket = ring.upload(batch)?;
@@ -272,39 +270,68 @@ pub(super) fn run(args: &BenchArgs, width: usize) -> train::Result<Value> {
         scales: &scales,
     };
     let warmup = build.one(&dataset, &dataset.training_indices()[..args.check.batch])?;
-    execution.update(&warmup.slot, &warmup.targets)?;
+    let now = Instant::now;
+    execution.update(&warmup.slot, &warmup.targets, &now)?;
     if let Some(estimate) = &mut skip_estimate {
         estimate.mark_batch(&warmup.slot);
     }
-    let mut total = Timing::default();
+    let mut measurements = Measurements::default();
     let mut measured = 0;
-    let mut estimate_seconds = 0.0;
-    let (supply_seconds, elapsed_seconds) =
-        build.measure(&dataset, threads, args.check.seed, args.steps, |batch| {
-            let t = execution.update(&batch.slot, &batch.targets)?;
-            total.forward += t.forward;
-            total.backward += t.backward;
-            total.optimizer += t.optimizer;
-            total.transfer += t.transfer;
-            total.loss += t.loss;
+    (measurements.supply, measurements.elapsed) = build.measure(
+        &dataset,
+        threads,
+        args.check.seed,
+        args.steps,
+        &now,
+        |batch| {
+            measurements.record(execution.update(&batch.slot, &batch.targets, &now)?);
             // The estimate is diagnostic work, not part of the reported wall time.
             if let Some(estimate) = &mut skip_estimate {
-                let estimate_started = Instant::now();
-                estimate.sample(&batch.slot, measured == 0);
-                estimate_seconds += estimate_started.elapsed().as_secs_f64();
+                let ((), diagnostic) =
+                    measure_interval(&now, || estimate.sample(&batch.slot, measured == 0));
+                measurements.diagnostic_seconds += diagnostic.as_secs_f64();
             }
             measured += 1;
             Ok(())
-        })?;
-    let n = args.steps as f64;
-    let mut report = json!({"device":name,"threads":threads,"steps":args.steps,"batch":args.check.batch,
-    "compute_ms":(total.forward+total.backward+total.optimizer)/n,
-    "input_transfer_ms":total.transfer/n,"input_transfer_bytes":transfer_bytes,
-    "device_array_bytes":device_array_bytes,"training_memory":training_memory,"training_device_bytes":training_memory.total(),"validation_memory":validation_memory,"validation_device_bytes":validation_memory.total(),"gpu_memory_used_bytes":memory.map(|(used,_)|used),"gpu_memory_total_bytes":memory.map(|(_,total)|total),
-    "worker_positions_per_second":n*args.check.batch as f64/supply_seconds,"supply_seconds":supply_seconds,"elapsed_seconds":elapsed_seconds-estimate_seconds,"loss":total.loss/n,
-    "profile": args.profile.then(||json!({"forward_ms":total.forward/n,"backward_ms":total.backward/n,"optimizer_ms":total.optimizer/n,"cpu_backward_includes_forward":args.device==DeviceKind::Cpu}))});
-    if let Some(estimate) = skip_estimate {
-        report["skip_estimate"] = estimate.report(n);
-    }
-    Ok(report)
+        },
+    )?;
+    Ok(report(
+        ReportInfo {
+            name,
+            device: args.device,
+            threads,
+            steps: args.steps,
+            batch: args.check.batch,
+            profile: args.profile,
+            transfer_bytes,
+            device_array_bytes,
+            memory,
+        },
+        measurements,
+        training_memory,
+        validation_memory,
+        skip_estimate.as_ref(),
+    ))
 }
+
+fn report(
+    info: ReportInfo,
+    measurements: Measurements,
+    training_memory: Memory,
+    validation_memory: Memory,
+    skip_estimate: Option<&SkipEstimate>,
+) -> Value {
+    let steps = info.steps;
+    let mut report = aggregate(info, measurements);
+    report["training_device_bytes"] = json!(training_memory.total());
+    report["training_memory"] = json!(training_memory);
+    report["validation_device_bytes"] = json!(validation_memory.total());
+    report["validation_memory"] = json!(validation_memory);
+    if let Some(estimate) = skip_estimate {
+        report["skip_estimate"] = estimate.report(steps as f64);
+    }
+    report
+}
+
+#[cfg(test)]
+mod tests;

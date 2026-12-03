@@ -158,7 +158,7 @@
 | 対局用PV-MCTSの葉収集、バッチ推論、およびNNキャッシュの高速化 | [plans/archived/mcts-search-gpu-speedup.md](plans/archived/mcts-search-gpu-speedup.md) | 完了（一部不採用） | 2026年11月30日 |
 | docs.rs 向け公開ドキュメントの全面改訂 | [plans/archived/docs-rs-documentation.md](plans/archived/docs-rs-documentation.md) | 完了（採用） | 2026年11月30日 |
 | 規則コードの差を、規則の組どうしの関係として検査するテスト | [plans/archived/rule-code-relation-tests.md](plans/archived/rule-code-relation-tests.md) | 完了（採用） | 2026年12月3日 |
-| 時刻と処理の進み具合をテストから与える | [plans/deterministic-timing-tests.md](plans/deterministic-timing-tests.md) | 進行中 | |
+| 時刻と処理の進み具合をテストから与える | [plans/archived/deterministic-timing-tests.md](plans/archived/deterministic-timing-tests.md) | 完了（採用） | 2026年12月3日 |
 | 判断の処理を切り出し、エラーに型を付けてテストできるようにする | [plans/archived/extract-decisions-and-type-errors.md](plans/archived/extract-decisions-and-type-errors.md) | 完了（採用） | 2026年12月3日 |
 | テストの道具と実行環境を直す | [plans/test-tooling-and-environments.md](plans/test-tooling-and-environments.md) | 進行中 | |
 | テストを判断のある段で検査する形に直す | [plans/test-granularity-fixes.md](plans/test-granularity-fixes.md) | 進行中 | |
@@ -256,9 +256,8 @@ NNUEの世代反復は2026年11月25日に中断して閉じたので、2回目�
 
 ### テスト
 
-- [2026年12月2日のテスト監査](audits/test-audit-2026-12-02.md)が本番のコードやテストの外の変更が要るとして残した候補は、3本の設計書に分けて起案した。続く[テストの粒度の点検](audits/test-granularity-2026-12-02.md)は、確かめたい判断がない層を通して判断を確かめているテストと設計書の記述を102件見つけた。2026年12月3日に、その候補を既存の4本の設計書へ反映し、残りを新しい1本の設計書に起案した。次の3本はいずれも2026年12月3日に着手し、設計書ごとのブランチで進めている。
+- [2026年12月2日のテスト監査](audits/test-audit-2026-12-02.md)が本番のコードやテストの外の変更が要るとして残した候補は、3本の設計書に分けて起案した。続く[テストの粒度の点検](audits/test-granularity-2026-12-02.md)は、確かめたい判断がない層を通して判断を確かめているテストと設計書の記述を102件見つけた。2026年12月3日に、その候補を既存の4本の設計書へ反映し、残りを新しい1本の設計書に起案した。次の2本はいずれも2026年12月3日に着手し、設計書ごとのブランチで進めている。
 - [テストを判断のある段で検査する設計書](plans/test-granularity-fixes.md)は、点検の候補のうち既存の設計書が扱わない77件を直す。αβ探索器が構築の時点で確保している履歴の表を準備の段へ遅らせ、探索しないテストが表とネットを準備しない形にしたうえで、プロトコル、探索と評価、棋譜と測定記録、学習器、およびPythonのテストを範囲ごとのフェーズで直す。USIのオプション`Threads`の上限256の検査（監査の候補PR21）も本書が扱う。
-- [時刻と処理の進み具合の設計書](plans/deterministic-timing-tests.md)は、MCTSの推論と収集を重ねる処理、対局ハーネスの相手のエンジンとの通信、および評価関数の学習器のテストを、実時間の経過や時計の読み出し回数に頼らない形に書き直す。
 - [テストの道具と実行環境の設計書](plans/test-tooling-and-environments.md)は、固定ネットの再生成、NVRTCのない環境での学習器のエラー、zeroのテストのONNX Runtimeの依存、測定の手引きのコマンドの版の食い違いを直し、zeroのテストをCIに入れる。PT01は、ONNX Runtimeの書庫の配布元が復旧するまで始められない。2026年12月3日の確認でも、配布元は書庫を返さなかった。
 
 ### 配備

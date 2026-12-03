@@ -51,7 +51,7 @@ use crate::search::{
 };
 
 mod batch;
-use batch::{Batch, Pipeline};
+use batch::Pipeline;
 
 // NN出力キャッシュに保存する項目の見積もりバイト数の上限（128 MiB）。
 const NN_CACHE_BYTES: NonZeroUsize = NonZeroUsize::new(128 * 1024 * 1024).unwrap();
@@ -677,10 +677,10 @@ pub(crate) fn run(
     }
     driver.start_replay_timing();
     let result = std::thread::scope(|scope| {
-        let (mut pipeline, worker) = Pipeline::spawn(scope, evaluator, inputs);
-        let end = run_inner(
+        let (pipeline, worker) = Pipeline::spawn(scope, evaluator, inputs);
+        let mut search = SearchLoop::new(
             driver,
-            &mut pipeline,
+            pipeline,
             cache,
             config,
             limits,
@@ -691,187 +691,381 @@ pub(crate) fn run(
             profile,
             duplicates.as_deref_mut(),
         );
-        let end = end.and_then(|end| {
-            // 停止では送信済みの結果を反映する。エラーなら反映せず両方の経路を取り消す。
-            if pipeline.outstanding() != 0 {
-                *time_per_leaf = pipeline.receive(
-                    driver,
-                    cache,
-                    config.policy_temperature,
-                    profile,
-                    duplicates.as_deref_mut(),
-                    clock,
-                )?;
-            }
-            Ok(end)
-        });
-        let canceled = pipeline.cancel(driver);
+        let end = search.run_inner();
         // 待受中の推論スレッドに終了を伝える。推論中でも応答の送信で待たせない。
-        drop(pipeline);
+        drop(search);
         worker.join().map_err(SearchJoinError::Panic)?;
-        end.and_then(|end| canceled.map(|()| end))
+        end
     });
     profile.replay = driver.finish_replay_timing();
     profile.duplicates = duplicates.map(|history| history.counts());
     #[cfg(feature = "invariants")]
     driver.assert_finished();
-    let reason = match result? {
-        SearchEnd::Stopped(reason) => reason,
-        SearchEnd::Capacity if limits.is_infinite() => {
-            // 容量不足を停止理由にせず、推論と未完了の選択を回収してから外部停止を待つ。
-            while !stop.load(Ordering::Relaxed) {
-                std::thread::park_timeout(Duration::from_millis(1));
-            }
-            StopReason::ExternalStop
-        }
-        SearchEnd::Capacity if stop.load(Ordering::Relaxed) => StopReason::ExternalStop,
-        SearchEnd::Capacity => StopReason::NodeLimit,
-    };
+    let reason = stop_reason(result?, limits, stop, || {
+        std::thread::park_timeout(Duration::from_millis(1));
+    });
     profile.stop = Some(reason);
     Ok(reason)
 }
 
+#[derive(Clone, Copy)]
 enum SearchEnd {
     Stopped(StopReason),
     Capacity,
 }
 
-#[allow(clippy::too_many_arguments)]
-fn run_inner(
-    driver: &mut Driver,
-    pipeline: &mut Pipeline<'_>,
-    cache: &mut SearchCache,
-    config: &SearchConfig,
+// 本番は待機に1ミリ秒の `park_timeout` を渡す。
+// テストは1度目に停止を要求せずに戻り、2度目に要求する操作を渡して、
+// 無期限の探索では容量待ちから起きても停止が要求されるまで待ち直すことを確かめる。
+fn stop_reason(
+    end: SearchEnd,
     limits: SearchLimits,
-    time_per_leaf: &mut Duration,
-    clock: &dyn SearchClock,
-    hit_ns: &AtomicU64,
     stop: &AtomicBool,
-    profile: &mut SearchProfile,
-    mut duplicates: Option<&mut DuplicateHistory>,
-) -> Result<SearchEnd, SearchJoinError> {
-    let budget = time_budget(&limits);
-    let rule = SelectionRule::Puct(&config.puct);
-    let node_limit = limits.nodes();
-    let temperature = config.policy_temperature;
-    let Step::Evaluate(root) = select_leaf(driver, rule, profile)? else {
-        return Err(SearchJoinError::Mcts(
-            super::tree::TreeError::InvalidState.into(),
-        ));
-    };
-    // 根が展開されるまでは次の葉を選べない。
-    if pipeline
-        .collecting
-        .collect(root, driver, cache, temperature, profile)?
-    {
-        pipeline.collecting.encode(profile)?;
-        pipeline.submit(clock)?;
-        *time_per_leaf = pipeline.receive(
-            driver,
-            cache,
-            temperature,
-            profile,
-            duplicates.as_deref_mut(),
-            clock,
-        )?;
+    mut wait: impl FnMut(),
+) -> StopReason {
+    match end {
+        SearchEnd::Stopped(reason) => reason,
+        SearchEnd::Capacity if limits.is_infinite() => {
+            // 容量不足を停止理由にせず、推論と未完了の選択を回収してから外部停止を待つ。
+            while !stop.load(Ordering::Relaxed) {
+                wait();
+            }
+            StopReason::ExternalStop
+        }
+        SearchEnd::Capacity if stop.load(Ordering::Relaxed) => StopReason::ExternalStop,
+        SearchEnd::Capacity => StopReason::NodeLimit,
     }
-    loop {
-        if let Some(reason) = stopping_reason(driver, node_limit, stop) {
-            return Ok(SearchEnd::Stopped(reason));
-        }
-        let outstanding = pipeline.outstanding();
-        let collection_limit = node_limit.map(|limit| limit.saturating_sub(outstanding));
-        let remaining = collection_limit.map(|limit| limit.saturating_sub(driver.simulations()));
-        let width = config.batch_size.get();
-        let width = remaining.map_or(width, |left| (width as u64).min(left) as usize);
-        if width == 0 {
-            // 全ての枠が送信済みなら収集をせず、反映後にノード上限を判定する。
-            *time_per_leaf = pipeline.receive(
-                driver,
-                cache,
-                temperature,
-                profile,
-                duplicates.as_deref_mut(),
-                clock,
-            )?;
-            continue;
-        }
-        let collect_size = if outstanding == 0 {
-            match timed_batch_size(width, budget, *time_per_leaf, clock, hit_ns) {
-                Ok(size) => size,
-                Err(reason) => return Ok(SearchEnd::Stopped(reason)),
-            }
-        } else {
-            // 収集幅を推論の完了や進捗に依存させない。送信幅は反映後に決める。
-            width
-        };
-        let soft = budget
-            .filter(|_| outstanding != 0)
-            .map(|budget| budget.soft);
-        let (end, stop_after_receive) = match collect_batch(
-            driver,
-            &mut pipeline.collecting,
-            cache,
-            temperature,
-            rule,
-            collect_size,
-            collection_limit,
-            stop,
-            || {
-                soft.is_some_and(|soft| {
-                    elapsed_since_hit(clock, hit_ns).is_some_and(|elapsed| elapsed >= soft)
-                })
-            },
-            profile,
-        )? {
-            ControlFlow::Continue(end) => (end, None),
-            ControlFlow::Break(reason) => (CollectionEnd::Limit, Some(reason)),
-        };
-        if matches!(end, CollectionEnd::Capacity) {
-            profile.record_collection(end, true);
-            return Ok(SearchEnd::Capacity);
-        }
-        if let Some(reason) = stopping_reason(driver, node_limit, stop) {
-            profile.record_collection(end, true);
-            return Ok(SearchEnd::Stopped(reason));
-        }
+}
 
-        let empty = pipeline.collecting.is_empty();
-        if !empty && stop_after_receive.is_none() {
-            pipeline.collecting.encode(profile)?;
+enum Action {
+    Descend,
+    Send { size: usize, end: CollectionEnd },
+    Receive { started: Duration },
+    Finish(Result<SearchEnd, SearchJoinError>),
+}
+
+enum Phase {
+    Begin,
+    Collect,
+    Collected(CollectionEnd, Option<StopReason>),
+    AfterReceive(CollectionEnd, Option<StopReason>, bool),
+    Finished(SearchEnd),
+}
+
+#[derive(Default)]
+struct Collection {
+    width: usize,
+    size: usize,
+    node_limit: Option<u64>,
+    overlapping: bool,
+    soft: Option<Duration>,
+    used_slots: usize,
+    out_of_order: usize,
+}
+
+struct SearchLoop<'a, 'scope> {
+    driver: &'a mut Driver,
+    pipeline: Pipeline<'scope>,
+    cache: &'a mut SearchCache,
+    config: &'a SearchConfig,
+    time_per_leaf: &'a mut Duration,
+    clock: &'a dyn SearchClock,
+    hit_ns: &'a AtomicU64,
+    stop: &'a AtomicBool,
+    profile: &'a mut SearchProfile,
+    duplicates: Option<&'a mut DuplicateHistory>,
+    budget: Option<TimeBudget>,
+    node_limit: Option<u64>,
+    phase: Phase,
+    collection: Collection,
+}
+
+impl<'a, 'scope> SearchLoop<'a, 'scope> {
+    #[allow(clippy::too_many_arguments)]
+    fn new(
+        driver: &'a mut Driver,
+        pipeline: Pipeline<'scope>,
+        cache: &'a mut SearchCache,
+        config: &'a SearchConfig,
+        limits: SearchLimits,
+        time_per_leaf: &'a mut Duration,
+        clock: &'a dyn SearchClock,
+        hit_ns: &'a AtomicU64,
+        stop: &'a AtomicBool,
+        profile: &'a mut SearchProfile,
+        duplicates: Option<&'a mut DuplicateHistory>,
+    ) -> Self {
+        Self {
+            driver,
+            pipeline,
+            cache,
+            config,
+            time_per_leaf,
+            clock,
+            hit_ns,
+            stop,
+            profile,
+            duplicates,
+            budget: time_budget(&limits),
+            node_limit: limits.nodes(),
+            phase: Phase::Begin,
+            collection: Collection::default(),
         }
-        if outstanding != 0 {
-            *time_per_leaf = pipeline.receive(
-                driver,
-                cache,
-                temperature,
-                profile,
-                duplicates.as_deref_mut(),
-                clock,
-            )?;
+    }
+
+    fn run_inner(&mut self) -> Result<SearchEnd, SearchJoinError> {
+        if let Err(error) = self.evaluate_root() {
+            return self.finish(Err(error));
         }
-        if let Some(reason) = stopping_reason(driver, node_limit, stop).or(stop_after_receive) {
-            profile.record_collection(end, true);
-            return Ok(SearchEnd::Stopped(reason));
-        }
-        if empty {
-            profile.record_collection(end, true);
-            profile.time_capped += u64::from(collect_size < width);
-            continue;
-        }
-        let send_size = match timed_batch_size(collect_size, budget, *time_per_leaf, clock, hit_ns)
-        {
-            Ok(size) => size,
-            Err(reason) => {
-                // 探索を継続する場合だけ収集結果を送信する。
-                profile.record_collection(end, true);
-                return Ok(SearchEnd::Stopped(reason));
+        loop {
+            let action = self.next_action();
+            if let ControlFlow::Break(end) = self.execute(action) {
+                return end;
             }
+        }
+    }
+
+    fn evaluate_root(&mut self) -> Result<(), SearchJoinError> {
+        let rule = SelectionRule::Puct(&self.config.puct);
+        let Step::Evaluate(root) = select_leaf(self.driver, rule, self.profile)? else {
+            return Err(SearchJoinError::Mcts(
+                super::tree::TreeError::InvalidState.into(),
+            ));
         };
-        pipeline.collecting.truncate(send_size, driver)?;
-        profile.record_collection(end, false);
-        profile.time_capped += u64::from(send_size < width);
-        pipeline.submit(clock)?;
+        // 根が展開されるまでは次の葉を選べない。
+        if self.pipeline.collecting.collect(
+            root,
+            self.driver,
+            self.cache,
+            self.config.policy_temperature,
+            self.profile,
+        )? {
+            self.pipeline.collecting.encode(self.profile)?;
+            self.pipeline.submit(self.clock)?;
+            self.receive(self.pipeline.begin_receive(self.clock))?;
+        }
+        Ok(())
+    }
+
+    // 周回では、本番もテストも `next_action` が選んだ1単位を `execute` で実行する。
+    // テストが段の順序を自分で決めると、本番で順序を決める分岐を検査できない。
+    fn next_action(&mut self) -> Action {
+        loop {
+            match self.phase {
+                Phase::Begin => {
+                    if let Some(reason) = stopping_reason(self.driver, self.node_limit, self.stop) {
+                        return self.finish_action(SearchEnd::Stopped(reason));
+                    }
+                    let outstanding = self.pipeline.outstanding();
+                    let node_limit = self
+                        .node_limit
+                        .map(|limit| limit.saturating_sub(outstanding));
+                    let remaining =
+                        node_limit.map(|limit| limit.saturating_sub(self.driver.simulations()));
+                    let width = self.config.batch_size.get();
+                    let width = remaining.map_or(width, |left| (width as u64).min(left) as usize);
+                    if width == 0 {
+                        // 全ての枠が送信済みなら、反映後にノード上限を判定する。
+                        return self.receive_action();
+                    }
+                    let size = if outstanding == 0 {
+                        match self.timed_size(width) {
+                            Ok(size) => size,
+                            Err(reason) => return Action::Finish(Ok(SearchEnd::Stopped(reason))),
+                        }
+                    } else {
+                        // 収集幅を推論の完了や進捗に依存させない。送信幅は反映後に決める。
+                        width
+                    };
+                    self.collection = Collection {
+                        width,
+                        size,
+                        node_limit,
+                        overlapping: outstanding != 0,
+                        soft: self
+                            .budget
+                            .filter(|_| outstanding != 0)
+                            .map(|budget| budget.soft),
+                        used_slots: 0,
+                        out_of_order: 0,
+                    };
+                    self.phase = Phase::Collect;
+                }
+                Phase::Collect => {
+                    let collection = &self.collection;
+                    self.phase = if collection.used_slots >= collection.size
+                        || collection.out_of_order >= collection.size.saturating_mul(2)
+                    {
+                        Phase::Collected(CollectionEnd::Full, None)
+                    } else {
+                        // 各降下の直前に、停止要求、残りノード数、根の勝敗の証明をこの順に調べる。
+                        // 送信済みのバッチと時間予算があれば、続いて時計を読んでsoftの期限を調べる。
+                        let node_limit = collection.node_limit.map(|limit| {
+                            limit.saturating_sub(self.pipeline.collecting.pending_count())
+                        });
+                        if stopping_reason(self.driver, node_limit, self.stop).is_some() {
+                            Phase::Collected(CollectionEnd::Limit, None)
+                        } else if collection.soft.is_some_and(|soft| {
+                            elapsed_since_hit(self.clock, self.hit_ns)
+                                .is_some_and(|elapsed| elapsed >= soft)
+                        }) {
+                            // softに達したら収集済みの葉は送らない。送信済みの結果を受け取って
+                            // 木へ反映してから、収集済みの経路を取り消して止まる。
+                            Phase::Collected(CollectionEnd::Limit, Some(StopReason::SoftLimit))
+                        } else {
+                            return Action::Descend;
+                        }
+                    };
+                }
+                Phase::Collected(end, stop_after_receive) => {
+                    if matches!(end, CollectionEnd::Capacity) {
+                        self.profile.record_collection(end, true);
+                        return self.finish_action(SearchEnd::Capacity);
+                    }
+                    if let Some(reason) = stopping_reason(self.driver, self.node_limit, self.stop) {
+                        self.profile.record_collection(end, true);
+                        return self.finish_action(SearchEnd::Stopped(reason));
+                    }
+                    let empty = self.pipeline.collecting.is_empty();
+                    // 符号化は受信前に重ねるが、打ち切った収集は符号化しない。
+                    if !empty
+                        && stop_after_receive.is_none()
+                        && let Err(error) = self.pipeline.collecting.encode(self.profile)
+                    {
+                        return Action::Finish(Err(error));
+                    }
+                    self.phase = Phase::AfterReceive(end, stop_after_receive, empty);
+                    if self.collection.overlapping {
+                        return self.receive_action();
+                    }
+                }
+                Phase::AfterReceive(end, stop_after_receive, empty) => {
+                    if let Some(reason) = stopping_reason(self.driver, self.node_limit, self.stop)
+                        .or(stop_after_receive)
+                    {
+                        self.profile.record_collection(end, true);
+                        return Action::Finish(Ok(SearchEnd::Stopped(reason)));
+                    }
+                    if empty {
+                        self.profile.record_collection(end, true);
+                        self.profile.time_capped +=
+                            u64::from(self.collection.size < self.collection.width);
+                        self.phase = Phase::Begin;
+                        continue;
+                    }
+                    return match self.timed_size(self.collection.size) {
+                        Ok(size) => Action::Send { size, end },
+                        Err(reason) => {
+                            // 探索を継続する場合だけ収集結果を送信する。
+                            self.profile.record_collection(end, true);
+                            Action::Finish(Ok(SearchEnd::Stopped(reason)))
+                        }
+                    };
+                }
+                Phase::Finished(end) => return Action::Finish(Ok(end)),
+            }
+        }
+    }
+
+    // 送信済みのバッチがない収集の開始前と、収集済みの葉を送る直前に、
+    // 時計を読んでsoftの期限とhardまでに送れる葉数を判定する。
+    // 時間予算がなければこの判定では時計を読まない。先読みの的中前はsoftの判定でも読まない。
+    fn timed_size(&self, width: usize) -> Result<usize, StopReason> {
+        timed_batch_size(
+            width,
+            self.budget,
+            *self.time_per_leaf,
+            self.clock,
+            self.hit_ns,
+        )
+    }
+
+    fn finish_action(&mut self, end: SearchEnd) -> Action {
+        // 停止では送信済みの結果を反映する。エラーなら反映せず両方の経路を取り消す。
+        if self.pipeline.outstanding() != 0 {
+            self.phase = Phase::Finished(end);
+            self.receive_action()
+        } else {
+            Action::Finish(Ok(end))
+        }
+    }
+
+    // 受信を選んだ時点で待ち始めの時刻を読む。
+    fn receive_action(&self) -> Action {
+        Action::Receive {
+            started: self.pipeline.begin_receive(self.clock),
+        }
+    }
+
+    // 送信の直前、受信の直後、木への反映の直後にも時計を読む。
+    // 時計を読む回数や位置を変えると、`time_per_leaf` の見積もりや探索が止まる時点が変わりうる。
+    fn execute(&mut self, action: Action) -> ControlFlow<Result<SearchEnd, SearchJoinError>> {
+        let result = match action {
+            Action::Descend => self.descend(),
+            Action::Send { size, end } => self.send(size, end),
+            Action::Receive { started } => self.receive(started),
+            Action::Finish(end) => return ControlFlow::Break(self.finish(end)),
+        };
+        match result {
+            Ok(()) => ControlFlow::Continue(()),
+            Err(error) => ControlFlow::Break(self.finish(Err(error))),
+        }
+    }
+
+    fn descend(&mut self) -> Result<(), SearchJoinError> {
+        let rule = SelectionRule::Puct(&self.config.puct);
+        match select_leaf(self.driver, rule, self.profile)? {
+            Step::Evaluate(request) => {
+                if self.pipeline.collecting.collect(
+                    request,
+                    self.driver,
+                    self.cache,
+                    self.config.policy_temperature,
+                    self.profile,
+                )? {
+                    self.collection.used_slots += 1;
+                } else {
+                    self.collection.out_of_order += 1;
+                }
+            }
+            Step::BackedUp => {
+                self.collection.used_slots += 1;
+                self.profile.backed_up += 1;
+            }
+            Step::Collision => self.phase = Phase::Collected(CollectionEnd::Collision, None),
+            Step::Capacity => self.phase = Phase::Collected(CollectionEnd::Capacity, None),
+        }
+        Ok(())
+    }
+
+    fn send(&mut self, size: usize, end: CollectionEnd) -> Result<(), SearchJoinError> {
+        self.pipeline.collecting.truncate(size, self.driver)?;
+        self.profile.record_collection(end, false);
+        self.profile.time_capped += u64::from(size < self.collection.width);
+        self.pipeline.submit(self.clock)?;
+        self.phase = Phase::Begin;
+        Ok(())
+    }
+
+    fn receive(&mut self, started: Duration) -> Result<(), SearchJoinError> {
+        *self.time_per_leaf = self.pipeline.receive(
+            self.driver,
+            self.cache,
+            self.config.policy_temperature,
+            self.profile,
+            self.duplicates.as_deref_mut(),
+            self.clock,
+            started,
+        )?;
+        Ok(())
+    }
+
+    fn finish(
+        &mut self,
+        end: Result<SearchEnd, SearchJoinError>,
+    ) -> Result<SearchEnd, SearchJoinError> {
+        let canceled = self.pipeline.cancel(self.driver);
+        end.and_then(|end| canceled.map(|()| end))
     }
 }
 
@@ -889,48 +1083,6 @@ fn stopping_reason(
     } else {
         None
     }
-}
-
-#[allow(clippy::too_many_arguments)]
-fn collect_batch(
-    driver: &mut Driver,
-    batch: &mut Batch<'_>,
-    cache: &SearchCache,
-    temperature: f32,
-    rule: SelectionRule<'_>,
-    size: usize,
-    collection_limit: Option<u64>,
-    stop: &AtomicBool,
-    soft_expired: impl Fn() -> bool,
-    profile: &mut SearchProfile,
-) -> Result<ControlFlow<StopReason, CollectionEnd>, SearchJoinError> {
-    let mut used_slots = 0;
-    let mut out_of_order = 0;
-    while used_slots < size && out_of_order < size.saturating_mul(2) {
-        let node_limit = collection_limit.map(|limit| limit.saturating_sub(batch.pending_count()));
-        if stopping_reason(driver, node_limit, stop).is_some() {
-            return Ok(ControlFlow::Continue(CollectionEnd::Limit));
-        }
-        if soft_expired() {
-            return Ok(ControlFlow::Break(StopReason::SoftLimit));
-        }
-        match select_leaf(driver, rule, profile)? {
-            Step::Evaluate(request) => {
-                if batch.collect(request, driver, cache, temperature, profile)? {
-                    used_slots += 1;
-                } else {
-                    out_of_order += 1;
-                }
-            }
-            Step::BackedUp => {
-                used_slots += 1;
-                profile.backed_up += 1;
-            }
-            Step::Collision => return Ok(ControlFlow::Continue(CollectionEnd::Collision)),
-            Step::Capacity => return Ok(ControlFlow::Continue(CollectionEnd::Capacity)),
-        }
-    }
-    Ok(ControlFlow::Continue(CollectionEnd::Full))
 }
 
 fn select_leaf(

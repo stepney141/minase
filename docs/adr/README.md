@@ -470,3 +470,4 @@ A型は、王の位置で条件付けず、盤上の全部の駒の駒状態と�
 - 2026年11月30日 [MCTSの対局の探索は、dlshogiの式のPUCTと仮想損失によるバッチ評価で行い、葉を集める段階でNNキャッシュを引き、推論と次の葉の収集を重ねる](search-mcts-games-by-puct-with-a-collection-side-nn-cache-and-overlapped-inference.md)
 - 2026年12月1日 [先獅子は着手の適用で捕獲升だけを記録し、足の判定は合法手生成で行う](record-only-the-lion-capture-square-on-move-and-judge-foot-in-movegen.md)
 - 2026年12月3日 [獅子と成りの規則コードの差は、規則の組どうしの合法手の関係で検査する](check-rule-code-differences-as-relations-between-rule-sets.md)
+- 2026年12月3日 [対局ハーネスの相手のエンジンとの接続を型`Link`の裏に置き、テストでは台本のエンジンに差し替える](put-the-match-engine-connection-behind-a-link-type-that-tests-replace-with-a-scripted-engine.md)

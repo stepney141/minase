@@ -1,7 +1,7 @@
 //! alphazero-mcts.mdのUSIの契約を、ONNX Runtimeなしで検査する。
 
 use crate::protocol::{Protocol, UsiProtocol};
-use crate::search::mcts::Engine;
+use crate::search::mcts::{Engine, test_support::has_ponderhit};
 use crate::search::{PrepareError, SearchHandle, SearchOptionValue, Searcher};
 use minase_core::notation::{sfen::parse_extended_sfen, usi};
 use minase_core::rules::{RuleCode, parse_rule_set};
@@ -1076,29 +1076,52 @@ fn verbose_movestats_completed_ponder_emits_before_release_once() {
 }
 
 #[test]
-fn verbose_movestats_running_ponderhit_and_clock_budget() {
+fn completed_ponder_reports_its_clock_budget_once() {
     let mut protocol = verbose_protocol();
     let mut output = Vec::new();
-    // 先読み中は時計を使わず、的中してから1 msの予算が有効になる。
+    // 時計が有効になる的中より先に、ノード上限で完了させる。
     let mut thread = start_test_search(
         &mut protocol,
-        &["ponder", "btime", "0", "wtime", "0", "byoyomi", "31"],
+        &[
+            "ponder", "nodes", "5", "btime", "0", "wtime", "0", "byoyomi", "130",
+        ],
         &mut output,
     );
+    complete_stats_search(&mut protocol, &mut thread, &mut output);
+    assert!(matches!(
+        protocol.active,
+        Some(crate::protocol::usi::ActiveSearch::AwaitingStop { .. })
+    ));
+    let held_len = output.len();
+    let held = std::str::from_utf8(&output).unwrap();
+    let root = stats_root(held);
+    assert_eq!(stats_field(root, "soft-ms"), "100");
+    assert_eq!(stats_field(root, "hard-ms"), "100");
+    let mut lines = held
+        .lines()
+        .skip_while(|line| !line.starts_with("info depth "));
+    assert_eq!(lines.nth(1), Some(root));
+    assert!(lines.all(|line| line.starts_with("info string movestats ")));
     protocol
         .handle_threaded_searching_line(&mut thread, "ponderhit".to_owned(), &mut output)
         .unwrap();
-    assert!(matches!(
-        protocol.active,
-        Some(crate::protocol::usi::ActiveSearch::Running { .. })
-    ));
+    let mut released = std::str::from_utf8(&output[held_len..]).unwrap().lines();
+    assert_eq!(released.next(), Some("info string stop nodes"));
+    assert!(released.next().unwrap().starts_with("bestmove "));
+    assert!(released.next().is_none());
+}
+
+#[test]
+fn running_mcts_ponderhit_notifies_the_search_handle() {
+    let mut protocol = verbose_protocol();
+    let mut output = Vec::new();
+    let mut thread = start_test_search(&mut protocol, &["ponder", "nodes", "5"], &mut output);
+    assert!(!has_ponderhit(thread.as_ref().unwrap()));
+    protocol
+        .handle_threaded_searching_line(&mut thread, "ponderhit".to_owned(), &mut output)
+        .unwrap();
+    assert!(has_ponderhit(thread.as_ref().unwrap()));
     complete_stats_search(&mut protocol, &mut thread, &mut output);
-    assert!(protocol.active.is_none());
-    let output = String::from_utf8(output).unwrap();
-    assert_stats_order(&output, &Game::new(Rules::JCSA));
-    let root = stats_root(&output);
-    assert_eq!(stats_field(root, "soft-ms").parse::<u64>().unwrap(), 1);
-    assert_eq!(stats_field(root, "hard-ms").parse::<u64>().unwrap(), 1);
 }
 
 #[test]

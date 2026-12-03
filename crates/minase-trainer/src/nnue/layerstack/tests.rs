@@ -9,6 +9,122 @@ use minase_core::{
     rules::{MoveRules, Rules},
 };
 
+#[test]
+fn time_limit_before_initial_validation_exits_incomplete_without_network() {
+    use crate::data::is_validation;
+    use crate::nnue::{
+        options::{DeviceKind, TrainingOptions},
+        schedule::LrSchedule,
+        train::{self, Args},
+    };
+    use minase::training::records::{
+        Entry, Exclusion, GameRecord, Header, Origin, Outcome, Policy, TeacherKind, Value, Writer,
+    };
+    use minase_core::{GameResult, WinReason};
+    use std::{fs, num::NonZeroU64, path::PathBuf};
+
+    struct TestDir(PathBuf);
+    impl Drop for TestDir {
+        fn drop(&mut self) {
+            fs::remove_dir_all(&self.0).unwrap();
+        }
+    }
+
+    let root = std::env::temp_dir().join(format!("nnue-spent-budget-{}", std::process::id()));
+    fs::create_dir(&root).unwrap();
+    let fixture = TestDir(root);
+    let data = fixture.0.join("data.mnsd");
+    let output = fixture.0.join("output");
+    let seed = 11;
+    let header = Header::new(
+        "JCSA".into(),
+        "1".repeat(40),
+        [1; 32],
+        TeacherKind::AlphaBeta,
+        200,
+        seed,
+    )
+    .unwrap();
+    let mut writer = Writer::new(fs::File::create(&data).unwrap(), header).unwrap();
+    let mut games = [false, true].map(|validation| {
+        (0..)
+            .find(|&game| is_validation(seed, game) == validation)
+            .unwrap()
+    });
+    games.sort_unstable();
+    for game in games {
+        let record = GameRecord::new(
+            game,
+            Origin::RandomSelfplay,
+            Outcome::Game(GameResult::Win {
+                winner: Color::Black,
+                reason: WinReason::Resignation,
+            }),
+            0,
+            Position::initial(),
+            vec![
+                Entry::new(
+                    None,
+                    Value::AlphaBeta(20),
+                    Exclusion::None,
+                    Policy::None,
+                    None,
+                )
+                .unwrap(),
+            ],
+        )
+        .unwrap();
+        writer.write_game(&record).unwrap();
+    }
+    writer.finish().unwrap();
+
+    let args = Args {
+        buckets: 1,
+        bucket_positions: None,
+        scratch_dir: None,
+        device: DeviceKind::Cpu,
+        training: TrainingOptions::new(0.75),
+        lr_schedule: LrSchedule::Constant { multiplier: 1.0 },
+        data: vec![data],
+        train_subsample: None,
+        teacher_cp_per_logit: 1072.65,
+        rules: "JCSA".into(),
+        output_dir: output.clone(),
+        lookahead_gamma: None,
+        lookahead_plies: None,
+        batch: 1,
+        superbatches: NonZeroU64::MIN,
+        batches_per_superbatch: NonZeroU64::MIN,
+        validation_superbatches: NonZeroU64::MIN,
+        validation_patience: None,
+        seed,
+        time_limit_hours: 1.0,
+        validation_sample: 1,
+        threads: Some(1),
+        resume: None,
+    };
+
+    let result = train::run_with(
+        args,
+        serde_json::json!({"kind": "LayerStack"}),
+        |args, mut progress| {
+            // 前処理や検証にかかる実時間と無関係に、開始時点で1時間の予算を超過させる。
+            progress.elapsed_seconds = 7_200.0;
+            super::trainer::Trainer::new(args, progress)
+        },
+    );
+
+    assert!(matches!(
+        result.unwrap_err().downcast_ref::<train::Error>(),
+        Some(train::Error::Incomplete)
+    ));
+    let summary: serde_json::Value =
+        serde_json::from_slice(&fs::read(output.join("summary.json")).unwrap()).unwrap();
+    assert_eq!(summary["status"], "incomplete");
+    assert!(!output.join("nnue.bin").exists());
+    assert!(!output.join("latest.npz").exists());
+}
+
 fn scale() -> Scale {
     Scale::new(1072.65).unwrap()
 }

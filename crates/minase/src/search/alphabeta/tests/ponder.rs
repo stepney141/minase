@@ -1084,7 +1084,12 @@ fn four_worker_byoyomi_search_and_ponderhit_return_legal_pv_at_deadline() {
             clock.set(Duration::from_millis(270));
         }
         let (_, result) = event_reports(drain_raw(&handle));
-        handle.join().unwrap();
+        assert!(matches!(
+            handle.events().recv_timeout(Duration::from_secs(1)),
+            Err(mpsc::RecvTimeoutError::Disconnected)
+        ));
+        let returned = handle.join().unwrap();
+        assert_eq!(returned.transposition_table().unwrap().generation(), 1);
         assert_eq!(
             result.elapsed,
             Duration::from_millis(if ponder { 1270 } else { 270 })

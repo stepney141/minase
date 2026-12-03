@@ -154,6 +154,11 @@ pub struct Summary {
     pub removal_sign: Option<crate::diagnostics::RemovalSignReport>,
 }
 
+// 前回までに保存した秒数と、今回の実行で経過した秒数の和を返す。
+fn cumulative_elapsed_seconds(previous_seconds: f64, current: Duration) -> f64 {
+    previous_seconds + current.as_secs_f64()
+}
+
 /// 完了を優先し、予定に達していない場合だけ時間の上限を判定する。
 fn stop_reason(progress: &Progress, args: &Args) -> Option<StopReason> {
     if progress.completed_superbatches == args.superbatches.get() {
@@ -362,7 +367,15 @@ impl<B: TrainerBackend> Session<B> {
     }
 
     fn elapsed(&self) -> f64 {
-        self.previous_elapsed + self.started.elapsed().as_secs_f64()
+        self.elapsed_at(Instant::now())
+    }
+
+    // 今回の実行の開始時刻から指定時刻までの経過を、累計の今回分とする。
+    fn elapsed_at(&self, now: Instant) -> f64 {
+        cumulative_elapsed_seconds(
+            self.previous_elapsed,
+            now.saturating_duration_since(self.started),
+        )
     }
     fn expired(&self) -> bool {
         self.elapsed() >= self.args.time_limit_hours * 3600.0
@@ -583,9 +596,13 @@ impl<B: TrainerBackend> Session<B> {
         })
     }
 
-    fn finish(mut self) -> Result<Summary> {
+    // 保存し直す累計の経過秒をテストが既知の時刻で確かめられるよう、時刻を返す `now` を受け取る。
+    // 本番は `Instant::now` を渡す。
+    // 停止理由を決める前、最終検証の結果を記録するとき、および再保存に先立つ進捗の更新時に時刻を読む。
+    // チェックポイントを保存し直すのは、検証済みの進捗がある場合だけである。
+    fn finish(mut self, now: impl Fn() -> Instant) -> Result<Summary> {
         self.backend.flush_pending_loss()?;
-        self.progress.elapsed_seconds = self.elapsed();
+        self.progress.elapsed_seconds = self.elapsed_at(now());
         let mut stopped_by = self.stopping_condition().ok_or(Error::Invalid(
             "training stopped without a stopping condition",
         ))?;
@@ -601,14 +618,14 @@ impl<B: TrainerBackend> Session<B> {
                     &validation,
                     self.backend.statistics(Some(&validation))?,
                     started.elapsed().as_secs_f64(),
-                    self.elapsed(),
+                    self.elapsed_at(now()),
                 )?;
                 self.validation.record(completed, validation.loss());
             } else {
                 stopped_by = StopReason::TimeLimit;
             }
         }
-        self.progress.elapsed_seconds = self.elapsed();
+        self.progress.elapsed_seconds = self.elapsed_at(now());
         // 未確定の更新は採用せず、費やした時間だけを保存する。
         if self.validation.last.is_some() {
             self.save_latest()?;
@@ -882,7 +899,7 @@ pub(crate) fn run_with<B: TrainerBackend>(
         )?;
         return Err(error);
     }
-    session.finish()
+    session.finish(Instant::now)
 }
 
 #[cfg(test)]
@@ -890,7 +907,12 @@ mod tests {
     use super::*;
     use crate::{
         data::{SpillStore, is_validation},
-        nnue::data::build_targets,
+        nnue::{
+            data::build_targets,
+            layerstack::{Checkpoint, trainer::Trainer},
+            options::{DeviceKind, TrainingOptions},
+            schedule::LrSchedule,
+        },
     };
     use minase::training::records::{
         Entry, Exclusion, GameRecord, Header, Origin, Outcome, Policy, TeacherKind,
@@ -900,6 +922,7 @@ mod tests {
     use std::{
         cell::Cell,
         fs,
+        num::NonZeroU64,
         path::PathBuf,
         sync::atomic::{AtomicUsize, Ordering},
     };
@@ -970,6 +993,90 @@ mod tests {
         fn drop(&mut self) {
             fs::remove_dir_all(&self.0).unwrap();
         }
+    }
+
+    fn cpu_session(fixture: &ValidationFixture) -> Session<Trainer> {
+        let args = Args {
+            buckets: 1,
+            bucket_positions: None,
+            scratch_dir: None,
+            device: DeviceKind::Cpu,
+            training: TrainingOptions::new(0.75),
+            lr_schedule: LrSchedule::Constant { multiplier: 1.0 },
+            data: vec![fixture.write()],
+            train_subsample: None,
+            teacher_cp_per_logit: 1072.65,
+            rules: "L0,P0,R1,E0".into(),
+            output_dir: fixture.0.join("output"),
+            lookahead_gamma: None,
+            lookahead_plies: None,
+            batch: 1,
+            superbatches: NonZeroU64::new(2).unwrap(),
+            batches_per_superbatch: NonZeroU64::MIN,
+            validation_superbatches: NonZeroU64::MIN,
+            validation_patience: None,
+            seed: 11,
+            time_limit_hours: 1.0,
+            validation_sample: 1,
+            threads: Some(1),
+            resume: None,
+        };
+        Session::new(args, json!({"kind": "LayerStack"}), Trainer::new).unwrap()
+    }
+
+    #[test]
+    fn superbatch_record_reports_positions_per_training_second() {
+        let fixture = ValidationFixture::new();
+        let mut session = cpu_session(&fixture);
+        let validation = session.validate().unwrap().unwrap();
+        let training = pipeline::Training {
+            compute_seconds: 0.5,
+            steps: 2,
+            positions: 12,
+            ..Default::default()
+        };
+        let record = session
+            .superbatch_record(Some((&validation, 2.0)), Some((&training, 3.0)))
+            .unwrap();
+        assert_eq!(record.training_seconds, Some(3.0));
+        assert_eq!(record.training_positions_per_second, Some(4.0));
+    }
+
+    #[test]
+    fn cumulative_elapsed_includes_previous_and_current_training() {
+        assert_eq!(
+            cumulative_elapsed_seconds(7_200.0, Duration::from_secs(3)),
+            7_203.0
+        );
+    }
+
+    #[test]
+    fn expired_session_saves_cumulative_time_without_changing_committed_weights() {
+        let fixture = ValidationFixture::new();
+        let mut session = cpu_session(&fixture);
+        let dataset = Arc::clone(&session.dataset);
+        assert!(session.advance(&dataset, &mut None).unwrap());
+
+        session.previous_elapsed = 7_200.0;
+        session.progress.elapsed_seconds = 7_200.0;
+        session.save_latest().unwrap();
+        let path = session.args.output_dir.join("latest.npz");
+        let committed = Checkpoint::read(&path).unwrap();
+        assert_eq!(committed.progress.completed_steps, 1);
+
+        let now = session.started + Duration::from_secs(3);
+        let error = session.finish(|| now).unwrap_err();
+        assert!(matches!(
+            error.downcast_ref::<Error>(),
+            Some(Error::Incomplete)
+        ));
+        let saved = Checkpoint::read(path).unwrap();
+        assert_eq!(saved.progress.elapsed_seconds, 7_203.0);
+        assert_eq!(saved.progress.completed_steps, 1);
+        assert!(
+            saved.parameters == committed.parameters,
+            "committed weights changed"
+        );
     }
 
     #[test]

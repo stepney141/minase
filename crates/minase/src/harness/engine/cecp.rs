@@ -20,14 +20,12 @@
 //! 調査記録は`docs/research/protocols/hachu.md`にある。
 
 use crate::harness::engine::channel::receive_until;
-use crate::harness::engine::process::EngineProcess;
-use crate::harness::engine::{EngineResponse, ThinkRequest, ThinkResult};
+use crate::harness::engine::{EngineProcess, EngineResponse, Link, ThinkRequest, ThinkResult};
 use crate::harness::failure::EngineFailure;
 use crate::harness::limit::{SearchLimit, TimeControl};
 use minase_core::Move;
 use minase_core::notation::cecp;
 use std::io;
-use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
 /// CECPエンジンへ割り当てる置換表容量の既定値。HaChuは`memory`受信前の`go`で
@@ -39,7 +37,7 @@ pub(super) const CECP_MEMORY_MB: u64 = 256;
 /// 十分大きくかつその範囲に収まる3,000,000センチ秒とする。
 pub(in crate::harness) const CECP_FIXED_TIME_CS: u64 = 3_000_000;
 
-impl EngineProcess {
+impl<L: Link> EngineProcess<L> {
     /// 複数行のfeature宣言を`done=1`まで読み、宣言されたオプション名を返す。
     pub(super) fn read_cecp_features(
         &self,
@@ -98,12 +96,12 @@ impl EngineProcess {
         self.sent_moves = history.len();
         self.send(&format!("time {}", request.own_cs))?;
         self.send(&format!("otim {}", request.opponent_cs))?;
-        let start = Instant::now();
+        let start = self.link.now();
         self.send("go")?;
         let pong_number = history.len();
         self.send(&format!("ping {pong_number}"))?;
         let (response, elapsed) =
-            receive_cecp_response(&self.lines, self.timeout, pong_number, start)?;
+            receive_cecp_response(&self.link, self.timeout, pong_number, start)?;
         if matches!(response, EngineResponse::Move(_)) {
             self.send("force")?;
             self.sent_moves += 1;
@@ -189,8 +187,13 @@ fn interpret_cecp_response(lines: &[String]) -> Result<EngineResponse, EngineFai
 }
 
 /// CECP応答を最初の着手または結果から`pong`まで読み切る。
+///
+/// 思考時間は`go`の送信直前から、着手、結果、または拒否の行を受け取るまでとする。
+/// 1回目の受信の期限は`ping`の送信完了後から数える。
+/// 着手などの行が先に届いた場合は、1回目の受信を終えた時点から2回目の期限を数え直す。
+/// 着手が期限内に届いても、対応する`pong`が2回目の期限を過ぎれば期限切れになる。
 fn receive_cecp_response(
-    lines: &Receiver<io::Result<String>>,
+    link: &impl Link,
     timeout: Duration,
     pong_number: usize,
     start: Instant,
@@ -198,17 +201,17 @@ fn receive_cecp_response(
     let expected_pong = format!("pong {pong_number}");
     let mut received = Vec::new();
     let mut response_elapsed = None;
-    let first = receive_until(lines, timeout, |line| {
+    let first = receive_until(link, timeout, |line| {
         received.push(line.to_owned());
         if is_cecp_response_line(line) {
-            response_elapsed = Some(start.elapsed());
+            response_elapsed = Some(link.now().duration_since(start));
             true
         } else {
             line.trim() == expected_pong
         }
     })?;
     if first.trim() != expected_pong {
-        receive_until(lines, timeout, |line| {
+        receive_until(link, timeout, |line| {
             received.push(line.to_owned());
             line.trim() == expected_pong
         })?;
@@ -279,16 +282,15 @@ pub(in crate::harness) fn canonical_jitto(legal_moves: &[Move]) -> Option<Move> 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::harness::engine::EngineResourceUsage;
+    use crate::harness::engine::test_support::{ScriptStep, ScriptedLink};
     use crate::harness::limit::parse_search_limit;
     use crate::harness::player::{parse_player_spec, resolve_player};
     use minase_core::Square;
-    use std::sync::mpsc;
 
     // CECPへ届いた初期化列で、分秒、秒読み、メモリ容量の線上表現を確認する。
     #[test]
     fn cecp_initialization_sends_time_control_and_memory_before_pong() {
-        use super::super::process::EngineProcess;
-
         for (limit, hash_mb, time, memory) in [
             ("time=60000+1000", None, "level 0 1 1", "memory 256"),
             ("time=61000+2000", Some(1), "level 0 1:01 2", "memory 1"),
@@ -357,12 +359,16 @@ for line in sys.stdin:
     #[test]
     fn cecp_response_lines_are_interpreted_through_pong() {
         fn receive(lines_to_send: &[&str]) -> Result<EngineResponse, EngineFailure> {
-            let (sender, lines) = mpsc::channel();
+            let mut step = ScriptStep::new("ping 12");
             for &line in lines_to_send {
-                sender.send(Ok(line.to_owned())).unwrap();
+                step = step.reply(Duration::ZERO, line);
             }
-            sender.send(Ok("pong 12".to_owned())).unwrap();
-            receive_cecp_response(&lines, Duration::from_secs(1), 12, Instant::now())
+            let mut link = ScriptedLink::new(
+                [step.reply(Duration::ZERO, "pong 12")],
+                EngineResourceUsage::default(),
+            );
+            link.send("ping 12").unwrap();
+            receive_cecp_response(&link, Duration::from_secs(1), 12, link.now())
                 .map(|(response, _)| response)
         }
 

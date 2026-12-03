@@ -1,7 +1,6 @@
 //! USIの探索情報とオプションの解釈。
 
-use crate::harness::engine::process::EngineProcess;
-use crate::harness::engine::{EngineDefaults, EngineEvaluation, EngineScore};
+use crate::harness::engine::{EngineDefaults, EngineEvaluation, EngineProcess, EngineScore, Link};
 use crate::harness::failure::EngineFailure;
 use crate::harness::records::{ScoreBound, StopReasonRecord};
 
@@ -164,7 +163,7 @@ fn observe_usi_default(defaults: &mut EngineDefaults, line: &str) {
     }
 }
 
-impl EngineProcess {
+impl<L: Link> EngineProcess<L> {
     /// USI `option`行を`usiok`まで読み、既定資源と宣言の原文を返す。
     pub(super) fn read_usi_declarations(
         &mut self,

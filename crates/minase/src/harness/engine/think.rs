@@ -2,16 +2,15 @@
 
 use crate::harness::clock::GameClocks;
 use crate::harness::engine::channel::receive_until_deadline;
-use crate::harness::engine::process::EngineProcess;
 use crate::harness::engine::usi::{observe_usi_evaluation, observe_usi_search_data};
-use crate::harness::engine::{EngineResponse, ThinkResult};
+use crate::harness::engine::{EngineProcess, EngineResponse, Link, ThinkResult};
 use crate::harness::failure::EngineFailure;
 use crate::harness::limit::SearchLimit;
 use crate::harness::player::Protocol;
 use minase_core::{Color, Move};
 use std::time::Instant;
 
-impl EngineProcess {
+impl<L: Link> EngineProcess<L> {
     /// 現局面の応答を得る。外れた先読みの停止も同じ時計と期限に含める。
     pub(in crate::harness) fn bestmove(
         &mut self,
@@ -26,7 +25,7 @@ impl EngineProcess {
         }
         let start;
         if let Some(predicted) = self.pondering.take() {
-            start = Instant::now();
+            start = self.link.now();
             if move_history.last() == Some(&predicted) {
                 self.send("ponderhit")?;
             } else {
@@ -35,7 +34,9 @@ impl EngineProcess {
                 self.send_position(usi_history)?;
                 let mut adjusted = *clocks;
                 if let Some(clock) = adjusted.get_mut(side) {
-                    clock.remaining = clock.remaining.saturating_sub(start.elapsed());
+                    clock.remaining = clock
+                        .remaining
+                        .saturating_sub(self.link.now().duration_since(start));
                 }
                 let request = adjusted.think_request(side, limit);
                 self.send(&format!("go {}", request.go_text))?;
@@ -43,7 +44,7 @@ impl EngineProcess {
         } else {
             self.send_position(usi_history)?;
             let request = clocks.think_request(side, limit);
-            start = Instant::now();
+            start = self.link.now();
             self.send(&format!("go {}", request.go_text))?;
         }
         self.receive_bestmove(start)
@@ -64,7 +65,7 @@ impl EngineProcess {
         let mut stop_reason = None;
         let mut completed_time_ms = None;
         let mut observation_error = None;
-        let line = receive_until_deadline(&self.lines, start, self.timeout, |line| {
+        let line = receive_until_deadline(&self.link, start, self.timeout, |line| {
             observe_usi_evaluation(&mut evaluation, line);
             if observation_error.is_none()
                 && let Err(reason) =
@@ -87,7 +88,7 @@ impl EngineProcess {
         } else {
             None
         };
-        let elapsed = start.elapsed();
+        let elapsed = self.link.now().duration_since(start);
         if elapsed > self.timeout {
             return Err(EngineFailure::Timeout);
         }

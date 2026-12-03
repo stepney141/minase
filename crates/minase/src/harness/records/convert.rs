@@ -1,6 +1,8 @@
 //! 対局結果から保存形式への変換。
 
-use crate::harness::engine::{EngineEvaluation, EngineProcess, EngineResourceUsage, EngineScore};
+use crate::harness::engine::{
+    EngineEvaluation, EngineProcess, EngineResourceUsage, EngineScore, Link,
+};
 use crate::harness::failure::EngineFailure;
 use crate::harness::game::{GameOutcome, PlayedGame};
 use crate::harness::records::{
@@ -105,17 +107,20 @@ fn termination_record(game: PlayedGame) -> TerminationRecord {
 }
 
 /// 1局の終局結果と収集済み着手をまとめる。
+/// `wall_time_ns`は起動前の`started`からの実時間であり、`Link`が返す時刻では測らない。
 #[allow(clippy::too_many_arguments)]
-pub(in crate::harness) fn recorded_game(
+pub(in crate::harness) fn recorded_game<L: Link>(
     played: PlayedGame,
     candidate_color: Color,
     candidate_seed: NonZeroU64,
     baseline_seed: NonZeroU64,
     turns: Vec<TurnRecord>,
     started: Instant,
-    mut candidate_process: Option<&mut EngineProcess>,
-    mut baseline_process: Option<&mut EngineProcess>,
+    mut candidate_process: Option<&mut EngineProcess<L>>,
+    mut baseline_process: Option<&mut EngineProcess<L>>,
 ) -> RecordedGame {
+    // 両方の先読みの停止処理を済ませてから、両方の資源使用量を読む。
+    // 片方ずつ止めて読むと、先に読んだ値だけがもう片方の停止処理より前の値になる。
     if let Some(process) = candidate_process.as_mut() {
         process.stop_ponder();
     }
@@ -142,5 +147,150 @@ pub(in crate::harness) fn recorded_game(
             turns,
             termination: termination_record(played),
         },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::harness::engine::ThinkRequest;
+    use crate::harness::engine::test_support::{ScriptStep, ScriptedLink};
+    use crate::harness::player::Protocol;
+    use minase_core::{Game, Rules};
+    use std::cell::Cell;
+
+    struct StoppingLink<'a> {
+        script: &'a mut ScriptedLink,
+        consumed_stops: &'a Cell<u8>,
+    }
+
+    impl Link for StoppingLink<'_> {
+        fn send(&mut self, line: &str) -> Result<(), EngineFailure> {
+            self.script.send(line)
+        }
+
+        fn receive(&self, timeout: Duration) -> Result<String, EngineFailure> {
+            let line = self.script.receive(timeout)?;
+            if line == "bestmove stopped" {
+                self.consumed_stops.set(self.consumed_stops.get() + 1);
+            }
+            Ok(line)
+        }
+
+        fn now(&self) -> Instant {
+            self.script.now()
+        }
+
+        fn resource_usage(&self) -> EngineResourceUsage {
+            if self.consumed_stops.get() == 2 {
+                self.script.resource_usage()
+            } else {
+                EngineResourceUsage {
+                    cpu_time_ns: Some(1),
+                    peak_rss_bytes: Some(512),
+                }
+            }
+        }
+    }
+
+    fn pondering_script(cpu_time_ns: u64, peak_rss_bytes: u64) -> ScriptedLink {
+        ScriptedLink::new(
+            [
+                ScriptStep::new("position startpos moves 7i7h"),
+                ScriptStep::new("go ponder depth 1"),
+                ScriptStep::new("stop")
+                    .reply(Duration::ZERO, "info depth 1 score cp 0")
+                    .reply(Duration::from_millis(20), "bestmove stopped")
+                    .reply(Duration::from_millis(20), "# after bestmove"),
+            ],
+            EngineResourceUsage {
+                cpu_time_ns: Some(cpu_time_ns),
+                peak_rss_bytes: Some(peak_rss_bytes),
+            },
+        )
+    }
+
+    #[test]
+    fn record_reads_resources_only_after_both_ponder_responses() {
+        let consumed_stops = Cell::new(0);
+        let mut candidate_script = pondering_script(17, 1024);
+        let mut baseline_script = pondering_script(31, 2048);
+        let connect = |script| {
+            EngineProcess::connected(
+                StoppingLink {
+                    script,
+                    consumed_stops: &consumed_stops,
+                },
+                Protocol::Usi,
+                Duration::from_millis(100),
+            )
+        };
+        let mut candidate = connect(&mut candidate_script);
+        let mut baseline = connect(&mut baseline_script);
+        let game = Game::new(Rules::JCSA);
+        let request = ThinkRequest {
+            go_text: "depth 1".to_owned(),
+            own_cs: 0,
+            opponent_cs: 0,
+        };
+        for process in [&mut candidate, &mut baseline] {
+            process.start_ponder(&game, &[], Some("7i7h"), &request);
+        }
+        let recorded = recorded_game(
+            PlayedGame::Cutoff { plies: 0 },
+            Color::Black,
+            NonZeroU64::new(1).unwrap(),
+            NonZeroU64::new(2).unwrap(),
+            Vec::new(),
+            Instant::now(),
+            Some(&mut candidate),
+            Some(&mut baseline),
+        );
+        assert_eq!(recorded.record.candidate_cpu_time_ns, Some(17));
+        assert_eq!(recorded.record.baseline_cpu_time_ns, Some(31));
+        assert_eq!(recorded.record.candidate_peak_rss_bytes, Some(1024));
+        assert_eq!(recorded.record.baseline_peak_rss_bytes, Some(2048));
+
+        drop((candidate, baseline));
+        for script in [&candidate_script, &baseline_script] {
+            assert_eq!(script.receive(Duration::ZERO).unwrap(), "# after bestmove");
+        }
+    }
+
+    #[test]
+    fn unanswered_ponder_stop_does_not_change_the_recorded_result() {
+        let mut candidate = EngineProcess::connected(
+            ScriptedLink::new(
+                [
+                    ScriptStep::new("position startpos moves 7i7h"),
+                    ScriptStep::new("go ponder depth 1"),
+                    ScriptStep::new("stop").reply(Duration::ZERO, "info depth 1 score cp 0"),
+                ],
+                EngineResourceUsage::default(),
+            ),
+            Protocol::Usi,
+            Duration::from_millis(100),
+        );
+        candidate.start_ponder(
+            &Game::new(Rules::JCSA),
+            &[],
+            Some("7i7h"),
+            &ThinkRequest {
+                go_text: "depth 1".to_owned(),
+                own_cs: 0,
+                opponent_cs: 0,
+            },
+        );
+        let recorded = recorded_game(
+            PlayedGame::Cutoff { plies: 0 },
+            Color::Black,
+            NonZeroU64::new(1).unwrap(),
+            NonZeroU64::new(2).unwrap(),
+            Vec::new(),
+            Instant::now(),
+            Some(&mut candidate),
+            None,
+        );
+        assert_eq!(recorded.record.termination, TerminationRecord::Cutoff);
     }
 }
