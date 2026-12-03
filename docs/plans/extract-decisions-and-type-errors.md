@@ -49,12 +49,12 @@ SP17では失敗したときの標準エラーの文言が変わるが、終了�
 
 - Lishogiの取り込みでの開始局面の書き出し（`lishogi_import/mod.rs`）の切り出し。監査の要求（報告とファイルの完全な一致）は適用済みであり、残件に含まれない。
 - 自己対局の生成を出力の層（`selfplay_gen/output.rs`）から実際に走らせて、新しいエラーの型が届くことを確かめる検査。その検査には約31 MBのネットをテストの中で組み立てる必要がある。エラーの型の変換と原因の連鎖は、ネットを使わずに検査する（「自己対局の生成のエラー」節）。
-- 監査の候補のうち、時刻の扱いに関わるもの（[時刻と処理の進み具合をテストから与える設計書](deterministic-timing-tests.md)）、テストの道具と実行環境に関わるもの（[テストの道具と実行環境の設計書](test-tooling-and-environments.md)）、およびPR21（[テストを判断のある段で検査する形に直す設計書](test-granularity-fixes.md)）。
+- 監査の候補のうち、時刻の扱いに関わるもの（[時刻と処理の進み具合をテストから与える設計書](archived/deterministic-timing-tests.md)）、テストの道具と実行環境に関わるもの（[テストの道具と実行環境の設計書](test-tooling-and-environments.md)）、およびPR21（[テストを判断のある段で検査する形に直す設計書](test-granularity-fixes.md)）。
 
 ## 依存関係
 
 先に完了している必要のある設計書はない。
-上の設計書とは、αβ探索のテスト（`crates/minase/src/search/alphabeta/tests/`）を共通に変える。[テストを判断のある段で検査する設計書](test-granularity-fixes.md)は、本書と同じ`run_search_with_workers`（`crates/minase/src/search/alphabeta/team.rs`）の、探索の開始処理と時間予算の箇所を変え、本書は同じ関数の末尾のまとめを変える。同じ関数の別の箇所なので、機能の上の順序の依存はない。[時刻と処理の進み具合の設計書](deterministic-timing-tests.md)は、αβ探索の時間管理のテストを検証の比較に使うだけで、変えない。どの設計書から進めてもよい。
+上の設計書とは、αβ探索のテスト（`crates/minase/src/search/alphabeta/tests/`）を共通に変える。[テストを判断のある段で検査する設計書](test-granularity-fixes.md)は、本書と同じ`run_search_with_workers`（`crates/minase/src/search/alphabeta/team.rs`）の、探索の開始処理と時間予算の箇所を変え、本書は同じ関数の末尾のまとめを変える。同じ関数の別の箇所なので、機能の上の順序の依存はない。[時刻と処理の進み具合の設計書](archived/deterministic-timing-tests.md)は、αβ探索の時間管理のテストを検証の比較に使うだけで、変えない。どの設計書から進めてもよい。
 同じファイルを変える作業が重なったときは、後からマージするほうが衝突を解消する。
 
 ## 設計判断
