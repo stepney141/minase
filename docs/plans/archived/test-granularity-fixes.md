@@ -87,7 +87,7 @@ zeroのテストのうち、`test_fabric.py`の`test_ddp_keeps_bucket_order_and_
 フェーズ0で、同じ負荷の下でこのテストを3回測ると、テストの親プロセスの全体は11.0〜11.4秒で3回とも通り、期限の超過は再現しなかった（[フェーズ0の記録](../../measurements/test-granularity-fixes/test-granularity-fixes-phase0/python/ddp-timing.md)）。
 180秒の期限は、止まった子プロセスを打ち切るための上限であり、合否の根拠ではない。
 2026年12月3日に、利用者は、再現しない超過の原因の調査をやめると決めた。このテストは変えない。
-[テストの道具と実行環境の設計書](../test-tooling-and-environments.md)は、zeroのテストをCIの1つのジョブで実行する。2026年12月3日の測定では、基準とした3回の実行でジョブの時間（依存の取得とビルドを含む）が623〜828秒で、3回とも基準の10分を超えた（[測定記録](../../measurements/test-tooling-and-environments/test-tooling-and-environments-zero-ci-phase0.md)）。その設計書は、本書のフェーズ5でzeroのテストを直した後に、ジョブの時間を測り直す。
+[テストの道具と実行環境の設計書](../test-tooling-and-environments.md)は、zeroのテストをCIの1つのジョブで実行する。2026年12月3日の測定では、基準とした3回の実行でジョブの時間（依存の取得とビルドを含む）が623〜828秒で、3回とも基準の10分を超えた（測定記録`docs/measurements/test-tooling-and-environments/test-tooling-and-environments-zero-ci-phase0.md`は、その設計書の作業用のブランチ`test-tooling-and-environments`にある）。その設計書は、本書のフェーズ5でzeroのテストを直した後に、ジョブの時間を測り直す。
 
 ## 設計判断
 

@@ -82,14 +82,14 @@ manifestのCPUはIntel Core Ultra 7 265KFで、物理20コア、論理20コア�
 ペア164第1局では、HaChuから着手として解釈された応答が審判の着手検証を通らず、不正着手として保存された。
 生の応答行が残っていないため、表記解析の失敗か合法手との不一致かを特定できない。
 直前までの1,523手の再生では局面は進行中で合法手が54手あったが、不正着手に至った原因は未特定である。
-分類と保存上の限界は[第164ペアの調査](../../../data/strength-stage7/hachu-elo200-pair164-illegal-move-evidence.md)、再生結果は[再生の保存記録](../../../data/strength-stage7/hachu-pair164-pre-failure-replay.json)に残した。
+分類と保存上の限界は第164ペアの調査（`data/strength-stage7/hachu-elo200-pair164-illegal-move-evidence.md`）、再生結果は再生の保存記録（`data/strength-stage7/hachu-pair164-pre-failure-replay.json`）に残した。
 
 ペア167第1局のクラッシュは、実測定runnerとの親子関係と時刻が整合するHaChuの`SIGSEGV`に対応した。
 OSの故障先から逆算した添字157869は、直前の黒`7i7e`に対応するCECP表記`f4f8`の内部着手値と完全に一致した。
 固定バイナリの命令順序と配列配置も、2,000要素の履歴配列の境界外書込みが手数カウンタを上書きし、次の自己着手の保存で故障した経路を強く裏づける。
 既存の`force`再生は終了コード0だったが、`go`を送らず、通常の着手選択と次の自己着手保存まで進めなかったため、この経路とは矛盾しない。
 内部の`ListMoves`には`Search`呼出しがあるため、`force`再生で探索関数が一度も実行されなかったという意味ではない。
-OS記録、命令との対応、およびcore本体や当時の探索を再現していない限界は[第167ペアの追加証拠](../../../data/strength-stage7/hachu-pair167-os-binary-evidence.md)に記録した。
+OS記録、命令との対応、およびcore本体や当時の探索を再現していない限界は第167ペアの追加証拠（`data/strength-stage7/hachu-pair167-os-binary-evidence.md`）に記録した。
 
 基本シードは20930903で、200ペアに対応する派生前入力の範囲は`20930904..20931103`である。
 起動前の[シード差分監査](../../../data/strength-stage7/hachu-elo200-seed-delta-audit.json)は、それまでの監査を引き継いで172資料のメタデータと最新81件のmanifestを照合し、直前に完走した段階開始版比較との区間重複と派生シード衝突が0件であることを確認した。
