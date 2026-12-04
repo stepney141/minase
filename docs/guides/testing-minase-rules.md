@@ -241,7 +241,7 @@ SPRTの再現性の契約は[棋力測定の手引き](sprt.md)の「ペア対�
 ### マージ前の検査
 
 GitHub Actionsの継続的インテグレーション（CI）が`master`および`release/*`へのpushとプルリクエストで自動検査を実行する（[.github/workflows/ci.yml](../../.github/workflows/ci.yml)）。
-ローカルにgitのフックによる強制は置いていないため、マージする人またはエージェントはマージの前に手元でも次の検査を通す。
+ローカルのgitのフック（`.githooks/pre-push`）が強制するのは、Markdown文書へのリンクの検査だけである。それ以外の検査はフックで強制していないため、マージする人またはエージェントはマージの前に手元でも次の検査を通す。
 
 ```console
 cargo fmt --all --check
@@ -278,7 +278,7 @@ python3 scripts/vast/nnue/test_generation_chain.py
 python3 scripts/vast/spsa/test_spsa.py
 ```
 
-`scripts/bench/bench_compare.py`を変更したときは`python3 scripts/bench/test_bench_compare.py`、`scripts/lishogi/select_validation_games.py`を変更したときは`python3 scripts/lishogi/test_select_validation_games.py`、`scripts/release/release_checks.py`を変更したときは`python3 scripts/release/test_release_checks.py`も実行する。
+`scripts/bench/bench_compare.py`を変更したときは`python3 scripts/bench/test_bench_compare.py`、`scripts/lishogi/select_validation_games.py`を変更したときは`python3 scripts/lishogi/test_select_validation_games.py`、`scripts/release/release_checks.py`を変更したときは`python3 scripts/release/test_release_checks.py`、`scripts/ci/check_doc_links.py`か`.githooks/pre-push`を変更したときは`python3 scripts/ci/test_check_doc_links.py`も実行する。
 
 学習の系列の進捗図の道具`tools/train/progress/series_progress.py`を変更したときも、マージの前に試験を実行する。
 道具は独立のPythonの環境を持つので、作業ツリーに環境がなければ、先に`uv sync --frozen --project tools/train/progress`で導入する。

@@ -1,0 +1,15 @@
+#!/bin/sh
+# Refuse to push a commit whose Markdown files link to Markdown files that do not exist.
+# Enabled by `git config core.hooksPath .githooks` (CONTRIBUTING.md).
+# Git passes one line per pushed ref on stdin: <local ref> <local sha> <remote ref> <remote sha>.
+
+checker="$(git rev-parse --show-toplevel)/scripts/ci/check_doc_links.py"
+status=0
+while read -r local_ref local_sha remote_ref remote_sha; do
+	case "$local_sha" in
+	*[!0]*) ;;
+	*) continue ;; # Deleting a remote ref pushes no commit.
+	esac
+	python3 "$checker" --rev "$local_sha" || status=1
+done
+exit $status
