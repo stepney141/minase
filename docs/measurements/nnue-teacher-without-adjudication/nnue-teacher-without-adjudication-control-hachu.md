@@ -2,7 +2,7 @@
 
 ## 目的
 
-[3処理を外した教師の設計書](../../plans/nnue-teacher-without-adjudication.md)のフェーズ5の寄せの比較のうち、対照のネット（世代反復の第3世代のネット）を外部の中将棋エンジンHaChuと120の開始手順で対局させた実行の条件と結果を記録する。
+[3処理を外した教師の設計書](../../plans/archived/nnue-teacher-without-adjudication.md)のフェーズ5の寄せの比較のうち、対照のネット（世代反復の第3世代のネット）を外部の中将棋エンジンHaChuと120の開始手順で対局させた実行の条件と結果を記録する。
 候補のネットとの比較と判定は[nnue-teacher-without-adjudication-candidate-hachu](nnue-teacher-without-adjudication-candidate-hachu.md)にある。
 
 ## コマンドライン

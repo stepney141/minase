@@ -2,7 +2,7 @@
 
 ## 目的
 
-[3処理を外した教師の設計書](../../plans/nnue-teacher-without-adjudication.md)のフェーズ4として、3処理（王手の局面の除外、開始局面の選別、および評価値による打ち切り）を外して生成した候補の教師129本（[生成の記録](nnue-teacher-without-adjudication-generation.md)）から、第3世代と同じ学習の条件で候補のネットを学び、[第3世代の学習の記録](../nnue-generation-iteration/nnue-generation-iteration-gen3-training.md)と同じ診断とエンジンの動作の試験`bench`に通す。
+[3処理を外した教師の設計書](../../plans/archived/nnue-teacher-without-adjudication.md)のフェーズ4として、3処理（王手の局面の除外、開始局面の選別、および評価値による打ち切り）を外して生成した候補の教師129本（[生成の記録](nnue-teacher-without-adjudication-generation.md)）から、第3世代と同じ学習の条件で候補のネットを学び、[第3世代の学習の記録](../nnue-generation-iteration/nnue-generation-iteration-gen3-training.md)と同じ診断とエンジンの動作の試験`bench`に通す。
 本書の時刻はすべて協定世界時（UTC）で書く。
 
 ## コマンドライン

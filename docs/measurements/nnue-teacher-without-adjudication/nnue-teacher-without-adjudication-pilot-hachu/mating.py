@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """HaChu戦の保存棋譜から、minaseが駒得差+1,500に達してからHaChuが投了するまでの手数を集計する。
 
-設計書 docs/plans/nnue-teacher-without-adjudication.md の「寄せの判定の規則」を実装する。
+設計書 docs/plans/archived/nnue-teacher-without-adjudication.md の「寄せの判定の規則」を実装する。
 指標の定義は調査報告 docs/audits/mating-speed-against-hachu-2026-11-25/analyze.py と同じであり、
 版とコミットの直書きを外して、実行ディレクトリと局面の再生に使うエンジンを引数で受ける。
 実行ディレクトリの候補をminase、基準をHaChuとする。
