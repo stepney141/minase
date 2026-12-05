@@ -121,7 +121,7 @@ def main():
     for key in ("recorded_bands", "check_bands"):
         counts = [sum(b[key][i] for b in books) for i in range(len(EDGES))]
         total[key] = [dict(lower=EDGES[i], upper=EDGES[i + 1] if i + 1 < len(EDGES) else None, count=c,
-                           fraction=c / sum(counts)) for i, c in enumerate(counts)]
+                           fraction=c / sum(counts) if sum(counts) else None) for i, c in enumerate(counts)]
     json.dump(dict(total=total, books=books), sys.stdout, ensure_ascii=False, indent=1)
 
 
