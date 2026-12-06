@@ -1,0 +1,5141 @@
+{
+ "total": {
+  "books": 129,
+  "games": 962329,
+  "plies": 423894713,
+  "valued": 412348493,
+  "mean_plies": 440.4883496184777,
+  "endings": {
+   "royal_capture": 746801,
+   "repetition_draw": 105969,
+   "bare_king_win": 109033,
+   "bare_king_draw": 526
+  },
+  "marks": {
+   "none": 340301661,
+   "mate_band": 4952181,
+   "tactical": 65733363,
+   "repetition": 1361288,
+   "check": 0
+  },
+  "recorded_bands": [
+   {
+    "lower": 0,
+    "upper": 200,
+    "count": 91135898,
+    "fraction": 0.26780914830738956
+   },
+   {
+    "lower": 200,
+    "upper": 500,
+    "count": 66457843,
+    "fraction": 0.19529097449806454
+   },
+   {
+    "lower": 500,
+    "upper": 1000,
+    "count": 57911449,
+    "fraction": 0.17017680380937078
+   },
+   {
+    "lower": 1000,
+    "upper": 2000,
+    "count": 50150531,
+    "fraction": 0.14737080874841807
+   },
+   {
+    "lower": 2000,
+    "upper": 4000,
+    "count": 53721012,
+    "fraction": 0.15786291445694706
+   },
+   {
+    "lower": 4000,
+    "upper": 4250,
+    "count": 3016074,
+    "fraction": 0.008862942341030772
+   },
+   {
+    "lower": 4250,
+    "upper": null,
+    "count": 17908854,
+    "fraction": 0.052626407838779254
+   }
+  ],
+  "check_bands": [
+   {
+    "lower": 0,
+    "upper": 200,
+    "count": 0,
+    "fraction": null
+   },
+   {
+    "lower": 200,
+    "upper": 500,
+    "count": 0,
+    "fraction": null
+   },
+   {
+    "lower": 500,
+    "upper": 1000,
+    "count": 0,
+    "fraction": null
+   },
+   {
+    "lower": 1000,
+    "upper": 2000,
+    "count": 0,
+    "fraction": null
+   },
+   {
+    "lower": 2000,
+    "upper": 4000,
+    "count": 0,
+    "fraction": null
+   },
+   {
+    "lower": 4000,
+    "upper": 4250,
+    "count": 0,
+    "fraction": null
+   },
+   {
+    "lower": 4250,
+    "upper": null,
+    "count": 0,
+    "fraction": null
+   }
+  ]
+ },
+ "books": [
+  {
+   "book": "book-0.mnsd",
+   "seed": 9300000000,
+   "games": 7451,
+   "items": 3307300,
+   "plies": 3299849,
+   "endings": {
+    "royal_capture": 5741,
+    "repetition_draw": 829,
+    "bare_king_win": 877,
+    "bare_king_draw": 4
+   },
+   "valued": 3210517,
+   "marks": {
+    "none": 2652543,
+    "mate_band": 37988,
+    "tactical": 509431,
+    "repetition": 10555,
+    "check": 0
+   },
+   "recorded_bands": [
+    707610,
+    515398,
+    455014,
+    397685,
+    418927,
+    24362,
+    133547
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-1.mnsd",
+   "seed": 9300100000,
+   "games": 7468,
+   "items": 3300292,
+   "plies": 3292824,
+   "endings": {
+    "royal_capture": 5837,
+    "repetition_draw": 788,
+    "bare_king_win": 839,
+    "bare_king_draw": 4
+   },
+   "valued": 3203023,
+   "marks": {
+    "none": 2644557,
+    "mate_band": 38641,
+    "tactical": 509578,
+    "repetition": 10247,
+    "check": 0
+   },
+   "recorded_bands": [
+    708941,
+    525422,
+    447867,
+    388075,
+    414445,
+    22369,
+    137438
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-2.mnsd",
+   "seed": 9300200000,
+   "games": 7462,
+   "items": 3278836,
+   "plies": 3271374,
+   "endings": {
+    "bare_king_win": 852,
+    "repetition_draw": 812,
+    "royal_capture": 5794,
+    "bare_king_draw": 4
+   },
+   "valued": 3181723,
+   "marks": {
+    "none": 2624483,
+    "mate_band": 38369,
+    "tactical": 508525,
+    "repetition": 10346,
+    "check": 0
+   },
+   "recorded_bands": [
+    706094,
+    507097,
+    447403,
+    383576,
+    416653,
+    22567,
+    141093
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-3.mnsd",
+   "seed": 9300300000,
+   "games": 7454,
+   "items": 3297325,
+   "plies": 3289871,
+   "endings": {
+    "royal_capture": 5779,
+    "repetition_draw": 854,
+    "bare_king_win": 816,
+    "bare_king_draw": 5
+   },
+   "valued": 3200586,
+   "marks": {
+    "none": 2643516,
+    "mate_band": 38177,
+    "tactical": 507950,
+    "repetition": 10943,
+    "check": 0
+   },
+   "recorded_bands": [
+    701528,
+    509800,
+    444320,
+    399935,
+    422319,
+    26070,
+    139544
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-4.mnsd",
+   "seed": 9300400000,
+   "games": 7460,
+   "items": 3289096,
+   "plies": 3281636,
+   "endings": {
+    "royal_capture": 5808,
+    "repetition_draw": 794,
+    "bare_king_win": 854,
+    "bare_king_draw": 4
+   },
+   "valued": 3191962,
+   "marks": {
+    "none": 2631568,
+    "mate_band": 38608,
+    "tactical": 511337,
+    "repetition": 10449,
+    "check": 0
+   },
+   "recorded_bands": [
+    701466,
+    518388,
+    448805,
+    384143,
+    413871,
+    23693,
+    141202
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-5.mnsd",
+   "seed": 9300500000,
+   "games": 7459,
+   "items": 3298660,
+   "plies": 3291201,
+   "endings": {
+    "royal_capture": 5722,
+    "bare_king_win": 849,
+    "repetition_draw": 886,
+    "bare_king_draw": 2
+   },
+   "valued": 3201976,
+   "marks": {
+    "none": 2644091,
+    "mate_band": 37844,
+    "tactical": 509133,
+    "repetition": 10908,
+    "check": 0
+   },
+   "recorded_bands": [
+    704899,
+    522575,
+    451608,
+    387438,
+    412898,
+    27796,
+    136877
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-6.mnsd",
+   "seed": 9300600000,
+   "games": 7456,
+   "items": 3307011,
+   "plies": 3299555,
+   "endings": {
+    "repetition_draw": 803,
+    "bare_king_win": 823,
+    "royal_capture": 5824,
+    "bare_king_draw": 6
+   },
+   "valued": 3209924,
+   "marks": {
+    "none": 2650669,
+    "mate_band": 38808,
+    "tactical": 510053,
+    "repetition": 10394,
+    "check": 0
+   },
+   "recorded_bands": [
+    715644,
+    510815,
+    444952,
+    389024,
+    430686,
+    22732,
+    136816
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-7.mnsd",
+   "seed": 9300700000,
+   "games": 7460,
+   "items": 3302544,
+   "plies": 3295084,
+   "endings": {
+    "royal_capture": 5786,
+    "bare_king_win": 870,
+    "repetition_draw": 802,
+    "bare_king_draw": 2
+   },
+   "valued": 3205299,
+   "marks": {
+    "none": 2644739,
+    "mate_band": 38309,
+    "tactical": 511874,
+    "repetition": 10377,
+    "check": 0
+   },
+   "recorded_bands": [
+    710420,
+    510236,
+    458945,
+    391590,
+    417508,
+    21817,
+    134223
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-8.mnsd",
+   "seed": 9300800000,
+   "games": 7459,
+   "items": 3287422,
+   "plies": 3279963,
+   "endings": {
+    "repetition_draw": 799,
+    "bare_king_win": 895,
+    "royal_capture": 5764,
+    "bare_king_draw": 1
+   },
+   "valued": 3190422,
+   "marks": {
+    "none": 2635395,
+    "mate_band": 37930,
+    "tactical": 506798,
+    "repetition": 10299,
+    "check": 0
+   },
+   "recorded_bands": [
+    702668,
+    517810,
+    446090,
+    372858,
+    428699,
+    24007,
+    143263
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-9.mnsd",
+   "seed": 9300900000,
+   "games": 7463,
+   "items": 3287405,
+   "plies": 3279942,
+   "endings": {
+    "royal_capture": 5709,
+    "repetition_draw": 892,
+    "bare_king_win": 856,
+    "bare_king_draw": 6
+   },
+   "valued": 3190610,
+   "marks": {
+    "none": 2634670,
+    "mate_band": 38016,
+    "tactical": 506831,
+    "repetition": 11093,
+    "check": 0
+   },
+   "recorded_bands": [
+    704722,
+    520668,
+    439578,
+    391727,
+    418936,
+    24049,
+    134990
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-10.mnsd",
+   "seed": 9301000000,
+   "games": 7451,
+   "items": 3278227,
+   "plies": 3270776,
+   "endings": {
+    "royal_capture": 5812,
+    "repetition_draw": 816,
+    "bare_king_win": 819,
+    "bare_king_draw": 4
+   },
+   "valued": 3181810,
+   "marks": {
+    "none": 2623093,
+    "mate_band": 38401,
+    "tactical": 509861,
+    "repetition": 10455,
+    "check": 0
+   },
+   "recorded_bands": [
+    707534,
+    517242,
+    441930,
+    381509,
+    413810,
+    23723,
+    137345
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-11.mnsd",
+   "seed": 9301100000,
+   "games": 7458,
+   "items": 3293526,
+   "plies": 3286068,
+   "endings": {
+    "royal_capture": 5791,
+    "bare_king_draw": 6,
+    "repetition_draw": 827,
+    "bare_king_win": 834
+   },
+   "valued": 3196775,
+   "marks": {
+    "none": 2637571,
+    "mate_band": 38323,
+    "tactical": 510372,
+    "repetition": 10509,
+    "check": 0
+   },
+   "recorded_bands": [
+    715293,
+    521065,
+    466178,
+    376199,
+    406628,
+    23193,
+    129015
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-12.mnsd",
+   "seed": 9301200000,
+   "games": 7461,
+   "items": 3274102,
+   "plies": 3266641,
+   "endings": {
+    "royal_capture": 5837,
+    "repetition_draw": 799,
+    "bare_king_win": 824,
+    "bare_king_draw": 1
+   },
+   "valued": 3177310,
+   "marks": {
+    "none": 2619185,
+    "mate_band": 38853,
+    "tactical": 509026,
+    "repetition": 10246,
+    "check": 0
+   },
+   "recorded_bands": [
+    706686,
+    519025,
+    454637,
+    379813,
+    403674,
+    21271,
+    134079
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-13.mnsd",
+   "seed": 9301300000,
+   "games": 7461,
+   "items": 3296483,
+   "plies": 3289022,
+   "endings": {
+    "repetition_draw": 815,
+    "royal_capture": 5807,
+    "bare_king_win": 836,
+    "bare_king_draw": 3
+   },
+   "valued": 3199269,
+   "marks": {
+    "none": 2639050,
+    "mate_band": 38466,
+    "tactical": 511188,
+    "repetition": 10565,
+    "check": 0
+   },
+   "recorded_bands": [
+    698651,
+    500928,
+    435545,
+    402819,
+    431527,
+    22861,
+    146719
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-14.mnsd",
+   "seed": 9301400000,
+   "games": 7460,
+   "items": 3312648,
+   "plies": 3305188,
+   "endings": {
+    "royal_capture": 5784,
+    "bare_king_win": 867,
+    "repetition_draw": 807,
+    "bare_king_draw": 2
+   },
+   "valued": 3215480,
+   "marks": {
+    "none": 2656790,
+    "mate_band": 38161,
+    "tactical": 510100,
+    "repetition": 10429,
+    "check": 0
+   },
+   "recorded_bands": [
+    702341,
+    509850,
+    459626,
+    392081,
+    431997,
+    25141,
+    135754
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-15.mnsd",
+   "seed": 9301500000,
+   "games": 7452,
+   "items": 3275868,
+   "plies": 3268416,
+   "endings": {
+    "royal_capture": 5794,
+    "repetition_draw": 801,
+    "bare_king_win": 853,
+    "bare_king_draw": 4
+   },
+   "valued": 3178654,
+   "marks": {
+    "none": 2620494,
+    "mate_band": 38350,
+    "tactical": 509336,
+    "repetition": 10474,
+    "check": 0
+   },
+   "recorded_bands": [
+    692338,
+    510552,
+    458247,
+    388708,
+    408042,
+    23877,
+    138730
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-16.mnsd",
+   "seed": 9301600000,
+   "games": 7458,
+   "items": 3300423,
+   "plies": 3292965,
+   "endings": {
+    "royal_capture": 5725,
+    "repetition_draw": 835,
+    "bare_king_win": 891,
+    "bare_king_draw": 7
+   },
+   "valued": 3203767,
+   "marks": {
+    "none": 2644373,
+    "mate_band": 37943,
+    "tactical": 510793,
+    "repetition": 10658,
+    "check": 0
+   },
+   "recorded_bands": [
+    703977,
+    526490,
+    446528,
+    382489,
+    417827,
+    23017,
+    144045
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-17.mnsd",
+   "seed": 9301700000,
+   "games": 7465,
+   "items": 3267728,
+   "plies": 3260263,
+   "endings": {
+    "royal_capture": 5769,
+    "bare_king_win": 843,
+    "repetition_draw": 846,
+    "bare_king_draw": 7
+   },
+   "valued": 3170491,
+   "marks": {
+    "none": 2612979,
+    "mate_band": 38441,
+    "tactical": 508231,
+    "repetition": 10840,
+    "check": 0
+   },
+   "recorded_bands": [
+    695407,
+    511701,
+    442493,
+    388599,
+    419127,
+    21245,
+    134407
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-18.mnsd",
+   "seed": 9301800000,
+   "games": 7468,
+   "items": 3311212,
+   "plies": 3303744,
+   "endings": {
+    "repetition_draw": 795,
+    "royal_capture": 5814,
+    "bare_king_win": 857,
+    "bare_king_draw": 2
+   },
+   "valued": 3214105,
+   "marks": {
+    "none": 2654986,
+    "mate_band": 38509,
+    "tactical": 510441,
+    "repetition": 10169,
+    "check": 0
+   },
+   "recorded_bands": [
+    697992,
+    520453,
+    465728,
+    387946,
+    424477,
+    22747,
+    135643
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-19.mnsd",
+   "seed": 9301900000,
+   "games": 7465,
+   "items": 3290938,
+   "plies": 3283473,
+   "endings": {
+    "royal_capture": 5796,
+    "bare_king_win": 831,
+    "repetition_draw": 837,
+    "bare_king_draw": 1
+   },
+   "valued": 3193768,
+   "marks": {
+    "none": 2635369,
+    "mate_band": 38638,
+    "tactical": 509201,
+    "repetition": 10560,
+    "check": 0
+   },
+   "recorded_bands": [
+    709746,
+    517914,
+    454206,
+    389149,
+    401553,
+    23492,
+    139309
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-20.mnsd",
+   "seed": 9302000000,
+   "games": 7459,
+   "items": 3301176,
+   "plies": 3293717,
+   "endings": {
+    "royal_capture": 5780,
+    "repetition_draw": 808,
+    "bare_king_win": 870,
+    "bare_king_draw": 1
+   },
+   "valued": 3204440,
+   "marks": {
+    "none": 2645790,
+    "mate_band": 38359,
+    "tactical": 509950,
+    "repetition": 10341,
+    "check": 0
+   },
+   "recorded_bands": [
+    709213,
+    510566,
+    449885,
+    392665,
+    418732,
+    24121,
+    140608
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-21.mnsd",
+   "seed": 9302100000,
+   "games": 7463,
+   "items": 3290818,
+   "plies": 3283355,
+   "endings": {
+    "royal_capture": 5739,
+    "bare_king_win": 829,
+    "repetition_draw": 891,
+    "bare_king_draw": 4
+   },
+   "valued": 3194273,
+   "marks": {
+    "none": 2637798,
+    "mate_band": 37953,
+    "tactical": 507363,
+    "repetition": 11159,
+    "check": 0
+   },
+   "recorded_bands": [
+    708444,
+    513057,
+    448559,
+    392926,
+    414867,
+    22039,
+    137906
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-22.mnsd",
+   "seed": 9302200000,
+   "games": 7471,
+   "items": 3302421,
+   "plies": 3294950,
+   "endings": {
+    "royal_capture": 5815,
+    "repetition_draw": 818,
+    "bare_king_win": 832,
+    "bare_king_draw": 6
+   },
+   "valued": 3205157,
+   "marks": {
+    "none": 2644353,
+    "mate_band": 38407,
+    "tactical": 511790,
+    "repetition": 10607,
+    "check": 0
+   },
+   "recorded_bands": [
+    718716,
+    513563,
+    448535,
+    389170,
+    414379,
+    23714,
+    136276
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-23.mnsd",
+   "seed": 9302300000,
+   "games": 7458,
+   "items": 3273766,
+   "plies": 3266308,
+   "endings": {
+    "royal_capture": 5807,
+    "repetition_draw": 819,
+    "bare_king_win": 826,
+    "bare_king_draw": 6
+   },
+   "valued": 3176812,
+   "marks": {
+    "none": 2619837,
+    "mate_band": 38212,
+    "tactical": 508206,
+    "repetition": 10557,
+    "check": 0
+   },
+   "recorded_bands": [
+    708784,
+    504677,
+    437067,
+    386905,
+    416668,
+    23379,
+    142357
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-24.mnsd",
+   "seed": 9302400000,
+   "games": 7466,
+   "items": 3310291,
+   "plies": 3302825,
+   "endings": {
+    "royal_capture": 5808,
+    "bare_king_win": 831,
+    "repetition_draw": 822,
+    "bare_king_draw": 5
+   },
+   "valued": 3212981,
+   "marks": {
+    "none": 2652182,
+    "mate_band": 38733,
+    "tactical": 511199,
+    "repetition": 10867,
+    "check": 0
+   },
+   "recorded_bands": [
+    711837,
+    523684,
+    444678,
+    394783,
+    413360,
+    24336,
+    139504
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-25.mnsd",
+   "seed": 9302500000,
+   "games": 7460,
+   "items": 3280654,
+   "plies": 3273194,
+   "endings": {
+    "royal_capture": 5796,
+    "bare_king_win": 807,
+    "repetition_draw": 854,
+    "bare_king_draw": 3
+   },
+   "valued": 3183684,
+   "marks": {
+    "none": 2627802,
+    "mate_band": 38450,
+    "tactical": 506862,
+    "repetition": 10570,
+    "check": 0
+   },
+   "recorded_bands": [
+    719455,
+    505044,
+    452947,
+    380053,
+    407341,
+    23332,
+    139630
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-26.mnsd",
+   "seed": 9302600000,
+   "games": 7468,
+   "items": 3263928,
+   "plies": 3256460,
+   "endings": {
+    "royal_capture": 5801,
+    "repetition_draw": 848,
+    "bare_king_win": 811,
+    "bare_king_draw": 8
+   },
+   "valued": 3166794,
+   "marks": {
+    "none": 2610275,
+    "mate_band": 38342,
+    "tactical": 507436,
+    "repetition": 10741,
+    "check": 0
+   },
+   "recorded_bands": [
+    695944,
+    519468,
+    456466,
+    378702,
+    404458,
+    22182,
+    133055
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-27.mnsd",
+   "seed": 9302700000,
+   "games": 7462,
+   "items": 3270572,
+   "plies": 3263110,
+   "endings": {
+    "repetition_draw": 837,
+    "royal_capture": 5787,
+    "bare_king_win": 835,
+    "bare_king_draw": 3
+   },
+   "valued": 3173864,
+   "marks": {
+    "none": 2616652,
+    "mate_band": 38485,
+    "tactical": 507902,
+    "repetition": 10825,
+    "check": 0
+   },
+   "recorded_bands": [
+    711759,
+    518616,
+    442372,
+    373938,
+    412250,
+    22445,
+    135272
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-28.mnsd",
+   "seed": 9302800000,
+   "games": 7464,
+   "items": 3279276,
+   "plies": 3271812,
+   "endings": {
+    "royal_capture": 5874,
+    "bare_king_win": 763,
+    "repetition_draw": 825,
+    "bare_king_draw": 2
+   },
+   "valued": 3182796,
+   "marks": {
+    "none": 2623877,
+    "mate_band": 39008,
+    "tactical": 509352,
+    "repetition": 10559,
+    "check": 0
+   },
+   "recorded_bands": [
+    700893,
+    507415,
+    450979,
+    381516,
+    417832,
+    22491,
+    142751
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-29.mnsd",
+   "seed": 9302900000,
+   "games": 7461,
+   "items": 3279146,
+   "plies": 3271685,
+   "endings": {
+    "royal_capture": 5823,
+    "repetition_draw": 811,
+    "bare_king_win": 819,
+    "bare_king_draw": 8
+   },
+   "valued": 3182456,
+   "marks": {
+    "none": 2624404,
+    "mate_band": 38281,
+    "tactical": 509205,
+    "repetition": 10566,
+    "check": 0
+   },
+   "recorded_bands": [
+    722471,
+    515191,
+    429382,
+    379496,
+    409867,
+    22265,
+    145732
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-30.mnsd",
+   "seed": 9303000000,
+   "games": 7462,
+   "items": 3295987,
+   "plies": 3288525,
+   "endings": {
+    "royal_capture": 5796,
+    "repetition_draw": 861,
+    "bare_king_win": 802,
+    "bare_king_draw": 3
+   },
+   "valued": 3198624,
+   "marks": {
+    "none": 2641377,
+    "mate_band": 38353,
+    "tactical": 508068,
+    "repetition": 10826,
+    "check": 0
+   },
+   "recorded_bands": [
+    718713,
+    516595,
+    443396,
+    388811,
+    416688,
+    22070,
+    135104
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-31.mnsd",
+   "seed": 9303100000,
+   "games": 7462,
+   "items": 3301966,
+   "plies": 3294504,
+   "endings": {
+    "royal_capture": 5810,
+    "repetition_draw": 817,
+    "bare_king_win": 829,
+    "bare_king_draw": 6
+   },
+   "valued": 3205250,
+   "marks": {
+    "none": 2644669,
+    "mate_band": 38758,
+    "tactical": 511081,
+    "repetition": 10742,
+    "check": 0
+   },
+   "recorded_bands": [
+    720831,
+    521617,
+    445722,
+    380513,
+    413483,
+    23684,
+    138819
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-32.mnsd",
+   "seed": 9303200000,
+   "games": 7451,
+   "items": 3314839,
+   "plies": 3307388,
+   "endings": {
+    "royal_capture": 5792,
+    "repetition_draw": 770,
+    "bare_king_win": 883,
+    "bare_king_draw": 6
+   },
+   "valued": 3218157,
+   "marks": {
+    "none": 2656918,
+    "mate_band": 38839,
+    "tactical": 512200,
+    "repetition": 10200,
+    "check": 0
+   },
+   "recorded_bands": [
+    703129,
+    537633,
+    463819,
+    383012,
+    404935,
+    24102,
+    140288
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-33.mnsd",
+   "seed": 9303300000,
+   "games": 7457,
+   "items": 3305085,
+   "plies": 3297628,
+   "endings": {
+    "royal_capture": 5822,
+    "repetition_draw": 776,
+    "bare_king_win": 856,
+    "bare_king_draw": 3
+   },
+   "valued": 3207755,
+   "marks": {
+    "none": 2647483,
+    "mate_band": 38452,
+    "tactical": 511589,
+    "repetition": 10231,
+    "check": 0
+   },
+   "recorded_bands": [
+    710496,
+    522456,
+    441700,
+    380633,
+    420793,
+    23912,
+    147493
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-34.mnsd",
+   "seed": 9303400000,
+   "games": 7461,
+   "items": 3268176,
+   "plies": 3260715,
+   "endings": {
+    "royal_capture": 5796,
+    "bare_king_win": 810,
+    "repetition_draw": 851,
+    "bare_king_draw": 4
+   },
+   "valued": 3170989,
+   "marks": {
+    "none": 2615432,
+    "mate_band": 38245,
+    "tactical": 506668,
+    "repetition": 10644,
+    "check": 0
+   },
+   "recorded_bands": [
+    701213,
+    509014,
+    432482,
+    381322,
+    419946,
+    24708,
+    146747
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-35.mnsd",
+   "seed": 9303500000,
+   "games": 7454,
+   "items": 3322646,
+   "plies": 3315192,
+   "endings": {
+    "royal_capture": 5843,
+    "bare_king_win": 832,
+    "repetition_draw": 773,
+    "bare_king_draw": 6
+   },
+   "valued": 3225520,
+   "marks": {
+    "none": 2662099,
+    "mate_band": 38611,
+    "tactical": 514768,
+    "repetition": 10042,
+    "check": 0
+   },
+   "recorded_bands": [
+    702903,
+    519865,
+    457824,
+    395177,
+    420750,
+    24083,
+    141497
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-36.mnsd",
+   "seed": 9303600000,
+   "games": 7458,
+   "items": 3248847,
+   "plies": 3241389,
+   "endings": {
+    "bare_king_win": 818,
+    "royal_capture": 5798,
+    "repetition_draw": 839,
+    "bare_king_draw": 3
+   },
+   "valued": 3151186,
+   "marks": {
+    "none": 2597107,
+    "mate_band": 37927,
+    "tactical": 505520,
+    "repetition": 10632,
+    "check": 0
+   },
+   "recorded_bands": [
+    697961,
+    510972,
+    437540,
+    381169,
+    411221,
+    22153,
+    136091
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-37.mnsd",
+   "seed": 9303700000,
+   "games": 7462,
+   "items": 3288219,
+   "plies": 3280757,
+   "endings": {
+    "royal_capture": 5782,
+    "repetition_draw": 814,
+    "bare_king_win": 865,
+    "bare_king_draw": 1
+   },
+   "valued": 3191335,
+   "marks": {
+    "none": 2632145,
+    "mate_band": 38322,
+    "tactical": 510265,
+    "repetition": 10603,
+    "check": 0
+   },
+   "recorded_bands": [
+    712499,
+    517293,
+    449106,
+    391683,
+    401236,
+    22442,
+    137886
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-38.mnsd",
+   "seed": 9303800000,
+   "games": 7464,
+   "items": 3324300,
+   "plies": 3316836,
+   "endings": {
+    "bare_king_win": 875,
+    "royal_capture": 5798,
+    "repetition_draw": 789,
+    "bare_king_draw": 2
+   },
+   "valued": 3227499,
+   "marks": {
+    "none": 2664373,
+    "mate_band": 38382,
+    "tactical": 514657,
+    "repetition": 10087,
+    "check": 0
+   },
+   "recorded_bands": [
+    717877,
+    523978,
+    447643,
+    391443,
+    420252,
+    23521,
+    139659
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-39.mnsd",
+   "seed": 9303900000,
+   "games": 7471,
+   "items": 3297879,
+   "plies": 3290408,
+   "endings": {
+    "royal_capture": 5810,
+    "repetition_draw": 839,
+    "bare_king_win": 817,
+    "bare_king_draw": 5
+   },
+   "valued": 3200864,
+   "marks": {
+    "none": 2643711,
+    "mate_band": 38400,
+    "tactical": 508216,
+    "repetition": 10537,
+    "check": 0
+   },
+   "recorded_bands": [
+    704414,
+    509090,
+    449147,
+    392580,
+    428824,
+    22872,
+    136784
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-40.mnsd",
+   "seed": 9304000000,
+   "games": 7462,
+   "items": 3300770,
+   "plies": 3293308,
+   "endings": {
+    "repetition_draw": 800,
+    "royal_capture": 5791,
+    "bare_king_win": 865,
+    "bare_king_draw": 6
+   },
+   "valued": 3203768,
+   "marks": {
+    "none": 2643701,
+    "mate_band": 38375,
+    "tactical": 511272,
+    "repetition": 10420,
+    "check": 0
+   },
+   "recorded_bands": [
+    701026,
+    525229,
+    456805,
+    378430,
+    418767,
+    23630,
+    139814
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-41.mnsd",
+   "seed": 9304100000,
+   "games": 7450,
+   "items": 3310398,
+   "plies": 3302948,
+   "endings": {
+    "royal_capture": 5796,
+    "repetition_draw": 798,
+    "bare_king_win": 852,
+    "bare_king_draw": 4
+   },
+   "valued": 3213476,
+   "marks": {
+    "none": 2652834,
+    "mate_band": 38556,
+    "tactical": 511497,
+    "repetition": 10589,
+    "check": 0
+   },
+   "recorded_bands": [
+    711113,
+    533872,
+    446333,
+    387946,
+    404353,
+    22374,
+    146843
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-42.mnsd",
+   "seed": 9304200000,
+   "games": 7466,
+   "items": 3316671,
+   "plies": 3309205,
+   "endings": {
+    "royal_capture": 5874,
+    "repetition_draw": 750,
+    "bare_king_win": 836,
+    "bare_king_draw": 6
+   },
+   "valued": 3219889,
+   "marks": {
+    "none": 2658525,
+    "mate_band": 38821,
+    "tactical": 512626,
+    "repetition": 9917,
+    "check": 0
+   },
+   "recorded_bands": [
+    701972,
+    524288,
+    459358,
+    399492,
+    416151,
+    23679,
+    133585
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-43.mnsd",
+   "seed": 9304300000,
+   "games": 7459,
+   "items": 3299424,
+   "plies": 3291965,
+   "endings": {
+    "royal_capture": 5734,
+    "bare_king_win": 888,
+    "repetition_draw": 834,
+    "bare_king_draw": 3
+   },
+   "valued": 3202785,
+   "marks": {
+    "none": 2644570,
+    "mate_band": 38140,
+    "tactical": 509440,
+    "repetition": 10635,
+    "check": 0
+   },
+   "recorded_bands": [
+    724978,
+    521699,
+    447314,
+    386744,
+    408489,
+    22024,
+    133322
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-44.mnsd",
+   "seed": 9304400000,
+   "games": 7461,
+   "items": 3294180,
+   "plies": 3286719,
+   "endings": {
+    "royal_capture": 5839,
+    "bare_king_win": 830,
+    "repetition_draw": 789,
+    "bare_king_draw": 3
+   },
+   "valued": 3197512,
+   "marks": {
+    "none": 2636288,
+    "mate_band": 38552,
+    "tactical": 512325,
+    "repetition": 10347,
+    "check": 0
+   },
+   "recorded_bands": [
+    709272,
+    504430,
+    446054,
+    391564,
+    417282,
+    23202,
+    144484
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-45.mnsd",
+   "seed": 9304500000,
+   "games": 7464,
+   "items": 3340403,
+   "plies": 3332939,
+   "endings": {
+    "royal_capture": 5858,
+    "repetition_draw": 763,
+    "bare_king_win": 839,
+    "bare_king_draw": 4
+   },
+   "valued": 3243556,
+   "marks": {
+    "none": 2681051,
+    "mate_band": 39160,
+    "tactical": 513192,
+    "repetition": 10153,
+    "check": 0
+   },
+   "recorded_bands": [
+    711344,
+    524193,
+    470494,
+    401873,
+    416695,
+    21990,
+    134462
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-46.mnsd",
+   "seed": 9304600000,
+   "games": 7460,
+   "items": 3288980,
+   "plies": 3281520,
+   "endings": {
+    "royal_capture": 5804,
+    "repetition_draw": 789,
+    "bare_king_win": 863,
+    "bare_king_draw": 4
+   },
+   "valued": 3191917,
+   "marks": {
+    "none": 2634169,
+    "mate_band": 38851,
+    "tactical": 508463,
+    "repetition": 10434,
+    "check": 0
+   },
+   "recorded_bands": [
+    696652,
+    514306,
+    455840,
+    396843,
+    410514,
+    24162,
+    135852
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-47.mnsd",
+   "seed": 9304700000,
+   "games": 7464,
+   "items": 3311850,
+   "plies": 3304386,
+   "endings": {
+    "royal_capture": 5837,
+    "bare_king_win": 822,
+    "repetition_draw": 800,
+    "bare_king_draw": 5
+   },
+   "valued": 3215072,
+   "marks": {
+    "none": 2654821,
+    "mate_band": 38484,
+    "tactical": 511180,
+    "repetition": 10587,
+    "check": 0
+   },
+   "recorded_bands": [
+    709489,
+    520876,
+    461479,
+    394985,
+    405377,
+    22700,
+    139915
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-48.mnsd",
+   "seed": 9304800000,
+   "games": 7468,
+   "items": 3292865,
+   "plies": 3285397,
+   "endings": {
+    "royal_capture": 5797,
+    "repetition_draw": 826,
+    "bare_king_win": 841,
+    "bare_king_draw": 4
+   },
+   "valued": 3195511,
+   "marks": {
+    "none": 2636302,
+    "mate_band": 38211,
+    "tactical": 510483,
+    "repetition": 10515,
+    "check": 0
+   },
+   "recorded_bands": [
+    699205,
+    527912,
+    456239,
+    379144,
+    408822,
+    22787,
+    142193
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-49.mnsd",
+   "seed": 9304900000,
+   "games": 7465,
+   "items": 3274385,
+   "plies": 3266920,
+   "endings": {
+    "royal_capture": 5812,
+    "bare_king_win": 824,
+    "repetition_draw": 824,
+    "bare_king_draw": 5
+   },
+   "valued": 3177443,
+   "marks": {
+    "none": 2618642,
+    "mate_band": 38296,
+    "tactical": 509981,
+    "repetition": 10524,
+    "check": 0
+   },
+   "recorded_bands": [
+    710544,
+    513282,
+    447034,
+    386469,
+    403449,
+    21952,
+    135912
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-50.mnsd",
+   "seed": 9305000000,
+   "games": 7456,
+   "items": 3313511,
+   "plies": 3306055,
+   "endings": {
+    "royal_capture": 5760,
+    "bare_king_win": 867,
+    "repetition_draw": 827,
+    "bare_king_draw": 2
+   },
+   "valued": 3216762,
+   "marks": {
+    "none": 2659016,
+    "mate_band": 38309,
+    "tactical": 508754,
+    "repetition": 10683,
+    "check": 0
+   },
+   "recorded_bands": [
+    705212,
+    521019,
+    461808,
+    387023,
+    417443,
+    22731,
+    143780
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-51.mnsd",
+   "seed": 9305100000,
+   "games": 7459,
+   "items": 3282954,
+   "plies": 3275495,
+   "endings": {
+    "royal_capture": 5781,
+    "bare_king_win": 831,
+    "repetition_draw": 844,
+    "bare_king_draw": 3
+   },
+   "valued": 3185788,
+   "marks": {
+    "none": 2629657,
+    "mate_band": 38536,
+    "tactical": 506769,
+    "repetition": 10826,
+    "check": 0
+   },
+   "recorded_bands": [
+    709286,
+    511631,
+    426198,
+    389497,
+    427459,
+    25680,
+    139906
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-52.mnsd",
+   "seed": 9305200000,
+   "games": 7463,
+   "items": 3308643,
+   "plies": 3301180,
+   "endings": {
+    "royal_capture": 5809,
+    "repetition_draw": 802,
+    "bare_king_win": 843,
+    "bare_king_draw": 9
+   },
+   "valued": 3211813,
+   "marks": {
+    "none": 2652441,
+    "mate_band": 38576,
+    "tactical": 510518,
+    "repetition": 10278,
+    "check": 0
+   },
+   "recorded_bands": [
+    707019,
+    511595,
+    468026,
+    386734,
+    417194,
+    23386,
+    138487
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-53.mnsd",
+   "seed": 9305300000,
+   "games": 7458,
+   "items": 3283467,
+   "plies": 3276009,
+   "endings": {
+    "royal_capture": 5792,
+    "repetition_draw": 795,
+    "bare_king_win": 867,
+    "bare_king_draw": 4
+   },
+   "valued": 3186412,
+   "marks": {
+    "none": 2626605,
+    "mate_band": 38374,
+    "tactical": 511037,
+    "repetition": 10396,
+    "check": 0
+   },
+   "recorded_bands": [
+    696141,
+    505881,
+    449061,
+    393143,
+    417335,
+    23564,
+    141480
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-54.mnsd",
+   "seed": 9305400000,
+   "games": 7458,
+   "items": 3292262,
+   "plies": 3284804,
+   "endings": {
+    "bare_king_win": 856,
+    "royal_capture": 5827,
+    "repetition_draw": 774,
+    "bare_king_draw": 1
+   },
+   "valued": 3195165,
+   "marks": {
+    "none": 2637355,
+    "mate_band": 38358,
+    "tactical": 509294,
+    "repetition": 10158,
+    "check": 0
+   },
+   "recorded_bands": [
+    695337,
+    511503,
+    452164,
+    393118,
+    425164,
+    22322,
+    137747
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-55.mnsd",
+   "seed": 9305500000,
+   "games": 7461,
+   "items": 3278629,
+   "plies": 3271168,
+   "endings": {
+    "royal_capture": 5776,
+    "repetition_draw": 858,
+    "bare_king_win": 823,
+    "bare_king_draw": 4
+   },
+   "valued": 3182099,
+   "marks": {
+    "none": 2627595,
+    "mate_band": 37906,
+    "tactical": 505727,
+    "repetition": 10871,
+    "check": 0
+   },
+   "recorded_bands": [
+    720794,
+    512107,
+    449867,
+    376735,
+    405422,
+    21693,
+    140977
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-56.mnsd",
+   "seed": 9305600000,
+   "games": 7452,
+   "items": 3251088,
+   "plies": 3243636,
+   "endings": {
+    "royal_capture": 5811,
+    "bare_king_win": 817,
+    "repetition_draw": 818,
+    "bare_king_draw": 6
+   },
+   "valued": 3154223,
+   "marks": {
+    "none": 2597800,
+    "mate_band": 38663,
+    "tactical": 507175,
+    "repetition": 10585,
+    "check": 0
+   },
+   "recorded_bands": [
+    698809,
+    500514,
+    445760,
+    376034,
+    417194,
+    22211,
+    137278
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-57.mnsd",
+   "seed": 9305700000,
+   "games": 7453,
+   "items": 3282886,
+   "plies": 3275433,
+   "endings": {
+    "royal_capture": 5766,
+    "bare_king_win": 837,
+    "repetition_draw": 845,
+    "bare_king_draw": 5
+   },
+   "valued": 3185791,
+   "marks": {
+    "none": 2629417,
+    "mate_band": 38125,
+    "tactical": 507349,
+    "repetition": 10900,
+    "check": 0
+   },
+   "recorded_bands": [
+    702438,
+    520218,
+    437744,
+    388904,
+    414166,
+    25360,
+    140587
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-58.mnsd",
+   "seed": 9305800000,
+   "games": 7454,
+   "items": 3281876,
+   "plies": 3274422,
+   "endings": {
+    "bare_king_win": 871,
+    "royal_capture": 5809,
+    "repetition_draw": 769,
+    "bare_king_draw": 5
+   },
+   "valued": 3184878,
+   "marks": {
+    "none": 2625283,
+    "mate_band": 38530,
+    "tactical": 510928,
+    "repetition": 10137,
+    "check": 0
+   },
+   "recorded_bands": [
+    696850,
+    522962,
+    445994,
+    384653,
+    412303,
+    23712,
+    138809
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-59.mnsd",
+   "seed": 9305900000,
+   "games": 7452,
+   "items": 3280532,
+   "plies": 3273080,
+   "endings": {
+    "repetition_draw": 848,
+    "royal_capture": 5762,
+    "bare_king_win": 836,
+    "bare_king_draw": 6
+   },
+   "valued": 3183636,
+   "marks": {
+    "none": 2626782,
+    "mate_band": 38095,
+    "tactical": 507872,
+    "repetition": 10887,
+    "check": 0
+   },
+   "recorded_bands": [
+    709792,
+    503539,
+    449964,
+    384997,
+    411915,
+    24030,
+    142545
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-60.mnsd",
+   "seed": 9306000000,
+   "games": 7470,
+   "items": 3291735,
+   "plies": 3284265,
+   "endings": {
+    "royal_capture": 5789,
+    "bare_king_win": 808,
+    "repetition_draw": 869,
+    "bare_king_draw": 4
+   },
+   "valued": 3195080,
+   "marks": {
+    "none": 2638614,
+    "mate_band": 38162,
+    "tactical": 507513,
+    "repetition": 10791,
+    "check": 0
+   },
+   "recorded_bands": [
+    698029,
+    513315,
+    454925,
+    388963,
+    420697,
+    23711,
+    138974
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-61.mnsd",
+   "seed": 9306100000,
+   "games": 7463,
+   "items": 3321547,
+   "plies": 3314084,
+   "endings": {
+    "repetition_draw": 814,
+    "royal_capture": 5771,
+    "bare_king_win": 865,
+    "bare_king_draw": 13
+   },
+   "valued": 3224310,
+   "marks": {
+    "none": 2663832,
+    "mate_band": 38609,
+    "tactical": 511350,
+    "repetition": 10519,
+    "check": 0
+   },
+   "recorded_bands": [
+    719946,
+    512412,
+    458242,
+    400500,
+    415372,
+    22612,
+    134748
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-62.mnsd",
+   "seed": 9306200000,
+   "games": 7462,
+   "items": 3304592,
+   "plies": 3297130,
+   "endings": {
+    "royal_capture": 5794,
+    "bare_king_win": 859,
+    "repetition_draw": 807,
+    "bare_king_draw": 2
+   },
+   "valued": 3207650,
+   "marks": {
+    "none": 2647957,
+    "mate_band": 38482,
+    "tactical": 510938,
+    "repetition": 10273,
+    "check": 0
+   },
+   "recorded_bands": [
+    712339,
+    517524,
+    440804,
+    379698,
+    434859,
+    23605,
+    139128
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-63.mnsd",
+   "seed": 9306300000,
+   "games": 7464,
+   "items": 3269627,
+   "plies": 3262163,
+   "endings": {
+    "bare_king_win": 861,
+    "repetition_draw": 833,
+    "royal_capture": 5767,
+    "bare_king_draw": 3
+   },
+   "valued": 3172547,
+   "marks": {
+    "none": 2615544,
+    "mate_band": 38168,
+    "tactical": 508227,
+    "repetition": 10608,
+    "check": 0
+   },
+   "recorded_bands": [
+    703860,
+    509766,
+    445639,
+    380322,
+    414824,
+    22803,
+    138330
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-64.mnsd",
+   "seed": 9306400000,
+   "games": 7466,
+   "items": 3258207,
+   "plies": 3250741,
+   "endings": {
+    "royal_capture": 5778,
+    "repetition_draw": 876,
+    "bare_king_win": 812
+   },
+   "valued": 3161464,
+   "marks": {
+    "none": 2608107,
+    "mate_band": 38297,
+    "tactical": 504329,
+    "repetition": 10731,
+    "check": 0
+   },
+   "recorded_bands": [
+    690886,
+    508128,
+    444746,
+    377126,
+    422645,
+    23273,
+    141303
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-65.mnsd",
+   "seed": 9306500000,
+   "games": 7471,
+   "items": 3311000,
+   "plies": 3303529,
+   "endings": {
+    "royal_capture": 5752,
+    "bare_king_win": 838,
+    "repetition_draw": 878,
+    "bare_king_draw": 3
+   },
+   "valued": 3213874,
+   "marks": {
+    "none": 2652647,
+    "mate_band": 38369,
+    "tactical": 511939,
+    "repetition": 10919,
+    "check": 0
+   },
+   "recorded_bands": [
+    709361,
+    505493,
+    460702,
+    398560,
+    415904,
+    25139,
+    137488
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-66.mnsd",
+   "seed": 9306600000,
+   "games": 7464,
+   "items": 3263356,
+   "plies": 3255892,
+   "endings": {
+    "royal_capture": 5778,
+    "bare_king_win": 858,
+    "repetition_draw": 823,
+    "bare_king_draw": 5
+   },
+   "valued": 3166620,
+   "marks": {
+    "none": 2609875,
+    "mate_band": 38412,
+    "tactical": 507800,
+    "repetition": 10533,
+    "check": 0
+   },
+   "recorded_bands": [
+    689380,
+    506420,
+    435521,
+    396661,
+    421014,
+    25442,
+    135437
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-67.mnsd",
+   "seed": 9306700000,
+   "games": 7451,
+   "items": 3301498,
+   "plies": 3294047,
+   "endings": {
+    "royal_capture": 5775,
+    "bare_king_win": 889,
+    "repetition_draw": 785,
+    "bare_king_draw": 2
+   },
+   "valued": 3204455,
+   "marks": {
+    "none": 2645155,
+    "mate_band": 38325,
+    "tactical": 510792,
+    "repetition": 10183,
+    "check": 0
+   },
+   "recorded_bands": [
+    689978,
+    517664,
+    453303,
+    393414,
+    423581,
+    25649,
+    141566
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-68.mnsd",
+   "seed": 9306800000,
+   "games": 7455,
+   "items": 3303131,
+   "plies": 3295676,
+   "endings": {
+    "royal_capture": 5825,
+    "bare_king_win": 820,
+    "repetition_draw": 809,
+    "bare_king_draw": 1
+   },
+   "valued": 3206473,
+   "marks": {
+    "none": 2645708,
+    "mate_band": 38703,
+    "tactical": 511690,
+    "repetition": 10372,
+    "check": 0
+   },
+   "recorded_bands": [
+    712042,
+    520652,
+    454818,
+    378351,
+    419224,
+    23099,
+    137522
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-69.mnsd",
+   "seed": 9306900000,
+   "games": 7458,
+   "items": 3300496,
+   "plies": 3293038,
+   "endings": {
+    "bare_king_win": 848,
+    "royal_capture": 5772,
+    "repetition_draw": 834,
+    "bare_king_draw": 4
+   },
+   "valued": 3203749,
+   "marks": {
+    "none": 2647610,
+    "mate_band": 38224,
+    "tactical": 507302,
+    "repetition": 10613,
+    "check": 0
+   },
+   "recorded_bands": [
+    724017,
+    517481,
+    447865,
+    385813,
+    413446,
+    23262,
+    135726
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-70.mnsd",
+   "seed": 9307000000,
+   "games": 7460,
+   "items": 3281778,
+   "plies": 3274318,
+   "endings": {
+    "royal_capture": 5800,
+    "repetition_draw": 817,
+    "bare_king_win": 841,
+    "bare_king_draw": 2
+   },
+   "valued": 3184828,
+   "marks": {
+    "none": 2626619,
+    "mate_band": 38658,
+    "tactical": 509073,
+    "repetition": 10478,
+    "check": 0
+   },
+   "recorded_bands": [
+    714114,
+    516962,
+    447658,
+    389615,
+    400496,
+    21806,
+    135968
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-71.mnsd",
+   "seed": 9307100000,
+   "games": 7441,
+   "items": 3281213,
+   "plies": 3273772,
+   "endings": {
+    "royal_capture": 5806,
+    "bare_king_win": 798,
+    "repetition_draw": 831,
+    "bare_king_draw": 6
+   },
+   "valued": 3184566,
+   "marks": {
+    "none": 2627652,
+    "mate_band": 38549,
+    "tactical": 507709,
+    "repetition": 10656,
+    "check": 0
+   },
+   "recorded_bands": [
+    707125,
+    507383,
+    445434,
+    387403,
+    416929,
+    24804,
+    138574
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-72.mnsd",
+   "seed": 9307200000,
+   "games": 7458,
+   "items": 3290675,
+   "plies": 3283217,
+   "endings": {
+    "royal_capture": 5798,
+    "bare_king_win": 858,
+    "repetition_draw": 798,
+    "bare_king_draw": 4
+   },
+   "valued": 3193529,
+   "marks": {
+    "none": 2634009,
+    "mate_band": 38417,
+    "tactical": 510795,
+    "repetition": 10308,
+    "check": 0
+   },
+   "recorded_bands": [
+    702313,
+    512360,
+    449877,
+    394963,
+    413089,
+    21897,
+    139510
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-73.mnsd",
+   "seed": 9307300000,
+   "games": 7450,
+   "items": 3289590,
+   "plies": 3282140,
+   "endings": {
+    "royal_capture": 5758,
+    "repetition_draw": 867,
+    "bare_king_win": 824,
+    "bare_king_draw": 1
+   },
+   "valued": 3192961,
+   "marks": {
+    "none": 2636495,
+    "mate_band": 38149,
+    "tactical": 507216,
+    "repetition": 11101,
+    "check": 0
+   },
+   "recorded_bands": [
+    715817,
+    523667,
+    443900,
+    386700,
+    407161,
+    22136,
+    137114
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-74.mnsd",
+   "seed": 9307400000,
+   "games": 7469,
+   "items": 3308359,
+   "plies": 3300890,
+   "endings": {
+    "royal_capture": 5818,
+    "repetition_draw": 796,
+    "bare_king_win": 849,
+    "bare_king_draw": 6
+   },
+   "valued": 3210884,
+   "marks": {
+    "none": 2650978,
+    "mate_band": 38308,
+    "tactical": 511113,
+    "repetition": 10485,
+    "check": 0
+   },
+   "recorded_bands": [
+    712327,
+    515373,
+    450296,
+    386839,
+    422995,
+    23183,
+    139965
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-75.mnsd",
+   "seed": 9307500000,
+   "games": 7464,
+   "items": 3295944,
+   "plies": 3288480,
+   "endings": {
+    "bare_king_win": 840,
+    "royal_capture": 5817,
+    "repetition_draw": 806,
+    "bare_king_draw": 1
+   },
+   "valued": 3199052,
+   "marks": {
+    "none": 2640836,
+    "mate_band": 38474,
+    "tactical": 509363,
+    "repetition": 10379,
+    "check": 0
+   },
+   "recorded_bands": [
+    699811,
+    512751,
+    448127,
+    392486,
+    424324,
+    24519,
+    138818
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-76.mnsd",
+   "seed": 9307600000,
+   "games": 7457,
+   "items": 3289803,
+   "plies": 3282346,
+   "endings": {
+    "repetition_draw": 772,
+    "royal_capture": 5814,
+    "bare_king_win": 863,
+    "bare_king_draw": 8
+   },
+   "valued": 3192610,
+   "marks": {
+    "none": 2631997,
+    "mate_band": 38740,
+    "tactical": 511842,
+    "repetition": 10031,
+    "check": 0
+   },
+   "recorded_bands": [
+    699830,
+    516755,
+    443221,
+    401988,
+    408923,
+    22351,
+    138929
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-77.mnsd",
+   "seed": 9307700000,
+   "games": 7468,
+   "items": 3314799,
+   "plies": 3307331,
+   "endings": {
+    "royal_capture": 5791,
+    "repetition_draw": 818,
+    "bare_king_win": 856,
+    "bare_king_draw": 3
+   },
+   "valued": 3217511,
+   "marks": {
+    "none": 2657685,
+    "mate_band": 38574,
+    "tactical": 510747,
+    "repetition": 10505,
+    "check": 0
+   },
+   "recorded_bands": [
+    702259,
+    519004,
+    443259,
+    395661,
+    431869,
+    23673,
+    141960
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-78.mnsd",
+   "seed": 9307800000,
+   "games": 7464,
+   "items": 3274741,
+   "plies": 3267277,
+   "endings": {
+    "royal_capture": 5765,
+    "bare_king_win": 865,
+    "repetition_draw": 833,
+    "bare_king_draw": 1
+   },
+   "valued": 3178018,
+   "marks": {
+    "none": 2620706,
+    "mate_band": 38140,
+    "tactical": 508523,
+    "repetition": 10649,
+    "check": 0
+   },
+   "recorded_bands": [
+    704386,
+    499994,
+    441386,
+    389989,
+    420829,
+    21371,
+    142751
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-79.mnsd",
+   "seed": 9307900000,
+   "games": 7449,
+   "items": 3297688,
+   "plies": 3290239,
+   "endings": {
+    "bare_king_win": 841,
+    "royal_capture": 5795,
+    "repetition_draw": 808,
+    "bare_king_draw": 5
+   },
+   "valued": 3200824,
+   "marks": {
+    "none": 2642500,
+    "mate_band": 38401,
+    "tactical": 509401,
+    "repetition": 10522,
+    "check": 0
+   },
+   "recorded_bands": [
+    707369,
+    530858,
+    449311,
+    381049,
+    413160,
+    22450,
+    138303
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-80.mnsd",
+   "seed": 9308000000,
+   "games": 7462,
+   "items": 3303350,
+   "plies": 3295888,
+   "endings": {
+    "repetition_draw": 821,
+    "royal_capture": 5793,
+    "bare_king_win": 846,
+    "bare_king_draw": 2
+   },
+   "valued": 3206340,
+   "marks": {
+    "none": 2647034,
+    "mate_band": 38469,
+    "tactical": 510214,
+    "repetition": 10623,
+    "check": 0
+   },
+   "recorded_bands": [
+    716817,
+    509393,
+    444831,
+    399818,
+    418337,
+    22462,
+    135376
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-81.mnsd",
+   "seed": 9308100000,
+   "games": 7466,
+   "items": 3252199,
+   "plies": 3244733,
+   "endings": {
+    "repetition_draw": 832,
+    "royal_capture": 5818,
+    "bare_king_win": 812,
+    "bare_king_draw": 4
+   },
+   "valued": 3155278,
+   "marks": {
+    "none": 2599629,
+    "mate_band": 38335,
+    "tactical": 506675,
+    "repetition": 10639,
+    "check": 0
+   },
+   "recorded_bands": [
+    708643,
+    502140,
+    444932,
+    373800,
+    408448,
+    21808,
+    139858
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-82.mnsd",
+   "seed": 9308200000,
+   "games": 7467,
+   "items": 3317155,
+   "plies": 3309688,
+   "endings": {
+    "royal_capture": 5825,
+    "bare_king_win": 858,
+    "repetition_draw": 783,
+    "bare_king_draw": 1
+   },
+   "valued": 3220249,
+   "marks": {
+    "none": 2659709,
+    "mate_band": 38563,
+    "tactical": 511479,
+    "repetition": 10498,
+    "check": 0
+   },
+   "recorded_bands": [
+    714158,
+    517784,
+    457277,
+    397592,
+    411260,
+    24433,
+    137205
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-83.mnsd",
+   "seed": 9308300000,
+   "games": 7453,
+   "items": 3283632,
+   "plies": 3276179,
+   "endings": {
+    "royal_capture": 5806,
+    "repetition_draw": 854,
+    "bare_king_win": 786,
+    "bare_king_draw": 7
+   },
+   "valued": 3186766,
+   "marks": {
+    "none": 2629646,
+    "mate_band": 38207,
+    "tactical": 508176,
+    "repetition": 10737,
+    "check": 0
+   },
+   "recorded_bands": [
+    709748,
+    521406,
+    460722,
+    373283,
+    406234,
+    22625,
+    135628
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-84.mnsd",
+   "seed": 9308400000,
+   "games": 7467,
+   "items": 3299408,
+   "plies": 3291941,
+   "endings": {
+    "royal_capture": 5762,
+    "repetition_draw": 815,
+    "bare_king_win": 886,
+    "bare_king_draw": 4
+   },
+   "valued": 3202490,
+   "marks": {
+    "none": 2643366,
+    "mate_band": 38198,
+    "tactical": 510447,
+    "repetition": 10479,
+    "check": 0
+   },
+   "recorded_bands": [
+    714156,
+    512381,
+    444360,
+    395769,
+    414947,
+    22870,
+    138883
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-85.mnsd",
+   "seed": 9308500000,
+   "games": 7463,
+   "items": 3271882,
+   "plies": 3264419,
+   "endings": {
+    "bare_king_win": 847,
+    "royal_capture": 5778,
+    "repetition_draw": 831,
+    "bare_king_draw": 7
+   },
+   "valued": 3174494,
+   "marks": {
+    "none": 2618160,
+    "mate_band": 38288,
+    "tactical": 507431,
+    "repetition": 10615,
+    "check": 0
+   },
+   "recorded_bands": [
+    701541,
+    512243,
+    445456,
+    384478,
+    409682,
+    23001,
+    141759
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-86.mnsd",
+   "seed": 9308600000,
+   "games": 7457,
+   "items": 3299036,
+   "plies": 3291579,
+   "endings": {
+    "repetition_draw": 860,
+    "royal_capture": 5728,
+    "bare_king_win": 868,
+    "bare_king_draw": 1
+   },
+   "valued": 3201823,
+   "marks": {
+    "none": 2643808,
+    "mate_band": 37941,
+    "tactical": 509231,
+    "repetition": 10843,
+    "check": 0
+   },
+   "recorded_bands": [
+    704011,
+    515414,
+    447885,
+    395078,
+    421210,
+    22124,
+    138086
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-87.mnsd",
+   "seed": 9308700000,
+   "games": 7470,
+   "items": 3267338,
+   "plies": 3259868,
+   "endings": {
+    "royal_capture": 5783,
+    "bare_king_win": 836,
+    "repetition_draw": 848,
+    "bare_king_draw": 3
+   },
+   "valued": 3170141,
+   "marks": {
+    "none": 2612446,
+    "mate_band": 38300,
+    "tactical": 508650,
+    "repetition": 10745,
+    "check": 0
+   },
+   "recorded_bands": [
+    695255,
+    507889,
+    449840,
+    382907,
+    413787,
+    23777,
+    138991
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-88.mnsd",
+   "seed": 9308800000,
+   "games": 7467,
+   "items": 3287969,
+   "plies": 3280502,
+   "endings": {
+    "royal_capture": 5787,
+    "bare_king_win": 836,
+    "repetition_draw": 835,
+    "bare_king_draw": 9
+   },
+   "valued": 3190641,
+   "marks": {
+    "none": 2633126,
+    "mate_band": 38205,
+    "tactical": 508736,
+    "repetition": 10574,
+    "check": 0
+   },
+   "recorded_bands": [
+    697146,
+    510430,
+    443285,
+    396132,
+    421458,
+    24590,
+    140085
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-89.mnsd",
+   "seed": 9308900000,
+   "games": 7453,
+   "items": 3273335,
+   "plies": 3265882,
+   "endings": {
+    "repetition_draw": 841,
+    "royal_capture": 5781,
+    "bare_king_win": 828,
+    "bare_king_draw": 3
+   },
+   "valued": 3176492,
+   "marks": {
+    "none": 2620391,
+    "mate_band": 38182,
+    "tactical": 507353,
+    "repetition": 10566,
+    "check": 0
+   },
+   "recorded_bands": [
+    709893,
+    509134,
+    435394,
+    376393,
+    429214,
+    21282,
+    139081
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-90.mnsd",
+   "seed": 9309000000,
+   "games": 7453,
+   "items": 3283604,
+   "plies": 3276151,
+   "endings": {
+    "royal_capture": 5728,
+    "bare_king_win": 863,
+    "repetition_draw": 857,
+    "bare_king_draw": 5
+   },
+   "valued": 3186489,
+   "marks": {
+    "none": 2629862,
+    "mate_band": 38179,
+    "tactical": 507642,
+    "repetition": 10806,
+    "check": 0
+   },
+   "recorded_bands": [
+    701835,
+    504654,
+    450067,
+    390661,
+    427126,
+    21481,
+    134038
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-91.mnsd",
+   "seed": 9309100000,
+   "games": 7458,
+   "items": 3342199,
+   "plies": 3334741,
+   "endings": {
+    "royal_capture": 5779,
+    "bare_king_win": 855,
+    "repetition_draw": 818,
+    "bare_king_draw": 6
+   },
+   "valued": 3245280,
+   "marks": {
+    "none": 2684002,
+    "mate_band": 38707,
+    "tactical": 511830,
+    "repetition": 10741,
+    "check": 0
+   },
+   "recorded_bands": [
+    713697,
+    509151,
+    464301,
+    422035,
+    412100,
+    24459,
+    138259
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-92.mnsd",
+   "seed": 9309200000,
+   "games": 7452,
+   "items": 3282688,
+   "plies": 3275236,
+   "endings": {
+    "royal_capture": 5745,
+    "bare_king_win": 859,
+    "repetition_draw": 845,
+    "bare_king_draw": 3
+   },
+   "valued": 3185502,
+   "marks": {
+    "none": 2627936,
+    "mate_band": 38332,
+    "tactical": 508490,
+    "repetition": 10744,
+    "check": 0
+   },
+   "recorded_bands": [
+    708389,
+    498282,
+    453911,
+    398688,
+    411978,
+    22673,
+    134015
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-93.mnsd",
+   "seed": 9309300000,
+   "games": 7458,
+   "items": 3267485,
+   "plies": 3260027,
+   "endings": {
+    "royal_capture": 5781,
+    "bare_king_win": 838,
+    "repetition_draw": 833,
+    "bare_king_draw": 6
+   },
+   "valued": 3170583,
+   "marks": {
+    "none": 2612806,
+    "mate_band": 38147,
+    "tactical": 509086,
+    "repetition": 10544,
+    "check": 0
+   },
+   "recorded_bands": [
+    708632,
+    505911,
+    431649,
+    394394,
+    416945,
+    20865,
+    134410
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-94.mnsd",
+   "seed": 9309400000,
+   "games": 7460,
+   "items": 3281205,
+   "plies": 3273745,
+   "endings": {
+    "royal_capture": 5759,
+    "repetition_draw": 826,
+    "bare_king_win": 871,
+    "bare_king_draw": 4
+   },
+   "valued": 3184267,
+   "marks": {
+    "none": 2625110,
+    "mate_band": 38497,
+    "tactical": 510101,
+    "repetition": 10559,
+    "check": 0
+   },
+   "recorded_bands": [
+    685550,
+    513278,
+    445127,
+    393346,
+    425159,
+    22943,
+    139707
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-95.mnsd",
+   "seed": 9309500000,
+   "games": 7462,
+   "items": 3305687,
+   "plies": 3298225,
+   "endings": {
+    "royal_capture": 5752,
+    "bare_king_win": 848,
+    "repetition_draw": 855,
+    "bare_king_draw": 7
+   },
+   "valued": 3208659,
+   "marks": {
+    "none": 2650552,
+    "mate_band": 38225,
+    "tactical": 509010,
+    "repetition": 10872,
+    "check": 0
+   },
+   "recorded_bands": [
+    712042,
+    500975,
+    440620,
+    413589,
+    421298,
+    23321,
+    138707
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-96.mnsd",
+   "seed": 9309600000,
+   "games": 7467,
+   "items": 3332146,
+   "plies": 3324679,
+   "endings": {
+    "royal_capture": 5794,
+    "repetition_draw": 806,
+    "bare_king_win": 862,
+    "bare_king_draw": 5
+   },
+   "valued": 3235362,
+   "marks": {
+    "none": 2674030,
+    "mate_band": 38555,
+    "tactical": 512284,
+    "repetition": 10493,
+    "check": 0
+   },
+   "recorded_bands": [
+    717843,
+    532493,
+    469492,
+    379105,
+    408086,
+    23821,
+    143190
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-97.mnsd",
+   "seed": 9309700000,
+   "games": 7455,
+   "items": 3288602,
+   "plies": 3281147,
+   "endings": {
+    "repetition_draw": 788,
+    "royal_capture": 5840,
+    "bare_king_win": 825,
+    "bare_king_draw": 2
+   },
+   "valued": 3191771,
+   "marks": {
+    "none": 2631253,
+    "mate_band": 38718,
+    "tactical": 511390,
+    "repetition": 10410,
+    "check": 0
+   },
+   "recorded_bands": [
+    712061,
+    516107,
+    446865,
+    388354,
+    402818,
+    25382,
+    139666
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-98.mnsd",
+   "seed": 9309800000,
+   "games": 7456,
+   "items": 3287543,
+   "plies": 3280087,
+   "endings": {
+    "royal_capture": 5769,
+    "repetition_draw": 827,
+    "bare_king_win": 853,
+    "bare_king_draw": 7
+   },
+   "valued": 3190744,
+   "marks": {
+    "none": 2634119,
+    "mate_band": 38313,
+    "tactical": 507850,
+    "repetition": 10462,
+    "check": 0
+   },
+   "recorded_bands": [
+    699345,
+    519068,
+    450998,
+    393449,
+    413453,
+    24131,
+    133675
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-99.mnsd",
+   "seed": 9309900000,
+   "games": 7463,
+   "items": 3337034,
+   "plies": 3329571,
+   "endings": {
+    "royal_capture": 5812,
+    "bare_king_win": 875,
+    "repetition_draw": 771,
+    "bare_king_draw": 5
+   },
+   "valued": 3239686,
+   "marks": {
+    "none": 2678694,
+    "mate_band": 38742,
+    "tactical": 512255,
+    "repetition": 9995,
+    "check": 0
+   },
+   "recorded_bands": [
+    708430,
+    529251,
+    455113,
+    390233,
+    427428,
+    23922,
+    144317
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-100.mnsd",
+   "seed": 9310000000,
+   "games": 7460,
+   "items": 3320364,
+   "plies": 3312904,
+   "endings": {
+    "repetition_draw": 780,
+    "royal_capture": 5821,
+    "bare_king_win": 857,
+    "bare_king_draw": 2
+   },
+   "valued": 3223434,
+   "marks": {
+    "none": 2661189,
+    "mate_band": 38833,
+    "tactical": 513358,
+    "repetition": 10054,
+    "check": 0
+   },
+   "recorded_bands": [
+    704555,
+    517590,
+    463230,
+    388923,
+    423506,
+    22810,
+    140575
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-101.mnsd",
+   "seed": 9310100000,
+   "games": 7451,
+   "items": 3290066,
+   "plies": 3282615,
+   "endings": {
+    "royal_capture": 5792,
+    "bare_king_win": 857,
+    "repetition_draw": 796,
+    "bare_king_draw": 6
+   },
+   "valued": 3193457,
+   "marks": {
+    "none": 2633762,
+    "mate_band": 38515,
+    "tactical": 510845,
+    "repetition": 10335,
+    "check": 0
+   },
+   "recorded_bands": [
+    697246,
+    514688,
+    447442,
+    388311,
+    420666,
+    22854,
+    142555
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-102.mnsd",
+   "seed": 9310200000,
+   "games": 7462,
+   "items": 3319877,
+   "plies": 3312415,
+   "endings": {
+    "royal_capture": 5793,
+    "repetition_draw": 838,
+    "bare_king_win": 827,
+    "bare_king_draw": 4
+   },
+   "valued": 3223057,
+   "marks": {
+    "none": 2665112,
+    "mate_band": 38336,
+    "tactical": 508844,
+    "repetition": 10765,
+    "check": 0
+   },
+   "recorded_bands": [
+    712468,
+    527565,
+    454266,
+    386240,
+    422322,
+    23814,
+    138437
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-103.mnsd",
+   "seed": 9310300000,
+   "games": 7461,
+   "items": 3289315,
+   "plies": 3281854,
+   "endings": {
+    "royal_capture": 5764,
+    "repetition_draw": 835,
+    "bare_king_win": 858,
+    "bare_king_draw": 4
+   },
+   "valued": 3192246,
+   "marks": {
+    "none": 2635516,
+    "mate_band": 38051,
+    "tactical": 507823,
+    "repetition": 10856,
+    "check": 0
+   },
+   "recorded_bands": [
+    719323,
+    509966,
+    432620,
+    396944,
+    416327,
+    21317,
+    139019
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-104.mnsd",
+   "seed": 9310400000,
+   "games": 7458,
+   "items": 3295577,
+   "plies": 3288119,
+   "endings": {
+    "royal_capture": 5768,
+    "bare_king_win": 875,
+    "repetition_draw": 810,
+    "bare_king_draw": 5
+   },
+   "valued": 3198694,
+   "marks": {
+    "none": 2639623,
+    "mate_band": 38215,
+    "tactical": 510709,
+    "repetition": 10147,
+    "check": 0
+   },
+   "recorded_bands": [
+    706611,
+    514700,
+    446959,
+    385656,
+    417818,
+    26234,
+    141645
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-105.mnsd",
+   "seed": 9310500000,
+   "games": 7462,
+   "items": 3285596,
+   "plies": 3278134,
+   "endings": {
+    "repetition_draw": 819,
+    "bare_king_win": 807,
+    "royal_capture": 5834,
+    "bare_king_draw": 2
+   },
+   "valued": 3188262,
+   "marks": {
+    "none": 2629139,
+    "mate_band": 38439,
+    "tactical": 510039,
+    "repetition": 10645,
+    "check": 0
+   },
+   "recorded_bands": [
+    702729,
+    523773,
+    444883,
+    377255,
+    415760,
+    23875,
+    140864
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-106.mnsd",
+   "seed": 9310600000,
+   "games": 7454,
+   "items": 3311077,
+   "plies": 3303623,
+   "endings": {
+    "royal_capture": 5810,
+    "bare_king_win": 827,
+    "repetition_draw": 815,
+    "bare_king_draw": 2
+   },
+   "valued": 3214023,
+   "marks": {
+    "none": 2653624,
+    "mate_band": 38645,
+    "tactical": 511151,
+    "repetition": 10603,
+    "check": 0
+   },
+   "recorded_bands": [
+    714771,
+    522937,
+    452766,
+    392127,
+    403434,
+    24634,
+    142955
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-107.mnsd",
+   "seed": 9310700000,
+   "games": 7464,
+   "items": 3292335,
+   "plies": 3284871,
+   "endings": {
+    "bare_king_win": 851,
+    "royal_capture": 5751,
+    "repetition_draw": 856,
+    "bare_king_draw": 6
+   },
+   "valued": 3195552,
+   "marks": {
+    "none": 2638584,
+    "mate_band": 38276,
+    "tactical": 507700,
+    "repetition": 10992,
+    "check": 0
+   },
+   "recorded_bands": [
+    706044,
+    514121,
+    440320,
+    383649,
+    425727,
+    23778,
+    144945
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-108.mnsd",
+   "seed": 9310800000,
+   "games": 7469,
+   "items": 3300622,
+   "plies": 3293153,
+   "endings": {
+    "royal_capture": 5772,
+    "repetition_draw": 829,
+    "bare_king_win": 864,
+    "bare_king_draw": 4
+   },
+   "valued": 3203681,
+   "marks": {
+    "none": 2644207,
+    "mate_band": 38305,
+    "tactical": 510601,
+    "repetition": 10568,
+    "check": 0
+   },
+   "recorded_bands": [
+    700085,
+    523465,
+    454853,
+    388315,
+    413927,
+    25682,
+    137880
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-109.mnsd",
+   "seed": 9310900000,
+   "games": 7453,
+   "items": 3263166,
+   "plies": 3255713,
+   "endings": {
+    "royal_capture": 5808,
+    "bare_king_win": 820,
+    "repetition_draw": 822,
+    "bare_king_draw": 3
+   },
+   "valued": 3166521,
+   "marks": {
+    "none": 2609866,
+    "mate_band": 38474,
+    "tactical": 507733,
+    "repetition": 10448,
+    "check": 0
+   },
+   "recorded_bands": [
+    695989,
+    518456,
+    438626,
+    388319,
+    407268,
+    23462,
+    137746
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-110.mnsd",
+   "seed": 9311000000,
+   "games": 7452,
+   "items": 3289560,
+   "plies": 3282108,
+   "endings": {
+    "royal_capture": 5757,
+    "bare_king_win": 845,
+    "repetition_draw": 847,
+    "bare_king_draw": 3
+   },
+   "valued": 3192397,
+   "marks": {
+    "none": 2635782,
+    "mate_band": 38040,
+    "tactical": 507861,
+    "repetition": 10714,
+    "check": 0
+   },
+   "recorded_bands": [
+    716299,
+    524830,
+    439787,
+    367523,
+    421167,
+    23634,
+    142542
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-111.mnsd",
+   "seed": 9311100000,
+   "games": 7458,
+   "items": 3299488,
+   "plies": 3292030,
+   "endings": {
+    "repetition_draw": 846,
+    "royal_capture": 5790,
+    "bare_king_win": 818,
+    "bare_king_draw": 4
+   },
+   "valued": 3202618,
+   "marks": {
+    "none": 2645721,
+    "mate_band": 38328,
+    "tactical": 507807,
+    "repetition": 10762,
+    "check": 0
+   },
+   "recorded_bands": [
+    703292,
+    507021,
+    461732,
+    401770,
+    408163,
+    23577,
+    140166
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-112.mnsd",
+   "seed": 9311200000,
+   "games": 7465,
+   "items": 3329328,
+   "plies": 3321863,
+   "endings": {
+    "royal_capture": 5784,
+    "repetition_draw": 803,
+    "bare_king_win": 877,
+    "bare_king_draw": 1
+   },
+   "valued": 3232317,
+   "marks": {
+    "none": 2670169,
+    "mate_band": 38661,
+    "tactical": 512993,
+    "repetition": 10494,
+    "check": 0
+   },
+   "recorded_bands": [
+    714134,
+    519474,
+    459496,
+    397300,
+    415442,
+    24167,
+    140156
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-113.mnsd",
+   "seed": 9311300000,
+   "games": 7454,
+   "items": 3299875,
+   "plies": 3292421,
+   "endings": {
+    "royal_capture": 5825,
+    "bare_king_win": 813,
+    "repetition_draw": 806,
+    "bare_king_draw": 10
+   },
+   "valued": 3202931,
+   "marks": {
+    "none": 2643584,
+    "mate_band": 38641,
+    "tactical": 510158,
+    "repetition": 10548,
+    "check": 0
+   },
+   "recorded_bands": [
+    701888,
+    524327,
+    449462,
+    388176,
+    421041,
+    22438,
+    136252
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-114.mnsd",
+   "seed": 9311400000,
+   "games": 7460,
+   "items": 3266989,
+   "plies": 3259529,
+   "endings": {
+    "royal_capture": 5772,
+    "repetition_draw": 864,
+    "bare_king_win": 823,
+    "bare_king_draw": 1
+   },
+   "valued": 3170281,
+   "marks": {
+    "none": 2614245,
+    "mate_band": 38167,
+    "tactical": 506918,
+    "repetition": 10951,
+    "check": 0
+   },
+   "recorded_bands": [
+    699176,
+    513341,
+    443181,
+    386988,
+    411676,
+    25180,
+    134703
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-115.mnsd",
+   "seed": 9311500000,
+   "games": 7460,
+   "items": 3317163,
+   "plies": 3309703,
+   "endings": {
+    "royal_capture": 5740,
+    "repetition_draw": 856,
+    "bare_king_win": 858,
+    "bare_king_draw": 6
+   },
+   "valued": 3220450,
+   "marks": {
+    "none": 2660608,
+    "mate_band": 38238,
+    "tactical": 510648,
+    "repetition": 10956,
+    "check": 0
+   },
+   "recorded_bands": [
+    722116,
+    512185,
+    452501,
+    388092,
+    424156,
+    23142,
+    138416
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-116.mnsd",
+   "seed": 9311600000,
+   "games": 7453,
+   "items": 3282436,
+   "plies": 3274983,
+   "endings": {
+    "bare_king_win": 811,
+    "royal_capture": 5819,
+    "repetition_draw": 821,
+    "bare_king_draw": 2
+   },
+   "valued": 3185400,
+   "marks": {
+    "none": 2627869,
+    "mate_band": 38504,
+    "tactical": 508399,
+    "repetition": 10628,
+    "check": 0
+   },
+   "recorded_bands": [
+    706339,
+    517650,
+    437076,
+    380798,
+    424363,
+    24306,
+    137337
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-117.mnsd",
+   "seed": 9311700000,
+   "games": 7463,
+   "items": 3285718,
+   "plies": 3278255,
+   "endings": {
+    "royal_capture": 5766,
+    "bare_king_win": 840,
+    "repetition_draw": 849,
+    "bare_king_draw": 8
+   },
+   "valued": 3188687,
+   "marks": {
+    "none": 2631922,
+    "mate_band": 38299,
+    "tactical": 507554,
+    "repetition": 10912,
+    "check": 0
+   },
+   "recorded_bands": [
+    711471,
+    524970,
+    454698,
+    383692,
+    398314,
+    22791,
+    135986
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-118.mnsd",
+   "seed": 9311800000,
+   "games": 7464,
+   "items": 3297510,
+   "plies": 3290046,
+   "endings": {
+    "royal_capture": 5819,
+    "repetition_draw": 782,
+    "bare_king_win": 860,
+    "bare_king_draw": 3
+   },
+   "valued": 3200483,
+   "marks": {
+    "none": 2639580,
+    "mate_band": 38715,
+    "tactical": 512024,
+    "repetition": 10164,
+    "check": 0
+   },
+   "recorded_bands": [
+    688202,
+    515924,
+    455489,
+    397896,
+    424156,
+    22466,
+    135447
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-119.mnsd",
+   "seed": 9311900000,
+   "games": 7451,
+   "items": 3296828,
+   "plies": 3289377,
+   "endings": {
+    "royal_capture": 5754,
+    "bare_king_win": 876,
+    "repetition_draw": 816,
+    "bare_king_draw": 5
+   },
+   "valued": 3199751,
+   "marks": {
+    "none": 2642052,
+    "mate_band": 38398,
+    "tactical": 508805,
+    "repetition": 10496,
+    "check": 0
+   },
+   "recorded_bands": [
+    698618,
+    510479,
+    447097,
+    405814,
+    420825,
+    24607,
+    134612
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-120.mnsd",
+   "seed": 9312000000,
+   "games": 7452,
+   "items": 3262611,
+   "plies": 3255159,
+   "endings": {
+    "royal_capture": 5802,
+    "repetition_draw": 842,
+    "bare_king_win": 804,
+    "bare_king_draw": 4
+   },
+   "valued": 3165709,
+   "marks": {
+    "none": 2608792,
+    "mate_band": 38754,
+    "tactical": 507535,
+    "repetition": 10628,
+    "check": 0
+   },
+   "recorded_bands": [
+    707203,
+    505252,
+    432477,
+    391604,
+    411286,
+    22708,
+    138262
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-121.mnsd",
+   "seed": 9312100000,
+   "games": 7458,
+   "items": 3284395,
+   "plies": 3276937,
+   "endings": {
+    "royal_capture": 5741,
+    "bare_king_win": 860,
+    "repetition_draw": 849,
+    "bare_king_draw": 8
+   },
+   "valued": 3187146,
+   "marks": {
+    "none": 2629211,
+    "mate_band": 38072,
+    "tactical": 509033,
+    "repetition": 10830,
+    "check": 0
+   },
+   "recorded_bands": [
+    699730,
+    518320,
+    444395,
+    394751,
+    409635,
+    22504,
+    139876
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-122.mnsd",
+   "seed": 9312200000,
+   "games": 7459,
+   "items": 3272340,
+   "plies": 3264881,
+   "endings": {
+    "royal_capture": 5733,
+    "repetition_draw": 854,
+    "bare_king_win": 868,
+    "bare_king_draw": 4
+   },
+   "valued": 3175492,
+   "marks": {
+    "none": 2618554,
+    "mate_band": 38288,
+    "tactical": 507849,
+    "repetition": 10801,
+    "check": 0
+   },
+   "recorded_bands": [
+    708547,
+    505892,
+    448770,
+    374100,
+    419687,
+    23664,
+    137894
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-123.mnsd",
+   "seed": 9312300000,
+   "games": 7460,
+   "items": 3291383,
+   "plies": 3283923,
+   "endings": {
+    "royal_capture": 5775,
+    "bare_king_win": 867,
+    "repetition_draw": 817,
+    "bare_king_draw": 1
+   },
+   "valued": 3194363,
+   "marks": {
+    "none": 2635914,
+    "mate_band": 38134,
+    "tactical": 509727,
+    "repetition": 10588,
+    "check": 0
+   },
+   "recorded_bands": [
+    707411,
+    509974,
+    444064,
+    396380,
+    413656,
+    25216,
+    139213
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-124.mnsd",
+   "seed": 9312400000,
+   "games": 7462,
+   "items": 3336213,
+   "plies": 3328751,
+   "endings": {
+    "royal_capture": 5753,
+    "repetition_draw": 813,
+    "bare_king_win": 891,
+    "bare_king_draw": 5
+   },
+   "valued": 3239367,
+   "marks": {
+    "none": 2676792,
+    "mate_band": 38501,
+    "tactical": 513493,
+    "repetition": 10581,
+    "check": 0
+   },
+   "recorded_bands": [
+    715988,
+    519150,
+    455582,
+    386495,
+    433820,
+    25133,
+    140624
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-125.mnsd",
+   "seed": 9312500000,
+   "games": 7474,
+   "items": 3295129,
+   "plies": 3287655,
+   "endings": {
+    "repetition_draw": 805,
+    "royal_capture": 5781,
+    "bare_king_win": 884,
+    "bare_king_draw": 4
+   },
+   "valued": 3197855,
+   "marks": {
+    "none": 2639511,
+    "mate_band": 38447,
+    "tactical": 509422,
+    "repetition": 10475,
+    "check": 0
+   },
+   "recorded_bands": [
+    708411,
+    513831,
+    452270,
+    385092,
+    420142,
+    21872,
+    137893
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-126.mnsd",
+   "seed": 9312600000,
+   "games": 7457,
+   "items": 3326846,
+   "plies": 3319389,
+   "endings": {
+    "royal_capture": 5755,
+    "repetition_draw": 805,
+    "bare_king_win": 893,
+    "bare_king_draw": 4
+   },
+   "valued": 3229989,
+   "marks": {
+    "none": 2671240,
+    "mate_band": 38138,
+    "tactical": 510249,
+    "repetition": 10362,
+    "check": 0
+   },
+   "recorded_bands": [
+    709307,
+    509684,
+    452403,
+    389992,
+    436683,
+    25526,
+    147645
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-127.mnsd",
+   "seed": 9312700000,
+   "games": 7455,
+   "items": 3308075,
+   "plies": 3300620,
+   "endings": {
+    "royal_capture": 5785,
+    "repetition_draw": 806,
+    "bare_king_win": 864
+   },
+   "valued": 3211039,
+   "marks": {
+    "none": 2651447,
+    "mate_band": 38094,
+    "tactical": 511041,
+    "repetition": 10457,
+    "check": 0
+   },
+   "recorded_bands": [
+    701523,
+    520603,
+    445379,
+    404264,
+    419494,
+    23366,
+    136818
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "book": "book-128.mnsd",
+   "seed": 9312800000,
+   "games": 7455,
+   "items": 3271072,
+   "plies": 3263617,
+   "endings": {
+    "royal_capture": 5749,
+    "bare_king_win": 889,
+    "repetition_draw": 816,
+    "bare_king_draw": 1
+   },
+   "valued": 3173826,
+   "marks": {
+    "none": 2616582,
+    "mate_band": 38197,
+    "tactical": 508814,
+    "repetition": 10233,
+    "check": 0
+   },
+   "recorded_bands": [
+    693259,
+    502050,
+    445981,
+    392672,
+    421262,
+    25493,
+    135865
+   ],
+   "check_bands": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  }
+ ]
+}

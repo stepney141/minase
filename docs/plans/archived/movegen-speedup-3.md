@@ -89,7 +89,7 @@ NNUEの後段の整数の計算式は、[A型をLayerStackとPSQT（駒と升の
 本マイルストーンはこれらの契約と計算式を変えない。
 
 教師を生成する計画は、生成に使うコミットを計画ごとに固定する。
-起案中の[判定と除外の処理を外した教師の比較](../nnue-teacher-without-adjudication.md)も生成用のコミットを固定するので、本書の変更がmasterへ入っても、その計画の速さと結果は変わらない。
+起案中の[判定と除外の処理を外した教師の比較](nnue-teacher-without-adjudication.md)も生成用のコミットを固定するので、本書の変更がmasterへ入っても、その計画の速さと結果は変わらない。
 本書の高速化が教師生成に効くのは、統合の後に生成のコミットを決める計画からである。
 
 速度の測定は、[測定機の確認の教訓](../../lessons/check-running-measurements-before-cpu-load.md)と[性能コアへの固定の教訓](../../lessons/pin-bench-to-performance-core.md)に従う。

@@ -1,0 +1,2305 @@
+{
+ "run": {
+  "games": 240,
+  "wins": 240,
+  "losses": 0,
+  "draws": 0,
+  "win_rate": 1.0,
+  "reached": 239,
+  "reach_rate": 0.9958333333333333,
+  "endings": {
+   "hachu_resigned": 240
+  },
+  "anomalies": 0,
+  "hachu_illegal_moves": 0
+ },
+ "openings": 120,
+ "eligible_openings": 119,
+ "eligible_fraction": 0.9916666666666667,
+ "mean_of_opening_means": 149.01680672268907,
+ "median_of_opening_means": 149.0,
+ "sd_of_opening_means": 44.53164618280423,
+ "opening_means": {
+  "1": 118.0,
+  "2": 177.0,
+  "3": 157.0,
+  "4": 192.0,
+  "5": 208.0,
+  "6": 167.0,
+  "7": 116.0,
+  "8": 106.0,
+  "9": 165.0,
+  "10": 256.0,
+  "11": 181.0,
+  "12": 157.0,
+  "13": 74.0,
+  "14": 198.0,
+  "15": 127.0,
+  "16": 164.0,
+  "17": 106.0,
+  "18": 156.0,
+  "19": 163.0,
+  "20": 127.0,
+  "21": 114.0,
+  "22": 182.0,
+  "23": 69.0,
+  "24": 120.0,
+  "25": 131.0,
+  "26": 148.0,
+  "27": 161.0,
+  "28": 66.0,
+  "29": 145.0,
+  "30": 200.0,
+  "31": 104.0,
+  "32": 240.0,
+  "33": 174.0,
+  "34": 187.0,
+  "35": 132.0,
+  "36": 285.0,
+  "37": 92.0,
+  "38": 259.0,
+  "39": 54.0,
+  "40": 144.0,
+  "41": 215.0,
+  "42": 198.0,
+  "43": 180.0,
+  "44": 169.0,
+  "45": 128.0,
+  "46": 154.0,
+  "47": 87.0,
+  "48": 265.0,
+  "49": 133.0,
+  "50": 192.0,
+  "51": 128.0,
+  "52": 138.0,
+  "53": 98.0,
+  "54": 180.0,
+  "55": 149.0,
+  "56": 158.0,
+  "57": 89.0,
+  "58": 145.0,
+  "59": 170.0,
+  "60": 199.0,
+  "61": 108.0,
+  "62": 153.0,
+  "63": 138.0,
+  "64": 90.0,
+  "65": 114.0,
+  "66": 132.0,
+  "67": 113.0,
+  "68": 101.0,
+  "69": 157.0,
+  "70": 112.0,
+  "71": 169.0,
+  "72": 171.0,
+  "73": 130.0,
+  "74": 169.0,
+  "75": 218.0,
+  "76": 196.0,
+  "77": 145.0,
+  "78": 143.0,
+  "79": 96.0,
+  "80": 115.0,
+  "81": 227.0,
+  "82": 102.0,
+  "83": 176.0,
+  "84": 100.0,
+  "85": 138.0,
+  "86": 128.0,
+  "87": 113.0,
+  "88": 127.0,
+  "89": 183.0,
+  "90": 134.0,
+  "91": 184.0,
+  "92": 171.0,
+  "93": 174.0,
+  "95": 169.0,
+  "96": 108.0,
+  "97": 134.0,
+  "98": 174.0,
+  "99": 168.0,
+  "100": 151.0,
+  "101": 183.0,
+  "102": 141.0,
+  "103": 188.0,
+  "104": 98.0,
+  "105": 172.0,
+  "106": 155.0,
+  "107": 154.0,
+  "108": 123.0,
+  "109": 160.0,
+  "110": 150.0,
+  "111": 124.0,
+  "112": 150.0,
+  "113": 34.0,
+  "114": 116.0,
+  "115": 126.0,
+  "116": 256.0,
+  "117": 89.0,
+  "118": 120.0,
+  "119": 103.0,
+  "120": 163.0
+ },
+ "games": [
+  {
+   "pair": 1,
+   "color": "black",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 163,
+   "reach": 65,
+   "plies_after": 98
+  },
+  {
+   "pair": 1,
+   "color": "white",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 166,
+   "reach": 28,
+   "plies_after": 138
+  },
+  {
+   "pair": 2,
+   "color": "black",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 194,
+   "reach": 46,
+   "plies_after": 148
+  },
+  {
+   "pair": 2,
+   "color": "white",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 247,
+   "reach": 41,
+   "plies_after": 206
+  },
+  {
+   "pair": 3,
+   "color": "black",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 298,
+   "reach": 40,
+   "plies_after": 258
+  },
+  {
+   "pair": 3,
+   "color": "white",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 111,
+   "reach": 55,
+   "plies_after": 56
+  },
+  {
+   "pair": 4,
+   "color": "black",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 244,
+   "reach": 36,
+   "plies_after": 208
+  },
+  {
+   "pair": 4,
+   "color": "white",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 223,
+   "reach": 47,
+   "plies_after": 176
+  },
+  {
+   "pair": 5,
+   "color": "black",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 254,
+   "reach": 26,
+   "plies_after": 228
+  },
+  {
+   "pair": 5,
+   "color": "white",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 265,
+   "reach": 77,
+   "plies_after": 188
+  },
+  {
+   "pair": 6,
+   "color": "black",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 230,
+   "reach": 78,
+   "plies_after": 152
+  },
+  {
+   "pair": 6,
+   "color": "white",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 247,
+   "reach": 65,
+   "plies_after": 182
+  },
+  {
+   "pair": 7,
+   "color": "black",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 143,
+   "reach": 73,
+   "plies_after": 70
+  },
+  {
+   "pair": 7,
+   "color": "white",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 222,
+   "reach": 60,
+   "plies_after": 162
+  },
+  {
+   "pair": 8,
+   "color": "black",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 155,
+   "reach": 93,
+   "plies_after": 62
+  },
+  {
+   "pair": 8,
+   "color": "white",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 190,
+   "reach": 40,
+   "plies_after": 150
+  },
+  {
+   "pair": 9,
+   "color": "black",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 215,
+   "reach": 9,
+   "plies_after": 206
+  },
+  {
+   "pair": 9,
+   "color": "white",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 194,
+   "reach": 70,
+   "plies_after": 124
+  },
+  {
+   "pair": 10,
+   "color": "black",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 327,
+   "reach": 59,
+   "plies_after": 268
+  },
+  {
+   "pair": 10,
+   "color": "white",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 292,
+   "reach": 48,
+   "plies_after": 244
+  },
+  {
+   "pair": 11,
+   "color": "black",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 304,
+   "reach": 58,
+   "plies_after": 246
+  },
+  {
+   "pair": 11,
+   "color": "white",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 207,
+   "reach": 91,
+   "plies_after": 116
+  },
+  {
+   "pair": 12,
+   "color": "black",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 241,
+   "reach": 75,
+   "plies_after": 166
+  },
+  {
+   "pair": 12,
+   "color": "white",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 230,
+   "reach": 82,
+   "plies_after": 148
+  },
+  {
+   "pair": 13,
+   "color": "black",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 131,
+   "reach": 79,
+   "plies_after": 52
+  },
+  {
+   "pair": 13,
+   "color": "white",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 186,
+   "reach": 90,
+   "plies_after": 96
+  },
+  {
+   "pair": 14,
+   "color": "black",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 258,
+   "reach": 62,
+   "plies_after": 196
+  },
+  {
+   "pair": 14,
+   "color": "white",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 259,
+   "reach": 59,
+   "plies_after": 200
+  },
+  {
+   "pair": 15,
+   "color": "black",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 177,
+   "reach": 23,
+   "plies_after": 154
+  },
+  {
+   "pair": 15,
+   "color": "white",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 160,
+   "reach": 60,
+   "plies_after": 100
+  },
+  {
+   "pair": 16,
+   "color": "black",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 194,
+   "reach": 38,
+   "plies_after": 156
+  },
+  {
+   "pair": 16,
+   "color": "white",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 213,
+   "reach": 41,
+   "plies_after": 172
+  },
+  {
+   "pair": 17,
+   "color": "black",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 179,
+   "reach": 71,
+   "plies_after": 108
+  },
+  {
+   "pair": 17,
+   "color": "white",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 176,
+   "reach": 72,
+   "plies_after": 104
+  },
+  {
+   "pair": 18,
+   "color": "black",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 284,
+   "reach": 60,
+   "plies_after": 224
+  },
+  {
+   "pair": 18,
+   "color": "white",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 149,
+   "reach": 61,
+   "plies_after": 88
+  },
+  {
+   "pair": 19,
+   "color": "black",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 221,
+   "reach": 109,
+   "plies_after": 112
+  },
+  {
+   "pair": 19,
+   "color": "white",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 262,
+   "reach": 48,
+   "plies_after": 214
+  },
+  {
+   "pair": 20,
+   "color": "black",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 187,
+   "reach": 35,
+   "plies_after": 152
+  },
+  {
+   "pair": 20,
+   "color": "white",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 156,
+   "reach": 54,
+   "plies_after": 102
+  },
+  {
+   "pair": 21,
+   "color": "black",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 158,
+   "reach": 130,
+   "plies_after": 28
+  },
+  {
+   "pair": 21,
+   "color": "white",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 201,
+   "reach": 1,
+   "plies_after": 200
+  },
+  {
+   "pair": 22,
+   "color": "black",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 211,
+   "reach": 43,
+   "plies_after": 168
+  },
+  {
+   "pair": 22,
+   "color": "white",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 242,
+   "reach": 46,
+   "plies_after": 196
+  },
+  {
+   "pair": 23,
+   "color": "black",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 60,
+   "reach": 54,
+   "plies_after": 6
+  },
+  {
+   "pair": 23,
+   "color": "white",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 229,
+   "reach": 97,
+   "plies_after": 132
+  },
+  {
+   "pair": 24,
+   "color": "black",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 153,
+   "reach": 87,
+   "plies_after": 66
+  },
+  {
+   "pair": 24,
+   "color": "white",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 228,
+   "reach": 54,
+   "plies_after": 174
+  },
+  {
+   "pair": 25,
+   "color": "black",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 217,
+   "reach": 81,
+   "plies_after": 136
+  },
+  {
+   "pair": 25,
+   "color": "white",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 162,
+   "reach": 36,
+   "plies_after": 126
+  },
+  {
+   "pair": 26,
+   "color": "black",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 153,
+   "reach": 43,
+   "plies_after": 110
+  },
+  {
+   "pair": 26,
+   "color": "white",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 214,
+   "reach": 28,
+   "plies_after": 186
+  },
+  {
+   "pair": 27,
+   "color": "black",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 208,
+   "reach": 80,
+   "plies_after": 128
+  },
+  {
+   "pair": 27,
+   "color": "white",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 273,
+   "reach": 79,
+   "plies_after": 194
+  },
+  {
+   "pair": 28,
+   "color": "black",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 129,
+   "reach": 79,
+   "plies_after": 50
+  },
+  {
+   "pair": 28,
+   "color": "white",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 134,
+   "reach": 52,
+   "plies_after": 82
+  },
+  {
+   "pair": 29,
+   "color": "black",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 213,
+   "reach": 1,
+   "plies_after": 212
+  },
+  {
+   "pair": 29,
+   "color": "white",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 194,
+   "reach": 116,
+   "plies_after": 78
+  },
+  {
+   "pair": 30,
+   "color": "black",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 262,
+   "reach": 44,
+   "plies_after": 218
+  },
+  {
+   "pair": 30,
+   "color": "white",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 255,
+   "reach": 73,
+   "plies_after": 182
+  },
+  {
+   "pair": 31,
+   "color": "black",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 196,
+   "reach": 88,
+   "plies_after": 108
+  },
+  {
+   "pair": 31,
+   "color": "white",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 159,
+   "reach": 59,
+   "plies_after": 100
+  },
+  {
+   "pair": 32,
+   "color": "black",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 295,
+   "reach": 1,
+   "plies_after": 294
+  },
+  {
+   "pair": 32,
+   "color": "white",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 278,
+   "reach": 92,
+   "plies_after": 186
+  },
+  {
+   "pair": 33,
+   "color": "black",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 243,
+   "reach": 55,
+   "plies_after": 188
+  },
+  {
+   "pair": 33,
+   "color": "white",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 258,
+   "reach": 98,
+   "plies_after": 160
+  },
+  {
+   "pair": 34,
+   "color": "black",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 266,
+   "reach": 58,
+   "plies_after": 208
+  },
+  {
+   "pair": 34,
+   "color": "white",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 209,
+   "reach": 43,
+   "plies_after": 166
+  },
+  {
+   "pair": 35,
+   "color": "black",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 154,
+   "reach": 84,
+   "plies_after": 70
+  },
+  {
+   "pair": 35,
+   "color": "white",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 233,
+   "reach": 39,
+   "plies_after": 194
+  },
+  {
+   "pair": 36,
+   "color": "black",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 463,
+   "reach": 49,
+   "plies_after": 414
+  },
+  {
+   "pair": 36,
+   "color": "white",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 222,
+   "reach": 66,
+   "plies_after": 156
+  },
+  {
+   "pair": 37,
+   "color": "black",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 134,
+   "reach": 58,
+   "plies_after": 76
+  },
+  {
+   "pair": 37,
+   "color": "white",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 143,
+   "reach": 35,
+   "plies_after": 108
+  },
+  {
+   "pair": 38,
+   "color": "black",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 259,
+   "reach": 69,
+   "plies_after": 190
+  },
+  {
+   "pair": 38,
+   "color": "white",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 370,
+   "reach": 42,
+   "plies_after": 328
+  },
+  {
+   "pair": 39,
+   "color": "black",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 92,
+   "reach": 40,
+   "plies_after": 52
+  },
+  {
+   "pair": 39,
+   "color": "white",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 139,
+   "reach": 83,
+   "plies_after": 56
+  },
+  {
+   "pair": 40,
+   "color": "black",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 139,
+   "reach": 33,
+   "plies_after": 106
+  },
+  {
+   "pair": 40,
+   "color": "white",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 262,
+   "reach": 80,
+   "plies_after": 182
+  },
+  {
+   "pair": 41,
+   "color": "black",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 364,
+   "reach": 94,
+   "plies_after": 270
+  },
+  {
+   "pair": 41,
+   "color": "white",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 161,
+   "reach": 1,
+   "plies_after": 160
+  },
+  {
+   "pair": 42,
+   "color": "black",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 361,
+   "reach": 45,
+   "plies_after": 316
+  },
+  {
+   "pair": 42,
+   "color": "white",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 146,
+   "reach": 66,
+   "plies_after": 80
+  },
+  {
+   "pair": 43,
+   "color": "black",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 235,
+   "reach": 63,
+   "plies_after": 172
+  },
+  {
+   "pair": 43,
+   "color": "white",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 268,
+   "reach": 80,
+   "plies_after": 188
+  },
+  {
+   "pair": 44,
+   "color": "black",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 245,
+   "reach": 49,
+   "plies_after": 196
+  },
+  {
+   "pair": 44,
+   "color": "white",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 204,
+   "reach": 62,
+   "plies_after": 142
+  },
+  {
+   "pair": 45,
+   "color": "black",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 222,
+   "reach": 60,
+   "plies_after": 162
+  },
+  {
+   "pair": 45,
+   "color": "white",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 153,
+   "reach": 59,
+   "plies_after": 94
+  },
+  {
+   "pair": 46,
+   "color": "black",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 215,
+   "reach": 69,
+   "plies_after": 146
+  },
+  {
+   "pair": 46,
+   "color": "white",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 182,
+   "reach": 20,
+   "plies_after": 162
+  },
+  {
+   "pair": 47,
+   "color": "black",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 162,
+   "reach": 66,
+   "plies_after": 96
+  },
+  {
+   "pair": 47,
+   "color": "white",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 149,
+   "reach": 71,
+   "plies_after": 78
+  },
+  {
+   "pair": 48,
+   "color": "black",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 333,
+   "reach": 97,
+   "plies_after": 236
+  },
+  {
+   "pair": 48,
+   "color": "white",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 330,
+   "reach": 36,
+   "plies_after": 294
+  },
+  {
+   "pair": 49,
+   "color": "black",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 227,
+   "reach": 63,
+   "plies_after": 164
+  },
+  {
+   "pair": 49,
+   "color": "white",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 152,
+   "reach": 50,
+   "plies_after": 102
+  },
+  {
+   "pair": 50,
+   "color": "black",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 301,
+   "reach": 89,
+   "plies_after": 212
+  },
+  {
+   "pair": 50,
+   "color": "white",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 204,
+   "reach": 32,
+   "plies_after": 172
+  },
+  {
+   "pair": 51,
+   "color": "black",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 170,
+   "reach": 48,
+   "plies_after": 122
+  },
+  {
+   "pair": 51,
+   "color": "white",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 191,
+   "reach": 57,
+   "plies_after": 134
+  },
+  {
+   "pair": 52,
+   "color": "black",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 205,
+   "reach": 35,
+   "plies_after": 170
+  },
+  {
+   "pair": 52,
+   "color": "white",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 170,
+   "reach": 64,
+   "plies_after": 106
+  },
+  {
+   "pair": 53,
+   "color": "black",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 164,
+   "reach": 52,
+   "plies_after": 112
+  },
+  {
+   "pair": 53,
+   "color": "white",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 141,
+   "reach": 57,
+   "plies_after": 84
+  },
+  {
+   "pair": 54,
+   "color": "black",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 204,
+   "reach": 76,
+   "plies_after": 128
+  },
+  {
+   "pair": 54,
+   "color": "white",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 263,
+   "reach": 31,
+   "plies_after": 232
+  },
+  {
+   "pair": 55,
+   "color": "black",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 213,
+   "reach": 33,
+   "plies_after": 180
+  },
+  {
+   "pair": 55,
+   "color": "white",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 214,
+   "reach": 96,
+   "plies_after": 118
+  },
+  {
+   "pair": 56,
+   "color": "black",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 297,
+   "reach": 71,
+   "plies_after": 226
+  },
+  {
+   "pair": 56,
+   "color": "white",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 222,
+   "reach": 132,
+   "plies_after": 90
+  },
+  {
+   "pair": 57,
+   "color": "black",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 174,
+   "reach": 68,
+   "plies_after": 106
+  },
+  {
+   "pair": 57,
+   "color": "white",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 155,
+   "reach": 83,
+   "plies_after": 72
+  },
+  {
+   "pair": 58,
+   "color": "black",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 179,
+   "reach": 41,
+   "plies_after": 138
+  },
+  {
+   "pair": 58,
+   "color": "white",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 192,
+   "reach": 40,
+   "plies_after": 152
+  },
+  {
+   "pair": 59,
+   "color": "black",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 244,
+   "reach": 40,
+   "plies_after": 204
+  },
+  {
+   "pair": 59,
+   "color": "white",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 187,
+   "reach": 51,
+   "plies_after": 136
+  },
+  {
+   "pair": 60,
+   "color": "black",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 292,
+   "reach": 46,
+   "plies_after": 246
+  },
+  {
+   "pair": 60,
+   "color": "white",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 209,
+   "reach": 57,
+   "plies_after": 152
+  },
+  {
+   "pair": 61,
+   "color": "black",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 213,
+   "reach": 63,
+   "plies_after": 150
+  },
+  {
+   "pair": 61,
+   "color": "white",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 118,
+   "reach": 52,
+   "plies_after": 66
+  },
+  {
+   "pair": 62,
+   "color": "black",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 139,
+   "reach": 69,
+   "plies_after": 70
+  },
+  {
+   "pair": 62,
+   "color": "white",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 290,
+   "reach": 54,
+   "plies_after": 236
+  },
+  {
+   "pair": 63,
+   "color": "black",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 147,
+   "reach": 65,
+   "plies_after": 82
+  },
+  {
+   "pair": 63,
+   "color": "white",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 244,
+   "reach": 50,
+   "plies_after": 194
+  },
+  {
+   "pair": 64,
+   "color": "black",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 196,
+   "reach": 58,
+   "plies_after": 138
+  },
+  {
+   "pair": 64,
+   "color": "white",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 95,
+   "reach": 53,
+   "plies_after": 42
+  },
+  {
+   "pair": 65,
+   "color": "black",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 136,
+   "reach": 32,
+   "plies_after": 104
+  },
+  {
+   "pair": 65,
+   "color": "white",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 179,
+   "reach": 55,
+   "plies_after": 124
+  },
+  {
+   "pair": 66,
+   "color": "black",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 126,
+   "reach": 62,
+   "plies_after": 64
+  },
+  {
+   "pair": 66,
+   "color": "white",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 237,
+   "reach": 37,
+   "plies_after": 200
+  },
+  {
+   "pair": 67,
+   "color": "black",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 312,
+   "reach": 208,
+   "plies_after": 104
+  },
+  {
+   "pair": 67,
+   "color": "white",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 123,
+   "reach": 1,
+   "plies_after": 122
+  },
+  {
+   "pair": 68,
+   "color": "black",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 127,
+   "reach": 45,
+   "plies_after": 82
+  },
+  {
+   "pair": 68,
+   "color": "white",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 176,
+   "reach": 56,
+   "plies_after": 120
+  },
+  {
+   "pair": 69,
+   "color": "black",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 151,
+   "reach": 51,
+   "plies_after": 100
+  },
+  {
+   "pair": 69,
+   "color": "white",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 298,
+   "reach": 84,
+   "plies_after": 214
+  },
+  {
+   "pair": 70,
+   "color": "black",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 149,
+   "reach": 79,
+   "plies_after": 70
+  },
+  {
+   "pair": 70,
+   "color": "white",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 190,
+   "reach": 36,
+   "plies_after": 154
+  },
+  {
+   "pair": 71,
+   "color": "black",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 181,
+   "reach": 55,
+   "plies_after": 126
+  },
+  {
+   "pair": 71,
+   "color": "white",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 280,
+   "reach": 68,
+   "plies_after": 212
+  },
+  {
+   "pair": 72,
+   "color": "black",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 330,
+   "reach": 138,
+   "plies_after": 192
+  },
+  {
+   "pair": 72,
+   "color": "white",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 151,
+   "reach": 1,
+   "plies_after": 150
+  },
+  {
+   "pair": 73,
+   "color": "black",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 237,
+   "reach": 53,
+   "plies_after": 184
+  },
+  {
+   "pair": 73,
+   "color": "white",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 118,
+   "reach": 42,
+   "plies_after": 76
+  },
+  {
+   "pair": 74,
+   "color": "black",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 237,
+   "reach": 75,
+   "plies_after": 162
+  },
+  {
+   "pair": 74,
+   "color": "white",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 250,
+   "reach": 74,
+   "plies_after": 176
+  },
+  {
+   "pair": 75,
+   "color": "black",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 365,
+   "reach": 67,
+   "plies_after": 298
+  },
+  {
+   "pair": 75,
+   "color": "white",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 206,
+   "reach": 68,
+   "plies_after": 138
+  },
+  {
+   "pair": 76,
+   "color": "black",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 177,
+   "reach": 63,
+   "plies_after": 114
+  },
+  {
+   "pair": 76,
+   "color": "white",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 318,
+   "reach": 40,
+   "plies_after": 278
+  },
+  {
+   "pair": 77,
+   "color": "black",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 119,
+   "reach": 43,
+   "plies_after": 76
+  },
+  {
+   "pair": 77,
+   "color": "white",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 248,
+   "reach": 34,
+   "plies_after": 214
+  },
+  {
+   "pair": 78,
+   "color": "black",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 171,
+   "reach": 57,
+   "plies_after": 114
+  },
+  {
+   "pair": 78,
+   "color": "white",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 204,
+   "reach": 32,
+   "plies_after": 172
+  },
+  {
+   "pair": 79,
+   "color": "black",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 141,
+   "reach": 47,
+   "plies_after": 94
+  },
+  {
+   "pair": 79,
+   "color": "white",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 202,
+   "reach": 104,
+   "plies_after": 98
+  },
+  {
+   "pair": 80,
+   "color": "black",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 172,
+   "reach": 84,
+   "plies_after": 88
+  },
+  {
+   "pair": 80,
+   "color": "white",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 207,
+   "reach": 65,
+   "plies_after": 142
+  },
+  {
+   "pair": 81,
+   "color": "black",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 369,
+   "reach": 85,
+   "plies_after": 284
+  },
+  {
+   "pair": 81,
+   "color": "white",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 252,
+   "reach": 82,
+   "plies_after": 170
+  },
+  {
+   "pair": 82,
+   "color": "black",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 161,
+   "reach": 79,
+   "plies_after": 82
+  },
+  {
+   "pair": 82,
+   "color": "white",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 182,
+   "reach": 60,
+   "plies_after": 122
+  },
+  {
+   "pair": 83,
+   "color": "black",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 165,
+   "reach": 57,
+   "plies_after": 108
+  },
+  {
+   "pair": 83,
+   "color": "white",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 312,
+   "reach": 68,
+   "plies_after": 244
+  },
+  {
+   "pair": 84,
+   "color": "black",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 203,
+   "reach": 55,
+   "plies_after": 148
+  },
+  {
+   "pair": 84,
+   "color": "white",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 124,
+   "reach": 72,
+   "plies_after": 52
+  },
+  {
+   "pair": 85,
+   "color": "black",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 192,
+   "reach": 46,
+   "plies_after": 146
+  },
+  {
+   "pair": 85,
+   "color": "white",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 179,
+   "reach": 49,
+   "plies_after": 130
+  },
+  {
+   "pair": 86,
+   "color": "black",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 185,
+   "reach": 111,
+   "plies_after": 74
+  },
+  {
+   "pair": 86,
+   "color": "white",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 238,
+   "reach": 56,
+   "plies_after": 182
+  },
+  {
+   "pair": 87,
+   "color": "black",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 123,
+   "reach": 1,
+   "plies_after": 122
+  },
+  {
+   "pair": 87,
+   "color": "white",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 324,
+   "reach": 220,
+   "plies_after": 104
+  },
+  {
+   "pair": 88,
+   "color": "black",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 221,
+   "reach": 77,
+   "plies_after": 144
+  },
+  {
+   "pair": 88,
+   "color": "white",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 170,
+   "reach": 60,
+   "plies_after": 110
+  },
+  {
+   "pair": 89,
+   "color": "black",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 230,
+   "reach": 68,
+   "plies_after": 162
+  },
+  {
+   "pair": 89,
+   "color": "white",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 247,
+   "reach": 43,
+   "plies_after": 204
+  },
+  {
+   "pair": 90,
+   "color": "black",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 305,
+   "reach": 73,
+   "plies_after": 232
+  },
+  {
+   "pair": 90,
+   "color": "white",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 94,
+   "reach": 58,
+   "plies_after": 36
+  },
+  {
+   "pair": 91,
+   "color": "black",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 195,
+   "reach": 1,
+   "plies_after": 194
+  },
+  {
+   "pair": 91,
+   "color": "white",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 386,
+   "reach": 212,
+   "plies_after": 174
+  },
+  {
+   "pair": 92,
+   "color": "black",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 231,
+   "reach": 49,
+   "plies_after": 182
+  },
+  {
+   "pair": 92,
+   "color": "white",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 204,
+   "reach": 44,
+   "plies_after": 160
+  },
+  {
+   "pair": 93,
+   "color": "black",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 240,
+   "reach": 52,
+   "plies_after": 188
+  },
+  {
+   "pair": 93,
+   "color": "white",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 217,
+   "reach": 57,
+   "plies_after": 160
+  },
+  {
+   "pair": 94,
+   "color": "black",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 293,
+   "reach": 1,
+   "plies_after": 292
+  },
+  {
+   "pair": 94,
+   "color": "white",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 142,
+   "reach": null,
+   "plies_after": null
+  },
+  {
+   "pair": 95,
+   "color": "black",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 315,
+   "reach": 121,
+   "plies_after": 194
+  },
+  {
+   "pair": 95,
+   "color": "white",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 202,
+   "reach": 58,
+   "plies_after": 144
+  },
+  {
+   "pair": 96,
+   "color": "black",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 156,
+   "reach": 58,
+   "plies_after": 98
+  },
+  {
+   "pair": 96,
+   "color": "white",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 171,
+   "reach": 53,
+   "plies_after": 118
+  },
+  {
+   "pair": 97,
+   "color": "black",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 181,
+   "reach": 19,
+   "plies_after": 162
+  },
+  {
+   "pair": 97,
+   "color": "white",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 168,
+   "reach": 62,
+   "plies_after": 106
+  },
+  {
+   "pair": 98,
+   "color": "black",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 205,
+   "reach": 1,
+   "plies_after": 204
+  },
+  {
+   "pair": 98,
+   "color": "white",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 302,
+   "reach": 158,
+   "plies_after": 144
+  },
+  {
+   "pair": 99,
+   "color": "black",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 225,
+   "reach": 41,
+   "plies_after": 184
+  },
+  {
+   "pair": 99,
+   "color": "white",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 190,
+   "reach": 38,
+   "plies_after": 152
+  },
+  {
+   "pair": 100,
+   "color": "black",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 275,
+   "reach": 71,
+   "plies_after": 204
+  },
+  {
+   "pair": 100,
+   "color": "white",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 174,
+   "reach": 76,
+   "plies_after": 98
+  },
+  {
+   "pair": 101,
+   "color": "black",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 255,
+   "reach": 53,
+   "plies_after": 202
+  },
+  {
+   "pair": 101,
+   "color": "white",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 244,
+   "reach": 80,
+   "plies_after": 164
+  },
+  {
+   "pair": 102,
+   "color": "black",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 245,
+   "reach": 45,
+   "plies_after": 200
+  },
+  {
+   "pair": 102,
+   "color": "white",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 152,
+   "reach": 70,
+   "plies_after": 82
+  },
+  {
+   "pair": 103,
+   "color": "black",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 151,
+   "reach": 41,
+   "plies_after": 110
+  },
+  {
+   "pair": 103,
+   "color": "white",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 304,
+   "reach": 38,
+   "plies_after": 266
+  },
+  {
+   "pair": 104,
+   "color": "black",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 158,
+   "reach": 50,
+   "plies_after": 108
+  },
+  {
+   "pair": 104,
+   "color": "white",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 163,
+   "reach": 75,
+   "plies_after": 88
+  },
+  {
+   "pair": 105,
+   "color": "black",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 278,
+   "reach": 68,
+   "plies_after": 210
+  },
+  {
+   "pair": 105,
+   "color": "white",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 195,
+   "reach": 61,
+   "plies_after": 134
+  },
+  {
+   "pair": 106,
+   "color": "black",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 181,
+   "reach": 49,
+   "plies_after": 132
+  },
+  {
+   "pair": 106,
+   "color": "white",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 230,
+   "reach": 52,
+   "plies_after": 178
+  },
+  {
+   "pair": 107,
+   "color": "black",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 166,
+   "reach": 52,
+   "plies_after": 114
+  },
+  {
+   "pair": 107,
+   "color": "white",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 257,
+   "reach": 63,
+   "plies_after": 194
+  },
+  {
+   "pair": 108,
+   "color": "black",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 177,
+   "reach": 25,
+   "plies_after": 152
+  },
+  {
+   "pair": 108,
+   "color": "white",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 180,
+   "reach": 86,
+   "plies_after": 94
+  },
+  {
+   "pair": 109,
+   "color": "black",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 173,
+   "reach": 73,
+   "plies_after": 100
+  },
+  {
+   "pair": 109,
+   "color": "white",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 298,
+   "reach": 78,
+   "plies_after": 220
+  },
+  {
+   "pair": 110,
+   "color": "black",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 277,
+   "reach": 89,
+   "plies_after": 188
+  },
+  {
+   "pair": 110,
+   "color": "white",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 186,
+   "reach": 74,
+   "plies_after": 112
+  },
+  {
+   "pair": 111,
+   "color": "black",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 160,
+   "reach": 60,
+   "plies_after": 100
+  },
+  {
+   "pair": 111,
+   "color": "white",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 177,
+   "reach": 29,
+   "plies_after": 148
+  },
+  {
+   "pair": 112,
+   "color": "black",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 187,
+   "reach": 49,
+   "plies_after": 138
+  },
+  {
+   "pair": 112,
+   "color": "white",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 210,
+   "reach": 48,
+   "plies_after": 162
+  },
+  {
+   "pair": 113,
+   "color": "black",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 133,
+   "reach": 81,
+   "plies_after": 52
+  },
+  {
+   "pair": 113,
+   "color": "white",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 88,
+   "reach": 72,
+   "plies_after": 16
+  },
+  {
+   "pair": 114,
+   "color": "black",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 176,
+   "reach": 26,
+   "plies_after": 150
+  },
+  {
+   "pair": 114,
+   "color": "white",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 161,
+   "reach": 79,
+   "plies_after": 82
+  },
+  {
+   "pair": 115,
+   "color": "black",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 175,
+   "reach": 37,
+   "plies_after": 138
+  },
+  {
+   "pair": 115,
+   "color": "white",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 172,
+   "reach": 58,
+   "plies_after": 114
+  },
+  {
+   "pair": 116,
+   "color": "black",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 283,
+   "reach": 1,
+   "plies_after": 282
+  },
+  {
+   "pair": 116,
+   "color": "white",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 364,
+   "reach": 134,
+   "plies_after": 230
+  },
+  {
+   "pair": 117,
+   "color": "black",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 296,
+   "reach": 238,
+   "plies_after": 58
+  },
+  {
+   "pair": 117,
+   "color": "white",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 121,
+   "reach": 1,
+   "plies_after": 120
+  },
+  {
+   "pair": 118,
+   "color": "black",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 215,
+   "reach": 85,
+   "plies_after": 130
+  },
+  {
+   "pair": 118,
+   "color": "white",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 184,
+   "reach": 74,
+   "plies_after": 110
+  },
+  {
+   "pair": 119,
+   "color": "black",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 150,
+   "reach": 78,
+   "plies_after": 72
+  },
+  {
+   "pair": 119,
+   "color": "white",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 167,
+   "reach": 33,
+   "plies_after": 134
+  },
+  {
+   "pair": 120,
+   "color": "black",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 167,
+   "reach": 59,
+   "plies_after": 108
+  },
+  {
+   "pair": 120,
+   "color": "white",
+   "result": "win",
+   "ending": "hachu_resigned",
+   "plies": 248,
+   "reach": 30,
+   "plies_after": 218
+  }
+ ]
+}
