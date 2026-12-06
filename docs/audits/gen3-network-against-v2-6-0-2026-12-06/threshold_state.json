@@ -1,0 +1,125 @@
+{
+ "1500": {
+  "v2.6.0": {
+   "games": 40,
+   "mean_own_near": 0.375,
+   "median_plies_to_reach": 72.0,
+   "median_plies_after": 99.0,
+   "median_pieces": 74.5,
+   "median_enemy_pieces": 37.5,
+   "median_enemy_material": 15464.0
+  },
+  "v3.0.1fix": {
+   "games": 40,
+   "mean_own_near": 0.45,
+   "median_plies_to_reach": 56.0,
+   "median_plies_after": 140.0,
+   "median_pieces": 78.5,
+   "median_enemy_pieces": 38.0,
+   "median_enemy_material": 15999.5
+  },
+  "v3.1.0": {
+   "games": 40,
+   "mean_own_near": 0.275,
+   "median_plies_to_reach": 60.5,
+   "median_plies_after": 131.0,
+   "median_pieces": 77.5,
+   "median_enemy_pieces": 37.5,
+   "median_enemy_material": 16024.5
+  },
+  "v3_extra_plies_version_only": {
+   "estimate": 33.20000000000008,
+   "half_width_95": 21.746517230215684
+  },
+  "v3_extra_plies_with_enemy_pieces": {
+   "estimate": 30.552037175057116,
+   "half_width_95": 20.924517765495985
+  },
+  "v3_extra_plies_with_enemy_pieces_and_material": {
+   "estimate": 32.49761072938346,
+   "half_width_95": 21.93505918772453
+  }
+ },
+ "3000": {
+  "v2.6.0": {
+   "games": 40,
+   "mean_own_near": 0.775,
+   "median_plies_to_reach": 116.0,
+   "median_plies_after": 67.0,
+   "median_pieces": 64.5,
+   "median_enemy_pieces": 31.0,
+   "median_enemy_material": 11923.0
+  },
+  "v3.0.1fix": {
+   "games": 40,
+   "mean_own_near": 0.525,
+   "median_plies_to_reach": 100.5,
+   "median_plies_after": 93.0,
+   "median_pieces": 66.0,
+   "median_enemy_pieces": 31.0,
+   "median_enemy_material": 11820.5
+  },
+  "v3.1.0": {
+   "games": 39,
+   "mean_own_near": 0.48717948717948717,
+   "median_plies_to_reach": 105,
+   "median_plies_after": 88,
+   "median_pieces": 65,
+   "median_enemy_pieces": 30,
+   "median_enemy_material": 12037
+  },
+  "v3_extra_plies_version_only": {
+   "estimate": 29.629746835442948,
+   "half_width_95": 21.939766187867836
+  },
+  "v3_extra_plies_with_enemy_pieces": {
+   "estimate": 29.838691426835766,
+   "half_width_95": 19.438476606872015
+  },
+  "v3_extra_plies_with_enemy_pieces_and_material": {
+   "estimate": 31.225790750575406,
+   "half_width_95": 19.539320157041875
+  }
+ },
+ "5000": {
+  "v2.6.0": {
+   "games": 34,
+   "mean_own_near": 1,
+   "median_plies_to_reach": 148.0,
+   "median_plies_after": 40.0,
+   "median_pieces": 53.5,
+   "median_enemy_pieces": 24.5,
+   "median_enemy_material": 7893.0
+  },
+  "v3.0.1fix": {
+   "games": 36,
+   "mean_own_near": 0.5555555555555556,
+   "median_plies_to_reach": 137.0,
+   "median_plies_after": 63.0,
+   "median_pieces": 55.0,
+   "median_enemy_pieces": 23.0,
+   "median_enemy_material": 8520.5
+  },
+  "v3.1.0": {
+   "games": 38,
+   "mean_own_near": 0.7631578947368421,
+   "median_plies_to_reach": 138.0,
+   "median_plies_after": 63.0,
+   "median_pieces": 54.5,
+   "median_enemy_pieces": 23.0,
+   "median_enemy_material": 8845.5
+  },
+  "v3_extra_plies_version_only": {
+   "estimate": 24.717011128775876,
+   "half_width_95": 16.570050570816658
+  },
+  "v3_extra_plies_with_enemy_pieces": {
+   "estimate": 25.932828242101092,
+   "half_width_95": 15.75702621633914
+  },
+  "v3_extra_plies_with_enemy_pieces_and_material": {
+   "estimate": 27.166022912733414,
+   "half_width_95": 15.741421655419774
+  }
+ }
+}

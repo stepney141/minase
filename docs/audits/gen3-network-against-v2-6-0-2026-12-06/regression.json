@@ -1,0 +1,243 @@
+{
+ "positions": 12127,
+ "searched_positions": 8624,
+ "mate_scores": 265,
+ "all_positions": {
+  "lead>=3000": {
+   "positions": 4621,
+   "mean_own_near": 0.5425232633629085,
+   "v2.6.0": {
+    "mean": 10261.677342566543,
+    "per_material": 1.561223500170051,
+    "own_near_in_material": 148.53519965128748,
+    "enemy_near_in_material": 220.88987704504916,
+    "ten_plies_closer_to_end_in_material": 101.51269934098212,
+    "r_squared": 0.8939165748934184,
+    "mean_logit": 9.870996935066236
+   },
+   "generation 3": {
+    "mean": 7174.110582125081,
+    "per_material": 1.1723009603339811,
+    "own_near_in_material": 51.6875732915363,
+    "enemy_near_in_material": 246.05362749472567,
+    "ten_plies_closer_to_end_in_material": 58.493513983911704,
+    "r_squared": 0.9353634160346759,
+    "mean_logit": 9.78577898748708
+   },
+   "without filters": {
+    "mean": 6971.359662410734,
+    "per_material": 1.0789141012445715,
+    "own_near_in_material": 62.37517689619488,
+    "enemy_near_in_material": 235.76297388990386,
+    "ten_plies_closer_to_end_in_material": 69.91958324998853,
+    "r_squared": 0.9196183478336614,
+    "mean_logit": 9.509218476309869
+   }
+  },
+  "1500<=lead<3000": {
+   "positions": 2003,
+   "mean_own_near": 0.2855716425361957,
+   "v2.6.0": {
+    "mean": 3631.8961557663506,
+    "per_material": 1.2320722952660623,
+    "own_near_in_material": 226.58344423667918,
+    "enemy_near_in_material": 155.309268550674,
+    "ten_plies_closer_to_end_in_material": 127.48479928889785,
+    "r_squared": 0.44840406414592404,
+    "mean_logit": 3.493623374157071
+   },
+   "generation 3": {
+    "mean": 2500.9845232151774,
+    "per_material": 0.9369482222621018,
+    "own_near_in_material": 149.66743675648215,
+    "enemy_near_in_material": 177.66198347909162,
+    "ten_plies_closer_to_end_in_material": 72.36306551302158,
+    "r_squared": 0.4753991146541917,
+    "mean_logit": 3.4114447380123707
+   },
+   "without filters": {
+    "mean": 2452.489266100849,
+    "per_material": 0.9263953901950357,
+    "own_near_in_material": 139.1287181515002,
+    "enemy_near_in_material": 90.3295660688801,
+    "ten_plies_closer_to_end_in_material": 71.81007233988161,
+    "r_squared": 0.4608029383096378,
+    "mean_logit": 3.345295232421448
+   }
+  },
+  "|lead|<1500": {
+   "positions": 5495,
+   "mean_own_near": 0.050591446769790716,
+   "v2.6.0": {
+    "mean": 918.6911737943585,
+    "per_material": 1.0801967648860684,
+    "own_near_in_material": 91.17114120234224,
+    "enemy_near_in_material": -64.2799489558782,
+    "ten_plies_closer_to_end_in_material": 63.10603764330987,
+    "r_squared": 0.48555366519980014,
+    "mean_logit": 0.8837149579026252
+   },
+   "generation 3": {
+    "mean": 498.5725204731574,
+    "per_material": 0.844881520883275,
+    "own_near_in_material": 128.80066152241423,
+    "enemy_near_in_material": 171.58177091564744,
+    "ten_plies_closer_to_end_in_material": 39.70292515892873,
+    "r_squared": 0.5715370201722692,
+    "mean_logit": 0.680073221444474
+   },
+   "without filters": {
+    "mean": 470.1006369426752,
+    "per_material": 0.8448011069528274,
+    "own_near_in_material": 110.11794141564494,
+    "enemy_near_in_material": 129.62016718750237,
+    "ten_plies_closer_to_end_in_material": 38.76619373365721,
+    "r_squared": 0.5669722446603849,
+    "mean_logit": 0.641236412839798
+   }
+  }
+ },
+ "searched": {
+  "lead>=3000": {
+   "positions": 4366,
+   "generation_2_search": {
+    "mean": 7233.134448007329,
+    "per_material": 1.104271927343001,
+    "own_near_in_material": 166.5064842221269,
+    "enemy_near_in_material": 239.2250000476851,
+    "ten_plies_closer_to_end_in_material": 86.34317001591252,
+    "r_squared": 0.8971516848739884
+   },
+   "search_value_share_at_least": {
+    "2000": 0.9864864864864865,
+    "4000": 0.9095281722400367,
+    "4250": 0.8728813559322034
+   },
+   "mean_q_times_one_minus_q": 0.0029968556942756956,
+   "v2.6.0": {
+    "mean": 10019.618415025194,
+    "per_material": 1.5718982297257424,
+    "own_near_in_material": 155.8614938357184,
+    "enemy_near_in_material": 219.74478861064554,
+    "ten_plies_closer_to_end_in_material": 98.71361000703675,
+    "r_squared": 0.8895426618625076
+   },
+   "generation 3": {
+    "mean": 7008.846999541915,
+    "per_material": 1.179506768994116,
+    "own_near_in_material": 50.32237247871303,
+    "enemy_near_in_material": 243.7314329421016,
+    "ten_plies_closer_to_end_in_material": 55.078610679964555,
+    "r_squared": 0.9330800564541363,
+    "minus_search_mean": -224.28744846541457,
+    "minus_search_mean_abs": 414.38456252863034,
+    "correlation_with_search": 0.9775231891428513
+   },
+   "without filters": {
+    "mean": 6806.21071919377,
+    "per_material": 1.0822311139706622,
+    "own_near_in_material": 44.74987614532028,
+    "enemy_near_in_material": 234.65030546503203,
+    "ten_plies_closer_to_end_in_material": 65.70283049650115,
+    "r_squared": 0.9162310801449244,
+    "minus_search_mean": -426.9237288135593,
+    "minus_search_mean_abs": 497.22423270728353,
+    "correlation_with_search": 0.9771782436039598
+   }
+  },
+  "1500<=lead<3000": {
+   "positions": 1993,
+   "generation_2_search": {
+    "mean": 2774.3813346713496,
+    "per_material": 0.9462848584140495,
+    "own_near_in_material": 212.68607134346558,
+    "enemy_near_in_material": 405.5795699385955,
+    "ten_plies_closer_to_end_in_material": 87.01375890869356,
+    "r_squared": 0.4252513296632141
+   },
+   "search_value_share_at_least": {
+    "2000": 0.8183642749623683,
+    "4000": 0.09834420471650777,
+    "4250": 0.07275464124435524
+   },
+   "mean_q_times_one_minus_q": 0.03862170403333013,
+   "v2.6.0": {
+    "mean": 3630.03311590567,
+    "per_material": 1.2254459174920052,
+    "own_near_in_material": 238.349891529695,
+    "enemy_near_in_material": 156.56267122079672,
+    "ten_plies_closer_to_end_in_material": 129.8157910861719,
+    "r_squared": 0.45274445058514534
+   },
+   "generation 3": {
+    "mean": 2500.4430506773706,
+    "per_material": 0.9335958594784574,
+    "own_near_in_material": 157.1609669290399,
+    "enemy_near_in_material": 174.1221818676012,
+    "ten_plies_closer_to_end_in_material": 73.62236536920264,
+    "r_squared": 0.4816520210761168,
+    "minus_search_mean": -273.9382839939789,
+    "minus_search_mean_abs": 328.04264927245356,
+    "correlation_with_search": 0.9057072937044328
+   },
+   "without filters": {
+    "mean": 2451.5153035624685,
+    "per_material": 0.9236356851695637,
+    "own_near_in_material": 145.46011743295205,
+    "enemy_near_in_material": 86.46888377036183,
+    "ten_plies_closer_to_end_in_material": 72.86567790248937,
+    "r_squared": 0.46529254345324533,
+    "minus_search_mean": -322.8660311088811,
+    "minus_search_mean_abs": 359.2192674360261,
+    "correlation_with_search": 0.9005475799567412
+   }
+  },
+  "|lead|<1500": {
+   "positions": 2000,
+   "generation_2_search": {
+    "mean": 683.937,
+    "per_material": 0.7751020087050724,
+    "own_near_in_material": 336.8646130161242,
+    "enemy_near_in_material": 1009.2196689780181,
+    "ten_plies_closer_to_end_in_material": 52.9652288680611,
+    "r_squared": 0.5067641206590087
+   },
+   "search_value_share_at_least": {
+    "2000": 0.077,
+    "4000": 0.001,
+    "4250": 0.0005
+   },
+   "mean_q_times_one_minus_q": 0.18254481310192147,
+   "v2.6.0": {
+    "mean": 938.7895,
+    "per_material": 1.0591294874677124,
+    "own_near_in_material": 50.804491427631994,
+    "enemy_near_in_material": 32.4831275116432,
+    "ten_plies_closer_to_end_in_material": 64.72182385418154,
+    "r_squared": 0.48071877522795925
+   },
+   "generation 3": {
+    "mean": 512.053,
+    "per_material": 0.8425066270498709,
+    "own_near_in_material": 119.71348507142515,
+    "enemy_near_in_material": 246.94116002251502,
+    "ten_plies_closer_to_end_in_material": 37.75449078385517,
+    "r_squared": 0.5582595338417458,
+    "minus_search_mean": -171.884,
+    "minus_search_mean_abs": 214.221,
+    "correlation_with_search": 0.9086286439774887
+   },
+   "without filters": {
+    "mean": 485.4305,
+    "per_material": 0.8449439084637251,
+    "own_near_in_material": 108.1501899958877,
+    "enemy_near_in_material": 189.306761161213,
+    "ten_plies_closer_to_end_in_material": 36.662612121402965,
+    "r_squared": 0.5557029886716383,
+    "minus_search_mean": -198.5065,
+    "minus_search_mean_abs": 227.2075,
+    "correlation_with_search": 0.9043817551171238
+   }
+  }
+ }
+}
