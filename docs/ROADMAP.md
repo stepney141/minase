@@ -163,6 +163,7 @@
 | テストの道具と実行環境を直す | [plans/test-tooling-and-environments.md](plans/test-tooling-and-environments.md) | 進行中 | |
 | テストを判断のある段で検査する形に直す | [plans/archived/test-granularity-fixes.md](plans/archived/test-granularity-fixes.md) | 完了（採用） | 2026年12月3日 |
 | テストの方針を既定値と機械的な検査で強制する | [plans/test-policy-enforcement.md](plans/test-policy-enforcement.md) | 起案 | |
+| A型のNNUEの損失、勝率尺度、およびLayerStack構造の見直し | [plans/nnue-loss-and-layerstack-revision.md](plans/nnue-loss-and-layerstack-revision.md) | 起案 | |
 
 ## 現在地
 
@@ -190,6 +191,7 @@ A型はtataraのLayerStackに載っており、HalfKP_vmもエンジン、学習
 | 設計書 | 内容 | 状態と次の判断 | 前提 |
 |---|---|---|---|
 | [NNUEの学習機にColab機](plans/nnue-training-on-colab.md) | NNUEの学習機として、vast.aiの機械に加えてColab機も実行のたびに選べるようにし、毎月付与されるColabのCUを学習に充てる。Colab機の操作は作業機側の一つのモジュールにまとめ、AlphaZero型探索の実行器もそれを使う。 | 起案の段階である。レビューの後に利用者の着手の指示を待つ。Colab機を試走で借りる前に、残高と見込みのCUを示して承認を得る。 | なし（学習機だけを借りる経路は、世代反復の中断の時点でmasterへ統合してある） |
+| [A型のNNUEの損失、勝率尺度、およびLayerStack構造の見直し](plans/nnue-loss-and-layerstack-revision.md) | `v2.6.0`への負け越しと寄せの遅さの原因候補として挙げた損失関数（BernoulliのKL情報量対二乗誤差MSE）と教師勝率尺度K_t、第1層の4分の1幅の要素積であるQuarterPairwise、および盤上の駒数4区分の出力切り替えを既存のGen3教師の上で順に検証する。 | 起案の段階である。利用者の着手の指示を待つ。選別は作業機上の43巻部分集合で0米ドルで行い、最終候補1本の129巻本学習のみ空き380 GB以上の局所領域またはvast.aiの64 GB機約0.5〜1米ドルを使う。 | なし（既存の30巻教師とGen3の129巻教師をそのまま使う） |
 
 世代反復の最終候補は、[NNUEの構成の見直し](plans/archived/nnue-architecture-revision.md)をmasterへ統合する前のネットと比べる。
 見直した構成は、統合前のネットより強いと判定されないまま、世代反復で使う構成として統合された。
