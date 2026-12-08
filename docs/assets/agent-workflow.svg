@@ -55,12 +55,13 @@
   <text x="125" y="287" text-anchor="middle" font-size="10.2" fill="#59636e">Claude Opus 5.5</text>
   <text x="125" y="309" text-anchor="middle" font-size="10.8" fill="#1f2328">先行研究・他AIを並列調査</text>
 
-  <!-- Spoke 2: Discuss1 -->
+  <!-- Spoke 2: Discuss1 (2-layer stacked card for 2 distinct models) -->
+  <rect x="265" y="243" width="174" height="78" rx="8" fill="#ffffff" stroke="#9ea7b0" stroke-width="1.1" />
   <rect x="260" y="248" width="174" height="78" rx="8" fill="#ffffff" stroke="#8c959f" stroke-width="1.2" />
-  <text x="347" y="270" text-anchor="middle" font-size="12.5" font-weight="700" fill="#1f2328">議論エージェント</text>
-  <text x="347" y="286" text-anchor="middle" font-size="9.2" fill="#59636e">GPT-6.2-Astra / Fable 5.2</text>
-  <text x="347" y="298" text-anchor="middle" font-size="9.2" fill="#59636e">Gemini 4 Carbon</text>
-  <text x="347" y="316" text-anchor="middle" font-size="10.8" fill="#1f2328">設計内容を議論・レビュー</text>
+  <text x="347" y="269" text-anchor="middle" font-size="11.2" font-weight="700" fill="#1f2328">議論エージェント<tspan font-size="9.5">（異モデル×2）</tspan></text>
+  <text x="347" y="285" text-anchor="middle" font-size="9.2" fill="#59636e">GPT-6.2-Astra / Fable 5.2</text>
+  <text x="347" y="297" text-anchor="middle" font-size="9.2" fill="#59636e">Gemini 4 Carbon</text>
+  <text x="347" y="315" text-anchor="middle" font-size="10.8" fill="#1f2328">設計内容を議論・レビュー</text>
 
   <!-- Spoke 3: Proof -->
   <rect x="38" y="372" width="174" height="78" rx="8" fill="#ffffff" stroke="#8c959f" stroke-width="1.2" />
@@ -102,12 +103,13 @@
   <!-- Connector routed neatly along left edge inside Session 2 to Discuss2 -->
   <path d="M 596 208 L 596 226 L 558 226 L 558 411 L 564 411" fill="none" stroke="#6e7781" stroke-width="1.4" marker-start="url(#arrow)" marker-end="url(#arrow)" />
 
-  <!-- Spoke 2-2: Discuss2 -->
-  <rect x="568" y="372" width="224" height="78" rx="8" fill="#ffffff" stroke="#8c959f" stroke-width="1.2" />
-  <text x="680" y="394" text-anchor="middle" font-size="12.5" font-weight="700" fill="#1f2328">議論エージェント</text>
-  <text x="680" y="410" text-anchor="middle" font-size="9.5" fill="#59636e">GPT-6.2-Astra / Fable 5.2</text>
-  <text x="680" y="422" text-anchor="middle" font-size="9.5" fill="#59636e">Gemini 4 Carbon</text>
-  <text x="680" y="440" text-anchor="middle" font-size="10.8" fill="#1f2328">実装差分をレビュー</text>
+  <!-- Spoke 2-2: Discuss2 (2-layer stacked card for 2 distinct models) -->
+  <rect x="573" y="367" width="220" height="78" rx="8" fill="#ffffff" stroke="#9ea7b0" stroke-width="1.1" />
+  <rect x="568" y="372" width="220" height="78" rx="8" fill="#ffffff" stroke="#8c959f" stroke-width="1.2" />
+  <text x="678" y="394" text-anchor="middle" font-size="12" font-weight="700" fill="#1f2328">議論エージェント（異モデル×2）</text>
+  <text x="678" y="410" text-anchor="middle" font-size="9.5" fill="#59636e">GPT-6.2-Astra / Fable 5.2</text>
+  <text x="678" y="422" text-anchor="middle" font-size="9.5" fill="#59636e">Gemini 4 Carbon</text>
+  <text x="678" y="440" text-anchor="middle" font-size="10.8" fill="#1f2328">実装差分をレビュー</text>
 
   <!-- Output below Session 2 -->
   <line x1="682" y1="468" x2="682" y2="486" stroke="#1a7f37" stroke-width="1.6" marker-end="url(#arrow-green)" />
