@@ -53,13 +53,13 @@ STRENGTH_ROWS = [
     },
     {
         "label": "1/32 time",
-        "sub": "1.88s + 0.031s",
+        "sub": "1.875s + 0.031s",
         "pent": [1, 0, 16, 0, 83],
         "elo_text": "+402 Elo",
     },
     {
         "label": "1/64 time",
-        "sub": "0.94s + 0.016s",
+        "sub": "0.937s + 0.016s",
         "pent": [15, 0, 54, 0, 31],
         "elo_text": "+56 Elo",
     },
@@ -217,10 +217,10 @@ def render_nps_svg(theme_name: str, means: dict[tuple[str, int], float]) -> str:
     m1 = means[("minase", 1)]
     rows = [
         ("HaChu 0.21", "1 thread · handcrafted", means[("hachu", 1)], t["hachu"], ""),
-        ("minase v3.2.0", "1 thread · NNUE", m1, t["minase"], "1.0×"),
-        ("minase v3.2.0", "4 threads · NNUE", means[("minase", 4)], t["minase"], f"{means[('minase', 4)] / m1:.1f}×"),
-        ("minase v3.2.0", "8 threads · NNUE", means[("minase", 8)], t["minase"], f"{means[('minase', 8)] / m1:.1f}×"),
-        ("minase v3.2.0", "16 threads · NNUE", means[("minase", 16)], t["minase"], f"{means[('minase', 16)] / m1:.1f}×"),
+        ("minase v3.2.0", "1 thread · NNUE", m1, t["minase"], "1.00×"),
+        ("minase v3.2.0", "4 threads · NNUE", means[("minase", 4)], t["minase"], f"{means[('minase', 4)] / m1:.2f}×"),
+        ("minase v3.2.0", "8 threads · NNUE", means[("minase", 8)], t["minase"], f"{means[('minase', 8)] / m1:.2f}×"),
+        ("minase v3.2.0", "16 threads · NNUE", means[("minase", 16)], t["minase"], f"{means[('minase', 16)] / m1:.2f}×"),
     ]
     max_nps = 14_000_000.0
     row_h = plot_h / len(rows)
