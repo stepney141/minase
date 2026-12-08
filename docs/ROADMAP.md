@@ -164,6 +164,9 @@
 | テストを判断のある段で検査する形に直す | [plans/archived/test-granularity-fixes.md](plans/archived/test-granularity-fixes.md) | 完了（採用） | 2026年12月3日 |
 | テストの方針を既定値と機械的な検査で強制する | [plans/test-policy-enforcement.md](plans/test-policy-enforcement.md) | 起案 | |
 | A型のNNUEの損失、勝率尺度、およびLayerStack構造の見直し | [plans/nnue-loss-and-layerstack-revision.md](plans/nnue-loss-and-layerstack-revision.md) | 起案 | |
+| lintの抑制の理由、最小対応版、および学習器のunsafeの範囲を検査で強制する | [plans/lint-reasons-msrv-and-trainer-unsafe.md](plans/lint-reasons-msrv-and-trainer-unsafe.md) | 起案 | |
+| 本番のコードからテスト専用の項目を取り除き、再発を検査で防ぐ | [plans/remove-test-only-code-from-production.md](plans/remove-test-only-code-from-production.md) | 起案 | |
+| cargo-mutantsで変更の差分に変異を入れ、生き残った変異でCIを失敗させる | [plans/mutation-testing-gate.md](plans/mutation-testing-gate.md) | 起案 | |
 
 ## 現在地
 
@@ -259,6 +262,7 @@ NNUEの世代反復は2026年11月25日に中断して閉じたので、2回目�
 - [2026年12月2日のテスト監査](audits/test-audit-2026-12-02.md)が本番のコードやテストの外の変更が要るとして残した候補は、3本の設計書に分けて起案した。続く[テストの粒度の点検](audits/test-granularity-2026-12-02.md)は、確かめたい判断がない層を通して判断を確かめているテストと設計書の記述を102件見つけた。2026年12月3日に、その候補を既存の4本の設計書へ反映し、残りを新しい1本の設計書に起案した。5本はいずれも2026年12月3日に着手し、4本は同じ日に完了した。残る1本は設計書のブランチで進めている。
 - [テストの道具と実行環境の設計書](plans/test-tooling-and-environments.md)は、固定ネットの再生成、NVRTCのない環境での学習器のエラー、zeroのテストのONNX Runtimeの依存、測定の手引きのコマンドの版の食い違いを直し、zeroのテストをCIに入れる。PT01は、ONNX Runtimeの書庫の配布元が復旧するまで始められない。2026年12月3日の確認でも、配布元は書庫を返さなかった。
 - [テストの方針を既定値と機械的な検査で強制する設計書](plans/test-policy-enforcement.md)は起案の段階である。子プロセスのテストの既定値、時計の読み取りと待機の禁止、CIのジョブの時間の上限、探索結果を変えないと申告したコミットのbenchの出力を変更前と比べる検査、棋力測定で選ぶ方策の数値例を固定するテストの廃止、および凍結した測定スクリプトのテストの棚卸しからの除外を扱う。レビューの後に、利用者の着手の指示を待つ。`.github/workflows/ci.yml`とテストの手引きを上の設計書と同じく変更するので、後から変更する側が時間の上限を測り直す。
+- 文書に書いてあるだけで検査のない規則を検査へ移す3本の設計書は、起案の段階であり、レビューの後に利用者の着手の指示を待つ。[lintの抑制の理由、最小対応版、および学習器のunsafeの範囲の設計書](plans/lint-reasons-msrv-and-trainer-unsafe.md)は、ほかの設計書に依存せず、いつでも始められる。[本番のコードからテスト専用の項目を取り除く設計書](plans/remove-test-only-code-from-production.md)は、テストの方針の強制の設計書がmasterへマージされた後に始める。[cargo-mutantsの設計書](plans/mutation-testing-gate.md)は、測定のフェーズ0はいつでも始められるが、除外の一覧を決めるフェーズ2はテストの方針の強制の設計書のマージの後に行い、その件数を見て利用者が検査を必須にするかを決める。どれも`.github/workflows/ci.yml`とテストの手引きを変更するので、後からマージする側が衝突を解き、足すジョブに時間の上限を付ける。
 
 ### 配備
 
