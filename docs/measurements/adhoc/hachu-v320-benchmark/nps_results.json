@@ -1,0 +1,1184 @@
+{
+  "meta": {
+    "hachu": "../hachu-debian/hachu",
+    "minase": "target/match-cache/0a45cadc7b82d733400e6a656753440018515bac/minase",
+    "eval_file": "/mnt/synology_nas/minase/nnue/nets/415020879b9086772acb168397dfa406a1432350c151f87b635b3f271153d1a9.bin",
+    "hash_mb": 256,
+    "hachu_st_sec": 10,
+    "minase_movetime_ms": 3000,
+    "rules": "L1,L3,P0,P5,P6,R2,E1,E2",
+    "reps": 2,
+    "positions_count": 15,
+    "timestamp": "2026-12-08T11:15:42+0900"
+  },
+  "runs": [
+    {
+      "engine": "hachu",
+      "threads": 1,
+      "total_nodes": 74640866,
+      "total_time_ms": 56730,
+      "nps": 1315721.2,
+      "positions": [
+        {
+          "name": "initial",
+          "depth": 8,
+          "nodes": 1785357,
+          "time_ms": 1910,
+          "nps": 934741.9
+        },
+        {
+          "name": "game-2-ply-40",
+          "depth": 8,
+          "nodes": 7894156,
+          "time_ms": 7390,
+          "nps": 1068221.4
+        },
+        {
+          "name": "game-2-ply-60",
+          "depth": 6,
+          "nodes": 4769840,
+          "time_ms": 4380,
+          "nps": 1089004.6
+        },
+        {
+          "name": "game-3-ply-310",
+          "depth": 5,
+          "nodes": 9902099,
+          "time_ms": 8320,
+          "nps": 1190156.1
+        },
+        {
+          "name": "game-3-ply-465",
+          "depth": 8,
+          "nodes": 3388119,
+          "time_ms": 1960,
+          "nps": 1728632.1
+        },
+        {
+          "name": "game-4-ply-164",
+          "depth": 9,
+          "nodes": 2799953,
+          "time_ms": 2070,
+          "nps": 1352634.3
+        },
+        {
+          "name": "game-4-ply-246",
+          "depth": 9,
+          "nodes": 5396514,
+          "time_ms": 3600,
+          "nps": 1499031.7
+        },
+        {
+          "name": "game-5-ply-170",
+          "depth": 6,
+          "nodes": 2641564,
+          "time_ms": 1990,
+          "nps": 1327419.1
+        },
+        {
+          "name": "game-5-ply-255",
+          "depth": 8,
+          "nodes": 2614671,
+          "time_ms": 1660,
+          "nps": 1575103.0
+        },
+        {
+          "name": "game-6-ply-51",
+          "depth": 9,
+          "nodes": 7188347,
+          "time_ms": 7730,
+          "nps": 929928.5
+        },
+        {
+          "name": "game-6-ply-77",
+          "depth": 9,
+          "nodes": 3225156,
+          "time_ms": 3170,
+          "nps": 1017399.4
+        },
+        {
+          "name": "game-8-ply-183",
+          "depth": 8,
+          "nodes": 5342366,
+          "time_ms": 3690,
+          "nps": 1447795.7
+        },
+        {
+          "name": "game-8-ply-275",
+          "depth": 12,
+          "nodes": 9605331,
+          "time_ms": 4070,
+          "nps": 2360032.2
+        },
+        {
+          "name": "game-10-ply-277",
+          "depth": 8,
+          "nodes": 3852053,
+          "time_ms": 2690,
+          "nps": 1431990.0
+        },
+        {
+          "name": "game-10-ply-416",
+          "depth": 8,
+          "nodes": 4235340,
+          "time_ms": 2100,
+          "nps": 2016828.6
+        }
+      ],
+      "rep": 1,
+      "wall_sec": 56.84
+    },
+    {
+      "engine": "minase",
+      "threads": 1,
+      "network_info": "info string network_sha256 415020879b9086772acb168397dfa406a1432350c151f87b635b3f271153d1a9",
+      "total_nodes": 33677744,
+      "total_time_ms": 37026,
+      "nps": 909570.1,
+      "positions": [
+        {
+          "name": "initial",
+          "depth": 26,
+          "nodes": 1303446,
+          "time_ms": 1709,
+          "nps": 762695.1
+        },
+        {
+          "name": "game-2-ply-40",
+          "depth": 23,
+          "nodes": 1456847,
+          "time_ms": 1950,
+          "nps": 747101.0
+        },
+        {
+          "name": "game-2-ply-60",
+          "depth": 23,
+          "nodes": 2291655,
+          "time_ms": 2855,
+          "nps": 802681.3
+        },
+        {
+          "name": "game-3-ply-310",
+          "depth": 20,
+          "nodes": 2055793,
+          "time_ms": 2609,
+          "nps": 787962.1
+        },
+        {
+          "name": "game-3-ply-465",
+          "depth": 23,
+          "nodes": 2200347,
+          "time_ms": 2373,
+          "nps": 927242.7
+        },
+        {
+          "name": "game-4-ply-164",
+          "depth": 21,
+          "nodes": 2175805,
+          "time_ms": 2500,
+          "nps": 870322.0
+        },
+        {
+          "name": "game-4-ply-246",
+          "depth": 19,
+          "nodes": 1240858,
+          "time_ms": 1414,
+          "nps": 877551.6
+        },
+        {
+          "name": "game-5-ply-170",
+          "depth": 21,
+          "nodes": 2256606,
+          "time_ms": 2502,
+          "nps": 901920.9
+        },
+        {
+          "name": "game-5-ply-255",
+          "depth": 23,
+          "nodes": 2025000,
+          "time_ms": 2303,
+          "nps": 879287.9
+        },
+        {
+          "name": "game-6-ply-51",
+          "depth": 26,
+          "nodes": 2527232,
+          "time_ms": 3001,
+          "nps": 842130.0
+        },
+        {
+          "name": "game-6-ply-77",
+          "depth": 24,
+          "nodes": 2543616,
+          "time_ms": 3003,
+          "nps": 847025.0
+        },
+        {
+          "name": "game-8-ply-183",
+          "depth": 25,
+          "nodes": 2874735,
+          "time_ms": 2729,
+          "nps": 1053402.3
+        },
+        {
+          "name": "game-8-ply-275",
+          "depth": 30,
+          "nodes": 2188588,
+          "time_ms": 2074,
+          "nps": 1055249.8
+        },
+        {
+          "name": "game-10-ply-277",
+          "depth": 24,
+          "nodes": 2826240,
+          "time_ms": 3002,
+          "nps": 941452.4
+        },
+        {
+          "name": "game-10-ply-416",
+          "depth": 21,
+          "nodes": 3710976,
+          "time_ms": 3002,
+          "nps": 1236167.9
+        }
+      ],
+      "rep": 1,
+      "wall_sec": 45.8
+    },
+    {
+      "engine": "minase",
+      "threads": 4,
+      "network_info": "info string network_sha256 415020879b9086772acb168397dfa406a1432350c151f87b635b3f271153d1a9",
+      "total_nodes": 141892563,
+      "total_time_ms": 41050,
+      "nps": 3456578.9,
+      "positions": [
+        {
+          "name": "initial",
+          "depth": 29,
+          "nodes": 4776767,
+          "time_ms": 1755,
+          "nps": 2721804.6
+        },
+        {
+          "name": "game-2-ply-40",
+          "depth": 25,
+          "nodes": 7764600,
+          "time_ms": 2678,
+          "nps": 2899402.5
+        },
+        {
+          "name": "game-2-ply-60",
+          "depth": 22,
+          "nodes": 9052065,
+          "time_ms": 3000,
+          "nps": 3017355.0
+        },
+        {
+          "name": "game-3-ply-310",
+          "depth": 21,
+          "nodes": 8960754,
+          "time_ms": 3000,
+          "nps": 2986918.0
+        },
+        {
+          "name": "game-3-ply-465",
+          "depth": 20,
+          "nodes": 7401308,
+          "time_ms": 2070,
+          "nps": 3575511.1
+        },
+        {
+          "name": "game-4-ply-164",
+          "depth": 25,
+          "nodes": 9503144,
+          "time_ms": 3002,
+          "nps": 3165604.3
+        },
+        {
+          "name": "game-4-ply-246",
+          "depth": 20,
+          "nodes": 11734893,
+          "time_ms": 3000,
+          "nps": 3911631.0
+        },
+        {
+          "name": "game-5-ply-170",
+          "depth": 22,
+          "nodes": 8444192,
+          "time_ms": 2533,
+          "nps": 3333672.3
+        },
+        {
+          "name": "game-5-ply-255",
+          "depth": 25,
+          "nodes": 7233545,
+          "time_ms": 2225,
+          "nps": 3251031.5
+        },
+        {
+          "name": "game-6-ply-51",
+          "depth": 27,
+          "nodes": 9292397,
+          "time_ms": 3000,
+          "nps": 3097465.7
+        },
+        {
+          "name": "game-6-ply-77",
+          "depth": 26,
+          "nodes": 9864956,
+          "time_ms": 2977,
+          "nps": 3313723.9
+        },
+        {
+          "name": "game-8-ply-183",
+          "depth": 29,
+          "nodes": 11155702,
+          "time_ms": 2809,
+          "nps": 3971414.0
+        },
+        {
+          "name": "game-8-ply-275",
+          "depth": 33,
+          "nodes": 11277954,
+          "time_ms": 3000,
+          "nps": 3759318.0
+        },
+        {
+          "name": "game-10-ply-277",
+          "depth": 25,
+          "nodes": 10712048,
+          "time_ms": 3000,
+          "nps": 3570682.7
+        },
+        {
+          "name": "game-10-ply-416",
+          "depth": 21,
+          "nodes": 14718238,
+          "time_ms": 3001,
+          "nps": 4904444.5
+        }
+      ],
+      "rep": 1,
+      "wall_sec": 45.98
+    },
+    {
+      "engine": "minase",
+      "threads": 8,
+      "network_info": "info string network_sha256 415020879b9086772acb168397dfa406a1432350c151f87b635b3f271153d1a9",
+      "total_nodes": 268326105,
+      "total_time_ms": 38847,
+      "nps": 6907254.2,
+      "positions": [
+        {
+          "name": "initial",
+          "depth": 29,
+          "nodes": 16580488,
+          "time_ms": 3001,
+          "nps": 5524987.7
+        },
+        {
+          "name": "game-2-ply-40",
+          "depth": 26,
+          "nodes": 18461621,
+          "time_ms": 3001,
+          "nps": 6151823.1
+        },
+        {
+          "name": "game-2-ply-60",
+          "depth": 22,
+          "nodes": 15719043,
+          "time_ms": 2754,
+          "nps": 5707713.5
+        },
+        {
+          "name": "game-3-ply-310",
+          "depth": 21,
+          "nodes": 13283202,
+          "time_ms": 2247,
+          "nps": 5911527.4
+        },
+        {
+          "name": "game-3-ply-465",
+          "depth": 21,
+          "nodes": 7170542,
+          "time_ms": 1036,
+          "nps": 6921372.6
+        },
+        {
+          "name": "game-4-ply-164",
+          "depth": 22,
+          "nodes": 20181074,
+          "time_ms": 3001,
+          "nps": 6724783.1
+        },
+        {
+          "name": "game-4-ply-246",
+          "depth": 21,
+          "nodes": 22555875,
+          "time_ms": 3001,
+          "nps": 7516119.6
+        },
+        {
+          "name": "game-5-ply-170",
+          "depth": 23,
+          "nodes": 19117577,
+          "time_ms": 2861,
+          "nps": 6682131.1
+        },
+        {
+          "name": "game-5-ply-255",
+          "depth": 25,
+          "nodes": 12513200,
+          "time_ms": 1986,
+          "nps": 6300704.9
+        },
+        {
+          "name": "game-6-ply-51",
+          "depth": 26,
+          "nodes": 14564833,
+          "time_ms": 2321,
+          "nps": 6275240.4
+        },
+        {
+          "name": "game-6-ply-77",
+          "depth": 26,
+          "nodes": 10436736,
+          "time_ms": 1633,
+          "nps": 6391142.7
+        },
+        {
+          "name": "game-8-ply-183",
+          "depth": 29,
+          "nodes": 24371247,
+          "time_ms": 3001,
+          "nps": 8121042.0
+        },
+        {
+          "name": "game-8-ply-275",
+          "depth": 34,
+          "nodes": 22770574,
+          "time_ms": 3002,
+          "nps": 7585134.6
+        },
+        {
+          "name": "game-10-ply-277",
+          "depth": 23,
+          "nodes": 22167987,
+          "time_ms": 3001,
+          "nps": 7386866.7
+        },
+        {
+          "name": "game-10-ply-416",
+          "depth": 22,
+          "nodes": 28432106,
+          "time_ms": 3001,
+          "nps": 9474210.6
+        }
+      ],
+      "rep": 1,
+      "wall_sec": 46.28
+    },
+    {
+      "engine": "minase",
+      "threads": 16,
+      "network_info": "info string network_sha256 415020879b9086772acb168397dfa406a1432350c151f87b635b3f271153d1a9",
+      "total_nodes": 516767489,
+      "total_time_ms": 42338,
+      "nps": 12205760.5,
+      "positions": [
+        {
+          "name": "initial",
+          "depth": 31,
+          "nodes": 29962400,
+          "time_ms": 3001,
+          "nps": 9984138.6
+        },
+        {
+          "name": "game-2-ply-40",
+          "depth": 26,
+          "nodes": 33697539,
+          "time_ms": 3002,
+          "nps": 11225029.6
+        },
+        {
+          "name": "game-2-ply-60",
+          "depth": 21,
+          "nodes": 19642368,
+          "time_ms": 1885,
+          "nps": 10420354.4
+        },
+        {
+          "name": "game-3-ply-310",
+          "depth": 21,
+          "nodes": 32808690,
+          "time_ms": 3001,
+          "nps": 10932585.8
+        },
+        {
+          "name": "game-3-ply-465",
+          "depth": 22,
+          "nodes": 36462781,
+          "time_ms": 3001,
+          "nps": 12150210.3
+        },
+        {
+          "name": "game-4-ply-164",
+          "depth": 25,
+          "nodes": 34161140,
+          "time_ms": 3001,
+          "nps": 11383252.2
+        },
+        {
+          "name": "game-4-ply-246",
+          "depth": 21,
+          "nodes": 40727816,
+          "time_ms": 3001,
+          "nps": 13571414.9
+        },
+        {
+          "name": "game-5-ply-170",
+          "depth": 23,
+          "nodes": 37733712,
+          "time_ms": 3001,
+          "nps": 12573712.8
+        },
+        {
+          "name": "game-5-ply-255",
+          "depth": 25,
+          "nodes": 24426711,
+          "time_ms": 2228,
+          "nps": 10963514.8
+        },
+        {
+          "name": "game-6-ply-51",
+          "depth": 26,
+          "nodes": 32145182,
+          "time_ms": 3001,
+          "nps": 10711490.2
+        },
+        {
+          "name": "game-6-ply-77",
+          "depth": 27,
+          "nodes": 34606024,
+          "time_ms": 3001,
+          "nps": 11531497.5
+        },
+        {
+          "name": "game-8-ply-183",
+          "depth": 29,
+          "nodes": 30355711,
+          "time_ms": 2212,
+          "nps": 13723196.7
+        },
+        {
+          "name": "game-8-ply-275",
+          "depth": 34,
+          "nodes": 39736037,
+          "time_ms": 3001,
+          "nps": 13240932.0
+        },
+        {
+          "name": "game-10-ply-277",
+          "depth": 26,
+          "nodes": 41769748,
+          "time_ms": 3001,
+          "nps": 13918609.8
+        },
+        {
+          "name": "game-10-ply-416",
+          "depth": 22,
+          "nodes": 48531630,
+          "time_ms": 3001,
+          "nps": 16171819.4
+        }
+      ],
+      "rep": 1,
+      "wall_sec": 46.72
+    },
+    {
+      "engine": "hachu",
+      "threads": 1,
+      "total_nodes": 74640866,
+      "total_time_ms": 56970,
+      "nps": 1310178.4,
+      "positions": [
+        {
+          "name": "initial",
+          "depth": 8,
+          "nodes": 1785357,
+          "time_ms": 1910,
+          "nps": 934741.9
+        },
+        {
+          "name": "game-2-ply-40",
+          "depth": 8,
+          "nodes": 7894156,
+          "time_ms": 7460,
+          "nps": 1058197.9
+        },
+        {
+          "name": "game-2-ply-60",
+          "depth": 6,
+          "nodes": 4769840,
+          "time_ms": 4370,
+          "nps": 1091496.6
+        },
+        {
+          "name": "game-3-ply-310",
+          "depth": 5,
+          "nodes": 9902099,
+          "time_ms": 8460,
+          "nps": 1170460.9
+        },
+        {
+          "name": "game-3-ply-465",
+          "depth": 8,
+          "nodes": 3388119,
+          "time_ms": 1950,
+          "nps": 1737496.9
+        },
+        {
+          "name": "game-4-ply-164",
+          "depth": 9,
+          "nodes": 2799953,
+          "time_ms": 2090,
+          "nps": 1339690.4
+        },
+        {
+          "name": "game-4-ply-246",
+          "depth": 9,
+          "nodes": 5396514,
+          "time_ms": 3570,
+          "nps": 1511628.6
+        },
+        {
+          "name": "game-5-ply-170",
+          "depth": 6,
+          "nodes": 2641564,
+          "time_ms": 2020,
+          "nps": 1307705.0
+        },
+        {
+          "name": "game-5-ply-255",
+          "depth": 8,
+          "nodes": 2614671,
+          "time_ms": 1670,
+          "nps": 1565671.3
+        },
+        {
+          "name": "game-6-ply-51",
+          "depth": 9,
+          "nodes": 7188347,
+          "time_ms": 7740,
+          "nps": 928727.0
+        },
+        {
+          "name": "game-6-ply-77",
+          "depth": 9,
+          "nodes": 3225156,
+          "time_ms": 3120,
+          "nps": 1033703.8
+        },
+        {
+          "name": "game-8-ply-183",
+          "depth": 8,
+          "nodes": 5342366,
+          "time_ms": 3660,
+          "nps": 1459662.8
+        },
+        {
+          "name": "game-8-ply-275",
+          "depth": 12,
+          "nodes": 9605331,
+          "time_ms": 4130,
+          "nps": 2325746.0
+        },
+        {
+          "name": "game-10-ply-277",
+          "depth": 8,
+          "nodes": 3852053,
+          "time_ms": 2720,
+          "nps": 1416196.0
+        },
+        {
+          "name": "game-10-ply-416",
+          "depth": 8,
+          "nodes": 4235340,
+          "time_ms": 2100,
+          "nps": 2016828.6
+        }
+      ],
+      "rep": 2,
+      "wall_sec": 57.07
+    },
+    {
+      "engine": "minase",
+      "threads": 1,
+      "network_info": "info string network_sha256 415020879b9086772acb168397dfa406a1432350c151f87b635b3f271153d1a9",
+      "total_nodes": 33681840,
+      "total_time_ms": 37025,
+      "nps": 909705.3,
+      "positions": [
+        {
+          "name": "initial",
+          "depth": 26,
+          "nodes": 1303446,
+          "time_ms": 1706,
+          "nps": 764036.3
+        },
+        {
+          "name": "game-2-ply-40",
+          "depth": 23,
+          "nodes": 1456847,
+          "time_ms": 1963,
+          "nps": 742153.3
+        },
+        {
+          "name": "game-2-ply-60",
+          "depth": 23,
+          "nodes": 2291655,
+          "time_ms": 2855,
+          "nps": 802681.3
+        },
+        {
+          "name": "game-3-ply-310",
+          "depth": 20,
+          "nodes": 2055793,
+          "time_ms": 2610,
+          "nps": 787660.2
+        },
+        {
+          "name": "game-3-ply-465",
+          "depth": 23,
+          "nodes": 2200347,
+          "time_ms": 2369,
+          "nps": 928808.4
+        },
+        {
+          "name": "game-4-ply-164",
+          "depth": 21,
+          "nodes": 2175805,
+          "time_ms": 2438,
+          "nps": 892454.9
+        },
+        {
+          "name": "game-4-ply-246",
+          "depth": 19,
+          "nodes": 1240858,
+          "time_ms": 1417,
+          "nps": 875693.7
+        },
+        {
+          "name": "game-5-ply-170",
+          "depth": 21,
+          "nodes": 2256606,
+          "time_ms": 2489,
+          "nps": 906631.6
+        },
+        {
+          "name": "game-5-ply-255",
+          "depth": 23,
+          "nodes": 2025000,
+          "time_ms": 2344,
+          "nps": 863907.8
+        },
+        {
+          "name": "game-6-ply-51",
+          "depth": 26,
+          "nodes": 2527232,
+          "time_ms": 3002,
+          "nps": 841849.4
+        },
+        {
+          "name": "game-6-ply-77",
+          "depth": 24,
+          "nodes": 2543616,
+          "time_ms": 3002,
+          "nps": 847307.1
+        },
+        {
+          "name": "game-8-ply-183",
+          "depth": 25,
+          "nodes": 2874735,
+          "time_ms": 2726,
+          "nps": 1054561.6
+        },
+        {
+          "name": "game-8-ply-275",
+          "depth": 30,
+          "nodes": 2188588,
+          "time_ms": 2100,
+          "nps": 1042184.8
+        },
+        {
+          "name": "game-10-ply-277",
+          "depth": 24,
+          "nodes": 2822144,
+          "time_ms": 3004,
+          "nps": 939462.1
+        },
+        {
+          "name": "game-10-ply-416",
+          "depth": 21,
+          "nodes": 3719168,
+          "time_ms": 3000,
+          "nps": 1239722.7
+        }
+      ],
+      "rep": 2,
+      "wall_sec": 45.74
+    },
+    {
+      "engine": "minase",
+      "threads": 4,
+      "network_info": "info string network_sha256 415020879b9086772acb168397dfa406a1432350c151f87b635b3f271153d1a9",
+      "total_nodes": 136511291,
+      "total_time_ms": 39308,
+      "nps": 3472862.8,
+      "positions": [
+        {
+          "name": "initial",
+          "depth": 29,
+          "nodes": 7236805,
+          "time_ms": 2617,
+          "nps": 2765305.7
+        },
+        {
+          "name": "game-2-ply-40",
+          "depth": 25,
+          "nodes": 9016655,
+          "time_ms": 3000,
+          "nps": 3005551.7
+        },
+        {
+          "name": "game-2-ply-60",
+          "depth": 21,
+          "nodes": 6406337,
+          "time_ms": 2181,
+          "nps": 2937339.3
+        },
+        {
+          "name": "game-3-ply-310",
+          "depth": 22,
+          "nodes": 8758980,
+          "time_ms": 3000,
+          "nps": 2919660.0
+        },
+        {
+          "name": "game-3-ply-465",
+          "depth": 21,
+          "nodes": 3906242,
+          "time_ms": 1054,
+          "nps": 3706112.0
+        },
+        {
+          "name": "game-4-ply-164",
+          "depth": 23,
+          "nodes": 10061008,
+          "time_ms": 3001,
+          "nps": 3352551.8
+        },
+        {
+          "name": "game-4-ply-246",
+          "depth": 19,
+          "nodes": 3617618,
+          "time_ms": 1012,
+          "nps": 3574721.3
+        },
+        {
+          "name": "game-5-ply-170",
+          "depth": 22,
+          "nodes": 10233717,
+          "time_ms": 3002,
+          "nps": 3408966.4
+        },
+        {
+          "name": "game-5-ply-255",
+          "depth": 25,
+          "nodes": 9540179,
+          "time_ms": 3000,
+          "nps": 3180059.7
+        },
+        {
+          "name": "game-6-ply-51",
+          "depth": 25,
+          "nodes": 8296032,
+          "time_ms": 2596,
+          "nps": 3195698.0
+        },
+        {
+          "name": "game-6-ply-77",
+          "depth": 27,
+          "nodes": 9391755,
+          "time_ms": 2874,
+          "nps": 3267834.0
+        },
+        {
+          "name": "game-8-ply-183",
+          "depth": 29,
+          "nodes": 12573787,
+          "time_ms": 3000,
+          "nps": 4191262.3
+        },
+        {
+          "name": "game-8-ply-275",
+          "depth": 33,
+          "nodes": 11726442,
+          "time_ms": 3001,
+          "nps": 3907511.5
+        },
+        {
+          "name": "game-10-ply-277",
+          "depth": 25,
+          "nodes": 11107446,
+          "time_ms": 3000,
+          "nps": 3702482.0
+        },
+        {
+          "name": "game-10-ply-416",
+          "depth": 22,
+          "nodes": 14638288,
+          "time_ms": 2970,
+          "nps": 4928716.5
+        }
+      ],
+      "rep": 2,
+      "wall_sec": 45.95
+    },
+    {
+      "engine": "minase",
+      "threads": 8,
+      "network_info": "info string network_sha256 415020879b9086772acb168397dfa406a1432350c151f87b635b3f271153d1a9",
+      "total_nodes": 289389948,
+      "total_time_ms": 42043,
+      "nps": 6883189.8,
+      "positions": [
+        {
+          "name": "initial",
+          "depth": 27,
+          "nodes": 16309192,
+          "time_ms": 2939,
+          "nps": 5549231.7
+        },
+        {
+          "name": "game-2-ply-40",
+          "depth": 26,
+          "nodes": 17780125,
+          "time_ms": 3001,
+          "nps": 5924733.4
+        },
+        {
+          "name": "game-2-ply-60",
+          "depth": 22,
+          "nodes": 8972907,
+          "time_ms": 1588,
+          "nps": 5650445.2
+        },
+        {
+          "name": "game-3-ply-310",
+          "depth": 22,
+          "nodes": 17765782,
+          "time_ms": 3002,
+          "nps": 5917982.0
+        },
+        {
+          "name": "game-3-ply-465",
+          "depth": 23,
+          "nodes": 19921282,
+          "time_ms": 3001,
+          "nps": 6638214.6
+        },
+        {
+          "name": "game-4-ply-164",
+          "depth": 26,
+          "nodes": 18765600,
+          "time_ms": 3001,
+          "nps": 6253115.6
+        },
+        {
+          "name": "game-4-ply-246",
+          "depth": 21,
+          "nodes": 22342648,
+          "time_ms": 3001,
+          "nps": 7445067.6
+        },
+        {
+          "name": "game-5-ply-170",
+          "depth": 23,
+          "nodes": 21834854,
+          "time_ms": 3001,
+          "nps": 7275859.4
+        },
+        {
+          "name": "game-5-ply-255",
+          "depth": 26,
+          "nodes": 18389156,
+          "time_ms": 2899,
+          "nps": 6343275.6
+        },
+        {
+          "name": "game-6-ply-51",
+          "depth": 27,
+          "nodes": 15832142,
+          "time_ms": 2574,
+          "nps": 6150793.3
+        },
+        {
+          "name": "game-6-ply-77",
+          "depth": 26,
+          "nodes": 20075781,
+          "time_ms": 3001,
+          "nps": 6689697.1
+        },
+        {
+          "name": "game-8-ply-183",
+          "depth": 26,
+          "nodes": 20524288,
+          "time_ms": 2528,
+          "nps": 8118784.8
+        },
+        {
+          "name": "game-8-ply-275",
+          "depth": 33,
+          "nodes": 19670647,
+          "time_ms": 2606,
+          "nps": 7548214.5
+        },
+        {
+          "name": "game-10-ply-277",
+          "depth": 23,
+          "nodes": 21674591,
+          "time_ms": 2900,
+          "nps": 7473996.9
+        },
+        {
+          "name": "game-10-ply-416",
+          "depth": 22,
+          "nodes": 29530953,
+          "time_ms": 3001,
+          "nps": 9840370.9
+        }
+      ],
+      "rep": 2,
+      "wall_sec": 46.28
+    },
+    {
+      "engine": "minase",
+      "threads": 16,
+      "network_info": "info string network_sha256 415020879b9086772acb168397dfa406a1432350c151f87b635b3f271153d1a9",
+      "total_nodes": 513766144,
+      "total_time_ms": 41676,
+      "nps": 12327626.1,
+      "positions": [
+        {
+          "name": "initial",
+          "depth": 29,
+          "nodes": 19353623,
+          "time_ms": 2012,
+          "nps": 9619096.9
+        },
+        {
+          "name": "game-2-ply-40",
+          "depth": 26,
+          "nodes": 34015155,
+          "time_ms": 3001,
+          "nps": 11334606.8
+        },
+        {
+          "name": "game-2-ply-60",
+          "depth": 23,
+          "nodes": 31623135,
+          "time_ms": 3001,
+          "nps": 10537532.5
+        },
+        {
+          "name": "game-3-ply-310",
+          "depth": 22,
+          "nodes": 23665424,
+          "time_ms": 2246,
+          "nps": 10536698.1
+        },
+        {
+          "name": "game-3-ply-465",
+          "depth": 22,
+          "nodes": 36081400,
+          "time_ms": 3001,
+          "nps": 12023125.6
+        },
+        {
+          "name": "game-4-ply-164",
+          "depth": 26,
+          "nodes": 34375804,
+          "time_ms": 3001,
+          "nps": 11454783.1
+        },
+        {
+          "name": "game-4-ply-246",
+          "depth": 19,
+          "nodes": 43148032,
+          "time_ms": 3001,
+          "nps": 14377884.7
+        },
+        {
+          "name": "game-5-ply-170",
+          "depth": 23,
+          "nodes": 38480577,
+          "time_ms": 3001,
+          "nps": 12822584.8
+        },
+        {
+          "name": "game-5-ply-255",
+          "depth": 26,
+          "nodes": 31999601,
+          "time_ms": 3001,
+          "nps": 10662979.3
+        },
+        {
+          "name": "game-6-ply-51",
+          "depth": 28,
+          "nodes": 32982161,
+          "time_ms": 3002,
+          "nps": 10986729.2
+        },
+        {
+          "name": "game-6-ply-77",
+          "depth": 28,
+          "nodes": 32339906,
+          "time_ms": 2775,
+          "nps": 11654020.2
+        },
+        {
+          "name": "game-8-ply-183",
+          "depth": 26,
+          "nodes": 22538854,
+          "time_ms": 1631,
+          "nps": 13819039.9
+        },
+        {
+          "name": "game-8-ply-275",
+          "depth": 34,
+          "nodes": 40777083,
+          "time_ms": 3001,
+          "nps": 13587831.7
+        },
+        {
+          "name": "game-10-ply-277",
+          "depth": 26,
+          "nodes": 40291254,
+          "time_ms": 3001,
+          "nps": 13425942.7
+        },
+        {
+          "name": "game-10-ply-416",
+          "depth": 22,
+          "nodes": 52094135,
+          "time_ms": 3001,
+          "nps": 17358925.4
+        }
+      ],
+      "rep": 2,
+      "wall_sec": 46.69
+    }
+  ]
+}
