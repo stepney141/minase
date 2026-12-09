@@ -401,7 +401,7 @@ enum Admission {
 impl Window {
     fn expired(&self) -> bool {
         self.deadline
-            .is_some_and(|deadline| Instant::now() >= deadline)
+            .is_some_and(|deadline| super::deadline_now() >= deadline)
     }
 
     // `state`のロックを持つ呼び出し元が使う非ブロッキングの判定。
@@ -470,6 +470,7 @@ fn stop_on_failure(window: &Window, work: impl FnOnce() -> ThreadResult<()>) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::{instant_anchor, receive};
     use std::{
         panic::{AssertUnwindSafe, catch_unwind},
         sync::atomic::{AtomicUsize, Ordering::SeqCst},
@@ -500,10 +501,7 @@ mod tests {
                     |i| i,
                     |i| {
                         if i == 0 {
-                            second_finished
-                                .lock()
-                                .unwrap()
-                                .recv_timeout(Duration::from_secs(5))
+                            receive(&second_finished.lock().unwrap(), Duration::from_secs(5))
                                 .unwrap();
                         }
                         finished.lock().unwrap().push(i);
@@ -573,7 +571,7 @@ mod tests {
     fn admission_prioritizes_stop_then_capacity_then_deadline() {
         let window = Window {
             limit: 1,
-            deadline: Some(Instant::now()),
+            deadline: Some(instant_anchor()),
             state: Mutex::default(),
             ready: Condvar::new(),
         };
@@ -680,7 +678,7 @@ mod tests {
     #[test]
     fn expired_supply_does_not_read_or_build() {
         let expired = Order {
-            deadline: Some(Instant::now()),
+            deadline: Some(instant_anchor()),
             ..order(3)
         };
         let consume = |batches: &mut Ordered<'_, ()>| batches.use_next(drop);

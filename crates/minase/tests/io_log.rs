@@ -4,32 +4,22 @@
 pub mod engine;
 
 use engine::{FIXED_NETWORK, Preparation, Session, start_session};
+use minase::test_util::{create_temp_dir, receive};
 use std::ffi::OsStr;
 use std::fs;
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::Output;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc;
 use std::thread;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 /// テスト専用のディレクトリに置くログ。終了時にディレクトリごと削除する。
 struct TemporaryLog(PathBuf);
 
 impl TemporaryLog {
     fn new() -> Self {
-        static NEXT: AtomicU64 = AtomicU64::new(0);
-        let directory = std::env::temp_dir().join(format!(
-            "minase-io-log-{}-{}-{}",
-            std::process::id(),
-            SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .unwrap()
-                .as_nanos(),
-            NEXT.fetch_add(1, Ordering::Relaxed),
-        ));
-        fs::create_dir(&directory).unwrap();
+        let directory = create_temp_dir("minase-io-log");
         Self(directory.join("session.log"))
     }
 }
@@ -94,9 +84,8 @@ fn read_through(
     last: impl Fn(&str) -> bool,
 ) {
     loop {
-        let line = receiver
-            .recv_timeout(Duration::from_secs(30))
-            .expect("engine must respond within 30 seconds")
+        let line = receive(receiver, Duration::from_secs(30))
+            .expect("engine closed stdout before the expected response")
             .unwrap();
         let done = last(&line);
         stdout.push(line);
@@ -141,12 +130,8 @@ fn usi_session_records_handshake_search_and_exact_stdout() {
     let live_log = fs::read_to_string(&log.0).unwrap();
     assert!(live_log.contains(" > go depth 1\n"));
     session.send("quit\n");
-    loop {
-        match receiver.recv_timeout(Duration::from_secs(30)) {
-            Ok(line) => stdout.push(line.unwrap()),
-            Err(mpsc::RecvTimeoutError::Disconnected) => break,
-            Err(error) => panic!("engine did not close stdout: {error}"),
-        }
+    while let Ok(line) = receive(&receiver, Duration::from_secs(30)) {
+        stdout.push(line.unwrap());
     }
     assert!(session.finish().status.success());
     reader.join().unwrap();

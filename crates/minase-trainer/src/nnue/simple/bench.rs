@@ -277,6 +277,10 @@ pub(super) fn run(args: &BenchArgs, width: usize) -> train::Result<Value> {
         scales: &scales,
     };
     let warmup = build.one(&dataset, &dataset.training_indices()[..args.check.batch])?;
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "Simpleベンチマークに実時間の時計を渡す"
+    )]
     let now = Instant::now;
     execution.update(&warmup.slot, &warmup.targets, &now)?;
     if let Some(estimate) = &mut skip_estimate {

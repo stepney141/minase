@@ -365,10 +365,13 @@ impl OnnxEvaluator {
         logits: &mut Vec<f32>,
         values: &mut Vec<f32>,
     ) -> Result<(), NnError> {
+        #[expect(clippy::disallowed_methods, reason = "ONNXの推論処理だけを計時する")]
         let started = Instant::now();
         let outputs = run_inference(&mut self.session, &mut self.output_binding, input, batch)?;
         let outputs = PackedOutputs::from_session(&outputs, &self.policy_map, batch)?;
-        self.last_inference_time = Some(started.elapsed());
+        #[expect(clippy::disallowed_methods, reason = "ONNXの推論時間を記録する")]
+        let elapsed = started.elapsed();
+        self.last_inference_time = Some(elapsed);
         collect_outputs(queries, &self.policy_map, outputs, logits, values)
     }
 }
@@ -497,6 +500,10 @@ impl Evaluator for OnnxEvaluator {
             let batch = cache.prepare(queries, input_rows);
             let session_outputs;
             let outputs = if let Some(batch) = batch {
+                #[expect(
+                    clippy::disallowed_methods,
+                    reason = "ONNXのバッチ推論処理だけを計時する"
+                )]
                 let infer_started = Instant::now();
                 session_outputs = run_inference(
                     &mut self.session,
@@ -506,7 +513,9 @@ impl Evaluator for OnnxEvaluator {
                 )?;
                 let outputs =
                     PackedOutputs::from_session(&session_outputs, &self.policy_map, batch);
-                self.last_inference_time = Some(infer_started.elapsed());
+                #[expect(clippy::disallowed_methods, reason = "ONNXのバッチ推論時間を記録する")]
+                let elapsed = infer_started.elapsed();
+                self.last_inference_time = Some(elapsed);
                 cache.inferred += batch.get() as u64;
                 outputs?
             } else {

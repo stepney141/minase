@@ -7,6 +7,10 @@ use std::{
 
 /// 現在時刻から基本シードを生成する。
 pub(super) fn time_seed() -> Result<u64, std::time::SystemTimeError> {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "シード省略時は現在時刻から決める"
+    )]
     let nanos = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
     Ok(nanos as u64 ^ (nanos >> 64) as u64)
 }

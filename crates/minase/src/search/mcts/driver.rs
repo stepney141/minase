@@ -164,10 +164,19 @@ impl Driver {
                 Ok(Step::BackedUp)
             }
             LeafKind::New => {
+                #[expect(
+                    clippy::disallowed_methods,
+                    reason = "有効なときだけPV-MCTSの経路再生を計時する"
+                )]
                 let started = self.replay_time.map(|_| Instant::now());
                 let classified = self.classify_child(&selection.path);
                 if let (Some(started), Some(total)) = (started, &mut self.replay_time) {
-                    *total += started.elapsed();
+                    #[expect(
+                        clippy::disallowed_methods,
+                        reason = "PV-MCTSの経路再生の所要時間を集計する"
+                    )]
+                    let elapsed = started.elapsed();
+                    *total += elapsed;
                 }
                 let (position, moves, state) = match classified {
                     Ok(child) => child,

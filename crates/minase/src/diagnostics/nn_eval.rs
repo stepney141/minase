@@ -117,11 +117,14 @@ pub fn run(
             .zip(moves)
             .map(|(position, moves)| Query { position, moves })
             .collect();
+        #[expect(clippy::disallowed_methods, reason = "推論処理だけを計時する")]
         let start = Instant::now();
         searcher
             .evaluate(&queries, &mut logits, &mut values)
             .map_err(Error::Evaluation)?;
-        inference_time += start.elapsed();
+        #[expect(clippy::disallowed_methods, reason = "推論時間を集計する")]
+        let elapsed = start.elapsed();
+        inference_time += elapsed;
         let mut logits = logits.iter();
         for (query, &value) in queries.iter().zip(&values) {
             let position = query.position;

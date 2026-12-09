@@ -30,7 +30,8 @@ unsafe_code = "deny"
 unsafe_op_in_unsafe_fn = "warn"
 
 [lints.clippy]
-all = "warn"
+all = { level = "warn", priority = -1 }
+disallowed_methods = "deny"
 allow_attributes_without_reason = "warn"
 allow_attributes = "warn"
 cfg_not_test = "warn"

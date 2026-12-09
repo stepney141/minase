@@ -179,7 +179,7 @@ fn search_apis_use_the_supplied_nnue() {
         depth_limits(1),
         7,
         false,
-        Arc::new(crate::search::clock::MonotonicClock::new()),
+        Arc::new(ManualClock::new(Duration::ZERO)),
     );
     let (_, asynchronous) = event_reports(drain_raw(&handle));
     handle.join().unwrap();
@@ -250,8 +250,8 @@ fn immediate_stop_request_finishes_with_a_legal_best_move() {
         );
         assert!(
             matches!(
-                handle.events().recv_timeout(Duration::from_secs(1)),
-                Err(mpsc::RecvTimeoutError::Disconnected)
+                receive(handle.events(), Duration::from_secs(1)),
+                Err(mpsc::RecvError)
             ),
             "threads={threads}"
         );
@@ -270,7 +270,7 @@ fn infinite_limits_stop_only_on_external_request() {
     let root_moves = snapshot.root_moves.clone();
     let handle = start(snapshot, limits, 51, DEFAULT_THREADS, small_tt());
     assert!(matches!(
-        handle.events().recv_timeout(Duration::from_secs(60)),
+        receive(handle.events(), Duration::from_secs(60)),
         Ok(SearchEvent::Progress { search_id: 51, .. })
     ));
     handle.request_stop();
@@ -443,7 +443,7 @@ fn dropping_search_handle_requests_stop_and_joins_the_thread() {
             Ok(searcher)
         },
     );
-    started_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+    receive(&started_rx, Duration::from_secs(5)).unwrap();
     drop(handle);
     assert!(worker_finished.load(AtomicOrdering::Acquire));
 }
@@ -457,8 +457,8 @@ fn search_handle_join_returns_the_coordinator_panic() {
         |_, _, _, _| panic!("injected coordinator panic"),
     );
     assert!(matches!(
-        handle.events().recv_timeout(Duration::from_secs(1)),
-        Err(mpsc::RecvTimeoutError::Disconnected)
+        receive(handle.events(), Duration::from_secs(1)),
+        Err(mpsc::RecvError)
     ));
     let Err(crate::search::SearchJoinError::Panic(payload)) = handle.join() else {
         panic!("join must return the coordinator's panic");

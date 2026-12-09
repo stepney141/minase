@@ -3,6 +3,7 @@
 use crate::protocol::{Protocol, UsiProtocol};
 use crate::search::mcts::{Engine, test_support::has_ponderhit};
 use crate::search::{PrepareError, SearchHandle, SearchOptionValue, Searcher};
+use crate::test_util::receive;
 use minase_core::notation::{sfen::parse_extended_sfen, usi};
 use minase_core::rules::{RuleCode, parse_rule_set};
 use minase_core::{Game, Rules};
@@ -1017,10 +1018,7 @@ fn complete_stats_search(
     let Some(handle) = thread.as_ref() else {
         panic!("search must be running")
     };
-    let event = handle
-        .events()
-        .recv_timeout(std::time::Duration::from_secs(5))
-        .unwrap();
+    let event = receive(handle.events(), std::time::Duration::from_secs(5)).unwrap();
     assert!(matches!(event, crate::search::SearchEvent::Finished { .. }));
     protocol
         .handle_threaded_event(thread, event, output)
@@ -1163,10 +1161,7 @@ fn discarded_mcts_search_does_not_emit_returned_move_stats() {
             request.ponder,
         )
         .unwrap();
-    let finished = handle
-        .events()
-        .recv_timeout(Duration::from_secs(5))
-        .unwrap();
+    let finished = receive(handle.events(), Duration::from_secs(5)).unwrap();
     assert!(matches!(finished, SearchEvent::Finished { .. }));
     let returned = handle.join().unwrap();
     let Searcher::Mcts(engine) = &returned else {

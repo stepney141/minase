@@ -3,11 +3,51 @@ use minase::training::records::{
     Entry, Exclusion, GameRecord, Header, Origin, Outcome, Policy, TeacherKind, Value, Writer,
 };
 use minase_core::Position;
+use std::sync::mpsc::{Receiver, RecvError, RecvTimeoutError};
+use std::time::{Duration, Instant};
 use std::{
     fs::{self, File},
     path::{Path, PathBuf},
     sync::atomic::{AtomicU64, Ordering},
 };
+
+#[expect(
+    clippy::disallowed_methods,
+    reason = "既知の経過時間や期限を与えるInstant型の起点が必要"
+)]
+pub(crate) fn instant_anchor() -> Instant {
+    Instant::now()
+}
+
+#[track_caller]
+pub(crate) fn receive<T>(receiver: &Receiver<T>, timeout: Duration) -> Result<T, RecvError> {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "同期の失敗でテストを停止させるためにだけ期限を使う"
+    )]
+    let received = receiver.recv_timeout(timeout);
+    match received {
+        Ok(value) => Ok(value),
+        Err(RecvTimeoutError::Disconnected) => Err(RecvError),
+        Err(RecvTimeoutError::Timeout) => panic!("test channel timed out after {timeout:?}"),
+    }
+}
+
+#[test]
+fn receive_returns_queued_value_before_disconnection() {
+    let (sender, receiver) = std::sync::mpsc::channel();
+    sender.send(42).unwrap();
+    drop(sender);
+    assert_eq!(receive(&receiver, Duration::ZERO), Ok(42));
+    assert_eq!(receive(&receiver, Duration::ZERO), Err(RecvError));
+}
+
+#[test]
+#[should_panic(expected = "test channel timed out")]
+fn receive_panics_at_deadline_with_sender_still_connected() {
+    let (_sender, receiver) = std::sync::mpsc::channel::<()>();
+    let _ = receive(&receiver, Duration::ZERO);
+}
 
 pub(crate) struct TempDir(PathBuf);
 

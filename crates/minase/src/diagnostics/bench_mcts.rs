@@ -163,7 +163,15 @@ pub(crate) fn run(
         let snapshot = SearchSnapshot::from_game(&game).map_err(Error::Snapshot)?;
         let mut driver = Driver::new(snapshot, config.capacity_bytes, DrawValue::SelfPlay)
             .map_err(Error::Driver)?;
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "ベンチマークの探索に実時間の時計を渡す"
+        )]
         let clock = MonotonicClock::new();
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "局面ごとのベンチマークを計時する"
+        )]
         let start = Instant::now();
         let stop = mcts::run(
             &mut driver,
@@ -180,6 +188,7 @@ pub(crate) fn run(
             None,
         )
         .map_err(Error::from)?;
+        #[expect(clippy::disallowed_methods, reason = "局面ごとの探索速度を報告する")]
         let elapsed = start.elapsed();
         total_elapsed += elapsed;
         total_simulations += driver.simulations();

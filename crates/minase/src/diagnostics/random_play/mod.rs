@@ -132,6 +132,7 @@ pub fn run(
     output(&format!("rules: {rules_text}")).map_err(Error::Output)?;
     output(&format!("seed: {base_seed}")).map_err(Error::Output)?;
 
+    #[expect(clippy::disallowed_methods, reason = "ランダム対局の測定を開始する")]
     let start = Instant::now();
     let mut summary = Summary::default();
     let mut execute = |game_number| {
@@ -163,5 +164,10 @@ pub fn run(
             }
         }
     }
-    summary.print(start.elapsed(), output)
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "ランダム対局の所要時間を報告する"
+    )]
+    let elapsed = start.elapsed();
+    summary.print(elapsed, output)
 }

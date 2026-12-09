@@ -68,6 +68,10 @@ struct Session {
 
 impl Session {
     fn new(args: Args) -> Result<Self> {
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "PST学習の前処理とセッションを計時する"
+        )]
         let started = Instant::now();
         args.validate()?;
         let workers = workers::workers(args.threads)?;
@@ -153,7 +157,7 @@ impl Session {
                 checkpoint.progress.epoch,
             )?);
             saved.get_mut("resumes").and_then(Value::as_array_mut).ok_or(Error::Invalid("configuration resumes must be an array"))?.push(json!({
-                "resumed_at_unix_seconds":SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs(),
+                "resumed_at_unix_seconds": resumed_at_unix_seconds()?,
                 "epochs":args.epochs, "patience":args.patience, "workers":workers, "epoch":checkpoint.progress.epoch}));
             write_json(&args.output_dir.join("config.json"), &saved)?;
         } else {
@@ -161,7 +165,9 @@ impl Session {
                 return Err(Error::Contract(ContractError::OutputNotEmpty));
             }
             std::fs::create_dir_all(&args.output_dir)?;
-            config.document["preprocessing_seconds"] = json!(started.elapsed().as_secs_f64());
+            #[expect(clippy::disallowed_methods, reason = "PST学習の前処理時間を記録する")]
+            let elapsed = started.elapsed();
+            config.document["preprocessing_seconds"] = json!(elapsed.as_secs_f64());
             write_json(&args.output_dir.join("config.json"), &config.document)?;
         }
         let previous_elapsed = checkpoint.progress.elapsed_seconds;
@@ -180,10 +186,12 @@ impl Session {
         if let Some(loss) = initial_loss {
             session.initial_validation_loss = loss;
         } else {
+            #[expect(clippy::disallowed_methods, reason = "PST学習の初回検証を計時する")]
             let start = Instant::now();
             let loss = session.validate()?;
             session.initial_validation_loss = loss;
             session.checkpoint.progress.elapsed_seconds = session.elapsed();
+            #[expect(clippy::disallowed_methods, reason = "PST学習の初回検証時間を記録する")]
             let record = session.epoch_record(loss, None, start.elapsed().as_secs_f64());
             append_epoch(&session.args.output_dir.join("training.jsonl"), &record)?;
             session.save_latest()?;
@@ -191,6 +199,10 @@ impl Session {
         Ok(session)
     }
 
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "PST学習の再開をまたいだ累計時間を記録する"
+    )]
     fn elapsed(&self) -> f64 {
         self.previous_elapsed + self.started.elapsed().as_secs_f64()
     }
@@ -231,6 +243,7 @@ impl Session {
     }
 
     fn train_epoch(&mut self, indices: &[u64]) -> Result<Training> {
+        #[expect(clippy::disallowed_methods, reason = "PST学習のエポックを計時する")]
         let started = Instant::now();
         let mut training = Training::default();
         let chunks: Vec<_> = indices.chunks(self.args.batch).collect();
@@ -245,6 +258,7 @@ impl Session {
                 Ok((batch, targets))
             },
             |_, (batch, targets)| {
+                #[expect(clippy::disallowed_methods, reason = "PST学習の重み更新を計時する")]
                 let update = Instant::now();
                 let gradients = compute::gradients(
                     &self.checkpoint.model,
@@ -257,7 +271,9 @@ impl Session {
                 self.checkpoint
                     .optimizer
                     .update(&mut self.checkpoint.model, &gradients.weights)?;
-                training.update_seconds += update.elapsed().as_secs_f64();
+                #[expect(clippy::disallowed_methods, reason = "PST学習の重み更新時間を集計する")]
+                let elapsed = update.elapsed();
+                training.update_seconds += elapsed.as_secs_f64();
                 training.bce += gradients.losses.bce * batch.len() as f64;
                 training.removal += gradients.losses.removal * batch.len() as f64;
                 training.positions += batch.len();
@@ -265,7 +281,12 @@ impl Session {
                 Ok(())
             },
         )?;
-        training.seconds = started.elapsed().as_secs_f64();
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "PST学習のエポックの所要時間を記録する"
+        )]
+        let elapsed = started.elapsed();
+        training.seconds = elapsed.as_secs_f64();
         Ok(training)
     }
 
@@ -282,8 +303,16 @@ impl Session {
         let epoch = self.checkpoint.progress.epoch + 1;
         let indices = epoch_permutation(self.dataset.training_indices(), self.args.seed, epoch);
         let training = self.train_epoch(&indices)?;
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "PST学習のエポック後の検証を計時する"
+        )]
         let started = Instant::now();
         let loss = self.validate()?;
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "PST学習のエポック後の検証時間を記録する"
+        )]
         let seconds = started.elapsed().as_secs_f64();
         let improved = update_best(&mut self.checkpoint.progress.best, epoch, loss)?;
         self.checkpoint.progress.epoch = epoch;
@@ -488,6 +517,11 @@ fn epoch_stop_reason(progress: &Progress, epochs: u64, patience: u64) -> Option<
     } else {
         None
     }
+}
+
+#[expect(clippy::disallowed_methods, reason = "PST学習を再開した日時を記録する")]
+fn resumed_at_unix_seconds() -> Result<u64> {
+    Ok(SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs())
 }
 
 #[cfg(test)]

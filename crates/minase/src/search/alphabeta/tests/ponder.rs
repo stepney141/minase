@@ -452,7 +452,7 @@ fn spawned_handles_begin_with_the_correct_hit_state() {
                 Ok(crate::search::Searcher::alpha_beta())
             },
         );
-        assert_eq!(rx.recv_timeout(Duration::from_secs(5)).unwrap(), expected);
+        assert_eq!(receive(&rx, Duration::from_secs(5)).unwrap(), expected);
         assert_eq!(handle.hit_ns.load(AtomicOrdering::Relaxed), expected);
         if !ponder {
             handle.ponderhit();
@@ -468,7 +468,7 @@ fn spawned_worker_observes_the_handle_hit_notification() {
     let (seen_tx, seen_rx) = mpsc::channel();
     let clock = Arc::new(ManualClock::new(Duration::ZERO));
     let handle = SearchHandle::spawn(clock.clone(), true, move |_, hit, _, _| {
-        read_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        receive(&read_rx, Duration::from_secs(5)).unwrap();
         seen_tx.send(hit.load(AtomicOrdering::Relaxed)).unwrap();
         Ok(crate::search::Searcher::alpha_beta())
     });
@@ -476,7 +476,7 @@ fn spawned_worker_observes_the_handle_hit_notification() {
     handle.ponderhit();
     read_tx.send(()).unwrap();
     assert_eq!(
-        seen_rx.recv_timeout(Duration::from_secs(5)).unwrap(),
+        receive(&seen_rx, Duration::from_secs(5)).unwrap(),
         42_000_000
     );
     handle.join().unwrap();
@@ -1056,10 +1056,7 @@ fn four_worker_byoyomi_search_and_ponderhit_return_legal_pv_at_deadline() {
             clock.clone(),
         );
         assert!(matches!(
-            handle
-                .events()
-                .recv_timeout(Duration::from_secs(5))
-                .unwrap(),
+            receive(handle.events(), Duration::from_secs(5)).unwrap(),
             SearchEvent::Progress { .. }
         ));
         if ponder {
@@ -1071,8 +1068,8 @@ fn four_worker_byoyomi_search_and_ponderhit_return_legal_pv_at_deadline() {
         }
         let (_, result) = event_reports(drain_raw(&handle));
         assert!(matches!(
-            handle.events().recv_timeout(Duration::from_secs(1)),
-            Err(mpsc::RecvTimeoutError::Disconnected)
+            receive(handle.events(), Duration::from_secs(1)),
+            Err(mpsc::RecvError)
         ));
         let returned = handle.join().unwrap();
         assert_eq!(returned.transposition_table().unwrap().generation(), 1);

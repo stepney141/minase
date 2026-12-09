@@ -390,6 +390,10 @@ pub(super) fn generate(
     games_per_thread: NonZeroUsize,
     mut make_evaluator: impl FnMut(usize) -> Result<Box<dyn Evaluator + Send>, Error>,
 ) -> Result<RunReport, Error> {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "自己対局による教師データ生成の開始時刻を記録する"
+    )]
     let started = Instant::now();
     config.validate()?;
     if target_positions == 0 {
@@ -467,7 +471,7 @@ pub(super) fn generate(
                     "chunks: {}/{} games: {generated_games} positions: {generated_positions} elapsed_seconds: {:.3}",
                     completed.len(),
                     config.chunk_count(),
-                    started.elapsed().as_secs_f64()
+                    generation_elapsed(started).as_secs_f64()
                 )?;
                 if included.is_some() {
                     break;
@@ -488,7 +492,7 @@ pub(super) fn generate(
         summary,
         generated_games,
         generated_positions,
-        elapsed: started.elapsed(),
+        elapsed: generation_elapsed(started),
     })
 }
 
@@ -596,6 +600,14 @@ impl ChunkWriter {
 
 fn games_filename(chunk: u32) -> String {
     format!("chunk-{chunk:05}.mnsd")
+}
+
+#[expect(
+    clippy::disallowed_methods,
+    reason = "教師データ生成の進捗と経過時間を報告する"
+)]
+fn generation_elapsed(started: Instant) -> Duration {
+    started.elapsed()
 }
 
 #[cfg(test)]

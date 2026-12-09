@@ -90,6 +90,7 @@ pub fn play_game(
     ponder: bool,
     stop: &AtomicBool,
 ) -> Result<Option<RecordedGame>, MatchEngineError> {
+    #[expect(clippy::disallowed_methods, reason = "対局記録の所要時間の起点を取る")]
     let started = Instant::now();
     if game.ply_count() >= max_ply {
         return Ok(Some(recorded_game::<ProcessLink>(
@@ -428,7 +429,7 @@ mod tests {
             &mut baseline,
             false,
             &AtomicBool::new(false),
-            Instant::now(),
+            crate::test_util::instant_anchor(),
         )
         .unwrap();
         assert_eq!(recorded.record.termination, termination);

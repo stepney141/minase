@@ -1,3 +1,5 @@
+#![forbid(clippy::disallowed_methods)]
+
 //! Rules, board representation, move generation, adjudication, and notation for chu shogi.
 //!
 //! `minase-core` implements the rules layer of the [Minase](https://github.com/stepney141/minase)

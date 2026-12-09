@@ -299,7 +299,7 @@ fn history_carry_survives_handle_round_trips_and_ages_once_per_go() {
                 depth_limits(3),
                 search_id,
                 false,
-                Arc::new(crate::search::clock::MonotonicClock::new()),
+                Arc::new(ManualClock::new(Duration::ZERO)),
             );
             let (_, result) = event_reports(drain_raw(&handle));
             assert_eq!(result.depth, 3, "threads={threads}, search_id={search_id}");

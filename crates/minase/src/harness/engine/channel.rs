@@ -11,7 +11,12 @@ pub(super) fn receive_line(
     lines: &Receiver<io::Result<String>>,
     timeout: Duration,
 ) -> Result<String, EngineFailure> {
-    match lines.recv_timeout(timeout) {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "対局相手が応答期限を超えたら裁定する"
+    )]
+    let received = lines.recv_timeout(timeout);
+    match received {
         Ok(Ok(line)) => Ok(line),
         Ok(Err(_)) | Err(RecvTimeoutError::Disconnected) => Err(EngineFailure::Crash),
         Err(RecvTimeoutError::Timeout) => Err(EngineFailure::Timeout),

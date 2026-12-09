@@ -56,7 +56,7 @@ impl ScriptedLink {
         resources: EngineResourceUsage,
     ) -> Self {
         Self {
-            epoch: Instant::now(),
+            epoch: crate::test_util::instant_anchor(),
             elapsed: Cell::new(Duration::ZERO),
             steps: steps.into_iter().collect(),
             pending: RefCell::default(),

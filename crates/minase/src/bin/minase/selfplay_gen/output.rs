@@ -707,6 +707,10 @@ fn generate_impl(
             return Err(OutputError::OpeningRandomMoves);
         }
     }
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "教師データ生成の開始時刻を記録する"
+    )]
     let started = Instant::now();
     let (_lock, mut completed) = open_output(directory, conditions)?;
     let chunks_reused =
@@ -735,7 +739,7 @@ fn generate_impl(
         committed_games: generated.committed_games,
         chunks_reused,
         generated_statistics: generated.statistics,
-        elapsed: started.elapsed(),
+        elapsed: generation_elapsed(started),
     })
 }
 
@@ -980,8 +984,8 @@ fn generate_chunks(
                     completed.len(),
                     conditions.config.chunk_count(),
                 )?;
-                last_progress = Instant::now();
-            } else if last_progress.elapsed() >= Duration::from_secs(10) {
+                last_progress = progress_report_time();
+            } else if generation_elapsed(last_progress) >= Duration::from_secs(10) {
                 print_progress(
                     started,
                     generated.finished_games,
@@ -989,7 +993,7 @@ fn generate_chunks(
                     completed.len(),
                     conditions.config.chunk_count(),
                 )?;
-                last_progress = Instant::now();
+                last_progress = progress_report_time();
             }
         }
         if completed.len() != conditions.config.chunk_count() as usize {
@@ -1013,7 +1017,7 @@ fn print_progress(
     writeln!(
         io::stderr().lock(),
         "progress: elapsed_seconds={:.3} finished_games={finished_games} committed_games={committed_games} chunks={completed_chunks}/{chunk_count}",
-        started.elapsed().as_secs_f64()
+        generation_elapsed(started).as_secs_f64()
     )?;
     Ok(())
 }
@@ -1343,6 +1347,19 @@ fn chunk_mnsd_name(chunk: u32) -> String {
 
 fn chunk_summary_name(chunk: u32) -> String {
     format!("chunk-{chunk:05}.json")
+}
+
+#[expect(clippy::disallowed_methods, reason = "進捗を報告した時刻を記録する")]
+fn progress_report_time() -> Instant {
+    Instant::now()
+}
+
+#[expect(
+    clippy::disallowed_methods,
+    reason = "教師データ生成の進捗と経過時間を報告する"
+)]
+fn generation_elapsed(started: Instant) -> Duration {
+    started.elapsed()
 }
 
 #[cfg(test)]

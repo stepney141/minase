@@ -397,7 +397,12 @@ impl CecpProtocol {
             }
 
             if input_open {
-                match input.recv_timeout(Duration::from_millis(10)) {
+                #[expect(
+                    clippy::disallowed_methods,
+                    reason = "入力がなくても探索の完了を確認する"
+                )]
+                let received = input.recv_timeout(Duration::from_millis(10));
+                match received {
                     Ok(Ok(line)) => self.handle_searching_line(
                         &mut active,
                         &mut pending,
@@ -475,11 +480,15 @@ impl CecpProtocol {
         let Some(search) = active.as_ref() else {
             return Ok(());
         };
-        match search
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "入力の切断後も探索イベントを短時間ずつ待つ"
+        )]
+        let received = search
             .handle
             .events()
-            .recv_timeout(Duration::from_millis(50))
-        {
+            .recv_timeout(Duration::from_millis(50));
+        match received {
             Ok(event) => self.handle_search_event(active, event, output),
             Err(RecvTimeoutError::Timeout) => Ok(()),
             Err(RecvTimeoutError::Disconnected) => self.handle_search_disconnect(active),

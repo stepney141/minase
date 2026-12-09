@@ -207,7 +207,15 @@ impl<B: TrainerBackend> Session<B> {
         architecture: Value,
         initialize: impl FnOnce(&Args, Progress) -> Result<(B, Progress)>,
     ) -> Result<Self> {
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "NNUE学習の前処理とセッションを計時する"
+        )]
         let started = Instant::now();
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "NNUE学習を再開した日時を記録する"
+        )]
         let resumed_at = SystemTime::now();
         args.validate()?;
         let workers = args.workers()?;
@@ -288,7 +296,9 @@ impl<B: TrainerBackend> Session<B> {
             let memory = backend.memory()?;
             config["gpu_memory_used_bytes"] = json!(memory.map(|(used, _)| used));
             config["gpu_memory_total_bytes"] = json!(memory.map(|(_, total)| total));
-            config["preprocessing_seconds"] = json!(started.elapsed().as_secs_f64());
+            #[expect(clippy::disallowed_methods, reason = "NNUE学習の前処理時間を記録する")]
+            let elapsed = started.elapsed();
+            config["preprocessing_seconds"] = json!(elapsed.as_secs_f64());
             write_json(&args.output_dir.join("config.json"), &config)?;
         }
         if let Some(resume) = &args.resume {
@@ -333,14 +343,18 @@ impl<B: TrainerBackend> Session<B> {
             )?;
         }
         if session.validation.last.is_none() && !session.expired() {
+            #[expect(clippy::disallowed_methods, reason = "NNUE学習の初回検証を計時する")]
             let validation_started = Instant::now();
             if let Some(validation) = session.validate()? {
                 session.validation.record(0, validation.loss());
                 session.progress.elapsed_seconds = session.elapsed();
-                let record = session.superbatch_record(
-                    Some((&validation, validation_started.elapsed().as_secs_f64())),
-                    None,
-                )?;
+                #[expect(
+                    clippy::disallowed_methods,
+                    reason = "NNUE学習の初回検証時間を記録する"
+                )]
+                let elapsed = validation_started.elapsed();
+                let record =
+                    session.superbatch_record(Some((&validation, elapsed.as_secs_f64())), None)?;
                 append_superbatch(&session.log_path(), &record)?;
                 session.save_latest()?;
             }
@@ -367,6 +381,10 @@ impl<B: TrainerBackend> Session<B> {
         stopping_condition(&self.progress, &self.args, &self.validation)
     }
 
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "NNUE学習の累計時間を記録し打ち切りを判定する"
+    )]
     fn elapsed(&self) -> f64 {
         self.elapsed_at(Instant::now())
     }
@@ -436,6 +454,10 @@ impl<B: TrainerBackend> Session<B> {
             return Ok(false);
         }
         self.memory()?;
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "NNUE学習のスーパーバッチを計時する"
+        )]
         let training_started = Instant::now();
         let deadline = self.deadline();
         let steps_per_epoch = self.steps_per_epoch;
@@ -524,16 +546,26 @@ impl<B: TrainerBackend> Session<B> {
         let mut candidate = self.progress.clone();
         candidate.completed_superbatches += 1;
         candidate.completed_steps = self.backend.step();
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "NNUE学習のスーパーバッチの所要時間を記録する"
+        )]
         let training_seconds = training_started.elapsed().as_secs_f64();
         let k = candidate.completed_superbatches;
         let validation = if k.is_multiple_of(self.args.validation_superbatches.get())
             || k == self.args.superbatches.get()
         {
+            #[expect(clippy::disallowed_methods, reason = "NNUE学習の定期検証を計時する")]
             let started = Instant::now();
             let Some(validation) = self.validate()? else {
                 return Ok(false);
             };
-            Some((validation, started.elapsed().as_secs_f64()))
+            #[expect(
+                clippy::disallowed_methods,
+                reason = "NNUE学習の定期検証時間を記録する"
+            )]
+            let elapsed = started.elapsed();
+            Some((validation, elapsed.as_secs_f64()))
         } else {
             None
         };
@@ -612,13 +644,21 @@ impl<B: TrainerBackend> Session<B> {
         if stopped_by == StopReason::Completed
             && self.validation.last.map(|(k, _)| k) != Some(completed)
         {
+            #[expect(clippy::disallowed_methods, reason = "NNUE学習の最終検証を計時する")]
             let started = Instant::now();
             if let Some(validation) = self.validate()? {
                 record::complete_final_validation(
                     &self.log_path(),
                     &validation,
                     self.backend.statistics(Some(&validation))?,
-                    started.elapsed().as_secs_f64(),
+                    {
+                        #[expect(
+                            clippy::disallowed_methods,
+                            reason = "NNUE学習の最終検証時間を記録する"
+                        )]
+                        let elapsed = started.elapsed();
+                        elapsed.as_secs_f64()
+                    },
                     self.elapsed_at(now()),
                 )?;
                 self.validation.record(completed, validation.loss());
@@ -720,7 +760,7 @@ impl StoreValidation<'_> {
             }
             .evaluate(backend, gpu_used_bytes, gpu_total_bytes),
             Store::Spill(store) => {
-                if Instant::now() >= self.deadline {
+                if deadline_now() >= self.deadline {
                     return Ok(None);
                 }
                 if let Some((used, total)) = backend.memory()? {
@@ -752,7 +792,7 @@ impl StoreValidation<'_> {
                             // 満杯の最終バッチの後ろにある空ファイルも、長さを検査する。
                             if remaining == 0
                                 && chunk.is_some()
-                                && Instant::now() < self.deadline
+                                && deadline_now() < self.deadline
                                 && chunks.next().transpose()?.is_some()
                             {
                                 return Err(crate::data::Error::Invalid(
@@ -765,7 +805,7 @@ impl StoreValidation<'_> {
                             validate_supplied(
                                 batches,
                                 |batch, values| backend.validate_step(batch, values),
-                                || Instant::now() >= self.deadline,
+                                || deadline_now() >= self.deadline,
                             )
                         },
                     )
@@ -795,7 +835,7 @@ impl ValidationSet<'_> {
         gpu_used_bytes: &mut Option<usize>,
         gpu_total_bytes: &mut Option<usize>,
     ) -> Result<Option<Validation>> {
-        if Instant::now() >= self.deadline {
+        if deadline_now() >= self.deadline {
             return Ok(None);
         }
         if let Some((used, total)) = backend.memory()? {
@@ -816,7 +856,7 @@ impl ValidationSet<'_> {
                 validate_supplied(
                     batches,
                     |batch, values| backend.validate_step(batch, values),
-                    || Instant::now() >= self.deadline,
+                    || deadline_now() >= self.deadline,
                 )
             })
             .map_err(supply::caller_error)?
@@ -900,7 +940,20 @@ pub(crate) fn run_with<B: TrainerBackend>(
         )?;
         return Err(error);
     }
-    session.finish(Instant::now)
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "NNUE学習の終了処理に実時間の時計を渡す"
+    )]
+    let now = Instant::now;
+    session.finish(now)
+}
+
+#[expect(
+    clippy::disallowed_methods,
+    reason = "学習や検証を指定された期限で打ち切る"
+)]
+fn deadline_now() -> Instant {
+    Instant::now()
 }
 
 #[cfg(test)]

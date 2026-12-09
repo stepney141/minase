@@ -5,6 +5,7 @@ use crate::nn::test_util::{NonUniformEvaluator, UniformEvaluator};
 use crate::search::MATE;
 use crate::search::mcts::test_support::*;
 use crate::search::mcts::tree::{Edge, Node};
+use crate::test_util::receive;
 use minase_core::test_util::{position, sq};
 use minase_core::{Color, Game, GameStatus, PieceKind, RepetitionRule, Rules};
 use std::error::Error as _;
@@ -26,10 +27,7 @@ fn engine(evaluator: impl Evaluator + Send + 'static) -> Engine {
 }
 
 fn finish(handle: SearchHandle) -> (Engine, SearchEvent) {
-    let event = handle
-        .events()
-        .recv_timeout(Duration::from_secs(5))
-        .unwrap();
+    let event = receive(handle.events(), Duration::from_secs(5)).unwrap();
     assert!(matches!(
         event,
         SearchEvent::Finished {
@@ -49,8 +47,8 @@ fn finish(handle: SearchHandle) -> (Engine, SearchEvent) {
         assert_eq!(lines[0].score, Some(*score));
     }
     assert_eq!(
-        handle.events().recv_timeout(Duration::from_secs(5)),
-        Err(mpsc::RecvTimeoutError::Disconnected)
+        receive(handle.events(), Duration::from_secs(5)),
+        Err(mpsc::RecvError)
     );
     let Searcher::Mcts(engine) = handle.join().unwrap() else {
         panic!()
@@ -1239,7 +1237,7 @@ impl Evaluator for GatedEvaluator {
     ) -> Result<(), NnError> {
         self.calls += 1;
         self.entered.send(self.calls).unwrap();
-        self.release.recv_timeout(Duration::from_secs(5)).unwrap();
+        receive(&self.release, Duration::from_secs(5)).unwrap();
         UniformEvaluator.evaluate(queries, logits, values)
     }
 }
@@ -1263,10 +1261,7 @@ fn gated() -> (Engine, Receiver<usize>, Sender<()>, Receiver<()>) {
     (engine, entered, release, dropped)
 }
 fn entered(receiver: &Receiver<usize>, expected: usize) {
-    assert_eq!(
-        receiver.recv_timeout(Duration::from_secs(5)).unwrap(),
-        expected
-    );
+    assert_eq!(receive(receiver, Duration::from_secs(5)).unwrap(), expected);
 }
 
 fn with_timing_search<R>(
@@ -1770,8 +1765,8 @@ fn inference_failure_emits_no_finished_and_preserves_the_original_error() {
     .start(initial(), nodes(10), 1, false)
     .unwrap();
     assert_eq!(
-        handle.events().recv_timeout(Duration::from_secs(5)),
-        Err(mpsc::RecvTimeoutError::Disconnected)
+        receive(handle.events(), Duration::from_secs(5)),
+        Err(mpsc::RecvError)
     );
     let error = match handle.join() {
         Err(error) => error,
@@ -1869,8 +1864,8 @@ fn pipeline_regression_worker_panic_is_distinct_and_keeps_its_payload() {
         .start(initial(), nodes(10), 1, false)
         .unwrap();
     assert_eq!(
-        handle.events().recv_timeout(Duration::from_secs(5)),
-        Err(mpsc::RecvTimeoutError::Disconnected)
+        receive(handle.events(), Duration::from_secs(5)),
+        Err(mpsc::RecvError)
     );
     let error = match handle.join() {
         Err(error) => error,
@@ -1965,8 +1960,8 @@ fn malformed_inference_output_is_an_error_without_panicking_or_finishing() {
         .start(initial(), nodes(1), 1, false)
         .unwrap();
     assert_eq!(
-        handle.events().recv_timeout(Duration::from_secs(5)),
-        Err(mpsc::RecvTimeoutError::Disconnected)
+        receive(handle.events(), Duration::from_secs(5)),
+        Err(mpsc::RecvError)
     );
     assert!(matches!(
         handle.join(),
@@ -2477,10 +2472,7 @@ fn multipv_nodes_one_preserves_first_line_and_uses_root_value_only_for_it() {
                 false,
             )
             .unwrap();
-        let event = handle
-            .events()
-            .recv_timeout(Duration::from_secs(5))
-            .unwrap();
+        let event = receive(handle.events(), Duration::from_secs(5)).unwrap();
         let SearchEvent::Finished {
             best_move,
             score,
@@ -2507,8 +2499,8 @@ fn multipv_nodes_one_preserves_first_line_and_uses_root_value_only_for_it() {
         assert_eq!(stop_reason, StopReason::NodeLimit);
         assert_eq!(partial_score, None);
         assert_eq!(
-            handle.events().recv_timeout(Duration::from_secs(5)),
-            Err(mpsc::RecvTimeoutError::Disconnected)
+            receive(handle.events(), Duration::from_secs(5)),
+            Err(mpsc::RecvError)
         );
         let Searcher::Mcts(engine) = handle.join().unwrap() else {
             panic!()

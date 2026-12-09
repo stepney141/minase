@@ -497,13 +497,14 @@ impl Engine {
         search_id: u64,
         ponder: bool,
     ) -> Result<SearchHandle, StartFailure> {
-        self.start_with_clock(
-            snapshot,
-            limits,
-            search_id,
-            ponder,
-            Arc::new(MonotonicClock::new()),
-        )
+        self.start_with_clock(snapshot, limits, search_id, ponder, {
+            #[expect(
+                clippy::disallowed_methods,
+                reason = "対局のPV-MCTS探索に実時間の時計を渡す"
+            )]
+            let clock = MonotonicClock::new();
+            Arc::new(clock)
+        })
     }
 
     #[expect(
@@ -519,6 +520,7 @@ impl Engine {
         clock: Arc<dyn SearchClock>,
     ) -> Result<SearchHandle, StartFailure> {
         let multi_pv = snapshot.multi_pv().get().min(snapshot.root_moves().len());
+        #[expect(clippy::disallowed_methods, reason = "PV-MCTSの準備を計時する")]
         let prepare_started = Instant::now();
         let cp_per_logit = match self.prepare_driver(snapshot, limits) {
             Ok(scale) => scale,
@@ -529,6 +531,7 @@ impl Engine {
                 });
             }
         };
+        #[expect(clippy::disallowed_methods, reason = "PV-MCTSの準備時間を記録する")]
         let prepare = prepare_started.elapsed();
         // runも同じlimitsにtime_budgetを適用する。表示用の保持は探索を変更しない。
         self.budget = time_budget(&limits);
@@ -561,6 +564,7 @@ impl Engine {
                         .then_some(&mut self.duplicate_history),
                 )?;
                 profile.prepare = prepare;
+                #[expect(clippy::disallowed_methods, reason = "PV-MCTSの終了処理を計時する")]
                 let finish_started = Instant::now();
                 let score = driver.score(cp_per_logit).map_err(SearchJoinError::Mcts)?;
                 let lines = pv_lines(driver.tree(), multi_pv, score, cp_per_logit);
@@ -568,7 +572,12 @@ impl Engine {
                     .tree()
                     .best_move()
                     .expect("an evaluated root has candidates");
-                profile.finish = finish_started.elapsed();
+                #[expect(
+                    clippy::disallowed_methods,
+                    reason = "PV-MCTSの終了処理の所要時間を記録する"
+                )]
+                let finish = finish_started.elapsed();
+                profile.finish = finish;
                 let _ = sender.send(SearchEvent::Finished {
                     partial_score: None,
                     search_id,
@@ -711,10 +720,18 @@ pub(crate) fn run(
     #[cfg(feature = "invariants")]
     driver.assert_finished();
     let reason = stop_reason(result?, limits, stop, || {
-        std::thread::park_timeout(Duration::from_millis(1));
+        park_until_stop_poll();
     });
     profile.stop = Some(reason);
     Ok(reason)
+}
+
+#[expect(
+    clippy::disallowed_methods,
+    reason = "PV-MCTSの先読み終了後に停止を待つ間、CPUを占有しない"
+)]
+fn park_until_stop_poll() {
+    std::thread::park_timeout(Duration::from_millis(1));
 }
 
 #[derive(Clone, Copy)]
@@ -1102,9 +1119,12 @@ fn select_leaf(
     rule: SelectionRule<'_>,
     profile: &mut SearchProfile,
 ) -> Result<Step, SearchJoinError> {
+    #[expect(clippy::disallowed_methods, reason = "PV-MCTSの葉の選択を計時する")]
     let started = Instant::now();
     let step = driver.select_leaf(rule);
-    profile.select += started.elapsed();
+    #[expect(clippy::disallowed_methods, reason = "PV-MCTSの葉の選択時間を集計する")]
+    let elapsed = started.elapsed();
+    profile.select += elapsed;
     step.map_err(SearchJoinError::Mcts)
 }
 

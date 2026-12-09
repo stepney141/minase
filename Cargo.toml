@@ -15,7 +15,8 @@ unsafe_code = "forbid"
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(docsrs)'] }
 
 [workspace.lints.clippy]
-all = "warn"
+all = { level = "warn", priority = -1 }
+disallowed_methods = "deny"
 # If the lint fires in every configuration that satisfies a condition, use
 # #[cfg_attr(condition, expect(lint, reason = "..."))].
 # If an unconditional suppression only fires in some configurations, fix the

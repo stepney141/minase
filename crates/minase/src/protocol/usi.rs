@@ -2362,6 +2362,7 @@ mod tests {
         protocol.start_threaded(request, output).unwrap()
     }
 
+    use crate::test_util::receive;
     use std::io::Cursor;
     #[cfg(feature = "native")]
     mod diagnostics;
@@ -3734,10 +3735,7 @@ mod tests {
         let Some(handle) = thread.as_ref() else {
             panic!("search must be running")
         };
-        let event = handle
-            .events()
-            .recv_timeout(Duration::from_secs(5))
-            .unwrap();
+        let event = receive(handle.events(), Duration::from_secs(5)).unwrap();
         assert!(
             matches!(&event, SearchEvent::Progress { lines, .. } if lines[0].depth == 1 && lines[0].score.unwrap() < 0)
         );
@@ -4400,7 +4398,7 @@ mod tests {
 
             // stop前にはbestmove行が現れない（info行は現れてよい）。
             loop {
-                let line = line_receiver.recv_timeout(Duration::from_secs(5)).unwrap();
+                let line = receive(&line_receiver, Duration::from_secs(5)).unwrap();
                 assert!(!line.starts_with("bestmove "));
                 if line.starts_with("info depth ") {
                     break;
@@ -4410,7 +4408,7 @@ mod tests {
             command_sender.send(Ok("stop".to_owned())).unwrap();
             let mut stop_reason = None;
             loop {
-                let line = line_receiver.recv_timeout(Duration::from_secs(5)).unwrap();
+                let line = receive(&line_receiver, Duration::from_secs(5)).unwrap();
                 if line.starts_with("info string stop ") {
                     stop_reason = Some(line);
                     continue;
@@ -5299,7 +5297,7 @@ mod tests {
     }
 
     fn receive_line(lines: &Receiver<String>) -> String {
-        lines.recv_timeout(Duration::from_secs(5)).unwrap()
+        receive(lines, Duration::from_secs(5)).unwrap()
     }
 
     #[test]

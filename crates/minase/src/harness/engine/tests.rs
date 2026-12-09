@@ -14,13 +14,14 @@ use crate::harness::records::{
     EngineIdentity, FailureKind, ScoreRecord, StopReasonRecord, StoredColor, TerminationRecord,
     TurnResponse,
 };
+use crate::test_util::{instant_anchor, receive};
 use minase_core::notation::usi;
 use minase_core::test_util::{position as test_position, sq};
 use minase_core::{Color, Game, GameStatus, Move, MoveGenerator, PieceKind, Rules};
 use std::num::NonZeroU64;
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 // 即答する子プロセスの台本。各要素は受信行の接頭辞と応答。
 fn fake(steps: Vec<(&str, String)>, limit: &str) -> PlayerConfig {
@@ -137,7 +138,7 @@ fn movetime_forfeit_takes_precedence_over_resignation() {
         &mut b,
         false,
         &AtomicBool::new(false),
-        Instant::now(),
+        instant_anchor(),
     )
     .unwrap();
     let [turn] = result.record.turns.as_slice() else {
@@ -249,7 +250,7 @@ fn both_engines_ponder_hit_and_stop_on_resignation() {
         &mut b,
         true,
         &AtomicBool::new(false),
-        Instant::now(),
+        instant_anchor(),
     )
     .unwrap();
     assert_eq!(result.record.turns.len(), 4);
@@ -514,8 +515,7 @@ fn drop_waits_for_stop_response_and_reaps_engine() {
     let (sender, observer) = std::sync::mpsc::sync_channel(0);
     let from_child = std::mem::replace(&mut process.link.lines, observer);
     let stopped = std::thread::spawn(move || {
-        let response = from_child
-            .recv_timeout(Duration::from_secs(2))
+        let response = receive(&from_child, Duration::from_secs(2))
             .unwrap()
             .unwrap();
         assert!(response.starts_with("bestmove "));
@@ -608,7 +608,7 @@ fn ponder_stops_on_opponent_terminal_move_and_never_starts_after_terminal_move()
         &mut b,
         true,
         &AtomicBool::new(false),
-        Instant::now(),
+        instant_anchor(),
     )
     .unwrap();
     assert!(matches!(
@@ -656,7 +656,7 @@ fn predictions_are_saved_when_ponder_is_disabled() {
         &mut b,
         false,
         &AtomicBool::new(false),
-        Instant::now(),
+        instant_anchor(),
     )
     .unwrap();
     assert!(matches!(

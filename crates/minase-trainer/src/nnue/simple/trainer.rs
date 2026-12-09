@@ -175,6 +175,10 @@ impl TrainerBackend for Trainer {
                 let batch = slot
                     .take()
                     .ok_or(train::Error::Invalid("missing CPU batch"))?;
+                #[expect(
+                    clippy::disallowed_methods,
+                    reason = "SimpleのCPU学習ステップを計時する"
+                )]
                 let started = Instant::now();
                 let (loss, gradients) = backward(
                     weights,
@@ -186,10 +190,15 @@ impl TrainerBackend for Trainer {
                     *mark = true;
                 }
                 optimizer.update(weights, &gradients, multiplier)?;
+                #[expect(
+                    clippy::disallowed_methods,
+                    reason = "SimpleのCPU学習ステップの計算時間を記録する"
+                )]
+                let elapsed = started.elapsed();
                 Ok(Some(StepMetrics {
                     loss_sum: loss * batch.len() as f64,
                     positions: batch.len(),
-                    compute_seconds: started.elapsed().as_secs_f64(),
+                    compute_seconds: elapsed.as_secs_f64(),
                 }))
             }
             (Execution::Cuda(step), Queue::Cuda(ring), Buffer::Cuda(host)) => {

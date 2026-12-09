@@ -6,6 +6,7 @@ use clap::Parser;
 
 use super::engine::tuning_spec;
 use super::*;
+use minase::test_util::{receive, wait_until};
 use minase_core::{Color, DrawReason, GameResult};
 use model::*;
 use params::{Declaration, Parameter, ParameterError};
@@ -427,11 +428,7 @@ fn resume_reissues_only_missing_iterations_at_all_three_crash_boundaries() {
             &BTreeMap::new(),
             |v, stop| {
                 if boundary == "reversed" && v.number == 1 {
-                    receiver
-                        .lock()
-                        .unwrap()
-                        .recv_timeout(Duration::from_secs(5))
-                        .unwrap();
+                    receive(&receiver.lock().unwrap(), Duration::from_secs(5)).unwrap();
                     // 反復2を確定させた保存関数がエラーを返すまで、反復1は未完了。
                     while !stop.load(Ordering::Acquire) {
                         std::thread::yield_now();
@@ -564,11 +561,7 @@ fn asynchronous_updates_use_issue_index_and_current_theta() {
         &BTreeMap::new(),
         |v, _| {
             if v.number == 1 {
-                receiver
-                    .lock()
-                    .unwrap()
-                    .recv_timeout(Duration::from_secs(5))
-                    .unwrap();
+                receive(&receiver.lock().unwrap(), Duration::from_secs(5)).unwrap();
             }
             // SplitMix64 / xorshiftと共有丸めを別計算した、θ=250での整数摂動。
             let (plus, minus) = match v.number {
@@ -921,7 +914,7 @@ fn worker_panics_cancel_other_workers_and_return_an_error() {
         let gate = scope.spawn(move || {
             let mut jobs = [0; 2];
             for job in &mut jobs {
-                *job = arrivals.recv_timeout(Duration::from_secs(2)).unwrap();
+                *job = receive(&arrivals, Duration::from_secs(2)).unwrap();
             }
             jobs.sort_unstable();
             assert_eq!(jobs, [1, 2]);
@@ -934,22 +927,17 @@ fn worker_panics_cancel_other_workers_and_return_an_error() {
                 assert!(matches!(v.number, 1 | 2), "later work must not run");
                 arrive.send(v.number).unwrap();
                 assert!(matches!(
-                    released
-                        .lock()
-                        .unwrap()
-                        .recv_timeout(Duration::from_secs(3)),
-                    Err(mpsc::RecvTimeoutError::Disconnected)
+                    receive(&released.lock().unwrap(), Duration::from_secs(3)),
+                    Err(mpsc::RecvError)
                 ));
                 if v.number == 2 {
                     panic!("injected worker panic");
                 }
-                let deadline = std::time::Instant::now() + Duration::from_secs(2);
-                while !stop.load(Ordering::Acquire) {
-                    if std::time::Instant::now() >= deadline {
-                        return Err(io::Error::other("other worker was not cancelled"));
-                    }
-                    thread::park_timeout(Duration::from_millis(1));
-                }
+                wait_until(
+                    Duration::from_secs(2),
+                    "other worker was not cancelled",
+                    || stop.load(Ordering::Acquire),
+                );
                 stopped.store(true, Ordering::Release);
                 Ok(None)
             },

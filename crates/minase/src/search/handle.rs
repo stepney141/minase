@@ -203,7 +203,14 @@ pub fn search(
         tt,
         histories,
         None,
-        &MonotonicClock::new(),
+        &{
+            #[expect(
+                clippy::disallowed_methods,
+                reason = "対局の同期探索に実時間の時計を渡す"
+            )]
+            let clock = MonotonicClock::new();
+            clock
+        },
         &AtomicU64::new(0),
         false,
     )
