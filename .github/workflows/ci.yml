@@ -38,6 +38,12 @@ jobs:
         run: cargo fmt --all --check
       - name: Run clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Run clippy on workspace libraries and binaries without test features
+        run: cargo clippy --workspace --lib --bins -- -D warnings
+      - name: Run clippy with search-stats and tuning
+        run: cargo clippy -p minase --all-targets --features search-stats,tuning -- -D warnings
+      - name: Run clippy with embedded-pst-search
+        run: cargo clippy -p minase --all-targets --features embedded-pst-search -- -D warnings
       - name: Run workspace tests
         run: cargo test --workspace
       - name: Check rustdoc for published crates
