@@ -154,13 +154,7 @@ jobs:
           source ./env.sh
           uv sync --frozen
       - name: Run zero CPU tests
-        id: unittest
         run: |
           trap 'df -h' EXIT
           source ./env.sh
-          uv run --frozen python -m unittest discover -s tests -t . -v 2>&1 | tee "$RUNNER_TEMP/zero-unittest.log"
-      - name: Report skipped tests
-        if: ${{ !cancelled() && (steps.unittest.outcome == 'success' || steps.unittest.outcome == 'failure') }}
-        run: |
-          trap 'df -h' EXIT
-          grep -F -- skipped "$RUNNER_TEMP/zero-unittest.log" || [[ $? == 1 ]]
+          uv run --frozen python -m tests.strict_run
