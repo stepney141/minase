@@ -1,0 +1,12 @@
+diff --git a/docs/measurements/alphazero-inference-transfer/measure-generation.py b/docs/measurements/alphazero-inference-transfer/measure-generation.py
+--- a/docs/measurements/alphazero-inference-transfer/measure-generation.py
++++ b/docs/measurements/alphazero-inference-transfer/measure-generation.py
+@@ -244,7 +244,7 @@
+         for variant in variants:
+             if (number, variant["name"]) in existing:
+                 raise ValueError(f"{runs}: duplicate measurement: round={number}, name={variant['name']}")
+-    for number in rounds:
++    for number in range(max(0, args.round_start - 1), rounds.stop):
+         for variant in variants:
+             _check_output(args.out / f"round-{number:02d}" / variant["name"])
+     for number in rounds:

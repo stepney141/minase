@@ -2311,6 +2311,9 @@ if engine:
 
         def complete(stem, body):
             status = self.complete_job(stem, body)
+            if stem.endswith("/check") and status == 0:
+                index = int(stem.split("/")[1].removeprefix("cycle-")) - 1
+                write(self.remote_root / stem / "elapsed-seconds", f"{(7, 13)[index]}\n".encode())
             if stem == "cycles/cycle-0001/selfplay":
                 path = self.remote_root / stem / "summary.json"
                 summary = json.loads(path.read_text())
@@ -2385,7 +2388,7 @@ if engine:
             self.assertEqual([(r["backend"], r["batch"], r["exit_code"]) for r in row["checks"]["results"]],
                              [("cpu", 1, 0), ("trt", 1, 0), ("cpu", 7, 0), ("trt", 7, 0), ("cpu", 256, 0), ("trt", 256, 0)])
             self.assertEqual(set(row["elapsed_seconds"]), {"generation", "training", "checking"})
-            self.assertGreaterEqual(row["checks"]["elapsed_seconds"], 0)
+        self.assertEqual([row["checks"]["elapsed_seconds"] for row in rows], [7, 13])
         check_commands = [json.loads(line) for line in (self.remote_root / "commands.jsonl").read_text().splitlines()]
         self.assertEqual(len(check_commands), 26)
         first_commands = check_commands[:13]

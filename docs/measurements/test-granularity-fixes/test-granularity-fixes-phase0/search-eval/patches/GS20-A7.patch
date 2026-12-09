@@ -1,0 +1,14 @@
+--- a/crates/minase/src/eval/nnue/network/leb128.rs
++++ b/crates/minase/src/eval/nnue/network/leb128.rs
+@@ -73,11 +73,5 @@
+             }
+         }
+     }
+-    if !block.bytes.is_empty() {
+-        return Err(FormatError::LebTrailing {
+-            section,
+-            count: block.bytes.len(),
+-        });
+-    }
+     Ok(values)
+ }

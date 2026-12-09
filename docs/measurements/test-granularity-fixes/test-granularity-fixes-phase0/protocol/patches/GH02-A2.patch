@@ -1,0 +1,17 @@
+diff --git a/crates/minase/src/harness/engine/process.rs b/crates/minase/src/harness/engine/process.rs
+--- a/crates/minase/src/harness/engine/process.rs
++++ b/crates/minase/src/harness/engine/process.rs
+@@ -232,12 +232,7 @@
+                 } else {
+                     match NetworkSha256::try_from(received) {
+                         Ok(value) => checksum = Some(value),
+-                        Err(source) => {
+-                            error = Some(NetworkError::Invalid {
+-                                recorded: config.network_sha256.clone(),
+-                                source,
+-                            })
+-                        }
++                        Err(_) => {}
+                     }
+                 }
+             }

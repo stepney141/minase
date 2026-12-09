@@ -174,9 +174,9 @@ fn gpu_validation_interval_does_not_change_training() {
 
 #[test]
 fn cpu_marked_and_legacy_resume_match_uninterrupted_training() {
-    use crate::nnue::{
-        options::DeviceKind,
-        simple::{Features, tests::write_npz_members},
+    use crate::{
+        nnue::{options::DeviceKind, simple::Features},
+        test_support::write_npz_members,
     };
     use minase_core::Position;
     use std::collections::BTreeSet;

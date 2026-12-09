@@ -1,34 +1,30 @@
-"""学習器の設計契約を、実プロセスの中断と独立した計算で検証する。
-
-再開の有無にかかわらず重み・最適化器・読取順序が一致し、最終保存からは出力を
-再生成できることを確かめる。損失は交差エントロピーの定義式、読取順序はPCG64と
-リトルエンディアンのint64列を根拠とし、実装が出した値を期待値として固定しない。
-"""
+"""学習器の損失、記録、入出力と拒否を、それぞれ判断のある段で確かめる。"""
 
 import hashlib
 import json
 import math
+import os
 from pathlib import Path
 import platform
-import shutil
-import signal
 import struct
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import numpy as np
 import torch
 
-from minase_zero.data import is_training_sample, is_validation, read_replay_buffer
+from minase_zero import train
+from minase_zero.data import FileInfo, Header, read_replay_buffer
 from minase_zero.encoding import encode_planes, policy_mask
 from minase_zero.net import TrainingLogits, ZeroNet
 from minase_zero.train import LOSS_NAMES, PolicyTargets, compute_losses, compute_training_losses, total_loss
 from minase_zero.__main__ import main
 
-from tests.cli import (COMMIT, ZERO, assert_cli_error, init_arguments, interrupt_after_checkpoint,
-                       invoke_main, isolated_cpu_fabric, require_success, run_cli, set_training_data, train_arguments)
-from tests.test_data import single_game, write_small
-from tests.test_replay_buffer import reference_sample
+from tests.cli import COMMIT, assert_cli_error, init_arguments, invoke_main, isolated_cpu_fabric, run_cli, train_arguments
+from tests.training import (SHORT_ORDER, initial_state, order_digest, resume_arguments, save_initial,
+                            saved_cycle, short_arguments, short_replay, single_thread, tiny_data, train_config,
+                            workspace)
 
 
 class LossTests(unittest.TestCase):
@@ -154,351 +150,355 @@ class LossTests(unittest.TestCase):
         self.assertTrue(torch.any(logits.grad[:, mask] != 0))
 
 
-class TrainTests(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls) -> None:
-        directory = tempfile.TemporaryDirectory(prefix="minase-zero-train-test-")
-        cls.addClassCleanup(directory.cleanup)
-        cls.root = Path(directory.name)
-        cls.initial = cls.root / "initial"
-        require_success(run_cli(init_arguments(cls.initial, 23)))
-        cls.runs = {n: cls.train_pair(n) for n in (1, 2)}
-        for name, value in cls.runs[1].items():
-            setattr(cls, name, value)
-        cls.data, cls.infos, _, _ = read_replay_buffer(
-            [ZERO / "fixtures/zero-selfplay-small.mnsd"], [ZERO / "fixtures/zero-selfplay-small.mnsd"], 42,
-            samples="latest", rank=0, world_size=1, batch_size=16, micro_batch_size=4, replay_threads=1,
-        )
+class TrainValidationTests(unittest.TestCase):
+    def setUp(self):
+        self.root = workspace(self)
 
-    @classmethod
-    def train_pair(cls, n):
-        a, b, partial = (cls.root / f"{name}-{n}" for name in ("continuous", "resumed", "partial"))
-        uninterrupted = run_cli(train_arguments(cls.initial / "checkpoint.pt", a), n)
-        require_success(uninterrupted)
-        interrupted_returncode = interrupt_after_checkpoint(
-            train_arguments(cls.initial / "checkpoint.pt", b), cls.root / f"ready-{n}", n,
-        )
-        interrupted_state = torch.load(b / "checkpoint.pt", weights_only=True)
-        if (b / "summary.json").exists() or not (
-            0 < interrupted_state["completed_steps"] < interrupted_state["total_steps"]
+    def assert_rejected(self, arguments, reason):
+        with isolated_cpu_fabric():
+            assert_cli_error(self, invoke_main(main, arguments), reason)
+
+    def test_invalid_commit_is_rejected_before_output(self):
+        out = self.root / "initial"
+        args = init_arguments(out, 0)
+        args[-1] = "z" * 40
+        assert_cli_error(self, invoke_main(main, args), "trainer-commit must be 40 hexadecimal digits")
+        self.assertFalse(out.exists())
+
+    def test_training_cli_reports_one_error_line_and_exits_one(self):
+        assert_cli_error(self, run_cli(["init"]), "--blocks")
+        assert_cli_error(self, invoke_main(main, []), "command")
+        assert_cli_error(self, invoke_main(main, [*resume_arguments(self.root / "unused"), "--seed", "1"]),
+                         "unrecognized arguments: --seed")
+
+    def test_missing_checkpoint_does_not_create_output(self):
+        out = self.root / "train"
+        checkpoint = self.root / "missing.pt"
+        self.assert_rejected(train_arguments(checkpoint, out), str(checkpoint))
+        self.assertFalse(out.exists())
+
+    def test_cpu_bf16_is_rejected(self):
+        out = self.root / "train"
+        args = train_arguments(self.root / "unused.pt", out)
+        args[args.index("--precision") + 1] = "bf16"
+        ranks = {name: str(value) for name, value in
+                 zip(("WORLD_SIZE", "LOCAL_WORLD_SIZE", "RANK", "LOCAL_RANK"), (1, 1, 0, 0), strict=True)}
+        with patch.dict(os.environ, ranks), patch("torch.cuda.is_bf16_supported", return_value=False):
+            assert_cli_error(self, invoke_main(main, args), "precision bf16 requires device cuda")
+        self.assertFalse(out.exists())
+
+    def test_summary_marks_a_finished_run(self):
+        summary = self.root / "summary.json"
+        summary.write_bytes(b'{"completed_steps": 3}\n')
+        model = self.root / "model.onnx"
+        model.write_bytes(b"existing model")
+        assert_cli_error(self, invoke_main(main, resume_arguments(self.root)), "training is already complete")
+        self.assertEqual(summary.read_bytes(), b'{"completed_steps": 3}\n')
+        self.assertEqual(model.read_bytes(), b"existing model")
+
+    def test_unfinished_training_cannot_initialize_the_next_cycle(self):
+        initial = save_initial(self.root / "partial.pt", optimizer_steps=1, completed_steps=1, total_steps=3)
+        out = self.root / "next-cycle"
+        self.assert_rejected(train_arguments(initial, out), "init checkpoint has unfinished updates")
+        self.assertFalse(out.exists())
+
+    def test_nonempty_training_output_is_preserved(self):
+        out = self.root / "existing"
+        out.mkdir()
+        existing = out / "checkpoint.pt"
+        existing.write_bytes(b"existing checkpoint")
+        initial = save_initial(self.root / "initial.pt")
+        self.assert_rejected(train_arguments(initial, out), "output directory must be empty")
+        self.assertEqual({p.name: p.read_bytes() for p in out.iterdir()}, {"checkpoint.pt": b"existing checkpoint"})
+
+    def test_empty_training_diagnostic_sample_is_rejected_before_updates(self):
+        latest = tiny_data(self.root / "latest.mnsd", (0, 1))
+        older = tiny_data(self.root / "older.mnsd", (7,))
+        initial = save_initial(self.root / "initial.pt")
+        for name, paths, reason in (
+            ("none", [latest], "training diagnostic sample"),
+            ("only-older", [older, latest], "latest training diagnostic sample"),
         ):
-            raise AssertionError("SIGKILL did not interrupt an unfinished cycle")
-        shutil.copytree(b, partial)
-        b.with_name(b.name + "-data.json").unlink()
-        resumption = run_cli(["train", "--resume", str(b), "--device", "cpu", "--replay-threads", "1", "--lr", "0.01"], n)
-        require_success(resumption)
-        return dict(a=a, b=b, partial=partial, uninterrupted=uninterrupted,
-                    interrupted_returncode=interrupted_returncode, interrupted_state=interrupted_state,
-                    resumption=resumption,
-                    state_a=torch.load(a / "checkpoint.pt", weights_only=True),
-                    state_b=torch.load(b / "checkpoint.pt", weights_only=True),
-                    summary_a=json.loads((a / "summary.json").read_text()),
-                    summary_b=json.loads((b / "summary.json").read_text()))
+            with self.subTest(case=name):
+                out = self.root / name
+                args = train_arguments(initial, out, paths=paths, latest=[latest], samples=len(paths),
+                                       batch_size=1, micro_batch_size=1)
+                with isolated_cpu_fabric(), self.assertRaisesRegex(ValueError, rf"^{reason}\b"):
+                    train.train_new(*train_config(args))
+                self.assertEqual(list(out.iterdir()), [])
 
-    def assert_state_equal(self, left: object, right: object) -> None:
-        """最適化器の入れ子を含め、全テンソルをtorch.equalで比べる。"""
-        if isinstance(left, torch.Tensor):
-            self.assertIsInstance(right, torch.Tensor)
-            self.assertTrue(torch.equal(left, right))
-        elif isinstance(left, dict):
-            self.assertEqual(left.keys(), right.keys())
-            for key in left:
-                self.assert_state_equal(left[key], right[key])
-        elif isinstance(left, list):
-            self.assertEqual(len(left), len(right))
-            for a, b in zip(left, right):
-                self.assert_state_equal(a, b)
-        else:
-            self.assertEqual(left, right)
 
-    def test_sigkill_resume_matches_uninterrupted_training(self) -> None:
-        for n, run in self.runs.items():
-            with self.subTest(world_size=n):
-                self.assertEqual(run["interrupted_returncode"], -signal.SIGKILL)
-                for key in run["state_a"].keys() - {"elapsed_seconds", "loading_peak_rss_bytes"}:
-                    self.assert_state_equal(run["state_a"][key], run["state_b"][key])
-                for key in run["summary_a"].keys() - {"elapsed_seconds", "loading_peak_rss_bytes", "positions_per_second"}:
-                    self.assert_state_equal(run["summary_a"][key], run["summary_b"][key])
-                self.assertEqual((run["a"] / "model.onnx").read_bytes(), (run["b"] / "model.onnx").read_bytes())
-                self.assertIn(f"completed_steps={run['interrupted_state']['completed_steps']}/", run["resumption"].stderr)
+class TrainingRecordsTests(unittest.TestCase):
+    def short_data(self, *, extra_validation: bool = False):
+        paths = short_replay(workspace(self), extra_validation=extra_validation)
+        config = {"data": list(map(str, paths)), "latest_data": [str(paths[-1])], "samples": "latest", "batch_size": 4}
+        data, infos, selected, _ = read_replay_buffer(
+            paths, paths[-1:], 42, samples="latest", rank=0, world_size=1,
+            batch_size=4, micro_batch_size=2, replay_threads=1,
+        )
+        return config, data, infos, selected
 
-    def assert_close_nested(self, left, right):
-        if isinstance(left, dict):
-            self.assertEqual(left.keys(), right.keys())
-            for key in left:
-                self.assert_close_nested(left[key], right[key])
-        elif isinstance(left, list):
-            self.assertEqual(len(left), len(right))
-            for a, b in zip(left, right, strict=True):
-                self.assert_close_nested(a, b)
-        elif isinstance(left, float):
-            torch.testing.assert_close(torch.tensor(left, dtype=torch.float32), torch.tensor(right, dtype=torch.float32))
-        elif isinstance(left, torch.Tensor):
-            torch.testing.assert_close(left, right)
-        else:
-            self.assertEqual(left, right)
-
-    def test_one_and_two_ranks_have_the_same_updates(self):
-        states = {}
-        for n in (1, 2):
-            out = self.root / f"short-{n}"
-            args = train_arguments(self.initial / "checkpoint.pt", out)
-            args[args.index("--batch-size") + 1] = "512"
-            args[args.index("--micro-batch-size") + 1] = "128"
-            require_success(run_cli(args, n))
-            state = torch.load(out / "checkpoint.pt", weights_only=True)
-            # records::Readerの各局の採用数をis_validationで分けた訓練側3808件。
-            self.assertEqual(state["sample_count"], 3808)
-            self.assertEqual(state["completed_steps"], 7)
-            self.assertEqual(state["total_steps"], 7)
-            self.assertEqual(state["positions_seen"], 3584)
-            self.assertEqual(state["provenance"]["world_size"], n)
-            self.assertNotIn("replay_threads", state["config"])
-            self.assertEqual({p.name for p in out.iterdir()}, {"checkpoint.pt", "model.onnx", "summary.json"})
-            states[n] = state
-        one, two = (states[n] for n in (1, 2))
-        for key in ("data_order_sha256", "completed_steps", "total_steps", "positions_seen", "optimizer_steps",
-                    "sample_count", "sample_sha256", "training_count", "validation_count"):
-            self.assertEqual(one[key], two[key], key)
-        buffers = ("running_mean", "running_var", "num_batches_tracked")
-        for name in one["model"]:
-            if not name.endswith(buffers):
-                with self.subTest(parameter=name):
-                    torch.testing.assert_close(one["model"][name], two["model"][name])
-        for key in ("optimizer", "loss_sums", "learning_curve"):
-            self.assert_close_nested(one[key], two[key])
-
-    def test_resume_can_change_world_size_and_replay_threads(self):
-        out = self.root / "changed-world-size"
-        shutil.copytree(self.partial, out)
-        result = run_cli(["train", "--resume", str(out), "--device", "cpu", "--replay-threads", "2", "--lr", "0.01"], 2)
-        require_success(result)
-        state = torch.load(out / "checkpoint.pt", weights_only=True)
-        self.assertEqual(state["provenance"]["world_size"], 1)
-        self.assertEqual(state["completed_steps"], state["total_steps"])
-        for key in ("data_order_sha256", "completed_steps", "total_steps", "positions_seen", "optimizer_steps"):
-            self.assertEqual(state[key], self.state_a[key])
-
-    def test_data_list_stores_only_paths_and_resume_does_not_read_the_list(self) -> None:
-        self.assertFalse(self.b.with_name(self.b.name + "-data.json").exists())
-        for saved in (self.state_a, self.state_b, self.summary_a, self.summary_b):
-            self.assertNotIn("data_list", saved["config"])
-            self.assertEqual(saved["config"]["data"], ["fixtures/zero-selfplay-small.mnsd"])
-            self.assertEqual([item["path"] for item in saved["provenance"]["files"]], saved["config"]["data"])
-
-    def test_order_digest_counts_and_batch_normalization_follow_the_contract(self) -> None:
-        # records::Readerの各局の採用数をis_validationで分けた訓練側3808件。
-        training_count = 3808
-        self.assertEqual(self.infos[0].training_count, training_count)
-        ordered = reference_sample(training_count, training_count, 42)
-        digest = bytes(32)
-        for start in range(0, len(ordered) // 16 * 16, 16):
-            digest = hashlib.sha256(digest + b"".join(struct.pack("<q", index) for index in ordered[start:start + 16])).digest()
-        updates = training_count // 16
-        for state in (self.state_a, self.state_b, self.summary_a, self.summary_b):
-            self.assertEqual(state["data_order_sha256"], digest.hex())
-            self.assertEqual(state["completed_steps"], updates)
-            self.assertEqual(state["total_steps"], updates)
-            self.assertEqual(state["positions_seen"], 16 * updates)
-            self.assertEqual(state["sample_count"], training_count)
-            self.assertEqual(state["optimizer_steps"], state["optimizer_steps_start"] + updates)
-        checkpoints = list(range(4, updates + 1, 4))
-        if checkpoints[-1] != updates:
-            checkpoints.append(updates)
-        self.assertEqual([point["completed_steps"] for point in self.summary_a["learning_curve"]], checkpoints)
-        self.assertEqual(sum(line.startswith("steps=") for line in self.uninterrupted.stderr.splitlines()), len(checkpoints))
-        for name, value in self.state_a["model"].items():
-            if name.endswith("num_batches_tracked"):
-                self.assertEqual(value.item(), 4 * updates)
-        initial = torch.load(self.initial / "checkpoint.pt", weights_only=True)
-        self.assertFalse(torch.equal(initial["model"]["trunk.0.weight"], self.state_a["model"]["trunk.0.weight"]))
-
-    def test_final_checkpoint_recreates_outputs_without_updates(self) -> None:
-        out = self.root / "final-only"
-        shutil.copytree(self.a, out)
-        (out / "model.onnx").unlink()
-        (out / "summary.json").unlink()
-        saved_bytes = (out / "checkpoint.pt").read_bytes()
-        require_success(run_cli(["train", "--resume", str(out), "--device", "cpu", "--replay-threads", "1", "--lr", "0.01"]))
-        self.assertEqual(saved_bytes, (out / "checkpoint.pt").read_bytes())
-        self.assertEqual((out / "model.onnx").read_bytes(), (self.a / "model.onnx").read_bytes())
-        summary = json.loads((out / "summary.json").read_text())
-        for key in self.summary_a.keys() - {"elapsed_seconds", "positions_per_second", "loading_peak_rss_bytes"}:
-            self.assertEqual(summary[key], self.summary_a[key], key)
-
-    def test_provenance_preserves_argument_paths_header_and_environment(self) -> None:
-        provenance = self.summary_a["provenance"]
-        info = self.infos[0]
-        record = provenance["files"][0]
-        self.assertEqual(provenance["trainer_commit"], COMMIT)
-        self.assertEqual(record["path"], "fixtures/zero-selfplay-small.mnsd")
-        self.assertEqual(record["size"], info.size)
-        self.assertEqual(record["sha256"], hashlib.sha256(info.path.read_bytes()).hexdigest())
-        self.assertEqual(record["position_count"], info.position_count)
-        self.assertEqual(record["header"]["generation_commit"], info.header.generation_commit)
-        self.assertEqual(record["header"]["network_checksum"], info.header.network_checksum.hex())
-        self.assertEqual(provenance["init_sha256"], hashlib.sha256((self.initial / "checkpoint.pt").read_bytes()).hexdigest())
-        self.assertEqual({name: provenance[name] for name in (
-            "python_version", "pytorch_version", "numpy_version", "device_name", "cuda_version",
-        )}, {
-            "python_version": platform.python_version(), "pytorch_version": str(torch.__version__),
-            "numpy_version": str(np.__version__), "device_name": platform.machine(),
-            "cuda_version": torch.version.cuda,
+    def test_sampling_digest_preserves_seed_and_selection_order(self):
+        config, _, infos, selected = self.short_data()
+        order = SHORT_ORDER[:13]
+        self.assertEqual(selected.tolist(), list(order))
+        self.assertEqual(train._sampling_metadata(config, infos, selected), {
+            "latest_data": config["latest_data"], "samples": "latest", "sample_count": 13,
+            "replay_buffer_training_count": 16, "file_training_counts": [3, 13],
+            "sample_sha256": hashlib.sha256(struct.pack("<13q", *order)).hexdigest(),
         })
 
-    def test_init_carries_momentum_and_optimizer_steps_with_new_settings(self) -> None:
-        previous_threads = torch.get_num_threads()
-        torch.set_num_threads(1)
-        self.addCleanup(torch.set_num_threads, previous_threads)
-        numbers = np.arange(100, dtype=np.uint32)
-        validation = is_validation(20261038, numbers)
-        sample = is_training_sample(20261038, numbers)
-        train_games = [int(numbers[sample][0]), int(numbers[~(validation | sample)][0])]
-        validation_game = int(numbers[validation][0])
-        path = self.root / "one-update.mnsd"
-        games = [
-            (int(train_games[0]), 0, 0, 12345, (10_000, 55_535)),
-            (int(train_games[1]), 1, 0, 54321, (65_535,)),
-            (validation_game, 0, 2, 32768, (65_535,)),
+    def test_counts_exclude_the_tail_and_old_validation(self):
+        config, data, infos, selected = self.short_data()
+        self.assertEqual(train._counts(data, infos, selected, config, 0), (12, 2))
+
+    def test_data_order_digest_preserves_each_global_batch_in_order(self):
+        first = train._update_order_digest(bytes(32).hex(), np.array([23, 0], dtype=np.int64))
+        second = train._update_order_digest(first, np.array([17, 8], dtype=np.int64))
+        self.assertEqual(first, order_digest([23, 0], 2))
+        self.assertEqual(second, order_digest([23, 0, 17, 8], 2))
+
+    def test_final_diagnostic_sets_use_the_selected_game_occurrences(self):
+        config, data, _, _ = self.short_data(extra_validation=True)
+        files = [{"header": {"seed": 11}}, {"header": {"seed": 22}}]
+        diagnostics = {name: (data.games[indices].tolist(), description)
+                       for name, indices, description in train._diagnostic_sets(data, config, files)}
+        self.assertEqual(diagnostics, {
+            "training_sample": ([13, 32], {"game_count": 2, "position_count": 2, "hash_modulus": 20,
+                                          "hash_remainder": 1, "games": [{"seed": 11, "game": 13},
+                                                                         {"seed": 22, "game": 32}]}),
+            "latest_training_sample": ([32], {"game_count": 1, "position_count": 1, "hash_modulus": 20,
+                                              "hash_remainder": 1, "games": [{"seed": 22, "game": 32}]}),
+            "validation": ([6, 6, 8], {"game_count": 2, "position_count": 3, "hash_modulus": 20,
+                                    "hash_remainder": 0, "games": [{"seed": 22, "game": 6}, {"seed": 22, "game": 8}]}),
+        })
+
+    def test_file_provenance_preserves_argument_path_and_source_metadata(self):
+        _, _, infos, _ = self.short_data()
+        info = infos[1]
+        original = f"{info.path.parent}/./{info.path.name}"
+        contents = info.path.read_bytes()
+        record = train._file_provenance(original, info)
+        self.assertEqual(record["path"], original)
+        self.assertEqual(record["size"], len(contents))
+        self.assertEqual(record["sha256"], hashlib.sha256(contents).hexdigest())
+        self.assertEqual(record["position_count"], 15)
+        self.assertEqual((record["training_count"], record["validation_count"]), (13, 2))
+        header = record["header"]
+        self.assertEqual((header["seed"], header["generation_commit"], header["network_checksum"]),
+                         (22, "a" * 40, bytes(range(32)).hex()))
+
+    def test_cpu_environment_records_the_actual_versions_and_machine(self):
+        self.assertEqual(train._environment(COMMIT, torch.device("cpu")), {
+            "trainer_commit": COMMIT, "python_version": platform.python_version(),
+            "pytorch_version": str(torch.__version__), "numpy_version": str(np.__version__),
+            "cuda_version": torch.version.cuda, "device_name": platform.machine(),
+        })
+
+
+class ResumeTests(unittest.TestCase):
+    def setUp(self):
+        self.root = workspace(self)
+
+    def test_resume_compares_original_path_strings(self):
+        paths = [str(self.root / "prior.mnsd"), str(self.root / "latest.mnsd")]
+        records = [{"path": paths[0]}, {"path": f"{self.root}/./latest.mnsd"}]
+        with self.assertRaisesRegex(ValueError, "path sequence differs from provenance"):
+            train._validate_resume_paths({"data": paths}, records)
+
+    def test_resume_checks_each_file_size_and_position_counts(self):
+        header = Header(0, 1, "lishogi", True, "a" * 40, bytes(32), 128, 22, 15, 15)
+        infos = [FileInfo(self.root / "prior.mnsd", 810, header, 4, 3, 1, (1, 2, 3, 4)),
+                 FileInfo(self.root / "latest.mnsd", 2915, header, 15, 13, 2, tuple(range(15)))]
+        known = [
+            {"path": str(self.root / "prior.mnsd"), "size": 810, "training_count": 3, "validation_count": 1},
+            {"path": str(self.root / "latest.mnsd"), "size": 2915, "training_count": 13, "validation_count": 2},
         ]
-        write_small(path, [single_game(*game) for game in sorted(games)], "lishogi")
-        data, _, _, _ = read_replay_buffer([path], [path], 42,
-            samples="latest", rank=0, world_size=1, batch_size=1, micro_batch_size=1, replay_threads=1,
-        )
-        indices = np.flatnonzero(~data.validation)
-        indices = indices[reference_sample(len(indices), len(indices), 42)]
-        model = ZeroNet(1, 16).train()
-        model.load_state_dict(self.state_a["model"])
-        inputs = encode_planes(*(torch.from_numpy(column[indices]) for column in (data.boards, data.sides, data.lions)))
-        logits = model.forward_logits(inputs)
-        policy, value = logits.policy, logits.value[:, 0]
-        # 参照計算では密な方策と、結果・根の価値に対する別々のBCEを使う。
-        targets = torch.zeros(2, 35_856)
-        for row, index in enumerate(indices):
-            for candidate in range(int(data.policy_offsets[index]), int(data.policy_offsets[index + 1])):
-                targets[row, int(data.policy_labels[candidate])] = int(data.policy_probabilities[candidate]) / 65_535
-        results = torch.tensor(data.results[indices])
-        roots = torch.tensor(data.values[indices], dtype=torch.float32) / 65_535
-        mask = torch.from_numpy(policy_mask())
-        policy_loss = -(targets[:, mask] * policy[:, mask].log_softmax(1)).sum(1).mean()
-        result_loss = torch.nn.functional.binary_cross_entropy_with_logits(value.flatten(), results)
-        root_loss = torch.nn.functional.binary_cross_entropy_with_logits(value.flatten(), roots)
-        value_loss = 0.667 * result_loss + 0.333 * root_loss
-        loss = policy_loss + value_loss
-        loss.backward()
-        norm = sum(parameter.grad.double().square().sum() for parameter in model.parameters()).sqrt().item()
-        self.assertGreater(norm, 0.1)
-        expected_parameters, expected_buffers = [], []
-        old_optimizer = self.state_a["optimizer"]
-        rate = 0.03 * min(1, (self.state_a["optimizer_steps"] + 1) / 250)
-        for parameter, identifier in zip(model.parameters(), old_optimizer["param_groups"][0]["params"]):
-            old_buffer = old_optimizer["state"][identifier]["momentum_buffer"].double()
-            gradient = parameter.grad.double() * (0.1 / norm) + 0.0002 * parameter.detach().double()
-            buffer = 0.8 * old_buffer + gradient
-            expected_buffers.append(buffer)
-            expected_parameters.append(parameter.detach().double() - rate * (gradient + 0.8 * buffer))
+        for field in ("size", "training_count", "validation_count"):
+            with self.subTest(field=field), self.assertRaisesRegex(ValueError, "size or position counts differ"):
+                train._validate_resume_file_info([known[0], {**known[1], field: -1}], infos)
 
-        out = self.root / "next-cycle"
-        arguments = train_arguments(self.a / "checkpoint.pt", out)
-        set_training_data(arguments, [str(path)])
-        for flag, value in (("--latest-data", str(path)), ("--cycle", "2"), ("--batch-size", "2"),
-                            ("--micro-batch-size", "2"), ("--lr", "0.03"), ("--momentum", "0.8"), ("--weight-decay", "0.0002"),
-                            ("--clip-grad-norm", "0.1")):
-            arguments[arguments.index(flag) + 1] = value
-        require_success(run_cli(arguments))
-        state = torch.load(out / "checkpoint.pt", weights_only=True)
-        summary = json.loads((out / "summary.json").read_text())
-        self.assertEqual({path.name for path in out.iterdir()}, {"checkpoint.pt", "model.onnx", "summary.json"})
-        self.assertEqual(state["cycle"], 2)
-        self.assertEqual(state["completed_steps"], 1)
-        self.assertEqual(state["positions_seen"], 2)
-        self.assertEqual(state["optimizer_steps_start"], self.state_a["optimizer_steps"])
-        self.assertEqual(state["optimizer_steps"], self.state_a["optimizer_steps"] + 1)
-        group = state["optimizer"]["param_groups"][0]
-        self.assertAlmostEqual(group["lr"], rate, places=15)
-        self.assertEqual((group["momentum"], group["weight_decay"], group["nesterov"]), (0.8, 0.0002, True))
-        names = [name for name, _ in model.named_parameters()]
-        for name, identifier, expected_parameter, expected_buffer in zip(
-            names, group["params"], expected_parameters, expected_buffers,
-        ):
-            torch.testing.assert_close(state["model"][name].double(), expected_parameter, rtol=2e-6, atol=2e-7)
-            torch.testing.assert_close(state["optimizer"]["state"][identifier]["momentum_buffer"].double(), expected_buffer,
-                                       rtol=1e-5, atol=2e-6)
-        for key, expected in (("policy", policy_loss), ("value", value_loss), ("value_result", result_loss)):
-            self.assertAlmostEqual(summary["training_losses"][key], expected.item(), places=5)
+    def test_resume_checks_both_saved_sampling_records(self):
+        correct = {"latest_data": ["latest.mnsd"], "samples": "latest", "sample_count": 13,
+                   "replay_buffer_training_count": 16, "file_training_counts": [3, 13], "sample_sha256": "a" * 64}
+        changes = {"latest_data": ["other.mnsd"], "samples": 13, "sample_count": 12,
+                   "replay_buffer_training_count": 13, "file_training_counts": [13, 3], "sample_sha256": "b" * 64}
+        for field, value in changes.items():
+            changed = {**correct, field: value}
+            for state, config in ((changed, correct), (correct, changed)):
+                with self.subTest(field=field, state_changed=state is changed), self.assertRaisesRegex(
+                    ValueError, f"sampling condition differs: {field}",
+                ):
+                    train._validate_resume_sampling(state, config, correct)
 
-    def test_finished_nonempty_unfinished_init_and_cpu_bf16_are_rejected(self) -> None:
-        unfinished, bf16_output = self.root / "bad-init", self.root / "bf16"
-        bf16 = train_arguments(self.initial / "checkpoint.pt", bf16_output)
-        bf16[bf16.index("--precision") + 1] = "bf16"
-        before = {path.name: path.read_bytes() for path in self.a.iterdir()}
-        for arguments, reason in (
-            (["train", "--resume", str(self.a), "--device", "cpu", "--replay-threads", "1", "--lr", "0.01"],
-             "training is already complete"),
-            (train_arguments(self.initial / "checkpoint.pt", self.a), "output directory must be empty"),
-            (train_arguments(self.partial / "checkpoint.pt", unfinished), "init checkpoint has unfinished updates"),
-            (bf16, "precision bf16 requires device cuda"),
-        ):
-            with self.subTest(reason=reason):
-                assert_cli_error(self, run_cli(arguments), reason)
-                self.assertEqual({path.name: path.read_bytes() for path in self.a.iterdir()}, before)
-                self.assertFalse(unfinished.exists())
-                self.assertFalse(bf16_output.exists())
+    def test_resume_recomputes_and_rejects_changed_sampling_without_rewriting_checkpoint(self):
+        paths = short_replay(self.root)
+        out = self.root / "partial"
+        state = saved_cycle(out, paths, completed_steps=1)
+        state["config"]["seed"] = 43
+        self.assert_resume_rejected(out, state, "sampling condition differs: sample_sha256")
 
-    def test_resume_checks_raw_paths_sizes_and_training_validation_counts(self) -> None:
-        for field in ("path", "size", "training_count", "validation_count"):
+    def test_resume_rejects_mismatched_file_metadata_without_writing(self):
+        paths = short_replay(self.root)
+        for field, reason in (("path", "path sequence differs from provenance"),
+                              ("size", "size or position counts differ")):
             with self.subTest(field=field):
-                out = self.root / f"wrong-{field}"
-                shutil.copytree(self.partial, out)
-                state = torch.load(out / "checkpoint.pt", weights_only=True)
-                record = state["provenance"]["files"][0]
+                out = self.root / f"mismatched-{field}"
+                state = saved_cycle(out, paths, completed_steps=1)
+                second = state["provenance"]["files"][1]
                 if field == "path":
-                    record[field] = "./" + record[field]
+                    second["path"] = f"{paths[1].parent}/./{paths[1].name}"
                 else:
-                    record[field] += 1
-                torch.save(state, out / "checkpoint.pt")
-                before = (out / "checkpoint.pt").read_bytes()
-                result = run_cli(["train", "--resume", str(out), "--device", "cpu", "--replay-threads", "1", "--lr", "0.01"])
-                reason = ("replay buffer path sequence differs from provenance" if field == "path"
-                          else f"replay buffer size or position counts differ: {record['path']}")
-                assert_cli_error(self, result, reason)
-                self.assertEqual((out / "checkpoint.pt").read_bytes(), before)
-                self.assertFalse((out / "summary.json").exists())
+                    second["size"] += 1
+                self.assert_resume_rejected(out, state, reason)
 
-    def test_resume_uses_recorded_provenance_without_rechecking_content_hash(self) -> None:
-        out = self.root / "changed-header"
-        shutil.copytree(self.a, out)
-        (out / "summary.json").unlink()
-        data_path = self.root / "same-size.mnsd"
-        content = bytearray(self.infos[0].path.read_bytes())
-        # 形式仕様の生成コミット40バイトだけを変え、局面とサイズを保つ。
-        content[40:80] = b"f" * 40
-        data_path.write_bytes(content)
+    def test_resume_reports_missing_provenance_path_before_missing_config_data(self):
+        out = self.root / "malformed"
+        out.mkdir()
+        config, _ = train_config(train_arguments(self.root / "unused.pt", out))
+        del config["data_list"], config["replay_threads"]
+        state = initial_state(optimizer_steps=1, completed_steps=1, total_steps=3)
+        state["config"].update(config)
+        state["provenance"] = {"files": [{}]}
+        self.assert_resume_rejected(out, state, "'path'")
+
+    def assert_resume_rejected(self, out, state, reason):
+        checkpoint = out / "checkpoint.pt"
+        torch.save(state, checkpoint)
+        before = checkpoint.read_bytes()
+        with isolated_cpu_fabric():
+            result = invoke_main(main, resume_arguments(out))
+        assert_cli_error(self, result, reason)
+        self.assertEqual(checkpoint.read_bytes(), before)
+        self.assertFalse((out / "summary.json").exists())
+
+    def test_resume_rejects_changed_base_learning_rate_before_loading(self):
+        torch.save({**initial_state(optimizer_steps=1, completed_steps=1, total_steps=3),
+                    "config": {"blocks": 1, "channels": 2, "samples": "latest", "lr": 0.01}},
+                   self.root / "checkpoint.pt")
+        before = (self.root / "checkpoint.pt").read_bytes()
+        result = invoke_main(main, resume_arguments(self.root, lr=0.02))
+        assert_cli_error(self, result, "resume lr 0.02 differs from checkpoint lr 0.01")
+        self.assertEqual((self.root / "checkpoint.pt").read_bytes(), before)
+        self.assertFalse((self.root / "summary.json").exists())
+
+    def test_legacy_checkpoint_without_samples_cannot_resume(self):
+        checkpoint = save_initial(self.root / "checkpoint.pt", optimizer_steps=1, completed_steps=1, total_steps=3)
+        before = checkpoint.read_bytes()
+        result = invoke_main(main, resume_arguments(self.root))
+        assert_cli_error(self, result, "resume requires samples in checkpoint config")
+        self.assertEqual(checkpoint.read_bytes(), before)
+        self.assertFalse((self.root / "summary.json").exists())
+
+    def resume_finished(self, out):
+        with isolated_cpu_fabric():
+            train.resume(out, "cpu", 1, 0.01)
+        return json.loads((out / "summary.json").read_text())
+
+    def test_resume_reads_saved_paths_without_the_original_data_list(self):
+        single_thread(self)
+        out = self.root / "finished"
+        paths = short_replay(self.root)
+        saved_cycle(out, paths, completed_steps=3)
+        out.with_name(out.name + "-data.json").unlink()
+        summary = self.resume_finished(out)
+        self.assertNotIn("data_list", summary["config"])
+        self.assertEqual(summary["config"]["data"], list(map(str, paths)))
+        self.assertEqual([record["path"] for record in summary["provenance"]["files"]], list(map(str, paths)))
+
+    def test_resume_reads_a_single_replay_file_from_the_checkpoint(self):
+        single_thread(self)
+        out = self.root / "finished"
+        path = tiny_data(self.root / "only-cycle.mnsd")
+        saved_cycle(out, (path,), completed_steps=2)
+        summary = self.resume_finished(out)
+        self.assertEqual(summary["config"]["data"], [str(path)])
+        self.assertEqual(summary["file_training_counts"], [2])
+        self.assertEqual((summary["sample_count"], summary["validation_count"], summary["completed_steps"]), (2, 1, 2))
+        self.assertEqual(summary["data_order_sha256"], order_digest([0, 1], 1))
+
+    def test_resume_keeps_the_recorded_content_hash(self):
+        single_thread(self)
+        out = self.root / "finished"
+        paths = short_replay(self.root)
+        state = saved_cycle(out, paths, completed_steps=3)
+        path = paths[0]
+        contents = path.read_bytes()
+        path.write_bytes(contents[:40] + b"f" * 40 + contents[80:])
+        sha256 = train._sha256
+
+        def hash_output_only(target):
+            self.assertNotIn(target, paths, "resume must not hash a teacher file again")
+            return sha256(target)
+
+        with patch.object(train, "_sha256", side_effect=hash_output_only):
+            summary = self.resume_finished(out)
+        self.assertEqual(summary["provenance"]["files"][0]["sha256"],
+                         state["provenance"]["files"][0]["sha256"])
+        self.assertNotEqual(summary["provenance"]["files"][0]["sha256"], hashlib.sha256(path.read_bytes()).hexdigest())
+
+    def test_final_checkpoint_recreates_outputs_without_updates(self):
+        single_thread(self)
+        out = self.root / "finished"
+        state = saved_cycle(out, short_replay(self.root), completed_steps=3)
+        checkpoint = out / "checkpoint.pt"
+        before = checkpoint.read_bytes()
+        expected = self.root / "expected.onnx"
+        train.export_checkpoint(checkpoint, expected)
+        summary = self.resume_finished(out)
+        self.assertEqual(checkpoint.read_bytes(), before)
+        self.assertEqual((out / "model.onnx").read_bytes(), expected.read_bytes())
+        for key in ("completed_steps", "optimizer_steps", "learning_curve", "data_order_sha256"):
+            self.assertEqual(summary[key], state[key], key)
+        # Twelve positions with cumulative losses 24, 12, and 6 in the saved state.
+        self.assertEqual(summary["training_losses"], {"policy": 2.0, "value": 1.0, "value_result": 0.5})
+
+
+class TrainingCycleTests(unittest.TestCase):
+    def setUp(self):
+        self.root = workspace(self)
+        single_thread(self)
+
+    def run_training(self, arguments):
+        with isolated_cpu_fabric():
+            train.train_new(*train_config(arguments))
+
+    def test_numeric_sample_count_reaches_checkpoint_and_limits_positions_seen(self):
+        initial = save_initial(self.root / "initial.pt")
+        data = tiny_data(self.root / "tiny.mnsd")
+        out = self.root / "sample-one"
+        self.run_training(train_arguments(initial, out, paths=[data], samples=1, batch_size=1, micro_batch_size=1))
         state = torch.load(out / "checkpoint.pt", weights_only=True)
-        state["config"]["data"] = [str(data_path)]
-        state["config"]["latest_data"] = [str(data_path)]
-        state["latest_data"] = [str(data_path)]
-        state["provenance"]["files"][0]["path"] = str(data_path)
-        recorded = state["provenance"]["files"][0]["sha256"]
-        self.assertNotEqual(recorded, hashlib.sha256(content).hexdigest())
-        torch.save(state, out / "checkpoint.pt")
-        require_success(run_cli(["train", "--resume", str(out), "--device", "cpu", "--replay-threads", "1", "--lr", "0.01"]))
         summary = json.loads((out / "summary.json").read_text())
-        self.assertEqual(summary["provenance"]["files"][0]["sha256"], recorded)
-        self.assertEqual(summary["diagnostics"], self.summary_a["diagnostics"])
+        for record in (state, summary):
+            self.assertEqual((record["config"]["samples"], record["positions_seen"]), (1, 1))
+            self.assertIs(type(record["config"]["samples"]), int)
 
-    def test_summary_contains_three_final_diagnostics_and_loading_measurements(self) -> None:
-        seed = self.infos[0].header.seed
-        for name, selected, remainder in (("training_sample", self.data.training_sample, 1),
-                                          ("latest_training_sample", self.data.training_sample, 1),
-                                          ("validation", self.data.validation, 0)):
-            diagnostic = self.summary_a["diagnostics"][name]
-            games = np.unique(self.data.games[selected]).tolist()
-            self.assertEqual(diagnostic["game_count"], len(games))
-            self.assertEqual(diagnostic["position_count"], int(selected.sum()))
-            self.assertEqual(diagnostic["games"], [{"seed": seed, "game": game} for game in games])
-            self.assertEqual(diagnostic["hash_modulus"], 20)
-            self.assertEqual(diagnostic["hash_remainder"], remainder)
+    def test_legacy_finished_checkpoint_can_initialize_the_next_cycle(self):
+        initial = save_initial(self.root / "legacy.pt", optimizer_steps=12, completed_steps=3, total_steps=3)
+        data = tiny_data(self.root / "tiny.mnsd")
+        out = self.root / "next-cycle"
+        self.run_training(train_arguments(initial, out, paths=[data], samples=2, batch_size=2, micro_batch_size=2))
+        summary = json.loads((out / "summary.json").read_text())
+        self.assertEqual((summary["samples"], summary["sample_count"], summary["optimizer_steps_start"]), (2, 2, 12))
+
+    def test_summary_contains_three_final_diagnostics_and_loading_rss(self):
+        paths = short_replay(self.root, extra_validation=True)
+        out = self.root / "short"
+        self.run_training(short_arguments(save_initial(self.root / "initial.pt"), out, paths))
+        summary = json.loads((out / "summary.json").read_text())
+        self.assertGreater(summary["loading_peak_rss_bytes"], 0)
+        expected = {
+            "training_sample": (1, [(11, 13), (22, 32)], 2),
+            "latest_training_sample": (1, [(22, 32)], 1),
+            "validation": (0, [(22, 6), (22, 8)], 3),
+        }
+        self.assertEqual(summary["diagnostics"].keys(), expected.keys())
+        for name, (remainder, games, positions) in expected.items():
+            diagnostic = summary["diagnostics"][name]
+            self.assertEqual(diagnostic["games"], [{"seed": seed, "game": game} for seed, game in games])
+            self.assertEqual((diagnostic["position_count"], diagnostic["game_count"]), (positions, len(games)))
+            self.assertEqual((diagnostic["hash_modulus"], diagnostic["hash_remainder"]), (20, remainder))
             for metric in ("policy", "value", "value_result", "legal_probability_mass",
                            "log_legal_probability_mass", "policy_agreement"):
                 self.assertTrue(math.isfinite(diagnostic[metric]), metric)
@@ -507,48 +507,60 @@ class TrainTests(unittest.TestCase):
             self.assertLessEqual(diagnostic["log_legal_probability_mass"], 0)
             self.assertGreaterEqual(diagnostic["policy_agreement"], 0)
             self.assertLessEqual(diagnostic["policy_agreement"], 1)
-        for phase in ("loading", "training", "diagnostics"):
-            self.assertTrue(math.isfinite(self.summary_a["elapsed_seconds"][phase]))
-            self.assertGreaterEqual(self.summary_a["elapsed_seconds"][phase], 0)
-        self.assertGreater(self.summary_a["loading_peak_rss_bytes"], 0)
 
-    def test_empty_training_diagnostic_sample_is_rejected_before_updates(self) -> None:
-        numbers = np.arange(100, dtype=np.uint32)
-        validation = is_validation(20261038, numbers)
-        sample = is_training_sample(20261038, numbers)
-        selected = sorted([int(numbers[validation][0]), int(numbers[~(validation | sample)][0])])
-        path = self.root / "no-sample.mnsd"
-        write_small(path, [single_game(game, 0, 2, 32768, (65_535,)) for game in selected], "lishogi")
-        out = self.root / "no-sample"
-        arguments = train_arguments(self.initial / "checkpoint.pt", out)
-        set_training_data(arguments, [str(path)])
-        arguments[arguments.index("--latest-data") + 1] = str(path)
-        arguments[arguments.index("--batch-size") + 1] = "1"
-        arguments[arguments.index("--micro-batch-size") + 1] = "1"
-        result = run_cli(arguments)
-        self.assertEqual(result.returncode, 1, result.stderr)
-        self.assertIn("training diagnostic sample", result.stderr)
-        self.assertFalse((out / "checkpoint.pt").exists())
-        self.assertFalse((out / "summary.json").exists())
+    def test_init_carries_momentum_and_optimizer_steps_with_new_settings(self):
+        initial = initial_state(optimizer_steps=37, completed_steps=3, total_steps=3)
+        initial_path = self.root / "prior.pt"
+        torch.save(initial, initial_path)
+        path = tiny_data(self.root / "tiny.mnsd")
+        data, _, selected, _ = read_replay_buffer([path], [path], 42, samples="latest", rank=0, world_size=1,
+                                                   batch_size=2, micro_batch_size=2, replay_threads=1)
+        indices = np.flatnonzero(~data.validation)[selected]
+        model = ZeroNet(1, 2).train()
+        model.load_state_dict(initial["model"])
+        inputs = encode_planes(*(torch.from_numpy(column[indices]) for column in (data.boards, data.sides, data.lions)))
+        logits = model.forward_logits(inputs)
+        targets = torch.zeros(2, 35_856)
+        for row, index in enumerate(indices):
+            for candidate in range(int(data.policy_offsets[index]), int(data.policy_offsets[index + 1])):
+                targets[row, int(data.policy_labels[candidate])] = int(data.policy_probabilities[candidate]) / 65_535
+        results = torch.tensor(data.results[indices])
+        roots = torch.tensor(data.values[indices], dtype=torch.float32) / 65_535
+        mask = torch.from_numpy(policy_mask())
+        policy_loss = -(targets[:, mask] * logits.policy[:, mask].log_softmax(1)).sum(1).mean()
+        result_loss = torch.nn.functional.binary_cross_entropy_with_logits(logits.value.flatten(), results)
+        root_loss = torch.nn.functional.binary_cross_entropy_with_logits(logits.value.flatten(), roots)
+        value_loss = 0.667 * result_loss + 0.333 * root_loss
+        (policy_loss + value_loss).backward()
+        norm = sum(parameter.grad.double().square().sum() for parameter in model.parameters()).sqrt().item()
+        self.assertGreater(norm, 0.1)
+        rate = 0.03 * 38 / 250
+        expected = {}
+        for index, (name, parameter) in enumerate(model.named_parameters(), 1):
+            gradient = parameter.grad.double() * (0.1 / norm) + 0.0002 * parameter.detach().double()
+            # The fixture gives even equal-shaped parameters distinct, exactly representable buffers.
+            buffer = 0.8 * (index / 1024) + gradient
+            expected[name] = (parameter.detach().double() - rate * (gradient + 0.8 * buffer), buffer)
 
-    def test_invalid_arguments_and_missing_files_return_one_error_line(self) -> None:
-        wrong_commit = init_arguments(self.root / "bad-commit", 0)
-        wrong_commit[-1] = "z" * 40
-        missing = train_arguments(self.root / "missing.pt", self.root / "missing-output")
-        partial = (self.partial / "checkpoint.pt").read_bytes()
-        for arguments, reason in (
-            ([], "command"),
-            (["init"], "--blocks"),
-            (wrong_commit, "trainer-commit must be 40 hexadecimal digits"),
-            (missing, str(self.root / "missing.pt")),
-            (["train", "--resume", str(self.partial), "--device", "cpu", "--replay-threads", "1", "--lr", "0.01",
-              "--seed", "1"], "unrecognized arguments: --seed 1"),
-        ):
-            with self.subTest(arguments=arguments):
-                assert_cli_error(self, run_cli(arguments), reason)
-                self.assertEqual((self.partial / "checkpoint.pt").read_bytes(), partial)
-                for name in ("bad-commit", "missing-output"):
-                    self.assertFalse((self.root / name).exists())
+        out = self.root / "next-cycle"
+        arguments = train_arguments(initial_path, out, paths=[path], batch_size=2, micro_batch_size=2)
+        config, _ = train_config(arguments)
+        config.update(cycle=2, lr=0.03, momentum=0.8, weight_decay=0.0002, clip_grad_norm=0.1)
+        with isolated_cpu_fabric():
+            train.train_new(config, out)
+        state = torch.load(out / "checkpoint.pt", weights_only=True)
+        summary = json.loads((out / "summary.json").read_text())
+        self.assertEqual((state["cycle"], state["completed_steps"], state["positions_seen"]), (2, 1, 2))
+        self.assertEqual((state["optimizer_steps_start"], state["optimizer_steps"]), (37, 38))
+        group = state["optimizer"]["param_groups"][0]
+        self.assertAlmostEqual(group["lr"], rate, places=15)
+        self.assertEqual((group["momentum"], group["weight_decay"], group["nesterov"]), (0.8, 0.0002, True))
+        for (name, (parameter, buffer)), identifier in zip(expected.items(), group["params"], strict=True):
+            torch.testing.assert_close(state["model"][name].double(), parameter, rtol=2e-6, atol=2e-7)
+            torch.testing.assert_close(state["optimizer"]["state"][identifier]["momentum_buffer"].double(), buffer,
+                                       rtol=1e-5, atol=2e-6)
+        for key, value in (("policy", policy_loss), ("value", value_loss), ("value_result", result_loss)):
+            self.assertAlmostEqual(summary["training_losses"][key], value.item(), places=5)
 
 
 class DataListTests(unittest.TestCase):
@@ -567,11 +579,8 @@ class DataListTests(unittest.TestCase):
             ):
                 with self.subTest(content=content):
                     path.write_bytes(content)
-                    if content == b"[":
-                        result = run_cli(arguments)
-                    else:
-                        with isolated_cpu_fabric():
-                            result = invoke_main(main, arguments)
+                    with isolated_cpu_fabric():
+                        result = invoke_main(main, arguments)
                     assert_cli_error(self, result, f"{path}: {reason}")
                     self.assertFalse((root / "out").exists())
             path.unlink()

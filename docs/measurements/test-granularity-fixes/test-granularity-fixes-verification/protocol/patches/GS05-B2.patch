@@ -1,0 +1,20 @@
+diff --git a/crates/minase/src/diagnostics/bench.rs b/crates/minase/src/diagnostics/bench.rs
+--- a/crates/minase/src/diagnostics/bench.rs
++++ b/crates/minase/src/diagnostics/bench.rs
+@@ -351,6 +351,7 @@
+         let snapshot = SearchSnapshot::from_game(&game).map_err(Error::Search)?;
+         transposition_table.clear();
+         histories.clear();
++        accumulators += nnue.take_accumulator_stats();
+         let position_start = Instant::now();
+         let result = search(
+             nnue,
+@@ -362,8 +363,6 @@
+         )
+         .map_err(Error::Search)?;
+         let elapsed = position_start.elapsed();
+-        // searchは全補助ワーカーをjoinして戻る。主ワーカー分も計測外で回収する。
+-        accumulators += nnue.take_accumulator_stats();
+         #[cfg(feature = "search-stats")]
+         {
+             stats += result.stats;

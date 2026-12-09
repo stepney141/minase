@@ -1,0 +1,12 @@
+diff --git a/crates/minase-trainer/src/joint/train.rs b/crates/minase-trainer/src/joint/train.rs
+--- a/crates/minase-trainer/src/joint/train.rs
++++ b/crates/minase-trainer/src/joint/train.rs
+@@ -284,7 +284,7 @@
+                         self.checkpoint.optimizer.step() + 1,
+                         &gradients,
+                     ));
+-                    if self.checkpoint.gradients.len() == 5 {
++                    if self.checkpoint.gradients.len() == 4 {
+                         for group in [
+                             GradientGroup::Pst,
+                             GradientGroup::Embedding,

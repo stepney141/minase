@@ -1,0 +1,12 @@
+diff --git a/crates/minase/src/protocol/cecp.rs b/crates/minase/src/protocol/cecp.rs
+--- a/crates/minase/src/protocol/cecp.rs
++++ b/crates/minase/src/protocol/cecp.rs
+@@ -261,7 +261,7 @@
+             "undo" | "remove" | "analyze" => {
+                 writeln!(output, "Error (command not supported): {command}")?;
+             }
+-            _ => writeln!(output, "Error (unknown command): {command}")?,
++            _ => writeln!(output, "Error (command not supported): {command}")?,
+         }
+         output.flush()?;
+         Ok(LineAction::Continue)

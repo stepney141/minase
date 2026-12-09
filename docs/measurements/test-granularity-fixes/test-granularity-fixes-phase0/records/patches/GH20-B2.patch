@@ -1,0 +1,12 @@
+diff --git a/crates/minase/src/bin/minase/zero_selfplay/output.rs b/crates/minase/src/bin/minase/zero_selfplay/output.rs
+--- a/crates/minase/src/bin/minase/zero_selfplay/output.rs
++++ b/crates/minase/src/bin/minase/zero_selfplay/output.rs
+@@ -396,7 +396,7 @@
+         return Err(Error::InvalidSettings("target_positions"));
+     }
+     let header = Header::new(
+-        config.rules.clone(),
++        minase_core::Rules::JCSA.to_string(),
+         config.generation_commit.clone(),
+         *checksum,
+         TeacherKind::Mcts,

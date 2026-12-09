@@ -586,7 +586,7 @@ mod tests {
         Directory(path)
     }
 
-    fn calibration_fixture() -> Directory {
+    fn calibration_directory() -> Directory {
         let run_dir = temporary_directory();
         std::fs::create_dir(run_dir.join("pairs")).unwrap();
         File::create(run_dir.join(".match_runner.lock")).unwrap();
@@ -640,6 +640,11 @@ mod tests {
             .unwrap(),
         )
         .unwrap();
+        run_dir
+    }
+
+    fn calibration_fixture() -> Directory {
+        let run_dir = calibration_directory();
         for (number, category) in [2_u8, 2, 2, 2, 2, 2, 2, 2, 4, 4].into_iter().enumerate() {
             let game = |candidate_color: &str, loser: &str, wall_time_ns: u64| {
                 serde_json::json!({
@@ -911,6 +916,42 @@ mod tests {
             assert!(error.to_string().contains(&format!(
                 "requires format version {FORMAT_VERSION}, found {version}"
             )));
+        }
+    }
+
+    #[test]
+    fn report_rejects_missing_required_engine_fields() {
+        let run_dir = calibration_directory();
+        let path = run_dir.join("manifest.json");
+        let original: serde_json::Value = read_json(&path).unwrap();
+        for side in ["candidate", "baseline"] {
+            for field in ["options", "network_sha256"] {
+                let mut manifest = original.clone();
+                manifest[side]
+                    .as_object_mut()
+                    .unwrap()
+                    .remove(field)
+                    .unwrap();
+                std::fs::write(&path, serde_json::to_vec(&manifest).unwrap()).unwrap();
+                let files = || {
+                    ["manifest.json", "invocations.json", "summary.json"]
+                        .map(|name| std::fs::read(run_dir.join(name)).unwrap())
+                };
+                let before = files();
+
+                let error = report(&run_dir)
+                    .err()
+                    .expect("missing required engine field");
+
+                assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+                let diagnostic = error.to_string();
+                assert!(
+                    diagnostic.contains("invalid calibration manifest")
+                        && diagnostic.contains(&format!("`{field}`")),
+                    "{side}.{field}: {diagnostic}"
+                );
+                assert_eq!(files(), before, "{side}.{field}");
+            }
         }
     }
 }

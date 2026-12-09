@@ -18,7 +18,7 @@ fn valid_bytes() -> Vec<u8> {
 }
 
 /// 盤上に現れ得る駒状態を代表する先手の駒コードを返す。
-fn reachable_piece_states() -> Vec<PieceCode> {
+pub(super) fn reachable_piece_states() -> Vec<PieceCode> {
     let mut pieces = Vec::new();
     for kind in PieceKind::ALL {
         if kind.can_promote() {
@@ -517,34 +517,43 @@ fn interpolation_divides_once_and_truncates_toward_zero() {
     }
 }
 
-/// 王と太子は最大非王駒価値と歩価値の和に厳密に一致する必要がある。
+/// 正しい検査和があっても、復号した正しい駒状態で駒価値の違反を報告する。
 #[test]
-fn decode_rejects_inconsistent_royal_values() {
-    for kind in [PieceKind::King, PieceKind::CrownPrince] {
-        for actual in [2_599, 2_601] {
-            let mut bytes = valid_bytes();
-            set_piece_value(&mut bytes, kind.index(), actual);
-            refresh_checksum(&mut bytes);
-            assert!(
-                matches!(Pst::decode(&bytes), Err(Error::InconsistentRoyalValue { kind: found, expected: 2_600, actual: value }) if found == kind && value == actual)
-            );
-        }
-    }
-}
-
-/// 未到達状態を含む全47値に探索上の数値範囲を適用する。
-#[test]
-fn decode_rejects_out_of_range_piece_values() {
-    let cases = (0..PIECE_STATE_COUNT)
-        .flat_map(|state| [-1, 29_000].map(|value| (state, value)))
-        .chain([(0, i32::MIN), (0, i32::MAX)]);
-    for (state, value) in cases {
+fn full_decode_reports_invalid_values_for_the_correct_piece_state() {
+    let pawn = PieceCode::new(Color::Black, PieceKind::Pawn).unwrap();
+    let cases = [
+        (
+            46,
+            29_000,
+            Error::PieceValueOutOfRange {
+                state: 46,
+                value: 29_000,
+            },
+        ),
+        (
+            piece_state(pawn),
+            0,
+            Error::NonPositivePieceValue {
+                kind: PieceKind::Pawn,
+                promoted: false,
+                value: 0,
+            },
+        ),
+        (
+            PieceKind::CrownPrince.index(),
+            2_599,
+            Error::InconsistentRoyalValue {
+                kind: PieceKind::CrownPrince,
+                expected: 2_600,
+                actual: 2_599,
+            },
+        ),
+    ];
+    for (state, value, expected) in cases {
         let mut bytes = valid_bytes();
         set_piece_value(&mut bytes, state, value);
         refresh_checksum(&mut bytes);
-        assert!(
-            matches!(Pst::decode(&bytes), Err(Error::PieceValueOutOfRange { state: found, value: actual }) if found == state && actual == value)
-        );
+        assert_eq!(Pst::decode(&bytes).err(), Some(expected));
     }
 }
 
@@ -570,7 +579,7 @@ fn checksum_covers_both_endpoints_and_piece_values() {
     }
 }
 
-/// 全到達可能な非王駒状態の0を拒否し、端点の変更では探索用駒価値を変えない。
+/// 端点の変更では探索用駒価値を変えない。
 #[test]
 fn stored_piece_values_are_validated_independently_of_weights() {
     let initial = Pst::decode(&valid_bytes()).unwrap();
@@ -581,19 +590,6 @@ fn stored_piece_values_are_validated_independently_of_weights() {
             distinct.piece_value_of_state(state),
             "state={state}"
         );
-    }
-    for piece in reachable_piece_states() {
-        if matches!(piece.kind(), Some(PieceKind::King | PieceKind::CrownPrince)) {
-            continue;
-        }
-        let mut bytes = valid_bytes();
-        set_piece_value(&mut bytes, piece_state(piece), 0);
-        refresh_checksum(&mut bytes);
-        assert!(matches!(
-            Pst::decode(&bytes),
-            Err(Error::NonPositivePieceValue { kind, promoted, value: 0 })
-                if Some(kind) == piece.kind() && promoted == piece.is_promoted()
-        ));
     }
 }
 
@@ -825,36 +821,42 @@ mod fm_tests {
         Pst::decode(&bytes).unwrap()
     }
 
-    /// 検査和が正しくても、次元・指数・各次元の符号が定義域外なら拒否する。
+    /// 次元は本体の長さや検査和より前に検査する。
     #[test]
-    fn decode_rejects_invalid_fm_parameters() {
+    fn decode_rejects_invalid_fm_rank_before_reading_the_body() {
         let offset = HEADER_LENGTH + FEATURE_COUNT * 4 + PIECE_STATE_COUNT * 4;
-        for rank in [1, 31, FM_RANK as u32 + 1, u32::MAX] {
-            let mut bytes = valid_fm_bytes();
-            bytes[offset..offset + 4].copy_from_slice(&rank.to_le_bytes());
-            refresh_checksum(&mut bytes);
-            assert!(
-                matches!(Pst::decode(&bytes), Err(Error::UnexpectedFmRank { actual }) if actual == rank)
+        let mut bytes = valid_bytes();
+        bytes.truncate(offset + 4);
+        for rank in [1, 31, 33, u32::MAX] {
+            bytes[offset..].copy_from_slice(&rank.to_le_bytes());
+            assert_eq!(
+                Pst::decode(&bytes).err(),
+                Some(Error::UnexpectedFmRank { actual: rank })
             );
         }
-        for exponent in [31, u32::MAX] {
-            let mut bytes = valid_fm_bytes();
-            bytes[offset + 4..offset + 8].copy_from_slice(&exponent.to_le_bytes());
-            refresh_checksum(&mut bytes);
-            assert!(
-                matches!(Pst::decode(&bytes), Err(Error::InvalidFmExponent { actual }) if actual == exponent)
-            );
-        }
-        for dimension in 0..FM_RANK {
-            for sign in [0_i8, 2, -2, i8::MIN, i8::MAX] {
-                let mut bytes = valid_fm_bytes();
-                bytes[offset + 8 + dimension] = sign as u8;
-                refresh_checksum(&mut bytes);
-                assert!(
-                    matches!(Pst::decode(&bytes), Err(Error::InvalidFmSign { dimension: found, actual }) if found == dimension && actual == sign)
-                );
-            }
-        }
+    }
+
+    #[test]
+    fn full_decode_preserves_fm_header_errors_after_checksum_validation() {
+        let offset = HEADER_LENGTH + FEATURE_COUNT * 4 + PIECE_STATE_COUNT * 4;
+        let mut bytes = valid_fm_bytes();
+        bytes[offset + 4..offset + 8].copy_from_slice(&31_u32.to_le_bytes());
+        refresh_checksum(&mut bytes);
+        assert_eq!(
+            Pst::decode(&bytes).err(),
+            Some(Error::InvalidFmExponent { actual: 31 })
+        );
+
+        bytes[offset + 4..offset + 8].fill(0);
+        bytes[offset + 8 + 17] = 0;
+        refresh_checksum(&mut bytes);
+        assert_eq!(
+            Pst::decode(&bytes).err(),
+            Some(Error::InvalidFmSign {
+                dimension: 17,
+                actual: 0
+            })
+        );
     }
 
     /// 全零FMはPSTの補間値を、駒数・手番・先獅子状態によらず保存する。

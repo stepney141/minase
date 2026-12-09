@@ -1,0 +1,12 @@
+--- a/crates/minase/src/search/alphabeta/capture_history.rs
++++ b/crates/minase/src/search/alphabeta/capture_history.rs
+@@ -45,7 +45,8 @@
+ 
+     /// 全要素を新しい対局と同じ初期値へ戻す。
+     pub(super) fn clear(&mut self) {
+-        self.values.fill(CAPTURE_HISTORY_INITIAL);
++        let end = self.values.len() - 1;
++        self.values[..end].fill(CAPTURE_HISTORY_INITIAL);
+     }
+ 
+     /// 探索間に残す百分率で全要素を減衰させる。整数除算は0方向へ丸める。

@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/history.rs
++++ b/crates/minase/src/search/alphabeta/history.rs
+@@ -119,7 +119,7 @@
+     }
+ 
+     fn clear(&self) {
+-        for value in &self.values {
++        for value in &self.values[..self.values.len() - 1] {
+             value.store(CONTINUATION_HISTORY_INITIAL, Ordering::Relaxed);
+         }
+     }

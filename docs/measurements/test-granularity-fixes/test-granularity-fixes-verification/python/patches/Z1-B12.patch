@@ -1,0 +1,12 @@
+diff --git a/tools/train/zero/minase_zero/train.py b/tools/train/zero/minase_zero/train.py
+--- a/tools/train/zero/minase_zero/train.py
++++ b/tools/train/zero/minase_zero/train.py
+@@ -766,7 +766,7 @@
+     micro_batch_size = config["micro_batch_size"]
+     scale = fabric.world_size / (config["batch_size"] // micro_batch_size)
+     for index, batch in enumerate(batches):
+-        with fabric.no_backward_sync(model, enabled=index + 1 < len(batches)):
++        with fabric.no_backward_sync(model, enabled=False):
+             with compiled_forward_context():
+                 tensors = _batch(model, data, batch, fabric.device, config)
+             losses = compute_training_losses(*tensors, config["value_lambda"], mask)

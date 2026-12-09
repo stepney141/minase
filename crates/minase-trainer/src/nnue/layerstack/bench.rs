@@ -2,13 +2,14 @@ use super::{commands::BenchArgs, gpu::step::Step, *};
 use crate::{
     data::Dataset,
     nnue::{
+        bench::{Measurements, ReportInfo, Timing, aggregate, measure_interval},
         data::{BatchSlot, FeatureSet, MAX_BATCH_SIZE},
         gpu::{Device, HostRing},
         options::{self, DeviceKind},
         train::{self, supply::Build},
     },
 };
-use serde_json::{Value, json};
+use serde_json::Value;
 use std::{num::NonZeroUsize, time::Instant};
 
 // Benchmarking measures batch construction separately from device updates.
@@ -23,16 +24,13 @@ enum Execution {
         ring: Box<HostRing>,
     },
 }
-#[derive(Default)]
-struct Timing {
-    forward: f64,
-    backward: f64,
-    optimizer: f64,
-    transfer: f64,
-    loss: f64,
-}
 impl Execution {
-    fn update(&mut self, batch: &BatchSlot, targets: &[f32]) -> train::Result<Timing> {
+    fn update(
+        &mut self,
+        batch: &BatchSlot,
+        targets: &[f32],
+        now: &impl Fn() -> Instant,
+    ) -> train::Result<Timing> {
         match self {
             Self::Cpu {
                 weights,
@@ -40,17 +38,13 @@ impl Execution {
                 scale,
             } => {
                 let features = Features::from_batch(batch)?;
-                let started = Instant::now();
-                let (loss, gradient) = backward(weights, *scale, &features, targets)?;
-                let backward = started.elapsed().as_secs_f64() * 1000.0;
-                let started = Instant::now();
-                optimizer.update(weights, &gradient, 1.0)?;
-                Ok(Timing {
-                    backward,
-                    optimizer: started.elapsed().as_secs_f64() * 1000.0,
-                    loss,
-                    ..Timing::default()
-                })
+                let (gradient, backward) =
+                    measure_interval(now, || backward(weights, *scale, &features, targets));
+                let (loss, gradient) = gradient?;
+                let (updated, optimizer) =
+                    measure_interval(now, || optimizer.update(weights, &gradient, 1.0));
+                updated?;
+                Ok(Timing::cpu(backward, optimizer, loss))
             }
             Self::Cuda { step, ring } => {
                 let ticket = ring.upload(batch)?;
@@ -131,25 +125,35 @@ pub(super) fn run(args: BenchArgs) -> train::Result<Value> {
         scales: &scales,
     };
     let warmup = build.one(&dataset, &dataset.training_indices()[..args.check.batch])?;
-    execution.update(&warmup.slot, &warmup.targets)?;
-    let mut total = Timing::default();
-    let (supply_seconds, elapsed_seconds) =
-        build.measure(&dataset, threads, args.check.seed, args.steps, |batch| {
-            let t = execution.update(&batch.slot, &batch.targets)?;
-            total.forward += t.forward;
-            total.backward += t.backward;
-            total.optimizer += t.optimizer;
-            total.transfer += t.transfer;
-            total.loss += t.loss;
+    let now = Instant::now;
+    execution.update(&warmup.slot, &warmup.targets, &now)?;
+    let mut measurements = Measurements::default();
+    (measurements.supply, measurements.elapsed) = build.measure(
+        &dataset,
+        threads,
+        args.check.seed,
+        args.steps,
+        &now,
+        |batch| {
+            measurements.record(execution.update(&batch.slot, &batch.targets, &now)?);
             Ok(())
-        })?;
-    let n = args.steps as f64;
-    Ok(
-        json!({"device":name,"threads":threads,"steps":args.steps,"batch":args.check.batch,
-        "compute_ms":(total.forward+total.backward+total.optimizer)/n,
-        "input_transfer_ms":total.transfer/n,"input_transfer_bytes":transfer_bytes,
-        "device_array_bytes":device_array_bytes,"gpu_memory_used_bytes":memory.map(|(used,_)|used),"gpu_memory_total_bytes":memory.map(|(_,total)|total),
-        "worker_positions_per_second":n*args.check.batch as f64/supply_seconds,"supply_seconds":supply_seconds,"elapsed_seconds":elapsed_seconds,"loss":total.loss/n,
-        "profile": args.profile.then(||json!({"forward_ms":total.forward/n,"backward_ms":total.backward/n,"optimizer_ms":total.optimizer/n,"cpu_backward_includes_forward":args.device==DeviceKind::Cpu}))}),
-    )
+        },
+    )?;
+    Ok(aggregate(
+        ReportInfo {
+            name,
+            device: args.device,
+            threads,
+            steps: args.steps,
+            batch: args.check.batch,
+            profile: args.profile,
+            transfer_bytes,
+            device_array_bytes,
+            memory,
+        },
+        measurements,
+    ))
 }
+
+#[cfg(test)]
+mod tests;

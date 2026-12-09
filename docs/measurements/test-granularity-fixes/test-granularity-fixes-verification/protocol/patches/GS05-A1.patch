@@ -1,0 +1,11 @@
+diff --git a/crates/minase/src/eval/nnue/stats.rs b/crates/minase/src/eval/nnue/stats.rs
+--- a/crates/minase/src/eval/nnue/stats.rs
++++ b/crates/minase/src/eval/nnue/stats.rs
+@@ -55,7 +55,6 @@
+ 
+ impl Drop for Destination {
+     fn drop(&mut self) {
+-        self.collect();
+     }
+ }
+ 

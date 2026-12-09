@@ -1,0 +1,12 @@
+diff --git a/crates/minase-trainer/src/nnue/layerstack/model.rs b/crates/minase-trainer/src/nnue/layerstack/model.rs
+--- a/crates/minase-trainer/src/nnue/layerstack/model.rs
++++ b/crates/minase-trainer/src/nnue/layerstack/model.rs
+@@ -19,7 +19,7 @@
+ impl Scale {
+     /// K_tとround(8128/K_t)の定義域を検査する。
+     pub fn new(teacher: f64) -> Result<Self> {
+-        if !teacher.is_finite() || teacher <= 0.0 {
++        if !teacher.is_finite() || teacher < 0.0 {
+             return Err(Error::TeacherScale(teacher));
+         }
+         let divisor = (8128.0 / teacher).round();

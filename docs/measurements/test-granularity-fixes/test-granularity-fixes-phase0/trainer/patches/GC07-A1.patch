@@ -1,0 +1,12 @@
+diff --git a/crates/minase-trainer/src/nnue/simple/bench.rs b/crates/minase-trainer/src/nnue/simple/bench.rs
+--- a/crates/minase-trainer/src/nnue/simple/bench.rs
++++ b/crates/minase-trainer/src/nnue/simple/bench.rs
+@@ -205,7 +205,7 @@
+             }
+             .into());
+         }
+-        if checkpoint.settings.scale != scale {
++        if checkpoint.settings.scale.divisor() != scale.divisor() {
+             return Err(CheckpointMismatch::Scale {
+                 saved: checkpoint.settings.scale,
+                 bench: scale,

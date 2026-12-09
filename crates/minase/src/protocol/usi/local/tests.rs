@@ -507,6 +507,15 @@ fn local_options_use_configured_declarations_and_reject_undeclared_options() {
 }
 
 #[test]
+fn local_searcher_owns_history_before_ready_or_go() {
+    let session = LocalUsiSession::new(config()).unwrap();
+    let searcher = session.protocol.searcher.as_ref().unwrap();
+    assert_eq!(searcher.network_sha256(), Some(&SHA256));
+    assert_eq!(searcher.histories_for_test().workers.len(), 1);
+    assert_eq!(hash_capacity(&session), None);
+}
+
+#[test]
 fn go_allocates_the_configured_default_without_isready() {
     let (mut session, host) = new_game();
     assert_eq!(hash_capacity(&session), None);

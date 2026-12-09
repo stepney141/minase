@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/root.rs
++++ b/crates/minase/src/search/alphabeta/root.rs
+@@ -309,7 +309,7 @@
+     /// hard limitで中断し、直前の最善手の探索が完了した窓から、開始時のαを上回る途中結果を返す。
+     /// 窓全体の完了は要しないが、上界しか得られなかった手と他の停止理由は採用しない。
+     pub(super) fn partial_result(&self, reason: Option<StopReason>) -> Option<&PartialResult> {
+-        if reason != Some(StopReason::HardLimit) || !self.previous_completed {
++        if !matches!(reason, Some(StopReason::HardLimit | StopReason::ExternalStop)) || !self.previous_completed {
+             return None;
+         }
+         self.best

@@ -1,0 +1,12 @@
+diff --git a/docs/measurements/alphazero-inference-transfer/measure-generation.py b/docs/measurements/alphazero-inference-transfer/measure-generation.py
+--- a/docs/measurements/alphazero-inference-transfer/measure-generation.py
++++ b/docs/measurements/alphazero-inference-transfer/measure-generation.py
+@@ -261,7 +261,7 @@
+                         f"generator exited with code {code}; log: {_log_path(output)}; {error}"
+                     ) from error
+                 raise
+-            record = {"round": number, "position": position, "name": variant["name"],
++            record = {"round": number, "position": variants.index(variant), "name": variant["name"],
+                       "commit": variant["commit"], **report, "started_at": started_at,
+                       "exit_code": code}
+             _append(runs, record)

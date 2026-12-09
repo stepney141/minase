@@ -1,0 +1,11 @@
+--- a/crates/minase/src/eval/nnue/network/mod.rs
++++ b/crates/minase/src/eval/nnue/network/mod.rs
+@@ -407,7 +407,7 @@
+ }
+ 
+ fn check_width(width: usize) -> Result<(), FormatError> {
+-    if !(2..=1024).contains(&width) || !width.is_multiple_of(2) {
++    if !(2..=1024).contains(&width) {
+         return Err(FormatError::Width {
+             value: width.to_string(),
+         });

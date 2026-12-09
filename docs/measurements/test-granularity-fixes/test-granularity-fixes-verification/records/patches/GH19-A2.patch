@@ -1,0 +1,12 @@
+diff --git a/crates/minase/src/eval/nnue/network/mod.rs b/crates/minase/src/eval/nnue/network/mod.rs
+--- a/crates/minase/src/eval/nnue/network/mod.rs
++++ b/crates/minase/src/eval/nnue/network/mod.rs
+@@ -350,7 +350,7 @@
+     /// malformed compression, truncation, trailing bytes, or out-of-range parameters.
+     pub fn decode(bytes: &[u8]) -> Result<Self, FormatError> {
+         match Reader::new(bytes).u32("version")? {
+-            0x7AF3_2F21 => LayerStackNetwork::decode(bytes).map(Self::LayerStack),
++            0x7AF3_2F21 => SimpleNetwork::decode(bytes).map(Self::Simple),
+             0x7AF3_2F16 => SimpleNetwork::decode(bytes).map(Self::Simple),
+             actual => Err(FormatError::Version { actual }),
+         }

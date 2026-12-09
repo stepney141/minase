@@ -1,0 +1,12 @@
+diff --git a/crates/minase/src/bin/minase/selfplay_gen/output.rs b/crates/minase/src/bin/minase/selfplay_gen/output.rs
+--- a/crates/minase/src/bin/minase/selfplay_gen/output.rs
++++ b/crates/minase/src/bin/minase/selfplay_gen/output.rs
+@@ -251,7 +251,7 @@
+         let header = Header::new(
+             rule_set.clone(),
+             generation_commit.clone(),
+-            network_checksum,
++            [0; 32],
+             TeacherKind::AlphaBeta,
+             u64::from(nodes.get()),
+             seed,

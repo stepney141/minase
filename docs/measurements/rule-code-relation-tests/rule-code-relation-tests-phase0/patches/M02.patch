@@ -1,0 +1,14 @@
+diff --git a/crates/minase-core/src/promotion.rs b/crates/minase-core/src/promotion.rs
+--- a/crates/minase-core/src/promotion.rs
++++ b/crates/minase-core/src/promotion.rs
+@@ -137,8 +137,8 @@
+             && reaches_last_rank
+             && match moving_kind {
+                 PieceKind::Pawn => !self.p5,
+-                PieceKind::Lance => self.p3,
+-                PieceKind::GoBetween => self.p4,
++                PieceKind::Lance => self.p3 && !(self.promotion == PromotionRule::P1 && deferred),
++                PieceKind::GoBetween => self.p4 && !(self.promotion == PromotionRule::P1 && deferred),
+                 _ => false,
+             };
+         let p2_waiting_promotion = self.promotion == PromotionRule::P2

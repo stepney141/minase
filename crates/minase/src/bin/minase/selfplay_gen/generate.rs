@@ -4,6 +4,7 @@ use super::{
     cli::GenerateArguments,
     opening::{OpeningError, read_openings},
     output::{GenerationConditions, generate_to_directory},
+    play::SparseSearch,
 };
 use minase::datagen::git::{git_output, validate_commit_hash};
 use minase::datagen::{data_error, hex, invalid_data};
@@ -11,11 +12,31 @@ use minase_core::Rules;
 use sha2::{Digest, Sha256};
 use std::{
     fs, io,
-    num::{NonZeroU16, NonZeroU32},
+    num::{NonZeroU16, NonZeroU32, NonZeroU64},
 };
 
 /// git、外部ファイルのネット、および引数から生成条件を確定して教師を生成する。
 pub(super) fn generate(arguments: &GenerateArguments) -> io::Result<()> {
+    let sparse_search = match (arguments.record_one_in, arguments.cheap_nodes) {
+        (None, None) => None,
+        (Some(record_one_in), Some(cheap_nodes)) => {
+            let record_one_in = NonZeroU64::new(record_one_in)
+                .filter(|value| value.get() >= 2)
+                .ok_or_else(|| invalid_data("--record-one-in must be at least 2"))?;
+            if cheap_nodes.get() >= arguments.nodes {
+                return Err(invalid_data("--cheap-nodes must be smaller than --nodes"));
+            }
+            Some(SparseSearch {
+                record_one_in,
+                cheap_nodes,
+            })
+        }
+        _ => {
+            return Err(invalid_data(
+                "--record-one-in and --cheap-nodes must be specified together",
+            ));
+        }
+    };
     let opening_bytes = arguments.openings.as_ref().map(fs::read).transpose()?;
     let openings = opening_bytes.as_deref().map(read_openings).transpose()?;
     if openings.is_some() && arguments.random_moves != 0 {
@@ -54,6 +75,7 @@ pub(super) fn generate(arguments: &GenerateArguments) -> io::Result<()> {
         games,
         arguments.chunk_games,
         nodes,
+        sparse_search,
         arguments.random_moves,
         max_ply,
         arguments.hash_mb,
@@ -77,7 +99,7 @@ mod tests {
     use super::*;
     use crate::selfplay_gen::{
         cli::{Arguments, Operation},
-        test_support::TemporaryDirectory,
+        test_support::{TemporaryDirectory, royal_capture_position},
     };
     use clap::Parser;
     use minase::eval::nnue::NetworkFileError;
@@ -95,7 +117,7 @@ mod tests {
             "--output-dir",
             "unused",
             "--games",
-            "2",
+            "1",
             "--chunk-games",
             "1",
             "--seed",
@@ -109,7 +131,7 @@ mod tests {
             "--hash-mb",
             "1",
             "--concurrency",
-            "2",
+            "1",
             "--allow-dirty",
         ])
         .unwrap()
@@ -123,57 +145,31 @@ mod tests {
 
     /// 指定ファイル全体の識別子を生成条件と教師ヘッダの両方に記録する。
     #[test]
-    fn generation_records_entire_network_file_checksum() {
+    fn generation_carries_external_digest_into_config_and_header() {
         let temporary = TemporaryDirectory::new();
-        let simple = temporary.0.join("simple.bin");
-        fs::write(
-            &simple,
-            minase::eval::nnue::test_util::fixed_simple().encode(),
-        )
-        .unwrap();
-        // 1手で王将を取れる実戦開始形式の局面により、ネットの棋力に終局を依存させない。
-        use minase_core::{
-            Color::{Black, White},
-            PieceKind::{King, Pawn, Rook},
-            test_util::{position, sq},
-        };
-        let start = position(
-            Black,
-            &[
-                (sq(0, 0), Black, King),
-                (sq(5, 8), White, King),
-                (sq(5, 5), Black, Rook),
-                (sq(0, 1), Black, Rook),
-                (sq(11, 9), White, Pawn),
-            ],
-        );
         let opening = temporary.0.join("opening.txt");
+        let start = royal_capture_position(5);
         fs::write(
             &opening,
-            format!("simple 60 {} - 61\n", minase_core::to_sfen(&start)),
+            format!("forced 60 {} - 61\n", minase_core::to_sfen(&start)),
         )
         .unwrap();
-        for (index, eval_file) in [Path::new(NETWORK), simple.as_path()]
-            .into_iter()
-            .enumerate()
-        {
-            let mut args = arguments(&temporary.0);
-            args.output_dir = temporary.0.join(format!("output-{index}"));
-            args.eval_file = eval_file.to_owned();
-            args.openings = Some(opening.clone());
-            args.nodes = 100;
-            args.max_ply = 61;
-            generate(&args).unwrap();
-            let expected: [u8; 32] = Sha256::digest(fs::read(eval_file).unwrap()).into();
-            let config: serde_json::Value =
-                serde_json::from_slice(&fs::read(args.output_dir.join("config.json")).unwrap())
-                    .unwrap();
-            let reader =
-                Reader::new(fs::File::open(args.output_dir.join("teacher.mnsd")).unwrap()).unwrap();
-            assert_eq!(config["network_checksum"], hex(&expected));
-            assert_eq!(reader.header().network_checksum(), &expected);
-            assert_eq!(reader.header().game_count(), 1);
-        }
+        let mut args = arguments(&temporary.0);
+        args.openings = Some(opening);
+        args.nodes = 100;
+        args.max_ply = 61;
+
+        generate(&args).unwrap();
+
+        let expected: [u8; 32] = Sha256::digest(fs::read(NETWORK).unwrap()).into();
+        let config: serde_json::Value =
+            serde_json::from_reader(fs::File::open(args.output_dir.join("config.json")).unwrap())
+                .unwrap();
+        let reader =
+            Reader::new(fs::File::open(args.output_dir.join("teacher.mnsd")).unwrap()).unwrap();
+        assert_eq!(config["network_checksum"], hex(&expected));
+        assert_eq!(reader.header().network_checksum(), &expected);
+        assert_eq!(reader.header().game_count(), 1);
     }
 
     /// 読めないファイルと復号できないファイルの原因を型のまま保持し、出力を作らない。

@@ -1,0 +1,12 @@
+diff --git a/tools/train/zero/minase_zero/train.py b/tools/train/zero/minase_zero/train.py
+--- a/tools/train/zero/minase_zero/train.py
++++ b/tools/train/zero/minase_zero/train.py
+@@ -226,8 +226,6 @@
+ def _validate_device(device: str, precision: str) -> torch.device:
+     if device not in ("cpu", "cuda") or precision not in ("fp32", "bf16"):
+         raise ValueError("device must be cpu or cuda and precision must be fp32 or bf16")
+-    if precision == "bf16" and device != "cuda":
+-        raise ValueError("precision bf16 requires device cuda")
+     if device == "cuda" and not torch.cuda.is_available():
+         raise ValueError("device cuda requested, but CUDA is unavailable")
+     if precision == "bf16" and not torch.cuda.is_bf16_supported():

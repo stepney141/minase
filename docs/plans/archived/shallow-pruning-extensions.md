@@ -100,7 +100,7 @@ capture historyの表の上限は、historyの形の見直しがStockfishの1069
 SPSAの手順と既定の設定は[SPSAによる係数調整の手引き](../../guides/spsa.md)に、対局の手順は[SPRTの手引き](../../guides/sprt.md)に従い、採否の決め方は[統括計画](search-forms.md)の設計判断「各サブタスクの採否」による。
 測定機はlishogiのBotと共用するので、測定機での対局の同時対局数は16を上限とする。
 時間切れの事前確認、SPSAのセッション、事前対局、およびSTCは、[探索の関数形の見直しの統括計画](search-forms.md)に従い、vast.aiで借りる調整機で行う。
-実装はcodexへ委任する（[委任の手引き](../../guides/codex-delegation.md)）。
+実装はcodexへ委任する（[委任の手引き](https://github.com/stepney141/minase/blob/444a6eedb0dfb2bc244abb91e0739e2b1833a3b9/docs/guides/codex-delegation.md)）。
 
 本書は、次のADR（設計判断の記録、`docs/adr/`）の決定の一部を変える。
 いずれも、既定の評価関数がNNUEへ置き換わった2026年10月12日より前、評価関数がPSTとFMだった時期の測定に基づく。

@@ -1,0 +1,12 @@
+diff --git a/crates/minase-trainer/src/nnue/train/mod.rs b/crates/minase-trainer/src/nnue/train/mod.rs
+--- a/crates/minase-trainer/src/nnue/train/mod.rs
++++ b/crates/minase-trainer/src/nnue/train/mod.rs
+@@ -353,7 +353,7 @@
+         if self
+             .args
+             .validation_patience
+-            .is_some_and(|p| self.validation.unimproved >= p.get())
++            .is_some_and(|p| self.validation.unimproved > p.get())
+         {
+             Some(StopReason::ValidationPatience)
+         } else {

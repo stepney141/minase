@@ -1,0 +1,125 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="840" height="552" viewBox="0 0 840 552" role="img" aria-label="コーディングエージェント協業の体制（調査・設計セッション、開発者による設計書チェック、実装・レビューセッション）">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#6e7781" />
+    </marker>
+    <marker id="arrow-green" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#1a7f37" />
+    </marker>
+  </defs>
+  <style>
+    text { font-family: "IBM Plex Sans JP", "Noto Sans CJK JP", "Hiragino Kaku Gothic ProN", "Yu Gothic", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+  </style>
+
+  <!-- Outer card -->
+  <rect x="0.5" y="0.5" width="839" height="551" rx="12" fill="#ffffff" stroke="#d0d7de" />
+
+  <!-- Title only (no redundant caption) -->
+  <text x="24" y="34" font-size="17.5" font-weight="700" fill="#1f2328">コーディングエージェント協業の体制</text>
+
+  <!-- Session 1 container (Left) -->
+  <rect x="24" y="118" width="424" height="366" rx="10" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1.2" />
+  <rect x="38" y="128" width="180" height="22" rx="11" fill="#ddf4ff" stroke="#0969da" stroke-width="0.8" />
+  <text x="128" y="143" text-anchor="middle" font-size="11.5" font-weight="700" fill="#0969da">セッション1：調査と設計</text>
+
+  <!-- Session 2 container (Right) -->
+  <rect x="548" y="118" width="268" height="366" rx="10" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1.2" />
+  <rect x="562" y="128" width="234" height="22" rx="11" fill="#ddf4ff" stroke="#0969da" stroke-width="0.8" />
+  <text x="679" y="143" text-anchor="middle" font-size="11.5" font-weight="700" fill="#0969da">セッション2：実装とレビュー（別起動）</text>
+
+  <!-- Human: Developer (policy input & generated design-doc check) -->
+  <rect x="176" y="52" width="120" height="34" rx="17" fill="#f6f8fa" stroke="#8c959f" stroke-width="1.2" />
+  <text x="236" y="73" text-anchor="middle" font-size="12.5" font-weight="700" fill="#1f2328">開発者</text>
+  <line x1="236" y1="86" x2="236" y2="162" stroke="#6e7781" stroke-width="1.5" marker-end="url(#arrow)" />
+  <text x="244" y="106" font-size="10.8" fill="#59636e">改良方針を入力</text>
+  <path d="M 296 69 L 498 69 L 498 162" fill="none" stroke="#6e7781" stroke-width="1.5" stroke-dasharray="5 3" marker-end="url(#arrow)" />
+  <text x="397" y="60" text-anchor="middle" font-size="10.8" fill="#59636e">生成された設計書をチェック</text>
+
+  <!-- ==================== SESSION 1 HUB & SPOKES ==================== -->
+  <!-- Hub 1: Main Agent -->
+  <rect x="84" y="166" width="304" height="52" rx="8" fill="#ddf4ff" stroke="#0969da" stroke-width="1.3" />
+  <text x="236" y="188" text-anchor="middle" font-size="13" font-weight="700" fill="#0969da">メインエージェント（統括・設計）</text>
+  <text x="236" y="206" text-anchor="middle" font-size="10.8" fill="#1f2328">Claude Fable 5.2 / Gemini 4 Neon・Carbon</text>
+
+  <!-- Bidirectional spokes from Hub 1 to 2x2 specialist grid -->
+  <!-- Top row connectors -->
+  <path d="M 186 224 L 186 236 L 134 236 L 134 258" fill="none" stroke="#6e7781" stroke-width="1.4" marker-start="url(#arrow)" marker-end="url(#arrow)" />
+  <path d="M 286 224 L 286 236 L 338 236 L 338 258" fill="none" stroke="#6e7781" stroke-width="1.4" marker-start="url(#arrow)" marker-end="url(#arrow)" />
+
+  <!-- Bottom row connectors (routed cleanly down the center channel between cards) -->
+  <path d="M 228 224 L 228 364 L 134 364 L 134 382" fill="none" stroke="#6e7781" stroke-width="1.4" marker-start="url(#arrow)" marker-end="url(#arrow)" />
+  <path d="M 244 224 L 244 364 L 338 364 L 338 382" fill="none" stroke="#6e7781" stroke-width="1.4" marker-start="url(#arrow)" marker-end="url(#arrow)" />
+
+  <!-- Spoke 1: Research (stacked cards for parallel 1..N) -->
+  <rect x="46" y="256" width="174" height="78" rx="8" fill="#ffffff" stroke="#b6bec6" stroke-width="1.1" />
+  <rect x="42" y="260" width="174" height="78" rx="8" fill="#ffffff" stroke="#9ea7b0" stroke-width="1.1" />
+  <rect x="38" y="264" width="174" height="78" rx="8" fill="#ffffff" stroke="#8c959f" stroke-width="1.2" />
+  <text x="125" y="286" text-anchor="middle" font-size="12.5" font-weight="700" fill="#1f2328">調査エージェント 1〜N</text>
+  <text x="125" y="303" text-anchor="middle" font-size="10.2" fill="#59636e">Claude Opus 5.5</text>
+  <text x="125" y="325" text-anchor="middle" font-size="10.8" fill="#1f2328">先行研究・他AIを並列調査</text>
+
+  <!-- Spoke 2: Discuss1 (2-layer stacked card for 2 distinct models) -->
+  <rect x="265" y="259" width="174" height="78" rx="8" fill="#ffffff" stroke="#9ea7b0" stroke-width="1.1" />
+  <rect x="260" y="264" width="174" height="78" rx="8" fill="#ffffff" stroke="#8c959f" stroke-width="1.2" />
+  <text x="347" y="285" text-anchor="middle" font-size="11.2" font-weight="700" fill="#1f2328">議論エージェント<tspan font-size="9.5">（異モデル×2）</tspan></text>
+  <text x="347" y="301" text-anchor="middle" font-size="9.2" fill="#59636e">GPT-6.2-Astra / Fable 5.2</text>
+  <text x="347" y="313" text-anchor="middle" font-size="9.2" fill="#59636e">Gemini 4 Carbon</text>
+  <text x="347" y="331" text-anchor="middle" font-size="10.8" fill="#1f2328">設計内容を議論・レビュー</text>
+
+  <!-- Spoke 3: Proof -->
+  <rect x="38" y="388" width="174" height="78" rx="8" fill="#ffffff" stroke="#8c959f" stroke-width="1.2" />
+  <text x="125" y="410" text-anchor="middle" font-size="12.5" font-weight="700" fill="#1f2328">文書校正エージェント</text>
+  <text x="125" y="427" text-anchor="middle" font-size="9.8" fill="#59636e">Claude Haiku 5.5 / GPT-6-Luna</text>
+  <text x="125" y="449" text-anchor="middle" font-size="10.8" fill="#1f2328">前提・内容の抜け漏れ点検</text>
+
+  <!-- Spoke 4: Polish -->
+  <rect x="260" y="388" width="174" height="78" rx="8" fill="#ffffff" stroke="#8c959f" stroke-width="1.2" />
+  <text x="347" y="410" text-anchor="middle" font-size="12.5" font-weight="700" fill="#1f2328">推敲エージェント</text>
+  <text x="347" y="427" text-anchor="middle" font-size="10.2" fill="#59636e">Gemini 4 Hydrogen</text>
+  <text x="347" y="449" text-anchor="middle" font-size="10.8" fill="#1f2328">不自然な表現を指摘</text>
+
+  <!-- ==================== CENTER ARTIFACT BRIDGE ==================== -->
+  <!-- Arrow Session 1 -> Plan -> Session 2 -->
+  <line x1="388" y1="192" x2="462" y2="192" stroke="#1a7f37" stroke-width="1.6" marker-end="url(#arrow-green)" />
+  <rect x="466" y="166" width="64" height="52" rx="8" fill="#dafbe1" stroke="#1a7f37" stroke-width="1.3" />
+  <text x="498" y="188" text-anchor="middle" font-size="12" font-weight="700" fill="#1a7f37">設計書</text>
+  <text x="498" y="205" text-anchor="middle" font-size="9.5" fill="#1a7f37">docs/plans</text>
+  <line x1="530" y1="192" x2="562" y2="192" stroke="#1a7f37" stroke-width="1.6" marker-end="url(#arrow-green)" />
+
+  <!-- ==================== SESSION 2 HUB & SPOKES ==================== -->
+  <!-- Hub 2: Main Agent -->
+  <rect x="566" y="166" width="232" height="52" rx="8" fill="#ddf4ff" stroke="#0969da" stroke-width="1.3" />
+  <text x="682" y="188" text-anchor="middle" font-size="13" font-weight="700" fill="#0969da">メインエージェント</text>
+  <text x="682" y="206" text-anchor="middle" font-size="10.8" fill="#1f2328">設計書を読み込み統括</text>
+
+  <!-- Bidirectional spokes from Hub 2 -->
+  <line x1="682" y1="224" x2="682" y2="258" stroke="#6e7781" stroke-width="1.4" marker-start="url(#arrow)" marker-end="url(#arrow)" />
+
+  <!-- Spoke 2-1: Impl 1..N (stacked cards) -->
+  <rect x="576" y="256" width="220" height="78" rx="8" fill="#ffffff" stroke="#b6bec6" stroke-width="1.1" />
+  <rect x="572" y="260" width="220" height="78" rx="8" fill="#ffffff" stroke="#9ea7b0" stroke-width="1.1" />
+  <rect x="568" y="264" width="220" height="78" rx="8" fill="#ffffff" stroke="#8c959f" stroke-width="1.2" />
+  <text x="678" y="286" text-anchor="middle" font-size="12.5" font-weight="700" fill="#1f2328">実装エージェント 1〜N</text>
+  <text x="678" y="303" text-anchor="middle" font-size="10.5" fill="#59636e">GPT-6.2-Sol</text>
+  <text x="678" y="325" text-anchor="middle" font-size="10.8" fill="#1f2328">設計書に沿って並列実装・修正</text>
+
+  <!-- Connector routed neatly along left edge inside Session 2 to Discuss2 -->
+  <path d="M 596 224 L 596 242 L 558 242 L 558 427 L 564 427" fill="none" stroke="#6e7781" stroke-width="1.4" marker-start="url(#arrow)" marker-end="url(#arrow)" />
+
+  <!-- Spoke 2-2: Discuss2 (2-layer stacked card for 2 distinct models) -->
+  <rect x="573" y="383" width="220" height="78" rx="8" fill="#ffffff" stroke="#9ea7b0" stroke-width="1.1" />
+  <rect x="568" y="388" width="220" height="78" rx="8" fill="#ffffff" stroke="#8c959f" stroke-width="1.2" />
+  <text x="678" y="410" text-anchor="middle" font-size="12" font-weight="700" fill="#1f2328">議論エージェント（異モデル×2）</text>
+  <text x="678" y="426" text-anchor="middle" font-size="9.5" fill="#59636e">GPT-6.2-Astra / Fable 5.2</text>
+  <text x="678" y="438" text-anchor="middle" font-size="9.5" fill="#59636e">Gemini 4 Carbon</text>
+  <text x="678" y="456" text-anchor="middle" font-size="10.8" fill="#1f2328">実装差分をレビュー</text>
+
+  <!-- Output below Session 2 -->
+  <line x1="682" y1="484" x2="682" y2="502" stroke="#1a7f37" stroke-width="1.6" marker-end="url(#arrow-green)" />
+  <rect x="556" y="506" width="252" height="34" rx="17" fill="#dafbe1" stroke="#1a7f37" stroke-width="1.3" />
+  <text x="682" y="527" text-anchor="middle" font-size="12" font-weight="700" fill="#1a7f37">テスト・SPRTによる棋力測定へ</text>
+
+  <!-- Legend note at bottom-left -->
+  <line x1="32" y1="523" x2="62" y2="523" stroke="#6e7781" stroke-width="1.4" marker-start="url(#arrow)" marker-end="url(#arrow)" />
+  <text x="72" y="527" font-size="11" fill="#59636e">双方向のやり取り（メインエージェントが必要に応じて随時呼び出し・修正）</text>
+</svg>

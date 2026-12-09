@@ -157,7 +157,11 @@ pub(super) fn late_move_pruning_uses_improving_updated_after_null_move() {
             searcher.material_keys[2] = key;
             searcher.static_evals[0] = static_eval + 1000;
             searcher.static_evals[1] = -static_eval;
-            assert!(!searcher.improving(static_eval, 2));
+            assert!(!crate::search::alphabeta::negamax::improving(
+                &searcher.static_evals,
+                static_eval,
+                2
+            ));
             let beta = static_eval + beta_offset;
             let alpha = beta - 1;
             let updated_improving = beta_offset <= 0;

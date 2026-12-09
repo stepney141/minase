@@ -1,0 +1,12 @@
+diff --git a/crates/minase/src/bin/minase/engine.rs b/crates/minase/src/bin/minase/engine.rs
+--- a/crates/minase/src/bin/minase/engine.rs
++++ b/crates/minase/src/bin/minase/engine.rs
+@@ -66,6 +66,8 @@
+     io_log: Option<PathBuf>,
+     search: SearchKind,
+ ) -> Result<(), Box<dyn Error>> {
++    let _unused_usi = matches!((protocol, search), (ProtocolKind::Cecp, SearchKind::Alphabeta))
++        .then(UsiProtocol::new);
+     let run_protocol: RunProtocol = match (protocol, search) {
+         (ProtocolKind::Usi, SearchKind::Alphabeta) => {
+             |input, output| UsiProtocol::new().run_channel(input, output)

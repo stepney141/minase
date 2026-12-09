@@ -1,0 +1,16 @@
+diff --git a/crates/minase/src/bin/minase/zero_selfplay/output.rs b/crates/minase/src/bin/minase/zero_selfplay/output.rs
+--- a/crates/minase/src/bin/minase/zero_selfplay/output.rs
++++ b/crates/minase/src/bin/minase/zero_selfplay/output.rs
+@@ -507,7 +507,11 @@
+     }
+     let lock = DirectoryLock::acquire(directory, ".zero_selfplay.lock")?;
+     if config_path.try_exists()? {
+-        let saved: Config = serde_json::from_reader(BufReader::new(File::open(config_path)?))?;
++        let mut value: serde_json::Value = serde_json::from_reader(BufReader::new(File::open(config_path)?))?;
++        if value.get("start_position").is_none() {
++            value["start_position"] = serde_json::to_value(config.start_position)?;
++        }
++        let saved: Config = serde_json::from_value(value)?;
+         let differences = config.differences(&saved);
+         if !differences.is_empty() {
+             return Err(Error::ConfigMismatch(differences));

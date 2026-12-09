@@ -1,0 +1,12 @@
+diff --git a/crates/minase/src/bin/minase/engine.rs b/crates/minase/src/bin/minase/engine.rs
+--- a/crates/minase/src/bin/minase/engine.rs
++++ b/crates/minase/src/bin/minase/engine.rs
+@@ -74,7 +74,7 @@
+             |input, output| UsiProtocol::with_searcher(Searcher::mcts()).run_channel(input, output)
+         }
+         (ProtocolKind::Cecp, SearchKind::Alphabeta) => {
+-            |input, output| CecpProtocol::new().run_channel(input, output)
++            |input, output| UsiProtocol::new().run_channel(input, output)
+         }
+         (ProtocolKind::Cecp, SearchKind::Mcts) => {
+             return Err(SearchArgumentError::CecpUnsupported.into());

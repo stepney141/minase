@@ -1,0 +1,12 @@
+diff --git a/crates/minase-trainer/src/data/shuffle.rs b/crates/minase-trainer/src/data/shuffle.rs
+--- a/crates/minase-trainer/src/data/shuffle.rs
++++ b/crates/minase-trainer/src/data/shuffle.rs
+@@ -123,7 +123,7 @@
+     /// 次の局面のbucket番号を返す。
+     #[allow(clippy::should_implement_trait)]
+     pub fn next(&mut self) -> u32 {
+-        bounded(&mut self.state, u64::from(self.buckets)) as u32
++        u32::from(bounded(&mut self.state, u64::from(self.buckets)) as u8)
+     }
+ }
+ 

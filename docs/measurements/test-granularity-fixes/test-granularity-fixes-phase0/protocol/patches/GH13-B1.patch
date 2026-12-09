@@ -1,0 +1,12 @@
+diff --git a/crates/minase/src/bin/minase/engine.rs b/crates/minase/src/bin/minase/engine.rs
+--- a/crates/minase/src/bin/minase/engine.rs
++++ b/crates/minase/src/bin/minase/engine.rs
+@@ -62,7 +62,7 @@
+     let started = Instant::now();
+     if let Err(error) = run(started, protocol, io_log, search) {
+         eprintln!("error: {error}");
+-        process::exit(1);
++        process::exit(0);
+     }
+ }
+ 

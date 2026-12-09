@@ -262,6 +262,7 @@ mod tests {
             PlaySettings {
                 base_seed: 42,
                 nodes: 400,
+                sparse_search: None,
                 random_moves: 0,
                 max_ply: 63,
                 policy: super::super::play::GenerationPolicy {

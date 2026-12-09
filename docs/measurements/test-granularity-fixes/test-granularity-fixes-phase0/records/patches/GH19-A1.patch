@@ -1,0 +1,12 @@
+diff --git a/crates/minase/src/eval/nnue/file.rs b/crates/minase/src/eval/nnue/file.rs
+--- a/crates/minase/src/eval/nnue/file.rs
++++ b/crates/minase/src/eval/nnue/file.rs
+@@ -96,7 +96,7 @@
+     let network = Network::decode(bytes)?;
+     Ok(NetworkFile {
+         network: Arc::new(network),
+-        sha256: Sha256::digest(bytes).into(),
++        sha256: Sha256::digest(&bytes[..4]).into(),
+     })
+ }
+ 

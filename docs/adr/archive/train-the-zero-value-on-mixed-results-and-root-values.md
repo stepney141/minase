@@ -6,12 +6,12 @@
 
 ## コンテキスト
 
-自己対局生成器は、探索した各局面について、Gumbel AlphaZeroの探索が作る方策の目標、選んだ手のQ（根の期待得点）、および対局結果を記録する（[自己対局生成器の設計書](../plans/archived/alphazero-selfplay.md)）。
-ネットの価値の出力は手番側の勝率1つであり（[価値のADR](predict-a-single-win-probability-in-the-zero-network.md)）、方策の出力は移動元の升ごとの249面、計35,856要素である（[方策のADR](encode-the-zero-policy-as-249-planes-per-from-square.md)）。
+自己対局生成器は、探索した各局面について、Gumbel AlphaZeroの探索が作る方策の目標、選んだ手のQ（根の期待得点）、および対局結果を記録する（[自己対局生成器の設計書](../../plans/archived/alphazero-selfplay.md)）。
+ネットの価値の出力は手番側の勝率1つであり（[価値のADR](../predict-a-single-win-probability-in-the-zero-network.md)）、方策の出力は移動元の升ごとの249面、計35,856要素である（[方策のADR](../encode-the-zero-policy-as-249-planes-per-from-square.md)）。
 dlshogiの学習器（`dlshogi/train.py`、コミット79df19e）は、方策を全ラベルのlog-softmaxとの交差エントロピーで、価値をlogitに対する二値交差エントロピーの (1−λ)·BCE(価値, 結果) + λ·BCE(価値, 探索値) で学習し、λの既定値を0.333とする。
 中将棋での最適なλを示す資料はなく、最初のサイクルの根の価値はランダムに初期化したネットの推定である。
-対局結果のように対局内で一定な教師は、対局を見分けられるモデルに記憶される（[教訓](../lessons/game-constant-target-memorization.md)）。
-エンジンの開発者は、[学習器の設計書](../plans/archived/alphazero-trainer.md)で教師の混合と監視を決め、着手時に損失の形と精度を補った。
+対局結果のように対局内で一定な教師は、対局を見分けられるモデルに記憶される（[教訓](../../lessons/game-constant-target-memorization.md)）。
+エンジンの開発者は、[学習器の設計書](../../plans/archived/alphazero-trainer.md)で教師の混合と監視を決め、着手時に損失の形と精度を補った。
 
 ## 決定
 
@@ -39,10 +39,10 @@ ONNXへ出力するネットの価値は、これまでどおりsigmoidの後の
 
 学習率などに既定値を置く案は採らなかった。
 値は[強化学習の実行](../../plans/archived/alphazero-rl.md)がサイクルごとに決めるものであり、既定値は指定漏れを黙って通すからである。
-最初の値の目安は、dlshogiの既定値（学習率0.01、モーメンタム0.9、重み減衰1×10⁻⁴、勾配のノルムの上限10）と、[実現性の実測](../measurements/alphazero-environment/alphazero-feasibility.md)でL4が最も速かったbf16のバッチ256である。
+最初の値の目安は、dlshogiの既定値（学習率0.01、モーメンタム0.9、重み減衰1×10⁻⁴、勾配のノルムの上限10）と、[実現性の実測](../../measurements/alphazero-environment/alphazero-feasibility.md)でL4が最も速かったbf16のバッチ256である。
 
 ## 結果
 
-作業機で1,000局（1サイクルの約9分の1）を学習した確認では、対局結果に対する価値の検証損失が0.798となり、常に0.5を出す場合のln 2（約0.693）を上回った（[記録](../measurements/alphazero-trainer/alphazero-trainer-gpu-resume-check.md)）。
+作業機で1,000局（1サイクルの約9分の1）を学習した確認では、対局結果に対する価値の検証損失が0.798となり、常に0.5を出す場合のln 2（約0.693）を上回った（[記録](../../measurements/alphazero-trainer/alphazero-trainer-gpu-resume-check.md)）。
 訓練の終盤の同じ損失は0.326であり、教訓が述べる記憶の兆候である。
 [強化学習の実行](../../plans/archived/alphazero-rl.md)では、最初のサイクルからこの指標を見て、λや学習データの扱いを判断する必要がある。

@@ -1,0 +1,2300 @@
+diff --git a/crates/minase-trainer/src/data/shuffle.rs b/crates/minase-trainer/src/data/shuffle.rs
+--- a/crates/minase-trainer/src/data/shuffle.rs
++++ b/crates/minase-trainer/src/data/shuffle.rs
+@@ -123,8 +123,15 @@
+     /// 次の局面のbucket番号を返す。
+     #[allow(clippy::should_implement_trait)]
+     pub fn next(&mut self) -> u32 {
++    match std::env::var("MINASE_PHASE0_TRAINER_MUTATION").as_deref() {
++        Ok("GC01-B1") => {
++        u32::from(bounded(&mut self.state, u64::from(self.buckets)) as u8)
++    },
++        _ => {
+         bounded(&mut self.state, u64::from(self.buckets)) as u32
+-    }
++    },
++    }
++}
+ }
+ 
+ /// bucket内の0..lenを、用途とbucket番号で分離した乱数列で並べ替える。
+diff --git a/crates/minase-trainer/src/data/spill.rs b/crates/minase-trainer/src/data/spill.rs
+--- a/crates/minase-trainer/src/data/spill.rs
++++ b/crates/minase-trainer/src/data/spill.rs
+@@ -209,13 +209,15 @@
+         buckets: u32,
+         bucket_positions: u64,
+     ) -> Result<Self> {
++    match std::env::var("MINASE_PHASE0_TRAINER_MUTATION").as_deref() {
++        Ok("GC01-A1") => {
+         if paths.is_empty() {
+             return Err(Error::Dataset {
+                 path: PathBuf::new(),
+                 reason: "at least one MNSD file is required",
+             });
+         }
+-        if !(2..=4096).contains(&buckets) || bucket_positions == 0 || !scratch_dir.is_dir() {
++        if !(2..4096).contains(&buckets) || bucket_positions == 0 || !scratch_dir.is_dir() {
+             return Err(Error::Invalid(
+                 "spill requires B in 2..=4096, positive bucket positions and an existing scratch directory",
+             ));
+@@ -348,7 +350,291 @@
+         store.training_hash = hex(&training.finalize());
+         store.validation_hash = hex(&validation.finalize());
+         Ok(store)
+-    }
++    },
++        Ok("GC01-B3") => {
++        if paths.is_empty() {
++            return Err(Error::Dataset {
++                path: PathBuf::new(),
++                reason: "at least one MNSD file is required",
++            });
++        }
++        if !(2..=4097).contains(&buckets) || bucket_positions == 0 || !scratch_dir.is_dir() {
++            return Err(Error::Invalid(
++                "spill requires B in 2..=4096, positive bucket positions and an existing scratch directory",
++            ));
++        }
++        let seconds = SystemTime::now()
++            .duration_since(UNIX_EPOCH)
++            .map_err(|error| invalid(scratch_dir, error.to_string()))?
++            .as_secs();
++        let directory = scratch_dir.join(format!(
++            "nnue-{seconds}-{}-{}",
++            std::process::id(),
++            NEXT_RUN.fetch_add(1, Ordering::Relaxed)
++        ));
++        fs::create_dir(&directory)?;
++        let directory = Directory(directory);
++        let mut lock = OpenOptions::new()
++            .write(true)
++            .create_new(true)
++            .open(directory.0.join("lock"))?;
++        writeln!(lock, "{}", std::process::id())?;
++        drop(lock);
++        let mut store = Self {
++            directory,
++            files: Vec::new(),
++            classes: Vec::new(),
++            lambdas: Vec::new(),
++            buckets,
++            bucket_positions,
++            training_hash: String::new(),
++            validation_hash: String::new(),
++            train_subsample: None,
++        };
++        let mut unique_paths = HashSet::new();
++        let mut seeds = HashSet::new();
++        for (group, paths) in paths.chunks(parallelism.get()).enumerate() {
++            let loaded = thread::scope(|scope| {
++                let handles: Vec<_> = paths
++                    .iter()
++                    .enumerate()
++                    .map(|(i, path)| {
++                        let directory = &store.directory.0;
++                        thread::Builder::new().spawn_scoped(scope, move || {
++                            let path = path.canonicalize()?;
++                            let result = write_input(
++                                &path,
++                                directory,
++                                group * parallelism.get() + i,
++                                lookahead,
++                            );
++                            Ok::<_, Error>((path, result))
++                        })
++                    })
++                    .collect();
++                handles
++                    .into_iter()
++                    .map(|handle| {
++                        handle.map_err(Error::Io).and_then(|handle| {
++                            handle.join().map_err(|_| {
++                                Error::Io(std::io::Error::other("MNSD reader worker panicked"))
++                            })?
++                        })
++                    })
++                    .collect::<Vec<_>>()
++            });
++            for result in loaded {
++                let (path, file) = result?;
++                if !unique_paths.insert(path.clone()) {
++                    return Err(Error::Dataset {
++                        path,
++                        reason: "the same MNSD file was specified more than once",
++                    });
++                }
++                let mut file = file?;
++                file.start = store.record_count();
++                file.start
++                    .checked_add(file.summary.count)
++                    .filter(|&n| n <= i64::MAX as u64)
++                    .ok_or_else(|| Error::Dataset {
++                        path: path.clone(),
++                        reason: "combined record count exceeds i64",
++                    })?;
++                if file.summary.origin == Some(Origin::RandomSelfplay)
++                    && !seeds.insert(file.summary.header.seed())
++                {
++                    return Err(Error::Dataset {
++                        path,
++                        reason: "random-selfplay file seeds must be unique",
++                    });
++                }
++                if let Some(origin) = file.summary.origin.filter(|_| file.summary.count > 0) {
++                    let class = TeacherClass {
++                        generation_commit: file
++                            .summary
++                            .header
++                            .generation_commit()
++                            .to_ascii_lowercase(),
++                        network_checksum: *file.summary.header.network_checksum(),
++                        search_budget: file.summary.header.teacher_search_budget(),
++                        rule_set: file.summary.header.rule_set().to_owned(),
++                        origin,
++                        lookahead,
++                        lambda: None,
++                    };
++                    let index = match store.classes.iter().position(|item| item == &class) {
++                        Some(index) => index,
++                        None => {
++                            store.classes.push(class);
++                            store.classes.len() - 1
++                        }
++                    };
++                    file.class = u32::try_from(index).map_err(|_| Error::Dataset {
++                        path,
++                        reason: "teacher class count exceeds u32",
++                    })?;
++                }
++                store.files.push(file);
++            }
++        }
++        for (f, file) in store.files.iter().enumerate() {
++            checked_reader(&store.path("scale", f), file.training, SCALE_LEN)?;
++        }
++        let mut training = Sha256Hasher::default();
++        for record in store.training_records() {
++            training.update(&record?.index.to_le_bytes());
++        }
++        let mut validation = Sha256Hasher::default();
++        for record in store.records(true) {
++            validation.update(&record?.index.to_le_bytes());
++        }
++        store.training_hash = hex(&training.finalize());
++        store.validation_hash = hex(&validation.finalize());
++        Ok(store)
++    },
++        _ => {
++        if paths.is_empty() {
++            return Err(Error::Dataset {
++                path: PathBuf::new(),
++                reason: "at least one MNSD file is required",
++            });
++        }
++        if !(2..=4096).contains(&buckets) || bucket_positions == 0 || !scratch_dir.is_dir() {
++            return Err(Error::Invalid(
++                "spill requires B in 2..=4096, positive bucket positions and an existing scratch directory",
++            ));
++        }
++        let seconds = SystemTime::now()
++            .duration_since(UNIX_EPOCH)
++            .map_err(|error| invalid(scratch_dir, error.to_string()))?
++            .as_secs();
++        let directory = scratch_dir.join(format!(
++            "nnue-{seconds}-{}-{}",
++            std::process::id(),
++            NEXT_RUN.fetch_add(1, Ordering::Relaxed)
++        ));
++        fs::create_dir(&directory)?;
++        let directory = Directory(directory);
++        let mut lock = OpenOptions::new()
++            .write(true)
++            .create_new(true)
++            .open(directory.0.join("lock"))?;
++        writeln!(lock, "{}", std::process::id())?;
++        drop(lock);
++        let mut store = Self {
++            directory,
++            files: Vec::new(),
++            classes: Vec::new(),
++            lambdas: Vec::new(),
++            buckets,
++            bucket_positions,
++            training_hash: String::new(),
++            validation_hash: String::new(),
++            train_subsample: None,
++        };
++        let mut unique_paths = HashSet::new();
++        let mut seeds = HashSet::new();
++        for (group, paths) in paths.chunks(parallelism.get()).enumerate() {
++            let loaded = thread::scope(|scope| {
++                let handles: Vec<_> = paths
++                    .iter()
++                    .enumerate()
++                    .map(|(i, path)| {
++                        let directory = &store.directory.0;
++                        thread::Builder::new().spawn_scoped(scope, move || {
++                            let path = path.canonicalize()?;
++                            let result = write_input(
++                                &path,
++                                directory,
++                                group * parallelism.get() + i,
++                                lookahead,
++                            );
++                            Ok::<_, Error>((path, result))
++                        })
++                    })
++                    .collect();
++                handles
++                    .into_iter()
++                    .map(|handle| {
++                        handle.map_err(Error::Io).and_then(|handle| {
++                            handle.join().map_err(|_| {
++                                Error::Io(std::io::Error::other("MNSD reader worker panicked"))
++                            })?
++                        })
++                    })
++                    .collect::<Vec<_>>()
++            });
++            for result in loaded {
++                let (path, file) = result?;
++                if !unique_paths.insert(path.clone()) {
++                    return Err(Error::Dataset {
++                        path,
++                        reason: "the same MNSD file was specified more than once",
++                    });
++                }
++                let mut file = file?;
++                file.start = store.record_count();
++                file.start
++                    .checked_add(file.summary.count)
++                    .filter(|&n| n <= i64::MAX as u64)
++                    .ok_or_else(|| Error::Dataset {
++                        path: path.clone(),
++                        reason: "combined record count exceeds i64",
++                    })?;
++                if file.summary.origin == Some(Origin::RandomSelfplay)
++                    && !seeds.insert(file.summary.header.seed())
++                {
++                    return Err(Error::Dataset {
++                        path,
++                        reason: "random-selfplay file seeds must be unique",
++                    });
++                }
++                if let Some(origin) = file.summary.origin.filter(|_| file.summary.count > 0) {
++                    let class = TeacherClass {
++                        generation_commit: file
++                            .summary
++                            .header
++                            .generation_commit()
++                            .to_ascii_lowercase(),
++                        network_checksum: *file.summary.header.network_checksum(),
++                        search_budget: file.summary.header.teacher_search_budget(),
++                        rule_set: file.summary.header.rule_set().to_owned(),
++                        origin,
++                        lookahead,
++                        lambda: None,
++                    };
++                    let index = match store.classes.iter().position(|item| item == &class) {
++                        Some(index) => index,
++                        None => {
++                            store.classes.push(class);
++                            store.classes.len() - 1
++                        }
++                    };
++                    file.class = u32::try_from(index).map_err(|_| Error::Dataset {
++                        path,
++                        reason: "teacher class count exceeds u32",
++                    })?;
++                }
++                store.files.push(file);
++            }
++        }
++        for (f, file) in store.files.iter().enumerate() {
++            checked_reader(&store.path("scale", f), file.training, SCALE_LEN)?;
++        }
++        let mut training = Sha256Hasher::default();
++        for record in store.training_records() {
++            training.update(&record?.index.to_le_bytes());
++        }
++        let mut validation = Sha256Hasher::default();
++        for record in store.records(true) {
++            validation.update(&record?.index.to_le_bytes());
++        }
++        store.training_hash = hex(&training.finalize());
++        store.validation_hash = hex(&validation.finalize());
++        Ok(store)
++    },
++    }
++}
+ 
+     /// 自己対局には指定したλを、実戦対局には0を設定する。
+     pub fn with_lambda(mut self, lambda: f64) -> Result<Self> {
+@@ -760,6 +1046,8 @@
+ impl EpochReader<'_> {
+     /// bucketの境界をまたいで最大n件を渡す。全局面を渡したらNoneを返す。
+     pub fn next_chunk(&mut self, n: usize) -> Result<Option<Vec<SpillRecord>>> {
++    match std::env::var("MINASE_PHASE0_TRAINER_MUTATION").as_deref() {
++        Ok("GC01-A2") => {
+         if n == 0 {
+             return Err(Error::Invalid("epoch chunk must be positive"));
+         }
+@@ -788,7 +1076,7 @@
+                 self.cursor = 0;
+                 self.next_bucket += 1;
+                 if count == 0 {
+-                    continue;
++                    break;
+                 }
+             }
+             let path = self
+@@ -803,7 +1091,99 @@
+             self.cursor += 1;
+         }
+         Ok((!result.is_empty()).then_some(result))
+-    }
++    },
++        Ok("GC01-A3") => {
++        if n == 0 {
++            return Err(Error::Invalid("epoch chunk must be positive"));
++        }
++        let mut result = Vec::with_capacity(n);
++        while result.len() < n {
++            if self.cursor == self.order.len() {
++                // 次のbucketを確保する前に、前の記録と順列のメモリを解放する。
++                self.records = Vec::new();
++                self.order = Vec::new();
++                self.cursor = 0;
++                if self.next_bucket == self.counts.len() {
++                    break;
++                }
++                let k = self.next_bucket;
++                let path = self.store.directory.0.join(format!("epoch/bucket-{k}.bin"));
++                let mut reader = checked_reader(&path, self.counts[k], RECORD_LEN)?;
++                let count = usize::try_from(self.counts[k])
++                    .map_err(|_| invalid(&path, "bucket exceeds address space"))?;
++                self.records
++                    .try_reserve_exact(count)
++                    .map_err(|error| invalid(&path, error.to_string()))?;
++                for _ in 0..count {
++                    self.records.push(read_record(&mut reader, &path)?);
++                }
++                self.order = bucket_permutation(count, self.seed, self.epoch, k as u32);
++                self.cursor = 0;
++                self.next_bucket += 1;
++                if count == 0 {
++                    continue;
++                }
++            }
++            let path = self
++                .store
++                .directory
++                .0
++                .join(format!("epoch/bucket-{}.bin", self.next_bucket - 1));
++            result.push(
++                self.store
++                    .decode(&self.records[self.order[self.cursor]], &path)?,
++            );
++            self.cursor += 1;
++        }
++        Ok((result.len() == n).then_some(result))
++    },
++        _ => {
++        if n == 0 {
++            return Err(Error::Invalid("epoch chunk must be positive"));
++        }
++        let mut result = Vec::with_capacity(n);
++        while result.len() < n {
++            if self.cursor == self.order.len() {
++                // 次のbucketを確保する前に、前の記録と順列のメモリを解放する。
++                self.records = Vec::new();
++                self.order = Vec::new();
++                self.cursor = 0;
++                if self.next_bucket == self.counts.len() {
++                    break;
++                }
++                let k = self.next_bucket;
++                let path = self.store.directory.0.join(format!("epoch/bucket-{k}.bin"));
++                let mut reader = checked_reader(&path, self.counts[k], RECORD_LEN)?;
++                let count = usize::try_from(self.counts[k])
++                    .map_err(|_| invalid(&path, "bucket exceeds address space"))?;
++                self.records
++                    .try_reserve_exact(count)
++                    .map_err(|error| invalid(&path, error.to_string()))?;
++                for _ in 0..count {
++                    self.records.push(read_record(&mut reader, &path)?);
++                }
++                self.order = bucket_permutation(count, self.seed, self.epoch, k as u32);
++                self.cursor = 0;
++                self.next_bucket += 1;
++                if count == 0 {
++                    continue;
++                }
++            }
++            let path = self
++                .store
++                .directory
++                .0
++                .join(format!("epoch/bucket-{}.bin", self.next_bucket - 1));
++            result.push(
++                self.store
++                    .decode(&self.records[self.order[self.cursor]], &path)?,
++            );
++            self.cursor += 1;
++        }
++        Ok((!result.is_empty()).then_some(result))
++    },
++    }
++}
+ }
+ 
+ #[cfg(test)]
+diff --git a/crates/minase-trainer/src/diagnostics/nnue_moves.rs b/crates/minase-trainer/src/diagnostics/nnue_moves.rs
+--- a/crates/minase-trainer/src/diagnostics/nnue_moves.rs
++++ b/crates/minase-trainer/src/diagnostics/nnue_moves.rs
+@@ -84,6 +84,31 @@
+     rules: Rules,
+     evaluate: impl Fn(&Position, Color) -> Result<[i32; N]>,
+ ) -> Result<(MoveRows<N>, usize)> {
++    match std::env::var("MINASE_PHASE0_TRAINER_MUTATION").as_deref() {
++        Ok("GC06-A1") => {
++    let position = game.position();
++    let side = position.side_to_move();
++    let before = evaluate(position, side)?;
++    let generator = MoveGenerator::new(rules.moves);
++    let mut rows = BTreeMap::new();
++    let mut terminal_count = 0;
++    for mv in game.legal_moves() {
++        let text = usi::text(position, mv, &generator)?;
++        let mut after = game.clone();
++        after.play(mv)?;
++        if after.result().is_some() {
++            terminal_count += 1;
++        }
++        let same = evaluate(after.position(), side)?;
++        let opposite = evaluate(after.position(), side.opposite())?;
++        let components = std::array::from_fn(|i| Components::new(before[i], same[i], opposite[i]));
++        if rows.insert(text.clone(), components).is_some() {
++            return Err(Error::DuplicateMove(text).into());
++        }
++    }
++    Ok((rows, terminal_count))
++},
++        _ => {
+     let position = game.position();
+     let side = position.side_to_move();
+     let before = evaluate(position, side)?;
+@@ -106,6 +131,8 @@
+         }
+     }
+     Ok((rows, terminal_count))
++},
++    }
+ }
+ 
+ /// 入力順の0始まりの番号`index`で特定する局面ごとの報告。
+@@ -200,6 +227,9 @@
+ /// ヘッダの規則セットを解釈して`lishogi`との一致を要求し、不一致と記録数0を拒否する。
+ /// [`Reader::read_game`]で各対局を復元し、その最初の局面から[`Game`]を作って[`move_rows`]で各手を評価する。
+ pub(super) fn run(args: &MovesArgs) -> Result<Report> {
++    match std::env::var("MINASE_PHASE0_TRAINER_MUTATION").as_deref() {
++        Ok("GC06-B1") => {
++    let _ = std::fs::File::open(args.net.with_file_name("best.npz"))?;
+     let net = IntegerNetwork::read(&args.net)?;
+     let baseline = read_baseline(&args.base)?;
+     let mut reader = Reader::new(BufReader::new(File::open(&args.positions)?))?;
+@@ -242,6 +272,52 @@
+         by_position: reports,
+         error: unmatched_error(candidate_only, baseline_only),
+     })
++},
++        _ => {
++    let net = IntegerNetwork::read(&args.net)?;
++    let baseline = read_baseline(&args.base)?;
++    let mut reader = Reader::new(BufReader::new(File::open(&args.positions)?))?;
++    let rules = Rules::from_codes(&parse_rule_set(reader.header().rule_set())?)?;
++    if rules != Rules::LISHOGI {
++        return Err(ContractError::NondefaultRules.into());
++    }
++    if reader.header().game_count() == 0 {
++        return Err(ContractError::EmptyPositions.into());
++    }
++    let mut reports = Vec::new();
++    while let Some(record) = reader.read_game()? {
++        let game = Game::from_position(rules, record.positions()[0].clone());
++        let (candidate, terminal_count) = move_rows(&game, rules, |position, side| {
++            Ok([net.evaluate(position, side)?])
++        })?;
++        let (base, _) = move_rows(&game, rules, |position, side| {
++            let (total, pst) = pst::evaluate_for_diagnostics(&baseline, position, side);
++            Ok([total, pst])
++        })?;
++        reports.push(position_report(
++            reports.len(),
++            terminal_count,
++            &candidate,
++            &base,
++        ));
++    }
++    let candidate_only = reports.iter().map(|row| row.candidate_only_count).sum();
++    let baseline_only = reports.iter().map(|row| row.baseline_only_count).sum();
++    Ok(Report {
++        net: file_identity(&args.net)?,
++        base: file_identity(&args.base)?,
++        positions: file_identity(&args.positions)?,
++        position_count: reports.len(),
++        terminal_count: reports.iter().map(|row| row.terminal_count).sum(),
++        evaluation_perspective: "side_to_move_before_move",
++        standard_deviation_ddof: 0,
++        candidate_only_count: candidate_only,
++        baseline_only_count: baseline_only,
++        by_position: reports,
++        error: unmatched_error(candidate_only, baseline_only),
++    })
++},
++    }
+ }
+ 
+ #[cfg(test)]
+diff --git a/crates/minase-trainer/src/diagnostics/nnue_removal.rs b/crates/minase-trainer/src/diagnostics/nnue_removal.rs
+--- a/crates/minase-trainer/src/diagnostics/nnue_removal.rs
++++ b/crates/minase-trainer/src/diagnostics/nnue_removal.rs
+@@ -107,6 +107,8 @@
+     before: &Position,
+     perspective: Color,
+ ) -> Result<(Vec<Removal>, usize)> {
++    match std::env::var("MINASE_PHASE0_TRAINER_MUTATION").as_deref() {
++        Ok("GC06-A2") => {
+     let integer_before = net.evaluate(before, perspective)?;
+     let reference_before = v0_sum(before, perspective).clamp(-28_999, 28_999);
+     let mut removals = Vec::new();
+@@ -116,7 +118,7 @@
+             continue;
+         };
+         let state = piece_state(piece);
+-        if state == 11 || (net.feature_set() == FeatureSet::A && state == 21) {
++        if state == 11 || state == 21 {
+             continue;
+         }
+         let after = remove_piece(before, square)?;
+@@ -143,6 +145,46 @@
+         });
+     }
+     Ok((removals, terminal_removal_count))
++},
++        _ => {
++    let integer_before = net.evaluate(before, perspective)?;
++    let reference_before = v0_sum(before, perspective).clamp(-28_999, 28_999);
++    let mut removals = Vec::new();
++    let mut terminal_removal_count = 0;
++    for square in Square::all() {
++        let Some(piece) = before.piece_at(square) else {
++            continue;
++        };
++        let state = piece_state(piece);
++        if state == 11 || (net.feature_set() == FeatureSet::A && state == 21) {
++            continue;
++        }
++        let after = remove_piece(before, square)?;
++        if net.feature_set() == FeatureSet::HalfKpVm {
++            let mut terminal = false;
++            for side in Color::ALL {
++                match HalfKpVm::context(&after, side) {
++                    Ok(_) => {}
++                    Err(AnchorError::MissingRoyal { .. }) => terminal = true,
++                    Err(error) => return Err(error.into()),
++                }
++            }
++            if terminal {
++                terminal_removal_count += 1;
++                continue;
++            }
++        }
++        removals.push(Removal {
++            square,
++            piece,
++            delta: net.evaluate(&after, perspective)? - integer_before,
++            reference: v0_sum(&after, perspective).clamp(-28_999, 28_999) - reference_before,
++            after,
++        });
++    }
++    Ok((removals, terminal_removal_count))
++},
++    }
+ }
+ 
+ /// 書き出したファイルを読み直し、標本の手番視点から除去差分を全再計算する。
+diff --git a/crates/minase-trainer/src/nn/checkpoint.rs b/crates/minase-trainer/src/nn/checkpoint.rs
+--- a/crates/minase-trainer/src/nn/checkpoint.rs
++++ b/crates/minase-trainer/src/nn/checkpoint.rs
+@@ -306,6 +306,28 @@
+         Ok((reader, meta.progress))
+     }
+     fn take(&mut self, name: &str, dtype: &str, shape: &[usize]) -> Result<Array> {
++    match std::env::var("MINASE_PHASE0_TRAINER_MUTATION").as_deref() {
++        Ok("GC02-A3") => {
++        let array = self
++            .0
++            .remove(name)
++            .ok_or(Error::Format("missing checkpoint array"))?;
++        if array.dtype != dtype || array.shape.iter().product::<usize>() != shape.iter().product::<usize>() {
++            return Err(Error::Format("checkpoint array dtype or shape"));
++        }
++        Ok(array)
++    },
++        Ok("GC02-A4") => {
++        let array = self
++            .0
++            .remove(name)
++            .ok_or(Error::Format("missing checkpoint array"))?;
++        if array.dtype.as_bytes().last() != dtype.as_bytes().last() || array.shape != shape {
++            return Err(Error::Format("checkpoint array dtype or shape"));
++        }
++        Ok(array)
++    },
++        _ => {
+         let array = self
+             .0
+             .remove(name)
+@@ -314,7 +336,9 @@
+             return Err(Error::Format("checkpoint array dtype or shape"));
+         }
+         Ok(array)
+-    }
++    },
++    }
++}
+     pub(crate) fn values<T: Number>(&mut self, name: &str, shape: &[usize]) -> Result<Vec<T>> {
+         Ok(T::read_all(&self.take(name, T::DTYPE, shape)?.data))
+     }
+@@ -322,6 +346,19 @@
+         Ok(self.values::<T>(name, &[])?[0])
+     }
+     pub(crate) fn mask(&mut self, name: &str, count: usize) -> Result<Vec<bool>> {
++    match std::env::var("MINASE_PHASE0_TRAINER_MUTATION").as_deref() {
++        Ok("GC04-A3") => {
++        self.take(name, "|b1", &[count])?
++            .data
++            .into_iter()
++            .map(|v| match v {
++                0 => Ok(false),
++                1 => Ok(true),
++                _ => Ok(true),
++            })
++            .collect()
++    },
++        _ => {
+         self.take(name, "|b1", &[count])?
+             .data
+             .into_iter()
+@@ -331,13 +368,23 @@
+                 _ => Err(Error::Format("checkpoint mask must be bool")),
+             })
+             .collect()
+-    }
++    },
++    }
++}
+     pub(crate) fn finish(self) -> Result<()> {
++    match std::env::var("MINASE_PHASE0_TRAINER_MUTATION").as_deref() {
++        Ok("GC02-A2") => {
++        let _ = self;
++        Ok(())
++    },
++        _ => {
+         if !self.0.is_empty() {
+             return Err(Error::Format("unexpected checkpoint array"));
+         }
+         Ok(())
+-    }
++    },
++    }
++}
+ }
+ 
+ pub(crate) trait Number: Copy {
+diff --git a/crates/minase-trainer/src/nnue/layerstack/checkpoint.rs b/crates/minase-trainer/src/nnue/layerstack/checkpoint.rs
+--- a/crates/minase-trainer/src/nnue/layerstack/checkpoint.rs
++++ b/crates/minase-trainer/src/nnue/layerstack/checkpoint.rs
+@@ -124,6 +124,8 @@
+         Self::read_from(bytes)
+     }
+     fn read_from(input: impl std::io::Read) -> Result<Self> {
++    match std::env::var("MINASE_PHASE0_TRAINER_MUTATION").as_deref() {
++        Ok("GC02-B2") => {
+         let (mut r, meta): (_, Metadata) = Reader::with_metadata(input, "layerstack")?;
+         if meta.architecture != "LayerStack"
+             || meta.feature_set != minase::eval::nnue::input::FeatureSet::A.spec().arch_name()
+@@ -157,7 +159,7 @@
+             let mut params = Parameters::zeros();
+             for p in Parameter::ALL {
+                 params[p].copy_from_slice(
+-                    &r.values::<f32>(&format!("{prefix}.{}", p.name()), p.dimensions())?,
++                    &r.values::<f32>(&format!("{prefix}.{}", if p == Parameter::Psqt { "psqt_weights" } else { p.name() }), p.dimensions())?,
+                 );
+             }
+             Ok(params)
+@@ -180,7 +182,125 @@
+         };
+         checkpoint.validate()?;
+         Ok(checkpoint)
+-    }
++    },
++        Ok("GC02-B3") => {
++        let (mut r, meta): (_, Metadata) = Reader::with_metadata(input, "layerstack")?;
++        if meta.architecture != "LayerStack"
++            || meta.feature_set != minase::eval::nnue::input::FeatureSet::A.spec().arch_name()
++            || { let _ = r.scalar::<u64>("width")?; false }
++        {
++            return Err(Error::Invalid("checkpoint architecture, features or width"));
++        }
++        let scale = Scale::new(r.scalar("teacher_scale")?)?;
++        if r.scalar::<u64>("fv_scale")? != scale.divisor() as u64 {
++            return Err(Error::Invalid("checkpoint output divisor"));
++        }
++        let rules = Rules::from_codes(
++            &parse_rule_set(&meta.rules).map_err(|_| Error::Invalid("checkpoint rules"))?,
++        )
++        .map_err(|_| Error::Invalid("checkpoint rules"))?;
++        let lambda = r.scalar("lambda")?;
++        let seed = r.scalar("seed")?;
++        let step = r.scalar("step")?;
++        let groups = r.values::<f64>("optimizer_groups", &[2, 2])?;
++        let config = OptimizerConfig {
++            ft: AdamWGroup {
++                lr: groups[0],
++                weight_decay: groups[1],
++            },
++            head: AdamWGroup {
++                lr: groups[2],
++                weight_decay: groups[3],
++            },
++        };
++        let mut read = |prefix| -> Result<Parameters> {
++            let mut params = Parameters::zeros();
++            for p in Parameter::ALL {
++                params[p].copy_from_slice(
++                    &r.values::<f32>(&format!("{prefix}.{}", p.name()), p.dimensions())?,
++                );
++            }
++            Ok(params)
++        };
++        let parameters = read("weights")?;
++        let m = read("m")?;
++        let v = read("v")?;
++        r.finish()?;
++        let checkpoint = Self {
++            progress: meta.progress,
++            parameters,
++            optimizer: AdamW { m, v, step, config },
++            settings: Settings {
++                scale,
++                rules,
++                lambda,
++                seed,
++                optimizer: config,
++            },
++        };
++        checkpoint.validate()?;
++        Ok(checkpoint)
++    },
++        _ => {
++        let (mut r, meta): (_, Metadata) = Reader::with_metadata(input, "layerstack")?;
++        if meta.architecture != "LayerStack"
++            || meta.feature_set != minase::eval::nnue::input::FeatureSet::A.spec().arch_name()
++            || r.scalar::<u64>("width")? != H as u64
++        {
++            return Err(Error::Invalid("checkpoint architecture, features or width"));
++        }
++        let scale = Scale::new(r.scalar("teacher_scale")?)?;
++        if r.scalar::<u64>("fv_scale")? != scale.divisor() as u64 {
++            return Err(Error::Invalid("checkpoint output divisor"));
++        }
++        let rules = Rules::from_codes(
++            &parse_rule_set(&meta.rules).map_err(|_| Error::Invalid("checkpoint rules"))?,
++        )
++        .map_err(|_| Error::Invalid("checkpoint rules"))?;
++        let lambda = r.scalar("lambda")?;
++        let seed = r.scalar("seed")?;
++        let step = r.scalar("step")?;
++        let groups = r.values::<f64>("optimizer_groups", &[2, 2])?;
++        let config = OptimizerConfig {
++            ft: AdamWGroup {
++                lr: groups[0],
++                weight_decay: groups[1],
++            },
++            head: AdamWGroup {
++                lr: groups[2],
++                weight_decay: groups[3],
++            },
++        };
++        let mut read = |prefix| -> Result<Parameters> {
++            let mut params = Parameters::zeros();
++            for p in Parameter::ALL {
++                params[p].copy_from_slice(
++                    &r.values::<f32>(&format!("{prefix}.{}", p.name()), p.dimensions())?,
++                );
++            }
++            Ok(params)
++        };
++        let parameters = read("weights")?;
++        let m = read("m")?;
++        let v = read("v")?;
++        r.finish()?;
++        let checkpoint = Self {
++            progress: meta.progress,
++            parameters,
++            optimizer: AdamW { m, v, step, config },
++            settings: Settings {
++                scale,
++                rules,
++                lambda,
++                seed,
++                optimizer: config,
++            },
++        };
++        checkpoint.validate()?;
++        Ok(checkpoint)
++    },
++    }
++}
+     /// 再開条件だけを比較する。実行予算はこの型の入力に含まれない。
+     pub fn check_settings(&self, current: &Settings) -> Result<()> {
+         current.validate()?;
+diff --git a/crates/minase-trainer/src/nnue/simple/bench.rs b/crates/minase-trainer/src/nnue/simple/bench.rs
+--- a/crates/minase-trainer/src/nnue/simple/bench.rs
++++ b/crates/minase-trainer/src/nnue/simple/bench.rs
+@@ -153,6 +153,19 @@
+     }
+ 
+     fn sample(&mut self, batch: &BatchSlot, first: bool) {
++    match std::env::var("MINASE_PHASE0_TRAINER_MUTATION").as_deref() {
++        Ok("GC07-A2") => {
++        let rows = SPEC.dimensions();
++        self.mark_batch(batch);
++        self.clear
++            .record((rows - self.previous_present) as f64 / rows as f64, first);
++        let remaining_parameters = (rows - self.marked_rows) * self.width;
++        self.adamw.record(
++            remaining_parameters as f64 / self.parameter_count as f64,
++            first,
++        );
++    },
++        _ => {
+         let rows = SPEC.dimensions();
+         self.clear
+             .record((rows - self.previous_present) as f64 / rows as f64, first);
+@@ -162,7 +175,9 @@
+             remaining_parameters as f64 / self.parameter_count as f64,
+             first,
+         );
+-    }
++    },
++    }
++}
+ 
+     fn report(&self, steps: f64) -> Value {
+         json!({
+@@ -176,6 +191,8 @@
+ }
+ 
+ pub(super) fn run(args: &BenchArgs, width: usize) -> train::Result<Value> {
++    match std::env::var("MINASE_PHASE0_TRAINER_MUTATION").as_deref() {
++        Ok("GC07-A1") => {
+     if args.steps < 2 || !(1..=MAX_BATCH_SIZE).contains(&args.check.batch) {
+         return Err(
+             train::Error::Invalid("bench requires --steps >= 2 and a valid --batch").into(),
+@@ -205,7 +222,7 @@
+             }
+             .into());
+         }
+-        if checkpoint.settings.scale != scale {
++        if checkpoint.settings.scale.divisor() != scale.divisor() {
+             return Err(CheckpointMismatch::Scale {
+                 saved: checkpoint.settings.scale,
+                 bench: scale,
+@@ -307,4 +324,406 @@
+         report["skip_estimate"] = estimate.report(n);
+     }
+     Ok(report)
+-}
++},
++        Ok("GC07-B1") => {
++    if args.steps < 2 || !(1..=MAX_BATCH_SIZE).contains(&args.check.batch) {
++        return Err(
++            train::Error::Invalid("bench requires --steps >= 2 and a valid --batch").into(),
++        );
++    }
++    if args.checkpoint.is_none() {
++        args.check.training.validate()?;
++    }
++    let scale = Scale::new(args.check.teacher_cp_per_logit)?;
++    let threads = options::workers(args.threads)?;
++    let workers =
++        NonZeroUsize::new(threads).ok_or(train::Error::Invalid("--threads must be positive"))?;
++    let dataset =
++        Dataset::open(&args.data, None, workers)?.with_lambda(args.check.training.lambda)?;
++    if dataset.training_indices().len() < args.check.batch {
++        return Err(
++            train::Error::Invalid("bench requires at least one full training batch").into(),
++        );
++    }
++    let scales = vec![scale.teacher(); dataset.teacher_classes().len()];
++    let (weights, optimizer, mut skip_estimate) = if let Some(path) = &args.checkpoint {
++        let checkpoint = Checkpoint::read(path)?;
++        let requested_width = checkpoint.settings.width;
++        if checkpoint.settings.width != requested_width {
++            return Err(CheckpointMismatch::Width {
++                saved: checkpoint.settings.width,
++                bench: width,
++            }
++            .into());
++        }
++        if checkpoint.settings.scale != scale {
++            return Err(CheckpointMismatch::Scale {
++                saved: checkpoint.settings.scale,
++                bench: scale,
++            }
++            .into());
++        }
++        let estimate = SkipEstimate::new(&checkpoint.parameters, checkpoint.ft_update_marks);
++        (checkpoint.parameters, checkpoint.optimizer, Some(estimate))
++    } else {
++        (
++            Parameters::initialize(args.check.seed, width)?,
++            AdamW::new(commands::optimizer_config(&args.check.training), width)?,
++            None,
++        )
++    };
++    let (mut execution, name, transfer_bytes, device_array_bytes, memory) = match args.device {
++        DeviceKind::Cpu => (
++            Execution::Cpu {
++                weights: Box::new(weights),
++                optimizer: Box::new(optimizer),
++                scale,
++            },
++            "CPU".to_owned(),
++            0,
++            None,
++            None,
++        ),
++        DeviceKind::Cuda => {
++            let device = Device::new(0)?;
++            let step = Box::new(Step::new(
++                device.clone(),
++                &weights,
++                &optimizer,
++                skip_estimate
++                    .as_ref()
++                    .map(|estimate| estimate.marks.as_slice()),
++                scale,
++                args.check.batch,
++            )?);
++            drop(weights);
++            drop(optimizer);
++            let ring = Box::new(HostRing::new(
++                &device,
++                FeatureSet::HalfKpVm,
++                args.check.batch,
++            )?);
++            let bytes = step.device_bytes()?;
++            let (free, total) = device.memory_info()?;
++            let transfer_bytes = ring.transfer_bytes();
++            (
++                Execution::Cuda { step, ring },
++                device.name().to_owned(),
++                transfer_bytes,
++                Some(bytes),
++                Some((total - free, total)),
++            )
++        }
++    };
++    let training_memory = gpu::engine::memory(width, args.check.batch, true)?;
++    let validation_memory = gpu::engine::memory(width, args.check.batch, false)?;
++    let build = Build {
++        feature_set: FeatureSet::HalfKpVm,
++        batch: args.check.batch,
++        scales: &scales,
++    };
++    let warmup = build.one(&dataset, &dataset.training_indices()[..args.check.batch])?;
++    execution.update(&warmup.slot, &warmup.targets)?;
++    if let Some(estimate) = &mut skip_estimate {
++        estimate.mark_batch(&warmup.slot);
++    }
++    let mut total = Timing::default();
++    let mut measured = 0;
++    let mut estimate_seconds = 0.0;
++    let (supply_seconds, elapsed_seconds) =
++        build.measure(&dataset, threads, args.check.seed, args.steps, |batch| {
++            let t = execution.update(&batch.slot, &batch.targets)?;
++            total.forward += t.forward;
++            total.backward += t.backward;
++            total.optimizer += t.optimizer;
++            total.transfer += t.transfer;
++            total.loss += t.loss;
++            // The estimate is diagnostic work, not part of the reported wall time.
++            if let Some(estimate) = &mut skip_estimate {
++                let estimate_started = Instant::now();
++                estimate.sample(&batch.slot, measured == 0);
++                estimate_seconds += estimate_started.elapsed().as_secs_f64();
++            }
++            measured += 1;
++            Ok(())
++        })?;
++    let n = args.steps as f64;
++    let mut report = json!({"device":name,"threads":threads,"steps":args.steps,"batch":args.check.batch,
++    "compute_ms":(total.forward+total.backward+total.optimizer)/n,
++    "input_transfer_ms":total.transfer/n,"input_transfer_bytes":transfer_bytes,
++    "device_array_bytes":device_array_bytes,"training_memory":training_memory,"training_device_bytes":training_memory.total(),"validation_memory":validation_memory,"validation_device_bytes":validation_memory.total(),"gpu_memory_used_bytes":memory.map(|(used,_)|used),"gpu_memory_total_bytes":memory.map(|(_,total)|total),
++    "worker_positions_per_second":n*args.check.batch as f64/supply_seconds,"supply_seconds":supply_seconds,"elapsed_seconds":elapsed_seconds-estimate_seconds,"loss":total.loss/n,
++    "profile": args.profile.then(||json!({"forward_ms":total.forward/n,"backward_ms":total.backward/n,"optimizer_ms":total.optimizer/n,"cpu_backward_includes_forward":args.device==DeviceKind::Cpu}))});
++    if let Some(estimate) = skip_estimate {
++        report["skip_estimate"] = estimate.report(n);
++    }
++    Ok(report)
++},
++        Ok("GC07-B2") => {
++    if args.steps < 2 || !(1..=MAX_BATCH_SIZE).contains(&args.check.batch) {
++        return Err(
++            train::Error::Invalid("bench requires --steps >= 2 and a valid --batch").into(),
++        );
++    }
++    if args.checkpoint.is_none() {
++        args.check.training.validate()?;
++    }
++    let scale = Scale::new(args.check.teacher_cp_per_logit)?;
++    let threads = options::workers(args.threads)?;
++    let workers =
++        NonZeroUsize::new(threads).ok_or(train::Error::Invalid("--threads must be positive"))?;
++    let dataset =
++        Dataset::open(&args.data, None, workers)?.with_lambda(args.check.training.lambda)?;
++    if dataset.training_indices().len() < args.check.batch {
++        return Err(
++            train::Error::Invalid("bench requires at least one full training batch").into(),
++        );
++    }
++    let scales = vec![scale.teacher(); dataset.teacher_classes().len()];
++    let (weights, optimizer, mut skip_estimate) = if let Some(path) = &args.checkpoint {
++        let checkpoint = Checkpoint::read(path)?;
++        if checkpoint.settings.width != width {
++            return Err(CheckpointMismatch::Width {
++                saved: checkpoint.settings.width,
++                bench: width,
++            }
++            .into());
++        }
++        if checkpoint.settings.scale != scale {
++            return Err(CheckpointMismatch::Scale {
++                saved: checkpoint.settings.scale,
++                bench: scale,
++            }
++            .into());
++        }
++        let estimate = SkipEstimate::new(&checkpoint.parameters, checkpoint.ft_update_marks);
++        (checkpoint.parameters, AdamW::new(checkpoint.optimizer.config, width)?, Some(estimate))
++    } else {
++        (
++            Parameters::initialize(args.check.seed, width)?,
++            AdamW::new(commands::optimizer_config(&args.check.training), width)?,
++            None,
++        )
++    };
++    let (mut execution, name, transfer_bytes, device_array_bytes, memory) = match args.device {
++        DeviceKind::Cpu => (
++            Execution::Cpu {
++                weights: Box::new(weights),
++                optimizer: Box::new(optimizer),
++                scale,
++            },
++            "CPU".to_owned(),
++            0,
++            None,
++            None,
++        ),
++        DeviceKind::Cuda => {
++            let device = Device::new(0)?;
++            let step = Box::new(Step::new(
++                device.clone(),
++                &weights,
++                &optimizer,
++                skip_estimate
++                    .as_ref()
++                    .map(|estimate| estimate.marks.as_slice()),
++                scale,
++                args.check.batch,
++            )?);
++            drop(weights);
++            drop(optimizer);
++            let ring = Box::new(HostRing::new(
++                &device,
++                FeatureSet::HalfKpVm,
++                args.check.batch,
++            )?);
++            let bytes = step.device_bytes()?;
++            let (free, total) = device.memory_info()?;
++            let transfer_bytes = ring.transfer_bytes();
++            (
++                Execution::Cuda { step, ring },
++                device.name().to_owned(),
++                transfer_bytes,
++                Some(bytes),
++                Some((total - free, total)),
++            )
++        }
++    };
++    let training_memory = gpu::engine::memory(width, args.check.batch, true)?;
++    let validation_memory = gpu::engine::memory(width, args.check.batch, false)?;
++    let build = Build {
++        feature_set: FeatureSet::HalfKpVm,
++        batch: args.check.batch,
++        scales: &scales,
++    };
++    let warmup = build.one(&dataset, &dataset.training_indices()[..args.check.batch])?;
++    execution.update(&warmup.slot, &warmup.targets)?;
++    if let Some(estimate) = &mut skip_estimate {
++        estimate.mark_batch(&warmup.slot);
++    }
++    let mut total = Timing::default();
++    let mut measured = 0;
++    let mut estimate_seconds = 0.0;
++    let (supply_seconds, elapsed_seconds) =
++        build.measure(&dataset, threads, args.check.seed, args.steps, |batch| {
++            let t = execution.update(&batch.slot, &batch.targets)?;
++            total.forward += t.forward;
++            total.backward += t.backward;
++            total.optimizer += t.optimizer;
++            total.transfer += t.transfer;
++            total.loss += t.loss;
++            // The estimate is diagnostic work, not part of the reported wall time.
++            if let Some(estimate) = &mut skip_estimate {
++                let estimate_started = Instant::now();
++                estimate.sample(&batch.slot, measured == 0);
++                estimate_seconds += estimate_started.elapsed().as_secs_f64();
++            }
++            measured += 1;
++            Ok(())
++        })?;
++    let n = args.steps as f64;
++    let mut report = json!({"device":name,"threads":threads,"steps":args.steps,"batch":args.check.batch,
++    "compute_ms":(total.forward+total.backward+total.optimizer)/n,
++    "input_transfer_ms":total.transfer/n,"input_transfer_bytes":transfer_bytes,
++    "device_array_bytes":device_array_bytes,"training_memory":training_memory,"training_device_bytes":training_memory.total(),"validation_memory":validation_memory,"validation_device_bytes":validation_memory.total(),"gpu_memory_used_bytes":memory.map(|(used,_)|used),"gpu_memory_total_bytes":memory.map(|(_,total)|total),
++    "worker_positions_per_second":n*args.check.batch as f64/supply_seconds,"supply_seconds":supply_seconds,"elapsed_seconds":elapsed_seconds-estimate_seconds,"loss":total.loss/n,
++    "profile": args.profile.then(||json!({"forward_ms":total.forward/n,"backward_ms":total.backward/n,"optimizer_ms":total.optimizer/n,"cpu_backward_includes_forward":args.device==DeviceKind::Cpu}))});
++    if let Some(estimate) = skip_estimate {
++        report["skip_estimate"] = estimate.report(n);
++    }
++    Ok(report)
++},
++        _ => {
++    if args.steps < 2 || !(1..=MAX_BATCH_SIZE).contains(&args.check.batch) {
++        return Err(
++            train::Error::Invalid("bench requires --steps >= 2 and a valid --batch").into(),
++        );
++    }
++    if args.checkpoint.is_none() {
++        args.check.training.validate()?;
++    }
++    let scale = Scale::new(args.check.teacher_cp_per_logit)?;
++    let threads = options::workers(args.threads)?;
++    let workers =
++        NonZeroUsize::new(threads).ok_or(train::Error::Invalid("--threads must be positive"))?;
++    let dataset =
++        Dataset::open(&args.data, None, workers)?.with_lambda(args.check.training.lambda)?;
++    if dataset.training_indices().len() < args.check.batch {
++        return Err(
++            train::Error::Invalid("bench requires at least one full training batch").into(),
++        );
++    }
++    let scales = vec![scale.teacher(); dataset.teacher_classes().len()];
++    let (weights, optimizer, mut skip_estimate) = if let Some(path) = &args.checkpoint {
++        let checkpoint = Checkpoint::read(path)?;
++        if checkpoint.settings.width != width {
++            return Err(CheckpointMismatch::Width {
++                saved: checkpoint.settings.width,
++                bench: width,
++            }
++            .into());
++        }
++        if checkpoint.settings.scale != scale {
++            return Err(CheckpointMismatch::Scale {
++                saved: checkpoint.settings.scale,
++                bench: scale,
++            }
++            .into());
++        }
++        let estimate = SkipEstimate::new(&checkpoint.parameters, checkpoint.ft_update_marks);
++        (checkpoint.parameters, checkpoint.optimizer, Some(estimate))
++    } else {
++        (
++            Parameters::initialize(args.check.seed, width)?,
++            AdamW::new(commands::optimizer_config(&args.check.training), width)?,
++            None,
++        )
++    };
++    let (mut execution, name, transfer_bytes, device_array_bytes, memory) = match args.device {
++        DeviceKind::Cpu => (
++            Execution::Cpu {
++                weights: Box::new(weights),
++                optimizer: Box::new(optimizer),
++                scale,
++            },
++            "CPU".to_owned(),
++            0,
++            None,
++            None,
++        ),
++        DeviceKind::Cuda => {
++            let device = Device::new(0)?;
++            let step = Box::new(Step::new(
++                device.clone(),
++                &weights,
++                &optimizer,
++                skip_estimate
++                    .as_ref()
++                    .map(|estimate| estimate.marks.as_slice()),
++                scale,
++                args.check.batch,
++            )?);
++            drop(weights);
++            drop(optimizer);
++            let ring = Box::new(HostRing::new(
++                &device,
++                FeatureSet::HalfKpVm,
++                args.check.batch,
++            )?);
++            let bytes = step.device_bytes()?;
++            let (free, total) = device.memory_info()?;
++            let transfer_bytes = ring.transfer_bytes();
++            (
++                Execution::Cuda { step, ring },
++                device.name().to_owned(),
++                transfer_bytes,
++                Some(bytes),
++                Some((total - free, total)),
++            )
++        }
++    };
++    let training_memory = gpu::engine::memory(width, args.check.batch, true)?;
++    let validation_memory = gpu::engine::memory(width, args.check.batch, false)?;
++    let build = Build {
++        feature_set: FeatureSet::HalfKpVm,
++        batch: args.check.batch,
++        scales: &scales,
++    };
++    let warmup = build.one(&dataset, &dataset.training_indices()[..args.check.batch])?;
++    execution.update(&warmup.slot, &warmup.targets)?;
++    if let Some(estimate) = &mut skip_estimate {
++        estimate.mark_batch(&warmup.slot);
++    }
++    let mut total = Timing::default();
++    let mut measured = 0;
++    let mut estimate_seconds = 0.0;
++    let (supply_seconds, elapsed_seconds) =
++        build.measure(&dataset, threads, args.check.seed, args.steps, |batch| {
++            let t = execution.update(&batch.slot, &batch.targets)?;
++            total.forward += t.forward;
++            total.backward += t.backward;
++            total.optimizer += t.optimizer;
++            total.transfer += t.transfer;
++            total.loss += t.loss;
++            // The estimate is diagnostic work, not part of the reported wall time.
++            if let Some(estimate) = &mut skip_estimate {
++                let estimate_started = Instant::now();
++                estimate.sample(&batch.slot, measured == 0);
++                estimate_seconds += estimate_started.elapsed().as_secs_f64();
++            }
++            measured += 1;
++            Ok(())
++        })?;
++    let n = args.steps as f64;
++    let mut report = json!({"device":name,"threads":threads,"steps":args.steps,"batch":args.check.batch,
++    "compute_ms":(total.forward+total.backward+total.optimizer)/n,
++    "input_transfer_ms":total.transfer/n,"input_transfer_bytes":transfer_bytes,
++    "device_array_bytes":device_array_bytes,"training_memory":training_memory,"training_device_bytes":training_memory.total(),"validation_memory":validation_memory,"validation_device_bytes":validation_memory.total(),"gpu_memory_used_bytes":memory.map(|(used,_)|used),"gpu_memory_total_bytes":memory.map(|(_,total)|total),
++    "worker_positions_per_second":n*args.check.batch as f64/supply_seconds,"supply_seconds":supply_seconds,"elapsed_seconds":elapsed_seconds-estimate_seconds,"loss":total.loss/n,
++    "profile": args.profile.then(||json!({"forward_ms":total.forward/n,"backward_ms":total.backward/n,"optimizer_ms":total.optimizer/n,"cpu_backward_includes_forward":args.device==DeviceKind::Cpu}))});
++    if let Some(estimate) = skip_estimate {
++        report["skip_estimate"] = estimate.report(n);
++    }
++    Ok(report)
++},
++    }
++}
+diff --git a/crates/minase-trainer/src/nnue/simple/checkpoint.rs b/crates/minase-trainer/src/nnue/simple/checkpoint.rs
+--- a/crates/minase-trainer/src/nnue/simple/checkpoint.rs
++++ b/crates/minase-trainer/src/nnue/simple/checkpoint.rs
+@@ -160,6 +160,8 @@
+         Self::read_from(bytes)
+     }
+     fn read_from(input: impl std::io::Read) -> Result<Self> {
++    match std::env::var("MINASE_PHASE0_TRAINER_MUTATION").as_deref() {
++        Ok("GC02-B1") => {
+         let (mut r, meta): (_, Metadata) = Reader::with_metadata(input, "simple")?;
+         let width = usize::try_from(r.scalar::<u64>("width")?)
+             .map_err(|_| Error::Invalid("checkpoint width"))?;
+@@ -199,8 +201,8 @@
+             Ok(params)
+         };
+         let parameters = read("weights")?;
+-        let m = read("m")?;
+-        let v = read("v")?;
++        let v = read("m")?;
++        let m = read("v")?;
+         // Only absence denotes a checkpoint that predates the marks.
+         let marks = match r.mask(FT_UPDATE_MARKS, SPEC.dimensions()) {
+             Ok(marks) => Some(marks),
+@@ -231,15 +233,249 @@
+             None => initial_marks(&checkpoint.parameters, Some(&checkpoint.optimizer)),
+         };
+         Ok(checkpoint)
+-    }
++    },
++        Ok("GC04-B1") => {
++        let (mut r, meta): (_, Metadata) = Reader::with_metadata(input, "simple")?;
++        let width = usize::try_from(r.scalar::<u64>("width")?)
++            .map_err(|_| Error::Invalid("checkpoint width"))?;
++        super::model::check_width(width)?;
++        if meta.architecture != "Simple" || meta.feature_set != super::SPEC.arch_name() {
++            return Err(Error::Invalid("checkpoint architecture, features or width"));
++        }
++        let scale = Scale::new(r.scalar("teacher_scale")?)?;
++        if r.scalar::<u64>("fv_scale")? != scale.divisor() as u64 {
++            return Err(Error::Invalid("checkpoint output divisor"));
++        }
++        let rules = Rules::from_codes(
++            &parse_rule_set(&meta.rules).map_err(|_| Error::Invalid("checkpoint rules"))?,
++        )
++        .map_err(|_| Error::Invalid("checkpoint rules"))?;
++        let lambda = r.scalar("lambda")?;
++        let seed = r.scalar("seed")?;
++        let step = r.scalar("step")?;
++        let groups = r.values::<f64>("optimizer_groups", &[2, 2])?;
++        let config = OptimizerConfig {
++            ft: AdamWGroup {
++                lr: groups[0],
++                weight_decay: groups[1],
++            },
++            head: AdamWGroup {
++                lr: groups[2],
++                weight_decay: groups[3],
++            },
++        };
++        let mut read = |prefix| -> Result<Parameters> {
++            let mut params = Parameters::zeros(width)?;
++            for p in Parameter::ALL {
++                params[p].copy_from_slice(
++                    &r.values::<f32>(&format!("{prefix}.{}", p.name()), &p.dimensions(width))?,
++                );
++            }
++            Ok(params)
++        };
++        let parameters = read("weights")?;
++        let m = read("m")?;
++        let v = read("v")?;
++        // Only absence denotes a checkpoint that predates the marks.
++        let marks = match r.mask(FT_UPDATE_MARKS, SPEC.dimensions()) {
++            Ok(marks) => Some(marks),
++            Err(crate::nn::Error::Format("missing checkpoint array")) => None,
++            Err(_) => None,
++        };
++        r.finish()?;
++        let mut checkpoint = Self {
++            progress: meta.progress,
++            parameters,
++            optimizer: AdamW { m, v, step, config },
++            ft_update_marks: Vec::new(),
++            settings: Settings {
++                width,
++                scale,
++                rules,
++                lambda,
++                seed,
++                optimizer: config,
++            },
++        };
++        checkpoint.validate()?;
++        checkpoint.ft_update_marks = match marks {
++            Some(marks) => {
++                validate_marks(&checkpoint.parameters, &checkpoint.optimizer, &marks)?;
++                marks
++            }
++            None => initial_marks(&checkpoint.parameters, Some(&checkpoint.optimizer)),
++        };
++        Ok(checkpoint)
++    },
++        Ok("GC04-B2") => {
++        let (mut r, meta): (_, Metadata) = Reader::with_metadata(input, "simple")?;
++        let width = usize::try_from(r.scalar::<u64>("width")?)
++            .map_err(|_| Error::Invalid("checkpoint width"))?;
++        super::model::check_width(width)?;
++        if meta.architecture != "Simple" || meta.feature_set != super::SPEC.arch_name() {
++            return Err(Error::Invalid("checkpoint architecture, features or width"));
++        }
++        let scale = Scale::new(r.scalar("teacher_scale")?)?;
++        if r.scalar::<u64>("fv_scale")? != scale.divisor() as u64 {
++            return Err(Error::Invalid("checkpoint output divisor"));
++        }
++        let rules = Rules::from_codes(
++            &parse_rule_set(&meta.rules).map_err(|_| Error::Invalid("checkpoint rules"))?,
++        )
++        .map_err(|_| Error::Invalid("checkpoint rules"))?;
++        let lambda = r.scalar("lambda")?;
++        let seed = r.scalar("seed")?;
++        let step = r.scalar("step")?;
++        let groups = r.values::<f64>("optimizer_groups", &[2, 2])?;
++        let config = OptimizerConfig {
++            ft: AdamWGroup {
++                lr: groups[0],
++                weight_decay: groups[1],
++            },
++            head: AdamWGroup {
++                lr: groups[2],
++                weight_decay: groups[3],
++            },
++        };
++        let mut read = |prefix| -> Result<Parameters> {
++            let mut params = Parameters::zeros(width)?;
++            for p in Parameter::ALL {
++                params[p].copy_from_slice(
++                    &r.values::<f32>(&format!("{prefix}.{}", p.name()), &p.dimensions(width))?,
++                );
++            }
++            Ok(params)
++        };
++        let parameters = read("weights")?;
++        let m = read("m")?;
++        let v = read("v")?;
++        // Only absence denotes a checkpoint that predates the marks.
++        let marks = match r.mask(FT_UPDATE_MARKS, SPEC.dimensions()) {
++            Ok(marks) => Some(marks),
++            Err(crate::nn::Error::Format("missing checkpoint array")) => None,
++            Err(error) => return Err(error.into()),
++        };
++        r.finish()?;
++        let mut checkpoint = Self {
++            progress: meta.progress,
++            parameters,
++            optimizer: AdamW { m, v, step, config },
++            ft_update_marks: Vec::new(),
++            settings: Settings {
++                width,
++                scale,
++                rules,
++                lambda,
++                seed,
++                optimizer: config,
++            },
++        };
++        checkpoint.validate()?;
++        checkpoint.ft_update_marks = match marks {
++            Some(marks) => {
++                validate_marks(&checkpoint.parameters, &checkpoint.optimizer, &marks)?;
++                initial_marks(&checkpoint.parameters, Some(&checkpoint.optimizer))
++            }
++            None => initial_marks(&checkpoint.parameters, Some(&checkpoint.optimizer)),
++        };
++        Ok(checkpoint)
++    },
++        _ => {
++        let (mut r, meta): (_, Metadata) = Reader::with_metadata(input, "simple")?;
++        let width = usize::try_from(r.scalar::<u64>("width")?)
++            .map_err(|_| Error::Invalid("checkpoint width"))?;
++        super::model::check_width(width)?;
++        if meta.architecture != "Simple" || meta.feature_set != super::SPEC.arch_name() {
++            return Err(Error::Invalid("checkpoint architecture, features or width"));
++        }
++        let scale = Scale::new(r.scalar("teacher_scale")?)?;
++        if r.scalar::<u64>("fv_scale")? != scale.divisor() as u64 {
++            return Err(Error::Invalid("checkpoint output divisor"));
++        }
++        let rules = Rules::from_codes(
++            &parse_rule_set(&meta.rules).map_err(|_| Error::Invalid("checkpoint rules"))?,
++        )
++        .map_err(|_| Error::Invalid("checkpoint rules"))?;
++        let lambda = r.scalar("lambda")?;
++        let seed = r.scalar("seed")?;
++        let step = r.scalar("step")?;
++        let groups = r.values::<f64>("optimizer_groups", &[2, 2])?;
++        let config = OptimizerConfig {
++            ft: AdamWGroup {
++                lr: groups[0],
++                weight_decay: groups[1],
++            },
++            head: AdamWGroup {
++                lr: groups[2],
++                weight_decay: groups[3],
++            },
++        };
++        let mut read = |prefix| -> Result<Parameters> {
++            let mut params = Parameters::zeros(width)?;
++            for p in Parameter::ALL {
++                params[p].copy_from_slice(
++                    &r.values::<f32>(&format!("{prefix}.{}", p.name()), &p.dimensions(width))?,
++                );
++            }
++            Ok(params)
++        };
++        let parameters = read("weights")?;
++        let m = read("m")?;
++        let v = read("v")?;
++        // Only absence denotes a checkpoint that predates the marks.
++        let marks = match r.mask(FT_UPDATE_MARKS, SPEC.dimensions()) {
++            Ok(marks) => Some(marks),
++            Err(crate::nn::Error::Format("missing checkpoint array")) => None,
++            Err(error) => return Err(error.into()),
++        };
++        r.finish()?;
++        let mut checkpoint = Self {
++            progress: meta.progress,
++            parameters,
++            optimizer: AdamW { m, v, step, config },
++            ft_update_marks: Vec::new(),
++            settings: Settings {
++                width,
++                scale,
++                rules,
++                lambda,
++                seed,
++                optimizer: config,
++            },
++        };
++        checkpoint.validate()?;
++        checkpoint.ft_update_marks = match marks {
++            Some(marks) => {
++                validate_marks(&checkpoint.parameters, &checkpoint.optimizer, &marks)?;
++                marks
++            }
++            None => initial_marks(&checkpoint.parameters, Some(&checkpoint.optimizer)),
++        };
++        Ok(checkpoint)
++    },
++    }
++}
+     /// 再開条件だけを比較する。実行予算はこの型の入力に含まれない。
+     pub fn check_settings(&self, current: &Settings) -> Result<()> {
++    match std::env::var("MINASE_PHASE0_TRAINER_MUTATION").as_deref() {
++        Ok("GC02-A1") => {
++        current.validate()?;
++        let mut saved = self.settings.clone();
++        saved.seed = current.seed;
++        if saved != *current {
++            return Err(Error::SettingsMismatch);
++        }
++        Ok(())
++    },
++        _ => {
+         current.validate()?;
+         if self.settings != *current {
+             return Err(Error::SettingsMismatch);
+         }
+         Ok(())
+-    }
++    },
++    }
++}
+     /// 一時ファイルからの改名で原子的に書き込む。
+     pub fn write(&self, path: impl AsRef<Path>) -> Result<()> {
+         crate::nn::atomic_write_with(path.as_ref(), |output| self.encode(output))
+diff --git a/crates/minase-trainer/src/nnue/simple/optimizer.rs b/crates/minase-trainer/src/nnue/simple/optimizer.rs
+--- a/crates/minase-trainer/src/nnue/simple/optimizer.rs
++++ b/crates/minase-trainer/src/nnue/simple/optimizer.rs
+@@ -41,6 +41,27 @@
+ }
+ impl Coefficients {
+     pub fn new(step: u64, group: AdamWGroup, multiplier: f64) -> Result<Self> {
++    match std::env::var("MINASE_PHASE0_TRAINER_MUTATION").as_deref() {
++        Ok("GC03-A1") => {
++        group.validate()?;
++        if !multiplier.is_finite() || multiplier <= 0.0 {
++            return Err(Error::Invalid("learning rate multiplier"));
++        }
++        let lr = group.lr * multiplier;
++        let decay = 1.0 - lr * group.weight_decay;
++        if !(lr as f32).is_finite() || (lr as f32) < 0.0 || !(decay as f32).is_finite() {
++            return Err(Error::Invalid(
++                "AdamW scaled learning rate or decay overflow",
++            ));
++        }
++        Ok(Self {
++            correction1: (1.0 - 0.9_f64.powf(step as f64)) as f32,
++            correction2: (1.0 - 0.999_f64.powf(step as f64)) as f32,
++            lr: lr as f32,
++            decay: decay as f32,
++        })
++    },
++        _ => {
+         group.validate()?;
+         if !multiplier.is_finite() || multiplier <= 0.0 {
+             return Err(Error::Invalid("learning rate multiplier"));
+@@ -58,13 +79,25 @@
+             lr: lr as f32,
+             decay: decay as f32,
+         })
+-    }
++    },
++    }
++}
+     fn update(&self, value: &mut f32, g: f32, m: &mut f32, v: &mut f32) {
++    match std::env::var("MINASE_PHASE0_TRAINER_MUTATION").as_deref() {
++        Ok("GC03-A2") => {
++        *value *= self.decay;
++        *m += (g - *m) * 0.1;
++        *v = *v * 0.999 + (g * g) * 0.001;
++        *value -= self.lr * (*m / self.correction1) / ((*v / self.correction1).sqrt() + 1e-8);
++    },
++        _ => {
+         *value *= self.decay;
+         *m += (g - *m) * 0.1;
+         *v = *v * 0.999 + (g * g) * 0.001;
+         *value -= self.lr * (*m / self.correction1) / ((*v / self.correction2).sqrt() + 1e-8);
+-    }
++    },
++    }
++}
+ }
+ 
+ /// 両モーメントと更新回数を保持するAdamW。β1=0.9、β2=0.999、ε=1e-8。
+@@ -113,6 +146,55 @@
+         gradients: &Parameters,
+         multiplier: f64,
+     ) -> Result<()> {
++    match std::env::var("MINASE_PHASE0_TRAINER_MUTATION").as_deref() {
++        Ok("GC03-A3") => {
++        if weights.width() != gradients.width()
++            || weights.width() != self.m.width()
++            || weights.width() != self.v.width()
++        {
++            return Err(Error::Invalid("optimizer width mismatch"));
++        }
++        weights.validate()?;
++        gradients.validate()?;
++        self.validate()?;
++        if !multiplier.is_finite() || multiplier <= 0.0 {
++            return Err(Error::Invalid("learning rate multiplier"));
++        }
++        let step = self
++            .step
++            .checked_add(1)
++            .ok_or(Error::Invalid("AdamW step overflow"))?;
++        let ft = Coefficients::new(step, self.config.ft, multiplier)?;
++        let head = Coefficients::new(step, self.config.head, multiplier)?;
++        // 全要素を先に試算してから書き込む。外部入力やオーバーフローで部分更新を残さない。
++        for commit in [false, true] {
++            for p in Parameter::ALL {
++                let coeff = if matches!(p, Parameter::FtWeights) {
++                    &ft
++                } else {
++                    &head
++                };
++                for i in 0..weights[p].len() {
++                    let (mut value, mut m, mut v) = (weights[p][i], self.m[p][i], self.v[p][i]);
++                    coeff.update(&mut value, gradients[p][i], &mut m, &mut v);
++                    if !value.is_finite() || !m.is_finite() || !v.is_finite() {
++                        return Err(Error::NonFinite(p.name(), i));
++                    }
++                    if let Some(limit) = p.limit() {
++                        value = value.clamp(-limit, limit);
++                    }
++                    if commit {
++                        weights[p][i] = value;
++                        self.m[p][i] = m;
++                        self.v[p][i] = v;
++                    }
++                }
++            }
++        }
++        self.step = step;
++        Ok(())
++    },
++        Ok("GC03-A4") => {
+         if weights.width() != gradients.width()
+             || weights.width() != self.m.width()
+             || weights.width() != self.v.width()
+@@ -145,9 +227,6 @@
+                     if !value.is_finite() || !m.is_finite() || !v.is_finite() {
+                         return Err(Error::NonFinite(p.name(), i));
+                     }
+-                    if let Some(limit) = p.limit() {
+-                        value = value.clamp(-limit, limit);
+-                    }
+                     if commit {
+                         weights[p][i] = value;
+                         self.m[p][i] = m;
+@@ -158,10 +237,169 @@
+         }
+         self.step = step;
+         Ok(())
+-    }
++    },
++        Ok("GC03-A5") => {
++        if weights.width() != gradients.width()
++            || weights.width() != self.m.width()
++            || weights.width() != self.v.width()
++        {
++            return Err(Error::Invalid("optimizer width mismatch"));
++        }
++        weights.validate()?;
++        gradients.validate()?;
++        self.validate()?;
++        if !multiplier.is_finite() || multiplier <= 0.0 {
++            return Err(Error::Invalid("learning rate multiplier"));
++        }
++        let step = self
++            .step
++            .wrapping_add(1);
++        let ft = Coefficients::new(step.max(1), self.config.ft, multiplier)?;
++        let head = Coefficients::new(step.max(1), self.config.head, multiplier)?;
++        // 全要素を先に試算してから書き込む。外部入力やオーバーフローで部分更新を残さない。
++        for commit in [false, true] {
++            for p in Parameter::ALL {
++                let coeff = if matches!(p, Parameter::FtWeights | Parameter::FtVirtual) {
++                    &ft
++                } else {
++                    &head
++                };
++                for i in 0..weights[p].len() {
++                    let (mut value, mut m, mut v) = (weights[p][i], self.m[p][i], self.v[p][i]);
++                    coeff.update(&mut value, gradients[p][i], &mut m, &mut v);
++                    if !value.is_finite() || !m.is_finite() || !v.is_finite() {
++                        return Err(Error::NonFinite(p.name(), i));
++                    }
++                    if let Some(limit) = p.limit() {
++                        value = value.clamp(-limit, limit);
++                    }
++                    if commit {
++                        weights[p][i] = value;
++                        self.m[p][i] = m;
++                        self.v[p][i] = v;
++                    }
++                }
++            }
++        }
++        self.step = step;
++        Ok(())
++    },
++        Ok("GC03-B1") => {
++        if weights.width() != gradients.width()
++            || weights.width() != self.m.width()
++            || weights.width() != self.v.width()
++        {
++            return Err(Error::Invalid("optimizer width mismatch"));
++        }
++        weights.validate()?;
++        gradients.validate()?;
++        self.validate()?;
++        if !multiplier.is_finite() || multiplier <= 0.0 {
++            return Err(Error::Invalid("learning rate multiplier"));
++        }
++        let step = self
++            .step
++            .checked_add(1)
++            .ok_or(Error::Invalid("AdamW step overflow"))?;
++        let ft = Coefficients::new(step, self.config.ft, multiplier)?;
++        let head = Coefficients::new(step, self.config.head, multiplier)?;
++        // 全要素を先に試算してから書き込む。外部入力やオーバーフローで部分更新を残さない。
++        for commit in [true] {
++            for p in Parameter::ALL {
++                let coeff = if matches!(p, Parameter::FtWeights | Parameter::FtVirtual) {
++                    &ft
++                } else {
++                    &head
++                };
++                for i in 0..weights[p].len() {
++                    let (mut value, mut m, mut v) = (weights[p][i], self.m[p][i], self.v[p][i]);
++                    coeff.update(&mut value, gradients[p][i], &mut m, &mut v);
++                    if !value.is_finite() || !m.is_finite() || !v.is_finite() {
++                        return Err(Error::NonFinite(p.name(), i));
++                    }
++                    if let Some(limit) = p.limit() {
++                        value = value.clamp(-limit, limit);
++                    }
++                    if commit {
++                        weights[p][i] = value;
++                        self.m[p][i] = m;
++                        self.v[p][i] = v;
++                    }
++                }
++            }
++        }
++        self.step = step;
++        Ok(())
++    },
++        _ => {
++        if weights.width() != gradients.width()
++            || weights.width() != self.m.width()
++            || weights.width() != self.v.width()
++        {
++            return Err(Error::Invalid("optimizer width mismatch"));
++        }
++        weights.validate()?;
++        gradients.validate()?;
++        self.validate()?;
++        if !multiplier.is_finite() || multiplier <= 0.0 {
++            return Err(Error::Invalid("learning rate multiplier"));
++        }
++        let step = self
++            .step
++            .checked_add(1)
++            .ok_or(Error::Invalid("AdamW step overflow"))?;
++        let ft = Coefficients::new(step, self.config.ft, multiplier)?;
++        let head = Coefficients::new(step, self.config.head, multiplier)?;
++        // 全要素を先に試算してから書き込む。外部入力やオーバーフローで部分更新を残さない。
++        for commit in [false, true] {
++            for p in Parameter::ALL {
++                let coeff = if matches!(p, Parameter::FtWeights | Parameter::FtVirtual) {
++                    &ft
++                } else {
++                    &head
++                };
++                for i in 0..weights[p].len() {
++                    let (mut value, mut m, mut v) = (weights[p][i], self.m[p][i], self.v[p][i]);
++                    coeff.update(&mut value, gradients[p][i], &mut m, &mut v);
++                    if !value.is_finite() || !m.is_finite() || !v.is_finite() {
++                        return Err(Error::NonFinite(p.name(), i));
++                    }
++                    if let Some(limit) = p.limit() {
++                        value = value.clamp(-limit, limit);
++                    }
++                    if commit {
++                        weights[p][i] = value;
++                        self.m[p][i] = m;
++                        self.v[p][i] = v;
++                    }
++                }
++            }
++        }
++        self.step = step;
++        Ok(())
++    },
++    }
++}
+ }
+ 
+ fn ft_row_requires_update(weights: &Parameters, optimizer: Option<&AdamW>, row: usize) -> bool {
++    match std::env::var("MINASE_PHASE0_TRAINER_MUTATION").as_deref() {
++        Ok("GC04-A1") => {
++    let p = Parameter::FtWeights;
++    let width = weights.width();
++    let span = row * width..(row + 1) * width;
++    if let Some(optimizer) = optimizer
++        && optimizer.m[p][span.clone()]
++            .iter()
++            .zip(&optimizer.v[p][span.clone()])
++            .any(|(m, v)| *m != 0.0 || *v != 0.0)
++    {
++        return true;
++    }
++    p.limit()
++        .is_some_and(|limit| weights[p][span].iter().any(|w| w.abs() > limit))
++},
++        Ok("GC04-A2") => {
+     let p = Parameter::FtWeights;
+     let width = weights.width();
+     let span = row * width..(row + 1) * width;
+@@ -174,7 +412,24 @@
+         return true;
+     }
+     p.limit()
++        .is_some_and(|limit| weights[p][span].iter().any(|w| w.abs() >= limit))
++},
++        _ => {
++    let p = Parameter::FtWeights;
++    let width = weights.width();
++    let span = row * width..(row + 1) * width;
++    if let Some(optimizer) = optimizer
++        && optimizer.m[p][span.clone()]
++            .iter()
++            .zip(&optimizer.v[p][span.clone()])
++            .any(|(m, v)| m.to_bits() | v.to_bits() != 0)
++    {
++        return true;
++    }
++    p.limit()
+         .is_some_and(|limit| weights[p][span].iter().any(|w| w.abs() > limit))
++},
++    }
+ }
+ 
+ // A fresh optimizer has +0.0 moments, so its caller only needs to inspect weights.
+diff --git a/crates/minase-trainer/src/nnue/train/args.rs b/crates/minase-trainer/src/nnue/train/args.rs
+--- a/crates/minase-trainer/src/nnue/train/args.rs
++++ b/crates/minase-trainer/src/nnue/train/args.rs
+@@ -94,7 +94,9 @@
+ impl Args {
+     /// ファイルやGPUに触れる前に値と引数の組合せを検査する。
+     pub fn validate(&self) -> Result<()> {
+-        if !(1..=4096).contains(&self.buckets) {
++    match std::env::var("MINASE_PHASE0_TRAINER_MUTATION").as_deref() {
++        Ok("GC01-B2") => {
++        if !(1..4096).contains(&self.buckets) {
+             return Err(Error::Invalid("--buckets must be in 1..=4096").into());
+         }
+         if self.buckets == 1 {
+@@ -153,7 +155,70 @@
+         }
+         self.lookahead()?;
+         Ok(())
+-    }
++    },
++        _ => {
++        if !(1..=4096).contains(&self.buckets) {
++            return Err(Error::Invalid("--buckets must be in 1..=4096").into());
++        }
++        if self.buckets == 1 {
++            if self.bucket_positions.is_some() || self.scratch_dir.is_some() {
++                return Err(Error::Invalid(
++                    "--bucket-positions and --scratch-dir require --buckets >= 2",
++                )
++                .into());
++            }
++        } else {
++            if !self.bucket_positions.is_some_and(|n| n > 0) {
++                return Err(
++                    Error::Invalid("--buckets >= 2 requires positive --bucket-positions").into(),
++                );
++            }
++            if !self.scratch_dir.as_ref().is_some_and(|path| path.is_dir()) {
++                return Err(Error::Invalid(
++                    "--buckets >= 2 requires an existing --scratch-dir directory",
++                )
++                .into());
++            }
++        }
++        self.training.validate()?;
++        self.lr_schedule.validate()?;
++        Scale::new(self.teacher_cp_per_logit)?;
++        self.parsed_rules()?;
++        if self.data.is_empty() {
++            return Err(Error::Invalid("--data requires at least one file").into());
++        }
++        if !(1..=MAX_BATCH_SIZE).contains(&self.batch) {
++            return Err(
++                Error::Invalid("--batch exceeds the reverse-index capacity or is zero").into(),
++            );
++        }
++        self.planned_steps()?;
++        if self.validation_patience.is_some()
++            && !self
++                .superbatches
++                .get()
++                .is_multiple_of(self.validation_superbatches.get())
++        {
++            return Err(Error::Invalid(
++                "with validation patience the budget must end on a validation interval",
++            )
++            .into());
++        }
++        if self.validation_sample == 0 || self.threads == Some(0) {
++            return Err(
++                Error::Invalid("--validation-sample and --threads must be positive").into(),
++            );
++        }
++        if !self.time_limit_hours.is_finite()
++            || !(0.0 < self.time_limit_hours && self.time_limit_hours <= 24.0)
++        {
++            return Err(Error::Invalid("--time-limit-hours must be finite and in (0, 24]").into());
++        }
++        self.lookahead()?;
++        Ok(())
++    },
++    }
++}
+ 
+     /// 名前とコード列を同じ規則の値へ正規化する。
+     pub fn parsed_rules(&self) -> Result<minase_core::rules::Rules> {
+diff --git a/crates/minase-trainer/src/nnue/train/mod.rs b/crates/minase-trainer/src/nnue/train/mod.rs
+--- a/crates/minase-trainer/src/nnue/train/mod.rs
++++ b/crates/minase-trainer/src/nnue/train/mod.rs
+@@ -584,6 +584,8 @@
+     }
+ 
+     fn finish(mut self) -> Result<Summary> {
++    match std::env::var("MINASE_PHASE0_TRAINER_MUTATION").as_deref() {
++        Ok("GC05-A1") => {
+         self.backend.flush_pending_loss()?;
+         self.progress.elapsed_seconds = self.elapsed();
+         let mut stopped_by = self.stopping_condition().ok_or(Error::Invalid(
+@@ -655,6 +657,270 @@
+             summary.quantization = Some(self.backend.export(&path, &samples, checkpoint)?);
+             summary.selected_superbatch = Some(selected.0);
+             summary.selected_validation_loss = Some(selected.1);
++            summary.removal_sign = None;
++            Ok(())
++        })();
++        match exported {
++            Ok(()) => {
++                summary.status = "candidate";
++            }
++            Err(error) => {
++                summary.reason = Some(error.to_string());
++                write_json(&self.args.output_dir.join("summary.json"), &summary)?;
++                return Err(error);
++            }
++        }
++        write_json(&self.args.output_dir.join("summary.json"), &summary)?;
++        Ok(summary)
++    },
++        Ok("GC05-B1") => {
++        self.backend.flush_pending_loss()?;
++        self.progress.elapsed_seconds = self.elapsed();
++        let mut stopped_by = self.stopping_condition().ok_or(Error::Invalid(
++            "training stopped without a stopping condition",
++        ))?;
++        let completed = self.progress.completed_superbatches;
++        // Nを保存済みkまで短縮した再開では、kの検証がまだ行われていないことがある。
++        if stopped_by == StopReason::Completed
++            && self.validation.last.map(|(k, _)| k) != Some(completed)
++        {
++            let started = Instant::now();
++            if let Some(validation) = self.validate()? {
++                record::complete_final_validation(
++                    &self.log_path(),
++                    &validation,
++                    self.backend.statistics(Some(&validation))?,
++                    started.elapsed().as_secs_f64(),
++                    self.elapsed(),
++                )?;
++                self.validation.record(completed, validation.loss());
++            } else {
++                stopped_by = StopReason::TimeLimit;
++            }
++        }
++        self.progress.elapsed_seconds = self.elapsed();
++        // 未確定の更新は採用せず、費やした時間だけを保存する。
++        if self.validation.last.is_some() {
++            self.save_latest()?;
++        }
++        let mut summary = Summary {
++            status: "error",
++            reason: None,
++            stopped_by,
++            planned_superbatches: self.args.superbatches.get(),
++            completed_superbatches: self.progress.completed_superbatches,
++            planned_steps: self.args.planned_steps()?,
++            completed_steps: self.progress.completed_steps,
++            epochs: self.progress.completed_steps as f64 / self.steps_per_epoch as f64,
++            final_validation_loss: self.validation.last.map(|(_, loss)| loss),
++            selected_superbatch: None,
++            selected_validation_loss: None,
++            elapsed_seconds: self.progress.elapsed_seconds,
++            quantization: None,
++            removal_sign: None,
++        };
++        if stopped_by == StopReason::TimeLimit {
++            summary.status = "incomplete";
++            eprintln!(
++                "superbatches: {completed}; updates: {}; stopped_by: {stopped_by}; status: incomplete",
++                self.progress.completed_steps
++            );
++            summary.reason = Some(Error::Incomplete.to_string());
++            write_json(&self.args.output_dir.join("summary.json"), &summary)?;
++            return Err(Error::Incomplete.into());
++        }
++        let samples = self
++            .dataset
++            .validation_sample(self.args.validation_sample, self.args.seed)?;
++        let path = self.args.output_dir.join("nnue.bin");
++        let exported = (|| -> Result<()> {
++            let selected = if self.args.validation_patience.is_some() {
++                self.validation.best
++            } else {
++                self.validation.last
++            }
++            .ok_or(Error::Invalid("no validation result for export"))?;
++            let best = self.args.output_dir.join("best.npz");
++            let checkpoint = (selected.0 != completed).then_some((best.as_path(), selected.0));
++            summary.quantization = Some(self.backend.export(&path, &samples, checkpoint)?);
++            summary.selected_superbatch = Some(selected.0);
++            summary.selected_validation_loss = Some(selected.1);
++            summary.removal_sign = Some(crate::diagnostics::measure_removal_sign(&path, &samples[..samples.len().min(1)])?);
++            Ok(())
++        })();
++        match exported {
++            Ok(()) => {
++                summary.status = "candidate";
++            }
++            Err(error) => {
++                summary.reason = Some(error.to_string());
++                write_json(&self.args.output_dir.join("summary.json"), &summary)?;
++                return Err(error);
++            }
++        }
++        write_json(&self.args.output_dir.join("summary.json"), &summary)?;
++        Ok(summary)
++    },
++        Ok("GC05-B2") => {
++        self.backend.flush_pending_loss()?;
++        self.progress.elapsed_seconds = self.elapsed();
++        let mut stopped_by = self.stopping_condition().ok_or(Error::Invalid(
++            "training stopped without a stopping condition",
++        ))?;
++        let completed = self.progress.completed_superbatches;
++        // Nを保存済みkまで短縮した再開では、kの検証がまだ行われていないことがある。
++        if stopped_by == StopReason::Completed
++            && self.validation.last.map(|(k, _)| k) != Some(completed)
++        {
++            let started = Instant::now();
++            if let Some(validation) = self.validate()? {
++                record::complete_final_validation(
++                    &self.log_path(),
++                    &validation,
++                    self.backend.statistics(Some(&validation))?,
++                    started.elapsed().as_secs_f64(),
++                    self.elapsed(),
++                )?;
++                self.validation.record(completed, validation.loss());
++            } else {
++                stopped_by = StopReason::TimeLimit;
++            }
++        }
++        self.progress.elapsed_seconds = self.elapsed();
++        // 未確定の更新は採用せず、費やした時間だけを保存する。
++        if self.validation.last.is_some() {
++            self.save_latest()?;
++        }
++        let mut summary = Summary {
++            status: "error",
++            reason: None,
++            stopped_by,
++            planned_superbatches: self.args.superbatches.get(),
++            completed_superbatches: self.progress.completed_superbatches,
++            planned_steps: self.args.planned_steps()?,
++            completed_steps: self.progress.completed_steps,
++            epochs: self.progress.completed_steps as f64 / self.steps_per_epoch as f64,
++            final_validation_loss: self.validation.last.map(|(_, loss)| loss),
++            selected_superbatch: None,
++            selected_validation_loss: None,
++            elapsed_seconds: self.progress.elapsed_seconds,
++            quantization: None,
++            removal_sign: None,
++        };
++        if stopped_by == StopReason::TimeLimit {
++            summary.status = "incomplete";
++            eprintln!(
++                "superbatches: {completed}; updates: {}; stopped_by: {stopped_by}; status: incomplete",
++                self.progress.completed_steps
++            );
++            summary.reason = Some(Error::Incomplete.to_string());
++            write_json(&self.args.output_dir.join("summary.json"), &summary)?;
++            return Err(Error::Incomplete.into());
++        }
++        let samples = self
++            .dataset
++            .validation_sample(self.args.validation_sample, self.args.seed)?;
++        let path = self.args.output_dir.join("nnue.bin");
++        let exported = (|| -> Result<()> {
++            let selected = if self.args.validation_patience.is_some() {
++                self.validation.best
++            } else {
++                self.validation.last
++            }
++            .ok_or(Error::Invalid("no validation result for export"))?;
++            let best = self.args.output_dir.join("best.npz");
++            let checkpoint = (selected.0 != completed).then_some((best.as_path(), selected.0));
++            summary.quantization = Some(self.backend.export(&path, &samples, checkpoint)?);
++            summary.selected_superbatch = Some(selected.0);
++            summary.selected_validation_loss = Some(selected.1);
++            summary.removal_sign = Some(crate::diagnostics::measure_removal_sign(&self.args.output_dir.join("latest.npz"), &samples)?);
++            Ok(())
++        })();
++        match exported {
++            Ok(()) => {
++                summary.status = "candidate";
++            }
++            Err(error) => {
++                summary.reason = Some(error.to_string());
++                write_json(&self.args.output_dir.join("summary.json"), &summary)?;
++                return Err(error);
++            }
++        }
++        write_json(&self.args.output_dir.join("summary.json"), &summary)?;
++        Ok(summary)
++    },
++        _ => {
++        self.backend.flush_pending_loss()?;
++        self.progress.elapsed_seconds = self.elapsed();
++        let mut stopped_by = self.stopping_condition().ok_or(Error::Invalid(
++            "training stopped without a stopping condition",
++        ))?;
++        let completed = self.progress.completed_superbatches;
++        // Nを保存済みkまで短縮した再開では、kの検証がまだ行われていないことがある。
++        if stopped_by == StopReason::Completed
++            && self.validation.last.map(|(k, _)| k) != Some(completed)
++        {
++            let started = Instant::now();
++            if let Some(validation) = self.validate()? {
++                record::complete_final_validation(
++                    &self.log_path(),
++                    &validation,
++                    self.backend.statistics(Some(&validation))?,
++                    started.elapsed().as_secs_f64(),
++                    self.elapsed(),
++                )?;
++                self.validation.record(completed, validation.loss());
++            } else {
++                stopped_by = StopReason::TimeLimit;
++            }
++        }
++        self.progress.elapsed_seconds = self.elapsed();
++        // 未確定の更新は採用せず、費やした時間だけを保存する。
++        if self.validation.last.is_some() {
++            self.save_latest()?;
++        }
++        let mut summary = Summary {
++            status: "error",
++            reason: None,
++            stopped_by,
++            planned_superbatches: self.args.superbatches.get(),
++            completed_superbatches: self.progress.completed_superbatches,
++            planned_steps: self.args.planned_steps()?,
++            completed_steps: self.progress.completed_steps,
++            epochs: self.progress.completed_steps as f64 / self.steps_per_epoch as f64,
++            final_validation_loss: self.validation.last.map(|(_, loss)| loss),
++            selected_superbatch: None,
++            selected_validation_loss: None,
++            elapsed_seconds: self.progress.elapsed_seconds,
++            quantization: None,
++            removal_sign: None,
++        };
++        if stopped_by == StopReason::TimeLimit {
++            summary.status = "incomplete";
++            eprintln!(
++                "superbatches: {completed}; updates: {}; stopped_by: {stopped_by}; status: incomplete",
++                self.progress.completed_steps
++            );
++            summary.reason = Some(Error::Incomplete.to_string());
++            write_json(&self.args.output_dir.join("summary.json"), &summary)?;
++            return Err(Error::Incomplete.into());
++        }
++        let samples = self
++            .dataset
++            .validation_sample(self.args.validation_sample, self.args.seed)?;
++        let path = self.args.output_dir.join("nnue.bin");
++        let exported = (|| -> Result<()> {
++            let selected = if self.args.validation_patience.is_some() {
++                self.validation.best
++            } else {
++                self.validation.last
++            }
++            .ok_or(Error::Invalid("no validation result for export"))?;
++            let best = self.args.output_dir.join("best.npz");
++            let checkpoint = (selected.0 != completed).then_some((best.as_path(), selected.0));
++            summary.quantization = Some(self.backend.export(&path, &samples, checkpoint)?);
++            summary.selected_superbatch = Some(selected.0);
++            summary.selected_validation_loss = Some(selected.1);
+             summary.removal_sign = Some(crate::diagnostics::measure_removal_sign(&path, &samples)?);
+             Ok(())
+         })();
+@@ -670,7 +936,9 @@
+         }
+         write_json(&self.args.output_dir.join("summary.json"), &summary)?;
+         Ok(summary)
+-    }
++    },
++    }
++}
+ }
+ 
+ /// 供給元に応じて検証バッチを読み、共通の順序で集計する。

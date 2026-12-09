@@ -1,0 +1,11 @@
+--- a/crates/minase/src/eval/pst/fm.rs
++++ b/crates/minase/src/eval/pst/fm.rs
+@@ -97,7 +97,7 @@
+             return Err(Error::UnexpectedFmRank { actual: rank });
+         }
+         let exponent = u32::from_le_bytes(bytes[4..8].try_into().expect("validated FM length"));
+-        if exponent > 30 {
++        if exponent > 31 {
+             return Err(Error::InvalidFmExponent { actual: exponent });
+         }
+         let mut signs = [0; FM_RANK];

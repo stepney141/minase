@@ -210,3 +210,6 @@ pub(super) fn present_marks<'a>(
         .zip(batch.first_layer_inverse().starts().windows(2))
         .filter_map(|(mark, bounds)| (bounds[0] != bounds[1]).then_some(mark))
 }
+
+#[cfg(test)]
+mod tests;

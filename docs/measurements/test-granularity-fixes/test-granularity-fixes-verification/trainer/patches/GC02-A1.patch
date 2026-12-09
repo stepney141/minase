@@ -1,0 +1,14 @@
+diff --git a/crates/minase-trainer/src/nnue/simple/checkpoint.rs b/crates/minase-trainer/src/nnue/simple/checkpoint.rs
+--- a/crates/minase-trainer/src/nnue/simple/checkpoint.rs
++++ b/crates/minase-trainer/src/nnue/simple/checkpoint.rs
+@@ -43,7 +43,9 @@
+ 
+     pub(super) fn check_compatible(&self, current: &Self) -> Result<()> {
+         current.validate()?;
+-        if self != current {
++        let mut saved = (*self).clone();
++        saved.seed = current.seed;
++        if &saved != current {
+             return Err(Error::SettingsMismatch);
+         }
+         Ok(())

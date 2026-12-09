@@ -1,0 +1,12 @@
+diff --git a/docs/measurements/alphazero-inference-transfer/measure-generation.py b/docs/measurements/alphazero-inference-transfer/measure-generation.py
+--- a/docs/measurements/alphazero-inference-transfer/measure-generation.py
++++ b/docs/measurements/alphazero-inference-transfer/measure-generation.py
+@@ -76,7 +76,7 @@
+ 
+ 
+ def _integer(value: object, source: object) -> int:
+-    if type(value) is not int or value < 0:
++    if not isinstance(value, int) or value < 0:
+         raise ValueError(f"{source}: must be a nonnegative integer")
+     return value
+ 

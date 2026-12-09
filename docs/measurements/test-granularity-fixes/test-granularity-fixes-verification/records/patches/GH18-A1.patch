@@ -1,0 +1,12 @@
+diff --git a/crates/minase/src/bin/minase/selfplay_gen/output.rs b/crates/minase/src/bin/minase/selfplay_gen/output.rs
+--- a/crates/minase/src/bin/minase/selfplay_gen/output.rs
++++ b/crates/minase/src/bin/minase/selfplay_gen/output.rs
+@@ -1269,7 +1269,7 @@
+             .header
+             .encode_with_counts(game_count, entry_count),
+     )?;
+-    for chunk in 0..conditions.config.chunk_count() {
++    for chunk in (0..conditions.config.chunk_count()).rev() {
+         let mut source = File::open(directory.join(chunk_mnsd_name(chunk)))?;
+         source.seek(SeekFrom::Start(
+             u64::try_from(HEADER_LEN).map_err(|_| OutputError::StatisticsOverflow)?,

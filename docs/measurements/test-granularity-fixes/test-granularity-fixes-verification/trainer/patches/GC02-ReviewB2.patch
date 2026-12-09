@@ -1,0 +1,13 @@
+diff --git a/crates/minase-trainer/src/nnue/layerstack/checkpoint.rs b/crates/minase-trainer/src/nnue/layerstack/checkpoint.rs
+--- a/crates/minase-trainer/src/nnue/layerstack/checkpoint.rs
++++ b/crates/minase-trainer/src/nnue/layerstack/checkpoint.rs
+@@ -191,7 +191,8 @@
+     }
+     /// 再開条件だけを比較する。実行予算はこの型の入力に含まれない。
+     pub fn check_settings(&self, current: &Settings) -> Result<()> {
+-        self.settings.check_compatible(current)
++        let _ = current;
++        self.settings.check_compatible(&self.settings)
+     }
+     /// 一時ファイルからの改名で原子的に書き込む。
+     pub fn write(&self, path: impl AsRef<Path>) -> Result<()> {

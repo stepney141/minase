@@ -1,0 +1,1347 @@
+diff -ruN orig/crates/minase/Cargo.toml work/crates/minase/Cargo.toml
+--- orig/crates/minase/Cargo.toml	2026-12-05 14:39:05.000000000 +0900
++++ work/crates/minase/Cargo.toml	2026-12-05 15:36:47.708040525 +0900
+@@ -80,6 +80,11 @@
+ path = "src/bin/minase/main.rs"
+ required-features = ["native"]
+ 
++[[bin]]
++name = "rep_approx_diag"
++path = "src/bin/rep_approx_diag.rs"
++required-features = ["native"]
++
+ [[test]]
+ name = "debugging_tools"
+ required-features = ["native"]
+diff -ruN orig/crates/minase/src/bin/rep_approx_diag.rs work/crates/minase/src/bin/rep_approx_diag.rs
+--- orig/crates/minase/src/bin/rep_approx_diag.rs	1970-01-01 09:00:00.000000000 +0900
++++ work/crates/minase/src/bin/rep_approx_diag.rs	2026-12-05 15:39:48.540658491 +0900
+@@ -0,0 +1,959 @@
++#![allow(missing_docs)]
++
++use std::collections::HashMap;
++use std::fs::{self, File};
++use std::hash::{DefaultHasher, Hash as _, Hasher as _};
++use std::io::BufReader;
++use std::num::NonZeroUsize;
++use std::path::{Path, PathBuf};
++use std::time::Instant;
++
++use minase::nn::output_cache::OutputCache;
++use minase::nn::{ExecutionProvider, Evaluator, Network, NnError, OnnxEvaluator, Query};
++use minase::search::SearchSnapshot;
++use minase::search::mcts::driver::{ApproxLeafCounts, DrawValue, Driver, Step};
++use minase::search::mcts::gumbel::Gumbel;
++use minase::search::mcts::puct::PuctConfig;
++use minase::search::mcts::tree::{ApproxProofStats, NodeState, SelectionRule};
++use minase::training::records::{Reader, Value};
++use minase_core::notation::usi;
++use minase_core::rng::{XorShift64, derive_seed};
++use minase_core::{Game, GameStatus, Move, Position, RuleCode, Rules};
++use serde::{Deserialize, Serialize};
++use sha2::{Digest, Sha256};
++
++const CP_PER_LOGIT: f32 = 1072.6529541015625;
++const PUCT_TREE_CAPACITY: usize = 256 * 1024 * 1024;
++const PUCT_CACHE_CAPACITY: NonZeroUsize = NonZeroUsize::new(128 * 1024 * 1024).unwrap();
++const SELFPLAY_TREE_CAPACITY: usize = 16 * 1024 * 1024;
++
++#[derive(Deserialize)]
++struct PairFile {
++    pair_number: u32,
++    opening: Opening,
++    games: Vec<MatchGame>,
++}
++
++#[derive(Deserialize)]
++struct Opening {
++    moves: Vec<String>,
++}
++
++#[derive(Deserialize)]
++struct MatchGame {
++    candidate_color: String,
++    turns: Vec<MatchTurn>,
++}
++
++#[derive(Deserialize)]
++struct MatchTurn {
++    side: String,
++    response: serde_json::Value,
++}
++
++#[derive(Deserialize)]
++struct SelfPlayConfig {
++    rules: String,
++    network_sha256: String,
++    seed: u64,
++}
++
++struct MemoEntry {
++    position: Box<Position>,
++    moves: Box<[Move]>,
++    logits: Vec<f32>,
++    value: f32,
++}
++
++struct MemoEvaluator {
++    inner: OnnxEvaluator,
++    max_batch: usize,
++    buckets: HashMap<u64, Vec<MemoEntry>>,
++    gpu_evals: u64,
++    memo_hits: u64,
++}
++
++impl MemoEvaluator {
++    fn new(
++        net_path: &Path,
++        cache_root: &Path,
++        batch_size: usize,
++    ) -> Result<(Self, String), Box<dyn std::error::Error>> {
++        let network = Network::read(net_path)?;
++        let sha_hex = network
++            .sha256()
++            .iter()
++            .map(|b| format!("{b:02x}"))
++            .collect::<String>();
++        let max_batch = NonZeroUsize::new(batch_size).expect("batch_size > 0");
++        let provider = ExecutionProvider::TensorRt {
++            cache_root: cache_root.to_path_buf(),
++            device_id: 0,
++        };
++        let inner = OnnxEvaluator::new(&network, &provider, max_batch)?;
++        Ok((
++            Self {
++                inner,
++                max_batch: batch_size,
++                buckets: HashMap::new(),
++                gpu_evals: 0,
++                memo_hits: 0,
++            },
++            sha_hex,
++        ))
++    }
++
++    fn clear(&mut self) {
++        self.buckets.clear();
++    }
++
++    fn find(&self, hash: u64, position: &Position, moves: &[Move]) -> Option<(&[f32], f32)> {
++        let entries = self.buckets.get(&hash)?;
++        for entry in entries {
++            if entry.moves.as_ref() == moves && entry.position.as_ref() == position {
++                return Some((&entry.logits, entry.value));
++            }
++        }
++        None
++    }
++
++    fn evaluate_pairs(
++        &mut self,
++        pairs: &[(Box<Position>, Vec<Move>)],
++    ) -> Result<Vec<(Vec<f32>, f32)>, NnError> {
++        let mut results: Vec<Option<(Vec<f32>, f32)>> = vec![None; pairs.len()];
++        let mut missing_indices = Vec::new();
++        for (i, (pos, moves)) in pairs.iter().enumerate() {
++            let query = Query {
++                position: pos,
++                moves,
++            };
++            let hash = query_hash(&query);
++            if let Some((logits, value)) = self.find(hash, pos, moves) {
++                let out = (logits.to_vec(), value);
++                self.memo_hits += 1;
++                results[i] = Some(out);
++            } else {
++                missing_indices.push(i);
++            }
++        }
++        for chunk in missing_indices.chunks(self.max_batch) {
++            let mut unique_indices = Vec::new();
++            let mut local_map: Vec<usize> = Vec::with_capacity(chunk.len());
++            for &idx in chunk {
++                let (pos, moves) = &pairs[idx];
++                if let Some((u_pos, _)) = unique_indices
++                    .iter()
++                    .enumerate()
++                    .find(|&(_, &u_idx): &(usize, &usize)| {
++                        pairs[u_idx].0 == *pos && pairs[u_idx].1 == *moves
++                    })
++                {
++                    local_map.push(u_pos);
++                } else {
++                    local_map.push(unique_indices.len());
++                    unique_indices.push(idx);
++                }
++            }
++            let queries: Vec<Query<'_>> = unique_indices
++                .iter()
++                .map(|&idx| Query {
++                    position: &pairs[idx].0,
++                    moves: &pairs[idx].1,
++                })
++                .collect();
++            let mut logits = Vec::new();
++            let mut values = Vec::new();
++            self.inner.evaluate(&queries, &mut logits, &mut values)?;
++            self.gpu_evals += queries.len() as u64;
++            let mut offset = 0usize;
++            let mut unique_outputs: Vec<(Vec<f32>, f32)> = Vec::with_capacity(queries.len());
++            for (&u_idx, &val) in unique_indices.iter().zip(&values) {
++                let (pos, moves) = &pairs[u_idx];
++                let len = moves.len();
++                let row_logits = logits[offset..offset + len].to_vec();
++                offset += len;
++                let hash = query_hash(&Query {
++                    position: pos,
++                    moves,
++                });
++                self.buckets.entry(hash).or_default().push(MemoEntry {
++                    position: pos.clone(),
++                    moves: moves.clone().into_boxed_slice(),
++                    logits: row_logits.clone(),
++                    value: val,
++                });
++                unique_outputs.push((row_logits, val));
++            }
++            for (&orig_idx, &u_pos) in chunk.iter().zip(&local_map) {
++                results[orig_idx] = Some(unique_outputs[u_pos].clone());
++            }
++        }
++        Ok(results
++            .into_iter()
++            .map(|opt| opt.expect("all queries populated"))
++            .collect())
++    }
++}
++
++fn query_hash(query: &Query<'_>) -> u64 {
++    let mut hasher = DefaultHasher::new();
++    query.position.zobrist().hash(&mut hasher);
++    query.moves.hash(&mut hasher);
++    hasher.finish()
++}
++
++struct SearchRunResult {
++    best_move: Move,
++    simulations: u64,
++    approx_counts: ApproxLeafCounts,
++    proof_stats: ApproxProofStats,
++}
++
++fn run_puct(
++    memo: &mut MemoEvaluator,
++    snapshot: SearchSnapshot,
++    nodes: u64,
++    batch_size: usize,
++    policy_temperature: f32,
++    puct: &PuctConfig,
++    draw: DrawValue,
++    approx_as_proof: bool,
++) -> Result<SearchRunResult, Box<dyn std::error::Error>> {
++    let mut driver = Driver::new(snapshot, PUCT_TREE_CAPACITY, draw)?;
++    driver.approx_as_proof = approx_as_proof;
++    let mut cache: OutputCache<Position, Move> = OutputCache::new(PUCT_CACHE_CAPACITY);
++    let rule = SelectionRule::Puct(puct);
++
++    let Step::Evaluate(root) = driver.select_leaf(rule)? else {
++        return Err("expected root evaluation".into());
++    };
++    let (root_path, root_pos, root_moves) = root.into_parts();
++    let root_out = memo.evaluate_pairs(&[(root_pos, root_moves)])?;
++    let (mut root_logits, root_val) = root_out.into_iter().next().unwrap();
++    for x in &mut root_logits {
++        *x /= policy_temperature;
++    }
++    driver.evaluate_path(&root_path, &root_logits, root_val)?;
++
++    while driver.simulations() < nodes && !matches!(driver.tree().root().state, NodeState::Proven(_))
++    {
++        let remaining = (nodes - driver.simulations()) as usize;
++        let width = batch_size.min(remaining);
++        if width == 0 {
++            break;
++        }
++        let mut used_slots = 0usize;
++        let mut out_of_order = 0usize;
++        let mut requests: Vec<(Box<Position>, Vec<Move>)> = Vec::new();
++        let mut pending: Vec<(Vec<usize>, usize)> = Vec::new();
++        let mut row_by_hash: HashMap<u64, Vec<usize>> = HashMap::new();
++        let mut hit_capacity = false;
++
++        while used_slots < width
++            && out_of_order < width.saturating_mul(2)
++            && driver.simulations() + (pending.len() as u64) < nodes
++            && !matches!(driver.tree().root().state, NodeState::Proven(_))
++        {
++            match driver.select_leaf(rule)? {
++                Step::BackedUp => {
++                    used_slots += 1;
++                }
++                Step::Collision => break,
++                Step::Capacity => {
++                    hit_capacity = true;
++                    break;
++                }
++                Step::Evaluate(req) => {
++                    let q = req.query();
++                    let hash = query_hash(&q);
++                    if let Some(hit) = cache.find(hash, q.position, q.moves) {
++                        let (logits, value) = cache.output(hit);
++                        let scaled: Vec<f32> =
++                            logits.iter().map(|l| l / policy_temperature).collect();
++                        driver.evaluate(&req, &scaled, value)?;
++                        out_of_order += 1;
++                        continue;
++                    }
++                    let mut dup_row = None;
++                    if let Some(rows) = row_by_hash.get(&hash) {
++                        for &r in rows {
++                            if requests[r].1 == q.moves && requests[r].0.as_ref() == q.position {
++                                dup_row = Some(r);
++                                break;
++                            }
++                        }
++                    }
++                    let (path, pos, moves) = req.into_parts();
++                    if let Some(prev_row) = dup_row {
++                        pending.push((path, prev_row));
++                        out_of_order += 1;
++                    } else {
++                        let row = requests.len();
++                        row_by_hash.entry(hash).or_default().push(row);
++                        requests.push((pos, moves));
++                        pending.push((path, row));
++                        used_slots += 1;
++                    }
++                }
++            }
++        }
++        if !requests.is_empty() {
++            let outputs = memo.evaluate_pairs(&requests)?;
++            for ((pos, moves), (logits, value)) in requests.into_iter().zip(&outputs) {
++                let hash = query_hash(&Query {
++                    position: &pos,
++                    moves: &moves,
++                });
++                cache.insert(hash, pos, moves, logits, *value);
++            }
++            for (path, row) in pending {
++                let (logits, value) = &outputs[row];
++                let scaled: Vec<f32> = logits.iter().map(|l| l / policy_temperature).collect();
++                driver.evaluate_path(&path, &scaled, *value)?;
++            }
++        } else if pending.is_empty() && used_slots == 0 && out_of_order == 0 {
++            break;
++        }
++        if hit_capacity {
++            break;
++        }
++    }
++
++    let best_move = driver.tree().best_move().ok_or("no best move at root")?;
++    Ok(SearchRunResult {
++        best_move,
++        simulations: driver.simulations(),
++        approx_counts: driver.approx_counts,
++        proof_stats: driver.tree().approx_proof_stats(),
++    })
++}
++
++#[derive(Serialize, Default)]
++struct ExampleRecord {
++    game_label: String,
++    ply: usize,
++    base_move: String,
++    cand_move: String,
++    base_simulations: u64,
++    cand_simulations: u64,
++    root_approx_source: u8,
++    path_parent_win: u64,
++    path_parent_loss: u64,
++    path_draw: u64,
++    history_parent_win: u64,
++    history_parent_loss: u64,
++    history_draw: u64,
++}
++
++#[derive(Serialize, Default)]
++struct DatasetReport {
++    name: String,
++    net_path: String,
++    net_sha256: String,
++    rules: String,
++    search_mode: String,
++    simulations_budget: u64,
++    batch_size: usize,
++    policy_temperature: f32,
++    games_count: usize,
++    positions_count: usize,
++    total_simulations_base: u64,
++    total_simulations_cand: u64,
++    gpu_evals: u64,
++    memo_hits: u64,
++    elapsed_seconds: f64,
++    leaf_path_parent_win: u64,
++    leaf_path_parent_loss: u64,
++    leaf_path_draw: u64,
++    leaf_history_parent_win: u64,
++    leaf_history_parent_loss: u64,
++    leaf_history_draw: u64,
++    positions_with_any_approx_leaf: usize,
++    positions_with_any_approx_winloss_leaf: usize,
++    positions_with_path_winloss_leaf: usize,
++    positions_with_history_winloss_leaf: usize,
++    interior_proven_path: u64,
++    interior_proven_history: u64,
++    interior_proven_both: u64,
++    positions_with_interior_approx_proven: usize,
++    root_proven_path: usize,
++    root_proven_history: usize,
++    root_proven_both: usize,
++    root_proven_total_approx: usize,
++    root_proven_exact: usize,
++    root_move_changed_total: usize,
++    root_move_changed_when_root_proven_approx: usize,
++    root_move_changed_when_root_not_proven_approx: usize,
++    root_move_changed_path_only_winloss: usize,
++    root_move_changed_history_only_winloss: usize,
++    root_move_changed_both_winloss: usize,
++    examples: Vec<ExampleRecord>,
++}
++
++impl DatasetReport {
++    fn record_position(
++        &mut self,
++        game_label: &str,
++        ply: usize,
++        pos: &Position,
++        base: &SearchRunResult,
++        cand: &SearchRunResult,
++    ) {
++        self.positions_count += 1;
++        self.total_simulations_base += base.simulations;
++        self.total_simulations_cand += cand.simulations;
++
++        let c = base.approx_counts;
++        self.leaf_path_parent_win += c.path_parent_win;
++        self.leaf_path_parent_loss += c.path_parent_loss;
++        self.leaf_path_draw += c.path_draw;
++        self.leaf_history_parent_win += c.history_parent_win;
++        self.leaf_history_parent_loss += c.history_parent_loss;
++        self.leaf_history_draw += c.history_draw;
++
++        let path_wl = c.path_parent_win + c.path_parent_loss;
++        let hist_wl = c.history_parent_win + c.history_parent_loss;
++        let any_approx = path_wl + hist_wl + c.path_draw + c.history_draw > 0;
++        if any_approx {
++            self.positions_with_any_approx_leaf += 1;
++        }
++        if path_wl + hist_wl > 0 {
++            self.positions_with_any_approx_winloss_leaf += 1;
++        } else {
++            assert_eq!(
++                base.simulations, cand.simulations,
++                "invariant failed at {game_label} ply {ply}: sims differ without approx win/loss"
++            );
++            assert_eq!(
++                base.best_move, cand.best_move,
++                "invariant failed at {game_label} ply {ply}: move differs without approx win/loss"
++            );
++        }
++        if path_wl > 0 {
++            self.positions_with_path_winloss_leaf += 1;
++        }
++        if hist_wl > 0 {
++            self.positions_with_history_winloss_leaf += 1;
++        }
++
++        let ps = base.proof_stats;
++        self.interior_proven_path += ps.interior_path;
++        self.interior_proven_history += ps.interior_history;
++        self.interior_proven_both += ps.interior_both;
++        if ps.interior_path + ps.interior_history + ps.interior_both > 0 {
++            self.positions_with_interior_approx_proven += 1;
++        }
++
++        if ps.root_exact_proven {
++            self.root_proven_exact += 1;
++        }
++        match ps.root_approx_source {
++            1 => {
++                self.root_proven_path += 1;
++                self.root_proven_total_approx += 1;
++            }
++            2 => {
++                self.root_proven_history += 1;
++                self.root_proven_total_approx += 1;
++            }
++            3 => {
++                self.root_proven_both += 1;
++                self.root_proven_total_approx += 1;
++            }
++            0 => {}
++            other => panic!("unexpected root_approx_source: {other}"),
++        }
++
++        let move_changed = base.best_move != cand.best_move;
++        if move_changed {
++            self.root_move_changed_total += 1;
++            if ps.root_approx_source != 0 {
++                self.root_move_changed_when_root_proven_approx += 1;
++            } else {
++                self.root_move_changed_when_root_not_proven_approx += 1;
++            }
++            match (path_wl > 0, hist_wl > 0) {
++                (true, false) => self.root_move_changed_path_only_winloss += 1,
++                (false, true) => self.root_move_changed_history_only_winloss += 1,
++                (true, true) => self.root_move_changed_both_winloss += 1,
++                (false, false) => unreachable!("invariant checked above"),
++            }
++        }
++
++        if (move_changed || ps.root_approx_source != 0) && self.examples.len() < 15 {
++            self.examples.push(ExampleRecord {
++                game_label: game_label.to_owned(),
++                ply,
++                base_move: usi::text_generated(pos, base.best_move),
++                cand_move: usi::text_generated(pos, cand.best_move),
++                base_simulations: base.simulations,
++                cand_simulations: cand.simulations,
++                root_approx_source: ps.root_approx_source,
++                path_parent_win: c.path_parent_win,
++                path_parent_loss: c.path_parent_loss,
++                path_draw: c.path_draw,
++                history_parent_win: c.history_parent_win,
++                history_parent_loss: c.history_parent_loss,
++                history_draw: c.history_draw,
++            });
++        }
++    }
++}
++
++fn eval_match_dataset(
++    name: &str,
++    pairs_dir: &Path,
++    pair_numbers: &[u32],
++    rules: Rules,
++    rules_str: &str,
++    net_path: &Path,
++    cache_root: &Path,
++    nodes: u64,
++    batch_size: usize,
++    policy_temperature: f32,
++    candidate_only: bool,
++) -> Result<DatasetReport, Box<dyn std::error::Error>> {
++    let started = Instant::now();
++    let (mut memo, sha_hex) = MemoEvaluator::new(net_path, cache_root, batch_size)?;
++    let puct = PuctConfig::default();
++    let draw = DrawValue::Game {
++        cp_per_logit: CP_PER_LOGIT,
++    };
++    let mut report = DatasetReport {
++        name: name.to_owned(),
++        net_path: net_path.display().to_string(),
++        net_sha256: sha_hex,
++        rules: rules_str.to_owned(),
++        search_mode: "puct".to_owned(),
++        simulations_budget: nodes,
++        batch_size,
++        policy_temperature,
++        ..DatasetReport::default()
++    };
++
++    for &pair_num in pair_numbers {
++        let pair_path = pairs_dir.join(format!("{pair_num:020}.json"));
++        let pair: PairFile = serde_json::from_reader(BufReader::new(File::open(&pair_path)?))?;
++        assert_eq!(pair.pair_number, pair_num);
++
++        for (game_idx, mgame) in pair.games.iter().enumerate() {
++            memo.clear();
++            report.games_count += 1;
++            let mut game = Game::new(rules);
++            for mv_str in &pair.opening.moves {
++                let mv = usi::parse(game.position(), mv_str)?;
++                match game.play(mv)? {
++                    GameStatus::Ongoing => {}
++                    GameStatus::Finished(_) => {
++                        return Err(format!("opening finished early in pair {pair_num}").into());
++                    }
++                }
++            }
++            for (ply_idx, turn) in mgame.turns.iter().enumerate() {
++                if game.result().is_some() {
++                    break;
++                }
++                let kind = turn
++                    .response
++                    .get("kind")
++                    .and_then(|v| v.as_str())
++                    .ok_or("missing response.kind")?;
++                if kind != "move" {
++                    break;
++                }
++                let mv_str = turn
++                    .response
++                    .get("usi")
++                    .and_then(|v| v.as_str())
++                    .ok_or("missing response.usi")?;
++
++                if !candidate_only || turn.side == mgame.candidate_color {
++                    let snapshot = SearchSnapshot::from_game(&game)?;
++                    let base = run_puct(
++                        &mut memo,
++                        snapshot.clone(),
++                        nodes,
++                        batch_size,
++                        policy_temperature,
++                        &puct,
++                        draw,
++                        true,
++                    )?;
++                    let cand = run_puct(
++                        &mut memo,
++                        snapshot,
++                        nodes,
++                        batch_size,
++                        policy_temperature,
++                        &puct,
++                        draw,
++                        false,
++                    )?;
++                    let label = format!("p{pair_num}g{}", game_idx + 1);
++                    report.record_position(&label, ply_idx, game.position(), &base, &cand);
++                }
++
++                let mv = usi::parse(game.position(), mv_str)?;
++                game.play(mv)?;
++            }
++        }
++        eprintln!(
++            "[{name}] finished pair {pair_num} ({} positions, {} gpu evals, {:.1}s)",
++            report.positions_count,
++            memo.gpu_evals,
++            started.elapsed().as_secs_f64()
++        );
++    }
++
++    report.gpu_evals = memo.gpu_evals;
++    report.memo_hits = memo.memo_hits;
++    report.elapsed_seconds = started.elapsed().as_secs_f64();
++    Ok(report)
++}
++
++fn gumbel_noise(random: u64) -> f32 {
++    let unit = 1.0 / (1_u64 << 53) as f64;
++    let u = ((random >> 11) as f64 + 0.5) * unit;
++    let log_u = if u == 1.0 {
++        (-0.5 * unit).ln_1p()
++    } else {
++        u.ln()
++    };
++    -(-log_u).ln() as f32
++}
++
++fn eval_selfplay_dataset(
++    mnsd_path: &Path,
++    config_path: &Path,
++    net_path: &Path,
++    cache_root: &Path,
++    max_games: usize,
++) -> Result<(DatasetReport, DatasetReport), Box<dyn std::error::Error>> {
++    let started = Instant::now();
++    let cfg: SelfPlayConfig = serde_json::from_reader(BufReader::new(File::open(config_path)?))?;
++    let net_bytes = fs::read(net_path)?;
++    let actual_sha: String = Sha256::digest(&net_bytes)
++        .iter()
++        .map(|b| format!("{b:02x}"))
++        .collect();
++    if actual_sha != cfg.network_sha256 {
++        return Err(format!(
++            "c99 net SHA-256 mismatch: expected {}, got {actual_sha}",
++            cfg.network_sha256
++        )
++        .into());
++    }
++
++    let (mut memo, sha_hex) = MemoEvaluator::new(net_path, cache_root, 64)?;
++    let mut reader = Reader::new(BufReader::new(File::open(mnsd_path)?))?;
++    let rules = reader.header().rules();
++
++    let mut rep32 = DatasetReport {
++        name: "rl2_c100_selfplay_gumbel32".to_owned(),
++        net_path: net_path.display().to_string(),
++        net_sha256: sha_hex.clone(),
++        rules: cfg.rules.clone(),
++        search_mode: "gumbel".to_owned(),
++        simulations_budget: 32,
++        batch_size: 64,
++        policy_temperature: 1.0,
++        ..DatasetReport::default()
++    };
++    let mut rep64 = DatasetReport {
++        name: "rl2_c100_selfplay_gumbel64".to_owned(),
++        net_path: net_path.display().to_string(),
++        net_sha256: sha_hex,
++        rules: cfg.rules,
++        search_mode: "gumbel".to_owned(),
++        simulations_budget: 64,
++        batch_size: 64,
++        policy_temperature: 1.0,
++        ..DatasetReport::default()
++    };
++
++    struct GumbelRun {
++        driver: Driver,
++        gumbel: Gumbel,
++        simulations: u32,
++        done: bool,
++    }
++
++    impl GumbelRun {
++        fn new(
++            snapshot: SearchSnapshot,
++            simulations: u32,
++            noise: Vec<f32>,
++            approx_as_proof: bool,
++        ) -> Result<Self, Box<dyn std::error::Error>> {
++            let mut driver = Driver::new(snapshot, SELFPLAY_TREE_CAPACITY, DrawValue::SelfPlay)?;
++            driver.approx_as_proof = approx_as_proof;
++            let gumbel = Gumbel::new(noise, simulations, 1.0)?;
++            Ok(Self {
++                driver,
++                gumbel,
++                simulations,
++                done: false,
++            })
++        }
++
++        fn is_finished(&self) -> bool {
++            self.done
++                || matches!(self.driver.tree().root().state, NodeState::Proven(_))
++                || self
++                    .driver
++                    .tree()
++                    .root()
++                    .edges
++                    .iter()
++                    .map(|e| u64::from(e.visits))
++                    .sum::<u64>()
++                    >= u64::from(self.simulations)
++        }
++
++        fn next_leaf(&mut self) -> Result<Option<(Vec<usize>, Box<Position>, Vec<Move>)>, Box<dyn std::error::Error>> {
++            loop {
++                if self.is_finished() {
++                    self.done = true;
++                    return Ok(None);
++                }
++                match self.driver.select_leaf(SelectionRule::Gumbel(&self.gumbel))? {
++                    Step::Evaluate(req) => return Ok(Some(req.into_parts())),
++                    Step::BackedUp => {}
++                    Step::Collision => return Err("unexpected Gumbel collision".into()),
++                    Step::Capacity => return Err("unexpected Gumbel tree capacity exhaustion".into()),
++                }
++            }
++        }
++
++        fn finish(self) -> Result<SearchRunResult, Box<dyn std::error::Error>> {
++            let action = self.gumbel.action(self.driver.tree().root(), 1.0)?;
++            let best_move = self.driver.tree().root().edges[action].mv;
++            Ok(SearchRunResult {
++                best_move,
++                simulations: self.driver.simulations(),
++                approx_counts: self.driver.approx_counts,
++                proof_stats: self.driver.tree().approx_proof_stats(),
++            })
++        }
++    }
++
++    struct Slot {
++        game_num: u32,
++        game: Game,
++        rng: XorShift64,
++        moves: Vec<Option<Move>>,
++        ply_idx: usize,
++        runs: Option<[GumbelRun; 4]>,
++    }
++
++    let mut slots: Vec<Slot> = Vec::new();
++    for _ in 0..max_games {
++        let Some(decoded) = reader.read_game()? else {
++            break;
++        };
++        let record = decoded.record();
++        let game_num = record.game_number();
++        rep32.games_count += 1;
++        rep64.games_count += 1;
++        let game_seed = derive_seed(cfg.seed, u64::from(game_num));
++        let rng = XorShift64::new(derive_seed(game_seed.get(), 1));
++        let game = Game::from_position(rules, record.start_position().clone());
++        let moves: Vec<Option<Move>> = record
++            .entries()
++            .iter()
++            .take_while(|e| e.value() != Value::None)
++            .map(|e| e.played_move())
++            .collect();
++        slots.push(Slot {
++            game_num,
++            game,
++            rng,
++            moves,
++            ply_idx: 0,
++            runs: None,
++        });
++    }
++
++    loop {
++        let mut batch: Vec<(Box<Position>, Vec<Move>)> = Vec::new();
++        let mut pending: Vec<(usize, usize, Vec<usize>)> = Vec::new();
++
++        for (slot_idx, slot) in slots.iter_mut().enumerate() {
++            loop {
++                if slot.runs.is_none() {
++                    if slot.ply_idx >= slot.moves.len() || slot.game.result().is_some() {
++                        break;
++                    }
++                    let snapshot = SearchSnapshot::from_game(&slot.game)?;
++                    let noise: Vec<f32> = (0..snapshot.root_moves().len())
++                        .map(|_| gumbel_noise(slot.rng.next()))
++                        .collect();
++                    slot.runs = Some([
++                        GumbelRun::new(snapshot.clone(), 32, noise.clone(), true)?,
++                        GumbelRun::new(snapshot.clone(), 32, noise.clone(), false)?,
++                        GumbelRun::new(snapshot.clone(), 64, noise.clone(), true)?,
++                        GumbelRun::new(snapshot, 64, noise, false)?,
++                    ]);
++                }
++
++                let runs = slot.runs.as_mut().unwrap();
++                let mut any_pending = false;
++                for (run_idx, run) in runs.iter_mut().enumerate() {
++                    if let Some((path, pos, moves)) = run.next_leaf()? {
++                        pending.push((slot_idx, run_idx, path));
++                        batch.push((pos, moves));
++                        any_pending = true;
++                    }
++                }
++                if any_pending {
++                    break;
++                }
++
++                let [b32, c32, b64, c64] = slot.runs.take().unwrap();
++                let b32 = b32.finish()?;
++                let c32 = c32.finish()?;
++                let b64 = b64.finish()?;
++                let c64 = c64.finish()?;
++                let label = format!("g{}", slot.game_num);
++                rep32.record_position(&label, slot.ply_idx, slot.game.position(), &b32, &c32);
++                rep64.record_position(&label, slot.ply_idx, slot.game.position(), &b64, &c64);
++
++                let played = slot.moves[slot.ply_idx];
++                slot.ply_idx += 1;
++                if let Some(mv) = played {
++                    slot.game.play(mv)?;
++                } else {
++                    slot.ply_idx = slot.moves.len();
++                    break;
++                }
++            }
++        }
++
++        if batch.is_empty() {
++            break;
++        }
++        let outputs = memo.evaluate_pairs(&batch)?;
++        for ((slot_idx, run_idx, path), (logits, value)) in pending.into_iter().zip(outputs) {
++            let run = &mut slots[slot_idx].runs.as_mut().unwrap()[run_idx];
++            run.driver.evaluate_path(&path, &logits, value)?;
++        }
++        if rep32.positions_count % 1000 < 20 {
++            eprintln!(
++                "[rl2_c100_selfplay] {} positions ({} gpu evals, {:.1}s)",
++                rep32.positions_count,
++                memo.gpu_evals,
++                started.elapsed().as_secs_f64()
++            );
++        }
++    }
++
++    rep32.gpu_evals = memo.gpu_evals;
++    rep32.memo_hits = memo.memo_hits;
++    rep32.elapsed_seconds = started.elapsed().as_secs_f64();
++    rep64.gpu_evals = memo.gpu_evals;
++    rep64.memo_hits = memo.memo_hits;
++    rep64.elapsed_seconds = started.elapsed().as_secs_f64();
++    Ok((rep32, rep64))
++}
++
++fn arg_value(args: &[String], flag: &str) -> Result<PathBuf, Box<dyn std::error::Error>> {
++    let pos = args
++        .iter()
++        .position(|a| a == flag)
++        .ok_or_else(|| format!("missing argument {flag}"))?;
++    let val = args
++        .get(pos + 1)
++        .ok_or_else(|| format!("missing value for {flag}"))?;
++    Ok(PathBuf::from(val))
++}
++
++fn main() -> Result<(), Box<dyn std::error::Error>> {
++    let args: Vec<String> = std::env::args().collect();
++    let trt_cache = arg_value(&args, "--trt-cache")?;
++    let out_path = arg_value(&args, "--out")?;
++    let extra_dir = arg_value(&args, "--extra-dir")?;
++    let extra_net = arg_value(&args, "--extra-net")?;
++    let stc_smoke_dir = arg_value(&args, "--stc-smoke-dir")?;
++    let c100_net = arg_value(&args, "--c100-net")?;
++    let c32_dir = arg_value(&args, "--c32-dir")?;
++    let c32_net = arg_value(&args, "--c32-net")?;
++    let mnsd_path = arg_value(&args, "--mnsd")?;
++    let c99_net = arg_value(&args, "--c99-net")?;
++    let selfplay_cfg = arg_value(&args, "--selfplay-config")?;
++
++    let lishogi_str = Rules::LISHOGI.to_string();
++    let jcsa_rules = Rules::from_codes(&[RuleCode::L0, RuleCode::P0, RuleCode::R1, RuleCode::E0])?;
++    let jcsa_str = jcsa_rules.to_string();
++
++    let extra_pairs: Vec<u32> = (1..=15).collect();
++    let r_extra = eval_match_dataset(
++        "rl2_extra_vs_ab500_puct800",
++        &extra_dir.join("pairs"),
++        &extra_pairs,
++        Rules::LISHOGI,
++        &lishogi_str,
++        &extra_net,
++        &trt_cache,
++        800,
++        16,
++        1.4,
++        true,
++    )?;
++
++    let smoke_pairs: Vec<u32> = (1..=4).collect();
++    let r_smoke = eval_match_dataset(
++        "rl2_c100_stc_smoke_puct1200",
++        &stc_smoke_dir.join("pairs"),
++        &smoke_pairs,
++        Rules::LISHOGI,
++        &lishogi_str,
++        &c100_net,
++        &trt_cache,
++        1200,
++        256,
++        1.4,
++        false,
++    )?;
++
++    let c32_pairs: Vec<u32> = (61..=70).collect();
++    let r_c32_t140 = eval_match_dataset(
++        "rl1_c32_vs_ab_stc_puct2000",
++        &c32_dir.join("pairs"),
++        &c32_pairs,
++        jcsa_rules,
++        &jcsa_str,
++        &c32_net,
++        &trt_cache,
++        2000,
++        16,
++        1.4,
++        true,
++    )?;
++
++    let r_c32_p65_t100 = eval_match_dataset(
++        "rl1_c32_pair65_puct2000_t100",
++        &c32_dir.join("pairs"),
++        &[65],
++        jcsa_rules,
++        &jcsa_str,
++        &c32_net,
++        &trt_cache,
++        2000,
++        16,
++        1.0,
++        true,
++    )?;
++
++    let (r_sp32, r_sp64) =
++        eval_selfplay_dataset(&mnsd_path, &selfplay_cfg, &c99_net, &trt_cache, 20)?;
++
++    let reports = vec![r_extra, r_smoke, r_c32_t140, r_c32_p65_t100, r_sp32, r_sp64];
++    if let Some(parent) = out_path.parent() {
++        fs::create_dir_all(parent)?;
++    }
++    let json = serde_json::to_string_pretty(&reports)? + "\n";
++    fs::write(&out_path, json)?;
++    eprintln!("wrote {}", out_path.display());
++    Ok(())
++}
+diff -ruN orig/crates/minase/src/nn/mod.rs work/crates/minase/src/nn/mod.rs
+--- orig/crates/minase/src/nn/mod.rs	2026-12-05 14:39:05.000000000 +0900
++++ work/crates/minase/src/nn/mod.rs	2026-12-05 15:36:47.651373039 +0900
+@@ -41,7 +41,8 @@
+ pub mod evaluator;
+ pub(crate) mod hash_evaluator;
+ pub mod onnx;
+-pub(crate) mod output_cache;
++#[doc(hidden)]
++pub mod output_cache;
+ pub mod policy;
+ mod policy_map;
+ pub mod tensorrt_cache;
+diff -ruN orig/crates/minase/src/nn/output_cache.rs work/crates/minase/src/nn/output_cache.rs
+--- orig/crates/minase/src/nn/output_cache.rs	2026-12-05 14:39:05.000000000 +0900
++++ work/crates/minase/src/nn/output_cache.rs	2026-12-05 15:36:47.684706854 +0900
+@@ -21,9 +21,9 @@
+     hasher.finish()
+ }
+ 
+-// キャッシュを更新するまで有効な、鍵全体が一致した項目の番号。
++/// Cache hit handle valid until the cache evicts entries.
+ #[derive(Clone, Copy)]
+-pub(crate) struct CacheHit(usize);
++pub struct CacheHit(usize);
+ 
+ struct Entry<P: ?Sized, M> {
+     hash: u64,
+@@ -39,7 +39,8 @@
+ // 1項目は入力（対局探索では`Position`本体）、合法手またはラベルの配列、logitの配列、
+ // 項目本体（勝率と管理情報を含む）、索引の`(u64, usize)`の大きさの和で見積もる。
+ // アロケータの管理領域や、索引とキューの未使用容量は含めない。
+-pub(crate) struct OutputCache<P: ?Sized, M> {
++/// Bounded FIFO output cache keyed by position and legal-move sequence.
++pub struct OutputCache<P: ?Sized, M> {
+     capacity_bytes: NonZeroUsize,
+     bytes: usize,
+     index: HashMap<u64, usize>,
+@@ -51,7 +52,8 @@
+ impl<P: ?Sized + PartialEq, M: PartialEq> OutputCache<P, M> {
+     const ENTRY_BYTES: usize = size_of::<Entry<P, M>>() + size_of::<(u64, usize)>();
+ 
+-    pub(crate) fn new(capacity_bytes: NonZeroUsize) -> Self {
++    /// Creates a cache bounded by `capacity_bytes`.
++    pub fn new(capacity_bytes: NonZeroUsize) -> Self {
+         Self {
+             capacity_bytes,
+             bytes: 0,
+@@ -65,7 +67,8 @@
+         self.capacity_bytes
+     }
+ 
+-    pub(crate) fn find(&self, hash: u64, input: &P, moves: &[M]) -> Option<CacheHit> {
++    /// Finds an entry matching `(hash, input, moves)`.
++    pub fn find(&self, hash: u64, input: &P, moves: &[M]) -> Option<CacheHit> {
+         let mut id = *self.index.get(&hash)?;
+         loop {
+             let entry = &self.entries[id.wrapping_sub(self.oldest)];
+@@ -76,13 +79,14 @@
+         }
+     }
+ 
+-    pub(crate) fn output(&self, hit: CacheHit) -> (&[f32], f32) {
++    /// Returns stored logits and value for `hit`.
++    pub fn output(&self, hit: CacheHit) -> (&[f32], f32) {
+         let entry = &self.entries[hit.0.wrapping_sub(self.oldest)];
+         (&entry.logits, entry.value)
+     }
+ 
+-    // 外れた鍵に、検査済みの出力を追加する。同じ呼び出しですでに足した鍵はそのままにする。
+-    pub(crate) fn insert(
++    /// Inserts an entry if it fits within capacity and is not already cached.
++    pub fn insert(
+         &mut self,
+         hash: u64,
+         input: impl AsRef<P> + Into<Box<P>>,
+diff -ruN orig/crates/minase/src/search/mcts/driver.rs work/crates/minase/src/search/mcts/driver.rs
+--- orig/crates/minase/src/search/mcts/driver.rs	2026-12-05 14:39:05.000000000 +0900
++++ work/crates/minase/src/search/mcts/driver.rs	2026-12-05 15:36:47.628039369 +0900
+@@ -73,8 +73,8 @@
+         }
+     }
+ 
+-    // 局面と合法手をキャッシュへ移すため、結果を返す経路と切り離す。
+-    pub(super) fn into_parts(self) -> (Vec<usize>, Box<Position>, Vec<Move>) {
++    /// Splits an [`EvaluationRequest`] into its path, position, and legal moves.
++    pub fn into_parts(self) -> (Vec<usize>, Box<Position>, Vec<Move>) {
+         (self.path, self.position, self.moves)
+     }
+ }
+@@ -91,6 +91,23 @@
+     Capacity,
+ }
+ 
++/// Leaf counts of approximate repetition cutoffs split by source and R1 outcome.
++#[derive(Clone, Copy, Debug, Default)]
++pub struct ApproxLeafCounts {
++    /// Path repetition where the child loses (parent wins).
++    pub path_parent_win: u64,
++    /// Path repetition where the child wins (parent loses).
++    pub path_parent_loss: u64,
++    /// Path repetition adjudicated as an approximate draw.
++    pub path_draw: u64,
++    /// History repetition where the child loses (parent wins).
++    pub history_parent_win: u64,
++    /// History repetition where the child wins (parent loses).
++    pub history_parent_loss: u64,
++    /// History repetition adjudicated as an approximate draw.
++    pub history_draw: u64,
++}
++
+ /// Evaluator-independent MCTS driver owning a single game's snapshot, history, and search [`Tree`].
+ pub struct Driver {
+     snapshot: SearchSnapshot,
+@@ -100,6 +117,11 @@
+     root_evaluated: bool,
+     root_pending: bool,
+     replay_time: Option<Duration>,
++    /// Controls whether approximate repetition wins/losses create proven nodes (`true`) or fixed
++    /// draw value leaves (`false`).
++    pub approx_as_proof: bool,
++    /// Accumulated approximate repetition leaf counts across [`Self::select_leaf`] calls.
++    pub approx_counts: ApproxLeafCounts,
+ }
+ 
+ impl Driver {
+@@ -126,6 +148,8 @@
+             root_evaluated: false,
+             root_pending: false,
+             replay_time: None,
++            approx_as_proof: true,
++            approx_counts: ApproxLeafCounts::default(),
+         })
+     }
+ 
+@@ -223,7 +247,8 @@
+         self.evaluate_path(&request.path, logits, value)
+     }
+ 
+-    pub(super) fn evaluate_path(
++    /// Evaluates a pending `request` along its path directly without requiring an [`EvaluationRequest`].
++    pub fn evaluate_path(
+         &mut self,
+         path: &[usize],
+         logits: &[f32],
+@@ -251,7 +276,8 @@
+         self.cancel_path(&request.path)
+     }
+ 
+-    pub(super) fn cancel_path(&mut self, path: &[usize]) -> Result<(), Error> {
++    /// Cancels a pending path directly without requiring an [`EvaluationRequest`].
++    pub fn cancel_path(&mut self, path: &[usize]) -> Result<(), Error> {
+         if path.is_empty() {
+             if !self.root_pending {
+                 return Err(TreeError::InvalidSelection.into());
+@@ -399,7 +425,7 @@
+     }
+ 
+     // Game::playの終局裁定を優先し、継続時だけ1手の勝ちと反復の近似を調べる。
+-    fn classify_child(&self, path: &[usize]) -> Result<(Position, Vec<Move>, NodeState), Error> {
++    fn classify_child(&mut self, path: &[usize]) -> Result<(Position, Vec<Move>, NodeState), Error> {
+         let mut game = self
+             .snapshot
+             .game()
+@@ -457,6 +483,7 @@
+                 distance: 1,
+                 repetition: false,
+                 approximate: false,
++                approx_sources: 0,
+             })
+         } else if let Some(state) = self.repetition(&position, &keys, &played) {
+             state
+@@ -488,7 +515,7 @@
+         &history[..history.len().saturating_sub(1)]
+     }
+ 
+-    fn repetition(&self, position: &Position, keys: &[u64], moves: &[Move]) -> Option<NodeState> {
++    fn repetition(&mut self, position: &Position, keys: &[u64], moves: &[Move]) -> Option<NodeState> {
+         let key = repetition_key(self.snapshot.repetition().rule(), position);
+         let path_match = keys.iter().rposition(|&past| past == key);
+         let history_match = if path_match.is_none() {
+@@ -501,10 +528,17 @@
+         if path_match.is_none() && history_match.is_none() {
+             return None;
+         }
++        let is_path = path_match.is_some();
++        let src_bit = if is_path { 1 } else { 2 };
+         let SearchRepetition::R1 {
+             consecutive_attacking_moves,
+         } = self.snapshot.repetition()
+         else {
++            if is_path {
++                self.approx_counts.path_draw += 1;
++            } else {
++                self.approx_counts.history_draw += 1;
++            }
+             return Some(self.draw(position.side_to_move(), true));
+         };
+         let mut attackers = [true; 2];
+@@ -535,9 +569,56 @@
+         let side = position.side_to_move();
+         Some(
+             match (attackers[side.index()], attackers[side.opposite().index()]) {
+-                (true, false) => proven(Outcome::Loss, true, true),
+-                (false, true) => proven(Outcome::Win, true, true),
+-                _ => self.draw(side, true),
++                (true, false) => {
++                    if is_path {
++                        self.approx_counts.path_parent_win += 1;
++                    } else {
++                        self.approx_counts.history_parent_win += 1;
++                    }
++                    if self.approx_as_proof {
++                        NodeState::Proven(Proof {
++                            outcome: Outcome::Loss,
++                            distance: 0,
++                            repetition: true,
++                            approximate: true,
++                            approx_sources: src_bit,
++                        })
++                    } else {
++                        NodeState::Draw {
++                            value: 0.0,
++                            approximate: true,
++                        }
++                    }
++                }
++                (false, true) => {
++                    if is_path {
++                        self.approx_counts.path_parent_loss += 1;
++                    } else {
++                        self.approx_counts.history_parent_loss += 1;
++                    }
++                    if self.approx_as_proof {
++                        NodeState::Proven(Proof {
++                            outcome: Outcome::Win,
++                            distance: 0,
++                            repetition: true,
++                            approximate: true,
++                            approx_sources: src_bit,
++                        })
++                    } else {
++                        NodeState::Draw {
++                            value: 1.0,
++                            approximate: true,
++                        }
++                    }
++                }
++                _ => {
++                    if is_path {
++                        self.approx_counts.path_draw += 1;
++                    } else {
++                        self.approx_counts.history_draw += 1;
++                    }
++                    self.draw(side, true)
++                }
+             },
+         )
+     }
+@@ -555,6 +636,7 @@
+         distance: 0,
+         repetition,
+         approximate,
++        approx_sources: 0,
+     })
+ }
+ 
+diff -ruN orig/crates/minase/src/search/mcts/tree.rs work/crates/minase/src/search/mcts/tree.rs
+--- orig/crates/minase/src/search/mcts/tree.rs	2026-12-05 14:39:05.000000000 +0900
++++ work/crates/minase/src/search/mcts/tree.rs	2026-12-05 15:36:47.608039080 +0900
+@@ -44,6 +44,8 @@
+     pub repetition: bool,
+     /// `true` if the proof relies on an approximate repetition cutoff.
+     pub approximate: bool,
++    /// Bitmask of approximate repetition sources (`1` = path, `2` = history, `3` = both).
++    pub approx_sources: u8,
+ }
+ 
+ impl Proof {
+@@ -78,10 +80,26 @@
+             distance: self.distance + 1,
+             repetition: self.repetition,
+             approximate: self.approximate,
++            approx_sources: self.approx_sources,
+         }
+     }
+ }
+ 
++/// Counts of interior and root nodes proven via approximate repetition.
++#[derive(Clone, Copy, Debug, Default)]
++pub struct ApproxProofStats {
++    /// Non-root interior nodes proven via path-only approximate repetition.
++    pub interior_path: u64,
++    /// Non-root interior nodes proven via history-only approximate repetition.
++    pub interior_history: u64,
++    /// Non-root interior nodes proven via both path and history approximate repetition.
++    pub interior_both: u64,
++    /// Non-zero if root was proven via approximate repetition (`1`=path, `2`=history, `3`=both).
++    pub root_approx_source: u8,
++    /// True if root was proven without relying on approximate repetition.
++    pub root_exact_proven: bool,
++}
++
+ /// Evaluation and expansion lifecycle state of a [`Node`].
+ #[derive(Clone, Copy, Debug, PartialEq)]
+ pub enum NodeState {
+@@ -214,6 +232,7 @@
+         let mut best_loss: Option<Proof> = None;
+         let mut all_losses = true;
+         let mut approximate_loss = false;
++        let mut loss_approx_sources = 0u8;
+         for edge in &self.edges {
+             match edge.parent_proof() {
+                 Some(proof) if proof.outcome == Outcome::Win => {
+@@ -224,6 +243,7 @@
+                 }
+                 Some(proof) => {
+                     approximate_loss |= proof.approximate;
++                    loss_approx_sources |= proof.approx_sources;
+                     if best_loss.is_none_or(|best| proof.score() > best.score()) {
+                         best_loss = Some(proof);
+                     }
+@@ -236,6 +256,7 @@
+         } else if all_losses {
+             let mut proof = best_loss.expect("すべての辺に負けの確定がある");
+             proof.approximate |= approximate_loss;
++            proof.approx_sources |= loss_approx_sources;
+             Some(proof)
+         } else {
+             None
+@@ -472,6 +493,38 @@
+         &self.root
+     }
+ 
++    /// Collects counts of non-root interior nodes and root proof status from approximate repetition.
++    pub fn approx_proof_stats(&self) -> ApproxProofStats {
++        fn walk(node: &Node, is_root: bool, stats: &mut ApproxProofStats) {
++            if is_root {
++                if let NodeState::Proven(proof) = node.state {
++                    if proof.approximate {
++                        stats.root_approx_source = proof.approx_sources;
++                    } else {
++                        stats.root_exact_proven = true;
++                    }
++                }
++            } else if !node.edges.is_empty()
++                && let NodeState::Proven(proof) = node.state
++                && proof.approximate
++            {
++                match proof.approx_sources {
++                    1 => stats.interior_path += 1,
++                    2 => stats.interior_history += 1,
++                    _ => stats.interior_both += 1,
++                }
++            }
++            for edge in &node.edges {
++                if let Some(child) = edge.child.as_deref() {
++                    walk(child, false, stats);
++                }
++            }
++        }
++        let mut stats = ApproxProofStats::default();
++        walk(&self.root, true, &mut stats);
++        stats
++    }
++
+     /// Returns the bytes currently accounted for by all nodes and edges in the tree.
+     pub fn used_bytes(&self) -> usize {
+         self.used_bytes

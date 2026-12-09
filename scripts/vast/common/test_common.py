@@ -321,12 +321,17 @@ class CommonTests(unittest.TestCase):
         self.assertEqual(raised.exception.returncode, 23)
 
     def test_rsync_push_ignores_existing_files_and_uses_saved_ssh_address(self) -> None:
-        """生成機への送信には既存ファイルの保護、末尾のスラッシュ、3,600秒の上限を指定する。"""
+        """生成機への送信には既存ファイルの保護、末尾のスラッシュ、サイズに応じた上限を指定する。"""
+        source = self.root / 'books with spaces'
+        source.mkdir()
+        with (source / 'book-0.mnsd').open('wb') as book:
+            book.truncate(53_000_000)
         for host, expected in (('192.0.2.1', '192.0.2.1'), ('2001:db8::1', '[2001:db8::1]')):
             with self.subTest(host=host):
                 self.fake.add('rsync', ['-a', '--ignore-existing', '-e'])
                 with patch.object(common, 'run_timed', wraps=common.run_timed) as timed:
-                    common.rsync_push(host, 2222, self.root / 'books with spaces', '/workspace/job/teacher/gen-1/')
+                    common.rsync_push(host, 2222, source, '/workspace/job/teacher/gen-1/',
+                                      deadline=common.time.time() + 3600)
                 call = self.fake.calls()[-1]
                 self.assertEqual(call[:4], ['rsync', '-a', '--ignore-existing', '-e'])
                 self.assertEqual(shlex.split(call[4]),
@@ -335,8 +340,32 @@ class CommonTests(unittest.TestCase):
                                   '-o', 'ConnectTimeout=20', '-o', 'ServerAliveInterval=30'])
                 self.assertEqual(call[-2:], [str(self.root / 'books with spaces') + '/',
                                             f'root@{expected}:/workspace/job/teacher/gen-1/'])
-                self.assertEqual(timed.call_args.args[1], 3600)
+                self.assertEqual(timed.call_args.args[1], 226)
         self.assertEqual([call[0] for call in self.fake.calls()], ['rsync', 'rsync'])
+
+    def test_teacher_upload_budget_covers_measured_throughput_and_reserves_cleanup(self) -> None:
+        source = self.root / 'teachers'
+        nested = source / 'more'
+        nested.mkdir(parents=True)
+        for path, size in ((source / 'book-0.mnsd', 4_000_000_000),
+                           (nested / 'book-1.mnsd', 3_300_000_000)):
+            with path.open('wb') as book:
+                book.truncate(size)
+        for _ in range(2):
+            self.fake.add('rsync', ['-a', '--ignore-existing', '-e'])
+        today = 2_000_000_000
+        required = 7_300_000_000 / 780_000
+        for available, expected in ((18_000, 14_720), (12_600, 12_000)):
+            with self.subTest(available=available), patch.object(common.time, 'time', return_value=today), \
+                    patch.object(common, 'run_timed', wraps=common.run_timed) as timed:
+                common.rsync_push('192.0.2.1', 2222, source, '/workspace/job/teacher/gen-1',
+                                  deadline=today + available)
+                timeout = timed.call_args.args[1]
+                self.assertGreater(required, 3600)
+                self.assertGreaterEqual(timeout, required)
+                self.assertEqual(timeout, expected)
+                self.assertLessEqual(timeout + 600, available)
+        self.assertFalse(self.fake.remaining())
 
     def test_nonzero_copy_exit_is_preserved(self) -> None:
         """完了行があっても外部コマンドの失敗を伝える。"""
@@ -345,7 +374,7 @@ class CommonTests(unittest.TestCase):
             common.copy(17, '/workspace/job/logs/', self.root)
         self.assertEqual(raised.exception.returncode, 23)
 
-    def test_timeout_terminates_child(self) -> None:
+    def test_timeout_terminates_child_and_descendant_before_propagating(self) -> None:
         """時間超過では子とその子孫の両方を終了し、失敗として返す。"""
         executable = self.fake.bin / 'vastai'
         executable.write_text(
@@ -358,6 +387,8 @@ class CommonTests(unittest.TestCase):
             '    signal.pause()\n'
         )
         pids = []
+        first_timeouts = []
+        expired = subprocess.TimeoutExpired(['vastai', 'show', 'instances'], 60)
 
         def kill_if_running(descriptor):
             try:
@@ -379,11 +410,21 @@ class CommonTests(unittest.TestCase):
                 pids.append(descriptor)
                 self.addCleanup(os.close, descriptor)
                 self.addCleanup(kill_if_running, descriptor)
+            communicate = process.communicate
+
+            def expire_once(*args, **kwargs):
+                process.communicate = communicate
+                first_timeouts.append(kwargs.get('timeout'))
+                raise expired
+
+            process.communicate = expire_once
             return process
 
         with patch.object(subprocess, 'Popen', side_effect=start):
-            with self.assertRaises(subprocess.TimeoutExpired):
-                common.call(0.05, 'show', 'instances')
+            with self.assertRaises(subprocess.TimeoutExpired) as raised:
+                common.call(60, 'show', 'instances')
+        self.assertIs(raised.exception, expired)
+        self.assertEqual(first_timeouts, [60])
         self.assertEqual(len(pids), 2)
         for descriptor in pids:
             self.assertEqual(select.select([descriptor], [], [], 2)[0], [descriptor])

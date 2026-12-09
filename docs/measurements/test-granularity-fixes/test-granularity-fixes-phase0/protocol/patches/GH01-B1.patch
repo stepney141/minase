@@ -1,0 +1,11 @@
+diff --git a/crates/minase/src/harness/engine/probe.rs b/crates/minase/src/harness/engine/probe.rs
+--- a/crates/minase/src/harness/engine/probe.rs
++++ b/crates/minase/src/harness/engine/probe.rs
+@@ -73,6 +73,7 @@
+         ))
+     })?;
+     if validate_options {
++        process.initialize_usi(player, 0).map_err(io::Error::other)?;
+         validate_usi_options(&player.options, &declarations).map_err(|error| {
+             io::Error::new(
+                 io::ErrorKind::InvalidInput,

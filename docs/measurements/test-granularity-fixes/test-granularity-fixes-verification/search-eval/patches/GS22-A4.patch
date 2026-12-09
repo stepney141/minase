@@ -1,0 +1,11 @@
+--- a/crates/minase/src/eval/pst/format.rs
++++ b/crates/minase/src/eval/pst/format.rs
+@@ -375,7 +375,7 @@
+     let pawn =
+         PieceCode::new(Color::Black, PieceKind::Pawn).expect("pawn must have an unpromoted code");
+     let pawn_value = values[piece_state(pawn)];
+-    let royal_value = max_non_royal + pawn_value;
++    let royal_value = max_non_royal + pawn_value - pawn_value;
+     for kind in [PieceKind::King, PieceKind::CrownPrince] {
+         let actual = values[kind.index()];
+         if actual != royal_value {

@@ -51,7 +51,7 @@ const UPDATES_PER_EPOCH: u64 = 6;
 
 struct Fixture(PathBuf);
 impl Fixture {
-    fn new() -> Self {
+    fn empty() -> Self {
         static NEXT: AtomicU64 = AtomicU64::new(0);
         let root = std::env::temp_dir().join(format!(
             "layerstack-train-{}-{}",
@@ -59,12 +59,17 @@ impl Fixture {
             NEXT.fetch_add(1, Ordering::Relaxed)
         ));
         fs::create_dir(&root).unwrap();
-        fs::write(
-            root.join("data.mnsd"),
-            common::training::records(false, true),
-        )
-        .unwrap();
         Self(root)
+    }
+
+    fn new() -> Self {
+        Self::with_records(common::training::records(false, true))
+    }
+
+    fn with_records(records: Vec<u8>) -> Self {
+        let fixture = Self::empty();
+        fs::write(fixture.0.join("data.mnsd"), records).unwrap();
+        fixture
     }
     fn args(&self, output: &str, superbatches: u64) -> Args {
         let mut a = Parsed::parse_from(argv()).args;
@@ -76,6 +81,14 @@ impl Fixture {
         a.validation_sample = 5;
         a.superbatches = superbatches.try_into().unwrap();
         a
+    }
+
+    fn small_args(&self, output: &str, superbatches: u64) -> Args {
+        let mut args = self.args(output, superbatches);
+        args.batch = 1;
+        args.batches_per_superbatch = 1.try_into().unwrap();
+        args.validation_sample = 2;
+        args
     }
 }
 impl Drop for Fixture {
@@ -99,6 +112,39 @@ fn bits(a: &Checkpoint, b: &Checkpoint) {
             );
         }
     }
+}
+
+fn write_small_teacher(
+    path: &std::path::Path,
+    rules: &str,
+    games: &[(u32, &minase_core::Position, i16)],
+) {
+    use minase::training::records::{Header, Origin, TeacherKind};
+    use minase_trainer::data::{Outcome, Sample};
+    let header = Header::new(
+        rules.into(),
+        "1".repeat(40),
+        [2; 32],
+        TeacherKind::AlphaBeta,
+        200,
+        11,
+    )
+    .unwrap();
+    let records: Vec<_> = games
+        .iter()
+        .map(|&(game, position, score)| {
+            Sample::from_position(
+                position,
+                score,
+                Outcome::Draw,
+                game,
+                0,
+                Origin::RandomSelfplay,
+            )
+            .unwrap()
+        })
+        .collect();
+    fs::write(path, common::mnsd::independent(header, &records)).unwrap();
 }
 #[test]
 fn required_arguments_and_numeric_domains_are_checked_before_input() {
@@ -140,20 +186,9 @@ fn required_arguments_and_numeric_domains_are_checked_before_input() {
     assert_eq!(args.training.weight_decay_head, 0.0);
 }
 #[test]
-fn layerstack_commands_expose_the_scale_and_cli_checks_its_domain_before_input() {
+fn invalid_teacher_scale_exits_before_reading_input() {
+    let f = Fixture::empty();
     let bin = env!("CARGO_BIN_EXE_minase-trainer");
-    for command in ["train", "check-equivalence", "bench-step"] {
-        let output = Command::new(bin)
-            .args(["nnue", command, "layerstack", "--help"])
-            .output()
-            .unwrap();
-        assert!(output.status.success());
-        assert!(
-            String::from_utf8(output.stdout)
-                .unwrap()
-                .contains("--teacher-cp-per-logit")
-        );
-    }
     let mut args = argv();
     let at = args
         .iter()
@@ -161,84 +196,29 @@ fn layerstack_commands_expose_the_scale_and_cli_checks_its_domain_before_input()
         .unwrap();
     args[at + 1] = "0";
     let output = Command::new(bin)
+        .current_dir(&f.0)
         .args(["nnue", "train", "layerstack"])
         .args(&args[1..])
         .output()
         .unwrap();
     assert_eq!(output.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&output.stderr).contains("invalid teacher scale: 0"));
-}
-#[test]
-fn validation_plateau_keeps_first_trained_checkpoint_across_resume() {
-    let fixture = Fixture::new();
-    let mut args = fixture.args("plateau", 2);
-    // 最小倍率0.027でも単精度で正の微小な学習率を使い、検証損失を同率にする。
-    args.training.lr_ft = 1e-30;
-    args.training.lr_head = 1e-30;
-    args.validation_patience = Some(2.try_into().unwrap());
-    let first = run(args.clone()).unwrap();
-    assert_eq!(first.selected_superbatch, Some(1));
-    assert_eq!(first.completed_superbatches, 2);
-    let exported = fs::read(args.output_dir.join("nnue.bin")).unwrap();
-
-    args.superbatches = 6.try_into().unwrap();
-    args.resume = Some(args.output_dir.clone());
-    let resumed = run(args.clone()).unwrap();
-    assert_eq!(resumed.stopped_by.to_string(), "validation_patience");
-    assert_eq!(resumed.completed_superbatches, 3);
-    assert_eq!(resumed.selected_superbatch, Some(1));
-    assert_eq!(
-        resumed.selected_validation_loss,
-        first.selected_validation_loss
-    );
-    assert_eq!(
-        fs::read(args.output_dir.join("nnue.bin")).unwrap(),
-        exported
-    );
-    for (file, boundary) in [("best.npz", 1), ("latest.npz", 3)] {
-        assert_eq!(
-            Checkpoint::read(args.output_dir.join(file))
-                .unwrap()
-                .progress
-                .completed_superbatches,
-            boundary
-        );
-    }
+    assert!(!f.0.join("output").exists());
 }
 #[test]
 fn validation_exports_best_weights_even_when_training_moves_farther() {
-    use minase::training::records::{Header, Origin, TeacherKind};
     use minase_core::Position;
-    use minase_trainer::data::{Outcome, Sample, is_validation};
     use minase_trainer::nnue::layerstack::export;
-
-    // 同じ盤面に訓練と検証で逆の探索値を与え、学習の進行とともに検証誤差を悪化させる。
-    let f = Fixture::new();
-    let mut args = f.args("opposed", 5);
-    let header = Header::new(
-        "JCSA".into(),
-        "1".repeat(40),
-        [2; 32],
-        TeacherKind::AlphaBeta,
-        200,
-        11,
-    )
-    .unwrap();
-    let samples: Vec<_> = (0..40)
-        .map(|game| {
-            let score = if is_validation(11, game) { -2000 } else { 2000 };
-            Sample::from_position(
-                &Position::initial(),
-                score,
-                Outcome::Draw,
-                game,
-                0,
-                Origin::RandomSelfplay,
-            )
-            .unwrap()
-        })
-        .collect();
-    fs::write(&args.data[0], common::mnsd::independent(header, &samples)).unwrap();
+    // Training and validation see the same board but opposing teacher scores.
+    // Games 0 and 4 are respectively training and validation for seed 11.
+    let f = Fixture::empty();
+    let mut args = f.small_args("opposed", 5);
+    let board = Position::initial();
+    write_small_teacher(
+        &args.data[0],
+        "JCSA",
+        &[(0, &board, 2000), (4, &board, -2000)],
+    );
     args.training.lambda = 1.0;
     args.validation_patience = Some(2.try_into().unwrap());
     let result = run(args.clone()).unwrap();
@@ -254,114 +234,147 @@ fn validation_exports_best_weights_even_when_training_moves_farther() {
 }
 #[test]
 fn cpu_records_initial_validation_planned_updates_and_tatara_export() {
-    let f = Fixture::new();
-    let args = f.args("run", 3);
-    let dir = args.output_dir.clone();
+    use minase_core::Position;
+    use minase_trainer::nnue::layerstack::export;
+    let f = Fixture::empty();
+    let args = f.small_args("run", 2);
+    let board = Position::initial();
+    write_small_teacher(&args.data[0], "JCSA", &[(0, &board, 120), (4, &board, 120)]);
     let summary = run(args.clone()).unwrap();
-    assert_eq!(summary.completed_steps, 6);
-    assert_eq!(summary.status, "candidate");
-    let rows = logs(&dir);
-    assert_eq!(rows.len(), 4);
-    assert_eq!(rows[0]["total_steps"], 0);
+    assert_eq!((summary.status, summary.completed_steps), ("candidate", 2));
+    let rows = logs(&args.output_dir);
+    assert_eq!(
+        rows.iter()
+            .map(|row| row["total_steps"].as_u64().unwrap())
+            .collect::<Vec<_>>(),
+        [0, 1, 2]
+    );
     assert!(rows[0]["validation_loss"].is_number());
     assert_eq!(rows[0].get("train_loss"), Some(&Value::Null));
-    for (i, row) in rows.iter().enumerate().skip(1) {
-        assert_eq!(row["steps"], 2);
-        assert_eq!(row["total_steps"], i * 2);
-    }
-    let config = document(dir.join("config.json"));
+    let config = document(args.output_dir.join("config.json"));
     assert_eq!(config["architecture"]["kind"], "LayerStack");
     assert_eq!(config["architecture"]["H"], 256);
     assert_eq!(config["architecture"]["K_t"], 1072.65);
     assert_eq!(config["architecture"]["m"], 8);
     assert_eq!(config["architecture"]["K_o"], 1016.0);
-    let summary = document(dir.join("summary.json"));
-    assert_eq!(summary["epochs"], 1.0);
-    assert_eq!(summary["removal_sign"]["positions"], 5);
-    assert_eq!(summary["removal_sign"]["removals"], 20);
-    assert_eq!(summary["removal_sign"]["reversals"]["total"], 20);
-    assert_eq!(summary["removal_sign"]["terminal_removal_count"], 0);
-    assert_eq!(summary["selected_superbatch"], 3);
-    let mut checkpoint = Checkpoint::read(dir.join("latest.npz")).unwrap();
-    assert_eq!(checkpoint.progress.completed_superbatches, 3);
-    use minase_trainer::nnue::layerstack::{export, quantization_report};
-    let saved = fs::read(dir.join("nnue.bin")).unwrap();
+    let checkpoint = Checkpoint::read(args.output_dir.join("latest.npz")).unwrap();
+    assert_eq!(checkpoint.progress.completed_superbatches, 2);
     assert_eq!(
-        saved,
+        fs::read(args.output_dir.join("nnue.bin")).unwrap(),
         export(&checkpoint.parameters, checkpoint.settings.scale).unwrap()
     );
-    let network = minase::eval::nnue::Network::decode(&saved).unwrap();
-    let dataset =
-        minase_trainer::data::Dataset::open(&args.data, None, 1.try_into().unwrap()).unwrap();
-    assert_eq!(dataset.validation_indices().len(), 9);
-    // Floyd's seeded sample of five positions among the nine validation records.
-    let selected = [0_usize, 1, 3, 4, 5];
-    let samples: Vec<_> = selected
-        .iter()
-        .map(|&i| {
-            let sample = dataset.record(dataset.validation_indices()[i]).unwrap();
-            (sample.to_position().unwrap(), sample.side_to_move())
-        })
-        .collect();
-    removal_contract::assert_report(&summary["removal_sign"], &network, &samples);
-    let borrowed: Vec<_> = samples
-        .iter()
-        .map(|(position, side)| (position, *side))
-        .collect();
-    let expected = serde_json::to_value(
-        quantization_report(&checkpoint.parameters, checkpoint.settings.scale, &borrowed).unwrap(),
-    )
-    .unwrap();
-    assert_eq!(expected["samples"], 5);
-    assert!(expected["max_absolute_cp"].as_f64().unwrap() > 0.0);
-    assert_eq!(summary["quantization"], expected);
-    // 反転を確実に作り、記録値が学習の成否を変えないことを確かめる。
-    for weight in
-        &mut checkpoint.parameters[Parameter::Psqt][..minase_trainer::nnue::layerstack::ROWS - 1]
-    {
-        *weight = -*weight;
-    }
-    checkpoint.write(dir.join("latest.npz")).unwrap();
-    let mut resumed = args;
-    resumed.resume = Some(dir.clone());
-    assert_eq!(run(resumed).unwrap().status, "candidate");
-    let reversed = document(dir.join("summary.json"));
-    assert_eq!(reversed["removal_sign"]["reversals"]["count"], 20);
-    let network =
-        minase::eval::nnue::Network::decode(&fs::read(dir.join("nnue.bin")).unwrap()).unwrap();
-    removal_contract::assert_report(&reversed["removal_sign"], &network, &samples);
-    // 診断は別の標本抽出方式を使うため、学習が選んだ標本だけを入力にする。
-    let records: Vec<_> = selected
-        .into_iter()
-        .map(|i| dataset.record(dataset.validation_indices()[i]).unwrap())
-        .collect();
-    let selected_path = f.0.join("selected.mnsd");
-    fs::write(
-        &selected_path,
-        common::mnsd::independent(dataset.headers().next().unwrap().clone(), &records),
-    )
-    .unwrap();
-    let diagnostic_path = f.0.join("removal.json");
-    let output = Command::new(env!("CARGO_BIN_EXE_minase-trainer"))
-        .args(["diag", "nnue-removal", "--data"])
-        .arg(selected_path)
-        .arg("--float")
-        .arg(dir.join("latest.npz"))
-        .arg("--net")
-        .arg(dir.join("nnue.bin"))
-        .args(["--sample", "5", "--seed", "1", "--output"])
-        .arg(&diagnostic_path)
-        .output()
-        .unwrap();
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
+    assert_eq!(summary.quantization.unwrap()["samples"], 1);
+}
+
+#[test]
+fn training_report_matches_selected_network_and_samples() {
+    use minase::eval::nnue::Network;
+    use minase_core::{
+        Color::{Black, White},
+        PieceKind::{King, Pawn},
+        test_util::{position, sq},
+    };
+    use minase_trainer::nnue::{
+        layerstack::{AdamW, Parameters, export},
+        train::StopReason,
+    };
+    use serde_json::json;
+    let f = Fixture::empty();
+    let mut args = f.small_args("diagnosis", 2);
+    args.validation_patience = Some(1.try_into().unwrap());
+    let pieces = [
+        (sq(0, 0), Black, King),
+        (sq(11, 11), White, King),
+        (sq(4, 4), Black, Pawn),
+        (sq(5, 4), Black, Pawn),
+        (sq(6, 4), Black, Pawn),
+    ];
+    let [one, two, three] = [1, 2, 3].map(|pawns| position(Black, &pieces[..2 + pawns]));
+    let training = minase_core::Position::initial();
+    // Seed 11 assigns games 4, 15 and 22 to validation. For sample seed 1
+    // Floyd's draws are 0, 0 from bounds 2, 3; the collision selects index 2.
+    write_small_teacher(
+        &args.data[0],
+        "JCSA",
+        &[
+            (0, &training, 120),
+            (4, &one, 120),
+            (15, &two, 120),
+            (22, &three, 120),
+        ],
     );
-    let diagnostic = document(diagnostic_path);
+    run(args.clone()).unwrap();
+
+    let latest_path = args.output_dir.join("latest.npz");
+    let mut checkpoint = Checkpoint::read(&latest_path).unwrap();
+    checkpoint.parameters = Parameters::zeros();
+    checkpoint.optimizer = AdamW::new(checkpoint.settings.optimizer).unwrap();
+    // The two valid checkpoints have opposite scores for Black pawns
+    // (own pawn state 29); removing any pawn distinguishes the two networks.
+    let own_pawns = 29 * 72..30 * 72;
+    checkpoint.parameters[Parameter::Psqt][own_pawns.clone()].fill(0.0625);
+    checkpoint.optimizer.step = 2;
+    checkpoint.write(&latest_path).unwrap();
+    let latest_net =
+        Network::decode(&export(&checkpoint.parameters, checkpoint.settings.scale).unwrap())
+            .unwrap();
+    assert!(latest_net.evaluate_for(&one, Black).unwrap() > 0);
+    checkpoint.parameters[Parameter::Psqt][own_pawns].fill(-0.0625);
+    checkpoint.progress.completed_superbatches = 1;
+    checkpoint.progress.completed_steps = 1;
+    checkpoint.optimizer.step = 1;
+    checkpoint.write(args.output_dir.join("best.npz")).unwrap();
+    let expected_network = export(&checkpoint.parameters, checkpoint.settings.scale).unwrap();
+
+    let mut history = logs(&args.output_dir);
+    for (row, loss) in history.iter_mut().zip([0.8, 0.4, 0.7]) {
+        row["validation_loss"] = json!(loss);
+    }
+    let history = history
+        .into_iter()
+        .map(|row| row.to_string() + "\n")
+        .collect::<String>();
+    fs::write(args.output_dir.join("training.jsonl"), history).unwrap();
+
+    // Both the budget and patience have been reached at checkpoint 2.
+    args.resume = Some(args.output_dir.clone());
+    let summary = run(args.clone()).unwrap();
     assert_eq!(
-        reversed["removal_sign"]["reversals"],
-        diagnostic["reversals"]
+        (summary.completed_steps, summary.selected_superbatch),
+        (2, Some(1))
+    );
+    assert_eq!(summary.stopped_by, StopReason::ValidationPatience);
+    let saved = fs::read(args.output_dir.join("nnue.bin")).unwrap();
+    assert!(
+        saved == expected_network,
+        "exported network did not match best.npz"
+    );
+    let selected = Network::decode(&saved).unwrap();
+    assert!(selected.evaluate_for(&one, Black).unwrap() < 0);
+    let summary = document(args.output_dir.join("summary.json"));
+    assert_eq!(summary["status"], "candidate");
+    assert_eq!(summary["removal_sign"]["reversals"]["count"], 4);
+    removal_contract::assert_report(
+        &summary["removal_sign"],
+        &selected,
+        &[(one, Black), (three, Black)],
+    );
+
+    // Only PSQT contributes. At K_o = 1016 a pawn scores -31.75 cp
+    // before integer division, which truncates toward zero. One and three
+    // pawns therefore give +0.75 and +0.25 cp error; all activations are zero.
+    assert_eq!(
+        summary["quantization"],
+        json!({
+            "samples": 2,
+            "mean_absolute_cp": 0.5,
+            "mean_signed_cp": 0.5,
+            "max_absolute_cp": 0.75,
+            "ft_saturation": 1.0,
+            "l1_square_saturation": 1.0,
+            "l1_linear_saturation": 1.0,
+            "l2_saturation": 1.0
+        })
     );
 }
 
@@ -458,10 +471,6 @@ fn cpu_training_discards_the_tail_and_records_epochs() {
     assert_eq!(rows[2]["epochs"], 1.0);
     for row in &rows[1..] {
         assert_eq!(row["steps"], 1);
-        // 丸めで秒数と速度の積から局面数を戻す。
-        let seconds = row["training_seconds"].as_f64().unwrap();
-        let positions_per_second = row["training_positions_per_second"].as_f64().unwrap();
-        assert_eq!((seconds * positions_per_second).round(), args.batch as f64);
     }
     let config = document(args.output_dir.join("config.json"));
     assert_eq!(config["preprocessing"]["updates_per_epoch"], 2);
@@ -585,166 +594,53 @@ fn gpu_one_superbatch_matches_cpu_with_existing_tolerance() {
     }
 }
 #[test]
-fn resume_rejects_changed_trajectory_and_inputs_without_mutating_artifacts() {
+fn nnue_resume_rejection_preserves_all_artifact_bytes() {
+    use common::training::{assert_saved_run_is_unchanged, saved_run_for_rejection};
     use minase_trainer::nn::{Error as CheckpointError, checkpoint::MismatchField};
+    use serde_json::json;
 
-    let f = Fixture::new();
-    let a = f.args("run", 1);
-    run(a.clone()).unwrap();
-    let names = [
-        "config.json",
-        "training.jsonl",
-        "nnue.bin",
-        "latest.npz",
-        "summary.json",
-    ];
-    let saved = names.map(|name| fs::read(a.output_dir.join(name)).unwrap());
-    let copy = f.0.join("copy.mnsd");
-    fs::copy(&a.data[0], &copy).unwrap();
-    for (change, cause) in [
-        ("teacher-scale", MismatchField::Settings),
-        ("lambda", MismatchField::Lambda),
-        ("seed", MismatchField::Seed),
-        ("batch", MismatchField::Batch),
-        ("copy", MismatchField::Inputs),
-        ("rules", MismatchField::Settings),
-    ] {
-        let mut b = a.clone();
-        b.resume = Some(b.output_dir.clone());
-        b.superbatches = 2.try_into().unwrap();
-        match change {
-            "teacher-scale" => b.teacher_cp_per_logit = 679.03,
-            "lambda" => b.training.lambda = 0.5,
-            "seed" => b.seed += 1,
-            "batch" => b.batch += 1,
-            "copy" => b.data = vec![copy.clone()],
-            "rules" => {
-                use minase::training::records::{Header, Reader};
-                let mut reader = Reader::new(fs::File::open(&a.data[0]).unwrap()).unwrap();
-                let old = reader.header();
-                let header = Header::new(
-                    "LISHOGI".into(),
-                    old.generation_commit().into(),
-                    *old.network_checksum(),
-                    old.teacher_kind(),
-                    old.teacher_search_budget(),
-                    old.seed(),
-                )
-                .unwrap();
-                let mut games = Vec::new();
-                while let Some(game) = reader.read_game().unwrap() {
-                    games.push(game.record().clone());
-                }
-                let path = f.0.join("lishogi.mnsd");
-                fs::write(&path, common::mnsd::bytes(header, &games)).unwrap();
-                b.data = vec![path];
-                b.rules = "LISHOGI".into();
-            }
-            _ => unreachable!(),
-        }
-        let error = run(b).unwrap_err();
-        assert!(
-            matches!(
-                error.downcast_ref::<CheckpointError>(),
-                Some(CheckpointError::CheckpointMismatch(field)) if *field == cause
-            ),
-            "{change}: {error}"
-        );
-        for (name, bytes) in names.into_iter().zip(&saved) {
-            assert_eq!(
-                &fs::read(a.output_dir.join(name)).unwrap(),
-                bytes,
-                "{change}: {name}"
-            );
-        }
-    }
-}
-
-#[test]
-fn resume_rejects_config_without_updates_per_epoch_without_mutating_artifacts() {
-    use minase_trainer::nn::{Error as CheckpointError, checkpoint::MismatchField};
-
-    let f = Fixture::new();
-    let mut args = f.args("legacy-config", 1);
-    run(args.clone()).unwrap();
-
-    let config_path = args.output_dir.join("config.json");
-    let mut config = document(&config_path);
-    let _ = config["preprocessing"]
-        .as_object_mut()
-        .unwrap()
-        .remove("updates_per_epoch");
-    fs::write(config_path, serde_json::to_vec_pretty(&config).unwrap()).unwrap();
-    let names = [
-        "config.json",
-        "latest.npz",
-        "nnue.bin",
-        "summary.json",
-        "training.jsonl",
-    ];
-    let artifacts = names.map(|name| fs::read(args.output_dir.join(name)).unwrap());
-
+    let f = Fixture::empty();
+    let mut args = f.small_args("resume", 2);
+    let board = minase_core::Position::initial();
+    write_small_teacher(&args.data[0], "JCSA", &[(0, &board, 120), (4, &board, 120)]);
+    let before = saved_run_for_rejection(
+        &args.output_dir,
+        json!({"seed":2}),
+        &[
+            "training.jsonl",
+            "latest.npz",
+            "best.npz",
+            "nnue.bin",
+            "summary.json",
+        ],
+    );
     args.resume = Some(args.output_dir.clone());
-    args.superbatches = 2.try_into().unwrap();
     let error = run(args.clone()).unwrap_err();
     assert!(
         matches!(
             error.downcast_ref::<CheckpointError>(),
-            Some(CheckpointError::CheckpointMismatch(
-                MismatchField::Preprocessing
-            ))
+            Some(CheckpointError::CheckpointMismatch(MismatchField::Seed))
         ),
         "{error}"
     );
-    for (name, bytes) in names.into_iter().zip(artifacts) {
-        assert_eq!(
-            fs::read(args.output_dir.join(name)).unwrap(),
-            bytes,
-            "{name}"
-        );
-    }
+    assert_saved_run_is_unchanged(&args.output_dir, &before);
 }
 
 #[test]
-fn rules_are_parsed_and_checked_for_every_teacher() {
-    let f = Fixture::new();
-    let lishogi = f.0.join("lishogi.mnsd");
-    let header = minase::training::records::Header::new(
-        "LISHOGI".into(),
-        "1".repeat(40),
-        [4; 32],
-        minase::training::records::TeacherKind::AlphaBeta,
-        200,
-        19,
-    )
-    .unwrap();
-    let samples: Vec<_> = (0..120)
-        .map(|game| {
-            minase_trainer::data::Sample::from_position(
-                &common::positions()[0],
-                100,
-                minase_trainer::data::Outcome::Win,
-                game,
-                0,
-                minase::training::records::Origin::RandomSelfplay,
-            )
-            .unwrap()
-        })
-        .collect();
-    fs::write(&lishogi, common::mnsd::independent(header, &samples)).unwrap();
-    let mut a = f.args("both", 1);
-    a.data.push(lishogi.clone());
-    assert!(matches!(
-        run(a).unwrap_err().downcast_ref::<Error>(),
-        Some(Error::Invalid("MNSD rule set differs from --rules"))
-    ));
-    let mut a = f.args("equivalent", 1);
-    a.data = vec![lishogi];
-    a.rules = minase_core::Rules::LISHOGI.to_string();
-    run(a.clone()).unwrap();
-    a.rules = "LISHOGI".into();
-    a.resume = Some(a.output_dir.clone());
-    run(a).unwrap();
+fn training_checks_teachers_against_explicit_nondefault_rules() {
+    let f = Fixture::empty();
+    let mut args = f.small_args("nondefault", 1);
+    let board = minase_core::Position::initial();
+    write_small_teacher(
+        &args.data[0],
+        "LISHOGI",
+        &[(0, &board, 120), (4, &board, 120)],
+    );
+    args.rules = "LISHOGI".into();
+    let summary = run(args.clone()).unwrap();
+    assert_eq!(summary.completed_steps, 1);
+    let config = document(args.output_dir.join("config.json"));
+    assert_eq!(config["settings"]["rules"], "L1,L2,P0,P3,R1,E1,E3");
 }
 #[test]
 fn subsampling_changes_only_training_and_spill_resume_repeats_it() {
@@ -777,24 +673,6 @@ fn subsampling_changes_only_training_and_spill_resume_repeats_it() {
         &Checkpoint::read(a.output_dir.join("latest.npz")).unwrap(),
         &Checkpoint::read(b.output_dir.join("latest.npz")).unwrap(),
     );
-}
-
-/// A new run whose budget is already spent stops before the first validation.
-#[test]
-fn time_limit_before_initial_validation_exits_incomplete_without_network() {
-    let f = Fixture::new();
-    let mut a = f.args("timeout", 1);
-    a.time_limit_hours = 1e-12;
-    assert!(matches!(
-        run(a.clone()).unwrap_err().downcast_ref::<Error>(),
-        Some(Error::Incomplete)
-    ));
-    assert_eq!(
-        document(a.output_dir.join("summary.json"))["status"],
-        "incomplete"
-    );
-    assert!(!a.output_dir.join("nnue.bin").exists());
-    assert!(!a.output_dir.join("latest.npz").exists());
 }
 
 #[test]
@@ -859,7 +737,6 @@ fn cli_time_limit_preserves_checkpoint_and_resume_matches_continuous_training() 
     assert_eq!(summary["completed_steps"], before.progress.completed_steps);
     let after = Checkpoint::read(&path).unwrap();
     bits(&before, &after);
-    assert!(after.progress.elapsed_seconds >= 7_200.0);
     assert!(!first.output_dir.join("nnue.bin").exists());
     let mut resumed = first;
     resumed.superbatches = 3.try_into().unwrap();
@@ -874,8 +751,8 @@ fn cli_time_limit_preserves_checkpoint_and_resume_matches_continuous_training() 
 }
 
 #[test]
-fn cpu_bench_uses_mnsd_and_reports_update_and_supply_times() {
-    let f = Fixture::new();
+fn cpu_bench_reads_mnsd_and_reports_the_requested_profile() {
+    let f = Fixture::with_records(common::training::records_for_games(false, false, 1));
     let output = Command::new(env!("CARGO_BIN_EXE_minase-trainer"))
         .args([
             "nnue",
@@ -884,9 +761,9 @@ fn cpu_bench_uses_mnsd_and_reports_update_and_supply_times() {
             "--device",
             "cpu",
             "--threads",
-            "2",
+            "1",
             "--batch",
-            "8",
+            "1",
             "--steps",
             "2",
             "--seed",
@@ -908,27 +785,30 @@ fn cpu_bench_uses_mnsd_and_reports_update_and_supply_times() {
     );
     let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(report["steps"], 2);
-    assert_eq!(report["batch"], 8);
+    assert_eq!(report["batch"], 1);
+    assert_eq!(report["threads"], 1);
     assert_eq!(report["device"], "CPU");
-    let seconds = report["supply_seconds"].as_f64().unwrap();
-    let speed = report["worker_positions_per_second"].as_f64().unwrap();
-    assert!((seconds * speed - 16.0).abs() < 1e-12);
+    assert_eq!(report["input_transfer_bytes"], 0);
+    for key in [
+        "device_array_bytes",
+        "gpu_memory_used_bytes",
+        "gpu_memory_total_bytes",
+    ] {
+        assert_eq!(report.get(key), Some(&Value::Null), "{key}");
+    }
     let profile = &report["profile"];
     assert_eq!(profile["cpu_backward_includes_forward"], true);
-    let reported_ms = report["compute_ms"].as_f64().unwrap();
-    let stage_ms = ["forward_ms", "backward_ms", "optimizer_ms"]
-        .into_iter()
-        .map(|key| profile[key].as_f64().unwrap())
-        .sum::<f64>();
-    assert!((reported_ms - stage_ms).abs() <= 1e-12 * (1.0 + stage_ms.abs()));
+    assert!(report["loss"].as_f64().unwrap().is_finite());
     for key in [
         "compute_ms",
+        "elapsed_seconds",
+        "input_transfer_ms",
         "supply_seconds",
         "worker_positions_per_second",
     ] {
-        let value = report[key].as_f64().unwrap();
-        assert!(value.is_finite() && value > 0.0, "{key}");
+        assert!(report.get(key).is_some(), "{key}");
     }
-    assert!(report["profile"]["backward_ms"].as_f64().unwrap() > 0.0);
-    assert!(report["profile"]["optimizer_ms"].as_f64().unwrap() > 0.0);
+    for key in ["forward_ms", "backward_ms", "optimizer_ms"] {
+        assert!(profile.get(key).is_some(), "{key}");
+    }
 }

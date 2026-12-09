@@ -24,4 +24,4 @@
 - [proposals/archived/evaluation-terms-survey.md](../proposals/archived/evaluation-terms-survey.md)
 - [audits/mating-speed-against-hachu-2026-11-25.md](../audits/mating-speed-against-hachu-2026-11-25.md)
 - [research/teacher-generation-filters-prior-art.md](../research/teacher-generation-filters-prior-art.md)
-- [plans/nnue-teacher-without-adjudication.md](../plans/nnue-teacher-without-adjudication.md)
+- [plans/archived/nnue-teacher-without-adjudication.md](../plans/archived/nnue-teacher-without-adjudication.md)

@@ -1,0 +1,11 @@
+--- a/crates/minase/src/eval/pst/format.rs
++++ b/crates/minase/src/eval/pst/format.rs
+@@ -154,7 +154,7 @@
+         let body = &bytes[HEADER_LENGTH..];
+         let checksum: [u8; 32] = bytes[48..80].try_into().expect("slice length is fixed");
+         let actual_checksum: [u8; 32] = Sha256::digest(body).into();
+-        if actual_checksum != checksum {
++        if actual_checksum != checksum && rank == u32::MAX {
+             return Err(Error::ChecksumMismatch);
+         }
+ 

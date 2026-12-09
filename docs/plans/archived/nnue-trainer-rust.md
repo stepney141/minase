@@ -21,7 +21,7 @@ GPUの1更新は27〜32 msで、設計の見積り（10〜20 ms）には届い�
 利用者の決定（同日）により、`minase`と`minase-core`は`unsafe_code = "forbid"`を保ち、学習器のcrateだけ制約を外し、最初からGPUで学習する設計にした。その後の要望でPythonの学習器と同じ係数の引数と`--lambda-override`、および`--device cpu`を加えた。
 ブランチ`nnue-trainer-rust`は`nnue-replacement`から分岐し、同日に`nnue-replacement`へマージした（規約「設計書1枚につき`master`から1ブランチ」からの逸脱は、依存する共通土台が`master`にないためである）。
 この学習器で[NNUEの共通土台と初代のネットの設計書](nnue-replacement.md)のフェーズ4の学習を行い、フェーズ5の型の比較までを終えた。
-Pythonの学習器の撤去は[Python学習器のRustへの移植と撤去](python-trainer-retirement.md)が扱い、そのフェーズ0でクレートを`crates/minase-trainer`（実行ファイル`minase-trainer`）へ改名し、本書の`nnue-trainer train`などのサブコマンドは`minase-trainer nnue train`などに移った。学習率スケジュールと出力部の拡張は[NNUE学習器の学習率スケジュール](nnue-lr-schedule.md)と[NNUEの隠れ層と位相補間の出力](../nnue-hidden-layer.md)が扱う。
+Pythonの学習器の撤去は[Python学習器のRustへの移植と撤去](python-trainer-retirement.md)が扱い、そのフェーズ0でクレートを`crates/minase-trainer`（実行ファイル`minase-trainer`）へ改名し、本書の`nnue-trainer train`などのサブコマンドは`minase-trainer nnue train`などに移った。学習率スケジュールと出力部の拡張は[NNUE学習器の学習率スケジュール](nnue-lr-schedule.md)と[NNUEの隠れ層と位相補間の出力](nnue-hidden-layer.md)が扱う。
 本書で「利用者」とは、このプロジェクトの所有者であり方針を決定する人物をいう。
 
 ## 目的
@@ -81,7 +81,7 @@ NNUEの設計書のフェーズ2とフェーズ3の成果（`crates/minase/src/e
 GPUはRTX 3060 Ti（8 GB）、CUDAツールキットは13.4（`/opt/cuda`、nvccとlibnvrtc）、Rustはstableの1.98である。
 cudarc 0.19.10は、`driver`、`nvrtc`、`dynamic-loading`、`cuda-13040`のfeatureで使う。`dynamic-loading`は`libcuda`を実行時に読み込むので、GPUのない環境でもビルドとCPUのテストができる。この組合せで、本環境でNVRTCのコンパイルとカーネル起動が動くことを起案時に確かめた。
 学習の実行とGPUのテストは本環境で行い、codexへは委任しない（[教訓](../../lessons/run-gpu-training-outside-codex-sandbox.md)）。
-codexはネットワークを使えないので、依存の追加は委任元が行って`Cargo.lock`を確定させる（[手引き](../../guides/codex-delegation.md)）。起案時にcudarc、memmap2、clap、serde、serde_json、sha2を入れた。
+codexはネットワークを使えないので、依存の追加は委任元が行って`Cargo.lock`を確定させる（[手引き](https://github.com/stepney141/minase/blob/444a6eedb0dfb2bc244abb91e0739e2b1833a3b9/docs/guides/codex-delegation.md)）。起案時にcudarc、memmap2、clap、serde、serde_json、sha2を入れた。
 測定機はlishogiのBotと教師データの生成と共用するので、学習の試走は進行中の処理を確かめてから始める（[教訓](../../lessons/check-running-measurements-before-cpu-load.md)）。
 
 ## 設計判断
@@ -165,7 +165,7 @@ Pythonの学習器と照合のスクリプトは、[Python学習器のRustへの
 
 本節から「1更新の速度測定」の節までは、学習器`crates/minase-trainer`のNNUEの経路の現行の実装を定める。
 ファイルのパスは、断りのない限り`crates/minase-trainer/`からの相対パスである。
-利用者から見た`minase-trainer nnue train`の引数、停止規則、保存物、および中断した学習の再開は、[NNUEの学習](../../reference/trainer/nnue-training.md)にある。
+利用者から見た`minase-trainer nnue train`の引数、停止規則、保存物、および中断した学習の再開は、[NNUEの学習](../../guides/nnue-training.md)にある。
 
 `nnue::train::backend::Backend`が更新、検証、状態の回収、入力面の管理をまとめ、デバイスの違いを学習ループから隠す。
 CUDA実行ではワーカーが順列の順にバッチを作り、3面のページ固定メモリへ書く。
@@ -670,7 +670,7 @@ Pythonの学習器`train-nnue train`の扱い（削除か保持か）を利用�
 ## 参考資料
 
 - [NNUE学習器の速度の調査](../../research/nnue-trainer-speed.md)、[NNUEの共通土台と初代のネットの設計書](nnue-replacement.md)、[学習の記録](../../measurements/nnue-replacement/nnue-replacement-training.md)
-- [codexへの実装委任の手引き](../../guides/codex-delegation.md)、[GPUを要する学習はcodexへ委任しない](../../lessons/run-gpu-training-outside-codex-sandbox.md)
+- [codexへの実装委任の手引き](https://github.com/stepney141/minase/blob/444a6eedb0dfb2bc244abb91e0739e2b1833a3b9/docs/guides/codex-delegation.md)、[GPUを要する学習はcodexへ委任しない](../../lessons/run-gpu-training-outside-codex-sandbox.md)
 - tatara（[SH11235/tatara](https://github.com/SH11235/tatara)、コミット`db08ed2`）: `crates/nnue-train/src/dataloader.rs`、`crates/cuda-native-runtime/kernels/native_kernels.cu`、`bins/nnue_train/src/trainer_common.rs`、`bins/nnue_train/src/trainer_layerstack.rs`、`bins/nnue_train/src/tests/gpu_cpu_equivalence_tests.rs`、`docs/decisions/2026-06-12-ft-factorizer.md`
 - bullet（BulletOu同梱のフォーク、HEAD `cc202f3`）: `crates/gpu/src/pointwise/write.rs`、`crates/gpu/src/runtime/cuda.rs`、`crates/trainer/src/optimiser/adam.rs`
 - variant-nnue-pytorch（HEAD `749db94`）: `feature_transformer.py`

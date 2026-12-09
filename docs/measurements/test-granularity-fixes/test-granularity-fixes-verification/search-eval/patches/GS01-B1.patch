@@ -1,0 +1,23 @@
+--- a/crates/minase/src/search/alphabeta/team.rs
++++ b/crates/minase/src/search/alphabeta/team.rs
+@@ -209,12 +209,16 @@
+     limits: &SearchLimits,
+     ponder: bool,
+ ) -> (Option<TimeBudget>, Option<InstabilityScaling>) {
++    let previous_search = if histories.workers.len() == threads.get() {
++        histories.previous_search
++    } else {
++        Default::default()
++    };
++    if ponder {
++        histories.previous_search.ponder_search_started = true;
++    }
+     if histories.workers.len() != threads.get() {
+         *histories = HistoryTables::new(threads);
+-    }
+-    let previous_search = histories.previous_search;
+-    if ponder {
+-        histories.previous_search.ponder_search_started = true;
+     }
+     let budget = effective_time_budget(limits, previous_search, ponder, threads);
+     // 新しい根で1回だけ減衰する。新品の表にも同じ割合を適用する。

@@ -489,3 +489,6 @@ fn epoch_stop_reason(progress: &Progress, epochs: u64, patience: u64) -> Option<
         None
     }
 }
+
+#[cfg(test)]
+mod tests;

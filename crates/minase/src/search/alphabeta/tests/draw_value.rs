@@ -87,7 +87,7 @@ fn article_31_r1_draw_value_signs_path_cycles_from_both_root_colors() {
                         let mut returned = current.clone();
                         returned.make_move_unchecked(mv, engine_rules());
                         assert_eq!(
-                            searcher.find_repetition(search_key(&returned)),
+                            path_repetition(searcher, search_key(&returned)),
                             Some(RepetitionMatch::Path(prefix))
                         );
                         // 4手目は相手、5手目は根と同じ側の着手になる。
@@ -120,7 +120,7 @@ fn article_31_r1_draw_value_signs_history_cycles_from_both_root_colors() {
                             push_path_move(searcher, &mut current, Some(mv));
                         }
                         assert_eq!(
-                            searcher.find_repetition(search_key(&start)),
+                            path_repetition(searcher, search_key(&start)),
                             Some(RepetitionMatch::History(0))
                         );
                         // 履歴が3手なら根自身の手、2手なら相手の応手で周回を閉じる。

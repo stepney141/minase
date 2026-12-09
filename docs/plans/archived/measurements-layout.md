@@ -178,7 +178,7 @@ eval-coadaptation-analysis は eval-search-coadaptation へ、movegen-speedup-id
 `<測定名>`のような雛形の記述はフェーズ3で手作業で直す。
 `docs/measurements/**/test_*.py`のように`**`を含むパターンは、配置が深くなっても同じファイルに一致するので書き換えない。
 
-移動と書き換えの使い捨てのスクリプトは、[codexへの実装委任の手引き](../../guides/codex-delegation.md)に従ってcodexに書かせ、リポジトリにはコミットしない。
+移動と書き換えの使い捨てのスクリプトは、[codexへの実装委任の手引き](https://github.com/stepney141/minase/blob/444a6eedb0dfb2bc244abb91e0739e2b1833a3b9/docs/guides/codex-delegation.md)に従ってcodexに書かせ、リポジトリにはコミットしない。
 検証のスクリプトは、移動のスクリプトとは独立に Claude が書く。
 「検証」節のV1からV5までを満たすことを、このフェーズの完了条件とする。
 

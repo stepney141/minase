@@ -1,0 +1,12 @@
+diff --git a/crates/minase/src/harness/engine/probe.rs b/crates/minase/src/harness/engine/probe.rs
+--- a/crates/minase/src/harness/engine/probe.rs
++++ b/crates/minase/src/harness/engine/probe.rs
+@@ -165,7 +165,7 @@
+                     choice
+                         .iter()
+                         .copied()
+-                        .take_while(|token| *token != "default")
++                        .take(1)
+                         .collect::<Vec<_>>()
+                         .join(" ")
+                         == value

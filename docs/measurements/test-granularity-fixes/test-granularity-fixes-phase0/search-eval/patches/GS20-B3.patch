@@ -1,0 +1,12 @@
+--- a/crates/minase/src/eval/nnue/network/layer_stack.rs
++++ b/crates/minase/src/eval/nnue/network/layer_stack.rs
+@@ -177,7 +177,8 @@
+             return Err(FormatError::Buckets { actual: buckets });
+         }
+         check_hash("ft_hash", ft_hash(FeatureSet::A, width), r.u32("ft_hash")?)?;
+-        let ft_biases = leb128::decode(&mut r, width, "FT biases")?;
++        let mut ft_biases = leb128::decode(&mut r, width, "FT biases")?;
++        ft_biases.copy_within(..width / 2, width / 2);
+         let ft_weights = leb128::decode(&mut r, FEATURE_COUNT * width, "FT weights")?;
+         let psqt_bias = r.i32s(1, "PSQT bias")?[0];
+         let psqt_weights = r.i32s(FEATURE_COUNT, "PSQT weights")?;

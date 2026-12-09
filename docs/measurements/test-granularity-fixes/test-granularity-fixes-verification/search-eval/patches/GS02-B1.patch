@@ -1,0 +1,16 @@
+--- a/crates/minase/src/search/alphabeta/history.rs
++++ b/crates/minase/src/search/alphabeta/history.rs
+@@ -67,11 +67,8 @@
+ 
+ /// 共有表の容量を、基準の件数とワーカー数以上の最小の2のべきから決める。
+ pub(super) fn history_entry_count(base: usize, threads: NonZeroUsize) -> Option<usize> {
+-    let worker_entries = threads
+-        .get()
+-        .checked_next_power_of_two()
+-        .expect("worker count must have a representable next power of two");
+-    base.checked_mul(worker_entries)
++    let _ = threads;
++    Some(base)
+ }
+ 
+ /// Butterfly historyを指定した百分率へ減衰し、端数は0方向へ丸める。

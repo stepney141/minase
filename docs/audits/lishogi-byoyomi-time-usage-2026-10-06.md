@@ -14,7 +14,7 @@
 lishogiの時計は、持ち時間が残る間は思考時間をすべて持ち時間から引き、持ち時間が尽きた手から1手ごとに秒読みを与え、未使用の秒読みを持ち越さない。
 この規則では、持ち時間が残る間に使う時間は、易しい手の分も含めてすべて持ち時間から引かれる。
 
-Lishogi-Botは、lishogiが報告する残り時間から`move_overhead`（1,900 ms）と受信からの経過時間を引き、さらに秒読みを引いて0で止めた値を`btime`または`wtime`としてエンジンへ送り、秒読みは`byoyomi`で別に送る（[Lishogi-Botの設定](../../minase-lishogi-bot/README.md)）。
+Lishogi-Botは、lishogiが報告する残り時間から`move_overhead`（1,900 ms）と受信からの経過時間を引き、さらに秒読みを引いて0で止めた値を`btime`または`wtime`としてエンジンへ送り、秒読みは`byoyomi`で別に送る（Lishogi-Botの設定は、非公開の別リポジトリ`minase-lishogi-bot`の`README.md`にある）。
 したがって、エンジンが受け取る持ち時間は真の残り時間よりB＋1.9秒少ない。
 秒読み期にはエンジンは秒読みをそのまま受け取り、`move_overhead`は差し引かれない。
 対局gXudQ9AGで、lishogiが計上した消費時間とログの思考時間（`go`から`bestmove`まで）の差は、220手の平均で0.06秒だった。

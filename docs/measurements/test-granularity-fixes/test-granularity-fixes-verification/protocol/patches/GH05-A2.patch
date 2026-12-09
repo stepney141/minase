@@ -1,0 +1,12 @@
+diff --git a/crates/minase/src/protocol/usi.rs b/crates/minase/src/protocol/usi.rs
+--- a/crates/minase/src/protocol/usi.rs
++++ b/crates/minase/src/protocol/usi.rs
+@@ -2154,7 +2154,7 @@
+         .ply()
+         .checked_add(1)
+         .ok_or_else(|| "move number overflow".to_owned())?;
+-    let setup = SetupPosition::new(position.clone(), position.lion_capture_square(), next_move)
++    let setup = SetupPosition::new(position.clone(), None, next_move)
+         .map_err(|error| error.to_string())?;
+     let status = state_status_text(engine.status())?;
+     let mut lines = diagnostic_board(position);

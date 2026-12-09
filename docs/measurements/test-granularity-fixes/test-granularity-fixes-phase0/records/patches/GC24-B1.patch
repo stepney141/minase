@@ -1,0 +1,21 @@
+diff --git a/scripts/lishogi/select_validation_games.py b/scripts/lishogi/select_validation_games.py
+--- a/scripts/lishogi/select_validation_games.py
++++ b/scripts/lishogi/select_validation_games.py
+@@ -162,14 +162,14 @@
+                     raise SelectionError(f"duplicate game id: {game_id}")
+                 seen.add(game_id)
+                 players = read_players(game, bot_accounts)
+-                rows.append((game, players, raw))
++                rows.append((game, players, raw, bot_accounts.copy()))
+             except (ValueError, UnicodeError) as error:
+                 raise SelectionError(f"NDJSON line {line_count}: {error}") from error
+ 
+     candidates = []
+-    for line_number, (game, players, raw) in enumerate(rows, 1):
++    for line_number, (game, players, raw, known_bots) in enumerate(rows, 1):
+         try:
+-            reason = exclusion(game, players, bot_accounts)
++            reason = exclusion(game, players, known_bots)
+             if reason is not None:
+                 excluded[reason] += 1
+                 continue

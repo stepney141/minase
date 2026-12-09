@@ -112,3 +112,6 @@ impl SearchStats {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

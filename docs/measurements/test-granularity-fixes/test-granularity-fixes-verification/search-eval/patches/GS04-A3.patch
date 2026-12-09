@@ -1,0 +1,11 @@
+--- a/crates/minase/src/eval/nnue/network/layer_stack.rs
++++ b/crates/minase/src/eval/nnue/network/layer_stack.rs
+@@ -240,7 +240,7 @@
+         after.psqt = before.psqt;
+         for side in Color::ALL {
+             features::for_each_move_change(side, position_after, undo, |row, sign| {
+-                after.psqt[side.index()] += sign * self.psqt[row]
++                after.psqt[side.index()] -= sign * self.psqt[row]
+             });
+         }
+         refreshed

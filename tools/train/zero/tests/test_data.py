@@ -17,25 +17,33 @@ from minase_zero.encoding import policy_labels, policy_mask
 FIXTURE = Path(__file__).resolve().parents[1] / "fixtures" / "zero-selfplay-small.mnsd"
 
 
-def single_game(number: int, side: int, outcome: int, value: int | None, probabilities: tuple[int, ...]) -> bytes:
-    """records.rsの版3の仕様から、最終項目だけを持つ小さな対局を構成する。"""
+def single_game(
+    number: int, side: int, outcome: int, value: int | None, probabilities: tuple[int, ...],
+    *, first_move: int | None = None,
+) -> bytes:
+    """Write a small version-3 game with a final position and optionally one preceding move."""
     board = bytearray(144)
     # 先手の王将と飛車、後手の王将と歩兵を置き、合法手と両陣営の王駒を確保する。
     board[0], board[12], board[143], board[131] = 12, 8, 76, 65
     reason = 11 if outcome == 2 else 7
-    header = struct.pack("<IBBBBHI", number, 0, outcome, reason, 0, 23, 1)
+    header = struct.pack("<IBBBBHI", number, 0, outcome, reason, 0, 23, 1 if first_move is None else 2)
     flags = 8 if value is None else 0
-    entry = struct.pack("<HHBHI", 65535, 0 if value is None else value, flags, len(probabilities), 128)
+    entry = struct.pack("<HBHI", 0 if value is None else value, flags, len(probabilities), 128)
     candidates = b"".join(struct.pack("<HH", index, probability) for index, probability in enumerate(probabilities))
-    return header + board + bytes([side, 255, 0]) + entry + candidates
+    prefix = header + board + bytes([side, 255, 0])
+    final = struct.pack("<H", 65_535) + entry + candidates
+    if first_move is None:
+        return prefix + final
+    return prefix + struct.pack("<H", first_move) + entry + candidates + final
 
 
-def write_small(path: Path, games: list[bytes], rule_set: str) -> None:
-    """形式仕様どおりにヘッダを作り、1項目ずつの対局を実ファイルへ書く。"""
+def write_small(path: Path, games: list[bytes], rule_set: str, *, seed=20261038) -> None:
+    """Write the fixture games and their total entry count in a version-3 file."""
+    entry_count = sum(struct.unpack_from("<I", game, 10)[0] for game in games)
     header = (
         b"MNSD" + struct.pack("<I", 3) + rule_set.encode("utf-8").ljust(32, b"\0")
         + b"a" * 40 + bytes(range(32))
-        + struct.pack("<B7xQQQQ", 1, 128, 20261038, len(games), len(games))
+        + struct.pack("<B7xQQQQ", 1, 128, seed, len(games), entry_count)
     )
     path.write_bytes(header + b"".join(games))
 

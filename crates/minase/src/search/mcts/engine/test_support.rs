@@ -44,6 +44,10 @@ impl Engine {
         engine
     }
 
+    pub(crate) fn verbose_move_stats_for_test(&self) -> bool {
+        self.verbose_move_stats
+    }
+
     /// 推論器を保持したまま、試験で比較するキャッシュ先を設定する。
     pub(crate) fn set_cache_dir_for_test(&mut self, cache_dir: PathBuf) {
         self.cache_dir = cache_dir;

@@ -1,0 +1,11 @@
+diff --git a/crates/minase-trainer/src/joint/train.rs b/crates/minase-trainer/src/joint/train.rs
+--- a/crates/minase-trainer/src/joint/train.rs
++++ b/crates/minase-trainer/src/joint/train.rs
+@@ -518,6 +518,7 @@
+             Ok(true) => {}
+             Ok(false) => break,
+             Err(error) => {
++                std::fs::File::create(session.args.output_dir.join("pst.bin"))?;
+                 write_json(
+                     &session.args.output_dir.join("summary.json"),
+                     &json!({"status":"error", "reason":error.to_string(), "last_epoch":session.checkpoint.progress.epoch, "gradients":session.checkpoint.gradients, "total_steps":session.checkpoint.optimizer.step(), "elapsed_seconds":session.elapsed()}),

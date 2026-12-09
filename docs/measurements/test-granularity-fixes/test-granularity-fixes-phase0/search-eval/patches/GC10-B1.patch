@@ -1,0 +1,14 @@
+--- a/crates/minase-core/src/predecessor/mod.rs
++++ b/crates/minase-core/src/predecessor/mod.rs
+@@ -105,7 +105,10 @@
+         &self,
+         target: &Position,
+     ) -> Result<Vec<Position>, PredecessorError> {
+-        membership(self.forward.rules(), target)?;
++        match membership(self.forward.rules(), target) {
++            Err(PredecessorError::InvalidLionState) => return Ok(Vec::new()),
++            result => result?,
++        }
+         Ok(reverse::generate(&self.forward, target))
+     }
+ }

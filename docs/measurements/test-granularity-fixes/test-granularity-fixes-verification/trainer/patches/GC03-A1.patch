@@ -1,0 +1,12 @@
+diff --git a/crates/minase-trainer/src/nnue/simple/optimizer.rs b/crates/minase-trainer/src/nnue/simple/optimizer.rs
+--- a/crates/minase-trainer/src/nnue/simple/optimizer.rs
++++ b/crates/minase-trainer/src/nnue/simple/optimizer.rs
+@@ -47,7 +47,7 @@
+         }
+         let lr = group.lr * multiplier;
+         let decay = 1.0 - lr * group.weight_decay;
+-        if !(lr as f32).is_finite() || lr as f32 <= 0.0 || !(decay as f32).is_finite() {
++        if !(lr as f32).is_finite() || (lr as f32) < 0.0 || !(decay as f32).is_finite() {
+             return Err(Error::Invalid(
+                 "AdamW scaled learning rate or decay overflow",
+             ));

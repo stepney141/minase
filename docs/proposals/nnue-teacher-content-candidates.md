@@ -63,7 +63,7 @@ NNUEの評価値のうち、駒と升ごとの点数の表にあたる部分を�
 | 教師の局面を、静止探索の末端の局面へ置き換える | 置き換えない（[ADR](../adr/do-not-replace-nnue-teacher-positions-with-qsearch-leaves.md)、2026年11月4日） |
 | 直前の世代の教師を学習に併用する | 併用しない（[測定](../measurements/nnue-standard-recipe/nnue-standard-recipe-window-stc.md)、2026年11月7日） |
 | 評価値で対局を打ち切る | 標準レシピの設計書が対象外とした |
-| 記録する局面を間引き、記録しない手を少ないノード数で指す | [設計書](../plans/sparse-teacher-recording.md)が扱う |
+| 記録する局面を間引き、記録しない手を少ないノード数で指す | [設計書](../plans/archived/sparse-teacher-recording.md)が扱う |
 
 ## 候補
 

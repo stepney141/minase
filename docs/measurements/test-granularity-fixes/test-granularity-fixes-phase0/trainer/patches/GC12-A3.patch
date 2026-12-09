@@ -1,0 +1,18 @@
+diff --git a/crates/minase-trainer/src/data/calibration.rs b/crates/minase-trainer/src/data/calibration.rs
+--- a/crates/minase-trainer/src/data/calibration.rs
++++ b/crates/minase-trainer/src/data/calibration.rs
+@@ -217,7 +217,13 @@
+     for (entry, value) in entries.into_iter().enumerate() {
+         let class = keys
+             .iter()
+-            .position(|key| *key == value.key)
++            .position(|key| {
++                key.generation_commit == value.key.generation_commit
++                    && key.network_checksum == value.key.network_checksum
++                    && key.rule_set == value.key.rule_set
++                    && key.origin == value.key.origin
++                    && key.lookahead == value.key.lookahead
++            })
+             .ok_or(Error::UnexpectedCalibrationClass { entry })?;
+         if dataset.teacher_lambdas()[class] != 0.0 {
+             estimates[class] = Some(CpPerLogitEstimate {

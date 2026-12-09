@@ -1,0 +1,15 @@
+diff --git a/crates/minase-trainer/src/nn/checkpoint.rs b/crates/minase-trainer/src/nn/checkpoint.rs
+--- a/crates/minase-trainer/src/nn/checkpoint.rs
++++ b/crates/minase-trainer/src/nn/checkpoint.rs
+@@ -164,11 +164,6 @@
+         for (saved, current, field) in [
+             (&self.settings, &current.settings, MismatchField::Settings),
+             (&self.inputs, &current.inputs, MismatchField::Inputs),
+-            (
+-                &self.preprocessing,
+-                &current.preprocessing,
+-                MismatchField::Preprocessing,
+-            ),
+         ] {
+             if saved != current {
+                 return Err(Error::CheckpointMismatch(field));

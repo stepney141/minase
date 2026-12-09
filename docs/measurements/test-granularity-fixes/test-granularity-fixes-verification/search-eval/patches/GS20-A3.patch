@@ -1,0 +1,13 @@
+--- a/crates/minase/src/eval/nnue/network/leb128.rs
++++ b/crates/minase/src/eval/nnue/network/leb128.rs
+@@ -66,9 +66,7 @@
+                 if shift + 7 < 64 && byte & 0x40 != 0 {
+                     value |= !0_i64 << (shift + 7);
+                 }
+-                values.push(
+-                    i16::try_from(value).map_err(|_| FormatError::LebRange { section, value })?,
+-                );
++                values.push(value as i16);
+                 break;
+             }
+         }

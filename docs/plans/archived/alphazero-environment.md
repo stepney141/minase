@@ -19,7 +19,7 @@ Colab機はGoogleが公開するコマンドラインツール`colab`で、レ�
 [実現性の実測](../../measurements/alphazero-environment/alphazero-feasibility.md)では、10ブロック128チャネルの1サイクルがColab機のL4で約40分（約1.02 CU）、G4で約16分（約2.35 CU）、A100で約45分（約3.93 CU）と見積もられ、1サイクルのCUが最も小さいL4を選んだ。
 L4のセッションは、無人で負荷をかけたまま12時間8分の間Colab側に切断されなかったので、進捗測定を行うサイクルの終了期限を12時間とした。
 H100は利用者のプランでは借りられず、レンタル機の実測は、2026年10月26日の利用者の判断により、レンタル機を初めて使う前に行う。
-設計判断は[Colab機の借り方のADR](../../adr/rent-colab-gpus-through-the-cli-and-keep-state-on-the-nas.md)と[実行環境の導入のADR](../../adr/install-the-zero-toolchain-from-one-lock-on-every-machine.md)へ、手順と見積もりの式は手引きへ移した。
+設計判断は[Colab機の借り方のADR](../../adr/rent-colab-gpus-through-the-cli-and-keep-state-on-the-nas.md)と[実行環境の導入のADR](../../adr/archive/install-the-zero-toolchain-from-one-lock-on-every-machine.md)へ、手順と見積もりの式は手引きへ移した。
 
 ## 目的
 

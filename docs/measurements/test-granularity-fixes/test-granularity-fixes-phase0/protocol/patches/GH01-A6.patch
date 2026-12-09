@@ -1,0 +1,12 @@
+diff --git a/crates/minase/src/harness/engine/probe.rs b/crates/minase/src/harness/engine/probe.rs
+--- a/crates/minase/src/harness/engine/probe.rs
++++ b/crates/minase/src/harness/engine/probe.rs
+@@ -120,7 +120,7 @@
+                 return None;
+             }
+             let type_index = tokens[2..].iter().position(|token| *token == "type")? + 2;
+-            (tokens[2..type_index].join(" ") == *name).then(|| tokens[type_index + 1..].to_vec())
++            (tokens.get(2).is_some_and(|token| *token == name)).then(|| tokens[type_index + 1..].to_vec())
+         });
+         let declaration = matching
+             .next()

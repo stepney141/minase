@@ -9,7 +9,7 @@ import sys
 import tempfile
 import unittest
 
-from select_validation_games import SelectionError, select_games
+from select_validation_games import SelectionError, exclusion, read_players, select_games
 
 
 SCRIPT = Path(__file__).with_name("select_validation_games.py")
@@ -34,6 +34,85 @@ def game(game_id, sente="alice", gote="bob"):
 def encode(games):
     """合成対局をUTF-8のNDJSONへ符号化する。"""
     return b"".join((json.dumps(value, ensure_ascii=False) + "\n").encode() for value in games)
+
+
+class SelectionDecisionTests(unittest.TestCase):
+    def test_all_ten_filters_report_their_reason(self):
+        def patch_side(row, side, **fields):
+            row["players"][side].update(fields)
+
+        cases = (
+            ("variant", lambda row: row.update(variant="standard")),
+            ("initial_sfen", lambda row: row.update(initialSfen=None)),
+            ("ai", lambda row: patch_side(row, "sente", aiLevel=1)),
+            ("anonymous", lambda row: patch_side(row, "gote", user=None)),
+            ("bot", lambda row: patch_side(row, "gote", user={"id": "known-bot"})),
+            ("unrated", lambda row: row.update(rated=False)),
+            ("rating", lambda row: patch_side(row, "gote", rating=1599)),
+            ("status", lambda row: row.update(status="draw")),
+            ("winner", lambda row: row.pop("winner")),
+            ("short", lambda row: row.update(moves=" ".join(["1i1h"] * 39))),
+        )
+        for reason, change in cases:
+            with self.subTest(reason=reason):
+                row = game(reason)
+                change(row)
+                self.assertEqual(exclusion(row, read_players(row, set()), {"known-bot"}), reason)
+
+    def test_exclusion_uses_inclusive_minimum_rating_and_plies(self):
+        for rating, plies, reason in ((1600, 40, None), (1599, 40, "rating"), (1600, 39, "short")):
+            with self.subTest(rating=rating, plies=plies):
+                row = game("boundary")
+                row["players"]["gote"]["rating"] = rating
+                row["moves"] = " ".join(["1i1h"] * plies)
+                self.assertEqual(exclusion(row, read_players(row, set()), set()), reason)
+
+    def test_exclusion_preserves_first_reason_and_null_precedence(self):
+        for field in ("players", "sente", "gote", "user"):
+            for null in (False, True):
+                with self.subTest(field=field, null=null):
+                    row = game(field)
+                    parent = row
+                    if field in ("sente", "gote"):
+                        parent = row["players"]
+                    elif field == "user":
+                        parent = row["players"]["sente"]
+                    if null:
+                        parent[field] = None
+                    else:
+                        del parent[field]
+                    self.assertEqual(exclusion(row, read_players(row, set()), set()), "anonymous")
+        for fields in ({"rating": None}, {}, {"rating": 1600, "provisional": True}):
+            with self.subTest(fields=fields):
+                row = game("rating")
+                player = row["players"]["gote"]
+                del player["rating"]
+                player.update(fields)
+                self.assertEqual(exclusion(row, read_players(row, set()), set()), "rating")
+
+        row = game("bot-with-anonymous", "known-bot")
+        row["players"]["gote"] = None
+        players = read_players(row, set())
+        self.assertEqual(exclusion(row, players, {"known-bot"}), "anonymous")
+
+        row = game("ai-with-anonymous", "known-bot")
+        row["players"]["sente"]["aiLevel"] = 0
+        row["players"]["gote"] = None
+        players = read_players(row, set())
+        self.assertEqual(exclusion(row, players, {"known-bot"}), "ai")
+        row["initialSfen"] = None
+        self.assertEqual(exclusion(row, players, {"known-bot"}), "initial_sfen")
+        row["variant"] = "standard"
+        self.assertEqual(exclusion(row, players, {"known-bot"}), "variant")
+
+    def test_i32_rating_boundaries_are_valid_input(self):
+        for side, rating, reason in (("sente", -2147483648, "rating"), ("gote", 2147483647, None)):
+            with self.subTest(rating=rating):
+                row = game("rating-width")
+                row["players"][side]["rating"] = rating
+                players = read_players(row, set())
+                self.assertEqual(players[0 if side == "sente" else 1]["rating"], rating)
+                self.assertEqual(exclusion(row, players, set()), reason)
 
 
 class SelectionTests(unittest.TestCase):
@@ -68,117 +147,33 @@ class SelectionTests(unittest.TestCase):
         self.assertFalse(self.output.exists())
         self.assertFalse(self.report.exists())
 
-    def assert_excluded(self, row, reason):
-        with self.subTest(game_id=row["id"], reason=reason), tempfile.TemporaryDirectory(dir=self.root) as name:
-            root = Path(name)
-            source, output, report = (root / filename for filename in ("in", "selected", "report"))
-            source.write_bytes(encode([row]))
-            result = select_games(source, output, report)
-            self.assertEqual(result["excluded"], {**dict.fromkeys(REASONS, 0), reason: 1})
-            self.assertEqual(result["selected"]["ids"], [])
-            self.assertEqual(output.read_bytes(), b"")
+    def test_cli_reports_first_reason_and_detects_bots_from_later_rows(self):
+        human = game("human")
+        before_title = game("before-title", "z-bot", "alice")
+        before_title["rated"] = False
+        ai = game("ai", "z-bot")
+        ai["players"]["gote"] = {"aiLevel": 1}
+        evidence_gote = game("evidence-gote", "alice", "z-bot")
+        evidence_gote["players"]["gote"]["user"]["title"] = "BOT"
+        evidence_gote["variant"] = "standard"
+        evidence_gote["initialSfen"] = None
+        evidence_sente = game("evidence-sente", "a-bot")
+        evidence_sente["players"]["sente"]["user"]["title"] = "BOT"
+        evidence_sente["initialSfen"] = None
+        after_title = game("after-title", "alice", "a-bot")
+        self.source.write_bytes(encode([human, before_title, ai, evidence_gote, evidence_sente, after_title]))
 
-    def test_all_ten_filters_and_first_reason_priority(self):
-        rows = []
-        for reason in REASONS[:-1]:
-            row = game(reason)
-            if reason == "variant":
-                row["variant"] = "standard"
-            elif reason == "initial_sfen":
-                row["initialSfen"] = None
-            elif reason == "ai":
-                row["players"]["sente"]["aiLevel"] = 1
-            elif reason == "anonymous":
-                del row["players"]["gote"]["user"]
-            elif reason == "bot":
-                row["players"]["gote"]["user"] = {"id": "bot-z", "title": "BOT"}
-            elif reason == "unrated":
-                row["rated"] = False
-            elif reason == "rating":
-                row["players"]["gote"]["rating"] = 1599
-            elif reason == "status":
-                row["status"] = "draw"
-            elif reason == "winner":
-                del row["winner"]
-            elif reason == "short":
-                row["moves"] = " ".join(["1i1h"] * 39)
-            self.assert_excluded(row, reason)
-            rows.append(row)
-        multiple = game("first-only")
-        multiple["variant"] = "standard"
-        multiple["players"]["sente"]["user"] = {"id": "bot-a", "title": "BOT"}
-        self.assert_excluded(multiple, "variant")
-        rows.append(multiple)
-        self.source.write_bytes(encode(rows))
         result = self.command()
+
         self.assertEqual(result.returncode, 0, result.stderr)
         report = json.loads(self.report.read_bytes())
-        expected = dict.fromkeys(REASONS, 1)
-        expected["variant"] = 2
-        expected["player_cap"] = 0
+        expected = {**dict.fromkeys(REASONS, 0), "variant": 1, "initial_sfen": 1, "ai": 1, "bot": 2}
         self.assertEqual(report["excluded"], expected)
-        self.assertEqual(report["bot_accounts"], ["bot-a", "bot-z"])
-        self.assertEqual(report["candidates"], {"games": 0, "players": 0, "max_player_games": 0, "max_player_share": 0.0})
-        self.assertEqual(report["selected"], {**report["candidates"], "plies": 0, "ids": []})
-        self.assertEqual(self.output.read_bytes(), b"")
-        self.assertEqual(result.stdout.decode().splitlines(), ["selected: 0", *(f"{key}: {value}" for key, value in expected.items())])
-
-    def test_bot_accounts_apply_before_and_after_titles_without_changing_priority(self):
-        human = game("human")
-        before_sente = game("before-sente", "bot-sente", "alice")
-        before_gote = game("before-gote", "alice", "bot-gote")
-        initial = game("initial", "bot-sente")
-        initial["initialSfen"] = None
-        ai = game("ai", "bot-sente")
-        ai["players"]["gote"]["aiLevel"] = 1
-        anonymous = game("anonymous", "bot-sente")
-        anonymous["players"]["gote"]["user"] = None
-        evidence_sente = game("evidence-sente", "alice", "bot-sente")
-        evidence_sente["players"]["gote"]["user"]["title"] = "BOT"
-        evidence_sente["variant"] = "standard"
-        evidence_gote = game("evidence-gote", "bot-gote", "alice")
-        evidence_gote["players"]["sente"]["user"]["title"] = "BOT"
-        after = game("after", "bot-sente", "bot-gote")
-        after["rated"] = False
-        rows = [human, before_sente, before_gote, initial, ai, anonymous,
-                evidence_sente, evidence_gote, after]
-        self.source.write_bytes(encode(rows))
-        report = select_games(self.source, self.output, self.report)
-        self.assertEqual(report["excluded"], {
-            **dict.fromkeys(REASONS, 0), "variant": 1, "initial_sfen": 1,
-            "ai": 1, "anonymous": 1, "bot": 4,
-        })
-        self.assertEqual(report["bot_accounts"], ["bot-gote", "bot-sente"])
+        self.assertEqual(report["bot_accounts"], ["a-bot", "z-bot"])
         self.assertEqual(report["selected"]["ids"], ["human"])
         self.assertEqual(self.output.read_bytes(), encode([human]))
-        self.source.write_bytes(encode(reversed(rows)))
-        reversed_report = select_games(self.source, self.root / "reversed.ndjson", self.root / "reversed.json")
-        for field in ("bot_accounts", "excluded", "candidates", "selected"):
-            self.assertEqual(reversed_report[field], report[field])
-
-    def test_missing_and_null_players_ratings_and_ai_precedence(self):
-        for field in ("players", "sente", "gote", "user"):
-            for null in (False, True):
-                row = game(f"{field}-{null}")
-                parent = row if field == "players" else row["players"] if field in ("sente", "gote") else row["players"]["sente"]
-                if null:
-                    parent[field] = None
-                else:
-                    del parent[field]
-                self.assert_excluded(row, "anonymous")
-        for value in (None, "missing", "provisional"):
-            row = game(str(value))
-            if value is None:
-                row["players"]["sente"]["rating"] = None
-            elif value == "missing":
-                del row["players"]["gote"]["rating"]
-            else:
-                row["players"]["sente"]["provisional"] = True
-            self.assert_excluded(row, "rating")
-        ai = game("ai-with-anonymous")
-        ai["players"]["sente"]["aiLevel"] = 0
-        ai["players"]["gote"] = None
-        self.assert_excluded(ai, "ai")
+        self.assertEqual(result.stdout.decode().splitlines(),
+                         ["selected: 1", *(f"{key}: {value}" for key, value in expected.items())])
 
     def test_cap_follows_seeded_id_order_for_both_players(self):
         # For 203 sorted IDs, shuffle(seed=20261113) ends in
@@ -322,18 +317,6 @@ class SelectionTests(unittest.TestCase):
                 invalid["players"]["gote"]["rating"] = 1600.0
                 self.assert_input_error(encode([game("valid"), invalid]), 2,
                                         "players.gote.rating must be a signed 32-bit integer")
-
-    def test_i32_rating_boundaries_are_valid_input(self):
-        minimum = game("minimum")
-        minimum["players"]["sente"]["rating"] = -(2**31)
-        maximum = game("maximum")
-        for player in maximum["players"].values():
-            player["rating"] = 2**31 - 1
-        self.source.write_bytes(encode([minimum, maximum]))
-        report = select_games(self.source, self.output, self.report)
-        self.assertEqual(report["excluded"], {**dict.fromkeys(REASONS, 0), "rating": 1})
-        self.assertEqual(report["selected"]["ids"], ["maximum"])
-        self.assertEqual(self.output.read_bytes(), encode([maximum]))
 
     def test_final_line_without_lf_is_an_input_error_even_if_excluded(self):
         for variant in ("chushogi", "standard"):

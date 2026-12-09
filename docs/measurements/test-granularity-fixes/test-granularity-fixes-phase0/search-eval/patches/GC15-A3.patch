@@ -1,0 +1,11 @@
+--- a/crates/minase-core/src/movegen/lion_capture.rs
++++ b/crates/minase-core/src/movegen/lion_capture.rs
+@@ -128,7 +128,7 @@
+         .max(mv.from.rank().abs_diff(lion_square.rank()));
+ 
+     match distance {
+-        1 => true,
++        1 => !lion_has_foot_after_capture(rules, position, mv, lion_square),
+         2 if is_tsukegui(position, mv, lion_square) => true,
+         2 => !lion_has_foot_after_capture(rules, position, mv, lion_square),
+         _ => false,

@@ -1,0 +1,12 @@
+diff --git a/crates/minase-trainer/src/nnue/train/args.rs b/crates/minase-trainer/src/nnue/train/args.rs
+--- a/crates/minase-trainer/src/nnue/train/args.rs
++++ b/crates/minase-trainer/src/nnue/train/args.rs
+@@ -43,7 +43,7 @@
+     #[serde(skip_serializing_if = "Option::is_none")]
+     pub train_subsample: Option<crate::data::TrainSubsample>,
+     /// 教師の勝率尺度を正の有限なcp/ロジットで指定する。
+-    #[arg(long)]
++    #[arg(long, default_value_t = 1016.0)]
+     pub teacher_cp_per_logit: f64,
+     /// 全教師のヘッダと照合する規則セット名または規則コード列。
+     #[arg(long)]

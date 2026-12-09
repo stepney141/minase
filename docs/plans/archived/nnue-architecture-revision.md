@@ -260,7 +260,7 @@ HalfKP-hm-b8は文脈の正規化で不変性を得るので共有を課さず�
 ## 実装フェーズ
 
 作業はmasterから切ったブランチ`nnue-architecture-revision`のworktreeで行い、データは`data/nnue-architecture-revision/`に置く。
-実装はcodexへ委任し（[委任の手引き](../../guides/codex-delegation.md)）、指示書に関連する教訓を写す。
+実装はcodexへ委任し（[委任の手引き](https://github.com/stepney141/minase/blob/444a6eedb0dfb2bc244abb91e0739e2b1833a3b9/docs/guides/codex-delegation.md)）、指示書に関連する教訓を写す。
 GPUを要する学習は本環境で実行する（[教訓](../../lessons/run-gpu-training-outside-codex-sandbox.md)）。
 
 ### フェーズ1　評価値を変えない高速化

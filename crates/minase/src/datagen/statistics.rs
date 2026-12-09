@@ -12,6 +12,17 @@ pub const INJECTION_HISTOGRAM_BINS: usize = 8;
 /// 探索値の取り得る値の数。
 pub const SCORE_VALUE_COUNT: usize = 65_536;
 
+/// 実行した探索を、目的ごとに1回だけ集計するための区分。
+#[derive(Clone, Copy)]
+pub enum SearchKind {
+    /// 値を記録するための本探索。間引かない場合は、選別以外の全探索を含む。
+    Full,
+    /// 着手だけを決める安い探索。
+    Cheap,
+    /// 採否どちらの候補も含む、開始局面の選別の探索。
+    Opening,
+}
+
 /// データ生成全体または1局分の統計。
 #[derive(Clone, Default, PartialEq, Eq, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Statistics {
@@ -51,7 +62,8 @@ pub struct Statistics {
     pub agreement_draws: u64,
     /// 捨てた開始局面も含む、実際に探索した局面数。
     pub searched_positions: u64,
-    /// 記録境界以後に価値を保存した局面数。裁定で打ち切った最後の探索は含めない。
+    /// 記録境界以後に価値を保存した局面数。間引く場合は抽選に当たった着手だけを数える。
+    /// 裁定で打ち切った最後の探索は含めない。
     pub recordable_positions: u64,
     /// ファイルへ記録した局面数。
     pub recorded_positions: u64,
@@ -69,6 +81,18 @@ pub struct Statistics {
     pub searched_plies: u64,
     /// 探索が訪問したノード合計。
     pub searched_nodes: u64,
+    /// 本探索の回数。間引かない場合は、選別以外の全探索の回数。
+    pub searched_positions_full: u64,
+    /// 安い探索の回数。
+    pub searched_positions_cheap: u64,
+    /// 開始局面の選別の探索回数。
+    pub searched_positions_opening: u64,
+    /// 本探索で訪問したノード数。
+    pub searched_nodes_full: u64,
+    /// 安い探索で訪問したノード数。
+    pub searched_nodes_cheap: u64,
+    /// 開始局面の選別の探索で訪問したノード数。
+    pub searched_nodes_opening: u64,
     /// 予定したランダム着手の合計。
     pub planned_injections: u64,
     /// 実施したランダム着手の合計。
@@ -78,6 +102,34 @@ pub struct Statistics {
 }
 
 impl Statistics {
+    /// 実際に訪問したノード数と探索回数を、総数と対応する区分へ同時に加える。
+    /// 桁あふれの場合はどの欄も更新しない。
+    pub fn record_search(&mut self, kind: SearchKind, nodes: u64) -> Option<()> {
+        let searched_positions = self.searched_positions.checked_add(1)?;
+        let searched_nodes = self.searched_nodes.checked_add(nodes)?;
+        let (kind_positions, kind_nodes) = match kind {
+            SearchKind::Full => (
+                &mut self.searched_positions_full,
+                &mut self.searched_nodes_full,
+            ),
+            SearchKind::Cheap => (
+                &mut self.searched_positions_cheap,
+                &mut self.searched_nodes_cheap,
+            ),
+            SearchKind::Opening => (
+                &mut self.searched_positions_opening,
+                &mut self.searched_nodes_opening,
+            ),
+        };
+        let positions_in_kind = kind_positions.checked_add(1)?;
+        let nodes_in_kind = kind_nodes.checked_add(nodes)?;
+        *kind_positions = positions_in_kind;
+        *kind_nodes = nodes_in_kind;
+        self.searched_positions = searched_positions;
+        self.searched_nodes = searched_nodes;
+        Some(())
+    }
+
     /// 各欄を桁あふれなしで合計し、成功した場合だけ自身を更新する。
     pub fn checked_merge(&mut self, other: &Self) -> bool {
         let mut merged = self.clone();
@@ -116,6 +168,12 @@ impl Statistics {
         add!(total_plies);
         add!(searched_plies);
         add!(searched_nodes);
+        add!(searched_positions_full);
+        add!(searched_positions_cheap);
+        add!(searched_positions_opening);
+        add!(searched_nodes_full);
+        add!(searched_nodes_cheap);
+        add!(searched_nodes_opening);
         add!(planned_injections);
         add!(performed_injections);
         for (total, count) in merged

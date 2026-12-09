@@ -1,0 +1,12 @@
+diff --git a/crates/minase-trainer/src/nnue/simple/optimizer.rs b/crates/minase-trainer/src/nnue/simple/optimizer.rs
+--- a/crates/minase-trainer/src/nnue/simple/optimizer.rs
++++ b/crates/minase-trainer/src/nnue/simple/optimizer.rs
+@@ -174,7 +174,7 @@
+         return true;
+     }
+     p.limit()
+-        .is_some_and(|limit| weights[p][span].iter().any(|w| w.abs() > limit))
++        .is_some_and(|limit| weights[p][span].iter().any(|w| w.abs() >= limit))
+ }
+ 
+ // A fresh optimizer has +0.0 moments, so its caller only needs to inspect weights.

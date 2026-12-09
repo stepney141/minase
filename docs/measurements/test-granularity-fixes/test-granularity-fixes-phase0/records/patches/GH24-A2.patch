@@ -1,0 +1,12 @@
+diff --git a/crates/minase/src/bin/minase/spsa_runner/apply.rs b/crates/minase/src/bin/minase/spsa_runner/apply.rs
+--- a/crates/minase/src/bin/minase/spsa_runner/apply.rs
++++ b/crates/minase/src/bin/minase/spsa_runner/apply.rs
+@@ -233,7 +233,7 @@
+                 line: index + 1,
+                 text: line.trim_end_matches(['\r', '\n']).to_owned(),
+             })?;
+-            if !names.insert(entry.name.clone()) {
++            if !names.insert(entry.name.clone()) && false {
+                 return Err(ApplyError::DuplicateParameter(entry.name));
+             }
+             entries.push(entry);

@@ -1,0 +1,17 @@
+diff --git a/crates/minase-trainer/src/nnue/simple/optimizer.rs b/crates/minase-trainer/src/nnue/simple/optimizer.rs
+--- a/crates/minase-trainer/src/nnue/simple/optimizer.rs
++++ b/crates/minase-trainer/src/nnue/simple/optimizer.rs
+@@ -127,10 +127,9 @@
+         }
+         let step = self
+             .step
+-            .checked_add(1)
+-            .ok_or(Error::Invalid("AdamW step overflow"))?;
+-        let ft = Coefficients::new(step, self.config.ft, multiplier)?;
+-        let head = Coefficients::new(step, self.config.head, multiplier)?;
++            .wrapping_add(1);
++        let ft = Coefficients::new(step.max(1), self.config.ft, multiplier)?;
++        let head = Coefficients::new(step.max(1), self.config.head, multiplier)?;
+         // 全要素を先に試算してから書き込む。外部入力やオーバーフローで部分更新を残さない。
+         for commit in [false, true] {
+             for p in Parameter::ALL {

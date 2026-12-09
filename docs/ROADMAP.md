@@ -126,8 +126,8 @@
 | aspiration windowsの幅と窓の移し方の見直し | [plans/archived/aspiration-window-forms.md](plans/archived/aspiration-window-forms.md) | 完了（採用） | 2026年10月22日 |
 | 探索の不安定さに応じた持ち時間の伸縮 | [plans/archived/time-instability-scaling.md](plans/archived/time-instability-scaling.md) | 完了（採用） | 2026年10月23日 |
 | NNUEの検証損失が早く頭打ちになる原因の切り分け | [plans/archived/nnue-early-best-epoch.md](plans/archived/nnue-early-best-epoch.md) | 完了（採用） | 2026年10月17日 |
-| 先読みなしの教師での対局単位と局面単位の間引きの比較 | [plans/nnue-subsample-no-lookahead.md](plans/nnue-subsample-no-lookahead.md) | 起案 | |
-| 教師生成で記録する局面を間引き、記録しない手を少ないノード数で指す | [plans/sparse-teacher-recording.md](plans/sparse-teacher-recording.md) | 起案 | |
+| 先読みなしの教師での対局単位と局面単位の間引きの比較 | [plans/archived/nnue-subsample-no-lookahead.md](plans/archived/nnue-subsample-no-lookahead.md) | 中断 | 2026年12月4日 |
+| 教師生成で記録する局面を間引き、記録しない手を少ないノード数で指す | [plans/archived/sparse-teacher-recording.md](plans/archived/sparse-teacher-recording.md) | 完了（不採用） | 2026年12月4日 |
 | 第1層の全再計算の差分化（Finny tables） | [plans/archived/nnue-finny-tables.md](plans/archived/nnue-finny-tables.md) | 完了（不採用） | 2026年11月27日 |
 | 測定記録の再配置 | [plans/archived/measurements-layout.md](plans/archived/measurements-layout.md) | 完了（採用） | 2026年10月18日 |
 | AlphaZero型探索のコードの配置と試験専用コードの整理 | [plans/archived/zero-code-layout.md](plans/archived/zero-code-layout.md) | 完了（採用） | 2026年11月2日 |
@@ -143,7 +143,7 @@
 | 標準レシピv3でのA型のNNUEの世代反復のやり直し | [plans/archived/nnue-generation-iteration.md](plans/archived/nnue-generation-iteration.md) | 中断 | 2026年11月25日 |
 | NNUEの学習で端数バッチを捨て、学習率を学習の終わりまでに下げきる | [plans/archived/nnue-decay-to-end.md](plans/archived/nnue-decay-to-end.md) | 完了（採用） | 2026年11月23日 |
 | NNUEの学習機としてColab機も選べるようにする | [plans/nnue-training-on-colab.md](plans/nnue-training-on-colab.md) | 起案 | |
-| 教師生成から王手の除外、開始局面の選別、および評価値による打ち切りを外したNNUEの比較 | [plans/nnue-teacher-without-adjudication.md](plans/nnue-teacher-without-adjudication.md) | 起案 | |
+| 教師生成から王手の除外、開始局面の選別、および評価値による打ち切りを外したNNUEの比較 | [plans/archived/nnue-teacher-without-adjudication.md](plans/archived/nnue-teacher-without-adjudication.md) | 完了（不採用） | 2026年12月5日 |
 | MCTSの葉での王駒の捕獲の判定と方策の温度 | [plans/archived/mcts-royal-capture-temperature.md](plans/archived/mcts-royal-capture-temperature.md) | 完了（採用） | 2026年11月9日 |
 | 起動引数と診断ツールをUSIへ移す | [plans/archived/cli-to-usi.md](plans/archived/cli-to-usi.md) | 完了（採用） | 2026年11月12日 |
 | NNUEの教師生成を中断の後に再開できるようにする | [plans/archived/resumable-nnue-teacher-generation.md](plans/archived/resumable-nnue-teacher-generation.md) | 完了（採用） | 2026年11月14日 |
@@ -157,11 +157,16 @@
 | AlphaZero型探索の学習器と自己対局生成のGPU実行の高速化 | [plans/archived/alphazero-rl-gpu-speedup.md](plans/archived/alphazero-rl-gpu-speedup.md) | 完了（一部不採用） | 2026年11月28日 |
 | 対局用PV-MCTSの葉収集、バッチ推論、およびNNキャッシュの高速化 | [plans/archived/mcts-search-gpu-speedup.md](plans/archived/mcts-search-gpu-speedup.md) | 完了（一部不採用） | 2026年11月30日 |
 | docs.rs 向け公開ドキュメントの全面改訂 | [plans/archived/docs-rs-documentation.md](plans/archived/docs-rs-documentation.md) | 完了（採用） | 2026年11月30日 |
-| 規則コードの差を、規則の組どうしの関係として検査するテスト | [plans/rule-code-relation-tests.md](plans/rule-code-relation-tests.md) | 進行中 | |
-| 時刻と処理の進み具合をテストから与える | [plans/deterministic-timing-tests.md](plans/deterministic-timing-tests.md) | 進行中 | |
-| 判断の処理を切り出し、エラーに型を付けてテストできるようにする | [plans/extract-decisions-and-type-errors.md](plans/extract-decisions-and-type-errors.md) | 進行中 | |
+| 規則コードの差を、規則の組どうしの関係として検査するテスト | [plans/archived/rule-code-relation-tests.md](plans/archived/rule-code-relation-tests.md) | 完了（採用） | 2026年12月3日 |
+| 時刻と処理の進み具合をテストから与える | [plans/archived/deterministic-timing-tests.md](plans/archived/deterministic-timing-tests.md) | 完了（採用） | 2026年12月3日 |
+| 判断の処理を切り出し、エラーに型を付けてテストできるようにする | [plans/archived/extract-decisions-and-type-errors.md](plans/archived/extract-decisions-and-type-errors.md) | 完了（採用） | 2026年12月3日 |
 | テストの道具と実行環境を直す | [plans/test-tooling-and-environments.md](plans/test-tooling-and-environments.md) | 進行中 | |
-| テストを判断のある段で検査する形に直す | [plans/test-granularity-fixes.md](plans/test-granularity-fixes.md) | 進行中 | |
+| テストを判断のある段で検査する形に直す | [plans/archived/test-granularity-fixes.md](plans/archived/test-granularity-fixes.md) | 完了（採用） | 2026年12月3日 |
+| テストの方針を既定値と機械的な検査で強制する | [plans/test-policy-enforcement.md](plans/test-policy-enforcement.md) | 起案 | |
+| A型のNNUEの損失、勝率尺度、およびLayerStack構造の見直し | [plans/nnue-loss-and-layerstack-revision.md](plans/nnue-loss-and-layerstack-revision.md) | 起案 | |
+| lintの抑制の理由、最小対応版、および学習器のunsafeの範囲を検査で強制する | [plans/lint-reasons-msrv-and-trainer-unsafe.md](plans/lint-reasons-msrv-and-trainer-unsafe.md) | 起案 | |
+| 本番のコードからテスト専用の項目を取り除き、再発を検査で防ぐ | [plans/remove-test-only-code-from-production.md](plans/remove-test-only-code-from-production.md) | 起案 | |
+| cargo-mutantsで変更の差分に変異を入れ、生き残った変異でCIを失敗させる | [plans/mutation-testing-gate.md](plans/mutation-testing-gate.md) | 起案 | |
 
 ## 現在地
 
@@ -189,9 +194,7 @@ A型はtataraのLayerStackに載っており、HalfKP_vmもエンジン、学習
 | 設計書 | 内容 | 状態と次の判断 | 前提 |
 |---|---|---|---|
 | [NNUEの学習機にColab機](plans/nnue-training-on-colab.md) | NNUEの学習機として、vast.aiの機械に加えてColab機も実行のたびに選べるようにし、毎月付与されるColabのCUを学習に充てる。Colab機の操作は作業機側の一つのモジュールにまとめ、AlphaZero型探索の実行器もそれを使う。 | 起案の段階である。レビューの後に利用者の着手の指示を待つ。Colab機を試走で借りる前に、残高と見込みのCUを示して承認を得る。 | なし（学習機だけを借りる経路は、世代反復の中断の時点でmasterへ統合してある） |
-| [先読みなしの教師での間引きの比較](plans/nnue-subsample-no-lookahead.md) | 同じ局面数を少数の対局から採る学習と多数の対局から採る学習を比べ、対局数が多いほど良いという効果が、後続の局面の探索値を混ぜない現行の教師でも残るかを確かめる。 | 起案の段階である。2026年11月20日に、記録する局面の間引きの着手の前提から外した。世代反復は第3世代で中断して閉じたので、その結果を見て、続けるかを利用者が決める。 | なし |
-| [記録する局面の間引き](plans/sparse-teacher-recording.md) | 4分の1の手だけを2万ノードで探索して記録し、残りの手を少ないノード数で指して、同じ計算量で対局数を増やす。世代反復で最後に強いと判定された世代の教師と同じネットを使い、生成の計算量をそろえて教師を生成し、学んだネットをその世代のネットと段階ゲートで比べる。 | 起案の段階である。本文は世代反復の完了を前提に書かれているが、世代反復は第3世代で中断して閉じた。着手の前に、比べる相手を第3世代の教師とネットとして前提の記述を見直し、計算機を借りるので、利用者の着手の指示を待つ。 | 世代反復の第3世代の教師とネット（基準に使い、標準レシピが固定した教師の作り方を変えるため） |
-| [3処理を外した教師のNNUE](plans/nnue-teacher-without-adjudication.md) | 第3世代の教師と同じ第2世代のネットとシードで、王手の除外、開始局面の選別、および評価値による打ち切りを外した教師を生成し、学んだネットを第3世代のネットと、`lishogi`の段階ゲートの強さと、HaChuとの対局で優勢から勝ち切るまでの手数（[調査報告](audits/mating-speed-against-hachu-2026-11-25.md)）で比べる。 | 起案の段階である。レビューの後に利用者の着手の指示を待つ。生成機を借りるかryzen0で生成するかは、フェーズ0の貸出なしの測定の後に利用者が決める。 | 世代反復の第2世代のネット、第3世代の教師とネット、および反復のコミット |
+| [A型のNNUEの損失、勝率尺度、およびLayerStack構造の見直し](plans/nnue-loss-and-layerstack-revision.md) | `v2.6.0`への負け越しと寄せの遅さの原因候補として挙げた損失関数（BernoulliのKL情報量対二乗誤差MSE）と教師勝率尺度K_t、第1層の4分の1幅の要素積であるQuarterPairwise、および盤上の駒数4区分の出力切り替えを既存のGen3教師の上で順に検証する。 | 起案の段階である。利用者の着手の指示を待つ。選別は作業機上の43巻部分集合で0米ドルで行い、最終候補1本の129巻本学習のみ空き380 GB以上の局所領域またはvast.aiの64 GB機約0.5〜1米ドルを使う。 | なし（既存の30巻教師とGen3の129巻教師をそのまま使う） |
 
 世代反復の最終候補は、[NNUEの構成の見直し](plans/archived/nnue-architecture-revision.md)をmasterへ統合する前のネットと比べる。
 見直した構成は、統合前のネットより強いと判定されないまま、世代反復で使う構成として統合された。
@@ -238,7 +241,7 @@ NNUEの世代反復は2026年11月25日に中断して閉じたので、2回目�
 
 設計書のない候補のうち、Leela Chess Zeroから移せる工夫は[提案](proposals/lc0-transfer-candidates.md)にあり、利用者の判断を待っている。
 1件ごとの効果が小さくても移せる調整を積み上げる方針で、対局用の探索、自己対局と教師データ、およびネットと学習器の未決候補を挙げ、採否を決めるための事前測定をGPUを借りずに先に行うよう勧める。
-このうち、反復の近似による勝敗の扱いと、大域情報を扱う層の選び方は、3回目の強化学習を始める前に決める事項である。
+このうち、探索中に同一局面を再訪した時点で勝敗を確定とみなす反復の近似の扱いは、3回目の強化学習を始める前に決める事項である。
 
 統括計画の完了の後には、AlphaZero型のネットの評価値でNNUEの教師値を付け直す設計書を起案する（[提案](proposals/nnue-teacher-content-candidates.md)の最初の候補）。
 到達の判定でMCTSがαβ探索と同等以上とされた場合は、既定の探索方式の変更とlishogi Botへの配備も別の設計書で扱う。
@@ -252,16 +255,14 @@ NNUEの世代反復は2026年11月25日に中断して閉じたので、2回目�
 
 - [早期投了の導入判定](plans/match-early-resignation.md)は待機中である。校正群とは別に、仮想投了が3,000回以上発火する検証群を確保できる記録量に達しておらず、統計契約も確定していない。
 - 規則実装の検証を強める候補は[提案](proposals/rules-formal-verification.md)にあり、利用者の判断を待っている。最初の候補は、規則書だけから書いた局面合法手の独立仕様と本番の合法手生成器を双方向に照合する検査である。前提として、条文から読みが一意に決まらない箇所のうち局面合法手に関わる2件（P2と最奥段の救済の併用、付け喰いの優先の範囲）について、規則書の読みを決める必要がある。
-- [規則コードの関係のテスト](plans/rule-code-relation-tests.md)は進行中であり、獅子と成りの規則コードを1つだけ変えた規則の組の間で判定の結果を比べ、条文から導いた関係を検査する。成りの関係は成りの判定の関数の出力で48通りの全部の組について、獅子の関係と2つの群の間の独立性は合法手の集合で576通りの全部の組について比べる。2026年12月3日に着手した。上の提案の候補とは独立に進められる。
 - 規則書の第17版で読みが一意に決まらない4つの箇所と詰みの定義について、勧める読みは[提案](proposals/rulebook-readings.md)にあり、利用者の判断を待っている。勧めを採ると、規則書の改訂に加えて、反復のキーと詰みの判定の2つで本番の挙動が変わる。
 
 ### テスト
 
-- [2026年12月2日のテスト監査](audits/test-audit-2026-12-02.md)が本番のコードやテストの外の変更が要るとして残した候補は、3本の設計書に分けて起案した。続く[テストの粒度の点検](audits/test-granularity-2026-12-02.md)は、確かめたい判断がない層を通して判断を確かめているテストと設計書の記述を102件見つけた。2026年12月3日に、その候補を既存の4本の設計書へ反映し、残りを新しい1本の設計書に起案した。次の4本はいずれも2026年12月3日に着手し、設計書ごとのブランチで進めている。
-- [テストを判断のある段で検査する設計書](plans/test-granularity-fixes.md)は、点検の候補のうち既存の設計書が扱わない77件を直す。αβ探索器が構築の時点で確保している履歴の表を準備の段へ遅らせ、探索しないテストが表とネットを準備しない形にしたうえで、プロトコル、探索と評価、棋譜と測定記録、学習器、およびPythonのテストを範囲ごとのフェーズで直す。USIのオプション`Threads`の上限256の検査（監査の候補PR21）も本書が扱う。
-- [時刻と処理の進み具合の設計書](plans/deterministic-timing-tests.md)は、MCTSの推論と収集を重ねる処理、対局ハーネスの相手のエンジンとの通信、および評価関数の学習器のテストを、実時間の経過や時計の読み出し回数に頼らない形に書き直す。
-- [判断の処理の切り出しの設計書](plans/extract-decisions-and-type-errors.md)は、αβ探索の複数のワーカーの結果の取りまとめ、Lishogiの棋譜の取り込みでの開始局面の採否、および自己対局の生成のエラーを、テストから入力を与えて検査できる形にする。
-- [テストの道具と実行環境の設計書](plans/test-tooling-and-environments.md)は、固定ネットの再生成、NVRTCのない環境での学習器のエラー、zeroのテストのONNX Runtimeの依存、測定の手引きのコマンドの版の食い違いを直し、zeroのテストをCIに入れる。固定ネットの再生成、学習器のエラーの検査、および手引きのコマンドの修正は済んだ。残りは2つの前提を待っている。PT01は、ONNX Runtimeの書庫の配布元が復旧するまで始められない。2026年12月3日の確認でも、配布元は書庫を返さなかった。zeroのテストのCIは、2026年12月3日の測定でジョブの時間が基準の10分を超えたので、テストを判断のある段で検査する設計書がzeroのテストを直した後に測り直す。
+- [2026年12月2日のテスト監査](audits/test-audit-2026-12-02.md)が本番のコードやテストの外の変更が要るとして残した候補は、3本の設計書に分けて起案した。続く[テストの粒度の点検](audits/test-granularity-2026-12-02.md)は、確かめたい判断がない層を通して判断を確かめているテストと設計書の記述を102件見つけた。2026年12月3日に、その候補を既存の4本の設計書へ反映し、残りを新しい1本の設計書に起案した。5本はいずれも2026年12月3日に着手し、4本は同じ日に完了した。残る1本は設計書のブランチで進めている。
+- [テストの道具と実行環境の設計書](plans/test-tooling-and-environments.md)は、固定ネットの再生成、NVRTCのない環境での学習器のエラー、zeroのテストのONNX Runtimeの依存、測定の手引きのコマンドの版の食い違いを直し、zeroのテストをCIに入れる。固定ネットの再生成、学習器のエラーの検査、および手引きのコマンドの修正は済んだ。PT01が待っていたONNX Runtimeの書庫の配布元は、2026年12月9日の確認で書庫を返すようになったので、PT01を進めている。zeroのテストのCIは、2026年12月3日の測定でジョブの時間が基準の10分を超えたので、テストを判断のある段で検査する設計書がzeroのテストを直した後の状態で測り直す。
+- [テストの方針を既定値と機械的な検査で強制する設計書](plans/test-policy-enforcement.md)は起案の段階である。子プロセスのテストの既定値、時計の読み取りと待機の禁止、CIのジョブの時間の上限、探索結果を変えないと申告したコミットのbenchの出力を変更前と比べる検査、棋力測定で選ぶ方策の数値例を固定するテストの廃止、および凍結した測定スクリプトのテストの棚卸しからの除外を扱う。レビューの後に、利用者の着手の指示を待つ。`.github/workflows/ci.yml`とテストの手引きを上の設計書と同じく変更するので、後から変更する側が時間の上限を測り直す。
+- 文書に書いてあるだけで検査のない規則を検査へ移す3本の設計書は、起案の段階であり、レビューの後に利用者の着手の指示を待つ。[lintの抑制の理由、最小対応版、および学習器のunsafeの範囲の設計書](plans/lint-reasons-msrv-and-trainer-unsafe.md)は、ほかの設計書に依存せず、いつでも始められる。[本番のコードからテスト専用の項目を取り除く設計書](plans/remove-test-only-code-from-production.md)は、テストの方針の強制の設計書がmasterへマージされた後に始める。[cargo-mutantsの設計書](plans/mutation-testing-gate.md)は、測定のフェーズ0はいつでも始められるが、除外の一覧を決めるフェーズ2はテストの方針の強制の設計書のマージの後に行い、その件数を見て利用者が検査を必須にするかを決める。どれも`.github/workflows/ci.yml`とテストの手引きを変更するので、後からマージする側が衝突を解き、足すジョブに時間の上限を付ける。
 
 ### 配備
 

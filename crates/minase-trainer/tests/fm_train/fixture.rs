@@ -12,6 +12,10 @@ impl Drop for Fixture {
 }
 impl Fixture {
     pub(super) fn new(large_evaluation: bool, with_fm: bool) -> (Self, Args) {
+        Self::with_games(large_evaluation, with_fm, 40)
+    }
+
+    pub(super) fn with_games(large_evaluation: bool, with_fm: bool, games: u32) -> (Self, Args) {
         let root = std::env::temp_dir().join(format!(
             "fm-training-{}-{}",
             std::process::id(),
@@ -61,7 +65,7 @@ impl Fixture {
         fs::write(&args.init, initial).unwrap();
         fs::write(
             &args.data[0],
-            common::training::records(large_evaluation, true),
+            common::training::records_for_games(large_evaluation, true, games),
         )
         .unwrap();
         (fixture, args)

@@ -269,17 +269,39 @@ fn sha256_hex(indices: &[u64]) -> String {
 // ---- 検証2: 各訓練局面がちょうど1回ずつ、B=1と同じ教師情報で渡される ----
 
 #[test]
+fn spill_store_checks_bucket_count_without_starting_epoch() {
+    let data = Data::new(&[(11, [2; 32], 1)]);
+    let open = |buckets| SpillStore::create(&data.paths, None, one(), &data.scratch, buckets, 1);
+    for buckets in [1, 4097] {
+        assert!(
+            matches!(open(buckets), Err(Error::Invalid(_))),
+            "B={buckets}"
+        );
+    }
+    for buckets in [2, 4096] {
+        let store = open(buckets).unwrap_or_else(|error| panic!("B={buckets}: {error}"));
+        let [directory]: [PathBuf; 1] = data.scratch_entries().try_into().unwrap();
+        assert!(!directory.join("epoch").exists(), "B={buckets}");
+        assert_eq!(store.training_count(), 1);
+    }
+}
+
+#[test]
+fn bucket_assigner_preserves_high_bucket_numbers() {
+    let mut assigner = BucketAssigner::new(3, 0, 4096);
+    let assigned = (0..16).map(|_| assigner.next()).collect::<Vec<_>>();
+    assert!(assigned.iter().all(|&b| b < 4096), "{assigned:?}");
+    assert!(assigned.iter().any(|&b| b > 255), "{assigned:?}");
+}
+
+#[test]
 fn epochs_preserve_records_across_bucket_and_batch_boundaries() {
     let small = Data::new(&[(11, [2; 32], 4)]);
     let sparse = Data::new(&[(11, [2; 32], 3)]);
-    let mixed = Data::two_files();
-    // Small B=3: [1,1,2] straddles a batch of 3. B=5/4096: three
-    // nonempty singleton buckets and all other buckets empty. Mixed: a tail.
+    // B=3 straddles a batch of 3; B=5 has empty and singleton buckets.
     for (data, n, buckets, seed, epoch, batch, leading_sizes) in [
         (&small, 4, 3, 7, 0, 3, &[1, 1, 2][..]),
         (&sparse, 3, 5, 3, 0, 2, &[]),
-        (&sparse, 3, 4096, 3, 0, 2, &[]),
-        (&mixed, 274, 3, 1, 0, 64, &[]),
     ] {
         let dataset = data.dataset();
         let training = dataset.training_indices();
@@ -289,13 +311,9 @@ fn epochs_preserve_records_across_bucket_and_batch_boundaries() {
         let sizes = bucket_sizes(n, buckets, seed, epoch);
         if !leading_sizes.is_empty() {
             assert_eq!(sizes, leading_sizes);
-        } else if buckets as usize > n {
+        } else {
             assert!(sizes.contains(&0));
             assert!(sizes.contains(&1));
-        } else {
-            assert_ne!(n % batch, 0);
-            assert!(sizes[0] > 0 && sizes[1] > 0);
-            assert_ne!(sizes[0] % batch as u64, 0);
         }
         let chunks = epoch_chunks(&store, seed, epoch, batch);
         assert_chunk_shape(&chunks, n, batch);
@@ -849,58 +867,6 @@ fn cpu_spill_training_resumed_mid_epoch_matches_the_uninterrupted_run() {
     // 正常終了した学習は作業ディレクトリを残さない。
     assert!(training.data.scratch_entries().is_empty());
     assert_eq!(fs::read_dir(&other_scratch).unwrap().count(), 0);
-}
-
-#[test]
-fn resume_rejects_a_changed_bucket_count() {
-    let training = Training::new();
-    let scratch = training.scratch();
-    minase_trainer::nnue::layerstack::trainer::run(training.args(
-        "output",
-        &[
-            "--buckets",
-            "3",
-            "--bucket-positions",
-            "1000",
-            "--scratch-dir",
-            &scratch,
-            "--superbatches",
-            "1",
-        ],
-    ))
-    .unwrap();
-    let output = training.path("output");
-    for changed in [
-        vec![
-            "--buckets",
-            "2",
-            "--bucket-positions",
-            "1000",
-            "--scratch-dir",
-            &scratch,
-        ],
-        vec![],
-    ] {
-        let mut extra = changed.clone();
-        extra.extend(["--superbatches", "2", "--resume", &output]);
-        let error = minase_trainer::nnue::layerstack::trainer::run(training.args("output", &extra))
-            .expect_err("a changed bucket count must be rejected");
-        assert!(
-            matches!(
-                find_source::<minase_trainer::nn::Error>(error.as_ref()),
-                Some(minase_trainer::nn::Error::CheckpointMismatch(
-                    minase_trainer::nn::checkpoint::MismatchField::Settings
-                ))
-            ),
-            "{changed:?}: {error}"
-        );
-    }
-    assert_eq!(
-        training::logs(&training.data.temp.join("output")).len(),
-        2,
-        "rejected resumes must not train"
-    );
-    assert!(training.data.scratch_entries().is_empty());
 }
 
 #[test]

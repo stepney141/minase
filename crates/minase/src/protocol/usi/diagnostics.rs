@@ -445,11 +445,52 @@ mod tests {
         assert!(parse_perft(&[&u32::MAX.to_string()]).is_ok());
     }
 
-    /// 診断の失敗は終端行を出さず、フラッシュ済みのエラー行と型つきの原因を返す。
     #[test]
-    fn runtime_failure_returns_its_typed_source() {
+    fn diagnostics_flush_every_line() {
+        #[derive(Default)]
+        struct FlushedLines {
+            bytes: Vec<u8>,
+            offsets: Vec<usize>,
+        }
+        impl Write for FlushedLines {
+            fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+                self.bytes.write(bytes)
+            }
+
+            fn flush(&mut self) -> io::Result<()> {
+                self.offsets.push(self.bytes.len());
+                Ok(())
+            }
+        }
+        let mut output = FlushedLines::default();
+        write_line(&mut output, "first result").unwrap();
+        write_line(&mut output, "second result").unwrap();
+        finish(Ok::<(), io::Error>(()), &mut output).unwrap();
+        assert_eq!(
+            output.bytes,
+            b"info string first result\ninfo string second result\ninfo string end\n"
+        );
+        assert_eq!(output.offsets, [25, 51, 67]);
+    }
+
+    #[test]
+    fn finish_preserves_runtime_failure_source_without_end() {
+        let cause = Vec::<u8>::new().try_reserve_exact(usize::MAX).unwrap_err();
         let mut output = Vec::new();
-        let error = super::super::tests::test_protocol()
+        let error = finish(Err(bench::Error::Allocation(cause)), &mut output).unwrap_err();
+        assert!(matches!(
+            error.get_ref().unwrap().downcast_ref::<bench::Error>(),
+            Some(bench::Error::Allocation(_))
+        ));
+        assert_allocation_error_line(output);
+    }
+
+    #[test]
+    fn bench_allocation_failure_retains_its_cause_and_stops_the_session() {
+        let mut protocol = UsiProtocol::new();
+        super::super::tests::prepare_test_searcher(&mut protocol);
+        let mut output = Vec::new();
+        let error = protocol
             .run(
                 &mut io::Cursor::new(format!("bench depth 1 repetitions {}\nusi\n", usize::MAX)),
                 &mut output,
@@ -459,6 +500,10 @@ mod tests {
             error.get_ref().unwrap().downcast_ref::<bench::Error>(),
             Some(bench::Error::Allocation(_))
         ));
+        assert_allocation_error_line(output);
+    }
+
+    fn assert_allocation_error_line(output: Vec<u8>) {
         let output = String::from_utf8(output).unwrap();
         assert_eq!(output.lines().count(), 1);
         assert!(

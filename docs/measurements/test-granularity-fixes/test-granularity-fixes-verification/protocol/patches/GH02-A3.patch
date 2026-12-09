@@ -1,0 +1,16 @@
+diff --git a/crates/minase/src/harness/engine/process.rs b/crates/minase/src/harness/engine/process.rs
+--- a/crates/minase/src/harness/engine/process.rs
++++ b/crates/minase/src/harness/engine/process.rs
+@@ -136,8 +136,10 @@
+             Protocol::Usi => {
+                 process.read_usi_declarations()?;
+                 let received = process.initialize_usi(config, seed)?;
+-                NetworkError::verify_checksum(&config.network_sha256, received)
+-                    .map_err(InitializationError::Network)?;
++                if received.is_some() {
++                    NetworkError::verify_checksum(&config.network_sha256, received)
++                        .map_err(InitializationError::Network)?;
++                }
+                 process.send("usinewgame")?;
+             }
+             Protocol::Cecp => {

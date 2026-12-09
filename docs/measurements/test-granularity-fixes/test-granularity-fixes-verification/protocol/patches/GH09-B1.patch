@@ -1,0 +1,12 @@
+diff --git a/crates/minase/src/protocol/usi.rs b/crates/minase/src/protocol/usi.rs
+--- a/crates/minase/src/protocol/usi.rs
++++ b/crates/minase/src/protocol/usi.rs
+@@ -697,7 +697,7 @@
+                         best_move,
+                         &first.moves,
+                     ),
+-                    score,
++                    score: partial_score.unwrap_or(score),
+                     depth,
+                     stop_reason,
+                 };

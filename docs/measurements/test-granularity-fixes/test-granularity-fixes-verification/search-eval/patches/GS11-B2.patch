@@ -1,0 +1,13 @@
+--- a/crates/minase/src/search/alphabeta/negamax.rs
++++ b/crates/minase/src/search/alphabeta/negamax.rs
+@@ -928,9 +928,7 @@
+         let key = search_key(position);
+         let repetition_key = match self.repetition {
+             SearchRepetition::R1 { .. } => key,
+-            SearchRepetition::R2 | SearchRepetition::R3 => {
+-                repetition_key(self.repetition.rule(), position)
+-            }
++            SearchRepetition::R2 | SearchRepetition::R3 => key,
+         };
+         if let Some(repeated) = self.repetition_history.find_repetition(
+             &self.path_keys,

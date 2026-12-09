@@ -1,0 +1,13 @@
+diff --git a/tools/train/zero/minase_zero/data.py b/tools/train/zero/minase_zero/data.py
+--- a/tools/train/zero/minase_zero/data.py
++++ b/tools/train/zero/minase_zero/data.py
+@@ -229,7 +229,8 @@
+     be divisible by world_size. Both new and resumed training check this in
+     train._validate_batches before reading the replay buffer.
+     """
+-    used = selected[:len(selected) // batch_size * batch_size]
++    size = (len(selected) + batch_size - 1) // batch_size * batch_size
++    used = np.resize(selected, size)
+     return used.reshape(-1, batch_size // micro_batch_size, micro_batch_size)[:, rank::world_size]
+ 
+ 

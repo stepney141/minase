@@ -1,0 +1,12 @@
+diff --git a/crates/minase/src/diagnostics/random_play/summary.rs b/crates/minase/src/diagnostics/random_play/summary.rs
+--- a/crates/minase/src/diagnostics/random_play/summary.rs
++++ b/crates/minase/src/diagnostics/random_play/summary.rs
+@@ -154,7 +154,7 @@
+     ))?;
+     if verbose {
+         output(&format!("game {game_number} moves:"))?;
+-        for (index, &mv) in completed.moves.iter().enumerate() {
++        for (index, &mv) in completed.moves.iter().take(0).enumerate() {
+             output(&format!("  {}: {}", index + 1, move_text(mv)))?;
+         }
+     }

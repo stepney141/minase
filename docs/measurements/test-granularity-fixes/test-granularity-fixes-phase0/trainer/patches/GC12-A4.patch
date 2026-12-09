@@ -1,0 +1,12 @@
+diff --git a/crates/minase-trainer/src/data/calibration.rs b/crates/minase-trainer/src/data/calibration.rs
+--- a/crates/minase-trainer/src/data/calibration.rs
++++ b/crates/minase-trainer/src/data/calibration.rs
+@@ -101,7 +101,7 @@
+             Self::Calibrate => (estimate()?, json!("calibrate")),
+             Self::File(path) => {
+                 let path = path.canonicalize()?;
+-                let document: Value = serde_json::from_slice(&fs::read(&path)?)?;
++                let document: Value = serde_json::from_slice(&fs::read(&path)?).map_err(|_| Error::CalibrationFormat)?;
+                 let estimates = match_calibration(&document, dataset)?;
+                 (
+                     estimates,

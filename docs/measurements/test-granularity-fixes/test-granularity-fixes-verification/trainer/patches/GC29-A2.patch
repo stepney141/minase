@@ -1,0 +1,12 @@
+diff --git a/crates/minase-trainer/src/nnue/layerstack/model.rs b/crates/minase-trainer/src/nnue/layerstack/model.rs
+--- a/crates/minase-trainer/src/nnue/layerstack/model.rs
++++ b/crates/minase-trainer/src/nnue/layerstack/model.rs
+@@ -23,7 +23,7 @@
+             return Err(Error::TeacherScale(teacher));
+         }
+         let divisor = (8128.0 / teacher).round();
+-        if !(1.0..=f64::from(i32::MAX)).contains(&divisor) {
++        if !(1.0..f64::from(i32::MAX)).contains(&divisor) {
+             return Err(Error::OutputScale(divisor));
+         }
+         Ok(Self {

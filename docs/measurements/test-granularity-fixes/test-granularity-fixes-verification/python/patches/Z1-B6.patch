@@ -1,0 +1,12 @@
+diff --git a/tools/train/zero/minase_zero/train.py b/tools/train/zero/minase_zero/train.py
+--- a/tools/train/zero/minase_zero/train.py
++++ b/tools/train/zero/minase_zero/train.py
+@@ -814,7 +814,7 @@
+     interval_started = time.perf_counter()
+     for step in range(state["completed_steps"], state["total_steps"]):
+         losses = accumulate_gradients(
+-            fabric, model, optimizer, data, order[step], config, mask, step,
++            fabric, model, optimizer, data, order[0], config, mask, step,
+         )
+         torch.nn.utils.clip_grad_norm_(model.parameters(), config["clip_grad_norm"], error_if_nonfinite=True)
+         lr = learning_rate(config["lr"], state["optimizer_steps"])

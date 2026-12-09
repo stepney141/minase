@@ -70,3 +70,84 @@ pub fn count_ponder_game(
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::harness::records::{StoredColor, TerminationRecord, TurnRecord};
+    use minase_core::Rules;
+
+    fn turn(side: StoredColor, usi: &str, ponder: Option<&str>) -> TurnRecord {
+        TurnRecord {
+            side,
+            think_time_ns: 0,
+            evaluation: None,
+            stop_reason: None,
+            completed_time_ms: None,
+            ponder: ponder.map(str::to_owned),
+            response: TurnResponse::Move {
+                usi: usi.to_owned(),
+            },
+        }
+    }
+
+    fn record(turns: Vec<TurnRecord>) -> GameRecord {
+        GameRecord {
+            candidate_color: StoredColor::Black,
+            candidate_seed: 1,
+            baseline_seed: 2,
+            wall_time_ns: 0,
+            candidate_cpu_time_ns: None,
+            baseline_cpu_time_ns: None,
+            candidate_peak_rss_bytes: None,
+            baseline_peak_rss_bytes: None,
+            turns,
+            termination: TerminationRecord::Resigned {
+                loser: StoredColor::White,
+            },
+        }
+    }
+
+    #[test]
+    fn recorded_predictions_count_as_starts_and_hits_only_when_ponder_enabled() {
+        let record = record(vec![
+            turn(StoredColor::Black, "7i7h", Some("7d7e")),
+            turn(StoredColor::White, "7d7e", Some("8i8h")),
+            turn(StoredColor::Black, "8i8h", Some("8d8e")),
+        ]);
+        for ponder in [false, true] {
+            let mut counts = [PonderCounts::default(), PonderCounts::default()];
+            count_ponder_game(&record, Game::new(Rules::JCSA), ponder, 100, &mut counts).unwrap();
+            assert_eq!(
+                counts,
+                [
+                    PonderCounts {
+                        predictions: 2,
+                        illegal_predictions: 0,
+                        starts: if ponder { 2 } else { 0 },
+                        hits: u64::from(ponder),
+                        moves: 2,
+                    },
+                    PonderCounts {
+                        predictions: 1,
+                        illegal_predictions: 0,
+                        starts: u64::from(ponder),
+                        hits: u64::from(ponder),
+                        moves: 1,
+                    },
+                ]
+            );
+        }
+    }
+
+    #[test]
+    fn absent_and_illegal_predictions_do_not_count_as_starts() {
+        for (prediction, expected_illegal) in [(None, 0), (Some("not-a-move"), 1)] {
+            let record = record(vec![turn(StoredColor::Black, "7i7h", prediction)]);
+            let mut counts = [PonderCounts::default(), PonderCounts::default()];
+            count_ponder_game(&record, Game::new(Rules::JCSA), true, 100, &mut counts).unwrap();
+            assert_eq!(counts[0].starts, 0);
+            assert_eq!(counts[0].illegal_predictions, expected_illegal);
+        }
+    }
+}

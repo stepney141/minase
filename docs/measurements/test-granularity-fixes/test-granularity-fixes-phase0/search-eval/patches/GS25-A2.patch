@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/mcts/engine.rs
++++ b/crates/minase/src/search/mcts/engine.rs
+@@ -424,7 +424,7 @@
+             .ok_or(EvaluationError::NotPrepared)?;
+         let mut batch_logits = Vec::new();
+         let mut batch_values = Vec::new();
+-        for batch in queries.chunks(self.config.batch_size.get()) {
++        for batch in queries.chunks(self.config.batch_size.get()).rev() {
+             evaluator
+                 .inner
+                 .evaluate(batch, &mut batch_logits, &mut batch_values)

@@ -1,0 +1,12 @@
+diff --git a/scripts/lishogi/select_validation_games.py b/scripts/lishogi/select_validation_games.py
+--- a/scripts/lishogi/select_validation_games.py
++++ b/scripts/lishogi/select_validation_games.py
+@@ -71,7 +71,7 @@
+             if rating is not None and (
+                 isinstance(rating, bool)
+                 or not isinstance(rating, int)
+-                or not -(2**31) <= rating < 2**31
++                or not -(2**31) <= rating < 2**31 - 1
+             ):
+                 raise SelectionError(f"players.{side}.rating must be a signed 32-bit integer or null")
+             user = object_or_none(player.get("user"), f"players.{side}.user")

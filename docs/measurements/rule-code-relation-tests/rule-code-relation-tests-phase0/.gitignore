@@ -1,0 +1,6 @@
+/.target/
+/.witness-target/
+/.archive-*/
+/.witness-*/
+/logs/*
+!/logs/witnesses.log

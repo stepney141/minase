@@ -1,0 +1,12 @@
+diff --git a/crates/minase/src/protocol/cecp.rs b/crates/minase/src/protocol/cecp.rs
+--- a/crates/minase/src/protocol/cecp.rs
++++ b/crates/minase/src/protocol/cecp.rs
+@@ -764,7 +764,7 @@
+                 cause: IllegalMoveCause::Repetition,
+                 ..
+             }) => {
+-                writeln!(output, "Illegal move (repetition): {move_text}")?;
++                writeln!(output, "Illegal move: {move_text}")?;
+                 Ok(false)
+             }
+             EngineReply::Rejected(_) => {

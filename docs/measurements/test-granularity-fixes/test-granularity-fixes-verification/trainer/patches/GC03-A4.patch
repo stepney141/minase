@@ -1,0 +1,13 @@
+diff --git a/crates/minase-trainer/src/nnue/simple/optimizer.rs b/crates/minase-trainer/src/nnue/simple/optimizer.rs
+--- a/crates/minase-trainer/src/nnue/simple/optimizer.rs
++++ b/crates/minase-trainer/src/nnue/simple/optimizer.rs
+@@ -145,9 +145,6 @@
+                     if !value.is_finite() || !m.is_finite() || !v.is_finite() {
+                         return Err(Error::NonFinite(p.name(), i));
+                     }
+-                    if let Some(limit) = p.limit() {
+-                        value = value.clamp(-limit, limit);
+-                    }
+                     if commit {
+                         weights[p][i] = value;
+                         self.m[p][i] = m;

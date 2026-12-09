@@ -1,0 +1,12 @@
+diff --git a/tools/train/zero/minase_zero/data.py b/tools/train/zero/minase_zero/data.py
+--- a/tools/train/zero/minase_zero/data.py
++++ b/tools/train/zero/minase_zero/data.py
+@@ -266,7 +266,7 @@
+         raise ValueError("samples must be 'latest' or a positive integer")
+     if not paths:
+         raise ValueError("at least one MNSD file is required")
+-    if not latest_paths or [str(path) for path in paths[-len(latest_paths):]] != [str(path) for path in latest_paths]:
++    if not latest_paths or sorted(str(path) for path in paths[-len(latest_paths):]) != sorted(str(path) for path in latest_paths):
+         raise ValueError("latest-data must be a nonempty suffix of data with identical path strings and order")
+     normalized = [Path(path).resolve(strict=True) for path in paths]
+     if len(set(normalized)) != len(normalized):

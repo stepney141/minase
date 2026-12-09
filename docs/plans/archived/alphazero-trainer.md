@@ -41,14 +41,14 @@ RLの各サイクルでは、直前のサイクルまでのネットを、直近
 
 次の項目は対象外とする。
 
-- 環境定義（`tools/train/zero/pyproject.toml`、`uv.lock`、および導入スクリプト）。[実行環境と実現性の実測](alphazero-environment.md)が作った（[実行環境の導入のADR](../../adr/install-the-zero-toolchain-from-one-lock-on-every-machine.md)）。
+- 環境定義（`tools/train/zero/pyproject.toml`、`uv.lock`、および導入スクリプト）。[実行環境と実現性の実測](alphazero-environment.md)が作った（[実行環境の導入のADR](../../adr/archive/install-the-zero-toolchain-from-one-lock-on-every-machine.md)）。
 - リプレイバッファの幅、各サイクルの学習の運用、およびチェックポイントの転送。[強化学習の実行](alphazero-rl.md)と[Colab機の操作の手引き](../../guides/alphazero-machines.md)で扱う。
 
 ## 依存関係
 
 ネットの入出力と構成は[ネットの入出力と推論](alphazero-network.md)が定め、Pythonの符号化との照合に使う固定局面集もそのサブタスクが書き出す。
 学習データの形式は[教師データ形式の統一](unified-teacher-format.md)が定めたMNSDの版2であり、MCTSの教師の記録は[自己対局生成器](alphazero-selfplay.md)の「記録の形式」の節に従う。
-環境は`tools/train/zero/`の環境定義から導入する（[実行環境の導入のADR](../../adr/install-the-zero-toolchain-from-one-lock-on-every-machine.md)）。
+環境は`tools/train/zero/`の環境定義から導入する（[実行環境の導入のADR](../../adr/archive/install-the-zero-toolchain-from-one-lock-on-every-machine.md)）。
 学習曲線の点検は、[学習前に1エポックのステップ数を確認する](../../lessons/check-steps-per-epoch-before-training.md)と[教師不足と判定する前に学習曲線を確認する](../../lessons/check-learning-before-blaming-data.md)に従う。
 [GPUを要する学習はcodexへ委任しない](../../lessons/run-gpu-training-outside-codex-sandbox.md)に従い、実装を担うAIエージェントのcodexには学習器のコードだけを委任し、GPUを使う学習は委任元のエージェントが直接行う。
 

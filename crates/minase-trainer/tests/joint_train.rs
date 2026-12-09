@@ -21,7 +21,7 @@ use minase_trainer::nn::checkpoint::MismatchField;
 use minase_trainer::{
     data::Dataset,
     fm,
-    joint::{self, Args, Checkpoint, Model},
+    joint::{self, Args, Model},
     nn::npz,
 };
 use serde_json::json;
@@ -263,6 +263,9 @@ fn continuous_and_resumed_training_match_all_weights_states_losses_and_outputs()
     split.patience = 7;
     split.threads = Some(3);
     split.resume = Some(split.output_dir.clone());
+    checkpoint_contract::rejects_changed_checkpoint_inputs(&split.output_dir, || {
+        joint::train(split.clone()).unwrap_err()
+    });
     joint::train(split.clone()).unwrap();
     for name in ["latest.npz", "best.npz"] {
         compare_checkpoints(&args.output_dir.join(name), &split.output_dir.join(name));
@@ -330,49 +333,25 @@ fn continuous_and_resumed_training_match_all_weights_states_losses_and_outputs()
 }
 
 #[test]
-fn resume_rejects_trajectory_changes_before_writing() {
-    let (_fixture, mut args) = Fixture::new(false);
-    args.epochs = 1;
-    joint::train(args.clone()).unwrap();
+fn joint_resume_rejection_preserves_all_artifact_bytes() {
+    use common::training::{assert_saved_run_is_unchanged, saved_run_for_rejection};
+    let (_fixture, mut args) = Fixture::with_games(false, 5);
+    let before = saved_run_for_rejection(
+        &args.output_dir,
+        json!({"seed":2}),
+        &[
+            "latest.npz",
+            "best.npz",
+            "training.jsonl",
+            "pst.bin",
+            "pst-float.npz",
+            "summary.json",
+        ],
+    );
     args.resume = Some(args.output_dir.clone());
-    args.epochs = 2;
-    let original = fs::read(args.output_dir.join("latest.npz")).unwrap();
-    let config = fs::read(args.output_dir.join("config.json")).unwrap();
-    checkpoint_contract::rejects_changed_meta(&args.output_dir, || {
-        joint::train(args.clone()).unwrap_err()
-    });
-    let bytes = fs::read(args.output_dir.join("latest.npz")).unwrap();
-    checkpoint_contract::rejects_invalid_schema(&bytes, |bytes| Checkpoint::decode(bytes).is_ok());
-    type Change = fn(&mut Args);
-    let changes: Vec<(MismatchField, Change)> = vec![
-        (MismatchField::PstLr, |a| a.pst_lr = 0.04),
-        (MismatchField::FmLr, |a| a.fm_lr = 0.02),
-        (MismatchField::FmWeightDecay, |a| a.fm_weight_decay = 0.0),
-        (MismatchField::LambdaRes, |a| a.lambda_res = 0.0),
-        (MismatchField::RemovalPenalty, |a| a.removal_penalty = 0.0),
-        (MismatchField::Batch, |a| a.batch = 17),
-        (MismatchField::Seed, |a| a.seed = 2),
-        (MismatchField::Lambda, |a| a.lambda = 0.5),
-        (MismatchField::ValidationSample, |a| a.validation_sample = 8),
-        (MismatchField::LookaheadGamma, |a| {
-            a.lookahead_gamma = Some(0.9);
-            a.lookahead_plies = Some(40);
-        }),
-    ];
-    for (field, change) in changes {
-        let mut changed = args.clone();
-        change(&mut changed);
-        let error = joint::train(changed).unwrap_err();
-        checkpoint_contract::assert_mismatch(error.as_ref(), field);
-    }
-    assert_eq!(
-        original,
-        fs::read(args.output_dir.join("latest.npz")).unwrap()
-    );
-    assert_eq!(
-        config,
-        fs::read(args.output_dir.join("config.json")).unwrap()
-    );
+    let error = joint::train(args.clone()).unwrap_err();
+    checkpoint_contract::assert_mismatch(error.as_ref(), MismatchField::Seed);
+    assert_saved_run_is_unchanged(&args.output_dir, &before);
 }
 
 #[test]
@@ -440,8 +419,9 @@ fn exported_quantization_failure_keeps_weights_and_records_error() {
 }
 
 #[test]
-fn five_zero_coefficient_gradients_fail_with_norms_preserved() {
-    let (_fixture, mut args) = Fixture::new(false);
+fn five_zero_coefficient_gradients_fail_with_norms_and_no_export() {
+    let (_fixture, mut args) = Fixture::with_games(false, 5);
+    args.batch = 2;
     // Only the friendly king carries V, so there is no nonzero feature pair.
     // Phi and every dL/da are zero, while V can still receive a gradient.
     let mut v = vec![[0.0; FM_RANK]; FEATURE_COUNT];
@@ -488,4 +468,6 @@ fn five_zero_coefficient_gradients_fail_with_norms_preserved() {
         assert!(norm["pst"].as_f64().unwrap() > 0.0);
         assert!(norm["embedding"].as_f64().unwrap() > 0.0);
     }
+    assert!(!args.output_dir.join("pst.bin").exists());
+    assert!(!args.output_dir.join("pst-float.npz").exists());
 }

@@ -1,0 +1,12 @@
+diff --git a/docs/measurements/alphazero-inference-transfer/measure-generation.py b/docs/measurements/alphazero-inference-transfer/measure-generation.py
+--- a/docs/measurements/alphazero-inference-transfer/measure-generation.py
++++ b/docs/measurements/alphazero-inference-transfer/measure-generation.py
+@@ -257,6 +257,8 @@
+                 report = _report(output, stdout)
+             except (OSError, ValueError) as error:
+                 if code != 0:
++                    for path in output.glob("*.mnsd"):
++                        path.unlink()
+                     raise RuntimeError(
+                         f"generator exited with code {code}; log: {_log_path(output)}; {error}"
+                     ) from error

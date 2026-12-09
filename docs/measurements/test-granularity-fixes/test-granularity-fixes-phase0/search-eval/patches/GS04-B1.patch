@@ -1,0 +1,10 @@
+--- a/crates/minase/src/search/alphabeta/negamax.rs
++++ b/crates/minase/src/search/alphabeta/negamax.rs
+@@ -923,7 +923,6 @@
+         if !self.enter_node() {
+             return None;
+         }
+-        self.ensure_accumulator(position, ply);
+         let undo = position.make_move_unchecked(mv, self.rules);
+         let key = search_key(position);
+         let repetition_key = match self.repetition {

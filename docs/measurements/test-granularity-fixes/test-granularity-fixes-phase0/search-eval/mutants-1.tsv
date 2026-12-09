@@ -1,0 +1,54 @@
+# ID, test group, location(s), semantic replacement, phase 2 owner, forbidden resources.
+# A four-field line is an exact literal patch recipe; one mutation can have several such lines.
+GP07-A1	GP07	A/time.rs::should_start_next_iteration	締切ちょうどでは次の反復を始めない判定を、等号でも開始する判定にする。	T/time.rs::deadline_gate_is_strict_regardless_of_ponder_hit_or_stability	ネット、置換表、履歴、実探索、子プロセス
+GP07-A1	A/time.rs::should_start_next_iteration	return elapsed.saturating_sub(hit) < budget.hard;	return elapsed.saturating_sub(hit) <= budget.hard;
+GP07-A2	GP07	A/time.rs::ponder_bonus_time_budget	先読み後のsoftへの25%加算を20%に下げる。	T/time.rs::ponder_bonus_adds_one_quarter_with_floor_and_hard_cap	ネット、置換表、履歴、実探索、子プロセス
+GP07-A2	A/time.rs::ponder_bonus_time_budget	soft_ms * PONDER_SOFT_INCREASE_PERCENT / PERCENT_SCALE	soft_ms * (PONDER_SOFT_INCREASE_PERCENT - 5) / PERCENT_SCALE
+GP07-B1	GP07	A/team.rs::run_search_with_workers	適格な探索の時間予算を補正する代わりに、補正前のsoftを実ワーカーへ渡す。	T/time.rs::ponder_then_normal_search_uses_the_carried_bonus	既定容量の置換表、学習済みネット、子プロセス
+GP07-B1	A/team.rs::run_search_with_workers	    let mut time_budget = time_budget(limits);\n    let uses_instability_scaling = uses_instability_scaling(limits, time_budget);	    let mut time_budget = time_budget(limits);\n    let unadjusted_budget = time_budget;\n    let uses_instability_scaling = uses_instability_scaling(limits, time_budget);
+GP07-B1	A/team.rs::run_search_with_workers	    // 新しい根で1回だけ減衰する。	    let time_budget = unadjusted_budget.or(time_budget);\n    // 新しい根で1回だけ減衰する。
+GP07-B2	GP07	A/team.rs::run_search_with_workers	前回の印がある時計だけに加算する代わりに、印がない時計にも加算する。	T/time.rs::effective_time_budget_checks_ponder_bonus_eligibility	ネット、置換表、履歴、実探索、子プロセス
+GP07-B2	A/team.rs::run_search_with_workers	uses_instability_scaling && previous_search.ponder_search_started && !ponder	uses_instability_scaling && !ponder
+GS01-A1	GS01	A/team.rs::run_search_with_workers	人数が変わるたび履歴を作り直す代わりに、増員時だけ作り直す。	T/history.rs::prepare_root_rebuilds_history_when_worker_count_changes	ネット、置換表、探索ワーカー、子プロセス
+GS01-A1	A/team.rs::run_search_with_workers	if histories.workers.len() != threads.get() {	if histories.workers.len() < threads.get() {
+GS01-B1	GS01	A/team.rs::run_search_with_workers	再構築を終えてから先読み印を立てる代わりに、古い表に先に印を立て、人数が変わると印を捨てる。	T/history.rs::prepare_root_marks_ponder_after_rebuilding_history	ネット、置換表、探索ワーカー、子プロセス
+GS01-B1	A/team.rs::run_search_with_workers	    if histories.workers.len() != threads.get() {\n        *histories = HistoryTables::new(threads);\n    }\n    let previous_search = histories.previous_search;\n    if ponder {\n        histories.previous_search.ponder_search_started = true;\n    }	    let previous_search = if histories.workers.len() == threads.get() {\n        histories.previous_search\n    } else {\n        Default::default()\n    };\n    if ponder {\n        histories.previous_search.ponder_search_started = true;\n    }\n    if histories.workers.len() != threads.get() {\n        *histories = HistoryTables::new(threads);\n    }
+GS01-B2	GS01	A/team.rs::run_search_with_workers	通常探索か先読みかを見て印を立てる代わりに、通常探索にも先読み印を立てる。	T/history.rs::prepare_root_marks_only_ponder_searches	ネット、置換表、探索ワーカー、子プロセス
+GS01-B2	A/team.rs::run_search_with_workers	    if ponder {\n        histories.previous_search.ponder_search_started = true;\n    }	    histories.previous_search.ponder_search_started = true;
+GS02-A1	GS02	A/history.rs::HistoryTables::clear	全ワーカーの捕獲履歴を消す代わりに先頭ワーカーだけを消す。	T/capture_history.rs::history_tables_reset_both_workers_and_shared_tables	ネット、置換表、実探索、子プロセス、3人以上の全履歴
+GS02-A1	A/history.rs::HistoryTables::clear	for history in &mut self.capture {	for history in self.capture.iter_mut().take(1) {
+GS02-A2	GS02	A/history.rs::HistoryTables::new	継続補正の表を人数分作る代わりに、1人分しか作らない。	T/capture_history.rs::history_tables_reset_both_workers_and_shared_tables	ネット、置換表、実探索、子プロセス、3人以上の全履歴
+GS02-A2	A/history.rs::HistoryTables::new	continuation_correction: (0..threads.get())	continuation_correction: (0..1)
+GS02-A3	GS02	A/history.rs::HistoryTables::clear	共有のpawn履歴も消す代わりに、その共有表の旧値を残す。	T/capture_history.rs::history_tables_reset_both_workers_and_shared_tables	ネット、置換表、実探索、子プロセス、3人以上の全履歴
+GS02-A3	A/history.rs::HistoryTables::clear	        self.continuation.clear();\n        self.pawn.clear();	        self.continuation.clear();
+GS02-B1	GS02	A/history.rs::PawnHistory::new、A/correction.rs::CorrectionValues::new	いずれの共有表も人数を切り上げた2のべきで容量を変える代わりに、どの人数でも1倍の容量を返す。	T/capture_history.rs::history_entry_count_rounds_up_to_the_next_power_of_two	ネット、置換表、履歴の確保、実探索、子プロセス
+GS02-B1	A/history.rs::PawnHistory::new	let worker_entries = threads\n            .get()\n            .checked_next_power_of_two()\n            .expect("worker count must have a representable next power of two");	let worker_entries = 1;\n        let _ = threads;
+GS02-B1	A/correction.rs::CorrectionValues::new	let worker_entries = threads\n            .get()\n            .checked_next_power_of_two()\n            .expect("worker count must have a representable next power of two");	let worker_entries = 1;\n        let _ = threads;
+GS02-B2	GS02	A/correction.rs::CorrectionValues::new	補正履歴の容量だけ、上の2のべきまで切り上げる代わりにワーカー数をそのまま掛ける。	T/correction.rs::position_correction_constructor_uses_rounded_entry_count	ネット、置換表、実探索、子プロセス、他の履歴の表
+GS02-B2	A/correction.rs::CorrectionValues::new	let worker_entries = threads\n            .get()\n            .checked_next_power_of_two()\n            .expect("worker count must have a representable next power of two");	let worker_entries = threads.get();
+GS03-A1	GS03	A/root.rs::RootResults::partial_result	hard中断になった時だけ途中結果を選ぶ代わりに、外部停止でも選ぶ。	T/partial.rs::partial_requires_previous_best_and_non_upper_maximum_in_the_current_window	ネット、置換表、履歴、実探索、子プロセス
+GS03-A1	A/root.rs::RootResults::partial_result	reason != Some(StopReason::HardLimit) || !self.previous_completed	!matches!(reason, Some(StopReason::HardLimit | StopReason::ExternalStop)) || !self.previous_completed
+GS03-B3	GS03	A/root.rs::Searcher::order_root_moves	前回最善手を先頭へ安定移動する代わりに、先頭と単純に交換して他の手の順序を崩す。	T/partial.rs::partial_root_order_moves_only_previous_best_ahead_of_existing_order	既定容量の置換表、学習済みネット、ワーカー起動、子プロセス
+GS03-B3	A/root.rs::Searcher::order_root_moves	moves[..=index].rotate_right(1);	moves.swap(0, index);
+GS03-B1	GS03	A/team.rs::run_search_with_workers	採用可能な制限を主ワーカーへ伝える代わりに、全ての制限で途中結果を無効にする。	T/partial.rs::eligible_hard_interruption_preserves_public_pv_and_root_tt	既定容量の置換表、学習済みネット、子プロセス
+GS03-B1	A/team.rs::run_search_with_workers	multi_pv == 1 && uses_partial_results(limits),	false && multi_pv == 1 && uses_partial_results(limits),
+GS03-B2	GS03	A/time.rs::uses_partial_results	秒読みと固定時間の双方を採用可能とする代わりに、固定時間だけを採用可能とする。	T/partial.rs::partial_result_eligibility_matches_limit_matrix	ネット、置換表、履歴、実探索、子プロセス
+GS03-B2	A/time.rs::uses_partial_results	byoyomi_clock(limits).is_some() || movetime_deadline(limits).is_some()	movetime_deadline(limits).is_some()
+GS03-A3	GS03	A/root.rs::RootResults::partial_result	前回最善手の探索完了を採用条件とする代わりに、その手が未完了でも他の手の値を採る。	T/partial.rs::partial_requires_previous_best_and_non_upper_maximum_in_the_current_window	ネット、置換表、履歴、実探索、子プロセス
+GS03-A3	A/root.rs::RootResults::partial_result	reason != Some(StopReason::HardLimit) || !self.previous_completed	reason != Some(StopReason::HardLimit)
+GS04-A1	GS04	A/searcher.rs::Searcher::ensure_accumulator	保留手を確定済みにする代わりに、再読時も差分更新を実行する。	T/lazy_accumulators.rs::pending_move_updates_accumulator_only_once	学習済みネット、既定容量の置換表、子プロセス、フル探索
+GS04-A1	A/searcher.rs::Searcher::ensure_accumulator	        pending.computed = true;\n    }	    }
+GS04-B1	GS04	A/negamax.rs::Searcher::search_move	親の累算値を着手適用前に確定する代わりに、親を保留のまま子を探索する。	T/lazy_accumulators.rs::lazy_accumulator_computes_tt_static_eval_parent_before_descending	学習済みネット、既定容量の置換表、子プロセス、規則別の全合法手走査
+GS04-B1	A/negamax.rs::Searcher::search_move	        self.ensure_accumulator(position, ply);\n        let undo = position.make_move_unchecked(mv, self.rules);	        let undo = position.make_move_unchecked(mv, self.rules);
+GS04-A2	GS04	A/searcher.rs::Searcher::ensure_accumulator	ヌルムーブで失効した先獅子の特徴を差分へ渡す代わりに、先獅子がなかったものとして更新する。	T/lazy_accumulators.rs::lazy_accumulator_skips_null_tt_cutoff_and_applies_lion_expiry_on_read	学習済みネット、既定容量の置換表、子プロセス、規則別の全合法手走査
+GS04-A2	A/searcher.rs::Searcher::ensure_accumulator	AccumulatorUpdate::Null(lion) => self.evaluator.update_after_null(ply, *lion),	AccumulatorUpdate::Null(_) => self.evaluator.update_after_null(ply, None),
+GS06-A1	GS06	A/team.rs::run_worker_team	補助ワーカーのパニックを全員の回収後に伝播する代わりに、正常な主ワーカーの結果を返す。	T/team.rs::panicking_worker_stops_and_joins_the_remaining_team_before_propagation	ネット、置換表、履歴、実探索、子プロセス
+GS06-A1	A/team.rs::run_worker_team	                Err(payload) if panic_payload.is_none() => panic_payload = Some(payload),\n                Err(_) => {}	                Err(_) => {}
+GS06-A2	GS06	A/team.rs::run_worker_team	補助ワーカーへ対応する番号を渡す代わりに、補助の並びの逆順の番号を渡す。	T/history.rs::worker_team_updates_each_workers_own_value_pair	ネット、置換表、履歴、実探索、子プロセス
+GS06-A2	A/team.rs::run_worker_team	.map(|(index, history)| spawn(index + 1, history))	.map(|(index, history)| spawn(worker_count - 1 - index, history))
+GS06-B1	GS06	A/team.rs::run_search_with_workers	同じ番号の捕獲履歴を各ワーカーに束ねる代わりに、捕獲履歴だけ逆順のワーカーから渡す。	T/team.rs::threaded_search_routes_each_history_to_its_worker	学習済みネット、既定容量の置換表、3人以上の全履歴、子プロセス
+GS06-B1	A/team.rs::run_search_with_workers	.zip(&mut histories.capture)	.zip(histories.capture.iter_mut().rev())
+GS06-B2	GS06	A/team.rs::run_search_with_workers	同じ番号の継続補正を各ワーカーに渡す代わりに、継続補正だけ逆順のワーカーから渡す。	T/team.rs::threaded_search_routes_each_history_to_its_worker	学習済みネット、既定容量の置換表、3人以上の全履歴、子プロセス
+GS06-B2	A/team.rs::run_search_with_workers	.zip(&mut histories.continuation_correction)	.zip(histories.continuation_correction.iter_mut().rev())
+GS06-B3	GS06	A/team.rs::run_search_with_workers	同じ番号の通常履歴を各ワーカーに渡す代わりに、通常履歴だけ逆順のワーカーから渡す。	T/team.rs::threaded_search_routes_each_history_to_its_worker	学習済みネット、既定容量の置換表、3人以上の全履歴、子プロセス
+GS06-B3	A/team.rs::run_search_with_workers	                .workers\n                .iter_mut()\n                .zip(&mut histories.capture)	                .workers\n                .iter_mut()\n                .rev()\n                .zip(&mut histories.capture)

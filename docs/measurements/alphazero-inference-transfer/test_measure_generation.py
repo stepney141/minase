@@ -7,7 +7,6 @@ import io
 import json
 import os
 from pathlib import Path
-import shutil
 import sys
 import tempfile
 import unittest
@@ -31,6 +30,8 @@ import sys
 scenario = json.loads(Path(__file__).with_name("generator.json").read_text())
 arguments = sys.argv[1:]
 output = Path(arguments[arguments.index("--output-dir") + 1])
+with Path(__file__).with_name("argv.jsonl").open("a") as launches:
+    launches.write(json.dumps(arguments) + "\\n")
 (output / "arguments.json").write_text(json.dumps(arguments))
 (output / "environment.json").write_text(json.dumps({
     name: os.environ[name] for name in ("ORT_DYLIB_PATH", "XDG_CACHE_HOME") if name in os.environ
@@ -165,57 +166,65 @@ class MeasurementTests(unittest.TestCase):
             self.assertIn("generator diagnostic", log)
             self.assertIn(f"network_sha256: {CHECKSUM}", log)
 
-    def test_round_order_uses_absolute_round_parity_and_keeps_seed(self) -> None:
-        self.write_variants([*self.variants, self.variant("B", "A")])
+    def test_round_parity_uses_absolute_round_numbers(self) -> None:
+        previous = self.out / "round-04" / "S"
+        previous.mkdir(parents=True)
+        sentinel = previous / "summary.json"
+        sentinel.write_bytes(b"previous output")
+        record = self.out / "runs.jsonl"
+        self.write_rows(record, [{"round": 4, "name": "S"}, {"round": 4, "name": "A"}])
+        existing = record.read_bytes()
         arguments = self.run_arguments()
-        arguments[arguments.index("--round-start") + 1] = "4"
+        arguments[arguments.index("--round-start") + 1] = "5"
         arguments[arguments.index("--rounds") + 1] = "2"
-        code, _, stderr = self.invoke(arguments)
+
+        def prepared_report(_args, _variant, output, _games, _chunks):
+            output.mkdir(parents=True)
+            (output / "summary.json").write_text(json.dumps(self.scenario["summary"]), encoding="utf-8")
+            return 0, "\n".join(self.scenario["stdout"])
+
+        with patch.object(measure, "_generate", side_effect=prepared_report):
+            code, _, stderr = self.invoke(arguments)
         self.assertEqual(code, 0, stderr)
-        rows = self.read_rows(self.out / "runs.jsonl")
-        self.assertEqual([(row["round"], row["position"], row["name"]) for row in rows], [
-            (4, 0, "S"), (4, 1, "A"), (4, 2, "B"),
-            (5, 0, "B"), (5, 1, "A"), (5, 2, "S"),
+        self.assertTrue(record.read_bytes().startswith(existing))
+        rows = self.read_rows(record)
+        self.assertEqual(rows[:2], [{"round": 4, "name": "S"}, {"round": 4, "name": "A"}])
+        self.assertEqual([(row["round"], row["position"], row["name"]) for row in rows[2:]], [
+            (5, 0, "A"), (5, 1, "S"), (6, 0, "S"), (6, 1, "A"),
         ])
-        for row in rows:
-            output = self.out / f"round-{row['round']:02d}" / row["name"]
-            generated = json.loads((output / "arguments.json").read_text())
-            self.assertEqual(generated[generated.index("--seed") + 1], "17")
+        self.assertEqual({file.name: file.read_bytes() for file in previous.iterdir()},
+                         {"summary.json": b"previous output"})
 
-    def test_duplicate_run_is_rejected_without_changing_records_or_logs(self) -> None:
-        code, _, stderr = self.invoke(self.run_arguments())
-        self.assertEqual(code, 0, stderr)
-        record = (self.out / "runs.jsonl").read_bytes()
-        log = (self.out / "round-00/S.log").read_bytes()
+    def test_duplicate_run_is_rejected_from_existing_records(self) -> None:
+        output = self.out / "round-00/S"
+        output.mkdir(parents=True)
+        log = output.with_suffix(".log")
+        log.write_bytes(b"original log")
+        summary = output / "summary.json"
+        summary.write_bytes(b"original summary")
+        record = self.out / "runs.jsonl"
+        self.write_rows(record, [{"round": 0, "name": "S"}])
+        before = record.read_bytes()
         code, _, stderr = self.invoke(self.run_arguments())
         self.assertEqual(code, 1)
         self.assertIn("duplicate measurement", stderr)
-        self.assertEqual((self.out / "runs.jsonl").read_bytes(), record)
-        self.assertEqual((self.out / "round-00/S.log").read_bytes(), log)
+        self.assertEqual(record.read_bytes(), before)
+        self.assertEqual(log.read_bytes(), b"original log")
+        self.assertEqual(summary.read_bytes(), b"original summary")
 
-    def test_duplicate_in_later_round_is_rejected_before_any_generation(self) -> None:
-        arguments = self.run_arguments()
-        arguments[arguments.index("--round-start") + 1] = "1"
-        code, _, stderr = self.invoke(arguments)
-        self.assertEqual(code, 0, stderr)
-        shutil.rmtree(self.out / "round-01")
+    def test_duplicate_in_later_round_prevents_all_generation(self) -> None:
+        self.out.mkdir()
+        record = self.out / "runs.jsonl"
+        self.write_rows(record, [{"round": 1, "name": "A"}])
+        before = record.read_bytes()
         arguments = self.run_arguments()
         arguments[arguments.index("--rounds") + 1] = "2"
         code, _, stderr = self.invoke(arguments)
         self.assertEqual(code, 1)
         self.assertIn("duplicate measurement", stderr)
+        self.assertEqual(record.read_bytes(), before)
         self.assertFalse((self.out / "round-00").exists())
-
-    def test_round_start_appends_new_round_without_regenerating_previous_round(self) -> None:
-        code, _, stderr = self.invoke(self.run_arguments())
-        self.assertEqual(code, 0, stderr)
-        arguments = self.run_arguments()
-        arguments[arguments.index("--round-start") + 1] = "1"
-        code, _, stderr = self.invoke(arguments)
-        self.assertEqual(code, 0, stderr)
-        rows = self.read_rows(self.out / "runs.jsonl")
-        self.assertEqual([(row["round"], row["name"]) for row in rows],
-                         [(0, "S"), (0, "A"), (1, "A"), (1, "S")])
+        self.assertFalse((self.out / "round-01").exists())
 
     def test_existing_generator_output_is_rejected_before_any_generation(self) -> None:
         output = self.out / "round-00/A"
@@ -227,52 +236,44 @@ class MeasurementTests(unittest.TestCase):
         self.assertFalse((self.out / "round-00/S").exists())
         self.assertFalse((self.out / "runs.jsonl").exists())
 
-    def test_complete_nonzero_exit_is_recorded_and_next_variant_runs(self) -> None:
+    def test_complete_nonzero_exit_records_generator_argv_in_odd_round_order(self) -> None:
+        self.write_variants([*self.variants, self.variant("B", "A")])
+        launches_path = self.root / "argv.jsonl"
         for exit_code in (-6, 7):
             with self.subTest(exit_code=exit_code):
-                self.out = self.root / f"nonzero-exit-{exit_code}"
+                self.out = self.root / f"complete-{exit_code}"
+                launches_path.write_text("", encoding="utf-8")
+                arguments = self.run_arguments()
+                arguments[arguments.index("--round-start") + 1] = "5"
                 self.scenario["exit_code"] = exit_code
                 self.write_scenario()
-                code, stdout, stderr = self.invoke(self.run_arguments())
+                code, stdout, stderr = self.invoke(arguments)
                 self.assertEqual((code, stdout), (0, ""), stderr)
                 rows = self.read_rows(self.out / "runs.jsonl")
-                self.assertEqual([(row["name"], row["exit_code"]) for row in rows],
-                                 [("S", exit_code), ("A", exit_code)])
+                self.assertEqual([(row["round"], row["position"], row["name"], row["exit_code"]) for row in rows], [
+                    (5, 0, "B", exit_code), (5, 1, "A", exit_code), (5, 2, "S", exit_code),
+                ])
+                launches = self.read_rows(launches_path)
+                issued = [(Path(args[args.index("--output-dir") + 1]).name, args[args.index("--seed") + 1])
+                          for args in launches]
+                self.assertEqual(issued, [(row["name"], "17") for row in rows])
                 warnings = stderr.splitlines()
-                self.assertEqual(len(warnings), 2)
-                for row, warning in zip(rows, warnings):
+                self.assertEqual(len(warnings), len(rows))
+                for row, warning in zip(rows, warnings, strict=True):
                     name = row["name"]
-                    output = self.out / "round-00" / name
-                    log = self.out / "round-00" / f"{name}.log"
+                    output = self.out / "round-05" / name
+                    log = output.with_suffix(".log")
                     self.assertEqual(row["elapsed_seconds"], 2.5)
                     self.assertEqual(row["training_positions"], 40)
                     self.assertEqual(row["positions_per_second"], 16.0)
-                    self.assertIs(type(row["exit_code"]), int)
                     self.assertEqual(list(output.glob("*.mnsd")), [])
                     self.assertTrue((output / "summary.json").is_file())
                     self.assertTrue((output / "chunk-00000.json").is_file())
                     self.assertIn("elapsed_seconds: 2.500000", log.read_text())
-                    self.assertIn("round=0", warning)
+                    self.assertIn("round=5", warning)
                     self.assertIn(f"name={name}", warning)
                     self.assertIn(f"code {exit_code}", warning)
                     self.assertIn(str(log), warning)
-
-    def test_incomplete_nonzero_exit_stops_without_recording_or_deleting_games(self) -> None:
-        summary, stdout = self.scenario["summary"], self.scenario["stdout"]
-        for index, (report, lines) in enumerate(((None, []), (None, stdout),
-                                                (summary, []), ({}, stdout))):
-            with self.subTest(summary=report, stdout=lines):
-                self.out = self.root / f"incomplete-{index}"
-                self.scenario.update(summary=report, stdout=lines, exit_code=7)
-                self.write_scenario()
-                code, _, stderr = self.invoke(self.run_arguments())
-                self.assertEqual(code, 1)
-                self.assertIn("code 7", stderr)
-                self.assertIn(str(self.out / "round-00/S.log"), stderr)
-                self.assertFalse((self.out / "runs.jsonl").exists())
-                self.assertFalse((self.out / "round-00/A").exists())
-                self.assertEqual((self.out / "round-00/S/chunk-00000.mnsd").read_bytes(), b"games")
-                self.assertTrue((self.out / "round-00/S/chunk-00000.resigned.mnsd").is_file())
 
     def test_record_write_failure_preserves_games_and_stops(self) -> None:
         self.scenario["block_record"] = True
@@ -285,50 +286,78 @@ class MeasurementTests(unittest.TestCase):
         self.assertEqual((self.out / "round-00/S/chunk-00000.mnsd").read_bytes(), b"games")
         self.assertEqual((self.out / "round-00/S/chunk-00000.resigned.mnsd").read_bytes(), b"resigned games")
 
-    def test_invalid_summary_counts_fail_without_recording_or_deleting(self) -> None:
-        original = self.scenario["summary"].copy()
+    def test_report_rejects_non_integer_summary_counts(self) -> None:
+        original = self.scenario["summary"]
         invalid = [{name: value for name, value in original.items() if name != "plies"},
                    {**original, "full_searches": "44"}, {**original, "fast_searches": True},
                    {**original, "games": -1}, []]
-        for index, summary in enumerate(invalid):
-            with self.subTest(summary=summary):
-                self.out = self.root / f"invalid-summary-{index}"
-                self.scenario["summary"] = summary
-                self.write_scenario()
-                code, _, stderr = self.invoke(self.run_arguments())
-                self.assertEqual(code, 1)
-                self.assertIn("summary.json", stderr)
-                self.assertFalse((self.out / "runs.jsonl").exists())
-                self.assertTrue((self.out / "round-00/S/chunk-00000.mnsd").exists())
+        self.out.mkdir()
+        for summary in invalid:
+            with self.subTest(summary=summary), self.assertRaisesRegex(ValueError, "summary.json"):
+                (self.out / "summary.json").write_text(json.dumps(summary), encoding="utf-8")
+                measure._report(self.out, "\n".join(self.scenario["stdout"]))
 
-    def test_stdout_requires_valid_unique_checksum_and_positive_elapsed(self) -> None:
-        invalid = [
-            ["elapsed_seconds: 2.5"], [f"network_sha256: {CHECKSUM}"],
-            ["network_sha256: invalid", "elapsed_seconds: 2.5"],
-            *[[f"network_sha256: {CHECKSUM}", f"elapsed_seconds: {value}"]
-              for value in ("0", "-1", "NaN", "Infinity", "true", '"2.5"', "invalid")],
-            [f"network_sha256: {CHECKSUM}", "elapsed_seconds: 2.5", "elapsed_seconds: 3"],
-            [f"network_sha256: {CHECKSUM}", f"network_sha256: {CHECKSUM}", "elapsed_seconds: 2.5"],
-        ]
-        for index, lines in enumerate(invalid):
-            with self.subTest(lines=lines):
-                self.out = self.root / f"invalid-stdout-{index}"
-                self.scenario["stdout"] = lines
-                self.write_scenario()
-                code, _, stderr = self.invoke(self.run_arguments())
-                self.assertEqual(code, 1)
-                self.assertIn("S.log", stderr)
-                self.assertFalse((self.out / "runs.jsonl").exists())
-                self.assertFalse((self.out / "round-00/A").exists())
+    def report_with(self, lines):
+        self.out.mkdir(exist_ok=True)
+        (self.out / "summary.json").write_text(json.dumps(self.scenario["summary"]), encoding="utf-8")
+        return measure._report(self.out, "\n".join(lines))
 
-    def test_stderr_cannot_supply_missing_stdout_fields(self) -> None:
-        self.scenario["stderr"] = self.scenario["stdout"]
-        self.scenario["stdout"] = []
+    def test_report_rejects_duplicate_stdout_fields(self) -> None:
+        for duplicate in (f"network_sha256: {CHECKSUM}", "elapsed_seconds: 3"):
+            with self.subTest(duplicate=duplicate), self.assertRaisesRegex(ValueError, "duplicate field"):
+                self.report_with([*self.scenario["stdout"], duplicate])
+
+    def test_report_requires_strictly_positive_elapsed_seconds(self) -> None:
+        checksum = f"network_sha256: {CHECKSUM}"
+        for lines in ([checksum], *([checksum, f"elapsed_seconds: {value}"]
+                       for value in ("0", "-1", "NaN", "Infinity", "true", '"2.5"', "invalid"))):
+            with self.subTest(lines=lines), self.assertRaisesRegex(ValueError, "elapsed_seconds"):
+                self.report_with(lines)
+
+    def test_report_requires_a_sha256_checksum(self) -> None:
+        elapsed = "elapsed_seconds: 2.5"
+        for lines in ([elapsed], ["network_sha256: invalid", elapsed]):
+            with self.subTest(lines=lines), self.assertRaisesRegex(ValueError, "network_sha256"):
+                self.report_with(lines)
+
+    def test_incomplete_nonzero_exit_preserves_game_files(self) -> None:
+        self.scenario.update(stderr=self.scenario["stdout"], stdout=[], exit_code=-6)
         self.write_scenario()
         code, _, stderr = self.invoke(self.run_arguments())
         self.assertEqual(code, 1)
+        self.assertIn("code -6", stderr)
         self.assertIn("network_sha256", stderr)
+        self.assertIn(str(self.out / "round-00/S.log"), stderr)
         self.assertFalse((self.out / "runs.jsonl").exists())
+        self.assertFalse((self.out / "round-00/A").exists())
+        output = self.out / "round-00/S"
+        self.assertEqual((output / "chunk-00000.mnsd").read_bytes(), b"games")
+        self.assertEqual((output / "chunk-00000.resigned.mnsd").read_bytes(), b"resigned games")
+
+    def test_missing_summary_preserves_log_and_games_for_nonzero_exit(self) -> None:
+        captured_stdout = "\n".join(self.scenario["stdout"]) + "\n"
+        log_bytes = ("generator diagnostic\n" + captured_stdout).encode()
+        games = {"chunk-00000.mnsd": b"games", "chunk-00000.resigned.mnsd": b"resigned games"}
+
+        def incomplete_result(_args, _variant, output, _games, _chunks):
+            output.mkdir(parents=True)
+            output.with_suffix(".log").write_bytes(log_bytes)
+            for name, content in games.items():
+                (output / name).write_bytes(content)
+            return 7, captured_stdout
+
+        with patch.object(measure, "_generate", side_effect=incomplete_result):
+            code, _, stderr = self.invoke(self.run_arguments())
+        output = self.out / "round-00/S"
+        log = output.with_suffix(".log")
+        self.assertEqual(code, 1)
+        self.assertIn("code 7", stderr)
+        self.assertIn(str(log), stderr)
+        self.assertIn(str(output / "summary.json"), stderr)
+        self.assertEqual(log.read_bytes(), log_bytes)
+        self.assertEqual({path.name: path.read_bytes() for path in output.iterdir()}, games)
+        self.assertFalse((self.out / "runs.jsonl").exists())
+        self.assertFalse((self.out / "round-00/A").exists())
 
     def test_unset_environment_is_not_filled_in(self) -> None:
         with patch.dict(os.environ, {}, clear=True):

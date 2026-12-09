@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/correction.rs
++++ b/crates/minase/src/search/alphabeta/correction.rs
+@@ -212,7 +212,7 @@
+     /// ワーカー数以上の最小の2のべきに65,536を掛けたエントリ数で作る
+     /// （src/history.h:40、src/thread.cpp:213）。
+     pub(super) fn new(threads: NonZeroUsize) -> Self {
+-        let entries = history_entry_count(CORRECTION_BASE_ENTRIES, threads)
++        let entries = CORRECTION_BASE_ENTRIES.checked_mul(threads.get())
+             .expect("correction history entry count must fit usize");
+         let len = entries
+             .checked_mul(COLOR_COUNT)

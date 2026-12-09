@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/team.rs
++++ b/crates/minase/src/search/alphabeta/team.rs
+@@ -349,7 +349,7 @@
+     let node_limit = finite_limits
+         .and_then(|limits| limits.nodes)
+         .map(NonZeroU64::get);
+-    if histories.workers.len() != threads.get() {
++    if histories.workers.len() < threads.get() {
+         *histories = HistoryTables::new(threads);
+     }
+     let previous_search = histories.previous_search;

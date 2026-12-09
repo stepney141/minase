@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/time.rs
++++ b/crates/minase/src/search/alphabeta/time.rs
+@@ -158,7 +158,7 @@
+             previous_average: previous.score_and_average.map(|(_score, average)| average),
+             iteration_values: [initial; 4],
+             current: 0,
+-            previous_time_reduction: previous.time_reduction,
++            previous_time_reduction: 1000,
+             time_reduction: 1000,
+             best_move_change_accumulator: 0,
+             worker_count,

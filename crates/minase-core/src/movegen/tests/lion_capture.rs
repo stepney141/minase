@@ -98,19 +98,18 @@ fn generated(rules: MoveRules, position: &Position) -> Vec<Move> {
     moves
 }
 
-fn is_generated(rules: MoveRules, position: &Position, expected: Move) -> bool {
-    let contains = generated(rules, position).contains(&expected);
+fn is_legal(rules: MoveRules, position: &Position, candidate: Move) -> bool {
+    MoveGenerator::new(rules).is_legal_move(position, candidate, &mut Vec::new(), &mut Vec::new())
+}
+
+/// 通常の駒だけは直接判定と全生成が別の経路を通るため、代表例を両方で確かめる。
+fn assert_legality_and_generation(rules: MoveRules, position: &Position, mv: Move, expected: bool) {
+    assert_eq!(is_legal(rules, position, mv), expected, "direct: {mv:?}");
     assert_eq!(
-        MoveGenerator::new(rules).is_legal_move(
-            position,
-            expected,
-            &mut Vec::new(),
-            &mut Vec::new()
-        ),
-        contains,
-        "獅子捕獲の固定例で直接判定と全件生成が一致する: {expected:?}"
+        generated(rules, position).contains(&mv),
+        expected,
+        "generation: {mv:?}"
     );
-    contains
 }
 
 /// 指定升の駒を取る着手だけを合法手集合から抽出する(符号化に依存しない観測)。
@@ -127,9 +126,9 @@ fn captures_of(rules: MoveRules, position: &Position, target: Square) -> Vec<Mov
         .collect()
 }
 
-/// 合法手集合に含まれることを確認したうえで着手を適用する。
+/// 直接判定で合法性を確認したうえで着手を適用する。
 fn play(rules: MoveRules, position: &mut Position, chosen: Move) {
-    assert!(is_generated(rules, position, chosen), "{chosen:?}");
+    assert!(is_legal(rules, position, chosen), "{chosen:?}");
     position.make_move_unchecked(chosen, rules);
 }
 
@@ -320,11 +319,7 @@ fn article_13_1_a_footed_lion_cannot_be_captured_by_a_lion_at_distance_two() {
 
     assert!(captures_of(base(), &position, msq(6, 'f')).is_empty());
     // 禁止は相手獅子を取る着手だけに掛かる(境界)。
-    assert!(is_generated(
-        base(),
-        &position,
-        mv(msq(6, 'd'), msq(6, 'e'))
-    ));
+    assert!(is_legal(base(), &position, mv(msq(6, 'd'), msq(6, 'e'))));
 }
 
 #[test]
@@ -339,7 +334,7 @@ fn article_13_3_a_piece_that_cannot_reach_the_lion_square_is_not_a_foot() {
             (msq(7, 'f'), piece(Color::Black, PieceKind::Pawn)),
         ],
     );
-    assert!(is_generated(base(), &f3, mv(msq(6, 'd'), msq(6, 'f'))));
+    assert!(is_legal(base(), &f3, mv(msq(6, 'd'), msq(6, 'f'))));
 
     // F3a: 歩6gの前は6fなので足となり、1升の置き換えで合法性が反転する。
     let f3a = fixture(
@@ -377,11 +372,7 @@ fn article_13_4_the_foot_is_judged_on_the_board_just_after_the_capture() {
             (msq(5, 'b'), piece(Color::Black, PieceKind::Rook)),
         ],
     );
-    assert!(is_generated(
-        base(),
-        &off_line,
-        mv(msq(6, 'd'), msq(6, 'f'))
-    ));
+    assert!(is_legal(base(), &off_line, mv(msq(6, 'd'), msq(6, 'f'))));
 }
 
 #[test]
@@ -395,12 +386,12 @@ fn article_13_4_the_capturers_second_stage_move_does_not_block_a_sliding_foot() 
         &[(msq(6, 'a'), piece(Color::White, PieceKind::Rook))],
     );
 
-    assert!(!is_generated(
+    assert!(!is_legal(
         base(),
         &position,
         mv2(msq(6, 'd'), msq(6, 'c'), msq(6, 'b'))
     ));
-    assert!(!is_generated(
+    assert!(!is_legal(
         base(),
         &position,
         mv2(msq(6, 'd'), msq(6, 'c'), msq(7, 'c'))
@@ -423,7 +414,7 @@ fn article_13_4_a_defender_captured_after_the_lion_still_counts_as_a_foot() {
             &[(msq(6, 'b'), piece(Color::White, kind))],
         );
         assert!(
-            !is_generated(
+            !is_legal(
                 base(),
                 &position,
                 mv2(msq(6, 'd'), msq(6, 'c'), msq(6, 'b'))
@@ -457,7 +448,7 @@ fn article_13_6_a_king_as_the_only_foot_still_counts() {
             (msq(6, 'g'), piece(Color::Black, PieceKind::King)),
         ],
     );
-    assert!(!is_generated(base(), &f5, mv(msq(6, 'd'), msq(6, 'f'))));
+    assert!(!is_legal(base(), &f5, mv(msq(6, 'd'), msq(6, 'f'))));
 
     // 王将を6fへ届かない7hへ移すと足がなくなる(境界)。
     let unreachable_king = position_from_codes(
@@ -470,7 +461,7 @@ fn article_13_6_a_king_as_the_only_foot_still_counts() {
             (msq(7, 'h'), piece(Color::Black, PieceKind::King)),
         ],
     );
-    assert!(is_generated(
+    assert!(is_legal(
         base(),
         &unreachable_king,
         mv(msq(6, 'd'), msq(6, 'f'))
@@ -494,11 +485,7 @@ fn article_13_7_the_foot_judgement_is_not_recursive() {
     );
     // 金5e自身は非獅子として6fを取れる(第14条5項)ため、後手獅子の跳びだけを
     // 対象に観測する(空升経由の2段階は跳びへ正準化される)。
-    assert!(!is_generated(
-        base(),
-        &with_gold,
-        mv(msq(6, 'd'), msq(6, 'f'))
-    ));
+    assert!(!is_legal(base(), &with_gold, mv(msq(6, 'd'), msq(6, 'f'))));
 
     let without_gold = fixture(
         Color::White,
@@ -527,16 +514,12 @@ fn article_14_1_an_adjacent_lion_can_be_captured_unconditionally() {
         ],
     );
     let stop = mv(msq(6, 'e'), msq(6, 'f'));
-    assert!(is_generated(base(), &f7, igui(msq(6, 'e'), msq(6, 'f'))));
+    assert!(is_legal(base(), &f7, igui(msq(6, 'e'), msq(6, 'f'))));
 
     // 獅子が獅子を取ったので先獅子は成立せず(第15条6項)、金7gで取り返せる。
     let mut position = f7;
     play(base(), &mut position, stop);
-    assert!(is_generated(
-        base(),
-        &position,
-        mv(msq(7, 'g'), msq(6, 'f'))
-    ));
+    assert_legality_and_generation(base(), &position, mv(msq(7, 'g'), msq(6, 'f')), true);
 }
 
 #[test]
@@ -592,11 +575,7 @@ fn articles_14_5_and_15_1_an_eagle_may_capture_two_lions_and_triggers_senjishi()
     );
     assert_eq!(position.lion_capture_square(), Some(msq(4, 'f')));
 
-    assert!(!is_generated(
-        base(),
-        &position,
-        mv(msq(9, 'j'), msq(9, 'd'))
-    ));
+    assert!(!is_legal(base(), &position, mv(msq(9, 'j'), msq(9, 'd'))));
 }
 
 // ---------- 第15条 先獅子 ----------
@@ -617,7 +596,7 @@ fn article_15_1_and_2_first_stage_capture_depends_on_the_lion_square_foot() {
                     defender.map(|square| (square, piece(Color::White, PieceKind::CopperGeneral)));
                 let position = senjishi_reply_position(capturer, reply.from, defenders.as_slice());
                 assert_eq!(
-                    is_generated(base(), &position, reply),
+                    is_legal(base(), &position, reply),
                     legal,
                     "capturer: {capturer:?}, defender: {defender:?}, reply: {reply:?}"
                 );
@@ -627,17 +606,15 @@ fn article_15_1_and_2_first_stage_capture_depends_on_the_lion_square_foot() {
 }
 
 #[test]
-fn article_15_2_without_a_foot_the_lion_can_be_recaptured_immediately() {
+fn article_15_full_generation_and_direct_legality_agree_on_non_lion_recapture() {
     // 第15条2項(岡崎方式)に従い、残る獅子6cに足がなければ先獅子は
     // 成立せず、直後の取り返しが含まれる(非獅子の捕獲は第14条5項で無条件)。
-    let mut position = f9(false);
-    play(base(), &mut position, mv(msq(9, 'a'), msq(9, 'f')));
-
-    assert!(is_generated(
-        base(),
-        &position,
-        mv(msq(6, 'i'), msq(6, 'c'))
-    ));
+    let recapture = mv(msq(6, 'i'), msq(6, 'c'));
+    for (foot, legal) in [(true, false), (false, true)] {
+        let mut position = f9(foot);
+        play(base(), &mut position, mv(msq(9, 'a'), msq(9, 'f')));
+        assert_legality_and_generation(base(), &position, recapture, legal);
+    }
 }
 
 #[test]
@@ -647,27 +624,15 @@ fn articles_15_4_and_15_5_senjishi_lasts_only_for_the_very_next_move() {
     // でも、非獅子による捕獲に足は関係ない(第14条5項)。
     let mut position = f9(true);
     play(base(), &mut position, mv(msq(9, 'a'), msq(9, 'f')));
-    assert!(!is_generated(
-        base(),
-        &position,
-        mv(msq(6, 'i'), msq(6, 'c'))
-    ));
+    assert!(!is_legal(base(), &position, mv(msq(6, 'i'), msq(6, 'c'))));
 
     // 先獅子は無関係な飛車の移動を妨げない。
-    assert!(is_generated(
-        base(),
-        &position,
-        mv(msq(6, 'i'), msq(6, 'd'))
-    ));
+    assert!(is_legal(base(), &position, mv(msq(6, 'i'), msq(6, 'd'))));
 
     play(base(), &mut position, mv(msq(12, 'l'), msq(12, 'k')));
     play(base(), &mut position, mv(msq(1, 'a'), msq(1, 'b')));
 
-    assert!(is_generated(
-        base(),
-        &position,
-        mv(msq(6, 'i'), msq(6, 'c'))
-    ));
+    assert!(is_legal(base(), &position, mv(msq(6, 'i'), msq(6, 'c'))));
 }
 
 #[test]
@@ -677,7 +642,7 @@ fn article_15_7_senjishi_can_protect_a_kirin_promoted_lion() {
     // 第13条4項)があるため、標準規則では先獅子が成立する。
     let mut promoted_case = f11(true);
     play(base(), &mut promoted_case, mvp(msq(6, 'e'), msq(6, 'c')));
-    assert!(!is_generated(
+    assert!(!is_legal(
         base(),
         &promoted_case,
         mv(msq(5, 'b'), msq(6, 'c'))
@@ -686,7 +651,7 @@ fn article_15_7_senjishi_can_protect_a_kirin_promoted_lion() {
     // 境界(i): 不成なら盤上の6cは麒麟であり獅子ではないため保護されない。
     let mut unpromoted_case = f11(true);
     play(base(), &mut unpromoted_case, mv(msq(6, 'e'), msq(6, 'c')));
-    assert!(is_generated(
+    assert!(is_legal(
         base(),
         &unpromoted_case,
         mv(msq(5, 'b'), msq(6, 'c'))
@@ -695,7 +660,7 @@ fn article_15_7_senjishi_can_protect_a_kirin_promoted_lion() {
     // 境界(ii): 竪行6hがなければ成獅子6cに足がなく先獅子は成立しない。
     let mut footless_case = f11(false);
     play(base(), &mut footless_case, mvp(msq(6, 'e'), msq(6, 'c')));
-    assert!(is_generated(
+    assert!(is_legal(
         base(),
         &footless_case,
         mv(msq(5, 'b'), msq(6, 'c'))
@@ -709,20 +674,12 @@ fn articles_15_5_and_3_13_jitto_is_a_move_that_expires_senjishi() {
     // させる。じっとを着手なしと扱い禁止を持続させる実装を検出する。
     let mut position = f16();
     play(base(), &mut position, mv(msq(9, 'a'), msq(9, 'f')));
-    assert!(!is_generated(
-        base(),
-        &position,
-        mv(msq(2, 'c'), msq(6, 'c'))
-    ));
+    assert!(!is_legal(base(), &position, mv(msq(2, 'c'), msq(6, 'c'))));
 
     play(base(), &mut position, jitto(msq(3, 'f')));
     play(base(), &mut position, mv(msq(1, 'a'), msq(1, 'b')));
 
-    assert!(is_generated(
-        base(),
-        &position,
-        mv(msq(2, 'c'), msq(6, 'c'))
-    ));
+    assert!(is_legal(base(), &position, mv(msq(2, 'c'), msq(6, 'c'))));
 }
 
 #[test]
@@ -731,11 +688,7 @@ fn article_15_9_senjishi_blocks_even_an_adjacent_lion_recapture() {
     // 隣接獅子を獅子で取る着手も直後の1手では認めない。
     let mut position = f17();
     play(base(), &mut position, mv(msq(9, 'a'), msq(9, 'f')));
-    assert!(!is_generated(
-        base(),
-        &position,
-        mv(msq(6, 'd'), msq(6, 'c'))
-    ));
+    assert!(!is_legal(base(), &position, mv(msq(6, 'd'), msq(6, 'c'))));
 }
 
 #[test]
@@ -744,26 +697,18 @@ fn article_15_10_each_remaining_footed_lion_is_protected_independently() {
     // 足のある新しい成獅子6cと既存の獅子9fの双方を保護する。
     let mut position = f11a(piece(Color::Black, PieceKind::Lion), true);
     play(base(), &mut position, mvp(msq(6, 'e'), msq(6, 'c')));
-    assert!(!is_generated(
-        base(),
-        &position,
-        mv(msq(5, 'b'), msq(6, 'c'))
-    ));
-    assert!(!is_generated(
-        base(),
-        &position,
-        mv(msq(9, 'a'), msq(9, 'f'))
-    ));
+    assert!(!is_legal(base(), &position, mv(msq(5, 'b'), msq(6, 'c'))));
+    assert!(!is_legal(base(), &position, mv(msq(9, 'a'), msq(9, 'f'))));
 
     // 境界: 銀9gを除くと獅子9fに足がなく、保護は獅子ごとの足条件による。
     let mut without_silver = f11a(piece(Color::Black, PieceKind::Lion), false);
     play(base(), &mut without_silver, mvp(msq(6, 'e'), msq(6, 'c')));
-    assert!(is_generated(
+    assert!(is_legal(
         base(),
         &without_silver,
         mv(msq(9, 'a'), msq(9, 'f'))
     ));
-    assert!(!is_generated(
+    assert!(!is_legal(
         base(),
         &without_silver,
         mv(msq(5, 'b'), msq(6, 'c'))
@@ -779,17 +724,13 @@ fn articles_16_1_and_16_4_tsukegui_captures_a_footed_lion() {
     // の駒を取らない(第12条7項)ため付け喰いにならず、含まれない。
     let position = f12(Some(PieceKind::SilverGeneral), true);
     let tsukegui = mv2(msq(6, 'h'), msq(6, 'g'), msq(6, 'f'));
-    assert!(!is_generated(
-        base(),
-        &position,
-        mv(msq(6, 'h'), msq(6, 'f'))
-    ));
+    assert!(!is_legal(base(), &position, mv(msq(6, 'h'), msq(6, 'f'))));
 
     // 付け喰い後は足の金7eで取り返せる(第16条5項。獅子が取ったので先獅子は
     // 成立しない。第16条6項)。
     let mut after = position;
     play(base(), &mut after, tsukegui);
-    assert!(is_generated(base(), &after, mv(msq(7, 'e'), msq(6, 'f'))));
+    assert!(is_legal(base(), &after, mv(msq(7, 'e'), msq(6, 'f'))));
 }
 
 #[test]
@@ -798,7 +739,7 @@ fn article_16_3_capturing_a_pawn_in_the_mid_square_is_not_tsukegui() {
     // 足(金7e)があるため含まれない。第1段階終了時に両獅子が隣接する形に
     // なっても第14条1項の隣接例外は適用されない(隣接判定は着手開始時)。
     let f12a = f12(Some(PieceKind::Pawn), true);
-    assert!(!is_generated(
+    assert!(!is_legal(
         base(),
         &f12a,
         mv2(msq(6, 'h'), msq(6, 'g'), msq(6, 'f'))
@@ -807,7 +748,7 @@ fn article_16_3_capturing_a_pawn_in_the_mid_square_is_not_tsukegui() {
     // F12a′: 足がなければ同じ2段階移動は通常の連続捕獲として含まれる
     // (第14条3項。付け喰いの成立は不要)。
     let footless = f12(Some(PieceKind::Pawn), false);
-    assert!(is_generated(
+    assert!(is_legal(
         base(),
         &footless,
         mv2(msq(6, 'h'), msq(6, 'g'), msq(6, 'f'))
@@ -835,11 +776,7 @@ fn articles_16_4_and_16_5_tsukegui_stands_even_if_a_sliding_foot_opens() {
     );
 
     // 獅子が取ったので先獅子は不成立(第16条6項)、角の取り返しが含まれる。
-    assert!(is_generated(
-        base(),
-        &position,
-        mv(msq(3, 'i'), msq(6, 'f'))
-    ));
+    assert_legality_and_generation(base(), &position, mv(msq(3, 'i'), msq(6, 'f')), true);
 }
 
 #[test]
@@ -857,11 +794,7 @@ fn articles_16_7_and_15_8_tsukegui_overrides_an_established_senjishi() {
     play(base(), &mut position, tsukegui);
     // 付け喰いでは先獅子が成立しない(第16条6項)ため、足の銅5cによる
     // 取り返しが含まれる(第16条5項)。
-    assert!(is_generated(
-        base(),
-        &position,
-        mv(msq(5, 'c'), msq(6, 'd'))
-    ));
+    assert!(is_legal(base(), &position, mv(msq(5, 'c'), msq(6, 'd'))));
 }
 
 #[test]
@@ -870,24 +803,16 @@ fn articles_16_8_to_16_10_a_go_between_as_the_only_foot_does_not_vanish_mid_move
     // 段階で取っても、着手の途中で足が消滅したとは扱わず、着手全体を1手と
     // して足ありと判定する。
     let position = f12(Some(PieceKind::GoBetween), false);
-    assert!(!is_generated(
+    assert!(!is_legal(
         base(),
         &position,
         mv2(msq(6, 'h'), msq(6, 'g'), msq(6, 'f'))
     ));
     // 跳びでは仲人が盤上に残り6fへ移動できる足であるため、こちらも含まれない。
-    assert!(!is_generated(
-        base(),
-        &position,
-        mv(msq(6, 'h'), msq(6, 'f'))
-    ));
+    assert!(!is_legal(base(), &position, mv(msq(6, 'h'), msq(6, 'f'))));
     // 仲人を取って停止する着手は通常の捕獲として含まれる。禁止は同じ着手の
     // 第2段階で獅子を取ることだけである(第16条9項の境界)。
-    assert!(is_generated(
-        base(),
-        &position,
-        mv(msq(6, 'h'), msq(6, 'g'))
-    ));
+    assert!(is_legal(base(), &position, mv(msq(6, 'h'), msq(6, 'g'))));
 }
 
 #[test]
@@ -896,16 +821,12 @@ fn articles_16_8_to_16_10_a_pawn_as_the_only_foot_does_not_vanish_mid_move() {
     // 仲人と同一の判定になる。
     let position = f13();
 
-    assert!(!is_generated(
+    assert!(!is_legal(
         base(),
         &position,
         mv2(msq(6, 'd'), msq(6, 'e'), msq(6, 'f'))
     ));
-    assert!(!is_generated(
-        base(),
-        &position,
-        mv(msq(6, 'd'), msq(6, 'f'))
-    ));
+    assert!(!is_legal(base(), &position, mv(msq(6, 'd'), msq(6, 'f'))));
 }
 
 #[test]
@@ -924,18 +845,14 @@ fn articles_13_4_and_16_3_a_captured_pawn_is_not_restored_to_block_slider_feet()
             (msq(3, 'i'), piece(Color::White, PieceKind::Bishop)),
         ],
     );
-    assert!(!is_generated(
+    assert!(!is_legal(
         base(),
         &position,
         mv2(msq(6, 'h'), msq(5, 'g'), msq(6, 'f'))
     ));
     // 跳びでは歩5gが盤上に残って角の斜線を実際に遮り、他に足がないため
     // 含まれる(第14条3項)。喰い進みと跳びで合法性が分かれる非自明な対。
-    assert!(is_generated(
-        base(),
-        &position,
-        mv(msq(6, 'h'), msq(6, 'f'))
-    ));
+    assert!(is_legal(base(), &position, mv(msq(6, 'h'), msq(6, 'f'))));
 }
 
 #[test]
@@ -959,11 +876,7 @@ fn articles_16_1_and_16_11_a_lion_captured_in_the_mid_square_is_a_valuable_piece
     );
 
     // 直後の「金7e×獅子6f」は含まれる(第16条5項。先獅子は不成立。第15条6項)。
-    assert!(is_generated(
-        base(),
-        &position,
-        mv(msq(7, 'e'), msq(6, 'f'))
-    ));
+    assert!(is_legal(base(), &position, mv(msq(7, 'e'), msq(6, 'f'))));
 }
 
 // ---------- 第29条 獅子に関するローカルルール ----------
@@ -975,12 +888,12 @@ fn article_29_l1_forbids_non_lion_recapture_regardless_of_foot() {
     let l1 = rules_of(&[RuleCode::L1, RuleCode::P0, RuleCode::R1, RuleCode::E0]);
     let mut position = f9(false);
     play(l1, &mut position, mv(msq(9, 'a'), msq(9, 'f')));
-    assert!(!is_generated(l1, &position, mv(msq(6, 'i'), msq(6, 'c'))));
+    assert_legality_and_generation(l1, &position, mv(msq(6, 'i'), msq(6, 'c')), false);
 
     // 禁止は直後の1手だけであり、第15条4・5項と同じ時系列で失効する(境界)。
     play(l1, &mut position, mv(msq(12, 'l'), msq(12, 'k')));
     play(l1, &mut position, mv(msq(1, 'a'), msq(1, 'b')));
-    assert!(is_generated(l1, &position, mv(msq(6, 'i'), msq(6, 'c'))));
+    assert!(is_legal(l1, &position, mv(msq(6, 'i'), msq(6, 'c'))));
 }
 
 #[test]
@@ -991,9 +904,9 @@ fn article_29_l1_restricts_only_non_lion_pieces() {
     let l1 = rules_of(&[RuleCode::L1, RuleCode::P0, RuleCode::R1, RuleCode::E0]);
     let mut restricted = f19();
     play(l1, &mut restricted, mv(msq(9, 'a'), msq(9, 'f')));
-    assert!(!is_generated(l1, &restricted, mv(msq(2, 'c'), msq(6, 'c'))));
+    assert!(!is_legal(l1, &restricted, mv(msq(2, 'c'), msq(6, 'c'))));
     // 空升経由の2段階は跳びへ正準化されるため、獅子の捕獲は跳び形で観測する。
-    assert!(is_generated(l1, &restricted, mv(msq(6, 'e'), msq(6, 'c'))));
+    assert!(is_legal(l1, &restricted, mv(msq(6, 'e'), msq(6, 'c'))));
 }
 
 #[test]
@@ -1004,7 +917,7 @@ fn article_29_l1_plus_l2_reproduces_the_english_source_rule() {
     let l1 = rules_of(&[RuleCode::L1, RuleCode::P0, RuleCode::R1, RuleCode::E0]);
     let mut l1_footed = f11(true);
     play(l1, &mut l1_footed, mvp(msq(6, 'e'), msq(6, 'c')));
-    assert!(!is_generated(l1, &l1_footed, mv(msq(5, 'b'), msq(6, 'c'))));
+    assert!(!is_legal(l1, &l1_footed, mv(msq(5, 'b'), msq(6, 'c'))));
 
     let l1_l2 = rules_of(&[
         RuleCode::L1,
@@ -1015,7 +928,7 @@ fn article_29_l1_plus_l2_reproduces_the_english_source_rule() {
     ]);
     let mut exempted = f11(true);
     play(l1_l2, &mut exempted, mvp(msq(6, 'e'), msq(6, 'c')));
-    assert!(is_generated(l1_l2, &exempted, mv(msq(5, 'b'), msq(6, 'c'))));
+    assert_legality_and_generation(l1_l2, &exempted, mv(msq(5, 'b'), msq(6, 'c')), true);
 }
 
 #[test]
@@ -1039,11 +952,11 @@ fn article_29_l2_exempts_only_the_new_promoted_lion() {
         play(l0_l2, &mut position, mvp(msq(6, 'e'), msq(6, 'c')));
 
         assert!(
-            is_generated(l0_l2, &position, mv(msq(5, 'b'), msq(6, 'c'))),
+            is_legal(l0_l2, &position, mv(msq(5, 'b'), msq(6, 'c'))),
             "{existing_lion:?}"
         );
         assert!(
-            !is_generated(l0_l2, &position, mv(msq(9, 'a'), msq(9, 'f'))),
+            !is_legal(l0_l2, &position, mv(msq(9, 'a'), msq(9, 'f'))),
             "{existing_lion:?}"
         );
     }
@@ -1062,12 +975,12 @@ fn article_29_l3_adopts_stage_wise_foot_judgement() {
         RuleCode::E0,
     ]);
     let go_between = f12(Some(PieceKind::GoBetween), false);
-    assert!(is_generated(
+    assert!(is_legal(
         l3,
         &go_between,
         mv2(msq(6, 'h'), msq(6, 'g'), msq(6, 'f'))
     ));
-    assert!(!is_generated(l3, &go_between, mv(msq(6, 'h'), msq(6, 'f'))));
+    assert!(!is_legal(l3, &go_between, mv(msq(6, 'h'), msq(6, 'f'))));
 
     // 足でない歩の除去で開通する走りの足は、L3でも有効である(第13条4項)。
     let opened_slider = fixture(
@@ -1079,16 +992,12 @@ fn article_29_l3_adopts_stage_wise_foot_judgement() {
             (msq(3, 'i'), piece(Color::White, PieceKind::Bishop)),
         ],
     );
-    assert!(!is_generated(
+    assert!(!is_legal(
         l3,
         &opened_slider,
         mv2(msq(6, 'h'), msq(5, 'g'), msq(6, 'f'))
     ));
-    assert!(is_generated(
-        l3,
-        &opened_slider,
-        mv(msq(6, 'h'), msq(6, 'f'))
-    ));
+    assert!(is_legal(l3, &opened_slider, mv(msq(6, 'h'), msq(6, 'f'))));
 }
 
 #[test]
@@ -1105,9 +1014,9 @@ fn article_29_l4_limits_senjishi_to_non_lion_recaptures() {
 
     let mut adjacent_l4 = f17();
     play(l4, &mut adjacent_l4, mv(msq(9, 'a'), msq(9, 'f')));
-    assert!(is_generated(l4, &adjacent_l4, mv(msq(6, 'd'), msq(6, 'c'))));
+    assert!(is_legal(l4, &adjacent_l4, mv(msq(6, 'd'), msq(6, 'c'))));
 
     let mut non_lion = f16();
     play(l4, &mut non_lion, mv(msq(9, 'a'), msq(9, 'f')));
-    assert!(!is_generated(l4, &non_lion, mv(msq(2, 'c'), msq(6, 'c'))));
+    assert_legality_and_generation(l4, &non_lion, mv(msq(2, 'c'), msq(6, 'c')), false);
 }

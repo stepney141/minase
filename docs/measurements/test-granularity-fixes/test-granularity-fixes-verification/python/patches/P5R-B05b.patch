@@ -1,0 +1,12 @@
+diff --git a/docs/measurements/alphazero-inference-transfer/measure-generation.py b/docs/measurements/alphazero-inference-transfer/measure-generation.py
+--- a/docs/measurements/alphazero-inference-transfer/measure-generation.py
++++ b/docs/measurements/alphazero-inference-transfer/measure-generation.py
+@@ -255,7 +255,7 @@
+             code, stdout = _generate(args, variant, output, args.games, args.chunk_games)
+             try:
+                 report = _report(output, stdout)
+-            except (OSError, ValueError) as error:
++            except ValueError as error:
+                 if code != 0:
+                     raise RuntimeError(
+                         f"generator exited with code {code}; log: {_log_path(output)}; {error}"

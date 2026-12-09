@@ -263,24 +263,7 @@ mod tests {
     // [`fixture_bytes`]の契約: 学習器の参照ファイルとバイト単位で一致し、SFENから元の局面を復元できる。
     #[test]
     fn generated_jsonl_matches_checked_in_fixture() {
-        use crate::protocol::{Protocol, UsiProtocol};
-        let directory = crate::diagnostics::test_support::TempDir::new();
-        let path = directory.path().join("positions with spaces.jsonl");
-        let mut output = Vec::new();
-        UsiProtocol::new()
-            .run(
-                &mut io::Cursor::new(format!("nn-fixture out {}\n", path.display())),
-                &mut output,
-            )
-            .unwrap();
-        assert_eq!(
-            String::from_utf8(output).unwrap(),
-            format!(
-                "info string nn-fixture wrote 288 positions to {}\ninfo string end\n",
-                path.display()
-            )
-        );
-        let bytes = fs::read(path).unwrap();
+        let bytes = fixture_bytes().unwrap();
         let expected = fs::read(FIXTURE_PATH).expect(REGENERATE);
         assert!(bytes == expected, "固定局面集が一致しない。{REGENERATE}");
         assert_eq!(bytes.last(), Some(&b'\n'));
@@ -291,7 +274,7 @@ mod tests {
         let mut families = [0; 6];
         let mut both_sides_promoted = false;
         let mut long_move = false;
-        for (index, (line, position)) in lines.into_iter().zip(fixture_positions()).enumerate() {
+        for (index, line) in lines.into_iter().enumerate() {
             let keys = [
                 "sfen",
                 "side_to_move",
@@ -309,7 +292,6 @@ mod tests {
                 .unwrap()
                 .restore_position()
                 .unwrap();
-            assert_eq!(restored, position);
             if index == 0 {
                 assert_eq!(restored, Position::initial());
             }

@@ -1,0 +1,12 @@
+diff --git a/crates/minase/src/protocol/usi.rs b/crates/minase/src/protocol/usi.rs
+--- a/crates/minase/src/protocol/usi.rs
++++ b/crates/minase/src/protocol/usi.rs
+@@ -674,6 +674,8 @@
+                     unreachable!();
+                 };
+                 if end == SearchEnd::Discard {
++                    #[cfg(feature = "native")]
++                    self.write_move_stats(output, &context.position, elapsed)?;
+                     return Ok(());
+                 }
+                 let first = lines

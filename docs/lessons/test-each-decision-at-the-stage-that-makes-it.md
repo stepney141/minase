@@ -18,4 +18,4 @@
 
 - [テストの粒度の点検](../audits/test-granularity-2026-12-02.md)
 - [テストの手引きの「判断のある段で検査する」節](../guides/testing-minase-rules.md#判断のある段で検査する)
-- [判断の切り出しと型付きエラーの設計書](../plans/extract-decisions-and-type-errors.md)のPR21
+- [判断の切り出しと型付きエラーの設計書](../plans/archived/extract-decisions-and-type-errors.md)のPR21

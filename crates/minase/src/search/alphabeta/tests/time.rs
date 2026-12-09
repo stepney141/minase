@@ -381,6 +381,19 @@ fn scaled_soft_time_handles_multiple_and_saturating_factors() {
 /// 先読み後の基礎softは25%増しをミリ秒単位で床方向へ丸め、hardを超えない。
 #[test]
 fn ponder_bonus_adds_one_quarter_with_floor_and_hard_cap() {
+    let base = TimeBudget {
+        soft: Duration::from_millis(100),
+        hard: Duration::from_millis(200),
+        deadline: false,
+    };
+    assert_eq!(
+        ponder_bonus_time_budget(base),
+        TimeBudget {
+            soft: Duration::from_millis(125),
+            ..base
+        }
+    );
+
     let uncapped = TimeBudget {
         soft: Duration::from_millis(11),
         hard: Duration::from_millis(20),
@@ -603,253 +616,188 @@ pub(super) fn instability_scaling_starts_an_iteration_that_the_base_soft_rejects
     assert_eq!(excluded_outcome.stop_reason, StopReason::SoftLimit);
 }
 
-// 初期化直後の850を使った予算境界では停止し、1000に置き換えた場合だけ次の反復を完了する。
-#[cfg(feature = "tuning")]
-pub(super) fn initial_previous_time_reduction_controls_the_first_scaled_budget() {
+// 最初の反復の時間伸縮には、前の探索が残した短縮率を使う。
+#[test]
+fn effective_time_budget_carries_previous_time_reduction() {
+    use crate::search::alphabeta::time::effective_time_budget;
+
+    let limits = SearchLimits::new(None, None, None, Some(clock(20_000, 0, 0))).unwrap();
+    for rate in [850, 1000] {
+        let previous = PreviousSearch {
+            time_reduction: rate,
+            ..PreviousSearch::default()
+        };
+        let (budget, scaling) = effective_time_budget(&limits, previous, false, DEFAULT_THREADS);
+        assert_eq!(budget, time_budget(&limits));
+        assert_eq!(scaling.unwrap().previous_time_reduction, rate);
+    }
+}
+
+#[test]
+fn effective_time_budget_checks_ponder_bonus_eligibility() {
+    use crate::search::alphabeta::time::effective_time_budget;
+    let limits = |remaining, byoyomi, movetime, depth| {
+        SearchLimits::new(depth, None, movetime, Some(clock(remaining, 0, byoyomi))).unwrap()
+    };
+    let zero_byoyomi = limits(20_000, 0, None, None);
+    let cases = [
+        (zero_byoyomi, false, false, true, false),
+        (zero_byoyomi, true, false, true, true),
+        (zero_byoyomi, true, true, true, false),
+        (limits(20_000, 0, None, Some(2)), true, false, true, true),
+        (limits(20_000, 1_000, None, None), true, false, false, false),
+        (limits(0, 1_000, None, None), true, false, false, false),
+        (
+            limits(20_000, 0, Some(1_000), None),
+            true,
+            false,
+            false,
+            false,
+        ),
+        (movetime_limits(1_000), true, false, false, false),
+        (depth_limits(1), true, false, false, false),
+        (nodes_limits(1), true, false, false, false),
+        (infinite_limits(), true, false, false, false),
+    ];
+    for (limits, marked, ponder, scales, adds_bonus) in cases {
+        let previous = PreviousSearch {
+            ponder_search_started: marked,
+            ..PreviousSearch::default()
+        };
+        let (effective, scaling) =
+            effective_time_budget(&limits, previous, ponder, DEFAULT_THREADS);
+        let base = time_budget(&limits);
+        if adds_bonus {
+            let base = base.expect("eligible clock has a base budget");
+            let effective = effective.expect("eligible search has an effective budget");
+            assert!(
+                effective.soft > base.soft,
+                "{limits:?}, marked={marked}, ponder={ponder}: soft must increase"
+            );
+            assert_eq!(
+                (effective.hard, effective.deadline),
+                (base.hard, base.deadline),
+                "{limits:?}, marked={marked}, ponder={ponder}: only soft may change"
+            );
+        } else {
+            assert_eq!(
+                effective, base,
+                "{limits:?}, marked={marked}, ponder={ponder}"
+            );
+        }
+        assert_eq!(
+            scaling.is_some(),
+            scales,
+            "{limits:?}, marked={marked}, ponder={ponder}"
+        );
+    }
+}
+#[test]
+fn ponder_then_normal_search_uses_the_carried_bonus() {
+    use crate::search::alphabeta::team::run_search_on_current_thread;
+    use crate::search::{CurrentThreadSearchControl, HistoryTables};
+
     let position = bare_kings();
-    let root_moves = vec![legal_moves(&position)[0]];
-    let history_keys = [search_key(&position)];
-    let limits = SearchLimits::new(Some(2), None, None, Some(clock(20_000, 0, 0))).unwrap();
+    let mut snapshot = snapshot_for(&position);
+    snapshot.root_moves.truncate(2);
+    let mut table = small_tt();
+    let mut histories = HistoryTables::new(DEFAULT_THREADS);
+    // 最初の反復には、捕獲のない同点の2手を1ノードずつ与える。
+    let seed_static_evaluations = |table: &TranspositionTable| {
+        assert!(table.store_static_eval(search_key(&position), 0, false));
+        for &mv in snapshot.root_moves() {
+            let mut child = position.clone();
+            child.make_move_unchecked(mv, snapshot.rules());
+            assert!(table.store_static_eval(search_key(&child), 0, false));
+        }
+    };
+    zero_correction_histories(&mut histories);
+    seed_static_evaluations(&table);
+    let ponder = run_search_on_current_thread(
+        test_network().into(),
+        &snapshot,
+        &depth_limits(1),
+        &table,
+        &mut histories,
+        &ManualClock::new(Duration::ZERO),
+        &CurrentThreadSearchControl::new(true),
+        None,
+        None,
+    )
+    .unwrap();
+    assert_eq!((ponder.result.depth, ponder.result.score), (1, 0));
+    assert!(histories.previous_search.ponder_search_started);
+
+    table.clear();
+    seed_static_evaluations(&table);
+    let limits = SearchLimits::new(Some(2), None, None, Some(clock(200_000, 0, 0))).unwrap();
     let base = time_budget(&limits).unwrap();
     let coefficients = TimeReductionCoefficients::current();
     let reduction = time_reduction(0, coefficients);
-    let initialized_factor = best_move_stability_factor(850, reduction, coefficients.scale);
-    let neutral_factor = best_move_stability_factor(1000, reduction, coefficients.scale);
-    let instability = best_move_instability_factor(
-        0,
-        DEFAULT_THREADS.get(),
-        TimeInstabilityCoefficients::current(),
-    );
-    let effort = best_move_effort_factor(1, 1, TimeEffortCoefficients::current()) as u128;
-    let initialized_ms = scaled_soft_millis(
-        base.soft,
-        &[1728, initialized_factor as u128, instability, effort],
-        root_moves.len(),
-    );
-    let neutral_ms = scaled_soft_millis(
-        base.soft,
-        &[1728, neutral_factor as u128, instability, effort],
-        root_moves.len(),
-    );
-    assert!(initialized_ms < neutral_ms);
-    assert!(neutral_ms < 500);
-    assert!(initialized_ms < base.hard.as_millis());
-    let elapsed = Duration::from_millis(u64::try_from(initialized_ms).unwrap());
+    let factors = [
+        falling_eval_factor(
+            Some(0),
+            0,
+            0,
+            crate::eval::piece_values::pawn_value(),
+            FallingEvalCoefficients::current(),
+        ) as u128,
+        best_move_stability_factor(1000, reduction, coefficients.scale) as u128,
+        best_move_instability_factor(0, 1, TimeInstabilityCoefficients::current()),
+        best_move_effort_factor(1, 2, TimeEffortCoefficients::current()) as u128,
+    ];
+    let unbonused = scaled_time_budget(base, scaled_soft_millis(base.soft, &factors, 2));
+    // 無加算のsoftちょうどでは反復は止まるが、25%増しなら次の反復を開始できる。
     assert!(iteration_prediction_fits(
-        elapsed,
+        unbonused.soft,
         Duration::ZERO,
         base,
         false
     ));
-
-    let run = |histories: &mut crate::search::HistoryTables| {
-        run_search_team(
-            test_network().into(),
-            &position,
-            engine_rules(),
-            SearchRepetition::R1 {
-                consecutive_attacking_moves: [0; 2],
-            },
-            DRAW_SCORE,
-            &root_moves,
-            NonZeroUsize::MIN,
-            &history_keys,
-            &limits,
-            &AtomicBool::new(false),
-            DEFAULT_THREADS,
-            &small_tt(),
-            histories,
-            None,
-            &ManualClock::new(elapsed),
-            &AtomicU64::new(0),
-            false,
-        )
-    };
-
-    let mut initialized = crate::search::HistoryTables::new(DEFAULT_THREADS);
-    assert_eq!(initialized.previous_search.time_reduction, 850);
-    let initialized_outcome = run(&mut initialized);
-    assert_eq!(initialized_outcome.result.depth, 1);
-    assert_eq!(initialized_outcome.stop_reason, StopReason::SoftLimit);
-
-    let mut neutral = crate::search::HistoryTables::new(DEFAULT_THREADS);
-    neutral.previous_search.time_reduction = 1000;
-    let neutral_outcome = run(&mut neutral);
-    assert_eq!(neutral_outcome.result.depth, 2);
-}
-
-#[cfg(feature = "tuning")]
-fn run_ponder_bonus_test_search(
-    position: &Position,
-    root_moves: &[Move],
-    limits: &SearchLimits,
-    elapsed: Duration,
-    hit_ns: u64,
-    ponder: bool,
-    histories: &mut crate::search::HistoryTables,
-) -> (u32, StopReason) {
-    let outcome = run_search_team(
+    let normal = run_search_on_current_thread(
         test_network().into(),
-        position,
-        engine_rules(),
-        SearchRepetition::R1 {
-            consecutive_attacking_moves: [0; 2],
-        },
-        DRAW_SCORE,
-        root_moves,
-        NonZeroUsize::MIN,
-        &[search_key(position)],
-        limits,
-        &AtomicBool::new(false),
-        DEFAULT_THREADS,
-        &small_tt(),
-        histories,
-        None,
-        &ManualClock::new(elapsed),
-        &AtomicU64::new(hit_ns),
-        ponder,
-    );
-    (outcome.result.depth, outcome.stop_reason)
-}
-
-/// 先読み後の通常探索でも、25%増しは秒読みが0の時計だけに適用する。
-#[cfg(feature = "tuning")]
-pub(super) fn ponder_bonus_requires_a_marked_normal_zero_byoyomi_clock() {
-    let position = bare_kings();
-    let root_moves = legal_moves(&position);
-    assert!(root_moves.len() > 1);
-    let zero_byoyomi = SearchLimits::new(Some(2), None, None, Some(clock(20_000, 0, 0))).unwrap();
-    let positive_byoyomi =
-        SearchLimits::new(Some(2), None, None, Some(clock(20_000, 0, 1))).unwrap();
-    assert_eq!(
-        time_budget(&zero_byoyomi),
-        Some(TimeBudget {
-            soft: Duration::from_millis(100),
-            hard: Duration::from_millis(200),
-            deadline: false,
-        })
-    );
-    assert_eq!(time_budget(&positive_byoyomi), time_budget(&zero_byoyomi));
-    let new_histories = || {
-        let mut histories = crate::search::HistoryTables::new(DEFAULT_THREADS);
-        histories.previous_search.score_and_average = Some((0, 0));
-        histories.previous_search.time_reduction = 1000;
-        histories
-    };
-    let elapsed = Duration::from_millis(101);
-
-    let mut unmarked = new_histories();
-    assert_eq!(
-        run_ponder_bonus_test_search(
-            &position,
-            &root_moves,
-            &zero_byoyomi,
-            elapsed,
-            0,
-            false,
-            &mut unmarked,
-        ),
-        (1, StopReason::SoftLimit)
-    );
-
-    let mark_limits = SearchLimits::new(Some(1), None, Some(1_000), None).unwrap();
-    let mark_ponder_started = |histories: &mut crate::search::HistoryTables| {
-        assert_eq!(
-            run_ponder_bonus_test_search(
-                &position,
-                &root_moves,
-                &mark_limits,
-                Duration::ZERO,
-                u64::MAX,
-                true,
-                histories,
-            ),
-            (1, StopReason::DepthCompleted)
-        );
-        assert!(histories.previous_search.ponder_search_started);
-    };
-
-    let mut marked = new_histories();
-    mark_ponder_started(&mut marked);
-    assert_eq!(
-        run_ponder_bonus_test_search(
-            &position,
-            &root_moves,
-            &zero_byoyomi,
-            elapsed,
-            0,
-            false,
-            &mut marked,
-        ),
-        (2, StopReason::DepthCompleted)
-    );
-
-    let mut marked_byoyomi = new_histories();
-    mark_ponder_started(&mut marked_byoyomi);
-    assert_eq!(
-        run_ponder_bonus_test_search(
-            &position,
-            &root_moves,
-            &positive_byoyomi,
-            elapsed,
-            0,
-            false,
-            &mut marked_byoyomi,
-        ),
-        (1, StopReason::SoftLimit)
-    );
-}
-
-/// 先読みとして始めた探索には的中後も増分を使わず、movetime併用と秒読み期も対象外とする。
-#[cfg(feature = "tuning")]
-pub(super) fn ponder_bonus_excludes_hit_ponder_movetime_and_byoyomi_period() {
-    let position = bare_kings();
-    let root_moves = legal_moves(&position);
-    let mut histories = crate::search::HistoryTables::new(DEFAULT_THREADS);
-    histories.previous_search.score_and_average = Some((0, 0));
-    histories.previous_search.time_reduction = 1000;
-    histories.previous_search.ponder_search_started = true;
-
-    let clock_limits = clock(20_000, 0, 0);
-    let timed = SearchLimits::new(Some(2), None, None, Some(clock_limits)).unwrap();
-    assert_eq!(
-        run_ponder_bonus_test_search(
-            &position,
-            &root_moves,
-            &timed,
-            Duration::from_millis(110),
-            0,
-            true,
-            &mut histories,
-        ),
-        (0, StopReason::SoftLimit)
-    );
-
-    let with_movetime = SearchLimits::new(Some(2), None, Some(1_000), Some(clock_limits)).unwrap();
-    assert_eq!(
-        run_ponder_bonus_test_search(
-            &position,
-            &root_moves,
-            &with_movetime,
-            Duration::from_millis(110),
-            0,
-            false,
-            &mut histories,
-        ),
-        (1, StopReason::SoftLimit)
-    );
-
-    let byoyomi = SearchLimits::new(None, None, None, Some(clock(0, 0, 31))).unwrap();
-    let _ = run_ponder_bonus_test_search(
-        &position,
-        &root_moves,
-        &byoyomi,
-        Duration::from_millis(1),
-        0,
-        false,
+        &snapshot,
+        &limits,
+        &table,
         &mut histories,
-    );
-    assert!(histories.previous_search.ponder_search_started);
+        &ManualClock::new(unbonused.soft),
+        &CurrentThreadSearchControl::new(false),
+        None,
+        None,
+    )
+    .unwrap();
+    assert_eq!(normal.result.depth, 2);
+}
+// 締切に達する前は継続し、通知直後に締切と同じになったら次の反復を始めない。
+#[test]
+fn deadline_worker_does_not_begin_an_iteration_past_its_budget() {
+    use crate::search::alphabeta::team::run_search_on_current_thread;
+    use crate::search::{CurrentThreadSearchControl, HistoryTables};
+    let position = bare_kings();
+    let snapshot = snapshot_for(&position);
+    let clock = ManualClock::new(Duration::from_millis(99));
+    let mut depths = Vec::new();
+    let outcome = run_search_on_current_thread(
+        test_network().into(),
+        &snapshot,
+        &movetime_limits(100),
+        &small_tt(),
+        &mut HistoryTables::new(DEFAULT_THREADS),
+        &clock,
+        &CurrentThreadSearchControl::new(false),
+        Some(&mut |progress| {
+            let depth = progress.lines[0].depth;
+            depths.push(depth);
+            if depth == 2 {
+                clock.set(Duration::from_millis(100));
+            }
+        }),
+        None,
+    )
+    .unwrap();
+    assert_eq!(depths, [1, 2]);
+    assert_eq!(outcome.result.depth, 2);
+    assert_eq!(outcome.stop_reason, StopReason::SoftLimit);
 }
 
 // 共有ノード数に補助ワーカー相当の値があっても、最善手の占有率は主ワーカー自身の
@@ -1200,7 +1148,7 @@ fn movetime_search_respects_the_hard_limit_and_returns_a_legal_move() {
             },
             evaluation: None,
             transposition_table: Some(small_tt()),
-            histories: crate::search::HistoryTables::new(DEFAULT_THREADS),
+            histories: Some(crate::search::HistoryTables::new(DEFAULT_THREADS)),
             threads: DEFAULT_THREADS,
         },
         Arc::clone(shared_test_network()),
@@ -1238,85 +1186,5 @@ fn byoyomi_period_budget_uses_only_the_deadline() {
                 }
             }
         }
-    }
-}
-
-// 締切方式の両方で、通常探索と先読みを実際の反復につなぐ。
-#[test]
-fn deadline_searches_start_iterations_before_the_deadline() {
-    for (limits, adopt_partial) in [
-        (
-            SearchLimits::new(None, None, None, Some(clock(0, 0, 10_030))).unwrap(),
-            true,
-        ),
-        (movetime_limits(10_000), false),
-    ] {
-        assert_starts_iterations_before_deadline(limits, adopt_partial);
-    }
-}
-
-fn assert_starts_iterations_before_deadline(limits: SearchLimits, adopt_partial: bool) {
-    let position = position(
-        Color::Black,
-        &[
-            (fs(6, 12), Color::Black, PieceKind::King),
-            (fs(6, 1), Color::White, PieceKind::King),
-        ],
-    );
-    let root_moves = legal_moves(&position);
-    let nnue = test_network();
-    let budget = time_budget(&limits).unwrap();
-    let mut histories = crate::search::HistoryTables::new(DEFAULT_THREADS);
-    for (ponder, hit, elapsed_secs) in [
-        (false, 0, 9),
-        (true, u64::MAX, 109),
-        (true, 100_000_000_000, 109),
-    ] {
-        let stop = AtomicBool::new(false);
-        let hit_ns = AtomicU64::new(hit);
-        let shared = SharedSearch {
-            external_stop: &stop,
-            team_stop: AtomicBool::new(false),
-            stop_reason: AtomicU8::new(0),
-            total_nodes: AtomicU64::new(0),
-            best_move_changes: AtomicU64::new(0),
-            increase_depth: AtomicBool::new(true),
-            node_limit: None,
-            clock: &ManualClock::new(Duration::from_secs(elapsed_secs)),
-            hard_limit: Some(HardLimit {
-                duration: budget.hard,
-                hit_ns: &hit_ns,
-            }),
-        };
-        let outcome = run_main_worker(
-            nnue.into(),
-            &position,
-            engine_rules(),
-            SearchRepetition::R1 {
-                consecutive_attacking_moves: [0; 2],
-            },
-            DRAW_SCORE,
-            &root_moves,
-            1,
-            &RepetitionHistory::new(&[]),
-            2,
-            Some(budget),
-            None,
-            &shared,
-            &small_tt(),
-            &mut Box::new([[[0; BOARD_SQUARE_COUNT]; BOARD_SQUARE_COUNT]; COLOR_COUNT]),
-            &mut empty_capture_history(),
-            &new_correction_values(),
-            &mut histories.continuation_correction[0],
-            &histories.continuation,
-            &histories.pawn,
-            None,
-            None,
-            ponder,
-            adopt_partial,
-        );
-        assert_eq!(outcome.result.depth, 2);
-        assert_eq!(shared.reason(), StopReason::DepthCompleted);
-        assert!(root_moves.contains(&outcome.result.best_move));
     }
 }

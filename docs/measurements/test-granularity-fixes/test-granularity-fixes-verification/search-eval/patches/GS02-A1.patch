@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/history.rs
++++ b/crates/minase/src/search/alphabeta/history.rs
+@@ -342,7 +342,7 @@
+                 *value = HISTORY_INITIAL;
+             }
+         }
+-        for history in &mut self.capture {
++        for history in self.capture.iter_mut().take(1) {
+             history.clear();
+         }
+         self.correction.clear();

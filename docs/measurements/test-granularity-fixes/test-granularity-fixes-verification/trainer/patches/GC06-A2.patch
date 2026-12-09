@@ -1,0 +1,12 @@
+diff --git a/crates/minase-trainer/src/diagnostics/nnue_removal.rs b/crates/minase-trainer/src/diagnostics/nnue_removal.rs
+--- a/crates/minase-trainer/src/diagnostics/nnue_removal.rs
++++ b/crates/minase-trainer/src/diagnostics/nnue_removal.rs
+@@ -116,7 +116,7 @@
+             continue;
+         };
+         let state = piece_state(piece);
+-        if state == 11 || (net.feature_set() == FeatureSet::A && state == 21) {
++        if state == 11 || state == 21 {
+             continue;
+         }
+         let after = remove_piece(before, square)?;

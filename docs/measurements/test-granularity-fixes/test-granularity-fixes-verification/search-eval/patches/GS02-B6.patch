@@ -1,0 +1,15 @@
+--- a/crates/minase/src/search/alphabeta/history.rs
++++ b/crates/minase/src/search/alphabeta/history.rs
+@@ -114,7 +114,11 @@
+ impl ContinuationHistory {
+     fn new() -> Self {
+         Self {
+-            values: atomic_history(CONTINUATION_HISTORY_LEN, CONTINUATION_HISTORY_INITIAL),
++            values: {
++                let values = atomic_history(CONTINUATION_HISTORY_LEN, CONTINUATION_HISTORY_INITIAL);
++                values.last().unwrap().store(CONTINUATION_HISTORY_INITIAL + 1, Ordering::Relaxed);
++                values
++            },
+         }
+     }
+ 

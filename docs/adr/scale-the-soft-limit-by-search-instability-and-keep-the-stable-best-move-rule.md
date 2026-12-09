@@ -112,7 +112,7 @@ SPSAの最終値を反映した候補は、秒読みつきの短い条件（持�
 `HistoryTables`は、探索を始める関数`start_search`へ所有権ごと渡され、`SearchHandle::join`で返る。
 プロトコル層は、先読みの探索の後も含めて返った値を保持し、新規対局と、探索の表を作り直す設定の変更で初期化している。
 値を`HistoryTables`に置けば、先読みの探索の結果で更新し、対局の開始で消すという要件を満たし、公開APIもプロトコル層も変えずに済む。
-`HistoryTables`の表の寿命と共有範囲は[対局内で表を持ち越すADR](carry-histories-and-correction-histories-within-a-game.md)が定めるが、承認済みのADRは本文を書き換えないので、同じ構造体に値を加える決定は本ADRに書いた。
+`HistoryTables`の表の寿命と共有範囲は[対局内で表を持ち越すADR](archive/carry-histories-and-correction-histories-within-a-game.md)が定めるが、承認済みのADRは本文を書き換えないので、同じ構造体に値を加える決定は本ADRに書いた。
 Stockfishも、新規対局のほか、スレッドの構成を作り直す処理で同じ値を初期化する（`src/thread.cpp:251, 270-275`）。
 
 評価値と平均値を常に主ワーカーから取る案は、設計書の判断により採らなかった。

@@ -1,0 +1,14 @@
+diff --git a/crates/minase/src/bin/minase/selfplay_gen/output.rs b/crates/minase/src/bin/minase/selfplay_gen/output.rs
+--- a/crates/minase/src/bin/minase/selfplay_gen/output.rs
++++ b/crates/minase/src/bin/minase/selfplay_gen/output.rs
+@@ -1188,9 +1188,7 @@
+ ) -> Result<DecodedChunk, OutputError> {
+     let mut reader = Reader::new(BufReader::new(File::open(path)?))?;
+     let header = reader.header().clone();
+-    if header.encode_with_counts(0, 0) != expected_header.encode_with_counts(0, 0) {
+-        return Err(OutputError::HeaderMismatch { chunk });
+-    }
++    let _ = expected_header;
+     let mut game_count = 0_u64;
+     while let Some(decoded) = reader.read_game()? {
+         let game_number = decoded.record().game_number();

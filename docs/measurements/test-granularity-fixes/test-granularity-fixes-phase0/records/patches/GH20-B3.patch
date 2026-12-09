@@ -1,0 +1,11 @@
+diff --git a/crates/minase/src/bin/minase/zero_selfplay/output.rs b/crates/minase/src/bin/minase/zero_selfplay/output.rs
+--- a/crates/minase/src/bin/minase/zero_selfplay/output.rs
++++ b/crates/minase/src/bin/minase/zero_selfplay/output.rs
+@@ -510,6 +510,7 @@
+         let saved: Config = serde_json::from_reader(BufReader::new(File::open(config_path)?))?;
+         let differences = config.differences(&saved);
+         if !differences.is_empty() {
++            atomic_json(directory, "config.json", config)?;
+             return Err(Error::ConfigMismatch(differences));
+         }
+     } else {

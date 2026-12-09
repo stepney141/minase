@@ -1,0 +1,12 @@
+diff --git a/crates/minase/src/search/snapshot.rs b/crates/minase/src/search/snapshot.rs
+--- a/crates/minase/src/search/snapshot.rs
++++ b/crates/minase/src/search/snapshot.rs
+@@ -104,7 +104,7 @@
+         }
+         Ok(Self {
+             #[cfg(feature = "native")]
+-            game: Some(game.clone()),
++            game: Some(if game.rules() == minase_core::Rules::JCSA { game.clone() } else { Game::from_position(minase_core::Rules::JCSA, game.position().clone()) }),
+             position: game.position().clone(),
+             rules: game.rules().moves,
+             repetition,

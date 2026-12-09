@@ -1,0 +1,13 @@
+diff --git a/crates/minase/src/protocol/usi/diagnostics.rs b/crates/minase/src/protocol/usi/diagnostics.rs
+--- a/crates/minase/src/protocol/usi/diagnostics.rs
++++ b/crates/minase/src/protocol/usi/diagnostics.rs
+@@ -194,8 +194,7 @@
+ 
+ /// 出力先は行を受け取るたびに読み手へ届ける。
+ fn write_line(output: &mut dyn Write, line: &str) -> io::Result<()> {
+-    writeln!(output, "info string {line}")?;
+-    output.flush()
++    writeln!(output, "info string {line}")
+ }
+ 
+ /// 成功時だけ終端行を出し、実行時の失敗は原因の型を保持してセッションへ返す。

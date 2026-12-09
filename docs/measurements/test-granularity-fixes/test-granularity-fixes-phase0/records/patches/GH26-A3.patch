@@ -1,0 +1,12 @@
+diff --git a/crates/minase/src/bin/minase/match_runner/mod.rs b/crates/minase/src/bin/minase/match_runner/mod.rs
+--- a/crates/minase/src/bin/minase/match_runner/mod.rs
++++ b/crates/minase/src/bin/minase/match_runner/mod.rs
+@@ -241,7 +241,7 @@
+         .filter(|number| !saved_numbers.contains(number))
+         .collect::<VecDeque<_>>();
+     let has_new_work = !stop.load(Ordering::Acquire) && !pending_jobs.is_empty();
+-    if has_new_work && let Err(error) = store.begin_invocation() {
++    if let Err(error) = store.begin_invocation() {
+         eprintln!("failed to begin active wall time recording: {error}");
+         process::exit(1);
+     }

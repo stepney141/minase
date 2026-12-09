@@ -8,10 +8,22 @@ use minase_core::{
 
 use super::{Driver, EvaluationRequest};
 use crate::nn::{Evaluator, NnError, Query};
-use crate::search::{SearchLimits, SearchSnapshot};
+use crate::search::{SearchHandle, SearchLimits, SearchSnapshot};
+use std::sync::atomic::Ordering;
 
 pub(crate) const SCALE: f32 = 1072.65;
 pub(super) const CAPACITY: usize = 1024 * 1024;
+
+// 時間による停止を待たず、USIの `ponderhit` が探索スレッドのハンドルへ届いたかを観測する。
+// 未的中を表す番兵との比較だけを行い、的中時刻そのものは確かめない。
+pub(crate) fn has_ponderhit(handle: &SearchHandle) -> bool {
+    handle.hit_ns.load(Ordering::Relaxed) != u64::MAX
+}
+
+pub(crate) fn assert_snapshot_rules(snapshot: &SearchSnapshot, expected: Rules) {
+    assert_eq!(snapshot.rules(), expected.moves);
+    assert_eq!(snapshot.game().unwrap().rules(), expected);
+}
 
 pub(super) fn rules(repetition: RepetitionRule) -> Rules {
     Rules {

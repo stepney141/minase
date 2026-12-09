@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/root.rs
++++ b/crates/minase/src/search/alphabeta/root.rs
+@@ -298,7 +298,7 @@
+     /// 完了した手のうち探索時のαを上回る最大値と主変化を保持し、直前の最善手の完了も記録する。
+     pub(super) fn record(&mut self, mv: Move, score: i32, alpha: i32, pv: &[Move]) {
+         self.previous_completed |= self.previous_best == Some(mv);
+-        if score > alpha && self.best.as_ref().is_none_or(|best| score > best.score) {
++        if score >= alpha && self.best.as_ref().is_none_or(|best| score > best.score) {
+             let mut line = Vec::with_capacity(pv.len() + 1);
+             line.push(mv);
+             line.extend_from_slice(pv);

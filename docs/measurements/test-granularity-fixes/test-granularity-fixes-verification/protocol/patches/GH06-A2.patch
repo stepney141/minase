@@ -1,0 +1,12 @@
+diff --git a/crates/minase/src/bin/minase/usi_random.rs b/crates/minase/src/bin/minase/usi_random.rs
+--- a/crates/minase/src/bin/minase/usi_random.rs
++++ b/crates/minase/src/bin/minase/usi_random.rs
+@@ -126,7 +126,7 @@
+         let Some(seed) = value.parse::<u64>().ok().and_then(NonZeroU64::new) else {
+             return write_error(output, "Seed must be a positive integer");
+         };
+-        self.rng = XorShift64::new(seed);
++        let _ = seed;
+         Ok(())
+     }
+ 

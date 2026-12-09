@@ -1,0 +1,19 @@
+diff --git a/crates/minase-trainer/src/nnue/train/mod.rs b/crates/minase-trainer/src/nnue/train/mod.rs
+--- a/crates/minase-trainer/src/nnue/train/mod.rs
++++ b/crates/minase-trainer/src/nnue/train/mod.rs
+@@ -655,7 +655,14 @@
+             summary.quantization = Some(self.backend.export(&path, &samples, checkpoint)?);
+             summary.selected_superbatch = Some(selected.0);
+             summary.selected_validation_loss = Some(selected.1);
+-            summary.removal_sign = Some(crate::diagnostics::measure_removal_sign(&path, &samples)?);
++            let diagnostic_net = if checkpoint.is_some() {
++                let latest = self.args.output_dir.join("latest-diagnostic.bin");
++                self.backend.export(&latest, &samples, None)?;
++                latest
++            } else {
++                path.clone()
++            };
++            summary.removal_sign = Some(crate::diagnostics::measure_removal_sign(&diagnostic_net, &samples)?);
+             Ok(())
+         })();
+         match exported {

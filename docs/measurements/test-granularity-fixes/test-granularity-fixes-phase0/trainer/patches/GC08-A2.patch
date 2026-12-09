@@ -1,0 +1,11 @@
+diff --git a/crates/minase-trainer/src/nn/stopping.rs b/crates/minase-trainer/src/nn/stopping.rs
+--- a/crates/minase-trainer/src/nn/stopping.rs
++++ b/crates/minase-trainer/src/nn/stopping.rs
+@@ -39,6 +39,6 @@
+     best.is_some_and(|best| {
+         epoch
+             .checked_sub(best.epoch)
+-            .is_some_and(|elapsed| elapsed >= patience)
++            .is_some_and(|elapsed| elapsed > patience)
+     })
+ }

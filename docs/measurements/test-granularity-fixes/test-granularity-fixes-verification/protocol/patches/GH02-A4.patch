@@ -1,0 +1,24 @@
+diff --git a/crates/minase/src/bin/minase/match_runner/resume.rs b/crates/minase/src/bin/minase/match_runner/resume.rs
+--- a/crates/minase/src/bin/minase/match_runner/resume.rs
++++ b/crates/minase/src/bin/minase/match_runner/resume.rs
+@@ -129,14 +129,14 @@
+     if defaults.threads != threads {
+         return Err(ResumeError::ThreadsMismatch.into());
+     }
+-    NetworkError::verify_checksum(&record.network_sha256, defaults.network_sha256).map_err(
+-        |source| {
+-            ResumeError::NetworkMismatch(MatchEngineError {
++    if record.network_sha256.is_some() {
++        NetworkError::verify_checksum(&record.network_sha256, defaults.network_sha256).map_err(
++            |source| ResumeError::NetworkMismatch(MatchEngineError {
+                 side,
+                 source: source.into(),
+-            })
+-        },
+-    )?;
++            }),
++        )?;
++    }
+     player.hash_mb = restored_hash(hash_mb, defaults.hash_mb)?;
+     Ok(player)
+ }

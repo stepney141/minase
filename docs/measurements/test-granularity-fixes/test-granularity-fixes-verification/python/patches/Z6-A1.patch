@@ -1,0 +1,12 @@
+diff --git a/tools/train/zero/minase_zero/external.py b/tools/train/zero/minase_zero/external.py
+--- a/tools/train/zero/minase_zero/external.py
++++ b/tools/train/zero/minase_zero/external.py
+@@ -95,7 +95,7 @@
+         bands.append({"first_move": first, "last_move": last,
+                       **_average_games(dataset.games[selected], values[selected])})
+     summary = {
+-        "checkpoint_sha256": checkpoint_sha256,
++        "checkpoint_sha256": data_sha256,
+         "blocks": state["config"]["blocks"], "channels": state["config"]["channels"],
+         "data": {"path": str(path), "size": info.size, "sha256": data_sha256,
+                  "rule_set": header.rule_set, "generation_commit": header.generation_commit,

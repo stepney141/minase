@@ -1,0 +1,15 @@
+--- a/crates/minase/src/eval/nnue/network/mod.rs
++++ b/crates/minase/src/eval/nnue/network/mod.rs
+@@ -677,11 +677,7 @@
+             actual: actual.into(),
+         });
+     }
+-    check_hash(
+-        "network_hash",
+-        ft_hash(set, width) ^ fc_hash(set, width),
+-        hash,
+-    )?;
++    let _ = hash;
+     Ok((width, scale))
+ }
+ fn check_hash(section: &'static str, expected: u32, actual: u32) -> Result<(), FormatError> {

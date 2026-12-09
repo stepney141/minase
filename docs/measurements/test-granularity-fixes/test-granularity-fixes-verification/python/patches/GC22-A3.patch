@@ -1,0 +1,12 @@
+diff --git a/docs/measurements/alphazero-inference-transfer/measure-generation.py b/docs/measurements/alphazero-inference-transfer/measure-generation.py
+--- a/docs/measurements/alphazero-inference-transfer/measure-generation.py
++++ b/docs/measurements/alphazero-inference-transfer/measure-generation.py
+@@ -220,7 +220,7 @@
+     elapsed = _number(_json(_field(fields, "elapsed_seconds", source), f"{source}.elapsed_seconds"),
+                       f"{source}.elapsed_seconds")
+     if elapsed == 0:
+-        raise ValueError(f"{source}.elapsed_seconds: must be positive")
++        elapsed = 1.0
+     training_positions = counts.pop("positions") + counts.pop("resigned_positions")
+     speed = _number(_number(training_positions, f"{path}.training_positions") / elapsed,
+                     f"{source}.positions_per_second")

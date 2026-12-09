@@ -461,6 +461,147 @@ mod tests {
     }
 
     #[test]
+    fn array_schema_rejects_missing_extra_type_and_shape() {
+        let directory = Directory::new();
+        let path = directory.0.join("schema.npz");
+        for (name, dtype, shape, expected) in [
+            ("other", "<f4", &[2][..], "missing checkpoint array"),
+            ("data", "<i4", &[2], "checkpoint array dtype or shape"),
+            ("data", "<f4", &[1, 2], "checkpoint array dtype or shape"),
+            ("data", "<f4", &[2], "unexpected checkpoint array"),
+        ] {
+            let mut writer =
+                Writer::with_metadata(std::fs::File::create(&path).unwrap(), "test", &json!({}))
+                    .unwrap();
+            writer
+                .0
+                .member(name, dtype, shape, 8, |out| out.write_all(&[0; 8]))
+                .unwrap();
+            if expected == "unexpected checkpoint array" {
+                writer.scalar("extra", 42_u64).unwrap();
+            }
+            writer.finish().unwrap();
+            let (mut reader, _): (_, Value) =
+                Reader::with_metadata(std::fs::File::open(&path).unwrap(), "test").unwrap();
+            let result = reader
+                .values::<f32>("data", &[2])
+                .and_then(|_| reader.finish());
+            assert!(
+                matches!(result, Err(Error::Format(cause)) if cause == expected),
+                "{name} {dtype} {shape:?}: {result:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn mask_rejects_non_boolean_bytes_and_wrong_shape() {
+        let directory = Directory::new();
+        let path = directory.0.join("mask.npz");
+        for (shape, data, expected) in [
+            (&[2][..], [0, 1], Ok(vec![false, true])),
+            (&[2], [0, 2], Err("checkpoint mask must be bool")),
+            (&[1, 2], [0, 1], Err("checkpoint array dtype or shape")),
+        ] {
+            let mut writer =
+                Writer::with_metadata(std::fs::File::create(&path).unwrap(), "test", &json!({}))
+                    .unwrap();
+            writer
+                .0
+                .member("marks", "|b1", shape, 2, |out| out.write_all(&data))
+                .unwrap();
+            writer.finish().unwrap();
+            let (mut reader, _): (_, Value) =
+                Reader::with_metadata(std::fs::File::open(&path).unwrap(), "test").unwrap();
+            match expected {
+                Ok(marks) => assert_eq!(reader.mask("marks", 2).unwrap(), marks),
+                Err(reason) => assert!(
+                    matches!(reader.mask("marks", 2), Err(Error::Format(cause)) if cause == reason)
+                ),
+            }
+        }
+    }
+
+    #[test]
+    fn configuration_classifies_field_mismatches() {
+        use MismatchField::*;
+        let saved = |settings| json!({"settings":settings, "inputs":{"files":["one"]}, "preprocessing":{"updates_per_epoch":2}});
+        for (key, field) in [
+            ("device", Device),
+            ("lr_linear", LrLinear),
+            ("lr_schedule", LrSchedule),
+            ("weight_decay_linear", WeightDecayLinear),
+            ("lr_ft", LrFt),
+            ("weight_decay_ft", WeightDecayFt),
+            ("lr_head", LrHead),
+            ("weight_decay_head", WeightDecayHead),
+            ("lr", Lr),
+            ("weight_decay", WeightDecay),
+            ("lambda_res", LambdaRes),
+            ("batch", Batch),
+            ("seed", Seed),
+            ("lambda", Lambda),
+            ("lookahead_gamma", LookaheadGamma),
+            ("lookahead_plies", LookaheadPlies),
+            ("validation_sample", ValidationSample),
+            ("pst_lr", PstLr),
+            ("fm_lr", FmLr),
+            ("fm_weight_decay", FmWeightDecay),
+            ("removal_penalty", RemovalPenalty),
+            ("removal_reference", RemovalReference),
+            ("architecture", Settings),
+        ] {
+            let before = Configuration::from_document(&saved(json!({key: 1}))).unwrap();
+            let after = Configuration::from_document(&saved(json!({key: 2}))).unwrap();
+            assert!(
+                matches!(before.check(&after), Err(Error::CheckpointMismatch(actual)) if actual == field),
+                "{key}"
+            );
+        }
+        let doc = saved(json!({"seed": 1}));
+        let before = Configuration::from_document(&doc).unwrap();
+        for (key, changed, field) in [
+            ("inputs", json!({"files":["other"]}), Inputs),
+            ("preprocessing", json!({}), Preprocessing),
+            ("settings", json!({}), Settings),
+        ] {
+            let mut changed_doc = doc.clone();
+            changed_doc[key] = changed;
+            let after = Configuration::from_document(&changed_doc).unwrap();
+            assert!(
+                matches!(before.check(&after), Err(Error::CheckpointMismatch(actual)) if actual == field),
+                "{key}"
+            );
+        }
+    }
+
+    #[test]
+    fn configuration_reports_which_required_field_is_missing() {
+        let document = json!({"settings": {}, "inputs": {}, "preprocessing": {}});
+        for (key, expected) in [
+            ("settings", "missing settings"),
+            ("inputs", "missing inputs"),
+            ("preprocessing", "missing preprocessing"),
+        ] {
+            let mut incomplete = document.clone();
+            incomplete.as_object_mut().unwrap().remove(key);
+            assert!(
+                matches!(Configuration::from_document(&incomplete), Err(Error::Format(reason)) if reason == expected)
+            );
+        }
+    }
+
+    #[test]
+    fn checkpoint_rejects_mismatched_model_kind_before_arrays() {
+        let (mut reader, _): (_, Value) =
+            Reader::with_metadata(archive().as_slice(), "test").unwrap();
+        assert_eq!(reader.values::<f32>("data", &[1]).unwrap(), [1.25]);
+        assert!(matches!(
+            Reader::with_metadata::<Value>(archive().as_slice(), "fm"),
+            Err(Error::Format("checkpoint kind mismatch"))
+        ));
+    }
+
+    #[test]
     fn streamed_file_matches_npz_bytes_for_all_checkpoint_types() {
         use std::{fs::File, io::BufReader};
         let directory = Directory::new();

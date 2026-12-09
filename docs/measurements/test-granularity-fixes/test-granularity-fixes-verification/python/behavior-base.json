@@ -1,0 +1,128 @@
+{
+  "1": {
+    "config": {
+      "batch_size": 16,
+      "blocks": 1,
+      "channels": 16,
+      "checkpoint_steps": 2,
+      "clip_grad_norm": 10.0,
+      "cycle": 1,
+      "data": [
+        "<入力のディレクトリ>/older.mnsd",
+        "<入力のディレクトリ>/latest-chunk-00000.mnsd",
+        "<入力のディレクトリ>/latest-chunk-00001.mnsd"
+      ],
+      "device": "cpu",
+      "file_training_counts": [
+        73,
+        37,
+        36
+      ],
+      "init": "<入力のディレクトリ>/initial/checkpoint.pt",
+      "latest_data": [
+        "<入力のディレクトリ>/latest-chunk-00000.mnsd",
+        "<入力のディレクトリ>/latest-chunk-00001.mnsd"
+      ],
+      "lr": 0.01,
+      "micro_batch_size": 4,
+      "momentum": 0.9,
+      "precision": "fp32",
+      "replay_buffer_training_count": 146,
+      "sample_count": 73,
+      "sample_sha256": "ea6916369cb7eb1f1cb3f1278b65a320352c45ab161e648a145944c7dd9b6acb",
+      "samples": "latest",
+      "seed": 42,
+      "trainer_commit": "0123456789abcdef0123456789abcdef01234567",
+      "value_lambda": 0.333,
+      "weight_decay": 0.0001
+    },
+    "learning_curve": [
+      {
+        "completed_steps": 2,
+        "lr": 8e-05,
+        "optimizer_steps": 2,
+        "optimizer_steps_start": 0,
+        "training_losses": {
+          "policy": 10.135880470275879,
+          "value": 0.7036502361297607,
+          "value_result": 0.6854881048202515
+        }
+      },
+      {
+        "completed_steps": 4,
+        "lr": 0.00016,
+        "optimizer_steps": 4,
+        "optimizer_steps_start": 0,
+        "training_losses": {
+          "policy": 10.001237869262695,
+          "value": 0.7105227708816528,
+          "value_result": 0.6935133337974548
+        }
+      }
+    ],
+    "model_sha256": "f97d3c9943f58abc29e24ae94bd6524d282d0b75054e8a91b6124633903a7195"
+  },
+  "2": {
+    "config": {
+      "batch_size": 16,
+      "blocks": 1,
+      "channels": 16,
+      "checkpoint_steps": 2,
+      "clip_grad_norm": 10.0,
+      "cycle": 1,
+      "data": [
+        "<入力のディレクトリ>/older.mnsd",
+        "<入力のディレクトリ>/latest-chunk-00000.mnsd",
+        "<入力のディレクトリ>/latest-chunk-00001.mnsd"
+      ],
+      "device": "cpu",
+      "file_training_counts": [
+        73,
+        37,
+        36
+      ],
+      "init": "<入力のディレクトリ>/initial/checkpoint.pt",
+      "latest_data": [
+        "<入力のディレクトリ>/latest-chunk-00000.mnsd",
+        "<入力のディレクトリ>/latest-chunk-00001.mnsd"
+      ],
+      "lr": 0.01,
+      "micro_batch_size": 4,
+      "momentum": 0.9,
+      "precision": "fp32",
+      "replay_buffer_training_count": 146,
+      "sample_count": 73,
+      "sample_sha256": "ea6916369cb7eb1f1cb3f1278b65a320352c45ab161e648a145944c7dd9b6acb",
+      "samples": "latest",
+      "seed": 42,
+      "trainer_commit": "0123456789abcdef0123456789abcdef01234567",
+      "value_lambda": 0.333,
+      "weight_decay": 0.0001
+    },
+    "learning_curve": [
+      {
+        "completed_steps": 2,
+        "lr": 8e-05,
+        "optimizer_steps": 2,
+        "optimizer_steps_start": 0,
+        "training_losses": {
+          "policy": 10.135881423950195,
+          "value": 0.703650176525116,
+          "value_result": 0.6854881644248962
+        }
+      },
+      {
+        "completed_steps": 4,
+        "lr": 0.00016,
+        "optimizer_steps": 4,
+        "optimizer_steps_start": 0,
+        "training_losses": {
+          "policy": 10.001237869262695,
+          "value": 0.7105227708816528,
+          "value_result": 0.6935133337974548
+        }
+      }
+    ],
+    "model_sha256": "937c417bc731fa0230f65161cc33d90d3fe92dd3822136409d785b696bca7dbb"
+  }
+}

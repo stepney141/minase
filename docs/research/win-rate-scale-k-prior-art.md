@@ -48,7 +48,7 @@ minaseのKは2つある。
 2万ノードの教師のKが10万ノードの教師より大きいのは、浅い探索値ほど終局結果との対応が弱いことを示し、dlshogiの作者が述べる「読みの深さによって変わる」と合う。
 分類ごとに推定する仕組みは、この目盛りの違いを教師側で吸収するために導入された（[教師データの分類のADR](../adr/archive/classify-teacher-data-by-provenance-files.md)）。
 学習ごとの再推定に伴う制約は、他の設計書にも現れている。
-[学習率スケジュールの設計書](../plans/nnue-lr-schedule.md)は、間引きの影響だけを比較できるようにするため、間引く前の訓練集合全体から教師Kを推定する規定を置き、[out-of-coreシャッフルの設計書](../plans/out-of-core-shuffle.md)は、bucket数によらず教師Kをビット単位で一致させる条件を課している。
+[学習率スケジュールの設計書](../plans/archived/nnue-lr-schedule.md)は、間引きの影響だけを比較できるようにするため、間引く前の訓練集合全体から教師Kを推定する規定を置き、[out-of-coreシャッフルの設計書](../plans/archived/out-of-core-shuffle.md)は、bucket数によらず教師Kをビット単位で一致させる条件を課している。
 
 ## 比較表
 

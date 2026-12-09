@@ -1,0 +1,12 @@
+diff --git a/crates/minase-trainer/src/data/calibration.rs b/crates/minase-trainer/src/data/calibration.rs
+--- a/crates/minase-trainer/src/data/calibration.rs
++++ b/crates/minase-trainer/src/data/calibration.rs
+@@ -105,7 +105,7 @@
+                 let estimates = match_calibration(&document, dataset)?;
+                 (
+                     estimates,
+-                    json!({"calibration_file": path, "calibration": document}),
++                    json!({"calibration_file": path}),
+                 )
+             }
+         };

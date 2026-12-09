@@ -8,14 +8,14 @@
 
 反復規則はchu-shogi.md第31条が定める。
 R1は同一局面の4回目の出現を原則として引き分けとし、攻撃的着手を続けた側が一方だけならその側の負けとする規則であり、R2とR3は既出局面の再現や4回目の出現を生じさせる着手を不合法とする規則である。
-αβ探索は、根で反復負けに直結する手を候補から除き、探索木の中でR1の周回の攻撃側を負けとし、R2とR3が禁じる手を探索木の中で読まない（[根の反復負け回避と周回の勝敗のADR](avoid-r1-repetition-losses-at-the-root-and-score-cycles-by-attacker.md)）。
+αβ探索は、根で反復負けに直結する手を候補から除き、探索木の中でR1の周回の攻撃側を負けとし、R2とR3が禁じる手を探索木の中で読まない（[根の反復負け回避と周回の勝敗のADR](../avoid-r1-repetition-losses-at-the-root-and-score-cycles-by-attacker.md)）。
 探索木の中の判定は、直近の出現からの1周だけを調べる近似である。
 R2とR3の禁止手は合法性そのものであり、MCTSが除かなければ、強化学習の方策の目標に不合法な手が入る。
 MCTSの探索木は同じ局面に至る別の手順を合流させないので、節点は根からの経路と1対1に対応し、経路に依存する終局の印を節点に置いても他の経路へ漏れない。
 dlshogiも、合流を処理しないことを理由として、千日手の判定を子の印として持っている（DeepLearningShogiの`usi/UctSearch.cpp`、コミット79df19e）。
-引き分けの値は、αβ探索ではUSIオプション`DrawValueBlack`と`DrawValueWhite`のcpで与える（[引き分けの値のADR](set-the-draw-value-by-usi-option-signed-from-the-root-side.md)）。
+引き分けの値は、αβ探索ではUSIオプション`DrawValueBlack`と`DrawValueWhite`のcpで与える（[引き分けの値のADR](../set-the-draw-value-by-usi-option-signed-from-the-root-side.md)）。
 dlshogiとふかうら王は同じ役割のオプションを勝率の千分率で、lc0は`DrawScore`を−1〜1の値で持ち、dlshogiの自己対局は対局用の設定によらず千日手を0.5とする（`selfplay/self_play.cpp`）。
-2026年10月26日に、エンジンの開発者は3つの扱いをすべてMCTSにも実装すると決めた（[探索方式の共存とMCTSの設計書](../plans/archived/alphazero-mcts.md)）。
+2026年10月26日に、エンジンの開発者は3つの扱いをすべてMCTSにも実装すると決めた（[探索方式の共存とMCTSの設計書](../../plans/archived/alphazero-mcts.md)）。
 
 ## 決定
 

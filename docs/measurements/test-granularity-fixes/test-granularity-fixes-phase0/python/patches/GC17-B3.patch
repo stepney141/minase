@@ -1,0 +1,12 @@
+diff --git a/tools/train/zero/minase_zero/train.py b/tools/train/zero/minase_zero/train.py
+--- a/tools/train/zero/minase_zero/train.py
++++ b/tools/train/zero/minase_zero/train.py
+@@ -607,7 +607,7 @@
+         "sample_count": len(selected),
+         "replay_buffer_training_count": sum(info.training_count for info in infos),
+         "file_training_counts": [info.training_count for info in infos],
+-        "sample_sha256": hashlib.sha256(selected.astype("<i8").tobytes()).hexdigest(),
++        "sample_sha256": hashlib.sha256(np.sort(selected).astype("<i8").tobytes()).hexdigest(),
+     }
+ 
+ 

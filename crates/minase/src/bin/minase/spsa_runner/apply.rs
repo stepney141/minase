@@ -427,3 +427,6 @@ pub(super) fn apply(run_dir: &Path, source: &Path) -> Result<String, ApplyError>
     replace_source(source, &rewritten)?;
     Ok(report)
 }
+
+#[cfg(test)]
+mod tests;

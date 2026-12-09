@@ -1,0 +1,10 @@
+--- a/crates/minase/src/search/alphabeta/history.rs
++++ b/crates/minase/src/search/alphabeta/history.rs
+@@ -350,7 +350,6 @@
+             history.clear();
+         }
+         self.continuation.clear();
+-        self.pawn.clear();
+     }
+ }
+ 

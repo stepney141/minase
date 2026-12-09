@@ -1,0 +1,23 @@
+diff --git a/crates/minase/src/harness/engine/process.rs b/crates/minase/src/harness/engine/process.rs
+--- a/crates/minase/src/harness/engine/process.rs
++++ b/crates/minase/src/harness/engine/process.rs
+@@ -148,9 +148,6 @@
+                 process.send("xboard")?;
+                 process.send("protover 2")?;
+                 let declarations = process.read_cecp_features()?;
+-                if declarations.contains("RuleSet") {
+-                    process.send(&format!("option RuleSet={}", config.rules_source))?;
+-                }
+                 for (name, value) in &config.options {
+                     if !declarations.contains(name) {
+                         return Err(InitializationError::UndeclaredCecpOption(name.clone()));
+@@ -159,6 +156,9 @@
+                 }
+                 process.send(&cecp_memory_text(config.hash_mb))?;
+                 process.send("new")?;
++                if declarations.contains("RuleSet") {
++                    process.send(&format!("option RuleSet={}", config.rules_source))?;
++                }
+                 process.send("variant chu")?;
+                 process.send("easy")?;
+                 process.send("nopost")?;

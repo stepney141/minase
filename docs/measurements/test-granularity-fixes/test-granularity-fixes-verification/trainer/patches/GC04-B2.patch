@@ -1,0 +1,12 @@
+diff --git a/crates/minase-trainer/src/nnue/simple/checkpoint.rs b/crates/minase-trainer/src/nnue/simple/checkpoint.rs
+--- a/crates/minase-trainer/src/nnue/simple/checkpoint.rs
++++ b/crates/minase-trainer/src/nnue/simple/checkpoint.rs
+@@ -234,7 +234,7 @@
+         checkpoint.ft_update_marks = match marks {
+             Some(marks) => {
+                 validate_marks(&checkpoint.parameters, &checkpoint.optimizer, &marks)?;
+-                marks
++                initial_marks(&checkpoint.parameters, Some(&checkpoint.optimizer))
+             }
+             None => initial_marks(&checkpoint.parameters, Some(&checkpoint.optimizer)),
+         };

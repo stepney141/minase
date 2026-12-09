@@ -39,7 +39,9 @@
 //! | `seed` | 基本シード。 |
 //! | `games` | 総対局数G。開始局面一覧を使う場合は一覧の行数。 |
 //! | `chunk_games` | 塊の局数M。 |
-//! | `nodes` | 1手の探索のノード数の上限。 |
+//! | `nodes` | 本探索と開始局面の選別のノード上限。間引かない場合は全探索の上限。 |
+//! | `record_one_in` | 本探索で値を記録する手の割合1/kの分母k。間引かない場合は欄を持たない。 |
+//! | `cheap_nodes` | 安い探索のノード上限。間引かない場合は欄を持たない。 |
 //! | `policy` | 開始局面の上限1,700 cp、裁定の下限4,250 cp、連続5回の固定条件。再開時にも一致を要求する。 |
 //! | `random_moves` | 1局に注入するランダム着手の上限。 |
 //! | `max_ply` | 1局の手数上限。 |
@@ -134,7 +136,9 @@
 
 use super::{
     opening::Opening,
-    play::{GenerationPolicy, PlaySettings, play_game, play_game_from_opening},
+    play::{
+        GenerationPolicy, PlayError, PlaySettings, SparseSearch, play_game, play_game_from_opening,
+    },
     statistics::{format_rate_percent, score_mean_and_std, score_percentile},
 };
 use minase::datagen::output::{DirectoryLock, atomic_json, commit_files};
@@ -152,7 +156,7 @@ use std::{
     fmt,
     fs::{self, File},
     io::{self, BufReader, BufWriter, Seek, SeekFrom, Write},
-    num::{NonZeroU16, NonZeroU32, NonZeroUsize},
+    num::{NonZeroU16, NonZeroU32, NonZeroU64, NonZeroUsize},
     path::{Path, PathBuf},
     sync::{
         atomic::{AtomicBool, AtomicUsize, Ordering},
@@ -174,6 +178,10 @@ struct Config {
     games: NonZeroU32,
     chunk_games: NonZeroU32,
     nodes: NonZeroU32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    record_one_in: Option<NonZeroU64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cheap_nodes: Option<NonZeroU32>,
     random_moves: u8,
     policy: GenerationPolicy,
     max_ply: NonZeroU16,
@@ -198,6 +206,8 @@ impl Config {
             (self.games != saved.games, "games"),
             (self.chunk_games != saved.chunk_games, "chunk_games"),
             (self.nodes != saved.nodes, "nodes"),
+            (self.record_one_in != saved.record_one_in, "record_one_in"),
+            (self.cheap_nodes != saved.cheap_nodes, "cheap_nodes"),
             (self.random_moves != saved.random_moves, "random_moves"),
             (self.policy != saved.policy, "policy"),
             (self.max_ply != saved.max_ply, "max_ply"),
@@ -241,6 +251,7 @@ impl GenerationConditions {
         games: NonZeroU32,
         chunk_games: NonZeroU32,
         nodes: NonZeroU32,
+        sparse_search: Option<SparseSearch>,
         random_moves: u8,
         max_ply: NonZeroU16,
         hash_mb: NonZeroUsize,
@@ -265,6 +276,8 @@ impl GenerationConditions {
                 games,
                 chunk_games,
                 nodes,
+                record_one_in: sparse_search.map(|sparse| sparse.record_one_in),
+                cheap_nodes: sparse_search.map(|sparse| sparse.cheap_nodes),
                 random_moves,
                 policy: GenerationPolicy::default(),
                 max_ply,
@@ -327,6 +340,7 @@ pub(super) enum OutputError {
     DecoderPanic(usize),
     StatisticsOverflow,
     TranspositionTable(TranspositionTableError),
+    Play(PlayError),
     Records(records::Error),
     Json(serde_json::Error),
     Io(io::Error),
@@ -411,6 +425,7 @@ impl fmt::Display for OutputError {
             }
             Self::StatisticsOverflow => f.write_str("generation statistics count overflow"),
             Self::TranspositionTable(error) => error.fmt(f),
+            Self::Play(error) => error.fmt(f),
             Self::Records(error) => error.fmt(f),
             Self::Json(error) => write!(f, "invalid JSON: {error}"),
             Self::Io(error) => error.fmt(f),
@@ -423,6 +438,7 @@ impl std::error::Error for OutputError {
         match self {
             Self::Locked { source, .. } | Self::Io(source) => Some(source),
             Self::TranspositionTable(source) => Some(source),
+            Self::Play(source) => Some(source),
             Self::Records(source) => Some(source),
             Self::Json(source) => Some(source),
             _ => None,
@@ -445,6 +461,12 @@ impl From<serde_json::Error> for OutputError {
 impl From<records::Error> for OutputError {
     fn from(error: records::Error) -> Self {
         Self::Records(error)
+    }
+}
+
+impl From<PlayError> for OutputError {
+    fn from(error: PlayError) -> Self {
+        Self::Play(error)
     }
 }
 
@@ -506,6 +528,11 @@ impl RunReport {
         println!("seed: {}", config.seed);
         println!("games: {}", config.games);
         println!("nodes: {}", config.nodes);
+        if let (Some(record_one_in), Some(cheap_nodes)) = (config.record_one_in, config.cheap_nodes)
+        {
+            println!("record_one_in: {record_one_in}");
+            println!("cheap_nodes: {cheap_nodes}");
+        }
         println!("concurrency: {concurrency}");
         println!("max_ply: {}", config.max_ply);
         println!("hash_mb: {}", config.hash_mb);
@@ -552,6 +579,15 @@ impl RunReport {
             println!("injection_offset_histogram_{first}_{}: {count}", first + 9);
         }
         println!("searched_positions: {}", stats.searched_positions);
+        println!("searched_positions_full: {}", stats.searched_positions_full);
+        println!(
+            "searched_positions_cheap: {}",
+            stats.searched_positions_cheap
+        );
+        println!(
+            "searched_positions_opening: {}",
+            stats.searched_positions_opening
+        );
         println!("recordable_positions: {}", stats.recordable_positions);
         println!("recorded_positions: {}", stats.recorded_positions);
         println!("excluded_mate_band: {}", stats.excluded_mate_band);
@@ -624,6 +660,9 @@ impl RunReport {
             per_second(self.generated_statistics.recorded_positions)
         );
         println!("searched_nodes_total: {}", stats.searched_nodes);
+        println!("searched_nodes_full: {}", stats.searched_nodes_full);
+        println!("searched_nodes_cheap: {}", stats.searched_nodes_cheap);
+        println!("searched_nodes_opening: {}", stats.searched_nodes_opening);
         println!("chunks_reused: {}", self.chunks_reused);
     }
 }
@@ -804,6 +843,14 @@ fn generate_chunks(
     let play_settings = PlaySettings {
         base_seed: conditions.config.seed,
         nodes: conditions.config.nodes.get(),
+        sparse_search: conditions
+            .config
+            .record_one_in
+            .zip(conditions.config.cheap_nodes)
+            .map(|(record_one_in, cheap_nodes)| SparseSearch {
+                record_one_in,
+                cheap_nodes,
+            }),
         random_moves: conditions.config.random_moves,
         policy: conditions.config.policy,
         max_ply: conditions.config.max_ply.get(),
@@ -1291,4 +1338,4 @@ fn chunk_summary_name(chunk: u32) -> String {
 }
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;

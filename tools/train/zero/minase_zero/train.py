@@ -153,7 +153,7 @@ import torch._functorch.config
 import torch._inductor.config
 from torch.nn import functional as F
 
-from .data import Dataset, FileInfo, read_replay_buffer
+from .data import Dataset, FileInfo, rank_microbatches, read_replay_buffer
 from .encoding import encode_planes, policy_mask
 from .fixture import evaluate_fixture
 from .net import TrainingLogits, ZeroNet, export_onnx
@@ -708,23 +708,35 @@ def resume(out_dir: Path, device_name: str, replay_threads: int, lr: float) -> N
         _finish(state, data, network, out_dir, fabric.device)
 
 
-def _resume(state: dict, out_dir: Path, fabric: Fabric, replay_threads: int) -> tuple[Dataset, ZeroNet]:
-    config = state["config"]
-    records = state["provenance"]["files"]
+def _validate_resume_paths(config: dict, records: list[dict]) -> None:
     paths = [record["path"] for record in records]
     if config["data"] != paths:
         raise ValueError("replay buffer path sequence differs from provenance")
-    started = time.perf_counter()
-    data, infos, selected, retained = _read_training_data(config, fabric, replay_threads)
-    peak_rss = _peak_rss_bytes()
+
+
+def _validate_resume_file_info(records: list[dict], infos: list[FileInfo]) -> None:
     for record, info in zip(records, infos):
         if (record["size"], record["training_count"], record["validation_count"]) != (
             info.size, info.training_count, info.validation_count,
         ):
             raise ValueError(f"replay buffer size or position counts differ: {record['path']}")
-    for key, value in _sampling_metadata(config, infos, selected).items():
+
+
+def _validate_resume_sampling(state: dict, config: dict, sampling: dict) -> None:
+    for key, value in sampling.items():
         if state[key] != value or config[key] != value:
             raise ValueError(f"replay buffer sampling condition differs: {key}")
+
+
+def _resume(state: dict, out_dir: Path, fabric: Fabric, replay_threads: int) -> tuple[Dataset, ZeroNet]:
+    config = state["config"]
+    records = state["provenance"]["files"]
+    _validate_resume_paths(config, records)
+    started = time.perf_counter()
+    data, infos, selected, retained = _read_training_data(config, fabric, replay_threads)
+    peak_rss = _peak_rss_bytes()
+    _validate_resume_file_info(records, infos)
+    _validate_resume_sampling(state, config, _sampling_metadata(config, infos, selected))
     if _counts(data, infos, selected, config, fabric.global_rank) != (state["training_count"], state["validation_count"]):
         raise ValueError("replay buffer total position counts differ")
     batch_size = config["batch_size"]
@@ -767,6 +779,10 @@ def accumulate_gradients(
     return fabric.all_reduce(sums, reduce_op="sum")
 
 
+def _update_order_digest(previous: str, ordinals: NDArray[np.int64]) -> str:
+    return hashlib.sha256(bytes.fromhex(previous) + ordinals.astype("<i8", copy=False).tobytes()).hexdigest()
+
+
 def _run(
     state: dict, data: Dataset, selected: NDArray[np.int64], retained: NDArray[np.int64],
     out_dir: Path, fabric: Fabric,
@@ -792,9 +808,7 @@ def _run(
     indices = np.flatnonzero(~data.validation)
     batch_size = config["batch_size"]
     micro_batch_size = config["micro_batch_size"]
-    assigned = selected[:state["total_steps"] * batch_size].reshape(
-        state["total_steps"], batch_size // micro_batch_size, micro_batch_size,
-    )[:, fabric.global_rank::fabric.world_size]
+    assigned = rank_microbatches(selected, batch_size, micro_batch_size, fabric.global_rank, fabric.world_size)
     order = indices[np.searchsorted(retained, assigned)]
     interval_sums, interval_count = _zero_losses(), 0
     interval_started = time.perf_counter()
@@ -813,10 +827,9 @@ def _run(
         state["optimizer_steps"] += 1
         interval_count += batch_size
         state["completed_steps"] = step + 1
-        state["data_order_sha256"] = hashlib.sha256(
-            bytes.fromhex(state["data_order_sha256"])
-            + selected[step * batch_size:(step + 1) * batch_size].astype("<i8").tobytes()
-        ).hexdigest()
+        state["data_order_sha256"] = _update_order_digest(
+            state["data_order_sha256"], selected[step * batch_size:(step + 1) * batch_size],
+        )
         if (step + 1) % config["checkpoint_steps"] == 0 or step + 1 == state["total_steps"]:
             elapsed = time.perf_counter() - interval_started
             state["elapsed_seconds"]["training"] += elapsed
@@ -839,6 +852,26 @@ def _run(
     return network
 
 
+def _diagnostic_sets(
+    data: Dataset, config: dict, files: list[dict],
+) -> Iterator[tuple[str, NDArray[np.int64], dict]]:
+    """Select and describe each final diagnostic set in report order."""
+    latest = data.file_indices >= len(config["data"]) - len(config["latest_data"])
+    for name, membership, remainder in (("training_sample", data.training_sample, 1),
+                                        ("latest_training_sample", data.training_sample & latest, 1),
+                                        ("validation", data.validation, 0)):
+        indices = np.flatnonzero(membership)
+        games = [
+            {"seed": files[int(file)]["header"]["seed"], "game": int(game)}
+            for file in np.unique(data.file_indices[indices])
+            for game in np.unique(data.games[indices][data.file_indices[indices] == file])
+        ]
+        yield name, indices, {
+            "game_count": len(games), "position_count": len(indices),
+            "hash_modulus": 20, "hash_remainder": remainder, "games": games,
+        }
+
+
 def _finish(state: dict, data: Dataset, network: ZeroNet, out_dir: Path, device: torch.device) -> None:
     """分散処理の終了後に、ランク0の元のネットで最終診断と出力を行う。"""
     config = state["config"]
@@ -846,20 +879,7 @@ def _finish(state: dict, data: Dataset, network: ZeroNet, out_dir: Path, device:
     network.eval()
     started = time.perf_counter()
     diagnostics = {}
-    latest = data.file_indices >= len(config["data"]) - len(config["latest_data"])
-    for name, membership, remainder in (("training_sample", data.training_sample, 1),
-                                        ("latest_training_sample", data.training_sample & latest, 1),
-                                        ("validation", data.validation, 0)):
-        indices = np.flatnonzero(membership)
-        games = [
-            {"seed": state["provenance"]["files"][int(file)]["header"]["seed"], "game": int(game)}
-            for file in np.unique(data.file_indices[indices])
-            for game in np.unique(data.games[indices][data.file_indices[indices] == file])
-        ]
-        metadata = {
-            "game_count": len(games), "position_count": len(indices),
-            "hash_modulus": 20, "hash_remainder": remainder, "games": games,
-        }
+    for name, indices, metadata in _diagnostic_sets(data, config, state["provenance"]["files"]):
         diagnostics[name] = {**metadata, **diagnose(
             network, data, indices, device, {**config, "batch_size": config["micro_batch_size"]}, mask,
         )}

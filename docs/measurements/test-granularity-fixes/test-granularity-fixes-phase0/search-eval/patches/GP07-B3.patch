@@ -1,0 +1,12 @@
+--- a/crates/minase/src/search/alphabeta/team.rs
++++ b/crates/minase/src/search/alphabeta/team.rs
+@@ -211,8 +211,7 @@
+     let Some(limits) = limits.finite() else {
+         return false;
+     };
+-    limits.movetime_ms.is_none()
+-        && limits.clock.is_some_and(|clock| clock.byoyomi_ms() == 0)
++    limits.clock.is_some_and(|clock| clock.byoyomi_ms() == 0)
+         && budget.is_some_and(|budget| !budget.deadline)
+ }
+ 

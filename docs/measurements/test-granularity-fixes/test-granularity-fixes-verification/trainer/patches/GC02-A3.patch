@@ -1,0 +1,12 @@
+diff --git a/crates/minase-trainer/src/nn/checkpoint.rs b/crates/minase-trainer/src/nn/checkpoint.rs
+--- a/crates/minase-trainer/src/nn/checkpoint.rs
++++ b/crates/minase-trainer/src/nn/checkpoint.rs
+@@ -310,7 +310,7 @@
+             .0
+             .remove(name)
+             .ok_or(Error::Format("missing checkpoint array"))?;
+-        if array.dtype != dtype || array.shape != shape {
++        if array.dtype != dtype || array.shape.iter().product::<usize>() != shape.iter().product::<usize>() {
+             return Err(Error::Format("checkpoint array dtype or shape"));
+         }
+         Ok(array)

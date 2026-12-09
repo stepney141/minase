@@ -1,0 +1,12 @@
+diff --git a/crates/minase-trainer/src/pst/train.rs b/crates/minase-trainer/src/pst/train.rs
+--- a/crates/minase-trainer/src/pst/train.rs
++++ b/crates/minase-trainer/src/pst/train.rs
+@@ -102,7 +102,7 @@
+         }
+         let calibration = args
+             .teacher_cp_per_logit
+-            .resolve(&dataset, base.cp_per_logit)?;
++            .resolve(&dataset, base.cp_per_logit).map_err(|_| Error::Invalid("teacher calibration"))?;
+         let teacher_cp_per_logit = calibration.target_values();
+         let mut config = configuration(&args, workers, &dataset, &calibration, base.cp_per_logit)?;
+         let mut checkpoint = Checkpoint {

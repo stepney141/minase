@@ -1,0 +1,11 @@
+diff --git a/crates/minase-trainer/src/nnue/layerstack/checkpoint.rs b/crates/minase-trainer/src/nnue/layerstack/checkpoint.rs
+--- a/crates/minase-trainer/src/nnue/layerstack/checkpoint.rs
++++ b/crates/minase-trainer/src/nnue/layerstack/checkpoint.rs
+@@ -186,7 +186,6 @@
+                 optimizer: config,
+             },
+         };
+-        checkpoint.validate()?;
+         Ok(checkpoint)
+     }
+     /// 再開条件だけを比較する。実行予算はこの型の入力に含まれない。

@@ -112,7 +112,7 @@ Q4の王手の判定には、[浅い枝刈りの拡張](shallow-pruning-extensio
 SPSAの手順と既定の設定は[SPSAによる係数調整の手引き](../../guides/spsa.md)に、対局の手順は[SPRTの手引き](../../guides/sprt.md)に従う。
 時間切れの事前確認、SPSAのセッション、事前対局、およびSTCは、[探索の関数形の見直しの統括計画](search-forms.md)に従い、vast.aiで借りる調整機で行う。
 測定機はlishogiのBotと共用するので、測定機での対局の同時対局数は16を上限とする。
-実装はcodexへ委任する（[委任の手引き](../../guides/codex-delegation.md)）。
+実装はcodexへ委任する（[委任の手引き](https://github.com/stepney141/minase/blob/444a6eedb0dfb2bc244abb91e0739e2b1833a3b9/docs/guides/codex-delegation.md)）。
 
 本書は次のADRの決定の一部を変える。
 完了時に、起点の時点で有効なADRを新しいADRで置き換える。

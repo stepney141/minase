@@ -114,6 +114,9 @@ jobs:
           python3 scripts/vast/nnue/test_teacher_generation.py
           python3 scripts/vast/nnue/test_generation_chain.py
           python3 scripts/vast/spsa/test_spsa.py
+          python3 scripts/ci/test_check_doc_links.py
+      - name: Check links between Markdown documents
+        run: python3 scripts/ci/check_doc_links.py
       - uses: astral-sh/setup-uv@v5
       - name: Run training progress tool tests
         run: uv run --frozen --directory tools/train/progress python -m unittest test_series_progress

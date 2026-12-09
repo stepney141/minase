@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/team.rs
++++ b/crates/minase/src/search/alphabeta/team.rs
+@@ -574,7 +574,7 @@
+         let auxiliary_workers: Vec<_> = auxiliary_histories
+             .iter_mut()
+             .enumerate()
+-            .map(|(index, history)| spawn(index + 1, history))
++            .map(|(index, history)| spawn(worker_count - 1 - index, history))
+             .collect();
+         let main_outcome = main_worker
+             .join()

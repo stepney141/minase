@@ -150,6 +150,15 @@ fn replay(
             return Err(ReplayExclusion::FinishedEarly);
         }
     }
+    validate_replayed_result(game.result(), expected)?;
+    Ok(played)
+}
+
+/// 投了は未終局からのみ受理し、それ以外は勝者と終局理由の両方を照合する。
+fn validate_replayed_result(
+    result: Option<GameResult>,
+    expected: GameResult,
+) -> Result<(), ReplayExclusion> {
     let matching = if matches!(
         expected,
         GameResult::Win {
@@ -157,14 +166,14 @@ fn replay(
             ..
         }
     ) {
-        game.result().is_none()
+        result.is_none()
     } else {
-        game.result() == Some(expected)
+        result == Some(expected)
     };
     if !matching {
         return Err(ReplayExclusion::ResultMismatch);
     }
-    Ok(played)
+    Ok(())
 }
 
 pub(super) fn run(arguments: Arguments) -> io::Result<()> {

@@ -1,0 +1,12 @@
+diff --git a/crates/minase/src/search/mcts/engine.rs b/crates/minase/src/search/mcts/engine.rs
+--- a/crates/minase/src/search/mcts/engine.rs
++++ b/crates/minase/src/search/mcts/engine.rs
+@@ -239,7 +239,7 @@
+                 kind: SearchOptionKind::Spin {
+                     default: 256,
+                     min: 1,
+-                    max: 1024,
++                    max: 1023,
+                 },
+             },
+             SearchOption {

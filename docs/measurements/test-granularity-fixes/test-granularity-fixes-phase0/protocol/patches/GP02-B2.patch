@@ -1,0 +1,11 @@
+diff --git a/crates/minase/src/search/alphabeta/engine.rs b/crates/minase/src/search/alphabeta/engine.rs
+--- a/crates/minase/src/search/alphabeta/engine.rs
++++ b/crates/minase/src/search/alphabeta/engine.rs
+@@ -169,6 +169,7 @@
+                         value: value.to_string(),
+                     })?;
+                 if self.threads != threads {
++                    self.clear();
+                     self.histories = HistoryTables::new(threads);
+                     self.threads = threads;
+                 }

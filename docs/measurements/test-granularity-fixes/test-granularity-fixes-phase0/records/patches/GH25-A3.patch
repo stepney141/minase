@@ -1,0 +1,13 @@
+diff --git a/crates/minase/src/bin/minase/spsa_runner/engine.rs b/crates/minase/src/bin/minase/spsa_runner/engine.rs
+--- a/crates/minase/src/bin/minase/spsa_runner/engine.rs
++++ b/crates/minase/src/bin/minase/spsa_runner/engine.rs
+@@ -115,8 +115,7 @@
+     let player = resolve_engine(spec, each, &manifest.rules_source)?;
+     let sha256 = sha256_file(&player.path)?;
+     check_engine_identity(manifest, &player.identity, &sha256)?;
+-    if matches!(manifest.engine, EngineIdentity::Commit { .. }) && sha256 != manifest.engine_sha256
+-    {
++    if matches!(&manifest.engine, EngineIdentity::Commit { sha256: saved, .. } if &sha256 != saved) {
+         eprintln!(
+             "notice: engine SHA-256 differs from the session start: recorded={}, current={sha256}",
+             manifest.engine_sha256

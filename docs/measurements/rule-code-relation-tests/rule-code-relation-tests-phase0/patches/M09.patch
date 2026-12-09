@@ -1,0 +1,19 @@
+diff --git a/crates/minase-core/src/movegen/lion_capture.rs b/crates/minase-core/src/movegen/lion_capture.rs
+--- a/crates/minase-core/src/movegen/lion_capture.rs
++++ b/crates/minase-core/src/movegen/lion_capture.rs
+@@ -183,7 +183,14 @@
+ 
+     debug_assert!(!board.enemy.contains(lion_square));
+     // 逆引きは元の駒配置を参照するので、獅子を取った段階までに取られた駒を足の候補から除く。
++    let mut occupied = board.occupied;
++    if rules.l3 && mv.to == lion_square && let Some(mid) = mv.mid
++        && matches!(position.piece_at(mid).and_then(|piece| piece.kind()),
++            Some(PieceKind::Pawn | PieceKind::GoBetween))
++    {
++        occupied.set(mid);
++    }
+     captured_pawn_or_go_between_had_foot
+-        || !(position.attackers_to_by(defending_color, lion_square, board.occupied) & board.enemy)
++        || !(position.attackers_to_by(defending_color, lion_square, occupied) & board.enemy)
+             .is_empty()
+ }

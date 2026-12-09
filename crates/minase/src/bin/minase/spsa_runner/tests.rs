@@ -27,7 +27,7 @@ fn parameter() -> Parameter {
         r_end: 0.002,
     }
 }
-fn settings(n: u64, pairs: usize, concurrency: usize) -> Settings {
+pub(super) fn settings(n: u64, pairs: usize, concurrency: usize) -> Settings {
     Settings {
         parameters: vec![parameter()],
         alpha: 0.602,
@@ -39,7 +39,7 @@ fn settings(n: u64, pairs: usize, concurrency: usize) -> Settings {
         concurrency,
     }
 }
-fn manifest(s: Settings) -> Manifest {
+pub(super) fn manifest(s: Settings) -> Manifest {
     Manifest {
         options: Vec::new(),
         network_sha256: None,
@@ -993,7 +993,7 @@ fn iteration_stream_draws_all_flips_before_per_pair_rounding() {
 }
 
 // 保存記録はrunnerのテストと同じ構築手順で作り、エンジンを起動しない。
-const APPLY_TABLE: &str = "// outside X(x): 250, 100, 400;\nparameters! {\n    /// X の説明。250 は変更しない。\n    #[cfg_attr(not(feature = \"tuning\"), allow(dead_code))]\n    X(x): +250, 100, 400;\n    Y(y): -2, -10, 10;\n    Z(z): 9, 0, 20;\n}\n// end\n";
+pub(super) const APPLY_TABLE: &str = "// outside X(x): 250, 100, 400;\nparameters! {\n    /// X の説明。250 は変更しない。\n    #[cfg_attr(not(feature = \"tuning\"), allow(dead_code))]\n    X(x): +250, 100, 400;\n    Y(y): -2, -10, 10;\n    Z(z): 9, 0, 20;\n}\n// end\n";
 
 fn apply_session(s: Settings, completed: u64, signs: [i8; 2]) -> Directory {
     let directory = Directory::new();
@@ -1164,140 +1164,20 @@ fn apply_validates_manifest_settings_before_reading_iterations() {
 }
 
 #[test]
-fn apply_rejects_invalid_tables_without_writing() {
-    use apply::ApplyError;
+fn rejected_table_leaves_source_bytes_unchanged() {
     let directory = apply_session(settings(1, 1, 1), 1, [0, 0]);
-    let mut fractional_settings = settings(1, 1, 1);
-    fractional_settings.parameters[0].start = 250.25;
-    let fractional = apply_session(fractional_settings, 1, [0, 0]);
-    for (name, session, text, expected) in [
-        (
-            "missing parameter",
-            &directory,
-            APPLY_TABLE.replace("X(x):", "Other(x):"),
-            ApplyError::MissingParameter("X".into()),
-        ),
-        (
-            "duplicate parameter",
-            &directory,
-            APPLY_TABLE.replace("Y(y):", "X(y):"),
-            ApplyError::DuplicateParameter("X".into()),
-        ),
-        (
-            "lower range",
-            &directory,
-            APPLY_TABLE.replace("+250, 100", "+250, 101"),
-            ApplyError::RangeMismatch("X".into()),
-        ),
-        (
-            "upper range",
-            &directory,
-            APPLY_TABLE.replace("+250, 100, 400", "+250, 100, 399"),
-            ApplyError::RangeMismatch("X".into()),
-        ),
-        (
-            "integer start",
-            &directory,
-            APPLY_TABLE.replace("+250", "251"),
-            ApplyError::StartMismatch {
-                name: "X".into(),
-                start: 250.0,
-                default: 251,
-            },
-        ),
-        (
-            "fractional start",
-            &fractional,
-            APPLY_TABLE.to_owned(),
-            ApplyError::StartMismatch {
-                name: "X".into(),
-                start: 250.25,
-                default: 250,
-            },
-        ),
-        (
-            "no invocation",
-            &directory,
-            "// no invocation\n".to_owned(),
-            ApplyError::InvocationCount(0),
-        ),
-        (
-            "duplicate invocation",
-            &directory,
-            format!("{APPLY_TABLE}{APPLY_TABLE}"),
-            ApplyError::InvocationCount(2),
-        ),
-        (
-            "missing closing line",
-            &directory,
-            "parameters! {\nX(x): 250, 100, 400;\n".to_owned(),
-            ApplyError::MissingEnd,
-        ),
-    ] {
-        let actual = apply_error(session, &text);
-        match (actual, expected) {
-            (ApplyError::MissingParameter(a), ApplyError::MissingParameter(e))
-            | (ApplyError::DuplicateParameter(a), ApplyError::DuplicateParameter(e))
-            | (ApplyError::RangeMismatch(a), ApplyError::RangeMismatch(e)) => {
-                assert_eq!(a, e, "{name}")
-            }
-            (
-                ApplyError::StartMismatch {
-                    name: a,
-                    start: a_start,
-                    default: a_default,
-                },
-                ApplyError::StartMismatch {
-                    name: e,
-                    start: e_start,
-                    default: e_default,
-                },
-            ) => {
-                assert_eq!((a, a_start, a_default), (e, e_start, e_default), "{name}");
-            }
-            (ApplyError::InvocationCount(a), ApplyError::InvocationCount(e)) => {
-                assert_eq!(a, e, "{name}")
-            }
-            (ApplyError::MissingEnd, ApplyError::MissingEnd) => {}
-            (actual, expected) => panic!("{name}: expected {expected:?}, got {actual:?}"),
-        }
-    }
-}
+    let text = "parameters! {\r\n    X(x): 250, 100, 400; // comment\r\n}\r\n   \r\n";
+    assert!(matches!(
+        apply_error(&directory, text),
+        apply::ApplyError::InvalidLine { line: 2, .. }
+    ));
 
-#[test]
-fn apply_accepts_a_table_range_containing_the_session_range() {
-    let directory = apply_session(settings(1, 1, 1), 1, [0, 0]);
-    let wider = APPLY_TABLE.replace("+250, 100, 400", "+250, 0, 500");
-    let source = apply_source(&directory, &wider);
-    assert!(apply::apply(&directory.0, &source).is_ok());
-    assert_eq!(
-        fs::read_to_string(source).unwrap(),
-        wider.replace("+250", "250")
-    );
-}
-
-#[test]
-fn apply_rejects_unrecognized_table_lines_without_writing() {
-    let directory = apply_session(settings(1, 1, 1), 1, [0, 0]);
-    for declaration in [
-        "/* X(x): 250, 100, 400; */",
-        "X(x): 250,\n100, 400;",
-        "X(x): 250_0, 100, 400;",
-        "X(x): 0xfa, 100, 400;",
-        "X(x): 2147483648, 100, 400;",
-        "X(x): 250 , 100, 400;",
-        "X(x): 250, 100, 400; // comment",
-        "🦀(x): 250, 100, 400;",
-    ] {
-        let text = format!("parameters! {{\n{declaration}\n}}\n");
-        assert!(
-            matches!(
-                apply_error(&directory, &text),
-                apply::ApplyError::InvalidLine { line: 2, .. }
-            ),
-            "{declaration}"
-        );
-    }
+    let wrong_start = APPLY_TABLE.replace("X(x): +250,", "X(x): 251,");
+    assert!(matches!(
+        apply_error(&directory, &wrong_start),
+        apply::ApplyError::StartMismatch { name, default: 251, start }
+            if name == "X" && start == 250.0
+    ));
 }
 
 #[test]
@@ -1534,7 +1414,7 @@ fn resume_rejects_missing_or_empty_invocations() {
 }
 
 #[test]
-fn resume_accepts_rebuilt_commit_and_notifies_only_on_digest_change() {
+fn cached_rebuilt_commit_emits_notice_on_stderr() {
     const CHILD: &str = "MINASE_TEST_RESUME_REBUILT_COMMIT";
     if let Some(run) = std::env::var_os(CHILD) {
         let m = storage::read_manifest(Path::new(&run)).unwrap();
@@ -1594,22 +1474,25 @@ fn resume_accepts_rebuilt_commit_and_notifies_only_on_digest_change() {
         args: Vec::new(),
         working_directory: fs::canonicalize(&repository.0).unwrap(),
     };
-    m.engine_sha256 = digest.clone();
+    m.engine_sha256 = "0".repeat(64);
     drop(Store::create(&run, &m).unwrap());
+    let manifest_path = run.join("manifest.json");
     let history = fs::read(run.join("invocations.json")).unwrap();
+    for rebuilt in [true, false] {
+        if !rebuilt {
+            m.engine_sha256.clone_from(&digest);
+            fs::write(&manifest_path, serde_json::to_vec(&m).unwrap()).unwrap();
+        }
+        let saved = fs::read(&manifest_path).unwrap();
 
-    for (changed, identity_changed) in [(false, false), (true, false), (true, true)] {
-        if changed {
-            m.engine_sha256 = "0".repeat(64);
-        }
-        if identity_changed && let EngineIdentity::Commit { sha256, .. } = &mut m.engine {
-            *sha256 = m.engine_sha256.clone();
-        }
-        let saved = serde_json::to_vec(&m).unwrap();
-        fs::write(run.join("manifest.json"), &saved).unwrap();
         // 作業ディレクトリの変更を子プロセスに限定し、並列のテストから隔離する。
         let output = std::process::Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", "spsa_runner::tests::resume_accepts_rebuilt_commit_and_notifies_only_on_digest_change", "--nocapture"])
+            .args([
+                "--exact",
+                "spsa_runner::tests::cached_rebuilt_commit_emits_notice_on_stderr",
+                "--nocapture",
+                "--test-threads=1",
+            ])
             .env(CHILD, &run)
             .current_dir(&repository.0)
             .output()
@@ -1621,18 +1504,14 @@ fn resume_accepts_rebuilt_commit_and_notifies_only_on_digest_change() {
                 .unwrap()
                 .contains("1 passed")
         );
-        let notices: Vec<_> = stderr
-            .lines()
-            .filter(|line| line.starts_with("notice:"))
-            .collect();
-        if changed {
-            assert_eq!(notices.len(), 1);
-            assert!(notices[0].contains(&m.engine_sha256));
-            assert!(notices[0].contains(&digest));
-        } else {
-            assert!(notices.is_empty());
+        let mut notices = stderr.lines().filter(|line| line.starts_with("notice:"));
+        if rebuilt {
+            let notice = notices.next().expect("notice for changed starting digest");
+            assert!(notice.contains(&m.engine_sha256));
+            assert!(notice.contains(&digest));
         }
-        assert_eq!(fs::read(run.join("manifest.json")).unwrap(), saved);
+        assert!(notices.next().is_none(), "{stderr}");
+        assert_eq!(fs::read(&manifest_path).unwrap(), saved);
         assert_eq!(fs::read(run.join("invocations.json")).unwrap(), history);
     }
 }

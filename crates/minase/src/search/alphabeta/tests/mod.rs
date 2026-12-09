@@ -87,8 +87,8 @@ use crate::search::alphabeta::searcher::{
 };
 use crate::search::alphabeta::see::see_prunes;
 use crate::search::alphabeta::team::{
-    HardLimit, SharedSearch, WorkerOutcome, record_previous_search, run_search_team,
-    run_worker_team, select_worker_outcome, uses_instability_scaling,
+    HardLimit, SharedSearch, WorkerOutcome, prepare_root, run_search_team, run_worker_team,
+    select_worker_outcome, summarize_worker_outcomes,
 };
 use crate::search::alphabeta::time::{
     FallingEvalCoefficients, InstabilityScaling, PreviousSearch, TimeEffortCoefficients,
@@ -719,6 +719,32 @@ fn worker_count(count: usize) -> NonZeroUsize {
     NonZeroUsize::new(count).expect("test worker count must be non-zero")
 }
 
+/// 現在のワーカーが持つ入力を、反復の照合に渡す。
+fn path_repetition(searcher: &Searcher<'_>, key: u64) -> Option<RepetitionMatch> {
+    searcher.repetition_history.find_repetition(
+        &searcher.path_keys,
+        searcher.null_move_boundary,
+        key,
+    )
+}
+
+fn idle_shared_search<'a>(
+    external_stop: &'a AtomicBool,
+    clock: &'a dyn SearchClock,
+) -> SharedSearch<'a> {
+    SharedSearch {
+        external_stop,
+        team_stop: AtomicBool::new(false),
+        stop_reason: AtomicU8::new(0),
+        total_nodes: AtomicU64::new(0),
+        best_move_changes: AtomicU64::new(0),
+        increase_depth: AtomicBool::new(true),
+        node_limit: None,
+        clock,
+        hard_limit: None,
+    }
+}
+
 /// 検証済み入力で非同期探索を開始するテスト用ヘルパ。
 fn start(
     snapshot: SearchSnapshot,
@@ -727,6 +753,24 @@ fn start(
     threads: NonZeroUsize,
     tt: TranspositionTable,
 ) -> SearchHandle {
+    start_with_clock(
+        snapshot,
+        limits,
+        search_id,
+        threads,
+        tt,
+        Arc::new(crate::search::clock::MonotonicClock::new()),
+    )
+}
+
+fn start_with_clock(
+    snapshot: SearchSnapshot,
+    limits: SearchLimits,
+    search_id: u64,
+    threads: NonZeroUsize,
+    tt: TranspositionTable,
+    clock: Arc<dyn SearchClock>,
+) -> SearchHandle {
     start_search_with_clock(
         crate::search::alphabeta::Engine {
             settings: Settings::Native {
@@ -734,7 +778,7 @@ fn start(
             },
             evaluation: None,
             transposition_table: Some(tt),
-            histories: crate::search::HistoryTables::new(threads),
+            histories: Some(crate::search::HistoryTables::new(threads)),
             threads,
         },
         Arc::clone(shared_test_network()),
@@ -742,7 +786,7 @@ fn start(
         limits,
         search_id,
         false,
-        Arc::new(crate::search::clock::MonotonicClock::new()),
+        clock,
     )
 }
 
@@ -965,7 +1009,7 @@ fn start_ponder(limits: SearchLimits, threads: usize) -> SearchHandle {
             },
             evaluation: None,
             transposition_table: Some(small_tt()),
-            histories: crate::search::HistoryTables::new(worker_count(threads)),
+            histories: Some(crate::search::HistoryTables::new(worker_count(threads))),
             threads: worker_count(threads),
         },
         Arc::clone(shared_test_network()),
@@ -1052,6 +1096,31 @@ fn previous_lines(previous: Option<(Move, i32)>, pv: &[Move]) -> Vec<RootLine> {
             pv: pv.to_vec(),
         })
         .collect()
+}
+
+fn worker_outcome(
+    worker_index: usize,
+    depth: u32,
+    nodes: u64,
+    lines: Vec<RootLine>,
+) -> WorkerOutcome {
+    let first = &lines[0];
+    WorkerOutcome {
+        partial_score: None,
+        returned_move_average: (depth > 0).then_some(first.score),
+        time_reduction: (worker_index == 0).then_some(1000),
+        worker_index,
+        result: SearchResult {
+            #[cfg(feature = "search-stats")]
+            stats: crate::search::SearchStats::default(),
+            best_move: first.mv,
+            score: first.score,
+            depth,
+            nodes,
+        },
+        lines,
+        nodes,
+    }
 }
 
 fn evaluate<'a>(weights: impl Into<SearchWeights<'a>>, position: &Position) -> i32 {

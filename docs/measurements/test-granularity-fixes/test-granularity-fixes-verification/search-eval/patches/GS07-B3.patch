@@ -1,0 +1,21 @@
+--- a/crates/minase/src/search/alphabeta/team.rs
++++ b/crates/minase/src/search/alphabeta/team.rs
+@@ -364,6 +364,7 @@
+         .and_then(|limits| limits.nodes)
+         .map(NonZeroU64::get);
+     let (time_budget, instability_scaling) = prepare_root(histories, threads, limits, ponder);
++    histories.pawn.clear();
+     tt.new_search();
+     let shared = SharedSearch {
+         external_stop,
+--- a/crates/minase/src/search/alphabeta/history.rs
++++ b/crates/minase/src/search/alphabeta/history.rs
+@@ -167,7 +167,7 @@
+         }
+     }
+ 
+-    fn clear(&self) {
++    pub(super) fn clear(&self) {
+         for value in &self.values {
+             value.store(PAWN_HISTORY_INITIAL, Ordering::Relaxed);
+         }

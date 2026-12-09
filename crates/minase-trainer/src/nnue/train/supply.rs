@@ -7,7 +7,10 @@
 
 use crate::{
     data::{Dataset, SpillRecord, epoch_permutation},
-    nnue::data::{self, BatchSlot, FeatureSet, build_targets},
+    nnue::{
+        bench::measure_interval,
+        data::{self, BatchSlot, FeatureSet, build_targets},
+    },
 };
 use std::{
     fmt,
@@ -16,7 +19,7 @@ use std::{
         mpsc::{Receiver, sync_channel},
     },
     thread,
-    time::Instant,
+    time::{Duration, Instant},
 };
 
 pub(super) type ThreadError = Box<dyn std::error::Error + Send + Sync>;
@@ -100,10 +103,11 @@ impl Build<'_> {
         workers: usize,
         seed: u64,
         steps: usize,
+        now: &impl Fn() -> Instant,
         mut update: impl FnMut(Batch) -> super::Result<()>,
-    ) -> super::Result<(f64, f64)> {
+    ) -> super::Result<(Duration, Duration)> {
         if steps == 0 {
-            return Ok((0.0, 0.0));
+            return Ok((Duration::ZERO, Duration::ZERO));
         }
         let training = dataset.training_indices();
         let full_batches = training
@@ -117,7 +121,7 @@ impl Build<'_> {
         let mut permutations = Vec::new();
         permutations.try_reserve_exact(epochs)?;
         permutations.push(epoch_permutation(training, seed, 1));
-        let started = Instant::now();
+        let started = now();
         for epoch in 2..=epochs {
             permutations.push(epoch_permutation(training, seed, epoch as u64));
         }
@@ -126,37 +130,38 @@ impl Build<'_> {
             workers,
             deadline: None,
         };
-        let supply_started = Instant::now();
-        let batches = order
-            .indexed(
-                steps,
-                |index| {
-                    let start = (index % full_batches) * self.batch;
-                    &permutations[index / full_batches][start..start + self.batch]
-                },
-                |indices| Ok(self.one(dataset, indices)?),
-                |batches| {
-                    let mut prepared = Vec::new();
-                    prepared.try_reserve_exact(steps)?;
-                    for _ in 0..steps {
-                        if batches.use_next(|batch| prepared.push(batch))?.is_none() {
-                            return Err(super::Error::Invalid(
-                                "batch worker stopped before completing the benchmark",
-                            )
-                            .into());
+        let (batches, supply) = measure_interval(now, || {
+            order
+                .indexed(
+                    steps,
+                    |index| {
+                        let start = (index % full_batches) * self.batch;
+                        &permutations[index / full_batches][start..start + self.batch]
+                    },
+                    |indices| Ok(self.one(dataset, indices)?),
+                    |batches| {
+                        let mut prepared = Vec::new();
+                        prepared.try_reserve_exact(steps)?;
+                        for _ in 0..steps {
+                            if batches.use_next(|batch| prepared.push(batch))?.is_none() {
+                                return Err(super::Error::Invalid(
+                                    "batch worker stopped before completing the benchmark",
+                                )
+                                .into());
+                            }
                         }
-                    }
-                    Ok(prepared)
-                },
-            )
-            .and_then(|batches| batches)
-            .map_err(caller_error)?;
-        let supply_seconds = supply_started.elapsed().as_secs_f64();
+                        Ok(prepared)
+                    },
+                )
+                .and_then(|batches| batches)
+                .map_err(caller_error)
+        });
+        let batches = batches?;
         drop(permutations);
         for batch in batches {
             update(batch)?;
         }
-        Ok((supply_seconds, started.elapsed().as_secs_f64()))
+        Ok((supply, now().duration_since(started)))
     }
 }
 
@@ -384,21 +389,46 @@ struct Window {
     ready: Condvar,
 }
 
+/// 仕事の受付判定。`Stopped`と`Expired`は受付を終え、`Wait`は空きを待ち、`Admitted`は仕事を許可する。
+#[derive(Debug, PartialEq, Eq)]
+enum Admission {
+    Stopped,
+    Wait,
+    Expired,
+    Admitted,
+}
+
 impl Window {
     fn expired(&self) -> bool {
         self.deadline
             .is_some_and(|deadline| Instant::now() >= deadline)
     }
 
+    // `state`のロックを持つ呼び出し元が使う非ブロッキングの判定。
+    // 停止の要求を先に見て、仕事番号と返却済みの数の差が上限以上なら空きを待つ。
+    // 枠が空いている場合にだけ学習の時間予算を確かめ、予算が残っていれば許可する。
+    fn admission(&self, state: &State, index: usize) -> Admission {
+        if state.stopped {
+            Admission::Stopped
+        } else if index.saturating_sub(state.released) >= self.limit {
+            Admission::Wait
+        } else if self.expired() {
+            Admission::Expired
+        } else {
+            Admission::Admitted
+        }
+    }
+
+    // 空きを待って起きたら、ロックを取り直した状態で同じ判定を繰り返す。
     fn admit(&self, index: usize) -> Result<bool, WindowPoisoned> {
-        let state = self.state.lock().map_err(|_| WindowPoisoned)?;
-        let state = self
-            .ready
-            .wait_while(state, |state| {
-                !state.stopped && index.saturating_sub(state.released) >= self.limit
-            })
-            .map_err(|_| WindowPoisoned)?;
-        Ok(!state.stopped && !self.expired())
+        let mut state = self.state.lock().map_err(|_| WindowPoisoned)?;
+        loop {
+            match self.admission(&state, index) {
+                Admission::Stopped | Admission::Expired => return Ok(false),
+                Admission::Wait => state = self.ready.wait(state).map_err(|_| WindowPoisoned)?,
+                Admission::Admitted => return Ok(true),
+            }
+        }
     }
 
     fn running(&self) -> Result<bool, WindowPoisoned> {
@@ -442,10 +472,7 @@ mod tests {
     use super::*;
     use std::{
         panic::{AssertUnwindSafe, catch_unwind},
-        sync::{
-            atomic::{AtomicUsize, Ordering::SeqCst},
-            mpsc::channel,
-        },
+        sync::atomic::{AtomicUsize, Ordering::SeqCst},
         time::Duration,
     };
 
@@ -519,62 +546,44 @@ mod tests {
 
     #[test]
     fn bounds_work_started_before_the_consumer_returns_a_slot() {
-        let workers = 3;
-        let limit = 2 * workers;
-        let count = 21;
-        for streamed in [false, true] {
-            let live = AtomicUsize::new(0);
-            let peak = AtomicUsize::new(0);
-            let (started, starts) = channel();
-            let begin = |i| {
-                let in_flight = live.fetch_add(1, SeqCst) + 1;
-                peak.fetch_max(in_flight, SeqCst);
-                started.send(i).unwrap();
-                i
-            };
-            let consume = |batches: &mut Ordered<'_, usize>| -> ThreadResult<()> {
-                for index in 0..count {
-                    required(batches.use_next(|i| {
-                        assert_eq!(i, index);
-                        if index == 0 {
-                            let mut admitted: Vec<_> = (0..limit)
-                                .map(|_| starts.recv_timeout(Duration::from_secs(5)).unwrap())
-                                .collect();
-                            admitted.sort_unstable();
-                            assert!(admitted.into_iter().eq(0..limit));
-                            assert!(starts.recv_timeout(Duration::from_millis(10)).is_err());
-                        }
-                        live.fetch_sub(1, SeqCst);
-                    })?)?;
-                }
-                Ok(())
-            };
-            if streamed {
-                let mut next = 0;
-                order(workers)
-                    .streamed(
-                        count,
-                        || {
-                            assert!(next < count, "read past the end of the interval");
-                            let i = begin(next);
-                            next += 1;
-                            Ok(Some(i))
-                        },
-                        Ok,
-                        consume,
-                    )
-                    .unwrap()
-                    .unwrap();
-                assert_eq!(next, count);
-            } else {
-                order(workers)
-                    .indexed(count, |i| i, |i| Ok(begin(i)), consume)
-                    .unwrap()
-                    .unwrap();
-            }
-            assert_eq!(live.load(SeqCst), 0);
-            assert_eq!(peak.load(SeqCst), limit);
-        }
+        // With three workers, indices 0 through 5 fit in the initial window.
+        order(3)
+            .indexed(
+                7,
+                |i| i,
+                Ok,
+                |batches| {
+                    let window = batches.window;
+                    let admission = |index| window.admission(&window.state.lock().unwrap(), index);
+                    assert_eq!(admission(5), Admission::Admitted);
+                    let batch = batches
+                        .use_next(|i| {
+                            assert_eq!(admission(6), Admission::Wait);
+                            i
+                        })
+                        .unwrap();
+                    assert_eq!(admission(6), Admission::Admitted);
+                    assert_eq!(batch, Some(0));
+                },
+            )
+            .unwrap();
+    }
+
+    #[test]
+    fn admission_prioritizes_stop_then_capacity_then_deadline() {
+        let window = Window {
+            limit: 1,
+            deadline: Some(Instant::now()),
+            state: Mutex::default(),
+            ready: Condvar::new(),
+        };
+        let mut state = window.state.lock().unwrap();
+        assert_eq!(window.admission(&state, 1), Admission::Wait);
+        assert_eq!(window.admission(&state, 0), Admission::Expired);
+
+        state.stopped = true;
+        assert_eq!(window.admission(&state, 1), Admission::Stopped);
+        assert_eq!(window.admission(&state, 0), Admission::Stopped);
     }
 
     struct Live<'a>(&'a AtomicUsize);

@@ -1,0 +1,11 @@
+--- a/crates/minase/src/eval/pst/format.rs
++++ b/crates/minase/src/eval/pst/format.rs
+@@ -121,7 +121,7 @@
+             });
+         }
+         let rank = read_u32(bytes, fm_offset);
+-        if rank != 0 && rank != FM_RANK as u32 {
++        if rank > FM_RANK as u32 {
+             return Err(Error::UnexpectedFmRank { actual: rank });
+         }
+         let expected_length = fm_offset + 8 + rank as usize * (1 + FEATURE_COUNT * 2);

@@ -1,0 +1,12 @@
+diff --git a/tools/train/zero/minase_zero/train.py b/tools/train/zero/minase_zero/train.py
+--- a/tools/train/zero/minase_zero/train.py
++++ b/tools/train/zero/minase_zero/train.py
+@@ -779,7 +779,7 @@
+ 
+ 
+ def _update_order_digest(previous: str, ordinals: NDArray[np.int64]) -> str:
+-    return hashlib.sha256(bytes.fromhex(previous) + ordinals.astype("<i8", copy=False).tobytes()).hexdigest()
++    return hashlib.sha256(bytes.fromhex(previous) + np.sort(ordinals).astype("<i8", copy=False).tobytes()).hexdigest()
+ 
+ 
+ def _run(

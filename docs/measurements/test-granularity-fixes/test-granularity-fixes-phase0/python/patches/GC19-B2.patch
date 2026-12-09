@@ -1,0 +1,14 @@
+diff --git a/tools/train/zero/minase_zero/train.py b/tools/train/zero/minase_zero/train.py
+--- a/tools/train/zero/minase_zero/train.py
++++ b/tools/train/zero/minase_zero/train.py
+@@ -804,9 +804,9 @@
+         )
+         torch.nn.utils.clip_grad_norm_(model.parameters(), config["clip_grad_norm"], error_if_nonfinite=True)
+         lr = learning_rate(config["lr"], state["optimizer_steps"])
++        optimizer.step()
+         for group in optimizer.param_groups:
+             group["lr"] = lr
+-        optimizer.step()
+         _accumulate(state["loss_sums"], losses, 1)
+         _accumulate(interval_sums, losses, 1)
+         state["positions_seen"] += batch_size

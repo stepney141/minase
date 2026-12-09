@@ -1,0 +1,27 @@
+--- a/crates/minase/src/search/alphabeta/searcher.rs
++++ b/crates/minase/src/search/alphabeta/searcher.rs
+@@ -81,19 +81,11 @@
+                 .rposition(|&past| past == key)
+                 .map(|index| RepetitionMatch::Path(boundary + index));
+         }
+-        path_keys
+-            .iter()
+-            .rposition(|&past| past == key)
+-            .map(RepetitionMatch::Path)
+-            .or_else(|| {
+-                if !self.may_contain(key) {
+-                    return None;
+-                }
+-                self.keys
+-                    .iter()
+-                    .rposition(|&past| past == key)
+-                    .map(RepetitionMatch::History)
+-            })
++        self.may_contain(key)
++            .then(|| self.keys.iter().rposition(|&past| past == key))
++            .flatten()
++            .map(RepetitionMatch::History)
++            .or_else(|| path_keys.iter().rposition(|&past| past == key).map(RepetitionMatch::Path))
+     }
+ }
+ 

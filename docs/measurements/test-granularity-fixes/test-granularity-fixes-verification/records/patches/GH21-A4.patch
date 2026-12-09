@@ -1,0 +1,12 @@
+diff --git a/crates/minase/src/bin/minase/zero_selfplay/game.rs b/crates/minase/src/bin/minase/zero_selfplay/game.rs
+--- a/crates/minase/src/bin/minase/zero_selfplay/game.rs
++++ b/crates/minase/src/bin/minase/zero_selfplay/game.rs
+@@ -193,7 +193,7 @@
+         if self.no_resign {
+             let minimum = &mut self.min_values[side as usize];
+             *minimum = Some(match *minimum {
+-                Some(previous) => previous.min(value),
++                Some(previous) => previous.max(value),
+                 None => value,
+             });
+         }

@@ -1,0 +1,11 @@
+--- a/crates/minase/src/eval/pst/fm.rs
++++ b/crates/minase/src/eval/pst/fm.rs
+@@ -192,7 +192,7 @@
+             .zip(self.signs)
+             .map(|(&a, d)| i64::from(a * i32::from(d)) * i64::from(a))
+             .sum();
+-        square_sum - accumulator.self_sum
++        square_sum + accumulator.self_sum
+     }
+ }
+ 

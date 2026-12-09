@@ -426,73 +426,59 @@ fn ponder_ignores_time_until_hit_but_obeys_depth_and_nodes() {
     }
 }
 
-/// ワーカー数の不一致で履歴表を作り直しても、開始した先読みの印を新しい表に立てる。
 #[test]
-fn ponder_sets_mark_after_worker_count_rebuild() {
-    let position = bare_kings();
-    let root_moves = legal_moves(&position);
-    let threads = worker_count(2);
-    let mut histories = crate::search::HistoryTables::new(worker_count(1));
-    assert!(!histories.previous_search.ponder_search_started);
-
-    let _ = run_search_team(
-        test_network().into(),
-        &position,
-        engine_rules(),
-        SearchRepetition::R1 {
-            consecutive_attacking_moves: [0; 2],
-        },
-        DRAW_SCORE,
-        &root_moves,
-        NonZeroUsize::MIN,
-        &[search_key(&position)],
-        &SearchLimits::new(Some(1), None, Some(1_000), None).unwrap(),
-        &AtomicBool::new(false),
-        threads,
-        &small_tt(),
-        &mut histories,
-        None,
-        &ManualClock::new(Duration::ZERO),
-        &AtomicU64::new(u64::MAX),
-        true,
-    );
-
-    assert_eq!(histories.workers.len(), threads.get());
-    assert!(histories.previous_search.ponder_search_started);
-}
-
-// 的中時刻はスレッド生成前から共有し、最初の通知だけを記録する。
-// 生成前の的中は共有起点を持つハンドルをスレッドなしで構成して厳密に検査する。
-#[test]
-fn ponderhit_records_only_the_first_notification_even_before_worker_start() {
-    let (_sender, events) = mpsc::channel();
+fn spawned_ponder_handle_records_only_the_first_notification() {
     let clock = Arc::new(ManualClock::new(Duration::from_millis(300)));
-    let handle = SearchHandle {
-        events,
-        clock: clock.clone(),
-        hit_ns: Arc::new(AtomicU64::new(u64::MAX)),
-        stop: Arc::new(AtomicBool::new(false)),
-        thread: None,
-    };
+    let handle = SearchHandle::spawn(clock.clone(), true, |_, _, _, _| {
+        Ok(crate::search::Searcher::alpha_beta())
+    });
     handle.ponderhit();
-    let first = handle.hit_ns.load(AtomicOrdering::Relaxed);
-    assert_eq!(first, 300_000_000);
+    assert_eq!(handle.hit_ns.load(AtomicOrdering::Relaxed), 300_000_000);
     clock.set(Duration::from_millis(600));
     handle.ponderhit();
-    assert_eq!(handle.hit_ns.load(AtomicOrdering::Relaxed), first);
-    // 通常探索への通知は時間予算の起点を動かさない。
-    let handle = start(
-        snapshot_for(&Position::initial()),
-        depth_limits(1),
-        701,
-        DEFAULT_THREADS,
-        small_tt(),
-    );
+    assert_eq!(handle.hit_ns.load(AtomicOrdering::Relaxed), 300_000_000);
+    handle.join().unwrap();
+}
+
+#[test]
+fn spawned_handles_begin_with_the_correct_hit_state() {
+    for (ponder, expected) in [(false, 0), (true, u64::MAX)] {
+        let (tx, rx) = mpsc::channel();
+        let handle = SearchHandle::spawn(
+            Arc::new(ManualClock::new(Duration::from_millis(300))),
+            ponder,
+            move |_, hit, _, _| {
+                tx.send(hit.load(AtomicOrdering::Relaxed)).unwrap();
+                Ok(crate::search::Searcher::alpha_beta())
+            },
+        );
+        assert_eq!(rx.recv_timeout(Duration::from_secs(5)).unwrap(), expected);
+        assert_eq!(handle.hit_ns.load(AtomicOrdering::Relaxed), expected);
+        if !ponder {
+            handle.ponderhit();
+            assert_eq!(handle.hit_ns.load(AtomicOrdering::Relaxed), 0);
+        }
+        handle.join().unwrap();
+    }
+}
+
+#[test]
+fn spawned_worker_observes_the_handle_hit_notification() {
+    let (read_tx, read_rx) = mpsc::channel();
+    let (seen_tx, seen_rx) = mpsc::channel();
+    let clock = Arc::new(ManualClock::new(Duration::ZERO));
+    let handle = SearchHandle::spawn(clock.clone(), true, move |_, hit, _, _| {
+        read_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        seen_tx.send(hit.load(AtomicOrdering::Relaxed)).unwrap();
+        Ok(crate::search::Searcher::alpha_beta())
+    });
+    clock.set(Duration::from_millis(42));
     handle.ponderhit();
-    let first = handle.hit_ns.load(AtomicOrdering::Relaxed);
-    assert_eq!(first, 0);
-    let (_, result) = event_reports(drain_raw(&handle));
-    assert_eq!(result.stop_reason, StopReason::DepthCompleted);
+    read_tx.send(()).unwrap();
+    assert_eq!(
+        seen_rx.recv_timeout(Duration::from_secs(5)).unwrap(),
+        42_000_000
+    );
     handle.join().unwrap();
 }
 
@@ -790,7 +776,8 @@ fn ponder_team_adopts_completed_auxiliary_result_after_main_recheck() {
         let mut histories = crate::search::HistoryTables::new(worker_count(2));
         let continuation_history = &histories.continuation;
         let pawn_history = &histories.pawn;
-        let outcomes = run_worker_team(&mut histories.workers, &shared, |worker_index, history| {
+        let worker_histories = &mut histories.workers;
+        let mut outcomes = run_worker_team(worker_histories, &shared, |worker_index, history| {
             let correction_values = new_correction_values();
             let mut continuation_correction =
                 super::super::correction::ContinuationCorrectionHistory::new();
@@ -895,24 +882,27 @@ fn ponder_team_adopts_completed_auxiliary_result_after_main_recheck() {
                 nodes: searcher.nodes,
             }
         });
-        let main = outcomes
-            .iter()
-            .find(|outcome| outcome.worker_index == 0)
-            .unwrap();
-        let adopted = select_worker_outcome(&outcomes);
-        assert_eq!(adopted.worker_index, 1);
-        assert_eq!(adopted.result.depth, 2);
-        assert!(roots.contains(&adopted.result.best_move));
+        let auxiliary = &outcomes[1];
+        let best_move = auxiliary.result.best_move;
         let expected = (
-            adopted.result.score,
-            adopted
+            auxiliary.result.score,
+            auxiliary
                 .returned_move_average
                 .expect("the adopted auxiliary result must have an average"),
         );
-        record_previous_search(&mut histories, adopted, main);
+        let outcome = summarize_worker_outcomes(
+            &mut outcomes,
+            &mut histories.previous_search,
+            shared.nodes(),
+            shared.reason(),
+            shared.clock,
+        );
+        assert_eq!(outcome.result.depth, 2);
+        assert_eq!(outcome.result.best_move, best_move);
+        assert!(roots.contains(&outcome.result.best_move));
         assert_eq!(histories.previous_search.score_and_average, Some(expected));
         assert_eq!(histories.previous_search.time_reduction, 777);
-        assert_eq!(shared.reason(), StopReason::SoftLimit);
+        assert_eq!(outcome.stop_reason, StopReason::SoftLimit);
     }
 }
 
@@ -1055,7 +1045,7 @@ fn four_worker_byoyomi_search_and_ponderhit_return_legal_pv_at_deadline() {
                 },
                 evaluation: None,
                 transposition_table: Some(small_tt()),
-                histories: crate::search::HistoryTables::new(worker_count(4)),
+                histories: Some(crate::search::HistoryTables::new(worker_count(4))),
                 threads: worker_count(4),
             },
             Arc::clone(shared_test_network()),
@@ -1080,7 +1070,12 @@ fn four_worker_byoyomi_search_and_ponderhit_return_legal_pv_at_deadline() {
             clock.set(Duration::from_millis(270));
         }
         let (_, result) = event_reports(drain_raw(&handle));
-        handle.join().unwrap();
+        assert!(matches!(
+            handle.events().recv_timeout(Duration::from_secs(1)),
+            Err(mpsc::RecvTimeoutError::Disconnected)
+        ));
+        let returned = handle.join().unwrap();
+        assert_eq!(returned.transposition_table().unwrap().generation(), 1);
         assert_eq!(
             result.elapsed,
             Duration::from_millis(if ponder { 1270 } else { 270 })

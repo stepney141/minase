@@ -40,7 +40,7 @@
 5本の学習は、2つの説明のどちらかを証明するものではない。
 学習率を変えて改善すれば、それ自体が採用候補になり、第1の説明を支持する証拠になる。
 改善しなければ、試した5つの設定の範囲では学習率で改善しないという結論にとどめ、第2の説明を調べる条件つきの実験へ進む。
-隠れ層を加える[NNUEの隠れ層と位相補間の出力](../nnue-hidden-layer.md)は表現力を増やす変更であり、過学習が主な原因なら表現力を増やしても検証損失は下がりにくい。このため本書の結論は、同書の結果を読むときの手がかりにもなる。
+隠れ層を加える[NNUEの隠れ層と位相補間の出力](nnue-hidden-layer.md)は表現力を増やす変更であり、過学習が主な原因なら表現力を増やしても検証損失は下がりにくい。このため本書の結論は、同書の結果を読むときの手がかりにもなる。
 
 本書で使う指標の意味は次のとおりである。
 損失は、ネットの出力を勝率に換算した値と教師値（探索値を勝率に換算した値）の二値交差エントロピーである。
@@ -64,7 +64,7 @@
 - 検証損失に応じて学習率を下げ、最良の重みへ巻き戻すnewbob型（やねうら王の旧学習器）。AdamWの1次と2次のモーメントの巻き戻し、減衰後の試行期間、早期終了との優先順位という設計が要るので、本書の5本で学習率による改善が見えた場合に限って次の段階として検討する。
 - 最適化器の変更（Ranger、RAdamなど）と損失関数の変更。
 - 学習率の群ごとの比の変更と、重み減衰の係数の変更。
-- 隠れ層、出力バケット、駒除去差分の補助損失の扱い。これらは[NNUEの隠れ層と位相補間の出力](../nnue-hidden-layer.md)が扱う。
+- 隠れ層、出力バケット、駒除去差分の補助損失の扱い。これらは[NNUEの隠れ層と位相補間の出力](nnue-hidden-layer.md)が扱う。
 
 ## 依存関係
 
@@ -169,7 +169,7 @@ STCが`H1`、または上限に達してLLRが0以上なら、LTC（`time=60000+
 (b) の場合に限り、`--train-subsample`を加えて、k = 4で`games`と`positions`の2本を学ぶ。
 訓練局面は約2,070万局面になり、1本あたり約10〜30分と見込む。
 完了条件は、2本の最良の検証損失と抽出列のハッシュが記録され、多様性の不足を支持するかどうかの結論が書かれていることである。
-この結論は採否の測定を伴わず、[NNUEの隠れ層と位相補間の出力](../nnue-hidden-layer.md)と世代反復の設計への入力として使う。
+この結論は採否の測定を伴わず、[NNUEの隠れ層と位相補間の出力](nnue-hidden-layer.md)と世代反復の設計への入力として使う。
 
 ## 検証
 
@@ -189,7 +189,7 @@ STCが`H1`、または上限に達してLLRが0以上なら、LTC（`time=60000+
 
 ## 参考資料
 
-- [NNUEの共通土台と初代のネットによるPST＋FMの完全代替](nnue-replacement.md)、[Rust製NNUE学習器（GPU）](nnue-trainer-rust.md)、[NNUEの隠れ層と位相補間の出力](../nnue-hidden-layer.md)
+- [NNUEの共通土台と初代のネットによるPST＋FMの完全代替](nnue-replacement.md)、[Rust製NNUE学習器（GPU）](nnue-trainer-rust.md)、[NNUEの隠れ層と位相補間の出力](nnue-hidden-layer.md)
 - 手引き[NNUEの学習](../../guides/nnue-training.md)
 - [NNUEの学習の記録](../../measurements/nnue-replacement/nnue-replacement-training.md)、[Rust製学習器の検査の記録](../../measurements/nnue-trainer-rust/nnue-trainer-rust-checks.md)
 - tatara（[SH11235/tatara](https://github.com/SH11235/tatara)、コミット`db08ed2`）: `crates/nnue-train/src/schedule.rs`（7種類の形、warmup）、`docs/decisions/2026-05-31-ckpt-lr-horizon.md`（総長のチェックポイント保存）、`bins/nnue_train/src/cli.rs`（既定値: 8.75×10⁻⁴、step、0.992、1 superbatch = 6,104更新）

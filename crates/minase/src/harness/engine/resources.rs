@@ -1,6 +1,5 @@
 //! エンジンのCPU時間と最大常駐メモリの取得。
 
-use crate::harness::engine::process::EngineProcess;
 #[cfg(target_os = "linux")]
 use procfs::process::Process;
 
@@ -13,16 +12,9 @@ pub(in crate::harness) struct EngineResourceUsage {
     pub(in crate::harness) peak_rss_bytes: Option<u64>,
 }
 
-impl EngineProcess {
-    /// 子プロセスが終了する前にCPU時間と最大常駐メモリを読み取る。
-    pub(in crate::harness) fn resource_usage(&self) -> EngineResourceUsage {
-        process_resource_usage(self.child.id())
-    }
-}
-
 /// Linuxのprocfsからプロセス全体の資源使用量を読み取る。
 #[cfg(target_os = "linux")]
-fn process_resource_usage(pid: u32) -> EngineResourceUsage {
+pub(super) fn process_resource_usage(pid: u32) -> EngineResourceUsage {
     let Ok(pid) = i32::try_from(pid) else {
         return EngineResourceUsage::default();
     };
@@ -58,7 +50,7 @@ fn resource_usage_from_counters(
 
 /// procfsがないOSでは欠測を明示する。
 #[cfg(not(target_os = "linux"))]
-const fn process_resource_usage(_pid: u32) -> EngineResourceUsage {
+pub(super) const fn process_resource_usage(_pid: u32) -> EngineResourceUsage {
     EngineResourceUsage {
         cpu_time_ns: None,
         peak_rss_bytes: None,

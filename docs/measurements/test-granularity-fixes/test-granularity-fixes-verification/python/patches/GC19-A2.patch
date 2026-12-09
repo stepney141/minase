@@ -1,0 +1,12 @@
+diff --git a/tools/train/zero/minase_zero/train.py b/tools/train/zero/minase_zero/train.py
+--- a/tools/train/zero/minase_zero/train.py
++++ b/tools/train/zero/minase_zero/train.py
+@@ -445,7 +445,7 @@
+ 
+ def learning_rate(base: float, optimizer_steps: int) -> float:
+     """ランダム初期化から250更新で基準の学習率まで線形に上げ、その後は保つ。"""
+-    return base * min(1.0, (optimizer_steps + 1) / WARMUP_STEPS)
++    return base * ((optimizer_steps + 1) / WARMUP_STEPS)
+ 
+ 
+ def _sparse_indices(

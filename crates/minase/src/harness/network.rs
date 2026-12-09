@@ -89,6 +89,27 @@ pub enum NetworkError {
     },
 }
 
+impl NetworkError {
+    /// Verifies that the engine's report matches the saved checksum, including its absence.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Self::Mismatch`] if the reported and recorded values differ.
+    pub fn verify_checksum(
+        recorded: &Option<NetworkSha256>,
+        received: Option<NetworkSha256>,
+    ) -> Result<(), Self> {
+        if received == *recorded {
+            Ok(())
+        } else {
+            Err(Self::Mismatch {
+                recorded: recorded.clone(),
+                received,
+            })
+        }
+    }
+}
+
 fn checksum_text(value: &Option<NetworkSha256>) -> &str {
     match value {
         Some(value) => &value.0,

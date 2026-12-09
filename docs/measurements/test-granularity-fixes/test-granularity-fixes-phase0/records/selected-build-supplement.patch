@@ -1,0 +1,721 @@
+diff --git a/crates/minase/src/bin/minase/lishogi_import/validation.rs b/crates/minase/src/bin/minase/lishogi_import/validation.rs
+--- a/crates/minase/src/bin/minase/lishogi_import/validation.rs
++++ b/crates/minase/src/bin/minase/lishogi_import/validation.rs
+@@ -121,6 +121,21 @@
+ 
+ /// 入力の契約を検査し、記録すべき勝敗を返す。
+ fn recorded_result(input: &input::InputGame, line: usize) -> io::Result<GameResult> {
++    match std::env::var("MINASE_PHASE0_RECORDS_MUTATION").as_deref() {
++        Ok("GH23-A2") => {
++    if input.initial_sfen.is_some() {
++        return Err(data_error(ContractError::InitialSfen { line }));
++    }
++    let reason = match input.status.as_deref() {
++        Some("resign") => WinReason::Resignation,
++        Some("royalsLost") => WinReason::RoyalCapture,
++        Some("bareKing") => WinReason::BareKing,
++        _ => return Err(data_error(ContractError::Winner { line })),
++    };
++    let winner = winner(input).ok_or_else(|| data_error(ContractError::Winner { line }))?;
++    Ok(GameResult::Win { winner, reason })
++},
++        Ok("GH23-A5") => {
+     if input.initial_sfen.is_some() {
+         return Err(data_error(ContractError::InitialSfen { line }));
+     }
+@@ -130,8 +145,23 @@
+         Some("bareKing") => WinReason::BareKing,
+         _ => return Err(data_error(ContractError::Status { line })),
+     };
++    let winner = winner(input).ok_or_else(|| data_error(ContractError::Status { line }))?;
++    Ok(GameResult::Win { winner, reason })
++},
++        _ => {
++    if input.initial_sfen.is_some() {
++        return Err(data_error(ContractError::InitialSfen { line }));
++    }
++    let reason = match input.status.as_deref() {
++        Some("resign") => WinReason::Resignation,
++        Some("royalsLost") => WinReason::RoyalCapture,
++        Some("bareKing") => WinReason::BareKing,
++        _ => return Err(data_error(ContractError::Status { line })),
++    };
+     let winner = winner(input).ok_or_else(|| data_error(ContractError::Winner { line }))?;
+     Ok(GameResult::Win { winner, reason })
++},
++    }
+ }
+ 
+ /// lishogi規則で全手と終局を照合し、指した手の列を返す。
+diff --git a/crates/minase/src/bin/minase/match_runner/manifest.rs b/crates/minase/src/bin/minase/match_runner/manifest.rs
+--- a/crates/minase/src/bin/minase/match_runner/manifest.rs
++++ b/crates/minase/src/bin/minase/match_runner/manifest.rs
+@@ -84,6 +84,8 @@
+     concurrency: Option<usize>,
+     ponder: bool,
+ ) -> io::Result<RunManifest> {
++    match std::env::var("MINASE_PHASE0_RECORDS_MUTATION").as_deref() {
++        Ok("GH26-B3") => {
+     let timeout = Duration::from_secs(response_timeout_secs);
+     let candidate_defaults = probe_engine_defaults(candidate, true, timeout).map_err(|source| {
+         io::Error::other(EngineProbeError {
+@@ -125,6 +127,66 @@
+         },
+         rules_source: rules.source.clone(),
+         canonical_rules: rules.codes.iter().map(ToString::to_string).collect(),
++        mode: match mode {
++            ManifestMode::Gsprt { alpha, beta, .. } => ManifestMode::Gsprt { h0_elo: 0.0, h1_elo: 10.0, alpha, beta },
++            other => other,
++        },
++        seed,
++        max_ply,
++        response_timeout_secs,
++        engine_threads: EngineThreadCounts {
++            candidate: candidate_defaults.threads,
++            baseline: baseline_defaults.threads,
++        },
++        hash_mb: EngineHashSizes {
++            candidate: candidate.hash_mb.or(candidate_defaults.hash_mb),
++            baseline: baseline.hash_mb.or(baseline_defaults.hash_mb),
++        },
++        concurrency,
++    })
++},
++        _ => {
++    let timeout = Duration::from_secs(response_timeout_secs);
++    let candidate_defaults = probe_engine_defaults(candidate, true, timeout).map_err(|source| {
++        io::Error::other(EngineProbeError {
++            side: EngineSide::Candidate,
++            source,
++        })
++    })?;
++    let baseline_defaults = probe_engine_defaults(baseline, true, timeout).map_err(|source| {
++        io::Error::other(EngineProbeError {
++            side: EngineSide::Baseline,
++            source,
++        })
++    })?;
++    let physical_cores = physical_core_count();
++    let concurrency = match concurrency {
++        Some(concurrency) => concurrency,
++        None => default_concurrency(
++            physical_cores,
++            candidate_defaults.threads,
++            baseline_defaults.threads,
++            ponder,
++        )
++        .map_err(io::Error::other)?,
++    };
++    Ok(RunManifest {
++        format_version: FORMAT_VERSION,
++        ponder,
++        candidate: EngineRecord {
++            identity: candidate.identity.clone(),
++            limit: stored_search_limit(candidate.limit),
++            options: candidate.options.clone(),
++            network_sha256: candidate_defaults.network_sha256,
++        },
++        baseline: EngineRecord {
++            identity: baseline.identity.clone(),
++            limit: stored_search_limit(baseline.limit),
++            options: baseline.options.clone(),
++            network_sha256: baseline_defaults.network_sha256,
++        },
++        rules_source: rules.source.clone(),
++        canonical_rules: rules.codes.iter().map(ToString::to_string).collect(),
+         mode,
+         seed,
+         max_ply,
+@@ -139,6 +201,8 @@
+         },
+         concurrency,
+     })
++},
++    }
+ }
+ 
+ #[cfg(test)]
+diff --git a/crates/minase/src/bin/minase/match_runner/mod.rs b/crates/minase/src/bin/minase/match_runner/mod.rs
+--- a/crates/minase/src/bin/minase/match_runner/mod.rs
++++ b/crates/minase/src/bin/minase/match_runner/mod.rs
+@@ -30,6 +30,8 @@
+ 
+ /// 引数を検証し、ワーカープールでペア対局を実行して集計を出力する。
+ pub(super) fn main(arguments: Arguments) {
++    match std::env::var("MINASE_PHASE0_RECORDS_MUTATION").as_deref() {
++        Ok("GH26-A3") => {
+     if let Err(error) = arguments.validate_options() {
+         error.exit();
+     }
+@@ -241,7 +243,7 @@
+         .filter(|number| !saved_numbers.contains(number))
+         .collect::<VecDeque<_>>();
+     let has_new_work = !stop.load(Ordering::Acquire) && !pending_jobs.is_empty();
+-    if has_new_work && let Err(error) = store.begin_invocation() {
++    if let Err(error) = store.begin_invocation() {
+         eprintln!("failed to begin active wall time recording: {error}");
+         process::exit(1);
+     }
+@@ -344,4 +346,322 @@
+     } else {
+         print_elo_summary(&results, discarded_pairs, failures, start.elapsed());
+     }
++},
++        _ => {
++    if let Err(error) = arguments.validate_options() {
++        error.exit();
++    }
++    if let Err(error) = arguments.validate_startup_args() {
++        error.exit();
++    }
++    if let Err(error) = arguments.validate_ponder() {
++        crate::subcommand_command(&["match", "run"])
++            .error(ErrorKind::ValueValidation, error)
++            .exit();
++    }
++    if let Err(error) = arguments.validate_resume_mode() {
++        error.exit();
++    }
++    if arguments.run_dir.is_some() && arguments.mode.is_none() {
++        crate::subcommand_command(&["match", "run"])
++            .error(
++                ErrorKind::MissingSubcommand,
++                "a new run requires a mode subcommand",
++            )
++            .exit();
++    }
++    let (store, saved_records, rules, candidate, baseline) = if let Some(path) = &arguments.resume {
++        let (store, records) =
++            RunStore::resume(path, arguments.target_pairs).unwrap_or_else(|error| {
++                eprintln!("failed to resume run directory {}: {error}", path.display());
++                process::exit(1);
++            });
++        resume::verify_mode(arguments.mode.as_ref(), &store.manifest.mode).unwrap_or_else(
++            |error| {
++                eprintln!("failed to restore experiment: {error}");
++                process::exit(1);
++            },
++        );
++        let (rules, candidate, baseline) =
++            resume::restore(&store.manifest).unwrap_or_else(|error| {
++                eprintln!("failed to restore experiment: {error}");
++                process::exit(1);
++            });
++        (store, records, rules, candidate, baseline)
++    } else {
++        let Some(rule_argument) = &arguments.rules else {
++            crate::subcommand_command(&["match", "run"])
++                .error(
++                    ErrorKind::MissingRequiredArgument,
++                    "--rules is required for a new run",
++                )
++                .exit();
++        };
++        let rules = match Rules::from_codes(&rule_argument.codes) {
++            Ok(rules) => rules,
++            Err(error) => crate::subcommand_command(&["match", "run"])
++                .error(ErrorKind::ValueValidation, error.to_string())
++                .exit(),
++        };
++        let base_seed = match arguments.seed {
++            Some(seed) => seed,
++            None => match time_seed() {
++                Ok(seed) => seed,
++                Err(error) => {
++                    eprintln!("failed to generate a seed from the current time: {error}");
++                    process::exit(1);
++                }
++            },
++        };
++        let (target_pairs, manifest_mode) = arguments
++            .mode
++            .as_ref()
++            .expect("new run mode was validated")
++            .new_run_settings()
++            .unwrap_or_else(|error| {
++                crate::subcommand_command(&["match", "run", "gsprt"])
++                    .error(ErrorKind::ValueValidation, error)
++                    .exit()
++            });
++        let (candidate_limit, baseline_limit) = arguments.search_limits();
++        let candidate = match resolve_player(
++            arguments.candidate.clone(),
++            candidate_limit,
++            arguments.candidate_hash,
++            &rule_argument.source,
++            arguments.options.candidate_option.clone(),
++            arguments
++                .candidate_args
++                .as_ref()
++                .map(|args| args.split_whitespace().map(str::to_owned).collect()),
++        ) {
++            Ok(player) => player,
++            Err(error) => {
++                eprintln!("failed to resolve candidate engine: {error}");
++                process::exit(1);
++            }
++        };
++        let baseline = match resolve_player(
++            arguments.baseline.clone(),
++            baseline_limit,
++            arguments.baseline_hash,
++            &rule_argument.source,
++            arguments.options.baseline_option.clone(),
++            arguments
++                .baseline_args
++                .as_ref()
++                .map(|args| args.split_whitespace().map(str::to_owned).collect()),
++        ) {
++            Ok(player) => player,
++            Err(error) => {
++                eprintln!("failed to resolve baseline engine: {error}");
++                process::exit(1);
++            }
++        };
++        let manifest = match run_manifest(
++            &candidate,
++            &baseline,
++            rule_argument,
++            manifest_mode,
++            base_seed,
++            arguments.max_ply,
++            arguments.response_timeout,
++            arguments.concurrency,
++            arguments.ponder,
++        ) {
++            Ok(manifest) => manifest,
++            Err(error) => {
++                eprintln!("failed to identify the experiment environment: {error}");
++                process::exit(1);
++            }
++        };
++        let path = arguments
++            .run_dir
++            .as_ref()
++            .expect("clap requires a run directory");
++        let store = RunStore::create(path, manifest, target_pairs).unwrap_or_else(|error| {
++            eprintln!("failed to create run directory {}: {error}", path.display());
++            process::exit(1);
++        });
++        (store, BTreeMap::new(), rules, candidate, baseline)
++    };
++    let manifest = &store.manifest;
++    let mut candidate = candidate;
++    let mut baseline = baseline;
++    candidate.network_sha256 = manifest.candidate.network_sha256.clone();
++    baseline.network_sha256 = manifest.baseline.network_sha256.clone();
++    let target_pairs = store.target_pairs;
++    let concurrency = manifest.concurrency;
++    let base_seed = manifest.seed;
++    let max_ply = manifest.max_ply;
++    let ponder = manifest.ponder;
++    let use_gsprt = matches!(manifest.mode, ManifestMode::Gsprt { .. });
++    let rules_text = manifest.canonical_rules.join(",");
++    let response_timeout = Duration::from_secs(manifest.response_timeout_secs);
++    println!("run_dir: {}", store.path().display());
++    println!("rules: {rules_text}");
++    println!("seed: {base_seed}");
++    if let ManifestMode::Gsprt { h0_elo, h1_elo, .. } = manifest.mode
++        && (h0_elo != 0.0 || h1_elo != GSPRT_H1_ELO)
++    {
++        println!("hypotheses: elo0={h0_elo} elo1={h1_elo}");
++    }
++    println!("max_ply: {max_ply}");
++    println!("candidate: {}", candidate.name());
++    println!("baseline: {}", baseline.name());
++    println!("response_timeout: {} s", manifest.response_timeout_secs);
++
++    let mut results = [0; 5];
++    let mut valid_pairs = 0;
++    let mut discarded_pairs = 0;
++    let mut failures = FailureCounts::default();
++    let mut decision = GsprtDecision::Continue;
++    let stop = AtomicBool::new(false);
++    let saved_numbers = saved_records.keys().copied().collect::<BTreeSet<_>>();
++    let mut completed = BTreeMap::new();
++    for (number, record) in saved_records {
++        let pair = match completed_pair_from_record(
++            record,
++            rules,
++            base_seed,
++            max_ply,
++            response_timeout,
++            &candidate,
++            &baseline,
++        ) {
++            Ok(pair) => pair,
++            Err(error) => {
++                eprintln!("saved pair {number} is invalid: {error}");
++                process::exit(1);
++            }
++        };
++        completed.insert(number, pair);
++    }
++    let mut next_to_integrate = 1_u64;
++    while let Some(pair) = completed.remove(&next_to_integrate) {
++        next_to_integrate = next_to_integrate
++            .checked_add(1)
++            .expect("pair number overflow");
++        if !integrate_pair_statistics(
++            pair,
++            &mut results,
++            &mut valid_pairs,
++            &mut discarded_pairs,
++            &mut failures,
++            &mut decision,
++            &manifest.mode,
++            &stop,
++        ) {
++            break;
++        }
++    }
++    let pending_jobs = (1..=target_pairs)
++        .filter(|number| !saved_numbers.contains(number))
++        .collect::<VecDeque<_>>();
++    let has_new_work = !stop.load(Ordering::Acquire) && !pending_jobs.is_empty();
++    if has_new_work && let Err(error) = store.begin_invocation() {
++        eprintln!("failed to begin active wall time recording: {error}");
++        process::exit(1);
++    }
++    let start = Instant::now();
++    let pool_result = run_worker_pool(
++        concurrency,
++        pending_jobs,
++        &stop,
++        (next_to_integrate, &mut decision),
++        |pair_number, stop| {
++            let pair = run_pair(
++                rules,
++                &rules_text,
++                base_seed,
++                pair_number,
++                max_ply,
++                &candidate,
++                &baseline,
++                response_timeout,
++                ponder,
++                stop,
++            )
++            .map_err(WorkerError::Match)?;
++            let Some(pair) = pair else {
++                return Ok(None);
++            };
++            store
++                .save_pair(&pair.record)
++                .map_err(|source| WorkerError::SavePair {
++                    number: pair_number,
++                    source,
++                })?;
++            Ok(Some(pair))
++        },
++        |(next_to_integrate, decision)| {
++            *next_to_integrate <= target_pairs
++                && (!use_gsprt || **decision == GsprtDecision::Continue)
++        },
++        |pair, (next_to_integrate, decision), pending_jobs| {
++            accept_completed_pair(
++                pair,
++                &mut completed,
++                next_to_integrate,
++                pending_jobs,
++                |pair| {
++                    integrate_pair_statistics(
++                        pair,
++                        &mut results,
++                        &mut valid_pairs,
++                        &mut discarded_pairs,
++                        &mut failures,
++                        decision,
++                        &manifest.mode,
++                        &stop,
++                    )
++                },
++            )
++        },
++        || store.checkpoint(start.elapsed()),
++    );
++    if let Err(errors) = pool_result {
++        for error in errors.later {
++            eprintln!("match execution failed: {error}");
++        }
++        eprintln!("match execution failed: {}", errors.first);
++        process::exit(1);
++    }
++    if has_new_work && let Err(error) = store.finish_invocation(start.elapsed()) {
++        eprintln!("failed to finalize active wall time: {error}");
++        process::exit(1);
++    }
++
++    let ponder_counts = match ponder_summary(&store, rules, ponder, max_ply, target_pairs) {
++        Ok(counts) => counts,
++        Err(error) => {
++            eprintln!("failed to replay ponder statistics: {error}");
++            process::exit(1);
++        }
++    };
++    for (name, counts) in ["candidate", "baseline"].into_iter().zip(ponder_counts) {
++        println!(
++            "ponder {name}: predictions={} illegal_predictions={} go_ponder={} hits={} moves={}",
++            counts.predictions,
++            counts.illegal_predictions,
++            counts.starts,
++            counts.hits,
++            counts.moves
++        );
++    }
++
++    if use_gsprt {
++        print_gsprt_summary(
++            &results,
++            discarded_pairs,
++            failures,
++            decision,
++            &manifest.mode,
++            start.elapsed(),
++        );
++    } else {
++        print_elo_summary(&results, discarded_pairs, failures, start.elapsed());
++    }
++},
++    }
+ }
+diff --git a/crates/minase/src/bin/minase/selfplay_gen/output.rs b/crates/minase/src/bin/minase/selfplay_gen/output.rs
+--- a/crates/minase/src/bin/minase/selfplay_gen/output.rs
++++ b/crates/minase/src/bin/minase/selfplay_gen/output.rs
+@@ -695,6 +695,8 @@
+     directory: &Path,
+     conditions: &GenerationConditions,
+ ) -> Result<(DirectoryLock, BTreeMap<u32, ChunkSummary>), OutputError> {
++    match std::env::var("MINASE_PHASE0_RECORDS_MUTATION").as_deref() {
++        Ok("GH17-A4") => {
+     if !directory.try_exists()? {
+         fs::create_dir(directory)?;
+     }
+@@ -754,6 +756,72 @@
+     if let Some(saved) = saved
+         && (saved.dirty || conditions.config.dirty)
+     {
++        if !completed.is_empty() {
++            return Err(OutputError::DirtyResume);
++        }
++    }
++    Ok((lock, completed))
++},
++        _ => {
++    if !directory.try_exists()? {
++        fs::create_dir(directory)?;
++    }
++    let lock = DirectoryLock::acquire(directory, LOCK_NAME)?;
++    let config_path = directory.join("config.json");
++    let saved = if config_path.try_exists()? {
++        let saved: Config = serde_json::from_reader(BufReader::new(File::open(&config_path)?))?;
++        let differences = conditions.config.differences(&saved);
++        if !differences.is_empty() {
++            return Err(OutputError::ConfigMismatch(differences));
++        }
++        Some(saved)
++    } else {
++        for entry in fs::read_dir(directory)? {
++            let name = entry?.file_name();
++            if name != LOCK_NAME && name != "config.json.tmp" {
++                return Err(OutputError::NonemptyDirectory(directory.to_owned()));
++            }
++        }
++        atomic_json(directory, "config.json", &conditions.config)?;
++        None
++    };
++
++    let mut completed = BTreeMap::new();
++    for chunk in 0..conditions.config.chunk_count() {
++        let summary_path = directory.join(chunk_summary_name(chunk));
++        if !summary_path.try_exists()? {
++            continue;
++        }
++        let mnsd_path = directory.join(chunk_mnsd_name(chunk));
++        if !mnsd_path.try_exists()? {
++            return Err(OutputError::MissingChunkFile {
++                chunk,
++                path: mnsd_path,
++            });
++        }
++        let summary: ChunkSummary =
++            serde_json::from_reader(BufReader::new(File::open(summary_path)?))?;
++        if summary.chunk != chunk {
++            return Err(OutputError::ChunkSummaryNumberMismatch {
++                file_chunk: chunk,
++                saved_chunk: summary.chunk,
++            });
++        }
++        let expected_first_game = u32::try_from(conditions.config.game_range(chunk).start)
++            .map_err(|_| OutputError::StatisticsOverflow)?;
++        if summary.first_game != expected_first_game {
++            return Err(OutputError::ChunkSummaryFirstGameMismatch {
++                chunk,
++                saved: summary.first_game,
++                expected: expected_first_game,
++            });
++        }
++        completed.insert(chunk, summary);
++    }
++
++    if let Some(saved) = saved
++        && (saved.dirty || conditions.config.dirty)
++    {
+         if completed.is_empty() {
+             atomic_json(directory, "config.json", &conditions.config)?;
+         } else {
+@@ -761,6 +829,8 @@
+         }
+     }
+     Ok((lock, completed))
++},
++    }
+ }
+ 
+ #[derive(Default)]
+@@ -1186,11 +1256,11 @@
+     range: std::ops::Range<u64>,
+     worker: &mut DecodedWorker,
+ ) -> Result<DecodedChunk, OutputError> {
++    match std::env::var("MINASE_PHASE0_RECORDS_MUTATION").as_deref() {
++        Ok("GH18-A5") => {
+     let mut reader = Reader::new(BufReader::new(File::open(path)?))?;
+     let header = reader.header().clone();
+-    if header.encode_with_counts(0, 0) != expected_header.encode_with_counts(0, 0) {
+-        return Err(OutputError::HeaderMismatch { chunk });
+-    }
++    let _ = expected_header;
+     let mut game_count = 0_u64;
+     while let Some(decoded) = reader.read_game()? {
+         let game_number = decoded.record().game_number();
+@@ -1253,6 +1323,77 @@
+         game_count,
+         entry_count: header.entry_count(),
+     })
++},
++        _ => {
++    let mut reader = Reader::new(BufReader::new(File::open(path)?))?;
++    let header = reader.header().clone();
++    if header.encode_with_counts(0, 0) != expected_header.encode_with_counts(0, 0) {
++        return Err(OutputError::HeaderMismatch { chunk });
++    }
++    let mut game_count = 0_u64;
++    while let Some(decoded) = reader.read_game()? {
++        let game_number = decoded.record().game_number();
++        if !range.contains(&u64::from(game_number)) {
++            return Err(OutputError::GameOutOfRange {
++                chunk,
++                game: game_number,
++                first: range.start,
++                end: range.end,
++            });
++        }
++        game_count = game_count
++            .checked_add(1)
++            .ok_or(OutputError::StatisticsOverflow)?;
++        for (entry, position) in decoded.record().entries().iter().zip(decoded.positions()) {
++            let exclusion = entry.exclusion();
++            if exclusion != Exclusion::None {
++                let count = worker
++                    .exclusions
++                    .get_mut(exclusion as usize)
++                    .ok_or(OutputError::StatisticsOverflow)?;
++                *count = count
++                    .checked_add(1)
++                    .ok_or(OutputError::StatisticsOverflow)?;
++            }
++            if let Value::AlphaBeta(score) = entry.value()
++                && exclusion == Exclusion::None
++            {
++                let frequency = worker
++                    .score_frequencies
++                    .get_mut(score_index(score))
++                    .ok_or(OutputError::StatisticsOverflow)?;
++                *frequency = frequency
++                    .checked_add(1)
++                    .ok_or(OutputError::StatisticsOverflow)?;
++                worker
++                    .search_keys
++                    .push(repetition_key(header.rules().repetition, position));
++            }
++        }
++    }
++    let expected_games = range.end - range.start;
++    let actual_games = game_count
++        .checked_add(summary.statistics.discarded_games)
++        .ok_or(OutputError::ChunkGameCountMismatch {
++            chunk,
++            saved: game_count,
++            discarded: summary.statistics.discarded_games,
++            expected: expected_games,
++        })?;
++    if actual_games != expected_games {
++        return Err(OutputError::ChunkGameCountMismatch {
++            chunk,
++            saved: game_count,
++            discarded: summary.statistics.discarded_games,
++            expected: expected_games,
++        });
++    }
++    Ok(DecodedChunk {
++        game_count,
++        entry_count: header.entry_count(),
++    })
++},
++    }
+ }
+ 
+ fn write_teacher(
+diff --git a/crates/minase/src/bin/minase/zero_selfplay/output.rs b/crates/minase/src/bin/minase/zero_selfplay/output.rs
+--- a/crates/minase/src/bin/minase/zero_selfplay/output.rs
++++ b/crates/minase/src/bin/minase/zero_selfplay/output.rs
+@@ -493,6 +493,8 @@
+ }
+ 
+ fn open_directory(directory: &Path, config: &Config) -> Result<DirectoryLock, Error> {
++    match std::env::var("MINASE_PHASE0_RECORDS_MUTATION").as_deref() {
++        Ok("GH20-B3") => {
+     if !directory.try_exists()? {
+         fs::create_dir(directory)?;
+     }
+@@ -510,12 +512,40 @@
+         let saved: Config = serde_json::from_reader(BufReader::new(File::open(config_path)?))?;
+         let differences = config.differences(&saved);
+         if !differences.is_empty() {
++            atomic_json(directory, "config.json", config)?;
+             return Err(Error::ConfigMismatch(differences));
+         }
+     } else {
+         atomic_json(directory, "config.json", config)?;
+     }
+     Ok(lock)
++},
++        _ => {
++    if !directory.try_exists()? {
++        fs::create_dir(directory)?;
++    }
++    let config_path = directory.join("config.json");
++    if !config_path.try_exists()? {
++        for entry in fs::read_dir(directory)? {
++            let name = entry?.file_name();
++            if name != ".zero_selfplay.lock" && name != "config.json.tmp" {
++                return Err(Error::NonemptyDirectory(directory.to_owned()));
++            }
++        }
++    }
++    let lock = DirectoryLock::acquire(directory, ".zero_selfplay.lock")?;
++    if config_path.try_exists()? {
++        let saved: Config = serde_json::from_reader(BufReader::new(File::open(config_path)?))?;
++        let differences = config.differences(&saved);
++        if !differences.is_empty() {
++            return Err(Error::ConfigMismatch(differences));
++        }
++    } else {
++        atomic_json(directory, "config.json", config)?;
++    }
++    Ok(lock)
++},
++    }
+ }
+ 
+ /// 次の番号まで連続して届いた局だけを書き、順序待ちの局だけを保持する。

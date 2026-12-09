@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/handle.rs
++++ b/crates/minase/src/search/handle.rs
+@@ -107,7 +107,7 @@
+ 
+ impl Drop for SearchHandle {
+     fn drop(&mut self) {
+-        let _ = self.stop_and_join();
++        self.request_stop();
+     }
+ }
+ 

@@ -1,0 +1,13 @@
+--- a/crates/minase/src/search/alphabeta/team.rs
++++ b/crates/minase/src/search/alphabeta/team.rs
+@@ -353,9 +353,7 @@
+         *histories = HistoryTables::new(threads);
+     }
+     let previous_search = histories.previous_search;
+-    if ponder {
+-        histories.previous_search.ponder_search_started = true;
+-    }
++    histories.previous_search.ponder_search_started = true;
+     let mut time_budget = time_budget(limits);
+     let uses_instability_scaling = uses_instability_scaling(limits, time_budget);
+     if uses_instability_scaling && previous_search.ponder_search_started && !ponder {

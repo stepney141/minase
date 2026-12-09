@@ -1,0 +1,69 @@
+{
+ "candidate_header": {
+  "commit": "227e8e867646cf22a3f5cd9b9988b303e2d229bb",
+  "seed": 9300000000,
+  "nodes": 20000,
+  "rules": "L1,L2,P0,P3,R1,E1,E3",
+  "network": "736227caec4d391a73595b47be877dccb06a570baae18e0ca0030b2c0dba0129"
+ },
+ "gen3_header": {
+  "commit": "f2eb705febe317229addc561ff8a0838c545e2eb",
+  "seed": 9300000000,
+  "nodes": 20000,
+  "rules": "L1,L2,P0,P3,R1,E1,E3",
+  "network": "736227caec4d391a73595b47be877dccb06a570baae18e0ca0030b2c0dba0129"
+ },
+ "candidate_games": 7451,
+ "gen3_games": 7447,
+ "only_candidate": [
+  1000,
+  2184,
+  2742,
+  5465,
+  5753,
+  6259,
+  6275
+ ],
+ "only_gen3": [
+  640,
+  2494,
+  6467
+ ],
+ "set_a": 6542,
+ "outside_a": 902,
+ "compared_items": 2866681,
+ "adjudicated_games_continued": 2386,
+ "continued_extra_plies": {
+  "mean": 41.58717518860017,
+  "median": 26.0,
+  "p10": 8.0,
+  "p90": 95.0
+ },
+ "continued_endings": {
+  "1": 1807,
+  "4": 579
+ },
+ "mean_plies": {
+  "candidate": 442.8733055965642,
+  "gen3": 438.8755203437626
+ },
+ "check_marks_in_gen3_became": {
+  "none": 55614,
+  "tactical": 7171,
+  "repetition": 78
+ },
+ "mismatches": [],
+ "candidate_endings": {
+  "1": 5741,
+  "4": 877,
+  "8": 829,
+  "10": 4
+ },
+ "candidate_marks": {
+  "none": 2652543,
+  "mate_band": 37988,
+  "tactical": 509431,
+  "repetition": 10555,
+  "check": 0
+ }
+}

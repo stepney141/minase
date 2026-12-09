@@ -1,0 +1,10 @@
+--- a/crates/minase/src/search/alphabeta/negamax.rs
++++ b/crates/minase/src/search/alphabeta/negamax.rs
+@@ -1037,6 +1037,7 @@
+         }
+         self.path_keys.pop();
+         self.path_moves.pop();
++        self.ensure_accumulator(position, ply + 1);
+         position.unmake_move(self.take_accumulator_move(ply + 1));
+         score
+     }

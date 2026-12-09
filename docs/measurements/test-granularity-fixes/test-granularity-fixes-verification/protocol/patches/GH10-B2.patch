@@ -1,0 +1,12 @@
+diff --git a/crates/minase/src/protocol/usi.rs b/crates/minase/src/protocol/usi.rs
+--- a/crates/minase/src/protocol/usi.rs
++++ b/crates/minase/src/protocol/usi.rs
+@@ -701,7 +701,7 @@
+                     depth,
+                     stop_reason,
+                 };
+-                if end == SearchEnd::Natural && (context.infinite || context.ponder) {
++                if end == SearchEnd::Natural && context.infinite {
+                     self.active = Some(ActiveSearch::AwaitingStop { context, reply });
+                     Ok(())
+                 } else {

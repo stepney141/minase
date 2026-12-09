@@ -1,0 +1,11 @@
+diff --git a/crates/minase/src/search/alphabeta/engine.rs b/crates/minase/src/search/alphabeta/engine.rs
+--- a/crates/minase/src/search/alphabeta/engine.rs
++++ b/crates/minase/src/search/alphabeta/engine.rs
+@@ -214,7 +214,6 @@
+                 self.evaluation = Some(PreparedEvaluation::Nnue(network));
+             }
+             let _ = Self::ensure_transposition_table(&mut self.transposition_table, &self.settings);
+-            Self::ensure_histories(&mut self.histories, self.threads);
+             return Ok(());
+         }
+         Self::ensure_transposition_table(&mut self.transposition_table, &self.settings)

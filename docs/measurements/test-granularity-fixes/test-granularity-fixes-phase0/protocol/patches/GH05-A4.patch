@@ -1,0 +1,17 @@
+diff --git a/crates/minase/src/protocol/usi.rs b/crates/minase/src/protocol/usi.rs
+--- a/crates/minase/src/protocol/usi.rs
++++ b/crates/minase/src/protocol/usi.rs
+@@ -991,7 +991,12 @@
+             };
+             let codes = match parse_rule_set(value) {
+                 Ok(codes) => codes,
+-                Err(error) => return write_error(output, &error.to_string()),
++                Err(error) => {
++                    if self.engine.is_none() {
++                        self.engine = Engine::new(parse_rule_set("JCSA").unwrap()).ok();
++                    }
++                    return write_error(output, &error.to_string());
++                }
+             };
+             if self.engine.is_some() {
+                 self.apply_silent(EngineCommand::SetRules(codes), output)

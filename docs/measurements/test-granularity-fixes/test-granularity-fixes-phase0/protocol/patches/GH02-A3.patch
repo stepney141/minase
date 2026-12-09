@@ -1,0 +1,12 @@
+diff --git a/crates/minase/src/harness/engine/process.rs b/crates/minase/src/harness/engine/process.rs
+--- a/crates/minase/src/harness/engine/process.rs
++++ b/crates/minase/src/harness/engine/process.rs
+@@ -136,7 +136,7 @@
+             Protocol::Usi => {
+                 process.read_usi_declarations()?;
+                 let received = process.initialize_usi(config, seed)?;
+-                if received != config.network_sha256 {
++                if received.is_some() && received != config.network_sha256 {
+                     return Err(InitializationError::Network(NetworkError::Mismatch {
+                         recorded: config.network_sha256.clone(),
+                         received,

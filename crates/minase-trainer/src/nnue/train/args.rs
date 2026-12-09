@@ -186,3 +186,6 @@ impl Args {
         crate::nnue::options::workers(self.threads)
     }
 }
+
+#[cfg(test)]
+mod tests;

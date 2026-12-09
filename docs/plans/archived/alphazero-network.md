@@ -49,7 +49,7 @@ TensorRTのエンジンのキャッシュの鍵は、計画時の5つの値か�
 
 方策のラベルは、[指し手正準化](move-canonicalization.md)が定めた着手の正準形の上に定義する。
 入力の駒の状態の区別は、NNUEとPSTの特徴が使う`crates/minase/src/eval/features.rs`の`piece_state`と同じにする。
-ONNX Runtime、TensorRT、およびcuDNNの版と導入は、環境定義`tools/train/zero/`（[実行環境の導入のADR](../../adr/install-the-zero-toolchain-from-one-lock-on-every-machine.md)）に従う。
+ONNX Runtime、TensorRT、およびcuDNNの版と導入は、環境定義`tools/train/zero/`（[実行環境の導入のADR](../../adr/archive/install-the-zero-toolchain-from-one-lock-on-every-machine.md)）に従う。
 ortによる推論の動作は、`tools/train/zero/feasibility/make_nets.py`が作るランダム初期化のネット（[実現性の実測](../../measurements/alphazero-environment/alphazero-feasibility.md)で使ったもの）で確かめる。
 `crates/minase/src/nn/`は`minase-core`と、駒の状態番号のための`eval::features`だけに依存し、探索のモジュールを参照しない（[探索方式の共存とMCTS](alphazero-mcts.md)の「共存の構造」の節）。
 

@@ -1,0 +1,11 @@
+diff --git a/crates/minase/src/protocol/usi.rs b/crates/minase/src/protocol/usi.rs
+--- a/crates/minase/src/protocol/usi.rs
++++ b/crates/minase/src/protocol/usi.rs
+@@ -1104,6 +1104,7 @@
+                 return write_error(output, "MultiPV requires a value");
+             };
+             let Some(value) = parse_spin(value, 1, search::MULTI_PV_LIMIT) else {
++                self.multi_pv = 1;
+                 return write_error(
+                     output,
+                     &format!(

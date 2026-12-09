@@ -9,6 +9,7 @@ import unittest
 from minase_zero.__main__ import main
 from minase_zero.train import export_checkpoint
 from tests.cli import COMMIT, assert_cli_error, invoke_main, require_success, run_cli
+from tests.training import workspace
 
 
 class ExportTests(unittest.TestCase):
@@ -36,24 +37,26 @@ class ExportTests(unittest.TestCase):
             "network_sha256": hashlib.sha256(output.read_bytes()).hexdigest(),
         })
 
-    def test_existing_output_raises_and_cli_preserves_its_contents(self) -> None:
+
+class ExportArgumentTests(unittest.TestCase):
+    def setUp(self):
+        self.root = workspace(self)
+
+    def test_existing_output_is_preserved_without_a_checkpoint(self) -> None:
         output = self.root / "existing.onnx"
         output.write_bytes(b"preserve this file")
-        checkpoint = self.initial / "checkpoint.pt"
-        with self.assertRaises(ValueError):
-            export_checkpoint(checkpoint, output)
-        result = run_cli([
-            "export-onnx", "--checkpoint", str(checkpoint), "--out", str(output),
-        ])
-        self.assertEqual(result.returncode, 1, result.stderr)
+        missing = self.root / "missing.pt"
+        with self.assertRaisesRegex(ValueError, "output already exists"):
+            export_checkpoint(missing, output)
+        result = invoke_main(main, ["export-onnx", "--checkpoint", str(missing), "--out", str(output)])
+        assert_cli_error(self, result, "output already exists")
         self.assertEqual(result.stdout, "")
-        self.assertIn("output", result.stderr)
         self.assertEqual(output.read_bytes(), b"preserve this file")
 
-    def test_checkpoint_and_output_are_required(self) -> None:
+    def test_export_checkpoint_and_output_are_required(self) -> None:
         output = self.root / "missing-checkpoint.onnx"
         for flag, arguments in (
-            ("--out", ["--checkpoint", str(self.initial / "checkpoint.pt")]),
+            ("--out", ["--checkpoint", str(self.root / "unused.pt")]),
             ("--checkpoint", ["--out", str(output)]),
         ):
             with self.subTest(missing=flag):

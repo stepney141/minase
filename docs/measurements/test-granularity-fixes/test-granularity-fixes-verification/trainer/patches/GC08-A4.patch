@@ -1,0 +1,12 @@
+diff --git a/crates/minase-trainer/src/nnue/train/mod.rs b/crates/minase-trainer/src/nnue/train/mod.rs
+--- a/crates/minase-trainer/src/nnue/train/mod.rs
++++ b/crates/minase-trainer/src/nnue/train/mod.rs
+@@ -162,7 +162,7 @@
+ ) -> Option<StopReason> {
+     if args
+         .validation_patience
+-        .is_some_and(|p| validation.unimproved >= p.get())
++        .is_some_and(|p| validation.unimproved > p.get())
+     {
+         Some(StopReason::ValidationPatience)
+     } else if progress.completed_superbatches == args.superbatches.get() {

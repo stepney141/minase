@@ -1,0 +1,12 @@
+diff --git a/crates/minase-trainer/src/fm/train.rs b/crates/minase-trainer/src/fm/train.rs
+--- a/crates/minase-trainer/src/fm/train.rs
++++ b/crates/minase-trainer/src/fm/train.rs
+@@ -250,7 +250,7 @@
+                         self.checkpoint.optimizer.step() + 1,
+                         &gradients.weights,
+                     ));
+-                    if self.checkpoint.gradients.len() == 5
++                    if self.checkpoint.gradients.len() == 4
+                         && self.checkpoint.gradients.iter().all(|g| g.embedding == 0.0)
+                     {
+                         return Err(ContractError::ZeroGradient(GradientGroup::Embedding).into());

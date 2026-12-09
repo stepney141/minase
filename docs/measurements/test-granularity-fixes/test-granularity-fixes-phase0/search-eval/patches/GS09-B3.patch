@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/negamax.rs
++++ b/crates/minase/src/search/alphabeta/negamax.rs
+@@ -1019,7 +1019,7 @@
+                 .expect("LMR move must have a path record");
+             self.update_continuation(ply, record.piece, record.mv, POST_LMR_CONTINUATION_BONUS);
+         }
+-        if !first && score.is_some_and(|value| value > alpha && value < beta) {
++        if depth > 1 && !first && score.is_some_and(|value| value > alpha && value < beta) {
+             score = self
+                 .negamax(
+                     position,

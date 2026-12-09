@@ -22,7 +22,7 @@ fn current_thread_search_matches_the_threaded_single_worker() {
     )
     .unwrap();
 
-    let mut histories = HistoryTables::new(worker_count(2));
+    let mut histories = HistoryTables::new(NonZeroUsize::MIN);
     let elapsed = Duration::from_millis(23);
     let caller = thread::current().id();
     let mut progress = Vec::new();
@@ -168,7 +168,7 @@ fn search_apis_use_the_supplied_nnue() {
             },
             evaluation: None,
             transposition_table: Some(small_tt()),
-            histories,
+            histories: Some(histories),
             threads: DEFAULT_THREADS,
         },
         Arc::new(supplied),
@@ -278,14 +278,24 @@ fn infinite_limits_stop_only_on_external_request() {
 }
 
 // 主ワーカーは深さ1から1ずつ深め、窓内で完了した反復ごとにProgressを1回送る。
-// ノード数と経過時間は累積値なので減少しない。
+// ノード数は累積値なので減少しない。
+// 探索スレッドは受信側を待たずに通知を送るため、受信後に時計を進めても次の通知の時刻は決まらない。
+// この入口では時計を固定し、進捗と完了にその値が載ることを確かめる。
 #[test]
 fn progress_depths_start_at_one_and_increase_by_one() {
     let midgame = quiet_midgame();
     let mut snapshot = snapshot_for(&midgame);
     snapshot.root_moves.truncate(1);
     let root_move = snapshot.root_moves[0];
-    let handle = start(snapshot, depth_limits(6), 81, DEFAULT_THREADS, small_tt());
+    let elapsed = Duration::from_millis(23);
+    let handle = start_with_clock(
+        snapshot,
+        depth_limits(6),
+        81,
+        DEFAULT_THREADS,
+        small_tt(),
+        Arc::new(ManualClock::new(elapsed)),
+    );
     let events = drain_raw(&handle);
     assert!(events.iter().all(|event| event.search_id() == 81));
     let (progress, finished) = event_reports(events);
@@ -293,7 +303,8 @@ fn progress_depths_start_at_one_and_increase_by_one() {
 
     let depths: Vec<u32> = progress.iter().map(|entry| entry.0).collect();
     assert_eq!(depths, vec![1, 2, 3, 4, 5, 6]);
-    for (_, _, _, _, pv) in &progress {
+    for (_, _, _, event_elapsed, pv) in &progress {
+        assert_eq!(*event_elapsed, elapsed);
         assert_eq!(pv.first(), Some(&root_move));
         assert_pv_is_legal(&midgame, pv);
     }
@@ -303,22 +314,63 @@ fn progress_depths_start_at_one_and_increase_by_one() {
     assert_eq!(finished.stop_reason, StopReason::DepthCompleted);
     assert_eq!(finished.pv.first(), Some(&finished.best_move));
     assert_pv_is_legal(&midgame, &finished.pv);
-    let mut elapsed: Vec<_> = progress.iter().map(|entry| entry.3).collect();
-    elapsed.push(finished.elapsed);
-    assert!(elapsed.windows(2).all(|pair| pair[0] <= pair[1]));
+    assert_eq!(finished.elapsed, elapsed);
 
     // 境界: depth=1では深さ列は[1]のみ。
-    let handle = start(
+    let handle = start_with_clock(
         snapshot_for(&midgame),
         depth_limits(1),
         82,
         DEFAULT_THREADS,
         small_tt(),
+        Arc::new(ManualClock::new(elapsed)),
     );
-    let (progress, _) = event_reports(drain_raw(&handle));
+    let (progress, finished) = event_reports(drain_raw(&handle));
     handle.join().expect("search thread must not panic");
     let depths: Vec<u32> = progress.iter().map(|entry| entry.0).collect();
     assert_eq!(depths, vec![1]);
+    assert_eq!(progress[0].3, elapsed);
+    assert_eq!(finished.elapsed, elapsed);
+}
+
+// 深さごとに異なる時刻は、次の反復が始まる前に実行される同期コールバックで与える。
+// 最後の進捗の後にも時計を進め、完了の時刻を最後の進捗と区別する。
+#[test]
+fn progress_and_completion_sample_the_clock_at_each_boundary() {
+    let snapshot = snapshot_for(&bare_kings());
+    let first = Duration::from_millis(23);
+    let second = Duration::from_millis(41);
+    let completion = Duration::from_millis(89);
+    let clock = ManualClock::new(first);
+    let outcome = run_search_team(
+        test_network().into(),
+        &snapshot.position,
+        snapshot.rules(),
+        snapshot.repetition(),
+        snapshot.draw_value(),
+        &snapshot.root_moves,
+        snapshot.multi_pv(),
+        &snapshot.history_keys,
+        &depth_limits(2),
+        &AtomicBool::new(false),
+        DEFAULT_THREADS,
+        &small_tt(),
+        &mut crate::search::HistoryTables::new(DEFAULT_THREADS),
+        Some(&|progress| {
+            let depth = progress.lines[0].depth;
+            let (expected, next) = match depth {
+                1 => (first, second),
+                2 => (second, completion),
+                _ => panic!("unexpected progress depth: {depth}"),
+            };
+            assert_eq!(progress.elapsed, expected, "depth {depth}");
+            clock.set(next);
+        }),
+        &clock,
+        &AtomicU64::new(0),
+        false,
+    );
+    assert_eq!(outcome.elapsed, completion);
 }
 
 // joinは全ワーカーの終了後に置換表を返し、次の探索で再利用できる。
@@ -367,39 +419,29 @@ fn join_returns_the_transposition_table_for_reuse() {
 // Dropが停止フラグを立て、探索スレッドの終了を待ってから戻る。
 #[test]
 fn dropping_search_handle_requests_stop_and_joins_the_thread() {
-    let (sender, events) = mpsc::channel();
-    drop(sender);
-    let stop = Arc::new(AtomicBool::new(false));
-    let worker_stop = Arc::clone(&stop);
     let worker_finished = Arc::new(AtomicBool::new(false));
     let finished = Arc::clone(&worker_finished);
-    let thread = thread::spawn(move || {
-        while !worker_stop.load(AtomicOrdering::Acquire) {
-            thread::yield_now();
-        }
-        finished.store(true, AtomicOrdering::Release);
-        Ok(crate::search::Searcher::AlphaBeta(
-            crate::search::alphabeta::Engine {
-                settings: Settings::Native {
-                    eval_file: String::new(),
-                },
-                evaluation: None,
-                transposition_table: Some(small_tt()),
-                histories: crate::search::HistoryTables::new(DEFAULT_THREADS),
-                threads: DEFAULT_THREADS,
-            },
-        ))
-    });
-    let handle = SearchHandle {
-        clock: Arc::new(ManualClock::new(Duration::ZERO)),
-        hit_ns: Arc::new(AtomicU64::new(0)),
-        events,
-        stop,
-        thread: Some(thread),
-    };
-
+    let (started_tx, started_rx) = mpsc::sync_channel(0);
+    let handle = SearchHandle::spawn(
+        Arc::new(ManualClock::new(Duration::ZERO)),
+        false,
+        move |_, _, stop, _| {
+            let searcher = crate::search::Searcher::alpha_beta();
+            started_tx.send(()).unwrap();
+            while !stop.load(AtomicOrdering::Acquire) {
+                thread::yield_now();
+            }
+            // joinしない場合に、所有側が先に終了の印を読める余地を作る。
+            // 回数は合否の条件ではない。joinする場合は回数によらず子の終了を待つ。
+            for _ in 0..10_000 {
+                thread::yield_now();
+            }
+            finished.store(true, AtomicOrdering::Release);
+            Ok(searcher)
+        },
+    );
+    started_rx.recv_timeout(Duration::from_secs(5)).unwrap();
     drop(handle);
-
     assert!(worker_finished.load(AtomicOrdering::Acquire));
 }
 

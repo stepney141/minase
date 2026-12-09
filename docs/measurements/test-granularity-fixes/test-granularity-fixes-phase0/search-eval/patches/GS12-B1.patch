@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/negamax.rs
++++ b/crates/minase/src/search/alphabeta/negamax.rs
+@@ -61,7 +61,7 @@
+     pub(super) fn improving(&self, static_eval: i32, ply: u32) -> bool {
+         is_improving(
+             static_eval,
+-            ply.checked_sub(2)
++            ply.checked_sub(1)
+                 .map(|previous| self.static_evals[previous as usize]),
+         )
+     }

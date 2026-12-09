@@ -395,6 +395,7 @@ mod test_support {
     impl TranspositionTable {
         /// 局面に対応する既知の探索結果をテスト用に仕込む。
         pub(crate) fn seed_test_entry(&self, position: &minase_core::Position, hit: Hit) {
+            self.new_search();
             let key = crate::search::snapshot::search_key(position);
             if let Some(value) = hit.value {
                 self.store(

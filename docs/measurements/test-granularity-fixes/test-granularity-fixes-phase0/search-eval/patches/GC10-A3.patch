@@ -1,0 +1,11 @@
+--- a/crates/minase-core/src/predecessor/mod.rs
++++ b/crates/minase-core/src/predecessor/mod.rs
+@@ -260,7 +260,7 @@
+ fn lion_membership(position: &Position, missing: bool) -> Result<(), PredecessorError> {
+     match position.lion_capture_square() {
+         None => Ok(()),
+-        Some(square) if missing && lion_record_squares(position).contains(square) => Ok(()),
++        Some(square) if lion_record_squares(position).contains(square) => Ok(()),
+         Some(_) => Err(PredecessorError::InvalidLionState),
+     }
+ }

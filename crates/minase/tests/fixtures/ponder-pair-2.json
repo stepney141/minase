@@ -1,0 +1,43 @@
+{
+  "pair_number": 2,
+  "pair_seed": 5868437024570723001,
+  "opening": {
+    "seed": 4050488197270783358,
+    "moves": ["7j6h", "10a11b", "5j4k", "4c4b", "10l9k", "5c4c", "7i7h", "8a9b", "6j10f", "5d5e"]
+  },
+  "games": [
+    {
+      "candidate_color": "black",
+      "candidate_seed": 2292934254083486701,
+      "baseline_seed": 8408724162747082621,
+      "wall_time_ns": 3,
+      "candidate_cpu_time_ns": null,
+      "baseline_cpu_time_ns": null,
+      "candidate_peak_rss_bytes": null,
+      "baseline_peak_rss_bytes": null,
+      "turns": [
+        {"side":"black", "think_time_ns":1, "evaluation":null, "stop_reason":null, "completed_time_ms":null, "ponder":null, "response":{"kind":"move", "usi":"12i12h"}},
+        {"side":"white", "think_time_ns":1, "evaluation":null, "stop_reason":null, "completed_time_ms":null, "ponder":null, "response":{"kind":"move", "usi":"5e5f"}},
+        {"side":"black", "think_time_ns":1, "evaluation":null, "stop_reason":null, "completed_time_ms":null, "ponder":null, "response":{"kind":"resigned"}}
+      ],
+      "termination": {"kind":"resigned", "loser":"black"}
+    },
+    {
+      "candidate_color": "white",
+      "candidate_seed": 11925882076074454780,
+      "baseline_seed": 18384362752027379543,
+      "wall_time_ns": 3,
+      "candidate_cpu_time_ns": null,
+      "baseline_cpu_time_ns": null,
+      "candidate_peak_rss_bytes": null,
+      "baseline_peak_rss_bytes": null,
+      "turns": [
+        {"side":"black", "think_time_ns":1, "evaluation":null, "stop_reason":null, "completed_time_ms":null, "ponder":"5e5f", "response":{"kind":"move", "usi":"12i12h"}},
+        {"side":"white", "think_time_ns":1, "evaluation":null, "stop_reason":null, "completed_time_ms":null, "ponder":null, "response":{"kind":"move", "usi":"5e5f"}},
+        {"side":"black", "think_time_ns":1, "evaluation":null, "stop_reason":null, "completed_time_ms":null, "ponder":null, "response":{"kind":"resigned"}}
+      ],
+      "termination": {"kind":"resigned", "loser":"black"}
+    }
+  ],
+  "category": 2
+}

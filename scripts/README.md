@@ -9,7 +9,7 @@
 | ディレクトリ | 役割 | 主なファイル |
 |---|---|---|
 | [bench/](bench/) | USI の `bench` コマンドを用いた回帰照合と、複数コミット間の探索速度比較を行う。 | `bench_compare.py`、`test_bench_compare.py` |
-| [ci/](ci/) | GitHub Actions の CI とリリース検証で行う検査のうち、`cargo` の1コマンドでは完結しないものを実行する。 | `run_feature_only_tests.sh` |
+| [ci/](ci/) | GitHub Actions の CI とリリース検証で行う検査のうち、`cargo` の1コマンドでは完結しないものを実行する。Markdown の文書間のリンクの検査は、push の前の git のフック `.githooks/pre-push` からも呼ばれる。 | `run_feature_only_tests.sh`、`check_doc_links.py`、`test_check_doc_links.py` |
 | [hachu/](hachu/) | 中将棋エンジン HaChu と minase の通信プロトコル（CECP）および規則の互換性を照合する。 | `hachu_selfplay.py`、`hachu_replay.py` |
 | [haitaka/](haitaka/) | 変則将棋エンジン haitaka-variants の中将棋を USI エンジンとして `minase match run` へつなぎ、minase との規則の差を合法手の突き合わせで調べる。 | `haitaka_usi.py`、`haitaka_rule_diff.py` |
 | [lishogi/](lishogi/) | オンライン対局サイト Lishogi から中将棋棋譜を取得し、学習・検証用の選別や回帰テスト用フィクスチャを生成する。 | `fetch_lishogi_games.py`、`select_validation_games.py`、`fetch_lishogi_replays.py`、`test_fetch_lishogi_games.py`、`test_select_validation_games.py` |
@@ -32,4 +32,5 @@ python3 scripts/vast/common/test_common.py
 python3 scripts/vast/nnue/test_teacher_generation.py
 python3 scripts/vast/nnue/test_generation_chain.py
 python3 scripts/vast/spsa/test_spsa.py
+python3 scripts/ci/test_check_doc_links.py
 ```

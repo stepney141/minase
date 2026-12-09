@@ -1,0 +1,13 @@
+diff --git a/docs/measurements/alphazero-inference-transfer/measure-generation.py b/docs/measurements/alphazero-inference-transfer/measure-generation.py
+--- a/docs/measurements/alphazero-inference-transfer/measure-generation.py
++++ b/docs/measurements/alphazero-inference-transfer/measure-generation.py
+@@ -166,7 +166,8 @@
+     command = [
+         variant["minase"], "data", "zero-selfplay", "--output-dir", str(output),
+         "--nn-model", variant["network"], "--nn-backend", "tensorrt",
+-        "--generation-commit", variant["commit"], "--seed", str(args.seed),
++        "--generation-commit", variant["commit"], "--seed", str(args.seed + (
++            int(output.parent.name.removeprefix("round-")) % 2 if output.parent.name.startswith("round-") else 0)),
+         "--start-position", "shuffled-setup", "--games", str(games),
+         "--target-positions", "1000000000", "--chunk-games", str(chunk_games),
+         "--simulations", str(args.simulations), "--playthrough-percent", "100",

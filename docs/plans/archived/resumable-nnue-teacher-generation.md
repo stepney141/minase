@@ -87,7 +87,7 @@ NNUEの教師生成には局面数の目標で塊を締める規則がないの�
 新しいワーカーは新しい生成器の引数で生成器を呼ぶので、新しいワーカーで生成する世代のコミットは、本書の変更を含まなければならない。
 同書のフェーズ3が本書のマージより前に始まる場合は、現行のワーカーと生成器で生成する。
 
-実装は、[codexへの実装委任の手引き](../../guides/codex-delegation.md)に従ってCodexへ委任する。
+実装は、[codexへの実装委任の手引き](https://github.com/stepney141/minase/blob/444a6eedb0dfb2bc244abb91e0739e2b1833a3b9/docs/guides/codex-delegation.md)に従ってCodexへ委任する。
 生成の測定は、[生成コミットを固定する教訓](../../lessons/pin-generation-binary-to-worktree.md)に従い、比べる2つのコミットをそれぞれ固定したworktreeのバイナリで行う。
 再開の照合に入れる条件は、[再開の照合に予算を含めない教訓](../../lessons/resume-hash-excludes-budgets.md)に従い、生成の結果を変える条件だけにする。
 

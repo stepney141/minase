@@ -1,0 +1,12 @@
+diff --git a/crates/minase/src/bin/minase/match_runner/mod.rs b/crates/minase/src/bin/minase/match_runner/mod.rs
+--- a/crates/minase/src/bin/minase/match_runner/mod.rs
++++ b/crates/minase/src/bin/minase/match_runner/mod.rs
+@@ -314,7 +314,7 @@
+         process::exit(1);
+     }
+ 
+-    let ponder_counts = match ponder_summary(&store, rules, ponder, max_ply, target_pairs) {
++    let ponder_counts = match ponder_summary(&store, rules, ponder, max_ply, 1) {
+         Ok(counts) => counts,
+         Err(error) => {
+             eprintln!("failed to replay ponder statistics: {error}");

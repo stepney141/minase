@@ -1,0 +1,12 @@
+diff --git a/crates/minase-core/src/promotion.rs b/crates/minase-core/src/promotion.rs
+--- a/crates/minase-core/src/promotion.rs
++++ b/crates/minase-core/src/promotion.rs
+@@ -118,7 +118,7 @@
+             Color::White => to.rank() == 0,
+         };
+ 
+-        if self.p5 && moving_kind == PieceKind::Pawn && deferred {
++        if self.p5 && deferred {
+             // 保留歩兵は、採用中の成り規則で成れる着手のうち到達升が最奥段である
+             // 着手でのみ、必ず成る(第30条P5)。標準規則では敵陣内の捕獲着手に
+             // 限られ、P2では非捕獲着手も該当する。

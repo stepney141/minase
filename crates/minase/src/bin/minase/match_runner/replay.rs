@@ -410,6 +410,61 @@ pub(super) fn completed_pair_from_record(
 mod tests {
     use super::*;
 
+    const PONDER_RUN_SEED: u64 = 1701;
+
+    /// 固定シード1701の保存済みペアを、CLIの再開試験と共有する。
+    const SAVED_PONDER_PAIR: &[u8] = include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/ponder-pair-1.json"
+    ));
+
+    fn saved_ponder_pair() -> PairRecord {
+        serde_json::from_slice(SAVED_PONDER_PAIR).unwrap()
+    }
+
+    #[test]
+    fn ponder_summary_includes_pre_resume_pairs() {
+        use crate::match_runner::storage::{
+            ManifestMode,
+            tests::{manifest, write_resume_fixture},
+        };
+        let mut manifest = manifest();
+        manifest.seed = PONDER_RUN_SEED;
+        manifest.max_ply = 16;
+        manifest.ponder = true;
+        manifest.mode = ManifestMode::Elo;
+        manifest.canonical_rules = ["L0", "P0", "R1", "E0"].map(str::to_owned).to_vec();
+        manifest
+            .candidate
+            .limit
+            .clone_from(&manifest.baseline.limit);
+        manifest.baseline.identity = manifest.candidate.identity.clone();
+        let dir = write_resume_fixture("saved-ponder", &manifest, &[saved_ponder_pair()]);
+        let (store, _) = RunStore::resume(&dir, None).unwrap();
+
+        let counts = ponder_summary(&store, Rules::JCSA, true, 16, 1).unwrap();
+
+        assert_eq!(
+            counts,
+            [
+                PonderCounts {
+                    predictions: 1,
+                    starts: 1,
+                    hits: 1,
+                    moves: 3,
+                    illegal_predictions: 0
+                },
+                PonderCounts {
+                    predictions: 2,
+                    starts: 2,
+                    hits: 2,
+                    moves: 3,
+                    illegal_predictions: 0
+                },
+            ]
+        );
+    }
+
     fn assert_saved_error<T>(result: io::Result<T>, expected: SavedRecordError) {
         let error = result.err().expect("record must be rejected");
         assert_eq!(error.kind(), io::ErrorKind::InvalidData);
@@ -421,52 +476,7 @@ mod tests {
 
     #[test]
     fn completed_pair_rejects_inconsistent_seed_opening_colors_and_category() {
-        let rules = Rules::JCSA;
-        let seed = derive_seed(7, 1);
-        let opening = generate_opening(rules, seed);
-        let loser = stored_color(opening.game.position().side_to_move());
-        let game = |candidate_color, candidate_seed, baseline_seed| GameRecord {
-            candidate_color,
-            candidate_seed,
-            baseline_seed,
-            wall_time_ns: 1,
-            candidate_cpu_time_ns: None,
-            baseline_cpu_time_ns: None,
-            candidate_peak_rss_bytes: None,
-            baseline_peak_rss_bytes: None,
-            turns: vec![TurnRecord {
-                side: loser,
-                think_time_ns: 1,
-                evaluation: None,
-                stop_reason: None,
-                completed_time_ms: None,
-                ponder: None,
-                response: TurnResponse::Resigned,
-            }],
-            termination: TerminationRecord::Resigned { loser },
-        };
-        let record = PairRecord {
-            pair_number: 1,
-            pair_seed: seed.get(),
-            opening: OpeningRecord {
-                seed: opening.seed.get(),
-                moves: opening.usi_moves,
-            },
-            games: [
-                game(
-                    StoredColor::Black,
-                    derive_seed(seed.get(), 1).get(),
-                    derive_seed(seed.get(), 2).get(),
-                ),
-                game(
-                    StoredColor::White,
-                    derive_seed(seed.get(), 3).get(),
-                    derive_seed(seed.get(), 4).get(),
-                ),
-            ],
-            // 同じ側が2局とも投了し、候補は1勝1敗なのでペア得点は2。
-            category: Some(2),
-        };
+        let record = saved_ponder_pair();
         let player = PlayerConfig {
             text: "random".into(),
             identity: EngineIdentity::Random,
@@ -483,9 +493,9 @@ mod tests {
         let validate = |record| {
             completed_pair_from_record(
                 record,
-                rules,
-                7,
-                u32::MAX,
+                Rules::JCSA,
+                PONDER_RUN_SEED,
+                16,
                 Duration::from_secs(1),
                 &player,
                 &player,

@@ -417,10 +417,7 @@ fn run_scenario(scenario: &str) {
         return;
     }
     assert_eq!(
-        run(
-            &mut protocol,
-            "setoption name Tune_DeltaMargin value 200\nsetoption name USI_Hash value 1\n"
-        ),
+        run(&mut protocol, "setoption name Tune_DeltaMargin value 200\n"),
         ""
     );
     #[cfg(feature = "native")]
@@ -468,11 +465,13 @@ fn run_scenario(scenario: &str) {
         }
         #[cfg(feature = "native")]
         "bench depth 1" => {
+            prepare_test_searcher(&mut protocol);
             let output = run(&mut protocol, "bench depth 1\n");
             assert!(output.ends_with("info string end\n"), "{output}");
         }
         _ => {
             if scenario != "go" {
+                prepare_test_searcher(&mut protocol);
                 run(&mut protocol, "position startpos\n");
             }
             run(&mut protocol, &format!("{scenario}\nstop\n"));

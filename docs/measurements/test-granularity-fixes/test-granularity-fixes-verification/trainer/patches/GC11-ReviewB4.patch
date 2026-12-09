@@ -1,0 +1,12 @@
+diff --git a/crates/minase-trainer/src/fm/record.rs b/crates/minase-trainer/src/fm/record.rs
+--- a/crates/minase-trainer/src/fm/record.rs
++++ b/crates/minase-trainer/src/fm/record.rs
+@@ -93,7 +93,7 @@
+         .paths()
+         .map(file_record)
+         .collect::<Result<Vec<_>>>()?;
+-    let inputs = json!({"files":files, "init":file_record(&args.init)?});
++    let inputs = json!({"files":files});
+     let preprocessing = json!({"feature_observations":counts, "unobserved_features":counts.iter().filter(|&&n| n == 0).count(), "teacher_classes":dataset.teacher_classes(), "teacher_cp_per_logit":calibration.teacher_cp_per_logit,
+         "teacher_lambdas":dataset.teacher_lambdas(), "teacher_cp_per_logit_source":calibration.source,
+         "teacher_score_multiplier":calibration.teacher_score_multiplier,

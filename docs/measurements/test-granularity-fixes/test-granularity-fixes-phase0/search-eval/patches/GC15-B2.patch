@@ -1,0 +1,13 @@
+--- a/crates/minase-core/src/movegen/expand.rs
++++ b/crates/minase-core/src/movegen/expand.rs
+@@ -22,7 +22,9 @@
+     base: Move,
+     output: &mut Vec<Move>,
+ ) {
+-    if !generator.rules().special_move_is_legal(position, base) {
++    if matches!(moving_kind, PieceKind::Lion | PieceKind::HornedFalcon | PieceKind::SoaringEagle)
++        && !generator.rules().special_move_is_legal(position, base)
++    {
+         return;
+     }
+ 

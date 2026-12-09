@@ -1,0 +1,15 @@
+diff --git a/tools/train/zero/minase_zero/train.py b/tools/train/zero/minase_zero/train.py
+--- a/tools/train/zero/minase_zero/train.py
++++ b/tools/train/zero/minase_zero/train.py
+@@ -557,9 +557,10 @@
+         raise ValueError("diagnostic set must contain positions")
+     model.eval()
+     sums = dict.fromkeys(DIAGNOSTIC_NAMES, 0.0)
++    forward = torch.compile(model.forward_logits, backend="eager", fullgraph=True)
+     for start in range(0, len(indices), config["batch_size"]):
+         batch = indices[start:start + config["batch_size"]]
+-        tensors = _batch(model.forward_logits, data, batch, device, config)
++        tensors = _batch(forward, data, batch, device, config)
+         logits, policy, _, _ = tensors
+         losses = compute_training_losses(*tensors, config["value_lambda"], mask)
+         legal_rows, legal_labels = _legal_batch(data, batch, device)

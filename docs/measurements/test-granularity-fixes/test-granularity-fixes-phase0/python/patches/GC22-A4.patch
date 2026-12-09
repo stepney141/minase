@@ -1,0 +1,12 @@
+diff --git a/docs/measurements/alphazero-inference-transfer/measure-generation.py b/docs/measurements/alphazero-inference-transfer/measure-generation.py
+--- a/docs/measurements/alphazero-inference-transfer/measure-generation.py
++++ b/docs/measurements/alphazero-inference-transfer/measure-generation.py
+@@ -216,7 +216,7 @@
+             if name in fields:
+                 raise ValueError(f"{source}: duplicate field {name}")
+             fields[name] = value.strip()
+-    checksum = _hex(_field(fields, "network_sha256", source), 64, f"{source}.network_sha256")
++    checksum = _field(fields, "network_sha256", source)
+     elapsed = _number(_json(_field(fields, "elapsed_seconds", source), f"{source}.elapsed_seconds"),
+                       f"{source}.elapsed_seconds")
+     if elapsed == 0:

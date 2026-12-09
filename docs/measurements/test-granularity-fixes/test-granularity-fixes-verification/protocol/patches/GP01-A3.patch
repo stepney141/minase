@@ -1,0 +1,12 @@
+diff --git a/crates/minase/src/protocol/usi.rs b/crates/minase/src/protocol/usi.rs
+--- a/crates/minase/src/protocol/usi.rs
++++ b/crates/minase/src/protocol/usi.rs
+@@ -1018,7 +1018,7 @@
+             .expect("idle protocol must own its searcher")
+             .options()
+             .into_iter()
+-            .find(|option| name.eq_ignore_ascii_case(option.name))
++            .find(|option| name == option.name)
+         {
+             let name = option.name;
+             let Some(value) = value else {

@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/negamax.rs
++++ b/crates/minase/src/search/alphabeta/negamax.rs
+@@ -711,7 +711,7 @@
+             self.move_counts[ply as usize] = index;
+         }
+         #[cfg(feature = "search-stats")]
+-        if !beta_cutoff {
++        if !beta_cutoff || best_move_rank != 0 {
+             self.stats.record_best_move_rank(best_move_rank);
+         }
+         let Some(best_move) = best_move else {

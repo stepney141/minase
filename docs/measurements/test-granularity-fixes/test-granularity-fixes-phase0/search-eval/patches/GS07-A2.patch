@@ -1,0 +1,14 @@
+--- a/crates/minase/src/search/alphabeta/team.rs
++++ b/crates/minase/src/search/alphabeta/team.rs
+@@ -364,7 +364,10 @@
+     let instability_scaling =
+         uses_instability_scaling.then(|| InstabilityScaling::new(previous_search, threads));
+     // 新しい根で1回だけ減衰する。新品の表にも適用し、既定値では−5を−3、−742を−452にする。
+-    let decay = params::history_decay();
++    let decay = match params::history_decay() {
++        0 => 100,
++        value => value,
++    };
+     for history in &mut histories.workers {
+         for value in history.iter_mut().flatten().flatten() {
+             *value = *value * decay / 100;

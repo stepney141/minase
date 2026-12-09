@@ -1,0 +1,12 @@
+diff --git a/tools/train/zero/minase_zero/runner.py b/tools/train/zero/minase_zero/runner.py
+--- a/tools/train/zero/minase_zero/runner.py
++++ b/tools/train/zero/minase_zero/runner.py
+@@ -1191,7 +1191,7 @@
+                     raise ValueError(f"failed or malformed comparison: {path}")
+                 results.append({"backend": backend, "batch": batch, "exit_code": status,
+                                 "stdout": output, "result": json.loads(output)})
+-        elapsed = float((self.root / out / "elapsed-seconds").read_text(encoding="utf-8"))
++        elapsed = 0.0
+         if not math.isfinite(elapsed) or elapsed < 0:
+             raise ValueError("invalid remote check elapsed seconds")
+         return {"results": results, "elapsed_seconds": elapsed}, self._finish(out)

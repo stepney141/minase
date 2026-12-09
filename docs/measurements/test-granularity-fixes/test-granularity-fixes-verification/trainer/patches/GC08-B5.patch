@@ -1,0 +1,12 @@
+diff --git a/crates/minase-trainer/src/fm/train.rs b/crates/minase-trainer/src/fm/train.rs
+--- a/crates/minase-trainer/src/fm/train.rs
++++ b/crates/minase-trainer/src/fm/train.rs
+@@ -396,7 +396,7 @@
+         };
+         let passed = report.quantization.passed;
+         summary.status = if passed {
+-            report.status
++            "candidate"
+         } else {
+             "quantization_error"
+         };

@@ -1,0 +1,12 @@
+diff --git a/crates/minase/src/bin/minase/match_runner/replay.rs b/crates/minase/src/bin/minase/match_runner/replay.rs
+--- a/crates/minase/src/bin/minase/match_runner/replay.rs
++++ b/crates/minase/src/bin/minase/match_runner/replay.rs
+@@ -18,7 +18,7 @@
+     target_pairs: u64,
+ ) -> io::Result<[PonderCounts; 2]> {
+     let mut counts = [PonderCounts::default(), PonderCounts::default()];
+-    for record in store.records(target_pairs)?.values() {
++    for record in store.records(target_pairs)?.values().skip(1) {
+         let mut opening = Game::new(rules);
+         for text in &record.opening.moves {
+             let selected = validate_bestmove(&opening, text, Protocol::Usi)

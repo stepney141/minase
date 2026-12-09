@@ -1,0 +1,11 @@
+diff --git a/crates/minase/src/search/alphabeta/history.rs b/crates/minase/src/search/alphabeta/history.rs
+--- a/crates/minase/src/search/alphabeta/history.rs
++++ b/crates/minase/src/search/alphabeta/history.rs
+@@ -332,7 +332,6 @@
+         for history in &mut self.capture {
+             history.clear();
+         }
+-        self.correction.clear();
+         for history in &mut self.continuation_correction {
+             history.clear();
+         }

@@ -296,44 +296,65 @@ fn without_elapsed(output: &str) -> Vec<&str> {
 }
 
 #[test]
-fn random_play_reports_three_games_and_reproduces_each_game() {
-    let mut protocol = test_protocol();
-    assert_eq!(
-        run(&mut protocol, "setoption name RuleSet value JCSA\n"),
-        ""
+fn random_play_batch_and_single_share_distinct_seeded_move_sequences() {
+    let mut protocol = rules_only_protocol();
+    let batch = run(
+        &mut protocol,
+        "random-play games 3 seed 7 max-ply 4 verbose\n",
     );
-    let first = run(&mut protocol, "random-play games 3 seed 7\n");
-    assert_ended(&first);
-    assert!(first.starts_with("info string rules: L0,P0,R1,E0\ninfo string seed: 7\n"));
-    fn games(output: &str) -> impl Iterator<Item = (u32, &str)> {
-        output
-            .lines()
-            .filter_map(|line| line.strip_prefix("info string game "))
-            .map(|line| (line.split_once(':').unwrap().0.parse().unwrap(), line))
+    assert_ended(&batch);
+    assert!(batch.starts_with("info string rules: L0,P0,R1,E0\ninfo string seed: 7\n"));
+    assert!(batch.contains("info string summary: games=3\n"));
+
+    fn games(output: &str) -> Vec<(u32, &str, Vec<&str>)> {
+        let mut rows = Vec::new();
+        let mut lines = output.lines().peekable();
+        while let Some(line) = lines.next() {
+            let Some(line) = line.strip_prefix("info string game ") else {
+                continue;
+            };
+            let (number, result) = line.split_once(": ").unwrap();
+            assert_eq!(
+                lines.next().unwrap(),
+                format!("info string game {number} moves:")
+            );
+            let mut moves = Vec::new();
+            while let Some(line) = lines.next_if(|line| line.starts_with("info string   ")) {
+                let (ply, mv) = line
+                    .strip_prefix("info string   ")
+                    .unwrap()
+                    .split_once(": ")
+                    .unwrap();
+                assert_eq!(ply.parse::<usize>().unwrap(), moves.len() + 1);
+                moves.push(mv);
+            }
+            assert_eq!(moves.len(), 4);
+            rows.push((number.parse().unwrap(), result, moves));
+        }
+        rows
     }
-    let games_in_order: Vec<_> = games(&first).collect();
+    let games_in_order = games(&batch);
     assert_eq!(
         games_in_order
             .iter()
-            .map(|&(number, _)| number)
+            .map(|(number, _, _)| *number)
             .collect::<Vec<_>>(),
         [1, 2, 3]
     );
-    assert!(first.contains("info string summary: games=3\n"));
-    assert_eq!(
-        without_elapsed(&first),
-        without_elapsed(&run(&mut protocol, "random-play seed 7 games 3\n"))
-    );
-    for (number, expected) in games_in_order {
+    for (index, (number, result, moves)) in games_in_order.iter().enumerate() {
         let output = run(
             &mut protocol,
-            &format!("random-play seed 7 game {number}\n"),
+            &format!("random-play seed 7 game {number} max-ply 4 verbose\n"),
         );
         assert_ended(&output);
-        let mut rows = games(&output);
-        assert_eq!(rows.next(), Some((number, expected)));
-        assert_eq!(rows.next(), None);
+        assert_eq!(games(&output), [(*number, *result, moves.clone())]);
+        assert!(
+            games_in_order[..index]
+                .iter()
+                .all(|(_, _, previous)| previous != moves)
+        );
     }
+    test_util::assert_unprepared_alpha_beta(&protocol);
 }
 
 #[test]

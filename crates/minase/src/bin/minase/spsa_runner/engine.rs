@@ -114,15 +114,27 @@ pub(super) fn restore_engine(manifest: &super::storage::Manifest) -> io::Result<
         .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
     let player = resolve_engine(spec, each, &manifest.rules_source)?;
     let sha256 = sha256_file(&player.path)?;
-    check_engine_identity(manifest, &player.identity, &sha256)?;
-    if matches!(manifest.engine, EngineIdentity::Commit { .. }) && sha256 != manifest.engine_sha256
-    {
+    if check_restored_engine(manifest, &player.identity, &sha256)? {
         eprintln!(
             "notice: engine SHA-256 differs from the session start: recorded={}, current={sha256}",
             manifest.engine_sha256
         );
     }
     Ok(player)
+}
+
+/// コミットを同定できても実行ファイルのバイトは変わりうる。
+/// 通知はセッション開始時の検査和との差で決める。
+fn check_restored_engine(
+    manifest: &super::storage::Manifest,
+    identity: &EngineIdentity,
+    sha256: &str,
+) -> Result<bool, ResumeError> {
+    check_engine_identity(manifest, identity, sha256)?;
+    Ok(
+        matches!(manifest.engine, EngineIdentity::Commit { .. })
+            && sha256 != manifest.engine_sha256,
+    )
 }
 
 /// コミット指定は完全ハッシュ、引数、作業ディレクトリ、それ以外は開始時の実行ファイルのSHA-256で照合する。
@@ -148,4 +160,51 @@ pub(super) fn check_engine_identity(
         return Err(ResumeError::EngineIdentityMismatch);
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::spsa_runner::tests::{manifest, settings};
+
+    #[test]
+    fn restored_commit_identity_does_not_require_the_same_binary_digest() {
+        let saved = manifest(settings(1, 1, 1));
+        let mut resolved = saved.engine.clone();
+        let EngineIdentity::Commit { sha256, .. } = &mut resolved else {
+            panic!("expected a commit identity");
+        };
+        let current = "c".repeat(64);
+        *sha256 = current.clone();
+        assert_eq!(check_restored_engine(&saved, &resolved, &current), Ok(true));
+    }
+
+    #[test]
+    fn rebuilt_commit_notice_depends_on_session_start_digest() {
+        let current = "c".repeat(64);
+        for (starting_digest_matches, identity_digest_matches, expected) in [
+            (true, true, false),
+            (true, false, false),
+            (false, true, true),
+            (false, false, true),
+        ] {
+            let mut saved = manifest(settings(1, 1, 1));
+            if starting_digest_matches {
+                saved.engine_sha256.clone_from(&current);
+            }
+            let mut resolved = saved.engine.clone();
+            let EngineIdentity::Commit { sha256, .. } = &mut resolved else {
+                panic!("expected a commit identity");
+            };
+            sha256.clone_from(&current);
+            if identity_digest_matches {
+                saved.engine.clone_from(&resolved);
+            }
+            assert_eq!(
+                check_restored_engine(&saved, &resolved, &current),
+                Ok(expected),
+                "session digest matches: {starting_digest_matches}, identity digest matches: {identity_digest_matches}"
+            );
+        }
+    }
 }

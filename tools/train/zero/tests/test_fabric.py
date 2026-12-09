@@ -6,18 +6,16 @@ import os
 from pathlib import Path
 import subprocess
 import sys
-import tempfile
 import unittest
 from unittest.mock import patch
 
 import torch
 
 from minase_zero.__main__ import main
-from minase_zero.train import training_fabric
+from minase_zero.train import _validate_batches, training_fabric
 
-from tests.cli import (ZERO, assert_cli_error, environment, init_arguments, invoke_main, isolated_cpu_fabric,
-                       require_success, run_cli, run_command, set_training_data, train_arguments)
-from tests.test_data import single_game, write_small
+from tests.cli import ZERO, assert_cli_error, environment, invoke_main, require_success, run_cli, run_command, train_arguments
+from tests.training import resume_arguments, save_initial, tiny_data, train_config, workspace
 
 
 class FabricSettingsTests(unittest.TestCase):
@@ -29,13 +27,8 @@ class FabricSettingsTests(unittest.TestCase):
 
 
 class FabricTests(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        directory = tempfile.TemporaryDirectory(prefix="minase-fabric-")
-        cls.addClassCleanup(directory.cleanup)
-        cls.root = Path(directory.name)
-        cls.initial = cls.root / "initial"
-        require_success(run_cli(init_arguments(cls.initial, 23)))
+    def setUp(self):
+        self.root = workspace(self, "minase-fabric-")
 
     def test_process_group_cleanup_on_success_and_exception_in_torchrun(self):
         require_success(run_command([
@@ -43,31 +36,29 @@ class FabricTests(unittest.TestCase):
             "-m", "tests.fabric_cleanup_worker", "FabricCleanupTests",
         ]))
 
-    def test_microbatch_and_replay_threads_are_required_in_their_respective_commands(self):
-        output = self.root / "arguments"
-        args = train_arguments(self.initial / "checkpoint.pt", output)
-        for flag in ("--micro-batch-size", "--replay-threads"):
-            missing = args.copy()
-            index = missing.index(flag)
-            del missing[index:index + 2]
-            with self.subTest(flag=flag):
-                assert_cli_error(self, invoke_main(main, missing), flag)
-                self.assertFalse(output.exists())
-        resume = self.root / "resume"
-        arguments = ["train", "--resume", str(resume), "--device", "cpu", "--lr", "0.01"]
-        assert_cli_error(self, invoke_main(main, arguments), "--replay-threads")
-        self.assertFalse(resume.exists())
+    def test_both_ranks_clip_the_synchronized_gradient_to_the_same_limit(self):
+        data = tiny_data(self.root / "tiny.mnsd", (1, 7, 14, 27, 32))
+        out = self.root / "clipped"
+        args = train_arguments(save_initial(self.root / "initial.pt"), out, paths=[data], batch_size=4, micro_batch_size=1)
+        args[args.index("--clip-grad-norm") + 1] = "0.05"
+        args[args.index("--lr") + 1] = "25"
+        require_success(run_command([
+            sys.executable, "-m", "torch.distributed.run", "--standalone", "--nproc-per-node", "2",
+            "-m", "tests.update_worker", "clip", str(self.root), *args,
+        ]))
+        for rank in (0, 1):
+            with self.subTest(rank=rank):
+                observed = torch.load(self.root / f"clip-{rank}.pt", weights_only=True)
+                self.assertGreater(observed["norm"], 0.1)
+                for actual, expected in zip(observed["updated"], observed["expected"], strict=True):
+                    torch.testing.assert_close(actual.double(), expected, rtol=1e-6, atol=2e-7)
 
     def test_only_rank_zero_computes_provenance(self):
-        path = self.root / "provenance.mnsd"
-        # Seed 20261038: games 7 and 14 are training diagnostics, game 1 is validation.
-        write_small(path, [single_game(game, 0, 0, 123, (65535,)) for game in (1, 7, 14)], "lishogi")
-        initial = self.initial / "checkpoint.pt"
+        path = tiny_data(self.root / "provenance.mnsd")
+        initial = save_initial(self.root / "initial.pt")
         out = self.root / "provenance"
-        args = train_arguments(initial, out)
-        set_training_data(args, [str(path)])
-        for flag, value in (("--latest-data", str(path)), ("--batch-size", "2"), ("--micro-batch-size", "1")):
-            args[args.index(flag) + 1] = value
+        original_path = f"{path.parent}/./{path.name}"
+        args = train_arguments(initial, out, paths=[original_path], batch_size=2, micro_batch_size=1)
         require_success(run_command([
             sys.executable, "-m", "torch.distributed.run", "--standalone", "--nproc-per-node", "2",
             "-m", "tests.provenance_worker", *args,
@@ -75,6 +66,7 @@ class FabricTests(unittest.TestCase):
         summary = json.loads((out / "summary.json").read_text())
         provenance = summary["provenance"]
         self.assertEqual(provenance["world_size"], 2)
+        self.assertEqual(provenance["files"][0]["path"], original_path)
         self.assertEqual(provenance["files"][0]["sha256"], hashlib.sha256(path.read_bytes()).hexdigest())
         self.assertEqual(provenance["init_sha256"], hashlib.sha256(initial.read_bytes()).hexdigest())
         self.assertEqual(torch.load(out / "checkpoint.pt", weights_only=True)["provenance"], provenance)
@@ -94,6 +86,8 @@ class FabricTests(unittest.TestCase):
             states[n] = torch.load(out / "rank-0.pt", weights_only=True)
             for rank in range(n):
                 state = torch.load(out / f"rank-{rank}.pt", weights_only=True)
+                if n == 2:
+                    self.assertEqual(set(state["synchronized_backwards"]), {2}, f"rank={rank}")
                 for name in state["gradients"]:
                     torch.testing.assert_close(state["gradients"][name], states[n]["gradients"][name])
         for name in states[1]["gradients"]:
@@ -101,39 +95,57 @@ class FabricTests(unittest.TestCase):
                 torch.testing.assert_close(states[1]["gradients"][name], states[2]["gradients"][name])
         torch.testing.assert_close(states[1]["loss_sums"], states[2]["loss_sums"])
 
-    def test_invalid_batch_conditions_fail_before_loading(self):
-        for n, batch, micro, threads, message in (
-            (1, 10000, 4, 1, "sample count must be at least batch_size"),
-            (1, 15, 4, 1, "batch_size must be a multiple of micro_batch_size"),
-            (2, 12, 4, 1, "K must be a multiple of WORLD_SIZE"),
-            (1, 0, 4, 1, "batch_size must be a positive integer"),
-            (1, 16, 0, 1, "micro_batch_size must be a positive integer"),
-            (1, 16, 4, 0, "replay-threads must be a positive integer"),
+    def test_two_rank_cli_rejects_indivisible_microbatch_count_before_loading(self):
+        out = self.root / "train"
+        args = train_arguments(self.root / "unused.pt", out, batch_size=12, micro_batch_size=4, samples=12)
+        Path(args[args.index("--data-list") + 1]).unlink()
+        result = run_cli(args, 2)
+        # Each torchrun worker can emit its own diagnostic.
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("minase_zero: microbatch count K must be a multiple of WORLD_SIZE", result.stderr)
+        self.assertFalse(out.exists())
+
+
+class FabricArgumentTests(unittest.TestCase):
+    def setUp(self):
+        self.root = workspace(self)
+        self.out = self.root / "train"
+        self.args = train_arguments(self.root / "unused.pt", self.out)
+        self.config, _ = train_config(self.args)
+
+    def reject_missing(self, args, flag):
+        index = args.index(flag)
+        assert_cli_error(self, invoke_main(main, args[:index] + args[index + 2:]), flag)
+        self.assertFalse(self.out.exists())
+
+    def test_new_and_resumed_training_require_replay_threads(self):
+        for args in (self.args, resume_arguments(self.out)):
+            with self.subTest(resuming="--resume" in args):
+                self.reject_missing(args, "--replay-threads")
+
+    def test_new_training_requires_microbatch_size(self):
+        self.reject_missing(self.args, "--micro-batch-size")
+
+    def test_batch_is_divisible_by_microbatch_before_loading(self):
+        for batch, micro, threads, reason in (
+            (15, 4, 1, "batch_size must be a multiple of micro_batch_size"),
+            (0, 4, 1, "batch_size must be a positive integer"),
+            (16, 0, 1, "micro_batch_size must be a positive integer"),
+            (16, 4, 0, "replay-threads must be a positive integer"),
         ):
-            with self.subTest(n=n, batch=batch, micro=micro, threads=threads):
-                out = self.root / f"invalid-{n}-{batch}-{micro}-{threads}"
-                args = train_arguments(self.initial / "checkpoint.pt", out)
-                for flag, value in (("--batch-size", batch), ("--micro-batch-size", micro),
-                                    ("--replay-threads", threads)):
-                    args[args.index(flag) + 1] = str(value)
-                # バッチの整除性の検査は、存在しない教師リストを読むより前である。
-                if batch != 10000:
-                    Path(args[args.index("--data-list") + 1]).unlink()
-                if n == 2 or batch == 10000:
-                    result = run_cli(args, n)
-                else:
-                    with isolated_cpu_fabric():
-                        result = invoke_main(main, args)
-                if n == 2:
-                    # Each torchrun worker can emit its own diagnostic.
-                    self.assertEqual(result.returncode, 1, result.stderr)
-                    self.assertIn(f"minase_zero: microbatch count {message}", result.stderr)
-                else:
-                    assert_cli_error(self, result, message)
-                self.assertFalse((out / "checkpoint.pt").exists())
+            with self.subTest(batch=batch, micro=micro, threads=threads), self.assertRaisesRegex(ValueError, reason):
+                _validate_batches({**self.config, "batch_size": batch, "micro_batch_size": micro}, 1, threads)
+
+    def test_microbatch_count_is_divisible_by_world_size(self):
+        for samples in (12, "latest"):
+            with self.subTest(samples=samples), self.assertRaisesRegex(
+                ValueError, "microbatch count K must be a multiple of WORLD_SIZE",
+            ):
+                _validate_batches({**self.config, "batch_size": 12, "micro_batch_size": 4, "samples": samples}, 2, 1)
+        _validate_batches({**self.config, "batch_size": 16, "micro_batch_size": 4, "samples": 17}, 2, 1)
 
     def test_train_outside_torchrun_and_missing_environment_variables_fail(self):
-        args = train_arguments(self.initial / "checkpoint.pt", self.root / "outside")
+        args = self.args
         env = environment()
         names = ("WORLD_SIZE", "LOCAL_WORLD_SIZE", "RANK", "LOCAL_RANK")
         for name in names:

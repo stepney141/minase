@@ -1,0 +1,12 @@
+diff --git a/crates/minase/src/protocol/usi/diagnostics.rs b/crates/minase/src/protocol/usi/diagnostics.rs
+--- a/crates/minase/src/protocol/usi/diagnostics.rs
++++ b/crates/minase/src/protocol/usi/diagnostics.rs
+@@ -208,7 +208,7 @@
+         Err(error) => {
+             write_error(output, &error.to_string())?;
+             output.flush()?;
+-            Err(io::Error::other(error))
++            Err(io::Error::other(error.to_string()))
+         }
+     }
+ }

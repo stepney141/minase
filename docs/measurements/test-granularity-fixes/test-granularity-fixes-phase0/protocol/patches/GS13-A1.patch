@@ -1,0 +1,17 @@
+diff --git a/crates/minase/src/search/searcher.rs b/crates/minase/src/search/searcher.rs
+--- a/crates/minase/src/search/searcher.rs
++++ b/crates/minase/src/search/searcher.rs
+@@ -89,12 +89,7 @@
+             (SearchOptionKind::Check { .. }, SearchOptionValue::Check(_)) => {}
+             (SearchOptionKind::Spin { min, max, .. }, SearchOptionValue::Spin(value)) => {
+                 if !(min..=max).contains(&value) {
+-                    return Err(SetOptionError::OutOfRange {
+-                        name: self.name,
+-                        value: *value,
+-                        min: *min,
+-                        max: *max,
+-                    });
++                    return Err(SetOptionError::InvalidValue { name: self.name, value: value.to_string() });
+                 }
+             }
+             (SearchOptionKind::String { .. }, SearchOptionValue::String(_)) => {}

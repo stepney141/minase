@@ -19,9 +19,61 @@ These facts are documented in Japanese by the [Japanese Wikipedia article on Kan
 
 - Rules: The implementation covers the lion's two-step move (igui and jitto), the sente-lion restriction, protection of the lion (including indirect protection through a discovered attack), promotion rights, repetition, and bare-king endings. Local rules are selected with rule codes (groups L, P, R, and E) or with the presets `JCSA` and `lishogi`.
 - Protocols: The engine speaks USI (including the lishogi extensions) and CECP (XBoard).
-- Search and evaluation: The search uses alpha-beta, quiescence search, iterative deepening, a transposition table, and Lazy SMP for parallel search. The evaluation is a piece-square table interpolated by game phase.
+- Search and evaluation: The search uses alpha-beta, quiescence search, iterative deepening, a transposition table, and Lazy SMP for parallel search. The evaluation uses an NNUE (efficiently updatable neural network) loaded from an external network file.
 - Verification: The repository includes unit tests, perft, replay checks against real game records, and an SPRT self-play harness.
 - `unsafe` code is forbidden in both crates through the workspace lint settings in Cargo.toml.
+
+## Benchmarks
+
+Minase v3.2.0 with its standard NNUE network (published at [stepney141/minase-nets](https://huggingface.co/stepney141/minase-nets)) was benchmarked against [HaChu](https://salsa.debian.org/debian/hachu) 0.21 on the same machine under HaChu's default rule set (`L1,L3,P0,P5,P6,R2,E1,E2`).
+
+### Strength under time odds
+
+At equal time (60 s + 1 s per move, 1 thread), Minase won all 200 games against HaChu. To measure the strength gap beyond saturation, HaChu was held at 60 s + 1 s while Minase's clock was reduced to 1/16, 1/32, and 1/64 across 100 paired openings (200 games) per condition. Even at 1/64 time (0.937 s + 0.016 s), Minase won significantly more games than it lost. Intervals in the table below are 95% confidence intervals (CI).
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/benchmark-hachu-strength-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="docs/assets/benchmark-hachu-strength-light.svg">
+  <img alt="Strength of minase v3.2.0 against HaChu 0.21 under time odds" src="docs/assets/benchmark-hachu-strength-light.svg" width="760">
+</picture>
+
+| Time odds | Minase clock | W-D-L (200 games) | Win rate (95% CI) | Estimated Elo (95% CI) |
+|---|---|---:|---:|---|
+| 1/1 (equal) | 60 s + 1 s | 200-0-0 | 100.0% | +inf |
+| 1/16 | 3.75 s + 0.062 s | 197-0-3 | 98.5% (96.8% to 100.0%) | +726.9 (+593.9 to +inf) |
+| 1/32 | 1.875 s + 0.031 s | 182-0-18 | 91.0% (86.9% to 95.1%) | +401.9 (+330.0 to +511.9) |
+| 1/64 | 0.937 s + 0.016 s | 116-0-84 | 58.0% (51.5% to 64.5%) | +56.1 (+10.7 to +103.4) |
+
+### Search speed (nodes per second)
+
+Search speed in nodes per second (NPS) was measured on 15 canonical positions (the `bench` test set described in "Bundled tools" below, normalized to Black (sente) to move) with a 256 MB transposition table. On 1 thread, Minase evaluates an NNUE per node and runs at about 70% of HaChu's handcrafted-evaluation speed. Because Minase supports Lazy SMP while HaChu is single-threaded, throughput scales to 12.27M NPS (13.49x) on 16 threads.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/benchmark-hachu-nps-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="docs/assets/benchmark-hachu-nps-light.svg">
+  <img alt="Search speed comparison in nodes per second between HaChu 0.21 and minase v3.2.0" src="docs/assets/benchmark-hachu-nps-light.svg" width="760">
+</picture>
+
+| Engine | Threads | Evaluation | Mean NPS (2 runs) | Scaling (vs. Minase 1T) |
+|---|---:|---|---:|---:|
+| HaChu 0.21 | 1 | Handcrafted | 1,312,950 | 1.44x |
+| Minase v3.2.0 | 1 | NNUE | 909,638 | 1.00x |
+| Minase v3.2.0 | 4 | NNUE | 3,464,721 | 3.81x |
+| Minase v3.2.0 | 8 | NNUE | 6,895,222 | 7.58x |
+| Minase v3.2.0 | 16 | NNUE | 12,266,693 | 13.49x |
+
+<details>
+<summary>Measurement conditions</summary>
+
+- Hardware and OS: Intel Core Ultra 7 265KF (20 physical cores, 20 logical cores), Linux, measured on 2026-12-08.
+- Minase: v3.2.0 (commit `0a45cadc7b82d733400e6a656753440018515bac`) with `nnue/a/minase-nnue-sfnn_a_256x16x32_psqt-lishogi-20261124-41502087.nnue` (SHA-256 `415020879b9086772acb168397dfa406a1432350c151f87b635b3f271153d1a9`).
+- HaChu: Debian package version `0.21-29-gdf26f4a-4` (upstream commit `df26f4a`), built with `gcc -O2`, connected via CECP with default rule options.
+- Rules and transposition table: `L1,L3,P0,P5,P6,R2,E1,E2`, 256 MB transposition table for both engines.
+- Match protocol: 100 paired openings (200 games) per time-odds condition, running 16 games in parallel with 1 thread per engine and a maximum game length of 4096 plies (half-moves). Minase had 0 illegal moves, crashes, timeouts, or time forfeits in all 800 games; HaChu had 3 illegal moves in the 1/64 condition (re-scoring all 3 as HaChu wins still leaves Minase at 113-0-87, 56.5%).
+- Node-count definitions: Minase counts moves applied to the board during search (matching Stockfish and YaneuraOu), which agrees closely with HaChu's search-entry counter; see [node-count-definition-2026-09-19.md](docs/audits/node-count-definition-2026-09-19.md) (Japanese).
+- Full record and scripts: [hachu-v320-benchmark.md](docs/measurements/adhoc/hachu-v320-benchmark.md) (Japanese).
+
+</details>
 
 ## Repository layout
 

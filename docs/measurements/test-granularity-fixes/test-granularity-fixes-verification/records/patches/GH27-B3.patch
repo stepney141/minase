@@ -1,0 +1,12 @@
+diff --git a/crates/minase/src/bin/minase/match_runner/storage.rs b/crates/minase/src/bin/minase/match_runner/storage.rs
+--- a/crates/minase/src/bin/minase/match_runner/storage.rs
++++ b/crates/minase/src/bin/minase/match_runner/storage.rs
+@@ -313,7 +313,7 @@
+                 value["format_version"]
+             )));
+         }
+-        let manifest: RunManifest = serde_json::from_value(value).map_err(json_error)?;
++        let manifest: RunManifest = serde_json::from_value(value).inspect_err(|_| { let _ = fs::remove_file(path.join(SUMMARY_FILE)); }).map_err(json_error)?;
+         let invocations: Vec<Invocation> = read_json(&path.join("invocations.json"))?;
+         let last = invocations.last().ok_or(ResumeError::EmptyInvocations)?;
+         if invocations.iter().any(|entry| entry.target_pairs == 0)

@@ -1,0 +1,11 @@
+diff --git a/crates/minase/src/search/alphabeta/engine.rs b/crates/minase/src/search/alphabeta/engine.rs
+--- a/crates/minase/src/search/alphabeta/engine.rs
++++ b/crates/minase/src/search/alphabeta/engine.rs
+@@ -195,6 +195,7 @@
+     /// `EvalFile`を使う場合はネットを読み、表の確保に失敗したら次の`go`で再試行する。
+     /// ホストが評価源を渡した場合はファイルを読まず、表の確保の失敗をその場で返す。
+     pub(in crate::search) fn prepare(&mut self) -> Result<(), PrepareError> {
++        self.histories.clear();
+         if let Settings::Native { eval_file } = &self.settings {
+             if eval_file.is_empty() {
+                 return Err(PrepareError::MissingEvalFile);

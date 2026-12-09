@@ -7,7 +7,7 @@
 
 調査、レビュー、および実装を別のエージェントへ委任する手順は実行環境（omp、Claude Code、Codex）ごとに異なるので、本ディレクトリには置かない。
 これらを委任する前に、docs-driven-devスキルの`references/agent-delegation.md`と、そこに挙げた自分の実行環境の手引きを読む。
-凍結した設計書が参照する`codex-delegation.md`は、Claude CodeからCodexへ実装を委任する手順を記した古い手引きであり、手順を同スキルの`references/delegation-claude-code.md`へ移したときに削除した。
+凍結した設計書が参照する`codex-delegation.md`は、Claude CodeからCodexへ実装を委任する手順を記した古い手引きであり、手順を同スキルの`references/delegation-claude-code.md`へ移したときに削除した。凍結した設計書のリンクは、削除の直前のコミット`444a6eed`にあるこの手引きをGitHub上で指す。
 
 ## 開発全般
 

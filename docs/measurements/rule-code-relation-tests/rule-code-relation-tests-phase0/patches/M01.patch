@@ -1,0 +1,12 @@
+diff --git a/crates/minase-core/src/promotion.rs b/crates/minase-core/src/promotion.rs
+--- a/crates/minase-core/src/promotion.rs
++++ b/crates/minase-core/src/promotion.rs
+@@ -157,7 +157,7 @@
+             || p2_waiting_promotion
+             || p1_recovered_promotion
+         {
+-            if self.p6
++            if self.p6 && self.promotion != PromotionRule::P1
+                 && matches!(moving_kind, PieceKind::Pawn | PieceKind::Lance)
+                 && reaches_last_rank
+             {

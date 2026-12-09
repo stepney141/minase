@@ -10,6 +10,7 @@
 - 作業で得た汎用的な教訓は docs/lessons/ に集約する。設計書を書く前、実装に着手または委任する前、および測定、学習、または最適化を始める前に、docs/lessons/README.md の該当する節を読む。
 - テストの書く範囲、検証の層、およびマージ前のローカル検査は [docs/guides/testing-minase-rules.md](docs/guides/testing-minase-rules.md) に従う。
 - docs/ 直下には ROADMAP.md と README.md だけを置く。手引き、監査報告、調査メモなどその他の文書は docs/README.md の分類表に従って下位ディレクトリへ置く。
+- Markdownの文書を移すか名前を変えたときは、その文書を指すリンクと、その文書の中の相対リンクを同じコミットで直す。リンク先のMarkdownの文書が存在するかは`python3 scripts/ci/check_doc_links.py`で検査でき、CIとpush前のgitのフック（`.githooks/pre-push`）も同じ検査を行う。このフックは、クローンごとに一度`git config core.hooksPath .githooks`を実行して有効にする。
 
 ## コミットとリリース
 

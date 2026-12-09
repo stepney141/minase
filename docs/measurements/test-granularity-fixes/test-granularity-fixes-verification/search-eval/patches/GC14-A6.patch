@@ -1,0 +1,11 @@
+--- a/crates/minase-core/src/promotion.rs
++++ b/crates/minase-core/src/promotion.rs
+@@ -161,7 +161,7 @@
+                 && matches!(moving_kind, PieceKind::Pawn | PieceKind::Lance)
+                 && reaches_last_rank
+             {
+-                PromotionChoice::PromotionForced
++                PromotionChoice::PromotionOptional
+             } else {
+                 PromotionChoice::PromotionOptional
+             }

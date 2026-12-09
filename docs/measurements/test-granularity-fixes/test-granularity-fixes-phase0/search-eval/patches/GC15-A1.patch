@@ -1,0 +1,15 @@
+--- a/crates/minase-core/src/movegen/lion_capture.rs
++++ b/crates/minase-core/src/movegen/lion_capture.rs
+@@ -159,11 +159,7 @@
+         .piece_at(lion_square)
+         .and_then(|piece| piece.color())
+         .expect("capture square must contain a lion");
+-    let board = if mv.mid == Some(lion_square) {
+-        VirtualBoard::new(position, defending_color.opposite(), mv.from).move_to(lion_square)
+-    } else {
+-        VirtualBoard::after_move(position, mv)
+-    };
++    let board = VirtualBoard::after_move(position, mv);
+ 
+     let captured_pawn_or_go_between_had_foot = if rules.l3 {
+         false

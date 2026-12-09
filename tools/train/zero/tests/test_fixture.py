@@ -10,7 +10,7 @@ import unittest
 import torch
 
 from minase_zero.fixture import evaluate_fixture
-from tests.cli import COMMIT, ZERO, init_arguments, require_success, run_cli
+from tests.cli import COMMIT, ZERO, assert_cli_error, init_arguments, require_success, run_cli
 
 
 FIXTURE = ZERO.parents[2] / "crates/minase/tests/fixtures/nn-positions.jsonl"
@@ -78,16 +78,17 @@ class FixtureTests(unittest.TestCase):
         ])
 
     def test_other_weights_are_rejected_before_output(self) -> None:
-        different = self.root / "different"
-        require_success(run_cli(init_arguments(different, 24)))
+        state = torch.load(self.initial / "checkpoint.pt", weights_only=True)
+        state["model"]["value_head.6.bias"][0] += 1
+        different = self.root / "different.pt"
+        torch.save(state, different)
         output = self.root / "mismatch.json"
         result = run_cli([
-            "fixture-eval", "--checkpoint", str(self.initial / "checkpoint.pt"),
-            "--onnx", str(different / "model.onnx"),
-            "--fixture", str(FIXTURE), "--out", str(output),
+            "fixture-eval", "--checkpoint", str(different),
+            "--onnx", str(self.initial / "model.onnx"),
+            "--fixture", str(self.root / "unused.jsonl"), "--out", str(output),
         ])
-        self.assertEqual(result.returncode, 1, result.stderr)
-        self.assertEqual(len(result.stderr.splitlines()), 1, result.stderr)
+        assert_cli_error(self, result, "weights are not identical")
         self.assertFalse(output.exists())
 
 

@@ -1,0 +1,19 @@
+--- a/crates/minase/src/search/alphabeta/correction.rs
++++ b/crates/minase/src/search/alphabeta/correction.rs
+@@ -219,10 +219,14 @@
+             .and_then(|len| len.checked_mul(TABLE_COUNT))
+             .expect("correction history length must fit usize");
+         Self {
+-            values: std::iter::repeat_with(|| AtomicI16::new(CORRECTION_INITIAL))
++            values: {
++                let values = std::iter::repeat_with(|| AtomicI16::new(CORRECTION_INITIAL))
+                 .take(len)
+                 .collect::<Vec<_>>()
+-                .into_boxed_slice(),
++                .into_boxed_slice();
++                values.last().unwrap().store(CORRECTION_INITIAL + 1, Ordering::Relaxed);
++                values
++            },
+             entry_mask: entries - 1,
+         }
+     }

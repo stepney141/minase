@@ -3,21 +3,40 @@
 use super::*;
 #[cfg(feature = "tuning")]
 use crate::search::alphabeta::pruning::corrected_static_eval;
+use crate::search::alphabeta::{negamax::improving, pruning::is_improving};
 // Stockfish src/search.cpp:883。等号と比較相手がない場合は偽とする。
 #[test]
-fn improving_compares_stored_evaluations_across_null_moves() {
+fn improving_requires_a_strictly_greater_evaluation() {
+    for (current, expected) in [(99, false), (100, false), (101, true)] {
+        assert!(!is_improving(current, None));
+        assert_eq!(is_improving(current, Some(100)), expected);
+    }
+}
+
+#[test]
+fn improving_reads_exactly_the_two_plies_earlier_slot() {
+    let evals = [200, 200, 100, 200, 200];
+    assert!(!improving(&evals, 101, 0));
+    assert!(!improving(&evals, 101, 1));
+    assert!(improving(&evals, 101, 4));
+}
+
+#[test]
+fn static_evaluation_is_saved_on_the_null_move_path() {
     let board = bare_kings();
+    let mut child = board.clone();
+    child.make_null_move();
     with_root_searcher(&board, &[], |searcher| {
-        for ply in [0, 1] {
-            assert!(!searcher.improving(100, ply));
-        }
-        searcher.static_evals[2] = 100;
-        for null_move_ply in [None, Some(4), Some(3), Some(2)] {
-            searcher.null_move_ply = null_move_ply;
-            for (current, expected) in [(101, true), (100, false), (99, false)] {
-                assert_eq!(searcher.improving(current, 4), expected);
-            }
-        }
+        zero_position_correction(searcher, &child);
+        assert!(
+            searcher
+                .tt
+                .store_static_eval(search_key(&child), 125, false)
+        );
+        searcher.static_evals[1] = -125;
+        let score = searcher.search_null_move(&mut board.clone(), 1, -1, 0);
+        assert!(score.is_some());
+        assert_eq!(searcher.static_evals[1], 125);
     });
 }
 
@@ -29,7 +48,7 @@ fn futility_pruning_is_independent_of_improving() {
     let history = repeated_root_children(&board, &moves);
     let static_eval = evaluate(test_network(), &board);
     let alpha = static_eval + 10 * crate::eval::piece_values::pawn_value();
-    for improving in [false, true] {
+    for improved in [false, true] {
         with_repetition_root_searcher(
             test_network(),
             &board,
@@ -47,8 +66,8 @@ fn futility_pruning_is_independent_of_improving() {
                     2,
                     true,
                 );
-                searcher.static_evals[0] = static_eval - i32::from(improving);
-                assert_eq!(searcher.improving(static_eval, 2), improving);
+                searcher.static_evals[0] = static_eval - i32::from(improved);
+                assert_eq!(improving(&searcher.static_evals, static_eval, 2), improved);
                 assert!(!royal_under_attack(&board));
                 set_test_path_ply(searcher, 2);
                 let score = searcher
@@ -81,7 +100,7 @@ pub(super) fn improving_uses_corrected_evaluations() {
                 .unwrap();
             assert_eq!(searcher.static_evals[2], corrected);
             assert_eq!(
-                searcher.improving(searcher.static_evals[2], 2),
+                improving(&searcher.static_evals, searcher.static_evals[2], 2),
                 expected_improving
             );
         });

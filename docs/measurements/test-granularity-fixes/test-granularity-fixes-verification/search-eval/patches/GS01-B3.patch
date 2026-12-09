@@ -1,0 +1,13 @@
+--- a/crates/minase/src/search/alphabeta/team.rs
++++ b/crates/minase/src/search/alphabeta/team.rs
+@@ -209,9 +209,7 @@
+     limits: &SearchLimits,
+     ponder: bool,
+ ) -> (Option<TimeBudget>, Option<InstabilityScaling>) {
+-    if histories.workers.len() != threads.get() {
+-        *histories = HistoryTables::new(threads);
+-    }
++    *histories = HistoryTables::new(threads);
+     let previous_search = histories.previous_search;
+     if ponder {
+         histories.previous_search.ponder_search_started = true;

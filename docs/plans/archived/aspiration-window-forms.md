@@ -91,7 +91,7 @@ SPSAに使ったvast.aiの計算機で持ち時間を換算せずに行ったSTC
 SPSAの手順と既定の設定は[SPSAによる係数調整の手引き](../../guides/spsa.md)に、対局の手順は[SPRTの手引き](../../guides/sprt.md)に従う。
 時間切れの事前確認、SPSAのセッション、事前対局、およびSTCは、[統括計画](search-forms.md)に従い、vast.aiで借りる調整機で行う。
 反映とテスト、および形の変更の検証は、lishogiのBotと共用する手元の測定機で行う。
-実装はcodexへ委任する（[委任の手引き](../../guides/codex-delegation.md)）。
+実装はcodexへ委任する（[委任の手引き](https://github.com/stepney141/minase/blob/444a6eedb0dfb2bc244abb91e0739e2b1833a3b9/docs/guides/codex-delegation.md)）。
 
 本書は次のADRの決定を変える。
 完了時に、起点の時点で有効なADRを確認し、新しいADRで置き換える。

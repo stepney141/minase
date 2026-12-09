@@ -10,11 +10,15 @@ use minase::search::{DEFAULT_THREADS, SearchLimits, SearchSnapshot, Transpositio
 use minase::training::records::{
     Entry, Exclusion, GameRecord, Origin, Outcome, Policy, Value as TeacherValue,
 };
-use minase_core::notation::sfen::{SetupPosition, to_extended_sfen};
+use minase_core::notation::sfen::{SetupPosition, SfenError, to_extended_sfen};
 use minase_core::{Game, GameResult, MoveGenerator, Position, Rules, WinReason};
 use serde::Serialize;
 use serde_json::Value;
 use std::{collections::BTreeMap, io};
+
+/// 一方的な開始局面を除くための、探索の評価値の絶対値の上限（センチポーン）。
+/// 絶対値が上限と等しい候補は採用し、上限を超えた候補だけを除く。
+const OPENING_SCORE_LIMIT: u32 = 500;
 
 /// `minase data lishogi games`の報告の`games`欄に、棋譜IDをキーとして格納するJSONオブジェクトである。
 /// 受理した対局について全欄を出力し、任意値がない欄は省略せずnullにする。
@@ -111,17 +115,14 @@ pub(super) fn process_job(
         )
         .map_err(data_error)?;
         if openings {
-            if result.score.unsigned_abs() > 500 {
-                score_exclusions += 1;
-                continue;
-            }
-            let setup = SetupPosition::new(
-                position.clone(),
-                position.lion_capture_square(),
-                u32::from(candidate.ply) + 1,
+            record_opening_candidate(
+                candidate.ply,
+                position,
+                result.score,
+                &mut score_exclusions,
+                &mut retained,
             )
             .map_err(data_error)?;
-            retained.push((u32::from(candidate.ply), to_extended_sfen(&setup)));
         } else {
             let score = i16::try_from(result.score).map_err(data_error)?;
             let exclusion = if result.score.unsigned_abs() >= datagen::MATE_BAND_START {
@@ -213,3 +214,29 @@ pub(super) fn process_job(
         candidates: replay.positions.len(),
     })
 }
+
+/// 評価値で候補の採否を判定し、除外数を増やすか、採用した局面の拡張SFENを記録する。
+/// 呼び出し側はこの採否を解釈せず、合法手がない局面を探索前に除外する。
+///
+/// `ply`は候補局面までに指された手の数であり、拡張SFENの手数欄は次に指す手の番号なので1を足す。
+/// 先獅子の升（直前に獅子を取った升）は開始局面に引き継ぐ。
+/// 次の着手番号が拡張SFENの上限を超える場合など、開始局面の作成エラーは呼び出し側へ返す。
+fn record_opening_candidate(
+    ply: u16,
+    position: &Position,
+    score: i32,
+    score_exclusions: &mut usize,
+    retained: &mut Vec<(u32, String)>,
+) -> Result<(), SfenError> {
+    if score.unsigned_abs() > OPENING_SCORE_LIMIT {
+        *score_exclusions += 1;
+        return Ok(());
+    }
+    let ply = u32::from(ply);
+    let setup = SetupPosition::new(position.clone(), position.lion_capture_square(), ply + 1)?;
+    retained.push((ply, to_extended_sfen(&setup)));
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests;

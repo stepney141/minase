@@ -1056,43 +1056,31 @@ fn full_forward_has_specified_skip_psqt_and_truncation_order() {
 }
 
 #[test]
-fn simple_rejects_missing_or_ambiguous_anchors_without_panicking() {
-    let net = Network::Simple(fixed_simple());
-    let king = |side| PieceCode::new(side, PieceKind::King).unwrap();
-    let prince = PieceCode::new_promoted(Color::Black, PieceKind::CrownPrince).unwrap();
-    for (pieces, expected) in [
-        (
-            vec![(sq(11, 11), king(Color::White))],
-            AnchorError::MissingRoyal {
-                color: Color::Black,
-            },
-        ),
-        (
-            vec![
-                (sq(11, 11), king(Color::White)),
-                (sq(1, 1), king(Color::Black)),
-                (sq(2, 2), king(Color::Black)),
-            ],
-            AnchorError::MultipleKings {
-                color: Color::Black,
-            },
-        ),
-        (
-            vec![
-                (sq(11, 11), king(Color::White)),
-                (sq(1, 1), prince),
-                (sq(2, 2), prince),
-            ],
-            AnchorError::MultiplePrinces {
-                color: Color::Black,
-            },
-        ),
-    ] {
-        let p = position_from_codes(Color::Black, &pieces);
-        assert_eq!(net.evaluate(&p), Err(expected));
-        for side in Color::ALL {
-            assert_eq!(net.evaluate_for(&p, side), Err(expected));
-        }
+fn simple_evaluation_propagates_a_typed_anchor_error() {
+    let net = Network::Simple(SimpleNetwork::new(format::small_simple()).unwrap());
+    let position = position_from_codes(
+        Color::Black,
+        &[
+            (
+                sq(11, 11),
+                PieceCode::new(Color::White, PieceKind::King).unwrap(),
+            ),
+            (
+                sq(1, 1),
+                PieceCode::new(Color::Black, PieceKind::King).unwrap(),
+            ),
+            (
+                sq(2, 2),
+                PieceCode::new(Color::Black, PieceKind::King).unwrap(),
+            ),
+        ],
+    );
+    let expected = Err(AnchorError::MultipleKings {
+        color: Color::Black,
+    });
+    assert_eq!(net.evaluate(&position), expected);
+    for side in Color::ALL {
+        assert_eq!(net.evaluate_for(&position, side), expected);
     }
 }
 

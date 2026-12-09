@@ -1,0 +1,16 @@
+diff --git a/scripts/lishogi/select_validation_games.py b/scripts/lishogi/select_validation_games.py
+--- a/scripts/lishogi/select_validation_games.py
++++ b/scripts/lishogi/select_validation_games.py
+@@ -90,10 +90,10 @@
+         return "variant"
+     if "initialSfen" in game:
+         return "initial_sfen"
++    if any(p is None or p.get("user") is None for p in players):
++        return "anonymous"
+     if any(p is not None and p.get("aiLevel") is not None for p in players):
+         return "ai"
+-    if any(p is None or p.get("user") is None for p in players):
+-        return "anonymous"
+     if any(p["user"]["id"] in bot_accounts for p in players):
+         return "bot"
+     if game.get("rated") is not True:

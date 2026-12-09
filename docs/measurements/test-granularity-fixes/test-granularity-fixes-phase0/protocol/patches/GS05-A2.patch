@@ -1,0 +1,14 @@
+diff --git a/crates/minase/src/eval/nnue/stats.rs b/crates/minase/src/eval/nnue/stats.rs
+--- a/crates/minase/src/eval/nnue/stats.rs
++++ b/crates/minase/src/eval/nnue/stats.rs
+@@ -88,9 +88,5 @@
+             current.collect();
+         }
+     });
+-    std::mem::take(
+-        &mut *destination
+-            .lock()
+-            .expect("accumulator statistics mutex poisoned"),
+-    )
++    *destination.lock().expect("accumulator statistics mutex poisoned")
+ }

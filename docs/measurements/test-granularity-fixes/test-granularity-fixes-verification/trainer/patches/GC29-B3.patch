@@ -1,0 +1,12 @@
+diff --git a/crates/minase-trainer/src/main.rs b/crates/minase-trainer/src/main.rs
+--- a/crates/minase-trainer/src/main.rs
++++ b/crates/minase-trainer/src/main.rs
+@@ -114,7 +114,7 @@
+         Ok(()) => std::process::ExitCode::SUCCESS,
+         Err(error) => {
+             eprintln!("minase-trainer: {error}");
+-            std::process::ExitCode::FAILURE
++            std::process::ExitCode::SUCCESS
+         }
+     }
+ }

@@ -9,7 +9,7 @@
 中将棋エンジンminaseは2026年11月14日に、先行するチェスのエンジンに合わせる方針で、3つの処理を教師の生成器に入れた（設計判断の記録である[ADR](../adr/exclude-checks-screen-openings-and-adjudicate-decided-games-in-teacher-generation.md)）。
 そのADRが根拠にした教師生成の手順の調査は[自己生成データで評価関数を育てたエンジンの教師生成](teacher-generation-strong-engines/zero-chess-and-variants.md)にあり、本書はそれを補って、各処理を入れた理由と効果の記録を調べたものである。
 その後、外部の中将棋エンジンHaChuとの対局で、minaseが優勢を得てから勝ち切るまでの手数が以前の版より長いことが分かった（[調査報告](../audits/mating-speed-against-hachu-2026-11-25.md)）。
-本書の調査は、3つの処理がその原因かを確かめるために、処理を外した教師から学んだ評価関数のネットを比べる[設計書](../plans/nnue-teacher-without-adjudication.md)を起案する準備として行った。
+本書の調査は、3つの処理がその原因かを確かめるために、処理を外した教師から学んだ評価関数のネットを比べる[設計書](../plans/archived/nnue-teacher-without-adjudication.md)を起案する準備として行った。
 
 ## 結論
 
@@ -142,7 +142,7 @@ Texel（チェスの手作り評価関数の調整）では、静止探索の値
 | 王手の局面の除外 | 探索が王手を受けた局面で評価関数を呼ばないので、学ばなくても使われない。 | minaseの静止探索は、王手を受けた局面でも静的評価で探索を打ち切る（`crates/minase/src/search/alphabeta/quiesce.rs`）。教師から除いた種類の局面の評価を、探索で使っている。 |
 
 minaseの学習は、教師の探索値だけを目標にして対局の勝敗を混ぜない（混合比λ＝1）ので、打ち切りが学習に与える影響は、どの局面が教師に入るかを変えることに限られる。
-そのため、minaseで打ち切りが持つ利点は主に生成の計算の節約である。設計書は、打ち切りをやめると生成時間が1.04〜1.24倍になると見積もっている（[設計書](../plans/nnue-teacher-without-adjudication.md)の「生成の見積もり」の節）。
+そのため、minaseで打ち切りが持つ利点は主に生成の計算の節約である。設計書は、打ち切りをやめると生成時間が1.04〜1.24倍になると見積もっている（[設計書](../plans/archived/nnue-teacher-without-adjudication.md)の「生成の見積もり」の節）。
 
 ## 見つからなかったもの
 

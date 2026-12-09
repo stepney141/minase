@@ -12,10 +12,12 @@ mod usi;
 #[cfg(test)]
 mod network_tests;
 #[cfg(test)]
+pub(in crate::harness) mod test_support;
+#[cfg(test)]
 mod tests;
 
 pub(in crate::harness) use cecp::{CECP_FIXED_TIME_CS, canonical_jitto, validate_cecp_limit};
-pub(in crate::harness) use process::{EngineProcess, InitializationError};
+pub(in crate::harness) use process::{EngineProcess, InitializationError, Link, ProcessLink};
 pub(in crate::harness) use resources::EngineResourceUsage;
 
 pub use probe::{EngineProbeError, probe_engine_defaults, probe_usi_options};

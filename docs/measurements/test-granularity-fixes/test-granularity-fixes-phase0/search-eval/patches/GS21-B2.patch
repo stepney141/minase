@@ -1,0 +1,12 @@
+--- a/crates/minase/src/eval/nnue/network/simple.rs
++++ b/crates/minase/src/eval/nnue/network/simple.rs
+@@ -61,8 +61,8 @@
+     /// Returns [`FormatError`] if any parameter length, accumulator bound, or value range
+     /// constraint is violated.
+     pub fn new(p: SimpleParameters) -> Result<Self, FormatError> {
++        validate_ft(FeatureSet::HalfKpVm, p.width, &p.ft_biases, &p.ft_weights)?;
+         check_scale(p.fv_scale)?;
+-        validate_ft(FeatureSet::HalfKpVm, p.width, &p.ft_biases, &p.ft_weights)?;
+         let dense = Dense {
+             l1_biases: p.l1_biases,
+             l1_weights: p.l1_weights,

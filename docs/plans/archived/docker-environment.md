@@ -286,7 +286,7 @@ cargoのレジストリ（`/opt/minase-zero/.runtime/cargo/registry`）も名前
 
 ## 実装フェーズ
 
-コードの変更は、実装を担うAIエージェントであるcodexへ委任する（[codexへの委任の手引き](../../guides/codex-delegation.md)）。
+コードの変更は、実装を担うAIエージェントであるcodexへ委任する（[codexへの委任の手引き](https://github.com/stepney141/minase/blob/444a6eedb0dfb2bc244abb91e0739e2b1833a3b9/docs/guides/codex-delegation.md)）。
 codexのサンドボックスにはネットワーク、GPU、およびDockerがないので、イメージのビルド、GPUの試験、vast.aiとColab機での確認は委任元が行う。
 
 ### フェーズ1: 環境の入力と実行器の変更
