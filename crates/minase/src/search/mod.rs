@@ -25,7 +25,7 @@
 //! use minase_core::{Game, Rules};
 //!
 //! let features = FeatureSet::A.spec().piece_inputs();
-//! let width = 2;
+//! let width = 4;
 //! let nnue = Network::LayerStack(LayerStackNetwork::new(LayerStackParameters {
 //!     width,
 //!     fv_scale: 16,
@@ -34,7 +34,7 @@
 //!     psqt_bias: 0,
 //!     psqt_weights: vec![0; features],
 //!     l1_biases: vec![0; 16],
-//!     l1_weights: vec![0; 16 * width],
+//!     l1_weights: vec![0; 16 * (width / 2)],
 //!     l2_biases: vec![0; 32],
 //!     l2_weights: vec![0; 32 * 30],
 //!     output_bias: 0,

@@ -399,8 +399,11 @@ pub(crate) fn validation(
             sums[10] += f64::from(u >= 1.0);
         }
         for view in &f.a {
-            for j in 0..H / 2 {
-                sums[11] += f64::from(view[j] > 0.0 && view[j + H / 2] > 0.0);
+            for half in view.as_chunks::<{ model::HALF }>().0 {
+                let (a, b) = half.split_at(model::Q);
+                for (&a, &b) in a.iter().zip(b) {
+                    sums[11] += f64::from(a > 0.0 && b > 0.0);
+                }
             }
         }
     }

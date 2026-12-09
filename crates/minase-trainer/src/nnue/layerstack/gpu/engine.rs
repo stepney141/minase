@@ -102,7 +102,8 @@ impl ForwardBuffers {
             .arg(&p)
             .arg(&mut self.nonfinite);
         // SAFETY: validated A input has n*2*145 entries; values has capacity*FORWARD,
-        // weights has the fixed layout. One block owns each position, on compute.
+        // weights has the fixed layout. Each block owns one position and has HALF
+        // threads, one per folded L1 input.
         unsafe {
             args.launch(grid(input.len, 1)?)?;
         }
@@ -158,15 +159,16 @@ impl ForwardBuffers {
             .iter()
             .map(|v| {
                 let v: Vec<_> = v.iter().copied().map(f64::from).collect();
+                let head = &v[Y_OFFSET..];
                 Forward {
                     a: std::array::from_fn(|view| std::array::from_fn(|j| v[view * H + j])),
                     p: std::array::from_fn(|j| v[2 * H + j]),
-                    y: std::array::from_fn(|j| v[3 * H + j]),
-                    z: std::array::from_fn(|j| v[3 * H + 16 + j]),
-                    u: std::array::from_fn(|j| v[3 * H + 46 + j]),
-                    n: v[3 * H + 78],
-                    psqt: [v[3 * H + 79], v[3 * H + 80]],
-                    output: v[3 * H + 81],
+                    y: std::array::from_fn(|j| head[j]),
+                    z: std::array::from_fn(|j| head[16 + j]),
+                    u: std::array::from_fn(|j| head[46 + j]),
+                    n: head[78],
+                    psqt: [head[79], head[80]],
+                    output: head[81],
                 }
             })
             .collect();

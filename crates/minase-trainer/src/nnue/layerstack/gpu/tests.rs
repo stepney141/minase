@@ -148,15 +148,15 @@ fn cuda_sources_match_the_available_nvrtc_environment() {
 #[test]
 fn memory_16384_uses_block_partials_and_forward_only_evaluation() {
     let n = 16384;
-    let params = 1_767_514;
+    let params = 1_763_418;
     assert_eq!(parameter_count(), params);
     let segments = 43_907;
-    let head = 128 * 5_265 * 8;
-    // Independent specification count: forward=850 floats, backward=561 floats;
+    let head = 128 * 3_217 * 8;
+    // Independent specification count: forward=722 floats, backward=561 floats;
     // the shared L1 contributes one gradient, copied to both parameter arrays.
     let expected = crate::nnue::gpu::ring::device_bytes(FeatureSet::A, n).unwrap()
         + 16 * params
-        + 4 * n * (850 + 561 + 2)
+        + 4 * n * (722 + 561 + 2)
         + head
         + 8 * segments * 257
         + 8 * (128 * 14 + 14)
@@ -170,7 +170,7 @@ fn memory_16384_uses_block_partials_and_forward_only_evaluation() {
     );
     let train_only = training - evaluation;
     let without_head = 12 * params + 4 * n * (561 + 1) + 8 * segments * 257;
-    assert!(train_only - without_head < n * 16 * 256 * 4 / 32);
+    assert!(train_only - without_head < n * 16 * 128 * 4 / 32);
     println!("LayerStack B=16384: train={expected} bytes, validation={evaluation} bytes");
     assert!(memory_bytes(0, true).is_err());
     assert!(memory_bytes(crate::nnue::data::MAX_BATCH_SIZE + 1, true).is_err());
@@ -529,6 +529,24 @@ fn assert_multisegment_row_uses_all_views_and_rotations(b: &BatchSlot) {
 
 #[test]
 #[ignore = "requires a CUDA GPU and NVRTC"]
+fn gpu_l1_reduces_folded_inputs_in_tree_order() {
+    let batch = batch(1);
+    let mut w = Parameters::zeros();
+    w[Parameter::FtBiases].fill(0.5);
+    let skip = &mut w[Parameter::L1Weights][15 * 128..];
+    skip[0] = 67_108_864.0;
+    skip[32] = -67_108_864.0;
+    skip[64] = 1.0;
+    let device = Device::new(0).unwrap();
+    let mut evaluator = Evaluator::new(device, &w, scale(), LossKind::Mse, 1).unwrap();
+    let result = evaluator.evaluate(&batch, &[0.5]).unwrap();
+    // The distance-64 sum rounds away the small term before the large terms cancel.
+    assert_eq!(result.forward[0].y[15], 0.0);
+    assert_eq!(result.forward[0].output, 0.0);
+}
+
+#[test]
+#[ignore = "requires a CUDA GPU and NVRTC"]
 fn gpu_activation_derivatives_at_zero_and_one_match_reference() {
     let device = Device::new(0).unwrap();
     let batch = batch(100);
@@ -540,7 +558,7 @@ fn gpu_activation_derivatives_at_zero_and_one_match_reference() {
     for (j, v) in w[Parameter::L1Biases].iter_mut().enumerate() {
         *v = [0.0, 1.0, -0.5][j % 3];
     }
-    w[Parameter::L1Weights][15 * H..16 * H].fill(0.001);
+    w[Parameter::L1Weights][15 * HALF..].fill(0.001);
     for (j, v) in w[Parameter::L2Biases].iter_mut().enumerate() {
         *v = [0.0, 1.0, 0.5][j % 3] - 0.125;
     }

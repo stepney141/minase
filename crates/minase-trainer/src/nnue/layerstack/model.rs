@@ -8,7 +8,10 @@ use std::ops::{Index, IndexMut};
 pub const H: usize = 256;
 /// 左右鏡映を共有した6,840行と、常に0の埋め草1行。
 pub const ROWS: usize = super::input::CANONICAL_ROWS;
+/// 鏡映共有の第1層バイアスと、両視点を連結した後のL1入力の幅。
 pub(super) const HALF: usize = H / 2;
+/// QuarterPairwiseで各視点からL1へ渡す成分数。
+pub(super) const Q: usize = H / 4;
 pub(super) const ALPHA: f64 = 127.0 / 128.0;
 
 /// 予測勝率と教師勝率を比較する損失関数。
@@ -69,11 +72,11 @@ pub enum Parameter {
     FtBiases,
     /// 正準行の駒升評価[6841]。
     Psqt,
-    /// 区分0の第1後段層の重み[16,256]。
+    /// 区分0の第1後段層の重み[16,128]。
     L1Weights,
     /// 区分0の第1後段層のバイアス[16]。
     L1Biases,
-    /// 共有する第1後段層の重み[16,256]。
+    /// 共有する第1後段層の重み[16,128]。
     L1SharedWeights,
     /// 共有する第1後段層のバイアス[16]。
     L1SharedBiases,
@@ -123,7 +126,7 @@ impl Parameter {
             Self::FtWeights => &[ROWS, H],
             Self::FtBiases => &[HALF],
             Self::Psqt => &[ROWS],
-            Self::L1Weights | Self::L1SharedWeights => &[16, H],
+            Self::L1Weights | Self::L1SharedWeights => &[16, HALF],
             Self::L1Biases | Self::L1SharedBiases => &[16],
             Self::L2Weights => &[32, 30],
             Self::L2Biases | Self::L3Weights => &[32],

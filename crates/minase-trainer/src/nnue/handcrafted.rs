@@ -1,4 +1,4 @@
-//! 手書き評価v0を幅256のA型LayerStackへ書き出す。PSQT以外はすべて0とする。
+//! 手書き評価v0を幅256のA型QuarterPairwise LayerStackへ書き出す。PSQT以外はすべて0とする。
 
 use crate::nn::hex;
 use minase::eval::{
@@ -13,7 +13,7 @@ use std::{fs, io::Write, path::PathBuf};
 /// v0書き出しの失敗。
 #[derive(Debug)]
 pub enum Error {
-    /// tatara形式の符号化または復号の失敗。
+    /// LayerStackの符号化または復号の失敗。
     Format(FormatError),
     /// ファイル操作の失敗。
     Io(std::io::Error),
@@ -45,7 +45,7 @@ pub type Result<T> = std::result::Result<T, Error>;
 /// v0を書き出す新規ファイルのパス。
 #[derive(clap::Args)]
 pub struct Args {
-    /// 新規作成するtatara形式のネットのパスを指定する。既存のパスは拒否する。
+    /// 新規作成するLayerStackネットのパスを指定する。既存のパスは拒否する。
     #[arg(long)]
     pub output: PathBuf,
 }
@@ -81,7 +81,7 @@ fn parameters() -> LayerStackParameters {
         psqt_bias: 0,
         psqt_weights: psqt,
         l1_biases: vec![0; 16],
-        l1_weights: vec![0; 16 * WIDTH],
+        l1_weights: vec![0; 16 * (WIDTH / 2)],
         l2_biases: vec![0; 32],
         l2_weights: vec![0; 32 * 30],
         output_bias: 0,
@@ -319,7 +319,7 @@ mod tests {
         assert_eq!(net.width(), 256);
         assert_eq!(net.fv_scale(), 1);
         assert!(matches!(net, Network::LayerStack(_)));
-        // tatara LayerStack: header, bucket count and FT hash, two signed
+        // QuarterPairwise LayerStack: header, bucket count and FT hash, two signed
         // LEB128 sections, i32 PSQT, FC hash, and padded dense arrays.
         let bytes = fs::read(directory.0.join("v0.bin")).unwrap();
         let number =
@@ -343,7 +343,7 @@ mod tests {
                 .all(|&b| b == 0)
         );
         let dense = &bytes[psqt_end + 4..];
-        assert_eq!(dense.len(), 16 * (4 + 256) + 32 * (4 + 32) + 4 + 32);
+        assert_eq!(dense.len(), 16 * (4 + 128) + 32 * (4 + 32) + 4 + 32);
         assert!(dense.iter().all(|&b| b == 0));
     }
 

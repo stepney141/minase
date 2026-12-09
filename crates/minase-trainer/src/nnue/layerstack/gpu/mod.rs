@@ -7,7 +7,7 @@ pub(crate) mod step;
 #[cfg(test)]
 mod tests;
 
-use super::{H, Parameter, Parameters, ROWS};
+use super::{H, Parameter, Parameters, ROWS, model::HALF};
 use crate::nnue::gpu::{Device, Error as InfrastructureError};
 use cudarc::driver::{CudaFunction, CudaSlice, LaunchConfig};
 
@@ -53,9 +53,11 @@ fn invalid(message: &'static str) -> Error {
 }
 
 const THREADS: usize = 128;
-const FORWARD: usize = 3 * H + 82;
+const _: () = assert!(HALF == THREADS);
+const Y_OFFSET: usize = 2 * H + HALF;
+const FORWARD: usize = Y_OFFSET + 82;
 const BACKWARD: usize = 2 * H + 49;
-const HEAD: usize = H / 2 + 16 * H + 16 + 960 + 32 + 32 + 1;
+const HEAD: usize = HALF + 16 * HALF + 16 + 960 + 32 + 32 + 1;
 const STATS: usize = 14;
 const SOURCES: [&str; 3] = [
     include_str!("../../../../kernels/layerstack/forward.cu"),
@@ -91,7 +93,7 @@ fn grid(x: usize, y: usize) -> Result<LaunchConfig> {
     }
     Ok(LaunchConfig {
         grid_dim: (x as u32, y as u32, 1),
-        block_dim: (128, 1, 1),
+        block_dim: (THREADS as u32, 1, 1),
         shared_mem_bytes: 0,
     })
 }

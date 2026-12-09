@@ -4,8 +4,10 @@ extern "C" __global__ void ls_backward(
     LossKind loss_kind, unsigned* nonfinite) {
     unsigned b = blockIdx.x, t = threadIdx.x, lane = t % 32, warp = t / 32;
     Layout l(H, R);
-    const float* a = forward + (unsigned long long)b * (3 * H + 82);
-    const float* y = a + 3 * H; const float* z = y + 16; const float* u = z + 30;
+    const unsigned half = H / 2, quarter = H / 4;
+    const unsigned y_offset = 2 * H + half;
+    const float* a = forward + (unsigned long long)b * (y_offset + 82);
+    const float* y = a + y_offset; const float* z = y + 16; const float* u = z + 30;
     float* da = backward + (unsigned long long)b * (2 * H + 49);
     float* dy = da + 2 * H; float* du = dy + 16; float* gy = du + 32;
     __shared__ float dz[30];
@@ -27,17 +29,20 @@ extern "C" __global__ void ls_backward(
     }
     __syncthreads();
     if (t < 16) dy[t] = t == 15 ? *gy :
-        dz[t] * (2.0f * (127.0f / 128.0f) * y[t] * deriv((127.0f / 128.0f) * y[t] * y[t]))
+        dz[t] * (2.0f * ALPHA * y[t] * deriv(ALPHA * y[t] * y[t]))
         + dz[t + 15] * deriv(y[t]);
     __syncthreads();
-    for (unsigned j = t; j < H; j += 128) {
-        float sum = 0;
-        for (unsigned k = 0; k < 16; ++k)
-            sum += dy[k] * (weights[l.w1 + k * H + j] + weights[l.ws + k * H + j]);
-        unsigned base = (j / (H / 2)) * H + j % (H / 2);
-        da[base] = sum * (127.0f / 128.0f) * clip(a[base + H / 2]) * deriv(a[base]);
-        da[base + H / 2] = sum * (127.0f / 128.0f) * clip(a[base]) * deriv(a[base + H / 2]);
-        if (!isfinite(da[base]) || !isfinite(da[base + H / 2])) atomicOr(nonfinite, 1u);
+    // Each folded input contributes gradients to both mirror-related pairs.
+    float dp = 0;
+    for (unsigned k = 0; k < 16; ++k)
+        dp += dy[k] * (weights[l.w1 + k * half + t] + weights[l.ws + k * half + t]);
+    float grad = ALPHA * dp;
+    unsigned base = (t / quarter) * H + t % quarter;
+    for (unsigned pair = 0; pair < 2; ++pair) {
+        unsigned lo = base + pair * half, hi = lo + quarter;
+        da[lo] = grad * clip(a[hi]) * deriv(a[lo]);
+        da[hi] = grad * clip(a[lo]) * deriv(a[hi]);
+        if (!isfinite(da[lo]) || !isfinite(da[hi])) atomicOr(nonfinite, 1u);
     }
     if (t < 16 && !isfinite(dy[t])) atomicOr(nonfinite, 1u);
     if (t < 32 && !isfinite(du[t])) atomicOr(nonfinite, 1u);
@@ -56,30 +61,31 @@ __device__ double ls_column_sum(double value, double* scratch) {
     return scratch[t % 32];
 }
 
-// Columns: FT bias H/2, L1 16H+16, L2 960+32, L3 32+1.
+// Columns: FT bias H/2, L1 16*(H/2)+16, L2 960+32, L3 32+1.
 // Shared L1 is copied only at final reduction. Each block reduces 128 positions
-// for up to 32 columns, without a [B,16,H] tensor.
+// for up to 32 columns, without a [B,16,H/2] tensor.
 extern "C" __global__ void ls_head_partials(
     const float* forward, const float* backward, double* partials,
     unsigned B, unsigned H, unsigned columns) {
     unsigned lane = threadIdx.x % 32, warp = threadIdx.x / 32;
     unsigned column = blockIdx.x * 32 + lane;
     unsigned begin = blockIdx.y * 128 + warp * 32;
+    const unsigned half = H / 2, y_offset = 2 * H + half;
     __shared__ double scratch[128];
     double value = 0;
     if (column < columns) {
         for (unsigned b = begin; b < min(begin + 32, B); ++b) {
             unsigned c = column;
-            const float* a = forward + (unsigned long long)b * (3 * H + 82);
-            const float* product = a + 2 * H; const float* z = product + H + 16;
+            const float* a = forward + (unsigned long long)b * (y_offset + 82);
+            const float* product = a + 2 * H; const float* z = a + y_offset + 16;
             const float* u = z + 30;
             const float* da = backward + (unsigned long long)b * (2 * H + 49);
             const float* dy = da + 2 * H; const float* du = dy + 16; float gy = du[32];
-            if (c < H / 2) value += (double)da[c] + da[c + H / 2] + da[c + H] + da[c + 3 * H / 2];
+            if (c < half) value += (double)da[c] + da[c + half] + da[c + H] + da[c + H + half];
             else {
-                c -= H / 2;
-                if (c < 16 * H) value += (double)(dy[c / H] * product[c % H]);
-                else if ((c -= 16 * H) < 16) value += (double)dy[c];
+                c -= half;
+                if (c < 16 * half) value += (double)(dy[c / half] * product[c % half]);
+                else if ((c -= 16 * half) < 16) value += (double)dy[c];
                 else if ((c -= 16) < 960) value += (double)(du[c / 30] * z[c % 30]);
                 else if ((c -= 960) < 32) value += (double)du[c];
                 else if ((c -= 32) < 32) value += (double)(gy * clip(u[c]));
@@ -104,11 +110,12 @@ extern "C" __global__ void ls_head_reduce(
     float value = (float)sum;
     if (!isfinite(value)) atomicOr(nonfinite, 1u);
     Layout l(H, R);
-    if (c < H / 2) gradients[l.ftb + c] = value;
+    const unsigned half = H / 2;
+    if (c < half) gradients[l.ftb + c] = value;
     else {
-        c -= H / 2;
-        if (c < 16 * H) { gradients[l.w1 + c] = value; gradients[l.ws + c] = value; }
-        else if ((c -= 16 * H) < 16) { gradients[l.b1 + c] = value; gradients[l.bs + c] = value; }
+        c -= half;
+        if (c < 16 * half) { gradients[l.w1 + c] = value; gradients[l.ws + c] = value; }
+        else if ((c -= 16 * half) < 16) { gradients[l.b1 + c] = value; gradients[l.bs + c] = value; }
         else gradients[l.w2 + c - 16] = value;
     }
 }

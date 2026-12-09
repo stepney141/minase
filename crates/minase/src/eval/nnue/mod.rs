@@ -1,11 +1,12 @@
 //! Quantized NNUE (Efficiently Updatable Neural Network) decoding, incremental updates, and
 //! integer evaluation.
 //!
-//! Minase evaluates positions with tatara-format quantized NNUE networks in two fixed
-//! feature-set and architecture pairs:
+//! Minase evaluates positions with quantized NNUE networks in two fixed feature-set and
+//! architecture pairs:
 //!
 //! - [`LayerStackNetwork`] with [`input::FeatureSet::A`], pairing a single-bucket feature
 //!   transformer with a Piece-Square Table (PSQT) path and LEB128-compressed first-layer weights.
+//!   `QuarterPairwise` folds the two perspectives into `width / 2` inputs for L1.
 //! - [`SimpleNetwork`] with [`input::FeatureSet::HalfKpVm`], pairing a 72-bucket king-anchored
 //!   feature transformer with uncompressed `i16` first-layer weights.
 //!
@@ -26,7 +27,7 @@
 //! };
 //! use minase_core::Position;
 //!
-//! let width = 2;
+//! let width = 4;
 //! let features = FeatureSet::A.spec().dimensions();
 //! let params = LayerStackParameters {
 //!     width,
@@ -36,7 +37,7 @@
 //!     psqt_bias: 0,
 //!     psqt_weights: vec![0; features],
 //!     l1_biases: vec![0; 16],
-//!     l1_weights: vec![0; 16 * width],
+//!     l1_weights: vec![0; 16 * (width / 2)],
 //!     l2_biases: vec![0; 32],
 //!     l2_weights: vec![0; 32 * 30],
 //!     output_bias: 160,

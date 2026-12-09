@@ -244,29 +244,40 @@ fn explicit_a_rows_and_rotations_drive_forward_and_gradients() {
     // Bases 17/18 are the mirrored pair for row 11 (rank 1, file 5).
     // Bases 169/178 are the pair for row 85 (piece 1, rank 2, file 1).
     let mut w = Parameters::zeros();
-    w[FtWeights][11 * H + 3] = 0.125;
-    w[FtWeights][11 * H + 131] = 0.375;
-    w[FtWeights][85 * H + 3] = 0.25;
-    w[FtWeights][85 * H + 131] = 0.625;
-    w[L1Weights][15 * H + 3] = 0.5;
-    w[L1Weights][15 * H + 131] = 0.25;
+    let channels = [3, 67, 131, 195];
+    for (row, values) in [
+        (11, [0.125, 0.125, 0.375, 0.5]),
+        (85, [0.25, 0.0625, 0.625, 0.25]),
+    ] {
+        for (channel, value) in channels.into_iter().zip(values) {
+            w[FtWeights][row * H + channel] = value;
+        }
+    }
+    w[L1Weights][15 * HALF + 3] = 0.5;
+    w[L1Weights][15 * HALF + 67] = 0.25;
     let f = Features::new([vec![17, 178], vec![18, 169]]).unwrap();
     let actual = forward(&w, &f).unwrap();
-    assert_eq!([actual.a[0][3], actual.a[0][131]], [0.75, 0.625]);
-    assert_eq!([actual.a[1][3], actual.a[1][131]], [0.625, 0.75]);
-    let product = 127.0 / 128.0 * 0.75 * 0.625;
+    assert_eq!(
+        channels.map(|j| actual.a[0][j]),
+        [0.75, 0.375, 0.625, 0.5625]
+    );
+    assert_eq!(
+        channels.map(|j| actual.a[1][j]),
+        [0.625, 0.5625, 0.75, 0.375]
+    );
+    let product = 127.0 / 128.0 * (0.75 * 0.375 + 0.625 * 0.5625);
     assert_eq!(actual.output, 0.75 * product);
     let (_, g) = backward(&w, scale(), LossKind::Mse, &[f], &[0.25]).unwrap();
     let gy = f64::from(g[L3Bias][0]);
     assert!(gy > 0.0);
-    for (row, channel, opposite) in [
-        (11, 3, 0.625),
-        (11, 131, 0.75),
-        (85, 3, 0.75),
-        (85, 131, 0.625),
+    for (row, partners) in [
+        (11, [0.375, 0.75, 0.5625, 0.625]),
+        (85, [0.5625, 0.625, 0.375, 0.75]),
     ] {
-        let expected = gy * (127.0 / 128.0) * 0.75 * opposite;
-        close(f64::from(g[FtWeights][row * H + channel]), expected, 1e-8);
+        for (channel, partner) in channels.into_iter().zip(partners) {
+            let expected = gy * (127.0 / 128.0) * 0.75 * partner;
+            close(f64::from(g[FtWeights][row * H + channel]), expected, 1e-8);
+        }
     }
 }
 
@@ -308,10 +319,10 @@ fn initialization_uses_input_fan_in_fixed_seed_and_signed_material() {
     // order and excluding biases, PSQT and padding from the stream.
     for (p, first, last) in [
         (FtWeights, 0x3bbf3003, 0xbb8f7bc7),
-        (L1Weights, 0x3b248039, 0x3c1ecb05),
-        (L1SharedWeights, 0x3bad643f, 0x3bf9f26a),
-        (L2Weights, 0x3c0c5001, 0xbc111fac),
-        (L3Weights, 0xbbb4c1f2, 0xbbf47579),
+        (L1Weights, 0x3b248039, 0x3b165947),
+        (L1SharedWeights, 0xbbd00394, 0x3c1ecb05),
+        (L2Weights, 0x3bad643f, 0xbbf82c47),
+        (L3Weights, 0xbc13e272, 0xbb40968f),
     ] {
         assert_eq!(a[p][0].to_bits(), first, "{p:?}");
         assert_eq!(a[p][p.active_len() - 1].to_bits(), last, "{p:?}");
@@ -320,17 +331,18 @@ fn initialization_uses_input_fan_in_fixed_seed_and_signed_material() {
 
 #[test]
 fn hand_calculated_forward_covers_negative_square_saturation_skip_and_psqt() {
-    // p[0]=p[128]=127/512、y0=p0/2+1/8、y1=-1/2、y2=2、y15=p128/4+1/16。
+    // p[0]=p[64]=127/512、y0=p0/2+1/8、y1=-1/2、y2=2、y15=p64/4+1/16。
     // z=(alpha*y0², alpha/4, 1, ..., y0, 0, 1, ...)。u0=z0/2+z1/4+z2/8+z15/4+1/8。
     let mut w = Parameters::zeros();
     w[FtBiases][0] = 0.5;
+    w[FtBiases][64] = 0.25;
     w[L1Weights][0] = 0.25;
     w[L1SharedWeights][0] = 0.25;
     w[L1Biases][0] = 0.0625;
     w[L1SharedBiases][0] = 0.0625;
     w[L1Biases][1] = -0.5;
     w[L1Biases][2] = 2.0;
-    w[L1Weights][15 * H + 128] = 0.25;
+    w[L1Weights][15 * HALF + 64] = 0.25;
     w[L1Biases][15] = 0.0625;
     w[L2Weights][0] = 0.5;
     w[L2Weights][1] = 0.25;
@@ -355,7 +367,7 @@ fn hand_calculated_forward_covers_negative_square_saturation_skip_and_psqt() {
     let n = f64::from((u / 2.0 + 0.25 - 0.125 + p / 4.0 + 0.0625) as f32);
     let output = f64::from((n + 0.375) as f32);
     for (j, &value) in out.p.iter().enumerate() {
-        assert_eq!(value, if j == 0 || j == 128 { p } else { 0.0 });
+        assert_eq!(value, if j == 0 || j == 64 { p } else { 0.0 });
     }
     assert_eq!(out.y[0], y);
     assert_eq!(out.y[1], -0.5);
@@ -739,9 +751,9 @@ fn mirror_invariance_holds_for_bench_and_random_game_positions() {
     LayerStackNetwork::new(quantize(&w, scale()).unwrap()).unwrap();
 }
 
-// tatara形式のLayerStackの整数式に基づく参照。エンジンの活性化、累算器、評価関数を呼ばない。
+// QuarterPairwiseの整数式に基づく参照。エンジンの活性化、累算器、評価関数を呼ばない。
 fn integer_reference(q: &LayerStackParameters, features: &Features) -> i32 {
-    let mut input = [0_i64; 256];
+    let mut input = [0_i64; 128];
     let mut sums = [0_i64; 2];
     for (v, rows) in features.views().iter().enumerate() {
         let mut a: [i64; 256] = std::array::from_fn(|j| i64::from(q.ft_biases[j]));
@@ -751,8 +763,9 @@ fn integer_reference(q: &LayerStackParameters, features: &Features) -> i32 {
             }
             sums[v] += i64::from(q.psqt_weights[f]);
         }
-        for j in 0..128 {
-            input[v * 128 + j] = (a[j].clamp(0, 127) * a[j + 128].clamp(0, 127)) >> 7;
+        for j in 0..64 {
+            let pair = |i: usize| (a[i].clamp(0, 127) * a[i + 64].clamp(0, 127)) / 128;
+            input[v * 64 + j] = pair(j) + pair(j + 128);
         }
     }
     let y: [i64; 16] = std::array::from_fn(|k| {
@@ -760,7 +773,7 @@ fn integer_reference(q: &LayerStackParameters, features: &Features) -> i32 {
             .iter()
             .enumerate()
             .fold(i64::from(q.l1_biases[k]), |s, (j, x)| {
-                s + i64::from(q.l1_weights[k * 256 + j]) * x
+                s + i64::from(q.l1_weights[k * 128 + j]) * x
             })
     });
     let z: [i64; 30] = std::array::from_fn(|j| {
@@ -808,6 +821,8 @@ fn export_adds_shared_terms_before_rounding_and_checks_ranges() {
     let mut w = Parameters::zeros();
     w[L1Weights][0] = 0.375 / 64.0;
     w[L1SharedWeights][0] = 0.375 / 64.0;
+    w[L1Weights][2047] = -0.375 / 64.0;
+    w[L1SharedWeights][2047] = -0.375 / 64.0;
     w[L1Biases][0] = 0.375 / 8128.0;
     w[L1SharedBiases][0] = 0.375 / 8128.0;
     w[FtWeights][0] = 0.75 / 127.0;
@@ -819,7 +834,9 @@ fn export_adds_shared_terms_before_rounding_and_checks_ranges() {
     assert_eq!(q.ft_biases[1], -64);
     assert_eq!(q.ft_biases[128], 64);
     assert_eq!(q.ft_biases[129], -64);
+    assert_eq!(q.l1_weights.len(), 2048);
     assert_eq!(q.l1_weights[0], 1);
+    assert_eq!(q.l1_weights[2047], -1);
     assert_eq!(q.l1_biases[0], 1);
     // 半幅回転とバイアス共有を展開後の整数で検査する。
     assert_eq!(q.ft_weights[0], 1);
@@ -1134,46 +1151,43 @@ fn bad_external_arguments_return_errors() {
 
 #[test]
 fn asymmetric_first_layer_rotates_and_sums_gradients_without_averaging() {
-    // θ[0,0]=1/8、θ[0,128]=1/4、β0=1/4。
-    // us={f0,Mf0}では両成分5/8、them={f0}では(3/8,1/2)。
-    // y15=p_us/2+p_them/4だけを出力し、両視点の取り違えも検出する。
+    // 手番側は特徴とその鏡映の両方を持ち、相手側は特徴だけを持つ。
+    // 手番側と相手側の畳み込み結果を異なる重みでskipへ渡す。
     let mut w = Parameters::zeros();
-    w[FtWeights][0] = 0.125;
-    w[FtWeights][128] = 0.25;
+    let channels = [0, 64, 128, 192];
+    for (channel, value) in channels.into_iter().zip([0.125, 0.0625, 0.25, 0.25]) {
+        w[FtWeights][channel] = value;
+    }
     w[FtBiases][0] = 0.25;
-    w[L1Weights][15 * H] = 0.5;
-    w[L1Weights][15 * H + 128] = 0.25;
+    w[FtBiases][64] = 0.1875;
+    w[L1Weights][15 * HALF] = 0.5;
+    w[L1Weights][15 * HALF + 64] = 0.25;
     let features = Features::new([vec![0, 11], vec![0]]).unwrap();
     let f = forward(&w, &features).unwrap();
-    assert_eq!(f.a[0][0], 0.625);
-    assert_eq!(f.a[0][128], 0.625);
-    assert_eq!(f.a[1][0], 0.375);
-    assert_eq!(f.a[1][128], 0.5);
-    let pus = 127.0 / 128.0 * 25.0 / 64.0;
-    let pthem = 127.0 / 128.0 * 3.0 / 16.0;
+    assert_eq!(channels.map(|j| f.a[0][j]), [0.625, 0.5, 0.625, 0.5]);
+    assert_eq!(channels.map(|j| f.a[1][j]), [0.375, 0.25, 0.5, 0.4375]);
+    let pus = 127.0 / 128.0 * 5.0 / 8.0;
+    let pthem = 127.0 / 128.0 * 5.0 / 16.0;
     assert_eq!(f.p[0], pus);
-    assert_eq!(f.p[128], pthem);
+    assert_eq!(f.p[64], pthem);
     assert_eq!(f.output, pus / 2.0 + pthem / 4.0);
-    let sigma = sigmoid(1016.0 / 1072.65 * (pus / 2.0 + pthem / 4.0));
-    let gy = 2.0 * (sigma - 0.25) * sigma * (1.0 - sigma) * 1016.0 / 1072.65;
+    let ratio = 1016.0 / 1072.65;
+    let sigma = sigmoid(ratio * (pus / 2.0 + pthem / 4.0));
+    let gy = (2.0 * (sigma - 0.25) * sigma * (1.0 - sigma) * ratio) as f32;
     let (_, g) = backward(&w, scale(), LossKind::Mse, &[features], &[0.25]).unwrap();
-    // θ0はusの両回転とthemの第1成分から、θ128はthemの第2成分からも加算を受ける。
-    close(
-        f64::from(g[FtWeights][0]),
-        gy * 127.0 / 128.0 * (0.625 + 0.125),
-        1e-8,
-    );
-    close(
-        f64::from(g[FtWeights][128]),
-        gy * 127.0 / 128.0 * (0.625 + 0.09375),
-        1e-8,
-    );
-    close(
-        f64::from(g[FtBiases][0]),
-        gy * 127.0 / 128.0 * (0.625 + 0.125 + 0.09375),
-        1e-8,
-    );
-    close(f64::from(g[Psqt][0]), gy / 2.0, 1e-8);
+    // 重みは手番側の両鏡映成分と相手側の片方、バイアスは両視点の両成分を受ける。
+    // 積の各微分を単精度で計算し、共有成分を足すときに倍精度に広げる。
+    let us = (127.0_f32 / 128.0) * (gy * 0.5);
+    let them = (127.0_f32 / 128.0) * (gy * 0.25);
+    let us = [0.5, 0.625].map(|partner| f64::from(us * partner));
+    let them = [0.25, 0.375, 0.4375, 0.5].map(|partner| f64::from(them * partner));
+    for (i, j) in channels.into_iter().enumerate() {
+        assert_eq!(g[FtWeights][j], (2.0 * us[i % 2] + them[i]) as f32);
+    }
+    for (i, j) in [0, 64].into_iter().enumerate() {
+        assert_eq!(g[FtBiases][j], (2.0 * us[i] + them[i] + them[i + 2]) as f32);
+    }
+    assert_eq!(g[Psqt][0], gy / 2.0);
 }
 
 #[test]
@@ -1217,12 +1231,19 @@ fn finite_difference_output(w: &Parameters, features: &Features) -> f64 {
             }
         }
     }
-    let p: [f64; H] =
-        std::array::from_fn(|j| ALPHA * c(a[j / HALF][j % HALF]) * c(a[j / HALF][j % HALF + HALF]));
+    let p: Vec<_> = a
+        .iter()
+        .flat_map(|view| {
+            (0..64).map(move |q| {
+                ALPHA * (c(view[q]) * c(view[q + 64]) + c(view[q + 128]) * c(view[q + 192]))
+            })
+        })
+        .collect();
     let y: [f64; 16] = std::array::from_fn(|k| {
         let bias = f64::from(w[L1Biases][k]) + f64::from(w[L1SharedBiases][k]);
         p.iter().enumerate().fold(bias, |s, (i, x)| {
-            s + (f64::from(w[L1Weights][k * H + i]) + f64::from(w[L1SharedWeights][k * H + i])) * x
+            s + (f64::from(w[L1Weights][k * 128 + i]) + f64::from(w[L1SharedWeights][k * 128 + i]))
+                * x
         })
     });
     let z: [f64; 30] = std::array::from_fn(|i| {
@@ -1260,16 +1281,37 @@ fn forward_uses_single_precision_and_the_gpu_reduction_tree() {
 
     let mut w = Parameters::zeros();
     w[FtBiases].fill(0.5);
-    w[L1Weights][15 * H] = 67_108_864.0;
-    w[L1Weights][15 * H + 1] = -67_108_864.0;
-    w[L1Weights][15 * H + 16] = 1.0;
     let empty = Features::new([vec![], vec![]]).unwrap();
-    // p=127/512. The 16,8,4,2,1 tree first adds p to 127*2^17,
-    // where f32 rounds it away, then cancels the two large terms.
-    // An ascending sum or an f64 tree instead retains p.
-    let result = forward(&w, &empty).unwrap();
-    assert_eq!(result.y[15], 0.0);
-    assert_eq!(result.output, 0.0);
+    // p=127/256. Each case adds p to 127*2^18 at one of distances 64, 32 or 16.
+    // The f32 sum rounds p away before the two large terms cancel.
+    // In the distance-64 case, ascending per-lane accumulation would retain p.
+    for (negative, residual) in [(32, 64), (1, 32), (1, 16)] {
+        let row = &mut w[L1Weights][15 * 128..];
+        row.fill(0.0);
+        row[0] = 67_108_864.0;
+        row[negative] = -67_108_864.0;
+        row[residual] = 1.0;
+        let result = forward(&w, &empty).unwrap();
+        assert_eq!(result.y[15], 0.0, "residual at column {residual}");
+        assert_eq!(result.output, 0.0);
+    }
+}
+
+#[test]
+fn validation_counts_positive_products_before_mirror_folding() {
+    use crate::nnue::data::{BatchSlot, FeatureSet};
+    let mut w = Parameters::zeros();
+    w[FtBiases][0] = 0.25;
+    w[FtBiases][64] = 0.5;
+    w[FtBiases][1] = 0.75;
+    let batch =
+        BatchSlot::from_evaluation_positions(FeatureSet::A, &[Position::initial()], Color::Black)
+            .unwrap();
+    let (validation, _, _) =
+        trainer::validation(&w, scale(), LossKind::Mse, &batch, &[0.5]).unwrap();
+    // Each perspective has one positive product in each half. The unpaired bias adds none.
+    assert_eq!(validation.pairwise_positive, 4);
+    assert_eq!(validation.pairwise_products, 256);
 }
 
 #[test]

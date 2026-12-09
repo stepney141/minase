@@ -62,6 +62,58 @@ fn roundtrips_and_dispatch_for_both_structures() {
 }
 
 #[test]
+fn layer_stack_rejects_non_quarter_widths_before_architecture_or_array_validation() {
+    let bytes = header(FeatureSet::A, 4, 128);
+    let a = arch(FeatureSet::A, 4, 128);
+    for width in [2, 6] {
+        let expected = FormatError::Width {
+            value: width.to_string(),
+        };
+        let wrong = a.replace("->4x2", &format!("->{width}x2"));
+        assert_eq!(error(&replace_arch(&bytes, &wrong)), expected);
+        let mut p = small_layer();
+        p.width = width;
+        assert_eq!(layer_error(p), expected);
+    }
+}
+
+#[test]
+fn layer_stack_rejects_the_previous_architecture_description() {
+    let bytes = header(FeatureSet::A, 4, 128);
+    let previous = "Features=A(Friend)[13680->4x2],PSQT=1,Network=AffineTransform[1<-32](ClippedReLU[32](AffineTransform[32<-30](SqrClippedReLU[30](AffineTransform[16<-8](InputSlice[8(0:8)]))))),fv_scale=128";
+    assert!(matches!(
+        error(&replace_arch(&bytes, previous)),
+        FormatError::Architecture { actual, .. } if actual == previous
+    ));
+}
+
+#[test]
+fn standard_layer_stack_checks_the_quarter_pairwise_hash() {
+    let mut p = small_layer();
+    p.width = 256;
+    p.ft_biases.resize(256, 0);
+    p.ft_weights.resize(FEATURE_COUNT * 256, 0);
+    p.l1_weights.resize(16 * 128, 0);
+    let mut bytes = LayerStackNetwork::new(p).unwrap().encode();
+    let (_, offset, _) = sections(&bytes, true, 256)
+        .into_iter()
+        .find(|&(name, _, _)| name == "fc_hash")
+        .unwrap();
+    let expected = 0x6333_717a;
+    assert_eq!(u32_at(&bytes, offset), expected);
+    let actual = expected ^ 1;
+    put(&mut bytes, offset, actual);
+    assert_eq!(
+        error(&bytes),
+        FormatError::Hash {
+            section: "fc_hash",
+            expected,
+            actual,
+        }
+    );
+}
+
+#[test]
 fn header_only_rejections_distinguish_all_causes() {
     let width = 32;
     for features in [FeatureSet::A, FeatureSet::HalfKpVm] {
@@ -110,7 +162,7 @@ fn header_only_rejections_distinguish_all_causes() {
                 "{w}"
             );
         }
-        for w in ["2", "032", "+32"] {
+        for w in ["4", "032", "+32"] {
             let wrong = a.replace("->32x2", &format!("->{w}x2"));
             assert!(
                 matches!(
@@ -152,9 +204,9 @@ fn full_body_rejects_three_trailing_bytes() {
 
 pub(super) fn small_layer() -> LayerStackParameters {
     let mut p = layer_stack_parameters();
-    p.width = 2;
-    p.ft_biases = vec![0; 2];
-    p.ft_weights = vec![0; FEATURE_COUNT * 2];
+    p.width = 4;
+    p.ft_biases = vec![0; 4];
+    p.ft_weights = vec![0; FEATURE_COUNT * 4];
     p.l1_weights = vec![0; 32];
     p
 }
@@ -223,7 +275,7 @@ pub(super) fn sections(
     add(
         "L1 weights",
         if layer {
-            16 * width.next_multiple_of(32)
+            16 * (width / 2).next_multiple_of(32)
         } else {
             32 * (2 * width).next_multiple_of(32)
         },
@@ -249,7 +301,7 @@ fn truncation_at_every_section_and_hash_padding_psqt_rejections() {
         ),
     ] {
         let bytes = net.encode();
-        let layout = sections(&bytes, layer, 2);
+        let layout = sections(&bytes, layer, net.width());
         for &(section, start, end) in &layout {
             for cut in [start, (start + end) / 2, end - 1] {
                 assert_eq!(
@@ -420,16 +472,19 @@ fn leb128_short_blocks_check_tenth_byte() {
 
 #[test]
 fn width_and_scale_accept_their_scalar_boundaries() {
-    for width in [2, 1024] {
-        assert_eq!(check_width(width), Ok(()));
-    }
-    for width in [0, 1, 3, 1023, 1025, 1026, usize::MAX] {
-        assert_eq!(
-            check_width(width),
-            Err(FormatError::Width {
-                value: width.to_string()
-            })
-        );
+    for (set, minimum, above_maximum) in [(FeatureSet::A, 4, 1028), (FeatureSet::HalfKpVm, 2, 1026)]
+    {
+        for width in [minimum, 1024] {
+            assert_eq!(check_width(set, width), Ok(()));
+        }
+        for width in [0, 1, 3, 1023, 1025, above_maximum, usize::MAX] {
+            assert_eq!(
+                check_width(set, width),
+                Err(FormatError::Width {
+                    value: width.to_string()
+                })
+            );
+        }
     }
     for scale in [1, i32::MAX] {
         assert_eq!(check_scale(scale), Ok(()));
@@ -603,7 +658,7 @@ fn constructor_rejects_lengths_ranges_and_mirror_violations() {
 
 /// 妥当なファイルのLEB128区画だけを置き換え、外側の並びを維持する。
 fn replace_leb(bytes: &[u8], section: &str, payload: &[u8]) -> Vec<u8> {
-    let layout = sections(bytes, true, 2);
+    let layout = sections(bytes, true, 4);
     let start = layout
         .iter()
         .find(|&&(name, _, _)| name == section)
@@ -619,7 +674,7 @@ fn replace_leb(bytes: &[u8], section: &str, payload: &[u8]) -> Vec<u8> {
 #[test]
 fn full_decode_preserves_ft_section_error_identity() {
     let mut bytes = LayerStackNetwork::new(small_layer()).unwrap().encode();
-    let layout = sections(&bytes, true, 2);
+    let layout = sections(&bytes, true, 4);
     for section in ["FT biases", "FT weights"] {
         let start = layout
             .iter()
@@ -636,7 +691,7 @@ fn full_decode_preserves_ft_section_error_identity() {
 fn full_decode_rejects_mirror_mismatch() {
     let bytes = LayerStackNetwork::new(small_layer()).unwrap().encode();
     assert_eq!(
-        error(&replace_leb(&bytes, "FT biases", &[1, 0])),
+        error(&replace_leb(&bytes, "FT biases", &[1, 0, 0, 0])),
         FormatError::MirrorBias { component: 0 }
     );
 }
@@ -644,12 +699,12 @@ fn full_decode_rejects_mirror_mismatch() {
 #[test]
 fn full_decode_rejects_accumulator_bound_violation() {
     let bytes = LayerStackNetwork::new(small_layer()).unwrap().encode();
-    // 同じ−32768のバイアスを両方に置けば、ミラーには反せず、絶対値だけが上限を超える。
+    // 鏡映対に同じ−32768のバイアスを置き、累算値の絶対値の上限だけを超える。
     assert_eq!(
         error(&replace_leb(
             &bytes,
             "FT biases",
-            &[0x80, 0x80, 0x7e, 0x80, 0x80, 0x7e]
+            &[0x80, 0x80, 0x7e, 0, 0x80, 0x80, 0x7e, 0]
         )),
         FormatError::AccumulatorBound {
             bucket: 0,
@@ -713,7 +768,7 @@ fn small_valid_network_checks_dense_array_dimensions() {
             }
         );
     }
-    // 有効な幅2の本体と、バイアス・PSQTの上限の受理を確かめる。
+    // 有効な幅4の本体と、バイアス・PSQTの上限の受理を確かめる。
     let mut p = small_layer();
     p.fv_scale = i32::MAX;
     p.l1_biases.fill(1 << 24);
