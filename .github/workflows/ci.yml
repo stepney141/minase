@@ -40,14 +40,13 @@ jobs:
           tool: cargo-nextest@0.9.152
       - name: Check formatting
         run: cargo fmt --all --check
-      - name: Run clippy
-        run: cargo clippy --workspace --all-targets -- -D warnings
-      - name: Run clippy on workspace libraries and binaries without test features
-        run: cargo clippy --workspace --lib --bins -- -D warnings
-      - name: Run clippy with search-stats and tuning
-        run: cargo clippy -p minase --all-targets --features search-stats,tuning -- -D warnings
-      - name: Run clippy with embedded-pst-search
-        run: cargo clippy -p minase --all-targets --features embedded-pst-search -- -D warnings
+      - name: Run Clippy and check clock exceptions
+        run: |
+          python3 -m venv "$RUNNER_TEMP/clock-lint"
+          py="$RUNNER_TEMP/clock-lint/bin/python"
+          "$py" -m pip install tree-sitter==0.25.2 tree-sitter-rust==0.24.0
+          "$py" scripts/ci/test_check_clock_exceptions.py
+          "$py" scripts/ci/check_clock_exceptions.py
       - name: Run workspace tests
         run: cargo nextest run --workspace
       - name: Check rustdoc for published crates
