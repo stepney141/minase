@@ -84,7 +84,7 @@ clippyの`incompatible_msrv`は、標準ライブラリの関数の版だけを�
 
 先に完了している必要のある設計書はない。
 
-方針強制の設計書と、進行中の[テストの道具と実行環境を直す設計書](../test-tooling-and-environments.md)は、本書と同じ`.github/workflows/ci.yml`とテストの手引きを変更する。
+方針強制の設計書と、進行中の[テストの道具と実行環境を直す設計書](test-tooling-and-environments.md)は、本書と同じ`.github/workflows/ci.yml`とテストの手引きを変更する。
 これら2本と本書のどれを先にマージしてもよいが、後からマージする側が直前のmasterを取り込んで衝突を解き、方針強制の設計書の「依存関係」節の規則（正常な実行の最大の所要時間の2倍を5分単位に切り上げる）に従って、足すジョブとステップを足したジョブに時間の上限`timeout-minutes`を付ける。
 
 方針強制の設計書の項目4も、CIのclippyにフィーチャ`search-stats,tuning`と`embedded-pst-search`の構成を足すと定めている。

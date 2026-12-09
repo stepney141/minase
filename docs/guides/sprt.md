@@ -134,6 +134,7 @@ AlphaZero型探索の強化学習の途中のネットの強さは、コミッ�
 HaChuの既定の規則には、反復による引き分けも、駒が少なくなった局面の駒枯れの裁定もないので、双方が勝ちきれない終盤が長引く。その結果、手数の上限に達してペアごと破棄する対局と、上に述べた200手より前の局面を再現するHaChuの不正着手が増える（[記録](../measurements/mcts-fixed-opponents/mcts-fixed-opponents-hachu-depth.md)）。
 相手と対局の条件、拒否着手、不正着手、および破棄ペアの扱い、ならびに得点率が偏って相手の条件を改めるときに測定値の系列をつなぐ方法は、[ADR](../adr/measure-zero-networks-against-a-pinned-alphabeta-search-first-and-depth-3-hachu-second.md)にある。
 対局の起動、集計、および拒否着手と不正着手の分類には、[固定の相手との対局のスクリプト](../measurements/mcts-fixed-opponents/mcts-fixed-opponents-scripts/)を使う。
+このスクリプトはMCTSのエンジンに`NnCpPerLogit`を渡さないので、使えるのは`NnCpPerLogit`を宣言しない、固定したコミットのMCTSのエンジンだけである。`NnCpPerLogit`を宣言する版のminaseは、このスクリプトでは`isready`でエラーになって終了する。
 
 [haitaka-variants](https://github.com/na2hiro/haitaka-variants)（将棋ったーの変則将棋を実装するエンジン、作業機では`../haitaka-variants`にある）の中将棋は、独自のJSONで局面と着手を受け渡す`haitaka_cli json`を入口に持つ。
 2026年11月28日のコミット`dac35b84`からは`haitaka_cli usi`というUSIの入口も持つが、この入口は手作りの評価しか使わず、受け付けない着手を含む`position`の後の`go`には`bestmove resign`を返すので、審判層との規則の差が投了に紛れる。
@@ -374,11 +375,12 @@ MCTSの推論にはONNX Runtimeが要るので、`tools/train/zero/setup.sh`で�
 `XDG_CACHE_HOME`が設定されていないとminaseは`isready`でエラーになって終了するので、測定の前に設定する。
 TensorRTのエンジンの作成は、作業機の10ブロック128チャネルのネットで約11秒かかり、キャッシュの鍵には1回の推論の最大バッチ（`NnBatchSize`、既定256）が入る。
 ハーネスは、対局を始める前に候補と基準のエンジンを順に1回ずつ起動して`isready`まで進めるので、TensorRTのエンジンのキャッシュはこの事前の起動で作られ、同時に始まる複数の局が同じエンジンを作り始めることはない。
-事前の起動も応答の期限（`--response-timeout`、既定は120秒）に従うので、TensorRTのエンジンの作成が期限を超えてエラーになる場合は、期限を延ばすか、次のように同じネットと最大バッチでエンジンを1回起動してキャッシュを先に作る。
+事前の起動も応答の期限（`--response-timeout`、既定は120秒）に従うので、TensorRTのエンジンの作成が期限を超えてエラーになる場合は、期限を延ばすか、次のように対局と同じネット、勝率尺度、および最大バッチでエンジンを1回起動してキャッシュを先に作る。
+`NnBatchSize`に対局と異なる値を与えると、キャッシュの鍵が変わるので、対局の事前の起動がエンジンを作り直す。
 
 ```console
 source tools/train/zero/env.sh   # bashで実行する
-printf 'usi\nsetoption name RuleSet value JCSA\nsetoption name NnModel value <ネットのファイル>\nisready\nquit\n' \
+printf 'usi\nsetoption name RuleSet value JCSA\nsetoption name NnModel value <ネットのファイル>\nsetoption name NnCpPerLogit value <勝率尺度>\nsetoption name NnBatchSize value <対局と同じ最大バッチ>\nisready\nquit\n' \
   | target/release/minase --protocol usi --search mcts
 ```
 

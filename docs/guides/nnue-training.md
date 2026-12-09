@@ -418,6 +418,20 @@ done
   - CUDAで1 superbatchを学んだ結果が、CPUで学んだ結果と許容差の中で一致する。
 - 許容差（|GPU−CPU| ≤ 1e-6 ＋ 1e-5×|CPU|）は、`crates/minase-trainer/src/nnue/layerstack/commands.rs`と`simple/commands.rs`の`ATOL`と`RTOL`にある。
 
+**CUDAのライブラリがない環境の検査**（CIが実行する）
+
+学習器は、CUDAの実行時コンパイラNVRTCがなければ`CompilerUnavailable`を、NVIDIAのドライバがなければ`DriverUnavailable`を返す。
+この2つのエラーは、ライブラリがない環境でしか確かめられないので、`crates/minase-trainer/src/nnue/gpu/tests.rs`の3件のテストを`#[ignore]`で通常の実行から外し、GitHub ActionsのCIで`scripts/ci/run_cuda_environment_tests.sh`が名指しして実行する。
+
+```sh
+scripts/ci/run_cuda_environment_tests.sh
+```
+
+- スクリプトは、まずNVRTCもドライバもないランナーの環境のままで2件を実行し、`compile_sources`が`CompilerUnavailable`を、`Device::new(0)`が`DriverUnavailable`を返すことを確かめる。
+- 続いて、`tools/train/zero/uv.lock`が固定する`nvidia-cuda-nvrtc`のwheelを取得してSHA-256を照合し、一時ディレクトリへ展開したNVRTCだけを`LD_LIBRARY_PATH`に足して、残りの1件を実行する。この1件は、コンパイルが成功し、`Device::new(0)`が`DriverUnavailable`を返すことを確かめる。NVRTCの有無を調べるべき箇所でドライバの有無を調べる取り違えは、この状態でだけ検出できる。
+- 3件とも、CUDAとドライバのある作業機では失敗する。作業機では実行しない。
+- スクリプトは、実行の前に3件の名前がテストの一覧にあることを確かめ、名前が変わって0件のまま成功することを防ぐ。テストの名前を変えるときは、スクリプトの名前も合わせて変える。
+
 ### GPUでの1更新の時間を測る
 
 学習器の速度に関わる変更をしたときは、`nnue bench-step`で1更新の時間を、バッチの供給、入力の転送、GPUの計算に分けて測る。

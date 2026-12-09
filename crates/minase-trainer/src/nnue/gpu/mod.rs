@@ -5,6 +5,9 @@ pub(in crate::nnue) mod ring;
 pub use device::Device;
 pub use ring::{BatchTicket, HostBuffer, HostRing, TransferTiming};
 
+#[cfg(test)]
+mod tests;
+
 use cudarc::{driver::DriverError, nvrtc::CompileError};
 use std::fmt;
 

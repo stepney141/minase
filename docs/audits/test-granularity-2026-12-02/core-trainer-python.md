@@ -72,5 +72,5 @@ Rustは `#[test]`、Pythonは `def test_` を数え、`#[ignore]` と子ワー�
 - **`T/src/nnue/simple/tests.rs:668 exported_network_matches_integer_equations_and_folds_unseen_buckets`（実測171 MB）。** 71番bucketで実行と仮想行を足してから一度だけ丸めること、実エンジンがその整数を使うことは、形式と推論の境界をまたぐ。小さい幅への変更や、統計部を別スコープにして大配列を早く解放する余地はあるが、単なるローカル判定に置換する候補にはしなかった。
 - **`T/tests/lambda_cli.rs:34,169`。** 現行版は必須性を引数型ごとにプロセス内で検査し、実CLIは欠落・不正という別のclapエラーと代表サブコマンドの終了コードのみ。旧監査TR16・TR17・TR56の「全組合せが子プロセス」という所見を現行に転記していない。
 - **`C/tests/predecessor_search.rs`、直前局面の完全性オラクル、`C/src/game/adjudication/tests/reference.rs` の乱数対局。** 返却した辺・集合・裁定の全体を独立な経路と照合するための列挙である。GC10の「入力を受理したら列挙結果自体は問わない」とは異なる。Lishogiの保存棋譜再生も同様に残す。
-- **`docs/plans/test-tooling-and-environments.md` のTR05・PT01。** 実ローダーがNVRTCとドライバを取り違えないこと、書き出したONNXを別runtimeで実行したときに列順が一致することは、それぞれ境界そのものの検査。CI実行の固定費はあるが、純粋関数への置換ではこの検出力を維持できない。`extract-decisions-and-type-errors.md` のPR21は現行計画で既に検査と適用が分かれており、対象crateも範囲外。
+- **`docs/plans/archived/test-tooling-and-environments.md` のTR05・PT01。** 実ローダーがNVRTCとドライバを取り違えないこと、書き出したONNXを別runtimeで実行したときに列順が一致することは、それぞれ境界そのものの検査。CI実行の固定費はあるが、純粋関数への置換ではこの検出力を維持できない。`extract-decisions-and-type-errors.md` のPR21は現行計画で既に検査と適用が分かれており、対象crateも範囲外。
 - **CECPの約450 MBは範囲外。** 範囲内で確認できた共有固定費は、抽象的な「Rustテスト起動費」ではなく、**Simpleの964,224実特徴行×幅の配列を、重み・勾配・両モーメント・NPZのコピーとして何組持つか**と、Pythonの**共有fixtureがサブプロセス学習まで無条件に行うこと**である。GC02～07、GC16～21では、必要な配列・ファイル・プロセスと、使わないものを分けて示した。
