@@ -103,7 +103,7 @@ jobs:
   msrv-minase-core:
     name: Check minase-core MSRV
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -112,7 +112,7 @@ jobs:
   msrv-minase:
     name: Check minase MSRV
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
