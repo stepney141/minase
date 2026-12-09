@@ -57,7 +57,7 @@ CIは最新の安定版だけでビルドするので、宣言より新しい言
 clippyの`incompatible_msrv`は、標準ライブラリの関数の版だけを見て、言語の構文と依存のcrateを見ない。
 
 項目3の学習器の`unsafe`は、規則と実態がずれており、検査もない。
-[ADR](../adr/allow-unsafe-only-in-the-trainer-gpu-code.md)は、`unsafe`を学習器のモジュール`nnue::gpu`に限り、各ブロックに前提を書くと定める。
+[ADR](../adr/archive/allow-unsafe-only-in-the-trainer-gpu-code.md)は、`unsafe`を学習器のモジュール`nnue::gpu`に限り、各ブロックに前提を書くと定める。
 現在の`unsafe`ブロック30個は、`nnue::gpu`に加えて、ADRの後に作られた`nnue::layerstack::gpu`と`nnue::simple::gpu`の、合わせて7つのファイルにあり、すべてに`SAFETY:`のコメントがある。
 3つのモジュールのほかのファイル（GPUの処理の受け渡しを管理する`nnue/gpu/ring.rs`など）には`unsafe`がない。
 学習器の`[lints]`は`unsafe_code`を許しているので、どのファイルに`unsafe`を書いても検査は通る。

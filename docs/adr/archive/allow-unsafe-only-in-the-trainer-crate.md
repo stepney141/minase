@@ -2,7 +2,7 @@
 
 ## ステータス
 
-置き換え済み。[`unsafe`は学習器のGPUの処理だけに許し、エンジンとライブラリでは禁じ続ける](../allow-unsafe-only-in-the-trainer-gpu-code.md)によって置き換えられた。
+置き換え済み。[`unsafe`は学習器のGPUの処理だけに許し、エンジンとライブラリでは禁じ続ける](allow-unsafe-only-in-the-trainer-gpu-code.md)によって置き換えられた。
 
 ## コンテキスト
 
