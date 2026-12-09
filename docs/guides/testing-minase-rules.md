@@ -196,6 +196,8 @@ perftは、ある局面から指定した深さまでの合法手の列を数え
 - 対局ハーネスの統合テストは、プロセスIDと連番から一意な実行ディレクトリを作る。書き込む資源にはテストごとに一意な名前を使い、固定の名前は読むだけの fixture に限る。共有が避けられないテストは専用のテストバイナリに集めて直列化し、全体の並列実行は止めない。
 - 一時領域は失敗時にも残骸が残らない形で作り、残ったものは棚卸しで掃除する。
 - 新しく書く処理では、時刻や経過時間を引数で受け取る形にしてテストから値を与える。時間予算は式に対する数値例で検証し、実測の経過時間に閾値を置かない。実測の経過時間や速度の値は、0以上である、有限である、減らない、といった緩い条件でも合否に使わない。経過時間から求める値や、時刻で決まる順序を確かめたいときは、既知の時刻や秒数を与える。ある日付にだけ動く処理を確かめるのに、その日付を待たずに日付を与えるのと同じである。応答しない相手を打ち切るための期限は、正しい実装では合否を左右しないので、上限として置いてよい。
+- 時刻を読む操作と、時間で待つ操作は、本番とテストの両方で、clippyの`disallowed_methods`が禁じる。対象は、`std::thread::sleep`と`park_timeout`、`Instant`と`SystemTime`の`now`と`elapsed`、`Receiver::recv_timeout`、`Condvar`の時限つきの待機、および実時間の探索の時計の構築`MonotonicClock::new`であり、ルートの`clippy.toml`にある。実時間が要る本番の処理は、その1操作だけを含む`let`文か小さい関数に、理由を書いた`#[expect(clippy::disallowed_methods, reason = "…")]`を付けて許す。モジュール全体やcrate全体は許さない。`minase-core`は、ライブラリのルートの`forbid`で例外も禁じる。例外の所在（相対パス、関数名、操作、および回数）は`scripts/ci/clock_exceptions.tsv`に並べてあり、`scripts/ci/check_clock_exceptions.py`が実際の例外と照合する。例外を足す、移す、または消す変更は、この一覧の変更としてレビューに現れる。
+- テストは、待つ操作と時刻を読む操作を直接呼ばず、補助を使う。スレッドからの通知は、`minase`では`test_util::receive`、`minase-trainer`では`test_support::receive`で受ける。この補助は値か切断を返し、期限が切れたらテストを失敗させる。通知の経路がない場合は、`minase`の`test_util::wait_until`で、条件が満たされるまで待つ。`Instant`型の入力が要るテストは、各crateの`instant_anchor`で起点を得て、既知の秒数を足す。探索へ渡す時計には、テストが時刻を進める`ManualClock`（`minase`の`search::clock::test_support`）を使う。
 - 乱数生成器またはシードを引数で渡し、テストでは固定する。minaseの乱数は`XorShift64`で、`--seed`と局番号から決定的に派生する。
 - 実ネットワークへ接続するテストと、外部エンジンを要するテストは置かない。外部の挙動は保存した fixture で与える。
 - 局面や設定は、テストごとに文字列で直書きせず、`test_util`の構築関数で組み立てる。
@@ -253,10 +255,7 @@ curl -LsSf https://get.nexte.st/0.9.152/linux | tar zxf - -C "${CARGO_HOME:-$HOM
 
 ```console
 cargo fmt --all --check
-cargo clippy --workspace --all-targets -- -D warnings
-cargo clippy --workspace --lib --bins -- -D warnings
-cargo clippy -p minase --all-targets --features search-stats,tuning -- -D warnings
-cargo clippy -p minase --all-targets --features embedded-pst-search -- -D warnings
+~/.cache/minase-clock-lint/bin/python scripts/ci/check_clock_exceptions.py
 cargo nextest run --workspace
 scripts/ci/run_feature_only_tests.sh
 RUSTDOCFLAGS="-D warnings" cargo doc --no-deps -p minase-core
@@ -272,6 +271,23 @@ scripts/ci/check_msrv.sh minase-core
 scripts/ci/check_msrv.sh minase
 python3 scripts/ci/check_workflow_tests.py
 python3 scripts/ci/check_engine_launches.py
+```
+
+`scripts/ci/check_clock_exceptions.py`は、clippyを次の4つの構成で`-D warnings`を付けて実行し、続けて、時計と待機の例外を一覧と照合する（「決定性」節）。
+
+```console
+cargo clippy --workspace --all-targets -- -D warnings
+cargo clippy --workspace --lib --bins -- -D warnings
+cargo clippy -p minase --all-targets --features search-stats,tuning -- -D warnings
+cargo clippy -p minase --all-targets --features embedded-pst-search -- -D warnings
+```
+
+このスクリプトは、Rustのソースの構文解析にPythonのパッケージtree-sitterを使うので、CIと同じ版を入れた仮想環境のPythonで実行する。
+
+```console
+python3 -m venv ~/.cache/minase-clock-lint
+~/.cache/minase-clock-lint/bin/python -m pip install tree-sitter==0.25.2 tree-sitter-rust==0.24.0
+~/.cache/minase-clock-lint/bin/python scripts/ci/check_clock_exceptions.py
 ```
 
 clippyを4つの構成で実行するのは、構成によってコンパイルされるコードが違うからである。
