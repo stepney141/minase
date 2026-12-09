@@ -1,0 +1,219 @@
+crate	path	line	column	function	operation	kind	feature-only-in-matrix	cfg-in-file
+minase	crates/minase/src/bin/minase/engine.rs	52	19	main	std::time::Instant::now	prod	no	
+minase	crates/minase/src/bin/minase/io_log.rs	56	26	IoLog<W>::record	std::time::Instant::elapsed	prod	no	
+minase	crates/minase/src/bin/minase/io_log.rs	143	30	tests::input_preserves_spaces_and_removes_only_crlf_or_lf	std::time::Instant::now	test	no	#[cfg(test)]
+minase	crates/minase/src/bin/minase/io_log.rs	187	34	tests::input_propagates_log_write_and_flush_errors	std::time::Instant::now	test	no	#[cfg(test)]
+minase	crates/minase/src/bin/minase/io_log.rs	199	43	tests::output_propagates_log_write_and_flush_errors	std::time::Instant::now	test	no	#[cfg(test)]
+minase	crates/minase/src/bin/minase/io_log.rs	225	39	tests::output_records_only_complete_lines_and_flushes_each	std::time::Instant::now	test	no	#[cfg(test)]
+minase	crates/minase/src/bin/minase/io_log.rs	241	39	tests::output_does_not_record_unwritten_bytes	std::time::Instant::now	test	no	#[cfg(test)]
+minase	crates/minase/src/bin/minase/match_runner/cli.rs	312	17	time_seed	std::time::SystemTime::now	prod	no	
+minase	crates/minase/src/bin/minase/match_runner/mod.rs	248	17	main	std::time::Instant::now	prod	no	
+minase	crates/minase/src/bin/minase/match_runner/mod.rs	303	35	main	std::time::Instant::elapsed	prod	no	
+minase	crates/minase/src/bin/minase/match_runner/mod.rs	312	71	main	std::time::Instant::elapsed	prod	no	
+minase	crates/minase/src/bin/minase/match_runner/mod.rs	342	19	main	std::time::Instant::elapsed	prod	no	
+minase	crates/minase/src/bin/minase/match_runner/mod.rs	345	70	main	std::time::Instant::elapsed	prod	no	
+minase	crates/minase/src/bin/minase/match_runner/scheduler.rs	285	37	tests::worker_pool_keeps_both_concurrent_errors_and_stops	std::sync::mpsc::Receiver::recv_timeout	test	no	#[cfg(test)]
+minase	crates/minase/src/bin/minase/match_runner/scheduler.rs	307	30	tests::worker_pool_keeps_both_concurrent_errors_and_stops	std::sync::mpsc::Receiver::recv_timeout	test	no	#[cfg(test)]
+minase	crates/minase/src/bin/minase/match_runner/scheduler.rs	440	22	tests::decision_stop_discards_an_unfinished_worker_result	std::sync::mpsc::Receiver::recv_timeout	test	no	#[cfg(test)]
+minase	crates/minase/src/bin/minase/selfplay_gen/mod.rs	67	17	test_support::TemporaryDirectory::new	std::time::SystemTime::now	test	no	#[cfg(test)]
+minase	crates/minase/src/bin/minase/selfplay_gen/output.rs	701	19	generate_impl	std::time::Instant::now	prod	no	
+minase	crates/minase/src/bin/minase/selfplay_gen/output.rs	729	26	generate_impl	std::time::Instant::elapsed	prod	no	
+minase	crates/minase/src/bin/minase/selfplay_gen/output.rs	975	33	generate_chunks	std::time::Instant::now	prod	no	
+minase	crates/minase/src/bin/minase/selfplay_gen/output.rs	976	37	generate_chunks	std::time::Instant::elapsed	prod	no	
+minase	crates/minase/src/bin/minase/selfplay_gen/output.rs	984	33	generate_chunks	std::time::Instant::now	prod	no	
+minase	crates/minase/src/bin/minase/selfplay_gen/output.rs	1008	17	print_progress	std::time::Instant::elapsed	prod	no	
+minase	crates/minase/src/bin/minase/spsa_runner/mod.rs	77	17	execute	std::time::Instant::now	prod	no	
+minase	crates/minase/src/bin/minase/spsa_runner/mod.rs	141	40	execute	std::time::Instant::elapsed	prod	no	
+minase	crates/minase/src/bin/minase/spsa_runner/tests.rs	433	26	resume_reissues_only_missing_iterations_at_all_three_crash_boundaries	std::sync::mpsc::Receiver::recv_timeout	test	no	
+minase	crates/minase/src/bin/minase/spsa_runner/tests.rs	570	22	asynchronous_updates_use_issue_index_and_current_theta	std::sync::mpsc::Receiver::recv_timeout	test	no	
+minase	crates/minase/src/bin/minase/spsa_runner/tests.rs	924	33	worker_panics_cancel_other_workers_and_return_an_error	std::sync::mpsc::Receiver::recv_timeout	test	no	
+minase	crates/minase/src/bin/minase/spsa_runner/tests.rs	940	26	worker_panics_cancel_other_workers_and_return_an_error	std::sync::mpsc::Receiver::recv_timeout	test	no	
+minase	crates/minase/src/bin/minase/spsa_runner/tests.rs	946	32	worker_panics_cancel_other_workers_and_return_an_error	std::time::Instant::now	test	no	
+minase	crates/minase/src/bin/minase/spsa_runner/tests.rs	948	24	worker_panics_cancel_other_workers_and_return_an_error	std::time::Instant::now	test	no	
+minase	crates/minase/src/bin/minase/spsa_runner/tests.rs	951	21	worker_panics_cancel_other_workers_and_return_an_error	std::thread::park_timeout	test	no	
+minase	crates/minase/src/bin/minase/teacher_stats/tests.rs	21	13	TemporaryDirectory::new	std::time::SystemTime::now	test	no	
+minase	crates/minase/src/bin/minase/zero_selfplay/output.rs	393	19	generate	std::time::Instant::now	prod	no	
+minase	crates/minase/src/bin/minase/zero_selfplay/output.rs	470	29	generate	std::time::Instant::elapsed	prod	no	
+minase	crates/minase/src/bin/minase/zero_selfplay/output.rs	491	26	generate	std::time::Instant::elapsed	prod	no	
+minase	crates/minase/src/bin/minase/zero_selfplay/tests.rs	31	13	TemporaryDirectory::new	std::time::SystemTime::now	test	no	
+minase	crates/minase/src/diagnostics/bench.rs	375	30	run_bench_positions	std::time::Instant::now	prod	no	
+minase	crates/minase/src/diagnostics/bench.rs	385	38	run_bench_positions	std::time::Instant::elapsed	prod	no	
+minase	crates/minase/src/diagnostics/bench_mcts.rs	166	21	run	minase::search::clock::MonotonicClock::new	prod	no	
+minase	crates/minase/src/diagnostics/bench_mcts.rs	167	21	run	std::time::Instant::now	prod	no	
+minase	crates/minase/src/diagnostics/bench_mcts.rs	183	29	run	std::time::Instant::elapsed	prod	no	
+minase	crates/minase/src/diagnostics/nn_eval.rs	120	21	run	std::time::Instant::now	prod	no	
+minase	crates/minase/src/diagnostics/nn_eval.rs	124	33	run	std::time::Instant::elapsed	prod	no	
+minase	crates/minase/src/diagnostics/perft.rs	209	17	run	std::time::Instant::now	prod	no	
+minase	crates/minase/src/diagnostics/perft.rs	217	25	run	std::time::Instant::elapsed	prod	no	
+minase	crates/minase/src/diagnostics/random_play/mod.rs	135	17	run	std::time::Instant::now	prod	no	
+minase	crates/minase/src/diagnostics/random_play/mod.rs	166	25	run	std::time::Instant::elapsed	prod	no	
+minase	crates/minase/src/diagnostics/random_play/seed.rs	10	17	time_seed	std::time::SystemTime::now	prod	no	
+minase	crates/minase/src/diagnostics/test_support.rs	11	21	TempDir::new	std::time::SystemTime::now	test	no	
+minase	crates/minase/src/harness/engine/channel.rs	14	17	receive_line	std::sync::mpsc::Receiver::recv_timeout	prod	no	
+minase	crates/minase/src/harness/engine/process.rs	149	9	<ProcessLink as Link>::now	std::time::Instant::now	prod	no	
+minase	crates/minase/src/harness/engine/test_support.rs	59	20	ScriptedLink::new	std::time::Instant::now	test	no	
+minase	crates/minase/src/harness/engine/tests.rs	140	9	movetime_forfeit_takes_precedence_over_resignation	std::time::Instant::now	test	no	
+minase	crates/minase/src/harness/engine/tests.rs	252	9	both_engines_ponder_hit_and_stop_on_resignation	std::time::Instant::now	test	no	
+minase	crates/minase/src/harness/engine/tests.rs	518	14	drop_waits_for_stop_response_and_reaps_engine	std::sync::mpsc::Receiver::recv_timeout	test	no	
+minase	crates/minase/src/harness/engine/tests.rs	611	9	ponder_stops_on_opponent_terminal_move_and_never_starts_after_terminal_move	std::time::Instant::now	test	no	
+minase	crates/minase/src/harness/engine/tests.rs	659	9	predictions_are_saved_when_ponder_is_disabled	std::time::Instant::now	test	no	
+minase	crates/minase/src/harness/game.rs	90	19	play_game	std::time::Instant::now	prod	no	
+minase	crates/minase/src/harness/game.rs	425	13	tests::assert_resources_in_record	std::time::Instant::now	test	no	#[cfg(test)]
+minase	crates/minase/src/harness/records/convert.rs	142	47	recorded_game	std::time::Instant::elapsed	prod	no	
+minase	crates/minase/src/harness/records/convert.rs	245	13	tests::record_reads_resources_only_after_both_ponder_responses	std::time::Instant::now	test	no	#[cfg(test)]
+minase	crates/minase/src/harness/records/convert.rs	290	13	tests::unanswered_ponder_stop_does_not_change_the_recorded_result	std::time::Instant::now	test	no	#[cfg(test)]
+minase	crates/minase/src/nn/onnx.rs	368	23	OnnxEvaluator::evaluate_uncached	std::time::Instant::now	prod	no	
+minase	crates/minase/src/nn/onnx.rs	371	49	OnnxEvaluator::evaluate_uncached	std::time::Instant::elapsed	prod	no	
+minase	crates/minase/src/nn/onnx.rs	500	37	<OnnxEvaluator as Evaluator>::evaluate	std::time::Instant::now	prod	no	
+minase	crates/minase/src/nn/onnx.rs	509	63	<OnnxEvaluator as Evaluator>::evaluate	std::time::Instant::elapsed	prod	no	
+minase	crates/minase/src/protocol/cecp.rs	400	29	CecpProtocol::run_channel	std::sync::mpsc::Receiver::recv_timeout	prod	no	
+minase	crates/minase/src/protocol/cecp.rs	481	14	CecpProtocol::wait_search_event	std::sync::mpsc::Receiver::recv_timeout	prod	no	
+minase	crates/minase/src/protocol/usi.rs	3734	14	tests::resignation_wait_for_iteration	std::sync::mpsc::Receiver::recv_timeout	test	no	#[cfg(test)]
+minase	crates/minase/src/protocol/usi.rs	4396	42	tests::go_infinite_withholds_bestmove_until_stop	std::sync::mpsc::Receiver::recv_timeout	test	no	#[cfg(test)]
+minase	crates/minase/src/protocol/usi.rs	4406	42	tests::go_infinite_withholds_bestmove_until_stop	std::sync::mpsc::Receiver::recv_timeout	test	no	#[cfg(test)]
+minase	crates/minase/src/protocol/usi.rs	5295	15	tests::receive_line	std::sync::mpsc::Receiver::recv_timeout	test	no	#[cfg(test)]
+minase	crates/minase/src/protocol/usi/channel.rs	93	29	UsiProtocol::run_channel_inner	std::sync::mpsc::Receiver::recv_timeout	prod	no	
+minase	crates/minase/src/protocol/usi/channel.rs	195	35	UsiProtocol::wait_search_event	std::sync::mpsc::Receiver::recv_timeout	prod	no	
+minase	crates/minase/src/protocol/usi/tests/mcts_options.rs	1022	10	complete_stats_search	std::sync::mpsc::Receiver::recv_timeout	test	no	
+minase	crates/minase/src/protocol/usi/tests/mcts_options.rs	1168	10	discarded_mcts_search_does_not_emit_returned_move_stats	std::sync::mpsc::Receiver::recv_timeout	test	no	
+minase	crates/minase/src/search/alphabeta/engine.rs	314	22	Engine::start	minase::search::clock::MonotonicClock::new	prod	no	
+minase	crates/minase/src/search/alphabeta/tests/handle.rs	179	18	search_apis_use_the_supplied_nnue	minase::search::clock::MonotonicClock::new	test	no	
+minase	crates/minase/src/search/alphabeta/tests/handle.rs	250	33	immediate_stop_request_finishes_with_a_legal_best_move	std::sync::mpsc::Receiver::recv_timeout	test	no	
+minase	crates/minase/src/search/alphabeta/tests/handle.rs	270	25	infinite_limits_stop_only_on_external_request	std::sync::mpsc::Receiver::recv_timeout	test	no	
+minase	crates/minase/src/search/alphabeta/tests/handle.rs	443	16	dropping_search_handle_requests_stop_and_joins_the_thread	std::sync::mpsc::Receiver::recv_timeout	test	no	
+minase	crates/minase/src/search/alphabeta/tests/handle.rs	457	25	search_handle_join_returns_the_coordinator_panic	std::sync::mpsc::Receiver::recv_timeout	test	no	
+minase	crates/minase/src/search/alphabeta/tests/history.rs	302	26	history_carry_survives_handle_round_trips_and_ages_once_per_go	minase::search::clock::MonotonicClock::new	test	no	
+minase	crates/minase/src/search/alphabeta/tests/mod.rs	762	18	start	minase::search::clock::MonotonicClock::new	test	no	
+minase	crates/minase/src/search/alphabeta/tests/mod.rs	932	14	drain_raw	std::sync::mpsc::Receiver::recv_timeout	test	no	
+minase	crates/minase/src/search/alphabeta/tests/mod.rs	1020	18	start_ponder	minase::search::clock::MonotonicClock::new	test	no	
+minase	crates/minase/src/search/alphabeta/tests/ponder.rs	455	23	spawned_handles_begin_with_the_correct_hit_state	std::sync::mpsc::Receiver::recv_timeout	test	no	
+minase	crates/minase/src/search/alphabeta/tests/ponder.rs	471	17	spawned_worker_observes_the_handle_hit_notification	std::sync::mpsc::Receiver::recv_timeout	test	no	
+minase	crates/minase/src/search/alphabeta/tests/ponder.rs	479	17	spawned_worker_observes_the_handle_hit_notification	std::sync::mpsc::Receiver::recv_timeout	test	no	
+minase	crates/minase/src/search/alphabeta/tests/ponder.rs	1061	18	four_worker_byoyomi_search_and_ponderhit_return_legal_pv_at_deadline	std::sync::mpsc::Receiver::recv_timeout	test	no	
+minase	crates/minase/src/search/alphabeta/tests/ponder.rs	1074	29	four_worker_byoyomi_search_and_ponderhit_return_legal_pv_at_deadline	std::sync::mpsc::Receiver::recv_timeout	test	no	
+minase	crates/minase/src/search/alphabeta/tests/team.rs	70	25	four_worker_node_limit_never_exceeds_the_team_budget	std::sync::mpsc::Receiver::recv_timeout	test	no	
+minase	crates/minase/src/search/alphabeta/tests/team.rs	123	29	threaded_search_routes_each_history_to_its_worker::<FinishAuxiliary<'_> as SearchClock>::elapsed	std::time::Instant::now	test	no	
+minase	crates/minase/src/search/alphabeta/tests/team.rs	131	25	threaded_search_routes_each_history_to_its_worker::<FinishAuxiliary<'_> as SearchClock>::elapsed	std::time::Instant::now	test	no	
+minase	crates/minase/src/search/alphabeta/tests/team.rs	309	25	four_worker_fixed_depth_finishes_at_the_limit_with_a_legal_move	std::sync::mpsc::Receiver::recv_timeout	test	no	
+minase	crates/minase/src/search/clock.rs	19	22	MonotonicClock::new	std::time::Instant::now	prod	no	
+minase	crates/minase/src/search/clock.rs	26	22	<MonotonicClock as SearchClock>::elapsed	std::time::Instant::elapsed	prod	no	
+minase	crates/minase/src/search/handle.rs	206	10	search	minase::search::clock::MonotonicClock::new	prod	no	
+minase	crates/minase/src/search/mcts/driver.rs	167	56	Driver::select_leaf	std::time::Instant::now	prod	no	
+minase	crates/minase/src/search/mcts/driver.rs	170	39	Driver::select_leaf	std::time::Instant::elapsed	prod	no	
+minase	crates/minase/src/search/mcts/driver/tests.rs	2242	10	run_checks_tree_before_successful_return	minase::search::clock::MonotonicClock::new	test	no	
+minase	crates/minase/src/search/mcts/engine.rs	502	22	Engine::start	minase::search::clock::MonotonicClock::new	prod	no	
+minase	crates/minase/src/search/mcts/engine.rs	516	31	Engine::start_with_clock	std::time::Instant::now	prod	no	
+minase	crates/minase/src/search/mcts/engine.rs	526	39	Engine::start_with_clock	std::time::Instant::elapsed	prod	no	
+minase	crates/minase/src/search/mcts/engine.rs	558	38	Engine::start_with_clock	std::time::Instant::now	prod	no	
+minase	crates/minase/src/search/mcts/engine.rs	565	49	Engine::start_with_clock	std::time::Instant::elapsed	prod	no	
+minase	crates/minase/src/search/mcts/engine.rs	705	9	run	std::thread::park_timeout	prod	no	
+minase	crates/minase/src/search/mcts/engine.rs	1093	19	select_leaf	std::time::Instant::now	prod	no	
+minase	crates/minase/src/search/mcts/engine.rs	1095	31	select_leaf	std::time::Instant::elapsed	prod	no	
+minase	crates/minase/src/search/mcts/engine/batch.rs	177	23	Batch<'a>::collect	std::time::Instant::now	prod	no	
+minase	crates/minase/src/search/mcts/engine/batch.rs	181	39	Batch<'a>::collect	std::time::Instant::elapsed	prod	no	
+minase	crates/minase/src/search/mcts/engine/batch.rs	182	34	Batch<'a>::collect	std::time::Instant::now	prod	no	
+minase	crates/minase/src/search/mcts/engine/batch.rs	192	46	Batch<'a>::collect	std::time::Instant::elapsed	prod	no	
+minase	crates/minase/src/search/mcts/engine/batch.rs	197	35	Batch<'a>::collect	std::time::Instant::elapsed	prod	no	
+minase	crates/minase/src/search/mcts/engine/batch.rs	253	23	Batch<'a>::encode	std::time::Instant::now	prod	no	
+minase	crates/minase/src/search/mcts/engine/batch.rs	267	31	Batch<'a>::encode	std::time::Instant::elapsed	prod	no	
+minase	crates/minase/src/search/mcts/engine/batch.rs	314	23	Batch<'a>::backup	std::time::Instant::now	prod	no	
+minase	crates/minase/src/search/mcts/engine/batch.rs	355	35	Batch<'a>::backup	std::time::Instant::elapsed	prod	no	
+minase	crates/minase/src/search/mcts/engine/batch.rs	386	23	Work<'a>::infer	std::time::Instant::now	prod	no	
+minase	crates/minase/src/search/mcts/engine/batch.rs	410	31	Work<'a>::infer	std::time::Instant::elapsed	prod	no	
+minase	crates/minase/src/search/mcts/engine/tests.rs	31	10	finish	std::sync::mpsc::Receiver::recv_timeout	test	no	
+minase	crates/minase/src/search/mcts/engine/tests.rs	52	25	finish	std::sync::mpsc::Receiver::recv_timeout	test	no	
+minase	crates/minase/src/search/mcts/engine/tests.rs	1242	22	<GatedEvaluator as Evaluator>::evaluate	std::sync::mpsc::Receiver::recv_timeout	test	no	
+minase	crates/minase/src/search/mcts/engine/tests.rs	1267	18	entered	std::sync::mpsc::Receiver::recv_timeout	test	no	
+minase	crates/minase/src/search/mcts/engine/tests.rs	1773	25	inference_failure_emits_no_finished_and_preserves_the_original_error	std::sync::mpsc::Receiver::recv_timeout	test	no	
+minase	crates/minase/src/search/mcts/engine/tests.rs	1872	25	pipeline_regression_worker_panic_is_distinct_and_keeps_its_payload	std::sync::mpsc::Receiver::recv_timeout	test	no	
+minase	crates/minase/src/search/mcts/engine/tests.rs	1968	25	malformed_inference_output_is_an_error_without_panicking_or_finishing	std::sync::mpsc::Receiver::recv_timeout	test	no	
+minase	crates/minase/src/search/mcts/engine/tests.rs	2482	14	multipv_nodes_one_preserves_first_line_and_uses_root_value_only_for_it	std::sync::mpsc::Receiver::recv_timeout	test	no	
+minase	crates/minase/src/search/mcts/engine/tests.rs	2510	29	multipv_nodes_one_preserves_first_line_and_uses_root_value_only_for_it	std::sync::mpsc::Receiver::recv_timeout	test	no	
+minase	crates/minase/tests/io_log.rs	21	13	TemporaryLog::new	std::time::SystemTime::now	test	no	
+minase	crates/minase/tests/io_log.rs	106	14	read_through	std::sync::mpsc::Receiver::recv_timeout	test	no	
+minase	crates/minase/tests/io_log.rs	163	24	usi_session_records_handshake_search_and_exact_stdout	std::sync::mpsc::Receiver::recv_timeout	test	no	
+minase-trainer	crates/minase-trainer/src/data/spill.rs	223	23	SpillStore::create	std::time::SystemTime::now	prod	no	
+minase-trainer	crates/minase-trainer/src/data/spill.rs	593	35	SpillStore::epoch	std::time::Instant::now	prod	no	
+minase-trainer	crates/minase-trainer/src/data/spill.rs	623	12	SpillStore::epoch	std::time::Instant::now	prod	no	
+minase-trainer	crates/minase-trainer/src/data/spill.rs	900	42	tests::epoch_records_match_reference_permutation_across_bucket_and_batch_boundaries	std::time::Instant::now	test	no	#[cfg(test)]
+minase-trainer	crates/minase-trainer/src/data/spill.rs	1020	34	tests::truncation_at_record_boundary_and_inside_record_is_spill_error	std::time::Instant::now	test	no	#[cfg(test)]
+minase-trainer	crates/minase-trainer/src/data/spill.rs	1068	45	tests::overflow_and_deadline_never_return_partial_epochs	std::time::Instant::now	test	no	#[cfg(test)]
+minase-trainer	crates/minase-trainer/src/data/spill.rs	1075	35	tests::overflow_and_deadline_never_return_partial_epochs	std::time::Instant::now	test	no	#[cfg(test)]
+minase-trainer	crates/minase-trainer/src/fm/train.rs	38	23	Session::new	std::time::Instant::now	prod	no	
+minase-trainer	crates/minase-trainer/src/fm/train.rs	121	43	Session::new	std::time::SystemTime::now	prod	no	
+minase-trainer	crates/minase-trainer/src/fm/train.rs	129	70	Session::new	std::time::Instant::elapsed	prod	no	
+minase-trainer	crates/minase-trainer/src/fm/train.rs	147	25	Session::new	std::time::Instant::now	prod	no	
+minase-trainer	crates/minase-trainer/src/fm/train.rs	151	70	Session::new	std::time::Instant::elapsed	prod	no	
+minase-trainer	crates/minase-trainer/src/fm/train.rs	159	46	Session::elapsed	std::time::Instant::elapsed	prod	no	
+minase-trainer	crates/minase-trainer/src/fm/train.rs	220	23	Session::train_epoch	std::time::Instant::now	prod	no	
+minase-trainer	crates/minase-trainer/src/fm/train.rs	241	30	Session::train_epoch	std::time::Instant::now	prod	no	
+minase-trainer	crates/minase-trainer/src/fm/train.rs	259	51	Session::train_epoch	std::time::Instant::elapsed	prod	no	
+minase-trainer	crates/minase-trainer/src/fm/train.rs	267	36	Session::train_epoch	std::time::Instant::elapsed	prod	no	
+minase-trainer	crates/minase-trainer/src/fm/train.rs	288	23	Session::advance	std::time::Instant::now	prod	no	
+minase-trainer	crates/minase-trainer/src/fm/train.rs	290	31	Session::advance	std::time::Instant::elapsed	prod	no	
+minase-trainer	crates/minase-trainer/src/joint/train.rs	42	23	Session::new	std::time::Instant::now	prod	no	
+minase-trainer	crates/minase-trainer/src/joint/train.rs	129	43	Session::new	std::time::SystemTime::now	prod	no	
+minase-trainer	crates/minase-trainer/src/joint/train.rs	137	70	Session::new	std::time::Instant::elapsed	prod	no	
+minase-trainer	crates/minase-trainer/src/joint/train.rs	180	25	Session::new	std::time::Instant::now	prod	no	
+minase-trainer	crates/minase-trainer/src/joint/train.rs	184	70	Session::new	std::time::Instant::elapsed	prod	no	
+minase-trainer	crates/minase-trainer/src/joint/train.rs	192	46	Session::elapsed	std::time::Instant::elapsed	prod	no	
+minase-trainer	crates/minase-trainer/src/joint/train.rs	255	23	Session::train_epoch	std::time::Instant::now	prod	no	
+minase-trainer	crates/minase-trainer/src/joint/train.rs	274	30	Session::train_epoch	std::time::Instant::now	prod	no	
+minase-trainer	crates/minase-trainer/src/joint/train.rs	293	51	Session::train_epoch	std::time::Instant::elapsed	prod	no	
+minase-trainer	crates/minase-trainer/src/joint/train.rs	303	36	Session::train_epoch	std::time::Instant::elapsed	prod	no	
+minase-trainer	crates/minase-trainer/src/joint/train.rs	324	23	Session::advance	std::time::Instant::now	prod	no	
+minase-trainer	crates/minase-trainer/src/joint/train.rs	326	31	Session::advance	std::time::Instant::elapsed	prod	no	
+minase-trainer	crates/minase-trainer/src/nn/pipeline.rs	116	26	tests::fixed_workers_build_ahead_but_consume_in_order_with_bounded_storage	std::sync::Condvar::wait_timeout_while	test	no	#[cfg(test)]
+minase-trainer	crates/minase-trainer/src/nnue/bench/tests.rs	15	27	measure_interval_returns_only_the_work_duration	std::time::Instant::now	test	no	
+minase-trainer	crates/minase-trainer/src/nnue/bench/tests.rs	74	27	bench_supply_time_excludes_measured_updates	std::time::Instant::now	test	no	
+minase-trainer	crates/minase-trainer/src/nnue/layerstack/bench.rs	128	15	run	std::time::Instant::now	prod	no	
+minase-trainer	crates/minase-trainer/src/nnue/layerstack/bench/tests.rs	14	17	layerstack_cpu_bench_reports_backward_and_optimizer_intervals	std::time::Instant::now	test	no	
+minase-trainer	crates/minase-trainer/src/nnue/layerstack/trainer.rs	171	31	<Trainer as TrainerBackend>::train_step	std::time::Instant::now	prod	no	
+minase-trainer	crates/minase-trainer/src/nnue/layerstack/trainer.rs	182	46	<Trainer as TrainerBackend>::train_step	std::time::Instant::elapsed	prod	no	
+minase-trainer	crates/minase-trainer/src/nnue/simple/bench.rs	280	15	run	std::time::Instant::now	prod	no	
+minase-trainer	crates/minase-trainer/src/nnue/simple/bench/tests.rs	19	17	simple_cpu_bench_reports_backward_and_optimizer_intervals	std::time::Instant::now	test	no	
+minase-trainer	crates/minase-trainer/src/nnue/simple/trainer.rs	178	31	<Trainer as TrainerBackend>::train_step	std::time::Instant::now	prod	no	
+minase-trainer	crates/minase-trainer/src/nnue/simple/trainer.rs	192	46	<Trainer as TrainerBackend>::train_step	std::time::Instant::elapsed	prod	no	
+minase-trainer	crates/minase-trainer/src/nnue/train/mod.rs	210	23	Session<B>::new	std::time::Instant::now	prod	no	
+minase-trainer	crates/minase-trainer/src/nnue/train/mod.rs	211	26	Session<B>::new	std::time::SystemTime::now	prod	no	
+minase-trainer	crates/minase-trainer/src/nnue/train/mod.rs	291	61	Session<B>::new	std::time::Instant::elapsed	prod	no	
+minase-trainer	crates/minase-trainer/src/nnue/train/mod.rs	336	38	Session<B>::new	std::time::Instant::now	prod	no	
+minase-trainer	crates/minase-trainer/src/nnue/train/mod.rs	341	59	Session<B>::new	std::time::Instant::elapsed	prod	no	
+minase-trainer	crates/minase-trainer/src/nnue/train/mod.rs	371	25	Session<B>::elapsed	std::time::Instant::now	prod	no	
+minase-trainer	crates/minase-trainer/src/nnue/train/mod.rs	439	32	Session<B>::advance	std::time::Instant::now	prod	no	
+minase-trainer	crates/minase-trainer/src/nnue/train/mod.rs	527	49	Session<B>::advance	std::time::Instant::elapsed	prod	no	
+minase-trainer	crates/minase-trainer/src/nnue/train/mod.rs	532	27	Session<B>::advance	std::time::Instant::now	prod	no	
+minase-trainer	crates/minase-trainer/src/nnue/train/mod.rs	536	39	Session<B>::advance	std::time::Instant::elapsed	prod	no	
+minase-trainer	crates/minase-trainer/src/nnue/train/mod.rs	615	27	Session<B>::finish	std::time::Instant::now	prod	no	
+minase-trainer	crates/minase-trainer/src/nnue/train/mod.rs	621	29	Session<B>::finish	std::time::Instant::elapsed	prod	no	
+minase-trainer	crates/minase-trainer/src/nnue/train/mod.rs	723	20	StoreValidation<'_>::evaluate	std::time::Instant::now	prod	no	
+minase-trainer	crates/minase-trainer/src/nnue/train/mod.rs	755	36	StoreValidation<'_>::evaluate	std::time::Instant::now	prod	no	
+minase-trainer	crates/minase-trainer/src/nnue/train/mod.rs	768	36	StoreValidation<'_>::evaluate	std::time::Instant::now	prod	no	
+minase-trainer	crates/minase-trainer/src/nnue/train/mod.rs	798	12	ValidationSet<'_>::evaluate	std::time::Instant::now	prod	no	
+minase-trainer	crates/minase-trainer/src/nnue/train/mod.rs	819	24	ValidationSet<'_>::evaluate	std::time::Instant::now	prod	no	
+minase-trainer	crates/minase-trainer/src/nnue/train/mod.rs	903	20	run_with	std::time::Instant::now	prod	no	
+minase-trainer	crates/minase-trainer/src/nnue/train/pipeline.rs	165	48	train_batches_inner	std::time::Instant::now	prod	no	
+minase-trainer	crates/minase-trainer/src/nnue/train/pipeline.rs	169	20	train_batches_inner	std::time::Instant::now	prod	no	
+minase-trainer	crates/minase-trainer/src/nnue/train/pipeline.rs	201	16	train_batches_inner	std::time::Instant::now	prod	no	
+minase-trainer	crates/minase-trainer/src/nnue/train/pipeline.rs	308	27	tests::<Deferred as TrainerBackend>::train_step	std::sync::mpsc::Receiver::recv_timeout	test	no	#[cfg(test)]
+minase-trainer	crates/minase-trainer/src/nnue/train/pipeline.rs	361	21	tests::delayed_losses_are_drained_on_completion_failure_and_expiration	std::time::Instant::now	test	no	#[cfg(test)]
+minase-trainer	crates/minase-trainer/src/nnue/train/pipeline.rs	363	21	tests::delayed_losses_are_drained_on_completion_failure_and_expiration	std::time::Instant::now	test	no	#[cfg(test)]
+minase-trainer	crates/minase-trainer/src/nnue/train/pipeline.rs	423	23	tests::supply_stops_when_an_update_fails_with_workers_and_reader_blocked	std::time::Instant::now	test	no	#[cfg(test)]
+minase-trainer	crates/minase-trainer/src/nnue/train/supply.rs	404	37	Window::expired	std::time::Instant::now	prod	no	
+minase-trainer	crates/minase-trainer/src/nnue/train/supply.rs	506	34	tests::receives_in_number_order_with_fixed_workers_even_when_completion_differs	std::sync::mpsc::Receiver::recv_timeout	test	no	#[cfg(test)]
+minase-trainer	crates/minase-trainer/src/nnue/train/supply.rs	576	28	tests::admission_prioritizes_stop_then_capacity_then_deadline	std::time::Instant::now	test	no	#[cfg(test)]
+minase-trainer	crates/minase-trainer/src/nnue/train/supply.rs	683	28	tests::expired_supply_does_not_read_or_build	std::time::Instant::now	test	no	#[cfg(test)]
+minase-trainer	crates/minase-trainer/src/pst/train.rs	71	23	Session::new	std::time::Instant::now	prod	no	
+minase-trainer	crates/minase-trainer/src/pst/train.rs	156	43	Session::new	std::time::SystemTime::now	prod	no	
+minase-trainer	crates/minase-trainer/src/pst/train.rs	164	70	Session::new	std::time::Instant::elapsed	prod	no	
+minase-trainer	crates/minase-trainer/src/pst/train.rs	183	25	Session::new	std::time::Instant::now	prod	no	
+minase-trainer	crates/minase-trainer/src/pst/train.rs	187	65	Session::new	std::time::Instant::elapsed	prod	no	
+minase-trainer	crates/minase-trainer/src/pst/train.rs	195	46	Session::elapsed	std::time::Instant::elapsed	prod	no	
+minase-trainer	crates/minase-trainer/src/pst/train.rs	234	23	Session::train_epoch	std::time::Instant::now	prod	no	
+minase-trainer	crates/minase-trainer/src/pst/train.rs	248	30	Session::train_epoch	std::time::Instant::now	prod	no	
+minase-trainer	crates/minase-trainer/src/pst/train.rs	260	51	Session::train_epoch	std::time::Instant::elapsed	prod	no	
+minase-trainer	crates/minase-trainer/src/pst/train.rs	268	36	Session::train_epoch	std::time::Instant::elapsed	prod	no	
+minase-trainer	crates/minase-trainer/src/pst/train.rs	285	23	Session::advance	std::time::Instant::now	prod	no	
+minase-trainer	crates/minase-trainer/src/pst/train.rs	287	31	Session::advance	std::time::Instant::elapsed	prod	no	
+minase-trainer	crates/minase-trainer/tests/spill.rs	64	5	far	std::time::Instant::now	test	no	
+minase-trainer	crates/minase-trainer/tests/spill.rs	677	16	expired_deadline_abandons_the_distribution_and_a_later_epoch_restarts_it	std::time::Instant::now	test	no	
