@@ -13,6 +13,7 @@ jobs:
   verify-and-draft:
     name: Verify crate and draft GitHub Release
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     env:
       CARGO_TERM_COLOR: always
       # Override .cargo/config.toml's target-cpu=native so cached dependencies run on any runner CPU.
@@ -36,13 +37,16 @@ jobs:
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest@0.9.152
 
       - name: Check formatting
         run: cargo fmt --all --check
       - name: Run clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Run workspace tests
-        run: cargo test --workspace
+        run: cargo nextest run --workspace
       - name: Run feature-gated engine tests
         run: scripts/ci/run_feature_only_tests.sh
       - name: Check rustdoc for published crates
@@ -54,10 +58,9 @@ jobs:
           cargo doc --no-deps -p minase --lib --no-default-features
           cargo doc --no-deps -p minase --lib --no-default-features --features embedded-pst-search
           cargo doc --no-deps -p minase --features embedded-pst-search,search-stats
-      - name: Run doctests for published crates
+      - name: Run doctests
         run: |
-          cargo test --doc -p minase-core
-          cargo test --doc -p minase
+          cargo test --workspace --doc
           cargo test --doc -p minase --no-default-features
           cargo test --doc -p minase --no-default-features --features embedded-pst-search
           cargo test --doc -p minase --features embedded-pst-search,search-stats

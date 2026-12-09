@@ -22,6 +22,7 @@ jobs:
   rust:
     name: Rust fmt, clippy, and tests
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     env:
       CARGO_TERM_COLOR: always
       # Backtraces keep file and line numbers; the rest of the debug info only slows the build.
@@ -34,12 +35,15 @@ jobs:
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest@0.9.152
       - name: Check formatting
         run: cargo fmt --all --check
       - name: Run clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Run workspace tests
-        run: cargo test --workspace
+        run: cargo nextest run --workspace
       - name: Check rustdoc for published crates
         env:
           RUSTDOCFLAGS: "-D warnings"
@@ -49,10 +53,9 @@ jobs:
           cargo doc --no-deps -p minase --lib --no-default-features
           cargo doc --no-deps -p minase --lib --no-default-features --features embedded-pst-search
           cargo doc --no-deps -p minase --features embedded-pst-search,search-stats
-      - name: Run doctests for published crates
+      - name: Run doctests
         run: |
-          cargo test --doc -p minase-core
-          cargo test --doc -p minase
+          cargo test --workspace --doc
           cargo test --doc -p minase --no-default-features
           cargo test --doc -p minase --no-default-features --features embedded-pst-search
           cargo test --doc -p minase --features embedded-pst-search,search-stats
@@ -60,6 +63,7 @@ jobs:
   rust-features:
     name: Rust feature-gated engine tests
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     env:
       CARGO_TERM_COLOR: always
       CARGO_PROFILE_DEV_DEBUG: line-tables-only
@@ -69,14 +73,18 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest@0.9.152
       - name: Run feature-gated engine tests
         run: scripts/ci/run_feature_only_tests.sh
       - name: Run embedded PST search tests
-        run: cargo test -p minase --lib --features embedded-pst-search
+        run: cargo nextest run -p minase --lib --features embedded-pst-search
 
   rust-wasm:
     name: Rust wasm build checks
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     env:
       CARGO_TERM_COLOR: always
       # .cargo/config.tomlのtarget-cpu=nativeをwasmに渡さない。
@@ -97,6 +105,7 @@ jobs:
   python:
     name: Python script and tool tests
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -113,6 +122,8 @@ jobs:
           python3 scripts/vast/nnue/test_generation_chain.py
           python3 scripts/vast/spsa/test_spsa.py
           python3 scripts/ci/test_check_doc_links.py
+          python3 scripts/ci/test_check_workflow_tests.py
+          python3 scripts/ci/check_workflow_tests.py
       - name: Check links between Markdown documents
         run: python3 scripts/ci/check_doc_links.py
       - uses: astral-sh/setup-uv@v5
