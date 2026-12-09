@@ -1,6 +1,6 @@
 # テスト専用コードの点検と停止点を使うテストの検出力
 
-2026年12月10日、`93170a91aa5fe9e78cad064b3462228c1b98c085` を対象に、`docs/plans/remove-test-only-code-from-production.md` のフェーズ0を実施した。
+2026年12月10日、`93170a91aa5fe9e78cad064b3462228c1b98c085` を対象に、`docs/plans/archived/remove-test-only-code-from-production.md` のフェーズ0を実施した。
 `crates/` の Rust ソースに残る違反と、停止点を削除する前のテストが13通りの変異を検出するかを調べた。
 
 ## 検査のテスト

@@ -2,7 +2,7 @@
 
 ## 目的
 
-[本番のコードからテスト専用の項目を取り除き、再発を検査で防ぐ設計書](../../plans/remove-test-only-code-from-production.md)のフェーズ0の結果を記録する。
+[本番のコードからテスト専用の項目を取り除き、再発を検査で防ぐ設計書](../../plans/archived/remove-test-only-code-from-production.md)のフェーズ0の結果を記録する。
 Rustでは、属性`#[cfg(test)]`を付けた項目は`cargo test`のビルドにだけ含まれる。本番の型や関数の中にこれを置くと、テストと本番で違うコードがコンパイルされるので、[ADR](../../adr/keep-test-only-code-out-of-production-types-and-functions.md)は、`#[cfg(test)]`をテスト用の子モジュールの宣言にだけ付けると定めている。設計書は、`test`を条件に含む`cfg`、`cfg_attr`、および`cfg!`が、子モジュールの宣言のほかにあれば違反として扱う。
 フェーズ0では、次の3つを確かめた。
 1つ目は、この規則の違反を検出するスクリプト`scripts/ci/check_cfg_test.py`が、設計書の定めた入力で期待どおりに判定することである。

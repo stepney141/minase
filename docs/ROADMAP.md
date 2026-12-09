@@ -165,7 +165,7 @@
 | テストの方針を既定値と機械的な検査で強制する | [plans/archived/test-policy-enforcement.md](plans/archived/test-policy-enforcement.md) | 完了（採用） | 2026年12月10日 |
 | A型のNNUEの損失、勝率尺度、およびLayerStack構造の見直し | [plans/nnue-loss-and-layerstack-revision.md](plans/nnue-loss-and-layerstack-revision.md) | 起案 | |
 | lintの抑制の理由、最小対応版、および学習器のunsafeの範囲を検査で強制する | [plans/archived/lint-reasons-msrv-and-trainer-unsafe.md](plans/archived/lint-reasons-msrv-and-trainer-unsafe.md) | 完了（採用） | 2026年12月9日 |
-| 本番のコードからテスト専用の項目を取り除き、再発を検査で防ぐ | [plans/remove-test-only-code-from-production.md](plans/remove-test-only-code-from-production.md) | 進行中 | |
+| 本番のコードからテスト専用の項目を取り除き、再発を検査で防ぐ | [plans/archived/remove-test-only-code-from-production.md](plans/archived/remove-test-only-code-from-production.md) | 完了（採用） | 2026年12月10日 |
 | cargo-mutantsで変更の差分に変異を入れ、生き残った変異でCIを失敗させる | [plans/archived/mutation-testing-gate.md](plans/archived/mutation-testing-gate.md) | 中断 | 2026年12月9日 |
 | MCTSの反復の近似による勝敗を証明として扱わない変更 | [plans/mcts-repetition-approximation.md](plans/mcts-repetition-approximation.md) | 起案 | |
 
@@ -264,7 +264,7 @@ NNUEの世代反復は2026年11月25日に中断して閉じたので、2回目�
 
 ### テスト
 
-- [本番のコードからテスト専用の項目を取り除き、再発を検査で防ぐ設計書](plans/remove-test-only-code-from-production.md)は起案の段階であり、依存していた[テストの方針を既定値と機械的な検査で強制する設計書](plans/archived/test-policy-enforcement.md)が完了したので、始められる。CIにジョブを足すので、[テストの手引き](guides/testing-minase-rules.md)の規則に従って、足すジョブに時間の上限を付ける。
+- 起案済みで進行中のテストの設計書はない。[cargo-mutantsの設計書](plans/archived/mutation-testing-gate.md)は中断として閉じており、[フェーズ0の記録](measurements/mutation-testing-gate/mutation-testing-gate-phase0.md)が挙げた3点（評価関数の計算が壊れると失敗せずに止まらなくなる`minase`のテスト1件、学習の進行の判定が壊れると止まらなくなる`minase-trainer`のテスト1件、および獅子を取った駒の成りを導く関数の誤りを見つけるテストが、測定したコミットの時点の`minase-core`になかった点）を直す計画は、まだ起案していない。
 
 ### 配備
 

@@ -66,7 +66,7 @@ cargo-mutantsの検査は、「どれかのテストが失敗する」の片方�
 方針強制の設計書と、進行中の[テストの道具と実行環境を直す設計書](test-tooling-and-environments.md)は、本書と同じ`.github/workflows/ci.yml`とテストの手引きを変更する。
 後からマージする側が直前のmasterを取り込んで衝突を解き、足すジョブに時間の上限`timeout-minutes`を付ける（方針強制の設計書の「依存関係」節）。
 
-[本番のコードからテスト専用の項目を取り除く設計書](../remove-test-only-code-from-production.md)は、本書と独立に進められる。
+[本番のコードからテスト専用の項目を取り除く設計書](remove-test-only-code-from-production.md)は、本書と独立に進められる。
 ただし、cargo-mutantsが公式に勧める除外の属性`#[cfg_attr(test, mutants::skip)]`は、同書が足す検査に違反するので、本書は属性を使わない（「設計判断」節）。
 
 ## 設計判断
