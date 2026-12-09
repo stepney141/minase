@@ -1,4 +1,3 @@
-#![allow(dead_code)]
 use super::{Outcome, Sample};
 use minase::training::records::{
     Entry, Exclusion, GameRecord, Header, Origin, Outcome as GameOutcome, Policy, Value, Writer,

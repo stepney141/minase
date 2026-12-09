@@ -74,7 +74,7 @@ NNUEの構造と量子化の式は、[NNUEの評価関数の手引き](../../gui
 - HalfKP_vm（王の位置ごとに第1層の別の行を引く入力特徴集合）のネットが使う後段`SimpleNetwork::out`。理由と、扱う時期は「設計判断」の節に書く。
 - NNUEの第1層の累算値の差分更新。機械語では既に256ビットのSIMD命令へベクトル化されている。対象にしない理由は「設計判断」の節に書く。
 - 測定機以外のCPUと命令の集合での効果。`cargo install`で利用者がビルドするバイナリは、`.cargo/config.toml`がcrates.ioのパッケージに含まれないので、`RUSTFLAGS`を与えなければ既定のx86-64の命令の集合でビルドされ、CIも`-C target-cpu=x86-64`でビルドする。本書は`-C target-cpu=native`の測定機だけで速さを測る。
-- Rustの`unsafe`、PGO（実行頻度をコンパイラへ渡す最適化）、および置換表の先読み。いずれも既存の設計判断の記録（ADR）が使わないと決めている（[unsafe](../../adr/allow-unsafe-only-in-the-trainer-gpu-code.md)、[PGO](../../adr/do-not-build-with-pgo.md)、[先読み](../../adr/do-not-prefetch-transposition-table-entries.md)）。unsafeのADRが禁じるのはエンジンとライブラリのクレート自身の`unsafe`だが、本書は、内部やマクロの展開で`unsafe`を使うSIMDのクレートに依存する方式も採らない。
+- Rustの`unsafe`、PGO（実行頻度をコンパイラへ渡す最適化）、および置換表の先読み。いずれも既存の設計判断の記録（ADR）が使わないと決めている（[unsafe](../../adr/archive/allow-unsafe-only-in-the-trainer-gpu-code.md)、[PGO](../../adr/do-not-build-with-pgo.md)、[先読み](../../adr/do-not-prefetch-transposition-table-entries.md)）。unsafeのADRが禁じるのはエンジンとライブラリのクレート自身の`unsafe`だが、本書は、内部やマクロの展開で`unsafe`を使うSIMDのクレートに依存する方式も採らない。
 
 ## 依存関係
 

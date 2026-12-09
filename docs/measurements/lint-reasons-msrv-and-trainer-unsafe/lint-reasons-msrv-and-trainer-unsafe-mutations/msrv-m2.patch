@@ -1,0 +1,11 @@
+--- a/crates/minase/src/lib.rs
++++ b/crates/minase/src/lib.rs
+@@ -122,3 +122,8 @@
+ pub mod stats;
+ #[doc(hidden)]
+ pub mod training;
++
++#[cfg(target_arch = "wasm32")]
++fn msrv_mutation() {
++    let _ = 1_u32.bit_width();
++}

@@ -1,3 +1,8 @@
+#![expect(
+    unsafe_code,
+    reason = "cudarcのLaunchArgs::launchで層スタックの順伝播、逆伝播、勾配集計のCUDAカーネルを起動する"
+)]
+
 use super::*;
 use crate::nnue::{
     data::{BatchSlot, FEATURE_COLUMNS, FeatureSet, max_segment_count},

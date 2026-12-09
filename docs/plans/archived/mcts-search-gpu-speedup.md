@@ -38,7 +38,7 @@ STCの再生で、毎秒のシミュレーション数は既定のバッチの�
 ここでADRはArchitecture Decision Record（アーキテクチャ決定記録）を指す。
 
 - 木構造と仮想損失の枠組みは[仮想損失バッチ付きPUCTによるMCTS探索のADR](../../adr/archive/search-mcts-games-by-puct-with-virtual-loss-batches.md)に従う。
-- GPUとCPU間の推論境界では、[ピン留めメモリのuint8入力とパック済みFP16方策によるZero推論テンソル交換のADR](../../adr/exchange-zero-inference-tensors-as-uint8-inputs-and-packed-fp16-policies-in-pinned-memory.md)と`unsafe_code = "forbid"`制約（[GPU学習器コードにのみunsafeを許可するADR](../../adr/allow-unsafe-only-in-the-trainer-gpu-code.md)）を維持する。
+- GPUとCPU間の推論境界では、[ピン留めメモリのuint8入力とパック済みFP16方策によるZero推論テンソル交換のADR](../../adr/exchange-zero-inference-tensors-as-uint8-inputs-and-packed-fp16-policies-in-pinned-memory.md)と`unsafe_code = "forbid"`制約（[GPU学習器コードにのみunsafeを許可するADR](../../adr/archive/allow-unsafe-only-in-the-trainer-gpu-code.md)）を維持する。
 - 本設計書は[Leela Chess Zeroから移せる工夫の提案](../../proposals/lc0-transfer-candidates.md)の4項目および[AlphaZero型探索の棋力差の提案](../../proposals/alphazero-strength-gap.md)の3項目を統合して実現する。
 前者から引き継ぐ項目は第1に実戦のバッチ幅の選び直しと1手の時間の内訳の計測、第2にNN評価の重複の計数と対局用のNNキャッシュおよびバッチ内の重複の除去、第3にQを動かさない仮想訪問と木が大きいときだけの衝突の予算、第4にNNの推論の間に次の葉を集める重ね合わせと推論器が空いたときの早期の送信である。
 後者から引き継ぐ項目は、経路の再生を軽くすること、推論と木の処理を重ね合わせること、およびNNキャッシュである。

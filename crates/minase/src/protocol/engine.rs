@@ -54,7 +54,10 @@ pub enum EngineLifecycle {
 ///
 /// Search control and read-only queries (such as USI `moves`, `state`, and `d`) are intentionally
 /// excluded; protocol adapters inspect [`Engine::game`] directly and drive [`crate::search`].
-#[allow(clippy::large_enum_variant)] // 確定設計の値型境界を保ち、未要求の間接化を避ける。
+#[expect(
+    clippy::large_enum_variant,
+    reason = "確定設計の値型境界を保ち、未要求の間接化を避ける。"
+)]
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum EngineCommand {
     /// Validates `codes` with [`Rules::from_codes`] and replaces the pending rules for the next

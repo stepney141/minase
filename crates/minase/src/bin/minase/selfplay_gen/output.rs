@@ -242,7 +242,10 @@ pub(super) struct GenerationConditions {
 }
 
 impl GenerationConditions {
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "局面生成の設定と、再開時の一致確認に使うコミットおよびネットの識別情報を受け取る"
+    )]
     pub(super) fn new(
         rules: Rules,
         generation_commit: String,
@@ -500,9 +503,15 @@ struct ChunkSummary {
 pub(super) struct RunReport {
     pub(super) statistics: Statistics,
     pub(super) recorded: RecordedStatistics,
-    #[cfg_attr(not(test), allow(dead_code))]
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "今回生成した対局数はテストで検査する")
+    )]
     pub(super) generated_games: u64,
-    #[cfg_attr(not(test), allow(dead_code))]
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "保存済みの対局数はテストで検査する")
+    )]
     pub(super) committed_games: u64,
     pub(super) chunks_reused: u32,
     generated_statistics: Statistics,
@@ -817,7 +826,6 @@ impl Drop for StopWorkersOnDrop<'_> {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn generate_chunks(
     directory: &Path,
     conditions: &GenerationConditions,

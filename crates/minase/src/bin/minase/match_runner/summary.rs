@@ -106,7 +106,10 @@ pub(super) fn print_elo_summary(
 }
 
 /// 1ペアを番号順の統計へ取り込み、逐次検定を継続するかを返す。
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "ペアの採否を反映する各集計先と逐次検定の判定を、呼び出し側の状態から個別に借りる"
+)]
 pub(super) fn integrate_pair_statistics(
     pair: CompletedPair,
     results: &mut [u64; 5],

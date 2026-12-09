@@ -897,7 +897,10 @@ impl Searcher<'_> {
     /// さらに窓内なら、調整した深さで全窓の再探索を行う（Stockfish src/search.cpp:1410-1455）。
     /// LMR対象外の全窓の再探索は通常深さのままとする。
     /// `cut_node`は親ノードの値であり、子へは[`child_cut_node`]の規則で渡す。
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "再帰の各着手で、可変借用した局面とは別に探索窓・深さ・後続手の削減条件を渡す"
+    )]
     pub(super) fn search_move(
         &mut self,
         position: &mut Position,

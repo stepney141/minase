@@ -268,7 +268,10 @@ impl Engine {
     }
 
     /// 評価源を検査して必要な表を確保し、状態を探索スレッドへ移す。
-    #[allow(clippy::result_large_err)] // 失敗時も呼び出し側が探索状態を回収する。
+    #[expect(
+        clippy::result_large_err,
+        reason = "失敗時も呼び出し側が探索状態を回収する。"
+    )]
     pub(in crate::search) fn start(
         mut self,
         snapshot: SearchSnapshot,

@@ -1,6 +1,9 @@
 //! pst trainの引数、端数バッチ、再開と成果物を合成MNSDで検証する。
 #[path = "common/checkpoint.rs"]
-#[allow(dead_code)]
+#[expect(
+    dead_code,
+    reason = "共有の検査補助のうちPST学習に必要なものだけを使う"
+)]
 mod checkpoint_contract;
 mod common;
 use clap::Parser;

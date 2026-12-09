@@ -22,12 +22,17 @@ sha2 = "0.10"
 [dev-dependencies]
 minase-core = { path = "../minase-core", features = ["test-util"] }
 
+# The workspace forbids unsafe code; the trainer permits it only in explicit GPU modules.
+# See docs/adr/allow-unsafe-only-in-explicitly-permitted-trainer-gpu-modules.md.
 [lints.rust]
 missing_docs = "warn"
+unsafe_code = "deny"
 unsafe_op_in_unsafe_fn = "warn"
 
 [lints.clippy]
 all = "warn"
-# Same as the workspace lints; this crate does not inherit them because of its GPU unsafe code.
+allow_attributes_without_reason = "warn"
+allow_attributes = "warn"
 cfg_not_test = "warn"
 ignore_without_reason = "warn"
+undocumented_unsafe_blocks = "warn"

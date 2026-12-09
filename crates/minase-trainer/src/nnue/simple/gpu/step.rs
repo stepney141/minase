@@ -1,3 +1,8 @@
+#![expect(
+    unsafe_code,
+    reason = "cudarcのLaunchArgs::launchで単純型モデルのパラメータを更新するCUDAカーネルを起動する"
+)]
+
 use super::{
     engine::{BackwardBuffers, ForwardBuffers, Targets, memory_bytes},
     *,
