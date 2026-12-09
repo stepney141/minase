@@ -60,3 +60,6 @@ pub(crate) mod test_support {
         }
     }
 }
+
+#[cfg(test)]
+pub fn cfg_probe_only_for_tests() {}
