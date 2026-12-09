@@ -770,7 +770,7 @@ fn ponder_team_adopts_completed_auxiliary_result_after_main_recheck() {
                 hit_ns: &hit_ns,
             }),
         };
-        let completed = std::sync::Barrier::new(2);
+        let completed = AtomicBool::new(false);
         let mut histories = crate::search::HistoryTables::new(worker_count(2));
         let continuation_history = &histories.continuation;
         let pawn_history = &histories.pawn;
@@ -802,7 +802,7 @@ fn ponder_team_adopts_completed_auxiliary_result_after_main_recheck() {
                     continuation_history,
                     pawn_history,
                 );
-                completed.wait();
+                completed.store(true, AtomicOrdering::Release);
                 return outcome;
             }
             let mut butterfly_history =
@@ -844,7 +844,18 @@ fn ponder_team_adopts_completed_auxiliary_result_after_main_recheck() {
                     hard: Duration::from_millis(400),
                 },
             });
-            completed.wait();
+            crate::test_util::wait_until(
+                Duration::from_secs(5),
+                "auxiliary worker did not finish",
+                || {
+                    completed.load(AtomicOrdering::Acquire)
+                        || shared.team_stop.load(AtomicOrdering::Acquire)
+                },
+            );
+            assert!(
+                completed.load(AtomicOrdering::Acquire),
+                "auxiliary worker failed before completing"
+            );
             hit_ns.store(1_000_000_000, AtomicOrdering::Relaxed);
             assert!(
                 searcher

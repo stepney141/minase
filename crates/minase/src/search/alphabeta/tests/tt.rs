@@ -851,15 +851,18 @@ fn zero_window_tt_cutoff_requires_consistent_child_direction() {
 #[test]
 fn zero_window_tt_cutoff_skips_child_check_without_legal_move_or_with_mate() {
     let position = bare_kings();
-    let legal = legal_moves(&position)[0];
+    let moves = legal_moves(&position);
+    let legal = moves[0];
     let illegal = step(sq(5, 5), sq(5, 6));
     let depth = MAX_PLY / 2;
+    // 打ち切りが壊れても深い木を展開せず、子で反復に到達させる。
+    let history = repeated_root_children(&position, &moves);
     for (mv, value) in [
         (None, 150),
         (Some(illegal), 150),
         (Some(legal), MATE_THRESHOLD),
     ] {
-        with_root_searcher(&position, &[], |searcher| {
+        with_root_searcher(&position, &history, |searcher| {
             let mut current = position.clone();
             let undo = current.make_move_unchecked(legal, engine_rules());
             searcher.tt.store(

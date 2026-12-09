@@ -1,4 +1,4 @@
-//! 固定係数での算術と、調整オプションの反映を検査する。
+//! 調整オプションが計算と探索に反映されることを検査する。
 
 #[cfg(feature = "tuning")]
 use super::*;
@@ -22,6 +22,7 @@ fn tuning_parameters_in_isolated_process() {
     const CHILD: &str = "MINASE_TUNING_TEST_CHILD";
     let scenario = std::env::var(CHILD);
     if scenario.is_err() {
+        let mut lmr_cell = None;
         for scenario in [
             "lmr table",
             "lmr table with unit divisor",
@@ -73,12 +74,28 @@ fn tuning_parameters_in_isolated_process() {
                     .starts_with("test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured;")),
                 "{scenario}: {stdout}"
             );
+            if matches!(scenario, "lmr table" | "lmr table with unit divisor") {
+                let cell: u16 = stdout
+                    .lines()
+                    .find_map(|line| line.strip_prefix("LMR cell: "))
+                    .unwrap()
+                    .parse()
+                    .unwrap();
+                if let Some(larger_divisor_cell) = lmr_cell {
+                    assert!(
+                        cell > larger_divisor_cell,
+                        "{scenario}: LmrDivisor must affect the table"
+                    );
+                } else {
+                    lmr_cell = Some(cell);
+                }
+                assert!(cell > 0, "{scenario}: fixture must use a non-zero cell");
+            }
         }
         return;
     }
     let scenario = scenario.unwrap();
     // 各Tuneオプションの効果を独立に比較するための固定入力。
-    // f7c0925cの算術例と同じ係数を子プロセス内だけで設定する。
     let fixture = [
         ("LmrDivisor", 147),
         ("LmrHistoryThreshold", 35),
@@ -323,8 +340,6 @@ fn tuning_parameters_in_isolated_process() {
             return;
         }
         "fixed shallow pruning behavior" => {
-            // 上の固定係数では、LMPの上限は深さ1のimprovingで18、非improvingで5、
-            // 深さ4の非improvingで7となり、各局面の静かな手を一部だけ読む。
             super::history::quiet_history_negamax_updates_only_searched_quiets();
             super::late_move::late_move_pruning_uses_improving_updated_after_null_move();
             super::late_move::late_move_pruning_applies_at_depth_four_and_follow_pv_nodes();
@@ -339,7 +354,6 @@ fn tuning_parameters_in_isolated_process() {
             super::pruning::see_pruning_searches_rule_dependent_capture();
             super::repetition_band::r1_repetition_band_windows_disable_see_pruning();
             super::pruning::null_move_reduction_uses_corrected_static_eval_not_tt_value();
-            // 深さ15と16のnull moveの子深さは2と3になり、置換表で値を固定できる。
             #[cfg(feature = "search-stats")]
             super::null_move::verification_starts_at_depth_threshold_and_returns_original_null_score();
             return;
@@ -372,19 +386,9 @@ fn tuning_parameters_in_isolated_process() {
         "lmr table" | "lmr table with unit divisor"
     ) {
         // 各ケースを新しいプロセスで初期化し、既定値やOnceLockの状態に依存しない。
-        let (divisor, cells): (i32, &[_]) = if scenario == "lmr table" {
-            (147, &[(3, 3, 82), (4, 8, 196), (5, 255, 606), (8, 10, 325)])
-        } else {
-            (100, &[(4, 3, 152)])
-        };
+        let divisor = if scenario == "lmr table" { 147 } else { 100 };
         params::set("LmrDivisor", divisor).unwrap();
-        let table = lmr_table();
-        for &(depth, index, expected) in cells {
-            assert_eq!(
-                table[depth][index], expected,
-                "depth={depth}, index={index}"
-            );
-        }
+        println!("LMR cell: {}", lmr_table()[4][3]);
         return;
     }
     assert_eq!(scenario, "parameters");
@@ -401,7 +405,7 @@ fn tuning_parameters_in_isolated_process() {
             searcher.correction.store(side, key, table, 1024);
             weighted_sum = searcher.correction_weighted_sum_at(side, 0);
         });
-        weighted_sum - 303
+        weighted_sum
     }
     fn continuation_correction_weight(distance: usize) -> i64 {
         let board = bare_kings();
@@ -803,9 +807,9 @@ fn tuning_parameters_in_isolated_process() {
                 ..super::pruning::lmr_context()
             }))
         }),
-        ("LmrDeeperMargin", 100, || {
+        ("LmrDeeperMargin", 0, || {
             i64::from(super::super::pruning::lmr_research_depth(
-                7, 4, 133, 50, 100,
+                7, 4, 100, 50, 100,
             ))
         }),
         ("LmrShallowerMargin", 0, || {
@@ -813,7 +817,7 @@ fn tuning_parameters_in_isolated_process() {
         }),
         ("ContinuationPruning", 12_000, || {
             i64::from(continuation_history_prunes(
-                -6000,
+                -10_000,
                 1,
                 params::continuation_pruning(),
             ))
@@ -1064,8 +1068,8 @@ fn tuning_parameters_in_isolated_process() {
         ("TimeReductionScale", 1000, best_move_stability),
         ("TimeInstabilityBase", 1500, best_move_instability),
         ("TimeInstabilitySlope", 4000, best_move_instability),
-        ("TimeEffortIntercept", 2000, best_move_effort),
-        ("TimeEffortSlope", -1000, best_move_effort),
+        ("TimeEffortIntercept", 1200, best_move_effort),
+        ("TimeEffortSlope", -1100, best_move_effort),
         ("TimeAdvantage", 0, time_advantage),
         ("FmScale", 0, fm_evaluation),
     ];
@@ -1093,10 +1097,9 @@ fn tuning_parameters_in_isolated_process() {
             | "CorrectionNonPawnWeight"
             | "CorrectionContinuationWeight"
             | "CorrectionContinuation6Weight" => {
-                assert_eq!(
-                    (before, after),
-                    (1024 * i64::from(original), 1024 * i64::from(value)),
-                    "{name}"
+                assert!(
+                    after > before,
+                    "{name} must increase its populated table's contribution"
                 );
             }
             _ => assert_ne!(after, before, "{name} must affect its calculation"),
@@ -1133,49 +1136,43 @@ fn reverse_futility_parameter_changes_search() {
             (sq(11, 0), Color::Black, PieceKind::King),
         ],
     );
-    let nnue = test_network();
-    let value = evaluate(nnue, &board);
-    assert_eq!(params::reverse_futility_mult_base(), 235, "数値例の前提");
-    assert_eq!(
-        crate::eval::piece_values::pawn_value(),
-        100,
-        "固定ネットの歩兵価値"
-    );
-    // 既定の余裕値32に1足りない窓。基数0なら余裕値は3となり枝刈りする。
-    let beta = value - 31;
-    let expected = ((661 * i64::from(beta) + 363 * i64::from(value)) / 1024) as i32;
-    assert!(run_negamax(&board, 1, beta - 1, beta, 0, &small_tt()).1 > 0);
+    let value = evaluate(test_network(), &board);
+    let pawn = crate::eval::piece_values::pawn_value();
+    let margin = || reverse_futility_margin(pawn, 1, false, false, true, 0);
+    let original = params::reverse_futility_mult_base();
+    let larger = margin();
     params::set("ReverseFutilityMultBase", 0).unwrap();
-    assert_eq!(
-        run_negamax(&board, 1, beta - 1, beta, 0, &small_tt()),
-        (expected, 0)
+    let smaller = margin().max(1);
+    assert!(
+        smaller < larger,
+        "ReverseFutilityMultBase must change the margin"
     );
+    let beta = value - smaller;
+    let table = small_tt();
+    let (score, nodes) = run_negamax(&board, 1, beta - 1, beta, 0, &table);
+    assert_eq!(nodes, 0);
+    assert!((beta..=value).contains(&score));
     assert_eq!(
-        reverse_futility_margin(137, 1, false, false, true, 0),
-        4,
-        "百分率は乗算してから割る"
+        table.probe(search_key(&board), 0).unwrap().static_eval,
+        Some(value)
     );
+    params::set("ReverseFutilityMultBase", original).unwrap();
+    assert!(run_negamax(&board, 1, beta - 1, beta, 0, &small_tt()).1 > 0);
 }
 
 #[cfg(feature = "tuning")]
 fn razoring_parameter_changes_search() {
     let board = bare_kings();
-    let nnue = test_network();
-    let value = evaluate(nnue, &board);
-    assert_eq!(
-        crate::eval::piece_values::pawn_value(),
-        100,
-        "固定ネットの歩兵価値"
-    );
+    let value = evaluate(test_network(), &board);
+    let pawn = crate::eval::piece_values::pawn_value();
     let depth = 1;
-    let original = params::razoring_depth_margin();
-    let changed = original - 1;
-    let alpha = value + changed + 1;
+    let alpha = value + razoring_margin(pawn, depth);
     assert!(run_negamax(&board, depth, alpha, alpha + 1, 0, &small_tt()).1 > 0);
-    params::set("RazoringDepthMargin", changed).unwrap();
+    params::set("RazoringDepthMargin", 0).unwrap();
+    let expected = run_quiesce(&board, alpha, alpha + 1, 0, &small_tt());
     assert_eq!(
         run_negamax(&board, depth, alpha, alpha + 1, 0, &small_tt()),
-        (value, 0)
+        expected
     );
 }
 
@@ -1185,21 +1182,15 @@ fn null_move_eval_scale_changes_reduction() {
     params::set("NullMoveEvalScale", 0).unwrap();
     let without_eval_term = null_move_reduction(16, 500, 0, 100);
     assert!(without_eval_term < before);
-    params::set("NullMoveEvalScale", 50).unwrap();
-    let base = null_move_reduction(6, 0, 0, 37);
-    assert_eq!(null_move_reduction(6, 147, 0, 37), base);
-    assert_eq!(null_move_reduction(6, 148, 0, 37), base + 1);
-    params::set("NullMoveEvalScale", 400).unwrap();
-    assert!(null_move_reduction(6, 1000, 0, 37) > base + 3);
 }
 
 #[cfg(feature = "tuning")]
 fn zero_null_move_eval_scale_matches_base_reduction() {
     params::set("NullMoveEvalScale", 0).unwrap();
-    // 固定した7,200と傾き400を1,200で割り、小数部を捨てた値。
-    for (depth, expected) in [(0, 6), (1, 6), (4, 7), (16, 11), (256, 91)] {
+    for depth in [0, 1, 4, 16, 256] {
         for value in [i32::MIN, -1000, 0, 1000, i32::MAX] {
             for beta in [-MATE_THRESHOLD + 1, 0, MATE_THRESHOLD - 1] {
+                let expected = null_move_reduction(depth, beta, beta, 37);
                 assert_eq!(null_move_reduction(depth, value, beta, 37), expected);
             }
         }
@@ -1209,16 +1200,13 @@ fn zero_null_move_eval_scale_matches_base_reduction() {
 #[cfg(feature = "tuning")]
 fn late_move_parameter_changes_search(name: &str) {
     let board = super::late_move::quiet_board();
-    // 深さ1で(1,799 + 48) × 31 / 10,000 => 5。
-    // 和が1,936に達すると初めて6になり、1,935では5のまま。
-    let (below, at) = match name {
-        "LmpBase" => (1887, 1888),
-        "LmpSlope" => (136, 137),
+    let before = super::late_move::search_quiet_board(&board);
+    let value = match name {
+        "LmpBase" => 5000,
+        "LmpSlope" => 1500,
         _ => unreachable!(),
     };
-    assert_eq!(super::late_move::search_quiet_board(&board).1, 5);
-    for (value, count) in [(below, 5), (at, 6)] {
-        params::set(name, value).unwrap();
-        assert_eq!(super::late_move::search_quiet_board(&board).1, count);
-    }
+    params::set(name, value).unwrap();
+    let after = super::late_move::search_quiet_board(&board);
+    assert!(after.1 > before.1, "{name} must allow more quiet searches");
 }

@@ -1331,6 +1331,11 @@ pub(super) fn root_lmr_research_records_only_the_final_score() {
         })
         .collect();
     history.extend([search_key(&board); 2]);
+    // 減深探索の値に続いて、反復による引き分けも窓内に入るようにする。
+    // 後者を得た手は全幅で読み直し、確定値を根に記録する。
+    let reduced_depth = 6;
+    let preliminary_score = 100;
+    let other_score = DRAW_SCORE - 10;
 
     with_root_searcher(&board, &history, |searcher| {
         let mut root_results = crate::search::alphabeta::root::RootResults::default();
@@ -1339,7 +1344,11 @@ pub(super) fn root_lmr_research_records_only_the_final_score() {
         for &mv in &ordered {
             let mut child = board.clone();
             child.make_move_unchecked(mv, engine_rules());
-            let (depth, root_score) = if mv == target { (6, 100) } else { (MAX_PLY, 0) };
+            let (depth, root_score) = if mv == target {
+                (reduced_depth, preliminary_score)
+            } else {
+                (MAX_PLY, other_score)
+            };
             searcher.tt.store(
                 search_key(&child),
                 depth,
@@ -1351,20 +1360,12 @@ pub(super) fn root_lmr_research_records_only_the_final_score() {
                 false,
             );
         }
-        assert_eq!(
-            searcher
-                .tt
-                .probe(search_key(&target_child), 1)
-                .unwrap()
-                .value
-                .unwrap()
-                .depth,
-            6
-        );
+        let initial_hit = searcher.tt.probe(search_key(&target_child), 1).unwrap();
+        assert_eq!(u32::from(initial_hit.value.unwrap().depth), reduced_depth);
 
         assert_eq!(
-            searcher.search_root(&board, &moves, 8, 8, -1, 200, None),
-            Some((first, 0))
+            searcher.search_root(&board, &moves, 8, 8, other_score - 1, 200, None),
+            Some((target, DRAW_SCORE))
         );
         let target_nodes = searcher
             .current_root_nodes
@@ -1372,13 +1373,16 @@ pub(super) fn root_lmr_research_records_only_the_final_score() {
             .find(|(mv, _)| *mv == target)
             .unwrap()
             .1;
-        assert_eq!(target_nodes, 2, "減深探索と通常深さの再探索の全体を数える");
-        let hit = searcher.tt.probe(search_key(&target_child), 1).unwrap();
-        assert_eq!(
-            (hit.value.unwrap().depth, hit.value.unwrap().score),
-            (7, 0),
-            "深さ6の値を超えた後に再探索する"
-        );
+        assert!(target_nodes > 2, "全幅の再探索も探索量に数える");
+        let saved = searcher
+            .tt
+            .probe(search_key(&target_child), 1)
+            .unwrap()
+            .value
+            .unwrap();
+        assert!(u32::from(saved.depth) > reduced_depth);
+        assert_eq!(saved.bound, Bound::Exact, "全幅の再探索で値を確定する");
+        assert_eq!(saved.score, -DRAW_SCORE);
 
         let partial = searcher
             .root_results
@@ -1386,10 +1390,7 @@ pub(super) fn root_lmr_research_records_only_the_final_score() {
             .unwrap()
             .partial_result(Some(StopReason::HardLimit))
             .unwrap();
-        assert_eq!((partial.score, partial.pv.as_slice()), (0, &[first][..]));
-        assert_ne!(
-            partial.score, 100,
-            "減深探索の途中値はRootResultsへ記録しない"
-        );
+        assert_eq!(partial.score, DRAW_SCORE);
+        assert_eq!(partial.pv.first(), Some(&target));
     });
 }
