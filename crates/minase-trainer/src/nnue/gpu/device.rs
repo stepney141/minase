@@ -1,3 +1,8 @@
+#![expect(
+    unsafe_code,
+    reason = "cudarcでCUDAとNVRTCの共有ライブラリを検出し、ページ固定メモリを確保してゼロ初期化する"
+)]
+
 use super::{Error, Result};
 use cudarc::{
     driver::{CudaContext, CudaStream, DeviceRepr, PinnedHostSlice, ValidAsZeroBits},
