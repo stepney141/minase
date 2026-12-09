@@ -126,6 +126,8 @@ impl Searcher<'_> {
         beta: i32,
         ply: u32,
     ) -> Option<i32> {
+        #[cfg(feature = "invariants")]
+        self.assert_path_state(position, ply);
         #[cfg(feature = "search-stats")]
         {
             self.stats.quiesce_nodes += 1;
@@ -134,8 +136,6 @@ impl Searcher<'_> {
 
         #[cfg(feature = "invariants")]
         {
-            assert_eq!(self.path_moves.len(), ply as usize);
-            assert_eq!(self.path_moves.len() + 1, self.path_keys.len());
             assert_eq!(self.material_keys[ply as usize], material_key(position));
             assert_eq!(self.pawn_keys[ply as usize], pawn_key(position));
             let correction_keys = correction_piece_keys(position);

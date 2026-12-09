@@ -117,11 +117,11 @@ impl Searcher<'_> {
         ply: u32,
         cut_node: bool,
     ) -> Option<i32> {
+        #[cfg(feature = "invariants")]
+        self.assert_path_state(position, ply);
         // PVノードはcutNodeにしない（Stockfish src/search.cpp:766）。
         #[cfg(feature = "invariants")]
         assert!(!(beta - alpha > 1 && cut_node));
-        #[cfg(feature = "invariants")]
-        assert_eq!(self.path_moves.len(), ply as usize);
         self.pv[ply as usize].clear();
 
         if depth == 0 || ply >= MAX_PLY {

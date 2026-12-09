@@ -288,7 +288,7 @@ fn qsearch_path_board(mut pieces: Vec<(Square, Color, PieceKind)>) -> Position {
     pieces.extend([
         (sq(0, 0), Color::Black, PieceKind::King),
         (sq(11, 11), Color::White, PieceKind::King),
-        // 対象の捕獲後に停止点へ到達させる、後手の独立した捕獲を置く。
+        // 対象の捕獲を指した子で中断するため、後手にも独立した捕獲を置く。
         (sq(8, 6), Color::Black, PieceKind::Pawn),
         (sq(8, 8), Color::White, PieceKind::Rook),
     ]);
@@ -348,124 +348,63 @@ fn qsearch_path_cases() -> Vec<(&'static str, Position, Move, SearchRepetition)>
     ]
 }
 
-fn expected_path_state(
-    board: &Position,
-    mv: Move,
-    repetition: SearchRepetition,
-) -> PathStateSnapshot {
-    let mut child = board.clone();
-    let undo = child.make_move_unchecked(mv, engine_rules());
-    let correction_keys = correction_piece_keys(&child);
-    let path_key = match repetition {
-        SearchRepetition::R1 { .. } => search_key(&child),
-        SearchRepetition::R2 | SearchRepetition::R3 => repetition_key(repetition.rule(), &child),
-    };
-    PathStateSnapshot {
-        path_key,
-        record: Some(MoveRecord::from_undo(&undo)),
-        material_key: material_key(&child),
-        pawn_key: pawn_key(&child),
-        minor_key: correction_keys.minor,
-        non_pawn_key: correction_keys.non_pawn,
-    }
-}
-
-fn quiescence_path_state(
-    board: &Position,
-    mv: Move,
-    repetition: SearchRepetition,
-) -> PathStateSnapshot {
-    assert!(legal_moves(board).contains(&mv));
-    assert!(board.captured_squares(mv).iter().any(Option::is_some));
-    assert!(!see_prunes(board, engine_rules(), mv, 0,));
-    let mut snapshot = None;
-    with_repetition_root_searcher(
-        test_network(),
-        board,
-        engine_rules(),
-        repetition,
-        &[],
-        |searcher| {
-            // Upper境界では打ち切らず、検査対象の捕獲を候補の先頭に置く。
-            searcher.tt.store(
-                search_key(board),
-                0,
-                INFINITY,
-                None,
-                Bound::Upper,
-                Some(mv),
-                0,
-                false,
-            );
-            let mut child = board.clone();
-            child.make_move_unchecked(mv, engine_rules());
-            let child_capture = step(sq(8, 8), sq(8, 6));
-            assert!(legal_moves(&child).contains(&child_capture));
-            assert!(!see_prunes(&child, engine_rules(), child_capture, 0,));
-
-            let path_keys = searcher.path_keys.clone();
-            let path_moves_len = searcher.path_moves.len();
-            let mut current = board.clone();
-            searcher.interrupt_at = Some((1, StopReason::NodeLimit));
-            assert_eq!(searcher.quiesce(&mut current, -INFINITY, INFINITY, 0), None);
-            assert_eq!(current, *board);
-            assert_eq!(searcher.path_keys, path_keys);
-            assert_eq!(searcher.path_moves.len(), path_moves_len);
-            snapshot = searcher.path_state_at_interrupt;
-        },
-    );
-    snapshot.expect("child capture must reach the deterministic stop point")
-}
-
-fn normal_search_path_state(
-    board: &Position,
-    mv: Move,
-    repetition: SearchRepetition,
-) -> PathStateSnapshot {
-    let mut snapshot = None;
-    with_repetition_root_searcher(
-        test_network(),
-        board,
-        engine_rules(),
-        repetition,
-        &[],
-        |searcher| {
-            let path_keys = searcher.path_keys.clone();
-            let path_moves_len = searcher.path_moves.len();
-            let mut current = board.clone();
-            searcher.interrupt_at = Some((1, StopReason::NodeLimit));
-            assert_eq!(
-                searcher.search_move(
-                    &mut current,
-                    mv,
-                    1,
-                    -INFINITY,
-                    INFINITY,
-                    0,
-                    true,
-                    0,
-                    None,
-                    false,
-                ),
-                None
-            );
-            assert_eq!(current, *board);
-            assert_eq!(searcher.path_keys, path_keys);
-            assert_eq!(searcher.path_moves.len(), path_moves_len);
-            snapshot = searcher.path_state_at_interrupt;
-        },
-    );
-    snapshot.expect("child capture must reach the deterministic stop point")
-}
-
 #[test]
-fn quiescence_updates_keys_and_records_for_igui_double_capture_and_promotion() {
+fn quiescence_restores_path_stacks_after_interrupted_capture() {
+    let stop = AtomicBool::new(false);
+    let clock = ManualClock::new(Duration::ZERO);
     for (name, board, mv, repetition) in qsearch_path_cases() {
-        let expected = expected_path_state(&board, mv, repetition);
-        let quiescence = quiescence_path_state(&board, mv, repetition);
-        let normal = normal_search_path_state(&board, mv, repetition);
-        assert_eq!(quiescence, expected, "{name}");
-        assert_eq!(quiescence.record, normal.record, "{name}");
+        assert!(legal_moves(&board).contains(&mv), "{name}");
+        assert!(
+            board.captured_squares(mv).iter().any(Option::is_some),
+            "{name}"
+        );
+        assert!(!see_prunes(&board, engine_rules(), mv, 0), "{name}");
+        let mut child = board.clone();
+        child.make_move_unchecked(mv, engine_rules());
+        let reply = step(sq(8, 8), sq(8, 6));
+        assert!(legal_moves(&child).contains(&reply), "{name}");
+        assert!(!see_prunes(&child, engine_rules(), reply, 0), "{name}");
+
+        let shared = SharedSearch {
+            node_limit: nodes_limits(1).nodes(),
+            ..idle_shared_search(&stop, &clock)
+        };
+        with_shared_root_searcher(
+            test_network(),
+            &board,
+            engine_rules(),
+            repetition,
+            DRAW_SCORE,
+            &[],
+            &shared,
+            |searcher| {
+                // 上界で打ち切らず、検査対象の捕獲を最初に読む。
+                searcher.tt.store(
+                    search_key(&board),
+                    0,
+                    MATE - 1,
+                    None,
+                    Bound::Upper,
+                    Some(mv),
+                    0,
+                    false,
+                );
+                let mut current = board.clone();
+                assert_eq!(
+                    searcher.quiesce(&mut current, -INFINITY, INFINITY, 0),
+                    None,
+                    "{name}"
+                );
+                assert_eq!(searcher.nodes, 1, "{name}");
+                assert_eq!(current, board, "{name}");
+                assert_eq!(
+                    searcher.path_keys,
+                    [repetition_key(repetition.rule(), &board)],
+                    "{name}"
+                );
+                assert!(searcher.path_moves.is_empty(), "{name}");
+            },
+        );
     }
 }
 

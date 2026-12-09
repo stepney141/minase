@@ -3,8 +3,9 @@
 
 use super::*;
 use crate::search::alphabeta::deepening::main_worker_outcome;
-use crate::search::alphabeta::root::{RootMoveStats, RootResults};
+use crate::search::alphabeta::root::{RootMoveStats, RootResults, initial_aspiration_delta};
 use crate::search::alphabeta::time::uses_partial_results;
+use crate::search::params;
 
 /// 根の順序と途中結果の適用条件の境界を列挙する。予算の長短には依存しない。
 fn clock_cases() -> Vec<(SearchLimits, bool)> {
@@ -108,12 +109,17 @@ fn partial_requires_previous_best_and_non_upper_maximum_in_the_current_window() 
         assert!(results.partial_result(reason).is_none());
     }
     results.begin_window(-200);
-    results.record(moves[2], 20, -200, &[]);
+    results.record(moves[3], 5, -200, &[]);
     assert!(
         results
             .partial_result(Some(StopReason::HardLimit))
             .is_none()
     );
+    // 前回の最善手を読み終えても、前の窓のより高い候補は復活しない。
+    results.record(moves[0], -200, -200, &[]);
+    let partial = results.partial_result(Some(StopReason::HardLimit)).unwrap();
+    assert_eq!(partial.score, 5);
+    assert_eq!(partial.pv, [moves[3]]);
 }
 
 #[test]
@@ -214,50 +220,72 @@ fn eligible_hard_interruption_preserves_public_pv_and_root_tt() {
 }
 
 #[test]
-fn hard_interruption_before_previous_best_and_in_research_has_no_partial() {
-    let position = Position::initial();
+fn hard_interruption_in_aspiration_retry_discards_the_previous_window() {
+    let position = bare_kings();
     let roots = legal_moves(&position);
-    let history = repeated_root_children(&position, &roots);
-    for (complete_first, retry) in [(false, false), (true, false), (true, true)] {
-        with_root_searcher(&position, &history, |searcher| {
-            searcher.root_results = Some(RootResults::default());
-            let previous = complete_first.then(|| {
-                searcher
-                    .search_iteration(
-                        &position,
-                        &roots,
-                        1,
-                        &previous_lines(None, &searcher.pv[0]),
-                        1,
-                    )
-                    .map(|lines| (lines[0].mv, lines[0].score))
-                    .unwrap()
-            });
-            // 初回なら1手だけ完了。読み直しなら最初のfail-high窓の1手だけ完了。
-            let nodes = searcher.nodes + u64::from(!complete_first || retry);
-            searcher.interrupt_at = Some((nodes, StopReason::HardLimit));
-            if retry {
-                let (best_move, _) = previous.unwrap();
-                searcher
-                    .root_move_stats
-                    .iter_mut()
-                    .find(|(mv, _)| *mv == best_move)
-                    .unwrap()
-                    .1
-                    .averages = Some((-1000, -1_000_000));
-            }
+    let best_move = roots[0];
+    let history = repeated_root_children(&position, &[best_move]);
+    let hard = time_budget(&movetime_limits(1_000)).unwrap().hard;
+    let clock = ManualClock::new(Duration::ZERO);
+    let stop = AtomicBool::new(false);
+    let hit_ns = AtomicU64::new(0);
+    let shared = SharedSearch {
+        total_nodes: AtomicU64::new(STOP_CHECK_INTERVAL - 1),
+        hard_limit: Some(HardLimit {
+            duration: hard,
+            hit_ns: &hit_ns,
+        }),
+        ..idle_shared_search(&stop, &clock)
+    };
+    clock.set(hard + Duration::from_millis(1));
+
+    with_shared_root_searcher(
+        test_network(),
+        &position,
+        engine_rules(),
+        SearchRepetition::R1 {
+            consecutive_attacking_moves: [0; 2],
+        },
+        DRAW_SCORE,
+        &history,
+        &shared,
+        |searcher| {
+            let mut results = RootResults::default();
+            results.previous_best = Some(best_move);
+            searcher.root_results = Some(results);
+
+            // 最善手は1ノードで反復引き分けになる。初回のβをその値に置き、
+            // その手で下界を得た直後、読み直しの着手前に時計を検査する。
+            let delta = initial_aspiration_delta(
+                crate::eval::piece_values::pawn_value(),
+                params::aspiration_delta(),
+                params::aspiration_score_width(),
+                0,
+                searcher.worker_index,
+            );
+            searcher.root_move_stats.push((
+                best_move,
+                RootMoveStats {
+                    averages: Some((DRAW_SCORE - delta, 0)),
+                    ..RootMoveStats::default()
+                },
+            ));
+            searcher.nodes = STOP_CHECK_INTERVAL - 1;
+            let previous = previous_lines(Some((best_move, DRAW_SCORE)), &[best_move]);
             assert!(
                 searcher
-                    .search_iteration(
-                        &position,
-                        &roots,
-                        if retry { 5 } else { 2 },
-                        &previous_lines(previous, &searcher.pv[0]),
-                        1
-                    )
-                    .map(|lines| (lines[0].mv, lines[0].score))
+                    .search_iteration(&position, &roots, 2, &previous, 1)
                     .is_none()
             );
+            assert_eq!(searcher.stop_reason, Some(StopReason::HardLimit));
+            assert_eq!(searcher.nodes, STOP_CHECK_INTERVAL);
+
+            let hit = searcher.tt.probe(search_key(&position), 0).unwrap();
+            let value = hit.value.unwrap();
+            assert_eq!(value.bound, Bound::Lower);
+            assert_eq!(value.score, DRAW_SCORE);
+            assert_eq!(hit.best_move, Some(best_move));
+            assert!(searcher.pv[0].is_empty(), "読み直しの窓では最善手が未完了");
             assert!(
                 searcher
                     .root_results
@@ -265,23 +293,10 @@ fn hard_interruption_before_previous_best_and_in_research_has_no_partial() {
                     .unwrap()
                     .partial_result(searcher.stop_reason)
                     .is_none(),
-                "complete_first={complete_first}, retry={retry}"
+                "失敗した窓の候補を途中結果に採用しない"
             );
-            if retry {
-                // 最初の窓は下界として記録されたが、新しい窓では未完了である。
-                assert_eq!(
-                    searcher
-                        .tt
-                        .probe(search_key(&position), 0)
-                        .unwrap()
-                        .value
-                        .unwrap()
-                        .bound,
-                    Bound::Lower
-                );
-            }
-        });
-    }
+        },
+    );
 }
 
 #[test]

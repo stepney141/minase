@@ -84,8 +84,8 @@ use crate::search::alphabeta::quiesce::{CaptureRanks, QsearchBuffers};
 use crate::search::alphabeta::root::{AspirationWindow, RootLine};
 use crate::search::alphabeta::royal::{captures_last_royal, royal_under_attack};
 use crate::search::alphabeta::searcher::{
-    KILLER_COUNT, MoveRecord, PathMove, PathStateSnapshot, PonderIteration, RepetitionHistory,
-    RepetitionMatch, STOP_CHECK_INTERVAL, Searcher, new_searcher,
+    KILLER_COUNT, MoveRecord, PathMove, PonderIteration, RepetitionHistory, RepetitionMatch,
+    STOP_CHECK_INTERVAL, Searcher, new_searcher,
 };
 use crate::search::alphabeta::see::see_prunes;
 use crate::search::alphabeta::team::{
@@ -440,18 +440,28 @@ fn with_draw_value_root_searcher(
     history: &[u64],
     test: impl FnOnce(&mut Searcher<'_>),
 ) {
-    let external_stop = AtomicBool::new(false);
-    let shared = SharedSearch {
-        external_stop: &external_stop,
-        team_stop: AtomicBool::new(false),
-        stop_reason: AtomicU8::new(0),
-        total_nodes: AtomicU64::new(0),
-        best_move_changes: AtomicU64::new(0),
-        increase_depth: AtomicBool::new(true),
-        node_limit: None,
-        clock: &ManualClock::new(Duration::ZERO),
-        hard_limit: None,
-    };
+    let stop = AtomicBool::new(false);
+    let clock = ManualClock::new(Duration::ZERO);
+    let shared = idle_shared_search(&stop, &clock);
+    with_shared_root_searcher(
+        nnue, position, rules, repetition, draw_value, history, &shared, test,
+    );
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "局面と規則に加え、判定を検査するための探索資源を借用する"
+)]
+fn with_shared_root_searcher(
+    nnue: &Network,
+    position: &Position,
+    rules: MoveRules,
+    repetition: SearchRepetition,
+    draw_value: i32,
+    history: &[u64],
+    shared: &SharedSearch<'_>,
+    test: impl FnOnce(&mut Searcher<'_>),
+) {
     let table = small_tt();
     let mut butterfly_history =
         Box::new([[[0; BOARD_SQUARE_COUNT]; BOARD_SQUARE_COUNT]; COLOR_COUNT]);
@@ -467,7 +477,7 @@ fn with_draw_value_root_searcher(
         draw_value,
         0,
         &repetition_history,
-        &shared,
+        shared,
         &table,
         &mut butterfly_history,
         &mut capture_history,

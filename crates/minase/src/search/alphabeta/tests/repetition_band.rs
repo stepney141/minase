@@ -1,6 +1,7 @@
 //! chu-shogi.md第31条R1の攻撃側の負けと、R2・R3および第23条の禁止手しかない負けを保護する。
 //! 専用の帯は対局履歴と探索経路に依存する。経路に依存する値を置換表や補正履歴へ保存せず、枝刈りから保護する。
 
+use super::negamax::with_budgeted_root_searcher;
 use super::*;
 use crate::eval::nnue::EVALUATION_LIMIT;
 use crate::search::alphabeta::negamax::{can_prune_moves, null_move_cutoff_score};
@@ -30,53 +31,50 @@ fn r1_repetition_band_boundaries_exclude_normal_evaluation_and_mates() {
 }
 
 #[test]
-fn r1_repetition_band_negamax_ignores_every_bound_but_searches_tt_move_first() {
+fn negamax_wide_window_rejects_repetition_band_tt_cutoff() {
     let board = bare_kings();
-    let moves = legal_moves(&board);
-    let tt_move = *moves.last().unwrap();
-    assert_ne!(tt_move, moves[0]);
     for score in [REPETITION_WIN - 3, -(REPETITION_WIN - 3)] {
-        for bound in [Bound::Exact, Bound::Lower, Bound::Upper] {
-            with_root_searcher(&board, &[], |searcher| {
-                searcher.tt.store(
-                    search_key(&board),
-                    32,
-                    score,
-                    None,
-                    bound,
-                    Some(tt_move),
-                    0,
-                    false,
-                );
-                for &mv in &moves {
-                    let mut child = board.clone();
-                    child.make_move_unchecked(mv, engine_rules());
-                    searcher.tt.store(
-                        search_key(&child),
-                        32,
-                        0,
-                        None,
-                        Bound::Exact,
-                        None,
-                        1,
-                        false,
-                    );
-                }
-                let (alpha, beta) = match bound {
-                    Bound::Exact => (-INFINITY, INFINITY),
-                    Bound::Lower => (score - 1, score),
-                    Bound::Upper => (score, score + 1),
-                };
-                // 子を1手だけ読ませ、2手目の適用前に中断して先頭の主変化を観測する。
-                searcher.interrupt_at = Some((1, StopReason::NodeLimit));
-                // F5で子の値0を返せる種別にする。親がfail-highする窓では子をallNodeにする。
-                let actual = searcher.negamax(&mut board.clone(), 2, alpha, beta, 0, beta <= 0);
-                assert_eq!(actual, if beta <= 0 { Some(0) } else { None });
-                assert_eq!(searcher.nodes, 1, "{score}, {bound:?}");
-                assert_eq!(searcher.pv[0], [tt_move], "{score}, {bound:?}");
-            });
+        for (bound, alpha, beta) in [
+            (Bound::Exact, -INFINITY, INFINITY),
+            (Bound::Lower, -INFINITY, score),
+            (Bound::Upper, score, INFINITY),
+        ] {
+            let table = small_tt();
+            table.store(search_key(&board), 1, score, None, bound, None, 0, false);
+            let (actual, _) = run_negamax(&board, 1, alpha, beta, 0, &table);
+            assert!(
+                !in_repetition_band(actual),
+                "反復のない局面で置換表の値を返した: {actual}, stored={score}, {bound:?}"
+            );
         }
     }
+}
+
+#[test]
+fn r1_repetition_band_negamax_searches_tt_move_first() {
+    let board = staged_picker_fixture();
+    let tt_move = step(fs(7, 12), fs(8, 12));
+    let capture = step(fs(6, 8), fs(6, 5));
+    // 置換表の指示がなければ捕獲が静かな手に先行する。どちらも反復で1ノードで完了する。
+    let history = repeated_root_children(&board, &[tt_move, capture]);
+    with_budgeted_root_searcher(&board, &history, Some(1), |searcher| {
+        searcher.tt.store(
+            search_key(&board),
+            1,
+            REPETITION_WIN - 3,
+            None,
+            Bound::Exact,
+            Some(tt_move),
+            0,
+            false,
+        );
+        assert_eq!(
+            searcher.negamax(&mut board.clone(), 1, -INFINITY, INFINITY, 0, false),
+            None
+        );
+        assert_eq!(searcher.nodes, 1);
+        assert_eq!(searcher.pv[0], [tt_move]);
+    });
 }
 
 fn capture_board() -> (Position, Move) {
@@ -85,63 +83,42 @@ fn capture_board() -> (Position, Move) {
         &[
             (sq(11, 0), Color::Black, PieceKind::King),
             (sq(11, 11), Color::White, PieceKind::King),
-            (sq(0, 0), Color::Black, PieceKind::Rook),
-            (sq(0, 2), Color::White, PieceKind::Pawn),
-            (sq(4, 0), Color::Black, PieceKind::Rook),
-            (sq(4, 2), Color::White, PieceKind::Pawn),
+            (sq(0, 7), Color::Black, PieceKind::Pawn),
+            (sq(0, 8), Color::White, PieceKind::GoldGeneral),
+            (sq(4, 7), Color::Black, PieceKind::Pawn),
+            (sq(4, 8), Color::White, PieceKind::Pawn),
         ],
     );
     let tt_move = Move {
-        from: sq(4, 0),
-        mid: None,
-        to: sq(4, 2),
-        promote: false,
+        promote: true,
+        ..step(sq(4, 7), sq(4, 8))
     };
     assert!(legal_moves(&board).contains(&tt_move));
     (board, tt_move)
 }
 
 #[test]
-fn r1_repetition_band_quiesce_ignores_every_bound_but_searches_tt_capture_first() {
+fn r1_repetition_band_quiesce_searches_tt_capture_first() {
     let (board, tt_move) = capture_board();
-    for score in [REPETITION_WIN - 3, -(REPETITION_WIN - 3)] {
-        for bound in [Bound::Exact, Bound::Lower, Bound::Upper] {
-            with_root_searcher(&board, &[], |searcher| {
-                searcher.tt.store(
-                    search_key(&board),
-                    32,
-                    score,
-                    None,
-                    bound,
-                    Some(tt_move),
-                    0,
-                    false,
-                );
-                let (alpha, beta) = match bound {
-                    Bound::Exact => (-INFINITY, INFINITY),
-                    Bound::Lower if score > 0 => (-INFINITY, score),
-                    // 負の下界よりstand-patが必ず高いので、負のLower自体による打ち切りは起こらない。
-                    Bound::Lower => (-INFINITY, INFINITY),
-                    Bound::Upper => (score, INFINITY),
-                };
-                // 高いαでも候補を残し、置換表と順序付けの契約をdelta pruningから独立に検査する。
-                searcher.delta_margin = INFINITY;
-                searcher.interrupt_at = Some((1, StopReason::NodeLimit));
-                let result = searcher.quiesce(&mut board.clone(), alpha, beta, 0);
-                if crate::search::params::qsearch_move_limit() > 1 {
-                    assert_eq!(result, None);
-                } else {
-                    assert!(result.is_some());
-                }
-                assert_eq!(searcher.nodes, 1, "{score}, {bound:?}");
-                assert_eq!(
-                    searcher.previous_move_to[1],
-                    Some(tt_move.to),
-                    "{score}, {bound:?}"
-                );
-            });
-        }
-    }
+    // 置換表の指示がなければ金将を取る手が先行する。どちらの捕獲も成れる。
+    with_budgeted_root_searcher(&board, &[], Some(1), |searcher| {
+        searcher.tt.store(
+            search_key(&board),
+            0,
+            REPETITION_WIN - 3,
+            None,
+            Bound::Exact,
+            Some(tt_move),
+            0,
+            false,
+        );
+        assert_eq!(
+            searcher.quiesce(&mut board.clone(), -INFINITY, INFINITY, 0),
+            None
+        );
+        assert_eq!(searcher.nodes, 1);
+        assert_eq!(searcher.previous_move_to[1], Some(tt_move.to));
+    });
 }
 
 #[test]

@@ -796,7 +796,7 @@ fn articles_31_r2_r3_and_23_p2_waiting_rights_do_not_hide_a_repetition() {
 }
 
 #[test]
-fn articles_31_r2_r3_and_23_p2_live_paths_use_repetition_keys_and_tt_keeps_rights() {
+fn articles_31_r2_r3_and_23_p2_live_paths_keep_promotion_rights_in_tt() {
     let nnue = fixed_network();
     for rule in [RepetitionRule::R2, RepetitionRule::R3] {
         let (game, waiting, _) = p2_fixture(rule);
@@ -837,8 +837,7 @@ fn articles_31_r2_r3_and_23_p2_live_paths_use_repetition_keys_and_tt_keeps_right
                             .is_some()
                     );
                 }
-                // 子の展開、成り権を含む置換表キー、および探索後の復元を確かめる。
-                // 探索中だけ存在する子の経路キーはここでは観測しない。
+                // 子局面の置換表記録は成り権を区別する。経路は子の入口で整合検査する。
                 assert!(searcher.nodes > u64::from(!null));
                 assert!(searcher.tt.probe(search_key(&child), 1).is_some());
                 assert!(searcher.tt.probe(child.zobrist(), 1).is_none());
@@ -846,70 +845,6 @@ fn articles_31_r2_r3_and_23_p2_live_paths_use_repetition_keys_and_tt_keeps_right
                 assert_eq!(searcher.path_keys, vec![waiting.zobrist()]);
                 assert!(searcher.path_moves.is_empty());
                 assert_eq!(searcher.null_move_boundary, None);
-            });
-
-            // 同じ盤面で成り権のない着手が、実探索中に積んだ子を再現する。
-            with_snapshot(&snapshot, &nnue, |searcher| {
-                let mut current = waiting.clone();
-                let gold = step(sq(10, 10), sq(10, 9));
-                let (gold_from, gold_to) = if null {
-                    (gold.to, gold.from)
-                } else {
-                    (gold.from, gold.to)
-                };
-                let mut predecessor = position(
-                    Color::White,
-                    &[
-                        (sq(0, 0), Color::Black, PieceKind::King),
-                        (sq(4, 8), Color::Black, PieceKind::SilverGeneral),
-                        (gold_from, Color::White, PieceKind::GoldGeneral),
-                        (sq(11, 11), Color::White, PieceKind::King),
-                    ],
-                );
-                let replay = step(gold_from, gold_to);
-                let mut repeated = predecessor.clone();
-                repeated.make_move_unchecked(replay, searcher.rules);
-
-                searcher.interrupt_at = Some((u64::from(!null), StopReason::NodeLimit));
-                if null {
-                    assert_eq!(
-                        searcher.search_null_move(&mut current, 1, INFINITY, 0),
-                        None
-                    );
-                } else {
-                    assert_eq!(
-                        searcher.search_move(
-                            &mut current,
-                            gold,
-                            2,
-                            -INFINITY,
-                            INFINITY,
-                            0,
-                            true,
-                            1,
-                            None,
-                            false,
-                        ),
-                        None
-                    );
-                }
-                let key = searcher
-                    .path_state_at_interrupt
-                    .expect("must visit the child")
-                    .path_key;
-                assert_eq!(key, repeated.zobrist());
-                // R3では既往がもう2回要る。nullの手前にある同じ鍵はR2/R3とも数えない。
-                let prior_count = if rule == RepetitionRule::R2 { 0 } else { 2 };
-                if null {
-                    searcher.path_keys.push(key);
-                    searcher.null_move_boundary = Some(searcher.path_keys.len());
-                }
-                searcher
-                    .path_keys
-                    .extend(std::iter::repeat_n(repeated.zobrist(), prior_count));
-                assert!(!searcher.move_is_forbidden(&mut predecessor, replay));
-                searcher.path_keys.push(key);
-                assert!(searcher.move_is_forbidden(&mut predecessor, replay));
             });
         }
     }
