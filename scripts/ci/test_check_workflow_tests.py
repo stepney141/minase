@@ -88,6 +88,22 @@ class WorkflowTest(unittest.TestCase):
                       scripts/ci/run_feature_only_tests.sh
             ''')), [])
 
+    def test_run_block_heredoc_is_data(self) -> None:
+        text = dedent('''\
+            jobs:
+              rust:
+                timeout-minutes: 15
+                steps:
+                  - run: |
+                      cat <<'END'
+                      cargo test --workspace
+                      END
+                      cargo nextest run --workspace
+                      scripts/ci/run_feature_only_tests.sh
+            ''')
+        self.assertEqual(check_workflow(text), [])
+
+
 class ShellTest(unittest.TestCase):
     def test_only_discovery_and_doctests_may_use_cargo_test(self) -> None:
         text = dedent('''\
@@ -110,6 +126,47 @@ class ShellTest(unittest.TestCase):
                 errors = check_shell(command, require_nextest=False)
                 self.assertEqual(len(errors), 1)
                 self.assertIn(command, errors[0])
+
+    def test_nextest_after_multiline_python_argument_counts(self) -> None:
+        text = dedent("""\
+            python3 -c '
+            print("ok")
+            '
+            cargo nextest run --workspace
+            """)
+        self.assertEqual(check_shell(text, require_nextest=True), [])
+
+    def test_cargo_test_outside_multiline_argument_is_rejected(self) -> None:
+        python = "python3 -c '\nprint(1)\n'\n"
+        cargo = "cargo test --workspace\n"
+        for text in (python + cargo, cargo + python):
+            with self.subTest(text=text):
+                errors = check_shell(text, require_nextest=False)
+                self.assertEqual(len(errors), 1)
+                self.assertIn("cargo test --workspace:", errors[0])
+
+    def test_cargo_test_in_a_multiline_argument_is_data(self) -> None:
+        text = dedent('''\
+            python3 -c '
+            print("""
+            cargo test --workspace
+            """)
+            '
+            ''')
+        self.assertEqual(check_shell(text, require_nextest=False), [])
+
+    def test_cargo_test_in_heredoc_is_data(self) -> None:
+        text = dedent("""\
+            cat <<'END'
+            cargo test --workspace
+            END
+            cargo nextest run --workspace
+            """)
+        self.assertEqual(check_shell(text, require_nextest=True), [])
+
+    def test_cargo_test_in_comment_is_not_a_command(self) -> None:
+        text = "  # cargo test --workspace\ncargo nextest run --workspace\n"
+        self.assertEqual(check_shell(text, require_nextest=True), [])
 
 
 class ConfigTest(unittest.TestCase):

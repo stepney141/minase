@@ -8,21 +8,60 @@ import shlex
 import tomllib
 from collections.abc import Iterator
 from pathlib import Path
+from textwrap import dedent
 
 
 # Shell commands in these files are written literally, not assembled with eval.
+# Tokenize quoted words before interpreting newlines, comments, or operators.
+SHELL_TOKEN = re.compile(
+    r"(?P<newline>\n)|[ \t\r]+|#[^\n]*"
+    r"|(?P<heredoc><<-?(?!<))|(?P<redirect><<<|[<>]+)"
+    r"|(?P<separator>[;&|()]+)"
+    r"""|(?P<word>(?:'[^']*'|"(?:[^"\\]|\\.)*"|\\.|[^\s'"\\;&|()<>])+)""",
+    re.DOTALL,
+)
+
+
+def skip_heredoc(text: str, start: int, delimiter: str, strip_tabs: bool) -> int:
+    while start < len(text):
+        end = text.find("\n", start)
+        if end == -1:
+            end = len(text)
+        line = text[start:end]
+        start = min(end + 1, len(text))
+        if (line.lstrip("\t") if strip_tabs else line) == delimiter:
+            return start
+    raise ValueError(f"unterminated here-document: {delimiter}")
+
+
 def shell_commands(text: str) -> Iterator[list[str]]:
-    for line in text.replace("\\\n", "").splitlines():
-        lexer = shlex.shlex(line, posix=True, punctuation_chars=";&|()")
-        lexer.whitespace_split = True
-        words = []
-        for word in lexer:
-            if re.fullmatch(r"[;&|()]+", word):
-                yield from shell_command(words)
-                words.clear()
-            else:
-                words.append(word)
-        yield from shell_command(words)
+    words = []
+    heredocs = []
+    heredoc_operator = None
+    start = 0
+    while start < len(text):
+        token = SHELL_TOKEN.match(text, start)
+        if token is None:
+            raise ValueError("unterminated shell word")
+        start = token.end()
+        kind = token.lastgroup
+        if kind in {"newline", "separator"}:
+            yield from shell_command(words)
+            words.clear()
+            if kind == "newline":
+                for delimiter, strip_tabs in heredocs:
+                    start = skip_heredoc(text, start, delimiter, strip_tabs)
+                heredocs.clear()
+        elif kind == "heredoc":
+            heredoc_operator = token[0]
+        elif kind == "word":
+            for word in shlex.split(token[0].replace("\\\n", "")):
+                if heredoc_operator is not None:
+                    heredocs.append((word, heredoc_operator == "<<-"))
+                    heredoc_operator = None
+                else:
+                    words.append(word)
+    yield from shell_command(words)
 
 
 def shell_command(words: list[str]) -> Iterator[list[str]]:
@@ -82,7 +121,7 @@ def run_steps(lines: list[str]) -> Iterator[str]:
         for key, value, block in fields([" " * (indent + 2) + step[0][indent + 2:], *step[1:]]):
             if key == "run":
                 if value.startswith("|"):
-                    yield "\n".join(block)
+                    yield dedent("\n".join(block))
                 elif value.startswith(">"):
                     yield " ".join(line.strip() for line in block)
                 else:
