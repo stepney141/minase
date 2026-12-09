@@ -64,3 +64,5 @@ def key_value_fields(line):
             raise ValueError(f"invalid or duplicate key=value field: {token}")
         fields[key] = value
     return fields
+
+# Bench command helpers use the USI protocol.
