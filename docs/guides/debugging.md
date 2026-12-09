@@ -159,7 +159,7 @@ scripts/bench/bench_compare.py --reference master --baseline master --parent mas
 ノード数が変わった場合は、変更に探索木を変える箇所が含まれている。
 探索木を変える変更の採否は、[sprt.md](sprt.md)の棋力測定で決める。
 
-**PV-MCTSの挙動の変化の検出**：PV-MCTSの探索の結果を変えないはずの変更は、`--search mcts`で起動したminaseの`bench`の出力が、変更前のコミットと、`elapsed-ms`と`sps`の値を除いて全行一致することで確かめる。
+**PV-MCTSの挙動の変化の検出**：PV-MCTSの探索の結果を変えないはずの変更は、`--search mcts`で起動したminaseの`bench`の出力が、経過時間`elapsed-ms`、速度`sps`、および木の使用量`tree-bytes`の値を除いて、変更前のコミットの出力と全行一致することで確かめる。
 この`bench`は、ネットの代わりに文字列のハッシュで方策と価値を決める評価器で、固定の15局面を固定の回数だけ探索する。
 局面ごとの最善手と主変化に加えて、根の全候補手の訪問回数と勝率の和を出すので、探索木のどの深さで訪問の配分や値が変わっても、打ち消し合わない限り出力に現れる。
 2つのコミットは同じ機械と同じ設定でreleaseビルドし、根の評価だけの`nodes 1`、1葉ずつ評価する`nodes 800 batch 1`、および既定の`nodes 800 batch 256`の3つの条件で比べる。
@@ -167,7 +167,7 @@ scripts/bench/bench_compare.py --reference master --baseline master --parent mas
 
 ```console
 printf 'bench nodes 800 batch 256\nquit\n' | target/release/minase --protocol usi --search mcts > after.raw
-sed -E 's/(elapsed-ms|sps) [0-9]+/\1 */g' after.raw > after.txt
+sed -E 's/(elapsed-ms|sps|tree-bytes) [0-9]+/\1 */g' after.raw > after.txt
 diff before.txt after.txt
 ```
 
@@ -176,6 +176,24 @@ diff before.txt after.txt
 出力の最初の行（`info string bench mcts`）は、手を選ぶ式PUCTの係数と方策の温度を記録するので、係数の既定値を変えるコミットとの比較で差が出たときは、まずこの行を比べる。
 `--features invariants`でビルドしたminaseの`bench`は、各局面の探索の終わりに探索木の全節点を検査し、検査に通れば通常のビルドと同じ出力を返す。
 αβ探索の`bench`を比べる`scripts/bench/bench_compare.py`は、PV-MCTSの`bench`を扱わない。
+
+**探索結果を変えないと申告したコミットの照合**：コミットの件名の種別は、そのコミットが探索結果を変えるかどうかの申告でもある（CONTRIBUTING.md）。
+CIのジョブ`bench-unchanged`は、pushとプルリクエストのたびに、探索結果を変えないと申告したコミットでつながる範囲の最初と最後について、αβ探索とPV-MCTSの`bench`の出力が一致することを`scripts/bench/check_bench_unchanged.py`で確かめる。
+αβ探索は各コミットのテスト用の固定ネットで深さ16の`bench`を、PV-MCTSは上の3つの条件の`bench`を実行し、比べるコミットはリポジトリの外の一時ディレクトリでビルドする。
+手元では、開始と終了のコミットを渡して同じ照合を実行できる。
+
+```console
+python3 scripts/bench/check_bench_unchanged.py <開始> <終了>
+```
+
+検査が失敗したときは、`--direct`を付けて2つのコミットを直接比べ、範囲を狭めて原因のコミットを探す。
+
+```console
+python3 scripts/bench/check_bench_unchanged.py --direct <コミット1> <コミット2>
+```
+
+原因のコミットが探索結果を意図して変えていたなら、件名を書き直さず、後のコミットのメッセージの本文に訂正の行`Changes-search-results: <完全なハッシュ>`を書く。
+この検査の一致は、`bench`が探索した局面、指定した深さ、および比べたビルドの構成では、2つの版を区別できなかったことを示すだけである。固定ネットの`bench`では、枝刈りの係数を変えても出力が変わらない場合がある（[フェーズ2の記録](../measurements/test-policy-enforcement/test-policy-enforcement-phase2-parent-comparison.md)）。
 
 **PV-MCTSが選んだ手の調査**：対局でPV-MCTSが不自然な手を指したときは、`setoption name VerboseMoveStats value true`を送ってから同じ局面を探索するか、このオプションを有効にして`--io-log`で記録した対局のログから、その手を選んだ探索の表を読む。
 表の書式は[USIの独自拡張の手引き](usi-extensions.md)の「根の候補手ごとの統計」の節にあり、勝率を表す欄（`value-sum`、`q`、`value`）はどれも根の手番側から見た値である。

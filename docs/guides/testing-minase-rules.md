@@ -220,6 +220,7 @@ SPRTの再現性の契約は[棋力測定の手引き](sprt.md)の「ペア対�
 - 規則で値が決まるものだけを厳密に比較する。詰みの値、引き分けの値`DRAW_SCORE`、および裁定の結果がこれに当たる。
 - 探索のテストは、学習で変わる本番のネットを読まず、[固定ネットの教訓](../lessons/search-tests-use-a-fixed-net.md)のとおり`test_network()`の固定ネットで書く。このネットは、コードで組み立てるA型のLayerStack（`eval::nnue::network::test_util::fixed_layer_stack()`）であり、駒割のPSQTに、評価値に数十cpだけ現れる決まった後段を足したものである。探索の分岐を作りたいときは、このネットのまま置換表に値を仕込む。
 - 本番のネットはリポジトリにないので、エンジンを子プロセスとして起動するテストや、USIのセッションで`isready`や`go`を使うテストは、固定ネットを書き出したファイルのパス`concat!(env!("CARGO_MANIFEST_DIR"), "/nets/test-layer-stack.bin")`を`EvalFile`で渡す。このファイルが`fixed_layer_stack()`の書き出しとバイト単位で一致することは、テストで確かめる。HalfKP_vmの固定ネット（`fixed_simple()`）は約31 MBになるのでファイルにせず、テストの中で組み立てる。
+- 統合テストからエンジン`minase`の実行ファイルを起動するときは、共有の補助`crates/minase/tests/common/engine.rs`を使う。通信プロトコルで対話するセッションは`start_session`で始め、探索の準備の種類を必ず指定する。探索をしないテストは準備しない種類（`Preparation::None`）を選び、探索をするテストは置換表1 MiBと固定ネットで準備する種類（`Preparation::FixedNetwork`）を選ぶ。準備が失敗することを確かめるテストだけが、準備の失敗を期待する種類（`Preparation::ExpectFailure`）を選ぶ。準備しない種類のセッションへ`isready`や`new`を送ると、補助が失敗させる。コマンドラインのサブコマンドは`run_cli`で実行する。既定の256 MiBの置換表を子プロセスに確保させるテストは書かない。既定の容量は、プロセスの中のテストが確かめている。
 - 最善手を期待値として検証したいときは、一方的な捕獲や詰みのように評価関数によらず結論が決まる局面を選び、特定の重みに依存する局面は避ける。
 - 探索以外のテストで実際の重み`eval::weights()`を読むときは契約の検証にとどめ、具体的な評価値や最善手を期待値として固定しない。
 - ノード数と速度は、テストで固定せずbenchで比較する。
@@ -270,6 +271,7 @@ cargo test --doc -p minase --features embedded-pst-search,search-stats
 scripts/ci/check_msrv.sh minase-core
 scripts/ci/check_msrv.sh minase
 python3 scripts/ci/check_workflow_tests.py
+python3 scripts/ci/check_engine_launches.py
 ```
 
 clippyを4つの構成で実行するのは、構成によってコンパイルされるコードが違うからである。
@@ -284,6 +286,7 @@ lintの抑制には、理由を書いた`#[expect(…, reason = "…")]`を使�
 続く`cargo doc`は、公開するcrateである`minase-core`と`minase`のrustdoc警告（壊れたリンクや未文書化項目）を各フィーチャ構成で検証する。cargo-nextestはdoctestを実行しないので、doctestは`cargo test --doc`で実行する。`cargo test --workspace --doc`は既定の構成でワークスペースの全crateのdoctestを実行し、その後の3つのコマンドは`minase`の既定でないフィーチャ構成のdoctestを実行する。
 `scripts/ci/check_msrv.sh`は、引数で指定したcrateが`Cargo.toml`の`rust-version`に宣言している、ビルドできる最小のRustの版（最小対応版、MSRV）を検査する。その版のツールチェーンとwasm32のターゲットが手元になければ`rustup`で導入し、`Cargo.lock`に固定された依存の版のまま、ライブラリと実行ファイルだけの構成、テストを含む全ターゲットの構成、およびwasm32向けの構成を`cargo check --locked`で検査する。構成ごとの成否を最後にまとめて表示し、1つでも失敗があれば0でない終了コードで終わる。CIでは、ジョブ`msrv-minase-core`と`msrv-minase`が同じスクリプトを実行する。
 `scripts/ci/check_workflow_tests.py`は、CIとリリースのワークフロー（`.github/workflows/`の`ci.yml`と`release.yml`）の全ジョブに時間の上限`timeout-minutes`があること、両方のワークフローがワークスペースのテストとフィーチャ限定のテストを`cargo nextest run`で実行していること、ワークフローと`scripts/ci/`のスクリプトがdoctest以外のテストを`cargo test`で実行していないこと、および`.config/nextest.toml`の上限が上に述べた60秒と120秒であることを確かめる。CIにジョブを足すときは`timeout-minutes`を付け、Rustのテストを実行するステップを足すときは`cargo nextest run`を使う。ジョブの上限は、正常な実行の最大の所要時間（キャッシュが効かない実行を含む）の2倍を5分単位に切り上げて決め、ジョブにステップを足したら測り直す。
+`scripts/ci/check_engine_launches.py`は、統合テストが、共有の補助の外で`minase`の実行ファイルのパスを参照していないことを確かめる。
 複数のworktreeのブランチを順にmasterへマージすると、それぞれのブランチでは通った変更どうしが干渉し得るので、マージ後の状態でも`cargo nextest run --workspace`を再実行する。
 
 `scripts/`のPythonスクリプトのテストは、上記の検査に含まれない。
