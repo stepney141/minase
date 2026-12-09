@@ -3874,13 +3874,15 @@ mod tests {
         assert!(output.starts_with(&ready_response()));
         // モジュールdocのコマンド表に従い、isreadyは対局状態を変えない。
         assert_eq!(before.lines().collect::<Vec<_>>(), [lines[2]]);
-        assert!(
+        assert_eq!(
             protocol
                 .searcher
                 .as_ref()
                 .unwrap()
                 .transposition_table()
-                .is_some()
+                .expect("isready must allocate a transposition table")
+                .capacity_mib(),
+            256
         );
     }
 

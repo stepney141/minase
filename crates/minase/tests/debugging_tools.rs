@@ -1,25 +1,19 @@
 //! デバッグ表示からperftへ局面を受け渡す契約を検査する。
 
-use std::io::{Cursor, Write};
-use std::process::{Command, Output, Stdio};
+#[path = "common/engine.rs"]
+pub mod engine;
+
+use std::io::Cursor;
+use std::process::Output;
+
+use engine::{Preparation, start_session};
 
 use minase::protocol::{Protocol, UsiProtocol};
 
-fn usi_session(input: &str) -> Output {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_minase"))
-        .args(["--protocol", "usi"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    child
-        .stdin
-        .take()
-        .unwrap()
-        .write_all(input.as_bytes())
-        .unwrap();
-    child.wait_with_output().unwrap()
+fn usi_session(preparation: Preparation, input: &str) -> Output {
+    let mut session = start_session(["--protocol", "usi"], preparation);
+    session.send(input);
+    session.finish()
 }
 
 /// debugging-tools.md「perftの規則と拡張SFEN」: dから渡した局面を元の合法手と照合する。
@@ -106,9 +100,12 @@ fn perft_accepts_d_output_with_lion_and_deferred_promotion() {
         expected.iter().map(String::as_str).collect()
     );
 
-    let result = usi_session(&format!(
-        "perft 1\nsetoption name RuleSet value {rules}\nposition sfen {sfen}\nperft 1\nquit\n"
-    ));
+    let result = usi_session(
+        Preparation::None,
+        &format!(
+            "perft 1\nsetoption name RuleSet value {rules}\nposition sfen {sfen}\nperft 1\nquit\n"
+        ),
+    );
     assert!(
         result.status.success(),
         "{}",
@@ -130,11 +127,10 @@ fn perft_accepts_d_output_with_lion_and_deferred_promotion() {
 /// benchはネットの準備後に対局の初期化なしで成功し、終了コードと終端行の両方を返す。
 #[test]
 fn bench_succeeds_as_a_usi_command() {
-    let result = usi_session(concat!(
-        "setoption name RuleSet value JCSA\nsetoption name EvalFile value ",
-        env!("CARGO_MANIFEST_DIR"),
-        "/nets/test-layer-stack.bin\nisready\nbench depth 1\nquit\n"
-    ));
+    let result = usi_session(
+        Preparation::FixedNetwork,
+        "setoption name RuleSet value JCSA\nisready\nbench depth 1\nquit\n",
+    );
     assert_eq!(
         result.status.code(),
         Some(0),
@@ -150,7 +146,10 @@ fn bench_succeeds_as_a_usi_command() {
 fn diagnostic_write_failure_ends_the_process() {
     let missing_parent = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml");
     let path = missing_parent.join("nn-fixture.jsonl");
-    let result = usi_session(&format!("nn-fixture out {}\nusi\nquit\n", path.display()));
+    let result = usi_session(
+        Preparation::None,
+        &format!("nn-fixture out {}\nusi\nquit\n", path.display()),
+    );
     assert_eq!(result.status.code(), Some(1));
     let stdout = String::from_utf8(result.stdout).unwrap();
     let mut lines = stdout.lines();

@@ -1,9 +1,14 @@
 //! debugging-tools.md「入出力のログの形式」を実行ファイルの境界で検査する。
 
+#[path = "common/engine.rs"]
+pub mod engine;
+
+use engine::{FIXED_NETWORK, Preparation, Session, start_session};
+use std::ffi::OsStr;
 use std::fs;
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Output, Stdio};
+use std::process::Output;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc;
 use std::thread;
@@ -35,35 +40,22 @@ impl Drop for TemporaryLog {
     }
 }
 
-/// 子プロセスをテスト失敗時にも終了させる。
-struct Session(Child);
-
-impl Drop for Session {
-    fn drop(&mut self) {
-        let _ = self.0.kill();
-        let _ = self.0.wait();
-    }
-}
-
-/// 必須のプロトコルを指定し、任意のログを設定する。
-fn command(protocol: &str, log: Option<&Path>) -> Command {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_minase"));
-    command.args(["--protocol", protocol]);
-    if let Some(log) = log {
-        command.arg("--io-log").arg(log);
-    }
-    command
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    command
+fn logged_session(protocol: &str, log: Option<&Path>, preparation: Preparation) -> Session {
+    let args = ["--protocol", protocol].map(OsStr::new);
+    start_session(
+        args.into_iter().chain(
+            log.into_iter()
+                .flat_map(|path| [OsStr::new("--io-log"), path.as_os_str()]),
+        ),
+        preparation,
+    )
 }
 
 /// 有限の入力列を渡し、標準出力をバイト列として回収する。
-fn run(protocol: &str, log: Option<&Path>, input: &[u8]) -> Output {
-    let mut child = command(protocol, log).spawn().unwrap();
-    child.stdin.take().unwrap().write_all(input).unwrap();
-    let output = child.wait_with_output().unwrap();
+fn run(protocol: &str, log: Option<&Path>, input: &str) -> Output {
+    let mut session = logged_session(protocol, log, Preparation::None);
+    session.send(input);
+    let output = session.finish();
     assert!(
         output.status.success(),
         "{}",
@@ -118,9 +110,8 @@ fn read_through(
 #[test]
 fn usi_session_records_handshake_search_and_exact_stdout() {
     let log = TemporaryLog::new();
-    let mut session = Session(command("usi", Some(&log.0)).spawn().unwrap());
-    let mut input = session.0.stdin.take().unwrap();
-    let stdout = session.0.stdout.take().unwrap();
+    let mut session = logged_session("usi", Some(&log.0), Preparation::FixedNetwork);
+    let stdout = session.take_stdout();
     let (sender, receiver) = mpsc::channel();
     let reader = thread::spawn(move || {
         for line in BufReader::new(stdout).lines() {
@@ -129,36 +120,27 @@ fn usi_session_records_handshake_search_and_exact_stdout() {
             }
         }
     });
-    const NETWORK: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/nets/test-layer-stack.bin");
-    let eval_file = format!("setoption name EvalFile value {NETWORK}");
+    let eval_file = format!("setoption name EvalFile value {FIXED_NETWORK}");
     let mut stdout = Vec::new();
-    write!(input, "usi\r\n").unwrap();
-    input.flush().unwrap();
+    session.send("usi\r\n");
     read_through(&receiver, &mut stdout, |line| line == "usiok");
 
-    write!(
-        input,
-        "setoption name RuleSet value JCSA\n{eval_file}\nisready\n"
-    )
-    .unwrap();
-    input.flush().unwrap();
+    session.send("setoption name RuleSet value JCSA\nisready\n");
     let ready_start = stdout.len();
     read_through(&receiver, &mut stdout, |line| line == "readyok");
     use sha2::{Digest, Sha256};
     let checksum = format!(
         "info string network_sha256 {:x}",
-        Sha256::digest(fs::read(NETWORK).unwrap())
+        Sha256::digest(fs::read(FIXED_NETWORK).unwrap())
     );
     assert_eq!(&stdout[ready_start..], [checksum.as_str(), "readyok"]);
 
-    write!(input, "position startpos\ngo depth 1\n").unwrap();
-    input.flush().unwrap();
+    session.send("position startpos\ngo depth 1\n");
     read_through(&receiver, &mut stdout, |line| line.starts_with("bestmove "));
     // プロセス終了前にも記録が見えることを、quitに先立つ入力行で検査する。
     let live_log = fs::read_to_string(&log.0).unwrap();
     assert!(live_log.contains(" > go depth 1\n"));
-    writeln!(input, "quit").unwrap();
-    drop(input);
+    session.send("quit\n");
     loop {
         match receiver.recv_timeout(Duration::from_secs(30)) {
             Ok(line) => stdout.push(line.unwrap()),
@@ -166,7 +148,7 @@ fn usi_session_records_handshake_search_and_exact_stdout() {
             Err(error) => panic!("engine did not close stdout: {error}"),
         }
     }
-    assert!(session.0.wait().unwrap().success());
+    assert!(session.finish().status.success());
     reader.join().unwrap();
     let (received, sent) = records(&log.0);
     assert_eq!(
@@ -174,6 +156,7 @@ fn usi_session_records_handshake_search_and_exact_stdout() {
         [
             "usi",
             "setoption name RuleSet value JCSA",
+            "setoption name USI_Hash value 1",
             &eval_file,
             "isready",
             "position startpos",
@@ -188,7 +171,7 @@ fn usi_session_records_handshake_search_and_exact_stdout() {
 #[test]
 fn cecp_session_records_both_directions() {
     let log = TemporaryLog::new();
-    let output = run("cecp", Some(&log.0), b"ping 17\nquit\n");
+    let output = run("cecp", Some(&log.0), "ping 17\nquit\n");
     let (received, sent) = records(&log.0);
     assert_eq!(received, ["ping 17", "quit"]);
     assert_eq!(sent, ["pong 17"]);
@@ -201,7 +184,7 @@ fn existing_log_is_preserved_and_startup_fails() {
     let log = TemporaryLog::new();
     let original = b"previous session\n\x00\xff";
     fs::write(&log.0, original).unwrap();
-    let output = command("usi", Some(&log.0)).output().unwrap();
+    let output = logged_session("usi", Some(&log.0), Preparation::None).finish();
     assert_eq!(output.status.code(), Some(1));
     assert!(!output.stderr.is_empty());
     assert!(output.stdout.is_empty());
@@ -212,12 +195,7 @@ fn existing_log_is_preserved_and_startup_fails() {
 #[test]
 fn logging_preserves_stdout_byte_for_byte() {
     let log = TemporaryLog::new();
-    let input = concat!(
-        "setoption name RuleSet value JCSA\nsetoption name EvalFile value ",
-        env!("CARGO_MANIFEST_DIR"),
-        "/nets/test-layer-stack.bin\nusi\nisready\nposition startpos\nmoves\nstate\nquit\n"
-    )
-    .as_bytes();
+    let input = "setoption name RuleSet value JCSA\nusi\nposition startpos\nmoves\nstate\nquit\n";
     let plain = run("usi", None, input);
     let logged = run("usi", Some(&log.0), input);
     assert_eq!(logged.stdout, plain.stdout);

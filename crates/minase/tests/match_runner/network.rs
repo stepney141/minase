@@ -39,28 +39,29 @@ done
 }
 
 fn start(parent: &Path, spec: &str, side: &str, pairs: &str, concurrency: &str) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_minase"))
-        .args(["match", "run", "--rules", "JCSA", "--run-dir"])
-        .arg(parent.join("run"))
-        .args([&format!("--{side}"), spec, &format!("--{side}-option")])
-        .arg(format!("NnModel={}", parent.join("network.txt").display()))
-        .args([
-            "--each",
-            "nodes=1",
-            "--seed",
-            "20260811",
-            "--max-ply",
-            "100",
-            "--response-timeout",
-            "5",
-            "--concurrency",
-            concurrency,
-            "elo",
-            "--pairs",
-            pairs,
-        ])
-        .output()
-        .unwrap()
+    run_cli("match", |command| {
+        command
+            .args(["run", "--rules", "JCSA", "--run-dir"])
+            .arg(parent.join("run"))
+            .args([&format!("--{side}"), spec, &format!("--{side}-option")])
+            .arg(format!("NnModel={}", parent.join("network.txt").display()))
+            .args([
+                "--each",
+                "nodes=1",
+                "--seed",
+                "20260811",
+                "--max-ply",
+                "100",
+                "--response-timeout",
+                "5",
+                "--concurrency",
+                concurrency,
+                "elo",
+                "--pairs",
+                pairs,
+            ])
+    })
+    .unwrap()
 }
 
 fn assert_success(output: &Output) {
