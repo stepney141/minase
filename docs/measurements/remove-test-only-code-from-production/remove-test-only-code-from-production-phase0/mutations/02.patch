@@ -1,0 +1,12 @@
+--- a/crates/minase/src/search/alphabeta/negamax.rs
++++ b/crates/minase/src/search/alphabeta/negamax.rs
+@@ -818,8 +818,7 @@
+         let previous_null_move_ply = self.null_move_ply.replace(ply + 1);
+         let previous_null_move_boundary = self.null_move_boundary.replace(self.path_keys.len());
+         // このキー自体では反復を判定せず、部分木内の実着手からの参照点にする。
+-        self.path_keys
+-            .push(repetition_key(self.repetition.rule(), position));
++        self.path_keys.push(*self.path_keys.last().unwrap());
+         self.path_moves.push(PathMove {
+             record: None,
+             attacking: None,

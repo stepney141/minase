@@ -1,0 +1,12 @@
+--- a/crates/minase/src/search/alphabeta/negamax.rs
++++ b/crates/minase/src/search/alphabeta/negamax.rs
+@@ -1038,6 +1038,9 @@
+                 )
+                 .map(|value| -value);
+         }
++        if score.is_none() {
++            return None;
++        }
+         self.path_keys.pop();
+         self.path_moves.pop();
+         position.unmake_move(self.take_accumulator_move(ply + 1));

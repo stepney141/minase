@@ -1,0 +1,35 @@
+crates/minase/src/bin/minase/selfplay_gen/output.rs:506: cfg_attr must not use the test cfg
+crates/minase/src/bin/minase/selfplay_gen/output.rs:511: cfg_attr must not use the test cfg
+crates/minase/src/eval/search.rs:81: cfg_attr must not use the test cfg
+crates/minase/src/protocol/usi.rs:74: the test cfg is allowed only on a child module declaration
+crates/minase/src/protocol/usi.rs:79: the test cfg is allowed only on a child module declaration
+crates/minase/src/protocol/usi.rs:84: the test cfg is allowed only on a child module declaration
+crates/minase/src/protocol/usi.rs:101: the test cfg is allowed only on a child module declaration
+crates/minase/src/search/alphabeta/correction.rs:61: the test cfg is allowed only on a child module declaration
+crates/minase/src/search/alphabeta/correction.rs:239: the test cfg is allowed only on a child module declaration
+crates/minase/src/search/alphabeta/correction.rs:249: the test cfg is allowed only on a child module declaration
+crates/minase/src/search/alphabeta/correction.rs:256: the test cfg is allowed only on a child module declaration
+crates/minase/src/search/alphabeta/correction.rs:290: the test cfg is allowed only on a child module declaration
+crates/minase/src/search/alphabeta/correction.rs:295: the test cfg is allowed only on a child module declaration
+crates/minase/src/search/alphabeta/correction.rs:300: the test cfg is allowed only on a child module declaration
+crates/minase/src/search/alphabeta/correction.rs:338: the test cfg is allowed only on a child module declaration
+crates/minase/src/search/alphabeta/history.rs:137: the test cfg is allowed only on a child module declaration
+crates/minase/src/search/alphabeta/history.rs:142: the test cfg is allowed only on a child module declaration
+crates/minase/src/search/alphabeta/history.rs:200: the test cfg is allowed only on a child module declaration
+crates/minase/src/search/alphabeta/history.rs:205: the test cfg is allowed only on a child module declaration
+crates/minase/src/search/alphabeta/history.rs:210: the test cfg is allowed only on a child module declaration
+crates/minase/src/search/alphabeta/mod.rs:36: the test cfg is allowed only on a child module declaration
+crates/minase/src/search/alphabeta/ordering.rs:853: the test cfg is allowed only on a child module declaration
+crates/minase/src/search/alphabeta/pruning.rs:192: the test cfg is allowed only on a child module declaration
+crates/minase/src/search/alphabeta/pruning.rs:606: the test cfg is allowed only on a child module declaration
+crates/minase/src/search/alphabeta/pruning.rs:630: the test cfg is allowed only on a child module declaration
+crates/minase/src/search/alphabeta/searcher.rs:130: the test cfg is allowed only on a child module declaration
+crates/minase/src/search/alphabeta/searcher.rs:132: the test cfg is allowed only on a child module declaration
+crates/minase/src/search/alphabeta/searcher.rs:252: the test cfg is allowed only on a child module declaration
+crates/minase/src/search/alphabeta/searcher.rs:295: the test cfg is allowed only on a child module declaration
+crates/minase/src/search/alphabeta/searcher.rs:298: the test cfg is allowed only on a child module declaration
+crates/minase/src/search/alphabeta/searcher.rs:589: the test cfg is allowed only on a child module declaration
+crates/minase/src/search/mod.rs:91: the test cfg is allowed only on a child module declaration
+crates/minase/src/search/mod.rs:93: the test cfg is allowed only on a child module declaration
+crates/minase/src/search/snapshot.rs:125: the test cfg is allowed only on a child module declaration
+crates/minase-core/src/movegen/search_captures.rs:367: the test cfg is allowed only on a child module declaration

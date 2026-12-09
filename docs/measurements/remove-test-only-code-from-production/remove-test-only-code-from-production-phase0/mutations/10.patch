@@ -1,0 +1,22 @@
+--- a/crates/minase/src/search/alphabeta/negamax.rs
++++ b/crates/minase/src/search/alphabeta/negamax.rs
+@@ -163,7 +163,7 @@
+             {
+                 self.stats.tt_hits += 1;
+             }
+-            tt_move = hit.best_move;
++            tt_move = hit.best_move.filter(|_| hit.value.is_none_or(|value| !in_repetition_band(value.score)));
+             if let Some(value) = hit.value {
+                 let cutoff = if pv_node {
+                     !in_repetition_band(value.score)
+--- a/crates/minase/src/search/alphabeta/quiesce.rs
++++ b/crates/minase/src/search/alphabeta/quiesce.rs
+@@ -161,7 +161,7 @@
+             {
+                 self.stats.quiesce_tt_hits += 1;
+             }
+-            tt_move = hit.best_move;
++            tt_move = hit.best_move.filter(|_| hit.value.is_none_or(|value| !in_repetition_band(value.score)));
+             if let Some(value) = hit.value {
+                 let cutoff = !in_repetition_band(value.score)
+                     && match value.bound {

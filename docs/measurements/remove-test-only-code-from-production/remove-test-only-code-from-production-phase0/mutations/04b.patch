@@ -1,0 +1,12 @@
+--- a/crates/minase/src/search/alphabeta/negamax.rs
++++ b/crates/minase/src/search/alphabeta/negamax.rs
+@@ -834,6 +834,9 @@
+                 child_cut_node(ChildSearch::NullMove, false),
+             )
+             .map(|value| -value);
++        if score.is_none() {
++            return None;
++        }
+         self.path_keys.pop();
+         self.path_moves.pop();
+         self.null_move_boundary = previous_null_move_boundary;

@@ -1,0 +1,20 @@
+--- a/crates/minase/src/search/alphabeta/quiesce.rs
++++ b/crates/minase/src/search/alphabeta/quiesce.rs
+@@ -26,7 +26,7 @@
+ use super::ordering::piece_at_for_ordering;
+ use super::pruning::{corrected_static_eval, pruning_eval, should_raise_futility_best_score};
+ use super::royal::captures_all_royals;
+-use super::searcher::{AccumulatorUpdate, MoveRecord, PathMove, PendingAccumulator, Searcher};
++use super::searcher::{AccumulatorUpdate, PathMove, PendingAccumulator, Searcher};
+ use super::see::see_prunes;
+ use super::tt::Bound;
+ use crate::search::params;
+@@ -391,7 +391,7 @@
+                 };
+                 self.path_keys.push(path_key);
+                 self.path_moves.push(PathMove {
+-                    record: Some(MoveRecord::from_undo(&undo)),
++                    record: None,
+                     attacking: None,
+                 });
+                 self.pending_accumulators[(ply + 1) as usize] = Some(PendingAccumulator {

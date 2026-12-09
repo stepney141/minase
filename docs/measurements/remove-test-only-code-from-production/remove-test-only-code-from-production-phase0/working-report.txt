@@ -1,0 +1,163 @@
+# テスト専用コードの点検と停止点を使うテストの検出力
+
+2026年12月10日、`93170a91aa5fe9e78cad064b3462228c1b98c085` を対象に、`docs/plans/remove-test-only-code-from-production.md` のフェーズ0を実施した。
+`crates/` の Rust ソースに残る違反と、停止点を削除する前のテストが13通りの変異を検出するかを調べた。
+
+## 検査のテスト
+
+`python3 scripts/ci/test_check_cfg_test.py` は10本すべて成功した。
+`python3 scripts/ci/check_cfg_test.py` は `crates/` を検査し、違反を示す終了コード1を返した。
+パス、行番号、理由の全35件は [violations.txt](violations.txt) にある。
+
+| 設計書が要求する入力 | `CfgTest` のメソッド |
+|---|---|
+| 関数、`use`、構造体フィールド、`impl`、式の文、`all` または `any` を付けた関数、複数行の `cfg` を付けた関数 | `test_cfg_test_requires_a_module_declaration` |
+| `not(test)`、`any(test, feature = "native")`、`any(test, not(feature = "native"))` を付けたモジュール | `test_module_must_be_excluded_under_every_production_assignment` |
+| `#![cfg(test)]` の直後に関数または `mod sub;` が続く場合、`#![cfg_attr(feature = "x", cfg(test))]` | `test_inner_test_cfg_is_rejected_even_before_a_module` |
+| 外側の `cfg_attr` の `test`、`not(test)`、属性側の `cfg(test)` | `test_outer_cfg_attr_rejects_test_in_condition_or_attribute` |
+| `cfg!(test)` | `test_cfg_macro_rejects_test` |
+| ライフタイム `'a`、ラベル `'outer:`、文字 `'"'` と `'\''`、生文字列、入れ子のブロックコメントの後の違反 | `test_checker_resumes_after_rust_tokens` |
+| 外部ファイルとインラインのモジュール、`pub(crate)`、`#[path = …]` の併記、`all(test, feature = "native")`、`any(test, feature = "test-util")` | `test_test_only_child_module_declarations_are_allowed` |
+| `feature = "test-util"` だけの関数、`#![cfg(feature = "tuning")]`、`testing` のような別識別子 | `test_unrelated_configuration_is_allowed` |
+| コメント、通常の文字列、生文字列、バイト文字列に書かれた見かけ上の `#[cfg(test)]` | `test_apparent_cfg_in_comments_and_literals_is_ignored` |
+| `crates/` 下のネストした `.rs` だけを対象とし、パスと行を返すこと | `test_scan_reports_paths_only_for_rust_sources_under_crates` |
+
+## 件数と起案時との差
+
+違反の件数と対象は起案時の `ff96c70e` と一致した。
+`512cd41d` が `RunReport` の2件を `allow(dead_code)` から理由付きの `expect(dead_code)` に変えたが、`not(test)` は残ったので、どちらも違反である。
+同コミットの周辺の lint 属性の変更により、`output.rs` の503、505行は506、511行に、`correction.rs` の236、246、253、287、292、297、335行は239、249、256、290、295、300、338行に、`searcher.rs` の127、129、251、294、297、588行は130、132、252、295、298、589行に移った。
+方策テストを見直した `6cf635aa` と `387df610` は利用箇所を変えたが、違反に当たる宣言は増減していない。
+
+| 形 | 設計書 | 対象コミット |
+|---|---:|---:|
+| `#[cfg(test)]` の `use` または再公開 | 6 | 6 |
+| `#[cfg(test)]` のテスト専用関数 | 18 | 18 |
+| `#[cfg(test)]` の停止点 | 6 | 6 |
+| `#[cfg(all(test, feature = "tuning"))]` | 1 | 1 |
+| `#[cfg(any(test, feature = "test-util"))]` の非モジュール項目 | 1 | 1 |
+| `#[cfg_attr(…)]` | 3 | 3 |
+| 内側の属性と `cfg!` | 0 | 0 |
+| 合計 | 35 | 35 |
+
+許される宣言は190件（`minase` 123件、`minase-core` 17件、`minase-trainer` 50件）だった。
+起案時のソースを同じ仕様で数えると186件で、そのうち単独条件の `#[cfg(test)]` が181件だった。
+残りの5件は `any(test, feature = "test-util")` の `minase-core/src/lib.rs:85`、`minase/src/nn/mod.rs:48`、`minase/src/protocol/usi.rs:2345`、`minase/src/search/mod.rs:85` と、`all(test, feature = "native")` の `minase/src/search/mod.rs:187`（パスは `crates/` からの相対、行は起案時）である。
+設計書の181件は単独条件の件数と一致し、この5件は起案後に増えたのではない。
+起案後に増えた4件は次のとおりで、削除された宣言はなかった。
+
+| コミット | 許される宣言の追加 | 用途 |
+|---|---|---|
+| `d96c5aee` | `crates/minase-trainer/src/nnue/gpu/mod.rs:8` の `tests` | CUDA のライブラリがない環境でのエラーの検査 |
+| `c8c13425` | `crates/minase/src/lib.rs:124` の `test_util` | テストの時計と待機の補助 |
+| `c8c13425` | `crates/minase/src/search/clock.rs:32` の `test_support` | 探索用の手動時計 |
+| `c8c13425` | `crates/minase/src/test_util.rs:54` の `tests` | 時計と待機の補助の契約の検査 |
+
+## 35件の扱い
+
+表の行番号は対象コミットの属性を指す。
+特記しないパスの起点は `crates/minase/src/`、`alphabeta/` は `search/alphabeta/` である。
+
+| 属性の場所 | 対象 | 扱い |
+|---|---|---|
+| `bin/minase/selfplay_gen/output.rs:506` | `RunReport::generated_games` | 属性とフィールドを削る。再開の契約は再利用した塊、出力および作業ディレクトリで確かめる。 |
+| `bin/minase/selfplay_gen/output.rs:511` | `RunReport::committed_games` | 属性とフィールドを削る。再開の契約は出力の局数と内容でも確かめる。 |
+| `eval/search.rs:81` | `SearchEvaluator` の `derive(Clone)` | `alphabeta/tests/mod.rs:555` の `zero_depth_one_corrections` が評価器を更新せずに補正の添字を求めるようにし、属性を削る。 |
+| `protocol/usi.rs:74` | `BufRead` | USI のテスト用子モジュールへ移す。 |
+| `protocol/usi.rs:79` | `Receiver` | USI のテスト用子モジュールへ移す。 |
+| `protocol/usi.rs:84` | `SearchHandle` | USI のテスト用子モジュールへ移す。 |
+| `protocol/usi.rs:101` | `Protocol` | USI のテスト用子モジュールへ移す。 |
+| `alphabeta/correction.rs:61` | `Searcher::continuation_correction_indices` | `correction` のテスト用子モジュールの `impl` に移す。 |
+| `alphabeta/correction.rs:239` | `CorrectionValues::values` | `correction` のテスト用子モジュールの `impl` に移す。 |
+| `alphabeta/correction.rs:249` | `CorrectionValues::entry_count` | `correction` のテスト用子モジュールの `impl` に移す。 |
+| `alphabeta/correction.rs:256` | `new_correction_values` | `correction` のテスト用子モジュールに自由関数を移す。 |
+| `alphabeta/correction.rs:290` | `ContinuationCorrectionHistory::store` | `correction` のテスト用子モジュールの `impl` に移す。 |
+| `alphabeta/correction.rs:295` | `ContinuationCorrectionHistory::values` | `correction` のテスト用子モジュールの `impl` に移す。 |
+| `alphabeta/correction.rs:300` | `ContinuationCorrectionHistory::values_mut` | `correction` のテスト用子モジュールの `impl` に移す。 |
+| `alphabeta/correction.rs:338` | `CorrectionTable::store` | `correction` のテスト用子モジュールの `impl` に移す。 |
+| `alphabeta/history.rs:137` | `ContinuationHistory::store` | `history` のテスト用子モジュールの `impl` に移す。 |
+| `alphabeta/history.rs:142` | `ContinuationHistory::values` | `history` のテスト用子モジュールの `impl` に移す。 |
+| `alphabeta/history.rs:200` | `PawnHistory::entry_count` | `history` のテスト用子モジュールの `impl` に移す。 |
+| `alphabeta/history.rs:205` | `PawnHistory::store` | `history` のテスト用子モジュールの `impl` に移す。 |
+| `alphabeta/history.rs:210` | `PawnHistory::values` | `history` のテスト用子モジュールの `impl` に移す。 |
+| `alphabeta/mod.rs:36` | `history_decay_for_test` | テスト用子モジュールへ移す。使い手は下表を参照。 |
+| `alphabeta/ordering.rs:853` | `order_captures` | `ordering` のテスト用子モジュールに自由関数を移す。 |
+| `alphabeta/pruning.rs:192` | `futility_value` | `pruning` のテスト用子モジュールへ移す。 |
+| `alphabeta/pruning.rs:606` | `allows_null_move` | `pruning` のテスト用子モジュールへ移し、関数には `#[cfg(feature = "tuning")]` だけを残す。 |
+| `alphabeta/pruning.rs:630` | `null_move_reduction` | `pruning` のテスト用子モジュールへ移す。 |
+| `alphabeta/searcher.rs:130` | `interrupt_at` の初期化 | フェーズ2で停止点とともに削る。 |
+| `alphabeta/searcher.rs:132` | `path_state_at_interrupt` の初期化 | フェーズ2で停止点とともに削る。 |
+| `alphabeta/searcher.rs:252` | `PathStateSnapshot` | フェーズ2で停止点とともに削る。 |
+| `alphabeta/searcher.rs:295` | `interrupt_at` フィールド | フェーズ2で停止点とともに削る。 |
+| `alphabeta/searcher.rs:298` | `path_state_at_interrupt` フィールド | フェーズ2で停止点とともに削る。 |
+| `alphabeta/searcher.rs:589` | `enter_node` の停止点の分岐 | フェーズ2で停止点とともに削る。 |
+| `search/mod.rs:91` | `history_decay_for_test` の再公開 | 外し、USI のテストは移した定義元を指す。 |
+| `search/mod.rs:93` | `TtValue` の再公開 | `tt` は `pub(in crate::search)` で USI 側から直接参照できない。設計書の例外どおり `search/test_support.rs` に再公開を移し、`protocol/usi.rs:5047` のテストから指す。 |
+| `search/snapshot.rs:125` | `SearchSnapshot::from_parts` | `snapshot` のテスト用子モジュールの `impl` に移す。αβ探索と MCTS の両方のテストから使う。 |
+| `crates/minase-core/src/movegen/search_captures.rs:367` | `CaptureCache::capacity` | リポジトリ内に使い手はないが `pub` API なので、条件を `#[cfg(feature = "test-util")]` に改める。 |
+
+方針強制の設計書の項目5を終えた後にも、4つの自由関数には次の使い手がある。
+同名の本番メソッドは移さない。
+
+| 関数 | 残る使い手 |
+|---|---|
+| `allows_null_move` | `alphabeta/tests/tuning.rs:907–916`。`tuning_parameters_in_isolated_process` が調整オプションの反映を確かめる。 |
+| `futility_value` | `alphabeta/tests/history.rs:677` と `alphabeta/tests/late_move.rs:46` が枝刈りさせるテストの準備に使う。`alphabeta/tests/tuning.rs:826–832` は調整オプションの反映を確かめる。 |
+| `null_move_reduction` | `alphabeta/tests/pruning.rs:2417–2418,2603` が負の差の扱いと補正済み評価値を使う探索を検査する。`alphabeta/tests/tuning.rs:898–904,1181–1194` でも調整と無効化の検査に使う。 |
+| `history_decay_for_test` | `protocol/usi/tests/history.rs:143` の `history_carry_usi_returns_ponder_history_on_hit_and_miss` が、先読み後の履歴が1回分だけ減衰することを確かめる。 |
+
+## 停止点を使う7か所と判断のある段
+
+パスの起点は `crates/minase/src/search/alphabeta/` である。
+変異番号は各箇所が守る判断に対応し、実際に落ちたテストは次節に分けた。
+
+| 停止点 | テストまたは補助 | 確かめる判断と本番の段 | 変異 |
+|---|---|---|---|
+| `tests/partial.rs:238` | `hard_interruption_before_previous_best_and_in_research_has_no_partial` | 初回、前回の最善手を終える前、開き直した窓に入った直後は途中結果を採らない。窓を再探索する `root.rs` の `search_iteration:471–495`、窓を初期化する `search_root:564–565` と `RootResults::begin_window:292–296`、候補を保持する `record:299–305` と採否を決める `partial_result:311–317`。 | 7、8 |
+| `tests/repetition_band.rs:71` | `r1_repetition_band_negamax_ignores_every_bound_but_searches_tt_move_first` | 反復帯の値で打ち切らず、置換表の手を先に読む。`negamax.rs:166–219` の入口、零窓の判定 `pruning.rs:58–80` の `zero_window_tt_cutoff` と、`negamax.rs:376,397` で呼ぶ `ordering.rs:1033,1077` の `MovePicker::reset` と `next`。 | 9a、10 |
+| `tests/repetition_band.rs:129` | `r1_repetition_band_quiesce_ignores_every_bound_but_searches_tt_capture_first` | 静止探索でも反復帯の値で打ち切らず、置換表の捕獲を優先する。`quiesce.rs:164–184` の入口と、同ファイル `238–239` で使う `QsearchBuffers::set_tt_move:579` と `next:720`。 | 9b、10 |
+| `tests/repetition_tree.rs:376` | `article_31_r1_path_stacks_restore_after_moves_and_interruptions` | 0手で入らない場合、1手か2手で中断した場合、完走した場合で、局面、経路、null move の境界を戻す。`negamax.rs` の `search_move:926–930,1041–1044` と `search_null_move:818–819,837–843`。この事例が直接呼ぶのは通常手の `search_move` で、null move の中断を直接通す事例は `tests/negamax.rs:534` に別にある。 | 4a、5、6。境界の復元は4bにも関係する。 |
+| `tests/path_state.rs:409` | `quiescence_path_state`（`quiescence_updates_keys_and_records_for_igui_double_capture_and_promotion` から呼ぶ） | 静止探索の捕獲でキーと手の記録を積み、中断後に局面と経路を戻す。`quiesce.rs:386–407` の子の呼び出しの前後と、子の入口 `122–144`。 | 3、4c |
+| `tests/path_state.rs:436` | `normal_search_path_state`（同じテストから呼ぶ） | 通常手でも捕獲の記録を観測し、中断後の局面と経路を確かめる。`negamax.rs:961–969,1041–1044` の `search_move`。呼び出し側が比較するのは手の記録で、通常手の反復キーは独立に照合しない。 | 4a、5、6。変異1は次行のテストで確かめる。 |
+| `tests/repetition_prohibition.rs:873` | `articles_31_r2_r3_and_23_p2_live_paths_use_repetition_keys_and_tt_keeps_rights` | 成りの権利が残る盤面で、通常手と null move の子に反復キーを積み、置換表には成りの権利を含むキーを使い、反復の禁止を判定する。`negamax.rs` の `search_move:931–942,961` と `search_null_move:818–826`、`../snapshot.rs:226` の `search_key`、`searcher.rs:468` の `move_is_forbidden`。中断側では null move が戻った後の局面と経路を直接比較しない。 | 1、2、5、6。4aは復元漏れの波及で失敗した。4bは別の直接テストで確かめる。 |
+
+## 変異の実測と書き直し後の検査
+
+`93170a91` の一時 worktree で、通常のフィーチャ構成の `cargo nextest run -p minase --lib -j 8 --no-fail-fast` を実行した。
+環境は Linux x86_64、cargo-nextest 0.9.152、`nice -n 19`、ビルド先は `/tmp/minase-plans/d0/target` である。
+[変異なし](baseline.log)では1128本成功、1本スキップだった。
+各パッチは原形へ単独で `git apply --check` と `git apply` を行い、計測後に逆適用した。
+13通りすべてがコンパイルに成功し、各回1128本のうち1本以上が失敗した。
+停止点を使う6本だけを見ると4bと9bは検出せず、停止点を使わない既存テストが検出した。
+両方をフェーズ2の検出条件に残す。
+
+表のテスト名では `search::alphabeta::tests::` を省いた。
+全失敗テストの完全修飾名は [failed-tests.tsv](failed-tests.tsv) に、実行出力は変異番号ごとの `.log` にある。
+5と6は失敗が多数あるため、表には停止点を使うテストの失敗だけを記した。
+
+| 変異とパッチ | 現在の結果 | フェーズ2で検出する検査またはテストの案 |
+|---|---|---|
+| [1](mutations/01.patch)：`search_move` が置換表のキーを経路に積む | `repetition_prohibition::articles_31_r2_r3_and_23_p2_live_paths_use_repetition_keys_and_tt_keeps_rights` | `negamax` の入口の `invariants`。成りの権利のある子の局面から反復キーを独立に求めて照合する。左のテストの通常手の完走側が入口を通る。 |
+| [2](mutations/02.patch)：`search_null_move` が親の経路キーを積む | `negamax::null_move_two_jittos_repeat_post_null_position`、`repetition_prohibition::articles_31_r2_r3_and_23_p2_live_paths_use_repetition_keys_and_tt_keeps_rights` | `negamax` の入口の `invariants`。null move 後の局面から反復キーを独立に求める。`null_move_two_jittos_repeat_post_null_position` も残す。 |
+| [3](mutations/03.patch)：静止探索の捕獲で手の記録を積まない（経路の要素は `record: None` として残す） | `path_state::quiescence_updates_keys_and_records_for_igui_double_capture_and_promotion` | `quiesce` の入口の `invariants`。捕獲を含む手の記録を親の取り消し情報と比較し、記録の欠落も拒否する。居食い、二枚取り、成りの事例を子の入口まで通す。 |
+| [4a](mutations/04a.patch)：通常手で中断した子から経路を取り除く前に戻る | `negamax::article_31_r1_null_moves_restore_repetition_scope_after_completion_or_interruption`、`path_state::quiescence_updates_keys_and_records_for_igui_double_capture_and_promotion`、`repetition_prohibition::articles_31_r2_r3_and_23_p2_live_paths_use_repetition_keys_and_tt_keeps_rights`、`repetition_tree::article_31_r1_path_stacks_restore_after_moves_and_interruptions` | `article_31_r1_path_stacks_restore_after_moves_and_interruptions` を本番の停止へ切り替える。ノード数の上限で着手後の子が `None` を返すようにし、`search_move` が戻った後に局面、経路、null move の境界を呼ぶ前と比較する。 |
+| [4b](mutations/04b.patch)：null move で中断した子から経路を取り除く前に戻る | `negamax::article_31_r1_null_moves_restore_repetition_scope_after_completion_or_interruption`。停止点を使うテストでは検出なし。 | 失敗した既存テストを残す。`search_null_move` を直接呼び、本番の停止で子が `None` を返した後に局面、経路キー、null move の境界と ply を比較する。経路の手の記録も戻ったことを直接照合する。 |
+| [4c](mutations/04c.patch)：静止探索の捕獲で中断した子から経路を取り除く前に戻る | `path_state::quiescence_updates_keys_and_records_for_igui_double_capture_and_promotion` | `quiescence_restores_path_stacks_after_interrupted_capture`。`quiesce` を直接呼び、最初の捕獲を適用し、子の捕獲の直前でノード数の上限に達するようにし、戻った後に局面と経路を比較する。 |
+| [5](mutations/05.patch)：通常手で手の記録とキーを積まない | 165本。`path_state::quiescence_updates_keys_and_records_for_igui_double_capture_and_promotion`、`repetition_band::r1_repetition_band_negamax_ignores_every_bound_but_searches_tt_move_first`、`repetition_prohibition::articles_31_r2_r3_and_23_p2_live_paths_use_repetition_keys_and_tt_keeps_rights`、`repetition_tree::article_31_r1_path_stacks_restore_after_moves_and_interruptions`。 | `negamax` と `quiesce` の入口の `invariants` で、経路の手の数が ply と一致し、キーの数が ply より1多いことを別々に検査する。`article_31_r1_path_stacks_restore_after_moves_and_interruptions` の完走側でも入口を通る。 |
+| [6](mutations/06.patch)：通常手でキーだけを積まない | 156本。`path_state::quiescence_updates_keys_and_records_for_igui_double_capture_and_promotion`、`repetition_prohibition::articles_31_r2_r3_and_23_p2_live_paths_use_repetition_keys_and_tt_keeps_rights`、`repetition_tree::article_31_r1_path_stacks_restore_after_moves_and_interruptions`。 | `negamax` と `quiesce` の入口の `invariants` でキーの数を検査する。手の数のアサーションだけでは見つけられない。 |
+| [7](mutations/07.patch)：`begin_window` を反復内の最初の窓の前へ移し、再探索時に呼ばない | `partial::hard_interruption_before_previous_best_and_in_research_has_no_partial`（`complete_first=true, retry=true`） | 同テストの再探索の事例を `ManualClock` とノード数4095で組み直す。最初の窓に候補があったことと下界の保存を確かめ、開き直した窓は最善手を読み終える前に `HardLimit` となり、前の候補が結果に漏れないことを確かめる。`RootResults` の部品テストだけでは呼び出し漏れを検出できない。 |
+| [8](mutations/08.patch)：`partial_result` が前回最善手の完了を求めない | `partial::hard_interruption_before_previous_best_and_in_research_has_no_partial`、`partial::partial_requires_previous_best_and_non_upper_maximum_in_the_current_window` | 既存の `partial_requires_previous_best_and_non_upper_maximum_in_the_current_window` を残す。有効な候補があっても前回最善手が未完了なら `HardLimit` で採らないことを直接確かめる。 |
+| [9a](mutations/09a.patch)：`negamax` の広い窓で反復帯の値による打ち切りを許す | `repetition_band::r1_repetition_band_deep_mate_corrected_into_band_is_not_a_tt_cutoff`、`repetition_band::r1_repetition_band_negamax_ignores_every_bound_but_searches_tt_move_first`、`repetition_band::r1_repetition_band_is_not_reused_after_only_game_history_changes` | `negamax_wide_window_rejects_repetition_band_tt_cutoff` で、深さとバウンドからは打ち切れる広い窓に反復帯の値を入れ、拒否を確かめる。零窓側は既存の部品テスト `zero_window_tt_cutoff_respects_bound_direction_depth_and_reserved_scores` を残す。 |
+| [9b](mutations/09b.patch)：`quiesce` で反復帯の値による打ち切りを許す | `quiesce::quiescence_tt_cutoff_uses_mate_but_not_repetition_band_values`。停止点を使うテストでは検出なし。既存の停止点の事例は窓が広く、静止探索の置換表打ち切りは零窓でしか起きない。 | `quiescence_tt_cutoff_uses_mate_but_not_repetition_band_values`（`tests/quiesce.rs:605`）を静止探索の入口の零窓テストとして残す。 |
+| [10](mutations/10.patch)：反復帯の値を無視するとき、通常探索と静止探索の両方で置換表の手を捨てる | `repetition_band::r1_repetition_band_negamax_ignores_every_bound_but_searches_tt_move_first`、`repetition_band::r1_repetition_band_quiesce_ignores_every_bound_but_searches_tt_capture_first` | `MovePicker` と `QsearchBuffers` 単体では、渡された置換表の合法手が先に返ることを確かめる。変異は部品に手を渡す前に起きるので、上記2本をノード数の上限1で2手目の直前に止める代表事例に書き直し、実際に最初に読んだ手が置換表の手かを確かめる。 |
+
+入口では、仮の経路を設定したテストと、親が着手の取り消し情報を保存した実際の子を区別する。
+実際の子だけでキーの値と手の記録を比較し、経路の長さはどちらでも比較する。
+4a、4b、4cの状態比較は呼び出し側に置く。
+子が `None` を返したときに復元処理の前から戻る変異では、関数内の出口のアサーションも飛ばされるからである。
+
+5と6では経路のアサーションに加え、`team::threaded_search_routes_each_history_to_its_worker` も失敗した。
+このテストは経路の長さを直接見ないため、フェーズ2の検出先には採らない。
+
+一時 worktree は削除した。
+`git status --short` では、計画書の既存の変更を除いて `scripts/ci/check_cfg_test.py` と `scripts/ci/test_check_cfg_test.py` の追加だけを確認した。

@@ -1,0 +1,21 @@
+--- a/crates/minase/src/search/alphabeta/quiesce.rs
++++ b/crates/minase/src/search/alphabeta/quiesce.rs
+@@ -4,7 +4,7 @@
+ 
+ use crate::eval::{PIECE_STATE_COUNT, piece_state_of};
+ use crate::search::snapshot::{SearchRepetition, search_key};
+-use crate::search::{MATE, MAX_PLY, REPETITION_BAND_START, in_repetition_band};
++use crate::search::{MATE, MAX_PLY, REPETITION_BAND_START};
+ use minase_core::MoveGenerator;
+ use minase_core::board::Bitboard;
+ use minase_core::movegen::{CaptureCache, CaptureCandidate, CheckContext, OrdinaryCapturer};
+@@ -163,8 +163,7 @@
+             }
+             tt_move = hit.best_move;
+             if let Some(value) = hit.value {
+-                let cutoff = !in_repetition_band(value.score)
+-                    && match value.bound {
++                let cutoff = match value.bound {
+                         Bound::Exact => true,
+                         Bound::Lower => value.score >= beta,
+                         Bound::Upper => value.score <= alpha,
