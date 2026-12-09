@@ -51,7 +51,7 @@ impl XorShift64 {
     }
 
     /// 次の乱数を返す。
-    #[allow(
+    #[expect(
         clippy::should_implement_trait,
         reason = "設計で定めた乱数生成APIのため"
     )]

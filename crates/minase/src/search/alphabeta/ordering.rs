@@ -937,7 +937,6 @@ impl<'a> QuietPiece<'a> {
 }
 
 /// 移動元ごとの不変情報を使い、履歴の読み出しと採点は各手について行う。
-#[allow(clippy::too_many_arguments)]
 fn quiet_move_ordering_value(
     position: &Position,
     generator: &MoveGenerator,

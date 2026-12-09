@@ -72,7 +72,10 @@ fn forfeit(plies: u32, loser: Color, reason: EngineFailure) -> PlayedGame {
 /// 起動や通信の失敗はその側の反則負けとし、停止要求を検出した場合は`None`を返す。
 /// ネットの報告形式の誤りと不一致は、反則負けにせず原因と側を保持して返す。
 /// 理由は`docs/adr/compare-commits-as-separate-engine-processes-and-pin-networks-by-checksum.md`にある。
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "公開APIで開始局面と着手履歴、両エンジンの設定と種、対局の停止条件を個別に指定する"
+)]
 pub fn play_game(
     game: Game,
     usi_history: Vec<String>,
@@ -176,7 +179,10 @@ pub fn play_game(
 
 /// 初期化済みの両エンジンで対局を進める。`started`はエンジンの起動前に取った実時刻。
 /// `play_game`の入口で取った値を記録まで渡す。ここで取り直すと、起動にかかった時間が`wall_time_ns`に入らない。
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "起動済みの両エンジンを個別に可変借用し、探索制限と起動前の時刻を対局記録へ渡す"
+)]
 pub(super) fn play_started_game<L: Link>(
     mut game: Game,
     mut usi_history: Vec<String>,

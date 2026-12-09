@@ -72,7 +72,10 @@ fn default_concurrency(
 }
 
 /// 新規実行の条件を構成する。
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "CLIで解釈した対局条件と、既定設定の照会に必要な両エンジンの設定を個別に受け取る"
+)]
 pub(super) fn run_manifest(
     candidate: &PlayerConfig,
     baseline: &PlayerConfig,

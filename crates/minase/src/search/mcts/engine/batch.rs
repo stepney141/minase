@@ -85,7 +85,10 @@ impl<'a> Pipeline<'a> {
     }
 
     // 推論を受け取り、キャッシュと木に反映し、送信から反映完了までの1依頼あたりの時間を返す。
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "推論結果の反映先である木・キャッシュ・重複履歴と、往復時間の計測に使う時計を別々に借りる"
+    )]
     pub(super) fn receive(
         &mut self,
         driver: &mut Driver,

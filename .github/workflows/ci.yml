@@ -38,6 +38,12 @@ jobs:
         run: cargo fmt --all --check
       - name: Run clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Run clippy on workspace libraries and binaries without test features
+        run: cargo clippy --workspace --lib --bins -- -D warnings
+      - name: Run clippy with search-stats and tuning
+        run: cargo clippy -p minase --all-targets --features search-stats,tuning -- -D warnings
+      - name: Run clippy with embedded-pst-search
+        run: cargo clippy -p minase --all-targets --features embedded-pst-search -- -D warnings
       - name: Run workspace tests
         run: cargo test --workspace
       - name: Run trainer CUDA environment tests
@@ -95,6 +101,24 @@ jobs:
         run: cargo check --lib --target wasm32-unknown-unknown --no-default-features -p minase
       - name: Check minase library with embedded PST search
         run: cargo check --lib --target wasm32-unknown-unknown --no-default-features --features embedded-pst-search -p minase
+
+  msrv-minase-core:
+    name: Check minase-core MSRV
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: scripts/ci/check_msrv.sh minase-core
+
+  msrv-minase:
+    name: Check minase MSRV
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: scripts/ci/check_msrv.sh minase
 
   python:
     name: Python script and tool tests

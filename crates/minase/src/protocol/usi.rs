@@ -228,7 +228,10 @@ enum SearchEnd {
 }
 
 /// Outcome of handling one USI command line while no search is active.
-#[allow(clippy::large_enum_variant)] // 探索依頼をヒープへ移さずに所有権を渡す。
+#[expect(
+    clippy::large_enum_variant,
+    reason = "探索依頼をヒープへ移さずに所有権を渡す。"
+)]
 pub enum IdleAction {
     /// Remain idle and wait for the next command.
     Continue,
@@ -1859,7 +1862,10 @@ fn write_pv_lines(
 /// 経過時間0なら毎秒ノード数（nps）は0とする。
 /// 読み筋は探索開始時の局面から順に進めながらlishogi系のUSI表記へ変換する。
 /// 完了時の追加出力は[`write_final_info_if_deeper`]に従う。
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "反復中・完了時のどちらからも、読み筋を借用したままUSIの出力項目と下界の有無を指定する"
+)]
 fn write_info(
     output: &mut dyn Write,
     context: &SearchContext,
@@ -1902,7 +1908,6 @@ fn write_info(
 /// 途中結果を採用した場合は、`info string partial`に続けて先頭の読み筋を1行だけ出し、
 /// 完了深さ+1と`partial_score`の下界を`lowerbound`つきで示す。
 /// この行にも、MultiPVの設定値が2以上なら`multipv 1`を付ける。
-#[allow(clippy::too_many_arguments)]
 fn write_final_info_if_deeper(
     output: &mut dyn Write,
     context: &mut SearchContext,

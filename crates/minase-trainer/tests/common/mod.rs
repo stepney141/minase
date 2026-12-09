@@ -1,4 +1,7 @@
-#![allow(dead_code)]
+#![expect(
+    dead_code,
+    reason = "統合テストごとに使う局面・データセット・学習の補助が異なる"
+)]
 
 #[path = "mnsd.rs"]
 pub mod mnsd;

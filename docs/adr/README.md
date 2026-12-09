@@ -243,7 +243,7 @@ A型は、王の位置で条件付けず、盤上の全部の駒の駒状態と�
 - 2026年10月14日 [教師データを対局単位の連鎖で記録するMNSDの1形式にまとめる](archive/record-teacher-data-as-chained-games.md)（置き換え済み）
 - 2026年10月14日 [教師データの着手を整列した合法手の番号で表し、方策を量子化した確率で持つ](index-moves-into-sorted-legal-moves-and-store-policies-as-probabilities.md)
 - 2026年10月14日 [詰み帯、捕獲または成りの最善手、および対局内の再出現の局面を、除外の理由を付けて教師データに記録する](record-excluded-positions-with-a-reason.md)
-- 2026年10月14日 [`unsafe`は学習器のGPUの処理だけに許し、エンジンとライブラリでは禁じ続ける](allow-unsafe-only-in-the-trainer-gpu-code.md)
+- 2026年10月14日 [`unsafe`は学習器のGPUの処理だけに許し、エンジンとライブラリでは禁じ続ける](archive/allow-unsafe-only-in-the-trainer-gpu-code.md)（置き換え済み）
 - 2026年10月14日 [AlphaZero型探索の自己対局は1,000手で打ち切り、打ち切った対局を学習データから除く](archive/discard-zero-self-play-games-that-reach-1000-plies.md)（置き換え済み）
 - 2026年10月15日 [反復による勝敗を、詰み帯の内側の専用の帯で表し、置換表の打ち切りに使わない](reserve-a-path-dependent-band-for-repetition-outcomes.md)
 - 2026年10月15日 [R2とR3が禁じる着手を探索木の中で読まず、禁止手しかない局面を負けとする](skip-forbidden-repetition-moves-inside-the-tree.md)
@@ -474,3 +474,5 @@ A型は、王の位置で条件付けず、盤上の全部の駒の駒状態と�
 - 2026年12月3日 [履歴の表と補正表は対局内で持ち越し、ファイルからネットを読む探索器は、それらを構築の時点ではなく準備の時点で確保する](carry-histories-within-a-game-and-allocate-them-when-the-native-searcher-is-prepared.md)
 - 2026年12月4日 [NNUEの教師の生成では、記録しない手を少ないノード数で指して対局を増やす方式を標準にしない](do-not-play-unrecorded-teacher-moves-with-cheap-searches.md)
 - 2026年12月5日 [NNUEの教師の生成では、3つの処理を外した教師との比較の後も、王手の局面の除外、開始局面の選別、および評価値による打ち切りを続ける](keep-the-three-teacher-generation-filters-after-the-comparison-without-them.md)
+- 2026年12月9日 [lintの抑制には理由を必須にし、`#[allow]`ではなく`#[expect]`で書く](require-reasons-on-lint-suppressions-and-write-them-as-expect.md)
+- 2026年12月9日 [`unsafe`は学習器の3つの`gpu`モジュールのうち許可を明示したモジュールにだけ書き、lintで強制する](allow-unsafe-only-in-explicitly-permitted-trainer-gpu-modules.md)

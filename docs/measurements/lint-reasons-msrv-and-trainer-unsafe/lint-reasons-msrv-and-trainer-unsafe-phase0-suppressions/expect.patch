@@ -1,0 +1,612 @@
+diff --git a/crates/minase-core/src/promotion.rs b/crates/minase-core/src/promotion.rs
+index 3adcf727..2b490531 100644
+--- a/crates/minase-core/src/promotion.rs
++++ b/crates/minase-core/src/promotion.rs
+@@ -94,7 +94,7 @@ impl MoveRules {
+     /// promotion status (applicable under [`PromotionRule::P1`], [`PromotionRule::P2`], and
+     /// [`Self::p5`]). For full rule definitions, see the
+     /// [chu shogi rules specification](https://github.com/stepney141/minase/blob/master/docs/rules/chu-shogi.md).
+-    #[allow(clippy::too_many_arguments)]
++    #[expect(clippy::too_many_arguments, reason = "phase 0 measurement")]
+     pub fn promotion_choice_for(
+         self,
+         color: Color,
+diff --git a/crates/minase-core/src/rng.rs b/crates/minase-core/src/rng.rs
+index 13b0f847..6d7e8ff7 100644
+--- a/crates/minase-core/src/rng.rs
++++ b/crates/minase-core/src/rng.rs
+@@ -51,7 +51,7 @@ impl XorShift64 {
+     }
+ 
+     /// 次の乱数を返す。
+-    #[allow(
++    #[expect(
+         clippy::should_implement_trait,
+         reason = "設計で定めた乱数生成APIのため"
+     )]
+diff --git a/crates/minase-trainer/src/data/shuffle.rs b/crates/minase-trainer/src/data/shuffle.rs
+index 17d96fd5..21c8cd59 100644
+--- a/crates/minase-trainer/src/data/shuffle.rs
++++ b/crates/minase-trainer/src/data/shuffle.rs
+@@ -121,7 +121,7 @@ impl BucketAssigner {
+     }
+ 
+     /// 次の局面のbucket番号を返す。
+-    #[allow(clippy::should_implement_trait)]
++    #[expect(clippy::should_implement_trait, reason = "phase 0 measurement")]
+     pub fn next(&mut self) -> u32 {
+         bounded(&mut self.state, u64::from(self.buckets)) as u32
+     }
+diff --git a/crates/minase-trainer/tests/common/mnsd.rs b/crates/minase-trainer/tests/common/mnsd.rs
+index 39897d19..8e8453fb 100644
+--- a/crates/minase-trainer/tests/common/mnsd.rs
++++ b/crates/minase-trainer/tests/common/mnsd.rs
+@@ -1,4 +1,4 @@
+-#![allow(dead_code)]
++#![expect(dead_code, reason = "phase 0 measurement")]
+ use super::{Outcome, Sample};
+ use minase::training::records::{
+     Entry, Exclusion, GameRecord, Header, Origin, Outcome as GameOutcome, Policy, Value, Writer,
+diff --git a/crates/minase-trainer/tests/common/mod.rs b/crates/minase-trainer/tests/common/mod.rs
+index 00dcd466..ca63d130 100644
+--- a/crates/minase-trainer/tests/common/mod.rs
++++ b/crates/minase-trainer/tests/common/mod.rs
+@@ -1,4 +1,4 @@
+-#![allow(dead_code)]
++#![expect(dead_code, reason = "phase 0 measurement")]
+ 
+ #[path = "mnsd.rs"]
+ pub mod mnsd;
+diff --git a/crates/minase-trainer/tests/fm_train.rs b/crates/minase-trainer/tests/fm_train.rs
+index 1b60fc74..2541ec1c 100644
+--- a/crates/minase-trainer/tests/fm_train.rs
++++ b/crates/minase-trainer/tests/fm_train.rs
+@@ -1,7 +1,7 @@
+ //! FM学習の数式、固定PST、再現性、出力と拒否条件を検証する。
+ use minase_trainer::data::{Outcome, Sample};
+ #[path = "common/checkpoint.rs"]
+-#[allow(dead_code)]
++#[expect(dead_code, reason = "phase 0 measurement")]
+ mod checkpoint_contract;
+ mod common;
+ #[path = "fm_train/fixture.rs"]
+diff --git a/crates/minase-trainer/tests/joint_train.rs b/crates/minase-trainer/tests/joint_train.rs
+index 29b49e2e..918d724d 100644
+--- a/crates/minase-trainer/tests/joint_train.rs
++++ b/crates/minase-trainer/tests/joint_train.rs
+@@ -3,7 +3,7 @@ use minase_trainer::data::{Outcome, Sample};
+ #[path = "joint_train/algebra.rs"]
+ mod algebra;
+ #[path = "common/checkpoint.rs"]
+-#[allow(dead_code)]
++#[expect(dead_code, reason = "phase 0 measurement")]
+ mod checkpoint_contract;
+ mod common;
+ #[path = "joint_train/fixture.rs"]
+diff --git a/crates/minase-trainer/tests/pst.rs b/crates/minase-trainer/tests/pst.rs
+index 76132722..d9fd1b50 100644
+--- a/crates/minase-trainer/tests/pst.rs
++++ b/crates/minase-trainer/tests/pst.rs
+@@ -1,7 +1,7 @@
+ //! PST学習の契約を、独立な損失の定義、鏡映、更新、保存の性質から検証する。
+ use minase_trainer::data::{Outcome, Sample};
+ #[path = "common/checkpoint.rs"]
+-#[allow(dead_code)]
++#[expect(dead_code, reason = "phase 0 measurement")]
+ mod checkpoint_contract;
+ mod common;
+ 
+diff --git a/crates/minase-trainer/tests/pst_train.rs b/crates/minase-trainer/tests/pst_train.rs
+index 600fec90..e4a1a99f 100644
+--- a/crates/minase-trainer/tests/pst_train.rs
++++ b/crates/minase-trainer/tests/pst_train.rs
+@@ -1,6 +1,6 @@
+ //! pst trainの引数、端数バッチ、再開と成果物を合成MNSDで検証する。
+ #[path = "common/checkpoint.rs"]
+-#[allow(dead_code)]
++#[expect(dead_code, reason = "phase 0 measurement")]
+ mod checkpoint_contract;
+ mod common;
+ use clap::Parser;
+diff --git a/crates/minase/src/bin/minase/match_runner/manifest.rs b/crates/minase/src/bin/minase/match_runner/manifest.rs
+index e70f57dd..49fa3f37 100644
+--- a/crates/minase/src/bin/minase/match_runner/manifest.rs
++++ b/crates/minase/src/bin/minase/match_runner/manifest.rs
+@@ -72,7 +72,7 @@ fn default_concurrency(
+ }
+ 
+ /// 新規実行の条件を構成する。
+-#[allow(clippy::too_many_arguments)]
++#[expect(clippy::too_many_arguments, reason = "phase 0 measurement")]
+ pub(super) fn run_manifest(
+     candidate: &PlayerConfig,
+     baseline: &PlayerConfig,
+diff --git a/crates/minase/src/bin/minase/match_runner/scheduler.rs b/crates/minase/src/bin/minase/match_runner/scheduler.rs
+index 3c807b44..5945de38 100644
+--- a/crates/minase/src/bin/minase/match_runner/scheduler.rs
++++ b/crates/minase/src/bin/minase/match_runner/scheduler.rs
+@@ -65,7 +65,7 @@ impl Drop for StopWorkersOnDrop<'_> {
+ ///
+ /// 継続判定と完了処理は進捗 `state` を共有する。失敗や打ち切りの後はワーカー
+ /// 全員を停止・回収し、結果の通信路に残った失敗だけを拾う。
+-#[allow(clippy::too_many_arguments)]
++#[expect(clippy::too_many_arguments, reason = "phase 0 measurement")]
+ pub(super) fn run_worker_pool<S>(
+     concurrency: usize,
+     mut pending_jobs: VecDeque<u64>,
+diff --git a/crates/minase/src/bin/minase/match_runner/summary.rs b/crates/minase/src/bin/minase/match_runner/summary.rs
+index 89918fca..e9f5960f 100644
+--- a/crates/minase/src/bin/minase/match_runner/summary.rs
++++ b/crates/minase/src/bin/minase/match_runner/summary.rs
+@@ -106,7 +106,7 @@ pub(super) fn print_elo_summary(
+ }
+ 
+ /// 1ペアを番号順の統計へ取り込み、逐次検定を継続するかを返す。
+-#[allow(clippy::too_many_arguments)]
++#[expect(clippy::too_many_arguments, reason = "phase 0 measurement")]
+ pub(super) fn integrate_pair_statistics(
+     pair: CompletedPair,
+     results: &mut [u64; 5],
+diff --git a/crates/minase/src/bin/minase/selfplay_gen/output.rs b/crates/minase/src/bin/minase/selfplay_gen/output.rs
+index 648aa8cb..cb34eb47 100644
+--- a/crates/minase/src/bin/minase/selfplay_gen/output.rs
++++ b/crates/minase/src/bin/minase/selfplay_gen/output.rs
+@@ -242,7 +242,7 @@ pub(super) struct GenerationConditions {
+ }
+ 
+ impl GenerationConditions {
+-    #[allow(clippy::too_many_arguments)]
++    #[expect(clippy::too_many_arguments, reason = "phase 0 measurement")]
+     pub(super) fn new(
+         rules: Rules,
+         generation_commit: String,
+@@ -500,9 +500,9 @@ struct ChunkSummary {
+ pub(super) struct RunReport {
+     pub(super) statistics: Statistics,
+     pub(super) recorded: RecordedStatistics,
+-    #[cfg_attr(not(test), allow(dead_code))]
++    #[cfg_attr(not(test), expect(dead_code, reason = "phase 0 measurement"))]
+     pub(super) generated_games: u64,
+-    #[cfg_attr(not(test), allow(dead_code))]
++    #[cfg_attr(not(test), expect(dead_code, reason = "phase 0 measurement"))]
+     pub(super) committed_games: u64,
+     pub(super) chunks_reused: u32,
+     generated_statistics: Statistics,
+@@ -817,7 +817,7 @@ impl Drop for StopWorkersOnDrop<'_> {
+     }
+ }
+ 
+-#[allow(clippy::too_many_arguments)]
++#[expect(clippy::too_many_arguments, reason = "phase 0 measurement")]
+ fn generate_chunks(
+     directory: &Path,
+     conditions: &GenerationConditions,
+diff --git a/crates/minase/src/eval/mod.rs b/crates/minase/src/eval/mod.rs
+index 43f1dc60..669ff23b 100644
+--- a/crates/minase/src/eval/mod.rs
++++ b/crates/minase/src/eval/mod.rs
+@@ -13,7 +13,7 @@ pub mod nnue;
+ #[doc(hidden)]
+ pub mod piece_values;
+ // 比較用PSTと、フィーチャなしでも差分更新の内部APIを保持する。
+-#[allow(dead_code)]
++#[expect(dead_code, reason = "phase 0 measurement")]
+ pub mod pst;
+ pub(crate) mod search;
+ 
+diff --git a/crates/minase/src/harness/game.rs b/crates/minase/src/harness/game.rs
+index 516a47cf..b5dc7d8b 100644
+--- a/crates/minase/src/harness/game.rs
++++ b/crates/minase/src/harness/game.rs
+@@ -72,7 +72,7 @@ fn forfeit(plies: u32, loser: Color, reason: EngineFailure) -> PlayedGame {
+ /// 起動や通信の失敗はその側の反則負けとし、停止要求を検出した場合は`None`を返す。
+ /// ネットの報告形式の誤りと不一致は、反則負けにせず原因と側を保持して返す。
+ /// 理由は`docs/adr/compare-commits-as-separate-engine-processes-and-pin-networks-by-checksum.md`にある。
+-#[allow(clippy::too_many_arguments)]
++#[expect(clippy::too_many_arguments, reason = "phase 0 measurement")]
+ pub fn play_game(
+     game: Game,
+     usi_history: Vec<String>,
+@@ -176,7 +176,7 @@ pub fn play_game(
+ 
+ /// 初期化済みの両エンジンで対局を進める。`started`はエンジンの起動前に取った実時刻。
+ /// `play_game`の入口で取った値を記録まで渡す。ここで取り直すと、起動にかかった時間が`wall_time_ns`に入らない。
+-#[allow(clippy::too_many_arguments)]
++#[expect(clippy::too_many_arguments, reason = "phase 0 measurement")]
+ pub(super) fn play_started_game<L: Link>(
+     mut game: Game,
+     mut usi_history: Vec<String>,
+diff --git a/crates/minase/src/harness/pair.rs b/crates/minase/src/harness/pair.rs
+index d5d2953c..f1468259 100644
+--- a/crates/minase/src/harness/pair.rs
++++ b/crates/minase/src/harness/pair.rs
+@@ -119,7 +119,7 @@ pub fn record_game_failure(game: PlayedGame, counts: &mut FailureCounts) {
+ /// どちらかの局が開始手順を含む手数上限に達したペアは分類を`None`にし、統計から除く。
+ /// 得点と異常の扱いは[`half_points`]に従う。
+ /// どちらの局でもネットの報告が記録と異なる場合は、その原因を返してペアを保存しない。
+-#[allow(clippy::too_many_arguments)]
++#[expect(clippy::too_many_arguments, reason = "phase 0 measurement")]
+ pub fn run_pair(
+     rules: Rules,
+     rules_text: &str,
+diff --git a/crates/minase/src/harness/records/convert.rs b/crates/minase/src/harness/records/convert.rs
+index f40c8995..f96979c0 100644
+--- a/crates/minase/src/harness/records/convert.rs
++++ b/crates/minase/src/harness/records/convert.rs
+@@ -108,7 +108,7 @@ fn termination_record(game: PlayedGame) -> TerminationRecord {
+ 
+ /// 1局の終局結果と収集済み着手をまとめる。
+ /// `wall_time_ns`は起動前の`started`からの実時間であり、`Link`が返す時刻では測らない。
+-#[allow(clippy::too_many_arguments)]
++#[expect(clippy::too_many_arguments, reason = "phase 0 measurement")]
+ pub(in crate::harness) fn recorded_game<L: Link>(
+     played: PlayedGame,
+     candidate_color: Color,
+diff --git a/crates/minase/src/protocol/engine.rs b/crates/minase/src/protocol/engine.rs
+index 070edd49..a6c96464 100644
+--- a/crates/minase/src/protocol/engine.rs
++++ b/crates/minase/src/protocol/engine.rs
+@@ -54,7 +54,7 @@ pub enum EngineLifecycle {
+ ///
+ /// Search control and read-only queries (such as USI `moves`, `state`, and `d`) are intentionally
+ /// excluded; protocol adapters inspect [`Engine::game`] directly and drive [`crate::search`].
+-#[allow(clippy::large_enum_variant)] // 確定設計の値型境界を保ち、未要求の間接化を避ける。
++#[expect(clippy::large_enum_variant, reason = "phase 0 measurement")] // 確定設計の値型境界を保ち、未要求の間接化を避ける。
+ #[derive(Clone, PartialEq, Eq, Debug)]
+ pub enum EngineCommand {
+     /// Validates `codes` with [`Rules::from_codes`] and replaces the pending rules for the next
+diff --git a/crates/minase/src/protocol/usi.rs b/crates/minase/src/protocol/usi.rs
+index 59972324..39a950bb 100644
+--- a/crates/minase/src/protocol/usi.rs
++++ b/crates/minase/src/protocol/usi.rs
+@@ -228,7 +228,7 @@ enum SearchEnd {
+ }
+ 
+ /// Outcome of handling one USI command line while no search is active.
+-#[allow(clippy::large_enum_variant)] // 探索依頼をヒープへ移さずに所有権を渡す。
++#[expect(clippy::large_enum_variant, reason = "phase 0 measurement")] // 探索依頼をヒープへ移さずに所有権を渡す。
+ pub enum IdleAction {
+     /// Remain idle and wait for the next command.
+     Continue,
+@@ -1859,7 +1859,7 @@ fn write_pv_lines(
+ /// 経過時間0なら毎秒ノード数（nps）は0とする。
+ /// 読み筋は探索開始時の局面から順に進めながらlishogi系のUSI表記へ変換する。
+ /// 完了時の追加出力は[`write_final_info_if_deeper`]に従う。
+-#[allow(clippy::too_many_arguments)]
++#[expect(clippy::too_many_arguments, reason = "phase 0 measurement")]
+ fn write_info(
+     output: &mut dyn Write,
+     context: &SearchContext,
+@@ -1902,7 +1902,7 @@ fn write_info(
+ /// 途中結果を採用した場合は、`info string partial`に続けて先頭の読み筋を1行だけ出し、
+ /// 完了深さ+1と`partial_score`の下界を`lowerbound`つきで示す。
+ /// この行にも、MultiPVの設定値が2以上なら`multipv 1`を付ける。
+-#[allow(clippy::too_many_arguments)]
++#[expect(clippy::too_many_arguments, reason = "phase 0 measurement")]
+ fn write_final_info_if_deeper(
+     output: &mut dyn Write,
+     context: &mut SearchContext,
+diff --git a/crates/minase/src/search/alphabeta/correction.rs b/crates/minase/src/search/alphabeta/correction.rs
+index 61774cfe..16e44dee 100644
+--- a/crates/minase/src/search/alphabeta/correction.rs
++++ b/crates/minase/src/search/alphabeta/correction.rs
+@@ -69,7 +69,7 @@ impl Searcher<'_> {
+ 
+     /// 詰み帯と専用の帯の外で、境界と残差の条件を満たし、王駒に疑似利きが届かないノードだけを学習する。
+     /// 反復による勝敗は経路に依存し、静的評価の誤差ではないため補正履歴に取り込まない。
+-    #[allow(clippy::too_many_arguments)]
++    #[expect(clippy::too_many_arguments, reason = "phase 0 measurement")]
+     pub(super) fn update_correction(
+         &mut self,
+         position: &Position,
+@@ -448,7 +448,7 @@ pub(super) fn correction_from_weighted_sum(weighted_sum: i64, pawn: i32) -> i32
+ }
+ 
+ /// 残差、深さ、および境界から、全表へ渡す更新量を求める。
+-#[allow(clippy::too_many_arguments)]
++#[expect(clippy::too_many_arguments, reason = "phase 0 measurement")]
+ pub(super) fn correction_update_bonus(
+     difference: i32,
+     depth: u32,
+diff --git a/crates/minase/src/search/alphabeta/deepening.rs b/crates/minase/src/search/alphabeta/deepening.rs
+index caa6c518..c173fd87 100644
+--- a/crates/minase/src/search/alphabeta/deepening.rs
++++ b/crates/minase/src/search/alphabeta/deepening.rs
+@@ -143,7 +143,7 @@ pub(super) fn auxiliary_depths(worker_index: usize, depth_limit: u32) -> impl It
+ /// ことは保証しない。
+ /// 秒読みつき時計の探索と固定時間だけを指定した探索では、[`super::time::uses_partial_results`]に従い、
+ /// N＝1の場合だけ`adopt_partial`で根の順序と途中結果の採用を有効にする。
+-#[allow(clippy::too_many_arguments)]
++#[expect(clippy::too_many_arguments, reason = "phase 0 measurement")]
+ pub(super) fn run_main_worker(
+     weights: SearchWeights<'_>,
+     position: &Position,
+@@ -208,7 +208,7 @@ pub(super) fn run_main_worker(
+ /// 詰みの早期停止はN本目が3手以内の勝ち、または1本目がちょうど2手の負けのときに限る
+ /// （Stockfish 5c4cef0b `src/search.cpp:592-624`）。途中結果はN＝1だけで採用する。
+ /// 設計判断の理由は`docs/adr/search-alphabeta-multipv-by-repeating-the-root-search-and-keep-only-complete-iterations.md`にある。
+-#[allow(clippy::too_many_arguments)]
++#[expect(clippy::too_many_arguments, reason = "phase 0 measurement")]
+ pub(super) fn run_main_worker_with_iteration_hook(
+     weights: SearchWeights<'_>,
+     position: &Position,
+@@ -485,7 +485,7 @@ pub(super) fn main_worker_outcome(
+ /// 窓外れは読み直してから同じ反復の最善手、評価値、深さ、主変化を1組で保持する。
+ /// 深さを飛ばしても、実際に始める反復ごとにincreaseDepthの共有状態を1回だけ回数へ反映する。
+ /// 深さ上限を完了すると自分の処理を終え、他ワーカーへ深さ完了の停止を通知しない。
+-#[allow(clippy::too_many_arguments)]
++#[expect(clippy::too_many_arguments, reason = "phase 0 measurement")]
+ pub(super) fn run_auxiliary_worker(
+     weights: SearchWeights<'_>,
+     position: &Position,
+diff --git a/crates/minase/src/search/alphabeta/engine.rs b/crates/minase/src/search/alphabeta/engine.rs
+index b0a01582..c42b1dcd 100644
+--- a/crates/minase/src/search/alphabeta/engine.rs
++++ b/crates/minase/src/search/alphabeta/engine.rs
+@@ -268,7 +268,7 @@ impl Engine {
+     }
+ 
+     /// 評価源を検査して必要な表を確保し、状態を探索スレッドへ移す。
+-    #[allow(clippy::result_large_err)] // 失敗時も呼び出し側が探索状態を回収する。
++    #[expect(clippy::result_large_err, reason = "phase 0 measurement")] // 失敗時も呼び出し側が探索状態を回収する。
+     pub(in crate::search) fn start(
+         mut self,
+         snapshot: SearchSnapshot,
+diff --git a/crates/minase/src/search/alphabeta/negamax.rs b/crates/minase/src/search/alphabeta/negamax.rs
+index 45d15fc9..9d77e56c 100644
+--- a/crates/minase/src/search/alphabeta/negamax.rs
++++ b/crates/minase/src/search/alphabeta/negamax.rs
+@@ -897,7 +897,7 @@ impl Searcher<'_> {
+     /// さらに窓内なら、調整した深さで全窓の再探索を行う（Stockfish src/search.cpp:1410-1455）。
+     /// LMR対象外の全窓の再探索は通常深さのままとする。
+     /// `cut_node`は親ノードの値であり、子へは[`child_cut_node`]の規則で渡す。
+-    #[allow(clippy::too_many_arguments)]
++    #[expect(clippy::too_many_arguments, reason = "phase 0 measurement")]
+     pub(super) fn search_move(
+         &mut self,
+         position: &mut Position,
+diff --git a/crates/minase/src/search/alphabeta/ordering.rs b/crates/minase/src/search/alphabeta/ordering.rs
+index 271b3c38..872799e5 100644
+--- a/crates/minase/src/search/alphabeta/ordering.rs
++++ b/crates/minase/src/search/alphabeta/ordering.rs
+@@ -937,7 +937,7 @@ impl<'a> QuietPiece<'a> {
+ }
+ 
+ /// 移動元ごとの不変情報を使い、履歴の読み出しと採点は各手について行う。
+-#[allow(clippy::too_many_arguments)]
++#[expect(clippy::too_many_arguments, reason = "phase 0 measurement")]
+ fn quiet_move_ordering_value(
+     position: &Position,
+     generator: &MoveGenerator,
+diff --git a/crates/minase/src/search/alphabeta/root.rs b/crates/minase/src/search/alphabeta/root.rs
+index bd1e171e..a5c99d8e 100644
+--- a/crates/minase/src/search/alphabeta/root.rs
++++ b/crates/minase/src/search/alphabeta/root.rs
+@@ -535,7 +535,7 @@ impl Searcher<'_> {
+     /// 候補の除外、窓、前回の読み筋、詰みを探す印、およびfail highの規則は[`Self::search_iteration`]に従う。
+     /// 中断された場合は`None`を返し、呼び出し側がその反復の全N本を捨てる。
+     /// 根の限定探索の値を保存しない理由は`docs/adr/search-alphabeta-multipv-by-repeating-the-root-search-and-keep-only-complete-iterations.md`にある。
+-    #[allow(clippy::too_many_arguments)]
++    #[expect(clippy::too_many_arguments, reason = "phase 0 measurement")]
+     pub(super) fn search_root(
+         &mut self,
+         position: &Position,
+diff --git a/crates/minase/src/search/alphabeta/searcher.rs b/crates/minase/src/search/alphabeta/searcher.rs
+index 0cff475b..7a3813e6 100644
+--- a/crates/minase/src/search/alphabeta/searcher.rs
++++ b/crates/minase/src/search/alphabeta/searcher.rs
+@@ -98,7 +98,7 @@ impl RepetitionHistory {
+ }
+ 
+ /// ワーカー固有の探索状態を構築する。
+-#[allow(clippy::too_many_arguments)]
++#[expect(clippy::too_many_arguments, reason = "phase 0 measurement")]
+ pub(super) fn new_searcher<'a>(
+     weights: SearchWeights<'a>,
+     position: &Position,
+@@ -216,10 +216,10 @@ pub(super) struct MoveRecord {
+     /// 指した手。
+     pub(super) mv: Move,
+     /// 着手前の盤上の駒。所有者と成りの状態を含む。
+-    #[allow(dead_code)]
++    #[expect(dead_code, reason = "phase 0 measurement")]
+     pub(super) piece: PieceCode,
+     /// 捕獲履歴の添字に使う被捕獲駒種。静かな手では`None`。
+-    #[allow(dead_code)]
++    #[expect(dead_code, reason = "phase 0 measurement")]
+     pub(super) captured: Option<PieceKind>,
+ }
+ 
+diff --git a/crates/minase/src/search/alphabeta/team.rs b/crates/minase/src/search/alphabeta/team.rs
+index 2e7052c1..27de6aa7 100644
+--- a/crates/minase/src/search/alphabeta/team.rs
++++ b/crates/minase/src/search/alphabeta/team.rs
+@@ -246,7 +246,7 @@ enum WorkerExecution<'progress, 'poll> {
+ /// 置換表の世代はワーカー生成前に探索ごとに1回だけ進める。
+ /// 全ワーカーの終了後に[`summarize_worker_outcomes`]で結果をまとめる。
+ /// scopeを抜けた後に外部停止を再確認せず、自然完了後の停止要求で記録済みの理由を上書きしない。
+-#[allow(clippy::too_many_arguments)]
++#[expect(clippy::too_many_arguments, reason = "phase 0 measurement")]
+ pub(in crate::search) fn run_search_team(
+     weights: SearchWeights<'_>,
+     position: &Position,
+@@ -289,7 +289,7 @@ pub(in crate::search) fn run_search_team(
+     )
+ }
+ 
+-#[allow(clippy::too_many_arguments)]
++#[expect(clippy::too_many_arguments, reason = "phase 0 measurement")]
+ pub(in crate::search) fn run_search_on_current_thread(
+     weights: SearchWeights<'_>,
+     snapshot: &SearchSnapshot,
+@@ -331,7 +331,7 @@ pub(in crate::search) fn run_search_on_current_thread(
+     .into_completion())
+ }
+ 
+-#[allow(clippy::too_many_arguments)]
++#[expect(clippy::too_many_arguments, reason = "phase 0 measurement")]
+ fn run_search_with_workers(
+     weights: SearchWeights<'_>,
+     position: &Position,
+diff --git a/crates/minase/src/search/alphabeta/tests/handle.rs b/crates/minase/src/search/alphabeta/tests/handle.rs
+index dec434ca..5e9f1ee2 100644
+--- a/crates/minase/src/search/alphabeta/tests/handle.rs
++++ b/crates/minase/src/search/alphabeta/tests/handle.rs
+@@ -63,7 +63,7 @@ fn current_thread_search_matches_the_threaded_single_worker() {
+ // 経過時間の値を除く全観測を比較する。
+ #[test]
+ fn search_with_node_limit_is_deterministic() {
+-    #[allow(clippy::type_complexity)]
++    #[expect(clippy::type_complexity, reason = "phase 0 measurement")]
+     fn run(
+         position: &Position,
+         limits: SearchLimits,
+diff --git a/crates/minase/src/search/alphabeta/tests/mod.rs b/crates/minase/src/search/alphabeta/tests/mod.rs
+index b165d153..9eba6f7a 100644
+--- a/crates/minase/src/search/alphabeta/tests/mod.rs
++++ b/crates/minase/src/search/alphabeta/tests/mod.rs
+@@ -791,7 +791,7 @@ fn start_with_clock(
+ }
+ 
+ /// 個別の探索入力をスナップショットへまとめて同期探索するテスト用ヘルパ。
+-#[allow(clippy::too_many_arguments)]
++#[expect(clippy::too_many_arguments, reason = "phase 0 measurement")]
+ fn run_search(
+     position: &Position,
+     rules: MoveRules,
+@@ -813,7 +813,7 @@ fn run_search(
+     )
+ }
+ 
+-#[allow(clippy::too_many_arguments)]
++#[expect(clippy::too_many_arguments, reason = "phase 0 measurement")]
+ fn run_search_with_histories(
+     position: &Position,
+     rules: MoveRules,
+@@ -940,7 +940,7 @@ fn drain_raw(handle: &SearchHandle) -> Vec<SearchEvent> {
+ }
+ 
+ /// イベント列を`Progress`の内訳と`Finished`へ分解する。
+-#[allow(clippy::type_complexity)]
++#[expect(clippy::type_complexity, reason = "phase 0 measurement")]
+ fn event_reports(
+     events: Vec<SearchEvent>,
+ ) -> (Vec<(u32, i32, u64, Duration, Vec<Move>)>, FinishedReport) {
+diff --git a/crates/minase/src/search/alphabeta/tests/null_move.rs b/crates/minase/src/search/alphabeta/tests/null_move.rs
+index d50fc067..41ea2726 100644
+--- a/crates/minase/src/search/alphabeta/tests/null_move.rs
++++ b/crates/minase/src/search/alphabeta/tests/null_move.rs
+@@ -44,7 +44,7 @@ fn shallow_null_window(board: &Position) -> (i32, i32) {
+     (beta - 1, beta)
+ }
+ 
+-#[allow(clippy::too_many_arguments)]
++#[expect(clippy::too_many_arguments, reason = "phase 0 measurement")]
+ fn run_candidate(
+     board: &Position,
+     depth: u32,
+diff --git a/crates/minase/src/search/alphabeta/tt.rs b/crates/minase/src/search/alphabeta/tt.rs
+index 4081a9f1..08da15d0 100644
+--- a/crates/minase/src/search/alphabeta/tt.rs
++++ b/crates/minase/src/search/alphabeta/tt.rs
+@@ -322,7 +322,7 @@ impl TranspositionTable {
+     /// 2ワーカーが同じ既存値から書き込み可と判断すると、浅い結果が後から公開されることも許容する。
+     /// 比較交換で再判定せず、助言語をRelaxedで書いた後に評価値の語をReleaseで公開する。
+     /// この競合の扱いは`docs/adr/store-static-evals-and-eval-only-records-in-two-word-tt-entries.md`に従う。
+-    #[allow(clippy::too_many_arguments)]
++    #[expect(clippy::too_many_arguments, reason = "phase 0 measurement")]
+     pub(super) fn store(
+         &self,
+         key: u64,
+diff --git a/crates/minase/src/search/handle.rs b/crates/minase/src/search/handle.rs
+index 865c98f2..3bf6f0b6 100644
+--- a/crates/minase/src/search/handle.rs
++++ b/crates/minase/src/search/handle.rs
+@@ -226,7 +226,7 @@ pub fn search(
+ /// Returns [`SearchError::InfiniteSynchronousSearch`] if `limits` is infinite and `on_poll` is
+ /// `None`, or [`SearchError::UnsupportedRoot`] if `nnue` does not support the root position's
+ /// royal piece configuration.
+-#[allow(clippy::too_many_arguments)]
++#[expect(clippy::too_many_arguments, reason = "phase 0 measurement")]
+ pub fn search_on_current_thread(
+     nnue: &Network,
+     snapshot: &SearchSnapshot,
+diff --git a/crates/minase/src/search/mcts/engine.rs b/crates/minase/src/search/mcts/engine.rs
+index a0cd1696..abee5406 100644
+--- a/crates/minase/src/search/mcts/engine.rs
++++ b/crates/minase/src/search/mcts/engine.rs
+@@ -486,7 +486,7 @@ impl Engine {
+         self.duplicate_history.clear();
+     }
+ 
+-    #[allow(clippy::result_large_err)]
++    #[expect(clippy::result_large_err, reason = "phase 0 measurement")]
+     pub(in crate::search) fn start(
+         self,
+         snapshot: SearchSnapshot,
+@@ -503,7 +503,7 @@ impl Engine {
+         )
+     }
+ 
+-    #[allow(clippy::result_large_err)]
++    #[expect(clippy::result_large_err, reason = "phase 0 measurement")]
+     fn start_with_clock(
+         mut self,
+         snapshot: SearchSnapshot,
+@@ -655,7 +655,7 @@ fn default_cache_dir(xdg_cache_home: Option<&OsStr>) -> PathBuf {
+ 
+ // `inputs`の2面を収集と推論で交互に使う。局面だけを使う`bench`では符号化しない。
+ // `time_per_leaf`は探索間で持ち越し、推論を伴うバッチを反映するたびに更新する。
+-#[allow(clippy::too_many_arguments)]
++#[expect(clippy::too_many_arguments, reason = "phase 0 measurement")]
+ pub(crate) fn run(
+     driver: &mut Driver,
+     evaluator: &mut (dyn Evaluator + Send),
+@@ -781,7 +781,7 @@ struct SearchLoop<'a, 'scope> {
+ }
+ 
+ impl<'a, 'scope> SearchLoop<'a, 'scope> {
+-    #[allow(clippy::too_many_arguments)]
++    #[expect(clippy::too_many_arguments, reason = "phase 0 measurement")]
+     fn new(
+         driver: &'a mut Driver,
+         pipeline: Pipeline<'scope>,
+diff --git a/crates/minase/src/search/mcts/engine/batch.rs b/crates/minase/src/search/mcts/engine/batch.rs
+index 361d3e38..17f6c5e9 100644
+--- a/crates/minase/src/search/mcts/engine/batch.rs
++++ b/crates/minase/src/search/mcts/engine/batch.rs
+@@ -85,7 +85,7 @@ impl<'a> Pipeline<'a> {
+     }
+ 
+     // 推論を受け取り、キャッシュと木に反映し、送信から反映完了までの1依頼あたりの時間を返す。
+-    #[allow(clippy::too_many_arguments)]
++    #[expect(clippy::too_many_arguments, reason = "phase 0 measurement")]
+     pub(super) fn receive(
+         &mut self,
+         driver: &mut Driver,
+diff --git a/crates/minase/src/search/params.rs b/crates/minase/src/search/params.rs
+index 3f9ff7fa..897b6a65 100644
+--- a/crates/minase/src/search/params.rs
++++ b/crates/minase/src/search/params.rs
+@@ -503,7 +503,7 @@ parameters! {
+     TimeAdvantage(time_advantage): 911, 0, 1000;
+     /// 因子分解機（FM）の評価補正に掛ける倍率。単位は1/1024であり、調整用ビルドの`Fm::correction`だけが参照する。
+     /// 倍率はSPSAで調整して重みに反映するため、係数の既定値は補正を等倍に保つ。
+-    #[cfg_attr(not(feature = "tuning"), allow(dead_code))]
++    #[cfg_attr(not(feature = "tuning"), expect(dead_code, reason = "phase 0 measurement"))]
+     FmScale(fm_scale): 1024, 0, 1024;
+ }
+ 
+diff --git a/crates/minase/src/search/searcher.rs b/crates/minase/src/search/searcher.rs
+index 73462821..470a074f 100644
+--- a/crates/minase/src/search/searcher.rs
++++ b/crates/minase/src/search/searcher.rs
+@@ -502,7 +502,7 @@ impl Searcher {
+     /// validation fails (for alpha-beta: prepared network, root royal-piece support, and
+     /// transposition table allocation; for PV-MCTS: prepared evaluator, unsupported depth limits,
+     /// and tree/configuration validation).
+-    #[allow(clippy::result_large_err)] // 再試行に必要な探索状態を所有権ごと返す。
++    #[expect(clippy::result_large_err, reason = "phase 0 measurement")] // 再試行に必要な探索状態を所有権ごと返す。
+     pub fn start(
+         self,
+         snapshot: SearchSnapshot,

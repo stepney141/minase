@@ -1,7 +1,7 @@
 //! FM学習の数式、固定PST、再現性、出力と拒否条件を検証する。
 use minase_trainer::data::{Outcome, Sample};
 #[path = "common/checkpoint.rs"]
-#[allow(dead_code)]
+#[expect(dead_code, reason = "共有の検査補助のうちFM学習に必要なものだけを使う")]
 mod checkpoint_contract;
 mod common;
 #[path = "fm_train/fixture.rs"]

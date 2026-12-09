@@ -130,10 +130,10 @@ fixtures! {
     TC4_BACK: "TC4-back", "k11/12/6p5/12/6I5/12/12/12/12/12/12/K11 b - 1 -", "6e6d 12a12b 6d6c 12b12a 6c6b 12a12b 6b6a 12b12a", None, None;
 }
 
-pub(super) const WL1: &[&Fixture] = &[&WL1_DEST, &WL1_MID, &WL1_IGUI, &WL1_DOUBLE, &WL1_FAR];
-pub(super) const WL2: &[&Fixture] = &[&WL2_NEW, &WL2_KIRIN_PLAIN, &WL2_NONKIRIN];
-pub(super) const WL3_WITH_RECORD: &[&Fixture] = &[&WL3_SOLE_RECORD, &WL3_VALUE_RECORD];
-pub(super) const WP1: &[&Fixture] = &[
+pub(super) static WL1: &[&Fixture] = &[&WL1_DEST, &WL1_MID, &WL1_IGUI, &WL1_DOUBLE, &WL1_FAR];
+pub(super) static WL2: &[&Fixture] = &[&WL2_NEW, &WL2_KIRIN_PLAIN, &WL2_NONKIRIN];
+pub(super) static WL3_WITH_RECORD: &[&Fixture] = &[&WL3_SOLE_RECORD, &WL3_VALUE_RECORD];
+pub(super) static WP1: &[&Fixture] = &[
     &WP_LANCE_ENTRY,
     &WP_LANCE,
     &WP_LANCE_CAPTURE,
@@ -229,7 +229,7 @@ type AbsoluteRow = (
     &'static str,
     &'static str,
 );
-const ABSOLUTE: &[AbsoluteRow] = &[
+static ABSOLUTE: &[AbsoluteRow] = &[
     ("L-B", &WL1_DEST, false, "5h9h", "L0=n L0+L4=n L1=0 L1+L2=0"),
     ("L-B", &WL1_DEST, true, "5h9h", "L0=n L0+L4=n L1=n L1+L2=n"),
     ("L-A", &WL1_DEST, false, "6g6f", "L0=0 L0+L4=n L1=n"),
@@ -534,7 +534,7 @@ pub(super) struct LgCase {
     pub(super) untransformed_jump: Option<Versions>,
 }
 
-pub(super) const L_G: &[LgCase] = &{
+pub(super) static L_G: &[LgCase] = &{
     use Versions as V;
     [
         LgCase {
@@ -595,7 +595,7 @@ pub(super) const L_G: &[LgCase] = &{
 };
 
 // witnesses.md 41–48. 付け喰いの行は p と p⁻ の両方で検査する。
-pub(super) const L_H: &[(&Fixture, &str, Versions)] = &[
+pub(super) static L_H: &[(&Fixture, &str, Versions)] = &[
     (&WL3_VALUE, "6h5g6f", Versions::PLAIN),
     (&WL3_VALUE, "6h6f", Versions::NONE),
     (&WL3_VALUE_PAWN, "6h5g6f", Versions::NONE),
@@ -606,7 +606,7 @@ pub(super) const L_H: &[(&Fixture, &str, Versions)] = &[
 ];
 
 // P-C/P-D の比較に使う着手。P-D-pawn は P5 では保留が残る。
-pub(super) const P_C: &[(&Fixture, &str)] = &[
+pub(super) static P_C: &[(&Fixture, &str)] = &[
     (&WP_LANCE_ENTRY, "6e6a"),
     (&WP_LANCE, "6b6a"),
     (&WP_LANCE_CAPTURE, "6b6a"),
@@ -618,7 +618,7 @@ pub(super) const P_C: &[(&Fixture, &str)] = &[
     (&WP_PROMOTED_LANCE, "6b6a"),
     (&WP_PROMOTED_GO, "6b6a"),
 ];
-pub(super) const P_D: &[(&Fixture, &str, bool)] = &[
+pub(super) static P_D: &[(&Fixture, &str, bool)] = &[
     (&WP_D, "7d7e", false),
     (&WP_D, "7d7c", false),
     (&WP_D_PAWN, "6c6b", true),

@@ -98,7 +98,10 @@ impl RepetitionHistory {
 }
 
 /// ワーカー固有の探索状態を構築する。
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "置換表・反復履歴の共有借用と、ワーカーごとに分割された履歴表の可変借用を区別する"
+)]
 pub(super) fn new_searcher<'a>(
     weights: SearchWeights<'a>,
     position: &Position,
@@ -216,10 +219,8 @@ pub(super) struct MoveRecord {
     /// 指した手。
     pub(super) mv: Move,
     /// 着手前の盤上の駒。所有者と成りの状態を含む。
-    #[allow(dead_code)]
     pub(super) piece: PieceCode,
     /// 捕獲履歴の添字に使う被捕獲駒種。静かな手では`None`。
-    #[allow(dead_code)]
     pub(super) captured: Option<PieceKind>,
 }
 
