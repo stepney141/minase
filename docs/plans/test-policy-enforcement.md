@@ -91,7 +91,7 @@
 
 先に完了している必要のある設計書はない。
 
-進行中の[テストの道具と実行環境を直す設計書](test-tooling-and-environments.md)は、本書と同じ`.github/workflows/ci.yml`とテストの手引きを変更し、CIにジョブを足す。
+進行中の[テストの道具と実行環境を直す設計書](archived/test-tooling-and-environments.md)は、本書と同じ`.github/workflows/ci.yml`とテストの手引きを変更し、CIにジョブを足す。
 どちらを先に進めてもよいが、次の3点を守る。
 後から`ci.yml`にジョブを足す側は、足すジョブに時間の上限を付ける。
 既存のジョブにステップを足した後は、そのジョブの所要時間を測り直して上限を決め直す。

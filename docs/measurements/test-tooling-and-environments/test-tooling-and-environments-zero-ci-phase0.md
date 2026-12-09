@@ -2,7 +2,7 @@
 
 ## 目的
 
-AlphaZero型の学習の道具（`tools/train/zero`、以下zero）のCPUで実行できるテストを、GitHub ActionsのCI（自動テスト）の独立したジョブで走らせたときの所要時間と資源を測り、[テストの道具と実行環境の設計書](../../plans/test-tooling-and-environments.md)のフェーズ0の基準（3回のジョブの時間の最大が10分以内）を満たすかを判定する。
+AlphaZero型の学習の道具（`tools/train/zero`、以下zero）のCPUで実行できるテストを、GitHub ActionsのCI（自動テスト）の独立したジョブで走らせたときの所要時間と資源を測り、[テストの道具と実行環境の設計書](../../plans/archived/test-tooling-and-environments.md)のフェーズ0の基準（3回のジョブの時間の最大が10分以内）を満たすかを判定する。
 
 ## コマンドライン
 

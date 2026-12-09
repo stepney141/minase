@@ -2,7 +2,7 @@
 
 ## 目的
 
-[テストの道具と実行環境の設計書](../../plans/test-tooling-and-environments.md)のフェーズ3の完了の条件を判定する。
+[テストの道具と実行環境の設計書](../../plans/archived/test-tooling-and-environments.md)のフェーズ3の完了の条件を判定する。
 評価関数の学習器は、CUDAの実行時コンパイラNVRTCがなければ`CompilerUnavailable`を、NVIDIAのドライバがなければ`DriverUnavailable`を返す。
 この2つのエラーは、ライブラリのない環境でしか確かめられないので、GitHub ActionsのCI(自動テスト)のランナーで実行する3件のテストを足した。
 本記録は、その3件がCIで成功することと、設計書が挙げる3つの誤り(変異)を入れるとCIが失敗することを確かめる。
