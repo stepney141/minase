@@ -10,11 +10,13 @@
 
 ## 状態
 
-現在の状態は進行中であり、2026年12月8日に起案し、2026年12月9日に着手した。
+本書は完了時点で凍結した記録であり、以後の変更を反映しない。現行の仕様はコードのコメントに、設計判断は[docs/adr/](../../adr/README.md)にある。
+状態は完了（採用）である。2026年12月8日に起案し、2026年12月9日に着手して、同じ日にフェーズ0〜3を終えた。
 起案の根拠は、2026年12月8日に行ったリポジトリの点検と、clippy、Cargo、およびRustの参照文書の確認（「参考資料」節）である。
-着手を妨げる未解決の前提はない。
-フェーズ0の測定のうち、抑制の構成ごとの状態と、宣言した最小対応版での検査は済んだ。構成によって発火が変わり`#[expect]`にできない外側の抑制は0件だったので、「設計判断」節の基準に従って`allow_attributes`を採る（[測定記録](../measurements/lint-reasons-msrv-and-trainer-unsafe/lint-reasons-msrv-and-trainer-unsafe-phase0-suppressions.md)）。宣言した版の検査では、`minase-core`の1.88での全ターゲットの2つの構成だけが、テストのコードにある9つの`const`の表を理由に通らなかった（[測定記録](../measurements/lint-reasons-msrv-and-trainer-unsafe/lint-reasons-msrv-and-trainer-unsafe-phase0-msrv.md)）。この9つの表をフェーズ2で`static`に直し、`rust-version`と依存は変えないことは、2026年12月9日の利用者の決定である。
-次の作業は、フェーズ0の残りである既存のCIのジョブ`rust`の所要時間の記録を終え、フェーズ1から3を進めることである。
+未解決の前提はない。
+フェーズ0の測定では、構成によって発火が変わり`#[expect]`にできない外側の抑制は0件だったので、「設計判断」節の基準に従って`allow_attributes`を採った（[測定記録](../../measurements/lint-reasons-msrv-and-trainer-unsafe/lint-reasons-msrv-and-trainer-unsafe-phase0-suppressions.md)）。宣言した版の検査では、`minase-core`の1.88での全ターゲットの2つの構成だけが、テストのコードにある9つの`const`の表を理由に通らなかった（[測定記録](../../measurements/lint-reasons-msrv-and-trainer-unsafe/lint-reasons-msrv-and-trainer-unsafe-phase0-msrv.md)）。この9つの表をフェーズ2で`static`に直し、`rust-version`と依存は変えないことは、2026年12月9日の利用者の決定である。
+完了条件はすべて満たした。各フェーズの完了の条件に挙げた変異は、名前を挙げたlint、構成、または理由で検査を失敗させた（[変異の記録](../../measurements/lint-reasons-msrv-and-trainer-unsafe/lint-reasons-msrv-and-trainer-unsafe-mutations.md)）。54件の抑制は、43件を`#[expect]`に、3件を条件つきの`#[expect]`にし、8件を削った（[扱いの記録](../../measurements/lint-reasons-msrv-and-trainer-unsafe/lint-reasons-msrv-and-trainer-unsafe-suppression-dispositions.md)）。更新した後の「マージ前の検査」はすべて成功し、作業ブランチのプルリクエストのCIでも全ジョブが成功した。足した2つのMSRVのジョブは最長のジョブ`rust`より短く、CIの全体の待ち時間は延びていない（[所要時間の記録](../../measurements/lint-reasons-msrv-and-trainer-unsafe/lint-reasons-msrv-and-trainer-unsafe-ci-job-times-after.md)）。
+抑制に理由を必須にして`#[expect]`で書く決定と、学習器の`unsafe`を許可を明示したモジュールに限る決定は、2本のADR（[抑制の理由](../../adr/require-reasons-on-lint-suppressions-and-write-them-as-expect.md)、[学習器の`unsafe`](../../adr/allow-unsafe-only-in-explicitly-permitted-trainer-gpu-modules.md)）へ移した。検査の手順は[テストの手引き](../../guides/testing-minase-rules.md)の「マージ前の検査」と[リリースの手引き](../../guides/release.md)へ、宣言した版を検査する規則は[教訓](../../lessons/verify-msrv-with-toolchain.md)へ移した。構成によって発火が変わる抑制の書き方はルートの`Cargo.toml`の`[workspace.lints.clippy]`のコメントに、学習器のlintの出どころは`crates/minase-trainer/Cargo.toml`の`[lints]`のコメントに、最小対応版の検査の構成は`scripts/ci/check_msrv.sh`にある。
 
 ## 目的
 
@@ -34,7 +36,7 @@
 - `Cargo.lock`は、依存のcrateの版を固定するファイルであり、`--locked`を付けたcargoはこのファイルを書き換えずに使う。
 - **unsafe**は、Rustのコンパイラによるメモリ安全性の検査の一部を外すキーワードであり、外した部分の安全は書き手が保証する。各`unsafe`ブロックの前に`// SAFETY:`で始まるコメントを置き、安全である前提を書く慣習がある。
 - **変異**は、検査が働くことを確かめるために一時的に入れる、規則に反する変更である。
-- **マージ前の検査**は、[テストの手引き](../guides/testing-minase-rules.md)の「マージ前の検査」節が定める、作業ブランチをmasterへマージする前に手元で実行するコマンドの一覧である。
+- **マージ前の検査**は、[テストの手引き](../../guides/testing-minase-rules.md)の「マージ前の検査」節が定める、作業ブランチをmasterへマージする前に手元で実行するコマンドの一覧である。
 
 ### 規則と現在の検査
 
@@ -52,12 +54,12 @@ CIのclippyは`--all-targets`の1つの構成しか検査していない。
 `#[expect]`を採ると、構成によって発火が変わる箇所で`unfulfilled_lint_expectations`が発火してビルドが失敗する状態になっても、CIで検査されない構成では見つからない。
 
 項目2で扱う最小対応版の規則にも、機械的な検査がない。
-[教訓](../lessons/verify-msrv-with-toolchain.md)は、`rust-version`を宣言または引き上げるときはその版のツールチェーンで全ターゲットを検査してから確定することを求める。
+[教訓](../../lessons/verify-msrv-with-toolchain.md)は、`rust-version`を宣言または引き上げるときはその版のツールチェーンで全ターゲットを検査してから確定することを求める。
 CIは最新の安定版だけでビルドするので、宣言より新しい言語機能や依存の版を使っても検出されない。
 clippyの`incompatible_msrv`は、標準ライブラリの関数の版だけを見て、言語の構文と依存のcrateを見ない。
 
 項目3の学習器の`unsafe`は、規則と実態がずれており、検査もない。
-[ADR](../adr/archive/allow-unsafe-only-in-the-trainer-gpu-code.md)は、`unsafe`を学習器のモジュール`nnue::gpu`に限り、各ブロックに前提を書くと定める。
+[ADR](../../adr/archive/allow-unsafe-only-in-the-trainer-gpu-code.md)は、`unsafe`を学習器のモジュール`nnue::gpu`に限り、各ブロックに前提を書くと定める。
 現在の`unsafe`ブロック30個は、`nnue::gpu`に加えて、ADRの後に作られた`nnue::layerstack::gpu`と`nnue::simple::gpu`の、合わせて7つのファイルにあり、すべてに`SAFETY:`のコメントがある。
 3つのモジュールのほかのファイル（GPUの処理の受け渡しを管理する`nnue/gpu/ring.rs`など）には`unsafe`がない。
 学習器の`[lints]`は`unsafe_code`を許しているので、どのファイルに`unsafe`を書いても検査は通る。
@@ -72,9 +74,9 @@ clippyの`incompatible_msrv`は、標準ライブラリの関数の版だけを�
 
 本書は次を扱わない。
 
-- clippyの設定ファイル`clippy.toml`は作らない。起案済みの[テストの方針を既定値と機械的な検査で強制する設計書](test-policy-enforcement.md)（以下、方針強制の設計書）の項目4が、時計の読み取りと待機を禁じるために作る。本書のどの項目も`clippy.toml`を要しない。
+- clippyの設定ファイル`clippy.toml`は作らない。起案済みの[テストの方針を既定値と機械的な検査で強制する設計書](../test-policy-enforcement.md)（以下、方針強制の設計書）の項目4が、時計の読み取りと待機を禁じるために作る。本書のどの項目も`clippy.toml`を要しない。
 - 引数の多い関数の引数を減らす改修はしない。`too_many_arguments`の抑制は、発火しないものを削り、残りに理由を書く。
-- 本番のコードに`#[cfg(test)]`を置かない規則の検査は、[本番のコードからテスト専用の項目を取り除く設計書](remove-test-only-code-from-production.md)が扱う。
+- 本番のコードに`#[cfg(test)]`を置かない規則の検査は、[本番のコードからテスト専用の項目を取り除く設計書](../remove-test-only-code-from-production.md)が扱う。
 - 学習器にMSRVを宣言しない。公開しないcrateであり、利用者の側の版の幅を保証する必要がない。
 - 宣言したMSRVの引き上げは、フェーズ0の結果で必要になった場合だけ利用者が決める。
 
@@ -82,7 +84,7 @@ clippyの`incompatible_msrv`は、標準ライブラリの関数の版だけを�
 
 先に完了している必要のある設計書はない。
 
-方針強制の設計書と、進行中の[テストの道具と実行環境を直す設計書](test-tooling-and-environments.md)は、本書と同じ`.github/workflows/ci.yml`とテストの手引きを変更する。
+方針強制の設計書と、進行中の[テストの道具と実行環境を直す設計書](../test-tooling-and-environments.md)は、本書と同じ`.github/workflows/ci.yml`とテストの手引きを変更する。
 これら2本と本書のどれを先にマージしてもよいが、後からマージする側が直前のmasterを取り込んで衝突を解き、方針強制の設計書の「依存関係」節の規則（正常な実行の最大の所要時間の2倍を5分単位に切り上げる）に従って、足すジョブとステップを足したジョブに時間の上限`timeout-minutes`を付ける。
 
 方針強制の設計書の項目4も、CIのclippyにフィーチャ`search-stats,tuning`と`embedded-pst-search`の構成を足すと定めている。
@@ -107,12 +109,12 @@ clippyの`incompatible_msrv`は、標準ライブラリの関数の版だけを�
 | SPSAの係数表の属性 | `search/params.rs`の係数表の中の属性は、理由を足しても1行に収める。SPSA（係数を自己対局で調整する手法）の結果をソースへ反映するコマンド`minase spsa apply`は、係数表の中の`#[`で始まる行を1行の属性として読み飛ばし、複数行の属性の続きの行を不正な行として拒否するからである。 | 属性を複数行に分ける案。`minase spsa apply`が係数表を読めなくなる。 |
 | 項目2の方式 | `scripts/ci/check_msrv.sh <crate名>`を1つ置く。スクリプトは`cargo metadata --no-deps`で指定したcrateの`rust-version`を読み、宣言がなければ失敗する。読んだ版のツールチェーンと、必要ならターゲット`wasm32-unknown-unknown`を`rustup`で導入し、「項目2の検査の構成」節に挙げた各構成で`--locked`を付けた`cargo check`を実行する。構成ごとの`RUSTFLAGS`はスクリプトが設定し、呼び出す側の環境に依存しない。1つの構成が失敗しても残りの構成を実行し、構成ごとの成否を表示したうえで、1つでも失敗があれば失敗で終わる。CIには`minase-core`と`minase`のそれぞれについてジョブ`msrv-minase-core`と`msrv-minase`を足し、`release.yml`では、タグの名前から決まるcrate（`minase-core-v`で始まるタグは`minase-core`、`v`で始まるタグは`minase`。既存の`scripts/release/release_checks.py`が判定する）について同じスクリプトを実行する。 | ワークフローに版を直接書く案。`rust-version`を変えたときにワークフローを書き換え忘れると、宣言と違う版を検査し続ける。`RUSTFLAGS`をCIのジョブの側でだけ設定する案は、手元のマージ前の検査でスクリプトを実行するときに`RUSTFLAGS`が設定されず、`.cargo/config.toml`の`target-cpu=native`がwasm32のビルドに渡って、CIと手元で結果が変わる。cargo-hackの`--rust-version`を使う案は、crateごとの版を読めるが、フィーチャの構成を別に書くことになり、検査の仕組みが2つになる。cargo-msrvは、ワークスペースへの対応がベータ版にしかない。 |
 | 項目2の依存の版 | `--locked`で、リポジトリの`Cargo.lock`の版をそのまま使う。 | lockを更新させる案。resolver 3（Cargoの依存解決の方式の第3版）はMSRVを考慮して依存の版を選ぶが、それが働くのは`Cargo.lock`を作るか更新するときだけである。CIが実際に使う依存の組を確かめるには、lockを固定する必要がある。 |
-| 宣言した版で通らないテストのコード（利用者の決定） | フェーズ0の検査で、`minase-core`の1.88での全ターゲットの構成が、`crates/minase-core/src/movegen/tests/relations/witnesses.rs`の9つの`const`の表を理由に通らなかった。表は`OnceLock`を持つ`static`の項目への参照を並べており、1.88は`const`の中のこの参照を拒否する。9つの表を`const`から`static`に直し、同じ構成が1.88で通ることを確かめる。 | `minase-core`の`rust-version`を上げる案は、原因がテストのコードの9行であり、crateの利用者が使える版の幅を狭める理由にならない。1.88の検査から全ターゲットの構成を外す案は、[教訓](../lessons/verify-msrv-with-toolchain.md)が求める全ターゲットの検査から外れる。 |
+| 宣言した版で通らないテストのコード（利用者の決定） | フェーズ0の検査で、`minase-core`の1.88での全ターゲットの構成が、`crates/minase-core/src/movegen/tests/relations/witnesses.rs`の9つの`const`の表を理由に通らなかった。表は`OnceLock`を持つ`static`の項目への参照を並べており、1.88は`const`の中のこの参照を拒否する。9つの表を`const`から`static`に直し、同じ構成が1.88で通ることを確かめる。 | `minase-core`の`rust-version`を上げる案は、原因がテストのコードの9行であり、crateの利用者が使える版の幅を狭める理由にならない。1.88の検査から全ターゲットの構成を外す案は、[教訓](../../lessons/verify-msrv-with-toolchain.md)が求める全ターゲットの検査から外れる。 |
 | 項目2のwasm32（利用者の決定） | `minase`を1.92で、`wasm32-unknown-unknown`（ブラウザで動かすためのWebAssemblyのターゲット）について、既存のCIのジョブ`rust-wasm`と同じ2つの構成で検査する。`crates/minase/README.md`は、`default-features = false`でwasm32向けにビルドできると書いているからである。`minase-core`も、`rust-wasm`と同じく1.88でwasm32の構成を検査する。 | ホストのターゲットだけを検査する案。README.mdの記述を宣言した版で保証できない。 |
 | 項目3の`unsafe`の範囲 | 学習器の`[lints.rust]`に`unsafe_code = "deny"`を足し、`unsafe`を含む7つのファイル（`nnue/gpu/device.rs`、`nnue/layerstack/gpu/`の`engine.rs`、`step.rs`、および`tests.rs`、`nnue/simple/gpu/`の`engine.rs`、`step.rs`、および`tests.rs`）の先頭にだけ、内側の属性`#![expect(unsafe_code, reason = "…")]`を付ける。内側の属性は、そのファイルのモジュールと、そのモジュールが宣言する子モジュールに及ぶ。この検査が保証するのは、許可を明示したモジュールとその子孫の外では`unsafe`を書けないことである。`unsafe`のないファイル（`nnue/gpu/ring.rs`など）には書けない。許可済みのモジュールに`unsafe`ブロックや子モジュールを足す変更と、新しいモジュールに理由つきの許可を足す変更は、検査では止めない。前者は`undocumented_unsafe_blocks`が前提のコメントを求め、後者は属性の差分としてレビューに現れる。`forbid`ではなく`deny`にするのは、`forbid`は内側の属性による許可も禁じるからである。 | 3つの`gpu`モジュールの宣言`mod gpu;`に属性を付ける案。各モジュールの中に`unsafe`が1か所以上あるので`#[expect]`は常に充足され、`unsafe`のない`ring.rs`などに新しく`unsafe`を書いても通る。`unsafe`ブロックを囲む最小の関数ごとに許可する案は、許可の属性が関数の数（7ファイルで十数個）だけ要り、前提のコメントをブロックごとに求める`undocumented_unsafe_blocks`と役割が重なる。学習器もワークスペースのlintを継承し、ワークスペースの`unsafe_code`を`forbid`から`deny`へ下げる案は、lintの表を1つにできるが、`minase-core`と`minase`で`#[allow(unsafe_code)]`を書けば`unsafe`が通るようになり、既存の保証を弱める。 |
-| 項目3の前提のコメント | 学習器の`[lints.clippy]`に`undocumented_unsafe_blocks = "warn"`を足す。このlintは、`// SAFETY:`のコメントがない`unsafe`ブロックを報告する。コメントの有無と位置を確かめるだけで、書いた前提が正しいかは確かめない。公開する`unsafe fn`の安全条件の文書を求める`missing_safety_doc`は、clippyの既定のグループにあり、既に有効である。 | ADRの規則をレビューに任せる案。規則の内容が既存のlintとそのまま一致し、現在の違反が0件なので、検査にする費用が小さい。過去に前提のコメントが抜けた事例は見つかっておらず、[設計書の書き方](README.md)の「教訓」節が再発を待たずに検査を足してよい場合として挙げる3条件のうち、3つ目（過去の問題のコードで検査が失敗することを確かめられる）は満たさない。3条件は検査を足してよい場合を定めたもので、満たさない検査を禁じてはいない。利用者がlintで表せる規則を検査にすることを指示したので、本書では足す。 |
-| 項目3のADR | 既存のADRを置き換える新しいADRを書く。決定は、`unsafe`を3つの`gpu`モジュール（`nnue::gpu`、`nnue::layerstack::gpu`、`nnue::simple::gpu`）の中に限り、その中でも理由つきの許可を明示したモジュールにだけ書くこと、およびlintで強制することとする。ファイルの数は決定に含めない。既存のADRは置き換え済みにして`docs/adr/archive/`へ移す。 | 既存のADRを補う新しいADRを書く案。既存のADRは`nnue::gpu`に限ると定めており、範囲を3つのモジュールに改めるのは決定の変更である。承認済みのADRは本文を書き換えず、決定を変えるときは置き換える（[ADRの書き方](../adr/README.md)の「不変性」節）。許可するファイルの数を決定に書く案は、ファイルを分けるたびにADRの置き換えが要る。 |
-| 2つのlintの表 | ルートと学習器の`[lints.clippy]`は、どちらにも同じlintを書き、学習器の表のコメントに理由を残す現在の形を続ける。表が一致することを確かめる検査は足さない。足したlintが両方の表で働くことは、フェーズ1の変異を両方のcrateに入れて確かめる。 | 一致を確かめる小さな検査を足す案。表の食い違いはこれまで起きておらず、学習器の表には書き写したことを示すコメントがある。食い違いが実際に起きたら、[設計書の書き方](README.md)の「教訓」節に従って検査を足す。 |
+| 項目3の前提のコメント | 学習器の`[lints.clippy]`に`undocumented_unsafe_blocks = "warn"`を足す。このlintは、`// SAFETY:`のコメントがない`unsafe`ブロックを報告する。コメントの有無と位置を確かめるだけで、書いた前提が正しいかは確かめない。公開する`unsafe fn`の安全条件の文書を求める`missing_safety_doc`は、clippyの既定のグループにあり、既に有効である。 | ADRの規則をレビューに任せる案。規則の内容が既存のlintとそのまま一致し、現在の違反が0件なので、検査にする費用が小さい。過去に前提のコメントが抜けた事例は見つかっておらず、[設計書の書き方](../README.md)の「教訓」節が再発を待たずに検査を足してよい場合として挙げる3条件のうち、3つ目（過去の問題のコードで検査が失敗することを確かめられる）は満たさない。3条件は検査を足してよい場合を定めたもので、満たさない検査を禁じてはいない。利用者がlintで表せる規則を検査にすることを指示したので、本書では足す。 |
+| 項目3のADR | 既存のADRを置き換える新しいADRを書く。決定は、`unsafe`を3つの`gpu`モジュール（`nnue::gpu`、`nnue::layerstack::gpu`、`nnue::simple::gpu`）の中に限り、その中でも理由つきの許可を明示したモジュールにだけ書くこと、およびlintで強制することとする。ファイルの数は決定に含めない。既存のADRは置き換え済みにして`docs/adr/archive/`へ移す。 | 既存のADRを補う新しいADRを書く案。既存のADRは`nnue::gpu`に限ると定めており、範囲を3つのモジュールに改めるのは決定の変更である。承認済みのADRは本文を書き換えず、決定を変えるときは置き換える（[ADRの書き方](../../adr/README.md)の「不変性」節）。許可するファイルの数を決定に書く案は、ファイルを分けるたびにADRの置き換えが要る。 |
+| 2つのlintの表 | ルートと学習器の`[lints.clippy]`は、どちらにも同じlintを書き、学習器の表のコメントに理由を残す現在の形を続ける。表が一致することを確かめる検査は足さない。足したlintが両方の表で働くことは、フェーズ1の変異を両方のcrateに入れて確かめる。 | 一致を確かめる小さな検査を足す案。表の食い違いはこれまで起きておらず、学習器の表には書き写したことを示すコメントがある。食い違いが実際に起きたら、[設計書の書き方](../README.md)の「教訓」節に従って検査を足す。 |
 | `clippy.toml`の`msrv` | `clippy.toml`に`msrv`を書かない。`clippy.toml`を作る方針強制の設計書の項目4にも、同じ規則を書いてある。`clippy.toml`の`msrv`は各crateの`rust-version`より優先されるので、書くとcrateごとに違う版を宣言している意味がなくなる。 | `clippy.toml`の`msrv`で版を1か所にまとめる案。`minase-core`と`minase`は違う版を宣言しているので、1つの値では表せない。 |
 
 ## 項目1の既存の抑制の扱い
@@ -144,7 +146,7 @@ clippyの`incompatible_msrv`は、標準ライブラリの関数の版だけを�
 
 本番の構成を別に検査するのは、`--all-targets`のビルドでは開発用の依存がフィーチャ`invariants`を有効にし、`#[cfg(not(feature = "invariants"))]`のコードがコンパイルされないからである。
 `--all-targets`は開発用の依存もビルドするので、開発用の依存の1つが宣言した版を超えただけでも検査は失敗する。
-[教訓](../lessons/verify-msrv-with-toolchain.md)が求めるのは全ターゲットの検査なので、この失敗は検査の意図どおりであり、そのときは依存を古い版に固定するか、MSRVを上げるかを決める。
+[教訓](../../lessons/verify-msrv-with-toolchain.md)が求めるのは全ターゲットの検査なので、この失敗は検査の意図どおりであり、そのときは依存を古い版に固定するか、MSRVを上げるかを決める。
 本書の検査が保証するのは、リポジトリの`Cargo.lock`の依存の組で宣言した版のビルドが通ることである。crateの利用者が自分のプロジェクトで解決する依存の版でのビルドは、`Cargo.lock`の版と違い得るので保証しない。
 
 スクリプトは、ホストの構成では既存のCIのジョブと同じく`RUSTFLAGS="-C target-cpu=x86-64"`を、wasm32の構成では既存の`rust-wasm`のジョブと同じく`RUSTFLAGS="-C llvm-args=-inline-threshold=1000"`を設定する。

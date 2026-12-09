@@ -2,7 +2,7 @@
 
 ## 目的
 
-[lintの抑制の理由、最小対応版、および学習器のunsafeの範囲を検査で強制する設計書](../../plans/lint-reasons-msrv-and-trainer-unsafe.md)のフェーズ0の(3)として、`minase-core`をRust 1.88で、`minase`をRust 1.92で、設計書の「項目2の検査の構成」節の各構成のとおりに検査し、現在のコードと`Cargo.lock`の依存の組が宣言した最小対応版（MSRV）でビルドできるかを確かめる。
+[lintの抑制の理由、最小対応版、および学習器のunsafeの範囲を検査で強制する設計書](../../plans/archived/lint-reasons-msrv-and-trainer-unsafe.md)のフェーズ0の(3)として、`minase-core`をRust 1.88で、`minase`をRust 1.92で、設計書の「項目2の検査の構成」節の各構成のとおりに検査し、現在のコードと`Cargo.lock`の依存の組が宣言した最小対応版（MSRV）でビルドできるかを確かめる。
 
 ## コマンドライン
 

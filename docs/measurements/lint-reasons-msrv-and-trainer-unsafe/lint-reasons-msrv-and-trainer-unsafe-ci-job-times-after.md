@@ -2,7 +2,7 @@
 
 ## 目的
 
-[lintの抑制の理由、最小対応版、および学習器のunsafeの範囲を検査で強制する設計書](../../plans/lint-reasons-msrv-and-trainer-unsafe.md)のフェーズ1と2の完了の条件として、clippyの構成を1つから4つに増やした後の継続的インテグレーション（CI）のジョブ`rust`の所要時間と、足した2つのジョブ`msrv-minase-core`と`msrv-minase`の所要時間を測る。
+[lintの抑制の理由、最小対応版、および学習器のunsafeの範囲を検査で強制する設計書](../../plans/archived/lint-reasons-msrv-and-trainer-unsafe.md)のフェーズ1と2の完了の条件として、clippyの構成を1つから4つに増やした後の継続的インテグレーション（CI）のジョブ`rust`の所要時間と、足した2つのジョブ`msrv-minase-core`と`msrv-minase`の所要時間を測る。
 変更前の値は[フェーズ0の記録](lint-reasons-msrv-and-trainer-unsafe-phase0-rust-job-time.md)にある。
 設計書は、MSRV（宣言した最小対応版）のジョブが最長のジョブ`rust`より短ければCIの全体の待ち時間は延びないとし、長ければ構成の数を減らすかどうかを利用者が決めると定めている。
 

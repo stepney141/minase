@@ -11,7 +11,7 @@
 2026年12月9日の[測定](../measurements/lint-reasons-msrv-and-trainer-unsafe/lint-reasons-msrv-and-trainer-unsafe-phase0-suppressions.md)では、`unsafe`ブロックは30個あり、すべてに`// SAFETY:`で始まる前提のコメントがあった。
 一方、学習器のlintの表は`unsafe_code`を許していたので、どのファイルに`unsafe`を書いても検査は通った。規則は文書にあるだけで、範囲の外に`unsafe`を書く変更を止める検査がなかった。
 
-決定を下した設計書は[lintの抑制の理由、最小対応版、および学習器のunsafeの範囲を検査で強制する設計書](../plans/lint-reasons-msrv-and-trainer-unsafe.md)である。
+決定を下した設計書は[lintの抑制の理由、最小対応版、および学習器のunsafeの範囲を検査で強制する設計書](../plans/archived/lint-reasons-msrv-and-trainer-unsafe.md)である。
 
 ## 決定
 

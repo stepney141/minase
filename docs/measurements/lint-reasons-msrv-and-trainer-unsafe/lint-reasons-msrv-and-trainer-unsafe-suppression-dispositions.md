@@ -2,7 +2,7 @@
 
 ## 目的
 
-[lintの抑制の理由、最小対応版、および学習器のunsafeの範囲を検査で強制する設計書](../../plans/lint-reasons-msrv-and-trainer-unsafe.md)の「検証」節の2として、2026年12月8日の時点で3つのcrate（`minase-core`、`minase`、および`minase-trainer`）にあった54件の`#[allow]`のそれぞれを、フェーズ1でどう扱ったかを記録する。
+[lintの抑制の理由、最小対応版、および学習器のunsafeの範囲を検査で強制する設計書](../../plans/archived/lint-reasons-msrv-and-trainer-unsafe.md)の「検証」節の2として、2026年12月8日の時点で3つのcrate（`minase-core`、`minase`、および`minase-trainer`）にあった54件の`#[allow]`のそれぞれを、フェーズ1でどう扱ったかを記録する。
 
 ## コマンドライン
 
@@ -14,7 +14,7 @@
 rg -n '#!?\[allow\(' crates
 ```
 
-残した`#[expect]`のすべてに理由があることと、どの構成でも充足されることは、clippyの`allow_attributes_without_reason`と`unfulfilled_lint_expectations`が、[テストの手引き](../../guides/testing-minase-rules.md)の「マージ前の検査」に挙げた4つの`cargo clippy`のコマンドで発火しないことで確かめた。
+残した`#[expect]`のすべてに理由があることは、理由のない抑制を拒否するclippyの`allow_attributes_without_reason`が発火しないことで確かめた。どの構成でも抑える対象のlintが実際に発火していることは、発火しない`#[expect]`を検出する`unfulfilled_lint_expectations`が発火しないことで確かめた。どちらも、[テストの手引き](../../guides/testing-minase-rules.md)の「マージ前の検査」に挙げた4つの`cargo clippy`のコマンドで実行した。
 
 ## エンジン
 
@@ -27,7 +27,7 @@ rg -n '#!?\[allow\(' crates
 
 ## 結果
 
-54件の内訳は、`#[expect]`にしたものが43件、条件つきの`#[expect]`にしたものが3件、削ったものが8件である。理由つきの`#[allow]`として残したものと、先にマージされた設計書が取り除いていたものは0件だった。
+54件の内訳は、`#[expect]`にしたものが43件、条件つきの`#[expect]`にしたものが3件、削ったものが8件である。設計書が挙げた残りの2つの区分（理由つきの`#[allow]`として残す、先にマージされた別の設計書の変更で既に取り除かれている）に当たるものは、どちらも0件だった。
 表の行番号は、フェーズ1で変える前の位置を示すために、2026年12月8日の時点（コミット`9980d295`）のものを使う。「書いた理由」の列は、属性の`reason`に書いた文である。
 
 | ファイル | 行 | 対象の項目 | lint | 扱い | 書いた理由 |
@@ -89,5 +89,5 @@ rg -n '#!?\[allow\(' crates
 
 ## 結論
 
-54件のすべてに扱いが決まり、理由のない抑制と`#[allow]`は残っていない。
+54件のすべてに扱いが決まった。`#[allow]`は残っておらず、残した`#[expect]`にはすべて理由がある。
 削った8件は、どの構成でも元のlintが発火しなくなっていた抑制である。

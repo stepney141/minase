@@ -14,7 +14,7 @@ lintはCargoの`[lints]`ではなくcrateルート属性で指定していたた
 ## 以後の規則
 
 `rust-version`を宣言または引き上げるときは、その版のツールチェーンを導入して全ターゲットを検査してから確定し、lint方針は`Cargo.toml`の`[lints]`で全ターゲットへ適用する。
-宣言した版での検査は、`scripts/ci/check_msrv.sh <crate名>`が強制している。CIのジョブ`msrv-minase-core`と`msrv-minase`、リリースのワークフロー、および[テストの手引き](../guides/testing-minase-rules.md)のマージ前の検査が、このスクリプトを実行する。
+宣言した版での検査には、`scripts/ci/check_msrv.sh <crate名>`を使う。このスクリプトは、`.github/workflows/ci.yml`のジョブ`msrv-minase-core`と`msrv-minase`、および`.github/workflows/release.yml`が自動で実行し、開発者も[テストの手引き](../guides/testing-minase-rules.md)のマージ前の検査として手元で実行する。
 
 ## 出典
 

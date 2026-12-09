@@ -18,7 +18,7 @@ lintの水準は、`Cargo.toml`の`[lints]`の表で決める。`minase-core`と
 CIのclippyは`--workspace --all-targets`の1つの構成だけを検査していた。
 この構成では、テストのビルドがフィーチャ`invariants`を有効にするので、`#[cfg(not(feature = "invariants"))]`の側のコードと、既定でないフィーチャ（`search-stats`、`tuning`、`embedded-pst-search`）でだけコンパイルされるコードは検査されなかった。
 
-決定を下した設計書は[lintの抑制の理由、最小対応版、および学習器のunsafeの範囲を検査で強制する設計書](../plans/lint-reasons-msrv-and-trainer-unsafe.md)である。
+決定を下した設計書は[lintの抑制の理由、最小対応版、および学習器のunsafeの範囲を検査で強制する設計書](../plans/archived/lint-reasons-msrv-and-trainer-unsafe.md)である。
 
 ## 決定
 
