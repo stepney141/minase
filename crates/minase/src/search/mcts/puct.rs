@@ -97,7 +97,7 @@ pub(super) fn select_child(
         } else {
             (edge.value_sum as f32 / n, sqrt_sum / (1.0 + n))
         };
-        let score = q + c * u * edge.policy;
+        let score = -q + c * u * edge.policy;
         if score > best_score {
             best = Some(index);
             best_score = score;
