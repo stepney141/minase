@@ -166,7 +166,7 @@
 | A型のNNUEの損失、勝率尺度、およびLayerStack構造の見直し | [plans/nnue-loss-and-layerstack-revision.md](plans/nnue-loss-and-layerstack-revision.md) | 起案 | |
 | lintの抑制の理由、最小対応版、および学習器のunsafeの範囲を検査で強制する | [plans/archived/lint-reasons-msrv-and-trainer-unsafe.md](plans/archived/lint-reasons-msrv-and-trainer-unsafe.md) | 完了（採用） | 2026年12月9日 |
 | 本番のコードからテスト専用の項目を取り除き、再発を検査で防ぐ | [plans/remove-test-only-code-from-production.md](plans/remove-test-only-code-from-production.md) | 起案 | |
-| cargo-mutantsで変更の差分に変異を入れ、生き残った変異でCIを失敗させる | [plans/mutation-testing-gate.md](plans/mutation-testing-gate.md) | 起案 | |
+| cargo-mutantsで変更の差分に変異を入れ、生き残った変異でCIを失敗させる | [plans/mutation-testing-gate.md](plans/mutation-testing-gate.md) | 進行中 | |
 
 ## 現在地
 
@@ -260,7 +260,7 @@ NNUEの世代反復は2026年11月25日に中断して閉じたので、2回目�
 ### テスト
 
 - [テストの方針を既定値と機械的な検査で強制する設計書](plans/test-policy-enforcement.md)は、2026年12月9日に着手し、設計書のブランチで進めている。子プロセスのテストの既定値、時計の読み取りと待機の禁止、CIのジョブの時間の上限、探索結果を変えないと申告したコミットのbenchの出力を変更前と比べる検査、棋力測定で選ぶ方策の数値例を固定するテストの廃止、および凍結した測定スクリプトのテストの棚卸しからの除外を扱う。
-- 文書に書いてあるだけで検査のない規則を検査へ移す設計書は、2本が残っている。[本番のコードからテスト専用の項目を取り除く設計書](plans/remove-test-only-code-from-production.md)は、テストの方針の強制の設計書がmasterへマージされた後に始める。[cargo-mutantsの設計書](plans/mutation-testing-gate.md)は、測定のフェーズ0はいつでも始められるが、除外の一覧を決めるフェーズ2はテストの方針の強制の設計書のマージの後に行い、その件数を見て利用者が検査を必須にするかを決める。この2本はどちらも`.github/workflows/ci.yml`とテストの手引きを変更するので、後からマージする側が衝突を解き、足すジョブに時間の上限を付ける。
+- 文書に書いてあるだけで検査のない規則を検査へ移す設計書は、起案の1本と進行中の1本が残っている。[本番のコードからテスト専用の項目を取り除く設計書](plans/remove-test-only-code-from-production.md)は、テストの方針の強制の設計書がmasterへマージされた後に始める。[cargo-mutantsの設計書](plans/mutation-testing-gate.md)は、2026年12月9日に着手し、設計書のブランチで測定のフェーズ0を進めている。除外の一覧を決めるフェーズ2はテストの方針の強制の設計書のマージの後に行い、その件数を見て利用者が検査を必須にするかを決める。この2本はどちらも`.github/workflows/ci.yml`とテストの手引きを変更するので、後からマージする側が衝突を解き、足すジョブに時間の上限を付ける。
 
 ### 配備
 
