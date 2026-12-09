@@ -4,7 +4,7 @@
 
 [テストの方針を既定値と機械的な検査で強制する設計書](../../plans/test-policy-enforcement.md)のフェーズ0の項目1として、継続的インテグレーション（CI）の各ジョブの所要時間を、依存のビルドのキャッシュが効く実行と効かない実行で3回ずつ測り、ジョブの時間の上限`timeout-minutes`を設計書の決め方（正常な実行の最大の所要時間の2倍を5分単位に切り上げる）で決める。
 あわせて、同じテストの集合を標準の`cargo test`とテストランナーcargo-nextestで実行した所要時間と、遅いテストの上位を測り、利用者がcargo-nextestの導入を判断する材料にする。
-[lintの抑制の理由、最小対応版、および学習器のunsafeの範囲を検査で強制する設計書](../../plans/lint-reasons-msrv-and-trainer-unsafe.md)のフェーズ0の(4)（変更の前の`rust`ジョブの所要時間）も、この測定で兼ねる。
+[lintの抑制の理由、最小対応版、および学習器のunsafeの範囲を検査で強制する設計書](../../plans/archived/lint-reasons-msrv-and-trainer-unsafe.md)のフェーズ0の(4)（変更の前の`rust`ジョブの所要時間）も、この測定で兼ねる。
 
 ## コマンドライン
 

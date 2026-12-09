@@ -242,6 +242,13 @@ SPRTの再現性の契約は[棋力測定の手引き](sprt.md)の「ペア対�
 
 GitHub Actionsの継続的インテグレーション（CI）が`master`および`release/*`へのpushとプルリクエストで自動検査を実行する（[.github/workflows/ci.yml](../../.github/workflows/ci.yml)）。
 ローカルのgitのフック（`.githooks/pre-push`）が強制するのは、Markdown文書へのリンクの検査だけである。それ以外の検査はフックで強制していないため、マージする人またはエージェントはマージの前に手元でも次の検査を通す。
+Rustのテストのうち、文書のコード例（doctest）と`#[ignore]`で除外したテストを除くものは、テストランナーcargo-nextestで実行する。CIと同じ版を、次のコマンドで導入する。
+
+```console
+curl -LsSf https://get.nexte.st/0.9.152/linux | tar zxf - -C "${CARGO_HOME:-$HOME/.cargo}/bin"
+```
+
+マージの前に通す検査は、次のとおりである。
 
 ```console
 cargo fmt --all --check
@@ -249,31 +256,35 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo clippy --workspace --lib --bins -- -D warnings
 cargo clippy -p minase --all-targets --features search-stats,tuning -- -D warnings
 cargo clippy -p minase --all-targets --features embedded-pst-search -- -D warnings
-cargo test --workspace
+cargo nextest run --workspace
 scripts/ci/run_feature_only_tests.sh
 RUSTDOCFLAGS="-D warnings" cargo doc --no-deps -p minase-core
 RUSTDOCFLAGS="-D warnings" cargo doc --no-deps -p minase
 RUSTDOCFLAGS="-D warnings" cargo doc --no-deps -p minase --lib --no-default-features
 RUSTDOCFLAGS="-D warnings" cargo doc --no-deps -p minase --lib --no-default-features --features embedded-pst-search
 RUSTDOCFLAGS="-D warnings" cargo doc --no-deps -p minase --features embedded-pst-search,search-stats
-cargo test --doc -p minase-core
-cargo test --doc -p minase
+cargo test --workspace --doc
 cargo test --doc -p minase --no-default-features
 cargo test --doc -p minase --no-default-features --features embedded-pst-search
 cargo test --doc -p minase --features embedded-pst-search,search-stats
 scripts/ci/check_msrv.sh minase-core
 scripts/ci/check_msrv.sh minase
+python3 scripts/ci/check_workflow_tests.py
 ```
 
 clippyを4つの構成で実行するのは、構成によってコンパイルされるコードが違うからである。
 `--workspace --all-targets`はテストのビルドを含み、テストのビルドは`cargo test`と同じくフィーチャ`invariants`を有効にするので、`#[cfg(not(feature = "invariants"))]`の側のコードは`--workspace --lib --bins`でしか検査されない。既定でないフィーチャ（`search-stats`、`tuning`、`embedded-pst-search`）でだけコンパイルされるコードは、残りの2つの構成でしか検査されない。
 lintの抑制には、理由を書いた`#[expect(…, reason = "…")]`を使う。理由のない抑制はclippyの`allow_attributes_without_reason`で拒否され、項目の前に書く`#[allow]`は`allow_attributes`で拒否され、抑える対象のlintが発火しなくなった`#[expect]`は`unfulfilled_lint_expectations`で検出される。構成によって発火が変わる抑制の書き方は、ルートの`Cargo.toml`の`[workspace.lints.clippy]`のコメントにある。
+`cargo nextest run`は、テストを1件ずつ別のプロセスで実行し、`.config/nextest.toml`の設定に従って、60秒を超えたテストを`SLOW`と報告し、120秒を超えたテストを打ち切って失敗（`TIMEOUT`）にする。終わらないテストは、CIのジョブ全体の時間の上限（後述の`timeout-minutes`）を待たずに、そのテストの名前を示して失敗する。
+60秒は、CIで最も遅かったテストの時間（約25秒）の2倍を1分単位に切り上げた値である。正常なテストが`SLOW`と報告されるようになったら、上限を延ばす前に、そのテストが遅くなった理由を調べる。
+`#[ignore]`で通常の実行から外したテストを名指しで実行する手順（下の「`#[ignore]`で除外するテスト」節）では引き続き`cargo test`を使うので、この上限は掛からない。
 `scripts/ci/run_feature_only_tests.sh`は、フィーチャ`search-stats`と`tuning`を有効にしたときだけコンパイルされるテストを実行する。
-これらのテストは既定のビルドに含まれないため、`cargo test --workspace`では走らない。
-このスクリプトは、両フィーチャを有効にしたビルドと既定のビルドとで`minase` crateのライブラリテストの一覧を比べ、前者にしかないテストを実行する。両方にあるテストは`cargo test --workspace`で実行済みなので繰り返さない。
-続く`cargo doc`と`cargo test --doc`は、公開クレート`minase-core`と`minase`のrustdoc警告（壊れたリンクや未文書化項目）とコード例（doctest）を各フィーチャ構成で検証する。
+これらのテストは既定のビルドに含まれないため、`cargo nextest run --workspace`では走らない。
+このスクリプトは、両フィーチャを有効にしたビルドと既定のビルドとで`minase` crateのライブラリテストの一覧を比べ、前者にしかないテストを`cargo nextest run`で実行する。両方にあるテストは`cargo nextest run --workspace`で実行済みなので繰り返さない。
+続く`cargo doc`は、公開するcrateである`minase-core`と`minase`のrustdoc警告（壊れたリンクや未文書化項目）を各フィーチャ構成で検証する。cargo-nextestはdoctestを実行しないので、doctestは`cargo test --doc`で実行する。`cargo test --workspace --doc`は既定の構成でワークスペースの全crateのdoctestを実行し、その後の3つのコマンドは`minase`の既定でないフィーチャ構成のdoctestを実行する。
 `scripts/ci/check_msrv.sh`は、引数で指定したcrateが`Cargo.toml`の`rust-version`に宣言している、ビルドできる最小のRustの版（最小対応版、MSRV）を検査する。その版のツールチェーンとwasm32のターゲットが手元になければ`rustup`で導入し、`Cargo.lock`に固定された依存の版のまま、ライブラリと実行ファイルだけの構成、テストを含む全ターゲットの構成、およびwasm32向けの構成を`cargo check --locked`で検査する。構成ごとの成否を最後にまとめて表示し、1つでも失敗があれば0でない終了コードで終わる。CIでは、ジョブ`msrv-minase-core`と`msrv-minase`が同じスクリプトを実行する。
-複数のworktreeのブランチを順にmasterへマージするので、マージの後にはマージ後の状態で`cargo test --workspace`を再実行する。
+`scripts/ci/check_workflow_tests.py`は、CIとリリースのワークフロー（`.github/workflows/`の`ci.yml`と`release.yml`）の全ジョブに時間の上限`timeout-minutes`があること、両方のワークフローがワークスペースのテストとフィーチャ限定のテストを`cargo nextest run`で実行していること、ワークフローと`scripts/ci/`のスクリプトがdoctest以外のテストを`cargo test`で実行していないこと、および`.config/nextest.toml`の上限が上に述べた60秒と120秒であることを確かめる。CIにジョブを足すときは`timeout-minutes`を付け、Rustのテストを実行するステップを足すときは`cargo nextest run`を使う。ジョブの上限は、正常な実行の最大の所要時間（キャッシュが効かない実行を含む）の2倍を5分単位に切り上げて決め、ジョブにステップを足したら測り直す。
+複数のworktreeのブランチを順にmasterへマージすると、それぞれのブランチでは通った変更どうしが干渉し得るので、マージ後の状態でも`cargo nextest run --workspace`を再実行する。
 
 `scripts/`のPythonスクリプトのテストは、上記の検査に含まれない。
 Lishogiの棋譜を取得する`scripts/lishogi/fetch_lishogi_games.py`、およびvast.aiの計算機を操作する`scripts/vast/`を変更したときは、マージの前にリポジトリのルートで該当するテストを実行する。
@@ -296,7 +307,7 @@ python3 scripts/vast/spsa/test_spsa.py
 (cd tools/train/progress && uv run --frozen python -m unittest test_series_progress)
 ```
 
-遅い層は速い層と分けて単独に実行できるようにし、`cargo test -p <crate>`や`--test <名前>`で一部だけを回せる形を保つ。
+遅い層は速い層と分けて単独に実行できるようにし、`cargo nextest run -p <crate>`や`--test <名前>`で一部だけを回せる形を保つ。
 遅いテストを足したときは検査全体の所要時間を測り、目標の10分を超えたら、まず固定の費用の分離と削減を検討し、本数の削減は最後にする。
 固定の費用とは、テストバイナリのビルドとリンク、プロセスの起動、および対局ハーネスがコミット指定（`commit:`）のエンジンを用意するためのビルドである。
 影響を受けるテストだけの実行、マージ前とマージ後の分離、不安定なテストの自動検出、およびマージキューは今は置かず、結果のキャッシュはビルドの成果物を`target/`と`target/match-cache/`に持つ範囲にとどめる。
