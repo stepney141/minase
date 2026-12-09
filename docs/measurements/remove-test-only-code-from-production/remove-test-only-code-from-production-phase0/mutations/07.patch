@@ -1,0 +1,22 @@
+--- a/crates/minase/src/search/alphabeta/root.rs
++++ b/crates/minase/src/search/alphabeta/root.rs
+@@ -469,6 +469,9 @@
+                         ),
+                     )
+                 }));
++            if let Some(results) = &mut self.root_results {
++                results.begin_window(window.alpha);
++            }
+             loop {
+                 let window_depth =
+                     reduction.window_depth(iteration_depth, self.search_again_counter);
+@@ -561,9 +564,6 @@
+         self.stat_scores[0] = 0;
+         // 根が読む子のnull move打ち切り回数を初期化する（Stockfish src/search.cpp:830）。
+         self.prior_nmp_fail_high[1] = 0;
+-        if let Some(results) = &mut self.root_results {
+-            results.begin_window(alpha);
+-        }
+         self.pv[0].clear();
+         self.tt_pv[0] = true;
+ 

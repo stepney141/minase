@@ -333,6 +333,7 @@ impl UsiProtocol {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::protocol::Protocol;
     use std::num::{NonZeroU32, NonZeroUsize};
 
     /// 引数の既定値、順不同、フラグおよび各数値の上限はUSIの契約で定める。

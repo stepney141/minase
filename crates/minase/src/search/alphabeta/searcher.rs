@@ -127,10 +127,6 @@ pub(super) fn new_searcher<'a>(
         root_move_stats: Vec::new(),
         completed_root_nodes: Vec::new(),
         current_root_nodes: Vec::new(),
-        #[cfg(test)]
-        interrupt_at: None,
-        #[cfg(test)]
-        path_state_at_interrupt: None,
         #[cfg(feature = "search-stats")]
         stats: crate::search::SearchStats::default(),
         evaluation: weights,
@@ -248,18 +244,6 @@ pub(super) struct PathMove {
     pub(super) attacking: Option<bool>,
 }
 
-/// テスト用の停止点で保存する、現在のplyの経路状態。
-#[cfg(test)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct PathStateSnapshot {
-    pub(super) path_key: u64,
-    pub(super) record: Option<MoveRecord>,
-    pub(super) material_key: u64,
-    pub(super) pawn_key: u64,
-    pub(super) minor_key: u64,
-    pub(super) non_pawn_key: [u64; COLOR_COUNT],
-}
-
 /// 再現した局面に最も近い、同一局面の出現位置。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum RepetitionMatch {
@@ -291,12 +275,6 @@ pub(super) struct Searcher<'a> {
     pub(super) completed_root_nodes: Vec<(Move, u64)>,
     /// 進行中の反復で、窓の読み直しを含めて累積する部分木ノード数。
     pub(super) current_root_nodes: Vec<(Move, u64)>,
-    /// 「途中結果の採用」の停止契約を実着手の境界で再現する検査用の停止点。
-    #[cfg(test)]
-    pub(super) interrupt_at: Option<(u64, StopReason)>,
-    /// 検査用の停止点に達した時点の経路状態。
-    #[cfg(test)]
-    pub(super) path_state_at_interrupt: Option<PathStateSnapshot>,
     /// このワーカーだけが更新する探索統計。
     #[cfg(feature = "search-stats")]
     pub(super) stats: crate::search::SearchStats,
@@ -415,6 +393,47 @@ pub(super) struct Searcher<'a> {
 }
 
 impl Searcher<'_> {
+    /// 子の入口で、経路を現在の局面と親が保持する取り消し情報に照合する。
+    #[cfg(feature = "invariants")]
+    pub(super) fn assert_path_state(&self, position: &Position, ply: u32) {
+        let index = ply as usize;
+        assert_eq!(
+            self.path_moves.len(),
+            index,
+            "search path move count at ply {ply}"
+        );
+        assert_eq!(
+            self.path_keys.len(),
+            index + 1,
+            "search path key count at ply {ply}"
+        );
+
+        // 根や先行手を省いた経路では、親の取り消し情報がないため長さだけを検査する。
+        let Some(pending) = &self.pending_accumulators[index] else {
+            return;
+        };
+        assert_eq!(
+            self.path_keys[index],
+            repetition_key(self.repetition.rule(), position),
+            "search path repetition key at ply {ply}"
+        );
+        let expected = match &pending.update {
+            AccumulatorUpdate::Move(undo) => Some(MoveRecord {
+                mv: undo.mv,
+                piece: undo.moved_piece_before,
+                captured: captured_kind_for_history(
+                    undo.captured.iter().flatten().map(|entry| entry.piece),
+                ),
+            }),
+            AccumulatorUpdate::Null(_) => None,
+        };
+        assert_eq!(
+            self.path_moves[index - 1].record,
+            expected,
+            "search path move record at ply {ply}"
+        );
+    }
+
     /// 現局面の未計算の累算値を1回だけ確定する。根と確定済みの値は更新しない。
     /// 親は着手適用前に確定しているため、従来と同じ親とUndoで差分更新できる。
     pub(super) fn ensure_accumulator(&mut self, position: &Position, ply: u32) {
@@ -586,30 +605,6 @@ impl Searcher<'_> {
     /// 読み直しで同じ子局面の探索関数を呼ぶだけでは加算しない。
     /// 定義の理由は`docs/adr/count-nodes-per-move-on-shared-counter.md`にある。
     pub(super) fn enter_node(&mut self) -> bool {
-        #[cfg(test)]
-        if let Some((nodes, reason)) = self.interrupt_at
-            && self.nodes >= nodes
-        {
-            let ply = self.path_moves.len();
-            self.path_state_at_interrupt =
-                self.path_keys
-                    .last()
-                    .copied()
-                    .map(|path_key| PathStateSnapshot {
-                        path_key,
-                        record: self
-                            .path_moves
-                            .last()
-                            .and_then(|path_move| path_move.record),
-                        material_key: self.material_keys[ply],
-                        pawn_key: self.pawn_keys[ply],
-                        minor_key: self.minor_keys[ply],
-                        non_pawn_key: self.non_pawn_keys[ply],
-                    });
-            self.shared.stop(reason);
-            self.stop_reason = Some(reason);
-            return false;
-        }
         if self.shared.observe_external_stop() {
             self.stop_reason = Some(StopReason::ExternalStop);
             return false;

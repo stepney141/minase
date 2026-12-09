@@ -480,3 +480,4 @@ A型は、王の位置で条件付けず、盤上の全部の駒の駒状態と�
 - 2026年12月9日 [コミットの種別を探索結果を変えるかどうかの申告として読み、変えないと申告した範囲の`bench`の出力をCIで変更前と照合する](compare-bench-output-across-commits-declared-not-to-change-search-results.md)
 - 2026年12月9日 [終わらないテストは、CIのジョブの時間の上限と、cargo-nextestによるテスト1件ごとの時間の上限で止める](stop-hung-tests-with-job-limits-and-per-test-limits-under-cargo-nextest.md)
 - 2026年12月9日 [棋力測定で選ぶ方策の式と係数は数値例のテストで固定せず、どの式でも成り立つ契約と、ADRが固定の値として定める境界だけをテストする](do-not-pin-policy-formulas-and-coefficients-with-numeric-example-tests.md)
+- 2026年12月10日 [`test`を条件に含む`cfg`をテスト用の子モジュールの宣言だけに限る規則は、ソースを読む検査のスクリプトで強制する](enforce-the-test-only-code-rule-with-a-source-check.md)

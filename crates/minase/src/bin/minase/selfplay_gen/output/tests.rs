@@ -195,6 +195,24 @@ fn assert_report_data_eq(first: &RunReport, second: &RunReport) {
     assert_eq!(first.recorded, second.recorded);
 }
 
+fn assert_finalized_output(directory: &Path, chunk_count: u32) {
+    let mut expected = vec![
+        "config.json".to_owned(),
+        "teacher.mnsd".to_owned(),
+        LOCK_NAME.to_owned(),
+    ];
+    for chunk in 0..chunk_count {
+        expected.extend([chunk_mnsd_name(chunk), chunk_summary_name(chunk)]);
+    }
+    let mut actual: Vec<_> = fs::read_dir(directory)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .collect();
+    actual.sort_unstable();
+    expected.sort_unstable();
+    assert_eq!(actual, expected);
+}
+
 /// 完成済みの塊は、空の中間塊と短い末尾があっても対局番号順に連結する。
 #[test]
 fn fixed_chunks_match_single_writer_bytes_including_empty_and_short_chunks() {
@@ -414,14 +432,14 @@ fn resume_regenerates_only_the_missing_chunk() {
 
     let report = run(&output, &conditions, &nnue, Some(&openings), 1);
 
-    assert_eq!(report.generated_games, 1);
-    assert_eq!(report.committed_games, 1);
     assert_eq!(report.chunks_reused, 2);
+    assert_finalized_output(&output, 3);
     for (bytes, path) in original {
         assert_eq!(fs::read(&path).unwrap(), bytes);
         assert_eq!(fs::metadata(path).unwrap().modified().unwrap(), old_time);
     }
     let mut reader = Reader::new(File::open(output.join("teacher.mnsd")).unwrap()).unwrap();
+    assert_eq!(reader.header().game_count(), 3);
     assert_eq!(reader.read_game().unwrap().unwrap().record(), &first);
     let generated = reader.read_game().unwrap().unwrap();
     assert_eq!(generated.record().game_number(), 2);
@@ -454,11 +472,11 @@ fn completed_chunks_skip_transposition_table_construction() {
 
     let report = run(&output, &conditions, &nnue, None, 8);
 
-    assert_eq!(report.generated_games, 0);
-    assert_eq!(report.committed_games, 0);
     assert_eq!(report.chunks_reused, 1);
-    let reader = Reader::new(File::open(output.join("teacher.mnsd")).unwrap()).unwrap();
+    assert_finalized_output(&output, 1);
+    let mut reader = Reader::new(File::open(output.join("teacher.mnsd")).unwrap()).unwrap();
     assert_eq!(reader.header().game_count(), 0);
+    assert!(reader.read_game().unwrap().is_none());
 }
 
 /// 実戦開始局面の添字は欠番を詰めず、別の並列度・出力先でも同じ記録を書く。
@@ -472,7 +490,8 @@ fn real_workers_reproduce_missing_chunk_across_parallelism() {
     conditions.config.openings_sha256 = Some(checksum);
     let output = temporary.0.join("output");
     let first = run(&output, &conditions, &nnue, Some(&openings), 1);
-    assert_eq!(first.generated_games, 3);
+    assert_eq!(first.chunks_reused, 0);
+    assert_finalized_output(&output, 2);
     assert_eq!(first.statistics.discarded_games, 1);
     let mut first_chunk =
         Reader::new(File::open(output.join(chunk_mnsd_name(0))).unwrap()).unwrap();
@@ -512,10 +531,12 @@ fn real_workers_reproduce_missing_chunk_across_parallelism() {
     }
     let resumed = run(&relocated, &conditions, &nnue, Some(&openings), 2);
 
-    assert_eq!(resumed.generated_games, 1);
     assert_eq!(resumed.chunks_reused, 1);
+    assert_finalized_output(&relocated, 2);
     assert_report_data_eq(&first, &resumed);
     for name in [
+        chunk_mnsd_name(0),
+        chunk_summary_name(0),
         chunk_mnsd_name(1),
         chunk_summary_name(1),
         "teacher.mnsd".into(),
@@ -527,12 +548,23 @@ fn real_workers_reproduce_missing_chunk_across_parallelism() {
         );
     }
     let mut reader = Reader::new(File::open(relocated.join(chunk_mnsd_name(1))).unwrap()).unwrap();
+    assert_eq!(reader.header().game_count(), 1);
     let missing = reader.read_game().unwrap().unwrap();
     assert_eq!(missing.record().game_number(), 3);
     assert_eq!(
         missing.record().start_position(),
         &royal_capture_position(7)
     );
+    assert!(reader.read_game().unwrap().is_none());
+
+    let mut reader = Reader::new(File::open(relocated.join("teacher.mnsd")).unwrap()).unwrap();
+    assert_eq!(reader.header().game_count(), 2);
+    assert_eq!(reader.read_game().unwrap().unwrap().record(), kept.record());
+    assert_eq!(
+        reader.read_game().unwrap().unwrap().record(),
+        missing.record()
+    );
+    assert!(reader.read_game().unwrap().is_none());
 }
 
 /// 確定した塊を残して再開しても、本と探索の統計は並列度によらず一致する。
@@ -575,27 +607,31 @@ fn sparse_teacher_and_search_statistics_survive_resume_and_parallelism() {
 
     let resumed = run(&interrupted, &conditions, &nnue, None, 2);
     assert_eq!(resumed.chunks_reused, 1);
-    assert_eq!(resumed.generated_games, 2);
     let teacher = fs::read(original.join("teacher.mnsd")).unwrap();
-    assert!(
-        Reader::new(teacher.as_slice())
-            .unwrap()
-            .header()
-            .game_count()
-            > 0
-    );
+    let mut reader = Reader::new(teacher.as_slice()).unwrap();
+    let game_count = reader.header().game_count();
+    assert!(game_count > 0);
+    let mut previous = 0;
+    while let Some(game) = reader.read_game().unwrap() {
+        let number = game.record().game_number();
+        assert!(previous < number && number <= 3);
+        previous = number;
+    }
     assert!(first.statistics.searched_nodes_full > 0);
     assert!(first.statistics.searched_nodes_cheap > 0);
     assert!(first.statistics.searched_nodes_opening > 0);
     for (path, report) in [(parallel, second), (interrupted, resumed)] {
+        assert_finalized_output(&path, 3);
         assert_eq!(fs::read(path.join("teacher.mnsd")).unwrap(), teacher);
         assert_report_data_eq(&report, &first);
         for chunk in 0..3 {
-            let name = chunk_summary_name(chunk);
-            assert_eq!(
-                fs::read(original.join(&name)).unwrap(),
-                fs::read(path.join(name)).unwrap()
-            );
+            for name in [chunk_mnsd_name(chunk), chunk_summary_name(chunk)] {
+                assert_eq!(
+                    fs::read(original.join(&name)).unwrap(),
+                    fs::read(path.join(&name)).unwrap(),
+                    "{name}"
+                );
+            }
         }
     }
 }

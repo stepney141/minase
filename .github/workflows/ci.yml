@@ -168,6 +168,8 @@ jobs:
           python3 scripts/ci/check_workflow_tests.py
           python3 scripts/ci/test_check_engine_launches.py
           python3 scripts/ci/check_engine_launches.py
+          python3 scripts/ci/test_check_cfg_test.py
+          python3 scripts/ci/check_cfg_test.py
       - name: Check links between Markdown documents
         run: python3 scripts/ci/check_doc_links.py
       - uses: astral-sh/setup-uv@v5

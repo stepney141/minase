@@ -4,7 +4,7 @@
 
 本マイルストーンでは、中将棋（将棋の古い大型の変種）のエンジンminaseの本番のコードに残っている、テストのときだけコンパイルされる項目を取り除き、同じ書き方が再び入ったらCI（継続的インテグレーション、GitHub Actionsでpushのたびに走る自動検査）が失敗するようにする。
 Rustでは、属性`#[cfg(test)]`を付けた項目は`cargo test`のビルドにだけ含まれる。本番の型や関数の中にこれを置くと、テストと本番で違うコードがコンパイルされ、テストが本番の挙動を確かめていない部分が生じる。
-[ADR](../adr/keep-test-only-code-out-of-production-types-and-functions.md)（設計判断を1件ずつ記録した文書）は、`#[cfg(test)]`をテスト用の子モジュール（テストのコードだけを入れるモジュール）の宣言にだけ付けると定めたが、規則より前に書かれた違反が35件残っており、検査がないので新しい違反も止められない。
+[ADR](../../adr/keep-test-only-code-out-of-production-types-and-functions.md)（設計判断を1件ずつ記録した文書）は、`#[cfg(test)]`をテスト用の子モジュール（テストのコードだけを入れるモジュール）の宣言にだけ付けると定めたが、規則より前に書かれた違反が35件残っており、検査がないので新しい違反も止められない。
 違反の多くは、テストだけが使う関数を、本番のファイルからテスト用の子モジュールへ移せば解消する。
 移せないのは、αβ探索（minaseが既定で使う探索）に置かれたテスト用の**停止点**である。停止点は、テストが指定したノード数（探索が指した手の数）に達したところで、テストが指定した停止の理由で探索を止め、そのときの探索の状態を保存する仕掛けであり、本番の探索の型とノードごとの処理の中に`#[cfg(test)]`付きで置かれている。停止点は削除し、停止点を使う7か所のテストは、それぞれが確かめている判断を特定したうえで、本番の停止の仕組み、探索の一段下の部品への直接の検査、またはテストのビルドで常に有効な整合検査（フィーチャ`invariants`）で確かめる形に書き直す。
 再発の防止には、`crates/`の下のRustのソースを読み、`#[cfg(test)]`や`cfg!(test)`のように`test`を条件に含む属性やマクロが、テスト用の子モジュールの宣言以外に付いていたら失敗する検査のスクリプトを足す。
@@ -12,11 +12,15 @@ Rustでは、属性`#[cfg(test)]`を付けた項目は`cargo test`のビルド�
 
 ## 状態
 
-現在の状態は起案であり、2026年12月8日に起案した。
-着手していない。
-起案の根拠は、2026年12月8日に行ったリポジトリの点検（「参考資料」節）である。
-本書の着手は、[テストの方針を既定値と機械的な検査で強制する設計書](archived/test-policy-enforcement.md)（以下、方針強制の設計書）がmasterへマージされた後とする（「依存関係」節）。
-次の作業は、方針強制の設計書のマージの後に、利用者の着手の指示を受けて作業用のブランチを切り、フェーズ0を行うことである。
+本書は完了時点で凍結した記録であり、以後の変更を反映しない。現行の仕様はコードのコメントに、設計判断は[docs/adr/](../../adr/README.md)にある。
+状態は完了(採用)である。2026年12月8日に起案し、2026年12月10日に着手して、同じ日にフェーズ0~3を終えた。
+起案の根拠は、2026年12月8日に行ったリポジトリの点検(「参考資料」節)である。
+本書が依存していた[テストの方針を既定値と機械的な検査で強制する設計書](test-policy-enforcement.md)(以下、方針強制の設計書)は、2026年12月10日にmasterへマージされた(「依存関係」節)。
+方針強制の設計書は、Rustのテストの実行をテストランナーcargo-nextestに替えた。本書が`cargo test … -- --list`と書くテストの名前の一覧は、`cargo nextest list`で得た。
+未解決の前提はない。
+完了条件はすべて満たした。35件の違反は0件になり、停止点を使っていた7か所のテストは、判断のある部品の直接の検査か、本番の停止の仕組みで止める形に書き直した。13通りの変異は、フェーズ0の対応表に書いた検査かテストで見つかった。フェーズごとの確認は、[フェーズ0](../../measurements/remove-test-only-code-from-production/remove-test-only-code-from-production-phase0.md)、[フェーズ1](../../measurements/remove-test-only-code-from-production/remove-test-only-code-from-production-phase1.md)、[フェーズ2](../../measurements/remove-test-only-code-from-production/remove-test-only-code-from-production-phase2.md)、および[フェーズ3と検証](../../measurements/remove-test-only-code-from-production/remove-test-only-code-from-production-phase3.md)の記録にある。
+整合検査とテストで見つけられない変異はなかったので、「設計判断」節が予備の案とした、経路を更新する処理を本番のメソッドへ切り出す改修は行っていない。
+規則を検査のスクリプトで強制する決定は[ADR](../../adr/enforce-the-test-only-code-rule-with-a-source-check.md)へ、規則と検査の名前は[テストの手引き](../../guides/testing-minase-rules.md)の「マージ前の検査」節と「テスト専用のコードの置き場所」節へ移した。検査の仕様は`scripts/ci/check_cfg_test.py`に、経路の整合検査の契約は`crates/minase/src/search/alphabeta/searcher.rs`の`assert_path_state`のコメントにある。
 
 ## 目的
 
@@ -35,7 +39,7 @@ Rustでは、属性`#[cfg(test)]`を付けた項目は`cargo test`のビルド�
 - **停止の理由**は、探索がなぜ止まったかを表す値であり、ノード数の上限（`NodeLimit`）、時間の上限（`HardLimit`）、外部からの停止（`ExternalStop`）などがある。本番の探索は、`enter_node`のたびに外部からの停止のフラグとノード数の上限を確かめ、時計の読み取り（時間の上限の判定）だけを4096ノードごとに行う。
 - **親比較**は、変更の前のコミット（親のコミット）と結果を比べる検査であり、方針強制の設計書の項目2が足す。探索結果を変えないと申告したコミットについて、固定の局面集を探索するコマンド`bench`の出力のうち探索の値（ノード数、最善手、評価値など、経過時間と速度を除いた欄）が、変更の前のコミットと一致することを確かめる。申告はコミットの件名の種別で行い、`feat`と`fix`以外の種別（本書が使う`refactor`、`test`、`ci`、および`docs`を含む）は探索結果を変えないという申告になる。
 - **変異**は、テストや検査が働くことを確かめるために一時的に入れる誤りである。
-- テストが確かめたい**判断**は、ある入力に対してコードが下す決定（「この局面では打ち切らない」など）であり、その判断を下す関数や部品を、本書では判断のある**段**と呼ぶ。[テストの手引き](../guides/testing-minase-rules.md)の「判断のある段で検査する」節は、判断をその段の入力で直接確かめ、探索全体を通すテストは段どうしのつながりの代表例に限ることを求める。
+- テストが確かめたい**判断**は、ある入力に対してコードが下す決定（「この局面では打ち切らない」など）であり、その判断を下す関数や部品を、本書では判断のある**段**と呼ぶ。[テストの手引き](../../guides/testing-minase-rules.md)の「判断のある段で検査する」節は、判断をその段の入力で直接確かめ、探索全体を通すテストは段どうしのつながりの代表例に限ることを求める。
 
 ### 残っている違反
 
@@ -88,11 +92,11 @@ Rustでは、属性`#[cfg(test)]`を付けた項目は`cargo test`のビルド�
 1つ目に、同書の項目5は、方策（探索の枝刈りの式や係数のように、棋力測定で選ぶ式と係数）を数値で固定するテストを消す。`alphabeta/pruning.rs`の3件と`alphabeta/mod.rs`の`history_decay_for_test`は、そうしたテストが使う関数なので、先に移すと項目5で消すか移し直すことになる。
 2つ目に、同書の項目2が足す親比較を、本書のコミットが本番のビルドの探索結果を変えないことの確認に使う。
 
-[lintの抑制の理由、最小対応版、および学習器のunsafeの範囲を検査で強制する設計書](archived/lint-reasons-msrv-and-trainer-unsafe.md)は、`selfplay_gen/output.rs`の`#[cfg_attr(not(test), allow(dead_code))]`の2件を扱う。
+[lintの抑制の理由、最小対応版、および学習器のunsafeの範囲を検査で強制する設計書](lint-reasons-msrv-and-trainer-unsafe.md)は、`selfplay_gen/output.rs`の`#[cfg_attr(not(test), allow(dead_code))]`の2件を扱う。
 同書が先にマージされていれば2件は理由つきの属性になっており、本書が属性ごと取り除く。
 同書がまだマージされていなければ、本書が2件を取り除き、同書は2件を扱わない。
 
-方針強制の設計書と、進行中の[テストの道具と実行環境を直す設計書](archived/test-tooling-and-environments.md)は、本書と同じ`.github/workflows/ci.yml`とテストの手引きを変更する。
+方針強制の設計書と、進行中の[テストの道具と実行環境を直す設計書](test-tooling-and-environments.md)は、本書と同じ`.github/workflows/ci.yml`とテストの手引きを変更する。
 後からマージする側が直前のmasterを取り込んで衝突を解き、足すジョブやステップの所要時間を測って、方針強制の設計書の「依存関係」節が定める時間の上限`timeout-minutes`を決め直す。
 
 ## 設計判断
@@ -183,7 +187,7 @@ CIで確かめる変異については、作業ブランチから切った使い
 1. 各フェーズの完了の条件を満たし、「フェーズ2の変異」節の10個の変異のそれぞれを、変異4は3か所、変異9は2か所に分けて入れた13通りのそれぞれで、フェーズ0の対応表に書いた検査かテストが失敗する。
 2. 「検証」節の1から4がすべて成功する。
 3. テストの手引きに、規則を強制している検査の名前が書いてある。
-4. 規則を検査のスクリプトで強制する判断が新しいADRに書いてある。承認済みのADRは本文を書き換えない規則（[ADRの書き方](../adr/README.md)の「不変性」節）なので、新しいADRのコンテキスト（背景）の節から`keep-test-only-code-out-of-production-types-and-functions.md`へリンクして、元の決定を置き換えずに補う。
+4. 規則を検査のスクリプトで強制する判断が新しいADRに書いてある。承認済みのADRは本文を書き換えない規則（[ADRの書き方](../../adr/README.md)の「不変性」節）なので、新しいADRのコンテキスト（背景）の節から`keep-test-only-code-out-of-production-types-and-functions.md`へリンクして、元の決定を置き換えずに補う。
 
 条件を満たさない場合は、条件の数値や対象を変えて完了とせず、本書を改訂するか中断として閉じるかを利用者が決める。
 「設計判断」節の、整合検査で足りなかったときの改訂も、この手順の1つである。
@@ -191,7 +195,7 @@ CIで確かめる変異については、作業ブランチから切った使い
 ## 参考資料
 
 - 確認日は2026年12月8日である。
-- 規則は[テストの手引き](../guides/testing-minase-rules.md)の「テスト専用のコードの置き場所」節と、[テスト専用のコードを本番の型と関数から分けるADR](../adr/keep-test-only-code-out-of-production-types-and-functions.md)にある。`#[cfg(not(test))]`だけは、2026年12月1日からclippyの`cfg_not_test`で拒否している。
+- 規則は[テストの手引き](../../guides/testing-minase-rules.md)の「テスト専用のコードの置き場所」節と、[テスト専用のコードを本番の型と関数から分けるADR](../../adr/keep-test-only-code-out-of-production-types-and-functions.md)にある。`#[cfg(not(test))]`だけは、2026年12月1日からclippyの`cfg_not_test`で拒否している。
 - clippyの`tests_outside_test_module`が統合テストで発火する問題は、[issue #11024](https://github.com/rust-lang/rust-clippy/issues/11024)にある。clippyのlintの一覧は[公式の一覧](https://rust-lang.github.io/rust-clippy/master/index.html)で確かめた。
 - 停止点と停止の確認の順序は`alphabeta/searcher.rs`の`enter_node`と`check_time`に、時計を4096ノードごとに読むことは同じファイルの`STOP_CHECK_INTERVAL`にある。0手で止める場合に外部からの停止のフラグを先に立て、1手以上ではノード数の上限を使うテストの例は、`alphabeta/tests/negamax.rs`にある。テストの補助`set_test_path_ply`は`alphabeta/tests/mod.rs`にある。経路へ積む3か所は、`alphabeta/negamax.rs`の`search_move`と`search_null_move`、および`alphabeta/quiesce.rs`の捕獲のループである。
-- 既存の検査のスクリプト[`scripts/ci/check_doc_links.py`](../../scripts/ci/check_doc_links.py)は、本書のスクリプトと同じく、リポジトリのファイルを読んで違反を`パス:行`の形で出力し、テストを`scripts/ci/test_check_doc_links.py`に持つ。
+- 既存の検査のスクリプト[`scripts/ci/check_doc_links.py`](../../../scripts/ci/check_doc_links.py)は、本書のスクリプトと同じく、リポジトリのファイルを読んで違反を`パス:行`の形で出力し、テストを`scripts/ci/test_check_doc_links.py`に持つ。

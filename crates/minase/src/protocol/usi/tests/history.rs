@@ -3,7 +3,7 @@
 //! docs/adr/carry-histories-within-a-game-and-allocate-them-when-the-native-searcher-is-prepared.md
 
 use super::*;
-use crate::search::history_decay_for_test;
+use crate::search::alphabeta::tests::history_decay_for_test;
 use crate::search::history_test_support::{
     TT_SENTINEL, assert_initial_history_samples, history_samples, seed_histories, seed_tt,
     tt_sample,

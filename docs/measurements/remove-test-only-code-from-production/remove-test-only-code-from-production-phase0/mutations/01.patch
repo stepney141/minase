@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/negamax.rs
++++ b/crates/minase/src/search/alphabeta/negamax.rs
+@@ -958,7 +958,7 @@
+         );
+         self.minor_keys[(ply + 1) as usize] = correction_keys.minor;
+         self.non_pawn_keys[(ply + 1) as usize] = correction_keys.non_pawn;
+-        self.path_keys.push(repetition_key);
++        self.path_keys.push(key);
+         self.path_moves.push(PathMove {
+             record: Some(MoveRecord::from_undo(&undo)),
+             attacking: None,

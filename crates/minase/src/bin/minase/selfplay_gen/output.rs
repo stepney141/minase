@@ -503,16 +503,6 @@ struct ChunkSummary {
 pub(super) struct RunReport {
     pub(super) statistics: Statistics,
     pub(super) recorded: RecordedStatistics,
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "今回生成した対局数はテストで検査する")
-    )]
-    pub(super) generated_games: u64,
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "保存済みの対局数はテストで検査する")
-    )]
-    pub(super) committed_games: u64,
     pub(super) chunks_reused: u32,
     generated_statistics: Statistics,
     elapsed: Duration,
@@ -735,8 +725,6 @@ fn generate_impl(
     Ok(RunReport {
         statistics,
         recorded,
-        generated_games: generated.finished_games,
-        committed_games: generated.committed_games,
         chunks_reused,
         generated_statistics: generated.statistics,
         elapsed: generation_elapsed(started),

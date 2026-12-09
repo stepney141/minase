@@ -1,0 +1,15 @@
+--- a/crates/minase/src/search/alphabeta/quiesce.rs
++++ b/crates/minase/src/search/alphabeta/quiesce.rs
+@@ -401,10 +401,11 @@
+                 let score = self
+                     .quiesce(position, -beta, -alpha, ply + 1)
+                     .map(|value| -value);
++                let score = score?;
+                 self.path_keys.pop();
+                 self.path_moves.pop();
+                 position.unmake_move(self.take_accumulator_move(ply + 1));
+-                score?
++                score
+             };
+             if score > best {
+                 best = score;

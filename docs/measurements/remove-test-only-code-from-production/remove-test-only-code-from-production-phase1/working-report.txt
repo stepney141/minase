@@ -1,0 +1,98 @@
+# フェーズ1の実施結果
+
+フェーズ0で記録した35件のうち、停止点を除く29件を移動または削除した。
+`search/alphabeta/searcher.rs` と停止点のテストは変更していない。
+以下、特記のないパスは `crates/minase/src/` からの相対パスで、`alphabeta/` は `search/alphabeta/` を指す。
+
+## 29件の変更
+
+| 元のファイル | 項目 | 移動先または処置 |
+|---|---|---|
+| `bin/minase/selfplay_gen/output.rs` | `RunReport::generated_games` | フィールド、属性、初期化を削除。進捗表示に使う内部カウンターは維持。 |
+| 同上 | `RunReport::committed_games` | フィールド、属性、初期化を削除。進捗表示に使う内部カウンターは維持。 |
+| `eval/search.rs` | `SearchEvaluator` の `derive(Clone)` | 属性を削除。`alphabeta/tests/mod.rs` の `zero_depth_one_corrections` は仮着手で局面表のキーを求め、その手の記録から継続補正表の添字を求める。評価器、plyごとのキー配列、反復キーの経路は更新しない。 |
+| `protocol/usi.rs` | `BufRead` | `protocol/usi.rs` の `tests` へ移動。 |
+| 同上 | `Receiver` | `protocol/usi.rs` の `tests` へ移動。 |
+| 同上 | `SearchHandle` | `protocol/usi.rs` の `tests` へ移動。 |
+| 同上 | `Protocol` | `protocol/usi.rs` と `protocol/usi/diagnostics.rs` のそれぞれの `tests` で取り込む。 |
+| `alphabeta/correction.rs` | `Searcher::continuation_correction_indices` | 同ファイルの `tests` にある `impl Searcher` へ移動。 |
+| 同上 | `CorrectionValues::values` | 同ファイルの `tests` にある `impl CorrectionValues` へ移動。 |
+| 同上 | `CorrectionValues::entry_count` | 同ファイルの `tests` にある `impl CorrectionValues` へ移動。 |
+| 同上 | `new_correction_values` | 同ファイルの `tests` へ移動。 |
+| 同上 | `ContinuationCorrectionHistory::store` | 同ファイルの `tests` にある `impl ContinuationCorrectionHistory` へ移動。 |
+| 同上 | `ContinuationCorrectionHistory::values` | 同ファイルの `tests` にある `impl ContinuationCorrectionHistory` へ移動。 |
+| 同上 | `ContinuationCorrectionHistory::values_mut` | 同ファイルの `tests` にある `impl ContinuationCorrectionHistory` へ移動。 |
+| 同上 | `CorrectionTable::store` | 同ファイルの `tests` にある `impl CorrectionTable` へ移動。 |
+| `alphabeta/history.rs` | `ContinuationHistory::store` | `alphabeta/history/tests.rs` の `impl ContinuationHistory` へ移動。 |
+| 同上 | `ContinuationHistory::values` | `alphabeta/history/tests.rs` の `impl ContinuationHistory` へ移動。 |
+| 同上 | `PawnHistory::entry_count` | `alphabeta/history/tests.rs` の `impl PawnHistory` へ移動。 |
+| 同上 | `PawnHistory::store` | `alphabeta/history/tests.rs` の `impl PawnHistory` へ移動。 |
+| 同上 | `PawnHistory::values` | `alphabeta/history/tests.rs` の `impl PawnHistory` へ移動。 |
+| `alphabeta/mod.rs` | `history_decay_for_test` | `alphabeta/tests/mod.rs` へ移動。 |
+| `alphabeta/ordering.rs` | `order_captures` | `alphabeta/ordering/tests.rs` へ移動し、`alphabeta/tests/{captures,quiesce}.rs` が定義元を参照。 |
+| `alphabeta/pruning.rs` | `futility_value` | `alphabeta/pruning/tests.rs` へ移動し、`alphabeta/tests/{history,late_move,tuning}.rs` が定義元を参照。 |
+| 同上 | `allows_null_move` | `alphabeta/pruning/tests.rs` へ移動。フィーチャ `tuning` の条件を残し、`alphabeta/tests/tuning.rs` が定義元を参照。 |
+| 同上 | `null_move_reduction` | `alphabeta/pruning/tests.rs` へ移動し、`alphabeta/tests/{pruning,tuning}.rs` が定義元を参照。 |
+| `search/mod.rs` | `history_decay_for_test` の再公開 | 再公開を削除。`protocol/usi/tests/history.rs` は `alphabeta::tests` を直接参照。 |
+| 同上 | `TtValue` の再公開 | `tt` は `search` 内に限って見えるため、`protocol/usi.rs` のテストからは直接取り込めない。本番の可視性を変えず、テスト用の `search/test_support.rs` に再公開を移した。 |
+| `search/snapshot.rs` | `SearchSnapshot::from_parts` | 同ファイルの `tests` にある `impl SearchSnapshot` へ移動。αβ探索とMCTSのテストは従来どおり呼び出す。 |
+| `crates/minase-core/src/movegen/search_captures.rs` | `CaptureCache::capacity` | `#[cfg(feature = "test-util")]` に変更。 |
+
+## 教師ファイルの再開を確かめるテスト
+
+`bin/minase/selfplay_gen/output/tests.rs` の4本は内部カウンターを読まず、塊の再利用と書き出したファイルを検査する。
+4本とも、最終ディレクトリには生成条件、ロックファイル、必要な塊のMNSDと集計、および教師ファイルだけがあり、一時ファイルが残らないことを確かめる。
+
+| テスト | 検査 |
+|---|---|
+| `resume_regenerates_only_the_missing_chunk` | 2塊を再利用し、既存のMNSDと集計のバイト列と更新時刻が変わらない。教師ファイルは3局で、既存の1局目と3局目が一致し、欠けていた2局目の開始局面が指定どおりである。 |
+| `completed_chunks_skip_transposition_table_construction` | 置換表を確保できない設定のまま1塊を再利用し、破棄された対局を教師ファイルに含めない。 |
+| `real_workers_reproduce_missing_chunk_across_parallelism` | 新規実行で再利用はなく、移設した出力先で1塊を再利用する。両方の塊と集計、および教師ファイルのバイト列が完走時と一致する。新しい塊は3局目だけを所定の開始局面で収め、教師ファイルは1局目と3局目だけを順番に含む。 |
+| `sparse_teacher_and_search_statistics_survive_resume_and_parallelism` | 中断後は1塊を再利用する。教師ファイルを末尾まで復号し、保存された対局番号が1〜3の範囲で重複せずに昇順で並ぶことを確かめる。出力先と並列度を変えた完走と再開では、全塊のバイト列、集計と教師ファイル、その実行をまたいで不変な統計が元の完走結果と一致する。 |
+
+## 本番ファイルに残る変更
+
+| ファイル | 差分の内容 |
+|---|---|
+| `bin/minase/selfplay_gen/output.rs` | `RunReport` の2フィールドと初期化だけを削除。 |
+| `eval/search.rs` | テスト時限定の `derive(Clone)` だけを削除。 |
+| `protocol/usi.rs` | 4つのテスト用 `use` をテストの側に移動。 |
+| `protocol/usi/diagnostics.rs` | 変更は `tests` 内の `Protocol` の取り込みだけ。 |
+| `alphabeta/correction.rs` | 8つのテスト専用関数を既存の子モジュールに移動。 |
+| `alphabeta/history.rs` | 5つのテスト専用関数を既存の子モジュールに移動。 |
+| `alphabeta/mod.rs` | 減衰率を読むテスト専用関数を移し、テスト時に限り子モジュールをcrate内から見えるようにした。 |
+| `alphabeta/ordering.rs` | 捕獲手を並べる参考実装をテスト専用の子モジュールへ移動。 |
+| `alphabeta/pruning.rs` | 3つのテスト専用関数を子モジュールへ移動。同名の本番メソッドは変更していない。 |
+| `search/mod.rs` | テスト用の再公開2つを本番のファイルから取り除いた。 |
+| `search/snapshot.rs` | 人工履歴から検索用の局面を構築する関数を既存のテスト用の子モジュールへ移動。 |
+| `crates/minase-core/src/movegen/search_captures.rs` | `capacity` のコンパイル条件だけを変更。 |
+
+## 本番ビルドの探索結果
+
+変更前の `fa37dcea` と変更後の作業ツリーを、それぞれテストを含めず `cargo build --locked --release --bin minase -j 8` でビルドした。
+親比較のスクリプトと同じ固定ネット、USI呼び出し、出力の検査と比較を使い、探索の深さとノード数を縮めた。
+αβ探索は深さ3、1スレッド、置換表1 MiB、1反復とし、正規化した16行が一致した。
+MCTSは `bench nodes 1`、`bench nodes 16 batch 1`、`bench nodes 16 batch 16` の各構成で、正規化した1,489行がそれぞれ一致した。
+深さ16および800ノードの親比較は実行していない。
+出力は [bench.log](bench.log) にあり、変更前のビルドに使った一時worktreeは削除した。
+
+## テスト名と検査結果
+
+変更前後の `cargo nextest list` のJSON出力から、バイナリIDとテスト名の組を取り出してソートし、照合した。
+`--workspace` の2,152件と `-p minase --features search-stats,tuning` の1,488件は、どちらも差がなかった。
+`python3 scripts/ci/check_cfg_test.py` は終了コード1を返し、報告は `search/alphabeta/searcher.rs` の停止点6件だけだった（[violations.txt](violations.txt)）。
+
+| 検査 | 結果 |
+|---|---|
+| `cargo fmt --all --check` | 成功。 |
+| `scripts/ci/check_clock_exceptions.py` | Clippyの4構成が成功し、124操作が時計の例外一覧と一致。 |
+| `cargo nextest run --workspace`（影響先を絞り込み） | 161本成功。 |
+| `scripts/ci/run_feature_only_tests.sh` | フィーチャ固有の59本が成功。 |
+| `cargo nextest run -p minase --lib --features embedded-pst-search`（影響先を絞り込み） | 14本成功。 |
+| `scripts/ci/check_msrv.sh minase-core` | Rust 1.88、4構成で成功。 |
+| `scripts/ci/check_msrv.sh minase` | Rust 1.92、7構成で成功。 |
+| `cargo check -p minase-core --features test-util` | 成功。 |
+| `RUSTDOCFLAGS="-D warnings" cargo doc --no-deps -p minase-core` | 成功。 |
+
+対象を絞らないNextestの2コマンド、`git diff` と `git status --short` による最終点検は実行していない。
+本番ファイルの差分の表は編集内容の要約である。

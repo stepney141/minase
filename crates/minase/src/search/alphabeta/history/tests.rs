@@ -1,5 +1,29 @@
 use super::*;
 
+impl ContinuationHistory {
+    pub(in crate::search) fn store(&self, index: usize, value: i16) {
+        self.values[index].store(value, Ordering::Relaxed);
+    }
+
+    pub(in crate::search) fn values(&self) -> &[AtomicI16] {
+        &self.values
+    }
+}
+
+impl PawnHistory {
+    pub(in crate::search) fn entry_count(&self) -> usize {
+        self.entry_mask + 1
+    }
+
+    pub(in crate::search) fn store(&self, key: u64, piece: PieceCode, to: Square, value: i16) {
+        self.values[self.index(key, piece, to)].store(value, Ordering::Relaxed);
+    }
+
+    pub(in crate::search) fn values(&self) -> &[AtomicI16] {
+        &self.values
+    }
+}
+
 #[test]
 fn history_entry_count_rounds_up_to_the_next_power_of_two() {
     for (workers, pawn_entries, correction_entries) in [

@@ -1,5 +1,6 @@
 //! 第31条R1の周回の攻撃側と、探索経路・対局履歴・null moveの区間を検査する。
 
+use super::negamax::with_budgeted_root_searcher;
 use super::*;
 use crate::search::{REPETITION_WIN, in_repetition_band};
 use minase_core::{Game, GameStatus, RepetitionRule, Rules};
@@ -371,9 +372,15 @@ fn article_31_r1_two_workers_score_the_path_cycle_ten_times() {
 fn article_31_r1_path_stacks_restore_after_moves_and_interruptions() {
     let (root, cycle) = rook_cycle(true, false);
     for interrupt in [None, Some(0), Some(1), Some(2)] {
-        with_root_searcher(&root, &[], |searcher| {
+        let node_limit = interrupt.filter(|&limit| limit > 0);
+        with_budgeted_root_searcher(&root, &[], node_limit, |searcher| {
             let mut current = root.clone();
-            searcher.interrupt_at = interrupt.map(|node| (node, StopReason::ExternalStop));
+            if interrupt == Some(0) {
+                searcher
+                    .shared
+                    .external_stop
+                    .store(true, AtomicOrdering::Relaxed);
+            }
             let score = searcher.search_move(
                 &mut current,
                 cycle[0],
@@ -391,6 +398,9 @@ fn article_31_r1_path_stacks_restore_after_moves_and_interruptions() {
                 interrupt.is_some(),
                 "article_31_r1 move, interrupt={interrupt:?}"
             );
+            if let Some(nodes) = interrupt {
+                assert_eq!(searcher.nodes, nodes);
+            }
             assert_eq!(current, root, "article_31_r1 move, interrupt={interrupt:?}");
             assert_eq!(
                 searcher.path_keys,

@@ -63,8 +63,9 @@ use crate::eval::search::{SearchEvaluator, SearchWeights};
 use crate::search::alphabeta::INFINITY;
 #[cfg(feature = "tuning")]
 use crate::search::alphabeta::correction::correction_from_weighted_sum;
+use crate::search::alphabeta::correction::tests::new_correction_values;
 use crate::search::alphabeta::correction::{
-    CorrectionTableKind, correction_piece_keys, material_key, new_correction_values,
+    CorrectionTableKind, correction_piece_keys, material_key,
 };
 use crate::search::alphabeta::deepening::{
     IterationScalingCoefficients, auxiliary_depths, run_auxiliary_worker, run_main_worker,
@@ -76,17 +77,15 @@ use crate::search::alphabeta::history::{
 };
 use crate::search::alphabeta::ordering::{
     MoveOrderKey, MovePicker, MovePickerContext, MovePickerStage, QuietOrderingCoefficients,
-    move_order_key, order_captures,
+    move_order_key,
 };
-#[cfg(feature = "tuning")]
-use crate::search::alphabeta::pruning::allows_null_move;
-use crate::search::alphabeta::pruning::{lmr_reduction, lmr_table, null_move_reduction};
+use crate::search::alphabeta::pruning::{lmr_reduction, lmr_table};
 use crate::search::alphabeta::quiesce::{CaptureRanks, QsearchBuffers};
 use crate::search::alphabeta::root::{AspirationWindow, RootLine};
 use crate::search::alphabeta::royal::{captures_last_royal, royal_under_attack};
 use crate::search::alphabeta::searcher::{
-    KILLER_COUNT, MoveRecord, PathMove, PathStateSnapshot, PonderIteration, RepetitionHistory,
-    RepetitionMatch, STOP_CHECK_INTERVAL, Searcher, new_searcher,
+    KILLER_COUNT, MoveRecord, PathMove, PonderIteration, RepetitionHistory, RepetitionMatch,
+    STOP_CHECK_INTERVAL, Searcher, new_searcher,
 };
 use crate::search::alphabeta::see::see_prunes;
 use crate::search::alphabeta::team::{
@@ -249,6 +248,11 @@ fn set_test_path_ply(searcher: &mut Searcher<'_>, ply: u32) {
         searcher.path_keys.push(0xd1ff_0000_0000_0000 ^ index);
     }
     assert_eq!(searcher.path_moves.len() + 1, searcher.path_keys.len());
+}
+
+/// USIの履歴持ち越しテストで使う減衰率。
+pub(crate) fn history_decay_for_test() -> i32 {
+    crate::search::params::history_decay()
 }
 
 /// 筋段表記（筋1〜12、段1〜12）を内部座標へ写す。
@@ -436,18 +440,28 @@ fn with_draw_value_root_searcher(
     history: &[u64],
     test: impl FnOnce(&mut Searcher<'_>),
 ) {
-    let external_stop = AtomicBool::new(false);
-    let shared = SharedSearch {
-        external_stop: &external_stop,
-        team_stop: AtomicBool::new(false),
-        stop_reason: AtomicU8::new(0),
-        total_nodes: AtomicU64::new(0),
-        best_move_changes: AtomicU64::new(0),
-        increase_depth: AtomicBool::new(true),
-        node_limit: None,
-        clock: &ManualClock::new(Duration::ZERO),
-        hard_limit: None,
-    };
+    let stop = AtomicBool::new(false);
+    let clock = ManualClock::new(Duration::ZERO);
+    let shared = idle_shared_search(&stop, &clock);
+    with_shared_root_searcher(
+        nnue, position, rules, repetition, draw_value, history, &shared, test,
+    );
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "局面と規則に加え、判定を検査するための探索資源を借用する"
+)]
+fn with_shared_root_searcher(
+    nnue: &Network,
+    position: &Position,
+    rules: MoveRules,
+    repetition: SearchRepetition,
+    draw_value: i32,
+    history: &[u64],
+    shared: &SharedSearch<'_>,
+    test: impl FnOnce(&mut Searcher<'_>),
+) {
     let table = small_tt();
     let mut butterfly_history =
         Box::new([[[0; BOARD_SQUARE_COUNT]; BOARD_SQUARE_COUNT]; COLOR_COUNT]);
@@ -463,7 +477,7 @@ fn with_draw_value_root_searcher(
         draw_value,
         0,
         &repetition_history,
-        &shared,
+        shared,
         &table,
         &mut butterfly_history,
         &mut capture_history,
@@ -554,27 +568,25 @@ fn zero_position_correction(searcher: &mut Searcher<'_>, position: &Position) {
 /// 深さ1の通常探索が現在の局面と各子局面で読む補正を0にする。
 fn zero_depth_one_corrections(searcher: &mut Searcher<'_>, position: &Position, moves: &[Move]) {
     zero_current_correction(searcher, position);
-    let path_len = searcher.path_moves.len();
-    let child_ply = path_len + 1;
-    let evaluator = searcher.evaluator.clone();
-    let material_key = searcher.material_keys[child_ply];
-    let pawn_key = searcher.pawn_keys[child_ply];
-    let minor_key = searcher.minor_keys[child_ply];
-    let non_pawn_keys = searcher.non_pawn_keys[child_ply];
+    let child_ply = searcher.path_moves.len() + 1;
+    let mut child = position.clone();
     for &mv in moves {
-        let mut child = position.clone();
-        push_path_move(searcher, &mut child, Some(mv));
-        zero_current_correction(searcher, &child);
+        let undo = child.make_move_unchecked(mv, searcher.rules);
+        store_position_correction(searcher, &child, 0);
+        searcher.path_moves.push(PathMove {
+            record: Some(MoveRecord::from_undo(&undo)),
+            attacking: None,
+        });
+        let indices =
+            searcher.continuation_correction_indices(child.side_to_move(), child_ply as u32);
         searcher.path_moves.pop();
-        searcher.path_keys.pop();
+        if let Some(indices) = indices {
+            for index in indices {
+                searcher.continuation_correction.store(index, 0);
+            }
+        }
+        child.unmake_move(undo);
     }
-    searcher.evaluator = evaluator;
-    searcher.material_keys[child_ply] = material_key;
-    searcher.pawn_keys[child_ply] = pawn_key;
-    searcher.minor_keys[child_ply] = minor_key;
-    searcher.non_pawn_keys[child_ply] = non_pawn_keys;
-    assert_eq!(searcher.path_moves.len(), path_len);
-    assert_eq!(searcher.path_moves.len() + 1, searcher.path_keys.len());
 }
 
 /// 全ルート手が反復による引き分けとなる履歴を作る。

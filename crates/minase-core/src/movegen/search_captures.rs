@@ -364,7 +364,7 @@ impl CaptureCache {
     }
 
     /// 試験で領域の再利用を確認するため、候補を保持できる容量を返す。
-    #[cfg(any(test, feature = "test-util"))]
+    #[cfg(feature = "test-util")]
     #[doc(hidden)]
     pub fn capacity(&self) -> usize {
         self.captures.capacity()

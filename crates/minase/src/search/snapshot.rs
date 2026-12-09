@@ -121,31 +121,6 @@ impl SearchSnapshot {
         self.game.as_ref()
     }
 
-    /// αβ探索の単体試験だけで使う、人工履歴からの構築。MCTSはこの入力を拒否する。
-    #[cfg(test)]
-    pub(super) fn from_parts(
-        position: Position,
-        rules: MoveRules,
-        repetition: SearchRepetition,
-        history_keys: Vec<u64>,
-        root_moves: Vec<Move>,
-    ) -> Result<Self, SearchError> {
-        if root_moves.is_empty() {
-            return Err(SearchError::NoLegalMoves);
-        }
-        Ok(Self {
-            #[cfg(feature = "native")]
-            game: None,
-            position,
-            rules,
-            repetition,
-            history_keys,
-            root_moves,
-            draw_value: DRAW_SCORE,
-            multi_pv: NonZeroUsize::MIN,
-        })
-    }
-
     /// Sets the draw score in centipawns from the root side to move's perspective.
     ///
     /// Alpha-beta search applies this value to `R1` repetition draws. PV-MCTS game search applies
@@ -231,6 +206,32 @@ pub(super) fn search_key(position: &Position) -> u64 {
 mod tests {
     use super::*;
     use minase_core::Rules;
+
+    impl SearchSnapshot {
+        /// 人工履歴から構築する。MCTSはこの入力を拒否する。
+        pub(in crate::search) fn from_parts(
+            position: Position,
+            rules: MoveRules,
+            repetition: SearchRepetition,
+            history_keys: Vec<u64>,
+            root_moves: Vec<Move>,
+        ) -> Result<Self, SearchError> {
+            if root_moves.is_empty() {
+                return Err(SearchError::NoLegalMoves);
+            }
+            Ok(Self {
+                #[cfg(feature = "native")]
+                game: None,
+                position,
+                rules,
+                repetition,
+                history_keys,
+                root_moves,
+                draw_value: DRAW_SCORE,
+                multi_pv: NonZeroUsize::MIN,
+            })
+        }
+    }
 
     // MultiPVの設定契約: 既定値1、境界を含む1..=35,856。
     #[test]

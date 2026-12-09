@@ -1,0 +1,12 @@
+--- a/crates/minase/src/search/alphabeta/negamax.rs
++++ b/crates/minase/src/search/alphabeta/negamax.rs
+@@ -166,8 +166,7 @@
+             tt_move = hit.best_move;
+             if let Some(value) = hit.value {
+                 let cutoff = if pv_node {
+-                    !in_repetition_band(value.score)
+-                        && u32::from(value.depth) >= depth
++                    u32::from(value.depth) >= depth
+                         && match value.bound {
+                             Bound::Exact => true,
+                             Bound::Lower => value.score >= beta,

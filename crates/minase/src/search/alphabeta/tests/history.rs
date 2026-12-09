@@ -4,6 +4,7 @@
 
 use super::*;
 use crate::search::HistoryTables;
+use crate::search::alphabeta::pruning::tests::futility_value;
 use crate::search::history_test_support::{history_samples, seed_histories};
 use crate::search::params;
 
@@ -674,7 +675,7 @@ fn quiet_history_excludes_pruned_quiets_on_promotion_cutoff() {
         let static_eval = evaluate(searcher.evaluation, &board);
         let lmr_depth = super::super::pruning::pruning_lmr_depth(3, 1, false, false, false);
         assert!(
-            super::super::pruning::futility_value(
+            futility_value(
                 crate::eval::piece_values::pawn_value(),
                 static_eval,
                 beta - 1,
