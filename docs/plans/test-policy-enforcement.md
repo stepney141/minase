@@ -20,9 +20,9 @@
 着手を妨げる未解決の前提はない。
 フェーズ0の測定は済み、先に定めた決め方を当てた結果は次のとおりである。ジョブの時間の上限は、`rust`が15分、`rust-features`が10分、`rust-wasm`と`python`が5分になる（[測定記録](../measurements/test-policy-enforcement/test-policy-enforcement-phase0-ci-job-times.md)）。αβ探索のbenchの深さは16にする（[測定記録](../measurements/test-policy-enforcement/test-policy-enforcement-phase0-parent-comparison.md)）。例外の一覧は「相対パス、関数名、許した操作と回数」の形にし、clippyは`MonotonicClock::new`への経路を解決して禁止できた（[測定記録](../measurements/test-policy-enforcement/test-policy-enforcement-phase0-clock-lint.md)）。子プロセスのテストの準備の種類は[別の測定記録](../measurements/test-policy-enforcement/test-policy-enforcement-phase0-child-processes.md)に、同梱のテストのハッシュは[もう1つの測定記録](../measurements/test-policy-enforcement/test-policy-enforcement-phase0-bundled-tests.md)にある。項目5の台帳は131行のテストの表と188件の変異の表からなり、現在のテストが各変異を検出するかどうかを測ってある（[測定記録](../measurements/test-policy-enforcement/test-policy-enforcement-phase0-policy-ledger.md)）。
 cargo-nextestを導入してテスト1件ごとの時間の上限を課すことは、フェーズ0の測定を見た2026年12月9日の利用者の決定であり、項目1に加えた（「設計判断」節）。
-完了したフェーズは0〜2である。フェーズ1では、Rustのテストの実行をcargo-nextestに替え、全ジョブに時間の上限を付けた（[測定記録](../measurements/test-policy-enforcement/test-policy-enforcement-phase1-nextest.md)）。フェーズ2では、親比較の検査を足した（[測定記録](../measurements/test-policy-enforcement/test-policy-enforcement-phase2-parent-comparison.md)）。フェーズ2の確認の中で、reverse futility pruningの係数を271から450に変えても、固定ネットのbenchの出力が変わらないことが分かった。親比較の一致は、係数や式が変わっていないことを示さない。
+完了したフェーズは0〜4と6である。フェーズ1では、Rustのテストの実行をcargo-nextestに替え、全ジョブに時間の上限を付けた（[測定記録](../measurements/test-policy-enforcement/test-policy-enforcement-phase1-nextest.md)）。フェーズ2では、親比較の検査を足した（[測定記録](../measurements/test-policy-enforcement/test-policy-enforcement-phase2-parent-comparison.md)）。フェーズ2の確認の中で、reverse futility pruningの係数を271から450に変えても、固定ネットのbenchの出力が変わらないことが分かった。親比較の一致は、係数や式が変わっていないことを示さない。フェーズ3では、エンジンを起動する統合テストを共有の補助へ移した（[測定記録](../measurements/test-policy-enforcement/test-policy-enforcement-phase3-engine-launches.md)）。フェーズ4では、時計の読み取りと待機をclippyで禁じ、124件の例外を一覧と照合する検査を足した（[測定記録](../measurements/test-policy-enforcement/test-policy-enforcement-phase4-clock-lint.md)）。フェーズ4の先端を含むプルリクエストのCIで、親比較は4つのコミットをビルドして照合し、一致した。フェーズ6では、凍結した記録に同梱したテストの扱いを、テストの手引きと設計書の書き方に書いた。
 フェーズ0の台帳の測定で、台帳にない5件のテストが、方策だけを変える変異を入れると不合格になることと、現在のテストが6件の契約の違反を見逃すことが分かった。どちらもフェーズ5で直す。
-次の作業は、フェーズ3から順に進めることである。
+次の作業は、フェーズ5である。
 
 ## 目的
 
