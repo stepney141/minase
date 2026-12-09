@@ -221,7 +221,7 @@ SPRTの再現性の契約は[棋力測定の手引き](sprt.md)の「ペア対�
 - 具体的な値ではなく、満たすべき契約を検証する。最善手が合法手に含まれること、読み筋の先頭が最善手と一致すること、同じ入力で同じ結果が返ること、指定した深さやノード数で止まること、停止理由が正しいことがその例である。
 - 規則で値が決まるものだけを厳密に比較する。詰みの値、引き分けの値`DRAW_SCORE`、および裁定の結果がこれに当たる。
 - 探索のテストは、学習で変わる本番のネットを読まず、[固定ネットの教訓](../lessons/search-tests-use-a-fixed-net.md)のとおり`test_network()`の固定ネットで書く。このネットは、コードで組み立てるA型のLayerStack（`eval::nnue::network::test_util::fixed_layer_stack()`）であり、駒割のPSQTに、評価値に数十cpだけ現れる決まった後段を足したものである。探索の分岐を作りたいときは、このネットのまま置換表に値を仕込む。
-- 本番のネットはリポジトリにないので、エンジンを子プロセスとして起動するテストや、USIのセッションで`isready`や`go`を使うテストは、固定ネットを書き出したファイルのパス`concat!(env!("CARGO_MANIFEST_DIR"), "/nets/test-layer-stack.bin")`を`EvalFile`で渡す。このファイルが`fixed_layer_stack()`の書き出しとバイト単位で一致することは、テストで確かめる。HalfKP_vmの固定ネット（`fixed_simple()`）は約31 MBになるのでファイルにせず、テストの中で組み立てる。
+- 本番のネットはリポジトリにないので、エンジンを子プロセスとして起動するテストや、USIのセッションで`isready`や`go`を使うテストは、固定ネットを書き出したファイルのパス`concat!(env!("CARGO_MANIFEST_DIR"), "/nets/test-layer-stack.bin")`を`EvalFile`で渡す。このファイルが`fixed_layer_stack()`の書き出しとバイト単位で一致することは、テストで確かめる。テストはこのファイルを読むだけで、書き込まない。`fixed_layer_stack()`を変えてファイルを作り直すときは、`cargo run -p minase --example regenerate_layer_stack_fixture -- <新しいファイル>`で新しいファイルへ書き出し、内容を確かめてから`crates/minase/nets/test-layer-stack.bin`を置き換える。このexampleは既存のファイルを上書きせず、既存のパスを指定するとエラーで終わる。HalfKP_vmの固定ネット（`fixed_simple()`）は約31 MBになるのでファイルにせず、テストの中で組み立てる。
 - 統合テストからエンジン`minase`の実行ファイルを起動するときは、共有の補助`crates/minase/tests/common/engine.rs`を使う。通信プロトコルで対話するセッションは`start_session`で始め、探索の準備の種類を必ず指定する。探索をしないテストは準備しない種類（`Preparation::None`）を選び、探索をするテストは置換表1 MiBと固定ネットで準備する種類（`Preparation::FixedNetwork`）を選ぶ。準備が失敗することを確かめるテストだけが、準備の失敗を期待する種類（`Preparation::ExpectFailure`）を選ぶ。準備しない種類のセッションへ`isready`や`new`を送ると、補助が失敗させる。コマンドラインのサブコマンドは`run_cli`で実行する。既定の256 MiBの置換表を子プロセスに確保させるテストは書かない。既定の容量は、プロセスの中のテストが確かめている。
 - 最善手を期待値として検証したいときは、一方的な捕獲や詰みのように評価関数によらず結論が決まる局面を選び、特定の重みに依存する局面は避ける。
 - 探索以外のテストで実際の重み`eval::weights()`を読むときは契約の検証にとどめ、具体的な評価値や最善手を期待値として固定しない。
@@ -329,6 +329,18 @@ python3 scripts/vast/spsa/test_spsa.py
 測定記録と監査報告には、記録した版を再現するためのスクリプトと、そのテスト（`docs/`の下の`test_*.py`）を同梱したものがある。
 これらのスクリプトとテストは記録の一部として凍結してあり、CIとマージ前の検査では実行せず、書き換えもしない。
 凍結した記録のスクリプトと同じ処理に修正が要るときは、記録の側を変えずに、`scripts/`か`tools/`に現行の道具として新しく置き、テストもそこに置く。
+
+AlphaZero型の学習の道具`tools/train/zero`（以下、zero）のテストのうち、CPUで実行できるものは、CIの`zero`ジョブが、ほかのジョブと同じ契機（`master`および`release/*`へのpushとプルリクエスト）で実行する。
+このテストは学習の環境の全体を要し、手元の計算機で2〜3分かかるので、上のRustの検査の一覧には入れていない。
+次のファイルを変えたときは、マージの前に手元でも実行する。対象は、zeroのファイル、zeroのテストが読む`scripts/vast/common/common.py`、`docs/measurements/alphazero-multi-gpu/`の`compare-validation.py`と`compile-gradients.py`と`launch-vast.py`、`crates/minase/tests/fixtures/nn-positions.jsonl`、および教師データを読むzeroの拡張モジュール`mnsd_reader`が依存する`crates/minase`と`crates/minase-core`である。
+実行は[開発用のコンテナ](dev-container.md)の中で行う。
+
+```console
+(cd tools/train/zero && uv run --frozen python -m tests.strict_run)
+```
+
+`tests.strict_run`は、`unittest discover`と同じ規則でテストを集めて実行し、失敗したテストか飛ばしたテストが1件でもあれば、0でない終了コードで終わる。
+GPUを使う環境では、局面をネットの入力面へ符号化する処理をCUDAの上で照合する`tests.cuda_encoding`も実行する。このテストは`unittest discover`の収集の規則に合わないファイル名なので`tests.strict_run`に含まれず、開発用のコンテナの手引きにあるコマンドで名指しして実行する。
 
 遅い層は速い層と分けて単独に実行できるようにし、`cargo nextest run -p <crate>`や`--test <名前>`で一部だけを回せる形を保つ。
 遅いテストを足したときは検査全体の所要時間を測り、目標の10分を超えたら、まず固定の費用の分離と削減を検討し、本数の削減は最後にする。

@@ -160,13 +160,13 @@
 | 規則コードの差を、規則の組どうしの関係として検査するテスト | [plans/archived/rule-code-relation-tests.md](plans/archived/rule-code-relation-tests.md) | 完了（採用） | 2026年12月3日 |
 | 時刻と処理の進み具合をテストから与える | [plans/archived/deterministic-timing-tests.md](plans/archived/deterministic-timing-tests.md) | 完了（採用） | 2026年12月3日 |
 | 判断の処理を切り出し、エラーに型を付けてテストできるようにする | [plans/archived/extract-decisions-and-type-errors.md](plans/archived/extract-decisions-and-type-errors.md) | 完了（採用） | 2026年12月3日 |
-| テストの道具と実行環境を直す | [plans/test-tooling-and-environments.md](plans/test-tooling-and-environments.md) | 進行中 | |
+| テストの道具と実行環境を直す | [plans/archived/test-tooling-and-environments.md](plans/archived/test-tooling-and-environments.md) | 完了（採用） | 2026年12月9日 |
 | テストを判断のある段で検査する形に直す | [plans/archived/test-granularity-fixes.md](plans/archived/test-granularity-fixes.md) | 完了（採用） | 2026年12月3日 |
 | テストの方針を既定値と機械的な検査で強制する | [plans/test-policy-enforcement.md](plans/test-policy-enforcement.md) | 進行中 | |
 | A型のNNUEの損失、勝率尺度、およびLayerStack構造の見直し | [plans/nnue-loss-and-layerstack-revision.md](plans/nnue-loss-and-layerstack-revision.md) | 起案 | |
 | lintの抑制の理由、最小対応版、および学習器のunsafeの範囲を検査で強制する | [plans/archived/lint-reasons-msrv-and-trainer-unsafe.md](plans/archived/lint-reasons-msrv-and-trainer-unsafe.md) | 完了（採用） | 2026年12月9日 |
 | 本番のコードからテスト専用の項目を取り除き、再発を検査で防ぐ | [plans/remove-test-only-code-from-production.md](plans/remove-test-only-code-from-production.md) | 起案 | |
-| cargo-mutantsで変更の差分に変異を入れ、生き残った変異でCIを失敗させる | [plans/mutation-testing-gate.md](plans/mutation-testing-gate.md) | 起案 | |
+| cargo-mutantsで変更の差分に変異を入れ、生き残った変異でCIを失敗させる | [plans/archived/mutation-testing-gate.md](plans/archived/mutation-testing-gate.md) | 中断 | 2026年12月9日 |
 
 ## 現在地
 
@@ -259,10 +259,8 @@ NNUEの世代反復は2026年11月25日に中断して閉じたので、2回目�
 
 ### テスト
 
-- [2026年12月2日のテスト監査](audits/test-audit-2026-12-02.md)が本番のコードやテストの外の変更が要るとして残した候補は、3本の設計書に分けて起案した。続く[テストの粒度の点検](audits/test-granularity-2026-12-02.md)は、確かめたい判断がない層を通して判断を確かめているテストと設計書の記述を102件見つけた。2026年12月3日に、その候補を既存の4本の設計書へ反映し、残りを新しい1本の設計書に起案した。5本はいずれも2026年12月3日に着手し、4本は同じ日に完了した。残る1本は設計書のブランチで進めている。
-- [テストの道具と実行環境の設計書](plans/test-tooling-and-environments.md)は、固定ネットの再生成、NVRTCのない環境での学習器のエラー、zeroのテストのONNX Runtimeの依存、測定の手引きのコマンドの版の食い違いを直し、zeroのテストをCIに入れる。PT01が待っていたONNX Runtimeの書庫の配布元は、2026年12月9日の確認で書庫を返すようになったので、設計書のブランチで、PT01と、zeroのテストをCIへ入れる作業を進めている。
-- [テストの方針を既定値と機械的な検査で強制する設計書](plans/test-policy-enforcement.md)は、2026年12月9日に着手し、設計書のブランチで進めている。子プロセスのテストの既定値、時計の読み取りと待機の禁止、CIのジョブの時間の上限、探索結果を変えないと申告したコミットのbenchの出力を変更前と比べる検査、棋力測定で選ぶ方策の数値例を固定するテストの廃止、および凍結した測定スクリプトのテストの棚卸しからの除外を扱う。`.github/workflows/ci.yml`とテストの手引きを上の設計書と同じく変更するので、後から変更する側が時間の上限を測り直す。
-- 文書に書いてあるだけで検査のない規則を検査へ移す設計書は、2本が残っている。[本番のコードからテスト専用の項目を取り除く設計書](plans/remove-test-only-code-from-production.md)は、テストの方針の強制の設計書がmasterへマージされた後に始める。[cargo-mutantsの設計書](plans/mutation-testing-gate.md)は、測定のフェーズ0はいつでも始められるが、除外の一覧を決めるフェーズ2はテストの方針の強制の設計書のマージの後に行い、その件数を見て利用者が検査を必須にするかを決める。この2本はどちらも`.github/workflows/ci.yml`とテストの手引きを変更するので、後からマージする側が衝突を解き、足すジョブに時間の上限を付ける。
+- [テストの方針を既定値と機械的な検査で強制する設計書](plans/test-policy-enforcement.md)は、2026年12月9日に着手し、設計書のブランチで進めている。子プロセスのテストの既定値、時計の読み取りと待機の禁止、CIのジョブの時間の上限、探索結果を変えないと申告したコミットのbenchの出力を変更前と比べる検査、棋力測定で選ぶ方策の数値例を固定するテストの廃止、および凍結した測定スクリプトのテストの棚卸しからの除外を扱う。
+- [本番のコードからテスト専用の項目を取り除き、再発を検査で防ぐ設計書](plans/remove-test-only-code-from-production.md)は起案の段階であり、上の設計書がmasterへマージされた後に始める。CIにジョブを足すので、上の設計書の規則に従って、足すジョブに時間の上限を付ける。
 
 ### 配備
 

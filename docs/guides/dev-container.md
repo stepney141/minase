@@ -112,13 +112,16 @@ scripts/ci/run_feature_only_tests.sh
 ```
 
 GPUを使う確認も、コンテナの中で実行できる。
-αβ探索の評価関数（NNUE）の学習器のGPUの試験（[NNUEの学習の手引き](nnue-training.md)）、AlphaZero型探索の学習器`minase_zero`の試験、および[ネットの出力の照合](alphazero-network-check.md)が、作業機のGPUで通ることを確かめてある。
+αβ探索の評価関数（NNUE）の学習器のGPUの試験（[NNUEの学習の手引き](nnue-training.md)）、`tools/train/zero`にあるAlphaZero型探索の学習器`minase_zero`の試験（CPUで実行できる試験群と、GPUで実行する`tests.cuda_encoding`）、および[ネットの出力の照合](alphazero-network-check.md)が、作業機のGPUで通ることを確かめてある。
 最初の2つは次のコマンドで実行し、照合はリンク先の手引きの手順で実行する。
 
 ```console
 cargo test -p minase-trainer -- --ignored gpu_ --test-threads=1
-cd tools/train/zero && uv run --frozen python -m unittest discover -s tests -t .
+(cd tools/train/zero && uv run --frozen python -m tests.strict_run && uv run --frozen python -m unittest -v tests.cuda_encoding)
 ```
+
+`tests.strict_run`は、`unittest discover -s tests -t .`と同じ規則で集めた、CPUで実行できる`minase_zero`の試験をすべて実行する。失敗した試験か飛ばした試験が1件でもあれば、0でない終了コードで終わる。`unittest`は飛ばした試験があっても成功で終わるので、継続的インテグレーション（CI）の`zero`ジョブも`tests.strict_run`で実行する。この試験群に、条件によって飛ばす試験はない。
+`tests.cuda_encoding`は、局面をネットの入力面へ符号化する処理を、NVIDIAのGPUの計算基盤CUDAの上で照合する試験である。ファイル名が`unittest discover`の収集の規則（`test*.py`）に合わないので、名指しして実行する。CUDAが使えない環境で実行すると、この試験は飛ばされずに失敗する。
 
 エンジン同士を対局させて棋力を測る対局ハーネス`minase match run`の、`commit:<コミット>`の指定も、コンテナの中で使える。
 この指定を受けたハーネスは、そのコミットのソースをビルドし、実行ファイルを作業ツリーの`target/match-cache/`に保存して使い回す。

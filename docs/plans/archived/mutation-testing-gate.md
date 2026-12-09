@@ -4,18 +4,20 @@
 
 本マイルストーンでは、中将棋（将棋の古い大型の変種）のエンジンminaseで、変更したコードの誤りをテストが見つけられるかを、Rust向けの変異の検査の道具cargo-mutantsで機械的に確かめ、見つけられない誤りがあれば検査を失敗させる。
 **変異**は、比較演算子の取り替えや関数の戻り値の差し替えのように、コードへ一時的に入れる小さな誤りである。cargo-mutantsは変異を1つずつ入れてテストを実行し、どのテストも失敗しなかった変異（生き残った変異）を報告する。
-現在の[テストの手引き](../guides/testing-minase-rules.md)は、変異を手で選んで入れることを求め、cargo-mutantsは補助にとどめている。しかし手で入れる確認は省かれやすく、修正の後に書いたテストが修正なしでも通っていた例が[教訓](../lessons/confirm-regression-test-fails-without-fix.md)に残っている。
+現在の[テストの手引き](../../guides/testing-minase-rules.md)は、変異を手で選んで入れることを求め、cargo-mutantsは補助にとどめている。しかし手で入れる確認は省かれやすく、修正の後に書いたテストが修正なしでも通っていた例が[教訓](../../lessons/confirm-regression-test-fails-without-fix.md)に残っている。
 本書の検査は、変更の差分（作業ブランチがmasterから分かれた点からの変更や、1回のpushで送る変更）に含まれるコードだけに変異を入れ、生き残った変異があれば失敗とする。元のコードと動作が変わらずテストで区別しようのない変異のように、生き残るのが正しい変異は、理由を書いて設定ファイル`.cargo/mutants.toml`で除外する。
 探索の枝刈りの係数のように、棋力測定で値を選び、テストでは値を固定しないと決めたコードでも、変異は設計どおりに生き残る。そのため、除外の一覧がどこまで増え、今後の同種の変更が除外を足さずに通るかを先に測り、その結果を利用者が見て、検査を必須にするかを決める。必須にするとは、CIのプルリクエスト（所要時間が収まればCIのpushも）で常に実行し、手元のマージの前とpushの前にも実行して、失敗したらマージやpushをしないことを指す。
 完了条件は3つある。1つ目は、実在する変更の差分で、テストが見逃していた変異があれば検査が失敗し、テストを足すか理由つきで除外すると成功することである。2つ目は、除外の一覧の全件に分類と根拠があり、除外が残すべき変異を巻き添えにしていないことである。3つ目は、利用者が結果を見て検査を必須にすると決めたことである。
 
 ## 状態
 
-現在の状態は起案であり、2026年12月8日に起案した。
-着手していない。
+本書は中断の時点で凍結した記録であり、以後の変更を反映しない。現行の仕様はコードのコメントに、設計判断は[docs/adr/](../../adr/README.md)にある。
+状態は中断である。2026年12月8日に起案し、2026年12月9日に着手して、フェーズ0の測定を行ったところで、同じ日に利用者の決定で中断した。フェーズ1以降は行っていない。
 起案の根拠は、cargo-mutantsの文書とソース、およびCIでcargo-mutantsを使うほかのRustのプロジェクトの調査（「参考資料」節）である。
-フェーズ0の測定は、[テストの方針を既定値と機械的な検査で強制する設計書](test-policy-enforcement.md)（以下、方針強制の設計書）のマージを待たずに始められる。除外の一覧を決めるフェーズ2以降は、同書のマージの後に行う（「依存関係」節）。
-次の作業は、利用者の着手の指示を受けて作業用のブランチを切り、フェーズ0を行うことである。
+中断の理由は、フェーズ0の測定で、masterへのpushの差分をCIで検査する費用が、本書の基準に収まらないと分かったことである。過去のpushのうち変異の候補が最も多かった範囲（602件）では、検査を30、60、92のどの数に分割しても、1回のpushの検査が終わるまでの待ち時間の見積もりが86分以上になり、本書が追加の待ち時間の上限とした60分を超えた。本書が定めた、キャッシュありとなしの3回ずつの反復の測定は、92分割を2つの最適化の水準で6回実行すると1,104ジョブ、ランナーの時間で約361時間を要する見積もりだったので行わず、利用者は、反復を行って続ける案や、見積もりだけでpushの検査をやめて続ける案ではなく、フェーズ0の記録までで閉じることを選んだ。
+それまでに分かったことは、[フェーズ0の記録](../../measurements/mutation-testing-gate/mutation-testing-gate-phase0.md)にある。cargo-mutants 27.1.0は、`git worktree`で取り出した作業ツリーに`--in-place`で実行する方式でminaseに対して動き、ビルドの最適化の水準は2のほうが速い。テストの範囲をcrateの中に限ると、`minase-core`の変異のうち下流の`minase`のテストでしか見つからないものが残り、ワークスペースの全体へ広げる場合は、時間の上限を明示する必要がある。中断の時点で、`minase`の2つの構成の差の測定の一部と、CIでの反復の測定は終わっていない。
+次の計画へ引き継ぐ成果物は、フェーズ0の記録と、それに添えた測定用のCIのジョブの定義である。記録は、変異の検査とは別に見つかった3点も挙げている。評価関数の計算が壊れると失敗せずに止まらなくなる`minase`のテスト1件、学習の進行の判定が壊れると止まらなくなる`minase-trainer`のテスト1件、および獅子を取った駒の成りを導く関数の誤りを当時の`minase-core`のテストが見つけなかったことである。これらを直す計画は、まだ起案していない。
+[テストの手引き](../../guides/testing-minase-rules.md)の、変異を手で選んで入れて確かめる規則と、cargo-mutantsを補助にとどめる位置づけは、変えていない。
 
 ## 目的
 
@@ -64,7 +66,7 @@ cargo-mutantsの検査は、「どれかのテストが失敗する」の片方�
 方針強制の設計書と、進行中の[テストの道具と実行環境を直す設計書](test-tooling-and-environments.md)は、本書と同じ`.github/workflows/ci.yml`とテストの手引きを変更する。
 後からマージする側が直前のmasterを取り込んで衝突を解き、足すジョブに時間の上限`timeout-minutes`を付ける（方針強制の設計書の「依存関係」節）。
 
-[本番のコードからテスト専用の項目を取り除く設計書](remove-test-only-code-from-production.md)は、本書と独立に進められる。
+[本番のコードからテスト専用の項目を取り除く設計書](../remove-test-only-code-from-production.md)は、本書と独立に進められる。
 ただし、cargo-mutantsが公式に勧める除外の属性`#[cfg_attr(test, mutants::skip)]`は、同書が足す検査に違反するので、本書は属性を使わない（「設計判断」節）。
 
 ## 設計判断
@@ -111,7 +113,7 @@ cargo-mutantsの検査は、「どれかのテストが失敗する」の片方�
 `docs/`の文書（測定記録とADRを含む）は主エージェントが編集する。
 本マイルストーンのコミットは、種別`ci`、`build`、`test`、および`docs`で書く。
 CIで確かめるときは、作業ブランチから切った使い捨てのブランチを作り、masterへのプルリクエストを開いてCIを走らせる。そのブランチはマージしない。
-手元でcargo-mutantsを実行するときは、[測定中の負荷の教訓](../lessons/check-running-measurements-before-cpu-load.md)に従い、棋力測定が走っていないことを確かめ、走っていれば`nice -n 19`と`-j`で負荷を抑える。
+手元でcargo-mutantsを実行するときは、[測定中の負荷の教訓](../../lessons/check-running-measurements-before-cpu-load.md)に従い、棋力測定が走っていないことを確かめ、走っていれば`nice -n 19`と`-j`で負荷を抑える。
 
 | フェーズ | 内容 | 完了の条件 |
 |---|---|---|
@@ -189,6 +191,6 @@ CIで確かめるときは、作業ブランチから切った使い捨てのブ
 - 候補の名前の形と、`exclude_re`が行と列を含む名前で、テストを実行する前に照合することは、ソースの`src/mutant.rs`の`Mutant::name`と`src/options.rs`の`allows_mutant`で確かめた。除外の設定と属性は、文書の[filter_mutants](https://mutants.rs/filter_mutants.html)と[skip_attr](https://mutants.rs/skip_attr.html)にある。
 - 作業ツリーの複製は`.git`を含まない（`src/copy_tree.rs`、`src/options.rs`）。出力先に前の結果があれば`.old`へ移し、さらに前のものを消す（`src/output.rs`）。ログのディレクトリの名前は`log`である。
 - cargo-mutantsは既定で`cargo test`のプロファイル`test`を使い、Cargoの`test`プロファイルは`dev`を継承する（[mutants.rsのperformance](https://mutants.rs/performance.html)、[Cargo Bookのprofiles](https://doc.rust-lang.org/cargo/reference/profiles.html#test)）。
-- 公開リポジトリの`ubuntu-latest`のランナーは、4 CPU、16 GBのメモリ、14 GBのSSDである（[GitHubの文書](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)）。既存のRustのジョブの所要時間は、[テストの方針の強制に向けた点検](../audits/test-policy-enforcement-2026-12-04.md)にある。
+- 公開リポジトリの`ubuntu-latest`のランナーは、4 CPU、16 GBのメモリ、14 GBのSSDである（[GitHubの文書](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)）。既存のRustのジョブの所要時間は、[テストの方針の強制に向けた点検](../../audits/test-policy-enforcement-2026-12-04.md)にある。
 - CIでcargo-mutantsを使う外部の例として、cargo-mutants自身の[tests.yml](https://github.com/sourcefrog/cargo-mutants/blob/main/.github/workflows/tests.yml)はプルリクエストの差分で失敗させる。[sqry](https://github.com/verivus-oss/sqry/blob/main/.github/workflows/mutation-gate.yml)と[helpers4](https://github.com/helpers4/rust/blob/main/.github/workflows/job-mutation.yml)は`continue-on-error: true`で失敗を無視し、[a2a-rust](https://github.com/tomtom215/a2a-rust/blob/main/.github/workflows/mutants.yml)と[HardwareVisualizer](https://github.com/shm11C3/HardwareVisualizer/blob/develop/.github/workflows/mutants.yml)はラベルを付けたときだけ実行する。[tensogram](https://github.com/ecmwf/tensogram/blob/main/.github/workflows/ci.yml)のジョブは無効にされている。a2a-rustには、baselineが失敗したのに検査が成功と扱った記録がある。チェス、将棋、および囲碁のエンジンでの例は、調べた範囲では見つからなかった。
 - `minase`の統合テストのうち、Gitを要するものは`crates/minase/tests/lishogi_validation.rs`（`git rev-parse HEAD`）と`crates/minase/tests/match_runner.rs`（`git clone`）にある。

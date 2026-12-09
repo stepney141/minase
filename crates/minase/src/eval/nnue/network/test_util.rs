@@ -7,6 +7,7 @@ use crate::eval::{
 };
 use minase_core::rng::XorShift64;
 use std::num::NonZeroU64;
+use std::{fs::File, io, io::Write, path::Path};
 
 /// A型、幅32、除数128の固定ネットを作る。
 /// PSQTは駒割だけ、第1層の重みは−8〜8、バイアスは0〜64で、鏡映対を共有する。
@@ -18,6 +19,16 @@ use std::num::NonZeroU64;
 pub fn fixed_layer_stack() -> LayerStackNetwork {
     LayerStackNetwork::new(layer_stack_parameters())
         .expect("fixed LayerStack satisfies all constraints")
+}
+
+/// Write the fixed LayerStack network to a new fixture file.
+///
+/// # Errors
+///
+/// Returns an I/O error if the file cannot be created or written, including
+/// [`io::ErrorKind::AlreadyExists`] if the path already exists.
+pub fn write_layer_stack_fixture(path: &Path) -> io::Result<()> {
+    File::create_new(path)?.write_all(&fixed_layer_stack().encode())
 }
 
 /// 固定LayerStackの検証用パラメータを返す。

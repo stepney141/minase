@@ -276,6 +276,45 @@ fn mcts_validates_scale_before_reading_model() {
     }
 }
 
+// 測定の手引きのキャッシュ作成例から、勝率尺度の行だけを除く。
+#[test]
+fn isready_rejects_mcts_cache_warmup_without_nn_cp_per_logit() {
+    let dir = crate::diagnostics::test_support::TempDir::new();
+    let missing = dir.path().join("missing.onnx");
+    let mut protocol = UsiProtocol::with_searcher(Searcher::mcts());
+    let (result, output) = run(
+        &mut protocol,
+        &format!(
+            "usi\n\
+             setoption name RuleSet value JCSA\n\
+             setoption name NnModel value {}\n\
+             setoption name NnBatchSize value 64\n\
+             isready\n\
+             quit\n",
+            missing.display(),
+        ),
+    );
+
+    assert!(!output.lines().any(|line| line == "readyok"), "{output}");
+    let error = result.unwrap_err();
+    assert!(
+        matches!(
+            error
+                .get_ref()
+                .and_then(|cause| cause.downcast_ref::<PrepareError>()),
+            Some(PrepareError::MissingScale)
+        ),
+        "{error:?}"
+    );
+    assert!(
+        output
+            .lines()
+            .filter_map(|line| line.strip_prefix("info string error: "))
+            .any(|cause| cause.contains("NnCpPerLogit") && cause.contains("not set")),
+        "{output}"
+    );
+}
+
 #[test]
 fn model_option_is_mcts_only_and_requires_a_value() {
     let mut protocol = super::prepared_test_protocol();

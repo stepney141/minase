@@ -1,11 +1,13 @@
 """torchrunのCPUワーカーで、正常終了時だけglooのプロセス群を破棄することを確かめる。"""
 
+import sys
 import unittest
 
 import torch
 import torch.distributed as distributed
 
 from minase_zero.train import training_fabric
+from tests.strict_run import run
 
 
 class FabricCleanupTests(unittest.TestCase):
@@ -59,4 +61,5 @@ class FabricDDPTests(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    suite = unittest.defaultTestLoader.loadTestsFromNames(sys.argv[1:], module=sys.modules[__name__])
+    raise SystemExit(run(suite))

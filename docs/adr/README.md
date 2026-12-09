@@ -476,3 +476,4 @@ A型は、王の位置で条件付けず、盤上の全部の駒の駒状態と�
 - 2026年12月5日 [NNUEの教師の生成では、3つの処理を外した教師との比較の後も、王手の局面の除外、開始局面の選別、および評価値による打ち切りを続ける](keep-the-three-teacher-generation-filters-after-the-comparison-without-them.md)
 - 2026年12月9日 [lintの抑制には理由を必須にし、`#[allow]`ではなく`#[expect]`で書く](require-reasons-on-lint-suppressions-and-write-them-as-expect.md)
 - 2026年12月9日 [`unsafe`は学習器の3つの`gpu`モジュールのうち許可を明示したモジュールにだけ書き、lintで強制する](allow-unsafe-only-in-explicitly-permitted-trainer-gpu-modules.md)
+- 2026年12月9日 [zeroのテストは飛ばしたテストがあれば失敗させ、環境に依存するテストは名指しで実行する](fail-zero-test-runs-on-skipped-tests-and-run-environment-dependent-tests-by-name.md)

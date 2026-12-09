@@ -11,6 +11,9 @@ dependencies = [
     "lightning-fabric==2.6.6",
 ]
 
+[dependency-groups]
+dev = ["onnxruntime==1.31.1"]
+
 [tool.uv]
 package = false
 

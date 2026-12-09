@@ -264,7 +264,7 @@ F=$W/docs/measurements/mcts-fixed-opponents/mcts-fixed-opponents-scripts
 C=$A/cycles-rl2-az/cycle-0020
 N=$A/nets/cycles-rl2-az/cycle-0020.onnx
 python3 -I $S/check_outputs.py --net $C/train/model.onnx --reference $C/check/pytorch.json \
-  --out $C/check-workstation --nn-cp-per-logit 1072.6529541015625
+  --out $C/check-workstation
 python3 -I $F/run_match.py alphabeta --harness $W/target/release/minase --mcts-commit $M --net $N \
   --nodes 500 --name alphazero-rl-2-progress-c0020-ab500 --seed <シード> --pairs 400 --concurrency 4
 python3 -I $F/run_match.py hachu --harness $W/target/release/minase --mcts-commit $M --net $N \
@@ -274,6 +274,7 @@ python3 -I $F/run_match.py hachu --harness $W/target/release/minase --mcts-commi
 
 `$N`は、照合に通った`$C/train/model.onnx`を実行器が確定したネットとして複写したもので、内容は同じである。
 `check_outputs.py`は、学習した機械で`fixture-eval`が書いたPyTorchの出力を基準として、作業機のONNX RuntimeのCPUとTensorRTのFP16の出力を、バッチの大きさ1、7、および256で照合する（[出力の照合の手引き](alphazero-network-check.md)の3節と5節）。
+固定したコミットの`check_outputs.py`は`--nn-cp-per-logit`を受け付けないので、ここでは渡さない。この引数が要るのは、`NnCpPerLogit`を宣言する現行版のminaseに照合させる現行版の`check_outputs.py`だけである。
 `--out`には、存在しないか空のディレクトリを指定する。
 6つの組の結果は`--out`の`summary.json`に書かれ、1つでも不合格なら終了コードが1になる。その場合は[止まったときに調べる](#止まったときに調べる)に従う。
 

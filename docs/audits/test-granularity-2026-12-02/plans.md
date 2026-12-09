@@ -7,7 +7,7 @@
 
 設計書4ファイルについて、実装フェーズ21件と「検証」24項目を精査した。既存テストの照合は少なくとも31関数。内訳は、時刻の設計書が書き直す15関数、MCTSで残す `hard_limit_` 4関数、自己対局のエラー2関数、Threads・cores・ローカル宣言・履歴の保持／再構築の5関数、固定ネット2関数、NVRTC 2関数、Python版ONNX照合1関数。新設予定で関数名がないものは関数数に含めていない。なお時刻の設計書は `hard_limit_` を「3件」とするが、実際には `crates/minase/src/search/mcts/engine/tests.rs:1019,1043,1077,1451` の4件ある。
 
-以下では設計書を **時刻**＝`docs/plans/deterministic-timing-tests.md`、**判断**＝`docs/plans/extract-decisions-and-type-errors.md`、**道具**＝`docs/plans/test-tooling-and-environments.md`、**規則**＝`docs/plans/rule-code-relation-tests.md` と略記する。`M/` は `crates/minase/src/`、`T/` は `crates/minase-trainer/src/`、`C/` は `crates/minase-core/src/`。実測値は[実測](measurements.md)にある**現行テスト全体**の最大常駐メモリ・経過時間であり、個々の表の割当量ではない。編集・テスト実行はしていない。
+以下では設計書を **時刻**＝`docs/plans/deterministic-timing-tests.md`、**判断**＝`docs/plans/extract-decisions-and-type-errors.md`、**道具**＝`docs/plans/archived/test-tooling-and-environments.md`、**規則**＝`docs/plans/rule-code-relation-tests.md` と略記する。`M/` は `crates/minase/src/`、`T/` は `crates/minase-trainer/src/`、`C/` は `crates/minase-core/src/`。実測値は[実測](measurements.md)にある**現行テスト全体**の最大常駐メモリ・経過時間であり、個々の表の割当量ではない。編集・テスト実行はしていない。
 
 ## 2. 候補
 

@@ -1,0 +1,2484 @@
+test_each_forward_disables_backward_autocast_and_restores_the_callers_setting (tests.test_accumulation.AccumulationTests.test_each_forward_disables_backward_autocast_and_restores_the_callers_setting) ... W1209 10:01:29.142000 9276 torch/utils/cpp_extension.py:140] [0/0] No CUDA runtime is found, using CUDA_HOME='/usr/local/cuda'
+ok
+test_every_loss_is_checked_including_the_monitoring_value_result (tests.test_accumulation.AccumulationTests.test_every_loss_is_checked_including_the_monitoring_value_result) ... ok
+test_gradients_are_the_mean_and_statistics_update_for_every_microbatch (tests.test_accumulation.AccumulationTests.test_gradients_are_the_mean_and_statistics_update_for_every_microbatch) ... ok
+test_training_batches_do_not_read_legal_move_columns (tests.test_accumulation.AccumulationTests.test_training_batches_do_not_read_legal_move_columns) ... ok
+test_microbatch_membership_and_order_follow_rank_for_every_update (tests.test_batch_assignment.RankAssignmentTests.test_microbatch_membership_and_order_follow_rank_for_every_update) ... ok
+test_momentum_and_loss_averages_include_each_update_across_saves (tests.test_batch_assignment.TrainingAssignmentTests.test_momentum_and_loss_averages_include_each_update_across_saves) ... steps=2/3 policy=3.000000 value=2.000000 value_result=0.750000 positions_per_second=9896.52
+steps=3/3 policy=7.000000 value=2.000000 value_result=1.500000 positions_per_second=11514.50
+ok
+test_updates_and_resume_feed_the_assigned_data_rows (tests.test_batch_assignment.TrainingAssignmentTests.test_updates_and_resume_feed_the_assigned_data_rows) ... 
+  test_updates_and_resume_feed_the_assigned_data_rows (tests.test_batch_assignment.TrainingAssignmentTests.test_updates_and_resume_feed_the_assigned_data_rows) (start=1) ... ERROR
+test_run_command_cleans_up_workers_on_timeout_and_interruption (tests.test_cli.CliProcessTests.test_run_command_cleans_up_workers_on_timeout_and_interruption) ... ok
+test_sigkill_stops_workers_and_grandchildren_in_separate_sessions (tests.test_cli.CliProcessTests.test_sigkill_stops_workers_and_grandchildren_in_separate_sessions) ... ok
+test_resume_rejects_samples (tests.test_cli.SamplesArgumentTests.test_resume_rejects_samples) ... ok
+test_samples_is_required_and_rejects_invalid_values (tests.test_cli.SamplesArgumentTests.test_samples_is_required_and_rejects_invalid_values) ... ok
+test_samples_parses_latest_and_positive_integers (tests.test_cli.SamplesArgumentTests.test_samples_parses_latest_and_positive_integers) ... ok
+test_every_argument_is_required (tests.test_compare_validation.ArgumentTests.test_every_argument_is_required) ... ok
+test_invalid_counts_seed_lambda_and_device_are_rejected (tests.test_compare_validation.ArgumentTests.test_invalid_counts_seed_lambda_and_device_are_rejected) ... ok
+test_empty_invalid_or_nonfinite_statistics_are_rejected (tests.test_compare_validation.BootstrapTests.test_empty_invalid_or_nonfinite_statistics_are_rejected) ... ok
+test_noninferiority_includes_zero_and_either_positive_lower_bound_is_inferior (tests.test_compare_validation.BootstrapTests.test_noninferiority_includes_zero_and_either_positive_lower_bound_is_inferior) ... ok
+test_percentiles_use_linear_interpolation_and_point_estimate_uses_all_games (tests.test_compare_validation.BootstrapTests.test_percentiles_use_linear_interpolation_and_point_estimate_uses_all_games) ... ok
+test_position_weighted_paired_estimate_and_seed_reproducibility (tests.test_compare_validation.BootstrapTests.test_position_weighted_paired_estimate_and_seed_reproducibility) ... ok
+test_zero_lower_bound_with_positive_upper_bound_is_inconclusive (tests.test_compare_validation.BootstrapTests.test_zero_lower_bound_with_positive_upper_bound_is_inconclusive) ... ok
+test_all_files_use_their_header_seed_and_only_trainer_selected_validation_positions (tests.test_compare_validation.ComparisonFileTests.test_all_files_use_their_header_seed_and_only_trainer_selected_validation_positions) ... ok
+test_cpu_cli_with_two_checkpoints_writes_means_matching_diagnostics (tests.test_compare_validation.ComparisonFileTests.test_cpu_cli_with_two_checkpoints_writes_means_matching_diagnostics) ... ok
+test_duplicate_paths_or_games_and_empty_validation_fail_without_output (tests.test_compare_validation.ComparisonFileTests.test_duplicate_paths_or_games_and_empty_validation_fail_without_output) ... ok
+test_identical_checkpoint_has_exactly_zero_difference_and_is_noninferior (tests.test_compare_validation.ComparisonFileTests.test_identical_checkpoint_has_exactly_zero_difference_and_is_noninferior) ... ok
+test_nonfinite_network_losses_fail_without_output (tests.test_compare_validation.ComparisonFileTests.test_nonfinite_network_losses_fail_without_output) ... ok
+test_existing_output_is_preserved (tests.test_compare_validation.ComparisonOutputTests.test_existing_output_is_preserved) ... ok
+test_policy_target_outside_constant_mask_is_rejected (tests.test_compare_validation.PositionLossTests.test_policy_target_outside_constant_mask_is_rejected) ... ok
+test_position_means_match_trainer_and_cross_entropy_definition (tests.test_compare_validation.PositionLossTests.test_position_means_match_trainer_and_cross_entropy_definition) ... ok
+test_compilation_keeps_rounding_and_determinism_enabled_for_later_backward (tests.test_compile.CompilationSettingsTests.test_compilation_keeps_rounding_and_determinism_enabled_for_later_backward) ... ok
+test_checkpoint_uses_original_keys_and_updated_weights_after_multiple_updates (tests.test_compile.CompileTests.test_checkpoint_uses_original_keys_and_updated_weights_after_multiple_updates) ... ok
+test_final_diagnostics_distinguish_latest_from_replay_history (tests.test_compile.CompileTests.test_final_diagnostics_distinguish_latest_from_replay_history) ... ok
+test_two_updates_and_all_diagnostics_share_the_compilation_budget (tests.test_compile.CompileTests.test_two_updates_and_all_diagnostics_share_the_compilation_budget) ... ok
+test_gradient_tool_writes_cpu_results_from_init_and_an_external_directory (tests.test_compile.GradientToolTests.test_gradient_tool_writes_cpu_results_from_init_and_an_external_directory) ... ok
+test_copied_games_are_rejected (tests.test_data.DataTests.test_copied_games_are_rejected) ... ok
+test_empty_files_and_empty_replay_buffer (tests.test_data.DataTests.test_empty_files_and_empty_replay_buffer) ... ok
+test_equivalent_rule_name_is_accepted_and_other_rules_rejected (tests.test_data.DataTests.test_equivalent_rule_name_is_accepted_and_other_rules_rejected) ... ok
+test_extension_distinguishes_io_and_format_errors (tests.test_data.DataTests.test_extension_distinguishes_io_and_format_errors) ... ok
+test_extension_returns_python_scalars_and_little_endian_bytes (tests.test_data.DataTests.test_extension_returns_python_scalars_and_little_endian_bytes) ... ok
+test_fixture_metadata_and_selection (tests.test_data.DataTests.test_fixture_metadata_and_selection) ... ok
+test_generator_fixture_sparse_policy (tests.test_data.DataTests.test_generator_fixture_sparse_policy) ... ok
+test_legal_labels_include_candidates_and_keep_extension_order (tests.test_data.DataTests.test_legal_labels_include_candidates_and_keep_extension_order) ... ok
+test_mate_in_three_results_use_the_winners_color (tests.test_data.DataTests.test_mate_in_three_results_use_the_winners_color) ... ok
+test_non_mcts_non_selfplay_and_deferred_positions_are_rejected (tests.test_data.DataTests.test_non_mcts_non_selfplay_and_deferred_positions_are_rejected) ... ok
+test_same_game_number_with_different_seed_is_accepted (tests.test_data.DataTests.test_same_game_number_with_different_seed_is_accepted) ... ok
+test_same_normalized_path_is_rejected (tests.test_data.DataTests.test_same_normalized_path_is_rejected) ... ok
+test_same_seed_disjoint_games_preserve_input_and_candidate_order (tests.test_data.DataTests.test_same_seed_disjoint_games_preserve_input_and_candidate_order) ... ok
+test_selected_positions_still_require_candidates (tests.test_data.DataTests.test_selected_positions_still_require_candidates) ... ok
+test_unselected_games_still_participate_in_duplicate_detection (tests.test_data.DataTests.test_unselected_games_still_participate_in_duplicate_detection) ... ok
+test_value_without_policy_is_not_a_training_position (tests.test_data.DataTests.test_value_without_policy_is_not_a_training_position) ... ok
+test_wrong_probability_sum_is_rejected (tests.test_data.DataTests.test_wrong_probability_sum_is_rejected) ... ok
+test_diagnostics_preserve_weights_batch_norm_gradients_and_random_states (tests.test_diagnostics.DiagnosticTests.test_diagnostics_preserve_weights_batch_norm_gradients_and_random_states) ... ok
+test_large_nonlegal_logit_does_not_create_a_false_legal_tie (tests.test_diagnostics.DiagnosticTests.test_large_nonlegal_logit_does_not_create_a_false_legal_tie) ... ok
+test_log_mass_remains_finite_when_mass_underflows (tests.test_diagnostics.DiagnosticTests.test_log_mass_remains_finite_when_mass_underflows) ... ok
+test_missing_legal_moves_and_empty_diagnostic_set_raise (tests.test_diagnostics.DiagnosticTests.test_missing_legal_moves_and_empty_diagnostic_set_raise) ... ok
+test_position_means_teacher_ties_and_smallest_legal_label (tests.test_diagnostics.DiagnosticTests.test_position_means_teacher_ties_and_smallest_legal_label) ... ok
+test_all_fixture_input_planes (tests.test_encoding.EncodingTests.test_all_fixture_input_planes) ... ok
+test_all_fixture_policy_labels (tests.test_encoding.EncodingTests.test_all_fixture_policy_labels) ... ok
+test_constant_mask_checks_promotion_zone_and_intermediate_square (tests.test_encoding.EncodingTests.test_constant_mask_checks_promotion_zone_and_intermediate_square) ... ok
+test_constant_mask_matches_audit_counts_and_all_fixture_moves (tests.test_encoding.EncodingTests.test_constant_mask_matches_audit_counts_and_all_fixture_moves) ... ok
+test_deferred_and_invalid_piece_codes_are_rejected (tests.test_encoding.EncodingTests.test_deferred_and_invalid_piece_codes_are_rejected) ... ok
+test_empty_batches (tests.test_encoding.EncodingTests.test_empty_batches) ... ok
+test_extension_rejects_invalid_shapes_types_codes_and_sides (tests.test_encoding.EncodingTests.test_extension_rejects_invalid_shapes_types_codes_and_sides) ... ok
+test_extension_returns_float32_controls_for_strided_arrays (tests.test_encoding.EncodingTests.test_extension_returns_float32_controls_for_strided_arrays) ... ok
+test_invalid_policy_arrays_are_rejected (tests.test_encoding.EncodingTests.test_invalid_policy_arrays_are_rejected) ... ok
+test_invalid_tensor_shapes_types_and_coordinates_are_rejected (tests.test_encoding.EncodingTests.test_invalid_tensor_shapes_types_and_coordinates_are_rejected) ... ok
+test_rust_invalid_move_shapes_are_rejected (tests.test_encoding.EncodingTests.test_rust_invalid_move_shapes_are_rejected) ... ok
+test_all_mismatched_inputs_are_reported (tests.test_env_inputs.EnvInputsTests.test_all_mismatched_inputs_are_reported) ... ok
+test_identical_inputs_succeed_silently (tests.test_env_inputs.EnvInputsTests.test_identical_inputs_succeed_silently) ... ok
+test_missing_input_fails_on_either_side (tests.test_env_inputs.EnvInputsTests.test_missing_input_fails_on_either_side) ... ok
+test_one_byte_change_reports_only_the_changed_input (tests.test_env_inputs.EnvInputsTests.test_one_byte_change_reports_only_the_changed_input) ... ok
+test_same_directory_is_checked_for_missing_inputs (tests.test_env_inputs.EnvInputsTests.test_same_directory_is_checked_for_missing_inputs) ... ok
+test_sync_does_not_run_when_inputs_differ (tests.test_env_inputs.EnvInputsTests.test_sync_does_not_run_when_inputs_differ) ... ok
+test_sync_rejects_arguments_without_running_uv (tests.test_env_inputs.EnvInputsTests.test_sync_rejects_arguments_without_running_uv) ... ok
+test_sync_runs_once_with_the_worktree_project (tests.test_env_inputs.EnvInputsTests.test_sync_runs_once_with_the_worktree_project) ... ok
+test_unset_environment_fails (tests.test_env_inputs.EnvInputsTests.test_unset_environment_fails) ... ok
+test_existing_output_is_preserved_without_a_checkpoint (tests.test_export.ExportArgumentTests.test_existing_output_is_preserved_without_a_checkpoint) ... ok
+test_export_checkpoint_and_output_are_required (tests.test_export.ExportArgumentTests.test_export_checkpoint_and_output_are_required) ... ok
+test_export_matches_init_bytes_and_reports_written_checksum (tests.test_export.ExportTests.test_export_matches_init_bytes_and_reports_written_checksum) ... ok
+test_existing_output_and_dangling_symlink_are_rejected_immediately (tests.test_external.ExternalArgumentTests.test_existing_output_and_dangling_symlink_are_rejected_immediately) ... ok
+test_external_eval_accepts_only_cpu_and_cuda_device_names (tests.test_external.ExternalArgumentTests.test_external_eval_accepts_only_cpu_and_cuda_device_names) ... ok
+test_external_eval_reports_cuda_unavailable_after_parsing (tests.test_external.ExternalArgumentTests.test_external_eval_reports_cuda_unavailable_after_parsing) ... ok
+test_external_eval_requires_its_arguments (tests.test_external.ExternalArgumentTests.test_external_eval_requires_its_arguments) ... ok
+test_batch_boundary_preserves_all_positions_and_game_weights (tests.test_external.ExternalEvaluationTests.test_batch_boundary_preserves_all_positions_and_game_weights) ... ok
+test_cli_records_provenance_and_does_not_modify_checkpoint (tests.test_external.ExternalEvaluationTests.test_cli_records_provenance_and_does_not_modify_checkpoint) ... ok
+test_diagnostics_average_games_equally_and_empty_bands_are_null (tests.test_external.ExternalEvaluationTests.test_diagnostics_average_games_equally_and_empty_bands_are_null) ... ok
+test_equivalent_lishogi_rule_codes_are_accepted (tests.test_external.ExternalEvaluationTests.test_equivalent_lishogi_rule_codes_are_accepted) ... ok
+test_extension_keeps_every_played_move_without_search_values (tests.test_external.ExternalEvaluationTests.test_extension_keeps_every_played_move_without_search_values) ... ok
+test_missing_played_move_policy_is_rejected_without_output (tests.test_external.ExternalEvaluationTests.test_missing_played_move_policy_is_rejected_without_output) ... ok
+test_move_bands_include_both_sides_of_every_boundary (tests.test_external.ExternalEvaluationTests.test_move_bands_include_both_sides_of_every_boundary) ... ok
+test_nonfinite_diagnostics_are_rejected_without_output (tests.test_external.ExternalEvaluationTests.test_nonfinite_diagnostics_are_rejected_without_output) ... ok
+test_nonhuman_origins_and_jcsa_rules_are_rejected (tests.test_external.ExternalEvaluationTests.test_nonhuman_origins_and_jcsa_rules_are_rejected) ... ok
+test_search_teachers_are_rejected (tests.test_external.ExternalEvaluationTests.test_search_teachers_are_rejected) ... ok
+test_training_readers_reject_validation_data_as_non_mcts (tests.test_external.ExternalEvaluationTests.test_training_readers_reject_validation_data_as_non_mcts) ... ok
+test_zero_games_and_zero_positions_are_rejected (tests.test_external.ExternalEvaluationTests.test_zero_games_and_zero_positions_are_rejected) ... ok
+test_batch_is_divisible_by_microbatch_before_loading (tests.test_fabric.FabricArgumentTests.test_batch_is_divisible_by_microbatch_before_loading) ... ok
+test_microbatch_count_is_divisible_by_world_size (tests.test_fabric.FabricArgumentTests.test_microbatch_count_is_divisible_by_world_size) ... ok
+test_new_and_resumed_training_require_replay_threads (tests.test_fabric.FabricArgumentTests.test_new_and_resumed_training_require_replay_threads) ... ok
+test_new_training_requires_microbatch_size (tests.test_fabric.FabricArgumentTests.test_new_training_requires_microbatch_size) ... ok
+test_train_outside_torchrun_and_missing_environment_variables_fail (tests.test_fabric.FabricArgumentTests.test_train_outside_torchrun_and_missing_environment_variables_fail) ... ok
+test_ddp_keeps_bucket_order_and_broadcasts_rank_zero_buffers (tests.test_fabric.FabricSettingsTests.test_ddp_keeps_bucket_order_and_broadcasts_rank_zero_buffers) ... ok
+test_both_ranks_clip_the_synchronized_gradient_to_the_same_limit (tests.test_fabric.FabricTests.test_both_ranks_clip_the_synchronized_gradient_to_the_same_limit) ... ok
+test_only_rank_zero_computes_provenance (tests.test_fabric.FabricTests.test_only_rank_zero_computes_provenance) ... ok
+test_preclip_gradients_are_independent_of_world_size (tests.test_fabric.FabricTests.test_preclip_gradients_are_independent_of_world_size) ... ok
+test_process_group_cleanup_on_success_and_exception_in_torchrun (tests.test_fabric.FabricTests.test_process_group_cleanup_on_success_and_exception_in_torchrun) ... ok
+test_two_rank_cli_rejects_indivisible_microbatch_count_before_loading (tests.test_fabric.FabricTests.test_two_rank_cli_rejects_indivisible_microbatch_count_before_loading) ... ok
+test_fixture_eval_preserves_all_positions_and_legal_labels (tests.test_fixture.FixtureTests.test_fixture_eval_preserves_all_positions_and_legal_labels) ... ok
+test_init_is_complete_and_records_only_initialization_summary (tests.test_fixture.FixtureTests.test_init_is_complete_and_records_only_initialization_summary) ... ok
+test_other_weights_are_rejected_before_output (tests.test_fixture.FixtureTests.test_other_weights_are_rejected_before_output) ... ok
+test_learning_rate_before_at_and_after_warmup (tests.test_lr_schedule.LearningRateBoundaryTests.test_learning_rate_before_at_and_after_warmup) ... ok
+test_resume_requires_an_explicit_base_learning_rate (tests.test_lr_schedule.LearningRateBoundaryTests.test_resume_requires_an_explicit_base_learning_rate) ... ok
+test_each_optimizer_group_has_scheduled_lr_at_step (tests.test_lr_schedule.LearningRateUpdateTests.test_each_optimizer_group_has_scheduled_lr_at_step) ... steps=1/2 policy=10.654829 value=0.661680 value_result=0.609926 positions_per_second=7.39
+steps=2/2 policy=10.658632 value=0.682194 value_result=0.695625 positions_per_second=298.68
+ok
+test_next_cycle_uses_saved_optimizer_step_at_warmup_boundary (tests.test_lr_schedule.LearningRateUpdateTests.test_next_cycle_uses_saved_optimizer_step_at_warmup_boundary) ... steps=1/2 policy=10.654829 value=0.661680 value_result=0.609926 positions_per_second=325.16
+steps=2/2 policy=9.797280 value=0.700214 value_result=0.693726 positions_per_second=313.79
+ok
+test_forward_logits_preserves_policy_and_sigmoid_value (tests.test_net.NetTests.test_forward_logits_preserves_policy_and_sigmoid_value) ... ok
+test_onnx_names_shapes_types_and_dynamic_batch (tests.test_net.NetTests.test_onnx_names_shapes_types_and_dynamic_batch) ... ok
+test_onnx_policy_matches_rounded_forward_logits (tests.test_net.NetTests.test_onnx_policy_matches_rounded_forward_logits) ... ok
+test_repeated_export_has_identical_bytes (tests.test_net.NetTests.test_repeated_export_has_identical_bytes) ... ok
+test_trunk_and_heads_follow_the_alphazero_architecture (tests.test_net.NetTests.test_trunk_and_heads_follow_the_alphazero_architecture) ... ok
+test_twenty_blocks_256_channels_have_the_specified_parameter_count (tests.test_net.NetTests.test_twenty_blocks_256_channels_have_the_specified_parameter_count) ... ok
+test_adjacent_move_logits_are_rejected_in_probability_mode (tests.test_nn_compare.CompareTests.test_adjacent_move_logits_are_rejected_in_probability_mode) ... ok
+test_best_move_mismatch_is_reported_without_failing (tests.test_nn_compare.CompareTests.test_best_move_mismatch_is_reported_without_failing) ... ok
+test_each_comparison_option_is_required (tests.test_nn_compare.CompareTests.test_each_comparison_option_is_required) ... ok
+test_fp16_midpoints_round_to_even_and_step_uses_rounded_exponent (tests.test_nn_compare.CompareTests.test_fp16_midpoints_round_to_even_and_step_uses_rounded_exponent) ... ok
+test_fp16_overflow_in_reference_is_reported_without_losing_summary (tests.test_nn_compare.CompareTests.test_fp16_overflow_in_reference_is_reported_without_losing_summary) ... ok
+test_fp16_step_plus_tolerance_accepts_inside_and_rejects_outside (tests.test_nn_compare.CompareTests.test_fp16_step_plus_tolerance_accepts_inside_and_rejects_outside) ... ok
+test_identity_mismatches_are_rejected_even_with_matching_values (tests.test_nn_compare.CompareTests.test_identity_mismatches_are_rejected_even_with_matching_values) ... ok
+test_incomparable_policy_metrics_are_null (tests.test_nn_compare.CompareTests.test_incomparable_policy_metrics_are_null) ... ok
+test_invalid_policy_is_rejected (tests.test_nn_compare.CompareTests.test_invalid_policy_is_rejected) ... ok
+test_invalid_result_structure_still_reports_probability_metric (tests.test_nn_compare.CompareTests.test_invalid_result_structure_still_reports_probability_metric) ... ok
+test_negative_and_nonfinite_tolerances_are_argument_errors (tests.test_nn_compare.CompareTests.test_negative_and_nonfinite_tolerances_are_argument_errors) ... ok
+test_nonfinite_inputs_are_rejected_and_only_affected_metrics_are_null (tests.test_nn_compare.CompareTests.test_nonfinite_inputs_are_rejected_and_only_affected_metrics_are_null) ... ok
+test_old_tolerance_option_is_rejected (tests.test_nn_compare.CompareTests.test_old_tolerance_option_is_rejected) ... ok
+test_probability_difference_matches_independent_softmax_in_both_modes (tests.test_nn_compare.CompareTests.test_probability_difference_matches_independent_softmax_in_both_modes) ... ok
+test_proportional_error_passes_probabilities_but_fails_fp16_logits (tests.test_nn_compare.CompareTests.test_proportional_error_passes_probabilities_but_fails_fp16_logits) ... ok
+test_rounded_reference_passes_and_summary_keeps_unrounded_difference (tests.test_nn_compare.CompareTests.test_rounded_reference_passes_and_summary_keeps_unrounded_difference) ... ok
+test_softmax_is_stable_and_invariant_under_each_positions_constant_shift (tests.test_nn_compare.CompareTests.test_softmax_is_stable_and_invariant_under_each_positions_constant_shift) ... ok
+test_tolerance_boundary_is_inclusive (tests.test_nn_compare.CompareTests.test_tolerance_boundary_is_inclusive) ... ok
+test_value_tolerance_is_independent_of_policy_tolerance (tests.test_nn_compare.CompareTests.test_value_tolerance_is_independent_of_policy_tolerance) ... ok
+test_zero_and_subnormal_logits_allow_one_minimum_step (tests.test_nn_compare.CompareTests.test_zero_and_subnormal_logits_allow_one_minimum_step) ... ok
+test_zero_tolerances_accept_identical_outputs_including_empty_moves (tests.test_nn_compare.CompareTests.test_zero_tolerances_accept_identical_outputs_including_empty_moves) ... ok
+test_new_training_requires_latest_data (tests.test_replay_buffer.ReplayBufferArgumentTests.test_new_training_requires_latest_data) ... ok
+test_extension_and_python_keep_only_sampled_rows_and_latest_validation (tests.test_replay_buffer.ReplayBufferTests.test_extension_and_python_keep_only_sampled_rows_and_latest_validation) ... ok
+test_integer_samples_selects_requested_count_without_replacement_and_drops_tail (tests.test_replay_buffer.ReplayBufferTests.test_integer_samples_selects_requested_count_without_replacement_and_drops_tail) ... ok
+test_latest_paths_must_match_the_suffix_as_strings_in_order (tests.test_replay_buffer.ReplayBufferTests.test_latest_paths_must_match_the_suffix_as_strings_in_order) ... ok
+test_latest_size_equal_to_batch_size_makes_one_full_update (tests.test_replay_buffer.ReplayBufferTests.test_latest_size_equal_to_batch_size_makes_one_full_update) ... ok
+test_latest_with_no_training_positions_and_invalid_sampling_ranges_raise (tests.test_replay_buffer.ReplayBufferTests.test_latest_with_no_training_positions_and_invalid_sampling_ranges_raise) ... ok
+test_ranks_keep_assigned_occurrences_and_rank_zero_diagnostics_without_the_tail (tests.test_replay_buffer.ReplayBufferTests.test_ranks_keep_assigned_occurrences_and_rank_zero_diagnostics_without_the_tail) ... ok
+test_same_seed_reproduces_selection_and_other_seed_changes_it (tests.test_replay_buffer.ReplayBufferTests.test_same_seed_reproduces_selection_and_other_seed_changes_it) ... ok
+test_sample_count_includes_exact_replay_size (tests.test_replay_buffer.ReplayBufferTests.test_sample_count_includes_exact_replay_size) ... ok
+test_samples_outside_training_bounds_fail_before_replay (tests.test_replay_buffer.ReplayBufferTests.test_samples_outside_training_bounds_fail_before_replay) ... ok
+test_selected_positions_exclude_validation_and_keep_only_latest_validation (tests.test_replay_buffer.ReplayBufferTests.test_selected_positions_exclude_validation_and_keep_only_latest_validation) ... ok
+test_resume_can_change_world_size_and_replay_threads (tests.test_replay_buffer.ReplayBufferTrainTests.test_resume_can_change_world_size_and_replay_threads) ... ok
+test_sigkill_resume_matches_uninterrupted_training (tests.test_replay_buffer.ReplayBufferTrainTests.test_sigkill_resume_matches_uninterrupted_training) ... ok
+test_sampling_rejects_count_above_total (tests.test_replay_buffer.SamplingTests.test_sampling_rejects_count_above_total) ... ok
+test_sparse_sampling_matches_the_exchange_contract_and_preserves_random_state (tests.test_replay_buffer.SamplingTests.test_sparse_sampling_matches_the_exchange_contract_and_preserves_random_state) ... ok
+test_calibration_rejects_invalid_fields_types_ranges_and_order (tests.test_rl.ResignCalibrationTests.test_calibration_rejects_invalid_fields_types_ranges_and_order) ... ok
+test_cli_applies_summaries_and_games_in_given_order_without_writing_state (tests.test_rl.ResignCalibrationTests.test_cli_applies_summaries_and_games_in_given_order_without_writing_state) ... ok
+test_initial_estimates_and_threshold (tests.test_rl.ResignCalibrationTests.test_initial_estimates_and_threshold) ... ok
+test_many_games_cross_threshold_at_the_prescribed_boundary (tests.test_rl.ResignCalibrationTests.test_many_games_cross_threshold_at_the_prescribed_boundary) ... ok
+test_one_game_uses_winner_or_smaller_draw_value_and_includes_boundary (tests.test_rl.ResignCalibrationTests.test_one_game_uses_winner_or_smaller_draw_value_and_includes_boundary) ... ok
+test_summary_argument_is_required_and_files_must_be_readable_json (tests.test_rl.ResignCalibrationTests.test_summary_argument_is_required_and_files_must_be_readable_json) ... ok
+test_threshold_uses_first_estimate_strictly_above_five_percent (tests.test_rl.ResignCalibrationTests.test_threshold_uses_first_estimate_strictly_above_five_percent) ... ok
+test_adjacent_intervals_preserve_existing_bytes (tests.test_rl.SeedLedgerTests.test_adjacent_intervals_preserve_existing_bytes) ... ok
+test_all_ledger_arguments_are_required (tests.test_rl.SeedLedgerTests.test_all_ledger_arguments_are_required) ... ok
+test_duplicate_existing_names_and_broken_later_lines_are_rejected (tests.test_rl.SeedLedgerTests.test_duplicate_existing_names_and_broken_later_lines_are_rejected) ... ok
+test_duplicate_name_is_rejected_even_for_disjoint_interval (tests.test_rl.SeedLedgerTests.test_duplicate_name_is_rejected_even_for_disjoint_interval) ... ok
+test_empty_ledger_records_interval_and_utc_seconds (tests.test_rl.SeedLedgerTests.test_empty_ledger_records_interval_and_utc_seconds) ... ok
+test_existing_fields_are_validated_before_registration (tests.test_rl.SeedLedgerTests.test_existing_fields_are_validated_before_registration) ... ok
+test_file_sync_replace_and_directory_sync_commit_in_order (tests.test_rl.SeedLedgerTests.test_file_sync_replace_and_directory_sync_commit_in_order) ... ok
+test_final_line_without_newline_is_separated (tests.test_rl.SeedLedgerTests.test_final_line_without_newline_is_separated) ... ok
+test_invalid_seed_games_and_names_leave_ledger_unchanged (tests.test_rl.SeedLedgerTests.test_invalid_seed_games_and_names_leave_ledger_unchanged) ... ok
+test_io_failure_before_replace_preserves_ledger_and_removes_temporary (tests.test_rl.SeedLedgerTests.test_io_failure_before_replace_preserves_ledger_and_removes_temporary) ... ok
+test_malformed_lines_are_rejected_without_writing (tests.test_rl.SeedLedgerTests.test_malformed_lines_are_rejected_without_writing) ... ok
+test_missing_ledger_is_not_created (tests.test_rl.SeedLedgerTests.test_missing_ledger_is_not_created) ... ok
+test_overlaps_report_existing_name_and_interval_without_writing (tests.test_rl.SeedLedgerTests.test_overlaps_report_existing_name_and_interval_without_writing) ... ok
+test_uint64_last_value_is_valid_but_next_value_wraps (tests.test_rl.SeedLedgerTests.test_uint64_last_value_is_valid_but_next_value_wraps) ... ok
+test_colab_arguments_other_than_reference_are_required (tests.test_runner.ArgumentTests.test_colab_arguments_other_than_reference_are_required) ... ok
+test_cp_per_logit_rejects_nonpositive_and_nonfinite_values (tests.test_runner.ArgumentTests.test_cp_per_logit_rejects_nonpositive_and_nonfinite_values) ... ok
+test_invalid_inputs_fail_before_remote_work (tests.test_runner.ArgumentTests.test_invalid_inputs_fail_before_remote_work) ... ok
+test_invalid_machine_argument_combinations_fail_before_external_commands (tests.test_runner.ArgumentTests.test_invalid_machine_argument_combinations_fail_before_external_commands) ... ok
+test_reference_is_required_exactly_for_first_cycle_one (tests.test_runner.ArgumentTests.test_reference_is_required_exactly_for_first_cycle_one) ... ok
+test_replay_buffer_games_must_be_positive_integer (tests.test_runner.ArgumentTests.test_replay_buffer_games_must_be_positive_integer) ... ok
+test_start_position_and_seed_offset_reject_invalid_options_and_cli_values (tests.test_runner.ArgumentTests.test_start_position_and_seed_offset_reject_invalid_options_and_cli_values) ... ok
+test_vast_arguments_require_instance_deadline_duration_and_threads_per_gpu (tests.test_runner.ArgumentTests.test_vast_arguments_require_instance_deadline_duration_and_threads_per_gpu) ... ok
+test_vast_launcher_preflight_does_not_run_external_commands_or_write (tests.test_runner.ArgumentTests.test_vast_launcher_preflight_does_not_run_external_commands_or_write) ... ok
+test_vast_launcher_preflight_rejects_parser_errors_and_invalid_options (tests.test_runner.ArgumentTests.test_vast_launcher_preflight_rejects_parser_errors_and_invalid_options) ... ok
+test_branch_replay_buffer_and_calibration_use_the_explicit_boundary (tests.test_runner.CalculationTests.test_branch_replay_buffer_and_calibration_use_the_explicit_boundary) ... ok
+test_game_counts_round_up_total_and_chunk_sizes (tests.test_runner.CalculationTests.test_game_counts_round_up_total_and_chunk_sizes) ... ok
+test_replay_buffer_does_not_read_older_cycles_when_cap_is_reached (tests.test_runner.CalculationTests.test_replay_buffer_does_not_read_older_cycles_when_cap_is_reached) ... ok
+test_replay_buffer_rejects_invalid_game_counts (tests.test_runner.CalculationTests.test_replay_buffer_rejects_invalid_game_counts) ... ok
+test_replay_buffer_rejects_paths_outside_generation_output (tests.test_runner.CalculationTests.test_replay_buffer_rejects_paths_outside_generation_output) ... ok
+test_replay_buffer_respects_game_cap_and_keeps_summary_order (tests.test_runner.CalculationTests.test_replay_buffer_respects_game_cap_and_keeps_summary_order) ... ok
+test_resignation_starts_at_zero_and_applies_all_past_cycles_in_order (tests.test_runner.CalculationTests.test_resignation_starts_at_zero_and_applies_all_past_cycles_in_order) ... ok
+test_start_accepts_equal_time_and_balance (tests.test_runner.CalculationTests.test_start_accepts_equal_time_and_balance) ... ok
+test_usage_requires_one_explicit_numeric_balance (tests.test_runner.CalculationTests.test_usage_requires_one_explicit_numeric_balance) ... ok
+test_zero_or_negative_reference_is_rejected (tests.test_runner.CalculationTests.test_zero_or_negative_reference_is_rejected) ... ok
+test_balance_increase_is_recorded_without_assuming_credits_or_purchase (tests.test_runner.CycleTests.test_balance_increase_is_recorded_without_assuming_credits_or_purchase) ... 2026-10-29T01:00:00+00:00 cycle=0001 generation games=10 chunk_games=5 resign_threshold=0.0
+2026-10-29T01:00:00+00:00 cycle=0001 selfplay status=0 received=0
+2026-10-29T01:00:00+00:00 cycle=0001 train status=0 received=1
+2026-10-29T01:00:00+00:00 cycle=0001 check status=0 received=0
+2026-10-29T01:00:00+00:00 cycle=0001 complete balance=110.0
+ok
+test_branch_cycles_keep_outputs_records_seeds_and_networks_separate (tests.test_runner.CycleTests.test_branch_cycles_keep_outputs_records_seeds_and_networks_separate) ... 2026-10-29T01:00:00+00:00 cycle=0001 generation games=10 chunk_games=5 resign_threshold=0.0
+2026-10-29T01:00:00+00:00 cycle=0001 selfplay status=0 received=0
+2026-10-29T01:00:00+00:00 cycle=0001 train status=0 received=1
+2026-10-29T01:00:00+00:00 cycle=0001 check status=0 received=0
+2026-10-29T01:00:00+00:00 cycle=0001 complete balance=98.0
+2026-10-29T01:00:00+00:00 cycle=0002 generation games=10 chunk_games=5 resign_threshold=0.0
+2026-10-29T01:00:00+00:00 cycle=0002 selfplay status=0 received=0
+2026-10-29T01:00:00+00:00 cycle=0002 train status=0 received=1
+2026-10-29T01:00:00+00:00 cycle=0002 check status=0 received=0
+2026-10-29T01:00:00+00:00 cycle=0002 complete balance=96.0
+2026-10-29T01:00:00+00:00 cycle=0002 generation games=10 chunk_games=5 resign_threshold=0.0
+2026-10-29T01:00:00+00:00 cycle=0002 selfplay status=0 received=0
+2026-10-29T01:00:00+00:00 cycle=0002 train status=0 received=1
+2026-10-29T01:00:00+00:00 cycle=0002 check status=0 received=0
+2026-10-29T01:00:00+00:00 cycle=0002 complete balance=98
+2026-10-29T01:00:00+00:00 cycle=0003 generation games=10 chunk_games=5 resign_threshold=0.0
+2026-10-29T01:00:00+00:00 cycle=0003 selfplay status=0 received=0
+2026-10-29T01:00:00+00:00 cycle=0003 train status=0 received=1
+2026-10-29T01:00:00+00:00 cycle=0003 check status=0 received=0
+2026-10-29T01:00:00+00:00 cycle=0003 complete balance=96
+2026-10-29T01:00:00+00:00 cycle=0002 already complete
+2026-10-29T01:00:00+00:00 cycle=0003 already complete
+ok
+test_calibration_survives_resume_after_committed_chunks (tests.test_runner.CycleTests.test_calibration_survives_resume_after_committed_chunks) ... 2026-10-29T01:00:00+00:00 cycle=0002 generation games=10 chunk_games=5 resign_threshold=0.035
+2026-10-29T01:00:00+00:00 cycle=0002 selfplay status=0 received=0
+2026-10-29T01:00:00+00:00 cycle=0002 train status=0 received=1
+2026-10-29T01:00:00+00:00 cycle=0002 check status=0 received=0
+2026-10-29T01:00:00+00:00 cycle=0002 complete balance=98.0
+2026-10-29T01:00:00+00:00 cycle=0002 already complete
+ok
+test_calibration_survives_resume_after_generation (tests.test_runner.CycleTests.test_calibration_survives_resume_after_generation) ... 2026-10-29T01:00:00+00:00 cycle=0002 generation games=10 chunk_games=5 resign_threshold=0.035
+2026-10-29T01:00:00+00:00 cycle=0002 train status=0 received=1
+2026-10-29T01:00:00+00:00 cycle=0002 check status=0 received=0
+2026-10-29T01:00:00+00:00 cycle=0002 complete balance=98.0
+2026-10-29T01:00:00+00:00 cycle=0002 already complete
+ok
+test_calibration_survives_resume_after_training (tests.test_runner.CycleTests.test_calibration_survives_resume_after_training) ... 2026-10-29T01:00:00+00:00 cycle=0002 generation games=10 chunk_games=5 resign_threshold=0.035
+2026-10-29T01:00:00+00:00 cycle=0002 check status=0 received=0
+2026-10-29T01:00:00+00:00 cycle=0002 complete balance=98.0
+2026-10-29T01:00:00+00:00 cycle=0002 already complete
+ok
+test_check_quotes_shell_characters_and_preserves_spaces_in_usi_paths (tests.test_runner.CycleTests.test_check_quotes_shell_characters_and_preserves_spaces_in_usi_paths) ... ok
+test_check_rejects_newlines_in_paths_before_starting (tests.test_runner.CycleTests.test_check_rejects_newlines_in_paths_before_starting) ... ok
+test_checkpoint_is_polled_while_attaching_to_running_training (tests.test_runner.CycleTests.test_checkpoint_is_polled_while_attaching_to_running_training) ... 2026-10-29T01:00:00+00:00 cycle=0001 train status=running received=1
+2026-10-29T01:00:00+00:00 cycle=0001 train status=0 received=1
+ok
+test_comparison_failure_receives_all_outputs_and_blocks_next_cycle (tests.test_runner.CycleTests.test_comparison_failure_receives_all_outputs_and_blocks_next_cycle) ... 2026-10-29T01:00:00+00:00 cycle=0001 generation games=10 chunk_games=5 resign_threshold=0.0
+2026-10-29T01:00:00+00:00 cycle=0001 selfplay status=0 received=0
+2026-10-29T01:00:00+00:00 cycle=0001 train status=0 received=1
+2026-10-29T01:00:00+00:00 cycle=0001 check status=1 received=0
+ok
+test_complete_cycle_records_spans_and_one_clock_per_monitored_job (tests.test_runner.CycleTests.test_complete_cycle_records_spans_and_one_clock_per_monitored_job) ... 2026-10-29T01:00:00+00:00 cycle=0001 generation games=10 chunk_games=5 resign_threshold=0.0
+2026-10-29T01:00:00+00:00 cycle=0001 selfplay status=running received=5
+2026-10-29T01:00:00+00:00 cycle=0001 selfplay status=0 received=0
+2026-10-29T01:00:00+00:00 cycle=0001 train status=0 received=1
+2026-10-29T01:00:00+00:00 cycle=0001 check status=0 received=0
+2026-10-29T01:00:00+00:00 cycle=0001 complete balance=98.0
+FAIL
+test_completed_generation_records_its_commit_and_accepts_a_new_trainer (tests.test_runner.CycleTests.test_completed_generation_records_its_commit_and_accepts_a_new_trainer) ... 2026-10-29T01:00:00+00:00 cycle=0001 generation games=10 chunk_games=5 resign_threshold=0.0
+2026-10-29T01:00:00+00:00 cycle=0001 selfplay status=0 received=0
+2026-10-29T01:00:00+00:00 cycle=0001 train status=9 received=0
+2026-10-29T01:00:00+00:00 cycle=0001 generation games=10 chunk_games=5 resign_threshold=0.0
+2026-10-29T01:00:00+00:00 cycle=0001 train status=0 received=1
+2026-10-29T01:00:00+00:00 cycle=0001 check status=0 received=0
+2026-10-29T01:00:00+00:00 cycle=0001 complete balance=98.0
+ok
+test_completed_training_on_nas_rejects_changed_lr_before_cycle_record (tests.test_runner.CycleTests.test_completed_training_on_nas_rejects_changed_lr_before_cycle_record) ... 2026-10-29T01:00:00+00:00 cycle=0001 generation games=10 chunk_games=5 resign_threshold=0.0
+2026-10-29T01:00:00+00:00 cycle=0001 generation games=10 chunk_games=5 resign_threshold=0.0
+2026-10-29T01:00:00+00:00 cycle=0001 check status=0 received=0
+2026-10-29T01:00:00+00:00 cycle=0001 complete balance=98.0
+ok
+test_completed_training_on_remote_rejects_changed_lr_before_cycle_record (tests.test_runner.CycleTests.test_completed_training_on_remote_rejects_changed_lr_before_cycle_record) ... 2026-10-29T01:00:00+00:00 cycle=0001 generation games=10 chunk_games=5 resign_threshold=0.0
+2026-10-29T01:00:00+00:00 cycle=0001 train status=0 received=1
+2026-10-29T01:00:00+00:00 cycle=0001 generation games=10 chunk_games=5 resign_threshold=0.0
+2026-10-29T01:00:00+00:00 cycle=0001 check status=0 received=0
+2026-10-29T01:00:00+00:00 cycle=0001 complete balance=98.0
+ok
+test_completed_training_without_remote_job_rejects_changed_lr_before_cycle_record (tests.test_runner.CycleTests.test_completed_training_without_remote_job_rejects_changed_lr_before_cycle_record) ... 2026-10-29T01:00:00+00:00 cycle=0001 generation games=10 chunk_games=5 resign_threshold=0.0
+2026-10-29T01:00:00+00:00 cycle=0001 generation games=10 chunk_games=5 resign_threshold=0.0
+2026-10-29T01:00:00+00:00 cycle=0001 check status=0 received=0
+2026-10-29T01:00:00+00:00 cycle=0001 complete balance=98.0
+ok
+test_elapsed_seconds_start_at_launch_after_input_uploads (tests.test_runner.CycleTests.test_elapsed_seconds_start_at_launch_after_input_uploads) ... 2026-10-29T01:00:00+00:00 cycle=0001 generation games=10 chunk_games=5 resign_threshold=0.0
+2026-10-29T01:00:40+00:00 cycle=0001 selfplay status=0 received=0
+2026-10-29T01:01:30+00:00 cycle=0001 train status=0 received=1
+2026-10-29T01:02:00+00:00 cycle=0001 check status=0 received=0
+2026-10-29T01:02:00+00:00 cycle=0001 complete balance=98.0
+ok
+test_engine_nonzero_exit_fails_check_even_with_end (tests.test_runner.CycleTests.test_engine_nonzero_exit_fails_check_even_with_end) ... 2026-10-29T01:00:00+00:00 cycle=0001 generation games=10 chunk_games=5 resign_threshold=0.0
+2026-10-29T01:00:00+00:00 cycle=0001 selfplay status=0 received=0
+2026-10-29T01:00:00+00:00 cycle=0001 train status=0 received=1
+2026-10-29T01:00:00+00:00 cycle=0001 check status=1 received=0
+ok
+test_failed_generation_keeps_chunks_and_stops_before_training (tests.test_runner.CycleTests.test_failed_generation_keeps_chunks_and_stops_before_training) ... 2026-10-29T01:00:00+00:00 cycle=0001 generation games=10 chunk_games=5 resign_threshold=0.0
+2026-10-29T01:00:00+00:00 cycle=0001 selfplay status=3 received=0
+ok
+test_failed_training_without_checkpoint_keeps_log_without_summary (tests.test_runner.CycleTests.test_failed_training_without_checkpoint_keeps_log_without_summary) ... 2026-10-29T01:00:00+00:00 cycle=0001 generation games=10 chunk_games=5 resign_threshold=0.0
+2026-10-29T01:00:00+00:00 cycle=0001 selfplay status=0 received=0
+2026-10-29T01:00:00+00:00 cycle=0001 train status=9 received=0
+ok
+test_generation_rejects_threads_above_available_cpus_and_accepts_equality (tests.test_runner.CycleTests.test_generation_rejects_threads_above_available_cpus_and_accepts_equality) ... 2026-10-29T01:00:00+00:00 cycle=0001 generation games=10 chunk_games=5 resign_threshold=0.0
+2026-10-29T01:00:00+00:00 cycle=0001 generation games=10 chunk_games=5 resign_threshold=0.0
+2026-10-29T01:00:00+00:00 cycle=0001 selfplay status=0 received=0
+2026-10-29T01:00:00+00:00 cycle=0001 train status=0 received=1
+2026-10-29T01:00:00+00:00 cycle=0001 check status=0 received=0
+2026-10-29T01:00:00+00:00 cycle=0001 complete balance=98.0
+ok
+test_generation_seed_interval_accepts_exact_upper_boundary (tests.test_runner.CycleTests.test_generation_seed_interval_accepts_exact_upper_boundary) ... 2026-10-29T01:00:00+00:00 cycle=0001 generation games=700000000 chunk_games=350000000 resign_threshold=0.0
+ok
+test_generation_seed_interval_overflow_leaves_ledger_unchanged (tests.test_runner.CycleTests.test_generation_seed_interval_overflow_leaves_ledger_unchanged) ... ok
+test_live_generation_is_monitored_without_relaunch (tests.test_runner.CycleTests.test_live_generation_is_monitored_without_relaunch) ... 2026-10-29T01:00:00+00:00 cycle=0001 selfplay status=running received=2
+2026-10-29T01:00:00+00:00 cycle=0001 selfplay status=0 received=0
+ok
+test_mismatched_network_hash_does_not_commit_training_summary (tests.test_runner.CycleTests.test_mismatched_network_hash_does_not_commit_training_summary) ... 2026-10-29T01:00:00+00:00 cycle=0001 generation games=10 chunk_games=5 resign_threshold=0.0
+2026-10-29T01:00:00+00:00 cycle=0001 selfplay status=0 received=0
+2026-10-29T01:00:00+00:00 cycle=0001 train status=0 received=1
+ok
+test_missing_diagnostic_end_fails_check_and_blocks_next_cycle (tests.test_runner.CycleTests.test_missing_diagnostic_end_fails_check_and_blocks_next_cycle) ... 2026-10-29T01:00:00+00:00 cycle=0001 generation games=10 chunk_games=5 resign_threshold=0.0
+2026-10-29T01:00:00+00:00 cycle=0001 selfplay status=0 received=0
+2026-10-29T01:00:00+00:00 cycle=0001 train status=0 received=1
+2026-10-29T01:00:00+00:00 cycle=0001 check status=1 received=0
+ok
+test_missing_initial_network_stops_before_generation (tests.test_runner.CycleTests.test_missing_initial_network_stops_before_generation) ... ok
+test_missing_previous_network_stops_before_generation (tests.test_runner.CycleTests.test_missing_previous_network_stops_before_generation) ... ok
+test_missing_remote_fixture_stops_before_cycle_work (tests.test_runner.CycleTests.test_missing_remote_fixture_stops_before_cycle_work) ... ok
+test_missing_remote_network_does_not_commit_training_summary (tests.test_runner.CycleTests.test_missing_remote_network_does_not_commit_training_summary) ... 2026-10-29T01:00:00+00:00 cycle=0001 generation games=10 chunk_games=5 resign_threshold=0.0
+2026-10-29T01:00:00+00:00 cycle=0001 selfplay status=0 received=0
+2026-10-29T01:00:00+00:00 cycle=0001 train status=0 received=1
+ok
+test_nested_relative_directory_is_used_by_all_stages (tests.test_runner.CycleTests.test_nested_relative_directory_is_used_by_all_stages) ... 2026-10-29T01:00:00+00:00 cycle=0001 generation games=10 chunk_games=5 resign_threshold=0.0
+2026-10-29T01:00:00+00:00 cycle=0001 selfplay status=0 received=0
+2026-10-29T01:00:00+00:00 cycle=0001 train status=0 received=1
+2026-10-29T01:00:00+00:00 cycle=0001 check status=0 received=0
+2026-10-29T01:00:00+00:00 cycle=0001 complete balance=98.0
+ok
+test_new_generation_checks_its_commit_before_accepting_the_summary (tests.test_runner.CycleTests.test_new_generation_checks_its_commit_before_accepting_the_summary) ... 2026-10-29T01:00:00+00:00 cycle=0001 generation games=10 chunk_games=5 resign_threshold=0.0
+2026-10-29T01:00:00+00:00 cycle=0001 selfplay status=0 received=0
+ok
+test_new_machine_restores_generation_config_and_committed_chunks (tests.test_runner.CycleTests.test_new_machine_restores_generation_config_and_committed_chunks) ... 2026-10-29T01:00:00+00:00 cycle=0001 generation games=10 chunk_games=5 resign_threshold=0.0
+2026-10-29T01:00:00+00:00 cycle=0001 selfplay status=9 received=0
+2026-10-29T01:00:00+00:00 cycle=0001 generation games=10 chunk_games=5 resign_threshold=0.0
+2026-10-29T01:00:00+00:00 cycle=0001 selfplay status=0 received=0
+2026-10-29T01:00:00+00:00 cycle=0001 train status=0 received=1
+2026-10-29T01:00:00+00:00 cycle=0001 check status=0 received=0
+2026-10-29T01:00:00+00:00 cycle=0001 complete balance=98.0
+ok
+test_new_machine_resumes_nas_checkpoint_without_repeating_completed_generation (tests.test_runner.CycleTests.test_new_machine_resumes_nas_checkpoint_without_repeating_completed_generation) ... 2026-10-29T01:00:00+00:00 cycle=0001 generation games=10 chunk_games=5 resign_threshold=0.0
+2026-10-29T01:00:00+00:00 cycle=0001 selfplay status=0 received=0
+2026-10-29T01:00:00+00:00 cycle=0001 train status=9 received=1
+2026-10-29T03:00:00+00:00 cycle=0001 generation games=10 chunk_games=5 resign_threshold=0.0
+2026-10-29T03:00:00+00:00 cycle=0001 train status=0 received=1
+2026-10-29T03:00:00+00:00 cycle=0001 check status=0 received=0
+2026-10-29T03:00:00+00:00 cycle=0001 complete balance=98.0
+ok
+test_new_training_rejects_mismatched_lr_before_cycle_record (tests.test_runner.CycleTests.test_new_training_rejects_mismatched_lr_before_cycle_record) ... 2026-10-29T01:00:00+00:00 cycle=0001 generation games=10 chunk_games=5 resign_threshold=0.0
+2026-10-29T01:00:00+00:00 cycle=0001 selfplay status=0 received=0
+2026-10-29T01:00:00+00:00 cycle=0001 train status=0 received=1
+ok
+test_new_training_sends_manifest_with_replay_buffer (tests.test_runner.CycleTests.test_new_training_sends_manifest_with_replay_buffer) ... 2026-10-29T01:00:00+00:00 cycle=0001 generation games=10 chunk_games=5 resign_threshold=0.0
+2026-10-29T01:00:00+00:00 cycle=0001 selfplay status=0 received=0
+2026-10-29T01:00:00+00:00 cycle=0001 train status=0 received=1
+2026-10-29T01:00:00+00:00 cycle=0001 check status=0 received=0
+2026-10-29T01:00:00+00:00 cycle=0001 complete balance=98.0
+ok
+test_start_position_reaches_generation_and_cycle_record (tests.test_runner.CycleTests.test_start_position_reaches_generation_and_cycle_record) ... 2026-10-29T01:00:00+00:00 cycle=0001 generation games=10 chunk_games=5 resign_threshold=0.0
+2026-10-29T01:00:00+00:00 cycle=0001 selfplay status=0 received=0
+2026-10-29T01:00:00+00:00 cycle=0001 train status=0 received=1
+2026-10-29T01:00:00+00:00 cycle=0001 check status=0 received=0
+2026-10-29T01:00:00+00:00 cycle=0001 complete balance=98.0
+ok
+test_trace_write_error_stops_cycle_before_launching_a_job (tests.test_runner.CycleTests.test_trace_write_error_stops_cycle_before_launching_a_job) ... 2026-10-29T01:00:00+00:00 cycle=0001 generation games=10 chunk_games=5 resign_threshold=0.0
+ok
+test_two_cycles_record_provenance_checks_cost_and_immutable_networks (tests.test_runner.CycleTests.test_two_cycles_record_provenance_checks_cost_and_immutable_networks) ... 2026-10-29T01:00:00+00:00 cycle=0001 already complete
+2026-10-29T01:00:00+00:00 cycle=0002 already complete
+ok
+test_unsupported_teacher_stats_stops_before_any_remote_command (tests.test_runner.CycleTests.test_unsupported_teacher_stats_stops_before_any_remote_command) ... ok
+test_vast_cycles_record_machine_and_devices_without_balance_queries (tests.test_runner.CycleTests.test_vast_cycles_record_machine_and_devices_without_balance_queries) ... 2026-10-29T01:00:00+00:00 cycle=0001 generation games=10 chunk_games=5 resign_threshold=0.0
+2026-10-29T01:00:00+00:00 cycle=0001 selfplay status=0 received=0
+2026-10-29T01:00:00+00:00 cycle=0001 train status=0 received=1
+2026-10-29T01:00:00+00:00 cycle=0001 check status=0 received=0
+2026-10-29T01:00:00+00:00 cycle=0001 complete
+2026-10-29T01:00:00+00:00 cycle=0002 generation games=10 chunk_games=5 resign_threshold=0.0
+2026-10-29T01:00:00+00:00 cycle=0002 selfplay status=0 received=0
+2026-10-29T01:00:00+00:00 cycle=0002 train status=0 received=1
+2026-10-29T01:00:00+00:00 cycle=0002 check status=0 received=0
+2026-10-29T01:00:00+00:00 cycle=0002 complete
+ok
+test_vast_deadline_rejects_overrun_and_accepts_equality_without_querying_balance (tests.test_runner.CycleTests.test_vast_deadline_rejects_overrun_and_accepts_equality_without_querying_balance) ... 2026-10-29T01:00:00+00:00 cycle=0001 deadline does not allow another cycle
+2026-10-29T01:00:00+00:00 cycle=0001 generation games=10 chunk_games=5 resign_threshold=0.0
+2026-10-29T01:00:00+00:00 cycle=0001 selfplay status=0 received=0
+2026-10-29T01:00:00+00:00 cycle=0001 train status=0 received=1
+2026-10-29T01:00:00+00:00 cycle=0001 check status=0 received=0
+2026-10-29T01:00:00+00:00 cycle=0001 complete
+ok
+test_vast_resumes_colab_checkpoint_without_repeating_completed_generation (tests.test_runner.CycleTests.test_vast_resumes_colab_checkpoint_without_repeating_completed_generation) ... 2026-10-29T01:00:00+00:00 cycle=0001 generation games=10 chunk_games=5 resign_threshold=0.0
+2026-10-29T01:00:00+00:00 cycle=0001 selfplay status=0 received=0
+2026-10-29T01:00:00+00:00 cycle=0001 train status=9 received=1
+2026-10-29T01:00:00+00:00 cycle=0001 generation games=10 chunk_games=5 resign_threshold=0.0
+2026-10-29T01:00:00+00:00 cycle=0001 train status=0 received=1
+2026-10-29T01:00:00+00:00 cycle=0001 check status=0 received=0
+2026-10-29T01:00:00+00:00 cycle=0001 complete
+ok
+test_generation_ignores_chunks_after_the_target_prefix (tests.test_runner.GenerationTests.test_generation_ignores_chunks_after_the_target_prefix) ... ok
+test_generation_rejects_a_different_start_position (tests.test_runner.GenerationTests.test_generation_rejects_a_different_start_position) ... ok
+test_generation_rejects_target_mismatch_invalid_chunks_and_games_above_the_cap (tests.test_runner.GenerationTests.test_generation_rejects_target_mismatch_invalid_chunks_and_games_above_the_cap) ... ok
+test_generation_requires_both_files_for_every_included_chunk (tests.test_runner.GenerationTests.test_generation_requires_both_files_for_every_included_chunk) ... ok
+test_cgroup_missing_or_invalid_allocation_is_an_error (tests.test_runner.MachineTests.test_cgroup_missing_or_invalid_allocation_is_an_error) ... ok
+test_cgroup_v1_uses_unlimited_or_floored_quota (tests.test_runner.MachineTests.test_cgroup_v1_uses_unlimited_or_floored_quota) ... ok
+test_cgroup_v2_uses_the_smaller_of_cpuset_and_floored_quota (tests.test_runner.MachineTests.test_cgroup_v2_uses_the_smaller_of_cpuset_and_floored_quota) ... ok
+test_gpu_count_accepts_one_or_four_identical_rows (tests.test_runner.MachineTests.test_gpu_count_accepts_one_or_four_identical_rows) ... ok
+test_gpu_query_rejects_empty_mixed_and_incomplete_rows (tests.test_runner.MachineTests.test_gpu_query_rejects_empty_mixed_and_incomplete_rows) ... ok
+test_machine_query_requires_cpu_name_nproc_and_affinity (tests.test_runner.MachineTests.test_machine_query_requires_cpu_name_nproc_and_affinity) ... ok
+test_remote_machine_executes_self_contained_probe_and_adds_machine_identity (tests.test_runner.MachineTests.test_remote_machine_executes_self_contained_probe_and_adds_machine_identity) ... ok
+test_batch_checksum_rejects_missing_duplicate_or_malformed_results (tests.test_runner.RemoteTests.test_batch_checksum_rejects_missing_duplicate_or_malformed_results) ... ok
+test_batch_file_digests_reject_missing_duplicate_or_malformed_records (tests.test_runner.RemoteTests.test_batch_file_digests_reject_missing_duplicate_or_malformed_records) ... ok
+test_batch_receive_fails_before_transfer_when_a_remote_file_is_absent (tests.test_runner.RemoteTests.test_batch_receive_fails_before_transfer_when_a_remote_file_is_absent) ... ok
+test_batch_receive_uses_one_metadata_call_and_one_files_from_rsync (tests.test_runner.RemoteTests.test_batch_receive_uses_one_metadata_call_and_one_files_from_rsync) ... ok
+test_batch_transfer_uses_one_files_from_rsync_and_one_checksum_command (tests.test_runner.RemoteTests.test_batch_transfer_uses_one_files_from_rsync_and_one_checksum_command) ... ok
+test_command_failure_and_timeout_are_not_retried (tests.test_runner.RemoteTests.test_command_failure_and_timeout_are_not_retried) ... ok
+test_detached_job_records_clock_at_start_and_end_for_success_and_failure (tests.test_runner.RemoteTests.test_detached_job_records_clock_at_start_and_end_for_success_and_failure) ... ok
+test_detached_jobs_use_each_machines_work_source_and_cache (tests.test_runner.RemoteTests.test_detached_jobs_use_each_machines_work_source_and_cache) ... ok
+test_detached_start_redirects_all_streams_and_records_exit_after_failure (tests.test_runner.RemoteTests.test_detached_start_redirects_all_streams_and_records_exit_after_failure) ... ok
+test_failed_batch_transfer_removes_its_file_list (tests.test_runner.RemoteTests.test_failed_batch_transfer_removes_its_file_list) ... ok
+test_large_missing_list_uses_stdin_below_linux_argument_limit (tests.test_runner.RemoteTests.test_large_missing_list_uses_stdin_below_linux_argument_limit) ... ok
+test_large_sha256_list_uses_nul_stdin_below_linux_argument_limit (tests.test_runner.RemoteTests.test_large_sha256_list_uses_nul_stdin_below_linux_argument_limit) ... ok
+test_missing_remote_working_directory_stops_before_commands (tests.test_runner.RemoteTests.test_missing_remote_working_directory_stops_before_commands) ... ok
+test_remote_call_trace_records_each_retry_and_appends (tests.test_runner.RemoteTests.test_remote_call_trace_records_each_retry_and_appends) ... 2026-12-09T10:06:30.069072+00:00 connection retry=1/5
+2026-12-09T10:06:30.069156+00:00 connection retry=2/5
+2026-12-09T10:06:30.069194+00:00 connection retry=1/5
+ok
+test_remote_clock_rejects_malformed_output (tests.test_runner.RemoteTests.test_remote_clock_rejects_malformed_output) ... ok
+test_remote_copy_is_independent_of_original_and_can_be_removed (tests.test_runner.RemoteTests.test_remote_copy_is_independent_of_original_and_can_be_removed) ... ok
+test_remote_size_reads_decimal_bytes_for_quoted_paths (tests.test_runner.RemoteTests.test_remote_size_reads_decimal_bytes_for_quoted_paths) ... ok
+test_remote_size_rejects_invalid_responses (tests.test_runner.RemoteTests.test_remote_size_rejects_invalid_responses) ... ok
+test_remote_status_detects_live_dead_and_completed_processes (tests.test_runner.RemoteTests.test_remote_status_detects_live_dead_and_completed_processes) ... ok
+test_send_reuses_verified_hashes_until_missing_or_reconnected (tests.test_runner.RemoteTests.test_send_reuses_verified_hashes_until_missing_or_reconnected) ... ok
+test_ssh_and_rsync_share_control_connection_and_use_timeout (tests.test_runner.RemoteTests.test_ssh_and_rsync_share_control_connection_and_use_timeout) ... ok
+test_timed_out_call_trace_records_null_returncode (tests.test_runner.RemoteTests.test_timed_out_call_trace_records_null_returncode) ... ok
+test_transient_connections_are_retried_at_most_five_times (tests.test_runner.RemoteTests.test_transient_connections_are_retried_at_most_five_times) ... 2026-12-09T10:06:30.095290+00:00 connection retry=1/5
+2026-12-09T10:06:30.095356+00:00 connection retry=2/5
+2026-12-09T10:06:30.095365+00:00 connection retry=3/5
+2026-12-09T10:06:30.095372+00:00 connection retry=4/5
+2026-12-09T10:06:30.095379+00:00 connection retry=5/5
+2026-12-09T10:06:30.095552+00:00 connection retry=1/5
+2026-12-09T10:06:30.095606+00:00 connection retry=2/5
+2026-12-09T10:06:30.095617+00:00 connection retry=3/5
+2026-12-09T10:06:30.095625+00:00 connection retry=4/5
+2026-12-09T10:06:30.095633+00:00 connection retry=5/5
+2026-12-09T10:06:30.095816+00:00 connection retry=1/5
+2026-12-09T10:06:30.095871+00:00 connection retry=2/5
+2026-12-09T10:06:30.095881+00:00 connection retry=3/5
+2026-12-09T10:06:30.095890+00:00 connection retry=4/5
+2026-12-09T10:06:30.095899+00:00 connection retry=5/5
+ok
+test_vast_helpers_load_from_the_repository_and_require_the_file (tests.test_runner.RemoteTests.test_vast_helpers_load_from_the_repository_and_require_the_file) ... ok
+test_vast_retries_connections_without_resolving_the_address_again (tests.test_runner.RemoteTests.test_vast_retries_connections_without_resolving_the_address_again) ... 2026-12-09T10:06:30.097067+00:00 connection retry=1/5
+ok
+test_vast_ssh_and_rsync_share_one_resolved_address_and_connection (tests.test_runner.RemoteTests.test_vast_ssh_and_rsync_share_one_resolved_address_and_connection) ... ok
+test_wait_returns_early_for_new_chunk_json_with_sorted_regular_files (tests.test_runner.RemoteTests.test_wait_returns_early_for_new_chunk_json_with_sorted_regular_files) ... ok
+test_wait_returns_exit_code_within_one_poll_after_process_ends (tests.test_runner.RemoteTests.test_wait_returns_exit_code_within_one_poll_after_process_ends) ... ok
+test_wait_returns_running_when_no_change_occurs_before_deadline (tests.test_runner.RemoteTests.test_wait_returns_running_when_no_change_occurs_before_deadline) ... ok
+test_wait_stops_if_process_disappeared_without_an_exit_code (tests.test_runner.RemoteTests.test_wait_stops_if_process_disappeared_without_an_exit_code) ... ok
+test_branch_training_uses_only_its_checkpoint_and_the_explicit_initial_cycle (tests.test_runner.ResumeTests.test_branch_training_uses_only_its_checkpoint_and_the_explicit_initial_cycle) ... ok
+test_completed_cycle_is_skipped_without_remote_jobs (tests.test_runner.ResumeTests.test_completed_cycle_is_skipped_without_remote_jobs) ... 2026-10-29T01:00:00+00:00 cycle=0001 already complete
+ok
+test_different_training_manifest_stops_before_upload_or_launch (tests.test_runner.ResumeTests.test_different_training_manifest_stops_before_upload_or_launch) ... ok
+test_duplicate_rows_are_rejected_before_remote_work (tests.test_runner.ResumeTests.test_duplicate_rows_are_rejected_before_remote_work) ... ok
+test_incomplete_generation_rejects_a_different_saved_commit_before_launch (tests.test_runner.ResumeTests.test_incomplete_generation_rejects_a_different_saved_commit_before_launch) ... ok
+test_insufficient_deadline_or_balance_does_not_start_cycle (tests.test_runner.ResumeTests.test_insufficient_deadline_or_balance_does_not_start_cycle) ... 2026-10-29T01:00:00+00:00 cycle=0001 deadline does not allow another cycle
+2026-10-29T01:00:00+00:00 cycle=0001 time or balance does not allow another cycle
+ok
+test_nas_checkpoint_is_uploaded_for_resume (tests.test_runner.ResumeTests.test_nas_checkpoint_is_uploaded_for_resume) ... ok
+test_new_training_manifest_preserves_order_and_identical_bytes (tests.test_runner.ResumeTests.test_new_training_manifest_preserves_order_and_identical_bytes) ... ok
+test_new_training_passes_replay_buffer_and_every_explicit_setting (tests.test_runner.ResumeTests.test_new_training_passes_replay_buffer_and_every_explicit_setting) ... ok
+test_partial_final_registration_is_reported (tests.test_runner.ResumeTests.test_partial_final_registration_is_reported) ... ok
+test_record_without_network_is_an_error (tests.test_runner.ResumeTests.test_record_without_network_is_an_error) ... ok
+test_remote_checkpoint_takes_precedence_over_nas_checkpoint (tests.test_runner.ResumeTests.test_remote_checkpoint_takes_precedence_over_nas_checkpoint) ... ok
+test_training_requires_one_cpu_per_gpu_before_upload_or_launch (tests.test_runner.ResumeTests.test_training_requires_one_cpu_per_gpu_before_upload_or_launch) ... ok
+test_training_uses_four_processes_and_floors_replay_threads_for_new_and_resumed_cycles (tests.test_runner.ResumeTests.test_training_uses_four_processes_and_floors_replay_threads_for_new_and_resumed_cycles) ... ok
+test_batch_receive_checksum_failure_commits_no_new_file (tests.test_runner.StorageTests.test_batch_receive_checksum_failure_commits_no_new_file) ... ok
+test_batch_receive_failure_discards_all_staged_files (tests.test_runner.StorageTests.test_batch_receive_failure_discards_all_staged_files) ... ok
+test_batch_receive_resumes_after_rename_interruption_and_commits_marker_last (tests.test_runner.StorageTests.test_batch_receive_resumes_after_rename_interruption_and_commits_marker_last) ... ok
+test_batch_rejects_a_mismatch_in_any_file (tests.test_runner.StorageTests.test_batch_rejects_a_mismatch_in_any_file) ... ok
+test_batch_upload_only_sends_missing_files_and_checks_every_file_once (tests.test_runner.StorageTests.test_batch_upload_only_sends_missing_files_and_checks_every_file_once) ... ok
+test_checkpoint_is_replaced_only_after_download_and_checksum (tests.test_runner.StorageTests.test_checkpoint_is_replaced_only_after_download_and_checksum) ... ok
+test_checkpoint_uses_one_copied_version_when_original_is_replaced (tests.test_runner.StorageTests.test_checkpoint_uses_one_copied_version_when_original_is_replaced) ... ok
+test_chunk_without_data_file_is_rejected (tests.test_runner.StorageTests.test_chunk_without_data_file_is_rejected) ... ok
+test_download_failure_removes_snapshot_and_preserves_nas_checkpoint (tests.test_runner.StorageTests.test_download_failure_removes_snapshot_and_preserves_nas_checkpoint) ... ok
+test_duplicate_cycle_does_not_modify_existing_lines (tests.test_runner.StorageTests.test_duplicate_cycle_does_not_modify_existing_lines) ... ok
+test_failed_reupload_does_not_reuse_previously_verified_digest (tests.test_runner.StorageTests.test_failed_reupload_does_not_reuse_previously_verified_digest) ... ok
+test_generation_restore_sends_only_config_and_committed_pairs (tests.test_runner.StorageTests.test_generation_restore_sends_only_config_and_committed_pairs) ... ok
+test_immutable_file_is_never_overwritten (tests.test_runner.StorageTests.test_immutable_file_is_never_overwritten) ... ok
+test_invalid_remote_size_does_not_commit_a_received_file (tests.test_runner.StorageTests.test_invalid_remote_size_does_not_commit_a_received_file) ... ok
+test_missing_seed_ledger_is_an_error_and_creates_nothing (tests.test_runner.StorageTests.test_missing_seed_ledger_is_an_error_and_creates_nothing) ... ok
+test_new_seed_rejects_overlap_with_registered_range (tests.test_runner.StorageTests.test_new_seed_rejects_overlap_with_registered_range) ... ok
+test_publish_network_is_read_only_and_rejects_different_existing_bytes (tests.test_runner.StorageTests.test_publish_network_is_read_only_and_rejects_different_existing_bytes) ... ok
+test_receive_mismatch_preserves_old_checkpoint (tests.test_runner.StorageTests.test_receive_mismatch_preserves_old_checkpoint) ... ok
+test_receive_replacement_timeout_uses_snapshot_size (tests.test_runner.StorageTests.test_receive_replacement_timeout_uses_snapshot_size) ... ok
+test_receive_timeout_assumes_one_megabyte_per_second (tests.test_runner.StorageTests.test_receive_timeout_assumes_one_megabyte_per_second) ... ok
+test_seed_reuse_preserves_ledger_and_rejects_changed_seed_or_games (tests.test_runner.StorageTests.test_seed_reuse_preserves_ledger_and_rejects_changed_seed_or_games) ... ok
+test_empty_games_and_invalid_ranges (tests.test_split.SplitTests.test_empty_games_and_invalid_ranges) ... ok
+test_rust_hash_vectors (tests.test_split.SplitTests.test_rust_hash_vectors) ... ok
+test_rust_validation_games (tests.test_split.SplitTests.test_rust_validation_games) ... ok
+test_training_sample_uses_remainder_one_and_never_overlaps_validation (tests.test_split.SplitTests.test_training_sample_uses_remainder_one_and_never_overlaps_validation) ... ok
+test_assertion_failure_returns_nonzero (tests.test_strict_run.StrictRunTests.test_assertion_failure_returns_nonzero) ... ok
+test_empty_suite_returns_nonzero (tests.test_strict_run.StrictRunTests.test_empty_suite_returns_nonzero) ... ok
+test_error_returns_nonzero (tests.test_strict_run.StrictRunTests.test_error_returns_nonzero) ... ok
+test_expected_failure_returns_nonzero (tests.test_strict_run.StrictRunTests.test_expected_failure_returns_nonzero) ... ok
+test_skipped_test_is_reported_and_rejected (tests.test_strict_run.StrictRunTests.test_skipped_test_is_reported_and_rejected) ... ok
+test_successful_suite_returns_zero (tests.test_strict_run.StrictRunTests.test_successful_suite_returns_zero) ... ok
+test_unexpected_success_returns_nonzero (tests.test_strict_run.StrictRunTests.test_unexpected_success_returns_nonzero) ... ok
+test_invalid_data_lists_report_filename_and_one_error_line (tests.test_train.DataListTests.test_invalid_data_lists_report_filename_and_one_error_line) ... ok
+test_bfloat_logits_do_not_round_quantized_teachers_before_mixing (tests.test_train.LossTests.test_bfloat_logits_do_not_round_quantized_teachers_before_mixing) ... ok
+test_losses_use_masked_labels_quantized_probabilities_and_mixed_results (tests.test_train.LossTests.test_losses_use_masked_labels_quantized_probabilities_and_mixed_results) ... ok
+test_masked_logits_have_no_effect_or_gradient_and_match_reference (tests.test_train.LossTests.test_masked_logits_have_no_effect_or_gradient_and_match_reference) ... ok
+test_masked_targets_raise_including_out_of_range_labels (tests.test_train.LossTests.test_masked_targets_raise_including_out_of_range_labels) ... ok
+test_policy_loss_and_gradients_match_cross_entropy_definition (tests.test_train.LossTests.test_policy_loss_and_gradients_match_cross_entropy_definition) ... ok
+test_training_loss_is_the_unweighted_sum_of_policy_and_value (tests.test_train.LossTests.test_training_loss_is_the_unweighted_sum_of_policy_and_value) ... ok
+test_final_checkpoint_recreates_outputs_without_updates (tests.test_train.ResumeTests.test_final_checkpoint_recreates_outputs_without_updates) ... resume: completed_steps=3/3
+ok
+test_legacy_checkpoint_without_samples_cannot_resume (tests.test_train.ResumeTests.test_legacy_checkpoint_without_samples_cannot_resume) ... ok
+test_resume_checks_both_saved_sampling_records (tests.test_train.ResumeTests.test_resume_checks_both_saved_sampling_records) ... ok
+test_resume_checks_each_file_size_and_position_counts (tests.test_train.ResumeTests.test_resume_checks_each_file_size_and_position_counts) ... ok
+test_resume_compares_original_path_strings (tests.test_train.ResumeTests.test_resume_compares_original_path_strings) ... ok
+test_resume_keeps_the_recorded_content_hash (tests.test_train.ResumeTests.test_resume_keeps_the_recorded_content_hash) ... resume: completed_steps=3/3
+ok
+test_resume_reads_a_single_replay_file_from_the_checkpoint (tests.test_train.ResumeTests.test_resume_reads_a_single_replay_file_from_the_checkpoint) ... resume: completed_steps=2/2
+ok
+test_resume_reads_saved_paths_without_the_original_data_list (tests.test_train.ResumeTests.test_resume_reads_saved_paths_without_the_original_data_list) ... resume: completed_steps=3/3
+ok
+test_resume_recomputes_and_rejects_changed_sampling_without_rewriting_checkpoint (tests.test_train.ResumeTests.test_resume_recomputes_and_rejects_changed_sampling_without_rewriting_checkpoint) ... ok
+test_resume_rejects_changed_base_learning_rate_before_loading (tests.test_train.ResumeTests.test_resume_rejects_changed_base_learning_rate_before_loading) ... ok
+test_resume_rejects_mismatched_file_metadata_without_writing (tests.test_train.ResumeTests.test_resume_rejects_mismatched_file_metadata_without_writing) ... ok
+test_resume_reports_missing_provenance_path_before_missing_config_data (tests.test_train.ResumeTests.test_resume_reports_missing_provenance_path_before_missing_config_data) ... ok
+test_cpu_bf16_is_rejected (tests.test_train.TrainValidationTests.test_cpu_bf16_is_rejected) ... ok
+test_empty_training_diagnostic_sample_is_rejected_before_updates (tests.test_train.TrainValidationTests.test_empty_training_diagnostic_sample_is_rejected_before_updates) ... ok
+test_invalid_commit_is_rejected_before_output (tests.test_train.TrainValidationTests.test_invalid_commit_is_rejected_before_output) ... ok
+test_missing_checkpoint_does_not_create_output (tests.test_train.TrainValidationTests.test_missing_checkpoint_does_not_create_output) ... ok
+test_nonempty_training_output_is_preserved (tests.test_train.TrainValidationTests.test_nonempty_training_output_is_preserved) ... ok
+test_summary_marks_a_finished_run (tests.test_train.TrainValidationTests.test_summary_marks_a_finished_run) ... ok
+test_training_cli_reports_one_error_line_and_exits_one (tests.test_train.TrainValidationTests.test_training_cli_reports_one_error_line_and_exits_one) ... ok
+test_unfinished_training_cannot_initialize_the_next_cycle (tests.test_train.TrainValidationTests.test_unfinished_training_cannot_initialize_the_next_cycle) ... ok
+test_init_carries_momentum_and_optimizer_steps_with_new_settings (tests.test_train.TrainingCycleTests.test_init_carries_momentum_and_optimizer_steps_with_new_settings) ... steps=1/1 policy=10.769102 value=0.667841 value_result=0.645014 positions_per_second=1.41
+ok
+test_legacy_finished_checkpoint_can_initialize_the_next_cycle (tests.test_train.TrainingCycleTests.test_legacy_finished_checkpoint_can_initialize_the_next_cycle) ... steps=1/1 policy=10.769102 value=0.667841 value_result=0.645014 positions_per_second=562.22
+ok
+test_numeric_sample_count_reaches_checkpoint_and_limits_positions_seen (tests.test_train.TrainingCycleTests.test_numeric_sample_count_reaches_checkpoint_and_limits_positions_seen) ... steps=1/1 policy=10.654829 value=0.661680 value_result=0.609926 positions_per_second=380.63
+ok
+test_summary_contains_three_final_diagnostics_and_loading_rss (tests.test_train.TrainingCycleTests.test_summary_contains_three_final_diagnostics_and_loading_rss) ... steps=1/3 policy=10.711966 value=0.679113 value_result=0.652886 positions_per_second=698.97
+steps=2/3 policy=10.686024 value=0.728669 value_result=0.724024 positions_per_second=669.91
+steps=3/3 policy=10.646235 value=0.666654 value_result=0.658105 positions_per_second=696.84
+ok
+test_counts_exclude_the_tail_and_old_validation (tests.test_train.TrainingRecordsTests.test_counts_exclude_the_tail_and_old_validation) ... ok
+test_cpu_environment_records_the_actual_versions_and_machine (tests.test_train.TrainingRecordsTests.test_cpu_environment_records_the_actual_versions_and_machine) ... ok
+test_data_order_digest_preserves_each_global_batch_in_order (tests.test_train.TrainingRecordsTests.test_data_order_digest_preserves_each_global_batch_in_order) ... ok
+test_file_provenance_preserves_argument_path_and_source_metadata (tests.test_train.TrainingRecordsTests.test_file_provenance_preserves_argument_path_and_source_metadata) ... ok
+test_final_diagnostic_sets_use_the_selected_game_occurrences (tests.test_train.TrainingRecordsTests.test_final_diagnostic_sets_use_the_selected_game_occurrences) ... ok
+test_sampling_digest_preserves_seed_and_selection_order (tests.test_train.TrainingRecordsTests.test_sampling_digest_preserves_seed_and_selection_order) ... ok
+
+======================================================================
+ERROR: test_updates_and_resume_feed_the_assigned_data_rows (tests.test_batch_assignment.TrainingAssignmentTests.test_updates_and_resume_feed_the_assigned_data_rows) (start=1)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/stepney141/board-games/minase/data/worktrees/test-tooling-and-environments/tools/train/zero/tests/test_batch_assignment.py", line 54, in test_updates_and_resume_feed_the_assigned_data_rows
+    result = run_command([
+        sys.executable, "-m", "torch.distributed.run", "--standalone", "--nproc-per-node", "2",
+        "-m", "tests.update_worker", "rows", str(directory), *arguments,
+    ])
+  File "/home/stepney141/board-games/minase/data/worktrees/test-tooling-and-environments/tools/train/zero/tests/cli.py", line 97, in run_command
+    stdout, stderr = process.communicate(timeout=180)
+                     ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^
+  File "/opt/minase-zero/.runtime/python/cpython-3.13.16-linux-x86_64-gnu/lib/python3.13/subprocess.py", line 1223, in communicate
+    stdout, stderr = self._communicate(input, endtime, timeout)
+                     ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/minase-zero/.runtime/python/cpython-3.13.16-linux-x86_64-gnu/lib/python3.13/subprocess.py", line 2156, in _communicate
+    self._check_timeout(endtime, orig_timeout, stdout, stderr)
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/minase-zero/.runtime/python/cpython-3.13.16-linux-x86_64-gnu/lib/python3.13/subprocess.py", line 1270, in _check_timeout
+    raise TimeoutExpired(
+    ...<2 lines>...
+            stderr=b''.join(stderr_seq) if stderr_seq else None)
+subprocess.TimeoutExpired: Command '['/opt/minase-zero/.venv/bin/python', '-m', 'torch.distributed.run', '--standalone', '--nproc-per-node', '2', '-m', 'tests.update_worker', 'rows', '/tmp/minase-zero-9b5v11q6/rows-1', 'train', '--resume', '/tmp/minase-zero-9b5v11q6/resumed', '--device', 'cpu', '--replay-threads', '1', '--lr', '0.01']' timed out after 180 seconds
+
+======================================================================
+FAIL: test_complete_cycle_records_spans_and_one_clock_per_monitored_job (tests.test_runner.CycleTests.test_complete_cycle_records_spans_and_one_clock_per_monitored_job)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/stepney141/board-games/minase/data/worktrees/test-tooling-and-environments/tools/train/zero/tests/test_runner.py", line 2277, in test_complete_cycle_records_spans_and_one_clock_per_monitored_job
+    sleep.assert_not_called()
+    ~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "/opt/minase-zero/.runtime/python/cpython-3.13.16-linux-x86_64-gnu/lib/python3.13/unittest/mock.py", line 940, in assert_not_called
+    raise AssertionError(msg)
+AssertionError: Expected 'sleep' to not have been called. Called 1878 times.
+Calls: [call(0.001),
+ call(0.002),
+ call(0.004),
+ call(0.008),
+ call(0.016),
+ call(0.032),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05),
+ call(0.05)].
+
+----------------------------------------------------------------------
+Ran 359 tests in 306.466s
+
+FAILED (failures=1, errors=1)
