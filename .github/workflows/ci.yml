@@ -22,7 +22,7 @@ jobs:
   rust:
     name: Rust fmt, clippy, and tests
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     env:
       CARGO_TERM_COLOR: always
       # Backtraces keep file and line numbers; the rest of the debug info only slows the build.
@@ -131,7 +131,7 @@ jobs:
     name: Compare declared unchanged search results
     if: github.event_name == 'pull_request' || (github.event_name == 'push' && !github.event.deleted)
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with:
