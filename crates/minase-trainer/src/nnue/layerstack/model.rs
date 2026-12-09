@@ -1,5 +1,6 @@
 use super::{Error, Result};
 use minase::eval::{nnue::input::FeatureSet, piece_values::piece_value_of_state};
+use serde::{Deserialize, Serialize};
 const FEATURE_COUNT: usize = FeatureSet::A.spec().dimensions();
 use std::ops::{Index, IndexMut};
 
@@ -10,6 +11,17 @@ pub const ROWS: usize = super::input::CANONICAL_ROWS;
 pub(super) const HALF: usize = H / 2;
 pub(super) const ALPHA: f64 = 127.0 / 128.0;
 
+/// 予測勝率と教師勝率を比較する損失関数。
+#[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+#[repr(u32)]
+pub enum LossKind {
+    /// 勝率の平均二乗誤差。
+    Mse = 0,
+    /// 教師分布から予測分布へのベルヌーイ分布のKL情報量。
+    Kl = 1,
+}
+
 /// 教師の尺度K_tと出力の除数m。K_oは8128/mである。
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Scale {
@@ -17,19 +29,18 @@ pub struct Scale {
     divisor: i32,
 }
 impl Scale {
-    /// K_tとround(8128/K_t)の定義域を検査する。
-    pub fn new(teacher: f64) -> Result<Self> {
+    /// 教師尺度が正の有限数、出力の除数が1以上であることを検査する。
+    pub fn new(teacher: f64, divisor: i32) -> Result<Self> {
         if !teacher.is_finite() || teacher <= 0.0 {
             return Err(Error::TeacherScale(teacher));
         }
-        let divisor = (8128.0 / teacher).round();
-        if !(1.0..=f64::from(i32::MAX)).contains(&divisor) {
-            return Err(Error::OutputScale(divisor));
+        if divisor < 1 {
+            return Err(Error::OutputScale(f64::from(divisor)));
         }
-        Ok(Self {
-            teacher,
-            divisor: divisor as i32,
-        })
+        if !(8128.0 / f64::from(divisor) / teacher).is_finite() {
+            return Err(Error::TeacherScale(teacher));
+        }
+        Ok(Self { teacher, divisor })
     }
     /// 教師の1ロジットあたりのセンチポーン。
     pub fn teacher(self) -> f64 {

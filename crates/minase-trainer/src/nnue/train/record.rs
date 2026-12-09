@@ -1,4 +1,4 @@
-use super::{Args, Error, Result, backend::Validation};
+use super::{Error, Result, RunArgs, backend::Validation};
 use crate::nn::{Sha256Hasher, atomic_write, hex};
 use crate::nnue::options::DeviceKind;
 use serde::{Deserialize, Serialize};
@@ -64,13 +64,14 @@ fn file_record(path: &Path) -> Result<Value> {
 }
 
 pub(super) fn configuration(
-    args: &Args,
+    arguments: &impl RunArgs,
     workers: usize,
     dataset: super::store::DatasetInfo<'_>,
     architecture: Value,
     steps_per_epoch: u64,
 ) -> Result<Value> {
-    let mut settings = serde_json::to_value(args)?;
+    let args = arguments.base();
+    let mut settings = serde_json::to_value(arguments)?;
     let object = settings
         .as_object_mut()
         .ok_or(Error::Invalid("arguments are not an object"))?;
@@ -113,7 +114,7 @@ pub(super) fn configuration(
         preprocessing["train_subsample"] = serde_json::to_value(subsample)?;
     }
     Ok(
-        json!({"device": args.device, "arguments": args, "resolved_threads": workers,
+        json!({"device": args.device, "arguments": arguments, "resolved_threads": workers,
         "architecture": architecture, "settings": settings, "inputs": {"files": files},
         "preprocessing": preprocessing, "resumes": []}),
     )
@@ -123,11 +124,12 @@ pub(super) fn configuration(
 pub(super) fn append_resume(
     path: &Path,
     config: &mut Value,
-    args: &Args,
+    arguments: &impl RunArgs,
     workers: usize,
     superbatch: u64,
     resumed_at: SystemTime,
 ) -> Result<()> {
+    let args = arguments.base();
     let resumed_at = resumed_at.duration_since(UNIX_EPOCH)?.as_secs();
     let resumes = config
         .as_object_mut()
@@ -137,7 +139,7 @@ pub(super) fn append_resume(
         .ok_or(Error::Invalid("configuration resumes must be an array"))?;
     resumes.push(json!({
         "resumed_at_unix_seconds": resumed_at,
-        "arguments": args,
+        "arguments": arguments,
         "superbatches": args.superbatches,
         "time_limit_hours": args.time_limit_hours,
         "workers": workers,

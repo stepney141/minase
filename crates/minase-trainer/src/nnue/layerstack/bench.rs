@@ -18,6 +18,7 @@ enum Execution {
         weights: Box<Parameters>,
         optimizer: Box<AdamW>,
         scale: Scale,
+        loss: LossKind,
     },
     Cuda {
         step: Box<Step>,
@@ -36,10 +37,11 @@ impl Execution {
                 weights,
                 optimizer,
                 scale,
+                loss,
             } => {
                 let features = Features::from_batch(batch)?;
                 let (gradient, backward) =
-                    measure_interval(now, || backward(weights, *scale, &features, targets));
+                    measure_interval(now, || backward(weights, *scale, *loss, &features, targets));
                 let (loss, gradient) = gradient?;
                 let (updated, optimizer) =
                     measure_interval(now, || optimizer.update(weights, &gradient, 1.0));
@@ -69,7 +71,7 @@ pub(super) fn run(args: BenchArgs) -> train::Result<Value> {
         );
     }
     args.check.training.validate()?;
-    let scale = Scale::new(args.check.teacher_cp_per_logit)?;
+    let scale = Scale::new(args.check.teacher_cp_per_logit, args.check.fv_scale)?;
     let threads = options::workers(args.threads)?;
     let dataset = Dataset::open(
         &args.data,
@@ -91,6 +93,7 @@ pub(super) fn run(args: BenchArgs) -> train::Result<Value> {
                 weights: Box::new(weights),
                 optimizer: Box::new(optimizer),
                 scale,
+                loss: args.check.loss,
             },
             "CPU".to_owned(),
             0,
@@ -104,6 +107,7 @@ pub(super) fn run(args: BenchArgs) -> train::Result<Value> {
                 &weights,
                 &optimizer,
                 scale,
+                args.check.loss,
                 args.check.batch,
             )?);
             let ring = Box::new(HostRing::new(&device, FeatureSet::A, args.check.batch)?);

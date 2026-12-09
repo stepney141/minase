@@ -99,6 +99,8 @@ fn teacher_commands_require_lambda_and_cli_rejects_missing_or_invalid_values() {
             "missing.mnsd",
             "--teacher-cp-per-logit",
             "1072.65",
+            "--fv-scale",
+            "8",
             "--output-dir",
             "unused",
             "--superbatches",
@@ -120,6 +122,8 @@ fn teacher_commands_require_lambda_and_cli_rejects_missing_or_invalid_values() {
             "1",
             "--teacher-cp-per-logit",
             "1072.65",
+            "--fv-scale",
+            "8",
             "--data",
             "missing.mnsd",
         ],
@@ -143,7 +147,7 @@ fn teacher_commands_require_lambda_and_cli_rejects_missing_or_invalid_values() {
     requires_lambda::<pst::Args>(&commands[0][2..]);
     requires_lambda::<fm::Args>(&commands[1][2..]);
     requires_lambda::<joint::Args>(&commands[2][2..]);
-    requires_lambda::<nnue::train::Args>(&commands[3][3..]);
+    requires_lambda::<nnue::layerstack::commands::TrainArgs>(&commands[3][3..]);
     requires_lambda::<nnue::layerstack::commands::BenchArgs>(&commands[4][3..]);
     // check-equivalenceはmain.rs内の引数型にTrainingOptionsを平坦化する。
     requires_lambda::<nnue::options::TrainingOptions>(&[]);

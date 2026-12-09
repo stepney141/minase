@@ -10,7 +10,7 @@ use super::{
 use crate::nnue::{
     data::FeatureSet,
     gpu::{BatchTicket, HostRing, device::pinned_zeros},
-    layerstack::{AdamW, OptimizerConfig, Scale, optimizer::Coefficients},
+    layerstack::{AdamW, LossKind, OptimizerConfig, Scale, optimizer::Coefficients},
 };
 use cudarc::driver::{CudaEvent, PinnedHostSlice, PushKernelArg, sys::CUevent_flags};
 use std::sync::{
@@ -101,6 +101,7 @@ pub(crate) struct Step {
     count: u64,
     config: OptimizerConfig,
     scale: Scale,
+    loss: LossKind,
     capacity: usize,
     failed: Arc<AtomicBool>,
 }
@@ -110,6 +111,7 @@ impl Step {
         weights: &Parameters,
         optimizer: &AdamW,
         scale: Scale,
+        loss: LossKind,
         n: usize,
     ) -> Result<Self> {
         capacity(n)?;
@@ -131,6 +133,7 @@ impl Step {
             count: optimizer.step,
             config: optimizer.config,
             scale,
+            loss,
             capacity: n,
             failed: Arc::new(AtomicBool::new(false)),
             device,
@@ -169,20 +172,20 @@ impl Step {
         let submitted = (|| -> Result<()> {
             self.targets[self.next].upload(&self.device, values)?;
             let input = ring.input(ticket)?;
+            let model = (&self.weights, self.scale, self.loss);
             readback.events[0].record(&self.device.compute)?;
             self.forward.launch(
                 &self.device,
                 &self.kernels,
-                &self.weights,
+                model,
                 input,
                 &self.targets[self.next].values,
-                self.scale,
             )?;
             readback.events[1].record(&self.device.compute)?;
             self.backward.launch(
                 &self.device,
                 &self.kernels,
-                (&self.weights, self.scale),
+                model,
                 input,
                 &self.targets[self.next].values,
                 &mut self.forward,

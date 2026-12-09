@@ -1,5 +1,5 @@
 //! A型LayerStackのCPU学習、再開、およびtatara形式への書き出し。
-//! パラメータ、AdamWの状態、局面ごとの演算はf32、局面方向の縮約はf64とする。
+//! パラメータとAdamWの状態はf32で保持する。損失と出力に関する勾配、局面方向の縮約はf64で計算する。
 
 mod checkpoint;
 pub(crate) mod diagnostics;
@@ -12,7 +12,7 @@ mod reference;
 
 pub use checkpoint::{Checkpoint, Settings};
 pub use export::{QuantizationReport, export, quantization_report, quantize};
-pub use model::{H, Parameter, Parameters, ROWS, Scale};
+pub use model::{H, LossKind, Parameter, Parameters, ROWS, Scale};
 pub use optimizer::{AdamW, OptimizerConfig};
 pub use reference::{Features, Forward, backward, forward, loss, train_batch};
 
@@ -21,7 +21,7 @@ pub use reference::{Features, Forward, backward, forward, loss, train_batch};
 pub enum Error {
     /// 教師尺度が正の有限数でない。
     TeacherScale(f64),
-    /// 丸めた出力の除数が正のi32に収まらない。
+    /// 出力の除数が正のi32に収まらない。
     OutputScale(f64),
     /// 配列、入力、または設定が契約に反する。
     Invalid(&'static str),

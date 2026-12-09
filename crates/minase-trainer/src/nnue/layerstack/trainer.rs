@@ -1,5 +1,6 @@
 //! LayerStackの学習状態とデバイスを所有し、共通ループへ接続する。
 use super::{
+    commands::TrainArgs,
     gpu::{
         engine::Evaluator,
         step::{Step, StepResult},
@@ -35,25 +36,26 @@ pub(crate) struct Trainer {
     capacity: usize,
 }
 impl Trainer {
-    pub fn new(args: &Args, progress: Progress) -> train::Result<(Self, Progress)> {
+    pub fn new(args: &TrainArgs, progress: Progress) -> train::Result<(Self, Progress)> {
         let settings = settings(args)?;
         let checkpoint = Checkpoint {
-            parameters: Parameters::initialize(args.seed, settings.scale),
+            parameters: Parameters::initialize(args.base.seed, settings.scale),
             optimizer: AdamW::new(settings.optimizer)?,
             settings,
             progress,
         };
-        Self::from_checkpoint(args, checkpoint)
+        Self::from_checkpoint(&args.base, checkpoint)
     }
-    pub fn resume(args: &Args, expected: Progress) -> train::Result<(Self, Progress)> {
+    pub fn resume(args: &TrainArgs, expected: Progress) -> train::Result<(Self, Progress)> {
         let path = args
+            .base
             .resume
             .as_ref()
             .ok_or(train::Error::Invalid("missing resume directory"))?;
         let checkpoint = Checkpoint::read(path.join("latest.npz"))?;
         checkpoint.check_settings(&settings(args)?)?;
         checkpoint.progress.config.check(&expected.config)?;
-        Self::from_checkpoint(args, checkpoint)
+        Self::from_checkpoint(&args.base, checkpoint)
     }
     fn from_checkpoint(args: &Args, checkpoint: Checkpoint) -> train::Result<(Self, Progress)> {
         let initial_psqt =
@@ -68,6 +70,7 @@ impl Trainer {
                 &checkpoint.parameters,
                 &checkpoint.optimizer,
                 checkpoint.settings.scale,
+                checkpoint.settings.loss,
                 args.batch,
             )?)),
         };
@@ -96,24 +99,26 @@ impl Trainer {
         })
     }
 }
-fn settings(args: &Args) -> train::Result<Settings> {
+fn settings(args: &TrainArgs) -> train::Result<Settings> {
+    let base = &args.base;
     Ok(Settings {
-        scale: Scale::new(args.teacher_cp_per_logit)?,
-        rules: args.parsed_rules()?,
-        lambda: args.training.lambda,
-        seed: args.seed,
-        optimizer: args.training.optimizer(),
+        scale: Scale::new(base.teacher_cp_per_logit, args.fv_scale)?,
+        loss: args.loss,
+        rules: base.parsed_rules()?,
+        lambda: base.training.lambda,
+        seed: base.seed,
+        optimizer: base.training.optimizer(),
     })
 }
 /// LayerStackの初期化または再開を終え、共通の学習ループへ渡す。
-pub fn run(args: Args) -> train::Result<train::Summary> {
+pub fn run(args: TrainArgs) -> train::Result<train::Summary> {
     let settings = settings(&args)?;
     let architecture = json!({"kind": "LayerStack", "feature_set": FeatureSet::A.spec().arch_name(), "H": H,
         "K_t": settings.scale.teacher(), "m": settings.scale.divisor(), "K_o": settings.scale.output(),
-        "rules": settings.rules.to_string(), "optimizer": settings.optimizer,
+        "loss": settings.loss, "rules": settings.rules.to_string(), "optimizer": settings.optimizer,
         "initialization": {"ft_distribution": "uniform", "ft_half_width": (1.0 / FeatureSet::A.spec().dimensions() as f64).sqrt(), "dense_distribution": "uniform", "dense_half_width": 0.01, "biases": "zero", "psqt": "signed_v0_material_over_K_o"}});
     train::run_with(args, architecture, |args, progress| {
-        if args.resume.is_some() {
+        if args.base.resume.is_some() {
             Trainer::resume(args, progress)
         } else {
             Trainer::new(args, progress)
@@ -176,6 +181,7 @@ impl TrainerBackend for Trainer {
                 let (loss, gradients) = backward(
                     weights,
                     self.settings.scale,
+                    self.settings.loss,
                     &Features::from_batch(&batch)?,
                     targets,
                 )?;
@@ -209,9 +215,13 @@ impl TrainerBackend for Trainer {
     fn validate_step(&mut self, batch: &BatchSlot, targets: &[f32]) -> train::Result<Validation> {
         self.flush_pending_loss()?;
         let (v, lower, upper) = match &self.execution {
-            Execution::Cpu { weights, .. } => {
-                validation(weights, self.settings.scale, batch, targets)?
-            }
+            Execution::Cpu { weights, .. } => validation(
+                weights,
+                self.settings.scale,
+                self.settings.loss,
+                batch,
+                targets,
+            )?,
             Execution::Cuda(step) => {
                 if self.evaluator.is_none() {
                     let weights = step.weights()?;
@@ -219,6 +229,7 @@ impl TrainerBackend for Trainer {
                         step.device().clone(),
                         &weights,
                         self.settings.scale,
+                        self.settings.loss,
                         self.capacity,
                     )?);
                 }
@@ -346,6 +357,7 @@ impl TrainerBackend for Trainer {
 pub(crate) fn validation(
     weights: &Parameters,
     scale: Scale,
+    loss: LossKind,
     batch: &BatchSlot,
     targets: &[f32],
 ) -> Result<(crate::nnue::reference::Validation, u64, u64)> {
@@ -363,8 +375,7 @@ pub(crate) fn validation(
     for (i, (features, target)) in features.iter().zip(targets).enumerate() {
         let f = reference::forward_validated(weights, features);
         let x = scale.ratio() * f.output;
-        let difference = 1.0 / (1.0 + (-x).exp()) - f64::from(*target);
-        sums[0] += difference * difference;
+        sums[0] += reference::position_loss(loss, x, f64::from(*target));
         if batch.outcomes()[i] != 1 {
             sums[1] += f64::from((x > 0.0) == (batch.outcomes()[i] == 2));
             sums[2] += 1.0;

@@ -13,6 +13,7 @@ use minase_core::{
 fn time_limit_before_initial_validation_exits_incomplete_without_network() {
     use crate::data::is_validation;
     use crate::nnue::{
+        layerstack::commands::TrainArgs,
         options::{DeviceKind, TrainingOptions},
         schedule::LrSchedule,
         train::{self, Args},
@@ -105,7 +106,11 @@ fn time_limit_before_initial_validation_exits_incomplete_without_network() {
     };
 
     let result = train::run_with(
-        args,
+        TrainArgs {
+            base: args,
+            fv_scale: 8,
+            loss: LossKind::Mse,
+        },
         serde_json::json!({"kind": "LayerStack"}),
         |args, mut progress| {
             // 前処理や検証にかかる実時間と無関係に、開始時点で1時間の予算を超過させる。
@@ -126,7 +131,7 @@ fn time_limit_before_initial_validation_exits_incomplete_without_network() {
 }
 
 fn scale() -> Scale {
-    Scale::new(1072.65).unwrap()
+    Scale::new(1072.65, 8).unwrap()
 }
 fn close(actual: f64, expected: f64, tolerance: f64) {
     assert!(
@@ -137,6 +142,7 @@ fn close(actual: f64, expected: f64, tolerance: f64) {
 fn settings() -> Settings {
     Settings {
         scale: scale(),
+        loss: LossKind::Mse,
         rules: Rules::JCSA,
         lambda: 0.7,
         seed: 314,
@@ -148,26 +154,89 @@ fn sigmoid(x: f64) -> f64 {
 }
 
 #[test]
-fn scales_validate_teacher_and_rounded_divisor() {
-    for kt in [0.0, -1.0, f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
-        assert!(matches!(Scale::new(kt), Err(Error::TeacherScale(_))));
-    }
+fn scale_validates_independent_teacher_and_output_scales() {
     for kt in [
-        f64::MIN_POSITIVE,
-        8128.0 / (f64::from(i32::MAX) + 1.0),
-        16257.0,
-        f64::MAX,
+        0.0,
+        -1.0,
+        1e-306,
+        f64::NAN,
+        f64::INFINITY,
+        f64::NEG_INFINITY,
     ] {
-        assert!(matches!(Scale::new(kt), Err(Error::OutputScale(_))));
+        assert!(matches!(Scale::new(kt, 11), Err(Error::TeacherScale(_))));
     }
-    assert_eq!(scale().divisor(), 8);
-    assert_eq!(scale().output(), 1016.0);
-    assert_eq!(Scale::new(679.03).unwrap().divisor(), 12);
-    assert_eq!(Scale::new(16256.0).unwrap().divisor(), 1);
-    assert_eq!(
-        Scale::new(8128.0 / f64::from(i32::MAX)).unwrap().divisor(),
-        i32::MAX
-    );
+    for divisor in [-1, 0] {
+        assert!(matches!(
+            Scale::new(1039.58, divisor),
+            Err(Error::OutputScale(_))
+        ));
+    }
+    let scale = Scale::new(1039.58, 11).unwrap();
+    assert_eq!(scale.teacher(), 1039.58);
+    assert_eq!(scale.divisor(), 11);
+    assert_eq!(scale.ratio(), (8128.0 / 11.0) / 1039.58);
+    for divisor in [1, i32::MAX] {
+        assert_eq!(Scale::new(1039.58, divisor).unwrap().divisor(), divisor);
+    }
+}
+
+#[test]
+fn kl_loss_is_zero_at_matching_probabilities() {
+    let features = [Features::new([vec![], vec![]]).unwrap()];
+    let mut weights = Parameters::zeros();
+    let scale = Scale::new(8128.0, 1).unwrap();
+    for logit in [-2.0, 0.0, 1.5] {
+        weights[L3Bias][0] = logit;
+        let target = sigmoid(f64::from(logit)) as f32;
+        let value = loss(&weights, scale, LossKind::Kl, &features, &[target]).unwrap();
+        close(value, 0.0, 1e-12);
+    }
+}
+
+#[test]
+fn kl_loss_is_finite_for_large_logits_and_certain_targets() {
+    let features = [Features::new([vec![], vec![]]).unwrap()];
+    let mut weights = Parameters::zeros();
+    let scale = Scale::new(8128.0, 1).unwrap();
+    for (logit, target, expected_loss, expected_gradient) in [
+        (-50.0, 0.0, 0.0, 0.0),
+        (-50.0, 1.0, 50.0, -1.0),
+        (50.0, 0.0, 50.0, 1.0),
+        (50.0, 1.0, 0.0, 0.0),
+    ] {
+        weights[L3Bias][0] = logit;
+        let targets = [target];
+        let value = loss(&weights, scale, LossKind::Kl, &features, &targets).unwrap();
+        let (training_loss, gradient) =
+            backward(&weights, scale, LossKind::Kl, &features, &targets).unwrap();
+        close(value, expected_loss, 1e-12);
+        close(training_loss, expected_loss, 1e-12);
+        close(f64::from(gradient[L3Bias][0]), expected_gradient, 1e-12);
+    }
+}
+
+#[test]
+fn kl_output_gradient_matches_centered_difference_at_equal_and_large_teacher_scores() {
+    let features = [Features::new([vec![], vec![]]).unwrap()];
+    let mut weights = Parameters::zeros();
+    let scale = Scale::new(1039.58, 11).unwrap();
+    let epsilon = 1.0 / 1024.0;
+    // With only the output bias set, changing it changes the real output Y by epsilon.
+    for (score, output) in [(0.0, 0.5), (3000.0, 5.0)] {
+        let targets = [sigmoid(score / 1039.58) as f32];
+        weights[L3Bias][0] = output;
+        let (_, gradients) = backward(&weights, scale, LossKind::Kl, &features, &targets).unwrap();
+        weights[L3Bias][0] = output + epsilon;
+        let upper = loss(&weights, scale, LossKind::Kl, &features, &targets).unwrap();
+        weights[L3Bias][0] = output - epsilon;
+        let lower = loss(&weights, scale, LossKind::Kl, &features, &targets).unwrap();
+        let numerical = (upper - lower) / (2.0 * f64::from(epsilon));
+        let analytic = f64::from(gradients[L3Bias][0]);
+        assert!(
+            (analytic - numerical).abs() < 1e-6,
+            "{score} cp: {analytic} vs {numerical}"
+        );
+    }
 }
 
 #[test]
@@ -187,7 +256,7 @@ fn explicit_a_rows_and_rotations_drive_forward_and_gradients() {
     assert_eq!([actual.a[1][3], actual.a[1][131]], [0.625, 0.75]);
     let product = 127.0 / 128.0 * 0.75 * 0.625;
     assert_eq!(actual.output, 0.75 * product);
-    let (_, g) = backward(&w, scale(), &[f], &[0.25]).unwrap();
+    let (_, g) = backward(&w, scale(), LossKind::Mse, &[f], &[0.25]).unwrap();
     let gy = f64::from(g[L3Bias][0]);
     assert!(gy > 0.0);
     for (row, channel, opposite) in [
@@ -304,11 +373,18 @@ fn hand_calculated_forward_covers_negative_square_saturation_skip_and_psqt() {
     assert_eq!(out.output, output);
     let probability = sigmoid(1016.0 * output / 1072.65);
     close(
-        loss(&w, scale(), std::slice::from_ref(&f), &[0.25]).unwrap(),
+        loss(
+            &w,
+            scale(),
+            LossKind::Mse,
+            std::slice::from_ref(&f),
+            &[0.25],
+        )
+        .unwrap(),
         (probability - 0.25).powi(2),
         1e-15,
     );
-    let (_, g) = backward(&w, scale(), &[f], &[0.25]).unwrap();
+    let (_, g) = backward(&w, scale(), LossKind::Mse, &[f], &[0.25]).unwrap();
     let gy = 2.0 * (probability - 0.25) * probability * (1.0 - probability) * 1016.0 / 1072.65;
     close(f64::from(g[Psqt][0]), gy / 2.0, 1e-8);
     close(f64::from(g[Psqt][72]), -gy / 2.0, 1e-8);
@@ -345,7 +421,7 @@ fn finite_differences_cover_all_parameter_arrays_and_all_active_components() {
         Features::new([vec![11, 12], vec![144, 0]]).unwrap(),
     ];
     let targets = [0.125, 0.25];
-    let (_, g) = backward(&w, scale(), &features, &targets).unwrap();
+    let (_, g) = backward(&w, scale(), LossKind::Mse, &features, &targets).unwrap();
     let active = [0, 6, 72];
     for p in Parameter::ALL {
         for i in 0..p.count() {
@@ -427,7 +503,7 @@ fn activation_derivatives_are_zero_at_both_boundaries() {
             w[L1Biases][i] = input;
             w[L2Weights][offset + i] = 1.0 / 64.0;
         }
-        let (_, g) = backward(&w, scale(), &features, &[0.0]).unwrap();
+        let (_, g) = backward(&w, scale(), LossKind::Mse, &features, &[0.0]).unwrap();
         let gy = f64::from(g[L3Bias][0]);
         assert!(gy > 0.0);
         for (i, &(_, derivative)) in cases.iter().enumerate() {
@@ -824,7 +900,11 @@ fn quantization_report_has_signed_absolute_maximum_errors_and_saturation() {
 
 #[test]
 fn checkpoint_reads_own_keys_and_resumes_with_same_next_update() {
-    let settings = settings();
+    let settings = Settings {
+        scale: Scale::new(1039.58, 11).unwrap(),
+        loss: LossKind::Kl,
+        ..settings()
+    };
     let mut checkpoint = Checkpoint {
         progress: progress(),
         parameters: Parameters::initialize(settings.seed, settings.scale),
@@ -846,6 +926,9 @@ fn checkpoint_reads_own_keys_and_resumes_with_same_next_update() {
     let path = dir.join("latest.npz");
     checkpoint.write(&path).unwrap();
     let mut resumed = Checkpoint::read(&path).unwrap();
+    assert_eq!(resumed.settings.scale.teacher(), 1039.58);
+    assert_eq!(resumed.settings.scale.divisor(), 11);
+    assert_eq!(resumed.settings.loss, LossKind::Kl);
     resumed.check_settings(&checkpoint.settings).unwrap();
     let requested = Settings {
         seed: checkpoint.settings.seed + 1,
@@ -903,10 +986,18 @@ fn checkpoint_rejects_wrong_architecture_features_width_and_scale() {
         ("LayerStack", "HalfKPVm", 256, 1016.0, 8, "header"),
         ("LayerStack", "A", 128, 1016.0, 8, "header"),
         ("LayerStack", "A", 256, f64::NAN, 8, "teacher"),
-        ("LayerStack", "A", 256, 1016.0, 7, "divisor"),
+        ("LayerStack", "A", 256, 1016.0, 0, "divisor"),
+        (
+            "LayerStack",
+            "A",
+            256,
+            1016.0,
+            i32::MAX as u64 + 1,
+            "divisor",
+        ),
     ] {
         let mut writer = Writer::with_metadata(std::fs::File::create(&path).unwrap(), "layerstack", &serde_json::json!({
-            "architecture":architecture, "feature_set":features, "rules":"JCSA", "progress":progress(),
+            "architecture":architecture, "feature_set":features, "rules":"JCSA", "loss":"mse", "progress":progress(),
         })).unwrap();
         writer.scalar("width", width).unwrap();
         writer.scalar("teacher_scale", teacher).unwrap();
@@ -926,7 +1017,7 @@ fn checkpoint_rejects_wrong_architecture_features_width_and_scale() {
                 "{error:?}"
             ),
             _ => assert!(
-                matches!(error, Error::Invalid("checkpoint output divisor")),
+                matches!(error, Error::OutputScale(value) if value == divisor as f64),
                 "{error:?}"
             ),
         }
@@ -943,7 +1034,7 @@ fn checkpoint_rejects_wrong_layerstack_weight_name_and_dimensions() {
         ("weights.ft_weights", "checkpoint array dtype or shape"),
     ] {
         let mut writer = Writer::with_metadata(std::fs::File::create(&path).unwrap(), "layerstack", &serde_json::json!({
-            "architecture":"LayerStack", "feature_set":"A", "rules":"JCSA", "progress":progress(),
+            "architecture":"LayerStack", "feature_set":"A", "rules":"JCSA", "loss":"mse", "progress":progress(),
         })).unwrap();
         writer.scalar("width", 256_u64).unwrap();
         writer.scalar("teacher_scale", 1016.0_f64).unwrap();
@@ -966,8 +1057,10 @@ fn checkpoint_rejects_wrong_layerstack_weight_name_and_dimensions() {
 #[test]
 fn checkpoint_settings_reject_layerstack_trajectory_changes() {
     let saved = settings();
-    let changes: [fn(&mut Settings); 8] = [
-        |s| s.scale = Scale::new(679.03).unwrap(),
+    let changes: [fn(&mut Settings); 10] = [
+        |s| s.scale = Scale::new(679.03, s.scale.divisor()).unwrap(),
+        |s| s.scale = Scale::new(s.scale.teacher(), 11).unwrap(),
+        |s| s.loss = LossKind::Kl,
         |s| s.rules = Rules::LISHOGI,
         |s| s.lambda = 0.5,
         |s| s.seed += 1,
@@ -1018,10 +1111,19 @@ fn bad_external_arguments_return_errors() {
     let f = Features::new([vec![], vec![]]).unwrap();
     let mut w = Parameters::zeros();
     for target in [-1.0, 1.1, f32::NAN, f32::INFINITY] {
-        assert!(backward(&w, scale(), std::slice::from_ref(&f), &[target]).is_err());
+        assert!(
+            backward(
+                &w,
+                scale(),
+                LossKind::Mse,
+                std::slice::from_ref(&f),
+                &[target]
+            )
+            .is_err()
+        );
     }
-    assert!(loss(&w, scale(), &[], &[]).is_err());
-    assert!(backward(&w, scale(), std::slice::from_ref(&f), &[]).is_err());
+    assert!(loss(&w, scale(), LossKind::Mse, &[], &[]).is_err());
+    assert!(backward(&w, scale(), LossKind::Mse, std::slice::from_ref(&f), &[]).is_err());
     w[L3Bias][0] = f32::NAN;
     assert!(forward(&w, &f).is_err());
     let mut s = settings();
@@ -1054,7 +1156,7 @@ fn asymmetric_first_layer_rotates_and_sums_gradients_without_averaging() {
     assert_eq!(f.output, pus / 2.0 + pthem / 4.0);
     let sigma = sigmoid(1016.0 / 1072.65 * (pus / 2.0 + pthem / 4.0));
     let gy = 2.0 * (sigma - 0.25) * sigma * (1.0 - sigma) * 1016.0 / 1072.65;
-    let (_, g) = backward(&w, scale(), &[features], &[0.25]).unwrap();
+    let (_, g) = backward(&w, scale(), LossKind::Mse, &[features], &[0.25]).unwrap();
     // θ0はusの両回転とthemの第1成分から、θ128はthemの第2成分からも加算を受ける。
     close(
         f64::from(g[FtWeights][0]),

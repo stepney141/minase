@@ -15,14 +15,14 @@ use crate::nnue::{
     data::{BatchSlot, FeatureSet},
     gpu::HostRing,
     layerstack::{
-        AdamW, Features, OptimizerConfig, Scale, backward, model::Uniform,
+        AdamW, Features, LossKind, OptimizerConfig, Scale, backward, model::Uniform,
         reference::forward_validated,
     },
 };
 use minase_core::{Color, PieceCode, PieceKind, PositionBuilder, Square};
 
 fn scale() -> Scale {
-    Scale::new(1072.65).unwrap()
+    Scale::new(1072.65, 8).unwrap()
 }
 fn batch(n: usize) -> BatchSlot {
     let mut rng = Uniform(493);
@@ -178,10 +178,46 @@ fn memory_16384_uses_block_partials_and_forward_only_evaluation() {
 
 #[test]
 #[ignore = "requires a CUDA GPU and NVRTC"]
+fn gpu_kl_loss_and_gradient_remain_finite_at_large_logits_and_certain_targets() {
+    let device = Device::new(0).unwrap();
+    let batch = batch(2);
+    let mut ring = HostRing::new(&device, FeatureSet::A, batch.len()).unwrap();
+    let scale = Scale::new(8128.0, 1).unwrap();
+    let mut weights = Parameters::zeros();
+    let optimizer = AdamW::new(OptimizerConfig::default()).unwrap();
+    for (output, expected_gradient) in [(-50.0, -0.5), (50.0, 0.5)] {
+        weights[Parameter::L3Bias][0] = output;
+        let mut step = Step::new(
+            device.clone(),
+            &weights,
+            &optimizer,
+            scale,
+            LossKind::Kl,
+            batch.len(),
+        )
+        .unwrap();
+        let ticket = ring.upload(&batch).unwrap();
+        let result = step
+            .enqueue(&mut ring, &ticket, &[0.0, 1.0], 1.0)
+            .unwrap()
+            .collect()
+            .unwrap();
+        // One target matches the saturated prediction and the other contributes a loss of 50.
+        close("KL loss", result.loss, 25.0);
+        close(
+            "KL output gradient",
+            f64::from(step.gradients().unwrap()[Parameter::L3Bias][0]),
+            expected_gradient,
+        );
+    }
+}
+
+#[test]
+#[ignore = "requires a CUDA GPU and NVRTC"]
 fn gpu_forward_backward_validation_and_repeat_bits() {
     let device = Device::new(0).unwrap();
     let w = weights();
-    let mut evaluator = Evaluator::new(device.clone(), &w, scale(), 4096).unwrap();
+    let mut evaluator = Evaluator::new(device.clone(), &w, scale(), LossKind::Mse, 4096).unwrap();
     let k = Kernels::new(&device).unwrap();
     let dw = upload(&device, &w).unwrap();
     let mut f = ForwardBuffers::new(&device, 4096).unwrap();
@@ -197,7 +233,7 @@ fn gpu_forward_backward_validation_and_repeat_bits() {
         } else {
             assert_multisegment_row_uses_all_views_and_rotations(&batch);
         }
-        let (loss, gradient) = backward(&w, scale(), &features, &targets).unwrap();
+        let (loss, gradient) = backward(&w, scale(), LossKind::Mse, &features, &targets).unwrap();
         let first = evaluator.evaluate(&batch, &targets).unwrap();
         let second = evaluator.evaluate(&batch, &targets).unwrap();
         close("loss", first.validation.loss(), loss);
@@ -277,10 +313,17 @@ fn gpu_forward_backward_validation_and_repeat_bits() {
             t.upload(&device, &targets).unwrap();
             let ticket = ring.upload(&batch).unwrap();
             let input = ring.input(&ticket).unwrap();
-            f.launch(&device, &k, &dw, input, &t.values, scale())
+            f.launch(&device, &k, (&dw, scale(), LossKind::Mse), input, &t.values)
                 .unwrap();
-            d.launch(&device, &k, (&dw, scale()), input, &t.values, &mut f)
-                .unwrap();
+            d.launch(
+                &device,
+                &k,
+                (&dw, scale(), LossKind::Mse),
+                input,
+                &t.values,
+                &mut f,
+            )
+            .unwrap();
             ring.finish(ticket).unwrap();
             check_status(&device, &f.nonfinite).unwrap();
             let actual = download(&device, &d.gradients).unwrap();
@@ -327,13 +370,14 @@ fn gpu_one_three_updates_reproducibility_and_snapshot_resume() {
             },
         })
         .unwrap();
-        let mut gpu = Step::new(device.clone(), &w, &optimizer, scale(), n).unwrap();
-        let mut repeat = Step::new(device.clone(), &w, &optimizer, scale(), n).unwrap();
+        let mut gpu = Step::new(device.clone(), &w, &optimizer, scale(), LossKind::Mse, n).unwrap();
+        let mut repeat =
+            Step::new(device.clone(), &w, &optimizer, scale(), LossKind::Mse, n).unwrap();
         let mut ring = HostRing::new(&device, FeatureSet::A, n).unwrap();
         let mut repeated_ring = HostRing::new(&device, FeatureSet::A, n).unwrap();
         let mut resumed = None;
         for iteration in 1..=3 {
-            let (loss, g) = backward(&w, scale(), &features, &values).unwrap();
+            let (loss, g) = backward(&w, scale(), LossKind::Mse, &features, &values).unwrap();
             optimizer.update(&mut w, &g, 0.7).unwrap();
             let ticket = ring.upload(&batch).unwrap();
             let actual = gpu
@@ -384,7 +428,7 @@ fn gpu_one_three_updates_reproducibility_and_snapshot_resume() {
                 assert_eq!(q.l1_weights[1], -127);
                 assert!(q.l1_weights.iter().all(|&v| i16::from(v).abs() <= 127));
                 resumed = Some((
-                    Step::new(device.clone(), &gw, &go, scale(), n).unwrap(),
+                    Step::new(device.clone(), &gw, &go, scale(), LossKind::Mse, n).unwrap(),
                     HostRing::new(&device, FeatureSet::A, n).unwrap(),
                 ));
             }
@@ -400,7 +444,7 @@ fn gpu_asynchronous_results_reject_reuse_and_nonfinite_snapshot() {
     let mut ring = HostRing::new(&device, FeatureSet::A, 100).unwrap();
     let w = weights();
     let opt = AdamW::new(OptimizerConfig::default()).unwrap();
-    let mut gpu = Step::new(device.clone(), &w, &opt, scale(), 100).unwrap();
+    let mut gpu = Step::new(device.clone(), &w, &opt, scale(), LossKind::Mse, 100).unwrap();
     let values = vec![0.25; 100];
     let first_ticket = ring.upload(&batch).unwrap();
     for multiplier in [0.0, -1.0, f64::NAN, f64::INFINITY, f64::from_bits(1)] {
@@ -424,7 +468,7 @@ fn gpu_asynchronous_results_reject_reuse_and_nonfinite_snapshot() {
     let mut bad = w;
     bad[Parameter::L1Weights].fill(f32::MAX);
     bad[Parameter::L1SharedWeights].fill(f32::MAX);
-    let mut gpu = Step::new(device, &bad, &opt, scale(), 100).unwrap();
+    let mut gpu = Step::new(device, &bad, &opt, scale(), LossKind::Mse, 100).unwrap();
     let ticket = ring.upload(&batch).unwrap();
     let result = gpu.enqueue(&mut ring, &ticket, &values, 1.0).unwrap();
     assert!(gpu.weights().is_err());
@@ -506,7 +550,7 @@ fn gpu_activation_derivatives_at_zero_and_one_match_reference() {
     }
     w[Parameter::L3Weights].fill(0.01);
     let features = Features::from_batch(&batch).unwrap();
-    let (_, expected) = backward(&w, scale(), &features, &targets).unwrap();
+    let (_, expected) = backward(&w, scale(), LossKind::Mse, &features, &targets).unwrap();
     let kernels = Kernels::new(&device).unwrap();
     let weights = upload(&device, &w).unwrap();
     let mut forward = ForwardBuffers::new(&device, 100).unwrap();
@@ -520,17 +564,16 @@ fn gpu_activation_derivatives_at_zero_and_one_match_reference() {
         .launch(
             &device,
             &kernels,
-            &weights,
+            (&weights, scale(), LossKind::Mse),
             input,
             &uploaded.values,
-            scale(),
         )
         .unwrap();
     backward
         .launch(
             &device,
             &kernels,
-            (&weights, scale()),
+            (&weights, scale(), LossKind::Mse),
             input,
             &uploaded.values,
             &mut forward,

@@ -1,7 +1,7 @@
 extern "C" __global__ void ls_backward(
     const float* weights, const float* forward, const float* targets,
     float* backward, unsigned B, unsigned H, unsigned R, double ratio,
-    unsigned* nonfinite) {
+    LossKind loss_kind, unsigned* nonfinite) {
     unsigned b = blockIdx.x, t = threadIdx.x, lane = t % 32, warp = t / 32;
     Layout l(H, R);
     const float* a = forward + (unsigned long long)b * (3 * H + 82);
@@ -10,8 +10,12 @@ extern "C" __global__ void ls_backward(
     float* dy = da + 2 * H; float* du = dy + 16; float* gy = du + 32;
     __shared__ float dz[30];
     if (!t) {
-        double sigma = 1.0 / (1.0 + exp(-ratio * (double)u[35]));
-        *gy = (float)(2.0 / B * (sigma - targets[b]) * sigma * (1.0 - sigma) * ratio);
+        double sigma = sigmoid(ratio * (double)u[35]);
+        double difference = sigma - targets[b];
+        double grad = loss_kind == LossKind::Mse
+            ? 2.0 / B * difference * sigma * (1.0 - sigma)
+            : difference / B;
+        *gy = (float)(grad * ratio);
         if (!isfinite(*gy)) atomicOr(nonfinite, 1u);
     }
     __syncthreads();

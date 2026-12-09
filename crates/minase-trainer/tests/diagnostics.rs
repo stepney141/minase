@@ -23,7 +23,8 @@ use minase_core::{Color, Game, PieceCode, PieceKind, Position, PositionBuilder, 
 use minase_trainer::diagnostics;
 use minase_trainer::error::ContractError;
 use minase_trainer::nnue::layerstack::{
-    self, AdamW, Checkpoint, H, OptimizerConfig, Parameter, Parameters, ROWS, Scale, Settings,
+    self, AdamW, Checkpoint, H, LossKind, OptimizerConfig, Parameter, Parameters, ROWS, Scale,
+    Settings,
 };
 use minase_trainer::pst::v0_piece_values;
 use serde_json::Value;
@@ -147,6 +148,7 @@ impl Fixture {
             parameters: model.parameters,
             settings: Settings {
                 scale: model.scale,
+                loss: LossKind::Mse,
                 rules: Rules::JCSA,
                 lambda: 1.0,
                 seed: 1,
@@ -219,8 +221,8 @@ struct TestModel {
     parameters: Parameters,
     scale: Scale,
 }
-fn model(linear: &[[f32; 2]], teacher: f64) -> TestModel {
-    let scale = Scale::new(teacher).unwrap();
+fn model(linear: &[[f32; 2]], teacher: f64, divisor: i32) -> TestModel {
+    let scale = Scale::new(teacher, divisor).unwrap();
     let mut parameters = Parameters::initialize(1, scale);
     for p in Parameter::ALL {
         parameters[p].fill(0.0);
@@ -339,8 +341,8 @@ fn distribution_preserves_python_schema_order_statistics_and_identities() {
         f.records(name, &records, seed, "JCSA");
     }
     f.baseline("base.bin", &pawn_linear(50.0), 0);
-    f.network("p.bin", &model(&pawn_linear(100.0), 1016.0));
-    f.network("second.bin", &model(&pawn_linear(50.0), 1016.0));
+    f.network("p.bin", &model(&pawn_linear(100.0), 1016.0, 8));
+    f.network("second.bin", &model(&pawn_linear(50.0), 1016.0, 8));
     // 全局面を標本にして、各位相帯と評価帯の既知の分布を検査する。
     let args = [
         "nnue-distribution",
@@ -440,7 +442,7 @@ fn distribution_sampling_is_deterministic_and_invalid_inputs_create_no_report() 
     positions.extend_from_within(..);
     f.data("data.mnsd", &positions, 11, &[4; 48], "JCSA");
     f.baseline("base.bin", &pawn_linear(50.0), 0);
-    f.network("net.bin", &model(&pawn_linear(50.0), 1016.0));
+    f.network("net.bin", &model(&pawn_linear(50.0), 1016.0, 8));
     let args = [
         "nnue-distribution",
         "--data",
@@ -487,7 +489,7 @@ fn distribution_sampling_is_deterministic_and_invalid_inputs_create_no_report() 
     // 空の帯や分散0は報告を作成せずに拒否する。
     f.network(
         "constant.bin",
-        &model(&vec![[0.0; 2]; FEATURE_COUNT], 1016.0),
+        &model(&vec![[0.0; 2]; FEATURE_COUNT], 1016.0, 8),
     );
     let mut constant = args;
     constant[10] = "constant.bin";
@@ -563,7 +565,7 @@ fn removal_reports_known_reversals_and_keeps_the_lion_square_when_its_piece_is_r
             }
         })
         .collect();
-    let m = model(&linear, 1016.0);
+    let m = model(&linear, 1016.0, 8);
     f.network("net.bin", &m);
     f.checkpoint(m);
     let args = removal_args("1");
@@ -613,7 +615,7 @@ fn removal_samples_without_replacement_using_the_existing_splitmix64_sequence() 
     let f = Fixture::new();
     let pawn = common::position(&[(2, 4, Color::Black, PieceKind::Pawn)], Color::Black, None);
     f.data("data.mnsd", &vec![pawn; 12], 11, &[4; 12], "JCSA");
-    let m = model(&pawn_linear(100.0), 1016.0);
+    let m = model(&pawn_linear(100.0), 1016.0, 8);
     f.network("net.bin", &m);
     f.checkpoint(m);
     let mut args = removal_args("4");
@@ -648,7 +650,7 @@ fn moves_args() -> [&'static str; 9] {
 }
 
 fn tempo_model() -> TestModel {
-    let mut m = model(&vec![[0.0; 2]; FEATURE_COUNT], 1016.0);
+    let mut m = model(&vec![[0.0; 2]; FEATURE_COUNT], 1016.0, 8);
     m.parameters[Parameter::L3Bias][0] = 0.125;
     m
 }
@@ -872,7 +874,7 @@ fn json_nested_keys(json: &str, field: &str) -> Vec<String> {
 // 全特徴の第1層を同じ値にし、後段の全ての枝を手計算できるようにする。
 fn nonlinear_model() -> TestModel {
     // K_t=1000からm=8、K_o=1016を求める。教師尺度を直接掛ける誤りも検出する。
-    let mut m = model(&vec![[0.0; 2]; FEATURE_COUNT], 1000.0);
+    let mut m = model(&vec![[0.0; 2]; FEATURE_COUNT], 1000.0, 8);
     let w = &mut m.parameters;
     w[Parameter::FtWeights][..(ROWS - 1) * H].fill(1.0 / 1024.0);
     w[Parameter::FtBiases].fill(0.125);
@@ -994,17 +996,17 @@ fn removal_matches_layerstack_formula_and_engine_deltas_in_both_views() {
 fn removal_rejects_scale_mismatch_and_empty_removals_without_report() {
     let f = Fixture::new();
     f.data("data.mnsd", &[Position::initial()], 11, &[4], "JCSA");
-    f.checkpoint(model(&pawn_linear(100.0), 679.03));
-    f.network("net.bin", &model(&pawn_linear(100.0), 1016.0));
+    f.checkpoint(model(&pawn_linear(100.0), 679.03, 12));
+    f.network("net.bin", &model(&pawn_linear(100.0), 1016.0, 8));
     let error = f.diagnose(&removal_args("1")).unwrap_err();
     assert_eq!(
         error.to_string(),
         "NNUE fv_scale mismatch: checkpoint=12, network=8"
     );
     assert!(!f.path("report.json").exists());
-    f.checkpoint(model(&pawn_linear(100.0), 1016.0));
+    f.checkpoint(model(&pawn_linear(100.0), 1016.0, 8));
     let mut narrow =
-        layerstack::quantize(&Parameters::zeros(), Scale::new(1016.0).unwrap()).unwrap();
+        layerstack::quantize(&Parameters::zeros(), Scale::new(1016.0, 8).unwrap()).unwrap();
     narrow.width = 2;
     narrow.ft_biases = vec![0; 2];
     narrow.ft_weights = vec![0; FEATURE_COUNT * 2];
@@ -1016,7 +1018,7 @@ fn removal_rejects_scale_mismatch_and_empty_removals_without_report() {
         "NNUE width mismatch: checkpoint=256, network=2"
     );
     assert!(!f.path("report.json").exists());
-    f.network("net.bin", &model(&pawn_linear(100.0), 1016.0));
+    f.network("net.bin", &model(&pawn_linear(100.0), 1016.0, 8));
     f.data(
         "data.mnsd",
         &[common::position(
@@ -1051,7 +1053,7 @@ fn failed_removal_is_saved_before_the_command_returns_exit_code_one() {
     // 巨大な行を引くと小さな行とバイアスが失われ、局面からの再計算との差が残る。
     m.parameters[Parameter::FtWeights][29 * 72 * H..(29 * 72 + 1) * H].fill(1e20);
     f.checkpoint(m);
-    f.network("net.bin", &model(&vec![[0.0; 2]; FEATURE_COUNT], 1016.0));
+    f.network("net.bin", &model(&vec![[0.0; 2]; FEATURE_COUNT], 1016.0, 8));
     let mut args = removal_args("1");
     *args.last_mut().unwrap() = "nested/report.json";
     let output = f.run(&args);
@@ -1129,7 +1131,7 @@ fn removals_after_captures_and_promotions_recompute_mirrored_features() {
     // Only the rook's arrival square after capture and the promotion result
     // carry PSQT weight. Both rotate across the mirror boundary in White's
     // view; the original rook and the unpromoted pawn have no weight.
-    let mut model = model(&vec![[0.0; 2]; FEATURE_COUNT], 1016.0);
+    let mut model = model(&vec![[0.0; 2]; FEATURE_COUNT], 1016.0, 8);
     for (file, rank, piece, cp) in [
         (
             5,
