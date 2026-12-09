@@ -246,6 +246,9 @@ GitHub Actionsの継続的インテグレーション（CI）が`master`およ�
 ```console
 cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
+cargo clippy --workspace --lib --bins -- -D warnings
+cargo clippy -p minase --all-targets --features search-stats,tuning -- -D warnings
+cargo clippy -p minase --all-targets --features embedded-pst-search -- -D warnings
 cargo test --workspace
 scripts/ci/run_feature_only_tests.sh
 RUSTDOCFLAGS="-D warnings" cargo doc --no-deps -p minase-core
@@ -258,12 +261,18 @@ cargo test --doc -p minase
 cargo test --doc -p minase --no-default-features
 cargo test --doc -p minase --no-default-features --features embedded-pst-search
 cargo test --doc -p minase --features embedded-pst-search,search-stats
+scripts/ci/check_msrv.sh minase-core
+scripts/ci/check_msrv.sh minase
 ```
 
-4つ目の`scripts/ci/run_feature_only_tests.sh`は、フィーチャ`search-stats`と`tuning`を有効にしたときだけコンパイルされるテストを実行する。
+clippyを4つの構成で実行するのは、構成によってコンパイルされるコードが違うからである。
+`--workspace --all-targets`ではテストのビルドがフィーチャ`invariants`を有効にするので、`#[cfg(not(feature = "invariants"))]`の側のコードは`--workspace --lib --bins`でしか検査されない。既定でないフィーチャ（`search-stats`、`tuning`、`embedded-pst-search`）でだけコンパイルされるコードは、残りの2つの構成でしか検査されない。
+lintの抑制には、理由を書いた`#[expect(…, reason = "…")]`を使う。理由のない抑制はclippyの`allow_attributes_without_reason`で、外側の`#[allow]`は`allow_attributes`で拒否され、発火しなくなった`#[expect]`は`unfulfilled_lint_expectations`で検出される。構成によって発火が変わる抑制の書き方は、ルートの`Cargo.toml`の`[workspace.lints.clippy]`のコメントにある。
+`scripts/ci/run_feature_only_tests.sh`は、フィーチャ`search-stats`と`tuning`を有効にしたときだけコンパイルされるテストを実行する。
 これらのテストは既定のビルドに含まれないため、`cargo test --workspace`では走らない。
 このスクリプトは、両フィーチャを有効にしたビルドと既定のビルドとで`minase` crateのライブラリテストの一覧を比べ、前者にしかないテストを実行する。両方にあるテストは`cargo test --workspace`で実行済みなので繰り返さない。
 続く`cargo doc`と`cargo test --doc`は、公開クレート`minase-core`と`minase`のrustdoc警告（壊れたリンクや未文書化項目）とコード例（doctest）を各フィーチャ構成で検証する。
+`scripts/ci/check_msrv.sh`は、引数のcrateが`Cargo.toml`の`rust-version`に宣言した最小対応版のツールチェーンを`rustup`で導入し、その版で、`Cargo.lock`の依存の組のまま、本番の構成、全ターゲットの構成、およびwasm32の構成を`cargo check --locked`で検査する。構成ごとの成否を最後にまとめて表示し、1つでも失敗すれば失敗で終わる。CIでは、ジョブ`msrv-minase-core`と`msrv-minase`が同じスクリプトを実行する。
 複数のworktreeのブランチを順にmasterへマージするので、マージの後にはマージ後の状態で`cargo test --workspace`を再実行する。
 
 `scripts/`のPythonスクリプトのテストは、上記の検査に含まれない。
