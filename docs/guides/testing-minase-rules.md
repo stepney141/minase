@@ -287,6 +287,18 @@ python3 scripts/vast/spsa/test_spsa.py
 (cd tools/train/progress && uv run --frozen python -m unittest test_series_progress)
 ```
 
+AlphaZero型の学習の道具`tools/train/zero`（以下、zero）のテストのうち、CPUで実行できるものは、CIの`zero`ジョブが、ほかのジョブと同じ契機（`master`および`release/*`へのpushとプルリクエスト）で実行する。
+このテストは学習の環境の全体を要し、手元の計算機で2〜3分かかるので、上のRustの検査の一覧には入れていない。
+次のファイルを変えたときは、マージの前に手元でも実行する。対象は、zeroのファイル、zeroのテストが読む`scripts/vast/common/common.py`、`docs/measurements/alphazero-multi-gpu/`の`compare-validation.py`と`compile-gradients.py`と`launch-vast.py`、`crates/minase/tests/fixtures/nn-positions.jsonl`、および教師データを読むzeroの拡張モジュール`mnsd_reader`が依存する`crates/minase`と`crates/minase-core`である。
+実行は[開発用のコンテナ](dev-container.md)の中で行う。
+
+```console
+(cd tools/train/zero && uv run --frozen python -m tests.strict_run)
+```
+
+`tests.strict_run`は、`unittest discover`と同じ規則でテストを集めて実行し、失敗したテストか飛ばしたテストが1件でもあれば、0でない終了コードで終わる。
+GPUを使う環境では、局面をネットの入力面へ符号化する処理をCUDAの上で照合する`tests.cuda_encoding`も実行する。このテストは`unittest discover`の収集の規則に合わないファイル名なので`tests.strict_run`に含まれず、開発用のコンテナの手引きにあるコマンドで名指しして実行する。
+
 遅い層は速い層と分けて単独に実行できるようにし、`cargo test -p <crate>`や`--test <名前>`で一部だけを回せる形を保つ。
 遅いテストを足したときは検査全体の所要時間を測り、目標の10分を超えたら、まず固定の費用の分離と削減を検討し、本数の削減は最後にする。
 固定の費用とは、テストバイナリのビルドとリンク、プロセスの起動、および対局ハーネスがコミット指定（`commit:`）のエンジンを用意するためのビルドである。
