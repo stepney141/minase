@@ -4,6 +4,7 @@ use super::*;
 use crate::search::REPETITION_BAND_START;
 use crate::search::alphabeta::history::CONTINUATION_HISTORY_LIMIT;
 use crate::search::alphabeta::ordering::continuation_index;
+use crate::search::alphabeta::pruning::tests::null_move_reduction;
 use crate::search::alphabeta::pruning::{
     FutilityCoefficients, applies_lmr, is_opponent_worsening, is_seek_mate,
     lmr_correction_adjustment, lmr_history_value, pruning_lmr_depth, qsearch_see_floor,

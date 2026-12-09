@@ -57,16 +57,6 @@ impl Searcher<'_> {
         )
     }
 
-    /// 現在のplyで2手前、4手前、6手前の文脈から引く添字を返す。
-    #[cfg(test)]
-    pub(super) fn continuation_correction_indices(
-        &self,
-        side: Color,
-        ply: u32,
-    ) -> Option<[usize; 3]> {
-        continuation_correction_indices(&self.path_moves, side, ply as usize)
-    }
-
     /// 詰み帯と専用の帯の外で、境界と残差の条件を満たし、王駒に疑似利きが届かないノードだけを学習する。
     /// 反復による勝敗は経路に依存し、静的評価の誤差ではないため補正履歴に取り込まない。
     #[expect(
@@ -236,26 +226,10 @@ impl CorrectionValues {
         }
     }
 
-    #[cfg(test)]
-    pub(crate) fn values(&self) -> &[AtomicI16] {
-        &self.values
-    }
-
     fn index(&self, side: Color, key: u64, table: CorrectionTableKind) -> usize {
         (((key as usize) & self.entry_mask) * COLOR_COUNT + side.index()) * TABLE_COUNT
             + table as usize
     }
-
-    #[cfg(test)]
-    pub(crate) fn entry_count(&self) -> usize {
-        self.entry_mask + 1
-    }
-}
-
-/// 単一ワーカー用の、全要素が−5の5表を作る。
-#[cfg(test)]
-pub(super) fn new_correction_values() -> CorrectionValues {
-    CorrectionValues::new(NonZeroUsize::MIN)
 }
 
 /// 文脈の手と1手前の手で引く、ワーカー専用のcontinuation correction history。
@@ -285,21 +259,6 @@ impl ContinuationCorrectionHistory {
     /// 文脈ごとの倍率を掛けた更新量を、指定要素へ重力式で取り込む。
     pub(super) fn update(&mut self, index: usize, bonus: i32, multiplier: i32) {
         self.values[index] = updated_correction(self.values[index], bonus, multiplier);
-    }
-
-    #[cfg(test)]
-    pub(crate) fn store(&mut self, index: usize, value: i16) {
-        self.values[index] = value;
-    }
-
-    #[cfg(test)]
-    pub(crate) fn values(&self) -> &[i16] {
-        &self.values
-    }
-
-    #[cfg(test)]
-    pub(crate) fn values_mut(&mut self) -> &mut [i16] {
-        &mut self.values
     }
 }
 
@@ -333,11 +292,6 @@ impl<'a> CorrectionTable<'a> {
             updated_correction(old, bonus, multiplier),
             Ordering::Relaxed,
         );
-    }
-
-    #[cfg(test)]
-    pub(crate) fn store(&self, side: Color, key: u64, table: CorrectionTableKind, value: i16) {
-        self.values.values[self.values.index(side, key, table)].store(value, Ordering::Relaxed);
     }
 }
 
@@ -617,12 +571,64 @@ static PIECE_SQUARE_KEYS: [u64; COLOR_COUNT * PIECE_STATE_COUNT * BOARD_SQUARE_C
 };
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use minase_core::mv::Move;
     use minase_core::rules::MoveRules;
     use minase_core::test_util::{position, position_from_codes, sq};
     use minase_core::{MoveGenerator, PieceKind};
+
+    impl Searcher<'_> {
+        /// 現在のplyで2手前、4手前、6手前の文脈から引く添字を返す。
+        pub(in crate::search::alphabeta) fn continuation_correction_indices(
+            &self,
+            side: Color,
+            ply: u32,
+        ) -> Option<[usize; 3]> {
+            continuation_correction_indices(&self.path_moves, side, ply as usize)
+        }
+    }
+
+    impl CorrectionValues {
+        pub(in crate::search) fn values(&self) -> &[AtomicI16] {
+            &self.values
+        }
+
+        pub(in crate::search) fn entry_count(&self) -> usize {
+            self.entry_mask + 1
+        }
+    }
+
+    /// 単一ワーカー用の、全要素が−5の5表を作る。
+    pub(in crate::search::alphabeta) fn new_correction_values() -> CorrectionValues {
+        CorrectionValues::new(NonZeroUsize::MIN)
+    }
+
+    impl ContinuationCorrectionHistory {
+        pub(in crate::search) fn store(&mut self, index: usize, value: i16) {
+            self.values[index] = value;
+        }
+
+        pub(in crate::search) fn values(&self) -> &[i16] {
+            &self.values
+        }
+
+        pub(in crate::search) fn values_mut(&mut self) -> &mut [i16] {
+            &mut self.values
+        }
+    }
+
+    impl CorrectionTable<'_> {
+        pub(in crate::search::alphabeta) fn store(
+            &self,
+            side: Color,
+            key: u64,
+            table: CorrectionTableKind,
+            value: i16,
+        ) {
+            self.values.values[self.values.index(side, key, table)].store(value, Ordering::Relaxed);
+        }
+    }
 
     fn board_with_kings(mut pieces: Vec<(Square, Color, PieceKind)>) -> Position {
         pieces.extend([

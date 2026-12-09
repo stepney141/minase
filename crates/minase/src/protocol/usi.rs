@@ -71,18 +71,12 @@ pub mod local;
 
 use std::collections::VecDeque;
 use std::fmt;
-#[cfg(test)]
-use std::io::BufRead;
 use std::io::{self, Write};
 #[cfg(feature = "tuning")]
 use std::sync::atomic::{AtomicBool, Ordering};
-#[cfg(test)]
-use std::sync::mpsc::Receiver;
 use std::time::Duration;
 
 use crate::eval::nnue;
-#[cfg(test)]
-use crate::search::SearchHandle;
 use crate::search::{
     self, ClockLimits, PvLine, SearchError, SearchEvent, SearchLimits, SearchOptionKind,
     SearchOptionValue, SearchSnapshot, Searcher, StopReason, TranspositionTable,
@@ -98,8 +92,6 @@ use minase_core::position::Position;
 use minase_core::rules::parse_rule_set;
 use minase_core::{MoveGenerator, Square};
 
-#[cfg(test)]
-use super::Protocol;
 use super::RuleSetNotSet;
 use super::engine::{
     Engine, EngineCommand, EngineLifecycle, EngineReply, RejectReason, canonical_rules_text,
@@ -2362,8 +2354,12 @@ mod tests {
         protocol.start_threaded(request, output).unwrap()
     }
 
+    use crate::protocol::Protocol;
+    use crate::search::SearchHandle;
+    use crate::search::test_support::TtValue;
     use crate::test_util::receive;
-    use std::io::Cursor;
+    use std::io::{BufRead, Cursor};
+    use std::sync::mpsc::Receiver;
     #[cfg(feature = "native")]
     mod diagnostics;
     mod history;
@@ -5044,7 +5040,7 @@ mod tests {
                 search::Hit {
                     best_move,
                     static_eval: None,
-                    value: Some(search::TtValue {
+                    value: Some(TtValue {
                         score: 123,
                         depth: 7,
                         bound,

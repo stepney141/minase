@@ -849,12 +849,6 @@ impl Searcher<'_> {
     }
 }
 
-/// 捕獲手と整列キーのペアをMVV-LVA順で安定に整列する参照実装。
-#[cfg(test)]
-pub(super) fn order_captures(captures: &mut [(Move, MoveOrderKey)]) {
-    captures.sort_by_key(|&(_, key)| (Reverse(key.captured_value), key.attacker_value));
-}
-
 /// 通常探索で使う着手の整列キー。
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum OrderedMoveKey {
@@ -1361,3 +1355,6 @@ pub(super) fn piece_at_for_ordering(position: &Position, square: minase_core::Sq
         .piece_at(square)
         .expect("move ordering square must contain a piece")
 }
+
+#[cfg(test)]
+pub(super) mod tests;

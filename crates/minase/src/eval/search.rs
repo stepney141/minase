@@ -78,7 +78,6 @@ impl SearchWeights<'_> {
 }
 
 /// plyごとに累算値を保持し、着手を戻すと親の累算値を再利用する。
-#[cfg_attr(test, derive(Clone))]
 pub(crate) enum SearchEvaluator<'a> {
     LayerStack {
         net: &'a LayerStackNetwork,

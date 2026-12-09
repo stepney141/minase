@@ -3,11 +3,15 @@
 #[cfg(feature = "tuning")]
 use super::*;
 #[cfg(feature = "tuning")]
+use crate::search::alphabeta::pruning::tests::{
+    allows_null_move, futility_value, null_move_reduction,
+};
+#[cfg(feature = "tuning")]
 use crate::search::alphabeta::{
     correction::{CorrectionTableKind, correction_update_bonus},
     pruning::{
-        capture_futility_value, continuation_history_prunes, futility_value, late_move_limit,
-        lmr_base, quiet_see_margin, razoring_margin, reverse_futility_margin, see_margin,
+        capture_futility_value, continuation_history_prunes, late_move_limit, lmr_base,
+        quiet_see_margin, razoring_margin, reverse_futility_margin, see_margin,
     },
     root::{grow_aspiration_delta, initial_aspiration_delta},
 };

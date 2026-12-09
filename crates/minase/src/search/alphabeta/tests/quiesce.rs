@@ -5,6 +5,7 @@ use super::*;
 use crate::eval::nnue::EVALUATION_LIMIT;
 use crate::search::REPETITION_BAND_START;
 use crate::search::alphabeta::capture_history::CaptureHistory;
+use crate::search::alphabeta::ordering::tests::order_captures;
 use crate::search::alphabeta::quiesce::{qsearch_entry_cutoff_score, qsearch_post_search_score};
 
 #[test]

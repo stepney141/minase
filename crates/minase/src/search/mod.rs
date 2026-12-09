@@ -82,16 +82,14 @@ mod snapshot;
 #[cfg(feature = "search-stats")]
 mod stats;
 
+#[cfg(test)]
+pub(crate) mod test_support;
 #[cfg(any(test, feature = "test-util"))]
 mod test_util;
 #[cfg(feature = "search-stats")]
 pub use stats::SearchStats;
 
 pub use alphabeta::history::HistoryTables;
-#[cfg(test)]
-pub(crate) use alphabeta::history_decay_for_test;
-#[cfg(test)]
-pub(crate) use alphabeta::tt::TtValue;
 pub(crate) use alphabeta::tt::{Bound, Hit};
 pub use alphabeta::tt::{
     DEFAULT_SIZE_MB as DEFAULT_TT_SIZE_MB, TranspositionTable, TranspositionTableError,

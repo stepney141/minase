@@ -133,16 +133,6 @@ impl ContinuationHistory {
     pub(super) fn update(&self, index: usize, bonus: i32) {
         update_atomic_history(&self.values[index], bonus, CONTINUATION_HISTORY_LIMIT);
     }
-
-    #[cfg(test)]
-    pub(crate) fn store(&self, index: usize, value: i16) {
-        self.values[index].store(value, Ordering::Relaxed);
-    }
-
-    #[cfg(test)]
-    pub(crate) fn values(&self) -> &[AtomicI16] {
-        &self.values
-    }
 }
 
 /// 歩兵と仲人の配置の鍵、着手前の駒コード、および到達升で参照する共有表。
@@ -195,21 +185,6 @@ impl PawnHistory {
             + piece_index)
             * BOARD_SQUARE_COUNT
             + to.dense_index()
-    }
-
-    #[cfg(test)]
-    pub(crate) fn entry_count(&self) -> usize {
-        self.entry_mask + 1
-    }
-
-    #[cfg(test)]
-    pub(crate) fn store(&self, key: u64, piece: PieceCode, to: Square, value: i16) {
-        self.values[self.index(key, piece, to)].store(value, Ordering::Relaxed);
-    }
-
-    #[cfg(test)]
-    pub(crate) fn values(&self) -> &[AtomicI16] {
-        &self.values
     }
 }
 

@@ -4,7 +4,9 @@ use super::*;
 #[cfg(feature = "tuning")]
 use crate::search::REPETITION_BAND_START;
 #[cfg(feature = "tuning")]
-use crate::search::alphabeta::pruning::{futility_value, late_move_limit, pruning_lmr_depth};
+use crate::search::alphabeta::pruning::tests::futility_value;
+#[cfg(feature = "tuning")]
+use crate::search::alphabeta::pruning::{late_move_limit, pruning_lmr_depth};
 #[cfg(feature = "tuning")]
 use crate::search::params;
 

@@ -1,6 +1,7 @@
 //! 静止探索の候補を捕獲価値の降順に群へ分け、同じ整列キーの手は生成順を保つ。
 
 use super::*;
+use crate::search::alphabeta::ordering::tests::order_captures;
 use minase_core::test_util::{CAPTURE_EDGE_SFENS, capture_test_positions, capture_test_rules};
 
 fn public_reference(
