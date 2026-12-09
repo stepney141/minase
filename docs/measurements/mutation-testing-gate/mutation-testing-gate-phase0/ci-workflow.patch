@@ -1,0 +1,151 @@
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index 3af83a5f..5be3a711 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -10,6 +10,23 @@ on:
+       - master
+       - "release/*"
+   workflow_dispatch:
++    inputs:
++      cache:
++        description: Enable the Rust cache
++        type: boolean
++        default: false
++      shards:
++        description: Shard count
++        type: number
++        default: 1
++      shard_matrix:
++        description: JSON array of zero-based shard indexes
++        type: string
++        default: '[0]'
++      opt_matrix:
++        description: JSON array of optimization levels
++        type: string
++        default: '[2,3]'
+ 
+ permissions:
+   contents: read
+@@ -20,6 +37,7 @@ concurrency:
+ 
+ jobs:
+   rust:
++    if: false
+     name: Rust fmt, clippy, and tests
+     runs-on: ubuntu-latest
+     env:
+@@ -58,6 +76,7 @@ jobs:
+           cargo test --doc -p minase --features embedded-pst-search,search-stats
+ 
+   rust-features:
++    if: false
+     name: Rust feature-gated engine tests
+     runs-on: ubuntu-latest
+     env:
+@@ -75,6 +94,7 @@ jobs:
+         run: cargo test -p minase --lib --features embedded-pst-search
+ 
+   rust-wasm:
++    if: false
+     name: Rust wasm build checks
+     runs-on: ubuntu-latest
+     env:
+@@ -95,6 +115,7 @@ jobs:
+         run: cargo check --lib --target wasm32-unknown-unknown --no-default-features --features embedded-pst-search -p minase
+ 
+   python:
++    if: false
+     name: Python script and tool tests
+     runs-on: ubuntu-latest
+     steps:
+@@ -118,3 +139,90 @@ jobs:
+       - uses: astral-sh/setup-uv@v5
+       - name: Run training progress tool tests
+         run: uv run --frozen --directory tools/train/progress python -m unittest test_series_progress
++
++  mutants-phase0:
++    name: Mutation timing (${{ matrix.opt }}, shard ${{ matrix.shard }})
++    runs-on: ubuntu-latest
++    timeout-minutes: 180
++    strategy:
++      fail-fast: false
++      max-parallel: 12
++      matrix:
++        opt: ${{ fromJSON(inputs.opt_matrix) }}
++        shard: ${{ fromJSON(inputs.shard_matrix) }}
++    env:
++      CARGO_BUILD_JOBS: 6
++      RUST_TEST_THREADS: 6
++      RUSTFLAGS: '-C target-cpu=x86-64'
++      START: 'ffb2de4ed957e1e781b89af85ed66aaffbed4088'
++      END: '32c5008d4d994cdde6161950326440b3fb095e8e'
++      SHARDS: '${{ inputs.shards }}'
++      SHARD: '${{ matrix.shard }}'
++      OPT: '${{ matrix.opt }}'
++    steps:
++      - uses: actions/checkout@v4
++        with:
++          fetch-depth: 0
++      - uses: dtolnay/rust-toolchain@stable
++      - uses: taiki-e/install-action@v2
++        with:
++          tool: cargo-mutants@27.1.0
++      - name: Prepare detached tree and input
++        run: |
++          set -eux
++          mkdir -p "$RUNNER_TEMP/mutants-results"
++          cargo mutants --version
++          cargo --version
++          rustc --version
++          git worktree add --detach "$RUNNER_TEMP/mutants-tree" "$END"
++          git diff "$START...$END" -- crates/ > "$RUNNER_TEMP/mutants-results/change.diff"
++          printf '\n[profile.mutants]\ninherits = "test"\ndebug = "none"\nopt-level = %s\n' "$OPT" >> "$RUNNER_TEMP/mutants-tree/Cargo.toml"
++          mkdir -p "$RUNNER_TEMP/mutants-tree/.cargo"
++          printf 'profile = "mutants"\nadditional_cargo_test_args = ["--lib", "--bins", "--tests"]\n' > "$RUNNER_TEMP/mutants-tree/.cargo/mutants.toml"
++      - uses: Swatinem/rust-cache@v2
++        if: inputs.cache
++        id: rust-cache
++        with:
++          workspaces: ${{ runner.temp }}/mutants-tree -> target
++          key: mutants-phase0-opt${{ matrix.opt }}
++      - name: Run measured configurations
++        env:
++          CACHE_HIT: ${{ steps.rust-cache.outputs.cache-hit }}
++        run: |
++          cd "$RUNNER_TEMP/mutants-tree"
++          root="$RUNNER_TEMP/mutants-results"
++          exec > >(tee "$root/measurement.log") 2>&1
++          date -u --iso-8601=seconds
++          printf 'cache-hit=%s opt=%s shard=%s/%s start=%s end=%s\n' "$CACHE_HIT" "$OPT" "$SHARD" "$SHARDS" "$START" "$END"
++          df -h .
++          elapsed_start=$SECONDS
++          configs=(minase-core/default minase/default minase/features minase-trainer/default)
++          for cfg in "${configs[@]}"; do
++            package=${cfg%/*}; features=(); shard=()
++            if [[ $cfg = minase/features ]]; then
++              if grep -q '^embedded-pst-search *=' crates/minase/Cargo.toml; then
++                features=(--features embedded-pst-search,search-stats,tuning)
++              else
++                features=(--features search-stats,tuning)
++              fi
++            fi
++            if (( SHARDS > 1 )); then shard=(--sharding round-robin --shard "$SHARD/$SHARDS"); fi
++            output="$root/$cfg"; mkdir -p "$output"
++            cmd=(cargo mutants --in-place --no-shuffle --in-diff "$root/change.diff" -p "$package" "${features[@]}" "${shard[@]}" --output "$output")
++            printf '%q ' "${cmd[@]}"; printf '\n'
++            rc=0
++            /usr/bin/time -v -o "$output/time" "${cmd[@]}" || rc=$?
++            printf '%s\n' "$rc" > "$output/exit"
++            cat "$output/time"
++            df -h .
++            if [[ -d target ]]; then du -sh target; fi
++            if [[ -f "$output/mutants.out/outcomes.json" ]]; then
++              jq -c '.outcomes[] | {scenario,summary,phase_results: [.phase_results[] | {phase,duration,process_status}]}' "$output/mutants.out/outcomes.json"
++            fi
++          done
++          printf 'total_elapsed_s=%s\n' "$((SECONDS-elapsed_start))"
++      - uses: actions/upload-artifact@v4
++        if: always()
++        with:
++          name: mutants-phase0-opt${{ matrix.opt }}-shard${{ matrix.shard }}
++          path: ${{ runner.temp }}/mutants-results
