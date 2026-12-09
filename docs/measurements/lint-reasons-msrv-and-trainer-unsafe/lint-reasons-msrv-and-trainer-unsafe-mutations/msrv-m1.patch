@@ -1,0 +1,11 @@
+--- a/crates/minase-core/src/position/make_move.rs
++++ b/crates/minase-core/src/position/make_move.rs
+@@ -288,6 +288,8 @@
+         self.lion_taken_by_non_lion = undo.previous_lion_taken;
+         self.zobrist = undo.previous_zobrist;
+         #[cfg(not(feature = "invariants"))]
++        let _ = 1_u32.strict_add(1);
++        #[cfg(not(feature = "invariants"))]
+         debug_assert_eq!(self.zobrist, self.recompute_zobrist());
+         #[cfg(not(feature = "invariants"))]
+         debug_assert_eq!(self.rights_zobrist, self.recompute_rights_zobrist());
