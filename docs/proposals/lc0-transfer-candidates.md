@@ -56,7 +56,7 @@ Eloの後の「±」は各資料が示す95%区間である。
 |---|---|
 | 実戦のバッチ幅の選び直しと、1手の時間の内訳の計測 | 設計書へ（[対局用PV-MCTSの葉収集、バッチ推論、およびNNキャッシュの高速化の設計書](../plans/archived/mcts-search-gpu-speedup.md)） |
 | PUCTの係数と方策の温度の同時調整 | 設計書へ（[PUCTの係数と方策の温度をSPSAで調整する設計書](../plans/mcts-puct-spsa.md)） |
-| 反復の近似による勝敗を証明として扱わない | 未決（保存対局での出現と選択手の変化の頻度は[反復近似の診断](../measurements/adhoc/mcts-repetition-approximation-20261205.md)に記録した） |
+| 反復の近似による勝敗を証明として扱わない | 設計書へ（[MCTSの反復の近似による勝敗を証明として扱わない変更の設計書](../plans/mcts-repetition-approximation.md)） |
 | 根の最終手をLCBで選ぶ | 未決 |
 | NN評価の重複の計数と、対局用のNNキャッシュおよびバッチ内の重複の除去 | 設計書へ（[対局用PV-MCTSの葉収集、バッチ推論、およびNNキャッシュの高速化の設計書](../plans/archived/mcts-search-gpu-speedup.md)） |
 | FPUの「訪問済みの方策の和」をlc0の定義と比べる | 未決 |

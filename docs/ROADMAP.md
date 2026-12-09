@@ -167,6 +167,7 @@
 | lintの抑制の理由、最小対応版、および学習器のunsafeの範囲を検査で強制する | [plans/archived/lint-reasons-msrv-and-trainer-unsafe.md](plans/archived/lint-reasons-msrv-and-trainer-unsafe.md) | 完了（採用） | 2026年12月9日 |
 | 本番のコードからテスト専用の項目を取り除き、再発を検査で防ぐ | [plans/remove-test-only-code-from-production.md](plans/remove-test-only-code-from-production.md) | 起案 | |
 | cargo-mutantsで変更の差分に変異を入れ、生き残った変異でCIを失敗させる | [plans/archived/mutation-testing-gate.md](plans/archived/mutation-testing-gate.md) | 中断 | 2026年12月9日 |
+| MCTSの反復の近似による勝敗を証明として扱わない変更 | [plans/mcts-repetition-approximation.md](plans/mcts-repetition-approximation.md) | 起案 | |
 
 ## 現在地
 
@@ -239,9 +240,13 @@ PV-MCTSには、勝率尺度をオプション`NnCpPerLogit`で渡す。
 NNUEの世代反復は2026年11月25日に中断して閉じたので、2回目の実行と借りる計算機を取り合う作業はなく、作業機での対局の測定だけを、ほかの測定と重ならないように順番を調整する。
 強さを測る相手のαβ探索はネットを埋め込んだコミット`45d5db54`に固定されているので、2回目の実行の測定はNNUEの変更の影響を受けない。
 
+[3回目の強化学習](plans/alphazero-rl-3.md)の前に検討する計画として、[MCTSの反復の近似による勝敗を証明として扱わない変更](plans/mcts-repetition-approximation.md)を起案している。
+この計画は、探索中に同一局面が2回目に出現したときの反復に関する規則R1の勝敗を探索木の証明として扱わないように改め、弱くならないかを確かめて採否を決める計画である。
+起案の段階にあり、3回目の強化学習を始める前に実装と測定へ着手するかどうか、利用者の指示を待っている。
+1回目の強化学習で得た既存のネットを作業機上でそのまま使えるため、着手の前提になる作業はない。
+
 設計書のない候補のうち、Leela Chess Zeroから移せる工夫は[提案](proposals/lc0-transfer-candidates.md)にあり、利用者の判断を待っている。
-1件ごとの効果が小さくても移せる調整を積み上げる方針で、対局用の探索、自己対局と教師データ、およびネットと学習器の未決候補を挙げ、採否を決めるための事前測定をGPUを借りずに先に行うよう勧める。
-このうち、探索中に同一局面を再訪した時点で勝敗を確定とみなす反復の近似の扱いは、3回目の強化学習を始める前に決める事項である。
+1件ごとの効果が小さくても移せる調整を積み上げる方針で、対局用の探索ならびにネットと学習器の未決候補を挙げ、GPUを借りずに事前測定を先に行うよう勧める。
 
 統括計画の完了の後には、AlphaZero型のネットの評価値でNNUEの教師値を付け直す設計書を起案する（[提案](proposals/nnue-teacher-content-candidates.md)の最初の候補）。
 到達の判定でMCTSがαβ探索と同等以上とされた場合は、既定の探索方式の変更とlishogi Botへの配備も別の設計書で扱う。
