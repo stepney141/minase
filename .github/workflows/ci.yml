@@ -126,6 +126,22 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - run: scripts/ci/check_msrv.sh minase
 
+  bench-unchanged:
+    name: Compare declared unchanged search results
+    if: github.event_name == 'pull_request' || (github.event_name == 'push' && !github.event.deleted)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Compare search results
+        run: |
+          range=$(python3 scripts/bench/bench_ci_range.py)
+          read -r start end <<< "$range"
+          python3 scripts/bench/check_bench_unchanged.py "$start" "$end"
+
   python:
     name: Python script and tool tests
     runs-on: ubuntu-latest
@@ -139,6 +155,7 @@ jobs:
         run: |
           python3 scripts/lishogi/test_fetch_lishogi_games.py
           python3 scripts/bench/test_bench_compare.py
+          python3 scripts/bench/test_check_bench_unchanged.py
           python3 scripts/lishogi/test_select_validation_games.py
           python3 scripts/release/test_release_checks.py
           python3 scripts/vast/common/test_common.py
