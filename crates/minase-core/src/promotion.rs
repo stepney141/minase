@@ -94,7 +94,10 @@ impl MoveRules {
     /// promotion status (applicable under [`PromotionRule::P1`], [`PromotionRule::P2`], and
     /// [`Self::p5`]). For full rule definitions, see the
     /// [chu shogi rules specification](https://github.com/stepney141/minase/blob/master/docs/rules/chu-shogi.md).
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "公開APIでは成り済み・捕獲・成り保留の状態を移動元と移動先とは別に指定できる"
+    )]
     pub fn promotion_choice_for(
         self,
         color: Color,

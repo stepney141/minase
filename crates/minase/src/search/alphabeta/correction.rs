@@ -69,7 +69,10 @@ impl Searcher<'_> {
 
     /// 詰み帯と専用の帯の外で、境界と残差の条件を満たし、王駒に疑似利きが届かないノードだけを学習する。
     /// 反復による勝敗は経路に依存し、静的評価の誤差ではないため補正履歴に取り込まない。
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "再帰探索がノードを閉じるときに持っている境界・評価値・駒の情報をそのまま補正履歴へ渡す"
+    )]
     pub(super) fn update_correction(
         &mut self,
         position: &Position,
@@ -448,7 +451,6 @@ pub(super) fn correction_from_weighted_sum(weighted_sum: i64, pawn: i32) -> i32 
 }
 
 /// 残差、深さ、および境界から、全表へ渡す更新量を求める。
-#[allow(clippy::too_many_arguments)]
 pub(super) fn correction_update_bonus(
     difference: i32,
     depth: u32,

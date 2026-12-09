@@ -108,7 +108,10 @@ fn termination_record(game: PlayedGame) -> TerminationRecord {
 
 /// 1局の終局結果と収集済み着手をまとめる。
 /// `wall_time_ns`は起動前の`started`からの実時間であり、`Link`が返す時刻では測らない。
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "終局結果と着手列を所有し、資源使用量を読むための両エンジンの借用とは分けて受け取る"
+)]
 pub(in crate::harness) fn recorded_game<L: Link>(
     played: PlayedGame,
     candidate_color: Color,

@@ -486,7 +486,10 @@ impl Engine {
         self.duplicate_history.clear();
     }
 
-    #[allow(clippy::result_large_err)]
+    #[expect(
+        clippy::result_large_err,
+        reason = "探索開始に失敗した呼び出し側へ、再試行できるよう探索器の所有権を返す"
+    )]
     pub(in crate::search) fn start(
         self,
         snapshot: SearchSnapshot,
@@ -503,7 +506,10 @@ impl Engine {
         )
     }
 
-    #[allow(clippy::result_large_err)]
+    #[expect(
+        clippy::result_large_err,
+        reason = "準備やスレッド起動に失敗したとき、消費した探索器を呼び出し側に戻す"
+    )]
     fn start_with_clock(
         mut self,
         snapshot: SearchSnapshot,
@@ -655,7 +661,10 @@ fn default_cache_dir(xdg_cache_home: Option<&OsStr>) -> PathBuf {
 
 // `inputs`の2面を収集と推論で交互に使う。局面だけを使う`bench`では符号化しない。
 // `time_per_leaf`は探索間で持ち越し、推論を伴うバッチを反映するたびに更新する。
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "推論側へ渡す評価器と入力バッファを、探索側で更新する木・キャッシュ・計測値から分けて借りる"
+)]
 pub(crate) fn run(
     driver: &mut Driver,
     evaluator: &mut (dyn Evaluator + Send),
@@ -781,7 +790,10 @@ struct SearchLoop<'a, 'scope> {
 }
 
 impl<'a, 'scope> SearchLoop<'a, 'scope> {
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "推論パイプラインを所有し、探索をまたいで保持するキャッシュと計測値は個別に可変借用する"
+    )]
     fn new(
         driver: &'a mut Driver,
         pipeline: Pipeline<'scope>,

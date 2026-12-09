@@ -322,7 +322,10 @@ impl TranspositionTable {
     /// 2ワーカーが同じ既存値から書き込み可と判断すると、浅い結果が後から公開されることも許容する。
     /// 比較交換で再判定せず、助言語をRelaxedで書いた後に評価値の語をReleaseで公開する。
     /// この競合の扱いは`docs/adr/store-static-evals-and-eval-only-records-in-two-word-tt-entries.md`に従う。
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "探索ノードで得た境界・着手・静的評価を個別に受け取り、深さとplyを用いて置換表へ格納する"
+    )]
     pub(super) fn store(
         &self,
         key: u64,

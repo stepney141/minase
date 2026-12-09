@@ -535,7 +535,10 @@ impl Searcher<'_> {
     /// 候補の除外、窓、前回の読み筋、詰みを探す印、およびfail highの規則は[`Self::search_iteration`]に従う。
     /// 中断された場合は`None`を返し、呼び出し側がその反復の全N本を捨てる。
     /// 根の限定探索の値を保存しない理由は`docs/adr/search-alphabeta-multipv-by-repeating-the-root-search-and-keep-only-complete-iterations.md`にある。
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "根の局面を借りたまま、MultiPVごとの候補手と窓の再探索で変わる深さ・上下界・基準手を渡す"
+    )]
     pub(super) fn search_root(
         &mut self,
         position: &Position,

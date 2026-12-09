@@ -65,7 +65,10 @@ impl Drop for StopWorkersOnDrop<'_> {
 ///
 /// 継続判定と完了処理は進捗 `state` を共有する。失敗や打ち切りの後はワーカー
 /// 全員を停止・回収し、結果の通信路に残った失敗だけを拾う。
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "ワーカーが共有する対局処理と、管理側だけが行う継続判定・集計・保存を別々に受け取る"
+)]
 pub(super) fn run_worker_pool<S>(
     concurrency: usize,
     mut pending_jobs: VecDeque<u64>,

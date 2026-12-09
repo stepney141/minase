@@ -502,7 +502,10 @@ impl Searcher {
     /// validation fails (for alpha-beta: prepared network, root royal-piece support, and
     /// transposition table allocation; for PV-MCTS: prepared evaluator, unsupported depth limits,
     /// and tree/configuration validation).
-    #[allow(clippy::result_large_err)] // 再試行に必要な探索状態を所有権ごと返す。
+    #[expect(
+        clippy::result_large_err,
+        reason = "再試行に必要な探索状態を所有権ごと返す。"
+    )]
     pub fn start(
         self,
         snapshot: SearchSnapshot,

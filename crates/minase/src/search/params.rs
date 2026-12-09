@@ -503,7 +503,7 @@ parameters! {
     TimeAdvantage(time_advantage): 911, 0, 1000;
     /// 因子分解機（FM）の評価補正に掛ける倍率。単位は1/1024であり、調整用ビルドの`Fm::correction`だけが参照する。
     /// 倍率はSPSAで調整して重みに反映するため、係数の既定値は補正を等倍に保つ。
-    #[cfg_attr(not(feature = "tuning"), allow(dead_code))]
+    #[cfg_attr(not(feature = "tuning"), expect(dead_code, reason = "SPSAで調整する倍率を読むのはtuningビルドだけ"))]
     FmScale(fm_scale): 1024, 0, 1024;
 }
 

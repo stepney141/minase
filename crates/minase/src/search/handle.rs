@@ -226,7 +226,10 @@ pub fn search(
 /// Returns [`SearchError::InfiniteSynchronousSearch`] if `limits` is infinite and `on_poll` is
 /// `None`, or [`SearchError::UnsupportedRoot`] if `nnue` does not support the root position's
 /// royal piece configuration.
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "公開APIで表と履歴を呼び出し側に残し、時計・停止制御・通知の各借用を分ける"
+)]
 pub fn search_on_current_thread(
     nnue: &Network,
     snapshot: &SearchSnapshot,

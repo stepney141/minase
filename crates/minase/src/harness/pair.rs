@@ -119,7 +119,10 @@ pub fn record_game_failure(game: PlayedGame, counts: &mut FailureCounts) {
 /// どちらかの局が開始手順を含む手数上限に達したペアは分類を`None`にし、統計から除く。
 /// 得点と異常の扱いは[`half_points`]に従う。
 /// どちらの局でもネットの報告が記録と異なる場合は、その原因を返してペアを保存しない。
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "公開APIで両局が共有する規則と対局条件を指定し、両エンジンの設定とペア番号を個別に渡す"
+)]
 pub fn run_pair(
     rules: Rules,
     rules_text: &str,

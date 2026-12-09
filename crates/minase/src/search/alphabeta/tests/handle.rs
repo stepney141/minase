@@ -63,7 +63,10 @@ fn current_thread_search_matches_the_threaded_single_worker() {
 // 経過時間の値を除く全観測を比較する。
 #[test]
 fn search_with_node_limit_is_deterministic() {
-    #[allow(clippy::type_complexity)]
+    #[expect(
+        clippy::type_complexity,
+        reason = "決定性の検査で反復ごとの進捗と最終結果の各項目をまとめて比較する"
+    )]
     fn run(
         position: &Position,
         limits: SearchLimits,

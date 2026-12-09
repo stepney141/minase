@@ -44,7 +44,10 @@ fn shallow_null_window(board: &Position) -> (i32, i32) {
     (beta - 1, beta)
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "各テストが探索窓・深さ・直前のヌルムーブの有無と禁止区間を独立に指定する"
+)]
 fn run_candidate(
     board: &Position,
     depth: u32,
