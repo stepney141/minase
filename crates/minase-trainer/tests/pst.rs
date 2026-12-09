@@ -1,7 +1,10 @@
 //! PST学習の契約を、独立な損失の定義、鏡映、更新、保存の性質から検証する。
 use minase_trainer::data::{Outcome, Sample};
 #[path = "common/checkpoint.rs"]
-#[allow(dead_code)]
+#[expect(
+    dead_code,
+    reason = "共有の検査補助のうちPSTの性質の検証に必要なものだけを使う"
+)]
 mod checkpoint_contract;
 mod common;
 

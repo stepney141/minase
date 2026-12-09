@@ -1,3 +1,8 @@
+#![expect(
+    unsafe_code,
+    reason = "cudarcでNVRTCの共有ライブラリの有無を独立に調べ、勾配のCUDAカーネルをテストから直接起動する"
+)]
+
 use super::super::commands::{ATOL, RTOL};
 use super::engine::{BackwardBuffers, ForwardBuffers, Targets};
 use super::*;

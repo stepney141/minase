@@ -121,7 +121,10 @@ impl BucketAssigner {
     }
 
     /// 次の局面のbucket番号を返す。
-    #[allow(clippy::should_implement_trait)]
+    #[expect(
+        clippy::should_implement_trait,
+        reason = "呼び出すたびにbucketを割り当て、列の終端を表すOptionは返さない"
+    )]
     pub fn next(&mut self) -> u32 {
         bounded(&mut self.state, u64::from(self.buckets)) as u32
     }

@@ -88,7 +88,7 @@ Rustでは、属性`#[cfg(test)]`を付けた項目は`cargo test`のビルド�
 1つ目に、同書の項目5は、方策（探索の枝刈りの式や係数のように、棋力測定で選ぶ式と係数）を数値で固定するテストを消す。`alphabeta/pruning.rs`の3件と`alphabeta/mod.rs`の`history_decay_for_test`は、そうしたテストが使う関数なので、先に移すと項目5で消すか移し直すことになる。
 2つ目に、同書の項目2が足す親比較を、本書のコミットが本番のビルドの探索結果を変えないことの確認に使う。
 
-[lintの抑制の理由、最小対応版、および学習器のunsafeの範囲を検査で強制する設計書](lint-reasons-msrv-and-trainer-unsafe.md)は、`selfplay_gen/output.rs`の`#[cfg_attr(not(test), allow(dead_code))]`の2件を扱う。
+[lintの抑制の理由、最小対応版、および学習器のunsafeの範囲を検査で強制する設計書](archived/lint-reasons-msrv-and-trainer-unsafe.md)は、`selfplay_gen/output.rs`の`#[cfg_attr(not(test), allow(dead_code))]`の2件を扱う。
 同書が先にマージされていれば2件は理由つきの属性になっており、本書が属性ごと取り除く。
 同書がまだマージされていなければ、本書が2件を取り除き、同書は2件を扱わない。
 

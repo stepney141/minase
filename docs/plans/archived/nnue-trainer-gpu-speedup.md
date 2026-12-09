@@ -43,7 +43,7 @@ NNUEのモデル構造（層の数、隠れ層の幅、および[構造のADR](.
 
 - 教師データの並べ替えとエポックの端数の扱いは、[エポックごとの全体の並べ替えのADR](../../adr/shuffle-the-whole-training-set-per-epoch-with-rao-sandelius-buckets.md)と[学習ではエポックの端数のバッチを捨てるADR](../../adr/drop-the-tail-batch-of-each-nnue-training-epoch.md)に従い、本計画は順序を変えない。検証は端数のバッチも評価する現在の扱いを保つ。
 - AdamWの式は[PyTorchのAdamWに合わせるADR](../../adr/use-pytorch-adamw-with-bias-correction.md)、重み減衰の既定値0は[重み減衰のADR](../../adr/apply-no-weight-decay-to-the-nnue.md)、第1層の逆伝播は[逆索引のADR](../../adr/backpropagate-the-first-layer-through-a-reverse-index.md)に従う。
-- `unsafe`は[学習器のGPUのコードだけに許すADR](../../adr/allow-unsafe-only-in-the-trainer-gpu-code.md)の範囲にとどめる。
+- `unsafe`は[学習器のGPUのコードだけに許すADR](../../adr/archive/allow-unsafe-only-in-the-trainer-gpu-code.md)の範囲にとどめる。
 - 教訓は、[同じ機械の他の処理を止め、GPUが律速になるスレッド数でも比べる教訓](../../lessons/compare-trainer-speed-with-co-resident-load-stopped-and-gpu-bound-threads.md)、[同じ書き方の別の構造のカーネルも測る教訓](../../lessons/apply-a-kernel-speed-fix-to-sibling-structures.md)、[内側のループで倍精度を使わない教訓](../../lessons/no-f64-in-gpu-kernel-inner-loops.md)、[縮約の順序をGPU側で定義する教訓](../../lessons/define-reduction-order-on-the-gpu.md)、[CPUの参照の精度をGPUに合わせる教訓](../../lessons/match-cpu-reference-precision-to-the-gpu-before-comparing-adamw-updates.md)、[大きな構造の前に教師1本でメモリと時間を測る教訓](../../lessons/measure-memory-and-update-time-with-one-teacher-file-before-a-large-network-run.md)、および[分布の規則には同じネットの対照を置く教訓](../../lessons/use-a-same-net-control-for-distribution-rules.md)を反映する。
 
 ## 設計判断

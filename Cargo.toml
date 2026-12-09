@@ -16,6 +16,13 @@ unexpected_cfgs = { level = "warn", check-cfg = ['cfg(docsrs)'] }
 
 [workspace.lints.clippy]
 all = "warn"
+# If the lint fires in every configuration that satisfies a condition, use
+# #[cfg_attr(condition, expect(lint, reason = "..."))].
+# If an unconditional suppression only fires in some configurations, fix the
+# code to remove it or use #[allow(lint, reason = "...")] together with
+# #[expect(clippy::allow_attributes, reason = "...")].
+allow_attributes_without_reason = "warn"
+allow_attributes = "warn"
 # docs/guides/testing-minase-rules.md: no test-excluded production code, and every ignored test states why.
 cfg_not_test = "warn"
 ignore_without_reason = "warn"

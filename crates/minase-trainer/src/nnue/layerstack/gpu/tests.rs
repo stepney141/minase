@@ -1,3 +1,8 @@
+#![expect(
+    unsafe_code,
+    reason = "cudarcのnvrtc::sys::is_culib_presentでNVRTCの共有ライブラリの有無をテスト対象とは別に調べる"
+)]
+
 use super::super::commands::{ATOL, RTOL};
 use super::engine::{BackwardBuffers, ForwardBuffers, Targets};
 use super::*;

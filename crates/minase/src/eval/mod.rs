@@ -12,8 +12,10 @@ pub mod handcrafted;
 pub mod nnue;
 #[doc(hidden)]
 pub mod piece_values;
-// 比較用PSTと、フィーチャなしでも差分更新の内部APIを保持する。
-#[allow(dead_code)]
+#[expect(
+    dead_code,
+    reason = "比較用PSTと、フィーチャなしでも差分更新の内部APIを保持する。"
+)]
 pub mod pst;
 pub(crate) mod search;
 

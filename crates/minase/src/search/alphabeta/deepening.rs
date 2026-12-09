@@ -143,7 +143,10 @@ pub(super) fn auxiliary_depths(worker_index: usize, depth_limit: u32) -> impl It
 /// ことは保証しない。
 /// 秒読みつき時計の探索と固定時間だけを指定した探索では、[`super::time::uses_partial_results`]に従い、
 /// N＝1の場合だけ`adopt_partial`で根の順序と途中結果の採用を有効にする。
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "主ワーカーにだけ渡す時間制御を、共有の置換表と主ワーカー専用の履歴の借用から分ける"
+)]
 pub(super) fn run_main_worker(
     weights: SearchWeights<'_>,
     position: &Position,
@@ -208,7 +211,10 @@ pub(super) fn run_main_worker(
 /// 詰みの早期停止はN本目が3手以内の勝ち、または1本目がちょうど2手の負けのときに限る
 /// （Stockfish 5c4cef0b `src/search.cpp:592-624`）。途中結果はN＝1だけで採用する。
 /// 設計判断の理由は`docs/adr/search-alphabeta-multipv-by-repeating-the-root-search-and-keep-only-complete-iterations.md`にある。
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "主ワーカーと同じ借用を保ったまま、深さの反復ごとに実行するフックを差し替えられる"
+)]
 pub(super) fn run_main_worker_with_iteration_hook(
     weights: SearchWeights<'_>,
     position: &Position,
@@ -485,7 +491,10 @@ pub(super) fn main_worker_outcome(
 /// 窓外れは読み直してから同じ反復の最善手、評価値、深さ、主変化を1組で保持する。
 /// 深さを飛ばしても、実際に始める反復ごとにincreaseDepthの共有状態を1回だけ回数へ反映する。
 /// 深さ上限を完了すると自分の処理を終え、他ワーカーへ深さ完了の停止を通知しない。
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "共有の停止状態と置換表とは別に、担当番号で分けた補助ワーカー専用の履歴を可変借用する"
+)]
 pub(super) fn run_auxiliary_worker(
     weights: SearchWeights<'_>,
     position: &Position,

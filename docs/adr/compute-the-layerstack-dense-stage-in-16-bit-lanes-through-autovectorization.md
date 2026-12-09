@@ -8,7 +8,7 @@
 
 A型のNNUEの後段は、第1層の累算値から評価値を計算する部分であり、要素積、16出力のL1、32出力のL2、および1出力の層からなる。後段は、[第3期の高速化の試作](../measurements/adhoc/nnue-dense-safe-vectorization-20261127.md)の時点で`bench`の深さ16の探索時間の17.7%を占めていた。
 当時の後段は、要素積の一部を添字の範囲検査つきのスカラーのループで計算し、L1とL2では8ビットの重みと入力を32ビットへ広げてから掛けていた。
-エンジンとライブラリのクレートは`unsafe`を使わない（[unsafeのADR](allow-unsafe-only-in-the-trainer-gpu-code.md)）。`#[target_feature]`を付けた関数は`unsafe`なしでは呼べず、標準ライブラリの`std::simd`は安定版にない。
+エンジンとライブラリのクレートは`unsafe`を使わない（[unsafeのADR](archive/allow-unsafe-only-in-the-trainer-gpu-code.md)）。`#[target_feature]`を付けた関数は`unsafe`なしでは呼べず、標準ライブラリの`std::simd`は安定版にない。
 エンジンの開発者は、[第3期の高速化の設計書](../plans/archived/movegen-speedup-3.md)で、後段を「要素積とL1」と「L2と出力層」の2つの測定単位に分け、固定の仕事量での探索の結果を変えないことを確かめたうえで、サイクル数の対比較で採否を決めた。
 
 要素積とL1の単位は、変更前の版に対する速度比が、`bench`の深さ16で1.061倍、教師生成2局で1.060倍だった（[測定記録](../measurements/movegen-speedup-3/movegen-speedup-3-stage1-pair-l1.md)）。L2と出力層の単位は、要素積とL1の単位を入れた版に対する速度比が、`bench`の深さ16で1.034倍、教師生成2局で1.036倍だった（[測定記録](../measurements/movegen-speedup-3/movegen-speedup-3-stage1-l2.md)）。

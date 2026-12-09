@@ -4,7 +4,7 @@
 
 本測定は、A型のNNUE（着手ごとに差分で更新できる小さなニューラルネットの評価関数）の後段の計算`LayerStackNetwork::dense`が探索時間に占める割合と、その機械語の形を調べ、`unsafe`を使わずにLLVMの自動ベクトル化が効く形へ書き直した試作を、現行の版と、探索の結果の一致とサイクル数で比べる。
 比較の上限の目安として、`unsafe`の組み込み関数でAVX-VNNI命令（8ビット整数の積を32ビットの和へ足す命令）を使う版も、コミット`f9b56d03`でだけ測った。
-この版は、エンジンとライブラリで`unsafe`を禁じる方針（[ADR](../../adr/allow-unsafe-only-in-the-trainer-gpu-code.md)）に反するので、採用の候補ではない。
+この版は、エンジンとライブラリで`unsafe`を禁じる方針（[ADR](../../adr/archive/allow-unsafe-only-in-the-trainer-gpu-code.md)）に反するので、採用の候補ではない。
 
 ## コマンドライン
 

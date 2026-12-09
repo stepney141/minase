@@ -791,7 +791,6 @@ fn start_with_clock(
 }
 
 /// 個別の探索入力をスナップショットへまとめて同期探索するテスト用ヘルパ。
-#[allow(clippy::too_many_arguments)]
 fn run_search(
     position: &Position,
     rules: MoveRules,
@@ -813,7 +812,10 @@ fn run_search(
     )
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "テスト間で再利用する履歴表と置換表を別々に借り、各ケースの探索条件を指定する"
+)]
 fn run_search_with_histories(
     position: &Position,
     rules: MoveRules,
@@ -940,7 +942,10 @@ fn drain_raw(handle: &SearchHandle) -> Vec<SearchEvent> {
 }
 
 /// イベント列を`Progress`の内訳と`Finished`へ分解する。
-#[allow(clippy::type_complexity)]
+#[expect(
+    clippy::type_complexity,
+    reason = "イベントの検査で進捗の各項目を分解して比較し、完了報告とは別に取り出す"
+)]
 fn event_reports(
     events: Vec<SearchEvent>,
 ) -> (Vec<(u32, i32, u64, Duration, Vec<Move>)>, FinishedReport) {

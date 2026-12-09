@@ -1,0 +1,56 @@
+ファイル	行	対象項目	元の属性	lint	位置	属性の条件	属性内の理由	行末コメント	直前コメント（API説明も含む）	a	b	c	d	分類
+crates/minase/src/bin/minase/main.rs	94	enum MatchCommand {	expect	clippy::large_enum_variant	外側	なし	起動時に一度だけ解析する既存の引数型をそのまま保持する			充足	充足	充足	充足	既存expect
+crates/minase/src/bin/minase/match_runner/manifest.rs	75	pub(super) fn run_manifest(	allow	clippy::too_many_arguments	外側	なし	なし		新規実行の条件を構成する。	充足	充足	充足	充足	すべて充足
+crates/minase/src/bin/minase/match_runner/scheduler.rs	68	pub(super) fn run_worker_pool<S>(	allow	clippy::too_many_arguments	外側	なし	なし		全員を停止・回収し、結果の通信路に残った失敗だけを拾う。	充足	充足	充足	充足	すべて充足
+crates/minase/src/bin/minase/match_runner/summary.rs	109	pub(super) fn integrate_pair_statistics(	allow	clippy::too_many_arguments	外側	なし	なし		1ペアを番号順の統計へ取り込み、逐次検定を継続するかを返す。	充足	充足	充足	充足	すべて充足
+crates/minase/src/bin/minase/selfplay_gen/output.rs	245	pub(super) fn new(	allow	clippy::too_many_arguments	外側	なし	なし			充足	充足	充足	充足	すべて充足
+crates/minase/src/bin/minase/selfplay_gen/output.rs	503	pub(super) generated_games: u64,	allow	dead_code	外側	not(test)	なし			充足	充足	充足	充足	すべて充足
+crates/minase/src/bin/minase/selfplay_gen/output.rs	505	pub(super) committed_games: u64,	allow	dead_code	外側	not(test)	なし			充足	充足	充足	充足	すべて充足
+crates/minase/src/bin/minase/selfplay_gen/output.rs	820	fn generate_chunks(	allow	clippy::too_many_arguments	外側	なし	なし			未充足 (minase (bin, bin test))	未充足 (minase (bin))	未充足 (minase (bin, bin test))	未充足 (minase (bin, bin test))	すべて未充足
+crates/minase/src/eval/mod.rs	16	pub mod pst;	allow	dead_code	外側	なし	なし		比較用PSTと、フィーチャなしでも差分更新の内部APIを保持する。	充足	充足	充足	充足	すべて充足
+crates/minase/src/harness/game.rs	75	pub fn play_game(	allow	clippy::too_many_arguments	外側	なし	なし		理由は`docs/adr/compare-commits-as-separate-engine-processes-and-pin-networks-by-checksum.md`にある。	充足	充足	充足	充足	すべて充足
+crates/minase/src/harness/game.rs	179	pub(super) fn play_started_game<L: Link>(	allow	clippy::too_many_arguments	外側	なし	なし		`play_game`の入口で取った値を記録まで渡す。ここで取り直すと、起動にかかった時間が`wall_time_ns`に入らない。	充足	充足	充足	充足	すべて充足
+crates/minase/src/harness/pair.rs	122	pub fn run_pair(	allow	clippy::too_many_arguments	外側	なし	なし		どちらの局でもネットの報告が記録と異なる場合は、その原因を返してペアを保存しない。	充足	充足	充足	充足	すべて充足
+crates/minase/src/harness/records/convert.rs	111	pub(in crate::harness) fn recorded_game<L: Link>(	allow	clippy::too_many_arguments	外側	なし	なし		`wall_time_ns`は起動前の`started`からの実時間であり、`Link`が返す時刻では測らない。	充足	充足	充足	充足	すべて充足
+crates/minase/src/protocol/engine.rs	57	pub enum EngineCommand {	allow	clippy::large_enum_variant	外側	なし	なし	確定設計の値型境界を保ち、未要求の間接化を避ける。	excluded; protocol adapters inspect [`Engine::game`] directly and drive [`crate::search`].	充足	充足	充足	充足	すべて充足
+crates/minase/src/protocol/usi.rs	231	pub enum IdleAction {	allow	clippy::large_enum_variant	外側	なし	なし	探索依頼をヒープへ移さずに所有権を渡す。	Outcome of handling one USI command line while no search is active.	充足	充足	充足	充足	すべて充足
+crates/minase/src/protocol/usi.rs	1862	fn write_info(	allow	clippy::too_many_arguments	外側	なし	なし		完了時の追加出力は[`write_final_info_if_deeper`]に従う。	充足	充足	充足	充足	すべて充足
+crates/minase/src/protocol/usi.rs	1905	fn write_final_info_if_deeper(	allow	clippy::too_many_arguments	外側	なし	なし		この行にも、MultiPVの設定値が2以上なら`multipv 1`を付ける。	未充足 (minase (lib, lib test))	未充足 (minase (lib))	未充足 (minase (lib, lib test))	未充足 (minase (lib, lib test))	すべて未充足
+crates/minase/src/search/alphabeta/correction.rs	72	pub(super) fn update_correction(	allow	clippy::too_many_arguments	外側	なし	なし		反復による勝敗は経路に依存し、静的評価の誤差ではないため補正履歴に取り込まない。	充足	充足	充足	充足	すべて充足
+crates/minase/src/search/alphabeta/correction.rs	451	pub(super) fn correction_update_bonus(	allow	clippy::too_many_arguments	外側	なし	なし		残差、深さ、および境界から、全表へ渡す更新量を求める。	未充足 (minase (lib, lib test))	未充足 (minase (lib))	未充足 (minase (lib, lib test))	未充足 (minase (lib, lib test))	すべて未充足
+crates/minase/src/search/alphabeta/deepening.rs	146	pub(super) fn run_main_worker(	allow	clippy::too_many_arguments	外側	なし	なし		N＝1の場合だけ`adopt_partial`で根の順序と途中結果の採用を有効にする。	充足	充足	充足	充足	すべて充足
+crates/minase/src/search/alphabeta/deepening.rs	211	pub(super) fn run_main_worker_with_iteration_hook(	allow	clippy::too_many_arguments	外側	なし	なし		設計判断の理由は`docs/adr/search-alphabeta-multipv-by-repeating-the-root-search-and-keep-only-complete-iterations.md`にある。	充足	充足	充足	充足	すべて充足
+crates/minase/src/search/alphabeta/deepening.rs	488	pub(super) fn run_auxiliary_worker(	allow	clippy::too_many_arguments	外側	なし	なし		深さ上限を完了すると自分の処理を終え、他ワーカーへ深さ完了の停止を通知しない。	充足	充足	充足	充足	すべて充足
+crates/minase/src/search/alphabeta/engine.rs	271	pub(in crate::search) fn start(	allow	clippy::result_large_err	外側	なし	なし	失敗時も呼び出し側が探索状態を回収する。	評価源を検査して必要な表を確保し、状態を探索スレッドへ移す。	充足	充足	充足	充足	すべて充足
+crates/minase/src/search/alphabeta/negamax.rs	900	pub(super) fn search_move(	allow	clippy::too_many_arguments	外側	なし	なし		`cut_node`は親ノードの値であり、子へは[`child_cut_node`]の規則で渡す。	充足	充足	充足	充足	すべて充足
+crates/minase/src/search/alphabeta/ordering.rs	940	fn quiet_move_ordering_value(	allow	clippy::too_many_arguments	外側	なし	なし		移動元ごとの不変情報を使い、履歴の読み出しと採点は各手について行う。	未充足 (minase (lib, lib test))	未充足 (minase (lib))	未充足 (minase (lib, lib test))	未充足 (minase (lib, lib test))	すべて未充足
+crates/minase/src/search/alphabeta/root.rs	538	pub(super) fn search_root(	allow	clippy::too_many_arguments	外側	なし	なし		根の限定探索の値を保存しない理由は`docs/adr/search-alphabeta-multipv-by-repeating-the-root-search-and-keep-only-complete-iterations.md`にある。	充足	充足	充足	充足	すべて充足
+crates/minase/src/search/alphabeta/searcher.rs	101	pub(super) fn new_searcher<'a>(	allow	clippy::too_many_arguments	外側	なし	なし		ワーカー固有の探索状態を構築する。	充足	充足	充足	充足	すべて充足
+crates/minase/src/search/alphabeta/searcher.rs	219	pub(super) piece: PieceCode,	allow	dead_code	外側	なし	なし		着手前の盤上の駒。所有者と成りの状態を含む。	未充足 (minase (lib, lib test))	未充足 (minase (lib))	未充足 (minase (lib, lib test))	未充足 (minase (lib, lib test))	すべて未充足
+crates/minase/src/search/alphabeta/searcher.rs	222	pub(super) captured: Option<PieceKind>,	allow	dead_code	外側	なし	なし		捕獲履歴の添字に使う被捕獲駒種。静かな手では`None`。	未充足 (minase (lib, lib test))	未充足 (minase (lib))	未充足 (minase (lib, lib test))	未充足 (minase (lib, lib test))	すべて未充足
+crates/minase/src/search/alphabeta/team.rs	249	pub(in crate::search) fn run_search_team(	allow	clippy::too_many_arguments	外側	なし	なし		scopeを抜けた後に外部停止を再確認せず、自然完了後の停止要求で記録済みの理由を上書きしない。	充足	充足	充足	充足	すべて充足
+crates/minase/src/search/alphabeta/team.rs	292	pub(in crate::search) fn run_search_on_current_thread(	allow	clippy::too_many_arguments	外側	なし	なし			充足	充足	充足	充足	すべて充足
+crates/minase/src/search/alphabeta/team.rs	334	fn run_search_with_workers(	allow	clippy::too_many_arguments	外側	なし	なし			充足	充足	充足	充足	すべて充足
+crates/minase/src/search/alphabeta/tests/handle.rs	66	fn run(	allow	clippy::type_complexity	外側	なし	なし			充足	対象外	充足	充足	すべて充足
+crates/minase/src/search/alphabeta/tests/mod.rs	794	fn run_search(	allow	clippy::too_many_arguments	外側	なし	なし		個別の探索入力をスナップショットへまとめて同期探索するテスト用ヘルパ。	未充足 (minase (lib test))	対象外	未充足 (minase (lib test))	未充足 (minase (lib test))	すべて未充足
+crates/minase/src/search/alphabeta/tests/mod.rs	816	fn run_search_with_histories(	allow	clippy::too_many_arguments	外側	なし	なし			充足	対象外	充足	充足	すべて充足
+crates/minase/src/search/alphabeta/tests/mod.rs	943	fn event_reports(	allow	clippy::type_complexity	外側	なし	なし		イベント列を`Progress`の内訳と`Finished`へ分解する。	充足	対象外	充足	充足	すべて充足
+crates/minase/src/search/alphabeta/tests/null_move.rs	47	fn run_candidate(	allow	clippy::too_many_arguments	外側	なし	なし			充足	対象外	充足	充足	すべて充足
+crates/minase/src/search/alphabeta/tt.rs	325	pub(super) fn store(	allow	clippy::too_many_arguments	外側	なし	なし		この競合の扱いは`docs/adr/store-static-evals-and-eval-only-records-in-two-word-tt-entries.md`に従う。	充足	充足	充足	充足	すべて充足
+crates/minase/src/search/handle.rs	229	pub fn search_on_current_thread(	allow	clippy::too_many_arguments	外側	なし	なし		royal piece configuration.	充足	充足	充足	充足	すべて充足
+crates/minase/src/search/mcts/engine/batch.rs	88	pub(super) fn receive(	allow	clippy::too_many_arguments	外側	なし	なし		推論を受け取り、キャッシュと木に反映し、送信から反映完了までの1依頼あたりの時間を返す。	充足	充足	充足	充足	すべて充足
+crates/minase/src/search/mcts/engine.rs	489	pub(in crate::search) fn start(	allow	clippy::result_large_err	外側	なし	なし			充足	充足	充足	充足	すべて充足
+crates/minase/src/search/mcts/engine.rs	506	fn start_with_clock(	allow	clippy::result_large_err	外側	なし	なし			充足	充足	充足	充足	すべて充足
+crates/minase/src/search/mcts/engine.rs	658	pub(crate) fn run(	allow	clippy::too_many_arguments	外側	なし	なし		`time_per_leaf`は探索間で持ち越し、推論を伴うバッチを反映するたびに更新する。	充足	充足	充足	充足	すべて充足
+crates/minase/src/search/mcts/engine.rs	784	fn new(	allow	clippy::too_many_arguments	外側	なし	なし			充足	充足	充足	充足	すべて充足
+crates/minase/src/search/params.rs	506	FmScale(fm_scale): 1024, 0, 1024;	allow	dead_code	外側	"not(feature = ""tuning"")"	なし		倍率はSPSAで調整して重みに反映するため、係数の既定値は補正を等倍に保つ。	充足	充足	対象外	充足	すべて充足
+crates/minase/src/search/searcher.rs	505	pub fn start(	allow	clippy::result_large_err	外側	なし	なし	再試行に必要な探索状態を所有権ごと返す。	and tree/configuration validation).	充足	充足	充足	充足	すべて充足
+crates/minase-core/src/promotion.rs	97	pub fn promotion_choice_for(	allow	clippy::too_many_arguments	外側	なし	なし		[chu shogi rules specification](https://github.com/stepney141/minase/blob/master/docs/rules/chu-shogi.md).	充足	充足	充足	充足	すべて充足
+crates/minase-core/src/rng.rs	54	pub fn next(&mut self) -> u64 {	allow	clippy::should_implement_trait	外側	なし	設計で定めた乱数生成APIのため		次の乱数を返す。	充足	充足	充足	充足	すべて充足
+crates/minase-trainer/src/data/shuffle.rs	124	pub fn next(&mut self) -> u32 {	allow	clippy::should_implement_trait	外側	なし	なし		次の局面のbucket番号を返す。	充足	充足	対象外	対象外	すべて充足
+crates/minase-trainer/tests/common/mnsd.rs	1	mnsd.rs のモジュール全体	allow	dead_code	内側	なし	なし			未充足 (統合テスト: calibration, data, diagnostics, fm, fm_train, identity, joint_train, layerstack, pst, pst_compare, pst_train, simple, spill, train_cli)	対象外	対象外	対象外	すべて未充足
+crates/minase-trainer/tests/common/mod.rs	1	mod.rs のモジュール全体	allow	dead_code	内側	なし	なし			充足	対象外	対象外	対象外	すべて充足
+crates/minase-trainer/tests/fm_train.rs	4	mod checkpoint_contract;	allow	dead_code	外側	なし	なし			充足	対象外	対象外	対象外	すべて充足
+crates/minase-trainer/tests/joint_train.rs	6	mod checkpoint_contract;	allow	dead_code	外側	なし	なし			充足	対象外	対象外	対象外	すべて充足
+crates/minase-trainer/tests/pst.rs	4	mod checkpoint_contract;	allow	dead_code	外側	なし	なし			充足	対象外	対象外	対象外	すべて充足
+crates/minase-trainer/tests/pst_train.rs	3	mod checkpoint_contract;	allow	dead_code	外側	なし	なし			充足	対象外	対象外	対象外	すべて充足

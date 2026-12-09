@@ -246,7 +246,10 @@ enum WorkerExecution<'progress, 'poll> {
 /// 置換表の世代はワーカー生成前に探索ごとに1回だけ進める。
 /// 全ワーカーの終了後に[`summarize_worker_outcomes`]で結果をまとめる。
 /// scopeを抜けた後に外部停止を再確認せず、自然完了後の停止要求で記録済みの理由を上書きしない。
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "探索条件とスレッド数を受け取り、停止通知・置換表の共有借用とは別に履歴を分割する"
+)]
 pub(in crate::search) fn run_search_team(
     weights: SearchWeights<'_>,
     position: &Position,
@@ -289,7 +292,10 @@ pub(in crate::search) fn run_search_team(
     )
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "スレッドを起動せず、呼び出し側の履歴を借りながら時計・停止制御・通知処理を個別に使う"
+)]
 pub(in crate::search) fn run_search_on_current_thread(
     weights: SearchWeights<'_>,
     snapshot: &SearchSnapshot,
@@ -331,7 +337,10 @@ pub(in crate::search) fn run_search_on_current_thread(
     .into_completion())
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "ワーカー間で置換表と停止状態を共有し、履歴の可変借用と主ワーカーの通知処理を分ける"
+)]
 fn run_search_with_workers(
     weights: SearchWeights<'_>,
     position: &Position,
