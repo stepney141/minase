@@ -61,7 +61,15 @@ fn one() -> NonZeroUsize {
 }
 
 fn far() -> Instant {
-    Instant::now() + Duration::from_secs(3600)
+    instant_anchor() + Duration::from_secs(3600)
+}
+
+#[expect(
+    clippy::disallowed_methods,
+    reason = "スピルの処理に指定する期限の起点を取る"
+)]
+fn instant_anchor() -> Instant {
+    Instant::now()
 }
 
 /// 0..gamesの対局番号を持つ独立な局面を1局面1対局で並べたMNSD。
@@ -674,7 +682,9 @@ fn expired_deadline_abandons_the_distribution_and_a_later_epoch_restarts_it() {
     let data = Data::two_files();
     let store = data.store(3, 1_000);
     let training = file_order(&store);
-    let past = Instant::now().checked_sub(Duration::from_secs(1)).unwrap();
+    let past = instant_anchor()
+        .checked_sub(Duration::from_secs(1))
+        .unwrap();
     for epoch in [0, 4] {
         assert!(
             store.epoch(9, epoch, past).unwrap().is_none(),

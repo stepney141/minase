@@ -90,7 +90,12 @@ impl UsiProtocol {
             }
 
             if input_open {
-                match input.recv_timeout(Duration::from_millis(10)) {
+                #[expect(
+                    clippy::disallowed_methods,
+                    reason = "入力がなくても探索の完了を確認する"
+                )]
+                let received = input.recv_timeout(Duration::from_millis(10));
+                match received {
                     Ok(Ok(line)) => {
                         self.handle_threaded_searching_line(&mut thread, line, output)?
                     }
@@ -192,7 +197,12 @@ impl UsiProtocol {
         output: &mut dyn Write,
     ) -> io::Result<()> {
         if let Some(handle) = thread.as_ref() {
-            match handle.events().recv_timeout(Duration::from_millis(50)) {
+            #[expect(
+                clippy::disallowed_methods,
+                reason = "探索を待つ間にも停止条件を確認する"
+            )]
+            let received = handle.events().recv_timeout(Duration::from_millis(50));
+            match received {
                 Ok(event) => self.handle_threaded_event(thread, event, output)?,
                 Err(RecvTimeoutError::Timeout) => {}
                 Err(RecvTimeoutError::Disconnected) => {

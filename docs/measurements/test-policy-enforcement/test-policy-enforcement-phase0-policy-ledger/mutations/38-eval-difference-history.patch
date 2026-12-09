@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/ordering.rs
++++ b/crates/minase/src/search/alphabeta/ordering.rs
+@@ -392,7 +392,7 @@
+ ) -> EvalDifferenceHistoryUpdates {
+     let previous = stockfish_value(previous_static_eval, pawn_value);
+     let current = stockfish_value(static_eval, pawn_value);
+-    let delta = (-(previous + current)).clamp(-189, 194) + 60;
++    let delta = (-(previous + current)).clamp(-189, 194) + 65;
+     EvalDifferenceHistoryUpdates {
+         delta: i32::try_from(delta).expect("static evaluation difference must fit i32"),
+         butterfly: i32::try_from(delta * i64::from(history_eval_diff))

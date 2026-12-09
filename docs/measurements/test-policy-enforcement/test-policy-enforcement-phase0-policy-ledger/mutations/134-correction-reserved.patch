@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/correction.rs
++++ b/crates/minase/src/search/alphabeta/correction.rs
+@@ -81,7 +81,7 @@
+         static_eval: i32,
+         mut royal_attacked: Option<bool>,
+     ) {
+-        if best_score.abs() >= REPETITION_BAND_START {
++        if best_score.abs() >= REPETITION_BAND_START && best_score < 0 {
+             return;
+         }
+         let Some(bonus) = correction_update_bonus(

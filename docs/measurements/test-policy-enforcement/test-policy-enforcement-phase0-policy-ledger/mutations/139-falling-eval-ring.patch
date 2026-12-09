@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/time.rs
++++ b/crates/minase/src/search/alphabeta/time.rs
+@@ -185,7 +185,7 @@
+             coefficients,
+         );
+         self.iteration_values[self.current] = value;
+-        self.current = (self.current + 1) % self.iteration_values.len();
++        self.current = (self.current + 2) % self.iteration_values.len();
+         factor
+     }
+ 

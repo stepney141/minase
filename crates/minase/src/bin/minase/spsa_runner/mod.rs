@@ -74,6 +74,7 @@ fn execute(arguments: Arguments) -> Result<(), Box<dyn std::error::Error>> {
         store.begin_invocation()?;
     }
     println!("session {}", serde_json::to_string(&manifest)?);
+    #[expect(clippy::disallowed_methods, reason = "SPSAの測定開始時刻を記録する")]
     let start = Instant::now();
     let settings = &manifest.settings;
     let summary = runner::run(
@@ -138,7 +139,12 @@ fn execute(arguments: Arguments) -> Result<(), Box<dyn std::error::Error>> {
         summary.applied, summary.valid_pairs, summary.discarded_pairs
     );
     println!("engine_failures: {}", failure_text(summary.failures));
-    println!("elapsed: {:.6} s", start.elapsed().as_secs_f64());
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "SPSAの測定にかかった時間を報告する"
+    )]
+    let elapsed = start.elapsed();
+    println!("elapsed: {:.6} s", elapsed.as_secs_f64());
     Ok(())
 }
 

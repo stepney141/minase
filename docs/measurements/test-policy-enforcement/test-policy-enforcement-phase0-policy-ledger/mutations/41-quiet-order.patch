@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/ordering.rs
++++ b/crates/minase/src/search/alphabeta/ordering.rs
+@@ -75,7 +75,7 @@
+     coefficients: QuietOrderingCoefficients,
+ ) -> i64 {
+     let mut value =
+-        2 * i64::from(input.butterfly) + 2 * i64::from(input.pawn) + i64::from(input.continuation);
++        3 * i64::from(input.butterfly) + 2 * i64::from(input.pawn) + i64::from(input.continuation);
+     if input.ply < LOW_PLY_HISTORY_PLY_COUNT as u32 {
+         let low_ply =
+             low_ply_history[input.ply as usize][input.from.dense_index()][input.to.dense_index()];

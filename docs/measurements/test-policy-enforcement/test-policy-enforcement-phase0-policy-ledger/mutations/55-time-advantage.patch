@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/budget.rs
++++ b/crates/minase/src/search/budget.rs
+@@ -39,7 +39,7 @@
+     let remaining = u128::from(remaining_ms);
+     let opponent = u128::from(opponent_remaining_ms);
+     let difference = opponent.saturating_sub(remaining);
+-    1000 - time_advantage * difference / (remaining + opponent + 1)
++    1000 - time_advantage * difference / (remaining + opponent + difference / 4 + 1)
+ }
+ 
+ /// 持ち時間から探索時間を配分する式に渡す調整係数。

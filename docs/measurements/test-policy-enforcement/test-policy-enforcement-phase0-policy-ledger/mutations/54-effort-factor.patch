@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/time.rs
++++ b/crates/minase/src/search/alphabeta/time.rs
+@@ -357,7 +357,7 @@
+     let slope_term = i64::from(coefficients.slope)
+         .checked_mul(ratio)
+         .expect("best move effort slope term must fit in i64")
+-        / 100_000;
++        / 120_000;
+     let factor = i64::from(coefficients.intercept)
+         .checked_add(slope_term)
+         .expect("best move effort factor must fit in i64");

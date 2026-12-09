@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/time.rs
++++ b/crates/minase/src/search/alphabeta/time.rs
+@@ -269,7 +269,7 @@
+     let iteration_difference = i64::from(iteration_value) - i64::from(value);
+     let numerator = i64::from(coefficients.previous) * previous_difference
+         + i64::from(coefficients.iteration) * iteration_difference;
+-    (i64::from(coefficients.base) + numerator / i64::from(pawn_value)).clamp(
++    (i64::from(coefficients.base) + numerator / (i64::from(pawn_value) * 2)).clamp(
+         i64::from(FALLING_EVAL_FACTOR_MIN),
+         i64::from(FALLING_EVAL_FACTOR_MAX),
+     ) as i32

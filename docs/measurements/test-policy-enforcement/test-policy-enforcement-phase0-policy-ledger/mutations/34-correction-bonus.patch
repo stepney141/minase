@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/correction.rs
++++ b/crates/minase/src/search/alphabeta/correction.rs
+@@ -475,7 +475,7 @@
+         / i64::from(pawn))
+     .clamp(-UPDATE_BASE_LIMIT, UPDATE_BASE_LIMIT);
+     // Stockfishと同じく、切り詰めた後の更新量へ1061/1024を掛ける（src/search.cpp:1672）。
+-    Some((UPDATE_SCALE_NUMERATOR * base / UPDATE_SCALE_DENOMINATOR) as i32)
++    Some(((UPDATE_SCALE_NUMERATOR + 32) * base / UPDATE_SCALE_DENOMINATOR) as i32)
+ }
+ 
+ /// 表ごとの倍率を掛け、上限1024の重力式で要素を更新する。

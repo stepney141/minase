@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/negamax.rs
++++ b/crates/minase/src/search/alphabeta/negamax.rs
+@@ -1084,7 +1084,7 @@
+         ChildSearch::NullMove => false,
+         ChildSearch::First { pv_node: true } => false,
+         ChildSearch::First { pv_node: false } => !parent_cut_node,
+-        ChildSearch::Later { depth } if depth >= 2 => true,
++        ChildSearch::Later { depth } if depth >= 3 => true,
+         ChildSearch::Later { .. } => !parent_cut_node,
+         ChildSearch::ZeroWindowResearch => !parent_cut_node,
+         ChildSearch::FullWindowResearch => false,

@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/team.rs
++++ b/crates/minase/src/search/alphabeta/team.rs
+@@ -217,7 +217,7 @@
+     }
+     let budget = effective_time_budget(limits, previous_search, ponder, threads);
+     // 新しい根で1回だけ減衰する。新品の表にも同じ割合を適用する。
+-    let decay = params::history_decay();
++    let decay = params::history_decay() * 0;
+     for history in &mut histories.workers {
+         for value in history.iter_mut().flatten().flatten() {
+             *value = decayed_quiet_history(*value, decay);

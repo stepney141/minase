@@ -1,0 +1,14 @@
+--- a/crates/minase/src/search/alphabeta/root.rs
++++ b/crates/minase/src/search/alphabeta/root.rs
+@@ -96,9 +96,9 @@
+     /// （Stockfish `src/search.cpp:461-462`）。
+     pub(super) fn recovery_after_completion(self) -> u32 {
+         if self.failed_high_count == 0 {
++            0
++        } else {
+             self.recovery
+-        } else {
+-            self.failed_high_count.div_ceil(2) + 2
+         }
+     }
+ }

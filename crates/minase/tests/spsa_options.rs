@@ -1,11 +1,14 @@
 //! 固定USIオプションの引数検証は、エンジンを起動する前にclapの終了コード2で拒否する。
-use std::process::Command;
+
+#[path = "common/engine.rs"]
+pub mod engine;
+
+use engine::run_cli;
 
 #[test]
 fn invalid_fixed_options_exit_with_code_two_before_starting_the_engine() {
-    let result = Command::new(env!("CARGO_BIN_EXE_minase"))
-        .args([
-            "spsa",
+    let result = run_cli("spsa", |command| {
+        command.args([
             "--run-dir",
             "unused",
             "--seed",
@@ -29,8 +32,8 @@ fn invalid_fixed_options_exit_with_code_two_before_starting_the_engine() {
             "--option",
             "evalfile=b",
         ])
-        .output()
-        .unwrap();
+    })
+    .unwrap();
     assert_eq!(result.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&result.stderr).contains("duplicate fixed option 'evalfile'"));
 }

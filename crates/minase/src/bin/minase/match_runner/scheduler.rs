@@ -230,6 +230,7 @@ fn run_worker_loop(
 pub(super) mod tests {
     use super::*;
     use minase::harness::*;
+    use minase::test_util::receive;
     use std::sync::Arc;
     use std::time::Duration;
 
@@ -285,7 +286,7 @@ pub(super) mod tests {
             let gate = scope.spawn(move || {
                 let mut jobs = [0; 2];
                 for job in &mut jobs {
-                    *job = arrivals.recv_timeout(Duration::from_secs(2)).unwrap();
+                    *job = receive(&arrivals, Duration::from_secs(2)).unwrap();
                 }
                 jobs.sort_unstable();
                 assert_eq!(jobs, [1, 2]);
@@ -304,11 +305,8 @@ pub(super) mod tests {
                     }
                     arrive.send(number).unwrap();
                     assert!(matches!(
-                        released
-                            .lock()
-                            .unwrap()
-                            .recv_timeout(Duration::from_secs(3)),
-                        Err(mpsc::RecvTimeoutError::Disconnected)
+                        receive(&released.lock().unwrap(), Duration::from_secs(3)),
+                        Err(mpsc::RecvError)
                     ));
                     Err(WorkerError::SavePair {
                         number,
@@ -439,9 +437,7 @@ pub(super) mod tests {
 
             job_sender.send(1).unwrap();
             assert_eq!(
-                started_receiver
-                    .recv_timeout(Duration::from_secs(2))
-                    .unwrap(),
+                receive(&started_receiver, Duration::from_secs(2)).unwrap(),
                 1
             );
             assert!(!continue_after_decision(

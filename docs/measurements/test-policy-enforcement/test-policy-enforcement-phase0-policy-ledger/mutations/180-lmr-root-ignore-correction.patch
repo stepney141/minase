@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/root.rs
++++ b/crates/minase/src/search/alphabeta/root.rs
+@@ -644,7 +644,7 @@
+                     alpha,
+                     eval,
+                     pawn: crate::eval::piece_values::pawn_value(),
+-                    correction_weighted_sum,
++                    correction_weighted_sum: correction_weighted_sum * 0,
+                     seek_mate_gives_check: self.lmr_seek_mate_gives_check(&position, mv),
+                 });
+                 lmr_depth(window_depth, reduction, true, 0, self.root_depth)

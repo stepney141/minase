@@ -1,0 +1,14 @@
+--- a/crates/minase/src/search/alphabeta/searcher.rs
++++ b/crates/minase/src/search/alphabeta/searcher.rs
+@@ -176,7 +176,10 @@
+         minor_keys: [root_correction_keys.minor; MAX_PLY as usize + 1],
+         non_pawn_keys: [root_correction_keys.non_pawn; MAX_PLY as usize + 1],
+         static_evals: [0; MAX_PLY as usize + 1],
+-        correction: CorrectionTable::new(correction_values),
++        correction: {
++            if worker_index > 0 { correction_values.clear(); }
++            CorrectionTable::new(correction_values)
++        },
+         continuation_correction,
+         delta_margin: crate::eval::piece_values::pawn_value() * params::delta_margin() / 100,
+         qsearch_see_floor: qsearch_see_floor(

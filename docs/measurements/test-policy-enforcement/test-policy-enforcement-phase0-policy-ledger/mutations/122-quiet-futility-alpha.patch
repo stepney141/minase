@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/pruning.rs
++++ b/crates/minase/src/search/alphabeta/pruning.rs
+@@ -184,7 +184,7 @@
+             return None;
+         }
+         let value = self.futility_value(pawn, static_eval, alpha, lmr_depth);
+-        (value <= alpha).then_some(value)
++        (value <= alpha + 1).then_some(value)
+     }
+ }
+ 

@@ -19,7 +19,7 @@ done
 printf 'Testing without CUDA libraries (LD_LIBRARY_PATH=%s)\n' "${LD_LIBRARY_PATH-}"
 printf 'NVRTC and CUDA driver entries in the loader cache:\n'
 ldconfig -p | awk '/lib(nvrtc|cuda)\.so/ { print; found = 1 } END { if (!found) print "(none)" }'
-cargo test -p minase-trainer --lib -- --exact --ignored "${without_cuda_libraries[@]}"
+cargo nextest run -p minase-trainer --lib --run-ignored only -- --exact "${without_cuda_libraries[@]}"
 
 wheel_dir=$(mktemp -d)
 trap 'rm -rf -- "$wheel_dir"' EXIT
@@ -27,4 +27,4 @@ python3 scripts/ci/unpack_nvrtc_wheel.py tools/train/zero/uv.lock "$wheel_dir"
 nvrtc_dir="$wheel_dir/nvidia/cu13/lib"
 printf 'Testing with NVRTC from %s and no CUDA driver\n' "$nvrtc_dir"
 LD_LIBRARY_PATH="$nvrtc_dir${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
-    cargo test -p minase-trainer --lib -- --exact --ignored "$with_only_nvrtc"
+    cargo nextest run -p minase-trainer --lib --run-ignored only -- --exact "$with_only_nvrtc"

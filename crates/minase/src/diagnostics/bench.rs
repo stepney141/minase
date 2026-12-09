@@ -372,6 +372,10 @@ fn run_bench_positions(
         let snapshot = SearchSnapshot::from_game(&game).map_err(Error::Search)?;
         transposition_table.clear();
         histories.clear();
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "局面ごとのベンチマークを計時する"
+        )]
         let position_start = Instant::now();
         let result = search(
             nnue,
@@ -382,6 +386,7 @@ fn run_bench_positions(
             &mut histories,
         )
         .map_err(Error::Search)?;
+        #[expect(clippy::disallowed_methods, reason = "局面ごとの探索速度を報告する")]
         let elapsed = position_start.elapsed();
         // searchは全補助ワーカーをjoinして戻る。主ワーカー分も計測外で回収する。
         accumulators += nnue.take_accumulator_stats();

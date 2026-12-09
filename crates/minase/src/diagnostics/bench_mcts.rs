@@ -37,7 +37,7 @@
 //! 勝率から評価値への換算に使う勝率尺度はセッションの設定に依存するため、評価値をセンチポーン（cp）では出さず、根の表の`q`に勝率を示す。
 //!
 //! 比較する前に、両方の実行が終了コード0で終わり、`info string error:`の行がなく、15局面の`position`の行と`info string end`があることを確かめる。
-//! 同じ機械で同じ設定でビルドした2つのコミットの出力が、`elapsed-ms`と`sps`の値を除いて全行一致すれば、探索の結果は変わっていないと判定する。
+//! 同じ機械で同じ設定でビルドした2つのコミットの出力が、経過時間`elapsed-ms`、速度`sps`、および木の使用量`tree-bytes`を除いて全行一致すれば、探索の結果は変わっていないと判定する。
 //! softmax、対数、および平方根の浮動小数点の計算は機械や数学ライブラリによって変わり得るため、機械をまたいだ一致は求めない。
 //!
 //! 設計判断の理由は`docs/adr/run-bench-with-the-launched-search-and-detect-pv-mcts-regressions-with-a-hash-evaluator.md`にある。
@@ -163,7 +163,15 @@ pub(crate) fn run(
         let snapshot = SearchSnapshot::from_game(&game).map_err(Error::Snapshot)?;
         let mut driver = Driver::new(snapshot, config.capacity_bytes, DrawValue::SelfPlay)
             .map_err(Error::Driver)?;
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "ベンチマークの探索に実時間の時計を渡す"
+        )]
         let clock = MonotonicClock::new();
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "局面ごとのベンチマークを計時する"
+        )]
         let start = Instant::now();
         let stop = mcts::run(
             &mut driver,
@@ -180,6 +188,7 @@ pub(crate) fn run(
             None,
         )
         .map_err(Error::from)?;
+        #[expect(clippy::disallowed_methods, reason = "局面ごとの探索速度を報告する")]
         let elapsed = start.elapsed();
         total_elapsed += elapsed;
         total_simulations += driver.simulations();

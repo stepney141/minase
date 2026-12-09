@@ -162,7 +162,7 @@
 | 判断の処理を切り出し、エラーに型を付けてテストできるようにする | [plans/archived/extract-decisions-and-type-errors.md](plans/archived/extract-decisions-and-type-errors.md) | 完了（採用） | 2026年12月3日 |
 | テストの道具と実行環境を直す | [plans/archived/test-tooling-and-environments.md](plans/archived/test-tooling-and-environments.md) | 完了（採用） | 2026年12月9日 |
 | テストを判断のある段で検査する形に直す | [plans/archived/test-granularity-fixes.md](plans/archived/test-granularity-fixes.md) | 完了（採用） | 2026年12月3日 |
-| テストの方針を既定値と機械的な検査で強制する | [plans/test-policy-enforcement.md](plans/test-policy-enforcement.md) | 進行中 | |
+| テストの方針を既定値と機械的な検査で強制する | [plans/archived/test-policy-enforcement.md](plans/archived/test-policy-enforcement.md) | 完了（採用） | 2026年12月10日 |
 | A型のNNUEの損失、勝率尺度、およびLayerStack構造の見直し | [plans/nnue-loss-and-layerstack-revision.md](plans/nnue-loss-and-layerstack-revision.md) | 起案 | |
 | lintの抑制の理由、最小対応版、および学習器のunsafeの範囲を検査で強制する | [plans/archived/lint-reasons-msrv-and-trainer-unsafe.md](plans/archived/lint-reasons-msrv-and-trainer-unsafe.md) | 完了（採用） | 2026年12月9日 |
 | 本番のコードからテスト専用の項目を取り除き、再発を検査で防ぐ | [plans/remove-test-only-code-from-production.md](plans/remove-test-only-code-from-production.md) | 起案 | |
@@ -264,8 +264,7 @@ NNUEの世代反復は2026年11月25日に中断して閉じたので、2回目�
 
 ### テスト
 
-- [テストの方針を既定値と機械的な検査で強制する設計書](plans/test-policy-enforcement.md)は、2026年12月9日に着手し、設計書のブランチで進めている。子プロセスのテストの既定値、時計の読み取りと待機の禁止、CIのジョブの時間の上限、探索結果を変えないと申告したコミットのbenchの出力を変更前と比べる検査、棋力測定で選ぶ方策の数値例を固定するテストの廃止、および凍結した測定スクリプトのテストの棚卸しからの除外を扱う。
-- [本番のコードからテスト専用の項目を取り除き、再発を検査で防ぐ設計書](plans/remove-test-only-code-from-production.md)は起案の段階であり、上の設計書がmasterへマージされた後に始める。CIにジョブを足すので、上の設計書の規則に従って、足すジョブに時間の上限を付ける。
+- [本番のコードからテスト専用の項目を取り除き、再発を検査で防ぐ設計書](plans/remove-test-only-code-from-production.md)は起案の段階であり、依存していた[テストの方針を既定値と機械的な検査で強制する設計書](plans/archived/test-policy-enforcement.md)が完了したので、始められる。CIにジョブを足すので、[テストの手引き](guides/testing-minase-rules.md)の規則に従って、足すジョブに時間の上限を付ける。
 
 ### 配備
 

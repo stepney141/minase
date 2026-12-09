@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/pruning.rs
++++ b/crates/minase/src/search/alphabeta/pruning.rs
+@@ -643,7 +643,7 @@
+ ///
+ /// 積は`i64`で計算し、`4096 × 1024`で1回だけ割る（src/search.cpp:1381）。
+ pub(super) fn lmr_history_adjustment(stat_score: i32, coefficient: i32) -> i32 {
+-    i32::try_from(i64::from(stat_score) * i64::from(coefficient) * 100 / (4096 * 1024))
++    i32::try_from(i64::from(stat_score) * i64::from(coefficient) * 100 / (3072 * 1024))
+         .expect("LMR history adjustment must fit i32")
+ }
+ 

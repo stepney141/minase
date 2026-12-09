@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/ordering.rs
++++ b/crates/minase/src/search/alphabeta/ordering.rs
+@@ -295,7 +295,7 @@
+ 
+     /// 探索済みの静かな手1つ分を逓減した値を返す（Stockfish src/search.cpp:2018-2022）。
+     pub(super) fn decay_quiet_malus(self, malus: i32) -> i32 {
+-        scaled_history_value(malus, self.malus_decay)
++        scaled_history_value(malus, self.malus_decay * 95 / 100)
+     }
+ }
+ 

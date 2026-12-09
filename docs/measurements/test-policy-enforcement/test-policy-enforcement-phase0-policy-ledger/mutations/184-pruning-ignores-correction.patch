@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/negamax.rs
++++ b/crates/minase/src/search/alphabeta/negamax.rs
+@@ -263,7 +263,7 @@
+         self.update_eval_difference_histories(ply, static_eval, self.tt_hits[ply as usize]);
+         let mut improving = improving(&self.static_evals, static_eval, ply);
+         let eval = pruning_eval(
+-            static_eval,
++            raw,
+             tt_hit
+                 .and_then(|hit| hit.value)
+                 .map(|value| (value.score, value.bound)),

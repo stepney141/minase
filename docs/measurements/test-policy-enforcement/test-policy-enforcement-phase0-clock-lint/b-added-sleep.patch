@@ -1,0 +1,69 @@
+diff --git a/crates/minase-core/src/lib.rs b/crates/minase-core/src/lib.rs
+index 951696ff..5f0e14c6 100644
+--- a/crates/minase-core/src/lib.rs
++++ b/crates/minase-core/src/lib.rs
+@@ -1,3 +1,5 @@
++#![forbid(clippy::disallowed_methods)]
++
+ //! Rules, board representation, move generation, adjudication, and notation for chu shogi.
+ //!
+ //! `minase-core` implements the rules layer of the [Minase](https://github.com/stepney141/minase)
+diff --git a/crates/minase/src/diagnostics/bench_mcts.rs b/crates/minase/src/diagnostics/bench_mcts.rs
+index b66b29b7..beff776b 100644
+--- a/crates/minase/src/diagnostics/bench_mcts.rs
++++ b/crates/minase/src/diagnostics/bench_mcts.rs
+@@ -163,7 +163,9 @@ pub(crate) fn run(
+         let snapshot = SearchSnapshot::from_game(&game).map_err(Error::Snapshot)?;
+         let mut driver = Driver::new(snapshot, config.capacity_bytes, DrawValue::SelfPlay)
+             .map_err(Error::Driver)?;
++        #[expect(clippy::disallowed_methods, reason = "Use the live search clock in the benchmark")]
+         let clock = MonotonicClock::new();
++        #[expect(clippy::disallowed_methods, reason = "Start the benchmark measurement")]
+         let start = Instant::now();
+         let stop = mcts::run(
+             &mut driver,
+@@ -180,6 +182,7 @@ pub(crate) fn run(
+             None,
+         )
+         .map_err(Error::from)?;
++        #[expect(clippy::disallowed_methods, reason = "Read the benchmark measurement")]
+         let elapsed = start.elapsed();
+         total_elapsed += elapsed;
+         total_simulations += driver.simulations();
+diff --git a/crates/minase/src/diagnostics/perft.rs b/crates/minase/src/diagnostics/perft.rs
+index 9cd57ff6..22150ab1 100644
+--- a/crates/minase/src/diagnostics/perft.rs
++++ b/crates/minase/src/diagnostics/perft.rs
+@@ -206,7 +206,11 @@ pub fn run(
+     output: &mut dyn FnMut(&str) -> io::Result<()>,
+ ) -> Result<(), Error> {
+     let generator = MoveGenerator::new(rules);
+-    let start = Instant::now();
++    #[expect(clippy::disallowed_methods, reason = "Start measuring perft throughput")]
++    let start = {
++        std::thread::sleep(std::time::Duration::ZERO);
++        Instant::now()
++    };
+     let depth = usize::try_from(arguments.depth).map_err(Error::DepthOverflow)?;
+     let mut counts = empty_counts(depth)?;
+     if arguments.divide {
+diff --git a/crates/minase/src/search/clock.rs b/crates/minase/src/search/clock.rs
+index 3cf5e05c..ae1b6bf3 100644
+--- a/crates/minase/src/search/clock.rs
++++ b/crates/minase/src/search/clock.rs
+@@ -14,6 +14,7 @@ pub(crate) struct MonotonicClock {
+ }
+ 
+ impl MonotonicClock {
++    #[expect(clippy::disallowed_methods, reason = "Anchor the live search clock")]
+     pub(crate) fn new() -> Self {
+         Self {
+             started: Instant::now(),
+@@ -22,6 +23,7 @@ impl MonotonicClock {
+ }
+ 
+ impl SearchClock for MonotonicClock {
++    #[expect(clippy::disallowed_methods, reason = "Report elapsed live search time")]
+     fn elapsed(&self) -> Duration {
+         self.started.elapsed()
+     }

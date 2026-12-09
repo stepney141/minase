@@ -1,0 +1,13 @@
+diff --git a/crates/minase/src/search/params.rs b/crates/minase/src/search/params.rs
+index ea890199..730224cd 100644
+--- a/crates/minase/src/search/params.rs
++++ b/crates/minase/src/search/params.rs
+@@ -206,7 +206,7 @@ parameters! {
+     /// reverse futilityのmultの定数。単位は歩兵価値に対する百分率である。
+     /// Stockfishは45/208で22（src/search.cpp:1025）、YaneuraOuは76/90で84である。
+     /// 開始値はStockfishの値を換算した値であり、SPSAで未調整である。
+-    ReverseFutilityMultBase(reverse_futility_mult_base): 271, 0, 450;
++    ReverseFutilityMultBase(reverse_futility_mult_base): 450, 0, 450;
+     /// reverse futilityのmultの深さ1あたりの増分。単位は歩兵価値に対する百分率である。
+     /// Stockfishは4/208で2（src/search.cpp:1025）、YaneuraOuは深さの項を持たず0である。
+     /// 開始値はStockfishの値を換算した値であり、SPSAで未調整である。

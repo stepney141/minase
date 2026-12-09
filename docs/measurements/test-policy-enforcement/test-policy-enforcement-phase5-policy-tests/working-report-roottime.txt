@@ -1,0 +1,372 @@
+# フェーズ5: 根の探索、MultiPV、時間管理のテスト
+
+`alphabeta/tests/{root,time,ponder,multipv}.rs` と `budget/tests.rs` を変更した。`alphabeta/tests/team.rs` の対象テストは変更せずに残した。本番コード、調整シナリオ、共有補助には恒久的な変更を加えていない。
+
+## テスト台帳
+
+| ファイル | 台帳のテスト | 結果 |
+|---|---|---|
+| root | `initial_aspiration_delta_adds_constant_and_absolute_score_terms` | 消した。符号対称性を `initial_aspiration_delta_is_symmetric_for_signed_score` へ移した。 |
+| root | `initial_aspiration_delta_truncates_each_term_before_adding` | 消した。 |
+| root | `completed_fail_high_sets_recovery_from_the_failure_count` | 消した。 |
+| root | `increase_depth_reduction_uses_three_quarters_of_the_next_count` | 消した。 |
+| root | `subsequent_root_move_stats_update_caps_weights_and_rounds_down` | 数値を外した。`subsequent_root_move_stats_accumulate_effort_without_overflow` へ改名した。累積値と平均が入力の範囲内であることを確かめる。 |
+| root | `best_move_change_count_includes_each_aspiration_retry_and_is_taken_once` | 数値を外した。二番手が初回と再探索で一度ずつ改善する窓を用意し、記録と消費を確かめる。 |
+| root | `iteration_sets_seek_mate_from_previous_score_before_window_research` | 数値を外した。直前の確定値と窓を決める平均値が異なる入力、および確定値の欠測を使う。 |
+| root | `initial_aspiration_delta_uses_i64_for_largest_valid_products` | 数値を外した。有効な大入力を使い、評価値の項があると正の半幅が広がることを確かめる。 |
+| root | `aspiration_growth_increases_small_deltas` | 数値を外した。調整ビルドで小さな正の幅の拡大を確かめる。 |
+| root | `fail_high_reduction_decreases_each_retry_and_fail_low_resets_the_count` | 数値を外した。二連続の減深とfail-low後のリセットを確かめる。 |
+| root | `fail_high_recovery_decays_at_iteration_start_and_is_preserved_without_fail_high` | 数値を外した。持ち越しの減衰と窓への適用、下限での飽和を確かめる。 |
+| root | `window_depth_combines_fail_high_recovery_and_increase_depth_reductions` | 数値を外した。二つの減深条件を片方ずつ外した対照と窓深さの下限を使う。 |
+| root | `iteration_uses_signed_square_average_to_set_initial_window_width` | 数値を外した。引き分け値が初期窓の端に等しい場合と、二乗平均の項で窓の中に入る場合を比べる。 |
+| root | `aspiration_fail_low_moves_both_edges_from_the_failed_score` | 数値を外した。最終の半幅でなく失敗値と元の窓から両端を確かめる。通常ビルドでも実行する。 |
+| root | `aspiration_fail_high_keeps_the_larger_original_alpha` | 数値を外した。最終の半幅でなく失敗値と元の窓から両端を確かめる。通常ビルドでも実行する。 |
+| root | `aspiration_alternating_edge_scores_eventually_fall_inside_the_window` | 数値を外した。反復の回数ではなく、窓の拡大と終了を確かめる。 |
+| root | `aspiration_large_delta_reaches_full_window_within_three_failures` | 数値を外した。`aspiration_large_delta_reaches_full_window` へ改名した。負側の反復帯ちょうどで無限化することと全幅への進捗を確かめる。 |
+| root | `iteration_applies_decayed_recovery_to_the_first_window_depth` | 数値を外した。持ち越しの有無で置換表に保存する窓の深さを比べる。 |
+| root | `completed_fail_high_keeps_iteration_depth_and_sets_recovery` | 数値を外した。完了深さと置換表の下界を保ったまま正の持ち越しを設定することを確かめる。 |
+| root | `fail_low_only_keeps_the_decayed_recovery` | 数値を外した。開始時に減衰した値を加算せず持ち越すことを確かめる。 |
+| root | `aspiration_researches_scores_equal_to_either_edge` | 数値を外した。全幅で窓外れしない場合と比べ、再探索、完了済みの根の記録、および置換表の下界を確かめる。 |
+| root | `initial_aspiration_delta_worker_term_repeats_every_eight_workers` | 残した。 |
+| multipv | `multipv_secondary_search_preserves_root_records_and_change_count` | 数値を外した。補正の更新前後を実際の表で比べる。副変化の二番手が一番手を上回る対照を足し、副変化で変更回数が増えないことを検査する。 |
+| team | `auxiliary_depth_sequences_follow_the_worker_period_and_include_the_limit` | 残した。 |
+| time | `auxiliary_worker_counts_only_the_iterations_it_starts` | 数値を外した。ADRの列で実際に始めた反復の回数を使う場合の窓深さと、保存された深さを比べる。 |
+| time | `falling_eval_factor_uses_one_truncating_division_and_fixed_bounds` | 数値を外した。`falling_eval_factor_stays_bounded_at_signed_extremes` へ改名した。欠測でない両符号の極値を通し、上下限と欠測時の上限を因子の選定値から分離した。 |
+| time | `best_move_stability_factor_uses_fixed_bounds_and_floor_division` | 消した。 |
+| time | `best_move_instability_factor_divides_by_workers_and_rounds_down` | 消した。 |
+| time | `best_move_change_accumulator_decays_before_adding_completed_changes` | 消した。 |
+| time | `best_move_effort_ratio_scales_nodes_and_uses_one_for_zero_total` | 数値を外した。`best_move_effort_ratio_handles_zero_total` へ改名した。分母1の対照と大小関係を使う。 |
+| time | `best_move_effort_factor_uses_fixed_bounds_and_truncates_toward_zero` | 消した。 |
+| time | `falling_eval_ring_uses_previous_score_then_the_value_from_four_iterations_ago` | 数値を外した。前探索の値だけ、または最初の完了反復の値だけが異なる入力で参照する反復を確かめる。 |
+| time | `scaled_soft_time_handles_multiple_and_saturating_factors` | 残した。 |
+| time | `ponder_bonus_adds_one_quarter_with_floor_and_hard_cap` | 残した。 |
+| time | `increase_depth_uses_half_of_unclamped_scaled_time_without_rounding` | 残した。 |
+| time | `single_root_move_caps_scaled_soft_time_after_factor_product` | 残した。 |
+| time | `increase_depth_uses_the_refreshed_iteration_boundary_time` | 数値を外した。候補1手での上限の半分を進捗通知の前後でまたぎ、実際の窓が浅くなることを確かめる。 |
+| time | `increase_depth_state_resets_and_preserves_main_progress_depths` | 数値を外した。候補1手での上限の半分を超えて始めた窓と、次の探索を始めたときの窓を比較する。 |
+| time | `ponder_then_normal_search_uses_the_carried_bonus` | 残した。 |
+| ponder | `scaled_ponder_budget_reaches_the_post_hit_iteration_boundary` | 数値を外した。基礎softちょうどで次の反復に進めることを確かめる。 |
+| ponder | `scaled_ponder_budget_reaches_the_in_iteration_hit_recheck` | 数値を外した。予測が基礎softをわずかに超える時点で的中させ、伸縮後は反復を完了できることを確かめる。 |
+| budget | `time_advantage_factor_uses_remaining_time_difference_and_floor_division` | 数値を外した。`time_advantage_factor_is_neutral_unless_behind_with_nonzero_coefficient` に改名した。中立と減少の関係を確かめる。 |
+| budget | `depth_and_node_limited_clocks_apply_time_advantage` | 数値を外した。残り時間の差だけを変え、深さ・ノード制限の組ごとにsoftとhardの短縮を確認する。 |
+
+`best_move_stability_uses_previous_search_reduction` を追加した。今回の短縮率の初期値が中立であることを、環状配列のテストから移した。今回の候補手と係数を変えず、前回の短縮率だけを変えたとき、時間因子が変わり今回の短縮率は同じであることを確かめる。
+
+`best_move_effort_scaling_ignores_shared_auxiliary_nodes` のシグネチャを保ち、調整子プロセスの係数で有効なsoft境界を作ったうえで、共有ノード数だけが異なる対照にした。`tuning.rs` の呼び出しを変更する必要はない。`mod.rs` の共有補助は編集していない。
+
+## 受入確認
+
+- `cargo fmt --all --check` と、通常および調整ビルドの `cargo clippy -p minase --all-targets -- -D warnings` は合格。共有補助の未使用警告はなかった。
+- 通常の `cargo nextest run -p minase --lib` は1156件、`scripts/ci/run_feature_only_tests.sh` は60件合格。
+- `cargo nextest list` は通常1161件から1157件、調整1222件から1216件になった。前後差は、台帳表に記した8件の削除・2件の追加・5件の改名、および通常ビルドへの窓端2件の追加のみ。
+
+## 変異の結果
+
+変異を単独で当て、通常と調整の両方で `cargo test -p minase --lib --no-run` を実行した。測定はデバッグ情報を無効にし、最適化水準は0または1とした。通常は担当の全テスト、調整は同じ範囲または調整限定テストをlibtestで実行した。変異177と50では担当の補助を呼ぶ調整子プロセスも個別に実行した。未実行・ビルドエラー・300秒の上限は検出に含めない。ログは `mutation-logs/` にある。
+
+| 番号 | 構成 | 期待 | 結果 | 失敗したテスト |
+|---|---|---|---|---|
+| baseline | default | 失敗なし | 合格 | なし |
+| baseline | tuning | 失敗なし | 合格 | なし |
+| 01 | default | 失敗なし | 合格 | なし |
+| 01 | tuning | 失敗なし | 合格 | なし |
+| 02 | default | 失敗なし | 合格 | なし |
+| 02 | tuning | 失敗なし | 合格 | なし |
+| 03 | default | 失敗なし | 合格 | なし |
+| 03 | tuning | 失敗なし | 合格 | なし |
+| 04 | default | 失敗なし | 合格 | なし |
+| 04 | tuning | 失敗なし | 合格 | なし |
+| 05 | default | 失敗なし | 合格 | なし |
+| 05 | tuning | 失敗なし | 合格 | なし |
+| 06 | default | 失敗なし | 合格 | なし |
+| 06 | tuning | 失敗なし | 合格 | なし |
+| 07 | default | 失敗なし | 合格 | なし |
+| 07 | tuning | 失敗なし | 合格 | なし |
+| 08 | default | 失敗なし | 合格 | なし |
+| 08 | tuning | 失敗なし | 合格 | なし |
+| 09 | default | 失敗なし | 合格 | なし |
+| 09 | tuning | 失敗なし | 合格 | なし |
+| 10 | default | 失敗なし | 合格 | なし |
+| 10 | tuning | 失敗なし | 合格 | なし |
+| 11 | default | 失敗なし | 合格 | なし |
+| 11 | tuning | 失敗なし | 合格 | なし |
+| 12 | default | 失敗なし | 合格 | なし |
+| 12 | tuning | 失敗なし | 合格 | なし |
+| 13 | default | 失敗なし | 合格 | なし |
+| 13 | tuning | 失敗なし | 合格 | なし |
+| 14 | default | 失敗なし | 合格 | なし |
+| 14 | tuning | 失敗なし | 合格 | なし |
+| 15 | default | 失敗なし | 合格 | なし |
+| 15 | tuning | 失敗なし | 合格 | なし |
+| 16 | default | 失敗なし | 合格 | なし |
+| 16 | tuning | 失敗なし | 合格 | なし |
+| 17 | default | 失敗なし | 合格 | なし |
+| 17 | tuning | 失敗なし | 合格 | なし |
+| 18 | default | 失敗なし | 合格 | なし |
+| 18 | tuning | 失敗なし | 合格 | なし |
+| 19 | default | 失敗なし | 合格 | なし |
+| 19 | tuning | 失敗なし | 合格 | なし |
+| 20 | default | 失敗なし | 合格 | なし |
+| 20 | tuning | 失敗なし | 合格 | なし |
+| 21 | default | 失敗なし | 合格 | なし |
+| 21 | tuning | 失敗なし | 合格 | なし |
+| 22 | default | 失敗なし | 合格 | なし |
+| 22 | tuning | 失敗なし | 合格 | なし |
+| 23 | default | 失敗なし | 合格 | なし |
+| 23 | tuning | 失敗なし | 合格 | なし |
+| 24 | default | 失敗なし | 合格 | なし |
+| 24 | tuning | 失敗なし | 合格 | なし |
+| 25 | default | 失敗なし | 合格 | なし |
+| 25 | tuning | 失敗なし | 合格 | なし |
+| 26 | default | 失敗なし | 合格 | なし |
+| 26 | tuning | 失敗なし | 合格 | なし |
+| 27 | default | 失敗なし | 合格 | なし |
+| 27 | tuning | 失敗なし | 合格 | なし |
+| 28 | default | 失敗なし | 合格 | なし |
+| 28 | tuning | 失敗なし | 合格 | なし |
+| 29 | default | 失敗なし | 合格 | なし |
+| 29 | tuning | 失敗なし | 合格 | なし |
+| 30 | default | 失敗なし | 合格 | なし |
+| 30 | tuning | 失敗なし | 合格 | なし |
+| 31 | default | 失敗なし | 合格 | なし |
+| 31 | tuning | 失敗なし | 合格 | なし |
+| 32 | default | 失敗なし | 合格 | なし |
+| 32 | tuning | 失敗なし | 合格 | なし |
+| 33 | default | 失敗なし | 合格 | なし |
+| 33 | tuning | 失敗なし | 合格 | なし |
+| 34 | default | 失敗なし | 合格 | なし |
+| 34 | tuning | 失敗なし | 合格 | なし |
+| 35 | default | 失敗なし | 合格 | なし |
+| 35 | tuning | 失敗なし | 合格 | なし |
+| 36 | default | 失敗なし | 合格 | なし |
+| 36 | tuning | 失敗なし | 合格 | なし |
+| 37 | default | 失敗なし | 合格 | なし |
+| 37 | tuning | 失敗なし | 合格 | なし |
+| 38 | default | 失敗なし | 合格 | なし |
+| 38 | tuning | 失敗なし | 合格 | なし |
+| 39 | default | 失敗なし | 合格 | なし |
+| 39 | tuning | 失敗なし | 合格 | なし |
+| 40 | default | 失敗なし | 合格 | なし |
+| 40 | tuning | 失敗なし | 合格 | なし |
+| 41 | default | 失敗なし | 合格 | なし |
+| 41 | tuning | 失敗なし | 合格 | なし |
+| 42 | default | 失敗なし | 合格 | なし |
+| 42 | tuning | 失敗なし | 合格 | なし |
+| 43 | default | 失敗なし | 合格 | なし |
+| 43 | tuning | 失敗なし | 合格 | なし |
+| 44 | default | 失敗なし | 合格 | なし |
+| 44 | tuning | 失敗なし | 合格 | なし |
+| 45 | default | 失敗なし | 合格 | なし |
+| 45 | tuning | 失敗なし | 合格 | なし |
+| 46 | default | 失敗なし | 合格 | なし |
+| 46 | tuning | 失敗なし | 合格 | なし |
+| 47 | default | 失敗なし | 合格 | なし |
+| 47 | tuning | 失敗なし | 合格 | なし |
+| 48 | default | 失敗なし | 合格 | なし |
+| 48 | tuning | 失敗なし | 合格 | なし |
+| 49 | default | 失敗なし | 合格 | なし |
+| 49 | tuning | 失敗なし | 合格 | なし |
+| 50 | default | 失敗なし | 合格 | なし |
+| 50 | tuning | 失敗なし | 合格 | なし |
+| 51 | default | 失敗なし | 合格 | なし |
+| 51 | tuning | 失敗なし | 合格 | なし |
+| 52 | default | 失敗なし | 合格 | なし |
+| 52 | tuning | 失敗なし | 合格 | なし |
+| 53 | default | 失敗なし | 合格 | なし |
+| 53 | tuning | 失敗なし | 合格 | なし |
+| 54 | default | 失敗なし | 合格 | なし |
+| 54 | tuning | 失敗なし | 合格 | なし |
+| 55 | default | 失敗なし | 合格 | なし |
+| 55 | tuning | 失敗なし | 合格 | なし |
+| 56 | default | 失敗なし | 合格 | なし |
+| 56 | tuning | 失敗なし | 合格 | なし |
+| 57 | default | 失敗なし | 合格 | なし |
+| 57 | tuning | 失敗なし | 合格 | なし |
+| 58 | default | 失敗なし | 合格 | なし |
+| 58 | tuning | 失敗なし | 合格 | なし |
+| 59 | default | 失敗なし | 合格 | なし |
+| 59 | tuning | 失敗なし | 合格 | なし |
+| 60 | default | 失敗なし | 合格 | なし |
+| 60 | tuning | 失敗なし | 合格 | なし |
+| 61 | default | 失敗なし | 合格 | なし |
+| 61 | tuning | 失敗なし | 合格 | なし |
+| 62 | default | 失敗なし | 合格 | なし |
+| 62 | tuning | 失敗なし | 合格 | なし |
+| 63 | default | 失敗なし | 合格 | なし |
+| 63 | tuning | 失敗なし | 合格 | なし |
+| 64 | default | 失敗なし | 合格 | なし |
+| 64 | tuning | 失敗なし | 合格 | なし |
+| 65 | default | 失敗なし | 合格 | なし |
+| 65 | tuning | 失敗なし | 合格 | なし |
+| 66 | default | 失敗なし | 合格 | なし |
+| 66 | tuning | 失敗なし | 合格 | なし |
+| 67 | default | 失敗なし | 合格 | なし |
+| 67 | tuning | 失敗なし | 合格 | なし |
+| 68 | default | 失敗なし | 合格 | なし |
+| 68 | tuning | 失敗なし | 合格 | なし |
+| 69 | default | 失敗なし | 合格 | なし |
+| 69 | tuning | 失敗なし | 合格 | なし |
+| 70 | default | 失敗なし | 合格 | なし |
+| 70 | tuning | 失敗なし | 合格 | なし |
+| 71 | default | 失敗なし | 合格 | なし |
+| 71 | tuning | 失敗なし | 合格 | なし |
+| 72 | default | 失敗なし | 合格 | なし |
+| 72 | tuning | 失敗なし | 合格 | なし |
+| 73 | default | 失敗なし | 合格 | なし |
+| 73 | tuning | 失敗なし | 合格 | なし |
+| 103 | default | initial_aspiration_delta_is_symmetric_for_signed_score | 検出 | initial_aspiration_delta_is_symmetric_for_signed_score |
+| 103 | tuning | initial_aspiration_delta_is_symmetric_for_signed_score | 検出 | initial_aspiration_delta_is_symmetric_for_signed_score |
+| 104 | default | initial_aspiration_delta_worker_term_repeats_every_eight_workers | 検出 | initial_aspiration_delta_worker_term_repeats_every_eight_workers |
+| 104 | tuning | initial_aspiration_delta_worker_term_repeats_every_eight_workers | 検出 | initial_aspiration_delta_worker_term_repeats_every_eight_workers |
+| 105 | default | auxiliary_depth_sequences_follow_the_worker_period_and_include_the_limit | 検出 | auxiliary_depth_sequences_follow_the_worker_period_and_include_the_limit、auxiliary_worker_counts_only_the_iterations_it_starts、ponder_team_adopts_completed_auxiliary_result_after_main_recheck |
+| 105 | tuning | auxiliary_depth_sequences_follow_the_worker_period_and_include_the_limit | 検出 | auxiliary_depth_sequences_follow_the_worker_period_and_include_the_limit、auxiliary_worker_counts_only_the_iterations_it_starts、ponder_team_adopts_completed_auxiliary_result_after_main_recheck |
+| 106 | default | single_root_move_caps_scaled_soft_time_after_factor_product | 検出 | increase_depth_state_resets_and_preserves_main_progress_depths、increase_depth_uses_the_refreshed_iteration_boundary_time、single_root_move_caps_scaled_soft_time_after_factor_product |
+| 106 | tuning | single_root_move_caps_scaled_soft_time_after_factor_product | 検出 | increase_depth_state_resets_and_preserves_main_progress_depths、increase_depth_uses_the_refreshed_iteration_boundary_time、single_root_move_caps_scaled_soft_time_after_factor_product |
+| 107 | default | increase_depth_uses_half_of_unclamped_scaled_time_without_rounding | 検出 | increase_depth_state_resets_and_preserves_main_progress_depths、increase_depth_uses_half_of_unclamped_scaled_time_without_rounding、increase_depth_uses_the_refreshed_iteration_boundary_time |
+| 107 | tuning | increase_depth_uses_half_of_unclamped_scaled_time_without_rounding | 検出 | increase_depth_state_resets_and_preserves_main_progress_depths、increase_depth_uses_half_of_unclamped_scaled_time_without_rounding、increase_depth_uses_the_refreshed_iteration_boundary_time |
+| 138 | default | falling_eval_factor_stays_bounded_at_signed_extremes | 検出 | falling_eval_factor_stays_bounded_at_signed_extremes |
+| 138 | tuning | falling_eval_factor_stays_bounded_at_signed_extremes | 検出 | falling_eval_factor_stays_bounded_at_signed_extremes |
+| 139 | default | falling_eval_ring_uses_previous_score_then_the_value_from_four_iterations_ago | 検出 | falling_eval_ring_uses_previous_score_then_the_value_from_four_iterations_ago |
+| 139 | tuning | falling_eval_ring_uses_previous_score_then_the_value_from_four_iterations_ago | 検出 | falling_eval_ring_uses_previous_score_then_the_value_from_four_iterations_ago |
+| 140 | default | best_move_effort_ratio_handles_zero_total | 検出 | best_move_effort_ratio_handles_zero_total、mate_early_stop_stops_a_timed_search_inside_the_budget、ponder_mate_stop_waits_for_hit_and_stops_before_the_next_iteration |
+| 140 | tuning | best_move_effort_ratio_handles_zero_total | 検出 | best_move_effort_ratio_handles_zero_total、mate_early_stop_stops_a_timed_search_inside_the_budget、ponder_mate_stop_waits_for_hit_and_stops_before_the_next_iteration |
+| 141 | default | time_advantage_factor_is_neutral_unless_behind_with_nonzero_coefficient | 検出 | time_advantage_factor_is_neutral_unless_behind_with_nonzero_coefficient |
+| 141 | tuning | time_advantage_factor_is_neutral_unless_behind_with_nonzero_coefficient | 検出 | time_advantage_factor_is_neutral_unless_behind_with_nonzero_coefficient |
+| 142 | default | depth_and_node_limited_clocks_apply_time_advantage | 検出 | depth_and_node_limited_clocks_apply_time_advantage |
+| 142 | tuning | depth_and_node_limited_clocks_apply_time_advantage | 検出 | depth_and_node_limited_clocks_apply_time_advantage |
+| 143 | default | scaled_soft_time_handles_multiple_and_saturating_factors | 検出 | scaled_soft_time_handles_multiple_and_saturating_factors、single_root_move_caps_scaled_soft_time_after_factor_product |
+| 143 | tuning | scaled_soft_time_handles_multiple_and_saturating_factors | 検出 | scaled_soft_time_handles_multiple_and_saturating_factors、single_root_move_caps_scaled_soft_time_after_factor_product |
+| 144 | default | ponder_bonus_adds_one_quarter_with_floor_and_hard_cap | 検出 | ponder_bonus_adds_one_quarter_with_floor_and_hard_cap |
+| 144 | tuning | ponder_bonus_adds_one_quarter_with_floor_and_hard_cap | 検出 | ponder_bonus_adds_one_quarter_with_floor_and_hard_cap |
+| 145 | default | 対象なし | 対象なし | なし |
+| 145 | tuning | aspiration_growth_increases_small_deltas、aspiration_alternating_edge_scores_eventually_fall_inside_the_window | 検出 | aspiration_alternating_edge_scores_eventually_fall_inside_the_window、aspiration_growth_increases_small_deltas |
+| 146 | default | fail_high_reduction_decreases_each_retry_and_fail_low_resets_the_count | 検出 | fail_high_reduction_decreases_each_retry_and_fail_low_resets_the_count |
+| 146 | tuning | fail_high_reduction_decreases_each_retry_and_fail_low_resets_the_count | 検出 | fail_high_reduction_decreases_each_retry_and_fail_low_resets_the_count |
+| 147 | default | aspiration_fail_low_moves_both_edges_from_the_failed_score | 検出 | aspiration_fail_low_moves_both_edges_from_the_failed_score、aspiration_researches_scores_equal_to_either_edge、aspiration_window_endpoints_use_i64_before_normalization |
+| 147 | tuning | aspiration_fail_low_moves_both_edges_from_the_failed_score | 検出 | aspiration_fail_low_moves_both_edges_from_the_failed_score、aspiration_researches_scores_equal_to_either_edge、aspiration_window_endpoints_use_i64_before_normalization |
+| 148 | default | aspiration_fail_high_keeps_the_larger_original_alpha | 検出 | aspiration_fail_high_keeps_the_larger_original_alpha、aspiration_window_endpoints_use_i64_before_normalization |
+| 148 | tuning | aspiration_fail_high_keeps_the_larger_original_alpha | 検出 | aspiration_fail_high_keeps_the_larger_original_alpha、aspiration_window_endpoints_use_i64_before_normalization |
+| 149 | default | initial_aspiration_delta_uses_i64_for_largest_valid_products | 検出 | initial_aspiration_delta_uses_i64_for_largest_valid_products、multipv_two_royal_captures_precede_an_ordinary_line、ponder_mate_stop_waits_for_hit_and_stops_before_the_next_iteration |
+| 149 | tuning | initial_aspiration_delta_uses_i64_for_largest_valid_products | 検出 | initial_aspiration_delta_uses_i64_for_largest_valid_products、multipv_two_royal_captures_precede_an_ordinary_line、ponder_mate_stop_waits_for_hit_and_stops_before_the_next_iteration |
+| 150 | default | iteration_sets_seek_mate_from_previous_score_before_window_research | 検出 | iteration_sets_seek_mate_from_previous_score_before_window_research |
+| 150 | tuning | iteration_sets_seek_mate_from_previous_score_before_window_research | 検出 | iteration_sets_seek_mate_from_previous_score_before_window_research |
+| 163 | default | subsequent_root_move_stats_accumulate_effort_without_overflow | 検出 | root_move_stats_accumulate_by_move_across_window_research、subsequent_root_move_stats_accumulate_effort_without_overflow |
+| 163 | tuning | subsequent_root_move_stats_accumulate_effort_without_overflow | 検出 | root_move_stats_accumulate_by_move_across_window_research、subsequent_root_move_stats_accumulate_effort_without_overflow |
+| 164 | default | best_move_change_count_includes_each_aspiration_retry_and_is_taken_once | 検出 | best_move_change_count_includes_each_aspiration_retry_and_is_taken_once |
+| 164 | tuning | best_move_change_count_includes_each_aspiration_retry_and_is_taken_once | 検出 | best_move_change_count_includes_each_aspiration_retry_and_is_taken_once |
+| 165 | default | multipv_secondary_search_preserves_root_records_and_change_count | 検出 | multipv_secondary_root_does_not_count_a_later_winning_move、multipv_secondary_search_preserves_root_records_and_change_count |
+| 165 | tuning | multipv_secondary_search_preserves_root_records_and_change_count | 検出 | multipv_secondary_root_does_not_count_a_later_winning_move、multipv_secondary_search_preserves_root_records_and_change_count |
+| 166 | default | aspiration_researches_scores_equal_to_either_edge | 検出 | aspiration_researches_scores_equal_to_either_edge |
+| 166 | tuning | aspiration_researches_scores_equal_to_either_edge | 検出 | aspiration_researches_scores_equal_to_either_edge、iteration_uses_signed_square_average_to_set_initial_window_width |
+| 167 | default | iteration_applies_decayed_recovery_to_the_first_window_depth、window_depth_combines_fail_high_recovery_and_increase_depth_reductions | 検出 | fail_high_recovery_decays_at_iteration_start_and_is_preserved_without_fail_high、fail_low_only_keeps_the_decayed_recovery、iteration_applies_decayed_recovery_to_the_first_window_depth、window_depth_combines_fail_high_recovery_and_increase_depth_reductions |
+| 167 | tuning | iteration_applies_decayed_recovery_to_the_first_window_depth、window_depth_combines_fail_high_recovery_and_increase_depth_reductions | 検出 | fail_high_recovery_decays_at_iteration_start_and_is_preserved_without_fail_high、fail_low_only_keeps_the_decayed_recovery、iteration_applies_decayed_recovery_to_the_first_window_depth、window_depth_combines_fail_high_recovery_and_increase_depth_reductions |
+| 168 | default | window_depth_combines_fail_high_recovery_and_increase_depth_reductions、increase_depth_state_resets_and_preserves_main_progress_depths | 検出 | increase_depth_state_resets_and_preserves_main_progress_depths、increase_depth_uses_the_refreshed_iteration_boundary_time、window_depth_combines_fail_high_recovery_and_increase_depth_reductions |
+| 168 | tuning | window_depth_combines_fail_high_recovery_and_increase_depth_reductions、increase_depth_state_resets_and_preserves_main_progress_depths | 検出 | increase_depth_state_resets_and_preserves_main_progress_depths、increase_depth_uses_the_refreshed_iteration_boundary_time、window_depth_combines_fail_high_recovery_and_increase_depth_reductions |
+| 169 | default | aspiration_large_delta_reaches_full_window | 検出 | aspiration_initial_window_uses_only_eligible_averages、aspiration_large_delta_reaches_full_window |
+| 169 | tuning | aspiration_large_delta_reaches_full_window | 検出 | aspiration_initial_window_uses_only_eligible_averages、aspiration_large_delta_reaches_full_window |
+| 171 | default | best_move_stability_uses_previous_search_reduction | 検出 | best_move_stability_uses_previous_search_reduction |
+| 171 | tuning | best_move_stability_uses_previous_search_reduction | 検出 | best_move_stability_uses_previous_search_reduction |
+| 177 | default | 対象なし | 対象なし | なし |
+| 177 | tuning | tuning_parameters_in_isolated_process (time instability integration) | 検出 | tuning_parameters_in_isolated_process (time instability integration) |
+| 179 | default | iteration_sets_seek_mate_from_previous_score_before_window_research | 検出 | iteration_sets_seek_mate_from_previous_score_before_window_research |
+| 179 | tuning | iteration_sets_seek_mate_from_previous_score_before_window_research | 検出 | iteration_sets_seek_mate_from_previous_score_before_window_research |
+| 185 | default | fail_high_recovery_decays_at_iteration_start_and_is_preserved_without_fail_high、completed_fail_high_keeps_iteration_depth_and_sets_recovery、fail_low_only_keeps_the_decayed_recovery | 検出 | completed_fail_high_keeps_iteration_depth_and_sets_recovery、fail_high_recovery_decays_at_iteration_start_and_is_preserved_without_fail_high、fail_low_only_keeps_the_decayed_recovery |
+| 185 | tuning | fail_high_recovery_decays_at_iteration_start_and_is_preserved_without_fail_high、completed_fail_high_keeps_iteration_depth_and_sets_recovery、fail_low_only_keeps_the_decayed_recovery | 検出 | completed_fail_high_keeps_iteration_depth_and_sets_recovery、fail_high_recovery_decays_at_iteration_start_and_is_preserved_without_fail_high、fail_low_only_keeps_the_decayed_recovery |
+| 186 | default | initial_aspiration_delta_uses_i64_for_largest_valid_products | 検出 | initial_aspiration_delta_uses_i64_for_largest_valid_products |
+| 186 | tuning | initial_aspiration_delta_uses_i64_for_largest_valid_products、iteration_uses_signed_square_average_to_set_initial_window_width | 検出 | initial_aspiration_delta_uses_i64_for_largest_valid_products、iteration_uses_signed_square_average_to_set_initial_window_width |
+| 192 | default | increase_depth_uses_the_refreshed_iteration_boundary_time | 検出 | increase_depth_uses_the_refreshed_iteration_boundary_time |
+| 192 | tuning | increase_depth_uses_the_refreshed_iteration_boundary_time | 検出 | increase_depth_uses_the_refreshed_iteration_boundary_time |
+| 193 | default | ponder_then_normal_search_uses_the_carried_bonus、effective_time_budget_checks_ponder_bonus_eligibility | 検出 | effective_time_budget_carries_previous_time_reduction、effective_time_budget_checks_ponder_bonus_eligibility、ponder_then_normal_search_uses_the_carried_bonus |
+| 193 | tuning | ponder_then_normal_search_uses_the_carried_bonus、effective_time_budget_checks_ponder_bonus_eligibility | 検出 | effective_time_budget_carries_previous_time_reduction、effective_time_budget_checks_ponder_bonus_eligibility、ponder_then_normal_search_uses_the_carried_bonus |
+| 195 | default | scaled_ponder_budget_reaches_the_post_hit_iteration_boundary、scaled_ponder_budget_reaches_the_in_iteration_hit_recheck | 検出 | scaled_ponder_budget_reaches_the_in_iteration_hit_recheck、scaled_ponder_budget_reaches_the_post_hit_iteration_boundary |
+| 195 | tuning | scaled_ponder_budget_reaches_the_post_hit_iteration_boundary、scaled_ponder_budget_reaches_the_in_iteration_hit_recheck | 検出 | scaled_ponder_budget_reaches_the_in_iteration_hit_recheck、scaled_ponder_budget_reaches_the_post_hit_iteration_boundary |
+| 197 | default | auxiliary_worker_counts_only_the_iterations_it_starts | 検出 | auxiliary_worker_counts_only_the_iterations_it_starts |
+| 197 | tuning | auxiliary_worker_counts_only_the_iterations_it_starts | 検出 | auxiliary_worker_counts_only_the_iterations_it_starts |
+
+担当外は選択していない。フェーズ0の方策変異で失敗した担当外テストは次のとおり。
+
+- `search::alphabeta::correction::tests::correction_amount_rounds_toward_zero`
+- `search::alphabeta::correction::tests::correction_gravity_matches_numeric_examples_and_limits`
+- `search::alphabeta::correction::tests::correction_table_update_multipliers_match_numeric_example`
+- `search::alphabeta::correction::tests::correction_update_bonus_matches_numeric_examples`
+- `search::alphabeta::correction::tests::correction_weighted_sum_matches_numeric_example`
+- `search::alphabeta::tests::capture_history::capture_history_gravity_stays_bounded_at_limit_extremes`
+- `search::alphabeta::tests::capture_history::capture_history_negamax_updates_only_searched_captures`
+- `search::alphabeta::tests::correction::continuation_correction_updates_shared_sentinel_element_in_context_order`
+- `search::alphabeta::tests::correction::correction_negamax_score_boundaries_tt_cutoffs_and_interruption`
+- `search::alphabeta::tests::correction::correction_negamax_update_conditions`
+- `search::alphabeta::tests::correction::correction_root_updates_only_after_completed_search`
+- `search::alphabeta::tests::correction::correction_update_applies_one_observation_to_all_five_tables`
+- `search::alphabeta::tests::correction::position_correction_is_shared_between_worker_searchers`
+- `search::alphabeta::tests::history::history_bonus_and_malus_match_numeric_examples`
+- `search::alphabeta::tests::history::quiet_history_gravity_numeric_examples`
+- `search::alphabeta::tests::history::quiet_history_malus_decays_before_each_update`
+- `search::alphabeta::tests::history_forms::continuation_and_quiet_history_updates_match_numeric_examples`
+- `search::alphabeta::tests::history_forms::eval_difference_history_updates_match_clamp_examples`
+- `search::alphabeta::tests::history_forms::fail_low_history_updates_match_numeric_examples`
+- `search::alphabeta::tests::history_forms::fail_low_updates_recorded_capture_history`
+- `search::alphabeta::tests::history_forms::history_form_limits_and_stat_score_numeric_examples`
+- `search::alphabeta::tests::history_forms::negamax_and_root_record_stat_score_before_searching_each_move`
+- `search::alphabeta::tests::history_forms::post_lmr_continuation_bonus_requires_alpha_improvement`
+- `search::alphabeta::tests::history_forms::refutation_penalty_requires_previous_node_move_count`
+- `search::alphabeta::tests::late_move::late_move_limits_follow_quadratic_depth_rule`
+- `search::alphabeta::tests::lazy_accumulators::lazy_accumulator_skips_tt_static_eval_when_stand_pat_cuts_off`
+- `search::alphabeta::tests::negamax::child_cut_node_follows_the_search_kind_and_parent`
+- `search::alphabeta::tests::negamax::early_killer_cutoff_skips_losing_capture_only_in_eligible_nodes`
+- `search::alphabeta::tests::negamax::iir_reduces_depth_when_tt_entry_has_no_move`
+- `search::alphabeta::tests::negamax::iir_respects_node_type_and_follow_pv`
+- `search::alphabeta::tests::negamax::iir_tt_cutoff_uses_requested_depth_before_reduction`
+- `search::alphabeta::tests::negamax::lmr_search_move_researches_at_adjusted_depth`
+- `search::alphabeta::tests::null_move::null_move_requires_beta_floor_material_and_non_null_predecessor`
+- `search::alphabeta::tests::pruning::capture_futility_excludes_lmr_depth_eight`
+- `search::alphabeta::tests::pruning::capture_futility_value_matches_numeric_examples`
+- `search::alphabeta::tests::pruning::continuation_history_pruning_formulas_match_boundaries`
+- `search::alphabeta::tests::pruning::correction_can_prevent_reverse_futility_and_razoring`
+- `search::alphabeta::tests::pruning::futility_pruning_value_includes_equality_but_excludes_depth_twelve`
+- `search::alphabeta::tests::pruning::futility_value_matches_numeric_examples`
+- `search::alphabeta::tests::pruning::lmr_correction_adjustment_matches_numeric_examples`
+- `search::alphabeta::tests::pruning::lmr_correction_adjustment_precedes_all_node_scaling`
+- `search::alphabeta::tests::pruning::lmr_correction_adjusts_pv_and_cut_node_examples`
+- `search::alphabeta::tests::pruning::lmr_history_and_alpha_eval_respect_eligibility`
+- `search::alphabeta::tests::pruning::lmr_large_move_indices_clamp_only_table_column`
+- `search::alphabeta::tests::pruning::lmr_reduction_before_pruning_and_depth_match_numeric_examples`
+- `search::alphabeta::tests::pruning::lmr_reduction_matches_f4_examples`
+- `search::alphabeta::tests::pruning::lmr_research_depth_matches_f4_examples`
+- `search::alphabeta::tests::pruning::lmr_stat_score_adjustment_matches_numeric_examples_and_precedes_all_node_scaling`
+- `search::alphabeta::tests::pruning::lmr_targets_capture_killer_and_late_tt_moves_with_fixed_coefficients`
+- `search::alphabeta::tests::pruning::non_lmr_depth_matches_f4_examples`
+- `search::alphabeta::tests::pruning::null_move_condition_matches_s7_numeric_examples`
+- `search::alphabeta::tests::pruning::null_move_reduction_matches_s7_numeric_examples`
+- `search::alphabeta::tests::pruning::qsearch_see_floor_matches_numeric_examples`
+- `search::alphabeta::tests::pruning::quiet_see_margin_matches_numeric_examples`
+- `search::alphabeta::tests::pruning::razoring_margin_matches_numeric_examples`
+- `search::alphabeta::tests::pruning::reverse_futility_exclusions_search_children`
+- `search::alphabeta::tests::pruning::reverse_futility_margin_matches_numeric_examples`
+- `search::alphabeta::tests::pruning::reverse_futility_preserves_tt_cutoff_priority`
+- `search::alphabeta::tests::pruning::reverse_futility_requires_eval_at_least_beta_with_negative_margin`
+- `search::alphabeta::tests::pruning::reverse_futility_returns_weighted_value_at_margin_after_storing_static_eval`
+- `search::alphabeta::tests::pruning::reverse_futility_uses_shallow_tt_lower_bound_but_not_upper_bound`
+- `search::alphabeta::tests::pruning::reverse_futility_validates_tt_move_and_excludes_tt_pv`
+- `search::alphabeta::tests::pruning::reverse_futility_value_matches_numeric_examples`
+- `search::alphabeta::tests::pruning::search_uses_adjusted_lmr_depth_for_root_and_internal_moves`
+- `search::alphabeta::tests::pruning::see_margin_matches_numeric_examples`
+- `search::alphabeta::tests::pruning::seek_mate_adjusts_first_child_depth_before_no_tt_move_increment`
+- `search::alphabeta::tests::pruning::seek_mate_check_adjustment_follows_all_node_term`
+- `search::alphabeta::tests::pruning::seek_mate_check_adjusts_positive_lmr_reduction_by_one_quarter`
+- `search::alphabeta::tests::pruning::seek_mate_check_and_no_tt_move_increment_have_distinct_depth_boundaries`
+- `search::alphabeta::tests::pruning::seek_mate_limits_reverse_futility_to_depth_five`
+- `search::alphabeta::tests::pruning::seek_mate_null_move_reduction_subtracts_half_of_total`
+- `search::alphabeta::tests::pruning::seek_mate_threshold_matches_numeric_examples`
+- `search::alphabeta::tests::pruning::zero_window_tt_cutoff_matches_f5_examples`
+- `search::alphabeta::tests::quiesce::qsearch_entry_cutoff_score_blends_toward_beta`
+- `search::alphabeta::tests::quiesce::qsearch_post_search_score_blends_only_strict_fail_highs`
+- `search::alphabeta::tests::quiesce::quiescence_post_search_fail_high_blends_return_and_stored_value`
+- `search::alphabeta::tests::quiesce::quiescence_tt_cutoff_requires_a_zero_window`
+- `search::alphabeta::tests::quiet_ordering::quiet_ordering_value_matches_fixed_history_and_coefficient_examples`
+- `search::alphabeta::tests::repetition_band::r1_repetition_band_scores_do_not_update_correction_history`
+- `search::alphabeta::tests::repetition_tree::article_31_r1_search_can_switch_to_a_quiet_move_inside_the_tree`
+- `search::alphabeta::tests::tt::zero_window_tt_child_probe_uses_child_ply_and_checks_upper_bound`
+- `search::alphabeta::tests::tt::zero_window_tt_cutoff_checks_child_from_depth_seven`
+- `search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process`
+
+変異の再実行で、同じコード・変異・構成に対して結果が変わったテストはなかった。

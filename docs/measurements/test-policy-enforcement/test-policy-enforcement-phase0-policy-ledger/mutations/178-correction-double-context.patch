@@ -1,0 +1,18 @@
+--- a/crates/minase/src/search/alphabeta/correction.rs
++++ b/crates/minase/src/search/alphabeta/correction.rs
+@@ -139,11 +139,13 @@
+             NON_PAWN_UPDATE_MULTIPLIER,
+         );
+         if let Some(indices) = continuation_correction_indices(&self.path_moves, side, ply) {
+-            for (index, multiplier) in indices.into_iter().zip([
++            let first = indices[0];
++            for (entry, (index, multiplier)) in indices.into_iter().zip([
+                 CONTINUATION_2_UPDATE_MULTIPLIER,
+                 CONTINUATION_4_UPDATE_MULTIPLIER,
+                 CONTINUATION_6_UPDATE_MULTIPLIER,
+-            ]) {
++            ]).enumerate() {
++                if entry > 0 && index == first { continue; }
+                 self.continuation_correction
+                     .update(index, bonus, multiplier);
+             }

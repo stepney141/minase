@@ -1,0 +1,26 @@
+[
+  [
+    "#[expect(clippy::disallowed_methods, reason = \"Anchor the live search clock\")]",
+    "pub(crate) fn new() -> Self {\n        Self {\n            started: Instant::now(),\n        }\n    }"
+  ],
+  [
+    "#[expect(clippy::disallowed_methods, reason = \"Read the benchmark measurement\")]",
+    "let elapsed = start.elapsed();"
+  ],
+  [
+    "#[expect(clippy::disallowed_methods, reason = \"Report elapsed live search time\")]",
+    "fn elapsed(&self) -> Duration {\n        self.started.elapsed()\n    }"
+  ],
+  [
+    "#[expect(clippy::disallowed_methods, reason = \"Start measuring perft throughput\")]",
+    "let start = Instant::now();"
+  ],
+  [
+    "#[expect(clippy::disallowed_methods, reason = \"Start the benchmark measurement\")]",
+    "let start = Instant::now();"
+  ],
+  [
+    "#[expect(clippy::disallowed_methods, reason = \"Use the live search clock in the benchmark\")]",
+    "let clock = MonotonicClock::new();"
+  ]
+]

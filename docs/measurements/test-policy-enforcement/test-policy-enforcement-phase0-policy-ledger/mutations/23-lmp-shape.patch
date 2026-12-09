@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/pruning.rs
++++ b/crates/minase/src/search/alphabeta/pruning.rs
+@@ -286,7 +286,7 @@
+         } else {
+             self.lmp_non_improving
+         };
+-        ((i64::from(self.lmp_base) + i64::from(self.lmp_slope) * depth * depth) * i64::from(scale)
++        ((i64::from(self.lmp_base) + i64::from(self.lmp_slope) * depth * (depth + 1)) * i64::from(scale)
+             / 10000) as i32
+     }
+ }

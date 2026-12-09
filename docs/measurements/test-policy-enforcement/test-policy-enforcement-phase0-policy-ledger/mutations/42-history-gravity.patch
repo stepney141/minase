@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/history.rs
++++ b/crates/minase/src/search/alphabeta/history.rs
+@@ -98,7 +98,7 @@
+ pub(super) fn history_gravity(value: i32, bonus: i32, limit: i32) -> i32 {
+     let value = i64::from(value);
+     let bonus = i64::from(bonus.clamp(-limit, limit));
+-    let updated = value + bonus - value * bonus.abs() / i64::from(limit);
++    let updated = value + bonus - (value * bonus.abs()).div_euclid(i64::from(limit));
+     debug_assert!((i64::from(-limit)..=i64::from(limit)).contains(&updated));
+     updated as i32
+ }

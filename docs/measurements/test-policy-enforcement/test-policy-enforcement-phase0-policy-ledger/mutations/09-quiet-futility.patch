@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/pruning.rs
++++ b/crates/minase/src/search/alphabeta/pruning.rs
+@@ -166,7 +166,7 @@
+         alpha: i32,
+         lmr_depth: i32,
+     ) -> i32 {
+-        let percent = i64::from(self.futility_base)
++        let percent = i64::from(self.futility_base) * 3 / 2
+             + i64::from(self.futility_lmr_depth) * i64::from(lmr_depth)
+             + i64::from(self.futility_above_alpha) * i64::from(static_eval > alpha);
+         (i64::from(static_eval) + i64::from(pawn) * percent / 100) as i32

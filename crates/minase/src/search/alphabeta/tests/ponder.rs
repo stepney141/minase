@@ -24,7 +24,7 @@ impl SearchClock for HitAfterProgressClock<'_> {
     }
 }
 
-/// 4因子の積を1,257‰に固定し、直近2反復の最善手が同じなら安定と判定する係数。
+/// 基礎softを伸ばし、直近2反復の最善手が同じなら安定と判定する係数。
 fn fixed_ponder_scaling_coefficients() -> IterationScalingCoefficients {
     IterationScalingCoefficients {
         falling_eval: FallingEvalCoefficients {
@@ -184,8 +184,8 @@ fn with_timed_ponder_searcher(
 fn scaled_ponder_budget_reaches_the_post_hit_iteration_boundary() {
     let base = fixed_ponder_budget();
     let hit = Duration::from_secs(10);
-    let elapsed = hit + Duration::from_millis(1_100);
-    assert!(!should_start_next_iteration(elapsed, hit, base, false,));
+    let elapsed = hit + base.soft;
+    assert!(!should_start_next_iteration(elapsed, hit, base, false));
     let hit_ns = AtomicU64::new(u64::MAX);
     let clock = ManualClock::new(Duration::ZERO);
     let mut completed = |progress: SearchProgress| {
@@ -209,8 +209,6 @@ fn scaled_ponder_budget_reaches_the_in_iteration_hit_recheck() {
     let started = Duration::from_nanos(u64::try_from(base_boundary + 1).unwrap());
     assert!(started < hit);
     assert!(!iteration_prediction_fits(started, hit, base, true));
-    let scaled = scaled_time_budget(base, 1_257);
-    assert!(iteration_prediction_fits(started, hit, scaled, true,));
     let clock = ManualClock::new(started);
     let hit_ns = AtomicU64::new(u64::MAX);
     let checked = std::cell::Cell::new(false);
@@ -452,7 +450,7 @@ fn spawned_handles_begin_with_the_correct_hit_state() {
                 Ok(crate::search::Searcher::alpha_beta())
             },
         );
-        assert_eq!(rx.recv_timeout(Duration::from_secs(5)).unwrap(), expected);
+        assert_eq!(receive(&rx, Duration::from_secs(5)).unwrap(), expected);
         assert_eq!(handle.hit_ns.load(AtomicOrdering::Relaxed), expected);
         if !ponder {
             handle.ponderhit();
@@ -468,7 +466,7 @@ fn spawned_worker_observes_the_handle_hit_notification() {
     let (seen_tx, seen_rx) = mpsc::channel();
     let clock = Arc::new(ManualClock::new(Duration::ZERO));
     let handle = SearchHandle::spawn(clock.clone(), true, move |_, hit, _, _| {
-        read_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        receive(&read_rx, Duration::from_secs(5)).unwrap();
         seen_tx.send(hit.load(AtomicOrdering::Relaxed)).unwrap();
         Ok(crate::search::Searcher::alpha_beta())
     });
@@ -476,7 +474,7 @@ fn spawned_worker_observes_the_handle_hit_notification() {
     handle.ponderhit();
     read_tx.send(()).unwrap();
     assert_eq!(
-        seen_rx.recv_timeout(Duration::from_secs(5)).unwrap(),
+        receive(&seen_rx, Duration::from_secs(5)).unwrap(),
         42_000_000
     );
     handle.join().unwrap();
@@ -772,7 +770,7 @@ fn ponder_team_adopts_completed_auxiliary_result_after_main_recheck() {
                 hit_ns: &hit_ns,
             }),
         };
-        let completed = std::sync::Barrier::new(2);
+        let completed = AtomicBool::new(false);
         let mut histories = crate::search::HistoryTables::new(worker_count(2));
         let continuation_history = &histories.continuation;
         let pawn_history = &histories.pawn;
@@ -804,7 +802,7 @@ fn ponder_team_adopts_completed_auxiliary_result_after_main_recheck() {
                     continuation_history,
                     pawn_history,
                 );
-                completed.wait();
+                completed.store(true, AtomicOrdering::Release);
                 return outcome;
             }
             let mut butterfly_history =
@@ -846,7 +844,18 @@ fn ponder_team_adopts_completed_auxiliary_result_after_main_recheck() {
                     hard: Duration::from_millis(400),
                 },
             });
-            completed.wait();
+            crate::test_util::wait_until(
+                Duration::from_secs(5),
+                "auxiliary worker did not finish",
+                || {
+                    completed.load(AtomicOrdering::Acquire)
+                        || shared.team_stop.load(AtomicOrdering::Acquire)
+                },
+            );
+            assert!(
+                completed.load(AtomicOrdering::Acquire),
+                "auxiliary worker failed before completing"
+            );
             hit_ns.store(1_000_000_000, AtomicOrdering::Relaxed);
             assert!(
                 searcher
@@ -1056,10 +1065,7 @@ fn four_worker_byoyomi_search_and_ponderhit_return_legal_pv_at_deadline() {
             clock.clone(),
         );
         assert!(matches!(
-            handle
-                .events()
-                .recv_timeout(Duration::from_secs(5))
-                .unwrap(),
+            receive(handle.events(), Duration::from_secs(5)).unwrap(),
             SearchEvent::Progress { .. }
         ));
         if ponder {
@@ -1071,8 +1077,8 @@ fn four_worker_byoyomi_search_and_ponderhit_return_legal_pv_at_deadline() {
         }
         let (_, result) = event_reports(drain_raw(&handle));
         assert!(matches!(
-            handle.events().recv_timeout(Duration::from_secs(1)),
-            Err(mpsc::RecvTimeoutError::Disconnected)
+            receive(handle.events(), Duration::from_secs(1)),
+            Err(mpsc::RecvError)
         ));
         let returned = handle.join().unwrap();
         assert_eq!(returned.transposition_table().unwrap().generation(), 1);

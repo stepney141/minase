@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/history.rs
++++ b/crates/minase/src/search/alphabeta/history.rs
+@@ -77,7 +77,7 @@
+ /// Butterfly historyを指定した百分率へ減衰し、端数は0方向へ丸める。
+ #[inline]
+ pub(super) fn decayed_quiet_history(value: i32, percent: i32) -> i32 {
+-    value * percent / 100
++    value * percent.max(1) / 100
+ }
+ 
+ /// Pawn historyの1エントリに含む要素数。

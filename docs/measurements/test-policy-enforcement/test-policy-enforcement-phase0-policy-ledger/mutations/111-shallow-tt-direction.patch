@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/pruning.rs
++++ b/crates/minase/src/search/alphabeta/pruning.rs
+@@ -103,7 +103,7 @@
+     if let Some((value, bound)) = tt_hit
+         && value.abs() < REPETITION_BAND_START
+         && (bound == Bound::Exact
+-            || (value > static_eval && bound == Bound::Lower)
++            || (value > static_eval && bound == Bound::Upper)
+             || (value <= static_eval && bound == Bound::Upper))
+     {
+         return value;

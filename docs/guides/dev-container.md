@@ -71,7 +71,7 @@ docker compose exec dev bash
 次の例の`-T`は、端末を割り当てない指定である。
 
 ```console
-docker compose exec -T dev bash -c 'source /opt/minase-zero/env.sh && cargo test --workspace'
+docker compose exec -T dev bash -c 'source /opt/minase-zero/env.sh && cargo fmt --all --check'
 ```
 
 作業ツリーとリポジトリの本体の`.git`は、ホストと同じ絶対パスにマウントされる。
@@ -89,12 +89,25 @@ tools/train/zero/sync-env.sh
 ```
 
 Rustのビルドと確認は、ホストと同じコマンドで行う。
-[テストの手引き](testing-minase-rules.md)のマージ前のローカル検査は、次の4つである。
+Rustのテストを実行するテストランナーcargo-nextestは、イメージに入っていないので、コンテナの中のシェルで次のコマンドを実行して導入する。導入先の`$CARGO_HOME/bin`（`/opt/minase-zero/.runtime/cargo/bin`。`env.sh`が`PATH`に加える）は、イメージの中にあって名前つきボリュームの外にあるので、コンテナを作り直したら導入し直す。コマンドの中の版`0.9.152`は、継続的インテグレーション（CI）と[テストの手引き](testing-minase-rules.md)が使う版であり、手引きの版が変わったら合わせて変える。
+
+```console
+curl -LsSf https://get.nexte.st/0.9.152/linux | tar zxf - -C "$CARGO_HOME/bin"
+```
+
+[テストの手引き](testing-minase-rules.md)が定めるマージ前の検査も、ホストと同じコマンドのままコンテナの中で実行できる。そのうち、整形の検査と静的検査（clippy）の最初の3つの構成は、次のとおりである。clippyを複数の構成で実行する理由は、テストの手引きにある。
 
 ```console
 cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace
+cargo clippy --workspace --lib --bins -- -D warnings
+cargo clippy -p minase --all-targets --features search-stats,tuning -- -D warnings
+```
+
+マージ前の検査のうち、Rustのテストは、次の2つのコマンドで実行する。
+
+```console
+cargo nextest run --workspace
 scripts/ci/run_feature_only_tests.sh
 ```
 

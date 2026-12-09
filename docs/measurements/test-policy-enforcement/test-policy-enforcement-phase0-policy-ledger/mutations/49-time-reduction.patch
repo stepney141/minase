@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/time.rs
++++ b/crates/minase/src/search/alphabeta/time.rs
+@@ -291,7 +291,7 @@
+ /// 最善手が最後に変わった完了反復からの距離を、固定範囲内の短縮率へ変換する。
+ pub(super) fn time_reduction(x: usize, coefficients: TimeReductionCoefficients) -> i32 {
+     let x = i64::try_from(x).expect("best move stability distance must fit in i64");
+-    let reduction = i64::from(coefficients.intercept) + i64::from(coefficients.slope) * x;
++    let reduction = i64::from(coefficients.intercept) + i64::from(coefficients.slope) * x * 3 / 2;
+     i32::try_from(reduction.clamp(TIME_REDUCTION_MIN, TIME_REDUCTION_MAX))
+         .expect("clamped time reduction must fit in i32")
+ }

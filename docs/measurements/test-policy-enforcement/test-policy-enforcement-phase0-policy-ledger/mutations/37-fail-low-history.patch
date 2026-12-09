@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/ordering.rs
++++ b/crates/minase/src/search/alphabeta/ordering.rs
+@@ -358,7 +358,7 @@
+         + 142 * i64::from(value <= static_eval - 106)
+         + 159 * i64::from(value <= -previous_static_eval - 68))
+     .max(0);
+-    let scaled_bonus = (150 * depth - 85).min(1337) * bonus_scale;
++    let scaled_bonus = (160 * depth - 85).min(1337) * bonus_scale;
+     let update = |numerator, denominator| {
+         i32::try_from(scaled_bonus * i64::from(numerator) / denominator)
+             .expect("fail-low history update must fit i32")

@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/pruning.rs
++++ b/crates/minase/src/search/alphabeta/pruning.rs
+@@ -22,7 +22,7 @@
+ 
+ /// null moveの検証探索を行う、IIR適用後の残り深さの下限。
+ /// Stockfishの`depth < 16`なら検証せず打ち切る条件に対応する（src/search.cpp:1055）。
+-pub(super) const NULL_MOVE_VERIFICATION_MIN_DEPTH: u32 = 16;
++pub(super) const NULL_MOVE_VERIFICATION_MIN_DEPTH: u32 = 17;
+ 
+ /// 検証探索中にnull moveを禁じる手数へ掛ける分子。
+ /// Stockfishの`3 * (depth - R) / 4`に対応する（src/search.cpp:1066）。

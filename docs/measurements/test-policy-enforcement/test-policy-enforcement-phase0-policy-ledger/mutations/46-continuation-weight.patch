@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/ordering.rs
++++ b/crates/minase/src/search/alphabeta/ordering.rs
+@@ -29,7 +29,7 @@
+ 
+ /// Continuation historyを更新する文脈の距離と重み。
+ /// Stockfishの値を使う（src/search.cpp:2049-2051）。
+-const CONTINUATION_WEIGHTS: [(usize, i32); 5] = [(1, 520), (2, 390), (3, 145), (4, 251), (6, 209)];
++const CONTINUATION_WEIGHTS: [(usize, i32); 5] = [(1, 520), (2, 416), (3, 145), (4, 251), (6, 209)];
+ 
+ /// 更新前の正値の数に応じてcontinuation historyへ掛ける倍率。
+ /// Stockfishの値を使う（src/search.cpp:2053-2070）。

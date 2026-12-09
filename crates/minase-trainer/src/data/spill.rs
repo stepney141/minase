@@ -220,6 +220,7 @@ impl SpillStore {
                 "spill requires B in 2..=4096, positive bucket positions and an existing scratch directory",
             ));
         }
+        #[expect(clippy::disallowed_methods, reason = "スピル形式の作成時刻を記録する")]
         let seconds = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_err(|error| invalid(scratch_dir, error.to_string()))?
@@ -590,7 +591,7 @@ impl SpillStore {
         }
         let mut assigner = BucketAssigner::new(seed, epoch, self.buckets);
         for (i, record) in RawRecords::new(self, false).enumerate() {
-            if i % 65_536 == 0 && Instant::now() >= deadline {
+            if i % 65_536 == 0 && spill_deadline_reached(deadline) {
                 return Ok(None);
             }
             let (bytes, file) = record?;
@@ -620,7 +621,7 @@ impl SpillStore {
                 });
             }
         }
-        if Instant::now() >= deadline {
+        if spill_deadline_reached(deadline) {
             return Ok(None);
         }
         Ok(Some(EpochReader {
@@ -806,11 +807,20 @@ impl EpochReader<'_> {
     }
 }
 
+#[expect(
+    clippy::disallowed_methods,
+    reason = "スピルの順列生成を学習の期限内で打ち切る"
+)]
+fn spill_deadline_reached(deadline: Instant) -> bool {
+    Instant::now() >= deadline
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::data::{Dataset, rao_sandelius_order};
     use crate::nnue::data::{BatchSlot, FeatureSet, Observations};
+    use crate::test_support::instant_anchor;
     use minase::training::records::{
         Entry, Exclusion, GameRecord, Outcome as GameOutcome, Policy, TeacherKind, Value, Writer,
     };
@@ -897,7 +907,7 @@ mod tests {
             for epoch in 1..=3 {
                 for batch in [1, 7, 100] {
                     let mut reader = spill
-                        .epoch(9, epoch, Instant::now() + Duration::from_secs(60))
+                        .epoch(9, epoch, instant_anchor() + Duration::from_secs(60))
                         .unwrap()
                         .unwrap();
                     let mut indices = Vec::new();
@@ -1017,7 +1027,7 @@ mod tests {
             for boundary in [true, false] {
                 let spill = open(&directory, &paths, 3, 100);
                 let mut epoch = spill
-                    .epoch(3, 1, Instant::now() + Duration::from_secs(60))
+                    .epoch(3, 1, instant_anchor() + Duration::from_secs(60))
                     .unwrap()
                     .unwrap();
                 let path = if kind.starts_with("bucket-") {
@@ -1065,14 +1075,14 @@ mod tests {
         // 仕様2.4: 上限超過を引き直さず報告し、期限超過は未採用として返す。
         let (directory, paths) = fixture();
         let spill = open(&directory, &paths, 3, 1);
-        let error = match spill.epoch(1, 1, Instant::now() + Duration::from_secs(60)) {
+        let error = match spill.epoch(1, 1, instant_anchor() + Duration::from_secs(60)) {
             Err(error) => error,
             _ => panic!("overflow was not rejected"),
         };
         assert!(
             matches!(error, Error::BucketOverflow { positions, limit: 1, buckets: 3, .. } if positions > 1)
         );
-        assert!(spill.epoch(1, 2, Instant::now()).unwrap().is_none());
+        assert!(spill.epoch(1, 2, instant_anchor()).unwrap().is_none());
         let path = spill.directory().to_owned();
         drop(spill);
         assert!(!path.exists());

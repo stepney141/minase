@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/pruning.rs
++++ b/crates/minase/src/search/alphabeta/pruning.rs
+@@ -905,7 +905,7 @@
+     root_depth: u32,
+     lmr_max_reduction: i32,
+ ) -> u32 {
+-    let extension = if ply < 2 * root_depth { 2 } else { 0 };
++    let extension = if ply < 2 * root_depth || root_depth == 0 { 2 } else { 0 };
+     let reduction = (reduction / 100).clamp(-extension, lmr_max_reduction);
+     (depth as i32 - 1 - reduction).max(1) as u32 + u32::from(pv_node)
+ }

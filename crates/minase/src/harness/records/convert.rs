@@ -136,13 +136,18 @@ pub(in crate::harness) fn recorded_game<L: Link>(
     let baseline_usage = baseline_process.map_or_else(EngineResourceUsage::default, |process| {
         process.resource_usage()
     });
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "先読みの停止処理までを対局の所要時間に含める"
+    )]
+    let elapsed = started.elapsed();
     RecordedGame {
         played,
         record: GameRecord {
             candidate_color: stored_color(candidate_color),
             candidate_seed: candidate_seed.get(),
             baseline_seed: baseline_seed.get(),
-            wall_time_ns: duration_ns(started.elapsed()),
+            wall_time_ns: duration_ns(elapsed),
             candidate_cpu_time_ns: candidate_usage.cpu_time_ns,
             baseline_cpu_time_ns: baseline_usage.cpu_time_ns,
             candidate_peak_rss_bytes: candidate_usage.peak_rss_bytes,
@@ -245,7 +250,7 @@ mod tests {
             NonZeroU64::new(1).unwrap(),
             NonZeroU64::new(2).unwrap(),
             Vec::new(),
-            Instant::now(),
+            crate::test_util::instant_anchor(),
             Some(&mut candidate),
             Some(&mut baseline),
         );
@@ -290,7 +295,7 @@ mod tests {
             NonZeroU64::new(1).unwrap(),
             NonZeroU64::new(2).unwrap(),
             Vec::new(),
-            Instant::now(),
+            crate::test_util::instant_anchor(),
             Some(&mut candidate),
             None,
         );

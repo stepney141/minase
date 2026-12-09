@@ -56,6 +56,14 @@
 「別の層で担保する」を理由に省くときは、その層にある具体的なテストを特定して確かめ、棚卸しで実在を再確認する。
 「書きにくい」は省く理由にならず、[設計を疑う](testing-general-principles.md#テストしにくいコードは設計を疑う)。
 
+方策の式と、選んだ値（係数と境界）だけを確かめるテストは書かない。
+方策とは、枝刈り、手の順序づけ、および思考時間の増減のように、自己対局による棋力測定で選ぶ経験則である。
+書かない理由は、方策の式の計算結果、係数の既定値、および深さや手数の境界を数値例で固定するテストが、棋力測定で式や係数を選び直す正当な変更のたびに落ち、期待値を新しい出力へ写し直す更新を生むからである。
+探索結果を変えないはずの変更に式の変更が混ざった場合は、CIが`bench`の出力を変更前と比べて検出する（[デバッグの手引き](debugging.md)の「探索結果を変えないと申告したコミットの照合」）。
+この「書かない」という扱いは、方策を適用しない条件、入力の検査、数値の安全性（有効な入力の端での桁あふれと符号）、状態の不変条件、調整ビルドのオプションが実際に効くこと、および外部仕様への準拠の検査には広げない。これらは、どの式を選んでも成り立つべき契約なので、テストで確かめる。
+ADRが固定の値として定める境界は、ADRを置き換えるまで変わらない仕様として、値を固定してテストする。
+理由と棄却した代案は[ADR](../adr/do-not-pin-policy-formulas-and-coefficients-with-numeric-example-tests.md)にある。
+
 境界値は、1つずれると実害になる、境界で挙動が変わる箇所だけを書き、型の最大値やオーバーフローを機械的に並べない。
 ただし、明示された上限と下限（深さの範囲、置換表容量の上限など）と外部入力の桁あふれは、入力の検証なので必須である。
 迷ったときは、上の表の条件を優先する。
@@ -185,6 +193,7 @@ perftは、ある局面から指定した深さまでの合法手の列を数え
 規範文書の欠落が原因なら、先にその挙動を定めるべき規範文書へ最小限の規範文を追記し、その文言に基づくテストを書く。
 仕様の裏付けがない期待値は書かない。
 閾値や境界のような数値は、コードを正本として持ち、手引きに写すときはコードの該当箇所を参照する。
+ADRが方策の式と調整する係数を記録していることは、その数値例をテストとして常設する理由にならない。ADRは式を選んだ理由の記録であり、式の値を変えないという契約ではないからである。
 
 ## 決定性
 
@@ -195,7 +204,9 @@ perftは、ある局面から指定した深さまでの合法手の列を数え
 - プロセスの起動や`usiok`の受信を準備完了とみなさない。USIでは`isready`に対する`readyok`、XBoard系の通信プロトコルCECPでは[ハンドシェイクの手順](../research/protocols/README.md)の完了まで待つ。
 - 対局ハーネスの統合テストは、プロセスIDと連番から一意な実行ディレクトリを作る。書き込む資源にはテストごとに一意な名前を使い、固定の名前は読むだけの fixture に限る。共有が避けられないテストは専用のテストバイナリに集めて直列化し、全体の並列実行は止めない。
 - 一時領域は失敗時にも残骸が残らない形で作り、残ったものは棚卸しで掃除する。
-- 新しく書く処理では、時刻や経過時間を引数で受け取る形にしてテストから値を与える。時間予算は式に対する数値例で検証し、実測の経過時間に閾値を置かない。実測の経過時間や速度の値は、0以上である、有限である、減らない、といった緩い条件でも合否に使わない。経過時間から求める値や、時刻で決まる順序を確かめたいときは、既知の時刻や秒数を与える。ある日付にだけ動く処理を確かめるのに、その日付を待たずに日付を与えるのと同じである。応答しない相手を打ち切るための期限は、正しい実装では合否を左右しないので、上限として置いてよい。
+- 新しく書く処理では、時刻や経過時間を引数で受け取る形にしてテストから値を与える。時間予算は式に対する数値例で検証し、実測の経過時間に閾値を置かない。数値例で検証する対象は、残り時間、加算、および秒読みから予算と上限を決める式であり、思考時間を増減する倍率の式を含まない。実測の経過時間や速度の値は、0以上である、有限である、減らない、といった緩い条件でも合否に使わない。経過時間から求める値や、時刻で決まる順序を確かめたいときは、既知の時刻や秒数を与える。ある日付にだけ動く処理を確かめるのに、その日付を待たずに日付を与えるのと同じである。応答しない相手を打ち切るための期限は、正しい実装では合否を左右しないので、上限として置いてよい。
+- 時刻を読む操作と、時間で待つ操作は、本番とテストの両方で、clippyの`disallowed_methods`が禁じる。対象は、`std::thread::sleep`と`park_timeout`、`Instant`と`SystemTime`の`now`と`elapsed`、`Receiver::recv_timeout`、`Condvar`の時限つきの待機、および実時間の探索の時計の構築`MonotonicClock::new`であり、ルートの`clippy.toml`にある。実時間が要る本番の処理は、その1操作だけを含む`let`文か小さい関数に、理由を書いた`#[expect(clippy::disallowed_methods, reason = "…")]`を付けて許す。モジュール全体やcrate全体は許さない。`minase-core`は、ライブラリのルートの`forbid`で例外も禁じる。例外の所在（相対パス、関数名、操作、および回数）は`scripts/ci/clock_exceptions.tsv`に並べてあり、`scripts/ci/check_clock_exceptions.py`が実際の例外と照合する。例外を足す、移す、または消す変更は、この一覧の変更としてレビューに現れる。
+- テストは、待つ操作と時刻を読む操作を直接呼ばず、補助を使う。スレッドからの通知は、`minase`では`test_util::receive`、`minase-trainer`では`test_support::receive`で受ける。この補助は値か切断を返し、期限が切れたらテストを失敗させる。通知の経路がない場合は、`minase`の`test_util::wait_until`で、条件が満たされるまで待つ。`Instant`型の入力が要るテストは、各crateの`instant_anchor`で起点を得て、既知の秒数を足す。探索へ渡す時計には、テストが時刻を進める`ManualClock`（`minase`の`search::clock::test_support`）を使う。
 - 乱数生成器またはシードを引数で渡し、テストでは固定する。minaseの乱数は`XorShift64`で、`--seed`と局番号から決定的に派生する。
 - 実ネットワークへ接続するテストと、外部エンジンを要するテストは置かない。外部の挙動は保存した fixture で与える。
 - 局面や設定は、テストごとに文字列で直書きせず、`test_util`の構築関数で組み立てる。
@@ -204,7 +215,7 @@ perftは、ある局面から指定した深さまでの合法手の列を数え
 
 結果が決定的でない機能は、テストではなく測定で評価する。
 持ち時間と加算で進める時間制御の対局は着手時間の実測に、`Threads>1`の探索は共有置換表へのアクセス順に、GPUでの学習はカーネルの実行順に依存するので、設計上、完全な再現の対象外である。
-時間制御の挙動は、テストで厳密な値を要求せず、固定深さまたは固定ノード数の決定的な条件と、時間予算の式に対する数値例で検証する。
+時間制御の挙動は、テストで厳密な値を要求せず、固定深さまたは固定ノード数の決定的な条件と、時間予算の式（予算と上限を決める式。倍率の式を含まない）に対する数値例で検証する。
 学習は、シードを明示して走らせ、検証損失の記録で評価する。
 SPRTの再現性の契約は[棋力測定の手引き](sprt.md)の「ペア対局と再現性」の節にある。
 
@@ -220,6 +231,7 @@ SPRTの再現性の契約は[棋力測定の手引き](sprt.md)の「ペア対�
 - 規則で値が決まるものだけを厳密に比較する。詰みの値、引き分けの値`DRAW_SCORE`、および裁定の結果がこれに当たる。
 - 探索のテストは、学習で変わる本番のネットを読まず、[固定ネットの教訓](../lessons/search-tests-use-a-fixed-net.md)のとおり`test_network()`の固定ネットで書く。このネットは、コードで組み立てるA型のLayerStack（`eval::nnue::network::test_util::fixed_layer_stack()`）であり、駒割のPSQTに、評価値に数十cpだけ現れる決まった後段を足したものである。探索の分岐を作りたいときは、このネットのまま置換表に値を仕込む。
 - 本番のネットはリポジトリにないので、エンジンを子プロセスとして起動するテストや、USIのセッションで`isready`や`go`を使うテストは、固定ネットを書き出したファイルのパス`concat!(env!("CARGO_MANIFEST_DIR"), "/nets/test-layer-stack.bin")`を`EvalFile`で渡す。このファイルが`fixed_layer_stack()`の書き出しとバイト単位で一致することは、テストで確かめる。テストはこのファイルを読むだけで、書き込まない。`fixed_layer_stack()`を変えてファイルを作り直すときは、`cargo run -p minase --example regenerate_layer_stack_fixture -- <新しいファイル>`で新しいファイルへ書き出し、内容を確かめてから`crates/minase/nets/test-layer-stack.bin`を置き換える。このexampleは既存のファイルを上書きせず、既存のパスを指定するとエラーで終わる。HalfKP_vmの固定ネット（`fixed_simple()`）は約31 MBになるのでファイルにせず、テストの中で組み立てる。
+- 統合テストからエンジン`minase`の実行ファイルを起動するときは、共有の補助`crates/minase/tests/common/engine.rs`を使う。通信プロトコルで対話するセッションは`start_session`で始め、探索の準備の種類を必ず指定する。探索をしないテストは準備しない種類（`Preparation::None`）を選び、探索をするテストは置換表1 MiBと固定ネットで準備する種類（`Preparation::FixedNetwork`）を選ぶ。準備が失敗することを確かめるテストだけが、準備の失敗を期待する種類（`Preparation::ExpectFailure`）を選ぶ。準備しない種類のセッションへ`isready`や`new`を送ると、補助が失敗させる。コマンドラインのサブコマンドは`run_cli`で実行する。既定の256 MiBの置換表を子プロセスに確保させるテストは書かない。既定の容量は、プロセスの中のテストが確かめている。
 - 最善手を期待値として検証したいときは、一方的な捕獲や詰みのように評価関数によらず結論が決まる局面を選び、特定の重みに依存する局面は避ける。
 - 探索以外のテストで実際の重み`eval::weights()`を読むときは契約の検証にとどめ、具体的な評価値や最善手を期待値として固定しない。
 - ノード数と速度は、テストで固定せずbenchで比較する。
@@ -242,38 +254,65 @@ SPRTの再現性の契約は[棋力測定の手引き](sprt.md)の「ペア対�
 
 GitHub Actionsの継続的インテグレーション（CI）が`master`および`release/*`へのpushとプルリクエストで自動検査を実行する（[.github/workflows/ci.yml](../../.github/workflows/ci.yml)）。
 ローカルのgitのフック（`.githooks/pre-push`）が強制するのは、Markdown文書へのリンクの検査だけである。それ以外の検査はフックで強制していないため、マージする人またはエージェントはマージの前に手元でも次の検査を通す。
+Rustのテストのうち、文書のコード例（doctest）と`#[ignore]`で除外したテストを除くものは、テストランナーcargo-nextestで実行する。CIと同じ版を、次のコマンドで導入する。
+
+```console
+curl -LsSf https://get.nexte.st/0.9.152/linux | tar zxf - -C "${CARGO_HOME:-$HOME/.cargo}/bin"
+```
+
+マージの前に通す検査は、次のとおりである。
 
 ```console
 cargo fmt --all --check
-cargo clippy --workspace --all-targets -- -D warnings
-cargo clippy --workspace --lib --bins -- -D warnings
-cargo clippy -p minase --all-targets --features search-stats,tuning -- -D warnings
-cargo clippy -p minase --all-targets --features embedded-pst-search -- -D warnings
-cargo test --workspace
+~/.cache/minase-clock-lint/bin/python scripts/ci/check_clock_exceptions.py
+cargo nextest run --workspace
 scripts/ci/run_feature_only_tests.sh
 RUSTDOCFLAGS="-D warnings" cargo doc --no-deps -p minase-core
 RUSTDOCFLAGS="-D warnings" cargo doc --no-deps -p minase
 RUSTDOCFLAGS="-D warnings" cargo doc --no-deps -p minase --lib --no-default-features
 RUSTDOCFLAGS="-D warnings" cargo doc --no-deps -p minase --lib --no-default-features --features embedded-pst-search
 RUSTDOCFLAGS="-D warnings" cargo doc --no-deps -p minase --features embedded-pst-search,search-stats
-cargo test --doc -p minase-core
-cargo test --doc -p minase
+cargo test --workspace --doc
 cargo test --doc -p minase --no-default-features
 cargo test --doc -p minase --no-default-features --features embedded-pst-search
 cargo test --doc -p minase --features embedded-pst-search,search-stats
 scripts/ci/check_msrv.sh minase-core
 scripts/ci/check_msrv.sh minase
+python3 scripts/ci/check_workflow_tests.py
+python3 scripts/ci/check_engine_launches.py
+```
+
+`scripts/ci/check_clock_exceptions.py`は、clippyを次の4つの構成で`-D warnings`を付けて実行し、続けて、時計と待機の例外を一覧と照合する（「決定性」節）。
+
+```console
+cargo clippy --workspace --all-targets -- -D warnings
+cargo clippy --workspace --lib --bins -- -D warnings
+cargo clippy -p minase --all-targets --features search-stats,tuning -- -D warnings
+cargo clippy -p minase --all-targets --features embedded-pst-search -- -D warnings
+```
+
+このスクリプトは、Rustのソースの構文解析にPythonのパッケージtree-sitterを使うので、CIと同じ版を入れた仮想環境のPythonで実行する。
+
+```console
+python3 -m venv ~/.cache/minase-clock-lint
+~/.cache/minase-clock-lint/bin/python -m pip install tree-sitter==0.25.2 tree-sitter-rust==0.24.0
+~/.cache/minase-clock-lint/bin/python scripts/ci/check_clock_exceptions.py
 ```
 
 clippyを4つの構成で実行するのは、構成によってコンパイルされるコードが違うからである。
 `--workspace --all-targets`はテストのビルドを含み、テストのビルドは`cargo test`と同じくフィーチャ`invariants`を有効にするので、`#[cfg(not(feature = "invariants"))]`の側のコードは`--workspace --lib --bins`でしか検査されない。既定でないフィーチャ（`search-stats`、`tuning`、`embedded-pst-search`）でだけコンパイルされるコードは、残りの2つの構成でしか検査されない。
 lintの抑制には、理由を書いた`#[expect(…, reason = "…")]`を使う。理由のない抑制はclippyの`allow_attributes_without_reason`で拒否され、項目の前に書く`#[allow]`は`allow_attributes`で拒否され、抑える対象のlintが発火しなくなった`#[expect]`は`unfulfilled_lint_expectations`で検出される。構成によって発火が変わる抑制の書き方は、ルートの`Cargo.toml`の`[workspace.lints.clippy]`のコメントにある。
+`cargo nextest run`は、テストを1件ずつ別のプロセスで実行し、`.config/nextest.toml`の設定に従って、60秒を超えたテストを`SLOW`と報告し、120秒を超えたテストを打ち切って失敗（`TIMEOUT`）にする。終わらないテストは、CIのジョブ全体の時間の上限（後述の`timeout-minutes`）を待たずに、そのテストの名前を示して失敗する。
+60秒は、CIで最も遅かったテストの時間（約25秒）の2倍を1分単位に切り上げた値である。正常なテストが`SLOW`と報告されるようになったら、上限を延ばす前に、そのテストが遅くなった理由を調べる。
+`#[ignore]`で通常の実行から外したテストを名指しで実行する手順（下の「`#[ignore]`で除外するテスト」節）では引き続き`cargo test`を使うので、この上限は掛からない。
 `scripts/ci/run_feature_only_tests.sh`は、フィーチャ`search-stats`と`tuning`を有効にしたときだけコンパイルされるテストを実行する。
-これらのテストは既定のビルドに含まれないため、`cargo test --workspace`では走らない。
-このスクリプトは、両フィーチャを有効にしたビルドと既定のビルドとで`minase` crateのライブラリテストの一覧を比べ、前者にしかないテストを実行する。両方にあるテストは`cargo test --workspace`で実行済みなので繰り返さない。
-続く`cargo doc`と`cargo test --doc`は、公開クレート`minase-core`と`minase`のrustdoc警告（壊れたリンクや未文書化項目）とコード例（doctest）を各フィーチャ構成で検証する。
+これらのテストは既定のビルドに含まれないため、`cargo nextest run --workspace`では走らない。
+このスクリプトは、両フィーチャを有効にしたビルドと既定のビルドとで`minase` crateのライブラリテストの一覧を比べ、前者にしかないテストを`cargo nextest run`で実行する。両方にあるテストは`cargo nextest run --workspace`で実行済みなので繰り返さない。
+続く`cargo doc`は、公開するcrateである`minase-core`と`minase`のrustdoc警告（壊れたリンクや未文書化項目）を各フィーチャ構成で検証する。cargo-nextestはdoctestを実行しないので、doctestは`cargo test --doc`で実行する。`cargo test --workspace --doc`は既定の構成でワークスペースの全crateのdoctestを実行し、その後の3つのコマンドは`minase`の既定でないフィーチャ構成のdoctestを実行する。
 `scripts/ci/check_msrv.sh`は、引数で指定したcrateが`Cargo.toml`の`rust-version`に宣言している、ビルドできる最小のRustの版（最小対応版、MSRV）を検査する。その版のツールチェーンとwasm32のターゲットが手元になければ`rustup`で導入し、`Cargo.lock`に固定された依存の版のまま、ライブラリと実行ファイルだけの構成、テストを含む全ターゲットの構成、およびwasm32向けの構成を`cargo check --locked`で検査する。構成ごとの成否を最後にまとめて表示し、1つでも失敗があれば0でない終了コードで終わる。CIでは、ジョブ`msrv-minase-core`と`msrv-minase`が同じスクリプトを実行する。
-複数のworktreeのブランチを順にmasterへマージするので、マージの後にはマージ後の状態で`cargo test --workspace`を再実行する。
+`scripts/ci/check_workflow_tests.py`は、CIとリリースのワークフロー（`.github/workflows/`の`ci.yml`と`release.yml`）の全ジョブに時間の上限`timeout-minutes`があること、両方のワークフローがワークスペースのテストとフィーチャ限定のテストを`cargo nextest run`で実行していること、ワークフローと`scripts/ci/`のスクリプトがdoctest以外のテストを`cargo test`で実行していないこと、および`.config/nextest.toml`の上限が上に述べた60秒と120秒であることを確かめる。CIにジョブを足すときは`timeout-minutes`を付け、Rustのテストを実行するステップを足すときは`cargo nextest run`を使う。ジョブの上限は、正常な実行の最大の所要時間（キャッシュが効かない実行を含む）の2倍を5分単位に切り上げて決め、ジョブにステップを足したら測り直す。
+`scripts/ci/check_engine_launches.py`は、統合テストが、共有の補助の外で`minase`の実行ファイルのパスを参照していないことを確かめる。
+複数のworktreeのブランチを順にmasterへマージすると、それぞれのブランチでは通った変更どうしが干渉し得るので、マージ後の状態でも`cargo nextest run --workspace`を再実行する。
 
 `scripts/`のPythonスクリプトのテストは、上記の検査に含まれない。
 Lishogiの棋譜を取得する`scripts/lishogi/fetch_lishogi_games.py`、およびvast.aiの計算機を操作する`scripts/vast/`を変更したときは、マージの前にリポジトリのルートで該当するテストを実行する。
@@ -296,6 +335,10 @@ python3 scripts/vast/spsa/test_spsa.py
 (cd tools/train/progress && uv run --frozen python -m unittest test_series_progress)
 ```
 
+測定記録と監査報告には、記録した版を再現するためのスクリプトと、そのテスト（`docs/`の下の`test_*.py`）を同梱したものがある。
+これらのスクリプトとテストは記録の一部として凍結してあり、CIとマージ前の検査では実行せず、書き換えもしない。
+凍結した記録のスクリプトと同じ処理に修正が要るときは、記録の側を変えずに、`scripts/`か`tools/`に現行の道具として新しく置き、テストもそこに置く。
+
 AlphaZero型の学習の道具`tools/train/zero`（以下、zero）のテストのうち、CPUで実行できるものは、CIの`zero`ジョブが、ほかのジョブと同じ契機（`master`および`release/*`へのpushとプルリクエスト）で実行する。
 このテストは学習の環境の全体を要し、手元の計算機で2〜3分かかるので、上のRustの検査の一覧には入れていない。
 次のファイルを変えたときは、マージの前に手元でも実行する。対象は、zeroのファイル、zeroのテストが読む`scripts/vast/common/common.py`、`docs/measurements/alphazero-multi-gpu/`の`compare-validation.py`と`compile-gradients.py`と`launch-vast.py`、`crates/minase/tests/fixtures/nn-positions.jsonl`、および教師データを読むzeroの拡張モジュール`mnsd_reader`が依存する`crates/minase`と`crates/minase-core`である。
@@ -308,7 +351,7 @@ AlphaZero型の学習の道具`tools/train/zero`（以下、zero）のテスト�
 `tests.strict_run`は、`unittest discover`と同じ規則でテストを集めて実行し、失敗したテストか飛ばしたテストが1件でもあれば、0でない終了コードで終わる。
 GPUを使う環境では、局面をネットの入力面へ符号化する処理をCUDAの上で照合する`tests.cuda_encoding`も実行する。このテストは`unittest discover`の収集の規則に合わないファイル名なので`tests.strict_run`に含まれず、開発用のコンテナの手引きにあるコマンドで名指しして実行する。
 
-遅い層は速い層と分けて単独に実行できるようにし、`cargo test -p <crate>`や`--test <名前>`で一部だけを回せる形を保つ。
+遅い層は速い層と分けて単独に実行できるようにし、`cargo nextest run -p <crate>`や`--test <名前>`で一部だけを回せる形を保つ。
 遅いテストを足したときは検査全体の所要時間を測り、目標の10分を超えたら、まず固定の費用の分離と削減を検討し、本数の削減は最後にする。
 固定の費用とは、テストバイナリのビルドとリンク、プロセスの起動、および対局ハーネスがコミット指定（`commit:`）のエンジンを用意するためのビルドである。
 影響を受けるテストだけの実行、マージ前とマージ後の分離、不安定なテストの自動検出、およびマージキューは今は置かず、結果のキャッシュはビルドの成果物を`target/`と`target/match-cache/`に持つ範囲にとどめる。
@@ -366,6 +409,7 @@ GPUやファイルがないときに早期に`return`して成功させる書き
 修正の後に書いたテストは、修正がなくても通る危険がある。
 修正対象の処理を一時的に外してテストが失敗することを確かめ、その後で修正を戻して採用する（[教訓](../lessons/confirm-regression-test-fails-without-fix.md)）。
 ロジックを変えたのにテストの差分がない変更は疑い、レビューで指摘して最低限の正常系と異常系を足す。
+ただし、方策の式や係数だけを変える変更は例外であり、テストの差分がなくてよい。その採否は棋力測定で決める。
 
 ### 変異による検出力の確認
 
@@ -379,7 +423,7 @@ GPUやファイルがないときに早期に`return`して成功させる書き
 
 テストは定期的に棚卸しする。
 狙いは速度ではなく、陳腐化と重複の除去、および欠落の発見である。
-削る対象は、機能が削除されて不要になった陳腐化したテストと、後から追加されたテストと検証内容が重なる重複したテストの2つに限る。
+削る対象は、機能が削除されて不要になった陳腐化したテスト、後から追加されたテストと検証内容が重なる重複したテスト、および「書く範囲」の節が書かないと定める、方策の式と選んだ値だけを確かめるテストの3つに限る。
 重複のうち、前の層で検証できるのに後の層に残っているものは優先して外し、利用経路の確認用に代表の1〜2事例は残す。
 消す前に、その挙動が別のテストで検証されているかを確かめる。
 「最近落ちていない」は削除の理由にならず、落ちないのは守れている証拠である。
@@ -391,6 +435,9 @@ GPUやファイルがないときに早期に`return`して成功させる書き
 - 層ごとのテストの本数と所要時間を数え、層2で済む検証が層3以降に回っていないかを確かめる。
 - 差し替え用の型や、呼び出しの記録を検証するテストが増えていないかを数える。増えていれば、実装の詳細への結合が進んでいる兆候である。
 - 手引きが述べるコマンドと検査が実在し、動くことを確かめる。
+
+記録した版を再現するために測定記録と監査報告へ同梱したテスト（`docs/`の下の`test_*.py`）は、棚卸しの対象にしない。
+凍結した記録の一部であり、陳腐化や重複を理由に削ったり、現行のコードに合わせて直したりしないからである。
 
 ### 方針を変えたとき
 

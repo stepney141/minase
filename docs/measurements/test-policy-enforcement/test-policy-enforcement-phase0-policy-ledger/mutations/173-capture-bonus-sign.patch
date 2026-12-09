@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/ordering.rs
++++ b/crates/minase/src/search/alphabeta/ordering.rs
+@@ -822,7 +822,7 @@
+         let ply = u32::try_from(self.path_moves.len()).expect("search ply must fit u32");
+         if best_capture {
+             self.capture_history
+-                .update(position, best, updates.capture_bonus());
++                .update(position, best, -updates.capture_bonus());
+         } else {
+             self.update_quiet_histories(
+                 ply,

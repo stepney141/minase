@@ -1,4 +1,5 @@
 use super::*;
+use crate::test_support::instant_anchor;
 use crate::{
     data::Dataset,
     nnue::{data::FeatureSet, train::supply::Build},
@@ -12,7 +13,7 @@ use std::{cell::Cell, fs, num::NonZeroUsize, path::PathBuf};
 
 #[test]
 fn measure_interval_returns_only_the_work_duration() {
-    let clock = Cell::new(Instant::now() + Duration::from_millis(60));
+    let clock = Cell::new(instant_anchor() + Duration::from_millis(60));
     let ((), elapsed) = measure_interval(&|| clock.get(), || {
         clock.set(clock.get() + Duration::from_millis(4));
     });
@@ -71,7 +72,7 @@ fn bench_supply_time_excludes_measured_updates() {
         batch: 1,
         scales: &[1072.65],
     };
-    let clock = Cell::new(Instant::now());
+    let clock = Cell::new(instant_anchor());
     let (supply, elapsed) = build
         .measure(&dataset, 1, 1, 2, &|| clock.get(), |_| {
             clock.set(clock.get() + Duration::from_millis(9));

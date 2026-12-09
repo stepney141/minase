@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/pruning.rs
++++ b/crates/minase/src/search/alphabeta/pruning.rs
+@@ -650,7 +650,7 @@
+ /// 補正表の重み付きの和の絶対値から、LMRの減深量へ引く1/100手単位の量を返す。
+ /// 積は`i64`で計算し、102,400で1回だけ割る（Stockfish src/search.cpp:1353）。
+ pub(super) fn lmr_correction_adjustment(weighted_sum: i64, coefficient: i32) -> i32 {
+-    i32::try_from(i64::from(coefficient) * weighted_sum.abs() / LMR_CORRECTION_DENOMINATOR)
++    i32::try_from(i64::from(coefficient) * weighted_sum / LMR_CORRECTION_DENOMINATOR)
+         .expect("LMR correction adjustment must fit i32")
+ }
+ 

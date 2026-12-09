@@ -30,10 +30,9 @@ import subprocess
 import sys
 from pathlib import Path
 
-POSITION_LINE = re.compile(
-    r"^position=(?P<name>\S+) depth=(?P<depth>\d+) nodes=(?P<nodes>\d+)"
-    r"(?: best=(?P<best>\S+) score=(?P<score>-?\d+))? elapsed=(?P<elapsed>[\d.]+)s$"
-)
+from bench_usi import END, diagnostic_line, position_fields, run_alpha_bench
+
+
 MEDIAN_LINE = re.compile(
     r"^median: depth=(?P<depth>\d+) nodes=(?P<nodes>\d+) elapsed=(?P<elapsed>[\d.]+)s nps=(?P<nps>\d+)$"
 )
@@ -69,36 +68,29 @@ def build_worktree(root):
 
 
 def run_bench(binary, depth, threads, repetitions, eval_file):
-    result = subprocess.run(
-        [str(binary), "--protocol", "usi"],
-        input=("setoption name RuleSet value JCSA\n"
-               f"setoption name EvalFile value {eval_file}\nisready\n"
-               f"bench depth {depth} threads {threads} repetitions {repetitions}\nquit\n"),
-        check=True, capture_output=True, text=True,
-    )
-    return result.stdout
+    return run_alpha_bench(binary, depth, threads, repetitions, eval_file)
 
 
 def bench_output(output):
     lines = output.splitlines()
-    if "info string end" not in lines:
+    if END not in lines:
         raise SystemExit("bench output contains no end line")
-    return "\n".join(line.removeprefix("info string ") for line in lines)
+    return "\n".join(map(diagnostic_line, lines))
 
 
 def parse_positions(output):
     positions = []
     for line in output.splitlines():
-        match = POSITION_LINE.match(line)
+        match = position_fields(line, strict=False)
         if match is None:
             continue
         positions.append(
             {
-                "name": match["name"],
+                "name": match["position"],
                 "depth": int(match["depth"]),
                 "nodes": int(match["nodes"]),
-                "best": match["best"],
-                "score": None if match["score"] is None else int(match["score"]),
+                "best": match.get("best"),
+                "score": int(match["score"]) if "score" in match else None,
             }
         )
     if not positions:

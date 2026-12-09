@@ -1,0 +1,104 @@
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index 3af83a5f..68556604 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -20,6 +20,7 @@ concurrency:
+ 
+ jobs:
+   rust:
++    if: false
+     name: Rust fmt, clippy, and tests
+     runs-on: ubuntu-latest
+     env:
+@@ -58,6 +59,7 @@ jobs:
+           cargo test --doc -p minase --features embedded-pst-search,search-stats
+ 
+   rust-features:
++    if: false
+     name: Rust feature-gated engine tests
+     runs-on: ubuntu-latest
+     env:
+@@ -75,6 +77,7 @@ jobs:
+         run: cargo test -p minase --lib --features embedded-pst-search
+ 
+   rust-wasm:
++    if: false
+     name: Rust wasm build checks
+     runs-on: ubuntu-latest
+     env:
+@@ -95,6 +98,7 @@ jobs:
+         run: cargo check --lib --target wasm32-unknown-unknown --no-default-features --features embedded-pst-search -p minase
+ 
+   python:
++    if: false
+     name: Python script and tool tests
+     runs-on: ubuntu-latest
+     steps:
+@@ -118,3 +122,67 @@ jobs:
+       - uses: astral-sh/setup-uv@v5
+       - name: Run training progress tool tests
+         run: uv run --frozen --directory tools/train/progress python -m unittest test_series_progress
++
++  phase0-bench:
++    runs-on: ubuntu-latest
++    timeout-minutes: 90
++    steps:
++      - name: Start checkout timer
++        run: echo "CHECKOUT_START=$(date +%s.%N)" >> "$GITHUB_ENV"
++      - uses: actions/checkout@v4
++        with:
++          fetch-depth: 0
++      - name: Record checkout and runner
++        run: |
++          echo "CLOCK checkout $CHECKOUT_START $(date +%s.%N)"
++          git rev-parse --is-shallow-repository
++          git rev-list --count HEAD
++          lscpu
++          nproc
++      - name: Install tooling
++        run: |
++          start=$(date +%s.%N)
++          rustup toolchain install stable --profile minimal --no-self-update
++          echo 'RUSTUP_TOOLCHAIN=stable' >> "$GITHUB_ENV"
++          rustc +stable -Vv
++          cargo +stable -V
++          echo "CLOCK tooling $start $(date +%s.%N)"
++      - name: Build and measure historical ranges
++        shell: bash
++        run: |
++          measure_range() {
++            local range=$1; shift
++            for commit; do
++              src="$RUNNER_TEMP/$range/$commit"
++              mkdir -p "$src"
++              start=$(date +%s.%N)
++              git archive "$commit" | tar -x -C "$src"
++              echo "CLOCK archive $range $commit $start $(date +%s.%N)"
++              start=$(date +%s.%N)
++              (cd "$src"; CARGO_TARGET_DIR="$src/target" cargo build --locked --release --bin minase -j 4)
++              echo "CLOCK build $range $commit $start $(date +%s.%N)"
++              net="$src/crates/minase/nets/test-layer-stack.bin"
++              for condition in 5 7 10 12 16 m1 m800b1 m800b256; do
++                flags=()
++                case "$condition" in
++                  m1) flags=(--search mcts); printf 'bench nodes 1\nquit\n';;
++                  m800b1) flags=(--search mcts); printf 'bench nodes 800 batch 1\nquit\n';;
++                  m800b256) flags=(--search mcts); printf 'bench nodes 800 batch 256\nquit\n';;
++                  *) printf 'setoption name RuleSet value JCSA\nsetoption name EvalFile value %s\nsetoption name USI_Hash value 1\nisready\nbench depth %s threads 1 repetitions 1\nquit\n' "$net" "$condition";;
++                esac > "$src/input"
++                start=$(date +%s.%N)
++                "$src/target/release/minase" --protocol usi "${flags[@]}" < "$src/input" > "$src/output"
++                echo "CLOCK bench $range $commit $condition $start $(date +%s.%N)"
++                test "$(tail -n1 "$src/output")" = 'info string end'
++                if grep -q '^info string error:' "$src/output"; then cat "$src/output"; exit 1; fi
++                if [[ $condition != m* ]]; then
++                  grep -qx readyok "$src/output"
++                  grep -Fq "$(sha256sum "$net" | cut -d' ' -f1)" "$src/output"
++                fi
++                grep -E '^info string (network_sha256|summary:|median:|summary |bench mcts)' "$src/output"
++              done
++            done
++          }
++          measure_range perf-docs 9dfe0cea19a84cac53fb9b6ed711675c87c06e41 fc9a754dee293b2b65223eaf970dfcca0b52e50e
++          measure_range push 32c5008d4d994cdde6161950326440b3fb095e8e ffb2de4ed957e1e781b89af85ed66aaffbed4088
++          measure_range feat-merge 0be18fa50894760545fb6dda1276a0e29dbc0598 41462626b51ae61ef99135c8be073aa88287d947 9c100dc48fb239352d72f9ee358b2e275631e6ad

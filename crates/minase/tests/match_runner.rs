@@ -1,9 +1,13 @@
 //! 自己対局測定ハーネスのプロセス境界を検査する統合テスト。
 
+#[path = "common/engine.rs"]
+pub mod engine;
+
 #[cfg(unix)]
 #[path = "match_runner/network.rs"]
 mod network;
 
+use engine::{FIXED_NETWORK, match_candidate_specs, run_cli};
 use minase::harness::{
     PairRecord, TerminationRecord, TurnResponse, generate_opening, stored_color,
 };
@@ -57,32 +61,32 @@ fn run_directory() -> Directory {
 
 fn run_random_match(concurrency: &str, pairs: &str) -> String {
     let run_dir = run_directory();
-    let output = Command::new(env!("CARGO_BIN_EXE_minase"))
-        .args(["match", "run"])
-        .args(["--rules", "JCSA"])
-        .arg("--run-dir")
-        .arg(&run_dir)
-        .args([
-            "--seed",
-            "20260811",
-            "--candidate",
-            "random",
-            "--baseline",
-            "random",
-            "--each",
-            "nodes=1",
-            "--response-timeout",
-            "5",
-            "--max-ply",
-            "400",
-            "--concurrency",
-            concurrency,
-            "elo",
-            "--pairs",
-            pairs,
-        ])
-        .output()
-        .expect("match_runner must start");
+    let output = run_cli("match", |command| {
+        command
+            .args(["run", "--rules", "JCSA"])
+            .arg("--run-dir")
+            .arg(&run_dir)
+            .args([
+                "--seed",
+                "20260811",
+                "--candidate",
+                "random",
+                "--baseline",
+                "random",
+                "--each",
+                "nodes=1",
+                "--response-timeout",
+                "5",
+                "--max-ply",
+                "400",
+                "--concurrency",
+                concurrency,
+                "elo",
+                "--pairs",
+                pairs,
+            ])
+    })
+    .expect("match_runner must start");
     assert!(
         output.status.success(),
         "match_runner failed: {}",
@@ -126,38 +130,33 @@ fn without_measurements(mut pair: PairRecord, compare_ponder: bool) -> PairRecor
 
 fn run_minase_candidate_match(candidate: &str) -> (String, PairRecord) {
     let run_dir = run_directory();
-    let output = Command::new(env!("CARGO_BIN_EXE_minase"))
-        .args(["match", "run"])
-        .args([
-            "--candidate-option",
-            concat!(
-                "EvalFile=",
-                env!("CARGO_MANIFEST_DIR"),
-                "/nets/test-layer-stack.bin"
-            ),
-        ])
-        .args(["--rules", "JCSA"])
-        .arg("--run-dir")
-        .arg(&run_dir)
-        .args([
-            "--candidate",
-            candidate,
-            "--baseline",
-            "random",
-            "--each",
-            "depth=1",
-            "--seed",
-            "20260824",
-            "--max-ply",
-            "400",
-            "--concurrency",
-            "1",
-            "elo",
-            "--pairs",
-            "1",
-        ])
-        .output()
-        .expect("match_runner must start");
+    let output = run_cli("match", |command| {
+        command
+            .arg("run")
+            .arg("--candidate-option")
+            .arg(format!("EvalFile={FIXED_NETWORK}"))
+            .args(["--candidate-hash", "1", "--rules", "JCSA"])
+            .arg("--run-dir")
+            .arg(&run_dir)
+            .args([
+                "--candidate",
+                candidate,
+                "--baseline",
+                "random",
+                "--each",
+                "depth=1",
+                "--seed",
+                "20260824",
+                "--max-ply",
+                "400",
+                "--concurrency",
+                "1",
+                "elo",
+                "--pairs",
+                "1",
+            ])
+    })
+    .expect("match_runner must start");
     assert!(
         output.status.success(),
         "match_runner failed: {}",
@@ -197,9 +196,7 @@ fn random_usi_match_output_is_independent_of_concurrency() {
 // [`minase::harness::parse_player_spec`]は起動指定の原文を表示名に保つため、その表示と経過時間を正規化して比較する。
 #[test]
 fn minase_cecp_match_is_failure_free_and_matches_usi() {
-    let minase = env!("CARGO_BIN_EXE_minase");
-    let cecp_spec = format!("cecp:{minase} --protocol cecp");
-    let usi_spec = format!("{minase} --protocol usi");
+    let (cecp_spec, usi_spec) = match_candidate_specs();
     let (cecp, cecp_pair) = run_minase_candidate_match(&cecp_spec);
     let (usi, usi_pair) = run_minase_candidate_match(&usi_spec);
     let no_failures =
@@ -233,31 +230,33 @@ fn minase_cecp_match_is_failure_free_and_matches_usi() {
 fn resume_fills_the_lowest_gap_and_preserves_later_records() {
     let run_dir = run_directory();
     let run = |operation: &str| {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_minase"));
-        command.args(["match", "run"]).arg(operation).arg(&run_dir);
-        if operation == "--run-dir" {
-            command.args(["--rules", "JCSA"]);
-            command.args([
-                "--seed",
-                "20260828",
-                "--candidate",
-                "random",
-                "--baseline",
-                "random",
-                "--each",
-                "depth=1",
-                "--response-timeout",
-                "5",
-                "--max-ply",
-                "400",
-                "--concurrency",
-                "1",
-                "gsprt",
-                "--max-pairs",
-                "3",
-            ]);
-        }
-        command.output().expect("match_runner must start")
+        run_cli("match", |command| {
+            command.arg("run").arg(operation).arg(&run_dir);
+            if operation == "--run-dir" {
+                command.args(["--rules", "JCSA"]);
+                command.args([
+                    "--seed",
+                    "20260828",
+                    "--candidate",
+                    "random",
+                    "--baseline",
+                    "random",
+                    "--each",
+                    "depth=1",
+                    "--response-timeout",
+                    "5",
+                    "--max-ply",
+                    "400",
+                    "--concurrency",
+                    "1",
+                    "gsprt",
+                    "--max-pairs",
+                    "3",
+                ]);
+            }
+            command
+        })
+        .expect("match_runner must start")
     };
 
     let initial = run("--run-dir");
@@ -322,16 +321,17 @@ fn unique_line<'a>(text: &'a str, prefix: &str) -> &'a str {
 #[test]
 fn ponder_invalid_conditions_do_not_create_run_directory() {
     let run_dir = run_directory();
-    let output = Command::new(env!("CARGO_BIN_EXE_minase"))
-        .args(["match", "run"])
-        .args(["--rules", "JCSA"])
-        .arg("--run-dir")
-        .arg(&run_dir)
-        .arg("--ponder")
-        .args(["--each", "depth=4"])
-        .args(["--concurrency", "2", "elo", "--pairs", "1"])
-        .output()
-        .unwrap();
+    let output = run_cli("match", |command| {
+        command
+            .arg("run")
+            .args(["--rules", "JCSA"])
+            .arg("--run-dir")
+            .arg(&run_dir)
+            .arg("--ponder")
+            .args(["--each", "depth=4"])
+            .args(["--concurrency", "2", "elo", "--pairs", "1"])
+    })
+    .unwrap();
     assert!(!output.status.success());
     assert!(String::from_utf8_lossy(&output.stderr).contains("--ponder"));
     assert!(!run_dir.exists());
@@ -425,12 +425,10 @@ fn resume_fixture(dir: &Path, mode: serde_json::Value, target: u64, completed: u
 }
 
 fn resume_run(path: &std::path::Path, args: &[&str]) -> std::process::Output {
-    Command::new(env!("CARGO_BIN_EXE_minase"))
-        .args(["match", "run", "--resume"])
-        .arg(path)
-        .args(args)
-        .output()
-        .unwrap()
+    run_cli("match", |command| {
+        command.args(["run", "--resume"]).arg(path).args(args)
+    })
+    .unwrap()
 }
 
 #[test]
@@ -512,23 +510,24 @@ fn assert_balanced_gsprt_output(text: &str, expected: &[f64]) {
 }
 
 fn small_gsprt_run(path: &std::path::Path, hypotheses: &[&str]) -> std::process::Output {
-    Command::new(env!("CARGO_BIN_EXE_minase"))
-        .args(["match", "run", "--rules", "JCSA", "--run-dir"])
-        .arg(path)
-        .args([
-            "--seed",
-            "1234",
-            "--max-ply",
-            "16",
-            "--concurrency",
-            "1",
-            "gsprt",
-            "--max-pairs",
-            "3",
-        ])
-        .args(hypotheses)
-        .output()
-        .unwrap()
+    run_cli("match", |command| {
+        command
+            .args(["run", "--rules", "JCSA", "--run-dir"])
+            .arg(path)
+            .args([
+                "--seed",
+                "1234",
+                "--max-ply",
+                "16",
+                "--concurrency",
+                "1",
+                "gsprt",
+                "--max-pairs",
+                "3",
+            ])
+            .args(hypotheses)
+    })
+    .unwrap()
 }
 
 // 仮説指定の契約: 新規実行で保存した値を逐次判定と最終サマリに使う。
@@ -555,30 +554,31 @@ done
     let player = format!("/bin/sh {}", engine.display());
     let (elo0, elo1) = ("-12.5", "7.25");
     let dir = parent.join(format!("run-{elo0}-{elo1}"));
-    let output = Command::new(env!("CARGO_BIN_EXE_minase"))
-        .args(["match", "run", "--rules", "JCSA", "--run-dir"])
-        .arg(&dir)
-        .args([
-            "--seed",
-            "1234",
-            "--max-ply",
-            "16",
-            "--concurrency",
-            "1",
-            "--candidate",
-            &player,
-            "--baseline",
-            &player,
-            "gsprt",
-            "--max-pairs",
-            "1",
-            "--elo0",
-            elo0,
-            "--elo1",
-            elo1,
-        ])
-        .output()
-        .unwrap();
+    let output = run_cli("match", |command| {
+        command
+            .args(["run", "--rules", "JCSA", "--run-dir"])
+            .arg(&dir)
+            .args([
+                "--seed",
+                "1234",
+                "--max-ply",
+                "16",
+                "--concurrency",
+                "1",
+                "--candidate",
+                &player,
+                "--baseline",
+                &player,
+                "gsprt",
+                "--max-pairs",
+                "1",
+                "--elo0",
+                elo0,
+                "--elo1",
+                elo1,
+            ])
+    })
+    .unwrap();
     assert!(
         output.status.success(),
         "{}",
@@ -804,13 +804,14 @@ fn resume_rejects_recorded_commit_digest_mismatch_before_engine_start() {
     });
     write_json(&dir.join("manifest.json"), &manifest);
     let before = std::fs::read(dir.join("invocations.json")).unwrap();
-    let output = Command::new(env!("CARGO_BIN_EXE_minase"))
-        .args(["match", "run", "--resume"])
-        .arg(&dir)
-        .args(["--target-pairs", "2"])
-        .current_dir(&repository)
-        .output()
-        .unwrap();
+    let output = run_cli("match", |command| {
+        command
+            .args(["run", "--resume"])
+            .arg(&dir)
+            .args(["--target-pairs", "2"])
+            .current_dir(&repository)
+    })
+    .unwrap();
     assert!(!output.status.success());
     assert!(
         String::from_utf8_lossy(&output.stderr).contains("engine identity does not match"),
@@ -875,36 +876,37 @@ done
     .unwrap();
     let log = repository.join("startup.log");
     let dir = repository.join("run");
-    let output = Command::new(env!("CARGO_BIN_EXE_minase"))
-        .args(["match", "run", "--rules", "JCSA", "--run-dir"])
-        .arg(&dir)
-        .args([
-            "--candidate",
-            "commit:HEAD",
-            "--baseline",
-            "commit:HEAD",
-            "--candidate-args",
-            "--search   mcts",
-            "--baseline-args",
-            "--search alphabeta",
-            "--each",
-            "nodes=1",
-            "--concurrency",
-            "1",
-            "--response-timeout",
-            "5",
-            "--max-ply",
-            "100",
-            "--seed",
-            "20260811",
-            "elo",
-            "--pairs",
-            "1",
-        ])
-        .env("MINASE_TEST_ARGS_LOG", &log)
-        .current_dir(&repository)
-        .output()
-        .unwrap();
+    let output = run_cli("match", |command| {
+        command
+            .args(["run", "--rules", "JCSA", "--run-dir"])
+            .arg(&dir)
+            .args([
+                "--candidate",
+                "commit:HEAD",
+                "--baseline",
+                "commit:HEAD",
+                "--candidate-args",
+                "--search   mcts",
+                "--baseline-args",
+                "--search alphabeta",
+                "--each",
+                "nodes=1",
+                "--concurrency",
+                "1",
+                "--response-timeout",
+                "5",
+                "--max-ply",
+                "100",
+                "--seed",
+                "20260811",
+                "elo",
+                "--pairs",
+                "1",
+            ])
+            .env("MINASE_TEST_ARGS_LOG", &log)
+            .current_dir(&repository)
+    })
+    .unwrap();
     assert!(
         output.status.success(),
         "{}",
@@ -929,14 +931,15 @@ done
     let other_directory = repository.join("elsewhere");
     std::fs::create_dir(&other_directory).unwrap();
     std::fs::write(&log, "").unwrap();
-    let output = Command::new(env!("CARGO_BIN_EXE_minase"))
-        .args(["match", "run", "--resume"])
-        .arg(&dir)
-        .args(["--target-pairs", "2"])
-        .env("MINASE_TEST_ARGS_LOG", &log)
-        .current_dir(&other_directory)
-        .output()
-        .unwrap();
+    let output = run_cli("match", |command| {
+        command
+            .args(["run", "--resume"])
+            .arg(&dir)
+            .args(["--target-pairs", "2"])
+            .env("MINASE_TEST_ARGS_LOG", &log)
+            .current_dir(&other_directory)
+    })
+    .unwrap();
     assert!(!output.status.success());
     assert!(String::from_utf8_lossy(&output.stderr).contains("engine working directory differs"));
     assert_eq!(
@@ -946,14 +949,15 @@ done
     assert_eq!(json_file(&dir.join("manifest.json")), manifest);
     assert!(std::fs::read_to_string(&log).unwrap().is_empty());
     std::fs::write(&log, "").unwrap();
-    let output = Command::new(env!("CARGO_BIN_EXE_minase"))
-        .args(["match", "run", "--resume"])
-        .arg(&dir)
-        .args(["--target-pairs", "2"])
-        .env("MINASE_TEST_ARGS_LOG", &log)
-        .current_dir(&repository)
-        .output()
-        .unwrap();
+    let output = run_cli("match", |command| {
+        command
+            .args(["run", "--resume"])
+            .arg(&dir)
+            .args(["--target-pairs", "2"])
+            .env("MINASE_TEST_ARGS_LOG", &log)
+            .current_dir(&repository)
+    })
+    .unwrap();
     assert!(
         output.status.success(),
         "{}",
@@ -1099,56 +1103,57 @@ fn usi_options_are_forwarded_recorded_and_restored_for_each_engine() {
         )
     };
     let dir = parent.join("run");
-    let output = Command::new(env!("CARGO_BIN_EXE_minase"))
-        .args(["match", "run", "--rules", "JCSA", "--run-dir"])
-        .arg(&dir)
-        .args([
-            "--candidate",
-            &spec(&logs[0]),
-            "--baseline",
-            &spec(&logs[1]),
-        ])
-        .args([
-            "--candidate-option",
-            "NnBatchSize=64",
-            "--candidate-option",
-            "NnBackend=cuda",
-            "--candidate-option",
-            "Verify=true",
-            "--candidate-option",
-            "Output File= candidate=a b ",
-            "--baseline-option",
-            "NnBatchSize=256",
-            "--baseline-option",
-            "NnBackend=cpu",
-            "--baseline-option",
-            "Verify=false",
-            "--baseline-option",
-            "Label=",
-            "--candidate-hash",
-            "32",
-            "--baseline-hash",
-            "64",
-            "--each",
-            "depth=4",
-            "--candidate-limit",
-            "depth=2",
-            "--baseline-limit",
-            "depth=1",
-            "--seed",
-            "42",
-            "--max-ply",
-            "100",
-            "--concurrency",
-            "1",
-            "--response-timeout",
-            "5",
-            "elo",
-            "--pairs",
-            "1",
-        ])
-        .output()
-        .unwrap();
+    let output = run_cli("match", |command| {
+        command
+            .args(["run", "--rules", "JCSA", "--run-dir"])
+            .arg(&dir)
+            .args([
+                "--candidate",
+                &spec(&logs[0]),
+                "--baseline",
+                &spec(&logs[1]),
+            ])
+            .args([
+                "--candidate-option",
+                "NnBatchSize=64",
+                "--candidate-option",
+                "NnBackend=cuda",
+                "--candidate-option",
+                "Verify=true",
+                "--candidate-option",
+                "Output File= candidate=a b ",
+                "--baseline-option",
+                "NnBatchSize=256",
+                "--baseline-option",
+                "NnBackend=cpu",
+                "--baseline-option",
+                "Verify=false",
+                "--baseline-option",
+                "Label=",
+                "--candidate-hash",
+                "32",
+                "--baseline-hash",
+                "64",
+                "--each",
+                "depth=4",
+                "--candidate-limit",
+                "depth=2",
+                "--baseline-limit",
+                "depth=1",
+                "--seed",
+                "42",
+                "--max-ply",
+                "100",
+                "--concurrency",
+                "1",
+                "--response-timeout",
+                "5",
+                "elo",
+                "--pairs",
+                "1",
+            ])
+    })
+    .unwrap();
     assert!(
         output.status.success(),
         "{}",
@@ -1256,26 +1261,27 @@ fn usi_option_probe_rejects_invalid_requests_before_initialization() {
     ] {
         let dir = parent.join("run");
         std::fs::write(&log, "").unwrap();
-        let output = Command::new(env!("CARGO_BIN_EXE_minase"))
-            .args(["match", "run", "--rules", "JCSA", "--run-dir"])
-            .arg(&dir)
-            .args([
-                &format!("--{side}"),
-                &spec,
-                &format!("--{side}-option"),
-                option,
-            ])
-            .args([
-                "--concurrency",
-                "1",
-                "--response-timeout",
-                "5",
-                "elo",
-                "--pairs",
-                "1",
-            ])
-            .output()
-            .unwrap();
+        let output = run_cli("match", |command| {
+            command
+                .args(["run", "--rules", "JCSA", "--run-dir"])
+                .arg(&dir)
+                .args([
+                    &format!("--{side}"),
+                    &spec,
+                    &format!("--{side}-option"),
+                    option,
+                ])
+                .args([
+                    "--concurrency",
+                    "1",
+                    "--response-timeout",
+                    "5",
+                    "elo",
+                    "--pairs",
+                    "1",
+                ])
+        })
+        .unwrap();
         assert!(!output.status.success(), "{side}: {option}");
         let error = String::from_utf8_lossy(&output.stderr);
         assert!(
@@ -1292,22 +1298,23 @@ fn usi_option_probe_rejects_invalid_requests_before_initialization() {
 #[test]
 fn additional_options_reject_random_before_engine_start() {
     let dir = run_directory();
-    let output = Command::new(env!("CARGO_BIN_EXE_minase"))
-        .args(["match", "run", "--rules", "JCSA", "--run-dir"])
-        .arg(&dir)
-        .args([
-            "--candidate",
-            "random",
-            "--candidate-option",
-            "NnBatchSize=64",
-            "--concurrency",
-            "1",
-            "elo",
-            "--pairs",
-            "1",
-        ])
-        .output()
-        .unwrap();
+    let output = run_cli("match", |command| {
+        command
+            .args(["run", "--rules", "JCSA", "--run-dir"])
+            .arg(&dir)
+            .args([
+                "--candidate",
+                "random",
+                "--candidate-option",
+                "NnBatchSize=64",
+                "--concurrency",
+                "1",
+                "elo",
+                "--pairs",
+                "1",
+            ])
+    })
+    .unwrap();
     assert!(!output.status.success());
     assert!(String::from_utf8_lossy(&output.stderr).contains("random engine"));
     assert!(!dir.exists());
@@ -1363,11 +1370,10 @@ fn resume_cli_rejects_invalid_manifest_without_writes() {
 fn report_cli_rejects_invalid_manifest_without_writes() {
     let dir = old_manifest_fixture();
     let before = run_files(&dir);
-    let output = Command::new(env!("CARGO_BIN_EXE_minase"))
-        .args(["match", "report", "--run-dir"])
-        .arg(&dir)
-        .output()
-        .unwrap();
+    let output = run_cli("match", |command| {
+        command.args(["report", "--run-dir"]).arg(&dir)
+    })
+    .unwrap();
     assert_eq!(output.status.code(), Some(1));
     assert!(output.stdout.is_empty());
     let error = String::from_utf8_lossy(&output.stderr);

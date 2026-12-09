@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/negamax.rs
++++ b/crates/minase/src/search/alphabeta/negamax.rs
+@@ -223,7 +223,7 @@
+         }
+ 
+         // 置換表の打ち切りは要求深さで判定し、その後にIIRを適用する。
+-        let depth = if depth >= 3 && tt_move.is_none() && !all_node && !self.follow_pv[ply as usize]
++        let depth = if depth >= 3 && tt_hit.is_none() && tt_move.is_none() && !all_node && !self.follow_pv[ply as usize]
+         {
+             depth - 1
+         } else {

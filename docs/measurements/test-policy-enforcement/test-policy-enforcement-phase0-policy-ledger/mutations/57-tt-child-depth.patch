@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/negamax.rs
++++ b/crates/minase/src/search/alphabeta/negamax.rs
+@@ -41,7 +41,7 @@
+ 
+ /// 打ち切り前に置換表の手を指した局面を照合する深さの下限。
+ /// Stockfishの`depth >= 7`に対応する（src/search.cpp:917）。
+-const TT_CUTOFF_CHILD_MIN_DEPTH: u32 = 7;
++const TT_CUTOFF_CHILD_MIN_DEPTH: u32 = 8;
+ 
+ /// 探索済みの手の列に保持するノードの手数の上限。
+ /// Stockfishの`SEARCHEDLIST_CAPACITY`と同じ32を使う（src/search.cpp:75, 1578）。

@@ -1,0 +1,38 @@
+[
+  [
+    "crates/minase/src/diagnostics/bench_mcts.rs",
+    "run",
+    "minase::search::clock::MonotonicClock::new",
+    1
+  ],
+  [
+    "crates/minase/src/diagnostics/bench_mcts.rs",
+    "run",
+    "std::time::Instant::elapsed",
+    1
+  ],
+  [
+    "crates/minase/src/diagnostics/bench_mcts.rs",
+    "run",
+    "std::time::Instant::now",
+    1
+  ],
+  [
+    "crates/minase/src/diagnostics/perft.rs",
+    "run",
+    "std::time::Instant::now",
+    1
+  ],
+  [
+    "crates/minase/src/search/clock.rs",
+    "<MonotonicClock as SearchClock>::elapsed",
+    "std::time::Instant::elapsed",
+    1
+  ],
+  [
+    "crates/minase/src/search/clock.rs",
+    "MonotonicClock::new",
+    "std::time::Instant::now",
+    1
+  ]
+]

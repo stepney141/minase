@@ -11,7 +11,7 @@ fn layerstack_cpu_bench_reports_backward_and_optimizer_intervals() {
         optimizer: Box::new(AdamW::new(OptimizerConfig::default()).unwrap()),
         scale,
     };
-    let start = Instant::now();
+    let start = crate::test_support::instant_anchor();
     let instants = RefCell::new([0, 4, 7, 9].into_iter());
     let now = || start + Duration::from_millis(instants.borrow_mut().next().unwrap());
     let timing = execution.update(&batch, &[0.5], &now).unwrap();

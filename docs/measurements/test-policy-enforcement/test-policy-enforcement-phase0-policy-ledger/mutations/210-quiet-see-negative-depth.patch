@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/pruning.rs
++++ b/crates/minase/src/search/alphabeta/pruning.rs
+@@ -216,7 +216,7 @@
+     lmr_depth: i32,
+     coefficient: i32,
+ ) -> i32 {
+-    let lmr_depth = i64::from(lmr_depth.max(0));
++    let lmr_depth = i64::from(lmr_depth);
+     (i64::from(pawn) * i64::from(coefficient) * lmr_depth * lmr_depth / 100) as i32
+ }
+ 

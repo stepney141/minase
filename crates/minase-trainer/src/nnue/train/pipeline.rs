@@ -162,11 +162,11 @@ fn train_batches_inner(
                 ..Training::default()
             };
             let mut submitted = 0;
-            while submitted < options.steps && Instant::now() < options.deadline {
+            while submitted < options.steps && super::deadline_now() < options.deadline {
                 let Ok(mut prepared) = receiver.recv() else {
                     break;
                 };
-                if Instant::now() >= options.deadline {
+                if super::deadline_now() >= options.deadline {
                     break;
                 }
                 let multiplier = options
@@ -198,7 +198,7 @@ fn train_batches_inner(
             if let Some(last) = last {
                 training.collect(last)?;
             }
-            if Instant::now() >= options.deadline {
+            if super::deadline_now() >= options.deadline {
                 return Ok(None);
             }
             if submitted != options.steps {
@@ -266,6 +266,7 @@ mod tests {
             backend::{Queue, Validation},
         },
     };
+    use crate::test_support::{instant_anchor, receive};
     use minase_core::{Color, Position};
     use serde_json::Value;
     use std::{
@@ -305,7 +306,7 @@ mod tests {
         ) -> Result<Option<StepMetrics>> {
             if self.fail_second && self.steps == 1 {
                 if let Some(ready) = self.ready_to_fail.take() {
-                    ready.recv_timeout(Duration::from_secs(5)).unwrap();
+                    receive(&ready, Duration::from_secs(5)).unwrap();
                 }
                 return Err(Error::Invalid("injected update failure").into());
             }
@@ -358,9 +359,9 @@ mod tests {
                 batches_per_superbatch: 3.try_into().unwrap(),
                 steps: 3,
                 deadline: if mode == 2 {
-                    Instant::now()
+                    instant_anchor()
                 } else {
-                    Instant::now() + std::time::Duration::from_secs(60)
+                    instant_anchor() + Duration::from_secs(60)
                 },
             };
             let result = train_batches_inner(options, &mut backend, |buffers, _, sender| {
@@ -420,7 +421,7 @@ mod tests {
             schedule: "constant:1".parse().unwrap(),
             batches_per_superbatch: (count as u64).try_into().unwrap(),
             steps: count as u64,
-            deadline: Instant::now() + Duration::from_secs(60),
+            deadline: instant_anchor() + Duration::from_secs(60),
         };
         let reads = AtomicUsize::new(0);
         let builds = AtomicUsize::new(0);

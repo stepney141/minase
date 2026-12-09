@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/pruning.rs
++++ b/crates/minase/src/search/alphabeta/pruning.rs
+@@ -764,7 +764,7 @@
+     ) -> i32 {
+         let table = i64::from(table);
+         (table * (100 + i64::from(self.lmr_non_improving) * i64::from(!improving)) / 100
+-            + i64::from(self.lmr_base)
++            + i64::from(self.lmr_base) * 3 / 2
+             - i64::from(self.lmr_pv_reduction) * i64::from(pv_node)
+             + i64::from(self.lmr_tt_pv) * i64::from(tt_pv)) as i32
+     }

@@ -177,11 +177,15 @@ impl<'a> Batch<'a> {
         temperature: f32,
         profile: &mut SearchProfile,
     ) -> Result<bool, SearchJoinError> {
+        #[expect(clippy::disallowed_methods, reason = "PV-MCTSの葉の収集を計時する")]
         let started = Instant::now();
         let query = request.query();
         let hash = query_hash(&query);
         if let Some(hit) = cache.find(hash, query.position, query.moves) {
-            profile.select += started.elapsed();
+            #[expect(clippy::disallowed_methods, reason = "重複時の葉の収集時間を集計する")]
+            let elapsed = started.elapsed();
+            profile.select += elapsed;
+            #[expect(clippy::disallowed_methods, reason = "重複時のPV-MCTSの伝播を計時する")]
             let backup_started = Instant::now();
             let (logits, value) = cache.output(hit);
             self.work.logits.clear();
@@ -192,12 +196,19 @@ impl<'a> Batch<'a> {
                 driver.cancel(&request).map_err(SearchJoinError::Mcts)?;
                 return Err(SearchJoinError::Mcts(error));
             }
-            profile.backup += backup_started.elapsed();
+            #[expect(
+                clippy::disallowed_methods,
+                reason = "重複時のPV-MCTSの伝播時間を集計する"
+            )]
+            let elapsed = backup_started.elapsed();
+            profile.backup += elapsed;
             profile.cache_hits += 1;
             return Ok(false);
         }
         let unique = self.queue(request, hash);
-        profile.select += started.elapsed();
+        #[expect(clippy::disallowed_methods, reason = "PV-MCTSの葉の収集時間を集計する")]
+        let elapsed = started.elapsed();
+        profile.select += elapsed;
         Ok(unique)
     }
 
@@ -253,6 +264,10 @@ impl<'a> Batch<'a> {
         let Some(input) = self.work.input.as_deref_mut() else {
             return Ok(());
         };
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "PV-MCTSの推論入力の符号化を計時する"
+        )]
         let started = Instant::now();
         let bytes = input.len();
         let queries = self.work.requests.len();
@@ -267,6 +282,10 @@ impl<'a> Batch<'a> {
         for (row, request) in rows.iter_mut().zip(&self.work.requests) {
             encode(&request.position, row);
         }
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "PV-MCTSの推論入力の符号化時間を記録する"
+        )]
         let elapsed = started.elapsed();
         *profile.encode.get_or_insert(Duration::ZERO) += elapsed;
         profile.evaluate += elapsed;
@@ -314,6 +333,10 @@ impl<'a> Batch<'a> {
         profile: &mut SearchProfile,
         duplicates: Option<&mut DuplicateHistory>,
     ) -> Result<(), SearchJoinError> {
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "PV-MCTSの推論結果の伝播を計時する"
+        )]
         let started = Instant::now();
         let work = &mut self.work;
         // 生の出力が有限でも、温度が1未満なら除算であふれる。部分的に反映する前に拒否する。
@@ -355,7 +378,12 @@ impl<'a> Batch<'a> {
         }
         self.pending.clear();
         profile.batch_duplicates += duplicates as u64;
-        profile.backup += started.elapsed();
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "PV-MCTSの推論結果の伝播時間を集計する"
+        )]
+        let elapsed = started.elapsed();
+        profile.backup += elapsed;
         Ok(())
     }
 }
@@ -386,6 +414,7 @@ impl<'a> Work<'a> {
                 moves: &request.moves,
             })
             .collect();
+        #[expect(clippy::disallowed_methods, reason = "PV-MCTSのバッチ評価を計時する")]
         let started = Instant::now();
         let result = if let Some(input) = self.input.as_deref() {
             // 収集側で容量を検査して符号化済み。送信前の幅の制限では先頭の行だけを残す。
@@ -410,7 +439,14 @@ impl<'a> Work<'a> {
         Inferred {
             work: self,
             result,
-            evaluate: started.elapsed(),
+            evaluate: {
+                #[expect(
+                    clippy::disallowed_methods,
+                    reason = "PV-MCTSのバッチ評価時間を記録する"
+                )]
+                let elapsed = started.elapsed();
+                elapsed
+            },
             infer: evaluator.last_inference_time(),
         }
     }

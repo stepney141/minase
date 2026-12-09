@@ -1,0 +1,241 @@
+# フェーズ5の調整ビルドと統合検査
+
+## 調整ビルドの27シナリオ
+
+| シナリオ | 処置 | 検査 |
+|---|---|---|
+| `lmr table` | 数値を外した | 別々の子プロセスで同じ非零セルを観測し、除数の大小が表の値に逆向きに反映されることを比較する。 |
+| `lmr table with unit divisor` | 数値を外した | 同じ対照のうち、単位除数の設定で表を初期化する。 |
+| `lmr max reduction` | 数値を外した | 先行担当が改訂した補助を引き続き呼び、最大減深が効き、延長は別扱いになることを確かめる。 |
+| `m5 root history` | 残した | 探索した根の静かな手だけを履歴に反映する。 |
+| `m5 root lmr` | 残した | 減深後の再探索で確定した値だけを記録する。 |
+| `parameters` | 数値を外した | 全104項目の名前、範囲、範囲外、効力、復帰と未知名の拒否を維持した。補正表の倍率は一表ずつ非零にして寄与が増えることを確かめ、閾値と飽和の観測入力は係数の効力を区別できる組に替えた。 |
+| `time instability integration` | 数値を外した | 先行担当が改訂した時間の対照を使う。共有補助ノードだけを変え、単一候補の500 ms上限は残す。 |
+| `disabled capture history` | 残した | 捕獲履歴の尺度0で捕獲順を変えない。 |
+| `carried history ordering` | 残した | 新しい置換表でも持ち越した履歴が順序づけに効く。 |
+| `disabled history decay` | 残した | 残存率0で静かな手の履歴を消す。 |
+| `disabled capture history decay` | 残した | 残存率0で捕獲履歴を消す。 |
+| `lmp base` | 数値を外した | 同じ局面で基数を上げると、探索した静かな手が増える。 |
+| `lmp slope` | 数値を外した | 同じ局面で傾きを上げると、探索した静かな手が増える。 |
+| `lmp non improving` | 数値を外した | 先行担当が改訂した補助を呼び、非改善時の倍率が改善時とは独立して効くことを確かめる。 |
+| `lmp zero limit` | 残した | 許容枠が0でも最初の安全な手を読み、保護手が枠を消費しない。 |
+| `r2 lmp zero limit` | 残した | 枠が0でも禁止手を指さず、順位と枠を消費しない。 |
+| `r2 forbidden lmr` | 残した | 禁止手のために最初の適法手を減深しない。 |
+| `r2 lmp small limit` | 残した | 小さい枠でも禁止手を指さず、順位と枠を消費しない。 |
+| `r2 lmp large limit` | 残した | 大きい枠でも禁止手を指さず、順位と枠を消費しない。 |
+| `reverse futility margin` | 数値を外した | 補正を除いた同じ局面で、係数だけを変えて枝刈りの有無を分ける。打ち切り値の範囲と置換表の未補正値を検査する。 |
+| `razoring depth margin` | 残した | 選定値と評価単位の一致に依存しない窓を用意し、係数だけを変えると静止探索へ切り替わることを比較する。 |
+| `null move eval scale` | 数値を外した | 正の評価差で非零の尺度が減深を増やすことを比較する。 |
+| `disabled null move eval scale` | 数値を外した | 同じ深さと窓で、尺度0なら両符号の評価の端でも評価差0の対照と同じ減深になる。 |
+| `fixed shallow pruning behavior` | 数値を外した | 先行担当が改訂した検査を含め、15個の補助の呼び出しを維持した。選んだ上限と深さに依存する古いコメントを消した。 |
+| `fixed correction behavior` | 数値を外した | 先行担当が改訂した補助を含め、静的評価の選択、補正、置換表への保存と最大plyの検査を維持した。 |
+| `fixed history and capture pruning` | 残した | 対象の履歴表を更新し、最初の安全な捕獲を落とさず偽の詰みを返さない。 |
+| `quiet SEE recheck` | 残した | 2回目の閾値が厳しい場合にSEEを再判定する。 |
+
+窓を失敗側へ動かす2件は、先行担当が通常のビルドへ移した。
+`tests/tuning.rs` にその2件への参照は残っていなかった。
+`tests/mod.rs` の補助は両構成で使われており、削除や引き継ぎはない。
+
+CIでは `rust` と `bench-unchanged` の上限だけを15分から20分に変更した。
+最大451秒と550秒をそれぞれ2倍すると902秒と1100秒であり、5分単位に切り上げるといずれも20分になる。
+
+## 本番コードへの影響
+
+`git diff 1be52dad -- crates` で `tests/` と `tests.rs` の外にある変更は `alphabeta/correction.rs` のみで、その全ハンクは `#[cfg(test)] mod tests` の内側にある。
+フィーチャを指定しないreleaseビルドがコンパイルする探索コード、設定および重みファイルは変更していない。
+これは差分による確認であり、releaseのbenchの実測ではない。
+
+## 変異を入れない構成の検査
+
+整形、4構成のclippy（すべて `-D warnings`）、ワークフロー検査は合格した。
+ワークスペースは2115件、調整限定は59件、埋め込みPSTのlibは1130件に合格した。
+個別の出力は [`checks/`](checks/) にある。
+
+## フェーズ5全体のテスト名の差
+
+`1be52dad` と変更後について `cargo nextest list -p minase --lib` を比較した。
+調整限定から通常へ移った窓端の2件は、構成ごとに通常への追加として数えている。
+
+```text
+default: 1160 → 1128; 削除 41 件、追加 9 件、改名 24 件
+- search::alphabeta::correction::tests::correction_amount_rounds_toward_zero
+- search::alphabeta::correction::tests::correction_table_update_multipliers_match_numeric_example
+- search::alphabeta::correction::tests::correction_update_bonus_matches_numeric_examples
+- search::alphabeta::tests::history::history_bonus_and_malus_match_numeric_examples
+- search::alphabeta::tests::history::quiet_history_malus_decays_before_each_update
+- search::alphabeta::tests::history_forms::eval_difference_history_updates_match_clamp_examples
+- search::alphabeta::tests::history_forms::fail_low_history_updates_match_numeric_examples
+- search::alphabeta::tests::history_forms::refutation_penalty_requires_previous_node_move_count
+- search::alphabeta::tests::late_move::late_move_limits_follow_quadratic_depth_rule
+- search::alphabeta::tests::negamax::iir_preserves_depth_below_three
+- search::alphabeta::tests::pruning::capture_futility_excludes_lmr_depth_eight
+- search::alphabeta::tests::pruning::capture_futility_value_matches_numeric_examples
+- search::alphabeta::tests::pruning::continuation_history_pruning_formulas_match_boundaries
+- search::alphabeta::tests::pruning::futility_value_matches_numeric_examples
+- search::alphabeta::tests::pruning::lmr_correction_adjustment_matches_numeric_examples
+- search::alphabeta::tests::pruning::lmr_correction_adjustment_precedes_all_node_scaling
+- search::alphabeta::tests::pruning::lmr_correction_adjusts_pv_and_cut_node_examples
+- search::alphabeta::tests::pruning::lmr_reduction_before_pruning_and_depth_match_numeric_examples
+- search::alphabeta::tests::pruning::lmr_research_depth_matches_f4_examples
+- search::alphabeta::tests::pruning::lmr_stat_score_adjustment_matches_numeric_examples_and_precedes_all_node_scaling
+- search::alphabeta::tests::pruning::null_move_condition_matches_s7_numeric_examples
+- search::alphabeta::tests::pruning::qsearch_see_floor_matches_numeric_examples
+- search::alphabeta::tests::pruning::quiet_see_margin_matches_numeric_examples
+- search::alphabeta::tests::pruning::razoring_margin_matches_numeric_examples
+- search::alphabeta::tests::pruning::reverse_futility_margin_matches_numeric_examples
+- search::alphabeta::tests::pruning::reverse_futility_value_matches_numeric_examples
+- search::alphabeta::tests::pruning::see_margin_matches_numeric_examples
+- search::alphabeta::tests::pruning::seek_mate_check_adjustment_follows_all_node_term
+- search::alphabeta::tests::pruning::seek_mate_check_adjusts_positive_lmr_reduction_by_one_quarter
+- search::alphabeta::tests::pruning::seek_mate_check_and_no_tt_move_increment_have_distinct_depth_boundaries
+- search::alphabeta::tests::pruning::seek_mate_null_move_reduction_subtracts_half_of_total
+- search::alphabeta::tests::quiesce::qsearch_entry_cutoff_score_blends_toward_beta
+- search::alphabeta::tests::quiet_ordering::quiet_ordering_value_matches_fixed_history_and_coefficient_examples
+- search::alphabeta::tests::root::completed_fail_high_sets_recovery_from_the_failure_count
+- search::alphabeta::tests::root::increase_depth_reduction_uses_three_quarters_of_the_next_count
+- search::alphabeta::tests::root::initial_aspiration_delta_adds_constant_and_absolute_score_terms
+- search::alphabeta::tests::root::initial_aspiration_delta_truncates_each_term_before_adding
+- search::alphabeta::tests::time::best_move_change_accumulator_decays_before_adding_completed_changes
+- search::alphabeta::tests::time::best_move_effort_factor_uses_fixed_bounds_and_truncates_toward_zero
+- search::alphabeta::tests::time::best_move_instability_factor_divides_by_workers_and_rounds_down
+- search::alphabeta::tests::time::best_move_stability_factor_uses_fixed_bounds_and_floor_division
++ search::alphabeta::tests::late_move::late_move_limit_stays_positive_at_maximum_supported_coefficients
++ search::alphabeta::tests::pruning::lmr_correction_adjustment_is_nonnegative_and_symmetric
++ search::alphabeta::tests::pruning::qsearch_see_floor_does_not_allow_a_loss_at_zero_margin
++ search::alphabeta::tests::pruning::quiet_see_margin_does_not_allow_loss_at_nonpositive_depth
++ search::alphabeta::tests::pruning::seek_mate_null_move_reduction_only_changes_seek_mate_mode
++ search::alphabeta::tests::root::aspiration_fail_high_keeps_the_larger_original_alpha
++ search::alphabeta::tests::root::aspiration_fail_low_moves_both_edges_from_the_failed_score
++ search::alphabeta::tests::root::initial_aspiration_delta_is_symmetric_for_signed_score
++ search::alphabeta::tests::time::best_move_stability_uses_previous_search_reduction
+~ search::alphabeta::correction::tests::continuation_correction_weighted_sum_matches_numeric_example → search::alphabeta::correction::tests::continuation_correction_weighted_sum_uses_each_present_context
+~ search::alphabeta::correction::tests::correction_gravity_matches_numeric_examples_and_limits → search::alphabeta::correction::tests::correction_gravity_saturates_and_keeps_sides_distinct
+~ search::alphabeta::correction::tests::correction_weighted_sum_matches_numeric_example → search::alphabeta::correction::tests::correction_weighted_sum_reads_each_sides_non_pawn_history
+~ search::alphabeta::tests::correction::continuation_correction_updates_shared_sentinel_element_in_context_order → search::alphabeta::tests::correction::continuation_correction_updates_the_sentinel_for_each_missing_context
+~ search::alphabeta::tests::history::quiet_history_gravity_numeric_examples → search::alphabeta::tests::history::quiet_history_gravity_saturates_at_both_limits
+~ search::alphabeta::tests::history_forms::continuation_and_quiet_history_updates_match_numeric_examples → search::alphabeta::tests::history_forms::continuation_and_quiet_history_updates_reach_the_target_tables
+~ search::alphabeta::tests::history_forms::history_form_limits_and_stat_score_numeric_examples → search::alphabeta::tests::history_forms::continuation_pawn_and_low_ply_history_stay_within_limits
+~ search::alphabeta::tests::null_move::null_move_runs_at_depths_one_and_two_and_respects_nmp_min_ply → search::alphabeta::tests::null_move::null_move_respects_verification_minimum_ply
+~ search::alphabeta::tests::pruning::futility_pruning_value_includes_equality_but_excludes_depth_twelve → search::alphabeta::tests::pruning::futility_pruning_value_cannot_exceed_alpha
+~ search::alphabeta::tests::pruning::lmr_reduction_matches_f4_examples → search::alphabeta::tests::pruning::lmr_extension_is_bounded_by_iteration_depth
+~ search::alphabeta::tests::pruning::lmr_targets_capture_killer_and_late_tt_moves_with_fixed_coefficients → search::alphabeta::tests::pruning::lmr_excludes_the_first_move_but_applies_to_later_move_kinds
+~ search::alphabeta::tests::pruning::non_lmr_depth_matches_f4_examples → search::alphabeta::tests::pruning::non_lmr_reduction_saturates_at_zero_depth
+~ search::alphabeta::tests::pruning::null_move_reduction_matches_s7_numeric_examples → search::alphabeta::tests::pruning::null_move_reduction_ignores_negative_diff_and_zero_scale
+~ search::alphabeta::tests::pruning::reverse_futility_returns_weighted_value_at_margin_after_storing_static_eval → search::alphabeta::tests::pruning::reverse_futility_returns_fail_high_and_stores_only_static_eval
+~ search::alphabeta::tests::pruning::seek_mate_limits_reverse_futility_to_depth_five → search::alphabeta::tests::pruning::seek_mate_reverse_futility_stores_only_uncorrected_static_eval
+~ search::alphabeta::tests::pruning::seek_mate_threshold_matches_numeric_examples → search::alphabeta::tests::pruning::seek_mate_requires_a_previous_score
+~ search::alphabeta::tests::pruning::zero_window_tt_cutoff_matches_f5_examples → search::alphabeta::tests::pruning::zero_window_tt_cutoff_respects_bound_direction_depth_and_reserved_scores
+~ search::alphabeta::tests::quiesce::quiescence_post_search_fail_high_blends_return_and_stored_value → search::alphabeta::tests::quiesce::quiescence_post_search_fail_high_stores_returned_lower_bound
+~ search::alphabeta::tests::root::aspiration_large_delta_reaches_full_window_within_three_failures → search::alphabeta::tests::root::aspiration_large_delta_reaches_full_window
+~ search::alphabeta::tests::root::subsequent_root_move_stats_update_caps_weights_and_rounds_down → search::alphabeta::tests::root::subsequent_root_move_stats_accumulate_effort_without_overflow
+~ search::alphabeta::tests::time::best_move_effort_ratio_scales_nodes_and_uses_one_for_zero_total → search::alphabeta::tests::time::best_move_effort_ratio_handles_zero_total
+~ search::alphabeta::tests::time::falling_eval_factor_uses_one_truncating_division_and_fixed_bounds → search::alphabeta::tests::time::falling_eval_factor_stays_bounded_at_signed_extremes
+~ search::alphabeta::tests::tt::zero_window_tt_cutoff_checks_child_from_depth_seven → search::alphabeta::tests::tt::zero_window_tt_cutoff_requires_consistent_child_direction
+~ search::budget::tests::time_advantage_factor_uses_remaining_time_difference_and_floor_division → search::budget::tests::time_advantage_factor_is_neutral_unless_behind_with_nonzero_coefficient
+
+tuning: 1221 → 1186; 削除 42 件、追加 7 件、改名 24 件
+- search::alphabeta::correction::tests::correction_amount_rounds_toward_zero
+- search::alphabeta::correction::tests::correction_table_update_multipliers_match_numeric_example
+- search::alphabeta::correction::tests::correction_update_bonus_matches_numeric_examples
+- search::alphabeta::tests::history::history_bonus_and_malus_match_numeric_examples
+- search::alphabeta::tests::history::quiet_history_malus_decays_before_each_update
+- search::alphabeta::tests::history_forms::eval_difference_history_updates_match_clamp_examples
+- search::alphabeta::tests::history_forms::fail_low_history_updates_match_numeric_examples
+- search::alphabeta::tests::history_forms::refutation_penalty_requires_previous_node_move_count
+- search::alphabeta::tests::late_move::late_move_limits_follow_quadratic_depth_rule
+- search::alphabeta::tests::negamax::iir_preserves_depth_below_three
+- search::alphabeta::tests::pruning::capture_futility_excludes_lmr_depth_eight
+- search::alphabeta::tests::pruning::capture_futility_value_matches_numeric_examples
+- search::alphabeta::tests::pruning::continuation_history_pruning_formulas_match_boundaries
+- search::alphabeta::tests::pruning::futility_value_matches_numeric_examples
+- search::alphabeta::tests::pruning::lmr_correction_adjustment_matches_numeric_examples
+- search::alphabeta::tests::pruning::lmr_correction_adjustment_precedes_all_node_scaling
+- search::alphabeta::tests::pruning::lmr_correction_adjusts_pv_and_cut_node_examples
+- search::alphabeta::tests::pruning::lmr_reduction_before_pruning_and_depth_match_numeric_examples
+- search::alphabeta::tests::pruning::lmr_research_depth_matches_f4_examples
+- search::alphabeta::tests::pruning::lmr_stat_score_adjustment_matches_numeric_examples_and_precedes_all_node_scaling
+- search::alphabeta::tests::pruning::null_move_condition_matches_s7_numeric_examples
+- search::alphabeta::tests::pruning::qsearch_see_floor_matches_numeric_examples
+- search::alphabeta::tests::pruning::quiet_see_margin_matches_numeric_examples
+- search::alphabeta::tests::pruning::razoring_margin_matches_numeric_examples
+- search::alphabeta::tests::pruning::reverse_futility_margin_matches_numeric_examples
+- search::alphabeta::tests::pruning::reverse_futility_value_matches_numeric_examples
+- search::alphabeta::tests::pruning::see_margin_matches_numeric_examples
+- search::alphabeta::tests::pruning::seek_mate_adjusts_first_child_depth_before_no_tt_move_increment
+- search::alphabeta::tests::pruning::seek_mate_check_adjustment_follows_all_node_term
+- search::alphabeta::tests::pruning::seek_mate_check_adjusts_positive_lmr_reduction_by_one_quarter
+- search::alphabeta::tests::pruning::seek_mate_check_and_no_tt_move_increment_have_distinct_depth_boundaries
+- search::alphabeta::tests::pruning::seek_mate_null_move_reduction_subtracts_half_of_total
+- search::alphabeta::tests::quiesce::qsearch_entry_cutoff_score_blends_toward_beta
+- search::alphabeta::tests::quiet_ordering::quiet_ordering_value_matches_fixed_history_and_coefficient_examples
+- search::alphabeta::tests::root::completed_fail_high_sets_recovery_from_the_failure_count
+- search::alphabeta::tests::root::increase_depth_reduction_uses_three_quarters_of_the_next_count
+- search::alphabeta::tests::root::initial_aspiration_delta_adds_constant_and_absolute_score_terms
+- search::alphabeta::tests::root::initial_aspiration_delta_truncates_each_term_before_adding
+- search::alphabeta::tests::time::best_move_change_accumulator_decays_before_adding_completed_changes
+- search::alphabeta::tests::time::best_move_effort_factor_uses_fixed_bounds_and_truncates_toward_zero
+- search::alphabeta::tests::time::best_move_instability_factor_divides_by_workers_and_rounds_down
+- search::alphabeta::tests::time::best_move_stability_factor_uses_fixed_bounds_and_floor_division
++ search::alphabeta::tests::late_move::late_move_limit_stays_positive_at_maximum_supported_coefficients
++ search::alphabeta::tests::pruning::lmr_correction_adjustment_is_nonnegative_and_symmetric
++ search::alphabeta::tests::pruning::qsearch_see_floor_does_not_allow_a_loss_at_zero_margin
++ search::alphabeta::tests::pruning::quiet_see_margin_does_not_allow_loss_at_nonpositive_depth
++ search::alphabeta::tests::pruning::seek_mate_null_move_reduction_only_changes_seek_mate_mode
++ search::alphabeta::tests::root::initial_aspiration_delta_is_symmetric_for_signed_score
++ search::alphabeta::tests::time::best_move_stability_uses_previous_search_reduction
+~ search::alphabeta::correction::tests::continuation_correction_weighted_sum_matches_numeric_example → search::alphabeta::correction::tests::continuation_correction_weighted_sum_uses_each_present_context
+~ search::alphabeta::correction::tests::correction_gravity_matches_numeric_examples_and_limits → search::alphabeta::correction::tests::correction_gravity_saturates_and_keeps_sides_distinct
+~ search::alphabeta::correction::tests::correction_weighted_sum_matches_numeric_example → search::alphabeta::correction::tests::correction_weighted_sum_reads_each_sides_non_pawn_history
+~ search::alphabeta::tests::correction::continuation_correction_updates_shared_sentinel_element_in_context_order → search::alphabeta::tests::correction::continuation_correction_updates_the_sentinel_for_each_missing_context
+~ search::alphabeta::tests::history::quiet_history_gravity_numeric_examples → search::alphabeta::tests::history::quiet_history_gravity_saturates_at_both_limits
+~ search::alphabeta::tests::history_forms::continuation_and_quiet_history_updates_match_numeric_examples → search::alphabeta::tests::history_forms::continuation_and_quiet_history_updates_reach_the_target_tables
+~ search::alphabeta::tests::history_forms::history_form_limits_and_stat_score_numeric_examples → search::alphabeta::tests::history_forms::continuation_pawn_and_low_ply_history_stay_within_limits
+~ search::alphabeta::tests::null_move::null_move_runs_at_depths_one_and_two_and_respects_nmp_min_ply → search::alphabeta::tests::null_move::null_move_respects_verification_minimum_ply
+~ search::alphabeta::tests::pruning::futility_pruning_value_includes_equality_but_excludes_depth_twelve → search::alphabeta::tests::pruning::futility_pruning_value_cannot_exceed_alpha
+~ search::alphabeta::tests::pruning::lmr_reduction_matches_f4_examples → search::alphabeta::tests::pruning::lmr_extension_is_bounded_by_iteration_depth
+~ search::alphabeta::tests::pruning::lmr_targets_capture_killer_and_late_tt_moves_with_fixed_coefficients → search::alphabeta::tests::pruning::lmr_excludes_the_first_move_but_applies_to_later_move_kinds
+~ search::alphabeta::tests::pruning::non_lmr_depth_matches_f4_examples → search::alphabeta::tests::pruning::non_lmr_reduction_saturates_at_zero_depth
+~ search::alphabeta::tests::pruning::null_move_reduction_matches_s7_numeric_examples → search::alphabeta::tests::pruning::null_move_reduction_ignores_negative_diff_and_zero_scale
+~ search::alphabeta::tests::pruning::reverse_futility_returns_weighted_value_at_margin_after_storing_static_eval → search::alphabeta::tests::pruning::reverse_futility_returns_fail_high_and_stores_only_static_eval
+~ search::alphabeta::tests::pruning::seek_mate_limits_reverse_futility_to_depth_five → search::alphabeta::tests::pruning::seek_mate_reverse_futility_stores_only_uncorrected_static_eval
+~ search::alphabeta::tests::pruning::seek_mate_threshold_matches_numeric_examples → search::alphabeta::tests::pruning::seek_mate_requires_a_previous_score
+~ search::alphabeta::tests::pruning::zero_window_tt_cutoff_matches_f5_examples → search::alphabeta::tests::pruning::zero_window_tt_cutoff_respects_bound_direction_depth_and_reserved_scores
+~ search::alphabeta::tests::quiesce::quiescence_post_search_fail_high_blends_return_and_stored_value → search::alphabeta::tests::quiesce::quiescence_post_search_fail_high_stores_returned_lower_bound
+~ search::alphabeta::tests::root::aspiration_large_delta_reaches_full_window_within_three_failures → search::alphabeta::tests::root::aspiration_large_delta_reaches_full_window
+~ search::alphabeta::tests::root::subsequent_root_move_stats_update_caps_weights_and_rounds_down → search::alphabeta::tests::root::subsequent_root_move_stats_accumulate_effort_without_overflow
+~ search::alphabeta::tests::time::best_move_effort_ratio_scales_nodes_and_uses_one_for_zero_total → search::alphabeta::tests::time::best_move_effort_ratio_handles_zero_total
+~ search::alphabeta::tests::time::falling_eval_factor_uses_one_truncating_division_and_fixed_bounds → search::alphabeta::tests::time::falling_eval_factor_stays_bounded_at_signed_extremes
+~ search::alphabeta::tests::tt::zero_window_tt_cutoff_checks_child_from_depth_seven → search::alphabeta::tests::tt::zero_window_tt_cutoff_requires_consistent_child_direction
+~ search::budget::tests::time_advantage_factor_uses_remaining_time_difference_and_floor_division → search::budget::tests::time_advantage_factor_is_neutral_unless_behind_with_nonzero_coefficient
+
+```
+
+## 全libの実行で見つけた待ち合わせの問題
+
+変異108は置換表の境界の向きを逆転する。初回の通常ビルドでは名指しのテストが `FAILED` を出したが、`zero_window_tt_cutoff_skips_child_check_without_legal_move_or_with_mate` が深い探索に入り、実行全体が300秒で打ち切られた。
+同テストには打ち切りを逃した場合だけ子局面を反復へ導く履歴を与えた。スコア、展開しないこと、局面を保つことの検査は維持した。
+初回の出力は [`108-default.before-tt-fixture.test.log`](mutations/108-default.before-tt-fixture.test.log) に残した。
+
+変異127は履歴の上限を保つ項を消す。初回の通常ビルドでは名指しの4件が `FAILED` を出したが、`ponder_team_adopts_completed_auxiliary_result_after_main_recheck` の補助ワーカーが探索でパニックしたときに主ワーカーがバリアを抜けられず、実行全体が300秒で打ち切られた。
+主ワーカーは補助ワーカーの完了または停止を期限つきで待ち、完了した場合だけ的中を通知するようにした。
+初回の出力は [`127-default.before-isolation.test.log`](mutations/127-default.before-isolation.test.log) に残した。
+変異のない状態で、両方のテストを名指しで再実行し、合格した。
+
+変異189では、通常ビルドの `lmr_search_move_researches_at_adjusted_depth` は失敗したが、調整ビルドの `m5 root lmr` は合格した。元の局面では零窓の再探索で得た引き分けがαに等しく、失われた全幅再探索へ進まなかったためである。
+引き分けが窓の内側に来るよう対照手の評価を下げ、全幅再探索後の置換表の正確境界と、根に記録した手と確定値を確かめるようにした。
+最初の出力は [`189-tuning-only.before-root-fixture.test.log`](mutations/189-tuning-only.before-root-fixture.test.log) に残した。
+
+3件の修正後に受入の9項目を再実行し、すべて合格した。最終の出力は [`final-checks/`](final-checks/) にある。
+
+## 変異の結果
+
+[`mutation-results.tsv`](mutation-results.tsv) に188件を2構成で実行した376行を記録した。
+通常はlib全件（1128件、除外1件）、調整は通常との差の59件を実行した。
+方策だけの73件では両構成とも失敗0件だった。契約を破る115件では台帳の名指しがある120構成行のすべてで対象が失敗し、最終の不一致は0行だった。
+親テストが子プロセスを直列に起動するため、失敗名は親テスト名であり、最初に失敗した子の名前とアサートはテストログにある。
+189の `root_lmr_research_records_only_the_final_score` は独立したテスト名ではなく `m5 root lmr` の補助なので、調整では親テストの対応するシナリオで照合した。
+一時作業ツリー4つを使い、テストプロファイルは最適化水準1、デバッグ情報なしでビルドした。通常と調整のビルドはそれぞれ `cargo test -p minase --lib --no-run` に対応し、計測はlibtestを直接起動した。
+108、127、189、215は修正後に両構成を全件再実行した。それ以外の方策変異は全件実行の結果に加え、最終差分に含まれる通常2件と調整子シナリオ `m5 root lmr` を再実行した。
+所要時間はビルドとテストの合計であり、方策変異では差分再検査も含む。元の出力は [`mutations/`](mutations/)、修正後は [`fixture-delta/`](fixture-delta/) にある。
+119は300秒以内に両構成が終了した。手作業で入れ直したパッチはない。
+108、127、189の修正前後の違いは上記のログに残した。同じコードと同じ構成を照合した範囲で、新たな合否の揺れは観測しなかった。

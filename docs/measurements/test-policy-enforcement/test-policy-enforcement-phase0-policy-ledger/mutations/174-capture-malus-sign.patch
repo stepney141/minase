@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/ordering.rs
++++ b/crates/minase/src/search/alphabeta/ordering.rs
+@@ -844,7 +844,7 @@
+ 
+         let capture_malus = updates.capture_malus();
+         for &mv in searched_captures {
+-            self.capture_history.update(position, mv, -capture_malus);
++            self.capture_history.update(position, mv, capture_malus);
+         }
+     }
+ }

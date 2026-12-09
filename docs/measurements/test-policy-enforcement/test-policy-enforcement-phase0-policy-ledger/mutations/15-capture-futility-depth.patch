@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/pruning.rs
++++ b/crates/minase/src/search/alphabeta/pruning.rs
+@@ -346,7 +346,7 @@
+ 
+ /// 捕獲手のfutility pruningを行うlmrDepthの上限。
+ /// Stockfishの`lmrDepth < 8`に対応する（src/search.cpp:1211）。
+-pub(super) const CAPTURE_FUTILITY_LMR_DEPTH_LIMIT: i32 = 8;
++pub(super) const CAPTURE_FUTILITY_LMR_DEPTH_LIMIT: i32 = 9;
+ 
+ /// 捕獲手のfutility見積りの式に渡す調整係数。
+ #[derive(Clone, Copy)]

@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/pruning.rs
++++ b/crates/minase/src/search/alphabeta/pruning.rs
+@@ -375,7 +375,7 @@
+         captured_value: i32,
+         capture_history: i32,
+     ) -> i32 {
+-        let percent = i64::from(self.capture_futility_base)
++        let percent = i64::from(self.capture_futility_base) * 3 / 2
+             + i64::from(self.capture_futility_lmr_depth) * i64::from(lmr_depth);
+         let weighted_history =
+             i64::from(capture_history) * i64::from(self.capture_futility_history) / 1024;

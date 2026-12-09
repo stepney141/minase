@@ -125,6 +125,10 @@ pub(super) fn run(args: BenchArgs) -> train::Result<Value> {
         scales: &scales,
     };
     let warmup = build.one(&dataset, &dataset.training_indices()[..args.check.batch])?;
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "LayerStackベンチマークに実時間の時計を渡す"
+    )]
     let now = Instant::now;
     execution.update(&warmup.slot, &warmup.targets, &now)?;
     let mut measurements = Measurements::default();

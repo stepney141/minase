@@ -145,6 +145,10 @@ impl Link for ProcessLink {
         receive_line(&self.lines, timeout)
     }
 
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "実プロセスの応答期限を単調時計で管理する"
+    )]
     fn now(&self) -> Instant {
         Instant::now()
     }

@@ -67,8 +67,8 @@ fn four_worker_node_limit_never_exceeds_the_team_budget() {
     );
     let (progress, finished) = event_reports(drain_raw(&handle));
     assert!(matches!(
-        handle.events().recv_timeout(Duration::from_secs(1)),
-        Err(mpsc::RecvTimeoutError::Disconnected)
+        receive(handle.events(), Duration::from_secs(1)),
+        Err(mpsc::RecvError)
     ));
     let returned = handle.join().expect("search team must not panic");
     let table = returned.transposition_table().unwrap();
@@ -119,21 +119,16 @@ fn threaded_search_routes_each_history_to_its_worker() {
     impl SearchClock for FinishAuxiliary<'_> {
         fn elapsed(&self) -> Duration {
             if self.hit.load(AtomicOrdering::Relaxed) == u64::MAX {
-                // 期限はデッドロックの診断用で、探索に渡す時刻ではない。
-                let guard = std::time::Instant::now() + Duration::from_secs(10);
-                while !self
-                    .table
-                    .probe(self.root, 0)
-                    .and_then(|hit| hit.value)
-                    .is_some_and(|value| value.depth > 1)
-                {
-                    assert!(
-                        std::time::Instant::now() < guard,
-                        "auxiliary worker never stored a root bound after depth one: {:?}",
-                        self.table.probe(self.root, 0)
-                    );
-                    thread::yield_now();
-                }
+                crate::test_util::wait_until(
+                    Duration::from_secs(10),
+                    "auxiliary worker never stored a root bound after depth one",
+                    || {
+                        self.table
+                            .probe(self.root, 0)
+                            .and_then(|hit| hit.value)
+                            .is_some_and(|value| value.depth > 1)
+                    },
+                );
                 self.hit.store(0, AtomicOrdering::Relaxed);
             }
             // 実時間ではなく固定の時刻で主ワーカーが始める前に打ち切る。
@@ -306,8 +301,8 @@ fn four_worker_fixed_depth_finishes_at_the_limit_with_a_legal_move() {
     );
     let (progress, finished) = event_reports(drain_raw(&handle));
     assert!(matches!(
-        handle.events().recv_timeout(Duration::from_secs(1)),
-        Err(mpsc::RecvTimeoutError::Disconnected)
+        receive(handle.events(), Duration::from_secs(1)),
+        Err(mpsc::RecvError)
     ));
     let returned = handle.join().expect("search team must not panic");
     let table = returned.transposition_table().unwrap();

@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/pruning.rs
++++ b/crates/minase/src/search/alphabeta/pruning.rs
+@@ -341,7 +341,7 @@
+ 
+ /// 静止探索のSEEで許す損の下限を、歩兵価値と百分率の係数から符号付き閾値として求める。
+ pub(super) fn qsearch_see_floor(pawn: i32, coefficient: i32) -> i32 {
+-    -(i64::from(pawn) * i64::from(coefficient) / 100) as i32
++    -(i64::from(pawn) * i64::from(coefficient.max(1)) / 100) as i32
+ }
+ 
+ /// 捕獲手のfutility pruningを行うlmrDepthの上限。

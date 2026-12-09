@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/pruning.rs
++++ b/crates/minase/src/search/alphabeta/pruning.rs
+@@ -246,7 +246,7 @@
+     history: i32,
+     butterfly: i32,
+ ) -> i32 {
+-    let butterfly = 69 * i64::from(butterfly) / 32;
++    let butterfly = 80 * i64::from(butterfly) / 32;
+     let history = i64::from(history) + butterfly;
+     i32::try_from(i64::from(lmr_depth) + history / i64::from(history_lmr_divisor(depth)))
+         .expect("history-adjusted pruning lmrDepth must fit i32")

@@ -206,6 +206,7 @@ pub fn run(
     output: &mut dyn FnMut(&str) -> io::Result<()>,
 ) -> Result<(), Error> {
     let generator = MoveGenerator::new(rules);
+    #[expect(clippy::disallowed_methods, reason = "perftの開始時刻を記録する")]
     let start = Instant::now();
     let depth = usize::try_from(arguments.depth).map_err(Error::DepthOverflow)?;
     let mut counts = empty_counts(depth)?;
@@ -214,6 +215,7 @@ pub fn run(
     } else {
         perft(&generator, position, &mut counts)?;
     }
+    #[expect(clippy::disallowed_methods, reason = "perftの計数速度を報告する")]
     let elapsed = start.elapsed();
     for (index, count) in counts.iter().enumerate() {
         output(&format!("perft({}): {count}", index + 1)).map_err(Error::Output)?;

@@ -1,16 +1,18 @@
 //! 生成器と検査コマンドを通して、教師の内容と生成条件の契約を検証する。
 #![cfg(feature = "native")]
 
+#[path = "common/engine.rs"]
+pub mod engine;
+
+use engine::{FIXED_NETWORK as NETWORK, run_cli};
 use minase::training::records::{Exclusion, Policy, Reader, Value};
 use sha2::{Digest, Sha256};
 use std::{
     fs::{self, File},
     path::{Path, PathBuf},
-    process::{Command, Output},
+    process::Output,
     sync::atomic::{AtomicU64, Ordering},
 };
-
-const NETWORK: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/nets/test-layer-stack.bin");
 
 struct Directory(PathBuf);
 
@@ -33,37 +35,38 @@ impl Drop for Directory {
     }
 }
 
-fn minase() -> Command {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_minase"));
-    command.current_dir(env!("CARGO_MANIFEST_DIR"));
-    command.args(["data", "selfplay"]);
-    command
-}
-
 fn generate(directory: &Path, random_moves: &str, options: &[&str]) -> Output {
-    minase()
-        .args(["generate", "--eval-file", NETWORK, "--output-dir"])
-        .arg(directory)
-        .args([
-            "--chunk-games",
-            "1",
-            "--games",
-            "3",
-            "--seed",
-            "7",
-            "--nodes",
-            "32",
-            "--random-moves",
-            random_moves,
-            "--max-ply",
-            "650",
-            "--hash-mb",
-            "1",
-            "--allow-dirty",
-        ])
-        .args(options)
-        .output()
-        .unwrap()
+    run_cli("data", |command| {
+        command
+            .current_dir(env!("CARGO_MANIFEST_DIR"))
+            .args([
+                "selfplay",
+                "generate",
+                "--eval-file",
+                NETWORK,
+                "--output-dir",
+            ])
+            .arg(directory)
+            .args([
+                "--chunk-games",
+                "1",
+                "--games",
+                "3",
+                "--seed",
+                "7",
+                "--nodes",
+                "32",
+                "--random-moves",
+                random_moves,
+                "--max-ply",
+                "650",
+                "--hash-mb",
+                "1",
+                "--allow-dirty",
+            ])
+            .args(options)
+    })
+    .unwrap()
 }
 
 fn successful_stdout(result: Output) -> String {
@@ -220,6 +223,14 @@ fn sparse_book_has_scored_and_valueless_moves_and_inspect_agrees_with_log() {
     assert!(valueless_moves > 0);
     assert!(eligible > 0);
     assert_eq!(count(&log, "recorded_positions"), eligible);
-    let inspect = successful_stdout(minase().arg("inspect").arg(path).output().unwrap());
+    let inspect = successful_stdout(
+        run_cli("data", |command| {
+            command
+                .current_dir(env!("CARGO_MANIFEST_DIR"))
+                .args(["selfplay", "inspect"])
+                .arg(path)
+        })
+        .unwrap(),
+    );
     assert_eq!(count(&inspect, "eligible_positions"), eligible);
 }

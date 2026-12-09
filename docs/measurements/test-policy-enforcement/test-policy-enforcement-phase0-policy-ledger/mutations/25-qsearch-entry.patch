@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/quiesce.rs
++++ b/crates/minase/src/search/alphabeta/quiesce.rs
+@@ -49,7 +49,7 @@
+ /// 入口でβ以上となった通常域の最善値を、通常域のβへ寄せる。
+ pub(super) fn qsearch_entry_cutoff_score(best: i32, beta: i32) -> i32 {
+     if is_normal_score(beta) {
+-        (ENTRY_CUTOFF_BEST_WEIGHT * best + ENTRY_CUTOFF_BETA_WEIGHT * beta)
++        ((ENTRY_CUTOFF_BEST_WEIGHT - 64) * best + (ENTRY_CUTOFF_BETA_WEIGHT + 64) * beta)
+             / SCORE_BLEND_DENOMINATOR
+     } else {
+         best

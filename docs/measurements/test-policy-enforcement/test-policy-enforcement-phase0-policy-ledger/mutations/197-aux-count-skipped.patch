@@ -1,0 +1,13 @@
+--- a/crates/minase/src/search/alphabeta/deepening.rs
++++ b/crates/minase/src/search/alphabeta/deepening.rs
+@@ -538,7 +538,10 @@
+         score: result.score,
+         pv: vec![root_moves[0]],
+     }];
++    let mut previous_depth = 0;
+     for depth in auxiliary_depths(worker_index, depth_limit) {
++        for _ in previous_depth + 1..depth { searcher.begin_iteration(); }
++        previous_depth = depth;
+         let prev = if result.depth > 0 {
+             completed_lines.as_slice()
+         } else {

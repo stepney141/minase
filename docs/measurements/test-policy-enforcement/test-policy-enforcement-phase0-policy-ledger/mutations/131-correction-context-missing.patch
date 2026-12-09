@@ -1,0 +1,14 @@
+--- a/crates/minase/src/search/alphabeta/correction.rs
++++ b/crates/minase/src/search/alphabeta/correction.rs
+@@ -33,7 +33,10 @@
+                 four: self.continuation_correction.read(four),
+                 six: self.continuation_correction.read(six),
+             },
+-            None => ContinuationCorrectionValues::NoPreviousMove,
++            None if self.continuation_correction.read(0) == 0 => ContinuationCorrectionValues::NoPreviousMove,
++            None => ContinuationCorrectionValues::Present {
++                two: self.continuation_correction.read(0), four: 0, six: 0,
++            },
+         };
+         correction_weighted_sum(
+             CorrectionWeights::current(),

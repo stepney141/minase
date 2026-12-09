@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/pruning.rs
++++ b/crates/minase/src/search/alphabeta/pruning.rs
+@@ -38,7 +38,7 @@
+     let depth = i64::from(depth);
+     previous.is_some_and(|score| {
+         let threshold =
+-            i64::from(pawn) * (SEEK_MATE_BASE + SEEK_MATE_DEPTH_FACTOR / (depth * depth)) / 100;
++            i64::from(pawn) * (SEEK_MATE_BASE + (SEEK_MATE_DEPTH_FACTOR * 2) / (depth * depth)) / 100;
+         i64::from(score).abs() >= threshold
+     })
+ }

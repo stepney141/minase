@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/time.rs
++++ b/crates/minase/src/search/alphabeta/time.rs
+@@ -334,7 +334,7 @@
+         .expect("best move instability denominator must fit in u128");
+     coefficients
+         .base
+-        .checked_add(numerator / denominator)
++        .checked_add(numerator / (denominator + 256))
+         .expect("best move instability factor must fit in u128")
+ }
+ 

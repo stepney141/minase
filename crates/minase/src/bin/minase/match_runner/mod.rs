@@ -245,6 +245,7 @@ pub(super) fn main(arguments: Arguments) {
         eprintln!("failed to begin active wall time recording: {error}");
         process::exit(1);
     }
+    #[expect(clippy::disallowed_methods, reason = "対局測定の開始時刻を記録する")]
     let start = Instant::now();
     let pool_result = run_worker_pool(
         concurrency,
@@ -300,7 +301,7 @@ pub(super) fn main(arguments: Arguments) {
                 },
             )
         },
-        || store.checkpoint(start.elapsed()),
+        || store.checkpoint(invocation_elapsed(start)),
     );
     if let Err(errors) = pool_result {
         for error in errors.later {
@@ -309,7 +310,7 @@ pub(super) fn main(arguments: Arguments) {
         eprintln!("match execution failed: {}", errors.first);
         process::exit(1);
     }
-    if has_new_work && let Err(error) = store.finish_invocation(start.elapsed()) {
+    if has_new_work && let Err(error) = store.finish_invocation(invocation_elapsed(start)) {
         eprintln!("failed to finalize active wall time: {error}");
         process::exit(1);
     }
@@ -339,9 +340,22 @@ pub(super) fn main(arguments: Arguments) {
             failures,
             decision,
             &manifest.mode,
-            start.elapsed(),
+            invocation_elapsed(start),
         );
     } else {
-        print_elo_summary(&results, discarded_pairs, failures, start.elapsed());
+        print_elo_summary(
+            &results,
+            discarded_pairs,
+            failures,
+            invocation_elapsed(start),
+        );
     }
+}
+
+#[expect(
+    clippy::disallowed_methods,
+    reason = "対局測定の経過時間を記録・報告する"
+)]
+fn invocation_elapsed(start: Instant) -> std::time::Duration {
+    start.elapsed()
 }

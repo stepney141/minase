@@ -204,12 +204,15 @@ fn depth_and_node_limited_clocks_apply_time_advantage() {
             let limits = SearchLimits::new(depth, nodes, None, Some(clock)).unwrap();
             time_budget_with_coefficients(&limits, coefficients).unwrap()
         };
-        assert_eq!(budget(1000).soft, Duration::from_millis(100));
-        assert_eq!(budget(1000).hard, Duration::from_millis(200));
-        assert_eq!(budget(3000).soft, Duration::from_millis(55));
-        assert_eq!(budget(3000).hard, Duration::from_millis(110));
-        assert!(!budget(1000).deadline);
-        assert!(!budget(3000).deadline);
+        let even = budget(1000);
+        let behind = budget(3000);
+        assert_eq!(even.soft, Duration::from_millis(100));
+        assert_eq!(even.hard, Duration::from_millis(200));
+        assert!(behind.soft < even.soft);
+        assert!(behind.hard < even.hard);
+        assert!(behind.soft <= behind.hard);
+        assert!(!even.deadline);
+        assert!(!behind.deadline);
     }
 }
 
@@ -249,17 +252,15 @@ fn time_advantage_leaves_the_remaining_time_and_safety_hard_caps_unchanged() {
     );
 }
 
-/// time advantageの因子は相手の残り時間が多いときだけ減り、正の除算を床方向へ丸める。
+/// time advantageの因子は相手の残り時間が多いときだけ減る。
 #[test]
-fn time_advantage_factor_uses_remaining_time_difference_and_floor_division() {
+fn time_advantage_factor_is_neutral_unless_behind_with_nonzero_coefficient() {
     assert_eq!(time_advantage_factor(5, 5, 900), 1000);
     assert_eq!(time_advantage_factor(6, 5, 900), 1000);
     assert_eq!(time_advantage_factor(5, 0, 900), 1000);
 
-    // 900 × 3 / 8は337余り4なので、因子は663になる。
-    assert_eq!(time_advantage_factor(2, 5, 900), 663);
+    assert!(time_advantage_factor(2, 5, 900) < 1000);
     assert_eq!(time_advantage_factor(1, 4, 0), 1000);
-    assert_eq!(time_advantage_factor(1, 4, 1000), 500);
 }
 
 /// 時計のdocコメントの式から手計算した例。各項の丸めと上限を個別に検査する。

@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/quiesce.rs
++++ b/crates/minase/src/search/alphabeta/quiesce.rs
+@@ -170,7 +170,7 @@
+                         Bound::Upper => value.score <= alpha,
+                     };
+                 if cutoff {
+-                    if beta == alpha + 1 {
++                    if beta > alpha {
+                         #[cfg(feature = "search-stats")]
+                         {
+                             self.stats.quiesce_tt_cutoffs += 1;

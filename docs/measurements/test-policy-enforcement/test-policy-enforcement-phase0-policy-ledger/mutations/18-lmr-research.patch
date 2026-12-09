@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/pruning.rs
++++ b/crates/minase/src/search/alphabeta/pruning.rs
+@@ -940,7 +940,7 @@
+     shallower_margin: i32,
+ ) -> u32 {
+     let deeper = reduced < normal
+-        && i64::from(value) > i64::from(best) + i64::from(deeper_margin) * i64::from(pawn) / 100;
++        && i64::from(value) > i64::from(best) + i64::from(deeper_margin) * i64::from(pawn) / 125;
+     let shallower =
+         i64::from(value) < i64::from(best) + i64::from(shallower_margin) * i64::from(pawn) / 100;
+     normal + u32::from(deeper) - u32::from(shallower)

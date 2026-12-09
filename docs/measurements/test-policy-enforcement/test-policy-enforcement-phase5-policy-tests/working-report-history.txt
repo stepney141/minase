@@ -1,0 +1,289 @@
+# フェーズ5：履歴と反復のテスト
+
+## 台帳の扱い
+
+`A/` は `crates/minase/src/search/alphabeta/`、`T/` はその `tests/` を指す。
+
+| ファイル | 台帳のテスト | 結果 |
+|---|---|---|
+| A/correction.rs | `correction_amount_rounds_toward_zero` | 消した |
+| A/correction.rs | `correction_update_bonus_matches_numeric_examples` | 消した |
+| A/correction.rs | `correction_table_update_multipliers_match_numeric_example` | 消した |
+| A/correction.rs | `correction_gravity_matches_numeric_examples_and_limits` | 数値を外した。`correction_gravity_saturates_and_keeps_sides_distinct` に改名し、両符号の飽和、手番の分離、下位鍵による読戻しを検査する |
+| A/correction.rs | `correction_weighted_sum_matches_numeric_example` | 数値を外した。`correction_weighted_sum_reads_each_sides_non_pawn_history` に改名し、先後それぞれの非歩兵項が効くことを独立に検査する |
+| A/correction.rs | `continuation_correction_weighted_sum_matches_numeric_example` | 数値を外した。`continuation_correction_weighted_sum_uses_each_present_context` に改名し、文脈なしと有効な零の文脈を区別し、2、4、6手前を個別に変える |
+| T/correction.rs | `correction_update_applies_one_observation_to_all_five_tables` | 数値を外した。独立した5表がそれぞれ正の更新を受けることを検査する |
+| T/correction.rs | `continuation_correction_updates_shared_sentinel_element_in_context_order` | 数値を外した。`continuation_correction_updates_the_sentinel_for_each_missing_context` に改名し、同じ番兵を指す2、4、6手前の参照を一つずつ外す対照で更新の欠落を検出する |
+| T/correction.rs | `continuation_correction_missing_previous_move_uses_constant_and_skips_update` | 数値を外した。根とnull moveの後で、局面の各表を零にしたうえで文脈の表だけを変えても補正が変わらず、文脈の表が更新されないことを検査する |
+| T/correction.rs | `position_correction_is_shared_between_worker_searchers` | 数値を外した。ワーカー0が書いた値を、別のワーカー番号を渡して構築したワーカー1から読み、ワーカー1固有の表は初期値を保つことを検査する |
+| T/correction.rs | `correction_negamax_update_conditions` | 数値を外した。保存深さを固定せず、境界、捕獲、王駒への利き、更新の向きを検査する |
+| T/correction.rs | `correction_negamax_score_boundaries_tt_cutoffs_and_interruption` | 数値を外した。通常範囲の正の残差では増加を検査し、専用帯、置換表の打ち切り、中断時の無更新を残した |
+| T/history.rs | `history_bonus_and_malus_match_numeric_examples` | 消した |
+| T/history.rs | `quiet_history_malus_decays_before_each_update` | 消した。上の2件だけで使っていた `stockfish_history_coefficients` も削除した |
+| T/history.rs | `searched_move_boundary_requires_no_alpha_improvement` | 数値を外した。件数は実際の容量とその直後を使う |
+| T/history.rs | `quiet_history_gravity_numeric_examples` | 数値を外した。`quiet_history_gravity_saturates_at_both_limits` に改名し、両符号の飽和と有界性を残した |
+| T/history.rs | `scaled_search_records_the_last_main_time_reduction` | 残した。変更なし |
+| T/history_forms.rs | `fail_low_history_updates_match_numeric_examples` | 消した |
+| T/history_forms.rs | `eval_difference_history_updates_match_clamp_examples` | 消した |
+| T/history_forms.rs | `refutation_penalty_requires_previous_node_move_count` | 指示どおり消した |
+| T/history_forms.rs | `continuation_and_quiet_history_updates_match_numeric_examples` | 数値を外した。`continuation_and_quiet_history_updates_reach_the_target_tables` に改名し、文脈ごとの更新、各表の符号、深いplyから別のセルを変えないことを検査する |
+| T/history_forms.rs | `negamax_and_root_record_stat_score_before_searching_each_move` | 数値を外した。根と内部の各探索で、確実に読む手の着手前履歴だけを変える対照を置いた |
+| T/history_forms.rs | `history_form_limits_and_stat_score_numeric_examples` | 数値を外した。`continuation_pawn_and_low_ply_history_stay_within_limits` に改名し、3表の範囲を検査する |
+| T/history_forms.rs | `fail_low_updates_recorded_capture_history` | 数値を外した。更新前後を比較し、経路の記録と実際の着手で同じ正の更新が読めることを検査する |
+| T/capture_history.rs | `capture_history_negamax_updates_only_searched_captures` | 数値を外した。勝者への加点、減点の対象、および未更新の手の区別を残した |
+| T/capture_history.rs | `capture_history_gravity_stays_bounded_at_limit_extremes` | 数値を外した。有界性、飽和、零更新を残した |
+| T/capture_history.rs | `capture_history_updates_from_moves_and_records_share_only_the_logical_key` | 数値を外した。両方の入口で同じセルが反対方向に動き、別の鍵が変わらず消去で初期値に戻ることを検査する |
+| T/quiet_ordering.rs | `quiet_ordering_value_matches_fixed_history_and_coefficient_examples` | 消した |
+| T/quiet_ordering.rs | `check_bonus_requires_a_check_whose_see_is_not_below_the_margin` | 数値を外した。歩兵で飛車をただ取りできる王手、安全な王手、および2段階移動のためSEEで確定しない手の区別を残した |
+| T/repetition_band.rs | `r1_repetition_band_normalizes_initial_and_moved_aspiration_edges` | 数値を外した。初期窓と再探索時の窓の双方で第31条R1の専用帯に届いた端だけを無限化する |
+| T/repetition_band.rs | `r1_repetition_band_scores_do_not_update_correction_history` | 数値を外した。専用帯とその直前の通常域を更新前後で比較する |
+
+## 台帳外の入力と検査の移設
+
+- `correction_root_updates_only_after_completed_search` は、子の置換表の評価値と根の生評価に十分な残差を持たせ、根の学習済みセルは直接設定した（33、35）。
+- `post_lmr_continuation_bonus_requires_alpha_improvement` は、最初の値を静止探索の置換表から与える。αを上げた側の通常探索の読み直しでは子のノード種別と境界の向きを一致させた（56）。
+- `article_31_r1_search_can_switch_to_a_quiet_move_inside_the_tree` は、根を固定の深さの全窓で一度だけ探索する。反復負けを避けられる場合は静かな手による引き分け、避けられない場合は反復勝ちとなる裁定と、内部で選んだ手を従来どおり比較する（61）。
+- 102の移し先 `lmr_correction_adjustment_is_nonnegative_and_symmetric` は `T/pruning.rs` なので、その担当が検査を移し、確認する。
+- `tests/mod.rs`、`tests/tuning.rs` は変更していない。既存の `pub(super)` の補助は削除や改名をしていない。
+
+## テスト名の差
+
+変更前後の `cargo nextest list -p minase --lib` を通常と `search-stats,tuning` でそれぞれ比較した。
+両構成の差は上表の削除9件と改名7件だけであった。
+新規のテスト関数の追加はない。
+
+## 検査の出力
+
+- フォーマット検査 `cargo fmt --all --check` は成功した。
+- 担当のファイルを選択した nextest は通常94件、`search-stats,tuning` では96件が成功した。
+- 最終の `cargo nextest run -p minase --lib` は1,151件が成功し、1件を除外した。
+- `cargo clippy -p minase --all-targets -- -D warnings` は通常と `search-stats,tuning` の両方で成功した。共有の補助についての警告はなかった。
+- 最終の `scripts/ci/run_feature_only_tests.sh` は62件すべて成功した。
+- 196では、名前を指定した `position_correction_is_shared_between_worker_searchers` が失敗した。補助ワーカーの構築時に共有表を消す変異を検出した。
+- フェーズ0で失敗した担当外のテスト名は、変異番号とともに [`phase0-other-tests.tsv`](phase0-other-tests.tsv) に記録した。この担当の変異測定では、それらを再実行していない。
+- 初回の変異33と35では `correction_negamax_update_conditions` がともに `left: Equal, right: Greater` で失敗した。生評価と探索値を同じにする例で、材料表だけに置いた負値では補正後の残差が丸めで零になったため、局面の5表に負値を直接置くように直した。初回の出力は [`33-default.pre-fix.test.log`](mutations/33-default.pre-fix.test.log) と [`35-default.pre-fix.test.log`](mutations/35-default.pre-fix.test.log) に残した。
+- 173と174では、調整限定テストが起動した子プロセスと親の両方が同じテスト名を表示したため、最初の集計では重複を不正な出力と判定した。実際のアサートは173では勝ち手の加点、174では探索済みの手の減点で失敗していた。再集計では最外層の件数と失敗名の集合を照合する。
+- 173と174は集計を直した後も同じ加点と減点のアサートで失敗し、133は補正の入力を直した後も名指しのテストが失敗した。
+- 最終結果では、方策変異01〜73の通常と調整限定で担当テストの失敗はなく、担当テストを名指しした契約変異21件はすべて該当のテストが失敗した。
+- 初回の測定中に `correction_negamax_update_conditions` の入力を直したため、変更前の入力で測定した可能性がある01〜37でもこのテストを再確認した。表には初回の判定と再実行の結果の両方を掲載する。
+- 測定対象のパッチに手作業による調整はなく、各パッチは実行後に逆適用した。時間切れはなかった。
+
+## 変異の結果
+
+通常は担当ファイルの既定ビルド、調整限定は同じファイルのうち調整ビルドだけにあるテストを指す。
+契約を破る変異では、台帳の名指しに対応するテストだけを選択した。
+表のテスト名はモジュール名を省略している。完全な名前は [mutation-results.tsv](mutation-results.tsv) にある。
+
+| 番号 | 構成 | 期待 | 結果 | 失敗したテスト |
+|---|---|---|---|---|
+| 126 | 通常 | r1_repetition_band_null_move_cutoff_returns_beta_instead_of_a_win | 期待どおり | r1_repetition_band_null_move_cutoff_returns_beta_instead_of_a_win |
+| 127 | 通常 | correction_gravity_saturates_and_keeps_sides_distinct, capture_history_gravity_stays_bounded_at_limit_extremes, quiet_history_gravity_saturates_at_both_limits, continuation_pawn_and_low_ply_history_stay_within_limits | 期待どおり | quiet_history_gravity_saturates_at_both_limits, correction_gravity_saturates_and_keeps_sides_distinct, capture_history_gravity_stays_bounded_at_limit_extremes, continuation_pawn_and_low_ply_history_stay_within_limits |
+| 128 | 通常 | capture_history_updates_from_moves_and_records_share_only_the_logical_key, fail_low_updates_recorded_capture_history | 期待どおり | capture_history_updates_from_moves_and_records_share_only_the_logical_key, fail_low_updates_recorded_capture_history |
+| 129 | 通常 | correction_weighted_sum_reads_each_sides_non_pawn_history | 期待どおり | correction_weighted_sum_reads_each_sides_non_pawn_history |
+| 130 | 通常 | correction_weighted_sum_reads_each_sides_non_pawn_history | 期待どおり | correction_weighted_sum_reads_each_sides_non_pawn_history |
+| 131 | 通常 | continuation_correction_missing_previous_move_uses_constant_and_skips_update | 期待どおり | continuation_correction_missing_previous_move_uses_constant_and_skips_update |
+| 132 | 通常 | correction_update_applies_one_observation_to_all_five_tables | 期待どおり | correction_update_applies_one_observation_to_all_five_tables |
+| 133 | 通常 | correction_negamax_update_conditions | 期待どおり | correction_negamax_update_conditions |
+| 134 | 通常 | correction_negamax_score_boundaries_tt_cutoffs_and_interruption, r1_repetition_band_scores_do_not_update_correction_history | 期待どおり | r1_repetition_band_scores_do_not_update_correction_history, correction_negamax_score_boundaries_tt_cutoffs_and_interruption |
+| 152 | 通常 | searched_move_boundary_requires_no_alpha_improvement | 期待どおり | searched_move_boundary_requires_no_alpha_improvement |
+| 158 | 通常 | negamax_and_root_record_stat_score_before_searching_each_move | 期待どおり | negamax_and_root_record_stat_score_before_searching_each_move |
+| 169 | 通常 | r1_repetition_band_normalizes_initial_and_moved_aspiration_edges | 期待どおり | r1_repetition_band_normalizes_initial_and_moved_aspiration_edges |
+| 173 | 調整限定 | capture_history_negamax_updates_only_searched_captures | INVALID (exit 101) | capture_history_negamax_updates_only_searched_captures, capture_history_negamax_updates_only_searched_captures |
+| 174 | 調整限定 | capture_history_negamax_updates_only_searched_captures | INVALID (exit 101) | capture_history_negamax_updates_only_searched_captures, capture_history_negamax_updates_only_searched_captures |
+| 178 | 通常 | continuation_correction_updates_the_sentinel_for_each_missing_context | 期待どおり | continuation_correction_updates_the_sentinel_for_each_missing_context |
+| 187 | 通常 | continuation_and_quiet_history_updates_reach_the_target_tables | 期待どおり | continuation_and_quiet_history_updates_reach_the_target_tables |
+| 190 | 通常 | check_bonus_requires_a_check_whose_see_is_not_below_the_margin | 期待どおり | check_bonus_requires_a_check_whose_see_is_not_below_the_margin |
+| 191 | 通常 | continuation_correction_weighted_sum_uses_each_present_context | 期待どおり | continuation_correction_weighted_sum_uses_each_present_context |
+| 194 | 通常 | scaled_search_records_the_last_main_time_reduction | 期待どおり | scaled_search_records_the_last_main_time_reduction |
+| 196 | 通常 | position_correction_is_shared_between_worker_searchers | 期待どおり | position_correction_is_shared_between_worker_searchers |
+| 207 | 通常 | clock_with_movetime_records_neutral_time_reduction | 期待どおり | clock_with_movetime_records_neutral_time_reduction |
+| 01 | 通常 | 失敗なし | 期待どおり | なし |
+| 01 | 調整限定 | 失敗なし | 期待どおり | なし |
+| 02 | 通常 | 失敗なし | 期待どおり | なし |
+| 02 | 調整限定 | 失敗なし | 期待どおり | なし |
+| 03 | 通常 | 失敗なし | 期待どおり | なし |
+| 03 | 調整限定 | 失敗なし | 期待どおり | なし |
+| 04 | 通常 | 失敗なし | 期待どおり | なし |
+| 04 | 調整限定 | 失敗なし | 期待どおり | なし |
+| 05 | 通常 | 失敗なし | 期待どおり | なし |
+| 05 | 調整限定 | 失敗なし | 期待どおり | なし |
+| 06 | 通常 | 失敗なし | 期待どおり | なし |
+| 06 | 調整限定 | 失敗なし | 期待どおり | なし |
+| 07 | 通常 | 失敗なし | 期待どおり | なし |
+| 07 | 調整限定 | 失敗なし | 期待どおり | なし |
+| 08 | 通常 | 失敗なし | 期待どおり | なし |
+| 08 | 調整限定 | 失敗なし | 期待どおり | なし |
+| 09 | 通常 | 失敗なし | 期待どおり | なし |
+| 09 | 調整限定 | 失敗なし | 期待どおり | なし |
+| 10 | 通常 | 失敗なし | 期待どおり | なし |
+| 10 | 調整限定 | 失敗なし | 期待どおり | なし |
+| 11 | 通常 | 失敗なし | 期待どおり | なし |
+| 11 | 調整限定 | 失敗なし | 期待どおり | なし |
+| 12 | 通常 | 失敗なし | 期待どおり | なし |
+| 12 | 調整限定 | 失敗なし | 期待どおり | なし |
+| 13 | 通常 | 失敗なし | 期待どおり | なし |
+| 13 | 調整限定 | 失敗なし | 期待どおり | なし |
+| 14 | 通常 | 失敗なし | 期待どおり | なし |
+| 14 | 調整限定 | 失敗なし | 期待どおり | なし |
+| 15 | 通常 | 失敗なし | 期待どおり | なし |
+| 15 | 調整限定 | 失敗なし | 期待どおり | なし |
+| 16 | 通常 | 失敗なし | 期待どおり | なし |
+| 16 | 調整限定 | 失敗なし | 期待どおり | なし |
+| 17 | 通常 | 失敗なし | 期待どおり | なし |
+| 17 | 調整限定 | 失敗なし | 期待どおり | なし |
+| 18 | 通常 | 失敗なし | 期待どおり | なし |
+| 18 | 調整限定 | 失敗なし | 期待どおり | なし |
+| 19 | 通常 | 失敗なし | 期待どおり | なし |
+| 19 | 調整限定 | 失敗なし | 期待どおり | なし |
+| 20 | 通常 | 失敗なし | 期待どおり | なし |
+| 20 | 調整限定 | 失敗なし | 期待どおり | なし |
+| 21 | 通常 | 失敗なし | 期待どおり | なし |
+| 21 | 調整限定 | 失敗なし | 期待どおり | なし |
+| 22 | 通常 | 失敗なし | 期待どおり | なし |
+| 22 | 調整限定 | 失敗なし | 期待どおり | なし |
+| 23 | 通常 | 失敗なし | 期待どおり | なし |
+| 23 | 調整限定 | 失敗なし | 期待どおり | なし |
+| 24 | 通常 | 失敗なし | 期待どおり | なし |
+| 24 | 調整限定 | 失敗なし | 期待どおり | なし |
+| 25 | 通常 | 失敗なし | 期待どおり | なし |
+| 25 | 調整限定 | 失敗なし | 期待どおり | なし |
+| 26 | 通常 | 失敗なし | 期待どおり | なし |
+| 26 | 調整限定 | 失敗なし | 期待どおり | なし |
+| 27 | 通常 | 失敗なし | 期待どおり | なし |
+| 27 | 調整限定 | 失敗なし | 期待どおり | なし |
+| 28 | 通常 | 失敗なし | 期待どおり | なし |
+| 28 | 調整限定 | 失敗なし | 期待どおり | なし |
+| 29 | 通常 | 失敗なし | 期待どおり | なし |
+| 29 | 調整限定 | 失敗なし | 期待どおり | なし |
+| 30 | 通常 | 失敗なし | 期待どおり | なし |
+| 30 | 調整限定 | 失敗なし | 期待どおり | なし |
+| 31 | 通常 | 失敗なし | 期待どおり | なし |
+| 31 | 調整限定 | 失敗なし | 期待どおり | なし |
+| 32 | 通常 | 失敗なし | 期待どおり | なし |
+| 32 | 調整限定 | 失敗なし | 期待どおり | なし |
+| 33 | 通常 | 失敗なし | 不一致 | correction_negamax_update_conditions |
+| 33 | 調整限定 | 失敗なし | 期待どおり | なし |
+| 34 | 通常 | 失敗なし | 期待どおり | なし |
+| 34 | 調整限定 | 失敗なし | 期待どおり | なし |
+| 35 | 通常 | 失敗なし | 不一致 | correction_negamax_update_conditions |
+| 35 | 調整限定 | 失敗なし | 期待どおり | なし |
+| 36 | 通常 | 失敗なし | 期待どおり | なし |
+| 36 | 調整限定 | 失敗なし | 期待どおり | なし |
+| 37 | 通常 | 失敗なし | 期待どおり | なし |
+| 37 | 調整限定 | 失敗なし | 期待どおり | なし |
+| 38 | 通常 | 失敗なし | 期待どおり | なし |
+| 38 | 調整限定 | 失敗なし | 期待どおり | なし |
+| 39 | 通常 | 失敗なし | 期待どおり | なし |
+| 39 | 調整限定 | 失敗なし | 期待どおり | なし |
+| 40 | 通常 | 失敗なし | 期待どおり | なし |
+| 40 | 調整限定 | 失敗なし | 期待どおり | なし |
+| 41 | 通常 | 失敗なし | 期待どおり | なし |
+| 41 | 調整限定 | 失敗なし | 期待どおり | なし |
+| 42 | 通常 | 失敗なし | 期待どおり | なし |
+| 42 | 調整限定 | 失敗なし | 期待どおり | なし |
+| 43 | 通常 | 失敗なし | 期待どおり | なし |
+| 43 | 調整限定 | 失敗なし | 期待どおり | なし |
+| 44 | 通常 | 失敗なし | 期待どおり | なし |
+| 44 | 調整限定 | 失敗なし | 期待どおり | なし |
+| 45 | 通常 | 失敗なし | 期待どおり | なし |
+| 45 | 調整限定 | 失敗なし | 期待どおり | なし |
+| 46 | 通常 | 失敗なし | 期待どおり | なし |
+| 46 | 調整限定 | 失敗なし | 期待どおり | なし |
+| 47 | 通常 | 失敗なし | 期待どおり | なし |
+| 47 | 調整限定 | 失敗なし | 期待どおり | なし |
+| 48 | 通常 | 失敗なし | 期待どおり | なし |
+| 48 | 調整限定 | 失敗なし | 期待どおり | なし |
+| 49 | 通常 | 失敗なし | 期待どおり | なし |
+| 49 | 調整限定 | 失敗なし | 期待どおり | なし |
+| 50 | 通常 | 失敗なし | 期待どおり | なし |
+| 50 | 調整限定 | 失敗なし | 期待どおり | なし |
+| 51 | 通常 | 失敗なし | 期待どおり | なし |
+| 51 | 調整限定 | 失敗なし | 期待どおり | なし |
+| 52 | 通常 | 失敗なし | 期待どおり | なし |
+| 52 | 調整限定 | 失敗なし | 期待どおり | なし |
+| 53 | 通常 | 失敗なし | 期待どおり | なし |
+| 53 | 調整限定 | 失敗なし | 期待どおり | なし |
+| 54 | 通常 | 失敗なし | 期待どおり | なし |
+| 54 | 調整限定 | 失敗なし | 期待どおり | なし |
+| 55 | 通常 | 失敗なし | 期待どおり | なし |
+| 55 | 調整限定 | 失敗なし | 期待どおり | なし |
+| 56 | 通常 | 失敗なし | 期待どおり | なし |
+| 56 | 調整限定 | 失敗なし | 期待どおり | なし |
+| 57 | 通常 | 失敗なし | 期待どおり | なし |
+| 57 | 調整限定 | 失敗なし | 期待どおり | なし |
+| 58 | 通常 | 失敗なし | 期待どおり | なし |
+| 58 | 調整限定 | 失敗なし | 期待どおり | なし |
+| 59 | 通常 | 失敗なし | 期待どおり | なし |
+| 59 | 調整限定 | 失敗なし | 期待どおり | なし |
+| 60 | 通常 | 失敗なし | 期待どおり | なし |
+| 60 | 調整限定 | 失敗なし | 期待どおり | なし |
+| 61 | 通常 | 失敗なし | 期待どおり | なし |
+| 61 | 調整限定 | 失敗なし | 期待どおり | なし |
+| 62 | 通常 | 失敗なし | 期待どおり | なし |
+| 62 | 調整限定 | 失敗なし | 期待どおり | なし |
+| 63 | 通常 | 失敗なし | 期待どおり | なし |
+| 63 | 調整限定 | 失敗なし | 期待どおり | なし |
+| 64 | 通常 | 失敗なし | 期待どおり | なし |
+| 64 | 調整限定 | 失敗なし | 期待どおり | なし |
+| 65 | 通常 | 失敗なし | 期待どおり | なし |
+| 65 | 調整限定 | 失敗なし | 期待どおり | なし |
+| 66 | 通常 | 失敗なし | 期待どおり | なし |
+| 66 | 調整限定 | 失敗なし | 期待どおり | なし |
+| 67 | 通常 | 失敗なし | 期待どおり | なし |
+| 67 | 調整限定 | 失敗なし | 期待どおり | なし |
+| 68 | 通常 | 失敗なし | 期待どおり | なし |
+| 68 | 調整限定 | 失敗なし | 期待どおり | なし |
+| 69 | 通常 | 失敗なし | 期待どおり | なし |
+| 69 | 調整限定 | 失敗なし | 期待どおり | なし |
+| 70 | 通常 | 失敗なし | 期待どおり | なし |
+| 70 | 調整限定 | 失敗なし | 期待どおり | なし |
+| 71 | 通常 | 失敗なし | 期待どおり | なし |
+| 71 | 調整限定 | 失敗なし | 期待どおり | なし |
+| 72 | 通常 | 失敗なし | 期待どおり | なし |
+| 72 | 調整限定 | 失敗なし | 期待どおり | なし |
+| 73 | 通常 | 失敗なし | 期待どおり | なし |
+| 73 | 調整限定 | 失敗なし | 期待どおり | なし |
+| 133 | 通常 | correction_negamax_update_conditions | 期待どおり | correction_negamax_update_conditions |
+| 173 | 調整限定 | capture_history_negamax_updates_only_searched_captures | 期待どおり | capture_history_negamax_updates_only_searched_captures |
+| 174 | 調整限定 | capture_history_negamax_updates_only_searched_captures | 期待どおり | capture_history_negamax_updates_only_searched_captures |
+| 33 | 通常 | 失敗なし | 期待どおり | なし |
+| 33 | 調整限定 | 失敗なし | 期待どおり | なし |
+| 35 | 通常 | 失敗なし | 期待どおり | なし |
+| 35 | 調整限定 | 失敗なし | 期待どおり | なし |
+| 01 | 通常 | 失敗なし (correction_negamax_update_conditions の再確認) | 期待どおり | なし |
+| 02 | 通常 | 失敗なし (correction_negamax_update_conditions の再確認) | 期待どおり | なし |
+| 03 | 通常 | 失敗なし (correction_negamax_update_conditions の再確認) | 期待どおり | なし |
+| 04 | 通常 | 失敗なし (correction_negamax_update_conditions の再確認) | 期待どおり | なし |
+| 05 | 通常 | 失敗なし (correction_negamax_update_conditions の再確認) | 期待どおり | なし |
+| 06 | 通常 | 失敗なし (correction_negamax_update_conditions の再確認) | 期待どおり | なし |
+| 07 | 通常 | 失敗なし (correction_negamax_update_conditions の再確認) | 期待どおり | なし |
+| 08 | 通常 | 失敗なし (correction_negamax_update_conditions の再確認) | 期待どおり | なし |
+| 09 | 通常 | 失敗なし (correction_negamax_update_conditions の再確認) | 期待どおり | なし |
+| 10 | 通常 | 失敗なし (correction_negamax_update_conditions の再確認) | 期待どおり | なし |
+| 11 | 通常 | 失敗なし (correction_negamax_update_conditions の再確認) | 期待どおり | なし |
+| 12 | 通常 | 失敗なし (correction_negamax_update_conditions の再確認) | 期待どおり | なし |
+| 13 | 通常 | 失敗なし (correction_negamax_update_conditions の再確認) | 期待どおり | なし |
+| 14 | 通常 | 失敗なし (correction_negamax_update_conditions の再確認) | 期待どおり | なし |
+| 15 | 通常 | 失敗なし (correction_negamax_update_conditions の再確認) | 期待どおり | なし |
+| 16 | 通常 | 失敗なし (correction_negamax_update_conditions の再確認) | 期待どおり | なし |
+| 17 | 通常 | 失敗なし (correction_negamax_update_conditions の再確認) | 期待どおり | なし |
+| 18 | 通常 | 失敗なし (correction_negamax_update_conditions の再確認) | 期待どおり | なし |
+| 19 | 通常 | 失敗なし (correction_negamax_update_conditions の再確認) | 期待どおり | なし |
+| 20 | 通常 | 失敗なし (correction_negamax_update_conditions の再確認) | 期待どおり | なし |
+| 21 | 通常 | 失敗なし (correction_negamax_update_conditions の再確認) | 期待どおり | なし |
+| 22 | 通常 | 失敗なし (correction_negamax_update_conditions の再確認) | 期待どおり | なし |
+| 23 | 通常 | 失敗なし (correction_negamax_update_conditions の再確認) | 期待どおり | なし |
+| 24 | 通常 | 失敗なし (correction_negamax_update_conditions の再確認) | 期待どおり | なし |
+| 25 | 通常 | 失敗なし (correction_negamax_update_conditions の再確認) | 期待どおり | なし |
+| 26 | 通常 | 失敗なし (correction_negamax_update_conditions の再確認) | 期待どおり | なし |
+| 27 | 通常 | 失敗なし (correction_negamax_update_conditions の再確認) | 期待どおり | なし |
+| 28 | 通常 | 失敗なし (correction_negamax_update_conditions の再確認) | 期待どおり | なし |
+| 29 | 通常 | 失敗なし (correction_negamax_update_conditions の再確認) | 期待どおり | なし |
+| 30 | 通常 | 失敗なし (correction_negamax_update_conditions の再確認) | 期待どおり | なし |
+| 31 | 通常 | 失敗なし (correction_negamax_update_conditions の再確認) | 期待どおり | なし |
+| 32 | 通常 | 失敗なし (correction_negamax_update_conditions の再確認) | 期待どおり | なし |
+| 34 | 通常 | 失敗なし (correction_negamax_update_conditions の再確認) | 期待どおり | なし |
+| 36 | 通常 | 失敗なし (correction_negamax_update_conditions の再確認) | 期待どおり | なし |
+| 37 | 通常 | 失敗なし (correction_negamax_update_conditions の再確認) | 期待どおり | なし |
+
+担当の8ファイルを本体ワークツリーへ反映し、一時ワークツリーを削除した。

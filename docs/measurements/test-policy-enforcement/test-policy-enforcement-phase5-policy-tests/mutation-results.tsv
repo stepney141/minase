@@ -1,0 +1,377 @@
+番号	種類	構成	期待	結果	失敗したテスト	所要時間（秒）
+01	方策だけ	default	失敗なし	適合		22.67
+01	方策だけ	tuning-only	失敗なし	適合		28.99
+02	方策だけ	default	失敗なし	適合		31.38
+02	方策だけ	tuning-only	失敗なし	適合		23.18
+03	方策だけ	default	失敗なし	適合		47.15
+03	方策だけ	tuning-only	失敗なし	適合		28.41
+04	方策だけ	default	失敗なし	適合		44.54
+04	方策だけ	tuning-only	失敗なし	適合		29.0
+05	方策だけ	default	失敗なし	適合		30.32
+05	方策だけ	tuning-only	失敗なし	適合		24.41
+06	方策だけ	default	失敗なし	適合		32.02
+06	方策だけ	tuning-only	失敗なし	適合		24.33
+07	方策だけ	default	失敗なし	適合		46.19
+07	方策だけ	tuning-only	失敗なし	適合		27.62
+08	方策だけ	default	失敗なし	適合		24.74
+08	方策だけ	tuning-only	失敗なし	適合		28.4
+09	方策だけ	default	失敗なし	適合		30.5
+09	方策だけ	tuning-only	失敗なし	適合		24.1
+10	方策だけ	default	失敗なし	適合		30.83
+10	方策だけ	tuning-only	失敗なし	適合		23.63
+11	方策だけ	default	失敗なし	適合		30.27
+11	方策だけ	tuning-only	失敗なし	適合		23.33
+12	方策だけ	default	失敗なし	適合		23.66
+12	方策だけ	tuning-only	失敗なし	適合		28.71
+13	方策だけ	default	失敗なし	適合		29.43
+13	方策だけ	tuning-only	失敗なし	適合		23.21
+14	方策だけ	default	失敗なし	適合		29.65
+14	方策だけ	tuning-only	失敗なし	適合		22.92
+15	方策だけ	default	失敗なし	適合		33.09
+15	方策だけ	tuning-only	失敗なし	適合		26.8
+16	方策だけ	default	失敗なし	適合		24.28
+16	方策だけ	tuning-only	失敗なし	適合		26.3
+17	方策だけ	default	失敗なし	適合		29.88
+17	方策だけ	tuning-only	失敗なし	適合		23.87
+18	方策だけ	default	失敗なし	適合		45.91
+18	方策だけ	tuning-only	失敗なし	適合		27.5
+19	方策だけ	default	失敗なし	適合		43.15
+19	方策だけ	tuning-only	失敗なし	適合		23.57
+20	方策だけ	default	失敗なし	適合		42.52
+20	方策だけ	tuning-only	失敗なし	適合		22.0
+21	方策だけ	default	失敗なし	適合		26.03
+21	方策だけ	tuning-only	失敗なし	適合		24.81
+22	方策だけ	default	失敗なし	適合		42.85
+22	方策だけ	tuning-only	失敗なし	適合		22.53
+23	方策だけ	default	失敗なし	適合		42.62
+23	方策だけ	tuning-only	失敗なし	適合		22.9
+24	方策だけ	default	失敗なし	適合		31.38
+24	方策だけ	tuning-only	失敗なし	適合		25.36
+25	方策だけ	default	失敗なし	適合		41.89
+25	方策だけ	tuning-only	失敗なし	適合		25.36
+26	方策だけ	default	失敗なし	適合		25.72
+26	方策だけ	tuning-only	失敗なし	適合		23.04
+27	方策だけ	default	失敗なし	適合		29.23
+27	方策だけ	tuning-only	失敗なし	適合		23.95
+28	方策だけ	default	失敗なし	適合		24.84
+28	方策だけ	tuning-only	失敗なし	適合		26.89
+29	方策だけ	default	失敗なし	適合		29.67
+29	方策だけ	tuning-only	失敗なし	適合		23.41
+30	方策だけ	default	失敗なし	適合		27.56
+30	方策だけ	tuning-only	失敗なし	適合		22.99
+31	方策だけ	default	失敗なし	適合		27.3
+31	方策だけ	tuning-only	失敗なし	適合		23.88
+32	方策だけ	default	失敗なし	適合		23.58
+32	方策だけ	tuning-only	失敗なし	適合		27.07
+33	方策だけ	default	失敗なし	適合		42.68
+33	方策だけ	tuning-only	失敗なし	適合		30.29
+34	方策だけ	default	失敗なし	適合		31.55
+34	方策だけ	tuning-only	失敗なし	適合		28.09
+35	方策だけ	default	失敗なし	適合		29.25
+35	方策だけ	tuning-only	失敗なし	適合		27.35
+36	方策だけ	default	失敗なし	適合		42.0
+36	方策だけ	tuning-only	失敗なし	適合		34.61
+37	方策だけ	default	失敗なし	適合		27.32
+37	方策だけ	tuning-only	失敗なし	適合		27.7
+38	方策だけ	default	失敗なし	適合		26.19
+38	方策だけ	tuning-only	失敗なし	適合		28.13
+39	方策だけ	default	失敗なし	適合		29.6
+39	方策だけ	tuning-only	失敗なし	適合		27.42
+40	方策だけ	default	失敗なし	適合		30.31
+40	方策だけ	tuning-only	失敗なし	適合		31.45
+41	方策だけ	default	失敗なし	適合		26.46
+41	方策だけ	tuning-only	失敗なし	適合		26.77
+42	方策だけ	default	失敗なし	適合		26.96
+42	方策だけ	tuning-only	失敗なし	適合		26.03
+43	方策だけ	default	失敗なし	適合		29.81
+43	方策だけ	tuning-only	失敗なし	適合		26.36
+44	方策だけ	default	失敗なし	適合		29.42
+44	方策だけ	tuning-only	失敗なし	適合		25.33
+45	方策だけ	default	失敗なし	適合		26.66
+45	方策だけ	tuning-only	失敗なし	適合		25.64
+46	方策だけ	default	失敗なし	適合		29.97
+46	方策だけ	tuning-only	失敗なし	適合		27.75
+47	方策だけ	default	失敗なし	適合		28.67
+47	方策だけ	tuning-only	失敗なし	適合		25.37
+48	方策だけ	default	失敗なし	適合		27.94
+48	方策だけ	tuning-only	失敗なし	適合		30.98
+49	方策だけ	default	失敗なし	適合		34.72
+49	方策だけ	tuning-only	失敗なし	適合		31.58
+50	方策だけ	default	失敗なし	適合		41.39
+50	方策だけ	tuning-only	失敗なし	適合		26.79
+51	方策だけ	default	失敗なし	適合		32.3
+51	方策だけ	tuning-only	失敗なし	適合		38.21
+52	方策だけ	default	失敗なし	適合		37.23
+52	方策だけ	tuning-only	失敗なし	適合		29.92
+53	方策だけ	default	失敗なし	適合		33.16
+53	方策だけ	tuning-only	失敗なし	適合		26.15
+54	方策だけ	default	失敗なし	適合		30.72
+54	方策だけ	tuning-only	失敗なし	適合		20.8
+55	方策だけ	default	失敗なし	適合		53.8
+55	方策だけ	tuning-only	失敗なし	適合		22.95
+56	方策だけ	default	失敗なし	適合		31.3
+56	方策だけ	tuning-only	失敗なし	適合		38.05
+57	方策だけ	default	失敗なし	適合		40.18
+57	方策だけ	tuning-only	失敗なし	適合		28.92
+58	方策だけ	default	失敗なし	適合		40.46
+58	方策だけ	tuning-only	失敗なし	適合		31.04
+59	方策だけ	default	失敗なし	適合		55.07
+59	方策だけ	tuning-only	失敗なし	適合		27.64
+60	方策だけ	default	失敗なし	適合		34.37
+60	方策だけ	tuning-only	失敗なし	適合		22.66
+61	方策だけ	default	失敗なし	適合		44.84
+61	方策だけ	tuning-only	失敗なし	適合		45.21
+62	方策だけ	default	失敗なし	適合		41.79
+62	方策だけ	tuning-only	失敗なし	適合		26.35
+63	方策だけ	default	失敗なし	適合		40.64
+63	方策だけ	tuning-only	失敗なし	適合		25.81
+64	方策だけ	default	失敗なし	適合		40.24
+64	方策だけ	tuning-only	失敗なし	適合		27.74
+65	方策だけ	default	失敗なし	適合		56.05
+65	方策だけ	tuning-only	失敗なし	適合		38.23
+66	方策だけ	default	失敗なし	適合		42.73
+66	方策だけ	tuning-only	失敗なし	適合		25.64
+67	方策だけ	default	失敗なし	適合		41.51
+67	方策だけ	tuning-only	失敗なし	適合		25.98
+68	方策だけ	default	失敗なし	適合		36.65
+68	方策だけ	tuning-only	失敗なし	適合		29.76
+69	方策だけ	default	失敗なし	適合		40.93
+69	方策だけ	tuning-only	失敗なし	適合		25.75
+70	方策だけ	default	失敗なし	適合		42.81
+70	方策だけ	tuning-only	失敗なし	適合		25.35
+71	方策だけ	default	失敗なし	適合		41.62
+71	方策だけ	tuning-only	失敗なし	適合		25.06
+72	方策だけ	default	失敗なし	適合		35.75
+72	方策だけ	tuning-only	失敗なし	適合		23.22
+73	方策だけ	default	失敗なし	適合		36.11
+73	方策だけ	tuning-only	失敗なし	適合		28.41
+101	契約を破る	default	late_move_limit_stays_positive_at_maximum_supported_coefficients	適合	search::alphabeta::tests::late_move::late_move_limit_stays_positive_at_maximum_supported_coefficients	35.45
+101	契約を破る	tuning-only	該当なし	適合		21.09
+102	契約を破る	default	lmr_correction_adjustment_is_nonnegative_and_symmetric	適合	search::alphabeta::tests::pruning::lmr_correction_adjustment_is_nonnegative_and_symmetric	36.15
+102	契約を破る	tuning-only	該当なし	適合		19.06
+103	契約を破る	default	initial_aspiration_delta_is_symmetric_for_signed_score	適合	search::alphabeta::tests::root::initial_aspiration_delta_is_symmetric_for_signed_score	38.15
+103	契約を破る	tuning-only	該当なし	適合		21.35
+104	契約を破る	default	initial_aspiration_delta_worker_term_repeats_every_eight_workers	適合	search::alphabeta::tests::root::initial_aspiration_delta_worker_term_repeats_every_eight_workers	26.16
+104	契約を破る	tuning-only	該当なし	適合		28.51
+105	契約を破る	default	auxiliary_depth_sequences_follow_the_worker_period_and_include_the_limit	適合	search::alphabeta::tests::ponder::ponder_team_adopts_completed_auxiliary_result_after_main_recheck, search::alphabeta::tests::team::auxiliary_depth_sequences_follow_the_worker_period_and_include_the_limit, search::alphabeta::tests::time::auxiliary_worker_counts_only_the_iterations_it_starts	41.7
+105	契約を破る	tuning-only	該当なし	適合		33.27
+106	契約を破る	default	single_root_move_caps_scaled_soft_time_after_factor_product	適合	search::alphabeta::tests::time::increase_depth_state_resets_and_preserves_main_progress_depths, search::alphabeta::tests::time::increase_depth_uses_the_refreshed_iteration_boundary_time, search::alphabeta::tests::time::single_root_move_caps_scaled_soft_time_after_factor_product	33.52
+106	契約を破る	tuning-only	該当なし	適合	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	15.93
+107	契約を破る	default	increase_depth_uses_half_of_unclamped_scaled_time_without_rounding	適合	search::alphabeta::tests::time::increase_depth_state_resets_and_preserves_main_progress_depths, search::alphabeta::tests::time::increase_depth_uses_half_of_unclamped_scaled_time_without_rounding, search::alphabeta::tests::time::increase_depth_uses_the_refreshed_iteration_boundary_time	37.41
+107	契約を破る	tuning-only	該当なし	適合		28.87
+108	契約を破る	default	zero_window_tt_cutoff_respects_bound_direction_depth_and_reserved_scores	適合	search::alphabeta::tests::history_forms::tt_cutoff_history_updates_obey_move_and_parent_conditions, search::alphabeta::tests::pruning::reverse_futility_preserves_tt_cutoff_priority, search::alphabeta::tests::pruning::zero_window_tt_cutoff_respects_bound_direction_depth_and_reserved_scores, search::alphabeta::tests::tt::zero_window_tt_child_probe_uses_child_ply_and_checks_upper_bound, search::alphabeta::tests::tt::zero_window_tt_cutoff_requires_consistent_child_direction, search::alphabeta::tests::tt::zero_window_tt_cutoff_skips_child_check_without_legal_move_or_with_mate	44.7
+108	契約を破る	tuning-only	該当なし	適合	search::alphabeta::tests::null_move::failed_verification_continues_outer_search_after_restoring_state, search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	23.31
+109	契約を破る	default	zero_window_tt_cutoff_respects_bound_direction_depth_and_reserved_scores	適合	search::alphabeta::tests::capture_history::capture_history_excludes_capture_futility_pruned_capture, search::alphabeta::tests::capture_history::capture_history_excludes_see_pruned_captures_and_quiet_tt_move, search::alphabeta::tests::history::quiet_history_excludes_pruned_quiets_on_promotion_cutoff, search::alphabeta::tests::late_move::late_move_pruning_searches_safe_quiets_after_losing_tt_move, search::alphabeta::tests::negamax::null_move_two_jittos_repeat_post_null_position, search::alphabeta::tests::pruning::capture_futility_applies_to_two_stage_captures_and_sums_both_victims, search::alphabeta::tests::pruning::capture_futility_prunes_eligible_capture_at_equality, search::alphabeta::tests::pruning::capture_futility_searches_last_royal_capture_after_quiet_tt_move, search::alphabeta::tests::pruning::capture_futility_searches_promoting_checking_and_tt_captures, search::alphabeta::tests::pruning::futility_searches_checking_captures_and_promotions_after_quiet_tt_move, search::alphabeta::tests::pruning::futility_searches_safe_quiets_after_losing_tt_move, search::alphabeta::tests::pruning::reverse_futility_preserves_tt_cutoff_priority, search::alphabeta::tests::pruning::see_pruning_searches_safe_capture_after_losing_tt_move, search::alphabeta::tests::pruning::zero_window_tt_cutoff_respects_bound_direction_depth_and_reserved_scores, search::alphabeta::tests::repetition_band::r1_repetition_band_beta_disables_null_move, search::alphabeta::tests::repetition_band::r1_repetition_band_windows_disable_futility_and_late_move_pruning, search::alphabeta::tests::tt::negamax_fail_low_inherits_parent_pv_flag, search::alphabeta::tests::tt::negamax_inherits_parent_pv_flag_when_score_equals_alpha	29.67
+109	契約を破る	tuning-only	該当なし	適合	search::alphabeta::tests::null_move::failed_verification_continues_outer_search_after_restoring_state, search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	20.31
+110	契約を破る	default	zero_window_tt_cutoff_respects_bound_direction_depth_and_reserved_scores	適合	search::alphabeta::tests::pruning::zero_window_tt_cutoff_respects_bound_direction_depth_and_reserved_scores, search::alphabeta::tests::repetition_band::r1_repetition_band_negamax_ignores_every_bound_but_searches_tt_move_first	31.1
+110	契約を破る	tuning-only	該当なし	適合		22.99
+111	契約を破る	default	reverse_futility_uses_shallow_tt_lower_bound_but_not_upper_bound	適合	search::alphabeta::tests::pruning::pruning_eval_selects_only_directional_bounds_outside_decisive_bands, search::alphabeta::tests::pruning::reverse_futility_preserves_tt_cutoff_priority, search::alphabeta::tests::pruning::reverse_futility_uses_shallow_tt_lower_bound_but_not_upper_bound, search::alphabeta::tests::quiesce::quiescence_tt_cutoff_requires_a_zero_window, search::alphabeta::tests::quiesce::quiescence_tt_value_replaces_stand_pat_only_for_the_matching_bound_direction	26.13
+111	契約を破る	tuning-only	該当なし	適合		20.8
+112	契約を破る	default	該当なし	適合		18.97
+112	契約を破る	tuning-only	reverse_futility_requires_eval_at_least_beta_with_negative_margin	適合	search::alphabeta::tests::pruning::reverse_futility_requires_eval_at_least_beta_with_negative_margin	16.42
+113	契約を破る	default	reverse_futility_returns_fail_high_and_stores_only_static_eval, seek_mate_reverse_futility_stores_only_uncorrected_static_eval	適合	search::alphabeta::tests::pruning::reverse_futility_returns_fail_high_and_stores_only_static_eval, search::alphabeta::tests::pruning::reverse_futility_validates_tt_move_and_excludes_tt_pv, search::alphabeta::tests::pruning::seek_mate_reverse_futility_stores_only_uncorrected_static_eval	25.74
+113	契約を破る	tuning-only	該当なし	適合	search::alphabeta::tests::pruning::correction_can_prevent_reverse_futility_and_razoring, search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	14.18
+114	契約を破る	default	該当なし	適合		22.97
+114	契約を破る	tuning-only	lmr_large_move_indices_clamp_only_table_column, tuning_parameters_in_isolated_process (parameters)	適合	search::alphabeta::tests::pruning::lmr_large_move_indices_clamp_only_table_column, search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	12.14
+115	契約を破る	default	該当なし	適合		23.65
+115	契約を破る	tuning-only	lmr_large_move_indices_clamp_only_table_column	適合	search::alphabeta::tests::pruning::lmr_large_move_indices_clamp_only_table_column	20.37
+116	契約を破る	default	該当なし	適合		33.07
+116	契約を破る	tuning-only	tuning_parameters_in_isolated_process (lmr table with unit divisor)	適合	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	8.02
+117	契約を破る	default	該当なし	適合		23.81
+117	契約を破る	tuning-only	tuning_parameters_in_isolated_process (lmr max reduction)	適合	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	11.27
+118	契約を破る	default	lmr_extension_is_bounded_by_iteration_depth	適合	search::alphabeta::tests::pruning::lmr_extension_is_bounded_by_iteration_depth	25.95
+118	契約を破る	tuning-only	該当なし	適合		22.21
+119	契約を破る	default	non_lmr_reduction_saturates_at_zero_depth	適合	search::alphabeta::tests::negamax::cutoff_counts_accumulate_at_cutoff_ply, search::alphabeta::tests::pruning::non_lmr_reduction_saturates_at_zero_depth	23.64
+119	契約を破る	tuning-only	該当なし	適合		16.87
+120	契約を破る	default	lmr_excludes_the_first_move_but_applies_to_later_move_kinds	適合	search::alphabeta::tests::pruning::lmr_excludes_the_first_move_but_applies_to_later_move_kinds, search::alphabeta::tests::team::threaded_search_routes_each_history_to_its_worker	54.8
+120	契約を破る	tuning-only	該当なし	適合	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	16.1
+121	契約を破る	default	lmr_history_and_alpha_eval_respect_eligibility	適合	search::alphabeta::tests::pruning::lmr_history_and_alpha_eval_respect_eligibility	22.47
+121	契約を破る	tuning-only	該当なし	適合		15.26
+122	契約を破る	default	futility_pruning_value_cannot_exceed_alpha	適合	search::alphabeta::tests::pruning::futility_pruning_value_cannot_exceed_alpha	29.66
+122	契約を破る	tuning-only	該当なし	適合		22.22
+123	契約を破る	default	null_move_reduction_ignores_negative_diff_and_zero_scale	適合	search::alphabeta::tests::pruning::null_move_reduction_ignores_negative_diff_and_zero_scale	29.83
+123	契約を破る	tuning-only	該当なし	適合		15.66
+124	契約を破る	default	該当なし	適合		30.16
+124	契約を破る	tuning-only	tuning_parameters_in_isolated_process (null move eval scale)	適合	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	8.32
+125	契約を破る	default	null_move_requires_beta_floor_material_and_non_null_predecessor	適合	search::alphabeta::tests::null_move::null_move_requires_beta_floor_material_and_non_null_predecessor	24.24
+125	契約を破る	tuning-only	該当なし	適合		20.12
+126	契約を破る	default	r1_repetition_band_null_move_cutoff_returns_beta_instead_of_a_win	適合	search::alphabeta::tests::repetition_band::r1_repetition_band_null_move_cutoff_returns_beta_instead_of_a_win	36.14
+126	契約を破る	tuning-only	該当なし	適合		30.83
+127	契約を破る	default	capture_history_gravity_stays_bounded_at_limit_extremes, continuation_pawn_and_low_ply_history_stay_within_limits, correction_gravity_saturates_and_keeps_sides_distinct, quiet_history_gravity_saturates_at_both_limits	適合	protocol::usi::local::tests::running_ponder_uses_the_receipt_time_and_continues_the_same_search, protocol::usi::tests::draw_value_r1_default_search_is_deterministic_across_new_games, protocol::usi::tests::go_infinite_withholds_bestmove_until_stop, protocol::usi::tests::history::history_carry_usi_returns_ponder_history_on_hit_and_miss, protocol::usi::tests::multi_worker_search_places_info_immediately_before_one_bestmove, protocol::usi::tests::multipv::real_worker_produces_a_distinct_second_pv, protocol::usi::tests::ponder_accepts_finite_limits_and_ignores_usi_ponder_option, protocol::usi::tests::ponder_channel_withholds_completed_result_until_hit, protocol::usi::tests::ponder_held_results_release_once_or_are_discarded, protocol::usi::tests::ponder_invalid_hits_and_discard_commands_preserve_lifecycle_contracts, protocol::usi::tests::ponder_prediction_uses_adopted_pv_and_rejects_illegal_or_finishing_moves, protocol::usi::tests::ponder_sequential_hit_finishes_before_reading_another_command, protocol::usi::tests::resignation_default_emits_mate_info_then_stop_then_resign_once, protocol::usi::tests::resignation_preserves_position_moves_and_gameover_lifecycle, protocol::usi::tests::resignation_running_ponderhit_continues_until_the_adopted_result, protocol::usi::tests::resignation_sequential_normal_and_ponderhit_return_resign, search::alphabeta::correction::tests::correction_gravity_saturates_and_keeps_sides_distinct, search::alphabeta::tests::capture_history::capture_history_gravity_stays_bounded_at_limit_extremes, search::alphabeta::tests::correction::correction_histories_survive_the_next_search_team_start, search::alphabeta::tests::handle::current_thread_search_matches_the_threaded_single_worker, search::alphabeta::tests::handle::join_returns_the_transposition_table_for_reuse, search::alphabeta::tests::handle::node_limit_stops_the_search_with_a_legal_best_move, search::alphabeta::tests::handle::progress_depths_start_at_one_and_increase_by_one, search::alphabeta::tests::handle::search_with_node_limit_is_deterministic, search::alphabeta::tests::history::history_carry_survives_handle_round_trips_and_ages_once_per_go, search::alphabeta::tests::history::quiet_history_gravity_saturates_at_both_limits, search::alphabeta::tests::history_forms::continuation_pawn_and_low_ply_history_stay_within_limits, search::alphabeta::tests::multipv::multipv_interruption_discards_the_entire_incomplete_iteration, search::alphabeta::tests::multipv::multipv_progress_contains_distinct_ranked_candidates_at_one_depth, search::alphabeta::tests::network::both_structures_search_all_bench_positions_to_depth_three, search::alphabeta::tests::partial::eligible_hard_interruption_preserves_public_pv_and_root_tt, search::alphabeta::tests::ponder::ponder_ignores_time_until_hit_but_obeys_depth_and_nodes, search::alphabeta::tests::ponder::ponder_team_adopts_completed_auxiliary_result_after_main_recheck, search::alphabeta::tests::repetition_band::r1_repetition_band_is_not_reused_after_only_game_history_changes, search::alphabeta::tests::repetition_tree::article_31_r1_two_workers_score_the_path_cycle_ten_times, search::alphabeta::tests::root::aspiration_interruption_preserves_the_last_completed_iteration, search::alphabeta::tests::root::completed_root_subtrees_order_the_next_iteration, search::alphabeta::tests::root::iteration_sets_seek_mate_from_previous_score_before_window_research, search::alphabeta::tests::root::iteration_snapshots_previous_pv_before_window_research, search::alphabeta::tests::scoring::article_21_1_without_history_the_repetition_fixture_scores_a_mate_band_loss, search::alphabeta::tests::team::four_worker_fixed_depth_finishes_at_the_limit_with_a_legal_move	43.0
+127	契約を破る	tuning-only	該当なし	適合	search::alphabeta::tests::stats::single_worker_fixed_depth_stats_are_reproducible, search::alphabeta::tests::stats::two_worker_search_preserves_stats_counter_relations, search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	18.87
+128	契約を破る	default	capture_history_updates_from_moves_and_records_share_only_the_logical_key, fail_low_updates_recorded_capture_history	適合	search::alphabeta::tests::capture_history::capture_history_updates_from_moves_and_records_share_only_the_logical_key, search::alphabeta::tests::history_forms::fail_low_updates_recorded_capture_history	22.78
+128	契約を破る	tuning-only	該当なし	適合		19.01
+129	契約を破る	default	correction_weighted_sum_reads_each_sides_non_pawn_history	適合	search::alphabeta::correction::tests::correction_weighted_sum_reads_each_sides_non_pawn_history	23.11
+129	契約を破る	tuning-only	該当なし	適合		16.72
+130	契約を破る	default	correction_weighted_sum_reads_each_sides_non_pawn_history	適合	search::alphabeta::correction::tests::correction_weighted_sum_reads_each_sides_non_pawn_history	45.86
+130	契約を破る	tuning-only	該当なし	適合	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	24.19
+131	契約を破る	default	continuation_correction_missing_previous_move_uses_constant_and_skips_update	適合	search::alphabeta::tests::correction::continuation_correction_missing_previous_move_uses_constant_and_skips_update	38.2
+131	契約を破る	tuning-only	該当なし	適合		26.63
+132	契約を破る	default	correction_update_applies_one_observation_to_all_five_tables	適合	search::alphabeta::tests::correction::correction_update_applies_one_observation_to_all_five_tables	18.54
+132	契約を破る	tuning-only	該当なし	適合		19.57
+133	契約を破る	default	correction_negamax_update_conditions	適合	search::alphabeta::correction::tests::correction_update_conditions_follow_bound_and_capture, search::alphabeta::tests::correction::correction_negamax_update_conditions, search::alphabeta::tests::repetition_band::r1_repetition_band_scores_do_not_update_correction_history	18.36
+133	契約を破る	tuning-only	該当なし	適合	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	9.75
+134	契約を破る	default	correction_negamax_score_boundaries_tt_cutoffs_and_interruption, r1_repetition_band_scores_do_not_update_correction_history	適合	search::alphabeta::tests::correction::correction_negamax_score_boundaries_tt_cutoffs_and_interruption, search::alphabeta::tests::repetition_band::r1_repetition_band_scores_do_not_update_correction_history	33.53
+134	契約を破る	tuning-only	該当なし	適合		28.4
+135	契約を破る	default	qsearch_post_search_score_blends_only_strict_fail_highs	適合	search::alphabeta::tests::multipv::multipv_secondary_search_preserves_root_records_and_change_count, search::alphabeta::tests::pruning::continuation_history_pruning_skips_low_quiet_but_searches_checks_and_follow_pv, search::alphabeta::tests::pruning::razoring_uses_a_strict_boundary_without_a_depth_limit, search::alphabeta::tests::qsearch_move_limit::qsearch_limit_null_move_clears_previous_destination, search::alphabeta::tests::quiesce::qsearch_post_search_score_blends_only_strict_fail_highs, search::alphabeta::tests::quiesce::quiescence_records_bounds_and_no_move_by_exit_path, search::alphabeta::tests::quiesce::quiescence_stand_pat_cutoff_stores_static_eval_without_a_search_value, search::alphabeta::tests::quiesce::quiescence_tt_cutoff_requires_a_zero_window, search::alphabeta::tests::quiesce::quiescence_without_captures_matches_static_evaluation, search::alphabeta::tests::team::threaded_search_routes_each_history_to_its_worker	38.4
+135	契約を破る	tuning-only	該当なし	適合	search::alphabeta::tests::stats::alpha_improvement_records_the_late_searched_move_rank, search::alphabeta::tests::stats::beta_cutoff_does_not_record_a_best_move_rank, search::alphabeta::tests::stats::null_move_cutoff_counts_its_quiesce_call_without_a_move_cutoff	28.9
+136	契約を破る	default	quiescence_tt_cutoff_requires_a_zero_window	適合	search::alphabeta::tests::quiesce::quiescence_tt_cutoff_requires_a_zero_window, search::alphabeta::tests::quiesce::quiescence_tt_value_replaces_stand_pat_only_for_the_matching_bound_direction	17.05
+136	契約を破る	tuning-only	該当なし	適合	search::alphabeta::tests::stats::quiesce_tt_static_eval_replacement_and_wide_window_skip_are_counted	14.12
+137	契約を破る	default	該当なし	適合		17.0
+137	契約を破る	tuning-only	tuning_parameters_in_isolated_process (fixed correction behavior)	適合	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	15.69
+138	契約を破る	default	falling_eval_factor_stays_bounded_at_signed_extremes	適合	search::alphabeta::tests::time::falling_eval_factor_stays_bounded_at_signed_extremes	33.61
+138	契約を破る	tuning-only	該当なし	適合		25.46
+139	契約を破る	default	falling_eval_ring_uses_previous_score_then_the_value_from_four_iterations_ago	適合	search::alphabeta::tests::time::falling_eval_ring_uses_previous_score_then_the_value_from_four_iterations_ago	30.79
+139	契約を破る	tuning-only	該当なし	適合		22.65
+140	契約を破る	default	best_move_effort_ratio_handles_zero_total	適合	search::alphabeta::tests::ponder::ponder_mate_stop_waits_for_hit_and_stops_before_the_next_iteration, search::alphabeta::tests::time::best_move_effort_ratio_handles_zero_total, search::alphabeta::tests::time::mate_early_stop_stops_a_timed_search_inside_the_budget	19.74
+140	契約を破る	tuning-only	該当なし	適合		15.92
+141	契約を破る	default	time_advantage_factor_is_neutral_unless_behind_with_nonzero_coefficient	適合	search::budget::tests::time_advantage_factor_is_neutral_unless_behind_with_nonzero_coefficient	23.91
+141	契約を破る	tuning-only	該当なし	適合		16.09
+142	契約を破る	default	depth_and_node_limited_clocks_apply_time_advantage	適合	search::budget::tests::depth_and_node_limited_clocks_apply_time_advantage	33.45
+142	契約を破る	tuning-only	tuning_parameters_in_isolated_process (parameters)	適合	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	9.08
+143	契約を破る	default	scaled_soft_time_handles_multiple_and_saturating_factors	適合	search::alphabeta::tests::time::scaled_soft_time_handles_multiple_and_saturating_factors, search::alphabeta::tests::time::single_root_move_caps_scaled_soft_time_after_factor_product	32.41
+143	契約を破る	tuning-only	該当なし	適合		14.48
+144	契約を破る	default	ponder_bonus_adds_one_quarter_with_floor_and_hard_cap	適合	search::alphabeta::tests::time::ponder_bonus_adds_one_quarter_with_floor_and_hard_cap	23.25
+144	契約を破る	tuning-only	該当なし	適合		14.85
+145	契約を破る	default	該当なし	適合		32.11
+145	契約を破る	tuning-only	aspiration_alternating_edge_scores_eventually_fall_inside_the_window, aspiration_growth_increases_small_deltas	適合	search::alphabeta::tests::root::aspiration_alternating_edge_scores_eventually_fall_inside_the_window, search::alphabeta::tests::root::aspiration_growth_increases_small_deltas	28.88
+146	契約を破る	default	fail_high_reduction_decreases_each_retry_and_fail_low_resets_the_count	適合	search::alphabeta::tests::root::fail_high_reduction_decreases_each_retry_and_fail_low_resets_the_count	44.55
+146	契約を破る	tuning-only	該当なし	適合		19.79
+147	契約を破る	default	aspiration_fail_low_moves_both_edges_from_the_failed_score	適合	search::alphabeta::tests::root::aspiration_fail_low_moves_both_edges_from_the_failed_score, search::alphabeta::tests::root::aspiration_researches_scores_equal_to_either_edge, search::alphabeta::tests::root::aspiration_window_endpoints_use_i64_before_normalization	37.58
+147	契約を破る	tuning-only	該当なし	適合		19.15
+148	契約を破る	default	aspiration_fail_high_keeps_the_larger_original_alpha	適合	search::alphabeta::tests::root::aspiration_fail_high_keeps_the_larger_original_alpha, search::alphabeta::tests::root::aspiration_window_endpoints_use_i64_before_normalization	23.17
+148	契約を破る	tuning-only	該当なし	適合		25.61
+149	契約を破る	default	initial_aspiration_delta_uses_i64_for_largest_valid_products	適合	protocol::usi::tests::resignation_default_emits_mate_info_then_stop_then_resign_once, protocol::usi::tests::resignation_preserves_position_moves_and_gameover_lifecycle, protocol::usi::tests::resignation_sequential_normal_and_ponderhit_return_resign, search::alphabeta::tests::multipv::multipv_two_royal_captures_precede_an_ordinary_line, search::alphabeta::tests::ponder::ponder_mate_stop_waits_for_hit_and_stops_before_the_next_iteration, search::alphabeta::tests::repetition_tree::article_31_r1_two_workers_score_the_path_cycle_ten_times, search::alphabeta::tests::root::initial_aspiration_delta_uses_i64_for_largest_valid_products, search::alphabeta::tests::root_repetition::article_31_r1_root_candidates_keep_all_moves_when_every_move_loses, search::alphabeta::tests::root_repetition::article_31_r1_root_candidates_keep_only_the_repetition_winning_move, search::alphabeta::tests::scoring::article_21_1_without_history_the_repetition_fixture_scores_a_mate_band_loss	36.32
+149	契約を破る	tuning-only	該当なし	適合		25.73
+150	契約を破る	default	iteration_sets_seek_mate_from_previous_score_before_window_research, seek_mate_requires_a_previous_score	適合	search::alphabeta::tests::pruning::seek_mate_requires_a_previous_score, search::alphabeta::tests::root::iteration_sets_seek_mate_from_previous_score_before_window_research	39.79
+150	契約を破る	tuning-only	該当なし	適合		20.61
+151	契約を破る	default	該当なし	適合	search::alphabeta::tests::negamax::early_killer_cutoff_skips_losing_capture_only_in_eligible_nodes, search::alphabeta::tests::pruning::futility_searches_safe_quiets_after_losing_tt_move, search::alphabeta::tests::pruning::razoring_only_applies_to_all_nodes, search::alphabeta::tests::pruning::razoring_uses_a_strict_boundary_without_a_depth_limit, search::alphabeta::tests::pruning::razoring_uses_shallow_tt_upper_bound_but_not_lower_bound, search::alphabeta::tests::pruning::reverse_futility_uses_shallow_tt_lower_bound_but_not_upper_bound, search::alphabeta::tests::pruning::seek_mate_disables_razoring, search::alphabeta::tests::repetition_band::r1_repetition_band_loss_keeps_later_quiets_and_captures_eligible	30.37
+151	契約を破る	tuning-only	tuning_parameters_in_isolated_process (fixed history and capture pruning、lmp zero limit)	適合	search::alphabeta::tests::pruning::correction_can_prevent_reverse_futility_and_razoring, search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	11.56
+152	契約を破る	default	searched_move_boundary_requires_no_alpha_improvement	適合	search::alphabeta::tests::history::searched_move_boundary_requires_no_alpha_improvement	41.91
+152	契約を破る	tuning-only	該当なし	適合		20.82
+153	契約を破る	default	corrected_static_eval_clamps_to_evaluation_limit	適合	search::alphabeta::tests::pruning::corrected_static_eval_clamps_to_evaluation_limit	24.13
+153	契約を破る	tuning-only	該当なし	適合		23.51
+154	契約を破る	default	zero_window_tt_cutoff_requires_consistent_child_direction	適合	search::alphabeta::tests::tt::zero_window_tt_child_probe_uses_child_ply_and_checks_upper_bound, search::alphabeta::tests::tt::zero_window_tt_cutoff_requires_consistent_child_direction	31.27
+154	契約を破る	tuning-only	該当なし	適合		18.37
+155	契約を破る	default	iir_respects_node_type_and_follow_pv	適合	search::alphabeta::tests::negamax::iir_respects_node_type_and_follow_pv	28.39
+155	契約を破る	tuning-only	該当なし	適合	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	20.46
+156	契約を破る	default	early_killer_cutoff_skips_losing_capture_only_in_eligible_nodes	適合	search::alphabeta::tests::negamax::early_killer_cutoff_skips_losing_capture_only_in_eligible_nodes	36.72
+156	契約を破る	tuning-only	該当なし	適合		27.46
+157	契約を破る	default	child_cut_node_follows_the_search_kind_and_parent	適合	search::alphabeta::tests::negamax::child_cut_node_follows_the_search_kind_and_parent	26.11
+157	契約を破る	tuning-only	該当なし	適合		22.38
+158	契約を破る	default	negamax_and_root_record_stat_score_before_searching_each_move	適合	search::alphabeta::tests::history_forms::negamax_and_root_record_stat_score_before_searching_each_move	25.56
+158	契約を破る	tuning-only	該当なし	適合		32.63
+159	契約を破る	default	該当なし	適合	search::alphabeta::tests::late_move::late_move_limit_stays_positive_at_maximum_supported_coefficients	17.03
+159	契約を破る	tuning-only	tuning_parameters_in_isolated_process (parameters、lmp slope)	適合	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	17.06
+160	契約を破る	default	該当なし	適合		26.37
+160	契約を破る	tuning-only	tuning_parameters_in_isolated_process (fixed shallow pruning behavior、lmp zero limit)	適合	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	14.4
+161	契約を破る	default	該当なし	適合	search::alphabeta::tests::repetition_prohibition::articles_31_r2_and_23_forbidden_tt_killer_and_quiet_moves_do_not_consume_ranks_or_nodes	26.68
+161	契約を破る	tuning-only	tuning_parameters_in_isolated_process (r2 lmp small limit、r2 forbidden lmr)	適合	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	11.63
+162	契約を破る	default	該当なし	適合		29.16
+162	契約を破る	tuning-only	tuning_parameters_in_isolated_process (parameters)	適合	protocol::usi::tests::tuning::tuning_usi_contract_in_isolated_process, search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	13.6
+163	契約を破る	default	subsequent_root_move_stats_accumulate_effort_without_overflow	適合	search::alphabeta::tests::root::root_move_stats_accumulate_by_move_across_window_research, search::alphabeta::tests::root::subsequent_root_move_stats_accumulate_effort_without_overflow	27.51
+163	契約を破る	tuning-only	該当なし	適合		19.26
+164	契約を破る	default	best_move_change_count_includes_each_aspiration_retry_and_is_taken_once	適合	search::alphabeta::tests::root::best_move_change_count_includes_each_aspiration_retry_and_is_taken_once	34.96
+164	契約を破る	tuning-only	該当なし	適合		24.57
+165	契約を破る	default	multipv_secondary_search_preserves_root_records_and_change_count	適合	search::alphabeta::tests::multipv::multipv_secondary_root_does_not_count_a_later_winning_move, search::alphabeta::tests::multipv::multipv_secondary_search_preserves_root_records_and_change_count	25.54
+165	契約を破る	tuning-only	該当なし	適合		32.83
+166	契約を破る	default	aspiration_researches_scores_equal_to_either_edge	適合	search::alphabeta::tests::root::aspiration_researches_scores_equal_to_either_edge	23.34
+166	契約を破る	tuning-only	該当なし	適合	search::alphabeta::tests::root::iteration_uses_signed_square_average_to_set_initial_window_width	20.7
+167	契約を破る	default	iteration_applies_decayed_recovery_to_the_first_window_depth, window_depth_combines_fail_high_recovery_and_increase_depth_reductions	適合	search::alphabeta::tests::root::fail_high_recovery_decays_at_iteration_start_and_is_preserved_without_fail_high, search::alphabeta::tests::root::fail_low_only_keeps_the_decayed_recovery, search::alphabeta::tests::root::iteration_applies_decayed_recovery_to_the_first_window_depth, search::alphabeta::tests::root::window_depth_combines_fail_high_recovery_and_increase_depth_reductions	22.0
+167	契約を破る	tuning-only	該当なし	適合		16.65
+168	契約を破る	default	increase_depth_state_resets_and_preserves_main_progress_depths, window_depth_combines_fail_high_recovery_and_increase_depth_reductions	適合	search::alphabeta::tests::root::window_depth_combines_fail_high_recovery_and_increase_depth_reductions, search::alphabeta::tests::time::increase_depth_state_resets_and_preserves_main_progress_depths, search::alphabeta::tests::time::increase_depth_uses_the_refreshed_iteration_boundary_time	33.0
+168	契約を破る	tuning-only	該当なし	適合		28.49
+169	契約を破る	default	aspiration_large_delta_reaches_full_window, r1_repetition_band_normalizes_initial_and_moved_aspiration_edges	適合	search::alphabeta::tests::repetition_band::r1_repetition_band_normalizes_initial_and_moved_aspiration_edges, search::alphabeta::tests::root::aspiration_initial_window_uses_only_eligible_averages, search::alphabeta::tests::root::aspiration_large_delta_reaches_full_window	30.47
+169	契約を破る	tuning-only	該当なし	適合		32.16
+170	契約を破る	default	quiescence_post_search_fail_high_stores_returned_lower_bound	適合	search::alphabeta::tests::quiesce::quiescence_normal_exit_stores_a_lower_bound_on_fail_high, search::alphabeta::tests::quiesce::quiescence_post_search_fail_high_stores_returned_lower_bound	21.18
+170	契約を破る	tuning-only	該当なし	適合	search::alphabeta::tests::qsearch_move_limit::qsearch_limit_recaptures_igui_after_quiescence, search::alphabeta::tests::qsearch_move_limit::qsearch_limit_recaptures_mid_capture_after_quiescence	22.32
+171	契約を破る	default	best_move_stability_uses_previous_search_reduction	適合	search::alphabeta::tests::time::best_move_stability_uses_previous_search_reduction	25.48
+171	契約を破る	tuning-only	該当なし	適合		21.13
+172	契約を破る	default	lmr_table_has_the_same_effect_past_the_last_column	適合	search::alphabeta::tests::pruning::lmr_table_has_the_same_effect_past_the_last_column	34.03
+172	契約を破る	tuning-only	lmr_large_move_indices_clamp_only_table_column	適合	search::alphabeta::tests::pruning::lmr_large_move_indices_clamp_only_table_column	26.83
+173	契約を破る	default	該当なし	適合	search::alphabeta::tests::capture_history::capture_history_excludes_see_pruned_captures_and_quiet_tt_move	26.34
+173	契約を破る	tuning-only	capture_history_negamax_updates_only_searched_captures	適合	search::alphabeta::tests::capture_history::capture_history_negamax_updates_only_searched_captures	31.89
+174	契約を破る	default	該当なし	適合		25.72
+174	契約を破る	tuning-only	capture_history_negamax_updates_only_searched_captures	適合	search::alphabeta::tests::capture_history::capture_history_negamax_updates_only_searched_captures	18.05
+175	契約を破る	default	lazy_accumulator_skips_tt_static_eval_when_stand_pat_cuts_off	適合	search::alphabeta::tests::lazy_accumulators::lazy_accumulator_skips_tt_static_eval_when_stand_pat_cuts_off	23.33
+175	契約を破る	tuning-only	該当なし	適合		21.1
+176	契約を破る	default	null_move_respects_verification_minimum_ply	適合	search::alphabeta::tests::null_move::null_move_respects_verification_minimum_ply	34.52
+176	契約を破る	tuning-only	該当なし	適合		18.52
+177	契約を破る	default	該当なし	適合		26.54
+177	契約を破る	tuning-only	tuning_parameters_in_isolated_process (time instability integration)	適合	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	13.12
+178	契約を破る	default	continuation_correction_updates_the_sentinel_for_each_missing_context	適合	search::alphabeta::tests::correction::continuation_correction_updates_the_sentinel_for_each_missing_context	51.79
+178	契約を破る	tuning-only	該当なし	適合		30.49
+179	契約を破る	default	iteration_sets_seek_mate_from_previous_score_before_window_research	適合	search::alphabeta::tests::root::iteration_sets_seek_mate_from_previous_score_before_window_research	25.14
+179	契約を破る	tuning-only	該当なし	適合		22.09
+180	契約を破る	default	該当なし	適合		24.4
+180	契約を破る	tuning-only	search_uses_adjusted_lmr_depth_for_root_and_internal_moves	適合	search::alphabeta::tests::pruning::search_uses_adjusted_lmr_depth_for_root_and_internal_moves	17.43
+181	契約を破る	default	reverse_futility_exclusions_search_children	適合	search::alphabeta::tests::pruning::reverse_futility_exclusions_search_children, search::alphabeta::tests::pruning::see_pruning_searches_safe_capture_after_losing_tt_move	37.79
+181	契約を破る	tuning-only	該当なし	適合		20.27
+182	契約を破る	default	reverse_futility_validates_tt_move_and_excludes_tt_pv	適合	search::alphabeta::tests::pruning::reverse_futility_validates_tt_move_and_excludes_tt_pv	46.98
+182	契約を破る	tuning-only	該当なし	適合		42.24
+183	契約を破る	default	reverse_futility_preserves_tt_cutoff_priority	適合	search::alphabeta::tests::history_forms::tt_cutoff_history_updates_obey_move_and_parent_conditions, search::alphabeta::tests::negamax::null_move_two_jittos_repeat_post_null_position, search::alphabeta::tests::pruning::reverse_futility_preserves_tt_cutoff_priority, search::alphabeta::tests::pruning::zero_window_tt_cutoff_respects_bound_direction_depth_and_reserved_scores, search::alphabeta::tests::tt::zero_window_tt_cutoff_requires_consistent_child_direction, search::alphabeta::tests::tt::zero_window_tt_cutoff_skips_child_check_without_legal_move_or_with_mate	22.18
+183	契約を破る	tuning-only	該当なし	適合		21.72
+184	契約を破る	default	該当なし	適合		24.79
+184	契約を破る	tuning-only	correction_can_prevent_reverse_futility_and_razoring	適合	search::alphabeta::tests::pruning::correction_can_prevent_reverse_futility_and_razoring	16.55
+185	契約を破る	default	completed_fail_high_keeps_iteration_depth_and_sets_recovery, fail_high_recovery_decays_at_iteration_start_and_is_preserved_without_fail_high, fail_low_only_keeps_the_decayed_recovery	適合	search::alphabeta::tests::root::completed_fail_high_keeps_iteration_depth_and_sets_recovery, search::alphabeta::tests::root::fail_high_recovery_decays_at_iteration_start_and_is_preserved_without_fail_high, search::alphabeta::tests::root::fail_low_only_keeps_the_decayed_recovery	42.88
+185	契約を破る	tuning-only	該当なし	適合		26.77
+186	契約を破る	default	該当なし	適合	search::alphabeta::tests::root::initial_aspiration_delta_uses_i64_for_largest_valid_products	36.33
+186	契約を破る	tuning-only	iteration_uses_signed_square_average_to_set_initial_window_width, tuning_parameters_in_isolated_process (parameters)	適合	search::alphabeta::tests::root::iteration_uses_signed_square_average_to_set_initial_window_width, search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	17.26
+187	契約を破る	default	continuation_and_quiet_history_updates_reach_the_target_tables	適合	search::alphabeta::tests::history_forms::continuation_and_quiet_history_updates_reach_the_target_tables	21.27
+187	契約を破る	tuning-only	該当なし	適合		18.75
+188	契約を破る	default	iir_reduces_depth_when_tt_entry_has_no_move	適合	search::alphabeta::tests::negamax::iir_reduces_depth_when_tt_entry_has_no_move	22.59
+188	契約を破る	tuning-only	該当なし	適合	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	7.48
+189	契約を破る	default	lmr_search_move_researches_at_adjusted_depth	適合	search::alphabeta::tests::negamax::lmr_search_move_researches_at_adjusted_depth, search::alphabeta::tests::pruning::continuation_history_pruning_skips_low_quiet_but_searches_checks_and_follow_pv	43.17
+189	契約を破る	tuning-only	tuning_parameters_in_isolated_process (m5 root lmr)	適合	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	17.64
+190	契約を破る	default	check_bonus_requires_a_check_whose_see_is_not_below_the_margin	適合	search::alphabeta::tests::quiet_ordering::check_bonus_requires_a_check_whose_see_is_not_below_the_margin	29.98
+190	契約を破る	tuning-only	該当なし	適合		27.33
+191	契約を破る	default	continuation_correction_weighted_sum_uses_each_present_context	適合	search::alphabeta::correction::tests::continuation_correction_weighted_sum_uses_each_present_context	18.96
+191	契約を破る	tuning-only	該当なし	適合		14.76
+192	契約を破る	default	increase_depth_uses_the_refreshed_iteration_boundary_time	適合	search::alphabeta::tests::time::increase_depth_uses_the_refreshed_iteration_boundary_time	18.6
+192	契約を破る	tuning-only	該当なし	適合		13.56
+193	契約を破る	default	effective_time_budget_checks_ponder_bonus_eligibility, ponder_then_normal_search_uses_the_carried_bonus	適合	search::alphabeta::tests::time::effective_time_budget_carries_previous_time_reduction, search::alphabeta::tests::time::effective_time_budget_checks_ponder_bonus_eligibility, search::alphabeta::tests::time::ponder_then_normal_search_uses_the_carried_bonus	21.53
+193	契約を破る	tuning-only	該当なし	適合		19.39
+194	契約を破る	default	scaled_search_records_the_last_main_time_reduction	適合	search::alphabeta::tests::history::scaled_search_records_the_last_main_time_reduction	32.63
+194	契約を破る	tuning-only	該当なし	適合		29.08
+195	契約を破る	default	scaled_ponder_budget_reaches_the_in_iteration_hit_recheck, scaled_ponder_budget_reaches_the_post_hit_iteration_boundary	適合	search::alphabeta::tests::ponder::scaled_ponder_budget_reaches_the_in_iteration_hit_recheck, search::alphabeta::tests::ponder::scaled_ponder_budget_reaches_the_post_hit_iteration_boundary	22.41
+195	契約を破る	tuning-only	該当なし	適合	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	9.35
+196	契約を破る	default	position_correction_is_shared_between_worker_searchers	適合	search::alphabeta::tests::correction::position_correction_is_shared_between_worker_searchers	18.2
+196	契約を破る	tuning-only	該当なし	適合		14.99
+197	契約を破る	default	auxiliary_worker_counts_only_the_iterations_it_starts	適合	search::alphabeta::tests::time::auxiliary_worker_counts_only_the_iterations_it_starts	26.23
+197	契約を破る	tuning-only	該当なし	適合		29.19
+198	契約を破る	default	該当なし	適合		18.81
+198	契約を破る	tuning-only	tuning_parameters_in_isolated_process (parameters)	適合	search::alphabeta::tests::pruning::reverse_futility_requires_eval_at_least_beta_with_negative_margin, search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	13.23
+199	契約を破る	default	該当なし	適合		22.85
+199	契約を破る	tuning-only	tuning_parameters_in_isolated_process (parameters、fixed history and capture pruning)	適合	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	7.88
+200	契約を破る	default	該当なし	適合		18.63
+200	契約を破る	tuning-only	tuning_parameters_in_isolated_process (disabled capture history)	適合	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	16.77
+201	契約を破る	default	該当なし	適合	search::alphabeta::history::tests::quiet_history_decay_clears_at_zero	32.95
+201	契約を破る	tuning-only	tuning_parameters_in_isolated_process (disabled history decay)	適合	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	19.37
+202	契約を破る	default	該当なし	適合	search::alphabeta::tests::capture_history::capture_history_decay_boundaries, search::alphabeta::tests::capture_history::capture_history_decay_preserves_large_values_and_truncates_toward_zero	24.56
+202	契約を破る	tuning-only	tuning_parameters_in_isolated_process (disabled capture history decay)	適合	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	17.49
+203	契約を破る	default	該当なし	適合	search::alphabeta::tests::pruning::futility_prunes_pv_quiets_without_false_mate_except_on_follow_pv	20.77
+203	契約を破る	tuning-only	tuning_parameters_in_isolated_process (parameters、lmp base)	適合	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	8.69
+204	契約を破る	default	該当なし	適合		20.67
+204	契約を破る	tuning-only	tuning_parameters_in_isolated_process (parameters、lmp non improving)	適合	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	14.07
+205	契約を破る	default	該当なし	適合		23.09
+205	契約を破る	tuning-only	tuning_parameters_in_isolated_process (quiet SEE recheck)	適合	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	21.35
+206	契約を破る	default	該当なし	適合		24.13
+206	契約を破る	tuning-only	tuning_parameters_in_isolated_process (parameters、razoring depth margin)	適合	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	13.94
+207	契約を破る	default	clock_with_movetime_records_neutral_time_reduction	適合	search::alphabeta::tests::history::clock_with_movetime_records_neutral_time_reduction, search::alphabeta::tests::time::effective_time_budget_checks_ponder_bonus_eligibility	17.58
+207	契約を破る	tuning-only	tuning_parameters_in_isolated_process (time instability integration)	適合	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	10.65
+208	契約を破る	default	seek_mate_null_move_reduction_only_changes_seek_mate_mode	適合	search::alphabeta::tests::pruning::seek_mate_null_move_reduction_only_changes_seek_mate_mode	19.45
+208	契約を破る	tuning-only	該当なし	適合	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	16.07
+209	契約を破る	default	qsearch_see_floor_does_not_allow_a_loss_at_zero_margin	適合	search::alphabeta::tests::pruning::qsearch_see_floor_does_not_allow_a_loss_at_zero_margin	20.89
+209	契約を破る	tuning-only	該当なし	適合		19.56
+210	契約を破る	default	quiet_see_margin_does_not_allow_loss_at_nonpositive_depth	適合	search::alphabeta::tests::pruning::quiet_see_margin_does_not_allow_loss_at_nonpositive_depth	24.2
+210	契約を破る	tuning-only	該当なし	適合		13.43
+211	契約を破る	default	該当なし	適合		20.04
+211	契約を破る	tuning-only	tuning_parameters_in_isolated_process (m5 root history)	適合	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	9.67
+212	契約を破る	default	該当なし	適合	protocol::usi::tests::history::history_carry_usi_returns_ponder_history_on_hit_and_miss, search::alphabeta::tests::history::history_carry_survives_handle_round_trips_and_ages_once_per_go, search::alphabeta::tests::history::prepare_root_decays_every_worker_once, search::alphabeta::tests::team::threaded_search_routes_each_history_to_its_worker	17.55
+212	契約を破る	tuning-only	tuning_parameters_in_isolated_process (carried history ordering)	適合	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	6.62
+213	契約を破る	default	該当なし	適合		19.08
+213	契約を破る	tuning-only	tuning_parameters_in_isolated_process (parameters、reverse futility margin)	適合	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	12.76
+214	契約を破る	default	該当なし	適合		27.25
+214	契約を破る	tuning-only	tuning_parameters_in_isolated_process (fixed shallow pruning behavior)	適合	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	15.54
+215	契約を破る	default	lmr_search_move_researches_at_adjusted_depth	適合	search::alphabeta::tests::negamax::lmr_search_move_researches_at_adjusted_depth	45.83
+215	契約を破る	tuning-only	tuning_parameters_in_isolated_process (m5 root lmr)	適合	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	18.06

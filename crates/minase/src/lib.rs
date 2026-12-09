@@ -120,5 +120,8 @@ pub mod search;
 #[cfg(feature = "native")]
 #[doc(hidden)]
 pub mod stats;
+#[cfg(any(test, feature = "test-util"))]
+#[doc(hidden)]
+pub mod test_util;
 #[doc(hidden)]
 pub mod training;

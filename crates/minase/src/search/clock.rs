@@ -14,6 +14,7 @@ pub(crate) struct MonotonicClock {
 }
 
 impl MonotonicClock {
+    #[expect(clippy::disallowed_methods, reason = "本番の探索時計の起点を記録する")]
     pub(crate) fn new() -> Self {
         Self {
             started: Instant::now(),
@@ -22,7 +23,40 @@ impl MonotonicClock {
 }
 
 impl SearchClock for MonotonicClock {
+    #[expect(clippy::disallowed_methods, reason = "本番の探索時計の経過時間を返す")]
     fn elapsed(&self) -> Duration {
         self.started.elapsed()
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod test_support {
+    use super::SearchClock;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::time::Duration;
+
+    /// テストが明示した経過時間だけを返す時計。
+    pub(crate) struct ManualClock {
+        nanos: AtomicU64,
+    }
+
+    impl ManualClock {
+        pub(crate) fn new(elapsed: Duration) -> Self {
+            Self {
+                nanos: AtomicU64::new(elapsed.as_nanos().try_into().unwrap()),
+            }
+        }
+
+        pub(crate) fn set(&self, elapsed: Duration) {
+            let nanos = elapsed.as_nanos().try_into().unwrap();
+            let previous = self.nanos.swap(nanos, Ordering::Relaxed);
+            assert!(nanos >= previous, "manual clock must be monotonic");
+        }
+    }
+
+    impl SearchClock for ManualClock {
+        fn elapsed(&self) -> Duration {
+            Duration::from_nanos(self.nanos.load(Ordering::Relaxed))
+        }
     }
 }

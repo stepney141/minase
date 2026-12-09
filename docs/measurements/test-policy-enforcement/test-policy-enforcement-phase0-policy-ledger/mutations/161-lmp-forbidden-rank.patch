@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/negamax.rs
++++ b/crates/minase/src/search/alphabeta/negamax.rs
+@@ -419,6 +419,8 @@
+             counted_quiets += i32::try_from(skipped).expect("generated move count must fit i32");
+             // 禁止手は探索順位、枝刈りの静かな手数、履歴の更新対象、ノード数に含めない。
+             if self.move_is_forbidden(position, mv) {
++                index += 1;
++                counted_quiets += 1;
+                 had_forbidden_move = true;
+                 continue;
+             }

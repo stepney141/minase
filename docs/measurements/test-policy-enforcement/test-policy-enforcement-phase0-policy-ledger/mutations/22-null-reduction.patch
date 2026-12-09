@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/pruning.rs
++++ b/crates/minase/src/search/alphabeta/pruning.rs
+@@ -586,7 +586,7 @@
+         let extra = (((i64::from(static_eval) - i64::from(beta))
+             * i64::from(self.null_move_eval_scale)
+             / 100)
+-            / (2 * i64::from(pawn)))
++            / (3 * i64::from(pawn)))
+         .max(0);
+         let reduction = (i64::from(self.null_move_base)
+             + i64::from(depth) * i64::from(self.null_move_slope))

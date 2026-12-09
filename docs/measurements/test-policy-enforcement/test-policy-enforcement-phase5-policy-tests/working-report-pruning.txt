@@ -1,0 +1,535 @@
+# フェーズ5の枝刈りと探索のテスト
+
+対象は `crates/minase/src/search/alphabeta/tests/` の `pruning.rs`、`late_move.rs`、`null_move.rs`、`lazy_accumulators.rs`、`negamax.rs`、`quiesce.rs`、`tt.rs` である。
+本番コードは変異の測定にだけ変更し、各パッチを戻した。
+
+## 追加と移設
+
+`late_move_limit_stays_positive_at_maximum_supported_coefficients` は深さ64、傾き3600、非改善倍率150を渡し、正の上限を要求する。
+32ビットへ狭めた変異101では積があふれる。
+`null_move_requires_beta_floor_material_and_non_null_predecessor` は正のplyで、直前のnull moveの有無だけを変えた2ケースを比べる。
+`early_killer_cutoff_skips_losing_capture_only_in_eligible_nodes` は静かなTT手が先に探索されても打ち切らないケースを足し、その後の捕獲手とkiller手のどちらが打ち切ったかを返却値とTTの記録手で判別する。
+
+詰み探索モードでない場合にnull moveの減深量を保つこと、負の補正量が正と同じ正のLMR調整になること、静止探索のSEE余裕が0なら損を許さないこと、および正でない深さの静かな手にSEE余裕を与えないことを、それぞれ独立のテストに移した。
+`iir_tt_cutoff_uses_requested_depth_before_reduction` は浅いTT記録を使わず子を展開することを検査し、その場合の保存深さを固定しない。
+子のTT照合では、照合を始める深さではなく十分深い節を使い、矛盾する向きなら反復の引き分けまで探索することと、盤面を復元することを検査する。
+
+## 共通補助と調整シナリオ
+
+`mod.rs` と `tuning.rs` は変更していない。
+外部から使われる補助のシグネチャは維持した。
+この担当の差分だけを入れた構成では、`mod.rs` に未使用の補助はなかった。
+`lmr max reduction` は係数を変えた対照に加え、減深量が設定した上限を越えないことを確かめる。
+`lmp non improving` は倍率を変えたときに非改善側だけが変わり、実探索がその側の上限を使うことを確かめる。
+`fixed shallow pruning behavior` の順序検査では、余裕値を十分大きくして前向き枝刈りを避け、順序上の各候補にそれぞれ窓の上下のTT値を与える。
+同シナリオのnull move検証テストは、現在の検証開始深さの直前と開始深さを比べる。
+`lmp zero limit` では、子の王駒の安全性を合法な応手で分類してTT値を設定するため、前向き枝刈りの余裕値では安全手が変わらない。
+`fixed correction behavior` は補正後の静的評価とβの間へ返り値を寄せることを、返り値の範囲で確かめる。
+
+## 途中の失敗
+
+通常構成の最初の早期killerテストでは、静かなTT手を読むケースが `Some(648)` を返し、注入した `Some(741)` と一致しなかった。
+このケースでは子が通常探索に入り、子のノード種別の条件で置換表の値を再利用しなかったため、子の静止探索が記録値を採る深さに変えた。
+調整構成の最初のビルドでは `history_pruning_lmr_depth` のインポートが欠け、補正の符号比較の整数型が一致していなかった。
+次の調整構成では `LmrBase=300` が `0..=200` の範囲外であり、倍率の大きいLMPケースは上限27手より合法手が少なかった（20手）。
+前者は範囲内の係数に、後者は合法手数より小さい上限を作る入力に直した。
+変異04の初回測定では `late_move_pruning_searches_exactly_the_first_counted_quiets_up_to_limit` の `futility > static_eval` が失敗した。
+順序検査の入力を作り直した後の変異04では `see_pruning_searches_rule_dependent_capture` の `alpha > static_eval` が失敗した。
+先行手の値を窓の下側にそろえ、対象手だけが最善値を更新できるようにした。
+変異14では対象手が保存されなかったため、対象局面に対応する子だけが窓を超える値を置換表へ与え、捕獲futilityの見積りとは独立に対象手の探索を識別した。
+変異33では `null_move_reduction_uses_corrected_static_eval_not_tt_value` の換算後の補正値が0になり、固定の1と一致しなかった。
+補正を表へ直接置き、補正がない子で使えない深さの記録が、補正によって子の深さが足りた場合だけ使われるかを比べた。
+変異160は `fixed shallow pruning behavior` の非零の枠で検出したが、`lmp zero limit` 単独では検出しなかった。
+上限0では捕獲を数えるかどうかが静かな手に残る枠を変えない。
+フェーズ0の実測にも `fixed shallow pruning behavior` での失敗だけが記録されている。
+変異180の初回測定では、子プロセスと親の同じ失敗名を集計器が2回数えた。テスト自身の失敗はログに残し、集計器を直して再計測した。
+
+## 変異を入れない状態の検査
+
+ファイルを移す前に一時作業ツリーで実施した。
+通常構成のライブラリテストは担当モジュールに絞り、調整構成では担当モジュールとフィーチャ限定の検査を実行した。
+全ライブラリの通常構成での検査は統合時に行う。
+
+```text
+fmt	通過
+clippy-default	通過
+clippy-tuning	通過
+nextest-default	通過
+nextest-tuning	通過
+feature-only	通過
+default Summary [   1.960s] 134 tests run: 134 passed, 1008 skipped
+tuning Summary [   2.401s] 150 tests run: 150 passed, 1052 skipped
+feature-only Summary [   6.161s] 61 tests run: 61 passed, 1141 skipped
+```
+
+## テスト台帳の処置
+
+| ファイル | 旧名 | 処置 | 新名 |
+|---|---|---|---|
+| `pruning.rs` | `seek_mate_null_move_reduction_subtracts_half_of_total` | 消す |  |
+| `pruning.rs` | `razoring_margin_matches_numeric_examples` | 消す |  |
+| `pruning.rs` | `lmr_reduction_before_pruning_and_depth_match_numeric_examples` | 消す |  |
+| `pruning.rs` | `lmr_stat_score_adjustment_matches_numeric_examples_and_precedes_all_node_scaling` | 消す |  |
+| `pruning.rs` | `lmr_correction_adjustment_matches_numeric_examples` | 消す |  |
+| `pruning.rs` | `lmr_correction_adjustment_precedes_all_node_scaling` | 消す |  |
+| `pruning.rs` | `lmr_correction_adjusts_pv_and_cut_node_examples` | 消す |  |
+| `pruning.rs` | `continuation_history_pruning_formulas_match_boundaries` | 消す |  |
+| `pruning.rs` | `futility_value_matches_numeric_examples` | 消す |  |
+| `pruning.rs` | `see_margin_matches_numeric_examples` | 消す |  |
+| `pruning.rs` | `qsearch_see_floor_matches_numeric_examples` | 消す |  |
+| `pruning.rs` | `quiet_see_margin_matches_numeric_examples` | 消す |  |
+| `pruning.rs` | `capture_futility_value_matches_numeric_examples` | 消す |  |
+| `pruning.rs` | `seek_mate_check_adjusts_positive_lmr_reduction_by_one_quarter` | 消す |  |
+| `pruning.rs` | `seek_mate_check_and_no_tt_move_increment_have_distinct_depth_boundaries` | 消す |  |
+| `pruning.rs` | `seek_mate_adjusts_first_child_depth_before_no_tt_move_increment` | 消す |  |
+| `pruning.rs` | `seek_mate_check_adjustment_follows_all_node_term` | 消す |  |
+| `pruning.rs` | `lmr_research_depth_matches_f4_examples` | 消す |  |
+| `pruning.rs` | `capture_futility_excludes_lmr_depth_eight` | 消す |  |
+| `pruning.rs` | `reverse_futility_value_matches_numeric_examples` | 消す |  |
+| `pruning.rs` | `null_move_condition_matches_s7_numeric_examples` | 消す |  |
+| `late_move.rs` | `late_move_limits_follow_quadratic_depth_rule` | 消す |  |
+| `negamax.rs` | `iir_preserves_depth_below_three` | 消す |  |
+| `quiesce.rs` | `qsearch_entry_cutoff_score_blends_toward_beta` | 消す |  |
+| `pruning.rs` | `seek_mate_threshold_matches_numeric_examples` | 数値を外す | `seek_mate_requires_a_previous_score` |
+| `pruning.rs` | `seek_mate_limits_reverse_futility_to_depth_five` | 数値を外す | `seek_mate_reverse_futility_stores_only_uncorrected_static_eval` |
+| `pruning.rs` | `search_uses_adjusted_lmr_depth_for_root_and_internal_moves` | 数値を外す |  |
+| `pruning.rs` | `lmr_targets_capture_killer_and_late_tt_moves_with_fixed_coefficients` | 数値を外す | `lmr_excludes_the_first_move_but_applies_to_later_move_kinds` |
+| `pruning.rs` | `futility_pruning_value_includes_equality_but_excludes_depth_twelve` | 数値を外す | `futility_pruning_value_cannot_exceed_alpha` |
+| `pruning.rs` | `lmr_reduction_matches_f4_examples` | 数値を外す | `lmr_extension_is_bounded_by_iteration_depth` |
+| `pruning.rs` | `non_lmr_depth_matches_f4_examples` | 数値を外す | `non_lmr_reduction_saturates_at_zero_depth` |
+| `pruning.rs` | `lmr_history_and_alpha_eval_respect_eligibility` | 数値を外す |  |
+| `pruning.rs` | `lmr_table_has_the_same_effect_past_the_last_column` | 残す |  |
+| `pruning.rs` | `lmr_large_move_indices_clamp_only_table_column` | 数値を外す |  |
+| `pruning.rs` | `reverse_futility_returns_weighted_value_at_margin_after_storing_static_eval` | 数値を外す | `reverse_futility_returns_fail_high_and_stores_only_static_eval` |
+| `pruning.rs` | `reverse_futility_exclusions_search_children` | 数値を外す |  |
+| `pruning.rs` | `reverse_futility_validates_tt_move_and_excludes_tt_pv` | 数値を外す |  |
+| `pruning.rs` | `reverse_futility_requires_eval_at_least_beta_with_negative_margin` | 数値を外す |  |
+| `pruning.rs` | `reverse_futility_preserves_tt_cutoff_priority` | 数値を外す |  |
+| `pruning.rs` | `null_move_reduction_matches_s7_numeric_examples` | 数値を外す | `null_move_reduction_ignores_negative_diff_and_zero_scale` |
+| `pruning.rs` | `correction_can_prevent_reverse_futility_and_razoring` | 数値を外す |  |
+| `pruning.rs` | `reverse_futility_uses_shallow_tt_lower_bound_but_not_upper_bound` | 数値を外す |  |
+| `pruning.rs` | `zero_window_tt_cutoff_matches_f5_examples` | 数値を外す | `zero_window_tt_cutoff_respects_bound_direction_depth_and_reserved_scores` |
+| `lazy_accumulators.rs` | `lazy_accumulator_skips_tt_static_eval_when_stand_pat_cuts_off` | 数値を外す |  |
+| `negamax.rs` | `child_cut_node_follows_the_search_kind_and_parent` | 数値を外す |  |
+| `negamax.rs` | `iir_reduces_depth_when_tt_entry_has_no_move` | 数値を外す |  |
+| `negamax.rs` | `early_killer_cutoff_skips_losing_capture_only_in_eligible_nodes` | 数値を外す |  |
+| `negamax.rs` | `lmr_search_move_researches_at_adjusted_depth` | 数値を外す |  |
+| `negamax.rs` | `iir_respects_node_type_and_follow_pv` | 数値を外す |  |
+| `null_move.rs` | `null_move_requires_beta_floor_material_and_non_null_predecessor` | 数値を外す |  |
+| `null_move.rs` | `null_move_runs_at_depths_one_and_two_and_respects_nmp_min_ply` | 数値を外す | `null_move_respects_verification_minimum_ply` |
+| `quiesce.rs` | `qsearch_post_search_score_blends_only_strict_fail_highs` | 数値を外す |  |
+| `quiesce.rs` | `quiescence_tt_cutoff_requires_a_zero_window` | 数値を外す |  |
+| `quiesce.rs` | `quiescence_post_search_fail_high_blends_return_and_stored_value` | 数値を外す | `quiescence_post_search_fail_high_stores_returned_lower_bound` |
+| `tt.rs` | `zero_window_tt_cutoff_checks_child_from_depth_seven` | 数値を外す | `zero_window_tt_cutoff_requires_consistent_child_direction` |
+| `pruning.rs` | `reverse_futility_margin_matches_numeric_examples` | 消す |  |
+
+## テスト名の差分
+
+| 構成 | 削除 | 追加 | 台帳との差 |
+|---|---:|---:|---|
+| default | 36 | 17 | なし |
+| tuning | 37 | 17 | なし |
+上表で新名を記した行は改名である。新規の名前は次のとおり。
+
+- `late_move::late_move_limit_stays_positive_at_maximum_supported_coefficients`
+- `pruning::lmr_correction_adjustment_is_nonnegative_and_symmetric`
+- `pruning::qsearch_see_floor_does_not_allow_a_loss_at_zero_margin`
+- `pruning::quiet_see_margin_does_not_allow_loss_at_nonpositive_depth`
+- `pruning::seek_mate_null_move_reduction_only_changes_seek_mate_mode`
+
+## 変異の実測
+
+契約の変異は名指しのテストを実行し、方策の変異は担当モジュールにあるテストを実行した。
+パッチは1件ずつ `git apply` と `git apply -R` で入れ替え、通常と `search-stats,tuning` の両構成をコンパイルした。
+変異の測定ではテストプロファイルで最適化レベル1、デバッグ情報なしとし、コンパイルとテストの実行にそれぞれ300秒の上限を置いた。
+方策の変異を通常と調整で計146構成実行し、146構成が適合した。
+契約の変異で失敗を期待した83行のうち、83行で名指しのテストが失敗した。
+名前の `search::alphabeta::tests::` 接頭辞は表では省く。
+
+| 番号 | 構成 | 期待する失敗 | 結果 | 失敗したテスト |
+|---|---|---|---|---|
+| 00 | 通常 | 失敗なし | 適合 | なし |
+| 00 | 調整 | 失敗なし | 適合 | なし |
+| 00 | 調整の7シナリオ | 失敗なし | 適合 | なし |
+| 01 | 通常 | 失敗なし | 適合 | なし |
+| 01 | 調整 | 失敗なし | 適合 | なし |
+| 01 | 調整の7シナリオ | 失敗なし | 適合 | なし |
+| 02 | 通常 | 失敗なし | 適合 | なし |
+| 02 | 調整 | 失敗なし | 適合 | なし |
+| 02 | 調整の7シナリオ | 失敗なし | 適合 | なし |
+| 03 | 通常 | 失敗なし | 適合 | なし |
+| 03 | 調整 | 失敗なし | 適合 | なし |
+| 03 | 調整の7シナリオ | 失敗なし | 適合 | なし |
+| 04 | 通常 | 失敗なし | 適合 | なし |
+| 04 | 調整 | 失敗なし | 適合 | なし |
+| 04 | 調整の7シナリオ | 失敗なし | 適合 | なし |
+| 05 | 通常 | 失敗なし | 適合 | なし |
+| 05 | 調整 | 失敗なし | 適合 | なし |
+| 05 | 調整の7シナリオ | 失敗なし | 適合 | なし |
+| 06 | 通常 | 失敗なし | 適合 | なし |
+| 06 | 調整 | 失敗なし | 適合 | なし |
+| 06 | 調整の7シナリオ | 失敗なし | 適合 | なし |
+| 07 | 通常 | 失敗なし | 適合 | なし |
+| 07 | 調整 | 失敗なし | 適合 | なし |
+| 07 | 調整の7シナリオ | 失敗なし | 適合 | なし |
+| 08 | 通常 | 失敗なし | 適合 | なし |
+| 08 | 調整 | 失敗なし | 適合 | なし |
+| 08 | 調整の7シナリオ | 失敗なし | 適合 | なし |
+| 09 | 通常 | 失敗なし | 適合 | なし |
+| 09 | 調整 | 失敗なし | 適合 | なし |
+| 09 | 調整の7シナリオ | 失敗なし | 適合 | なし |
+| 10 | 通常 | 失敗なし | 適合 | なし |
+| 10 | 調整 | 失敗なし | 適合 | なし |
+| 10 | 調整の7シナリオ | 失敗なし | 適合 | なし |
+| 11 | 通常 | 失敗なし | 適合 | なし |
+| 11 | 調整 | 失敗なし | 適合 | なし |
+| 11 | 調整の7シナリオ | 失敗なし | 適合 | なし |
+| 12 | 通常 | 失敗なし | 適合 | なし |
+| 12 | 調整 | 失敗なし | 適合 | なし |
+| 12 | 調整の7シナリオ | 失敗なし | 適合 | なし |
+| 13 | 通常 | 失敗なし | 適合 | なし |
+| 13 | 調整 | 失敗なし | 適合 | なし |
+| 13 | 調整の7シナリオ | 失敗なし | 適合 | なし |
+| 14 | 通常 | 失敗なし | 適合 | なし |
+| 14 | 調整 | 失敗なし | 適合 | なし |
+| 14 | 調整の7シナリオ | 失敗なし | 適合 | なし |
+| 15 | 通常 | 失敗なし | 適合 | なし |
+| 15 | 調整 | 失敗なし | 適合 | なし |
+| 15 | 調整の7シナリオ | 失敗なし | 適合 | なし |
+| 16 | 通常 | 失敗なし | 適合 | なし |
+| 16 | 調整 | 失敗なし | 適合 | なし |
+| 16 | 調整の7シナリオ | 失敗なし | 適合 | なし |
+| 17 | 通常 | 失敗なし | 適合 | なし |
+| 17 | 調整 | 失敗なし | 適合 | なし |
+| 17 | 調整の7シナリオ | 失敗なし | 適合 | なし |
+| 18 | 通常 | 失敗なし | 適合 | なし |
+| 18 | 調整 | 失敗なし | 適合 | なし |
+| 18 | 調整の7シナリオ | 失敗なし | 適合 | なし |
+| 19 | 通常 | 失敗なし | 適合 | なし |
+| 19 | 調整 | 失敗なし | 適合 | なし |
+| 19 | 調整の7シナリオ | 失敗なし | 適合 | なし |
+| 20 | 通常 | 失敗なし | 適合 | なし |
+| 20 | 調整 | 失敗なし | 適合 | なし |
+| 20 | 調整の7シナリオ | 失敗なし | 適合 | なし |
+| 21 | 通常 | 失敗なし | 適合 | なし |
+| 21 | 調整 | 失敗なし | 適合 | なし |
+| 21 | 調整の7シナリオ | 失敗なし | 適合 | なし |
+| 22 | 通常 | 失敗なし | 適合 | なし |
+| 22 | 調整 | 失敗なし | 適合 | なし |
+| 22 | 調整の7シナリオ | 失敗なし | 適合 | なし |
+| 23 | 通常 | 失敗なし | 適合 | なし |
+| 23 | 調整 | 失敗なし | 適合 | なし |
+| 23 | 調整の7シナリオ | 失敗なし | 適合 | なし |
+| 24 | 通常 | 失敗なし | 適合 | なし |
+| 24 | 調整 | 失敗なし | 適合 | なし |
+| 24 | 調整の7シナリオ | 失敗なし | 適合 | なし |
+| 25 | 通常 | 失敗なし | 適合 | なし |
+| 25 | 調整 | 失敗なし | 適合 | なし |
+| 25 | 調整の7シナリオ | 失敗なし | 適合 | なし |
+| 26 | 通常 | 失敗なし | 適合 | なし |
+| 26 | 調整 | 失敗なし | 適合 | なし |
+| 26 | 調整の7シナリオ | 失敗なし | 適合 | なし |
+| 27 | 通常 | 失敗なし | 適合 | なし |
+| 27 | 調整 | 失敗なし | 適合 | なし |
+| 27 | 調整の7シナリオ | 失敗なし | 適合 | なし |
+| 28 | 通常 | 失敗なし | 適合 | なし |
+| 28 | 調整 | 失敗なし | 適合 | なし |
+| 28 | 調整の7シナリオ | 失敗なし | 適合 | なし |
+| 29 | 通常 | 失敗なし | 適合 | なし |
+| 29 | 調整 | 失敗なし | 適合 | なし |
+| 29 | 調整の7シナリオ | 失敗なし | 適合 | なし |
+| 30 | 通常 | 失敗なし | 適合 | なし |
+| 30 | 調整 | 失敗なし | 適合 | なし |
+| 30 | 調整の7シナリオ | 失敗なし | 適合 | なし |
+| 31 | 通常 | 失敗なし | 適合 | なし |
+| 31 | 調整 | 失敗なし | 適合 | なし |
+| 31 | 調整の7シナリオ | 失敗なし | 適合 | なし |
+| 32 | 通常 | 失敗なし | 適合 | なし |
+| 32 | 調整 | 失敗なし | 適合 | なし |
+| 32 | 調整の7シナリオ | 失敗なし | 適合 | なし |
+| 33 | 通常 | 失敗なし | 適合 | なし |
+| 33 | 調整 | 失敗なし | 適合 | なし |
+| 33 | 調整の7シナリオ | 失敗なし | 適合 | なし |
+| 34 | 通常 | 失敗なし | 適合 | なし |
+| 34 | 調整 | 失敗なし | 適合 | なし |
+| 34 | 調整の7シナリオ | 失敗なし | 適合 | なし |
+| 35 | 通常 | 失敗なし | 適合 | なし |
+| 35 | 調整 | 失敗なし | 適合 | なし |
+| 35 | 調整の7シナリオ | 失敗なし | 適合 | なし |
+| 36 | 通常 | 失敗なし | 適合 | なし |
+| 36 | 調整 | 失敗なし | 適合 | なし |
+| 36 | 調整の7シナリオ | 失敗なし | 適合 | なし |
+| 37 | 通常 | 失敗なし | 適合 | なし |
+| 37 | 調整 | 失敗なし | 適合 | なし |
+| 37 | 調整の7シナリオ | 失敗なし | 適合 | なし |
+| 38 | 通常 | 失敗なし | 適合 | なし |
+| 38 | 調整 | 失敗なし | 適合 | なし |
+| 38 | 調整の7シナリオ | 失敗なし | 適合 | なし |
+| 39 | 通常 | 失敗なし | 適合 | なし |
+| 39 | 調整 | 失敗なし | 適合 | なし |
+| 39 | 調整の7シナリオ | 失敗なし | 適合 | なし |
+| 40 | 通常 | 失敗なし | 適合 | なし |
+| 40 | 調整 | 失敗なし | 適合 | なし |
+| 40 | 調整の7シナリオ | 失敗なし | 適合 | なし |
+| 41 | 通常 | 失敗なし | 適合 | なし |
+| 41 | 調整 | 失敗なし | 適合 | なし |
+| 41 | 調整の7シナリオ | 失敗なし | 適合 | なし |
+| 42 | 通常 | 失敗なし | 適合 | なし |
+| 42 | 調整 | 失敗なし | 適合 | なし |
+| 42 | 調整の7シナリオ | 失敗なし | 適合 | なし |
+| 43 | 通常 | 失敗なし | 適合 | なし |
+| 43 | 調整 | 失敗なし | 適合 | なし |
+| 43 | 調整の7シナリオ | 失敗なし | 適合 | なし |
+| 44 | 通常 | 失敗なし | 適合 | なし |
+| 44 | 調整 | 失敗なし | 適合 | なし |
+| 44 | 調整の7シナリオ | 失敗なし | 適合 | なし |
+| 45 | 通常 | 失敗なし | 適合 | なし |
+| 45 | 調整 | 失敗なし | 適合 | なし |
+| 45 | 調整の7シナリオ | 失敗なし | 適合 | なし |
+| 46 | 通常 | 失敗なし | 適合 | なし |
+| 46 | 調整 | 失敗なし | 適合 | なし |
+| 46 | 調整の7シナリオ | 失敗なし | 適合 | なし |
+| 47 | 通常 | 失敗なし | 適合 | なし |
+| 47 | 調整 | 失敗なし | 適合 | なし |
+| 47 | 調整の7シナリオ | 失敗なし | 適合 | なし |
+| 48 | 通常 | 失敗なし | 適合 | なし |
+| 48 | 調整 | 失敗なし | 適合 | なし |
+| 48 | 調整の7シナリオ | 失敗なし | 適合 | なし |
+| 49 | 通常 | 失敗なし | 適合 | なし |
+| 49 | 調整 | 失敗なし | 適合 | なし |
+| 49 | 調整の7シナリオ | 失敗なし | 適合 | なし |
+| 50 | 通常 | 失敗なし | 適合 | なし |
+| 50 | 調整 | 失敗なし | 適合 | なし |
+| 50 | 調整の7シナリオ | 失敗なし | 適合 | なし |
+| 51 | 通常 | 失敗なし | 適合 | なし |
+| 51 | 調整 | 失敗なし | 適合 | なし |
+| 51 | 調整の7シナリオ | 失敗なし | 適合 | なし |
+| 52 | 通常 | 失敗なし | 適合 | なし |
+| 52 | 調整 | 失敗なし | 適合 | なし |
+| 52 | 調整の7シナリオ | 失敗なし | 適合 | なし |
+| 53 | 通常 | 失敗なし | 適合 | なし |
+| 53 | 調整 | 失敗なし | 適合 | なし |
+| 53 | 調整の7シナリオ | 失敗なし | 適合 | なし |
+| 54 | 通常 | 失敗なし | 適合 | なし |
+| 54 | 調整 | 失敗なし | 適合 | なし |
+| 54 | 調整の7シナリオ | 失敗なし | 適合 | なし |
+| 55 | 通常 | 失敗なし | 適合 | なし |
+| 55 | 調整 | 失敗なし | 適合 | なし |
+| 55 | 調整の7シナリオ | 失敗なし | 適合 | なし |
+| 56 | 通常 | 失敗なし | 適合 | なし |
+| 56 | 調整 | 失敗なし | 適合 | なし |
+| 56 | 調整の7シナリオ | 失敗なし | 適合 | なし |
+| 57 | 通常 | 失敗なし | 適合 | なし |
+| 57 | 調整 | 失敗なし | 適合 | なし |
+| 57 | 調整の7シナリオ | 失敗なし | 適合 | なし |
+| 58 | 通常 | 失敗なし | 適合 | なし |
+| 58 | 調整 | 失敗なし | 適合 | なし |
+| 58 | 調整の7シナリオ | 失敗なし | 適合 | なし |
+| 59 | 通常 | 失敗なし | 適合 | なし |
+| 59 | 調整 | 失敗なし | 適合 | なし |
+| 59 | 調整の7シナリオ | 失敗なし | 適合 | なし |
+| 60 | 通常 | 失敗なし | 適合 | なし |
+| 60 | 調整 | 失敗なし | 適合 | なし |
+| 60 | 調整の7シナリオ | 失敗なし | 適合 | なし |
+| 61 | 通常 | 失敗なし | 適合 | なし |
+| 61 | 調整 | 失敗なし | 適合 | なし |
+| 61 | 調整の7シナリオ | 失敗なし | 適合 | なし |
+| 62 | 通常 | 失敗なし | 適合 | なし |
+| 62 | 調整 | 失敗なし | 適合 | なし |
+| 62 | 調整の7シナリオ | 失敗なし | 適合 | なし |
+| 63 | 通常 | 失敗なし | 適合 | なし |
+| 63 | 調整 | 失敗なし | 適合 | なし |
+| 63 | 調整の7シナリオ | 失敗なし | 適合 | なし |
+| 64 | 通常 | 失敗なし | 適合 | なし |
+| 64 | 調整 | 失敗なし | 適合 | なし |
+| 64 | 調整の7シナリオ | 失敗なし | 適合 | なし |
+| 65 | 通常 | 失敗なし | 適合 | なし |
+| 65 | 調整 | 失敗なし | 適合 | なし |
+| 65 | 調整の7シナリオ | 失敗なし | 適合 | なし |
+| 66 | 通常 | 失敗なし | 適合 | なし |
+| 66 | 調整 | 失敗なし | 適合 | なし |
+| 66 | 調整の7シナリオ | 失敗なし | 適合 | なし |
+| 67 | 通常 | 失敗なし | 適合 | なし |
+| 67 | 調整 | 失敗なし | 適合 | なし |
+| 67 | 調整の7シナリオ | 失敗なし | 適合 | なし |
+| 68 | 通常 | 失敗なし | 適合 | なし |
+| 68 | 調整 | 失敗なし | 適合 | なし |
+| 68 | 調整の7シナリオ | 失敗なし | 適合 | なし |
+| 69 | 通常 | 失敗なし | 適合 | なし |
+| 69 | 調整 | 失敗なし | 適合 | なし |
+| 69 | 調整の7シナリオ | 失敗なし | 適合 | なし |
+| 70 | 通常 | 失敗なし | 適合 | なし |
+| 70 | 調整 | 失敗なし | 適合 | なし |
+| 70 | 調整の7シナリオ | 失敗なし | 適合 | なし |
+| 71 | 通常 | 失敗なし | 適合 | なし |
+| 71 | 調整 | 失敗なし | 適合 | なし |
+| 71 | 調整の7シナリオ | 失敗なし | 適合 | なし |
+| 72 | 通常 | 失敗なし | 適合 | なし |
+| 72 | 調整 | 失敗なし | 適合 | なし |
+| 72 | 調整の7シナリオ | 失敗なし | 適合 | なし |
+| 73 | 通常 | 失敗なし | 適合 | なし |
+| 73 | 調整 | 失敗なし | 適合 | なし |
+| 73 | 調整の7シナリオ | 失敗なし | 適合 | なし |
+| 101 | 通常 | late_move::late_move_limit_stays_positive_at_maximum_supported_coefficients | 適合 | late_move::late_move_limit_stays_positive_at_maximum_supported_coefficients |
+| 101 | 調整 | late_move::late_move_limit_stays_positive_at_maximum_supported_coefficients | 適合 | late_move::late_move_limit_stays_positive_at_maximum_supported_coefficients |
+| 102 | 通常 | pruning::lmr_correction_adjustment_is_nonnegative_and_symmetric | 適合 | pruning::lmr_correction_adjustment_is_nonnegative_and_symmetric |
+| 102 | 調整 | pruning::lmr_correction_adjustment_is_nonnegative_and_symmetric | 適合 | pruning::lmr_correction_adjustment_is_nonnegative_and_symmetric |
+| 108 | 通常 | pruning::zero_window_tt_cutoff_respects_bound_direction_depth_and_reserved_scores | 適合 | pruning::zero_window_tt_cutoff_respects_bound_direction_depth_and_reserved_scores |
+| 108 | 調整 | pruning::zero_window_tt_cutoff_respects_bound_direction_depth_and_reserved_scores | 適合 | pruning::zero_window_tt_cutoff_respects_bound_direction_depth_and_reserved_scores |
+| 109 | 通常 | pruning::zero_window_tt_cutoff_respects_bound_direction_depth_and_reserved_scores | 適合 | pruning::zero_window_tt_cutoff_respects_bound_direction_depth_and_reserved_scores |
+| 109 | 調整 | pruning::zero_window_tt_cutoff_respects_bound_direction_depth_and_reserved_scores | 適合 | pruning::zero_window_tt_cutoff_respects_bound_direction_depth_and_reserved_scores |
+| 110 | 通常 | pruning::zero_window_tt_cutoff_respects_bound_direction_depth_and_reserved_scores | 適合 | pruning::zero_window_tt_cutoff_respects_bound_direction_depth_and_reserved_scores |
+| 110 | 調整 | pruning::zero_window_tt_cutoff_respects_bound_direction_depth_and_reserved_scores | 適合 | pruning::zero_window_tt_cutoff_respects_bound_direction_depth_and_reserved_scores |
+| 111 | 通常 | pruning::reverse_futility_uses_shallow_tt_lower_bound_but_not_upper_bound | 適合 | pruning::reverse_futility_uses_shallow_tt_lower_bound_but_not_upper_bound |
+| 111 | 調整 | pruning::reverse_futility_uses_shallow_tt_lower_bound_but_not_upper_bound | 適合 | pruning::reverse_futility_uses_shallow_tt_lower_bound_but_not_upper_bound |
+| 112 | 通常 | 失敗なし | 該当なし | なし |
+| 112 | 調整 | pruning::reverse_futility_requires_eval_at_least_beta_with_negative_margin | 適合 | pruning::reverse_futility_requires_eval_at_least_beta_with_negative_margin |
+| 113 | 通常 | pruning::reverse_futility_returns_fail_high_and_stores_only_static_eval, pruning::seek_mate_reverse_futility_stores_only_uncorrected_static_eval | 適合 | pruning::seek_mate_reverse_futility_stores_only_uncorrected_static_eval, pruning::reverse_futility_returns_fail_high_and_stores_only_static_eval |
+| 113 | 調整 | pruning::reverse_futility_returns_fail_high_and_stores_only_static_eval, pruning::seek_mate_reverse_futility_stores_only_uncorrected_static_eval | 適合 | pruning::reverse_futility_returns_fail_high_and_stores_only_static_eval, pruning::seek_mate_reverse_futility_stores_only_uncorrected_static_eval |
+| 114 | 通常 | 失敗なし | 該当なし | なし |
+| 114 | 調整 | pruning::lmr_large_move_indices_clamp_only_table_column | 適合 | pruning::lmr_large_move_indices_clamp_only_table_column |
+| 115 | 通常 | 失敗なし | 該当なし | なし |
+| 115 | 調整 | pruning::lmr_large_move_indices_clamp_only_table_column | 適合 | pruning::lmr_large_move_indices_clamp_only_table_column |
+| 117 | 通常 | 失敗なし | 該当なし | なし |
+| 117 | 調整 | 失敗なし | 該当なし | なし |
+| 117 | 調整 (lmr max reduction) | tuning::tuning_parameters_in_isolated_process | 適合 | tuning::tuning_parameters_in_isolated_process |
+| 118 | 通常 | pruning::lmr_extension_is_bounded_by_iteration_depth | 適合 | pruning::lmr_extension_is_bounded_by_iteration_depth |
+| 118 | 調整 | pruning::lmr_extension_is_bounded_by_iteration_depth | 適合 | pruning::lmr_extension_is_bounded_by_iteration_depth |
+| 119 | 通常 | pruning::non_lmr_reduction_saturates_at_zero_depth | 適合 | pruning::non_lmr_reduction_saturates_at_zero_depth |
+| 119 | 調整 | pruning::non_lmr_reduction_saturates_at_zero_depth | 適合 | pruning::non_lmr_reduction_saturates_at_zero_depth |
+| 120 | 通常 | pruning::lmr_excludes_the_first_move_but_applies_to_later_move_kinds | 適合 | pruning::lmr_excludes_the_first_move_but_applies_to_later_move_kinds |
+| 120 | 調整 | pruning::lmr_excludes_the_first_move_but_applies_to_later_move_kinds | 適合 | pruning::lmr_excludes_the_first_move_but_applies_to_later_move_kinds |
+| 121 | 通常 | pruning::lmr_history_and_alpha_eval_respect_eligibility | 適合 | pruning::lmr_history_and_alpha_eval_respect_eligibility |
+| 121 | 調整 | pruning::lmr_history_and_alpha_eval_respect_eligibility | 適合 | pruning::lmr_history_and_alpha_eval_respect_eligibility |
+| 122 | 通常 | pruning::futility_pruning_value_cannot_exceed_alpha | 適合 | pruning::futility_pruning_value_cannot_exceed_alpha |
+| 122 | 調整 | pruning::futility_pruning_value_cannot_exceed_alpha | 適合 | pruning::futility_pruning_value_cannot_exceed_alpha |
+| 123 | 通常 | pruning::null_move_reduction_ignores_negative_diff_and_zero_scale | 適合 | pruning::null_move_reduction_ignores_negative_diff_and_zero_scale |
+| 123 | 調整 | pruning::null_move_reduction_ignores_negative_diff_and_zero_scale | 適合 | pruning::null_move_reduction_ignores_negative_diff_and_zero_scale |
+| 125 | 通常 | null_move::null_move_requires_beta_floor_material_and_non_null_predecessor | 適合 | null_move::null_move_requires_beta_floor_material_and_non_null_predecessor |
+| 125 | 調整 | null_move::null_move_requires_beta_floor_material_and_non_null_predecessor | 適合 | null_move::null_move_requires_beta_floor_material_and_non_null_predecessor |
+| 135 | 通常 | quiesce::qsearch_post_search_score_blends_only_strict_fail_highs | 適合 | quiesce::qsearch_post_search_score_blends_only_strict_fail_highs |
+| 135 | 調整 | quiesce::qsearch_post_search_score_blends_only_strict_fail_highs | 適合 | quiesce::qsearch_post_search_score_blends_only_strict_fail_highs |
+| 136 | 通常 | quiesce::quiescence_tt_cutoff_requires_a_zero_window | 適合 | quiesce::quiescence_tt_cutoff_requires_a_zero_window |
+| 136 | 調整 | quiesce::quiescence_tt_cutoff_requires_a_zero_window | 適合 | quiesce::quiescence_tt_cutoff_requires_a_zero_window |
+| 137 | 通常 | 失敗なし | 該当なし | なし |
+| 137 | 調整 | 失敗なし | 該当なし | なし |
+| 137 | 調整 (fixed correction behavior) | tuning::tuning_parameters_in_isolated_process | 適合 | tuning::tuning_parameters_in_isolated_process |
+| 150 | 通常 | pruning::seek_mate_requires_a_previous_score | 適合 | pruning::seek_mate_requires_a_previous_score |
+| 150 | 調整 | pruning::seek_mate_requires_a_previous_score | 適合 | pruning::seek_mate_requires_a_previous_score |
+| 151 | 通常 | 失敗なし | 該当なし | なし |
+| 151 | 調整 | 失敗なし | 該当なし | なし |
+| 151 | 調整 (lmp zero limit) | tuning::tuning_parameters_in_isolated_process | 適合 | tuning::tuning_parameters_in_isolated_process |
+| 151 | 調整 (fixed history and capture pruning) | tuning::tuning_parameters_in_isolated_process | 適合 | tuning::tuning_parameters_in_isolated_process |
+| 153 | 通常 | pruning::corrected_static_eval_clamps_to_evaluation_limit | 適合 | pruning::corrected_static_eval_clamps_to_evaluation_limit |
+| 153 | 調整 | pruning::corrected_static_eval_clamps_to_evaluation_limit | 適合 | pruning::corrected_static_eval_clamps_to_evaluation_limit |
+| 154 | 通常 | tt::zero_window_tt_cutoff_requires_consistent_child_direction | 適合 | tt::zero_window_tt_cutoff_requires_consistent_child_direction |
+| 154 | 調整 | tt::zero_window_tt_cutoff_requires_consistent_child_direction | 適合 | tt::zero_window_tt_cutoff_requires_consistent_child_direction |
+| 155 | 通常 | negamax::iir_respects_node_type_and_follow_pv | 適合 | negamax::iir_respects_node_type_and_follow_pv |
+| 155 | 調整 | negamax::iir_respects_node_type_and_follow_pv | 適合 | negamax::iir_respects_node_type_and_follow_pv |
+| 156 | 通常 | negamax::early_killer_cutoff_skips_losing_capture_only_in_eligible_nodes | 適合 | negamax::early_killer_cutoff_skips_losing_capture_only_in_eligible_nodes |
+| 156 | 調整 | negamax::early_killer_cutoff_skips_losing_capture_only_in_eligible_nodes | 適合 | negamax::early_killer_cutoff_skips_losing_capture_only_in_eligible_nodes |
+| 157 | 通常 | negamax::child_cut_node_follows_the_search_kind_and_parent | 適合 | negamax::child_cut_node_follows_the_search_kind_and_parent |
+| 157 | 調整 | negamax::child_cut_node_follows_the_search_kind_and_parent | 適合 | negamax::child_cut_node_follows_the_search_kind_and_parent |
+| 160 | 通常 | 失敗なし | 該当なし | なし |
+| 160 | 調整 | 失敗なし | 該当なし | なし |
+| 160 | 調整 (fixed shallow pruning behavior) | tuning::tuning_parameters_in_isolated_process | 適合 | tuning::tuning_parameters_in_isolated_process |
+| 160 | 調整 (lmp zero limit) | 失敗なし | 適合 | なし |
+| 170 | 通常 | quiesce::quiescence_post_search_fail_high_stores_returned_lower_bound | 適合 | quiesce::quiescence_post_search_fail_high_stores_returned_lower_bound |
+| 170 | 調整 | quiesce::quiescence_post_search_fail_high_stores_returned_lower_bound | 適合 | quiesce::quiescence_post_search_fail_high_stores_returned_lower_bound |
+| 172 | 通常 | pruning::lmr_table_has_the_same_effect_past_the_last_column | 適合 | pruning::lmr_table_has_the_same_effect_past_the_last_column |
+| 172 | 調整 | pruning::lmr_large_move_indices_clamp_only_table_column, pruning::lmr_table_has_the_same_effect_past_the_last_column | 適合 | pruning::lmr_table_has_the_same_effect_past_the_last_column, pruning::lmr_large_move_indices_clamp_only_table_column |
+| 175 | 通常 | lazy_accumulators::lazy_accumulator_skips_tt_static_eval_when_stand_pat_cuts_off | 適合 | lazy_accumulators::lazy_accumulator_skips_tt_static_eval_when_stand_pat_cuts_off |
+| 175 | 調整 | lazy_accumulators::lazy_accumulator_skips_tt_static_eval_when_stand_pat_cuts_off | 適合 | lazy_accumulators::lazy_accumulator_skips_tt_static_eval_when_stand_pat_cuts_off |
+| 176 | 通常 | null_move::null_move_respects_verification_minimum_ply | 適合 | null_move::null_move_respects_verification_minimum_ply |
+| 176 | 調整 | null_move::null_move_respects_verification_minimum_ply | 適合 | null_move::null_move_respects_verification_minimum_ply |
+| 180 | 通常 | 失敗なし | 該当なし | なし |
+| 180 | 調整 | pruning::search_uses_adjusted_lmr_depth_for_root_and_internal_moves | 適合 | pruning::search_uses_adjusted_lmr_depth_for_root_and_internal_moves |
+| 181 | 通常 | pruning::reverse_futility_exclusions_search_children | 適合 | pruning::reverse_futility_exclusions_search_children |
+| 181 | 調整 | pruning::reverse_futility_exclusions_search_children | 適合 | pruning::reverse_futility_exclusions_search_children |
+| 182 | 通常 | pruning::reverse_futility_validates_tt_move_and_excludes_tt_pv | 適合 | pruning::reverse_futility_validates_tt_move_and_excludes_tt_pv |
+| 182 | 調整 | pruning::reverse_futility_validates_tt_move_and_excludes_tt_pv | 適合 | pruning::reverse_futility_validates_tt_move_and_excludes_tt_pv |
+| 183 | 通常 | pruning::reverse_futility_preserves_tt_cutoff_priority | 適合 | pruning::reverse_futility_preserves_tt_cutoff_priority |
+| 183 | 調整 | pruning::reverse_futility_preserves_tt_cutoff_priority | 適合 | pruning::reverse_futility_preserves_tt_cutoff_priority |
+| 184 | 通常 | 失敗なし | 該当なし | なし |
+| 184 | 調整 | pruning::correction_can_prevent_reverse_futility_and_razoring | 適合 | pruning::correction_can_prevent_reverse_futility_and_razoring |
+| 188 | 通常 | negamax::iir_reduces_depth_when_tt_entry_has_no_move | 適合 | negamax::iir_reduces_depth_when_tt_entry_has_no_move |
+| 188 | 調整 | negamax::iir_reduces_depth_when_tt_entry_has_no_move | 適合 | negamax::iir_reduces_depth_when_tt_entry_has_no_move |
+| 189 | 通常 | negamax::lmr_search_move_researches_at_adjusted_depth | 適合 | negamax::lmr_search_move_researches_at_adjusted_depth |
+| 189 | 調整 | negamax::lmr_search_move_researches_at_adjusted_depth | 適合 | negamax::lmr_search_move_researches_at_adjusted_depth |
+| 204 | 通常 | 失敗なし | 該当なし | なし |
+| 204 | 調整 | 失敗なし | 該当なし | なし |
+| 204 | 調整 (lmp non improving) | tuning::tuning_parameters_in_isolated_process | 適合 | tuning::tuning_parameters_in_isolated_process |
+| 205 | 通常 | 失敗なし | 該当なし | なし |
+| 205 | 調整 | 失敗なし | 該当なし | なし |
+| 205 | 調整 (quiet SEE recheck) | tuning::tuning_parameters_in_isolated_process | 適合 | tuning::tuning_parameters_in_isolated_process |
+| 208 | 通常 | pruning::seek_mate_null_move_reduction_only_changes_seek_mate_mode | 適合 | pruning::seek_mate_null_move_reduction_only_changes_seek_mate_mode |
+| 208 | 調整 | pruning::seek_mate_null_move_reduction_only_changes_seek_mate_mode | 適合 | pruning::seek_mate_null_move_reduction_only_changes_seek_mate_mode |
+| 209 | 通常 | pruning::qsearch_see_floor_does_not_allow_a_loss_at_zero_margin | 適合 | pruning::qsearch_see_floor_does_not_allow_a_loss_at_zero_margin |
+| 209 | 調整 | pruning::qsearch_see_floor_does_not_allow_a_loss_at_zero_margin | 適合 | pruning::qsearch_see_floor_does_not_allow_a_loss_at_zero_margin |
+| 210 | 通常 | pruning::quiet_see_margin_does_not_allow_loss_at_nonpositive_depth | 適合 | pruning::quiet_see_margin_does_not_allow_loss_at_nonpositive_depth |
+| 210 | 調整 | pruning::quiet_see_margin_does_not_allow_loss_at_nonpositive_depth | 適合 | pruning::quiet_see_margin_does_not_allow_loss_at_nonpositive_depth |
+| 214 | 通常 | 失敗なし | 該当なし | なし |
+| 214 | 調整 | 失敗なし | 該当なし | なし |
+| 214 | 調整 (fixed shallow pruning behavior) | tuning::tuning_parameters_in_isolated_process | 適合 | tuning::tuning_parameters_in_isolated_process |
+| 215 | 通常 | negamax::lmr_search_move_researches_at_adjusted_depth | 適合 | negamax::lmr_search_move_researches_at_adjusted_depth |
+| 215 | 調整 | negamax::lmr_search_move_researches_at_adjusted_depth | 適合 | negamax::lmr_search_move_researches_at_adjusted_depth |
+
+繰り返した検査の元の結果も `mutation-results-own.tsv` に残した。
+
+### 担当外のテスト名
+
+全体を繰り返す代わりに、前回の測定で担当外だった失敗名を台帳から列挙する。この節の名前は今回の実測ではない。
+
+- 48 (通常): `search::alphabeta::tests::time::falling_eval_factor_uses_one_truncating_division_and_fixed_bounds`、`search::alphabeta::tests::time::falling_eval_ring_uses_previous_score_then_the_value_from_four_iterations_ago`
+- 49 (通常): `search::alphabeta::tests::time::best_move_stability_factor_uses_fixed_bounds_and_floor_division`
+- 50 (通常): `search::alphabeta::tests::time::best_move_stability_factor_uses_fixed_bounds_and_floor_division`
+- 50 (調整限定): `search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process`
+- 51 (通常): `search::alphabeta::tests::time::best_move_change_accumulator_decays_before_adding_completed_changes`、`search::alphabeta::tests::time::best_move_instability_factor_divides_by_workers_and_rounds_down`
+- 52 (通常): `search::alphabeta::tests::time::best_move_change_accumulator_decays_before_adding_completed_changes`
+- 53 (通常): `search::alphabeta::tests::time::best_move_effort_factor_uses_fixed_bounds_and_truncates_toward_zero`、`search::alphabeta::tests::time::best_move_effort_ratio_scales_nodes_and_uses_one_for_zero_total`
+- 54 (通常): `search::alphabeta::tests::time::best_move_effort_factor_uses_fixed_bounds_and_truncates_toward_zero`
+- 54 (調整限定): `search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process`
+- 55 (通常): `search::budget::tests::depth_and_node_limited_clocks_apply_time_advantage`
+- 23 (調整限定): `search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process`
+- 25 (調整限定): `search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process`
+- 27 (通常): `search::alphabeta::tests::root::initial_aspiration_delta_adds_constant_and_absolute_score_terms`、`search::alphabeta::tests::root::initial_aspiration_delta_uses_i64_for_largest_valid_products`
+- 28 (調整限定): `search::alphabeta::tests::root::aspiration_alternating_edge_scores_eventually_fall_inside_the_window`、`search::alphabeta::tests::root::aspiration_growth_increases_small_deltas`
+- 01 (通常): `search::alphabeta::tests::root::iteration_sets_seek_mate_from_previous_score_before_window_research`
+- 03 (調整限定): `search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process`
+- 04 (調整限定): `search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process`
+- 07 (調整限定): `search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process`
+- 18 (調整限定): `search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process`
+- 19 (調整限定): `search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process`
+- 20 (調整限定): `search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process`
+- 22 (調整限定): `search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process`
+- 24 (通常): `search::alphabeta::tests::correction::correction_negamax_update_conditions`
+- 29 (通常): `search::alphabeta::tests::root::completed_fail_high_keeps_iteration_depth_and_sets_recovery`、`search::alphabeta::tests::root::completed_fail_high_sets_recovery_from_the_failure_count`
+- 30 (通常): `search::alphabeta::tests::root::fail_high_recovery_decays_at_iteration_start_and_is_preserved_without_fail_high`、`search::alphabeta::tests::root::fail_low_only_keeps_the_decayed_recovery`、`search::alphabeta::tests::root::iteration_applies_decayed_recovery_to_the_first_window_depth`、`search::alphabeta::tests::root::window_depth_combines_fail_high_recovery_and_increase_depth_reductions`
+- 31 (通常): `search::alphabeta::tests::root::increase_depth_reduction_uses_three_quarters_of_the_next_count`、`search::alphabeta::tests::root::window_depth_combines_fail_high_recovery_and_increase_depth_reductions`
+- 32 (通常): `search::alphabeta::tests::root::subsequent_root_move_stats_update_caps_weights_and_rounds_down`
+- 33 (通常): `search::alphabeta::correction::tests::correction_amount_rounds_toward_zero`、`search::alphabeta::correction::tests::correction_weighted_sum_matches_numeric_example`、`search::alphabeta::tests::correction::correction_negamax_update_conditions`、`search::alphabeta::tests::correction::correction_root_updates_only_after_completed_search`
+- 33 (調整限定): `search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process`
+- 34 (通常): `search::alphabeta::correction::tests::correction_update_bonus_matches_numeric_examples`、`search::alphabeta::tests::correction::correction_negamax_score_boundaries_tt_cutoffs_and_interruption`
+- 35 (通常): `search::alphabeta::correction::tests::correction_gravity_matches_numeric_examples_and_limits`、`search::alphabeta::correction::tests::correction_table_update_multipliers_match_numeric_example`、`search::alphabeta::tests::correction::continuation_correction_updates_shared_sentinel_element_in_context_order`、`search::alphabeta::tests::correction::correction_negamax_score_boundaries_tt_cutoffs_and_interruption`、`search::alphabeta::tests::correction::correction_negamax_update_conditions`、`search::alphabeta::tests::correction::correction_root_updates_only_after_completed_search`、`search::alphabeta::tests::correction::correction_update_applies_one_observation_to_all_five_tables`、`search::alphabeta::tests::correction::position_correction_is_shared_between_worker_searchers`、`search::alphabeta::tests::repetition_band::r1_repetition_band_scores_do_not_update_correction_history`
+- 36 (通常): `search::alphabeta::correction::tests::correction_weighted_sum_matches_numeric_example`
+- 36 (調整限定): `search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process`
+- 37 (通常): `search::alphabeta::tests::history_forms::fail_low_history_updates_match_numeric_examples`
+- 38 (通常): `search::alphabeta::tests::history_forms::eval_difference_history_updates_match_clamp_examples`
+- 39 (通常): `search::alphabeta::tests::history_forms::refutation_penalty_requires_previous_node_move_count`
+- 40 (通常): `search::alphabeta::tests::history::quiet_history_malus_decays_before_each_update`
+- 41 (通常): `search::alphabeta::tests::quiet_ordering::quiet_ordering_value_matches_fixed_history_and_coefficient_examples`
+- 42 (通常): `search::alphabeta::correction::tests::correction_gravity_matches_numeric_examples_and_limits`、`search::alphabeta::tests::capture_history::capture_history_gravity_stays_bounded_at_limit_extremes`、`search::alphabeta::tests::correction::correction_negamax_score_boundaries_tt_cutoffs_and_interruption`、`search::alphabeta::tests::correction::correction_update_applies_one_observation_to_all_five_tables`、`search::alphabeta::tests::correction::position_correction_is_shared_between_worker_searchers`、`search::alphabeta::tests::history::quiet_history_gravity_numeric_examples`、`search::alphabeta::tests::history_forms::continuation_and_quiet_history_updates_match_numeric_examples`、`search::alphabeta::tests::repetition_band::r1_repetition_band_scores_do_not_update_correction_history`
+- 43 (通常): `search::alphabeta::tests::history_forms::history_form_limits_and_stat_score_numeric_examples`、`search::alphabeta::tests::history_forms::negamax_and_root_record_stat_score_before_searching_each_move`
+- 44 (通常): `search::alphabeta::tests::history_forms::history_form_limits_and_stat_score_numeric_examples`
+- 45 (調整限定): `search::alphabeta::tests::capture_history::capture_history_negamax_updates_only_searched_captures`
+- 46 (通常): `search::alphabeta::tests::history_forms::continuation_and_quiet_history_updates_match_numeric_examples`
+- 56 (通常): `search::alphabeta::tests::history_forms::post_lmr_continuation_bonus_requires_alpha_improvement`
+- 60 (調整限定): `search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process`
+- 61 (通常): `search::alphabeta::tests::repetition_tree::article_31_r1_search_can_switch_to_a_quiet_move_inside_the_tree`、`search::alphabeta::tests::root::fail_high_reduction_decreases_each_retry_and_fail_low_resets_the_count`、`search::alphabeta::tests::root::window_depth_combines_fail_high_recovery_and_increase_depth_reductions`
+- 65 (通常): `search::alphabeta::tests::history::history_bonus_and_malus_match_numeric_examples`
+- 66 (通常): `search::alphabeta::tests::history_forms::fail_low_updates_recorded_capture_history`
+- 67 (通常): `search::alphabeta::tests::history_forms::continuation_and_quiet_history_updates_match_numeric_examples`
+- 69 (通常): `search::alphabeta::tests::root::initial_aspiration_delta_adds_constant_and_absolute_score_terms`、`search::alphabeta::tests::root::initial_aspiration_delta_uses_i64_for_largest_valid_products`
+- 69 (調整限定): `search::alphabeta::tests::root::iteration_uses_signed_square_average_to_set_initial_window_width`
+- 70 (通常): `search::alphabeta::tests::history::quiet_history_malus_decays_before_each_update`
+- 72 (調整限定): `search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process`

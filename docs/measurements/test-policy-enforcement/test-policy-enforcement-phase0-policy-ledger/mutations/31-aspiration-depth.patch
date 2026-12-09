@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/root.rs
++++ b/crates/minase/src/search/alphabeta/root.rs
+@@ -49,7 +49,7 @@
+ /// 深さを増やさない反復の回数から減深を求める分子と分母
+ /// （Stockfish `src/search.cpp:410-411`）。
+ const SEARCH_AGAIN_REDUCTION_NUMERATOR: u32 = 3;
+-const SEARCH_AGAIN_REDUCTION_DENOMINATOR: u32 = 4;
++const SEARCH_AGAIN_REDUCTION_DENOMINATOR: u32 = 5;
+ 
+ /// 1回の反復で数えるfail highと、反復をまたいで持ち越す減深。
+ /// 窓の深さでは、これらとincreaseDepthのワーカー固有の回数を合成する。

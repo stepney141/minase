@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/pruning.rs
++++ b/crates/minase/src/search/alphabeta/pruning.rs
+@@ -217,7 +217,7 @@
+     coefficient: i32,
+ ) -> i32 {
+     let lmr_depth = i64::from(lmr_depth.max(0));
+-    (i64::from(pawn) * i64::from(coefficient) * lmr_depth * lmr_depth / 100) as i32
++    (i64::from(pawn) * i64::from(coefficient) * lmr_depth * lmr_depth / 125) as i32
+ }
+ 
+ /// Continuation historyの和が、残り深さに比例する枝刈りの閾値を下回るかを返す。

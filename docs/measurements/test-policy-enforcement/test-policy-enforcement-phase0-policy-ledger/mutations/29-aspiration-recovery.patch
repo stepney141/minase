@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/root.rs
++++ b/crates/minase/src/search/alphabeta/root.rs
+@@ -98,7 +98,7 @@
+         if self.failed_high_count == 0 {
+             self.recovery
+         } else {
+-            self.failed_high_count.div_ceil(2) + 2
++            self.failed_high_count.div_ceil(2) + 3
+         }
+     }
+ }

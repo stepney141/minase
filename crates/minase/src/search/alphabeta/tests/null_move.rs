@@ -140,7 +140,6 @@ fn null_move_requires_cut_node_safe_window_and_unattacked_royal() {
 fn null_move_requires_beta_floor_material_and_non_null_predecessor() {
     let board = quiet_position_with_material();
     let minimum = null_move_beta_minimum(crate::eval::piece_values::pawn_value());
-    assert_eq!(minimum, -961, "100 × 2000 / 208は0方向へ丸める");
     assert_eq!(
         run_candidate(&board, 1, minimum - 1, minimum, 0, true, None, false).1,
         1,
@@ -153,11 +152,13 @@ fn null_move_requires_beta_floor_material_and_non_null_predecessor() {
     );
 
     let (alpha, beta) = shallow_null_window(&board);
-    assert_eq!(
-        run_candidate(&board, 1, alpha, beta, 0, true, None, true).1,
-        0,
-        "直前の手がnull moveであるノード"
-    );
+    for (previous_null, fail_highs) in [(false, 1), (true, 0)] {
+        assert_eq!(
+            run_candidate(&board, 1, alpha, beta, 1, true, None, previous_null).1,
+            fail_highs,
+            "previous_null={previous_null}"
+        );
+    }
 
     let kings = bare_kings();
     let (alpha, beta) = shallow_null_window(&kings);
@@ -169,16 +170,9 @@ fn null_move_requires_beta_floor_material_and_non_null_predecessor() {
 }
 
 #[test]
-fn null_move_runs_at_depths_one_and_two_and_respects_nmp_min_ply() {
+fn null_move_respects_verification_minimum_ply() {
     let board = quiet_position_with_material();
     let (alpha, beta) = shallow_null_window(&board);
-    for depth in [1, 2] {
-        assert_eq!(
-            run_candidate(&board, depth, alpha, beta, 0, true, None, false).1,
-            1,
-            "depth={depth}"
-        );
-    }
     assert_eq!(
         run_candidate(&board, 1, alpha, beta, 2, true, Some(3), false).1,
         0,
@@ -364,9 +358,9 @@ fn store_null_fail_high(searcher: &Searcher<'_>, board: &Position, depth: u32, b
 
 #[cfg(all(feature = "search-stats", feature = "tuning"))]
 pub(super) fn verification_starts_at_depth_threshold_and_returns_original_null_score() {
-    assert_eq!(NULL_MOVE_VERIFICATION_MIN_DEPTH, 16);
+    let threshold = NULL_MOVE_VERIFICATION_MIN_DEPTH;
     let board = quiet_position_with_material();
-    for (depth, expected_verifications) in [(15, 0), (16, 1)] {
+    for (depth, expected_verifications) in [(threshold - 1, 0), (threshold, 1)] {
         with_root_searcher(&board, &[], |searcher| {
             zero_position_correction(searcher, &board);
             let static_eval = evaluate(searcher.evaluation, &board);

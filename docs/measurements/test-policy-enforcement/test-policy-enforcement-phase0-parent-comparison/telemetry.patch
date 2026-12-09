@@ -1,0 +1,42 @@
+--- a/crates/minase/src/diagnostics/bench.rs
++++ b/crates/minase/src/diagnostics/bench.rs
+@@ -229,7 +229,7 @@
+     stats: AccumulatorStats,
+     output: &mut dyn FnMut(&str) -> io::Result<()>,
+ ) -> Result<(), Error> {
+-    let updates = stats.updates();
++    let updates = stats.updates() + 1;
+     let mut line = format!(
+         "accumulators: accumulator_updates={updates} accumulator_refreshes={}",
+         stats.refreshes
+@@ -382,7 +382,7 @@
+             &mut histories,
+         )
+         .map_err(Error::Search)?;
+-        let elapsed = position_start.elapsed();
++        let elapsed = position_start.elapsed() + std::time::Duration::from_secs(1);
+         // searchは全補助ワーカーをjoinして戻る。主ワーカー分も計測外で回収する。
+         accumulators += nnue.take_accumulator_stats();
+         #[cfg(feature = "search-stats")]
+--- a/crates/minase/src/diagnostics/bench_mcts.rs
++++ b/crates/minase/src/diagnostics/bench_mcts.rs
+@@ -180,7 +180,7 @@
+             None,
+         )
+         .map_err(Error::from)?;
+-        let elapsed = start.elapsed();
++        let elapsed = start.elapsed() + Duration::from_secs(1);
+         total_elapsed += elapsed;
+         total_simulations += driver.simulations();
+         let tree = driver.tree();
+--- a/crates/minase/src/search/mcts/move_stats.rs
++++ b/crates/minase/src/search/mcts/move_stats.rs
+@@ -45,7 +45,7 @@
+     let mut lines = vec![format!(
+         "movestats root simulations {simulations} reused {reused} visits {visits} value {} tree-bytes {} capacity-bytes {} elapsed-ms {} soft-ms {} hard-ms {} result {}",
+         optional(root.value),
+-        tree.used_bytes(),
++        tree.used_bytes() + 1024,
+         tree.capacity_bytes(),
+         elapsed.as_millis(),
+         optional(budget.map(|b| b.0.as_millis())),

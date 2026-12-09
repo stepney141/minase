@@ -49,6 +49,10 @@ type RunProtocol = fn(&mpsc::Receiver<io::Result<String>>, &mut dyn io::Write) -
 /// 本モジュールの起動契約に従ってセッションを開始する。
 /// 実行時のエラーは標準エラーへ報告し、終了コード1で終える。
 pub(super) fn main(protocol: ProtocolKind, io_log: Option<PathBuf>, search: SearchKind) {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "入出力ログの時刻の起点を記録する"
+    )]
     let started = Instant::now();
     if let Err(error) = run(started, protocol, io_log, search) {
         eprintln!("error: {error}");

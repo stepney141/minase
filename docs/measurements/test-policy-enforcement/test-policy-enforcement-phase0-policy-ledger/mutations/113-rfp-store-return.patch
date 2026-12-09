@@ -1,0 +1,13 @@
+--- a/crates/minase/src/search/alphabeta/negamax.rs
++++ b/crates/minase/src/search/alphabeta/negamax.rs
+@@ -308,7 +308,9 @@
+                 .get_or_init(|| self.legal_tt_capture(position, tt_move))
+                 .is_none_or(|capture| capture)
+         {
+-            return Some(reverse_futility_value(beta, eval));
++            let weighted = reverse_futility_value(beta, eval);
++            self.tt.store_static_eval(key, weighted, self.tt_pv[ply as usize]);
++            return Some(weighted);
+         }
+         // allNodeで判定用の評価値が深さ比例の余裕値を引いたαより小さければ、静止探索の値をそのまま返す。
+         // Stockfish src/search.cpp:1015-1018。

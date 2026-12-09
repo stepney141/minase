@@ -1,5 +1,9 @@
 //! 固定の検証用データの入力契約、lishogi規則による照合とMNSDの保存を検証する。
 
+#[path = "common/engine.rs"]
+pub mod engine;
+
+use engine::run_cli;
 use minase::training::records::{
     Exclusion, Origin, Outcome, Policy, Reader, TeacherKind, Value as TeacherValue,
 };
@@ -40,23 +44,18 @@ impl Directory {
         fs::write(self.path("input.ndjson"), bytes).unwrap();
     }
 
-    fn command(&self) -> Command {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_minase"));
-        command
-            .args(["data", "lishogi", "validation", "--input"])
-            .arg(self.path("input.ndjson"))
-            .arg("--output")
-            .arg(self.path("games.mnsd"))
-            .arg("--report")
-            .arg(self.path("report.json"));
-        command
-    }
-
     fn run(&self) -> Output {
-        self.command()
-            .args(["--seed", "20261113", "--allow-dirty"])
-            .output()
-            .unwrap()
+        run_cli("data", |command| {
+            command
+                .args(["lishogi", "validation", "--input"])
+                .arg(self.path("input.ndjson"))
+                .arg("--output")
+                .arg(self.path("games.mnsd"))
+                .arg("--report")
+                .arg(self.path("report.json"))
+                .args(["--seed", "20261113", "--allow-dirty"])
+        })
+        .unwrap()
     }
 
     fn report(&self) -> Value {

@@ -54,6 +54,9 @@ use std::sync::{Arc, OnceLock, mpsc};
 use std::thread;
 use std::time::Duration;
 
+use crate::search::clock::test_support::ManualClock;
+use crate::test_util::receive;
+
 use crate::eval::nnue::Network;
 use crate::eval::search::{SearchEvaluator, SearchWeights};
 
@@ -759,7 +762,7 @@ fn start(
         search_id,
         threads,
         tt,
-        Arc::new(crate::search::clock::MonotonicClock::new()),
+        Arc::new(ManualClock::new(Duration::ZERO)),
     )
 }
 
@@ -929,10 +932,8 @@ struct FinishedReport {
 fn drain_raw(handle: &SearchHandle) -> Vec<SearchEvent> {
     let mut events = Vec::new();
     loop {
-        let event = handle
-            .events()
-            .recv_timeout(Duration::from_secs(60))
-            .expect("search must finish within the timeout");
+        let event = receive(handle.events(), Duration::from_secs(60))
+            .expect("search must send a finished event before disconnecting");
         let finished = matches!(event, SearchEvent::Finished { .. });
         events.push(event);
         if finished {
@@ -1022,33 +1023,8 @@ fn start_ponder(limits: SearchLimits, threads: usize) -> SearchHandle {
         limits,
         700,
         true,
-        Arc::new(crate::search::clock::MonotonicClock::new()),
+        Arc::new(ManualClock::new(Duration::ZERO)),
     )
-}
-
-/// テストが明示した経過時間だけを返す時計。
-struct ManualClock {
-    nanos: AtomicU64,
-}
-
-impl ManualClock {
-    fn new(elapsed: Duration) -> Self {
-        Self {
-            nanos: AtomicU64::new(elapsed.as_nanos().try_into().unwrap()),
-        }
-    }
-
-    fn set(&self, elapsed: Duration) {
-        let nanos = elapsed.as_nanos().try_into().unwrap();
-        let previous = self.nanos.swap(nanos, AtomicOrdering::Relaxed);
-        assert!(nanos >= previous, "manual clock must be monotonic");
-    }
-}
-
-impl SearchClock for ManualClock {
-    fn elapsed(&self) -> Duration {
-        Duration::from_nanos(self.nanos.load(AtomicOrdering::Relaxed))
-    }
 }
 
 /// 0方向への整数丸めを、商を再計算せず剰余の符号と幅で検査する。

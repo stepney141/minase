@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/time.rs
++++ b/crates/minase/src/search/alphabeta/time.rs
+@@ -197,7 +197,7 @@
+     ) -> i32 {
+         let reduction = time_reduction(best_move_stability_distance(bests), coefficients);
+         let factor =
+-            best_move_stability_factor(self.previous_time_reduction, reduction, coefficients.scale);
++            best_move_stability_factor(1000, reduction, coefficients.scale);
+         self.time_reduction = reduction;
+         factor
+     }

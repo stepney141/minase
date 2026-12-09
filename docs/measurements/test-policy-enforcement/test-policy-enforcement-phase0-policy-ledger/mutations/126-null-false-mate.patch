@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/negamax.rs
++++ b/crates/minase/src/search/alphabeta/negamax.rs
+@@ -1049,7 +1049,7 @@
+ 
+ /// null moveによる打ち切りでは、詰み帯と専用の帯の見込みを確定値として返さず、βを返す。
+ pub(super) fn null_move_cutoff_score(score: i32, beta: i32) -> i32 {
+-    if score.abs() >= REPETITION_BAND_START {
++    if in_repetition_band(score) {
+         beta
+     } else {
+         score

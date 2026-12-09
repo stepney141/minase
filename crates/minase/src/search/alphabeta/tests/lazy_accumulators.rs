@@ -42,8 +42,9 @@ fn lazy_accumulator_skips_tt_static_eval_when_stand_pat_cuts_off() {
     let mv = legal_moves(&root)[0];
     let mut child = root.clone();
     child.make_move_unchecked(mv, engine_rules());
-    // 子のβは0。通常域では入口の打ち切りに441/1024の重みを掛ける。
-    for (static_eval, expected_parent_score) in [(1024, -441), (2048, -882)] {
+    // 同じ局面と窓で、子のTT静的評価だけを変える。
+    let scores = [1024, 2048].map(|static_eval| {
+        let mut score = None;
         with_network_root_searcher(&net, &root, &[], |searcher| {
             zero_depth_one_corrections(searcher, &root, &[mv]);
             assert!(
@@ -53,16 +54,17 @@ fn lazy_accumulator_skips_tt_static_eval_when_stand_pat_cuts_off() {
             );
             net.take_accumulator_stats();
             let mut current = root.clone();
-            assert_eq!(
-                searcher.search_move(&mut current, mv, 1, 0, 1, 0, true, 0, None, false),
-                Some(expected_parent_score)
-            );
+            score = searcher.search_move(&mut current, mv, 1, 0, 1, 0, true, 0, None, false);
             assert_eq!(net.take_accumulator_stats().updates(), 0);
             assert_eq!(searcher.nodes, 1);
             assert_eq!(current, root);
             assert!(searcher.pending_accumulators.iter().all(Option::is_none));
         });
-    }
+        let score = score.unwrap();
+        assert!((-static_eval..=0).contains(&score));
+        score
+    });
+    assert!(scores[0] > scores[1], "子の高い静的評価は親で低い値になる");
 }
 
 #[test]

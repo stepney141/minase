@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/negamax.rs
++++ b/crates/minase/src/search/alphabeta/negamax.rs
+@@ -327,7 +327,7 @@
+             && self.null_move_ply != Some(ply)
+             && window_outside_bands
+             && has_non_royal_piece
+-            && self.nmp_min_ply.is_none_or(|minimum| ply >= minimum)
++            && self.nmp_min_ply.is_none_or(|minimum| ply + 1 >= minimum)
+             && null_move_coefficients.allows_null_move(
+                 depth,
+                 static_eval,

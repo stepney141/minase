@@ -314,7 +314,14 @@ impl Engine {
             limits,
             search_id,
             ponder,
-            Arc::new(MonotonicClock::new()),
+            {
+                #[expect(
+                    clippy::disallowed_methods,
+                    reason = "対局のαβ探索に実時間の時計を渡す"
+                )]
+                let clock = MonotonicClock::new();
+                Arc::new(clock)
+            },
         ))
     }
 }

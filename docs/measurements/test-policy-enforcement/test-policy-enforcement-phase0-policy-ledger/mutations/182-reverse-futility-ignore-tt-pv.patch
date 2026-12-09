@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/negamax.rs
++++ b/crates/minase/src/search/alphabeta/negamax.rs
+@@ -286,7 +286,7 @@
+             REVERSE_FUTILITY_MAX_DEPTH
+         };
+         if depth <= reverse_futility_max_depth
+-            && !self.tt_pv[ply as usize]
++            && !pv_node
+             && window_outside_bands
+             && eval >= beta
+             && eval

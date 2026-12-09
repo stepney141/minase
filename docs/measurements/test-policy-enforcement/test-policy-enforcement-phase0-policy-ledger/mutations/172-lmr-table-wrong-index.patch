@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/pruning.rs
++++ b/crates/minase/src/search/alphabeta/pruning.rs
+@@ -872,7 +872,7 @@
+ /// 負の減深量は延長に使うので、ここでは上限も下限も掛けない。
+ pub(super) fn lmr_reduction(context: LmrContext) -> i32 {
+     LmrCoefficients::current().lmr_reduction(
+-        lmr_table()[context.depth as usize][context.index.min(LMR_MOVE_COUNT - 1)],
++        lmr_table()[context.depth as usize][context.index % LMR_MOVE_COUNT],
+         context,
+     )
+ }

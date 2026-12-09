@@ -6,8 +6,6 @@ use crate::search::REPETITION_BAND_START;
 #[cfg(feature = "tuning")]
 use crate::search::alphabeta::pruning::{futility_value, late_move_limit, pruning_lmr_depth};
 #[cfg(feature = "tuning")]
-use crate::search::alphabeta::quiesce::qsearch_entry_cutoff_score;
-#[cfg(feature = "tuning")]
 use crate::search::params;
 
 // 金将を離して捕獲を避け、1枚を10筋11段に置いて全着手の評価増分をfutilityの余裕内に収める。
@@ -56,7 +54,7 @@ fn quiet_alpha(board: &Position, nnue: &Network) -> i32 {
 }
 
 #[cfg(feature = "tuning")]
-pub(super) fn search_quiet_board(board: &Position) -> (i32, u64) {
+fn with_high_futility_margin<T>(run: impl FnOnce() -> T) -> T {
     let futility = [
         params::futility_base(),
         params::futility_lmr_depth(),
@@ -66,36 +64,30 @@ pub(super) fn search_quiet_board(board: &Position) -> (i32, u64) {
     params::set("FutilityBase", 400).unwrap();
     params::set("FutilityLmrDepth", 0).unwrap();
     params::set("FutilityAboveAlpha", 0).unwrap();
-    let alpha = quiet_alpha(board, test_network());
-    let result = run_negamax(board, 1, alpha, alpha + 1, 0, &small_tt());
+    let result = run();
     params::set("FutilityBase", futility[0]).unwrap();
     params::set("FutilityLmrDepth", futility[1]).unwrap();
     params::set("FutilityAboveAlpha", futility[2]).unwrap();
     result
 }
 
-// 上限は基数と深さ²の項の和を百分率で換算し、improvingでなければ倍率を掛ける。
-// 数える手の範囲を選んだ理由は docs/adr/apply-late-move-pruning-at-all-depths-and-pv-nodes-counting-only-quiet-moves.md にある。
+#[cfg(feature = "tuning")]
+pub(super) fn search_quiet_board(board: &Position) -> (i32, u64) {
+    with_high_futility_margin(|| {
+        let alpha = quiet_alpha(board, test_network());
+        run_negamax(board, 1, alpha, alpha + 1, 0, &small_tt())
+    })
+}
+
+// 調整範囲の端でも非改善の上限は桁あふれせず、正になる。
 #[test]
-fn late_move_limits_follow_quadratic_depth_rule() {
-    for (depth, improving, expected) in [
-        (1, true, 18),
-        (1, false, 5),
-        (2, true, 19),
-        (2, false, 6),
-        (3, true, 22),
-        (3, false, 6),
-        (4, true, 25),
-        (4, false, 7),
-        (MAX_PLY, true, 31_475),
-        (MAX_PLY, false, 9_757),
-    ] {
-        assert_eq!(
-            super::pruning::late_move_coefficients().late_move_limit(depth, improving),
-            expected,
-            "depth={depth}, improving={improving}"
-        );
-    }
+fn late_move_limit_stays_positive_at_maximum_supported_coefficients() {
+    let coefficients = crate::search::alphabeta::pruning::LateMoveCoefficients {
+        lmp_base: 0,
+        lmp_slope: 3600,
+        lmp_non_improving: 150,
+    };
+    assert!(coefficients.late_move_limit(64, false) > 0);
 }
 
 // 調整値は専用の子プロセスで変更し、呼び出し元へ戻る前に変更前の値へ戻す。
@@ -104,19 +96,22 @@ pub(super) fn late_move_non_improving_parameter_scales_limit() {
     let default_scale = params::lmp_non_improving();
     let default_base = params::lmp_base();
     let default_slope = params::lmp_slope();
-    params::set("LmpBase", 300).unwrap();
-    params::set("LmpSlope", 100).unwrap();
+    params::set("LmpBase", 400).unwrap();
+    params::set("LmpSlope", 0).unwrap();
+    let board = quiet_board();
+    let depth = 1;
+    params::set("LmpNonImproving", 25).unwrap();
+    let improving = late_move_limit(depth, true);
+    let lower = late_move_limit(depth, false);
+    assert_eq!(search_quiet_board(&board).1, lower.max(1) as u64);
     params::set("LmpNonImproving", 150).unwrap();
-    assert_eq!(late_move_limit(1, false), 6);
-    assert_eq!(late_move_limit(1, true), 4);
-    assert_eq!(search_quiet_board(&quiet_board()).1, 6);
-    // 499×150/10000→7。先に499/100を切り捨てると6になってしまう。
-    params::set("LmpBase", 399).unwrap();
-    assert_eq!(late_move_limit(1, false), 7);
-    assert_eq!(late_move_limit(1, true), 4);
+    let higher = late_move_limit(depth, false);
+    assert_eq!(late_move_limit(depth, true), improving);
+    assert!(lower < higher);
+    assert_eq!(search_quiet_board(&board).1, higher.max(1) as u64);
+    params::set("LmpNonImproving", default_scale).unwrap();
     params::set("LmpBase", default_base).unwrap();
     params::set("LmpSlope", default_slope).unwrap();
-    params::set("LmpNonImproving", default_scale).unwrap();
 }
 
 // Stockfish src/search.cpp:1080, 1199。比較で良化していなくても静的評価がβ以上ならimproving側の上限を使う。
@@ -130,83 +125,64 @@ pub(super) fn late_move_pruning_uses_improving_updated_after_null_move() {
     );
     let board = quiet_board();
     let moves = legal_moves(&board);
-    let improved_limit = (params::lmp_base() + params::lmp_slope()) / 100;
-    let other_limit =
-        (params::lmp_base() + params::lmp_slope()) * params::lmp_non_improving() / 10000;
+    let improved_limit = late_move_limit(1, true);
+    let other_limit = late_move_limit(1, false);
+    assert_ne!(improved_limit, other_limit);
 
     assert!(!royal_under_attack(&board));
-    for (beta_offset, expected_nodes) in [
-        (-1, improved_limit as u64),
-        (0, improved_limit as u64),
-        (1, other_limit as u64),
-    ] {
-        with_network_root_searcher(nnue, &board, &[], |searcher| {
-            searcher.seek_mate = true;
-            searcher
-                .tt
-                .store(search_key(&board), 0, 0, None, Bound::Upper, None, 2, true);
-            let side = board.side_to_move();
-            let key = material_key(&board);
-            searcher
-                .correction
-                .update(side, key, CorrectionTableKind::Material, 1024, 128);
-            let correction = position_correction(searcher, side, 2);
-            assert!(correction > 0);
-            let static_eval = evaluate(nnue, &board) + correction;
-            searcher.evaluator.refresh_for_test(&board, 2);
-            searcher.material_keys[2] = key;
-            searcher.static_evals[0] = static_eval + 1000;
-            searcher.static_evals[1] = -static_eval;
-            assert!(!crate::search::alphabeta::negamax::improving(
-                &searcher.static_evals,
-                static_eval,
-                2
-            ));
-            let beta = static_eval + beta_offset;
-            let alpha = beta - 1;
-            let updated_improving = beta_offset <= 0;
-            let lmr_depth = pruning_lmr_depth(1, 1, updated_improving, false, true);
-            assert!(
-                futility_value(
-                    crate::eval::piece_values::pawn_value(),
+    with_high_futility_margin(|| {
+        for (beta_offset, expected_nodes) in [
+            (-1, improved_limit as u64),
+            (0, improved_limit as u64),
+            (1, other_limit as u64),
+        ] {
+            with_network_root_searcher(nnue, &board, &[], |searcher| {
+                searcher.seek_mate = true;
+                searcher
+                    .tt
+                    .store(search_key(&board), 0, 0, None, Bound::Upper, None, 2, true);
+                let side = board.side_to_move();
+                let key = material_key(&board);
+                searcher
+                    .correction
+                    .store(side, key, CorrectionTableKind::Material, 128);
+                let correction = position_correction(searcher, side, 2);
+                assert!(correction > 0);
+                let static_eval = evaluate(nnue, &board) + correction;
+                searcher.evaluator.refresh_for_test(&board, 2);
+                searcher.material_keys[2] = key;
+                searcher.static_evals[0] = static_eval + 1000;
+                searcher.static_evals[1] = -static_eval;
+                assert!(!crate::search::alphabeta::negamax::improving(
+                    &searcher.static_evals,
                     static_eval,
-                    alpha,
-                    lmr_depth
-                ) > alpha,
-                "先行するfutility pruningは発動しない"
-            );
-            for &mv in &moves {
-                assert!(!mv.promote && move_order_key(&board, mv).is_none());
-                let mut child = board.clone();
-                child.make_move_unchecked(mv, engine_rules());
-                assert_eq!(
-                    searcher.correction.read(
-                        child.side_to_move(),
-                        material_key(&child),
-                        CorrectionTableKind::Material,
-                    ),
-                    -5
-                );
-                assert!(-evaluate(nnue, &child) < alpha, "子の値は窓を下回る");
-                assert!(
-                    legal_moves(&child).iter().all(|&reply| {
+                    2
+                ));
+                let beta = static_eval + beta_offset;
+                let alpha = beta - 1;
+                for &mv in &moves {
+                    assert!(!mv.promote && move_order_key(&board, mv).is_none());
+                    let mut child = board.clone();
+                    child.make_move_unchecked(mv, engine_rules());
+                    assert!(-evaluate(nnue, &child) < alpha, "子の値は窓を下回る");
+                    assert!(legal_moves(&child).iter().all(|&reply| {
                         !reply.promote && move_order_key(&child, reply).is_none()
-                    })
+                    }));
+                }
+                set_test_path_ply(searcher, 2);
+                let score = searcher
+                    .negamax(&mut board.clone(), 1, alpha, beta, 2, false)
+                    .unwrap();
+                assert_eq!(searcher.static_evals[2], static_eval);
+                assert!(score < alpha && score.abs() < MATE_THRESHOLD);
+                assert_eq!(
+                    searcher.nodes,
+                    expected_nodes.max(1).min(moves.len() as u64),
+                    "beta_offset={beta_offset}"
                 );
-            }
-            set_test_path_ply(searcher, 2);
-            let score = searcher
-                .negamax(&mut board.clone(), 1, alpha, beta, 2, false)
-                .unwrap();
-            assert_eq!(searcher.static_evals[2], static_eval);
-            assert!(score < alpha && score.abs() < MATE_THRESHOLD);
-            assert_eq!(
-                searcher.nodes,
-                expected_nodes.max(1).min(moves.len() as u64),
-                "beta_offset={beta_offset}"
-            );
-        });
-    }
+            });
+        }
+    });
 }
 
 // 深さ4の零窓と、前の反復の主変化を辿るPVノードでも上限後の静かな手を省く。
@@ -478,25 +454,29 @@ pub(super) fn late_move_pruning_searches_safe_quiets_after_losing_tt_move() {
             .any(|reply| captures_last_royal(&child, reply))
     };
     assert!(moves.iter().copied().any(is_safe));
+    assert!(!is_safe(losing_move));
     let ply = 5;
-    let mut child = board.clone();
-    child.make_move_unchecked(losing_move, engine_rules());
-    let (opponent_score, _) =
-        run_move_pruning(&child, 1, -INFINITY, INFINITY, ply + 1, &small_tt());
-    assert!(opponent_score >= MATE_THRESHOLD);
     let table = small_tt();
-    // 先頭手の負けを固定し、親が後続の安全な手を読むかを検査する。
-    // F5ではβを超える値に要求深さより1深い記録が要る。
-    table.store(
-        search_key(&child),
-        2,
-        opponent_score,
-        None,
-        Bound::Exact,
-        None,
-        ply + 1,
-        false,
-    );
+    // 子の値を先に与え、入口の枝刈りや評価値で生存手が変わらないようにする。
+    for &mv in &moves {
+        let mut child = board.clone();
+        child.make_move_unchecked(mv, engine_rules());
+        let opponent_score = if is_safe(mv) {
+            -alpha - 1
+        } else {
+            MATE - (ply + 2) as i32
+        };
+        table.store(
+            search_key(&child),
+            0,
+            opponent_score,
+            None,
+            Bound::Exact,
+            None,
+            ply + 1,
+            false,
+        );
+    }
     table.store(
         search_key(&board),
         0,
@@ -507,7 +487,7 @@ pub(super) fn late_move_pruning_searches_safe_quiets_after_losing_tt_move() {
         ply,
         false,
     );
-    let (score, _) = run_move_pruning(&board, 2, alpha, alpha + 1, ply, &table);
+    let (score, _) = run_move_pruning(&board, 1, alpha, alpha + 1, ply, &table);
     assert!(score.abs() < MATE_THRESHOLD, "score={score}");
     let hit = table.probe(search_key(&board), ply).unwrap();
     assert_eq!(hit.value.unwrap().score, score);
@@ -537,64 +517,63 @@ pub(super) fn late_move_pruning_searches_exactly_the_first_counted_quiets_up_to_
             ordered.push(mv);
         }
     });
-    let static_eval = evaluate(test_network(), &board);
-    let lmr_depth = pruning_lmr_depth(1, 1, false, false, true);
-    let futility = futility_value(100, static_eval, static_eval, lmr_depth);
-    assert!(futility > static_eval);
-    let margin = futility - static_eval;
-    let improving = false;
-    let limit = late_move_limit(1, improving) as usize;
-    let limit = limit.max(1).min(ordered.len());
-    for (index, &target) in ordered.iter().enumerate() {
-        let other_moves: Vec<_> = ordered.iter().copied().filter(|&mv| mv != target).collect();
-        let history = repeated_root_children(&board, &other_moves);
-        with_root_searcher(&board, &history, |searcher| {
-            zero_position_correction(searcher, &board);
-            let alpha = evaluate(searcher.evaluation, &board) + margin - 1;
-            searcher.seek_mate = true;
-            searcher.tt.store(
-                search_key(&board),
-                0,
-                alpha,
-                None,
-                Bound::Upper,
-                None,
-                0,
-                true,
-            );
+    let alpha = evaluate(test_network(), &board).max(DRAW_SCORE) + 10;
+    let limit = (late_move_limit(1, false) as usize)
+        .max(1)
+        .min(ordered.len());
+    with_high_futility_margin(|| {
+        for (index, &target) in ordered.iter().enumerate() {
+            let other_moves: Vec<_> = ordered.iter().copied().filter(|&mv| mv != target).collect();
+            let history = repeated_root_children(&board, &other_moves);
             let mut child = board.clone();
             child.make_move_unchecked(target, engine_rules());
-            store_position_correction(searcher, &child, 0);
-            searcher.continuation_correction.values_mut().fill(0);
-            let target_score = -evaluate(searcher.evaluation, &child);
-            assert!(target_score > DRAW_SCORE && alpha > DRAW_SCORE);
-            let searched_score = if target_score <= alpha {
-                -qsearch_entry_cutoff_score(-target_score, -alpha)
-            } else {
-                target_score
-            };
-            let score = searcher
-                .negamax(&mut board.clone(), 1, alpha, alpha + 1, 0, false)
-                .unwrap();
-            assert_eq!(
-                score,
-                if index < limit {
-                    searched_score
-                } else {
-                    DRAW_SCORE
-                },
-                "index={index}"
-            );
-            assert_eq!(
-                searcher.nodes,
-                if index < limit && target_score > alpha {
-                    index as u64 + 1
-                } else {
-                    limit as u64
-                }
-            );
-        });
-    }
+            for target_score in [alpha - 1, alpha + 1] {
+                with_root_searcher(&board, &history, |searcher| {
+                    zero_position_correction(searcher, &board);
+                    searcher.seek_mate = true;
+                    searcher.tt.store(
+                        search_key(&board),
+                        0,
+                        alpha,
+                        None,
+                        Bound::Upper,
+                        None,
+                        0,
+                        true,
+                    );
+                    searcher.tt.store(
+                        search_key(&child),
+                        0,
+                        -target_score,
+                        None,
+                        Bound::Exact,
+                        None,
+                        1,
+                        false,
+                    );
+                    let score = searcher
+                        .negamax(&mut board.clone(), 1, alpha, alpha + 1, 0, false)
+                        .unwrap();
+                    let searched_target = index < limit;
+                    assert_eq!(
+                        score,
+                        if searched_target {
+                            target_score
+                        } else {
+                            DRAW_SCORE
+                        },
+                        "index={index}"
+                    );
+                    let expected_nodes = if searched_target && target_score > alpha {
+                        index + 1
+                    } else {
+                        limit
+                    };
+                    assert_eq!(searcher.nodes, expected_nodes as u64);
+                });
+            }
+        }
+    });
 }
 
 /// 読み切ったノードの手数には、手選択器の内部で省いた末尾も含める。

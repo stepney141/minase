@@ -1,8 +1,13 @@
 //! フェーズ5指示書の受理条件、再生境界、並列書き出しと開始局面の契約。
+
+#[path = "common/engine.rs"]
+pub mod engine;
+
+use engine::{FIXED_NETWORK as TEST_NETWORK, run_cli};
 use std::collections::{BTreeMap, HashSet};
 use std::fs::{self, File};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::Output;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use minase::training::records::{
@@ -13,8 +18,6 @@ use minase_core::notation::{sfen::parse_extended_sfen, usi};
 use minase_core::{Color, Game, GameResult, Position, Rules, WinReason};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-
-const TEST_NETWORK: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/nets/test-layer-stack.bin");
 
 const CASES: &str = include_str!("fixtures/lishogi_import_cases.ndjson");
 static NEXT: AtomicU64 = AtomicU64::new(0);
@@ -43,27 +46,28 @@ fn json_file(path: &Path) -> Value {
 }
 fn import(directory: &Directory, mode: &str, name: &str, concurrency: &str) -> Output {
     let input = directory.path("input.ndjson");
-    let mut command = Command::new(env!("CARGO_BIN_EXE_minase"));
-    command.args(["data", "lishogi"]);
-    command
-        .args([mode, "--eval-file", TEST_NETWORK, "--input"])
-        .arg(input)
-        .arg("--output")
-        .arg(directory.path(name))
-        .arg("--report")
-        .arg(directory.path(&format!("{name}.report.json")))
-        .args([
-            "--nodes",
-            "200",
-            "--hash-mb",
-            "1",
-            "--concurrency",
-            concurrency,
-        ]);
-    if mode == "games" {
-        command.args(["--seed", "290501", "--allow-dirty"]);
-    }
-    command.output().unwrap()
+    run_cli("data", |command| {
+        command
+            .args(["lishogi", mode, "--eval-file", TEST_NETWORK, "--input"])
+            .arg(input)
+            .arg("--output")
+            .arg(directory.path(name))
+            .arg("--report")
+            .arg(directory.path(&format!("{name}.report.json")))
+            .args([
+                "--nodes",
+                "200",
+                "--hash-mb",
+                "1",
+                "--concurrency",
+                concurrency,
+            ]);
+        if mode == "games" {
+            command.args(["--seed", "290501", "--allow-dirty"]);
+        }
+        command
+    })
+    .unwrap()
 }
 fn success(output: Output) {
     assert!(
@@ -331,29 +335,35 @@ fn opening_generation_cli_requires_zero_random_moves_and_one_game_per_line() {
     )
     .unwrap();
     let command = |random_moves: &str, name: &str| {
-        Command::new(env!("CARGO_BIN_EXE_minase"))
-            .args(["data", "selfplay"])
-            .args(["generate", "--eval-file", TEST_NETWORK, "--openings"])
-            .arg(dir.path("openings.txt"))
-            .arg("--output-dir")
-            .arg(dir.path(name))
-            .args([
-                "--chunk-games",
-                "1",
-                "--random-moves",
-                random_moves,
-                "--seed",
-                "290502",
-                "--nodes",
-                "400",
-                "--hash-mb",
-                "1",
-                "--max-ply",
-                "62",
-                "--allow-dirty",
-            ])
-            .output()
-            .unwrap()
+        run_cli("data", |command| {
+            command
+                .args([
+                    "selfplay",
+                    "generate",
+                    "--eval-file",
+                    TEST_NETWORK,
+                    "--openings",
+                ])
+                .arg(dir.path("openings.txt"))
+                .arg("--output-dir")
+                .arg(dir.path(name))
+                .args([
+                    "--chunk-games",
+                    "1",
+                    "--random-moves",
+                    random_moves,
+                    "--seed",
+                    "290502",
+                    "--nodes",
+                    "400",
+                    "--hash-mb",
+                    "1",
+                    "--max-ply",
+                    "62",
+                    "--allow-dirty",
+                ])
+        })
+        .unwrap()
     };
     let rejected = command("1", "bad.mnsd");
     assert_eq!(rejected.status.code(), Some(1));
@@ -467,12 +477,13 @@ fn inspect_dump_reports_entry_fields_and_summarizes_all_games() {
         )
         .unwrap();
     writer.finish().unwrap();
-    let output = Command::new(env!("CARGO_BIN_EXE_minase"))
-        .args(["data", "selfplay", "inspect"])
-        .arg(&path)
-        .args(["--dump", "1"])
-        .output()
-        .unwrap();
+    let output = run_cli("data", |command| {
+        command
+            .args(["selfplay", "inspect"])
+            .arg(&path)
+            .args(["--dump", "1"])
+    })
+    .unwrap();
     assert!(
         output.status.success(),
         "{}",
@@ -594,11 +605,10 @@ fn inspect_dump_reports_entry_fields_and_summarizes_all_games() {
     let mut bytes = fs::read(&path).unwrap();
     bytes.pop();
     fs::write(&path, bytes).unwrap();
-    let output = Command::new(env!("CARGO_BIN_EXE_minase"))
-        .args(["data", "selfplay", "inspect"])
-        .arg(&path)
-        .output()
-        .unwrap();
+    let output = run_cli("data", |command| {
+        command.args(["selfplay", "inspect"]).arg(&path)
+    })
+    .unwrap();
     assert_eq!(output.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&output.stderr).contains("game at file index 2:"));
 }
@@ -612,37 +622,37 @@ fn selfplay_summary_counts_saved_entries_and_discards_capped_games() {
     for (cap, expected_saved, expected_discarded) in [(61, 1, "0"), (60, 0, "1")] {
         let output_directory = dir.path(&format!("selfplay-{cap}"));
         let path = output_directory.join("teacher.mnsd");
-        let output = Command::new(env!("CARGO_BIN_EXE_minase"))
-            .args([
-                "data",
-                "selfplay",
-                "generate",
-                "--eval-file",
-                TEST_NETWORK,
-                "--output-dir",
-            ])
-            .arg(&output_directory)
-            .arg("--openings")
-            .arg(&opening)
-            .args([
-                "--chunk-games",
-                "1",
-                "--seed",
-                "7",
-                "--nodes",
-                "100",
-                "--random-moves",
-                "0",
-                "--hash-mb",
-                "1",
-                "--concurrency",
-                "1",
-                "--max-ply",
-                &cap.to_string(),
-                "--allow-dirty",
-            ])
-            .output()
-            .unwrap();
+        let output = run_cli("data", |command| {
+            command
+                .args([
+                    "selfplay",
+                    "generate",
+                    "--eval-file",
+                    TEST_NETWORK,
+                    "--output-dir",
+                ])
+                .arg(&output_directory)
+                .arg("--openings")
+                .arg(&opening)
+                .args([
+                    "--chunk-games",
+                    "1",
+                    "--seed",
+                    "7",
+                    "--nodes",
+                    "100",
+                    "--random-moves",
+                    "0",
+                    "--hash-mb",
+                    "1",
+                    "--concurrency",
+                    "1",
+                    "--max-ply",
+                    &cap.to_string(),
+                    "--allow-dirty",
+                ])
+        })
+        .unwrap();
         assert!(
             output.status.success(),
             "{}",
@@ -706,13 +716,12 @@ fn selfplay_summary_counts_saved_entries_and_discards_capped_games() {
 /// 引数解析に失敗したプロセスは終了コード2を返す。
 #[test]
 fn missing_eval_file_exits_with_usage_error() {
-    let output = Command::new(env!("CARGO_BIN_EXE_minase"))
-        .args([
-            "data", "lishogi", "openings", "--input", "unused", "--output", "unused", "--report",
-            "unused",
+    let output = run_cli("data", |command| {
+        command.args([
+            "lishogi", "openings", "--input", "unused", "--output", "unused", "--report", "unused",
         ])
-        .output()
-        .unwrap();
+    })
+    .unwrap();
     assert_eq!(output.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&output.stderr).contains("--eval-file <EVAL_FILE>"));
 }

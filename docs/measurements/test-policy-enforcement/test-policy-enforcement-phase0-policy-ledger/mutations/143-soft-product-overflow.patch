@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/time.rs
++++ b/crates/minase/src/search/alphabeta/time.rs
+@@ -372,7 +372,7 @@
+     root_move_count: usize,
+ ) -> u128 {
+     let numerator = factors.iter().fold(base_soft.as_millis(), |time, &factor| {
+-        time.saturating_mul(factor)
++        time * factor
+     });
+     let exponent = u32::try_from(factors.len()).expect("time factor count must fit in u32");
+     let denominator = 1000_u128

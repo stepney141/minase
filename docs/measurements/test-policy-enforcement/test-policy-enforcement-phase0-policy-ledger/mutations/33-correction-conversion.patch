@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/correction.rs
++++ b/crates/minase/src/search/alphabeta/correction.rs
+@@ -444,7 +444,7 @@
+ 
+ /// 表の重み付きの和から、静的評価と同じ単位の補正量を求める。
+ pub(super) fn correction_from_weighted_sum(weighted_sum: i64, pawn: i32) -> i32 {
+-    (i64::from(pawn) * weighted_sum / CORRECTION_DENOMINATOR) as i32
++    (i64::from(pawn) * weighted_sum / (CORRECTION_DENOMINATOR * 2)) as i32
+ }
+ 
+ /// 残差、深さ、および境界から、全表へ渡す更新量を求める。

@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/pruning.rs
++++ b/crates/minase/src/search/alphabeta/pruning.rs
+@@ -284,7 +284,7 @@
+         let scale = if improving {
+             100
+         } else {
+-            self.lmp_non_improving
++            self.lmp_non_improving * 0 + 100
+         };
+         ((i64::from(self.lmp_base) + i64::from(self.lmp_slope) * depth * depth) * i64::from(scale)
+             / 10000) as i32

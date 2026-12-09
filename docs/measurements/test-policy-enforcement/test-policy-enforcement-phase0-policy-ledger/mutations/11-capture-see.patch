@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/pruning.rs
++++ b/crates/minase/src/search/alphabeta/pruning.rs
+@@ -326,7 +326,7 @@
+     /// Stockfishの深さと履歴の項に対応する（src/search.cpp:1222）。
+     pub(super) fn see_margin(&self, pawn: i32, depth: u32, capture_history: i32) -> i32 {
+         let depth_margin =
+-            i64::from(pawn) * i64::from(self.see_depth_margin) * i64::from(depth) / 100;
++            i64::from(pawn) * i64::from(self.see_depth_margin) * i64::from(depth) / 125;
+         let weighted_history =
+             i64::from(capture_history) * i64::from(self.see_capture_history) / 1024;
+         let history_margin = weighted_history * i64::from(pawn) / STOCKFISH_PAWN_VALUE;

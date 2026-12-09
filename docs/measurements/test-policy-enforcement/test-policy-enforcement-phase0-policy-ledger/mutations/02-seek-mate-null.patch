@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/pruning.rs
++++ b/crates/minase/src/search/alphabeta/pruning.rs
+@@ -46,7 +46,7 @@
+ /// 着手1手分を含むnull moveの減深量から、詰みを探す場合は半分を切り捨てて引く。
+ /// Stockfishの`R -= seekMate * R / 2`に対応する（src/search.cpp:1045）。
+ pub(super) fn seek_mate_null_move_reduction(reduction: u32, seek_mate: bool) -> u32 {
+-    reduction - u32::from(seek_mate) * (reduction / 2)
++    reduction - u32::from(seek_mate) * (reduction / 3)
+ }
+ 
+ /// 置換表の打ち切りでcutNodeと値の方向の一致を要求する深さの上限。

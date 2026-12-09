@@ -1,0 +1,387 @@
+番号	ビルド	失敗したテスト	所要時間（秒）
+101	通常	なし	49.95
+101	調整限定	なし	48.77
+101	調整全lib	なし	14.42
+102	通常	search::alphabeta::tests::pruning::lmr_correction_adjustment_matches_numeric_examples	41.71
+102	調整限定	なし	48.47
+103	通常	search::alphabeta::tests::root::initial_aspiration_delta_adds_constant_and_absolute_score_terms	39.93
+103	調整限定	なし	49.01
+104	通常	search::alphabeta::tests::root::initial_aspiration_delta_worker_term_repeats_every_eight_workers	40.30
+104	調整限定	なし	46.98
+105	通常	search::alphabeta::tests::team::auxiliary_depth_sequences_follow_the_worker_period_and_include_the_limit	40.53
+105	調整限定	なし	50.37
+106	通常	search::alphabeta::tests::time::single_root_move_caps_scaled_soft_time_after_factor_product	57.85
+106	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	120.96
+107	通常	search::alphabeta::tests::time::increase_depth_uses_half_of_unclamped_scaled_time_without_rounding	15.97
+107	調整限定	なし	15.95
+108	通常	search::alphabeta::tests::pruning::zero_window_tt_cutoff_matches_f5_examples	16.82
+108	調整限定	search::alphabeta::tests::null_move::failed_verification_continues_outer_search_after_restoring_state, search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	14.87
+126	通常	search::alphabeta::tests::repetition_band::r1_repetition_band_null_move_cutoff_returns_beta_instead_of_a_win	40.35
+126	調整限定	なし	24.47
+138	通常	なし	21.57
+138	調整限定	なし	41.86
+138	調整全lib	なし	13.22
+142	通常	search::budget::tests::depth_and_node_limited_clocks_apply_time_advantage	26.15
+142	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	21.91
+48	通常	search::alphabeta::tests::time::falling_eval_factor_uses_one_truncating_division_and_fixed_bounds, search::alphabeta::tests::time::falling_eval_ring_uses_previous_score_then_the_value_from_four_iterations_ago	15.60
+48	調整限定	なし	36.27
+49	通常	search::alphabeta::tests::time::best_move_stability_factor_uses_fixed_bounds_and_floor_division	39.35
+49	調整限定	なし	30.97
+50	通常	search::alphabeta::tests::time::best_move_stability_factor_uses_fixed_bounds_and_floor_division	19.95
+50	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	7.60
+51	通常	search::alphabeta::tests::time::best_move_change_accumulator_decays_before_adding_completed_changes, search::alphabeta::tests::time::best_move_instability_factor_divides_by_workers_and_rounds_down	14.07
+51	調整限定	なし	32.94
+52	通常	search::alphabeta::tests::time::best_move_change_accumulator_decays_before_adding_completed_changes	34.12
+52	調整限定	なし	25.12
+53	通常	search::alphabeta::tests::time::best_move_effort_factor_uses_fixed_bounds_and_truncates_toward_zero, search::alphabeta::tests::time::best_move_effort_ratio_scales_nodes_and_uses_one_for_zero_total	34.67
+53	調整限定	なし	25.80
+54	通常	search::alphabeta::tests::time::best_move_effort_factor_uses_fixed_bounds_and_truncates_toward_zero	34.63
+54	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	21.85
+55	通常	search::budget::tests::depth_and_node_limited_clocks_apply_time_advantage	17.28
+55	調整限定	なし	26.15
+23	通常	search::alphabeta::tests::late_move::late_move_limits_follow_quadratic_depth_rule	28.98
+23	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	12.66
+25	通常	search::alphabeta::tests::lazy_accumulators::lazy_accumulator_skips_tt_static_eval_when_stand_pat_cuts_off, search::alphabeta::tests::quiesce::qsearch_entry_cutoff_score_blends_toward_beta, search::alphabeta::tests::quiesce::quiescence_tt_cutoff_requires_a_zero_window	28.76
+25	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	17.40
+26	通常	search::alphabeta::tests::quiesce::qsearch_post_search_score_blends_only_strict_fail_highs, search::alphabeta::tests::quiesce::quiescence_post_search_fail_high_blends_return_and_stored_value	27.60
+26	調整限定	なし	18.04
+27	通常	search::alphabeta::tests::root::initial_aspiration_delta_adds_constant_and_absolute_score_terms, search::alphabeta::tests::root::initial_aspiration_delta_uses_i64_for_largest_valid_products	18.16
+27	調整限定	なし	26.93
+28	通常	なし	25.96
+28	調整限定	search::alphabeta::tests::root::aspiration_alternating_edge_scores_eventually_fall_inside_the_window, search::alphabeta::tests::root::aspiration_growth_increases_small_deltas	15.27
+01	通常	search::alphabeta::tests::pruning::seek_mate_threshold_matches_numeric_examples, search::alphabeta::tests::root::iteration_sets_seek_mate_from_previous_score_before_window_research	16.16
+01	調整限定	なし	23.96
+02	通常	search::alphabeta::tests::pruning::seek_mate_null_move_reduction_subtracts_half_of_total	24.92
+02	調整限定	なし	14.63
+03	通常	search::alphabeta::tests::pruning::razoring_margin_matches_numeric_examples	15.50
+03	調整限定	search::alphabeta::tests::pruning::correction_can_prevent_reverse_futility_and_razoring, search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	21.78
+04	通常	search::alphabeta::tests::pruning::lmr_correction_adjustment_precedes_all_node_scaling, search::alphabeta::tests::pruning::lmr_history_and_alpha_eval_respect_eligibility, search::alphabeta::tests::pruning::lmr_reduction_before_pruning_and_depth_match_numeric_examples, search::alphabeta::tests::pruning::lmr_reduction_matches_f4_examples, search::alphabeta::tests::pruning::lmr_stat_score_adjustment_matches_numeric_examples_and_precedes_all_node_scaling, search::alphabeta::tests::pruning::lmr_targets_capture_killer_and_late_tt_moves_with_fixed_coefficients, search::alphabeta::tests::pruning::non_lmr_depth_matches_f4_examples, search::alphabeta::tests::pruning::seek_mate_check_adjustment_follows_all_node_term, search::alphabeta::tests::pruning::seek_mate_check_adjusts_positive_lmr_reduction_by_one_quarter, search::alphabeta::tests::pruning::seek_mate_check_and_no_tt_move_increment_have_distinct_depth_boundaries	15.52
+04	調整限定	search::alphabeta::tests::pruning::search_uses_adjusted_lmr_depth_for_root_and_internal_moves, search::alphabeta::tests::pruning::seek_mate_adjusts_first_child_depth_before_no_tt_move_increment, search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	22.01
+05	通常	search::alphabeta::tests::pruning::lmr_stat_score_adjustment_matches_numeric_examples_and_precedes_all_node_scaling	15.91
+05	調整限定	なし	23.31
+06	通常	search::alphabeta::tests::pruning::lmr_correction_adjustment_matches_numeric_examples, search::alphabeta::tests::pruning::lmr_correction_adjustment_precedes_all_node_scaling, search::alphabeta::tests::pruning::lmr_correction_adjusts_pv_and_cut_node_examples	15.55
+06	調整限定	なし	23.28
+07	通常	search::alphabeta::tests::pruning::continuation_history_pruning_formulas_match_boundaries	16.21
+07	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	18.72
+08	通常	なし	24.64
+08	調整限定	なし	14.52
+08	調整全lib	なし	13.06
+09	通常	search::alphabeta::tests::pruning::futility_pruning_value_includes_equality_but_excludes_depth_twelve, search::alphabeta::tests::pruning::futility_value_matches_numeric_examples	15.38
+09	調整限定	なし	23.11
+10	通常	search::alphabeta::tests::pruning::futility_pruning_value_includes_equality_but_excludes_depth_twelve	20.63
+10	調整限定	なし	26.71
+11	通常	search::alphabeta::tests::pruning::see_margin_matches_numeric_examples	30.00
+11	調整限定	なし	19.14
+12	通常	search::alphabeta::tests::pruning::qsearch_see_floor_matches_numeric_examples	32.03
+12	調整限定	なし	18.51
+13	通常	search::alphabeta::tests::pruning::quiet_see_margin_matches_numeric_examples	35.38
+13	調整限定	なし	22.20
+14	通常	search::alphabeta::tests::pruning::capture_futility_value_matches_numeric_examples	23.30
+14	調整限定	なし	28.18
+15	通常	search::alphabeta::tests::pruning::capture_futility_excludes_lmr_depth_eight	44.70
+15	調整限定	なし	23.76
+16	通常	search::alphabeta::tests::pruning::seek_mate_check_adjustment_follows_all_node_term, search::alphabeta::tests::pruning::seek_mate_check_adjusts_positive_lmr_reduction_by_one_quarter, search::alphabeta::tests::pruning::seek_mate_check_and_no_tt_move_increment_have_distinct_depth_boundaries	49.44
+16	調整限定	なし	31.10
+17	通常	search::alphabeta::tests::pruning::non_lmr_depth_matches_f4_examples, search::alphabeta::tests::pruning::seek_mate_check_and_no_tt_move_increment_have_distinct_depth_boundaries	33.38
+17	調整限定	search::alphabeta::tests::pruning::seek_mate_adjusts_first_child_depth_before_no_tt_move_increment	45.93
+18	通常	search::alphabeta::tests::pruning::lmr_research_depth_matches_f4_examples	25.82
+18	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	29.92
+19	通常	search::alphabeta::tests::pruning::reverse_futility_exclusions_search_children, search::alphabeta::tests::pruning::reverse_futility_margin_matches_numeric_examples	28.58
+19	調整限定	search::alphabeta::tests::pruning::correction_can_prevent_reverse_futility_and_razoring, search::alphabeta::tests::pruning::reverse_futility_requires_eval_at_least_beta_with_negative_margin, search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	34.68
+20	通常	search::alphabeta::tests::pruning::reverse_futility_exclusions_search_children, search::alphabeta::tests::pruning::reverse_futility_preserves_tt_cutoff_priority, search::alphabeta::tests::pruning::reverse_futility_returns_weighted_value_at_margin_after_storing_static_eval, search::alphabeta::tests::pruning::reverse_futility_uses_shallow_tt_lower_bound_but_not_upper_bound, search::alphabeta::tests::pruning::reverse_futility_validates_tt_move_and_excludes_tt_pv, search::alphabeta::tests::pruning::reverse_futility_value_matches_numeric_examples, search::alphabeta::tests::pruning::seek_mate_limits_reverse_futility_to_depth_five	33.29
+20	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	17.17
+21	通常	search::alphabeta::tests::pruning::null_move_condition_matches_s7_numeric_examples	24.63
+21	調整限定	なし	30.01
+22	通常	search::alphabeta::tests::pruning::null_move_reduction_matches_s7_numeric_examples	34.38
+22	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	18.13
+24	通常	search::alphabeta::tests::correction::correction_negamax_update_conditions, search::alphabeta::tests::negamax::iir_reduces_depth_when_tt_entry_has_no_move, search::alphabeta::tests::negamax::iir_respects_node_type_and_follow_pv, search::alphabeta::tests::negamax::iir_tt_cutoff_uses_requested_depth_before_reduction	37.13
+24	調整限定	なし	20.49
+29	通常	search::alphabeta::tests::root::completed_fail_high_keeps_iteration_depth_and_sets_recovery, search::alphabeta::tests::root::completed_fail_high_sets_recovery_from_the_failure_count	53.05
+29	調整限定	なし	23.92
+30	通常	search::alphabeta::tests::root::fail_high_recovery_decays_at_iteration_start_and_is_preserved_without_fail_high, search::alphabeta::tests::root::fail_low_only_keeps_the_decayed_recovery, search::alphabeta::tests::root::iteration_applies_decayed_recovery_to_the_first_window_depth, search::alphabeta::tests::root::window_depth_combines_fail_high_recovery_and_increase_depth_reductions	42.77
+30	調整限定	なし	20.54
+31	通常	search::alphabeta::tests::root::increase_depth_reduction_uses_three_quarters_of_the_next_count, search::alphabeta::tests::root::window_depth_combines_fail_high_recovery_and_increase_depth_reductions	44.23
+31	調整限定	なし	26.11
+32	通常	search::alphabeta::tests::root::subsequent_root_move_stats_update_caps_weights_and_rounds_down	34.14
+32	調整限定	なし	21.86
+33	通常	search::alphabeta::correction::tests::correction_amount_rounds_toward_zero, search::alphabeta::correction::tests::correction_weighted_sum_matches_numeric_example, search::alphabeta::tests::correction::correction_negamax_update_conditions, search::alphabeta::tests::correction::correction_root_updates_only_after_completed_search	26.53
+33	調整限定	search::alphabeta::tests::pruning::correction_can_prevent_reverse_futility_and_razoring, search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	14.97
+34	通常	search::alphabeta::correction::tests::correction_update_bonus_matches_numeric_examples, search::alphabeta::tests::correction::correction_negamax_score_boundaries_tt_cutoffs_and_interruption	26.04
+34	調整限定	なし	15.18
+35	通常	search::alphabeta::correction::tests::correction_gravity_matches_numeric_examples_and_limits, search::alphabeta::correction::tests::correction_table_update_multipliers_match_numeric_example, search::alphabeta::tests::correction::continuation_correction_updates_shared_sentinel_element_in_context_order, search::alphabeta::tests::correction::correction_negamax_score_boundaries_tt_cutoffs_and_interruption, search::alphabeta::tests::correction::correction_negamax_update_conditions, search::alphabeta::tests::correction::correction_root_updates_only_after_completed_search, search::alphabeta::tests::correction::correction_update_applies_one_observation_to_all_five_tables, search::alphabeta::tests::correction::position_correction_is_shared_between_worker_searchers, search::alphabeta::tests::repetition_band::r1_repetition_band_scores_do_not_update_correction_history	25.88
+35	調整限定	なし	15.03
+36	通常	search::alphabeta::correction::tests::correction_weighted_sum_matches_numeric_example	36.06
+36	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	21.22
+37	通常	search::alphabeta::tests::history_forms::fail_low_history_updates_match_numeric_examples	36.95
+37	調整限定	なし	25.59
+38	通常	search::alphabeta::tests::history_forms::eval_difference_history_updates_match_clamp_examples	25.00
+38	調整限定	なし	14.73
+39	通常	search::alphabeta::tests::history_forms::refutation_penalty_requires_previous_node_move_count	27.46
+39	調整限定	なし	15.25
+40	通常	search::alphabeta::tests::history::quiet_history_malus_decays_before_each_update	22.23
+40	調整限定	なし	40.13
+41	通常	search::alphabeta::tests::quiet_ordering::quiet_ordering_value_matches_fixed_history_and_coefficient_examples	28.01
+41	調整限定	なし	42.04
+42	通常	search::alphabeta::correction::tests::correction_gravity_matches_numeric_examples_and_limits, search::alphabeta::tests::capture_history::capture_history_gravity_stays_bounded_at_limit_extremes, search::alphabeta::tests::correction::correction_negamax_score_boundaries_tt_cutoffs_and_interruption, search::alphabeta::tests::correction::correction_update_applies_one_observation_to_all_five_tables, search::alphabeta::tests::correction::position_correction_is_shared_between_worker_searchers, search::alphabeta::tests::history::quiet_history_gravity_numeric_examples, search::alphabeta::tests::history_forms::continuation_and_quiet_history_updates_match_numeric_examples, search::alphabeta::tests::repetition_band::r1_repetition_band_scores_do_not_update_correction_history	24.38
+42	調整限定	なし	35.80
+43	通常	search::alphabeta::tests::history_forms::history_form_limits_and_stat_score_numeric_examples, search::alphabeta::tests::history_forms::negamax_and_root_record_stat_score_before_searching_each_move	37.89
+43	調整限定	なし	20.72
+44	通常	search::alphabeta::tests::history_forms::history_form_limits_and_stat_score_numeric_examples	37.90
+44	調整限定	なし	20.12
+45	通常	なし	39.45
+45	調整限定	search::alphabeta::tests::capture_history::capture_history_negamax_updates_only_searched_captures	20.13
+46	通常	search::alphabeta::tests::history_forms::continuation_and_quiet_history_updates_match_numeric_examples	40.99
+46	調整限定	なし	21.00
+47	通常	なし	42.16
+47	調整限定	なし	20.36
+47	調整全lib	なし	19.30
+56	通常	search::alphabeta::tests::history_forms::post_lmr_continuation_bonus_requires_alpha_improvement, search::alphabeta::tests::negamax::lmr_search_move_researches_at_adjusted_depth, search::alphabeta::tests::pruning::zero_window_tt_cutoff_matches_f5_examples	49.38
+56	調整限定	なし	30.50
+57	通常	search::alphabeta::tests::tt::zero_window_tt_child_probe_uses_child_ply_and_checks_upper_bound, search::alphabeta::tests::tt::zero_window_tt_cutoff_checks_child_from_depth_seven	46.07
+57	調整限定	なし	27.29
+58	通常	search::alphabeta::tests::negamax::child_cut_node_follows_the_search_kind_and_parent	27.73
+58	調整限定	なし	50.82
+59	通常	search::alphabeta::tests::negamax::early_killer_cutoff_skips_losing_capture_only_in_eligible_nodes	66.85
+59	調整限定	なし	43.91
+60	通常	search::alphabeta::tests::pruning::lmr_history_and_alpha_eval_respect_eligibility, search::alphabeta::tests::pruning::lmr_reduction_matches_f4_examples, search::alphabeta::tests::pruning::lmr_targets_capture_killer_and_late_tt_moves_with_fixed_coefficients	41.21
+60	調整限定	search::alphabeta::tests::pruning::lmr_large_move_indices_clamp_only_table_column, search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	52.12
+61	通常	search::alphabeta::tests::repetition_tree::article_31_r1_search_can_switch_to_a_quiet_move_inside_the_tree, search::alphabeta::tests::root::fail_high_reduction_decreases_each_retry_and_fail_low_resets_the_count, search::alphabeta::tests::root::window_depth_combines_fail_high_recovery_and_increase_depth_reductions	65.87
+61	調整限定	なし	122.03
+62	通常	search::alphabeta::tests::pruning::reverse_futility_exclusions_search_children	148.02
+62	調整限定	なし	71.39
+63	通常	search::alphabeta::tests::pruning::seek_mate_limits_reverse_futility_to_depth_five	31.17
+63	調整限定	なし	69.97
+64	通常	search::alphabeta::tests::pruning::lmr_correction_adjustment_precedes_all_node_scaling, search::alphabeta::tests::pruning::lmr_history_and_alpha_eval_respect_eligibility, search::alphabeta::tests::pruning::lmr_reduction_matches_f4_examples, search::alphabeta::tests::pruning::lmr_stat_score_adjustment_matches_numeric_examples_and_precedes_all_node_scaling, search::alphabeta::tests::pruning::lmr_targets_capture_killer_and_late_tt_moves_with_fixed_coefficients, search::alphabeta::tests::pruning::non_lmr_depth_matches_f4_examples, search::alphabeta::tests::pruning::seek_mate_check_adjustment_follows_all_node_term	41.67
+64	調整限定	なし	70.75
+65	通常	search::alphabeta::tests::history::history_bonus_and_malus_match_numeric_examples	32.06
+65	調整限定	なし	51.96
+66	通常	search::alphabeta::tests::history_forms::fail_low_updates_recorded_capture_history	37.50
+66	調整限定	なし	60.66
+67	通常	search::alphabeta::tests::history_forms::continuation_and_quiet_history_updates_match_numeric_examples	67.80
+67	調整限定	なし	37.47
+68	通常	search::alphabeta::tests::null_move::null_move_requires_beta_floor_material_and_non_null_predecessor	38.84
+68	調整限定	なし	75.14
+69	通常	search::alphabeta::tests::root::initial_aspiration_delta_adds_constant_and_absolute_score_terms, search::alphabeta::tests::root::initial_aspiration_delta_uses_i64_for_largest_valid_products	74.66
+69	調整限定	search::alphabeta::tests::root::iteration_uses_signed_square_average_to_set_initial_window_width	42.31
+70	通常	search::alphabeta::tests::history::quiet_history_malus_decays_before_each_update	107.97
+70	調整限定	なし	53.03
+71	通常	search::alphabeta::tests::pruning::lmr_reduction_matches_f4_examples	74.83
+71	調整限定	なし	43.40
+72	通常	なし	55.94
+72	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	91.90
+109	通常	search::alphabeta::tests::pruning::zero_window_tt_cutoff_matches_f5_examples	17.37
+109	調整限定	search::alphabeta::tests::null_move::failed_verification_continues_outer_search_after_restoring_state, search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	59.03
+141	通常	search::budget::tests::time_advantage_factor_uses_remaining_time_difference_and_floor_division	50.62
+141	調整限定	なし	41.17
+162	通常	なし	37.44
+162	調整限定	protocol::usi::tests::tuning::tuning_usi_contract_in_isolated_process, search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	104.21
+200	通常	なし	86.77
+200	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	64.56
+202	通常	search::alphabeta::tests::capture_history::capture_history_decay_boundaries, search::alphabeta::tests::capture_history::capture_history_decay_preserves_large_values_and_truncates_toward_zero	10.29
+202	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	33.74
+128	通常	search::alphabeta::tests::capture_history::capture_history_updates_from_moves_and_records_share_only_the_logical_key, search::alphabeta::tests::history_forms::fail_low_updates_recorded_capture_history	25.09
+128	調整限定	なし	77.19
+132	通常	search::alphabeta::tests::correction::correction_update_applies_one_observation_to_all_five_tables	63.12
+132	調整限定	なし	41.84
+178	通常	search::alphabeta::tests::correction::continuation_correction_updates_shared_sentinel_element_in_context_order	68.83
+178	調整限定	なし	46.68
+131	通常	search::alphabeta::tests::correction::continuation_correction_missing_previous_move_uses_constant_and_skips_update	76.51
+131	調整限定	search::alphabeta::tests::pruning::correction_can_prevent_reverse_futility_and_razoring, search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	48.75
+134	通常	search::alphabeta::tests::correction::correction_negamax_score_boundaries_tt_cutoffs_and_interruption, search::alphabeta::tests::repetition_band::r1_repetition_band_scores_do_not_update_correction_history	16.40
+134	調整限定	なし	49.57
+133	通常	search::alphabeta::tests::correction::correction_negamax_update_conditions	42.51
+133	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	27.06
+129	通常	search::alphabeta::correction::tests::correction_weighted_sum_matches_numeric_example	15.52
+129	調整限定	なし	80.19
+130	通常	search::alphabeta::correction::tests::correction_weighted_sum_matches_numeric_example	21.56
+130	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	47.22
+191	通常	search::alphabeta::correction::tests::continuation_correction_weighted_sum_matches_numeric_example	43.77
+191	調整限定	なし	33.66
+195	通常	search::alphabeta::tests::ponder::scaled_ponder_budget_reaches_the_in_iteration_hit_recheck, search::alphabeta::tests::ponder::scaled_ponder_budget_reaches_the_post_hit_iteration_boundary	67.59
+195	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	50.59
+197	通常	search::alphabeta::tests::time::auxiliary_worker_counts_only_the_iterations_it_starts	81.02
+197	調整限定	なし	45.77
+177	通常	なし	94.42
+177	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	53.10
+192	通常	search::alphabeta::tests::time::increase_depth_uses_the_refreshed_iteration_boundary_time	55.15
+192	調整限定	なし	39.40
+194	通常	search::alphabeta::tests::history::scaled_search_records_the_last_main_time_reduction	53.88
+194	調整限定	なし	32.17
+201	通常	なし	38.88
+201	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	73.36
+127	通常	search::alphabeta::correction::tests::correction_gravity_matches_numeric_examples_and_limits, search::alphabeta::tests::capture_history::capture_history_gravity_stays_bounded_at_limit_extremes, search::alphabeta::tests::history::quiet_history_gravity_numeric_examples, search::alphabeta::tests::history_forms::history_form_limits_and_stat_score_numeric_examples	51.82
+127	調整限定	search::alphabeta::tests::stats::single_worker_fixed_depth_stats_are_reproducible, search::alphabeta::tests::stats::two_worker_search_preserves_stats_counter_relations, search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	28.20
+112	通常	なし	76.41
+112	調整限定	search::alphabeta::tests::pruning::reverse_futility_requires_eval_at_least_beta_with_negative_margin	44.65
+113	通常	search::alphabeta::tests::pruning::reverse_futility_returns_weighted_value_at_margin_after_storing_static_eval, search::alphabeta::tests::pruning::seek_mate_limits_reverse_futility_to_depth_five	36.40
+113	調整限定	search::alphabeta::tests::pruning::correction_can_prevent_reverse_futility_and_razoring	29.59
+125	通常	なし	57.66
+125	調整限定	なし	31.29
+125	調整全lib	なし	15.32
+154	通常	search::alphabeta::tests::tt::zero_window_tt_cutoff_checks_child_from_depth_seven	36.43
+154	調整限定	なし	28.16
+155	通常	search::alphabeta::tests::negamax::iir_respects_node_type_and_follow_pv	13.41
+155	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	31.96
+156	通常	なし	54.60
+156	調整限定	なし	37.58
+156	調整全lib	なし	17.20
+160	通常	なし	22.10
+160	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	50.66
+161	通常	なし	17.07
+161	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	40.79
+176	通常	search::alphabeta::tests::null_move::null_move_runs_at_depths_one_and_two_and_respects_nmp_min_ply	43.86
+176	調整限定	なし	33.20
+181	通常	search::alphabeta::tests::pruning::reverse_futility_exclusions_search_children	41.17
+181	調整限定	なし	29.14
+182	通常	search::alphabeta::tests::pruning::reverse_futility_validates_tt_move_and_excludes_tt_pv	18.69
+182	調整限定	search::alphabeta::tests::pruning::seek_mate_adjusts_first_child_depth_before_no_tt_move_increment	47.48
+184	通常	なし	35.34
+184	調整限定	search::alphabeta::tests::pruning::correction_can_prevent_reverse_futility_and_razoring	25.21
+188	通常	search::alphabeta::tests::negamax::iir_reduces_depth_when_tt_entry_has_no_move	12.93
+188	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	32.71
+205	通常	なし	34.27
+205	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	26.75
+189	通常	search::alphabeta::tests::negamax::lmr_search_move_researches_at_adjusted_depth	29.49
+189	調整限定	なし	25.44
+151	通常	search::alphabeta::tests::negamax::early_killer_cutoff_skips_losing_capture_only_in_eligible_nodes, search::alphabeta::tests::pruning::futility_searches_safe_quiets_after_losing_tt_move, search::alphabeta::tests::pruning::razoring_only_applies_to_all_nodes, search::alphabeta::tests::pruning::razoring_uses_a_strict_boundary_without_a_depth_limit, search::alphabeta::tests::pruning::razoring_uses_shallow_tt_upper_bound_but_not_lower_bound, search::alphabeta::tests::pruning::reverse_futility_uses_shallow_tt_lower_bound_but_not_upper_bound, search::alphabeta::tests::pruning::seek_mate_disables_razoring	46.40
+151	調整限定	search::alphabeta::tests::pruning::correction_can_prevent_reverse_futility_and_razoring, search::alphabeta::tests::pruning::seek_mate_adjusts_first_child_depth_before_no_tt_move_increment, search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	28.37
+157	通常	search::alphabeta::tests::negamax::child_cut_node_follows_the_search_kind_and_parent	9.04
+157	調整限定	なし	29.78
+152	通常	search::alphabeta::tests::history::searched_move_boundary_requires_no_alpha_improvement	42.36
+152	調整限定	なし	36.53
+173	通常	なし	44.25
+173	調整限定	search::alphabeta::tests::capture_history::capture_history_negamax_updates_only_searched_captures	36.76
+174	通常	なし	13.10
+174	調整限定	search::alphabeta::tests::capture_history::capture_history_negamax_updates_only_searched_captures	29.52
+187	通常	search::alphabeta::tests::history_forms::continuation_and_quiet_history_updates_match_numeric_examples	7.58
+187	調整限定	なし	22.53
+199	通常	なし	19.01
+199	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	10.79
+190	通常	search::alphabeta::tests::quiet_ordering::check_bonus_requires_a_check_whose_see_is_not_below_the_margin	63.13
+190	調整限定	なし	35.42
+122	通常	search::alphabeta::tests::pruning::futility_pruning_value_includes_equality_but_excludes_depth_twelve	73.04
+122	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	42.22
+159	通常	search::alphabeta::tests::late_move::late_move_limits_follow_quadratic_depth_rule	7.95
+159	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	21.43
+203	通常	search::alphabeta::tests::late_move::late_move_limits_follow_quadratic_depth_rule, search::alphabeta::tests::pruning::futility_prunes_pv_quiets_without_false_mate_except_on_follow_pv	20.19
+203	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	11.83
+204	通常	search::alphabeta::tests::late_move::late_move_limits_follow_quadratic_depth_rule	18.99
+204	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	11.47
+114	通常	なし	13.48
+114	調整限定	search::alphabeta::tests::pruning::lmr_large_move_indices_clamp_only_table_column, search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	26.44
+115	通常	なし	8.73
+115	調整限定	search::alphabeta::tests::pruning::lmr_large_move_indices_clamp_only_table_column	24.14
+121	通常	search::alphabeta::tests::pruning::lmr_history_and_alpha_eval_respect_eligibility	22.85
+121	調整限定	なし	20.98
+123	通常	search::alphabeta::tests::pruning::null_move_reduction_matches_s7_numeric_examples	7.74
+123	調整限定	なし	28.71
+124	通常	search::alphabeta::tests::pruning::null_move_reduction_matches_s7_numeric_examples	8.99
+124	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	20.23
+198	通常	search::alphabeta::tests::pruning::reverse_futility_margin_matches_numeric_examples	14.73
+198	調整限定	search::alphabeta::tests::pruning::reverse_futility_requires_eval_at_least_beta_with_negative_margin, search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	25.88
+120	通常	search::alphabeta::tests::pruning::lmr_targets_capture_killer_and_late_tt_moves_with_fixed_coefficients	24.89
+120	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	15.68
+153	通常	search::alphabeta::tests::pruning::corrected_static_eval_clamps_to_evaluation_limit	9.06
+153	調整限定	なし	26.44
+73	通常	search::alphabeta::tests::pruning::continuation_history_pruning_formulas_match_boundaries	22.47
+73	調整限定	なし	31.85
+150	通常	search::alphabeta::tests::pruning::seek_mate_threshold_matches_numeric_examples, search::alphabeta::tests::root::iteration_sets_seek_mate_from_previous_score_before_window_research	11.84
+150	調整限定	なし	25.81
+117	通常	search::alphabeta::tests::pruning::lmr_reduction_matches_f4_examples, search::alphabeta::tests::pruning::lmr_targets_capture_killer_and_late_tt_moves_with_fixed_coefficients	7.36
+117	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	16.19
+118	通常	search::alphabeta::tests::pruning::lmr_reduction_matches_f4_examples	6.49
+118	調整限定	なし	20.41
+172	通常	search::alphabeta::tests::pruning::lmr_table_has_the_same_effect_past_the_last_column	15.81
+172	調整限定	search::alphabeta::tests::pruning::lmr_large_move_indices_clamp_only_table_column	14.28
+116	通常	なし	29.21
+116	調整限定	search::alphabeta::tests::pruning::lmr_large_move_indices_clamp_only_table_column, search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	9.72
+119	通常	search::alphabeta::tests::pruning::non_lmr_depth_matches_f4_examples	28.84
+119	調整限定	INVALID(exit=timeout)	308.81
+111	通常	search::alphabeta::tests::pruning::reverse_futility_uses_shallow_tt_lower_bound_but_not_upper_bound	23.54
+111	調整限定	なし	22.42
+209	通常	search::alphabeta::tests::pruning::qsearch_see_floor_matches_numeric_examples	13.36
+209	調整限定	なし	32.78
+210	通常	search::alphabeta::tests::pruning::quiet_see_margin_matches_numeric_examples	28.88
+210	調整限定	なし	25.92
+206	通常	なし	14.07
+206	調整限定	search::alphabeta::tests::pruning::correction_can_prevent_reverse_futility_and_razoring, search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	26.98
+208	通常	search::alphabeta::tests::pruning::seek_mate_null_move_reduction_subtracts_half_of_total	15.40
+208	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	34.92
+110	通常	search::alphabeta::tests::pruning::zero_window_tt_cutoff_matches_f5_examples	13.12
+110	調整限定	なし	42.05
+183	通常	search::alphabeta::tests::pruning::reverse_futility_preserves_tt_cutoff_priority	37.62
+183	調整限定	なし	27.39
+136	通常	search::alphabeta::tests::quiesce::quiescence_tt_cutoff_requires_a_zero_window	37.97
+136	調整限定	search::alphabeta::tests::stats::quiesce_tt_static_eval_replacement_and_wide_window_skip_are_counted	31.18
+137	通常	なし	45.37
+137	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	35.41
+170	通常	search::alphabeta::tests::quiesce::quiescence_post_search_fail_high_blends_return_and_stored_value	13.07
+170	調整限定	search::alphabeta::tests::qsearch_move_limit::qsearch_limit_recaptures_igui_after_quiescence, search::alphabeta::tests::qsearch_move_limit::qsearch_limit_recaptures_mid_capture_after_quiescence	34.50
+175	通常	search::alphabeta::tests::lazy_accumulators::lazy_accumulator_skips_tt_static_eval_when_stand_pat_cuts_off	35.02
+175	調整限定	なし	72.47
+135	通常	search::alphabeta::tests::quiesce::qsearch_post_search_score_blends_only_strict_fail_highs	55.41
+135	調整限定	search::alphabeta::tests::stats::alpha_improvement_records_the_late_searched_move_rank, search::alphabeta::tests::stats::beta_cutoff_does_not_record_a_best_move_rank, search::alphabeta::tests::stats::null_move_cutoff_counts_its_quiesce_call_without_a_move_cutoff, search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	34.68
+169	通常	search::alphabeta::tests::repetition_band::r1_repetition_band_normalizes_initial_and_moved_aspiration_edges	26.63
+169	調整限定	なし	22.74
+148	通常	search::alphabeta::tests::root::aspiration_large_delta_reaches_full_window_within_three_failures, search::alphabeta::tests::root::aspiration_window_endpoints_use_i64_before_normalization	8.74
+148	調整限定	search::alphabeta::tests::root::aspiration_fail_high_keeps_the_larger_original_alpha	31.52
+147	通常	search::alphabeta::tests::root::aspiration_large_delta_reaches_full_window_within_three_failures, search::alphabeta::tests::root::aspiration_researches_scores_equal_to_either_edge, search::alphabeta::tests::root::aspiration_window_endpoints_use_i64_before_normalization	9.01
+147	調整限定	search::alphabeta::tests::root::aspiration_alternating_edge_scores_eventually_fall_inside_the_window, search::alphabeta::tests::root::aspiration_fail_low_moves_both_edges_from_the_failed_score, search::alphabeta::tests::root::iteration_uses_signed_square_average_to_set_initial_window_width	30.76
+146	通常	search::alphabeta::tests::root::fail_high_reduction_decreases_each_retry_and_fail_low_resets_the_count	12.01
+146	調整限定	なし	32.19
+185	通常	search::alphabeta::tests::root::completed_fail_high_keeps_iteration_depth_and_sets_recovery, search::alphabeta::tests::root::fail_high_recovery_decays_at_iteration_start_and_is_preserved_without_fail_high, search::alphabeta::tests::root::fail_low_only_keeps_the_decayed_recovery	20.57
+185	調整限定	なし	55.49
+167	通常	search::alphabeta::tests::root::iteration_applies_decayed_recovery_to_the_first_window_depth, search::alphabeta::tests::root::window_depth_combines_fail_high_recovery_and_increase_depth_reductions	50.90
+167	調整限定	なし	35.32
+168	通常	search::alphabeta::tests::root::window_depth_combines_fail_high_recovery_and_increase_depth_reductions, search::alphabeta::tests::time::increase_depth_state_resets_and_preserves_main_progress_depths	25.60
+168	調整限定	なし	16.26
+163	通常	search::alphabeta::tests::root::subsequent_root_move_stats_update_caps_weights_and_rounds_down	20.15
+163	調整限定	なし	39.65
+158	通常	search::alphabeta::tests::history_forms::negamax_and_root_record_stat_score_before_searching_each_move	20.08
+158	調整限定	なし	40.51
+166	通常	search::alphabeta::tests::root::aspiration_researches_scores_equal_to_either_edge	36.77
+166	調整限定	search::alphabeta::tests::root::iteration_uses_signed_square_average_to_set_initial_window_width	26.46
+179	通常	search::alphabeta::tests::root::iteration_sets_seek_mate_from_previous_score_before_window_research	18.41
+179	調整限定	なし	41.91
+165	通常	search::alphabeta::tests::multipv::multipv_secondary_root_does_not_count_a_later_winning_move	28.36
+165	調整限定	なし	42.61
+180	通常	なし	23.05
+180	調整限定	search::alphabeta::tests::pruning::search_uses_adjusted_lmr_depth_for_root_and_internal_moves	20.12
+145	通常	なし	25.06
+145	調整限定	search::alphabeta::tests::root::aspiration_alternating_edge_scores_eventually_fall_inside_the_window, search::alphabeta::tests::root::aspiration_growth_increases_small_deltas	15.71
+149	通常	search::alphabeta::tests::root::initial_aspiration_delta_uses_i64_for_largest_valid_products	23.91
+149	調整限定	なし	16.85
+186	通常	search::alphabeta::tests::root::initial_aspiration_delta_adds_constant_and_absolute_score_terms, search::alphabeta::tests::root::initial_aspiration_delta_uses_i64_for_largest_valid_products	36.95
+186	調整限定	search::alphabeta::tests::root::iteration_uses_signed_square_average_to_set_initial_window_width, search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	20.85
+196	通常	なし	54.83
+196	調整限定	なし	31.20
+196	調整全lib	なし	14.77
+164	通常	search::alphabeta::tests::root::best_move_change_count_includes_each_aspiration_retry_and_is_taken_once	56.29
+164	調整限定	なし	38.42
+171	通常	なし	21.33
+171	調整限定	なし	47.45
+171	調整全lib	なし	15.49
+139	通常	search::alphabeta::tests::time::falling_eval_ring_uses_previous_score_then_the_value_from_four_iterations_ago	38.50
+139	調整限定	なし	37.67
+140	通常	search::alphabeta::tests::time::best_move_effort_ratio_scales_nodes_and_uses_one_for_zero_total	6.63
+140	調整限定	なし	46.26
+193	通常	search::alphabeta::tests::time::effective_time_budget_checks_ponder_bonus_eligibility, search::alphabeta::tests::time::ponder_then_normal_search_uses_the_carried_bonus	7.50
+193	調整限定	なし	44.90
+144	通常	search::alphabeta::tests::time::ponder_bonus_adds_one_quarter_with_floor_and_hard_cap	7.87
+144	調整限定	なし	43.66
+143	通常	search::alphabeta::tests::time::scaled_soft_time_handles_multiple_and_saturating_factors	7.26
+143	調整限定	なし	42.14
+207	通常	search::alphabeta::tests::history::clock_with_movetime_records_neutral_time_reduction	7.06
+207	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	39.36
+214	通常	なし	10.14
+214	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	44.65
+215	通常	search::alphabeta::tests::negamax::lmr_search_move_researches_at_adjusted_depth	29.02
+215	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	18.45
+213	通常	search::alphabeta::tests::pruning::reverse_futility_margin_matches_numeric_examples	35.72
+213	調整限定	search::alphabeta::tests::pruning::correction_can_prevent_reverse_futility_and_razoring, search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	19.73
+119	通常	search::alphabeta::tests::pruning::non_lmr_depth_matches_f4_examples	7.67
+119	調整限定	なし	24.14
+211	通常	なし	9.95
+211	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	27.22
+212	通常	search::alphabeta::tests::team::threaded_search_routes_each_history_to_its_worker	8.19
+212	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	20.15

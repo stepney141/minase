@@ -1,0 +1,10 @@
+--- a/crates/minase/src/search/alphabeta/quiesce.rs
++++ b/crates/minase/src/search/alphabeta/quiesce.rs
+@@ -185,6 +185,7 @@
+             }
+         }
+ 
++        self.ensure_accumulator(position, ply);
+         let side = position.side_to_move();
+         let v = if let Some(static_eval) = tt_hit.and_then(|hit| hit.static_eval) {
+             #[cfg(feature = "search-stats")]

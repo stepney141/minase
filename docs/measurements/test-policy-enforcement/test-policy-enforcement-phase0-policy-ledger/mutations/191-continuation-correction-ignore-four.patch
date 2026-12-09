@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/correction.rs
++++ b/crates/minase/src/search/alphabeta/correction.rs
+@@ -431,7 +431,7 @@
+     let continuation = match continuation {
+         ContinuationCorrectionValues::NoPreviousMove => NO_PREVIOUS_MOVE_CORRECTION,
+         ContinuationCorrectionValues::Present { two, four, six } => {
+-            i64::from(weights.continuation) * (i64::from(two) + i64::from(four))
++            i64::from(weights.continuation) * (i64::from(two) + i64::from(four) * 0)
+                 + i64::from(weights.continuation_six) * i64::from(six)
+         }
+     };

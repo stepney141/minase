@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/deepening.rs
++++ b/crates/minase/src/search/alphabeta/deepening.rs
+@@ -437,7 +437,7 @@
+             );
+         }
+     }
+-    let time_reduction = instability_scaling.map_or(1000, |scaling| scaling.time_reduction);
++    let time_reduction = instability_scaling.map_or(1000, |_| 1000);
+     main_worker_outcome(&searcher, result, completed_lines, time_reduction)
+ }
+ 

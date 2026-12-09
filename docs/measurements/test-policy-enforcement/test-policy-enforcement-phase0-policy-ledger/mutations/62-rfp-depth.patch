@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/pruning.rs
++++ b/crates/minase/src/search/alphabeta/pruning.rs
+@@ -406,7 +406,7 @@
+ 
+ /// reverse futilityの残り深さの上限。Stockfishの`depth < (seekMate ? 6 : 19)`に対応する。
+ /// 詰みを探す場合を除く18手を使う（Stockfish src/search.cpp:1022）。
+-pub(super) const REVERSE_FUTILITY_MAX_DEPTH: u32 = 18;
++pub(super) const REVERSE_FUTILITY_MAX_DEPTH: u32 = 19;
+ 
+ /// 詰みを探す局面でのreverse futilityの残り深さの上限。
+ /// Stockfishの`depth < (seekMate ? 6 : 19)`に対応する固定値（src/search.cpp:1021-1022）。

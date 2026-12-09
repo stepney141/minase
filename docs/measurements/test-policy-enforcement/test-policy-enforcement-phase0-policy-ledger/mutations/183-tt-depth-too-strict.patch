@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/pruning.rs
++++ b/crates/minase/src/search/alphabeta/pruning.rs
+@@ -66,7 +66,7 @@
+     let deep_enough = if value <= beta {
+         tt_depth >= depth
+     } else {
+-        tt_depth > depth
++        tt_depth > depth.saturating_add(1)
+     };
+     let fail_high = value >= beta;
+     let required_bound = if fail_high {

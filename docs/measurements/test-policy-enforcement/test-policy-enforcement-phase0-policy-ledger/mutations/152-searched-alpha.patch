@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/negamax.rs
++++ b/crates/minase/src/search/alphabeta/negamax.rs
+@@ -53,7 +53,7 @@
+ 
+ /// 実際に読んだ手をhistoryの減点対象へ加えるかを返す。
+ pub(super) fn should_record_searched_move(move_count: usize, score: i32, alpha: i32) -> bool {
+-    move_count <= SEARCHED_LIST_CAPACITY && score <= alpha
++    move_count <= SEARCHED_LIST_CAPACITY && score <= alpha.saturating_add(1)
+ }
+ 
+ /// 保持した2手前の静的評価と比べる（Stockfish src/search.cpp:883）。

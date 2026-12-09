@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/time.rs
++++ b/crates/minase/src/search/alphabeta/time.rs
+@@ -167,7 +167,7 @@
+ 
+     /// 実際に反復を始めるとき、最善手の変化回数の累計を半分へ減衰させる。
+     pub(super) fn begin_iteration(&mut self) {
+-        self.best_move_change_accumulator /= 2;
++        self.best_move_change_accumulator = self.best_move_change_accumulator.saturating_mul(3) / 5;
+     }
+ 
+     /// 現在位置の値から評価値の下落の因子を求めた後、完了反復の値を書いて位置を進める。

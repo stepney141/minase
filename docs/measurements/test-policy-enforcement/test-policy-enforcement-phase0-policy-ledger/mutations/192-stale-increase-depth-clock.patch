@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/deepening.rs
++++ b/crates/minase/src/search/alphabeta/deepening.rs
+@@ -432,7 +432,7 @@
+         {
+             let hit = (hit_ns != u64::MAX).then(|| Duration::from_nanos(hit_ns));
+             shared.increase_depth.store(
+-                should_increase_depth(boundary_elapsed, hit, time_ms),
++                should_increase_depth(elapsed, hit, time_ms),
+                 AtomicOrdering::Relaxed,
+             );
+         }

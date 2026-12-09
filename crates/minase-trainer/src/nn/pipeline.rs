@@ -65,9 +65,11 @@ pub fn ordered<T: Send, E: Send + From<Error>>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::receive;
     use std::sync::{
-        Barrier, Condvar, Mutex,
+        Barrier, Mutex,
         atomic::{AtomicUsize, Ordering},
+        mpsc,
     };
 
     struct Item<'a> {
@@ -84,7 +86,7 @@ mod tests {
     fn fixed_workers_build_ahead_but_consume_in_order_with_bounded_storage() {
         let workers = 3;
         let barrier = Barrier::new(workers);
-        let ahead = (Mutex::new(false), Condvar::new());
+        let (built_ahead, ahead) = mpsc::channel();
         let assignments = Mutex::new(Vec::new());
         let live = AtomicUsize::new(0);
         let peak = AtomicUsize::new(0);
@@ -101,8 +103,7 @@ mod tests {
                     barrier.wait();
                 }
                 if index == workers {
-                    *ahead.0.lock().unwrap() = true;
-                    ahead.1.notify_one();
+                    built_ahead.send(()).unwrap();
                 }
                 let count = live.fetch_add(1, Ordering::SeqCst) + 1;
                 peak.fetch_max(count, Ordering::SeqCst);
@@ -111,15 +112,7 @@ mod tests {
             |index, item| {
                 if index == 0 {
                     // 更新側が最初の結果を保持している間にも、次の構築が進む。
-                    let (ready, timeout) = ahead
-                        .1
-                        .wait_timeout_while(
-                            ahead.0.lock().unwrap(),
-                            std::time::Duration::from_secs(3),
-                            |ready| !*ready,
-                        )
-                        .unwrap();
-                    assert!(*ready && !timeout.timed_out());
+                    receive(&ahead, std::time::Duration::from_secs(3)).unwrap();
                 }
                 assert_eq!(item.index, index);
                 consumed.push(index);
