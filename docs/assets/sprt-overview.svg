@@ -14,7 +14,7 @@
     </marker>
   </defs>
   <style>
-    text { font-family: "Noto Sans CJK JP", "Hiragino Kaku Gothic ProN", "Yu Gothic", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+    text { font-family: "IBM Plex Sans JP", "Noto Sans CJK JP", "Hiragino Kaku Gothic ProN", "Yu Gothic", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
   </style>
 
   <!-- Outer card -->
