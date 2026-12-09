@@ -1,0 +1,92 @@
+# 停止点を取り除いた後の探索テスト（フェーズ2）
+
+αβ探索のテスト専用の停止点を削除し、7か所を本番の停止条件、判断を下す部品のテスト、またはノード入口の整合検査で確かめる形に替えた。
+フェーズ0の対応表が指定した検出先で13通りの変異をすべて検出し、リリースビルドの探索結果は変更前と一致した。
+
+## 経路の整合検査
+
+`negamax` と `quiesce` の入口で、実着手とnull moveを記録する経路の手の数がplyに等しく、局面のキーの数は根の分だけ1多いことを確かめる。
+親が取り消し情報を保存している子では、子の局面と採用規則から反復キーを求め、経路末尾のキーと照合する。
+実着手の記録は、親の `Undo` が保持する着手、着手前の駒、および捕獲した駒に照らして確かめ、null moveの記録は `None` でなければならない。
+`set_test_path_ply` で先行手を省いた経路には親の取り消し情報がないため、経路の長さだけを検査する。
+静止探索にあった評価補正のキーの検査は残した。
+
+## 停止点を使っていた7か所
+
+| 箇所 | 変更前に確かめていた判断 | 変更後に確かめる段 | 停止の仕組みと理由の扱い |
+|---|---|---|---|
+| `partial.rs` | 初回、前回最善手の未完了時、および窓の読み直し直後には途中結果を採用しない。読み直しの中断後も最初の窓の下界を置換表に残す。 | 採否と窓ごとの破棄は `RootResults` に窓と完了した手を直接渡して確かめる。実探索の1例では、反復引き分けの最善手が最初の窓の下界になり、読み直しでは最善手が未完了のまま、最初の窓の候補を採らないことを確かめる。 | 部品には `HardLimit` を入力する。実探索は固定時間の有効な上限を `ManualClock` で越え、4095ノードから1手を指した次の着手直前に止める。採否が停止理由で変わるため、`HardLimit` を期待値にした。 |
+| `repetition_band.rs` の通常探索 | 反復帯の値で打ち切らず、置換表の手を先に読む。 | 広い窓は `negamax` の入口、零窓は既存の `zero_window_tt_cutoff_respects_bound_direction_depth_and_reserved_scores`、手の優先は既存の `staged_picker_shares_tt_legality_and_capture_classification` で検査する。探索では、捕獲よりも置換表の静かな手が先に完了したことを主変化で確かめる。 | 上限1ノードで2手目の前に止める。理由は期待値にしない。 |
+| `repetition_band.rs` の静止探索 | 反復帯の値で打ち切らず、置換表の捕獲手を先に読む。 | 入口の零窓は既存の `quiescence_tt_cutoff_uses_mate_but_not_repetition_band_values`、捕獲手の優先は既存の `quiescence_capture_history_preserves_group_order_and_tt_priority` で検査する。探索では、金将を取る候補よりも置換表の捕獲手が先に適用されたことを確かめる。 | 上限1ノードで2手目の前に止める。理由は期待値にしない。 |
+| `repetition_tree.rs` | 通常手を指せないとき、子の探索が途切れたとき、完走したときに局面、経路、null moveの境界を戻す。 | `search_move` の呼び出し側が、戻り値と復元後の状態を確かめる。 | 0手は探索前に立てた外部停止のフラグ、1手と2手はそれぞれノード数の上限を使う。完走の例には停止条件を入れない。理由は期待値にしない。 |
+| `path_state.rs` の静止探索 | 居喰い、二枚取り、成る捕獲で経路と補正のキーを更新し、中断時に復元する。 | 子の `quiesce` の入口で記録とキーを照合し、呼び出し側では中断後の局面と経路を比較する。3種類の捕獲局面を残した。 | 上限1ノードで最初の捕獲を指した子の応手を止める。理由は期待値にしない。 |
+| `path_state.rs` の通常探索 | 通常手を指して積んだ着手記録が静止探索と等しく、中断時に経路が戻る。 | 記録を静止探索と突き合わせる代わりに、`negamax` の入口で `Undo` と照合する。通常手の中断後の復元は `repetition_tree.rs` の直接呼び出しにまとめた。 | 復元の例はノード数の上限で止める。理由は期待値にしない。 |
+| `repetition_prohibition.rs` | R2とR3で、成り権が残る通常手とnull moveの子に反復キーを積む。置換表は成り権を区別し、禁止手の判定は成り権の差を無視する。 | 実探索を子まで完走させ、`negamax` の入口で反復キーを検査する。呼び出し側では置換表のキーだけで子の記録が引けることを確かめる。禁止の判定は既存の `articles_31_r2_r3_and_23_p2_waiting_rights_do_not_hide_a_repetition` と `articles_31_r2_r3_and_23_null_move_counts_only_the_latest_subtree` で確かめる。 | キーを読むための中断は廃止した。null moveの中断後の復元は、既存の `article_31_r1_null_moves_restore_repetition_scope_after_completion_or_interruption` が本番の停止条件で検査する。 |
+
+## テスト名の差分
+
+`cargo nextest list -p minase --lib` の一覧は、無視設定の1件を含めて変更前が1,129件、変更後が1,130件だった。
+以下では `search::alphabeta::tests::` を省く。
+
+| 変更前 | 変更後 |
+|---|---|
+| `partial::hard_interruption_before_previous_best_and_in_research_has_no_partial` | `partial::hard_interruption_in_aspiration_retry_discards_the_previous_window` |
+| `path_state::quiescence_updates_keys_and_records_for_igui_double_capture_and_promotion` | `path_state::quiescence_restores_path_stacks_after_interrupted_capture` |
+| `repetition_band::r1_repetition_band_negamax_ignores_every_bound_but_searches_tt_move_first` | `repetition_band::r1_repetition_band_negamax_searches_tt_move_first` |
+| `repetition_band::r1_repetition_band_quiesce_ignores_every_bound_but_searches_tt_capture_first` | `repetition_band::r1_repetition_band_quiesce_searches_tt_capture_first` |
+| `repetition_prohibition::articles_31_r2_r3_and_23_p2_live_paths_use_repetition_keys_and_tt_keeps_rights` | `repetition_prohibition::articles_31_r2_r3_and_23_p2_live_paths_keep_promotion_rights_in_tt` |
+
+新設は `repetition_band::negamax_wide_window_rejects_repetition_band_tt_cutoff` の1件である。
+改名を伴わない削除はない。
+完全修飾名の一覧は[変更前](before-tests.txt)と[変更後](after-tests.txt)にある。
+
+## 変異の検出結果
+
+`05879a88` の一時worktreeにフェーズ2の差分を写し、フェーズ0のパッチを1つずつ当てて `cargo nextest run -p minase --lib -j 6 --no-fail-fast` を実行した。
+各パッチは実行後に逆適用した。
+13通りすべてが書き直しなしで適用でき、コンパイルに成功したあと、テストの失敗を示す終了コード100を返した。
+表の「実際に失敗した検査とテスト」には対応表の判定に使ったものを挙げる。
+失敗したすべてのテスト名と実行結果は[完全修飾名の一覧](mutations/failed-tests.tsv)と[終了コードの一覧](mutations/results.tsv)にある。
+
+| 変異 | フェーズ0で定めた検出先 | 実際に失敗した検査とテスト | 失敗の文の要点 |
+|---|---|---|---|
+| [1](mutations/01.log) 通常手で置換表キーを積む | `negamax` の入口で反復キーを照合 | `negamax` の入口。`repetition_prohibition::articles_31_r2_r3_and_23_p2_live_paths_keep_promotion_rights_in_tt` | `search path repetition key at ply 1`。成り権が残る子で、置換表キーと反復キーが一致しない。 |
+| [2](mutations/02.log) null moveで親のキーを積む | `negamax` の入口と `null_move_two_jittos_repeat_post_null_position` | `negamax` の入口。`negamax::null_move_two_jittos_repeat_post_null_position` | `search path repetition key at ply 1`。親のキーが手番を渡した後の局面に一致しない。 |
+| [3](mutations/03.log) 静止探索で捕獲の記録を積まない | `quiesce` の入口で着手記録を照合 | `quiesce` の入口。`path_state::quiescence_restores_path_stacks_after_interrupted_capture` | `search path move record at ply 1`。歩兵を居喰いした記録が `None`。 |
+| [4a](mutations/04a.log) 通常手で中断時の復元を飛ばす | ノード数の上限で止めた `search_move` の呼び出し側 | `repetition_tree::article_31_r1_path_stacks_restore_after_moves_and_interruptions` | `article_31_r1 move, interrupt=Some(1)`。呼び出し後の局面が元に戻らない。 |
+| [4b](mutations/04b.log) null moveで中断時の復元を飛ばす | `article_31_r1_null_moves_restore_repetition_scope_after_completion_or_interruption` | `negamax::article_31_r1_null_moves_restore_repetition_scope_after_completion_or_interruption` | `article_31_r1 nested=false`。呼び出し後の局面の手番が元に戻らない。 |
+| [4c](mutations/04c.log) 静止探索の中断時に捕獲の復元を飛ばす | 本番の停止条件で止めた `quiesce` の呼び出し側 | `path_state::quiescence_restores_path_stacks_after_interrupted_capture` | `居喰い`。呼び出し後に取った歩兵が戻らない。 |
+| [5](mutations/05.log) 通常手で記録もキーも積まない | `negamax` と `quiesce` の入口の長さ検査 | `negamax` の入口。`repetition_tree::article_31_r1_path_stacks_restore_after_moves_and_interruptions` など | `search path move count at ply 1`。手の数が1であるべきところで0。 |
+| [6](mutations/06.log) 通常手でキーだけを積まない | 入口のキーの数の検査 | `negamax` の入口。`repetition_tree::article_31_r1_path_stacks_restore_after_moves_and_interruptions` など | `search path key count at ply 1`。キーの数が2であるべきところで1。 |
+| [7](mutations/07.log) 探索窓を開き直す際に途中結果を初期化しない | `ManualClock` を使う実探索の代表例 | `partial::hard_interruption_in_aspiration_retry_discards_the_previous_window` | `失敗した窓の候補を途中結果に採用しない`。読み直しで1手も完了していないのに最初の窓の候補が残る。 |
+| [8](mutations/08.log) 前回最善手の完了前に途中結果を採る | `RootResults` の部品テスト | `partial::partial_requires_previous_best_and_non_upper_maximum_in_the_current_window` | `results.partial_result(Some(StopReason::HardLimit)).is_none()`。前回の完了反復がないまま候補を返す。 |
+| [9a](mutations/09a.log) 通常探索の広い窓を反復帯の値で打ち切る | `negamax` の入口の判定テスト | `repetition_band::negamax_wide_window_rejects_repetition_band_tt_cutoff` | `反復のない局面で置換表の値を返した: 29740, stored=29740, Exact`。 |
+| [9b](mutations/09b.log) 静止探索の零窓を反復帯の値で打ち切る | `quiescence_tt_cutoff_uses_mate_but_not_repetition_band_values` | `quiesce::quiescence_tt_cutoff_uses_mate_but_not_repetition_band_values` | 静的評価の代わりに置換表の反復帯の値を返す。 |
+| [10](mutations/10.log) 反復帯の値とともに置換表の手を捨てる | 上限1ノードで最初の手を観測する通常探索と静止探索の2例 | `repetition_band::r1_repetition_band_negamax_searches_tt_move_first` と `repetition_band::r1_repetition_band_quiesce_searches_tt_capture_first` | 通常探索では静かな置換表の手ではなく飛車の捕獲が主変化に入る。静止探索では歩兵を取る記録手ではなく金将を取る手が適用される。 |
+
+変異5と6のパッチが変えるのは通常手を積む箇所である。
+その子は静止探索へ移る場合にも先に `negamax` に入るため、両方の入口が同じ長さ検査を持つが、パニックしたのは `negamax` の入口だった。
+
+## 検査の結果
+
+Rust 1.100.0とcargo-nextest 0.9.152を使用した。
+検査とビルドは一時ディレクトリに出力し、`nice -n 19`、ビルドとテストの並列数は最大8とした。
+
+| コマンド | 結果 |
+|---|---|
+| `python3 scripts/ci/check_cfg_test.py` | 違反0件。 |
+| `cargo fmt --all --check` | 成功。 |
+| `/tmp/minase-plans/b4/python/bin/python scripts/ci/check_clock_exceptions.py` | clippyの4構成がすべて成功し、時計と待機の操作124件が既存の `clock_exceptions.tsv` と一致。 |
+| `cargo nextest run --workspace -j 8` | 2,116件成功、37件スキップ。 |
+| `scripts/ci/run_feature_only_tests.sh` | 59件成功。 |
+| `cargo nextest run -p minase --lib --features embedded-pst-search -j 8` | 1,131件成功、1件スキップ。 |
+| `scripts/ci/check_msrv.sh minase` | Rust 1.92で、`wasm32-unknown-unknown` を含む7構成がすべて成功。 |
+| `python3 scripts/bench/check_bench_unchanged.py --direct HEAD cec97c8438c5e8c7edd65595c1461ccc7230204e` | 比較元は `05879a882b378c54563ba99f48a3c699d6699cf9`。αβ探索の深さ16と、MCTSの3構成でリリースビルドの探索結果が一致。[比較ログ](bench.log) |
+
+本番ファイルの [差分](phase2.patch) は、`searcher.rs` の停止点の型、フィールド、その初期化と `enter_node` の分岐の削除、および `invariants` で囲んだ検査の追加に限る。
+`negamax.rs` と `quiesce.rs` は既存の経路長の検査を共通の入口検査に置き換えた。
+それ以外に編集したのは `crates/minase/src/search/alphabeta/tests/` の `mod.rs`、`partial.rs`、`path_state.rs`、`repetition_band.rs`、`repetition_prohibition.rs`、`repetition_tree.rs` である。
+
+[作業ツリーの状態](status.txt)には、上記9ファイルのほか、着手前からあった `.github/workflows/ci.yml` と `docs/` の変更が残っている。
+フェーズ2ではそれらを変更していない。
+変異の一時worktreeとリリース比較用の複製は削除した。

@@ -280,6 +280,7 @@ scripts/ci/check_msrv.sh minase-core
 scripts/ci/check_msrv.sh minase
 python3 scripts/ci/check_workflow_tests.py
 python3 scripts/ci/check_engine_launches.py
+python3 scripts/ci/check_cfg_test.py
 ```
 
 `scripts/ci/check_clock_exceptions.py`は、clippyを次の4つの構成で`-D warnings`を付けて実行し、続けて、時計と待機の例外を一覧と照合する（「決定性」節）。
@@ -312,6 +313,7 @@ lintの抑制には、理由を書いた`#[expect(…, reason = "…")]`を使�
 `scripts/ci/check_msrv.sh`は、引数で指定したcrateが`Cargo.toml`の`rust-version`に宣言している、ビルドできる最小のRustの版（最小対応版、MSRV）を検査する。その版のツールチェーンとwasm32のターゲットが手元になければ`rustup`で導入し、`Cargo.lock`に固定された依存の版のまま、ライブラリと実行ファイルだけの構成、テストを含む全ターゲットの構成、およびwasm32向けの構成を`cargo check --locked`で検査する。構成ごとの成否を最後にまとめて表示し、1つでも失敗があれば0でない終了コードで終わる。CIでは、ジョブ`msrv-minase-core`と`msrv-minase`が同じスクリプトを実行する。
 `scripts/ci/check_workflow_tests.py`は、CIとリリースのワークフロー（`.github/workflows/`の`ci.yml`と`release.yml`）の全ジョブに時間の上限`timeout-minutes`があること、両方のワークフローがワークスペースのテストとフィーチャ限定のテストを`cargo nextest run`で実行していること、ワークフローと`scripts/ci/`のスクリプトがdoctest以外のテストを`cargo test`で実行していないこと、および`.config/nextest.toml`の上限が上に述べた60秒と120秒であることを確かめる。CIにジョブを足すときは`timeout-minutes`を付け、Rustのテストを実行するステップを足すときは`cargo nextest run`を使う。ジョブの上限は、正常な実行の最大の所要時間（キャッシュが効かない実行を含む）の2倍を5分単位に切り上げて決め、ジョブにステップを足したら測り直す。
 `scripts/ci/check_engine_launches.py`は、統合テストが、共有の補助の外で`minase`の実行ファイルのパスを参照していないことを確かめる。
+`scripts/ci/check_cfg_test.py`は、`crates/`の下のRustのソースで、`test`を条件に含む`cfg`、`cfg_attr`、および`cfg!`が、テスト用の子モジュールの宣言のほかに現れないことを確かめる（下の「テスト専用のコードの置き場所」節）。
 複数のworktreeのブランチを順にmasterへマージすると、それぞれのブランチでは通った変更どうしが干渉し得るので、マージ後の状態でも`cargo nextest run --workspace`を再実行する。
 
 `scripts/`のPythonスクリプトのテストは、上記の検査に含まれない。
@@ -367,13 +369,13 @@ masterのテストが失敗する状態（赤）になったら、原因の変�
 
 本番の型のフィールド、本番の関数の中の分岐、および本番の型のメソッドに`#[cfg(test)]`を付けず、`#[cfg(not(test))]`も使わない。
 テストと本番で異なるコードがコンパイルされ、テストが本番の挙動を確かめていない部分が生じるからである。
-このうち`#[cfg(not(test))]`は、CIのclippy（`cfg_not_test`）で拒否される。
+この規則は`scripts/ci/check_cfg_test.py`が強制する。このスクリプトは、CIの`python`ジョブとマージ前の検査で実行する。スクリプトは、`#[cfg(test)]`に加えて、`#[cfg(all(test, …))]`や`#[cfg(any(test, …))]`のように`test`を条件に含む属性、`#[cfg_attr(test, …)]`と`#[cfg_attr(not(test), …)]`、ファイルの先頭の`#![cfg(test)]`、および`cfg!(test)`も、子モジュールの宣言のほかにあれば違反として報告する。子モジュールの宣言でも、`#[cfg(not(test))] mod …;`のように本番のビルドで有効になり得る条件は違反である。`#[cfg(not(test))]`は、CIのclippy（`cfg_not_test`）でも拒否される。
 `#[cfg(test)]`を付けるのは、`#[cfg(test)] mod tests;`や`#[cfg(test)] mod test_support;`のようなテスト用の子モジュールの宣言だけとする。
 テストだけが使う補助関数は、その子モジュール（`X/tests.rs`または`X/test_support.rs`）に置く。
 Rustの子モジュールは親モジュールの非公開のフィールドを読めるので、子モジュールに`impl`を書けば、本番の可視性を広げずに済む。
 別の実行ファイルのテストから使う補助の項目は、フィーチャ`test-util`で公開する`test_util`モジュールに置き、自分自身を指す開発依存でこのフィーチャを有効にする。
 理由と棄却した代案は[ADR](../adr/keep-test-only-code-out-of-production-types-and-functions.md)にある。
-αβ探索と評価関数には、この規則を定める前に書かれた`#[cfg(test)]`の項目が残っている。
+この規則のもとで、探索の途中の状態をテストで確かめたいときは、本番の探索器にテスト用の停止や観測の仕掛けを足さない。判断のある部品を直接呼ぶか、本番の停止の仕組み（外部からの停止のフラグ、ノード数の上限、およびテストが時刻を進める時計）で止めるか、フィーチャ`invariants`の整合検査で確かめる。規則をスクリプトで強制すると決めた理由は、[もう1つのADR](../adr/enforce-the-test-only-code-rule-with-a-source-check.md)にある。
 
 ### `#[ignore]`で除外するテスト
 
