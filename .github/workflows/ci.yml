@@ -129,3 +129,9 @@ jobs:
       - uses: astral-sh/setup-uv@v5
       - name: Run training progress tool tests
         run: uv run --frozen --directory tools/train/progress python -m unittest test_series_progress
+
+  job-timeout-probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 1
+    steps:
+      - run: sleep 600
