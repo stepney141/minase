@@ -74,7 +74,7 @@ clippyの`incompatible_msrv`は、標準ライブラリの関数の版だけを�
 
 本書は次を扱わない。
 
-- clippyの設定ファイル`clippy.toml`は作らない。起案済みの[テストの方針を既定値と機械的な検査で強制する設計書](../test-policy-enforcement.md)（以下、方針強制の設計書）の項目4が、時計の読み取りと待機を禁じるために作る。本書のどの項目も`clippy.toml`を要しない。
+- clippyの設定ファイル`clippy.toml`は作らない。起案済みの[テストの方針を既定値と機械的な検査で強制する設計書](test-policy-enforcement.md)（以下、方針強制の設計書）の項目4が、時計の読み取りと待機を禁じるために作る。本書のどの項目も`clippy.toml`を要しない。
 - 引数の多い関数の引数を減らす改修はしない。`too_many_arguments`の抑制は、発火しないものを削り、残りに理由を書く。
 - 本番のコードに`#[cfg(test)]`を置かない規則の検査は、[本番のコードからテスト専用の項目を取り除く設計書](../remove-test-only-code-from-production.md)が扱う。
 - 学習器にMSRVを宣言しない。公開しないcrateであり、利用者の側の版の幅を保証する必要がない。

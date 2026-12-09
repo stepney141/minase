@@ -13,7 +13,7 @@
 この数値例のテストを廃止する（[数値例のADR](do-not-pin-policy-formulas-and-coefficients-with-numeric-example-tests.md)）ので、探索木を変えないはずの変更に式の変更が混ざった場合を、別の検査で検出する必要があった。
 
 先行例として、チェスのエンジンStockfishは、固定の局面のノード数の合計をコミットメッセージに書き、CIがその値と実測を照合する。
-判断の詳細は[テストの方針を既定値と機械的な検査で強制する設計書](../plans/test-policy-enforcement.md)の「設計判断」節と「探索結果の親比較の手順」節にある。
+判断の詳細は[テストの方針を既定値と機械的な検査で強制する設計書](../plans/archived/test-policy-enforcement.md)の「設計判断」節と「探索結果の親比較の手順」節にある。
 
 ## 決定
 

@@ -3,7 +3,7 @@
 [テストの手引き](../guides/testing-minase-rules.md)が禁じる書き方のテスト（実時間を待つテストと、確かめたい判断に要らない資源を確保するテスト）が、規則を書いた後にも加わっていたので、規則を既定値と機械的な検査に置き換えるために必要な現状を調べた。
 点検の対象は2026年12月4日時点の`master`、コミット`c6b1305d`である。
 範囲は、ワークスペースの3つのcrate（`minase-core`、`minase`、`minase-trainer`）、`.github/workflows/ci.yml`、`scripts/bench/`、および`docs/`に同梱されたPythonのテストである。
-本書が根拠になる設計書は、[テストの方針を既定値と機械的な検査で強制する設計書](../plans/test-policy-enforcement.md)である。
+本書が根拠になる設計書は、[テストの方針を既定値と機械的な検査で強制する設計書](../plans/archived/test-policy-enforcement.md)である。
 
 ## 方法
 

@@ -2,7 +2,7 @@
 
 ## 目的
 
-[テストの方針を既定値と機械的な検査で強制する設計書](../../plans/test-policy-enforcement.md)のフェーズ0の項目4として、Rustの静的検査の道具clippyのlint`disallowed_methods`で禁じる呼び出しの直接の使用を数え、clippyが`MonotonicClock::new`の経路を解決できるかを確かめ、例外の一覧の2つの形を3つの変異で比べて、採る形を決める。
+[テストの方針を既定値と機械的な検査で強制する設計書](../../plans/archived/test-policy-enforcement.md)のフェーズ0の項目4として、Rustの静的検査の道具clippyのlint`disallowed_methods`で禁じる呼び出しの直接の使用を数え、clippyが`MonotonicClock::new`の経路を解決できるかを確かめ、例外の一覧の2つの形を3つの変異で比べて、採る形を決める。
 
 ## コマンドライン
 

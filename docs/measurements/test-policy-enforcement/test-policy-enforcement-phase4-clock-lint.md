@@ -2,7 +2,7 @@
 
 ## 目的
 
-[テストの方針を既定値と機械的な検査で強制する設計書](../../plans/test-policy-enforcement.md)のフェーズ4の完了の条件を確かめた結果を記録する。
+[テストの方針を既定値と機械的な検査で強制する設計書](../../plans/archived/test-policy-enforcement.md)のフェーズ4の完了の条件を確かめた結果を記録する。
 フェーズ4では、現在時刻を読む呼び出しと、決まった時間だけ待つ、または期限つきで待つ呼び出しを、Rustの静的検査の道具clippyの検査の規則（lint）`disallowed_methods`で、本番とテストの両方について禁じた。
 実時間が要る場所は、その1操作だけを含む`let`文か小さい関数に、理由を書いた属性`#[expect(clippy::disallowed_methods, reason = "…")]`を付けて許し、例外の所在をコミットした一覧`scripts/ci/clock_exceptions.tsv`と照合する。照合のスクリプトは`scripts/ci/check_clock_exceptions.py`である。
 確かめるのは、禁じた操作を足す変更と、例外の範囲を広げる変更が、clippyか一覧の照合で失敗すること、禁じていない呼び出しが失敗しないこと、および本番の挙動が変わっていないことである。

@@ -13,7 +13,7 @@ Rustの標準のテストの実行（`cargo test`）には、安定版のツー�
 テストランナーcargo-nextestは、テストを1件ずつ別のプロセスで実行し、設定ファイルで全テストに時間の上限を課せる。
 1件を1プロセスで実行すると、プロセスの起動の分だけ遅くなる可能性があったので、採否は測定の後に決めることにしていた。
 実装の前の測定で、同じ2,140件のテストをCIのランナー（論理CPU4個）で実行したところ、所要時間は、`cargo test`の80〜85秒に対して、cargo-nextestでは72〜77秒だった（[フェーズ0の記録](../measurements/test-policy-enforcement/test-policy-enforcement-phase0-ci-job-times.md)）。
-判断の詳細は[テストの方針を既定値と機械的な検査で強制する設計書](../plans/test-policy-enforcement.md)の「設計判断」節にある。
+判断の詳細は[テストの方針を既定値と機械的な検査で強制する設計書](../plans/archived/test-policy-enforcement.md)の「設計判断」節にある。
 
 ## 決定
 
