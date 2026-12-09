@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/pruning.rs
++++ b/crates/minase/src/search/alphabeta/pruning.rs
+@@ -82,7 +82,7 @@
+ 
+ /// 補正後の静的評価を評価関数の出力範囲に収める（Stockfish src/search.cpp:113-118）。
+ pub(super) fn corrected_static_eval(raw: i32, correction: i32) -> i32 {
+-    (raw + correction).clamp(-EVALUATION_LIMIT, EVALUATION_LIMIT)
++    (raw + correction).clamp(-EVALUATION_LIMIT - 1, EVALUATION_LIMIT + 1)
+ }
+ 
+ /// 同じ手番の2手前より静的評価が上がったかを返す（Stockfish src/search.cpp:883）。

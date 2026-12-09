@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/root.rs
++++ b/crates/minase/src/search/alphabeta/root.rs
+@@ -484,7 +484,7 @@
+                     self.current_root_nodes.clear();
+                     return None;
+                 };
+-                if score <= window.alpha {
++                if score < window.alpha {
+                     reduction = reduction.after_fail_low();
+                     window.widen_low(score);
+                 } else if score >= window.beta {

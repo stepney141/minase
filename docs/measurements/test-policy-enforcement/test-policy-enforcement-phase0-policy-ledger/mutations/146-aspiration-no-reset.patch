@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/root.rs
++++ b/crates/minase/src/search/alphabeta/root.rs
+@@ -86,7 +86,7 @@
+ 
+     /// fail lowの後はfail highの回数を0へ戻す。
+     pub(super) fn after_fail_low(mut self) -> Self {
+-        self.failed_high_count = 0;
++        self.failed_high_count = self.failed_high_count.saturating_sub(1);
+         self
+     }
+ 

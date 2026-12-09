@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/root.rs
++++ b/crates/minase/src/search/alphabeta/root.rs
+@@ -266,7 +266,7 @@
+ /// 加算と乗算は64ビット整数で計算し、32ビット整数の上限で飽和させる。
+ pub(super) fn grow_aspiration_delta(delta: i32) -> i32 {
+     let delta = i64::from(delta);
+-    let grown = (delta + 1).max(delta * i64::from(params::aspiration_growth()) / 100);
++    let grown = (delta + 2).max(delta * i64::from(params::aspiration_growth()) / 100);
+     i32::try_from(grown).unwrap_or(i32::MAX)
+ }
+ 

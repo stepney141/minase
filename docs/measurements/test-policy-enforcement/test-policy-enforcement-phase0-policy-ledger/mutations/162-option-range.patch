@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/params.rs
++++ b/crates/minase/src/search/params.rs
+@@ -41,7 +41,7 @@
+         pub(crate) fn set(name: &str, value: i32) -> Result<(), Error> {
+             match name {
+                 $(stringify!($name) => {
+-                    if !($min..=$max).contains(&value) {
++                    if !($min..=($max + 1)).contains(&value) {
+                         return Err(Error::OutOfRange {
+                             name: stringify!($name), value, min: $min, max: $max,
+                         });

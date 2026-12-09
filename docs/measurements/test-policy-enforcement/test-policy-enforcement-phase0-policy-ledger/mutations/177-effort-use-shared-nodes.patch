@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/deepening.rs
++++ b/crates/minase/src/search/alphabeta/deepening.rs
+@@ -352,7 +352,7 @@
+                 .expect("a completed best move must have root move statistics");
+             let best_move_effort = best_move_effort_factor(
+                 best_move_nodes,
+-                searcher.nodes,
++                shared.nodes(),
+                 coefficients.best_move_effort,
+             );
+             let time_ms = iteration_budgets.scale(

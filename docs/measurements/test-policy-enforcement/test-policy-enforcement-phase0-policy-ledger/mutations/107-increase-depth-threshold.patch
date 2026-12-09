@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/time.rs
++++ b/crates/minase/src/search/alphabeta/time.rs
+@@ -130,7 +130,7 @@
+ /// 早期停止の対象とする、負け側の詰みまでの手数。
+ const EARLY_STOP_MATED_IN: i32 = 2;
+ /// increaseDepthで深さを増やしてよい経過時間の上限。hardで抑える前の時間に対する百分率。
+-const INCREASE_DEPTH_THRESHOLD_PERCENT: u128 = 50;
++const INCREASE_DEPTH_THRESHOLD_PERCENT: u128 = 51;
+ /// 百分率の尺度。
+ const PERCENT_SCALE: u128 = 100;
+ 

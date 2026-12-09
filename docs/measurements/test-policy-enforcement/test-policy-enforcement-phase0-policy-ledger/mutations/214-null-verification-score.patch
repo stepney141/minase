@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/negamax.rs
++++ b/crates/minase/src/search/alphabeta/negamax.rs
+@@ -358,7 +358,7 @@
+                     self.search_null_move_verification(position, child_depth, beta, ply)?;
+                 if verification >= beta {
+                     self.prior_nmp_fail_high[ply as usize] += 1;
+-                    return Some(null_move_cutoff_score(score, beta));
++                    return Some(null_move_cutoff_score(verification, beta));
+                 }
+             }
+         }

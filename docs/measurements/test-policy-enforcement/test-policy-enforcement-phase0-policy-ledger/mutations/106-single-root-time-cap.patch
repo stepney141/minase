@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/time.rs
++++ b/crates/minase/src/search/alphabeta/time.rs
+@@ -121,7 +121,7 @@
+ const BEST_MOVE_EFFORT_FACTOR_MAX: i64 = 838;
+ 
+ /// 根の候補が1手のときの時間上限。Stockfish `src/search.cpp:615-617`に合わせる。
+-const SINGLE_ROOT_MOVE_TIME_CAP_MS: u128 = 500;
++const SINGLE_ROOT_MOVE_TIME_CAP_MS: u128 = 501;
+ /// 秒読みが0の時計で、先読みを使う対局のsoftに加える割合。
+ /// Stockfish `src/timeman.cpp:164-165`に合わせる。
+ const PONDER_SOFT_INCREASE_PERCENT: u128 = 25;

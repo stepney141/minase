@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/pruning.rs
++++ b/crates/minase/src/search/alphabeta/pruning.rs
+@@ -232,7 +232,7 @@
+ /// 深さは16で切り詰める（src/search.cpp:55-58）。
+ pub(super) fn history_lmr_divisor(depth: u32) -> i32 {
+     let depth = i64::from(depth.min(16));
+-    i32::try_from(3000 + 7 * (depth - 8) * (depth - 8))
++    i32::try_from(3150 + 7 * (depth - 8) * (depth - 8))
+         .expect("history lmrDepth divisor must fit i32")
+ }
+ 

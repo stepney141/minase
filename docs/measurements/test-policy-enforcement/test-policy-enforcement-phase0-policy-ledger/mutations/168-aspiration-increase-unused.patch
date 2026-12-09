@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/root.rs
++++ b/crates/minase/src/search/alphabeta/root.rs
+@@ -74,7 +74,7 @@
+         iteration_depth
+             .saturating_sub(self.failed_high_count)
+             .saturating_sub(self.recovery)
+-            .saturating_sub(increase_depth_reduction(search_again_counter))
++            .saturating_sub(increase_depth_reduction(search_again_counter) * 0)
+             .max(MIN_ASPIRATION_WINDOW_DEPTH)
+     }
+ 

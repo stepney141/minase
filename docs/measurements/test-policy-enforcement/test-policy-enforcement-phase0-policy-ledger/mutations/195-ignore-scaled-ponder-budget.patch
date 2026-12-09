@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/deepening.rs
++++ b/crates/minase/src/search/alphabeta/deepening.rs
+@@ -86,7 +86,7 @@
+             .base
+             .expect("instability scaling requires a time budget");
+         let time_ms = scaled_soft_millis(base.soft, factors, root_move_count);
+-        self.current = Some(scaled_time_budget(base, time_ms));
++        self.current = Some(scaled_time_budget(base, base.soft.as_millis()));
+         time_ms
+     }
+ 

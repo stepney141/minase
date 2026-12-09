@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/root.rs
++++ b/crates/minase/src/search/alphabeta/root.rs
+@@ -123,7 +123,7 @@
+     /// （Stockfish `src/search.cpp:1474-1501`）。
+     pub(super) fn update(&mut self, nodes: u64, value: i32) {
+         let weight = i64::from(root_move_weight(nodes, self.effort));
+-        self.effort += nodes;
++        self.effort = nodes;
+ 
+         let signed_value = i64::from(value);
+         let signed_square = signed_value * signed_value.abs();

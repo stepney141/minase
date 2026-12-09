@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/deepening.rs
++++ b/crates/minase/src/search/alphabeta/deepening.rs
+@@ -129,7 +129,7 @@
+     assert!(worker_index > 0, "auxiliary worker index must be positive");
+     let period = 2 + ((worker_index - 1) % 4) as u32;
+     (1..=depth_limit)
+-        .filter(move |&depth| depth == 1 || (depth - 1) % period == 0 || depth == depth_limit)
++        .filter(move |&depth| depth == 1 || (depth - 1) % period == 0)
+ }
+ 
+ /// 主ワーカーの反復深化を実行し、窓内で深さを完了するごとに進捗イベントを送る。

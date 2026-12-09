@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/negamax.rs
++++ b/crates/minase/src/search/alphabeta/negamax.rs
+@@ -1044,7 +1044,7 @@
+ 
+ /// 最善値が負の詰み帯と専用の帯を脱した後だけ、後続の静かな手と捕獲手の枝刈りを許す。
+ pub(super) fn can_prune_moves(best_score: i32) -> bool {
+-    best_score > -REPETITION_BAND_START
++    best_score >= -INFINITY
+ }
+ 
+ /// null moveによる打ち切りでは、詰み帯と専用の帯の見込みを確定値として返さず、βを返す。

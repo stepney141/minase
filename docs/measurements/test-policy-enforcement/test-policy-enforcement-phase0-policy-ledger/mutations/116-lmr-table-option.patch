@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/pruning.rs
++++ b/crates/minase/src/search/alphabeta/pruning.rs
+@@ -119,7 +119,7 @@
+ pub(super) fn lmr_table() -> &'static [[u16; LMR_MOVE_COUNT]; MAX_PLY as usize + 1] {
+     static TABLE: OnceLock<[[u16; LMR_MOVE_COUNT]; MAX_PLY as usize + 1]> = OnceLock::new();
+     TABLE.get_or_init(|| {
+-        let divisor = params::lmr_divisor();
++        let divisor = 147;
+         let mut table = [[0; LMR_MOVE_COUNT]; MAX_PLY as usize + 1];
+         for (depth, row) in table.iter_mut().enumerate().skip(1) {
+             for (index, value) in row.iter_mut().enumerate().skip(1) {

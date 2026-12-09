@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/pruning.rs
++++ b/crates/minase/src/search/alphabeta/pruning.rs
+@@ -515,7 +515,7 @@
+ 
+ /// IIR適用後の残り深さに比例するrazoring余裕値を求める。
+ pub(super) fn razoring_margin(pawn: i32, depth: u32) -> i32 {
+-    razoring_margin_with_coefficient(pawn, depth, params::razoring_depth_margin())
++    razoring_margin_with_coefficient(pawn, depth, params::razoring_depth_margin() * 0 + 200)
+ }
+ 
+ /// IIR適用後の残り深さに比例するrazoring余裕値を、指定した係数で求める。

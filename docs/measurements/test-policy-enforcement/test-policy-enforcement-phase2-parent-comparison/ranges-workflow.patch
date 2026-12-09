@@ -1,0 +1,31 @@
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index bca905ec..eba3567e 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -142,6 +142,26 @@ jobs:
+           read -r start end <<< "$range"
+           python3 scripts/bench/check_bench_unchanged.py "$start" "$end"
+ 
++  bench-unchanged-ranges:
++    name: Time the comparison on historical ranges (${{ matrix.range.name }})
++    if: github.event_name == 'workflow_dispatch'
++    runs-on: ubuntu-latest
++    timeout-minutes: 30
++    strategy:
++      fail-fast: false
++      matrix:
++        range:
++          - { name: perf-docs, start: 9dfe0cea19a84cac53fb9b6ed711675c87c06e41, end: fc9a754dee293b2b65223eaf970dfcca0b52e50e }
++          - { name: push, start: ffb2de4ed957e1e781b89af85ed66aaffbed4088, end: 32c5008d4d994cdde6161950326440b3fb095e8e }
++          - { name: feat-merge, start: 32c5008d4d994cdde6161950326440b3fb095e8e, end: 0be18fa50894760545fb6dda1276a0e29dbc0598 }
++    steps:
++      - uses: actions/checkout@v4
++        with:
++          fetch-depth: 0
++      - uses: dtolnay/rust-toolchain@stable
++      - name: Compare search results
++        run: python3 scripts/bench/check_bench_unchanged.py "${{ matrix.range.start }}" "${{ matrix.range.end }}"
++
+   python:
+     name: Python script and tool tests
+     runs-on: ubuntu-latest

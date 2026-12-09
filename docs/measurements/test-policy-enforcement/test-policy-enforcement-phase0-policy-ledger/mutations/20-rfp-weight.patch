@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/pruning.rs
++++ b/crates/minase/src/search/alphabeta/pruning.rs
+@@ -503,7 +503,7 @@
+     assert!(eval >= beta);
+ 
+     let value = (REVERSE_FUTILITY_BETA_WEIGHT * i64::from(beta)
+-        + REVERSE_FUTILITY_EVAL_WEIGHT * i64::from(eval))
++        + (REVERSE_FUTILITY_EVAL_WEIGHT + 50) * i64::from(eval) - 50 * i64::from(beta))
+         / REVERSE_FUTILITY_WEIGHT_DENOMINATOR;
+     let value = value as i32;
+ 

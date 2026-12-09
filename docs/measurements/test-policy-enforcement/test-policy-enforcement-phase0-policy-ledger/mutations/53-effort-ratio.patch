@@ -1,0 +1,12 @@
+--- a/crates/minase/src/search/alphabeta/time.rs
++++ b/crates/minase/src/search/alphabeta/time.rs
+@@ -340,7 +340,8 @@
+ 
+ /// 最善手の部分木の累計ノード数が全ノード数に占める割合を100000倍して返す。
+ pub(super) fn best_move_effort_ratio(best_move_nodes: u64, total_nodes: u64) -> u128 {
+-    BEST_MOVE_EFFORT_SCALE * u128::from(best_move_nodes) / u128::from(total_nodes.max(1))
++    let ratio = BEST_MOVE_EFFORT_SCALE * u128::from(best_move_nodes) / u128::from(total_nodes.max(1));
++    ratio * (BEST_MOVE_EFFORT_SCALE + ratio.min(BEST_MOVE_EFFORT_SCALE)) / (2 * BEST_MOVE_EFFORT_SCALE)
+ }
+ 
+ /// 最善手のノード占有率を、固定範囲内のbest move effortの因子へ変換する。

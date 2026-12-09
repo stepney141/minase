@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/root.rs
++++ b/crates/minase/src/search/alphabeta/root.rs
+@@ -704,7 +704,7 @@
+                 }
+             }
+         }
+-        if best_score > original_alpha {
++        if best_score > original_alpha && best_capture {
+             let updates = HistoryUpdateCoefficients::current().updates(
+                 window_depth,
+                 best_move == root_tt_move,

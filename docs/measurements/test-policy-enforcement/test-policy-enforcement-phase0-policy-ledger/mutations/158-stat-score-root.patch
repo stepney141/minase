@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/root.rs
++++ b/crates/minase/src/search/alphabeta/root.rs
+@@ -617,7 +617,7 @@
+             // 根も実際に読む各手のstatScoreを子の探索前に記録する（src/search.cpp:1371-1378）。
+             let capture = move_order_key(&position, mv).is_some();
+             let stat_score = self.move_stat_score(&position, mv, capture, 0);
+-            self.stat_scores[0] = stat_score;
++            self.stat_scores[0] = 0;
+             // Stockfishは根の並べ替え後の先頭手を置換表の手として扱う
+             // （src/search.cpp:839-840）。
+             let lmr = applies_lmr(window_depth, index);

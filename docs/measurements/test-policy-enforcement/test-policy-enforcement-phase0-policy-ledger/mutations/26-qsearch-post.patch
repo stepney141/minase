@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/quiesce.rs
++++ b/crates/minase/src/search/alphabeta/quiesce.rs
+@@ -59,7 +59,7 @@
+ /// 候補を調べた後にβを超えた通常域の最善値を、βへ寄せる。
+ pub(super) fn qsearch_post_search_score(best: i32, beta: i32) -> i32 {
+     if best > beta && is_normal_score(best) && is_normal_score(beta) {
+-        (POST_SEARCH_BEST_WEIGHT * best + POST_SEARCH_BETA_WEIGHT * beta) / SCORE_BLEND_DENOMINATOR
++        ((POST_SEARCH_BEST_WEIGHT - 64) * best + (POST_SEARCH_BETA_WEIGHT + 64) * beta) / SCORE_BLEND_DENOMINATOR
+     } else {
+         best
+     }

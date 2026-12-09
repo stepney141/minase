@@ -1,0 +1,23 @@
+--- a/crates/minase/src/search/alphabeta/negamax.rs
++++ b/crates/minase/src/search/alphabeta/negamax.rs
+@@ -990,6 +990,7 @@
+             )
+             .map(|value| -value)
+         };
++        let preliminary_score = score;
+         let mut research_depth = depth - 1;
+         let mut update_post_lmr = false;
+         if let Some(best) = lmr_best
+@@ -1038,7 +1039,11 @@
+         self.path_keys.pop();
+         self.path_moves.pop();
+         position.unmake_move(self.take_accumulator_move(ply + 1));
+-        score
++        if lmr_best.is_some() && research_depth > first_depth && score.is_some() && preliminary_score.is_some_and(|value| value > alpha) {
++            preliminary_score
++        } else {
++            score
++        }
+     }
+ }
+ 

@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/pruning.rs
++++ b/crates/minase/src/search/alphabeta/pruning.rs
+@@ -51,7 +51,7 @@
+ 
+ /// 置換表の打ち切りでcutNodeと値の方向の一致を要求する深さの上限。
+ /// Stockfishの`depth > 4`に対応する（src/search.cpp:899）。
+-const TT_CUTOFF_NODE_TYPE_MAX_DEPTH: u32 = 4;
++const TT_CUTOFF_NODE_TYPE_MAX_DEPTH: u32 = 5;
+ 
+ /// 零窓で置換表の値、深さ、種別、およびノードの種別が打ち切りを許すかを返す。
+ /// 深さはIIR適用前とし、`d_tt > d - [v <= beta]`を判定する（Stockfish src/search.cpp:894-899）。

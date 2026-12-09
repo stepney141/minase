@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/pruning.rs
++++ b/crates/minase/src/search/alphabeta/pruning.rs
+@@ -598,7 +598,7 @@
+ 
+ /// null moveを試すβの下限を、探索用の歩兵価値へ換算して返す。
+ pub(super) fn null_move_beta_minimum(pawn: i32) -> i32 {
+-    i32::try_from(-(i64::from(pawn) * NULL_MOVE_BETA_LIMIT / STOCKFISH_PAWN_VALUE))
++    i32::try_from(-(i64::from(pawn) * (NULL_MOVE_BETA_LIMIT + 200) / STOCKFISH_PAWN_VALUE))
+         .expect("converted null move beta minimum must fit in i32")
+ }
+ 

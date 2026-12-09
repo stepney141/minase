@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/negamax.rs
++++ b/crates/minase/src/search/alphabeta/negamax.rs
+@@ -590,7 +590,7 @@
+                     // 王手と判明していない手では、必要なときだけ同じ局面の王手判定を行う。
+                     let threshold = -see_margin(crate::eval::piece_values::pawn_value(), depth, 0);
+                     if gives_check != Some(false)
+-                        && see_not_pruned_at.is_none_or(|previous| threshold > previous)
++                        && see_not_pruned_at.is_none_or(|previous| threshold < previous)
+                         && !*royal_attacked.get_or_insert_with(|| royal_under_attack(position))
+                         && see_prunes(position, self.rules, mv, threshold)
+                         && *gives_check.get_or_insert_with(|| {

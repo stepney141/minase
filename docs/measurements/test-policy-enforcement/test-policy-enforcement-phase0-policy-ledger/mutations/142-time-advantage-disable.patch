@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/budget.rs
++++ b/crates/minase/src/search/budget.rs
+@@ -110,7 +110,7 @@
+         let soft_raw = remaining / self.moves_to_go(clock.ply)
+             + increment * self.increment_share as u128 / 100
+             + byoyomi * 8 * opening / 400;
+-        let soft_raw = if apply_time_advantage {
++        let soft_raw = if apply_time_advantage && self.time_advantage == 0 {
+             let opponent_remaining_ms = clock
+                 .opponent_remaining_ms
+                 .expect("time advantage clock must contain the opponent's remaining time");

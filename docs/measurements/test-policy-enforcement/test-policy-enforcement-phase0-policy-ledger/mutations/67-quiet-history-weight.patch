@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/ordering.rs
++++ b/crates/minase/src/search/alphabeta/ordering.rs
+@@ -617,7 +617,7 @@
+ 
+         if (ply as usize) < LOW_PLY_HISTORY_PLY_COUNT {
+             let low_ply = &mut self.low_ply_history[ply as usize][from][to];
+-            let update = scaled_history_value(bonus, 712);
++            let update = scaled_history_value(bonus, 768);
+             *low_ply = history_gravity(i32::from(*low_ply), update, LOW_PLY_HISTORY_LIMIT) as i16;
+         }
+ 

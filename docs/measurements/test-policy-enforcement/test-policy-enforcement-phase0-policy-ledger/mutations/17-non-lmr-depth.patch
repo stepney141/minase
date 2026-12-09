@@ -1,0 +1,10 @@
+--- a/crates/minase/src/search/alphabeta/pruning.rs
++++ b/crates/minase/src/search/alphabeta/pruning.rs
+@@ -959,6 +959,6 @@
+     has_tt_move: bool,
+     lmr_no_tt_move: i32,
+ ) -> u32 {
+-    let reduction = reduction + if has_tt_move { 0 } else { lmr_no_tt_move };
++    let reduction = reduction + if has_tt_move { 0 } else { lmr_no_tt_move * 3 / 2 };
+     normal.saturating_sub(u32::from(reduction > 511) + u32::from(reduction > 536 && normal > 2))
+ }

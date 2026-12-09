@@ -1,0 +1,10 @@
+diff --git a/scripts/bench/bench_usi.py b/scripts/bench/bench_usi.py
+index 835a0ed9..852db012 100644
+--- a/scripts/bench/bench_usi.py
++++ b/scripts/bench/bench_usi.py
+@@ -64,3 +64,5 @@ def key_value_fields(line):
+             raise ValueError(f"invalid or duplicate key=value field: {token}")
+         fields[key] = value
+     return fields
++
++# Bench command helpers use the USI protocol.

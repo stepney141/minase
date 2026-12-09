@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/negamax.rs
++++ b/crates/minase/src/search/alphabeta/negamax.rs
+@@ -1081,7 +1081,7 @@
+ /// 通常深さでの零窓の再探索は親の値の否定（1410〜1420行）、全窓の再探索は偽（1442〜1455行）とする。
+ pub(super) fn child_cut_node(search: ChildSearch, parent_cut_node: bool) -> bool {
+     match search {
+-        ChildSearch::NullMove => false,
++        ChildSearch::NullMove => parent_cut_node,
+         ChildSearch::First { pv_node: true } => false,
+         ChildSearch::First { pv_node: false } => !parent_cut_node,
+         ChildSearch::Later { depth } if depth >= 2 => true,

@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/root.rs
++++ b/crates/minase/src/search/alphabeta/root.rs
+@@ -222,7 +222,7 @@
+             .delta
+             .expect("an aspiration retry must have a half-width");
+         self.set_bounds(
+-            (i64::from(self.beta) - i64::from(delta)).max(i64::from(self.alpha)),
++            (i64::from(self.beta) - i64::from(delta)).min(i64::from(self.alpha)),
+             i64::from(score) + i64::from(delta),
+         );
+         self.delta = Some(grow_aspiration_delta(delta));

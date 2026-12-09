@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/pruning.rs
++++ b/crates/minase/src/search/alphabeta/pruning.rs
+@@ -224,7 +224,7 @@
+ ///
+ /// 閾値の形と厳密な不等号はStockfishに従う（src/search.cpp:1229-1235）。
+ pub(super) fn continuation_history_prunes(history: i32, depth: u32, coefficient: i32) -> bool {
+-    i64::from(history) < -i64::from(coefficient) * i64::from(depth)
++    i64::from(history) < -i64::from(coefficient) * i64::from(depth) * 3 / 2
+ }
+ 
+ /// 静かな手の枝刈り用lmrDepthへhistoryを加えるときの除数を返す。

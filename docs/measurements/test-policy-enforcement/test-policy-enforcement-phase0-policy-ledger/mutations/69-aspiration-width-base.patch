@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/root.rs
++++ b/crates/minase/src/search/alphabeta/root.rs
+@@ -254,7 +254,7 @@
+     worker_index: usize,
+ ) -> i32 {
+     let pawn = i64::from(pawn);
+-    let constant_term = pawn * i64::from(aspiration_delta) / 100;
++    let constant_term = pawn * i64::from(aspiration_delta) / 125;
+     let score_term =
+         i64::from(aspiration_score_width) * signed_square_average.abs() / (10_000 * pawn);
+     let worker_term = (worker_index % 8) as i64 * pawn / 208;

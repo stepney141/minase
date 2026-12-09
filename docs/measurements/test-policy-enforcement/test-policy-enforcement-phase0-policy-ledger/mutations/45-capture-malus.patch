@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/ordering.rs
++++ b/crates/minase/src/search/alphabeta/ordering.rs
+@@ -285,7 +285,7 @@
+ 
+     /// 探索済みの捕獲手へ与える減点の絶対値を返す（Stockfish src/search.cpp:2037-2042）。
+     pub(super) fn capture_malus(self) -> i32 {
+-        scaled_history_value(self.malus, 1489)
++        scaled_history_value(self.malus, 1536)
+     }
+ 
+     /// 探索済みの静かな手へ与える減点の逓減前の値を返す。

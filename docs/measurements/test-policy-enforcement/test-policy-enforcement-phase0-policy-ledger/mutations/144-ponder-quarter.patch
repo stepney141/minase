@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/time.rs
++++ b/crates/minase/src/search/alphabeta/time.rs
+@@ -408,7 +408,7 @@
+     let soft_ms = base.soft.as_millis();
+     scaled_time_budget(
+         base,
+-        soft_ms + soft_ms * PONDER_SOFT_INCREASE_PERCENT / PERCENT_SCALE,
++        soft_ms + soft_ms * (PONDER_SOFT_INCREASE_PERCENT + 5) / PERCENT_SCALE,
+     )
+ }
+ 

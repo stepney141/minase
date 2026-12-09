@@ -1,0 +1,10 @@
+--- a/crates/minase/src/search/alphabeta/negamax.rs
++++ b/crates/minase/src/search/alphabeta/negamax.rs
+@@ -303,7 +303,6 @@
+                     correction,
+                 )
+                 >= beta
+-            && !*royal_attacked.get_or_insert_with(|| royal_under_attack(position))
+             && tt_capture
+                 .get_or_init(|| self.legal_tt_capture(position, tt_move))
+                 .is_none_or(|capture| capture)

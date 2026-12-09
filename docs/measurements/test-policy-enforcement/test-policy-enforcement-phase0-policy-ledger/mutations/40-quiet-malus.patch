@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/ordering.rs
++++ b/crates/minase/src/search/alphabeta/ordering.rs
+@@ -290,7 +290,7 @@
+ 
+     /// 探索済みの静かな手へ与える減点の逓減前の値を返す。
+     pub(super) fn quiet_malus(self) -> i32 {
+-        scaled_history_value(self.malus, 1159)
++        scaled_history_value(self.malus, 1200)
+     }
+ 
+     /// 探索済みの静かな手1つ分を逓減した値を返す（Stockfish src/search.cpp:2018-2022）。

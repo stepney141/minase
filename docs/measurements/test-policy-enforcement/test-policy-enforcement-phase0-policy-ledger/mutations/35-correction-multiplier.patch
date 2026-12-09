@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/correction.rs
++++ b/crates/minase/src/search/alphabeta/correction.rs
+@@ -485,7 +485,7 @@
+ }
+ 
+ fn scaled_update_bonus(bonus: i32, multiplier: i32) -> i32 {
+-    (i64::from(bonus) * i64::from(multiplier) / UPDATE_MULTIPLIER_DENOMINATOR)
++    (i64::from(bonus) * i64::from(multiplier) / (UPDATE_MULTIPLIER_DENOMINATOR + 16))
+         .clamp(i64::from(-CORRECTION_LIMIT), i64::from(CORRECTION_LIMIT)) as i32
+ }
+ 

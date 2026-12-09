@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/ordering.rs
++++ b/crates/minase/src/search/alphabeta/ordering.rs
+@@ -430,7 +430,7 @@
+ /// 積は`i64`で計算し、整数除算は0方向へ丸める（src/search.cpp:1371-1373）。
+ pub(super) fn capture_stat_score(captured_value: i32, pawn: i32, capture_history: i32) -> i32 {
+     let stockfish_value = i64::from(captured_value) * 208 / i64::from(pawn);
+-    let score = 873 * stockfish_value / 128 + i64::from(capture_history);
++    let score = 896 * stockfish_value / 128 + i64::from(capture_history);
+     i32::try_from(score).expect("capture statScore must fit i32")
+ }
+ 

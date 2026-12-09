@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/root.rs
++++ b/crates/minase/src/search/alphabeta/root.rs
+@@ -430,7 +430,7 @@
+                 previous.first()
+             };
+             self.seek_mate = is_seek_mate(
+-                prev.map(|line| line.score),
++                prev.map(|line| self.root_move_stats.iter().find(|(mv, _)| *mv == line.mv).and_then(|(_, stats)| stats.averages).map_or(line.score, |(average, _)| average)),
+                 iteration_depth,
+                 crate::eval::piece_values::pawn_value(),
+             );

@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/root.rs
++++ b/crates/minase/src/search/alphabeta/root.rs
+@@ -231,7 +231,7 @@
+     /// 64ビット整数で求めた端を正規化して保持する。
+     fn set_bounds(&mut self, alpha: i64, beta: i64) {
+         let band_start = i64::from(REPETITION_BAND_START);
+-        self.alpha = if alpha <= -band_start {
++        self.alpha = if alpha <= -2 * band_start {
+             -INFINITY
+         } else {
+             i32::try_from(alpha).expect("finite aspiration alpha remains in the ordinary band")

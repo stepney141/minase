@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/ordering.rs
++++ b/crates/minase/src/search/alphabeta/ordering.rs
+@@ -202,7 +202,7 @@
+             position,
+             generator.rules(),
+             mv,
+-            -i32::try_from(i64::from(crate::eval::piece_values::pawn_value()) * 75 / 208)
++            -i32::try_from(i64::from(crate::eval::piece_values::pawn_value()) * 64 / 208)
+                 .expect("ordering check SEE margin must fit i32"),
+         )
+ }

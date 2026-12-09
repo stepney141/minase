@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/root.rs
++++ b/crates/minase/src/search/alphabeta/root.rs
+@@ -30,7 +30,7 @@
+ const ROOT_MOVE_AVERAGE_SCALE: u32 = 32;
+ /// 根の手の重みで、更新前の累計ノード数に掛ける比3/2の分子
+ /// （Stockfish `src/search.cpp:1481`）。
+-const ROOT_MOVE_EFFORT_RATIO_NUMERATOR: u32 = 3;
++const ROOT_MOVE_EFFORT_RATIO_NUMERATOR: u32 = 4;
+ /// 根の手の重みで、今回のノード数に掛ける比3/2の分母
+ /// （Stockfish `src/search.cpp:1482`）。
+ const ROOT_MOVE_EFFORT_RATIO_DENOMINATOR: u32 = 2;

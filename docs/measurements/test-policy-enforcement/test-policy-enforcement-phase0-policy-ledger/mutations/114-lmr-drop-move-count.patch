@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/pruning.rs
++++ b/crates/minase/src/search/alphabeta/pruning.rs
+@@ -793,7 +793,7 @@
+             _ => 0,
+         };
+         let mut r = r_pre + i64::from(self.lmr_offset)
+-            - i64::from(self.lmr_move_count) * (c.index as i64 + 1)
++            - i64::from(self.lmr_move_count) * 0
+             + history;
+         if c.tt_pv {
+             r -= i64::from(self.lmr_tt_pv_base)

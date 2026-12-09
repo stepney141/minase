@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/pruning.rs
++++ b/crates/minase/src/search/alphabeta/pruning.rs
+@@ -831,7 +831,7 @@
+         }
+         if all_node {
+             // 分母の定数105は268/256の換算値（Stockfish src/search.cpp:1387-1388）。
+-            r += r * i64::from(self.lmr_all_node) / (100 * i64::from(c.depth) + 105);
++            r += r * i64::from(self.lmr_all_node) / (100 * i64::from(c.depth) + 125);
+         }
+         if let Some(gives_check) = c.seek_mate_gives_check
+             && r > 0

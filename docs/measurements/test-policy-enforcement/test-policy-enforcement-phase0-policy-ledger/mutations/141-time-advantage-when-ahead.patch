@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/budget.rs
++++ b/crates/minase/src/search/budget.rs
+@@ -38,7 +38,7 @@
+     );
+     let remaining = u128::from(remaining_ms);
+     let opponent = u128::from(opponent_remaining_ms);
+-    let difference = opponent.saturating_sub(remaining);
++    let difference = opponent.abs_diff(remaining);
+     1000 - time_advantage * difference / (remaining + opponent + 1)
+ }
+ 

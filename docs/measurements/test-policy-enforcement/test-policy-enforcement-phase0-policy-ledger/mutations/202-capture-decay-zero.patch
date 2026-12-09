@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/capture_history.rs
++++ b/crates/minase/src/search/alphabeta/capture_history.rs
+@@ -52,7 +52,7 @@
+     /// `percent`は探索係数の契約どおり0〜100とし、積は`i32`で求める。
+     pub(super) fn decay(&mut self, percent: i32) {
+         for value in &mut self.values {
+-            *value = (i32::from(*value) * percent / 100) as i16;
++            *value = (i32::from(*value) * percent.max(1) / 100) as i16;
+         }
+     }
+ 

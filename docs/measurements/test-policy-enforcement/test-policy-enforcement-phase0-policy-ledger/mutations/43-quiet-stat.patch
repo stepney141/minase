@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/ordering.rs
++++ b/crates/minase/src/search/alphabeta/ordering.rs
+@@ -420,7 +420,7 @@
+     continuation_one: i32,
+     continuation_two: i32,
+ ) -> i32 {
+-    let score = 2252_i64 * i64::from(butterfly)
++    let score = 2304_i64 * i64::from(butterfly)
+         + 1126_i64 * i64::from(continuation_one)
+         + 1093_i64 * i64::from(continuation_two);
+     i32::try_from(score / 1024).expect("quiet statScore must fit i32")

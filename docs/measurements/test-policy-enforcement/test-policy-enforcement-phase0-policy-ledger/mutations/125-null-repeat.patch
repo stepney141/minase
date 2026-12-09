@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/negamax.rs
++++ b/crates/minase/src/search/alphabeta/negamax.rs
+@@ -324,7 +324,7 @@
+         // Stockfish src/search.cpp:1037-1076。王駒への利きは、ほかの条件がすべて成立した後に調べる。
+         let null_move_coefficients = NullMoveCoefficients::current();
+         if cut_node
+-            && self.null_move_ply != Some(ply)
++            && (self.null_move_ply != Some(ply) || ply > 0)
+             && window_outside_bands
+             && has_non_royal_piece
+             && self.nmp_min_ply.is_none_or(|minimum| ply >= minimum)

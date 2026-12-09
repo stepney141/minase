@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/ordering.rs
++++ b/crates/minase/src/search/alphabeta/ordering.rs
+@@ -621,7 +621,7 @@
+             *low_ply = history_gravity(i32::from(*low_ply), update, LOW_PLY_HISTORY_LIMIT) as i16;
+         }
+ 
+-        self.update_continuation(ply, piece, mv, scaled_history_value(bonus, 750));
++        let _ = (ply, piece, mv);
+ 
+         let pawn_update = scaled_history_value(bonus, if bonus > -4 { 1104 } else { 459 });
+         self.pawn_history

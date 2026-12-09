@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/pruning.rs
++++ b/crates/minase/src/search/alphabeta/pruning.rs
+@@ -583,7 +583,7 @@
+         beta: i32,
+         pawn: i32,
+     ) -> u32 {
+-        let extra = (((i64::from(static_eval) - i64::from(beta))
++        let extra = (((i64::from(static_eval) - i64::from(beta)).abs()
+             * i64::from(self.null_move_eval_scale)
+             / 100)
+             / (2 * i64::from(pawn)))

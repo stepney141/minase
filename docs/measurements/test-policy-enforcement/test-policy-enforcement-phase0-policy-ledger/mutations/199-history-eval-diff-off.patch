@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/ordering.rs
++++ b/crates/minase/src/search/alphabeta/ordering.rs
+@@ -395,7 +395,7 @@
+     let delta = (-(previous + current)).clamp(-189, 194) + 60;
+     EvalDifferenceHistoryUpdates {
+         delta: i32::try_from(delta).expect("static evaluation difference must fit i32"),
+-        butterfly: i32::try_from(delta * i64::from(history_eval_diff))
++        butterfly: i32::try_from(delta * i64::from(history_eval_diff) * 0)
+             .expect("evaluation-difference butterfly update must fit i32"),
+         pawn: i32::try_from(delta * 13).expect("evaluation-difference pawn update must fit i32"),
+     }

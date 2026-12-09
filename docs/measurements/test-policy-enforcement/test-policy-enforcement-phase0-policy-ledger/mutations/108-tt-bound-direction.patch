@@ -1,0 +1,14 @@
+--- a/crates/minase/src/search/alphabeta/pruning.rs
++++ b/crates/minase/src/search/alphabeta/pruning.rs
+@@ -70,9 +70,9 @@
+     };
+     let fail_high = value >= beta;
+     let required_bound = if fail_high {
++        Bound::Upper
++    } else {
+         Bound::Lower
+-    } else {
+-        Bound::Upper
+     };
+     !in_repetition_band(value)
+         && deep_enough

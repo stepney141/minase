@@ -1,0 +1,458 @@
+番号	ビルド	テスト	位置	エラー
+102	通常	search::alphabeta::tests::pruning::lmr_correction_adjustment_matches_numeric_examples	crates/minase/src/search/alphabeta/tests/pruning.rs:240:9	assertion `left == right` failed
+103	通常	search::alphabeta::tests::root::initial_aspiration_delta_adds_constant_and_absolute_score_terms	crates/minase/src/search/alphabeta/tests/root.rs:509:9	assertion `left == right` failed
+104	通常	search::alphabeta::tests::root::initial_aspiration_delta_worker_term_repeats_every_eight_workers	crates/minase/src/search/alphabeta/tests/root.rs:531:9	assertion `left == right` failed: worker=7
+105	通常	search::alphabeta::tests::team::auxiliary_depth_sequences_follow_the_worker_period_and_include_the_limit	crates/minase/src/search/alphabeta/tests/team.rs:237:9	assertion `left == right` failed: worker=1, limit=2
+106	通常	search::alphabeta::tests::time::single_root_move_caps_scaled_soft_time_after_factor_product	crates/minase/src/search/alphabeta/tests/time.rs:460:5	assertion `left == right` failed
+106	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	crates/minase/src/search/alphabeta/tests/tuning.rs:63:13	time instability integration (exit status: 101): 
+106	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	crates/minase/src/search/alphabeta/tests/time.rs:919:5	assertion `left == right` failed
+107	通常	search::alphabeta::tests::time::increase_depth_uses_half_of_unclamped_scaled_time_without_rounding	crates/minase/src/search/alphabeta/tests/time.rs:433:5	assertion failed: !should_increase_depth(Duration::from_millis(1500) + Duration::from_nanos(1),
+108	通常	search::alphabeta::tests::pruning::zero_window_tt_cutoff_matches_f5_examples	crates/minase/src/search/alphabeta/tests/pruning.rs:3408:9	assertion `left == right` failed: v=150, bound=Lower, d_tt=6, d=5, cutNode=true
+108	調整限定	search::alphabeta::tests::null_move::failed_verification_continues_outer_search_after_restoring_state	crates/minase/src/search/alphabeta/tests/null_move.rs:434:9	assertion `left == right` failed
+108	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	crates/minase/src/search/alphabeta/tests/tuning.rs:63:13	fixed shallow pruning behavior (exit status: 101): 
+108	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	crates/minase/src/search/alphabeta/tests/pruning.rs:3376:17	assertion `left == right` failed
+126	通常	search::alphabeta::tests::repetition_band::r1_repetition_band_null_move_cutoff_returns_beta_instead_of_a_win	crates/minase/src/search/alphabeta/tests/repetition_band.rs:447:9	assertion `left == right` failed
+142	通常	search::budget::tests::depth_and_node_limited_clocks_apply_time_advantage	crates/minase/src/search/budget/tests.rs:209:9	assertion `left == right` failed
+142	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	crates/minase/src/search/alphabeta/tests/tuning.rs:63:13	parameters (exit status: 101): 
+142	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	crates/minase/src/search/alphabeta/tests/tuning.rs:1102:18	assertion `left != right` failed: TimeAdvantage must affect its calculation
+48	通常	search::alphabeta::tests::time::falling_eval_factor_uses_one_truncating_division_and_fixed_bounds	crates/minase/src/search/alphabeta/tests/time.rs:213:5	assertion `left == right` failed
+48	通常	search::alphabeta::tests::time::falling_eval_ring_uses_previous_score_then_the_value_from_four_iterations_ago	crates/minase/src/search/alphabeta/tests/time.rs:502:5	assertion `left == right` failed
+49	通常	search::alphabeta::tests::time::best_move_stability_factor_uses_fixed_bounds_and_floor_division	crates/minase/src/search/alphabeta/tests/time.rs:250:5	assertion `left == right` failed
+50	通常	search::alphabeta::tests::time::best_move_stability_factor_uses_fixed_bounds_and_floor_division	crates/minase/src/search/alphabeta/tests/time.rs:254:5	assertion `left == right` failed
+50	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	crates/minase/src/search/alphabeta/tests/tuning.rs:63:13	time instability integration (exit status: 101): 
+50	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	crates/minase/src/search/alphabeta/tests/time.rs:870:5	assertion `left == right` failed
+51	通常	search::alphabeta::tests::time::best_move_change_accumulator_decays_before_adding_completed_changes	crates/minase/src/search/alphabeta/tests/time.rs:291:9	assertion `left == right` failed
+51	通常	search::alphabeta::tests::time::best_move_instability_factor_divides_by_workers_and_rounds_down	crates/minase/src/search/alphabeta/tests/time.rs:275:5	assertion `left == right` failed
+52	通常	search::alphabeta::tests::time::best_move_change_accumulator_decays_before_adding_completed_changes	crates/minase/src/search/alphabeta/tests/time.rs:291:9	assertion `left == right` failed
+53	通常	search::alphabeta::tests::time::best_move_effort_factor_uses_fixed_bounds_and_truncates_toward_zero	crates/minase/src/search/alphabeta/tests/time.rs:309:5	assertion `left == right` failed
+53	通常	search::alphabeta::tests::time::best_move_effort_ratio_scales_nodes_and_uses_one_for_zero_total	crates/minase/src/search/alphabeta/tests/time.rs:301:5	assertion `left == right` failed
+54	通常	search::alphabeta::tests::time::best_move_effort_factor_uses_fixed_bounds_and_truncates_toward_zero	crates/minase/src/search/alphabeta/tests/time.rs:309:5	assertion `left == right` failed
+54	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	crates/minase/src/search/alphabeta/tests/tuning.rs:63:13	parameters (exit status: 101): 
+54	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	crates/minase/src/search/alphabeta/tests/tuning.rs:1102:18	assertion `left != right` failed: TimeEffortIntercept must affect its calculation
+55	通常	search::budget::tests::depth_and_node_limited_clocks_apply_time_advantage	crates/minase/src/search/budget/tests.rs:209:9	assertion `left == right` failed
+23	通常	search::alphabeta::tests::late_move::late_move_limits_follow_quadratic_depth_rule	crates/minase/src/search/alphabeta/tests/late_move.rs:93:9	assertion `left == right` failed: depth=2, improving=true
+23	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	crates/minase/src/search/alphabeta/tests/tuning.rs:63:13	lmp base (exit status: 101): 
+23	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	crates/minase/src/search/alphabeta/tests/tuning.rs:1222:9	assertion `left == right` failed
+25	通常	search::alphabeta::tests::lazy_accumulators::lazy_accumulator_skips_tt_static_eval_when_stand_pat_cuts_off	crates/minase/src/search/alphabeta/tests/lazy_accumulators.rs:56:13	assertion `left == right` failed
+25	通常	search::alphabeta::tests::quiesce::qsearch_entry_cutoff_score_blends_toward_beta	crates/minase/src/search/alphabeta/tests/quiesce.rs:12:5	assertion `left == right` failed
+25	通常	search::alphabeta::tests::quiesce::quiescence_tt_cutoff_requires_a_zero_window	crates/minase/src/search/alphabeta/tests/quiesce.rs:554:9	assertion `left == right` failed
+25	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	crates/minase/src/search/alphabeta/tests/tuning.rs:63:13	fixed correction behavior (exit status: 101): 
+25	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	crates/minase/src/search/alphabeta/tests/quiesce.rs:743:9	assertion `left == right` failed
+26	通常	search::alphabeta::tests::quiesce::qsearch_post_search_score_blends_only_strict_fail_highs	crates/minase/src/search/alphabeta/tests/quiesce.rs:20:5	assertion `left == right` failed
+26	通常	search::alphabeta::tests::quiesce::quiescence_post_search_fail_high_blends_return_and_stored_value	crates/minase/src/search/alphabeta/tests/quiesce.rs:958:9	assertion `left == right` failed
+27	通常	search::alphabeta::tests::root::initial_aspiration_delta_adds_constant_and_absolute_score_terms	crates/minase/src/search/alphabeta/tests/root.rs:509:9	assertion `left == right` failed
+27	通常	search::alphabeta::tests::root::initial_aspiration_delta_uses_i64_for_largest_valid_products	crates/minase/src/search/alphabeta/tests/root.rs:555:5	assertion `left == right` failed
+28	調整限定	search::alphabeta::tests::root::aspiration_alternating_edge_scores_eventually_fall_inside_the_window	crates/minase/src/search/alphabeta/tests/pruning.rs:43:5	search::alphabeta::tests::root::aspiration_alternating_edge_scores_eventually_fall_inside_the_window:
+28	調整限定	search::alphabeta::tests::root::aspiration_alternating_edge_scores_eventually_fall_inside_the_window	crates/minase/src/search/alphabeta/tests/root.rs:835:5	assertion `left == right` failed
+28	調整限定	search::alphabeta::tests::root::aspiration_growth_increases_small_deltas	crates/minase/src/search/alphabeta/tests/pruning.rs:43:5	search::alphabeta::tests::root::aspiration_growth_increases_small_deltas:
+28	調整限定	search::alphabeta::tests::root::aspiration_growth_increases_small_deltas	crates/minase/src/search/alphabeta/tests/root.rs:572:9	assertion `left == right` failed
+01	通常	search::alphabeta::tests::pruning::seek_mate_threshold_matches_numeric_examples	crates/minase/src/search/alphabeta/tests/pruning.rs:75:13	assertion failed: is_seek_mate(Some(sign * threshold), depth, 100)
+01	通常	search::alphabeta::tests::root::iteration_sets_seek_mate_from_previous_score_before_window_research	crates/minase/src/search/alphabeta/tests/root.rs:211:13	assertion `left == right` failed: depth=5, prev=Some(4591)
+02	通常	search::alphabeta::tests::pruning::seek_mate_null_move_reduction_subtracts_half_of_total	crates/minase/src/search/alphabeta/tests/pruning.rs:90:9	assertion `left == right` failed
+03	通常	search::alphabeta::tests::pruning::razoring_margin_matches_numeric_examples	crates/minase/src/search/alphabeta/tests/pruning.rs:98:9	assertion `left == right` failed
+03	調整限定	search::alphabeta::tests::pruning::correction_can_prevent_reverse_futility_and_razoring	crates/minase/src/search/alphabeta/tests/pruning.rs:43:5	search::alphabeta::tests::pruning::correction_can_prevent_reverse_futility_and_razoring:
+03	調整限定	search::alphabeta::tests::pruning::correction_can_prevent_reverse_futility_and_razoring	crates/minase/src/search/alphabeta/tests/pruning.rs:3208:21	補正により通常探索へ進む
+03	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	crates/minase/src/search/alphabeta/tests/tuning.rs:63:13	razoring depth margin (exit status: 101): 
+03	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	crates/minase/src/search/alphabeta/tests/tuning.rs:1174:5	assertion failed: run_negamax(&board, depth, alpha, alpha + 1, 0, &small_tt()).1 > 0
+04	通常	search::alphabeta::tests::pruning::lmr_correction_adjustment_precedes_all_node_scaling	crates/minase/src/search/alphabeta/tests/pruning.rs:276:5	assertion `left == right` failed
+04	通常	search::alphabeta::tests::pruning::lmr_history_and_alpha_eval_respect_eligibility	crates/minase/src/search/alphabeta/tests/pruning.rs:1035:9	assertion `left == right` failed
+04	通常	search::alphabeta::tests::pruning::lmr_reduction_before_pruning_and_depth_match_numeric_examples	crates/minase/src/search/alphabeta/tests/pruning.rs:201:9	assertion `left == right` failed: base
+04	通常	search::alphabeta::tests::pruning::lmr_reduction_matches_f4_examples	crates/minase/src/search/alphabeta/tests/pruning.rs:700:9	assertion `left == right` failed: A
+04	通常	search::alphabeta::tests::pruning::lmr_stat_score_adjustment_matches_numeric_examples_and_precedes_all_node_scaling	crates/minase/src/search/alphabeta/tests/pruning.rs:234:5	assertion `left == right` failed
+04	通常	search::alphabeta::tests::pruning::lmr_targets_capture_killer_and_late_tt_moves_with_fixed_coefficients	crates/minase/src/search/alphabeta/tests/pruning.rs:465:9	assertion `left == right` failed: capture
+04	通常	search::alphabeta::tests::pruning::non_lmr_depth_matches_f4_examples	crates/minase/src/search/alphabeta/tests/pruning.rs:979:9	assertion `left == right` failed: N
+04	通常	search::alphabeta::tests::pruning::seek_mate_check_adjustment_follows_all_node_term	crates/minase/src/search/alphabeta/tests/pruning.rs:877:5	assertion `left == right` failed
+04	通常	search::alphabeta::tests::pruning::seek_mate_check_adjusts_positive_lmr_reduction_by_one_quarter	crates/minase/src/search/alphabeta/tests/pruning.rs:758:9	assertion `left == right` failed: reduction=400, gives_check=None
+04	通常	search::alphabeta::tests::pruning::seek_mate_check_and_no_tt_move_increment_have_distinct_depth_boundaries	crates/minase/src/search/alphabeta/tests/pruning.rs:793:9	assertion `left == right` failed
+04	調整限定	search::alphabeta::tests::pruning::search_uses_adjusted_lmr_depth_for_root_and_internal_moves	crates/minase/src/search/alphabeta/tests/pruning.rs:43:5	search::alphabeta::tests::pruning::search_uses_adjusted_lmr_depth_for_root_and_internal_moves:
+04	調整限定	search::alphabeta::tests::pruning::search_uses_adjusted_lmr_depth_for_root_and_internal_moves	crates/minase/src/search/alphabeta/tests/pruning.rs:414:17	assertion `left == right` failed: root=false, correction=400
+04	調整限定	search::alphabeta::tests::pruning::seek_mate_adjusts_first_child_depth_before_no_tt_move_increment	crates/minase/src/search/alphabeta/tests/pruning.rs:43:5	search::alphabeta::tests::pruning::seek_mate_adjusts_first_child_depth_before_no_tt_move_increment:
+04	調整限定	search::alphabeta::tests::pruning::seek_mate_adjusts_first_child_depth_before_no_tt_move_increment	crates/minase/src/search/alphabeta/tests/pruning.rs:847:9	assertion `left == right` failed
+04	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	crates/minase/src/search/alphabeta/tests/tuning.rs:63:13	fixed shallow pruning behavior (exit status: 101): 
+04	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	crates/minase/src/search/alphabeta/tests/late_move.rs:169:13	先行するfutility pruningは発動しない
+05	通常	search::alphabeta::tests::pruning::lmr_stat_score_adjustment_matches_numeric_examples_and_precedes_all_node_scaling	crates/minase/src/search/alphabeta/tests/pruning.rs:216:5	assertion `left == right` failed
+06	通常	search::alphabeta::tests::pruning::lmr_correction_adjustment_matches_numeric_examples	crates/minase/src/search/alphabeta/tests/pruning.rs:240:9	assertion `left == right` failed
+06	通常	search::alphabeta::tests::pruning::lmr_correction_adjustment_precedes_all_node_scaling	crates/minase/src/search/alphabeta/tests/pruning.rs:269:5	assertion `left == right` failed
+06	通常	search::alphabeta::tests::pruning::lmr_correction_adjusts_pv_and_cut_node_examples	crates/minase/src/search/alphabeta/tests/pruning.rs:308:9	assertion `left == right` failed: PV
+07	通常	search::alphabeta::tests::pruning::continuation_history_pruning_formulas_match_boundaries	crates/minase/src/search/alphabeta/tests/pruning.rs:488:5	assertion failed: continuation_history_prunes(-12_001, depth, coefficient)
+07	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	crates/minase/src/search/alphabeta/tests/tuning.rs:63:13	parameters (exit status: 101): 
+07	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	crates/minase/src/search/alphabeta/tests/tuning.rs:1102:18	assertion `left != right` failed: ContinuationPruning must affect its calculation
+09	通常	search::alphabeta::tests::pruning::futility_pruning_value_includes_equality_but_excludes_depth_twelve	crates/minase/src/search/alphabeta/tests/pruning.rs:521:5	assertion `left == right` failed
+09	通常	search::alphabeta::tests::pruning::futility_value_matches_numeric_examples	crates/minase/src/search/alphabeta/tests/pruning.rs:506:9	assertion `left == right` failed
+10	通常	search::alphabeta::tests::pruning::futility_pruning_value_includes_equality_but_excludes_depth_twelve	crates/minase/src/search/alphabeta/tests/pruning.rs:530:5	assertion `left == right` failed
+11	通常	search::alphabeta::tests::pruning::see_margin_matches_numeric_examples	crates/minase/src/search/alphabeta/tests/pruning.rs:560:9	assertion `left == right` failed
+12	通常	search::alphabeta::tests::pruning::qsearch_see_floor_matches_numeric_examples	crates/minase/src/search/alphabeta/tests/pruning.rs:567:9	assertion `left == right` failed
+13	通常	search::alphabeta::tests::pruning::quiet_see_margin_matches_numeric_examples	crates/minase/src/search/alphabeta/tests/pruning.rs:574:9	assertion `left == right` failed
+14	通常	search::alphabeta::tests::pruning::capture_futility_value_matches_numeric_examples	crates/minase/src/search/alphabeta/tests/pruning.rs:592:9	assertion `left == right` failed
+15	通常	search::alphabeta::tests::pruning::capture_futility_excludes_lmr_depth_eight	crates/minase/src/search/alphabeta/tests/pruning.rs:1525:9	assertion `left == right` failed
+16	通常	search::alphabeta::tests::pruning::seek_mate_check_adjustment_follows_all_node_term	crates/minase/src/search/alphabeta/tests/pruning.rs:877:5	assertion `left == right` failed
+16	通常	search::alphabeta::tests::pruning::seek_mate_check_adjusts_positive_lmr_reduction_by_one_quarter	crates/minase/src/search/alphabeta/tests/pruning.rs:758:9	assertion `left == right` failed: reduction=400, gives_check=Some(true)
+16	通常	search::alphabeta::tests::pruning::seek_mate_check_and_no_tt_move_increment_have_distinct_depth_boundaries	crates/minase/src/search/alphabeta/tests/pruning.rs:793:9	assertion `left == right` failed
+17	通常	search::alphabeta::tests::pruning::non_lmr_depth_matches_f4_examples	crates/minase/src/search/alphabeta/tests/pruning.rs:980:9	assertion `left == right` failed: O
+17	通常	search::alphabeta::tests::pruning::seek_mate_check_and_no_tt_move_increment_have_distinct_depth_boundaries	crates/minase/src/search/alphabeta/tests/pruning.rs:794:9	assertion `left == right` failed: reduction=360, gives_check=false
+17	調整限定	search::alphabeta::tests::pruning::seek_mate_adjusts_first_child_depth_before_no_tt_move_increment	crates/minase/src/search/alphabeta/tests/pruning.rs:43:5	search::alphabeta::tests::pruning::seek_mate_adjusts_first_child_depth_before_no_tt_move_increment:
+17	調整限定	search::alphabeta::tests::pruning::seek_mate_adjusts_first_child_depth_before_no_tt_move_increment	crates/minase/src/search/alphabeta/tests/pruning.rs:847:9	assertion `left == right` failed
+18	通常	search::alphabeta::tests::pruning::lmr_research_depth_matches_f4_examples	crates/minase/src/search/alphabeta/tests/pruning.rs:1015:9	assertion `left == right` failed
+18	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	crates/minase/src/search/alphabeta/tests/tuning.rs:63:13	parameters (exit status: 101): 
+18	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	crates/minase/src/search/alphabeta/tests/tuning.rs:1102:18	assertion `left != right` failed: LmrDeeperMargin must affect its calculation
+19	通常	search::alphabeta::tests::pruning::reverse_futility_margin_matches_numeric_examples	crates/minase/src/search/alphabeta/tests/pruning.rs:2630:9	assertion `left == right` failed: depth=1, tt_hit=true, improving=false, opponent_worsening=false, correction=0
+19	通常	search::alphabeta::tests::pruning::reverse_futility_exclusions_search_children	crates/minase/src/search/alphabeta/tests/pruning.rs:2830:17	余裕値に1不足
+19	調整限定	search::alphabeta::tests::pruning::reverse_futility_requires_eval_at_least_beta_with_negative_margin	crates/minase/src/search/alphabeta/tests/pruning.rs:43:5	search::alphabeta::tests::pruning::reverse_futility_requires_eval_at_least_beta_with_negative_margin:
+19	調整限定	search::alphabeta::tests::pruning::reverse_futility_requires_eval_at_least_beta_with_negative_margin	crates/minase/src/search/alphabeta/tests/pruning.rs:2921:5	assertion `left == right` failed
+19	調整限定	search::alphabeta::tests::pruning::correction_can_prevent_reverse_futility_and_razoring	crates/minase/src/search/alphabeta/tests/pruning.rs:43:5	search::alphabeta::tests::pruning::correction_can_prevent_reverse_futility_and_razoring:
+19	調整限定	search::alphabeta::tests::pruning::correction_can_prevent_reverse_futility_and_razoring	crates/minase/src/search/alphabeta/tests/pruning.rs:3208:21	補正により通常探索へ進む
+19	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	crates/minase/src/search/alphabeta/tests/tuning.rs:63:13	lmp zero limit (exit status: 101): 
+19	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	crates/minase/src/search/alphabeta/tests/late_move.rs:516:5	安全な合法手を保存する: Move { from: Square(11), mid: None, to: Square(26), promote: false }
+20	通常	search::alphabeta::tests::pruning::reverse_futility_preserves_tt_cutoff_priority	crates/minase/src/search/alphabeta/tests/pruning.rs:2966:13	assertion `left == right` failed
+20	通常	search::alphabeta::tests::pruning::reverse_futility_returns_weighted_value_at_margin_after_storing_static_eval	crates/minase/src/search/alphabeta/tests/pruning.rs:2700:9	assertion `left == right` failed
+20	通常	search::alphabeta::tests::pruning::reverse_futility_uses_shallow_tt_lower_bound_but_not_upper_bound	crates/minase/src/search/alphabeta/tests/pruning.rs:3277:17	assertion `left == right` failed
+20	通常	search::alphabeta::tests::pruning::reverse_futility_validates_tt_move_and_excludes_tt_pv	crates/minase/src/search/alphabeta/tests/pruning.rs:2885:13	assertion `left == right` failed
+20	通常	search::alphabeta::tests::pruning::reverse_futility_value_matches_numeric_examples	crates/minase/src/search/alphabeta/tests/pruning.rs:2673:9	assertion `left == right` failed
+20	通常	search::alphabeta::tests::pruning::reverse_futility_exclusions_search_children	crates/minase/src/search/alphabeta/tests/pruning.rs:2824:17	assertion `left == right` failed: 残り深さ18
+20	通常	search::alphabeta::tests::pruning::seek_mate_limits_reverse_futility_to_depth_five	crates/minase/src/search/alphabeta/tests/pruning.rs:119:17	assertion `left == right` failed
+20	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	crates/minase/src/search/alphabeta/tests/tuning.rs:63:13	reverse futility margin (exit status: 101): 
+20	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	crates/minase/src/search/alphabeta/tests/tuning.rs:1149:5	assertion `left == right` failed
+21	通常	search::alphabeta::tests::pruning::null_move_condition_matches_s7_numeric_examples	crates/minase/src/search/alphabeta/tests/pruning.rs:3152:5	assertion failed: coefficients.allows_null_move(4, 103, 0, 100, false, 2)
+22	通常	search::alphabeta::tests::pruning::null_move_reduction_matches_s7_numeric_examples	crates/minase/src/search/alphabeta/tests/pruning.rs:3126:9	assertion `left == right` failed: depth=16, difference=123
+22	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	crates/minase/src/search/alphabeta/tests/tuning.rs:63:13	null move eval scale (exit status: 101): 
+22	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	crates/minase/src/search/alphabeta/tests/tuning.rs:1191:5	assertion `left == right` failed
+24	通常	search::alphabeta::tests::correction::correction_negamax_update_conditions	crates/minase/src/search/alphabeta/tests/correction.rs:529:9	assertion `left == right` failed
+24	通常	search::alphabeta::tests::negamax::iir_reduces_depth_when_tt_entry_has_no_move	crates/minase/src/search/alphabeta/tests/negamax.rs:240:5	assertion `left == right` failed
+24	通常	search::alphabeta::tests::negamax::iir_tt_cutoff_uses_requested_depth_before_reduction	crates/minase/src/search/alphabeta/tests/negamax.rs:269:9	assertion `left == right` failed
+24	通常	search::alphabeta::tests::negamax::iir_respects_node_type_and_follow_pv	crates/minase/src/search/alphabeta/tests/negamax.rs:937:13	assertion `left == right` failed
+29	通常	search::alphabeta::tests::root::completed_fail_high_sets_recovery_from_the_failure_count	crates/minase/src/search/alphabeta/tests/root.rs:603:9	assertion `left == right` failed
+29	通常	search::alphabeta::tests::root::completed_fail_high_keeps_iteration_depth_and_sets_recovery	crates/minase/src/search/alphabeta/tests/root.rs:963:9	assertion `left == right` failed
+30	通常	search::alphabeta::tests::root::fail_high_recovery_decays_at_iteration_start_and_is_preserved_without_fail_high	crates/minase/src/search/alphabeta/tests/root.rs:591:9	assertion `left == right` failed
+30	通常	search::alphabeta::tests::root::fail_low_only_keeps_the_decayed_recovery	crates/minase/src/search/alphabeta/tests/root.rs:1001:9	assertion `left == right` failed
+30	通常	search::alphabeta::tests::root::iteration_applies_decayed_recovery_to_the_first_window_depth	crates/minase/src/search/alphabeta/tests/root.rs:925:9	assertion `left == right` failed
+30	通常	search::alphabeta::tests::root::window_depth_combines_fail_high_recovery_and_increase_depth_reductions	crates/minase/src/search/alphabeta/tests/root.rs:620:9	assertion `left == right` failed
+31	通常	search::alphabeta::tests::root::increase_depth_reduction_uses_three_quarters_of_the_next_count	crates/minase/src/search/alphabeta/tests/root.rs:610:5	assertion `left == right` failed
+31	通常	search::alphabeta::tests::root::window_depth_combines_fail_high_recovery_and_increase_depth_reductions	crates/minase/src/search/alphabeta/tests/root.rs:620:9	assertion `left == right` failed
+32	通常	search::alphabeta::tests::root::subsequent_root_move_stats_update_caps_weights_and_rounds_down	crates/minase/src/search/alphabeta/tests/root.rs:109:9	assertion `left == right` failed
+33	通常	search::alphabeta::correction::tests::correction_amount_rounds_toward_zero	crates/minase/src/search/alphabeta/correction.rs:657:9	assertion `left == right` failed
+33	通常	search::alphabeta::correction::tests::correction_weighted_sum_matches_numeric_example	crates/minase/src/search/alphabeta/correction.rs:816:13	assertion `left == right` failed
+33	通常	search::alphabeta::tests::correction::correction_negamax_update_conditions	crates/minase/src/search/alphabeta/tests/correction.rs:542:9	assertion `left == right` failed
+33	通常	search::alphabeta::tests::correction::correction_root_updates_only_after_completed_search	crates/minase/src/search/alphabeta/tests/correction.rs:770:13	assertion failed: searcher.correction.read(Color::Black, key, CorrectionTableKind::Material) >
+33	調整限定	search::alphabeta::tests::pruning::correction_can_prevent_reverse_futility_and_razoring	crates/minase/src/search/alphabeta/tests/pruning.rs:43:5	search::alphabeta::tests::pruning::correction_can_prevent_reverse_futility_and_razoring:
+33	調整限定	search::alphabeta::tests::pruning::correction_can_prevent_reverse_futility_and_razoring	crates/minase/src/search/alphabeta/tests/pruning.rs:3197:17	assertion `left == right` failed
+33	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	crates/minase/src/search/alphabeta/tests/tuning.rs:63:13	fixed shallow pruning behavior (exit status: 101): 
+33	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	crates/minase/src/search/alphabeta/tests/pruning.rs:3344:17	assertion `left == right` failed
+34	通常	search::alphabeta::correction::tests::correction_update_bonus_matches_numeric_examples	crates/minase/src/search/alphabeta/correction.rs:665:9	assertion `left == right` failed
+34	通常	search::alphabeta::tests::correction::correction_negamax_score_boundaries_tt_cutoffs_and_interruption	crates/minase/src/search/alphabeta/tests/correction.rs:625:13	assertion `left == right` failed
+35	通常	search::alphabeta::correction::tests::correction_gravity_matches_numeric_examples_and_limits	crates/minase/src/search/alphabeta/correction.rs:709:9	assertion `left == right` failed
+35	通常	search::alphabeta::correction::tests::correction_table_update_multipliers_match_numeric_example	crates/minase/src/search/alphabeta/correction.rs:866:9	assertion `left == right` failed
+35	通常	search::alphabeta::tests::correction::continuation_correction_updates_shared_sentinel_element_in_context_order	crates/minase/src/search/alphabeta/tests/correction.rs:320:13	assertion `left == right` failed
+35	通常	search::alphabeta::tests::correction::correction_negamax_score_boundaries_tt_cutoffs_and_interruption	crates/minase/src/search/alphabeta/tests/correction.rs:625:13	assertion `left == right` failed
+35	通常	search::alphabeta::tests::correction::correction_negamax_update_conditions	crates/minase/src/search/alphabeta/tests/correction.rs:542:9	assertion `left == right` failed
+35	通常	search::alphabeta::tests::correction::correction_root_updates_only_after_completed_search	crates/minase/src/search/alphabeta/tests/correction.rs:757:9	assertion `left == right` failed
+35	通常	search::alphabeta::tests::correction::correction_update_applies_one_observation_to_all_five_tables	crates/minase/src/search/alphabeta/tests/correction.rs:205:13	assertion `left == right` failed
+35	通常	search::alphabeta::tests::correction::position_correction_is_shared_between_worker_searchers	crates/minase/src/search/alphabeta/tests/correction.rs:395:9	assertion `left == right` failed
+35	通常	search::alphabeta::tests::repetition_band::r1_repetition_band_scores_do_not_update_correction_history	crates/minase/src/search/alphabeta/tests/repetition_band.rs:497:17	assertion `left == right` failed
+36	通常	search::alphabeta::correction::tests::correction_weighted_sum_matches_numeric_example	crates/minase/src/search/alphabeta/correction.rs:812:13	assertion `left == right` failed: black_non_pawn=10, white_non_pawn=0
+36	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	crates/minase/src/search/alphabeta/tests/tuning.rs:63:13	parameters (exit status: 101): 
+36	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	crates/minase/src/search/alphabeta/tests/tuning.rs:1096:17	assertion `left == right` failed: CorrectionNonPawnWeight
+37	通常	search::alphabeta::tests::history_forms::fail_low_history_updates_match_numeric_examples	crates/minase/src/search/alphabeta/tests/history_forms.rs:452:5	assertion `left == right` failed
+38	通常	search::alphabeta::tests::history_forms::eval_difference_history_updates_match_clamp_examples	crates/minase/src/search/alphabeta/tests/history_forms.rs:499:5	assertion `left == right` failed
+39	通常	search::alphabeta::tests::history_forms::refutation_penalty_requires_previous_node_move_count	crates/minase/src/search/alphabeta/tests/history_forms.rs:843:17	assertion `left == right` failed: move_count=1, tt_hit=true
+40	通常	search::alphabeta::tests::history::quiet_history_malus_decays_before_each_update	crates/minase/src/search/alphabeta/tests/history.rs:781:5	assertion `left == right` failed
+41	通常	search::alphabeta::tests::quiet_ordering::quiet_ordering_value_matches_fixed_history_and_coefficient_examples	crates/minase/src/search/alphabeta/tests/quiet_ordering.rs:386:5	assertion `left == right` failed
+42	通常	search::alphabeta::correction::tests::correction_gravity_matches_numeric_examples_and_limits	crates/minase/src/search/alphabeta/correction.rs:709:9	assertion `left == right` failed
+42	通常	search::alphabeta::tests::capture_history::capture_history_gravity_stays_bounded_at_limit_extremes	crates/minase/src/search/alphabeta/tests/capture_history.rs:703:9	assertion `left == right` failed
+42	通常	search::alphabeta::tests::correction::correction_negamax_score_boundaries_tt_cutoffs_and_interruption	crates/minase/src/search/alphabeta/tests/correction.rs:625:13	assertion `left == right` failed
+42	通常	search::alphabeta::tests::correction::correction_update_applies_one_observation_to_all_five_tables	crates/minase/src/search/alphabeta/tests/correction.rs:205:13	assertion `left == right` failed
+42	通常	search::alphabeta::tests::correction::position_correction_is_shared_between_worker_searchers	crates/minase/src/search/alphabeta/tests/correction.rs:395:9	assertion `left == right` failed
+42	通常	search::alphabeta::tests::history::quiet_history_gravity_numeric_examples	crates/minase/src/search/alphabeta/tests/history.rs:812:9	assertion `left == right` failed
+42	通常	search::alphabeta::tests::history_forms::continuation_and_quiet_history_updates_match_numeric_examples	crates/minase/src/search/alphabeta/tests/history_forms.rs:242:9	assertion `left == right` failed
+42	通常	search::alphabeta::tests::repetition_band::r1_repetition_band_scores_do_not_update_correction_history	crates/minase/src/search/alphabeta/tests/repetition_band.rs:497:17	assertion `left == right` failed
+43	通常	search::alphabeta::tests::history_forms::history_form_limits_and_stat_score_numeric_examples	crates/minase/src/search/alphabeta/tests/history_forms.rs:399:5	assertion `left == right` failed
+43	通常	search::alphabeta::tests::history_forms::negamax_and_root_record_stat_score_before_searching_each_move	crates/minase/src/search/alphabeta/tests/history_forms.rs:392:13	assertion `left == right` failed: root=false
+44	通常	search::alphabeta::tests::history_forms::history_form_limits_and_stat_score_numeric_examples	crates/minase/src/search/alphabeta/tests/history_forms.rs:400:5	assertion `left == right` failed
+45	調整限定	search::alphabeta::tests::capture_history::capture_history_negamax_updates_only_searched_captures	crates/minase/src/search/alphabeta/tests/pruning.rs:43:5	search::alphabeta::tests::capture_history::capture_history_negamax_updates_only_searched_captures:
+45	調整限定	search::alphabeta::tests::capture_history::capture_history_negamax_updates_only_searched_captures	crates/minase/src/search/alphabeta/tests/capture_history.rs:305:25	assertion `left == right` failed: move 1, quiet=false
+46	通常	search::alphabeta::tests::history_forms::continuation_and_quiet_history_updates_match_numeric_examples	crates/minase/src/search/alphabeta/tests/history_forms.rs:242:9	assertion `left == right` failed
+56	通常	search::alphabeta::tests::history_forms::post_lmr_continuation_bonus_requires_alpha_improvement	crates/minase/src/search/alphabeta/tests/history_forms.rs:910:13	assertion `left == right` failed
+56	通常	search::alphabeta::tests::negamax::lmr_search_move_researches_at_adjusted_depth	crates/minase/src/search/alphabeta/tests/negamax.rs:908:13	assertion `left == right` failed: 初回深さ5、値144
+56	通常	search::alphabeta::tests::pruning::zero_window_tt_cutoff_matches_f5_examples	crates/minase/src/search/alphabeta/tests/pruning.rs:3408:9	assertion `left == right` failed: v=150, bound=Lower, d_tt=6, d=5, cutNode=false
+57	通常	search::alphabeta::tests::tt::zero_window_tt_child_probe_uses_child_ply_and_checks_upper_bound	crates/minase/src/search/alphabeta/tests/tt.rs:928:17	assertion failed: searcher.nodes > 0
+57	通常	search::alphabeta::tests::tt::zero_window_tt_cutoff_checks_child_from_depth_seven	crates/minase/src/search/alphabeta/tests/tt.rs:836:17	深さ7で値の方向が不一致なら子を探索する
+58	通常	search::alphabeta::tests::negamax::child_cut_node_follows_the_search_kind_and_parent	crates/minase/src/search/alphabeta/tests/negamax.rs:27:9	assertion `left == right` failed: parent=true
+59	通常	search::alphabeta::tests::negamax::early_killer_cutoff_skips_losing_capture_only_in_eligible_nodes	crates/minase/src/search/alphabeta/tests/negamax.rs:722:13	assertion `left == right` failed: depth=5, width=1, tt_move=None
+60	通常	search::alphabeta::tests::pruning::lmr_history_and_alpha_eval_respect_eligibility	crates/minase/src/search/alphabeta/tests/pruning.rs:1035:9	assertion `left == right` failed
+60	通常	search::alphabeta::tests::pruning::lmr_reduction_matches_f4_examples	crates/minase/src/search/alphabeta/tests/pruning.rs:700:9	assertion `left == right` failed: A
+60	通常	search::alphabeta::tests::pruning::lmr_targets_capture_killer_and_late_tt_moves_with_fixed_coefficients	crates/minase/src/search/alphabeta/tests/pruning.rs:465:9	assertion `left == right` failed: capture
+60	調整限定	search::alphabeta::tests::pruning::lmr_large_move_indices_clamp_only_table_column	crates/minase/src/search/alphabeta/tests/pruning.rs:43:5	search::alphabeta::tests::pruning::lmr_large_move_indices_clamp_only_table_column:
+60	調整限定	search::alphabeta::tests::pruning::lmr_large_move_indices_clamp_only_table_column	crates/minase/src/search/alphabeta/tests/pruning.rs:1101:5	assertion `left == right` failed
+60	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	crates/minase/src/search/alphabeta/tests/tuning.rs:63:13	lmr table (exit status: 101): 
+60	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	crates/minase/src/search/alphabeta/tests/tuning.rs:383:13	assertion `left == right` failed: depth=3, index=3
+61	通常	search::alphabeta::tests::repetition_tree::article_31_r1_search_can_switch_to_a_quiet_move_inside_the_tree	crates/minase/src/search/alphabeta/tests/repetition_tree.rs:203:9	assertion `left == right` failed
+61	通常	search::alphabeta::tests::root::fail_high_reduction_decreases_each_retry_and_fail_low_resets_the_count	crates/minase/src/search/alphabeta/tests/root.rs:581:5	assertion `left == right` failed
+61	通常	search::alphabeta::tests::root::window_depth_combines_fail_high_recovery_and_increase_depth_reductions	crates/minase/src/search/alphabeta/tests/root.rs:620:9	assertion `left == right` failed
+62	通常	search::alphabeta::tests::pruning::reverse_futility_exclusions_search_children	crates/minase/src/search/alphabeta/tests/pruning.rs:2830:17	残り深さ19
+63	通常	search::alphabeta::tests::pruning::seek_mate_limits_reverse_futility_to_depth_five	crates/minase/src/search/alphabeta/tests/pruning.rs:127:17	残り深さ6では子を展開する
+64	通常	search::alphabeta::tests::pruning::lmr_correction_adjustment_precedes_all_node_scaling	crates/minase/src/search/alphabeta/tests/pruning.rs:276:5	assertion `left == right` failed
+64	通常	search::alphabeta::tests::pruning::lmr_history_and_alpha_eval_respect_eligibility	crates/minase/src/search/alphabeta/tests/pruning.rs:1035:9	assertion `left == right` failed
+64	通常	search::alphabeta::tests::pruning::lmr_reduction_matches_f4_examples	crates/minase/src/search/alphabeta/tests/pruning.rs:700:9	assertion `left == right` failed: A
+64	通常	search::alphabeta::tests::pruning::lmr_stat_score_adjustment_matches_numeric_examples_and_precedes_all_node_scaling	crates/minase/src/search/alphabeta/tests/pruning.rs:234:5	assertion `left == right` failed
+64	通常	search::alphabeta::tests::pruning::lmr_targets_capture_killer_and_late_tt_moves_with_fixed_coefficients	crates/minase/src/search/alphabeta/tests/pruning.rs:465:9	assertion `left == right` failed: capture
+64	通常	search::alphabeta::tests::pruning::non_lmr_depth_matches_f4_examples	crates/minase/src/search/alphabeta/tests/pruning.rs:979:9	assertion `left == right` failed: P
+64	通常	search::alphabeta::tests::pruning::seek_mate_check_adjustment_follows_all_node_term	crates/minase/src/search/alphabeta/tests/pruning.rs:877:5	assertion `left == right` failed
+65	通常	search::alphabeta::tests::history::history_bonus_and_malus_match_numeric_examples	crates/minase/src/search/alphabeta/tests/history.rs:755:5	assertion `left == right` failed
+66	通常	search::alphabeta::tests::history_forms::fail_low_updates_recorded_capture_history	crates/minase/src/search/alphabeta/tests/history_forms.rs:743:9	assertion `left == right` failed
+67	通常	search::alphabeta::tests::history_forms::continuation_and_quiet_history_updates_match_numeric_examples	crates/minase/src/search/alphabeta/tests/history_forms.rs:264:9	assertion `left == right` failed
+68	通常	search::alphabeta::tests::null_move::null_move_requires_beta_floor_material_and_non_null_predecessor	crates/minase/src/search/alphabeta/tests/null_move.rs:140:5	assertion `left == right` failed: 100 × 2000 / 208は0方向へ丸める
+69	通常	search::alphabeta::tests::root::initial_aspiration_delta_adds_constant_and_absolute_score_terms	crates/minase/src/search/alphabeta/tests/root.rs:509:9	assertion `left == right` failed
+69	通常	search::alphabeta::tests::root::initial_aspiration_delta_uses_i64_for_largest_valid_products	crates/minase/src/search/alphabeta/tests/root.rs:555:5	assertion `left == right` failed
+69	調整限定	search::alphabeta::tests::root::iteration_uses_signed_square_average_to_set_initial_window_width	crates/minase/src/search/alphabeta/tests/pruning.rs:43:5	search::alphabeta::tests::root::iteration_uses_signed_square_average_to_set_initial_window_width:
+69	調整限定	search::alphabeta::tests::root::iteration_uses_signed_square_average_to_set_initial_window_width	crates/minase/src/search/alphabeta/tests/root.rs:751:13	assertion `left == right` failed
+70	通常	search::alphabeta::tests::history::quiet_history_malus_decays_before_each_update	crates/minase/src/search/alphabeta/tests/history.rs:781:5	assertion `left == right` failed
+71	通常	search::alphabeta::tests::pruning::lmr_reduction_matches_f4_examples	crates/minase/src/search/alphabeta/tests/pruning.rs:701:9	assertion `left == right` failed: E
+72	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	crates/minase/src/search/alphabeta/tests/tuning.rs:63:13	fixed shallow pruning behavior (exit status: 101): 
+72	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	crates/minase/src/search/alphabeta/tests/null_move.rs:364:5	assertion `left == right` failed
+109	通常	search::alphabeta::tests::pruning::zero_window_tt_cutoff_matches_f5_examples	crates/minase/src/search/alphabeta/tests/pruning.rs:3408:9	assertion `left == right` failed: v=50, bound=Upper, d_tt=4, d=5, cutNode=false
+109	調整限定	search::alphabeta::tests::null_move::failed_verification_continues_outer_search_after_restoring_state	crates/minase/src/search/alphabeta/tests/null_move.rs:429:9	assertion `left == right` failed: 検証がβ未満なら外側の最初の実着手で中断する
+109	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	crates/minase/src/search/alphabeta/tests/tuning.rs:63:13	lmp zero limit (exit status: 101): 
+109	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	crates/minase/src/search/alphabeta/tests/late_move.rs:515:5	assertion `left != right` failed
+141	通常	search::budget::tests::time_advantage_factor_uses_remaining_time_difference_and_floor_division	crates/minase/src/search/budget/tests.rs:256:5	assertion `left == right` failed
+162	調整限定	protocol::usi::tests::tuning::tuning_usi_contract_in_isolated_process	crates/minase/src/protocol/usi/tests/tuning.rs:43:17	options (exit status: 101): 
+162	調整限定	protocol::usi::tests::tuning::tuning_usi_contract_in_isolated_process	crates/minase/src/protocol/usi/tests/tuning.rs:395:17	assertion `left == right` failed
+162	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	crates/minase/src/search/alphabeta/tests/tuning.rs:63:13	parameters (exit status: 101): 
+162	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	crates/minase/src/search/alphabeta/tests/tuning.rs:1108:9	assertion failed: matches!(params::set(name, max + 1), Err(params::Error::OutOfRange { .. }))
+200	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	crates/minase/src/search/alphabeta/tests/tuning.rs:63:13	disabled capture history (exit status: 101): 
+200	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	crates/minase/src/search/alphabeta/tests/captures.rs:315:17	assertion `left == right` failed: rules=MoveRules { lion: L0 { l4: false }, l2: false, l3: false, promotion: P0, p3: false, p4: false, p5: false, p6: false }, tt=None
+202	通常	search::alphabeta::tests::capture_history::capture_history_decay_preserves_large_values_and_truncates_toward_zero	crates/minase/src/search/alphabeta/tests/capture_history.rs:780:9	assertion `left == right` failed: 0%
+202	通常	search::alphabeta::tests::capture_history::capture_history_decay_boundaries	crates/minase/src/search/alphabeta/tests/capture_history.rs:646:13	assertion `left == right` failed
+202	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	crates/minase/src/search/alphabeta/tests/tuning.rs:63:13	disabled history decay (exit status: 101): 
+202	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	crates/minase/src/search/alphabeta/tests/history.rs:440:5	assertion `left == right` failed
+128	通常	search::alphabeta::tests::capture_history::capture_history_updates_from_moves_and_records_share_only_the_logical_key	crates/minase/src/search/alphabeta/tests/capture_history.rs:738:5	assertion `left == right` failed
+128	通常	search::alphabeta::tests::history_forms::fail_low_updates_recorded_capture_history	crates/minase/src/search/alphabeta/tests/history_forms.rs:743:9	assertion `left == right` failed
+132	通常	search::alphabeta::tests::correction::correction_update_applies_one_observation_to_all_five_tables	crates/minase/src/search/alphabeta/tests/correction.rs:205:13	assertion `left == right` failed
+178	通常	search::alphabeta::tests::correction::continuation_correction_updates_shared_sentinel_element_in_context_order	crates/minase/src/search/alphabeta/tests/correction.rs:325:9	assertion `left == right` failed
+131	通常	search::alphabeta::tests::correction::continuation_correction_missing_previous_move_uses_constant_and_skips_update	crates/minase/src/search/alphabeta/tests/correction.rs:335:9	assertion `left == right` failed
+131	調整限定	search::alphabeta::tests::pruning::correction_can_prevent_reverse_futility_and_razoring	crates/minase/src/search/alphabeta/tests/pruning.rs:43:5	search::alphabeta::tests::pruning::correction_can_prevent_reverse_futility_and_razoring:
+131	調整限定	search::alphabeta::tests::pruning::correction_can_prevent_reverse_futility_and_razoring	crates/minase/src/search/alphabeta/tests/pruning.rs:3197:17	assertion `left == right` failed
+131	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	crates/minase/src/search/alphabeta/tests/tuning.rs:63:13	parameters (exit status: 101): 
+131	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	crates/minase/src/search/alphabeta/tests/tuning.rs:1096:17	assertion `left == right` failed: CorrectionMaterialWeight
+134	通常	search::alphabeta::tests::repetition_band::r1_repetition_band_scores_do_not_update_correction_history	crates/minase/src/search/alphabeta/tests/repetition_band.rs:500:17	assertion `left == right` failed: 29487, Exact
+134	通常	search::alphabeta::tests::correction::correction_negamax_score_boundaries_tt_cutoffs_and_interruption	crates/minase/src/search/alphabeta/tests/correction.rs:627:13	assertion `left == right` failed
+133	通常	search::alphabeta::tests::correction::correction_negamax_update_conditions	crates/minase/src/search/alphabeta/tests/correction.rs:542:9	assertion `left == right` failed
+133	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	crates/minase/src/search/alphabeta/tests/tuning.rs:63:13	parameters (exit status: 101): 
+133	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	crates/minase/src/search/alphabeta/tests/tuning.rs:502:14	called `Option::unwrap()` on a `None` value
+129	通常	search::alphabeta::correction::tests::correction_weighted_sum_matches_numeric_example	crates/minase/src/search/alphabeta/correction.rs:812:13	assertion `left == right` failed: black_non_pawn=10, white_non_pawn=-10
+130	通常	search::alphabeta::correction::tests::correction_weighted_sum_matches_numeric_example	crates/minase/src/search/alphabeta/correction.rs:812:13	assertion `left == right` failed: black_non_pawn=10, white_non_pawn=-10
+130	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	crates/minase/src/search/alphabeta/tests/tuning.rs:63:13	parameters (exit status: 101): 
+130	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	crates/minase/src/search/alphabeta/tests/tuning.rs:1096:17	assertion `left == right` failed: CorrectionNonPawnWeight
+191	通常	search::alphabeta::correction::tests::continuation_correction_weighted_sum_matches_numeric_example	crates/minase/src/search/alphabeta/correction.rs:842:9	assertion `left == right` failed
+195	通常	search::alphabeta::tests::ponder::scaled_ponder_budget_reaches_the_in_iteration_hit_recheck	crates/minase/src/search/alphabeta/tests/ponder.rs:228:5	assertion `left == right` failed
+195	通常	search::alphabeta::tests::ponder::scaled_ponder_budget_reaches_the_post_hit_iteration_boundary	crates/minase/src/search/alphabeta/tests/ponder.rs:199:5	assertion `left == right` failed
+195	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	crates/minase/src/search/alphabeta/tests/tuning.rs:63:13	time instability integration (exit status: 101): 
+195	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	crates/minase/src/search/alphabeta/tests/time.rs:611:5	assertion `left == right` failed
+197	通常	search::alphabeta::tests::time::auxiliary_worker_counts_only_the_iterations_it_starts	crates/minase/src/search/alphabeta/tests/time.rs:1034:5	assertion `left == right` failed
+177	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	crates/minase/src/search/alphabeta/tests/tuning.rs:63:13	time instability integration (exit status: 101): 
+177	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	crates/minase/src/search/alphabeta/tests/time.rs:870:5	assertion `left == right` failed
+192	通常	search::alphabeta::tests::time::increase_depth_uses_the_refreshed_iteration_boundary_time	crates/minase/src/search/alphabeta/tests/time.rs:139:5	assertion failed: !shared.increase_depth.load(AtomicOrdering::Relaxed)
+194	通常	search::alphabeta::tests::history::scaled_search_records_the_last_main_time_reduction	crates/minase/src/search/alphabeta/tests/history.rs:70:5	assertion `left == right` failed
+201	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	crates/minase/src/search/alphabeta/tests/tuning.rs:63:13	disabled history decay (exit status: 101): 
+201	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	crates/minase/src/search/alphabeta/tests/history.rs:439:5	assertion `left == right` failed
+127	通常	search::alphabeta::tests::history::quiet_history_gravity_numeric_examples	crates/minase/src/search/alphabeta/history.rs:102:5	assertion failed: (i64::from(-limit)..=i64::from(limit)).contains(&updated)
+127	通常	search::alphabeta::tests::capture_history::capture_history_gravity_stays_bounded_at_limit_extremes	crates/minase/src/search/alphabeta/history.rs:102:5	assertion failed: (i64::from(-limit)..=i64::from(limit)).contains(&updated)
+127	通常	search::alphabeta::correction::tests::correction_gravity_matches_numeric_examples_and_limits	crates/minase/src/search/alphabeta/history.rs:102:5	assertion failed: (i64::from(-limit)..=i64::from(limit)).contains(&updated)
+127	通常	search::alphabeta::tests::history_forms::history_form_limits_and_stat_score_numeric_examples	crates/minase/src/search/alphabeta/history.rs:102:5	assertion failed: (i64::from(-limit)..=i64::from(limit)).contains(&updated)
+127	調整限定	<unnamed>	crates/minase/src/search/alphabeta/history.rs:102:5	assertion failed: (i64::from(-limit)..=i64::from(limit)).contains(&updated)
+127	調整限定	<unnamed>	crates/minase/src/search/alphabeta/history.rs:102:5	assertion failed: (i64::from(-limit)..=i64::from(limit)).contains(&updated)
+127	調整限定	<unnamed>	crates/minase/src/search/alphabeta/team.rs:156:14	a completed search team must record a stop reason
+127	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	crates/minase/src/search/alphabeta/tests/tuning.rs:63:13	disabled capture history (exit status: 101): 
+127	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	crates/minase/src/search/alphabeta/tests/captures.rs:294:17	assertion `left != right` failed
+112	調整限定	search::alphabeta::tests::pruning::reverse_futility_requires_eval_at_least_beta_with_negative_margin	crates/minase/src/search/alphabeta/tests/pruning.rs:43:5	search::alphabeta::tests::pruning::reverse_futility_requires_eval_at_least_beta_with_negative_margin:
+112	調整限定	search::alphabeta::tests::pruning::reverse_futility_requires_eval_at_least_beta_with_negative_margin	crates/minase/src/search/alphabeta/pruning.rs:503:5	assertion failed: eval >= beta
+113	通常	search::alphabeta::tests::pruning::reverse_futility_returns_weighted_value_at_margin_after_storing_static_eval	crates/minase/src/search/alphabeta/tests/pruning.rs:2714:9	assertion `left == right` failed
+113	通常	search::alphabeta::tests::pruning::seek_mate_limits_reverse_futility_to_depth_five	crates/minase/src/search/alphabeta/tests/pruning.rs:125:17	assertion `left == right` failed
+113	調整限定	search::alphabeta::tests::pruning::correction_can_prevent_reverse_futility_and_razoring	crates/minase/src/search/alphabeta/tests/pruning.rs:43:5	search::alphabeta::tests::pruning::correction_can_prevent_reverse_futility_and_razoring:
+113	調整限定	search::alphabeta::tests::pruning::correction_can_prevent_reverse_futility_and_razoring	crates/minase/src/search/alphabeta/tests/pruning.rs:3199:17	assertion `left == right` failed
+154	通常	search::alphabeta::tests::tt::zero_window_tt_cutoff_checks_child_from_depth_seven	crates/minase/src/search/alphabeta/tests/tt.rs:834:17	assertion `left == right` failed
+155	通常	search::alphabeta::tests::negamax::iir_respects_node_type_and_follow_pv	crates/minase/src/search/alphabeta/tests/negamax.rs:937:13	assertion `left == right` failed
+155	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	crates/minase/src/search/alphabeta/tests/tuning.rs:63:13	fixed shallow pruning behavior (exit status: 101): 
+155	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	crates/minase/src/search/alphabeta/tests/late_move.rs:240:13	assertion `left == right` failed: case=PV
+160	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	crates/minase/src/search/alphabeta/tests/tuning.rs:63:13	fixed shallow pruning behavior (exit status: 101): 
+160	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	crates/minase/src/search/alphabeta/tests/late_move.rs:432:13	assertion `left == right` failed: promotion=false, limit=18
+161	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	crates/minase/src/search/alphabeta/tests/tuning.rs:63:13	r2 lmp zero limit (exit status: 101): 
+161	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	crates/minase/src/search/alphabeta/tests/repetition_prohibition.rs:572:25	assertion `left == right` failed
+176	通常	search::alphabeta::tests::null_move::null_move_runs_at_depths_one_and_two_and_respects_nmp_min_ply	crates/minase/src/search/alphabeta/tests/null_move.rs:179:5	assertion `left == right` failed: plyがnmpMinPlyより浅い
+181	通常	search::alphabeta::tests::pruning::reverse_futility_exclusions_search_children	crates/minase/src/search/alphabeta/tests/pruning.rs:2830:17	王駒への利き
+182	通常	search::alphabeta::tests::pruning::reverse_futility_validates_tt_move_and_excludes_tt_pv	crates/minase/src/search/alphabeta/tests/pruning.rs:2899:13	mv=None, is_pv=true
+182	調整限定	search::alphabeta::tests::pruning::seek_mate_adjusts_first_child_depth_before_no_tt_move_increment	crates/minase/src/search/alphabeta/tests/pruning.rs:43:5	search::alphabeta::tests::pruning::seek_mate_adjusts_first_child_depth_before_no_tt_move_increment:
+182	調整限定	search::alphabeta::tests::pruning::seek_mate_adjusts_first_child_depth_before_no_tt_move_increment	crates/minase/src/search/alphabeta/tests/pruning.rs:842:14	called `Option::unwrap()` on a `None` value
+184	調整限定	search::alphabeta::tests::pruning::correction_can_prevent_reverse_futility_and_razoring	crates/minase/src/search/alphabeta/tests/pruning.rs:43:5	search::alphabeta::tests::pruning::correction_can_prevent_reverse_futility_and_razoring:
+184	調整限定	search::alphabeta::tests::pruning::correction_can_prevent_reverse_futility_and_razoring	crates/minase/src/search/alphabeta/tests/pruning.rs:3208:21	補正により通常探索へ進む
+188	通常	search::alphabeta::tests::negamax::iir_reduces_depth_when_tt_entry_has_no_move	crates/minase/src/search/alphabeta/tests/negamax.rs:240:5	assertion `left == right` failed
+188	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	crates/minase/src/search/alphabeta/tests/tuning.rs:63:13	m5 root lmr (exit status: 101): 
+188	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	crates/minase/src/search/alphabeta/tests/root.rs:1413:9	assertion `left == right` failed: 深さ6の値を超えた後に再探索する
+205	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	crates/minase/src/search/alphabeta/tests/tuning.rs:63:13	quiet SEE recheck (exit status: 101): 
+205	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	crates/minase/src/search/alphabeta/tests/pruning.rs:2340:5	assertion `left != right` failed
+189	通常	search::alphabeta::tests::negamax::lmr_search_move_researches_at_adjusted_depth	crates/minase/src/search/alphabeta/tests/negamax.rs:914:13	assertion `left == right` failed
+151	通常	search::alphabeta::tests::negamax::early_killer_cutoff_skips_losing_capture_only_in_eligible_nodes	crates/minase/src/search/alphabeta/tests/negamax.rs:722:13	assertion `left == right` failed: depth=2, width=2, tt_move=None
+151	通常	search::alphabeta::tests::pruning::futility_searches_safe_quiets_after_losing_tt_move	crates/minase/src/search/alphabeta/tests/pruning.rs:1319:5	score=-29993
+151	通常	search::alphabeta::tests::pruning::razoring_uses_a_strict_boundary_without_a_depth_limit	crates/minase/src/search/alphabeta/tests/pruning.rs:3007:9	evalが閾値と等しい場合は通常探索する: depth=1
+151	通常	search::alphabeta::tests::pruning::razoring_only_applies_to_all_nodes	crates/minase/src/search/alphabeta/tests/pruning.rs:3050:13	PVNodeでは通常探索する
+151	通常	search::alphabeta::tests::pruning::razoring_uses_shallow_tt_upper_bound_but_not_lower_bound	crates/minase/src/search/alphabeta/tests/pruning.rs:3308:17	assertion failed: searcher.nodes > 0
+151	通常	search::alphabeta::tests::pruning::reverse_futility_uses_shallow_tt_lower_bound_but_not_upper_bound	crates/minase/src/search/alphabeta/tests/pruning.rs:3280:17	assertion failed: searcher.nodes > 0
+151	通常	search::alphabeta::tests::pruning::seek_mate_disables_razoring	crates/minase/src/search/alphabeta/tests/pruning.rs:148:21	通常探索の子を展開する
+151	調整限定	search::alphabeta::tests::pruning::correction_can_prevent_reverse_futility_and_razoring	crates/minase/src/search/alphabeta/tests/pruning.rs:43:5	search::alphabeta::tests::pruning::correction_can_prevent_reverse_futility_and_razoring:
+151	調整限定	search::alphabeta::tests::pruning::correction_can_prevent_reverse_futility_and_razoring	crates/minase/src/search/alphabeta/tests/pruning.rs:3208:21	補正により通常探索へ進む
+151	調整限定	search::alphabeta::tests::pruning::seek_mate_adjusts_first_child_depth_before_no_tt_move_increment	crates/minase/src/search/alphabeta/tests/pruning.rs:43:5	search::alphabeta::tests::pruning::seek_mate_adjusts_first_child_depth_before_no_tt_move_increment:
+151	調整限定	search::alphabeta::tests::pruning::seek_mate_adjusts_first_child_depth_before_no_tt_move_increment	crates/minase/src/search/alphabeta/tests/pruning.rs:853:18	called `Option::unwrap()` on a `None` value
+151	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	crates/minase/src/search/alphabeta/tests/tuning.rs:63:13	lmp zero limit (exit status: 101): 
+151	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	crates/minase/src/search/alphabeta/tests/late_move.rs:511:5	score=-29993
+157	通常	search::alphabeta::tests::negamax::child_cut_node_follows_the_search_kind_and_parent	crates/minase/src/search/alphabeta/tests/negamax.rs:27:9	assertion `left == right` failed: parent=true
+152	通常	search::alphabeta::tests::history::searched_move_boundary_requires_no_alpha_improvement	crates/minase/src/search/alphabeta/tests/history.rs:793:5	assertion failed: !super::super::negamax::should_record_searched_move(32, 11, 10)
+173	調整限定	search::alphabeta::tests::capture_history::capture_history_negamax_updates_only_searched_captures	crates/minase/src/search/alphabeta/tests/pruning.rs:43:5	search::alphabeta::tests::capture_history::capture_history_negamax_updates_only_searched_captures:
+173	調整限定	search::alphabeta::tests::capture_history::capture_history_negamax_updates_only_searched_captures	crates/minase/src/search/alphabeta/tests/capture_history.rs:303:25	assertion `left == right` failed: move 2, quiet=false
+174	調整限定	search::alphabeta::tests::capture_history::capture_history_negamax_updates_only_searched_captures	crates/minase/src/search/alphabeta/tests/pruning.rs:43:5	search::alphabeta::tests::capture_history::capture_history_negamax_updates_only_searched_captures:
+174	調整限定	search::alphabeta::tests::capture_history::capture_history_negamax_updates_only_searched_captures	crates/minase/src/search/alphabeta/tests/capture_history.rs:305:25	assertion `left == right` failed: move 1, quiet=false
+187	通常	search::alphabeta::tests::history_forms::continuation_and_quiet_history_updates_match_numeric_examples	crates/minase/src/search/alphabeta/tests/history_forms.rs:268:9	assertion `left == right` failed
+199	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	crates/minase/src/search/alphabeta/tests/tuning.rs:63:13	parameters (exit status: 101): 
+199	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	crates/minase/src/search/alphabeta/tests/tuning.rs:1102:18	assertion `left != right` failed: HistoryEvalDiff must affect its calculation
+190	通常	search::alphabeta::tests::quiet_ordering::check_bonus_requires_a_check_whose_see_is_not_below_the_margin	crates/minase/src/search/alphabeta/tests/quiet_ordering.rs:295:5	assertion failed: !qualifies_for_check_bonus(&losing, &generator, &mut direct_checks,
+122	通常	search::alphabeta::tests::pruning::futility_pruning_value_includes_equality_but_excludes_depth_twelve	crates/minase/src/search/alphabeta/tests/pruning.rs:525:5	assertion `left == right` failed
+122	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	crates/minase/src/search/alphabeta/tests/tuning.rs:63:13	fixed shallow pruning behavior (exit status: 101): 
+122	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	crates/minase/src/search/alphabeta/tests/late_move.rs:579:13	assertion `left == right` failed: index=0
+159	通常	search::alphabeta::tests::late_move::late_move_limits_follow_quadratic_depth_rule	crates/minase/src/search/alphabeta/tests/late_move.rs:93:9	assertion `left == right` failed: depth=1, improving=true
+159	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	crates/minase/src/search/alphabeta/tests/tuning.rs:63:13	parameters (exit status: 101): 
+159	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	crates/minase/src/search/alphabeta/tests/tuning.rs:1102:18	assertion `left != right` failed: LmpSlope must affect its calculation
+203	通常	search::alphabeta::tests::late_move::late_move_limits_follow_quadratic_depth_rule	crates/minase/src/search/alphabeta/tests/late_move.rs:93:9	assertion `left == right` failed: depth=1, improving=true
+203	通常	search::alphabeta::tests::pruning::futility_prunes_pv_quiets_without_false_mate_except_on_follow_pv	crates/minase/src/search/alphabeta/tests/pruning.rs:1173:9	depth=1
+203	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	crates/minase/src/search/alphabeta/tests/tuning.rs:63:13	parameters (exit status: 101): 
+203	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	crates/minase/src/search/alphabeta/tests/tuning.rs:1102:18	assertion `left != right` failed: LmpBase must affect its calculation
+204	通常	search::alphabeta::tests::late_move::late_move_limits_follow_quadratic_depth_rule	crates/minase/src/search/alphabeta/tests/late_move.rs:93:9	assertion `left == right` failed: depth=1, improving=false
+204	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	crates/minase/src/search/alphabeta/tests/tuning.rs:63:13	parameters (exit status: 101): 
+204	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	crates/minase/src/search/alphabeta/tests/tuning.rs:1102:18	assertion `left != right` failed: LmpNonImproving must affect its calculation
+114	調整限定	search::alphabeta::tests::pruning::lmr_large_move_indices_clamp_only_table_column	crates/minase/src/search/alphabeta/tests/pruning.rs:43:5	search::alphabeta::tests::pruning::lmr_large_move_indices_clamp_only_table_column:
+114	調整限定	search::alphabeta::tests::pruning::lmr_large_move_indices_clamp_only_table_column	crates/minase/src/search/alphabeta/tests/pruning.rs:1101:5	assertion `left == right` failed
+114	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	crates/minase/src/search/alphabeta/tests/tuning.rs:63:13	parameters (exit status: 101): 
+114	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	crates/minase/src/search/alphabeta/tests/tuning.rs:1102:18	assertion `left != right` failed: LmrMoveCount must affect its calculation
+115	調整限定	search::alphabeta::tests::pruning::lmr_large_move_indices_clamp_only_table_column	crates/minase/src/search/alphabeta/tests/pruning.rs:43:5	search::alphabeta::tests::pruning::lmr_large_move_indices_clamp_only_table_column:
+115	調整限定	search::alphabeta::tests::pruning::lmr_large_move_indices_clamp_only_table_column	crates/minase/src/search/alphabeta/tests/pruning.rs:1106:5	assertion `left == right` failed
+121	通常	search::alphabeta::tests::pruning::lmr_history_and_alpha_eval_respect_eligibility	crates/minase/src/search/alphabeta/tests/pruning.rs:1047:5	assertion `left == right` failed
+123	通常	search::alphabeta::tests::pruning::null_move_reduction_matches_s7_numeric_examples	crates/minase/src/search/alphabeta/tests/pruning.rs:3138:5	assertion `left == right` failed
+124	通常	search::alphabeta::tests::pruning::null_move_reduction_matches_s7_numeric_examples	crates/minase/src/search/alphabeta/tests/pruning.rs:3126:9	assertion `left == right` failed: depth=16, difference=123
+124	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	crates/minase/src/search/alphabeta/tests/tuning.rs:63:13	parameters (exit status: 101): 
+124	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	crates/minase/src/search/alphabeta/tests/tuning.rs:1102:18	assertion `left != right` failed: NullMoveEvalScale must affect its calculation
+198	通常	search::alphabeta::tests::pruning::reverse_futility_margin_matches_numeric_examples	crates/minase/src/search/alphabeta/tests/pruning.rs:2630:9	assertion `left == right` failed: depth=3, tt_hit=true, improving=true, opponent_worsening=false, correction=0
+198	調整限定	search::alphabeta::tests::pruning::reverse_futility_requires_eval_at_least_beta_with_negative_margin	crates/minase/src/search/alphabeta/tests/pruning.rs:43:5	search::alphabeta::tests::pruning::reverse_futility_requires_eval_at_least_beta_with_negative_margin:
+198	調整限定	search::alphabeta::tests::pruning::reverse_futility_requires_eval_at_least_beta_with_negative_margin	crates/minase/src/search/alphabeta/tests/pruning.rs:2921:5	assertion `left == right` failed
+198	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	crates/minase/src/search/alphabeta/tests/tuning.rs:63:13	parameters (exit status: 101): 
+198	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	crates/minase/src/search/alphabeta/tests/tuning.rs:1102:18	assertion `left != right` failed: ReverseFutilityImproving must affect its calculation
+120	通常	search::alphabeta::tests::pruning::lmr_targets_capture_killer_and_late_tt_moves_with_fixed_coefficients	crates/minase/src/search/alphabeta/tests/pruning.rs:427:5	先頭手は対象外
+120	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	crates/minase/src/search/alphabeta/tests/tuning.rs:63:13	r2 forbidden lmr (exit status: 101): 
+120	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	crates/minase/src/search/alphabeta/tests/repetition_prohibition.rs:703:13	assertion `left == right` failed: tt
+153	通常	search::alphabeta::tests::pruning::corrected_static_eval_clamps_to_evaluation_limit	crates/minase/src/search/alphabeta/tests/pruning.rs:3231:9	assertion `left == right` failed
+73	通常	search::alphabeta::tests::pruning::continuation_history_pruning_formulas_match_boundaries	crates/minase/src/search/alphabeta/tests/pruning.rs:483:9	assertion `left == right` failed
+150	通常	search::alphabeta::tests::pruning::seek_mate_threshold_matches_numeric_examples	crates/minase/src/search/alphabeta/tests/pruning.rs:84:5	assertion failed: !is_seek_mate(None, 2, 100)
+150	通常	search::alphabeta::tests::root::iteration_sets_seek_mate_from_previous_score_before_window_research	crates/minase/src/search/alphabeta/tests/root.rs:211:13	assertion `left == right` failed: depth=1, prev=None
+117	通常	search::alphabeta::tests::pruning::lmr_reduction_matches_f4_examples	crates/minase/src/search/alphabeta/tests/pruning.rs:701:9	assertion `left == right` failed: A
+117	通常	search::alphabeta::tests::pruning::lmr_targets_capture_killer_and_late_tt_moves_with_fixed_coefficients	crates/minase/src/search/alphabeta/tests/pruning.rs:466:9	assertion `left == right` failed: capture
+117	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	crates/minase/src/search/alphabeta/tests/tuning.rs:63:13	lmr max reduction (exit status: 101): 
+117	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	crates/minase/src/search/alphabeta/tests/pruning.rs:1115:5	assertion `left == right` failed
+118	通常	search::alphabeta::tests::pruning::lmr_reduction_matches_f4_examples	crates/minase/src/search/alphabeta/tests/pruning.rs:727:5	assertion `left == right` failed: 反復深さの初期値0
+172	通常	search::alphabeta::tests::pruning::lmr_table_has_the_same_effect_past_the_last_column	crates/minase/src/search/alphabeta/tests/pruning.rs:1074:5	assertion `left == right` failed
+172	調整限定	search::alphabeta::tests::pruning::lmr_large_move_indices_clamp_only_table_column	crates/minase/src/search/alphabeta/tests/pruning.rs:43:5	search::alphabeta::tests::pruning::lmr_large_move_indices_clamp_only_table_column:
+172	調整限定	search::alphabeta::tests::pruning::lmr_large_move_indices_clamp_only_table_column	crates/minase/src/search/alphabeta/tests/pruning.rs:1106:5	assertion `left == right` failed
+116	調整限定	search::alphabeta::tests::pruning::lmr_large_move_indices_clamp_only_table_column	crates/minase/src/search/alphabeta/tests/pruning.rs:43:5	search::alphabeta::tests::pruning::lmr_large_move_indices_clamp_only_table_column:
+116	調整限定	search::alphabeta::tests::pruning::lmr_large_move_indices_clamp_only_table_column	crates/minase/src/search/alphabeta/tests/pruning.rs:1101:5	assertion `left == right` failed
+116	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	crates/minase/src/search/alphabeta/tests/tuning.rs:63:13	lmr table with unit divisor (exit status: 101): 
+116	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	crates/minase/src/search/alphabeta/tests/tuning.rs:383:13	assertion `left == right` failed: depth=4, index=3
+119	通常	search::alphabeta::tests::pruning::non_lmr_depth_matches_f4_examples	crates/minase/src/search/alphabeta/tests/pruning.rs:999:9	assertion `left == right` failed
+111	通常	search::alphabeta::tests::pruning::reverse_futility_uses_shallow_tt_lower_bound_but_not_upper_bound	crates/minase/src/search/alphabeta/tests/pruning.rs:3277:17	assertion `left == right` failed
+209	通常	search::alphabeta::tests::pruning::qsearch_see_floor_matches_numeric_examples	crates/minase/src/search/alphabeta/tests/pruning.rs:567:9	assertion `left == right` failed
+210	通常	search::alphabeta::tests::pruning::quiet_see_margin_matches_numeric_examples	crates/minase/src/search/alphabeta/tests/pruning.rs:574:9	assertion `left == right` failed
+206	調整限定	search::alphabeta::tests::pruning::correction_can_prevent_reverse_futility_and_razoring	crates/minase/src/search/alphabeta/tests/pruning.rs:43:5	search::alphabeta::tests::pruning::correction_can_prevent_reverse_futility_and_razoring:
+206	調整限定	search::alphabeta::tests::pruning::correction_can_prevent_reverse_futility_and_razoring	crates/minase/src/search/alphabeta/tests/pruning.rs:3201:21	assertion `left == right` failed: 補正前は枝刈りが成立する
+206	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	crates/minase/src/search/alphabeta/tests/tuning.rs:63:13	parameters (exit status: 101): 
+206	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	crates/minase/src/search/alphabeta/tests/tuning.rs:1102:18	assertion `left != right` failed: RazoringDepthMargin must affect its calculation
+208	通常	search::alphabeta::tests::pruning::seek_mate_null_move_reduction_subtracts_half_of_total	crates/minase/src/search/alphabeta/tests/pruning.rs:91:9	assertion `left == right` failed
+208	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	crates/minase/src/search/alphabeta/tests/tuning.rs:63:13	fixed shallow pruning behavior (exit status: 101): 
+208	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	crates/minase/src/search/alphabeta/tests/pruning.rs:3376:17	assertion `left == right` failed
+110	通常	search::alphabeta::tests::pruning::zero_window_tt_cutoff_matches_f5_examples	crates/minase/src/search/alphabeta/tests/pruning.rs:3408:9	assertion `left == right` failed: v=29487, bound=Lower, d_tt=9, d=5, cutNode=true
+183	通常	search::alphabeta::tests::pruning::reverse_futility_preserves_tt_cutoff_priority	crates/minase/src/search/alphabeta/tests/pruning.rs:2966:13	assertion `left == right` failed
+136	通常	search::alphabeta::tests::quiesce::quiescence_tt_cutoff_requires_a_zero_window	crates/minase/src/search/alphabeta/tests/quiesce.rs:539:5	assertion `left == right` failed
+136	調整限定	search::alphabeta::tests::stats::quiesce_tt_static_eval_replacement_and_wide_window_skip_are_counted	crates/minase/src/search/alphabeta/tests/stats.rs:194:9	assertion `left == right` failed
+137	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	crates/minase/src/search/alphabeta/tests/tuning.rs:63:13	fixed correction behavior (exit status: 101): 
+137	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	crates/minase/src/search/alphabeta/tests/quiesce.rs:749:9	assertion `left == right` failed
+170	通常	search::alphabeta::tests::quiesce::quiescence_post_search_fail_high_blends_return_and_stored_value	crates/minase/src/search/alphabeta/tests/quiesce.rs:960:9	assertion `left == right` failed
+170	調整限定	search::alphabeta::tests::qsearch_move_limit::qsearch_limit_recaptures_igui_after_quiescence	crates/minase/src/search/alphabeta/tests/pruning.rs:43:5	search::alphabeta::tests::qsearch_move_limit::qsearch_limit_recaptures_igui_after_quiescence:
+170	調整限定	search::alphabeta::tests::qsearch_move_limit::qsearch_limit_recaptures_igui_after_quiescence	crates/minase/src/search/alphabeta/tests/qsearch_move_limit.rs:415:9	assertion `left == right` failed
+170	調整限定	search::alphabeta::tests::qsearch_move_limit::qsearch_limit_recaptures_mid_capture_after_quiescence	crates/minase/src/search/alphabeta/tests/pruning.rs:43:5	search::alphabeta::tests::qsearch_move_limit::qsearch_limit_recaptures_mid_capture_after_quiescence:
+170	調整限定	search::alphabeta::tests::qsearch_move_limit::qsearch_limit_recaptures_mid_capture_after_quiescence	crates/minase/src/search/alphabeta/tests/qsearch_move_limit.rs:415:9	assertion `left == right` failed
+175	通常	search::alphabeta::tests::lazy_accumulators::lazy_accumulator_skips_tt_static_eval_when_stand_pat_cuts_off	crates/minase/src/search/alphabeta/tests/lazy_accumulators.rs:60:13	assertion `left == right` failed
+135	通常	search::alphabeta::tests::quiesce::qsearch_post_search_score_blends_only_strict_fail_highs	crates/minase/src/search/alphabeta/tests/quiesce.rs:23:5	assertion `left == right` failed
+135	調整限定	search::alphabeta::tests::stats::alpha_improvement_records_the_late_searched_move_rank	crates/minase/src/search/alphabeta/tests/stats.rs:265:9	assertion `left == right` failed
+135	調整限定	search::alphabeta::tests::stats::beta_cutoff_does_not_record_a_best_move_rank	crates/minase/src/search/alphabeta/tests/stats.rs:282:9	assertion `left == right` failed
+135	調整限定	search::alphabeta::tests::stats::null_move_cutoff_counts_its_quiesce_call_without_a_move_cutoff	crates/minase/src/search/alphabeta/tests/stats.rs:228:9	assertion `left == right` failed
+135	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	crates/minase/src/search/alphabeta/tests/tuning.rs:63:13	razoring depth margin (exit status: 101): 
+135	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	crates/minase/src/search/alphabeta/tests/tuning.rs:1176:5	assertion `left == right` failed
+169	通常	search::alphabeta::tests::repetition_band::r1_repetition_band_normalizes_initial_and_moved_aspiration_edges	crates/minase/src/search/alphabeta/tests/repetition_band.rs:473:5	assertion `left == right` failed
+148	通常	search::alphabeta::tests::root::aspiration_large_delta_reaches_full_window_within_three_failures	crates/minase/src/search/alphabeta/tests/root.rs:844:5	assertion `left == right` failed
+148	通常	search::alphabeta::tests::root::aspiration_window_endpoints_use_i64_before_normalization	crates/minase/src/search/alphabeta/tests/root.rs:770:5	assertion `left == right` failed
+148	調整限定	search::alphabeta::tests::root::aspiration_fail_high_keeps_the_larger_original_alpha	crates/minase/src/search/alphabeta/tests/pruning.rs:43:5	search::alphabeta::tests::root::aspiration_fail_high_keeps_the_larger_original_alpha:
+148	調整限定	search::alphabeta::tests::root::aspiration_fail_high_keeps_the_larger_original_alpha	crates/minase/src/search/alphabeta/tests/root.rs:804:9	assertion `left == right` failed: delta=50
+147	通常	search::alphabeta::tests::root::aspiration_large_delta_reaches_full_window_within_three_failures	crates/minase/src/search/alphabeta/tests/root.rs:846:5	assertion `left == right` failed
+147	通常	search::alphabeta::tests::root::aspiration_window_endpoints_use_i64_before_normalization	crates/minase/src/search/alphabeta/tests/root.rs:764:5	assertion `left == right` failed
+147	通常	search::alphabeta::tests::root::aspiration_researches_scores_equal_to_either_edge	crates/minase/src/search/alphabeta/tests/root.rs:1040:13	assertion `left == right` failed
+147	調整限定	search::alphabeta::tests::root::aspiration_alternating_edge_scores_eventually_fall_inside_the_window	crates/minase/src/search/alphabeta/tests/pruning.rs:43:5	search::alphabeta::tests::root::aspiration_alternating_edge_scores_eventually_fall_inside_the_window:
+147	調整限定	search::alphabeta::tests::root::aspiration_alternating_edge_scores_eventually_fall_inside_the_window	crates/minase/src/search/alphabeta/tests/root.rs:833:5	assertion `left == right` failed
+147	調整限定	search::alphabeta::tests::root::aspiration_fail_low_moves_both_edges_from_the_failed_score	crates/minase/src/search/alphabeta/tests/pruning.rs:43:5	search::alphabeta::tests::root::aspiration_fail_low_moves_both_edges_from_the_failed_score:
+147	調整限定	search::alphabeta::tests::root::aspiration_fail_low_moves_both_edges_from_the_failed_score	crates/minase/src/search/alphabeta/tests/root.rs:786:5	assertion `left == right` failed
+147	調整限定	search::alphabeta::tests::root::iteration_uses_signed_square_average_to_set_initial_window_width	crates/minase/src/search/alphabeta/tests/pruning.rs:43:5	search::alphabeta::tests::root::iteration_uses_signed_square_average_to_set_initial_window_width:
+147	調整限定	search::alphabeta::tests::root::iteration_uses_signed_square_average_to_set_initial_window_width	crates/minase/src/search/alphabeta/tests/root.rs:751:13	assertion `left == right` failed
+146	通常	search::alphabeta::tests::root::fail_high_reduction_decreases_each_retry_and_fail_low_resets_the_count	crates/minase/src/search/alphabeta/tests/root.rs:584:5	assertion `left == right` failed
+185	通常	search::alphabeta::tests::root::fail_high_recovery_decays_at_iteration_start_and_is_preserved_without_fail_high	crates/minase/src/search/alphabeta/tests/root.rs:592:9	assertion `left == right` failed
+185	通常	search::alphabeta::tests::root::fail_low_only_keeps_the_decayed_recovery	crates/minase/src/search/alphabeta/tests/root.rs:1001:9	assertion `left == right` failed
+185	通常	search::alphabeta::tests::root::completed_fail_high_keeps_iteration_depth_and_sets_recovery	crates/minase/src/search/alphabeta/tests/root.rs:963:9	assertion `left == right` failed
+167	通常	search::alphabeta::tests::root::window_depth_combines_fail_high_recovery_and_increase_depth_reductions	crates/minase/src/search/alphabeta/tests/root.rs:620:9	assertion `left == right` failed
+167	通常	search::alphabeta::tests::root::iteration_applies_decayed_recovery_to_the_first_window_depth	crates/minase/src/search/alphabeta/tests/root.rs:932:9	assertion `left == right` failed
+168	通常	search::alphabeta::tests::root::window_depth_combines_fail_high_recovery_and_increase_depth_reductions	crates/minase/src/search/alphabeta/tests/root.rs:620:9	assertion `left == right` failed
+168	通常	search::alphabeta::tests::time::increase_depth_state_resets_and_preserves_main_progress_depths	crates/minase/src/search/alphabeta/tests/time.rs:977:5	assertion `left == right` failed
+163	通常	search::alphabeta::tests::root::subsequent_root_move_stats_update_caps_weights_and_rounds_down	crates/minase/src/search/alphabeta/tests/root.rs:108:9	assertion `left == right` failed
+158	通常	search::alphabeta::tests::history_forms::negamax_and_root_record_stat_score_before_searching_each_move	crates/minase/src/search/alphabeta/tests/history_forms.rs:392:13	assertion `left == right` failed: root=true
+166	通常	search::alphabeta::tests::root::aspiration_researches_scores_equal_to_either_edge	crates/minase/src/search/alphabeta/tests/root.rs:1040:13	assertion `left == right` failed
+166	調整限定	search::alphabeta::tests::root::iteration_uses_signed_square_average_to_set_initial_window_width	crates/minase/src/search/alphabeta/tests/pruning.rs:43:5	search::alphabeta::tests::root::iteration_uses_signed_square_average_to_set_initial_window_width:
+166	調整限定	search::alphabeta::tests::root::iteration_uses_signed_square_average_to_set_initial_window_width	crates/minase/src/search/alphabeta/tests/root.rs:751:13	assertion `left == right` failed
+179	通常	search::alphabeta::tests::root::iteration_sets_seek_mate_from_previous_score_before_window_research	crates/minase/src/search/alphabeta/tests/root.rs:211:13	assertion `left == right` failed: depth=5, prev=Some(4591)
+165	通常	search::alphabeta::tests::multipv::multipv_secondary_root_does_not_count_a_later_winning_move	crates/minase/src/search/alphabeta/tests/multipv.rs:334:9	assertion `left == right` failed
+180	調整限定	search::alphabeta::tests::pruning::search_uses_adjusted_lmr_depth_for_root_and_internal_moves	crates/minase/src/search/alphabeta/tests/pruning.rs:43:5	search::alphabeta::tests::pruning::search_uses_adjusted_lmr_depth_for_root_and_internal_moves:
+180	調整限定	search::alphabeta::tests::pruning::search_uses_adjusted_lmr_depth_for_root_and_internal_moves	crates/minase/src/search/alphabeta/tests/pruning.rs:414:17	assertion `left == right` failed: root=true, correction=400
+145	調整限定	search::alphabeta::tests::root::aspiration_alternating_edge_scores_eventually_fall_inside_the_window	crates/minase/src/search/alphabeta/tests/pruning.rs:43:5	search::alphabeta::tests::root::aspiration_alternating_edge_scores_eventually_fall_inside_the_window:
+145	調整限定	search::alphabeta::tests::root::aspiration_alternating_edge_scores_eventually_fall_inside_the_window	crates/minase/src/search/alphabeta/tests/root.rs:835:5	assertion `left == right` failed
+145	調整限定	search::alphabeta::tests::root::aspiration_growth_increases_small_deltas	crates/minase/src/search/alphabeta/tests/pruning.rs:43:5	search::alphabeta::tests::root::aspiration_growth_increases_small_deltas:
+145	調整限定	search::alphabeta::tests::root::aspiration_growth_increases_small_deltas	crates/minase/src/search/alphabeta/tests/root.rs:572:9	assertion `left == right` failed
+149	通常	search::alphabeta::tests::root::initial_aspiration_delta_uses_i64_for_largest_valid_products	crates/minase/src/search/alphabeta/root.rs:259:19	attempt to multiply with overflow
+186	通常	search::alphabeta::tests::root::initial_aspiration_delta_adds_constant_and_absolute_score_terms	crates/minase/src/search/alphabeta/tests/root.rs:509:9	assertion `left == right` failed
+186	通常	search::alphabeta::tests::root::initial_aspiration_delta_uses_i64_for_largest_valid_products	crates/minase/src/search/alphabeta/tests/root.rs:555:5	assertion `left == right` failed
+186	調整限定	search::alphabeta::tests::root::iteration_uses_signed_square_average_to_set_initial_window_width	crates/minase/src/search/alphabeta/tests/pruning.rs:43:5	search::alphabeta::tests::root::iteration_uses_signed_square_average_to_set_initial_window_width:
+186	調整限定	search::alphabeta::tests::root::iteration_uses_signed_square_average_to_set_initial_window_width	crates/minase/src/search/alphabeta/tests/root.rs:751:13	assertion `left == right` failed
+186	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	crates/minase/src/search/alphabeta/tests/tuning.rs:63:13	parameters (exit status: 101): 
+186	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	crates/minase/src/search/alphabeta/tests/tuning.rs:1102:18	assertion `left != right` failed: AspirationScoreWidth must affect its calculation
+164	通常	search::alphabeta::tests::root::best_move_change_count_includes_each_aspiration_retry_and_is_taken_once	crates/minase/src/search/alphabeta/tests/root.rs:175:9	assertion `left == right` failed
+139	通常	search::alphabeta::tests::time::falling_eval_ring_uses_previous_score_then_the_value_from_four_iterations_ago	crates/minase/src/search/alphabeta/tests/time.rs:502:5	assertion `left == right` failed
+140	通常	search::alphabeta::tests::time::best_move_effort_ratio_scales_nodes_and_uses_one_for_zero_total	crates/minase/src/search/alphabeta/time.rs:343:5	attempt to divide by zero
+193	通常	search::alphabeta::tests::time::effective_time_budget_checks_ponder_bonus_eligibility	crates/minase/src/search/alphabeta/tests/time.rs:683:13	assertion `left == right` failed: SearchLimits { kind: Finite(FiniteSearchLimits { depth: None, nodes: None, movetime_ms: None, clock: Some(ClockLimits { remaining_ms: 20000, opponent_remaining_ms: Some(20000), increment_ms: 0, byoyomi_ms: 0, byoyomi_margin_ms: 30, ply: 0 }) }) }, marked=false, ponder=false
+193	通常	search::alphabeta::tests::time::ponder_then_normal_search_uses_the_carried_bonus	crates/minase/src/search/alphabeta/tests/time.rs:769:5	assertion `left == right` failed
+144	通常	search::alphabeta::tests::time::ponder_bonus_adds_one_quarter_with_floor_and_hard_cap	crates/minase/src/search/alphabeta/tests/time.rs:389:5	assertion `left == right` failed
+143	通常	search::alphabeta::tests::time::scaled_soft_time_handles_multiple_and_saturating_factors	crates/minase/src/search/alphabeta/time.rs:375:9	attempt to multiply with overflow
+207	通常	search::alphabeta::tests::history::clock_with_movetime_records_neutral_time_reduction	crates/minase/src/search/alphabeta/tests/history.rs:104:5	assertion `left == right` failed
+207	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	crates/minase/src/search/alphabeta/tests/tuning.rs:63:13	time instability integration (exit status: 101): 
+207	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	crates/minase/src/search/alphabeta/tests/time.rs:615:5	assertion `left == right` failed
+214	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	crates/minase/src/search/alphabeta/tests/tuning.rs:63:13	fixed shallow pruning behavior (exit status: 101): 
+214	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	crates/minase/src/search/alphabeta/tests/null_move.rs:384:13	assertion `left == right` failed: 検証値ではなく元のnull moveの値を返す
+215	通常	search::alphabeta::tests::negamax::lmr_search_move_researches_at_adjusted_depth	crates/minase/src/search/alphabeta/tests/negamax.rs:915:13	assertion `left == right` failed
+215	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	crates/minase/src/search/alphabeta/tests/tuning.rs:63:13	m5 root lmr (exit status: 101): 
+215	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	crates/minase/src/search/alphabeta/tests/root.rs:1401:9	assertion `left == right` failed
+213	通常	search::alphabeta::tests::pruning::reverse_futility_margin_matches_numeric_examples	crates/minase/src/search/alphabeta/tests/pruning.rs:2658:9	assertion `left == right` failed
+213	調整限定	search::alphabeta::tests::pruning::correction_can_prevent_reverse_futility_and_razoring	crates/minase/src/search/alphabeta/tests/pruning.rs:43:5	search::alphabeta::tests::pruning::correction_can_prevent_reverse_futility_and_razoring:
+213	調整限定	search::alphabeta::tests::pruning::correction_can_prevent_reverse_futility_and_razoring	crates/minase/src/search/alphabeta/tests/pruning.rs:3201:21	assertion `left == right` failed: 補正前は枝刈りが成立する
+213	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	crates/minase/src/search/alphabeta/tests/tuning.rs:63:13	parameters (exit status: 101): 
+213	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	crates/minase/src/search/alphabeta/tests/tuning.rs:1102:18	assertion `left != right` failed: ReverseFutilityMultBase must affect its calculation
+211	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	crates/minase/src/search/alphabeta/tests/tuning.rs:63:13	m5 root history (exit status: 101): 
+211	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	crates/minase/src/search/alphabeta/tests/root.rs:1283:9	根の静かな最善手を加点する
+212	通常	search::alphabeta::tests::team::threaded_search_routes_each_history_to_its_worker	crates/minase/src/search/alphabeta/tests/team.rs:193:9	assertion `left == right` failed: worker 0: quiet history
+212	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	crates/minase/src/search/alphabeta/tests/tuning.rs:63:13	parameters (exit status: 101): 
+212	調整限定	search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process	crates/minase/src/search/alphabeta/tests/tuning.rs:1102:18	assertion `left != right` failed: HistoryDecay must affect its calculation

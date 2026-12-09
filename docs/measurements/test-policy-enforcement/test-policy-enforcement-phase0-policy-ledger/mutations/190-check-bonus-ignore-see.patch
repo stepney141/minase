@@ -1,0 +1,17 @@
+--- a/crates/minase/src/search/alphabeta/ordering.rs
++++ b/crates/minase/src/search/alphabeta/ordering.rs
+@@ -198,13 +198,7 @@
+         moving_kind
+     };
+     direct_checks.contains(kind_after_move, mv.to)
+-        && !see_prunes(
+-            position,
+-            generator.rules(),
+-            mv,
+-            -i32::try_from(i64::from(crate::eval::piece_values::pawn_value()) * 75 / 208)
+-                .expect("ordering check SEE margin must fit i32"),
+-        )
++        && { let _ = (position, generator); true }
+ }
+ 
+ /// Historyの加点と減点の式に渡す調整係数。

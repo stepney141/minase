@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/capture_history.rs
++++ b/crates/minase/src/search/alphabeta/capture_history.rs
+@@ -73,7 +73,7 @@
+     /// 捕獲価値の差が大きい手の順序を履歴だけで覆さないための制限である。
+     pub(super) fn adjustment(history: i32) -> i32 {
+         let scale = i64::from(crate::eval::piece_values::pawn_value())
+-            * i64::from(params::capture_history_scale())
++            * i64::from(params::capture_history_scale().max(1))
+             / 100;
+         (i64::from(history) * scale / i64::from(CAPTURE_HISTORY_LIMIT)) as i32
+     }

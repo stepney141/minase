@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/quiesce.rs
++++ b/crates/minase/src/search/alphabeta/quiesce.rs
+@@ -422,7 +422,7 @@
+             Bound::Upper
+         };
+         self.tt
+-            .store(key, 0, best, Some(v), bound, best_move, ply, pv_hit);
++            .store(key, 0, best - i32::from(bound == Bound::Lower), Some(v), bound, best_move, ply, pv_hit);
+         Some(best)
+     }
+ 

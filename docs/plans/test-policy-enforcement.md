@@ -18,9 +18,11 @@
 現在の状態は進行中であり、2026年12月4日に起案し、2026年12月9日に着手した。
 起案の根拠は、[テストの方針の強制に向けた点検](../audits/test-policy-enforcement-2026-12-04.md)と、先行エンジンおよび道具の調査（「参考資料」節）である。
 着手を妨げる未解決の前提はない。
-フェーズ0の測定のうち、項目5の台帳と変異の測定を除く部分は済み、先に定めた決め方を当てた結果は次のとおりである。ジョブの時間の上限は、`rust`が15分、`rust-features`が10分、`rust-wasm`と`python`が5分になる（[測定記録](../measurements/test-policy-enforcement/test-policy-enforcement-phase0-ci-job-times.md)）。αβ探索のbenchの深さは16にする（[測定記録](../measurements/test-policy-enforcement/test-policy-enforcement-phase0-parent-comparison.md)）。例外の一覧は「相対パス、関数名、許した操作と回数」の形にし、clippyは`MonotonicClock::new`の禁止を解決できた（[測定記録](../measurements/test-policy-enforcement/test-policy-enforcement-phase0-clock-lint.md)）。子プロセスのテストの準備の種類は[別の測定記録](../measurements/test-policy-enforcement/test-policy-enforcement-phase0-child-processes.md)に、同梱のテストのハッシュは[もう1つの測定記録](../measurements/test-policy-enforcement/test-policy-enforcement-phase0-bundled-tests.md)にある。
+フェーズ0の測定は済み、先に定めた決め方を当てた結果は次のとおりである。ジョブの時間の上限は、`rust`が15分、`rust-features`が10分、`rust-wasm`と`python`が5分になる（[測定記録](../measurements/test-policy-enforcement/test-policy-enforcement-phase0-ci-job-times.md)）。αβ探索のbenchの深さは16にする（[測定記録](../measurements/test-policy-enforcement/test-policy-enforcement-phase0-parent-comparison.md)）。例外の一覧は「相対パス、関数名、許した操作と回数」の形にし、clippyは`MonotonicClock::new`への経路を解決して禁止できた（[測定記録](../measurements/test-policy-enforcement/test-policy-enforcement-phase0-clock-lint.md)）。子プロセスのテストの準備の種類は[別の測定記録](../measurements/test-policy-enforcement/test-policy-enforcement-phase0-child-processes.md)に、同梱のテストのハッシュは[もう1つの測定記録](../measurements/test-policy-enforcement/test-policy-enforcement-phase0-bundled-tests.md)にある。項目5の台帳は131行のテストの表と188件の変異の表からなり、現在のテストが各変異を検出するかどうかを測ってある（[測定記録](../measurements/test-policy-enforcement/test-policy-enforcement-phase0-policy-ledger.md)）。
 cargo-nextestを導入してテスト1件ごとの時間の上限を課すことは、フェーズ0の測定を見た2026年12月9日の利用者の決定であり、項目1に加えた（「設計判断」節）。
-次の作業は、項目5の台帳と変異の測定を終えてフェーズ0を閉じ、フェーズ1から順に進めることである。
+完了したフェーズは0〜2である。フェーズ1では、Rustのテストの実行をcargo-nextestに替え、全ジョブに時間の上限を付けた（[測定記録](../measurements/test-policy-enforcement/test-policy-enforcement-phase1-nextest.md)）。フェーズ2では、親比較の検査を足した（[測定記録](../measurements/test-policy-enforcement/test-policy-enforcement-phase2-parent-comparison.md)）。フェーズ2の確認の中で、reverse futility pruningの係数を271から450に変えても、固定ネットのbenchの出力が変わらないことが分かった。親比較の一致は、係数や式が変わっていないことを示さない。
+フェーズ0の台帳の測定で、台帳にない5件のテストが、方策だけを変える変異を入れると不合格になることと、現在のテストが6件の契約の違反を見逃すことが分かった。どちらもフェーズ5で直す。
+次の作業は、フェーズ3から順に進めることである。
 
 ## 目的
 

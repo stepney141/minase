@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/correction.rs
++++ b/crates/minase/src/search/alphabeta/correction.rs
+@@ -459,7 +459,7 @@
+     pawn: i32,
+ ) -> Option<i32> {
+     let applies = match bound {
+-        Bound::Upper => difference <= 0,
++        Bound::Upper => difference >= 0,
+         Bound::Lower | Bound::Exact => difference > 0 && !best_capture,
+     };
+     if !applies {

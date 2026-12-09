@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/pruning.rs
++++ b/crates/minase/src/search/alphabeta/pruning.rs
+@@ -466,7 +466,7 @@
+         let scaled_depth = 100 * depth
+             - i64::from(self.reverse_futility_improving) * i64::from(improving)
+             - i64::from(self.reverse_futility_opponent_worsening) * i64::from(opponent_worsening);
+-        (i64::from(pawn) * mult * scaled_depth / 10000
++        (i64::from(pawn) * mult * scaled_depth / 12000
+             + i64::from(self.reverse_futility_correction) * i64::from(correction).abs() / 100)
+             as i32
+     }

@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/pruning.rs
++++ b/crates/minase/src/search/alphabeta/pruning.rs
+@@ -567,7 +567,7 @@
+         let pawn = i64::from(pawn);
+         let beta = i64::from(beta);
+         let fail_high_bonus =
+-            pawn * i64::from(self.null_move_fail_high_bonus) * i64::from(prior_fail_high) / 100;
++            pawn * i64::from(self.null_move_fail_high_bonus) * i64::from(prior_fail_high) / 125;
+         let margin = pawn
+             * (i64::from(self.null_move_eval_margin)
+                 - i64::from(self.null_move_eval_depth) * i64::from(depth)

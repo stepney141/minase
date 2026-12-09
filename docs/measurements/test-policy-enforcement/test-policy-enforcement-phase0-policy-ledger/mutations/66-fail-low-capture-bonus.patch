@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/ordering.rs
++++ b/crates/minase/src/search/alphabeta/ordering.rs
+@@ -730,7 +730,7 @@
+             return;
+         };
+         if previous.captured.is_some() {
+-            self.capture_history.update_record(previous, 892);
++            self.capture_history.update_record(previous, 960);
+             return;
+         }
+ 

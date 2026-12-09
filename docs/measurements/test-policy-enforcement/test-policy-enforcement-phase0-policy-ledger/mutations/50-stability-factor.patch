@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/time.rs
++++ b/crates/minase/src/search/alphabeta/time.rs
+@@ -310,7 +310,7 @@
+     );
+     assert!(time_reduction > 0, "time reduction must be positive");
+     assert!(scale > 0, "time reduction scale must be positive");
+-    let numerator = (TIME_REDUCTION_FACTOR_BASE + i64::from(previous_time_reduction)) * 1_000_000;
++    let numerator = (TIME_REDUCTION_FACTOR_BASE + i64::from(previous_time_reduction) * 3 / 2) * 1_000_000;
+     let denominator = i64::from(scale) * i64::from(time_reduction);
+     i32::try_from(numerator / denominator).expect("best move stability factor must fit in i32")
+ }

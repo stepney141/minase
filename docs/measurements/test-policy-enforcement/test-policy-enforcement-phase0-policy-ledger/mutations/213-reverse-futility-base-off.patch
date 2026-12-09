@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/pruning.rs
++++ b/crates/minase/src/search/alphabeta/pruning.rs
+@@ -459,7 +459,7 @@
+         correction: i32,
+     ) -> i32 {
+         let depth = i64::from(depth);
+-        let mult = (i64::from(self.reverse_futility_mult_base)
++        let mult = (i64::from(self.reverse_futility_mult_base) * 0 + 235
+             + i64::from(self.reverse_futility_mult_slope) * depth)
+             .min(REVERSE_FUTILITY_MULT_MAX)
+             - i64::from(self.reverse_futility_no_tt_hit) * i64::from(!tt_hit);

@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/team.rs
++++ b/crates/minase/src/search/alphabeta/team.rs
+@@ -147,7 +147,7 @@
+ 
+     /// 全ワーカーが記録した最善手の変化回数を回収し、次の区間を0から始める。
+     pub(super) fn take_best_move_changes(&self) -> u64 {
+-        self.best_move_changes.swap(0, AtomicOrdering::Relaxed)
++        self.best_move_changes.load(AtomicOrdering::Relaxed)
+     }
+ 
+     /// 共有状態に記録された停止理由を返す。

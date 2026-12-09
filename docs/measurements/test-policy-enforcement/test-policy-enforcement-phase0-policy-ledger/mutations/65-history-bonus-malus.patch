@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/ordering.rs
++++ b/crates/minase/src/search/alphabeta/ordering.rs
+@@ -252,7 +252,7 @@
+         if zero_window {
+             let searched_moves =
+                 i64::try_from(searched_moves).expect("searched move count must fit i64");
+-            bonus += bonus * searched_moves / 256;
++            bonus += bonus * searched_moves / 288;
+         }
+         let malus = (i64::from(self.malus_slope) * depth - i64::from(self.malus_base))
+             .min(i64::from(self.malus_cap));

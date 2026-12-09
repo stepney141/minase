@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/ordering.rs
++++ b/crates/minase/src/search/alphabeta/ordering.rs
+@@ -704,7 +704,7 @@
+         };
+         if previous.captured.is_none()
+             && self.move_counts[previous_ply as usize]
+-                == 1 + usize::from(self.tt_hits[previous_ply as usize])
++                <= 1 + usize::from(self.tt_hits[previous_ply as usize])
+         {
+             self.update_continuation(
+                 previous_ply,

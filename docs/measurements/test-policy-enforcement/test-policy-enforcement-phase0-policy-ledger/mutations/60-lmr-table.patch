@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/pruning.rs
++++ b/crates/minase/src/search/alphabeta/pruning.rs
+@@ -133,7 +133,7 @@
+ /// LMR表の1要素を、百分率の除数から1/100手単位で計算し、端数を切り捨てる。
+ pub(super) fn lmr_base(depth: usize, index: usize, divisor: i32) -> u16 {
+     let reduction = (depth as f64).ln() * (index as f64).ln() / (f64::from(divisor) / 100.0);
+-    (100.0 * reduction).floor() as u16
++    (108.0 * reduction).floor() as u16
+ }
+ 
+ /// 静かな手のfutility pruningを行うlmrDepthの上限。

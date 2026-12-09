@@ -1,0 +1,12 @@
+--- a/crates/minase/src/search/alphabeta/capture_history.rs
++++ b/crates/minase/src/search/alphabeta/capture_history.rs
+@@ -86,7 +86,8 @@
+ 
+     /// 探索経路に記録した捕獲手の要素へ更新量を与える。
+     pub(super) fn update_record(&mut self, record: MoveRecord, bonus: i32) {
+-        let value = &mut self.values[index_from_record(record)];
++        let index = (index_from_record(record) + 1) % self.values.len();
++        let value = &mut self.values[index];
+         *value = history_gravity(i32::from(*value), bonus, CAPTURE_HISTORY_LIMIT) as i16;
+     }
+ }

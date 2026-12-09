@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/root.rs
++++ b/crates/minase/src/search/alphabeta/root.rs
+@@ -42,7 +42,7 @@
+ const ROOT_MOVE_SIGNED_SQUARE_WEIGHT_MAX: u32 = 16;
+ /// 反復を始めるたびにfail highの持ち越しから引く量
+ /// （Stockfish `src/search.cpp:405`）。
+-const FAIL_HIGH_RECOVERY_DECAY: u32 = 2;
++const FAIL_HIGH_RECOVERY_DECAY: u32 = 3;
+ /// fail highによって減らした窓の深さの下限
+ /// （Stockfish `src/search.cpp:410`）。
+ const MIN_ASPIRATION_WINDOW_DEPTH: u32 = 1;

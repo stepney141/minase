@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/pruning.rs
++++ b/crates/minase/src/search/alphabeta/pruning.rs
+@@ -36,7 +36,7 @@
+ /// 深さの2乗による除算を先に切り捨て、歩兵価値で換算した閾値も切り捨てる。
+ pub(super) fn is_seek_mate(previous: Option<i32>, depth: u32, pawn: i32) -> bool {
+     let depth = i64::from(depth);
+-    previous.is_some_and(|score| {
++    previous.is_none_or(|score| {
+         let threshold =
+             i64::from(pawn) * (SEEK_MATE_BASE + SEEK_MATE_DEPTH_FACTOR / (depth * depth)) / 100;
+         i64::from(score).abs() >= threshold

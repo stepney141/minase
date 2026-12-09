@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/pruning.rs
++++ b/crates/minase/src/search/alphabeta/pruning.rs
+@@ -822,7 +822,7 @@
+             c.correction_weighted_sum,
+             self.lmr_correction,
+         ));
+-        if !c.capture && c.alpha.abs() < REPETITION_BAND_START {
++        if c.alpha.abs() < REPETITION_BAND_START {
+             let pawn = i64::from(c.pawn);
+             // −64と96を歩兵価値208で換算した−31%と46%（Stockfish src/search.cpp:1383-1384）。
+             let difference =

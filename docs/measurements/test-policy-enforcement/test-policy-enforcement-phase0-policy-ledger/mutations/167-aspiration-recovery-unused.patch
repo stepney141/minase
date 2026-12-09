@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/root.rs
++++ b/crates/minase/src/search/alphabeta/root.rs
+@@ -73,7 +73,7 @@
+     pub(super) fn window_depth(self, iteration_depth: u32, search_again_counter: u32) -> u32 {
+         iteration_depth
+             .saturating_sub(self.failed_high_count)
+-            .saturating_sub(self.recovery)
++            .saturating_sub(self.recovery * 0)
+             .saturating_sub(increase_depth_reduction(search_again_counter))
+             .max(MIN_ASPIRATION_WINDOW_DEPTH)
+     }

@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/correction.rs
++++ b/crates/minase/src/search/alphabeta/correction.rs
+@@ -114,7 +114,7 @@
+             side,
+             self.pawn_keys[ply],
+             CorrectionTableKind::Pawn,
+-            bonus,
++            bonus * 0,
+             PAWN_UPDATE_MULTIPLIER,
+         );
+         self.correction.update(

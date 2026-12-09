@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/pruning.rs
++++ b/crates/minase/src/search/alphabeta/pruning.rs
+@@ -138,7 +138,7 @@
+ 
+ /// 静かな手のfutility pruningを行うlmrDepthの上限。
+ /// Stockfishの`lmrDepth < 12`に対応する（src/search.cpp:1247）。
+-pub(super) const QUIET_FUTILITY_LMR_DEPTH_LIMIT: i32 = 12;
++pub(super) const QUIET_FUTILITY_LMR_DEPTH_LIMIT: i32 = 13;
+ 
+ /// 静かな手のfutility見積りの式に渡す調整係数。
+ #[derive(Clone, Copy)]

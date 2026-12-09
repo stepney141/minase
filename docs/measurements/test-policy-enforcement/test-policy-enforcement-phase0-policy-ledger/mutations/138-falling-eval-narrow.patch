@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/time.rs
++++ b/crates/minase/src/search/alphabeta/time.rs
+@@ -265,7 +265,7 @@
+         return FALLING_EVAL_FACTOR_MAX;
+     };
+     assert!(pawn_value > 0, "pawn value must be positive");
+-    let previous_difference = i64::from(previous_average) - i64::from(value);
++    let previous_difference = i64::from(previous_average - value);
+     let iteration_difference = i64::from(iteration_value) - i64::from(value);
+     let numerator = i64::from(coefficients.previous) * previous_difference
+         + i64::from(coefficients.iteration) * iteration_difference;

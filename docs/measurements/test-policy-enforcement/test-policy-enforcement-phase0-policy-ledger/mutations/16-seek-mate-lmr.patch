@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/pruning.rs
++++ b/crates/minase/src/search/alphabeta/pruning.rs
+@@ -836,7 +836,7 @@
+         if let Some(gives_check) = c.seek_mate_gives_check
+             && r > 0
+         {
+-            r += (if gives_check { -r } else { r }) / SEEK_MATE_LMR_DIVISOR;
++            r += (if gives_check { -r } else { r }) / (SEEK_MATE_LMR_DIVISOR + 1);
+         }
+         r as i32
+     }

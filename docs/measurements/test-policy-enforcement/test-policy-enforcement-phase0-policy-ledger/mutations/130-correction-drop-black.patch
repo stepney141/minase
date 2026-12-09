@@ -1,0 +1,11 @@
+--- a/crates/minase/src/search/alphabeta/correction.rs
++++ b/crates/minase/src/search/alphabeta/correction.rs
+@@ -438,7 +438,7 @@
+     i64::from(weights.material) * i64::from(material)
+         + i64::from(weights.pawn) * i64::from(pawn)
+         + i64::from(weights.minor) * i64::from(minor)
+-        + i64::from(weights.non_pawn) * (i64::from(black_non_pawn) + i64::from(white_non_pawn))
++        + i64::from(weights.non_pawn) * (i64::from(black_non_pawn) * 0 + i64::from(white_non_pawn))
+         + continuation
+ }
+ 

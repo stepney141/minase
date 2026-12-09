@@ -1,0 +1,275 @@
+# 項目5のテスト台帳と変異の測定記録
+
+監査は `c6b1305d9a16efcb4239f65ed053d922bef38686`、測定は `9980d295dfa8c4441c10d943b2eeedc3f1063422` を対象とした。
+この2コミットの間に `crates/minase/` の差分はなく、αβ探索配下のソースにある `#[test]` の数はいずれも519件だった。
+監査の121件について、ファイル、関数名、開始行が一致し、すべて少なくとも一方のビルドの実行一覧に載ることを確認した。
+監査の実行一覧とは単位が異なり、ソース上の属性はマクロ展開やフィーチャ条件により実行可能な関数数と一致しない。
+
+| 数えた対象 | 通常 | `search-stats,tuning` |
+|---|---:|---:|
+| `cargo test -p minase -- --list` の全対象 | 1474 | 1535 |
+| うちαβ探索のlibテスト | 468 | 523 |
+| うち予算モジュールのlibテスト | 10 | 10 |
+| libテスト全体 | 1157 | 1218 |
+| 調整ビルドにだけあるlibテスト | 対象外 | 62 |
+
+## テストの件数と扱い
+
+| 監査上の区分 | 監査 | 台帳 | 件数差の理由 |
+|---|---:|---:|---|
+| 丸ごと廃止の候補 | 37 | 37 | なし |
+| 数値だけを外す候補 | 72 | 72 | なし |
+| 判断が分かれる候補 | 3 | 3 | なし |
+| 時間管理の倍率の式 | 9 | 9 | なし |
+| 倍率から時間へ換算する段 | 4 | 4 | 全件を残す |
+| 呼出し側の追加確認 | 0 | 6 | 4件に倍率由来の時刻を持つ。残り2件は絶対値を固定しない対照として保持 |
+| 調整ビルドのシナリオ（親テスト1件の内訳） | 27 | 27 | 関数の合計に重ねて数えない |
+
+テスト台帳の 131 行の内訳は、消す 41 件、数値を外す 80 件、残す 9 件、要判断 1 件である。
+丸ごと消すテストから、負の補正の絶対値を取る契約と、初期半幅の符号対称性を独立の検査に移す（102、103）。
+詰み探索でない場合のnull move減深の不変、`QsearchSeeMargin=0` で損を許さないこと、およびquiet SEEの非正深さの扱いも、それぞれdocコメントが定める契約なので検査を移す（208、209、210）。
+`lmr_table_has_the_same_effect_past_the_last_column` は監査の区分に含めたまま残す。
+この関数の唯一のアサートは係数と2結果の差を比較し、特定の減深量を固定していない。
+親のテスト名比較用に `logs/phase5-list-delta.tsv` を置いた。
+現行ビルドで確認された削除対象は通常にもある40件と調整限定1件であり、要判断1件は別に記した。
+`root.rs` の窓外れ2件は、調整限定から通常と調整の両方のテストへ移す。
+
+### 要判断
+
+`refutation_penalty_requires_previous_node_move_count` は、直前手が静かな場合の手数とTT有無で罰の適用を切り替える表だけを確かめる。
+手数ゲートを変更可能な方策として消す案とする。
+残すべき「捕獲した直前手には罰を与えない」は全例が静かな手なので現テストは守っていない。
+
+`verify-null-move-cutoffs-at-remaining-depth-16-and-above.md` は導入時に深さ16を固定したと記録している。
+一方、今回の設計書と仕分け一覧は、残す固定境界を4つに限り、この深さの15対16を数値除去の対象にしている。
+したがって変異72は今回のテストの扱いに従って方策に分類し、検証の返却、復元、および再帰抑止は維持する。
+
+### 倍率を呼び出す段
+
+| 倍率の入口 | 探索へ反映する段 | 確認したテスト |
+|---|---|---|
+| `falling_eval_factor` | `InstabilityScaling::update_falling_eval` で4反復の履歴から求め、`run_main_worker_with_iteration_hook` が `IterationBudgets::scale` に渡す | `time.rs` の直接例と履歴の遷移。`tuning.rs` の係数観測。`ponder.rs` の固定係数付き先読み2件 |
+| `time_reduction`、`best_move_stability_factor` | `update_best_move_stability` は完了した最善手列と前回の短縮率を参照し、主ワーカーが求めた短縮率は `team::record_previous_search` を経て次の探索に渡る | `time.rs` の直接例、反復境界、状態初期化、および `history.rs::scaled_search_records_the_last_main_time_reduction`。850‰の初期化と1000‰の中立状態は持ち越し契約 |
+| `best_move_instability_factor` | `begin_iteration` で累計を減衰し、完了反復の `update_best_move_instability` が変化回数を足してワーカー数を使う。同じ反復で他の倍率と合成 | `time.rs` の直接例と累計、調整統合のシナリオ。`root.rs` の回収回数は入力の契約 |
+| `best_move_effort_ratio`、`best_move_effort_factor` | `run_main_worker_with_iteration_hook` が主ワーカー自身の根ごとの探索量とノード数を渡し、共有総ノード数を使わない | `time.rs` の直接例および調整ビルドの `best_move_effort_scaling_ignores_shared_auxiliary_nodes` |
+| `time_advantage_factor` | `ClockCoefficients::budget_with_time_advantage` がsoftの原値を縮め、hardはその値と残り時間・安全上限から決める | `budget/tests.rs` の直接例、深さ・ノード制限との併用。固定時間と秒読みでは使わないこと、残り時間の割合・安全上限のテストは倍率の数値例ではない |
+
+`IterationBudgets::scale` は上の4因子を `scaled_soft_millis` と `scaled_time_budget` に渡す。
+この結果は次の反復を始める条件、`increaseDepth`、先読みの的中後の再判定へ届く。
+倍率を合成する段の桁あふれ、500 ms、50%、および先読みの1/4加算は残す。
+
+## 変異の測定結果
+
+台帳には 73 件の方策だけを変える変異と、115 件の契約を破る変異がある。
+有効な測定結果を得たのは 188 件（方策 73 件、契約 115 件）である。
+
+| 測定の範囲 | 件数 | 中央値（秒） | 最大（秒） |
+|---|---:|---:|---:|
+| 通常 | 188 | 28.67 | 148.02 |
+| 調整限定 | 188 | 29.85 | 122.03 |
+| 調整全lib | 8 | 15.04 | 19.30 |
+
+通常と調整限定にはビルドとテストの両方を含む。調整全libは調整限定でビルドした実行ファイルの実行時間である。
+方策だけの変異で、通常と調整の全libで失敗がなかった番号：08、47。
+変異08のbutterflyの重みの差は、現テストの入力では後段の整数除算で消える。後段の除数そのものには変異73を用意した。
+変異47では、安全な王手と明らかに損な王手を区別する入力の結果が変わらなかった。テスト内の旧閾値の再計算は削るが、その対照は維持する。
+
+### 現在のテストが見逃す契約違反
+
+| 番号 | 破る契約 | フェーズ5で失敗させるテスト |
+|---|---|---|
+| 101 | 深さ64・傾き3600・倍率150の積がi32を越える | late_move_limit_stays_positive_at_maximum_supported_coefficients（新規） |
+| 125 | 直前がnullなら連続して試さない | null_move_requires_beta_floor_material_and_non_null_predecessor |
+| 138 | 極値でも途中の減算があふれない | falling_eval_factor_uses_one_truncating_division_and_fixed_bounds |
+| 156 | TT手がある節へearly killerを使わない | early_killer_cutoff_skips_losing_capture_only_in_eligible_nodes |
+| 171 | 前探索から渡された短縮率が時間に反映する | best_move_stability_uses_previous_search_reduction（新規） |
+| 196 | 補助ワーカーの構築で既に学習した共有表を消さない | position_correction_is_shared_between_worker_searchers |
+
+変異101は、`LmpSlope=3600`、深さ64、非改善倍率150を掛ける積を`i32`へ狭めた。
+基準値を加える前でも積は2,211,840,000となり、調整範囲で`i32::MAX`を超える。
+この変異を検出する `late_move_limit_stays_positive_at_maximum_supported_coefficients` をフェーズ5で足す。
+
+変異138を見逃した理由は、現行の `i32::MIN` と `i32::MAX` の例が `previous_average=None` を渡し、計算前に上限を返すためである。
+変異125はplyが正の場合にだけ直前のnull moveを無視する。現テストは直前nullの対照をply 0に置いているため、同じ節の条件をply 1以上でも2通り用意し、nullの試行数を比べる。
+変異156はTT手の後の候補順を変え得る。現テストのTT手は最初の捕獲手そのもので、その手がβ打ち切りするため後続の選択へ進まない。合法な静かなTT手を最初に読んでも打ち切らず、続く初回の損な捕獲とkillerの順を比べる入力を足す。
+
+### 別のテストだけが失敗した契約変異
+
+| 番号 | 現行で検出したテスト | フェーズ5で失敗させるテスト |
+|---|---|---|
+| 102 | lmr_correction_adjustment_matches_numeric_examples | lmr_correction_adjustment_is_nonnegative_and_symmetric（符号検査移設） |
+| 103 | initial_aspiration_delta_adds_constant_and_absolute_score_terms | initial_aspiration_delta_is_symmetric_for_signed_score（符号検査移設） |
+| 165 | multipv_secondary_root_does_not_count_a_later_winning_move | multipv_secondary_search_preserves_root_records_and_change_count |
+| 208 | seek_mate_null_move_reduction_subtracts_half_of_total、tuning_parameters_in_isolated_process | seek_mate_null_move_reduction_only_changes_seek_mate_mode（移設） |
+| 209 | qsearch_see_floor_matches_numeric_examples | qsearch_see_floor_does_not_allow_a_loss_at_zero_margin（移設） |
+| 210 | quiet_see_margin_matches_numeric_examples | quiet_see_margin_does_not_allow_loss_at_nonpositive_depth（移設） |
+
+### 方策だけの変異で失敗した既存テスト
+
+台帳の「消す」「数値を外す」に当てはまらない失敗も列挙する。
+数値例の見落とし、別の契約の前提条件の崩れ、または変異分類の誤りのどれかを、失敗したアサートと子シナリオで区別する。
+
+| テスト名 | 変異 | テスト台帳との対応 |
+|---|---|---|
+| `search::alphabeta::correction::tests::correction_amount_rounds_toward_zero` | 33 | 消す |
+| `search::alphabeta::correction::tests::correction_gravity_matches_numeric_examples_and_limits` | 35、42 | 数値を外す |
+| `search::alphabeta::correction::tests::correction_table_update_multipliers_match_numeric_example` | 35 | 消す |
+| `search::alphabeta::correction::tests::correction_update_bonus_matches_numeric_examples` | 34 | 消す |
+| `search::alphabeta::correction::tests::correction_weighted_sum_matches_numeric_example` | 33、36 | 数値を外す |
+| `search::alphabeta::tests::capture_history::capture_history_gravity_stays_bounded_at_limit_extremes` | 42 | 数値を外す |
+| `search::alphabeta::tests::capture_history::capture_history_negamax_updates_only_searched_captures` | 45 | 数値を外す |
+| `search::alphabeta::tests::correction::continuation_correction_updates_shared_sentinel_element_in_context_order` | 35 | 数値を外す |
+| `search::alphabeta::tests::correction::correction_negamax_score_boundaries_tt_cutoffs_and_interruption` | 34、35、42 | 数値を外す |
+| `search::alphabeta::tests::correction::correction_negamax_update_conditions` | 24、33、35 | 数値を外す |
+| `search::alphabeta::tests::correction::correction_root_updates_only_after_completed_search` | 33、35 | 監査対象外（フェーズ5で要確認） |
+| `search::alphabeta::tests::correction::correction_update_applies_one_observation_to_all_five_tables` | 35、42 | 数値を外す |
+| `search::alphabeta::tests::correction::position_correction_is_shared_between_worker_searchers` | 35、42 | 数値を外す |
+| `search::alphabeta::tests::history::history_bonus_and_malus_match_numeric_examples` | 65 | 消す |
+| `search::alphabeta::tests::history::quiet_history_gravity_numeric_examples` | 42 | 数値を外す |
+| `search::alphabeta::tests::history::quiet_history_malus_decays_before_each_update` | 40、70 | 消す |
+| `search::alphabeta::tests::history_forms::continuation_and_quiet_history_updates_match_numeric_examples` | 42、46、67 | 数値を外す |
+| `search::alphabeta::tests::history_forms::eval_difference_history_updates_match_clamp_examples` | 38 | 消す |
+| `search::alphabeta::tests::history_forms::fail_low_history_updates_match_numeric_examples` | 37 | 消す |
+| `search::alphabeta::tests::history_forms::fail_low_updates_recorded_capture_history` | 66 | 数値を外す |
+| `search::alphabeta::tests::history_forms::history_form_limits_and_stat_score_numeric_examples` | 43、44 | 数値を外す |
+| `search::alphabeta::tests::history_forms::negamax_and_root_record_stat_score_before_searching_each_move` | 43 | 数値を外す |
+| `search::alphabeta::tests::history_forms::post_lmr_continuation_bonus_requires_alpha_improvement` | 56 | 監査対象外（フェーズ5で要確認） |
+| `search::alphabeta::tests::history_forms::refutation_penalty_requires_previous_node_move_count` | 39 | 要判断（消す案） |
+| `search::alphabeta::tests::late_move::late_move_limits_follow_quadratic_depth_rule` | 23 | 消す |
+| `search::alphabeta::tests::lazy_accumulators::lazy_accumulator_skips_tt_static_eval_when_stand_pat_cuts_off` | 25 | 数値を外す |
+| `search::alphabeta::tests::negamax::child_cut_node_follows_the_search_kind_and_parent` | 58 | 数値を外す |
+| `search::alphabeta::tests::negamax::early_killer_cutoff_skips_losing_capture_only_in_eligible_nodes` | 59 | 数値を外す |
+| `search::alphabeta::tests::negamax::iir_reduces_depth_when_tt_entry_has_no_move` | 24 | 数値を外す |
+| `search::alphabeta::tests::negamax::iir_respects_node_type_and_follow_pv` | 24 | 数値を外す |
+| `search::alphabeta::tests::negamax::iir_tt_cutoff_uses_requested_depth_before_reduction` | 24 | 監査対象外（フェーズ5で要確認） |
+| `search::alphabeta::tests::negamax::lmr_search_move_researches_at_adjusted_depth` | 56 | 数値を外す |
+| `search::alphabeta::tests::null_move::null_move_requires_beta_floor_material_and_non_null_predecessor` | 68 | 数値を外す |
+| `search::alphabeta::tests::pruning::capture_futility_excludes_lmr_depth_eight` | 15 | 消す |
+| `search::alphabeta::tests::pruning::capture_futility_value_matches_numeric_examples` | 14 | 消す |
+| `search::alphabeta::tests::pruning::continuation_history_pruning_formulas_match_boundaries` | 07、73 | 消す |
+| `search::alphabeta::tests::pruning::correction_can_prevent_reverse_futility_and_razoring` | 03、19、33 | 数値を外す |
+| `search::alphabeta::tests::pruning::futility_pruning_value_includes_equality_but_excludes_depth_twelve` | 09、10 | 数値を外す |
+| `search::alphabeta::tests::pruning::futility_value_matches_numeric_examples` | 09 | 消す |
+| `search::alphabeta::tests::pruning::lmr_correction_adjustment_matches_numeric_examples` | 06 | 消す |
+| `search::alphabeta::tests::pruning::lmr_correction_adjustment_precedes_all_node_scaling` | 04、06、64 | 消す |
+| `search::alphabeta::tests::pruning::lmr_correction_adjusts_pv_and_cut_node_examples` | 06 | 消す |
+| `search::alphabeta::tests::pruning::lmr_history_and_alpha_eval_respect_eligibility` | 04、60、64 | 数値を外す |
+| `search::alphabeta::tests::pruning::lmr_large_move_indices_clamp_only_table_column` | 60 | 数値を外す |
+| `search::alphabeta::tests::pruning::lmr_reduction_before_pruning_and_depth_match_numeric_examples` | 04 | 消す |
+| `search::alphabeta::tests::pruning::lmr_reduction_matches_f4_examples` | 04、60、64、71 | 数値を外す |
+| `search::alphabeta::tests::pruning::lmr_research_depth_matches_f4_examples` | 18 | 消す |
+| `search::alphabeta::tests::pruning::lmr_stat_score_adjustment_matches_numeric_examples_and_precedes_all_node_scaling` | 04、05、64 | 消す |
+| `search::alphabeta::tests::pruning::lmr_targets_capture_killer_and_late_tt_moves_with_fixed_coefficients` | 04、60、64 | 数値を外す |
+| `search::alphabeta::tests::pruning::non_lmr_depth_matches_f4_examples` | 04、17、64 | 数値を外す |
+| `search::alphabeta::tests::pruning::null_move_condition_matches_s7_numeric_examples` | 21 | 消す |
+| `search::alphabeta::tests::pruning::null_move_reduction_matches_s7_numeric_examples` | 22 | 数値を外す |
+| `search::alphabeta::tests::pruning::qsearch_see_floor_matches_numeric_examples` | 12 | 消す |
+| `search::alphabeta::tests::pruning::quiet_see_margin_matches_numeric_examples` | 13 | 消す |
+| `search::alphabeta::tests::pruning::razoring_margin_matches_numeric_examples` | 03 | 消す |
+| `search::alphabeta::tests::pruning::reverse_futility_exclusions_search_children` | 19、20、62 | 数値を外す |
+| `search::alphabeta::tests::pruning::reverse_futility_margin_matches_numeric_examples` | 19 | 消す |
+| `search::alphabeta::tests::pruning::reverse_futility_preserves_tt_cutoff_priority` | 20 | 数値を外す |
+| `search::alphabeta::tests::pruning::reverse_futility_requires_eval_at_least_beta_with_negative_margin` | 19 | 数値を外す |
+| `search::alphabeta::tests::pruning::reverse_futility_returns_weighted_value_at_margin_after_storing_static_eval` | 20 | 数値を外す |
+| `search::alphabeta::tests::pruning::reverse_futility_uses_shallow_tt_lower_bound_but_not_upper_bound` | 20 | 数値を外す |
+| `search::alphabeta::tests::pruning::reverse_futility_validates_tt_move_and_excludes_tt_pv` | 20 | 数値を外す |
+| `search::alphabeta::tests::pruning::reverse_futility_value_matches_numeric_examples` | 20 | 消す |
+| `search::alphabeta::tests::pruning::search_uses_adjusted_lmr_depth_for_root_and_internal_moves` | 04 | 数値を外す |
+| `search::alphabeta::tests::pruning::see_margin_matches_numeric_examples` | 11 | 消す |
+| `search::alphabeta::tests::pruning::seek_mate_adjusts_first_child_depth_before_no_tt_move_increment` | 04、17 | 消す |
+| `search::alphabeta::tests::pruning::seek_mate_check_adjustment_follows_all_node_term` | 04、16、64 | 消す |
+| `search::alphabeta::tests::pruning::seek_mate_check_adjusts_positive_lmr_reduction_by_one_quarter` | 04、16 | 消す |
+| `search::alphabeta::tests::pruning::seek_mate_check_and_no_tt_move_increment_have_distinct_depth_boundaries` | 04、16、17 | 消す |
+| `search::alphabeta::tests::pruning::seek_mate_limits_reverse_futility_to_depth_five` | 20、63 | 数値を外す |
+| `search::alphabeta::tests::pruning::seek_mate_null_move_reduction_subtracts_half_of_total` | 02 | 消す |
+| `search::alphabeta::tests::pruning::seek_mate_threshold_matches_numeric_examples` | 01 | 数値を外す |
+| `search::alphabeta::tests::pruning::zero_window_tt_cutoff_matches_f5_examples` | 56 | 数値を外す |
+| `search::alphabeta::tests::quiesce::qsearch_entry_cutoff_score_blends_toward_beta` | 25 | 消す |
+| `search::alphabeta::tests::quiesce::qsearch_post_search_score_blends_only_strict_fail_highs` | 26 | 数値を外す |
+| `search::alphabeta::tests::quiesce::quiescence_post_search_fail_high_blends_return_and_stored_value` | 26 | 数値を外す |
+| `search::alphabeta::tests::quiesce::quiescence_tt_cutoff_requires_a_zero_window` | 25 | 数値を外す |
+| `search::alphabeta::tests::quiet_ordering::quiet_ordering_value_matches_fixed_history_and_coefficient_examples` | 41 | 消す |
+| `search::alphabeta::tests::repetition_band::r1_repetition_band_scores_do_not_update_correction_history` | 35、42 | 数値を外す |
+| `search::alphabeta::tests::repetition_tree::article_31_r1_search_can_switch_to_a_quiet_move_inside_the_tree` | 61 | 監査対象外（フェーズ5で要確認） |
+| `search::alphabeta::tests::root::aspiration_alternating_edge_scores_eventually_fall_inside_the_window` | 28 | 数値を外す |
+| `search::alphabeta::tests::root::aspiration_growth_increases_small_deltas` | 28 | 数値を外す |
+| `search::alphabeta::tests::root::completed_fail_high_keeps_iteration_depth_and_sets_recovery` | 29 | 数値を外す |
+| `search::alphabeta::tests::root::completed_fail_high_sets_recovery_from_the_failure_count` | 29 | 消す |
+| `search::alphabeta::tests::root::fail_high_recovery_decays_at_iteration_start_and_is_preserved_without_fail_high` | 30 | 数値を外す |
+| `search::alphabeta::tests::root::fail_high_reduction_decreases_each_retry_and_fail_low_resets_the_count` | 61 | 数値を外す |
+| `search::alphabeta::tests::root::fail_low_only_keeps_the_decayed_recovery` | 30 | 数値を外す |
+| `search::alphabeta::tests::root::increase_depth_reduction_uses_three_quarters_of_the_next_count` | 31 | 消す |
+| `search::alphabeta::tests::root::initial_aspiration_delta_adds_constant_and_absolute_score_terms` | 27、69 | 消す |
+| `search::alphabeta::tests::root::initial_aspiration_delta_uses_i64_for_largest_valid_products` | 27、69 | 数値を外す |
+| `search::alphabeta::tests::root::iteration_applies_decayed_recovery_to_the_first_window_depth` | 30 | 数値を外す |
+| `search::alphabeta::tests::root::iteration_sets_seek_mate_from_previous_score_before_window_research` | 01 | 数値を外す |
+| `search::alphabeta::tests::root::iteration_uses_signed_square_average_to_set_initial_window_width` | 69 | 数値を外す |
+| `search::alphabeta::tests::root::subsequent_root_move_stats_update_caps_weights_and_rounds_down` | 32 | 数値を外す |
+| `search::alphabeta::tests::root::window_depth_combines_fail_high_recovery_and_increase_depth_reductions` | 30、31、61 | 数値を外す |
+| `search::alphabeta::tests::time::best_move_change_accumulator_decays_before_adding_completed_changes` | 51、52 | 消す |
+| `search::alphabeta::tests::time::best_move_effort_factor_uses_fixed_bounds_and_truncates_toward_zero` | 53、54 | 消す |
+| `search::alphabeta::tests::time::best_move_effort_ratio_scales_nodes_and_uses_one_for_zero_total` | 53 | 数値を外す |
+| `search::alphabeta::tests::time::best_move_instability_factor_divides_by_workers_and_rounds_down` | 51 | 消す |
+| `search::alphabeta::tests::time::best_move_stability_factor_uses_fixed_bounds_and_floor_division` | 49、50 | 消す |
+| `search::alphabeta::tests::time::falling_eval_factor_uses_one_truncating_division_and_fixed_bounds` | 48 | 数値を外す |
+| `search::alphabeta::tests::time::falling_eval_ring_uses_previous_score_then_the_value_from_four_iterations_ago` | 48 | 数値を外す |
+| `search::alphabeta::tests::tt::zero_window_tt_child_probe_uses_child_ply_and_checks_upper_bound` | 57 | 監査対象外（フェーズ5で要確認） |
+| `search::alphabeta::tests::tt::zero_window_tt_cutoff_checks_child_from_depth_seven` | 57 | 数値を外す |
+| `search::alphabeta::tests::tuning::tuning_parameters_in_isolated_process` | 03、04、07、18、19、20、22、23、25、33、36、50、54、60、72 | 数値を外す。失敗シナリオ：fixed correction behavior（数値を外す）、fixed shallow pruning behavior（数値を外す）、lmp base（数値を外す）、lmp zero limit（残す）、lmr table（数値を外す）、null move eval scale（数値を外す）、parameters（数値を外す）、razoring depth margin（残す）、reverse futility margin（数値を外す）、time instability integration（数値を外す） |
+| `search::budget::tests::depth_and_node_limited_clocks_apply_time_advantage` | 55 | 数値を外す |
+
+### 方策変異で契約のテストが失敗した理由
+
+| 番号 | テストまたは調整シナリオ | 失敗した検査と分離すべき前提 |
+|---|---|---|
+| 03 | `razoring depth margin` | `tuning.rs:1174` の窓が `changed + 1` を係数と同じ評価値単位で使う。係数は引き続き効くが、旧式の閾値をまたぐという前提だけが変わった。シナリオ自体は維持し、係数の有効性と窓の具体値を分ける |
+| 04 | `fixed shallow pruning behavior` | `late_move.rs:169`。LMPの契約を観測する入力で、別の前向き枝刈りにも使う減深量を固定していた。LMPだけが判断する場面から条件を立てる |
+| 07 | `parameters` | `tuning.rs:1102` の `ContinuationPruning` で観測の対が `(0, 0)`。閾値が違っても同じ側の値を投げると枝刈りが同じになる。係数が反映される判断点を2対照で挟む |
+| 18 | `parameters` | `tuning.rs:1102` の `LmrDeeperMargin`。以前の深掘り境界に合わせた入力が、式を変えると両設定で同じ側に来る。深掘り余裕値の効力と再探索の契約を分離する |
+| 19 | `lmp zero limit` | `late_move.rs:516` で保存した手が安全性の判定を満たさなかった。LMP自体は未変更である。LMPの最初の安全手を読む契約を、reverse futilityの余裕値から独立した入力で確かめる |
+| 24 | `iir_tt_cutoff_uses_requested_depth_before_reduction`（監査範囲外） | `negamax.rs:269` が保存深さ2を要求したが、深さ3が保存された。深さが十分なTT値の即時返却と、不足するTT値を返さない契約は挙動で確かめ、古いIIR境界で保存深さを固定しない |
+| 33 | `correction_root_updates_only_after_completed_search`（監査範囲外） | `correction.rs:770` の完了側が更新しなかった。子の評価値を補正前の親と同じに置くため、更新できるだけの残差を作るかどうかが補正の換算倍率に依存する。比較用の子の値とTTへ置く親の生評価の差で、十分な残差を設定する |
+| 35 | `correction_root_updates_only_after_completed_search`（監査範囲外） | `correction.rs:757` が探索前に失敗した。履歴調整後の初期値を−1024と固定しており、倍率を変えると−911になった。保存する値を直接設定するか実際の初期値を比較に使う |
+| 50 | `time instability integration` | `time.rs:870` の `best_move_effort_scaling_ignores_shared_auxiliary_nodes`。共有ノード数だけを変えておらず、別の安定性因子を変えると時刻346 msでの反復選択も変わった。共有ノード数だけを変えた対照へ分ける |
+| 54 | `parameters` | `tuning.rs:1102` の `TimeEffortIntercept` がともに上限838に飽和した。上限近くの1観測では切片が効くことと飽和を区別できない |
+| 56 | `post_lmr_continuation_bonus_requires_alpha_improvement`（監査範囲外） | `history_forms.rs:910` はTTに仕込んだ値1を返す前提で、変更後は−4を返した。子のTT打ち切りが深さ5のノード種別境界に依存している。αを超えた再探索だけが履歴を更新する契約を、子の値を別の確実な方法で与えて検査する |
+| 57 | `zero_window_tt_child_probe_uses_child_ply_and_checks_upper_bound`（監査範囲外） | `tt.rs:928` が子探索を検出しなかった。照会開始の深さ7を固定しているため、照会が成立する入力の範囲で子のplyと上界の方向を検査する |
+| 61 | `article_31_r1_search_can_switch_to_a_quiet_move_inside_the_tree`（監査範囲外） | `repetition_tree.rs:203` は反復勝ち29,741を期待したが、4を返した。合成局面は深さ2以上で再利用できるTTの詰み値を使うため、窓の再探索で減深すると規則を観測する前提が崩れる。R1の裁定は残し、その場面を読む深さを方策と分ける |
+
+## 実行コマンドとログ
+
+```
+git worktree add --detach /tmp/minase-plans/b0-ledger/tree test-policy-enforcement
+git diff --name-status c6b1305d HEAD -- crates/minase
+rg -n '#\[test\]' crates/minase
+cargo test -p minase -j 4 -- --list
+cargo test -p minase -j 4 --features search-stats,tuning -- --list
+cargo test -p minase --lib -j 4 --no-run --message-format=json
+cargo test -p minase --lib -j 4 --features search-stats,tuning --no-run --message-format=json
+<libのテストバイナリ> --list --format terse
+<libのテストバイナリ> --test-threads=4 [--exact <対象テスト名>...]
+git apply mutations/<番号>-<名前>.patch
+git apply -R mutations/<番号>-<名前>.patch
+```
+
+テストバイナリはCargoの出力でlibのテストとして通知されたものを直接起動した。
+`CARGO_TARGET_DIR` は `/tmp/minase-plans/b0-ledger/target`、`TMPDIR` は同じ場所の `tmp/` である。
+後半は `CARGO_INCREMENTAL=1` を指定し、`CARGO_BUILD_BUILD_DIR` を `target/build-default` と `target/build-tuning` に分けた。最適化レベル3とオーバーフロー検査は変更していない。
+調整限定は `scripts/ci/run_feature_only_tests.sh` と同じ差集合を抽出し、62件を完全一致で指定した。
+方策変異は通常libを全件実行し、契約変異はテスト名か対象領域で絞った。
+絞り込みと調整限定の両方で失敗がない場合は、通常libの全件と、調整libの全件で確認した。
+TSVの所要時間は当該ビルドとテストの合計であり、追加で走らせた調整全libは実行時間だけである。
+
+実行一覧は `logs/list-*.txt`、出力は `logs/<変異番号>-<ビルド>.log`、ビルドの診断は `logs/<変異番号>-<ビルド>-build.log` にある。
+絞り込みから全件実行に移った通常libの出力は `logs/<変異番号>-通常-全lib.log` にある。
+呼出し元を抽出した検索結果は `logs/time-callers.txt`、通常ビルドにだけある `normal_build_does_not_expose_tuning_options` は `logs/default-only.txt` にある。
+失敗時にRustのテストランナーが報告したテスト名、位置、最初のアサートの文は `logs/failure-sites.tsv` にある。
+最初の非最適化の試行はビルド込みで通常223.45秒、調整限定181.60秒かかったため、正式な測定から外し、ワークスペース既定の最適化ありテストプロファイルを使った。試行は `logs/unoptimized-trial.tsv` に分けた。
+変異119の初版は調整限定で300秒の実行上限に達したので、検出とは数えなかった。
+巻き戻った深さを元の深さ+1以下に制限して契約違反だけを残した版に差し替えた。初版と実行の出力は `logs/trial-119/` にある。
+すべての変異パッチについて、未変更のindexを対象とする `git apply --check --cached` で単独適用できることを確かめた（`logs/patch-check.txt`）。
+元のworktreeの `git status --short` は空だった。
+一時のworktreeの `git status --short` は空だった。
+重い処理の前のプロセス照合で得た行は `logs/processes-parallel.txt` に保存した。Cargoのテスト起動や文書の推敲にマッチした行は、自己対局やSPSAの実行に数えていない。
+重い処理の前のプロセス照合で得た行は `logs/processes-remaining.txt` に保存した。Cargoのテスト起動や文書の推敲にマッチした行は、自己対局やSPSAの実行に数えていない。
+重い処理の前のプロセス照合で得た行は `logs/processes.txt` に保存した。Cargoのテスト起動や文書の推敲にマッチした行は、自己対局やSPSAの実行に数えていない。
