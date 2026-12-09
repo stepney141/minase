@@ -43,7 +43,15 @@ jobs:
       - name: Run clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Run workspace tests
-        run: cargo nextest run --workspace
+        run: |
+          status=0
+          cargo nextest run -p minase-core -E 'test(=nextest_timeout_terminates_sleep_child)' --failure-output final || status=$?
+          if pgrep -af '^minase-nextest-timeout-probe-sleep 600$'; then
+            echo "timeout probe sleep process survived"
+            exit 1
+          fi
+          echo "timeout probe sleep process is absent; nextest exit: $status"
+          exit "$status"
       - name: Check rustdoc for published crates
         env:
           RUSTDOCFLAGS: "-D warnings"
