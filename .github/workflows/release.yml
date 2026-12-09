@@ -62,6 +62,11 @@ jobs:
           cargo test --doc -p minase --no-default-features --features embedded-pst-search
           cargo test --doc -p minase --features embedded-pst-search,search-stats
 
+      - name: Check MSRV for the release crate
+        env:
+          CRATE: ${{ steps.meta.outputs.crate }}
+        run: scripts/ci/check_msrv.sh "$CRATE"
+
       - name: Verify minase-core package
         if: steps.meta.outputs.crate == 'minase-core'
         run: cargo package -p minase-core --locked

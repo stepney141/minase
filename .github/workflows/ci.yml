@@ -100,6 +100,24 @@ jobs:
       - name: Check minase library with embedded PST search
         run: cargo check --lib --target wasm32-unknown-unknown --no-default-features --features embedded-pst-search -p minase
 
+  msrv-minase-core:
+    name: Check minase-core MSRV
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: scripts/ci/check_msrv.sh minase-core
+
+  msrv-minase:
+    name: Check minase MSRV
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: scripts/ci/check_msrv.sh minase
+
   python:
     name: Python script and tool tests
     runs-on: ubuntu-latest
