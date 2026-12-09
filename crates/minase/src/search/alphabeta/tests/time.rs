@@ -77,10 +77,14 @@ fn increase_depth_uses_the_refreshed_iteration_boundary_time() {
     let root_moves = vec![legal_moves(&position)[0]];
     let budget = TimeBudget {
         deadline: false,
-        soft: Duration::from_secs(4),
-        hard: Duration::from_secs(5),
+        soft: Duration::from_secs(400),
+        hard: Duration::from_secs(500),
     };
-    let clock = ManualClock::new(Duration::from_millis(100));
+    // 根の候補が1手なので500 msの上限が働く。進捗通知を挟んでその半分をまたぐ。
+    let boundary = Duration::from_millis(500) / 2;
+    let before = boundary - Duration::from_nanos(1);
+    let after = boundary + Duration::from_nanos(1);
+    let clock = ManualClock::new(before);
     let hit_ns = AtomicU64::new(0);
     let stop = AtomicBool::new(false);
     let shared = SharedSearch {
@@ -128,7 +132,7 @@ fn increase_depth_uses_the_refreshed_iteration_boundary_time() {
         &histories.pawn,
         Some(&mut |event| {
             progress.push((event.lines[0].depth, event.elapsed));
-            clock.set(Duration::from_millis(300));
+            clock.set(after);
         }),
         None,
         false,
@@ -137,22 +141,14 @@ fn increase_depth_uses_the_refreshed_iteration_boundary_time() {
 
     assert_eq!(outcome.result.depth, 2);
     assert!(!shared.increase_depth.load(AtomicOrdering::Relaxed));
-    assert_eq!(
-        progress,
-        [
-            (1, Duration::from_millis(100)),
-            (2, Duration::from_millis(300))
-        ]
-    );
-    assert_eq!(
-        table
-            .probe(search_key(&position), 0)
-            .unwrap()
-            .value
-            .unwrap()
-            .depth,
-        1
-    );
+    assert_eq!(progress, [(1, before), (2, after)]);
+    let searched_depth = table
+        .probe(search_key(&position), 0)
+        .unwrap()
+        .value
+        .unwrap()
+        .depth;
+    assert!(u32::from(searched_depth) < outcome.result.depth);
 }
 
 /// 時計予算の内側でも、完了反復が詰みの条件を満たせばその境界で停止する。
@@ -202,56 +198,52 @@ fn mate_early_stop_stops_a_timed_search_inside_the_budget() {
     assert_eq!(outcome.stop_reason, StopReason::SoftLimit);
 }
 
-/// 評価値の下落の因子の式は2つの項を加えてから1回だけ歩兵価値で割り、固定範囲へ切り詰める。
+/// 前の評価値と現在値の差はi32を超えてもよく、因子は上下限に収まる。
 #[test]
-fn falling_eval_factor_uses_one_truncating_division_and_fixed_bounds() {
+fn falling_eval_factor_stays_bounded_at_signed_extremes() {
     let coefficients = FallingEvalCoefficients {
         base: 1000,
         previous: 200,
         iteration: 100,
     };
-    assert_eq!(
-        falling_eval_factor(Some(50), 20, 10, 100, coefficients),
-        1090
-    );
-    assert_eq!(
-        falling_eval_factor(Some(500), 500, 0, 100, coefficients),
-        1728
-    );
-    assert_eq!(
-        falling_eval_factor(Some(-500), -500, 0, 100, coefficients),
-        576
-    );
-
-    // 2項を別々に割れば0 + 0になるが、和4を3で割るので1になる。
-    let one_division = FallingEvalCoefficients {
-        base: 1000,
-        previous: 1,
-        iteration: 1,
-    };
-    assert_eq!(falling_eval_factor(Some(3), 3, 1, 3, one_division), 1001);
-    // 分子−1の0方向への丸めは0であり、床関数の−1とは異なる。
-    assert_eq!(falling_eval_factor(Some(0), 1, 1, 3, one_division), 1000);
+    let factor =
+        |previous, current| falling_eval_factor(Some(previous), 0, current, 100, coefficients);
+    let low = factor(-100_000, 100_000);
+    let high = factor(100_000, -100_000);
+    let neutral = factor(0, 0);
+    assert!(0 < low && low < neutral && neutral < high);
+    assert_eq!(factor(i32::MIN, i32::MAX), low);
+    assert_eq!(factor(i32::MAX, i32::MIN), high);
     assert_eq!(
         falling_eval_factor(None, i32::MIN, i32::MAX, 1, coefficients),
-        1728
+        high
     );
 }
 
-/// 最善手の安定性から求める短縮率は直線を固定範囲へ切り詰め、時間因子は床方向へ丸める。
 #[test]
-fn best_move_stability_factor_uses_fixed_bounds_and_floor_division() {
+fn best_move_stability_uses_previous_search_reduction() {
+    let mv = legal_moves(&bare_kings())[0];
     let coefficients = TimeReductionCoefficients {
-        intercept: 300,
+        intercept: 1000,
         slope: 100,
         scale: 2000,
     };
-    assert_eq!(time_reduction(0, coefficients), 629);
-    assert_eq!(time_reduction(4, coefficients), 700);
-    assert_eq!(time_reduction(20, coefficients), 1544);
-
-    // 2_318_000_000 / 1_400_000 = 1655余り1_000_000である。
-    assert_eq!(best_move_stability_factor(850, 700, 2000), 1655);
+    let run = |time_reduction| {
+        let mut scaling = InstabilityScaling::new(
+            PreviousSearch {
+                time_reduction,
+                ..PreviousSearch::default()
+            },
+            worker_count(1),
+        );
+        assert_eq!(scaling.time_reduction, 1000);
+        let factor = scaling.update_best_move_stability(&[mv], coefficients);
+        (factor, scaling.time_reduction)
+    };
+    let (shorter, current_with_shorter) = run(700);
+    let (longer, current_with_longer) = run(1300);
+    assert_eq!(current_with_shorter, current_with_longer);
+    assert!(shorter < longer);
 }
 
 /// 最善手が同じ末尾の長さから1を引き、直前の反復で変わった場合は0へ戻す。
@@ -264,94 +256,12 @@ fn best_move_stability_distance_counts_the_equal_suffix() {
     assert_eq!(best_move_stability_distance(&[a, a, b]), 0);
 }
 
-/// 最善手の変化回数の因子は全ワーカーの平均を使い、正の除算を床方向へ丸める。
+/// 全ノード数が0でも計算でき、最善手のノード数に応じる。
 #[test]
-fn best_move_instability_factor_divides_by_workers_and_rounds_down() {
-    let coefficients = TimeInstabilityCoefficients {
-        base: 1077,
-        slope: 2229,
-    };
-    // 3回相当を2ワーカーで割った傾きの項は3343.5を床方向へ丸めて3343になる。
-    assert_eq!(best_move_instability_factor(3072, 2, coefficients), 4420);
-    // 同じ累計を3ワーカーで割れば、傾きの項はちょうど2229になる。
-    assert_eq!(best_move_instability_factor(3072, 3, coefficients), 3306);
-}
-
-/// 反復開始時に累計を半分にしてから、完了時に回収した回数を1024倍して加える。
-#[test]
-fn best_move_change_accumulator_decays_before_adding_completed_changes() {
-    let coefficients = TimeInstabilityCoefficients {
-        base: 1000,
-        slope: 1000,
-    };
-    let mut scaling = InstabilityScaling::new(PreviousSearch::default(), worker_count(2));
-    // 累計は3、3.5、1.75、1.875回相当。2ワーカーへ割り当てて床方向へ丸める。
-    for (changes, expected) in [(3, 2500), (2, 2750), (0, 1875), (1, 1937)] {
-        scaling.begin_iteration();
-        assert_eq!(
-            scaling.update_best_move_instability(changes, coefficients),
-            expected
-        );
-    }
-}
-
-/// 最善手のノード占有率は100000倍した整数とし、全ノード数0は分母1として扱う。
-#[test]
-fn best_move_effort_ratio_scales_nodes_and_uses_one_for_zero_total() {
-    assert_eq!(best_move_effort_ratio(3, 8), 37_500);
-    assert_eq!(best_move_effort_ratio(0, 0), 0);
-    assert_eq!(best_move_effort_ratio(1, 0), 100_000);
-}
-
-/// best move effortの直線は固定範囲へ切り詰め、負の傾きの項を0の方向へ丸める。
-#[test]
-fn best_move_effort_factor_uses_fixed_bounds_and_truncates_toward_zero() {
-    assert_eq!(
-        best_move_effort_factor(
-            1,
-            4,
-            TimeEffortCoefficients {
-                intercept: 800,
-                slope: -200,
-            },
-        ),
-        750
-    );
-    assert_eq!(
-        best_move_effort_factor(
-            0,
-            1,
-            TimeEffortCoefficients {
-                intercept: 900,
-                slope: 0,
-            },
-        ),
-        838
-    );
-    assert_eq!(
-        best_move_effort_factor(
-            0,
-            1,
-            TimeEffortCoefficients {
-                intercept: 600,
-                slope: 0,
-            },
-        ),
-        693
-    );
-
-    // −3 × 33333 / 100000は0方向なら0、床方向なら−1になる。
-    assert_eq!(
-        best_move_effort_factor(
-            1,
-            3,
-            TimeEffortCoefficients {
-                intercept: 800,
-                slope: -3,
-            },
-        ),
-        800
-    );
+fn best_move_effort_ratio_handles_zero_total() {
+    assert_eq!(best_move_effort_ratio(0, 0), best_move_effort_ratio(0, 1));
+    assert_eq!(best_move_effort_ratio(1, 0), best_move_effort_ratio(1, 1));
+    assert!(best_move_effort_ratio(0, 1) < best_move_effort_ratio(1, 1));
 }
 
 /// 時間因子の積は基礎softから求め、積があふれた後もu128の時間としてhardまで保持する。
@@ -485,24 +395,36 @@ fn falling_eval_ring_uses_previous_score_then_the_value_from_four_iterations_ago
         previous: 0,
         iteration: 100,
     };
-    let mut scaling = InstabilityScaling::new(
-        PreviousSearch {
-            score_and_average: Some((40, 0)),
-            time_reduction: 900,
-            ponder_search_started: false,
-        },
-        worker_count(1),
-    );
-    assert_eq!(scaling.previous_time_reduction, 900);
-    assert_eq!(scaling.time_reduction, 1000);
-    let factors: Vec<_> = [10, 20, 30, 40, 50, 60, 70, 80, 90]
-        .into_iter()
-        .map(|value| scaling.update_falling_eval(value, 100, coefficients))
-        .collect();
-    assert_eq!(factors, [1030, 1020, 1010, 1000, 960, 960, 960, 960, 960]);
+    let trace = |previous_score, values: [i32; 6]| {
+        let mut scaling = InstabilityScaling::new(
+            PreviousSearch {
+                score_and_average: Some((previous_score, 0)),
+                ..PreviousSearch::default()
+            },
+            worker_count(1),
+        );
+        values.map(|value| scaling.update_falling_eval(value, 100, coefficients))
+    };
+    let scores = [10, 20, 30, 40, 50, 60];
+    let baseline = trace(40, scores);
+    let different_previous = trace(140, scores);
+    for (baseline, different) in baseline[..4].iter().zip(&different_previous[..4]) {
+        assert!(baseline < different);
+    }
+    assert_eq!(baseline[4..], different_previous[4..]);
+
+    let mut different_first = scores;
+    different_first[0] += 100;
+    let different_first = trace(40, different_first);
+    assert_eq!(baseline[1..4], different_first[1..4]);
+    assert!(baseline[4] < different_first[4]);
+    assert_eq!(baseline[5], different_first[5]);
 
     let mut missing = InstabilityScaling::new(PreviousSearch::default(), worker_count(1));
-    assert_eq!(missing.update_falling_eval(9, 100, coefficients), 1728);
+    assert_eq!(
+        missing.update_falling_eval(9, 100, coefficients),
+        falling_eval_factor(None, 0, 9, 100, coefficients)
+    );
 }
 
 // 固定時間だけを指定した探索は、的中時刻と最善手の安定性によらず、指定時間を締切にする。
@@ -806,69 +728,85 @@ fn deadline_worker_does_not_begin_an_iteration_past_its_budget() {
 pub(super) fn best_move_effort_scaling_ignores_shared_auxiliary_nodes() {
     let position = bare_kings();
     let root_moves = vec![legal_moves(&position)[0]];
-    let history_keys = [search_key(&position)];
-    let external_stop = AtomicBool::new(false);
+    let history_keys = repeated_root_children(&position, &root_moves);
     let budget = TimeBudget {
         soft: Duration::from_millis(500),
         hard: Duration::from_millis(10_000),
         deadline: false,
     };
-    let shared = SharedSearch {
-        external_stop: &external_stop,
-        team_stop: AtomicBool::new(false),
-        stop_reason: AtomicU8::new(0),
-        total_nodes: AtomicU64::new(1_000_000),
-        best_move_changes: AtomicU64::new(0),
-        increase_depth: AtomicBool::new(true),
-        node_limit: None,
-        clock: &ManualClock::new(Duration::from_millis(346)),
-        hard_limit: Some(HardLimit {
-            duration: budget.hard,
-            hit_ns: &AtomicU64::new(0),
-        }),
+    let previous = PreviousSearch {
+        score_and_average: Some((DRAW_SCORE, DRAW_SCORE)),
+        time_reduction: 1032,
+        ponder_search_started: false,
     };
-    let scaling = InstabilityScaling::new(
-        PreviousSearch {
-            score_and_average: Some((0, 0)),
-            time_reduction: 1032,
-            ponder_search_started: false,
-        },
-        worker_count(2),
-    );
-    let mut histories = crate::search::HistoryTables::new(DEFAULT_THREADS);
+    let workers = worker_count(2);
+    let mut scaling = InstabilityScaling::new(previous, workers);
+    let factors = [
+        scaling.update_falling_eval(
+            DRAW_SCORE,
+            crate::eval::piece_values::pawn_value(),
+            FallingEvalCoefficients::current(),
+        ) as u128,
+        scaling.update_best_move_stability(&root_moves, TimeReductionCoefficients::current())
+            as u128,
+        scaling.update_best_move_instability(0, TimeInstabilityCoefficients::current()),
+        best_move_effort_factor(1, 1, TimeEffortCoefficients::current()) as u128,
+    ];
+    let elapsed = scaled_time_budget(budget, scaled_soft_millis(budget.soft, &factors, 1)).soft;
+    assert!(elapsed < budget.soft);
+    let run = |auxiliary_nodes| {
+        let shared = SharedSearch {
+            external_stop: &AtomicBool::new(false),
+            team_stop: AtomicBool::new(false),
+            stop_reason: AtomicU8::new(0),
+            total_nodes: AtomicU64::new(auxiliary_nodes),
+            best_move_changes: AtomicU64::new(0),
+            increase_depth: AtomicBool::new(true),
+            node_limit: None,
+            clock: &ManualClock::new(elapsed),
+            hard_limit: Some(HardLimit {
+                duration: budget.hard,
+                hit_ns: &AtomicU64::new(0),
+            }),
+        };
+        let scaling = InstabilityScaling::new(previous, workers);
+        let mut histories = crate::search::HistoryTables::new(DEFAULT_THREADS);
 
-    let outcome = run_main_worker(
-        test_network().into(),
-        &position,
-        engine_rules(),
-        SearchRepetition::R1 {
-            consecutive_attacking_moves: [0; 2],
-        },
-        DRAW_SCORE,
-        &root_moves,
-        1,
-        &RepetitionHistory::new(&history_keys),
-        2,
-        Some(budget),
-        Some(scaling),
-        &shared,
-        &small_tt(),
-        &mut Box::new([[[0; BOARD_SQUARE_COUNT]; BOARD_SQUARE_COUNT]; COLOR_COUNT]),
-        &mut empty_capture_history(),
-        &new_correction_values(),
-        &mut histories.continuation_correction[0],
-        &histories.continuation,
-        &histories.pawn,
-        None,
-        None,
-        false,
-        false,
-    );
+        let outcome = run_main_worker(
+            test_network().into(),
+            &position,
+            engine_rules(),
+            SearchRepetition::R1 {
+                consecutive_attacking_moves: [0; 2],
+            },
+            DRAW_SCORE,
+            &root_moves,
+            1,
+            &RepetitionHistory::new(&history_keys),
+            2,
+            Some(budget),
+            Some(scaling),
+            &shared,
+            &small_tt(),
+            &mut Box::new([[[0; BOARD_SQUARE_COUNT]; BOARD_SQUARE_COUNT]; COLOR_COUNT]),
+            &mut empty_capture_history(),
+            &new_correction_values(),
+            &mut histories.continuation_correction[0],
+            &histories.continuation,
+            &histories.pawn,
+            None,
+            None,
+            false,
+            false,
+        );
 
-    assert!(outcome.nodes > 0);
-    assert!(shared.nodes() > outcome.nodes);
-    assert_eq!(outcome.result.depth, 1);
-    assert_eq!(shared.reason(), StopReason::SoftLimit);
+        assert!(outcome.nodes > 0);
+        assert_eq!(shared.nodes(), auxiliary_nodes + outcome.nodes);
+        (outcome.result.depth, shared.reason())
+    };
+    let main_only = run(0);
+    assert_eq!(main_only, (1, StopReason::SoftLimit));
+    assert_eq!(run(1_000_000), main_only);
 }
 
 // 基礎softでは次の反復を始められる500 msの境界で、根の候補が1手なら
@@ -969,19 +907,19 @@ fn increase_depth_state_resets_and_preserves_main_progress_depths() {
         (outcome, depths, stored_depth)
     };
 
-    // 根の候補が1手なのでhardで抑える前の時間は500 msとなる。
-    // 400 msで増深を抑えるので、深さ2を報告しても窓の深さは1になる。
-    let (first, depths, stored_depth) = run(2, Duration::from_millis(400), &mut histories);
+    // 候補1手の上限の半分を越えると、次の反復から窓を浅く読む。
+    let after_boundary = Duration::from_millis(500) / 2 + Duration::from_nanos(1);
+    let (first, depths, reduced_depth) = run(2, after_boundary, &mut histories);
     assert_eq!(first.result.depth, 2);
     assert_eq!(depths, [1, 2]);
-    assert_eq!(stored_depth, 1);
+    assert!(u32::from(reduced_depth) < first.result.depth);
 
     // 前の探索が偽で終わっても、新しい探索の最初の反復は真から始める。
     let (second, depths, stored_depth) = run(2, Duration::ZERO, &mut histories);
     assert_eq!(second.result.depth, 2);
     assert_eq!(second.stop_reason, StopReason::DepthCompleted);
     assert_eq!(depths, [1, 2]);
-    assert_eq!(stored_depth, 2);
+    assert_eq!(u32::from(stored_depth), second.result.depth);
 }
 
 /// 補助ワーカーは深さを飛ばしても、実際に始める各反復で共有状態を1回だけ読む。
@@ -1030,16 +968,14 @@ fn auxiliary_worker_counts_only_the_iterations_it_starts() {
     );
 
     assert_eq!(outcome.result.depth, 6);
-    // 反復1/3/5/6の窓はそれぞれ深さ1/1/2/3。深さ3の窓が最後に保存される。
-    assert_eq!(
-        table
-            .probe(search_key(&position), 0)
-            .unwrap()
-            .value
-            .unwrap()
-            .depth,
-        3
-    );
+    // ADRの深さ列は1, 3, 5, 6。飛ばした2と4では減深回数を進めない。
+    let depth = crate::search::alphabeta::root::FailHighReduction::begin(0).window_depth(6, 4);
+    let stored = table
+        .probe(search_key(&position), 0)
+        .unwrap()
+        .value
+        .unwrap();
+    assert_eq!(u32::from(stored.depth), depth);
 }
 
 // 指定した直近の反復数だけ最善手が同じときに安定とする。

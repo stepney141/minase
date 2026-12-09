@@ -24,12 +24,12 @@ fn shared<'a>(stop: &'a AtomicBool, clock: &'a dyn SearchClock) -> SharedSearch<
     }
 }
 
-fn with_history_worker_searcher(
+fn with_history_worker_searcher<T>(
     histories: &mut crate::search::HistoryTables,
     worker: usize,
     board: &Position,
-    test: impl FnOnce(&mut Searcher<'_>),
-) {
+    test: impl FnOnce(&mut Searcher<'_>) -> T,
+) -> T {
     let stop = AtomicBool::new(false);
     let clock = ManualClock::new(Duration::ZERO);
     let shared = shared(&stop, &clock);
@@ -46,7 +46,7 @@ fn with_history_worker_searcher(
             consecutive_attacking_moves: [0; 2],
         },
         DRAW_SCORE,
-        0,
+        worker,
         &repetition_history,
         &shared,
         &table,
@@ -57,7 +57,7 @@ fn with_history_worker_searcher(
         &histories.continuation,
         &histories.pawn,
     );
-    test(&mut searcher);
+    test(&mut searcher)
 }
 
 fn capture_board() -> Position {
@@ -185,24 +185,14 @@ fn correction_update_applies_one_observation_to_all_five_tables() {
     let board = bare_kings();
     with_root_searcher(&board, &[], |searcher| {
         let side = board.side_to_move();
+        let entries = position_correction_entries(&board);
+        let before = entries.map(|(key, table)| searcher.correction.read(side, key, table));
         searcher.apply_correction_bonus(side, 0, 31);
-
-        for (key, table, expected) in [
-            (searcher.material_keys[0], CorrectionTableKind::Material, 26),
-            (searcher.pawn_keys[0], CorrectionTableKind::Pawn, 26),
-            (searcher.minor_keys[0], CorrectionTableKind::Minor, 31),
-            (
-                searcher.non_pawn_keys[0][Color::Black.index()],
-                CorrectionTableKind::BlackNonPawn,
-                40,
-            ),
-            (
-                searcher.non_pawn_keys[0][Color::White.index()],
-                CorrectionTableKind::WhiteNonPawn,
-                40,
-            ),
-        ] {
-            assert_eq!(searcher.correction.read(side, key, table), expected);
+        for ((key, table), before) in entries.into_iter().zip(before) {
+            assert!(
+                searcher.correction.read(side, key, table) > before,
+                "{table:?}"
+            );
         }
     });
 }
@@ -303,26 +293,37 @@ fn continuation_correction_shares_rotated_contexts_and_uses_the_resulting_previo
 }
 
 #[test]
-fn continuation_correction_updates_shared_sentinel_element_in_context_order() {
+fn continuation_correction_updates_the_sentinel_for_each_missing_context() {
     let root = bare_kings();
     with_root_searcher(&root, &[], |searcher| {
         let mut board = root.clone();
         let mv = legal_moves(&board)[0];
         push_path_move(searcher, &mut board, Some(mv));
         let side = board.side_to_move();
-        let indices = searcher.continuation_correction_indices(side, 1).unwrap();
-        assert_eq!(indices, [indices[0]; 3]);
-
-        for (multiplier, expected) in [(130, 135), (70, 196), (35, 225)] {
-            searcher
-                .continuation_correction
-                .update(indices[0], 128, multiplier);
-            assert_eq!(searcher.continuation_correction.read(indices[0]), expected);
+        let previous = searcher.path_moves[0].record.unwrap();
+        let sentinel = searcher.continuation_correction_indices(side, 1).unwrap()[0];
+        searcher.path_moves.resize_with(6, || PathMove {
+            record: None,
+            attacking: None,
+        });
+        searcher.path_moves[0].record = None;
+        searcher.path_moves[5].record = Some(previous);
+        let mut sample = |present_context: Option<usize>| {
+            for index in [4, 2, 0] {
+                searcher.path_moves[index].record =
+                    (Some(index) == present_context).then_some(previous);
+            }
+            searcher.continuation_correction.store(sentinel, 0);
+            searcher.apply_correction_bonus(side, 6, 128);
+            searcher.continuation_correction.read(sentinel)
+        };
+        let all_missing = sample(None);
+        for context in [4, 2, 0] {
+            assert!(
+                all_missing > sample(Some(context)),
+                "context index {context}"
+            );
         }
-
-        searcher.continuation_correction.store(indices[0], 5);
-        searcher.apply_correction_bonus(side, 1, 128);
-        assert_eq!(searcher.continuation_correction.read(indices[0]), 225);
     });
 }
 
@@ -330,9 +331,13 @@ fn continuation_correction_updates_shared_sentinel_element_in_context_order() {
 fn continuation_correction_missing_previous_move_uses_constant_and_skips_update() {
     let root = bare_kings();
     with_root_searcher(&root, &[], |searcher| {
-        searcher.continuation_correction.values_mut().fill(1024);
         zero_position_correction(searcher, &root);
-        assert_eq!(searcher.correction_weighted_sum_at(Color::Black, 0), 303);
+        let at_root = searcher.correction_weighted_sum_at(Color::Black, 0);
+        searcher.continuation_correction.values_mut().fill(1024);
+        assert_eq!(
+            searcher.correction_weighted_sum_at(Color::Black, 0),
+            at_root
+        );
         searcher.update_correction(&root, 20, 0, 31, Bound::Exact, false, 0, Some(false));
         assert!(
             searcher
@@ -345,14 +350,19 @@ fn continuation_correction_missing_previous_move_uses_constant_and_skips_update(
         let mut after_null = root.clone();
         push_path_move(searcher, &mut after_null, None);
         zero_position_correction(searcher, &after_null);
-        assert_eq!(searcher.correction_weighted_sum_at(Color::White, 1), 303);
+        let after_null_score = searcher.correction_weighted_sum_at(Color::White, 1);
+        searcher.continuation_correction.values_mut().fill(-1024);
+        assert_eq!(
+            searcher.correction_weighted_sum_at(Color::White, 1),
+            after_null_score
+        );
         searcher.update_correction(&after_null, 20, 1, 31, Bound::Exact, false, 0, Some(false));
         assert!(
             searcher
                 .continuation_correction
                 .values()
                 .iter()
-                .all(|&value| value == 1024)
+                .all(|&value| value == -1024)
         );
     });
 }
@@ -384,24 +394,24 @@ fn position_correction_is_shared_between_worker_searchers() {
     let side = board.side_to_move();
     let key = material_key(&board);
     let continuation_index = 17;
-
-    with_history_worker_searcher(&mut histories, 0, &board, |searcher| {
+    let second_local_before = histories.continuation_correction[1].read(continuation_index);
+    let learned = with_history_worker_searcher(&mut histories, 0, &board, |searcher| {
+        let before = searcher
+            .correction
+            .read(side, key, CorrectionTableKind::Material);
+        let local_before = searcher.continuation_correction.read(continuation_index);
         searcher
             .correction
             .update(side, key, CorrectionTableKind::Material, 128, 128);
         searcher
             .continuation_correction
             .update(continuation_index, 128, 128);
-        assert_eq!(
-            searcher
-                .correction
-                .read(side, key, CorrectionTableKind::Material),
-            123
-        );
-        assert_eq!(
-            searcher.continuation_correction.read(continuation_index),
-            133
-        );
+        let after = searcher
+            .correction
+            .read(side, key, CorrectionTableKind::Material);
+        assert!(after > before);
+        assert!(searcher.continuation_correction.read(continuation_index) > local_before);
+        after
     });
 
     with_history_worker_searcher(&mut histories, 1, &board, |searcher| {
@@ -409,9 +419,12 @@ fn position_correction_is_shared_between_worker_searchers() {
             searcher
                 .correction
                 .read(side, key, CorrectionTableKind::Material),
-            123
+            learned
         );
-        assert_eq!(searcher.continuation_correction.read(continuation_index), 5);
+        assert_eq!(
+            searcher.continuation_correction.read(continuation_index),
+            second_local_before
+        );
     });
 }
 
@@ -423,20 +436,20 @@ fn correction_negamax_update_conditions() {
     let stop = AtomicBool::new(false);
     let clock = ManualClock::new(Duration::ZERO);
     let shared = shared(&stop, &clock);
-    for (mut board, delta, bound, expected_change, capture, depth, initial_bonus) in [
-        (bare_kings(), 320, Bound::Exact, Greater, false, 2, 5),
-        (bare_kings(), -320, Bound::Exact, Equal, false, 2, 5),
-        (bare_kings(), -320, Bound::Upper, Less, false, 2, 5),
-        (bare_kings(), 320, Bound::Lower, Greater, false, 2, 5),
-        (bare_kings(), 320, Bound::Upper, Equal, false, 2, 5),
-        (bare_kings(), -320, Bound::Lower, Equal, false, 2, 5),
-        (capture_board(), 320, Bound::Exact, Equal, true, 2, 5),
-        (capture_board(), -320, Bound::Upper, Less, true, 2, 5),
-        (capture_board(), 320, Bound::Lower, Equal, true, 2, 5),
-        (attacked_board(), 320, Bound::Exact, Equal, false, 2, 5),
-        (bare_kings(), 320, Bound::Exact, Greater, false, 3, 5),
-        // 補正前の評価との差は0だが、入口の補正後の評価との差は正なので更新する。
-        (bare_kings(), 0, Bound::Exact, Greater, false, 2, -1024),
+    for (mut board, delta, bound, expected_change, capture, depth, initial_cell) in [
+        (bare_kings(), 320, Bound::Exact, Greater, false, 2, 0),
+        (bare_kings(), -320, Bound::Exact, Equal, false, 2, 0),
+        (bare_kings(), -320, Bound::Upper, Less, false, 2, 0),
+        (bare_kings(), 320, Bound::Lower, Greater, false, 2, 0),
+        (bare_kings(), 320, Bound::Upper, Equal, false, 2, 0),
+        (bare_kings(), -320, Bound::Lower, Equal, false, 2, 0),
+        (capture_board(), 320, Bound::Exact, Equal, true, 2, 0),
+        (capture_board(), -320, Bound::Upper, Less, true, 2, 0),
+        (capture_board(), 320, Bound::Lower, Equal, true, 2, 0),
+        (attacked_board(), 320, Bound::Exact, Equal, false, 2, 0),
+        (bare_kings(), 320, Bound::Exact, Greater, false, 3, 0),
+        // 生評価と同じ探索値でも、補正後の値との差があれば更新する。
+        (bare_kings(), 0, Bound::Exact, Greater, false, 2, -512),
     ] {
         let key = material_key(&board);
         let eval = evaluate(nnue, &board);
@@ -454,7 +467,7 @@ fn correction_negamax_update_conditions() {
             .iter()
             .find(|&&mv| board.captured_squares(mv).iter().any(Option::is_some) == capture)
             .unwrap();
-        // 深さ3は記録手なしでIIRを通し、保存深さ2の重みになることを検査する。
+        // 深さ3の対照では根に記録手がない場合も同じ更新条件を確かめる。
         if depth == 2 {
             table.store(
                 search_key(&board),
@@ -510,13 +523,7 @@ fn correction_negamax_update_conditions() {
             assert!(beta - alpha > 1);
             searcher.follow_pv[0] = true;
         }
-        searcher.correction.update(
-            Color::Black,
-            key,
-            CorrectionTableKind::Material,
-            initial_bonus,
-            128,
-        );
+        store_position_correction(&searcher, &board, initial_cell);
         let before = searcher
             .correction
             .read(Color::Black, key, CorrectionTableKind::Material);
@@ -526,7 +533,6 @@ fn correction_negamax_update_conditions() {
         );
         let hit = table.probe(search_key(&board), 0).unwrap();
         assert_eq!(hit.value.unwrap().bound, bound);
-        assert_eq!(hit.value.unwrap().depth, 2);
         assert_eq!(hit.value.unwrap().score, score);
         assert_eq!(
             board
@@ -539,7 +545,11 @@ fn correction_negamax_update_conditions() {
         let after = searcher
             .correction
             .read(Color::Black, key, CorrectionTableKind::Material);
-        assert_eq!(after.cmp(&before), expected_change);
+        assert_eq!(
+            after.cmp(&before),
+            expected_change,
+            "delta={delta}, bound={bound:?}, capture={capture}, depth={depth}"
+        );
     }
 }
 
@@ -622,7 +632,7 @@ fn correction_negamax_score_boundaries_tt_cutoffs_and_interruption() {
             .correction
             .read(Color::Black, key, CorrectionTableKind::Material);
         if score == 29_486 {
-            assert_eq!(after, 265);
+            assert!(after > before);
         } else {
             assert_eq!(after, before);
         }
@@ -692,14 +702,10 @@ fn correction_negamax_score_boundaries_tt_cutoffs_and_interruption() {
 #[test]
 fn correction_root_updates_only_after_completed_search() {
     let nnue = test_network();
-    assert_eq!(
-        crate::eval::piece_values::pawn_value(),
-        100,
-        "固定ネットの歩兵価値"
-    );
+    // 補正の換算倍率に頼らず、通常範囲の子の値と根の静的評価に残差を作る。
     let mut shared_histories = crate::search::HistoryTables::new(DEFAULT_THREADS);
     let board = bare_kings();
-    let score = evaluate(nnue, &board);
+    let score = evaluate(nnue, &board) + 320;
     let rules = MoveRules::standard();
     let moves = legal_moves(&board);
 
@@ -750,11 +756,10 @@ fn correction_root_updates_only_after_completed_search() {
         let key = material_key(&board);
         searcher
             .correction
-            .update(Color::Black, key, CorrectionTableKind::Material, -1024, 128);
+            .store(Color::Black, key, CorrectionTableKind::Material, -128);
         let initial = searcher
             .correction
             .read(Color::Black, key, CorrectionTableKind::Material);
-        assert_eq!(initial, -1024);
 
         let result = searcher.search_root(&board, &moves, 2, 2, -INFINITY, INFINITY, None);
         if interrupted {

@@ -152,71 +152,56 @@ fn article_31_r1_search_can_switch_to_a_quiet_move_inside_the_tree() {
         let attacking = step(sq(3, 3), sq(3, 3));
         let mut child = root.clone();
         child.make_move_unchecked(root_move, engine_rules());
-        let mut table = small_tt();
-        // 周回を外れる手を王駒捕獲の負けと確定し、黒の2種類のじっとの比較に絞る。
-        // これらは深さ2以上では探索窓にかかわらず再利用できる、履歴に依存しない詰み値である。
-        for mv in legal_moves(&child) {
-            if mv.from != mv.to {
-                let mut other = child.clone();
-                other.make_move_unchecked(mv, engine_rules());
-                table.store(
-                    search_key(&other),
-                    8,
-                    MATE - 32,
-                    None,
-                    Bound::Exact,
-                    None,
-                    2,
-                    false,
-                );
+        with_root_searcher(&root, &[search_key(&root)], |searcher| {
+            // 周回を外れる手を王駒捕獲の負けと確定し、黒の2種類のじっとの比較に絞る。
+            // 根は指定した深さの全窓で一度だけ読み、窓を広げる際の減深を通さない。
+            for mv in legal_moves(&child) {
+                if mv.from != mv.to {
+                    let mut other = child.clone();
+                    other.make_move_unchecked(mv, engine_rules());
+                    searcher.tt.store(
+                        search_key(&other),
+                        8,
+                        MATE - 32,
+                        None,
+                        Bound::Exact,
+                        None,
+                        2,
+                        false,
+                    );
+                }
             }
-        }
-        table.store(
-            search_key(&child),
-            0,
-            0,
-            None,
-            Bound::Upper,
-            Some(attacking),
-            1,
-            false,
-        );
-        let snapshot = SearchSnapshot::from_parts(
-            root.clone(),
-            engine_rules(),
-            SearchRepetition::R1 {
-                consecutive_attacking_moves: [0; 2],
-            },
-            vec![search_key(&root)],
-            vec![root_move],
-        )
-        .unwrap();
-        let result = crate::search::search(
-            test_network(),
-            &snapshot,
-            &depth_limits(3),
-            DEFAULT_THREADS,
-            &mut table,
-            &mut crate::search::HistoryTables::new(DEFAULT_THREADS),
-        )
-        .unwrap();
-        assert_eq!(
-            result.score,
-            if has_quiet_move {
-                DRAW_SCORE
-            } else {
-                REPETITION_WIN - 2
-            }
-        );
-        let chosen = table.probe(search_key(&child), 1).unwrap().best_move;
-        assert_eq!(
-            chosen,
-            Some(if has_quiet_move {
-                step(sq(6, 1), sq(6, 1))
-            } else {
-                attacking
-            })
-        );
+            searcher.tt.store(
+                search_key(&child),
+                0,
+                0,
+                None,
+                Bound::Upper,
+                Some(attacking),
+                1,
+                false,
+            );
+            let (_, score) = searcher
+                .search_root(&root, &[root_move], 3, 3, -INFINITY, INFINITY, None)
+                .unwrap();
+            assert_eq!(
+                score,
+                if has_quiet_move {
+                    DRAW_SCORE
+                } else {
+                    REPETITION_WIN - 2
+                }
+            );
+            let chosen = searcher.tt.probe(search_key(&child), 1).unwrap().best_move;
+            assert_eq!(
+                chosen,
+                Some(if has_quiet_move {
+                    step(sq(6, 1), sq(6, 1))
+                } else {
+                    attacking
+                })
+            );
+        });
     }
 }
 

@@ -24,7 +24,7 @@ impl SearchClock for HitAfterProgressClock<'_> {
     }
 }
 
-/// 4因子の積を1,257‰に固定し、直近2反復の最善手が同じなら安定と判定する係数。
+/// 基礎softを伸ばし、直近2反復の最善手が同じなら安定と判定する係数。
 fn fixed_ponder_scaling_coefficients() -> IterationScalingCoefficients {
     IterationScalingCoefficients {
         falling_eval: FallingEvalCoefficients {
@@ -184,8 +184,8 @@ fn with_timed_ponder_searcher(
 fn scaled_ponder_budget_reaches_the_post_hit_iteration_boundary() {
     let base = fixed_ponder_budget();
     let hit = Duration::from_secs(10);
-    let elapsed = hit + Duration::from_millis(1_100);
-    assert!(!should_start_next_iteration(elapsed, hit, base, false,));
+    let elapsed = hit + base.soft;
+    assert!(!should_start_next_iteration(elapsed, hit, base, false));
     let hit_ns = AtomicU64::new(u64::MAX);
     let clock = ManualClock::new(Duration::ZERO);
     let mut completed = |progress: SearchProgress| {
@@ -209,8 +209,6 @@ fn scaled_ponder_budget_reaches_the_in_iteration_hit_recheck() {
     let started = Duration::from_nanos(u64::try_from(base_boundary + 1).unwrap());
     assert!(started < hit);
     assert!(!iteration_prediction_fits(started, hit, base, true));
-    let scaled = scaled_time_budget(base, 1_257);
-    assert!(iteration_prediction_fits(started, hit, scaled, true,));
     let clock = ManualClock::new(started);
     let hit_ns = AtomicU64::new(u64::MAX);
     let checked = std::cell::Cell::new(false);

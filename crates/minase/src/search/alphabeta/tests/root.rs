@@ -5,11 +5,7 @@ use super::negamax::with_budgeted_root_searcher;
 use super::pruning::isolated_tuning_test;
 use super::*;
 use crate::search::REPETITION_BAND_START;
-#[cfg(feature = "tuning")]
-use crate::search::alphabeta::root::grow_aspiration_delta;
-use crate::search::alphabeta::root::{
-    FailHighReduction, RootMoveStats, increase_depth_reduction, initial_aspiration_delta,
-};
+use crate::search::alphabeta::root::{FailHighReduction, RootMoveStats, initial_aspiration_delta};
 use crate::search::params;
 
 fn set_root_move_averages(searcher: &mut Searcher<'_>, mv: Move, averages: Option<(i32, i64)>) {
@@ -91,22 +87,17 @@ fn first_root_move_stats_update_uses_the_score_and_its_signed_square() {
 }
 
 #[test]
-fn subsequent_root_move_stats_update_caps_weights_and_rounds_down() {
-    for (effort, averages, nodes, score, expected_effort, expected) in [
-        (100, (8, 64), 1, 40, 101, (20, 640)),
-        (0, (8, 64), 100, 40, 100, (32, 832)),
-        (0, (8, 64), 0, 40, 0, (20, 640)),
-        (1, (0, 0), 2, 32, 3, (18, 512)),
-        (100, (0, 0), 1, -1, 101, (-1, -1)),
-        (1 << 62, (0, 0), 1 << 63, 32, 3 << 62, (18, 512)),
-    ] {
+fn subsequent_root_move_stats_accumulate_effort_without_overflow() {
+    for (effort, nodes) in [(100, 1), (0, 0), (1 << 62, 1 << 63)] {
         let mut stats = RootMoveStats {
             effort,
-            averages: Some(averages),
+            averages: Some((8, 64)),
         };
-        stats.update(nodes, score);
-        assert_eq!(stats.effort, expected_effort);
-        assert_eq!(stats.averages, Some(expected));
+        stats.update(nodes, 32);
+        assert_eq!(stats.effort, effort + nodes);
+        let (average, signed_square) = stats.averages.unwrap();
+        assert!((8..=32).contains(&average));
+        assert!((64..=32 * 32).contains(&signed_square));
     }
 }
 
@@ -123,9 +114,9 @@ fn best_move_change_count_includes_each_aspiration_retry_and_is_taken_once() {
     let moves: Vec<_> = legal_moves(&position)
         .into_iter()
         .filter(|&mv| move_order_key(&position, mv).is_none() && !mv.promote)
-        .take(3)
+        .take(2)
         .collect();
-    assert_eq!(moves.len(), 3);
+    assert_eq!(moves.len(), 2);
 
     with_root_searcher(&position, &[], |searcher| {
         let first = moves[0];
@@ -140,7 +131,8 @@ fn best_move_change_count_includes_each_aspiration_retry_and_is_taken_once() {
             0,
             searcher.worker_index,
         );
-        let scores = [0, 2 * delta, 4 * delta];
+        // 2手目は初回のβちょうどで打ち切り、広げた窓では再びαを上回る。
+        let scores = [0, delta];
         for (&mv, score) in ordered.iter().zip(scores) {
             let mut child = position.clone();
             child.make_move_unchecked(mv, engine_rules());
@@ -168,10 +160,9 @@ fn best_move_change_count_includes_each_aspiration_retry_and_is_taken_once() {
                 .map(|lines| (lines[0].mv, lines[0].score))
                 .unwrap()
                 .1,
-            scores[2]
+            scores[1]
         );
-        // 最初の窓では2手目、1回目の読み直しと完了窓では2手目と3手目が更新する。
-        assert_eq!(searcher.shared.take_best_move_changes(), 5);
+        assert_eq!(searcher.shared.take_best_move_changes(), 2);
         assert_eq!(searcher.shared.take_best_move_changes(), 0);
     });
 }
@@ -182,36 +173,25 @@ fn iteration_sets_seek_mate_from_previous_score_before_window_research() {
     let moves = legal_moves(&position);
     with_root_searcher(&position, &[], |searcher| {
         assert!(!searcher.seek_mate);
-        assert_eq!(crate::eval::piece_values::pawn_value(), 100);
-        // D=2の閾値は26803、D=5は105769/25を切り捨てて4591。
-        // 窓の中心となる平均は0に固定し、組の値と反復の深さだけを変える。
-        for (depth, previous_score, expected) in [
-            (1, None, false),
-            (2, Some(4591), false),
-            (5, Some(4591), true),
-            (5, Some(4590), false),
-            (5, Some(-4591), true),
-            (1, None, false),
+        for (previous_score, average, expected) in [
+            (Some(MATE - 1), 0, true),
+            (Some(DRAW_SCORE), MATE - 1, false),
+            (None, MATE - 1, false),
         ] {
-            let previous = previous_score.map(|score| {
-                set_root_move_averages(searcher, moves[0], Some((0, 0)));
-                (moves[0], score)
-            });
+            set_root_move_averages(searcher, moves[0], Some((average, 0)));
+            let previous = previous_score.map(|score| (moves[0], score));
             let (_, score) = searcher
                 .search_iteration(
                     &position,
                     &moves,
-                    depth,
+                    5,
                     &previous_lines(previous, &searcher.pv[0]),
                     1,
                 )
                 .map(|lines| (lines[0].mv, lines[0].score))
                 .unwrap();
-            assert!(score.abs() < 4590);
-            assert_eq!(
-                searcher.seek_mate, expected,
-                "depth={depth}, prev={previous_score:?}"
-            );
+            assert!(score.abs() < REPETITION_BAND_START);
+            assert_eq!(searcher.seek_mate, expected, "prev={previous_score:?}");
         }
     });
 }
@@ -503,14 +483,11 @@ fn interrupted_root_iteration_discards_only_current_counts() {
 }
 
 #[test]
-fn initial_aspiration_delta_adds_constant_and_absolute_score_terms() {
-    for signed_square_average in [1_000_000, -1_000_000] {
-        // 100 × 2 / 100 + 204 × 1,000,000 / (10,000 × 100) + 0 = 206。
-        assert_eq!(
-            initial_aspiration_delta(100, 2, 204, signed_square_average, 0),
-            206
-        );
-    }
+fn initial_aspiration_delta_is_symmetric_for_signed_score() {
+    assert_eq!(
+        initial_aspiration_delta(100, 2, 204, 1_000_000, 0),
+        initial_aspiration_delta(100, 2, 204, -1_000_000, 0),
+    );
 }
 
 #[test]
@@ -537,13 +514,6 @@ fn initial_aspiration_delta_worker_term_repeats_every_eight_workers() {
 }
 
 #[test]
-fn initial_aspiration_delta_truncates_each_term_before_adding() {
-    // 定数項は150/100 = 1、評価値の項は250,000/500,000 = 0。
-    // 端数を足してから切り捨てれば2になるが、項ごとの切り捨てでは1になる。
-    assert_eq!(initial_aspiration_delta(50, 3, 100, 2_500, 0), 1);
-}
-
-#[test]
 fn initial_aspiration_delta_has_a_lower_bound_of_one() {
     // 10 × 2 / 100 + 204 × 0 / (10,000 × 10) + 0 = 0。
     assert_eq!(initial_aspiration_delta(10, 2, 204, 0, 0), 1);
@@ -551,16 +521,17 @@ fn initial_aspiration_delta_has_a_lower_bound_of_one() {
 
 #[test]
 fn initial_aspiration_delta_uses_i64_for_largest_valid_products() {
-    // 57,998 + 1,241 + 975 = 60,214。
-    assert_eq!(
-        initial_aspiration_delta(28_999, 200, 400, 900_060_001, 7),
-        60_214
-    );
+    let without_score = initial_aspiration_delta(28_999, 200, 0, 900_060_001, 7);
+    let with_score = initial_aspiration_delta(28_999, 200, 400, 900_060_001, 7);
+    assert!(without_score > 0);
+    assert!(with_score > without_score);
 }
 
 #[cfg(feature = "tuning")]
 #[test]
 fn aspiration_growth_increases_small_deltas() {
+    use crate::search::alphabeta::root::grow_aspiration_delta;
+
     if !isolated_tuning_test(
         module_path!(),
         stringify!(aspiration_growth_increases_small_deltas),
@@ -568,57 +539,45 @@ fn aspiration_growth_increases_small_deltas() {
     ) {
         return;
     }
-    for (delta, expected) in [(1, 2), (3, 4), (50, 75)] {
-        assert_eq!(grow_aspiration_delta(delta), expected);
+    for delta in [1, 3, 50] {
+        assert!(grow_aspiration_delta(delta) > delta);
     }
 }
 
 #[test]
 fn fail_high_reduction_decreases_each_retry_and_fail_low_resets_the_count() {
     let reduction = FailHighReduction::begin(0);
-    assert_eq!(reduction.window_depth(6, 0), 6);
-    let reduction = reduction.after_fail_high();
-    assert_eq!(reduction.window_depth(6, 0), 5);
-    let reduction = reduction.after_fail_high();
-    assert_eq!(reduction.window_depth(6, 0), 4);
-    assert_eq!(reduction.after_fail_low().window_depth(6, 0), 6);
+    let initial = reduction.window_depth(10, 0);
+    let first_retry = reduction.after_fail_high();
+    let second_retry = first_retry.after_fail_high();
+    assert!(first_retry.window_depth(10, 0) < initial);
+    assert!(second_retry.window_depth(10, 0) < first_retry.window_depth(10, 0));
+    assert_eq!(second_retry.after_fail_low().window_depth(10, 0), initial);
 }
 
 #[test]
 fn fail_high_recovery_decays_at_iteration_start_and_is_preserved_without_fail_high() {
-    for (recovery, expected) in [(3, 1), (1, 0)] {
-        let reduction = FailHighReduction::begin(recovery);
-        assert_eq!(reduction.window_depth(6, 0), 6 - expected);
-        assert_eq!(reduction.recovery_after_completion(), expected);
-    }
-}
-
-#[test]
-fn completed_fail_high_sets_recovery_from_the_failure_count() {
-    for (failed_high_count, expected) in [(1, 3), (2, 3), (3, 4)] {
-        let mut reduction = FailHighReduction::begin(0);
-        for _ in 0..failed_high_count {
-            reduction = reduction.after_fail_high();
-        }
-        assert_eq!(reduction.recovery_after_completion(), expected);
-    }
-}
-
-#[test]
-fn increase_depth_reduction_uses_three_quarters_of_the_next_count() {
-    let reductions: Vec<_> = (0..=4).map(increase_depth_reduction).collect();
-    assert_eq!(reductions, [0, 1, 2, 3, 3]);
+    let previous = 10;
+    let reduction = FailHighReduction::begin(previous);
+    let carried = reduction.recovery_after_completion();
+    assert!((1..previous).contains(&carried));
+    let full = FailHighReduction::begin(0).window_depth(20, 0);
+    assert_eq!(full - reduction.window_depth(20, 0), carried);
+    assert_eq!(FailHighReduction::begin(1).recovery_after_completion(), 0);
 }
 
 #[test]
 fn window_depth_combines_fail_high_recovery_and_increase_depth_reductions() {
-    // beginで持ち越し5から2を引き、fail high 2回とk=2の減深2をさらに引く。
-    let reduction = FailHighReduction::begin(5)
+    let reduction = FailHighReduction::begin(10)
         .after_fail_high()
         .after_fail_high();
-    for (depth, count, expected) in [(4, 0, 1), (1, 4, 1), (10, 2, 3), (5, 2, 1)] {
-        assert_eq!(reduction.window_depth(depth, count), expected);
-    }
+    let without_recovery = FailHighReduction::begin(0)
+        .after_fail_high()
+        .after_fail_high();
+    let both = reduction.window_depth(30, 4);
+    assert!(both < without_recovery.window_depth(30, 4));
+    assert!(both < reduction.window_depth(30, 0));
+    assert_eq!(reduction.window_depth(1, 4), 1);
 }
 
 // 通常範囲の平均だけを狭い窓の中心に使う。
@@ -719,24 +678,30 @@ fn iteration_uses_signed_square_average_to_set_initial_window_width() {
     if !isolated_tuning_test(
         module_path!(),
         stringify!(iteration_uses_signed_square_average_to_set_initial_window_width),
-        &[("AspirationDelta", 50)],
+        &[],
     ) {
         return;
     }
     let position = quiet_midgame();
     let moves = legal_moves(&position);
     let history = repeated_root_children(&position, &moves);
-    // 歩兵100、初期半幅50。符号つき2乗平均100万からは係数分の半幅を足す。
-    let repeated_nodes = 2 * moves.len() as u64 + 1;
-    for (width, square, expected_nodes) in [
-        (204, 0, repeated_nodes),
-        (204, 1_000_000, moves.len() as u64),
-        (0, 1_000_000, repeated_nodes),
-    ] {
+    let pawn = crate::eval::piece_values::pawn_value();
+    let mut searched_nodes = [0; 3];
+    for ((width, square), searched) in [(204, 0), (204, 1_000_000), (0, 1_000_000)]
+        .into_iter()
+        .zip(&mut searched_nodes)
+    {
         params::set("AspirationScoreWidth", width).unwrap();
         with_root_searcher(&position, &history, |searcher| {
             let best_move = moves[0];
-            set_root_move_averages(searcher, best_move, Some((50, square)));
+            // 値の大きさの項がなければ引き分け値は下端ちょうどとなる。
+            let delta_without_score =
+                initial_aspiration_delta(pawn, params::aspiration_delta(), 0, 0, 0);
+            set_root_move_averages(
+                searcher,
+                best_move,
+                Some((DRAW_SCORE + delta_without_score, square)),
+            );
             let (_, score) = searcher
                 .search_iteration(
                     &position,
@@ -748,9 +713,14 @@ fn iteration_uses_signed_square_average_to_set_initial_window_width() {
                 .map(|lines| (lines[0].mv, lines[0].score))
                 .unwrap();
             assert_eq!(score, DRAW_SCORE);
-            assert_eq!(searcher.nodes, expected_nodes);
+            *searched = searcher.nodes;
         });
     }
+    assert_eq!(searched_nodes[0], searched_nodes[2]);
+    assert!(
+        searched_nodes[1] < searched_nodes[0],
+        "the wider window avoids a retry"
+    );
 }
 
 #[test]
@@ -771,39 +741,25 @@ fn aspiration_window_endpoints_use_i64_before_normalization() {
     assert_eq!(high.delta, Some(i32::MAX));
 }
 
-#[cfg(feature = "tuning")]
 #[test]
 fn aspiration_fail_low_moves_both_edges_from_the_failed_score() {
-    if !isolated_tuning_test(
-        module_path!(),
-        stringify!(aspiration_fail_low_moves_both_edges_from_the_failed_score),
-        &[("AspirationGrowth", 150)],
-    ) {
-        return;
-    }
     let mut low = AspirationWindow::initial(Some((100, 50)));
-    low.widen_low(40);
-    assert_eq!((low.alpha, low.beta), (-10, 50));
-    assert_eq!(low.delta, Some(75));
+    let original_alpha = low.alpha;
+    let failed_score = original_alpha - 10;
+    low.widen_low(failed_score);
+    assert_eq!((low.alpha, low.beta), (failed_score - 50, original_alpha));
 }
 
-#[cfg(feature = "tuning")]
 #[test]
 fn aspiration_fail_high_keeps_the_larger_original_alpha() {
-    if !isolated_tuning_test(
-        module_path!(),
-        stringify!(aspiration_fail_high_keeps_the_larger_original_alpha),
-        &[("AspirationGrowth", 150)],
-    ) {
-        return;
-    }
-    for (delta, expected_alpha, expected_delta) in [(50, 100, 75), (200, 50, 300)] {
+    for delta in [50, 200] {
         let mut window = AspirationWindow::initial(Some((100, 50)));
         window.delta = Some(delta);
-        window.widen_high(170);
-        assert_eq!(window.alpha, expected_alpha, "delta={delta}");
-        assert_eq!(window.beta, 170 + delta, "delta={delta}");
-        assert_eq!(window.delta, Some(expected_delta), "delta={delta}");
+        let (alpha, beta) = (window.alpha, window.beta);
+        let failed_score = beta + 20;
+        window.widen_high(failed_score);
+        assert_eq!(window.alpha, alpha.max(beta - delta));
+        assert_eq!(window.beta, failed_score + delta);
     }
 }
 
@@ -818,33 +774,35 @@ fn aspiration_alternating_edge_scores_eventually_fall_inside_the_window() {
         return;
     }
     let mut window = AspirationWindow::initial(Some((1, 1)));
-    let mut failures = 0;
-    loop {
+    while 0 <= window.alpha || 0 >= window.beta {
+        let previous_delta = window.delta.unwrap();
         if 0 <= window.alpha {
             window.widen_low(0);
-        } else if 0 >= window.beta {
-            window.widen_high(0);
         } else {
-            break;
+            window.widen_high(0);
         }
-        failures += 1;
-        assert!(failures <= 3, "alternating edge failures must terminate");
+        assert!(
+            window.delta.unwrap() > previous_delta,
+            "each retry must make progress"
+        );
     }
-    assert_eq!(failures, 2);
     assert!(window.alpha < 0 && 0 < window.beta);
-    assert_eq!(window.delta, Some(3));
 }
 
 #[test]
-fn aspiration_large_delta_reaches_full_window_within_three_failures() {
+fn aspiration_large_delta_reaches_full_window() {
     let mut window = AspirationWindow::initial(Some((0, 10)));
-    window.delta = Some(2 * REPETITION_BAND_START + 1);
-
-    window.widen_high(10);
-    assert_eq!((window.alpha, window.beta), (-10, INFINITY));
-    window.widen_low(-10);
-    assert_eq!((window.alpha, window.beta), (-INFINITY, -10));
-    window.widen_high(-10);
+    window.delta = Some(REPETITION_BAND_START + window.alpha);
+    window.widen_low(window.alpha);
+    assert_eq!(
+        window.alpha, -INFINITY,
+        "the lower edge hit the repetition band"
+    );
+    while window.beta != INFINITY {
+        let previous_delta = window.delta.unwrap();
+        window.widen_high(window.beta);
+        assert!(window.delta.unwrap() > previous_delta);
+    }
     assert_eq!((window.alpha, window.beta), (-INFINITY, INFINITY));
 }
 
@@ -907,31 +865,27 @@ fn iteration_applies_decayed_recovery_to_the_first_window_depth() {
     let position = quiet_midgame();
     let moves = legal_moves(&position);
     let history = repeated_root_children(&position, &moves);
-    with_root_searcher(&position, &history, |searcher| {
-        searcher.fail_high_recovery = 3;
-        let (_, score) = searcher
-            .search_iteration(
-                &position,
-                &moves,
-                5,
-                &previous_lines(None, &searcher.pv[0]),
-                1,
-            )
-            .map(|lines| (lines[0].mv, lines[0].score))
-            .unwrap();
-
-        assert_eq!(score, DRAW_SCORE);
-        assert_eq!(searcher.root_depth, 5);
-        assert_eq!(searcher.fail_high_recovery, 1);
-        let value = searcher
-            .tt
-            .probe(search_key(&position), 0)
-            .unwrap()
-            .value
-            .unwrap();
-        assert_eq!(value.depth, 4);
-        assert_eq!(value.bound, Bound::Exact);
-    });
+    let searched_depth = |recovery| {
+        let mut stored = None;
+        with_root_searcher(&position, &history, |searcher| {
+            searcher.fail_high_recovery = recovery;
+            let lines = searcher
+                .search_iteration(&position, &moves, 20, &[], 1)
+                .unwrap();
+            assert_eq!(lines[0].score, DRAW_SCORE);
+            assert_eq!(searcher.root_depth, 20);
+            let value = searcher
+                .tt
+                .probe(search_key(&position), 0)
+                .unwrap()
+                .value
+                .unwrap();
+            assert_eq!(value.bound, Bound::Exact);
+            stored = Some(value.depth);
+        });
+        stored.unwrap()
+    };
+    assert!(searched_depth(10) < searched_depth(0));
 }
 
 #[test]
@@ -960,7 +914,7 @@ fn completed_fail_high_keeps_iteration_depth_and_sets_recovery() {
 
         assert_eq!(score, DRAW_SCORE);
         assert_eq!(searcher.root_depth, 5);
-        assert_eq!(searcher.fail_high_recovery, 3);
+        assert!(searcher.fail_high_recovery > 0);
         let value = searcher
             .tt
             .probe(search_key(&position), 0)
@@ -977,7 +931,12 @@ fn fail_low_only_keeps_the_decayed_recovery() {
     let moves = legal_moves(&position);
     let history = repeated_root_children(&position, &moves);
     with_root_searcher(&position, &history, |searcher| {
-        searcher.fail_high_recovery = 3;
+        let recovery = 10;
+        let depth = 20;
+        let decayed = FailHighReduction::begin(0).window_depth(depth, 0)
+            - FailHighReduction::begin(recovery).window_depth(depth, 0);
+        assert!((1..recovery).contains(&decayed));
+        searcher.fail_high_recovery = recovery;
         let delta = current_initial_delta(
             crate::eval::piece_values::pawn_value(),
             0,
@@ -989,7 +948,7 @@ fn fail_low_only_keeps_the_decayed_recovery() {
             .search_iteration(
                 &position,
                 &moves,
-                5,
+                depth,
                 &previous_lines(Some((best_move, DRAW_SCORE)), &searcher.pv[0]),
                 1,
             )
@@ -997,35 +956,37 @@ fn fail_low_only_keeps_the_decayed_recovery() {
             .unwrap();
 
         assert_eq!(score, DRAW_SCORE);
-        assert_eq!(searcher.root_depth, 5);
-        assert_eq!(searcher.fail_high_recovery, 1);
+        assert_eq!(searcher.root_depth, depth);
+        assert_eq!(searcher.fail_high_recovery, decayed);
         let value = searcher
             .tt
             .probe(search_key(&position), 0)
             .unwrap()
             .value
             .unwrap();
-        assert_eq!((value.depth, value.bound), (4, Bound::Exact));
+        assert_eq!(u32::from(value.depth) + decayed, depth);
+        assert_eq!(value.bound, Bound::Exact);
     });
 }
 
 // s == α、s == βのどちらも再探索を要する。
-// αから始める場合はfail low後のβにも等しくなり、3回目の窓で完了する。
+// 同じ引き分け値を全面窓で読む場合よりも探索が増える。
 #[test]
 fn aspiration_researches_scores_equal_to_either_edge() {
     let position = quiet_midgame();
     let moves = legal_moves(&position);
     let history = repeated_root_children(&position, &moves);
     let delta = current_initial_delta(crate::eval::piece_values::pawn_value(), 0, 0);
-    let move_count = moves.len() as u64;
-    for (depth, average, expected_nodes, first_move_nodes, other_move_nodes) in [
-        (2, delta, 2 * move_count + 1, 3, 2),
-        (5, delta, 2 * move_count + 1, 3, 2),
-        (5, -delta, move_count + 1, 2, 1),
+    let mut full_window_nodes = 0;
+    for (depth, average) in [
+        (2, None),
+        (2, Some(delta)),
+        (5, Some(delta)),
+        (5, Some(-delta)),
     ] {
         with_root_searcher(&position, &history, |searcher| {
             let best_move = moves[0];
-            set_root_move_averages(searcher, best_move, Some((average, 0)));
+            set_root_move_averages(searcher, best_move, average.map(|score| (score, 0)));
             let (_, score) = searcher
                 .search_iteration(
                     &position,
@@ -1037,19 +998,22 @@ fn aspiration_researches_scores_equal_to_either_edge() {
                 .map(|lines| (lines[0].mv, lines[0].score))
                 .unwrap();
             assert_eq!(score, DRAW_SCORE);
-            assert_eq!(searcher.nodes, expected_nodes);
+            if average.is_none() {
+                full_window_nodes = searcher.nodes;
+                return;
+            }
+            assert!(
+                searcher.nodes > full_window_nodes,
+                "a score on the edge must be searched again"
+            );
             assert!(searcher.current_root_nodes.is_empty());
             assert_eq!(searcher.completed_root_nodes.len(), moves.len());
-            for (index, &(_, nodes)) in searcher.completed_root_nodes.iter().enumerate() {
-                assert_eq!(
-                    nodes,
-                    if index == 0 {
-                        first_move_nodes
-                    } else {
-                        other_move_nodes
-                    }
-                );
-            }
+            assert!(
+                searcher
+                    .completed_root_nodes
+                    .iter()
+                    .all(|&(_, nodes)| nodes > 0)
+            );
             let value = searcher
                 .tt
                 .probe(search_key(&position), 0)

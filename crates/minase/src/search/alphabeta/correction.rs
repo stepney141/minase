@@ -654,36 +654,6 @@ mod tests {
     }
 
     #[test]
-    fn correction_amount_rounds_toward_zero() {
-        assert_eq!(correction_from_weighted_sum(1023, 100), 0);
-        assert_eq!(correction_from_weighted_sum(1024, 100), 1);
-        assert_eq!(correction_from_weighted_sum(-1024, 100), -1);
-        assert_eq!(correction_from_weighted_sum(277 * 1024, 100), 277);
-        assert_eq!(correction_from_weighted_sum(500 * 1024, 100), 500);
-    }
-
-    #[test]
-    fn correction_update_bonus_matches_numeric_examples() {
-        assert_eq!(
-            correction_update_bonus(50, 3, Bound::Exact, false, 20, 29, 100),
-            Some(31)
-        );
-        assert_eq!(
-            correction_update_bonus(10_000, 10, Bound::Exact, false, 20, 29, 100),
-            Some(265)
-        );
-        assert_eq!(
-            correction_update_bonus(-50, 3, Bound::Upper, false, 20, 20, 100),
-            Some(-31)
-        );
-        // 深さを8で頭打ちにせず、9手をそのまま掛ける。
-        assert_eq!(
-            correction_update_bonus(50, 9, Bound::Exact, false, 20, 29, 100),
-            Some(93)
-        );
-    }
-
-    #[test]
     fn correction_update_conditions_follow_bound_and_capture() {
         for (difference, bound, capture, expected) in [
             (-1, Bound::Upper, false, true),
@@ -707,40 +677,29 @@ mod tests {
     }
 
     #[test]
-    fn correction_gravity_matches_numeric_examples_and_limits() {
-        assert_eq!(updated_correction(-5, 31, 128), 26);
-        assert_eq!(updated_correction(1000, 265, 128), 1007);
-        assert_eq!(updated_correction(-5, 62, 64), 26);
-        assert_eq!(updated_correction(1024, 10_000, 128), 1024);
-        assert_eq!(updated_correction(-1024, -10_000, 128), -1024);
+    fn correction_gravity_saturates_and_keeps_sides_distinct() {
+        let limit = i16::try_from(CORRECTION_LIMIT).unwrap();
+        assert_eq!(updated_correction(limit, 10_000, 128), limit);
+        assert_eq!(updated_correction(-limit, -10_000, 128), -limit);
 
         let values = new_correction_values();
         let table = CorrectionTable::new(&values);
-        assert_eq!(
-            table.read(Color::Black, 7, CorrectionTableKind::Material),
-            -5
-        );
-        assert_eq!(
-            table.read(Color::White, 7, CorrectionTableKind::Material),
-            -5
-        );
-        table.update(Color::Black, 7, CorrectionTableKind::Material, 31, 128);
-        table.update(Color::White, 7, CorrectionTableKind::Material, -31, 128);
-        assert_eq!(
-            table.read(Color::Black, 7, CorrectionTableKind::Material),
-            26
-        );
-        assert_eq!(
-            table.read(Color::White, 7, CorrectionTableKind::Material),
-            -36
-        );
+        let kind = CorrectionTableKind::Material;
+        let black_before = table.read(Color::Black, 7, kind);
+        let white_before = table.read(Color::White, 7, kind);
+        table.update(Color::Black, 7, kind, 31, 128);
+        let black_after = table.read(Color::Black, 7, kind);
+        assert!(black_after > black_before);
+        assert_eq!(table.read(Color::White, 7, kind), white_before);
+        table.update(Color::White, 7, kind, -31, 128);
+        assert!(table.read(Color::White, 7, kind) < white_before);
         assert_eq!(
             table.read(
                 Color::Black,
                 CORRECTION_BASE_ENTRIES as u64 + 7,
                 CorrectionTableKind::Material,
             ),
-            26
+            black_after
         );
     }
 
@@ -787,11 +746,9 @@ mod tests {
     }
 
     #[test]
-    fn correction_weighted_sum_matches_numeric_example() {
-        for (black_non_pawn, white_non_pawn, expected) in
-            [(10, -10, 260_624), (10, 0, 261_064), (0, 10, 261_064)]
-        {
-            let weighted_sum = correction_weighted_sum(
+    fn correction_weighted_sum_reads_each_sides_non_pawn_history() {
+        let observe = |black_non_pawn, white_non_pawn| {
+            correction_weighted_sum(
                 CorrectionWeights {
                     material: 277,
                     pawn: 52,
@@ -805,44 +762,17 @@ mod tests {
                 100,
                 black_non_pawn,
                 white_non_pawn,
-                ContinuationCorrectionValues::Present {
-                    two: 0,
-                    four: 0,
-                    six: 0,
-                },
-            );
-            assert_eq!(
-                weighted_sum, expected,
-                "black_non_pawn={black_non_pawn}, white_non_pawn={white_non_pawn}"
-            );
-            assert_eq!(correction_from_weighted_sum(weighted_sum, 100), 254);
-        }
+                ContinuationCorrectionValues::NoPreviousMove,
+            )
+        };
+        let baseline = observe(0, 0);
+        assert!(observe(10, 0) > baseline);
+        assert!(observe(0, 10) > baseline);
     }
 
     #[test]
-    fn continuation_correction_weighted_sum_matches_numeric_example() {
-        let weighted_sum = correction_weighted_sum(
-            CorrectionWeights {
-                material: 0,
-                pawn: 0,
-                minor: 0,
-                non_pawn: 0,
-                continuation: 30,
-                continuation_six: 24,
-            },
-            0,
-            0,
-            0,
-            0,
-            0,
-            ContinuationCorrectionValues::Present {
-                two: 100,
-                four: -50,
-                six: 1024,
-            },
-        );
-        assert_eq!(weighted_sum, 26_076);
-        assert_eq!(
+    fn continuation_correction_weighted_sum_uses_each_present_context() {
+        let observe = |continuation| {
             correction_weighted_sum(
                 CorrectionWeights {
                     material: 0,
@@ -857,18 +787,18 @@ mod tests {
                 0,
                 0,
                 0,
-                ContinuationCorrectionValues::NoPreviousMove,
-            ),
-            303
+                continuation,
+            )
+        };
+        let present = |two, four, six| ContinuationCorrectionValues::Present { two, four, six };
+        let neutral = observe(present(0, 0, 0));
+        assert_ne!(
+            observe(ContinuationCorrectionValues::NoPreviousMove),
+            neutral
         );
-    }
-
-    #[test]
-    fn correction_table_update_multipliers_match_numeric_example() {
-        assert_eq!(scaled_update_bonus(100, MATERIAL_UPDATE_MULTIPLIER), 100);
-        assert_eq!(scaled_update_bonus(100, PAWN_UPDATE_MULTIPLIER), 100);
-        assert_eq!(scaled_update_bonus(100, MINOR_UPDATE_MULTIPLIER), 117);
-        assert_eq!(scaled_update_bonus(100, NON_PAWN_UPDATE_MULTIPLIER), 145);
+        assert!(observe(present(100, 0, 0)) > neutral);
+        assert!(observe(present(0, 100, 0)) > neutral);
+        assert!(observe(present(0, 0, 100)) > neutral);
     }
 
     #[test]

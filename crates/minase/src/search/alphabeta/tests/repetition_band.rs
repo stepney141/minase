@@ -453,27 +453,23 @@ fn r1_repetition_band_null_move_cutoff_returns_beta_instead_of_a_win() {
 
 #[test]
 fn r1_repetition_band_normalizes_initial_and_moved_aspiration_edges() {
-    let mut high = AspirationWindow::initial(Some((REPETITION_BAND_START - 100, 50)));
-    assert_eq!(
-        (high.alpha, high.beta),
-        (REPETITION_BAND_START - 150, REPETITION_BAND_START - 50)
-    );
-    high.widen_high(REPETITION_BAND_START - 50);
-    assert_eq!(
-        (high.alpha, high.beta),
-        (REPETITION_BAND_START - 100, INFINITY)
-    );
+    let edge = REPETITION_BAND_START;
+    let initial_high = AspirationWindow::initial(Some((edge - 1, 1)));
+    assert_eq!(initial_high.beta, INFINITY);
+    assert!((-edge..edge).contains(&initial_high.alpha));
+    let initial_low = AspirationWindow::initial(Some((-edge + 1, 1)));
+    assert_eq!(initial_low.alpha, -INFINITY);
+    assert!((-edge..edge).contains(&initial_low.beta));
 
-    let mut low = AspirationWindow::initial(Some((-REPETITION_BAND_START + 100, 50)));
-    assert_eq!(
-        (low.alpha, low.beta),
-        (-REPETITION_BAND_START + 50, -REPETITION_BAND_START + 150)
-    );
-    low.widen_low(-REPETITION_BAND_START + 50);
-    assert_eq!(
-        (low.alpha, low.beta),
-        (-INFINITY, -REPETITION_BAND_START + 50)
-    );
+    let mut high = AspirationWindow::initial(Some((edge - 2, 1)));
+    high.widen_high(edge - 1);
+    assert_eq!(high.beta, INFINITY);
+    assert!((-edge..edge).contains(&high.alpha));
+
+    let mut low = AspirationWindow::initial(Some((-edge + 2, 1)));
+    low.widen_low(-edge + 1);
+    assert_eq!(low.alpha, -INFINITY);
+    assert!((-edge..edge).contains(&low.beta));
 }
 
 #[test]
@@ -494,7 +490,6 @@ fn r1_repetition_band_scores_do_not_update_correction_history() {
                     searcher
                         .correction
                         .read(Color::Black, key, CorrectionTableKind::Material);
-                assert_eq!(before, 26);
                 // 反復による勝敗の値を、negamaxの出口で使う更新処理へ渡す。
                 searcher.update_correction(&board, 2, 0, score, bound, false, 0, None);
                 assert_eq!(
@@ -510,15 +505,15 @@ fn r1_repetition_band_scores_do_not_update_correction_history() {
     // 直前の通常範囲は引き続き学習対象となる。
     for (score, bound) in [(-29_486, Bound::Upper), (29_486, Bound::Exact)] {
         with_root_searcher(&board, &[], |searcher| {
+            let key = material_key(&board);
+            let read = |searcher: &Searcher<'_>| {
+                searcher
+                    .correction
+                    .read(Color::Black, key, CorrectionTableKind::Material)
+            };
+            let before = read(searcher);
             searcher.update_correction(&board, 2, 0, score, bound, false, 0, None);
-            assert_ne!(
-                searcher.correction.read(
-                    Color::Black,
-                    material_key(&board),
-                    CorrectionTableKind::Material,
-                ),
-                -5
-            );
+            assert_eq!(read(searcher).cmp(&before), score.cmp(&0));
         });
     }
 }

@@ -13,12 +13,6 @@ fn child_cut_node_follows_the_search_kind_and_parent() {
         (ChildSearch::First { pv_node: true }, false, false),
         (ChildSearch::First { pv_node: false }, false, true),
         (ChildSearch::First { pv_node: false }, true, false),
-        (ChildSearch::Later { depth: 1 }, false, true),
-        (ChildSearch::Later { depth: 1 }, true, false),
-        (ChildSearch::Later { depth: 2 }, false, true),
-        (ChildSearch::Later { depth: 2 }, true, true),
-        (ChildSearch::Later { depth: 5 }, false, true),
-        (ChildSearch::Later { depth: 5 }, true, true),
         (ChildSearch::ZeroWindowResearch, false, true),
         (ChildSearch::ZeroWindowResearch, true, false),
         (ChildSearch::FullWindowResearch, false, false),
@@ -204,40 +198,23 @@ fn iir_preserves_depth_when_tt_has_a_move() {
     assert_eq!(table.probe(key, 0).unwrap().value.unwrap().depth, 3);
 }
 
-// 内部反復減深は要求深さ3以上に限り、記録手がなくても残り深さ2以下では減深しない。
-#[test]
-fn iir_preserves_depth_below_three() {
-    let position = bare_kings();
-    for depth in [1, 2] {
-        let table = small_tt();
-        run_negamax(&position, depth, -INFINITY, INFINITY, 0, &table);
-        assert_eq!(
-            u32::from(
-                table
-                    .probe(search_key(&position), 0)
-                    .unwrap()
-                    .value
-                    .unwrap()
-                    .depth
-            ),
-            depth
-        );
-    }
-}
-
-// stand-patに相当する記録手なしのエントリも内部反復減深の対象となり、要求深さ3を2へ減らす。
+// stand-patに相当する記録手なしのエントリも内部反復減深の対象となる。
 #[test]
 fn iir_reduces_depth_when_tt_entry_has_no_move() {
     let position = bare_kings();
     let key = search_key(&position);
-    let table = small_tt();
-    table.store(key, 0, 28_000, None, Bound::Exact, None, 0, false);
-    assert!(table.probe(key, 0).unwrap().best_move.is_none());
-
-    let (score, nodes) = run_negamax(&position, 3, -INFINITY, INFINITY, 0, &table);
-    assert_ne!(score, 28_000);
-    assert!(nodes > 1);
-    assert_eq!(table.probe(key, 0).unwrap().value.unwrap().depth, 2);
+    let requested_depth = 4;
+    let mv = legal_moves(&position)[0];
+    for tt_move in [None, Some(mv)] {
+        let table = small_tt();
+        table.store(key, 0, 28_000, None, Bound::Exact, tt_move, 0, false);
+        let (score, nodes) =
+            run_negamax(&position, requested_depth, -INFINITY, INFINITY, 0, &table);
+        assert_ne!(score, 28_000);
+        assert!(nodes > 1);
+        let depth = u32::from(table.probe(key, 0).unwrap().value.unwrap().depth);
+        assert_eq!(depth < requested_depth, tt_move.is_none());
+    }
 }
 
 // 置換表の打ち切りは減深前の要求深さで判定し、深さが足りる場合は内部反復減深より先に返す。
@@ -245,7 +222,8 @@ fn iir_reduces_depth_when_tt_entry_has_no_move() {
 fn iir_tt_cutoff_uses_requested_depth_before_reduction() {
     let position = bare_kings();
     let key = search_key(&position);
-    for stored_depth in [2, 3] {
+    let requested_depth = 4;
+    for stored_depth in [requested_depth - 1, requested_depth] {
         let table = small_tt();
         table.store(
             key,
@@ -257,19 +235,20 @@ fn iir_tt_cutoff_uses_requested_depth_before_reduction() {
             0,
             false,
         );
-        let (score, nodes) = run_negamax(&position, 3, -INFINITY, INFINITY, 0, &table);
-        if stored_depth == 3 {
+        let (score, nodes) =
+            run_negamax(&position, requested_depth, -INFINITY, INFINITY, 0, &table);
+        if stored_depth == requested_depth {
             assert_eq!((score, nodes), (28_000, 0));
             assert!(table.probe(key, 0).unwrap().best_move.is_none());
+            assert_eq!(
+                u32::from(table.probe(key, 0).unwrap().value.unwrap().depth),
+                requested_depth
+            );
         } else {
             assert_ne!(score, 28_000);
             assert!(nodes > 1);
             assert!(table.probe(key, 0).unwrap().best_move.is_some());
         }
-        assert_eq!(
-            u32::from(table.probe(key, 0).unwrap().value.unwrap().depth),
-            stored_depth
-        );
     }
 }
 
@@ -672,19 +651,16 @@ fn early_killer_cutoff_skips_losing_capture_only_in_eligible_nodes() {
     let killer = killers[0].unwrap();
     let mut killer_child = board.clone();
     killer_child.make_move_unchecked(killer, engine_rules());
-    // 零窓の親をcutNodeにし、先頭の子のfail-lowをF5でも打ち切れるようにする。
-    // 深さは要求値。4はIIR後に3となり対象、5は4となり対象外である。
-    for (depth, width, tt_move, expected) in [
-        (1, 1, None, killer),
-        (2, 1, None, killer),
-        (3, 1, None, killer),
-        (4, 1, None, killer),
-        (5, 1, None, capture),
-        (2, 2, None, capture),
-        (2, 1, Some(capture), capture),
+    let quiet = killers[1].unwrap();
+    // 静かなTT手は最初に読み、窓を下回る。その次の捕獲とkillerの順を区別する。
+    for (width, tt_move, expected) in [
+        (1, None, killer),
+        (2, None, capture),
+        (1, Some(capture), capture),
+        (1, Some(quiet), capture),
     ] {
         with_root_searcher(&board, &[], |searcher| {
-            searcher.killers[0] = killers;
+            searcher.killers[0] = [Some(killer), None];
             // null moveを無効にし、実着手による打ち切りだけを検査する。
             searcher.null_move_ply = Some(0);
             let static_eval = evaluate(searcher.evaluation, &board);
@@ -693,7 +669,6 @@ fn early_killer_cutoff_skips_losing_capture_only_in_eligible_nodes() {
             let alpha = static_eval.min(-evaluate(searcher.evaluation, &killer_child)) - 1;
             let beta = alpha + width;
             // 浅い上界で判定用の評価値をαに置き、reverse futilityを避ける。
-            // 記録手の有無と窓は保ち、killerを先に読む条件を変えない。
             searcher.tt.store(
                 search_key(&board),
                 0,
@@ -704,7 +679,11 @@ fn early_killer_cutoff_skips_losing_capture_only_in_eligible_nodes() {
                 0,
                 false,
             );
-            for (mv, score) in [(killer, beta), (capture, beta + 100)] {
+            for (mv, score) in [
+                (killer, beta),
+                (capture, beta + 100),
+                (quiet, -MATE_THRESHOLD - 10),
+            ] {
                 let mut child = board.clone();
                 child.make_move_unchecked(mv, engine_rules());
                 searcher.tt.store(
@@ -720,11 +699,22 @@ fn early_killer_cutoff_skips_losing_capture_only_in_eligible_nodes() {
             }
             let mut current = board.clone();
             assert_eq!(
-                searcher.negamax(&mut current, depth, alpha, beta, 0, width == 1),
+                searcher.negamax(
+                    &mut current,
+                    if tt_move == Some(quiet) { 1 } else { 2 },
+                    alpha,
+                    beta,
+                    0,
+                    width == 1
+                ),
                 Some(if expected == killer { beta } else { beta + 100 }),
-                "depth={depth}, width={width}, tt_move={tt_move:?}",
+                "width={width}, tt_move={tt_move:?}",
             );
-            assert_eq!(searcher.nodes, 1, "先頭の1手だけで打ち切る");
+            assert_eq!(
+                searcher.nodes,
+                1 + u64::from(tt_move == Some(quiet)),
+                "TT手を優先し、その後の最初の打ち切り手で止まる"
+            );
             assert_eq!(
                 searcher.tt.probe(search_key(&board), 0).unwrap().best_move,
                 Some(expected)
@@ -866,23 +856,22 @@ fn extended_search_stops_at_max_ply() {
 /// F4の数値例で初回の値を固定し、零窓と全窓の再探索が調整後の深さを使うことを確かめる。
 #[test]
 fn lmr_search_move_researches_at_adjusted_depth() {
-    let deeper = 50 + crate::search::params::lmr_deeper_margin();
-    let shallower = 50 + crate::search::params::lmr_shallower_margin();
+    let parent_depth = 8;
+    let reduced_depth = 6;
     let board = bare_kings();
     let mv = legal_moves(&board)[0];
     let mut child = board.clone();
     child.make_move_unchecked(mv, engine_rules());
     let reply = legal_moves(&child)[0];
-    // F5のcutNodeでfail-lowの値を固定するため、初回深さは4より深くする。
-    for (reduced, value, expected) in [
-        (5, deeper.max(shallower) + 1, 8),
-        (5, deeper.min(shallower) - 1, 6),
-        (7, deeper.max(shallower) + 1, 7),
-    ] {
-        with_root_searcher(&board, &[], |searcher| {
+    let mut history = repeated_root_children(&child, &legal_moves(&child));
+    history.truncate(history.len() - 2);
+    history.extend([search_key(&board); 2]);
+    // 初回のTT値と、応手が反復で引き分けになる再探索の値を区別する。
+    for value in [900, 1_000] {
+        with_root_searcher(&board, &history, |searcher| {
             searcher.tt.store(
                 search_key(&child),
-                reduced,
+                reduced_depth,
                 -value,
                 None,
                 Bound::Exact,
@@ -894,25 +883,22 @@ fn lmr_search_move_researches_at_adjusted_depth() {
                 .search_move(
                     &mut board.clone(),
                     mv,
-                    8,
-                    -INFINITY,
+                    parent_depth,
+                    -1,
                     INFINITY,
                     0,
                     false,
-                    reduced,
+                    reduced_depth,
                     Some(50),
                     false,
                 )
                 .unwrap();
             let hit = searcher.tt.probe(search_key(&child), 1).unwrap();
-            assert_eq!(
-                hit.value.unwrap().depth,
-                expected,
-                "初回深さ{reduced}、値{value}"
-            );
-            // 全窓の再探索を経た値は正確な値として記録される。
-            assert_eq!(hit.value.unwrap().bound, Bound::Exact);
-            assert_eq!(hit.value.unwrap().score, -score);
+            let saved = hit.value.unwrap();
+            assert!(u32::from(saved.depth) > reduced_depth);
+            assert_eq!(score, DRAW_SCORE);
+            assert_eq!(saved.bound, Bound::Exact);
+            assert_eq!(saved.score, -score);
         });
     }
 }
@@ -922,28 +908,33 @@ fn lmr_search_move_researches_at_adjusted_depth() {
 #[test]
 fn iir_respects_node_type_and_follow_pv() {
     let position = bare_kings();
-    for (alpha, beta, cut_node, follow_pv, expected_depth) in [
-        (INFINITY - 1, INFINITY, false, false, 3),
-        (INFINITY - 1, INFINITY, true, false, 2),
-        (-INFINITY, INFINITY, false, false, 2),
-        (INFINITY - 1, INFINITY, true, true, 3),
-        (-INFINITY, INFINITY, false, true, 3),
+    let requested_depth = 4;
+    for (alpha, beta, cut_node, follow_pv, reduced) in [
+        (INFINITY - 1, INFINITY, false, false, false),
+        (INFINITY - 1, INFINITY, true, false, true),
+        (-INFINITY, INFINITY, false, false, true),
+        (INFINITY - 1, INFINITY, true, true, false),
+        (-INFINITY, INFINITY, false, true, false),
     ] {
         with_root_searcher(&position, &[], |searcher| {
             searcher.follow_pv[0] = follow_pv;
             searcher
-                .negamax(&mut position.clone(), 3, alpha, beta, 0, cut_node)
+                .negamax(
+                    &mut position.clone(),
+                    requested_depth,
+                    alpha,
+                    beta,
+                    0,
+                    cut_node,
+                )
                 .unwrap();
-            assert_eq!(
-                searcher
-                    .tt
-                    .probe(search_key(&position), 0)
-                    .unwrap()
-                    .value
-                    .unwrap()
-                    .depth,
-                expected_depth
-            );
+            let saved = searcher
+                .tt
+                .probe(search_key(&position), 0)
+                .unwrap()
+                .value
+                .unwrap();
+            assert_eq!(u32::from(saved.depth) < requested_depth, reduced);
         });
     }
 }

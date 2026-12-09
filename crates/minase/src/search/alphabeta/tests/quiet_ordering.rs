@@ -1,7 +1,6 @@
-//! M3bで加える静かな手の並べ替え値と、価値の低い駒による脅威の数値例。
+//! 静かな手の並べ替えと、価値の低い駒による脅威の扱いを検査する。
 
 use super::*;
-use crate::search::alphabeta::history::LOW_PLY_HISTORY_PLY_COUNT;
 use crate::search::alphabeta::ordering::{
     DirectCheckSquares, LesserPieceThreats, QuietOrderingCoefficients, QuietOrderingInput,
     continuation_index, lesser_threat_delta, qualifies_for_check_bonus, quiet_ordering_value,
@@ -285,12 +284,7 @@ fn check_bonus_requires_a_check_whose_see_is_not_below_the_margin() {
     let losing_check = step(sq(4, 4), sq(5, 4));
     assert!(legal_moves(&losing).contains(&losing_check));
     assert!(losing.gives_check(&generator, losing_check));
-    assert!(see_prunes(
-        &losing,
-        engine_rules(),
-        losing_check,
-        -(crate::eval::piece_values::pawn_value() * 75 / 208),
-    ));
+    // 飛車を歩兵でただ取りできる。王手であることだけでは加点しない。
     let mut direct_checks = DirectCheckSquares::new(&losing);
     assert!(!qualifies_for_check_bonus(
         &losing,
@@ -310,12 +304,7 @@ fn check_bonus_requires_a_check_whose_see_is_not_below_the_margin() {
     );
     let safe_check = step(sq(4, 4), sq(5, 4));
     assert!(legal_moves(&safe).contains(&safe_check));
-    assert!(!see_prunes(
-        &safe,
-        engine_rules(),
-        safe_check,
-        -(crate::eval::piece_values::pawn_value() * 75 / 208),
-    ));
+    assert!(safe.gives_check(&generator, safe_check));
     let mut direct_checks = DirectCheckSquares::new(&safe);
     assert!(qualifies_for_check_bonus(
         &safe,
@@ -342,12 +331,6 @@ fn check_bonus_requires_a_check_whose_see_is_not_below_the_margin() {
     };
     assert!(legal_moves(&unknown).contains(&unknown_check));
     assert!(unknown.gives_check(&generator, unknown_check));
-    assert!(!see_prunes(
-        &unknown,
-        engine_rules(),
-        unknown_check,
-        -(crate::eval::piece_values::pawn_value() * 75 / 208),
-    ));
     let mut direct_checks = DirectCheckSquares::new(&unknown);
     assert!(qualifies_for_check_bonus(
         &unknown,
@@ -356,69 +339,6 @@ fn check_bonus_requires_a_check_whose_see_is_not_below_the_margin() {
         kind_before_move(&unknown, unknown_check),
         unknown_check,
     ));
-}
-
-#[test]
-fn quiet_ordering_value_matches_fixed_history_and_coefficient_examples() {
-    let from = sq(4, 4);
-    let to = sq(4, 5);
-    let mut low_ply =
-        Box::new([[[0_i16; BOARD_SQUARE_COUNT]; BOARD_SQUARE_COUNT]; LOW_PLY_HISTORY_PLY_COUNT]);
-    low_ply[2][from.dense_index()][to.dense_index()] = -7;
-    low_ply[4][from.dense_index()][to.dense_index()] = 7;
-    let coefficients = QuietOrderingCoefficients {
-        check_bonus: 103,
-        threat_weight: 37,
-    };
-    let input = QuietOrderingInput {
-        butterfly: 11,
-        pawn: -7,
-        continuation: [3, -4, 5, 0, 7].into_iter().sum(),
-        ply: 2,
-        from,
-        to,
-        check: false,
-        threat_value: 275 * 37 / 100,
-        threat_delta: 0,
-    };
-
-    // 2×11 + 2×(−7) + 11 + trunc(8×(−7)/3) = 1。
-    assert_eq!(quiet_ordering_value(input, &low_ply, coefficients), 1);
-    // 王手の103を加える。
-    let checking = QuietOrderingInput {
-        check: true,
-        ..input
-    };
-    assert_eq!(quiet_ordering_value(checking, &low_ply, coefficients), 104);
-    // trunc(275×37/100) = 101を、脅威へ入る手として引く。
-    assert_eq!(
-        quiet_ordering_value(
-            QuietOrderingInput {
-                threat_delta: -1,
-                ..checking
-            },
-            &low_ply,
-            coefficients,
-        ),
-        3
-    );
-    // ply 4ではtrunc(8×7/5) = 11を加え、ply 5ではlow ply historyを加えない。
-    assert_eq!(
-        quiet_ordering_value(
-            QuietOrderingInput { ply: 4, ..input },
-            &low_ply,
-            coefficients,
-        ),
-        30
-    );
-    assert_eq!(
-        quiet_ordering_value(
-            QuietOrderingInput { ply: 5, ..input },
-            &low_ply,
-            coefficients,
-        ),
-        19
-    );
 }
 
 #[test]

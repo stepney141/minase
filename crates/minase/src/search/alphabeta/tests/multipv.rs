@@ -113,12 +113,16 @@ fn multipv_two_royal_captures_precede_an_ordinary_line() {
 fn multipv_secondary_search_preserves_root_records_and_change_count() {
     let board = bare_kings();
     let candidates = legal_moves(&board);
-    let [first, best] = [candidates[0], candidates[1]];
-    let roots = [first, best];
+    let roots = [candidates[0], candidates[1], candidates[2]];
     let mut main_correction = None;
     for count in [1, 2] {
         with_root_searcher(&board, &[], |searcher| {
             zero_depth_one_corrections(searcher, &board, &roots);
+            let before_correction = searcher.correction_weighted_sum_at(board.side_to_move(), 0);
+            let mut ordered = roots;
+            searcher.order_root_moves(&board, &mut ordered, Some(roots[0]));
+            let [first, best, second] = ordered;
+            let previous = previous_lines(Some((first, 40)), &[first]);
             searcher.tt.store(
                 search_key(&board),
                 0,
@@ -129,7 +133,7 @@ fn multipv_secondary_search_preserves_root_records_and_change_count() {
                 0,
                 true,
             );
-            for (mv, score) in [(first, 40), (best, 200)] {
+            for (mv, score) in [(first, 40), (best, 500), (second, 200)] {
                 let mut child = board.clone();
                 child.make_move_unchecked(mv, engine_rules());
                 assert!(
@@ -139,11 +143,11 @@ fn multipv_secondary_search_preserves_root_records_and_change_count() {
                 );
             }
             let lines = searcher
-                .search_iteration(&board, &roots, 1, &[], count)
+                .search_iteration(&board, &roots, 1, &previous, count)
                 .unwrap();
-            assert_eq!((lines[0].mv, lines[0].score), (best, 200));
+            assert_eq!((lines[0].mv, lines[0].score), (best, 500));
             if count == 2 {
-                assert_eq!((lines[1].mv, lines[1].score), (first, 40));
+                assert_eq!((lines[1].mv, lines[1].score), (second, 200));
             }
             let hit = searcher.tt.probe(search_key(&board), 0).unwrap();
             assert_eq!(hit.best_move, Some(best));
@@ -152,7 +156,7 @@ fn multipv_secondary_search_preserves_root_records_and_change_count() {
             let value = hit.value.unwrap();
             assert_eq!(
                 (value.depth, value.bound, value.score),
-                (1, Bound::Exact, 200)
+                (1, Bound::Exact, 500)
             );
             assert_eq!(searcher.shared.take_best_move_changes(), 1);
 
@@ -161,7 +165,7 @@ fn multipv_secondary_search_preserves_root_records_and_change_count() {
                 assert_eq!(correction, main);
             } else {
                 assert!(
-                    correction > 303,
+                    correction > before_correction,
                     "main line must learn the positive residual"
                 );
                 main_correction = Some(correction);

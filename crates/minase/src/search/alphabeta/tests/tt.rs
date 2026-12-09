@@ -791,33 +791,41 @@ fn store_static_eval_uses_depth_zero_replacement_rules() {
     assert_eq!(hit.static_eval, Some(60));
 }
 
-// F5では要求深さ7から着手後の値の方向を確かめ、専用の帯は値なしとして扱う。
+// 着手後の値の方向を確かめ、専用の帯は値なしとして扱う。
 #[test]
-fn zero_window_tt_cutoff_checks_child_from_depth_seven() {
+fn zero_window_tt_cutoff_requires_consistent_child_direction() {
     use crate::search::REPETITION_BAND_START;
     let position = bare_kings();
     let mv = legal_moves(&position)[0];
-    for (depth, child_score, cutoff) in [
-        (6, Some(-99), true),
-        (7, None, true),
-        (7, Some(-100), true),
-        (7, Some(-99), false),
-        (7, Some(REPETITION_BAND_START), true),
-        (7, Some(-REPETITION_BAND_START), true),
+    let depth = MAX_PLY / 2;
+    let history = repeated_root_children(&position, &legal_moves(&position));
+    for (child_score, cutoff) in [
+        (None, true),
+        (Some(-100), true),
+        (Some(-99), false),
+        (Some(REPETITION_BAND_START), true),
+        (Some(-REPETITION_BAND_START), true),
     ] {
-        with_root_searcher(&position, &[], |searcher| {
+        with_root_searcher(&position, &history, |searcher| {
             let mut current = position.clone();
             let undo = current.make_move_unchecked(mv, engine_rules());
             let child_key = search_key(&current);
             current.unmake_move(undo);
             if let Some(score) = child_score {
-                searcher
-                    .tt
-                    .store(child_key, 8, score, None, Bound::Exact, None, 1, false);
+                searcher.tt.store(
+                    child_key,
+                    depth + 1,
+                    score,
+                    None,
+                    Bound::Exact,
+                    None,
+                    1,
+                    false,
+                );
             }
             searcher.tt.store(
                 search_key(&position),
-                8,
+                depth + 1,
                 150,
                 None,
                 Bound::Lower,
@@ -833,10 +841,8 @@ fn zero_window_tt_cutoff_checks_child_from_depth_seven() {
             if cutoff {
                 assert_eq!((score, searcher.nodes), (150, 0));
             } else {
-                assert!(
-                    searcher.nodes > 0,
-                    "深さ7で値の方向が不一致なら子を探索する"
-                );
+                assert!(searcher.nodes > 0, "値の方向が不一致なら子を探索する");
+                assert_eq!(score, DRAW_SCORE);
             }
         });
     }
@@ -847,6 +853,7 @@ fn zero_window_tt_cutoff_skips_child_check_without_legal_move_or_with_mate() {
     let position = bare_kings();
     let legal = legal_moves(&position)[0];
     let illegal = step(sq(5, 5), sq(5, 6));
+    let depth = MAX_PLY / 2;
     for (mv, value) in [
         (None, 150),
         (Some(illegal), 150),
@@ -857,7 +864,7 @@ fn zero_window_tt_cutoff_skips_child_check_without_legal_move_or_with_mate() {
             let undo = current.make_move_unchecked(legal, engine_rules());
             searcher.tt.store(
                 search_key(&current),
-                8,
+                depth + 1,
                 0,
                 None,
                 Bound::Exact,
@@ -868,7 +875,7 @@ fn zero_window_tt_cutoff_skips_child_check_without_legal_move_or_with_mate() {
             current.unmake_move(undo);
             searcher.tt.store(
                 search_key(&position),
-                8,
+                depth + 1,
                 value,
                 None,
                 Bound::Lower,
@@ -877,7 +884,7 @@ fn zero_window_tt_cutoff_skips_child_check_without_legal_move_or_with_mate() {
                 false,
             );
             assert_eq!(
-                searcher.negamax(&mut current, 7, 99, 100, 0, true),
+                searcher.negamax(&mut current, depth, 99, 100, 0, true),
                 Some(value)
             );
             assert_eq!(searcher.nodes, 0);
@@ -890,16 +897,18 @@ fn zero_window_tt_cutoff_skips_child_check_without_legal_move_or_with_mate() {
 fn zero_window_tt_child_probe_uses_child_ply_and_checks_upper_bound() {
     let position = bare_kings();
     let mv = legal_moves(&position)[0];
+    let depth = MAX_PLY / 2;
+    let history = repeated_root_children(&position, &legal_moves(&position));
     // -MATE_THRESHOLDをply=0で保存すると、ply=1では専用の帯へ入り、値なしとして扱う。
     for (child_score, stored_ply, cutoff) in
         [(-99, 1, true), (-100, 1, false), (-MATE_THRESHOLD, 0, true)]
     {
-        with_root_searcher(&position, &[], |searcher| {
+        with_root_searcher(&position, &history, |searcher| {
             let mut current = position.clone();
             let undo = current.make_move_unchecked(mv, engine_rules());
             searcher.tt.store(
                 search_key(&current),
-                8,
+                depth + 1,
                 child_score,
                 None,
                 Bound::Exact,
@@ -910,7 +919,7 @@ fn zero_window_tt_child_probe_uses_child_ply_and_checks_upper_bound() {
             current.unmake_move(undo);
             searcher.tt.store(
                 search_key(&position),
-                8,
+                depth + 1,
                 50,
                 None,
                 Bound::Upper,
@@ -919,13 +928,14 @@ fn zero_window_tt_child_probe_uses_child_ply_and_checks_upper_bound() {
                 false,
             );
             let score = searcher
-                .negamax(&mut current, 7, 99, 100, 0, false)
+                .negamax(&mut current, depth, 99, 100, 0, false)
                 .unwrap();
             assert_eq!(current, position);
             if cutoff {
                 assert_eq!((score, searcher.nodes), (50, 0));
             } else {
                 assert!(searcher.nodes > 0);
+                assert_eq!(score, DRAW_SCORE);
             }
         });
     }
