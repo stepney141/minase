@@ -1,6 +1,5 @@
 """設計書の価値logitの契約と、onnx.rsの入出力契約を検証する。"""
 
-import importlib.util
 from pathlib import Path
 import tempfile
 import unittest
@@ -143,7 +142,6 @@ class NetTests(unittest.TestCase):
             export_onnx(network, second)
             self.assertEqual(first.read_bytes(), second.read_bytes())
 
-    @unittest.skipUnless(importlib.util.find_spec("onnxruntime"), "onnxruntimeが未導入のためCPU推論を検証できない")
     def test_onnx_policy_matches_rounded_forward_logits(self) -> None:
         import onnxruntime as ort
 
