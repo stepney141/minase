@@ -1,0 +1,474 @@
+# cargo-mutants フェーズ0の測定
+
+ログと設定は `/tmp/minase-plans/c0/` を基点とする。基準は `9980d295dfa8c4441c10d943b2eeedc3f1063422`。対象の計画用 worktree と元の作業ツリーの追跡ファイルは変更せず、過去のコミットは `tree-<対象>` に `git worktree add --detach` で展開した。`git diff <対象>^ <対象> -- crates/` を `<対象>.diff` に保存した。
+
+cargo-mutants 27.1.0 は `CARGO_BUILD_JOBS=6 nice -n 19 cargo install cargo-mutants --version 27.1.0 --locked --root /tmp/minase-plans/c0/tools` で導入した。ローカルの Rust は `rustc 1.100.0 (0ef1bc386 2026-11-09)`、Cargo は `1.100.0 (3acc79c0c 2026-11-05)`、Git は `2.56.1`、GitHub CLI は `2.106.0`。
+
+測定用に加えた設定は以下のとおり。プロファイル比較のときだけ `CARGO_PROFILE_MUTANTS_OPT_LEVEL=3` で上書きした。doctest を含める比較では `additional_cargo_test_args` の行を外した。
+
+```toml
+# Cargo.toml
+[profile.mutants]
+inherits = "test"
+debug = "none"
+opt-level = 2
+```
+
+```toml
+# .cargo/mutants.toml
+profile = "mutants"
+additional_cargo_test_args = ["--lib", "--bins", "--tests"]
+```
+
+`RUSTFLAGS='-C target-cpu=x86-64'`、`CARGO_BUILD_JOBS=6`、`RUST_TEST_THREADS=6`、`nice -n 19` で実行した。各実行直前の `pgrep -af '[m]inase (match run|spsa)|[m]atch_runner|[s]psa_runner'` の結果は `load.log` にある。他のジョブと同じホストで測った所要時間は参考値である。`--in-place` が `--jobs 1` と競合するため、前者では単一ジョブに固定される仕様に任せ、複製でのみ `--jobs 1` を明示した。併用が拒否されたときのログは `cli-rejected/` に保存した。
+
+保存した `load.log` の非空行には、この測定中に `match_runner.rs` をコンパイルしていた rustc が含まれる。棋力測定の実行コマンドと区別した。並行していた Lishogi Bot の対局はこの検索の対象外である。
+
+`minase` の追加構成は `--features embedded-pst-search,search-stats,tuning` とした。`embedded-pst-search` がまだない `2b4bbbcb` と `afdc36fb` では `--features search-stats,tuning` とした。履歴の各行の候補は66件以下だったため、履歴差分にはサンプリングを適用しなかった。HEAD の比較は `--list` の先頭候補の座標を絞り、その座標の `--shard 0/n` で1件を選んだ。複製の比較はターゲットディレクトリを持ち込まない `--no-copy-target` を使用したので、方式間の速度比較には使わない。
+
+再現手順と正確な引数は `local.sh`、`resume.sh`、`scope.sh`、`scope-control.sh`、`scope-targeted.sh`、`confirm.sh`、`codes.sh`、`push-list.sh`、`ci-run.sh` と、各実行の `command`、`list.command` にある。集計は `summary.py`、`timeout-summary.py`、`ci-summary.py` で再計算できる。中断した履歴実行は、記録済みの候補を取り除いて、`resume-*` に次の出力を保存した。
+
+一部の履歴実行と CI 測定は進行中。この版は完了した観測と未観測を区別する。
+## 1. 過去の差分
+
+各時間は秒。候補数は `list.json`（成功時の空出力は0件）、結果と段階の時間は `mutants.out/outcomes.json`、全体は `time` から集計した。Build はコンパイルとリンクの合計で、リンク単独の時間はこの版の出力から分離できない。Test には Cargo 起動等の時間も入る。各候補の段階は中央値（観測数）。未終了と結果未記録の候補を、見つからなかった変異として数えない。過去のテストを使っているため、現在の検出力の見積もりではない。
+
+| 対象 | crate/構成 | 候補 | 終了コード | baseline | 実行済 | caught | missed | timeout | unviable | 全体 | baseline Build | baseline Test | 候補 Build | 候補 Test |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| a9932769 | minase-core/default | 34 | 2 | Success | 34 | 20 | 8 | 0 | 6 | 250.83 | 10.37 | 2.87 | 4.89 (34) | 2.71 (28) |
+| a9932769 | minase/default | 18 | 3 | Success | 18 | 12 | 2 | 2 | 2 | 1994.64 | 33.97 | 49.13 | 39.57 (18) | 55.94 (16) |
+| a9932769 | minase/features | 18 | 完了（分割: 2） | Success | 18 | 12 | 2 | 2 | 2 | ≥2178.78 | 41.08 | 96.05 | 26.80 (18) | 31.59 (16) |
+| a9932769 | minase-trainer/default | 10 | 0 | Success | 10 | 6 | 0 | 0 | 4 | 229.48 | 14.14 | 30.19 | 10.40 (10) | 16.60 (6) |
+| 1983b463 | minase-core/default | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0.20 | — | — | — | — |
+| 1983b463 | minase/default | 12 | 2 | Success | 12 | 9 | 1 | 0 | 2 | 728.92 | 27.74 | 55.98 | 31.07 (12) | 28.83 (10) |
+| 1983b463 | minase/features | 12 | 2 | Success | 12 | 9 | 1 | 0 | 2 | 726.78 | 50.52 | 63.02 | 30.13 (12) | 29.60 (10) |
+| 1983b463 | minase-trainer/default | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0.41 | — | — | — | — |
+| 2b4bbbcb | minase-core/default | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0.33 | — | — | — | — |
+| 2b4bbbcb | minase/default | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0.83 | — | — | — | — |
+| 2b4bbbcb | minase/features | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0.53 | — | — | — | — |
+| 2b4bbbcb | minase-trainer/default | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0.50 | — | — | — | — |
+| 1fd0397d | minase-core/default | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0.15 | — | — | — | — |
+| 1fd0397d | minase/default | 66 | 未終了 | Success | 38 | 20 | 8 | 4 | 6 | ≥2123.99 | 21.21 | 33.35 | 17.01 (38) | 24.44 (32) |
+| 1fd0397d | minase/features | 66 | 未終了 | — | — | — | — | — | — | — | — | — | — | — |
+| 1fd0397d | minase-trainer/default | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0.54 | — | — | — | — |
+| afdc36fb | minase-core/default | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0.22 | — | — | — | — |
+| afdc36fb | minase/default | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0.89 | — | — | — | — |
+| afdc36fb | minase/features | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0.73 | — | — | — | — |
+| afdc36fb | minase-trainer/default | 16 | 完了（分割: 0） | Success | 16 | 12 | 1 | 1 | 2 | ≥1250.90 | 51.95 | 43.81 | 29.90 (16) | 25.88 (14) |
+| 6fed67d5 | minase-core/default | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0.21 | — | — | — | — |
+| 6fed67d5 | minase/default | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0.95 | — | — | — | — |
+| 6fed67d5 | minase/features | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0.87 | — | — | — | — |
+| 6fed67d5 | minase-trainer/default | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0.46 | — | — | — | — |
+
+`history/<対象>/<crate>/<構成>/` に候補、実行コマンド、ログ、`mutants.out` を保存した。missed と timeout の名前は各 `missed.txt` と `timeout.txt` にある。各範囲の完全な開始・終了コミットは `<対象>.hashes` に親、子の順で記録した。
+
+## 2・3. プロファイルと作業ツリーの比較
+
+| crate/構成 | 方式/opt-level | 候補 | 終了コード | baseline | 実行済 | caught | missed | timeout | unviable | 全体 | baseline Build | baseline Test | 候補 Build | 候補 Test |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| minase-core/default | place-2 | 1 | 0 | Success | 1 | 0 | 0 | 0 | 1 | 14.37 | 10.91 | 2.73 | 0.60 (1) | — |
+| minase-core/default | place-3 | 1 | 0 | Success | 1 | 0 | 0 | 0 | 1 | 13.20 | 10.56 | 1.91 | 0.61 (1) | — |
+| minase-core/default | copy-2 | 1 | 0 | Success | 1 | 0 | 0 | 0 | 1 | 11.92 | 7.78 | 1.96 | 0.76 (1) | — |
+| minase-core/default | viable-file-2 | 1 | 0 | Success | 1 | 1 | 0 | 0 | 0 | 34.34 | 9.82 | 3.28 | 13.71 (1) | 7.38 (1) |
+| minase-core/default | viable-file-3 | 1 | 0 | Success | 1 | 1 | 0 | 0 | 0 | 38.57 | 22.52 | 2.00 | 10.79 (1) | 3.08 (1) |
+| minase/default | place-2 | 1 | 0 | Success | 1 | 1 | 0 | 0 | 0 | 110.00 | 38.36 | 30.45 | 16.13 (1) | 24.52 (1) |
+| minase/default | place-3 | 1 | 0 | Success | 1 | 1 | 0 | 0 | 0 | 139.74 | 45.87 | 52.50 | 16.01 (1) | 24.83 (1) |
+| minase/default | copy-2 | 1 | 4 | Failure | 0 | 0 | 0 | 0 | 0 | 96.47 | 67.14 | 28.22 | — | — |
+| minase/features | place-2 | 1 | 0 | Success | 1 | 1 | 0 | 0 | 0 | 187.41 | 56.34 | 69.29 | 15.28 (1) | 45.24 (1) |
+| minase/features | place-3 | 1 | 0 | Success | 1 | 1 | 0 | 0 | 0 | 182.25 | 58.36 | 56.45 | 20.33 (1) | 45.42 (1) |
+| minase/features | copy-2 | 1 | 4 | Failure | 0 | 0 | 0 | 0 | 0 | 125.33 | 72.47 | 50.93 | — | — |
+| minase-trainer/default | place-2 | 1 | 0 | Success | 1 | 1 | 0 | 0 | 0 | 119.20 | 52.61 | 51.04 | 3.23 (1) | 11.81 (1) |
+| minase-trainer/default | place-3 | 1 | 0 | Success | 1 | 1 | 0 | 0 | 0 | 140.09 | 75.31 | 52.11 | 1.57 (1) | 10.46 (1) |
+| minase-trainer/default | copy-2 | 1 | 0 | Success | 1 | 1 | 0 | 0 | 0 | 132.59 | 79.42 | 41.71 | 1.42 (1) | 7.17 (1) |
+
+生ログ: `head/<crate>/<構成>/<方式>/`。
+
+- `minase/default` 複製: `test lishogi_import::validation::tests::failed_report_creation_removes_the_new_mnsd ... FAILED`
+
+- `minase/default` 複製: `test lishogi_import::validation::tests::seed_is_required_and_must_be_a_nonzero_u64 ... FAILED`
+
+- `minase/default` 複製: `test lishogi_import::validation::tests::duplicate_id_in_two_rows_reports_the_second_line ... FAILED`
+
+- `minase/default` 複製: `test selfplay_gen::generate::tests::generation_carries_external_digest_into_config_and_header ... FAILED`
+
+- `minase/default` 複製: `test selfplay_gen::generate::tests::generation_preserves_network_file_errors_without_output ... FAILED`
+
+- `minase/default` 複製: `test spsa_runner::tests::cached_rebuilt_commit_emits_notice_on_stderr ... FAILED`
+
+- `minase/features` 複製: `test lishogi_import::validation::tests::seed_is_required_and_must_be_a_nonzero_u64 ... FAILED`
+
+- `minase/features` 複製: `test lishogi_import::validation::tests::failed_report_creation_removes_the_new_mnsd ... FAILED`
+
+- `minase/features` 複製: `test lishogi_import::validation::tests::duplicate_id_in_two_rows_reports_the_second_line ... FAILED`
+
+- `minase/features` 複製: `test selfplay_gen::generate::tests::generation_preserves_network_file_errors_without_output ... FAILED`
+
+- `minase/features` 複製: `test selfplay_gen::generate::tests::generation_carries_external_digest_into_config_and_header ... FAILED`
+
+- `minase/features` 複製: `test spsa_runner::tests::cached_rebuilt_commit_emits_notice_on_stderr ... FAILED`
+
+複製ではバイナリの単体テストが先に失敗したので、`--test lishogi_validation --test match_runner --no-fail-fast` を指定する別の baseline も測った。以下はその失敗名。生ログは `head/minase/default/copy-git-controls/`。
+
+- `real_games_round_trip_with_lishogi_headers_moves_and_terminal_entries`
+- `invalid_input_contract_reports_line_and_removes_output`
+- `actual_replay_distinguishes_illegal_moves_from_moves_after_game_end`
+- `two_accepted_games_keep_order_and_have_no_gap_after_exclusion`
+- `commit_startup_arguments_are_forwarded_recorded_and_restored`
+- `resume_rejects_recorded_commit_digest_mismatch_before_engine_start`
+
+## 4. 他の crate と doctest
+
+| 範囲 | 候補 | 終了コード | baseline | 実行済 | caught | missed | timeout | unviable | 全体 | baseline Build | baseline Test | 候補 Build | 候補 Test |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| workspace-nodoc | 8 | 3 | Success | 8 | 0 | 0 | 8 | 0 | 391.63 | 4.87 | 1.96 | 24.98 (8) | 20.02 (8) |
+| crate-doc | 8 | 2 | Success | 8 | 0 | 8 | 0 | 0 | 82.18 | 5.69 | 2.82 | 6.77 (8) | 2.73 (8) |
+| workspace-doc | 8 | 3 | Success | 8 | 0 | 0 | 8 | 0 | 555.61 | 5.18 | 2.41 | 46.64 (8) | 20.02 (8) |
+| workspace-nodoc-control | 8 | 2 | Success | 8 | 5 | 3 | 0 | 0 | 957.35 | 7.88 | 3.06 | 44.41 (8) | 68.81 (8) |
+| workspace-doc-control | 8 | 2 | Success | 8 | 5 | 3 | 0 | 0 | 845.59 | 4.84 | 2.41 | 40.61 (8) | 55.47 (8) |
+
+workspace の自動上限は変異前の core のテスト時間から決まり、依存側の minase のテスト時間を反映しなかった。既定では20秒。対照の workspace 両構成に `--timeout 180` を同じように設定した。180秒は試した値であり、常用の根拠には CI で変異のない workspace 全体が必要。
+
+`confirm/targeted/` は同じコミットと opt-level=2 の minase で、失敗したテストを変異なしとありで個別に試した結果。変異名の表とは差分ファイル名で対応する。
+
+- `workspace-nodoc-control` の追加 caught（個別再現は `confirm/` 参照）: `crates/minase-core/src/position/lion_trigger.rs:34:9: replace Position::lion_capturer_promoted_to_lion -> bool with true`
+
+- `workspace-nodoc-control` の追加 caught（個別再現は `confirm/` 参照）: `crates/minase-core/src/position/lion_trigger.rs:37:21: replace && with || in Position::lion_capturer_promoted_to_lion`
+
+- `workspace-nodoc-control` の追加 caught（個別再現は `confirm/` 参照）: `crates/minase-core/src/position/lion_trigger.rs:38:21: replace && with || in Position::lion_capturer_promoted_to_lion`
+
+- `workspace-nodoc-control` の追加 caught（個別再現は `confirm/` 参照）: `crates/minase-core/src/test_util.rs:116:52: replace - with + in reflect_ranks_and_swap_colors`
+
+- `workspace-nodoc-control` の追加 caught（個別再現は `confirm/` 参照）: `crates/minase-core/src/test_util.rs:116:52: replace - with / in reflect_ranks_and_swap_colors`
+
+- `workspace-doc-control` の追加 caught（個別再現は `confirm/` 参照）: `crates/minase-core/src/position/lion_trigger.rs:34:9: replace Position::lion_capturer_promoted_to_lion -> bool with true`
+
+- `workspace-doc-control` の追加 caught（個別再現は `confirm/` 参照）: `crates/minase-core/src/position/lion_trigger.rs:37:21: replace && with || in Position::lion_capturer_promoted_to_lion`
+
+- `workspace-doc-control` の追加 caught（個別再現は `confirm/` 参照）: `crates/minase-core/src/position/lion_trigger.rs:38:21: replace && with || in Position::lion_capturer_promoted_to_lion`
+
+- `workspace-doc-control` の追加 caught（個別再現は `confirm/` 参照）: `crates/minase-core/src/test_util.rs:116:52: replace - with + in reflect_ranks_and_swap_colors`
+
+- `workspace-doc-control` の追加 caught（個別再現は `confirm/` 参照）: `crates/minase-core/src/test_util.rs:116:52: replace - with / in reflect_ranks_and_swap_colors`
+
+- 独立したテストの再現 `crates__minase-core__src__position__lion_trigger.rs_line_34_col_9.diff`: 変異前 0、変異後 101。`training::records::tests::no_search_round_trips_header_game_and_entries_in_v3`
+
+- 独立したテストの再現 `crates__minase-core__src__position__lion_trigger.rs_line_37_col_21.diff`: 変異前 0、変異後 101。`lion_capture_state_round_trips`
+
+- 独立したテストの再現 `crates__minase-core__src__position__lion_trigger.rs_line_38_col_21.diff`: 変異前 0、変異後 101。`lion_capture_state_round_trips`
+
+- 独立したテストの再現 `crates__minase-core__src__test_util.rs_line_116_col_52.diff`: 変異前 0、変異後 101。`eval::features::tests::white_features_match_rank_reflection_with_colors_swapped`
+
+- 独立したテストの再現 `crates__minase-core__src__test_util.rs_line_116_col_52_001.diff`: 変異前 0、変異後 101。`eval::features::tests::white_features_match_rank_reflection_with_colors_swapped`
+
+## 5. minase の構成別の結果
+
+| 差分 | 既定の全体時間 (秒) | 追加フィーチャの全体時間 (秒) |
+| --- | --- | --- |
+| a9932769 | 1994.64 | ≥2178.78 |
+| 1983b463 | 728.92 | 726.78 |
+| 1fd0397d | ≥2123.99 | — |
+
+| 差分 | 既定 | 追加フィーチャ | 候補数 |
+| --- | --- | --- | --- |
+| a9932769 | Caught | Caught | 12 |
+| a9932769 | Missed | Missed | 2 |
+| a9932769 | Timeout | Timeout | 2 |
+| a9932769 | Unviable | Unviable | 2 |
+| 1983b463 | Caught | Caught | 9 |
+| 1983b463 | Missed | Missed | 1 |
+| 1983b463 | Unviable | Unviable | 2 |
+| 1fd0397d | Caught | 未観測 | 20 |
+| 1fd0397d | Missed | 未観測 | 8 |
+| 1fd0397d | Timeout | 未観測 | 4 |
+| 1fd0397d | Unviable | 未観測 | 6 |
+| 1fd0397d | 未観測 | 未観測 | 28 |
+
+minase の候補（同一コミットの同名候補を重複計上しない）: 96。片方だけ Unviable で他方が Missed: 観測済 0、いずれかの結果が未観測の候補 66。
+全 crate の候補を分母とする場合は 156 件。
+
+minase の候補に対する割合の観測下限は 0.0%、未観測をすべて該当とした上限は 68.8%。
+全 crate の候補に対する範囲は 0.0%–42.3%。
+
+## 6. 固定した版の動作
+
+| 例 | 終了コード | mutants.out |
+| --- | --- | --- |
+| missed | 2 | あり |
+| timeout | 3 | あり |
+| baseline | 4 | あり |
+| empty | 0 | なし |
+| caught | 0 | あり |
+| config | 2 | あり |
+| unviable | 0 | あり |
+
+小さな Rust crate の `signal` が `false` になる候補を選んだ。普通に実行すると missed、環境変数により変異後だけテストを30秒眠らせ、`--timeout 2` にすると timeout、変異前に意図的な `panic!` を有効にすると baseline 失敗になった。`viable` の候補ではテストの表明が失敗して caught、`invalid_operator` の `String + &str` を `-` に変えるとコンパイルに失敗して unviable となった。候補なしは空の Git 差分を `--in-diff` に渡した。試行のコードとログは `fixture/src/lib.rs` と `fixture-out/` にある。
+
+`fixture-out/config/mutants.out/log/baseline.log` では、環境変数 `RUSTFLAGS` と `CARGO_ENCODED_RUSTFLAGS` を除いた状態で、対象の `.cargo/config.toml` にある `-C target-cpu=native` と `-C llvm-args=-inline-threshold=1000` が rustc に渡った。計時実行では `RUSTFLAGS` が優先され、`history/a9932769/minase-core/default/mutants.out/log/baseline.log` には `target-cpu=x86-64` と `--cfg 'feature="invariants"'` がある。
+
+`head/minase/{default,features}/place-2/mutants.out/log/baseline.log` には、既定・追加の両構成で `--cfg 'feature="invariants"'` と `--cfg 'feature="test-util"'` がある。追加構成のログには `embedded-pst-search`、`search-stats`、`tuning` もある。
+
+`outcomes.json` は版、各結果の件数、シナリオ、候補名、結果、コンパイル／テストの区分、時間（秒）、コマンド、終了状態、該当ログと差分への相対パスを含む。`missed.txt`、`timeout.txt`、`unviable.txt` は該当する候補名を1件1行で記録する。`diff/` は各候補で入れた変異の差分、`log/` は baseline と各候補のコマンドと標準出力・標準エラーを保存する。このほか `mutants.json`、`caught.txt`、`debug.log`、`lock.json` も作る。
+
+### 時間切れになった候補のログ
+
+既定の結果分類は変更していない。テストの `FAILED` が出ていた件数と、テストハーネスが60秒超で実名を表示した未終了のテストを分けて示す。実名が出なかった場合は、最後に起動したテストバイナリまでしかログで特定できない。
+
+| 実行 | 変異 | FAILED 件数 | 終了を待っていたテスト | 生ログ |
+|---|---|---:|---|---|
+| `history/1fd0397d/minase/default` | `crates/minase/src/eval/search.rs:129:9: replace SearchEvaluator<'a>::update_after_move with ()` | 192 | `search::alphabeta::tests::ponder::ponder_team_adopts_completed_auxiliary_result_after_main_recheck` | `history/1fd0397d/minase/default/mutants.out/log/crates__minase__src__eval__search.rs_line_129_col_9.log` |
+| `history/1fd0397d/minase/default` | `crates/minase/src/eval/search.rs:133:54: replace - with + in SearchEvaluator<'a>::update_after_move` | 192 | `search::alphabeta::tests::ponder::ponder_team_adopts_completed_auxiliary_result_after_main_recheck` | `history/1fd0397d/minase/default/mutants.out/log/crates__minase__src__eval__search.rs_line_133_col_54.log` |
+| `history/1fd0397d/minase/default` | `crates/minase/src/eval/search.rs:133:54: replace - with / in SearchEvaluator<'a>::update_after_move` | 192 | `search::alphabeta::tests::ponder::ponder_team_adopts_completed_auxiliary_result_after_main_recheck` | `history/1fd0397d/minase/default/mutants.out/log/crates__minase__src__eval__search.rs_line_133_col_54_001.log` |
+| `history/1fd0397d/minase/default` | `crates/minase/src/eval/search.rs:201:29: replace == with != in SearchEvaluator<'a>::assert_accumulator::check` | 281 | `search::alphabeta::tests::ponder::ponder_team_adopts_completed_auxiliary_result_after_main_recheck` | `history/1fd0397d/minase/default/mutants.out/log/crates__minase__src__eval__search.rs_line_201_col_29.log` |
+| `history/a9932769/minase/default` | `crates/minase/src/eval/features.rs:140:5: replace active_features_for with ()` | 217 | `search::alphabeta::tests::ponder::ponder_team_adopts_completed_auxiliary_result_after_main_recheck` | `history/a9932769/minase/default/mutants.out/log/crates__minase__src__eval__features.rs_line_140_col_5.log` |
+| `history/a9932769/minase/default` | `crates/minase/src/eval/features.rs:163:5: replace for_each_move_change with ()` | 196 | `search::alphabeta::tests::ponder::ponder_team_adopts_completed_auxiliary_result_after_main_recheck` | `history/a9932769/minase/default/mutants.out/log/crates__minase__src__eval__features.rs_line_163_col_5.log` |
+| `history/a9932769/minase/features` | `crates/minase/src/eval/features.rs:140:5: replace active_features_for with ()` | 240 | `search::alphabeta::tests::ponder::ponder_team_adopts_completed_auxiliary_result_after_main_recheck` | `history/a9932769/minase/features/mutants.out/log/crates__minase__src__eval__features.rs_line_140_col_5.log` |
+| `history/a9932769/minase/features` | `crates/minase/src/eval/features.rs:163:5: replace for_each_move_change with ()` | 217 | `search::alphabeta::tests::ponder::ponder_team_adopts_completed_auxiliary_result_after_main_recheck` | `history/a9932769/minase/features/mutants.out/log/crates__minase__src__eval__features.rs_line_163_col_5.log` |
+| `history/afdc36fb/minase-trainer/default` | `crates/minase-trainer/src/nnue/train/mod.rs:417:9: replace Session<B>::advance -> Result<bool> with Ok(true)` | 0 | `nnue::simple::tests::cpu_loop_records_three_files_exports_and_resumes_with_larger_budget` | `history/afdc36fb/minase-trainer/default/mutants.out/log/crates__minase-trainer__src__nnue__train__mod.rs_line_417_col_9.log` |
+| `scope/workspace-doc` | `crates/minase-core/src/test_util.rs:116:52: replace - with + in reflect_ranks_and_swap_colors` | 4 | `不明（Test段階）` | `scope/workspace-doc/mutants.out/log/crates__minase-core__src__test_util.rs_line_116_col_52.log` |
+| `scope/workspace-doc` | `crates/minase-core/src/test_util.rs:116:52: replace - with / in reflect_ranks_and_swap_colors` | 4 | `不明（Test段階）` | `scope/workspace-doc/mutants.out/log/crates__minase-core__src__test_util.rs_line_116_col_52_001.log` |
+| `scope/workspace-doc` | `crates/minase-core/src/position/lion_trigger.rs:34:9: replace Position::lion_capturer_promoted_to_lion -> bool with true` | 0 | `不明（Test段階）` | `scope/workspace-doc/mutants.out/log/crates__minase-core__src__position__lion_trigger.rs_line_34_col_9.log` |
+| `scope/workspace-doc` | `crates/minase-core/src/position/lion_trigger.rs:38:21: replace && with \|\| in Position::lion_capturer_promoted_to_lion` | 0 | `不明（Test段階）` | `scope/workspace-doc/mutants.out/log/crates__minase-core__src__position__lion_trigger.rs_line_38_col_21.log` |
+| `scope/workspace-doc` | `crates/minase-core/src/position/lion_trigger.rs:37:21: replace && with \|\| in Position::lion_capturer_promoted_to_lion` | 0 | `不明（Test段階）` | `scope/workspace-doc/mutants.out/log/crates__minase-core__src__position__lion_trigger.rs_line_37_col_21.log` |
+| `scope/workspace-doc` | `crates/minase-core/src/position/lion_trigger.rs:65:13: replace ^ with \| in Position::set_lion_capture` | 0 | `不明（Test段階）` | `scope/workspace-doc/mutants.out/log/crates__minase-core__src__position__lion_trigger.rs_line_65_col_13.log` |
+| `scope/workspace-doc` | `crates/minase-core/src/position/zobrist.rs:73:31: replace ^ with \| in ZobristKeys::lion_trigger_state` | 0 | `不明（Test段階）` | `scope/workspace-doc/mutants.out/log/crates__minase-core__src__position__zobrist.rs_line_73_col_31.log` |
+| `scope/workspace-doc` | `crates/minase-core/src/position/zobrist.rs:73:31: replace ^ with & in ZobristKeys::lion_trigger_state` | 0 | `不明（Test段階）` | `scope/workspace-doc/mutants.out/log/crates__minase-core__src__position__zobrist.rs_line_73_col_31_001.log` |
+| `scope/workspace-nodoc` | `crates/minase-core/src/test_util.rs:116:52: replace - with + in reflect_ranks_and_swap_colors` | 4 | `不明（Test段階）` | `scope/workspace-nodoc/mutants.out/log/crates__minase-core__src__test_util.rs_line_116_col_52.log` |
+| `scope/workspace-nodoc` | `crates/minase-core/src/test_util.rs:116:52: replace - with / in reflect_ranks_and_swap_colors` | 4 | `不明（Test段階）` | `scope/workspace-nodoc/mutants.out/log/crates__minase-core__src__test_util.rs_line_116_col_52_001.log` |
+| `scope/workspace-nodoc` | `crates/minase-core/src/position/lion_trigger.rs:34:9: replace Position::lion_capturer_promoted_to_lion -> bool with true` | 0 | `不明（Test段階）` | `scope/workspace-nodoc/mutants.out/log/crates__minase-core__src__position__lion_trigger.rs_line_34_col_9.log` |
+| `scope/workspace-nodoc` | `crates/minase-core/src/position/lion_trigger.rs:38:21: replace && with \|\| in Position::lion_capturer_promoted_to_lion` | 0 | `不明（Test段階）` | `scope/workspace-nodoc/mutants.out/log/crates__minase-core__src__position__lion_trigger.rs_line_38_col_21.log` |
+| `scope/workspace-nodoc` | `crates/minase-core/src/position/lion_trigger.rs:37:21: replace && with \|\| in Position::lion_capturer_promoted_to_lion` | 0 | `不明（Test段階）` | `scope/workspace-nodoc/mutants.out/log/crates__minase-core__src__position__lion_trigger.rs_line_37_col_21.log` |
+| `scope/workspace-nodoc` | `crates/minase-core/src/position/lion_trigger.rs:65:13: replace ^ with \| in Position::set_lion_capture` | 0 | `不明（Test段階）` | `scope/workspace-nodoc/mutants.out/log/crates__minase-core__src__position__lion_trigger.rs_line_65_col_13.log` |
+| `scope/workspace-nodoc` | `crates/minase-core/src/position/zobrist.rs:73:31: replace ^ with \| in ZobristKeys::lion_trigger_state` | 0 | `不明（Test段階）` | `scope/workspace-nodoc/mutants.out/log/crates__minase-core__src__position__zobrist.rs_line_73_col_31.log` |
+| `scope/workspace-nodoc` | `crates/minase-core/src/position/zobrist.rs:73:31: replace ^ with & in ZobristKeys::lion_trigger_state` | 0 | `不明（Test段階）` | `scope/workspace-nodoc/mutants.out/log/crates__minase-core__src__position__zobrist.rs_line_73_col_31_001.log` |
+## 7. master への push の CI 測定
+
+対象は `ffb2de4ed957e1e781b89af85ed66aaffbed4088...32c5008d4d994cdde6161950326440b3fb095e8e`。候補数（core、minase 既定、minase 追加、trainer）は 0、255、255、92（実行構成を合算して 602）。生ログ: `pushes/counts.tsv`、`pushes/runs.json`、`pushes/32c5008d4d994cdde6161950326440b3fb095e8e/`、`ci-runs/`。
+
+`gh run list --workflow ci.yml --branch master --event push --limit 100 --json headSha,createdAt,databaseId` の実行を時刻順に並べ、隣接する先端から得た 66 範囲について、末尾コミットで `git diff "<前>...<後>" -- crates/` と `cargo mutants --list --in-diff` を実行した。所要時間の測定対象なので、構成間の再実行を含む件数で選んだ。候補名を構成間で重複排除する別の基準では `767e729fbd1626eaefa7d0a729e732c5642ae7bf...444a6eedb0dfb2bc244abb91e0739e2b1833a3b9` が409件で最多（実行件数484）。比較表は `pushes/distinct-counts.tsv`。
+
+pilot は `gh workflow run ci.yml --ref mutation-testing-gate-phase0-ci -f cache=false -f shards=30 -f shard_matrix='[0]' -f opt_matrix='[2]'`、run 48285555090。分割は候補順の添字を分割数で割った余りで割り付ける。測定ジョブは `ubuntu-latest`、上限180分。測定開始・終了のコミット、設定、候補ごとの結果と時間、RSS とディスク使用量は成果物とログを参照。
+
+|実行|opt-level|分割|cache-hit|測定ステップ (秒)|ジョブ (秒)|baseline 成功数|完了候補数|最大 RSS (KiB)|target 使用量（各構成後）|
+|---|---:|---|---|---:|---:|---:|---:|---:|---|
+|calibration|2|0/92|無効|979|995.0|3|7|2080448|263M, 342M, 491M|
+|calibration|2|30/92|無効|1696|1711.0|3|7|2005676|265M, 344M, 493M|
+|calibration|2|60/92|無効|941|957.0|3|7|2272220|263M, 342M, 472M|
+|calibration|3|0/92|無効|984|999.0|3|7|2063168|265M, 345M, 496M|
+|calibration|3|30/92|無効|1773|1787.0|3|7|2030172|266M, 347M, 499M|
+|calibration|3|60/92|無効|981|991.0|3|7|1991100|265M, 345M, 477M|
+|pilot|2|0/30|無効|3097|3110.0|3|22|2109572|265M, 344M, 493M|
+
+## 8. 上限と分割の判定
+
+- opt-level 2, shard 0/30: cold [3110.0], warm [] 秒。 3回ずつの完走の観測がないため上限未確定。
+- opt-level 2, shard 0/92: cold [995.0], warm [] 秒。 3回ずつの完走の観測がないため上限未確定。
+- opt-level 2, shard 30/92: cold [1711.0], warm [] 秒。 3回ずつの完走の観測がないため上限未確定。
+- opt-level 2, shard 60/92: cold [957.0], warm [] 秒。 3回ずつの完走の観測がないため上限未確定。
+- opt-level 3, shard 0/92: cold [999.0], warm [] 秒。 3回ずつの完走の観測がないため上限未確定。
+- opt-level 3, shard 30/92: cold [1787.0], warm [] 秒。 3回ずつの完走の観測がないため上限未確定。
+- opt-level 3, shard 60/92: cold [991.0], warm [] 秒。 3回ずつの完走の観測がないため上限未確定。
+
+### Pilot の段階別の所要時間
+
+|crate/構成|baseline Build|baseline Test|候補数|候補平均|候補最大|timeout|
+|---|---:|---:|---:|---:|---:|---:|
+|minase/default|111.63|41.51|9|132.11|468.82|0|
+|minase/features|87.43|62.10|9|140.56|434.28|0|
+|minase-trainer/default|77.30|36.67|4|55.71|76.28|0|
+
+job wall 3110秒、測定ステップ 3097秒、段階外 16秒。
+
+候補ごとの段階時間（秒、Build はリンク込み。Test 欄の — はテスト段階に達していない）。
+
+|crate/構成|候補|結果|Build|Test|
+|---|---|---|---:|---:|
+|minase/default|`crates/minase/src/bin/minase/engine.rs:69:5: replace run -> Result<(), Box<dyn Error>> with Ok(())`|CaughtMutant|33.64|34.39|
+|minase/default|`crates/minase/src/bin/minase/spsa_runner/engine.rs:133:5: replace check_restored_engine -> Result<bool, ResumeError> with Ok(false)`|CaughtMutant|33.24|153.01|
+|minase/default|`crates/minase/src/protocol/cecp.rs:1023:5: replace parse_cores -> Option<NonZeroUsize> with None`|CaughtMutant|436.75|32.07|
+|minase/default|`crates/minase/src/harness/engine/ponder.rs:48:9: replace EngineProcess<L>::discard_bestmove -> Result<(), EngineFailure> with Ok(())`|CaughtMutant|83.98|33.39|
+|minase/default|`crates/minase/src/harness/engine/process.rs:320:21: replace != with == in record_network_checksum`|CaughtMutant|84.34|32.78|
+|minase/default|`crates/minase/src/search/alphabeta/negamax.rs:121:9: replace Searcher<'_>::negamax -> Option<i32> with Some(1)`|CaughtMutant|82.78|26.94|
+|minase/default|`crates/minase/src/search/alphabeta/team.rs:522:5: replace summarize_worker_outcomes -> SearchOutcome with Default::default()`|Unviable|3.01|—|
+|minase/default|`crates/minase/src/search/mcts/engine.rs:853:9: replace SearchLoop<'a, 'scope>::next_action -> Action with Default::default()`|Unviable|2.71|—|
+|minase/default|`crates/minase/src/search/mcts/engine.rs:1028:50: replace += with *= in SearchLoop<'a, 'scope>::descend`|CaughtMutant|83.37|32.61|
+|minase/features|`crates/minase/src/bin/minase/engine.rs:69:5: replace run -> Result<(), Box<dyn Error>> with Ok(())`|CaughtMutant|33.76|54.48|
+|minase/features|`crates/minase/src/bin/minase/spsa_runner/engine.rs:133:5: replace check_restored_engine -> Result<bool, ResumeError> with Ok(false)`|CaughtMutant|33.43|171.03|
+|minase/features|`crates/minase/src/protocol/cecp.rs:1023:5: replace parse_cores -> Option<NonZeroUsize> with None`|CaughtMutant|382.13|52.14|
+|minase/features|`crates/minase/src/harness/engine/ponder.rs:48:9: replace EngineProcess<L>::discard_bestmove -> Result<(), EngineFailure> with Ok(())`|CaughtMutant|86.78|52.06|
+|minase/features|`crates/minase/src/harness/engine/process.rs:320:21: replace != with == in record_network_checksum`|CaughtMutant|87.33|52.22|
+|minase/features|`crates/minase/src/search/alphabeta/negamax.rs:121:9: replace Searcher<'_>::negamax -> Option<i32> with Some(1)`|CaughtMutant|85.28|29.64|
+|minase/features|`crates/minase/src/search/alphabeta/team.rs:522:5: replace summarize_worker_outcomes -> SearchOutcome with Default::default()`|Unviable|2.81|—|
+|minase/features|`crates/minase/src/search/mcts/engine.rs:853:9: replace SearchLoop<'a, 'scope>::next_action -> Action with Default::default()`|Unviable|2.76|—|
+|minase/features|`crates/minase/src/search/mcts/engine.rs:1028:50: replace += with *= in SearchLoop<'a, 'scope>::descend`|CaughtMutant|85.99|53.25|
+|minase-trainer/default|`crates/minase-trainer/src/fm/train.rs:220:9: replace Session::train_epoch -> Result<Training> with Ok(Default::default())`|CaughtMutant|63.28|13.00|
+|minase-trainer/default|`crates/minase-trainer/src/nnue/bench.rs:47:9: replace Measurements::record with ()`|CaughtMutant|63.79|8.63|
+|minase-trainer/default|`crates/minase-trainer/src/nnue/train/mod.rs:891:5: replace run_with -> Result<Summary> with Ok(Default::default())`|Unviable|4.26|—|
+|minase-trainer/default|`crates/minase-trainer/src/nnue/simple/checkpoint.rs:46:17: replace != with == in Settings::check_compatible`|CaughtMutant|64.27|5.62|
+
+各分割数で最も候補が多いジョブの推計。
+
+  1分割: 平均による最長シャード推定 1251.5分、pilot最大による保守推定 3962.3分、平均推定の2倍切り上げ 2505分
+ 15分割: 平均による最長シャード推定   91.0分、pilot最大による保守推定  272.0分、平均推定の2倍切り上げ 185分
+ 20分割: 平均による最長シャード推定   70.9分、pilot最大による保守推定  209.2分、平均推定の2倍切り上げ 145分
+ 24分割: 平均による最長シャード推定   60.9分、pilot最大による保守推定  177.9分、平均推定の2倍切り上げ 125分
+ 30分割: 平均による最長シャード推定   51.8分、pilot最大による保守推定  147.8分、平均推定の2倍切り上げ 105分
+ 36分割: 平均による最長シャード推定   46.4分、pilot最大による保守推定  131.4分、平均推定の2倍切り上げ  95分
+ 40分割: 平均による最長シャード推定   41.8分、pilot最大による保守推定  116.4分、平均推定の2倍切り上げ  85分
+ 45分割: 平均による最長シャード推定   37.3分、pilot最大による保守推定  101.3分、平均推定の2倍切り上げ  75分
+ 60分割: 平均による最長シャード推定   31.8分、pilot最大による保守推定   85.0分、平均推定の2倍切り上げ  65分
+ 90分割: 平均による最長シャード推定   22.7分、pilot最大による保守推定   54.9分、平均推定の2倍切り上げ  50分
+ 92分割: 平均による最長シャード推定   21.8分、pilot最大による保守推定   53.6分、平均推定の2倍切り上げ  45分
+120分割: 平均による最長シャード推定   21.8分、pilot最大による保守推定   53.6分、平均推定の2倍切り上げ  45分
+
+これは候補の費用と baseline が pilot と同程度という推計であり、観測した上限ではない。
+
+### 本測定の分割案
+
+pilot は30分割の1ジョブで3,110秒（51分50秒）かかり、テストの時間切れは0件だった。`minase` の両構成で `parse_cores` の変異が、テスト段階ではなくビルド段階に436.75秒、382.13秒を要した。`check_restored_engine` の変異はテスト段階に153.01秒、171.03秒を要した。1候補の時間のばらつきが大きいため、件数だけで上限は決められない。
+
+pilot の後、92分割を候補にした。最も候補の多いジョブの内訳は `minase` の既定・追加が3件ずつ、trainer が1件。pilot の平均費用で見積もると、baseline と計時の段階外時間を含めて約21.8分、倍にして5分単位に切り上げると45分だった。60分割は約31.8分、同じ規則では65分になる。92分割に pilot の最大費用を全候補へ当てた試算は約53.6分だったため、平均による推計だけでは選べなかった。
+
+そこで92分割のシャード0、30、60を opt-level 2と3で試した。30と60には前述の遅い候補が入る。6ジョブはすべて30分以内に完走し、3つの同じシャードではいずれも opt-level 2のほうが短かった。ただし、冷キャッシュの少数の比較に限る。全範囲の上限や水準を確定するには、全シャードで冷・温の実測が要る。
+
+全範囲については、92分割で最長ジョブが30分以内でも、20並列の壁時計の下限は opt-level 2で88.9分、3で91.7分と見積もった。30、60、92分割のいずれも、20並列での下限の推計が60分を上回った。60分を利用者が待つ総時間の上限とするなら、この時点では push への必須化を勧めない。本測定の反復は起動していない。
+
+### 92分割の冷キャッシュ比較（run 48294773577）
+
+|opt-level|shard|結論|job (秒)|計時 (秒)|候補|caught|missed|timeout|unviable|最大 RSS (KiB)|target 最大|開始時→終了時の空き|
+|---:|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|
+|3|0|success|999|984|7|7|0|0|0|2063168|496M|87G→86G|
+|3|30|success|1787|1773|7|7|0|0|0|2030172|499M|87G→86G|
+|2|30|success|1711|1696|7|7|0|0|0|2005676|493M|87G→86G|
+|3|60|success|991|981|7|6|0|0|1|1991100|477M|87G→86G|
+|2|60|success|957|941|7|6|0|0|1|2272220|472M|90G→90G|
+|2|0|success|995|979|7|7|0|0|0|2080448|491M|87G→86G|
+
+校正6ジョブの先頭の開始から最後の完了までは 1787 秒。割り当て前の待機は含まない。
+
+各構成の baseline と候補の段階時間（秒）。括弧内の数値は Test に達した候補数。最大 RSS は `/usr/bin/time -v` の構成別の最大値、ディスク値は各実行後の `du -sh target` と `df -h .` であり連続計測ではない。
+
+|opt-level|shard|crate/構成|baseline Build|baseline Test|候補 Build 平均|候補 Test 平均（件数）|実行候補数|
+|---:|---:|---|---:|---:|---:|---:|---:|
+|2|0|minase/default|97.18|34.83|56.17|27.76 (3)|3|
+|2|0|minase/features|72.16|51.05|58.58|38.73 (3)|3|
+|2|0|minase-trainer/default|66.04|44.29|54.46|13.47 (1)|1|
+|2|30|minase/default|94.20|35.52|131.87|67.79 (3)|3|
+|2|30|minase/features|71.40|51.93|140.51|83.88 (3)|3|
+|2|30|minase-trainer/default|61.19|46.18|50.19|9.29 (1)|1|
+|2|60|minase/default|88.21|51.62|65.81|21.85 (3)|3|
+|2|60|minase/features|68.77|67.63|69.96|32.79 (3)|3|
+|2|60|minase-trainer/default|60.94|27.37|3.26|— (0)|1|
+|3|0|minase/default|90.02|34.25|58.56|27.19 (3)|3|
+|3|0|minase/features|74.10|51.37|60.53|38.36 (3)|3|
+|3|0|minase-trainer/default|68.80|41.07|56.16|13.06 (1)|1|
+|3|30|minase/default|97.85|34.82|151.26|66.72 (3)|3|
+|3|30|minase/features|72.39|51.88|145.77|83.55 (3)|3|
+|3|30|minase-trainer/default|64.79|42.63|54.20|8.68 (1)|1|
+|3|60|minase/default|93.80|34.78|70.83|25.38 (3)|3|
+|3|60|minase/features|72.80|51.13|72.32|36.31 (3)|3|
+|3|60|minase-trainer/default|65.45|43.09|3.66|— (0)|1|
+
+候補ごとの生データは各ジョブの `mutants.out/outcomes.json`、個別の終了コードと時間は同じ成果物の `exit` と `time`。
+
+|opt-level|shard|crate/構成|候補|結果|Build (秒)|Test (秒)|
+|---:|---:|---|---|---|---:|---:|
+|2|0|minase/default|`crates/minase/src/bin/minase/engine.rs:69:5: replace run -> Result<(), Box<dyn Error>> with Ok(())`|CaughtMutant|27.92|29.04|
+|2|0|minase/default|`crates/minase/src/harness/engine/probe.rs:47:5: replace probe_engine_defaults -> io::Result<EngineDefaults> with Ok(Default::default())`|CaughtMutant|70.24|27.03|
+|2|0|minase/default|`crates/minase/src/search/alphabeta/team.rs:554:63: replace > with >= in record_previous_search`|CaughtMutant|70.34|27.20|
+|2|0|minase/features|`crates/minase/src/bin/minase/engine.rs:69:5: replace run -> Result<(), Box<dyn Error>> with Ok(())`|CaughtMutant|28.13|44.26|
+|2|0|minase/features|`crates/minase/src/harness/engine/probe.rs:47:5: replace probe_engine_defaults -> io::Result<EngineDefaults> with Ok(Default::default())`|CaughtMutant|72.04|42.24|
+|2|0|minase/features|`crates/minase/src/search/alphabeta/team.rs:554:63: replace > with >= in record_previous_search`|CaughtMutant|75.56|29.68|
+|2|0|minase-trainer/default|`crates/minase-trainer/src/fm/train.rs:220:9: replace Session::train_epoch -> Result<Training> with Ok(Default::default())`|CaughtMutant|54.46|13.47|
+|2|30|minase/default|`crates/minase/src/bin/minase/spsa_runner/engine.rs:133:5: replace check_restored_engine -> Result<bool, ResumeError> with Ok(false)`|CaughtMutant|27.22|147.91|
+|2|30|minase/default|`crates/minase/src/harness/engine/process.rs:322:25: replace != with == in record_network_checksum`|CaughtMutant|299.69|28.31|
+|2|30|minase/default|`crates/minase/src/search/mcts/engine.rs:887:53: replace != with == in SearchLoop<'a, 'scope>::next_action`|CaughtMutant|68.69|27.14|
+|2|30|minase/features|`crates/minase/src/bin/minase/spsa_runner/engine.rs:133:5: replace check_restored_engine -> Result<bool, ResumeError> with Ok(false)`|CaughtMutant|27.68|164.00|
+|2|30|minase/features|`crates/minase/src/harness/engine/process.rs:322:25: replace != with == in record_network_checksum`|CaughtMutant|321.44|43.90|
+|2|30|minase/features|`crates/minase/src/search/mcts/engine.rs:887:53: replace != with == in SearchLoop<'a, 'scope>::next_action`|CaughtMutant|72.40|43.76|
+|2|30|minase-trainer/default|`crates/minase-trainer/src/nnue/bench.rs:47:9: replace Measurements::record with ()`|CaughtMutant|50.19|9.29|
+|2|60|minase/default|`crates/minase/src/protocol/cecp.rs:1023:5: replace parse_cores -> Option<NonZeroUsize> with None`|CaughtMutant|66.13|22.86|
+|2|60|minase/default|`crates/minase/src/search/alphabeta/negamax.rs:914:9: replace Searcher<'_>::search_move -> Option<i32> with None`|CaughtMutant|65.49|21.11|
+|2|60|minase/default|`crates/minase/src/search/mcts/engine.rs:1033:40: replace += with *= in SearchLoop<'a, 'scope>::descend`|CaughtMutant|65.81|21.59|
+|2|60|minase/features|`crates/minase/src/protocol/cecp.rs:1023:5: replace parse_cores -> Option<NonZeroUsize> with None`|CaughtMutant|70.64|38.13|
+|2|60|minase/features|`crates/minase/src/search/alphabeta/negamax.rs:914:9: replace Searcher<'_>::search_move -> Option<i32> with None`|CaughtMutant|69.68|23.32|
+|2|60|minase/features|`crates/minase/src/search/mcts/engine.rs:1033:40: replace += with *= in SearchLoop<'a, 'scope>::descend`|CaughtMutant|69.55|36.93|
+|2|60|minase-trainer/default|`crates/minase-trainer/src/nnue/train/mod.rs:891:5: replace run_with -> Result<Summary> with Ok(Default::default())`|Unviable|3.26|—|
+|3|0|minase/default|`crates/minase/src/bin/minase/engine.rs:69:5: replace run -> Result<(), Box<dyn Error>> with Ok(())`|CaughtMutant|28.29|28.19|
+|3|0|minase/default|`crates/minase/src/harness/engine/probe.rs:47:5: replace probe_engine_defaults -> io::Result<EngineDefaults> with Ok(Default::default())`|CaughtMutant|71.75|26.45|
+|3|0|minase/default|`crates/minase/src/search/alphabeta/team.rs:554:63: replace > with >= in record_previous_search`|CaughtMutant|75.64|26.92|
+|3|0|minase/features|`crates/minase/src/bin/minase/engine.rs:69:5: replace run -> Result<(), Box<dyn Error>> with Ok(())`|CaughtMutant|28.27|44.31|
+|3|0|minase/features|`crates/minase/src/harness/engine/probe.rs:47:5: replace probe_engine_defaults -> io::Result<EngineDefaults> with Ok(Default::default())`|CaughtMutant|75.70|41.76|
+|3|0|minase/features|`crates/minase/src/search/alphabeta/team.rs:554:63: replace > with >= in record_previous_search`|CaughtMutant|77.60|29.01|
+|3|0|minase-trainer/default|`crates/minase-trainer/src/fm/train.rs:220:9: replace Session::train_epoch -> Result<Training> with Ok(Default::default())`|CaughtMutant|56.16|13.06|
+|3|30|minase/default|`crates/minase/src/bin/minase/spsa_runner/engine.rs:133:5: replace check_restored_engine -> Result<bool, ResumeError> with Ok(false)`|CaughtMutant|27.41|147.02|
+|3|30|minase/default|`crates/minase/src/harness/engine/process.rs:322:25: replace != with == in record_network_checksum`|CaughtMutant|354.56|26.96|
+|3|30|minase/default|`crates/minase/src/search/mcts/engine.rs:887:53: replace != with == in SearchLoop<'a, 'scope>::next_action`|CaughtMutant|71.80|26.19|
+|3|30|minase/features|`crates/minase/src/bin/minase/spsa_runner/engine.rs:133:5: replace check_restored_engine -> Result<bool, ResumeError> with Ok(false)`|CaughtMutant|28.32|164.26|
+|3|30|minase/features|`crates/minase/src/harness/engine/process.rs:322:25: replace != with == in record_network_checksum`|CaughtMutant|333.27|43.19|
+|3|30|minase/features|`crates/minase/src/search/mcts/engine.rs:887:53: replace != with == in SearchLoop<'a, 'scope>::next_action`|CaughtMutant|75.71|43.19|
+|3|30|minase-trainer/default|`crates/minase-trainer/src/nnue/bench.rs:47:9: replace Measurements::record with ()`|CaughtMutant|54.20|8.68|
+|3|60|minase/default|`crates/minase/src/protocol/cecp.rs:1023:5: replace parse_cores -> Option<NonZeroUsize> with None`|CaughtMutant|70.45|26.21|
+|3|60|minase/default|`crates/minase/src/search/alphabeta/negamax.rs:914:9: replace Searcher<'_>::search_move -> Option<i32> with None`|CaughtMutant|70.45|23.84|
+|3|60|minase/default|`crates/minase/src/search/mcts/engine.rs:1033:40: replace += with *= in SearchLoop<'a, 'scope>::descend`|CaughtMutant|71.58|26.07|
+|3|60|minase/features|`crates/minase/src/protocol/cecp.rs:1023:5: replace parse_cores -> Option<NonZeroUsize> with None`|CaughtMutant|72.49|41.29|
+|3|60|minase/features|`crates/minase/src/search/alphabeta/negamax.rs:914:9: replace Searcher<'_>::search_move -> Option<i32> with None`|CaughtMutant|71.97|25.25|
+|3|60|minase/features|`crates/minase/src/search/mcts/engine.rs:1033:40: replace += with *= in SearchLoop<'a, 'scope>::descend`|CaughtMutant|72.49|42.38|
+|3|60|minase-trainer/default|`crates/minase-trainer/src/nnue/train/mod.rs:891:5: replace run_with -> Result<Summary> with Ok(Default::default())`|Unviable|3.66|—|
+
+|shard|opt-level 2 (秒)|opt-level 3 (秒)|3 − 2 (秒)|差 (%)|
+|---:|---:|---:|---:|---:|
+|0|995|999|+4|+0.4|
+|30|1711|1787|+76|+4.4|
+|60|957|991|+34|+3.6|
+
+### 最大の範囲を1回検査する費用の見積もり
+
+各ジョブのモデル: 計時外の中央値 + 候補を持つ構成ごとの baseline 時間の中央値 + 各候補の Build と Test の和。測定済み候補には実測秒数を、未測定候補には同じ最適化水準・構成の候補平均を当てた。分割は候補の添字 modulo 分割数。ランナー時間は全ジョブの和、上限20・12の待ち時間はシャード順に空いたスロットへ入れるシミュレーションで、キュー待ちや他の仕事を含まない。下限は `max(最長ジョブ, ランナー時間 / 同時実行数)`。これは冷キャッシュのモデルで、未観測の高負荷や異常終了を保証しない。
+
+|opt-level|分割|最長ジョブ (分)|ランナー時間 (時)|20並列の下限 (分)|20並列の待ち時間 (分)|12並列の待ち時間 (分)|
+|---:|---:|---:|---:|---:|---:|---:|
+|2|30|53.1|23.1|69.2|92.2|136.1|
+|2|60|37.0|26.2|78.7|86.5|136.8|
+|2|92|28.5|29.6|88.9|97.2|153.8|
+|3|30|55.9|24.1|72.2|96.1|141.9|
+|3|60|39.0|27.2|81.6|90.3|142.4|
+|3|92|29.7|30.6|91.7|100.3|158.7|
+
+校正の推計を pilot の30分割・シャード0に当てると 2840 秒、pilot の実測は 3110 秒で、差は -270 秒。推計の誤差の目安であり、誤差上限ではない。
+
+60分を許容する場合でも、20並列での下限が60分を超えるなら1回の待ち時間が収まらない。倍にして5分刻みに切り上げる規則も壁時計へ適用するなら、観測すべき上限は30分である。
+
+### 冷・温3回ずつを測る三つの案
+
+|反復の範囲|ジョブ数（準備を除く）|冷のモデルを6回当てた費用 (ランナー時)|12並列の累計壁時計 (時)|分かること・分からないこと|
+|---|---:|---:|---:|---|
+|両方の opt-level で全92分割を6回|1,104|361.2|31.2|両水準について全シャードの冷・温の実測最大とワークフローの待ち時間を求められる。|
+|opt-level を1つに絞り全92分割を6回|552|opt 2: 177.8、opt 3: 183.4|opt 2: 15.4、opt 3: 15.9|採用候補の全シャードを測れる。もう一方の最大やキャッシュの効果は測れない。|
+|推定上位3シャードを両水準で6回|36|14.1（推定上位 [1, 2, 30]）|3.0|標本で冷・温の反復を確かめる。全範囲の最大と待ち時間は保証できず、設計書の判定をそのまま適用できない。|
+
+温の費用は未測定なので、費用欄は冷と同費用と仮置きした比較であり、反復の実測値ではない。温を測る前のキャッシュ準備と、同じリポジトリの他ワークフローによる待ち時間は含めない。
+
+### 手元の結果から決められること
+
+作業ツリーは `git worktree` と `--in-place` を使う。HEAD の minase は既定・追加のいずれも in-place の baseline は成功し、複製では終了コード4になった。minase-core と minase-trainer の複製が成功しても、この差は解消しない。
+
+crate に閉じたテスト範囲を維持するなら、workspace で見つかり core だけでは見つからなかった契約を、core のテストで個別に確かめる案を支持する。明示上限180秒では workspace が8件中5件を検出した。`reflect_ranks_and_swap_colors` の2変異は `test_util.rs` のテスト補助なので、この2件だけを理由に範囲を広げる必要はない。一方、残る3件はいずれも獅子捕獲後の成りを導出する処理の変異であり、下流の学習レコードの検査で検出された。doctest を加えても検出集合は変わらなかった。core 単独では0件、workspace では doctest の有無によらず同じ5件だった。
+
+workspace を採用するなら、比較で試した `--timeout 180` は暫定候補である。個々の crate が将来遅くなった場合にも拡張する案は `timeout_multiplier = 5` と `minimum_test_timeout = 180`。この設定なら baseline から求めた時間の5倍に180秒の下限を置く。この8件で観測したテスト段階の最大は doctest なしで95.48秒、ありで116.50秒だった。長い timeout を既定にする前に、CI の変異なし workspace の反復時間と候補ごとのコストを確認する。
+
+opt-level、分割、2構成の維持、push 検査の有無は手元の計時では決めない。現行計画では、CI 各ジョブの完走時間をキャッシュ有効・無効で各3回得た後、全観測の最大秒数を `M` として `ceil(2M/300) × 5` 分を求める。上限が60分を超える構成は分割の観測で再評価する。
+
+### 依頼元が確かめる事項
+
+- `git -C /home/stepney141/board-games/minase/data/worktrees/mutation-testing-gate status --short` が空であること。使い捨て測定ブランチ以外にワークフローの変更がないこと。
+- CI の `cache-hit=true` が実際に出た試行だけを温キャッシュに数え、設定を外した試行と分けること。各条件3回の job 時間の最大から上限を求めること。分割では各ジョブの最大とワークフローの待ち時間を混同しないこと。
+- 変異の分類が時間切れでも、テストの `FAILED` が出た候補と出なかった候補を別に扱うこと。タイムアウト表の test 名はハーネスの長時間警告が示したテストであり、出力がない場合は実行中のバイナリ以上の断定をしないこと。
+- 2構成の片方だけ unviable の候補は、ソースと rustc の診断でその位置が両構成からコンパイルされるかを確かめること。合成規則の見直しには候補名を構成間で重複計上しないこと。
+- 当時の minase で core の変異を見つけた範囲と、方針強制後の現在のテスト範囲を混同しないこと。`confirm/targeted` に下流テストを変異前後で独立に実行した生ログがある。
+
+### 継続中の測定
+
+- 1fd0397d の minase 両構成は `resume-a9932769` で続行中で、他の履歴差分は測定済み。中断時は対象を引数に `/tmp/minase-plans/c0/resume.sh` を実行すると、記録済み候補を再実行せず続く。
+- 1〜6 が完了したら `/tmp/minase-plans/c0/render-report.sh local` で `report-local.md` を書き出す。追加結果に片方のみ unviable の候補が出たら、`mutants.out` の rustc エラーと該当行の条件コンパイルを照合し、報告へ加える。
+- CI pilot 48285555090 と92分割の冷キャッシュ比較 48294773577 は完走した。成果物と生ログはそれぞれ `ci-runs/pilot/` と `ci-runs/calibration/`。並行上限12の設定は使い捨てブランチに反映済み。本測定の冷・温の全反復は未起動。
+- 全シャードの実測最大、キャッシュの効果、最適化水準と分割の採否は未確定。欠けた観測を手元の時間や推計で置き換えない。

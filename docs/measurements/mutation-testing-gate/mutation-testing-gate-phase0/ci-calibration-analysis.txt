@@ -1,0 +1,116 @@
+
+### 92分割の冷キャッシュ比較（run 48294773577）
+
+|opt-level|shard|結論|job (秒)|計時 (秒)|候補|caught|missed|timeout|unviable|最大 RSS (KiB)|target 最大|開始時→終了時の空き|
+|---:|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|
+|3|0|success|999|984|7|7|0|0|0|2063168|496M|87G→86G|
+|3|30|success|1787|1773|7|7|0|0|0|2030172|499M|87G→86G|
+|2|30|success|1711|1696|7|7|0|0|0|2005676|493M|87G→86G|
+|3|60|success|991|981|7|6|0|0|1|1991100|477M|87G→86G|
+|2|60|success|957|941|7|6|0|0|1|2272220|472M|90G→90G|
+|2|0|success|995|979|7|7|0|0|0|2080448|491M|87G→86G|
+
+校正6ジョブの先頭の開始から最後の完了までは 1787 秒。割り当て前の待機は含まない。
+
+各構成の baseline と候補の段階時間（秒）。括弧内の数値は Test に達した候補数。最大 RSS は `/usr/bin/time -v` の構成別の最大値、ディスク値は各実行後の `du -sh target` と `df -h .` であり連続計測ではない。
+
+|opt-level|shard|crate/構成|baseline Build|baseline Test|候補 Build 平均|候補 Test 平均（件数）|実行候補数|
+|---:|---:|---|---:|---:|---:|---:|---:|
+|2|0|minase/default|97.18|34.83|56.17|27.76 (3)|3|
+|2|0|minase/features|72.16|51.05|58.58|38.73 (3)|3|
+|2|0|minase-trainer/default|66.04|44.29|54.46|13.47 (1)|1|
+|2|30|minase/default|94.20|35.52|131.87|67.79 (3)|3|
+|2|30|minase/features|71.40|51.93|140.51|83.88 (3)|3|
+|2|30|minase-trainer/default|61.19|46.18|50.19|9.29 (1)|1|
+|2|60|minase/default|88.21|51.62|65.81|21.85 (3)|3|
+|2|60|minase/features|68.77|67.63|69.96|32.79 (3)|3|
+|2|60|minase-trainer/default|60.94|27.37|3.26|— (0)|1|
+|3|0|minase/default|90.02|34.25|58.56|27.19 (3)|3|
+|3|0|minase/features|74.10|51.37|60.53|38.36 (3)|3|
+|3|0|minase-trainer/default|68.80|41.07|56.16|13.06 (1)|1|
+|3|30|minase/default|97.85|34.82|151.26|66.72 (3)|3|
+|3|30|minase/features|72.39|51.88|145.77|83.55 (3)|3|
+|3|30|minase-trainer/default|64.79|42.63|54.20|8.68 (1)|1|
+|3|60|minase/default|93.80|34.78|70.83|25.38 (3)|3|
+|3|60|minase/features|72.80|51.13|72.32|36.31 (3)|3|
+|3|60|minase-trainer/default|65.45|43.09|3.66|— (0)|1|
+
+候補ごとの生データは各ジョブの `mutants.out/outcomes.json`、個別の終了コードと時間は同じ成果物の `exit` と `time`。
+
+|opt-level|shard|crate/構成|候補|結果|Build (秒)|Test (秒)|
+|---:|---:|---|---|---|---:|---:|
+|2|0|minase/default|`crates/minase/src/bin/minase/engine.rs:69:5: replace run -> Result<(), Box<dyn Error>> with Ok(())`|CaughtMutant|27.92|29.04|
+|2|0|minase/default|`crates/minase/src/harness/engine/probe.rs:47:5: replace probe_engine_defaults -> io::Result<EngineDefaults> with Ok(Default::default())`|CaughtMutant|70.24|27.03|
+|2|0|minase/default|`crates/minase/src/search/alphabeta/team.rs:554:63: replace > with >= in record_previous_search`|CaughtMutant|70.34|27.20|
+|2|0|minase/features|`crates/minase/src/bin/minase/engine.rs:69:5: replace run -> Result<(), Box<dyn Error>> with Ok(())`|CaughtMutant|28.13|44.26|
+|2|0|minase/features|`crates/minase/src/harness/engine/probe.rs:47:5: replace probe_engine_defaults -> io::Result<EngineDefaults> with Ok(Default::default())`|CaughtMutant|72.04|42.24|
+|2|0|minase/features|`crates/minase/src/search/alphabeta/team.rs:554:63: replace > with >= in record_previous_search`|CaughtMutant|75.56|29.68|
+|2|0|minase-trainer/default|`crates/minase-trainer/src/fm/train.rs:220:9: replace Session::train_epoch -> Result<Training> with Ok(Default::default())`|CaughtMutant|54.46|13.47|
+|2|30|minase/default|`crates/minase/src/bin/minase/spsa_runner/engine.rs:133:5: replace check_restored_engine -> Result<bool, ResumeError> with Ok(false)`|CaughtMutant|27.22|147.91|
+|2|30|minase/default|`crates/minase/src/harness/engine/process.rs:322:25: replace != with == in record_network_checksum`|CaughtMutant|299.69|28.31|
+|2|30|minase/default|`crates/minase/src/search/mcts/engine.rs:887:53: replace != with == in SearchLoop<'a, 'scope>::next_action`|CaughtMutant|68.69|27.14|
+|2|30|minase/features|`crates/minase/src/bin/minase/spsa_runner/engine.rs:133:5: replace check_restored_engine -> Result<bool, ResumeError> with Ok(false)`|CaughtMutant|27.68|164.00|
+|2|30|minase/features|`crates/minase/src/harness/engine/process.rs:322:25: replace != with == in record_network_checksum`|CaughtMutant|321.44|43.90|
+|2|30|minase/features|`crates/minase/src/search/mcts/engine.rs:887:53: replace != with == in SearchLoop<'a, 'scope>::next_action`|CaughtMutant|72.40|43.76|
+|2|30|minase-trainer/default|`crates/minase-trainer/src/nnue/bench.rs:47:9: replace Measurements::record with ()`|CaughtMutant|50.19|9.29|
+|2|60|minase/default|`crates/minase/src/protocol/cecp.rs:1023:5: replace parse_cores -> Option<NonZeroUsize> with None`|CaughtMutant|66.13|22.86|
+|2|60|minase/default|`crates/minase/src/search/alphabeta/negamax.rs:914:9: replace Searcher<'_>::search_move -> Option<i32> with None`|CaughtMutant|65.49|21.11|
+|2|60|minase/default|`crates/minase/src/search/mcts/engine.rs:1033:40: replace += with *= in SearchLoop<'a, 'scope>::descend`|CaughtMutant|65.81|21.59|
+|2|60|minase/features|`crates/minase/src/protocol/cecp.rs:1023:5: replace parse_cores -> Option<NonZeroUsize> with None`|CaughtMutant|70.64|38.13|
+|2|60|minase/features|`crates/minase/src/search/alphabeta/negamax.rs:914:9: replace Searcher<'_>::search_move -> Option<i32> with None`|CaughtMutant|69.68|23.32|
+|2|60|minase/features|`crates/minase/src/search/mcts/engine.rs:1033:40: replace += with *= in SearchLoop<'a, 'scope>::descend`|CaughtMutant|69.55|36.93|
+|2|60|minase-trainer/default|`crates/minase-trainer/src/nnue/train/mod.rs:891:5: replace run_with -> Result<Summary> with Ok(Default::default())`|Unviable|3.26|—|
+|3|0|minase/default|`crates/minase/src/bin/minase/engine.rs:69:5: replace run -> Result<(), Box<dyn Error>> with Ok(())`|CaughtMutant|28.29|28.19|
+|3|0|minase/default|`crates/minase/src/harness/engine/probe.rs:47:5: replace probe_engine_defaults -> io::Result<EngineDefaults> with Ok(Default::default())`|CaughtMutant|71.75|26.45|
+|3|0|minase/default|`crates/minase/src/search/alphabeta/team.rs:554:63: replace > with >= in record_previous_search`|CaughtMutant|75.64|26.92|
+|3|0|minase/features|`crates/minase/src/bin/minase/engine.rs:69:5: replace run -> Result<(), Box<dyn Error>> with Ok(())`|CaughtMutant|28.27|44.31|
+|3|0|minase/features|`crates/minase/src/harness/engine/probe.rs:47:5: replace probe_engine_defaults -> io::Result<EngineDefaults> with Ok(Default::default())`|CaughtMutant|75.70|41.76|
+|3|0|minase/features|`crates/minase/src/search/alphabeta/team.rs:554:63: replace > with >= in record_previous_search`|CaughtMutant|77.60|29.01|
+|3|0|minase-trainer/default|`crates/minase-trainer/src/fm/train.rs:220:9: replace Session::train_epoch -> Result<Training> with Ok(Default::default())`|CaughtMutant|56.16|13.06|
+|3|30|minase/default|`crates/minase/src/bin/minase/spsa_runner/engine.rs:133:5: replace check_restored_engine -> Result<bool, ResumeError> with Ok(false)`|CaughtMutant|27.41|147.02|
+|3|30|minase/default|`crates/minase/src/harness/engine/process.rs:322:25: replace != with == in record_network_checksum`|CaughtMutant|354.56|26.96|
+|3|30|minase/default|`crates/minase/src/search/mcts/engine.rs:887:53: replace != with == in SearchLoop<'a, 'scope>::next_action`|CaughtMutant|71.80|26.19|
+|3|30|minase/features|`crates/minase/src/bin/minase/spsa_runner/engine.rs:133:5: replace check_restored_engine -> Result<bool, ResumeError> with Ok(false)`|CaughtMutant|28.32|164.26|
+|3|30|minase/features|`crates/minase/src/harness/engine/process.rs:322:25: replace != with == in record_network_checksum`|CaughtMutant|333.27|43.19|
+|3|30|minase/features|`crates/minase/src/search/mcts/engine.rs:887:53: replace != with == in SearchLoop<'a, 'scope>::next_action`|CaughtMutant|75.71|43.19|
+|3|30|minase-trainer/default|`crates/minase-trainer/src/nnue/bench.rs:47:9: replace Measurements::record with ()`|CaughtMutant|54.20|8.68|
+|3|60|minase/default|`crates/minase/src/protocol/cecp.rs:1023:5: replace parse_cores -> Option<NonZeroUsize> with None`|CaughtMutant|70.45|26.21|
+|3|60|minase/default|`crates/minase/src/search/alphabeta/negamax.rs:914:9: replace Searcher<'_>::search_move -> Option<i32> with None`|CaughtMutant|70.45|23.84|
+|3|60|minase/default|`crates/minase/src/search/mcts/engine.rs:1033:40: replace += with *= in SearchLoop<'a, 'scope>::descend`|CaughtMutant|71.58|26.07|
+|3|60|minase/features|`crates/minase/src/protocol/cecp.rs:1023:5: replace parse_cores -> Option<NonZeroUsize> with None`|CaughtMutant|72.49|41.29|
+|3|60|minase/features|`crates/minase/src/search/alphabeta/negamax.rs:914:9: replace Searcher<'_>::search_move -> Option<i32> with None`|CaughtMutant|71.97|25.25|
+|3|60|minase/features|`crates/minase/src/search/mcts/engine.rs:1033:40: replace += with *= in SearchLoop<'a, 'scope>::descend`|CaughtMutant|72.49|42.38|
+|3|60|minase-trainer/default|`crates/minase-trainer/src/nnue/train/mod.rs:891:5: replace run_with -> Result<Summary> with Ok(Default::default())`|Unviable|3.66|—|
+
+|shard|opt-level 2 (秒)|opt-level 3 (秒)|3 − 2 (秒)|差 (%)|
+|---:|---:|---:|---:|---:|
+|0|995|999|+4|+0.4|
+|30|1711|1787|+76|+4.4|
+|60|957|991|+34|+3.6|
+
+### 最大の範囲を1回検査する費用の見積もり
+
+各ジョブのモデル: 計時外の中央値 + 候補を持つ構成ごとの baseline 時間の中央値 + 各候補の Build と Test の和。測定済み候補には実測秒数を、未測定候補には同じ最適化水準・構成の候補平均を当てた。分割は候補の添字 modulo 分割数。ランナー時間は全ジョブの和、上限20・12の待ち時間はシャード順に空いたスロットへ入れるシミュレーションで、キュー待ちや他の仕事を含まない。下限は `max(最長ジョブ, ランナー時間 / 同時実行数)`。これは冷キャッシュのモデルで、未観測の高負荷や異常終了を保証しない。
+
+|opt-level|分割|最長ジョブ (分)|ランナー時間 (時)|20並列の下限 (分)|20並列の待ち時間 (分)|12並列の待ち時間 (分)|
+|---:|---:|---:|---:|---:|---:|---:|
+|2|30|53.1|23.1|69.2|92.2|136.1|
+|2|60|37.0|26.2|78.7|86.5|136.8|
+|2|92|28.5|29.6|88.9|97.2|153.8|
+|3|30|55.9|24.1|72.2|96.1|141.9|
+|3|60|39.0|27.2|81.6|90.3|142.4|
+|3|92|29.7|30.6|91.7|100.3|158.7|
+
+校正の推計を pilot の30分割・シャード0に当てると 2840 秒、pilot の実測は 3110 秒で、差は -270 秒。推計の誤差の目安であり、誤差上限ではない。
+
+60分を許容する場合でも、20並列での下限が60分を超えるなら1回の待ち時間が収まらない。倍にして5分刻みに切り上げる規則も壁時計へ適用するなら、観測すべき上限は30分である。
+
+### 冷・温3回ずつを測る三つの案
+
+|反復の範囲|ジョブ数（準備を除く）|冷のモデルを6回当てた費用 (ランナー時)|12並列の累計壁時計 (時)|分かること・分からないこと|
+|---|---:|---:|---:|---|
+|両方の opt-level で全92分割を6回|1,104|361.2|31.2|両水準について全シャードの冷・温の実測最大とワークフローの待ち時間を求められる。|
+|opt-level を1つに絞り全92分割を6回|552|opt 2: 177.8、opt 3: 183.4|opt 2: 15.4、opt 3: 15.9|採用候補の全シャードを測れる。もう一方の最大やキャッシュの効果は測れない。|
+|推定上位3シャードを両水準で6回|36|14.1（推定上位 [1, 2, 30]）|3.0|標本で冷・温の反復を確かめる。全範囲の最大と待ち時間は保証できず、設計書の判定をそのまま適用できない。|
+
+温の費用は未測定なので、費用欄は冷と同費用と仮置きした比較であり、反復の実測値ではない。温を測る前のキャッシュ準備と、同じリポジトリの他ワークフローによる待ち時間は含めない。
