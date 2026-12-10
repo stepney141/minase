@@ -277,10 +277,6 @@ fn unsupported_root_reports_only_the_error_key() {
             "error=invalid_defender_royals",
         ),
         (
-            "11k/11R/12/12/12/12/12/12/12/12/12/12 b - 1",
-            "error=no_attacker_royal",
-        ),
-        (
             "KP10/PP10/12/12/12/12/12/12/12/12/12/11k b - 1",
             "error=no_legal_moves",
         ),

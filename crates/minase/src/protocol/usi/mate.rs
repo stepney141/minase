@@ -212,7 +212,6 @@ impl UsiProtocol {
                     MateSearchError::Solve(MateSolveError::InvalidDefenderRoyals { .. }) => {
                         "invalid_defender_royals"
                     }
-                    MateSearchError::Solve(MateSolveError::NoAttackerRoyal) => "no_attacker_royal",
                     MateSearchError::Solve(MateSolveError::NoLegalMoves) => "no_legal_moves",
                     MateSearchError::Solve(
                         MateSolveError::GameOver | MateSolveError::MaxPlyExceeded { .. },
@@ -288,7 +287,7 @@ fn parse_go_mate_config(
 // 停止フラグによる中断では外部停止が期限に優先する。後着の stop は既に確定した
 // 理由を変えない。期限切れで通過結果を受理できないときは incomplete / timeout にする。
 // エラー形は error=<理由> だけを持ち、理由は tt_alloc_failed, invalid_defender_royals,
-// no_attacker_royal, no_legal_moves のいずれか。取消しでは統計行も出さない。
+// no_legal_moves のいずれか。取消しでは統計行も出さない。
 fn write_result(
     output: &mut dyn Write,
     game: &Game,

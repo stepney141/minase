@@ -47,8 +47,6 @@ pub enum MateSolveError {
         /// The number of defending royal pieces at the root.
         count: u32,
     },
-    /// The side to move has no royal piece.
-    NoAttackerRoyal,
     /// The side to move has no legal move under the rules and history of this game.
     NoLegalMoves,
 }
@@ -69,9 +67,6 @@ impl fmt::Display for MateSolveError {
                 formatter,
                 "mate search requires exactly one defending royal, found {count}"
             ),
-            Self::NoAttackerRoyal => {
-                formatter.write_str("mate search requires at least one attacking royal")
-            }
             Self::NoLegalMoves => {
                 formatter.write_str("mate search requires a legal attacking move")
             }

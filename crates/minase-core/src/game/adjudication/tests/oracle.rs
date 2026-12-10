@@ -380,11 +380,12 @@ pub(super) fn oracle_adjudicate_after_move(
     rules: Rules,
     generator: &MoveGenerator,
     mover: Color,
+    opponent_had_royal: bool,
     repetition_result: Option<GameResult>,
 ) -> PostMoveAdjudication {
     let mut context = AdjudicationContext::new(rules, state, generator);
     let current_grace = context.state.piece_exhaustion_grace();
-    if let Some(result) = royal_capture_result(position, mover) {
+    if let Some(result) = royal_capture_result(position, mover, opponent_had_royal) {
         return PostMoveAdjudication {
             result: Some(result),
             piece_exhaustion_grace: current_grace,

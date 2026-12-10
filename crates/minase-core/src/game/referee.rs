@@ -100,6 +100,7 @@ impl Game {
         self.ensure_ongoing()?;
 
         let mover = self.position.side_to_move();
+        let opponent_had_royal = !self.position.royal_pieces(mover.opposite()).is_empty();
         let undo = self.position.try_make_move_with_undo(mv, &self.generator)?;
         if repetition_is_forbidden(self.adjudication.repetition(), &self.position) {
             self.position.unmake_move(undo);
@@ -115,6 +116,7 @@ impl Game {
             &mut self.position,
             AdjudicationContext::new(self.rules, &self.adjudication, &self.generator),
             mover,
+            opponent_had_royal,
             repetition_result,
         );
         self.adjudication
@@ -256,7 +258,9 @@ impl Game {
     ///
     /// Does not validate rule-level position legality (such as royal piece presence or piece
     /// count limits) and does not adjudicate the starting position even if no royal pieces remain
-    /// or an exhaustion condition holds. Records `position` as the first occurrence at ply 0
+    /// or an exhaustion condition holds. A side that starts without a royal piece does not lose
+    /// by royal capture, because that win requires capturing the last royal piece. Records
+    /// `position` as the first occurrence at ply 0
     /// without inferring prior history. To reconstruct history from a move list, replay moves
     /// from the base position via [`Self::play`].
     pub fn from_position(rules: Rules, position: Position) -> Self {

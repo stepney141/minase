@@ -9,15 +9,21 @@ use crate::mv::Move;
 use crate::piece::{Color, PieceKind};
 use crate::position::Position;
 
-/// 着手後に相手の王駒がなくなった場合の勝利を返す。
-pub(super) fn royal_capture_result(position: &Position, mover: Color) -> Option<GameResult> {
-    position
-        .royal_pieces(mover.opposite())
-        .is_empty()
-        .then_some(GameResult::Win {
+/// 着手が相手の最後の王駒を取った場合の勝利を返す（第21条第1項）。
+///
+/// 着手前から相手に王駒がない局面（攻め方の王駒を置かない詰め中将棋の図など）では、
+/// 取った王駒がないので勝利としない。
+pub(super) fn royal_capture_result(
+    position: &Position,
+    mover: Color,
+    opponent_had_royal: bool,
+) -> Option<GameResult> {
+    (opponent_had_royal && position.royal_pieces(mover.opposite()).is_empty()).then_some(
+        GameResult::Win {
             winner: mover,
             reason: WinReason::RoyalCapture,
-        })
+        },
+    )
 }
 
 /// 着手が相手の残存王駒をすべて取るかを返す。

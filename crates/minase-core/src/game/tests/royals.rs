@@ -82,7 +82,8 @@ fn article_20_3_capturing_the_prince_alone_continues_the_game() {
 
 /// 任意局面からの構築では自動裁定せず、開始局面を履歴の
 /// 第1回として記録する（[`Game::from_position`]の契約）。
-/// 直後の着手完了時からは通常の裁定が働く。
+/// 直後の着手完了時からは通常の裁定が働く。王駒による勝ちは最後の王駒を
+/// 取った側のものなので（第21条第1項）、開始時から王駒のない側は着手されても負けない。
 #[test]
 fn adjudication_contract_from_position_defers_adjudication_to_the_first_move() {
     let missing_royal = position(
@@ -97,7 +98,7 @@ fn adjudication_contract_from_position_defers_adjudication_to_the_first_move() {
     assert_eq!(no_royal_game.status(), GameStatus::Ongoing);
     assert_eq!(
         no_royal_game.play(step(sq(5, 5), sq(5, 6))),
-        win(Color::Black, WinReason::RoyalCapture)
+        Ok(GameStatus::Ongoing)
     );
 
     // 駒枯れ条件(第22条1項)を満たす開始局面も構築時には裁定されない。

@@ -217,14 +217,16 @@ impl PostMoveAdjudication {
 /// E3は駒枯れの位置で裸玉を裁定し、R2とR3は裁定の位置を持たず着手の受理で働く。
 /// 合法手なしと詰みは駒ごとの生成を共有して判定し、逃れる手が見つかれば打ち切る。
 /// E1は詰みの裁定だけを止め、反復で禁じられない合法手が1つあれば打ち切る。
+/// `opponent_had_royal`は、着手前に着手側の相手が王駒を持っていたかどうかである。
 pub(crate) fn adjudicate_after_move(
     position: &mut Position,
     context: AdjudicationContext<'_>,
     mover: Color,
+    opponent_had_royal: bool,
     repetition_result: Option<GameResult>,
 ) -> PostMoveAdjudication {
     let current_grace = context.state.piece_exhaustion_grace();
-    if let Some(result) = royal_capture_result(position, mover) {
+    if let Some(result) = royal_capture_result(position, mover, opponent_had_royal) {
         return PostMoveAdjudication {
             result: Some(result),
             piece_exhaustion_grace: current_grace,

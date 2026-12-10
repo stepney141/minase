@@ -88,21 +88,31 @@ fn article_20_root_requires_exactly_one_defending_royal() {
 }
 
 #[test]
-fn article_20_root_requires_an_attacking_royal() {
-    let game = Game::from_position(
-        Rules::JCSA,
-        position(
-            Color::Black,
-            &[
-                (sq(4, 4), Color::Black, PieceKind::Rook),
-                (sq(7, 7), Color::White, PieceKind::King),
-            ],
-        ),
-    );
-    assert_eq!(
-        validate_root(&game, NonZeroU32::MIN),
-        Err(MateSolveError::NoAttackerRoyal)
-    );
+fn article_21_1_attacker_without_a_royal_mates_through_a_defender_reply() {
+    // 攻め方の王駒を置かない詰め中将棋の図。奔王が1筋3段目から王手し、玉将の唯一の逃げ場の
+    // 2筋1段目に対して1筋2段目の奔王で詰める3手詰であり、1手詰はない。
+    // 受け方が着手しても、取られた王駒がないので受け方の勝ちにはならない（第21条第1項）。
+    let rules = Rules::JCSA;
+    let position = minase_core::notation::sfen::parse_extended_sfen(
+        "11k/8GR2/7Q4/12/12/12/12/12/12/12/12/12 b - 1",
+        rules.moves,
+    )
+    .unwrap()
+    .restore_position()
+    .unwrap();
+    let game = Game::from_position(rules, position);
+    let result = MateSolver::new(1)
+        .unwrap()
+        .solve(
+            &game,
+            10_000,
+            NonZeroU32::new(MAX_PLY).unwrap(),
+            &AtomicBool::new(false),
+            &ZeroClock,
+        )
+        .unwrap();
+    assert_eq!(result.verified_status(), MateStatus::Mate);
+    assert!(result.moves().len() >= 3);
 }
 
 #[test]

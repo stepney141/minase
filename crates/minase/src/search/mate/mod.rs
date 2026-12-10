@@ -435,7 +435,8 @@ impl MateSolver {
     /// # Errors
     ///
     /// Rejects, in order: a ply limit above [`MAX_PLY`], a finished game, a defender without
-    /// exactly one royal, an attacker without any royal, and an attacker without a legal move.
+    /// exactly one royal, and an attacker without a legal move. The attacker does not need a
+    /// royal piece, so mate problems that omit the attacking king are accepted.
     /// These checks apply even if the stop flag is already set or the visit budget is zero.
     ///
     /// ```
@@ -575,9 +576,6 @@ fn validate_root(game: &Game, max_ply: NonZeroU32) -> Result<(), MateSolveError>
     let count = position.royal_pieces(attacker.opposite()).popcount();
     if count != 1 {
         return Err(MateSolveError::InvalidDefenderRoyals { count });
-    }
-    if position.royal_pieces(attacker).is_empty() {
-        return Err(MateSolveError::NoAttackerRoyal);
     }
     if game.legal_moves().is_empty() {
         return Err(MateSolveError::NoLegalMoves);

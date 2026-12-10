@@ -172,7 +172,8 @@ info string mate-stats verified=<mate|nomate|unknown> core=<mate|nomate|unknown>
 `visits`は総訪問数、`nodes`は展開節点数、`research_nodes`は再探索の展開節点数（`nodes`の内数）、`verifier_positions`は検証器が訪れた局面数を表す。
 `store_failures`は既に結論が確定した置換表エントリと衝突して新しい確定値を保存できなかった回数、`researches`は検証中の再探索回数、`contradictions`は上記の省略・近似した規則によらずに探索核と審判層が食い違った枝の件数である。
 末尾の`core_us`、`verify_us`、`research_us`、`total_us`はそれぞれ初回の探索、検証器の処理（再探索を除く）、再探索、および全体の所要時間（マイクロ秒）を表す。
-根の局面が前提を満たさない場合（`invalid_defender_royals`: 受け方の王駒が1枚でない、`no_attacker_royal`: 攻め方の王駒がない、`no_legal_moves`: 攻め方に合法手がない）または置換表の確保に失敗した場合（`tt_alloc_failed`）は、探索を行わずに`info string mate-stats error=<理由>`の行を出し、続けて`checkmate timeout`を出す。
+根の局面が前提を満たさない場合（`invalid_defender_royals`: 受け方の王駒が1枚でない、`no_legal_moves`: 攻め方に合法手がない）または置換表の確保に失敗した場合（`tt_alloc_failed`）は、探索を行わずに`info string mate-stats error=<理由>`の行を出し、続けて`checkmate timeout`を出す。
+一方で、攻め方の王駒は盤上になくてもよいので、受け方だけに王駒を置いた詰め中将棋の図もそのまま解ける。
 
 ### gameoverとquit
 

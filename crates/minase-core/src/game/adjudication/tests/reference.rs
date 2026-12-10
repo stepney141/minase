@@ -287,6 +287,7 @@ fn compare_random_game(
         assert!(!legal.is_empty(), "seed={seed}, ply={ply}, rules={rules:?}");
         let mv = legal[rng.next() as usize % legal.len()];
         let mover = position.side_to_move();
+        let opponent_had_royal = !position.royal_pieces(mover.opposite()).is_empty();
         let undo = position
             .try_make_move_with_undo(mv, &generator)
             .unwrap_or_else(|error| panic!("seed={seed}, ply={ply}, rules={rules:?}: {error}"));
@@ -310,6 +311,7 @@ fn compare_random_game(
             &mut position,
             AdjudicationContext::new(rules, &state, &generator),
             mover,
+            opponent_had_royal,
             repetition,
         );
         assert_eq!(
@@ -322,6 +324,7 @@ fn compare_random_game(
             rules,
             &generator,
             mover,
+            opponent_had_royal,
             reference_repetition,
         );
         assert_eq!(
