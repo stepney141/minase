@@ -60,6 +60,7 @@ NNUEという名前が指すのは第1層を差分で更新できる構造のこ
 この線形の出力は、自玉の位置、駒、および升の組ごとの点数を、盤上の駒数で8区分した表から引いて足し合わせたものであり、tataraのPSQTも同じ役割を持つ（[線形の出力の計算](https://github.com/official-stockfish/Stockfish/blob/17a6c8f1eb0da45c2ca405321919519bf4e211ba/src/nnue/nnue_feature_transformer.h#L233-L236)）。
 minaseのPSQTは区分が1つであり、王駒の位置で条件付けない。
 tatara化の前のA型は、序中盤と終盤の2組の点数を駒数で補間する線形の経路と、minase独自の要素積の出力部を持っていたが、tataraの形式で表せないので置き換えた（[以前の構造のADR](../adr/archive/compose-the-nnue-of-a-piece-value-initialized-linear-path-and-pairwise-products-with-two-hidden-layers.md)）。
+その後、第1層の要素積を4等分して鏡映を畳み込む`QuarterPairwise`と、PSQTおよび後段の重みを盤上の総駒数で補間なしに4帯域へ切り替える区分はいずれも、探索速度と対局の選別測定で基準を満たさなかったため採らず、区分1つと従来の要素積を保っている（[QuarterPairwiseと補間なし駒数4区分を導入しないADR](../adr/reject-quarter-pairwise-and-uninterpolated-piece-count-buckets-in-layerstack.md)）。
 
 学習した実数の重みは、整数へ丸めて（量子化して）重みファイルに保存し、エンジンは整数演算だけで評価する。
 重みファイルはtataraの形式であり、学習器が書き出すファイルの名前は`nnue.bin`である。
@@ -552,6 +553,7 @@ $`Y`$ に対する勾配は $`2\bigl(\sigma - \tau\bigr)\,\sigma\,(1 - \sigma)\,
 先行のエンジンでは、bullet、tatara、variant-nnue-pytorchが2乗を、nnue-pytorch、Stockfish、tanuki-が2.4〜2.75乗を使う（[学習レシピの調査](../research/nnue-training-recipes.md)）。
 2026年11月14日より前の学習器は、予測のロジット $`z`$ に対する二値交差エントロピー $`\log(1 + \exp(z)) - \tau z`$ を損失にしていたので、それ以前の学習の損失とは値を比べられない。
 教師の勝率尺度の推定は、今も二値交差エントロピーで行う。
+また、大差の局面で勾配が小さくなる性質への対策として、Kullback-Leibler情報量や除数 $`m`$ を保ったまま教師の勝率尺度 $`K_t`$ を大きくする設定も試したが、短時間対局の比較測定で優位を示せなかったため、勝率差の2乗を測る損失と $`m = \mathrm{round}(8128 / K_t)`$ の組合せを続けている（[勝率差の2乗損失と出力除数を続けるADR](../adr/keep-squared-win-rate-loss-and-coupled-fv-scale-for-layerstack.md)）。
 PSTとFMの同時学習の損失にあったFMの補正の2乗平均の項は、NNUEの損失にはない。
 重みの大きさは、後述する値の範囲の切り詰めで抑える。
 
@@ -707,6 +709,8 @@ GPUの学習器を設計した理由は、[NNUEの学習器をRustのホスト�
 - [NNUEの学習は、エポックの最後に残る1バッチ未満の局面を、そのエポックでは学ばない](../adr/drop-the-tail-batch-of-each-nnue-training-epoch.md)
 - [NNUEの学習では、どのパラメータ群にも重み減衰を掛けない](../adr/apply-no-weight-decay-to-the-nnue.md)
 - [NNUEの学習器から駒除去差分の補助損失を外し、書き出し時に符号反転の割合を記録する](../adr/drop-the-piece-removal-auxiliary-loss-from-the-nnue-trainer.md)
+- [A型のLayerStackにQuarterPairwiseと補間なしの駒数4区分を導入しない](../adr/reject-quarter-pairwise-and-uninterpolated-piece-count-buckets-in-layerstack.md)
+- [A型のNNUEの学習では、Kullback-Leibler情報量と広い教師勝率尺度の比較の後も、勝率差の2乗損失と出力除数m＝round(8,128÷K_t)を続ける](../adr/keep-squared-win-rate-loss-and-coupled-fv-scale-for-layerstack.md)
 - [NNUEによるPST＋FMの完全代替](../plans/archived/nnue-replacement.md)
 - [NNUEの初代のネットの学習と診断](../measurements/nnue-replacement/nnue-replacement-training.md)
 - [NNUEの学習と診断の手順](nnue-training.md)
