@@ -1,3 +1,16 @@
+## minase-core-v0.4.0 (2026-12-10)
+
+minase-core 0.4.0 records only the square where a non-lion captured a lion and derives from the board whether the capturer promoted to a lion.
+It removes `Position::lion_taken_by_non_lion()` and `LionTrigger`; use `Position::lion_capture_square()` and the new `Position::lion_capturer_promoted_to_lion()`. `Undo::previous_lion_taken` is now `Option<Square>`.
+Hash keys of positions with such a capture record or with deferred promotions differ from 0.3.1, and existing teacher data stays readable.
+
+### Refactoring
+
+- **position:** Derive the lion-capturer promotion from the board (**breaking**)
+- **search:** Test search, evaluation, and position decisions at the stage that makes them
+- Forbid clock reads and timed waits through clippy and allow each remaining one with a reason
+- Move test-only functions and imports into test child modules
+
 ## minase-core-v0.3.1 (2026-11-27)
 
 minase-core 0.3.1 speeds up the reverse attack lookup (`Position::attackers_to_by`) and `PieceCode::kind` by reading 256-entry tables indexed by the piece code; every result is unchanged.
