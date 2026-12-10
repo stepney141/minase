@@ -431,3 +431,5 @@ A型は、王の位置で条件付けず、盤上の全部の駒の駒状態と�
 - 2026年12月10日 [詰み探索は、探索核で近似した標準の深さ優先証明数探索（df-pn）を行い、証明木と反証木を審判層`Game`で検証してから結果を確定する](solve-check-only-mates-by-df-pn-and-verify-proof-and-disproof-trees-with-game.md)
 - 2026年12月10日 [詰み探索には16バイト直接マップの世代管理つき専用置換表を持たせ、経路依存の確定値を表へ保存しない](use-a-dedicated-16-byte-generational-mate-transposition-table-and-omit-path-dependent-entries.md)
 - 2026年12月10日 [詰み探索は`native`に依存しない反復深さ優先の公開APIとして提供し、USIの`go mate`をスレッド駆動と単一スレッドの双方で`isready`必須として公開する](expose-iterative-mate-search-across-native-and-wasm-usi-behind-isready.md)
+- 2026年12月10日 [A型のNNUEの学習では、Kullback-Leibler情報量と広い教師勝率尺度の比較の後も、勝率差の2乗損失と出力除数m＝round(8,128÷K_t)を続ける](keep-squared-win-rate-loss-and-coupled-fv-scale-for-layerstack.md)
+- 2026年12月10日 [A型のLayerStackにQuarterPairwiseと補間なしの駒数4区分を導入しない](reject-quarter-pairwise-and-uninterpolated-piece-count-buckets-in-layerstack.md)

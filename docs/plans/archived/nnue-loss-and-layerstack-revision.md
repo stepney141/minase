@@ -21,10 +21,13 @@ v2.6.0とGen3の教師系列の差までを含めた完全な回復を保証す�
 
 ## 状態
 
-状態は起案であり、2026年12月7日に起案した。
-着手は利用者の指示を待つ。
-いま詰まっている点はない。
-次の一手は、利用者の着手指示を受けてmasterから作業用のブランチとworktreeを作り、フェーズ0の30巻教師によるコーパス切り分けから始めることである。
+本書は完了時点で凍結した記録であり、以後の変更を反映しない。現行の仕様はコードのコメントに、設計判断は[docs/adr/](../../adr/README.md)にある。
+状態は完了（不採用）である。2026年12月7日に起案し、2026年12月10日に着手し、2026年12月10日に完了した。
+まず[フェーズ0の切り分け測定](../../measurements/nnue-loss-and-layerstack-revision/nnue-loss-and-layerstack-revision-phase0-jcsa30.md)で課題が教師側ではなく学習の損失、尺度、または構造にあることを確かめたうえで、[フェーズ1の選別測定](../../measurements/nnue-loss-and-layerstack-revision/nnue-loss-and-layerstack-revision-phase1-selection.md)によりKullback-Leibler情報量とより広い教師勝率尺度`K_t`を採る43巻選別の条件`C1d_43`を選んだ。
+続く`QuarterPairwise`と補間なしの駒数4区分化（output buckets）は、[フェーズ2の選別記録](../../measurements/nnue-loss-and-layerstack-revision/nnue-loss-and-layerstack-revision-phase2-selection.md)および[フェーズ3の選別記録](../../measurements/nnue-loss-and-layerstack-revision/nnue-loss-and-layerstack-revision-phase3-selection.md)のとおり、いずれも43巻選別の通過基準を満たさなかったため、それぞれの実装を差し戻した。
+次に`C1d_43`の条件で[フェーズ4本学習記録](../../measurements/nnue-loss-and-layerstack-revision/nnue-loss-and-layerstack-revision-phase4-training.md)に記した全129巻の本学習で得た候補ネット`C*_full`は、[基準配置対局記録](../../measurements/nnue-loss-and-layerstack-revision/nnue-loss-and-layerstack-revision-phase4-placement-ref-stc.md)および[候補配置対局記録](../../measurements/nnue-loss-and-layerstack-revision/nnue-loss-and-layerstack-revision-phase4-placement-stc.md)に示す第1関門の駒配置距離の比較を通過した。
+しかし、[フェーズ4のSTC記録](../../measurements/nnue-loss-and-layerstack-revision/nnue-loss-and-layerstack-revision-phase4-gen3-stc.md)に示す第2関門の短時間対局であるSTCの一般化逐次確率比検定（GSPRT）で改善なしを示す帰無仮説`H0`となり、後続対局を打ち切って不採用を確定した。
+最後に、すべての候補コード変更について差し戻す前の単体検査、統合検査、およびCPUとGPUの数値一致検査を通したうえで基準ブランチ`master`相当の状態へ戻し、得られた不採用判断を設計判断の記録（ADR）として[損失と勝率尺度のADR](../../adr/keep-squared-win-rate-loss-and-coupled-fv-scale-for-layerstack.md)と[構造のADR](../../adr/reject-quarter-pairwise-and-uninterpolated-piece-count-buckets-in-layerstack.md)へ記した。
 
 ## 目的
 
@@ -33,9 +36,9 @@ v2.6.0とGen3の教師系列の差までを含めた完全な回復を保証す�
 発端となった現象は、2つの調査報告と1つの比較実験に記録されている。
 minaseの評価関数は、手書きの点数表、2駒関係補正項、および幅128直接内積のNNUEへと受け継いだv2.6.0までの旧30巻教師系列の後、2026年11月19日にA型を将棋NNUE学習器tatara方式のLayerStack（後段16→30→32→1とPSQT）へ載せ替え、手書きの評価関数v0から教師を作り直す世代反復で第3世代Gen3まで進めた経緯がある。
 minase 3.0.0以降のv3系はこのGen3のネット（旧称のP型を2026年11月25日にA型へ改称）を搭載している。
-[第3世代のネットとv2.6.0の比較監査](../audits/gen3-network-against-v2-6-0-2026-12-06.md)では、minase 3.0.0以降のv3系が、v2.6.0に対して深さ3固定で−41 Elo、1手20,000ノード固定で−154.1 Elo、短時間の時間制御であるSTCの対局で−70.4 Eloと−143.1 Eloで負け越した。
-[HaChu戦の寄せの手数監査](../audits/mating-speed-against-hachu-2026-11-25.md)では、歩兵1枚を100センチポーン（以下cp）とする駒得差が+1,500 cpに達してから、第5水準かつ持ち時間10秒＋1手1秒加算のHaChuが投了するまでの手数の中央値が、v2.6.0の99手からv3系の131〜140手へ延びていた。
-教師の打ち切り、王手の除外、および開始局面の選別を外して学び直した[打ち切りを外した教師の設計書](../plans/archived/nnue-teacher-without-adjudication.md)は、STCで帰無仮説H0となり、HaChuに対する118の適格開始手順（先行実験で設定した120開始手順のうち、全対局でminaseが+1,500 cpに到達しHaChuの投了で勝った118手順）でも寄せの手数を短縮しなかった。
+[第3世代のネットとv2.6.0の比較監査](../../audits/gen3-network-against-v2-6-0-2026-12-06.md)では、minase 3.0.0以降のv3系が、v2.6.0に対して深さ3固定で−41 Elo、1手20,000ノード固定で−154.1 Elo、短時間の時間制御であるSTCの対局で−70.4 Eloと−143.1 Eloで負け越した。
+[HaChu戦の寄せの手数監査](../../audits/mating-speed-against-hachu-2026-11-25.md)では、歩兵1枚を100センチポーン（以下cp）とする駒得差が+1,500 cpに達してから、第5水準かつ持ち時間10秒＋1手1秒加算のHaChuが投了するまでの手数の中央値が、v2.6.0の99手からv3系の131〜140手へ延びていた。
+教師の打ち切り、王手の除外、および開始局面の選別を外して学び直した[打ち切りを外した教師の設計書](../../plans/archived/nnue-teacher-without-adjudication.md)は、STCで帰無仮説H0となり、HaChuに対する118の適格開始手順（先行実験で設定した120開始手順のうち、全対局でminaseが+1,500 cpに到達しHaChuの投了で勝った118手順）でも寄せの手数を短縮しなかった。
 
 比較監査と中間世代の重みを用いた静的評価の回帰分析により、寄せの感度の低下が学習損失と構造に由来することが分かった。
 比較監査が抽出した、駒得差+3,000 cp以上の非詰みの4,366局面で、横の筋差と縦の段差の絶対値の大きい方で測る相手玉とのチェビシェフ距離が3以下の自駒数の回帰係数を全体の駒得回帰係数で割った指標`near`と、実戦の棋譜で終局へ10手近づくことの回帰係数を同じく駒得回帰係数で割った指標`10ply`を比べると、次の推移が見える。
@@ -43,7 +46,7 @@ minase 3.0.0以降のv3系はこのGen3のネット（旧称のP型を2026年11�
 `v2.6.0`は旧来の手書きと結果回帰から作った表である`J75`初期化で線形経路を初期化し、`45d5db54`以降はv0の駒価値のみを使う`v0`駒価値初期化へ切り替えた。
 `J75`初期化は序中盤の盤面位置点を線形表側へ持たせていたため`L`の+136.5 cpが大きかったが、`v0`駒価値初期化した`45d5db54`では空間的な寄せの評価が非線形側`N`の+143.6 cpへ移り、`near`合計は+163.7 cpと保たれた。
 教師勝率尺度`K_t`は、各系列の教師データから対局結果へのロジスティック回帰で求めた定数であり、旧30巻`JCSA`では全30巻から1,039.58 cp（後の`v0`やり直し時に4巻相当の初期教師から再較正して679.03 cpへ変更）、`lishogi`第1世代では初期教師4本から733.12 cpであった。
-旧型2.05エポックの`old-13`と新型2.05エポックの`new-13`は、それぞれ[tatara移行後の修復監査](../audits/tatara-p-repair-2026-11-19.md)で同じ30巻教師から約2.05エポック学習した移行前後の中間チェックポイントである。
+旧型2.05エポックの`old-13`と新型2.05エポックの`new-13`は、それぞれ[tatara移行後の修復監査](../../audits/tatara-p-repair-2026-11-19.md)で同じ30巻教師から約2.05エポック学習した移行前後の中間チェックポイントである。
 
 | ネットまたは評価器 | 構造と初期化 | 損失、K_t、および教師 | near（LとN、cp） | 10ply（cp） |
 |---|---|---|---|---|
@@ -58,12 +61,12 @@ minase 3.0.0以降のv3系はこのGen3のネット（旧称のP型を2026年11�
 
 この表から読み取れる事実が3つある。
 第1に、v2.6.0が`45d5db54`へ変わったとき（`J75`初期化から`v0`駒価値初期化への変更）に`near`の合計と`10ply`は落ちておらず、さらに`53d26bbd`で幅256と`PairwiseL16L32`に変えても`near`は+144.1 cp、`10ply`は+103.8 cpを保っていた。
-第2に、同じ`PairwiseL16L32`と30巻教師のまま損失をBCEからMSEへ、K_tを1,039.58 cpから679.03 cpへ変えた`old-13`では、[tatara移行後の修復監査](../audits/tatara-p-repair-2026-11-19.md)によれば`near`が+144.1 cpから+115.2 cpへ、1手3,000ノード対局で−68.5 Elo低下した。
+第2に、同じ`PairwiseL16L32`と30巻教師のまま損失をBCEからMSEへ、K_tを1,039.58 cpから679.03 cpへ変えた`old-13`では、[tatara移行後の修復監査](../../audits/tatara-p-repair-2026-11-19.md)によれば`near`が+144.1 cpから+115.2 cpへ、1手3,000ノード対局で−68.5 Elo低下した。
 続いて同じ30巻とMSEのまま構造を`j * (j + H/2)`のLayerStackへ替えた`new-13`で、非線形の`near`が+102.8 cpから+15.5 cpへ85%減少した。
 第3に、Gen3の実数チェックポイントの`near`は+51.3 cpで、整数書き出し後の+50.3 cpとほぼ同じであり、8ビット整数化ではなく実数での学習の段階で寄せの感度が失われている。
 
 表が示す3点に加えて、終盤における表現の競合も別の監査で観測されている。
-[tatara移行の退行監査](../audits/tatara-p-regression-2026-11-19.md)では、盤上の駒が2〜25枚の終盤で実数評価の時点から検証損失が+80.72 × 10⁻⁶悪化しており、76〜92枚の序盤と2〜25枚の終盤を単一の区分で学ぶ競合が確認されていた。
+[tatara移行の退行監査](../../audits/tatara-p-regression-2026-11-19.md)では、盤上の駒が2〜25枚の終盤で実数評価の時点から検証損失が+80.72 × 10⁻⁶悪化しており、76〜92枚の序盤と2〜25枚の終盤を単一の区分で学ぶ競合が確認されていた。
 
 本書で使う主な用語は次のとおりである。
 
@@ -71,7 +74,7 @@ minase 3.0.0以降のv3系はこのGen3のネット（旧称のP型を2026年11�
   獅子は1手に最大2回の移動や捕獲ができ、元の升へ戻る手は駒を取って戻る居喰いまたは取らずに戻るじっとと呼ばれる。
   獅子以外の駒で相手の獅子を取った直後は、条件により相手がこちらの獅子を取り返せない一時的禁止である先獅子が起き、その升を先獅子の対象升と呼ぶ。
 - **規則セット`JCSA`、`lishogi`、および`E2`**：日本中将棋連盟に基づく標準規則が`JCSA`、オンライン対局サイトlishogi相当で裸玉負け（規則E3、王駒以外の全駒喪失で敗北）を含む組が`lishogi`である。
-  HaChuとの比較ではHaChu既定の規則（`L1,L3,P0,P5,P6,R2,E1,E2`、各規則コードの細目は[競技規則](../rules/chu-shogi.md)にある）を使う。
+  HaChuとの比較ではHaChu既定の規則（`L1,L3,P0,P5,P6,R2,E1,E2`、各規則コードの細目は[競技規則](../../rules/chu-shogi.md)にある）を使う。
 - **A型とHalfKP_vm**：A型は王駒の位置を使わず、視点側の盤上の駒状態と升の組（2視点 × 47駒状態 × 144升＝13,536個）と144升の先獅子の対象升を合わせた13,680個の基底特徴を作る入力表現であり、2026年11月25日にP型から改称した。
   王駒の位置ごとに別行を引く別系統の入力特徴は`HalfKP_vm`であり、構造は`SimpleNetwork`である。
 - **LayerStackとPSQT**：第1層（Feature Transformer、以下FT、幅H）の出力から要素積を作り、3層の後段と駒ごとの位置点数表であるPiece-Square Table（以下PSQT）の和を出力する構成である。
@@ -90,10 +93,10 @@ minase 3.0.0以降のv3系はこのGen3のネット（旧称のP型を2026年11�
 - **`fv_scale`のmとK_o**：推論時に整数出力（第1層出力尺度127 × 後段重み尺度64＝8,128を1.0の基準とする整数値）をセンチポーンへ戻す正の整数除数mと、学習時の実数出力1単位に対応する尺度K_o＝8,128÷mである。
 - **MSE**：予測勝率σ(z)と教師勝率τの平均二乗誤差（Mean Squared Error）(σ(z) − τ)²である。
 - **Bernoulli KL情報量（KL divergence）**：教師勝率τを真の確率とするベルヌーイ分布から予測勝率σ(z)へのKullback-Leibler情報量であり、二値交差エントロピーから最小値である目標エントロピーH(τ)を引いた非負の損失である。
-- **STC、LTC、SPRT、LLR**：[測定の手引き](../guides/sprt.md)が定める10秒＋0.1秒加算の短時間条件がSTC、60秒＋0.2秒加算の長時間条件がLTCである。
-  また、先後2局ペアの5通りの得点度数から`H0: +0 Elo`対`H1: +10 Elo`を判定するペンタノミアル一般化逐次確率比検定（GSPRT、[ADR](../adr/set-gsprt-h1-to-10-elo.md)）をSPRTと呼び、その対数尤度比をLLRと呼ぶ。
+- **STC、LTC、SPRT、LLR**：[測定の手引き](../../guides/sprt.md)が定める10秒＋0.1秒加算の短時間条件がSTC、60秒＋0.2秒加算の長時間条件がLTCである。
+  また、先後2局ペアの5通りの得点度数から`H0: +0 Elo`対`H1: +10 Elo`を判定するペンタノミアル一般化逐次確率比検定（GSPRT、[ADR](../../adr/set-gsprt-h1-to-10-elo.md)）をSPRTと呼び、その対数尤度比をLLRと呼ぶ。
 - **Elo、nElo、探索NPS**：対局の勝率差を表すレーティング単位のElo、先後2局ペアの勝率差を分散で正規化した値のnElo、および1秒あたりの探索局面数のNPSである。
-- **配置の偏りΔM**：過去の自己対局学習では奔王が自陣1〜2段に留まるなど人間の棋譜や強化学習ネットに見られない配置の偏りが生じるため、全21駒種の配置分布が人間の上位者、HaChu、および強化学習ネットの分布からどれだけ離れているかを平均総変動距離Mで測り、同一開始手順ペアのブートストラップで基準ネット対比の変化量ΔMが95%上限`+0.01`以下に収まるかを監視する（[駒配置の集計](../measurements/adhoc/piece-placement-census.md)、[結果回帰の設計書](../plans/archived/nnue-outcome-regression.md#配置の距離)）。
+- **配置の偏りΔM**：過去の自己対局学習では奔王が自陣1〜2段に留まるなど人間の棋譜や強化学習ネットに見られない配置の偏りが生じるため、全21駒種の配置分布が人間の上位者、HaChu、および強化学習ネットの分布からどれだけ離れているかを平均総変動距離Mで測り、同一開始手順ペアのブートストラップで基準ネット対比の変化量ΔMが95%上限`+0.01`以下に収まるかを監視する（[駒配置の集計](../../measurements/adhoc/piece-placement-census.md)、[結果回帰の設計書](../../plans/archived/nnue-outcome-regression.md#配置の距離)）。
 
 ## 適用範囲
 
@@ -126,17 +129,17 @@ minase 3.0.0以降のv3系はこのGen3のネット（旧称のP型を2026年11�
   フェーズ0の切り分けに使う。
 - **`lishogi`規則セットの129巻教師**：`data/nnue-generation-iteration/gen-3/teacher/book-0.mnsd`から`book-128.mnsd`（訓練実測313,327,139局面、検証4,904,132局面）である。
   フェーズ1〜3では作業機上のメモリ上限に収めるため3巻ごとの43巻（`book-0, 3, ..., 126`）を使い、フェーズ4の本学習1本でのみ全129巻を使う。
-- **基準ネットGen3**：`data/nnue-generation-iteration/gen-3/train/nnue.bin`（`P`名称版の検査和`cbbccf6f…`）および構造記述を`A`へ改めた公開版の標準ネット（検査和`41502087…`、[評価関数の手引き](../guides/evaluation-nnue.md)）である。
+- **基準ネットGen3**：`data/nnue-generation-iteration/gen-3/train/nnue.bin`（`P`名称版の検査和`cbbccf6f…`）および構造記述を`A`へ改めた公開版の標準ネット（検査和`41502087…`、[評価関数の手引き](../../guides/evaluation-nnue.md)）である。
   両者は同一の重みであり、masterのエンジンには`41502087…`を渡す。
 - **対照版と外部エンジン**：v2.6.0（コミット`bac8e2c9`、埋め込みネット`faa5fbe2…`）、`../hachu-debian/hachu`にあるHaChu 0.25、および静的評価診断用の固定局面集`data/audits/gen3-network-against-v2-6-0-2026-12-06/positions.json`である。
 
 本書の結論によって置き換えまたは更新の対象となるADRは次のとおりである。
 
-- フェーズ1でBernoulli KL情報量または分離したK_tを採用する場合は、[勝率の二乗誤差によるNNUE学習のADR](../adr/train-the-nnue-on-search-value-teachers-with-the-squared-win-rate-difference.md)および[教師勝率尺度と出力尺度の分離のADR](../adr/separate-the-nnue-teacher-win-rate-scale-from-the-output-scale.md)を更新する。
-- フェーズ2またはフェーズ3を採用する場合は、[A型をPSQTつきのtatara LayerStackとするADR](../adr/compose-p-as-a-tatara-layerstack-with-a-psqt-and-halfkp-vm-as-a-simple-network.md)および[LayerStack後段の16ビットSIMD自動ベクトル化のADR](../adr/compute-the-layerstack-dense-stage-in-16-bit-lanes-through-autovectorization.md)を置き換える。
-- [4エポック学習と末端までの学習率減衰のADR](../adr/train-the-nnue-for-four-epochs-decaying-the-learning-rate-to-the-end-and-export-the-last-network.md)および[`lishogi`規則での自己対局と判定のADR](../adr/play-self-play-and-judge-trained-networks-under-the-lishogi-rule-set.md)は維持する。
+- フェーズ1でBernoulli KL情報量または分離したK_tを採用する場合は、[勝率の二乗誤差によるNNUE学習のADR](../../adr/train-the-nnue-on-search-value-teachers-with-the-squared-win-rate-difference.md)および[教師勝率尺度と出力尺度の分離のADR](../../adr/separate-the-nnue-teacher-win-rate-scale-from-the-output-scale.md)を更新する。
+- フェーズ2またはフェーズ3を採用する場合は、[A型をPSQTつきのtatara LayerStackとするADR](../../adr/compose-p-as-a-tatara-layerstack-with-a-psqt-and-halfkp-vm-as-a-simple-network.md)および[LayerStack後段の16ビットSIMD自動ベクトル化のADR](../../adr/compute-the-layerstack-dense-stage-in-16-bit-lanes-through-autovectorization.md)を置き換える。
+- [4エポック学習と末端までの学習率減衰のADR](../../adr/train-the-nnue-for-four-epochs-decaying-the-learning-rate-to-the-end-and-export-the-last-network.md)および[`lishogi`規則での自己対局と判定のADR](../../adr/play-self-play-and-judge-trained-networks-under-the-lishogi-rule-set.md)は維持する。
 
-[NNUEの構成と学習方法の残りの候補](../proposals/nnue-architecture-and-training-candidates.md)との関係は次のとおりである。
+[NNUEの構成と学習方法の残りの候補](../../proposals/nnue-architecture-and-training-candidates.md)との関係は次のとおりである。
 同提案の「局面の進行度に応じて、後段の重みの組を切り替える」候補は、最初の駒取りが起きる前の20〜99手目の配置の偏りを分離するために推定手数に基づく8区分を扱うのに対し、本書のフェーズ3は2〜25枚の終盤での誤差悪化を解消するために盤上の総駒数に基づく4区分を扱う。
 したがって同提案の進行度区分の候補は未決のまま残し、本書からは消費しない。
 
@@ -145,16 +148,16 @@ minase 3.0.0以降のv3系はこのGen3のネット（旧称のP型を2026年11�
 フェーズ2またはフェーズ3を採用すると、`LayerStackParameters`の配列寸法や構造記述文字列が変わり、既存の`.bin`ネットを読み込めなくなる互換性のない変更になるため、`crates/minase`の英語rustdocを更新し、外部利用側（`minase-gui`、`minase-chushogi-wasm`、およびHugging Face Hubの標準ネット）には新形式の標準ネットを合わせて用意する。
 フェーズ2とフェーズ3の両方が不採用となった場合は、重み形式と公開APIは現行のまま変わらない。
 
-作業中は[教訓索引](../lessons/README.md)の次の規則に従う。
+作業中は[教訓索引](../../lessons/README.md)の次の規則に従う。
 
-- [大きいネットの本学習の前に教師1巻でメモリと更新時間を測る](../lessons/measure-memory-and-update-time-with-one-teacher-file-before-a-large-network-run.md)
-- [不採用の候補はマージ前にrevertする](../lessons/revert-rejected-candidates-before-merge.md)
-- [複数候補の選別は親との対局と速度測定で交互に絞る](../lessons/alternate-speed-rounds-against-parent.md)
-- [隣接シードの衝突を避ける](../lessons/derive-seed-adjacent-collision.md)
-- [探索のテストは固定ネットを使う](../lessons/search-tests-use-a-fixed-net.md)
-- [整数除算の後でもテスト用ネットの後段出力が見えるようにする](../lessons/keep-the-dense-output-of-a-test-network-visible-after-integer-division.md)
-- [判断のある段で検査する](../lessons/test-each-decision-at-the-stage-that-makes-it.md)
-- [CPU負荷をかける前に実行中の測定を確かめる](../lessons/check-running-measurements-before-cpu-load.md)
+- [大きいネットの本学習の前に教師1巻でメモリと更新時間を測る](../../lessons/measure-memory-and-update-time-with-one-teacher-file-before-a-large-network-run.md)
+- [不採用の候補はマージ前にrevertする](../../lessons/revert-rejected-candidates-before-merge.md)
+- [複数候補の選別は親との対局と速度測定で交互に絞る](../../lessons/alternate-speed-rounds-against-parent.md)
+- [隣接シードの衝突を避ける](../../lessons/derive-seed-adjacent-collision.md)
+- [探索のテストは固定ネットを使う](../../lessons/search-tests-use-a-fixed-net.md)
+- [整数除算の後でもテスト用ネットの後段出力が見えるようにする](../../lessons/keep-the-dense-output-of-a-test-network-visible-after-integer-division.md)
+- [判断のある段で検査する](../../lessons/test-each-decision-at-the-stage-that-makes-it.md)
+- [CPU負荷をかける前に実行中の測定を確かめる](../../lessons/check-running-measurements-before-cpu-load.md)
 
 ## 設計判断
 
@@ -166,20 +169,20 @@ minase 3.0.0以降のv3系はこのGen3のネット（旧称のP型を2026年11�
 | 第1層の要素積（`QuarterPairwise`） | 鏡映の各半分の中で`q`と`q + H/4`を掛け、鏡映対を幅H÷2の同じL1列へ足し合わせる | A型の鏡映共有を外す案はFTパラメータ数が倍になり厳密な左右対称性も失う。展開幅HのままL1に保持する案はL1の積和計算が倍のまま残る。A型は左右対称なため鏡映対の和を共有しても対称構造上の表現力は減らない |
 | 出力区分（`output buckets`） | 盤上の総駒数`(occupied.saturating_sub(1) / 25).min(3)`による4区分（0〜25、26〜50、51〜75、76〜92枚）で`PSQT`と後段を切り替える | 8区分は3億局面では各終盤区分の標本が半減しPSQT累算器も倍になる。隣接区分の線形補間は1評価あたり後段推論が2倍になる。手数進行度区分は対局中の手数に依存し静的な局面に閉じない |
 | 初期化と16ビット後段量子化 | `v0`駒価値によるPSQT初期化と8ビット後段量子化を維持する | `J75`初期化の復活は`near` +163.7 cpの`45d5db54`と+144.1 cpの`53d26bbd`で不要と示された。16ビット後段書き出しはGen3の実数評価（`near` +51.3 cp）が量子化前と一致しており原因ではない |
-| 作業機上での学習分割 | フェーズ1〜3の候補選別は3巻ごとの43巻（`--buckets 1`、約12 GiB RAM、一時ファイル0 B）で行い、フェーズ4の本学習1本だけ129巻全量を使う（外付け一時領域または大容量RAM環境） | [学習の手引き](../guides/nnue-training.md)は作業領域への一時ファイル上限を空き容量の4分の1（空き146 GiBに対し36.5 GiB）に制限しており、129巻の`--buckets 16`が要する約86 GBの一時ファイルと`--buckets 1`が要する35.55 GiB RAMの双方が作業機の制約を超えるため |
+| 作業機上での学習分割 | フェーズ1〜3の候補選別は3巻ごとの43巻（`--buckets 1`、約12 GiB RAM、一時ファイル0 B）で行い、フェーズ4の本学習1本だけ129巻全量を使う（外付け一時領域または大容量RAM環境） | [学習の手引き](../../guides/nnue-training.md)は作業領域への一時ファイル上限を空き容量の4分の1（空き146 GiBに対し36.5 GiB）に制限しており、129巻の`--buckets 16`が要する約86 GBの一時ファイルと`--buckets 1`が要する35.55 GiB RAMの双方が作業機の制約を超えるため |
 | 採用基準とベンチマーク | 採用の段階ゲートは同一の129巻`lishogi`教師の上の`Gen3`に対して判定し、`v2.6.0`とHaChu戦480局は到達度と寄せの改善を測る必須診断とする | `v2.6.0`とのLTC `H1`を必須の採用条件にすると、v0から3世代だけの2万ノード教師が持つ強さの上限のせいで、学習器や構造の+60 Elo級の改善まで捨ててしまう（教師再生成を別計画とするかは到達度測定から判断する） |
 
 先行実装の調査として、`tatara`のコミット`87f1955`、`Stockfish`のコミット`17a6c8f1eb`および`5c4cef0b`、ならびに`やねうら王`のコミット`3b8d53fa`の構成と一致点を確かめた。
 `tatara`の`layerstack`が`j * (j + H/2)`の要素積を採用できたのは、入力特徴のHalfKP系が第1層の前後半で左右鏡映の回転共有を課さなかったからであり、A型の半幅鏡映回転共有（`ft_biases[j] == ft_biases[j + H/2]`および`ft_weights[mirror(f) * H + j] == ft_weights[f * H + (j + H/2) % H]`）と組み合わせると、左右反転写像$\mu$に対して`h_{j+H/2}(p) == h_j(\mu(p))`となる自己鏡映積だけが残る点に、minase固有の食い違いがあった。
 ここで`S_j = (h_j(p) + h_j(\mu(p))) / 2`を左右対称成分、`A_j = (h_j(p) - h_j(\mu(p))) / 2`を左右反対称成分とおくと、`h_j(p) \cdot h_j(\mu(p)) = S_j^2 - A_j^2`となり、同じ1本の線形射影だけで決まる自己共役積に制限される（非負制約下の要素積でも、1列内の非対称特徴の相殺に縮む）。
 一方、2乗化クリップ付きReLUである`DirectScrelu`を採った`45d5db54`や、`q`と`q + H/4`を掛ける`PairwiseL16L32`を採った`53d26bbd`は異なる線形射影の組合せを持てるため、相手玉と攻め駒の位置関係を表す非線形の`near`（+123.5〜+143.6 cp）を保っていた。
-[tatara移行の調査メモ](../research/tatara-nnue-transfer.md)もこの代数関係と別の組み方`j * (j + H/4)`に言及していたが、実測定を行わずに`j * (j + H/2)`へ移された経緯がある。
+[tatara移行の調査メモ](../../research/tatara-nnue-transfer.md)もこの代数関係と別の組み方`j * (j + H/4)`に言及していたが、実測定を行わずに`j * (j + H/2)`へ移された経緯がある。
 さらに`QuarterPairwise`で鏡映の前半`(q, q + H/4)`の積と後半`(2Q + q, 3Q + q)`の積を同じL1重みへ足し合わせる操作は、後段L1が左右鏡映対の間で同じ重みを共有している前提のもとで左右反転により両項がそのまま入れ替わるため、A型の左右対称な評価関数の範囲では表現力を失わずにL1の積和計算量を半分へ減らせる。
 
 出力区分の数と共有重みについても、先行実装と教師規模を照合した。
-`Stockfish`および`tatara`の`LayerStack`は、複数区分でFTを共有しつつPSQT列と後段ヘッドを区分ごとに持ち、`tatara`はさらに全区分共通の`L1SharedWeights`および`L1SharedBiases`を学習して書き出し時に各区分へ畳み込む方式を採る（[調査メモ](../research/tatara-nnue-transfer.md)の`L1とL2、L3のshared項`節）。
+`Stockfish`および`tatara`の`LayerStack`は、複数区分でFTを共有しつつPSQT列と後段ヘッドを区分ごとに持ち、`tatara`はさらに全区分共通の`L1SharedWeights`および`L1SharedBiases`を学習して書き出し時に各区分へ畳み込む方式を採る（[調査メモ](../../research/tatara-nnue-transfer.md)の`L1とL2、L3のshared項`節）。
 一方、`Stockfish`や`tatara`は8〜32区分を使うが、教師規模が約80億局面以上であるのに対し、本書の`Gen3`教師は313,327,139局面であり、先行実装と同数の区分数では2〜25枚の終盤局面の密度が下がる。
-したがって本書のフェーズ3では、[tatara移行の退行監査](../audits/tatara-p-regression-2026-11-19.md)が実測した25枚刻みの4帯と一致する4区分を採る。
+したがって本書のフェーズ3では、[tatara移行の退行監査](../../audits/tatara-p-regression-2026-11-19.md)が実測した25枚刻みの4帯と一致する4区分を採る。
 
 ## 各論
 
@@ -202,7 +205,7 @@ minase 3.0.0以降のv3系はこのGen3のネット（旧称のP型を2026年11�
 ```
 
 ここで目標エントロピー $`H(\tau)`$ は $`0 < \tau < 1`$ に対して $`H(\tau) = -\tau\ln\tau - (1 - \tau)\ln(1 - \tau)`$、$`\tau \in \{0, 1\}`$ に対して $`H(\tau) = 0`$ と定義し、$`\max(z, 0) - z\tau + \ln(1 + e^{-|z|})`$ は指数関数のオーバーフローを防ぐ安定化公式である。
-$`\ell_{\mathrm{KL}}(z, \tau) \ge 0`$ かつ $`\ell_{\mathrm{KL}}(z, \tau) = 0 \iff \sigma(z) = \tau`$ が成り立つため、検証集合に対する損失が更新開始後の最小値の1.02倍を超えていないかを確かめる現行の検証監視（[学習の長さと書き出すネットのADR](../adr/train-the-nnue-for-four-epochs-decaying-the-learning-rate-to-the-end-and-export-the-last-network.md)）が原点0の尺度の上でそのまま機能する。
+$`\ell_{\mathrm{KL}}(z, \tau) \ge 0`$ かつ $`\ell_{\mathrm{KL}}(z, \tau) = 0 \iff \sigma(z) = \tau`$ が成り立つため、検証集合に対する損失が更新開始後の最小値の1.02倍を超えていないかを確かめる現行の検証監視（[学習の長さと書き出すネットのADR](../../adr/train-the-nnue-for-four-epochs-decaying-the-learning-rate-to-the-end-and-export-the-last-network.md)）が原点0の尺度の上でそのまま機能する。
 
 一方、MSEの勾配に掛かる因子 $`2\sigma(z)(1 - \sigma(z))`$ は教師値ではなくネットの予測ロジット $`z`$ で決まるため、互角の予測（同因子 `0.50`）と比べて予測値が大きく開くほど急減する。
 実際、比較監査の優勢局面群における`Gen3`の平均予測値は `+7,009 cp` であり、`K_t = 733.12 cp` での予測ロジット $`z \approx +9.56`$ に応じて同因子は `1.4e-4` まで落ち、+$3,000\text{ cp}$ 予測の $`z \approx +4.09`$ では `0.0323`（約15分の1）、+$4,000\text{ cp}$ 予測の $`z \approx +5.46`$ では `0.0085`（約59分の1）へ縮小する。
@@ -248,7 +251,7 @@ pub(crate) fn piece_count_bucket(occupied_count: u32) -> usize {
 ```
 
 この式は、0〜25枚を区分0、26〜50枚を区分1、51〜75枚を区分2、76枚以上（対局では76〜92枚）を区分3へ写す。
-[tatara移行の退行監査](../audits/tatara-p-regression-2026-11-19.md)が示した終盤の大幅悪化帯である2〜25枚と、序盤帯である76〜92枚の境界に正確に一致する。
+[tatara移行の退行監査](../../audits/tatara-p-regression-2026-11-19.md)が示した終盤の大幅悪化帯である2〜25枚と、序盤帯である76〜92枚の境界に正確に一致する。
 
 学習パラメータおよび推論の配置は次のとおりとする（フェーズ2の`QuarterPairwise`が採択された場合は `L1_IN = H / 2`、不採用で戻された場合は `L1_IN = H` とする）。
 
@@ -278,7 +281,7 @@ pub(crate) fn piece_count_bucket(occupied_count: u32) -> usize {
   実行環境は、空き380 GB以上の外付け一時領域を作業機に接続できる場合は `--buckets 16 --bucket-positions 25000000 --scratch-dir <外付け領域>` を、そうでない場合は利用者の事前承認を得たうえでRAM 64 GiB以上のクラウドGPU計算機上の `--buckets 1` を選ぶ。
 - **1巻の事前計測と速度基準**：学習器やカーネルを改変したフェーズ1〜3の最初の43巻学習の前に、`book-0.mnsd`の1巻だけ（`--superbatches 1 --batches-per-superbatch 150 --buckets 1`）で1バッチ更新時間と最大常駐メモリを測り、現行実装比2.0倍超の遅延またはメモリ枯渇（以下OOM）が起きた場合は設計を見直す。
   フェーズ2および3の推論速度は性能コア固定の交互5回計測`bench_compare.py --rounds 5`で比べ、候補対直前基準の探索NPS中央値比が`0.98`以上であることを合格とする。
-- **対局シードの分離（すべて100万以上離す）**：各対局測定では[隣接シードの衝突の教訓](../lessons/derive-seed-adjacent-collision.md)に従い、異なる`minase match run`のシードを互いに1,000,000以上離す。
+- **対局シードの分離（すべて100万以上離す）**：各対局測定では[隣接シードの衝突の教訓](../../lessons/derive-seed-adjacent-collision.md)に従い、異なる`minase match run`のシードを互いに1,000,000以上離す。
   候補シードは、フェーズ1選別の`C1b_43`、`C1c_43`、および`C1d_43`対`C1a_43`（および必要なら決選）に`10,000,000`、`11,000,000`、`12,000,000`、`13,000,000`、`14,000,000`、フェーズ2選別の`C2_43`対`P1*`に`20,000,000`、フェーズ3選別の`C3_43`対`P2*`に`30,000,000`を使う。
   フェーズ4正式測定では、同一の開始手順と時間制御の下で基準ネット`Gen3`どうしの対局から基準側の駒配置分布Mの対照値を得て、候補`C*_full`対`Gen3`の対局で得る候補側の駒配置分布との差ΔMを求めるため、この2実行（各STC 200ペア）に共通シード`40,000,000`を使う。
   続いて、STC vs Gen3に`42,000,000`、LTC vs Gen3に`44,000,000`、HaChu 120開始手順の対応あり対局（`C*_full` 240局および`Gen3` 240局の計480局）に`46,000,000`、v2.6.0戦のSTCとLTCに`48,000,000`と`50,000,000`を使う。
@@ -329,24 +332,24 @@ pub(crate) fn piece_count_bucket(occupied_count: u32) -> usize {
 5. **フェーズ4：129巻の本学習、正式ゲート測定、および到達度診断**
    `C* != C1a_43`の場合、`C*`の条件で全129巻の本学習`C*_full`を1本だけ実行する（外付け一時領域の確保、または利用者承認のうえでの大容量RAM計算機の1回借用）。
    次に作業ブランチ先端コミットと`C*_full`ネットの組を、基準側の`master`コミットと標準`Gen3`ネット（検査和`41502087…`）と比べる。
-   まず配置の距離ΔMの各200ペア対局と`STC` GSPRT（`10s + 0.1s`、`[0, 10] Elo`、`lishogi`）を[測定の手引き](../guides/sprt.md)に従って実行する。
+   まず配置の距離ΔMの各200ペア対局と`STC` GSPRT（`10s + 0.1s`、`[0, 10] Elo`、`lishogi`）を[測定の手引き](../../guides/sprt.md)に従って実行する。
    配置の距離ΔMの上限`+0.01`以下を満たし、かつ`STC`が`H1`または上限到達`pending`かつ`LLR >= 0`となった場合は`LTC` GSPRTへ進む。
    `LTC` GSPRT（`60s + 0.2s`、`[0, 10] Elo`、`lishogi`）は上限到達時に`--resume`で決着させ、ここで`H1`を得た場合はHaChu第5水準に対する120開始手順の対応あり対局と`v2.6.0`（コミット`bac8e2c9`）との比較対局へ進む。
    HaChu戦は`C*_full` 240局と`Gen3` 240局の計480局を規則`L1,L3,P0,P5,P6,R2,E1,E2`および持ち時間`10s + 1s`で指し、`v2.6.0`とはSTCとLTCで比べる。
    配置の距離または`STC`もしくは`LTC`のゲートで落ちた場合は、後続の対局を打ち切ってフェーズ5へ進む。
-   HaChu戦の寄せの手数は[打ち切りを外した教師の設計書](../plans/archived/nnue-teacher-without-adjudication.md)と同じく、4局すべてで+1,500 cpに達してHaChuの投了で勝った適格開始手順（30手順以上を要求）ごとに先後2局の平均手数差を取り、10,000回の百分位ブートストラップ法で95%信頼区間を求める。
+   HaChu戦の寄せの手数は[打ち切りを外した教師の設計書](../../plans/archived/nnue-teacher-without-adjudication.md)と同じく、4局すべてで+1,500 cpに達してHaChuの投了で勝った適格開始手順（30手順以上を要求）ごとに先後2局の平均手数差を取り、10,000回の百分位ブートストラップ法で95%信頼区間を求める。
    すべての結果を`docs/measurements/nnue-loss-and-layerstack-revision/`へ記録する。
    完了条件は、本学習と段階ゲート（およびゲート通過時の診断対局）が判定まで完了し、測定記録が揃っていることである。
 
 6. **フェーズ5：不採用コードの整理、文書とADRの更新、および凍結**
    不採用となった候補のコードとCLI分岐をすべて取り除き、採った設計判断と不採用の根拠を`docs/adr/`へ記録する。
    もし`C* == C1a_43`または`C*_full`が不採用となった場合は、コード変更を`git revert`する前に候補状態での検証完了を記録したうえで、`master`との差分からコード変更をすべて`git revert`する。
-   続いて対応する手引き（[評価関数の手引き](../guides/evaluation-nnue.md)、[学習の手引き](../guides/nnue-training.md)、[ファイル形式の手引き](../guides/file-formats.md)）とrustdocおよびソースコメントを更新する。
+   続いて対応する手引き（[評価関数の手引き](../../guides/evaluation-nnue.md)、[学習の手引き](../../guides/nnue-training.md)、[ファイル形式の手引き](../../guides/file-formats.md)）とrustdocおよびソースコメントを更新する。
    最後に最終的なコードの状態（`master`同等のコードか採用コードか）に対する「検証」節第5項の全コマンドを通した後、本設計書を凍結して`docs/plans/archived/`へ移し、`docs/ROADMAP.md`を更新して利用者のマージ許可を待つ。
 
 ## 検証
 
-[テストの手引き](../guides/testing-minase-rules.md)の「判断のある段で検査する」方針に従い、各変更をその判断を下す層で直接検査する。
+[テストの手引き](../../guides/testing-minase-rules.md)の「判断のある段で検査する」方針に従い、各変更をその判断を下す層で直接検査する。
 
 1. **損失関数、尺度、およびチェックポイントの単体検査（`crates/minase-trainer/src/nnue/layerstack/`）**：
    - `Scale`：非正または非有限の$K_t$と$1$未満の`divisor`を拒否すること、および$K_t = 1039.58$かつ`divisor = 11`のとき出力対教師の比率`ratio() = (8128.0 / divisor) / K_t`が`(8128.0 / 11.0) / 1039.58`を返すことを`Scale`単体で検査する。
@@ -361,11 +364,11 @@ pub(crate) fn piece_count_bucket(occupied_count: u32) -> usize {
    - 最大境界値（`folded[q] = 252`、L1重み`-128`）で桁あふれが起きないことを境界値単体テストで確かめる。
    - 先獅子ありとなしの双方を含む駒数4区分（2〜25枚、26〜50枚、51〜75枚、76〜92枚）それぞれの非対称局面について、`net.evaluate(&pos) == net.evaluate(&mirror_horizontal(&pos))`が成り立つことを確かめる。
    - 静かな手、1枚取り、獅子の2枚取り（26枚から25枚へ跨ぐ駒減りによる区分変化を含む）、成り、居喰い、およびnull moveの連続手列で、増分更新後の`LayerStackAccumulator`の`bucket`、全4区分の`psqt`配列、および評価値が`refresh(&pos_after)`および`evaluate(&pos_after)`と完全に一致すること、さらに`quiet_move_psqt_delta`が`psqt`両視点差の厳密な増分に一致することを確かめる。
-   - 探索テスト用の固定ネット生成関数`test_util::fixed_layer_stack()`について、[整数除算の後でもテスト用ネットの後段出力が見えるようにする教訓](../lessons/keep-the-dense-output-of-a-test-network-visible-after-integer-division.md)が定める、整数除算後も静かな着手の差と後段の非ゼロ寄与が残る不変条件を引き続き満たすことを確かめる。
+   - 探索テスト用の固定ネット生成関数`test_util::fixed_layer_stack()`について、[整数除算の後でもテスト用ネットの後段出力が見えるようにする教訓](../../lessons/keep-the-dense-output-of-a-test-network-visible-after-integer-division.md)が定める、整数除算後も静かな着手の差と後段の非ゼロ寄与が残る不変条件を引き続き満たすことを確かめる。
 4. **推論速度と単一命令複数データ（SIMD）自動ベクトル化の検査**：
-   - フェーズ2とフェーズ3の前後で同一環境で性能コア固定の`bench_compare.py --rounds 5`を実行し、探索NPS中央値比が`0.98`以上であることを確かめる（[SIMD自動ベクトル化のADR](../adr/compute-the-layerstack-dense-stage-in-16-bit-lanes-through-autovectorization.md)）。
+   - フェーズ2とフェーズ3の前後で同一環境で性能コア固定の`bench_compare.py --rounds 5`を実行し、探索NPS中央値比が`0.98`以上であることを確かめる（[SIMD自動ベクトル化のADR](../../adr/compute-the-layerstack-dense-stage-in-16-bit-lanes-through-autovectorization.md)）。
 5. **マージ前のワークスペース全体の最終検査**：
-   - [テストの手引き](../guides/testing-minase-rules.md)が定めるマージ前検査10件（`cargo fmt --all --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace`、`scripts/ci/run_feature_only_tests.sh`、5通りのfeature組に対する`RUSTDOCFLAGS="-D warnings" cargo doc --no-deps`および`cargo test --doc`）に加えて、CUDA GPU一致検査を含む`cargo test -p minase-trainer --all-targets`および`python3 scripts/ci/check_doc_links.py`を実行する。
+   - [テストの手引き](../../guides/testing-minase-rules.md)が定めるマージ前検査10件（`cargo fmt --all --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace`、`scripts/ci/run_feature_only_tests.sh`、5通りのfeature組に対する`RUSTDOCFLAGS="-D warnings" cargo doc --no-deps`および`cargo test --doc`）に加えて、CUDA GPU一致検査を含む`cargo test -p minase-trainer --all-targets`および`python3 scripts/ci/check_doc_links.py`を実行する。
 
 ## 完了条件
 
@@ -384,12 +387,12 @@ pub(crate) fn piece_count_bucket(occupied_count: u32) -> usize {
 
 ## 参考資料
 
-- [第3世代のネットとv2.6.0のネットの強さと評価の比較監査](../audits/gen3-network-against-v2-6-0-2026-12-06.md)
-- [HaChu戦で優勢から勝ち切るまでの速さに関するv2.6.0とv3系の比較監査](../audits/mating-speed-against-hachu-2026-11-25.md)
-- [tatara方式のA型評価関数の退行監査](../audits/tatara-p-regression-2026-11-19.md)と[棋力を回復する実験監査](../audits/tatara-p-repair-2026-11-19.md)
-- [打ち切りを外した教師の設計書](../plans/archived/nnue-teacher-without-adjudication.md)と[第3世代の学習の記録](../measurements/nnue-generation-iteration/nnue-generation-iteration-gen3-training.md)
-- [NNUEによる評価関数と学習の目的関数の手引き](../guides/evaluation-nnue.md)、[SPRTによる棋力測定の手引き](../guides/sprt.md)、および[テストの手引き](../guides/testing-minase-rules.md)
-- [将棋のNNUE学習器tataraからminaseへ移せる技法の調査メモ](../research/tatara-nnue-transfer.md)
+- [第3世代のネットとv2.6.0のネットの強さと評価の比較監査](../../audits/gen3-network-against-v2-6-0-2026-12-06.md)
+- [HaChu戦で優勢から勝ち切るまでの速さに関するv2.6.0とv3系の比較監査](../../audits/mating-speed-against-hachu-2026-11-25.md)
+- [tatara方式のA型評価関数の退行監査](../../audits/tatara-p-regression-2026-11-19.md)と[棋力を回復する実験監査](../../audits/tatara-p-repair-2026-11-19.md)
+- [打ち切りを外した教師の設計書](../../plans/archived/nnue-teacher-without-adjudication.md)と[第3世代の学習の記録](../../measurements/nnue-generation-iteration/nnue-generation-iteration-gen3-training.md)
+- [NNUEによる評価関数と学習の目的関数の手引き](../../guides/evaluation-nnue.md)、[SPRTによる棋力測定の手引き](../../guides/sprt.md)、および[テストの手引き](../../guides/testing-minase-rules.md)
+- [将棋のNNUE学習器tataraからminaseへ移せる技法の調査メモ](../../research/tatara-nnue-transfer.md)
 - 現行の実装：`crates/minase/src/eval/nnue/network/mod.rs`、`crates/minase/src/eval/nnue/network/layer_stack.rs`、`crates/minase/src/eval/nnue/network/test_util.rs`、`crates/minase-trainer/src/nnue/layerstack/{model.rs,reference.rs,export.rs,trainer.rs,checkpoint.rs,commands.rs}`、および`crates/minase-trainer/kernels/layerstack/{forward.cu,backward.cu}`
 - `../tatara`のコミット`87f1955`にあるtatara：複数PSQTと共有L1を持つ`LayerStack`の構造定義`crates/nnue-format/src/layerstack_weights.rs`、および`Pairwise`と共有L1の学習器`bins/nnue_train/src/trainer_layerstack.rs`
 - `https://github.com/official-stockfish/Stockfish`のコミット`17a6c8f1eb0da45c2ca405321919519bf4e211ba`および`5c4cef0b`にあるStockfish：出力区分によるLayerStack切り替えを実装する`src/evaluate.cpp`および`src/nnue/network.cpp`
