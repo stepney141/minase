@@ -1,0 +1,481 @@
+diff --git a/crates/minase-core/src/game/adjudication/mate.rs b/crates/minase-core/src/game/adjudication/mate.rs
+index 101bfd00..c181a8d7 100644
+--- a/crates/minase-core/src/game/adjudication/mate.rs
++++ b/crates/minase-core/src/game/adjudication/mate.rs
+@@ -9,15 +9,21 @@ use crate::mv::Move;
+ use crate::piece::{Color, PieceKind};
+ use crate::position::Position;
+ 
+-/// 着手後に相手の王駒がなくなった場合の勝利を返す。
+-pub(super) fn royal_capture_result(position: &Position, mover: Color) -> Option<GameResult> {
+-    position
+-        .royal_pieces(mover.opposite())
+-        .is_empty()
+-        .then_some(GameResult::Win {
++/// 着手が相手の最後の王駒を取った場合の勝利を返す（第21条第1項）。
++///
++/// 着手前から相手に王駒がない局面（攻め方の王駒を置かない詰め中将棋の図など）では、
++/// 取った王駒がないので勝利としない。
++pub(super) fn royal_capture_result(
++    position: &Position,
++    mover: Color,
++    opponent_had_royal: bool,
++) -> Option<GameResult> {
++    (opponent_had_royal && position.royal_pieces(mover.opposite()).is_empty()).then_some(
++        GameResult::Win {
+             winner: mover,
+             reason: WinReason::RoyalCapture,
+-        })
++        },
++    )
+ }
+ 
+ /// 着手が相手の残存王駒をすべて取るかを返す。
+diff --git a/crates/minase-core/src/game/adjudication/mod.rs b/crates/minase-core/src/game/adjudication/mod.rs
+index c1538400..1446c526 100644
+--- a/crates/minase-core/src/game/adjudication/mod.rs
++++ b/crates/minase-core/src/game/adjudication/mod.rs
+@@ -217,14 +217,16 @@ impl PostMoveAdjudication {
+ /// E3は駒枯れの位置で裸玉を裁定し、R2とR3は裁定の位置を持たず着手の受理で働く。
+ /// 合法手なしと詰みは駒ごとの生成を共有して判定し、逃れる手が見つかれば打ち切る。
+ /// E1は詰みの裁定だけを止め、反復で禁じられない合法手が1つあれば打ち切る。
++/// `opponent_had_royal`は、着手前に着手側の相手が王駒を持っていたかどうかである。
+ pub(crate) fn adjudicate_after_move(
+     position: &mut Position,
+     context: AdjudicationContext<'_>,
+     mover: Color,
++    opponent_had_royal: bool,
+     repetition_result: Option<GameResult>,
+ ) -> PostMoveAdjudication {
+     let current_grace = context.state.piece_exhaustion_grace();
+-    if let Some(result) = royal_capture_result(position, mover) {
++    if let Some(result) = royal_capture_result(position, mover, opponent_had_royal) {
+         return PostMoveAdjudication {
+             result: Some(result),
+             piece_exhaustion_grace: current_grace,
+diff --git a/crates/minase-core/src/game/adjudication/tests/oracle.rs b/crates/minase-core/src/game/adjudication/tests/oracle.rs
+index 66deac55..4b125a4b 100644
+--- a/crates/minase-core/src/game/adjudication/tests/oracle.rs
++++ b/crates/minase-core/src/game/adjudication/tests/oracle.rs
+@@ -380,11 +380,12 @@ pub(super) fn oracle_adjudicate_after_move(
+     rules: Rules,
+     generator: &MoveGenerator,
+     mover: Color,
++    opponent_had_royal: bool,
+     repetition_result: Option<GameResult>,
+ ) -> PostMoveAdjudication {
+     let mut context = AdjudicationContext::new(rules, state, generator);
+     let current_grace = context.state.piece_exhaustion_grace();
+-    if let Some(result) = royal_capture_result(position, mover) {
++    if let Some(result) = royal_capture_result(position, mover, opponent_had_royal) {
+         return PostMoveAdjudication {
+             result: Some(result),
+             piece_exhaustion_grace: current_grace,
+diff --git a/crates/minase-core/src/game/adjudication/tests/reference.rs b/crates/minase-core/src/game/adjudication/tests/reference.rs
+index 923c41c0..d8c868b8 100644
+--- a/crates/minase-core/src/game/adjudication/tests/reference.rs
++++ b/crates/minase-core/src/game/adjudication/tests/reference.rs
+@@ -287,6 +287,7 @@ fn compare_random_game(
+         assert!(!legal.is_empty(), "seed={seed}, ply={ply}, rules={rules:?}");
+         let mv = legal[rng.next() as usize % legal.len()];
+         let mover = position.side_to_move();
++        let opponent_had_royal = !position.royal_pieces(mover.opposite()).is_empty();
+         let undo = position
+             .try_make_move_with_undo(mv, &generator)
+             .unwrap_or_else(|error| panic!("seed={seed}, ply={ply}, rules={rules:?}: {error}"));
+@@ -310,6 +311,7 @@ fn compare_random_game(
+             &mut position,
+             AdjudicationContext::new(rules, &state, &generator),
+             mover,
++            opponent_had_royal,
+             repetition,
+         );
+         assert_eq!(
+@@ -322,6 +324,7 @@ fn compare_random_game(
+             rules,
+             &generator,
+             mover,
++            opponent_had_royal,
+             reference_repetition,
+         );
+         assert_eq!(
+diff --git a/crates/minase-core/src/game/referee.rs b/crates/minase-core/src/game/referee.rs
+index c23d5256..09e273b5 100644
+--- a/crates/minase-core/src/game/referee.rs
++++ b/crates/minase-core/src/game/referee.rs
+@@ -100,6 +100,7 @@ impl Game {
+         self.ensure_ongoing()?;
+ 
+         let mover = self.position.side_to_move();
++        let opponent_had_royal = !self.position.royal_pieces(mover.opposite()).is_empty();
+         let undo = self.position.try_make_move_with_undo(mv, &self.generator)?;
+         if repetition_is_forbidden(self.adjudication.repetition(), &self.position) {
+             self.position.unmake_move(undo);
+@@ -115,6 +116,7 @@ impl Game {
+             &mut self.position,
+             AdjudicationContext::new(self.rules, &self.adjudication, &self.generator),
+             mover,
++            opponent_had_royal,
+             repetition_result,
+         );
+         self.adjudication
+@@ -256,7 +258,9 @@ impl Game {
+     ///
+     /// Does not validate rule-level position legality (such as royal piece presence or piece
+     /// count limits) and does not adjudicate the starting position even if no royal pieces remain
+-    /// or an exhaustion condition holds. Records `position` as the first occurrence at ply 0
++    /// or an exhaustion condition holds. A side that starts without a royal piece does not lose
++    /// by royal capture, because that win requires capturing the last royal piece. Records
++    /// `position` as the first occurrence at ply 0
+     /// without inferring prior history. To reconstruct history from a move list, replay moves
+     /// from the base position via [`Self::play`].
+     pub fn from_position(rules: Rules, position: Position) -> Self {
+diff --git a/crates/minase-core/src/game/tests/royals.rs b/crates/minase-core/src/game/tests/royals.rs
+index 7c809b35..a9652ef2 100644
+--- a/crates/minase-core/src/game/tests/royals.rs
++++ b/crates/minase-core/src/game/tests/royals.rs
+@@ -82,7 +82,8 @@ fn article_20_3_capturing_the_prince_alone_continues_the_game() {
+ 
+ /// 任意局面からの構築では自動裁定せず、開始局面を履歴の
+ /// 第1回として記録する（[`Game::from_position`]の契約）。
+-/// 直後の着手完了時からは通常の裁定が働く。
++/// 直後の着手完了時からは通常の裁定が働く。王駒による勝ちは最後の王駒を
++/// 取った側のものなので（第21条第1項）、開始時から王駒のない側は着手されても負けない。
+ #[test]
+ fn adjudication_contract_from_position_defers_adjudication_to_the_first_move() {
+     let missing_royal = position(
+@@ -97,7 +98,7 @@ fn adjudication_contract_from_position_defers_adjudication_to_the_first_move() {
+     assert_eq!(no_royal_game.status(), GameStatus::Ongoing);
+     assert_eq!(
+         no_royal_game.play(step(sq(5, 5), sq(5, 6))),
+-        win(Color::Black, WinReason::RoyalCapture)
++        Ok(GameStatus::Ongoing)
+     );
+ 
+     // 駒枯れ条件(第22条1項)を満たす開始局面も構築時には裁定されない。
+diff --git a/crates/minase/examples/mate_probe.rs b/crates/minase/examples/mate_probe.rs
+new file mode 100644
+index 00000000..4efa0ebb
+--- /dev/null
++++ b/crates/minase/examples/mate_probe.rs
+@@ -0,0 +1,59 @@
++//! 詰み探索の診断用。positions.csv の指定問題を max_ply と訪問数上限を変えて解き、探索量を1行ずつ出す。
++use std::num::NonZeroU32;
++use std::sync::atomic::AtomicBool;
++use std::time::Instant;
++
++use minase::search::SearchClock;
++use minase::search::mate::MateSolver;
++use minase_core::notation::sfen::parse_extended_sfen;
++use minase_core::{Game, Rules};
++
++struct Wall(Instant);
++impl SearchClock for Wall {
++    fn elapsed(&self) -> std::time::Duration {
++        self.0.elapsed()
++    }
++}
++
++fn main() {
++    let args: Vec<String> = std::env::args().collect();
++    let csv = std::fs::read_to_string(&args[1]).unwrap();
++    let budget: u64 = args[2].parse().unwrap();
++    let hash: usize = args[3].parse().unwrap();
++    let plies: Vec<u32> = args[4].split(',').map(|p| p.parse().unwrap()).collect();
++    let ids: Vec<&str> = args[5..].iter().map(String::as_str).collect();
++    let rules = Rules::JCSA;
++    for line in csv.lines().skip(1) {
++        let mut fields = line.splitn(3, ',');
++        let (id, limit, sfen) = (fields.next().unwrap(), fields.next().unwrap(), fields.next().unwrap());
++        if !ids.is_empty() && !ids.contains(&id) {
++            continue;
++        }
++        let position = parse_extended_sfen(sfen, rules.moves).unwrap().restore_position().unwrap();
++        let game = Game::from_position(rules, position);
++        for &ply in &plies {
++            let ply = if ply == 0 { limit.parse().unwrap() } else { ply };
++            let mut solver = MateSolver::new(hash).unwrap();
++            let (mut polls, mut ply_sum, mut ply_max) = (0u64, 0u64, 0u32);
++            let mut on_poll = |p: u32| {
++                polls += 1;
++                ply_sum += u64::from(p);
++                ply_max = ply_max.max(p);
++            };
++            let clock = Wall(Instant::now());
++            let result = solver
++                .solve_with_callbacks(&game, budget, NonZeroU32::new(ply).unwrap(), &AtomicBool::new(false), &clock, None, Some(&mut on_poll))
++                .unwrap();
++            let s = result.stats();
++            println!(
++                "{id} limit={limit} max_ply={ply} unique={} vunique={} verified={:?} core={} reason={:?} visits={} nodes={} verifier={} research_nodes={} reentries={} store_failures={} len={} poll_ply_mean={:.1} poll_ply_max={} secs={:.2}",
++                minase::search::mate::probe_unique_take(),
++                minase::search::mate::probe_vunique_take(),
++                result.verified_status(),
++                match result.core_status() { minase::search::mate::MateCoreStatus::Mate(_) => "mate", minase::search::mate::MateCoreStatus::NoMate => "nomate", _ => "unknown" },
++                result.reason(), s.visits(), s.expanded_nodes(), s.verifier_positions(), s.research_nodes(), s.same_threshold_reentries(), s.store_failures(), result.moves().len(),
++                if polls == 0 { 0.0 } else { ply_sum as f64 / polls as f64 }, ply_max, s.total_duration().as_secs_f64(),
++            );
++        }
++    }
++}
+diff --git a/crates/minase/src/protocol/usi/mate.rs b/crates/minase/src/protocol/usi/mate.rs
+index 8f9e9fbf..0262193d 100644
+--- a/crates/minase/src/protocol/usi/mate.rs
++++ b/crates/minase/src/protocol/usi/mate.rs
+@@ -212,7 +212,6 @@ impl UsiProtocol {
+                     MateSearchError::Solve(MateSolveError::InvalidDefenderRoyals { .. }) => {
+                         "invalid_defender_royals"
+                     }
+-                    MateSearchError::Solve(MateSolveError::NoAttackerRoyal) => "no_attacker_royal",
+                     MateSearchError::Solve(MateSolveError::NoLegalMoves) => "no_legal_moves",
+                     MateSearchError::Solve(
+                         MateSolveError::GameOver | MateSolveError::MaxPlyExceeded { .. },
+@@ -288,7 +287,7 @@ fn parse_go_mate_config(
+ // 停止フラグによる中断では外部停止が期限に優先する。後着の stop は既に確定した
+ // 理由を変えない。期限切れで通過結果を受理できないときは incomplete / timeout にする。
+ // エラー形は error=<理由> だけを持ち、理由は tt_alloc_failed, invalid_defender_royals,
+-// no_attacker_royal, no_legal_moves のいずれか。取消しでは統計行も出さない。
++// no_legal_moves のいずれか。取消しでは統計行も出さない。
+ fn write_result(
+     output: &mut dyn Write,
+     game: &Game,
+diff --git a/crates/minase/src/protocol/usi/tests/mate.rs b/crates/minase/src/protocol/usi/tests/mate.rs
+index 534250f4..5261ef8a 100644
+--- a/crates/minase/src/protocol/usi/tests/mate.rs
++++ b/crates/minase/src/protocol/usi/tests/mate.rs
+@@ -276,10 +276,6 @@ fn unsupported_root_reports_only_the_error_key() {
+             "10+ek/12/12/12/12/12/12/12/12/12/12/K11 b - 1",
+             "error=invalid_defender_royals",
+         ),
+-        (
+-            "11k/11R/12/12/12/12/12/12/12/12/12/12 b - 1",
+-            "error=no_attacker_royal",
+-        ),
+         (
+             "KP10/PP10/12/12/12/12/12/12/12/12/12/11k b - 1",
+             "error=no_legal_moves",
+diff --git a/crates/minase/src/search/mate/dfpn.rs b/crates/minase/src/search/mate/dfpn.rs
+index b7d3f631..48f89f65 100644
+--- a/crates/minase/src/search/mate/dfpn.rs
++++ b/crates/minase/src/search/mate/dfpn.rs
+@@ -8,6 +8,17 @@ use super::tt::{FINITE_MAX, INF, Numbers, Table, search_key};
+ use super::verifier::{Advice, Claim, Research, Work};
+ use crate::search::alphabeta::royal::captures_last_royal;
+ 
++pub(super) static UNIQUE: std::sync::Mutex<Option<std::collections::HashSet<u64>>> = std::sync::Mutex::new(None);
++fn env_u32(name: &str) -> u32 {
++    std::env::var(name).ok().map_or(0, |v| v.parse().unwrap())
++}
++static EPS_BEST_DIV: std::sync::LazyLock<u32> = std::sync::LazyLock::new(|| env_u32("MATE_EPS_BEST_DIV"));
++static EPS_SECOND_DIV: std::sync::LazyLock<u32> = std::sync::LazyLock::new(|| env_u32("MATE_EPS_SECOND_DIV"));
++static STORE_PATH: std::sync::LazyLock<u32> = std::sync::LazyLock::new(|| env_u32("MATE_STORE_PATH"));
++static TRACE_ROOT: std::sync::LazyLock<u32> = std::sync::LazyLock::new(|| env_u32("MATE_TRACE_ROOT"));
++static LAST: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
++static TIE_OPPOSITE: std::sync::LazyLock<u32> = std::sync::LazyLock::new(|| env_u32("MATE_TIE_OPPOSITE"));
++
+ #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+ struct Dependencies {
+     repetition: bool,
+@@ -44,7 +55,11 @@ impl Value {
+ 
+     fn store(self, key: u64, table: &mut Table, work: &mut Work<'_, '_, '_>) {
+         let numbers = if self.numbers.claim().is_some() && self.dependencies.is_path_dependent() {
+-            Numbers::UNEXPANDED
++            match *STORE_PATH {
++                1 => self.numbers,
++                2 => return,
++                _ => Numbers::UNEXPANDED,
++            }
+         } else {
+             self.numbers
+         };
+@@ -102,6 +117,8 @@ impl Frame {
+             let numbers = child.value.numbers.oriented(self.attacking);
+             let flags = child.value.dependencies;
+             if numbers.pn < best_pn
++                || (*TIE_OPPOSITE != 0 && numbers.pn == best_pn && numbers.pn != 0 && numbers.pn < INF
++                    && best.is_some_and(|i: usize| numbers.dn > self.children[i].value.numbers.oriented(self.attacking).dn))
+                 || (numbers.pn == 0
+                     && !flags.is_path_dependent()
+                     && best.is_some_and(|i: usize| {
+@@ -149,7 +166,12 @@ impl Frame {
+             .oriented(self.attacking)
+             .dn;
+         let child_thresholds = Numbers {
+-            pn: thresholds.pn.min(second_pn.saturating_add(1).min(INF)),
++            pn: {
++                let mut extra = 1u32;
++                if *EPS_BEST_DIV != 0 { extra = extra.saturating_add(best_pn / *EPS_BEST_DIV); }
++                if *EPS_SECOND_DIV != 0 && second_pn < INF { extra = extra.saturating_add(second_pn / *EPS_SECOND_DIV); }
++                thresholds.pn.min(second_pn.saturating_add(extra).min(INF))
++            },
+             // A finite threshold above the sum implies that the sum did not saturate.
+             dn: if thresholds.dn == INF {
+                 INF
+@@ -358,6 +380,7 @@ impl<'a> Dfpn<'a> {
+                 ))
+             } else {
+                 work.stats.expanded_nodes += 1;
++                UNIQUE.lock().unwrap().get_or_insert_with(Default::default).insert(key);
+                 match tree.expand(
+                     &mut position,
+                     &mut self.moves,
+@@ -389,6 +412,25 @@ impl<'a> Dfpn<'a> {
+                         report.value;
+                 }
+                 let frame = &stack.last().expect("an active frame remains").0;
++                if *TRACE_ROOT == 2 && work.stats.expanded_nodes % 250_000 == 0 && work.stats.expanded_nodes != LAST.swap(work.stats.expanded_nodes, std::sync::atomic::Ordering::Relaxed) {
++                    let desc: Vec<String> = stack.iter().take(8).map(|(f, _)| {
++                        let mut pn = INF; let mut dn = 0u32; let mut open = 0;
++                        for c in &f.children { let n = c.value.numbers.oriented(f.attacking); pn = pn.min(n.pn); dn = sum(dn, n.dn); open += u32::from(c.value.numbers.claim().is_none()); }
++                        format!("[{} key={:04x} th=({},{}) minside={} sumside={} open={}/{}]", if f.attacking {"OR"} else {"AND"}, f.key & 0xffff, f.thresholds.pn, f.thresholds.dn, pn, dn, open, f.children.len())
++                    }).collect();
++                    eprintln!("expanded={} depth={} {}", work.stats.expanded_nodes, stack.len(), desc.join(" "));
++                }
++                if stack.len() == 1 && *TRACE_ROOT == 1 {
++                    static STEPS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
++                    let n = STEPS.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
++                    if n.is_power_of_two() || n % 2000 == 0 {
++                        let mut pn = INF; let mut dn = 0u32; let mut open = 0;
++                        for c in &frame.children { pn = pn.min(c.value.numbers.pn); dn = sum(dn, c.value.numbers.dn); open += u32::from(c.value.numbers.claim().is_none()); }
++                        let mut vals: Vec<(u32,u32)> = frame.children.iter().filter(|c| c.value.numbers.claim().is_none()).map(|c| (c.value.numbers.pn, c.value.numbers.dn)).collect();
++                        vals.sort(); vals.truncate(4);
++                        eprintln!("root_step={n} expanded={} root_pn={pn} root_dn={dn} open_children={open} smallest={vals:?}", work.stats.expanded_nodes);
++                    }
++                }
+                 match frame.step() {
+                     Step::Finished(report) => {
+                         let (frame, incoming) = stack.pop().expect("the finished frame is active");
+diff --git a/crates/minase/src/search/mate/error.rs b/crates/minase/src/search/mate/error.rs
+index 0671d508..8f0429d0 100644
+--- a/crates/minase/src/search/mate/error.rs
++++ b/crates/minase/src/search/mate/error.rs
+@@ -47,8 +47,6 @@ pub enum MateSolveError {
+         /// The number of defending royal pieces at the root.
+         count: u32,
+     },
+-    /// The side to move has no royal piece.
+-    NoAttackerRoyal,
+     /// The side to move has no legal move under the rules and history of this game.
+     NoLegalMoves,
+ }
+@@ -69,9 +67,6 @@ impl fmt::Display for MateSolveError {
+                 formatter,
+                 "mate search requires exactly one defending royal, found {count}"
+             ),
+-            Self::NoAttackerRoyal => {
+-                formatter.write_str("mate search requires at least one attacking royal")
+-            }
+             Self::NoLegalMoves => {
+                 formatter.write_str("mate search requires a legal attacking move")
+             }
+diff --git a/crates/minase/src/search/mate/mod.rs b/crates/minase/src/search/mate/mod.rs
+index b323bbfb..933ac2b0 100644
+--- a/crates/minase/src/search/mate/mod.rs
++++ b/crates/minase/src/search/mate/mod.rs
+@@ -51,6 +51,14 @@ mod error;
+ mod tt;
+ mod verifier;
+ 
++/// probe
++pub fn probe_unique_take() -> usize {
++    dfpn::UNIQUE.lock().unwrap().take().map_or(0, |set| set.len())
++}
++/// probe
++pub fn probe_vunique_take() -> usize {
++    verifier::VUNIQUE.lock().unwrap().take().map_or(0, |set| set.len())
++}
+ pub use error::{MateSolveError, MateSolverError};
+ 
+ use std::num::NonZeroU32;
+@@ -435,7 +443,8 @@ impl MateSolver {
+     /// # Errors
+     ///
+     /// Rejects, in order: a ply limit above [`MAX_PLY`], a finished game, a defender without
+-    /// exactly one royal, an attacker without any royal, and an attacker without a legal move.
++    /// exactly one royal, and an attacker without a legal move. The attacker does not need a
++    /// royal piece, so mate problems that omit the attacking king are accepted.
+     /// These checks apply even if the stop flag is already set or the visit budget is zero.
+     ///
+     /// ```
+@@ -576,9 +585,6 @@ fn validate_root(game: &Game, max_ply: NonZeroU32) -> Result<(), MateSolveError>
+     if count != 1 {
+         return Err(MateSolveError::InvalidDefenderRoyals { count });
+     }
+-    if position.royal_pieces(attacker).is_empty() {
+-        return Err(MateSolveError::NoAttackerRoyal);
+-    }
+     if game.legal_moves().is_empty() {
+         return Err(MateSolveError::NoLegalMoves);
+     }
+diff --git a/crates/minase/src/search/mate/tests.rs b/crates/minase/src/search/mate/tests.rs
+index 51201bb7..b9bc715c 100644
+--- a/crates/minase/src/search/mate/tests.rs
++++ b/crates/minase/src/search/mate/tests.rs
+@@ -88,21 +88,31 @@ fn article_20_root_requires_exactly_one_defending_royal() {
+ }
+ 
+ #[test]
+-fn article_20_root_requires_an_attacking_royal() {
+-    let game = Game::from_position(
+-        Rules::JCSA,
+-        position(
+-            Color::Black,
+-            &[
+-                (sq(4, 4), Color::Black, PieceKind::Rook),
+-                (sq(7, 7), Color::White, PieceKind::King),
+-            ],
+-        ),
+-    );
+-    assert_eq!(
+-        validate_root(&game, NonZeroU32::MIN),
+-        Err(MateSolveError::NoAttackerRoyal)
+-    );
++fn article_21_1_attacker_without_a_royal_mates_through_a_defender_reply() {
++    // 攻め方の王駒を置かない詰め中将棋の図。奔王が1筋3段目から王手し、玉将の唯一の逃げ場の
++    // 2筋1段目に対して1筋2段目の奔王で詰める3手詰であり、1手詰はない。
++    // 受け方が着手しても、取られた王駒がないので受け方の勝ちにはならない（第21条第1項）。
++    let rules = Rules::JCSA;
++    let position = minase_core::notation::sfen::parse_extended_sfen(
++        "11k/8GR2/7Q4/12/12/12/12/12/12/12/12/12 b - 1",
++        rules.moves,
++    )
++    .unwrap()
++    .restore_position()
++    .unwrap();
++    let game = Game::from_position(rules, position);
++    let result = MateSolver::new(1)
++        .unwrap()
++        .solve(
++            &game,
++            10_000,
++            NonZeroU32::new(MAX_PLY).unwrap(),
++            &AtomicBool::new(false),
++            &ZeroClock,
++        )
++        .unwrap();
++    assert_eq!(result.verified_status(), MateStatus::Mate);
++    assert!(result.moves().len() >= 3);
+ }
+ 
+ #[test]
+diff --git a/crates/minase/src/search/mate/verifier.rs b/crates/minase/src/search/mate/verifier.rs
+index a78399c4..14eaf2dc 100644
+--- a/crates/minase/src/search/mate/verifier.rs
++++ b/crates/minase/src/search/mate/verifier.rs
+@@ -8,6 +8,7 @@ use minase_core::{
+ use super::{MateProgress, MateReason, MateStats, SearchClock};
+ use crate::search::alphabeta::royal::captures_last_royal;
+ 
++pub(super) static VUNIQUE: std::sync::Mutex<Option<std::collections::HashSet<u64>>> = std::sync::Mutex::new(None);
+ #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+ pub(super) enum Claim {
+     Proof,
+@@ -558,6 +559,7 @@ pub(super) fn verify(
+                 work.stats.verifier_positions += 1;
+                 let mut child = Box::new((*frame.game).clone());
+                 let (leaf, approximation) = if child.play(mv).is_ok() {
++                    VUNIQUE.lock().unwrap().get_or_insert_with(Default::default).insert(child.position().zobrist() ^ child.position().rights_zobrist());
+                     tree.leaf(&child, ply, frame.approximation)
+                 } else {
+                     // The referee rejected a move from its own legal set, not an approximation.
