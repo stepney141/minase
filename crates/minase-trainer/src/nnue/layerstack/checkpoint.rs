@@ -1,4 +1,4 @@
-use super::{AdamW, Error, H, LossKind, OptimizerConfig, Parameter, Parameters, Result, Scale};
+use super::{AdamW, Error, H, OptimizerConfig, Parameter, Parameters, Result, Scale};
 use crate::nn::{
     AdamWGroup,
     checkpoint::{Reader, Writer},
@@ -12,8 +12,6 @@ use std::path::Path;
 pub struct Settings {
     /// 教師尺度と出力の除数。
     pub scale: Scale,
-    /// 学習と検証に用いる損失関数。
-    pub loss: LossKind,
     /// 教師生成と照合する規則セット。
     pub rules: Rules,
     /// 探索値と対局結果を混合する比率。
@@ -48,7 +46,6 @@ struct Metadata {
     architecture: String,
     feature_set: String,
     rules: String,
-    loss: LossKind,
     progress: crate::nnue::train::Progress,
 }
 
@@ -82,7 +79,7 @@ impl Checkpoint {
     }
     /// 名前、型、形状を固定した無圧縮NPZへ保存する。
     /// weights、m、vの各接頭辞でParameterの全配列をf32の行優先で記録する。
-    /// メタデータには構造、特徴集合、規則、損失関数と進捗を記録する。残りの設定と更新数は数値配列に保存する。
+    /// メタデータは構造、特徴集合、規則を持ち、残りの設定と更新数は数値配列に保存する。
     pub fn encode(&self, output: impl std::io::Write) -> Result<()> {
         self.validate()?;
         let s = &self.settings;
@@ -96,7 +93,6 @@ impl Checkpoint {
                     .arch_name()
                     .into(),
                 rules: s.rules.to_string(),
-                loss: s.loss,
                 progress: self.progress.clone(),
             },
         )?;
@@ -143,10 +139,10 @@ impl Checkpoint {
         {
             return Err(Error::Invalid("checkpoint architecture, features or width"));
         }
-        let teacher_scale = r.scalar("teacher_scale")?;
-        let fv_scale = r.scalar::<u64>("fv_scale")?;
-        let divisor = i32::try_from(fv_scale).map_err(|_| Error::OutputScale(fv_scale as f64))?;
-        let scale = Scale::new(teacher_scale, divisor)?;
+        let scale = Scale::new(r.scalar("teacher_scale")?)?;
+        if r.scalar::<u64>("fv_scale")? != scale.divisor() as u64 {
+            return Err(Error::Invalid("checkpoint output divisor"));
+        }
         let rules = Rules::from_codes(
             &parse_rule_set(&meta.rules).map_err(|_| Error::Invalid("checkpoint rules"))?,
         )
@@ -184,7 +180,6 @@ impl Checkpoint {
             optimizer: AdamW { m, v, step, config },
             settings: Settings {
                 scale,
-                loss: meta.loss,
                 rules,
                 lambda,
                 seed,

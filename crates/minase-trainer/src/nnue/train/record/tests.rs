@@ -1,5 +1,5 @@
 use super::*;
-use crate::nnue::train::{Args, store::DatasetInfo};
+use crate::nnue::train::store::DatasetInfo;
 use crate::{
     nn::checkpoint::{Configuration, MismatchField},
     test_support::{TempDir, nnue_args, two_games},

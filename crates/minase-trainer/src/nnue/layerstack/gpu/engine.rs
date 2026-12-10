@@ -7,7 +7,7 @@ use super::*;
 use crate::nnue::{
     data::{BatchSlot, FEATURE_COLUMNS, FeatureSet, max_segment_count},
     gpu::{HostRing, device::pinned_zeros, ring::DeviceInput},
-    layerstack::{Forward, LossKind, Scale},
+    layerstack::{Forward, Scale},
     reference::Validation,
 };
 use cudarc::driver::{PinnedHostSlice, PushKernelArg};
@@ -81,9 +81,10 @@ impl ForwardBuffers {
         &mut self,
         device: &Device,
         k: &Kernels,
-        (weights, scale, loss): (&CudaSlice<f32>, Scale, LossKind),
+        weights: &CudaSlice<f32>,
         input: &DeviceInput,
         targets: &CudaSlice<f32>,
+        scale: Scale,
     ) -> Result<()> {
         let (h, rows, columns, p, n) = (
             H as u32,
@@ -108,7 +109,6 @@ impl ForwardBuffers {
         }
         let ratio = scale.ratio();
         let output_scale = scale.output();
-        let loss_kind = loss as u32;
         let mut args = device.compute.launch_builder(&k.statistics);
         args.arg(&self.values)
             .arg(targets)
@@ -118,7 +118,6 @@ impl ForwardBuffers {
             .arg(&h)
             .arg(&ratio)
             .arg(&output_scale)
-            .arg(&loss_kind)
             .arg(&mut self.nonfinite);
         // SAFETY: all inputs cover n positions; each block writes one distinct
         // partial, within ceil(capacity/128)*14. All 128 lanes reach barriers.
@@ -205,15 +204,15 @@ impl BackwardBuffers {
         &mut self,
         device: &Device,
         k: &Kernels,
-        (weights, scale, loss): (&CudaSlice<f32>, Scale, LossKind),
+        model: (&CudaSlice<f32>, Scale),
         input: &DeviceInput,
         targets: &CudaSlice<f32>,
         f: &mut ForwardBuffers,
     ) -> Result<()> {
         let (h, rows, n, columns, p) =
             (H as u32, ROWS as u32, input.len as u32, HEAD as u32, 1_u32);
+        let (weights, scale) = model;
         let ratio = scale.ratio();
-        let loss_kind = loss as u32;
         let mut args = device.compute.launch_builder(&k.backward);
         args.arg(weights)
             .arg(&f.values)
@@ -223,7 +222,6 @@ impl BackwardBuffers {
             .arg(&h)
             .arg(&rows)
             .arg(&ratio)
-            .arg(&loss_kind)
             .arg(&mut f.nonfinite);
         // SAFETY: a block owns BACKWARD values for a validated position; every
         // input covers n positions and the kernel matches the fixed parameter layout.
@@ -316,17 +314,10 @@ pub(crate) struct Evaluator {
     targets: Targets,
     ring: HostRing,
     scale: Scale,
-    loss: LossKind,
     capacity: usize,
 }
 impl Evaluator {
-    pub fn new(
-        device: Device,
-        weights: &Parameters,
-        scale: Scale,
-        loss: LossKind,
-        n: usize,
-    ) -> Result<Self> {
+    pub fn new(device: Device, weights: &Parameters, scale: Scale, n: usize) -> Result<Self> {
         capacity(n)?;
         Ok(Self {
             kernels: Kernels::new(&device)?,
@@ -336,7 +327,6 @@ impl Evaluator {
             ring: HostRing::new(&device, FeatureSet::A, n)?,
             device,
             scale,
-            loss,
             capacity: n,
         })
     }
@@ -350,9 +340,10 @@ impl Evaluator {
         self.buffers.launch(
             &self.device,
             &self.kernels,
-            (&self.weights, self.scale, self.loss),
+            &self.weights,
             self.ring.input(&ticket)?,
             &self.targets.values,
+            self.scale,
         )?;
         self.ring.finish(ticket)?;
         Ok(())

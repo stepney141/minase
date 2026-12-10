@@ -3,7 +3,7 @@ use crate::{
     data::Lookahead,
     nnue::{
         data::MAX_BATCH_SIZE,
-        layerstack,
+        layerstack::Scale,
         options::{DeviceKind, TrainingOptions},
         schedule::LrSchedule,
     },
@@ -119,9 +119,7 @@ impl Args {
         }
         self.training.validate()?;
         self.lr_schedule.validate()?;
-        if !self.teacher_cp_per_logit.is_finite() || self.teacher_cp_per_logit <= 0.0 {
-            return Err(layerstack::Error::TeacherScale(self.teacher_cp_per_logit).into());
-        }
+        Scale::new(self.teacher_cp_per_logit)?;
         self.parsed_rules()?;
         if self.data.is_empty() {
             return Err(Error::Invalid("--data requires at least one file").into());
@@ -186,17 +184,6 @@ impl Args {
 
     pub(super) fn workers(&self) -> Result<usize> {
         crate::nnue::options::workers(self.threads)
-    }
-}
-
-/// 共通の学習条件に加え、構造固有の引数も学習記録へ保存する。
-pub(crate) trait RunArgs: Serialize {
-    fn base(&self) -> &Args;
-}
-
-impl RunArgs for Args {
-    fn base(&self) -> &Args {
-        self
     }
 }
 

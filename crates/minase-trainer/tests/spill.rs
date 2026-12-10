@@ -701,7 +701,7 @@ fn expired_deadline_abandons_the_distribution_and_a_later_epoch_restarts_it() {
 #[derive(Parser)]
 struct TrainArguments {
     #[command(flatten)]
-    args: minase_trainer::nnue::layerstack::commands::TrainArgs,
+    args: minase_trainer::nnue::train::Args,
 }
 
 /// `nnue train`を`--device cpu`の小さな学習として準備する。
@@ -718,11 +718,7 @@ impl Training {
     fn path(&self, name: &str) -> String {
         self.data.temp.join(name).to_str().unwrap().to_owned()
     }
-    fn args(
-        &self,
-        output: &str,
-        extra: &[&str],
-    ) -> minase_trainer::nnue::layerstack::commands::TrainArgs {
+    fn args(&self, output: &str, extra: &[&str]) -> minase_trainer::nnue::train::Args {
         let fixed = [
             "minase-trainer".to_owned(),
             "--rules".into(),
@@ -733,8 +729,6 @@ impl Training {
             self.path(output),
             "--teacher-cp-per-logit".into(),
             "1072.65".into(),
-            "--fv-scale".into(),
-            "8".into(),
             "--lambda".into(),
             "0.75".into(),
             "--device".into(),

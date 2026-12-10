@@ -4,14 +4,12 @@ use common::Fixture;
 use minase_core::{Color, Position};
 use minase_trainer::nnue::{
     data::{BatchSlot, FeatureSet, build_targets},
-    layerstack::{
-        AdamW, Features, LossKind, OptimizerConfig, Parameter, Parameters, Scale, train_batch,
-    },
+    layerstack::{AdamW, Features, OptimizerConfig, Parameter, Parameters, Scale, train_batch},
 };
 
 #[test]
 fn cpu_batch_uses_existing_teacher_mixture_and_scale_ratio() {
-    let scale = Scale::new(1072.65, 8).unwrap();
+    let scale = Scale::new(1072.65).unwrap();
     let fixture = Fixture::new(&[Position::initial(); 1]);
     let batch = fixture.batch(FeatureSet::A, &[0]);
     let mut weights = Parameters::zeros();
@@ -24,16 +22,7 @@ fn cpu_batch_uses_existing_teacher_mixture_and_scale_ratio() {
     assert_eq!(target, expected_target);
     let probability = 1.0 / (1.0 + (-1016.0_f64 * 0.25 / 1072.65).exp());
     let expected_loss = (probability - f64::from(expected_target)).powi(2);
-    let actual = train_batch(
-        &mut weights,
-        &mut optimizer,
-        scale,
-        LossKind::Mse,
-        &batch,
-        lambda,
-        0.5,
-    )
-    .unwrap();
+    let actual = train_batch(&mut weights, &mut optimizer, scale, &batch, lambda, 0.5).unwrap();
     assert!((actual - expected_loss).abs() < 1e-15);
     assert_eq!(optimizer.step, 1);
     assert!(weights[Parameter::L3Bias][0] > 0.25);
@@ -46,7 +35,6 @@ fn cpu_batch_uses_existing_teacher_mixture_and_scale_ratio() {
         optimizer,
         settings: minase_trainer::nnue::layerstack::Settings {
             scale,
-            loss: LossKind::Mse,
             rules: minase_core::rules::Rules::JCSA,
             lambda,
             seed: 0,

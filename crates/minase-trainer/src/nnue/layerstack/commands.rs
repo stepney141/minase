@@ -9,34 +9,11 @@ use crate::nnue::{
     options::{DeviceKind, TrainingOptions},
     train,
 };
-use serde::Serialize;
 use serde_json::{Value, json};
 use std::path::PathBuf;
 
 pub(crate) const ATOL: f64 = 1e-6;
 pub(crate) const RTOL: f64 = 1e-5;
-
-/// LayerStackの学習条件。
-#[derive(Clone, Debug, clap::Args, Serialize)]
-pub struct TrainArgs {
-    /// 構造に共通する学習条件。
-    #[command(flatten)]
-    #[serde(flatten)]
-    pub base: train::Args,
-    /// 整数出力をセンチポーンに戻す正の除数。
-    #[arg(long)]
-    pub fv_scale: i32,
-    /// 学習と検証に用いる損失関数。
-    #[arg(long, value_enum, default_value_t = LossKind::Mse)]
-    pub loss: LossKind,
-}
-
-impl train::RunArgs for TrainArgs {
-    fn base(&self) -> &train::Args {
-        &self.base
-    }
-}
-
 #[derive(Clone, clap::Args)]
 /// CPU/CUDA一致検査の条件。
 pub struct CheckArgs {
@@ -49,12 +26,6 @@ pub struct CheckArgs {
     #[arg(long)]
     /// 教師の勝率尺度、cp/ロジット。
     pub teacher_cp_per_logit: f64,
-    /// 整数出力をセンチポーンに戻す正の除数。
-    #[arg(long)]
-    pub fv_scale: i32,
-    /// 照合する損失関数。
-    #[arg(long, value_enum, default_value_t = LossKind::Mse)]
-    pub loss: LossKind,
     #[command(flatten)]
     /// 学習率、重み減衰と教師の混合比。
     pub training: TrainingOptions,
@@ -98,7 +69,7 @@ fn compare(report: &mut [f64; 3], actual: f64, expected: f64) -> train::Result<(
 /// 前進、検証、連続更新の重みと両モーメントを照合する。
 pub fn check(args: CheckArgs) -> train::Result<Value> {
     args.training.validate()?;
-    let scale = Scale::new(args.teacher_cp_per_logit, args.fv_scale)?;
+    let scale = Scale::new(args.teacher_cp_per_logit)?;
     let batch = synthetic_batch(FeatureSet::A, args.batch, args.seed)?;
     let features = Features::from_batch(&batch)?;
     let targets = crate::nnue::data::build_targets(
@@ -109,7 +80,7 @@ pub fn check(args: CheckArgs) -> train::Result<Value> {
     let mut weights = Parameters::initialize(args.seed, scale);
     let mut optimizer = AdamW::new(args.training.optimizer())?;
     let device = Device::new(0)?;
-    let mut evaluator = Evaluator::new(device.clone(), &weights, scale, args.loss, args.batch)?;
+    let mut evaluator = Evaluator::new(device.clone(), &weights, scale, args.batch)?;
     let validation_device_bytes = evaluator.device_bytes()?;
     let actual = evaluator.evaluate(&batch, &targets)?;
     let mut report = [0.0; 3];
@@ -122,8 +93,7 @@ pub fn check(args: CheckArgs) -> train::Result<Value> {
             compare(&mut report, actual, expected)?;
         }
     }
-    let (expected, lower, upper) =
-        super::trainer::validation(&weights, scale, args.loss, &batch, &targets)?;
+    let (expected, lower, upper) = super::trainer::validation(&weights, scale, &batch, &targets)?;
     for (actual, expected) in actual
         .validation
         .sums()
@@ -139,17 +109,10 @@ pub fn check(args: CheckArgs) -> train::Result<Value> {
         compare(&mut report, actual, expected)?;
     }
     drop(evaluator);
-    let mut step = Step::new(
-        device.clone(),
-        &weights,
-        &optimizer,
-        scale,
-        args.loss,
-        args.batch,
-    )?;
+    let mut step = Step::new(device.clone(), &weights, &optimizer, scale, args.batch)?;
     let mut ring = HostRing::new(&device, FeatureSet::A, args.batch)?;
     for _ in 0..3 {
-        let (loss, gradients) = backward(&weights, scale, args.loss, &features, &targets)?;
+        let (loss, gradients) = backward(&weights, scale, &features, &targets)?;
         optimizer.update(&mut weights, &gradients, 1.0)?;
         let ticket = ring.upload(&batch)?;
         let actual = step.enqueue(&mut ring, &ticket, &targets, 1.0)?.collect()?;
@@ -234,9 +197,7 @@ mod tests {
         let report = super::check(super::CheckArgs {
             batch,
             seed: 71,
-            teacher_cp_per_logit: 1039.58,
-            fv_scale: 11,
-            loss: super::LossKind::Kl,
+            teacher_cp_per_logit: 1072.65,
             training: crate::nnue::options::TrainingOptions::new(0.75),
         })
         .unwrap();

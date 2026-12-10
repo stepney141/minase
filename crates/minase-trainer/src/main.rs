@@ -69,7 +69,7 @@ enum NnueCommand {
 }
 #[derive(Subcommand)]
 enum TrainCommand {
-    Layerstack(Box<minase_trainer::nnue::layerstack::commands::TrainArgs>),
+    Layerstack(Box<minase_trainer::nnue::train::Args>),
     Simple(Box<minase_trainer::nnue::train::Args>),
 }
 #[derive(Subcommand)]

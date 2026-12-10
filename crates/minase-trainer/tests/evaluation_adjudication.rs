@@ -6,10 +6,7 @@ use minase::training::records::{
 use minase_core::{Color, Game, Position, Rules};
 use minase_trainer::{
     data::{self, CalibrateArgs, Dataset},
-    nnue::{
-        layerstack::{commands::TrainArgs, trainer::run},
-        train,
-    },
+    nnue::{layerstack::trainer::run, train},
 };
 use std::{
     fs,
@@ -162,10 +159,10 @@ fn evaluation_adjudication_enters_dataset_calibration_and_validation_with_check_
 #[derive(Parser)]
 struct TrainCommand {
     #[command(flatten)]
-    args: TrainArgs,
+    args: train::Args,
 }
 
-fn training_args(data: &Path, output: &Path) -> TrainArgs {
+fn training_args(data: &Path, output: &Path) -> train::Args {
     TrainCommand::parse_from([
         "train",
         "--data",
@@ -174,8 +171,6 @@ fn training_args(data: &Path, output: &Path) -> TrainArgs {
         "LISHOGI",
         "--teacher-cp-per-logit",
         "679.03",
-        "--fv-scale",
-        "12",
         "--output-dir",
         output.to_str().unwrap(),
         "--device",

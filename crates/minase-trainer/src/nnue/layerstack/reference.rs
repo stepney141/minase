@@ -1,8 +1,7 @@
 use super::model::{HALF, canonical, unit};
 use crate::nnue::layerstack::input::decode_a_feature;
 
-use super::{Error, H, LossKind, Parameter as P, Parameters, Result, Scale};
-use crate::nn::bce_with_logits;
+use super::{Error, H, Parameter as P, Parameters, Result, Scale};
 use crate::nnue::data::{BatchSlot, FEATURE_COLUMNS, FeatureSet, SENTINEL};
 use minase::eval::features::active_features_for;
 const FEATURE_COUNT: usize = FeatureSet::A.spec().dimensions();
@@ -100,21 +99,6 @@ fn sigmoid(x: f64) -> f64 {
     1.0 / (1.0 + (-x).exp())
 }
 
-pub(super) fn position_loss(kind: LossKind, logit: f64, target: f64) -> f64 {
-    match kind {
-        LossKind::Mse => (sigmoid(logit) - target).powi(2),
-        LossKind::Kl => {
-            let entropy = if target <= 0.0 || target >= 1.0 {
-                0.0
-            } else {
-                -target * target.ln() - (1.0 - target) * (-target).ln_1p()
-            };
-            // エントロピーを引く際に生じる負の丸め誤差を除く。
-            (bce_with_logits(logit, target) - entropy).clamp(0.0, f64::INFINITY)
-        }
-    }
-}
-
 /// 有限なパラメータを検査して、GPUと同じ単精度の演算順で1局面を計算する。
 pub fn forward(params: &Parameters, features: &Features) -> Result<Forward> {
     params.validate()?;
@@ -206,38 +190,27 @@ fn check_batch(features: &[Features], targets: &[f32]) -> Result<()> {
     }
     Ok(())
 }
-/// バッチの平均損失。教師値はbuild_targetsと同じ混合式であらかじめ構築する。
-pub fn loss(
-    w: &Parameters,
-    scale: Scale,
-    kind: LossKind,
-    features: &[Features],
-    targets: &[f32],
-) -> Result<f64> {
+/// 平均二乗誤差。教師値は既存のbuild_targetsと同じ混合式であらかじめ構築する。
+pub fn loss(w: &Parameters, scale: Scale, features: &[Features], targets: &[f32]) -> Result<f64> {
     w.validate()?;
     check_batch(features, targets)?;
     Ok(features
         .iter()
         .zip(targets)
         .map(|(f, r)| {
-            position_loss(
-                kind,
-                scale.ratio() * forward_validated(w, f).output,
-                f64::from(*r),
-            )
+            (sigmoid(scale.ratio() * forward_validated(w, f).output) - f64::from(*r)).powi(2)
         })
         .sum::<f64>()
         / features.len() as f64)
 }
 
-/// 損失と出力に関する勾配は倍精度、後段から入力側への勾配はGPUと同じ単精度で計算する。
+/// 局面ごとの積とδはGPUと同じ単精度の演算順で計算する。
 /// 局面方向の和は倍精度で累算し、最後にf32へ丸める。
 /// 後段の重みの勾配はバッチ全体で1組だけ保持し、局面数倍の配列は確保しない。
 /// CReLUの境界の微分は0であり、鏡映共有の勾配は平均せず加算する。
 pub fn backward(
     w: &Parameters,
     scale: Scale,
-    kind: LossKind,
     features: &[Features],
     targets: &[f32],
 ) -> Result<(f64, Parameters)> {
@@ -245,20 +218,16 @@ pub fn backward(
     check_batch(features, targets)?;
     let mut gradients: [Vec<f64>; 11] = P::ALL.map(|p| vec![0.0; p.count()]);
     let mut total_loss = 0.0;
-    let ratio = scale.ratio();
-    let n = targets.len() as f64;
     for (features, &target) in features.iter().zip(targets) {
         let f = forward_validated(w, features);
-        let logit = ratio * f.output;
-        let target = f64::from(target);
-        let sigma = sigmoid(logit);
-        let difference = sigma - target;
-        total_loss += position_loss(kind, logit, target);
-        let grad = match kind {
-            LossKind::Mse => 2.0 / n * difference * sigma * (1.0 - sigma),
-            LossKind::Kl => difference / n,
-        };
-        let gy = (grad * ratio) as f32;
+        let sigma = sigmoid(scale.ratio() * f.output);
+        total_loss += (sigma - f64::from(target)).powi(2);
+        // sigmoidと尺度の計算はCUDAと同じf64で行い、g_Yをf32へ丸める。
+        let gy = (2.0 / targets.len() as f64
+            * (sigma - f64::from(target))
+            * sigma
+            * (1.0 - sigma)
+            * scale.ratio()) as f32;
         let mut add = |p: P, i: usize, value: f32| {
             gradients[p as usize][i] += f64::from(value);
         };
@@ -321,7 +290,7 @@ pub fn backward(
         }
     }
     result.validate()?;
-    Ok((total_loss / n, result))
+    Ok((total_loss / targets.len() as f64, result))
 }
 
 /// 既存の教師混合処理を使い、A型バッチを1回更新する。予定から受け取る倍率を適用する。
@@ -329,7 +298,6 @@ pub fn train_batch(
     w: &mut Parameters,
     optimizer: &mut super::AdamW,
     scale: Scale,
-    kind: LossKind,
     batch: &BatchSlot,
     lambda: f64,
     multiplier: f64,
@@ -344,7 +312,7 @@ pub fn train_batch(
         &[lambda],
     )
     .map_err(crate::nnue::data::Error::from)?;
-    let (loss, gradients) = backward(w, scale, kind, &features, &targets)?;
+    let (loss, gradients) = backward(w, scale, &features, &targets)?;
     optimizer.update(w, &gradients, multiplier)?;
     Ok(loss)
 }

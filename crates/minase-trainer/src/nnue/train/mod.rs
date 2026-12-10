@@ -41,7 +41,6 @@ use crate::{
     nnue::data::{BatchSlot, FeatureSet},
 };
 pub use args::Args;
-pub(crate) use args::RunArgs;
 pub(crate) use backend::{TrainerBackend, Validation};
 pub use record::SuperbatchRecord;
 use record::{append_resume, append_superbatch, configuration, reconcile_log, write_json};
@@ -203,10 +202,10 @@ struct Session<B> {
 }
 
 impl<B: TrainerBackend> Session<B> {
-    fn new<A: RunArgs>(
-        arguments: A,
+    fn new(
+        args: Args,
         architecture: Value,
-        initialize: impl FnOnce(&A, Progress) -> Result<(B, Progress)>,
+        initialize: impl FnOnce(&Args, Progress) -> Result<(B, Progress)>,
     ) -> Result<Self> {
         #[expect(
             clippy::disallowed_methods,
@@ -218,10 +217,9 @@ impl<B: TrainerBackend> Session<B> {
             reason = "NNUE学習を再開した日時を記録する"
         )]
         let resumed_at = SystemTime::now();
-        let args = arguments.base();
         args.validate()?;
         let workers = args.workers()?;
-        let mut dataset = Store::open(args, workers)?;
+        let mut dataset = Store::open(&args, workers)?;
         if dataset.training_count() == 0 || dataset.validation_count() == 0 {
             return Err(
                 Error::Invalid("training and validation sets must both be nonempty").into(),
@@ -239,13 +237,8 @@ impl<B: TrainerBackend> Session<B> {
         let mut dataset_info = store::DatasetInfo::from(&dataset);
         dataset_info.subsample = selection.summary.as_ref();
         let teacher_cp_per_logit = vec![args.teacher_cp_per_logit; dataset_info.classes.len()];
-        let mut config = configuration(
-            &arguments,
-            workers,
-            dataset_info,
-            architecture,
-            steps_per_epoch,
-        )?;
+        let mut config =
+            configuration(&args, workers, dataset_info, architecture, steps_per_epoch)?;
         let expected = crate::nn::checkpoint::Configuration::from_document(&config)?;
         let initial_progress = Progress {
             completed_superbatches: 0,
@@ -276,7 +269,7 @@ impl<B: TrainerBackend> Session<B> {
             }
             None
         };
-        let (backend, progress) = initialize(&arguments, initial_progress)?;
+        let (backend, progress) = initialize(&args, initial_progress)?;
         progress.validate()?;
         progress.config.check(&expected)?;
         if progress.completed_superbatches > args.superbatches.get()
@@ -317,7 +310,7 @@ impl<B: TrainerBackend> Session<B> {
         let previous_elapsed = progress.elapsed_seconds;
         let memory = backend.memory()?;
         let mut session = Self {
-            args: args.clone(),
+            args,
             workers,
             dataset: Arc::new(dataset),
             selection,
@@ -343,7 +336,7 @@ impl<B: TrainerBackend> Session<B> {
             append_resume(
                 &session.args.output_dir.join("config.json"),
                 &mut saved,
-                &arguments,
+                &session.args,
                 session.workers,
                 session.progress.completed_superbatches,
                 resumed_at,
@@ -930,10 +923,10 @@ fn validate_batches<T>(
 
 /// 指定デバイスで検証と更新を行い、停止条件に達したら採用する重みを書き出す。
 /// 学習ループ中のエラーでは、最後に確定したsuperbatch数と更新回数を報告する。
-pub(crate) fn run_with<B: TrainerBackend, A: RunArgs>(
-    args: A,
+pub(crate) fn run_with<B: TrainerBackend>(
+    args: Args,
     architecture: Value,
-    initialize: impl FnOnce(&A, Progress) -> Result<(B, Progress)>,
+    initialize: impl FnOnce(&Args, Progress) -> Result<(B, Progress)>,
 ) -> Result<Summary> {
     let mut session = Session::new(args, architecture, initialize)?;
     if let Err(error) = session.train() {
@@ -970,7 +963,7 @@ mod tests {
         data::{SpillStore, is_validation},
         nnue::{
             data::build_targets,
-            layerstack::{Checkpoint, LossKind, commands::TrainArgs, trainer::Trainer},
+            layerstack::{Checkpoint, trainer::Trainer},
             options::{DeviceKind, TrainingOptions},
             schedule::LrSchedule,
         },
@@ -1083,16 +1076,7 @@ mod tests {
             threads: Some(1),
             resume: None,
         };
-        Session::new(
-            TrainArgs {
-                base: args,
-                fv_scale: 8,
-                loss: LossKind::Mse,
-            },
-            json!({"kind": "LayerStack"}),
-            Trainer::new,
-        )
-        .unwrap()
+        Session::new(args, json!({"kind": "LayerStack"}), Trainer::new).unwrap()
     }
 
     #[test]

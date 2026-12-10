@@ -11,9 +11,6 @@ struct Layout {
 // Backward: da[2H], dy[16], du[32], gY. No per-position weight gradients.
 __device__ float clip(float x) { return fminf(1.0f, fmaxf(0.0f, x)); }
 __device__ float deriv(float x) { return x > 0.0f && x < 1.0f ? 1.0f : 0.0f; }
-// Match the discriminants and argument size of the Rust LossKind.
-enum class LossKind : unsigned { Mse = 0, Kl = 1 };
-__device__ double sigmoid(double logit) { return 1.0 / (1.0 + exp(-logit)); }
 __device__ float warp_sum(float x) {
     for (unsigned d = 16; d; d /= 2) x += __shfl_down_sync(0xffffffffu, x, d);
     return x;
@@ -108,7 +105,7 @@ extern "C" __global__ void ls_forward(
 extern "C" __global__ void ls_statistics(
     const float* forward, const float* targets, const unsigned char* outcomes,
     double* partials, unsigned B, unsigned H, double ratio, double output_scale,
-    LossKind loss_kind, unsigned* nonfinite) {
+    unsigned* nonfinite) {
     unsigned b = blockIdx.x * 128 + threadIdx.x, column = blockIdx.y;
     __shared__ double scratch[128];
     double value = 0;
@@ -117,18 +114,8 @@ extern "C" __global__ void ls_statistics(
         const float* y = a + 3 * H; const float* u = y + 46;
         double output = u[35];
         if (column == 0) {
-            double logit = ratio * output;
-            double target = targets[b];
-            if (loss_kind == LossKind::Mse) {
-                double difference = sigmoid(logit) - target;
-                value = difference * difference;
-            } else {
-                double entropy = target <= 0.0 || target >= 1.0 ? 0.0
-                    : -target * log(target) - (1.0 - target) * log1p(-target);
-                value = fmax(logit, 0.0) - logit * target + log1p(exp(-fabs(logit))) - entropy;
-                // Roundoff in the entropy subtraction can make the result negative.
-                if (value < 0.0) value = 0.0;
-            }
+            double difference = 1.0 / (1.0 + exp(-ratio * output)) - targets[b];
+            value = difference * difference;
         } else if (column == 1) value = outcomes[b] != 1 && ((output > 0) == (outcomes[b] == 2));
         else if (column == 2) value = outcomes[b] != 1;
         else if (column == 3) value = (double)u[32] * output_scale;

@@ -163,7 +163,7 @@ mod tests {
     #[test]
     fn reads_both_architectures_and_rejects_malformed_inputs() {
         use crate::nnue::layerstack::{Parameters, Scale, export};
-        let scale = Scale::new(679.03, 12).unwrap();
+        let scale = Scale::new(679.03).unwrap();
         let bytes = export(&Parameters::initialize(7, scale), scale).unwrap();
         let net = IntegerNetwork::decode(&bytes).unwrap();
         assert_eq!(net.width(), 256);

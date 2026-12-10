@@ -5,9 +5,9 @@ mod removal_contract;
 use clap::Parser;
 use common::training::{document, logs};
 use minase_trainer::nnue::{
-    layerstack::{Checkpoint, LossKind, Parameter, commands::TrainArgs, trainer::run},
+    layerstack::{Checkpoint, Parameter, trainer::run},
     options::DeviceKind,
-    train::Error,
+    train::{Args, Error},
 };
 use serde_json::Value;
 use std::{
@@ -19,7 +19,7 @@ use std::{
 #[derive(Parser)]
 struct Parsed {
     #[command(flatten)]
-    args: TrainArgs,
+    args: Args,
 }
 fn argv() -> Vec<&'static str> {
     vec![
@@ -32,8 +32,6 @@ fn argv() -> Vec<&'static str> {
         "L0,P0,R1,E0",
         "--teacher-cp-per-logit",
         "1072.65",
-        "--fv-scale",
-        "8",
         "--lambda",
         "0.75",
         "--superbatches",
@@ -73,23 +71,23 @@ impl Fixture {
         fs::write(fixture.0.join("data.mnsd"), records).unwrap();
         fixture
     }
-    fn args(&self, output: &str, superbatches: u64) -> TrainArgs {
+    fn args(&self, output: &str, superbatches: u64) -> Args {
         let mut a = Parsed::parse_from(argv()).args;
-        a.base.data = vec![self.0.join("data.mnsd")];
-        a.base.output_dir = self.0.join(output);
-        a.base.device = DeviceKind::Cpu;
-        a.base.threads = Some(1);
-        a.base.batch = 17;
-        a.base.validation_sample = 5;
-        a.base.superbatches = superbatches.try_into().unwrap();
+        a.data = vec![self.0.join("data.mnsd")];
+        a.output_dir = self.0.join(output);
+        a.device = DeviceKind::Cpu;
+        a.threads = Some(1);
+        a.batch = 17;
+        a.validation_sample = 5;
+        a.superbatches = superbatches.try_into().unwrap();
         a
     }
 
-    fn small_args(&self, output: &str, superbatches: u64) -> TrainArgs {
+    fn small_args(&self, output: &str, superbatches: u64) -> Args {
         let mut args = self.args(output, superbatches);
-        args.base.batch = 1;
-        args.base.batches_per_superbatch = 1.try_into().unwrap();
-        args.base.validation_sample = 2;
+        args.batch = 1;
+        args.batches_per_superbatch = 1.try_into().unwrap();
+        args.validation_sample = 2;
         args
     }
 }
@@ -155,7 +153,6 @@ fn required_arguments_and_numeric_domains_are_checked_before_input() {
         "--output-dir",
         "--rules",
         "--teacher-cp-per-logit",
-        "--fv-scale",
         "--lambda",
         "--superbatches",
         "--validation-superbatches",
@@ -170,24 +167,23 @@ fn required_arguments_and_numeric_domains_are_checked_before_input() {
         );
     }
     let mut args = Parsed::parse_from(argv()).args;
-    args.base.teacher_cp_per_logit = 0.0;
+    args.teacher_cp_per_logit = 0.0;
     assert!(matches!(
-        args.base
-            .validate()
+        args.validate()
             .unwrap_err()
             .downcast_ref::<minase_trainer::nnue::layerstack::Error>(),
         Some(minase_trainer::nnue::layerstack::Error::TeacherScale(0.0))
     ));
     for hours in [0.0, -1.0, 24.1, f64::INFINITY] {
-        args.base.time_limit_hours = hours;
-        assert!(args.base.validate().is_err());
+        args.time_limit_hours = hours;
+        assert!(args.validate().is_err());
     }
     let args = Parsed::parse_from(argv()).args;
-    assert_eq!(args.base.batch, 16384);
-    assert_eq!(args.base.training.lr_ft, 0.001);
-    assert_eq!(args.base.training.lr_head, 0.001);
-    assert_eq!(args.base.training.weight_decay_ft, 0.0);
-    assert_eq!(args.base.training.weight_decay_head, 0.0);
+    assert_eq!(args.batch, 16384);
+    assert_eq!(args.training.lr_ft, 0.001);
+    assert_eq!(args.training.lr_head, 0.001);
+    assert_eq!(args.training.weight_decay_ft, 0.0);
+    assert_eq!(args.training.weight_decay_head, 0.0);
 }
 #[test]
 fn invalid_teacher_scale_exits_before_reading_input() {
@@ -219,18 +215,18 @@ fn validation_exports_best_weights_even_when_training_moves_farther() {
     let mut args = f.small_args("opposed", 5);
     let board = Position::initial();
     write_small_teacher(
-        &args.base.data[0],
+        &args.data[0],
         "JCSA",
         &[(0, &board, 2000), (4, &board, -2000)],
     );
-    args.base.training.lambda = 1.0;
-    args.base.validation_patience = Some(2.try_into().unwrap());
+    args.training.lambda = 1.0;
+    args.validation_patience = Some(2.try_into().unwrap());
     let result = run(args.clone()).unwrap();
     assert_eq!(result.selected_superbatch, Some(1));
     assert_eq!(result.completed_superbatches, 3);
-    let network = fs::read(args.base.output_dir.join("nnue.bin")).unwrap();
+    let network = fs::read(args.output_dir.join("nnue.bin")).unwrap();
     let quantized = |name| {
-        let saved = Checkpoint::read(args.base.output_dir.join(name)).unwrap();
+        let saved = Checkpoint::read(args.output_dir.join(name)).unwrap();
         export(&saved.parameters, saved.settings.scale).unwrap()
     };
     assert_eq!(network, quantized("best.npz"));
@@ -238,57 +234,33 @@ fn validation_exports_best_weights_even_when_training_moves_farther() {
 }
 #[test]
 fn cpu_records_initial_validation_planned_updates_and_tatara_export() {
-    use minase_core::{Color, Position};
-    use minase_trainer::nnue::layerstack::{Features, Parameters, Scale, export, forward};
+    use minase_core::Position;
+    use minase_trainer::nnue::layerstack::export;
     let f = Fixture::empty();
-    let mut args = f.small_args("run", 2);
-    args.base.teacher_cp_per_logit = 1039.58;
-    args.fv_scale = 11;
-    args.loss = LossKind::Kl;
+    let args = f.small_args("run", 2);
     let board = Position::initial();
-    write_small_teacher(
-        &args.base.data[0],
-        "JCSA",
-        &[(0, &board, 120), (4, &board, 120)],
-    );
+    write_small_teacher(&args.data[0], "JCSA", &[(0, &board, 120), (4, &board, 120)]);
     let summary = run(args.clone()).unwrap();
     assert_eq!((summary.status, summary.completed_steps), ("candidate", 2));
-    let rows = logs(&args.base.output_dir);
+    let rows = logs(&args.output_dir);
     assert_eq!(
         rows.iter()
             .map(|row| row["total_steps"].as_u64().unwrap())
             .collect::<Vec<_>>(),
         [0, 1, 2]
     );
-    let scale = Scale::new(1039.58, 11).unwrap();
-    let weights = Parameters::initialize(args.base.seed, scale);
-    let output = forward(&weights, &Features::from_position(&board, Color::Black))
-        .unwrap()
-        .output;
-    let probability = 1.0 / (1.0 + (-(8128.0 / 11.0) * output / 1039.58).exp());
-    // The validation position is a draw with a teacher score of 120 cp and lambda = 0.75.
-    let target = f64::from((0.75 / (1.0 + (-120.0_f64 / 1039.58).exp()) + 0.125) as f32);
-    let expected_loss = target * (target / probability).ln()
-        + (1.0 - target) * ((1.0 - target) / (1.0 - probability)).ln();
-    let validation_loss = rows[0]["validation_loss"].as_f64().unwrap();
-    assert!((validation_loss - expected_loss).abs() <= 1e-12);
+    assert!(rows[0]["validation_loss"].is_number());
     assert_eq!(rows[0].get("train_loss"), Some(&Value::Null));
-    let config = document(args.base.output_dir.join("config.json"));
+    let config = document(args.output_dir.join("config.json"));
     assert_eq!(config["architecture"]["kind"], "LayerStack");
     assert_eq!(config["architecture"]["H"], 256);
-    assert_eq!(config["architecture"]["K_t"], 1039.58);
-    assert_eq!(config["architecture"]["m"], 11);
-    assert_eq!(config["architecture"]["K_o"], 8128.0 / 11.0);
-    for section in ["settings", "architecture", "arguments"] {
-        assert_eq!(config[section]["loss"], "kl", "{section}");
-    }
-    assert_eq!(config["settings"]["fv_scale"], 11);
-    assert_eq!(config["arguments"]["fv_scale"], 11);
-    let checkpoint = Checkpoint::read(args.base.output_dir.join("latest.npz")).unwrap();
-    assert_eq!(checkpoint.settings.loss, LossKind::Kl);
+    assert_eq!(config["architecture"]["K_t"], 1072.65);
+    assert_eq!(config["architecture"]["m"], 8);
+    assert_eq!(config["architecture"]["K_o"], 1016.0);
+    let checkpoint = Checkpoint::read(args.output_dir.join("latest.npz")).unwrap();
     assert_eq!(checkpoint.progress.completed_superbatches, 2);
     assert_eq!(
-        fs::read(args.base.output_dir.join("nnue.bin")).unwrap(),
+        fs::read(args.output_dir.join("nnue.bin")).unwrap(),
         export(&checkpoint.parameters, checkpoint.settings.scale).unwrap()
     );
     assert_eq!(summary.quantization.unwrap()["samples"], 1);
@@ -309,7 +281,7 @@ fn training_report_matches_selected_network_and_samples() {
     use serde_json::json;
     let f = Fixture::empty();
     let mut args = f.small_args("diagnosis", 2);
-    args.base.validation_patience = Some(1.try_into().unwrap());
+    args.validation_patience = Some(1.try_into().unwrap());
     let pieces = [
         (sq(0, 0), Black, King),
         (sq(11, 11), White, King),
@@ -322,7 +294,7 @@ fn training_report_matches_selected_network_and_samples() {
     // Seed 11 assigns games 4, 15 and 22 to validation. For sample seed 1
     // Floyd's draws are 0, 0 from bounds 2, 3; the collision selects index 2.
     write_small_teacher(
-        &args.base.data[0],
+        &args.data[0],
         "JCSA",
         &[
             (0, &training, 120),
@@ -333,7 +305,7 @@ fn training_report_matches_selected_network_and_samples() {
     );
     run(args.clone()).unwrap();
 
-    let latest_path = args.base.output_dir.join("latest.npz");
+    let latest_path = args.output_dir.join("latest.npz");
     let mut checkpoint = Checkpoint::read(&latest_path).unwrap();
     checkpoint.parameters = Parameters::zeros();
     checkpoint.optimizer = AdamW::new(checkpoint.settings.optimizer).unwrap();
@@ -351,12 +323,10 @@ fn training_report_matches_selected_network_and_samples() {
     checkpoint.progress.completed_superbatches = 1;
     checkpoint.progress.completed_steps = 1;
     checkpoint.optimizer.step = 1;
-    checkpoint
-        .write(args.base.output_dir.join("best.npz"))
-        .unwrap();
+    checkpoint.write(args.output_dir.join("best.npz")).unwrap();
     let expected_network = export(&checkpoint.parameters, checkpoint.settings.scale).unwrap();
 
-    let mut history = logs(&args.base.output_dir);
+    let mut history = logs(&args.output_dir);
     for (row, loss) in history.iter_mut().zip([0.8, 0.4, 0.7]) {
         row["validation_loss"] = json!(loss);
     }
@@ -364,24 +334,24 @@ fn training_report_matches_selected_network_and_samples() {
         .into_iter()
         .map(|row| row.to_string() + "\n")
         .collect::<String>();
-    fs::write(args.base.output_dir.join("training.jsonl"), history).unwrap();
+    fs::write(args.output_dir.join("training.jsonl"), history).unwrap();
 
     // Both the budget and patience have been reached at checkpoint 2.
-    args.base.resume = Some(args.base.output_dir.clone());
+    args.resume = Some(args.output_dir.clone());
     let summary = run(args.clone()).unwrap();
     assert_eq!(
         (summary.completed_steps, summary.selected_superbatch),
         (2, Some(1))
     );
     assert_eq!(summary.stopped_by, StopReason::ValidationPatience);
-    let saved = fs::read(args.base.output_dir.join("nnue.bin")).unwrap();
+    let saved = fs::read(args.output_dir.join("nnue.bin")).unwrap();
     assert!(
         saved == expected_network,
         "exported network did not match best.npz"
     );
     let selected = Network::decode(&saved).unwrap();
     assert!(selected.evaluate_for(&one, Black).unwrap() < 0);
-    let summary = document(args.base.output_dir.join("summary.json"));
+    let summary = document(args.output_dir.join("summary.json"));
     assert_eq!(summary["status"], "candidate");
     assert_eq!(summary["removal_sign"]["reversals"]["count"], 4);
     removal_contract::assert_report(
@@ -422,10 +392,10 @@ fn cpu_training_discards_the_tail_and_records_epochs() {
 
     let f = Fixture::new();
     let mut args = f.args("epochs", 3);
-    args.base.batch = 2;
-    args.base.validation_sample = 1;
-    args.base.lr_schedule = "constant:1".parse().unwrap();
-    args.base.batches_per_superbatch = 1.try_into().unwrap();
+    args.batch = 2;
+    args.validation_sample = 1;
+    args.lr_schedule = "constant:1".parse().unwrap();
+    args.batches_per_superbatch = 1.try_into().unwrap();
     let header = Header::new(
         "JCSA".into(),
         "1".repeat(40),
@@ -457,37 +427,32 @@ fn cpu_training_discards_the_tail_and_records_epochs() {
             .unwrap()
         })
         .collect();
-    fs::write(
-        &args.base.data[0],
-        common::mnsd::independent(header, &records),
-    )
-    .unwrap();
-    let dataset = Dataset::open(&args.base.data, None, 1.try_into().unwrap())
+    fs::write(&args.data[0], common::mnsd::independent(header, &records)).unwrap();
+    let dataset = Dataset::open(&args.data, None, 1.try_into().unwrap())
         .unwrap()
-        .with_lambda(args.base.training.lambda)
+        .with_lambda(args.training.lambda)
         .unwrap();
     assert_eq!(dataset.training_indices(), [0, 1, 2, 3, 5]);
     run(args.clone()).unwrap();
     // From the fixed SplitMix64/Fisher–Yates order: epoch 1 = [1,5,3,0,2],
     // epoch 2 = [2,0,5,3,1]. Record 2 is a discarded tail, not an extra update.
     let mut first = args.clone();
-    first.base.output_dir = f.0.join("one-update");
-    first.base.superbatches = 1.try_into().unwrap();
+    first.output_dir = f.0.join("one-update");
+    first.superbatches = 1.try_into().unwrap();
     run(first.clone()).unwrap();
-    let mut expected = Checkpoint::read(first.base.output_dir.join("latest.npz")).unwrap();
+    let mut expected = Checkpoint::read(first.output_dir.join("latest.npz")).unwrap();
     for indices in [[3, 0], [2, 0]] {
         let slot = BatchSlot::build(&dataset, FeatureSet::A, &indices).unwrap();
         let features = Features::from_batch(&slot).unwrap();
         let targets = build_targets(
             &slot,
-            &[args.base.teacher_cp_per_logit],
+            &[args.teacher_cp_per_logit],
             dataset.teacher_lambdas(),
         )
         .unwrap();
         let (_, gradient) = backward(
             &expected.parameters,
             expected.settings.scale,
-            expected.settings.loss,
             &features,
             &targets,
         )
@@ -497,17 +462,17 @@ fn cpu_training_discards_the_tail_and_records_epochs() {
             .update(&mut expected.parameters, &gradient, 1.0)
             .unwrap();
     }
-    let actual = Checkpoint::read(args.base.output_dir.join("latest.npz")).unwrap();
+    let actual = Checkpoint::read(args.output_dir.join("latest.npz")).unwrap();
     assert_eq!(actual.optimizer.step, 3);
     bits(&actual, &expected);
 
-    let rows = logs(&args.base.output_dir);
+    let rows = logs(&args.output_dir);
     assert_eq!(rows.len(), 4);
     assert_eq!(rows[2]["epochs"], 1.0);
     for row in &rows[1..] {
         assert_eq!(row["steps"], 1);
     }
-    let config = document(args.base.output_dir.join("config.json"));
+    let config = document(args.output_dir.join("config.json"));
     assert_eq!(config["preprocessing"]["updates_per_epoch"], 2);
 }
 
@@ -516,8 +481,8 @@ fn fewer_than_one_batch_after_subsampling_fails_before_creating_output() {
     let f = Fixture::new();
     let mut args = f.args("too-small", 1);
     // 間引き前は111局面、間引き後は55局面なので、間引き後にだけ1バッチに満たない。
-    args.base.batch = 75;
-    args.base.train_subsample = Some("positions:2:0".parse().unwrap());
+    args.batch = 75;
+    args.train_subsample = Some("positions:2:0".parse().unwrap());
     let error = run(args.clone()).unwrap_err();
     assert!(
         matches!(
@@ -527,34 +492,34 @@ fn fewer_than_one_batch_after_subsampling_fails_before_creating_output() {
         ),
         "{error}"
     );
-    assert!(!args.base.output_dir.exists());
+    assert!(!args.output_dir.exists());
 }
 
-fn resume_matches(f: &Fixture, full: TrainArgs, splits: &[u64]) {
+fn resume_matches(f: &Fixture, full: Args, splits: &[u64]) {
     run(full.clone()).unwrap();
-    let checkpoint = Checkpoint::read(full.base.output_dir.join("latest.npz")).unwrap();
-    let network = fs::read(full.base.output_dir.join("nnue.bin")).unwrap();
+    let checkpoint = Checkpoint::read(full.output_dir.join("latest.npz")).unwrap();
+    let network = fs::read(full.output_dir.join("nnue.bin")).unwrap();
     for &split in splits {
         let mut first = full.clone();
-        first.base.output_dir = f.0.join(format!("resume-{split}"));
-        first.base.superbatches = split.try_into().unwrap();
+        first.output_dir = f.0.join(format!("resume-{split}"));
+        first.superbatches = split.try_into().unwrap();
         let before = run(first.clone()).unwrap();
-        let steps = split * full.base.batches_per_superbatch.get();
+        let steps = split * full.batches_per_superbatch.get();
         assert_eq!(before.completed_steps, steps);
         assert_eq!(before.epochs, steps as f64 / UPDATES_PER_EPOCH as f64);
 
         let mut resumed = first;
-        resumed.base.superbatches = full.base.superbatches;
-        resumed.base.resume = Some(resumed.base.output_dir.clone());
-        resumed.base.threads = Some(2);
-        resumed.base.time_limit_hours = 23.0;
+        resumed.superbatches = full.superbatches;
+        resumed.resume = Some(resumed.output_dir.clone());
+        resumed.threads = Some(2);
+        resumed.time_limit_hours = 23.0;
         run(resumed.clone()).unwrap();
         bits(
             &checkpoint,
-            &Checkpoint::read(resumed.base.output_dir.join("latest.npz")).unwrap(),
+            &Checkpoint::read(resumed.output_dir.join("latest.npz")).unwrap(),
         );
         assert_eq!(
-            fs::read(resumed.base.output_dir.join("nnue.bin")).unwrap(),
+            fs::read(resumed.output_dir.join("nnue.bin")).unwrap(),
             network,
             "split at update {split}"
         );
@@ -564,7 +529,7 @@ fn resume_matches(f: &Fixture, full: TrainArgs, splits: &[u64]) {
 fn cpu_resume_around_and_inside_epoch_is_bit_identical_with_changed_budgets() {
     let f = Fixture::new();
     let mut full = f.args("full", UPDATES_PER_EPOCH + 2);
-    full.base.batches_per_superbatch = 1.try_into().unwrap();
+    full.batches_per_superbatch = 1.try_into().unwrap();
     // 1周目の最後の更新の手前、確定直後（2周目の先頭）、1周目の途中。
     let splits = [
         UPDATES_PER_EPOCH - 1,
@@ -578,25 +543,25 @@ fn cpu_resume_around_and_inside_epoch_is_bit_identical_with_changed_budgets() {
 fn gpu_resume_inside_epoch_is_bit_identical() {
     let f = Fixture::new();
     let mut full = f.args("full", 3);
-    full.base.device = DeviceKind::Cuda;
+    full.device = DeviceKind::Cuda;
     resume_matches(&f, full, &[1]);
 }
 fn validation_interval(device: DeviceKind) {
     let f = Fixture::new();
     let mut a = f.args("frequent", 3);
-    a.base.device = device;
+    a.device = device;
     let mut b = a.clone();
-    b.base.output_dir = f.0.join("sparse");
-    b.base.validation_superbatches = 2.try_into().unwrap();
+    b.output_dir = f.0.join("sparse");
+    b.validation_superbatches = 2.try_into().unwrap();
     run(a.clone()).unwrap();
     run(b.clone()).unwrap();
-    let sparse = logs(&b.base.output_dir);
+    let sparse = logs(&b.output_dir);
     assert_eq!(sparse[1].get("validation_loss"), Some(&Value::Null));
     assert!(sparse[2]["validation_loss"].is_number());
     assert!(sparse[3]["validation_loss"].is_number());
     bits(
-        &Checkpoint::read(a.base.output_dir.join("latest.npz")).unwrap(),
-        &Checkpoint::read(b.base.output_dir.join("latest.npz")).unwrap(),
+        &Checkpoint::read(a.output_dir.join("latest.npz")).unwrap(),
+        &Checkpoint::read(b.output_dir.join("latest.npz")).unwrap(),
     );
 }
 #[test]
@@ -614,11 +579,11 @@ fn gpu_one_superbatch_matches_cpu_with_existing_tolerance() {
     let f = Fixture::new();
     let cpu = f.args("cpu", 1);
     let mut cuda = f.args("cuda", 1);
-    cuda.base.device = DeviceKind::Cuda;
+    cuda.device = DeviceKind::Cuda;
     run(cpu.clone()).unwrap();
     run(cuda.clone()).unwrap();
-    let cpu = Checkpoint::read(cpu.base.output_dir.join("latest.npz")).unwrap();
-    let cuda = Checkpoint::read(cuda.base.output_dir.join("latest.npz")).unwrap();
+    let cpu = Checkpoint::read(cpu.output_dir.join("latest.npz")).unwrap();
+    let cuda = Checkpoint::read(cuda.output_dir.join("latest.npz")).unwrap();
     for p in Parameter::ALL {
         for (&a, &e) in cuda.parameters[p].iter().zip(&cpu.parameters[p]) {
             assert!(
@@ -637,13 +602,9 @@ fn nnue_resume_rejection_preserves_all_artifact_bytes() {
     let f = Fixture::empty();
     let mut args = f.small_args("resume", 2);
     let board = minase_core::Position::initial();
-    write_small_teacher(
-        &args.base.data[0],
-        "JCSA",
-        &[(0, &board, 120), (4, &board, 120)],
-    );
+    write_small_teacher(&args.data[0], "JCSA", &[(0, &board, 120), (4, &board, 120)]);
     let before = saved_run_for_rejection(
-        &args.base.output_dir,
+        &args.output_dir,
         json!({"seed":2}),
         &[
             "training.jsonl",
@@ -653,7 +614,7 @@ fn nnue_resume_rejection_preserves_all_artifact_bytes() {
             "summary.json",
         ],
     );
-    args.base.resume = Some(args.base.output_dir.clone());
+    args.resume = Some(args.output_dir.clone());
     let error = run(args.clone()).unwrap_err();
     assert!(
         matches!(
@@ -662,7 +623,7 @@ fn nnue_resume_rejection_preserves_all_artifact_bytes() {
         ),
         "{error}"
     );
-    assert_saved_run_is_unchanged(&args.base.output_dir, &before);
+    assert_saved_run_is_unchanged(&args.output_dir, &before);
 }
 
 #[test]
@@ -671,30 +632,30 @@ fn training_checks_teachers_against_explicit_nondefault_rules() {
     let mut args = f.small_args("nondefault", 1);
     let board = minase_core::Position::initial();
     write_small_teacher(
-        &args.base.data[0],
+        &args.data[0],
         "LISHOGI",
         &[(0, &board, 120), (4, &board, 120)],
     );
-    args.base.rules = "LISHOGI".into();
+    args.rules = "LISHOGI".into();
     let summary = run(args.clone()).unwrap();
     assert_eq!(summary.completed_steps, 1);
-    let config = document(args.base.output_dir.join("config.json"));
+    let config = document(args.output_dir.join("config.json"));
     assert_eq!(config["settings"]["rules"], "L1,L2,P0,P3,R1,E1,E3");
 }
 #[test]
 fn subsampling_changes_only_training_and_spill_resume_repeats_it() {
     let f = Fixture::new();
     let mut a = f.args("subsample", 1);
-    a.base.train_subsample = Some("positions:2:0".parse().unwrap());
-    a.base.buckets = 3;
-    a.base.bucket_positions = Some(1000);
-    a.base.scratch_dir = Some(f.0.clone());
+    a.train_subsample = Some("positions:2:0".parse().unwrap());
+    a.buckets = 3;
+    a.bucket_positions = Some(1000);
+    a.scratch_dir = Some(f.0.clone());
     // 55局面で3更新の周を一つ越え、次の周の1更新目を終えた時点から再開する。
-    a.base.batches_per_superbatch = 4.try_into().unwrap();
+    a.batches_per_superbatch = 4.try_into().unwrap();
     let before = run(a.clone()).unwrap();
     assert_eq!(before.completed_steps, 4);
     assert_eq!(before.epochs, 4.0 / 3.0);
-    let config = document(a.base.output_dir.join("config.json"));
+    let config = document(a.output_dir.join("config.json"));
     assert_eq!(
         config["preprocessing"]["train_subsample"]["training_positions_after"],
         55
@@ -702,15 +663,15 @@ fn subsampling_changes_only_training_and_spill_resume_repeats_it() {
     assert_eq!(config["preprocessing"]["updates_per_epoch"], 3);
     assert_eq!(config["preprocessing"]["validation_positions"], 9);
     let mut b = a.clone();
-    b.base.output_dir = f.0.join("continuous");
-    b.base.superbatches = 2.try_into().unwrap();
+    b.output_dir = f.0.join("continuous");
+    b.superbatches = 2.try_into().unwrap();
     run(b.clone()).unwrap();
-    a.base.resume = Some(a.base.output_dir.clone());
-    a.base.superbatches = 2.try_into().unwrap();
+    a.resume = Some(a.output_dir.clone());
+    a.superbatches = 2.try_into().unwrap();
     run(a.clone()).unwrap();
     bits(
-        &Checkpoint::read(a.base.output_dir.join("latest.npz")).unwrap(),
-        &Checkpoint::read(b.base.output_dir.join("latest.npz")).unwrap(),
+        &Checkpoint::read(a.output_dir.join("latest.npz")).unwrap(),
+        &Checkpoint::read(b.output_dir.join("latest.npz")).unwrap(),
     );
 }
 
@@ -719,7 +680,7 @@ fn cli_time_limit_preserves_checkpoint_and_resume_matches_continuous_training() 
     let f = Fixture::new();
     let first = f.args("resume-limit", 1);
     run(first.clone()).unwrap();
-    let path = first.base.output_dir.join("latest.npz");
+    let path = first.output_dir.join("latest.npz");
     let mut before = Checkpoint::read(&path).unwrap();
     // The committed checkpoint has already used two hours; the CLI budget is one.
     before.progress.elapsed_seconds = 7_200.0;
@@ -735,11 +696,11 @@ fn cli_time_limit_preserves_checkpoint_and_resume_matches_continuous_training() 
             "1",
             "--data",
         ])
-        .arg(&first.base.data[0])
+        .arg(&first.data[0])
         .arg("--output-dir")
-        .arg(&first.base.output_dir)
+        .arg(&first.output_dir)
         .arg("--resume")
-        .arg(&first.base.output_dir)
+        .arg(&first.output_dir)
         .args([
             "--batch",
             "17",
@@ -747,8 +708,6 @@ fn cli_time_limit_preserves_checkpoint_and_resume_matches_continuous_training() 
             "JCSA",
             "--teacher-cp-per-logit",
             "1072.65",
-            "--fv-scale",
-            "8",
             "--lambda",
             "0.75",
             "--superbatches",
@@ -772,22 +731,22 @@ fn cli_time_limit_preserves_checkpoint_and_resume_matches_continuous_training() 
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
-    let summary = document(first.base.output_dir.join("summary.json"));
+    let summary = document(first.output_dir.join("summary.json"));
     assert_eq!(summary["status"], "incomplete");
     assert_eq!(summary["stopped_by"], "time_limit");
     assert_eq!(summary["completed_steps"], before.progress.completed_steps);
     let after = Checkpoint::read(&path).unwrap();
     bits(&before, &after);
-    assert!(!first.base.output_dir.join("nnue.bin").exists());
+    assert!(!first.output_dir.join("nnue.bin").exists());
     let mut resumed = first;
-    resumed.base.superbatches = 3.try_into().unwrap();
-    resumed.base.resume = Some(resumed.base.output_dir.clone());
+    resumed.superbatches = 3.try_into().unwrap();
+    resumed.resume = Some(resumed.output_dir.clone());
     run(resumed.clone()).unwrap();
     let full = f.args("complete-limit", 3);
     run(full.clone()).unwrap();
     bits(
-        &Checkpoint::read(resumed.base.output_dir.join("latest.npz")).unwrap(),
-        &Checkpoint::read(full.base.output_dir.join("latest.npz")).unwrap(),
+        &Checkpoint::read(resumed.output_dir.join("latest.npz")).unwrap(),
+        &Checkpoint::read(full.output_dir.join("latest.npz")).unwrap(),
     );
 }
 
@@ -812,11 +771,7 @@ fn cpu_bench_reads_mnsd_and_reports_the_requested_profile() {
             "--lambda",
             "0.75",
             "--teacher-cp-per-logit",
-            "1039.58",
-            "--fv-scale",
-            "11",
-            "--loss",
-            "kl",
+            "1072.65",
             "--profile",
             "--data",
         ])
