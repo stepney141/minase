@@ -1,3 +1,40 @@
+## v3.3.0 (2026-12-10)
+
+minase 3.3.0 speeds up PV-MCTS on the GPU: it looks up the NN output cache while collecting leaves, keeps collecting after collisions, and overlaps inference with collecting the next batch.
+Against the previous PV-MCTS, the combined changes passed non-inferiority gates at 10+0.1 s and 60+0.2 s with scores of 55.3% and 62.3%; alpha-beta search and evaluation are unchanged.
+Teacher generation gains playout cap randomization, and the engine now depends on minase-core 0.4.0.
+
+### Features
+
+- **search:** Report the PV-MCTS time breakdown and batch statistics in VerboseMoveStats
+- **search:** Enable the NN output cache and batch deduplication in match PV-MCTS
+- **search:** Look up the NN cache while collecting PV-MCTS leaves and back up hits at once
+- **search:** Keep collecting PV-MCTS leaves after collisions up to an lc0-style budget
+- **search:** Count in-flight PV-MCTS visits only in the exploration term
+- **search:** Overlap PV-MCTS inference with collecting the next batch
+- **datagen:** Add playout cap randomization to teacher generation
+
+### Bug fixes
+
+- **search:** Stop collecting the next PV-MCTS batch at the soft limit while inference runs
+- **search:** Carry the PV-MCTS time per leaf across searches
+
+### Refactoring
+
+- **search:** Encode PV-MCTS network inputs on the search side before inference
+- **position:** Derive the lion-capturer promotion from the board (**breaking**)
+- **search:** Summarize the worker outcomes in one function
+- **lishogi:** Decide and record each opening candidate in one function
+- **selfplay:** Carry the game number and failed operation in PlayError
+- **mcts:** Split the pipelined loop into deciding and executing one step
+- **match:** Put the engine connection behind a Link type parameter
+- **search:** Allocate the history tables at preparation and test protocol decisions where they are made
+- **search:** Test search, evaluation, and position decisions at the stage that makes them
+- **data:** Test record generation and resume decisions on prepared records
+- Forbid clock reads and timed waits through clippy and allow each remaining one with a reason
+- Move test-only functions and imports into test child modules
+- **search:** Remove the test-only stop point and check path state at node entry under invariants
+
 ## v3.2.0 (2026-11-29)
 
 With `default-features = false`, minase 3.2.0 builds as a library for `wasm32-unknown-unknown` without the host-dependent libraries and tools now gated behind the default `native` feature, and a browser Worker can drive alpha-beta search through the thread-free local USI session.
