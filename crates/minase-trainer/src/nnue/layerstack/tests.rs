@@ -3,9 +3,9 @@ use super::*;
 use Parameter::*;
 use minase::eval::features::FEATURE_COUNT;
 use minase::eval::nnue::{LayerStackNetwork, LayerStackParameters, Network};
-use minase_core::test_util::{bench_positions, position_from_codes, sampled_random_positions, sq};
+use minase_core::test_util::{bench_positions, position_from_codes, sampled_random_positions};
 use minase_core::{
-    Color, PieceCode, PieceKind, Position, Square,
+    Color, Position, Square,
     rules::{MoveRules, Rules},
 };
 
@@ -290,28 +290,28 @@ fn initialization_uses_input_fan_in_fixed_seed_and_signed_material() {
     for side in 0..2 {
         for state in [11, 21] {
             assert!(
-                a[Psqt][(side * 47 + state) * 72 * 4..(side * 47 + state + 1) * 72 * 4]
+                a[Psqt][(side * 47 + state) * 72..(side * 47 + state + 1) * 72]
                     .iter()
                     .all(|v| *v == 0.0)
             );
         }
         let sign = if side == 0 { 1.0 } else { -1.0 };
         assert!(
-            a[Psqt][(side * 47 + 29) * 72 * 4..(side * 47 + 30) * 72 * 4]
+            a[Psqt][(side * 47 + 29) * 72..(side * 47 + 30) * 72]
                 .iter()
                 .all(|&v| v == (sign * 100.0 / 1016.0) as f32)
         );
     }
-    assert!(a[Psqt][94 * 72 * 4..].iter().all(|v| *v == 0.0));
+    assert!(a[Psqt][94 * 72..].iter().all(|v| *v == 0.0));
     a.validate().unwrap();
     // Independent SplitMix64 conversion, using the specified declaration
     // order and excluding biases, PSQT and padding from the stream.
     for (p, first, last) in [
         (FtWeights, 0x3bbf3003, 0xbb8f7bc7),
-        (L1Weights, 0x3b248039, 0xba5cdf37),
-        (L1SharedWeights, 0xbbfe1af0, 0x3b265f8e),
-        (L2Weights, 0xba9e7b8e, 0x3b324072),
-        (L3Weights, 0xbaead7a6, 0xbbd9d116),
+        (L1Weights, 0x3b248039, 0x3c1ecb05),
+        (L1SharedWeights, 0x3bad643f, 0x3bf9f26a),
+        (L2Weights, 0x3c0c5001, 0xbc111fac),
+        (L3Weights, 0xbbb4c1f2, 0xbbf47579),
     ] {
         assert_eq!(a[p][0].to_bits(), first, "{p:?}");
         assert_eq!(a[p][p.active_len() - 1].to_bits(), last, "{p:?}");
@@ -344,7 +344,7 @@ fn hand_calculated_forward_covers_negative_square_saturation_skip_and_psqt() {
     w[L3Weights][2] = 0.75;
     w[L3Bias][0] = -0.125;
     w[Psqt][0] = 0.25;
-    w[Psqt][72 * 4] = -0.5;
+    w[Psqt][72] = -0.5;
     let f = Features::new([vec![0], vec![144]]).unwrap();
     let out = forward(&w, &f).unwrap();
     let p = 127.0 / 512.0;
@@ -387,10 +387,10 @@ fn hand_calculated_forward_covers_negative_square_saturation_skip_and_psqt() {
     let (_, g) = backward(&w, scale(), LossKind::Mse, &[f], &[0.25]).unwrap();
     let gy = 2.0 * (probability - 0.25) * probability * (1.0 - probability) * 1016.0 / 1072.65;
     close(f64::from(g[Psqt][0]), gy / 2.0, 1e-8);
-    close(f64::from(g[Psqt][72 * 4]), -gy / 2.0, 1e-8);
+    close(f64::from(g[Psqt][72]), -gy / 2.0, 1e-8);
     close(f64::from(g[L1Biases][15]), gy, 1e-8);
-    assert_eq!(g[L1Weights][..16 * H], g[L1SharedWeights]);
-    assert_eq!(g[L1Biases][..16], g[L1SharedBiases]);
+    assert_eq!(g[L1Weights], g[L1SharedWeights]);
+    assert_eq!(g[L1Biases], g[L1SharedBiases]);
 }
 
 fn smooth_weights() -> Parameters {
@@ -427,12 +427,7 @@ fn finite_differences_cover_all_parameter_arrays_and_all_active_components() {
         for i in 0..p.count() {
             let used = match p {
                 FtWeights => active.contains(&(i / H)),
-                Psqt => i % 4 == 0 && active.contains(&(i / 4)),
-                L1Weights => i < 16 * H,
-                L1Biases => i < 16,
-                L2Weights => i < 32 * 30,
-                L2Biases | L3Weights => i < 32,
-                L3Bias => i == 0,
+                Psqt => active.contains(&i),
                 _ => true,
             };
             if !used {
@@ -468,8 +463,8 @@ fn finite_differences_cover_all_parameter_arrays_and_all_active_components() {
             );
         }
     }
-    assert_eq!(g[L1Weights][..16 * H], g[L1SharedWeights]);
-    assert_eq!(g[L1Biases][..16], g[L1SharedBiases]);
+    assert_eq!(g[L1Weights], g[L1SharedWeights]);
+    assert_eq!(g[L1Biases], g[L1SharedBiases]);
 }
 
 #[test]
@@ -663,10 +658,10 @@ fn adam_accepts_smallest_f32_rate_and_rejects_decay_and_step_overflow_atomically
 }
 
 #[test]
-fn adam_l1_boundaries_allow_export_of_shared_sums() {
+fn adam_l1_weight_boundaries_allow_export_of_shared_sums() {
     let mut w = Parameters::zeros();
     let mut g = Parameters::zeros();
-    for p in [L1Weights, L1SharedWeights, L1Biases, L1SharedBiases] {
+    for p in [L1Weights, L1SharedWeights] {
         for (i, gradient) in g[p].iter_mut().enumerate() {
             *gradient = if i % 2 == 0 { -1.0 } else { 1.0 };
         }
@@ -684,19 +679,13 @@ fn adam_l1_boundaries_allow_export_of_shared_sums() {
     let bytes = export(&w, scale()).unwrap();
     Network::decode(&bytes).unwrap();
     let q = quantize(&w, scale()).unwrap();
-    for (bucket, head) in q.dense.iter().enumerate() {
-        for (i, &value) in head.l1_weights.iter().enumerate() {
-            let sign = if i % 2 == 0 { 1.0 } else { -1.0 };
-            assert_eq!(w[L1Weights][bucket * 16 * H + i], sign * (127.0 / 128.0));
-            assert_eq!(w[L1SharedWeights][i], sign * (127.0 / 128.0));
-            assert_eq!(value, if i % 2 == 0 { 127 } else { -127 });
+    for (i, &value) in q.l1_weights.iter().enumerate() {
+        let sign = if i % 2 == 0 { 1.0 } else { -1.0 };
+        for p in [L1Weights, L1SharedWeights] {
+            assert_eq!(w[p][i], sign * (127.0 / 128.0));
         }
-        for (i, &value) in head.l1_biases.iter().enumerate() {
-            let sign = if i % 2 == 0 { 1.0 } else { -1.0 };
-            assert_eq!(w[L1Biases][bucket * 16 + i], sign * (127.0 / 64.0));
-            assert_eq!(w[L1SharedBiases][i], sign * (127.0 / 64.0));
-            assert_eq!(value, if i % 2 == 0 { 32_258 } else { -32_258 });
-        }
+        assert_eq!(value, if i % 2 == 0 { 127 } else { -127 });
+        assert!(i16::from(value).abs() <= 127);
     }
 }
 
@@ -705,141 +694,6 @@ fn positions() -> Vec<Position> {
         .into_iter()
         .chain(sampled_random_positions(MoveRules::standard()))
         .collect()
-}
-
-fn counted_position(count: usize) -> Position {
-    let piece = |side, kind| PieceCode::new(side, kind).unwrap();
-    let mut pieces = vec![
-        (sq(0, 0), piece(Color::Black, PieceKind::King)),
-        (sq(11, 11), piece(Color::White, PieceKind::King)),
-        (sq(4, 5), piece(Color::Black, PieceKind::Rook)),
-    ];
-    let filler: Vec<_> = Square::all()
-        .filter(|s| !pieces.iter().any(|&(square, _)| square == *s))
-        .take(count - pieces.len())
-        .map(|s| (s, piece(Color::Black, PieceKind::Pawn)))
-        .collect();
-    pieces.extend(filler);
-    let mut position = position_from_codes(Color::Black, &pieces);
-    position.set_lion_capture(Some(sq(11, 11))).unwrap();
-    assert_eq!(position.occupied().popcount() as usize, count);
-    position
-}
-
-fn distinct_bucket_weights() -> (Parameters, [usize; 2]) {
-    use minase::eval::features::{feature_index, lion_feature_index};
-    let rook = PieceCode::new(Color::Black, PieceKind::Rook).unwrap();
-    let rook_rows = Color::ALL.map(|side| feature_index(side, rook, sq(4, 5)));
-    let lion_row = lion_feature_index(Color::Black, sq(11, 11));
-    let mut w = Parameters::zeros();
-    w[L3Bias].copy_from_slice(&[0.0, 0.25, 0.5, 0.75]);
-    let psqt = w[Psqt].as_chunks_mut::<4>().0;
-    psqt[canonical(rook_rows[0])] = [0.125, 0.25, 0.375, 0.5];
-    psqt[canonical(lion_row)] = [0.0625, 0.125, 0.1875, 0.25];
-    (w, rook_rows)
-}
-
-#[test]
-fn bucket_boundaries_and_synthetic_equivalence_coverage() {
-    use crate::nnue::data::{FeatureSet, synthetic::synthetic_batch};
-
-    assert_eq!(
-        [0, 1, 2, 25, 26, 50, 51, 75, 76, 92, 144].map(piece_count_bucket),
-        [0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 3]
-    );
-    let batch = synthetic_batch(FeatureSet::A, 11, 71).unwrap();
-    let features = Features::from_batch(&batch).unwrap();
-    let w = Parameters::zeros();
-    let buckets: Vec<_> = features
-        .iter()
-        .map(|f| reference::forward_validated(&w, f).bucket)
-        .collect();
-    assert_eq!(buckets, [0, 0, 0, 0, 1, 2, 3, 3, 3, 3, 3]);
-    assert_eq!(features[5].occupied_count(), 60);
-}
-
-#[test]
-fn training_routes_dense_and_psqt_gradients_by_board_columns_but_shares_l1() {
-    use crate::nnue::data::{BatchSlot, FeatureSet};
-
-    let (w, rook_rows) = distinct_bucket_weights();
-    let positions = [25, 26, 60, 76].map(counted_position);
-    let batch =
-        BatchSlot::from_evaluation_positions(FeatureSet::A, &positions, Color::Black).unwrap();
-    let features = Features::from_batch(&batch).unwrap();
-    // The lion feature contributes to PSQT but is excluded from the piece count.
-    assert_eq!(features[0].views().each_ref().map(Vec::len), [26, 26]);
-    let expected = [0.09375, 0.4375, 0.78125, 1.125];
-    for (bucket, (feature, position)) in features.iter().zip(&positions).enumerate() {
-        for f in [feature, &Features::from_position(position, Color::Black)] {
-            let forward = reference::forward_validated(&w, f);
-            assert_eq!(forward.bucket, bucket);
-            assert_eq!(forward.output, expected[bucket]);
-        }
-    }
-    let scale = Scale::new(8128.0, 1).unwrap();
-    let (_, grad) = backward(&w, scale, LossKind::Kl, &features, &[0.25; 4]).unwrap();
-    let gy = expected.map(|output| ((sigmoid(output) - 0.25) / 4.0) as f32);
-    for (bucket, derivative) in gy.into_iter().enumerate() {
-        assert_eq!(grad[L3Bias][bucket], derivative);
-        assert_eq!(grad[L1Biases][bucket * 16 + 15], derivative);
-        assert_eq!(
-            grad[Psqt][canonical(rook_rows[0]) * 4 + bucket],
-            derivative / 2.0,
-        );
-        assert_eq!(
-            grad[Psqt][canonical(rook_rows[1]) * 4 + bucket],
-            -derivative / 2.0,
-        );
-    }
-    // The shared gradient sums the four f32 derivatives in f64 and rounds the total once.
-    assert_eq!(
-        grad[L1SharedBiases][15],
-        gy.into_iter().map(f64::from).sum::<f64>() as f32
-    );
-}
-
-#[test]
-fn removing_a_piece_reselects_the_head_with_the_remaining_pieces() {
-    let (w, rows) = distinct_bucket_weights();
-    let position = counted_position(26);
-    let before =
-        diagnostics::Accumulator::new(&w, &Features::from_position(&position, Color::Black));
-    let after = before.without(&w, rows);
-    assert_eq!(before.output(&w), 0.4375);
-    // Removing the rook crosses into bucket 0. The remaining lion PSQT contributes 1/32.
-    assert_eq!(after.output(&w), 0.03125);
-}
-
-#[test]
-fn shared_l1_rounds_once_per_head_in_minimum_width_evaluation() {
-    let mut w = Parameters::zeros();
-    w[FtBiases][0] = 1.0;
-    w[L1SharedWeights][15 * H] = 0.375 / 64.0;
-    w[L1SharedBiases][15] = 0.375 / 8128.0;
-    for bucket in 0..4 {
-        w[L1Weights][bucket * 16 * H + 15 * H] = (bucket as f32 + 0.375) / 64.0;
-        w[L1Biases][bucket * 16 + 15] = (2.0 * bucket as f32 + 0.375) / 8128.0;
-    }
-    let mut q = quantize(&w, Scale::new(8128.0, 1).unwrap()).unwrap();
-    // The first pair in each view is the only nonzero input. Keep those two columns.
-    q.width = 2;
-    q.ft_biases = vec![q.ft_biases[0], q.ft_biases[H / 2]];
-    q.ft_weights = vec![0; FEATURE_COUNT * 2];
-    for head in &mut q.dense {
-        head.l1_weights = head
-            .l1_weights
-            .as_chunks::<H>()
-            .0
-            .iter()
-            .flat_map(|row| [row[0], row[H / 2]])
-            .collect();
-    }
-    let net = LayerStackNetwork::new(q).unwrap();
-    for (count, expected) in [(25, 127), (26, 255), (60, 383), (76, 511)] {
-        // Pairwise produces 126, the rounded weights are 1..=4 and biases 1, 3, 5, 7.
-        assert_eq!(net.evaluate(&counted_position(count)), expected);
-    }
 }
 fn mirror(position: &Position) -> Position {
     let square = |s: Square| Square::new(11 - s.file(), s.rank()).unwrap();
@@ -887,13 +741,6 @@ fn mirror_invariance_holds_for_bench_and_random_game_positions() {
 
 // tatara形式のLayerStackの整数式に基づく参照。エンジンの活性化、累算器、評価関数を呼ばない。
 fn integer_reference(q: &LayerStackParameters, features: &Features) -> i32 {
-    let bucket = match features.views()[0].iter().filter(|&&f| f < 13_536).count() {
-        0..=25 => 0,
-        26..=50 => 1,
-        51..=75 => 2,
-        _ => 3,
-    };
-    let dense = &q.dense[bucket];
     let mut input = [0_i64; 256];
     let mut sums = [0_i64; 2];
     for (v, rows) in features.views().iter().enumerate() {
@@ -902,7 +749,7 @@ fn integer_reference(q: &LayerStackParameters, features: &Features) -> i32 {
             for (j, x) in a.iter_mut().enumerate() {
                 *x += i64::from(q.ft_weights[f * 256 + j]);
             }
-            sums[v] += i64::from(q.psqt_weights[f * 4 + bucket]);
+            sums[v] += i64::from(q.psqt_weights[f]);
         }
         for j in 0..128 {
             input[v * 128 + j] = (a[j].clamp(0, 127) * a[j + 128].clamp(0, 127)) >> 7;
@@ -912,8 +759,8 @@ fn integer_reference(q: &LayerStackParameters, features: &Features) -> i32 {
         input
             .iter()
             .enumerate()
-            .fold(i64::from(dense.l1_biases[k]), |s, (j, x)| {
-                s + i64::from(dense.l1_weights[k * 256 + j]) * x
+            .fold(i64::from(q.l1_biases[k]), |s, (j, x)| {
+                s + i64::from(q.l1_weights[k * 256 + j]) * x
             })
     });
     let z: [i64; 30] = std::array::from_fn(|j| {
@@ -927,16 +774,16 @@ fn integer_reference(q: &LayerStackParameters, features: &Features) -> i32 {
         let pre = z
             .iter()
             .enumerate()
-            .fold(i64::from(dense.l2_biases[k]), |s, (j, x)| {
-                s + i64::from(dense.l2_weights[k * 30 + j]) * x
+            .fold(i64::from(q.l2_biases[k]), |s, (j, x)| {
+                s + i64::from(q.l2_weights[k * 30 + j]) * x
             });
         (pre >> 6).clamp(0, 127)
     });
     let n = u
         .iter()
         .enumerate()
-        .fold(i64::from(dense.output_bias) + y[15], |s, (j, x)| {
-            s + i64::from(dense.output_weights[j]) * x
+        .fold(i64::from(q.output_bias) + y[15], |s, (j, x)| {
+            s + i64::from(q.output_weights[j]) * x
         });
     ((n + (sums[0] - sums[1]) / 2) / i64::from(q.fv_scale)).clamp(-28999, 28999) as i32
 }
@@ -972,8 +819,8 @@ fn export_adds_shared_terms_before_rounding_and_checks_ranges() {
     assert_eq!(q.ft_biases[1], -64);
     assert_eq!(q.ft_biases[128], 64);
     assert_eq!(q.ft_biases[129], -64);
-    assert_eq!(q.dense[0].l1_weights[0], 1);
-    assert_eq!(q.dense[0].l1_biases[0], 1);
+    assert_eq!(q.l1_weights[0], 1);
+    assert_eq!(q.l1_biases[0], 1);
     // 半幅回転とバイアス共有を展開後の整数で検査する。
     assert_eq!(q.ft_weights[0], 1);
     assert_eq!(q.ft_weights[128], -1);
@@ -1015,7 +862,7 @@ fn export_adds_shared_terms_before_rounding_and_checks_ranges() {
 fn quantization_report_has_signed_absolute_maximum_errors_and_saturation() {
     // 後段のバイアス1/64のみ。8128/64=127、整数評価127/8=15、実数評価1016/64=15.875。
     let mut w = Parameters::zeros();
-    w[L3Bias].fill(1.0 / 64.0);
+    w[L3Bias][0] = 1.0 / 64.0;
     let ps = bench_positions();
     let samples = ps
         .iter()
@@ -1036,11 +883,9 @@ fn quantization_report_has_signed_absolute_maximum_errors_and_saturation() {
     }
     // それぞれの分母を独立に確かめる。1つの共有FTバイアスが両視点で4成分を非飽和にする。
     w[FtBiases][0] = 0.5;
-    for bucket in 0..4 {
-        w[L1Biases][bucket * 16] = 0.5;
-        w[L1Biases][bucket * 16 + 1] = -0.5;
-        w[L2Biases][bucket * 32] = 0.5;
-    }
+    w[L1Biases][0] = 0.5;
+    w[L1Biases][1] = -0.5;
+    w[L2Biases][0] = 0.5;
     let r = quantization_report(&w, scale(), &samples).unwrap();
     for (actual, expected) in [
         (r.ft_saturation, 127.0 / 128.0),
@@ -1114,26 +959,12 @@ fn checkpoint_reads_own_keys_and_resumes_with_same_next_update() {
     drop((checkpoint, resumed, gradients));
     let mut members =
         crate::nn::npz::read(std::io::BufReader::new(std::fs::File::open(&path).unwrap())).unwrap();
-    assert_eq!(members["buckets"].data, 4_u64.to_le_bytes());
-    for prefix in ["weights", "m", "v"] {
-        for (name, shape) in [
-            ("ft_weights", &[6841, 256][..]),
-            ("ft_biases", &[128]),
-            ("psqt", &[6841, 4]),
-            ("l1_weights", &[4, 16, 256]),
-            ("l1_biases", &[4, 16]),
-            ("l1_shared_weights", &[16, 256]),
-            ("l1_shared_biases", &[16]),
-            ("l2_weights", &[4, 32, 30]),
-            ("l2_biases", &[4, 32]),
-            ("l3_weights", &[4, 32]),
-            ("l3_bias", &[4]),
-        ] {
-            assert_eq!(members[&format!("{prefix}.{name}")].shape, shape);
-        }
-    }
     // Preserve the NPZ layout and checksums; only a decoded AdamW variance is invalid.
-    members.get_mut("v.l3_bias").unwrap().data[..4].copy_from_slice(&(-1.0_f32).to_le_bytes());
+    members
+        .get_mut("v.l3_bias")
+        .unwrap()
+        .data
+        .copy_from_slice(&(-1.0_f32).to_le_bytes());
     crate::test_support::write_npz_members(
         std::io::BufWriter::new(std::fs::File::create(&path).unwrap()),
         &members,
@@ -1146,22 +977,20 @@ fn checkpoint_reads_own_keys_and_resumes_with_same_next_update() {
 }
 
 #[test]
-fn checkpoint_rejects_wrong_architecture_features_width_buckets_and_scale() {
+fn checkpoint_rejects_wrong_architecture_features_width_and_scale() {
     use crate::nn::checkpoint::Writer;
     let dir = crate::test_support::TempDir::new();
     let path = dir.join("header.npz");
-    for (architecture, features, width, buckets, teacher, divisor, cause) in [
-        ("Simple", "A", 256_u64, 4_u64, 1016.0_f64, 8_u64, "header"),
-        ("LayerStack", "HalfKPVm", 256, 4, 1016.0, 8, "header"),
-        ("LayerStack", "A", 128, 4, 1016.0, 8, "header"),
-        ("LayerStack", "A", 256, 1, 1016.0, 8, "header"),
-        ("LayerStack", "A", 256, 4, f64::NAN, 8, "teacher"),
-        ("LayerStack", "A", 256, 4, 1016.0, 0, "divisor"),
+    for (architecture, features, width, teacher, divisor, cause) in [
+        ("Simple", "A", 256_u64, 1016.0_f64, 8_u64, "header"),
+        ("LayerStack", "HalfKPVm", 256, 1016.0, 8, "header"),
+        ("LayerStack", "A", 128, 1016.0, 8, "header"),
+        ("LayerStack", "A", 256, f64::NAN, 8, "teacher"),
+        ("LayerStack", "A", 256, 1016.0, 0, "divisor"),
         (
             "LayerStack",
             "A",
             256,
-            4,
             1016.0,
             i32::MAX as u64 + 1,
             "divisor",
@@ -1171,7 +1000,6 @@ fn checkpoint_rejects_wrong_architecture_features_width_buckets_and_scale() {
             "architecture":architecture, "feature_set":features, "rules":"JCSA", "loss":"mse", "progress":progress(),
         })).unwrap();
         writer.scalar("width", width).unwrap();
-        writer.scalar("buckets", buckets).unwrap();
         writer.scalar("teacher_scale", teacher).unwrap();
         writer.scalar("fv_scale", divisor).unwrap();
         writer.finish().unwrap();
@@ -1180,7 +1008,7 @@ fn checkpoint_rejects_wrong_architecture_features_width_buckets_and_scale() {
             "header" => assert!(
                 matches!(
                     error,
-                    Error::Invalid("checkpoint architecture, features, width or bucket count")
+                    Error::Invalid("checkpoint architecture, features or width")
                 ),
                 "{error:?}"
             ),
@@ -1209,7 +1037,6 @@ fn checkpoint_rejects_wrong_layerstack_weight_name_and_dimensions() {
             "architecture":"LayerStack", "feature_set":"A", "rules":"JCSA", "loss":"mse", "progress":progress(),
         })).unwrap();
         writer.scalar("width", 256_u64).unwrap();
-        writer.scalar("buckets", 4_u64).unwrap();
         writer.scalar("teacher_scale", 1016.0_f64).unwrap();
         writer.scalar("fv_scale", 8_u64).unwrap();
         writer.scalar("lambda", 0.75_f64).unwrap();
@@ -1357,7 +1184,7 @@ fn integer_psqt_halves_and_final_scores_truncate_negative_odd_values_toward_zero
     for sign in [1.0_f32, -1.0] {
         let mut w = Parameters::zeros();
         // 自駒の歩兵、相対段0、筋0。相手駒側の行は0のままとする。
-        w[Psqt][29 * 72 * 4] = sign * 17.0 / 8128.0;
+        w[Psqt][29 * 72] = sign * 17.0 / 8128.0;
         w[L3Bias][0] = 1.0 / 8128.0;
         let q = quantize(&w, scale()).unwrap();
         let net = Network::decode(&export(&w, scale()).unwrap()).unwrap();
@@ -1384,7 +1211,7 @@ fn finite_difference_output(w: &Parameters, features: &Features) -> f64 {
         }
         for &f in rows {
             let row = canonical(f);
-            psqt[v] += f64::from(w[Psqt][row * 4]);
+            psqt[v] += f64::from(w[Psqt][row]);
             for (j, value) in a[v].iter_mut().enumerate() {
                 *value += f64::from(w[FtWeights][row * H + unit(f, j)]);
             }
@@ -1449,8 +1276,8 @@ fn forward_uses_single_precision_and_the_gpu_reduction_tree() {
 fn psqt_preserves_small_residuals_with_single_precision_compensation() {
     let mut w = Parameters::zeros();
     w[Psqt][0] = 67_108_864.0;
-    w[Psqt][72 * 4] = 1.0;
-    w[Psqt][144 * 4] = -67_108_864.0;
+    w[Psqt][72] = 1.0;
+    w[Psqt][144] = -67_108_864.0;
     let f = Features::new([vec![0, 144, 288], vec![]]).unwrap();
     let result = forward(&w, &f).unwrap();
     assert_eq!(result.psqt, [1.0, 0.0]);

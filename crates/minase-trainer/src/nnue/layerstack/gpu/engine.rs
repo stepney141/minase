@@ -38,7 +38,7 @@ impl BackwardLengths {
         Self {
             values: n * BACKWARD,
             head: n.div_ceil(THREADS) * HEAD,
-            sparse: max_segment_count(ROWS, n * 2 * FEATURE_COLUMNS) * (H + LAYER_STACK_BUCKETS),
+            sparse: max_segment_count(ROWS, n * 2 * FEATURE_COLUMNS) * (H + 1),
         }
     }
     fn bytes(&self) -> usize {
@@ -85,10 +85,11 @@ impl ForwardBuffers {
         input: &DeviceInput,
         targets: &CudaSlice<f32>,
     ) -> Result<()> {
-        let (h, rows, columns, n) = (
+        let (h, rows, columns, p, n) = (
             H as u32,
             ROWS as u32,
             FEATURE_COLUMNS as u32,
+            1_u32,
             input.len as u32,
         );
         let mut args = device.compute.launch_builder(&k.forward);
@@ -98,6 +99,7 @@ impl ForwardBuffers {
             .arg(&h)
             .arg(&rows)
             .arg(&columns)
+            .arg(&p)
             .arg(&mut self.nonfinite);
         // SAFETY: validated A input has n*2*145 entries; values has capacity*FORWARD,
         // weights has the fixed layout. One block owns each position, on compute.
@@ -157,7 +159,6 @@ impl ForwardBuffers {
             .map(|v| {
                 let v: Vec<_> = v.iter().copied().map(f64::from).collect();
                 Forward {
-                    bucket: v[3 * H + 82] as usize,
                     a: std::array::from_fn(|view| std::array::from_fn(|j| v[view * H + j])),
                     p: std::array::from_fn(|j| v[2 * H + j]),
                     y: std::array::from_fn(|j| v[3 * H + j]),
@@ -209,7 +210,8 @@ impl BackwardBuffers {
         targets: &CudaSlice<f32>,
         f: &mut ForwardBuffers,
     ) -> Result<()> {
-        let (h, rows, n, columns) = (H as u32, ROWS as u32, input.len as u32, HEAD as u32);
+        let (h, rows, n, columns, p) =
+            (H as u32, ROWS as u32, input.len as u32, HEAD as u32, 1_u32);
         let ratio = scale.ratio();
         let loss_kind = loss as u32;
         let mut args = device.compute.launch_builder(&k.backward);
@@ -258,10 +260,10 @@ impl BackwardBuffers {
             let mut args = device.compute.launch_builder(&k.sparse_partials);
             args.arg(&input.first_segment_offsets)
                 .arg(&input.first_entries)
-                .arg(&f.values)
                 .arg(&self.values)
                 .arg(&mut self.sparse)
-                .arg(&h);
+                .arg(&h)
+                .arg(&p);
             // SAFETY: BatchSlot builds bounded occurrence words and intervals;
             // allocation uses the same max_segment_count bound as the input ring.
             // The fixed H=256 gives each of the 128 threads one unit per half.

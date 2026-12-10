@@ -147,19 +147,15 @@ fn header_only_rejections_distinguish_all_causes() {
 fn full_body_rejects_three_trailing_bytes() {
     let mut bytes = LayerStackNetwork::new(small_layer()).unwrap().encode();
     bytes.extend([0, 1, 2]);
-    let err = error(&bytes);
-    assert_eq!(err, FormatError::TrailingBytes { count: 3 });
-    assert_eq!(std::io::Error::from(err).kind(), ErrorKind::InvalidData);
+    assert_eq!(error(&bytes), FormatError::TrailingBytes { count: 3 });
 }
 
-pub(in crate::eval::nnue::network) fn small_layer() -> LayerStackParameters {
-    let mut p = crate::eval::nnue::network::test_util::layer_stack_parameters();
+pub(super) fn small_layer() -> LayerStackParameters {
+    let mut p = layer_stack_parameters();
     p.width = 2;
     p.ft_biases = vec![0; 2];
     p.ft_weights = vec![0; FEATURE_COUNT * 2];
-    for dense in &mut p.dense {
-        dense.l1_weights = vec![0; 32];
-    }
+    p.l1_weights = vec![0; 32];
     p
 }
 pub(super) fn small_simple() -> SimpleParameters {
@@ -178,7 +174,7 @@ pub(super) fn small_simple() -> SimpleParameters {
 }
 
 /// 形式の区画の始点と終点を指示書のバイト数から独立に数える。
-pub(in crate::eval::nnue::network) fn sections(
+pub(super) fn sections(
     bytes: &[u8],
     layer: bool,
     width: usize,
@@ -219,25 +215,23 @@ pub(in crate::eval::nnue::network) fn sections(
         sections.push((name, start, offset));
     };
     if layer {
-        add("PSQT biases", 4 * 4);
-        add("PSQT weights", 4 * 4 * FEATURE_COUNT);
+        add("PSQT bias", 4);
+        add("PSQT weights", 4 * FEATURE_COUNT);
     }
-    for _ in 0..if layer { 4 } else { 1 } {
-        add("fc_hash", 4);
-        add("L1 biases", 4 * if layer { 16 } else { 32 });
-        add(
-            "L1 weights",
-            if layer {
-                16 * width.next_multiple_of(32)
-            } else {
-                32 * (2 * width).next_multiple_of(32)
-            },
-        );
-        add("L2 biases", 128);
-        add("L2 weights", 1024);
-        add("output bias", 4);
-        add("output weights", 32);
-    }
+    add("fc_hash", 4);
+    add("L1 biases", 4 * if layer { 16 } else { 32 });
+    add(
+        "L1 weights",
+        if layer {
+            16 * width.next_multiple_of(32)
+        } else {
+            32 * (2 * width).next_multiple_of(32)
+        },
+    );
+    add("L2 biases", 128);
+    add("L2 weights", 1024);
+    add("output bias", 4);
+    add("output weights", 32);
     assert_eq!(offset, bytes.len());
     sections
 }
@@ -256,18 +250,13 @@ fn truncation_at_every_section_and_hash_padding_psqt_rejections() {
     ] {
         let bytes = net.encode();
         let layout = sections(&bytes, layer, 2);
-        if layer {
-            let arch = std::str::from_utf8(&bytes[12..12 + u32_at(&bytes, 8) as usize]).unwrap();
-            assert!(matches!(
-                error(&replace_arch(&bytes, &arch.replace("PSQT=4", "PSQT=1"))),
-                FormatError::Architecture { .. }
-            ));
-        }
         for &(section, start, end) in &layout {
             for cut in [start, (start + end) / 2, end - 1] {
-                let err = error(&bytes[..cut]);
-                assert_eq!(err, FormatError::Truncated { section }, "cut={cut}");
-                assert_eq!(std::io::Error::from(err).kind(), ErrorKind::UnexpectedEof);
+                assert_eq!(
+                    error(&bytes[..cut]),
+                    FormatError::Truncated { section },
+                    "cut={cut}"
+                );
             }
         }
         for &(name, start, _) in &layout {
@@ -277,38 +266,28 @@ fn truncation_at_every_section_and_hash_padding_psqt_rejections() {
                 assert!(matches!(error(&b),FormatError::Hash { section, .. } if section==name));
             }
             if name == "buckets" {
-                assert_eq!(u32_at(&bytes, start), 4);
-                for actual in [0, 1, 2, 5, u32::MAX] {
-                    let mut b = bytes.clone();
-                    put(&mut b, start, actual);
-                    assert_eq!(error(&b), FormatError::Buckets { actual });
-                }
+                let mut b = bytes.clone();
+                put(&mut b, start, 2);
+                assert_eq!(error(&b), FormatError::Buckets { actual: 2 });
             }
-            if name == "PSQT biases" {
-                for bucket in 0..4 {
-                    let mut b = bytes.clone();
-                    put(&mut b, start + bucket * 4, 1);
-                    assert_eq!(error(&b), FormatError::PsqtBias { bucket, value: 1 });
-                }
+            if name == "PSQT bias" {
+                let mut b = bytes.clone();
+                put(&mut b, start, 1);
+                assert_eq!(error(&b), FormatError::PsqtBias { value: 1 });
             }
             if name == "PSQT weights" {
-                for bucket in 0..4 {
-                    for value in [(1 << 22) + 1, -(1 << 22) - 1, i32::MIN] {
-                        let mut b = bytes.clone();
-                        put(&mut b, start + bucket * 4, value as u32);
-                        assert_eq!(
-                            error(&b),
-                            FormatError::PsqtRange {
-                                row: 0,
-                                bucket,
-                                value
-                            }
-                        );
+                let mut b = bytes.clone();
+                put(&mut b, start, (1 << 22) + 1);
+                assert_eq!(
+                    error(&b),
+                    FormatError::PsqtRange {
+                        row: 0,
+                        value: (1 << 22) + 1
                     }
-                    let mut b = bytes.clone();
-                    put(&mut b, start + bucket * 4, 1);
-                    assert_eq!(error(&b), FormatError::MirrorPsqt { row: 0, bucket });
-                }
+                );
+                let mut b = bytes.clone();
+                put(&mut b, start, 1);
+                assert_eq!(error(&b), FormatError::MirrorPsqt { row: 0 });
             }
             if ["L1 biases", "L2 biases", "output bias"].contains(&name) {
                 for value in [(1 << 24) + 1, -(1 << 24) - 1, i32::MIN] {
@@ -489,16 +468,14 @@ fn constructors_reject_invalid_scalars_before_reading_arrays() {
             fv_scale,
             ft_biases: vec![],
             ft_weights: vec![],
-            psqt_biases: [0; 4],
+            psqt_bias: 0,
             psqt_weights: vec![],
-            dense: std::array::from_fn(|_| DenseParameters {
-                l1_biases: vec![],
-                l1_weights: vec![],
-                l2_biases: vec![],
-                l2_weights: vec![],
-                output_bias: 0,
-                output_weights: vec![],
-            }),
+            l1_biases: vec![],
+            l1_weights: vec![],
+            l2_biases: vec![],
+            l2_weights: vec![],
+            output_bias: 0,
+            output_weights: vec![],
         };
         assert_eq!(layer_error(layer), expected);
     }
@@ -528,19 +505,19 @@ fn constructor_rejects_lengths_ranges_and_mirror_violations() {
                 p.psqt_weights.pop();
             }
             "l1_biases" => {
-                p.dense[3].l1_biases.pop();
+                p.l1_biases.pop();
             }
             "l1_weights" => {
-                p.dense[3].l1_weights.pop();
+                p.l1_weights.pop();
             }
             "l2_biases" => {
-                p.dense[3].l2_biases.pop();
+                p.l2_biases.pop();
             }
             "l2_weights" => {
-                p.dense[3].l2_weights.pop();
+                p.l2_weights.pop();
             }
             "output_weights" => {
-                p.dense[3].output_weights.pop();
+                p.output_weights.pop();
             }
             _ => unreachable!(),
         }
@@ -553,30 +530,14 @@ fn constructor_rejects_lengths_ranges_and_mirror_violations() {
     p.ft_weights[0] = 1;
     assert!(matches!(layer_error(p), FormatError::MirrorWeight { .. }));
     let mut p = small_layer();
-    p.psqt_weights[3] = 1;
-    assert_eq!(
-        layer_error(p),
-        FormatError::MirrorPsqt { row: 0, bucket: 3 }
-    );
+    p.psqt_weights[0] = 1;
+    assert_eq!(layer_error(p), FormatError::MirrorPsqt { row: 0 });
     let mut p = small_layer();
-    p.psqt_biases[3] = 1;
-    assert_eq!(
-        layer_error(p),
-        FormatError::PsqtBias {
-            bucket: 3,
-            value: 1
-        }
-    );
+    p.psqt_bias = 1;
+    assert_eq!(layer_error(p), FormatError::PsqtBias { value: 1 });
     let mut p = small_layer();
-    p.psqt_weights[3] = i32::MIN;
-    assert_eq!(
-        layer_error(p),
-        FormatError::PsqtRange {
-            row: 0,
-            bucket: 3,
-            value: i32::MIN
-        }
-    );
+    p.psqt_weights[0] = i32::MIN;
+    assert!(matches!(layer_error(p), FormatError::PsqtRange { .. }));
     let mut p = small_layer();
     p.ft_biases.fill(i16::MIN);
     assert_eq!(
@@ -755,14 +716,10 @@ fn small_valid_network_checks_dense_array_dimensions() {
     // 有効な幅2の本体と、バイアス・PSQTの上限の受理を確かめる。
     let mut p = small_layer();
     p.fv_scale = i32::MAX;
-    for dense in &mut p.dense {
-        dense.l1_biases.fill(1 << 24);
-        dense.l2_biases.fill(-(1 << 24));
-        dense.output_bias = 1 << 24;
-    }
-    for row in p.psqt_weights.as_chunks_mut::<4>().0 {
-        *row = [1 << 22, -(1 << 22), 1 << 22, -(1 << 22)];
-    }
+    p.l1_biases.fill(1 << 24);
+    p.l2_biases.fill(-(1 << 24));
+    p.output_bias = 1 << 24;
+    p.psqt_weights.fill(1 << 22);
     let net = LayerStackNetwork::new(p).unwrap();
     assert_eq!(net.evaluate(&Position::initial()), 0);
     let mut p = small_simple();

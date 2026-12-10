@@ -1,6 +1,6 @@
 //! 期待値の根拠はフェーズ2a指示書の整数式、形式、および拒否条件。
 
-use super::layer_stack::{LAYER_STACK_BUCKETS, LayerStackDense};
+use super::layer_stack::LayerStackDense;
 use super::test_util::{
     fixed_layer_stack, fixed_simple, layer_stack_parameters, simple_parameters,
     write_layer_stack_fixture,
@@ -18,17 +18,17 @@ use minase_core::{Move, MoveGenerator, MoveRules, PieceCode, PieceKind, Square};
 use std::num::NonZeroU64;
 use std::{fs, io::ErrorKind, path::PathBuf};
 
-pub(super) mod format;
+mod format;
 
 const DENSE_WIDTHS: [usize; 9] = [2, 30, 34, 62, 66, 254, 256, 258, 1024];
 
-fn random_dense(width: usize, rng: &mut XorShift64) -> DenseParameters {
+fn random_dense(width: usize, rng: &mut XorShift64) -> Dense {
     let mut bias = || (rng.next() % 8001) as i32 - 4000;
     let l1_biases = (0..16).map(|_| bias()).collect();
     let l2_biases = (0..32).map(|_| bias()).collect();
     let output_bias = bias();
     let mut weights = |len| (0..len).map(|_| rng.next() as i8).collect();
-    DenseParameters {
+    Dense {
         l1_biases,
         l1_weights: weights(16 * width),
         l2_biases,
@@ -39,7 +39,7 @@ fn random_dense(width: usize, rng: &mut XorShift64) -> DenseParameters {
 }
 
 /// 要素積をu8で保持し、後段とskipの和を独立に計算する参照。
-fn reference_dense(d: &DenseParameters, us: &[i16], them: &[i16]) -> i32 {
+fn reference_dense(d: &Dense, us: &[i16], them: &[i16]) -> i32 {
     let width = us.len();
     let half = width / 2;
     let mut x = vec![0_u8; width];
@@ -170,30 +170,13 @@ fn layer_stack_dense_matches_reference_at_pair_boundaries() {
 }
 
 #[test]
-fn layer_stack_l1_accumulates_maximum_pairwise_products_with_negative_weights() {
-    let width = 1024;
-    let mut d = DenseParameters {
-        l1_biases: vec![0; 16],
-        l1_weights: vec![0; 16 * width],
-        l2_biases: vec![0; 32],
-        l2_weights: vec![0; 32 * 30],
-        output_bias: 0,
-        output_weights: vec![0; 32],
-    };
-    d.l1_weights[15 * width..].fill(-128);
-    let row = [127_i16; 1024];
-    let dense = LayerStackDense::new(d);
-    assert_eq!(dense.evaluate(&row, &row), -128 * 126 * 1024);
-}
-
-#[test]
 fn layer_stack_dense_matches_reference_at_l2_pair_extrema() {
     let row = [0_i16; 2];
     let outputs = [(-128, 32_512 + 37 * 64), (127, -32_258 + 91 * 64)].map(|(weight, bias)| {
         let mut l1_biases = vec![0; 16];
         // 線形の活性化でL2の最後の対が (127, 127) になる。
         l1_biases[13..15].fill(127 * 64);
-        let mut d = DenseParameters {
+        let mut d = Dense {
             l1_biases,
             l1_weights: vec![0; 16 * row.len()],
             l2_biases: vec![0; 32],
@@ -213,14 +196,14 @@ fn layer_stack_dense_matches_reference_at_l2_pair_extrema() {
 }
 
 #[test]
-fn architecture_and_hashes_match_the_file_format() {
+fn architecture_and_hashes_match_tatara_formula() {
     let mut layer = format::small_layer();
     layer.fv_scale = 12;
     for (bytes, layer, arch, name, first) in [
         (
             LayerStackNetwork::new(layer).unwrap().encode(),
             true,
-            "Features=A(Friend)[13680->2x2],PSQT=4,Network=AffineTransform[1<-32](ClippedReLU[32](AffineTransform[32<-30](SqrClippedReLU[30](AffineTransform[16<-4](InputSlice[4(0:4)]))))),fv_scale=12",
+            "Features=A(Friend)[13680->2x2],PSQT=1,Network=AffineTransform[1<-32](ClippedReLU[32](AffineTransform[32<-30](SqrClippedReLU[30](AffineTransform[16<-4](InputSlice[4(0:4)]))))),fv_scale=12",
             b"A".as_slice(),
             2,
         ),
@@ -242,8 +225,7 @@ fn architecture_and_hashes_match_the_file_format() {
             .wrapping_add(0x538D_24C7);
         let l2 =
             ((0xCC03_DAE4_u32.wrapping_add(32)) ^ (l1 >> 1) ^ (l1 << 31)).wrapping_add(0x538D_24C7);
-        let dense_hash = (0xCC03_DAE4_u32.wrapping_add(1)) ^ (l2 >> 1) ^ (l2 << 31);
-        let fc = dense_hash;
+        let fc = (0xCC03_DAE4_u32.wrapping_add(1)) ^ (l2 >> 1) ^ (l2 << 31);
         let sections = format::sections(&bytes, layer, 2);
         let section = |key| {
             let &(_, start, end) = sections.iter().find(|&&(name, _, _)| name == key).unwrap();
@@ -353,13 +335,6 @@ fn reference_ft<I: Indexer>(
         .collect()
 }
 fn reference_layer(p: &Position, side: Color, n: &LayerStackParameters) -> i32 {
-    let bucket = match p.occupied().popcount() {
-        0..=25 => 0,
-        26..=50 => 1,
-        51..=75 => 2,
-        _ => 3,
-    };
-    let dense = &n.dense[bucket];
     let mut x = Vec::new();
     let mut sums = [0_i64; 2];
     for (part, perspective) in [side, side.opposite()].into_iter().enumerate() {
@@ -368,14 +343,14 @@ fn reference_layer(p: &Position, side: Color, n: &LayerStackParameters) -> i32 {
             x.push((acc[i].clamp(0, 127) * acc[i + n.width / 2].clamp(0, 127)) >> 7);
         }
         features::active_features_for(perspective, p, |r| {
-            sums[part] += i64::from(n.psqt_weights[r * LAYER_STACK_BUCKETS + bucket])
+            sums[part] += i64::from(n.psqt_weights[r])
         });
     }
     let mut y = [0_i64; 16];
     for (j, y) in y.iter_mut().enumerate() {
-        *y = i64::from(dense.l1_biases[j]);
+        *y = i64::from(n.l1_biases[j]);
         for (i, &x) in x.iter().enumerate() {
-            *y += i64::from(dense.l1_weights[j * n.width + i]) * x;
+            *y += i64::from(n.l1_weights[j * n.width + i]) * x;
         }
     }
     let mut z = [0_i64; 30];
@@ -383,13 +358,13 @@ fn reference_layer(p: &Position, side: Color, n: &LayerStackParameters) -> i32 {
         z[i] = ((y[i] * y[i]) >> 19).clamp(0, 127);
         z[15 + i] = (y[i] >> 6).clamp(0, 127);
     }
-    let mut out = i64::from(dense.output_bias);
+    let mut out = i64::from(n.output_bias);
     for k in 0..32 {
-        let mut u = i64::from(dense.l2_biases[k]);
+        let mut u = i64::from(n.l2_biases[k]);
         for (i, &z) in z.iter().enumerate() {
-            u += i64::from(dense.l2_weights[k * 30 + i]) * z;
+            u += i64::from(n.l2_weights[k * 30 + i]) * z;
         }
-        out += i64::from(dense.output_weights[k]) * (u >> 6).clamp(0, 127);
+        out += i64::from(n.output_weights[k]) * (u >> 6).clamp(0, 127);
     }
     ((out + y[15] + (sums[0] - sums[1]) / 2) / i64::from(n.fv_scale)).clamp(-28_999, 28_999) as i32
 }
@@ -423,7 +398,7 @@ fn reference_simple(p: &Position, side: Color, n: &SimpleParameters) -> i32 {
     }
     (out / i64::from(n.fv_scale)).clamp(-28_999, 28_999) as i32
 }
-pub(super) fn mirrored(p: &Position) -> Position {
+fn mirrored(p: &Position) -> Position {
     let pieces: Vec<_> = p
         .occupied()
         .into_iter()
@@ -454,25 +429,22 @@ fn large_layer() -> LayerStackParameters {
         *v *= 3;
     }
     let mut rng = XorShift64::new(NonZeroU64::new(0x9911).unwrap());
-    for dense in &mut p.dense {
-        large_biases(&mut rng, &mut dense.l1_biases);
-        large_biases(&mut rng, &mut dense.l2_biases);
-        large_biases(&mut rng, std::slice::from_mut(&mut dense.output_bias));
-        for v in dense
-            .l1_weights
-            .iter_mut()
-            .chain(&mut dense.l2_weights)
-            .chain(&mut dense.output_weights)
-        {
-            *v = rng.next() as i8;
-        }
+    large_biases(&mut rng, &mut p.l1_biases);
+    large_biases(&mut rng, &mut p.l2_biases);
+    large_biases(&mut rng, std::slice::from_mut(&mut p.output_bias));
+    for v in p
+        .l1_weights
+        .iter_mut()
+        .chain(&mut p.l2_weights)
+        .chain(&mut p.output_weights)
+    {
+        *v = rng.next() as i8;
     }
-    let rows = p.psqt_weights.as_chunks_mut::<LAYER_STACK_BUCKETS>().0;
     for row in 0..FEATURE_COUNT {
-        let mirror = features::mirror_feature(row);
-        if row < mirror {
-            rows[row] = std::array::from_fn(|_| (rng.next() % (1 << 23)) as i32 - (1 << 22));
-            rows[mirror] = rows[row];
+        if row < features::mirror_feature(row) {
+            let v = (rng.next() % (1 << 23)) as i32 - (1 << 22);
+            p.psqt_weights[row] = v;
+            p.psqt_weights[features::mirror_feature(row)] = v;
         }
     }
     p
@@ -677,11 +649,9 @@ fn psqt_reproduces_material_at_all_specified_scales() {
         p.fv_scale = scale;
         p.ft_biases.fill(0);
         p.ft_weights.fill(0);
-        for dense in &mut p.dense {
-            dense.l1_weights.fill(0);
-            dense.l2_weights.fill(0);
-            dense.output_weights.fill(0);
-        }
+        p.l1_weights.fill(0);
+        p.l2_weights.fill(0);
+        p.output_weights.fill(0);
         for w in &mut p.psqt_weights {
             *w = *w / 128 * scale;
         }
@@ -739,8 +709,8 @@ fn quiet_delta_and_breakdowns_obey_perspective_and_promotion() {
             for (square, piece, weights) in [(from, pawn, start), (to, moved, end)] {
                 for (view, weight) in [side, side.opposite()].into_iter().zip(weights) {
                     let row = features::feature_index(view, piece, square);
-                    p.psqt_weights[row * LAYER_STACK_BUCKETS] = weight;
-                    p.psqt_weights[features::mirror_feature(row) * LAYER_STACK_BUCKETS] = weight;
+                    p.psqt_weights[row] = weight;
+                    p.psqt_weights[features::mirror_feature(row)] = weight;
                 }
             }
         }
@@ -936,12 +906,9 @@ fn lion_capture_expiration_and_null_update_nonzero_psqt() {
             let b = net.breakdown(&p);
             let expected_lion = match p.lion_capture_square() {
                 Some(lion_square) => {
-                    oracle.psqt_weights[features::lion_feature_index(p.side_to_move(), lion_square)
-                        * LAYER_STACK_BUCKETS]
-                        - oracle.psqt_weights[features::lion_feature_index(
-                            p.side_to_move().opposite(),
-                            lion_square,
-                        ) * LAYER_STACK_BUCKETS]
+                    oracle.psqt_weights[features::lion_feature_index(p.side_to_move(), lion_square)]
+                        - oracle.psqt_weights
+                            [features::lion_feature_index(p.side_to_move().opposite(), lion_square)]
                 }
                 None => 0,
             };
@@ -974,8 +941,8 @@ fn lion_capture_expiration_and_null_update_nonzero_psqt() {
 fn full_forward_has_specified_skip_psqt_and_truncation_order() {
     let blank_layer = || {
         let mut p = format::small_layer();
-        p.dense[0].l2_weights.fill(0);
-        p.dense[0].output_weights.fill(0);
+        p.l2_weights.fill(0);
+        p.output_weights.fill(0);
         p
     };
     let pawn = PieceCode::new(Color::Black, PieceKind::Pawn).unwrap();
@@ -1008,7 +975,7 @@ fn full_forward_has_specified_skip_psqt_and_truncation_order() {
             p.ft_weights[mirror * 2..mirror * 2 + 2].copy_from_slice(&[b, a]);
         }
         // 手番側の要素積だけをskipの出力として観測する。
-        p.dense[0].l1_weights[15 * 2] = 1;
+        p.l1_weights[15 * 2] = 1;
         let net = LayerStackNetwork::new(p).unwrap();
         assert_eq!(net.breakdown(&position).dense, expected, "pair=({a},{b})");
     }
@@ -1022,10 +989,10 @@ fn full_forward_has_specified_skip_psqt_and_truncation_order() {
         (15, 8200, 127),
     ] {
         let mut p = blank_layer();
-        p.dense[0].l1_biases[0] = input;
+        p.l1_biases[0] = input;
         // L2の除数64を打ち消し、L1の平方側または通常側の1成分だけを観測する。
-        p.dense[0].l2_weights[activation] = 64;
-        p.dense[0].output_weights[0] = 1;
+        p.l2_weights[activation] = 64;
+        p.output_weights[0] = 1;
         let net = LayerStackNetwork::new(p).unwrap();
         assert_eq!(
             net.breakdown(&position).dense,
@@ -1036,7 +1003,7 @@ fn full_forward_has_specified_skip_psqt_and_truncation_order() {
     for (output, expected) in [(40_000 * 8, 28_999), (-40_000 * 8, -28_999)] {
         let mut p = blank_layer();
         p.fv_scale = 8;
-        p.dense[0].output_bias = output;
+        p.output_bias = output;
         let net = LayerStackNetwork::new(p).unwrap();
         assert_eq!(net.evaluate(&Position::empty(Color::Black)), expected);
     }
@@ -1044,22 +1011,22 @@ fn full_forward_has_specified_skip_psqt_and_truncation_order() {
     let mut p = layer_stack_parameters();
     p.ft_weights.fill(0);
     p.ft_biases.fill(127);
-    p.dense[0].l1_weights.fill(0);
-    p.dense[0].l2_weights.fill(0);
-    p.dense[0].output_weights.fill(0);
+    p.l1_weights.fill(0);
+    p.l2_weights.fill(0);
+    p.output_weights.fill(0);
     p.psqt_weights.fill(0);
     p.fv_scale = 8;
     // L1のy0=-3000は平方側17、通常側0。L2のu0=17*64、出力は17*2。
     // skip=-51、PSQT=-3を足して-20、8で割って-2となる。
-    p.dense[0].l1_biases[0] = -3000;
-    p.dense[0].l1_biases[15] = -51;
-    p.dense[0].l2_weights[0] = 64;
-    p.dense[0].output_weights[0] = 2;
+    p.l1_biases[0] = -3000;
+    p.l1_biases[15] = -51;
+    p.l2_weights[0] = 64;
+    p.output_weights[0] = 2;
     let pawn = PieceCode::new(Color::Black, PieceKind::Pawn).unwrap();
     let square = sq(5, 5);
     let row = features::feature_index(Color::White, pawn, square);
-    p.psqt_weights[row * LAYER_STACK_BUCKETS] = 7;
-    p.psqt_weights[features::mirror_feature(row) * LAYER_STACK_BUCKETS] = 7;
+    p.psqt_weights[row] = 7;
+    p.psqt_weights[features::mirror_feature(row)] = 7;
     let net = LayerStackNetwork::new(p).unwrap();
     let position = position_from_codes(Color::Black, &[(square, pawn)]);
     let b = net.breakdown(&position);
@@ -1126,11 +1093,9 @@ fn interior_biases(values: &mut [i32]) {
 fn interior_layer() -> LayerStackParameters {
     let mut p = large_layer();
     p.fv_scale = 128;
-    for dense in &mut p.dense {
-        interior_biases(&mut dense.l1_biases);
-        interior_biases(&mut dense.l2_biases);
-        dense.output_bias %= 4001;
-    }
+    interior_biases(&mut p.l1_biases);
+    interior_biases(&mut p.l2_biases);
+    p.output_bias %= 4001;
     // 大きなPSQTだけで最終値が飽和することを避ける。
     for q in &mut p.psqt_weights {
         *q %= 1001;

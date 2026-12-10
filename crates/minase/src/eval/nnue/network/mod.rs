@@ -13,12 +13,11 @@
 //!
 //! Files are little-endian and begin with the 32-bit version, 32-bit network hash, 32-bit
 //! architecture description byte length (`1..=16_384`), and UTF-8 architecture description.
-//! [`LayerStackNetwork`] follows with a bucket count of `4`, the feature-transformer hash,
-//! signed-LEB128-compressed biases and row-major weights, four zero PSQT biases, and `13_680 × 4`
-//! feature-major `i32` PSQT weights. [`SimpleNetwork`] writes the feature-transformer hash followed
-//! by uncompressed `i16` biases and weights. Each dense head, four in LayerStack and one in Simple,
-//! starts with the dense-layer hash and stores the `L1`, `L2`, and output layers. Each layer stores
-//! `i32` biases and row-major `i8` weights whose rows are zero-padded
+//! [`LayerStackNetwork`] follows with a bucket count of `1`, the feature-transformer hash,
+//! signed-LEB128-compressed biases and row-major weights, a zero PSQT bias, and `13_680` `i32`
+//! PSQT weights. [`SimpleNetwork`] writes the feature-transformer hash followed by uncompressed
+//! `i16` biases and weights. Both formats end with the dense-layer hash and the `L1`, `L2`, and
+//! output layers, each storing `i32` biases and row-major `i8` weights whose rows are zero-padded
 //! to multiples of 32 columns. Decoders strictly reject canonical-architecture mismatches, non-zero
 //! padding, truncation, trailing bytes, out-of-range values, and mirror-sharing violations.
 
@@ -39,7 +38,7 @@ use super::EVALUATION_LIMIT;
 use super::input::{AnchorError, FeatureSet, Indexer};
 use super::transformer::FeatureTransformer;
 use minase_core::{Color, Position};
-use std::{fmt, io};
+use std::fmt;
 
 /// Format or parameter validation error returned when decoding or constructing an NNUE network.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -97,7 +96,7 @@ pub enum FormatError {
         /// Hash read from the file.
         actual: u32,
     },
-    /// [`LayerStackNetwork`] bucket count is not `4`.
+    /// [`LayerStackNetwork`] bucket count is not `1`.
     Buckets {
         /// Bucket count read from the file.
         actual: u32,
@@ -146,8 +145,6 @@ pub enum FormatError {
     },
     /// PSQT bias is non-zero.
     PsqtBias {
-        /// Zero-based piece-count bucket index.
-        bucket: usize,
         /// Non-zero bias value encountered.
         value: i32,
     },
@@ -180,8 +177,6 @@ pub enum FormatError {
     PsqtRange {
         /// Zero-based feature row index.
         row: usize,
-        /// Zero-based piece-count bucket index.
-        bucket: usize,
         /// Out-of-range PSQT weight.
         value: i32,
     },
@@ -202,8 +197,6 @@ pub enum FormatError {
     MirrorPsqt {
         /// Zero-based feature row index.
         row: usize,
-        /// Zero-based piece-count bucket index.
-        bucket: usize,
     },
     /// A parameter slice in [`LayerStackParameters`] or [`SimpleParameters`] has an unexpected
     /// length.
@@ -244,7 +237,7 @@ impl fmt::Display for FormatError {
                 f,
                 "{section}: expected {expected:#010x}, got {actual:#010x}"
             ),
-            Self::Buckets { actual } => write!(f, "expected four buckets, got {actual}"),
+            Self::Buckets { actual } => write!(f, "expected one bucket, got {actual}"),
             Self::LebMagic { section } => write!(f, "invalid LEB128 marker in {section}"),
             Self::LebSize {
                 section,
@@ -269,9 +262,7 @@ impl fmt::Display for FormatError {
             Self::LebTrailing { section, count } => {
                 write!(f, "{section}: {count} trailing LEB128 bytes")
             }
-            Self::PsqtBias { bucket, value } => {
-                write!(f, "PSQT bias in bucket {bucket} must be zero: {value}")
-            }
+            Self::PsqtBias { value } => write!(f, "PSQT bias must be zero: {value}"),
             Self::Padding { layer, row, column } => {
                 write!(f, "nonzero {layer} padding at ({row}, {column})")
             }
@@ -286,11 +277,8 @@ impl fmt::Display for FormatError {
             Self::BiasRange { layer, value } => {
                 write!(f, "{layer} bias exceeds absolute limit 2^24: {value}")
             }
-            Self::PsqtRange { row, bucket, value } => {
-                write!(
-                    f,
-                    "PSQT row {row}, bucket {bucket} exceeds absolute limit 2^22: {value}"
-                )
+            Self::PsqtRange { row, value } => {
+                write!(f, "PSQT row {row} exceeds absolute limit 2^22: {value}")
             }
             Self::MirrorWeight { row, component } => {
                 write!(f, "FT mirror mismatch at row {row}, component {component}")
@@ -298,9 +286,7 @@ impl fmt::Display for FormatError {
             Self::MirrorBias { component } => {
                 write!(f, "FT bias mirror mismatch at component {component}")
             }
-            Self::MirrorPsqt { row, bucket } => {
-                write!(f, "PSQT mirror mismatch at row {row}, bucket {bucket}")
-            }
+            Self::MirrorPsqt { row } => write!(f, "PSQT mirror mismatch at row {row}"),
             Self::ParameterLength {
                 field,
                 expected,
@@ -310,16 +296,6 @@ impl fmt::Display for FormatError {
     }
 }
 impl std::error::Error for FormatError {}
-
-impl From<FormatError> for io::Error {
-    fn from(error: FormatError) -> Self {
-        let kind = match error {
-            FormatError::Truncated { .. } => io::ErrorKind::UnexpectedEof,
-            _ => io::ErrorKind::InvalidData,
-        };
-        Self::new(kind, error)
-    }
-}
 
 /// Supported NNUE network variant selected by tatara format version.
 pub enum Network {
@@ -556,23 +532,15 @@ fn affine(bias: i32, weights: &[i8], input: &[u8]) -> i32 {
         .sum::<i32>()
 }
 
-/// Quantized dense head parameters. Weights are unpadded and stored in row-major order.
-#[derive(Clone, Debug)]
-pub struct DenseParameters {
-    /// L1 biases, one per output.
-    pub l1_biases: Vec<i32>,
-    /// L1 weights.
-    pub l1_weights: Vec<i8>,
-    /// L2 biases, one per output.
-    pub l2_biases: Vec<i32>,
-    /// L2 weights.
-    pub l2_weights: Vec<i8>,
-    /// Scalar output bias.
-    pub output_bias: i32,
-    /// Output weights.
-    pub output_weights: Vec<i8>,
+struct Dense {
+    l1_biases: Vec<i32>,
+    l1_weights: Vec<i8>,
+    l2_biases: Vec<i32>,
+    l2_weights: Vec<i8>,
+    output_bias: i32,
+    output_weights: Vec<i8>,
 }
-impl DenseParameters {
+impl Dense {
     fn validate(&self, input: usize, l1: usize, l2_input: usize) -> Result<(), FormatError> {
         for (field, expected, actual) in [
             ("l1_biases", l1, self.l1_biases.len()),
@@ -627,8 +595,7 @@ fn arch(set: FeatureSet, width: usize, scale: i32) -> String {
     let combined = 2 * width;
     match set {
         FeatureSet::A => format!(
-            "{features},PSQT={buckets},Network=AffineTransform[1<-32](ClippedReLU[32](AffineTransform[32<-30](SqrClippedReLU[30](AffineTransform[16<-{combined}](InputSlice[{combined}(0:{combined})]))))),fv_scale={scale}",
-            buckets = layer_stack::LAYER_STACK_BUCKETS,
+            "{features},PSQT=1,Network=AffineTransform[1<-32](ClippedReLU[32](AffineTransform[32<-30](SqrClippedReLU[30](AffineTransform[16<-{combined}](InputSlice[{combined}(0:{combined})]))))),fv_scale={scale}"
         ),
         FeatureSet::HalfKpVm => format!(
             "{features},Network=AffineTransform[1<-32](ClippedReLU[32](AffineTransform[32<-32](ClippedReLU[32](AffineTransformSparseInput[32<-{combined}](InputSlice[{combined}(0:{combined})]))))),fv_scale={scale}"
@@ -639,19 +606,21 @@ fn ft_hash(set: FeatureSet, width: usize) -> u32 {
     set.spec().feature_hash() ^ (2 * width) as u32
 }
 fn fc_hash(set: FeatureSet, width: usize) -> u32 {
-    match set {
-        FeatureSet::A => dense_hash(2 * width, width),
-        FeatureSet::HalfKpVm => dense_hash(2 * width, 32),
+    let first = match set {
+        FeatureSet::A => width,
+        FeatureSet::HalfKpVm => 32,
+    };
+    let mut prev = 0xEC42_E90D ^ (2 * width) as u32;
+    for (out, relu) in [(first, true), (32, true), (1, false)] {
+        let mut h = 0xCC03_DAE4_u32.wrapping_add(out as u32);
+        h ^= prev >> 1;
+        h ^= prev << 31;
+        if relu {
+            h = h.wrapping_add(0x538D_24C7);
+        }
+        prev = h;
     }
-}
-const fn dense_hash(input: usize, first: usize) -> u32 {
-    const fn affine(previous: u32, outputs: usize) -> u32 {
-        0xCC03_DAE4_u32.wrapping_add(outputs as u32) ^ previous.rotate_right(1)
-    }
-    let input = 0xEC42_E90D ^ input as u32;
-    let l1 = affine(input, first).wrapping_add(0x538D_24C7);
-    let l2 = affine(l1, 32).wrapping_add(0x538D_24C7);
-    affine(l2, 1)
+    prev
 }
 fn header(set: FeatureSet, width: usize, scale: i32) -> Vec<u8> {
     let arch = arch(set, width, scale);

@@ -16,12 +16,6 @@ pub use model::{H, LossKind, Parameter, Parameters, ROWS, Scale};
 pub use optimizer::{AdamW, OptimizerConfig};
 pub use reference::{Features, Forward, backward, forward, loss, train_batch};
 
-pub(crate) const LAYER_STACK_BUCKETS: usize = 4;
-
-pub(crate) fn piece_count_bucket(occupied_count: u32) -> usize {
-    (occupied_count.saturating_sub(1) as usize / 25).min(LAYER_STACK_BUCKETS - 1)
-}
-
 /// 引数、数値演算、保存または書き出しの失敗。
 #[derive(Debug)]
 pub enum Error {

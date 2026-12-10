@@ -1,7 +1,4 @@
-use super::{
-    AdamW, Error, H, LAYER_STACK_BUCKETS, LossKind, OptimizerConfig, Parameter, Parameters, Result,
-    Scale,
-};
+use super::{AdamW, Error, H, LossKind, OptimizerConfig, Parameter, Parameters, Result, Scale};
 use crate::nn::{
     AdamWGroup,
     checkpoint::{Reader, Writer},
@@ -104,7 +101,6 @@ impl Checkpoint {
             },
         )?;
         w.scalar("width", H as u64)?;
-        w.scalar("buckets", LAYER_STACK_BUCKETS as u64)?;
         w.scalar("teacher_scale", s.scale.teacher())?;
         w.scalar("fv_scale", s.scale.divisor() as u64)?;
         w.scalar("lambda", s.lambda)?;
@@ -144,11 +140,8 @@ impl Checkpoint {
         if meta.architecture != "LayerStack"
             || meta.feature_set != minase::eval::nnue::input::FeatureSet::A.spec().arch_name()
             || r.scalar::<u64>("width")? != H as u64
-            || r.scalar::<u64>("buckets")? != LAYER_STACK_BUCKETS as u64
         {
-            return Err(Error::Invalid(
-                "checkpoint architecture, features, width or bucket count",
-            ));
+            return Err(Error::Invalid("checkpoint architecture, features or width"));
         }
         let teacher_scale = r.scalar("teacher_scale")?;
         let fv_scale = r.scalar::<u64>("fv_scale")?;

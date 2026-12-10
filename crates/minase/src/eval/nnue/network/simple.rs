@@ -36,7 +36,7 @@ pub struct SimpleParameters {
 pub struct SimpleNetwork {
     ft: FeatureTransformer<HalfKpVm>,
     fv_scale: i32,
-    dense: DenseParameters,
+    dense: Dense,
     pub(super) accumulator_stats: super::super::stats::SharedStats,
 }
 
@@ -63,7 +63,7 @@ impl SimpleNetwork {
     pub fn new(p: SimpleParameters) -> Result<Self, FormatError> {
         check_scale(p.fv_scale)?;
         validate_ft(FeatureSet::HalfKpVm, p.width, &p.ft_biases, &p.ft_weights)?;
-        let dense = DenseParameters {
+        let dense = Dense {
             l1_biases: p.l1_biases,
             l1_weights: p.l1_weights,
             l2_biases: p.l2_biases,
@@ -123,7 +123,7 @@ impl SimpleNetwork {
             fc_hash(FeatureSet::HalfKpVm, width),
             r.u32("fc_hash")?,
         )?;
-        let dense = DenseParameters::decode(&mut r, 2 * width, 32, 32)?;
+        let dense = Dense::decode(&mut r, 2 * width, 32, 32)?;
         r.finish()?;
         Self::new(SimpleParameters {
             width,

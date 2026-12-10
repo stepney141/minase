@@ -35,8 +35,7 @@ fn batch(n: usize) -> BatchSlot {
             squares.swap(j, k);
         }
         let mut builder = PositionBuilder::new(side);
-        let counts = [2, 3, 25, 26, 45, 60, 90, 92, 144];
-        for (j, &square) in squares[..counts[b % counts.len()]].iter().enumerate() {
+        for (j, &square) in squares[..[2, 3, 45, 90, 144][b % 5]].iter().enumerate() {
             let kinds = [
                 PieceKind::Pawn,
                 PieceKind::Rook,
@@ -149,18 +148,17 @@ fn cuda_sources_match_the_available_nvrtc_environment() {
 #[test]
 fn memory_16384_uses_block_partials_and_forward_only_evaluation() {
     let n = 16384;
-    let params = 1_803_448;
+    let params = 1_767_514;
     assert_eq!(parameter_count(), params);
     let segments = 43_907;
-    let head = 128 * 24_788 * 8;
-    // Independent counts from the shapes: forward has 851 floats including the bucket.
-    // Backward has 561 floats, and each sparse row reduces 256 FT and four PSQT values.
-    let sparse = 8 * segments * 260;
+    let head = 128 * 5_265 * 8;
+    // Independent specification count: forward=850 floats, backward=561 floats;
+    // the shared L1 contributes one gradient, copied to both parameter arrays.
     let expected = crate::nnue::gpu::ring::device_bytes(FeatureSet::A, n).unwrap()
         + 16 * params
-        + 4 * n * (851 + 561 + 2)
+        + 4 * n * (850 + 561 + 2)
         + head
-        + sparse
+        + 8 * segments * 257
         + 8 * (128 * 14 + 14)
         + 4;
     let training = memory_bytes(n, true).unwrap();
@@ -168,11 +166,11 @@ fn memory_16384_uses_block_partials_and_forward_only_evaluation() {
     let evaluation = memory_bytes(n, false).unwrap();
     assert_eq!(
         training - evaluation,
-        12 * params + 4 * n * (561 + 1) + head + sparse
+        12 * params + 4 * n * (561 + 1) + head + 8 * segments * 257
     );
     let train_only = training - evaluation;
-    let without_head = 12 * params + 4 * n * (561 + 1) + sparse;
-    assert!(train_only - without_head < n * 16 * 256 * 4 / 8);
+    let without_head = 12 * params + 4 * n * (561 + 1) + 8 * segments * 257;
+    assert!(train_only - without_head < n * 16 * 256 * 4 / 32);
     println!("LayerStack B=16384: train={expected} bytes, validation={evaluation} bytes");
     assert!(memory_bytes(0, true).is_err());
     assert!(memory_bytes(crate::nnue::data::MAX_BATCH_SIZE + 1, true).is_err());
@@ -238,14 +236,6 @@ fn gpu_forward_backward_validation_and_repeat_bits() {
         let (loss, gradient) = backward(&w, scale(), LossKind::Mse, &features, &targets).unwrap();
         let first = evaluator.evaluate(&batch, &targets).unwrap();
         let second = evaluator.evaluate(&batch, &targets).unwrap();
-        // Position 2 has 25 pieces and a lion feature. Position 5 has 60 pieces.
-        assert_eq!(
-            first.forward[..9]
-                .iter()
-                .map(|f| f.bucket)
-                .collect::<Vec<_>>(),
-            [0, 0, 0, 1, 1, 2, 3, 3, 3]
-        );
         close("loss", first.validation.loss(), loss);
         let (statistics, square_lower, square_upper) =
             evaluator.validate(&batch, &targets).unwrap();
@@ -264,8 +254,6 @@ fn gpu_forward_backward_validation_and_repeat_bits() {
             .enumerate()
         {
             let cpu = forward_validated(&w, feature);
-            assert_eq!(a.bucket, cpu.bucket);
-            assert_eq!(a.bucket, b.bucket);
             for (j, ((a, b), c)) in forward_values(a)
                 .into_iter()
                 .zip(forward_values(b))
@@ -436,14 +424,9 @@ fn gpu_one_three_updates_reproducibility_and_snapshot_resume() {
                 }
                 super::super::export(&gw, scale()).unwrap();
                 let q = super::super::quantize(&gw, scale()).unwrap();
-                assert_eq!(q.dense[0].l1_weights[0], 127);
-                assert_eq!(q.dense[0].l1_weights[1], -127);
-                assert!(
-                    q.dense
-                        .iter()
-                        .flat_map(|head| &head.l1_weights)
-                        .all(|&v| i16::from(v).abs() <= 127)
-                );
+                assert_eq!(q.l1_weights[0], 127);
+                assert_eq!(q.l1_weights[1], -127);
+                assert!(q.l1_weights.iter().all(|&v| i16::from(v).abs() <= 127));
                 resumed = Some((
                     Step::new(device.clone(), &gw, &go, scale(), LossKind::Mse, n).unwrap(),
                     HostRing::new(&device, FeatureSet::A, n).unwrap(),
@@ -554,18 +537,16 @@ fn gpu_activation_derivatives_at_zero_and_one_match_reference() {
     for (j, v) in w[Parameter::FtBiases].iter_mut().enumerate() {
         *v = [0.0, 1.0, 0.5][j % 3];
     }
-    for bucket in 0..crate::nnue::layerstack::LAYER_STACK_BUCKETS {
-        for k in 0..16 {
-            w[Parameter::L1Biases][bucket * 16 + k] = [0.0, 1.0, -0.5][k % 3];
-        }
-        let l1_row15 = (bucket * 16 + 15) * H;
-        w[Parameter::L1Weights][l1_row15..l1_row15 + H].fill(0.001);
-        for k in 0..32 {
-            w[Parameter::L2Biases][bucket * 32 + k] = [0.0, 1.0, 0.5][k % 3] - 0.125;
-            let row = (bucket * 32 + k) * 30;
-            w[Parameter::L2Weights][row + 15] = 0.125;
-            w[Parameter::L2Weights][row + 16] = 0.125;
-        }
+    for (j, v) in w[Parameter::L1Biases].iter_mut().enumerate() {
+        *v = [0.0, 1.0, -0.5][j % 3];
+    }
+    w[Parameter::L1Weights][15 * H..16 * H].fill(0.001);
+    for (j, v) in w[Parameter::L2Biases].iter_mut().enumerate() {
+        *v = [0.0, 1.0, 0.5][j % 3] - 0.125;
+    }
+    for k in 0..32 {
+        w[Parameter::L2Weights][k * 30 + 15] = 0.125;
+        w[Parameter::L2Weights][k * 30 + 16] = 0.125;
     }
     w[Parameter::L3Weights].fill(0.01);
     let features = Features::from_batch(&batch).unwrap();
@@ -602,14 +583,11 @@ fn gpu_activation_derivatives_at_zero_and_one_match_reference() {
     check_status(&device, &forward.nonfinite).unwrap();
     let actual = download(&device, &backward.gradients).unwrap();
     compare(&actual, &expected);
-    for (j, value) in actual[Parameter::FtBiases].iter().enumerate() {
-        if j % 3 < 2 {
-            assert_eq!(*value, 0.0, "FtBiases[{j}] boundary derivative");
-        }
-    }
-    for (j, value) in actual[Parameter::L2Biases].iter().enumerate() {
-        if (j % 32) % 3 < 2 {
-            assert_eq!(*value, 0.0, "L2Biases[{j}] boundary derivative");
+    for p in [Parameter::FtBiases, Parameter::L2Biases] {
+        for (j, value) in actual[p].iter().enumerate() {
+            if j % 3 < 2 {
+                assert_eq!(*value, 0.0, "{p:?}[{j}] boundary derivative");
+            }
         }
     }
 }

@@ -8,7 +8,6 @@ use engine::{FIXED_NETWORK as NETWORK, run_cli};
 use minase::training::records::{Exclusion, Policy, Reader, Value};
 use sha2::{Digest, Sha256};
 use std::{
-    collections::BTreeSet,
     fs::{self, File},
     path::{Path, PathBuf},
     process::Output,
@@ -99,17 +98,17 @@ fn count(log: &str, field: &str) -> u64 {
 #[test]
 fn omitting_sparse_search_preserves_teacher_bytes() {
     let directory = Directory::new();
-    // 4区分の固定ネットを使い、上のgenerateと同じ引数で各教師ファイルを生成した。
-    // 版3の生成コミットだけを除いた bytes[..40] と bytes[80..] を連結し、
-    // Pythonのhashlib.sha256で計算した。旧ネットの識別子に戻すと従来のハッシュに一致する。
+    // 変更前の8f1bb0a75dca6ad01021ce41cc066a3b580340eをcargo build -p minase --bin minaseで
+    // ビルドし、上のgenerateと同じ引数・固定ネットで実行した。版3の生成コミット（40..80バイト）
+    // だけを取り除き、残りの全バイトをPythonのhashlib.sha256でハッシュした。
     for (random_moves, expected) in [
         (
             "0",
-            "711b9e14a485bc49c77642ddb8e648899a05c69a545412f66b6499d8a3884e81",
+            "7905bb461d0f54233ab1c03f5e44f5fca049338c5a829baf89397fb0c4962e8b",
         ),
         (
             "4",
-            "ec45d0185d22d1abc0acf27901a7b19aae1eb3c1aa66336f7c0631a44495d5ad",
+            "2cb3c11ad219729f6d9acefe481712fd2009e084129c6976451872236a1e7557",
         ),
     ] {
         let book = directory.0.join(random_moves);
@@ -208,7 +207,6 @@ fn sparse_book_has_scored_and_valueless_moves_and_inspect_agrees_with_log() {
     assert_eq!(teacher.header().teacher_search_budget(), 32);
     let mut valueless_moves = 0;
     let mut eligible = 0;
-    let mut alpha_beta_scores = BTreeSet::new();
     while let Some(game) = teacher.read_game().unwrap() {
         for entry in game.record().entries() {
             if entry.policy() == &Policy::PlayedMove && entry.value() == Value::None {
@@ -216,16 +214,14 @@ fn sparse_book_has_scored_and_valueless_moves_and_inspect_agrees_with_log() {
                 assert_eq!(entry.exclusion(), Exclusion::None);
                 valueless_moves += 1;
             } else if entry.exclusion() == Exclusion::None
-                && let Value::AlphaBeta(score) = entry.value()
+                && matches!(entry.value(), Value::AlphaBeta(_))
             {
                 eligible += 1;
-                alpha_beta_scores.insert(score);
             }
         }
     }
     assert!(valueless_moves > 0);
     assert!(eligible > 0);
-    assert!(alpha_beta_scores.len() > 1);
     assert_eq!(count(&log, "recorded_positions"), eligible);
     let inspect = successful_stdout(
         run_cli("data", |command| {

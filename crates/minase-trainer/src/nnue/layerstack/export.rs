@@ -1,9 +1,9 @@
 use super::model::{ALPHA, HALF, canonical, unit};
 use super::reference::forward_validated;
-use super::{Error, Features, H, LAYER_STACK_BUCKETS, Parameter as P, Parameters, Result, Scale};
+use super::{Error, Features, H, Parameter as P, Parameters, Result, Scale};
 use minase::eval::{
     nnue::input::FeatureSet,
-    nnue::{DenseParameters, LayerStackNetwork, LayerStackParameters, Network},
+    nnue::{LayerStackNetwork, LayerStackParameters, Network},
 };
 use minase_core::{Color, Position};
 
@@ -53,66 +53,52 @@ pub fn quantize(w: &Parameters, scale: Scale) -> Result<LayerStackParameters> {
             )
         })
         .collect::<Result<_>>()?;
-    let psqt_weights = (0..FEATURE_COUNT * LAYER_STACK_BUCKETS)
+    let psqt_weights = (0..FEATURE_COUNT)
+        .map(|f| i32q("psqt", f, f64::from(w[P::Psqt][canonical(f)])))
+        .collect::<Result<_>>()?;
+    let l1_weights = (0..16 * H)
         .map(|i| {
-            let row = canonical(i / LAYER_STACK_BUCKETS);
-            let bucket = i % LAYER_STACK_BUCKETS;
-            i32q(
-                "psqt",
+            i8q(
+                "l1_weights+l1_shared_weights",
                 i,
-                f64::from(w[P::Psqt][row * LAYER_STACK_BUCKETS + bucket]),
+                f64::from(w[P::L1Weights][i]) + f64::from(w[P::L1SharedWeights][i]),
             )
         })
         .collect::<Result<_>>()?;
-    let mut dense = Vec::with_capacity(LAYER_STACK_BUCKETS);
-    for bucket in 0..LAYER_STACK_BUCKETS {
-        let l1_weights = P::L1Weights
-            .bucket_range(bucket)
-            .zip(&w[P::L1SharedWeights])
-            .map(|(i, &shared)| {
-                i8q(
-                    "l1_weights+l1_shared_weights",
-                    i,
-                    f64::from(w[P::L1Weights][i]) + f64::from(shared),
-                )
-            })
-            .collect::<Result<_>>()?;
-        let l1_biases = P::L1Biases
-            .bucket_range(bucket)
-            .zip(&w[P::L1SharedBiases])
-            .map(|(i, &shared)| {
-                i32q(
-                    "l1_biases+l1_shared_biases",
-                    i,
-                    f64::from(w[P::L1Biases][i]) + f64::from(shared),
-                )
-            })
-            .collect::<Result<_>>()?;
-        let weights = |p: P| -> Result<Vec<i8>> {
-            p.bucket_range(bucket)
-                .map(|i| i8q(p.name(), i, f64::from(w[p][i])))
-                .collect()
-        };
-        dense.push(DenseParameters {
-            l1_weights,
-            l1_biases,
-            l2_weights: weights(P::L2Weights)?,
-            l2_biases: P::L2Biases
-                .bucket_range(bucket)
-                .map(|i| i32q(P::L2Biases.name(), i, f64::from(w[P::L2Biases][i])))
-                .collect::<Result<_>>()?,
-            output_weights: weights(P::L3Weights)?,
-            output_bias: i32q("l3_bias", bucket, f64::from(w[P::L3Bias][bucket]))?,
-        });
-    }
+    let l1_biases = (0..16)
+        .map(|i| {
+            i32q(
+                "l1_biases+l1_shared_biases",
+                i,
+                f64::from(w[P::L1Biases][i]) + f64::from(w[P::L1SharedBiases][i]),
+            )
+        })
+        .collect::<Result<_>>()?;
+    let dense_weights = |p: P| -> Result<Vec<i8>> {
+        w[p].iter()
+            .enumerate()
+            .map(|(i, &v)| i8q(p.name(), i, f64::from(v)))
+            .collect()
+    };
+    let dense_biases = |p: P| -> Result<Vec<i32>> {
+        w[p].iter()
+            .enumerate()
+            .map(|(i, &v)| i32q(p.name(), i, f64::from(v)))
+            .collect()
+    };
     Ok(LayerStackParameters {
         width: H,
         fv_scale: scale.divisor(),
         ft_biases,
         ft_weights,
-        psqt_biases: [0; LAYER_STACK_BUCKETS],
+        psqt_bias: 0,
         psqt_weights,
-        dense: dense.try_into().unwrap(),
+        l1_weights,
+        l1_biases,
+        l2_weights: dense_weights(P::L2Weights)?,
+        l2_biases: dense_biases(P::L2Biases)?,
+        output_weights: dense_weights(P::L3Weights)?,
+        output_bias: i32q("l3_bias", 0, f64::from(w[P::L3Bias][0]))?,
     })
 }
 /// エンジンの全検査を通してからtatara形式で符号化する。

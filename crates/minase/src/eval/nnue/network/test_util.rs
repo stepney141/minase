@@ -51,10 +51,8 @@ pub fn layer_stack_parameters() -> LayerStackParameters {
             }
         }
     }
-    let mut psqt_weights = vec![0; FEATURE_COUNT * layer_stack::LAYER_STACK_BUCKETS];
-    for (row, weights) in psqt_weights
-        .as_chunks_mut::<{ layer_stack::LAYER_STACK_BUCKETS }>()
-        .0
+    let mut psqt_weights = vec![0; FEATURE_COUNT];
+    for (row, weight) in psqt_weights
         .iter_mut()
         .enumerate()
         .take(BOARD_FEATURE_COUNT)
@@ -65,7 +63,7 @@ pub fn layer_stack_parameters() -> LayerStackParameters {
         } else {
             -1
         };
-        weights.fill(128 * piece_value_of_state(state) * sign);
+        *weight = 128 * piece_value_of_state(state) * sign;
     }
     let l1_weights: Vec<_> = (0..16 * width)
         .map(|i| {
@@ -73,7 +71,13 @@ pub fn layer_stack_parameters() -> LayerStackParameters {
             (rng.next() % (2 * range + 1)) as i8 - range as i8
         })
         .collect();
-    let dense = DenseParameters {
+    LayerStackParameters {
+        width,
+        fv_scale: 128,
+        ft_biases,
+        ft_weights,
+        psqt_bias: 0,
+        psqt_weights,
         l1_biases: vec![0; 16],
         l1_weights,
         l2_biases: vec![0; 32],
@@ -82,15 +86,6 @@ pub fn layer_stack_parameters() -> LayerStackParameters {
         output_weights: (0..32)
             .map(|_| ((rng.next() % 129) as i16 - 64) as i8)
             .collect(),
-    };
-    LayerStackParameters {
-        width,
-        fv_scale: 128,
-        ft_biases,
-        ft_weights,
-        psqt_biases: [0; layer_stack::LAYER_STACK_BUCKETS],
-        psqt_weights,
-        dense: std::array::from_fn(|_| dense.clone()),
     }
 }
 

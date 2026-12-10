@@ -188,7 +188,7 @@ fn forward_values(f: &Forward) -> Vec<f64> {
         .chain(&f.z)
         .chain(&f.u)
         .copied()
-        .chain([f.n, f.psqt[0], f.psqt[1], f.output, f.bucket as f64])
+        .chain([f.n, f.psqt[0], f.psqt[1], f.output])
         .collect()
 }
 /// 実データを供給して更新時間を測る。
@@ -241,10 +241,9 @@ mod tests {
         })
         .unwrap();
         // Per position: two 256-component accumulators, 256 products,
-        // 16 L1, 30 activations, 32 L2, four output contributions, and the bucket.
-        let forward = 2 * 256 + 256 + 16 + 30 + 32 + 5;
-        let shared_l1 = 16 * (256 + 1);
-        let parameters = 6_841 * (256 + 4) + 128 + shared_l1 + 4 * (shared_l1 + 32 * (30 + 2) + 1);
+        // 16 L1, 30 activations, 32 L2, and four output contributions.
+        let forward = 2 * 256 + 256 + 16 + 30 + 32 + 4;
+        let parameters = 6_841 * 257 + 128 + 2 * 16 * (256 + 1) + 32 * (30 + 2) + 1;
         let validation = 12 + 2;
         assert_equivalence_report(
             &report,

@@ -1,27 +1,14 @@
-// Match the Rust LayerStack parameter layout and piece-count buckets.
-constexpr unsigned LS_BUCKETS = 4;
+// Parameters are contiguous in Parameter::ALL order; all offsets depend on H/R.
 struct Layout {
     unsigned ftb, ps, w1, b1, ws, bs, w2, b2, w3, b3;
-    __device__ Layout(unsigned H, unsigned R, unsigned bucket) {
-        ftb = R * H; ps = ftb + H / 2;
-        unsigned w1_base = ps + R * LS_BUCKETS;
-        unsigned b1_base = w1_base + LS_BUCKETS * 16 * H;
-        ws = b1_base + LS_BUCKETS * 16; bs = ws + 16 * H;
-        unsigned w2_base = bs + 16;
-        unsigned b2_base = w2_base + LS_BUCKETS * 960;
-        unsigned w3_base = b2_base + LS_BUCKETS * 32;
-        unsigned b3_base = w3_base + LS_BUCKETS * 32;
-        w1 = w1_base + bucket * 16 * H; b1 = b1_base + bucket * 16;
-        w2 = w2_base + bucket * 960; b2 = b2_base + bucket * 32;
-        w3 = w3_base + bucket * 32; b3 = b3_base + bucket;
+    __device__ Layout(unsigned H, unsigned R) {
+        ftb = R * H; ps = ftb + H / 2; w1 = ps + R;
+        b1 = w1 + 16 * H; ws = b1 + 16; bs = ws + 16 * H;
+        w2 = bs + 16; b2 = w2 + 960; w3 = b2 + 32; b3 = w3 + 32;
     }
 };
-// Per-position forward: a[2H], p[H], y[16], z[30], u[32], n, psqt[2], Y, bucket.
+// Per-position forward: a[2H], p[H], y[16], z[30], u[32], n, psqt[2], Y.
 // Backward: da[2H], dy[16], du[32], gY. No per-position weight gradients.
-__device__ unsigned forward_stride(unsigned H) { return 3 * H + 83; }
-__device__ unsigned forward_bucket(const float* a, unsigned H) {
-    return (unsigned)a[3 * H + 82];
-}
 __device__ float clip(float x) { return fminf(1.0f, fmaxf(0.0f, x)); }
 __device__ float deriv(float x) { return x > 0.0f && x < 1.0f ? 1.0f : 0.0f; }
 // Match the discriminants and argument size of the Rust LossKind.
@@ -44,36 +31,26 @@ __device__ double block_sum(double x, double* scratch) {
 
 extern "C" __global__ void ls_forward(
     const unsigned* features, const float* weights, float* forward,
-    unsigned H, unsigned R, unsigned columns, unsigned* nonfinite) {
+    unsigned H, unsigned R, unsigned columns, unsigned p, unsigned* nonfinite) {
     unsigned b = blockIdx.x, t = threadIdx.x, lane = t % 32, warp = t / 32;
-    float* a = forward + (unsigned long long)b * forward_stride(H);
+    Layout l(H, R);
+    float* a = forward + (unsigned long long)b * (3 * H + 82);
     float* product = a + 2 * H;
     float* y = product + H; float* z = y + 16; float* u = z + 30;
     float* n = u + 32; float* psqt = n + 1;
-    __shared__ unsigned bucket;
-    if (!t) {
-        unsigned occupied = 0;
-        const unsigned* us = features + (unsigned long long)(2 * b) * columns;
-        // The last column is the lion-capture feature, outside the board.
-        for (unsigned c = 0; c + 1 < columns; ++c) occupied += us[c] != 0xffffffffu;
-        bucket = min((max(occupied, 1u) - 1) / 25, LS_BUCKETS - 1);
-        a[3 * H + 82] = (float)bucket;
-    }
     for (unsigned j = t; j < 2 * H; j += 128) {
         unsigned v = j / H, unit = j % H;
-        float sum = weights[R * H + unit % (H / 2)];
+        float sum = weights[l.ftb + unit % (H / 2)];
         for (unsigned c = 0; c < columns; ++c) {
             unsigned f = features[(unsigned long long)(2 * b + v) * columns + c];
             if (f == 0xffffffffu) continue;
-            unsigned row = f / 2;
-            unsigned k = (f & 1) ? (unit + H / 2) % H : unit;
+            unsigned row = p ? f / 2 : f;
+            unsigned k = p && (f & 1) ? (unit + H / 2) % H : unit;
             sum += weights[row * H + k];
         }
         a[j] = sum;
         if (!isfinite(sum)) atomicOr(nonfinite, 1u);
     }
-    __syncthreads();
-    Layout l(H, R, bucket);
     // PSQT is a small scalar sum. Compensated f32 avoids losing the residual
     // when large positive and negative piece values cancel.
     if (t < 2) {
@@ -81,13 +58,14 @@ extern "C" __global__ void ls_forward(
         for (unsigned c = 0; c < columns; ++c) {
             unsigned f = features[(unsigned long long)(2 * b + t) * columns + c];
             if (f == 0xffffffffu) continue;
-            float x = weights[l.ps + (f / 2) * LS_BUCKETS + bucket], next = sum + x;
+            float x = weights[l.ps + (p ? f / 2 : f)], next = sum + x;
             correction += fabsf(sum) >= fabsf(x) ? (sum - next) + x : (x - next) + sum;
             sum = next;
         }
         psqt[t] = sum + correction;
         if (!isfinite(psqt[t])) atomicOr(nonfinite, 1u);
     }
+    __syncthreads();
     for (unsigned j = t; j < H; j += 128) {
         unsigned base = (j / (H / 2)) * H + j % (H / 2);
         product[j] = (127.0f / 128.0f) * clip(a[base]) * clip(a[base + H / 2]);
@@ -135,7 +113,7 @@ extern "C" __global__ void ls_statistics(
     __shared__ double scratch[128];
     double value = 0;
     if (b < B) {
-        const float* a = forward + (unsigned long long)b * forward_stride(H);
+        const float* a = forward + (unsigned long long)b * (3 * H + 82);
         const float* y = a + 3 * H; const float* u = y + 46;
         double output = u[35];
         if (column == 0) {

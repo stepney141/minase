@@ -1,12 +1,8 @@
-use super::{Error, LAYER_STACK_BUCKETS, Result};
-use minase::eval::{
-    features::{BOARD_FEATURE_COUNT, PIECE_STATE_COUNT},
-    nnue::input::FeatureSet,
-    piece_values::piece_value_of_state,
-};
+use super::{Error, Result};
+use minase::eval::{nnue::input::FeatureSet, piece_values::piece_value_of_state};
 use serde::{Deserialize, Serialize};
 const FEATURE_COUNT: usize = FeatureSet::A.spec().dimensions();
-use std::ops::{Index, IndexMut, Range};
+use std::ops::{Index, IndexMut};
 
 /// A型LayerStackの第1層の幅。
 pub const H: usize = 256;
@@ -71,23 +67,23 @@ pub enum Parameter {
     FtWeights,
     /// 前後半で共有するバイアス[128]。
     FtBiases,
-    /// 正準行を先に並べた駒升評価[6841,4]。
+    /// 正準行の駒升評価[6841]。
     Psqt,
-    /// 区分別の第1後段層の重み[4,16,256]。
+    /// 区分0の第1後段層の重み[16,256]。
     L1Weights,
-    /// 区分別の第1後段層のバイアス[4,16]。
+    /// 区分0の第1後段層のバイアス[16]。
     L1Biases,
     /// 共有する第1後段層の重み[16,256]。
     L1SharedWeights,
     /// 共有する第1後段層のバイアス[16]。
     L1SharedBiases,
-    /// 区分別の第2後段層の重み[4,32,30]。
+    /// 第2後段層の重み[32,30]。
     L2Weights,
-    /// 区分別の第2後段層のバイアス[4,32]。
+    /// 第2後段層のバイアス[32]。
     L2Biases,
-    /// 区分別の出力層の重み[4,32]。
+    /// 出力層の重み[32]。
     L3Weights,
-    /// 区分別の出力層のバイアス[4]。
+    /// 出力層のバイアス[1]。
     L3Bias,
 }
 impl Parameter {
@@ -126,20 +122,13 @@ impl Parameter {
         match self {
             Self::FtWeights => &[ROWS, H],
             Self::FtBiases => &[HALF],
-            Self::Psqt => &[ROWS, LAYER_STACK_BUCKETS],
-            Self::L1Weights => &[LAYER_STACK_BUCKETS, 16, H],
-            Self::L1Biases => &[LAYER_STACK_BUCKETS, 16],
-            Self::L1SharedWeights => &[16, H],
-            Self::L1SharedBiases => &[16],
-            Self::L2Weights => &[LAYER_STACK_BUCKETS, 32, 30],
-            Self::L2Biases | Self::L3Weights => &[LAYER_STACK_BUCKETS, 32],
-            Self::L3Bias => &[LAYER_STACK_BUCKETS],
+            Self::Psqt => &[ROWS],
+            Self::L1Weights | Self::L1SharedWeights => &[16, H],
+            Self::L1Biases | Self::L1SharedBiases => &[16],
+            Self::L2Weights => &[32, 30],
+            Self::L2Biases | Self::L3Weights => &[32],
+            Self::L3Bias => &[1],
         }
-    }
-    /// 先頭の軸が駒数区分である後段パラメータの部分範囲。
-    pub(super) fn bucket_range(self, bucket: usize) -> Range<usize> {
-        let len = self.dimensions()[1..].iter().product::<usize>();
-        bucket * len..(bucket + 1) * len
     }
     pub(super) fn count(self) -> usize {
         self.dimensions().iter().product()
@@ -147,7 +136,7 @@ impl Parameter {
     pub(super) fn active_len(self) -> usize {
         match self {
             Self::FtWeights => (ROWS - 1) * H,
-            Self::Psqt => (ROWS - 1) * LAYER_STACK_BUCKETS,
+            Self::Psqt => ROWS - 1,
             _ => self.count(),
         }
     }
@@ -179,9 +168,6 @@ impl Parameters {
             arrays: Parameter::ALL.map(|p| vec![0.0; p.count()]),
         }
     }
-    pub(super) fn bucket(&self, p: Parameter, bucket: usize) -> &[f32] {
-        &self[p][p.bucket_range(bucket)]
-    }
     /// SplitMix64の上位53ビットを[0,1)へ写し、宣言順、行優先で重みの乱数を消費する。
     /// バイアス、PSQT、および埋め草は乱数を消費しない。第1層は±sqrt(1/13680)、
     /// 後段の重みは±0.01とし、PSQTは王駒と先獅子を除く符号付きv0駒価値/K_oとする。
@@ -201,22 +187,11 @@ impl Parameters {
                 *value = (rng.next() * half_width) as f32;
             }
         }
-        for (row, values) in result[Parameter::Psqt]
-            .as_chunks_mut::<LAYER_STACK_BUCKETS>()
-            .0
-            .iter_mut()
-            .take(BOARD_FEATURE_COUNT / 2)
-            .enumerate()
-        {
-            let state = row / 72 % PIECE_STATE_COUNT;
+        for (row, value) in result[Parameter::Psqt][..94 * 72].iter_mut().enumerate() {
+            let state = row / 72 % 47;
             if ![11, 21].contains(&state) {
-                let sign = if row < PIECE_STATE_COUNT * 72 {
-                    1.0
-                } else {
-                    -1.0
-                };
-                values
-                    .fill((sign * f64::from(piece_value_of_state(state)) / scale.output()) as f32);
+                let sign = if row / (47 * 72) == 0 { 1.0 } else { -1.0 };
+                *value = (sign * f64::from(piece_value_of_state(state)) / scale.output()) as f32;
             }
         }
         result

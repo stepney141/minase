@@ -6,15 +6,6 @@ use crate::eval::nnue::input::A;
 use crate::eval::nnue::transformer::FtAccumulator;
 use minase_core::{Move, Square, position::Undo};
 
-#[cfg(test)]
-mod tests;
-
-pub(crate) const LAYER_STACK_BUCKETS: usize = 4;
-
-pub(crate) fn piece_count_bucket(occupied_count: u32) -> usize {
-    (occupied_count.saturating_sub(1) as usize / 25).min(LAYER_STACK_BUCKETS - 1)
-}
-
 /// Unvalidated quantized parameters for constructing a [`LayerStackNetwork`].
 ///
 /// Weight vectors are unpadded and stored in row-major order. All invariants (dimensions,
@@ -29,41 +20,49 @@ pub struct LayerStackParameters {
     pub ft_biases: Vec<i16>,
     /// First-layer row-major weights (`13_680 * H` elements).
     pub ft_weights: Vec<i16>,
-    /// PSQT bias for each piece-count bucket. All biases must be zero.
-    pub psqt_biases: [i32; LAYER_STACK_BUCKETS],
-    /// PSQT weights in feature-major order (`13_680 * 4` elements).
+    /// PSQT bias; only `0` is accepted.
+    pub psqt_bias: i32,
+    /// Per-feature PSQT weights (`13_680` elements).
     pub psqt_weights: Vec<i32>,
-    /// Dense parameters by piece-count bucket. The layers have shapes `16 × H`, `32 × 30`,
-    /// and `1 × 32`. The last L1 output is the skip connection.
-    pub dense: [DenseParameters; LAYER_STACK_BUCKETS],
+    /// L1 biases (`16` elements; the final element is the skip connection).
+    pub l1_biases: Vec<i32>,
+    /// L1 row-major weights (`16 * H` elements).
+    pub l1_weights: Vec<i8>,
+    /// L2 biases (`32` elements).
+    pub l2_biases: Vec<i32>,
+    /// L2 row-major weights (`32 * 30` elements).
+    pub l2_weights: Vec<i8>,
+    /// Scalar output bias.
+    pub output_bias: i32,
+    /// Output weights (`32` elements).
+    pub output_weights: Vec<i8>,
 }
 
 /// Validated [`FeatureSet::A`] LayerStack NNUE network with pairwise multiplication, a
-/// `16 -> 30 -> 32 -> 1` dense head with skip connection, and a PSQT path in each of four buckets.
+/// `16 -> 30 -> 32 -> 1` dense head with skip connection, and a PSQT path.
 pub struct LayerStackNetwork {
     ft: FeatureTransformer<A>,
     fv_scale: i32,
     psqt: Box<[i32]>,
-    dense: Box<[LayerStackDense; LAYER_STACK_BUCKETS]>,
+    dense: LayerStackDense,
     pub(super) accumulator_stats: super::super::stats::SharedStats,
 }
 
 /// 後段の重みをファイル表現と積和用の配置で保持する。
-/// 元の`DenseParameters`がネットのファイル表現の正本である。
+/// 元の`Dense`がネットのファイル表現の正本である。
 /// L1の複製は出力ごとに入力幅H個の重みを並べた行優先の`i16`配列であり、L2の複製は入力ごとに32出力の重みを並べた`i16`配列である。
 /// 複製は検査を通った値から`LayerStackDense::new`でのみ作る。
 pub(super) struct LayerStackDense {
-    original: DenseParameters,
+    original: Dense,
     l1_weights: Box<[i16]>,
     l2_weights: Box<[[i16; 32]]>,
 }
 
-/// A型の第1層、現在の駒数区分、および視点と区分ごとのPSQTの和。
+/// A型の第1層と、視点ごとのPSQTの和。
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct LayerStackAccumulator {
     ft: FtAccumulator<A>,
-    bucket: u8,
-    psqt: [[i32; LAYER_STACK_BUCKETS]; 2],
+    psqt: [i32; 2],
 }
 
 /// 手番側の評価値と、整数の尺度を保った各経路の寄与。
@@ -97,22 +96,13 @@ impl LayerStackNetwork {
     pub fn new(p: LayerStackParameters) -> Result<Self, FormatError> {
         check_scale(p.fv_scale)?;
         validate_ft(FeatureSet::A, p.width, &p.ft_biases, &p.ft_weights)?;
-        check_len(
-            "psqt_weights",
-            FEATURE_COUNT * LAYER_STACK_BUCKETS,
-            p.psqt_weights.len(),
-        )?;
-        for (bucket, value) in p.psqt_biases.into_iter().enumerate() {
-            if value != 0 {
-                return Err(FormatError::PsqtBias { bucket, value });
-            }
+        check_len("psqt_weights", FEATURE_COUNT, p.psqt_weights.len())?;
+        if p.psqt_bias != 0 {
+            return Err(FormatError::PsqtBias { value: p.psqt_bias });
         }
-        let (psqt, _) = p.psqt_weights.as_chunks::<LAYER_STACK_BUCKETS>();
-        for (row, values) in psqt.iter().enumerate() {
-            for (bucket, &value) in values.iter().enumerate() {
-                if value.unsigned_abs() > 1 << 22 {
-                    return Err(FormatError::PsqtRange { row, bucket, value });
-                }
+        for (row, &value) in p.psqt_weights.iter().enumerate() {
+            if value.unsigned_abs() > 1 << 22 {
+                return Err(FormatError::PsqtRange { row, value });
             }
         }
         for component in 0..p.width / 2 {
@@ -129,22 +119,24 @@ impl LayerStackNetwork {
                     return Err(FormatError::MirrorWeight { row, component });
                 }
             }
-            if let Some(bucket) = psqt[row]
-                .iter()
-                .zip(&psqt[mirror])
-                .position(|(a, b)| a != b)
-            {
-                return Err(FormatError::MirrorPsqt { row, bucket });
+            if p.psqt_weights[row] != p.psqt_weights[mirror] {
+                return Err(FormatError::MirrorPsqt { row });
             }
         }
-        for dense in &p.dense {
-            dense.validate(p.width, 16, 30)?;
-        }
+        let dense = Dense {
+            l1_biases: p.l1_biases,
+            l1_weights: p.l1_weights,
+            l2_biases: p.l2_biases,
+            l2_weights: p.l2_weights,
+            output_bias: p.output_bias,
+            output_weights: p.output_weights,
+        };
+        dense.validate(p.width, 16, 30)?;
         Ok(Self {
             ft: transformer(p.width, p.ft_biases, p.ft_weights),
             fv_scale: p.fv_scale,
             psqt: p.psqt_weights.into_boxed_slice(),
-            dense: Box::new(p.dense.map(LayerStackDense::new)),
+            dense: LayerStackDense::new(dense),
             accumulator_stats: Default::default(),
         })
     }
@@ -156,19 +148,18 @@ impl LayerStackNetwork {
     pub fn fv_scale(&self) -> i32 {
         self.fv_scale
     }
-    /// Encodes the shared LEB128 feature transformer, feature-major PSQT, and four dense heads.
+    /// Encodes this network in tatara LayerStack format (single bucket, LEB128 feature
+    /// transformer, and PSQT).
     pub fn encode(&self) -> Vec<u8> {
         let mut bytes = header(FeatureSet::A, self.width(), self.fv_scale);
-        bytes.extend((LAYER_STACK_BUCKETS as u32).to_le_bytes());
+        bytes.extend(1_u32.to_le_bytes());
         bytes.extend(ft_hash(FeatureSet::A, self.width()).to_le_bytes());
         leb128::encode(&mut bytes, self.ft.biases());
         leb128::encode(&mut bytes, self.ft.weights());
-        write_i32(&mut bytes, &[0; LAYER_STACK_BUCKETS]);
+        write_i32(&mut bytes, &[0]);
         write_i32(&mut bytes, &self.psqt);
-        for dense in self.dense.iter() {
-            bytes.extend(fc_hash(FeatureSet::A, self.width()).to_le_bytes());
-            dense.original.encode(&mut bytes, self.width(), 30);
-        }
+        bytes.extend(fc_hash(FeatureSet::A, self.width()).to_le_bytes());
+        self.dense.original.encode(&mut bytes, self.width(), 30);
         bytes
     }
     /// Decodes a tatara LayerStack network from `bytes` and applies all checks enforced by
@@ -182,31 +173,30 @@ impl LayerStackNetwork {
         let mut r = Reader::new(bytes);
         let (width, fv_scale) = read_header(&mut r, FeatureSet::A)?;
         let buckets = r.u32("buckets")?;
-        if buckets != LAYER_STACK_BUCKETS as u32 {
+        if buckets != 1 {
             return Err(FormatError::Buckets { actual: buckets });
         }
         check_hash("ft_hash", ft_hash(FeatureSet::A, width), r.u32("ft_hash")?)?;
         let ft_biases = leb128::decode(&mut r, width, "FT biases")?;
         let ft_weights = leb128::decode(&mut r, FEATURE_COUNT * width, "FT weights")?;
-        let psqt_biases = r
-            .i32s(LAYER_STACK_BUCKETS, "PSQT biases")?
-            .try_into()
-            .unwrap();
-        let psqt_weights = r.i32s(FEATURE_COUNT * LAYER_STACK_BUCKETS, "PSQT weights")?;
-        let mut dense = Vec::with_capacity(LAYER_STACK_BUCKETS);
-        for _ in 0..LAYER_STACK_BUCKETS {
-            check_hash("fc_hash", fc_hash(FeatureSet::A, width), r.u32("fc_hash")?)?;
-            dense.push(DenseParameters::decode(&mut r, width, 16, 30)?);
-        }
+        let psqt_bias = r.i32s(1, "PSQT bias")?[0];
+        let psqt_weights = r.i32s(FEATURE_COUNT, "PSQT weights")?;
+        check_hash("fc_hash", fc_hash(FeatureSet::A, width), r.u32("fc_hash")?)?;
+        let dense = Dense::decode(&mut r, width, 16, 30)?;
         r.finish()?;
         Self::new(LayerStackParameters {
             width,
             fv_scale,
             ft_biases,
             ft_weights,
-            psqt_biases,
+            psqt_bias,
             psqt_weights,
-            dense: dense.try_into().unwrap(),
+            l1_biases: dense.l1_biases,
+            l1_weights: dense.l1_weights,
+            l2_biases: dense.l2_biases,
+            l2_weights: dense.l2_weights,
+            output_bias: dense.output_bias,
+            output_weights: dense.output_weights,
         })
     }
     /// Evaluates `position` from the side to move's perspective in centipawns by full
@@ -220,21 +210,19 @@ impl LayerStackNetwork {
     pub(crate) fn new_accumulator(&self) -> LayerStackAccumulator {
         LayerStackAccumulator {
             ft: FtAccumulator::new(self.width()),
-            bucket: 0,
-            psqt: [[0; LAYER_STACK_BUCKETS]; 2],
+            psqt: [0; 2],
         }
     }
     /// 第1層とPSQTの両視点の和を全再計算する。
     pub(crate) fn refresh(&self, position: &Position) -> LayerStackAccumulator {
-        let mut psqt = [[0; LAYER_STACK_BUCKETS]; 2];
+        let mut psqt = [0; 2];
         for side in Color::ALL {
             features::active_features_for(side, position, |row| {
-                self.add_psqt(&mut psqt[side.index()], row, 1);
+                psqt[side.index()] += self.psqt[row]
             });
         }
         LayerStackAccumulator {
             ft: self.ft.refresh(position),
-            bucket: piece_count_bucket(position.occupied().popcount()) as u8,
             psqt,
         }
     }
@@ -249,11 +237,10 @@ impl LayerStackNetwork {
         let refreshed = self
             .ft
             .update_after_move(&before.ft, &mut after.ft, position_after, undo);
-        after.bucket = piece_count_bucket(position_after.occupied().popcount()) as u8;
         after.psqt = before.psqt;
         for side in Color::ALL {
             features::for_each_move_change(side, position_after, undo, |row, sign| {
-                self.add_psqt(&mut after.psqt[side.index()], row, sign);
+                after.psqt[side.index()] += sign * self.psqt[row]
             });
         }
         refreshed
@@ -267,20 +254,11 @@ impl LayerStackNetwork {
     ) {
         self.ft
             .update_after_null(&before.ft, &mut after.ft, lion_before);
-        after.bucket = before.bucket;
         after.psqt = before.psqt;
         for side in Color::ALL {
             features::for_each_null_change(side, lion_before, |row, sign| {
-                self.add_psqt(&mut after.psqt[side.index()], row, sign);
+                after.psqt[side.index()] += sign * self.psqt[row]
             });
-        }
-    }
-    fn psqt_row(&self, row: usize) -> &[i32; LAYER_STACK_BUCKETS] {
-        &self.psqt.as_chunks::<LAYER_STACK_BUCKETS>().0[row]
-    }
-    fn add_psqt(&self, sum: &mut [i32; LAYER_STACK_BUCKETS], row: usize, sign: i32) {
-        for (value, &weight) in sum.iter_mut().zip(self.psqt_row(row)) {
-            *value += sign * weight;
         }
     }
     /// 各視点の前後半を0〜127へ制限し、その積を7ビット右シフトして連結する。
@@ -294,7 +272,7 @@ impl LayerStackNetwork {
     fn dense(&self, acc: &LayerStackAccumulator, side: Color) -> i32 {
         let [us, them] = [side, side.opposite()]
             .map(|perspective| acc.ft.row(perspective).expect("A always has a context"));
-        self.dense[acc.bucket as usize].evaluate(us, them)
+        self.dense.evaluate(us, them)
     }
     /// PSQTの両視点の差を0方向に2で割り、後段に足してから`fv_scale`で割る。
     /// 最後の加算と除算はi64とし、評価値を±28,999に制限する。
@@ -303,12 +281,11 @@ impl LayerStackNetwork {
         acc: &LayerStackAccumulator,
         side_to_move: Color,
     ) -> i32 {
-        let bucket = acc.bucket as usize;
         score(
             i64::from(self.dense(acc, side_to_move))
                 + i64::from(psqt_half(
-                    acc.psqt[side_to_move.index()][bucket],
-                    acc.psqt[side_to_move.opposite().index()][bucket],
+                    acc.psqt[side_to_move.index()],
+                    acc.psqt[side_to_move.opposite().index()],
                 )),
             self.fv_scale,
         )
@@ -316,7 +293,6 @@ impl LayerStackNetwork {
     /// 静かな手の駒移動と成りによる`ΔS_stm−ΔS_nstm`を整数のまま返す。
     /// 先獅子の変化は含めない。探索から合法な静かな手だけを渡す。
     pub(crate) fn quiet_move_psqt_delta(&self, position: &Position, mv: Move) -> i64 {
-        let bucket = piece_count_bucket(position.occupied().popcount());
         let piece = position
             .piece_at(mv.from)
             .expect("legal quiet move has a source piece");
@@ -326,35 +302,29 @@ impl LayerStackNetwork {
             piece
         };
         let delta = |side| {
-            i64::from(self.psqt_row(features::feature_index(side, moved, mv.to))[bucket])
-                - i64::from(self.psqt_row(features::feature_index(side, piece, mv.from))[bucket])
+            i64::from(self.psqt[features::feature_index(side, moved, mv.to)])
+                - i64::from(self.psqt[features::feature_index(side, piece, mv.from)])
         };
         delta(position.side_to_move()) - delta(position.side_to_move().opposite())
     }
     /// 手番側の評価値、後段、PSQT、および各升と先獅子の両視点の差を返す。
     pub(crate) fn breakdown(&self, position: &Position) -> LayerStackBreakdown {
         let acc = self.refresh(position);
-        let bucket = acc.bucket as usize;
         let side = position.side_to_move();
         let dense = self.dense(&acc, side);
-        let psqt = psqt_half(
-            acc.psqt[side.index()][bucket],
-            acc.psqt[side.opposite().index()][bucket],
-        );
+        let psqt = psqt_half(acc.psqt[side.index()], acc.psqt[side.opposite().index()]);
         let mut squares = [0; 144];
         for square in position.occupied() {
             let piece = position
                 .piece_at(square)
                 .expect("occupied square contains a piece");
-            squares[square.dense_index()] = self
-                .psqt_row(features::feature_index(side, piece, square))[bucket]
-                - self.psqt_row(features::feature_index(side.opposite(), piece, square))[bucket];
+            squares[square.dense_index()] = self.psqt[features::feature_index(side, piece, square)]
+                - self.psqt[features::feature_index(side.opposite(), piece, square)];
         }
         let lion = match position.lion_capture_square() {
             Some(lion_square) => {
-                self.psqt_row(features::lion_feature_index(side, lion_square))[bucket]
-                    - self.psqt_row(features::lion_feature_index(side.opposite(), lion_square))
-                        [bucket]
+                self.psqt[features::lion_feature_index(side, lion_square)]
+                    - self.psqt[features::lion_feature_index(side.opposite(), lion_square)]
             }
             None => 0,
         };
@@ -377,7 +347,7 @@ const _: () = assert!(
 
 impl LayerStackDense {
     /// 検査済みの後段の重みからL1とL2の積和用の配列を作る。
-    pub(super) fn new(original: DenseParameters) -> Self {
+    pub(super) fn new(original: Dense) -> Self {
         let l1_weights = original.l1_weights.iter().copied().map(i16::from).collect();
         let l2_weights = (0..30)
             .map(|i| std::array::from_fn(|o| i16::from(original.l2_weights[o * 30 + i])))

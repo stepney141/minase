@@ -7,7 +7,7 @@ pub(crate) mod step;
 #[cfg(test)]
 mod tests;
 
-use super::{H, LAYER_STACK_BUCKETS, Parameter, Parameters, ROWS};
+use super::{H, Parameter, Parameters, ROWS};
 use crate::nnue::gpu::{Device, Error as InfrastructureError};
 use cudarc::driver::{CudaFunction, CudaSlice, LaunchConfig};
 
@@ -53,10 +53,9 @@ fn invalid(message: &'static str) -> Error {
 }
 
 const THREADS: usize = 128;
-const FORWARD: usize = 3 * H + 83;
+const FORWARD: usize = 3 * H + 82;
 const BACKWARD: usize = 2 * H + 49;
-const L1_COLUMNS: usize = 16 * H + 16;
-const HEAD: usize = H / 2 + L1_COLUMNS + LAYER_STACK_BUCKETS * (L1_COLUMNS + 960 + 32 + 32 + 1);
+const HEAD: usize = H / 2 + 16 * H + 16 + 960 + 32 + 32 + 1;
 const STATS: usize = 14;
 const SOURCES: [&str; 3] = [
     include_str!("../../../../kernels/layerstack/forward.cu"),

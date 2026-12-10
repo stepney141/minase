@@ -2,9 +2,6 @@ use super::{BatchSlot, FeatureSet, MAX_BATCH_SIZE};
 use crate::data::{Outcome, Sample};
 use crate::nnue::gpu::{Error, Result};
 use minase_core::{Color, PieceCode, PieceKind, PositionBuilder, Square};
-
-const PIECE_COUNTS: [usize; 11] = [2, 3, 4, 25, 45, 60, 90, 91, 92, 93, 144];
-
 pub(crate) struct Random(pub(crate) u64);
 impl Random {
     fn next(&mut self) -> u64 {
@@ -35,7 +32,7 @@ pub(crate) fn synthetic_batch(set: FeatureSet, n: usize, seed: u64) -> Result<Ba
         for j in (1..squares.len()).rev() {
             squares.swap(j, (random.next() % (j + 1) as u64) as usize);
         }
-        let count = PIECE_COUNTS[b % PIECE_COUNTS.len()];
+        let count = [2, 3, 4, 45, 90, 91, 92, 93, 144][b % 9];
         for (j, &square) in squares[..count].iter().enumerate() {
             let (color, kind) = if j < 2 {
                 (if j == 0 { side } else { side.opposite() }, PieceKind::King)
