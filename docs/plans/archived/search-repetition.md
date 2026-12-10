@@ -87,7 +87,7 @@ lishogi棋譜への評価付与（`lishogi_import/label.rs`）は履歴を持た
 探索内の規則処理の現行の近似と置換表の保存規則は[探索部](search.md)が定める。
 根の候補手を審判層の合法手で確定するという契約も同書が定めており、本書はこの契約の上に選別を加える。
 USIの投了判定と`ResignValue`の意味は[USI投了](usi-resignation.md)が定め、本書は専用の帯の値を投了の対象から除く変更だけを加える。
-[詰み探索（df-pn）](../mate-search.md)は本書に依存しない単独のソルバとして起案されている。同書が別の設計書へ送った通常探索への組み込みでは、詰みの帯と本書の専用の帯の接続を扱う必要がある。
+[詰み探索（df-pn）](mate-search.md)は本書に依存しない単独のソルバとして起案されている。同書が別の設計書へ送った通常探索への組み込みでは、詰みの帯と本書の専用の帯の接続を扱う必要がある。
 R2とR3の禁止の判定と同一局面のキーは`crates/minase-core/src/game/repetition/prohibition.rs`が所有し、項目3はこの判定を探索と共有する公開APIを加えるだけで、禁止の内容を変えない。
 方式の比較の根拠は[探索内の反復の扱いに関する既存実装の調査](../../research/search-repetition-prior-art.md)にある。
 測定の手順は[docs/guides/sprt.md](../../guides/sprt.md)に、診断の照合は[診断値は独立した参照値と照合する](../../lessons/compare-diagnostics-with-independent-reference.md)に従う。
@@ -332,4 +332,4 @@ STCは候補をLTCへ進めるかどうかの振分けだけを行い、採用�
 - [探索部](search.md)：探索内の規則処理の近似、根の候補手の契約、および置換表の保存規則。
 - [棋力向上の段階計画](../strength-stages.md)：段階11の終局処理の厳密化。
 - [USI投了](usi-resignation.md)：`ResignValue`の意味と、投了判定の出力経路。
-- [詰み探索（df-pn）](../mate-search.md)：通常探索への組み込みで専用の帯との接続が必要になる単独ソルバ。
+- [詰み探索（df-pn）](mate-search.md)：通常探索への組み込みで専用の帯との接続が必要になる単独ソルバ。

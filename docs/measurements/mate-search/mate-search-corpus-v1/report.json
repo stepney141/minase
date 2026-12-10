@@ -1,0 +1,383 @@
+{
+  "engine": "/home/stepney141/board-games/minase/data/worktrees/mate-search/target/release/minase",
+  "eval_file": "/mnt/synology_nas/minase/nnue/nets/415020879b9086772acb168397dfa406a1432350c151f87b635b3f271153d1a9.bin",
+  "nodes_budget": 200000,
+  "hash_mib": 256,
+  "corpus_meta": {
+    "selfplay_total_mate_games_len_ge_12": 1629,
+    "selfplay_sampled_games": 40,
+    "lishogi_sampled_games": 40,
+    "lishogi_sampled_prior_mate_games": 23,
+    "lishogi_sampled_no_prior_mate_games": 17,
+    "handcrafted_count": 18,
+    "total_positions": 338
+  },
+  "mandatory_regression_failures": [],
+  "summary": {
+    "total_positions": 338,
+    "evaluated_positions": 338,
+    "unsupported_positions": 0,
+    "unsupported_reasons": {},
+    "verified_counts": {
+      "mate": 218,
+      "nomate": 86,
+      "unknown": 34
+    },
+    "core_counts": {
+      "mate": 220,
+      "nomate": 102,
+      "unknown": 16
+    },
+    "solved_count": 304,
+    "solved_rate": 0.8994082840236687,
+    "contradictions": 0,
+    "totals": {
+      "visits": 5993581,
+      "nodes": 4851192,
+      "research_nodes": 1423455,
+      "verifier_positions": 1142380,
+      "store_failures": 1094,
+      "researches": 44192,
+      "core_us": 9574911,
+      "verify_us": 2894236,
+      "research_us": 2151168,
+      "total_us": 14625360,
+      "wall_us": 24430475,
+      "nodes_per_sec": 331697.2710415333,
+      "visits_per_sec": 409807.4167063238
+    },
+    "verification_by_claim": {
+      "mate": {
+        "started": 220,
+        "passed": 218,
+        "rejected": 0,
+        "incomplete": 2,
+        "completed": 218,
+        "completion_rate": 0.990909090909091,
+        "pass_rate": 0.990909090909091,
+        "rejected_reasons": {},
+        "incomplete_reasons": {
+          "node_budget": 2
+        }
+      },
+      "nomate": {
+        "started": 102,
+        "passed": 86,
+        "rejected": 4,
+        "incomplete": 12,
+        "completed": 90,
+        "completion_rate": 0.8823529411764706,
+        "pass_rate": 0.8431372549019608,
+        "rejected_reasons": {
+          "approx_immediate_win": 2,
+          "approx_repetition": 2
+        },
+        "incomplete_reasons": {
+          "two_royals": 1,
+          "node_budget": 11
+        }
+      }
+    },
+    "not_started_reasons": {
+      "node_budget": 16
+    },
+    "solved_nodes_distribution": {
+      "count": 304,
+      "min": 1,
+      "p25": 2,
+      "median": 12,
+      "p75": 61,
+      "p90": 391,
+      "max": 21319
+    },
+    "by_group": {
+      "handcrafted": {
+        "count": 18,
+        "mate": 7,
+        "nomate": 6,
+        "unknown": 5,
+        "solved_rate": 0.7222222222222222
+      },
+      "lishogi_no_prior_mate:end-1": {
+        "count": 17,
+        "mate": 17,
+        "nomate": 0,
+        "unknown": 0,
+        "solved_rate": 1.0
+      },
+      "lishogi_no_prior_mate:end-11": {
+        "count": 17,
+        "mate": 2,
+        "nomate": 15,
+        "unknown": 0,
+        "solved_rate": 1.0
+      },
+      "lishogi_no_prior_mate:end-3": {
+        "count": 17,
+        "mate": 8,
+        "nomate": 9,
+        "unknown": 0,
+        "solved_rate": 1.0
+      },
+      "lishogi_no_prior_mate:end-5": {
+        "count": 17,
+        "mate": 6,
+        "nomate": 11,
+        "unknown": 0,
+        "solved_rate": 1.0
+      },
+      "lishogi_prior_mate:end-1": {
+        "count": 23,
+        "mate": 23,
+        "nomate": 0,
+        "unknown": 0,
+        "solved_rate": 1.0
+      },
+      "lishogi_prior_mate:end-11": {
+        "count": 23,
+        "mate": 9,
+        "nomate": 9,
+        "unknown": 5,
+        "solved_rate": 0.782608695652174
+      },
+      "lishogi_prior_mate:end-3": {
+        "count": 23,
+        "mate": 23,
+        "nomate": 0,
+        "unknown": 0,
+        "solved_rate": 1.0
+      },
+      "lishogi_prior_mate:end-5": {
+        "count": 23,
+        "mate": 21,
+        "nomate": 2,
+        "unknown": 0,
+        "solved_rate": 1.0
+      },
+      "selfplay:end-1": {
+        "count": 40,
+        "mate": 38,
+        "nomate": 1,
+        "unknown": 1,
+        "solved_rate": 0.975
+      },
+      "selfplay:end-11": {
+        "count": 40,
+        "mate": 4,
+        "nomate": 21,
+        "unknown": 15,
+        "solved_rate": 0.625
+      },
+      "selfplay:end-3": {
+        "count": 40,
+        "mate": 35,
+        "nomate": 3,
+        "unknown": 2,
+        "solved_rate": 0.95
+      },
+      "selfplay:end-5": {
+        "count": 40,
+        "mate": 25,
+        "nomate": 9,
+        "unknown": 6,
+        "solved_rate": 0.85
+      }
+    }
+  },
+  "hash_invariance": {
+    "compare_hash_mib": 16,
+    "summary": {
+      "total_positions": 338,
+      "evaluated_positions": 338,
+      "unsupported_positions": 0,
+      "unsupported_reasons": {},
+      "verified_counts": {
+        "mate": 218,
+        "nomate": 86,
+        "unknown": 34
+      },
+      "core_counts": {
+        "mate": 220,
+        "nomate": 101,
+        "unknown": 17
+      },
+      "solved_count": 304,
+      "solved_rate": 0.8994082840236687,
+      "contradictions": 0,
+      "totals": {
+        "visits": 5994330,
+        "nodes": 5049516,
+        "research_nodes": 1548187,
+        "verifier_positions": 944799,
+        "store_failures": 1909,
+        "researches": 36567,
+        "core_us": 9824529,
+        "verify_us": 2325925,
+        "research_us": 2295176,
+        "total_us": 14451808,
+        "wall_us": 22755945,
+        "nodes_per_sec": 349403.75626357616,
+        "visits_per_sec": 414780.62814009155
+      },
+      "verification_by_claim": {
+        "mate": {
+          "started": 220,
+          "passed": 218,
+          "rejected": 0,
+          "incomplete": 2,
+          "completed": 218,
+          "completion_rate": 0.990909090909091,
+          "pass_rate": 0.990909090909091,
+          "rejected_reasons": {},
+          "incomplete_reasons": {
+            "node_budget": 2
+          }
+        },
+        "nomate": {
+          "started": 101,
+          "passed": 86,
+          "rejected": 4,
+          "incomplete": 11,
+          "completed": 90,
+          "completion_rate": 0.8910891089108911,
+          "pass_rate": 0.8514851485148515,
+          "rejected_reasons": {
+            "approx_immediate_win": 2,
+            "approx_repetition": 2
+          },
+          "incomplete_reasons": {
+            "two_royals": 1,
+            "node_budget": 10
+          }
+        }
+      },
+      "not_started_reasons": {
+        "node_budget": 17
+      },
+      "solved_nodes_distribution": {
+        "count": 304,
+        "min": 1,
+        "p25": 2,
+        "median": 12,
+        "p75": 61,
+        "p90": 391,
+        "max": 23002
+      },
+      "by_group": {
+        "handcrafted": {
+          "count": 18,
+          "mate": 7,
+          "nomate": 6,
+          "unknown": 5,
+          "solved_rate": 0.7222222222222222
+        },
+        "lishogi_no_prior_mate:end-1": {
+          "count": 17,
+          "mate": 17,
+          "nomate": 0,
+          "unknown": 0,
+          "solved_rate": 1.0
+        },
+        "lishogi_no_prior_mate:end-11": {
+          "count": 17,
+          "mate": 2,
+          "nomate": 15,
+          "unknown": 0,
+          "solved_rate": 1.0
+        },
+        "lishogi_no_prior_mate:end-3": {
+          "count": 17,
+          "mate": 8,
+          "nomate": 9,
+          "unknown": 0,
+          "solved_rate": 1.0
+        },
+        "lishogi_no_prior_mate:end-5": {
+          "count": 17,
+          "mate": 6,
+          "nomate": 11,
+          "unknown": 0,
+          "solved_rate": 1.0
+        },
+        "lishogi_prior_mate:end-1": {
+          "count": 23,
+          "mate": 23,
+          "nomate": 0,
+          "unknown": 0,
+          "solved_rate": 1.0
+        },
+        "lishogi_prior_mate:end-11": {
+          "count": 23,
+          "mate": 9,
+          "nomate": 9,
+          "unknown": 5,
+          "solved_rate": 0.782608695652174
+        },
+        "lishogi_prior_mate:end-3": {
+          "count": 23,
+          "mate": 23,
+          "nomate": 0,
+          "unknown": 0,
+          "solved_rate": 1.0
+        },
+        "lishogi_prior_mate:end-5": {
+          "count": 23,
+          "mate": 21,
+          "nomate": 2,
+          "unknown": 0,
+          "solved_rate": 1.0
+        },
+        "selfplay:end-1": {
+          "count": 40,
+          "mate": 38,
+          "nomate": 1,
+          "unknown": 1,
+          "solved_rate": 0.975
+        },
+        "selfplay:end-11": {
+          "count": 40,
+          "mate": 4,
+          "nomate": 21,
+          "unknown": 15,
+          "solved_rate": 0.625
+        },
+        "selfplay:end-3": {
+          "count": 40,
+          "mate": 35,
+          "nomate": 3,
+          "unknown": 2,
+          "solved_rate": 0.95
+        },
+        "selfplay:end-5": {
+          "count": 40,
+          "mate": 25,
+          "nomate": 9,
+          "unknown": 6,
+          "solved_rate": 0.85
+        }
+      }
+    },
+    "mate_nomate_flips": 0,
+    "flip_details": []
+  },
+  "alphabeta_diagnostic": {
+    "depth": 6,
+    "eval_file": "/mnt/synology_nas/minase/nnue/nets/415020879b9086772acb168397dfa406a1432350c151f87b635b3f271153d1a9.bin",
+    "ab_positive_mate_count": 142,
+    "solver_verified_mate": 138,
+    "solver_verified_nomate": 2,
+    "solver_verified_unknown": 2,
+    "solver_nomate_details": [
+      {
+        "id": "reg_17_r2_history_removes_only_check_nomate",
+        "source": "chu-shogi.md Art.31 R2 pre-root history forbids only checking move",
+        "ab_score": "mate 3"
+      },
+      {
+        "id": "sp_0158_d1",
+        "source": "move-ordering-all-ltc:00000000000000000382#0 (end-1, total_plies=846)",
+        "ab_score": "mate 1"
+      }
+    ]
+  }
+}

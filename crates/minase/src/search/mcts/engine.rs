@@ -389,6 +389,14 @@ impl Engine {
         Ok(())
     }
 
+    pub(in crate::search) fn is_prepared(&self) -> bool {
+        self.cp_per_logit.is_some() && self.evaluator.is_some()
+    }
+
+    pub(in crate::search) fn hash_size_mib(&self) -> usize {
+        self.config.capacity_bytes / (1024 * 1024)
+    }
+
     pub(in crate::search) fn network_sha256(&self) -> Option<&[u8; 32]> {
         self.network.as_ref().map(Network::sha256)
     }

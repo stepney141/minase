@@ -1,0 +1,644 @@
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use minase_core::movegen::CheckContext;
+use minase_core::{
+    Color, Game, GameResult, GameStatus, Move, MoveGenerator, Position, RepetitionRule, WinReason,
+};
+
+use super::{MateProgress, MateReason, MateStats, SearchClock};
+use crate::search::alphabeta::royal::captures_last_royal;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Claim {
+    Proof,
+    Disproof,
+}
+
+// Both the verifier and df-pn charge visits to this ledger, including during re-search.
+pub(super) struct Work<'a, 'progress, 'poll> {
+    pub(super) limit: u64,
+    pub(super) stats: MateStats,
+    pub(super) stop: &'a AtomicBool,
+    pub(super) clock: &'a dyn SearchClock,
+    pub(super) on_poll: Option<&'a mut (dyn FnMut(u32) + 'poll)>,
+    pub(super) on_progress: Option<&'a mut (dyn FnMut(MateProgress) + 'progress)>,
+}
+
+impl Work<'_, '_, '_> {
+    fn interruption(&self) -> Option<MateReason> {
+        if self.stop.load(Ordering::Relaxed) {
+            Some(MateReason::Stopped)
+        } else if self.stats.visits >= self.limit {
+            Some(MateReason::NodeBudget)
+        } else {
+            None
+        }
+    }
+
+    pub(super) fn visit(&mut self, ply: u32) -> Result<(), MateReason> {
+        if let Some(reason) = self.interruption() {
+            return Err(reason);
+        }
+        self.stats.visits += 1;
+        if self.stats.visits.is_multiple_of(4_096)
+            && let Some(poll) = &mut self.on_poll
+        {
+            poll(ply);
+        }
+        if self.stats.visits.is_multiple_of(65_536)
+            && let Some(progress) = &mut self.on_progress
+        {
+            progress(MateProgress {
+                visits: self.stats.visits,
+                expanded_nodes: self.stats.expanded_nodes,
+                elapsed: self.clock.elapsed(),
+            });
+        }
+        if self.stop.load(Ordering::Relaxed) {
+            return Err(MateReason::Stopped);
+        }
+        Ok(())
+    }
+}
+
+pub(super) struct Research<'a> {
+    pub(super) game: &'a Game,
+    pub(super) attacker: Color,
+    pub(super) ply: u32,
+    pub(super) max_ply: u32,
+    // Length of the original history including its root; that last key starts the path.
+    pub(super) root_history_len: usize,
+}
+
+pub(super) trait Advice {
+    // Missing and unresolved entries both return None and get the same treatment.
+    fn lookup(&mut self, position: &Position, mv: Move) -> Option<Claim>;
+
+    // Work::limit already includes the sub-budget. Charge visits through Work::visit, and
+    // update the core counters normally. Return None if no claim was established.
+    fn research(&mut self, request: Research<'_>, work: &mut Work<'_, '_, '_>) -> Option<Claim>;
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Failure {
+    pub(super) reason: MateReason,
+    pub(super) key: u64,
+}
+
+impl Failure {
+    fn new(reason: MateReason, position: &Position) -> Self {
+        Self {
+            reason,
+            key: position.zobrist() ^ position.rights_zobrist(),
+        }
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum Verification {
+    Passed(Vec<Move>),
+    Rejected(Failure),
+    Incomplete(Failure),
+}
+
+#[derive(Clone, Copy)]
+enum Outcome {
+    Passed,
+    Rejected { failure: Failure, counted: bool },
+    Incomplete(Failure),
+}
+
+impl Outcome {
+    fn reject(position: &Position, approximation: Option<MateReason>) -> Self {
+        Self::Rejected {
+            failure: Failure::new(approximation.unwrap_or(MateReason::Contradiction), position),
+            counted: false,
+        }
+    }
+
+    fn incomplete(position: &Position, reason: MateReason) -> Self {
+        Self::Incomplete(Failure::new(reason, position))
+    }
+
+    fn record(&mut self, asserted: bool, work: &mut Work<'_, '_, '_>) {
+        if let Self::Rejected { failure, counted } = self
+            && failure.reason == MateReason::Contradiction
+            && asserted
+            && !*counted
+        {
+            work.stats.contradictions += 1;
+            *counted = true;
+        }
+    }
+}
+
+fn priority(reason: MateReason) -> u8 {
+    match reason {
+        MateReason::Contradiction => 5,
+        MateReason::ApproxImmediateWin | MateReason::Stopped => 4,
+        MateReason::ApproxImmediateDraw | MateReason::NodeBudget => 3,
+        MateReason::ApproxRepetition | MateReason::MaxPly => 2,
+        MateReason::ApproxMaxPly | MateReason::TwoRoyals => 1,
+    }
+}
+
+fn note(approximation: &mut Option<MateReason>, reason: MateReason) {
+    if approximation.is_none_or(|old| priority(reason) > priority(old)) {
+        *approximation = Some(reason);
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Stage {
+    Capture,
+    Known,
+    Research,
+    Direct,
+}
+
+struct Candidate {
+    mv: Move,
+    stage: Stage,
+    prepared: Option<(Box<Game>, Option<MateReason>)>,
+}
+
+struct Frame {
+    game: Box<Game>,
+    approximation: Option<MateReason>,
+    asserted: bool,
+    one_suffices: bool,
+    advised: bool,
+    line_prefix: Option<usize>,
+    candidates: Vec<Candidate>,
+    stage: Stage,
+    cursor: usize,
+    remaining: usize,
+    research_remaining: u64,
+    rejection: Option<(Failure, bool)>,
+    incomplete: Option<Failure>,
+}
+
+impl Frame {
+    fn next(&mut self) -> Option<(usize, Move, Stage)> {
+        loop {
+            while let Some(candidate) = self.candidates.get(self.cursor) {
+                let index = self.cursor;
+                self.cursor += 1;
+                if candidate.stage == self.stage {
+                    return Some((index, candidate.mv, candidate.stage));
+                }
+            }
+            self.stage = match self.stage {
+                Stage::Capture if self.advised => Stage::Known,
+                Stage::Known if self.research_remaining > 0 => Stage::Research,
+                Stage::Capture | Stage::Known | Stage::Research => Stage::Direct,
+                Stage::Direct => return None,
+            };
+            self.cursor = 0;
+        }
+    }
+
+    fn observe(&mut self, outcome: Outcome) -> Option<Outcome> {
+        match outcome {
+            Outcome::Passed if self.one_suffices => return Some(outcome),
+            Outcome::Passed => {}
+            Outcome::Rejected { failure, .. }
+                if !self.one_suffices && failure.reason == MateReason::Contradiction =>
+            {
+                // No other rejection can outrank a contradiction.
+                return Some(outcome);
+            }
+            Outcome::Rejected { failure, counted } => {
+                // An unexplained failure of an unasserted alternative does not compete with
+                // an actual contradiction or evidence explaining the failed existential claim.
+                let rank = |failure: Failure, counted: bool| {
+                    if self.one_suffices && failure.reason == MateReason::Contradiction && !counted
+                    {
+                        0
+                    } else {
+                        priority(failure.reason)
+                    }
+                };
+                if self.rejection.is_none_or(|(old, old_counted)| {
+                    rank(failure, counted) > rank(old, old_counted)
+                }) {
+                    self.rejection = Some((failure, counted));
+                }
+            }
+            Outcome::Incomplete(failure) => {
+                if self
+                    .incomplete
+                    .is_none_or(|old| priority(failure.reason) > priority(old.reason))
+                {
+                    self.incomplete = Some(failure);
+                }
+            }
+        }
+        None
+    }
+
+    fn finish(&self) -> Outcome {
+        if self.one_suffices
+            && let Some(failure) = self.incomplete
+        {
+            return Outcome::Incomplete(failure);
+        }
+        if let Some((failure, counted)) = self.rejection {
+            return Outcome::Rejected { failure, counted };
+        }
+        if let Some(failure) = self.incomplete {
+            return Outcome::Incomplete(failure);
+        }
+        if self.one_suffices {
+            Outcome::reject(self.game.position(), self.approximation)
+        } else {
+            Outcome::Passed
+        }
+    }
+}
+
+struct Tree {
+    generator: MoveGenerator,
+    attacker: Color,
+    claim: Claim,
+    max_ply: u32,
+    used_max_ply_cutoff: bool,
+    root_history_len: usize,
+}
+
+impl Tree {
+    fn frame(
+        &self,
+        game: Box<Game>,
+        mut approximation: Option<MateReason>,
+        asserted: bool,
+        line_prefix: Option<usize>,
+        work: &Work<'_, '_, '_>,
+        advice: Option<&mut dyn Advice>,
+    ) -> Frame {
+        let position = game.position();
+        let attacking = position.side_to_move() == self.attacker;
+        let one_suffices = attacking == (self.claim == Claim::Proof);
+        let mut context = CheckContext::default();
+        let mut classify = |mv| {
+            let capture = attacking && captures_last_royal(position, mv);
+            (!attacking || capture || context.gives_check(position, &self.generator, mv))
+                .then_some(capture)
+        };
+        let legal = game.legal_moves();
+        if game.rules().repetition != RepetitionRule::R1 && (attacking || one_suffices) {
+            let mut board_moves = Vec::new();
+            self.generator.generate_moves(position, &mut board_moves);
+            if board_moves.len() != legal.len()
+                && board_moves
+                    .into_iter()
+                    .any(|mv| !legal.contains(&mv) && classify(mv).is_some())
+            {
+                note(&mut approximation, MateReason::ApproxRepetition);
+            }
+        }
+
+        let mut research_remaining = 0;
+        let mut advice = advice.filter(|_| one_suffices);
+        let candidates: Vec<_> = legal
+            .into_iter()
+            .filter_map(|mv| {
+                let capture = classify(mv)?;
+                let stage = if capture {
+                    Stage::Capture
+                } else if let Some(advice) = advice
+                    .as_deref_mut()
+                    .filter(|_| work.interruption().is_none())
+                {
+                    match advice.lookup(position, mv) {
+                        Some(claim) if claim == self.claim => Stage::Known,
+                        Some(_) => Stage::Direct,
+                        None => {
+                            research_remaining += 1;
+                            Stage::Research
+                        }
+                    }
+                } else {
+                    Stage::Direct
+                };
+                Some(Candidate {
+                    mv,
+                    stage,
+                    prepared: None,
+                })
+            })
+            .collect();
+        let remaining = candidates.len();
+        Frame {
+            game,
+            approximation,
+            asserted,
+            one_suffices,
+            advised: advice.is_some(),
+            line_prefix,
+            candidates,
+            stage: if attacking {
+                Stage::Capture
+            } else if advice.is_some() {
+                Stage::Known
+            } else {
+                Stage::Direct
+            },
+            cursor: 0,
+            remaining,
+            research_remaining,
+            rejection: None,
+            incomplete: None,
+        }
+    }
+
+    fn leaf(
+        &self,
+        game: &Game,
+        ply: u32,
+        mut approximation: Option<MateReason>,
+    ) -> (Option<Outcome>, Option<MateReason>) {
+        let position = game.position();
+        let status = game.status();
+        // The core detects the attacker's direct capture in the parent, before the ply cutoff.
+        let direct_win = self.claim == Claim::Disproof
+            && matches!(status, GameStatus::Finished(GameResult::Win {
+                winner, reason: WinReason::RoyalCapture,
+            }) if winner == self.attacker);
+        if ply == self.max_ply && !direct_win {
+            note(&mut approximation, MateReason::ApproxMaxPly);
+        }
+        let history = game.repetition_key_history();
+        if game.rules().repetition != RepetitionRule::R2
+            && let Some((key, earlier)) = history.split_last()
+            && earlier.contains(key)
+        {
+            note(&mut approximation, MateReason::ApproxRepetition);
+        }
+        let outcome = match status {
+            GameStatus::Finished(result) => {
+                let won =
+                    matches!(result, GameResult::Win { winner, .. } if winner == self.attacker);
+                if won == (self.claim == Claim::Proof) {
+                    Some(Outcome::Passed)
+                } else {
+                    match result {
+                        GameResult::Win {
+                            reason:
+                                WinReason::Repetition | WinReason::PieceExhaustion | WinReason::BareKing,
+                            ..
+                        } => {
+                            note(&mut approximation, MateReason::ApproxImmediateWin);
+                        }
+                        GameResult::Draw { .. } => {
+                            note(&mut approximation, MateReason::ApproxImmediateDraw)
+                        }
+                        GameResult::Win {
+                            reason: WinReason::Mate,
+                            ..
+                        } => {
+                            if self.claim == Claim::Disproof
+                                && self.used_max_ply_cutoff
+                                && ply + 2 > self.max_ply
+                            {
+                                note(&mut approximation, MateReason::ApproxMaxPly);
+                            }
+                            self.inspect_mate_replies(game, &mut approximation);
+                        }
+                        GameResult::Win {
+                            reason: WinReason::Stalemate,
+                            ..
+                        } if game.rules().repetition != RepetitionRule::R1 => {
+                            let mut board_moves = Vec::new();
+                            self.generator.generate_moves(position, &mut board_moves);
+                            if !board_moves.is_empty() {
+                                note(&mut approximation, MateReason::ApproxRepetition);
+                            }
+                        }
+                        GameResult::Win { .. } => {}
+                    }
+                    Some(Outcome::reject(position, approximation))
+                }
+            }
+            GameStatus::Ongoing if ply == self.max_ply => {
+                Some(Outcome::incomplete(position, MateReason::MaxPly))
+            }
+            GameStatus::Ongoing
+                if position.royal_pieces(self.attacker.opposite()).popcount() == 2 =>
+            {
+                Some(Outcome::incomplete(position, MateReason::TwoRoyals))
+            }
+            GameStatus::Ongoing => None,
+        };
+        (outcome, approximation)
+    }
+
+    fn inspect_mate_replies(&self, game: &Game, approximation: &mut Option<MateReason>) {
+        // Article 21.3: the core omitted some immediate wins and treats a reply that creates a
+        // second royal as an escape, even if both royals can be captured together (Article 21.5).
+        // These hypothetical replies are diagnostics only; Game has already decided the leaf.
+        let mut position = game.position().clone();
+        let mut replies = Vec::new();
+        self.generator.generate_moves(&position, &mut replies);
+        let rules = game.rules();
+        let history = game.repetition_key_history();
+        for reply in replies {
+            let undo = position.make_move_unchecked(reply, rules.moves);
+            let key = minase_core::repetition_key(rules.repetition, &position);
+            let forbidden = match rules.repetition {
+                RepetitionRule::R1 => false,
+                RepetitionRule::R2 => history.contains(&key),
+                RepetitionRule::R3 => history.iter().filter(|&&seen| seen == key).nth(2).is_some(),
+            };
+            if forbidden {
+                note(approximation, MateReason::ApproxRepetition);
+            } else {
+                let winner = position.side_to_move();
+                let royals = position.royal_pieces(winner.opposite());
+                if royals.popcount() == 2
+                    || royals.into_iter().all(|royal| {
+                        position
+                            .attackers_to_by(winner, royal, position.occupied())
+                            .is_empty()
+                    })
+                {
+                    note(approximation, MateReason::ApproxImmediateWin);
+                    return;
+                }
+                if rules.repetition != RepetitionRule::R2 && history.contains(&key) {
+                    note(approximation, MateReason::ApproxRepetition);
+                }
+            }
+            position.unmake_move(undo);
+        }
+    }
+}
+
+pub(super) fn verify(
+    game: &Game,
+    claim: Claim,
+    max_ply: u32,
+    used_max_ply_cutoff: bool,
+    work: &mut Work<'_, '_, '_>,
+    mut advice: Option<&mut dyn Advice>,
+) -> Verification {
+    if let Some(reason) = work.interruption() {
+        return Verification::Incomplete(Failure::new(reason, game.position()));
+    }
+    let started = work.clock.elapsed();
+    let prior_research = work.stats.research_duration;
+    let tree = Tree {
+        generator: MoveGenerator::new(game.rules().moves),
+        attacker: game.position().side_to_move(),
+        claim,
+        max_ply,
+        used_max_ply_cutoff,
+        root_history_len: game.repetition_key_history().len(),
+    };
+    let mut line = Vec::new();
+    let root = tree.frame(
+        Box::new(game.clone()),
+        None,
+        true,
+        (claim == Claim::Proof).then_some(0),
+        work,
+        advice.as_mut().map(|entry| &mut **entry as &mut dyn Advice),
+    );
+    // Child positions are charged when their incoming move is played. A root with
+    // no candidates has no such move, so charge its confirmation here.
+    let (mut stack, mut completed) = if root.candidates.is_empty() {
+        let verdict = match work.visit(0) {
+            Ok(()) => {
+                work.stats.verifier_positions += 1;
+                let mut verdict = root.finish();
+                verdict.record(root.asserted, work);
+                verdict
+            }
+            Err(reason) => Outcome::incomplete(root.game.position(), reason),
+        };
+        (Vec::new(), Some(verdict))
+    } else {
+        (vec![root], None)
+    };
+    let outcome = loop {
+        let ply = stack.len() as u32;
+        let Some(frame) = stack.last_mut() else {
+            break completed.expect("the root frame produced a verdict before it was removed");
+        };
+        if let Some(child) = completed.take()
+            && let Some(mut verdict) = frame.observe(child)
+        {
+            verdict.record(frame.asserted, work);
+            stack.pop();
+            completed = Some(verdict);
+            continue;
+        }
+        if frame.remaining == 0 {
+            let mut verdict = frame.finish();
+            verdict.record(frame.asserted, work);
+            stack.pop();
+            completed = Some(verdict);
+            continue;
+        }
+        if let Some(reason) = work.interruption() {
+            frame.observe(Outcome::incomplete(frame.game.position(), reason));
+            frame.remaining = 0;
+            continue;
+        }
+        let (index, mv, stage) = frame.next().expect("each remaining candidate has a stage");
+        let (child, leaf, approximation) =
+            if let Some((child, approximation)) = frame.candidates[index].prepared.take() {
+                (child, None, approximation)
+            } else {
+                if let Err(reason) = work.visit(ply) {
+                    frame.observe(Outcome::incomplete(frame.game.position(), reason));
+                    frame.remaining = 0;
+                    continue;
+                }
+                work.stats.verifier_positions += 1;
+                let mut child = Box::new((*frame.game).clone());
+                let (leaf, approximation) = if child.play(mv).is_ok() {
+                    tree.leaf(&child, ply, frame.approximation)
+                } else {
+                    // The referee rejected a move from its own legal set, not an approximation.
+                    (Some(Outcome::reject(child.position(), None)), None)
+                };
+                (child, leaf, approximation)
+            };
+        let mut asserted = (!frame.one_suffices && frame.asserted) || stage == Stage::Known;
+        if stage == Stage::Research {
+            let remaining_candidates = frame.research_remaining;
+            frame.research_remaining -= 1;
+            if leaf.is_none() {
+                let sub_budget = (work.limit - work.stats.visits) / (2 * remaining_candidates);
+                if sub_budget != 0
+                    && work.interruption().is_none()
+                    && let Some(adviser) = &mut advice
+                {
+                    let limit = work.limit;
+                    work.limit = work.stats.visits + sub_budget;
+                    work.stats.researches += 1;
+                    let started = work.clock.elapsed();
+                    let expanded = work.stats.expanded_nodes;
+                    asserted = adviser.research(
+                        Research {
+                            game: &child,
+                            attacker: tree.attacker,
+                            ply,
+                            max_ply,
+                            root_history_len: tree.root_history_len,
+                        },
+                        work,
+                    ) == Some(claim);
+                    work.stats.research_duration += work.clock.elapsed().saturating_sub(started);
+                    work.stats.research_nodes += work.stats.expanded_nodes - expanded;
+                    work.limit = limit;
+                }
+                if !asserted {
+                    frame.candidates[index].stage = Stage::Direct;
+                    frame.candidates[index].prepared = Some((child, approximation));
+                    continue;
+                }
+            }
+        }
+        frame.remaining -= 1;
+        let prefix = frame
+            .line_prefix
+            .filter(|_| frame.one_suffices || index == 0);
+        if let Some(prefix) = prefix {
+            line.truncate(prefix);
+            line.push(mv);
+        }
+        if let Some(mut verdict) = leaf {
+            if matches!(verdict, Outcome::Incomplete(_)) && work.stop.load(Ordering::Relaxed) {
+                verdict = Outcome::incomplete(child.position(), MateReason::Stopped);
+            }
+            verdict.record(asserted, work);
+            completed = Some(verdict);
+        } else {
+            stack.push(tree.frame(
+                child,
+                approximation,
+                asserted,
+                prefix.map(|prefix| prefix + 1),
+                work,
+                advice.as_mut().map(|entry| &mut **entry as &mut dyn Advice),
+            ));
+        }
+    };
+
+    let research_duration = work.stats.research_duration - prior_research;
+    work.stats.verify_duration += work
+        .clock
+        .elapsed()
+        .saturating_sub(started)
+        .saturating_sub(research_duration);
+    match outcome {
+        Outcome::Passed => Verification::Passed(line),
+        Outcome::Rejected { failure, .. } => Verification::Rejected(failure),
+        Outcome::Incomplete(failure) => Verification::Incomplete(failure),
+    }
+}
+
+#[cfg(test)]
+mod tests;

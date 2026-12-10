@@ -44,10 +44,10 @@ SFENは千日手の判定に使う局面の履歴を含まない。
 | `setoption` | minase独自のオプションを持つ。 |
 | `usinewgame` | 省略してよい。 |
 | `position` | 中将棋の表記を使い、終局した対局では受け付けない。 |
-| `go` | 未知の引数と矛盾する引数を拒否し、`go mate`には`checkmate notimplemented`を返す。 |
+| `go` | 未知の引数と矛盾する引数を拒否する。詰み探索の`go mate`は王手限定のdf-pn（深さ優先の証明数探索）を実行し、統計の行と`checkmate`を返す（「go mate」の節）。 |
 | `stop` | 標準どおり。探索していないときは応答せずに無視する。 |
 | `ponderhit` | 標準どおり。先読み中でなければエラーを返す。 |
-| `gameover` | 探索中なら探索の結果を捨て、`bestmove`を返さない。 |
+| `gameover` | 探索中なら探索の結果を捨て、`bestmove`も`checkmate`も返さない。 |
 | `quit` | 探索中なら探索の結果を捨てて終了する。 |
 | `debug`、`register` | 応答せずに無視する。 |
 | `moves`、`state`、`d`、`eval`、`tt` | minase独自の照会であり、「独自のコマンド」の節にある。 |
@@ -88,7 +88,7 @@ minaseはネットを実行ファイルに埋め込まず、既定のネット�
 `EvalFile`が未設定なら`info string error: required option EvalFile is not set`を出し、`readyok`を返さずに終了コード1で終わる。
 ファイルを読めない場合は`info string error: failed to read NNUE network file '<パス>': <原因>`、形式の検証に通らない場合は`info string error: invalid NNUE network file '<パス>': <原因>`を出して、同じく終了する。
 読み込みや検証に失敗したときに、前に読み込んだネットや別のネットへは切り替えない。
-`isready`で準備するまで、`go`、`bench`、および`eval`はエラーを返して実行しない。
+`isready`で準備するまで、通常の`go`、`go mate`、`bench`、および`eval`はエラーを返して実行しない。
 
 MCTSで起動したminaseは、`isready`でオプション`NnModel`のファイルからネットを読み込み、推論器（ネットを読み込んで局面を評価する部品）を作る。
 `NnModel`が未設定なら`info string error: required option NnModel is not set`を出し、`readyok`を返さずに終了コード1で終わる。
@@ -117,14 +117,66 @@ Lishogi-Botは`usinewgame`を送らないので、minaseは対局の開始を待
 `byoyomi`が0で`movetime`も指定しない`go`では、相手の残り時間を目安時間の補正に使うので、手番でない側の`btime`または`wtime`を省略すると拒否する。
 引数の検査規則は`parse_go_config`のdocコメントにある。
 
-minaseは詰み探索を実装していないので、`go mate`にはUSI原典の定めに従って`checkmate notimplemented`を返す。
+`go mate`は別枠の引数構文をとり、「go mate」の節に従う。
 
 `--search mcts`で起動したMCTSでは、`nodes`の値はシミュレーションの回数を表し、αβ探索の着手の適用回数とは意味が異なる。
 MCTSは正常に始まった`go`のたびに、この違いを`info string nodes count MCTS simulations, not alpha-beta move applications`の1行で知らせる。
 
+### go mate
+
+このコマンドは、受け方の王駒が1枚だけの局面を対象に、攻め方の候補手をその王駒の捕獲と王手に限って詰み探索を行う。
+df-pnの探索部（以下、探索核）で得た証明木または反証木を、検証を行う機構（以下、検証器）が対局規則の裁定を担う`Game`（以下、審判層）で再生して規則どおりに成立することを確かめ、置換表に記録のない枝では必要に応じて探索核による再探索を行う。
+
+`go mate <ms>`と`go mate infinite`を受け付け、どちらにも総訪問数の上限として`nodes <N>`を付けられる。
+`<ms>`と`<N>`は正の整数であり、`<ms>`はミリ秒、`<N>`は探索全体（初回の探索、検証中の再探索、および検証器での確認）で消費する訪問数の上限を表す。
+`mate <ms>`または`mate infinite`の組と`nodes <N>`の組は前後の語順を問わない。
+`<ms>`や`infinite`を欠く`go mate`、`mate <ms>`や`nodes <N>`の組の途中に別の語を挟んだ語順、0以下の値、桁あふれ、同じ引数の重複、および`nodes`以外の引数（`depth`、`movetime`、`btime`、`ponder`など）との混在は`info string error:`で拒否し、`checkmate`も`bestmove`も返さない。
+
+`go mate`は通常の`go`と同じく、`RuleSet`の設定、有効な局面（対局が終局しておらず、直前の`position`も拒否されていない状態）、および`isready`による準備の完了を必須とする。
+ブラウザ向けなど標準入出力を介さず単一スレッドでUSIを処理する`LocalUsiSession`の経路でも、`go mate`を実行する前に`isready`の完了を要する。
+`--features tuning`のビルドでは、通常の`go`と同じく`go mate`の受信時点で調整係数のオプション（`Tune_<名前>`）の値を固定し、以後の変更を拒否する。
+置換表は要求ごとに`USI_Hash`の容量で新しく確保し、応答した後に解放する。
+探索する最大手数は根から256手に固定する。
+
+通常の`go infinite`と異なり、`go mate infinite`は検証を通過するか終了理由が確定した時点で、`stop`を待たずに`checkmate`を返す。
+探索中の`stop`は探索を打ち切って統計の行と`checkmate`を1回だけ返し、探索中の2つ目の`go`と`ponderhit`は`info string error:`で拒否し、`gameover`と`quit`を除く残りのコマンドは探索終了後に受信順に処理する。
+探索の進捗は65,536訪問ごとに`info time <ms> nodes <V> nps <nps>`の形で経過時間、総訪問数`<V>`、および毎秒訪問数を出し、評価値は出さない。
+`checkmate`を返す直前には、探索結果と探索量を表す統計の行`info string mate-stats ...`を必ず1行出す。
+探索中に`gameover`か`quit`を受けた場合、または時間制限も訪問数の上限もない`go mate infinite`の実行中に入力ストリームが閉じられて探索を取り消した場合は、`checkmate`も統計の行も出さない。
+`go mate <ms>`や`go mate infinite nodes <N>`のように時間または訪問数の上限がある要求は、探索中に入力ストリームが閉じられても探索を終えるまで続けて`checkmate`を返す。
+
+応答は次の3種類のいずれかであり、`bestmove`は返さない。
+
+| 結果 | 出力 |
+|---|---|
+| 検証後の詰み | `info string mate-stats ...`に続けて`checkmate <着手1> <着手2> ...`を出す。手順は審判層が攻め方の勝ちを裁定した着手までを含むため、通常は攻め方の手で終わる奇数長になるが、受け方の着手で駒枯れなどの勝ち裁定が成立する場合は偶数長になる。 |
+| 検証後の不詰 | 王手限定の探索範囲を示す`info string mate search considers checks and captures of the last royal only`と`info string mate-stats ...`に続けて`checkmate nomate`を出す。攻め方の候補手を王手と最後の王駒の捕獲に限っているため、王手以外の着手を含めた場合に勝ち手順がないことまでは保証しない。 |
+| 検証後の不明、対象外の局面、または置換表の確保失敗 | 探索を実行した場合は`info string mate-stats ...`（`verified=unknown`）を、根の局面が前提を満たさない場合または置換表の確保に失敗した場合は`info string mate-stats error=<理由>`を出し、続けて`checkmate timeout`を出す。探索核で反証を得ても反証木の検証を通過しなければ`timeout`とする。 |
+
+探索を実行した場合の`info string mate-stats`の行は、空白区切りの`キー=値`で次の項目を順に並べる。
+
+```text
+info string mate-stats verified=<mate|nomate|unknown> core=<mate|nomate|unknown> verification=<passed|rejected|incomplete|not_started> reason=<理由> visits=<V> nodes=<N> research_nodes=<RN> verifier_positions=<VP> store_failures=<SF> researches=<R> contradictions=<C> core_us=<CU> verify_us=<VU> research_us=<RU> total_us=<TU>
+```
+
+`verified`は検証後の結果、`core`は探索核の結果、`verification`は検証の状態を表す。
+`verification`は、検証を通過した`passed`、探索核の結論が審判層の裁定と食い違って棄却された`rejected`、中断や対象外の局面により検証を完了できなかった`incomplete`、および検証に入る前に探索が終わった`not_started`の4種類である。
+`reason`は次の値をとる。
+
+- `passed`のとき: `none`
+- `rejected`のとき: 探索核が省略・近似した規則によらない食い違いの`contradiction`、または省略・近似した規則による食い違いを表す`approx_immediate_win`（即時の勝ち裁定）、`approx_immediate_draw`（即時の引き分け裁定）、`approx_repetition`（同一局面の反復）、および`approx_max_ply`（最大手数）。複数の理由が競合した場合はこの記載順に優先する。
+- `incomplete`のとき: 外部停止の`stopped`、時間切れの`timeout`、訪問数上限の`node_budget`、最大手数到達の`max_ply`、および探索中に受け方の王駒が2枚になった`two_royals`。複数の理由が競合した場合はこの記載順に優先する。
+- `not_started`のとき: `stopped`、`timeout`、または`node_budget`。複数の理由が競合した場合はこの記載順に優先する。
+
+数値の項目は、進捗行の`nodes`が総訪問数`visits`を表すのに対し、この統計の行では`visits`と展開節点数の`nodes`を分けて出す。
+`visits`は総訪問数、`nodes`は展開節点数、`research_nodes`は再探索の展開節点数（`nodes`の内数）、`verifier_positions`は検証器が訪れた局面数を表す。
+`store_failures`は既に結論が確定した置換表エントリと衝突して新しい確定値を保存できなかった回数、`researches`は検証中の再探索回数、`contradictions`は上記の省略・近似した規則によらずに探索核と審判層が食い違った枝の件数である。
+末尾の`core_us`、`verify_us`、`research_us`、`total_us`はそれぞれ初回の探索、検証器の処理（再探索を除く）、再探索、および全体の所要時間（マイクロ秒）を表す。
+根の局面が前提を満たさない場合（`invalid_defender_royals`: 受け方の王駒が1枚でない、`no_attacker_royal`: 攻め方の王駒がない、`no_legal_moves`: 攻め方に合法手がない）または置換表の確保に失敗した場合（`tt_alloc_failed`）は、探索を行わずに`info string mate-stats error=<理由>`の行を出し、続けて`checkmate timeout`を出す。
+
 ### gameoverとquit
 
-探索中に`gameover`または`quit`を受けると、minaseは探索を止めて結果を捨て、`bestmove`を返さない。
+探索中に`gameover`または`quit`を受けると、minaseは探索を止めて結果を捨て、`bestmove`も`checkmate`も返さない。
 将棋所は、先読み中に相手が投了すると`stop`を送らずに`gameover`を送るので、minaseはこれを対局待ちへ移る通知として扱う。
 `gameover`の引数（`win`、`lose`、`draw`）は使わない。
 
@@ -157,7 +209,7 @@ minaseは`usi`への応答で次のオプションを宣言する。
 |---|---|---|---|
 | `RuleSet` | string | `<empty>`（未設定） | 規則セット（chu-shogi.md第33条）。規則コードのコンマ区切り、`JCSA`、または`lishogi`で指定する。指定は必須であり、最初の指定は直ちに、2回目以降の指定は次の対局から反映される（「規則セットの指定」の節）。 |
 | `USI_Variant` | string | `chushogi` | 変種名。`chushogi`だけを受け付け、それ以外の値はエラーにする。Lishogi-Botが対局ごとに変種名として送る値を受けるための宣言である。 |
-| `USI_Hash` | spin、1〜65,536 | 256 | αβ探索では置換表、MCTSでは探索木の大きさ（MiB）。 |
+| `USI_Hash` | spin、1〜65,536 | 256 | αβ探索では置換表、MCTSでは探索木、`go mate`では詰み探索用の置換表の大きさ（MiB）。 |
 | `Threads` | spin、αβ探索は1〜256、MCTSは1だけ | 1 | 探索スレッドの数。 |
 | `ResignValue` | spin、1〜99,999 | 20,000 | 投了の閾値（cp）。完了した深さが1以上で、評価値が`-ResignValue`以下なら投了する。千日手などの同一局面の反復による勝敗を表す専用の評価値の帯は投了の判定から除く（[ADR](../adr/decide-resignation-in-the-usi-layer.md)）。 |
 | `ByoyomiMargin` | spin、0〜60,000 | 30 | 秒読みの締切の前に残す余裕で、単位はmsである（[ADR](../adr/give-the-byoyomi-margin-as-a-millisecond-usi-option.md)）。 |
@@ -176,9 +228,9 @@ minaseは`usi`への応答で次のオプションを宣言する。
 
 引き分けの評価値は、規則R1の千日手のように探索が引き分けと判定する局面で使う（[ADR](../adr/set-the-draw-value-by-usi-option-signed-from-the-root-side.md)）。
 `NnBackend`、`NnCacheDir`、または`NnBatchSize`を変えると、次の`isready`で推論器を作り直す。
-`NnModel`を別の値へ変えると、読み込み済みのネット、推論器、およびMCTSが対局の間に持ち越す探索木を捨て、次の`isready`でネットを読み直すまで`go`、`eval`、および`nn-eval`を拒否する。
+`NnModel`を別の値へ変えると、読み込み済みのネット、推論器、およびMCTSが対局の間に持ち越す探索木を捨て、次の`isready`でネットを読み直すまで通常の`go`、`go mate`、`eval`、および`nn-eval`を拒否する。
 `NnCpPerLogit`を変えると、探索木を捨てる。
-`EvalFile`を設定すると、同じ値であっても、読み込み済みのネット、置換表、およびhistory表を捨て、次の`isready`でネットを読み直すまで`go`、`bench`、および`eval`を拒否する。
+`EvalFile`を設定すると、同じ値であっても、読み込み済みのネット、置換表、および探索の履歴表（history表）を捨て、次の`isready`でネットを読み直すまで通常の`go`、`go mate`、`bench`、および`eval`を拒否する。
 同じパスのファイルを差し替えた場合に、古いネットのまま進まないようにするためである。
 文字列のオプションの値は、`value`の後の語を1つの空白でつないだものなので、連続する空白やタブを含むパスは指定できない。
 各オプションの受理で置換表や探索木を消すかどうかと、拒否の文言は、`UsiProtocol::handle_setoption`のdocコメントにある。

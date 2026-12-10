@@ -171,6 +171,7 @@ fn search_apis_use_the_supplied_nnue() {
             },
             evaluation: None,
             transposition_table: Some(small_tt()),
+            hash_size_mib: 1,
             histories: Some(histories),
             threads: DEFAULT_THREADS,
         },

@@ -51,6 +51,8 @@ pub struct Engine {
     pub(in crate::search) evaluation: Option<PreparedEvaluation>,
     /// 準備または最初の探索まで未確保の置換表。
     pub(in crate::search) transposition_table: Option<TranspositionTable>,
+    /// `USI_Hash`の受理値。実際の置換表容量への丸めは含まない。
+    pub(in crate::search) hash_size_mib: usize,
     /// 対局内で持ち越す履歴表。ネイティブでは準備または最初の探索まで未確保。
     pub(in crate::search) histories: Option<HistoryTables>,
     /// 設定された探索ワーカー数。確保済みの履歴表はこの人数分を持つ。
@@ -92,10 +94,12 @@ impl Engine {
     ) -> Self {
         let histories =
             matches!(settings, Settings::Local { .. }).then(|| HistoryTables::new(threads));
+        let hash_size_mib = settings.hash_range().0;
         Self {
             settings,
             evaluation,
             transposition_table: None,
+            hash_size_mib,
             histories,
             threads,
         }
@@ -162,6 +166,7 @@ impl Engine {
                     }),
                 }
                 .map_err(SetOptionError::TranspositionTable)?;
+                self.hash_size_mib = value;
                 if let Some(histories) = &mut self.histories {
                     histories.clear();
                 }
@@ -199,7 +204,7 @@ impl Engine {
         }
     }
 
-    /// 未確保の置換表を設定された既定容量で確保する。
+    /// 未確保の置換表を直近に受理した容量で確保する。
     /// `EvalFile`を使う場合はネットを読み、未確保の履歴表も用意する。
     /// ネイティブの置換表の確保に失敗した場合は次の`go`で再試行する。
     /// ホストが評価源を渡した場合はファイルを読まず、置換表の確保の失敗をその場で返す。
@@ -213,22 +218,23 @@ impl Engine {
                     .map_err(PrepareError::Nnue)?;
                 self.evaluation = Some(PreparedEvaluation::Nnue(network));
             }
-            let _ = Self::ensure_transposition_table(&mut self.transposition_table, &self.settings);
+            let _ =
+                Self::ensure_transposition_table(&mut self.transposition_table, self.hash_size_mib);
             Self::ensure_histories(&mut self.histories, self.threads);
             return Ok(());
         }
-        Self::ensure_transposition_table(&mut self.transposition_table, &self.settings)
+        Self::ensure_transposition_table(&mut self.transposition_table, self.hash_size_mib)
             .map(|_| ())
             .map_err(PrepareError::TranspositionTable)
     }
 
-    fn ensure_transposition_table<'a>(
-        table: &'a mut Option<TranspositionTable>,
-        settings: &Settings,
-    ) -> Result<&'a TranspositionTable, TranspositionTableError> {
+    fn ensure_transposition_table(
+        table: &mut Option<TranspositionTable>,
+        hash_size_mib: usize,
+    ) -> Result<&TranspositionTable, TranspositionTableError> {
         match table {
             Some(table) => Ok(table),
-            None => Ok(table.insert(TranspositionTable::new(settings.hash_range().0)?)),
+            None => Ok(table.insert(TranspositionTable::new(hash_size_mib)?)),
         }
     }
 
@@ -250,8 +256,9 @@ impl Engine {
         on_poll: &mut dyn FnMut(u32),
     ) -> Result<SearchCompletion, StartError> {
         let evaluation = self.evaluation.as_ref().ok_or(StartError::NotPrepared)?;
-        let table = Self::ensure_transposition_table(&mut self.transposition_table, &self.settings)
-            .map_err(StartError::TranspositionTable)?;
+        let table =
+            Self::ensure_transposition_table(&mut self.transposition_table, self.hash_size_mib)
+                .map_err(StartError::TranspositionTable)?;
         let histories = Self::ensure_histories(&mut self.histories, self.threads);
         run_search_on_current_thread(
             evaluation.weights(),
@@ -299,7 +306,7 @@ impl Engine {
             });
         }
         if let Err(error) =
-            Self::ensure_transposition_table(&mut self.transposition_table, &self.settings)
+            Self::ensure_transposition_table(&mut self.transposition_table, self.hash_size_mib)
         {
             return Err(StartFailure {
                 searcher: Searcher::AlphaBeta(self),

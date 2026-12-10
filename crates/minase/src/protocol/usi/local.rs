@@ -37,6 +37,10 @@
 //! polling delay rather than a hard upper bound, because Worker task scheduling and background-tab
 //! throttling can introduce additional delay.
 //!
+//! Mate search checks for input every 4,096 visits through the same host polling interval.
+//! A `go mate` time limit runs from receipt through verification, and expiry is checked before
+//! search, at each poll, and before accepting the result. An empty inbox does not end search.
+//!
 //! The search clock origin is the receipt timestamp (`received_ms`) of the `go` command. Likewise,
 //! the `ponderhit` timestamp is the receipt timestamp recorded when the Worker received
 //! `ponderhit`, not the later time when polling resumed and processed the line. To absorb
@@ -59,6 +63,11 @@
 //! unhit, unstopped `go ponder` completes naturally, the session remains out of idle state and
 //! holds the result; if the inbox is empty, that held state carries over to the next
 //! [`drive`](LocalUsiSession::drive) call.
+//!
+//! A mate search requires a completed `isready` handshake, unlike ordinary search in this
+//! session with its supplied evaluation source. It reports `checkmate` on natural completion
+//! or after `stop`, never holds a completed result, and rejects `ponderhit`. `gameover` and
+//! `quit` cancel it without a statistics or `checkmate` line.
 //!
 //! In the table below, `go ponder` denotes a ponder search with finite search limits:
 //!
@@ -89,9 +98,10 @@
 //! `hash_default_mib`.
 //!
 //! Application UIs should match their `USI_Hash` default and maximum to the values declared by the
-//! session. Because resizing allocates the replacement transposition table before freeing the old
-//! one and WebAssembly linear memory never shrinks once grown, choose `hash_max_mib` so that peak
-//! non-table memory plus up to twice `hash_max_mib` fits within the memory budget.
+//! session. Resizing allocates a replacement table before freeing the old one. During `go mate`,
+//! the normal table and a separate mate table coexist, using up to twice the current `USI_Hash`
+//! in total. WebAssembly linear memory never shrinks once grown, so allow for peak non-table
+//! memory plus up to twice `hash_max_mib`.
 //!
 //! The evaluation source is loaded during [`LocalUsiSession::new`] and reused across repeated
 //! `isready` commands. When [`LocalEvaluation::Nnue`] is selected, the full-file SHA-256 digest is
@@ -118,12 +128,14 @@ use crate::eval::nnue::{FormatError, decode_network_file};
 #[cfg(feature = "embedded-pst-search")]
 use crate::eval::pst;
 use crate::eval::search::PreparedEvaluation;
+use crate::search::mate::MateProgress;
 use crate::search::{
     CurrentThreadSearchControl, SearchClock, SearchEvent, SearchProgress, Searcher, alphabeta,
 };
 
 use super::{
-    IdleAction, MAX_BYOYOMI_MARGIN_MS, SearchAction, SearchRequest, UsiProtocol, write_error,
+    IdleAction, MAX_BYOYOMI_MARGIN_MS, MateRequest, SearchAction, SearchRequest, UsiProtocol,
+    write_error,
 };
 
 /// One USI input line paired with its host receipt timestamp.
@@ -291,8 +303,8 @@ pub enum DriveStatus {
     Quit,
 }
 
-/// Drives single-threaded alpha-beta search from USI commands supplied through a [`LocalHost`]
-/// inbox.
+/// Drives single-threaded alpha-beta and mate searches from USI commands supplied through a
+/// [`LocalHost`] inbox.
 ///
 /// See the [module documentation](crate::protocol::usi::local) for the full inbox, polling,
 /// command-ordering, and configuration contracts.
@@ -467,8 +479,8 @@ impl LocalUsiSession {
         })
     }
 
-    /// Drains the host inbox and executes any requested alpha-beta searches until the session is
-    /// waiting or quits.
+    /// Drains the host inbox and executes any requested alpha-beta or mate searches until the
+    /// session is waiting or quits.
     ///
     /// Callers must not re-enter this method on the same session while an earlier call is running
     /// or suspended inside [`LocalHost::yield_to_host`]. Once `quit` has been handled, subsequent
@@ -495,7 +507,9 @@ impl LocalUsiSession {
                         self.quit = true;
                         return Ok(DriveStatus::Quit);
                     }
-                    IdleAction::Start(_) => unreachable!("go cannot be deferred during search"),
+                    IdleAction::Start(_) | IdleAction::StartMate(_) => {
+                        unreachable!("go cannot be deferred during search");
+                    }
                 }
             }
             let Some((line, received_ns)) = take_line(host)? else {
@@ -515,6 +529,14 @@ impl LocalUsiSession {
                     received_ns,
                     self.poll_interval,
                     request,
+                )?,
+                IdleAction::StartMate(request) => run_mate_search(
+                    &mut self.protocol,
+                    &mut output,
+                    host,
+                    received_ns,
+                    self.poll_interval,
+                    &request,
                 )?,
                 IdleAction::Quit => {
                     self.quit = true;
@@ -633,16 +655,13 @@ fn run_search(
         }
     };
     let (completion, callback_error) = {
-        let callbacks = RefCell::new(SearchCallbacks {
+        let callbacks = RefCell::new(SearchCallbacks::new(
             protocol,
             output,
-            clock: &clock,
+            &clock,
             search_id,
             poll_interval,
-            last_poll: Duration::ZERO,
-            stop_requested: false,
-            error: None,
-        });
+        ));
         let completion = match &mut searcher {
             Searcher::AlphaBeta(engine) => engine.run_on_current_thread(
                 &snapshot,
@@ -686,6 +705,47 @@ fn run_search(
     )
 }
 
+fn run_mate_search(
+    protocol: &mut UsiProtocol,
+    output: &mut dyn Write,
+    host: &dyn LocalHost,
+    origin_ns: u64,
+    poll_interval: Duration,
+    request: &MateRequest,
+) -> io::Result<()> {
+    let search_id = request.search_id;
+    let control = CurrentThreadSearchControl::new(false);
+    let clock = match HostClock::new(host, &control, origin_ns) {
+        Ok(clock) => clock,
+        Err(error) => {
+            protocol.abandon_mate_search(search_id);
+            return Err(io::Error::other(error));
+        }
+    };
+    let callbacks = RefCell::new(SearchCallbacks::new(
+        protocol,
+        output,
+        &clock,
+        search_id,
+        poll_interval,
+    ));
+    let (result, timed_out) = request.solve(
+        &clock,
+        control.stop_flag(),
+        &mut |progress| callbacks.borrow_mut().mate_progress(progress),
+        Some(&mut |ply| callbacks.borrow_mut().poll(ply)),
+    );
+    let callbacks = callbacks.into_inner();
+    if let Some(error) = callbacks
+        .error
+        .or_else(|| clock.error.get().copied().map(io::Error::other))
+    {
+        protocol.abandon_mate_search(search_id);
+        return Err(error);
+    }
+    protocol.handle_mate_finished(search_id, result, timed_out, output)
+}
+
 struct SearchCallbacks<'a, 'host> {
     protocol: &'a mut UsiProtocol,
     output: &'a mut dyn Write,
@@ -697,7 +757,26 @@ struct SearchCallbacks<'a, 'host> {
     error: Option<io::Error>,
 }
 
-impl SearchCallbacks<'_, '_> {
+impl<'a, 'host> SearchCallbacks<'a, 'host> {
+    fn new(
+        protocol: &'a mut UsiProtocol,
+        output: &'a mut dyn Write,
+        clock: &'a HostClock<'host>,
+        search_id: u64,
+        poll_interval: Duration,
+    ) -> Self {
+        Self {
+            protocol,
+            output,
+            clock,
+            search_id,
+            poll_interval,
+            last_poll: Duration::ZERO,
+            stop_requested: false,
+            error: None,
+        }
+    }
+
     fn poll(&mut self, ply: u32) {
         if self.error.is_none()
             && self.clock.error.get().is_none()
@@ -751,6 +830,18 @@ impl SearchCallbacks<'_, '_> {
                 None,
                 self.output,
             )
+        {
+            self.error = Some(error);
+            self.clock.control.request_stop();
+        }
+    }
+
+    fn mate_progress(&mut self, progress: MateProgress) {
+        if self.error.is_none()
+            && self.clock.error.get().is_none()
+            && let Err(error) =
+                self.protocol
+                    .handle_mate_progress(self.search_id, progress, self.output)
         {
             self.error = Some(error);
             self.clock.control.request_stop();

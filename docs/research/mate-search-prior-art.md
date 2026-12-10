@@ -1,6 +1,6 @@
 # 詰み探索（df-pn）の先行研究と既存実装の調査
 
-本書は、[詰み探索の設計書](../plans/mate-search.md)の根拠として、証明数探索（proof-number search）の系統、とくに深さ優先の証明数探索df-pn（depth-first proof-number search）の一次文献と、公開されている詰将棋ソルバの実装を調べた結果をまとめる。
+本書は、[詰み探索の設計書](../plans/archived/mate-search.md)の根拠として、証明数探索（proof-number search）の系統、とくに深さ優先の証明数探索df-pn（depth-first proof-number search）の一次文献と、公開されている詰将棋ソルバの実装を調べた結果をまとめる。
 調査日は2026年10月11日である。
 文献ごとの書誌と式の写しは[付録「理論文献」](mate-search-prior-art/theory.md)に、実装ごとのソースの引用は[付録「既存実装」](mate-search-prior-art/implementations.md)に置き、本書は結論と設計への含意だけを記す。
 

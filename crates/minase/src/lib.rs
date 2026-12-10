@@ -57,7 +57,7 @@
 //! | Module | Responsibility |
 //! |---|---|
 //! | [`protocol`] | Protocol-independent game state machine ([`protocol::Engine`]), USI adapter ([`protocol::UsiProtocol`]), threadless local USI session ([`protocol::usi::local`]), and CECP adapter (`protocol::cecp`, requires `native`). |
-//! | [`search`] | Search controller ([`search::Searcher`]), asynchronous control handle ([`search::SearchHandle`]), transposition table ([`search::TranspositionTable`]), alpha-beta search ([`search::alphabeta`]), check-only mate-in-three solver ([`search::mate_in_three`]), and PV-MCTS (`search::mcts`, requires `native`). |
+//! | [`search`] | Search controller ([`search::Searcher`]), asynchronous control handle ([`search::SearchHandle`]), transposition table ([`search::TranspositionTable`]), alpha-beta search ([`search::alphabeta`]), check-only mate solver ([`search::mate`]), mate-in-three solver ([`search::mate_in_three`]), and PV-MCTS (`search::mcts`, requires `native`). |
 //! | [`eval`] | Static position evaluation ([`eval::evaluate`]), NNUE decoding and integer forward pass ([`eval::nnue`]), and MNPT format error reporting ([`eval::pst::Error`]). |
 //! | `nn` | Policy-value neural network input encoding, policy labels, and ONNX Runtime evaluation for PV-MCTS (requires `native`). |
 //!
@@ -66,7 +66,7 @@
 //! - `native` (enabled by default): Enables host-dependent dependencies, the `minase` executable,
 //!   CECP (`protocol::cecp`), PV-MCTS (`search::mcts` and `nn`), and internal host tools. Building
 //!   with `default-features = false` omits host dependencies and supports `wasm32-unknown-unknown`
-//!   for alpha-beta search and [`protocol::usi::local`].
+//!   for alpha-beta search, [`search::mate`], and [`protocol::usi::local`] including `go mate`.
 //! - `embedded-pst-search` (disabled by default): Allows the browser-oriented local USI session
 //!   ([`protocol::usi::local`]) to explicitly select the embedded Piece-Square Table plus
 //!   Factorization Machine (PST+FM) evaluator. It does not change the `EvalFile` requirement of
