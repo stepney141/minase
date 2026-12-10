@@ -169,6 +169,7 @@
 | cargo-mutantsで変更の差分に変異を入れ、生き残った変異でCIを失敗させる | [plans/archived/mutation-testing-gate.md](plans/archived/mutation-testing-gate.md) | 中断 | 2026年12月9日 |
 | MCTSの反復の近似による勝敗を証明として扱わない変更 | [plans/mcts-repetition-approximation.md](plans/mcts-repetition-approximation.md) | 起案 | |
 | XBoardでの人間対局に向けたCECP機能追加と文書整備 | [plans/cecp-xboard-human-play.md](plans/cecp-xboard-human-play.md) | 起案 | |
+| 旧30本学習ネットの対局診断と第3世代教師によるHalfKP_vmの棋力・寄せ評価 | [plans/nnue-halfkp-vm-gen3-evaluation.md](plans/nnue-halfkp-vm-gen3-evaluation.md) | 起案 | |
 
 ## 現在地
 
@@ -191,11 +192,14 @@ A型の世代反復（[設計書](plans/archived/nnue-generation-iteration.md)�
 A型はtataraのLayerStackに載っており、HalfKP_vmもエンジン、学習器、および教師生成でいつでも使える状態にある（[tatara化とHalfKP_vm](plans/archived/nnue-tatara-framework-and-halfkp-vm.md)）。
 世代反復を再び行うときと、HalfKP_vmの世代反復を行うときは、別の設計書として起案する。
 学習は、[端数バッチの修正と学習率の下げきり](plans/archived/nnue-decay-to-end.md)が定めた標準レシピv4（端数バッチを捨てる学習器で約4エポックを学び、学習率を終わりまでに下げきって、最後の重みを使う条件）で行う。
+[A型のNNUEの損失、勝率尺度、およびLayerStack構造の見直し](plans/archived/nnue-loss-and-layerstack-revision.md)を2026年12月10日に不採用として閉じた後、追加のクラウド費用を使わずに、旧30本教師から学習済みの既存ネットによる対局診断と第3世代教師129本によるHalfKP_vmの評価を先に行う計画を起案した（2026年12月11日の利用者の決定）。
+また、この評価の結果を受けて数MiB規模のA型ネットをブラウザ版`minase-chushogi-wasm`向けに改修し直す場合は、tataraとの厳密なファイル互換を外して独自に拡張した形式を採る（2026年12月11日の利用者の決定）。
 次の表の設計書は、学習と教師の生成を安くするためのものか、世代反復の結果を受けて次に試すものである。
 
 | 設計書 | 内容 | 状態と次の判断 | 前提 |
 |---|---|---|---|
 | [NNUEの学習機にColab機](plans/nnue-training-on-colab.md) | NNUEの学習機として、vast.aiの機械に加えてColab機も実行のたびに選べるようにし、毎月付与されるColabのCUを学習に充てる。Colab機の操作は作業機側の一つのモジュールにまとめ、AlphaZero型探索の実行器もそれを使う。 | 起案の段階である。レビューの後に利用者の着手の指示を待つ。Colab機を試走で借りる前に、残高と見込みのCUを示して承認を得る。 | なし（学習機だけを借りる経路は、世代反復の中断の時点でmasterへ統合してある） |
+| [旧30本学習ネットの対局診断と第3世代教師によるHalfKP_vmの棋力・寄せ評価](plans/nnue-halfkp-vm-gen3-evaluation.md) | 旧30本教師から学習済みの既存A型ネットの対局診断を行い、第3世代の既存129本教師から標準レシピv4でSimple構造のHalfKP_vm（256x2-32-32）を学習して、8ビット量子化誤差、対第3世代の棋力、HaChu戦の寄せの手数、およびv2.6.0との差を測る。 | 起案の段階である。利用者の着手の指示を待つ。 | なし。旧30本学習済みのA型ネットと第3世代の教師129本は作業機とNASにあり、追加のクラウド計算機は借りない。本学習の前に内蔵NVMeの空き容量が約361.34 GB以上あることを確かめ、不足時は不要な過去データを整理する承認を得る。 |
 
 世代反復の最終候補は、[NNUEの構成の見直し](plans/archived/nnue-architecture-revision.md)をmasterへ統合する前のネットと比べる。
 見直した構成は、統合前のネットより強いと判定されないまま、世代反復で使う構成として統合された。
