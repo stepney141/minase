@@ -11,10 +11,10 @@
 | [rules/](rules/) | 中将棋の競技規則とローカルルールの規則書 [chu-shogi.md](rules/chu-shogi.md)（旧名 `RULES.md`）。条文番号と規則コードを他の文書と実装が参照するため、改版時は版数と変更点を本文に記す。 |
 | [plans/](plans/README.md) | マイルストーンを進めるための一時的な設計書。完了時に有効な内容をコードのコメント、ADR、規則書、および手引きへ移したうえで、以後の更新を止めて凍結し、`plans/archived/` へ移す。 |
 | [adr/](adr/README.md) | 設計判断の記録（ADR）。1つの決定につき1ファイルで置き、置き換えられた旧ADRは `adr/archive/` へ移す。 |
-| `measurements/` | 棋力測定、速度測定、学習、および診断について、1回ごとに作成して凍結する記録。計画した設計書ごとの `<設計書名>/` または単発用の `adhoc/` に置き、固有規則は [plans/README.md](plans/README.md#測定記録) で定める。 |
+| [measurements/](measurements/) | 棋力測定、速度測定、学習、および診断について、1回ごとに作成して凍結する記録。計画した設計書ごとの `<設計書名>/` または単発用の `adhoc/` に置き、固有規則は [plans/README.md](plans/README.md#測定記録) で定める。 |
 | [training/](training/README.md) | 1つの初期ネットワークから続く学習の系列（強化学習のサイクルやNNUEの世代反復）ごとに作成する記録と進捗図。系列が進むたびに上書きし、系列が終わったら凍結する。 |
 | [lessons/](lessons/README.md) | 作業で詰まった箇所から得た汎用的な教訓。1つの教訓につき1ファイルで置く。 |
 | [guides/](guides/README.md) | 人間とエージェントが手順どおりに実行する手引き。ファイル形式や計算式の仕様はコードのコメントに委ねる。 |
-| `audits/` | ある時点のコード、テスト、棋譜、教師データ、重み、または文書を対象にした監査報告と原因の調査報告。作成後は凍結する。 |
+| [audits/](audits/) | ある時点のコード、テスト、棋譜、教師データ、重み、または文書を対象にした監査報告と原因の調査報告。作成後は凍結する。 |
 | [research/](research/README.md) | 他エンジンのソースコード、論文、および公開の記録を調べた先行研究の調査メモ。通信プロトコルと外部エンジンの調査は [research/protocols/](research/protocols/README.md) にまとめる。 |
 | [proposals/](proposals/README.md) | 調査メモや監査報告を根拠に、試す候補と順序を示す提案。未決の候補がなくなったら凍結して `proposals/archived/` へ移す。 |
