@@ -877,18 +877,17 @@ fn nonlinear_model() -> TestModel {
     let mut m = model(&vec![[0.0; 2]; FEATURE_COUNT], 1000.0, 8);
     let w = &mut m.parameters;
     w[Parameter::FtWeights][..(ROWS - 1) * H].fill(1.0 / 1024.0);
-    w[Parameter::FtBiases][..64].fill(0.125);
-    w[Parameter::FtBiases][64..].fill(0.25);
+    w[Parameter::FtBiases].fill(0.125);
     for (row, value) in w[Parameter::Psqt][..94 * 72].iter_mut().enumerate() {
         if ![11, 21].contains(&(row / 72 % 47)) {
             *value = if row < 47 * 72 { 0.03125 } else { -0.03125 };
         }
     }
-    w[Parameter::L1Weights][..128].fill(1.0 / 256.0);
-    w[Parameter::L1SharedWeights][..128].fill(1.0 / 512.0);
+    w[Parameter::L1Weights][..H].fill(1.0 / 256.0);
+    w[Parameter::L1SharedWeights][..H].fill(1.0 / 512.0);
     w[Parameter::L1Biases][0] = 0.0625;
     w[Parameter::L1SharedBiases][0] = 0.0625;
-    w[Parameter::L1Weights][15 * 128..15 * 128 + 64].fill(1.0 / 512.0);
+    w[Parameter::L1Weights][15 * H..15 * H + H / 2].fill(1.0 / 512.0);
     w[Parameter::L1Biases][15] = 0.0625;
     w[Parameter::L2Weights][0] = 0.5;
     w[Parameter::L2Weights][15] = 0.25;
@@ -901,14 +900,12 @@ fn nonlinear_model() -> TestModel {
 // この試験ネットの式を、配列と順伝播の実装から独立したスカラー式で計算する。
 fn nonlinear_output(features: usize) -> f64 {
     let alpha = 127.0 / 128.0;
-    let contribution = features as f64 / 1024.0;
-    let a = (0.125 + contribution).clamp(0.0, 1.0);
-    let b = (0.25 + contribution).clamp(0.0, 1.0);
-    let p = 2.0 * alpha * a * b;
-    let y = 0.125 + 0.75 * p;
+    let a = (0.125 + features as f64 / 1024.0).clamp(0.0, 1.0);
+    let p = alpha * a * a;
+    let y = 0.125 + 1.5 * p;
     let u =
         (0.125 + 0.5 * (alpha * y * y).clamp(0.0, 1.0) + 0.25 * y.clamp(0.0, 1.0)).clamp(0.0, 1.0);
-    0.0625 + 0.0625 + 0.125 * p + 0.5 * u
+    0.0625 + 0.0625 + 0.25 * p + 0.5 * u
 }
 
 #[test]
@@ -1010,15 +1007,15 @@ fn removal_rejects_scale_mismatch_and_empty_removals_without_report() {
     f.checkpoint(model(&pawn_linear(100.0), 1016.0, 8));
     let mut narrow =
         layerstack::quantize(&Parameters::zeros(), Scale::new(1016.0, 8).unwrap()).unwrap();
-    narrow.width = 4;
-    narrow.ft_biases = vec![0; 4];
-    narrow.ft_weights = vec![0; FEATURE_COUNT * 4];
+    narrow.width = 2;
+    narrow.ft_biases = vec![0; 2];
+    narrow.ft_weights = vec![0; FEATURE_COUNT * 2];
     narrow.l1_weights = vec![0; 16 * 2];
     let narrow = minase::eval::nnue::LayerStackNetwork::new(narrow).unwrap();
     fs::write(f.path("net.bin"), narrow.encode()).unwrap();
     assert_eq!(
         f.diagnose(&removal_args("1")).unwrap_err().to_string(),
-        "NNUE width mismatch: checkpoint=256, network=4"
+        "NNUE width mismatch: checkpoint=256, network=2"
     );
     assert!(!f.path("report.json").exists());
     f.network("net.bin", &model(&pawn_linear(100.0), 1016.0, 8));

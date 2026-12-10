@@ -1,5 +1,5 @@
 //! 駒除去診断用の倍精度順伝播。学習と同じLayerStackの式を丸めずに計算する。
-use super::model::{ALPHA, HALF, Q, canonical, unit};
+use super::model::{ALPHA, HALF, canonical, unit};
 use super::{Features, H, Parameter as P, Parameters};
 
 #[derive(Clone)]
@@ -39,10 +39,8 @@ impl Accumulator {
     /// Y = L3(CReLU(L2(z))) + y[15] + (PSQT_us − PSQT_them)/2。
     pub(crate) fn output(&self, w: &Parameters) -> f64 {
         let c = |x: f64| x.clamp(0.0, 1.0);
-        let p: [f64; HALF] = std::array::from_fn(|j| {
-            let row = &self.a[j / Q];
-            let q = j % Q;
-            ALPHA * c(row[q]) * c(row[q + Q]) + ALPHA * c(row[q + HALF]) * c(row[q + HALF + Q])
+        let p: [f64; H] = std::array::from_fn(|j| {
+            ALPHA * c(self.a[j / HALF][j % HALF]) * c(self.a[j / HALF][j % HALF + HALF])
         });
         let y: [f64; 16] = std::array::from_fn(|k| {
             f64::from(w[P::L1Biases][k])
@@ -50,8 +48,8 @@ impl Accumulator {
                 + p.iter()
                     .enumerate()
                     .map(|(j, p)| {
-                        (f64::from(w[P::L1Weights][k * HALF + j])
-                            + f64::from(w[P::L1SharedWeights][k * HALF + j]))
+                        (f64::from(w[P::L1Weights][k * H + j])
+                            + f64::from(w[P::L1SharedWeights][k * H + j]))
                             * p
                     })
                     .sum::<f64>()

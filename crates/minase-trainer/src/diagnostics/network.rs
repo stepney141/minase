@@ -32,7 +32,7 @@ impl std::error::Error for Error {
     }
 }
 
-/// QuarterPairwiseのLayerStackとHalfKP_vmのSimpleを復号する。
+/// tatara形式を復号し、LayerStackとSimpleを受理する。
 pub(crate) struct IntegerNetwork {
     network: Network,
 }

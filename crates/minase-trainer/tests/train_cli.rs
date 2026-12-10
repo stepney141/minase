@@ -237,7 +237,7 @@ fn validation_exports_best_weights_even_when_training_moves_farther() {
     assert_ne!(network, quantized("latest.npz"));
 }
 #[test]
-fn cpu_records_initial_validation_planned_updates_and_quarter_pairwise_export() {
+fn cpu_records_initial_validation_planned_updates_and_tatara_export() {
     use minase_core::{Color, Position};
     use minase_trainer::nnue::layerstack::{Features, Parameters, Scale, export, forward};
     let f = Fixture::empty();
@@ -287,9 +287,6 @@ fn cpu_records_initial_validation_planned_updates_and_quarter_pairwise_export() 
     let checkpoint = Checkpoint::read(args.base.output_dir.join("latest.npz")).unwrap();
     assert_eq!(checkpoint.settings.loss, LossKind::Kl);
     assert_eq!(checkpoint.progress.completed_superbatches, 2);
-    for p in [Parameter::L1Weights, Parameter::L1SharedWeights] {
-        assert_eq!(checkpoint.parameters[p].len(), 16 * 128);
-    }
     assert_eq!(
         fs::read(args.base.output_dir.join("nnue.bin")).unwrap(),
         export(&checkpoint.parameters, checkpoint.settings.scale).unwrap()

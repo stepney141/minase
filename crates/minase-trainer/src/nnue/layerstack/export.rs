@@ -27,8 +27,7 @@ fn quantized(
     }
     Ok(rounded)
 }
-/// 特徴変換層の自由パラメータを展開し、幅HALFのL1は共有項と足してから1回だけ丸める。
-/// 範囲外の値は拒否する。
+/// 自由パラメータを展開し、共有L1は足してから1回だけ丸める。範囲外の値は拒否する。
 /// 型への変換だけを担当し、累算値や鏡映の検査はexportでエンジンに委ねる。
 pub fn quantize(w: &Parameters, scale: Scale) -> Result<LayerStackParameters> {
     w.validate()?;
@@ -57,7 +56,7 @@ pub fn quantize(w: &Parameters, scale: Scale) -> Result<LayerStackParameters> {
     let psqt_weights = (0..FEATURE_COUNT)
         .map(|f| i32q("psqt", f, f64::from(w[P::Psqt][canonical(f)])))
         .collect::<Result<_>>()?;
-    let l1_weights = (0..16 * HALF)
+    let l1_weights = (0..16 * H)
         .map(|i| {
             i8q(
                 "l1_weights+l1_shared_weights",
@@ -102,7 +101,7 @@ pub fn quantize(w: &Parameters, scale: Scale) -> Result<LayerStackParameters> {
         output_bias: i32q("l3_bias", 0, f64::from(w[P::L3Bias][0]))?,
     })
 }
-/// エンジンの全検査を通してからQuarterPairwiseのLayerStack形式で符号化する。
+/// エンジンの全検査を通してからtatara形式で符号化する。
 pub fn export(w: &Parameters, scale: Scale) -> Result<Vec<u8>> {
     Ok(LayerStackNetwork::new(quantize(w, scale)?)?.encode())
 }

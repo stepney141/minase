@@ -66,16 +66,7 @@ fn run_fixed_scaled_ponder(
     on_poll: Option<&mut dyn FnMut(u32)>,
     iteration_hook: impl FnMut(u32, bool) -> bool,
 ) -> (WorkerOutcome, StopReason) {
-    // 先手が取り返されずに飛車を取れる局面で、浅い反復でも最善手を安定させる。
-    let position = position(
-        Color::Black,
-        &[
-            (sq(0, 11), Color::White, PieceKind::King),
-            (sq(11, 0), Color::Black, PieceKind::King),
-            (sq(5, 7), Color::Black, PieceKind::Rook),
-            (sq(5, 5), Color::White, PieceKind::Rook),
-        ],
-    );
+    let position = bare_kings();
     let root_moves = legal_moves(&position);
     assert!(root_moves.len() > 1);
     let budget = fixed_ponder_budget();

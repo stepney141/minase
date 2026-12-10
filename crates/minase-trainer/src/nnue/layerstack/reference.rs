@@ -1,4 +1,4 @@
-use super::model::{HALF, Q, canonical, unit};
+use super::model::{HALF, canonical, unit};
 use crate::nnue::layerstack::input::decode_a_feature;
 
 use super::{Error, H, LossKind, Parameter as P, Parameters, Result, Scale};
@@ -72,8 +72,8 @@ impl Features {
 pub struct Forward {
     /// 活性化前の第1層の累算値。
     pub a: [[f64; H]; 2],
-    /// QuarterPairwiseの鏡映対を足してから手番側、相手側の順に連結したL1入力。
-    pub p: [f64; HALF],
+    /// 両視点の半幅要素積を連結した値。
+    pub p: [f64; H],
     /// 共有項を足した第1後段層。
     pub y: [f64; 16],
     /// 2乗の枝、そのままの枝の順に連結した値。
@@ -155,21 +155,13 @@ pub(super) fn forward_validated(w: &Parameters, features: &Features) -> Forward 
         }
         psqt[v] = sum + correction;
     }
-    let p: [f32; HALF] = std::array::from_fn(|j| {
-        let row = &a[j / Q];
-        let q = j % Q;
-        let first = ALPHA * c(row[q]) * c(row[q + Q]);
-        let second = ALPHA * c(row[q + HALF]) * c(row[q + HALF + Q]);
-        first + second
-    });
+    let p: [f32; H] =
+        std::array::from_fn(|j| ALPHA * c(a[j / HALF][j % HALF]) * c(a[j / HALF][j % HALF + HALF]));
     let y: [f32; 16] = std::array::from_fn(|k| {
-        let term = |j: usize| {
-            let i = k * HALF + j;
-            (w[P::L1Weights][i] + w[P::L1SharedWeights][i]) * p[j]
-        };
-        // 距離64、32の2段を各レーンで、距離16以降をsum32で縮約する。
         let lanes = std::array::from_fn(|lane| {
-            (term(lane) + term(lane + 64)) + (term(lane + 32) + term(lane + 96))
+            (lane..H).step_by(32).fold(0.0_f32, |s, j| {
+                s + (w[P::L1Weights][k * H + j] + w[P::L1SharedWeights][k * H + j]) * p[j]
+            })
         });
         w[P::L1Biases][k] + w[P::L1SharedBiases][k] + sum32(lanes)
     });
@@ -290,23 +282,22 @@ pub fn backward(
                 dz[k] * square_grad(f.y[k] as f32) + dz[k + 15] * crelu_grad(f.y[k] as f32)
             }
         });
-        let mut dp = [0.0_f32; HALF];
+        let mut dp = [0.0_f32; H];
         for (k, &dy) in dy.iter().enumerate() {
             add(P::L1Biases, k, dy);
             add(P::L1SharedBiases, k, dy);
             for (i, dp) in dp.iter_mut().enumerate() {
-                let index = k * HALF + i;
-                add(P::L1Weights, index, dy * f.p[i] as f32);
-                add(P::L1SharedWeights, index, dy * f.p[i] as f32);
-                *dp += dy * (w[P::L1Weights][index] + w[P::L1SharedWeights][index]);
+                add(P::L1Weights, k * H + i, dy * f.p[i] as f32);
+                add(P::L1SharedWeights, k * H + i, dy * f.p[i] as f32);
+                *dp += dy * (w[P::L1Weights][k * H + i] + w[P::L1SharedWeights][k * H + i]);
             }
         }
         for v in 0..2 {
             let da: [f32; H] = std::array::from_fn(|j| {
-                let q = j % Q;
-                // 0と1、2と3の四半分がそれぞれ積を作る。
-                let partner = ((j / Q) ^ 1) * Q + q;
-                ALPHA * dp[v * Q + q] * c(f.a[v][partner] as f32) * crelu_grad(f.a[v][j] as f32)
+                dp[v * HALF + j % HALF]
+                    * ALPHA
+                    * c(f.a[v][(j + HALF) % H] as f32)
+                    * crelu_grad(f.a[v][j] as f32)
             });
             // 半幅の共有成分もf32同士で先に足さず、各項をf64へ広げてから足す。
             for j in 0..HALF {

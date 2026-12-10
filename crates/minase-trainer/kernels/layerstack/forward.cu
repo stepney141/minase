@@ -2,15 +2,13 @@
 struct Layout {
     unsigned ftb, ps, w1, b1, ws, bs, w2, b2, w3, b3;
     __device__ Layout(unsigned H, unsigned R) {
-        const unsigned half = H / 2;
-        ftb = R * H; ps = ftb + half; w1 = ps + R;
-        b1 = w1 + 16 * half; ws = b1 + 16; bs = ws + 16 * half;
+        ftb = R * H; ps = ftb + H / 2; w1 = ps + R;
+        b1 = w1 + 16 * H; ws = b1 + 16; bs = ws + 16 * H;
         w2 = bs + 16; b2 = w2 + 960; w3 = b2 + 32; b3 = w3 + 32;
     }
 };
-// Per-position forward: a[2H], p[H/2], y[16], z[30], u[32], n, psqt[2], Y.
+// Per-position forward: a[2H], p[H], y[16], z[30], u[32], n, psqt[2], Y.
 // Backward: da[2H], dy[16], du[32], gY. No per-position weight gradients.
-constexpr float ALPHA = 127.0f / 128.0f;
 __device__ float clip(float x) { return fminf(1.0f, fmaxf(0.0f, x)); }
 __device__ float deriv(float x) { return x > 0.0f && x < 1.0f ? 1.0f : 0.0f; }
 // Match the discriminants and argument size of the Rust LossKind.
@@ -36,20 +34,18 @@ extern "C" __global__ void ls_forward(
     unsigned H, unsigned R, unsigned columns, unsigned p, unsigned* nonfinite) {
     unsigned b = blockIdx.x, t = threadIdx.x, lane = t % 32, warp = t / 32;
     Layout l(H, R);
-    const unsigned half = H / 2, quarter = H / 4;
-    const unsigned y_offset = 2 * H + half;
-    float* a = forward + (unsigned long long)b * (y_offset + 82);
+    float* a = forward + (unsigned long long)b * (3 * H + 82);
     float* product = a + 2 * H;
-    float* y = a + y_offset; float* z = y + 16; float* u = z + 30;
+    float* y = product + H; float* z = y + 16; float* u = z + 30;
     float* n = u + 32; float* psqt = n + 1;
     for (unsigned j = t; j < 2 * H; j += 128) {
         unsigned v = j / H, unit = j % H;
-        float sum = weights[l.ftb + unit % half];
+        float sum = weights[l.ftb + unit % (H / 2)];
         for (unsigned c = 0; c < columns; ++c) {
             unsigned f = features[(unsigned long long)(2 * b + v) * columns + c];
             if (f == 0xffffffffu) continue;
             unsigned row = p ? f / 2 : f;
-            unsigned k = p && (f & 1) ? (unit + half) % H : unit;
+            unsigned k = p && (f & 1) ? (unit + H / 2) % H : unit;
             sum += weights[row * H + k];
         }
         a[j] = sum;
@@ -70,27 +66,23 @@ extern "C" __global__ void ls_forward(
         if (!isfinite(psqt[t])) atomicOr(nonfinite, 1u);
     }
     __syncthreads();
-    // H = 256 and the block owns one thread per folded input.
-    unsigned base = (t / quarter) * H + t % quarter;
-    float first = ALPHA * clip(a[base]) * clip(a[base + quarter]);
-    float second = ALPHA * clip(a[base + half]) * clip(a[base + half + quarter]);
-    product[t] = first + second;
+    for (unsigned j = t; j < H; j += 128) {
+        unsigned base = (j / (H / 2)) * H + j % (H / 2);
+        product[j] = (127.0f / 128.0f) * clip(a[base]) * clip(a[base + H / 2]);
+    }
     __syncthreads();
     for (unsigned k = warp; k < 16; k += 4) {
-        float terms[4];
-        for (unsigned i = 0; i < 4; ++i) {
-            unsigned j = lane + 32 * i;
-            terms[i] = (weights[l.w1 + k * half + j] + weights[l.ws + k * half + j]) * product[j];
-        }
-        // Reduce the 128 terms at distances 64, 32, 16, ..., 1.
-        float sum = warp_sum((terms[0] + terms[2]) + (terms[1] + terms[3]));
+        float sum = 0;
+        for (unsigned j = lane; j < H; j += 32)
+            sum += (weights[l.w1 + k * H + j] + weights[l.ws + k * H + j]) * product[j];
+        sum = warp_sum(sum);
         if (!lane) {
             y[k] = weights[l.b1 + k] + weights[l.bs + k] + sum;
             if (!isfinite(y[k])) atomicOr(nonfinite, 1u);
         }
     }
     __syncthreads();
-    if (t < 30) z[t] = t < 15 ? clip(ALPHA * y[t] * y[t]) : clip(y[t - 15]);
+    if (t < 30) z[t] = t < 15 ? clip((127.0f / 128.0f) * y[t] * y[t]) : clip(y[t - 15]);
     __syncthreads();
     for (unsigned k = warp; k < 32; k += 4) {
         float sum = lane < 30 ? weights[l.w2 + k * 30 + lane] * z[lane] : 0;
@@ -121,10 +113,8 @@ extern "C" __global__ void ls_statistics(
     __shared__ double scratch[128];
     double value = 0;
     if (b < B) {
-        const unsigned half = H / 2, quarter = H / 4;
-        const unsigned y_offset = 2 * H + half;
-        const float* a = forward + (unsigned long long)b * (y_offset + 82);
-        const float* y = a + y_offset; const float* u = y + 46;
+        const float* a = forward + (unsigned long long)b * (3 * H + 82);
+        const float* y = a + 3 * H; const float* u = y + 46;
         double output = u[35];
         if (column == 0) {
             double logit = ratio * output;
@@ -150,7 +140,7 @@ extern "C" __global__ void ls_statistics(
         } else if (column == 7 || column == 8 || column >= 12) {
             unsigned count = 0;
             for (unsigned j = 0; j < 15; ++j) {
-                float x = column >= 12 ? ALPHA * y[j] * y[j] : y[j];
+                float x = column >= 12 ? (127.0f / 128.0f) * y[j] * y[j] : y[j];
                 count += (column == 7 || column == 12) ? x <= 0 : x >= 1;
             }
             value = count;
@@ -161,8 +151,8 @@ extern "C" __global__ void ls_statistics(
         } else {
             unsigned count = 0;
             for (unsigned j = 0; j < H; ++j) {
-                unsigned base = (j / quarter) * half + j % quarter;
-                count += a[base] > 0 && a[base + quarter] > 0;
+                unsigned base = (j / (H / 2)) * H + j % (H / 2);
+                count += a[base] > 0 && a[base + H / 2] > 0;
             }
             value = count;
         }

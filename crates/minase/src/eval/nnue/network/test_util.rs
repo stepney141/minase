@@ -9,10 +9,13 @@ use minase_core::rng::XorShift64;
 use std::num::NonZeroU64;
 use std::{fs::File, io, io::Write, path::Path};
 
-/// Builds a fixed A-type `QuarterPairwise` network with width 32 and divisor 128.
-///
-/// PSQT supplies material values. The dense weights distinguish quiet moves after integer
-/// division while keeping the dense contribution small enough for material to dominate.
+/// A型、幅32、除数128の固定ネットを作る。
+/// PSQTは駒割だけ、第1層の重みは−8〜8、バイアスは0〜64で、鏡映対を共有する。
+/// L1の0〜14行は−16〜16、出力へ直接足す15行は−8〜8、L2は−48〜48、
+/// 出力の重みは−64〜64とし、後段のバイアスは0にする。
+/// 除数128での切り捨て後にも静かな着手の差を残し、駒割が支配する範囲として選んだ。
+/// benchと固定ランダム対局の47標本で後段は最大24 cp、25通りとなり、
+/// 初期局面の合法手後は12通りとなる。これらの性質はnetworkの試験で検査する。
 pub fn fixed_layer_stack() -> LayerStackNetwork {
     LayerStackNetwork::new(layer_stack_parameters())
         .expect("fixed LayerStack satisfies all constraints")
@@ -28,15 +31,14 @@ pub fn write_layer_stack_fixture(path: &Path) -> io::Result<()> {
     File::create_new(path)?.write_all(&fixed_layer_stack().encode())
 }
 
-/// Returns the parameters for the fixed `QuarterPairwise` LayerStack test network.
+/// 固定LayerStackの検証用パラメータを返す。
 pub fn layer_stack_parameters() -> LayerStackParameters {
     let width = 32;
-    let half = width / 2;
     let mut rng = XorShift64::new(NonZeroU64::new(0x7461_7461_7261_5031).unwrap());
     let mut ft_biases = vec![0; width];
-    for j in 0..half {
+    for j in 0..width / 2 {
         ft_biases[j] = (rng.next() % 65) as i16;
-        ft_biases[j + half] = ft_biases[j];
+        ft_biases[j + width / 2] = ft_biases[j];
     }
     let mut ft_weights = vec![0; FEATURE_COUNT * width];
     for row in 0..FEATURE_COUNT {
@@ -45,7 +47,7 @@ pub fn layer_stack_parameters() -> LayerStackParameters {
             for j in 0..width {
                 let w = (rng.next() % 17) as i16 - 8;
                 ft_weights[row * width + j] = w;
-                ft_weights[mirror * width + (j + half) % width] = w;
+                ft_weights[mirror * width + (j + width / 2) % width] = w;
             }
         }
     }
@@ -63,9 +65,9 @@ pub fn layer_stack_parameters() -> LayerStackParameters {
         };
         *weight = 128 * piece_value_of_state(state) * sign;
     }
-    let l1_weights: Vec<_> = (0..16 * half)
+    let l1_weights: Vec<_> = (0..16 * width)
         .map(|i| {
-            let range = if i / half == 15 { 28 } else { 20 };
+            let range = if i / width == 15 { 8 } else { 16 };
             (rng.next() % (2 * range + 1)) as i8 - range as i8
         })
         .collect();

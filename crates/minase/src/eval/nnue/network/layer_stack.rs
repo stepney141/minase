@@ -1,4 +1,4 @@
-//! A型の第1層、QuarterPairwise、16→30→32→1の後段、およびPSQT。
+//! A型の第1層、要素積、16→30→32→1の後段、およびPSQT。
 
 use super::*;
 use crate::eval::features::{self, FEATURE_COUNT, mirror_feature};
@@ -12,7 +12,7 @@ use minase_core::{Move, Square, position::Undo};
 /// accumulator bounds, value ranges, and horizontal mirror sharing) are checked by
 /// [`LayerStackNetwork::new`].
 pub struct LayerStackParameters {
-    /// First-layer width `H`, a multiple of 4 in `4..=1024`. The standard width is `256`.
+    /// First-layer width `H`, an even integer in `2..=1024`.
     pub width: usize,
     /// Positive divisor converting integer network output to centipawns.
     pub fv_scale: i32,
@@ -26,7 +26,7 @@ pub struct LayerStackParameters {
     pub psqt_weights: Vec<i32>,
     /// L1 biases (`16` elements; the final element is the skip connection).
     pub l1_biases: Vec<i32>,
-    /// L1 row-major weights (`16 * (H / 2)` elements) for the folded `QuarterPairwise` inputs.
+    /// L1 row-major weights (`16 * H` elements).
     pub l1_weights: Vec<i8>,
     /// L2 biases (`32` elements).
     pub l2_biases: Vec<i32>,
@@ -38,11 +38,8 @@ pub struct LayerStackParameters {
     pub output_weights: Vec<i8>,
 }
 
-/// Validated [`FeatureSet::A`] LayerStack NNUE network with `QuarterPairwise`, a
+/// Validated [`FeatureSet::A`] LayerStack NNUE network with pairwise multiplication, a
 /// `16 -> 30 -> 32 -> 1` dense head with skip connection, and a PSQT path.
-/// Within each perspective, `QuarterPairwise` multiplies the first two quarters elementwise
-/// and does the same for the last two quarters. It adds the mirror-related products and
-/// concatenates the side-to-move and opponent results into `width / 2` L1 inputs.
 pub struct LayerStackNetwork {
     ft: FeatureTransformer<A>,
     fv_scale: i32,
@@ -53,7 +50,7 @@ pub struct LayerStackNetwork {
 
 /// 後段の重みをファイル表現と積和用の配置で保持する。
 /// 元の`Dense`がネットのファイル表現の正本である。
-/// L1の複製は出力ごとに入力幅H/2個の重みを並べた行優先の`i16`配列であり、L2の複製は入力ごとに32出力の重みを並べた`i16`配列である。
+/// L1の複製は出力ごとに入力幅H個の重みを並べた行優先の`i16`配列であり、L2の複製は入力ごとに32出力の重みを並べた`i16`配列である。
 /// 複製は検査を通った値から`LayerStackDense::new`でのみ作る。
 pub(super) struct LayerStackDense {
     original: Dense,
@@ -88,10 +85,9 @@ impl LayerStackNetwork {
     /// Validates dimensions, accumulator bounds, dense and PSQT value ranges, and
     /// [`FeatureSet::A`] horizontal mirror sharing, then constructs a [`LayerStackNetwork`].
     ///
-    /// The first-layer width must be a multiple of 4 in `4..=1024`. Horizontal mirror pairs
-    /// must satisfy half-width-rotated first-layer weights, equal first and second halves in
-    /// `ft_biases`, and equal `psqt_weights`. Ownership of the first-layer weight buffer is
-    /// transferred without copying.
+    /// Horizontal mirror pairs must satisfy half-width-rotated first-layer weights, equal first
+    /// and second halves in `ft_biases`, and equal `psqt_weights`. Ownership of the first-layer
+    /// weight buffer is transferred without copying.
     ///
     /// # Errors
     ///
@@ -135,7 +131,7 @@ impl LayerStackNetwork {
             output_bias: p.output_bias,
             output_weights: p.output_weights,
         };
-        dense.validate(p.width / 2, 16, 30)?;
+        dense.validate(p.width, 16, 30)?;
         Ok(Self {
             ft: transformer(p.width, p.ft_biases, p.ft_weights),
             fv_scale: p.fv_scale,
@@ -152,8 +148,8 @@ impl LayerStackNetwork {
     pub fn fv_scale(&self) -> i32 {
         self.fv_scale
     }
-    /// Encodes this single-bucket LayerStack network with a LEB128 feature transformer and PSQT.
-    /// Each L1 weight row stores `width / 2` input weights padded to a multiple of 32 bytes.
+    /// Encodes this network in tatara LayerStack format (single bucket, LEB128 feature
+    /// transformer, and PSQT).
     pub fn encode(&self) -> Vec<u8> {
         let mut bytes = header(FeatureSet::A, self.width(), self.fv_scale);
         bytes.extend(1_u32.to_le_bytes());
@@ -163,10 +159,10 @@ impl LayerStackNetwork {
         write_i32(&mut bytes, &[0]);
         write_i32(&mut bytes, &self.psqt);
         bytes.extend(fc_hash(FeatureSet::A, self.width()).to_le_bytes());
-        self.dense.original.encode(&mut bytes, self.width() / 2, 30);
+        self.dense.original.encode(&mut bytes, self.width(), 30);
         bytes
     }
-    /// Decodes a `QuarterPairwise` LayerStack network from `bytes` and applies all checks enforced by
+    /// Decodes a tatara LayerStack network from `bytes` and applies all checks enforced by
     /// [`Self::new`].
     ///
     /// # Errors
@@ -186,7 +182,7 @@ impl LayerStackNetwork {
         let psqt_bias = r.i32s(1, "PSQT bias")?[0];
         let psqt_weights = r.i32s(FEATURE_COUNT, "PSQT weights")?;
         check_hash("fc_hash", fc_hash(FeatureSet::A, width), r.u32("fc_hash")?)?;
-        let dense = Dense::decode(&mut r, width / 2, 16, 30)?;
+        let dense = Dense::decode(&mut r, width, 16, 30)?;
         r.finish()?;
         Self::new(LayerStackParameters {
             width,
@@ -265,6 +261,14 @@ impl LayerStackNetwork {
             });
         }
     }
+    /// 各視点の前後半を0〜127へ制限し、その積を7ビット右シフトして連結する。
+    /// L1の最後の出力はskipとし、先頭15個を`clamp(y² >> 19, 0, 127)`と
+    /// `clamp(y >> 6, 0, 127)`の順に30成分へ展開する。2乗はi64で計算する。
+    /// L2の32成分を6ビット右シフトして制限し、出力層の積和とskipを足す。
+    ///
+    /// 後段の各ループは、LLVMの自動ベクトル化によって複数の要素を一度に処理するSIMD命令になることを前提とする。
+    /// rustcまたはLLVMの版が変わったとき、および後段の型、ループ、またはビルド設定を変えたときは、サイクル数の対比較で速さを確かめ直す。
+    /// 理由と手順は`docs/adr/compute-the-layerstack-dense-stage-in-16-bit-lanes-through-autovectorization.md`にある。
     fn dense(&self, acc: &LayerStackAccumulator, side: Color) -> i32 {
         let [us, them] = [side, side.opposite()]
             .map(|perspective| acc.ft.row(perspective).expect("A always has a context"));
@@ -335,11 +339,6 @@ impl LayerStackNetwork {
     }
 }
 
-const FOLDED_MAX: i32 = 2 * ((PAIR_INPUT_MAX as i32 * PAIR_INPUT_MAX as i32) >> 7);
-const _: () = assert!(
-    FOLDED_MAX * i8::MIN as i32 >= i16::MIN as i32
-        && FOLDED_MAX * i8::MAX as i32 <= i16::MAX as i32
-);
 const L2_PAIR: usize = 2;
 const _: () = assert!(
     ACTIVATION_MAX * (i8::MIN as i32) * (L2_PAIR as i32) >= i16::MIN as i32
@@ -360,40 +359,34 @@ impl LayerStackDense {
         }
     }
 
-    /// 同じ幅Hの手番側と相手側の累算値を受け取り、各半分の中で隣り合う四半分を要素ごとに掛ける。
-    /// 各積を7ビット右シフトしてから鏡映対で足し、上限252の値を手番側から順にH/2個並べる。
-    /// L1は積を`i16`で求め、`i32`で累算する。幅1,024でもバイアス込みの最大絶対値は33,292,288である。
+    /// 同じ幅Hの手番側と相手側の累算値を受け取り、前後半を0〜127へ制限して
+    /// 掛け、7ビット右シフトした要素積を手番側から順に連結する。
+    /// 要素積は上限126の`i16`であり、入力用に最大幅1,024の`i16`配列を0で初期化して使う。
     /// L1の最後の出力はskipとし、先頭15個を`clamp(y² >> 19, 0, 127)`と
     /// `clamp(y >> 6, 0, 127)`の順に30成分へ展開する。2乗はi64で計算する。
     /// L2は入力2つ分の積の和を`i16`のまま求め、`i32`の累算値へ足す。
     /// 2つの積の和の範囲は−32,512〜32,258であり、`i16`に収まることをコンパイル時の表明で保証する。
     /// L2の32成分を6ビット右シフトして制限し、出力層の積和とskipを足す。
-    /// ループはLLVMの自動ベクトル化でSIMD命令になることを前提とする。
-    /// 計測手順は`docs/adr/compute-the-layerstack-dense-stage-in-16-bit-lanes-through-autovectorization.md`を参照する。
     pub(super) fn evaluate(&self, us: &[i16], them: &[i16]) -> i32 {
-        let half = us.len() / 2;
-        let quarter = half / 2;
-        let mut storage = [0_i16; 512];
-        let input = &mut storage[..half];
-        let (us_input, them_input) = input.split_at_mut(quarter);
-        for (row, folded) in [(us, us_input), (them, them_input)] {
+        let width = us.len();
+        let half = width / 2;
+        let mut storage = [0_i16; 1024];
+        let input = &mut storage[..width];
+        let (us_input, them_input) = input.split_at_mut(half);
+        for (row, product) in [(us, us_input), (them, them_input)] {
             let (lo, hi) = row.split_at(half);
-            let (a, b) = lo.split_at(quarter);
-            let (c, d) = hi.split_at(quarter);
-            for ((x, (&a, &b)), (&c, &d)) in
-                folded.iter_mut().zip(a.iter().zip(b)).zip(c.iter().zip(d))
-            {
-                *x = pair(a, b) + pair(c, d);
+            for (x, (&a, &b)) in product.iter_mut().zip(lo.iter().zip(hi)) {
+                *x = pair(a, b);
             }
         }
 
         let d = &self.original;
         let l1 = |i: usize| {
             d.l1_biases[i]
-                + self.l1_weights[i * half..(i + 1) * half]
+                + self.l1_weights[i * width..(i + 1) * width]
                     .iter()
                     .zip(input.iter())
-                    .map(|(&w, &x)| i32::from(w * x))
+                    .map(|(&w, &x)| i32::from(w) * i32::from(x))
                     .sum::<i32>()
         };
         let mut z = [0_i16; 30];

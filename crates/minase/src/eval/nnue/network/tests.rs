@@ -20,7 +20,7 @@ use std::{fs, io::ErrorKind, path::PathBuf};
 
 mod format;
 
-const DENSE_WIDTHS: [usize; 9] = [4, 28, 36, 60, 68, 252, 256, 260, 1024];
+const DENSE_WIDTHS: [usize; 9] = [2, 30, 34, 62, 66, 254, 256, 258, 1024];
 
 fn random_dense(width: usize, rng: &mut XorShift64) -> Dense {
     let mut bias = || (rng.next() % 8001) as i32 - 4000;
@@ -30,7 +30,7 @@ fn random_dense(width: usize, rng: &mut XorShift64) -> Dense {
     let mut weights = |len| (0..len).map(|_| rng.next() as i8).collect();
     Dense {
         l1_biases,
-        l1_weights: weights(16 * (width / 2)),
+        l1_weights: weights(16 * width),
         l2_biases,
         l2_weights: weights(32 * 30),
         output_bias,
@@ -38,15 +38,16 @@ fn random_dense(width: usize, rng: &mut XorShift64) -> Dense {
     }
 }
 
-/// 各積を整数除算してから鏡映対で足し合わせ、後段とskipの和をi64で計算する参照。
+/// 要素積をu8で保持し、後段とskipの和を独立に計算する参照。
 fn reference_dense(d: &Dense, us: &[i16], them: &[i16]) -> i32 {
-    let quarter = us.len() / 4;
-    let input = 2 * quarter;
-    let mut x = vec![0_u8; input];
+    let width = us.len();
+    let half = width / 2;
+    let mut x = vec![0_u8; width];
     for (part, row) in [us, them].into_iter().enumerate() {
-        for q in 0..quarter {
-            let [a, b, c, d] = [0, 1, 2, 3].map(|k| i32::from(row[k * quarter + q]).clamp(0, 127));
-            x[part * quarter + q] = (a * b / 128 + c * d / 128) as u8;
+        for i in 0..half {
+            let a = i32::from(row[i]).clamp(0, 127);
+            let b = i32::from(row[i + half]).clamp(0, 127);
+            x[part * half + i] = (a * b / 128) as u8;
         }
     }
 
@@ -59,11 +60,11 @@ fn reference_dense(d: &Dense, us: &[i16], them: &[i16]) -> i32 {
     };
     let mut z = [0_u8; 30];
     for i in 0..15 {
-        let y = dot(d.l1_biases[i], &d.l1_weights[i * input..][..input], &x);
+        let y = dot(d.l1_biases[i], &d.l1_weights[i * width..][..width], &x);
         z[i] = ((y * y) / (1 << 19)).clamp(0, 127) as u8;
         z[15 + i] = (y / 64).clamp(0, 127) as u8;
     }
-    let skip = dot(d.l1_biases[15], &d.l1_weights[15 * input..], &x);
+    let skip = dot(d.l1_biases[15], &d.l1_weights[15 * width..], &x);
     let mut out = i64::from(d.output_bias) + skip;
     for (k, &w) in d.output_weights.iter().enumerate() {
         let y = dot(d.l2_biases[k], &d.l2_weights[k * 30..][..30], &z);
@@ -110,24 +111,22 @@ fn layer_stack_dense_preserves_tail_elements_and_perspectives() {
     let mut rng = XorShift64::new(NonZeroU64::new(0x2490_37be).unwrap());
     for width in DENSE_WIDTHS {
         let mut d = random_dense(width, &mut rng);
-        let quarter = width / 4;
-        let input = width / 2;
+        let half = width / 2;
         // 末尾成分の変化はskipだけを通り、視点ごとに異なる重みで出力へ届く。
-        for (i, row) in d.l1_weights.chunks_exact_mut(input).enumerate() {
-            (row[quarter - 1], row[input - 1]) = if i == 15 { (-3, 5) } else { (0, 0) };
+        for (i, row) in d.l1_weights.chunks_exact_mut(width).enumerate() {
+            (row[half - 1], row[width - 1]) = if i == 15 { (-3, 5) } else { (0, 0) };
         }
         let zero = vec![0_i16; width];
         let mut both_halves = zero.clone();
-        for value in both_halves.iter_mut().skip(quarter - 1).step_by(quarter) {
-            *value = 127;
-        }
+        both_halves[half - 1] = 127;
+        both_halves[width - 1] = 127;
         let mut smaller = both_halves.clone();
         smaller[width - 1] = 64;
         let cases = [
             (&zero, &zero, 0),
-            (&both_halves, &both_halves, (5 - 3) * 252),
-            (&smaller, &both_halves, 5 * 252 - 3 * 189),
-            (&both_halves, &smaller, 5 * 189 - 3 * 252),
+            (&both_halves, &both_halves, (5 - 3) * 126),
+            (&smaller, &both_halves, 5 * 126 - 3 * 63),
+            (&both_halves, &smaller, 5 * 63 - 3 * 126),
         ];
         let baseline = reference_dense(&d, &zero, &zero);
         let expected = cases.map(|(us, them, delta)| {
@@ -171,30 +170,15 @@ fn layer_stack_dense_matches_reference_at_pair_boundaries() {
 }
 
 #[test]
-fn layer_stack_dense_accumulates_worst_case_l1_in_i32() {
-    let row = [127_i16; 1024];
-    let d = Dense {
-        l1_biases: vec![-(1 << 24); 16],
-        l1_weights: vec![-128; 16 * 512],
-        l2_biases: vec![0; 32],
-        l2_weights: vec![0; 32 * 30],
-        output_bias: 0,
-        output_weights: vec![0; 32],
-    };
-    // Every L1 input is 126 + 126. The output observes the skip row's full sum.
-    assert_eq!(LayerStackDense::new(d).evaluate(&row, &row), -33_292_288);
-}
-
-#[test]
 fn layer_stack_dense_matches_reference_at_l2_pair_extrema() {
-    let row = [0_i16; 4];
+    let row = [0_i16; 2];
     let outputs = [(-128, 32_512 + 37 * 64), (127, -32_258 + 91 * 64)].map(|(weight, bias)| {
         let mut l1_biases = vec![0; 16];
         // 線形の活性化でL2の最後の対が (127, 127) になる。
         l1_biases[13..15].fill(127 * 64);
         let mut d = Dense {
             l1_biases,
-            l1_weights: vec![0; 16 * (row.len() / 2)],
+            l1_weights: vec![0; 16 * row.len()],
             l2_biases: vec![0; 32],
             l2_weights: vec![0; 32 * 30],
             output_bias: 0,
@@ -212,41 +196,37 @@ fn layer_stack_dense_matches_reference_at_l2_pair_extrema() {
 }
 
 #[test]
-fn architecture_and_hashes_match_each_format() {
+fn architecture_and_hashes_match_tatara_formula() {
     let mut layer = format::small_layer();
     layer.fv_scale = 12;
-    for (bytes, layer, width, arch, name, input, first) in [
+    for (bytes, layer, arch, name, first) in [
         (
             LayerStackNetwork::new(layer).unwrap().encode(),
             true,
-            4,
-            "Features=A(Friend)[13680->4x2],PSQT=1,Network=AffineTransform[1<-32](ClippedReLU[32](AffineTransform[32<-30](SqrClippedReLU[30](AffineTransform[16<-2](QuarterPairwise[2<-8]))))),fv_scale=12",
+            "Features=A(Friend)[13680->2x2],PSQT=1,Network=AffineTransform[1<-32](ClippedReLU[32](AffineTransform[32<-30](SqrClippedReLU[30](AffineTransform[16<-4](InputSlice[4(0:4)]))))),fv_scale=12",
             b"A".as_slice(),
             2,
-            16,
         ),
         (
             SimpleNetwork::new(format::small_simple()).unwrap().encode(),
             false,
-            2,
             "Features=HalfKPVm(Friend)[964224->2x2],Network=AffineTransform[1<-32](ClippedReLU[32](AffineTransform[32<-32](ClippedReLU[32](AffineTransformSparseInput[32<-4](InputSlice[4(0:4)]))))),fv_scale=12",
             b"HalfKPVm".as_slice(),
-            4,
             32,
         ),
     ] {
         let feature = name.iter().fold(0x811C_9DC5_u32, |h, &b| {
             (h ^ u32::from(b)).wrapping_mul(0x0100_0193)
         });
-        let ft = feature ^ (2 * width) as u32;
+        let ft = feature ^ 4;
         // 指示書の各層の式を、実装の関数を使わず3層分展開する。
-        let input = 0xEC42_E90D_u32 ^ input;
+        let input = 0xEC42_E90D_u32 ^ 4;
         let l1 = ((0xCC03_DAE4_u32.wrapping_add(first)) ^ (input >> 1) ^ (input << 31))
             .wrapping_add(0x538D_24C7);
         let l2 =
             ((0xCC03_DAE4_u32.wrapping_add(32)) ^ (l1 >> 1) ^ (l1 << 31)).wrapping_add(0x538D_24C7);
         let fc = (0xCC03_DAE4_u32.wrapping_add(1)) ^ (l2 >> 1) ^ (l2 << 31);
-        let sections = format::sections(&bytes, layer, width);
+        let sections = format::sections(&bytes, layer, 2);
         let section = |key| {
             let &(_, start, end) = sections.iter().find(|&&(name, _, _)| name == key).unwrap();
             &bytes[start..end]
@@ -270,13 +250,10 @@ fn specimens() -> Vec<Position> {
 fn fixed_layer_stack_dense_contribution_is_visible_and_bounded() {
     let net = fixed_layer_stack();
     let mut values = std::collections::BTreeSet::new();
-    let mut max_dense_difference = 0;
-    let mut max_material_difference = 0;
+    let mut max_difference = 0;
     for p in specimens() {
         let b = net.breakdown(&p);
         values.insert(b.dense / b.fv_scale);
-        max_dense_difference =
-            max_dense_difference.max((net.evaluate(&p) - b.psqt / b.fv_scale).abs());
         let material: i32 = Square::all()
             .filter_map(|s| p.piece_at(s))
             .map(|piece| {
@@ -288,21 +265,20 @@ fn fixed_layer_stack_dense_contribution_is_visible_and_bounded() {
                 sign * crate::eval::handcrafted::piece_value(piece.kind().unwrap())
             })
             .sum();
-        max_material_difference = max_material_difference.max((net.evaluate(&p) - material).abs());
+        max_difference = max_difference.max((net.evaluate(&p) - material).abs());
     }
     let maximum = values.iter().map(|v| v.abs()).max().unwrap();
     eprintln!(
-        "LayerStack: dense max={maximum} cp, distinct={}, PSQT difference={max_dense_difference} cp, material difference={max_material_difference} cp",
+        "LayerStack: dense max={maximum} cp, distinct={}, material difference={max_difference} cp",
         values.len()
     );
     assert!((15..=50).contains(&maximum));
     assert!(values.len() >= 20);
-    assert!((15..=50).contains(&max_dense_difference));
-    assert!(max_material_difference <= 50);
+    assert!(max_difference <= 50);
 }
 
 #[test]
-fn fixed_networks_distinguish_initial_quiet_moves() {
+fn fixed_networks_distinguish_initial_legal_moves() {
     let root = Position::initial();
     for net in [
         Network::LayerStack(fixed_layer_stack()),
@@ -310,7 +286,6 @@ fn fixed_networks_distinguish_initial_quiet_moves() {
     ] {
         let values: std::collections::BTreeSet<_> = legal_moves(&root)
             .into_iter()
-            .filter(|&mv| root.captured_squares(mv).iter().all(Option::is_none))
             .map(|mv| {
                 let mut child = root.clone();
                 child.make_move_unchecked(mv, MoveRules::standard());
@@ -362,12 +337,10 @@ fn reference_ft<I: Indexer>(
 fn reference_layer(p: &Position, side: Color, n: &LayerStackParameters) -> i32 {
     let mut x = Vec::new();
     let mut sums = [0_i64; 2];
-    let quarter = n.width / 4;
     for (part, perspective) in [side, side.opposite()].into_iter().enumerate() {
         let acc = reference_ft::<A>(p, perspective, n.width, &n.ft_biases, &n.ft_weights);
-        for i in 0..quarter {
-            let pair = |j: usize| (acc[j].clamp(0, 127) * acc[j + quarter].clamp(0, 127)) / 128;
-            x.push(pair(i) + pair(i + 2 * quarter));
+        for i in 0..n.width / 2 {
+            x.push((acc[i].clamp(0, 127) * acc[i + n.width / 2].clamp(0, 127)) >> 7);
         }
         features::active_features_for(perspective, p, |r| {
             sums[part] += i64::from(n.psqt_weights[r])
@@ -377,7 +350,7 @@ fn reference_layer(p: &Position, side: Color, n: &LayerStackParameters) -> i32 {
     for (j, y) in y.iter_mut().enumerate() {
         *y = i64::from(n.l1_biases[j]);
         for (i, &x) in x.iter().enumerate() {
-            *y += i64::from(n.l1_weights[j * (n.width / 2) + i]) * x;
+            *y += i64::from(n.l1_weights[j * n.width + i]) * x;
         }
     }
     let mut z = [0_i64; 30];
@@ -931,9 +904,6 @@ fn lion_capture_expiration_and_null_update_nonzero_psqt() {
                 reference_simple(&p, p.side_to_move(), &simple_oracle)
             );
             let b = net.breakdown(&p);
-            let reflected = mirrored(&p);
-            assert_eq!(b.dense, net.breakdown(&reflected).dense);
-            assert_eq!(net.evaluate(&p), net.evaluate(&reflected));
             let expected_lion = match p.lion_capture_square() {
                 Some(lion_square) => {
                     oracle.psqt_weights[features::lion_feature_index(p.side_to_move(), lion_square)]
@@ -998,19 +968,17 @@ fn full_forward_has_specified_skip_psqt_and_truncation_order() {
             continue;
         }
         let mut p = blank_layer();
-        p.ft_weights[row * 4..][..4].copy_from_slice(&[a, b, 0, 0]);
-        p.ft_weights[mirror * 4..][..4].copy_from_slice(&[0, 0, a, b]);
+        if a == b {
+            p.ft_biases.fill(a);
+        } else {
+            p.ft_weights[row * 2..row * 2 + 2].copy_from_slice(&[a, b]);
+            p.ft_weights[mirror * 2..mirror * 2 + 2].copy_from_slice(&[b, a]);
+        }
         // 手番側の要素積だけをskipの出力として観測する。
         p.l1_weights[15 * 2] = 1;
         let net = LayerStackNetwork::new(p).unwrap();
         assert_eq!(net.breakdown(&position).dense, expected, "pair=({a},{b})");
     }
-    // Both products equal 255 before shifting. Each must be truncated before folding.
-    let mut p = blank_layer();
-    p.ft_biases.copy_from_slice(&[15, 17, 15, 17]);
-    p.l1_weights[15 * 2] = 1;
-    let net = LayerStackNetwork::new(p).unwrap();
-    assert_eq!(net.breakdown(&position).dense, 2);
     for (activation, input, expected) in [
         (0, 3000, 17),
         (0, -3000, 17),

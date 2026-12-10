@@ -10,16 +10,11 @@ use minase_trainer::nnue::{
 };
 
 #[test]
-fn cpu_batch_trains_quarter_pairwise_with_the_teacher_mixture_and_scale_ratio() {
+fn cpu_batch_uses_existing_teacher_mixture_and_scale_ratio() {
     let scale = Scale::new(1072.65, 8).unwrap();
     let fixture = Fixture::new(&[Position::initial(); 1]);
     let batch = fixture.batch(FeatureSet::A, &[0]);
     let mut weights = Parameters::zeros();
-    let skip = 15 * 128;
-    weights[Parameter::FtBiases][0] = 0.5;
-    weights[Parameter::FtBiases][64] = 0.25;
-    weights[Parameter::L1Weights][skip] = 0.5;
-    weights[Parameter::L1Weights][skip + 64] = 0.25;
     weights[Parameter::L3Bias][0] = 0.25;
     let mut optimizer = AdamW::new(OptimizerConfig::default()).unwrap();
     let lambda = 0.7;
@@ -27,9 +22,7 @@ fn cpu_batch_trains_quarter_pairwise_with_the_teacher_mixture_and_scale_ratio() 
     // Fixtureの探索値は120、結果は勝ち。f32への丸めまで共通の教師構築と一致させる。
     let expected_target = (0.7 / (1.0 + (-120.0_f64 / 1072.65).exp()) + 0.3) as f32;
     assert_eq!(target, expected_target);
-    // Both perspectives fold two products of 1/2 and 1/4 into one input each.
-    let output = 0.25 + 0.75 * (127.0 / 512.0);
-    let probability = 1.0 / (1.0 + (-1016.0_f64 * output / 1072.65).exp());
+    let probability = 1.0 / (1.0 + (-1016.0_f64 * 0.25 / 1072.65).exp());
     let expected_loss = (probability - f64::from(expected_target)).powi(2);
     let actual = train_batch(
         &mut weights,
@@ -44,8 +37,6 @@ fn cpu_batch_trains_quarter_pairwise_with_the_teacher_mixture_and_scale_ratio() 
     assert!((actual - expected_loss).abs() < 1e-15);
     assert_eq!(optimizer.step, 1);
     assert!(weights[Parameter::L3Bias][0] > 0.25);
-    assert!(weights[Parameter::L1Weights][skip] > 0.5);
-    assert!(weights[Parameter::L1Weights][skip + 64] > 0.25);
     let checkpoint = minase_trainer::nnue::layerstack::Checkpoint {
         progress: minase_trainer::nnue::train::Progress {
             completed_steps: optimizer.step,

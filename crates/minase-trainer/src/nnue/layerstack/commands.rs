@@ -240,10 +240,10 @@ mod tests {
             training: crate::nnue::options::TrainingOptions::new(0.75),
         })
         .unwrap();
-        // Per position: two 256-component accumulators, 128 folded inputs,
+        // Per position: two 256-component accumulators, 256 products,
         // 16 L1, 30 activations, 32 L2, and four output contributions.
-        let forward = 2 * 256 + 128 + 16 + 30 + 32 + 4;
-        let parameters = 6_841 * 257 + 128 + 2 * 16 * (128 + 1) + 32 * (30 + 2) + 1;
+        let forward = 2 * 256 + 256 + 16 + 30 + 32 + 4;
+        let parameters = 6_841 * 257 + 128 + 2 * 16 * (256 + 1) + 32 * (30 + 2) + 1;
         let validation = 12 + 2;
         assert_equivalence_report(
             &report,

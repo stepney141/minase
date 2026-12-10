@@ -31,7 +31,7 @@
 //! assert!(matches!(reply, EngineReply::Accepted { .. }));
 //! assert_eq!(engine.lifecycle(), EngineLifecycle::InGame);
 //!
-//! let width = 4;
+//! let width = 2;
 //! let features = FeatureSet::A.spec().dimensions();
 //! let network = Network::LayerStack(LayerStackNetwork::new(LayerStackParameters {
 //!     width,
@@ -41,7 +41,7 @@
 //!     psqt_bias: 0,
 //!     psqt_weights: vec![0; features],
 //!     l1_biases: vec![0; 16],
-//!     l1_weights: vec![0; 16 * (width / 2)],
+//!     l1_weights: vec![0; 16 * width],
 //!     l2_biases: vec![0; 32],
 //!     l2_weights: vec![0; 32 * 30],
 //!     output_bias: 0,

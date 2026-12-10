@@ -1,10 +1,10 @@
-//! Quantized NNUE network formats and integer inference.
+//! Quantized tatara-format NNUE networks and integer forward pass.
 //!
-//! [`LayerStackNetwork`] uses [`FeatureSet::A`] (format version `0x7AF3_2F21`). Its first-layer
-//! width `H` is a multiple of 4 in `4..=1024`, with a standard width of `256`. `QuarterPairwise`
-//! folds the two perspectives into `H / 2` L1 inputs. [`SimpleNetwork`] uses
-//! [`FeatureSet::HalfKpVm`] (format version `0x7AF3_2F16`) with an even width in `2..=1024`.
-//! Both architectures validate all quantized parameters. First-layer outputs use scale `127`, dense
+//! Each supported architecture pairs a fixed input [`FeatureSet`] with a dense head:
+//! [`LayerStackNetwork`] uses [`FeatureSet::A`] (format version `0x7AF3_2F21`), and
+//! [`SimpleNetwork`] uses [`FeatureSet::HalfKpVm`] (format version `0x7AF3_2F16`).
+//! The first-layer width `H` must be an even integer in `2..=1024`, and all quantized parameters
+//! are validated before being stored in private fields. First-layer outputs use scale `127`, dense
 //! weights use scale `64`, and dense biases and Piece-Square Table (PSQT) weights use scale
 //! `8_128`. The final integer output is divided by the positive `fv_scale` truncating toward zero
 //! and clamped to `[-28_999, 28_999]` centipawns.
@@ -70,9 +70,7 @@ pub enum FormatError {
         /// Feature-set name parsed from the header.
         actual: String,
     },
-    /// First-layer width failed to parse or violates the architecture's width constraint.
-    /// [`LayerStackNetwork`] requires a multiple of 4 in `4..=1024` and [`SimpleNetwork`]
-    /// requires a multiple of 2 in `2..=1024`.
+    /// First-layer width is not an even integer in `2..=1024`, or failed to parse as an integer.
     Width {
         /// Raw width string or numeric representation.
         value: String,
@@ -225,7 +223,7 @@ impl fmt::Display for FormatError {
             Self::FeatureName { actual } => {
                 write!(f, "unsupported feature set for this architecture: {actual}")
             }
-            Self::Width { value } => write!(f, "invalid first-layer width: {value}"),
+            Self::Width { value } => write!(f, "width must be even and in 2..=1024: {value}"),
             Self::FvScale { value } => write!(f, "fv_scale must be in 1..=i32::MAX: {value}"),
             Self::Architecture { expected, actual } => write!(
                 f,
@@ -299,7 +297,7 @@ impl fmt::Display for FormatError {
 }
 impl std::error::Error for FormatError {}
 
-/// Supported NNUE network variant selected by the file format version.
+/// Supported NNUE network variant selected by tatara format version.
 pub enum Network {
     /// [`FeatureSet::A`] paired with a PSQT-enabled [`LayerStackNetwork`].
     LayerStack(LayerStackNetwork),
@@ -343,7 +341,7 @@ impl Network {
         super::stats::take(self.accumulator_stats())
     }
 
-    /// Decodes a quantized NNUE network from `bytes`, selecting the variant by the leading
+    /// Decodes a tatara-format NNUE network from `bytes`, selecting the variant by the leading
     /// version number and validating all format, range, and mirror-sharing constraints.
     ///
     /// # Errors
@@ -357,7 +355,7 @@ impl Network {
             actual => Err(FormatError::Version { actual }),
         }
     }
-    /// Encodes this network into its binary format.
+    /// Encodes this network into its tatara binary format.
     pub fn encode(&self) -> Vec<u8> {
         match self {
             Self::LayerStack(n) => n.encode(),
@@ -408,12 +406,8 @@ impl Network {
     }
 }
 
-fn check_width(set: FeatureSet, width: usize) -> Result<(), FormatError> {
-    let multiple = match set {
-        FeatureSet::A => 4,
-        FeatureSet::HalfKpVm => 2,
-    };
-    if !(multiple..=1024).contains(&width) || !width.is_multiple_of(multiple) {
+fn check_width(width: usize) -> Result<(), FormatError> {
+    if !(2..=1024).contains(&width) || !width.is_multiple_of(2) {
         return Err(FormatError::Width {
             value: width.to_string(),
         });
@@ -448,7 +442,7 @@ fn validate_ft(
     biases: &[i16],
     weights: &[i16],
 ) -> Result<(), FormatError> {
-    check_width(set, width)?;
+    check_width(width)?;
     let spec = set.spec();
     check_len("ft_biases", width, biases.len())?;
     check_len("ft_weights", spec.dimensions() * width, weights.len())?;
@@ -599,10 +593,9 @@ fn arch(set: FeatureSet, width: usize, scale: i32) -> String {
         spec.dimensions()
     );
     let combined = 2 * width;
-    let half = width / 2;
     match set {
         FeatureSet::A => format!(
-            "{features},PSQT=1,Network=AffineTransform[1<-32](ClippedReLU[32](AffineTransform[32<-30](SqrClippedReLU[30](AffineTransform[16<-{half}](QuarterPairwise[{half}<-{combined}]))))),fv_scale={scale}"
+            "{features},PSQT=1,Network=AffineTransform[1<-32](ClippedReLU[32](AffineTransform[32<-30](SqrClippedReLU[30](AffineTransform[16<-{combined}](InputSlice[{combined}(0:{combined})]))))),fv_scale={scale}"
         ),
         FeatureSet::HalfKpVm => format!(
             "{features},Network=AffineTransform[1<-32](ClippedReLU[32](AffineTransform[32<-32](ClippedReLU[32](AffineTransformSparseInput[32<-{combined}](InputSlice[{combined}(0:{combined})]))))),fv_scale={scale}"
@@ -613,11 +606,11 @@ fn ft_hash(set: FeatureSet, width: usize) -> u32 {
     set.spec().feature_hash() ^ (2 * width) as u32
 }
 fn fc_hash(set: FeatureSet, width: usize) -> u32 {
-    let (input, first) = match set {
-        FeatureSet::A => (width / 2, 16),
-        FeatureSet::HalfKpVm => (2 * width, 32),
+    let first = match set {
+        FeatureSet::A => width,
+        FeatureSet::HalfKpVm => 32,
     };
-    let mut prev = 0xEC42_E90D ^ input as u32;
+    let mut prev = 0xEC42_E90D ^ (2 * width) as u32;
     for (out, relu) in [(first, true), (32, true), (1, false)] {
         let mut h = 0xCC03_DAE4_u32.wrapping_add(out as u32);
         h ^= prev >> 1;
@@ -671,7 +664,7 @@ fn read_header(reader: &mut Reader<'_>, set: FeatureSet) -> Result<(usize, i32),
     let width: usize = width.parse().map_err(|_| FormatError::Width {
         value: width.into(),
     })?;
-    check_width(set, width)?;
+    check_width(width)?;
     let (_, scale) = actual.rsplit_once(",fv_scale=").ok_or_else(syntax)?;
     let scale: i32 = scale.parse().map_err(|_| FormatError::FvScale {
         value: scale.into(),
