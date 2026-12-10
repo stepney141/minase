@@ -9,50 +9,56 @@
 //!
 //! The solver does not require an evaluation function or the `native` Cargo feature.
 //!
-//! The current implementation validates the input and returns an unresolved result without
-//! visiting any positions.
+//! The core uses depth-first proof-number search. Verification replays the proof or disproof
+//! with the game's rules and history. The core, verification, and any re-searches share one
+//! visit budget.
 //!
 //! # Example
 //!
-//! A request cancelled before the first visit yields neither a core nor a verified conclusion:
+//! Reuse the solver to verify a royal capture and then rule out a mate between distant kings:
 //!
 //! ```
 //! use std::num::NonZeroU32;
 //! use std::sync::atomic::AtomicBool;
-//! use minase::search::mate::{
-//!     MateCoreStatus, MateReason, MateSolver, MateStatus, VerificationStatus, ZeroClock,
-//! };
-//! use minase_core::{Game, Rules};
+//! use minase::search::mate::{MateSolver, MateStatus, ZeroClock};
+//! use minase_core::{Game, Rules, notation::sfen::parse_extended_sfen};
 //!
-//! let game = Game::new(Rules::JCSA);
+//! let rules = Rules::LISHOGI;
+//! let game = |sfen| {
+//!     let position = parse_extended_sfen(sfen, rules.moves).unwrap().restore_position().unwrap();
+//!     Game::from_position(rules, position)
+//! };
+//! let capture = game("11k/11R/12/12/12/12/12/12/12/12/12/K11 b - 1");
+//! let distant_kings = game("11k/12/12/12/12/12/12/12/12/12/12/K11 b - 1");
 //! let mut solver = MateSolver::new(1)?;
-//! let stop = AtomicBool::new(true);
-//! let result = solver.solve(&game, 100, NonZeroU32::MIN, &stop, &ZeroClock)?;
-//! assert_eq!(result.core_status(), MateCoreStatus::Unknown);
-//! assert_eq!(result.verified_status(), MateStatus::Unknown);
-//! assert_eq!(result.verification_status(), VerificationStatus::NotStarted);
-//! assert_eq!(result.reason(), Some(MateReason::Stopped));
-//! assert_eq!(result.failure_key(), None);
+//! let stop = AtomicBool::new(false);
+//! let result = solver.solve(&capture, 100, NonZeroU32::MIN, &stop, &ZeroClock)?;
+//! assert_eq!(result.verified_status(), MateStatus::Mate);
+//! assert_eq!(result.moves().len(), 1);
+//!
+//! let result = solver.solve(&distant_kings, 100, NonZeroU32::MIN, &stop, &ZeroClock)?;
+//! assert_eq!(result.verified_status(), MateStatus::NoMate);
 //! assert!(result.moves().is_empty());
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
+mod dfpn;
 mod error;
-#[expect(
-    dead_code,
-    reason = "Phase 2 connects the df-pn result to this verifier; phase 1 exercises it directly."
-)]
+mod tt;
 mod verifier;
 
 pub use error::{MateSolveError, MateSolverError};
 
 use std::num::NonZeroU32;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
 use minase_core::{Game, Move};
 
 use super::{MAX_PLY, SearchClock};
+use dfpn::Dfpn;
+use tt::{Entry, Table};
+use verifier::{Claim, Research, Verification, Work, verify};
 
 /// A search clock that always reports zero elapsed time.
 ///
@@ -205,6 +211,21 @@ pub struct MateStats {
 }
 
 impl MateStats {
+    const EMPTY: Self = Self {
+        visits: 0,
+        expanded_nodes: 0,
+        research_nodes: 0,
+        verifier_positions: 0,
+        store_failures: 0,
+        researches: 0,
+        same_threshold_reentries: 0,
+        contradictions: 0,
+        core_duration: Duration::ZERO,
+        verify_duration: Duration::ZERO,
+        research_duration: Duration::ZERO,
+        total_duration: Duration::ZERO,
+    };
+
     /// Returns the total visits by the core and the verifier, including re-searches and cache hits.
     pub fn visits(&self) -> u64 {
         self.visits
@@ -235,7 +256,8 @@ impl MateStats {
         self.researches
     }
 
-    /// Returns the number of re-entries into the same position with the same search thresholds.
+    /// Returns the number of same-key, same-threshold re-entries observed in the bounded
+    /// recent-visit cache. This diagnostic is a lower bound, not a count over all visits.
     pub fn same_threshold_reentries(&self) -> u64 {
         self.same_threshold_reentries
     }
@@ -270,7 +292,7 @@ impl MateStats {
 ///
 /// The verified move sequence is present only when the verified status is [`MateStatus::Mate`].
 /// It need not start with the same move as the core's proposed mate.
-/// See the [module example](self) for a cancelled search.
+/// See the [module example](self) for a verified mate and no-mate result.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MateResult {
     core_status: MateCoreStatus,
@@ -309,9 +331,8 @@ impl MateResult {
 
     /// Returns the reported reason why the search did not reach a verified conclusion, if any.
     ///
-    /// The current solver does not visit positions, so verification is
-    /// [`VerificationStatus::NotStarted`]. It reports [`MateReason::Stopped`] if the stop flag
-    /// is set, [`MateReason::NodeBudget`] if the visit budget is zero, and `None` otherwise.
+    /// A verified result has no reason. If the core was interrupted before reaching a
+    /// conclusion, the reason is [`MateReason::Stopped`] or [`MateReason::NodeBudget`].
     pub fn reason(&self) -> Option<MateReason> {
         self.reason
     }
@@ -333,12 +354,10 @@ impl MateResult {
 ///
 /// Construct one solver per worker if solving positions in parallel. Each call starts a fresh
 /// search and does not reuse conclusions from earlier calls.
-/// See the [module example](self) for construction and cancellation.
+/// See the [module example](self) for construction and reuse.
 pub struct MateSolver {
-    _entries: Vec<Entry>,
+    table: Table,
 }
-
-type Entry = [u8; 16];
 
 impl MateSolver {
     /// Allocates the transposition table within the given capacity in MiB.
@@ -357,13 +376,13 @@ impl MateSolver {
     /// assert_eq!(MateSolver::new(usize::MAX).err(), Some(MateSolverError::SizeOverflow));
     /// ```
     pub fn new(size_mib: usize) -> Result<Self, MateSolverError> {
-        let count = entry_count(size_mib)?;
-        let mut entries = Vec::new();
-        entries
-            .try_reserve_exact(count)
-            .map_err(|_| MateSolverError::AllocationFailed)?;
-        entries.resize(count, [0; size_of::<Entry>()]);
-        Ok(Self { _entries: entries })
+        Self::with_entry_count(entry_count(size_mib)?)
+    }
+
+    fn with_entry_count(count: usize) -> Result<Self, MateSolverError> {
+        Ok(Self {
+            table: Table::new(count)?,
+        })
     }
 
     /// Searches without progress or polling callbacks. See [`Self::solve_with_callbacks`] for
@@ -443,39 +462,87 @@ impl MateSolver {
         max_ply: NonZeroU32,
         stop: &AtomicBool,
         clock: &dyn SearchClock,
-        _on_progress: Option<&mut dyn FnMut(MateProgress)>,
-        _on_poll: Option<&mut dyn FnMut(u32)>,
+        on_progress: Option<&mut dyn FnMut(MateProgress)>,
+        on_poll: Option<&mut dyn FnMut(u32)>,
     ) -> Result<MateResult, MateSolveError> {
         let started = clock.elapsed();
         validate_root(game, max_ply)?;
-        let total_duration = clock.elapsed().saturating_sub(started);
-        let reason = if stop.load(Ordering::Relaxed) {
-            Some(MateReason::Stopped)
-        } else if node_budget == 0 {
-            Some(MateReason::NodeBudget)
-        } else {
-            None
+        self.table.advance();
+        let mut work = Work {
+            limit: node_budget,
+            stats: MateStats::EMPTY,
+            stop,
+            clock,
+            on_progress,
+            on_poll,
         };
-        Ok(MateResult {
-            core_status: MateCoreStatus::Unknown,
-            verification_status: VerificationStatus::NotStarted,
-            moves: Vec::new(),
-            reason,
-            failure_key: None,
-            stats: MateStats {
-                visits: 0,
-                expanded_nodes: 0,
-                research_nodes: 0,
-                verifier_positions: 0,
-                store_failures: 0,
-                researches: 0,
-                same_threshold_reentries: 0,
-                contradictions: 0,
-                core_duration: Duration::ZERO,
-                verify_duration: Duration::ZERO,
-                research_duration: Duration::ZERO,
-                total_duration,
+        let attacker = game.position().side_to_move();
+        let mut adviser = Dfpn::new(&mut self.table, attacker, game.rules().moves);
+        let max_ply = max_ply.get();
+        let core_started = clock.elapsed();
+        let report = adviser.search(
+            Research {
+                game,
+                attacker,
+                ply: 0,
+                max_ply,
+                root_history_len: game.repetition_key_history().len(),
             },
+            &mut work,
+        );
+        work.stats.core_duration = clock.elapsed().saturating_sub(core_started);
+        let (core_status, verification_status, moves, reason, failure_key) = match report {
+            Err(reason) => (
+                MateCoreStatus::Unknown,
+                VerificationStatus::NotStarted,
+                Vec::new(),
+                Some(reason),
+                None,
+            ),
+            Ok(report) => {
+                let claim = report
+                    .claim()
+                    .expect("unbounded root thresholds require a claim");
+                let core_status = match claim {
+                    Claim::Proof => MateCoreStatus::Mate(
+                        report.first_move.expect("a root proof has a first move"),
+                    ),
+                    Claim::Disproof => MateCoreStatus::NoMate,
+                };
+                let verification = verify(
+                    game,
+                    claim,
+                    max_ply,
+                    report.used_max_ply_cutoff(),
+                    &mut work,
+                    Some(&mut adviser),
+                );
+                let (status, moves, reason, key) = match verification {
+                    Verification::Passed(moves) => (VerificationStatus::Passed, moves, None, None),
+                    Verification::Rejected(failure) => (
+                        VerificationStatus::Rejected,
+                        Vec::new(),
+                        Some(failure.reason),
+                        Some(failure.key),
+                    ),
+                    Verification::Incomplete(failure) => (
+                        VerificationStatus::Incomplete,
+                        Vec::new(),
+                        Some(failure.reason),
+                        Some(failure.key),
+                    ),
+                };
+                (core_status, status, moves, reason, key)
+            }
+        };
+        work.stats.total_duration = clock.elapsed().saturating_sub(started);
+        Ok(MateResult {
+            core_status,
+            verification_status,
+            moves,
+            reason,
+            failure_key,
+            stats: work.stats,
         })
     }
 }

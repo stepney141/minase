@@ -1,4 +1,4 @@
-use std::sync::atomic::AtomicU32;
+use std::sync::atomic::{AtomicU32, Ordering};
 
 use minase_core::test_util::{position, position_from_codes, sq};
 use minase_core::{Color, PieceCode, PieceKind, Rules};

@@ -50,23 +50,10 @@ fn key(game: &Game) -> u64 {
     game.position().zobrist() ^ game.position().rights_zobrist()
 }
 
-fn work(stop: &AtomicBool) -> Work<'_> {
+fn work(stop: &AtomicBool) -> Work<'_, '_, '_> {
     Work {
         limit: 8_192,
-        stats: MateStats {
-            visits: 0,
-            expanded_nodes: 0,
-            research_nodes: 0,
-            verifier_positions: 0,
-            store_failures: 0,
-            researches: 0,
-            same_threshold_reentries: 0,
-            contradictions: 0,
-            core_duration: Duration::ZERO,
-            verify_duration: Duration::ZERO,
-            research_duration: Duration::ZERO,
-            total_duration: Duration::ZERO,
-        },
+        stats: MateStats::EMPTY,
         stop,
         clock: &ZeroClock,
         on_poll: None,
@@ -117,6 +104,55 @@ fn disproved(game: &Game, max_ply: u32) {
     let (result, stats) = verified(game, Claim::Disproof, max_ply, false);
     assert_eq!(result, Verification::Passed(Vec::new()));
     assert_eq!(stats.contradictions(), 0);
+    let result = solve(game, max_ply);
+    assert_eq!(result.core_status(), MateCoreStatus::NoMate, "{result:?}");
+    assert_eq!(result.verified_status(), MateStatus::NoMate, "{result:?}");
+    assert_eq!(result.reason(), None);
+    assert_eq!(result.failure_key(), None);
+    assert!(result.moves().is_empty());
+}
+
+fn solve(game: &Game, max_ply: u32) -> MateResult {
+    let result = MateSolver::new(1)
+        .unwrap()
+        .solve(
+            game,
+            8_192,
+            NonZeroU32::new(max_ply).unwrap(),
+            &RUNNING,
+            &ZeroClock,
+        )
+        .unwrap();
+    assert_eq!(result.stats().contradictions(), 0, "{result:?}");
+    result
+}
+
+fn solver_mate(game: &Game, max_ply: u32, result: GameResult) -> Vec<String> {
+    let solved = solve(game, max_ply);
+    assert!(
+        matches!(solved.core_status(), MateCoreStatus::Mate(_)),
+        "{solved:?}"
+    );
+    assert_eq!(solved.verified_status(), MateStatus::Mate, "{solved:?}");
+    assert_eq!(solved.reason(), None);
+    assert_eq!(solved.failure_key(), None);
+    assert_line(game, solved.moves(), result)
+}
+
+fn solver_unknown(
+    game: &Game,
+    max_ply: u32,
+    verification: VerificationStatus,
+    reason: MateReason,
+) -> MateResult {
+    let solved = solve(game, max_ply);
+    assert_eq!(solved.core_status(), MateCoreStatus::NoMate, "{solved:?}");
+    assert_eq!(solved.verified_status(), MateStatus::Unknown, "{solved:?}");
+    assert_eq!(solved.verification_status(), verification, "{solved:?}");
+    assert_eq!(solved.reason(), Some(reason), "{solved:?}");
+    assert!(solved.failure_key().is_some());
+    assert!(solved.moves().is_empty());
+    solved
 }
 
 #[test]
@@ -131,6 +167,10 @@ fn article_8_4_and_21_1_unanswered_check_is_captured_under_e1() {
     );
     assert_eq!(
         proved(&game, 3, win(BLACK, WinReason::RoyalCapture)).len(),
+        3
+    );
+    assert_eq!(
+        solver_mate(&game, 3, win(BLACK, WinReason::RoyalCapture)).len(),
         3
     );
 }
@@ -161,6 +201,7 @@ fn article_20_3_capture_of_the_attacking_king_does_not_remove_the_prince() {
         GameStatus::Finished(win(BLACK, WinReason::RoyalCapture))
     );
     proved(&game, 3, win(BLACK, WinReason::RoyalCapture));
+    solver_mate(&game, 3, win(BLACK, WinReason::RoyalCapture));
 }
 
 #[test]
@@ -194,6 +235,10 @@ fn article_12_4_and_12_8_lion_can_check_and_capture_on_either_stage() {
         );
     }
     proved(&game, 1, win(BLACK, WinReason::RoyalCapture));
+    assert_eq!(
+        solver_mate(&game, 1, win(BLACK, WinReason::RoyalCapture)).len(),
+        1
+    );
 }
 
 #[test]
@@ -211,6 +256,12 @@ fn article_15_and_29_l1_protects_an_unsupported_lion_from_a_checking_capture() {
         })
     ));
     assert_eq!(stats.contradictions(), 0);
+    solver_unknown(
+        &l0,
+        3,
+        VerificationStatus::Rejected,
+        MateReason::ApproxImmediateWin,
+    );
     assert_eq!(
         play(&mut l0, "5h3j"),
         GameStatus::Finished(win(BLACK, WinReason::BareKing))
@@ -235,6 +286,12 @@ fn article_20_2_defending_prince_is_not_a_certified_escape() {
     };
     assert_eq!(failure.reason, MateReason::TwoRoyals);
     assert_eq!(stats.contradictions(), 0);
+    solver_unknown(
+        &game,
+        3,
+        VerificationStatus::Incomplete,
+        MateReason::TwoRoyals,
+    );
 }
 
 #[test]
@@ -249,6 +306,10 @@ fn article_23_1_a_check_can_win_by_leaving_no_legal_reply() {
         GameStatus::Finished(win(WHITE, WinReason::Stalemate))
     );
     proved(&game, 1, win(WHITE, WinReason::Stalemate));
+    assert_eq!(
+        solver_mate(&game, 2, win(WHITE, WinReason::Stalemate)).len(),
+        1
+    );
 }
 
 #[test]
@@ -277,6 +338,7 @@ fn article_8_1_and_21_3_a_nonchecking_mate_is_outside_the_search() {
     );
     // A single-ply search cannot claim mate: the legal checks still have replies.
     assert_eq!(reference(&game, 1), Reference::Unknown);
+    solver_unknown(&game, 1, VerificationStatus::Incomplete, MateReason::MaxPly);
     // The non-sacrificing checks allow the king to shuttle. A disproof needs
     // enough plies for the R1 repetition, not merely the bounded failure to mate.
     disproved(&game, 13);
@@ -301,6 +363,13 @@ fn article_21_3_and_32_e1_mate_and_capture_at_the_ply_boundary() {
             })
         );
         assert_eq!(stats.contradictions(), 0);
+        let solved = solver_unknown(
+            &early,
+            max_ply,
+            VerificationStatus::Rejected,
+            MateReason::ApproxMaxPly,
+        );
+        assert_eq!(solved.failure_key(), Some(key(&mated)));
         assert_eq!(
             proved(&early, max_ply, win(BLACK, WinReason::Mate)),
             ["2c1c"]
@@ -315,10 +384,24 @@ fn article_21_3_and_32_e1_mate_and_capture_at_the_ply_boundary() {
             })
         ));
         assert_eq!(stats.contradictions(), 0);
+        solver_unknown(
+            &capture,
+            max_ply,
+            VerificationStatus::Incomplete,
+            MateReason::MaxPly,
+        );
     }
     assert_eq!(proved(&early, 3, win(BLACK, WinReason::Mate)), ["2c1c"]);
     assert_eq!(
         proved(&capture, 3, win(BLACK, WinReason::RoyalCapture)).len(),
+        3
+    );
+    assert_eq!(
+        solver_mate(&early, 3, win(BLACK, WinReason::Mate)),
+        ["2c1c"]
+    );
+    assert_eq!(
+        solver_mate(&capture, 3, win(BLACK, WinReason::RoyalCapture)).len(),
         3
     );
 }
@@ -332,6 +415,10 @@ fn article_22_1_a_defending_move_can_end_the_proof_line() {
     assert_eq!(
         checked.play(reply),
         Ok(GameStatus::Finished(win(BLACK, WinReason::PieceExhaustion)))
+    );
+    assert_eq!(
+        solver_mate(&game, 3, win(BLACK, WinReason::PieceExhaustion)),
+        ["2c1c", "1a2b"]
     );
 
     // Here 1l1k captures the lance and 1l2k captures the bishop. Either way the
@@ -370,6 +457,13 @@ fn article_22_1_immediate_exhaustion_invalidates_a_disproof() {
         })
     );
     assert_eq!(stats.contradictions(), 0);
+    let solved = solver_unknown(
+        &game,
+        3,
+        VerificationStatus::Rejected,
+        MateReason::ApproxImmediateWin,
+    );
+    assert_eq!(solved.failure_key(), Some(key(&terminal)));
 }
 
 #[test]
@@ -425,6 +519,12 @@ fn article_21_3_c_mate_can_depend_on_an_omitted_exhaustion_win() {
         })
     );
     assert_eq!(stats.contradictions(), 0);
+    solver_unknown(
+        &early,
+        3,
+        VerificationStatus::Rejected,
+        MateReason::ApproxImmediateWin,
+    );
 }
 
 #[test]
@@ -471,9 +571,17 @@ fn article_21_3_d_and_31_r1_fourfold_draw_evades_a_geometric_mate() {
                 GameStatus::Finished(win(WHITE, WinReason::Mate))
             );
             assert_ne!(proved(&game, 3, win(WHITE, WinReason::Mate))[0], "10g12g");
+            assert_ne!(
+                solver_mate(&game, 3, win(WHITE, WinReason::Mate))[0],
+                "10g12g"
+            );
         } else {
             let fresh = Game::from_position(game.rules(), game.position().clone());
             assert_eq!(proved(&fresh, 1, win(WHITE, WinReason::Mate)), ["10g12g"]);
+            assert_eq!(
+                solver_mate(&fresh, 3, win(WHITE, WinReason::Mate)),
+                ["10g12g"]
+            );
             disproved(&game, 3);
             let (result, stats) = verified(&game, Claim::Proof, 3, false);
             assert_eq!(
@@ -512,6 +620,12 @@ fn article_31_r1_and_r3_second_occurrence_does_not_end_a_winning_branch() {
             })
         ));
         assert_eq!(stats.contradictions(), 0);
+        solver_unknown(
+            &game,
+            3,
+            VerificationStatus::Rejected,
+            MateReason::ApproxRepetition,
+        );
     }
 }
 
@@ -524,6 +638,7 @@ fn article_31_r2_history_can_remove_the_only_proving_check() {
     }
     let fresh = Game::from_position(repeated.rules(), repeated.position().clone());
     proved(&fresh, 3, win(BLACK, WinReason::RoyalCapture));
+    solver_mate(&fresh, 3, win(BLACK, WinReason::RoyalCapture));
     let checking = mv(&fresh, "2c1c");
     assert!(!repeated.legal_moves().contains(&checking));
     disproved(&repeated, 3);
@@ -561,8 +676,15 @@ fn article_31_r1_r2_r3_defenders_escape_depends_on_the_history() {
                 })
             ));
             assert_eq!(stats.contradictions(), 0);
+            solver_unknown(
+                &with_history,
+                3,
+                VerificationStatus::Incomplete,
+                MateReason::MaxPly,
+            );
         } else {
             proved(&with_history, 3, win(BLACK, WinReason::RoyalCapture));
+            solver_mate(&with_history, 3, win(BLACK, WinReason::RoyalCapture));
             let (result, stats) = verified(&with_history, Claim::Disproof, 3, false);
             assert!(matches!(
                 result,
@@ -607,6 +729,10 @@ fn article_23_3_and_31_r2_every_defender_reply_can_be_forbidden() {
         GameStatus::Finished(win(WHITE, WinReason::Stalemate))
     );
     proved(&game, 1, win(WHITE, WinReason::Stalemate));
+    assert_eq!(
+        solver_mate(&game, 2, win(WHITE, WinReason::Stalemate)),
+        ["4c3c"]
+    );
     let (result, stats) = verified(&game, Claim::Disproof, 1, false);
     assert_eq!(
         result,
@@ -655,6 +781,19 @@ fn article_24_1_d_and_31_r1_only_r1_includes_promotion_rights_in_identity() {
                 proved(&game, 3, win(BLACK, WinReason::RoyalCapture))[0],
                 cycle[3]
             );
+            if repetition == RepetitionRule::R1 {
+                assert_eq!(
+                    solver_mate(&game, 3, win(BLACK, WinReason::RoyalCapture))[0],
+                    cycle[3]
+                );
+            } else {
+                solver_unknown(
+                    &game,
+                    3,
+                    VerificationStatus::Rejected,
+                    MateReason::ApproxRepetition,
+                );
+            }
         } else {
             assert_repetition_blocks_proof(&game);
         }
@@ -730,7 +869,7 @@ fn a_last_budgeted_terminal_visit_is_kept_but_the_next_child_is_not_started() {
 fn a_poll_stop_does_not_start_another_candidate_and_progress_uses_shared_visits() {
     use crate::search::clock::test_support::ManualClock;
 
-    let game = game(BOUNDARY, CAPTURE_END);
+    let game = game("11k/11R/12/12/12/12/12/12/12/12/12/K11 b - 1", CAPTURE_END);
     let stop = AtomicBool::new(false);
     let clock = ManualClock::new(Duration::from_millis(3));
     let mut depths = Vec::new();
@@ -748,7 +887,17 @@ fn a_poll_stop_does_not_start_another_candidate_and_progress_uses_shared_visits(
     ledger.clock = &clock;
     ledger.on_poll = Some(&mut poll);
     ledger.on_progress = Some(&mut notify);
-    let result = verify(&game, Claim::Proof, 5, false, &mut ledger, None);
+    let mut solver = MateSolver::with_entry_count(2).unwrap();
+    solver.table.advance();
+    let mut adviser = Dfpn::new(&mut solver.table, BLACK, game.rules().moves);
+    let result = verify(
+        &game,
+        Claim::Proof,
+        1,
+        false,
+        &mut ledger,
+        Some(&mut adviser),
+    );
     assert!(matches!(
         result,
         Verification::Incomplete(Failure {
@@ -756,7 +905,7 @@ fn a_poll_stop_does_not_start_another_candidate_and_progress_uses_shared_visits(
             ..
         })
     ));
-    assert_eq!(ledger.stats.verifier_positions(), 1);
+    assert_eq!(ledger.stats.verifier_positions(), 0);
     assert_eq!(ledger.stats.verify_duration(), Duration::from_millis(2));
     assert_eq!(depths, [1]);
     assert_eq!(
@@ -767,6 +916,11 @@ fn a_poll_stop_does_not_start_another_candidate_and_progress_uses_shared_visits(
             elapsed: Duration::from_millis(5)
         }]
     );
+    stop.store(false, Ordering::Relaxed);
+    let result = solver
+        .solve(&game, 2, NonZeroU32::MIN, &stop, &clock)
+        .unwrap();
+    assert_eq!(result.verified_status(), MateStatus::Mate);
 }
 
 #[test]
@@ -781,7 +935,7 @@ fn a_contradicted_claim_stays_counted_when_a_later_check_proves_mate() {
             })
         }
 
-        fn research(&mut self, _: Research<'_>, _: &mut Work<'_>) -> Option<Claim> {
+        fn research(&mut self, _: Research<'_>, _: &mut Work<'_, '_, '_>) -> Option<Claim> {
             panic!("all successors have a table entry");
         }
     }
@@ -808,7 +962,7 @@ fn an_incomplete_advised_check_does_not_prevent_a_later_proof() {
             })
         }
 
-        fn research(&mut self, _: Research<'_>, _: &mut Work<'_>) -> Option<Claim> {
+        fn research(&mut self, _: Research<'_>, _: &mut Work<'_, '_, '_>) -> Option<Claim> {
             panic!("all successors have a table entry");
         }
     }
@@ -883,7 +1037,11 @@ fn advisory_research_is_bounded_without_replaying_the_prepared_child() {
             (mv != self.missing).then_some(Claim::Disproof)
         }
 
-        fn research(&mut self, request: Research<'_>, work: &mut Work<'_>) -> Option<Claim> {
+        fn research(
+            &mut self,
+            request: Research<'_>,
+            work: &mut Work<'_, '_, '_>,
+        ) -> Option<Claim> {
             assert!(request.game.same_state(&self.after_missing));
             assert_eq!(request.attacker, BLACK);
             assert_eq!(request.max_ply, 3);
@@ -932,7 +1090,11 @@ fn advisory_research_checks_its_witness_before_researching_the_next_candidate() 
             None
         }
 
-        fn research(&mut self, request: Research<'_>, work: &mut Work<'_>) -> Option<Claim> {
+        fn research(
+            &mut self,
+            request: Research<'_>,
+            work: &mut Work<'_, '_, '_>,
+        ) -> Option<Claim> {
             assert!(request.game.same_state(&self.witness));
             work.visit(request.ply).unwrap();
             Some(Claim::Proof)
@@ -955,3 +1117,6 @@ fn advisory_research_checks_its_witness_before_researching_the_next_candidate() 
     assert_eq!(ledger.stats.researches(), 1);
     assert_eq!(ledger.stats.visits(), 8);
 }
+
+mod core;
+mod corpus;

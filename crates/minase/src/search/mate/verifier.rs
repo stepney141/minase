@@ -15,16 +15,16 @@ pub(super) enum Claim {
 }
 
 // Both the verifier and df-pn charge visits to this ledger, including during re-search.
-pub(super) struct Work<'a> {
+pub(super) struct Work<'a, 'progress, 'poll> {
     pub(super) limit: u64,
     pub(super) stats: MateStats,
     pub(super) stop: &'a AtomicBool,
     pub(super) clock: &'a dyn SearchClock,
-    pub(super) on_poll: Option<&'a mut dyn FnMut(u32)>,
-    pub(super) on_progress: Option<&'a mut dyn FnMut(MateProgress)>,
+    pub(super) on_poll: Option<&'a mut (dyn FnMut(u32) + 'poll)>,
+    pub(super) on_progress: Option<&'a mut (dyn FnMut(MateProgress) + 'progress)>,
 }
 
-impl Work<'_> {
+impl Work<'_, '_, '_> {
     fn interruption(&self) -> Option<MateReason> {
         if self.stop.load(Ordering::Relaxed) {
             Some(MateReason::Stopped)
@@ -54,6 +54,9 @@ impl Work<'_> {
                 elapsed: self.clock.elapsed(),
             });
         }
+        if self.stop.load(Ordering::Relaxed) {
+            return Err(MateReason::Stopped);
+        }
         Ok(())
     }
 }
@@ -63,7 +66,7 @@ pub(super) struct Research<'a> {
     pub(super) attacker: Color,
     pub(super) ply: u32,
     pub(super) max_ply: u32,
-    // The included root is the last element of the fixed history, never part of the path.
+    // Length of the original history including its root; that last key starts the path.
     pub(super) root_history_len: usize,
 }
 
@@ -73,7 +76,7 @@ pub(super) trait Advice {
 
     // Work::limit already includes the sub-budget. Charge visits through Work::visit, and
     // update the core counters normally. Return None if no claim was established.
-    fn research(&mut self, request: Research<'_>, work: &mut Work<'_>) -> Option<Claim>;
+    fn research(&mut self, request: Research<'_>, work: &mut Work<'_, '_, '_>) -> Option<Claim>;
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -117,7 +120,7 @@ impl Outcome {
         Self::Incomplete(Failure::new(reason, position))
     }
 
-    fn record(&mut self, asserted: bool, work: &mut Work<'_>) {
+    fn record(&mut self, asserted: bool, work: &mut Work<'_, '_, '_>) {
         if let Self::Rejected { failure, counted } = self
             && failure.reason == MateReason::Contradiction
             && asserted
@@ -270,7 +273,7 @@ impl Tree {
         mut approximation: Option<MateReason>,
         asserted: bool,
         line_prefix: Option<usize>,
-        work: &Work<'_>,
+        work: &Work<'_, '_, '_>,
         advice: Option<&mut dyn Advice>,
     ) -> Frame {
         let position = game.position();
@@ -431,15 +434,14 @@ impl Tree {
     }
 
     fn inspect_mate_replies(&self, game: &Game, approximation: &mut Option<MateReason>) {
-        // Article 21.3: a refuted geometric escape in a Mate adjudication must either be
-        // history-forbidden or lose immediately under an omitted rule. These hypothetical
-        // replies are diagnostics only; Game has already decided the leaf.
+        // Article 21.3: the core omitted some immediate wins and treats a reply that creates a
+        // second royal as an escape, even if both royals can be captured together (Article 21.5).
+        // These hypothetical replies are diagnostics only; Game has already decided the leaf.
         let mut position = game.position().clone();
         let mut replies = Vec::new();
         self.generator.generate_moves(&position, &mut replies);
         let rules = game.rules();
         let history = game.repetition_key_history();
-        let mut captures = Vec::new();
         for reply in replies {
             let undo = position.make_move_unchecked(reply, rules.moves);
             let key = minase_core::repetition_key(rules.repetition, &position);
@@ -453,20 +455,13 @@ impl Tree {
             } else {
                 let winner = position.side_to_move();
                 let royals = position.royal_pieces(winner.opposite());
-                let can_capture = if royals.popcount() == 1 {
-                    royals.into_iter().any(|royal| {
-                        !position
+                if royals.popcount() == 2
+                    || royals.into_iter().all(|royal| {
+                        position
                             .attackers_to_by(winner, royal, position.occupied())
                             .is_empty()
                     })
-                } else {
-                    captures.clear();
-                    self.generator.generate_moves(&position, &mut captures);
-                    captures
-                        .iter()
-                        .any(|&mv| captures_last_royal(&position, mv))
-                };
-                if !can_capture {
+                {
                     note(approximation, MateReason::ApproxImmediateWin);
                     return;
                 }
@@ -484,9 +479,12 @@ pub(super) fn verify(
     claim: Claim,
     max_ply: u32,
     used_max_ply_cutoff: bool,
-    work: &mut Work<'_>,
+    work: &mut Work<'_, '_, '_>,
     mut advice: Option<&mut dyn Advice>,
 ) -> Verification {
+    if let Some(reason) = work.interruption() {
+        return Verification::Incomplete(Failure::new(reason, game.position()));
+    }
     let started = work.clock.elapsed();
     let prior_research = work.stats.research_duration;
     let tree = Tree {
@@ -498,15 +496,30 @@ pub(super) fn verify(
         root_history_len: game.repetition_key_history().len(),
     };
     let mut line = Vec::new();
-    let mut stack = vec![tree.frame(
+    let root = tree.frame(
         Box::new(game.clone()),
         None,
         true,
         (claim == Claim::Proof).then_some(0),
         work,
         advice.as_mut().map(|entry| &mut **entry as &mut dyn Advice),
-    )];
-    let mut completed = None;
+    );
+    // Child positions are charged when their incoming move is played. A root with
+    // no candidates has no such move, so charge its confirmation here.
+    let (mut stack, mut completed) = if root.candidates.is_empty() {
+        let verdict = match work.visit(0) {
+            Ok(()) => {
+                work.stats.verifier_positions += 1;
+                let mut verdict = root.finish();
+                verdict.record(root.asserted, work);
+                verdict
+            }
+            Err(reason) => Outcome::incomplete(root.game.position(), reason),
+        };
+        (Vec::new(), Some(verdict))
+    } else {
+        (vec![root], None)
+    };
     let outcome = loop {
         let ply = stack.len() as u32;
         let Some(frame) = stack.last_mut() else {
@@ -626,3 +639,6 @@ pub(super) fn verify(
         Outcome::Incomplete(failure) => Verification::Incomplete(failure),
     }
 }
+
+#[cfg(test)]
+mod tests;
