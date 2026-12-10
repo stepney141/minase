@@ -2,7 +2,7 @@
 
 ## 開発ドキュメント
 
-- `docs/` の文書構成、設計書、ADR、提案、調査メモ、監査報告、測定記録、教訓、手引き、および ROADMAP の汎用的な書式とライフサイクルは [`docs-driven-dev`](https://github.com/stepney141/docs-driven-dev) に従い、minase に固有の規則と索引は [docs/README.md](docs/README.md) と各ディレクトリの `README.md` で定める。
+- `docs/` の文書構成、設計書、ADR、提案、調査メモ、監査報告、測定記録、教訓、手引き、および ROADMAP の汎用的な書式とライフサイクルは `docs-driven-dev` スキルに従い、minase に固有の規則と索引は [docs/README.md](docs/README.md) と各ディレクトリの `README.md` で定める。このスキルを導入していない環境では、公開リポジトリ [`docs-driven-dev`](https://github.com/stepney141/docs-driven-dev) を参照する。
 - 公開クレート（`minase-core` と `minase`）の非 `#[doc(hidden)]` な公開 API の `//!` と `///` は、docs.rs の読者向けに英語で記述し、リポジトリ内部の相対パス（`docs/adr/` 等）や内部開発手順を含めない。内部共有モジュールは互換性を保ったまま `#[doc(hidden)]` とし、開発者向けの日本語仕様コメントを残してよい。
 - 学習の系列が進むたびに書き換える記録は `docs/training/<系列名>/` に、1回の測定で凍結する記録は `docs/measurements/` に置く。系列のページの節と道具は [docs/training/README.md](docs/training/README.md) に従う。
 - テストの書く範囲、検証の層、およびマージ前のローカル検査は [docs/guides/testing-minase-rules.md](docs/guides/testing-minase-rules.md) に従う。

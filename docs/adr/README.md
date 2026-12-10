@@ -1,7 +1,8 @@
 # 設計判断の記録（ADR）
 
 本ディレクトリには、minaseの設計判断を1つの決定につき1ファイルで記録するADR（Architecture Decision Record）を置く。
-対象とする決定、ファイル名、テンプレート（5つの見出しの構成）、ステータス、および別のADRに置き換えられたときの [archive/](archive/) への移動規則は、共通規約である [`docs-driven-dev`](https://github.com/stepney141/docs-driven-dev) に従う。
+対象とする決定、ファイル名、テンプレート（5つの見出しの構成）、ステータス、および別のADRに置き換えられたときの [archive/](archive/) への移動規則は、`docs-driven-dev` スキルの `references/adr.md` に従う。
+このスキルを導入していない環境では、公開リポジトリ [`docs-driven-dev`](https://github.com/stepney141/docs-driven-dev) の `references/adr.md` を参照する。
 
 中将棋の規則とその解釈は [chu-shogi.md](../rules/chu-shogi.md) へ書き、ADRには書かない。
 
@@ -9,7 +10,7 @@
 
 ## 不変性
 
-承認済みのADRは、`docs-driven-dev` の定めに従い、ステータスの行を除いて本文を書き換えない。
+承認済みのADRは、同スキルの `references/adr.md` の定めに従い、ステータスの行を除いて本文を書き換えない。
 承認済みADRへの変更のうち、minaseでは誤字とリンク切れの修正を認めるほか、2026年11月25日にNNUEの入力特徴集合の呼び名をP型からA型へ改めたときの用語の置き換え（[改名のADR](rename-the-p-type-input-features-to-a.md)、各型は後述の「用語」節を参照）だけを1回限りの例外とした。
 
 ## 既存の設計書からの移行

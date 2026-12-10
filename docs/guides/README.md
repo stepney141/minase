@@ -1,13 +1,14 @@
 # 手引きの一覧
 
 本ディレクトリには、人間とエージェントが手順どおりに実行する手引きを置く。
-手引きの書き方とコードのdocコメントとの分担は、共通規約である [`docs-driven-dev`](https://github.com/stepney141/docs-driven-dev) に従う。
+手引きの書き方とコードのdocコメントとの分担は、`docs-driven-dev` スキルの `references/guides.md` に従う。
+このスキルを導入していない環境では、公開リポジトリ [`docs-driven-dev`](https://github.com/stepney141/docs-driven-dev) の `references/guides.md` を参照する。
 新しい手引きを加えたときは、該当する節の表に行を足し、「読むとき」の列に具体的な作業の場面を書く。
 
 調査、レビュー、実装、および推敲を別のエージェントへ委任する手順は、実行環境（omp、Claude Code、Codex、agy）ごとに異なるため本ディレクトリには置かない。
 委任するときは、各環境の `agent-delegation` スキルに従う。
-完了して書き換えない（凍結した）設計書が参照する `codex-delegation.md` は、Claude Code から Codex へ実装を委任する手順を `agent-delegation` スキルへ移したときに削除した古い手引きである。
-該当のリンク先は、GitHub 上にある削除直前のコミット `444a6eed` のファイルを指している。
+完了して凍結した（以後は書き換えない）設計書が参照する `codex-delegation.md` は、Claude Code から Codex へ実装を委任する手順を `agent-delegation` スキルへ移したときに削除した古い手引きである。
+設計書内の該当するリンクは、GitHub 上にある削除直前のコミット `444a6eed` のファイルを指している。
 
 ## 開発全般
 

@@ -1,7 +1,8 @@
 # 調査メモの索引
 
 本ディレクトリは、他エンジンのソースコード、論文、および公開の記録を調べた先行研究の調査メモを収める。
-一次資料の引用、第三者のコードや文章を引く際の版とライセンスの明示（[教訓](../lessons/cite-quotes-with-pinned-source-and-license.md)）、および更新の規則は、共通規約である [`docs-driven-dev`](https://github.com/stepney141/docs-driven-dev) に従う。
+一次資料の引用、第三者のコードや文章を引く際の版とライセンスの明示（[教訓](../lessons/cite-quotes-with-pinned-source-and-license.md)）、および更新の規則は、`docs-driven-dev` スキルの `references/research.md` に従う。
+このスキルを導入していない環境では、公開リポジトリ [`docs-driven-dev`](https://github.com/stepney141/docs-driven-dev) の `references/research.md` を参照する。
 さらに、minaseでは次の2点を加える。
 
 - 通信プロトコルと外部エンジンの調査は [protocols/](protocols/) に置き、[protocols/README.md](protocols/README.md) を索引とする。

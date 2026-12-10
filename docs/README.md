@@ -1,9 +1,10 @@
 # 開発ドキュメントの構成
 
-開発ドキュメントの汎用的な書式、分類の判定順、および凍結などのライフサイクルを定めた共通規約は [`docs-driven-dev`](https://github.com/stepney141/docs-driven-dev) に従う。
+開発ドキュメントの汎用的な書式、分類の判定順、および凍結などのライフサイクルは、`docs-driven-dev` スキルの `references/overview.md` に従う。
+このスキルを導入していない環境では、公開リポジトリ [`docs-driven-dev`](https://github.com/stepney141/docs-driven-dev) の `references/overview.md` を参照する。
 `docs/` 直下に置くファイルは本書と [ROADMAP.md](ROADMAP.md) の2つだけとし、各ディレクトリの `README.md` には索引、用語、および本プロジェクト（minase）に固有の規則だけを置く。
 
-正式な情報の置き場（正）は3つに分け、進捗の正は [ROADMAP.md](ROADMAP.md) の状態表、仕様の正はコードとそのコメント、設計判断の正は [adr/](adr/README.md) に置くADR（設計判断の記録）とする。
+正式な情報の置き場（正）は3つに分け、進捗は [ROADMAP.md](ROADMAP.md) の状態表、仕様はコードとそのコメント、設計判断は [adr/](adr/README.md) に置くADR（設計判断の記録）を正とする。
 
 | ディレクトリ | 置く文書と固有規則 |
 |---|---|

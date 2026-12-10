@@ -1,7 +1,8 @@
 # 提案と議論の索引
 
 本ディレクトリは、minaseの方式についての提案と、それに関する議論を収める。
-設計書との役割分担、各提案の「候補の扱い」節で用いる4つの状態、および決着時の [archived/](archived/) への移動と凍結については、共通規約である [`docs-driven-dev`](https://github.com/stepney141/docs-driven-dev) に従う。
+設計書との役割分担、各提案の「候補の扱い」節で用いる4つの状態、および決着時の [archived/](archived/) への移動と凍結については、`docs-driven-dev` スキルの `references/proposals.md` に従う。
+このスキルを導入していない環境では、公開リポジトリ [`docs-driven-dev`](https://github.com/stepney141/docs-driven-dev) の `references/proposals.md` を参照する。
 
 「候補の扱い」の節と凍結の規則は2026年11月13日に定めた。
 そのため、それより前に決着した提案には「候補の扱い」の節がなく、その中には設計書の起案前に決めた事項を本文に記したものもある。
