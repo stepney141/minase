@@ -38,6 +38,11 @@
 //! ```
 
 mod error;
+#[expect(
+    dead_code,
+    reason = "Phase 2 connects the df-pn result to this verifier; phase 1 exercises it directly."
+)]
+mod verifier;
 
 pub use error::{MateSolveError, MateSolverError};
 
@@ -508,6 +513,9 @@ fn validate_root(game: &Game, max_ply: NonZeroU32) -> Result<(), MateSolveError>
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod reference;
 
 #[cfg(test)]
 mod tests;

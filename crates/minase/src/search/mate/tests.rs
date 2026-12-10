@@ -218,3 +218,5 @@ fn article_21_5_lion_takes_both_royals_in_one_move() {
         }
     ));
 }
+
+mod rules;
