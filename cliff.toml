@@ -27,3 +27,6 @@ commit_parsers = [
   { message = "^refactor", group = "<!-- 3 -->Refactoring" },
   { message = ".*", skip = true },
 ]
+
+[bump]
+breaking_always_bump_major = false
