@@ -2,7 +2,7 @@
 
 ## 目的
 
-本書の目的は、[設計書](../../plans/nnue-loss-and-layerstack-revision.md)のフェーズ4の第1関門として、損失関数をKullback-Leibler情報量へ変更し教師勝率尺度を`1,039.58 cp`へ広げた候補ネット`C*_full`が、[基準配置対局記録](nnue-loss-and-layerstack-revision-phase4-placement-ref-stc.md)の`Gen3`ネットより駒配置の偏りを悪化させていないかを判定することである。
+本書の目的は、[設計書](../../plans/archived/nnue-loss-and-layerstack-revision.md)のフェーズ4の第1関門として、損失関数をKullback-Leibler情報量へ変更し教師勝率尺度を`1,039.58 cp`へ広げた候補ネット`C*_full`が、[基準配置対局記録](nnue-loss-and-layerstack-revision-phase4-placement-ref-stc.md)の`Gen3`ネットより駒配置の偏りを悪化させていないかを判定することである。
 具体的には、[フェーズ4本学習記録](nnue-loss-and-layerstack-revision-phase4-training.md)で学習した`C*_full`対基準`Gen3`の200ペアの短時間対局（以下`STC`）を、基準対局と同一の開始手順、規則、および時間制御のもとで実施し、[駒配置の集計](../adhoc/piece-placement-census.md)が定める平均総変動距離`M`の差`ΔM = M(C*_full) − M(Gen3)`の95%信頼区間上限が+0.01以下に収まるかを確かめる。
 
 ## コマンドライン

@@ -2,7 +2,7 @@
 
 ## 目的
 
-本書の目的は、[設計書](../../plans/nnue-loss-and-layerstack-revision.md)のフェーズ4として、[フェーズ4本学習記録](nnue-loss-and-layerstack-revision-phase4-training.md)で学習した候補ネット`C*_full`の駒配置分布が基準群から偏っていないかを測る配置の距離ΔMの対照値を得るため、`master`のエンジンに標準ネット`Gen3`を組み込んだ同一構成どうしで200ペアの短時間対局（以下`STC`）を実行することである。
+本書の目的は、[設計書](../../plans/archived/nnue-loss-and-layerstack-revision.md)のフェーズ4として、[フェーズ4本学習記録](nnue-loss-and-layerstack-revision-phase4-training.md)で学習した候補ネット`C*_full`の駒配置分布が基準群から偏っていないかを測る配置の距離ΔMの対照値を得るため、`master`のエンジンに標準ネット`Gen3`を組み込んだ同一構成どうしで200ペアの短時間対局（以下`STC`）を実行することである。
 同一エンジンと同一ネットによる対局から[駒配置の集計](../adhoc/piece-placement-census.md)の定義に従い20〜159手目の配置分布を保存しておけば、同じ開始手順および時間制御のもとで行う候補`C*_full`対`Gen3`の対局と対をなす復元抽出ができ、平均総変動距離`M`の差であるΔMの95%信頼区間を評価できる。
 
 ## コマンドライン

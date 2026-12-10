@@ -7,7 +7,7 @@
 ## コンテキスト
 
 A型のNNUEは、2026年11月19日の[構造のADR](compose-p-as-a-tatara-layerstack-with-a-psqt-and-halfkp-vm-as-a-simple-network.md)および[鏡映共有のADR](share-p-type-mirror-weights-in-the-first-layer-and-the-psqt.md)により、第1層（各視点の出力幅`H = 256`）の前半と後半を掛ける要素積`Pairwise`、単一区分の位置点数表`PSQT`、および後段の重みからなる`LayerStack`構造で組まれている。
-しかしこの要素積では、A型が第1層の前後半で左右反転した特徴の重みを共有しているため異なる特徴どうしの積にならず、また単一区分では初期配置92枚から終盤25枚以下までを同じ重みで表現するため序盤と終盤の評価が競合する課題があった（[見直しの設計書](../plans/nnue-loss-and-layerstack-revision.md)）。
+しかしこの要素積では、A型が第1層の前後半で左右反転した特徴の重みを共有しているため異なる特徴どうしの積にならず、また単一区分では初期配置92枚から終盤25枚以下までを同じ重みで表現するため序盤と終盤の評価が競合する課題があった（[見直しの設計書](../plans/archived/nnue-loss-and-layerstack-revision.md)）。
 さらに第1全結合層`L1`以降の計算は16ビットのSIMD（Single Instruction, Multiple Data）自動ベクトル化で高速化されており、後段の変更には探索速度を落とさない制約がある。
 この制約は[SIMD自動ベクトル化のADR](compute-the-layerstack-dense-stage-in-16-bit-lanes-through-autovectorization.md)が定めている。
 

@@ -2,7 +2,7 @@
 
 ## 目的
 
-本書の目的は、[設計書](../../plans/nnue-loss-and-layerstack-revision.md)のフェーズ3として、`LayerStack`評価関数へ盤上の総駒数に基づく4つの出力区分（以下、4区分化）を導入した候補`C3_43`を直前基準`P2*`と比べ、採用の可否を定めることである。
+本書の目的は、[設計書](../../plans/archived/nnue-loss-and-layerstack-revision.md)のフェーズ3として、`LayerStack`評価関数へ盤上の総駒数に基づく4つの出力区分（以下、4区分化）を導入した候補`C3_43`を直前基準`P2*`と比べ、採用の可否を定めることである。
 直前の[フェーズ1選別記録](nnue-loss-and-layerstack-revision-phase1-selection.md)および[フェーズ2選別記録](nnue-loss-and-layerstack-revision-phase2-selection.md)により、`P2*`には王位置を使わない入力A型の特徴表現と標準要素積`Pairwise`のまま、Kullback-Leibler（以下`KL`）情報量を用いた条件`C1d_43`が定まっていた。
 その学習条件では教師勝率尺度を`K_t = 1,039.58 cp`、出力除数を`m = 11`としており、単位`cp`は歩兵1枚の100分の1にあたるセンチポーンを指す。
 フェーズ3の4区分化は、特徴変換と`Pairwise`による256次元の第1全結合層（以下`L1`）入力を全区分で共有したまま、位置点数表（以下`PSQT`）と後段の重み群を切り替える設計である。

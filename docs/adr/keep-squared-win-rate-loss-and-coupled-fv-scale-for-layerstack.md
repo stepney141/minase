@@ -13,7 +13,7 @@ A型のNNUEは、2026年11月14日の[損失関数のADR](train-the-nnue-on-sear
 優勢局面の静的評価回帰でも、`Gen3`は相手王駒近傍の攻め駒1枚あたりの寄与`near`および終局接近10手あたりの寄与`10ply`が`v2.6.0`より小さかった。
 この原因を切り分けるため、日本中将棋連盟の標準規則に準じた`JCSA`規則セットで1巻最大7,500局を収めた旧系列の30巻教師を学び直した結果、優勢局面における感度の弱さは教師の違いではなく学習損失、勝率尺度、または`LayerStack`の構造側の問題であると判明した（[フェーズ0記録](../measurements/nnue-loss-and-layerstack-revision/nnue-loss-and-layerstack-revision-phase0-jcsa30.md)）。
 
-そこで[見直しの設計書](../plans/nnue-loss-and-layerstack-revision.md)では、大差局面で勾配が減衰する勝率差の2乗損失である`MSE`に代えて、予測確率差に比例した勾配を与えるベルヌーイ分布のKullback-Leibler情報量（以下`KL`情報量）の導入を検証した。
+そこで[見直しの設計書](../plans/archived/nnue-loss-and-layerstack-revision.md)では、大差局面で勾配が減衰する勝率差の2乗損失である`MSE`に代えて、予測確率差に比例した勾配を与えるベルヌーイ分布のKullback-Leibler情報量（以下`KL`情報量）の導入を検証した。
 あわせて、`Gen3`の設定`K_t = 733.12 cp`と`m = 11`に対して、量子化単位を揃えるため`m = 11`に保ったまま`K_t`だけを1,039.58 cpへ広げる案も比べた。
 `Gen3`と同じ129巻教師から選んだ43巻の部分集合による選別では、`KL`情報量と`K_t = 1,039.58 cp`を組み合わせた候補が基準条件および他の2候補を400ペアのSTC対局で上回った（[フェーズ1選別記録](../measurements/nnue-loss-and-layerstack-revision/nnue-loss-and-layerstack-revision-phase1-selection.md)）。
 しかし同一設定を全129巻の`Gen3`教師で本学習した候補ネット`C*_full`では、後段の第1全結合層における線形活性化飽和率が43巻版の62.28%から74.02%へ上がった。

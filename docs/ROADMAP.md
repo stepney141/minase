@@ -163,7 +163,7 @@
 | テストの道具と実行環境を直す | [plans/archived/test-tooling-and-environments.md](plans/archived/test-tooling-and-environments.md) | 完了（採用） | 2026年12月9日 |
 | テストを判断のある段で検査する形に直す | [plans/archived/test-granularity-fixes.md](plans/archived/test-granularity-fixes.md) | 完了（採用） | 2026年12月3日 |
 | テストの方針を既定値と機械的な検査で強制する | [plans/archived/test-policy-enforcement.md](plans/archived/test-policy-enforcement.md) | 完了（採用） | 2026年12月10日 |
-| A型のNNUEの損失、勝率尺度、およびLayerStack構造の見直し | [plans/nnue-loss-and-layerstack-revision.md](plans/nnue-loss-and-layerstack-revision.md) | 進行中 | |
+| A型のNNUEの損失、勝率尺度、およびLayerStack構造の見直し | [plans/archived/nnue-loss-and-layerstack-revision.md](plans/archived/nnue-loss-and-layerstack-revision.md) | 完了（不採用） | 2026年12月10日 |
 | lintの抑制の理由、最小対応版、および学習器のunsafeの範囲を検査で強制する | [plans/archived/lint-reasons-msrv-and-trainer-unsafe.md](plans/archived/lint-reasons-msrv-and-trainer-unsafe.md) | 完了（採用） | 2026年12月9日 |
 | 本番のコードからテスト専用の項目を取り除き、再発を検査で防ぐ | [plans/archived/remove-test-only-code-from-production.md](plans/archived/remove-test-only-code-from-production.md) | 完了（採用） | 2026年12月10日 |
 | cargo-mutantsで変更の差分に変異を入れ、生き残った変異でCIを失敗させる | [plans/archived/mutation-testing-gate.md](plans/archived/mutation-testing-gate.md) | 中断 | 2026年12月9日 |
@@ -195,7 +195,6 @@ A型はtataraのLayerStackに載っており、HalfKP_vmもエンジン、学習
 | 設計書 | 内容 | 状態と次の判断 | 前提 |
 |---|---|---|---|
 | [NNUEの学習機にColab機](plans/nnue-training-on-colab.md) | NNUEの学習機として、vast.aiの機械に加えてColab機も実行のたびに選べるようにし、毎月付与されるColabのCUを学習に充てる。Colab機の操作は作業機側の一つのモジュールにまとめ、AlphaZero型探索の実行器もそれを使う。 | 起案の段階である。レビューの後に利用者の着手の指示を待つ。Colab機を試走で借りる前に、残高と見込みのCUを示して承認を得る。 | なし（学習機だけを借りる経路は、世代反復の中断の時点でmasterへ統合してある） |
-| [A型のNNUEの損失、勝率尺度、およびLayerStack構造の見直し](plans/nnue-loss-and-layerstack-revision.md) | 旧公開版`v2.6.0`への負け越しと寄せの遅さの原因候補として挙げた損失関数（BernoulliのKullback-Leibler情報量と平均二乗誤差MSEの比較）、教師勝率尺度K_t、第1層の4分の1幅の要素積であるQuarterPairwise、および盤上の駒数4区分の出力切り替えを既存のGen3教師の上で順に検証する。 | 進行中であり、2026年12月10日に着手した。まずフェーズ0の30巻教師による要因の切り分けから進める。選別は作業機上の43巻部分集合で0米ドルで行い、最終候補1本の129巻本学習のみ空き380 GB以上の外付け一時領域またはvast.aiのRAM 64 GiB以上の計算機（約0.5〜1.0米ドル、借用時は事前の承認を要する）を使う。 | なし（既存の30巻教師とGen3の129巻教師をそのまま使う） |
 
 世代反復の最終候補は、[NNUEの構成の見直し](plans/archived/nnue-architecture-revision.md)をmasterへ統合する前のネットと比べる。
 見直した構成は、統合前のネットより強いと判定されないまま、世代反復で使う構成として統合された。
