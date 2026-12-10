@@ -15,6 +15,6 @@
 | [training/](training/README.md) | 1つの初期ネットワークから続く学習の系列（強化学習のサイクルやNNUEの世代反復）ごとに作成する記録と進捗図。系列が進むたびに上書きし、系列が終わったら凍結する。 |
 | [lessons/](lessons/README.md) | 作業で詰まった箇所から得た汎用的な教訓。1つの教訓につき1ファイルで置く。 |
 | [guides/](guides/README.md) | 人間とエージェントが手順どおりに実行する手引き。ファイル形式や計算式の仕様はコードのコメントに委ねる。 |
-| [audits/](audits/) | ある時点のコード、テスト、棋譜、教師データ、重み、または文書を対象にした監査報告と原因の調査報告。作成後は凍結する。 |
+| [audits/](audits/README.md) | ある時点のコード、テスト、棋譜、教師データ、重み、または文書を対象にした監査報告と原因の調査報告。作成後は凍結する。 |
 | [research/](research/README.md) | 他エンジンのソースコード、論文、および公開の記録を調べた先行研究の調査メモ。通信プロトコルと外部エンジンの調査は [research/protocols/](research/protocols/README.md) にまとめる。 |
 | [proposals/](proposals/README.md) | 調査メモや監査報告を根拠に、試す候補と順序を示す提案。未決の候補がなくなったら凍結して `proposals/archived/` へ移す。 |
