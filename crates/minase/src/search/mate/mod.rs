@@ -42,6 +42,10 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
+// Design decisions:
+// docs/adr/solve-check-only-mates-by-df-pn-and-verify-proof-and-disproof-trees-with-game.md
+// docs/adr/use-a-dedicated-16-byte-generational-mate-transposition-table-and-omit-path-dependent-entries.md
+// docs/adr/expose-iterative-mate-search-across-native-and-wasm-usi-behind-isready.md
 mod dfpn;
 mod error;
 mod tt;

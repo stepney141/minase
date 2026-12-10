@@ -3,7 +3,7 @@
 ## 先に読む要約
 
 本マイルストーンでは、中将棋対局プログラムminaseに詰みを専用に探索するソルバ（詰み探索器、mate solver）を`minase::search::mate`として公開APIへ加え、将棋エンジンと対局画面の通信規格USIの`go mate`コマンドと通常の対局中の探索の両方から呼べるようにする。
-中将棋では王将または玉将に加えて醉象が成った太子も王駒となるため最大2枚の王駒を持ち得て、最後の1枚を取られると負けになり、さらに王手を放置する着手も合法なので、詰みは「どう応じても次に最後の王駒を取られる」という状態を指す（[chu-shogi.md](../rules/chu-shogi.md)第21条第3項）。
+中将棋では王将または玉将に加えて醉象が成った太子も王駒となるため最大2枚の王駒を持ち得て、最後の1枚を取られると負けになり、さらに王手を放置する着手も合法なので、詰みは「どう応じても次に最後の王駒を取られる」という状態を指す（[chu-shogi.md](../../rules/chu-shogi.md)第21条第3項）。
 探索の方式はdf-pn（depth-first proof-number search、深さ優先の証明数探索）であり、詰みの証明までに解決すべき未展開局面の数の見積りである証明数pnと、詰みがない不詰の証明についての同じ見積りである反証数dnを各局面に持たせ、攻め方はpnが最小の手、受け方はdnが最小の手を深さ優先で読む。
 攻め方の候補手は最後の王駒を取る手と王手に限るため、本書でいう不詰はこの王手限定の下で攻め方の勝ちを強制できないことを指し、非王手を含む必勝手順の不存在までは意味しない。
 ソルバは置換表（局面の結果を覚えておく表）を所有する実体であり、繰り返し呼ぶ呼び出し元はスレッドごとに1つ作って使い回す。
@@ -11,20 +11,19 @@
 探索中は反復や即時裁定を近似して高速に読み、その後に証明木と反証木を`Game`で再生して規則どおりかを確かめるため、探索そのものの結果と検証後の結果のそれぞれについて詰み、不詰、不明の3値を返す。
 時計と定期照会（探索途中で制御を呼び出し元へ渡して時間制限の判定や停止入力の受け取りを行った後に再開する仕組み）を外から与える設計により、OSのスレッドや時計を使わないWebAssemblyすなわちwasmのブラウザ向け単一スレッドUSIセッションでも`go mate`を実行可能にし、あわせて通信規約上の扱いとして通常の`go`と同じく`isready`による準備の完了を必須とする。
 通常の対局探索であるαβ探索と、モンテカルロ木探索MCTSのうち方策・価値の神経回路網を使うPV-MCTS（Policy-Value Monte Carlo Tree Search）への詰み探索の組み込みは、それぞれの棋力採否の測定条件で詰みが現れる割合を測ってから別の設計書で起案する。
-完了条件は、規則書の条文とUSIの契約から期待値を導いたテスト（[テストの手引き](../guides/testing-minase-rules.md)）とWebAssembly・公開ドキュメント・最小対応版のRustコンパイラに関する全検査が通り、保存棋譜の終局前局面と手作り局面で独立の全探索による参照結果との不一致および検証の矛盾が0件であり、あらかじめ集めた固定局面集での解決率と探索速度が記録されていることである。
+完了条件は、規則書の条文とUSIの契約から期待値を導いたテスト（[テストの手引き](../../guides/testing-minase-rules.md)）とWebAssembly・公開ドキュメント・最小対応版のRustコンパイラに関する全検査が通り、保存棋譜の終局前局面と手作り局面で独立の全探索による参照結果との不一致および検証の矛盾が0件であり、あらかじめ集めた固定局面集での解決率と探索速度が記録されていることである。
 
 ## 状態
 
-状態は進行中であり、2026年10月11日に起案し、2026年12月10日に着手した。
-完了済みのフェーズはまだない。
-起案時の調査は[詰み探索の先行研究と既存実装の調査](../research/mate-search-prior-art.md)と[詰中将棋ソルバfmcsの調査](../research/fm-fmcs-survey.md)に、保存棋譜の診断（王駒2枚の頻度と終局理由）は[王駒の枚数と終局理由の診断](../measurements/mate-search/mate-search-royal-count-diag.md)にある。
-呼び出しの契約の根拠とした先行する将棋エンジンであるdlshogi、ふかうら王、およびAobaZeroについて、そのソースコードの該当箇所は「呼び出し元」節と参考資料に示す。
-いま詰まっている点はない。
-次の一手は、フェーズ0の公開APIの契約と骨格を実装することである。
+本書は完了時点で凍結した記録であり、以後の変更を反映しない。現行の仕様はコードのコメントに、設計判断は[docs/adr/](../../adr/README.md)にある。
+状態は完了（採用）であり、2026年10月11日に起案し、2026年12月10日に着手して、同日にフェーズ0から4までを完了した。
+王手限定の標準df-pn（深さ優先の証明数探索）と審判層`Game`による検証器を持つ公開API`minase::search::mate`、ならびにネイティブ環境とブラウザ向け単一スレッド入口`LocalUsiSession`の双方におけるUSIの`go mate`を実装した。あわせて、固定局面集338局面の測定（[詰み探索（df-pn）の固定局面集による測定と照合](../../measurements/mate-search/mate-search-corpus-v1.md)）により、検証中の枝単位の矛盾が0件、深さ5手の独立した全探索による参照探索との不一致が0件、必須回帰局面集18局面の期待結果との全一致、および節点予算200,000訪問での解決率89.9%を確認した。
+起案時の調査は[詰み探索の先行研究と既存実装の調査](../../research/mate-search-prior-art.md)と[詰中将棋ソルバfmcsの調査](../../research/fm-fmcs-survey.md)に、保存棋譜の診断は[王駒の枚数と終局理由の診断](../../measurements/mate-search/mate-search-royal-count-diag.md)にある。
+設計判断は3本の設計判断記録（ADR: Architecture Decision Record、[探索核と検証器](../../adr/solve-check-only-mates-by-df-pn-and-verify-proof-and-disproof-trees-with-game.md)、[専用置換表と経路依存結果の非保存](../../adr/use-a-dedicated-16-byte-generational-mate-transposition-table-and-omit-path-dependent-entries.md)、[反復深さ優先APIとUSI公開](../../adr/expose-iterative-mate-search-across-native-and-wasm-usi-behind-isready.md)）へ、USI拡張の仕様は[USIの独自拡張](../../guides/usi-extensions.md)へ移した。
 
 ## 目的
 
-minaseの通常探索は、詰みを独立に判定せず、最後の王駒の捕獲を1手深い局面として検出している（設計判断の記録である[ADR](../adr/approximate-exhaustion-and-mate-inside-search-tree.md)）。
+minaseの通常探索は、詰みを独立に判定せず、最後の王駒の捕獲を1手深い局面として検出している（設計判断の記録である[ADR](../../adr/approximate-exhaustion-and-mate-inside-search-tree.md)）。
 この方式では、詰みまでの手数が探索の深さを超えると詰みを見つけられず、終盤で勝ちを逃したり、相手の詰み筋を見落としたりする。
 一方、詰みの有無だけを問う探索は、評価関数を使わず、攻め方の手を王手に限ることで分岐を抑え、証明数で見込みの大きい手に集中できるので、αβ探索よりはるかに深い詰みを少ない局面数で判定できる。
 将棋ではこの目的にdf-pnが標準的に使われ、PV-MCTSのdlshogi、ふかうら王、およびAobaZeroは、探索木の根、最善応手列（principal variation）上の局面、または木の中の節点でdf-pnを呼び、結果を節点の勝敗確定として木に書き込んでいる。
@@ -35,7 +34,7 @@ minaseの通常探索は、詰みを独立に判定せず、最後の王駒の�
 ソルバを`go mate`の内側に閉じた形で作ると、置換表の確保、停止の方法、および結果の型が`go mate`に結びつき、対局探索から呼ぶときに作り直しが要る。
 そのため、組み込みそのものは後に回しても、呼び出しの契約は本設計書で作る初版から対局探索の呼び出し方に合わせて定める。
 ここでいう組み込みの前提診断とは、棋力への効果を一般化逐次確率比検定であるGSPRTで判定する別の設計書を起案する前に、対局中に詰み探索が実際に働く割合を確かめることを指す。
-過去の探索改良の記録である[棋力向上段階6](archived/strength-stage6.md)で探索木内の詰み手数による枝刈り（mate distance pruning）を測った際の発動率が約1%にとどまったため、効果の有無を事前に測ってから組み込みを決める。
+過去の探索改良の記録である[棋力向上段階6](strength-stage6.md)で探索木内の詰み手数による枝刈り（mate distance pruning）を測った際の発動率が約1%にとどまったため、効果の有無を事前に測ってから組み込みを決める。
 
 ### 前提となる規則と基盤の用語
 
@@ -46,7 +45,7 @@ minaseの通常探索は、詰みを独立に判定せず、最後の王駒の�
 - 獅子以外の駒が相手の獅子を取った直後の1手に限り、取った側に残る獅子の捕獲を禁じる規則を先獅子といい、第1段階で価値ある駒を取ってから第2段階で別の獅子を取る着手を付け喰いという。
 - 将棋の局面表記法であるSFENを中将棋向けに拡張した文字列表記である拡張SFENは、`盤面 手番 獅子を取った升 次の手数`の4欄を基本とし、成り権を保留している駒がある場合は第5欄を添える。手番欄は先手を`b`、後手を`w`と書き、直前の着手で先獅子の対象升がないときは第3欄を`-`と書く。
 - 手作り局面の例で用いるSFENの駒文字では、大文字が先手・小文字が後手を表し、成り駒には接頭辞`+`を付け、`K`と`k`が王将・玉将、`R`が飛車、`B`が角行、`I`が仲人、`p`が歩兵を表す。
-- 採用する競技規則とローカルルールの組を表す規則コードとして、本書には[chu-shogi.md](../rules/chu-shogi.md)第33条が定める足条件ありの先獅子`L0`、標準の成り`P0`、4回反復引き分け・継続攻撃側負け`R1`、既出局面再現禁止`R2`、4回目出現禁止`R3`、駒枯れ勝ち`E0`、実捕獲終局`E1`、駒枯れ不採用`E2`、および裸玉即時裁定`E3`が現れる。
+- 採用する競技規則とローカルルールの組を表す規則コードとして、本書には[chu-shogi.md](../../rules/chu-shogi.md)第33条が定める足条件ありの先獅子`L0`、標準の成り`P0`、4回反復引き分け・継続攻撃側負け`R1`、既出局面再現禁止`R2`、4回目出現禁止`R3`、駒枯れ勝ち`E0`、実捕獲終局`E1`、駒枯れ不採用`E2`、および裸玉即時裁定`E3`が現れる。
 - 規則`E0`、`E3`、または`R1`の下では、受け方が駒を取ったり反復を招いたりした着手の直後に、盤上の駒構成や連続攻撃の条件が満たされて攻め方の勝ちと裁定される場合がある。
 - `E0`では、最奥段で移動不能の歩兵・香車を除いて双方に王駒が1枚ずつ残り、王駒以外の駒が一方に1枚だけ（不成の歩兵と仲人を除く）になった時点で原則としてその余分な駒を持つ側の勝ちとする。王将または玉将と太子を併せ持つ側は第22条第9項によりそのうち1枚を余分な駒として数え、王駒だけの側に手番があって次の1手でその余分な駒または相手の最後の王駒を取れるときに限り1手の猶予を与える。
 - `E3`では第22条を適用せず、移動不能の歩兵・香車を除いて王駒1枚だけになった裸玉側が次の着手で相手の王駒を取れず、相手が王駒を含む同規則定義の価値ある駒を合計2枚以上持ち、かつ価値ある駒が3枚以上あるか裸玉に隣接していないときに裸玉側の負けとする。
@@ -62,7 +61,7 @@ minaseの既存実装と開発規約に関する用語は、次のとおりで�
 - `LocalUsiSession`の単体試験では、時刻の進行と応答の投入をコードから制御するテスト用の模擬ホスト実装`FakeHost`を使う。
 - PV-MCTSの節点には勝敗確定を表す`Proof`型があり、探索中の反復近似に由来する勝敗を通常の詰み帯と区別して扱うための「反復の帯」の印を持つ。
 - `--features tuning`は自己対局で探索係数を調整するビルドであり、最初の`go`を受け取った時点で調整パラメータ`Tune_*`の変更を固定する契約を隔離プロセス検査で守っている。
-- 最小対応版（MSRV、クレートが宣言している最小のRust版1.92）の検査、テストや追加機能を含むフィーチャ組合せ別の4構成で行うclippy検査、およびフィーチャ組合せ別5構成のドキュメント検査は、[テストの手引き](../guides/testing-minase-rules.md)の「マージ前の検査」が定める。
+- 最小対応版（MSRV、クレートが宣言している最小のRust版1.92）の検査、テストや追加機能を含むフィーチャ組合せ別の4構成で行うclippy検査、およびフィーチャ組合せ別5構成のドキュメント検査は、[テストの手引き](../../guides/testing-minase-rules.md)の「マージ前の検査」が定める。
 - 同手引きの「判断のある段で検査する」は値を受け渡すだけの段に重い資源を用意せず判断を担う関数へ直接入力を与える方式を、「変異による検出力確認」は実装へ一時的に誤りを入れてテストが失敗することを確かめる手順を指す。
 
 ## 適用範囲
@@ -73,41 +72,41 @@ minaseの既存実装と開発規約に関する用語は、次のとおりで�
 - `crates/minase/src/search/alphabeta/mod.rs`の非公開モジュール`royal`および`crates/minase/src/search/alphabeta/royal.rs`の王駒捕獲判定（`captures_last_royal`、`captured_last_royal`、`captures_all_royals`）を、`crate::search`配下で詰み探索からも使えるよう`pub(in crate::search)`へ広げる。受け方の着手後に手番が攻め方へ移った局面で王手放置を判定する場面では、手番側の王駒を調べる`royal_under_attack`ではなく`attackers_to_by`で受け方の王駒への攻め方の利きを直接調べる。minase-coreのAPIは変更しない。詰み探索が必要とする`Position::royal_pieces`、`Position::attackers_to_by`、`Position::captured_squares`、`Position::is_in_check`、`minase_core::movegen::CheckContext`、`make_move_unchecked`と`unmake_move`、`zobrist`と`rights_zobrist`、`repetition_key`、`MoveGenerator::generate_moves`、および`Game`と`Game::repetition_key_history`は、いずれもminase-coreが公開している。
 - `crates/minase/src/protocol/usi.rs`、`crates/minase/src/protocol/usi/channel.rs`、および`crates/minase/src/protocol/usi/local.rs`（`LocalUsiSession`）に、`go mate <ms>|infinite`と節点予算`nodes <N>`の受理、両入口共通の`isready`完了状態の検査、`Searcher`からの直近受理済み`USI_Hash`容量の取得、統計の行と`checkmate`の出力、ならびに探索中の`stop`、`gameover`、`quit`、および入力切断の扱いを実装する。現在は`go`の引数に`mate`が含まれると無条件に`checkmate notimplemented`を返している。公開列挙型`IdleAction`に詰み探索開始のバリアントを加え、`UsiProtocol`に詰み探索の完了と破棄を扱う入口を追加するため、変更コミットの件名と本文はCONTRIBUTING.mdが定める互換性を壊す変更の規約に従う。ワーカーには、`crates/minase/src/protocol/engine.rs`の`Engine`が`position`で受けて保持している`Game`の複製を渡す。
 - 固定局面集を`go mate`で解いて集計するPythonの測定スクリプトを、測定記録の再現用として書く。
-- `go mate`の現行の挙動（無条件の`checkmate notimplemented`）を固定している既存のテストと現役の文書を改訂する。改訂の対象は、`go mate 10`と引数のない`go mate`に`checkmate notimplemented`を期待するテスト`commands_return_the_documented_response`（`crates/minase/src/protocol/usi.rs`）、`crates/minase/src/protocol/usi/tests/tuning.rs`の隔離プロセスで最小の`go mate`を送って係数固定を確かめる検査、`crates/minase/src/lib.rs`、`crates/minase/src/search/mod.rs`、`crates/minase/src/protocol/usi.rs`、`crates/minase/src/protocol/usi/local.rs`の英語ドキュメント、および[USIの独自拡張](../guides/usi-extensions.md)の`go mate`と`USI_Hash`の記述である。
-- [テストの手引き](../guides/testing-minase-rules.md)に従い、手作り局面の期待値を`chu-shogi.md`の条文から導き、USI契約と`LocalUsiSession`のテストを判断のある段で書く。
+- `go mate`の現行の挙動（無条件の`checkmate notimplemented`）を固定している既存のテストと現役の文書を改訂する。改訂の対象は、`go mate 10`と引数のない`go mate`に`checkmate notimplemented`を期待するテスト`commands_return_the_documented_response`（`crates/minase/src/protocol/usi.rs`）、`crates/minase/src/protocol/usi/tests/tuning.rs`の隔離プロセスで最小の`go mate`を送って係数固定を確かめる検査、`crates/minase/src/lib.rs`、`crates/minase/src/search/mod.rs`、`crates/minase/src/protocol/usi.rs`、`crates/minase/src/protocol/usi/local.rs`の英語ドキュメント、および[USIの独自拡張](../../guides/usi-extensions.md)の`go mate`と`USI_Hash`の記述である。
+- [テストの手引き](../../guides/testing-minase-rules.md)に従い、手作り局面の期待値を`chu-shogi.md`の条文から導き、USI契約と`LocalUsiSession`のテストを判断のある段で書く。
 - 固定局面集での解決率と探索速度を`docs/measurements/mate-search/`に記録する。
 
 次の項目は対象外とする。
 以下の記号は`chu-shogi.md`第33条の規則コードである。
 
-- 対局探索への組み込みは初版に含めない。αβ探索の葉での節点予算つきの呼び出し、根や最善応手列上の局面の検査、詰み帯の評価値との接続、およびPV-MCTSの根、最善応手列、木の中の節点からの呼び出しと探索木への結果の書き込みは、いずれも別の設計書で起案する。その起案に先立ち、αβ探索とPV-MCTSのそれぞれの採否の測定条件で詰みが存在する局面の割合と、ソルバが予算内に証明できる割合を測る（[採否測定の条件で改良が発動することを実装前に確認する](../lessons/measure-feature-activation-before-sprt.md)）。組み込みの設計書が決める事項は「呼び出し元」節に挙げる。
-- 受け方の王駒が2枚の局面の探索は対象外とする。根で受け方の王駒が2枚なら、ソルバは対象外のエラーで入力を拒否する。探索中に受け方の醉象が成って太子になる手は、探索核では受け方の逃れとみなす反証済みの子とするが、それだけで不詰とは報告しない。検証中に王駒が2枚のまま対局が続く局面へ達した場合は、その枝を検証未完了とする。lishogiの保存棋譜全体22,855局と自己対局1,790局のうち、終局の20手前まで続いた対局で負け側の王駒が2枚である割合は、lishogiの18,434局で0.79%、自己対局の1,728局で0.35%であり、決着した終局局面で負け側の王駒が2枚だった割合はlishogiの22,610局で0.25%、自己対局の1,734局で0.00%である（[王駒の枚数と終局理由の診断](../measurements/mate-search/mate-search-royal-count-diag.md)）。
+- 対局探索への組み込みは初版に含めない。αβ探索の葉での節点予算つきの呼び出し、根や最善応手列上の局面の検査、詰み帯の評価値との接続、およびPV-MCTSの根、最善応手列、木の中の節点からの呼び出しと探索木への結果の書き込みは、いずれも別の設計書で起案する。その起案に先立ち、αβ探索とPV-MCTSのそれぞれの採否の測定条件で詰みが存在する局面の割合と、ソルバが予算内に証明できる割合を測る（[採否測定の条件で改良が発動することを実装前に確認する](../../lessons/measure-feature-activation-before-sprt.md)）。組み込みの設計書が決める事項は「呼び出し元」節に挙げる。
+- 受け方の王駒が2枚の局面の探索は対象外とする。根で受け方の王駒が2枚なら、ソルバは対象外のエラーで入力を拒否する。探索中に受け方の醉象が成って太子になる手は、探索核では受け方の逃れとみなす反証済みの子とするが、それだけで不詰とは報告しない。検証中に王駒が2枚のまま対局が続く局面へ達した場合は、その枝を検証未完了とする。lishogiの保存棋譜全体22,855局と自己対局1,790局のうち、終局の20手前まで続いた対局で負け側の王駒が2枚である割合は、lishogiの18,434局で0.79%、自己対局の1,728局で0.35%であり、決着した終局局面で負け側の王駒が2枚だった割合はlishogiの22,610局で0.25%、自己対局の1,734局で0.00%である（[王駒の枚数と終局理由の診断](../../measurements/mate-search/mate-search-royal-count-diag.md)）。
 - 攻め方の王駒がない出題形式は対象外とする。`Game`の裁定は着手後に相手の王駒がなければ勝ちとするため、攻め方の王駒がない局面を再生すると受け方の着手が勝ちになる。根で攻め方の王駒がなければ対象外のエラーで拒否する。詰め中将棋の作品を検討するときは、攻め方の王駒を盤上に置いた形で入力する。
-- 1+εトリック、df-pn+、SmallTreeGC、TCA、およびSNDAと、1回の呼び出しの中での並列化、最短手順の保証、ならびに余詰（複数の詰み手順の存在）の検出は、初版に含めない。df-pn+は葉の初期値の発見的な評価であり、SmallTreeGCは置換表の回収、TCA（threshold controlling algorithm）は無限ループ対策、SNDAは二重カウント対策を指す。いずれも[調査](../research/mate-search-prior-art.md)が中将棋へ持ち込めるとした技法だが、初版では標準df-pnの実測を得てから必要なものだけを加える。
+- 1+εトリック、df-pn+、SmallTreeGC、TCA、およびSNDAと、1回の呼び出しの中での並列化、最短手順の保証、ならびに余詰（複数の詰み手順の存在）の検出は、初版に含めない。df-pn+は葉の初期値の発見的な評価であり、SmallTreeGCは置換表の回収、TCA（threshold controlling algorithm）は無限ループ対策、SNDAは二重カウント対策を指す。いずれも[調査](../../research/mate-search-prior-art.md)が中将棋へ持ち込めるとした技法だが、初版では標準df-pnの実測を得てから必要なものだけを加える。
 - 呼び出しをまたいだ置換表の確定値の再利用は初版に含めない。理由と再検討の条件は「置換表」節にある。
 - 第21条第3項cの即時勝利（R1の反復勝ち、E3の裸玉勝ち、E0の駒枯れ勝ち）と、第22条第8項などの即時の引き分けを探索中に判定することは、初版に含めない。これらの裁定は攻め方の勝ちにも受け方の逃れにもなるため、証明木と反証木の検証で`Game`に判定させる。検証で棄却された局面は不明として返し、件数を記録する。
 - R1の正確な裁定（4回目の出現と可逆手12手の前提条件）と、R3の出現回数の計数を探索中に再現することは、初版に含めない。探索中は反復を保守的に扱い、正確な裁定は証明木と反証木の検証に委ねる。
 - XBoard互換プロトコルであるCECPからの詰み探索、および別リポジトリである開発用GUI`minase-gui`とブラウザ対局アプリ`minase-chushogi-wasm`の画面・Worker側の変更は対象外とする。`minase`クレートでの`wasm32-unknown-unknown`ビルド対応と`LocalUsiSession`の`go mate`対応は本設計書の対象に含める。
-- 詰め中将棋の作品集のSFENへの変換と固定局面集への取り込みは別の作業とし、初版に含めない。詰中将棋ソルバfmcsに付属する『中将棊指南抄』『中将棊作物』『中将棊絹篩』の150問（[調査](../research/fm-fmcs-survey.md)）は候補だが、不詰と注記された作品と版で駒種が異なる作品の選別、座標の変換、およびfmcsの規則との差の記録が要るので、別の作業として扱う。初版の固定局面集は保存棋譜から切り出した局面と手作り局面だけを使う。
+- 詰め中将棋の作品集のSFENへの変換と固定局面集への取り込みは別の作業とし、初版に含めない。詰中将棋ソルバfmcsに付属する『中将棊指南抄』『中将棊作物』『中将棊絹篩』の150問（[調査](../../research/fm-fmcs-survey.md)）は候補だが、不詰と注記された作品と版で駒種が異なる作品の選別、座標の変換、およびfmcsの規則との差の記録が要るので、別の作業として扱う。初版の固定局面集は保存棋譜から切り出した局面と手作り局面だけを使う。
 
 ## 依存関係
 
-盤、合法手生成、着手の適用と復元、および審判層は、`minase-core`の公開APIと[chu-shogi.md](../rules/chu-shogi.md)第17版が定める。
-審判層の高速化に使う補題と適用範囲は[審判層の合法手生成削減のADR](../adr/judge-non-lion-captures-by-attacks-and-stop-mate-at-the-first-escape-in-the-referee.md)に、規則セットの必須化と標準規則セット名を日本中将棋連盟の略称である`JCSA`へ改名した経緯は[規則セット必須化のADR](../adr/require-the-rule-set-through-the-protocol-and-keep-no-default.md)と[JCSA改名のADR](../adr/name-the-standard-rule-set-jcsa.md)にある。
+盤、合法手生成、着手の適用と復元、および審判層は、`minase-core`の公開APIと[chu-shogi.md](../../rules/chu-shogi.md)第17版が定める。
+審判層の高速化に使う補題と適用範囲は[審判層の合法手生成削減のADR](../../adr/judge-non-lion-captures-by-attacks-and-stop-mate-at-the-first-escape-in-the-referee.md)に、規則セットの必須化と標準規則セット名を日本中将棋連盟の略称である`JCSA`へ改名した経緯は[規則セット必須化のADR](../../adr/require-the-rule-set-through-the-protocol-and-keep-no-default.md)と[JCSA改名のADR](../../adr/name-the-standard-rule-set-jcsa.md)にある。
 局面の同一性と反復規則の判定は`chu-shogi.md`第24条と第31条による。
 反復判定のキーは`minase-core`の`repetition_key`で作り、R1では成り権の保留を含めて`zobrist`と`rights_zobrist`を合成し、R2とR3では`zobrist`だけを使う。
 対局開始から根までの局面のキーは、`Game::repetition_key_history`が同じ規則で返す（「反復の扱い」節）。
-USIの状態機械、`go`のライフサイクル、`EvalFile`による準備、および`LocalUsiSession`の契約は、`crates/minase/src/protocol/usi.rs`と`local.rs`のdocコメント、[USIの独自拡張](../guides/usi-extensions.md)、[EvalFileとローカルセッション評価源のADR](../adr/search-with-an-evalfile-nnue-and-allow-the-embedded-pst-and-fm-only-in-the-browser-session.md)、および[native分離のADR](../adr/gate-host-dependent-code-behind-the-default-native-feature.md)が定める。
-テストの設計と期待値の根拠は、[テストの手引き](../guides/testing-minase-rules.md)、[規範文書から期待値を導くADR](../adr/derive-test-expectations-from-normative-documents.md)、および[試験専用コード分離のADR](../adr/keep-test-only-code-out-of-production-types-and-functions.md)に従う。
-公開ドキュメントと静的検査の規律は、[英語rustdocのADR](../adr/write-public-rustdoc-in-english-and-hide-internal-modules.md)と[lint抑制理由のADR](../adr/require-reasons-on-lint-suppressions-and-write-them-as-expect.md)に従う。
+USIの状態機械、`go`のライフサイクル、`EvalFile`による準備、および`LocalUsiSession`の契約は、`crates/minase/src/protocol/usi.rs`と`local.rs`のdocコメント、[USIの独自拡張](../../guides/usi-extensions.md)、[EvalFileとローカルセッション評価源のADR](../../adr/search-with-an-evalfile-nnue-and-allow-the-embedded-pst-and-fm-only-in-the-browser-session.md)、および[native分離のADR](../../adr/gate-host-dependent-code-behind-the-default-native-feature.md)が定める。
+テストの設計と期待値の根拠は、[テストの手引き](../../guides/testing-minase-rules.md)、[規範文書から期待値を導くADR](../../adr/derive-test-expectations-from-normative-documents.md)、および[試験専用コード分離のADR](../../adr/keep-test-only-code-out-of-production-types-and-functions.md)に従う。
+公開ドキュメントと静的検査の規律は、[英語rustdocのADR](../../adr/write-public-rustdoc-in-english-and-hide-internal-modules.md)と[lint抑制理由のADR](../../adr/require-reasons-on-lint-suppressions-and-write-them-as-expect.md)に従う。
 本書は完了済みのマイルストーンだけを前提とする。
 PV-MCTSの探索木と経路の再生は`crates/minase/src/search/mcts/`の実装とdocコメントに従い、PV-MCTSは詰み探索との統合を含めずに完了している。
-AlphaZero型の自己対局を王手限定の3手以内の勝ちで打ち切る判定は、本書とは別の、深さを3手に固定した探索として`crates/minase/src/search/mate_in_three.rs`に実装されている（[ADR](../adr/stop-zero-self-play-at-check-only-wins-within-three-plies-found-under-the-search-module.md)）。
+AlphaZero型の自己対局を王手限定の3手以内の勝ちで打ち切る判定は、本書とは別の、深さを3手に固定した探索として`crates/minase/src/search/mate_in_three.rs`に実装されている（[ADR](../../adr/stop-zero-self-play-at-check-only-wins-within-three-plies-found-under-the-search-module.md)）。
 本書の探索核と参照探索はその判定に依存せず、その判定を置き換えもしない。
 候補手としての王手の定義と、受け方の王駒が2枚になった枝を勝利としない扱いは、本書のソルバとその判定でそろえる。
-完了済みの[テストの方針を既定値と機械的な検査で強制する設計書](archived/test-policy-enforcement.md)は、`Instant::now`、`Instant::elapsed`、`thread::sleep`、`recv_timeout`、および`MonotonicClock::new`をワークスペース全体のclippyで禁止し、子プロセスを起動する統合テストの共有補助を定める。
+完了済みの[テストの方針を既定値と機械的な検査で強制する設計書](test-policy-enforcement.md)は、`Instant::now`、`Instant::elapsed`、`thread::sleep`、`recv_timeout`、および`MonotonicClock::new`をワークスペース全体のclippyで禁止し、子プロセスを起動する統合テストの共有補助を定める。
 本書のソルバは`SearchClock`とコールバックを注入する設計によって時計の読み取りと待機を内部に持たず、テストでも実時間を待たずにその規約へ沿う。
-従う教訓は、[外部入力でパニックしない](../lessons/no-panic-on-external-input.md)、[不正状態を作れる公開型を避ける](../lessons/checked-constructors-for-public-types.md)、[エラーを文字列へ失わない](../lessons/typed-errors-over-strings.md)、[スレッドを所有するハンドルはDropで回収する](../lessons/join-threads-on-drop.md)、[回帰テストは修正を外して失敗を確認する](../lessons/confirm-regression-test-fails-without-fix.md)、[採否測定の条件で改良が発動することを実装前に確認する](../lessons/measure-feature-activation-before-sprt.md)、[テストは判断のある段で、その段の入力で検査する](../lessons/test-each-decision-at-the-stage-that-makes-it.md)、[探索のテストは学習済みの埋め込みネットに依存させない](../lessons/search-tests-use-a-fixed-net.md)、および[最小対応版は実際のツールチェーンで検査する](../lessons/verify-msrv-with-toolchain.md)である。
+従う教訓は、[外部入力でパニックしない](../../lessons/no-panic-on-external-input.md)、[不正状態を作れる公開型を避ける](../../lessons/checked-constructors-for-public-types.md)、[エラーを文字列へ失わない](../../lessons/typed-errors-over-strings.md)、[スレッドを所有するハンドルはDropで回収する](../../lessons/join-threads-on-drop.md)、[回帰テストは修正を外して失敗を確認する](../../lessons/confirm-regression-test-fails-without-fix.md)、[採否測定の条件で改良が発動することを実装前に確認する](../../lessons/measure-feature-activation-before-sprt.md)、[テストは判断のある段で、その段の入力で検査する](../../lessons/test-each-decision-at-the-stage-that-makes-it.md)、[探索のテストは学習済みの埋め込みネットに依存させない](../../lessons/search-tests-use-a-fixed-net.md)、および[最小対応版は実際のツールチェーンで検査する](../../lessons/verify-msrv-with-toolchain.md)である。
 
 「検証」節にあるαβ探索との照合でエンジンを実行する際は、前もって`RuleSet`、`EvalFile`、および`isready`を送り、棋力測定用の対局実行スクリプトを動かす場合もネットのファイルを`--candidate-option EvalFile=<パス>`と`--baseline-option EvalFile=<パス>`で渡す。
 
@@ -123,18 +122,18 @@ AlphaZero型の自己対局を王手限定の3手以内の勝ちで打ち切る�
 | 呼び出しの契約 | ソルバの実体`MateSolver`が置換表を所有し、実体の寿命は呼び出し元が決める。対局探索のように繰り返し呼ぶ呼び出し元は、スレッドごとに実体を作って使い回す。1回の呼び出しは`Game`、節点予算、最大手数、停止フラグ、`&dyn SearchClock`、および任意の進捗・定期照会コールバックを受け取り、探索核と検証後のそれぞれについて詰み、不詰、不明の3値を返す（「呼び出しの契約」節）。この契約は、dlshogi、ふかうら王、およびAobaZeroが根、最善応手列、または木の中の節点からdf-pnを呼ぶ呼び出し方に合わせた（「呼び出し元」節）。代案の「1回の呼び出しの中で表を確保して解放し、時間制限で止まるソルバ」は、小さな節点予算で繰り返し呼ぶ対局探索に合わないので採らない。 |
 | 入力 | 根とする局面の`Game`を受け取り、規則セット、根の局面、および対局開始から根までの反復判定用のキー列（`Game::repetition_key_history`）をそこから得る。`go mate`の応答層とPV-MCTSの駆動部は、どちらも履歴つきの`Game`を持っている。代案の「開始局面と着手列を受け取り、ソルバが指し直してキーを集める」方式は採らない。`Game`がキー列を公開しているので指し直しは不要であり、PV-MCTSの葉で呼ぶたびに対局開始から指し直す費用もかかるからである。 |
 | 停止、予算、時計、および定期照会 | ソルバは総訪問数で課す節点予算、最大手数（`1`から`crate::search::MAX_PLY`である256までの`NonZeroU32`を型と入口検査で保証する）、および呼び出し元が所有する停止フラグで止まり、時間制限、OSの時計、およびタイマースレッドを内部に持たない。1訪問とは、初回探索または再探索でdf-pnが探索枠へ入った時点（置換表の参照前）または検証器が局面を訪れた時点を指す。未展開節点を増やさないdf-pnの循環でも訪問数が進むため、展開数だけでなく訪問数で節点予算を消費することでTCAなしでも停止を保証する。所要時間（`core_us`、`verify_us`、`research_us`、`total_us`）は呼び出し元が渡す`&dyn SearchClock`から測り、時計が不要な呼び出し元向けに常に0を返す`ZeroClock`を`crate::search::mate`で公開する。時間制限とブラウザ上のJSPIによる一時中断は、この合計訪問数が4,096訪問に達するたびに現在の根からの手数`ply`を引数として呼ぶ`on_poll(ply)`の中で実現し、進捗通知`on_progress`は65,536訪問ごとに呼ぶ。`go mate <ms>`では呼び出し元が受信時刻を起点として探索の開始直前、4,096訪問ごとの`on_poll`、および完了受理の直前に`clock.elapsed()`を期限と比べて停止フラグを立て、4,096訪問に満たない短い探索でも期限切れを見逃さない。`LocalUsiSession`では停止制御`CurrentThreadSearchControl`の停止フラグを`&AtomicBool`として参照し、ブラウザ向けの時計実装`HostClock`の異常停止とも同じ停止フラグを共有して、`poll_interval`経過時に`LocalHost::yield_to_host(ply)`を呼んで受信箱を処理する。最大手数は根から数えた着手の数の上限であり、`go mate`は`MAX_PLY`（256）を渡す。評価値の詰み帯は詰みまでの手数が`MAX_PLY`以下であることを前提とし（`crates/minase/src/search/mod.rs`の`MATE_THRESHOLD`）、上限は経路長も抑える。代案の「最大手数を設けない」方式は経路長が節点予算の分だけ伸び得るので採らず、代案の「節点予算を展開数だけで数える」方式は既展開局面の循環で`go mate infinite nodes <N>`が止まらない恐れがあるため採らない。代案の「ソルバ内部で`Instant::now`を呼ぶ」方式と「OSのタイマースレッドで停止フラグを立てる」方式は、wasmでの実行時パニックと時計・待機の禁止lint（`archived/test-policy-enforcement.md`）に反するため採らない。dlshogiも根と最善応手列の詰み探索に最大手数を与え、既定はどちらも33手である（`cppshogi/usi.cpp:121`、`124`）。 |
-| wasmのスタックと線形メモリ | ブラウザのJSPIが使う別スタック（64ビットAndroid版ChromeのV8では既定952 KiBであり、wasm線形メモリ上の8 MiBのシャドースタックとは異なる、[ブラウザ対局アプリの設計書](archived/browser-wasm-app.md)）で256手の深い探索を実行してもスタックが溢れないよう、df-pnの探索核と検証器はどちらも256段のRust関数呼び出しの再帰を使わず、ヒープの`Vec`に探索枠を積む反復深さ優先探索で実装する。これにより`LocalHost::yield_to_host(ply)`を呼ぶときの関数呼び出し深さは定数段に保たれ、探索核は1つの`Position`を`make_move_unchecked`と`unmake_move`でその場更新して子リストをヒープの`Vec`に置き、検証器は約1.8 KiBの`Game`を反復枠の`Box<Game>`でヒープに確保する。線形メモリ面では、ブラウザ版の履歴表などの固定領域約186 MiBに加えて`LocalUsiSession`の設定構造体`LocalSessionConfig`の`hash_max_mib`が32 MiBに設定されている。`isready`や`setoption name USI_Hash`の後に容量`H` MiBの通常探索の表が確保された状態で`go mate`を呼ぶと、`MateSolver`の同容量の表と一時的に併存して表の生存容量は最大`2H` MiBになるが、応答後の解放で`H` MiBに戻る。一度拡張されたwasmの線形メモリの容量`memory.size`は縮小せず、探索中の子リストや検証の反復枠にある`Game`の複製列（根までの履歴長`h`、深さ`d`に対して履歴キー数が`O(dh + d²)`）も加わるため、フェーズ3ではrelease版のwasm実体を動かして深い探索・取消し・再設定時の`memory.size`最大値と完走を実測する。 |
+| wasmのスタックと線形メモリ | ブラウザのJSPIが使う別スタック（64ビットAndroid版ChromeのV8では既定952 KiBであり、wasm線形メモリ上の8 MiBのシャドースタックとは異なる、[ブラウザ対局アプリの設計書](browser-wasm-app.md)）で256手の深い探索を実行してもスタックが溢れないよう、df-pnの探索核と検証器はどちらも256段のRust関数呼び出しの再帰を使わず、ヒープの`Vec`に探索枠を積む反復深さ優先探索で実装する。これにより`LocalHost::yield_to_host(ply)`を呼ぶときの関数呼び出し深さは定数段に保たれ、探索核は1つの`Position`を`make_move_unchecked`と`unmake_move`でその場更新して子リストをヒープの`Vec`に置き、検証器は約1.8 KiBの`Game`を反復枠の`Box<Game>`でヒープに確保する。線形メモリ面では、ブラウザ版の履歴表などの固定領域約186 MiBに加えて`LocalUsiSession`の設定構造体`LocalSessionConfig`の`hash_max_mib`が32 MiBに設定されている。`isready`や`setoption name USI_Hash`の後に容量`H` MiBの通常探索の表が確保された状態で`go mate`を呼ぶと、`MateSolver`の同容量の表と一時的に併存して表の生存容量は最大`2H` MiBになるが、応答後の解放で`H` MiBに戻る。一度拡張されたwasmの線形メモリの容量`memory.size`は縮小せず、探索中の子リストや検証の反復枠にある`Game`の複製列（根までの履歴長`h`、深さ`d`に対して履歴キー数が`O(dh + d²)`）も加わるため、フェーズ3ではrelease版のwasm実体を動かして深い探索・取消し・再設定時の`memory.size`最大値と完走を実測する。 |
 | 証明の目標 | 王手限定の手順で、審判層`Game`が攻め方の勝ちを裁定する終局（最後の王駒の捕獲、詰み、受け方の合法手なし、およびR1、E0、E3による攻め方の勝ち）を強制できることを証明する。探索木の終端条件はこの目標の近似であり、証明木または反証木を`Game`で検証して検証後の結果を決める。E1（詰みでは終局しない規則）の下では詰みが裁定されないので、他の終局裁定がなければ証明の検証は実捕獲まで進む。検証後の詰みと不詰は検証を通った場合に限り、探索核の反証だけで不詰と断定しない。根の前提を満たさない入力は、結果ではなく対象外のエラーとして探索の前に拒否する。 |
 | 終端条件 | 「探索木の定義」節の表に従う。探索中に判定するのは、王駒の捕獲、合法手の有無、王駒への利き、反復、および最大手数だけである。第21条第3項cの即時勝利（R1の反復勝ち、E3の裸玉勝ち、E0の駒枯れ勝ち）と、第22条第8項などの即時の引き分けは探索中には判定せず、証明木と反証木の検証で`Game`に判定させる。 |
-| 王駒が2枚になる局面 | 根で受け方の王駒が2枚なら対象外のエラーで拒否する。探索中に受け方の醉象が成って王駒が2枚になる手は、探索核では反証済みの子とみなす保守的な近似を採る。この反証は規則上の逃れの証明ではなく、検証でも対局が続くなら、その枝は検証未完了となる。代案の「不明の終端`(∞, ∞)`」は、未展開の葉と混在したときにdf-pnの閾値による終了条件と整合しない（OR節点で`(1, ∞)`のような値が生じる）ので採らない。代案の「どれかの王駒への脅威を王手として探索を続ける」は、2枚の王駒の捕獲順序を扱う終端条件が別に要るので初版では採らない。詰中将棋ソルバfmcsは、受け方の王駒が2枚のとき獅子、成獅子、角鷹、飛鷲が1手で両方を取れる手だけを王手とする（[調査](../research/fm-fmcs-survey.md)）。これは後続で2枚の局面を扱うときの先例になる。初版では、この制限により検証が未完了となった件数を固定局面集で数える。 |
-| 探索アルゴリズム | 標準df-pn（Nagai & Imai 2002）。無限大`INF`を`u32::MAX / 2`、有限値の飽和上限`FINITE_MAX`を`INF - 1`とし、英語でproof numberと呼ぶ証明数`pn`とdisproof numberと呼ぶ反証数`dn`を扱う。根には初期閾値`(thpn, thdn) = (INF, INF)`を与え、各節点`n`で`pn(n) < thpn(n)`かつ`dn(n) < thdn(n)`の間だけ子を読む。OR節点では親の`pn`を子の最小値、`dn`を`FINITE_MAX`で飽和する子の和として集計し、1番目・2番目の`pn`を持つ子`n1`、`n2`から子の閾値を求める。最小側の閾値は`thpn(n1) = min(thpn(n), pn(n2).saturating_add(1).min(INF))`とし、`pn(n2) = FINITE_MAX`に`1`を足した閾値は`INF`を許して`pn(n1) == FINITE_MAX`での停滞を防ぐ。和側の閾値は、`thdn(n) == INF`なら`thdn(n1) = INF`、そうでなければ`dn(n) < thdn(n) <= FINITE_MAX`で未飽和が保証されるため`thdn(n1) = thdn(n) - (dn(n) - dn(n1))`とする。AND節点では`pn`と`dn`の役割を入れ替えて同じ式を使い、子が1つだけなら2番目の値を`INF`、未展開の葉を`(1, 1)`とする。代案のやねうら王`Mate::Dfpn`型（合流を扱わない明示的な木）は置換表による合流の共有を捨てるので採らない。1+ε、df-pn+、TCA、SNDAは、置換表の容量不足、葉の初期値、無限ループ、二重カウントが実測で問題になってから加える。詰中将棋ソルバfmcsは閾値に`pn2 + 1 + pn1/10`を使い、和が1,000万を超えると最大値へ切り替えるので（[調査](../research/fm-fmcs-survey.md)）、加えるときの先例になる。 |
+| 王駒が2枚になる局面 | 根で受け方の王駒が2枚なら対象外のエラーで拒否する。探索中に受け方の醉象が成って王駒が2枚になる手は、探索核では反証済みの子とみなす保守的な近似を採る。この反証は規則上の逃れの証明ではなく、検証でも対局が続くなら、その枝は検証未完了となる。代案の「不明の終端`(∞, ∞)`」は、未展開の葉と混在したときにdf-pnの閾値による終了条件と整合しない（OR節点で`(1, ∞)`のような値が生じる）ので採らない。代案の「どれかの王駒への脅威を王手として探索を続ける」は、2枚の王駒の捕獲順序を扱う終端条件が別に要るので初版では採らない。詰中将棋ソルバfmcsは、受け方の王駒が2枚のとき獅子、成獅子、角鷹、飛鷲が1手で両方を取れる手だけを王手とする（[調査](../../research/fm-fmcs-survey.md)）。これは後続で2枚の局面を扱うときの先例になる。初版では、この制限により検証が未完了となった件数を固定局面集で数える。 |
+| 探索アルゴリズム | 標準df-pn（Nagai & Imai 2002）。無限大`INF`を`u32::MAX / 2`、有限値の飽和上限`FINITE_MAX`を`INF - 1`とし、英語でproof numberと呼ぶ証明数`pn`とdisproof numberと呼ぶ反証数`dn`を扱う。根には初期閾値`(thpn, thdn) = (INF, INF)`を与え、各節点`n`で`pn(n) < thpn(n)`かつ`dn(n) < thdn(n)`の間だけ子を読む。OR節点では親の`pn`を子の最小値、`dn`を`FINITE_MAX`で飽和する子の和として集計し、1番目・2番目の`pn`を持つ子`n1`、`n2`から子の閾値を求める。最小側の閾値は`thpn(n1) = min(thpn(n), pn(n2).saturating_add(1).min(INF))`とし、`pn(n2) = FINITE_MAX`に`1`を足した閾値は`INF`を許して`pn(n1) == FINITE_MAX`での停滞を防ぐ。和側の閾値は、`thdn(n) == INF`なら`thdn(n1) = INF`、そうでなければ`dn(n) < thdn(n) <= FINITE_MAX`で未飽和が保証されるため`thdn(n1) = thdn(n) - (dn(n) - dn(n1))`とする。AND節点では`pn`と`dn`の役割を入れ替えて同じ式を使い、子が1つだけなら2番目の値を`INF`、未展開の葉を`(1, 1)`とする。代案のやねうら王`Mate::Dfpn`型（合流を扱わない明示的な木）は置換表による合流の共有を捨てるので採らない。1+ε、df-pn+、TCA、SNDAは、置換表の容量不足、葉の初期値、無限ループ、二重カウントが実測で問題になってから加える。詰中将棋ソルバfmcsは閾値に`pn2 + 1 + pn1/10`を使い、和が1,000万を超えると最大値へ切り替えるので（[調査](../../research/fm-fmcs-survey.md)）、加えるときの先例になる。 |
 | 攻め方の手の集合 | OR節点では全合法手を生成し、最後の王駒を取る手を先に処理したうえで、着手後の局面で受け方の唯一の王駒に攻め方の利きが届く手だけを子にする。受け方の王駒が1枚のとき、その王駒の升への利きは`minase-core`の`CheckContext::gives_check`（`crates/minase-core/src/movegen/gives_check.rs`）が同じ幾何的な疑似利きとして判定する。`CheckContext::gives_check`は、王駒の利き依存領域に触れない大半の合法手で`make_move_unchecked`と`unmake_move`を省いて着手前の逆引き結果を定数時間で再利用するため、全合法手に着手を適用するより速く同じ王手集合を得られる。利きが届けば捕獲できるのは、着手を妨げる規則が獅子の捕獲制限（第13条から第16条まで）しかなく、王駒は獅子ではないからである。獅子、角鷹、飛鷲の2段階移動による利きも含めて判定される。`chu-shogi.md`第8条第1項の王手は最後の王駒への脅威であり、受け方の王駒が1枚である本書の対象では、受け方の唯一の王駒への脅威と同じになる。代案の「攻め方の全合法手を読む」は、必勝探索へ広がり、中将棋では1局面の合法手が100を超えるので採らない。検証後の不詰が意味するのは、この手の制限の下で`Game`が攻め方の勝ちを裁定する手順を強制できないことであり、非王手を含む必勝手順の不存在を意味しない。 |
 | 受け方の手の集合 | AND節点では全合法手を子にする。中将棋では王手放置が合法なので回避手に限れない。王手放置の手は証明済みの子として即座に評価し、展開しない。ただし次の捕獲が最大手数を超える場合は反証済みの子とする（「探索木の定義」節の表）。 |
-| 反復の扱い | 現在の経路上の局面（根より前の対局履歴を含む）を再現する着手は、「反復の扱い」節の規則で終端にする。R2は規則どおりに扱い、R1とR3は反復を攻め方の非勝利とみなす保守的な近似で扱う。根以後の経路上の局面との反復と、最大手数による打ち切りに由来する証明済みと反証済みは置換表の確定値として保存せず、経路の結果として親にだけ伝える。根より前の履歴だけとの反復に由来する確定値は、同じ呼び出しの中に限って保存する。代案として検討した「対局履歴を置換表のキーに含める」方式は合流の共有を失うため採らず、「反復を無視して置換表に保存する」方式は偽の証明を出すため採らない。詰中将棋ソルバfmcsは攻め方の経路上の再現手を削除するだけで受け方側の判定も置換表との整合もなく（[調査](../research/fm-fmcs-survey.md)）、本書の規律の先例にはならない。 |
+| 反復の扱い | 現在の経路上の局面（根より前の対局履歴を含む）を再現する着手は、「反復の扱い」節の規則で終端にする。R2は規則どおりに扱い、R1とR3は反復を攻め方の非勝利とみなす保守的な近似で扱う。根以後の経路上の局面との反復と、最大手数による打ち切りに由来する証明済みと反証済みは置換表の確定値として保存せず、経路の結果として親にだけ伝える。根より前の履歴だけとの反復に由来する確定値は、同じ呼び出しの中に限って保存する。代案として検討した「対局履歴を置換表のキーに含める」方式は合流の共有を失うため採らず、「反復を無視して置換表に保存する」方式は偽の証明を出すため採らない。詰中将棋ソルバfmcsは攻め方の経路上の再現手を削除するだけで受け方側の判定も置換表との整合もなく（[調査](../../research/fm-fmcs-survey.md)）、本書の規律の先例にはならない。 |
 | 無限ループ対策 | 初版はTCAを持たない。停止は総訪問数で課す節点予算、最大手数、および停止フラグで保証し、同じ局面へ同じ閾値で再入した回数を診断として数える。再入が多ければTCAを後続の候補にする。 |
 | 置換表 | αβ探索の置換表とは別に、詰み探索専用の表を`MateSolver`が所有する。表は実体の生成時に1度だけ確保し、呼び出しのたびに世代を進めて前の呼び出しの値を読まない（「置換表」節）。エントリは16バイト（探索キーの上位48ビット、世代16ビット、pn 32ビット、dn 32ビット）、直接マップ、エントリ数は2の冪とし、容量は1 MiB以上とする。キーは`zobrist ^ rights_zobrist`であり、先獅子状態は`zobrist`に、成り権の保留は`rights_zobrist`に含まれる。探索核での確定はpnまたはdnが0であることで表し、検証済みの結果とは区別する。手は保存せず、検証では子を再生成して確定値を候補の順序づけに使い、保存できなかった子は再探索する。容量は呼び出し元が与え、`go mate`は`USI_Hash`の値を使い、新しいオプションは設けない。代案の「呼び出しのたびにソルバの中で表を確保する」方式と「呼び出しのたびに表を0で埋める」方式は、小さな節点予算で繰り返し呼ぶ呼び出し元で容量に比例する費用が毎回かかるので採らない。代案の「αβ探索の置換表を共用する」方式は、評価値の欄が16ビットでpnとdnが入らないので採らない。 |
 | 証明木と反証木の検証 | 探索核で根の証明または反証が得られたら、検証器が入力の`Game`の複製で有限の木を再生する。証明ではOR節点の候補手1つとAND節点の全合法応手を、反証ではOR節点の全候補手とAND節点の合法応手1つを確かめる。検証ではまず候補手の`Game::play`による即時終局を確認し、置換表で確定しない候補に限り候補ごとの上限つきの再探索を行う。検証後の詰みと不詰を返すのは検証が通った場合に限る。この検証が、探索で省略した裁定と、GHI（graph history interaction、置換表が経路を無視することによる誤り）に対する最終的な防護である。 |
-| 詰み手順の取り出し | 検証器が辿った手順をそのまま返す。OR節点では「証明木と反証木の検証」節の優先順位で最初に検証を通った手を採り、最短手順は保証しない。df-pnが証明した木は最短とは限らず、最短を求めるには手数の上限を変えた再探索が要る（[調査](../research/mate-search-prior-art.md)、KomoringHeightsと詰中将棋ソルバfmcsが採る方式）。対局でも検討でも「詰みがある」という結論と1本の手順で足りる初版では、最短手順を求めない。AND節点では受け方の最初の合法手に沿って1本だけを返す。 |
+| 詰み手順の取り出し | 検証器が辿った手順をそのまま返す。OR節点では「証明木と反証木の検証」節の優先順位で最初に検証を通った手を採り、最短手順は保証しない。df-pnが証明した木は最短とは限らず、最短を求めるには手数の上限を変えた再探索が要る（[調査](../../research/mate-search-prior-art.md)、KomoringHeightsと詰中将棋ソルバfmcsが採る方式）。対局でも検討でも「詰みがある」という結論と1本の手順で足りる初版では、最短手順を求めない。AND節点では受け方の最初の合法手に沿って1本だけを返す。 |
 | 参照探索 | df-pnとは独立に、`Game`だけを使う深さ制限つきのAND/OR全探索を実装し、小さな局面で結果と照合する。攻め方の候補手はソルバと同じ王手と最後の王駒の捕獲に限り、反復と終局は`Game`の規則に従う。深さ不足と、受け方の王駒が2枚のまま続く枝は不明とする。検証後の結果との一致を要求し、探索核の近似による見逃しは別に数える。 |
 | USIの契約 | 「USIの契約」節に従う。`go mate`は節点予算`nodes`を受け付け、`checkmate <moves>`、`checkmate nomate`、`checkmate timeout`の3種だけを返し、`bestmove`は返さない。不明と対象外のエラーは`timeout`に写像し、理由と探索量を`info string`の統計の行で示す。 |
 | 測定の入口 | 開発用のサブコマンドは設けず、固定局面集の測定も`go mate`で行う。規則、局面と履歴、置換表の容量、および評価関数ファイルはUSIで渡せるので、節点予算と統計の行を`go mate`に足せば足りる。代案の「開発用サブコマンド`dev mate`」は、入口が2つになり、測定が本番と違う経路を通るので採らない。 |
@@ -147,7 +146,7 @@ AlphaZero型の自己対局を王手限定の3手以内の勝ちで打ち切る�
 
 審判層の詰みの裁定では、直ちに引き分けで対局を終わらせる着手も受け方の逃れとする（`chu-shogi.md`第17版第21条第3項d）。
 本書のソルバは探索中にこの逃れを判定せず、証明木の検証で`Game`に判定させるので、この逃れがある局面の証明候補は検証で棄却され、不明として返される。
-詰中将棋ソルバfmcsは駒枯れや反復による引き分けを考慮しない（[調査](../research/fm-fmcs-survey.md)）ので、このような局面ではfmcsと結論が異なり得る。
+詰中将棋ソルバfmcsは駒枯れや反復による引き分けを考慮しない（[調査](../../research/fm-fmcs-survey.md)）ので、このような局面ではfmcsと結論が異なり得る。
 
 ## 呼び出しの契約
 
@@ -229,7 +228,7 @@ PV-MCTSへの組み込みでは、minaseの次の仕組みをそのまま使え�
 探索木は同じ局面に至る別の経路を1つの節点にまとめないので（`crates/minase/src/search/mcts/tree.rs`の`Edge::child`）、節点はそれぞれ1つの経路に対応する。
 そのため、経路によって結果が変わる反復規則の下でも、dlshogiのポインタによる管理と同じく、結果を節点ごとに書ける。
 結果の書き込み先には、節点の勝敗の確定を表す型`Proof`（同ファイル）があり、勝敗、確定までの手数、反復の帯を使うかどうか、および反復の近似に依存するかどうかを持つ。
-MCTSは現状`Threads=1`だけを受け付けるので（逐次確率比検定SPRTを解説する[棋力測定の手引き](../guides/sprt.md)の「エンジンの指定方法」節）、今の構造に最も小さな変更で組み込めるのは第3の方式であり、第1と第2の方式にはスレッドの追加が要る。
+MCTSは現状`Threads=1`だけを受け付けるので（逐次確率比検定SPRTを解説する[棋力測定の手引き](../../guides/sprt.md)の「エンジンの指定方法」節）、今の構造に最も小さな変更で組み込めるのは第3の方式であり、第1と第2の方式にはスレッドの追加が要る。
 
 組み込みの設計書は、次の3点を決める。
 
@@ -384,7 +383,7 @@ pnとdnは無限大を`u32::MAX / 2`で表すので31ビットに収まるが、
 1つの実体を同時に使うスレッドは1つだけなので（「呼び出しの契約」節）、アトミック型は使わない。
 `go mate`は要求ごとに実体を作って応答後に解放するので、通常探索の置換表や探索木と`MateSolver`の置換表が同時に存在するのは`go mate`の実行中だけである。
 
-置換表のエントリが16バイトであることと、容量を2の冪のエントリ数に丸めることは、[Lazy SMP](archived/lazy-smp.md)のαβ用の置換表と同じ規約である。
+置換表のエントリが16バイトであることと、容量を2の冪のエントリ数に丸めることは、[Lazy SMP](lazy-smp.md)のαβ用の置換表と同じ規約である。
 αβ用の置換表と異なり、評価値、深さ、手、探索量は持たない。
 探索量（部分木の大きさ）を持たないので、SmallTreeGCは初版では実装できない。
 一度保存した確定エントリは、同じ呼び出しの中では別の探索キーとの衝突で消えない。
@@ -521,7 +520,7 @@ minaseは、要求ごとの制限をすべて`go`の引数で受ける既存の�
 複数の理由が競合した場合は、`rejected`では`contradiction`、`approx_immediate_win`、`approx_immediate_draw`、`approx_repetition`、`approx_max_ply`の順に、`incomplete`では`stopped`、`timeout`、`node_budget`、`max_ply`、`two_royals`の順に優先する。
 対象外のエラー3種（`invalid_defender_royals`、`no_attacker_royal`、`no_legal_moves`）と置換表の確保失敗`tt_alloc_failed`では、探索をしないので、この行は`error=<理由>`だけを持つ。
 したがって統計の行は、表のキーをすべて持つ通常の形と、`error`だけを持つエラーの形のどちらかになる。
-これらの語彙の組は[USIの独自拡張](../guides/usi-extensions.md)と`usi.rs`のコメントに仕様として書き、公開APIの契約は英語のrustdocに、統計の細目や内部仕様は内部コメントに分けて記す。
+これらの語彙の組は[USIの独自拡張](../../guides/usi-extensions.md)と`usi.rs`のコメントに仕様として書き、公開APIの契約は英語のrustdocに、統計の細目や内部仕様は内部コメントに分けて記す。
 測定スクリプトはこの行を読み、通常の形でキーが欠けている場合、`error`と通常のキーが混在する場合、および未知の語がある場合はエラーにする。
 
 `go mate infinite`は、証明または反証の検証を通過すれば自発的に`checkmate`を返す。
@@ -561,17 +560,17 @@ minaseは、要求ごとの制限をすべて`go`の引数で受ける既存の�
 統計の行の`error`のうち対象外の局面エラー（`invalid_defender_royals`、`no_attacker_royal`、`no_legal_moves`）は対象外として記録して測定を続けるが、`error=tt_alloc_failed`は資源不足の異常であるため直ちに測定を失敗として中断する。
 これとは別に、設定から`checkmate`までの間に`info string error:`が返った場合は、設定の拒否（`USI_Hash`の確保失敗や`EvalFile`の読込失敗など）、`position`の拒否、または`go mate`の拒否を意味する。
 古い設定のまま測ったり、応答を待ち続けたりしないように、スクリプトはその時点で測定を失敗として終了し、送ったコマンドと局面を記録する。
-スクリプトは、測定記録と同じディレクトリの`<測定名>/`に再現用として置く（[設計書の書き方](README.md)の「測定記録」節）。
+スクリプトは、測定記録と同じディレクトリの`<測定名>/`に再現用として置く（[設計書の書き方](../README.md)の「測定記録」節）。
 代案の「開発用サブコマンド`dev mate`」は採らない。
 規則、局面と履歴、置換表の容量、および評価関数ファイルは既存のUSIのコマンドで渡せる。
 節点予算と統計の行を`go mate`に足せば入口を2つにする理由がなくなり、測定も本番と同じ`go mate`の経路を通る。
 
 ## 実装フェーズ
 
-1. フェーズ0では公開APIの契約と骨格を作る。`crates/minase/src/search/mate/`に公開APIとエラー型、および`ZeroClock`の骨格を英語rustdocつきで定義し、`crates/minase/src/search/mod.rs`から`pub mod mate;`で公開する。`alphabeta/mod.rs`と`royal.rs`の可視性を`pub(in crate::search)`へ広げ、型と不変条件のdoctestを添える（[テストの手引き](../guides/testing-minase-rules.md)に従い、使わない試験補助はこの段階に置かない）。完了条件は、`cargo nextest run --workspace`とフィーチャ別のテスト、時計・待機の禁止を含む4構成の`cargo clippy`、5構成の`RUSTDOCFLAGS="-D warnings" cargo doc`、4構成の`cargo test --doc`、`wasm32-unknown-unknown`のビルド検査、および`scripts/ci/check_msrv.sh`による`minase-core`の4構成と`minase`の7構成の`--locked`検査がすべて通ることである。
+1. フェーズ0では公開APIの契約と骨格を作る。`crates/minase/src/search/mate/`に公開APIとエラー型、および`ZeroClock`の骨格を英語rustdocつきで定義し、`crates/minase/src/search/mod.rs`から`pub mod mate;`で公開する。`alphabeta/mod.rs`と`royal.rs`の可視性を`pub(in crate::search)`へ広げ、型と不変条件のdoctestを添える（[テストの手引き](../../guides/testing-minase-rules.md)に従い、使わない試験補助はこの段階に置かない）。完了条件は、`cargo nextest run --workspace`とフィーチャ別のテスト、時計・待機の禁止を含む4構成の`cargo clippy`、5構成の`RUSTDOCFLAGS="-D warnings" cargo doc`、4構成の`cargo test --doc`、`wasm32-unknown-unknown`のビルド検査、および`scripts/ci/check_msrv.sh`による`minase-core`の4構成と`minase`の7構成の`--locked`検査がすべて通ることである。
 2. フェーズ1では参照探索、検証器、および条文テストを実装する。`Game`だけを使う深さ制限つきのAND/OR全探索と、`Box<Game>`を反復枠に積んでスタック消費を抑えた証明木と反証木の検証器を実装する。検証器は置換表の照会とdf-pn再探索を受け取る任意の助言入口を取り、フェーズ1では助言なしで最後の王駒を取る手と`Game::legal_moves`の順に検証する。あわせて`chu-shogi.md`第17版の条文から導いた手作り局面のテスト一式（最大手数1・2・3の境界例を含む）を実装する。完了条件は、手作り局面の条文テストが参照探索で通り、参照探索が得た証明と反証の局面を助言なしの検証器が正しく通過または棄却することである。df-pnによる再探索との接続はフェーズ2で行う。
 3. フェーズ2ではdf-pnの探索核と`MateSolver`を実装する。`CheckContext::gives_check`を用いた反復深さ優先のdf-pn探索核、16バイトの置換表と世代管理、`SearchClock`による時間計測、`on_poll`と`on_progress`の定期照会・進捗通知、検証中の再探索、ならびに`MateSolver`の公開APIとdoctestを実装し、フェーズ1の手作り局面テストを`MateSolver`に対しても通す。加えて`FINITE_MAX`閾値停滞、最後の1訪問優先、およびR2の置換表読出し経路齟齬の各単体試験を設ける。完了条件は、手作り局面と保存棋譜（`data/matches/move-ordering-all-ltc.tar.zst`、`data/matches/move-ordering-all-stc.tar.zst`、および`data/lishogi/games.ndjson`）から切り出した小さな局面集で、検証後の詰みと不詰が参照探索の確定結果と一致し、置換表の容量を変えても両者が入れ替わらず、1つの実体で続けて解いた結果が局面ごとに新しい実体で解いた結果と一致し、検証の「矛盾」が0件であり、手動で入れた代表的な変異をテストがすべて検出することである。参照探索が証明した局面を探索核が反証した件数は近似による見逃しとして、同じ閾値での再入、確定値の保存失敗、および再探索の回数も診断として別に記録する。
-4. フェーズ3ではUSIと`LocalUsiSession`に対応する。`UsiProtocol`の`isready`完了状態の追跡、`Searcher`の準備完了照会と受理済み`USI_Hash`容量照会、`usi.rs`・`channel.rs`・`local.rs`の`go mate`、`nodes`による節点予算、統計の行、`checkmate`、`stop`、`gameover`、`quit`、および入力切断の契約を実装する。あわせて`commands_return_the_documented_response`と`crates/minase/src/protocol/usi/tests/tuning.rs`の検査を更新し、`lib.rs`・`search/mod.rs`・`usi.rs`・`local.rs`の英語rustdocおよび[USIの独自拡張](../guides/usi-extensions.md)を改訂する。完了条件は、ネイティブと`LocalUsiSession`の両方のUSI契約テスト、`tuning.rs`の隔離プロセス検査（最小の`go mate`受信による係数固定の確認）、[テストの手引き](../guides/testing-minase-rules.md)の「マージ前の検査」一式、およびrelease版の`wasm32-unknown-unknown`バイナリによる深い探索・取消し・再設定時の`memory.size`実測検査がすべて通ることである。改訂後のテストでは、準備完了後の有効な`go mate`の応答、未準備の`go mate`の拒否、および引数のない`go mate`の拒否を別々に固定する。
+4. フェーズ3ではUSIと`LocalUsiSession`に対応する。`UsiProtocol`の`isready`完了状態の追跡、`Searcher`の準備完了照会と受理済み`USI_Hash`容量照会、`usi.rs`・`channel.rs`・`local.rs`の`go mate`、`nodes`による節点予算、統計の行、`checkmate`、`stop`、`gameover`、`quit`、および入力切断の契約を実装する。あわせて`commands_return_the_documented_response`と`crates/minase/src/protocol/usi/tests/tuning.rs`の検査を更新し、`lib.rs`・`search/mod.rs`・`usi.rs`・`local.rs`の英語rustdocおよび[USIの独自拡張](../../guides/usi-extensions.md)を改訂する。完了条件は、ネイティブと`LocalUsiSession`の両方のUSI契約テスト、`tuning.rs`の隔離プロセス検査（最小の`go mate`受信による係数固定の確認）、[テストの手引き](../../guides/testing-minase-rules.md)の「マージ前の検査」一式、およびrelease版の`wasm32-unknown-unknown`バイナリによる深い探索・取消し・再設定時の`memory.size`実測検査がすべて通ることである。改訂後のテストでは、準備完了後の有効な`go mate`の応答、未準備の`go mate`の拒否、および引数のない`go mate`の拒否を別々に固定する。
 5. フェーズ4では固定局面集の測定を行う。固定局面集は、`data/matches/move-ordering-all-ltc.tar.zst`と`data/matches/move-ordering-all-stc.tar.zst`を展開して読み出す自己対局棋譜の詰み終局および`data/lishogi/games.ndjson`の保存棋譜のうち王駒捕獲で終わった対局から終局の1手前、3手前、5手前、11手前の局面を切り出したものと、「検証」節の手作り局面からなる。終局までの残り手数は抽出条件であり、強制詰みの手数を保証するものではない。各局面は、開始局面のSFEN、根までの着手列、規則セット、および出典で記録する。「USIの契約」節の測定スクリプトで検証後の解決率、総訪問数、展開節点数、探索速度、確定値の保存失敗と再探索の回数、検証未完了の理由別件数、近似による棄却と矛盾の件数、および`go mate`から`checkmate`までの実所要時間を測る。証明と反証ごとの検証完了率と通過率、および初回探索と検証器の処理と再探索の所要時間も集計する。エンジンのコミット、コマンド、計算機環境、置換表の容量、節点予算、および集計の分母とともに`docs/measurements/mate-search/`へ記録する。完了条件は、記録が書かれ、矛盾が0件であり、必須回帰局面集がすべて期待結果と一致することである。
 
 各フェーズは、AGENTS.mdの共通ポリシーの分担に従って実装役のエージェントへ委任し、主エージェントがレビューしてコミットする。
@@ -597,7 +596,7 @@ E1ありでは、`2c1c`の後も対局が続くため最大手数1および2の�
 - 偶数長の手順は、規則`L0,P0,R1,E0,E1`、局面`11k/9KI1/10R1/12/12/12/12/12/12/12/12/12 b - 1`で確認する。初期局面では先手に非王駒が`I`と`R`の2枚あるため`E0`が成立しないが、王手`2c1c`に応じる後手の`1a2b`で`I`が取られると先手だけ非王駒`R`が1枚残った先手番となり、1手猶予なしで`E0`による先手勝ちが即時に確定する。他の応手`1a1b`と`1a2a`には、それぞれ`1c1b`と`3b2a`で最後の王駒を取れる。この証明木で受け方の応手として`1a2b`を選んだ場合は、終局を成立させる手を含む`2c1c 1a2b`の2手を保持し、USI出力にも両方の手を含める。
 - 反証の検証では、探索核が太子成りやR1とR3の再現を逃れとみなしただけでは、検証後の不詰を返さないことを確認する。反復も太子成りもない例として、規則`L0,P0,R1,E0`、局面`K11/12/12/12/12/12/12/7B4/12/9p2/12/11k b - 1`を含める。唯一の王手候補`5h3j`は成域外で角行が2升離れた地点の`p`を取る手であり、王将も12aにあって`k`が次の手で先手の駒を取れないため1手猶予なしで`E0`による先手の即時勝利になるが、探索核は`E0`を判定せず後手が角行と色違いの升へ逃げる`1l1k`の後に王手候補なしとして反証する。反証の検証はこの`approx_immediate_win`により探索核の反証を棄却し、不明を返す。検証の予算切れと、受け方が王駒2枚のまま続く枝による未完了も、不詰や「矛盾」に変換しないことを確認する。
 - 参照探索との照合では、手作り局面と保存棋譜の終局前の局面を使い、検証後の詰みと不詰が参照探索の確定結果と一致することを確認する。保存棋譜は、`data/matches/move-ordering-all-ltc.tar.zst`と`move-ordering-all-stc.tar.zst`の自己対局で`Win:Mate`により終わった1,629局と、`data/lishogi/games.ndjson`で王駒捕獲により終わった5,744局から、終局の1手前から数手前までを切り出す。自己対局の序盤の王手放置による王駒捕獲6局は終局前の切り出し元から除外し、lishogiの王駒捕獲5,744局には事前の詰みありの3,807局と詰みを経ない捕獲1,937局が含まれることを区別して記録する。参照探索が証明した局面を探索核が反証した件数は、近似による見逃しとして別に数える。参照探索の深さ上限の初期値は5手とし、深さ不足または受け方の王駒2枚で確定しなかった局面は照合の対象外とする。この上限は実行時間を保証する値ではなく、フェーズ1で訪問局面数と所要時間を測って上限と照合対象数を改める。
-- 診断として詰中将棋ソルバfmcsとの照合を行い、fmcsをWindows互換層のWine上で動かして（fmcsの入力形式に従い規則名と盤面を同じ行に書いて渡し）手作り局面と固定局面集の一部について詰みの有無と手数を比べる。じっと、付け喰いの除外、成保留駒、反復、駒枯れの扱いの差（[調査](../research/fm-fmcs-survey.md)）は既知の差として除き、残った食い違いの件数を記録する。
+- 診断として詰中将棋ソルバfmcsとの照合を行い、fmcsをWindows互換層のWine上で動かして（fmcsの入力形式に従い規則名と盤面を同じ行に書いて渡し）手作り局面と固定局面集の一部について詰みの有無と手数を比べる。じっと、付け喰いの除外、成保留駒、反復、駒枯れの扱いの差（[調査](../../research/fm-fmcs-survey.md)）は既知の差として除き、残った食い違いの件数を記録する。
 - αβ探索との照合では、同じ局面に対する詰み帯の評価値と検証後の結果を比べ、αβが詰みを出した局面でソルバが検証後の不詰を返す件数を数える。αβは王手に限らず反復を近似するので、一致を要求せず、診断として件数を記録する。
 - 証明木と反証木の検証では、固定局面集の全候補について「矛盾」が0件であることを確認する。「近似による棄却」と検証未完了は、それぞれ理由別に件数を記録する。1つの手で足りる節点では、先の候補が棄却または未完了でも後の候補で通過できることと、通過する候補がなかった場合の棄却と未完了の区別を確認する。全候補の検証が必要な節点では、棄却された枝があれば他の枝の未完了にかかわらず棄却となることを確認する。予算切れまたは停止フラグによる中断後に、次の候補を試さないことも確認する。
 - 置換表の容量の不変性は、固定局面集で`USI_Hash`を16 MiBと256 MiBにして、検証後の詰みと不詰が入れ替わらないことを確認する。有限の予算では、詰みまたは不詰と不明との入れ替わりは許容する。
@@ -612,18 +611,18 @@ E1ありでは、`2c1c`の後も対局が続くため最大手数1および2の�
 
 状態を完了に変える判定基準は次のとおりである。
 
-- [テストの手引き](../guides/testing-minase-rules.md)の「マージ前の検査」が挙げる全自動検査（`cargo nextest run --workspace`とフィーチャ別のテスト、時計・待機の禁止を含む4構成のclippy、5構成の`cargo doc`と4構成の`cargo test --doc`、`wasm32-unknown-unknown`のビルド検査、`scripts/ci/check_msrv.sh`による`minase-core`の4構成と`minase`の7構成の`--locked`検査、およびリンク検査`check_doc_links.py`）と、release版wasmによる深い探索の完走・`memory.size`確認がすべて通る。
+- [テストの手引き](../../guides/testing-minase-rules.md)の「マージ前の検査」が挙げる全自動検査（`cargo nextest run --workspace`とフィーチャ別のテスト、時計・待機の禁止を含む4構成のclippy、5構成の`cargo doc`と4構成の`cargo test --doc`、`wasm32-unknown-unknown`のビルド検査、`scripts/ci/check_msrv.sh`による`minase-core`の4構成と`minase`の7構成の`--locked`検査、およびリンク検査`check_doc_links.py`）と、release版wasmによる深い探索の完走・`memory.size`確認がすべて通る。
 - 固定局面集で、後続候補の成功後も隠さず数えた枝単位の検証の「矛盾」が0件であり、検証後の詰みと不詰が参照探索の確定結果と食い違った件数が0件である。
 - 固定の訪問予算と規則から期待値を導いた必須回帰局面集（詰み、不詰、および近似による棄却の各例を含む）がすべて期待どおりの確定結果と理由を返し、比較不能な`unknown`だけで条件を素通りしない。
 - 固定局面集での検証後の解決率、総訪問数、展開節点数、探索速度、確定値の保存失敗と再探索の回数、証明と反証ごとの検証完了率と通過率、初回探索と検証器の処理と再探索の所要時間、検証未完了の理由別件数、近似による棄却と見逃しの件数、およびαβ探索との食い違いの件数を`docs/measurements/mate-search/`に記録し、本書からリンクする。
-- `go mate`の旧契約を固定していたテスト、公開APIの英語rustdoc、および[USIの独自拡張](../guides/usi-extensions.md)がすべて新しい契約へ改訂されている。
-- 公開APIの英語rustdocと[USIの独自拡張](../guides/usi-extensions.md)が本書の契約と一致して整備され、本書の設計判断を完了時の凍結前に`docs/adr/`のADRへ切り出せる状態にある。
+- `go mate`の旧契約を固定していたテスト、公開APIの英語rustdoc、および[USIの独自拡張](../../guides/usi-extensions.md)がすべて新しい契約へ改訂されている。
+- 公開APIの英語rustdocと[USIの独自拡張](../../guides/usi-extensions.md)が本書の契約と一致して整備され、本書の設計判断を完了時の凍結前に`docs/adr/`のADRへ切り出せる状態にある。
 
-[設計書の書き方](README.md)の分類に従い、本マイルストーンは棋力の採否を判定しないので、完了時の状態は完了（採用）とする。
+[設計書の書き方](../README.md)の分類に従い、本マイルストーンは棋力の採否を判定しないので、完了時の状態は完了（採用）とする。
 
 ## 参考資料
 
-- [詰み探索（df-pn）の先行研究と既存実装の調査](../research/mate-search-prior-art.md)。一次文献のURLと確認状況は[付録「理論文献」](../research/mate-search-prior-art/theory.md)、実装のコミットと行番号は[付録「既存実装」](../research/mate-search-prior-art/implementations.md)にある。
+- [詰み探索（df-pn）の先行研究と既存実装の調査](../../research/mate-search-prior-art.md)。一次文献のURLと確認状況は[付録「理論文献」](../../research/mate-search-prior-art/theory.md)、実装のコミットと行番号は[付録「既存実装」](../../research/mate-search-prior-art/implementations.md)にある。
 - A. Nagai, H. Imai, "Proof for the Equivalence between Some Best-First Algorithms and Depth-First Algorithms for AND/OR Trees," IEICE Transactions on Information and Systems, E85-D(10), 2002。df-pnアルゴリズムを定義した原典である。
 - 長井歩、今井浩「df-pnアルゴリズムの詰将棋を解くプログラムへの応用」情報処理学会論文誌 43(6)、2002。詰将棋向けdf-pnの日本語原論文である。
 - A. Kishimoto, M. Müller, "A General Solution to the Graph History Interaction Problem," AAAI 2004。反復の2分類と確定エントリの扱いを示している。
@@ -637,5 +636,5 @@ E1ありでは、`2c1c`の後も対局が続くため最大手数1および2の�
 - tanuki-詰将棋エンジン（yaneurao/YaneuraOu コミット c1b80eaa、`source/engine/tanuki-mate-engine/tanuki-mate-search.cpp`）。閾値の式と置換表の置換方針の参考にした。
 - KomoringHeights（komori-n/KomoringHeights コミット f1627f48）。経路依存の結果を分離する設計を参考にした（GPL v3なのでコードは転記しない）。
 - OSLのdf-pn（TadaoYamaoka/oslmate コミット ed13b2de）。LoopDetectionを置換表に書かない設計と、節点上限を段階的に広げるドライバの設計を参考にした。
-- [詰中将棋ソルバfmcs（ｆｍ／fmza系）の調査](../research/fm-fmcs-survey.md)。手数上限つきdf-pnの先例と、王手の定義、王駒2枚の扱い、規則の差を記録している。
+- [詰中将棋ソルバfmcs（ｆｍ／fmza系）の調査](../../research/fm-fmcs-survey.md)。手数上限つきdf-pnの先例と、王手の定義、王駒2枚の扱い、規則の差を記録している。
 - `chu-shogi.md` 第17版。第8条、第12条から第16条、第20条から第24条、第26条、第31条から第33条を典拠として用いる。

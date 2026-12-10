@@ -1,3 +1,6 @@
+// USI mate search design:
+// docs/adr/expose-iterative-mate-search-across-native-and-wasm-usi-behind-isready.md
+
 use std::fmt;
 use std::io::{self, Write};
 use std::num::{NonZeroU32, NonZeroU64};

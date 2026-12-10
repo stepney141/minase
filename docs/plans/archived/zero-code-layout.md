@@ -52,7 +52,7 @@ AlphaZero型探索の6本のサブタスクでは、それぞれの設計書が�
 - `tools/train/zero/feasibility/`と`tools/train/zero/nn_torch_reference.py`を削除する（「ツールごとの判定」節）。
 - 集計ツール`teacher_stats`を`minase data teacher-stats`へ移し、強化学習の実行器`minase_zero run-cycles`の引数を改める（「`teacher_stats`の移動」節）。
 - 「試験専用のコードの分離」節の項目を分離し、規則を[テストの手引き](../../guides/testing-minase-rules.md)へ加える。
-- [詰み探索（df-pn）の設計書](../mate-search.md)の置き場所を改める。
+- [詰み探索（df-pn）の設計書](mate-search.md)の置き場所を改める。
 - 「文書のパスの書き換え」節のとおりに文書を書き換える。
 
 次の項目は対象外とする。
@@ -93,8 +93,8 @@ masterへのマージは、次の処理が動いていないことを`pgrep`で�
 
 | 項目 | 決定 | 棄却した代案 |
 |---|---|---|
-| 3手以内の勝ちの判定の場所 | `crates/minase/src/search/mate_in_three.rs`へ移し、`minase::search::mate_in_three`として公開する。依存はminase-coreだけのままとし、[詰み探索（df-pn）](../mate-search.md)とコードを共有しない | 生成器の中に残す。探索なのに`search`の下に見つからず、対局用の探索からも呼べない |
-| df-pn（深さ優先の証明数探索）の場所 | [詰み探索の設計書](../mate-search.md)の置き場所を`crates/minase/src/mate/`から`crates/minase/src/search/mate/`へ改める | `src/mate/`のままにする。3手の判定と別の階層に分かれ、`crate::search`の王駒の判定を使うこととも合わない |
+| 3手以内の勝ちの判定の場所 | `crates/minase/src/search/mate_in_three.rs`へ移し、`minase::search::mate_in_three`として公開する。依存はminase-coreだけのままとし、[詰み探索（df-pn）](mate-search.md)とコードを共有しない | 生成器の中に残す。探索なのに`search`の下に見つからず、対局用の探索からも呼べない |
+| df-pn（深さ優先の証明数探索）の場所 | [詰み探索の設計書](mate-search.md)の置き場所を`crates/minase/src/mate/`から`crates/minase/src/search/mate/`へ改める | `src/mate/`のままにする。3手の判定と別の階層に分かれ、`crate::search`の王駒の判定を使うこととも合わない |
 | 共有の調整係数 | `search/alphabeta/params.rs`をファイルごと`search/params.rs`へ移す。表の内容と順序は変えない | 時間配分の6係数だけを別の表へ分ける。`protocol/usi.rs`の列挙と設定、および`minase spsa apply`が2つの表を扱う必要が生じ、変更が大きい。ファイルごと移すとαβ探索専用の係数も共有の階層に置かれるが、このファイルの冒頭の説明は、探索と時間管理の両方の係数の表としている |
 | 固定局面集の場所 | `crates/minase/tests/fixtures/nn-positions.jsonl`へ移し、Pythonの学習器もこのパスを読む。正本は1つとする | 学習ツールの側に残す（crate単体で試験できない）。両方に複製する（内容が食い違うおそれがある）。ファイルは2.0 MBでgzipでは0.35 MBであり、crates.ioの上限10 MBに対して既存の重みと合わせても余裕がある |
 | 重複する`softmax` | `search/mcts/mod.rs`の実装を消し、`crates/minase/src/nn/policy.rs`の`softmax`を使う | 探索の側に残して`nn`の側を消す。ネットの出力の扱いは`nn`の責務であり、`search`から`nn`への依存は既にある |
@@ -228,7 +228,7 @@ Rustの子モジュールは親モジュールの非公開のフィールドを�
 5. `softmax`の統合。完了条件は、mctxとの照合試験を含むテストが通り、自己対局の出力が基準と一致すること。
 6. 試験専用のコードの分離。`options_tests.rs`の分割はここで行う。完了条件は、「検証」節の7を満たし、`cargo build --release --bin minase`が`test-util`なしで通ること。
 7. 固定局面集の移動。完了条件は、Rustの試験とPythonの試験が新しいパスで通ること。
-8. 文書のパスの書き換え。[詰み探索の設計書](../mate-search.md)の置き場所もここで改める。完了条件は、「検証」節の6と8を満たすこと。
+8. 文書のパスの書き換え。[詰み探索の設計書](mate-search.md)の置き場所もここで改める。完了条件は、「検証」節の6と8を満たすこと。
 
 ## 検証
 
@@ -264,7 +264,7 @@ Rustの子モジュールは親モジュールの非公開のフィールドを�
 
 - [AlphaZero型探索と深層強化学習の統括計画](../alphazero.md)
 - [強化学習の実行](alphazero-rl.md)
-- [詰み探索（df-pn）の設計書](../mate-search.md)
+- [詰み探索（df-pn）の設計書](mate-search.md)
 - [借りる機械の操作の手引き](../../guides/alphazero-machines.md)
 - [ネットの出力の照合の手引き](../../guides/alphazero-network-check.md)
 - [テストの手引き](../../guides/testing-minase-rules.md)
