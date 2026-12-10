@@ -1,10 +1,13 @@
 use super::model::{HALF, canonical, unit};
 use crate::nnue::layerstack::input::decode_a_feature;
 
-use super::{Error, H, LossKind, Parameter as P, Parameters, Result, Scale};
+use super::{
+    Error, H, LAYER_STACK_BUCKETS, LossKind, Parameter as P, Parameters, Result, Scale,
+    piece_count_bucket,
+};
 use crate::nn::bce_with_logits;
 use crate::nnue::data::{BatchSlot, FEATURE_COLUMNS, FeatureSet, SENTINEL};
-use minase::eval::features::active_features_for;
+use minase::eval::features::{BOARD_FEATURE_COUNT, active_features_for};
 const FEATURE_COUNT: usize = FeatureSet::A.spec().dimensions();
 use minase_core::{Color, Position};
 
@@ -14,6 +17,7 @@ const ALPHA: f32 = 127.0 / 128.0;
 #[derive(Clone, Debug)]
 pub struct Features {
     views: [Vec<usize>; 2],
+    occupied_count: u32,
 }
 impl Features {
     /// 各視点145特徴以下、各番号13680未満を要求する。重複は和に含める。
@@ -23,11 +27,19 @@ impl Features {
         }) {
             return Err(Error::Invalid("A features"));
         }
-        Ok(Self { views })
+        let occupied_count = views[0]
+            .iter()
+            .filter(|&&f| f < BOARD_FEATURE_COUNT)
+            .count() as u32;
+        Ok(Self {
+            views,
+            occupied_count,
+        })
     }
     /// 指定した陣営を手番側として盤面と先獅子から特徴を構築する。
     pub fn from_position(position: &Position, side: Color) -> Self {
         Self {
+            occupied_count: position.occupied().popcount(),
             views: [side, side.opposite()].map(|view| {
                 let mut rows = Vec::new();
                 active_features_for(view, position, |f| rows.push(f));
@@ -53,10 +65,15 @@ impl Features {
                         .map(|&f| Ok(decode_a_feature(f)? as usize))
                         .collect()
                 };
-                Self::new([
-                    view(&rows[..FEATURE_COLUMNS])?,
-                    view(&rows[FEATURE_COLUMNS..])?,
-                ])
+                let us = &rows[..FEATURE_COLUMNS];
+                let occupied_count = us[..FEATURE_COLUMNS - 1]
+                    .iter()
+                    .filter(|&&f| f != SENTINEL)
+                    .count() as u32;
+                Ok(Self {
+                    views: [view(us)?, view(&rows[FEATURE_COLUMNS..])?],
+                    occupied_count,
+                })
             })
             .collect()
     }
@@ -64,12 +81,17 @@ impl Features {
     pub fn views(&self) -> &[Vec<usize>; 2] {
         &self.views
     }
+    pub(super) fn occupied_count(&self) -> u32 {
+        self.occupied_count
+    }
 }
 
 /// GPUと同じ順序で単精度計算した1局面の順伝播。
 /// 統計と誤差比較に使うため、結果を丸めずf64へ拡張して格納する。
 #[derive(Clone, Debug)]
 pub struct Forward {
+    /// 盤上の駒数から選んだ出力区分。
+    pub bucket: usize,
     /// 活性化前の第1層の累算値。
     pub a: [[f64; H]; 2],
     /// 両視点の半幅要素積を連結した値。
@@ -131,6 +153,7 @@ fn sum32(mut lanes: [f32; 32]) -> f32 {
 }
 
 pub(super) fn forward_validated(w: &Parameters, features: &Features) -> Forward {
+    let bucket = piece_count_bucket(features.occupied_count);
     let mut a = [[0.0_f32; H]; 2];
     let mut psqt = [0.0_f32; 2];
     for (v, rows) in features.views.iter().enumerate() {
@@ -141,7 +164,7 @@ pub(super) fn forward_validated(w: &Parameters, features: &Features) -> Forward 
         for &f in rows {
             let row = canonical(f);
             // ls_forwardと同じ補償和。主和、補正とも単精度で保持する。
-            let x = w[P::Psqt][row];
+            let x = w[P::Psqt][row * LAYER_STACK_BUCKETS + bucket];
             let next = sum + x;
             correction += if sum.abs() >= x.abs() {
                 (sum - next) + x
@@ -157,13 +180,18 @@ pub(super) fn forward_validated(w: &Parameters, features: &Features) -> Forward 
     }
     let p: [f32; H] =
         std::array::from_fn(|j| ALPHA * c(a[j / HALF][j % HALF]) * c(a[j / HALF][j % HALF + HALF]));
+    let l1_weights = w.bucket(P::L1Weights, bucket);
+    let l1_biases = w.bucket(P::L1Biases, bucket);
+    let l2_weights = w.bucket(P::L2Weights, bucket);
+    let l2_biases = w.bucket(P::L2Biases, bucket);
+    let l3_weights = w.bucket(P::L3Weights, bucket);
     let y: [f32; 16] = std::array::from_fn(|k| {
         let lanes = std::array::from_fn(|lane| {
             (lane..H).step_by(32).fold(0.0_f32, |s, j| {
-                s + (w[P::L1Weights][k * H + j] + w[P::L1SharedWeights][k * H + j]) * p[j]
+                s + (l1_weights[k * H + j] + w[P::L1SharedWeights][k * H + j]) * p[j]
             })
         });
-        w[P::L1Biases][k] + w[P::L1SharedBiases][k] + sum32(lanes)
+        l1_biases[k] + w[P::L1SharedBiases][k] + sum32(lanes)
     });
     let z: [f32; 30] = std::array::from_fn(|i| {
         if i < 15 {
@@ -175,15 +203,16 @@ pub(super) fn forward_validated(w: &Parameters, features: &Features) -> Forward 
     let u: [f32; 32] = std::array::from_fn(|k| {
         let lanes = std::array::from_fn(|j| {
             if j < 30 {
-                w[P::L2Weights][k * 30 + j] * z[j]
+                l2_weights[k * 30 + j] * z[j]
             } else {
                 0.0
             }
         });
-        w[P::L2Biases][k] + sum32(lanes)
+        l2_biases[k] + sum32(lanes)
     });
-    let n = w[P::L3Bias][0] + y[15] + sum32(std::array::from_fn(|j| w[P::L3Weights][j] * c(u[j])));
+    let n = w[P::L3Bias][bucket] + y[15] + sum32(std::array::from_fn(|j| l3_weights[j] * c(u[j])));
     Forward {
+        bucket,
         a: a.map(|v| v.map(f64::from)),
         p: p.map(f64::from),
         y: y.map(f64::from),
@@ -249,6 +278,9 @@ pub fn backward(
     let n = targets.len() as f64;
     for (features, &target) in features.iter().zip(targets) {
         let f = forward_validated(w, features);
+        let l1_weights = w.bucket(P::L1Weights, f.bucket);
+        let l2_weights = w.bucket(P::L2Weights, f.bucket);
+        let l3_weights = w.bucket(P::L3Weights, f.bucket);
         let logit = ratio * f.output;
         let target = f64::from(target);
         let sigma = sigmoid(logit);
@@ -262,19 +294,22 @@ pub fn backward(
         let mut add = |p: P, i: usize, value: f32| {
             gradients[p as usize][i] += f64::from(value);
         };
-        add(P::L3Bias, 0, gy);
-        let du: [f32; 32] =
-            std::array::from_fn(|k| gy * w[P::L3Weights][k] * crelu_grad(f.u[k] as f32));
+        add(P::L3Bias, f.bucket, gy);
+        let l1_weight_start = P::L1Weights.bucket_range(f.bucket).start;
+        let l1_bias_start = P::L1Biases.bucket_range(f.bucket).start;
+        let l2_weight_start = P::L2Weights.bucket_range(f.bucket).start;
+        let l2_bias_start = P::L2Biases.bucket_range(f.bucket).start;
+        let l3_weight_start = P::L3Weights.bucket_range(f.bucket).start;
+        let du: [f32; 32] = std::array::from_fn(|k| gy * l3_weights[k] * crelu_grad(f.u[k] as f32));
         for (k, &du) in du.iter().enumerate() {
-            add(P::L3Weights, k, gy * c(f.u[k] as f32));
-            add(P::L2Biases, k, du);
+            add(P::L3Weights, l3_weight_start + k, gy * c(f.u[k] as f32));
+            add(P::L2Biases, l2_bias_start + k, du);
             for (i, &z) in f.z.iter().enumerate() {
-                add(P::L2Weights, k * 30 + i, du * z as f32);
+                add(P::L2Weights, l2_weight_start + k * 30 + i, du * z as f32);
             }
         }
-        let dz: [f32; 30] = std::array::from_fn(|i| {
-            sum32(std::array::from_fn(|k| du[k] * w[P::L2Weights][k * 30 + i]))
-        });
+        let dz: [f32; 30] =
+            std::array::from_fn(|i| sum32(std::array::from_fn(|k| du[k] * l2_weights[k * 30 + i])));
         let dy: [f32; 16] = std::array::from_fn(|k| {
             if k == 15 {
                 gy
@@ -284,12 +319,16 @@ pub fn backward(
         });
         let mut dp = [0.0_f32; H];
         for (k, &dy) in dy.iter().enumerate() {
-            add(P::L1Biases, k, dy);
+            add(P::L1Biases, l1_bias_start + k, dy);
             add(P::L1SharedBiases, k, dy);
             for (i, dp) in dp.iter_mut().enumerate() {
-                add(P::L1Weights, k * H + i, dy * f.p[i] as f32);
+                add(
+                    P::L1Weights,
+                    l1_weight_start + k * H + i,
+                    dy * f.p[i] as f32,
+                );
                 add(P::L1SharedWeights, k * H + i, dy * f.p[i] as f32);
-                *dp += dy * (w[P::L1Weights][k * H + i] + w[P::L1SharedWeights][k * H + i]);
+                *dp += dy * (l1_weights[k * H + i] + w[P::L1SharedWeights][k * H + i]);
             }
         }
         for v in 0..2 {
@@ -305,7 +344,7 @@ pub fn backward(
             }
             for &base in &features.views[v] {
                 let row = canonical(base);
-                gradients[P::Psqt as usize][row] +=
+                gradients[P::Psqt as usize][row * LAYER_STACK_BUCKETS + f.bucket] +=
                     f64::from(if v == 0 { gy * 0.5 } else { gy * -0.5 });
                 for j in 0..H {
                     gradients[P::FtWeights as usize][row * H + j] += f64::from(da[unit(base, j)]);

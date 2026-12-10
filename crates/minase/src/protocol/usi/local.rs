@@ -305,7 +305,7 @@ pub enum DriveStatus {
 /// use std::time::Duration;
 ///
 /// use minase::eval::nnue::input::FeatureSet;
-/// use minase::eval::nnue::{LayerStackNetwork, LayerStackParameters, decode_network_file};
+/// use minase::eval::nnue::{DenseParameters, LayerStackNetwork, LayerStackParameters, decode_network_file};
 /// use minase::protocol::usi::local::{
 ///     DriveStatus, LocalEvaluation, LocalHost, LocalSessionConfig, LocalUsiSession, ReceivedLine,
 /// };
@@ -335,14 +335,16 @@ pub enum DriveStatus {
 ///     fv_scale: 16,
 ///     ft_biases: vec![0; width],
 ///     ft_weights: vec![0; dims * width],
-///     psqt_bias: 0,
-///     psqt_weights: vec![0; dims],
-///     l1_biases: vec![0; 16],
-///     l1_weights: vec![0; 16 * width],
-///     l2_biases: vec![0; 32],
-///     l2_weights: vec![0; 32 * 30],
-///     output_bias: 0,
-///     output_weights: vec![0; 32],
+///     psqt_biases: [0; 4],
+///     psqt_weights: vec![0; dims * 4],
+///     dense: std::array::from_fn(|_| DenseParameters {
+///         l1_biases: vec![0; 16],
+///         l1_weights: vec![0; 16 * width],
+///         l2_biases: vec![0; 32],
+///         l2_weights: vec![0; 32 * 30],
+///         output_bias: 0,
+///         output_weights: vec![0; 32],
+///     }),
 /// })?
 /// .encode();
 /// let expected_sha256 = *decode_network_file(&bytes)?.sha256();

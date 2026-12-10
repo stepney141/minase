@@ -1,10 +1,11 @@
 //! 手書き評価v0を幅256のA型LayerStackへ書き出す。PSQT以外はすべて0とする。
 
 use crate::nn::hex;
+use crate::nnue::layerstack::LAYER_STACK_BUCKETS;
 use minase::eval::{
     features::{FEATURE_COUNT, PIECE_STATE_COUNT, piece_state},
     handcrafted,
-    nnue::{FormatError, LayerStackNetwork, LayerStackParameters, Network},
+    nnue::{DenseParameters, FormatError, LayerStackNetwork, LayerStackParameters, Network},
 };
 use minase_core::{Color, PieceCode, PieceKind};
 use sha2::{Digest, Sha256};
@@ -52,7 +53,8 @@ pub struct Args {
 
 fn parameters() -> LayerStackParameters {
     const WIDTH: usize = 256;
-    let mut psqt = vec![0; FEATURE_COUNT];
+    let mut psqt = vec![0; FEATURE_COUNT * LAYER_STACK_BUCKETS];
+    let (psqt_rows, _) = psqt.as_chunks_mut::<LAYER_STACK_BUCKETS>();
     for kind in PieceKind::ALL {
         let states = std::iter::once(kind.index())
             .chain(PieceCode::new(Color::Black, kind).map(piece_state));
@@ -65,9 +67,10 @@ fn parameters() -> LayerStackParameters {
                         let feature = (side * PIECE_STATE_COUNT + state) * 144
                             + usize::from(rank) * 12
                             + usize::from(file);
-                        psqt[feature] = sign
+                        let value = sign
                             * (handcrafted::piece_value(kind)
                                 + handcrafted::square_value(kind, owner_rank, file));
+                        psqt_rows[feature].fill(value);
                     }
                 }
             }
@@ -78,14 +81,16 @@ fn parameters() -> LayerStackParameters {
         fv_scale: 1,
         ft_biases: vec![0; WIDTH],
         ft_weights: vec![0; FEATURE_COUNT * WIDTH],
-        psqt_bias: 0,
+        psqt_biases: [0; LAYER_STACK_BUCKETS],
         psqt_weights: psqt,
-        l1_biases: vec![0; 16],
-        l1_weights: vec![0; 16 * WIDTH],
-        l2_biases: vec![0; 32],
-        l2_weights: vec![0; 32 * 30],
-        output_bias: 0,
-        output_weights: vec![0; 32],
+        dense: std::array::from_fn(|_| DenseParameters {
+            l1_biases: vec![0; 16],
+            l1_weights: vec![0; 16 * WIDTH],
+            l2_biases: vec![0; 32],
+            l2_weights: vec![0; 32 * 30],
+            output_bias: 0,
+            output_weights: vec![0; 32],
+        }),
     }
 }
 
@@ -320,11 +325,13 @@ mod tests {
         assert_eq!(net.fv_scale(), 1);
         assert!(matches!(net, Network::LayerStack(_)));
         // tatara LayerStack: header, bucket count and FT hash, two signed
-        // LEB128 sections, i32 PSQT, FC hash, and padded dense arrays.
+        // LEB128 sections, feature-major i32 PSQT, and four hashed dense heads.
         let bytes = fs::read(directory.0.join("v0.bin")).unwrap();
         let number =
             |offset| u32::from_le_bytes(bytes[offset..offset + 4].try_into().unwrap()) as usize;
-        let mut offset = 12 + number(8) + 8;
+        let header_end = 12 + number(8);
+        assert_eq!(number(header_end), 4);
+        let mut offset = header_end + 8;
         let magic = b"COMPRESSED_LEB128";
         for count in [256, 256 * FEATURE_COUNT] {
             assert_eq!(&bytes[offset..offset + magic.len()], magic);
@@ -334,17 +341,34 @@ mod tests {
             assert!(bytes[offset..offset + count].iter().all(|&b| b == 0));
             offset += count;
         }
-        assert_eq!(number(offset), 0, "PSQT bias");
-        offset += 4;
-        let psqt_end = offset + 4 * FEATURE_COUNT;
+        for _ in 0..4 {
+            assert_eq!(number(offset), 0, "PSQT bias");
+            offset += 4;
+        }
+        let psqt_end = offset + 16 * FEATURE_COUNT;
         assert!(
-            bytes[offset + 4 * BOARD_FEATURE_COUNT..psqt_end]
+            bytes[offset + 16 * BOARD_FEATURE_COUNT..psqt_end]
                 .iter()
                 .all(|&b| b == 0)
         );
-        let dense = &bytes[psqt_end + 4..];
-        assert_eq!(dense.len(), 16 * (4 + 256) + 32 * (4 + 32) + 4 + 32);
-        assert!(dense.iter().all(|&b| b == 0));
+        let head_bytes = 4 + 16 * (4 + 256) + 32 * (4 + 32) + 4 + 32;
+        assert_eq!(bytes.len() - psqt_end, 4 * head_bytes);
+        for bucket in 0..4 {
+            let start = psqt_end + bucket * head_bytes;
+            assert_eq!(number(start), 0x6333_714e);
+            assert!(bytes[start + 4..start + head_bytes].iter().all(|&b| b == 0));
+        }
+        let mut bytes = bytes;
+        let last_hash = psqt_end + 3 * head_bytes;
+        bytes[last_hash..last_hash + 4].copy_from_slice(&0x6333_71fa_u32.to_le_bytes());
+        assert!(matches!(
+            Network::decode(&bytes),
+            Err(FormatError::Hash {
+                section: "fc_hash",
+                expected: 0x6333_714e,
+                actual: 0x6333_71fa,
+            })
+        ));
     }
 
     #[test]

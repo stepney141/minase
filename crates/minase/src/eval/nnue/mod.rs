@@ -4,8 +4,8 @@
 //! Minase evaluates positions with tatara-format quantized NNUE networks in two fixed
 //! feature-set and architecture pairs:
 //!
-//! - [`LayerStackNetwork`] with [`input::FeatureSet::A`], pairing a single-bucket feature
-//!   transformer with a Piece-Square Table (PSQT) path and LEB128-compressed first-layer weights.
+//! - [`LayerStackNetwork`] with [`input::FeatureSet::A`], pairing a shared, LEB128-compressed
+//!   feature transformer with a dense head and Piece-Square Table (PSQT) per piece-count bucket.
 //! - [`SimpleNetwork`] with [`input::FeatureSet::HalfKpVm`], pairing a 72-bucket king-anchored
 //!   feature transformer with uncompressed `i16` first-layer weights.
 //!
@@ -22,7 +22,7 @@
 //! ```
 //! use minase::eval::{
 //!     self,
-//!     nnue::{LayerStackNetwork, LayerStackParameters, Network, input::FeatureSet},
+//!     nnue::{DenseParameters, LayerStackNetwork, LayerStackParameters, Network, input::FeatureSet},
 //! };
 //! use minase_core::Position;
 //!
@@ -33,14 +33,16 @@
 //!     fv_scale: 16,
 //!     ft_biases: vec![0; width],
 //!     ft_weights: vec![0; features * width],
-//!     psqt_bias: 0,
-//!     psqt_weights: vec![0; features],
-//!     l1_biases: vec![0; 16],
-//!     l1_weights: vec![0; 16 * width],
-//!     l2_biases: vec![0; 32],
-//!     l2_weights: vec![0; 32 * 30],
-//!     output_bias: 160,
-//!     output_weights: vec![0; 32],
+//!     psqt_biases: [0; 4],
+//!     psqt_weights: vec![0; features * 4],
+//!     dense: std::array::from_fn(|_| DenseParameters {
+//!         l1_biases: vec![0; 16],
+//!         l1_weights: vec![0; 16 * width],
+//!         l2_biases: vec![0; 32],
+//!         l2_weights: vec![0; 32 * 30],
+//!         output_bias: 160,
+//!         output_weights: vec![0; 32],
+//!     }),
 //! };
 //! let network = Network::LayerStack(LayerStackNetwork::new(params)?);
 //! let score = eval::evaluate(&network, &Position::initial())?;
@@ -80,7 +82,8 @@ pub(super) use network::LayerStackAccumulator;
 #[doc(hidden)]
 pub use network::test_util;
 pub use network::{
-    FormatError, LayerStackNetwork, LayerStackParameters, Network, SimpleNetwork, SimpleParameters,
+    DenseParameters, FormatError, LayerStackNetwork, LayerStackParameters, Network, SimpleNetwork,
+    SimpleParameters,
 };
 pub use stats::AccumulatorStats;
 

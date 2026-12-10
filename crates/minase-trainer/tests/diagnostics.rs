@@ -231,7 +231,8 @@ fn model(linear: &[[f32; 2]], teacher: f64, divisor: i32) -> TestModel {
     for (f, values) in linear.iter().enumerate() {
         assert_eq!(values[0], values[1]);
         let row = f / 144 * 72 + f % 144 / 12 * 6 + (f % 12).min(11 - f % 12);
-        parameters[Parameter::Psqt][row] = (f64::from(values[0]) / scale.output()) as f32;
+        parameters[Parameter::Psqt][4 * row..4 * row + 4]
+            .fill((f64::from(values[0]) / scale.output()) as f32);
     }
     TestModel { parameters, scale }
 }
@@ -651,7 +652,7 @@ fn moves_args() -> [&'static str; 9] {
 
 fn tempo_model() -> TestModel {
     let mut m = model(&vec![[0.0; 2]; FEATURE_COUNT], 1016.0, 8);
-    m.parameters[Parameter::L3Bias][0] = 0.125;
+    m.parameters[Parameter::L3Bias].fill(0.125);
     m
 }
 
@@ -878,22 +879,31 @@ fn nonlinear_model() -> TestModel {
     let w = &mut m.parameters;
     w[Parameter::FtWeights][..(ROWS - 1) * H].fill(1.0 / 1024.0);
     w[Parameter::FtBiases].fill(0.125);
-    for (row, value) in w[Parameter::Psqt][..94 * 72].iter_mut().enumerate() {
+    for (row, values) in w[Parameter::Psqt]
+        .as_chunks_mut::<4>()
+        .0
+        .iter_mut()
+        .take(94 * 72)
+        .enumerate()
+    {
         if ![11, 21].contains(&(row / 72 % 47)) {
-            *value = if row < 47 * 72 { 0.03125 } else { -0.03125 };
+            values.fill(if row < 47 * 72 { 0.03125 } else { -0.03125 });
         }
     }
-    w[Parameter::L1Weights][..H].fill(1.0 / 256.0);
     w[Parameter::L1SharedWeights][..H].fill(1.0 / 512.0);
-    w[Parameter::L1Biases][0] = 0.0625;
     w[Parameter::L1SharedBiases][0] = 0.0625;
-    w[Parameter::L1Weights][15 * H..15 * H + H / 2].fill(1.0 / 512.0);
-    w[Parameter::L1Biases][15] = 0.0625;
-    w[Parameter::L2Weights][0] = 0.5;
-    w[Parameter::L2Weights][15] = 0.25;
-    w[Parameter::L2Biases][0] = 0.125;
-    w[Parameter::L3Weights][0] = 0.5;
-    w[Parameter::L3Bias][0] = 0.0625;
+    for bucket in 0..4 {
+        let l1 = bucket * 16 * H;
+        w[Parameter::L1Weights][l1..l1 + H].fill(1.0 / 256.0);
+        w[Parameter::L1Weights][l1 + 15 * H..l1 + 15 * H + H / 2].fill(1.0 / 512.0);
+        w[Parameter::L1Biases][bucket * 16] = 0.0625;
+        w[Parameter::L1Biases][bucket * 16 + 15] = 0.0625;
+        w[Parameter::L2Weights][bucket * 32 * 30] = 0.5;
+        w[Parameter::L2Weights][bucket * 32 * 30 + 15] = 0.25;
+        w[Parameter::L2Biases][bucket * 32] = 0.125;
+        w[Parameter::L3Weights][bucket * 32] = 0.5;
+        w[Parameter::L3Bias][bucket] = 0.0625;
+    }
     m
 }
 
@@ -1010,7 +1020,9 @@ fn removal_rejects_scale_mismatch_and_empty_removals_without_report() {
     narrow.width = 2;
     narrow.ft_biases = vec![0; 2];
     narrow.ft_weights = vec![0; FEATURE_COUNT * 2];
-    narrow.l1_weights = vec![0; 16 * 2];
+    for head in &mut narrow.dense {
+        head.l1_weights = vec![0; 16 * 2];
+    }
     let narrow = minase::eval::nnue::LayerStackNetwork::new(narrow).unwrap();
     fs::write(f.path("net.bin"), narrow.encode()).unwrap();
     assert_eq!(
@@ -1153,7 +1165,8 @@ fn removals_after_captures_and_promotions_recompute_mirrored_features() {
         for (side, sign) in [(Color::Black, 1.0), (Color::White, -1.0)] {
             let base = minase::eval::features::feature_index(side, piece, square);
             let row = base / 144 * 72 + base % 144 / 12 * 6 + (base % 12).min(11 - base % 12);
-            model.parameters[Parameter::Psqt][row] = (sign * cp / 1016.0) as f32;
+            model.parameters[Parameter::Psqt][4 * row..4 * row + 4]
+                .fill((sign * cp / 1016.0) as f32);
         }
     }
     f.network("net.bin", &model);

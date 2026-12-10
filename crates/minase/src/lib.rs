@@ -17,7 +17,7 @@
 //! ```
 //! use minase::eval::{
 //!     self,
-//!     nnue::{LayerStackNetwork, LayerStackParameters, Network, input::FeatureSet},
+//!     nnue::{DenseParameters, LayerStackNetwork, LayerStackParameters, Network, input::FeatureSet},
 //! };
 //! use minase::protocol::{Engine, EngineCommand, EngineLifecycle, EngineReply};
 //! use minase_core::{Position, RuleCode, notation::sfen::SetupPosition};
@@ -38,14 +38,16 @@
 //!     fv_scale: 16,
 //!     ft_biases: vec![0; width],
 //!     ft_weights: vec![0; features * width],
-//!     psqt_bias: 0,
-//!     psqt_weights: vec![0; features],
-//!     l1_biases: vec![0; 16],
-//!     l1_weights: vec![0; 16 * width],
-//!     l2_biases: vec![0; 32],
-//!     l2_weights: vec![0; 32 * 30],
-//!     output_bias: 0,
-//!     output_weights: vec![0; 32],
+//!     psqt_biases: [0; 4],
+//!     psqt_weights: vec![0; features * 4],
+//!     dense: std::array::from_fn(|_| DenseParameters {
+//!         l1_biases: vec![0; 16],
+//!         l1_weights: vec![0; 16 * width],
+//!         l2_biases: vec![0; 32],
+//!         l2_weights: vec![0; 32 * 30],
+//!         output_bias: 0,
+//!         output_weights: vec![0; 32],
+//!     }),
 //! })?);
 //! let score = eval::evaluate(&network, engine.game().position())?;
 //! assert_eq!(score, 0);

@@ -644,3 +644,89 @@ fn cached_quiet_scores_preserve_reference_order_with_all_history_terms() {
         }
     });
 }
+
+/// 置換表から静的評価を再利用して累算器を更新しない局面でも、
+/// 静かな手のPSQT同点破りが直前局面の古い区分ではなく現在局面の駒数区分を引くことを確かめる。
+#[test]
+fn tt_static_eval_reuse_uses_current_board_bucket_for_quiet_ordering() {
+    use crate::eval::features::{FEATURE_COUNT, feature_index, mirror_feature};
+    use crate::eval::nnue::{DenseParameters, LayerStackNetwork, LayerStackParameters};
+
+    let mut pieces = vec![
+        (sq(0, 0), Color::Black, PieceKind::King),
+        (sq(11, 11), Color::White, PieceKind::King),
+        (sq(4, 4), Color::Black, PieceKind::Pawn),
+        (sq(8, 4), Color::Black, PieceKind::Pawn),
+    ];
+    // 計26枚（区分1）になるよう、他方と交差しない後方段に歩を並べる。
+    for file in 1..=11 {
+        pieces.push((sq(file, 0), Color::Black, PieceKind::Pawn));
+    }
+    for file in 0..=10 {
+        pieces.push((sq(file, 11), Color::White, PieceKind::Pawn));
+    }
+    let board = position(Color::Black, &pieces);
+    assert_eq!(board.occupied().popcount(), 26);
+    let stale_board = bare_kings();
+    assert!(stale_board.occupied().popcount() <= 25);
+
+    let pawn = PieceCode::new(Color::Black, PieceKind::Pawn).unwrap();
+    let move_a = step(sq(4, 4), sq(4, 5));
+    let move_b = step(sq(8, 4), sq(8, 5));
+    let mut psqt_weights = vec![0; FEATURE_COUNT * 4];
+    for (square, values) in [(sq(4, 5), [-500, 500, 0, 0]), (sq(8, 5), [500, -500, 0, 0])] {
+        let row = feature_index(Color::Black, pawn, square);
+        for target in [row, mirror_feature(row)] {
+            psqt_weights[target * 4..target * 4 + 4].copy_from_slice(&values);
+        }
+    }
+    let dense = DenseParameters {
+        l1_biases: vec![0; 16],
+        l1_weights: vec![0; 32],
+        l2_biases: vec![0; 32],
+        l2_weights: vec![0; 32 * 30],
+        output_bias: 0,
+        output_weights: vec![0; 32],
+    };
+    let network = Network::LayerStack(
+        LayerStackNetwork::new(LayerStackParameters {
+            width: 2,
+            fv_scale: 1,
+            ft_biases: vec![0; 2],
+            ft_weights: vec![0; FEATURE_COUNT * 2],
+            psqt_biases: [0; 4],
+            psqt_weights,
+            dense: std::array::from_fn(|_| dense.clone()),
+        })
+        .unwrap(),
+    );
+    assert_eq!(network.quiet_move_delta(&board, move_a), 500);
+    assert_eq!(network.quiet_move_delta(&board, move_b), -500);
+
+    with_network_root_searcher(&network, &board, &[], |searcher| {
+        // 先行局面のまま累算器0だけ区分0へ戻し、現在局面では静的評価をTTから再利用する。
+        searcher.evaluator.refresh_for_test(&stale_board, 0);
+        assert!(searcher.tt.store_static_eval(search_key(&board), 0, false));
+        for mv in [move_a, move_b] {
+            let mut child = board.clone();
+            child.make_move_unchecked(mv, engine_rules());
+            searcher.tt.store(
+                search_key(&child),
+                1,
+                -20,
+                None,
+                Bound::Exact,
+                None,
+                1,
+                false,
+            );
+        }
+
+        let score = searcher
+            .negamax(&mut board.clone(), 1, 0, 1, 0, false)
+            .unwrap();
+        assert_eq!(score, 20);
+        let hit = searcher.tt.probe(search_key(&board), 0).unwrap();
+        assert_eq!(hit.best_move, Some(move_a));
+    });
+}

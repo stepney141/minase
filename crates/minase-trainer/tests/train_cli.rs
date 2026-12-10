@@ -339,7 +339,7 @@ fn training_report_matches_selected_network_and_samples() {
     checkpoint.optimizer = AdamW::new(checkpoint.settings.optimizer).unwrap();
     // The two valid checkpoints have opposite scores for Black pawns
     // (own pawn state 29); removing any pawn distinguishes the two networks.
-    let own_pawns = 29 * 72..30 * 72;
+    let own_pawns = 29 * 72 * 4..30 * 72 * 4;
     checkpoint.parameters[Parameter::Psqt][own_pawns.clone()].fill(0.0625);
     checkpoint.optimizer.step = 2;
     checkpoint.write(&latest_path).unwrap();

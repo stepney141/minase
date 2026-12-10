@@ -15,7 +15,7 @@ fn cpu_batch_uses_existing_teacher_mixture_and_scale_ratio() {
     let fixture = Fixture::new(&[Position::initial(); 1]);
     let batch = fixture.batch(FeatureSet::A, &[0]);
     let mut weights = Parameters::zeros();
-    weights[Parameter::L3Bias][0] = 0.25;
+    weights[Parameter::L3Bias][3] = 0.25;
     let mut optimizer = AdamW::new(OptimizerConfig::default()).unwrap();
     let lambda = 0.7;
     let target = build_targets(&batch, &[1072.65], &[lambda]).unwrap()[0];
@@ -36,7 +36,8 @@ fn cpu_batch_uses_existing_teacher_mixture_and_scale_ratio() {
     .unwrap();
     assert!((actual - expected_loss).abs() < 1e-15);
     assert_eq!(optimizer.step, 1);
-    assert!(weights[Parameter::L3Bias][0] > 0.25);
+    assert!(weights[Parameter::L3Bias][3] > 0.25);
+    assert_eq!(&weights[Parameter::L3Bias][..3], &[0.0; 3]);
     let checkpoint = minase_trainer::nnue::layerstack::Checkpoint {
         progress: minase_trainer::nnue::train::Progress {
             completed_steps: optimizer.step,

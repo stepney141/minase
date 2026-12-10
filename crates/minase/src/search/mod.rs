@@ -18,7 +18,7 @@
 //!
 //! ```
 //! use minase::eval::nnue::input::FeatureSet;
-//! use minase::eval::nnue::{LayerStackNetwork, LayerStackParameters, Network};
+//! use minase::eval::nnue::{DenseParameters, LayerStackNetwork, LayerStackParameters, Network};
 //! use minase::search::{
 //!     DEFAULT_THREADS, HistoryTables, SearchLimits, SearchSnapshot, TranspositionTable, search,
 //! };
@@ -31,14 +31,16 @@
 //!     fv_scale: 16,
 //!     ft_biases: vec![0; width],
 //!     ft_weights: vec![0; features * width],
-//!     psqt_bias: 0,
-//!     psqt_weights: vec![0; features],
-//!     l1_biases: vec![0; 16],
-//!     l1_weights: vec![0; 16 * width],
-//!     l2_biases: vec![0; 32],
-//!     l2_weights: vec![0; 32 * 30],
-//!     output_bias: 0,
-//!     output_weights: vec![0; 32],
+//!     psqt_biases: [0; 4],
+//!     psqt_weights: vec![0; features * 4],
+//!     dense: std::array::from_fn(|_| DenseParameters {
+//!         l1_biases: vec![0; 16],
+//!         l1_weights: vec![0; 16 * width],
+//!         l2_biases: vec![0; 32],
+//!         l2_weights: vec![0; 32 * 30],
+//!         output_bias: 0,
+//!         output_weights: vec![0; 32],
+//!     }),
 //! })?);
 //!
 //! let game = Game::new(Rules::JCSA);
