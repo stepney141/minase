@@ -19,12 +19,12 @@ pub(super) fn royal_under_attack(position: &Position) -> bool {
 }
 
 /// 着手が相手の残存王駒をすべて取るかを返す(第21条第1項)。
-pub(super) fn captures_last_royal(position: &Position, mv: Move) -> bool {
+pub(in crate::search) fn captures_last_royal(position: &Position, mv: Move) -> bool {
     captured_last_royal(position, position.captured_squares(mv))
 }
 
 /// 生成済みの捕獲升から最後の王駒の捕獲を判定する。
-pub(super) fn captured_last_royal(
+pub(in crate::search) fn captured_last_royal(
     position: &Position,
     captured: [Option<minase_core::Square>; 2],
 ) -> bool {
@@ -35,7 +35,7 @@ pub(super) fn captured_last_royal(
 
 /// ノードで求めた相手の王駒集合と枚数を使い、捕獲升が残存王駒をすべて含むかを返す。
 /// 王駒が0枚なら偽とし、2枚残る場合は両方の捕獲を要求する。
-pub(super) fn captures_all_royals(
+pub(in crate::search) fn captures_all_royals(
     royals: Bitboard,
     royal_count: u32,
     captured: [Option<minase_core::Square>; 2],

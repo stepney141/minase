@@ -16,7 +16,7 @@ mod ordering;
 mod pruning;
 mod quiesce;
 mod root;
-mod royal;
+pub(in crate::search) mod royal;
 mod searcher;
 mod see;
 pub(in crate::search) mod team;

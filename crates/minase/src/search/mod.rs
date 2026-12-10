@@ -8,8 +8,9 @@
 //! [`search_on_current_thread()`] execute alpha-beta search using caller-managed
 //! [`TranspositionTable`] and [`HistoryTables`] instances. [`mate_in_three`] detects forced
 //! check-only wins within three plies using rule adjudication without depending on any search
-//! algorithm or evaluation function. Policy-value Monte Carlo tree search (`mcts`) is available
-//! when the `native` Cargo feature is enabled.
+//! algorithm or evaluation function. [`mate`] exposes the check-only mate-search API.
+//! Policy-value Monte Carlo tree search (`mcts`) is available when the `native` Cargo feature
+//! is enabled.
 //!
 //! # Example
 //!
@@ -73,6 +74,7 @@ pub(crate) mod history_test_support;
 #[cfg(feature = "native")]
 mod inference;
 mod limits;
+pub mod mate;
 pub mod mate_in_three;
 #[cfg(feature = "native")]
 pub mod mcts;
