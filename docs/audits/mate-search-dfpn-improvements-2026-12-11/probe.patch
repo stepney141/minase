@@ -1,0 +1,1220 @@
+diff --git a/crates/minase/examples/mate_probe.rs b/crates/minase/examples/mate_probe.rs
+new file mode 100644
+index 00000000..d044d950
+--- /dev/null
++++ b/crates/minase/examples/mate_probe.rs
+@@ -0,0 +1,91 @@
++//! 詰み探索の診断用。positions.csv の指定問題を max_ply と訪問数上限を変えて解き、探索量を1行ずつ出す。
++//! 環境変数 MATE_PROBE_TIME_MS を指定すると、その時間で停止フラグを立てる。
++use std::num::NonZeroU32;
++use std::sync::atomic::{AtomicBool, Ordering};
++use std::time::{Duration, Instant};
++
++use minase::search::SearchClock;
++use minase::search::mate::{MateCoreStatus, MateSolver, probe_take};
++use minase_core::notation::sfen::parse_extended_sfen;
++use minase_core::{Game, Rules};
++
++struct Wall(Instant);
++impl SearchClock for Wall {
++    fn elapsed(&self) -> Duration {
++        self.0.elapsed()
++    }
++}
++
++fn main() {
++    let args: Vec<String> = std::env::args().collect();
++    let csv = std::fs::read_to_string(&args[1]).unwrap();
++    let budget: u64 = args[2].parse().unwrap();
++    let hash: usize = args[3].parse().unwrap();
++    let plies: Vec<u32> = args[4].split(',').map(|p| p.parse().unwrap()).collect();
++    let ids: Vec<&str> = args[5..].iter().map(String::as_str).collect();
++    let time_limit = std::env::var("MATE_PROBE_TIME_MS")
++        .ok()
++        .map(|v| Duration::from_millis(v.parse().unwrap()));
++    let rules = Rules::JCSA;
++    for line in csv.lines().skip(1) {
++        let mut fields = line.splitn(3, ',');
++        let (id, limit, sfen) = (
++            fields.next().unwrap(),
++            fields.next().unwrap(),
++            fields.next().unwrap(),
++        );
++        if !ids.is_empty() && !ids.contains(&id) {
++            continue;
++        }
++        let position = parse_extended_sfen(sfen, rules.moves)
++            .unwrap()
++            .restore_position()
++            .unwrap();
++        let game = Game::from_position(rules, position);
++        for &ply in &plies {
++            let ply = if ply == 0 { limit.parse().unwrap() } else { ply };
++            let mut solver = MateSolver::new(hash).unwrap();
++            let stop = AtomicBool::new(false);
++            let clock = Wall(Instant::now());
++            let mut on_poll = |_: u32| {
++                if time_limit.is_some_and(|limit| clock.elapsed() >= limit) {
++                    stop.store(true, Ordering::Relaxed);
++                }
++            };
++            let result = solver
++                .solve_with_callbacks(
++                    &game,
++                    budget,
++                    NonZeroU32::new(ply).unwrap(),
++                    &stop,
++                    &clock,
++                    None,
++                    Some(&mut on_poll),
++                )
++                .unwrap();
++            let s = result.stats();
++            let (unique, vunique, memo_hits, memo_cyclic, tca_raises) = probe_take();
++            println!(
++                "{id} limit={limit} max_ply={ply} unique={unique} vunique={vunique} verified={:?} core={} reason={:?} visits={} nodes={} verifier={} research_nodes={} researches={} reentries={} store_failures={} contradictions={} len={} memo_hits={memo_hits} memo_cyclic={memo_cyclic} tca_raises={tca_raises} core_secs={:.2} secs={:.2}",
++                result.verified_status(),
++                match result.core_status() {
++                    MateCoreStatus::Mate(_) => "mate",
++                    MateCoreStatus::NoMate => "nomate",
++                    MateCoreStatus::Unknown => "unknown",
++                },
++                result.reason(),
++                s.visits(),
++                s.expanded_nodes(),
++                s.verifier_positions(),
++                s.research_nodes(),
++                s.researches(),
++                s.same_threshold_reentries(),
++                s.store_failures(),
++                s.contradictions(),
++                result.moves().len(),
++                s.core_duration().as_secs_f64(),
++                s.total_duration().as_secs_f64(),
++            );
++        }
++    }
++}
+diff --git a/crates/minase/src/search/mate/dfpn.rs b/crates/minase/src/search/mate/dfpn.rs
+index b7d3f631..2b9ee11f 100644
+--- a/crates/minase/src/search/mate/dfpn.rs
++++ b/crates/minase/src/search/mate/dfpn.rs
+@@ -8,15 +8,75 @@ use super::tt::{FINITE_MAX, INF, Numbers, Table, search_key};
+ use super::verifier::{Advice, Claim, Research, Work};
+ use crate::search::alphabeta::royal::captures_last_royal;
+ 
+-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
++// probe: variants switched by environment variables; with none set the search is unchanged.
++pub(super) struct Probe {
++    // child threshold pn2 + 1 + pn1 / eps_best_div (fmcs)
++    pub(super) eps_best_div: u32,
++    // child threshold pn2 + 1 + pn2 / eps_second_div (Pawlewicz and Lew)
++    pub(super) eps_second_div: u32,
++    // 1: TCA with old child md(child) <= md(node); 2: md(child) < md(node);
++    // 3: like 1, but only a position without a table entry counts as a leaf, so a position
++    // whose path-dependent claim was written back as (1, 1) keeps the raised thresholds
++    pub(super) tca: u32,
++    // 0: sum; 1: weak PN (max + open - 1); 2: fmcs (max once the sum exceeds 10,000,000)
++    pub(super) sum_mode: u32,
++    // a proof or disproof whose repetitions all refer to the node itself or below it is stored
++    // as a path-independent claim
++    pub(super) rep_depth: u32,
++    // verifier: 1 reuses every passed position; 2 only those without a repetition below;
++    // 3 also those whose repetitions refer to the position itself or below it
++    pub(super) verify_memo: u32,
++    // verifier: search a node itself when none of its moves has a known claim
++    pub(super) node_research: u32,
++    // verifier: try moves with a known claim in increasing order of the claim's depth
++    pub(super) depth_order: u32,
++}
++
++fn env_u32(name: &str) -> u32 {
++    std::env::var(name).ok().map_or(0, |v| v.parse().unwrap())
++}
++
++pub(super) static PROBE: std::sync::LazyLock<Probe> = std::sync::LazyLock::new(|| Probe {
++    eps_best_div: env_u32("MATE_EPS_BEST_DIV"),
++    eps_second_div: env_u32("MATE_EPS_SECOND_DIV"),
++    tca: env_u32("MATE_TCA"),
++    sum_mode: env_u32("MATE_SUM_MODE"),
++    rep_depth: env_u32("MATE_REP_DEPTH"),
++    verify_memo: env_u32("MATE_VERIFY_MEMO"),
++    node_research: env_u32("MATE_NODE_RESEARCH"),
++    depth_order: env_u32("MATE_DEPTH_ORDER"),
++});
++
++pub(super) static UNIQUE: std::sync::Mutex<Option<std::collections::HashSet<u64>>> =
++    std::sync::Mutex::new(None);
++// probe: MATE_PROBE_NO_UNIQUE=1 turns off the per-visit sets for timing runs.
++pub(super) static COUNT_UNIQUE: std::sync::LazyLock<bool> =
++    std::sync::LazyLock::new(|| env_u32("MATE_PROBE_NO_UNIQUE") == 0);
++pub(super) static TCA_RAISES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
++
++// probe: no position of the current line is referenced.
++const NO_REF: u32 = u32::MAX;
++
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+ struct Dependencies {
+-    repetition: bool,
++    // probe: the smallest line depth of a repeated position that the value relies on. The
++    // request's own position has depth 1 and positions before it have depth 0.
++    min_ref: u32,
+     cutoff: bool,
+ }
+ 
++impl Default for Dependencies {
++    fn default() -> Self {
++        Self {
++            min_ref: NO_REF,
++            cutoff: false,
++        }
++    }
++}
++
+ impl Dependencies {
+     fn is_path_dependent(self) -> bool {
+-        self.repetition || self.cutoff
++        self.min_ref != NO_REF || self.cutoff
+     }
+ }
+ 
+@@ -24,31 +84,36 @@ impl Dependencies {
+ struct Value {
+     numbers: Numbers,
+     dependencies: Dependencies,
++    // probe: for a claim, the number of plies of its longest line.
++    depth: u16,
+ }
+ 
+ impl Value {
+     const CUTOFF: Self = Self {
+         numbers: Numbers::DISPROVED,
+         dependencies: Dependencies {
+-            repetition: false,
++            min_ref: NO_REF,
+             cutoff: true,
+         },
++        depth: 0,
+     };
+ 
+-    fn independent(numbers: Numbers) -> Self {
++    fn independent(numbers: Numbers, depth: u16) -> Self {
+         Self {
+             numbers,
+             dependencies: Dependencies::default(),
++            depth,
+         }
+     }
+ 
+-    fn store(self, key: u64, table: &mut Table, work: &mut Work<'_, '_, '_>) {
++    fn store(self, key: u64, table: &mut Table, work: &mut Work<'_, '_, '_>, distance: u8) {
+         let numbers = if self.numbers.claim().is_some() && self.dependencies.is_path_dependent() {
+             Numbers::UNEXPANDED
+         } else {
+             self.numbers
+         };
+-        work.stats.store_failures += u64::from(table.store(key, numbers));
++        work.stats.store_failures +=
++            u64::from(table.store(key, numbers, distance, self.depth));
+     }
+ }
+ 
+@@ -71,6 +136,8 @@ impl Report {
+ struct Child {
+     mv: Move,
+     value: Value,
++    // probe (TCA): the table held this child at a distance no larger than its parent's.
++    old: bool,
+ }
+ 
+ struct Frame {
+@@ -78,24 +145,36 @@ struct Frame {
+     attacking: bool,
+     thresholds: Numbers,
+     children: Vec<Child>,
+-    excluded_path_repetition: bool,
++    excluded_min_ref: u32,
++    // probe (TCA)
++    distance: u8,
++    leaf: bool,
++    first_time: bool,
++    inc_flag: bool,
++    // probe: depth of this position on the current line; the request's position has depth 1.
++    line_depth: u32,
+ }
+ 
+ enum Step {
+     Finished(Report),
+-    Descend(usize, Numbers),
++    Descend(usize, Numbers, bool),
+ }
+ 
+ impl Frame {
+-    fn step(&self) -> Step {
++    fn step(&mut self) -> Step {
++        let probe = &*PROBE;
+         // Work in OR coordinates to use exactly the same aggregation and thresholds
+         // for both sides. In these coordinates proof is the minimized number.
+         let mut best = None;
+         let mut best_pn = INF;
+         let mut second_pn = INF;
+-        let mut dn = 0;
++        let mut dn_sum = 0;
++        let mut dn_max = 0;
++        let mut open = 0u32;
++        let mut old_unproven = false;
++        let mut max_depth = 0u16;
+         let mut dependencies = Dependencies {
+-            repetition: self.excluded_path_repetition,
++            min_ref: self.excluded_min_ref,
+             cutoff: false,
+         };
+         for (index, child) in self.children.iter().enumerate() {
+@@ -114,29 +193,87 @@ impl Frame {
+             } else {
+                 second_pn = second_pn.min(numbers.pn);
+             }
+-            dn = sum(dn, numbers.dn);
+-            dependencies.repetition |= flags.repetition;
++            dn_sum = sum(dn_sum, numbers.dn);
++            dn_max = dn_max.max(numbers.dn);
++            open += u32::from(numbers.dn != 0 && numbers.dn != INF);
++            old_unproven |= child.old && child.value.numbers.claim().is_none();
++            max_depth = max_depth.max(child.value.depth);
++            dependencies.min_ref = dependencies.min_ref.min(flags.min_ref);
+             dependencies.cutoff |= flags.cutoff;
+         }
++        // max_mode: the aggregate is the largest child, so a child must reach the node's
++        // threshold by itself.
++        let (dn, rest_is_open) = match probe.sum_mode {
++            1 if dn_max == INF => (INF, false),
++            1 if open == 0 => (0, false),
++            1 => ((dn_max + (open - 1)).min(FINITE_MAX), true),
++            2 if dn_sum != INF && dn_sum > 10_000_000 => (dn_max, false),
++            _ => (dn_sum, false),
++        };
++        let max_mode = probe.sum_mode == 2 && dn != dn_sum;
+ 
+         let numbers = Numbers { pn: best_pn, dn };
+-        let thresholds = self.thresholds.oriented(self.attacking);
++        let mut thresholds = self.thresholds.oriented(self.attacking);
++        if probe.tca != 0 {
++            if self.leaf {
++                self.inc_flag = false;
++            }
++            if old_unproven {
++                self.inc_flag = true;
++            }
++            if self.first_time && self.inc_flag && best_pn != 0 && dn != 0 {
++                let raised = Numbers {
++                    pn: thresholds.pn.max(best_pn.saturating_add(1).min(INF)),
++                    dn: thresholds.dn.max(dn.saturating_add(1).min(INF)),
++                };
++                if raised != thresholds {
++                    TCA_RAISES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
++                }
++                thresholds = raised;
++                self.thresholds = thresholds.oriented(self.attacking);
++            }
++            self.first_time = false;
++            self.leaf = false;
++        }
+         if best_pn == 0 || numbers.reaches(thresholds) {
+             let mut first_move = None;
++            let mut depth = 0;
+             if best_pn == 0 {
+-                let witness = &self.children[best.expect("a zero minimum has a witness")];
++                let mut witness = &self.children[best.expect("a zero minimum has a witness")];
++                // probe: among equally usable witnesses, keep the one with the shortest line.
++                for child in &self.children {
++                    if probe.depth_order != 0
++                        && child.value.numbers.oriented(self.attacking).pn == 0
++                        && child.value.dependencies.is_path_dependent()
++                            == witness.value.dependencies.is_path_dependent()
++                        && child.value.depth < witness.value.depth
++                    {
++                        witness = child;
++                    }
++                }
+                 dependencies = witness.value.dependencies;
+-                if self.attacking {
++                depth = witness.value.depth.saturating_add(1);
++                if self.attacking || probe.node_research != 0 {
+                     first_move = Some(witness.mv);
+                 }
+             } else if dn != 0 {
+                 // Finite estimates guide later visits; only a proof or disproof carries a path.
+                 dependencies = Dependencies::default();
++            } else if !self.children.is_empty() {
++                depth = max_depth.saturating_add(1);
++            }
++            if probe.rep_depth != 0
++                && (best_pn == 0 || dn == 0)
++                && dependencies.min_ref != NO_REF
++                && dependencies.min_ref >= self.line_depth
++            {
++                dependencies.min_ref = NO_REF;
+             }
+             return Step::Finished(Report {
+                 value: Value {
+                     numbers: numbers.oriented(self.attacking),
+                     dependencies,
++                    depth,
+                 },
+                 first_move,
+             });
+@@ -148,16 +285,31 @@ impl Frame {
+             .numbers
+             .oriented(self.attacking)
+             .dn;
++        let mut extra = 1u32;
++        if probe.eps_best_div != 0 {
++            extra = extra.saturating_add(best_pn / probe.eps_best_div);
++        }
++        if probe.eps_second_div != 0 && second_pn < INF {
++            extra = extra.saturating_add(second_pn / probe.eps_second_div);
++        }
+         let child_thresholds = Numbers {
+-            pn: thresholds.pn.min(second_pn.saturating_add(1).min(INF)),
++            pn: thresholds.pn.min(second_pn.saturating_add(extra).min(INF)),
+             // A finite threshold above the sum implies that the sum did not saturate.
+             dn: if thresholds.dn == INF {
+                 INF
++            } else if max_mode {
++                thresholds.dn
++            } else if rest_is_open {
++                thresholds.dn - (open - 1)
+             } else {
+                 thresholds.dn - (dn - child_dn)
+             },
+         };
+-        Step::Descend(best, child_thresholds.oriented(self.attacking))
++        Step::Descend(
++            best,
++            child_thresholds.oriented(self.attacking),
++            self.inc_flag,
++        )
+     }
+ }
+ 
+@@ -181,17 +333,21 @@ struct Tree<'a> {
+ 
+ impl Tree<'_> {
+     // A match in the fixed prefix is sufficient even if the key is also on the path.
+-    fn repeat(&self, position: &Position) -> Option<bool> {
++    // Returns the line depth of the repeated position, or NO_REF for the fixed prefix.
++    fn repeat(&self, position: &Position) -> Option<u32> {
+         let key = repetition_key(self.rules.repetition, position);
+         if self.fixed_history.contains(&key) {
+-            Some(false)
+-        } else if self.path.contains(&key) || self.initial_path.contains(&key) {
+-            Some(true)
++            Some(NO_REF)
++        } else if let Some(index) = self.path.iter().position(|&seen| seen == key) {
++            Some(index as u32 + 2)
++        } else if let Some(index) = self.initial_path.iter().position(|&seen| seen == key) {
++            Some(u32::from(index + 1 == self.initial_path.len()))
+         } else {
+             None
+         }
+     }
+ 
++    #[expect(clippy::too_many_arguments)]
+     fn expand(
+         &self,
+         position: &mut Position,
+@@ -200,6 +356,8 @@ impl Tree<'_> {
+         ply: u32,
+         thresholds: Numbers,
+         key: u64,
++        inc_flag: bool,
++        line_depth: u32,
+     ) -> Result<Frame, Report> {
+         let attacking = position.side_to_move() == self.attacker;
+         moves.clear();
+@@ -210,21 +368,32 @@ impl Tree<'_> {
+             .find(|&mv| captures_last_royal(position, mv))
+         {
+             return Err(Report {
+-                value: Value::independent(if attacking {
+-                    Numbers::PROVED
+-                } else {
+-                    Numbers::DISPROVED
+-                }),
++                value: Value::independent(
++                    if attacking {
++                        Numbers::PROVED
++                    } else {
++                        Numbers::DISPROVED
++                    },
++                    1,
++                ),
+                 first_move: attacking.then_some(mv),
+             });
+         }
+ 
++        let distance = (ply.min(255) as u8).min(table.distance(key).unwrap_or(u8::MAX));
+         let mut frame = Frame {
+             key,
+             attacking,
+             thresholds,
+             children: Vec::new(),
+-            excluded_path_repetition: false,
++            excluded_min_ref: NO_REF,
++            distance,
++            leaf: table
++                .lookup(key)
++                .is_none_or(|numbers| PROBE.tca != 3 && numbers == Numbers::UNEXPANDED),
++            first_time: true,
++            inc_flag,
++            line_depth,
+         };
+         let mut checks = CheckContext::default();
+         let defender = self.attacker.opposite();
+@@ -234,21 +403,23 @@ impl Tree<'_> {
+             }
+             let undo = position.make_move_unchecked(mv, self.rules.moves);
+             let royals = position.royal_pieces(defender);
++            let mut old = false;
+             let value = if !attacking && royals.popcount() == 2 {
+                 // A second defending royal is outside the approximation's search domain.
+-                Value::independent(Numbers::DISPROVED)
+-            } else if let Some(on_path) = self.repeat(position) {
++                Value::independent(Numbers::DISPROVED, 0)
++            } else if let Some(min_ref) = self.repeat(position) {
+                 if attacking || self.rules.repetition == RepetitionRule::R2 {
+-                    frame.excluded_path_repetition |= on_path;
++                    frame.excluded_min_ref = frame.excluded_min_ref.min(min_ref);
+                     position.unmake_move(undo);
+                     continue;
+                 }
+                 Value {
+                     numbers: Numbers::DISPROVED,
+                     dependencies: Dependencies {
+-                        repetition: on_path,
++                        min_ref,
+                         cutoff: false,
+                     },
++                    depth: 0,
+                 }
+             } else if !attacking
+                 && royals.into_iter().any(|royal| {
+@@ -260,21 +431,29 @@ impl Tree<'_> {
+                 if ply + 1 == self.max_ply {
+                     Value::CUTOFF
+                 } else {
+-                    Value::independent(Numbers::PROVED)
++                    Value::independent(Numbers::PROVED, 1)
+                 }
+             } else {
+                 // A normal child at the limit must enter the cutoff before seeing the table.
+-                let numbers = if ply + 1 == self.max_ply {
+-                    Numbers::UNEXPANDED
++                if ply + 1 == self.max_ply {
++                    Value::independent(Numbers::UNEXPANDED, 0)
+                 } else {
+-                    table
+-                        .lookup(search_key(position))
+-                        .unwrap_or(Numbers::UNEXPANDED)
+-                };
+-                Value::independent(numbers)
++                    let child_key = search_key(position);
++                    old = table.distance(child_key).is_some_and(|d| {
++                        if PROBE.tca == 2 {
++                            d < distance
++                        } else {
++                            d <= distance
++                        }
++                    });
++                    match table.lookup(child_key) {
++                        Some(numbers) => Value::independent(numbers, table.depth(child_key)),
++                        None => Value::independent(Numbers::UNEXPANDED, 0),
++                    }
++                }
+             };
+             position.unmake_move(undo);
+-            frame.children.push(Child { mv, value });
++            frame.children.push(Child { mv, value, old });
+         }
+         Ok(frame)
+     }
+@@ -327,6 +506,7 @@ impl<'a> Dfpn<'a> {
+         let mut stack: Vec<(Frame, Option<(usize, Undo)>)> = Vec::new();
+         let mut thresholds = Numbers::UNBOUNDED;
+         let mut descent = None;
++        let mut inc_flag = false;
+         loop {
+             let ply = request.ply + stack.len() as u32;
+             work.visit(ply)?;
+@@ -336,8 +516,9 @@ impl<'a> Dfpn<'a> {
+             work.stats.same_threshold_reentries += u64::from(*recent == visit);
+             *recent = visit;
+ 
++            let distance = ply.min(255) as u8;
+             let mut completed = if ply == tree.max_ply {
+-                Value::CUTOFF.store(key, self.table, work);
++                Value::CUTOFF.store(key, self.table, work, distance);
+                 Some((
+                     Report {
+                         value: Value::CUTOFF,
+@@ -346,18 +527,26 @@ impl<'a> Dfpn<'a> {
+                     descent,
+                 ))
+             } else if let Some(numbers) = self.table.lookup(key)
+-                && (numbers.claim().is_some() || numbers.reaches(thresholds))
++                && (numbers.claim().is_some() || (!inc_flag && numbers.reaches(thresholds)))
+                 && !(ply == 0 && numbers.claim() == Some(Claim::Proof))
++                && !(request.expand_root && stack.is_empty())
+             {
+                 Some((
+                     Report {
+-                        value: Value::independent(numbers),
++                        value: Value::independent(numbers, self.table.depth(key)),
+                         first_move: None,
+                     },
+                     descent,
+                 ))
+             } else {
+                 work.stats.expanded_nodes += 1;
++                if *COUNT_UNIQUE {
++                    UNIQUE
++                        .lock()
++                        .unwrap()
++                        .get_or_insert_with(Default::default)
++                        .insert(key);
++                }
+                 match tree.expand(
+                     &mut position,
+                     &mut self.moves,
+@@ -365,13 +554,15 @@ impl<'a> Dfpn<'a> {
+                     ply,
+                     thresholds,
+                     key,
++                    inc_flag,
++                    stack.len() as u32 + 1,
+                 ) {
+                     Ok(frame) => {
+                         stack.push((frame, descent));
+                         None
+                     }
+                     Err(report) => {
+-                        report.value.store(key, self.table, work);
++                        report.value.store(key, self.table, work, distance);
+                         Some((report, descent))
+                     }
+                 }
+@@ -388,18 +579,21 @@ impl<'a> Dfpn<'a> {
+                     stack.last_mut().expect("a child has a parent").0.children[index].value =
+                         report.value;
+                 }
+-                let frame = &stack.last().expect("an active frame remains").0;
++                let frame = &mut stack.last_mut().expect("an active frame remains").0;
+                 match frame.step() {
+                     Step::Finished(report) => {
+                         let (frame, incoming) = stack.pop().expect("the finished frame is active");
+-                        report.value.store(frame.key, self.table, work);
++                        report
++                            .value
++                            .store(frame.key, self.table, work, frame.distance);
+                         completed = Some((report, incoming));
+                     }
+-                    Step::Descend(index, limits) => {
++                    Step::Descend(index, limits, flag) => {
+                         let undo =
+                             position.make_move_unchecked(frame.children[index].mv, rules.moves);
+                         tree.path.push(repetition_key(rules.repetition, &position));
+                         thresholds = limits;
++                        inc_flag = flag;
+                         descent = Some((index, undo));
+                         break;
+                     }
+@@ -410,19 +604,35 @@ impl<'a> Dfpn<'a> {
+ }
+ 
+ impl Advice for Dfpn<'_> {
+-    fn lookup(&mut self, position: &Position, mv: Move) -> Option<Claim> {
++    fn lookup(&mut self, position: &Position, mv: Move) -> Option<(Claim, u16)> {
+         let defending = position.side_to_move() != self.attacker;
+         if defending && captures_last_royal(position, mv) {
+-            return Some(Claim::Disproof);
++            return Some((Claim::Disproof, 1));
+         }
+         let mut child = position.clone();
+         child.make_move_unchecked(mv, self.move_rules);
+-        self.table.lookup(search_key(&child))?.claim()
++        let key = search_key(&child);
++        Some((self.table.lookup(key)?.claim()?, self.table.depth(key)))
+     }
+ 
+     fn research(&mut self, request: Research<'_>, work: &mut Work<'_, '_, '_>) -> Option<Claim> {
+         self.search(request, work).ok()?.claim()
+     }
++
++    fn research_node(
++        &mut self,
++        request: Research<'_>,
++        work: &mut Work<'_, '_, '_>,
++    ) -> Option<(Claim, Option<Move>)> {
++        let report = self.search(request, work).ok()?;
++        Some((report.claim()?, report.first_move))
++    }
++
++    fn debug_numbers(&mut self, position: &Position) -> Option<(u32, u32)> {
++        self.table
++            .lookup(search_key(position))
++            .map(|numbers| (numbers.pn, numbers.dn))
++    }
+ }
+ 
+ #[cfg(test)]
+diff --git a/crates/minase/src/search/mate/mod.rs b/crates/minase/src/search/mate/mod.rs
+index 2bca39d3..6b93a272 100644
+--- a/crates/minase/src/search/mate/mod.rs
++++ b/crates/minase/src/search/mate/mod.rs
+@@ -51,6 +51,19 @@ mod error;
+ mod tt;
+ mod verifier;
+ 
++/// probe: unique core expansions, unique verifier positions, memo hits, memo cycle flag, and
++/// TCA threshold raises since the last call.
++pub fn probe_take() -> (usize, usize, u64, u64, u64) {
++    use std::sync::atomic::Ordering::Relaxed;
++    (
++        dfpn::UNIQUE.lock().unwrap().take().map_or(0, |set| set.len()),
++        verifier::VUNIQUE.lock().unwrap().take().map_or(0, |set| set.len()),
++        verifier::MEMO_HITS.swap(0, Relaxed),
++        verifier::MEMO_CYCLIC.swap(0, Relaxed),
++        dfpn::TCA_RAISES.swap(0, Relaxed),
++    )
++}
++
+ pub use error::{MateSolveError, MateSolverError};
+ 
+ use std::num::NonZeroU32;
+@@ -492,6 +505,7 @@ impl MateSolver {
+                 ply: 0,
+                 max_ply,
+                 root_history_len: game.repetition_key_history().len(),
++                expand_root: false,
+             },
+             &mut work,
+         );
+diff --git a/crates/minase/src/search/mate/tt.rs b/crates/minase/src/search/mate/tt.rs
+index a96199eb..6d104d05 100644
+--- a/crates/minase/src/search/mate/tt.rs
++++ b/crates/minase/src/search/mate/tt.rs
+@@ -63,6 +63,10 @@ impl Entry {
+ 
+ pub(super) struct Table {
+     entries: Vec<Entry>,
++    // probe: minimum distance from the root per slot, valid while the slot's tag matches.
++    distances: Vec<u8>,
++    // probe: plies of the longest line of a stored claim, valid while the slot's tag matches.
++    depths: Vec<u16>,
+     mask: usize,
+     generation: u16,
+ }
+@@ -77,6 +81,8 @@ impl Table {
+         entries.resize(count, Entry::EMPTY);
+         Ok(Self {
+             entries,
++            distances: vec![u8::MAX; count],
++            depths: vec![0; count],
+             mask: count - 1,
+             generation: 0,
+         })
+@@ -96,11 +102,29 @@ impl Table {
+         (self.generation != 0 && entry.tag == self.tag(key)).then_some(entry.numbers)
+     }
+ 
++    // probe: the recorded minimum distance of a stored key.
++    pub(super) fn distance(&self, key: u64) -> Option<u8> {
++        let index = key as usize & self.mask;
++        (self.generation != 0 && self.entries[index].tag == self.tag(key))
++            .then_some(self.distances[index])
++    }
++
++    // probe: the recorded depth of a stored claim.
++    pub(super) fn depth(&self, key: u64) -> u16 {
++        let index = key as usize & self.mask;
++        if self.generation != 0 && self.entries[index].tag == self.tag(key) {
++            self.depths[index]
++        } else {
++            0
++        }
++    }
++
+     // Returns true only when a solved value was lost to another current solved key.
+-    pub(super) fn store(&mut self, key: u64, numbers: Numbers) -> bool {
++    pub(super) fn store(&mut self, key: u64, numbers: Numbers, distance: u8, depth: u16) -> bool {
+         debug_assert!(self.generation != 0);
+         let tag = self.tag(key);
+-        let entry = &mut self.entries[key as usize & self.mask];
++        let index = key as usize & self.mask;
++        let entry = &mut self.entries[index];
+         if entry.tag as u16 == self.generation && entry.numbers.claim().is_some() {
+             if numbers.claim().is_none() {
+                 return false;
+@@ -109,6 +133,18 @@ impl Table {
+                 return true;
+             }
+         }
++        let same = entry.tag == tag;
++        self.distances[index] = if same {
++            self.distances[index].min(distance)
++        } else {
++            distance
++        };
++        // A claim that is proved again keeps its shortest line.
++        self.depths[index] = if same && entry.numbers.claim().is_some() {
++            self.depths[index].min(depth)
++        } else {
++            depth
++        };
+         *entry = Entry { tag, numbers };
+         false
+     }
+diff --git a/crates/minase/src/search/mate/verifier.rs b/crates/minase/src/search/mate/verifier.rs
+index a78399c4..e8b76720 100644
+--- a/crates/minase/src/search/mate/verifier.rs
++++ b/crates/minase/src/search/mate/verifier.rs
+@@ -68,15 +68,112 @@ pub(super) struct Research<'a> {
+     pub(super) max_ply: u32,
+     // Length of the original history including its root; that last key starts the path.
+     pub(super) root_history_len: usize,
++    // probe: expand the request's own position even if the table already holds its claim.
++    pub(super) expand_root: bool,
+ }
+ 
+ pub(super) trait Advice {
+     // Missing and unresolved entries both return None and get the same treatment.
+-    fn lookup(&mut self, position: &Position, mv: Move) -> Option<Claim>;
++    // probe: the claim comes with the number of plies of its longest line.
++    fn lookup(&mut self, position: &Position, mv: Move) -> Option<(Claim, u16)>;
+ 
+     // Work::limit already includes the sub-budget. Charge visits through Work::visit, and
+     // update the core counters normally. Return None if no claim was established.
+     fn research(&mut self, request: Research<'_>, work: &mut Work<'_, '_, '_>) -> Option<Claim>;
++
++    // probe: like research, and also returns the move that establishes the claim.
++    fn research_node(
++        &mut self,
++        request: Research<'_>,
++        work: &mut Work<'_, '_, '_>,
++    ) -> Option<(Claim, Option<Move>)>;
++
++    // probe: the table's numbers for a position.
++    fn debug_numbers(&mut self, position: &Position) -> Option<(u32, u32)>;
++}
++
++// probe: when a node where one move suffices has no move with a known claim, search the node
++// itself once instead of each move with a split budget.
++fn node_research(
++    tree: &Tree,
++    frame: &mut Frame,
++    ply: u32,
++    work: &mut Work<'_, '_, '_>,
++    advice: Option<&mut dyn Advice>,
++) {
++    let Some(advice) = advice else { return };
++    if super::dfpn::PROBE.node_research == 0
++        || !frame.advised
++        || frame.research_remaining == 0
++        || frame
++            .candidates
++            .iter()
++            .any(|candidate| matches!(candidate.stage, Stage::Known | Stage::Capture))
++    {
++        return;
++    }
++    let sub_budget = (work.limit - work.stats.visits) / 2;
++    if sub_budget == 0 || work.interruption().is_some() {
++        return;
++    }
++    let limit = work.limit;
++    work.limit = work.stats.visits + sub_budget;
++    work.stats.researches += 1;
++    let started = work.clock.elapsed();
++    let expanded = work.stats.expanded_nodes;
++    let found = advice.research_node(
++        Research {
++            game: &frame.game,
++            attacker: tree.attacker,
++            ply,
++            max_ply: tree.max_ply,
++            root_history_len: tree.root_history_len,
++            expand_root: true,
++        },
++        work,
++    );
++    work.stats.research_duration += work.clock.elapsed().saturating_sub(started);
++    work.stats.research_nodes += work.stats.expanded_nodes - expanded;
++    work.limit = limit;
++    if std::env::var_os("MATE_TRACE_RESEARCH").is_some() {
++        let own = advice.debug_numbers(frame.game.position());
++        let kids: Vec<_> = frame
++            .candidates
++            .iter()
++            .map(|candidate| {
++                let mut child = frame.game.position().clone();
++                child.make_move_unchecked(candidate.mv, frame.game.rules().moves);
++                advice.debug_numbers(&child)
++            })
++            .collect();
++        eprintln!(
++            "node_research ply={ply} asserted={} repeats={} hist={} nodes={} found={:?} own_before_or_after={own:?} kids={kids:?}",
++            frame.asserted,
++            repeats_earlier(&frame.game),
++            frame.game.repetition_key_history().len(),
++            work.stats.expanded_nodes - expanded,
++            found.map(|(claim, mv)| (claim, mv.is_some())),
++        );
++    }
++    if let Some((claim, Some(mv))) = found
++        && claim == tree.claim
++        && let Some(candidate) = frame
++            .candidates
++            .iter_mut()
++            .find(|candidate| candidate.mv == mv && candidate.stage == Stage::Research)
++    {
++        candidate.stage = Stage::Known;
++        frame.research_remaining -= 1;
++    }
++}
++
++// probe: the history index of the first earlier occurrence of the game's current position,
++// or usize::MAX if the position is new.
++fn repeats_earlier(game: &Game) -> usize {
++    game.repetition_key_history()
++        .split_last()
++        .and_then(|(key, earlier)| earlier.iter().position(|seen| seen == key))
++        .unwrap_or(usize::MAX)
+ }
+ 
+ #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+@@ -160,6 +257,7 @@ struct Candidate {
+     mv: Move,
+     stage: Stage,
+     prepared: Option<(Box<Game>, Option<MateReason>)>,
++    depth: u16,
+ }
+ 
+ struct Frame {
+@@ -176,9 +274,22 @@ struct Frame {
+     research_remaining: u64,
+     rejection: Option<(Failure, bool)>,
+     incomplete: Option<Failure>,
++    // probe: this position or one below it repeats an earlier position of its line.
++    min_ref: usize,
+ }
+ 
+ impl Frame {
++    // probe: whether a passed verdict of this frame may be reused, and the reference that its
++    // parent inherits.
++    fn settle(&self, memo_mode: u32) -> (bool, usize) {
++        let own = self.game.repetition_key_history().len() - 1;
++        match memo_mode {
++            1 => (true, self.min_ref),
++            3 if self.min_ref >= own => (true, usize::MAX),
++            _ => (self.min_ref == usize::MAX, self.min_ref),
++        }
++    }
++
+     fn next(&mut self) -> Option<(usize, Move, Stage)> {
+         loop {
+             while let Some(candidate) = self.candidates.get(self.cursor) {
+@@ -300,10 +411,11 @@ impl Tree {
+ 
+         let mut research_remaining = 0;
+         let mut advice = advice.filter(|_| one_suffices);
+-        let candidates: Vec<_> = legal
++        let mut candidates: Vec<_> = legal
+             .into_iter()
+             .filter_map(|mv| {
+                 let capture = classify(mv)?;
++                let mut depth = 0;
+                 let stage = if capture {
+                     Stage::Capture
+                 } else if let Some(advice) = advice
+@@ -311,7 +423,10 @@ impl Tree {
+                     .filter(|_| work.interruption().is_none())
+                 {
+                     match advice.lookup(position, mv) {
+-                        Some(claim) if claim == self.claim => Stage::Known,
++                        Some((claim, known)) if claim == self.claim => {
++                            depth = known;
++                            Stage::Known
++                        }
+                         Some(_) => Stage::Direct,
+                         None => {
+                             research_remaining += 1;
+@@ -325,10 +440,16 @@ impl Tree {
+                     mv,
+                     stage,
+                     prepared: None,
++                    depth,
+                 })
+             })
+             .collect();
++        if advice.is_some() && super::dfpn::PROBE.depth_order != 0 {
++            // Only nodes where one move suffices are advised, so the order is free there.
++            candidates.sort_by_key(|candidate| candidate.depth);
++        }
+         let remaining = candidates.len();
++        let min_ref = repeats_earlier(&game);
+         Frame {
+             game,
+             approximation,
+@@ -349,6 +470,7 @@ impl Tree {
+             research_remaining,
+             rejection: None,
+             incomplete: None,
++            min_ref,
+         }
+     }
+ 
+@@ -417,6 +539,12 @@ impl Tree {
+                         }
+                         GameResult::Win { .. } => {}
+                     }
++                    if std::env::var_os("MATE_TRACE_LEAF").is_some() {
++                        eprintln!(
++                            "leaf_reject ply={ply} result={result:?} sfen={}",
++                            minase_core::notation::sfen::to_sfen(position)
++                        );
++                    }
+                     Some(Outcome::reject(position, approximation))
+                 }
+             }
+@@ -496,7 +624,13 @@ pub(super) fn verify(
+         root_history_len: game.repetition_key_history().len(),
+     };
+     let mut line = Vec::new();
+-    let root = tree.frame(
++    // probe: positions whose subtree passed, and the edges to passed children.
++    let memo_enabled = super::dfpn::PROBE.verify_memo != 0;
++    let memo_mode = super::dfpn::PROBE.verify_memo;
++    let mut memo: std::collections::HashSet<u64> = std::collections::HashSet::new();
++    let mut edges: Vec<(u64, u64)> = Vec::new();
++    let vkey = |position: &Position| position.zobrist() ^ position.rights_zobrist();
++    let mut root = tree.frame(
+         Box::new(game.clone()),
+         None,
+         true,
+@@ -504,6 +638,13 @@ pub(super) fn verify(
+         work,
+         advice.as_mut().map(|entry| &mut **entry as &mut dyn Advice),
+     );
++    node_research(
++        &tree,
++        &mut root,
++        0,
++        work,
++        advice.as_mut().map(|entry| &mut **entry as &mut dyn Advice),
++    );
+     // Child positions are charged when their incoming move is played. A root with
+     // no candidates has no such move, so charge its confirmation here.
+     let (mut stack, mut completed) = if root.candidates.is_empty() {
+@@ -516,28 +657,59 @@ pub(super) fn verify(
+             }
+             Err(reason) => Outcome::incomplete(root.game.position(), reason),
+         };
+-        (Vec::new(), Some(verdict))
++        (Vec::new(), Some((verdict, 0, usize::MAX)))
+     } else {
+         (vec![root], None)
+     };
+     let outcome = loop {
+         let ply = stack.len() as u32;
+         let Some(frame) = stack.last_mut() else {
+-            break completed.expect("the root frame produced a verdict before it was removed");
++            break completed
++                .expect("the root frame produced a verdict before it was removed")
++                .0;
+         };
+-        if let Some(child) = completed.take()
+-            && let Some(mut verdict) = frame.observe(child)
+-        {
+-            verdict.record(frame.asserted, work);
+-            stack.pop();
+-            completed = Some(verdict);
+-            continue;
++        if let Some((child, child_key, child_min_ref)) = completed.take() {
++            frame.min_ref = frame.min_ref.min(child_min_ref);
++            if frame.asserted
++                && !matches!(child, Outcome::Passed)
++                && std::env::var_os("MATE_TRACE_FAIL").is_some()
++            {
++                let (kind, failure) = match child {
++                    Outcome::Rejected { failure, .. } => ("rejected", failure),
++                    Outcome::Incomplete(failure) => ("incomplete", failure),
++                    Outcome::Passed => unreachable!(),
++                };
++                eprintln!(
++                    "asserted_child_failed ply={ply} one_suffices={} {kind} reason={:?} visits={}",
++                    frame.one_suffices, failure.reason, work.stats.visits
++                );
++            }
++            if memo_enabled && matches!(child, Outcome::Passed) {
++                edges.push((vkey(frame.game.position()), child_key));
++            }
++            if let Some(mut verdict) = frame.observe(child) {
++                verdict.record(frame.asserted, work);
++                let key = vkey(frame.game.position());
++                let (reusable, min_ref) = frame.settle(memo_mode);
++                if memo_enabled && matches!(verdict, Outcome::Passed) && reusable
++                {
++                    memo.insert(key);
++                }
++                stack.pop();
++                completed = Some((verdict, key, min_ref));
++                continue;
++            }
+         }
+         if frame.remaining == 0 {
+             let mut verdict = frame.finish();
+             verdict.record(frame.asserted, work);
++            let key = vkey(frame.game.position());
++            let (reusable, min_ref) = frame.settle(memo_mode);
++            if memo_enabled && matches!(verdict, Outcome::Passed) && reusable {
++                memo.insert(key);
++            }
+             stack.pop();
+-            completed = Some(verdict);
++            completed = Some((verdict, key, min_ref));
+             continue;
+         }
+         if let Some(reason) = work.interruption() {
+@@ -546,7 +718,7 @@ pub(super) fn verify(
+             continue;
+         }
+         let (index, mv, stage) = frame.next().expect("each remaining candidate has a stage");
+-        let (child, leaf, approximation) =
++        let (child, mut leaf, approximation) =
+             if let Some((child, approximation)) = frame.candidates[index].prepared.take() {
+                 (child, None, approximation)
+             } else {
+@@ -558,6 +730,13 @@ pub(super) fn verify(
+                 work.stats.verifier_positions += 1;
+                 let mut child = Box::new((*frame.game).clone());
+                 let (leaf, approximation) = if child.play(mv).is_ok() {
++                    if *super::dfpn::COUNT_UNIQUE {
++                        VUNIQUE
++                            .lock()
++                            .unwrap()
++                            .get_or_insert_with(Default::default)
++                            .insert(vkey(child.position()));
++                    }
+                     tree.leaf(&child, ply, frame.approximation)
+                 } else {
+                     // The referee rejected a move from its own legal set, not an approximation.
+@@ -565,6 +744,17 @@ pub(super) fn verify(
+                 };
+                 (child, leaf, approximation)
+             };
++        // probe: a passed position off the reported line is not replayed again.
++        let child_min_ref = repeats_earlier(&child);
++        if memo_enabled
++            && leaf.is_none()
++            && !(memo_mode != 1 && child_min_ref != usize::MAX)
++            && !(frame.line_prefix.is_some() && (frame.one_suffices || index == 0))
++            && memo.contains(&vkey(child.position()))
++        {
++            MEMO_HITS.fetch_add(1, Ordering::Relaxed);
++            leaf = Some(Outcome::Passed);
++        }
+         let mut asserted = (!frame.one_suffices && frame.asserted) || stage == Stage::Known;
+         if stage == Stage::Research {
+             let remaining_candidates = frame.research_remaining;
+@@ -587,6 +777,7 @@ pub(super) fn verify(
+                             ply,
+                             max_ply,
+                             root_history_len: tree.root_history_len,
++                            expand_root: false,
+                         },
+                         work,
+                     ) == Some(claim);
+@@ -614,18 +805,32 @@ pub(super) fn verify(
+                 verdict = Outcome::incomplete(child.position(), MateReason::Stopped);
+             }
+             verdict.record(asserted, work);
+-            completed = Some(verdict);
++            completed = Some((verdict, vkey(child.position()), child_min_ref));
+         } else {
+-            stack.push(tree.frame(
++            let mut next = tree.frame(
+                 child,
+                 approximation,
+                 asserted,
+                 prefix.map(|prefix| prefix + 1),
+                 work,
+                 advice.as_mut().map(|entry| &mut **entry as &mut dyn Advice),
+-            ));
++            );
++            node_research(
++                &tree,
++                &mut next,
++                ply,
++                work,
++                advice.as_mut().map(|entry| &mut **entry as &mut dyn Advice),
++            );
++            stack.push(next);
+         }
+     };
++    if memo_enabled
++        && matches!(outcome, Outcome::Passed)
++        && memo_is_unsound(&edges, vkey(game.position()), game.repetition_key_history())
++    {
++        MEMO_CYCLIC.fetch_add(1, Ordering::Relaxed);
++    }
+ 
+     let research_duration = work.stats.research_duration - prior_research;
+     work.stats.verify_duration += work
+@@ -640,5 +845,47 @@ pub(super) fn verify(
+     }
+ }
+ 
++pub(super) static VUNIQUE: std::sync::Mutex<Option<std::collections::HashSet<u64>>> =
++    std::sync::Mutex::new(None);
++pub(super) static MEMO_HITS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
++pub(super) static MEMO_CYCLIC: std::sync::atomic::AtomicU64 =
++    std::sync::atomic::AtomicU64::new(0);
++
++// probe: reusing a passed position is valid only if no line through the passed graph repeats a
++// position, so report a cycle among the passed edges or a position from the earlier history.
++fn memo_is_unsound(edges: &[(u64, u64)], root: u64, history: &[u64]) -> bool {
++    use std::collections::HashMap;
++    let mut children: HashMap<u64, Vec<u64>> = HashMap::new();
++    for &(parent, child) in edges {
++        children.entry(parent).or_default().push(child);
++    }
++    let earlier = &history[..history.len() - 1];
++    // 1: on the current path, 2: finished
++    let mut state: HashMap<u64, u8> = HashMap::new();
++    let mut stack = vec![(root, 0usize)];
++    state.insert(root, 1);
++    while let Some((node, next)) = stack.last_mut() {
++        let node = *node;
++        let Some(&child) = children.get(&node).and_then(|list| list.get(*next)) else {
++            state.insert(node, 2);
++            stack.pop();
++            continue;
++        };
++        *next += 1;
++        match state.get(&child) {
++            Some(1) => return true,
++            Some(_) => {}
++            None => {
++                if earlier.contains(&child) {
++                    return true;
++                }
++                state.insert(child, 1);
++                stack.push((child, 0));
++            }
++        }
++    }
++    false
++}
++
+ #[cfg(test)]
+ mod tests;

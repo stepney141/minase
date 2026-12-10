@@ -1,0 +1,24 @@
+kh24  first: asserted_child_failed ply=22 one_suffices=true incomplete reason=TwoRoyals visits=1128243
+kh24  count=51 one_suffices=false incomplete reason=NodeBudget
+kh24  count=51 one_suffices=true incomplete reason=NodeBudget
+kh24  count=209707 one_suffices=true incomplete reason=TwoRoyals
+kh24 limit=41 max_ply=255 unique=619554 vunique=2186 verified=Unknown core=nomate reason=Some(NodeBudget) visits=3000000 nodes=1534852 verifier=1465141 research_nodes=419585 researches=407693 reentries=407325 store_failures=10575 contradictions=0 len=0 memo_hits=0 memo_cyclic=0 tca_raises=0 core_secs=48.17 secs=84.27
+kh69  first: asserted_child_failed ply=2 one_suffices=true incomplete reason=TwoRoyals visits=11
+kh69  count=119003 one_suffices=false incomplete reason=MaxPly
+kh69  count=535 one_suffices=true incomplete reason=MaxPly
+kh69  count=126 one_suffices=false incomplete reason=NodeBudget
+kh69  count=125 one_suffices=true incomplete reason=NodeBudget
+kh69  count=692 one_suffices=true incomplete reason=TwoRoyals
+kh69  count=9122 one_suffices=true rejected reason=ApproxRepetition
+kh69 limit=31 max_ply=255 unique=97808 vunique=305150 verified=Unknown core=nomate reason=Some(NodeBudget) visits=3000000 nodes=107681 verifier=2774438 research_nodes=107673 researches=106103 reentries=34356 store_failures=543 contradictions=0 len=0 memo_hits=0 memo_cyclic=0 tca_raises=0 core_secs=0.00 secs=5.60
+sm45 MATE_REP_DEPTH=1 MATE_VERIFY_MEMO=3 first: asserted_child_failed ply=16 one_suffices=true incomplete reason=TwoRoyals visits=2059337
+sm45 MATE_REP_DEPTH=1 MATE_VERIFY_MEMO=3 count=3639 one_suffices=true incomplete reason=TwoRoyals
+sm45 MATE_REP_DEPTH=1 MATE_VERIFY_MEMO=3 count=26 one_suffices=false incomplete reason=TwoRoyals
+sm45 MATE_REP_DEPTH=1 MATE_VERIFY_MEMO=3 count=2797 one_suffices=false incomplete reason=MaxPly
+sm45 MATE_REP_DEPTH=1 MATE_VERIFY_MEMO=3 count=264 one_suffices=true incomplete reason=MaxPly
+sm45 MATE_REP_DEPTH=1 MATE_VERIFY_MEMO=3 count=2717 one_suffices=true rejected reason=Contradiction
+sm45 MATE_REP_DEPTH=1 MATE_VERIFY_MEMO=3 count=54 one_suffices=false rejected reason=ApproxRepetition
+sm45 MATE_REP_DEPTH=1 MATE_VERIFY_MEMO=3 count=1 one_suffices=true rejected reason=ApproxRepetition
+sm45 MATE_REP_DEPTH=1 MATE_VERIFY_MEMO=3 count=21 one_suffices=true incomplete reason=NodeBudget
+sm45 MATE_REP_DEPTH=1 MATE_VERIFY_MEMO=3 count=22 one_suffices=false incomplete reason=NodeBudget
+sm45 limit=21 max_ply=255 unique=769493 vunique=475657 verified=Unknown core=nomate reason=Some(NodeBudget) visits=3000000 nodes=1461614 verifier=1535322 research_nodes=183234 researches=169974 reentries=107854 store_failures=1288 contradictions=0 len=0 memo_hits=367116 memo_cyclic=0 tca_raises=0 core_secs=29.14 secs=41.65

@@ -1,0 +1,14 @@
+kh23 leaf_reject ply=23 result=Win { winner: White, reason: Repetition }
+kh23 asserted_child_failed ply=23 one_suffices=true rejected reason=ApproxImmediateWin visits=9411
+kh48 leaf_reject ply=25 result=Win { winner: White, reason: Repetition }
+kh48 asserted_child_failed ply=25 one_suffices=true rejected reason=ApproxImmediateWin visits=70555
+kh55 leaf_reject ply=31 result=Win { winner: White, reason: Repetition }
+kh55 asserted_child_failed ply=31 one_suffices=true rejected reason=ApproxImmediateWin visits=46782
+sm25 leaf_reject ply=23 result=Win { winner: White, reason: Repetition }
+sm25 asserted_child_failed ply=23 one_suffices=true rejected reason=ApproxImmediateWin visits=16358
+sns01 leaf_reject ply=23 result=Win { winner: White, reason: Repetition }
+sns01 asserted_child_failed ply=23 one_suffices=true rejected reason=ApproxImmediateWin visits=40200
+sns14 leaf_reject ply=27 result=Win { winner: White, reason: Repetition }
+sns14 asserted_child_failed ply=27 one_suffices=true rejected reason=ApproxImmediateWin visits=43777
+sns30 leaf_reject ply=23 result=Win { winner: White, reason: Repetition }
+sns30 asserted_child_failed ply=23 one_suffices=true rejected reason=ApproxImmediateWin visits=9350
