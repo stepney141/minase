@@ -44,7 +44,7 @@ export default function (pi: ExtensionAPI): void {
 			if (event.toolName === "write" && PLAN_FILE.test(abs) && !fs.existsSync(abs) && !leadSpawned(ctx)) {
 				return {
 					block: true,
-					reason: `新しい計画書 ${abs} を起案する前に、このセッションで lead に調査範囲と判断すべき問いを渡し、analyst との議論を依頼する。`,
+					reason: `新しい計画書 ${abs} を起案する前に、このセッションで lead に調査範囲と判断すべき問いを渡し、分析者との議論を依頼する。`,
 				};
 			}
 		}
