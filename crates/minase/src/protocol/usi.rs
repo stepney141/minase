@@ -20,7 +20,7 @@
 //! | `nn-fixture out <path>` | (`native` feature, non-local sessions) Writes a 288-position JSON Lines fixture without requiring rules or network preparation, then prints a summary and `end`. |
 //! | `nn-eval out <path>` | (`native` feature, non-local sessions) Evaluates the 288 fixture positions with the prepared MCTS evaluator, writes JSON output, and prints elapsed time and `end`. |
 //! | `random-play [games <N>] [seed <S>] [game <K>] [max-ply <N>] [verify-all] [verbose]` | (`native` feature, non-local sessions) Runs independent random playouts under the last accepted rules and prints results followed by `end`. |
-//! | `go` containing `mate` | Emits `checkmate notimplemented`. |
+//! | `go mate <ms>\|infinite [nodes <N>]` | Starts a check-only mate search, returning [`IdleAction::StartMate`] when driven directly. The optional visit budget may precede the `mate` pair. |
 //! | Any other `go` | Parses time controls and limits and starts a search (returning [`IdleAction::Start`] when driven directly). |
 //! | `quit` | Terminates the session without output. |
 //! | `debug`, `register`, `stop` | Ignored while idle without output. |
@@ -39,6 +39,17 @@
 //! USI defines no standard unsolicited game-over adjudication message, the adapter never emits
 //! spontaneous adjudication lines and does not apply searched moves to its internal [`Engine`].
 //!
+//! `go mate` checks for `RuleSet`, an active game and synchronized position, valid arguments,
+//! and completed `isready` preparation, in that order. Both numeric limits must be positive
+//! integers. Only the `mate` and optional `nodes` pairs are accepted. Changing evaluation
+//! settings in a way that invalidates preparation requires another `isready`.
+//!
+//! A completed request emits `info string mate-stats` immediately before `checkmate`, never
+//! `bestmove`. A verified mate returns the move sequence, and a verified no-mate result returns
+//! `nomate` after explaining that the search considered only checks and captures of the last
+//! royal. Unverified results and unsupported positions return `timeout` with a reason in the
+//! statistics line. The visit budget applies to search and verification combined.
+//!
 //! # MultiPV
 //!
 //! `MultiPV` accepts values from `1` through `35,856` and snapshots the active value when `go` is
@@ -50,14 +61,17 @@
 //!
 //! # Commands During Search
 //!
-//! While a search is active, `stop` stops the search and emits `bestmove`, whereas `gameover` and
-//! `quit` stop the search, discard its result without emitting `bestmove`, and queue themselves to
-//! run after the searcher returns. A second `go` is rejected immediately with
-//! `info string error: go is already running`, and `ponderhit` releases an active or completed
-//! ponder search. All other commands (including `isready`, `setoption`, and `position`) are queued
-//! and processed in arrival order once the search finishes. When the input stream closes, finite
-//! searches complete and emit `bestmove`, whereas `go infinite` and `go ponder` searches that
-//! withhold results are discarded.
+//! During ordinary search, `stop` requests `bestmove`, and `ponderhit` releases an active or
+//! completed ponder search. During mate search, `stop` requests `checkmate`, `ponderhit` is
+//! rejected, and a natural completion is reported immediately, even for `go mate infinite`.
+//! During either search, `gameover` and `quit` cancel the search without reporting its result
+//! and are queued until the search has been reclaimed. A second `go` is rejected with
+//! `info string error: go is already running`. All other commands are deferred in arrival order.
+//!
+//! On input closure, ordinary finite searches and mate searches with a time or visit limit
+//! run to completion. Ordinary `go infinite` and `go ponder` searches are discarded. A
+//! `go mate infinite` without a visit limit is discarded only if it is still running after
+//! checking for completion.
 
 // 診断のコマンドと未知コマンドの扱いの理由は docs/adr/show-position-evaluation-and-tt-as-usi-commands.md にある。
 // position startpos が中将棋の初期局面を指す接続の根拠は docs/research/protocols/usi-lishogi.md の「lishogi-botブリッジ」にある。
@@ -68,6 +82,9 @@ mod channel;
 #[cfg(feature = "native")]
 mod diagnostics;
 pub mod local;
+mod mate;
+
+pub use mate::{MateRequest, MateSearchError};
 
 use std::collections::VecDeque;
 use std::fmt;
@@ -124,6 +141,7 @@ pub struct UsiProtocol {
     local: bool,
     /// 最後の`position`コマンドが受理され、局面が同期済みかどうか。
     position_synchronized: bool,
+    isready_completed: bool,
     /// 最後に受理した`position`の開始局面と着手のトークン列。
     accepted_position: Option<AcceptedPosition>,
     /// 次に開始する探索へ割り当てる識別子。
@@ -195,6 +213,12 @@ enum ActiveSearch {
         context: SearchContext,
         end: SearchEnd,
     },
+    /// 詰み探索の実行中。完了後は結果を保留しない。
+    RunningMate {
+        id: u64,
+        unbounded: bool,
+        end: SearchEnd,
+    },
     /// 無限探索または先読みが完了し、停止または的中まで結果を保留する状態。
     AwaitingStop {
         /// 探索の局面と設定。
@@ -229,6 +253,8 @@ pub enum IdleAction {
     Continue,
     /// Start a search using the loaned searcher and inputs in [`SearchRequest`].
     Start(SearchRequest),
+    /// Start a mate search with [`MateRequest`] without lending out the normal searcher.
+    StartMate(MateRequest),
     /// Terminate the USI session.
     Quit,
 }
@@ -259,9 +285,9 @@ pub enum SearchAction {
     Continue,
     /// Notify the running searcher that the pondered move was played.
     PonderHit,
-    /// Request the searcher to stop and deliver its finished event and searcher to emit `bestmove`.
+    /// Stop the search and report its result (`bestmove` or `checkmate`).
     Stop,
-    /// Request the searcher to stop and reclaim it without emitting `bestmove`.
+    /// Stop and reclaim the search without reporting its result.
     Discard,
 }
 
@@ -309,6 +335,7 @@ impl UsiProtocol {
             pending: VecDeque::new(),
             local: false,
             position_synchronized: false,
+            isready_completed: false,
             accepted_position: None,
             next_search_id: 1,
             resign_value: DEFAULT_RESIGN_VALUE,
@@ -355,7 +382,9 @@ impl UsiProtocol {
     ///
     /// When [`IdleAction::Start`] is returned, the caller takes ownership of the loaned
     /// [`Searcher`], executes the search, and delivers events via [`Self::handle_search_event`]
-    /// (or returns the searcher via [`Self::abandon_search`]). Callers should drain
+    /// (or returns the searcher via [`Self::abandon_search`]). For [`IdleAction::StartMate`],
+    /// execute the mate search and deliver [`Self::handle_mate_finished`] or
+    /// [`Self::abandon_mate_search`] without returning a searcher. Callers should drain
     /// [`Self::take_deferred_line`] before passing newly arrived lines.
     ///
     /// # Errors
@@ -375,6 +404,11 @@ impl UsiProtocol {
         let Some(command) = tokens.first().copied() else {
             return Ok(IdleAction::Continue);
         };
+
+        #[cfg(feature = "tuning")]
+        if command == "go" && matches!(self.searcher, Some(Searcher::AlphaBeta(_))) {
+            TUNING_LOCKED.store(true, Ordering::Relaxed);
+        }
 
         if self.engine.is_none()
             && (matches!(
@@ -397,11 +431,6 @@ impl UsiProtocol {
             return Ok(IdleAction::Continue);
         }
 
-        #[cfg(feature = "tuning")]
-        if command == "go" && matches!(self.searcher, Some(Searcher::AlphaBeta(_))) {
-            TUNING_LOCKED.store(true, Ordering::Relaxed);
-        }
-
         match command {
             "usi" => self.write_handshake(output)?,
             "isready" => {
@@ -410,17 +439,18 @@ impl UsiProtocol {
                     output.flush()?;
                     return Err(RuleSetNotSet.into());
                 }
-                if let Err(error) = self
+                self.isready_completed = false;
+                let searcher = self
                     .searcher
                     .as_mut()
-                    .expect("idle protocol must own its searcher")
-                    .prepare()
-                {
+                    .expect("idle protocol must own its searcher");
+                if let Err(error) = searcher.prepare() {
                     write_error(output, &error.to_string())?;
                     output.flush()?;
                     return Err(io::Error::other(error));
                 }
-                if let Some(checksum) = self.searcher.as_ref().and_then(Searcher::network_sha256) {
+                self.isready_completed = searcher.is_prepared();
+                if let Some(checksum) = searcher.network_sha256() {
                     write!(output, "info string network_sha256 ")?;
                     for byte in checksum {
                         write!(output, "{byte:02x}")?;
@@ -452,7 +482,9 @@ impl UsiProtocol {
             "random-play" if !self.local => self.handle_random_play(&tokens[1..], output)?,
             "ponderhit" => write_error(output, "ponderhit requires an active ponder search")?,
             "go" if tokens[1..].contains(&"mate") => {
-                writeln!(output, "checkmate notimplemented")?;
+                if let Some(request) = self.start_go_mate(&tokens[1..], output)? {
+                    return Ok(IdleAction::StartMate(request));
+                }
             }
             "go" => {
                 if let Some(search) = self.start_go(&tokens[1..], output)? {
@@ -472,6 +504,25 @@ impl UsiProtocol {
         Ok(IdleAction::Continue)
     }
 
+    fn go_game(&self, output: &mut dyn Write) -> io::Result<Option<&Engine>> {
+        let engine = self.engine()?;
+        let error = if engine.lifecycle() != EngineLifecycle::InGame {
+            GoError::InactiveGame
+        } else if !self.position_synchronized {
+            GoError::UnsynchronizedPosition
+        } else {
+            return Ok(Some(engine));
+        };
+        write_error(output, &error.to_string())?;
+        Ok(None)
+    }
+
+    fn allocate_search_id(&mut self) -> u64 {
+        let search_id = self.next_search_id;
+        self.next_search_id = search_id.wrapping_add(1);
+        search_id
+    }
+
     /// 同期済みの対局から探索入力を組み立て、探索器を貸し出す。
     ///
     /// 対局中でなければ`go requires an active game`、未同期なら`go requires a synchronized position`を
@@ -485,19 +536,14 @@ impl UsiProtocol {
         tokens: &[&str],
         output: &mut dyn Write,
     ) -> io::Result<Option<SearchRequest>> {
-        if self.engine()?.lifecycle() != EngineLifecycle::InGame {
-            write_error(output, &GoError::InactiveGame.to_string())?;
+        let Some(engine) = self.go_game(output)? else {
             return Ok(None);
-        }
-        if !self.position_synchronized {
-            write_error(output, &GoError::UnsynchronizedPosition.to_string())?;
-            return Ok(None);
-        }
-        let game = self.engine()?.game();
+        };
+        let game = engine.game();
         let config = match parse_go_config(
             tokens,
             game.position().side_to_move(),
-            self.engine()?.ply(),
+            engine.ply(),
             self.byoyomi_margin_ms,
         ) {
             Ok(config) => config,
@@ -507,7 +553,7 @@ impl UsiProtocol {
             }
         };
         let position = game.position().clone();
-        let rules = self.engine()?.active_rules();
+        let rules = engine.active_rules();
         let snapshot = match SearchSnapshot::from_game(game) {
             Ok(snapshot) => snapshot,
             Err(error) => {
@@ -530,8 +576,7 @@ impl UsiProtocol {
                 return Ok(None);
             }
         };
-        let search_id = self.next_search_id;
-        self.next_search_id = self.next_search_id.wrapping_add(1);
+        let search_id = self.allocate_search_id();
         let ponder = tokens.contains(&"ponder");
         let searcher = self
             .searcher
@@ -561,10 +606,10 @@ impl UsiProtocol {
     /// Processes one USI command line received while a search is active or holding a result,
     /// without blocking on input or search completion.
     ///
-    /// `stop` schedules reporting `bestmove`, whereas `gameover` and `quit` schedule discarding
-    /// the search result and enqueue themselves in the deferred queue to run in arrival order once
-    /// the searcher is reclaimed. After [`SearchAction::Stop`] or [`SearchAction::Discard`] is
-    /// returned, callers must not pass further lines until the searcher has been returned.
+    /// `stop` schedules reporting the result, whereas `gameover` and `quit` schedule discarding
+    /// it and enqueue themselves to run once the search has been reclaimed. After
+    /// [`SearchAction::Stop`] or [`SearchAction::Discard`] is returned, callers must deliver or
+    /// abandon the search before passing further lines.
     ///
     /// # Errors
     ///
@@ -579,7 +624,7 @@ impl UsiProtocol {
         };
         match line.split_whitespace().next() {
             Some("stop") => match active {
-                ActiveSearch::Running { end, .. } => {
+                ActiveSearch::Running { end, .. } | ActiveSearch::RunningMate { end, .. } => {
                     *end = SearchEnd::Report;
                     return Ok(SearchAction::Stop);
                 }
@@ -587,7 +632,9 @@ impl UsiProtocol {
             },
             Some("gameover" | "quit") => {
                 self.pending.push_back(line);
-                if let ActiveSearch::Running { end, .. } = active {
+                if let ActiveSearch::Running { end, .. } | ActiveSearch::RunningMate { end, .. } =
+                    active
+                {
                     *end = SearchEnd::Discard;
                     return Ok(SearchAction::Discard);
                 }
@@ -1055,13 +1102,15 @@ impl UsiProtocol {
                     })
                 }
             };
-            match self
+            let searcher = self
                 .searcher
                 .as_mut()
-                .expect("idle protocol must own its searcher")
-                .set_option(name, value)
-            {
-                Ok(()) => Ok(()),
+                .expect("idle protocol must own its searcher");
+            match searcher.set_option(name, value) {
+                Ok(()) => {
+                    self.isready_completed &= searcher.is_prepared();
+                    Ok(())
+                }
                 Err(error) => write_error(output, &error.to_string()),
             }
         } else if name.eq_ignore_ascii_case("ResignValue") {
@@ -1560,6 +1609,7 @@ enum GoError {
     InactiveGame,
     UnsynchronizedPosition,
     MissingArguments,
+    InvalidMateLimit,
     Repeated(&'static str),
     InvalidNumber { name: &'static str, positive: bool },
     DepthTooLarge,
@@ -1576,6 +1626,9 @@ impl fmt::Display for GoError {
                 formatter.write_str("go requires a synchronized position")
             }
             Self::MissingArguments => formatter.write_str("go requires depth or nodes"),
+            Self::InvalidMateLimit => {
+                formatter.write_str("go mate requires a positive integer or infinite")
+            }
             Self::Repeated(name) => write!(formatter, "go {name} must be specified once"),
             Self::InvalidNumber { name, positive } => {
                 let range = if *positive {
@@ -1767,12 +1820,13 @@ fn parse_sfen_fields(
 }
 
 impl ActiveSearch {
-    /// [`ActiveSearch`]の契約に従い、停止または的中まで`bestmove`を保留するかを返す。
-    fn withholds_bestmove(&self) -> bool {
+    /// 台本で後続の入力を先に読み、切断時には未完了の探索を打ち切るかを返す。
+    fn waits_for_input(&self) -> bool {
         match self {
             Self::Running { context, .. } | Self::AwaitingStop { context, .. } => {
                 context.infinite || context.ponder
             }
+            Self::RunningMate { unbounded, .. } => *unbounded,
         }
     }
 }
@@ -2349,13 +2403,13 @@ mod tests {
         protocol: &mut UsiProtocol,
         limits: &[&str],
         output: &mut dyn Write,
-    ) -> Option<SearchHandle> {
+    ) -> Option<RunningThread> {
         let request = protocol.start_go(limits, output).unwrap().unwrap();
         protocol.start_threaded(request, output).unwrap()
     }
 
+    use super::channel::RunningThread;
     use crate::protocol::Protocol;
-    use crate::search::SearchHandle;
     use crate::search::test_support::TtValue;
     use crate::test_util::receive;
     use std::io::{BufRead, Cursor};
@@ -2363,6 +2417,7 @@ mod tests {
     #[cfg(feature = "native")]
     mod diagnostics;
     mod history;
+    mod mate;
     #[cfg(feature = "native")]
     mod mcts_options;
     mod multipv;
@@ -3725,10 +3780,10 @@ mod tests {
     /// 実行中の探索から深さ1の進捗だけを処理し、停止経路へ渡す。
     fn resignation_wait_for_iteration(
         protocol: &mut UsiProtocol,
-        thread: &mut Option<SearchHandle>,
+        thread: &mut Option<RunningThread>,
         output: &mut Vec<u8>,
     ) {
-        let Some(handle) = thread.as_ref() else {
+        let Some(RunningThread::Normal(handle)) = thread.as_ref() else {
             panic!("search must be running")
         };
         let event = receive(handle.events(), Duration::from_secs(5)).unwrap();
@@ -4325,7 +4380,11 @@ mod tests {
         for (input, expected) in [
             (
                 "position startpos\ngo mate 10\ngo mate\n",
-                "checkmate notimplemented\ncheckmate notimplemented\n".to_owned(),
+                concat!(
+                    "info string error: go requires isready\n",
+                    "info string error: go mate requires a positive integer or infinite\n",
+                )
+                .to_owned(),
             ),
             (
                 "foobar baz\nposition startpos\nstate\nquit\nusi\n",

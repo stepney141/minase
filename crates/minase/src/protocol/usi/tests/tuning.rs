@@ -19,6 +19,8 @@ fn tuning_usi_contract_in_isolated_process() {
                 "go depth nope",
                 "go mate 1",
                 "go",
+                "before RuleSet: go",
+                "before RuleSet: go mate 1",
                 #[cfg(feature = "native")]
                 "bench depth 1",
                 #[cfg(feature = "native")]
@@ -61,6 +63,19 @@ fn tuning_usi_contract_in_isolated_process() {
 
 fn run_scenario(scenario: &str) {
     let mut protocol = test_protocol();
+    if scenario != "options" {
+        assert_eq!(
+            run(&mut protocol, "setoption name Tune_DeltaMargin value 200\n"),
+            ""
+        );
+    }
+    let go_before_rules = scenario.strip_prefix("before RuleSet: ");
+    if let Some(command) = go_before_rules {
+        assert_eq!(
+            run(&mut protocol, command),
+            "info string error: required option RuleSet is not set\n"
+        );
+    }
     let rules = canonical_rules_text(&rule_codes(&[RuleCode::R1]));
     assert_eq!(
         run(
@@ -416,10 +431,6 @@ fn run_scenario(scenario: &str) {
         );
         return;
     }
-    assert_eq!(
-        run(&mut protocol, "setoption name Tune_DeltaMargin value 200\n"),
-        ""
-    );
     #[cfg(feature = "native")]
     if scenario == "bench depth 0" {
         let output = run(
@@ -455,6 +466,7 @@ fn run_scenario(scenario: &str) {
         }
         return;
     }
+    // 規則未設定のケースでは最初の go をすでに送っている。
     match scenario {
         #[cfg(feature = "native")]
         "mcts bench" => {
@@ -469,6 +481,12 @@ fn run_scenario(scenario: &str) {
             let output = run(&mut protocol, "bench depth 1\n");
             assert!(output.ends_with("info string end\n"), "{output}");
         }
+        "go mate 1" => {
+            // 握手前に拒否される要求でも、受信時点で係数を固定する。
+            let output = run(&mut protocol, "position startpos\ngo mate 1\n");
+            assert_eq!(output, "info string error: go requires isready\n");
+        }
+        _ if go_before_rules.is_some() => {}
         _ => {
             if scenario != "go" {
                 prepare_test_searcher(&mut protocol);

@@ -404,6 +404,38 @@ impl Searcher {
         }
     }
 
+    /// Returns whether evaluation and any tables required by preparation are available.
+    ///
+    /// This can be false after changing evaluation options or when alpha-beta table allocation
+    /// was deferred. It does not track a protocol's `isready` handshake.
+    pub fn is_prepared(&self) -> bool {
+        match self {
+            Self::AlphaBeta(engine) => {
+                engine.evaluation.is_some() && engine.transposition_table.is_some()
+            }
+            #[cfg(feature = "native")]
+            Self::Mcts(engine) => engine.is_prepared(),
+        }
+    }
+
+    /// Returns the last accepted `USI_Hash` size in MiB, or the configured default before
+    /// any change. This is the requested size, not the rounded storage capacity.
+    pub fn hash_size_mib(&self) -> usize {
+        match self {
+            Self::AlphaBeta(engine) => engine.hash_size_mib,
+            #[cfg(feature = "native")]
+            Self::Mcts(engine) => engine.hash_size_mib(),
+        }
+    }
+
+    pub(crate) fn not_prepared_error(&self) -> StartError {
+        match self {
+            Self::AlphaBeta(_) => StartError::NotPrepared,
+            #[cfg(feature = "native")]
+            Self::Mcts(_) => StartError::Mcts(mcts::Error::MissingEvaluator),
+        }
+    }
+
     /// Returns the SHA-256 digest of the loaded network file, or `None` if no network file is
     /// loaded (including when using an embedded PST+FM evaluator).
     pub fn network_sha256(&self) -> Option<&[u8; 32]> {
@@ -525,6 +557,42 @@ impl Searcher {
 mod tests {
     use super::*;
     use std::error::Error;
+
+    #[test]
+    fn alpha_beta_hash_size_reports_the_request_not_the_rounded_capacity() {
+        let mut searcher = Searcher::alpha_beta();
+        assert_eq!(searcher.hash_size_mib(), 256);
+        assert!(!searcher.is_prepared());
+        searcher
+            .set_option("USI_Hash", SearchOptionValue::Spin(3))
+            .unwrap();
+        assert_eq!(searcher.hash_size_mib(), 3);
+        assert_eq!(searcher.transposition_table().unwrap().capacity_mib(), 2);
+        assert!(
+            searcher
+                .set_option("USI_Hash", SearchOptionValue::Spin(0))
+                .is_err()
+        );
+        assert_eq!(searcher.hash_size_mib(), 3);
+    }
+
+    #[cfg(feature = "native")]
+    #[test]
+    fn mcts_hash_size_reports_the_accepted_request() {
+        let mut searcher = Searcher::mcts();
+        assert_eq!(searcher.hash_size_mib(), 256);
+        assert!(!searcher.is_prepared());
+        searcher
+            .set_option("USI_Hash", SearchOptionValue::Spin(3))
+            .unwrap();
+        assert_eq!(searcher.hash_size_mib(), 3);
+        assert!(
+            searcher
+                .set_option("USI_Hash", SearchOptionValue::Spin(0))
+                .is_err()
+        );
+        assert_eq!(searcher.hash_size_mib(), 3);
+    }
 
     #[test]
     fn threads_declaration_accepts_exact_bounds() {

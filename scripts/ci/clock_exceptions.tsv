@@ -79,7 +79,7 @@ crates/minase/src/nn/onnx.rs	OnnxEvaluator::evaluate_uncached	std::time::Instant
 crates/minase/src/protocol/cecp.rs	CecpProtocol::run_channel	std::sync::mpsc::Receiver::recv_timeout	1
 crates/minase/src/protocol/cecp.rs	CecpProtocol::wait_search_event	std::sync::mpsc::Receiver::recv_timeout	1
 crates/minase/src/protocol/usi/channel.rs	UsiProtocol::run_channel_inner	std::sync::mpsc::Receiver::recv_timeout	1
-crates/minase/src/protocol/usi/channel.rs	UsiProtocol::wait_search_event	std::sync::mpsc::Receiver::recv_timeout	1
+crates/minase/src/protocol/usi/channel.rs	UsiProtocol::start_mate_threaded	minase::search::clock::MonotonicClock::new	1
 crates/minase/src/search/alphabeta/engine.rs	Engine::start	minase::search::clock::MonotonicClock::new	1
 crates/minase/src/search/clock.rs	<MonotonicClock as SearchClock>::elapsed	std::time::Instant::elapsed	1
 crates/minase/src/search/clock.rs	MonotonicClock::new	std::time::Instant::now	1

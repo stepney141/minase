@@ -1054,6 +1054,7 @@ fn four_worker_byoyomi_search_and_ponderhit_return_legal_pv_at_deadline() {
                 },
                 evaluation: None,
                 transposition_table: Some(small_tt()),
+                hash_size_mib: 1,
                 histories: Some(crate::search::HistoryTables::new(worker_count(4))),
                 threads: worker_count(4),
             },

@@ -150,6 +150,11 @@ impl CurrentThreadSearchControl {
         self.stop.store(true, AtomicOrdering::Relaxed);
     }
 
+    /// Borrows the stop flag shared with a search running on the caller's thread.
+    pub fn stop_flag(&self) -> &AtomicBool {
+        &self.stop
+    }
+
     /// Records the elapsed time from the search clock origin at which a ponderhit arrived.
     ///
     /// Has no effect on non-ponder searches or after the first ponderhit.

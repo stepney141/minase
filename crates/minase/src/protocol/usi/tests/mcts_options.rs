@@ -2,7 +2,7 @@
 
 use crate::protocol::{Protocol, UsiProtocol};
 use crate::search::mcts::{Engine, test_support::has_ponderhit};
-use crate::search::{PrepareError, SearchHandle, SearchOptionValue, Searcher};
+use crate::search::{PrepareError, SearchOptionValue, Searcher};
 use crate::test_util::receive;
 use minase_core::notation::{sfen::parse_extended_sfen, usi};
 use minase_core::rules::{RuleCode, parse_rule_set};
@@ -12,7 +12,7 @@ use std::io;
 use std::path::PathBuf;
 use std::sync::mpsc;
 
-use super::{go_request, inspect_go, start_test_search};
+use super::{RunningThread, go_request, inspect_go, start_test_search};
 
 fn run(protocol: &mut UsiProtocol, input: &str) -> (io::Result<()>, String) {
     let (sender, receiver) = mpsc::channel();
@@ -1051,10 +1051,10 @@ fn verbose_movestats_preserves_search_output_and_following_search() {
 // 既存の保留結果の試験と同様、完了イベントを明示的に消費して遷移を確定させる。
 fn complete_stats_search(
     protocol: &mut UsiProtocol,
-    thread: &mut Option<SearchHandle>,
+    thread: &mut Option<RunningThread>,
     output: &mut Vec<u8>,
 ) {
-    let Some(handle) = thread.as_ref() else {
+    let Some(RunningThread::Normal(handle)) = thread.as_ref() else {
         panic!("search must be running")
     };
     let event = receive(handle.events(), std::time::Duration::from_secs(5)).unwrap();
@@ -1156,11 +1156,11 @@ fn running_mcts_ponderhit_notifies_the_search_handle() {
     let mut protocol = verbose_protocol();
     let mut output = Vec::new();
     let mut thread = start_test_search(&mut protocol, &["ponder", "nodes", "5"], &mut output);
-    assert!(!has_ponderhit(thread.as_ref().unwrap()));
+    assert!(matches!(&thread, Some(RunningThread::Normal(handle)) if !has_ponderhit(handle)));
     protocol
         .handle_threaded_searching_line(&mut thread, "ponderhit".to_owned(), &mut output)
         .unwrap();
-    assert!(has_ponderhit(thread.as_ref().unwrap()));
+    assert!(matches!(&thread, Some(RunningThread::Normal(handle)) if has_ponderhit(handle)));
     complete_stats_search(&mut protocol, &mut thread, &mut output);
 }
 

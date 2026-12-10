@@ -47,6 +47,7 @@ enum Trace {
 
 struct HostState {
     now_ms: f64,
+    clock_step_ms: f64,
     inbox: VecDeque<ReceivedLine>,
     deliveries: VecDeque<Delivery>,
     plies: Vec<u32>,
@@ -59,6 +60,7 @@ impl FakeHost {
     fn new() -> Self {
         Self(Mutex::new(HostState {
             now_ms: START_MS,
+            clock_step_ms: 0.0,
             inbox: VecDeque::new(),
             deliveries: VecDeque::new(),
             plies: Vec::new(),
@@ -124,7 +126,10 @@ impl LocalHost for FakeHost {
     }
 
     fn now_ms(&self) -> f64 {
-        self.0.lock().unwrap().now_ms
+        let mut host = self.0.lock().unwrap();
+        let now = host.now_ms;
+        host.now_ms += host.clock_step_ms;
+        now
     }
 
     fn yield_to_host(&self, ply: u32) {
@@ -580,4 +585,256 @@ fn embedded_pst_session_searches_without_reporting_a_network_checksum() {
     assert_eq!(output.len(), 1);
     assert!(output[0].starts_with("info string error:"));
     assert!(output[0].contains("PST+FM"));
+}
+
+const MATE_IN_ONE: &str = "position sfen 11k/11R/12/12/12/12/12/12/12/12/12/K11 b - 1";
+const DEEP_MATE_SEARCH: &str = "position sfen 12/12/9k2/12/12/12/6R5/12/12/12/12/K11 b - 1";
+
+fn mate_session(position: &str) -> (LocalUsiSession, FakeHost) {
+    let mut session = LocalUsiSession::new(LocalSessionConfig {
+        hash_default_mib: 1,
+        ..config()
+    })
+    .unwrap();
+    let host = FakeHost::new();
+    host.enqueue(&[
+        "setoption name RuleSet value L0,P0,R1,E2",
+        "isready",
+        position,
+    ]);
+    wait(&mut session, &host);
+    assert_eq!(host.output(), [NETWORK_LINE, "readyok"]);
+    host.clear_trace();
+    (session, host)
+}
+
+fn assert_mate_completion(host: &FakeHost, expected: &str, stats: &str) {
+    let output = host.output();
+    assert!(
+        !output.iter().any(|line| line.starts_with("bestmove ")),
+        "{output:?}"
+    );
+    let replies: Vec<_> = output
+        .iter()
+        .filter(|line| line.starts_with("checkmate "))
+        .collect();
+    assert_eq!(replies, [expected], "{output:?}");
+    let stats_lines: Vec<_> = output
+        .iter()
+        .filter(|line| line.starts_with("info string mate-stats "))
+        .collect();
+    let [line] = stats_lines.as_slice() else {
+        panic!("expected a single mate-stats line: {output:?}");
+    };
+    assert!(line.contains(stats), "{output:?}");
+    assert!(
+        output
+            .windows(2)
+            .any(|lines| &lines[0] == *line && lines[1] == expected),
+        "{output:?}"
+    );
+}
+
+#[test]
+fn local_mate_alone_requires_the_isready_handshake() {
+    let mut session = LocalUsiSession::new(LocalSessionConfig {
+        hash_default_mib: 1,
+        ..config()
+    })
+    .unwrap();
+    let host = FakeHost::new();
+    host.enqueue(&[RULES, MATE_IN_ONE, "go depth 1"]);
+    wait(&mut session, &host);
+    host.enqueue(&["go mate infinite nodes 100"]);
+    wait(&mut session, &host);
+    assert_replies(
+        &host,
+        &["bestmove", "info string error: go requires isready"],
+    );
+    assert!(
+        !host
+            .output()
+            .iter()
+            .any(|line| line.starts_with("checkmate "))
+    );
+    host.clear_trace();
+    host.enqueue(&[
+        "isready",
+        "setoption name USI_Hash value 1",
+        "go mate infinite nodes 100",
+    ]);
+    wait(&mut session, &host);
+    assert_mate_completion(&host, "checkmate 1b1a", "verification=passed reason=none");
+}
+
+#[test]
+fn local_mate_checks_deadlines_before_search_and_before_accepting_a_short_result() {
+    let (mut session, host) = mate_session(MATE_IN_ONE);
+    host.enqueue(&["go mate 10 nodes 100"]);
+    host.0.lock().unwrap().now_ms += 10.0;
+    wait(&mut session, &host);
+    assert_mate_completion(
+        &host,
+        "checkmate timeout",
+        "verified=unknown core=unknown verification=not_started reason=timeout visits=0",
+    );
+
+    host.clear_trace();
+    host.enqueue(&["go nodes 100 mate 2"]);
+    // 最初の期限判定は受信時刻 + 1 ms、探索中の時計の読み取りで期限に達する。
+    host.0.lock().unwrap().clock_step_ms = 1.0;
+    wait(&mut session, &host);
+    assert_mate_completion(
+        &host,
+        "checkmate timeout",
+        "verified=unknown core=mate verification=incomplete reason=timeout",
+    );
+    assert!(host.0.lock().unwrap().plies.is_empty());
+}
+
+#[test]
+fn local_mate_uses_the_limit_that_expires_first() {
+    let (mut session, host) = mate_session(DEEP_MATE_SEARCH);
+    host.enqueue(&["go mate 10 nodes 4097"]);
+    wait(&mut session, &host);
+    assert_mate_completion(
+        &host,
+        "checkmate timeout",
+        "reason=node_budget visits=4097 ",
+    );
+
+    host.clear_trace();
+    host.deliver_at(2, START_MS + 10.0, &[]);
+    host.enqueue(&["go mate 10 nodes 4097"]);
+    wait(&mut session, &host);
+    assert_mate_completion(&host, "checkmate timeout", "reason=timeout visits=4096 ");
+}
+
+#[test]
+fn local_mate_yields_from_a_deep_search_and_reports_stop_once() {
+    let (mut session, host) = mate_session(DEEP_MATE_SEARCH);
+    host.deliver_at(
+        1,
+        START_MS,
+        &[
+            ("go mate infinite", START_MS),
+            ("ponderhit", START_MS),
+            ("stop", START_MS),
+            ("stop", START_MS),
+        ],
+    );
+    host.enqueue(&["go mate infinite nodes 4097"]);
+    wait(&mut session, &host);
+    let output = host.output();
+    assert!(
+        output
+            .iter()
+            .any(|line| line == "info string error: go is already running"),
+        "{output:?}"
+    );
+    assert!(
+        output
+            .iter()
+            .any(|line| line == "info string error: ponderhit requires an active ponder search"),
+        "{output:?}"
+    );
+    assert_mate_completion(&host, "checkmate timeout", "reason=stopped");
+    let host = host.0.lock().unwrap();
+    let [ply] = host.plies.as_slice() else {
+        panic!("expected one host yield, got {:?}", host.plies);
+    };
+    assert!(
+        (8..=crate::search::MAX_PLY).contains(ply),
+        "yield ply={ply}"
+    );
+}
+
+#[test]
+fn local_mate_cancels_at_a_yield_before_processing_gameover_or_quit() {
+    for command in ["gameover", "quit"] {
+        let (mut session, host) = mate_session(DEEP_MATE_SEARCH);
+        host.deliver_at(
+            1,
+            START_MS,
+            &[(command, START_MS), ("go mate infinite", START_MS)],
+        );
+        host.enqueue(&["go mate infinite nodes 4097"]);
+        let status = session.drive(&host).unwrap();
+        if command == "quit" {
+            assert_eq!(status, DriveStatus::Quit);
+            assert!(host.output().is_empty(), "{:?}", host.output());
+            assert_eq!(
+                host.0.lock().unwrap().inbox.front().unwrap().line,
+                "go mate infinite"
+            );
+        } else {
+            assert_eq!(status, DriveStatus::Waiting);
+            assert_eq!(host.output(), [CLOSED_GO_ERROR]);
+        }
+    }
+}
+
+#[test]
+fn local_mate_abandons_the_result_if_the_host_clock_moves_backwards() {
+    let (mut session, host) = mate_session(DEEP_MATE_SEARCH);
+    host.deliver_at(1, START_MS - 1.0, &[]);
+    host.enqueue(&["go mate 100 nodes 4097"]);
+    let error = session.drive(&host).unwrap_err();
+    assert_eq!(
+        error.get_ref().unwrap().downcast_ref::<HostTimeError>(),
+        Some(&HostTimeError::ClockWentBackwards)
+    );
+    assert!(host.output().is_empty(), "{:?}", host.output());
+    host.enqueue(&[MATE_IN_ONE, "go mate infinite nodes 100"]);
+    wait(&mut session, &host);
+    assert_mate_completion(&host, "checkmate 1b1a", "verification=passed reason=none");
+}
+
+#[test]
+fn local_mate_reports_progress_in_visits_without_an_evaluation_score() {
+    let (mut session, host) = mate_session(DEEP_MATE_SEARCH);
+    host.deliver_at(1, START_MS + 20.0, &[]);
+    host.enqueue(&["go mate infinite nodes 65537"]);
+    wait(&mut session, &host);
+    assert_eq!(
+        host.output()
+            .into_iter()
+            .filter(|line| line.starts_with("info time "))
+            .collect::<Vec<_>>(),
+        ["info time 20 nodes 65536 nps 3276800"],
+    );
+    assert_mate_completion(
+        &host,
+        "checkmate timeout",
+        "reason=node_budget visits=65537 ",
+    );
+}
+
+#[test]
+fn local_mate_yields_at_the_maximum_ply() {
+    // R2 と実捕獲終局の下で検証が多くの王手と応手を辿る局面。
+    let max_ply_position = "position sfen 10e1/12/8i3/12/c9c1/12/3gk7/4ne6/12/B10Q/8K3/12 b - 1";
+    let mut session = LocalUsiSession::new(LocalSessionConfig {
+        hash_default_mib: 1,
+        ..config()
+    })
+    .unwrap();
+    let host = FakeHost::new();
+    host.enqueue(&[
+        "setoption name RuleSet value L0,P0,R2,E1,E2",
+        "isready",
+        max_ply_position,
+        "go mate infinite nodes 16384",
+    ]);
+    wait(&mut session, &host);
+    assert_mate_completion(
+        &host,
+        "checkmate timeout",
+        "reason=node_budget visits=16384 ",
+    );
+    let host = host.0.lock().unwrap();
+    assert_eq!(
+        host.plies.iter().copied().max(),
+        Some(crate::search::MAX_PLY)
+    );
 }

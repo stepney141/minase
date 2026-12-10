@@ -8,7 +8,9 @@
 //! [`search_on_current_thread()`] execute alpha-beta search using caller-managed
 //! [`TranspositionTable`] and [`HistoryTables`] instances. [`mate_in_three`] detects forced
 //! check-only wins within three plies using rule adjudication without depending on any search
-//! algorithm or evaluation function. [`mate`] exposes the check-only mate-search API.
+//! algorithm or evaluation function. [`mate`] provides a reusable check-only solver with
+//! proof and disproof verification. USI `go mate` uses that solver in both threaded and
+//! single-threaded sessions.
 //! Policy-value Monte Carlo tree search (`mcts`) is available when the `native` Cargo feature
 //! is enabled.
 //!
@@ -96,7 +98,6 @@ pub(crate) use alphabeta::tt::{Bound, Hit};
 pub use alphabeta::tt::{
     DEFAULT_SIZE_MB as DEFAULT_TT_SIZE_MB, TranspositionTable, TranspositionTableError,
 };
-#[cfg(feature = "native")]
 pub(crate) use clock::MonotonicClock;
 pub use clock::SearchClock;
 pub use error::SearchError;
