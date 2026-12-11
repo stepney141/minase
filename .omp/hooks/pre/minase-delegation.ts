@@ -38,13 +38,13 @@ export default function (pi: ExtensionAPI): void {
 			if (worktree && !worktree[1].startsWith("docs/")) {
 				return {
 					block: true,
-					reason: `${abs} は計画用 worktree のコードである。計画書に基づく実装は、指示書を書いて implementer に委任する。bash や eval で書き換えて迂回しない。`,
+					reason: `${abs} は計画用 worktree のコードである。計画書に基づく実装は、指示書を書いて implementer に委任する。bash や eval で書き換えて迂回しない。implementer の定義がない環境では、CONTRIBUTING.md が示す agent-delegation スキルを導入する。`,
 				};
 			}
 			if (event.toolName === "write" && PLAN_FILE.test(abs) && !fs.existsSync(abs) && !leadSpawned(ctx)) {
 				return {
 					block: true,
-					reason: `新しい計画書 ${abs} を起案する前に、このセッションで lead に調査範囲と判断すべき問いを渡し、分析者との議論を依頼する。`,
+					reason: `新しい計画書 ${abs} を起案する前に、このセッションで lead に調査範囲と判断すべき問いを渡し、分析者との議論を依頼する。lead の定義がない環境では、CONTRIBUTING.md が示す agent-delegation スキルを導入する。`,
 				};
 			}
 		}
