@@ -235,7 +235,7 @@ fn article_31_r2_defender_exclusion_in_research_is_local_to_the_original_path() 
         },
         &mut ledger,
     );
-    assert_eq!(claim, Some((Claim::Proof, None)));
+    assert_eq!(claim, Some((Claim::Proof, None, false)));
     assert_eq!(table.lookup(key(&repeats)), Some(Record::UNEXPANDED));
     let claim = Dfpn::new(&mut table, BLACK, escapes.rules().moves).research(
         Research {
@@ -244,7 +244,10 @@ fn article_31_r2_defender_exclusion_in_research_is_local_to_the_original_path() 
         },
         &mut ledger,
     );
-    assert_eq!(claim, Some((Claim::Disproof, Some(mv(&escapes, "1a1b")))));
+    assert_eq!(
+        claim,
+        Some((Claim::Disproof, Some(mv(&escapes, "1a1b")), true))
+    );
 
     // Move the original solve root, not the re-search start: now the same forbidden reply
     // depends solely on immutable pre-root history and can be shared within this solve.
@@ -256,7 +259,7 @@ fn article_31_r2_defender_exclusion_in_research_is_local_to_the_original_path() 
         },
         &mut ledger,
     );
-    assert_eq!(claim, Some((Claim::Proof, None)));
+    assert_eq!(claim, Some((Claim::Proof, None, false)));
     assert_eq!(
         table.lookup(key(&repeats)),
         Some(Record::solved(Claim::Proof, 2))
@@ -400,7 +403,7 @@ fn article_20_and_21_collision_research_preserves_the_attacker_and_verifies_both
                     },
                     &mut ledger
                 ),
-                Some((Claim::Proof, None))
+                Some((Claim::Proof, None, false))
             );
         }
         let result = verify(

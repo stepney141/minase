@@ -76,12 +76,13 @@ pub(super) trait Advice {
     fn lookup(&mut self, position: &Position, mv: Move) -> Option<(Claim, u32)>;
 
     // Work::limit already includes the sub-budget. Charge visits through Work::visit, and
-    // update the core counters normally. Return None if no claim was established.
+    // update the core counters normally. Return the claim, its witness, and whether the
+    // claim depended on the ply cutoff, or None if no claim was established.
     fn research(
         &mut self,
         request: Research<'_>,
         work: &mut Work<'_, '_, '_>,
-    ) -> Option<(Claim, Option<Move>)>;
+    ) -> Option<(Claim, Option<Move>, bool)>;
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -172,6 +173,7 @@ struct Frame {
     game: Box<Game>,
     approximation: Option<MateReason>,
     asserted: bool,
+    used_max_ply_cutoff: bool,
     one_suffices: bool,
     line_prefix: Option<usize>,
     candidates: Vec<Candidate>,
@@ -190,7 +192,7 @@ impl Frame {
         work: &mut Work<'_, '_, '_>,
         ply: u32,
         root_witness: Option<Move>,
-    ) -> (Move, Stage) {
+    ) -> (Move, Stage, bool) {
         loop {
             match self.stage {
                 Stage::Capture if !self.candidates[self.cursor].capture => {
@@ -212,28 +214,28 @@ impl Frame {
                     };
                 }
                 Stage::Known if self.candidates[self.cursor].height.is_none() => {
-                    self.stage = Stage::Direct;
+                    self.stage = Stage::Research;
                 }
                 Stage::Research => {
                     self.stage = Stage::Direct;
                     let witness = if ply == 0 {
-                        root_witness
+                        root_witness.map(|mv| (mv, false))
                     } else {
                         tree.research(&self.game, ply, advice, work)
                     };
-                    if let Some(index) = witness.and_then(|mv| {
-                        self.candidates[self.cursor..]
+                    if let Some((mv, used_max_ply_cutoff)) = witness
+                        && let Some(index) = self.candidates[self.cursor..]
                             .iter()
                             .position(|c| c.mv == mv)
-                    }) {
+                    {
                         self.candidates[self.cursor..=self.cursor + index].rotate_right(1);
                         self.cursor += 1;
-                        return (self.candidates[self.cursor - 1].mv, Stage::Research);
+                        return (mv, Stage::Research, used_max_ply_cutoff);
                     }
                 }
                 stage => {
                     self.cursor += 1;
-                    return (self.candidates[self.cursor - 1].mv, stage);
+                    return (self.candidates[self.cursor - 1].mv, stage, false);
                 }
             }
         }
@@ -309,7 +311,6 @@ struct Tree {
     attacker: Color,
     claim: Claim,
     max_ply: u32,
-    used_max_ply_cutoff: bool,
     root_history_len: usize,
 }
 
@@ -319,6 +320,7 @@ impl Tree {
         game: Box<Game>,
         mut approximation: Option<MateReason>,
         asserted: bool,
+        used_max_ply_cutoff: bool,
         line_prefix: Option<usize>,
     ) -> Frame {
         let position = game.position();
@@ -360,6 +362,7 @@ impl Tree {
             game,
             approximation,
             asserted,
+            used_max_ply_cutoff,
             one_suffices,
             line_prefix,
             candidates,
@@ -381,7 +384,7 @@ impl Tree {
         ply: u32,
         advice: &mut dyn Advice,
         work: &mut Work<'_, '_, '_>,
-    ) -> Option<Move> {
+    ) -> Option<(Move, bool)> {
         let sub_budget = (work.limit - work.stats.visits) / 2;
         if sub_budget == 0 || work.interruption().is_some() {
             return None;
@@ -405,8 +408,10 @@ impl Tree {
         work.stats.research_duration += work.clock.elapsed().saturating_sub(started);
         work.stats.research_nodes += work.stats.expanded_nodes - expanded;
         work.limit = limit;
-        let (claim, witness) = result?;
-        witness.filter(|_| claim == self.claim)
+        let (claim, witness, used_max_ply_cutoff) = result?;
+        witness
+            .filter(|_| claim == self.claim)
+            .map(|mv| (mv, used_max_ply_cutoff))
     }
 
     fn has_attack(&self, game: &Game) -> bool {
@@ -422,6 +427,7 @@ impl Tree {
         game: &Game,
         ply: u32,
         mut approximation: Option<MateReason>,
+        used_max_ply_cutoff: bool,
     ) -> (Option<Outcome>, Option<MateReason>) {
         let position = game.position();
         let status = game.status();
@@ -463,7 +469,7 @@ impl Tree {
                             ..
                         } => {
                             if self.claim == Claim::Disproof
-                                && self.used_max_ply_cutoff
+                                && used_max_ply_cutoff
                                 && ply + 2 > self.max_ply
                             {
                                 note(&mut approximation, MateReason::ApproxMaxPly);
@@ -558,7 +564,6 @@ pub(super) fn verify(
         attacker: game.position().side_to_move(),
         claim,
         max_ply,
-        used_max_ply_cutoff,
         root_history_len: game.repetition_key_history().len(),
     };
     let mut line = Vec::new();
@@ -566,6 +571,7 @@ pub(super) fn verify(
         Box::new(game.clone()),
         None,
         true,
+        used_max_ply_cutoff,
         (claim == Claim::Proof).then_some(0),
     );
     // Child positions are charged when their incoming move is played. A root with
@@ -609,16 +615,17 @@ pub(super) fn verify(
             frame.cursor = frame.candidates.len();
             continue;
         }
-        let (mv, stage) = frame.next(&tree, advice, work, ply - 1, root_witness);
+        let (mv, stage, research_cutoff) = frame.next(&tree, advice, work, ply - 1, root_witness);
         if let Err(reason) = work.visit(ply) {
             frame.observe(Outcome::incomplete(frame.game.position(), reason));
             frame.cursor = frame.candidates.len();
             continue;
         }
         work.stats.verifier_positions += 1;
+        let used_max_ply_cutoff = frame.used_max_ply_cutoff || research_cutoff;
         let mut child = (*frame.game).clone();
         let (mut leaf, approximation) = if child.play(mv).is_ok() {
-            tree.leaf(&child, ply, frame.approximation)
+            tree.leaf(&child, ply, frame.approximation, used_max_ply_cutoff)
         } else {
             // The referee rejected a move from its own legal set, not an approximation.
             (Some(Outcome::reject(child.position(), None)), None)
@@ -651,6 +658,7 @@ pub(super) fn verify(
                 Box::new(child),
                 approximation,
                 asserted,
+                used_max_ply_cutoff,
                 prefix.map(|prefix| prefix + 1),
             ));
         }

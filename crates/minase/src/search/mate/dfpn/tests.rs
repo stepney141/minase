@@ -459,7 +459,10 @@ fn expanding_a_cached_root_recovers_the_witness_for_either_side() {
             root_history_len: 1,
             expand_root: false,
         };
-        assert_eq!(dfpn.research(request(), &mut ledger), Some((claim, None)));
+        assert_eq!(
+            dfpn.research(request(), &mut ledger),
+            Some((claim, None, false))
+        );
         assert_eq!(
             dfpn.research(
                 Research {
@@ -468,7 +471,7 @@ fn expanding_a_cached_root_recovers_the_witness_for_either_side() {
                 },
                 &mut ledger
             ),
-            Some((claim, Some(witness)))
+            Some((claim, Some(witness), false))
         );
     }
 }
@@ -489,4 +492,55 @@ fn defender_frame_returns_the_non_capture_disproof_witness() {
     };
     assert_eq!(report.claim(), Some(Claim::Disproof));
     assert_eq!(report.first_move, Some(witness));
+}
+
+#[test]
+fn expanding_the_root_excludes_a_cached_proof_that_repeats_the_inherited_path() {
+    let mut game = capture_game("11k/9KI1/11R/12/12/12/12/12/12/12/12/12 w - 1");
+    for text in ["1a2a", "1c2c", "2a1a"] {
+        let mv = usi::parse(game.position(), text).unwrap();
+        assert_eq!(game.play(mv), Ok(minase_core::GameStatus::Ongoing));
+    }
+    let repeated = usi::parse(game.position(), "2c1c").unwrap();
+    let alternative = usi::parse(game.position(), "3b2a").unwrap();
+    let child_key = |mv| {
+        let mut child = game.position().clone();
+        child.make_move_unchecked(mv, game.rules().moves);
+        search_key(&child)
+    };
+    let distinct_index_bits = (child_key(repeated) ^ child_key(alternative)).trailing_zeros() + 1;
+    for has_alternative in [false, true] {
+        let entries = if has_alternative {
+            1 << distinct_index_bits
+        } else {
+            1
+        };
+        let mut table = Table::new(entries).unwrap();
+        table.advance();
+        assert!(!table.store(child_key(repeated), Record::solved(Claim::Proof, 1)));
+        if has_alternative {
+            assert!(!table.store(child_key(alternative), Record::solved(Claim::Proof, 2)));
+        }
+        let mut search = Dfpn::new(&mut table, Color::Black, game.rules().moves);
+        let stop = AtomicBool::new(false);
+        let result = search.research(
+            Research {
+                game: &game,
+                attacker: Color::Black,
+                ply: 3,
+                max_ply: 5,
+                root_history_len: 1,
+                expand_root: true,
+            },
+            &mut work(&stop),
+        );
+        if has_alternative {
+            assert_eq!(result, Some((Claim::Proof, Some(alternative), false)));
+        } else {
+            assert!(
+                matches!(result, Some((Claim::Disproof, _, _))),
+                "{result:?}"
+            );
+        }
+    }
 }

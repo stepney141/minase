@@ -72,7 +72,7 @@ impl Advice for EmptyAdvice {
         &mut self,
         _: Research<'_>,
         _: &mut Work<'_, '_, '_>,
-    ) -> Option<(Claim, Option<Move>)> {
+    ) -> Option<(Claim, Option<Move>, bool)> {
         None
     }
 }
@@ -1005,7 +1005,7 @@ fn a_contradicted_claim_stays_counted_when_unadvised_checks_remain_ongoing() {
             &mut self,
             _: Research<'_>,
             _: &mut Work<'_, '_, '_>,
-        ) -> Option<(Claim, Option<Move>)> {
+        ) -> Option<(Claim, Option<Move>, bool)> {
             panic!("all successors have a table entry");
         }
     }
@@ -1040,7 +1040,7 @@ fn an_incomplete_advised_check_does_not_prevent_a_later_proof() {
             &mut self,
             _: Research<'_>,
             _: &mut Work<'_, '_, '_>,
-        ) -> Option<(Claim, Option<Move>)> {
+        ) -> Option<(Claim, Option<Move>, bool)> {
             panic!("all successors have a table entry");
         }
     }

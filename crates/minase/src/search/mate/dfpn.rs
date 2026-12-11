@@ -459,9 +459,13 @@ impl Advice for Dfpn<'_> {
         &mut self,
         request: Research<'_>,
         work: &mut Work<'_, '_, '_>,
-    ) -> Option<(Claim, Option<Move>)> {
+    ) -> Option<(Claim, Option<Move>, bool)> {
         let report = self.search(request, work).ok()?;
-        Some((report.claim()?, report.first_move))
+        Some((
+            report.claim()?,
+            report.first_move,
+            report.used_max_ply_cutoff(),
+        ))
     }
 }
 
