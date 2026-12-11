@@ -171,6 +171,7 @@
 | XBoardでの人間対局に向けたCECP機能追加と文書整備 | [plans/cecp-xboard-human-play.md](plans/cecp-xboard-human-play.md) | 起案 | |
 | 旧30本学習ネットの対局診断と第3世代教師によるHalfKP_vmの棋力・寄せ評価 | [plans/nnue-halfkp-vm-gen3-evaluation.md](plans/nnue-halfkp-vm-gen3-evaluation.md) | 起案 | |
 | 詰み探索の改良（閾値の余裕、手数の順の検証、王駒2枚の局面、検証結果の再利用） | [plans/archived/mate-search-dfpn-improvements.md](plans/archived/mate-search-dfpn-improvements.md) | 完了（採用） | 2026年12月11日 |
+| 詰み探索の最短手数の確定と余詰の検査 | [plans/mate-search-shortest-and-cooks.md](plans/mate-search-shortest-and-cooks.md) | 起案 | |
 
 ## 現在地
 
@@ -259,6 +260,7 @@ NNUEの世代反復は2026年11月25日に中断して閉じたので、2回目�
 ### 探索
 
 - [棋力向上の段階計画](plans/strength-stages.md)は、段階11（並列度、終盤処理）が未着手である。
+- [詰み探索の最短手数の確定と余詰の検査](plans/mate-search-shortest-and-cooks.md)は起案の段階にあり、着手していない。詰み探索のUSIコマンド`go mate`に、最短の詰み手数の確定、攻め方最短かつ受け方最長の手順の出力、およびその手順に現れる攻め方の手番での余詰の検査を、USIオプションで選ぶ動作として加える。次の判断は、利用者による確認待ちの項目（切り替えの方法と既定の値、最短を確定できなかったときの応答、および余詰の範囲）の決定と、着手の指示である。前提は、完了済みの[詰み探索の改良](plans/archived/mate-search-dfpn-improvements.md)の探索核と検証器である。規則書の読みの[提案](proposals/rulebook-readings.md)が先に採用された場合は、詰みを裁定する着手と反復の判定が変わるので、手数の数え方とテストの事例を着手の前に確かめ直す。
 
 ### 合法手生成と対局ハーネス
 
