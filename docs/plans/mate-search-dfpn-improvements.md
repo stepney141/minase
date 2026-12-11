@@ -17,8 +17,9 @@
 ## 状態
 
 本マイルストーンは進行中であり、2026年12月11日に起案して同日に着手した。
-フェーズ1（探索核の閾値と確定値の手数、[フェーズ1の測定記録](../measurements/mate-search-dfpn-improvements/mate-search-dfpn-improvements-phase1.md)）とフェーズ2（検証器の順序と節点単位の再探索、[フェーズ2の測定記録](../measurements/mate-search-dfpn-improvements/mate-search-dfpn-improvements-phase2.md)）は完了しており、現時点で進行上の支障はない。
-次の作業は、フェーズ3（受け方の王駒が2枚ある局面への対応）を実装して測定することである。
+フェーズ1（探索核の閾値と確定値（証明済みまたは反証済みの結果）の手数）、フェーズ2（検証器の順序と節点単位の再探索）、およびフェーズ3（受け方の王駒が2枚ある局面への対応）は完了しており、現時点で進行上の支障はない。
+各フェーズの測定結果は、[フェーズ1の測定記録](../measurements/mate-search-dfpn-improvements/mate-search-dfpn-improvements-phase1.md)、[フェーズ2の測定記録](../measurements/mate-search-dfpn-improvements/mate-search-dfpn-improvements-phase2.md)、および[フェーズ3の測定記録](../measurements/mate-search-dfpn-improvements/mate-search-dfpn-improvements-phase3.md)にある。
+次の作業は、フェーズ4（検証結果の再利用）を実装し、検算と測定を行って採否を判定することである。
 
 ## 目的
 
