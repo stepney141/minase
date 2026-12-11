@@ -286,7 +286,7 @@ fn article_15_and_29_l1_protects_an_unsupported_lion_from_a_checking_capture() {
 }
 
 #[test]
-fn article_20_2_defending_prince_is_not_a_certified_escape() {
+fn article_20_2_defending_prince_escapes_mate() {
     let game = game(
         "11k/9KI1/10R1/12/12/12/12/3e8/12/12/12/12 b - 1",
         CAPTURE_END,
@@ -294,19 +294,63 @@ fn article_20_2_defending_prince_is_not_a_certified_escape() {
     let mut promoted = game.clone();
     assert_eq!(play(&mut promoted, "2c1c"), GameStatus::Ongoing);
     assert_eq!(play(&mut promoted, "9h9i+"), GameStatus::Ongoing);
-    assert_eq!(reference(&game, 3), Reference::Unknown);
-    let (result, stats) = verified(&game, Claim::Disproof, 3, false);
-    let Verification::Incomplete(failure) = result else {
-        panic!("promotion is outside the verification domain: {result:?}");
-    };
-    assert_eq!(failure.reason, MateReason::TwoRoyals);
-    assert_eq!(stats.contradictions(), 0);
-    solver_unknown(
-        &game,
-        3,
-        VerificationStatus::Incomplete,
-        MateReason::TwoRoyals,
+    disproved(&game, 3);
+}
+
+#[test]
+fn articles_20_2_and_21_5_promotion_does_not_escape_dual_capture_mate() {
+    let game = game(
+        "K9R1/12/12/12/12/12/12/11e/12/11k/12/8N3 b - 1",
+        CAPTURE_END,
     );
+    let mut promoted = game.clone();
+    let won = win(BLACK, WinReason::RoyalCapture);
+    assert_eq!(play(&mut promoted, "4l2j"), GameStatus::Ongoing);
+    assert_eq!(play(&mut promoted, "1h1i+"), GameStatus::Ongoing);
+    assert_eq!(play(&mut promoted, "2j1i1j"), GameStatus::Finished(won));
+
+    assert_eq!(proved(&game, 3, won).len(), 3);
+    assert_eq!(solver_mate(&game, 3, won).len(), 3);
+}
+
+#[test]
+fn articles_8_1_and_20_3_capture_of_one_royal_can_checkmate_the_other() {
+    let game = game(
+        "11k/9KI1/10R+e/12/12/12/12/12/12/12/12/12 b - 1",
+        CAPTURE_END,
+    );
+    let won = win(BLACK, WinReason::RoyalCapture);
+    for line in [proved(&game, 3, won), solver_mate(&game, 3, won)] {
+        assert_eq!(line.len(), 3);
+        assert_eq!(line[0], "2c1c");
+    }
+}
+
+#[test]
+fn articles_21_1_and_21_5_reference_accepts_captures_of_all_remaining_royals() {
+    for sfen in [
+        "11k/11R/12/12/12/12/12/12/12/12/12/K11 b - 1",
+        "11k/11+e/10N1/12/12/12/12/12/12/12/12/K11 b - 1",
+    ] {
+        let game = game(sfen, CAPTURE_END);
+        assert_eq!(
+            proved(&game, 1, win(BLACK, WinReason::RoyalCapture)).len(),
+            1
+        );
+    }
+}
+
+#[test]
+fn articles_8_1_and_8_7_reference_excludes_separate_attacks_on_two_royals() {
+    // 11d12d attacks the prince with one rook and leaves the other rook attacking
+    // the king. The royals are separated and neither rook can capture both.
+    let game = game(
+        "11k/+e11/12/1R9R/12/12/12/12/12/12/12/6K5 b - 1",
+        CAPTURE_END,
+    );
+    let mut after = game.clone();
+    assert_eq!(play(&mut after, "11d12d"), GameStatus::Ongoing);
+    assert_eq!(reference(&game, 1), Reference::Disproved);
 }
 
 #[test]
@@ -343,9 +387,11 @@ fn article_8_1_nonchecking_legal_moves_do_not_prevent_disproof() {
     assert_eq!(stats.contradictions(), 1);
 }
 
+const NONCHECKING_MATE: &str = "11k/9R2/9K2/12/12/12/12/12/12/12/12/12 b - 1";
+
 #[test]
-fn article_8_1_and_21_3_a_nonchecking_mate_is_outside_the_search() {
-    let game = game("11k/9R2/9K2/12/12/12/12/12/12/12/12/12 b - 1", E2);
+fn article_8_1_and_21_3_reference_excludes_nonchecking_mate() {
+    let game = game(NONCHECKING_MATE, E2);
     let mut noncheck = game.clone();
     assert_eq!(
         play(&mut noncheck, "3b2b"),
@@ -353,10 +399,15 @@ fn article_8_1_and_21_3_a_nonchecking_mate_is_outside_the_search() {
     );
     // A single-ply search cannot claim mate: the legal checks still have replies.
     assert_eq!(reference(&game, 1), Reference::Unknown);
-    solver_unknown(&game, 1, VerificationStatus::Incomplete, MateReason::MaxPly);
-    // The reference search can refute mate with a four-ply cycle. The solver can
-    // choose a six-ply cycle, which needs 18 plies to reach the fourth occurrence.
+    // The reference search can refute mate with a four-ply cycle.
     assert_eq!(reference(&game, 13), Reference::Disproved);
+}
+
+#[test]
+fn article_8_1_and_21_3_solver_excludes_nonchecking_mate() {
+    let game = game(NONCHECKING_MATE, E2);
+    solver_unknown(&game, 1, VerificationStatus::Incomplete, MateReason::MaxPly);
+    // The solver can choose a six-ply cycle, which needs 18 plies to reach the fourth occurrence.
     solver_unknown(
         &game,
         13,

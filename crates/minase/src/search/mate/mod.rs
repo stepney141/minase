@@ -1,8 +1,8 @@
 //! Check-only mate search for chu shogi.
 //!
-//! The attacker is the side to move. The search considers only checks and captures of the
-//! defender's last royal piece for the attacker, and all legal replies for the defender. A
-//! verified no-mate result rules out a forced win only under that restriction.
+//! The attacker is the side to move. The search considers only checks and captures of all
+//! remaining defending royal pieces for the attacker, and all legal replies for the defender.
+//! A verified no-mate result rules out a forced win only under that restriction.
 //!
 //! Use the verified status when acting on a result. The core's status is based on an
 //! approximation of the game rules and may differ from the verified status.
@@ -129,8 +129,6 @@ pub enum MateReason {
     Stopped,
     /// Verification reached the maximum ply in a game that was still ongoing.
     MaxPly,
-    /// Verification reached an ongoing position with two defending royal pieces.
-    TwoRoyals,
     /// Verification could not obtain a witness move at a node where one move suffices.
     NoWitness,
     /// An immediate win omitted by the core invalidated the conclusion.
@@ -436,9 +434,9 @@ impl MateSolver {
     ///
     /// # Errors
     ///
-    /// Rejects, in order: a ply limit above [`MAX_PLY`], a finished game, a defender without
-    /// exactly one royal, and an attacker without a legal move. The attacker does not need a
-    /// royal piece, so mate problems that omit the attacking king are accepted.
+    /// Rejects, in order: a ply limit above [`MAX_PLY`], a finished game, a defender with a royal
+    /// count other than one or two, and an attacker without a legal move. The attacker does not
+    /// need a royal piece, so mate problems that omit the attacking king are accepted.
     /// These checks apply even if the stop flag is already set or the visit budget is zero.
     ///
     /// ```
@@ -578,7 +576,7 @@ fn validate_root(game: &Game, max_ply: NonZeroU32) -> Result<(), MateSolveError>
     let position = game.position();
     let attacker = position.side_to_move();
     let count = position.royal_pieces(attacker.opposite()).popcount();
-    if count != 1 {
+    if !matches!(count, 1 | 2) {
         return Err(MateSolveError::InvalidDefenderRoyals { count });
     }
     if game.legal_moves().is_empty() {

@@ -144,7 +144,7 @@ fn priority(reason: MateReason) -> u8 {
         MateReason::ApproxImmediateWin | MateReason::Stopped => 4,
         MateReason::ApproxImmediateDraw | MateReason::NodeBudget => 3,
         MateReason::ApproxRepetition | MateReason::MaxPly => 2,
-        MateReason::ApproxMaxPly | MateReason::TwoRoyals => 1,
+        MateReason::ApproxMaxPly => 1,
         MateReason::NoWitness => 0,
     }
 }
@@ -494,23 +494,18 @@ impl Tree {
             GameStatus::Ongoing if ply == self.max_ply => {
                 Some(Outcome::incomplete(position, MateReason::MaxPly))
             }
-            GameStatus::Ongoing
-                if position.royal_pieces(self.attacker.opposite()).popcount() == 2 =>
-            {
-                Some(Outcome::incomplete(position, MateReason::TwoRoyals))
-            }
             GameStatus::Ongoing => None,
         };
         (outcome, approximation)
     }
 
     fn inspect_mate_replies(&self, game: &Game, approximation: &mut Option<MateReason>) {
-        // Article 21.3: the core omitted some immediate wins and treats a reply that creates a
-        // second royal as an escape, even if both royals can be captured together (Article 21.5).
-        // These hypothetical replies are diagnostics only; Game has already decided the leaf.
+        // Article 21.3: a reply that avoids capture in one move may still lose immediately
+        // under the referee's rules. The core omits some of those losses.
         let mut position = game.position().clone();
         let mut replies = Vec::new();
         self.generator.generate_moves(&position, &mut replies);
+        let mut captures = Vec::new();
         let rules = game.rules();
         let history = game.repetition_key_history();
         for reply in replies {
@@ -526,13 +521,22 @@ impl Tree {
             } else {
                 let winner = position.side_to_move();
                 let royals = position.royal_pieces(winner.opposite());
-                if royals.popcount() == 2
-                    || royals.into_iter().all(|royal| {
-                        position
+                let can_capture_all = match royals.popcount() {
+                    1 => royals.into_iter().any(|royal| {
+                        !position
                             .attackers_to_by(winner, royal, position.occupied())
                             .is_empty()
-                    })
-                {
+                    }),
+                    2 => {
+                        captures.clear();
+                        self.generator.generate_moves(&position, &mut captures);
+                        captures
+                            .iter()
+                            .any(|&mv| captures_last_royal(&position, mv))
+                    }
+                    _ => false,
+                };
+                if !can_capture_all {
                     note(approximation, MateReason::ApproxImmediateWin);
                     return;
                 }

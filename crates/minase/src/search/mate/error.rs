@@ -42,7 +42,7 @@ pub enum MateSolveError {
     },
     /// The input game is already over.
     GameOver,
-    /// The defending side does not have exactly one royal piece.
+    /// The defending side has neither one nor two royal pieces.
     InvalidDefenderRoyals {
         /// The number of defending royal pieces at the root.
         count: u32,
@@ -65,7 +65,7 @@ impl fmt::Display for MateSolveError {
             Self::GameOver => formatter.write_str("mate search requires an ongoing game"),
             Self::InvalidDefenderRoyals { count } => write!(
                 formatter,
-                "mate search requires exactly one defending royal, found {count}"
+                "mate search requires one or two defending royals, found {count}"
             ),
             Self::NoLegalMoves => {
                 formatter.write_str("mate search requires a legal attacking move")

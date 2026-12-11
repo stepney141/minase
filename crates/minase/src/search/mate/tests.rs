@@ -45,46 +45,44 @@ fn ply_limit_is_checked_before_game_status() {
 }
 
 #[test]
-fn article_20_root_requires_exactly_one_defending_royal() {
+fn article_20_root_requires_one_or_two_defending_royals() {
     let black_king = PieceCode::new(Color::Black, PieceKind::King).unwrap();
     let white_king = PieceCode::new(Color::White, PieceKind::King).unwrap();
-    let white_prince = PieceCode::new(Color::White, PieceKind::DrunkElephant)
-        .unwrap()
-        .promote()
-        .unwrap();
-    let missing = Game::from_position(
-        Rules::JCSA,
-        position_from_codes(Color::Black, &[(sq(4, 4), black_king)]),
-    );
-    let two = Game::from_position(
-        Rules::JCSA,
-        position_from_codes(
-            Color::Black,
-            &[
-                (sq(4, 4), black_king),
-                (sq(7, 7), white_king),
-                (sq(8, 8), white_prince),
-            ],
-        ),
-    );
-    for (game, count) in [(&missing, 0), (&two, 2)] {
+    let white_prince = PieceCode::new_promoted(Color::White, PieceKind::CrownPrince).unwrap();
+    let pieces = [
+        (sq(4, 4), black_king),
+        (sq(7, 7), white_king),
+        (sq(8, 8), white_prince),
+        (sq(9, 9), white_prince),
+    ];
+    let root = |attacker, piece_count| {
+        Game::from_position(
+            Rules::JCSA,
+            position_from_codes(attacker, &pieces[..piece_count]),
+        )
+    };
+    for piece_count in [2, 3] {
         assert_eq!(
-            validate_root(game, NonZeroU32::MIN),
-            Err(MateSolveError::InvalidDefenderRoyals { count })
+            validate_root(&root(Color::Black, piece_count), NonZeroU32::MIN),
+            Ok(())
         );
     }
-    let white_to_move = Game::from_position(
-        Rules::JCSA,
-        position_from_codes(
-            Color::White,
-            &[
-                (sq(4, 4), black_king),
-                (sq(7, 7), white_king),
-                (sq(8, 8), white_prince),
-            ],
-        ),
+    assert_eq!(
+        validate_root(&root(Color::White, 3), NonZeroU32::MIN),
+        Ok(())
     );
-    assert_eq!(validate_root(&white_to_move, NonZeroU32::MIN), Ok(()));
+    assert_eq!(
+        validate_root(&root(Color::Black, 1), NonZeroU32::MIN),
+        Err(MateSolveError::InvalidDefenderRoyals { count: 0 }),
+    );
+    let error = validate_root(&root(Color::Black, 4), NonZeroU32::MIN).unwrap_err();
+    assert_eq!(error, MateSolveError::InvalidDefenderRoyals { count: 3 });
+    let message = error.to_string();
+    assert!(
+        message.contains("one or two") && message.contains('3'),
+        "{message}"
+    );
+    assert!(!message.contains("exactly one"), "{message}");
 }
 
 #[test]

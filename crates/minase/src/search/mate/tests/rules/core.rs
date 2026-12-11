@@ -186,23 +186,6 @@ fn an_expanded_child_at_the_ply_limit_cannot_reuse_a_shallow_proof() {
     );
 }
 
-#[test]
-fn article_20_2_unstored_defending_promotion_is_not_a_known_disproof() {
-    let mut game = game(
-        "11k/9KI1/10R1/12/12/12/12/3e8/12/12/12/12 b - 1",
-        CAPTURE_END,
-    );
-    assert_eq!(play(&mut game, "2c1c"), GameStatus::Ongoing);
-    let promotion = mv(&game, "9h9i+");
-    let mut replay = game.clone();
-    assert_eq!(replay.play(promotion), Ok(GameStatus::Ongoing));
-    assert_eq!(replay.position().royal_pieces(WHITE).popcount(), 2);
-    let mut table = Table::new(2).unwrap();
-    table.advance();
-    let mut adviser = Dfpn::new(&mut table, BLACK, game.rules().moves);
-    assert_eq!(adviser.lookup(game.position(), promotion), None);
-}
-
 fn transposed_defender_nodes() -> (Game, Game) {
     // In the first line X -> 1a1b returns to the original root. The second line
     // reaches the same X with the rook starting at 2c, so 1a1b is a legal escape instead.

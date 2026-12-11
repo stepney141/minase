@@ -6,17 +6,13 @@ use super::*;
 use crate::search::mate::ZeroClock;
 
 #[test]
-fn article_20_2_and_21_5_dual_capture_mate_rejects_disproof_without_contradiction() {
-    let rules = Rules::from_codes(&parse_rule_set("L0,P0,R1,E2").unwrap()).unwrap();
-    let position = parse_extended_sfen(
+fn article_20_2_and_21_5_dual_capture_mate_contradicts_disproof() {
+    let mut game = game(
         "K9R1/12/12/12/12/12/12/11e/12/11k/12/9N2 b - 1",
-        rules.moves,
-    )
-    .unwrap()
-    .restore_position()
-    .unwrap();
-    let mut game = Game::from_position(rules, position);
-    let checking = usi::parse(game.position(), "3l2j").unwrap();
+        "L0,P0,R1,E2",
+    );
+    let rules = game.rules();
+    let checking = mv(&game, "3l2j");
     assert_eq!(
         game.play(checking),
         Ok(GameStatus::Finished(GameResult::Win {
@@ -54,22 +50,76 @@ fn article_20_2_and_21_5_dual_capture_mate_rejects_disproof_without_contradictio
         verdict,
         Outcome::Rejected {
             failure: Failure {
-                reason: MateReason::ApproxImmediateWin,
+                reason: MateReason::Contradiction,
                 ..
             },
             ..
         }
     ));
-    let mut work = Work {
-        limit: 3,
-        stats: MateStats::EMPTY,
-        stop: &AtomicBool::new(false),
-        clock: &ZeroClock,
-        on_poll: None,
-        on_progress: None,
-    };
+    let stop = AtomicBool::new(false);
+    let mut work = ledger(&stop, 3);
     verdict.record(true, &mut work);
-    assert_eq!(work.stats.contradictions(), 0);
+    assert_eq!(work.stats.contradictions(), 1);
+}
+
+#[test]
+fn articles_21_3_and_31_r1_mate_can_depend_on_repetition_loss_with_two_royals() {
+    let sfen = "K11/12/12/12/12/12/12/12/12/11N/9+eP1/9p1k b - 1";
+    // White's prince attacks the pawn on 2k throughout. Black's lion retreats
+    // without attacking, then returns to 1j. The only reply that avoids dual
+    // capture is 2l3k, but on the fourth occurrence it loses under R1.
+    for rules in ["L0,P0,R1,E2", "L0,P0,R1,E1,E2"] {
+        let mut game = game(sfen, rules);
+        for text in ["1j1h", "3k2l", "1h1j", "2l3k"]
+            .into_iter()
+            .cycle()
+            .take(11)
+        {
+            let status = game.play(mv(&game, text));
+            if game.ply_count() < 11 || game.rules().e1 {
+                assert_eq!(status, Ok(GameStatus::Ongoing), "{text}");
+            } else {
+                assert_eq!(
+                    status,
+                    Ok(GameStatus::Finished(GameResult::Win {
+                        winner: Color::Black,
+                        reason: WinReason::Mate,
+                    }))
+                );
+            }
+        }
+        if game.rules().e1 {
+            assert_eq!(
+                game.play(mv(&game, "2l3k")),
+                Ok(GameStatus::Finished(GameResult::Win {
+                    winner: Color::Black,
+                    reason: WinReason::Repetition,
+                }))
+            );
+            let position = game.position();
+            let royals = position.royal_pieces(Color::White);
+            assert_eq!(royals.popcount(), 2);
+            assert!(royals.into_iter().all(|royal| {
+                !position
+                    .attackers_to_by(Color::Black, royal, position.occupied())
+                    .is_empty()
+            }));
+            assert!(!game.can_capture_last_royal());
+        } else {
+            let tree = Tree {
+                generator: MoveGenerator::new(game.rules().moves),
+                attacker: Color::Black,
+                claim: Claim::Disproof,
+                max_ply: 3,
+                root_history_len: game.repetition_key_history().len(),
+            };
+            let (Some(Outcome::Rejected { failure, .. }), _) = tree.leaf(&game, 0, None, false)
+            else {
+                panic!("mate must reject disproof");
+            };
+            assert_eq!(failure.reason, MateReason::ApproxImmediateWin);
+        }
+    }
 }
 
 const BOUNDARY: &str = "11k/9KI1/10R1/12/12/12/12/12/12/12/12/12 b - 1";

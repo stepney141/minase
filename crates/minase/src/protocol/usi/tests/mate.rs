@@ -316,7 +316,7 @@ fn unsupported_root_reports_only_the_error_key() {
     let mut protocol = ready();
     for (sfen, error) in [
         (
-            "10+ek/12/12/12/12/12/12/12/12/12/12/K11 b - 1",
+            "12/12/12/12/12/12/12/12/12/12/12/K11 b - 1",
             "error=invalid_defender_royals",
         ),
         (

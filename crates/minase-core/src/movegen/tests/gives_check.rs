@@ -499,6 +499,27 @@ fn article_8_capturing_one_royal_and_attacking_the_other_is_check() {
     );
 }
 
+#[test]
+fn article_8_capturing_one_royal_without_attacking_the_other_is_not_check() {
+    let generator = MoveGenerator::standard();
+    let board = position_from_codes(
+        Color::Black,
+        &[
+            (sq(0, 0), piece(Color::Black, PieceKind::King)),
+            (sq(5, 2), piece(Color::Black, PieceKind::Rook)),
+            (sq(5, 5), promoted(Color::White, PieceKind::CrownPrince)),
+            (sq(6, 8), piece(Color::White, PieceKind::King)),
+        ],
+    );
+
+    assert_generated_check(
+        &board,
+        &generator,
+        mv(sq(5, 2), None, sq(5, 5), false),
+        false,
+    );
+}
+
 fn reflect_rank(square: Square) -> Square {
     sq(square.file(), 11 - square.rank())
 }

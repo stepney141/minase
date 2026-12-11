@@ -1,6 +1,6 @@
 use std::num::NonZeroU32;
 
-use minase_core::{Color, Game, GameResult, Move};
+use minase_core::{Color, Game, GameResult, Move, MoveGenerator, WinReason};
 
 use super::{MateSolveError, validate_root};
 use crate::search::alphabeta::royal::captures_last_royal;
@@ -15,9 +15,11 @@ pub(super) enum Reference {
 // Counts the root and every replayed child, including moves examined and found not to give check.
 pub(super) fn search(game: &Game, max_ply: NonZeroU32) -> Result<(Reference, u64), MateSolveError> {
     validate_root(game, max_ply)?;
+    let generator = MoveGenerator::new(game.rules().moves);
     let mut visits = 1;
     let result = visit(
         game,
+        &generator,
         game.position().side_to_move(),
         max_ply.get(),
         &mut visits,
@@ -25,7 +27,13 @@ pub(super) fn search(game: &Game, max_ply: NonZeroU32) -> Result<(Reference, u64
     Ok((result, visits))
 }
 
-fn visit(game: &Game, attacker: Color, remaining: u32, visits: &mut u64) -> Reference {
+fn visit(
+    game: &Game,
+    generator: &MoveGenerator,
+    attacker: Color,
+    remaining: u32,
+    visits: &mut u64,
+) -> Reference {
     match game.result() {
         Some(GameResult::Win { winner, .. }) if winner == attacker => {
             return Reference::Proved(Vec::new());
@@ -33,7 +41,7 @@ fn visit(game: &Game, attacker: Color, remaining: u32, visits: &mut u64) -> Refe
         Some(_) => return Reference::Disproved,
         None => {}
     }
-    if remaining == 0 || game.position().royal_pieces(attacker.opposite()).popcount() == 2 {
+    if remaining == 0 {
         return Reference::Unknown;
     }
 
@@ -46,7 +54,6 @@ fn visit(game: &Game, attacker: Color, remaining: u32, visits: &mut u64) -> Refe
         return Reference::Proved(Vec::new());
     }
     if attacking
-        && game.can_capture_last_royal()
         && let Some(index) = moves
             .iter()
             .position(|&mv| captures_last_royal(game.position(), mv))
@@ -59,20 +66,17 @@ fn visit(game: &Game, attacker: Color, remaining: u32, visits: &mut u64) -> Refe
         child
             .play(mv)
             .expect("the referee must accept its own legal move");
-        let position = child.position();
         if attacking
-            && position
-                .royal_pieces(attacker.opposite())
-                .into_iter()
-                .any(|royal| {
-                    position
-                        .attackers_to_by(attacker, royal, position.occupied())
-                        .is_empty()
-                })
+            && !matches!(
+                child.result(),
+                Some(GameResult::Win { winner, reason: WinReason::RoyalCapture })
+                    if winner == attacker
+            )
+            && !child.position().is_in_check(generator)
         {
             continue;
         }
-        match visit(&child, attacker, remaining - 1, visits) {
+        match visit(&child, generator, attacker, remaining - 1, visits) {
             Reference::Proved(mut line) if attacking || index == 0 => {
                 line.insert(0, mv);
                 if attacking {

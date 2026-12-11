@@ -266,10 +266,7 @@ impl Tree<'_> {
             }
             let undo = position.make_move_unchecked(mv, self.rules.moves);
             let royals = position.royal_pieces(defender);
-            let value = if !attacking && royals.popcount() == 2 {
-                // A second defending royal is outside the approximation's search domain.
-                Value::independent(Record::solved(Claim::Disproof, 0))
-            } else if let Some(on_path) = self.repeat(position) {
+            let value = if let Some(on_path) = self.repeat(position) {
                 if attacking || self.rules.repetition == RepetitionRule::R2 {
                     frame.excluded_path_repetition |= on_path;
                     position.unmake_move(undo);
@@ -284,6 +281,7 @@ impl Tree<'_> {
                     },
                 }
             } else if !attacking
+                && royals.popcount() == 1
                 && royals.into_iter().any(|royal| {
                     !position
                         .attackers_to_by(self.attacker, royal, position.occupied())

@@ -282,7 +282,7 @@ fn parse_go_mate_config(
 // visits は節点予算を消費した訪問数を指す。
 // verification=passed の reason は none。rejected の理由は、優先順に contradiction,
 // approx_immediate_win, approx_immediate_draw, approx_repetition, approx_max_ply。
-// incomplete の理由の優先順は stopped, timeout, node_budget, max_ply, two_royals, no_witness。
+// incomplete の理由の優先順は stopped, timeout, node_budget, max_ply, no_witness。
 // not_started の理由は stopped, timeout, node_budget に限る。
 // 停止フラグによる中断では外部停止が期限に優先する。後着の stop は既に確定した
 // 理由を変えない。期限切れで通過結果を受理できないときは incomplete / timeout にする。
@@ -376,7 +376,6 @@ fn reason_text(reason: Option<MateReason>) -> &'static str {
         Some(MateReason::NodeBudget) => "node_budget",
         Some(MateReason::Stopped) => "stopped",
         Some(MateReason::MaxPly) => "max_ply",
-        Some(MateReason::TwoRoyals) => "two_royals",
         Some(MateReason::NoWitness) => "no_witness",
         Some(MateReason::ApproxImmediateWin) => "approx_immediate_win",
         Some(MateReason::ApproxImmediateDraw) => "approx_immediate_draw",
