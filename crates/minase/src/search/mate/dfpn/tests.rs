@@ -282,7 +282,7 @@ fn solved_heights_use_the_shortest_witness_or_the_longest_required_child() {
         assert_eq!(report.value.height, Some(if existential { 3 } else { 9 }));
         assert_eq!(
             report.first_move,
-            (attacking && existential).then_some(frame.children[1].mv)
+            existential.then_some(frame.children[1].mv)
         );
 
         let saturated = Frame {
@@ -349,6 +349,7 @@ fn terminal_positions_record_the_number_of_moves_needed() {
                     max_ply: 1,
                     ply: 0,
                     root_history_len: game.repetition_key_history().len(),
+                    expand_root: false,
                 },
                 &mut work(&AtomicBool::new(false)),
             )
@@ -377,6 +378,7 @@ fn an_unanswered_check_counts_the_reply_and_the_royal_capture() {
                 max_ply: 2,
                 ply: 0,
                 root_history_len: game.repetition_key_history().len(),
+                expand_root: false,
             },
             &mut work(&AtomicBool::new(false)),
         )
@@ -420,6 +422,7 @@ fn cached_and_royal_capture_heights_propagate_to_advice_and_search() {
                     max_ply: 5,
                     ply,
                     root_history_len: 1,
+                    expand_root: false,
                 },
                 &mut ledger,
             )
@@ -427,4 +430,63 @@ fn cached_and_royal_capture_heights_propagate_to_advice_and_search() {
         assert_eq!(report.claim(), Some(Claim::Proof));
         assert_eq!(report.value.height, Some(height));
     }
+}
+
+#[test]
+fn expanding_a_cached_root_recovers_the_witness_for_either_side() {
+    let rules = minase_core::Rules::from_codes(&parse_rule_set("L0,P0,R1,E1,E2").unwrap()).unwrap();
+    let position = parse_extended_sfen("11k/11R/12/12/12/12/12/12/12/12/12/K11 b - 1", rules.moves)
+        .unwrap()
+        .restore_position()
+        .unwrap();
+    let game = Game::from_position(rules, position);
+    let witness = usi::parse(game.position(), "1b1a").unwrap();
+    for (attacker, claim) in [
+        (Color::Black, Claim::Proof),
+        (Color::White, Claim::Disproof),
+    ] {
+        let mut table = Table::new(1).unwrap();
+        table.advance();
+        table.store(search_key(game.position()), Record::solved(claim, 1));
+        let mut dfpn = Dfpn::new(&mut table, attacker, rules.moves);
+        let stop = AtomicBool::new(false);
+        let mut ledger = work(&stop);
+        let request = || Research {
+            game: &game,
+            attacker,
+            ply: 1,
+            max_ply: 2,
+            root_history_len: 1,
+            expand_root: false,
+        };
+        assert_eq!(dfpn.research(request(), &mut ledger), Some((claim, None)));
+        assert_eq!(
+            dfpn.research(
+                Research {
+                    expand_root: true,
+                    ..request()
+                },
+                &mut ledger
+            ),
+            Some((claim, Some(witness)))
+        );
+    }
+}
+
+#[test]
+fn defender_frame_returns_the_non_capture_disproof_witness() {
+    let child = child(1, Value::independent(Record::solved(Claim::Disproof, 2)));
+    let witness = child.mv;
+    let frame = Frame {
+        key: 1,
+        attacking: false,
+        thresholds: Numbers::UNBOUNDED,
+        children: vec![child],
+        excluded_path_repetition: false,
+    };
+    let Step::Finished(report) = frame.step() else {
+        panic!("the defender has an escape");
+    };
+    assert_eq!(report.claim(), Some(Claim::Disproof));
+    assert_eq!(report.first_move, Some(witness));
 }

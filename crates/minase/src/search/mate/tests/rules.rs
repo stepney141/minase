@@ -61,9 +61,33 @@ fn work(stop: &AtomicBool) -> Work<'_, '_, '_> {
     }
 }
 
+struct EmptyAdvice;
+
+impl Advice for EmptyAdvice {
+    fn lookup(&mut self, _: &Position, _: Move) -> Option<(Claim, u32)> {
+        None
+    }
+
+    fn research(
+        &mut self,
+        _: Research<'_>,
+        _: &mut Work<'_, '_, '_>,
+    ) -> Option<(Claim, Option<Move>)> {
+        None
+    }
+}
+
 fn verified(game: &Game, claim: Claim, max_ply: u32, cutoff: bool) -> (Verification, MateStats) {
     let mut work = work(&RUNNING);
-    let result = verify(game, claim, max_ply, cutoff, &mut work, None);
+    let result = verify(
+        game,
+        claim,
+        max_ply,
+        cutoff,
+        &mut work,
+        &mut EmptyAdvice,
+        None,
+    );
     (result, work.stats)
 }
 
@@ -90,20 +114,11 @@ fn proved(game: &Game, max_ply: u32, result: GameResult) -> Vec<String> {
     let Reference::Proved(line) = reference(game, max_ply) else {
         panic!("reference search did not find the forced win");
     };
-    assert_line(game, &line, result);
-    let (result_status, stats) = verified(game, Claim::Proof, max_ply, false);
-    let Verification::Passed(line) = result_status else {
-        panic!("verification did not confirm the forced win: {result_status:?}");
-    };
-    assert_eq!(stats.contradictions(), 0);
     assert_line(game, &line, result)
 }
 
 fn disproved(game: &Game, max_ply: u32) {
     assert_eq!(reference(game, max_ply), Reference::Disproved);
-    let (result, stats) = verified(game, Claim::Disproof, max_ply, false);
-    assert_eq!(result, Verification::Passed(Vec::new()));
-    assert_eq!(stats.contradictions(), 0);
     let result = solve(game, max_ply);
     assert_eq!(result.core_status(), MateCoreStatus::NoMate, "{result:?}");
     assert_eq!(result.verified_status(), MateStatus::NoMate, "{result:?}");
@@ -339,9 +354,16 @@ fn article_8_1_and_21_3_a_nonchecking_mate_is_outside_the_search() {
     // A single-ply search cannot claim mate: the legal checks still have replies.
     assert_eq!(reference(&game, 1), Reference::Unknown);
     solver_unknown(&game, 1, VerificationStatus::Incomplete, MateReason::MaxPly);
-    // The non-sacrificing checks allow the king to shuttle. A disproof needs
-    // enough plies for the R1 repetition, not merely the bounded failure to mate.
-    disproved(&game, 13);
+    // The reference search can refute mate with a four-ply cycle. The solver can
+    // choose a six-ply cycle, which needs 18 plies to reach the fourth occurrence.
+    assert_eq!(reference(&game, 13), Reference::Disproved);
+    solver_unknown(
+        &game,
+        13,
+        VerificationStatus::Incomplete,
+        MateReason::MaxPly,
+    );
+    disproved(&game, 19);
 }
 
 #[test]
@@ -479,7 +501,17 @@ fn article_21_3_d_and_22_8_a_bare_king_can_capture_to_draw() {
         GameStatus::Finished(draw(DrawReason::PieceExhaustion))
     );
     disproved(&game, 3);
-    let (result, stats) = verified(&game, Claim::Proof, 3, false);
+    let mut ledger = work(&RUNNING);
+    let result = verify(
+        &game,
+        Claim::Proof,
+        3,
+        false,
+        &mut ledger,
+        &mut EmptyAdvice,
+        Some(mv(&game, "3l2k")),
+    );
+    let stats = ledger.stats;
     assert_eq!(
         result,
         Verification::Rejected(Failure {
@@ -583,7 +615,17 @@ fn article_21_3_d_and_31_r1_fourfold_draw_evades_a_geometric_mate() {
                 ["10g12g"]
             );
             disproved(&game, 3);
-            let (result, stats) = verified(&game, Claim::Proof, 3, false);
+            let mut ledger = work(&RUNNING);
+            let result = verify(
+                &game,
+                Claim::Proof,
+                3,
+                false,
+                &mut ledger,
+                &mut EmptyAdvice,
+                Some(mv(&game, "10g12g")),
+            );
+            let stats = ledger.stats;
             assert_eq!(
                 result,
                 Verification::Rejected(Failure {
@@ -614,8 +656,8 @@ fn article_31_r1_and_r3_second_occurrence_does_not_end_a_winning_branch() {
         let (result, stats) = verified(&game, Claim::Disproof, 3, false);
         assert!(matches!(
             result,
-            Verification::Rejected(Failure {
-                reason: MateReason::ApproxRepetition,
+            Verification::Incomplete(Failure {
+                reason: MateReason::NoWitness,
                 ..
             })
         ));
@@ -623,8 +665,8 @@ fn article_31_r1_and_r3_second_occurrence_does_not_end_a_winning_branch() {
         solver_unknown(
             &game,
             3,
-            VerificationStatus::Rejected,
-            MateReason::ApproxRepetition,
+            VerificationStatus::Incomplete,
+            MateReason::NoWitness,
         );
     }
 }
@@ -643,13 +685,16 @@ fn article_31_r2_history_can_remove_the_only_proving_check() {
     assert!(!repeated.legal_moves().contains(&checking));
     disproved(&repeated, 3);
     let (result, stats) = verified(&repeated, Claim::Proof, 5, false);
-    assert!(matches!(
-        result,
-        Verification::Rejected(Failure {
-            reason: MateReason::ApproxRepetition,
-            ..
-        })
-    ));
+    assert!(
+        matches!(
+            result,
+            Verification::Incomplete(Failure {
+                reason: MateReason::NoWitness,
+                ..
+            })
+        ),
+        "{result:?}"
+    );
     assert_eq!(stats.contradictions(), 0);
 }
 
@@ -671,7 +716,7 @@ fn article_31_r1_r2_r3_defenders_escape_depends_on_the_history() {
             assert!(matches!(
                 result,
                 Verification::Incomplete(Failure {
-                    reason: MateReason::MaxPly,
+                    reason: MateReason::NoWitness,
                     ..
                 })
             ));
@@ -688,8 +733,8 @@ fn article_31_r1_r2_r3_defenders_escape_depends_on_the_history() {
             let (result, stats) = verified(&with_history, Claim::Disproof, 3, false);
             assert!(matches!(
                 result,
-                Verification::Rejected(Failure {
-                    reason: MateReason::ApproxRepetition,
+                Verification::Incomplete(Failure {
+                    reason: MateReason::NoWitness,
                     ..
                 })
             ));
@@ -790,8 +835,8 @@ fn article_24_1_d_and_31_r1_only_r1_includes_promotion_rights_in_identity() {
                 solver_unknown(
                     &game,
                     3,
-                    VerificationStatus::Rejected,
-                    MateReason::ApproxRepetition,
+                    VerificationStatus::Incomplete,
+                    MateReason::NoWitness,
                 );
             }
         } else {
@@ -811,13 +856,16 @@ fn article_24_1_d_and_31_r1_only_r1_includes_promotion_rights_in_identity() {
 fn assert_repetition_blocks_proof(game: &Game) {
     disproved(game, 3);
     let (result, stats) = verified(game, Claim::Proof, 3, false);
-    assert!(matches!(
-        result,
-        Verification::Rejected(Failure {
-            reason: MateReason::ApproxRepetition,
-            ..
-        })
-    ));
+    assert!(
+        matches!(
+            result,
+            Verification::Incomplete(Failure {
+                reason: MateReason::NoWitness,
+                ..
+            })
+        ),
+        "{result:?}"
+    );
     assert_eq!(stats.contradictions(), 0);
 }
 
@@ -847,14 +895,30 @@ fn a_last_budgeted_terminal_visit_is_kept_but_the_next_child_is_not_started() {
     ledger.limit = 1;
     let capture = mv(&game, "1b1a");
     assert_eq!(
-        verify(&game, Claim::Proof, 1, false, &mut ledger, None),
+        verify(
+            &game,
+            Claim::Proof,
+            1,
+            false,
+            &mut ledger,
+            &mut EmptyAdvice,
+            None
+        ),
         Verification::Passed(vec![capture])
     );
     assert_eq!(ledger.stats.verifier_positions(), 1);
     let game = self::game(BOUNDARY, CAPTURE_END);
     let mut ledger = work(&RUNNING);
     ledger.limit = 1;
-    let result = verify(&game, Claim::Proof, 5, false, &mut ledger, None);
+    let result = verify(
+        &game,
+        Claim::Proof,
+        5,
+        false,
+        &mut ledger,
+        &mut EmptyAdvice,
+        None,
+    );
     assert!(matches!(
         result,
         Verification::Incomplete(Failure {
@@ -896,7 +960,8 @@ fn a_poll_stop_does_not_start_another_candidate_and_progress_uses_shared_visits(
         1,
         false,
         &mut ledger,
-        Some(&mut adviser),
+        &mut adviser,
+        None,
     );
     assert!(matches!(
         result,
@@ -924,7 +989,7 @@ fn a_poll_stop_does_not_start_another_candidate_and_progress_uses_shared_visits(
 }
 
 #[test]
-fn a_contradicted_claim_stays_counted_when_a_later_check_proves_mate() {
+fn a_contradicted_claim_stays_counted_when_unadvised_checks_remain_ongoing() {
     struct Table(Move);
     impl Advice for Table {
         fn lookup(&mut self, _: &Position, mv: Move) -> Option<(Claim, u32)> {
@@ -936,19 +1001,26 @@ fn a_contradicted_claim_stays_counted_when_a_later_check_proves_mate() {
             Some((claim, 0))
         }
 
-        fn research(&mut self, _: Research<'_>, _: &mut Work<'_, '_, '_>) -> Option<Claim> {
+        fn research(
+            &mut self,
+            _: Research<'_>,
+            _: &mut Work<'_, '_, '_>,
+        ) -> Option<(Claim, Option<Move>)> {
             panic!("all successors have a table entry");
         }
     }
     let game = game(BOUNDARY, CAPTURE_END);
     let mut table = Table(mv(&game, "3b2a"));
     let mut ledger = work(&RUNNING);
-    let result = verify(&game, Claim::Proof, 3, false, &mut ledger, Some(&mut table));
-    let Verification::Passed(line) = result else {
-        panic!("the alternative check proves the claim: {result:?}");
-    };
-    assert_eq!(usi::text_generated(game.position(), line[0]), "2c1c");
-    assert!(ledger.stats.contradictions() >= 1);
+    let result = verify(&game, Claim::Proof, 3, false, &mut ledger, &mut table, None);
+    assert_eq!(
+        result,
+        Verification::Incomplete(Failure {
+            reason: MateReason::NoWitness,
+            key: key(&game)
+        })
+    );
+    assert_eq!(ledger.stats.contradictions(), 1);
 }
 
 #[test]
@@ -964,7 +1036,11 @@ fn an_incomplete_advised_check_does_not_prevent_a_later_proof() {
             Some((claim, 0))
         }
 
-        fn research(&mut self, _: Research<'_>, _: &mut Work<'_, '_, '_>) -> Option<Claim> {
+        fn research(
+            &mut self,
+            _: Research<'_>,
+            _: &mut Work<'_, '_, '_>,
+        ) -> Option<(Claim, Option<Move>)> {
             panic!("all successors have a table entry");
         }
     }
@@ -974,7 +1050,7 @@ fn an_incomplete_advised_check_does_not_prevent_a_later_proof() {
     assert_eq!(after.play(incomplete), Ok(GameStatus::Ongoing));
     let mut table = Table(incomplete);
     let mut ledger = work(&RUNNING);
-    let result = verify(&game, Claim::Proof, 1, false, &mut ledger, Some(&mut table));
+    let result = verify(&game, Claim::Proof, 1, false, &mut ledger, &mut table, None);
     assert_eq!(result, Verification::Passed(vec![mv(&game, "2c1c")]));
     assert_eq!(ledger.stats.verifier_positions(), 2);
     assert_eq!(ledger.stats.contradictions(), 0);
@@ -1005,7 +1081,15 @@ fn a_universal_node_still_rejects_after_an_incomplete_child() {
     let mut ledger = work(&RUNNING);
     ledger.limit = 1;
     assert_eq!(
-        verify(&game, Claim::Disproof, 1, true, &mut ledger, None),
+        verify(
+            &game,
+            Claim::Disproof,
+            1,
+            true,
+            &mut ledger,
+            &mut EmptyAdvice,
+            None
+        ),
         Verification::Incomplete(Failure {
             reason: MateReason::NodeBudget,
             key: key(&game)
@@ -1013,7 +1097,15 @@ fn a_universal_node_still_rejects_after_an_incomplete_child() {
     );
     let mut ledger = work(&RUNNING);
     ledger.limit = 2;
-    let result = verify(&game, Claim::Disproof, 1, true, &mut ledger, None);
+    let result = verify(
+        &game,
+        Claim::Disproof,
+        1,
+        true,
+        &mut ledger,
+        &mut EmptyAdvice,
+        None,
+    );
     assert_eq!(
         result,
         Verification::Rejected(Failure {
@@ -1023,101 +1115,6 @@ fn a_universal_node_still_rejects_after_an_incomplete_child() {
     );
     assert_eq!(ledger.stats.verifier_positions(), 2);
     assert_eq!(ledger.stats.contradictions(), 0);
-}
-
-#[test]
-fn advisory_research_is_bounded_without_replaying_the_prepared_child() {
-    use crate::search::clock::test_support::ManualClock;
-
-    struct PartialTable<'a> {
-        missing: Move,
-        after_missing: Game,
-        clock: &'a ManualClock,
-    }
-    impl Advice for PartialTable<'_> {
-        fn lookup(&mut self, _: &Position, mv: Move) -> Option<(Claim, u32)> {
-            (mv != self.missing).then_some((Claim::Disproof, 0))
-        }
-
-        fn research(
-            &mut self,
-            request: Research<'_>,
-            work: &mut Work<'_, '_, '_>,
-        ) -> Option<Claim> {
-            assert!(request.game.same_state(&self.after_missing));
-            assert_eq!(request.attacker, BLACK);
-            assert_eq!(request.max_ply, 3);
-            assert_eq!(request.ply, 1);
-            assert_eq!(request.root_history_len, 1);
-            // One preflight position has already spent its visit; this is the only unresolved candidate.
-            assert_eq!(work.limit - work.stats.visits(), (8 - 1) / 2);
-            work.visit(request.ply).unwrap();
-            work.stats.expanded_nodes += 1;
-            self.clock.set(Duration::from_millis(4));
-            Some(Claim::Disproof)
-        }
-    }
-
-    let game = game(BOUNDARY, CAPTURE_END);
-    let clock = ManualClock::new(Duration::ZERO);
-    let mut child = game.clone();
-    assert_eq!(play(&mut child, "2c1c"), GameStatus::Ongoing);
-    let mut table = PartialTable {
-        missing: mv(&game, "2c1c"),
-        after_missing: child,
-        clock: &clock,
-    };
-    let mut ledger = work(&RUNNING);
-    // One preflight, one research visit, and two moves for each of the three
-    // defender replies. The certificate fits only if preflight is not repeated.
-    ledger.limit = 8;
-    ledger.clock = &clock;
-    let result = verify(&game, Claim::Proof, 3, false, &mut ledger, Some(&mut table));
-    assert!(matches!(result, Verification::Passed(line) if line[0] == mv(&game, "2c1c")));
-    assert_eq!(ledger.stats.researches(), 1);
-    assert_eq!(ledger.stats.research_nodes(), 1);
-    assert_eq!(ledger.stats.verifier_positions(), 7);
-    assert_eq!(ledger.stats.visits(), 8);
-    assert_eq!(ledger.stats.research_duration(), Duration::from_millis(4));
-    assert_eq!(ledger.stats.verify_duration(), Duration::ZERO);
-}
-
-#[test]
-fn advisory_research_checks_its_witness_before_researching_the_next_candidate() {
-    struct Unregistered {
-        witness: Game,
-    }
-    impl Advice for Unregistered {
-        fn lookup(&mut self, _: &Position, _: Move) -> Option<(Claim, u32)> {
-            None
-        }
-
-        fn research(
-            &mut self,
-            request: Research<'_>,
-            work: &mut Work<'_, '_, '_>,
-        ) -> Option<Claim> {
-            assert!(request.game.same_state(&self.witness));
-            work.visit(request.ply).unwrap();
-            Some(Claim::Proof)
-        }
-    }
-    let game = game(BOUNDARY, CAPTURE_END);
-    let mut witness = game.clone();
-    assert_eq!(play(&mut witness, "2c1c"), GameStatus::Ongoing);
-    let mut ledger = work(&RUNNING);
-    ledger.limit = 8;
-    let result = verify(
-        &game,
-        Claim::Proof,
-        3,
-        false,
-        &mut ledger,
-        Some(&mut Unregistered { witness }),
-    );
-    assert!(matches!(result, Verification::Passed(line) if line[0] == mv(&game, "2c1c")));
-    assert_eq!(ledger.stats.researches(), 1);
-    assert_eq!(ledger.stats.visits(), 8);
 }
 
 mod core;

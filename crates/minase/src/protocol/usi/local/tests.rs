@@ -811,30 +811,15 @@ fn local_mate_reports_progress_in_visits_without_an_evaluation_score() {
 }
 
 #[test]
-fn local_mate_yields_at_the_maximum_ply() {
-    // R2 と実捕獲終局の下で検証が多くの王手と応手を辿る局面。
-    let max_ply_position = "position sfen 10e1/12/8i3/12/c9c1/12/3gk7/4ne6/12/B10Q/8K3/12 b - 1";
-    let mut session = LocalUsiSession::new(LocalSessionConfig {
-        hash_default_mib: 1,
-        ..config()
-    })
-    .unwrap();
+fn search_poll_passes_the_maximum_ply_to_the_host_without_truncation() {
     let host = FakeHost::new();
-    host.enqueue(&[
-        "setoption name RuleSet value L0,P0,R2,E1,E2",
-        "isready",
-        max_ply_position,
-        "go mate infinite nodes 16384",
-    ]);
-    wait(&mut session, &host);
-    assert_mate_completion(
-        &host,
-        "checkmate timeout",
-        "reason=node_budget visits=16384 ",
-    );
-    let host = host.0.lock().unwrap();
-    assert_eq!(
-        host.plies.iter().copied().max(),
-        Some(crate::search::MAX_PLY)
-    );
+    let control = CurrentThreadSearchControl::new(false);
+    let clock = HostClock::new(&host, &control, timestamp_ns(START_MS).unwrap()).unwrap();
+    let mut protocol = UsiProtocol::new();
+    let mut output = io::sink();
+    let mut callbacks = SearchCallbacks::new(&mut protocol, &mut output, &clock, 0, Duration::ZERO);
+
+    callbacks.poll(crate::search::MAX_PLY);
+
+    assert_eq!(host.0.lock().unwrap().plies, [crate::search::MAX_PLY]);
 }

@@ -269,6 +269,49 @@ fn article_22_1_omitted_immediate_win_rejects_a_disproof() {
 }
 
 #[test]
+fn a_missing_witness_reports_incomplete_and_timeout() {
+    use std::num::NonZeroU32;
+    use std::sync::atomic::AtomicBool;
+
+    use crate::search::mate::{MateSolver, ZeroClock};
+
+    let mut protocol = ready();
+    assert_eq!(
+        run(
+            &mut protocol,
+            "setoption name RuleSet value L0,P0,R1,E1,E2\nusinewgame\nposition sfen 11k/9KI1/11R/12/12/12/12/12/12/12/12/12 w - 1 moves 1a2a 1c2c 2a1a",
+        ),
+        ""
+    );
+    let mut output = Vec::new();
+    let IdleAction::StartMate(request) = protocol
+        .handle_idle_line("go mate infinite nodes 64", &mut output)
+        .unwrap()
+    else {
+        panic!("the prepared position must start a mate search");
+    };
+    let result = MateSolver::new(1)
+        .unwrap()
+        .solve(
+            &request.game,
+            64,
+            NonZeroU32::new(3).unwrap(),
+            &AtomicBool::new(false),
+            &ZeroClock,
+        )
+        .unwrap();
+    protocol
+        .handle_mate_finished(request.search_id, Ok(result), false, &mut output)
+        .unwrap();
+    let output = std::str::from_utf8(&output).unwrap();
+    assert!(
+        assert_mate_reply(output, "checkmate timeout")
+            .starts_with("verified=unknown core=nomate verification=incomplete reason=no_witness "),
+        "{output}"
+    );
+}
+
+#[test]
 fn unsupported_root_reports_only_the_error_key() {
     let mut protocol = ready();
     for (sfen, error) in [

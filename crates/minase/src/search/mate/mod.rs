@@ -131,6 +131,8 @@ pub enum MateReason {
     MaxPly,
     /// Verification reached an ongoing position with two defending royal pieces.
     TwoRoyals,
+    /// Verification could not obtain a witness move at a node where one move suffices.
+    NoWitness,
     /// An immediate win omitted by the core invalidated the conclusion.
     ApproxImmediateWin,
     /// An immediate draw omitted by the core invalidated the conclusion.
@@ -492,6 +494,7 @@ impl MateSolver {
                 ply: 0,
                 max_ply,
                 root_history_len: game.repetition_key_history().len(),
+                expand_root: false,
             },
             &mut work,
         );
@@ -520,7 +523,8 @@ impl MateSolver {
                     max_ply,
                     report.used_max_ply_cutoff(),
                     &mut work,
-                    Some(&mut adviser),
+                    &mut adviser,
+                    report.first_move,
                 );
                 let (status, moves, reason, key) = match verification {
                     Verification::Passed(moves) => (VerificationStatus::Passed, moves, None, None),

@@ -160,12 +160,12 @@ info string mate-stats verified=<mate|nomate|unknown> core=<mate|nomate|unknown>
 ```
 
 `verified`は検証後の結果、`core`は探索核の結果、`verification`は検証の状態を表す。
-`verification`は、検証を通過した`passed`、探索核の結論が審判層の裁定と食い違って棄却された`rejected`、中断や対象外の局面により検証を完了できなかった`incomplete`、および検証に入る前に探索が終わった`not_started`の4種類である。
+`verification`は、検証を通過した`passed`、探索核の結論が審判層の裁定と食い違って棄却された`rejected`、中断や対象外の局面のほか結論を裏づける根拠の手が得られなかったことにより検証を完了できなかった`incomplete`、および検証に入る前に探索が終わった`not_started`の4種類である。
 `reason`は次の値をとる。
 
 - `passed`のとき: `none`
 - `rejected`のとき: 探索核が省略・近似した規則によらない食い違いの`contradiction`、または省略・近似した規則による食い違いを表す`approx_immediate_win`（即時の勝ち裁定）、`approx_immediate_draw`（即時の引き分け裁定）、`approx_repetition`（同一局面の反復）、および`approx_max_ply`（最大手数）。複数の理由が競合した場合はこの記載順に優先する。
-- `incomplete`のとき: 外部停止の`stopped`、時間切れの`timeout`、訪問数上限の`node_budget`、最大手数到達の`max_ply`、および探索中に受け方の王駒が2枚になった`two_royals`。複数の理由が競合した場合はこの記載順に優先する。
+- `incomplete`のとき: 外部からの停止による`stopped`、時間切れの`timeout`、訪問数の上限による`node_budget`、最大手数への到達による`max_ply`、探索中に受け方の王駒が2枚になった`two_royals`、およびいずれか1つの手で結論が成り立つ節点で根拠となる手が得られなかった`no_witness`。複数の理由が競合した場合はこの記載順に優先する。
 - `not_started`のとき: `stopped`、`timeout`、または`node_budget`。複数の理由が競合した場合はこの記載順に優先する。
 
 数値の項目は、進捗行の`nodes`が総訪問数`visits`を表すのに対し、この統計の行では`visits`と展開節点数の`nodes`を分けて出す。

@@ -137,9 +137,7 @@ impl Frame {
             let height = if best_pn == 0 {
                 let witness = &self.children[best.expect("a zero minimum has a witness")];
                 dependencies = witness.value.dependencies;
-                if self.attacking {
-                    first_move = Some(witness.mv);
-                }
+                first_move = Some(witness.mv);
                 Some(next_height(
                     witness.value.height.expect("a solved witness has a height"),
                 ))
@@ -249,7 +247,7 @@ impl Tree<'_> {
                     },
                     1,
                 )),
-                first_move: attacking.then_some(mv),
+                first_move: Some(mv),
             });
         }
 
@@ -383,6 +381,7 @@ impl<'a> Dfpn<'a> {
             } else if let Some(record) = self.table.lookup(key)
                 && (record.height.is_some() || record.numbers.reaches(thresholds))
                 && !(ply == 0 && record.numbers.claim() == Some(Claim::Proof))
+                && !(request.expand_root && stack.is_empty())
             {
                 Some((
                     Report {
@@ -456,8 +455,13 @@ impl Advice for Dfpn<'_> {
         record.numbers.claim().zip(record.height)
     }
 
-    fn research(&mut self, request: Research<'_>, work: &mut Work<'_, '_, '_>) -> Option<Claim> {
-        self.search(request, work).ok()?.claim()
+    fn research(
+        &mut self,
+        request: Research<'_>,
+        work: &mut Work<'_, '_, '_>,
+    ) -> Option<(Claim, Option<Move>)> {
+        let report = self.search(request, work).ok()?;
+        Some((report.claim()?, report.first_move))
     }
 }
 

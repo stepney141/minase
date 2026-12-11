@@ -14,6 +14,7 @@ fn request(game: &Game, ply: u32, max_ply: u32) -> Research<'_> {
         ply,
         max_ply,
         root_history_len: game.repetition_key_history().len() - ply as usize,
+        expand_root: false,
     }
 }
 
@@ -227,20 +228,35 @@ fn article_31_r2_defender_exclusion_in_research_is_local_to_the_original_path() 
     table.advance();
     let mut ledger = work(&RUNNING);
 
-    let claim = Dfpn::new(&mut table, BLACK, repeats.rules().moves)
-        .research(request(&repeats, 3, 5), &mut ledger);
-    assert_eq!(claim, Some(Claim::Proof));
+    let claim = Dfpn::new(&mut table, BLACK, repeats.rules().moves).research(
+        Research {
+            expand_root: true,
+            ..request(&repeats, 3, 5)
+        },
+        &mut ledger,
+    );
+    assert_eq!(claim, Some((Claim::Proof, None)));
     assert_eq!(table.lookup(key(&repeats)), Some(Record::UNEXPANDED));
-    let claim = Dfpn::new(&mut table, BLACK, escapes.rules().moves)
-        .research(request(&escapes, 3, 5), &mut ledger);
-    assert_eq!(claim, Some(Claim::Disproof));
+    let claim = Dfpn::new(&mut table, BLACK, escapes.rules().moves).research(
+        Research {
+            expand_root: true,
+            ..request(&escapes, 3, 5)
+        },
+        &mut ledger,
+    );
+    assert_eq!(claim, Some((Claim::Disproof, Some(mv(&escapes, "1a1b")))));
 
     // Move the original solve root, not the re-search start: now the same forbidden reply
     // depends solely on immutable pre-root history and can be shared within this solve.
     table.advance();
-    let claim = Dfpn::new(&mut table, BLACK, repeats.rules().moves)
-        .research(request(&repeats, 1, 3), &mut ledger);
-    assert_eq!(claim, Some(Claim::Proof));
+    let claim = Dfpn::new(&mut table, BLACK, repeats.rules().moves).research(
+        Research {
+            expand_root: true,
+            ..request(&repeats, 1, 3)
+        },
+        &mut ledger,
+    );
+    assert_eq!(claim, Some((Claim::Proof, None)));
     assert_eq!(
         table.lookup(key(&repeats)),
         Some(Record::solved(Claim::Proof, 2))
@@ -248,7 +264,7 @@ fn article_31_r2_defender_exclusion_in_research_is_local_to_the_original_path() 
 }
 
 #[test]
-fn article_31_r2_cached_nonrepeating_proof_is_rejected_on_a_repeating_path() {
+fn article_31_r2_cached_nonrepeating_proof_cannot_be_verified_on_a_repeating_path() {
     let mut repeats = game("11k/9KI1/12/11R/12/12/12/12/12/12/12/12 b - 1", R2);
     for text in ["1d1c", "1a2a", "1c2c", "2a1a"] {
         assert_eq!(play(&mut repeats, text), GameStatus::Ongoing);
@@ -277,15 +293,19 @@ fn article_31_r2_cached_nonrepeating_proof_is_rejected_on_a_repeating_path() {
         5,
         false,
         &mut ledger,
-        Some(&mut adviser),
+        &mut adviser,
+        report.first_move,
     );
-    assert!(matches!(
-        result,
-        Verification::Rejected(Failure {
-            reason: MateReason::ApproxRepetition,
-            ..
-        })
-    ));
+    assert!(
+        matches!(
+            result,
+            Verification::Incomplete(Failure {
+                reason: MateReason::NoWitness,
+                ..
+            })
+        ),
+        "{result:?}"
+    );
     assert_eq!(ledger.stats.contradictions(), 0);
 }
 
@@ -373,8 +393,14 @@ fn article_20_and_21_collision_research_preserves_the_attacker_and_verifies_both
             assert_eq!(child.play(checking), Ok(GameStatus::Ongoing));
             assert_eq!(child.position().royal_pieces(BLACK).popcount(), 2);
             assert_eq!(
-                adviser.research(request(&child, 1, 3), &mut ledger),
-                Some(Claim::Proof)
+                adviser.research(
+                    Research {
+                        expand_root: true,
+                        ..request(&child, 1, 3)
+                    },
+                    &mut ledger
+                ),
+                Some((Claim::Proof, None))
             );
         }
         let result = verify(
@@ -383,7 +409,8 @@ fn article_20_and_21_collision_research_preserves_the_attacker_and_verifies_both
             3,
             report.used_max_ply_cutoff(),
             &mut ledger,
-            Some(&mut adviser),
+            &mut adviser,
+            report.first_move,
         );
         let Verification::Passed(line) = result else {
             panic!("{result:?}")
@@ -394,7 +421,11 @@ fn article_20_and_21_collision_research_preserves_the_attacker_and_verifies_both
             assert!(line.is_empty());
         }
         assert!(ledger.stats.store_failures() > 0);
-        assert!(ledger.stats.researches() > 0);
+        if claim == Claim::Disproof {
+            assert!(ledger.stats.researches() > 0);
+        } else {
+            assert_eq!(ledger.stats.researches(), 0);
+        }
         assert_eq!(ledger.stats.contradictions(), 0);
         for key in [0, 1] {
             assert_eq!(

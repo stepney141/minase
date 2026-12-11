@@ -68,6 +68,7 @@ pub(super) struct Research<'a> {
     pub(super) max_ply: u32,
     // Length of the original history including its root; that last key starts the path.
     pub(super) root_history_len: usize,
+    pub(super) expand_root: bool,
 }
 
 pub(super) trait Advice {
@@ -76,7 +77,11 @@ pub(super) trait Advice {
 
     // Work::limit already includes the sub-budget. Charge visits through Work::visit, and
     // update the core counters normally. Return None if no claim was established.
-    fn research(&mut self, request: Research<'_>, work: &mut Work<'_, '_, '_>) -> Option<Claim>;
+    fn research(
+        &mut self,
+        request: Research<'_>,
+        work: &mut Work<'_, '_, '_>,
+    ) -> Option<(Claim, Option<Move>)>;
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -139,6 +144,7 @@ fn priority(reason: MateReason) -> u8 {
         MateReason::ApproxImmediateDraw | MateReason::NodeBudget => 3,
         MateReason::ApproxRepetition | MateReason::MaxPly => 2,
         MateReason::ApproxMaxPly | MateReason::TwoRoyals => 1,
+        MateReason::NoWitness => 0,
     }
 }
 
@@ -158,8 +164,8 @@ enum Stage {
 
 struct Candidate {
     mv: Move,
-    stage: Stage,
-    prepared: Option<(Box<Game>, Option<MateReason>)>,
+    capture: bool,
+    height: Option<u32>,
 }
 
 struct Frame {
@@ -167,34 +173,69 @@ struct Frame {
     approximation: Option<MateReason>,
     asserted: bool,
     one_suffices: bool,
-    advised: bool,
     line_prefix: Option<usize>,
     candidates: Vec<Candidate>,
     stage: Stage,
     cursor: usize,
-    remaining: usize,
-    research_remaining: u64,
+    deferred: bool,
     rejection: Option<(Failure, bool)>,
     incomplete: Option<Failure>,
 }
 
 impl Frame {
-    fn next(&mut self) -> Option<(usize, Move, Stage)> {
+    fn next(
+        &mut self,
+        tree: &Tree,
+        advice: &mut dyn Advice,
+        work: &mut Work<'_, '_, '_>,
+        ply: u32,
+        root_witness: Option<Move>,
+    ) -> (Move, Stage) {
         loop {
-            while let Some(candidate) = self.candidates.get(self.cursor) {
-                let index = self.cursor;
-                self.cursor += 1;
-                if candidate.stage == self.stage {
-                    return Some((index, candidate.mv, candidate.stage));
+            match self.stage {
+                Stage::Capture if !self.candidates[self.cursor].capture => {
+                    let rest = &mut self.candidates[self.cursor..];
+                    for candidate in rest.iter_mut() {
+                        if work.interruption().is_some() {
+                            break;
+                        }
+                        candidate.height = advice
+                            .lookup(self.game.position(), candidate.mv)
+                            .filter(|&(claim, _)| claim == tree.claim)
+                            .map(|(_, height)| height);
+                    }
+                    self.stage = if rest.iter().any(|c| c.height.is_some()) {
+                        rest.sort_by_key(|c| (c.height.is_none(), c.height));
+                        Stage::Known
+                    } else {
+                        Stage::Research
+                    };
+                }
+                Stage::Known if self.candidates[self.cursor].height.is_none() => {
+                    self.stage = Stage::Direct;
+                }
+                Stage::Research => {
+                    self.stage = Stage::Direct;
+                    let witness = if ply == 0 {
+                        root_witness
+                    } else {
+                        tree.research(&self.game, ply, advice, work)
+                    };
+                    if let Some(index) = witness.and_then(|mv| {
+                        self.candidates[self.cursor..]
+                            .iter()
+                            .position(|c| c.mv == mv)
+                    }) {
+                        self.candidates[self.cursor..=self.cursor + index].rotate_right(1);
+                        self.cursor += 1;
+                        return (self.candidates[self.cursor - 1].mv, Stage::Research);
+                    }
+                }
+                stage => {
+                    self.cursor += 1;
+                    return (self.candidates[self.cursor - 1].mv, stage);
                 }
             }
-            self.stage = match self.stage {
-                Stage::Capture if self.advised => Stage::Known,
-                Stage::Known if self.research_remaining > 0 => Stage::Research,
-                Stage::Capture | Stage::Known | Stage::Research => Stage::Direct,
-                Stage::Direct => return None,
-            };
-            self.cursor = 0;
         }
     }
 
@@ -237,10 +278,16 @@ impl Frame {
         None
     }
 
-    fn finish(&self) -> Outcome {
-        if self.one_suffices
-            && let Some(failure) = self.incomplete
-        {
+    fn finish(&self, work: &Work<'_, '_, '_>) -> Outcome {
+        if self.one_suffices && (self.incomplete.is_some() || self.deferred) {
+            let mut failure = self
+                .incomplete
+                .unwrap_or_else(|| Failure::new(MateReason::NoWitness, self.game.position()));
+            if let Some(reason) = work.interruption()
+                && priority(reason) > priority(failure.reason)
+            {
+                failure = Failure::new(reason, self.game.position());
+            }
             return Outcome::Incomplete(failure);
         }
         if let Some((failure, counted)) = self.rejection {
@@ -273,8 +320,6 @@ impl Tree {
         mut approximation: Option<MateReason>,
         asserted: bool,
         line_prefix: Option<usize>,
-        work: &Work<'_, '_, '_>,
-        advice: Option<&mut dyn Advice>,
     ) -> Frame {
         let position = game.position();
         let attacking = position.side_to_move() == self.attacker;
@@ -298,58 +343,78 @@ impl Tree {
             }
         }
 
-        let mut research_remaining = 0;
-        let mut advice = advice.filter(|_| one_suffices);
-        let candidates: Vec<_> = legal
+        let mut candidates: Vec<_> = legal
             .into_iter()
             .filter_map(|mv| {
-                let capture = classify(mv)?;
-                let stage = if capture {
-                    Stage::Capture
-                } else if let Some(advice) = advice
-                    .as_deref_mut()
-                    .filter(|_| work.interruption().is_none())
-                {
-                    match advice.lookup(position, mv) {
-                        Some((claim, _height)) if claim == self.claim => Stage::Known,
-                        Some(_) => Stage::Direct,
-                        None => {
-                            research_remaining += 1;
-                            Stage::Research
-                        }
-                    }
-                } else {
-                    Stage::Direct
-                };
                 Some(Candidate {
                     mv,
-                    stage,
-                    prepared: None,
+                    capture: classify(mv)?,
+                    height: None,
                 })
             })
             .collect();
-        let remaining = candidates.len();
+        if candidates.iter().any(|candidate| candidate.capture) {
+            candidates.sort_by_key(|candidate| !candidate.capture);
+        }
         Frame {
             game,
             approximation,
             asserted,
             one_suffices,
-            advised: advice.is_some(),
             line_prefix,
             candidates,
-            stage: if attacking {
+            stage: if one_suffices {
                 Stage::Capture
-            } else if advice.is_some() {
-                Stage::Known
             } else {
                 Stage::Direct
             },
             cursor: 0,
-            remaining,
-            research_remaining,
+            deferred: false,
             rejection: None,
             incomplete: None,
         }
+    }
+
+    fn research(
+        &self,
+        game: &Game,
+        ply: u32,
+        advice: &mut dyn Advice,
+        work: &mut Work<'_, '_, '_>,
+    ) -> Option<Move> {
+        let sub_budget = (work.limit - work.stats.visits) / 2;
+        if sub_budget == 0 || work.interruption().is_some() {
+            return None;
+        }
+        let limit = work.limit;
+        work.limit = work.stats.visits + sub_budget;
+        work.stats.researches += 1;
+        let started = work.clock.elapsed();
+        let expanded = work.stats.expanded_nodes;
+        let result = advice.research(
+            Research {
+                game,
+                attacker: self.attacker,
+                ply,
+                max_ply: self.max_ply,
+                root_history_len: self.root_history_len,
+                expand_root: true,
+            },
+            work,
+        );
+        work.stats.research_duration += work.clock.elapsed().saturating_sub(started);
+        work.stats.research_nodes += work.stats.expanded_nodes - expanded;
+        work.limit = limit;
+        let (claim, witness) = result?;
+        witness.filter(|_| claim == self.claim)
+    }
+
+    fn has_attack(&self, game: &Game) -> bool {
+        let position = game.position();
+        let mut context = CheckContext::default();
+        game.legal_moves().into_iter().any(|mv| {
+            captures_last_royal(position, mv) || context.gives_check(position, &self.generator, mv)
+        })
     }
 
     fn leaf(
@@ -480,7 +545,8 @@ pub(super) fn verify(
     max_ply: u32,
     used_max_ply_cutoff: bool,
     work: &mut Work<'_, '_, '_>,
-    mut advice: Option<&mut dyn Advice>,
+    advice: &mut dyn Advice,
+    root_witness: Option<Move>,
 ) -> Verification {
     if let Some(reason) = work.interruption() {
         return Verification::Incomplete(Failure::new(reason, game.position()));
@@ -501,8 +567,6 @@ pub(super) fn verify(
         None,
         true,
         (claim == Claim::Proof).then_some(0),
-        work,
-        advice.as_mut().map(|entry| &mut **entry as &mut dyn Advice),
     );
     // Child positions are charged when their incoming move is played. A root with
     // no candidates has no such move, so charge its confirmation here.
@@ -510,7 +574,7 @@ pub(super) fn verify(
         let verdict = match work.visit(0) {
             Ok(()) => {
                 work.stats.verifier_positions += 1;
-                let mut verdict = root.finish();
+                let mut verdict = root.finish(work);
                 verdict.record(root.asserted, work);
                 verdict
             }
@@ -533,8 +597,8 @@ pub(super) fn verify(
             completed = Some(verdict);
             continue;
         }
-        if frame.remaining == 0 {
-            let mut verdict = frame.finish();
+        if frame.cursor == frame.candidates.len() {
+            let mut verdict = frame.finish(work);
             verdict.record(frame.asserted, work);
             stack.pop();
             completed = Some(verdict);
@@ -542,69 +606,36 @@ pub(super) fn verify(
         }
         if let Some(reason) = work.interruption() {
             frame.observe(Outcome::incomplete(frame.game.position(), reason));
-            frame.remaining = 0;
+            frame.cursor = frame.candidates.len();
             continue;
         }
-        let (index, mv, stage) = frame.next().expect("each remaining candidate has a stage");
-        let (child, leaf, approximation) =
-            if let Some((child, approximation)) = frame.candidates[index].prepared.take() {
-                (child, None, approximation)
+        let (mv, stage) = frame.next(&tree, advice, work, ply - 1, root_witness);
+        if let Err(reason) = work.visit(ply) {
+            frame.observe(Outcome::incomplete(frame.game.position(), reason));
+            frame.cursor = frame.candidates.len();
+            continue;
+        }
+        work.stats.verifier_positions += 1;
+        let mut child = (*frame.game).clone();
+        let (mut leaf, approximation) = if child.play(mv).is_ok() {
+            tree.leaf(&child, ply, frame.approximation)
+        } else {
+            // The referee rejected a move from its own legal set, not an approximation.
+            (Some(Outcome::reject(child.position(), None)), None)
+        };
+        let asserted = (!frame.one_suffices && frame.asserted)
+            || matches!(stage, Stage::Capture | Stage::Known | Stage::Research);
+        if leaf.is_none() && frame.one_suffices && stage == Stage::Direct {
+            if claim == Claim::Disproof && !tree.has_attack(&child) {
+                leaf = Some(Outcome::Passed);
             } else {
-                if let Err(reason) = work.visit(ply) {
-                    frame.observe(Outcome::incomplete(frame.game.position(), reason));
-                    frame.remaining = 0;
-                    continue;
-                }
-                work.stats.verifier_positions += 1;
-                let mut child = Box::new((*frame.game).clone());
-                let (leaf, approximation) = if child.play(mv).is_ok() {
-                    tree.leaf(&child, ply, frame.approximation)
-                } else {
-                    // The referee rejected a move from its own legal set, not an approximation.
-                    (Some(Outcome::reject(child.position(), None)), None)
-                };
-                (child, leaf, approximation)
-            };
-        let mut asserted = (!frame.one_suffices && frame.asserted) || stage == Stage::Known;
-        if stage == Stage::Research {
-            let remaining_candidates = frame.research_remaining;
-            frame.research_remaining -= 1;
-            if leaf.is_none() {
-                let sub_budget = (work.limit - work.stats.visits) / (2 * remaining_candidates);
-                if sub_budget != 0
-                    && work.interruption().is_none()
-                    && let Some(adviser) = &mut advice
-                {
-                    let limit = work.limit;
-                    work.limit = work.stats.visits + sub_budget;
-                    work.stats.researches += 1;
-                    let started = work.clock.elapsed();
-                    let expanded = work.stats.expanded_nodes;
-                    asserted = adviser.research(
-                        Research {
-                            game: &child,
-                            attacker: tree.attacker,
-                            ply,
-                            max_ply,
-                            root_history_len: tree.root_history_len,
-                        },
-                        work,
-                    ) == Some(claim);
-                    work.stats.research_duration += work.clock.elapsed().saturating_sub(started);
-                    work.stats.research_nodes += work.stats.expanded_nodes - expanded;
-                    work.limit = limit;
-                }
-                if !asserted {
-                    frame.candidates[index].stage = Stage::Direct;
-                    frame.candidates[index].prepared = Some((child, approximation));
-                    continue;
-                }
+                frame.deferred = true;
+                continue;
             }
         }
-        frame.remaining -= 1;
         let prefix = frame
             .line_prefix
-            .filter(|_| frame.one_suffices || index == 0);
+            .filter(|_| frame.one_suffices || frame.cursor == 1);
         if let Some(prefix) = prefix {
             line.truncate(prefix);
             line.push(mv);
@@ -617,12 +648,10 @@ pub(super) fn verify(
             completed = Some(verdict);
         } else {
             stack.push(tree.frame(
-                child,
+                Box::new(child),
                 approximation,
                 asserted,
                 prefix.map(|prefix| prefix + 1),
-                work,
-                advice.as_mut().map(|entry| &mut **entry as &mut dyn Advice),
             ));
         }
     };

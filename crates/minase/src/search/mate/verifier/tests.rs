@@ -72,3 +72,558 @@ fn article_20_2_and_21_5_dual_capture_mate_rejects_disproof_without_contradictio
     verdict.record(true, &mut work);
     assert_eq!(work.stats.contradictions(), 0);
 }
+
+const BOUNDARY: &str = "11k/9KI1/10R1/12/12/12/12/12/12/12/12/12 b - 1";
+
+fn game(sfen: &str, codes: &str) -> Game {
+    let rules = Rules::from_codes(&parse_rule_set(codes).unwrap()).unwrap();
+    let position = parse_extended_sfen(sfen, rules.moves)
+        .unwrap()
+        .restore_position()
+        .unwrap();
+    Game::from_position(rules, position)
+}
+
+fn mv(game: &Game, text: &str) -> Move {
+    usi::parse(game.position(), text).unwrap()
+}
+
+fn ledger(stop: &AtomicBool, limit: u64) -> Work<'_, '_, '_> {
+    Work {
+        limit,
+        stats: MateStats::EMPTY,
+        stop,
+        clock: &ZeroClock,
+        on_poll: None,
+        on_progress: None,
+    }
+}
+
+struct Known<'a>(&'a [(Move, u32)]);
+
+impl Advice for Known<'_> {
+    fn lookup(&mut self, _: &Position, mv: Move) -> Option<(Claim, u32)> {
+        self.0
+            .iter()
+            .find(|entry| entry.0 == mv)
+            .map(|entry| (Claim::Proof, entry.1))
+    }
+
+    fn research(
+        &mut self,
+        _: Research<'_>,
+        _: &mut Work<'_, '_, '_>,
+    ) -> Option<(Claim, Option<Move>)> {
+        panic!("this verification must not re-search")
+    }
+}
+
+#[test]
+fn known_proofs_are_tried_by_height_and_a_rejected_shorter_proof_does_not_hide_a_longer_one() {
+    let game = game(BOUNDARY, "L0,P0,R1,E2");
+    let bad_check = mv(&game, "3b2a");
+    let mate = mv(&game, "2c1c");
+    let legal = game.legal_moves();
+    assert!(legal.iter().position(|&mv| mv == mate) < legal.iter().position(|&mv| mv == bad_check));
+    let stop = AtomicBool::new(false);
+    for (bad_height, mate_height, contradictions) in [(5, 1, 0), (1, 5, 1), (1, 1, 0)] {
+        let mut work = ledger(&stop, 32);
+        let mut advice = Known(&[(bad_check, bad_height), (mate, mate_height)]);
+        assert_eq!(
+            verify(&game, Claim::Proof, 3, false, &mut work, &mut advice, None),
+            Verification::Passed(vec![mate])
+        );
+        if contradictions == 0 {
+            assert_eq!(work.stats.verifier_positions(), 1);
+        }
+        assert_eq!(work.stats.contradictions(), contradictions);
+    }
+}
+
+#[test]
+fn a_shorter_known_mate_is_replayed_before_an_earlier_generated_mate() {
+    let game = game(
+        "11k/9K2/10R1/9B2/12/12/12/12/12/12/12/12 b - 1",
+        "L0,P0,R1,E2",
+    );
+    let moves = [mv(&game, "2c1c"), mv(&game, "2c2a")];
+    let ordered: Vec<_> = game
+        .legal_moves()
+        .into_iter()
+        .filter(|mv| moves.contains(mv))
+        .collect();
+    let &[earlier, later] = ordered.as_slice() else {
+        panic!("both mating moves must be legal");
+    };
+    for mv in moves {
+        assert_eq!(
+            game.clone().play(mv),
+            Ok(GameStatus::Finished(GameResult::Win {
+                winner: Color::Black,
+                reason: WinReason::Mate,
+            }))
+        );
+    }
+    let stop = AtomicBool::new(false);
+    let mut work = ledger(&stop, 8);
+    assert_eq!(
+        verify(
+            &game,
+            Claim::Proof,
+            3,
+            false,
+            &mut work,
+            &mut Known(&[(earlier, 5), (later, 1)]),
+            None
+        ),
+        Verification::Passed(vec![later])
+    );
+    assert_eq!(work.stats.verifier_positions(), 1);
+}
+
+#[test]
+fn root_uses_its_witness_without_research_and_unadvised_terminal_mate_also_passes() {
+    let stop = AtomicBool::new(false);
+    let capture_end = game(BOUNDARY, "L0,P0,R1,E1,E2");
+    let witness = mv(&capture_end, "2c1c");
+    let mut work = ledger(&stop, 32);
+    assert!(matches!(
+        verify(&capture_end, Claim::Proof, 3, false, &mut work, &mut Known(&[]), Some(witness)),
+        Verification::Passed(line) if line.len() == 3 && line[0] == witness
+    ));
+    let early = game(BOUNDARY, "L0,P0,R1,E2");
+    let mut work = ledger(&stop, 32);
+    assert_eq!(
+        verify(
+            &early,
+            Claim::Proof,
+            3,
+            false,
+            &mut work,
+            &mut Known(&[]),
+            None
+        ),
+        Verification::Passed(vec![mv(&early, "2c1c")])
+    );
+}
+
+#[test]
+fn the_last_unadvised_continuation_uses_the_budget_reason_if_it_spends_the_last_visit() {
+    let game = game(BOUNDARY, "L0,P0,R1,E1,E2");
+    let mut context = CheckContext::default();
+    let generator = MoveGenerator::new(game.rules().moves);
+    let candidates = game
+        .legal_moves()
+        .into_iter()
+        .filter(|&mv| context.gives_check(game.position(), &generator, mv))
+        .count() as u64;
+    let stop = AtomicBool::new(false);
+    for (limit, reason) in [
+        (candidates, MateReason::NodeBudget),
+        (candidates + 1, MateReason::NoWitness),
+    ] {
+        let mut work = ledger(&stop, limit);
+        assert_eq!(
+            verify(
+                &game,
+                Claim::Proof,
+                5,
+                false,
+                &mut work,
+                &mut Known(&[]),
+                None
+            ),
+            Verification::Incomplete(Failure::new(reason, game.position()))
+        );
+        assert_eq!(work.stats.verifier_positions(), candidates);
+        assert_eq!(work.stats.contradictions(), 0);
+    }
+}
+
+struct ReplyAdvice<'a> {
+    checked: &'a Game,
+    result: Option<(Claim, Option<Move>)>,
+    expected_budget: u64,
+    clock: &'a crate::search::clock::test_support::ManualClock,
+}
+
+impl Advice for ReplyAdvice<'_> {
+    fn lookup(&mut self, _: &Position, _: Move) -> Option<(Claim, u32)> {
+        None
+    }
+
+    fn research(
+        &mut self,
+        request: Research<'_>,
+        work: &mut Work<'_, '_, '_>,
+    ) -> Option<(Claim, Option<Move>)> {
+        assert!(request.game.same_state(self.checked));
+        assert_eq!(request.attacker, Color::Black);
+        assert_eq!(request.ply, 1);
+        assert_eq!(request.max_ply, 4);
+        assert_eq!(request.root_history_len, 1);
+        assert!(request.expand_root);
+        assert_eq!(work.stats.verifier_positions(), 1);
+        assert_eq!(work.limit - work.stats.visits(), self.expected_budget);
+        while work.visit(request.ply).is_ok() {
+            work.stats.expanded_nodes += 1;
+        }
+        self.clock.set(std::time::Duration::from_millis(4));
+        self.result
+    }
+}
+
+#[test]
+fn disproof_research_runs_at_the_defending_node_and_only_replays_matching_legal_witnesses() {
+    use crate::search::clock::test_support::ManualClock;
+    use std::time::Duration;
+
+    let root = game(
+        "K11/12/12/12/12/12/12/12/12/12/12/9B1k b - 1",
+        "L0,P0,R1,E0",
+    );
+    let check = mv(&root, "3l2k");
+    let mut checked = root.clone();
+    assert_eq!(checked.play(check), Ok(GameStatus::Ongoing));
+    let escape = mv(&checked, "1l2k");
+    let stop = AtomicBool::new(false);
+    let direct_visits = 2 + checked
+        .legal_moves()
+        .iter()
+        .position(|&mv| mv == escape)
+        .unwrap() as u64;
+    for result in [
+        Some((Claim::Disproof, Some(escape))),
+        Some((Claim::Disproof, Some(check))),
+        Some((Claim::Proof, Some(escape))),
+        Some((Claim::Disproof, None)),
+        None,
+    ] {
+        let clock = ManualClock::new(Duration::ZERO);
+        let mut work = ledger(&stop, 24);
+        work.clock = &clock;
+        let mut advice = ReplyAdvice {
+            checked: &checked,
+            result,
+            expected_budget: 11,
+            clock: &clock,
+        };
+        assert_eq!(
+            verify(
+                &root,
+                Claim::Disproof,
+                4,
+                false,
+                &mut work,
+                &mut advice,
+                None
+            ),
+            Verification::Passed(Vec::new())
+        );
+        assert_eq!(work.stats.researches(), 1);
+        assert_eq!(work.stats.research_nodes(), 11);
+        assert_eq!(work.stats.research_duration(), Duration::from_millis(4));
+        assert_eq!(work.stats.verify_duration(), Duration::ZERO);
+        assert_eq!(work.limit, 24);
+        assert_eq!(
+            work.stats.verifier_positions(),
+            if result == Some((Claim::Disproof, Some(escape))) {
+                2
+            } else {
+                direct_visits
+            }
+        );
+    }
+}
+
+#[test]
+fn a_defender_escape_that_leaves_no_check_is_a_leaf_without_advice() {
+    let root = game(
+        "K11/12/12/12/12/12/12/12/12/12/12/9B1k b - 1",
+        "L0,P0,R1,E1,E2",
+    );
+    let mut child = root.clone();
+    let check = mv(&child, "3l2k");
+    assert_eq!(child.play(check), Ok(GameStatus::Ongoing));
+    let escape = mv(&child, "1l2k");
+    assert_eq!(child.play(escape), Ok(GameStatus::Ongoing));
+    let stop = AtomicBool::new(false);
+    let mut work = ledger(&stop, 2);
+    assert_eq!(
+        verify(
+            &root,
+            Claim::Disproof,
+            4,
+            false,
+            &mut work,
+            &mut Known(&[]),
+            None
+        ),
+        Verification::Passed(Vec::new())
+    );
+    assert_eq!(work.stats.verifier_positions(), 2);
+}
+
+#[test]
+fn research_sub_budget_exhaustion_does_not_become_global_budget_exhaustion() {
+    struct ExhaustAt(Game);
+    impl Advice for ExhaustAt {
+        fn lookup(&mut self, _: &Position, _: Move) -> Option<(Claim, u32)> {
+            None
+        }
+
+        fn research(
+            &mut self,
+            request: Research<'_>,
+            work: &mut Work<'_, '_, '_>,
+        ) -> Option<(Claim, Option<Move>)> {
+            if request.game.same_state(&self.0) {
+                while work.visit(request.ply).is_ok() {
+                    work.stats.expanded_nodes += 1;
+                }
+            }
+            None
+        }
+    }
+
+    let root = game(BOUNDARY, "L0,P0,R1,E1,E2");
+    let mut checked = root.clone();
+    assert_eq!(checked.play(mv(&root, "2c1c")), Ok(GameStatus::Ongoing));
+    let stop = AtomicBool::new(false);
+    let mut work = ledger(&stop, 128);
+    let result = verify(
+        &root,
+        Claim::Disproof,
+        4,
+        false,
+        &mut work,
+        &mut ExhaustAt(checked.clone()),
+        None,
+    );
+    assert_eq!(
+        result,
+        Verification::Incomplete(Failure::new(MateReason::NoWitness, checked.position()))
+    );
+    assert!(work.stats.research_nodes() > 0);
+    assert!(work.stats.visits() < 128);
+}
+
+#[test]
+fn a_rejected_known_reply_does_not_trigger_research_before_trying_other_leaves() {
+    struct KnownReply(Move);
+    impl Advice for KnownReply {
+        fn lookup(&mut self, _: &Position, mv: Move) -> Option<(Claim, u32)> {
+            (mv == self.0).then_some((Claim::Disproof, 0))
+        }
+
+        fn research(
+            &mut self,
+            _: Research<'_>,
+            _: &mut Work<'_, '_, '_>,
+        ) -> Option<(Claim, Option<Move>)> {
+            panic!("the node already had a known reply");
+        }
+    }
+
+    let root = game(
+        "K11/12/12/12/12/12/12/12/12/12/12/9B1k b - 1",
+        "L0,P0,R1,E0",
+    );
+    let mut checked = root.clone();
+    assert_eq!(checked.play(mv(&root, "3l2k")), Ok(GameStatus::Ongoing));
+    let reply = mv(&checked, "1l1k");
+    assert_eq!(
+        checked.play(reply),
+        Ok(GameStatus::Finished(GameResult::Win {
+            winner: Color::Black,
+            reason: WinReason::PieceExhaustion,
+        }))
+    );
+    let stop = AtomicBool::new(false);
+    let mut work = ledger(&stop, 32);
+    assert_eq!(
+        verify(
+            &root,
+            Claim::Disproof,
+            2,
+            false,
+            &mut work,
+            &mut KnownReply(reply),
+            None
+        ),
+        Verification::Passed(Vec::new())
+    );
+    assert!(work.stats.verifier_positions() >= 3);
+}
+
+#[test]
+fn an_unasserted_terminal_rejection_does_not_outrank_a_known_approximation() {
+    let game = game(BOUNDARY, "L0,P0,R1,E2");
+    let tree = Tree {
+        generator: MoveGenerator::new(game.rules().moves),
+        attacker: Color::Black,
+        claim: Claim::Proof,
+        max_ply: 3,
+        used_max_ply_cutoff: false,
+        root_history_len: 1,
+    };
+    let stop = AtomicBool::new(false);
+    for (approximation, reason, contradictions) in [
+        (None, MateReason::Contradiction, 1),
+        (
+            Some(MateReason::ApproxImmediateWin),
+            MateReason::ApproxImmediateWin,
+            0,
+        ),
+    ] {
+        let mut frame = tree.frame(Box::new(game.clone()), None, true, None);
+        let mut work = ledger(&stop, 8);
+        if let Some(approximation) = approximation {
+            let mut outcome = Outcome::reject(game.position(), Some(approximation));
+            outcome.record(true, &mut work);
+            assert!(frame.observe(outcome).is_none());
+        }
+        let mut outcome = Outcome::reject(game.position(), None);
+        outcome.record(false, &mut work);
+        assert!(frame.observe(outcome).is_none());
+        assert_eq!(work.stats.contradictions(), 0);
+        let mut verdict = frame.finish(&work);
+        assert!(matches!(verdict, Outcome::Rejected { failure, .. } if failure.reason == reason));
+        verdict.record(frame.asserted, &mut work);
+        assert_eq!(work.stats.contradictions(), contradictions);
+    }
+}
+
+#[test]
+fn budget_exhaustion_keeps_the_key_of_the_deep_unverified_position() {
+    let root = game(BOUNDARY, "L0,P0,R1,E1,E2");
+    let check = mv(&root, "2c1c");
+    let mut deep = root.clone();
+    assert_eq!(deep.play(check), Ok(GameStatus::Ongoing));
+    let first_reply = deep.legal_moves()[0];
+    assert_eq!(deep.play(first_reply), Ok(GameStatus::Ongoing));
+    let stop = AtomicBool::new(false);
+    let mut work = ledger(&stop, 2);
+    assert_eq!(
+        verify(
+            &root,
+            Claim::Proof,
+            3,
+            false,
+            &mut work,
+            &mut Known(&[]),
+            Some(check)
+        ),
+        Verification::Incomplete(Failure::new(MateReason::NodeBudget, deep.position()))
+    );
+}
+
+#[test]
+fn article_31_r2_excluding_the_only_check_rejects_proof_as_an_approximation() {
+    let mut game = game(
+        "11k/10I1/11R/12/12/12/12/12/12/12/12/K11 w - 1",
+        "L0,P0,R2,E1,E2",
+    );
+    for text in ["1a2a", "1c2c", "2a1a"] {
+        let mv = mv(&game, text);
+        assert_eq!(game.play(mv), Ok(GameStatus::Ongoing));
+    }
+    let check = mv(&game, "2c1c");
+    let fresh = Game::from_position(game.rules(), game.position().clone());
+    let generator = MoveGenerator::new(game.rules().moves);
+    assert_eq!(
+        fresh
+            .legal_moves()
+            .into_iter()
+            .filter(|&mv| {
+                captures_last_royal(fresh.position(), mv)
+                    || fresh.position().gives_check(&generator, mv)
+            })
+            .collect::<Vec<_>>(),
+        [check]
+    );
+    assert!(!game.legal_moves().contains(&check));
+    let stop = AtomicBool::new(false);
+    let mut work = ledger(&stop, 8);
+    assert_eq!(
+        verify(
+            &game,
+            Claim::Proof,
+            3,
+            false,
+            &mut work,
+            &mut Known(&[]),
+            None
+        ),
+        Verification::Rejected(Failure::new(MateReason::ApproxRepetition, game.position()))
+    );
+    assert_eq!(work.stats.contradictions(), 0);
+}
+
+#[test]
+fn article_31_an_unadvised_check_that_ends_in_repetition_rejects_proof() {
+    let mut root = game(
+        "12/12/12/11k/10p1/11R/12/12/12/12/12/K11 w - 1",
+        "L0,P0,R1,E1,E2",
+    );
+    for text in ["1d2d", "1f2f", "2d1d", "2f1f"]
+        .into_iter()
+        .cycle()
+        .take(11)
+    {
+        let mv = mv(&root, text);
+        assert_eq!(root.play(mv), Ok(GameStatus::Ongoing), "{text}");
+    }
+    let check = mv(&root, "2f1f");
+    let generator = MoveGenerator::new(root.rules().moves);
+    assert_eq!(
+        root.legal_moves()
+            .into_iter()
+            .filter(|&mv| {
+                captures_last_royal(root.position(), mv)
+                    || root.position().gives_check(&generator, mv)
+            })
+            .collect::<Vec<_>>(),
+        [check]
+    );
+    // Black alternately attacks the king and the pawn; White only shuttles the king.
+    let mut terminal = root.clone();
+    assert_eq!(
+        terminal.play(check),
+        Ok(GameStatus::Finished(GameResult::Win {
+            winner: Color::White,
+            reason: WinReason::Repetition,
+        }))
+    );
+    let stop = AtomicBool::new(false);
+    let mut work = ledger(&stop, 8);
+    assert_eq!(
+        verify(
+            &root,
+            Claim::Proof,
+            3,
+            false,
+            &mut work,
+            &mut Known(&[]),
+            None
+        ),
+        Verification::Rejected(Failure::new(
+            MateReason::ApproxImmediateWin,
+            terminal.position()
+        ))
+    );
+    assert_eq!(work.stats.contradictions(), 0);
+}
+
+#[test]
+fn a_budgeted_visit_reports_the_maximum_ply_at_the_poll_boundary() {
+    let stop = AtomicBool::new(false);
+    let mut observed = Vec::new();
+    let mut poll = |ply| observed.push(ply);
+    let mut work = ledger(&stop, 4_096);
+    work.stats.visits = 4_095;
+    work.on_poll = Some(&mut poll);
+
+    assert_eq!(work.visit(crate::search::MAX_PLY), Ok(()));
+    assert_eq!(observed, [crate::search::MAX_PLY]);
+}
