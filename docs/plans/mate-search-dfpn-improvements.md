@@ -17,9 +17,9 @@
 ## 状態
 
 本マイルストーンは進行中であり、2026年12月11日に起案して同日に着手した。
-フェーズ1（探索核の閾値と、証明済みまたは反証済みの結果である確定値の手数）、フェーズ2（検証器の順序と節点単位の再探索）、フェーズ3（受け方の王駒が2枚ある局面への対応）、およびフェーズ4（検証結果の再利用）は完了しており、現時点で進行上の支障はない。
-各フェーズの測定結果は、[フェーズ1の測定記録](../measurements/mate-search-dfpn-improvements/mate-search-dfpn-improvements-phase1.md)、[フェーズ2の測定記録](../measurements/mate-search-dfpn-improvements/mate-search-dfpn-improvements-phase2.md)、[フェーズ3の測定記録](../measurements/mate-search-dfpn-improvements/mate-search-dfpn-improvements-phase3.md)、および[フェーズ4の測定記録](../measurements/mate-search-dfpn-improvements/mate-search-dfpn-improvements-phase4.md)にある。
-フェーズ4の条件Bで未解決として残った`sm06`がフェーズ5の実施条件を満たしたため、次の作業としてフェーズ5（不詰の検証での、経路上の局面へ戻る手の扱い）を実装・評価する。
+フェーズ1（探索核の閾値と、証明済みまたは反証済みの結果である確定値の手数）、フェーズ2（検証器の順序と節点単位の再探索）、フェーズ3（受け方の王駒が2枚ある局面への対応）、フェーズ4（検証結果の再利用）、およびフェーズ5（不詰の検証での経路上の局面へ戻る手の扱い）はすべて採用して完了しており、現時点で進行上の支障はない。
+各フェーズの測定結果は、[フェーズ1の測定記録](../measurements/mate-search-dfpn-improvements/mate-search-dfpn-improvements-phase1.md)、[フェーズ2の測定記録](../measurements/mate-search-dfpn-improvements/mate-search-dfpn-improvements-phase2.md)、[フェーズ3の測定記録](../measurements/mate-search-dfpn-improvements/mate-search-dfpn-improvements-phase3.md)、[フェーズ4の測定記録](../measurements/mate-search-dfpn-improvements/mate-search-dfpn-improvements-phase4.md)、および[フェーズ5の測定記録](../measurements/mate-search-dfpn-improvements/mate-search-dfpn-improvements-phase5.md)にある。
+次の作業は、フェーズ6（文書の整備、条件AからDまでの最終測定、設計判断のADRへの切り出し、およびマージ前の検査）である。
 
 ## 目的
 
