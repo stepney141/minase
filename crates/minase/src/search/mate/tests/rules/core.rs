@@ -274,6 +274,7 @@ fn article_31_r2_cached_nonrepeating_proof_cannot_be_verified_on_a_repeating_pat
     assert_eq!(report.claim(), Some(Claim::Proof));
     assert_eq!(ledger.stats.expanded_nodes(), expanded);
     let result = verify(
+        &mut super::super::super::ReuseTable::default(),
         &repeats,
         report.claim().unwrap(),
         5,
@@ -390,6 +391,7 @@ fn article_20_and_21_collision_research_preserves_the_attacker_and_verifies_both
             );
         }
         let result = verify(
+            &mut super::super::super::ReuseTable::default(),
             &game,
             claim,
             3,

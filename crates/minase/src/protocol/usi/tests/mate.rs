@@ -364,7 +364,8 @@ fn finite_eof_reports_stable_stats_for_a_budget_that_cannot_verify_mate() {
                 "verifier_positions",
                 "store_failures",
                 "researches",
-                "contradictions"
+                "contradictions",
+                "reuses",
             ]
         );
         let mut timings = timings.split_whitespace();
@@ -381,6 +382,7 @@ fn finite_eof_reports_stable_stats_for_a_budget_that_cannot_verify_mate() {
             );
         }
         assert_eq!(timings.next(), None);
+        assert!(deterministic.ends_with(" reuses=0"), "{output}");
         assert!(
             deterministic.starts_with(
                 "verified=unknown core=mate verification=incomplete reason=node_budget visits=1 "

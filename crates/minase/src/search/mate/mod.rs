@@ -48,6 +48,7 @@
 // docs/adr/expose-iterative-mate-search-across-native-and-wasm-usi-behind-isready.md
 mod dfpn;
 mod error;
+mod reuse;
 mod tt;
 mod verifier;
 
@@ -61,6 +62,7 @@ use minase_core::{Game, Move};
 
 use super::{MAX_PLY, SearchClock};
 use dfpn::Dfpn;
+use reuse::ReuseTable;
 use tt::{Entry, Table};
 use verifier::{Claim, Research, Verification, Work, verify};
 
@@ -192,6 +194,7 @@ impl MateProgress {
 /// assert_eq!(stats.researches(), 0);
 /// assert_eq!(stats.same_threshold_reentries(), 0);
 /// assert_eq!(stats.contradictions(), 0);
+/// assert_eq!(stats.reuses(), 0);
 /// assert_eq!(stats.core_duration(), Duration::ZERO);
 /// assert_eq!(stats.verify_duration(), Duration::ZERO);
 /// assert_eq!(stats.research_duration(), Duration::ZERO);
@@ -208,6 +211,7 @@ pub struct MateStats {
     researches: u64,
     same_threshold_reentries: u64,
     contradictions: u64,
+    reuses: u64,
     core_duration: Duration,
     verify_duration: Duration,
     research_duration: Duration,
@@ -224,6 +228,7 @@ impl MateStats {
         researches: 0,
         same_threshold_reentries: 0,
         contradictions: 0,
+        reuses: 0,
         core_duration: Duration::ZERO,
         verify_duration: Duration::ZERO,
         research_duration: Duration::ZERO,
@@ -269,6 +274,11 @@ impl MateStats {
     /// Returns the number of unexplained contradictions found across all verified branches.
     pub fn contradictions(&self) -> u64 {
         self.contradictions
+    }
+
+    /// Returns the number of branches accepted from a recorded verification result.
+    pub fn reuses(&self) -> u64 {
+        self.reuses
     }
 
     /// Returns the time spent on the initial search.
@@ -361,6 +371,7 @@ impl MateResult {
 /// See the [module example](self) for construction and reuse.
 pub struct MateSolver {
     table: Table,
+    reuse: ReuseTable,
 }
 
 impl MateSolver {
@@ -386,6 +397,7 @@ impl MateSolver {
     fn with_entry_count(count: usize) -> Result<Self, MateSolverError> {
         Ok(Self {
             table: Table::new(count)?,
+            reuse: ReuseTable::with_budget((count * size_of::<tt::Entry>()) / 16)?,
         })
     }
 
@@ -516,6 +528,7 @@ impl MateSolver {
                     Claim::Disproof => MateCoreStatus::NoMate,
                 };
                 let verification = verify(
+                    &mut self.reuse,
                     game,
                     claim,
                     max_ply,

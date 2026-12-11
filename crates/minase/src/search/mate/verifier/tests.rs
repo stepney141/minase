@@ -183,7 +183,16 @@ fn known_proofs_are_tried_by_height_and_a_rejected_shorter_proof_does_not_hide_a
         let mut work = ledger(&stop, 32);
         let mut advice = Known(&[(bad_check, bad_height), (mate, mate_height)]);
         assert_eq!(
-            verify(&game, Claim::Proof, 3, false, &mut work, &mut advice, None),
+            verify(
+                &mut ReuseTable::default(),
+                &game,
+                Claim::Proof,
+                3,
+                false,
+                &mut work,
+                &mut advice,
+                None
+            ),
             Verification::Passed(vec![mate])
         );
         if contradictions == 0 {
@@ -221,6 +230,7 @@ fn a_shorter_known_mate_is_replayed_before_an_earlier_generated_mate() {
     let mut work = ledger(&stop, 8);
     assert_eq!(
         verify(
+            &mut ReuseTable::default(),
             &game,
             Claim::Proof,
             3,
@@ -241,13 +251,14 @@ fn root_uses_its_witness_without_research_and_unadvised_terminal_mate_also_passe
     let witness = mv(&capture_end, "2c1c");
     let mut work = ledger(&stop, 32);
     assert!(matches!(
-        verify(&capture_end, Claim::Proof, 3, false, &mut work, &mut Known(&[]), Some(witness)),
+        verify(&mut ReuseTable::default(), &capture_end, Claim::Proof, 3, false, &mut work, &mut Known(&[]), Some(witness)),
         Verification::Passed(line) if line.len() == 3 && line[0] == witness
     ));
     let early = game(BOUNDARY, "L0,P0,R1,E2");
     let mut work = ledger(&stop, 32);
     assert_eq!(
         verify(
+            &mut ReuseTable::default(),
             &early,
             Claim::Proof,
             3,
@@ -278,6 +289,7 @@ fn the_last_unadvised_continuation_uses_the_budget_reason_if_it_spends_the_last_
         let mut work = ledger(&stop, limit);
         assert_eq!(
             verify(
+                &mut ReuseTable::default(),
                 &game,
                 Claim::Proof,
                 5,
@@ -363,6 +375,7 @@ fn disproof_research_runs_at_the_defending_node_and_only_replays_matching_legal_
         };
         assert_eq!(
             verify(
+                &mut ReuseTable::default(),
                 &root,
                 Claim::Disproof,
                 4,
@@ -404,6 +417,7 @@ fn a_defender_escape_that_leaves_no_check_is_a_leaf_without_advice() {
     let mut work = ledger(&stop, 2);
     assert_eq!(
         verify(
+            &mut ReuseTable::default(),
             &root,
             Claim::Disproof,
             4,
@@ -445,6 +459,7 @@ fn research_sub_budget_exhaustion_does_not_become_global_budget_exhaustion() {
     let stop = AtomicBool::new(false);
     let mut work = ledger(&stop, 128);
     let result = verify(
+        &mut ReuseTable::default(),
         &root,
         Claim::Disproof,
         4,
@@ -471,6 +486,7 @@ fn untried_root_witness_is_used_after_a_rejected_known_move() {
     for (witness, passes) in [(None, false), (Some(bad), false), (Some(mate), true)] {
         let mut work = ledger(&stop, 32);
         let result = verify(
+            &mut ReuseTable::default(),
             &game,
             Claim::Proof,
             3,
@@ -547,6 +563,7 @@ fn budget_exhaustion_keeps_the_key_of_the_deep_unverified_position() {
     let mut work = ledger(&stop, 2);
     assert_eq!(
         verify(
+            &mut ReuseTable::default(),
             &root,
             Claim::Proof,
             3,
@@ -588,6 +605,7 @@ fn article_31_r2_excluding_the_only_check_rejects_proof_as_an_approximation() {
     let mut work = ledger(&stop, 8);
     assert_eq!(
         verify(
+            &mut ReuseTable::default(),
             &game,
             Claim::Proof,
             3,
@@ -640,6 +658,7 @@ fn article_31_an_unadvised_check_that_ends_in_repetition_rejects_proof() {
     let mut work = ledger(&stop, 8);
     assert_eq!(
         verify(
+            &mut ReuseTable::default(),
             &root,
             Claim::Proof,
             3,
@@ -743,6 +762,7 @@ fn research_tries_a_new_reply_after_a_known_reply_fails() {
     ] {
         let mut work = ledger(&stop, 32);
         let result = verify(
+            &mut ReuseTable::default(),
             &root,
             Claim::Disproof,
             max_ply,
@@ -798,6 +818,7 @@ fn an_interruption_during_a_known_reply_prevents_research() {
             work.on_poll = Some(&mut stop_at_visit);
         }
         let result = verify(
+            &mut ReuseTable::default(),
             &root,
             Claim::Disproof,
             4,
@@ -847,6 +868,7 @@ fn research_cutoff_marks_a_mate_in_the_witness_branch_as_an_approximation() {
     ] {
         let mut work = ledger(&stop, 32);
         let result = verify(
+            &mut ReuseTable::default(),
             &root,
             Claim::Disproof,
             4,
@@ -891,6 +913,7 @@ fn research_cutoff_does_not_leak_to_a_mating_sibling() {
     let stop = AtomicBool::new(false);
     let mut work = ledger(&stop, 16);
     let result = verify(
+        &mut ReuseTable::default(),
         &root,
         Claim::Disproof,
         2,
@@ -912,4 +935,835 @@ fn research_cutoff_does_not_leak_to_a_mating_sibling() {
         Verification::Rejected(Failure::new(MateReason::Contradiction, mated.position()))
     );
     assert_eq!(work.stats.contradictions(), 1);
+}
+
+// After the rook checks down file 1, the king can move to either 2a or 2b.
+// Both replies allow the same lion check on 3b and return to some of the
+// same king squares. The bishop protects the lion if the king takes it.
+const CONVERGENCE: &str = "11k/12/12/7N1R2/6B5/12/12/12/12/12/12/K11";
+
+struct Script<'a>(&'a [(&'a str, u32)], Claim);
+
+impl Advice for Script<'_> {
+    fn lookup(&mut self, position: &Position, candidate: Move) -> Option<(Claim, u32)> {
+        self.0.iter().find_map(|&(text, height)| {
+            (usi::parse(position, text).ok() == Some(candidate)).then_some((self.1, height))
+        })
+    }
+
+    fn research(
+        &mut self,
+        _: Research<'_>,
+        _: &mut Work<'_, '_, '_>,
+    ) -> Option<(Claim, Option<Move>, bool)> {
+        None
+    }
+}
+
+struct Scripted<F>(F);
+
+impl<F: FnMut(&Position, Move) -> Option<(Claim, u32)>> Advice for Scripted<F> {
+    fn lookup(&mut self, position: &Position, candidate: Move) -> Option<(Claim, u32)> {
+        self.0(position, candidate)
+    }
+
+    fn research(
+        &mut self,
+        _: Research<'_>,
+        _: &mut Work<'_, '_, '_>,
+    ) -> Option<(Claim, Option<Move>, bool)> {
+        None
+    }
+}
+
+fn verify_with_records(
+    table: &mut ReuseTable,
+    game: &Game,
+    claim: Claim,
+    cap: u32,
+    moves: &[(&str, u32)],
+) -> (Verification, u64) {
+    let stop = AtomicBool::new(false);
+    let mut work = ledger(&stop, 2_000);
+    let result = verify(
+        table,
+        game,
+        claim,
+        cap,
+        false,
+        &mut work,
+        &mut Script(moves, claim),
+        None,
+    );
+    (result, work.stats.reuses())
+}
+
+const CONVERGENCE_ADVICE: &[(&str, u32)] = &[("3d1d", 1), ("5d3b", 3)];
+
+#[test]
+fn converging_proof_reuses_the_subtree_without_changing_the_line() {
+    let game = game(&format!("{CONVERGENCE} b - 1"), "L0,P0,R1,E1,E2");
+    let (replayed, _) = verify_with_records(
+        &mut ReuseTable::with_max_entries(0).unwrap(),
+        &game,
+        Claim::Proof,
+        5,
+        CONVERGENCE_ADVICE,
+    );
+    let mut table = ReuseTable::with_max_entries(128).unwrap();
+    let (reused, count) =
+        verify_with_records(&mut table, &game, Claim::Proof, 5, CONVERGENCE_ADVICE);
+    assert!(matches!(replayed, Verification::Passed(_)), "{replayed:?}");
+    assert_eq!(reused, replayed);
+    assert!(count >= 1, "{reused:?}");
+    assert_eq!(record_at(&table, &game), Lookup::Miss);
+    assert_eq!(
+        verify_with_records(&mut table, &game, Claim::Proof, 5, CONVERGENCE_ADVICE),
+        (reused, count)
+    );
+}
+
+#[test]
+fn article_31_r2_and_r3_replay_converging_proof_branches() {
+    for rule in ["R2", "R3"] {
+        let game = game(
+            &format!("{CONVERGENCE} b - 1"),
+            &format!("L0,P0,{rule},E1,E2"),
+        );
+        let (result, count) = verify_with_records(
+            &mut ReuseTable::with_max_entries(128).unwrap(),
+            &game,
+            Claim::Proof,
+            5,
+            CONVERGENCE_ADVICE,
+        );
+        assert!(
+            matches!(result, Verification::Passed(_)),
+            "{rule}: {result:?}"
+        );
+        assert_eq!(count, 0, "{rule}");
+    }
+}
+
+#[test]
+fn article_21_3_r1_repeated_reply_distinguishes_eleven_from_twelve_reversible_plies() {
+    let common = "1p10/10N1/2P9/1R10/12/12";
+    for include_initial in [false, true] {
+        // White can pass on the checked board in the original referee
+        // fixture. Here the final check comes from 10g instead, so White
+        // cannot take Black's king directly before the check.
+        let (rank_g, side) = if include_initial {
+            ("r11", "w")
+        } else {
+            ("2r9", "b")
+        };
+        let board = format!("{common}/{rank_g}/12/8n3/12/2g9/K10k");
+        let mut root = game(&format!("{board} {side} - 1"), "L0,P0,R1,E2");
+        let loop_moves = ["12g10g", "11d11j", "10g12g", "11j11d"];
+        let history = loop_moves
+            .into_iter()
+            .cycle()
+            .take(9)
+            .skip(usize::from(!include_initial))
+            .chain(["2b2c2b"]);
+        for text in history {
+            assert_eq!(
+                root.play(mv(&root, text)),
+                Ok(GameStatus::Ongoing),
+                "{text}"
+            );
+        }
+        assert_eq!(root.ply_count(), if include_initial { 10 } else { 9 });
+        assert!(!root.can_capture_last_royal());
+
+        let check = mv(&root, "10g12g");
+        let mut checked = root.clone();
+        let check_status = checked.play(check).unwrap();
+        let mut table = ReuseTable::with_max_entries(128).unwrap();
+        let (result, reuses) =
+            verify_with_records(&mut table, &root, Claim::Proof, 1, &[("10g12g", 1)]);
+        if include_initial {
+            assert_eq!(check_status, GameStatus::Ongoing);
+            assert_eq!(
+                checked.play(mv(&checked, "2b2c2b")),
+                Ok(GameStatus::Finished(GameResult::Win {
+                    winner: Color::Black,
+                    reason: WinReason::Repetition,
+                }))
+            );
+            assert!(
+                matches!(
+                    result,
+                    Verification::Incomplete(Failure {
+                        reason: MateReason::MaxPly,
+                        ..
+                    })
+                ),
+                "{result:?}"
+            );
+        } else {
+            assert_eq!(
+                check_status,
+                GameStatus::Finished(GameResult::Win {
+                    winner: Color::White,
+                    reason: WinReason::Mate,
+                })
+            );
+            assert_eq!(result, Verification::Passed(vec![check]));
+        }
+        assert_eq!(reuses, 0);
+    }
+}
+
+#[test]
+fn article_31_fixed_history_allows_two_occurrences_but_not_three() {
+    let head = CONVERGENCE.strip_suffix("/12/K11").unwrap();
+    for occurrences in [2, 3] {
+        let mut game = game(&format!("{head}/K11/12 b - 1"), "L0,P0,R1,E1,E2");
+        for text in ["12k12l", "1a2a", "12l12k", "2a1a"]
+            .into_iter()
+            .cycle()
+            .take(4 * (occurrences - 1))
+            .chain(["12k12l", "1a2a", "12l11l", "2a1a"])
+        {
+            assert_eq!(
+                game.play(mv(&game, text)),
+                Ok(GameStatus::Ongoing),
+                "{text}"
+            );
+        }
+        let initial = game.repetition_key_history()[0];
+        assert_eq!(
+            game.repetition_key_history()
+                .iter()
+                .filter(|&&key| key == initial)
+                .count(),
+            occurrences
+        );
+        assert!(!is_repeat(&game));
+        let (result, count) = verify_with_records(
+            &mut ReuseTable::with_max_entries(128).unwrap(),
+            &game,
+            Claim::Proof,
+            5,
+            CONVERGENCE_ADVICE,
+        );
+        assert!(matches!(result, Verification::Passed(_)), "{result:?}");
+        assert_eq!(count > 0, occurrences == 2);
+    }
+}
+
+fn played(mut game: Game, moves: &[&str]) -> Game {
+    for &text in moves {
+        assert_eq!(
+            game.play(mv(&game, text)),
+            Ok(GameStatus::Ongoing),
+            "{text}"
+        );
+    }
+    game
+}
+
+fn proof_tree(game: &Game) -> Tree {
+    Tree {
+        generator: MoveGenerator::new(game.rules().moves),
+        attacker: Color::Black,
+        claim: Claim::Proof,
+        max_ply: 5,
+        root_history_len: game.repetition_key_history().len(),
+    }
+}
+
+fn proof_frame(game: &Game, prefix: Option<usize>) -> Frame {
+    proof_tree(game).frame(Box::new(game.clone()), None, true, false, prefix)
+}
+
+fn record_at(table: &ReuseTable, game: &Game) -> Lookup {
+    table.lookup(search_key(game.position()), game.position())
+}
+
+#[test]
+fn a_parent_that_passed_using_a_record_is_itself_reusable() {
+    let game = game(&format!("{CONVERGENCE} b - 1"), "L0,P0,R1,E1,E2");
+    let parent = played(game.clone(), &["3d1d", "1a2b", "1d2d", "2b1a"]);
+    let other_path = played(game.clone(), &["3d1d", "1a2a", "1d2d", "2a1a"]);
+    assert_eq!(parent.position(), other_path.position());
+
+    struct Trace<'a> {
+        script: Script<'a>,
+        parent: &'a Position,
+        visits: usize,
+    }
+
+    impl Advice for Trace<'_> {
+        fn lookup(&mut self, position: &Position, mv: Move) -> Option<(Claim, u32)> {
+            if position == self.parent && usi::parse(position, "5d3b").ok() == Some(mv) {
+                self.visits += 1;
+            }
+            self.script.lookup(position, mv)
+        }
+
+        fn research(
+            &mut self,
+            request: Research<'_>,
+            work: &mut Work<'_, '_, '_>,
+        ) -> Option<(Claim, Option<Move>, bool)> {
+            self.script.research(request, work)
+        }
+    }
+
+    let run = |table: &mut ReuseTable| {
+        let stop = AtomicBool::new(false);
+        let mut work = ledger(&stop, 2_000);
+        let mut advice = Trace {
+            script: Script(&[("3d1d", 1), ("1d2d", 2), ("5d3b", 3)], Claim::Proof),
+            parent: parent.position(),
+            visits: 0,
+        };
+        let result = verify(
+            table,
+            &game,
+            Claim::Proof,
+            7,
+            false,
+            &mut work,
+            &mut advice,
+            None,
+        );
+        (result, advice.visits)
+    };
+    let mut table = ReuseTable::with_max_entries(128).unwrap();
+    let (replay, replay_visits) = run(&mut ReuseTable::default());
+    let (result, visits) = run(&mut table);
+    assert!(matches!(replay, Verification::Passed(_)), "{replay:?}");
+    assert_eq!(result, replay);
+    assert_eq!(
+        record_at(&table, &parent),
+        Lookup::Match { remaining_plies: 3 }
+    );
+    assert_eq!(replay_visits, 2);
+    assert_eq!(visits, 1);
+}
+
+#[test]
+fn article_31_repeat_frames_and_their_descendants_do_not_register() {
+    let start = game(
+        "11k/12/12/7N3R/6B5/12/12/12/12/12/12/K11 w - 1",
+        "L0,P0,R1,E1,E2",
+    );
+    let game = played(start, &["1a2b", "1d3d", "2b1a"]);
+    let mut table = ReuseTable::with_max_entries(128).unwrap();
+    let (result, count) =
+        verify_with_records(&mut table, &game, Claim::Proof, 5, CONVERGENCE_ADVICE);
+    assert!(matches!(result, Verification::Passed(_)), "{result:?}");
+    assert_eq!(count, 0);
+    let repeat = played(game, &["3d1d"]);
+    assert!(is_repeat(&repeat));
+    let descendant = played(repeat.clone(), &["1a2a", "5d3b"]);
+    assert!(!is_repeat(&descendant));
+    assert_eq!(record_at(&table, &repeat), Lookup::Miss);
+    assert_eq!(record_at(&table, &descendant), Lookup::Miss);
+}
+
+#[test]
+fn article_31_a_repeated_root_also_disables_reuse_below_it() {
+    let start = game(&format!("{CONVERGENCE} b - 1"), "L0,P0,R1,E1,E2");
+    let game = played(start, &["12l12k", "1a2a", "12k12l", "2a1a"]);
+    assert!(is_repeat(&game));
+    let mut table = ReuseTable::with_max_entries(128).unwrap();
+    let (result, count) =
+        verify_with_records(&mut table, &game, Claim::Proof, 5, CONVERGENCE_ADVICE);
+    assert!(matches!(result, Verification::Passed(_)), "{result:?}");
+    assert_eq!(count, 0);
+    let descendant = played(game, &["3d1d", "1a2a", "5d3b"]);
+    assert_eq!(record_at(&table, &descendant), Lookup::Miss);
+}
+
+#[test]
+fn article_31_an_existing_record_is_not_reused_under_a_repeat_frame() {
+    let start = game(
+        "10k1/12/12/7N3R/6B5/12/12/12/12/12/12/K11 b - 1",
+        "L0,P0,R1,E1,E2",
+    );
+    let root = played(start, &["1d3d", "2a1a"]);
+    let first_path = played(root.clone(), &["3d1d", "1a2b", "5d3b", "2b1a"]);
+    let repeated = played(root.clone(), &["3d1d", "1a2a"]);
+    let later_path = played(repeated.clone(), &["5d3b", "2a1a"]);
+    assert!(!is_repeat(&first_path));
+    assert!(!is_repeat(&later_path));
+    assert!(is_repeat(&repeated));
+    assert_eq!(first_path.position(), later_path.position());
+
+    let mut table = ReuseTable::with_max_entries(128).unwrap();
+    let (result, reuses) =
+        verify_with_records(&mut table, &root, Claim::Proof, 5, CONVERGENCE_ADVICE);
+    assert!(matches!(result, Verification::Passed(_)), "{result:?}");
+    assert_eq!(
+        record_at(&table, &first_path),
+        Lookup::Match { remaining_plies: 1 }
+    );
+    assert_eq!(reuses, 0);
+}
+
+#[test]
+fn a_colliding_key_blocks_reuse_below_the_frame_that_was_pushed() {
+    let game = game(&format!("{CONVERGENCE} b - 1"), "L0,P0,R1,E1,E2");
+    let checked = played(game.clone(), &["3d1d"]);
+    let child = played(checked.clone(), &["1a2a"]);
+    let root = proof_frame(&game, Some(0));
+    let mut table = ReuseTable::with_max_entries(2).unwrap();
+    table.insert(search_key(checked.position()), game.position(), 4);
+    table.insert(search_key(child.position()), child.position(), 3);
+    let checked_record = record_at(&table, &checked);
+    assert_eq!(checked_record, Lookup::KeyCollision);
+    assert_eq!(root.reusable_child(checked_record, None, 4), None);
+    let mut frame = proof_frame(&checked, Some(1));
+    frame.inherit_path(&root, checked_record, true);
+    assert_eq!(
+        frame.reusable_child(record_at(&table, &child), None, 3),
+        None
+    );
+}
+
+#[test]
+fn a_rejected_first_witness_does_not_truncate_the_replacement_mate_line() {
+    let game = game(BOUNDARY, "L0,P0,R1,E1,E2");
+    let stop = AtomicBool::new(false);
+    let mut work = ledger(&stop, 32);
+    let mut table = ReuseTable::with_max_entries(16).unwrap();
+    let bad = mv(&game, "3b2a");
+    let good = mv(&game, "2c1c");
+    let Verification::Passed(line) = verify(
+        &mut table,
+        &game,
+        Claim::Proof,
+        3,
+        false,
+        &mut work,
+        &mut Known(&[(bad, 1)]),
+        Some(good),
+    ) else {
+        panic!("replacement witness must prove mate");
+    };
+    assert!(work.stats.contradictions() > 0);
+    assert_eq!(line.first(), Some(&good));
+    let mut replay = game;
+    for mv in line {
+        replay.play(mv).unwrap();
+    }
+    assert!(matches!(
+        replay.status(),
+        GameStatus::Finished(GameResult::Win {
+            winner: Color::Black,
+            ..
+        })
+    ));
+}
+
+#[test]
+fn full_table_does_not_register_a_parent_of_an_unrecorded_child() {
+    let game = game(&format!("{CONVERGENCE} b - 1"), "L0,P0,R1,E1,E2");
+    let parent = played(game.clone(), &["3d1d", "1a2b", "5d3b"]);
+    let first_reply = parent.legal_moves()[0];
+    let mut first_child = parent.clone();
+    assert_eq!(first_child.play(first_reply), Ok(GameStatus::Ongoing));
+    let later_reply = parent.legal_moves()[1];
+    let mut later_child = parent.clone();
+    assert_eq!(later_child.play(later_reply), Ok(GameStatus::Ongoing));
+
+    for capacity in [1, 128] {
+        let mut table = ReuseTable::with_max_entries(capacity).unwrap();
+        let (result, _) =
+            verify_with_records(&mut table, &game, Claim::Proof, 5, CONVERGENCE_ADVICE);
+        assert!(matches!(result, Verification::Passed(_)), "{result:?}");
+        assert_eq!(
+            record_at(&table, &first_child),
+            Lookup::Match { remaining_plies: 1 }
+        );
+        if capacity == 1 {
+            assert_eq!(record_at(&table, &later_child), Lookup::Miss);
+            assert_eq!(record_at(&table, &parent), Lookup::Miss);
+        } else {
+            assert_eq!(
+                record_at(&table, &later_child),
+                Lookup::Match { remaining_plies: 1 }
+            );
+            assert_eq!(
+                record_at(&table, &parent),
+                Lookup::Match { remaining_plies: 2 }
+            );
+        }
+    }
+}
+
+#[test]
+fn article_31_a_frame_cannot_register_using_a_repeated_terminal_leaf() {
+    // A game may start on a mated board. Retreat the lion and rook without
+    // being adjudicated there, then reach that same board again in verification.
+    let start = game(
+        "10k1/9N2/12/11R/6B5/12/12/12/12/12/12/K11 w - 1",
+        "L0,P0,R1,E2",
+    );
+    let root = played(
+        start,
+        &["2a1b", "3b5d", "1b2c", "1d3d", "2c2b", "5d5e5d", "2b1a"],
+    );
+    let parent = played(root.clone(), &["3d1d", "1a2a"]);
+    let first_branch = played(root.clone(), &["3d1d", "1a2b"]);
+    let rook_return = played(first_branch.clone(), &["1d2d", "2b1b"]);
+    let earlier = played(rook_return.clone(), &["2d1d", "1b2a"]);
+    assert_eq!(earlier.position(), parent.position());
+    assert!(!is_repeat(&earlier));
+    assert!(!is_repeat(&parent));
+    let mut terminal = parent.clone();
+    assert_eq!(
+        terminal.play(mv(&parent, "5d3b")),
+        Ok(GameStatus::Finished(GameResult::Win {
+            winner: Color::Black,
+            reason: WinReason::Mate,
+        }))
+    );
+    assert!(is_repeat(&terminal));
+
+    let fresh = Game::from_position(root.rules(), root.position().clone());
+    let stop = AtomicBool::new(false);
+    for (game, repeated) in [(&root, true), (&fresh, false)] {
+        let mut began_detour = false;
+        let mut parent_visits = 0;
+        let mut advice = Scripted(|position: &Position, candidate| {
+            if position == parent.position() && usi::parse(position, "5d3b").ok() == Some(candidate)
+            {
+                parent_visits += 1;
+            }
+            if !began_detour
+                && position == first_branch.position()
+                && usi::parse(position, "1d2d").ok() == Some(candidate)
+            {
+                began_detour = true;
+                return Some((Claim::Proof, 1));
+            }
+            if position == rook_return.position() {
+                return Script(&[("2d1d", 1)], Claim::Proof).lookup(position, candidate);
+            }
+            Script(CONVERGENCE_ADVICE, Claim::Proof).lookup(position, candidate)
+        });
+        let mut table = ReuseTable::with_max_entries(128).unwrap();
+        let mut work = ledger(&stop, 2_000);
+        let result = verify(
+            &mut table,
+            game,
+            Claim::Proof,
+            7,
+            false,
+            &mut work,
+            &mut advice,
+            None,
+        );
+        assert!(matches!(result, Verification::Passed(_)), "{result:?}");
+        if repeated {
+            assert_eq!(record_at(&table, &parent), Lookup::Miss);
+            assert_eq!(parent_visits, 2);
+            assert_eq!(work.stats.reuses(), 0);
+        } else {
+            assert_eq!(
+                record_at(&table, &parent),
+                Lookup::Match { remaining_plies: 1 }
+            );
+            assert_eq!(parent_visits, 1);
+            assert_eq!(work.stats.reuses(), 1);
+        }
+    }
+}
+
+#[test]
+fn a_terminal_capture_record_fits_at_its_exact_remaining_depth() {
+    let root = game(&format!("{CONVERGENCE} b - 1"), "L0,P0,R1,E1,E2");
+    let first = played(root.clone(), &["3d1d", "1a2b", "5d3b"]);
+    let shallow = first.legal_moves()[0];
+    let mut stored = first.clone();
+    assert_eq!(stored.play(shallow), Ok(GameStatus::Ongoing));
+    let detour = played(root.clone(), &["3d1d", "1a2a"]);
+    let deep = played(detour.clone(), &["1d2d", "2a1b", "2d1d", "1b2b", "5d3b"]);
+    let rook_return = played(detour.clone(), &["1d2d", "2a1b"]);
+    let alternate_check = played(rook_return.clone(), &["2d1d", "1b2c"]);
+    let mut reached = deep;
+    assert_eq!(reached.play(shallow), Ok(GameStatus::Ongoing));
+    assert_eq!(reached.position(), stored.position());
+    assert_eq!(reached.ply_count(), 8);
+    assert_eq!(stored.ply_count(), 4);
+
+    struct Detour<'a> {
+        start: &'a Position,
+        rook_return: &'a Position,
+        alternate_check: &'a Position,
+        begun: bool,
+    }
+
+    impl Advice for Detour<'_> {
+        fn lookup(&mut self, position: &Position, candidate: Move) -> Option<(Claim, u32)> {
+            if !self.begun
+                && position == self.start
+                && usi::parse(position, "1d2d").ok() == Some(candidate)
+            {
+                self.begun = true;
+                return Some((Claim::Proof, 1));
+            }
+            if position == self.rook_return {
+                return Script(&[("2d1d", 1)], Claim::Proof).lookup(position, candidate);
+            }
+            if position == self.alternate_check {
+                return Script(&[("5d4c", 1)], Claim::Proof).lookup(position, candidate);
+            }
+            Script(&[("3d1d", 1), ("5d3b", 3)], Claim::Proof).lookup(position, candidate)
+        }
+
+        fn research(
+            &mut self,
+            _: Research<'_>,
+            _: &mut Work<'_, '_, '_>,
+        ) -> Option<(Claim, Option<Move>, bool)> {
+            None
+        }
+    }
+
+    let stop = AtomicBool::new(false);
+    for cap in [8, 9] {
+        let mut work = ledger(&stop, 2_000);
+        let mut table = ReuseTable::with_max_entries(1).unwrap();
+        let result = verify(
+            &mut table,
+            &root,
+            Claim::Proof,
+            cap,
+            false,
+            &mut work,
+            &mut Detour {
+                start: detour.position(),
+                begun: false,
+                rook_return: rook_return.position(),
+                alternate_check: alternate_check.position(),
+            },
+            None,
+        );
+        assert_eq!(
+            record_at(&table, &stored),
+            Lookup::Match { remaining_plies: 1 }
+        );
+        assert_eq!(work.stats.reuses(), u64::from(cap == 9), "{result:?}");
+        assert!(matches!(result, Verification::Passed(_)), "{result:?}");
+    }
+}
+
+#[test]
+fn a_later_mate_line_replays_a_record_and_all_of_its_replies() {
+    replay_mate_line(false);
+}
+
+#[test]
+fn a_parent_uses_the_height_saved_before_its_child_replayed_a_shorter_mate() {
+    replay_mate_line(true);
+}
+
+fn replay_mate_line(long_first: bool) {
+    // The first checking rook move is tried before the lion check. Black
+    // restores the rook while exploring that first branch, then checks
+    // with the same lion move from a different king position.
+    let rank_h = if long_first { "5RR5" } else { "6R5" };
+    let root = game(
+        &format!("8k3/12/12/9R1N/6B5/12/12/{rank_h}/12/12/12/K11 b - 1"),
+        "L0,P0,R1,E1,E2",
+    );
+    let first = played(
+        root.clone(),
+        &["3d4d", "4a3a", "4d3d", "3a4b", "1d2b", "4b5b"],
+    );
+    let line = played(root.clone(), &["1d2b", "4a5b"]);
+    assert_eq!(first.position(), line.position());
+    let below = played(line.clone(), &["2b4c"]);
+    let y = below.legal_moves()[1];
+    let mut descendant = below;
+    assert_eq!(descendant.play(y), Ok(GameStatus::Ongoing));
+
+    struct AfterFirst<'a> {
+        root: &'a Position,
+        convergence: &'a Position,
+        convergence_visits: usize,
+        long_first: bool,
+        left_root: bool,
+    }
+
+    impl Advice for AfterFirst<'_> {
+        fn lookup(&mut self, position: &Position, candidate: Move) -> Option<(Claim, u32)> {
+            if position == self.root {
+                if self.left_root {
+                    return None;
+                }
+                return Script(&[("3d4d", 1), ("1d2b", 2)], Claim::Proof)
+                    .lookup(position, candidate);
+            }
+            self.left_root = true;
+            let watched = if self.long_first { "6h5h" } else { "2b4c" };
+            if position == self.convergence && usi::parse(position, watched).ok() == Some(candidate)
+            {
+                self.convergence_visits += 1;
+                if self.long_first && self.convergence_visits == 1 {
+                    return Some((Claim::Proof, 1));
+                }
+            }
+            Script(
+                &[("4d3d", 1), ("1d2b", 2), ("1d3b", 3), ("2b4c", 4)],
+                Claim::Proof,
+            )
+            .lookup(position, candidate)
+        }
+
+        fn research(
+            &mut self,
+            _: Research<'_>,
+            _: &mut Work<'_, '_, '_>,
+        ) -> Option<(Claim, Option<Move>, bool)> {
+            None
+        }
+    }
+
+    let mut table = ReuseTable::with_max_entries(128).unwrap();
+    let stop = AtomicBool::new(false);
+    let mut work = ledger(&stop, 2_000);
+    let mut advice = AfterFirst {
+        root: root.position(),
+        left_root: false,
+        convergence: line.position(),
+        convergence_visits: 0,
+        long_first,
+    };
+    let result = verify(
+        &mut table,
+        &root,
+        Claim::Proof,
+        if long_first { 11 } else { 9 },
+        false,
+        &mut work,
+        &mut advice,
+        None,
+    );
+    let Verification::Passed(moves) = result else {
+        panic!("the lion check should prove mate: {result:?}");
+    };
+    assert_eq!(moves.first(), Some(&mv(&root, "1d2b")));
+    assert_eq!(moves.len(), 5);
+    assert_eq!(moves[2], mv(&line, "2b4c"));
+    assert_eq!(advice.convergence_visits, 2);
+    if long_first {
+        let white_parent = played(root.clone(), &["1d2b"]);
+        assert_eq!(
+            record_at(&table, &line),
+            Lookup::Match { remaining_plies: 5 }
+        );
+        assert_eq!(
+            record_at(&table, &white_parent),
+            Lookup::Match { remaining_plies: 6 }
+        );
+    } else {
+        assert_eq!(
+            record_at(&table, &line),
+            Lookup::Match { remaining_plies: 3 }
+        );
+        assert_eq!(
+            record_at(&table, &descendant),
+            Lookup::Match { remaining_plies: 1 }
+        );
+        // The two attempts also have transpositions elsewhere. None of
+        // the later replay's replies under the recorded convergence may
+        // add to those 16 reuses.
+        assert_eq!(work.stats.reuses(), 16);
+    }
+    let mut replay = root;
+    for mv in moves {
+        replay.play(mv).unwrap();
+    }
+    assert!(matches!(
+        replay.status(),
+        GameStatus::Finished(GameResult::Win {
+            winner: Color::Black,
+            ..
+        })
+    ));
+}
+
+#[test]
+fn an_ongoing_no_check_record_needs_the_extra_ply_when_reused() {
+    // The white lions can capture the lone checker. In one branch the
+    // white king retreats and returns first, so Black reaches the same
+    // check four plies later.
+    let root = game(
+        "12/12/8n3/5N2k3/8n3/12/12/12/12/12/12/K11 b - 1",
+        "L0,P0,R1,E1,E2",
+    );
+    let first = played(root.clone(), &["7d6e"]);
+    let turn = played(root.clone(), &["7d6f"]);
+    let next_turn = played(turn.clone(), &["4d3e", "6f5g"]);
+    let later = played(next_turn.clone(), &["3e4d", "5g6e"]);
+    assert_eq!(first.position(), later.position());
+    let no_check = played(first.clone(), &["4e6e"]);
+    assert_eq!(no_check.ply_count(), 2);
+    assert_eq!(later.ply_count(), 5);
+
+    struct Escape<'a> {
+        first_retreat: &'a Position,
+        returned_king: &'a Position,
+    }
+
+    impl Advice for Escape<'_> {
+        fn lookup(&mut self, position: &Position, candidate: Move) -> Option<(Claim, u32)> {
+            use minase_core::PieceKind;
+
+            if (position == self.first_retreat
+                && usi::parse(position, "4d3e").ok() == Some(candidate))
+                || (position == self.returned_king
+                    && usi::parse(position, "3e4d").ok() == Some(candidate))
+            {
+                Some((Claim::Disproof, 1))
+            } else if position.piece_at(candidate.to).is_some_and(|piece| {
+                piece.color() == Some(Color::Black) && piece.kind() == Some(PieceKind::Lion)
+            }) {
+                Some((Claim::Disproof, 2))
+            } else {
+                None
+            }
+        }
+
+        fn research(
+            &mut self,
+            _: Research<'_>,
+            _: &mut Work<'_, '_, '_>,
+        ) -> Option<(Claim, Option<Move>, bool)> {
+            None
+        }
+    }
+
+    let stop = AtomicBool::new(false);
+    for cap in [6, 7] {
+        let mut work = ledger(&stop, 2_000);
+        let mut table = ReuseTable::with_max_entries(1).unwrap();
+        let result = verify(
+            &mut table,
+            &root,
+            Claim::Disproof,
+            cap,
+            false,
+            &mut work,
+            &mut Escape {
+                first_retreat: turn.position(),
+                returned_king: next_turn.position(),
+            },
+            None,
+        );
+        assert_eq!(result, Verification::Passed(vec![]));
+        assert_eq!(
+            record_at(&table, &first),
+            Lookup::Match { remaining_plies: 2 }
+        );
+        assert_eq!(record_at(&table, &no_check), Lookup::Miss);
+        assert_eq!(work.stats.reuses(), u64::from(cap == 7));
+    }
 }

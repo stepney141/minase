@@ -156,22 +156,24 @@ df-pnの探索部（以下、探索核）で得た証明木または反証木を
 探索を実行した場合の`info string mate-stats`の行は、空白区切りの`キー=値`で次の項目を順に並べる。
 
 ```text
-info string mate-stats verified=<mate|nomate|unknown> core=<mate|nomate|unknown> verification=<passed|rejected|incomplete|not_started> reason=<理由> visits=<V> nodes=<N> research_nodes=<RN> verifier_positions=<VP> store_failures=<SF> researches=<R> contradictions=<C> core_us=<CU> verify_us=<VU> research_us=<RU> total_us=<TU>
+info string mate-stats verified=<mate|nomate|unknown> core=<mate|nomate|unknown> verification=<passed|rejected|incomplete|not_started> reason=<理由> visits=<V> nodes=<N> research_nodes=<RN> verifier_positions=<VP> store_failures=<SF> researches=<R> contradictions=<C> reuses=<RE> core_us=<CU> verify_us=<VU> research_us=<RU> total_us=<TU>
 ```
 
 `verified`は検証後の結果、`core`は探索核の結果、`verification`は検証の状態を表す。
-`verification`は、検証を通過した`passed`、探索核の結論が審判層の裁定と食い違って棄却された`rejected`、中断や上限への到達、または結論を裏づける根拠の手が得られなかったために検証を完了できなかった`incomplete`、および検証に入る前に探索が終わった`not_started`の4種類である。
-`reason`は次の値をとり、1つの状態の中で複数の理由が競合した場合は記載順に優先する。
+`verification`は、検証を通過した場合が`passed`、探索核の結論が審判層の裁定と食い違って棄却された場合が`rejected`、中断や上限への到達などで検証を完了できなかった場合が`incomplete`、検証に入る前に探索が終わった場合が`not_started`の4種類である。
+`reason`は`verification`の値ごとに次の値をとり、同じ状態の中で複数の理由に当てはまった場合は、下の記載順で先のものを優先する。
 
 - `passed`のとき: `none`
-- `rejected`のとき: 探索核と審判層の食い違いのうち、探索核が省略または近似した規則によらないものを表す`contradiction`、あるいは省略または近似した規則による食い違いを表す`approx_immediate_win`（即時の勝ち裁定）、`approx_immediate_draw`（即時の引き分け裁定）、`approx_repetition`（同一局面の反復）、および`approx_max_ply`（最大手数）。
-- `incomplete`のとき: 外部からの停止による`stopped`、時間切れの`timeout`、訪問数の上限による`node_budget`、最大手数への到達による`max_ply`、およびいずれか1つの手を選べば結論が成り立つ節点でその根拠となる手が得られなかった`no_witness`。
+- `rejected`のとき: 探索核が省略または近似した規則以外の原因で審判層の裁定と食い違ったことを表す`contradiction`、および探索核が省略または近似した規則による食い違いを表す`approx_immediate_win`（即時の勝ち裁定）、`approx_immediate_draw`（即時の引き分け裁定）、`approx_repetition`（同一局面の反復）、`approx_max_ply`（最大手数）。
+- `incomplete`のとき: 外部からの停止による`stopped`、時間切れの`timeout`、訪問数の上限による`node_budget`、最大手数への到達による`max_ply`、およびいずれか1つの手を選べば結論が成り立つ局面（節点）で結論を裏づける根拠の手が得られなかった`no_witness`。
 - `not_started`のとき: `stopped`、`timeout`、または`node_budget`。
 
-数値の項目について、進捗行の`nodes`は総訪問数を表すが、この統計の行では総訪問数を`visits`、展開節点数を`nodes`として分けて出す。
+進捗行の`nodes`は総訪問数を表すが、この統計の行では総訪問数を`visits`、探索核が候補手を生成して新たに展開した局面数（展開節点数）を`nodes`として分けて出す。
 `research_nodes`は再探索の展開節点数（`nodes`の内数）、`verifier_positions`は検証器が訪れた局面数を表す。
-`store_failures`は既に結論が確定した置換表エントリと衝突して新しい確定値を保存できなかった回数、`researches`は検証中の再探索回数、`contradictions`は上記の省略または近似した規則によらずに探索核と審判層が食い違った枝の件数である。
+`store_failures`は既に結論が確定した置換表エントリと衝突して新しい確定値を保存できなかった回数、`researches`は検証中の再探索回数を表す。
+`contradictions`は上記の規則の省略や近似によらない探索核と審判層の食い違い（`contradiction`）が見つかった枝の件数、`reuses`は検証済みの局面の結果を再利用して再生を省いた回数である。
 末尾の`core_us`、`verify_us`、`research_us`、`total_us`はそれぞれ初回の探索、検証器の処理（再探索を除く）、再探索、および全体の所要時間（マイクロ秒）を表す。
+
 根の局面が前提を満たさない場合または置換表の確保に失敗した場合は、探索を行わずに`info string mate-stats error=<理由>`の行を出し、続けて`checkmate timeout`を出す。
 `<理由>`は、受け方の王駒が1枚でも2枚でもないときが`invalid_defender_royals`、攻め方に合法手がないときが`no_legal_moves`、置換表の確保に失敗したときが`tt_alloc_failed`である。
 なお、受け方の王駒には上記の制限があるが、攻め方の王駒は盤上になくてもよいので、受け方だけに王駒を置いた詰め中将棋の図もそのまま解ける。

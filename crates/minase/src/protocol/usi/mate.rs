@@ -275,9 +275,9 @@ fn parse_go_mate_config(
     Ok((mate_limit.ok_or(GoError::InvalidMateLimit)?, nodes))
 }
 
-// checkmate の直前に、通常形の15キーを次の順で出す:
+// checkmate の直前に、通常形の16キーを次の順で出す:
 // verified, core, verification, reason, visits, nodes, research_nodes, verifier_positions,
-// store_failures, researches, contradictions, core_us, verify_us, research_us, total_us。
+// store_failures, researches, contradictions, reuses, core_us, verify_us, research_us, total_us。
 // verified と core は mate / nomate / unknown。時間はマイクロ秒で、nodes は展開節点数、
 // visits は節点予算を消費した訪問数を指す。
 // verification=passed の reason は none。rejected の理由は、優先順に contradiction,
@@ -339,7 +339,7 @@ fn write_result(
     let stats = result.stats();
     writeln!(
         output,
-        "info string mate-stats verified={verified_text} core={core} verification={verification_text} reason={reason} visits={} nodes={} research_nodes={} verifier_positions={} store_failures={} researches={} contradictions={} core_us={} verify_us={} research_us={} total_us={}",
+        "info string mate-stats verified={verified_text} core={core} verification={verification_text} reason={reason} visits={} nodes={} research_nodes={} verifier_positions={} store_failures={} researches={} contradictions={} reuses={} core_us={} verify_us={} research_us={} total_us={}",
         stats.visits(),
         stats.expanded_nodes(),
         stats.research_nodes(),
@@ -347,6 +347,7 @@ fn write_result(
         stats.store_failures(),
         stats.researches(),
         stats.contradictions(),
+        stats.reuses(),
         stats.core_duration().as_micros(),
         stats.verify_duration().as_micros(),
         stats.research_duration().as_micros(),

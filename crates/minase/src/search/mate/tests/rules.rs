@@ -80,6 +80,7 @@ impl Advice for EmptyAdvice {
 fn verified(game: &Game, claim: Claim, max_ply: u32, cutoff: bool) -> (Verification, MateStats) {
     let mut work = work(&RUNNING);
     let result = verify(
+        &mut super::super::ReuseTable::default(),
         game,
         claim,
         max_ply,
@@ -554,6 +555,7 @@ fn article_21_3_d_and_22_8_a_bare_king_can_capture_to_draw() {
     disproved(&game, 3);
     let mut ledger = work(&RUNNING);
     let result = verify(
+        &mut super::super::ReuseTable::default(),
         &game,
         Claim::Proof,
         3,
@@ -668,6 +670,7 @@ fn article_21_3_d_and_31_r1_fourfold_draw_evades_a_geometric_mate() {
             disproved(&game, 3);
             let mut ledger = work(&RUNNING);
             let result = verify(
+                &mut super::super::ReuseTable::default(),
                 &game,
                 Claim::Proof,
                 3,
@@ -947,6 +950,7 @@ fn a_last_budgeted_terminal_visit_is_kept_but_the_next_child_is_not_started() {
     let capture = mv(&game, "1b1a");
     assert_eq!(
         verify(
+            &mut super::super::ReuseTable::default(),
             &game,
             Claim::Proof,
             1,
@@ -962,6 +966,7 @@ fn a_last_budgeted_terminal_visit_is_kept_but_the_next_child_is_not_started() {
     let mut ledger = work(&RUNNING);
     ledger.limit = 1;
     let result = verify(
+        &mut super::super::ReuseTable::default(),
         &game,
         Claim::Proof,
         5,
@@ -1006,6 +1011,7 @@ fn a_poll_stop_does_not_start_another_candidate_and_progress_uses_shared_visits(
     solver.table.advance();
     let mut adviser = Dfpn::new(&mut solver.table, BLACK, game.rules().moves);
     let result = verify(
+        &mut super::super::ReuseTable::default(),
         &game,
         Claim::Proof,
         1,
@@ -1063,7 +1069,16 @@ fn a_contradicted_claim_stays_counted_when_unadvised_checks_remain_ongoing() {
     let game = game(BOUNDARY, CAPTURE_END);
     let mut table = Table(mv(&game, "3b2a"));
     let mut ledger = work(&RUNNING);
-    let result = verify(&game, Claim::Proof, 3, false, &mut ledger, &mut table, None);
+    let result = verify(
+        &mut super::super::ReuseTable::default(),
+        &game,
+        Claim::Proof,
+        3,
+        false,
+        &mut ledger,
+        &mut table,
+        None,
+    );
     assert_eq!(
         result,
         Verification::Incomplete(Failure {
@@ -1101,7 +1116,16 @@ fn an_incomplete_advised_check_does_not_prevent_a_later_proof() {
     assert_eq!(after.play(incomplete), Ok(GameStatus::Ongoing));
     let mut table = Table(incomplete);
     let mut ledger = work(&RUNNING);
-    let result = verify(&game, Claim::Proof, 1, false, &mut ledger, &mut table, None);
+    let result = verify(
+        &mut super::super::ReuseTable::default(),
+        &game,
+        Claim::Proof,
+        1,
+        false,
+        &mut ledger,
+        &mut table,
+        None,
+    );
     assert_eq!(result, Verification::Passed(vec![mv(&game, "2c1c")]));
     assert_eq!(ledger.stats.verifier_positions(), 2);
     assert_eq!(ledger.stats.contradictions(), 0);
@@ -1133,6 +1157,7 @@ fn a_universal_node_still_rejects_after_an_incomplete_child() {
     ledger.limit = 1;
     assert_eq!(
         verify(
+            &mut super::super::ReuseTable::default(),
             &game,
             Claim::Disproof,
             1,
@@ -1149,6 +1174,7 @@ fn a_universal_node_still_rejects_after_an_incomplete_child() {
     let mut ledger = work(&RUNNING);
     ledger.limit = 2;
     let result = verify(
+        &mut super::super::ReuseTable::default(),
         &game,
         Claim::Disproof,
         1,
