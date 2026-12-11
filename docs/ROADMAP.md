@@ -170,6 +170,7 @@
 | MCTSの反復の近似による勝敗を証明として扱わない変更 | [plans/mcts-repetition-approximation.md](plans/mcts-repetition-approximation.md) | 起案 | |
 | XBoardでの人間対局に向けたCECP機能追加と文書整備 | [plans/cecp-xboard-human-play.md](plans/cecp-xboard-human-play.md) | 起案 | |
 | 旧30本学習ネットの対局診断と第3世代教師によるHalfKP_vmの棋力・寄せ評価 | [plans/nnue-halfkp-vm-gen3-evaluation.md](plans/nnue-halfkp-vm-gen3-evaluation.md) | 起案 | |
+| 詰み探索の改良（閾値の余裕、手数の順の検証、王駒2枚の局面、検証結果の再利用） | [plans/mate-search-dfpn-improvements.md](plans/mate-search-dfpn-improvements.md) | 起案 | |
 
 ## 現在地
 
@@ -258,6 +259,7 @@ NNUEの世代反復は2026年11月25日に中断して閉じたので、2回目�
 ### 探索
 
 - [棋力向上の段階計画](plans/strength-stages.md)は、段階11（並列度、終盤処理）が未着手である。
+- [詰み探索の改良](plans/mate-search-dfpn-improvements.md)は起案の段階であり、利用者の着手の指示を待っている。詰め中将棋の作品集150問で、詰み探索（USIの`go mate`）が詰中将棋ソルバfmcsに近い数の問題を解けるように、探索核（df-pn）の閾値と置換表、検証器が手を試す順序と再探索の方法、受け方の王駒が2枚ある局面の扱い、および検証結果の再利用を改める。このうち探索核と検証器の変更は試作で効果を確かめてあり、王駒2枚の局面の扱いと検証結果の再利用は、フェーズごとに測定して採否を決める。通常の対局の探索は変わらないので、棋力の測定は行わない。
 
 ### 合法手生成と対局ハーネス
 
