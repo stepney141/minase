@@ -408,14 +408,8 @@ fn article_8_1_and_21_3_reference_excludes_nonchecking_mate() {
 fn article_8_1_and_21_3_solver_excludes_nonchecking_mate() {
     let game = game(NONCHECKING_MATE, E2);
     solver_unknown(&game, 1, VerificationStatus::Incomplete, MateReason::MaxPly);
-    // The solver can choose a six-ply cycle, which needs 18 plies to reach the fourth occurrence.
-    solver_unknown(
-        &game,
-        13,
-        VerificationStatus::Incomplete,
-        MateReason::MaxPly,
-    );
-    disproved(&game, 19);
+    // With no fixed history, disproof need not wait for the referee's fourth occurrence.
+    disproved(&game, 13);
 }
 
 #[test]
@@ -1192,6 +1186,116 @@ fn a_universal_node_still_rejects_after_an_incomplete_child() {
     );
     assert_eq!(ledger.stats.verifier_positions(), 2);
     assert_eq!(ledger.stats.contradictions(), 0);
+}
+
+const CHECK_CYCLE: &str = "11k/12/12/10R1/12/12/12/12/12/12/12/K11 b - 1";
+
+#[test]
+fn article_31_r1_a_checking_cycle_closes_a_disproof_before_fourfold_repetition() {
+    let game = game(CHECK_CYCLE, CAPTURE_END);
+    let mut returned = game.clone();
+    for text in ["2d1d", "1a2a", "1d2d", "2a1a"] {
+        assert_eq!(play(&mut returned, text), GameStatus::Ongoing);
+    }
+    assert_eq!(returned.position(), game.position());
+    assert_eq!(reference(&game, 13), Reference::Disproved);
+    let result = solve(&game, 5);
+    assert_eq!(result.verified_status(), MateStatus::NoMate, "{result:?}");
+}
+
+#[test]
+fn article_31_r1_mate_solver_agrees_with_all_decisive_reference_results() {
+    const CHOICE: &str = "12/11k/12/10R1/12/12/12/12/12/12/12/K11 b - 1";
+    const TWO_RETURNS: &str = "11k/12/10R1/12/12/12/12/12/12/12/12/K11 b - 1";
+
+    // Leaving the king on file 1 loses to the rook, but leaving the file
+    // lets White return to the root when Black checks again.
+    let choice = game(CHOICE, CAPTURE_END);
+    let mut loses = choice.clone();
+    for text in ["2d1d", "1b1a"] {
+        assert_eq!(play(&mut loses, text), GameStatus::Ongoing);
+    }
+    assert_eq!(
+        play(&mut loses, "1d1a"),
+        GameStatus::Finished(win(BLACK, WinReason::RoyalCapture))
+    );
+    let mut returns = choice.clone();
+    for text in ["2d1d", "1b2a", "1d2d", "2a1b"] {
+        assert_eq!(play(&mut returns, text), GameStatus::Ongoing);
+    }
+    assert_eq!(returns.position(), choice.position());
+
+    let two_returns = game(TWO_RETURNS, CAPTURE_END);
+    for replies in [["1a2a", "2a1a"], ["1a2b", "2b1a"]] {
+        let mut returns = two_returns.clone();
+        for text in ["2c1c", replies[0], "1c2c", replies[1]] {
+            assert_eq!(play(&mut returns, text), GameStatus::Ongoing);
+        }
+        assert_eq!(returns.position(), two_returns.position());
+    }
+
+    let cases = [
+        (
+            "checking cycle",
+            CHECK_CYCLE,
+            CAPTURE_END,
+            13,
+            Some(MateStatus::NoMate),
+        ),
+        ("depth-limited cycle", CHECK_CYCLE, CAPTURE_END, 4, None),
+        (
+            "losing reply or return",
+            CHOICE,
+            CAPTURE_END,
+            13,
+            Some(MateStatus::NoMate),
+        ),
+        (
+            "two ways to return",
+            TWO_RETURNS,
+            CAPTURE_END,
+            13,
+            Some(MateStatus::NoMate),
+        ),
+        (
+            "checking cycle with a separate mate",
+            "10k1/12/12/7N3R/6B5/12/12/12/12/12/12/K11 b - 1",
+            CAPTURE_END,
+            3,
+            Some(MateStatus::Mate),
+        ),
+        (
+            "a second royal prevents a mate",
+            "11k/9KI1/10R1/12/12/12/12/3e8/12/12/12/12 b - 1",
+            CAPTURE_END,
+            3,
+            Some(MateStatus::NoMate),
+        ),
+        (
+            "a lion mates despite promotion to prince",
+            "K9R1/12/12/12/12/12/12/11e/12/11k/12/8N3 b - 1",
+            CAPTURE_END,
+            3,
+            Some(MateStatus::Mate),
+        ),
+    ];
+    let mut matched = 0;
+    for (name, sfen, rules, cap, expected) in cases {
+        let game = game(sfen, rules);
+        let reference = match reference(&game, cap) {
+            Reference::Proved(_) => Some(MateStatus::Mate),
+            Reference::Disproved => Some(MateStatus::NoMate),
+            Reference::Unknown => None,
+        };
+        assert_eq!(reference, expected, "{name}: unexpected reference result");
+        let Some(expected) = reference else {
+            continue;
+        };
+        let result = solve(&game, cap);
+        assert_eq!(result.verified_status(), expected, "{name}: {result:?}");
+        matched += 1;
+    }
+    assert_eq!(matched, 6, "only decisive reference cases count as matches");
 }
 
 mod core;

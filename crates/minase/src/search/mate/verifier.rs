@@ -183,10 +183,25 @@ fn reuse_enabled(game: &Game) -> bool {
     true
 }
 
-// An ongoing passed leaf is an attacker's turn with no checking move. It
-// must occur strictly before the depth cutoff, unlike an adjudicated leaf.
-fn passed_leaf_plies(game: &Game) -> Option<u32> {
-    (!is_repeat(game)).then(|| u32::from(game.status() == GameStatus::Ongoing))
+fn back_edge_enabled(game: &Game, claim: Claim) -> bool {
+    game.rules().repetition == RepetitionRule::R1
+        && claim == Claim::Disproof
+        && game.repetition_key_history().len() == 1
+}
+
+#[derive(Clone, Copy)]
+struct Pass {
+    remaining_plies: u32,
+    min_return_depth: Option<u32>,
+}
+
+impl Pass {
+    fn closed(remaining_plies: u32) -> Self {
+        Self {
+            remaining_plies,
+            min_return_depth: None,
+        }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -205,6 +220,7 @@ struct Candidate {
 
 struct Frame {
     game: Box<Game>,
+    key: u64,
     approximation: Option<MateReason>,
     asserted: bool,
     used_max_ply_cutoff: bool,
@@ -212,7 +228,7 @@ struct Frame {
     line_prefix: Option<usize>,
     has_repeat_on_stack: bool,
     has_key_overlap_on_stack: bool,
-    passing_child_plies: Option<u32>,
+    passing_children: Option<Pass>,
     candidates: Vec<Candidate>,
     stage: Stage,
     cursor: usize,
@@ -222,46 +238,76 @@ struct Frame {
 }
 
 impl Frame {
-    fn pass_record(&self, table: &mut ReuseTable, is_root: bool) -> Option<u32> {
-        if is_root {
+    fn pass_record(
+        &self,
+        table: &mut ReuseTable,
+        depth: u32,
+        back_edge_enabled: bool,
+    ) -> Option<Pass> {
+        if depth == 0 {
             return None;
         }
         if !self.one_suffices && self.candidates.is_empty() {
-            return (!self.has_repeat_on_stack).then_some(1);
+            return (!self.has_repeat_on_stack).then_some(Pass::closed(1));
         }
         let position = self.game.position();
-        let key = search_key(position);
+        let pass = self.passing_children.map(|children| Pass {
+            remaining_plies: children.remaining_plies + 1,
+            min_return_depth: children.min_return_depth,
+        });
+        let returns_above = pass
+            .and_then(|pass| pass.min_return_depth)
+            .is_some_and(|target| target < depth);
         if !self.has_repeat_on_stack
-            && let Some(plies) = self.passing_child_plies
+            && !returns_above
+            && let Some(pass) = pass
         {
-            table.insert(key, position, plies + 1);
+            table.insert(self.key, position, pass.remaining_plies);
         }
-        // The record can predate this replay and use a different witness.
-        table.lookup(key, position).remaining_plies()
+        if back_edge_enabled && self.has_repeat_on_stack {
+            return None;
+        }
+        // An existing record may use a different witness. It needs no ancestor.
+        if let Some(plies) = table.lookup(self.key, position).remaining_plies() {
+            return Some(Pass::closed(plies));
+        }
+        // Defer recording to the ancestor that closes the cycle. A full table
+        // or a collision at insertion does not supply reusable evidence.
+        if returns_above { pass } else { None }
     }
 
-    fn reusable_child(&self, lookup: Lookup, prefix: Option<usize>, room: u32) -> Option<u32> {
+    fn reusable_child(
+        &self,
+        lookup: Lookup,
+        prefix: Option<usize>,
+        room: u32,
+        back_edge_enabled: bool,
+    ) -> Option<u32> {
         lookup.remaining_plies().filter(|&plies| {
             !self.has_repeat_on_stack
-                && !self.has_key_overlap_on_stack
+                && (back_edge_enabled || !self.has_key_overlap_on_stack)
                 && plies <= room
                 && prefix.is_none()
         })
     }
 
-    fn inherit_path(&mut self, parent: &Self, lookup: Lookup, reuse_enabled: bool) {
-        self.has_repeat_on_stack =
-            parent.has_repeat_on_stack || (reuse_enabled && is_repeat(&self.game));
+    fn inherit_path(&mut self, parent: &Self, lookup: Lookup, repeat: bool) {
+        self.has_repeat_on_stack = parent.has_repeat_on_stack || repeat;
         self.has_key_overlap_on_stack = parent.has_key_overlap_on_stack || lookup != Lookup::Miss;
     }
 
-    fn observe_passed_child(&mut self, child_plies: Option<u32>) {
-        self.passing_child_plies = if self.one_suffices {
-            child_plies
+    fn observe_passed_child(&mut self, child: Option<Pass>) {
+        self.passing_children = if self.one_suffices {
+            child
         } else {
-            self.passing_child_plies
-                .zip(child_plies)
-                .map(|(a, b)| a.max(b))
+            self.passing_children.zip(child).map(|(mut pass, child)| {
+                pass.remaining_plies = pass.remaining_plies.max(child.remaining_plies);
+                if let Some(target) = child.min_return_depth {
+                    pass.min_return_depth =
+                        Some(pass.min_return_depth.map_or(target, |old| old.min(target)));
+                }
+                pass
+            })
         };
     }
 
@@ -386,6 +432,32 @@ impl Frame {
     }
 }
 
+// The referee counts repetitions by key; a collision is not a return.
+fn return_pass(stack: &[Frame], child: &Game, max_ply: u32) -> Option<Pass> {
+    if child.status() != GameStatus::Ongoing || stack.len() as u32 >= max_ply {
+        return None;
+    }
+    let position = child.position();
+    let key = search_key(position);
+    let mut target = None;
+    for (depth, frame) in stack
+        .iter()
+        .enumerate()
+        .filter(|(_, frame)| frame.key == key)
+    {
+        if frame.game.position() != position {
+            return None;
+        }
+        if target.is_none() {
+            target = Some(depth as u32);
+        }
+    }
+    Some(Pass {
+        remaining_plies: 1,
+        min_return_depth: Some(target?),
+    })
+}
+
 struct Tree {
     generator: MoveGenerator,
     attacker: Color,
@@ -439,6 +511,7 @@ impl Tree {
             candidates.sort_by_key(|candidate| !candidate.capture);
         }
         Frame {
+            key: search_key(position),
             game,
             approximation,
             asserted,
@@ -457,7 +530,7 @@ impl Tree {
             incomplete: None,
             has_repeat_on_stack: false,
             has_key_overlap_on_stack: false,
-            passing_child_plies: Some(0),
+            passing_children: Some(Pass::closed(0)),
         }
     }
 
@@ -509,6 +582,7 @@ impl Tree {
         &self,
         game: &Game,
         ply: u32,
+        repeat: bool,
         mut approximation: Option<MateReason>,
         used_max_ply_cutoff: bool,
     ) -> (Option<Outcome>, Option<MateReason>) {
@@ -522,7 +596,7 @@ impl Tree {
         if ply == self.max_ply && !direct_win {
             note(&mut approximation, MateReason::ApproxMaxPly);
         }
-        if game.rules().repetition != RepetitionRule::R2 && is_repeat(game) {
+        if repeat {
             note(&mut approximation, MateReason::ApproxRepetition);
         }
         let outcome = match status {
@@ -649,6 +723,7 @@ pub(super) fn verify(
     reuse.clear();
     let prior_research = work.stats.research_duration;
     let reuse_enabled = reuse.can_record() && reuse_enabled(game);
+    let back_edge_enabled = back_edge_enabled(game, claim);
     let tree = Tree {
         generator: MoveGenerator::new(game.rules().moves),
         attacker: game.position().side_to_move(),
@@ -688,9 +763,9 @@ pub(super) fn verify(
                 .expect("the root frame produced a verdict before it was removed")
                 .0;
         };
-        let observed = completed.take().and_then(|(child, child_plies)| {
+        let observed = completed.take().and_then(|(child, pass)| {
             if reuse_enabled && matches!(child, Outcome::Passed) {
-                frame.observe_passed_child(child_plies);
+                frame.observe_passed_child(pass);
             }
             frame.observe(child)
         });
@@ -698,13 +773,13 @@ pub(super) fn verify(
             .or_else(|| (frame.cursor == frame.candidates.len()).then(|| frame.finish(work)))
         {
             verdict.record(frame.asserted, work);
-            let child_plies = if reuse_enabled && matches!(verdict, Outcome::Passed) {
-                frame.pass_record(reuse, ply == 1)
+            let pass = if reuse_enabled && matches!(verdict, Outcome::Passed) {
+                frame.pass_record(reuse, ply - 1, back_edge_enabled)
             } else {
                 None
             };
             stack.pop();
-            completed = Some((verdict, child_plies));
+            completed = Some((verdict, pass));
             continue;
         }
         if let Some(reason) = work.interruption() {
@@ -721,8 +796,26 @@ pub(super) fn verify(
         work.stats.verifier_positions += 1;
         let used_max_ply_cutoff = frame.used_max_ply_cutoff || research_cutoff;
         let mut child = (*frame.game).clone();
-        let (mut leaf, approximation) = if child.play(mv).is_ok() {
-            tree.leaf(&child, ply, frame.approximation, used_max_ply_cutoff)
+        let played = child.play(mv).is_ok();
+        let repeat = played && child.rules().repetition != RepetitionRule::R2 && is_repeat(&child);
+        if back_edge_enabled
+            && repeat
+            && let Some(pass) = return_pass(&stack, &child, tree.max_ply)
+        {
+            completed = Some((Outcome::Passed, Some(pass)));
+            continue;
+        }
+        let frame = stack
+            .last_mut()
+            .expect("the parent frame is still on the stack");
+        let (mut leaf, approximation) = if played {
+            tree.leaf(
+                &child,
+                ply,
+                repeat,
+                frame.approximation,
+                used_max_ply_cutoff,
+            )
         } else {
             // The referee rejected a move from its own legal set, not an approximation.
             (Some(Outcome::reject(child.position(), None)), None)
@@ -749,22 +842,20 @@ pub(super) fn verify(
                 verdict = Outcome::incomplete(child.position(), MateReason::Stopped);
             }
             verdict.record(asserted, work);
-            let remaining_plies = if reuse_enabled && matches!(verdict, Outcome::Passed) {
-                passed_leaf_plies(&child)
-            } else {
-                None
-            };
-            completed = Some((verdict, remaining_plies));
+            let pass = (reuse_enabled && matches!(verdict, Outcome::Passed) && !repeat)
+                .then(|| Pass::closed(u32::from(child.status() == GameStatus::Ongoing)));
+            completed = Some((verdict, pass));
         } else {
-            let lookup = if reuse_enabled {
+            let lookup = if reuse_enabled && !(back_edge_enabled && repeat) {
                 reuse.lookup(search_key(child.position()), child.position())
             } else {
                 Lookup::Miss
             };
-            if let Some(remaining_plies) = frame.reusable_child(lookup, prefix, tree.max_ply - ply)
+            if let Some(remaining_plies) =
+                frame.reusable_child(lookup, prefix, tree.max_ply - ply, back_edge_enabled)
             {
                 work.stats.reuses += 1;
-                completed = Some((Outcome::Passed, Some(remaining_plies)));
+                completed = Some((Outcome::Passed, Some(Pass::closed(remaining_plies))));
                 continue;
             }
             let mut next = tree.frame(
@@ -774,7 +865,7 @@ pub(super) fn verify(
                 used_max_ply_cutoff,
                 prefix.map(|prefix| prefix + 1),
             );
-            next.inherit_path(frame, lookup, reuse_enabled);
+            next.inherit_path(frame, lookup, reuse_enabled && repeat);
             stack.push(next);
         }
     };
