@@ -4,7 +4,7 @@ use minase_core::rules::MoveRules;
 use minase_core::{Color, Move, MoveGenerator, Position, RepetitionRule, Rules, repetition_key};
 
 use super::MateReason;
-use super::tt::{FINITE_MAX, INF, Numbers, Table, search_key};
+use super::tt::{FINITE_MAX, INF, Numbers, Record, Table, search_key};
 use super::verifier::{Advice, Claim, Research, Work};
 use crate::search::alphabeta::royal::captures_last_royal;
 
@@ -23,32 +23,38 @@ impl Dependencies {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Value {
     numbers: Numbers,
+    height: Option<u32>,
     dependencies: Dependencies,
 }
 
 impl Value {
     const CUTOFF: Self = Self {
         numbers: Numbers::DISPROVED,
+        height: Some(0),
         dependencies: Dependencies {
             repetition: false,
             cutoff: true,
         },
     };
 
-    fn independent(numbers: Numbers) -> Self {
+    fn independent(record: Record) -> Self {
         Self {
-            numbers,
+            numbers: record.numbers,
+            height: record.height,
             dependencies: Dependencies::default(),
         }
     }
 
     fn store(self, key: u64, table: &mut Table, work: &mut Work<'_, '_, '_>) {
-        let numbers = if self.numbers.claim().is_some() && self.dependencies.is_path_dependent() {
-            Numbers::UNEXPANDED
+        let record = if self.dependencies.is_path_dependent() {
+            Record::UNEXPANDED
         } else {
-            self.numbers
+            Record {
+                numbers: self.numbers,
+                height: self.height,
+            }
         };
-        work.stats.store_failures += u64::from(table.store(key, numbers));
+        work.stats.store_failures += u64::from(table.store(key, record));
     }
 }
 
@@ -90,10 +96,11 @@ impl Frame {
     fn step(&self) -> Step {
         // Work in OR coordinates to use exactly the same aggregation and thresholds
         // for both sides. In these coordinates proof is the minimized number.
-        let mut best = None;
+        let mut best: Option<usize> = None;
         let mut best_pn = INF;
         let mut second_pn = INF;
         let mut dn = 0;
+        let mut max_child_height = 0;
         let mut dependencies = Dependencies {
             repetition: self.excluded_path_repetition,
             cutoff: false,
@@ -103,9 +110,10 @@ impl Frame {
             let flags = child.value.dependencies;
             if numbers.pn < best_pn
                 || (numbers.pn == 0
-                    && !flags.is_path_dependent()
-                    && best.is_some_and(|i: usize| {
-                        self.children[i].value.dependencies.is_path_dependent()
+                    && best.is_some_and(|i| {
+                        let old = self.children[i].value;
+                        (flags.is_path_dependent(), child.value.height)
+                            < (old.dependencies.is_path_dependent(), old.height)
                     }))
             {
                 second_pn = best_pn;
@@ -115,6 +123,9 @@ impl Frame {
                 second_pn = second_pn.min(numbers.pn);
             }
             dn = sum(dn, numbers.dn);
+            if let Some(height) = child.value.height {
+                max_child_height = max_child_height.max(height);
+            }
             dependencies.repetition |= flags.repetition;
             dependencies.cutoff |= flags.cutoff;
         }
@@ -123,19 +134,30 @@ impl Frame {
         let thresholds = self.thresholds.oriented(self.attacking);
         if best_pn == 0 || numbers.reaches(thresholds) {
             let mut first_move = None;
-            if best_pn == 0 {
+            let height = if best_pn == 0 {
                 let witness = &self.children[best.expect("a zero minimum has a witness")];
                 dependencies = witness.value.dependencies;
                 if self.attacking {
                     first_move = Some(witness.mv);
                 }
-            } else if dn != 0 {
+                Some(next_height(
+                    witness.value.height.expect("a solved witness has a height"),
+                ))
+            } else if dn == 0 {
+                Some(if self.children.is_empty() {
+                    0
+                } else {
+                    next_height(max_child_height)
+                })
+            } else {
                 // Finite estimates guide later visits; only a proof or disproof carries a path.
                 dependencies = Dependencies::default();
-            }
+                None
+            };
             return Step::Finished(Report {
                 value: Value {
                     numbers: numbers.oriented(self.attacking),
+                    height,
                     dependencies,
                 },
                 first_move,
@@ -149,7 +171,12 @@ impl Frame {
             .oriented(self.attacking)
             .dn;
         let child_thresholds = Numbers {
-            pn: thresholds.pn.min(second_pn.saturating_add(1).min(INF)),
+            pn: thresholds.pn.min(
+                second_pn
+                    .saturating_add(1)
+                    .saturating_add(best_pn / 10)
+                    .min(INF),
+            ),
             // A finite threshold above the sum implies that the sum did not saturate.
             dn: if thresholds.dn == INF {
                 INF
@@ -159,6 +186,10 @@ impl Frame {
         };
         Step::Descend(best, child_thresholds.oriented(self.attacking))
     }
+}
+
+fn next_height(height: u32) -> u32 {
+    height.saturating_add(1).min(FINITE_MAX)
 }
 
 fn sum(a: u32, b: u32) -> u32 {
@@ -210,11 +241,14 @@ impl Tree<'_> {
             .find(|&mv| captures_last_royal(position, mv))
         {
             return Err(Report {
-                value: Value::independent(if attacking {
-                    Numbers::PROVED
-                } else {
-                    Numbers::DISPROVED
-                }),
+                value: Value::independent(Record::solved(
+                    if attacking {
+                        Claim::Proof
+                    } else {
+                        Claim::Disproof
+                    },
+                    1,
+                )),
                 first_move: attacking.then_some(mv),
             });
         }
@@ -236,7 +270,7 @@ impl Tree<'_> {
             let royals = position.royal_pieces(defender);
             let value = if !attacking && royals.popcount() == 2 {
                 // A second defending royal is outside the approximation's search domain.
-                Value::independent(Numbers::DISPROVED)
+                Value::independent(Record::solved(Claim::Disproof, 0))
             } else if let Some(on_path) = self.repeat(position) {
                 if attacking || self.rules.repetition == RepetitionRule::R2 {
                     frame.excluded_path_repetition |= on_path;
@@ -245,6 +279,7 @@ impl Tree<'_> {
                 }
                 Value {
                     numbers: Numbers::DISPROVED,
+                    height: Some(0),
                     dependencies: Dependencies {
                         repetition: on_path,
                         cutoff: false,
@@ -260,18 +295,18 @@ impl Tree<'_> {
                 if ply + 1 == self.max_ply {
                     Value::CUTOFF
                 } else {
-                    Value::independent(Numbers::PROVED)
+                    Value::independent(Record::solved(Claim::Proof, 1))
                 }
             } else {
                 // A normal child at the limit must enter the cutoff before seeing the table.
-                let numbers = if ply + 1 == self.max_ply {
-                    Numbers::UNEXPANDED
+                let record = if ply + 1 == self.max_ply {
+                    Record::UNEXPANDED
                 } else {
                     table
                         .lookup(search_key(position))
-                        .unwrap_or(Numbers::UNEXPANDED)
+                        .unwrap_or(Record::UNEXPANDED)
                 };
-                Value::independent(numbers)
+                Value::independent(record)
             };
             position.unmake_move(undo);
             frame.children.push(Child { mv, value });
@@ -345,13 +380,13 @@ impl<'a> Dfpn<'a> {
                     },
                     descent,
                 ))
-            } else if let Some(numbers) = self.table.lookup(key)
-                && (numbers.claim().is_some() || numbers.reaches(thresholds))
-                && !(ply == 0 && numbers.claim() == Some(Claim::Proof))
+            } else if let Some(record) = self.table.lookup(key)
+                && (record.height.is_some() || record.numbers.reaches(thresholds))
+                && !(ply == 0 && record.numbers.claim() == Some(Claim::Proof))
             {
                 Some((
                     Report {
-                        value: Value::independent(numbers),
+                        value: Value::independent(record),
                         first_move: None,
                     },
                     descent,
@@ -410,14 +445,15 @@ impl<'a> Dfpn<'a> {
 }
 
 impl Advice for Dfpn<'_> {
-    fn lookup(&mut self, position: &Position, mv: Move) -> Option<Claim> {
+    fn lookup(&mut self, position: &Position, mv: Move) -> Option<(Claim, u32)> {
         let defending = position.side_to_move() != self.attacker;
         if defending && captures_last_royal(position, mv) {
-            return Some(Claim::Disproof);
+            return Some((Claim::Disproof, 0));
         }
         let mut child = position.clone();
         child.make_move_unchecked(mv, self.move_rules);
-        self.table.lookup(search_key(&child))?.claim()
+        let record = self.table.lookup(search_key(&child))?;
+        record.numbers.claim().zip(record.height)
     }
 
     fn research(&mut self, request: Research<'_>, work: &mut Work<'_, '_, '_>) -> Option<Claim> {

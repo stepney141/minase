@@ -72,7 +72,7 @@ pub(super) struct Research<'a> {
 
 pub(super) trait Advice {
     // Missing and unresolved entries both return None and get the same treatment.
-    fn lookup(&mut self, position: &Position, mv: Move) -> Option<Claim>;
+    fn lookup(&mut self, position: &Position, mv: Move) -> Option<(Claim, u32)>;
 
     // Work::limit already includes the sub-budget. Charge visits through Work::visit, and
     // update the core counters normally. Return None if no claim was established.
@@ -311,7 +311,7 @@ impl Tree {
                     .filter(|_| work.interruption().is_none())
                 {
                     match advice.lookup(position, mv) {
-                        Some(claim) if claim == self.claim => Stage::Known,
+                        Some((claim, _height)) if claim == self.claim => Stage::Known,
                         Some(_) => Stage::Direct,
                         None => {
                             research_remaining += 1;

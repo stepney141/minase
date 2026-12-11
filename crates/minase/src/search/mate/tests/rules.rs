@@ -927,12 +927,13 @@ fn a_poll_stop_does_not_start_another_candidate_and_progress_uses_shared_visits(
 fn a_contradicted_claim_stays_counted_when_a_later_check_proves_mate() {
     struct Table(Move);
     impl Advice for Table {
-        fn lookup(&mut self, _: &Position, mv: Move) -> Option<Claim> {
-            Some(if mv == self.0 {
+        fn lookup(&mut self, _: &Position, mv: Move) -> Option<(Claim, u32)> {
+            let claim = if mv == self.0 {
                 Claim::Proof
             } else {
                 Claim::Disproof
-            })
+            };
+            Some((claim, 0))
         }
 
         fn research(&mut self, _: Research<'_>, _: &mut Work<'_, '_, '_>) -> Option<Claim> {
@@ -954,12 +955,13 @@ fn a_contradicted_claim_stays_counted_when_a_later_check_proves_mate() {
 fn an_incomplete_advised_check_does_not_prevent_a_later_proof() {
     struct Table(Move);
     impl Advice for Table {
-        fn lookup(&mut self, _: &Position, mv: Move) -> Option<Claim> {
-            Some(if mv == self.0 {
+        fn lookup(&mut self, _: &Position, mv: Move) -> Option<(Claim, u32)> {
+            let claim = if mv == self.0 {
                 Claim::Proof
             } else {
                 Claim::Disproof
-            })
+            };
+            Some((claim, 0))
         }
 
         fn research(&mut self, _: Research<'_>, _: &mut Work<'_, '_, '_>) -> Option<Claim> {
@@ -1033,8 +1035,8 @@ fn advisory_research_is_bounded_without_replaying_the_prepared_child() {
         clock: &'a ManualClock,
     }
     impl Advice for PartialTable<'_> {
-        fn lookup(&mut self, _: &Position, mv: Move) -> Option<Claim> {
-            (mv != self.missing).then_some(Claim::Disproof)
+        fn lookup(&mut self, _: &Position, mv: Move) -> Option<(Claim, u32)> {
+            (mv != self.missing).then_some((Claim::Disproof, 0))
         }
 
         fn research(
@@ -1086,7 +1088,7 @@ fn advisory_research_checks_its_witness_before_researching_the_next_candidate() 
         witness: Game,
     }
     impl Advice for Unregistered {
-        fn lookup(&mut self, _: &Position, _: Move) -> Option<Claim> {
+        fn lookup(&mut self, _: &Position, _: Move) -> Option<(Claim, u32)> {
             None
         }
 

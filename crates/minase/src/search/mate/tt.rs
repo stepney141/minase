@@ -45,11 +45,39 @@ impl Numbers {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Record {
+    pub(super) numbers: Numbers,
+    pub(super) height: Option<u32>,
+}
+
+impl Record {
+    pub(super) const UNEXPANDED: Self = Self::unresolved(Numbers::UNEXPANDED);
+
+    pub(super) const fn unresolved(numbers: Numbers) -> Self {
+        Self {
+            numbers,
+            height: None,
+        }
+    }
+
+    pub(super) const fn solved(claim: Claim, height: u32) -> Self {
+        Self {
+            numbers: match claim {
+                Claim::Proof => Numbers::PROVED,
+                Claim::Disproof => Numbers::DISPROVED,
+            },
+            height: Some(height),
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 pub(super) struct Entry {
     // Keep the upper 48 key bits and put the generation in the low 16 bits.
     tag: u64,
-    numbers: Numbers,
+    raw_pn: u32,
+    raw_dn: u32,
 }
 
 const _: () = assert!(size_of::<Entry>() == 16);
@@ -57,8 +85,23 @@ const _: () = assert!(size_of::<Entry>() == 16);
 impl Entry {
     const EMPTY: Self = Self {
         tag: 0,
-        numbers: Numbers { pn: 0, dn: 0 },
+        raw_pn: 0,
+        raw_dn: 0,
     };
+
+    // A zero identifies the claim; the other field stores height plus one.
+    fn record(self) -> Record {
+        if self.raw_pn == 0 {
+            Record::solved(Claim::Proof, self.raw_dn - 1)
+        } else if self.raw_dn == 0 {
+            Record::solved(Claim::Disproof, self.raw_pn - 1)
+        } else {
+            Record::unresolved(Numbers {
+                pn: self.raw_pn,
+                dn: self.raw_dn,
+            })
+        }
+    }
 }
 
 pub(super) struct Table {
@@ -91,25 +134,45 @@ impl Table {
         }
     }
 
-    pub(super) fn lookup(&self, key: u64) -> Option<Numbers> {
+    pub(super) fn lookup(&self, key: u64) -> Option<Record> {
         let entry = self.entries[key as usize & self.mask];
-        (self.generation != 0 && entry.tag == self.tag(key)).then_some(entry.numbers)
+        (self.generation != 0 && entry.tag == self.tag(key)).then(|| entry.record())
     }
 
     // Returns true only when a solved value was lost to another current solved key.
-    pub(super) fn store(&mut self, key: u64, numbers: Numbers) -> bool {
+    pub(super) fn store(&mut self, key: u64, record: Record) -> bool {
         debug_assert!(self.generation != 0);
         let tag = self.tag(key);
         let entry = &mut self.entries[key as usize & self.mask];
-        if entry.tag as u16 == self.generation && entry.numbers.claim().is_some() {
-            if numbers.claim().is_none() {
+        let claim = record.numbers.claim();
+        if entry.tag as u16 == self.generation && (entry.raw_pn == 0 || entry.raw_dn == 0) {
+            let Some(claim) = claim else {
                 return false;
-            }
+            };
             if entry.tag != tag {
                 return true;
             }
+            let old = entry.record();
+            if old.numbers.claim() == Some(claim) && old.height <= record.height {
+                return false;
+            }
         }
-        *entry = Entry { tag, numbers };
+        let (raw_pn, raw_dn) = match claim {
+            Some(claim) => {
+                let height = record.height.expect("a solved record has a height");
+                let encoded = height.min(FINITE_MAX) + 1;
+                match claim {
+                    Claim::Proof => (0, encoded),
+                    Claim::Disproof => (encoded, 0),
+                }
+            }
+            None => (record.numbers.pn, record.numbers.dn),
+        };
+        *entry = Entry {
+            tag,
+            raw_pn,
+            raw_dn,
+        };
         false
     }
 
@@ -121,3 +184,6 @@ impl Table {
 pub(super) fn search_key(position: &Position) -> u64 {
     position.zobrist() ^ position.rights_zobrist()
 }
+
+#[cfg(test)]
+mod tests;

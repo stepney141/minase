@@ -1,6 +1,6 @@
 use super::*;
 use crate::search::clock::test_support::ManualClock;
-use crate::search::mate::tt::{FINITE_MAX, Numbers};
+use crate::search::mate::tt::{FINITE_MAX, Numbers, Record};
 
 const CAPTURE: &str = "11k/11R/12/12/12/12/12/12/12/12/12/K11 b - 1";
 const R2: &str = "L0,P0,R2,E1,E2";
@@ -36,10 +36,10 @@ fn finite_max_threshold_still_reads_the_winning_check() {
         .map(|mv| child_key(&game, mv))
         .collect();
     assert!(checking_keys.len() >= 2);
-    let finite = Numbers {
+    let finite = Record::unresolved(Numbers {
         pn: FINITE_MAX,
         dn: 1,
-    };
+    });
     for &key in &checking_keys {
         assert!(!table.store(key, finite));
     }
@@ -147,16 +147,16 @@ fn article_21_1_ply_cutoff_neither_uses_nor_erases_a_shallow_proof() {
         assert_eq!(
             table.lookup(key),
             Some(if shallow_proof_already_stored {
-                Numbers::PROVED
+                Record::solved(Claim::Proof, 1)
             } else {
-                Numbers::UNEXPANDED
+                Record::UNEXPANDED
             })
         );
         let shallow = Dfpn::new(&mut table, BLACK, game.rules().moves)
             .search(request(&game, 0, 1), &mut ledger)
             .unwrap();
         assert_eq!(shallow.first_move, Some(mv(&game, "1c1a")));
-        assert_eq!(table.lookup(key), Some(Numbers::PROVED));
+        assert_eq!(table.lookup(key), Some(Record::solved(Claim::Proof, 1)));
     }
 }
 
@@ -170,13 +170,19 @@ fn an_expanded_child_at_the_ply_limit_cannot_reuse_a_shallow_proof() {
         .search(request(&game, 0, 3), &mut ledger)
         .unwrap();
     let child_key = child_key(&game, shallow.first_move.unwrap());
-    assert_eq!(table.lookup(child_key), Some(Numbers::PROVED));
+    assert_eq!(
+        table.lookup(child_key),
+        Some(Record::solved(Claim::Proof, 2))
+    );
     let shallow_budget = Dfpn::new(&mut table, BLACK, game.rules().moves)
         .search(request(&game, 0, 1), &mut ledger)
         .unwrap();
     assert_eq!(shallow_budget.claim(), Some(Claim::Disproof));
     assert!(shallow_budget.used_max_ply_cutoff());
-    assert_eq!(table.lookup(child_key), Some(Numbers::PROVED));
+    assert_eq!(
+        table.lookup(child_key),
+        Some(Record::solved(Claim::Proof, 2))
+    );
 }
 
 #[test]
@@ -224,7 +230,7 @@ fn article_31_r2_defender_exclusion_in_research_is_local_to_the_original_path() 
     let claim = Dfpn::new(&mut table, BLACK, repeats.rules().moves)
         .research(request(&repeats, 3, 5), &mut ledger);
     assert_eq!(claim, Some(Claim::Proof));
-    assert_eq!(table.lookup(key(&repeats)), Some(Numbers::UNEXPANDED));
+    assert_eq!(table.lookup(key(&repeats)), Some(Record::UNEXPANDED));
     let claim = Dfpn::new(&mut table, BLACK, escapes.rules().moves)
         .research(request(&escapes, 3, 5), &mut ledger);
     assert_eq!(claim, Some(Claim::Disproof));
@@ -235,7 +241,10 @@ fn article_31_r2_defender_exclusion_in_research_is_local_to_the_original_path() 
     let claim = Dfpn::new(&mut table, BLACK, repeats.rules().moves)
         .research(request(&repeats, 1, 3), &mut ledger);
     assert_eq!(claim, Some(Claim::Proof));
-    assert_eq!(table.lookup(key(&repeats)), Some(Numbers::PROVED));
+    assert_eq!(
+        table.lookup(key(&repeats)),
+        Some(Record::solved(Claim::Proof, 2))
+    );
 }
 
 #[test]
@@ -317,7 +326,10 @@ fn article_31_r2_reuse_and_generation_wrap_do_not_leak_history() {
         MateStatus::Mate
     );
     let lookup_key = key(&immediate);
-    assert_eq!(solver.table.lookup(lookup_key), Some(Numbers::PROVED));
+    assert_eq!(
+        solver.table.lookup(lookup_key),
+        Some(Record::solved(Claim::Proof, 1))
+    );
     for _ in 1..u16::MAX {
         solver
             .solve(&immediate, 0, NonZeroU32::MIN, &RUNNING, &ZeroClock)
@@ -348,7 +360,7 @@ fn article_20_and_21_collision_research_preserves_the_attacker_and_verifies_both
         let mut solver = MateSolver::with_entry_count(2).unwrap();
         solver.table.advance();
         for key in [0, 1] {
-            assert!(!solver.table.store(key, Numbers::PROVED));
+            assert!(!solver.table.store(key, Record::solved(Claim::Proof, 0)));
         }
         let mut ledger = work(&RUNNING);
         let mut adviser = Dfpn::new(&mut solver.table, BLACK, game.rules().moves);
@@ -385,7 +397,10 @@ fn article_20_and_21_collision_research_preserves_the_attacker_and_verifies_both
         assert!(ledger.stats.researches() > 0);
         assert_eq!(ledger.stats.contradictions(), 0);
         for key in [0, 1] {
-            assert_eq!(solver.table.lookup(key), Some(Numbers::PROVED));
+            assert_eq!(
+                solver.table.lookup(key),
+                Some(Record::solved(Claim::Proof, 0))
+            );
         }
     }
 }
