@@ -1,7 +1,9 @@
 //! Check-only mate search for chu shogi.
 //!
-//! The attacker is the side to move. The search considers only checks and captures of all
-//! remaining defending royal pieces for the attacker, and all legal replies for the defender.
+//! The attacker is the side to move. The defender must start with one or two royal pieces.
+//! The attacker may give check or capture all remaining defending royals; the defender may
+//! play any legal reply. A move gives check if it allows the attacker to capture all
+//! remaining defending royals in a single move from the resulting position.
 //! A verified no-mate result rules out a forced win only under that restriction.
 //!
 //! Use the verified status when acting on a result. The core's status is based on an
@@ -9,9 +11,11 @@
 //!
 //! The solver does not require an evaluation function or the `native` Cargo feature.
 //!
-//! The core uses depth-first proof-number search. Verification replays the proof or disproof
-//! with the game's rules and history. The core, verification, and any re-searches share one
-//! visit budget.
+//! The core uses depth-first proof-number search. Verification checks proofs and disproofs
+//! against the game's rules and history. With repetition rule R1, it can reuse verified
+//! subtrees within the repetition bounds. When verifying a disproof under R1 with no
+//! history before the root, it can also close branches that return to an ancestor position
+//! on the current path. The core, verification, and any re-searches share one visit budget.
 //!
 //! # Example
 //!
@@ -43,8 +47,10 @@
 //! ```
 
 // Design decisions:
-// docs/adr/solve-check-only-mates-by-df-pn-and-verify-proof-and-disproof-trees-with-game.md
-// docs/adr/use-a-dedicated-16-byte-generational-mate-transposition-table-and-omit-path-dependent-entries.md
+// docs/adr/solve-check-only-mates-up-to-two-defending-royals-by-df-pn-with-threshold-margins.md
+// docs/adr/store-subtree-heights-in-the-16-byte-generational-mate-transposition-table-and-omit-path-dependent-entries.md
+// docs/adr/verify-mate-trees-in-height-order-with-single-node-research-and-r1-subtree-reuse.md
+// docs/adr/close-back-edges-in-r1-root-only-disproof-verification-with-return-depth-bounds.md
 // docs/adr/expose-iterative-mate-search-across-native-and-wasm-usi-behind-isready.md
 mod dfpn;
 mod error;
@@ -277,6 +283,9 @@ impl MateStats {
     }
 
     /// Returns the number of branches accepted from a recorded verification result.
+    ///
+    /// This does not count branches closed by a move back to an ancestor position on the
+    /// current path.
     pub fn reuses(&self) -> u64 {
         self.reuses
     }
@@ -364,7 +373,8 @@ impl MateResult {
     }
 }
 
-/// A reusable mate solver with its own transposition table.
+/// A reusable mate solver with a transposition table and a separate table for reusing
+/// verified subtree results.
 ///
 /// Construct one solver per worker if solving positions in parallel. Each call starts a fresh
 /// search and does not reuse conclusions from earlier calls.
@@ -375,14 +385,16 @@ pub struct MateSolver {
 }
 
 impl MateSolver {
-    /// Allocates the transposition table within the given capacity in MiB.
+    /// Allocates the transposition table and a separate table for reusing verified results.
     ///
-    /// The table has the largest power-of-two number of 16-byte entries that fits.
+    /// The transposition table holds the largest power-of-two number of 16-byte entries
+    /// that fits within `size_mib` MiB. The reuse table uses at most one sixteenth of the
+    /// transposition table's size in bytes, in addition to the requested capacity.
     ///
     /// # Errors
     ///
     /// Returns [`MateSolverError`] if the size is zero, if conversion to bytes overflows, or if
-    /// the storage cannot be reserved.
+    /// storage for either table cannot be reserved.
     ///
     /// ```
     /// use minase::search::mate::{MateSolver, MateSolverError};

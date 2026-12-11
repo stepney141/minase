@@ -37,7 +37,8 @@ pub struct MateRequest {
 /// Failure to create a solver or start solving an accepted mate request.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MateSearchError {
-    /// The mate transposition table could not be created.
+    /// The requested table capacity was invalid, or allocation of the transposition table
+    /// or verification reuse table failed.
     Table(MateSolverError),
     /// The root or ply limit did not meet the solver's preconditions.
     Solve(MateSolveError),

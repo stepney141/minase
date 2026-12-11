@@ -2,7 +2,7 @@ use std::fmt;
 
 use super::MAX_PLY;
 
-/// The requested transposition table could not be created.
+/// The requested table capacity was invalid, or the solver could not allocate one of its tables.
 ///
 /// See [`MateSolver::new`](super::MateSolver::new) for examples of invalid capacities.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -11,7 +11,7 @@ pub enum MateSolverError {
     Empty,
     /// Converting the capacity from MiB to bytes overflowed `usize`.
     SizeOverflow,
-    /// Reserving the backing storage failed.
+    /// Reserving storage for the transposition table or the verification reuse table failed.
     AllocationFailed,
 }
 
