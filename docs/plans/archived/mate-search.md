@@ -19,7 +19,7 @@
 状態は完了（採用）であり、2026年10月11日に起案し、2026年12月10日に着手して、同日にフェーズ0から4までを完了した。
 王手限定の標準df-pn（深さ優先の証明数探索）と審判層`Game`による検証器を持つ公開API`minase::search::mate`、ならびにネイティブ環境とブラウザ向け単一スレッド入口`LocalUsiSession`の双方におけるUSIの`go mate`を実装した。あわせて、固定局面集338局面の測定（[詰み探索（df-pn）の固定局面集による測定と照合](../../measurements/mate-search/mate-search-corpus-v1.md)）により、検証中の枝単位の矛盾が0件、深さ5手の独立した全探索による参照探索との不一致が0件、必須回帰局面集18局面の期待結果との全一致、および節点予算200,000訪問での解決率89.9%を確認した。
 起案時の調査は[詰み探索の先行研究と既存実装の調査](../../research/mate-search-prior-art.md)と[詰中将棋ソルバfmcsの調査](../../research/fm-fmcs-survey.md)に、保存棋譜の診断は[王駒の枚数と終局理由の診断](../../measurements/mate-search/mate-search-royal-count-diag.md)にある。
-設計判断は3本の設計判断記録（ADR: Architecture Decision Record、[探索核と検証器](../../adr/solve-check-only-mates-by-df-pn-and-verify-proof-and-disproof-trees-with-game.md)、[専用置換表と経路依存結果の非保存](../../adr/use-a-dedicated-16-byte-generational-mate-transposition-table-and-omit-path-dependent-entries.md)、[反復深さ優先APIとUSI公開](../../adr/expose-iterative-mate-search-across-native-and-wasm-usi-behind-isready.md)）へ、USI拡張の仕様は[USIの独自拡張](../../guides/usi-extensions.md)へ移した。
+設計判断は3本の設計判断記録（ADR: Architecture Decision Record、[探索核と検証器](../../adr/archive/solve-check-only-mates-by-df-pn-and-verify-proof-and-disproof-trees-with-game.md)、[専用置換表と経路依存結果の非保存](../../adr/archive/use-a-dedicated-16-byte-generational-mate-transposition-table-and-omit-path-dependent-entries.md)、[反復深さ優先APIとUSI公開](../../adr/expose-iterative-mate-search-across-native-and-wasm-usi-behind-isready.md)）へ、USI拡張の仕様は[USIの独自拡張](../../guides/usi-extensions.md)へ移した。
 
 ## 目的
 

@@ -2,7 +2,7 @@
 
 ## 目的
 
-[詰み探索の改良の設計書](../../plans/mate-search-dfpn-improvements.md)のフェーズ3として、受け方の王駒（王将、玉将、および太子）が2枚ある局面を探索と検証ならびに参照探索の対象に含め、未完了理由`two_royals`を廃止した版を評価する。
+[詰み探索の改良の設計書](../../plans/archived/mate-search-dfpn-improvements.md)のフェーズ3として、受け方の王駒（王将、玉将、および太子）が2枚ある局面を探索と検証ならびに参照探索の対象に含め、未完了理由`two_royals`を廃止した版を評価する。
 フェーズ2採用版（[フェーズ2の測定記録](mate-search-dfpn-improvements-phase2.md)）および現行の`master`（[比較測定](../adhoc/go-mate-vs-fmcs-tsume-collection.md)）と比べ、次の採否基準を満たすかを判定する。
 
 - 条件A（詰め中将棋の作品集150問、1問あたり訪問数上限200万、置換表256 MiB）：検証後の詰みが121問以上かつ不詰が15問以上であること。

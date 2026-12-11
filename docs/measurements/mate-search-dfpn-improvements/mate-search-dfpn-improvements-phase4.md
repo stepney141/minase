@@ -2,7 +2,7 @@
 
 ## 目的
 
-[詰み探索の改良の設計書](../../plans/mate-search-dfpn-improvements.md)のフェーズ4として、反復規則R1の検証において条件を満たす検証済みの局面の通過結果を記録して別経路からの合流時に再利用する変更（`MateStats::reuses`およびUSIの統計行`info string mate-stats`の`reuses`の追加を含む）を評価する。
+[詰み探索の改良の設計書](../../plans/archived/mate-search-dfpn-improvements.md)のフェーズ4として、反復規則R1の検証において条件を満たす検証済みの局面の通過結果を記録して別経路からの合流時に再利用する変更（`MateStats::reuses`およびUSIの統計行`info string mate-stats`の`reuses`の追加を含む）を評価する。
 フェーズ3採用版（[フェーズ3の測定記録](mate-search-dfpn-improvements-phase3.md)）および現行の`master`（[比較測定](../adhoc/go-mate-vs-fmcs-tsume-collection.md)）と比べ、次の採否基準を満たすかを判定する。
 
 - 条件A（作品集150問、1問あたり訪問数上限200万、置換表256 MiB）、条件B（重複を除いた作品集144問、1問あたり制限時間5分、置換表1,024 MiB）、および条件C（固定局面集338局面、1局面あたり訪問数上限20万、置換表256 MiBおよび16 MiB）のすべてで矛盾（`contradictions`）が0件であり、フェーズ3採用版と詰み・不詰が入れ替わった問題・局面が0件であること。
@@ -229,7 +229,7 @@ PYTHONDONTWRITEBYTECODE=1 python3 $WT/docs/measurements/mate-search-dfpn-improve
 
 条件Bで唯一未解決（`verified=unknown`）として残った`sm06`は、探索核が不詰（`core=nomate`）を返し、検証が時間切れ（`verification=incomplete`、`reason=timeout`、299.845秒、157,134,848訪問）で終わっており、[比較測定](../adhoc/go-mate-vs-fmcs-tsume-collection.md)ではfmcs（上限255手）が2秒で不詰と判定している問題である。
 上記の計数でも、`sm06`だけで既出の枠による登録拒否が88,683,564件、既出の枠による再利用拒否が72,536,148件発生しており、経路上の局面へ戻る閉路の反復再生が検証を妨げていることが確認された。
-したがって、[設計書](../../plans/mate-search-dfpn-improvements.md)の「フェーズ5　不詰の検証での、経路上の局面へ戻る手の扱い（条件つき）」の実施条件を満たすと判定する。
+したがって、[設計書](../../plans/archived/mate-search-dfpn-improvements.md)の「フェーズ5　不詰の検証での、経路上の局面へ戻る手の扱い（条件つき）」の実施条件を満たすと判定する。
 
 ## 結論
 

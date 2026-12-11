@@ -2,7 +2,7 @@
 
 ## 目的
 
-[詰み探索の改良の設計書](../../plans/mate-search-dfpn-improvements.md)のフェーズ4の条件Bで、問題`sm06`がフェーズ5の実施条件（探索核が不詰`core=nomate`を返し、検証が時間切れで未完了となり、既存の詰中将棋ソルバfmcsによる上限255手の測定が不詰と判定していること）に該当したため、フェーズ5を実装して評価する。
+[詰み探索の改良の設計書](../../plans/archived/mate-search-dfpn-improvements.md)のフェーズ4の条件Bで、問題`sm06`がフェーズ5の実施条件（探索核が不詰`core=nomate`を返し、検証が時間切れで未完了となり、既存の詰中将棋ソルバfmcsによる上限255手の測定が不詰と判定していること）に該当したため、フェーズ5を実装して評価する。
 フェーズ4採用版（[フェーズ4の測定記録](mate-search-dfpn-improvements-phase4.md)）および現行の`master`（[比較測定](../adhoc/go-mate-vs-fmcs-tsume-collection.md)）と比べ、次の採否基準を満たすかを判定する。
 
 - フェーズ5の実施条件に該当した`sm06`が、条件B（重複を除いた作品集144問、1問あたり制限時間5分、置換表1,024 MiB）で検証を通過して不詰（`verified=nomate`）と確定すること。
