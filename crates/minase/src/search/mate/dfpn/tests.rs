@@ -144,22 +144,21 @@ fn article_31_r1_r3_only_a_fixed_history_escape_is_shareable() {
         // Y is on the live path, not the original root or immutable pre-root history.
         let mut position = path.position().clone();
         let key = search_key(&position);
-        let tree = Tree {
+        let mut tree = Tree::<false> {
             attacker: Color::Black,
             max_ply: 7,
-            bounded: false,
             rules,
             generator: MoveGenerator::new(rules.moves),
             fixed_history: &[],
             initial_path: &path.repetition_key_history()[..1],
             path: path.repetition_key_history()[1..].to_vec(),
+            captures: &mut Vec::new(),
         };
         let mut table = Table::new(2).unwrap();
         table.advance();
         let frame = tree
             .expand(
                 &mut position,
-                &mut Vec::new(),
                 &mut Vec::new(),
                 &table,
                 5,
@@ -178,7 +177,7 @@ fn article_31_r1_r3_only_a_fixed_history_escape_is_shareable() {
         assert_eq!(table.lookup(key), Some(Record::UNEXPANDED));
 
         // With the same repeated position in fixed history, the escape is shareable.
-        let tree = Tree {
+        let mut tree = Tree {
             fixed_history: &path.repetition_key_history()
                 [..path.repetition_key_history().len() - 1],
             initial_path: &[],
@@ -188,7 +187,6 @@ fn article_31_r1_r3_only_a_fixed_history_escape_is_shareable() {
         let frame = tree
             .expand(
                 &mut position,
-                &mut Vec::new(),
                 &mut Vec::new(),
                 &table,
                 0,
@@ -457,21 +455,20 @@ fn article_8_7_a_reply_leaving_two_separate_royal_attacks_is_an_escape() {
     }
     assert!(!moves.iter().any(|&mv| captures_last_royal(&child, mv)));
 
-    let tree = Tree {
+    let mut tree = Tree::<true> {
         attacker: Color::Black,
         max_ply: 3,
-        bounded: true,
         rules: game.rules(),
         generator,
         fixed_history: &[],
         initial_path: game.repetition_key_history(),
         path: Vec::new(),
+        captures: &mut Vec::new(),
     };
     let frame = tree
         .expand(
             &mut game.position().clone(),
             &mut moves,
-            &mut Vec::new(),
             &Table::new(1).unwrap(),
             1,
             Numbers::UNBOUNDED,
@@ -673,15 +670,15 @@ fn article_31_only_r1_expands_attackers_path_returns_in_bounded_search() {
         let mut post_check = moved(game.position(), mv, game.rules());
         let target = [repetition_key(game.rules().repetition, &post_check)];
         // Give expansion the key of the position the rook check would recreate.
-        let tree = Tree {
+        let mut tree = Tree::<true> {
             attacker: Color::Black,
             max_ply: 3,
-            bounded: true,
             rules: game.rules(),
             generator: MoveGenerator::new(game.rules().moves),
             fixed_history: if on_path { &[] } else { &target },
             initial_path: &target,
             path: Vec::new(),
+            captures: &mut Vec::new(),
         };
         let mut table = Table::new(1).unwrap();
         table.advance();
@@ -689,7 +686,6 @@ fn article_31_only_r1_expands_attackers_path_returns_in_bounded_search() {
         let frame = tree
             .expand(
                 &mut position,
-                &mut Vec::new(),
                 &mut Vec::new(),
                 &table,
                 1,
@@ -705,7 +701,6 @@ fn article_31_only_r1_expands_attackers_path_returns_in_bounded_search() {
             let child = tree
                 .expand(
                     &mut post_check,
-                    &mut Vec::new(),
                     &mut Vec::new(),
                     &table,
                     2,

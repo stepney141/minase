@@ -205,18 +205,18 @@ fn sum(a: u32, b: u32) -> u32 {
     }
 }
 
-struct Tree<'a> {
+struct Tree<'a, const BOUNDED: bool> {
     attacker: Color,
     max_ply: u32,
-    bounded: bool,
     rules: Rules,
     generator: MoveGenerator,
     fixed_history: &'a [u64],
     initial_path: &'a [u64],
     path: Vec<u64>,
+    captures: &'a mut Vec<Move>,
 }
 
-impl Tree<'_> {
+impl<const BOUNDED: bool> Tree<'_, BOUNDED> {
     // A match in the fixed prefix is sufficient even if the key is also on the path.
     fn repeat(&self, position: &Position) -> Option<bool> {
         let key = repetition_key(self.rules.repetition, position);
@@ -230,7 +230,7 @@ impl Tree<'_> {
     }
 
     fn lookup(&self, table: &Table, key: u64, ply: u32) -> Option<Value> {
-        if self.bounded {
+        if BOUNDED {
             if ply == 0 {
                 return None;
             }
@@ -249,7 +249,7 @@ impl Tree<'_> {
         ply: u32,
         value: Value,
     ) {
-        if !self.bounded {
+        if !BOUNDED {
             value.store(key, table, work);
         } else if ply != 0 {
             work.stats.store_failures += u64::from(table.store_bounded(
@@ -265,7 +265,7 @@ impl Tree<'_> {
         }
     }
 
-    fn can_capture_defending_royals(&self, position: &Position, captures: &mut Vec<Move>) -> bool {
+    fn can_capture_defending_royals(&mut self, position: &Position) -> bool {
         let royals = position.royal_pieces(self.attacker.opposite());
         match royals.popcount() {
             1 => royals.into_iter().any(|royal| {
@@ -273,7 +273,7 @@ impl Tree<'_> {
                     .attackers_to_by(self.attacker, royal, position.occupied())
                     .is_empty()
             }),
-            2 if self.bounded => {
+            2 if BOUNDED => {
                 let first = royals.lsb().expect("two royals");
                 let second = royals.msb().expect("two royals");
                 // Both captures in a single move must be on adjacent squares.
@@ -282,23 +282,20 @@ impl Tree<'_> {
                 {
                     return false;
                 }
-                captures.clear();
-                self.generator.generate_moves(position, captures);
-                captures.iter().any(|&mv| captures_last_royal(position, mv))
+                self.captures.clear();
+                self.generator.generate_moves(position, self.captures);
+                self.captures
+                    .iter()
+                    .any(|&mv| captures_last_royal(position, mv))
             }
             _ => false,
         }
     }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "The two move buffers are reused across nodes."
-    )]
     fn expand(
-        &self,
+        &mut self,
         position: &mut Position,
         moves: &mut Vec<Move>,
-        captures: &mut Vec<Move>,
         table: &Table,
         ply: u32,
         thresholds: Numbers,
@@ -340,19 +337,23 @@ impl Tree<'_> {
                 continue;
             }
             let undo = position.make_move_unchecked(mv, self.rules.moves);
-            let repeat = self.repeat(position).filter(|&on_path| {
-                !(self.bounded
-                    && attacking
-                    && on_path
-                    && self.rules.repetition == RepetitionRule::R1)
-            });
+            let repeat = self.repeat(position);
+            let repeat = if BOUNDED {
+                repeat.filter(|&on_path| {
+                    !(attacking && on_path && self.rules.repetition == RepetitionRule::R1)
+                })
+            } else {
+                repeat
+            };
             let value = if let Some(on_path) = repeat {
                 if attacking || self.rules.repetition == RepetitionRule::R2 {
                     frame.excluded_path_repetition |= on_path;
                     position.unmake_move(undo);
                     continue;
                 }
-                all_non_escaping = false;
+                if BOUNDED {
+                    all_non_escaping = false;
+                }
                 Value {
                     numbers: Numbers::DISPROVED,
                     height: Some(0),
@@ -361,30 +362,35 @@ impl Tree<'_> {
                         cutoff: false,
                     },
                 }
-            } else if !attacking && self.can_capture_defending_royals(position, captures) {
+            } else if !attacking && self.can_capture_defending_royals(position) {
                 if remaining >= 2 {
                     Value::independent(Record::solved(Claim::Proof, 1))
                 } else {
                     Value::CUTOFF
                 }
-            } else {
+            } else if BOUNDED {
                 all_non_escaping = false;
-                if self.bounded && !attacking && remaining <= 1 {
+                if !attacking && remaining <= 1 {
                     Value::CUTOFF
                 } else {
-                    // The unbounded cutoff takes precedence over cached values.
-                    let cached = if self.bounded || remaining > 1 {
-                        self.lookup(table, search_key(position), ply + 1)
-                    } else {
-                        None
-                    };
-                    cached.unwrap_or_else(|| Value::independent(Record::UNEXPANDED))
+                    self.lookup(table, search_key(position), ply + 1)
+                        .unwrap_or_else(|| Value::independent(Record::UNEXPANDED))
                 }
+            } else {
+                // The unbounded cutoff takes precedence over cached values.
+                let record = if remaining > 1 {
+                    table
+                        .lookup(search_key(position))
+                        .unwrap_or(Record::UNEXPANDED)
+                } else {
+                    Record::UNEXPANDED
+                };
+                Value::independent(record)
             };
             position.unmake_move(undo);
             frame.children.push(Child { mv, value });
         }
-        if self.bounded
+        if BOUNDED
             && !attacking
             && (frame.children.is_empty() || (!self.rules.e1 && ply > 0 && all_non_escaping))
         {
@@ -443,6 +449,18 @@ impl<'a> Dfpn<'a> {
         work: &mut Work<'_, '_, '_>,
     ) -> Result<Report, MateReason> {
         debug_assert_eq!(request.bounded, self.bounded);
+        if request.bounded {
+            self.search_with::<true>(request, work)
+        } else {
+            self.search_with::<false>(request, work)
+        }
+    }
+
+    fn search_with<const BOUNDED: bool>(
+        &mut self,
+        request: Research<'_>,
+        work: &mut Work<'_, '_, '_>,
+    ) -> Result<Report, MateReason> {
         let mut position = request.game.position().clone();
         let rules = request.game.rules();
         // The original root appears once, at the start of the inherited search path.
@@ -450,15 +468,15 @@ impl<'a> Dfpn<'a> {
             .game
             .repetition_key_history()
             .split_at(request.root_history_len - 1);
-        let mut tree = Tree {
+        let mut tree = Tree::<BOUNDED> {
             attacker: request.attacker,
             max_ply: request.max_ply,
-            bounded: request.bounded,
             rules,
             generator: MoveGenerator::new(rules.moves),
             fixed_history,
             initial_path,
             path: Vec::new(),
+            captures: &mut self.captures,
         };
         let mut stack: Vec<(Frame, Option<(usize, Undo)>)> = Vec::new();
         let mut thresholds = Numbers::UNBOUNDED;
@@ -472,13 +490,13 @@ impl<'a> Dfpn<'a> {
             work.stats.same_threshold_reentries += u64::from(*recent == visit);
             *recent = visit;
 
-            let at_cutoff = if tree.bounded {
+            let at_cutoff = if BOUNDED {
                 ply >= tree.max_ply && position.side_to_move() == tree.attacker
             } else {
                 ply == tree.max_ply
             };
             let mut completed = if at_cutoff {
-                if !tree.bounded {
+                if !BOUNDED {
                     Value::CUTOFF.store(key, self.table, work);
                 }
                 Some((
@@ -505,7 +523,6 @@ impl<'a> Dfpn<'a> {
                 match tree.expand(
                     &mut position,
                     &mut self.moves,
-                    &mut self.captures,
                     self.table,
                     ply,
                     thresholds,
