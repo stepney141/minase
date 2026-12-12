@@ -693,6 +693,98 @@ fn local_mate_checks_deadlines_before_search_and_before_accepting_a_short_result
 }
 
 #[test]
+fn local_shortest_retains_accepted_mate_when_a_later_conclusion_misses_the_deadline() {
+    for (poll, expected_stages, status) in [
+        (2, &["exists"][..], "upper_bound"),
+        (3, &["exists", "shortest"][..], "exact"),
+    ] {
+        let (mut session, host) = mate_session(MATE_IN_ONE);
+        host.deliver_at(poll, START_MS + 10.0, &[]);
+        host.enqueue(&[
+            "setoption name MateGoal value shortest",
+            "go mate 10 nodes 100",
+        ]);
+        wait(&mut session, &host);
+        let output = host.output();
+        let (stages, tail) = output.split_at(expected_stages.len());
+        for (line, stage) in stages.iter().zip(expected_stages) {
+            assert_eq!(
+                line,
+                &format!("info string mate-stage name={stage} plies=1 visits=2 time_us=0")
+            );
+        }
+        let [stats, shortest, checkmate] = tail else {
+            panic!("{output:?}");
+        };
+        assert!(stats.starts_with("info string mate-stats verified=mate core=mate verification=passed reason=none visits=2 "));
+        assert_eq!(
+            shortest,
+            &format!(
+                "info string mate-shortest status={status} plies=1 line=upper_bound reason=timeout"
+            )
+        );
+        assert_eq!(checkmate, "checkmate 1b1a");
+    }
+}
+
+#[test]
+fn local_shortest_honors_stop_at_a_conclusion_poll() {
+    let (mut session, host) = mate_session(MATE_IN_ONE);
+    host.deliver_at(3, START_MS, &[("stop", START_MS)]);
+    host.enqueue(&[
+        "setoption name MateGoal value shortest",
+        "go mate infinite nodes 2",
+    ]);
+    wait(&mut session, &host);
+    let output = host.output();
+    let [exists, shortest, stats, line, checkmate] = output.as_slice() else {
+        panic!("{output:?}");
+    };
+    assert_eq!(
+        exists,
+        "info string mate-stage name=exists plies=1 visits=2 time_us=0"
+    );
+    assert_eq!(
+        shortest,
+        "info string mate-stage name=shortest plies=1 visits=2 time_us=0"
+    );
+    assert!(stats.starts_with(
+        "info string mate-stats verified=mate core=mate verification=passed reason=none visits=2 "
+    ));
+    assert_eq!(
+        line,
+        "info string mate-shortest status=exact plies=1 line=upper_bound reason=stopped"
+    );
+    assert_eq!(checkmate, "checkmate 1b1a");
+}
+
+#[test]
+fn local_shortest_accepts_the_main_line_at_the_visit_limit() {
+    let (mut session, host) = mate_session(MATE_IN_ONE);
+    host.enqueue(&[
+        "setoption name MateGoal value shortest",
+        "go mate infinite nodes 2",
+    ]);
+    wait(&mut session, &host);
+    let output = host.output();
+    let [_, _, main_line, stats, line, checkmate] = output.as_slice() else {
+        panic!("{output:?}");
+    };
+    assert_eq!(
+        main_line,
+        "info string mate-stage name=main_line plies=1 visits=2 time_us=0"
+    );
+    assert!(stats.starts_with(
+        "info string mate-stats verified=mate core=mate verification=passed reason=none visits=2 "
+    ));
+    assert_eq!(
+        line,
+        "info string mate-shortest status=exact plies=1 line=restored"
+    );
+    assert_eq!(checkmate, "checkmate 1b1a");
+}
+
+#[test]
 fn local_mate_uses_the_limit_that_expires_first() {
     let (mut session, host) = mate_session(DEEP_MATE_SEARCH);
     host.enqueue(&["go mate 10 nodes 4097"]);

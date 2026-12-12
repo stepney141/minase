@@ -11,8 +11,8 @@ use minase_core::game::Game;
 use minase_core::notation::usi;
 
 use crate::search::mate::{
-    MateCoreStatus, MateGoal, MateProgress, MateReason, MateResult, MateSolveError, MateSolver,
-    MateSolverError, MateStatus, VerificationStatus,
+    MateCoreStatus, MateGoal, MateMainLine, MateProgress, MateReason, MateResult, MateShortest,
+    MateSolveError, MateSolver, MateSolverError, MateStage, MateStatus, VerificationStatus,
 };
 use crate::search::{MAX_PLY, SearchClock};
 
@@ -22,6 +22,8 @@ use super::{ActiveSearch, GoError, SearchEnd, UsiProtocol, nodes_per_second, wri
 pub struct MateRequest {
     /// Root game with its active rules and full adjudication history.
     pub game: Game,
+    /// Search goal selected when the command was received.
+    pub goal: MateGoal,
     /// Requested mate transposition table size in MiB, from the last accepted `USI_Hash`.
     pub hash_size_mib: usize,
     /// Time limit measured from command receipt, or `None` for `mate infinite`.
@@ -95,7 +97,7 @@ impl MateRequest {
         };
         let result = solver.solve_with_callbacks(
             &self.game,
-            MateGoal::Any,
+            self.goal,
             self.nodes.map_or(u64::MAX, NonZeroU64::get),
             self.max_ply,
             stop,
@@ -108,6 +110,22 @@ impl MateRequest {
 }
 
 impl UsiProtocol {
+    pub(super) fn set_mate_goal(
+        &mut self,
+        value: Option<&str>,
+        output: &mut dyn Write,
+    ) -> io::Result<()> {
+        self.mate_goal = match value {
+            Some(value) if value.eq_ignore_ascii_case("any") => MateGoal::Any,
+            Some(value) if value.eq_ignore_ascii_case("shortest") => MateGoal::Shortest,
+            Some(value) => {
+                return write_error(output, &format!("invalid MateGoal value '{value}'"));
+            }
+            None => return write_error(output, "MateGoal requires a value"),
+        };
+        Ok(())
+    }
+
     pub(super) fn start_go_mate(
         &mut self,
         tokens: &[&str],
@@ -138,9 +156,11 @@ impl UsiProtocol {
             id: search_id,
             unbounded: movetime.is_none() && nodes.is_none(),
             end: SearchEnd::Natural,
+            goal: self.mate_goal,
         });
         Ok(Some(MateRequest {
             game,
+            goal: self.mate_goal,
             hash_size_mib,
             movetime,
             nodes,
@@ -149,7 +169,7 @@ impl UsiProtocol {
         }))
     }
 
-    /// Reports a mate search's elapsed time, visit count, and visits per second without a score.
+    /// Reports periodic visit statistics or the acceptance of a mate search stage.
     /// Ignores progress from stale IDs or cancelled searches.
     ///
     /// # Errors
@@ -166,12 +186,26 @@ impl UsiProtocol {
         {
             let elapsed = progress.elapsed();
             let visits = progress.visits();
-            writeln!(
-                output,
-                "info time {} nodes {visits} nps {}",
-                elapsed.as_millis(),
-                nodes_per_second(visits, elapsed)
-            )?;
+            if let Some((stage, plies)) = progress.stage() {
+                let name = match stage {
+                    MateStage::Exists => "exists",
+                    MateStage::UpperBound => "upper",
+                    MateStage::Shortest => "shortest",
+                    MateStage::MainLine => "main_line",
+                };
+                writeln!(
+                    output,
+                    "info string mate-stage name={name} plies={plies} visits={visits} time_us={}",
+                    elapsed.as_micros()
+                )?;
+            } else {
+                writeln!(
+                    output,
+                    "info time {} nodes {visits} nps {}",
+                    elapsed.as_millis(),
+                    nodes_per_second(visits, elapsed)
+                )?;
+            }
             output.flush()?;
         }
         Ok(())
@@ -181,9 +215,11 @@ impl UsiProtocol {
     ///
     /// Callers driving [`super::IdleAction::StartMate`] directly must monitor the time limit
     /// and determine `timed_out`.
-    /// Pass `timed_out` if the time limit expired before the result could be accepted. A matching
-    /// completion returns the session to idle and reports `checkmate` unless the search was
-    /// cancelled. Completion from a stale ID is ignored.
+    /// Pass `timed_out` if the time limit expired. For [`MateGoal::Shortest`], the deadline must
+    /// also be checked before the solver accepts each stage via its poll callback; passing
+    /// `timed_out` here does not revoke an accepted conclusion. A matching completion returns
+    /// the session to idle and reports `checkmate` unless cancelled. Completion from a stale ID
+    /// is ignored.
     ///
     /// # Errors
     ///
@@ -196,7 +232,7 @@ impl UsiProtocol {
         timed_out: bool,
         output: &mut dyn Write,
     ) -> io::Result<()> {
-        let Some(ActiveSearch::RunningMate { id, end, .. }) = self.active else {
+        let Some(ActiveSearch::RunningMate { id, end, goal, .. }) = self.active else {
             return Ok(());
         };
         if search_id != id {
@@ -207,7 +243,9 @@ impl UsiProtocol {
             return Ok(());
         }
         match result {
-            Ok(result) => write_result(output, self.engine()?.game(), &result, timed_out, end)?,
+            Ok(result) => {
+                write_result(output, self.engine()?.game(), &result, goal, timed_out, end)?
+            }
             Err(error) => {
                 let reason = match error {
                     MateSearchError::Table(_) => "tt_alloc_failed",
@@ -277,7 +315,7 @@ fn parse_go_mate_config(
     Ok((mate_limit.ok_or(GoError::InvalidMateLimit)?, nodes))
 }
 
-// checkmate の直前に、通常形の16キーを次の順で出す:
+// 通常形の16キーを次の順で出す:
 // verified, core, verification, reason, visits, nodes, research_nodes, verifier_positions,
 // store_failures, researches, contradictions, reuses, core_us, verify_us, research_us, total_us。
 // verified と core は mate / nomate / unknown。時間はマイクロ秒で、nodes は展開節点数、
@@ -287,13 +325,14 @@ fn parse_go_mate_config(
 // incomplete の理由の優先順は stopped, timeout, node_budget, max_ply, no_witness。
 // not_started の理由は stopped, timeout, node_budget に限る。
 // 停止フラグによる中断では外部停止が期限に優先する。後着の stop は既に確定した
-// 理由を変えない。期限切れで通過結果を受理できないときは incomplete / timeout にする。
+// 理由を変えない。目標が any の場合は、応答時点の期限切れで通過結果も incomplete / timeout にする。
 // エラー形は error=<理由> だけを持ち、理由は tt_alloc_failed, invalid_defender_royals,
 // no_legal_moves のいずれか。取消しでは統計行も出さない。
 fn write_result(
     output: &mut dyn Write,
     game: &Game,
     result: &MateResult,
+    goal: MateGoal,
     timed_out: bool,
     end: SearchEnd,
 ) -> io::Result<()> {
@@ -304,7 +343,7 @@ fn write_result(
     };
     let mut verification = result.verification_status();
     let mut verified = result.verified_status();
-    if timed_out && verification == VerificationStatus::Passed {
+    if goal == MateGoal::Any && timed_out && verification == VerificationStatus::Passed {
         // 定期照会の間に検証まで完走しても、期限後の結果は受理しない。
         verification = VerificationStatus::Incomplete;
         verified = MateStatus::Unknown;
@@ -357,6 +396,9 @@ fn write_result(
     )?;
     match verified {
         MateStatus::Mate => {
+            if goal != MateGoal::Any {
+                write_shortest(output, result, timed_out, end)?;
+            }
             let mut position = game.position().clone();
             let mut moves = result.moves().iter().copied().peekable();
             write!(output, "checkmate")?;
@@ -371,6 +413,38 @@ fn write_result(
         MateStatus::NoMate => writeln!(output, "checkmate nomate"),
         MateStatus::Unknown => writeln!(output, "checkmate timeout"),
     }
+}
+
+fn write_shortest(
+    output: &mut dyn Write,
+    result: &MateResult,
+    timed_out: bool,
+    end: SearchEnd,
+) -> io::Result<()> {
+    let (status, plies, reason) = match (result.shortest(), result.main_line()) {
+        (MateShortest::UpperBound(reason), _) => (
+            "upper_bound",
+            result.upper_bound().expect("verified mate has upper bound"),
+            reason,
+        ),
+        (MateShortest::Exact(plies), MateMainLine::UpperBound(reason)) => ("exact", plies, reason),
+        (MateShortest::Exact(plies), MateMainLine::Restored) => {
+            return writeln!(
+                output,
+                "info string mate-shortest status=exact plies={plies} line=restored"
+            );
+        }
+        _ => return Err(io::Error::other("verified mate lacks shortest outcome")),
+    };
+    let reason = if reason == MateReason::Stopped && timed_out && end != SearchEnd::Report {
+        "timeout"
+    } else {
+        reason_text(Some(reason))
+    };
+    writeln!(
+        output,
+        "info string mate-shortest status={status} plies={plies} line=upper_bound reason={reason}"
+    )
 }
 
 fn reason_text(reason: Option<MateReason>) -> &'static str {

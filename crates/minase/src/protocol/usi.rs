@@ -146,6 +146,7 @@ pub struct UsiProtocol {
     accepted_position: Option<AcceptedPosition>,
     /// 次に開始する探索へ割り当てる識別子。
     next_search_id: u64,
+    mate_goal: search::mate::MateGoal,
     /// 根の手番側から見たcpに適用する投了閾値。条件は[`Self::should_resign`]に従う。
     resign_value: i32,
     /// 根が先手番のときに使う、根の手番側から見た引き分けの評価値(cp)。
@@ -218,6 +219,7 @@ enum ActiveSearch {
         id: u64,
         unbounded: bool,
         end: SearchEnd,
+        goal: search::mate::MateGoal,
     },
     /// 無限探索または先読みが完了し、停止または的中まで結果を保留する状態。
     AwaitingStop {
@@ -338,6 +340,7 @@ impl UsiProtocol {
             isready_completed: false,
             accepted_position: None,
             next_search_id: 1,
+            mate_goal: search::mate::MateGoal::Any,
             resign_value: DEFAULT_RESIGN_VALUE,
             draw_value_black: search::DRAW_SCORE,
             draw_value_white: search::DRAW_SCORE,
@@ -931,6 +934,10 @@ impl UsiProtocol {
             "option name MultiPV type spin default 1 min 1 max {}",
             search::MULTI_PV_LIMIT
         )?;
+        writeln!(
+            output,
+            "option name MateGoal type combo default any var any var shortest"
+        )?;
         #[cfg(feature = "tuning")]
         if matches!(self.searcher, Some(Searcher::AlphaBeta(_))) {
             for &(name, default, min, max) in crate::search::params::PARAMETERS {
@@ -967,6 +974,7 @@ impl UsiProtocol {
     /// `ResignValue`はASCII数字だけの1〜99,999、`ByoyomiMargin`はASCII数字だけの0〜60,000 msである。
     /// この2値は先頭ゼロを許すが、符号、小数点、指数表記を許さない。
     /// `MultiPV`は1〜35,856の整数を受け付け、次の探索へ渡す。置換表、history表、およびMCTSの探索木は保つ。
+    /// `MateGoal`は大小文字を区別せず`any`と`shortest`を受理し、その後の`go mate`に適用する。
     /// `DrawValueBlack`と`DrawValueWhite`は先頭の`-`を1つ許すASCII数字の列で、絶対値が28,999以下である。
     /// 先頭ゼロを許す。
     /// 値が変わった受理では置換表とhistory表を空にする。
@@ -1054,6 +1062,8 @@ impl UsiProtocol {
                 }
                 None => write_error(output, "USI_Variant requires a value"),
             }
+        } else if name.eq_ignore_ascii_case("MateGoal") {
+            self.set_mate_goal(value, output)
         } else if let Some(option) = self
             .searcher
             .as_ref()

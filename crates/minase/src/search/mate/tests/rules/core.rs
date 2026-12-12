@@ -494,6 +494,7 @@ fn core_poll_observes_stop_and_the_solver_can_be_reused() {
             visits: 65_536,
             expanded_nodes: 1,
             elapsed: Duration::from_millis(5),
+            stage: None,
         }]
     );
 

@@ -44,6 +44,7 @@ fn internal_query(game: &Game, limit: u32) -> InternalQuery<'_> {
         limit,
         attacker: Color::Black,
         root_history_len: game.repetition_key_history().len(),
+        prefer_escaping_reply: false,
     }
 }
 
@@ -467,7 +468,9 @@ fn assert_upper_bound(game: &Game, result: &MateResult, upper_bound: u32) {
         .upper_bound_moves()
         .expect("a verified upper-bound line");
     assert_eq!(line.len(), upper_bound as usize);
-    assert_eq!(result.moves(), line);
+    if result.main_line() != MateMainLine::Restored {
+        assert_eq!(result.moves(), line);
+    }
     assert_eq!(result.upper_bound(), Some(upper_bound));
     assert_eq!(result.verified_status(), MateStatus::Mate);
     assert_eq!(result.reason(), None);
@@ -478,6 +481,24 @@ fn assert_upper_bound(game: &Game, result: &MateResult, upper_bound: u32) {
         replay.play(mv).unwrap();
     }
     assert!(matches!(replay.result(), Some(GameResult::Win { winner, .. }) if winner == attacker));
+}
+
+fn assert_oracle_main_line(game: &Game, result: &MateResult, expected: u32) -> Game {
+    assert_eq!(result.main_line(), MateMainLine::Restored, "{result:?}");
+    assert_eq!(
+        reference::line_remaining_plies(
+            game,
+            game.position().side_to_move(),
+            result.moves(),
+            expected,
+        ),
+        (0..=expected).rev().map(Some).collect::<Vec<_>>()
+    );
+    let mut replay = game.clone();
+    for &mv in result.moves() {
+        replay.play(mv).unwrap();
+    }
+    replay
 }
 
 fn assert_oracle_shortest(game: &Game, expected: u32) {
@@ -494,6 +515,7 @@ fn assert_oracle_shortest(game: &Game, expected: u32) {
         );
         assert_eq!(result.stats().contradictions(), 0);
         assert_upper_bound(game, &result, expected);
+        assert_oracle_main_line(game, &result, expected);
     }
 }
 
@@ -503,13 +525,23 @@ fn articles_21_5_and_22_1_shortest_mate_counts_dual_capture_and_defender_adjudic
         &internal_fixture("11k/11+e/10N1/12/12/12/12/12/12/12/12/K11 b - 1"),
         1,
     );
-    assert_oracle_shortest(
-        &mate_fixture(
-            "12/12/12/12/12/12/12/12/12/9B1K/10pL/10pk b - 1",
-            "L0,P0,R1,E0,E1",
-        ),
-        2,
+    let game = mate_fixture(
+        "12/12/12/12/12/12/12/12/12/9B1K/10pL/10pk b - 1",
+        "L0,P0,R1,E0,E1",
     );
+    assert_oracle_shortest(&game, 2);
+    let result = shortest_result(&game, 1);
+    let mut replay = game;
+    replay.play(result.moves()[0]).unwrap();
+    assert_eq!(replay.position().side_to_move(), Color::White);
+    assert_eq!(result.moves().last(), replay.legal_moves().first());
+    assert!(matches!(
+        replay.play(result.moves()[1]).unwrap(),
+        minase_core::GameStatus::Finished(GameResult::Win {
+            winner: Color::Black,
+            reason: minase_core::WinReason::PieceExhaustion
+        })
+    ));
 }
 
 #[test]
@@ -570,6 +602,166 @@ fn article_31_r2_history_can_forbid_the_shortest_check() {
     assert_oracle_shortest(&game, 5);
 }
 
+#[test]
+fn article_21_3_main_line_prefers_an_escape_when_two_plies_remain() {
+    use minase_core::{GameStatus, WinReason, notation::usi};
+
+    let three = mate_fixture(DETOUR, E2);
+    let mut five = mate_fixture(
+        "11k/12/11Q/9R2/12/12/12/12/12/12/12/12 w - 1",
+        "L0,P0,R2,E2",
+    );
+    for text in ["1a2a", "1c2d", "2a1a"] {
+        five.play(usi::parse(five.position(), text).unwrap())
+            .unwrap();
+    }
+    for (game, plies) in [(three, 3), (five, 5)] {
+        let result = shortest_result(&game, 1);
+        let finish = assert_oracle_main_line(&game, &result, plies);
+        assert!(matches!(
+            finish.status(),
+            GameStatus::Finished(GameResult::Win {
+                winner: Color::Black,
+                reason: WinReason::Mate,
+            })
+        ));
+        let mut checked = game;
+        for &mv in &result.moves()[..(plies - 2) as usize] {
+            checked.play(mv).unwrap();
+        }
+        let mut ignored_check = checked.clone();
+        ignored_check.play(checked.legal_moves()[0]).unwrap();
+        assert!(ignored_check.can_capture_last_royal(), "{result:?}");
+        checked.play(result.moves()[(plies - 2) as usize]).unwrap();
+        assert!(!checked.can_capture_last_royal(), "{result:?}");
+    }
+}
+
+#[test]
+fn article_21_main_line_chooses_the_longest_reply_over_the_first_legal_reply() {
+    let game = mate_fixture("12/12/12/12/12/12/12/12/2Q9/2R9/12/k11 b - 1", E2);
+    let result = shortest_result(&game, 1);
+    assert_oracle_main_line(&game, &result, 5);
+
+    let mut checked = game;
+    checked.play(result.moves()[0]).unwrap();
+    let mut short = checked.clone();
+    short.play(checked.legal_moves()[0]).unwrap();
+    assert_eq!(
+        reference::shortest_mate_plies(&short, Color::Black, 3),
+        Some(1)
+    );
+
+    checked.play(result.moves()[1]).unwrap();
+    assert_eq!(
+        reference::shortest_mate_plies(&checked, Color::Black, 3),
+        Some(3)
+    );
+}
+
+#[test]
+fn article_22_main_line_avoids_the_first_proofs_detour() {
+    use minase_core::{GameStatus, MoveGenerator, WinReason, notation::usi};
+
+    // Black has one active non-royal: the pawn on 8a cannot move and does not
+    // count for exhaustion. Both king moves escape the first lion check.
+    let game = mate_fixture(
+        "4P7/12/12/12/12/12/3N8/1K10/12/12/2kp8/12 b - 1",
+        "L0,P0,R1,E0,E1",
+    );
+    let mv = |game: &Game, text| usi::parse(game.position(), text).unwrap();
+    let m0 = mv(&game, "9g11i");
+    let mut checked = game.clone();
+    assert_eq!(checked.play(m0).unwrap(), GameStatus::Ongoing);
+    let (b, a) = (mv(&checked, "10k11l"), mv(&checked, "10k9l"));
+    let replies = checked.legal_moves();
+    assert!(
+        replies.iter().position(|&m| m == b).unwrap()
+            < replies.iter().position(|&m| m == a).unwrap()
+    );
+
+    let mut after_b = checked.clone();
+    assert_eq!(after_b.play(b).unwrap(), GameStatus::Ongoing);
+    assert!(!after_b.can_capture_last_royal());
+    assert_eq!(
+        reference::shortest_mate_plies(&after_b, Color::Black, 5),
+        Some(1)
+    );
+
+    let mut after_a = checked;
+    assert_eq!(after_a.play(a).unwrap(), GameStatus::Ongoing);
+    assert!(!after_a.can_capture_last_royal());
+    assert_eq!(
+        reference::shortest_mate_plies(&after_a, Color::Black, 5),
+        Some(3)
+    );
+
+    // Taking the pawn gives check and wins on exhaustion against B. Against
+    // A, the king could take the lion, so the same move starts the grace turn
+    // instead of winning immediately.
+    let mut fast = after_b.clone();
+    assert_eq!(
+        fast.play(mv(&after_b, "11i9k")).unwrap(),
+        GameStatus::Finished(GameResult::Win {
+            winner: Color::Black,
+            reason: WinReason::PieceExhaustion,
+        })
+    );
+    assert!(
+        fast.position()
+            .is_in_check(&MoveGenerator::new(game.rules().moves))
+    );
+    let mut grace = after_a.clone();
+    assert_eq!(
+        grace.play(mv(&after_a, "11i9k")).unwrap(),
+        GameStatus::Ongoing
+    );
+
+    let mut solver = MateSolver::with_entry_count(16).unwrap();
+    let stop = AtomicBool::new(false);
+    let mut stages = Vec::new();
+    let result = solver
+        .solve_with_callbacks(
+            &game,
+            MateGoal::Shortest,
+            8_192,
+            NonZeroU32::new(5).unwrap(),
+            &stop,
+            &ZeroClock,
+            Some(&mut |progress| stages.push(progress.stage().unwrap())),
+            None,
+        )
+        .unwrap();
+
+    // There was no tightening: B comes from the first accepted proof. It
+    // spends three plies on a separate check rather than taking the pawn.
+    assert_eq!(
+        stages,
+        [
+            (MateStage::Exists, 5),
+            (MateStage::Shortest, 5),
+            (MateStage::MainLine, 5)
+        ]
+    );
+    assert_upper_bound(&game, &result, 5);
+    let proof = result.upper_bound_moves().unwrap();
+    assert_eq!(proof[..3], [m0, b, mv(&after_b, "11i12j")]);
+    for &mv in &proof[2..] {
+        after_b.play(mv).unwrap();
+    }
+    assert_eq!(
+        after_b.result(),
+        Some(GameResult::Win {
+            winner: Color::Black,
+            reason: WinReason::RoyalCapture
+        })
+    );
+
+    assert_eq!(result.shortest(), MateShortest::Exact(5));
+    assert_eq!(result.moves()[..2], [m0, a]);
+    assert_oracle_main_line(&game, &result, 5);
+}
+
 fn first_shortest_poll(solver: &mut MateSolver, game: &Game, max_ply: NonZeroU32) -> (u32, u64) {
     let stop = AtomicBool::new(false);
     let mut upper_bound = None;
@@ -608,7 +800,7 @@ fn one_ply_upper_bound_is_polled_again_without_spending_another_visit() {
             MateGoal::Shortest,
             false,
             MateShortest::Exact(1),
-            &[1, 1][..],
+            &[1, 1, 1][..],
         ),
         (
             MateGoal::Shortest,
@@ -619,6 +811,7 @@ fn one_ply_upper_bound_is_polled_again_without_spending_another_visit() {
     ] {
         let stop = AtomicBool::new(false);
         let mut heights = Vec::new();
+        let mut stages = Vec::new();
         let result = solver
             .solve_with_callbacks(
                 &game,
@@ -627,7 +820,7 @@ fn one_ply_upper_bound_is_polled_again_without_spending_another_visit() {
                 NonZeroU32::MIN,
                 &stop,
                 &ZeroClock,
-                None,
+                Some(&mut |progress| stages.push((progress.stage(), progress.visits()))),
                 Some(&mut |height| {
                     heights.push(height);
                     if stop_on_exact && heights.len() == 2 {
@@ -638,6 +831,20 @@ fn one_ply_upper_bound_is_polled_again_without_spending_another_visit() {
             .unwrap();
         assert_eq!(heights, expected_polls);
         assert_eq!(result.shortest(), expected);
+        let expected_stages = match (goal, stop_on_exact) {
+            (MateGoal::Any, _) => &[][..],
+            (MateGoal::Shortest, true) => &[MateStage::Exists][..],
+            (MateGoal::Shortest, false) => {
+                &[MateStage::Exists, MateStage::Shortest, MateStage::MainLine][..]
+            }
+        };
+        assert_eq!(
+            stages,
+            expected_stages
+                .iter()
+                .map(|&stage| (Some((stage, 1)), budget))
+                .collect::<Vec<_>>()
+        );
         if goal == MateGoal::Shortest {
             assert_eq!(result.stats().visits(), budget);
             assert_upper_bound(&game, &result, 1);
@@ -674,7 +881,75 @@ fn budget_exhaustion_during_tightening_preserves_the_first_upper_bound() {
         MateShortest::UpperBound(MateReason::NodeBudget)
     );
     assert_upper_bound(&game, &interrupted, initial);
-    let complete = shortest_result(&game, 16);
+    assert_eq!(interrupted.main_line(), MateMainLine::NotRequested);
+
+    let mut stages = Vec::new();
+    let complete = solver
+        .solve_with_callbacks(
+            &game,
+            MateGoal::Shortest,
+            8_192,
+            max_ply,
+            &stop,
+            &ZeroClock,
+            Some(&mut |progress| {
+                if let Some(stage) = progress.stage() {
+                    stages.push((stage, progress.visits()));
+                }
+            }),
+            None,
+        )
+        .unwrap();
+    let &((_, tightened_bound), tightened_visits) = stages
+        .iter()
+        .find(|((stage, _), _)| *stage == MateStage::UpperBound)
+        .expect("the initial detour is shortened");
+    let &((_, 3), shortest_visits) = stages
+        .iter()
+        .find(|((stage, _), _)| *stage == MateStage::Shortest)
+        .expect("the shortest mate is three plies")
+    else {
+        panic!("unexpected accepted stages: {stages:?}");
+    };
+    let after_tightening = solver
+        .solve(
+            &game,
+            MateGoal::Shortest,
+            tightened_visits,
+            max_ply,
+            &stop,
+            &ZeroClock,
+        )
+        .unwrap();
+    assert!(tightened_bound < initial);
+    assert_upper_bound(&game, &after_tightening, tightened_bound);
+    assert_eq!(
+        after_tightening.shortest(),
+        MateShortest::UpperBound(MateReason::NodeBudget)
+    );
+    assert_eq!(after_tightening.main_line(), MateMainLine::NotRequested);
+
+    let after_shortest = solver
+        .solve(
+            &game,
+            MateGoal::Shortest,
+            shortest_visits,
+            max_ply,
+            &stop,
+            &ZeroClock,
+        )
+        .unwrap();
+    assert_upper_bound(&game, &after_shortest, 3);
+    assert_eq!(
+        complete.upper_bound_moves(),
+        after_shortest.upper_bound_moves()
+    );
+    assert_eq!(after_shortest.shortest(), MateShortest::Exact(3));
+    assert_eq!(
+        after_shortest.main_line(),
+        MateMainLine::UpperBound(MateReason::NodeBudget)
+    );
+
     let exact_budget = solver
         .solve(
             &game,
@@ -686,17 +961,24 @@ fn budget_exhaustion_during_tightening_preserves_the_first_upper_bound() {
         )
         .unwrap();
     assert_eq!(exact_budget.shortest(), MateShortest::Exact(3));
+    assert_eq!(exact_budget.main_line(), MateMainLine::Restored);
     assert_upper_bound(&game, &exact_budget, 3);
 }
 
 #[test]
-fn conclusion_poll_can_reject_the_first_mate_or_a_later_tightening() {
+fn conclusion_poll_rejects_only_the_conclusion_it_stops() {
     let game = mate_fixture(DETOUR, E2);
     let mut solver = MateSolver::with_entry_count(16).unwrap();
     let max_ply = NonZeroU32::new(9).unwrap();
-    for stop_on in 1..=3 {
+    for reject in [
+        MateStage::Exists,
+        MateStage::UpperBound,
+        MateStage::MainLine,
+    ] {
+        use std::cell::RefCell;
+
         let stop = AtomicBool::new(false);
-        let mut accepted = Vec::new();
+        let stages = RefCell::new(Vec::new());
         let result = solver
             .solve_with_callbacks(
                 &game,
@@ -705,18 +987,30 @@ fn conclusion_poll_can_reject_the_first_mate_or_a_later_tightening() {
                 max_ply,
                 &stop,
                 &ZeroClock,
-                None,
-                Some(&mut |height| {
-                    if accepted.len() + 1 == stop_on {
+                Some(&mut |progress| stages.borrow_mut().push(progress.stage().unwrap())),
+                Some(&mut |_| {
+                    let stages = stages.borrow();
+                    let reject_now = match reject {
+                        MateStage::Exists => stages.is_empty(),
+                        MateStage::UpperBound => {
+                            matches!(stages.as_slice(), [(MateStage::Exists, _)])
+                        }
+                        MateStage::MainLine => {
+                            matches!(stages.last(), Some((MateStage::Shortest, _)))
+                        }
+                        MateStage::Shortest => unreachable!(),
+                    };
+                    if reject_now {
                         stop.store(true, Ordering::Relaxed);
-                    } else {
-                        accepted.push(height);
                     }
                 }),
             )
             .unwrap();
-        match stop_on {
-            1 => {
+        let stages = stages.into_inner();
+        assert!(!stages.iter().any(|&(stage, _)| stage == reject));
+        match reject {
+            MateStage::Exists => {
+                assert!(stages.is_empty());
                 assert_eq!(result.verified_status(), MateStatus::Unknown);
                 assert_eq!(result.verification_status(), VerificationStatus::Incomplete);
                 assert_eq!(result.reason(), Some(MateReason::Stopped));
@@ -725,19 +1019,26 @@ fn conclusion_poll_can_reject_the_first_mate_or_a_later_tightening() {
                 assert_eq!(result.upper_bound_moves(), None);
                 assert!(result.moves().is_empty());
             }
-            2 | 3 => {
-                let previous = *accepted.last().expect("an accepted mate");
-                assert_eq!(accepted.len(), stop_on - 1);
-                if stop_on == 3 {
-                    assert!(previous < accepted[0]);
-                }
+            MateStage::UpperBound => {
+                let [(MateStage::Exists, previous)] = stages.as_slice() else {
+                    panic!("{stages:?}");
+                };
                 assert_eq!(
                     result.shortest(),
                     MateShortest::UpperBound(MateReason::Stopped)
                 );
-                assert_upper_bound(&game, &result, previous);
+                assert_upper_bound(&game, &result, *previous);
             }
-            _ => unreachable!(),
+            MateStage::MainLine => {
+                assert_eq!(stages.last(), Some(&(MateStage::Shortest, 3)));
+                assert_eq!(result.shortest(), MateShortest::Exact(3));
+                assert_eq!(
+                    result.main_line(),
+                    MateMainLine::UpperBound(MateReason::Stopped)
+                );
+                assert_upper_bound(&game, &result, 3);
+            }
+            MateStage::Shortest => unreachable!(),
         }
     }
 }

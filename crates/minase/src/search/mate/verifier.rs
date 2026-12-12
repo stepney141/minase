@@ -8,7 +8,7 @@ use minase_core::{
 
 use super::reuse::{Lookup, ReuseTable};
 use super::tt::search_key;
-use super::{MateProgress, MateReason, MateStats, SearchClock};
+use super::{MateProgress, MateReason, MateStage, MateStats, SearchClock};
 use crate::search::alphabeta::royal::captures_last_royal;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -42,6 +42,7 @@ pub(super) struct VerifyRequest<'a> {
     pub(super) used_max_ply_cutoff: bool,
     pub(super) root_history_len: usize,
     pub(super) collect_upper_bound_line: bool,
+    pub(super) prefer_escaping_reply: bool,
     pub(super) root_witness: Option<Move>,
 }
 
@@ -56,6 +57,11 @@ pub(super) struct Work<'a, 'progress, 'poll> {
 }
 
 impl Work<'_, '_, '_> {
+    pub(super) fn contradiction(&mut self) -> MateReason {
+        self.stats.contradictions += 1;
+        MateReason::Contradiction
+    }
+
     fn interruption(&self) -> Option<MateReason> {
         if self.stop.load(Ordering::Relaxed) {
             Some(MateReason::Stopped)
@@ -67,11 +73,28 @@ impl Work<'_, '_, '_> {
     }
 
     // Accept a completed conclusion even when its final visit exhausted the budget.
-    pub(super) fn accept(&mut self, ply: u32) -> bool {
+    pub(super) fn accept(&mut self, ply: u32, stage: Option<MateStage>) -> bool {
         if let Some(poll) = &mut self.on_poll {
             poll(ply);
         }
-        !self.stop.load(Ordering::Relaxed)
+        if self.stop.load(Ordering::Relaxed) {
+            return false;
+        }
+        if let Some(stage) = stage {
+            self.progress(Some((stage, ply)));
+        }
+        true
+    }
+
+    fn progress(&mut self, stage: Option<(MateStage, u32)>) {
+        if let Some(progress) = &mut self.on_progress {
+            progress(MateProgress {
+                visits: self.stats.visits,
+                expanded_nodes: self.stats.expanded_nodes,
+                elapsed: self.clock.elapsed(),
+                stage,
+            });
+        }
     }
 
     pub(super) fn visit(&mut self, ply: u32) -> Result<(), MateReason> {
@@ -84,14 +107,8 @@ impl Work<'_, '_, '_> {
         {
             poll(ply);
         }
-        if self.stats.visits.is_multiple_of(65_536)
-            && let Some(progress) = &mut self.on_progress
-        {
-            progress(MateProgress {
-                visits: self.stats.visits,
-                expanded_nodes: self.stats.expanded_nodes,
-                elapsed: self.clock.elapsed(),
-            });
+        if self.stats.visits.is_multiple_of(65_536) {
+            self.progress(None);
         }
         if self.stop.load(Ordering::Relaxed) {
             return Err(MateReason::Stopped);
@@ -788,6 +805,24 @@ impl Tree {
         (outcome, approximation)
     }
 
+    fn can_capture_last_royal(&self, position: &Position, captures: &mut Vec<Move>) -> bool {
+        let mover = position.side_to_move();
+        let royals = position.royal_pieces(mover.opposite());
+        match royals.popcount() {
+            1 => royals.into_iter().any(|royal| {
+                !position
+                    .attackers_to_by(mover, royal, position.occupied())
+                    .is_empty()
+            }),
+            2 => {
+                captures.clear();
+                self.generator.generate_moves(position, captures);
+                captures.iter().any(|&mv| captures_last_royal(position, mv))
+            }
+            _ => false,
+        }
+    }
+
     fn inspect_mate_replies(&self, game: &Game, approximation: &mut Option<MateReason>) {
         // Article 21.3: a reply that avoids capture in one move may still lose immediately
         // under the referee's rules. The core omits some of those losses.
@@ -808,24 +843,7 @@ impl Tree {
             if forbidden {
                 note(approximation, MateReason::ApproxRepetition);
             } else {
-                let winner = position.side_to_move();
-                let royals = position.royal_pieces(winner.opposite());
-                let can_capture_all = match royals.popcount() {
-                    1 => royals.into_iter().any(|royal| {
-                        !position
-                            .attackers_to_by(winner, royal, position.occupied())
-                            .is_empty()
-                    }),
-                    2 => {
-                        captures.clear();
-                        self.generator.generate_moves(&position, &mut captures);
-                        captures
-                            .iter()
-                            .any(|&mv| captures_last_royal(&position, mv))
-                    }
-                    _ => false,
-                };
-                if !can_capture_all {
+                if !self.can_capture_last_royal(&position, &mut captures) {
                     note(approximation, MateReason::ApproxImmediateWin);
                     return;
                 }
@@ -875,6 +893,7 @@ fn verify_tree(
         used_max_ply_cutoff,
         root_history_len,
         collect_upper_bound_line,
+        prefer_escaping_reply,
         root_witness,
     } = request;
     let proof = claim.advice_claim() == Claim::Proof;
@@ -895,8 +914,24 @@ fn verify_tree(
         None,
         true,
         used_max_ply_cutoff,
-        (proof && !collect_upper_bound_line).then_some(0),
+        (claim == VerifyClaim::UnboundedProof && !collect_upper_bound_line).then_some(0),
     );
+    if prefer_escaping_reply
+        && bounded_disproof
+        && max_ply == 1
+        && game.position().side_to_move() != attacker
+    {
+        let mut position = game.position().clone();
+        let mut captures = Vec::new();
+        root.candidates.sort_by_cached_key(|candidate| {
+            let undo = position.make_move_unchecked(candidate.mv, game.rules().moves);
+            let non_escaping = tree.can_capture_last_royal(&position, &mut captures);
+            position.unmake_move(undo);
+            non_escaping
+        });
+        // Each reply reaches the cutoff. Advice must not reorder these terminal checks.
+        root.stage = Stage::Direct;
+    }
     root.has_repeat_on_stack = reuse_enabled && is_repeat(game);
     // Child positions are charged when their incoming move is played. A root with
     // no candidates has no such move, so charge its confirmation here.

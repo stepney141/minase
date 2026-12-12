@@ -31,6 +31,7 @@ fn request(
         used_max_ply_cutoff: cutoff,
         root_history_len: game.repetition_key_history().len(),
         collect_upper_bound_line: false,
+        prefer_escaping_reply: false,
         root_witness,
     }
 }
@@ -1036,7 +1037,8 @@ fn a_poll_stop_does_not_start_another_candidate_and_progress_uses_shared_visits(
         [MateProgress {
             visits: 65_536,
             expanded_nodes: 11,
-            elapsed: Duration::from_millis(5)
+            elapsed: Duration::from_millis(5),
+            stage: None,
         }]
     );
     stop.store(false, Ordering::Relaxed);

@@ -171,6 +171,7 @@ fn unbounded_request(
         used_max_ply_cutoff,
         root_history_len: game.repetition_key_history().len(),
         collect_upper_bound_line: false,
+        prefer_escaping_reply: false,
         root_witness,
     }
 }
@@ -1838,7 +1839,57 @@ fn bounded_request(
         used_max_ply_cutoff: true,
         root_history_len: game.repetition_key_history().len(),
         collect_upper_bound_line: claim == VerifyClaim::BoundedProof,
+        prefer_escaping_reply: false,
         root_witness: None,
+    }
+}
+
+#[test]
+fn articles_8_and_21_first_escape_at_the_cutoff_takes_priority_over_advice() {
+    for (sfen, codes) in [
+        (
+            "11k/12/11Q/9R2/12/12/12/12/12/12/12/12 w - 1",
+            "L0,P0,R1,E2",
+        ),
+        (
+            "11k/11+e/10N1/12/12/12/12/12/12/12/12/K11 w - 1",
+            "L0,P0,R1,E1,E2",
+        ),
+    ] {
+        let root = game(sfen, codes);
+        let replies = root.legal_moves();
+        let allows_capture = |reply| {
+            let mut child = root.clone();
+            assert_eq!(child.play(reply), Ok(GameStatus::Ongoing));
+            child.can_capture_last_royal()
+        };
+        let witness = replies
+            .iter()
+            .copied()
+            .find(|&reply| allows_capture(reply))
+            .unwrap();
+        let expected = replies
+            .iter()
+            .copied()
+            .find(|&reply| !allows_capture(reply))
+            .unwrap();
+        let witness_text = usi::text_generated(root.position(), witness);
+        let stop = AtomicBool::new(false);
+        let mut work = ledger(&stop, 32);
+        let result = verify(
+            &mut ReuseTable::default(),
+            VerifyRequest {
+                prefer_escaping_reply: true,
+                root_witness: Some(witness),
+                ..bounded_request(&root, Color::Black, VerifyClaim::BoundedDisproof, 1)
+            },
+            &mut work,
+            &mut Script(&[(&witness_text, 1)], Claim::Disproof),
+        );
+        assert!(
+            matches!(result, Verification::Passed(Verified { root_move: Some(reply), .. }) if reply == expected),
+            "{result:?}"
+        );
     }
 }
 

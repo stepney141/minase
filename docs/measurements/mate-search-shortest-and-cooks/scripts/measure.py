@@ -670,8 +670,16 @@ def cmd_solve_123(args: argparse.Namespace) -> int:
             if int(stats.get("contradictions", 0)) != 0:
                 raise RuntimeError(f"{pid}: contradictions != 0 in {stats_lines[0]}")
 
+            if stats.get("reason") == "contradiction":
+                raise RuntimeError(f"{pid}: reason=contradiction in {stats_lines[0]}")
             shortest = parse_mate_shortest(shortest_lines[0]) if shortest_lines else None
             cook = parse_mate_cook(cook_lines[0]) if cook_lines else None
+            if shortest and shortest.get("reason") == "contradiction":
+                raise RuntimeError(f"{pid}: shortest reason=contradiction in {shortest_lines[0]}")
+            if cook and cook.get("reason") == "contradiction":
+                raise RuntimeError(f"{pid}: cook reason=contradiction in {cook_lines[0]}")
+            if args.goal == "shortest" and cook_lines:
+                raise RuntimeError(f"{pid}: unexpected mate-cook line for goal=shortest: {cook_lines}")
 
             tokens = checkmate.split()[1:]
             has_moves = tokens not in (["nomate"], ["timeout"], ["notimplemented"])
