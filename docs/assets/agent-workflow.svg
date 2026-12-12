@@ -62,7 +62,7 @@
   <rect x="265" y="259" width="174" height="78" rx="8" fill="#ffffff" stroke="#9ea7b0" stroke-width="1.1" />
   <rect x="260" y="264" width="174" height="78" rx="8" fill="#ffffff" stroke="#8c959f" stroke-width="1.2" />
   <text x="347" y="285" text-anchor="middle" font-size="11.2" font-weight="700" fill="#1f2328">議論エージェント<tspan font-size="9.5">（異モデル×2）</tspan></text>
-  <text x="347" y="301" text-anchor="middle" font-size="9.2" fill="#59636e">GPT-6.2-Astra / Fable 5.2</text>
+  <text x="347" y="301" text-anchor="middle" font-size="9.2" fill="#59636e">GPT-6.3-Astra / Fable 5.2</text>
   <text x="347" y="313" text-anchor="middle" font-size="9.2" fill="#59636e">Gemini 4 Carbon</text>
   <text x="347" y="331" text-anchor="middle" font-size="10.8" fill="#1f2328">設計内容を議論・レビュー</text>
 
@@ -110,7 +110,7 @@
   <rect x="573" y="383" width="220" height="78" rx="8" fill="#ffffff" stroke="#9ea7b0" stroke-width="1.1" />
   <rect x="568" y="388" width="220" height="78" rx="8" fill="#ffffff" stroke="#8c959f" stroke-width="1.2" />
   <text x="678" y="410" text-anchor="middle" font-size="12" font-weight="700" fill="#1f2328">議論エージェント（異モデル×2）</text>
-  <text x="678" y="426" text-anchor="middle" font-size="9.5" fill="#59636e">GPT-6.2-Astra / Fable 5.2</text>
+  <text x="678" y="426" text-anchor="middle" font-size="9.5" fill="#59636e">GPT-6.3-Astra / Fable 5.2</text>
   <text x="678" y="438" text-anchor="middle" font-size="9.5" fill="#59636e">Gemini 4 Carbon</text>
   <text x="678" y="456" text-anchor="middle" font-size="10.8" fill="#1f2328">実装差分をレビュー</text>
 
