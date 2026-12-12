@@ -728,6 +728,81 @@ fn local_shortest_retains_accepted_mate_when_a_later_conclusion_misses_the_deadl
 }
 
 #[test]
+fn local_one_ply_alternative_emits_the_cooks_stage_and_counts_the_final_move() {
+    let (mut session, host) =
+        mate_session("position sfen 11k/12/12/12/11R/12/12/12/12/12/12/K11 b - 1");
+    host.enqueue(&[
+        "setoption name MateGoal value shortest_and_cooks",
+        "setoption name MateCookFinalMove value false",
+        "go mate infinite nodes 100",
+    ]);
+    wait(&mut session, &host);
+    let output = host.output();
+    let [_, _, _, cooks, stats, shortest, cook, checkmate] = output.as_slice() else {
+        panic!("{output:?}");
+    };
+    assert_eq!(
+        cooks,
+        "info string mate-stage name=cooks plies=1 visits=2 time_us=0"
+    );
+    assert!(stats.starts_with(
+        "info string mate-stats verified=mate core=mate verification=passed reason=none "
+    ));
+    assert_eq!(
+        shortest,
+        "info string mate-shortest status=exact plies=1 line=restored"
+    );
+    let alternative = match checkmate.as_str() {
+        "checkmate 1e1a" => "1e1a+",
+        "checkmate 1e1a+" => "1e1a",
+        _ => panic!("{checkmate}"),
+    };
+    assert_eq!(
+        cook,
+        &format!(
+            "info string mate-cook status=found limit=1 final_move=counted ply=0 move={alternative} plies=1 plies_status=exact line=restored moves {alternative}"
+        )
+    );
+}
+
+#[test]
+fn local_cook_deadline_preserves_the_accepted_main_line() {
+    let (mut session, host) = mate_session(MATE_IN_ONE);
+    host.deliver_at(4, START_MS + 10.0, &[]);
+    host.enqueue(&[
+        "setoption name MateGoal value shortest_and_cooks",
+        "go mate 10 nodes 100",
+    ]);
+    wait(&mut session, &host);
+    let output = host.output();
+    let [exists, shortest, main_line, stats, length, cook, checkmate] = output.as_slice() else {
+        panic!("{output:?}");
+    };
+    for (line, stage) in [
+        (exists, "exists"),
+        (shortest, "shortest"),
+        (main_line, "main_line"),
+    ] {
+        assert_eq!(
+            line,
+            &format!("info string mate-stage name={stage} plies=1 visits=2 time_us=0")
+        );
+    }
+    assert!(stats.starts_with(
+        "info string mate-stats verified=mate core=mate verification=passed reason=none "
+    ));
+    assert_eq!(
+        length,
+        "info string mate-shortest status=exact plies=1 line=restored"
+    );
+    assert_eq!(
+        cook,
+        "info string mate-cook status=unknown limit=1 final_move=counted reason=timeout"
+    );
+    assert_eq!(checkmate, "checkmate 1b1a");
+}
+
+#[test]
 fn local_shortest_honors_stop_at_a_conclusion_poll() {
     let (mut session, host) = mate_session(MATE_IN_ONE);
     host.deliver_at(3, START_MS, &[("stop", START_MS)]);

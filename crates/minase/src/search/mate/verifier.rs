@@ -208,7 +208,7 @@ impl Outcome {
     }
 }
 
-fn priority(reason: MateReason) -> u8 {
+pub(super) fn priority(reason: MateReason) -> u8 {
     match reason {
         MateReason::Contradiction => 5,
         MateReason::ApproxImmediateWin | MateReason::Stopped => 4,

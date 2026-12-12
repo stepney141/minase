@@ -64,13 +64,18 @@ use std::num::NonZeroU32;
 use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
-use minase_core::{Color, Game, GameResult, GameStatus, Move};
+use minase_core::movegen::CheckContext;
+use minase_core::{Color, Game, GameResult, GameStatus, Move, MoveGenerator};
+
+use crate::search::alphabeta::royal::captures_last_royal;
 
 use super::{MAX_PLY, SearchClock};
 use dfpn::Dfpn;
 use reuse::ReuseTable;
 use tt::{Entry, Table};
-use verifier::{Advice, Claim, Research, Verification, VerifyClaim, VerifyRequest, Work, verify};
+use verifier::{
+    Advice, Claim, Research, Verification, VerifyClaim, VerifyRequest, Work, priority, verify,
+};
 
 /// A search clock that always reports zero elapsed time.
 ///
@@ -101,6 +106,106 @@ pub enum MateGoal {
     Any,
     /// Determine the shortest mate length in referee plies and restore the principal line.
     Shortest,
+    /// Determine the shortest mate and its principal line, then look for an alternative attack.
+    ShortestAndCooks(MateCookScope),
+}
+
+/// The scope of a cook search along the restored principal mate line.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct MateCookScope {
+    /// Additional plies to allow beyond the shortest mate length.
+    pub extra_plies: u8,
+    /// Count alternative moves that win immediately on the final attacking turn.
+    /// Such moves always count when the shortest mate length is one ply.
+    pub count_final_move: bool,
+}
+
+/// How far the solver got in determining a verified cook's length and line.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MateCookLine {
+    /// The length is exact and the line is optimal from the position after the alternative move.
+    Restored,
+    /// The length is exact, but the line comes from the latest verified proof.
+    ExactLengthUpperBoundLine(MateReason),
+    /// The length and line come from the latest verified proof; a shorter cook may exist.
+    UpperBound(MateReason),
+}
+
+/// A verified alternative attack diverging from the restored principal mate line.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MateCookFound {
+    limit: u32,
+    final_move_counted: bool,
+    ply: u32,
+    line_status: MateCookLine,
+    moves: Vec<Move>,
+}
+
+impl MateCookFound {
+    /// Returns the shortest mate length plus the requested extra plies.
+    pub fn limit(&self) -> u32 {
+        self.limit
+    }
+
+    /// Returns whether alternative immediate wins on the final attacking turn were counted.
+    pub fn final_move_counted(&self) -> bool {
+        self.final_move_counted
+    }
+
+    /// Returns the number of shared plies before the alternative move.
+    pub fn ply(&self) -> u32 {
+        self.ply
+    }
+
+    /// Returns the attacking move at the divergence from the principal line.
+    pub fn alternative(&self) -> Move {
+        self.moves[self.ply as usize]
+    }
+
+    /// Returns the length of the returned cook line in referee plies from the original root.
+    pub fn plies(&self) -> u32 {
+        self.moves.len() as u32
+    }
+
+    /// Returns whether the length and line were established as optimal for this branch.
+    pub fn line_status(&self) -> MateCookLine {
+        self.line_status
+    }
+
+    /// Returns the verified cook line, including the shared prefix from the original root.
+    pub fn moves(&self) -> &[Move] {
+        &self.moves
+    }
+}
+
+/// The result of checking the attacking turns on the restored principal mate line for cooks.
+///
+/// The result does not cover alternative defensive replies, wins beyond the requested
+/// limit, or immediate final moves excluded by the scope.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum MateCook {
+    /// The goal did not request cooks, or no verified mate was accepted.
+    NotRequested,
+    /// An alternative mate was verified within the requested scope.
+    Found(MateCookFound),
+    /// No alternative mate was found within the requested scope.
+    None {
+        /// The shortest mate length plus the requested extra plies.
+        limit: u32,
+        /// Whether alternative immediate wins on the final attacking turn were counted.
+        final_move_counted: bool,
+    },
+    /// The principal line was restored, but the cook search did not reach a conclusion.
+    Unknown {
+        /// The shortest mate length plus the requested extra plies.
+        limit: u32,
+        /// Whether alternative immediate wins on the final attacking turn count.
+        final_move_counted: bool,
+        /// Why the cook search could not reach a conclusion.
+        reason: MateReason,
+    },
+    /// Cooks were requested, but the shortest length or the principal line was not established.
+    Unstarted(MateReason),
 }
 
 /// Whether the shortest mate length was determined.
@@ -137,6 +242,9 @@ pub enum MateStage {
     Shortest,
     /// The principal mate line was restored.
     MainLine,
+    /// A cook was found, or all alternatives within scope were ruled out.
+    /// The reported ply count is the shortest length of the principal mate.
+    Cooks,
 }
 
 /// The outcome of the search core, before checking it against the full game rules.
@@ -181,7 +289,7 @@ pub enum MateReason {
     NodeBudget,
     /// The caller's stop flag was set. The caller can distinguish a deadline from other stops.
     Stopped,
-    /// Verification reached the maximum ply in a game that was still ongoing.
+    /// Verification reached the maximum ply, or the requested cook limit exceeded it.
     MaxPly,
     /// Verification could not obtain a witness move at a node where one move suffices.
     NoWitness,
@@ -377,6 +485,7 @@ pub struct MateResult {
     upper_bound_moves: Option<Vec<Move>>,
     shortest: MateShortest,
     main_line: MateMainLine,
+    cook: MateCook,
     reason: Option<MateReason>,
     failure_key: Option<u64>,
     stats: MateStats,
@@ -398,7 +507,7 @@ impl MateResult {
     }
 
     /// Returns one verified line through the move that ends the game, or an empty slice if no
-    /// mate was verified. With [`MateGoal::Shortest`], this is the principal line if restored,
+    /// mate was verified. With a shortest-mate goal, this is the principal line if restored,
     /// or the latest upper-bound line otherwise. The line may end on a reply.
     pub fn moves(&self) -> &[Move] {
         match (&self.main_line, &self.upper_bound_moves) {
@@ -425,9 +534,14 @@ impl MateResult {
 
     /// Returns the longest branch of the verified proof giving [`Self::upper_bound`].
     ///
-    /// This line is collected only with [`MateGoal::Shortest`] and only for a verified mate.
+    /// This line is collected only for a shortest-mate goal and a verified mate.
     pub fn upper_bound_moves(&self) -> Option<&[Move]> {
         self.upper_bound_moves.as_deref()
+    }
+
+    /// Returns the cook search result for the restored principal line.
+    pub fn cook(&self) -> &MateCook {
+        &self.cook
     }
 
     /// Returns whether verification passed, was rejected, was incomplete, or did not start.
@@ -536,9 +650,9 @@ impl MateSolver {
     /// already known core conclusion. The solver does not impose its own time limit.
     ///
     /// `on_poll` receives the current ply every 4,096 visits. The caller can use it to regain
-    /// control or check a deadline and set `stop`. With [`MateGoal::Shortest`], it also polls
-    /// before accepting a conclusion, passing the proposed or current upper bound (zero for
-    /// a verified no-mate result). A stop at that point discards only the new conclusion.
+    /// control or check a deadline and set `stop`. For goals other than [`MateGoal::Any`],
+    /// it also polls before accepting a conclusion, passing its proposed or current length
+    /// (zero for a verified no-mate result). A stop at that point discards only the new conclusion.
     /// `on_progress` receives a snapshot every 65,536 visits and when a [`MateStage`] is accepted.
     /// Both callbacks use the same combined visit count. The clock must be monotonic;
     /// use [`ZeroClock`] if timing is not needed.
@@ -708,6 +822,7 @@ impl MateSolver {
             upper_bound_moves: None,
             shortest: MateShortest::NotRequested,
             main_line: MateMainLine::NotRequested,
+            cook: MateCook::NotRequested,
             reason,
             failure_key,
             stats: work.stats,
@@ -733,18 +848,35 @@ impl MateSolver {
                 &mut adviser,
             );
             if let MateShortest::Exact(n) = result.shortest {
-                result.main_line = match restore_main_line(
+                result.main_line = match restore_line(
                     InternalQuery { limit: n, ..query },
-                    root_move,
+                    Some(root_move),
                     &mut self.reuse,
                     &mut work,
                     &mut adviser,
                 ) {
-                    Ok(line) => {
+                    Ok(line) if work.accept(n, Some(MateStage::MainLine)) => {
                         result.moves = line;
                         MateMainLine::Restored
                     }
+                    Ok(_) => MateMainLine::UpperBound(MateReason::Stopped),
                     Err(reason) => MateMainLine::UpperBound(reason),
+                };
+            }
+            if let MateGoal::ShortestAndCooks(scope) = goal {
+                result.cook = match (result.shortest, result.main_line) {
+                    (MateShortest::UpperBound(reason), _)
+                    | (_, MateMainLine::UpperBound(reason)) => MateCook::Unstarted(reason),
+                    (MateShortest::Exact(n), MateMainLine::Restored) => check_cooks(
+                        InternalQuery { limit: n, ..query },
+                        &result.moves,
+                        scope,
+                        max_ply,
+                        &mut self.reuse,
+                        &mut work,
+                        &mut adviser,
+                    ),
+                    _ => unreachable!("an accepted mate was passed to the shortest search"),
                 };
             }
         }
@@ -822,9 +954,9 @@ fn tighten_shortest(
     }
 }
 
-fn restore_main_line(
+fn restore_line(
     query: InternalQuery<'_>,
-    root_move: Move,
+    mut root_move: Option<Move>,
     reuse: &mut ReuseTable,
     work: &mut Work<'_, '_, '_>,
     adviser: &mut Dfpn<'_>,
@@ -832,11 +964,10 @@ fn restore_main_line(
     let n = query.limit;
     let mut current = query.game.clone();
     let mut line = Vec::with_capacity(n as usize);
-    for p in 0..n {
-        let remaining = n - p;
+    for remaining in (1..=n).rev() {
         let attacking = current.position().side_to_move() == query.attacker;
-        let mv = if p == 0 {
-            root_move
+        let mv = if let Some(mv) = root_move.take() {
+            mv
         } else if !attacking && remaining == 1 {
             *current
                 .legal_moves()
@@ -872,14 +1003,198 @@ fn restore_main_line(
             {
                 return Err(work.contradiction());
             }
-            return if work.accept(n, Some(MateStage::MainLine)) {
-                Ok(line)
-            } else {
-                Err(MateReason::Stopped)
-            };
+            return Ok(line);
         }
     }
     Err(work.contradiction())
+}
+
+fn check_cooks(
+    query: InternalQuery<'_>,
+    main_line: &[Move],
+    scope: MateCookScope,
+    max_ply: u32,
+    reuse: &mut ReuseTable,
+    work: &mut Work<'_, '_, '_>,
+    adviser: &mut Dfpn<'_>,
+) -> MateCook {
+    let n = query.limit;
+    let limit = n + u32::from(scope.extra_plies);
+    let final_move_counted = scope.count_final_move || n == 1;
+    let unknown = |reason| MateCook::Unknown {
+        limit,
+        final_move_counted,
+        reason,
+    };
+    if limit > max_ply {
+        return unknown(MateReason::MaxPly);
+    }
+
+    let mut turns = Vec::new();
+    let mut current = query.game.clone();
+    for (p, &mv) in (0..n).zip(main_line) {
+        if current.position().side_to_move() == query.attacker
+            && !(p + 1 == n && scope.extra_plies == 0 && !final_move_counted)
+        {
+            turns.push((p, current.clone(), mv));
+        }
+        if current.play(mv).is_err() {
+            return unknown(work.contradiction());
+        }
+    }
+
+    let generator = MoveGenerator::new(query.game.rules().moves);
+    let mut unknown_reason = None;
+    for (p, game, main_move) in turns.into_iter().rev() {
+        let position = game.position();
+        let mut checks = CheckContext::default();
+        for mv in game.legal_moves() {
+            if mv == main_move
+                || !(captures_last_royal(position, mv)
+                    || checks.gives_check(position, &generator, mv))
+            {
+                continue;
+            }
+            let mut after = game.clone();
+            let (line_status, suffix) = match after.play(mv) {
+                Err(_) => return unknown(work.contradiction()),
+                Ok(GameStatus::Finished(GameResult::Win { winner, .. }))
+                    if winner == query.attacker =>
+                {
+                    if p + 1 != n {
+                        return unknown(work.contradiction());
+                    }
+                    if !final_move_counted {
+                        continue;
+                    }
+                    if !work.accept(n, Some(MateStage::Cooks)) {
+                        return unknown(MateReason::Stopped);
+                    }
+                    (MateCookLine::Restored, Vec::new())
+                }
+                Ok(GameStatus::Finished(_)) => continue,
+                Ok(GameStatus::Ongoing) => {
+                    let child = InternalQuery {
+                        game: &after,
+                        limit: limit - p - 1,
+                        ..query
+                    };
+                    match query_bounded(child, reuse, work, adviser) {
+                        InternalAnswer::NoMate { .. } => continue,
+                        InternalAnswer::Unknown(
+                            reason @ (MateReason::Stopped | MateReason::NodeBudget),
+                        ) => {
+                            return unknown(reason);
+                        }
+                        InternalAnswer::Unknown(reason) => {
+                            if unknown_reason.is_none_or(|old| priority(reason) > priority(old)) {
+                                unknown_reason = Some(reason);
+                            }
+                            continue;
+                        }
+                        InternalAnswer::Mate {
+                            upper_bound,
+                            upper_bound_line,
+                            ..
+                        } => {
+                            let lower = (n - p - 1).max(1);
+                            if !(lower..=child.limit).contains(&upper_bound) {
+                                return unknown(work.contradiction());
+                            }
+                            if !work.accept(n, Some(MateStage::Cooks)) {
+                                return unknown(MateReason::Stopped);
+                            }
+                            complete_cook(
+                                InternalQuery {
+                                    limit: upper_bound,
+                                    ..child
+                                },
+                                lower,
+                                upper_bound_line,
+                                reuse,
+                                work,
+                                adviser,
+                            )
+                        }
+                    }
+                }
+            };
+            let prefix = &main_line[..p as usize];
+            let mut moves = Vec::with_capacity(prefix.len() + 1 + suffix.len());
+            moves.extend_from_slice(prefix);
+            moves.push(mv);
+            moves.extend(suffix);
+            return MateCook::Found(MateCookFound {
+                limit,
+                final_move_counted,
+                ply: p,
+                line_status,
+                moves,
+            });
+        }
+    }
+
+    if let Some(reason) = unknown_reason {
+        unknown(reason)
+    } else if work.accept(n, Some(MateStage::Cooks)) {
+        MateCook::None {
+            limit,
+            final_move_counted,
+        }
+    } else {
+        unknown(MateReason::Stopped)
+    }
+}
+
+fn complete_cook(
+    mut query: InternalQuery<'_>,
+    lower: u32,
+    mut line: Vec<Move>,
+    reuse: &mut ReuseTable,
+    work: &mut Work<'_, '_, '_>,
+    adviser: &mut Dfpn<'_>,
+) -> (MateCookLine, Vec<Move>) {
+    while query.limit > lower {
+        match query_bounded(
+            InternalQuery {
+                limit: query.limit - 1,
+                ..query
+            },
+            reuse,
+            work,
+            adviser,
+        ) {
+            InternalAnswer::Mate {
+                upper_bound,
+                upper_bound_line,
+                ..
+            } => {
+                if !(lower..query.limit).contains(&upper_bound) {
+                    return (MateCookLine::UpperBound(work.contradiction()), line);
+                }
+                if !work.accept(upper_bound, None) {
+                    return (MateCookLine::UpperBound(MateReason::Stopped), line);
+                }
+                query.limit = upper_bound;
+                line = upper_bound_line;
+            }
+            InternalAnswer::NoMate { .. } => {
+                if !work.accept(query.limit, None) {
+                    return (MateCookLine::UpperBound(MateReason::Stopped), line);
+                }
+                break;
+            }
+            InternalAnswer::Unknown(reason) => return (MateCookLine::UpperBound(reason), line),
+        }
+    }
+    match restore_line(query, None, reuse, work, adviser) {
+        Ok(restored) if work.accept(query.limit, None) => (MateCookLine::Restored, restored),
+        Ok(_) => (
+            MateCookLine::ExactLengthUpperBoundLine(MateReason::Stopped),
+            line,
+        ),
+        Err(reason) => (MateCookLine::ExactLengthUpperBoundLine(reason), line),
+    }
 }
 
 fn query_bounded(

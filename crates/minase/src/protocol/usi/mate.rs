@@ -7,16 +7,27 @@ use std::num::{NonZeroU32, NonZeroU64};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
+use minase_core::Move;
 use minase_core::game::Game;
 use minase_core::notation::usi;
 
 use crate::search::mate::{
-    MateCoreStatus, MateGoal, MateMainLine, MateProgress, MateReason, MateResult, MateShortest,
-    MateSolveError, MateSolver, MateSolverError, MateStage, MateStatus, VerificationStatus,
+    MateCook, MateCookLine, MateCoreStatus, MateGoal, MateMainLine, MateProgress, MateReason,
+    MateResult, MateShortest, MateSolveError, MateSolver, MateSolverError, MateStage, MateStatus,
+    VerificationStatus,
 };
 use crate::search::{MAX_PLY, SearchClock};
 
-use super::{ActiveSearch, GoError, SearchEnd, UsiProtocol, nodes_per_second, write_error};
+use super::{
+    ActiveSearch, GoError, SearchEnd, UsiProtocol, nodes_per_second, parse_spin, write_error,
+};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum MateGoalOption {
+    Any,
+    Shortest,
+    ShortestAndCooks,
+}
 
 /// Inputs for an accepted `go mate` request. The normal searcher stays in the session.
 pub struct MateRequest {
@@ -116,14 +127,57 @@ impl UsiProtocol {
         output: &mut dyn Write,
     ) -> io::Result<()> {
         self.mate_goal = match value {
-            Some(value) if value.eq_ignore_ascii_case("any") => MateGoal::Any,
-            Some(value) if value.eq_ignore_ascii_case("shortest") => MateGoal::Shortest,
+            Some(value) if value.eq_ignore_ascii_case("any") => MateGoalOption::Any,
+            Some(value) if value.eq_ignore_ascii_case("shortest") => MateGoalOption::Shortest,
+            Some(value) if value.eq_ignore_ascii_case("shortest_and_cooks") => {
+                MateGoalOption::ShortestAndCooks
+            }
             Some(value) => {
                 return write_error(output, &format!("invalid MateGoal value '{value}'"));
             }
             None => return write_error(output, "MateGoal requires a value"),
         };
         Ok(())
+    }
+
+    pub(super) fn set_mate_cook_extra_plies(
+        &mut self,
+        value: Option<&str>,
+        output: &mut dyn Write,
+    ) -> io::Result<()> {
+        let Some(value) = value else {
+            return write_error(output, "MateCookExtraPlies requires a value");
+        };
+        let Some(value) = parse_spin(value, 0, usize::from(u8::MAX)) else {
+            return write_error(
+                output,
+                "MateCookExtraPlies must be an integer from 0 to 255",
+            );
+        };
+        self.mate_cook_scope.extra_plies = value as u8;
+        Ok(())
+    }
+
+    pub(super) fn set_mate_cook_final_move(
+        &mut self,
+        value: Option<&str>,
+        output: &mut dyn Write,
+    ) -> io::Result<()> {
+        self.mate_cook_scope.count_final_move = match value {
+            Some(value) if value.eq_ignore_ascii_case("true") => true,
+            Some(value) if value.eq_ignore_ascii_case("false") => false,
+            Some(_) => return write_error(output, "MateCookFinalMove must be true or false"),
+            None => return write_error(output, "MateCookFinalMove requires a value"),
+        };
+        Ok(())
+    }
+
+    pub(super) fn mate_search_goal(&self) -> MateGoal {
+        match self.mate_goal {
+            MateGoalOption::Any => MateGoal::Any,
+            MateGoalOption::Shortest => MateGoal::Shortest,
+            MateGoalOption::ShortestAndCooks => MateGoal::ShortestAndCooks(self.mate_cook_scope),
+        }
     }
 
     pub(super) fn start_go_mate(
@@ -152,15 +206,16 @@ impl UsiProtocol {
         let game = engine.game().clone();
         let hash_size_mib = searcher.hash_size_mib();
         let search_id = self.allocate_search_id();
+        let goal = self.mate_search_goal();
         self.active = Some(ActiveSearch::RunningMate {
             id: search_id,
             unbounded: movetime.is_none() && nodes.is_none(),
             end: SearchEnd::Natural,
-            goal: self.mate_goal,
+            goal,
         });
         Ok(Some(MateRequest {
             game,
-            goal: self.mate_goal,
+            goal,
             hash_size_mib,
             movetime,
             nodes,
@@ -192,6 +247,7 @@ impl UsiProtocol {
                     MateStage::UpperBound => "upper",
                     MateStage::Shortest => "shortest",
                     MateStage::MainLine => "main_line",
+                    MateStage::Cooks => "cooks",
                 };
                 writeln!(
                     output,
@@ -215,8 +271,8 @@ impl UsiProtocol {
     ///
     /// Callers driving [`super::IdleAction::StartMate`] directly must monitor the time limit
     /// and determine `timed_out`.
-    /// Pass `timed_out` if the time limit expired. For [`MateGoal::Shortest`], the deadline must
-    /// also be checked before the solver accepts each stage via its poll callback; passing
+    /// Pass `timed_out` if the time limit expired. With goals other than [`MateGoal::Any`], the
+    /// deadline must also be checked before the solver accepts each stage via its poll callback; passing
     /// `timed_out` here does not revoke an accepted conclusion. A matching completion returns
     /// the session to idle and reports `checkmate` unless cancelled. Completion from a stale ID
     /// is ignored.
@@ -328,7 +384,7 @@ fn parse_go_mate_config(
 // 理由を変えない。目標が any の場合は、応答時点の期限切れで通過結果も incomplete / timeout にする。
 // エラー形は error=<理由> だけを持ち、理由は tt_alloc_failed, invalid_defender_royals,
 // no_legal_moves のいずれか。取消しでは統計行も出さない。
-fn write_result(
+pub(super) fn write_result(
     output: &mut dyn Write,
     game: &Game,
     result: &MateResult,
@@ -399,16 +455,11 @@ fn write_result(
             if goal != MateGoal::Any {
                 write_shortest(output, result, timed_out, end)?;
             }
-            let mut position = game.position().clone();
-            let mut moves = result.moves().iter().copied().peekable();
-            write!(output, "checkmate")?;
-            while let Some(mv) = moves.next() {
-                write!(output, " {}", usi::text_generated(&position, mv))?;
-                if moves.peek().is_some() {
-                    position.make_move_unchecked(mv, game.rules().moves);
-                }
+            if matches!(goal, MateGoal::ShortestAndCooks(_)) {
+                write_cook(output, game, result.cook(), timed_out, end)?;
             }
-            writeln!(output)
+            write!(output, "checkmate")?;
+            write_mate_moves(output, game, result.moves())
         }
         MateStatus::NoMate => writeln!(output, "checkmate nomate"),
         MateStatus::Unknown => writeln!(output, "checkmate timeout"),
@@ -436,15 +487,93 @@ fn write_shortest(
         }
         _ => return Err(io::Error::other("verified mate lacks shortest outcome")),
     };
-    let reason = if reason == MateReason::Stopped && timed_out && end != SearchEnd::Report {
-        "timeout"
-    } else {
-        reason_text(Some(reason))
-    };
+    let reason = stage_reason(reason, timed_out, end);
     writeln!(
         output,
         "info string mate-shortest status={status} plies={plies} line=upper_bound reason={reason}"
     )
+}
+
+fn write_cook(
+    output: &mut dyn Write,
+    game: &Game,
+    cook: &MateCook,
+    timed_out: bool,
+    end: SearchEnd,
+) -> io::Result<()> {
+    let final_move = |counted| if counted { "counted" } else { "skipped" };
+    let reason = |reason| stage_reason(reason, timed_out, end);
+    match cook {
+        MateCook::Found(cook) => {
+            let ply = cook.ply();
+            let mut position = game.position().clone();
+            for &mv in &cook.moves()[..ply as usize] {
+                position.make_move_unchecked(mv, game.rules().moves);
+            }
+            let alternative = usi::text_generated(&position, cook.alternative());
+            let (plies_status, line, stop_reason) = match cook.line_status() {
+                MateCookLine::Restored => ("exact", "restored", None),
+                MateCookLine::ExactLengthUpperBoundLine(r) => ("exact", "upper_bound", Some(r)),
+                MateCookLine::UpperBound(r) => ("upper_bound", "upper_bound", Some(r)),
+            };
+            write!(
+                output,
+                "info string mate-cook status=found limit={} final_move={} ply={ply} move={alternative} plies={} plies_status={plies_status} line={line}",
+                cook.limit(),
+                final_move(cook.final_move_counted()),
+                cook.plies()
+            )?;
+            if let Some(r) = stop_reason {
+                write!(output, " reason={}", reason(r))?;
+            }
+            write!(output, " moves")?;
+            write_mate_moves(output, game, cook.moves())
+        }
+        MateCook::None {
+            limit,
+            final_move_counted,
+        } => writeln!(
+            output,
+            "info string mate-cook status=none limit={limit} final_move={}",
+            final_move(*final_move_counted)
+        ),
+        MateCook::Unknown {
+            limit,
+            final_move_counted,
+            reason: r,
+        } => writeln!(
+            output,
+            "info string mate-cook status=unknown limit={limit} final_move={} reason={}",
+            final_move(*final_move_counted),
+            reason(*r)
+        ),
+        MateCook::Unstarted(r) => writeln!(
+            output,
+            "info string mate-cook status=unknown reason={}",
+            reason(*r)
+        ),
+        MateCook::NotRequested => Err(io::Error::other("verified mate lacks cook outcome")),
+    }
+}
+
+fn write_mate_moves(output: &mut dyn Write, game: &Game, line: &[Move]) -> io::Result<()> {
+    let mut position = game.position().clone();
+    let mut moves = line.iter().copied().peekable();
+    while let Some(mv) = moves.next() {
+        write!(output, " {}", usi::text_generated(&position, mv))?;
+        if moves.peek().is_some() {
+            position.make_move_unchecked(mv, game.rules().moves);
+        }
+    }
+    writeln!(output)
+}
+
+fn stage_reason(reason: MateReason, timed_out: bool, end: SearchEnd) -> &'static str {
+    if reason == MateReason::Stopped && timed_out && end != SearchEnd::Report {
+        "timeout"
+    } else {
+        reason_text(Some(reason))
+    }
 }
 
 fn reason_text(reason: Option<MateReason>) -> &'static str {
