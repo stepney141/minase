@@ -15,6 +15,7 @@ fn request(game: &Game, ply: u32, max_ply: u32) -> Research<'_> {
         max_ply,
         root_history_len: game.repetition_key_history().len() - ply as usize,
         expand_root: false,
+        bounded: false,
     }
 }
 
@@ -63,7 +64,14 @@ fn article_21_1_last_core_visit_can_resolve_a_leaf() {
     let immediate = game(CAPTURE, CAPTURE_END);
     let capture = mv(&immediate, "1b1a");
     let final_visit = solver
-        .solve(&immediate, 1, NonZeroU32::MIN, &RUNNING, &ZeroClock)
+        .solve(
+            &immediate,
+            MateGoal::Any,
+            1,
+            NonZeroU32::MIN,
+            &RUNNING,
+            &ZeroClock,
+        )
         .unwrap();
     assert_eq!(final_visit.core_status(), MateCoreStatus::Mate(capture));
     assert_eq!(
@@ -75,13 +83,13 @@ fn article_21_1_last_core_visit_can_resolve_a_leaf() {
     let forced = game(BOUNDARY, CAPTURE_END);
     let limit = NonZeroU32::new(3).unwrap();
     let short = solver
-        .solve(&forced, 1, limit, &RUNNING, &ZeroClock)
+        .solve(&forced, MateGoal::Any, 1, limit, &RUNNING, &ZeroClock)
         .unwrap();
     assert_eq!(short.core_status(), MateCoreStatus::Unknown);
     assert_eq!(short.verification_status(), VerificationStatus::NotStarted);
     assert_eq!(short.reason(), Some(MateReason::NodeBudget));
     let exact = solver
-        .solve(&forced, 2, limit, &RUNNING, &ZeroClock)
+        .solve(&forced, MateGoal::Any, 2, limit, &RUNNING, &ZeroClock)
         .unwrap();
     assert_eq!(
         exact.core_status(),
@@ -96,7 +104,14 @@ fn a_disproof_without_checking_moves_still_needs_a_verification_visit() {
     let game = game("K11/12/12/12/12/12/12/12/12/12/12/11k b - 1", CAPTURE_END);
     let mut solver = MateSolver::with_entry_count(2).unwrap();
     let result = solver
-        .solve(&game, 1, NonZeroU32::MIN, &RUNNING, &ZeroClock)
+        .solve(
+            &game,
+            MateGoal::Any,
+            1,
+            NonZeroU32::MIN,
+            &RUNNING,
+            &ZeroClock,
+        )
         .unwrap();
     assert_eq!(result.core_status(), MateCoreStatus::NoMate);
     assert_eq!(result.verified_status(), MateStatus::Unknown);
@@ -105,7 +120,14 @@ fn a_disproof_without_checking_moves_still_needs_a_verification_visit() {
     assert_eq!(result.stats().verifier_positions(), 0);
 
     let result = solver
-        .solve(&game, 2, NonZeroU32::MIN, &RUNNING, &ZeroClock)
+        .solve(
+            &game,
+            MateGoal::Any,
+            2,
+            NonZeroU32::MIN,
+            &RUNNING,
+            &ZeroClock,
+        )
         .unwrap();
     assert_eq!(result.verified_status(), MateStatus::NoMate);
     assert_eq!(result.stats().visits(), 2);
@@ -275,13 +297,15 @@ fn article_31_r2_cached_nonrepeating_proof_cannot_be_verified_on_a_repeating_pat
     assert_eq!(ledger.stats.expanded_nodes(), expanded);
     let result = verify(
         &mut super::super::super::ReuseTable::default(),
-        &repeats,
-        report.claim().unwrap(),
-        5,
-        false,
+        super::request(
+            &repeats,
+            report.claim().unwrap(),
+            5,
+            false,
+            report.first_move,
+        ),
         &mut ledger,
         &mut adviser,
-        report.first_move,
     );
     assert!(
         matches!(
@@ -308,6 +332,7 @@ fn article_31_r2_reuse_and_generation_wrap_do_not_leak_history() {
         solver
             .solve(
                 game,
+                MateGoal::Any,
                 8_192,
                 NonZeroU32::new(3).unwrap(),
                 &RUNNING,
@@ -339,12 +364,26 @@ fn article_31_r2_reuse_and_generation_wrap_do_not_leak_history() {
     );
     for _ in 1..u16::MAX {
         solver
-            .solve(&immediate, 0, NonZeroU32::MIN, &RUNNING, &ZeroClock)
+            .solve(
+                &immediate,
+                MateGoal::Any,
+                0,
+                NonZeroU32::MIN,
+                &RUNNING,
+                &ZeroClock,
+            )
             .unwrap();
     }
     assert_eq!(solver.table.lookup(lookup_key), None);
     solver
-        .solve(&immediate, 0, NonZeroU32::MIN, &RUNNING, &ZeroClock)
+        .solve(
+            &immediate,
+            MateGoal::Any,
+            0,
+            NonZeroU32::MIN,
+            &RUNNING,
+            &ZeroClock,
+        )
         .unwrap();
     assert_eq!(solver.table.lookup(lookup_key), None);
     assert_eq!(solve(&mut solver, &fresh), without_history);
@@ -375,7 +414,7 @@ fn article_20_and_21_collision_research_preserves_the_attacker_and_verifies_both
         assert_eq!(report.claim(), Some(claim));
         if claim == Claim::Proof {
             let checking = report.first_move.unwrap();
-            assert_eq!(adviser.lookup(game.position(), checking), None);
+            assert_eq!(adviser.lookup(game.position(), checking, 2), None);
             let mut child = game.clone();
             assert_eq!(child.play(checking), Ok(GameStatus::Ongoing));
             assert_eq!(child.position().royal_pieces(BLACK).popcount(), 2);
@@ -392,15 +431,17 @@ fn article_20_and_21_collision_research_preserves_the_attacker_and_verifies_both
         }
         let result = verify(
             &mut super::super::super::ReuseTable::default(),
-            &game,
-            claim,
-            3,
-            report.used_max_ply_cutoff(),
+            super::request(
+                &game,
+                claim,
+                3,
+                report.used_max_ply_cutoff(),
+                report.first_move,
+            ),
             &mut ledger,
             &mut adviser,
-            report.first_move,
         );
-        let Verification::Passed(line) = result else {
+        let Verification::Passed(Verified { moves: line, .. }) = result else {
             panic!("{result:?}")
         };
         if claim == Claim::Proof {
@@ -453,12 +494,20 @@ fn core_poll_observes_stop_and_the_solver_can_be_reused() {
             visits: 65_536,
             expanded_nodes: 1,
             elapsed: Duration::from_millis(5),
+            stage: None,
         }]
     );
 
     stop.store(false, Ordering::Relaxed);
     let result = solver
-        .solve(&game, 8_192, NonZeroU32::new(3).unwrap(), &stop, &clock)
+        .solve(
+            &game,
+            MateGoal::Any,
+            8_192,
+            NonZeroU32::new(3).unwrap(),
+            &stop,
+            &clock,
+        )
         .unwrap();
     assert_eq!(result.verified_status(), MateStatus::Mate);
 }

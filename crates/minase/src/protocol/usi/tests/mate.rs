@@ -64,6 +64,368 @@ fn assert_mate_reply<'a>(output: &'a str, expected: &str) -> &'a str {
 }
 
 #[test]
+fn mate_goal_accepts_advertised_choices_and_rejects_invalid_updates() {
+    use crate::search::mate::{MateCookScope, MateGoal};
+
+    let mut protocol = test_protocol();
+    let handshake = run(&mut protocol, "usi");
+    for declaration in [
+        "option name MateGoal type combo default any var any var shortest var shortest_and_cooks",
+        "option name MateCookExtraPlies type spin default 0 min 0 max 255",
+        "option name MateCookFinalMove type check default false",
+    ] {
+        assert_eq!(
+            handshake
+                .lines()
+                .filter(|line| *line == declaration)
+                .count(),
+            1
+        );
+    }
+    assert_eq!(protocol.mate_search_goal(), MateGoal::Any);
+    assert_eq!(
+        run(&mut protocol, "setoption name mAtEgOaL value ShOrTeSt"),
+        ""
+    );
+    assert_eq!(protocol.mate_search_goal(), MateGoal::Shortest);
+    assert_eq!(
+        run(
+            &mut protocol,
+            "setoption name MateGoal\nsetoption name MateGoal value other"
+        ),
+        "info string error: MateGoal requires a value\ninfo string error: invalid MateGoal value 'other'\n"
+    );
+    assert_eq!(protocol.mate_search_goal(), MateGoal::Shortest);
+    assert_eq!(
+        run(
+            &mut protocol,
+            "setoption name MateGoal value SHORTEST_AND_COOKS"
+        ),
+        ""
+    );
+    assert_eq!(
+        protocol.mate_search_goal(),
+        MateGoal::ShortestAndCooks(MateCookScope::default())
+    );
+    assert_eq!(run(&mut protocol, "setoption name MateGoal value any"), "");
+    assert_eq!(protocol.mate_search_goal(), MateGoal::Any);
+}
+
+#[test]
+fn mate_cook_options_accept_their_ranges_and_keep_settings_on_invalid_updates() {
+    use crate::search::mate::{MateCookScope, MateGoal};
+
+    let mut protocol = test_protocol();
+    assert_eq!(
+        run(
+            &mut protocol,
+            "setoption name MateGoal value shortest_and_cooks"
+        ),
+        ""
+    );
+    for (input, scope) in [
+        (
+            "255\nsetoption name MateCookFinalMove value TRUE",
+            MateCookScope {
+                extra_plies: 255,
+                count_final_move: true,
+            },
+        ),
+        (
+            "0\nsetoption name MateCookFinalMove value false",
+            MateCookScope::default(),
+        ),
+    ] {
+        assert_eq!(
+            run(
+                &mut protocol,
+                &format!("setoption name MateCookExtraPlies value {input}")
+            ),
+            ""
+        );
+        assert_eq!(
+            protocol.mate_search_goal(),
+            MateGoal::ShortestAndCooks(scope)
+        );
+        for (option, suffix, error) in [
+            ("MateCookExtraPlies", "", "requires a value"),
+            ("MateCookExtraPlies", " value   ", "requires a value"),
+            (
+                "MateCookExtraPlies",
+                " value ０",
+                "must be an integer from 0 to 255",
+            ),
+            (
+                "MateCookExtraPlies",
+                " value -1",
+                "must be an integer from 0 to 255",
+            ),
+            (
+                "MateCookExtraPlies",
+                " value 256",
+                "must be an integer from 0 to 255",
+            ),
+            (
+                "MateCookExtraPlies",
+                " value 18446744073709551616",
+                "must be an integer from 0 to 255",
+            ),
+            (
+                "MateCookExtraPlies",
+                " value x",
+                "must be an integer from 0 to 255",
+            ),
+            ("MateCookFinalMove", "", "requires a value"),
+            ("MateCookFinalMove", " value   ", "requires a value"),
+            ("MateCookFinalMove", " value ０", "must be true or false"),
+            ("MateCookFinalMove", " value 1", "must be true or false"),
+        ] {
+            assert_eq!(
+                run(&mut protocol, &format!("setoption name {option}{suffix}")),
+                format!("info string error: {option} {error}\n")
+            );
+            assert_eq!(
+                protocol.mate_search_goal(),
+                MateGoal::ShortestAndCooks(scope)
+            );
+        }
+    }
+}
+
+#[test]
+fn mate_cook_output_preserves_the_status_and_formats_the_divergence_from_the_branch_position() {
+    use crate::search::mate::{
+        MateCook, MateCookFound, MateCookLine, MateCookScope, MateGoal, MateMainLine, MateReason,
+        MateResult, MateShortest,
+    };
+    use minase_core::{
+        Game, Rules,
+        notation::{sfen::parse_extended_sfen, usi},
+    };
+
+    let codes = minase_core::rules::parse_rule_set("L0,P0,R1,E2").unwrap();
+    let rules = Rules::from_codes(&codes).unwrap();
+    let game = Game::from_position(
+        rules,
+        parse_extended_sfen("11k/12/12/9RQ1/12/12/12/12/12/12/12/12 b - 1", rules.moves)
+            .unwrap()
+            .restore_position()
+            .unwrap(),
+    );
+    let line = |texts: &[&str]| {
+        let mut game = game.clone();
+        texts
+            .iter()
+            .map(|text| {
+                let mv = usi::parse(game.position(), text).unwrap();
+                game.play(mv).unwrap();
+                mv
+            })
+            .collect::<Vec<_>>()
+    };
+    let main = line(&["2d1c", "1a2a", "3d3a"]);
+    let cook_moves = line(&["2d1c", "1a2a", "1c2c", "2a1a", "3d1d"]);
+    let expected_shortest = "info string mate-shortest status=exact plies=3 line=restored";
+    let expected_reply = "checkmate 2d1c 1a2a 3d3a";
+    for (cook, expected) in [
+        (
+            MateCook::Found(MateCookFound::for_usi_test(
+                5,
+                false,
+                2,
+                MateCookLine::Restored,
+                cook_moves.clone(),
+            )),
+            "info string mate-cook status=found limit=5 final_move=skipped ply=2 move=1c2c plies=5 plies_status=exact line=restored moves 2d1c 1a2a 1c2c 2a1a 3d1d",
+        ),
+        (
+            MateCook::Found(MateCookFound::for_usi_test(
+                5,
+                false,
+                2,
+                MateCookLine::ExactLengthUpperBoundLine(MateReason::Stopped),
+                cook_moves.clone(),
+            )),
+            "info string mate-cook status=found limit=5 final_move=skipped ply=2 move=1c2c plies=5 plies_status=exact line=upper_bound reason=timeout moves 2d1c 1a2a 1c2c 2a1a 3d1d",
+        ),
+        (
+            MateCook::Found(MateCookFound::for_usi_test(
+                5,
+                false,
+                2,
+                MateCookLine::UpperBound(MateReason::NodeBudget),
+                cook_moves,
+            )),
+            "info string mate-cook status=found limit=5 final_move=skipped ply=2 move=1c2c plies=5 plies_status=upper_bound line=upper_bound reason=node_budget moves 2d1c 1a2a 1c2c 2a1a 3d1d",
+        ),
+        (
+            MateCook::None {
+                limit: 4,
+                final_move_counted: false,
+            },
+            "info string mate-cook status=none limit=4 final_move=skipped",
+        ),
+        (
+            MateCook::Unknown {
+                limit: 258,
+                final_move_counted: false,
+                reason: MateReason::MaxPly,
+            },
+            "info string mate-cook status=unknown limit=258 final_move=skipped reason=max_ply",
+        ),
+        (
+            MateCook::Unstarted(MateReason::NodeBudget),
+            "info string mate-cook status=unknown reason=node_budget",
+        ),
+    ] {
+        let unstarted = matches!(cook, MateCook::Unstarted(_));
+        let (shortest, main_line) = if unstarted {
+            (
+                MateShortest::UpperBound(MateReason::NodeBudget),
+                MateMainLine::NotRequested,
+            )
+        } else {
+            (MateShortest::Exact(3), MateMainLine::Restored)
+        };
+        let result = MateResult::for_usi_mate_test(main.clone(), shortest, main_line, cook);
+        let mut output = Vec::new();
+        super::super::mate::write_result(
+            &mut output,
+            &game,
+            &result,
+            MateGoal::ShortestAndCooks(MateCookScope::default()),
+            true,
+            SearchEnd::Natural,
+        )
+        .unwrap();
+        let output = std::str::from_utf8(&output).unwrap();
+        let lines = output.lines().collect::<Vec<_>>();
+        let [stats, shortest, cook, reply] = lines.as_slice() else {
+            panic!("{output}");
+        };
+        assert!(stats.starts_with(
+            "info string mate-stats verified=mate core=mate verification=passed reason=none "
+        ));
+        assert_eq!(
+            *shortest,
+            if unstarted {
+                "info string mate-shortest status=upper_bound plies=3 line=upper_bound reason=node_budget"
+            } else {
+                expected_shortest
+            }
+        );
+        assert_eq!(*cook, expected);
+        assert_eq!(*reply, expected_reply);
+    }
+
+    let stopped = MateResult::for_usi_mate_test(
+        main,
+        MateShortest::Exact(3),
+        MateMainLine::Restored,
+        MateCook::Unknown {
+            limit: 3,
+            final_move_counted: false,
+            reason: MateReason::Stopped,
+        },
+    );
+    let mut output = Vec::new();
+    super::super::mate::write_result(
+        &mut output,
+        &game,
+        &stopped,
+        MateGoal::ShortestAndCooks(MateCookScope::default()),
+        true,
+        SearchEnd::Report,
+    )
+    .unwrap();
+    assert_eq!(
+        std::str::from_utf8(&output)
+            .unwrap()
+            .split_once('\n')
+            .unwrap()
+            .1,
+        "info string mate-shortest status=exact plies=3 line=restored\ninfo string mate-cook status=unknown limit=3 final_move=skipped reason=stopped\ncheckmate 2d1c 1a2a 3d3a\n"
+    );
+}
+
+#[test]
+fn cook_settings_do_not_change_a_shortest_or_any_goal() {
+    use crate::search::mate::{MateCook, MateGoal, MateMainLine, MateResult, MateShortest};
+    use minase_core::{
+        Game, Rules,
+        notation::{sfen::parse_extended_sfen, usi},
+    };
+
+    let mut protocol = test_protocol();
+    let rules = Rules::JCSA;
+    let game = Game::from_position(
+        rules,
+        parse_extended_sfen(ROYAL_SFEN, rules.moves)
+            .unwrap()
+            .restore_position()
+            .unwrap(),
+    );
+    let mv = usi::parse(game.position(), "7g7d").unwrap();
+    for (option, goal, shortest, main_line, tail) in [
+        (
+            "any",
+            MateGoal::Any,
+            MateShortest::NotRequested,
+            MateMainLine::NotRequested,
+            "checkmate 7g7d\n",
+        ),
+        (
+            "shortest",
+            MateGoal::Shortest,
+            MateShortest::Exact(1),
+            MateMainLine::Restored,
+            "info string mate-shortest status=exact plies=1 line=restored\ncheckmate 7g7d\n",
+        ),
+    ] {
+        assert_eq!(
+            run(
+                &mut protocol,
+                &format!("setoption name MateGoal value {option}")
+            ),
+            ""
+        );
+        let result =
+            MateResult::for_usi_mate_test(vec![mv], shortest, main_line, MateCook::NotRequested);
+        for (extra, count) in [(0, false), (255, true)] {
+            assert_eq!(
+                run(
+                    &mut protocol,
+                    &format!(
+                        "setoption name MateCookExtraPlies value {extra}\nsetoption name MateCookFinalMove value {count}"
+                    )
+                ),
+                ""
+            );
+            let configured_goal = protocol.mate_search_goal();
+            assert_eq!(configured_goal, goal);
+            let mut output = Vec::new();
+            super::super::mate::write_result(
+                &mut output,
+                &game,
+                &result,
+                configured_goal,
+                false,
+                SearchEnd::Natural,
+            )
+            .unwrap();
+            assert_eq!(
+                std::str::from_utf8(&output)
+                    .unwrap()
+                    .split_once('\n')
+                    .unwrap()
+                    .1,
+                tail
+            );
+        }
+    }
+}
+
+#[test]
 fn go_mate_rejects_in_rule_lifecycle_synchronization_syntax_and_preparation_order() {
     let mut protocol = test_protocol();
     assert_eq!(
@@ -273,7 +635,7 @@ fn a_missing_witness_reports_incomplete_and_timeout() {
     use std::num::NonZeroU32;
     use std::sync::atomic::AtomicBool;
 
-    use crate::search::mate::{MateSolver, ZeroClock};
+    use crate::search::mate::{MateGoal, MateSolver, ZeroClock};
 
     let mut protocol = ready();
     assert_eq!(
@@ -294,6 +656,7 @@ fn a_missing_witness_reports_incomplete_and_timeout() {
         .unwrap()
         .solve(
             &request.game,
+            MateGoal::Any,
             64,
             NonZeroU32::new(3).unwrap(),
             &AtomicBool::new(false),
@@ -417,7 +780,7 @@ fn stop_and_completion_race_still_reports_exactly_one_checkmate() {
 fn mate_completion_after_stop_reports_the_actual_outcome() {
     use std::sync::atomic::AtomicBool;
 
-    use crate::search::mate::{MateSolver, ZeroClock};
+    use crate::search::mate::{MateGoal, MateSolver, ZeroClock};
 
     let mut protocol = ready();
     assert_eq!(
@@ -472,6 +835,7 @@ fn mate_completion_after_stop_reports_the_actual_outcome() {
         let result = solver
             .solve(
                 &request.game,
+                MateGoal::Any,
                 budget,
                 request.max_ply,
                 &AtomicBool::new(flag),
@@ -492,6 +856,62 @@ fn mate_completion_after_stop_reports_the_actual_outcome() {
             assert_mate_reply(output, checkmate).starts_with(expected),
             "{output}"
         );
+    }
+}
+
+#[test]
+fn shortest_completion_keeps_accepted_mate_and_nomate_after_the_deadline() {
+    use crate::search::mate::{MateSolver, ZeroClock};
+    use std::sync::atomic::AtomicBool;
+
+    let mut protocol = ready();
+    assert_eq!(
+        run(&mut protocol, "setoption name MateGoal value shortest"),
+        ""
+    );
+    let mut solver = MateSolver::new(1).unwrap();
+    for (sfen, expected) in [
+        (ROYAL_SFEN, "checkmate 7g7d"),
+        (DISTANT_KINGS, "checkmate nomate"),
+    ] {
+        assert_eq!(run(&mut protocol, &format!("position sfen {sfen}")), "");
+        let mut output = Vec::new();
+        let IdleAction::StartMate(request) = protocol
+            .handle_idle_line("go mate 10 nodes 100", &mut output)
+            .unwrap()
+        else {
+            panic!("prepared game should accept the request");
+        };
+        let result = solver
+            .solve(
+                &request.game,
+                request.goal,
+                100,
+                request.max_ply,
+                &AtomicBool::new(false),
+                &ZeroClock,
+            )
+            .unwrap();
+        protocol
+            .handle_mate_finished(request.search_id, Ok(result), true, &mut output)
+            .unwrap();
+        let output = std::str::from_utf8(&output).unwrap();
+        let lines: Vec<_> = output.lines().collect();
+        match lines.as_slice() {
+            [disclosure, stats, reply] if *disclosure == DISCLOSURE => {
+                assert!(stats.starts_with("info string mate-stats verified=nomate core=nomate verification=passed reason=none "));
+                assert_eq!(*reply, expected);
+            }
+            [stats, shortest, reply] => {
+                assert!(stats.starts_with("info string mate-stats verified=mate core=mate verification=passed reason=none "));
+                assert_eq!(
+                    *shortest,
+                    "info string mate-shortest status=exact plies=1 line=restored"
+                );
+                assert_eq!(*reply, expected);
+            }
+            _ => panic!("{output}"),
+        }
     }
 }
 
@@ -528,6 +948,194 @@ fn channel_reports_natural_infinite_mate_without_stop_or_disconnect() {
     input.send(Ok("quit".to_owned())).unwrap();
     driver.join().unwrap().unwrap();
     assert!(lines.try_recv().is_err());
+}
+
+#[test]
+fn channel_shortest_reports_all_accepted_stages_with_an_exact_visit_budget() {
+    let output = channel(
+        &mut ready(),
+        &format!(
+            "setoption name MateGoal value shortest\nposition sfen {ROYAL_SFEN}\ngo mate infinite nodes 2\n"
+        ),
+    );
+    let lines: Vec<_> = output.lines().collect();
+    let [exists, shortest, main_line, stats, conclusion, checkmate] = lines.as_slice() else {
+        panic!("{output}");
+    };
+    for (line, name) in [
+        (exists, "exists"),
+        (shortest, "shortest"),
+        (main_line, "main_line"),
+    ] {
+        let time = line
+            .strip_prefix(&format!(
+                "info string mate-stage name={name} plies=1 visits=2 time_us="
+            ))
+            .unwrap();
+        assert!(time.parse::<u128>().is_ok(), "{line}");
+    }
+    assert!(stats.starts_with(
+        "info string mate-stats verified=mate core=mate verification=passed reason=none visits=2 "
+    ));
+    assert_eq!(
+        *conclusion,
+        "info string mate-shortest status=exact plies=1 line=restored"
+    );
+    assert_eq!(*checkmate, "checkmate 7g7d");
+}
+
+#[test]
+fn shortest_reports_multi_ply_mate_and_preserves_the_line_at_the_visit_limit() {
+    const DETOUR: &str = "11k/12/12/9RQ1/12/12/12/12/12/12/12/12 b - 1";
+    let mut protocol = ready();
+    assert_eq!(
+        run(
+            &mut protocol,
+            &format!("setoption name MateGoal value shortest\nposition sfen {DETOUR}\n"),
+        ),
+        ""
+    );
+    let output = channel(&mut protocol, "go mate infinite nodes 8192");
+    let mut lines = output.lines();
+    let exists = lines.next().unwrap();
+    let exists = exists
+        .strip_prefix("info string mate-stage name=exists plies=")
+        .unwrap();
+    let (bound, stats) = exists.split_once(" visits=").unwrap();
+    let bound = bound.parse::<usize>().unwrap();
+    let (visits, _) = stats.split_once(" time_us=").unwrap();
+    let budget = visits.parse::<u64>().unwrap();
+    assert!(bound >= 3);
+    assert!(output.contains("info string mate-stage name=shortest plies=3 "));
+    assert!(output.contains("info string mate-stage name=main_line plies=3 "));
+    assert!(output.contains("info string mate-shortest status=exact plies=3 line=restored\n"));
+    let checkmate = output.lines().last().unwrap();
+    assert_eq!(
+        checkmate
+            .strip_prefix("checkmate ")
+            .unwrap()
+            .split_whitespace()
+            .count(),
+        3
+    );
+
+    let output = channel(&mut protocol, &format!("go mate infinite nodes {budget}"));
+    let mut lines = output.lines();
+    assert!(
+        lines
+            .next()
+            .unwrap()
+            .starts_with("info string mate-stage name=exists ")
+    );
+    assert!(lines.next().unwrap().starts_with(
+        "info string mate-stats verified=mate core=mate verification=passed reason=none "
+    ));
+    let shortest = lines.next().unwrap();
+    assert_eq!(
+        shortest,
+        format!(
+            "info string mate-shortest status=upper_bound plies={bound} line=upper_bound reason=node_budget"
+        )
+    );
+    let checkmate = lines.next().unwrap();
+    assert_eq!(
+        checkmate
+            .strip_prefix("checkmate ")
+            .unwrap()
+            .split_whitespace()
+            .count(),
+        bound
+    );
+    assert_eq!(lines.next(), None);
+}
+
+#[test]
+fn channel_shortest_stop_preserves_the_mate_already_accepted() {
+    struct StopAfterExists {
+        input: Option<mpsc::Sender<io::Result<String>>>,
+        bytes: Vec<u8>,
+    }
+
+    impl Write for StopAfterExists {
+        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+            self.bytes.write(bytes)
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            if self.input.is_some() {
+                for line in self.bytes.split(|&byte| byte == b'\n') {
+                    if line.starts_with(b"info string mate-stage name=exists ") {
+                        self.input
+                            .take()
+                            .unwrap()
+                            .send(Ok("stop".to_owned()))
+                            .unwrap();
+                        break;
+                    }
+                    if line.starts_with(b"checkmate ") {
+                        // If the stage notification was lost, leave the session
+                        // so that the assertions can report the missing line.
+                        self.input.take();
+                        break;
+                    }
+                }
+            }
+            Ok(())
+        }
+    }
+
+    // The proof is found quickly, but tightening it must rule out other checks
+    // by the free king and bishop. Send stop only once existence is reported.
+    const POSITION: &str = "9B2/8l2l/12/10k1/6Q5/12/12/12/12/12/12/K11 b - 1";
+    let (send, receive) = mpsc::channel();
+    for command in [
+        "setoption name RuleSet value L0,P0,R1,E1,E2",
+        "usinewgame",
+        "setoption name MateGoal value shortest",
+        &format!("position sfen {POSITION}"),
+        "go mate infinite",
+    ] {
+        send.send(Ok(command.to_owned())).unwrap();
+    }
+    let mut writer = StopAfterExists {
+        input: Some(send),
+        bytes: Vec::new(),
+    };
+    ready().run_channel(&receive, &mut writer).unwrap();
+    let output = String::from_utf8(writer.bytes).unwrap();
+    let mut lines = output
+        .lines()
+        .filter(|line| !line.starts_with("info time "));
+    assert!(
+        lines
+            .next()
+            .unwrap()
+            .starts_with("info string mate-stage name=exists plies=11 "),
+        "{output}"
+    );
+    assert!(
+        lines.next().unwrap().starts_with(
+            "info string mate-stats verified=mate core=mate verification=passed reason=none "
+        ),
+        "{output}"
+    );
+    assert_eq!(
+        lines.next(),
+        Some(
+            "info string mate-shortest status=upper_bound plies=11 line=upper_bound reason=stopped"
+        ),
+        "{output}"
+    );
+    let checkmate = lines.next().unwrap();
+    assert_eq!(
+        checkmate
+            .strip_prefix("checkmate ")
+            .unwrap()
+            .split_whitespace()
+            .count(),
+        11
+    );
+    assert_eq!(lines.next(), None);
 }
 
 #[test]

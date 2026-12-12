@@ -45,17 +45,17 @@ impl RunningThread {
 
 enum MateThreadEvent {
     Progress(MateProgress),
-    Finished {
-        result: Result<MateResult, MateSearchError>,
-        timed_out: bool,
-    },
+    // Take the result from the joined worker rather than carrying it in progress messages.
+    Finished,
 }
+
+type MateThreadOutput = (Result<MateResult, MateSearchError>, bool);
 
 pub(super) struct MateThread {
     search_id: u64,
     stop: Arc<AtomicBool>,
     events: Receiver<MateThreadEvent>,
-    thread: Option<JoinHandle<()>>,
+    thread: Option<JoinHandle<MateThreadOutput>>,
 }
 
 impl MateThread {
@@ -63,12 +63,20 @@ impl MateThread {
         self.stop.store(true, Ordering::Relaxed);
     }
 
-    fn stop_and_join(&mut self) -> io::Result<()> {
-        if let Some(thread) = self.thread.take() {
-            self.request_stop();
-            thread.join().map_err(|payload| {
+    fn join(&mut self) -> io::Result<MateThreadOutput> {
+        self.thread
+            .take()
+            .expect("running mate thread can be joined once")
+            .join()
+            .map_err(|payload| {
                 io::Error::other(ThreadError(Mutex::new(SearchJoinError::Panic(payload))))
-            })?;
+            })
+    }
+
+    fn stop_and_join(&mut self) -> io::Result<()> {
+        if self.thread.is_some() {
+            self.request_stop();
+            let _ = self.join()?;
         }
         Ok(())
     }
@@ -240,7 +248,7 @@ impl UsiProtocol {
         let stop = Arc::new(AtomicBool::new(false));
         let worker_stop = Arc::clone(&stop);
         let spawn = thread::Builder::new().spawn(move || {
-            let (result, timed_out) = request.solve(
+            let outcome = request.solve(
                 &clock,
                 &worker_stop,
                 &mut |progress| {
@@ -248,7 +256,8 @@ impl UsiProtocol {
                 },
                 None,
             );
-            let _ = send.send(MateThreadEvent::Finished { result, timed_out });
+            let _ = send.send(MateThreadEvent::Finished);
+            outcome
         });
         match spawn {
             Ok(thread) => Ok(RunningThread::Mate(MateThread {
@@ -345,11 +354,11 @@ impl UsiProtocol {
                 };
                 self.handle_mate_progress(handle.search_id, progress, output)
             }
-            ThreadEvent::Mate(MateThreadEvent::Finished { result, timed_out }) => {
+            ThreadEvent::Mate(MateThreadEvent::Finished) => {
                 let Some(RunningThread::Mate(mut handle)) = thread.take() else {
                     unreachable!("mate completion comes from the running mate thread");
                 };
-                handle.stop_and_join()?;
+                let (result, timed_out) = handle.join()?;
                 self.handle_mate_finished(handle.search_id, result, timed_out, output)
             }
         }

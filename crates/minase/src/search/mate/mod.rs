@@ -9,6 +9,32 @@
 //! Use the verified status when acting on a result. The core's status is based on an
 //! approximation of the game rules and may differ from the verified status.
 //!
+//! Choose a [`MateGoal`] to control how much the solver establishes:
+//!
+//! - [`MateGoal::Any`] stops after verifying one mate or a disproof. Its returned line
+//!   need not represent the shortest mate length.
+//! - [`MateGoal::Shortest`] seeks to prove the shortest mate length by ruling out
+//!   shorter mates, then restores a principal line on which the attacker mates as
+//!   quickly as possible and the defender delays mate as long as possible. The length
+//!   counts both sides' moves up to and including the move on which the referee
+//!   adjudicates the attacker's win.
+//! - [`MateGoal::ShortestAndCooks`] also checks for alternative mating moves (cooks)
+//!   on the attacker's turns along that principal line.
+//!
+//! For either shortest-mate goal, once the first mate is accepted the result retains
+//! the latest verified [`MateResult::upper_bound`] and a line of exactly that length
+//! ([`MateResult::upper_bound_moves`]), even if the shortest length remains unconfirmed
+//! or the principal line cannot be restored. [`MateResult::moves`] returns the
+//! principal line if restored, or the upper-bound line otherwise. The progress
+//! callback reports accepted stages through [`MateProgress::stage`].
+//!
+//! A cook search uses [`MateCookScope`] to set its scope. [`MateCook::None`] rules out
+//! cooks only along the returned principal line and within that scope. It does not rule
+//! out mates longer than `N + extra_plies` from the root (where `N` is the shortest mate
+//! length), cooks after other equally long defensive replies, or immediate wins on the
+//! final attacking turn that were excluded by the scope. In a one-ply mate, alternative
+//! final moves always count.
+//!
 //! The solver does not require an evaluation function or the `native` Cargo feature.
 //!
 //! The core uses depth-first proof-number search. Verification checks proofs and disproofs
@@ -19,12 +45,16 @@
 //!
 //! # Example
 //!
-//! Reuse the solver to verify a royal capture and then rule out a mate between distant kings:
+//! Reuse the solver to verify a royal capture, rule out a mate between distant kings,
+//! and check the capture position for the shortest mate and alternative attacks:
 //!
 //! ```
 //! use std::num::NonZeroU32;
 //! use std::sync::atomic::AtomicBool;
-//! use minase::search::mate::{MateSolver, MateStatus, ZeroClock};
+//! use minase::search::mate::{
+//!     MateCook, MateCookScope, MateGoal, MateMainLine, MateShortest, MateSolver, MateStatus,
+//!     ZeroClock,
+//! };
 //! use minase_core::{Game, Rules, notation::sfen::parse_extended_sfen};
 //!
 //! let rules = Rules::LISHOGI;
@@ -36,13 +66,25 @@
 //! let distant_kings = game("11k/12/12/12/12/12/12/12/12/12/12/K11 b - 1");
 //! let mut solver = MateSolver::new(1)?;
 //! let stop = AtomicBool::new(false);
-//! let result = solver.solve(&capture, 100, NonZeroU32::MIN, &stop, &ZeroClock)?;
+//! let result = solver.solve(&capture, MateGoal::Any, 100, NonZeroU32::MIN, &stop, &ZeroClock)?;
 //! assert_eq!(result.verified_status(), MateStatus::Mate);
 //! assert_eq!(result.moves().len(), 1);
 //!
-//! let result = solver.solve(&distant_kings, 100, NonZeroU32::MIN, &stop, &ZeroClock)?;
+//! let result = solver.solve(&distant_kings, MateGoal::Any, 100, NonZeroU32::MIN, &stop, &ZeroClock)?;
 //! assert_eq!(result.verified_status(), MateStatus::NoMate);
 //! assert!(result.moves().is_empty());
+//!
+//! let result = solver.solve(&capture, MateGoal::Shortest, 100, NonZeroU32::MIN, &stop, &ZeroClock)?;
+//! assert_eq!(result.shortest(), MateShortest::Exact(1));
+//! assert_eq!(result.main_line(), MateMainLine::Restored);
+//!
+//! let goal = MateGoal::ShortestAndCooks(MateCookScope {
+//!     extra_plies: 0,
+//!     count_final_move: false,
+//! });
+//! let result = solver.solve(&capture, goal, 100, NonZeroU32::MIN, &stop, &ZeroClock)?;
+//! // The rook can capture with or without promotion, so this one-ply mate has a cook.
+//! assert!(matches!(result.cook(), MateCook::Found(_)));
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
@@ -52,6 +94,7 @@
 // docs/adr/verify-mate-trees-in-height-order-with-single-node-research-and-r1-subtree-reuse.md
 // docs/adr/close-back-edges-in-r1-root-only-disproof-verification-with-return-depth-bounds.md
 // docs/adr/expose-iterative-mate-search-across-native-and-wasm-usi-behind-isready.md
+// docs/adr/determine-shortest-mate-and-cooks-with-bounded-dual-key-df-pn-and-verified-stepwise-restoration.md
 mod dfpn;
 mod error;
 mod reuse;
@@ -64,13 +107,18 @@ use std::num::NonZeroU32;
 use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
-use minase_core::{Game, Move};
+use minase_core::movegen::CheckContext;
+use minase_core::{Color, Game, GameResult, GameStatus, Move, MoveGenerator};
+
+use crate::search::alphabeta::royal::captures_last_royal;
 
 use super::{MAX_PLY, SearchClock};
 use dfpn::Dfpn;
 use reuse::ReuseTable;
 use tt::{Entry, Table};
-use verifier::{Claim, Research, Verification, Work, verify};
+use verifier::{
+    Advice, Claim, Research, Verification, VerifyClaim, VerifyRequest, Work, priority, verify,
+};
 
 /// A search clock that always reports zero elapsed time.
 ///
@@ -91,6 +139,155 @@ impl SearchClock for ZeroClock {
     fn elapsed(&self) -> Duration {
         Duration::ZERO
     }
+}
+
+/// What a mate search should establish before returning.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum MateGoal {
+    /// Stop after verifying one mate or disproof.
+    #[default]
+    Any,
+    /// Determine the shortest mate length in referee plies and restore the principal line.
+    Shortest,
+    /// Determine the shortest mate and its principal line, then look for an alternative attack.
+    ShortestAndCooks(MateCookScope),
+}
+
+/// The scope of a cook search along the restored principal mate line.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct MateCookScope {
+    /// Additional plies to allow beyond the shortest mate length.
+    pub extra_plies: u8,
+    /// Count alternative moves that win immediately on the final attacking turn.
+    /// Such moves always count when the shortest mate length is one ply.
+    pub count_final_move: bool,
+}
+
+/// How far the solver got in determining a verified cook's length and line.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MateCookLine {
+    /// The length is exact and the line is optimal from the position after the alternative move.
+    Restored,
+    /// The length is exact, but the line comes from the latest verified proof.
+    ExactLengthUpperBoundLine(MateReason),
+    /// The length and line come from the latest verified proof; a shorter cook may exist.
+    UpperBound(MateReason),
+}
+
+/// A verified alternative attack diverging from the restored principal mate line.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MateCookFound {
+    limit: u32,
+    final_move_counted: bool,
+    ply: u32,
+    line_status: MateCookLine,
+    moves: Vec<Move>,
+}
+
+impl MateCookFound {
+    /// Returns the shortest mate length plus the requested extra plies.
+    pub fn limit(&self) -> u32 {
+        self.limit
+    }
+
+    /// Returns whether alternative immediate wins on the final attacking turn were counted.
+    pub fn final_move_counted(&self) -> bool {
+        self.final_move_counted
+    }
+
+    /// Returns the number of shared plies before the alternative move.
+    pub fn ply(&self) -> u32 {
+        self.ply
+    }
+
+    /// Returns the attacking move at the divergence from the principal line.
+    pub fn alternative(&self) -> Move {
+        self.moves[self.ply as usize]
+    }
+
+    /// Returns the length of the returned cook line in referee plies from the original root.
+    pub fn plies(&self) -> u32 {
+        self.moves.len() as u32
+    }
+
+    /// Returns whether the length and line were established as optimal for this branch.
+    pub fn line_status(&self) -> MateCookLine {
+        self.line_status
+    }
+
+    /// Returns the verified cook line, including the shared prefix from the original root.
+    pub fn moves(&self) -> &[Move] {
+        &self.moves
+    }
+}
+
+/// The result of checking the attacking turns on the restored principal mate line for cooks.
+///
+/// The result does not cover alternative defensive replies, wins beyond the requested
+/// limit, or immediate final moves excluded by the scope.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum MateCook {
+    /// The goal did not request cooks, or no verified mate was accepted.
+    NotRequested,
+    /// An alternative mate was verified within the requested scope.
+    Found(MateCookFound),
+    /// No alternative mate was found within the requested scope.
+    None {
+        /// The shortest mate length plus the requested extra plies.
+        limit: u32,
+        /// Whether alternative immediate wins on the final attacking turn were counted.
+        final_move_counted: bool,
+    },
+    /// The principal line was restored, but the cook search did not reach a conclusion.
+    Unknown {
+        /// The shortest mate length plus the requested extra plies.
+        limit: u32,
+        /// Whether alternative immediate wins on the final attacking turn count.
+        final_move_counted: bool,
+        /// Why the cook search could not reach a conclusion.
+        reason: MateReason,
+    },
+    /// Cooks were requested, but the shortest length or the principal line was not established.
+    Unstarted(MateReason),
+}
+
+/// Whether the shortest mate length was determined.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MateShortest {
+    /// Shortest length was not sought because the goal was [`MateGoal::Any`] or no mate was accepted.
+    NotRequested,
+    /// The shortest mate takes exactly this many plies.
+    Exact(u32),
+    /// A mate was verified, but tightening stopped for this reason; see [`MateResult::upper_bound`].
+    UpperBound(MateReason),
+}
+
+/// Whether the principal mate line (shortest attack against longest defence) was restored.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MateMainLine {
+    /// Main-line restoration was not run.
+    NotRequested,
+    /// The returned [`MateResult::moves`] is a restored main line.
+    Restored,
+    /// The shortest length was confirmed, but restoration stopped for this reason.
+    /// [`MateResult::moves`] holds the upper-bound line of that length.
+    UpperBound(MateReason),
+}
+
+/// A stage conclusion accepted during a non-default mate search.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MateStage {
+    /// Initial mate existence was verified with this upper bound.
+    Exists,
+    /// The upper bound on the shortest mate was tightened.
+    UpperBound,
+    /// The shortest mate length was confirmed.
+    Shortest,
+    /// The principal mate line was restored.
+    MainLine,
+    /// A cook was found, or all alternatives within scope were ruled out.
+    /// The reported ply count is the shortest length of the principal mate.
+    Cooks,
 }
 
 /// The outcome of the search core, before checking it against the full game rules.
@@ -135,7 +332,7 @@ pub enum MateReason {
     NodeBudget,
     /// The caller's stop flag was set. The caller can distinguish a deadline from other stops.
     Stopped,
-    /// Verification reached the maximum ply in a game that was still ongoing.
+    /// Verification reached the maximum ply, or the requested cook limit exceeded it.
     MaxPly,
     /// Verification could not obtain a witness move at a node where one move suffices.
     NoWitness,
@@ -159,9 +356,15 @@ pub struct MateProgress {
     visits: u64,
     expanded_nodes: u64,
     elapsed: Duration,
+    stage: Option<(MateStage, u32)>,
 }
 
 impl MateProgress {
+    /// Returns the accepted stage and its ply count, or `None` for periodic progress.
+    pub fn stage(&self) -> Option<(MateStage, u32)> {
+        self.stage
+    }
+
     /// Returns the number of visits charged to the shared visit budget so far.
     pub fn visits(&self) -> u64 {
         self.visits
@@ -184,12 +387,12 @@ impl MateProgress {
 ///
 /// ```
 /// use std::{num::NonZeroU32, sync::atomic::AtomicBool, time::Duration};
-/// use minase::search::mate::{MateSolver, ZeroClock};
+/// use minase::search::mate::{MateGoal, MateSolver, ZeroClock};
 /// use minase_core::{Game, Rules};
 ///
 /// let mut solver = MateSolver::new(1)?;
 /// let result = solver.solve(
-///     &Game::new(Rules::JCSA), 0, NonZeroU32::MIN, &AtomicBool::new(false), &ZeroClock,
+///     &Game::new(Rules::JCSA), MateGoal::Any, 0, NonZeroU32::MIN, &AtomicBool::new(false), &ZeroClock,
 /// )?;
 /// let stats = result.stats();
 /// assert_eq!(stats.visits(), 0);
@@ -290,7 +493,7 @@ impl MateStats {
         self.reuses
     }
 
-    /// Returns the time spent on the initial search.
+    /// Returns the time spent in the core, excluding re-searches during verification.
     pub fn core_duration(&self) -> Duration {
         self.core_duration
     }
@@ -321,6 +524,11 @@ pub struct MateResult {
     core_status: MateCoreStatus,
     verification_status: VerificationStatus,
     moves: Vec<Move>,
+    upper_bound: Option<u32>,
+    upper_bound_moves: Option<Vec<Move>>,
+    shortest: MateShortest,
+    main_line: MateMainLine,
+    cook: MateCook,
     reason: Option<MateReason>,
     failure_key: Option<u64>,
     stats: MateStats,
@@ -342,9 +550,41 @@ impl MateResult {
     }
 
     /// Returns one verified line through the move that ends the game, or an empty slice if no
-    /// mate was verified. The line is not necessarily a shortest mate and may end on a reply.
+    /// mate was verified. With a shortest-mate goal, this is the principal line if restored,
+    /// or the latest upper-bound line otherwise. The line may end on a reply.
     pub fn moves(&self) -> &[Move] {
-        &self.moves
+        match (&self.main_line, &self.upper_bound_moves) {
+            (MateMainLine::Restored, _) | (_, None) => &self.moves,
+            (_, Some(line)) => line,
+        }
+    }
+
+    /// Returns the outcome of restoring the principal mate line.
+    pub fn main_line(&self) -> MateMainLine {
+        self.main_line
+    }
+
+    /// Returns the maximum number of plies in the verified proof, or `None` if no mate was
+    /// verified. This bounds the shortest mate from above and need not equal `moves().len()`.
+    pub fn upper_bound(&self) -> Option<u32> {
+        self.upper_bound
+    }
+
+    /// Returns the outcome of determining the shortest mate length.
+    pub fn shortest(&self) -> MateShortest {
+        self.shortest
+    }
+
+    /// Returns the longest branch of the verified proof giving [`Self::upper_bound`].
+    ///
+    /// This line is collected only for a shortest-mate goal and a verified mate.
+    pub fn upper_bound_moves(&self) -> Option<&[Move]> {
+        self.upper_bound_moves.as_deref()
+    }
+
+    /// Returns the cook search result for the restored principal line.
+    pub fn cook(&self) -> &MateCook {
+        &self.cook
     }
 
     /// Returns whether verification passed, was rejected, was incomplete, or did not start.
@@ -422,13 +662,13 @@ impl MateSolver {
     ///
     /// ```
     /// use std::{num::NonZeroU32, sync::atomic::AtomicBool};
-    /// use minase::search::{MAX_PLY, mate::{MateSolveError, MateSolver, ZeroClock}};
+    /// use minase::search::{MAX_PLY, mate::{MateGoal, MateSolveError, MateSolver, ZeroClock}};
     /// use minase_core::{Game, Rules};
     ///
     /// let mut solver = MateSolver::new(1)?;
     /// let max_ply = NonZeroU32::new(MAX_PLY + 1).unwrap();
     /// let result = solver.solve(
-    ///     &Game::new(Rules::JCSA), 100, max_ply, &AtomicBool::new(false), &ZeroClock,
+    ///     &Game::new(Rules::JCSA), MateGoal::Any, 100, max_ply, &AtomicBool::new(false), &ZeroClock,
     /// );
     /// assert_eq!(result.unwrap_err(), MateSolveError::MaxPlyExceeded { max_ply: MAX_PLY + 1 });
     /// # Ok::<(), Box<dyn std::error::Error>>(())
@@ -436,12 +676,13 @@ impl MateSolver {
     pub fn solve(
         &mut self,
         game: &Game,
+        goal: MateGoal,
         node_budget: u64,
         max_ply: NonZeroU32,
         stop: &AtomicBool,
         clock: &dyn SearchClock,
     ) -> Result<MateResult, MateSolveError> {
-        self.solve_with_callbacks(game, node_budget, max_ply, stop, clock, None, None)
+        self.solve_with_callbacks(game, goal, node_budget, max_ply, stop, clock, None, None)
     }
 
     /// Searches from the current position without changing the input game.
@@ -452,8 +693,11 @@ impl MateSolver {
     /// already known core conclusion. The solver does not impose its own time limit.
     ///
     /// `on_poll` receives the current ply every 4,096 visits. The caller can use it to regain
-    /// control or check a deadline and set `stop`. `on_progress` receives a snapshot every
-    /// 65,536 visits. Both use the same combined visit count. The clock must be monotonic;
+    /// control or check a deadline and set `stop`. For goals other than [`MateGoal::Any`],
+    /// it also polls before accepting a conclusion, passing its proposed or current length
+    /// (zero for a verified no-mate result). A stop at that point discards only the new conclusion.
+    /// `on_progress` receives a snapshot every 65,536 visits and when a [`MateStage`] is accepted.
+    /// Both callbacks use the same combined visit count. The clock must be monotonic;
     /// use [`ZeroClock`] if timing is not needed.
     ///
     /// # Errors
@@ -465,7 +709,7 @@ impl MateSolver {
     ///
     /// ```
     /// use std::{num::NonZeroU32, sync::atomic::AtomicBool};
-    /// use minase::search::mate::{MateProgress, MateReason, MateSolver, ZeroClock};
+    /// use minase::search::mate::{MateGoal, MateProgress, MateReason, MateSolver, ZeroClock};
     /// use minase_core::{Game, Rules};
     ///
     /// let game = Game::new(Rules::JCSA);
@@ -475,7 +719,7 @@ impl MateSolver {
     ///     println!("{} visits, {} expanded in {:?}", p.visits(), p.expanded_nodes(), p.elapsed());
     /// };
     /// let result = solver.solve_with_callbacks(
-    ///     &game, 0, NonZeroU32::MIN, &stop, &ZeroClock, Some(&mut progress), None,
+    ///     &game, MateGoal::Any, 0, NonZeroU32::MIN, &stop, &ZeroClock, Some(&mut progress), None,
     /// )?;
     /// assert_eq!(result.reason(), Some(MateReason::NodeBudget));
     /// # Ok::<(), Box<dyn std::error::Error>>(())
@@ -487,6 +731,7 @@ impl MateSolver {
     pub fn solve_with_callbacks(
         &mut self,
         game: &Game,
+        goal: MateGoal,
         node_budget: u64,
         max_ply: NonZeroU32,
         stop: &AtomicBool,
@@ -506,6 +751,7 @@ impl MateSolver {
             on_poll,
         };
         let attacker = game.position().side_to_move();
+        let root_history_len = game.repetition_key_history().len();
         let mut adviser = Dfpn::new(&mut self.table, attacker, game.rules().moves);
         let max_ply = max_ply.get();
         let core_started = clock.elapsed();
@@ -515,67 +761,583 @@ impl MateSolver {
                 attacker,
                 ply: 0,
                 max_ply,
-                root_history_len: game.repetition_key_history().len(),
+                root_history_len,
                 expand_root: false,
+                bounded: false,
             },
             &mut work,
         );
         work.stats.core_duration = clock.elapsed().saturating_sub(core_started);
-        let (core_status, verification_status, moves, reason, failure_key) = match report {
-            Err(reason) => (
-                MateCoreStatus::Unknown,
-                VerificationStatus::NotStarted,
-                Vec::new(),
-                Some(reason),
-                None,
-            ),
-            Ok(report) => {
-                let claim = report
-                    .claim()
-                    .expect("unbounded root thresholds require a claim");
-                let core_status = match claim {
-                    Claim::Proof => MateCoreStatus::Mate(
-                        report.first_move.expect("a root proof has a first move"),
-                    ),
-                    Claim::Disproof => MateCoreStatus::NoMate,
-                };
-                let verification = verify(
-                    &mut self.reuse,
-                    game,
-                    claim,
-                    max_ply,
-                    report.used_max_ply_cutoff(),
-                    &mut work,
-                    &mut adviser,
-                    report.first_move,
-                );
-                let (status, moves, reason, key) = match verification {
-                    Verification::Passed(moves) => (VerificationStatus::Passed, moves, None, None),
-                    Verification::Rejected(failure) => (
-                        VerificationStatus::Rejected,
-                        Vec::new(),
-                        Some(failure.reason),
-                        Some(failure.key),
-                    ),
-                    Verification::Incomplete(failure) => (
-                        VerificationStatus::Incomplete,
-                        Vec::new(),
-                        Some(failure.reason),
-                        Some(failure.key),
-                    ),
-                };
-                (core_status, status, moves, reason, key)
-            }
-        };
-        work.stats.total_duration = clock.elapsed().saturating_sub(started);
-        Ok(MateResult {
+        let mut verified_root_move = None;
+        let (core_status, verification_status, moves, upper_bound, reason, failure_key) =
+            match report {
+                Err(reason) => (
+                    MateCoreStatus::Unknown,
+                    VerificationStatus::NotStarted,
+                    Vec::new(),
+                    None,
+                    Some(reason),
+                    None,
+                ),
+                Ok(report) => {
+                    let claim = report
+                        .claim()
+                        .expect("unbounded root thresholds require a claim");
+                    let core_status = match claim {
+                        Claim::Proof => MateCoreStatus::Mate(
+                            report.first_move.expect("a root proof has a first move"),
+                        ),
+                        Claim::Disproof => MateCoreStatus::NoMate,
+                    };
+                    let collect_upper_bound_line = goal != MateGoal::Any && claim == Claim::Proof;
+                    let verification = verify(
+                        &mut self.reuse,
+                        VerifyRequest {
+                            game,
+                            attacker,
+                            claim: match claim {
+                                Claim::Proof => VerifyClaim::UnboundedProof,
+                                Claim::Disproof => VerifyClaim::UnboundedDisproof,
+                            },
+                            max_ply,
+                            used_max_ply_cutoff: report.used_max_ply_cutoff(),
+                            root_history_len,
+                            collect_upper_bound_line,
+                            prefer_escaping_reply: false,
+                            root_witness: report.first_move,
+                        },
+                        &mut work,
+                        &mut adviser,
+                    );
+                    let (status, moves, upper_bound, reason, key) = match verification {
+                        Verification::Passed(verified)
+                            if goal != MateGoal::Any
+                                && !work.accept(
+                                    verified.height,
+                                    (claim == Claim::Proof).then_some(MateStage::Exists),
+                                ) =>
+                        {
+                            (
+                                VerificationStatus::Incomplete,
+                                Vec::new(),
+                                None,
+                                Some(MateReason::Stopped),
+                                None,
+                            )
+                        }
+                        Verification::Passed(verified) => {
+                            verified_root_move = verified.root_move;
+                            (
+                                VerificationStatus::Passed,
+                                if collect_upper_bound_line {
+                                    verified.upper_bound_line
+                                } else {
+                                    verified.moves
+                                },
+                                (claim == Claim::Proof).then_some(verified.height),
+                                None,
+                                None,
+                            )
+                        }
+                        Verification::Rejected(failure) => (
+                            VerificationStatus::Rejected,
+                            Vec::new(),
+                            None,
+                            Some(failure.reason),
+                            Some(failure.key),
+                        ),
+                        Verification::Incomplete(failure) => (
+                            VerificationStatus::Incomplete,
+                            Vec::new(),
+                            None,
+                            Some(failure.reason),
+                            Some(failure.key),
+                        ),
+                    };
+                    (core_status, status, moves, upper_bound, reason, key)
+                }
+            };
+        let mut result = MateResult {
             core_status,
             verification_status,
             moves,
+            upper_bound,
+            upper_bound_moves: None,
+            shortest: MateShortest::NotRequested,
+            main_line: MateMainLine::NotRequested,
+            cook: MateCook::NotRequested,
             reason,
             failure_key,
             stats: work.stats,
-        })
+        };
+        if goal != MateGoal::Any
+            && let Some(upper_bound) = upper_bound
+        {
+            result.upper_bound_moves = Some(std::mem::take(&mut result.moves));
+            let mut root_move = verified_root_move.expect("the verified root proof has a move");
+            let query = InternalQuery {
+                game,
+                attacker,
+                limit: upper_bound - 1,
+                root_history_len,
+                prefer_escaping_reply: false,
+            };
+            result.shortest = tighten_shortest(
+                query,
+                &mut result,
+                &mut root_move,
+                &mut self.reuse,
+                &mut work,
+                &mut adviser,
+            );
+            if let MateShortest::Exact(n) = result.shortest {
+                result.main_line = match restore_line(
+                    InternalQuery { limit: n, ..query },
+                    Some(root_move),
+                    &mut self.reuse,
+                    &mut work,
+                    &mut adviser,
+                ) {
+                    Ok(line) if work.accept(n, Some(MateStage::MainLine)) => {
+                        result.moves = line;
+                        MateMainLine::Restored
+                    }
+                    Ok(_) => MateMainLine::UpperBound(MateReason::Stopped),
+                    Err(reason) => MateMainLine::UpperBound(reason),
+                };
+            }
+            if let MateGoal::ShortestAndCooks(scope) = goal {
+                result.cook = match (result.shortest, result.main_line) {
+                    (MateShortest::UpperBound(reason), _)
+                    | (_, MateMainLine::UpperBound(reason)) => MateCook::Unstarted(reason),
+                    (MateShortest::Exact(n), MateMainLine::Restored) => check_cooks(
+                        InternalQuery { limit: n, ..query },
+                        &result.moves,
+                        scope,
+                        max_ply,
+                        &mut self.reuse,
+                        &mut work,
+                        &mut adviser,
+                    ),
+                    _ => unreachable!("an accepted mate was passed to the shortest search"),
+                };
+            }
+        }
+        work.stats.total_duration = clock.elapsed().saturating_sub(started);
+        result.stats = work.stats;
+        Ok(result)
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum InternalAnswer {
+    Mate {
+        first_move: Option<Move>,
+        upper_bound: u32,
+        upper_bound_line: Vec<Move>,
+    },
+    NoMate {
+        reply: Option<Move>,
+    },
+    Unknown(MateReason),
+}
+
+#[derive(Clone, Copy)]
+struct InternalQuery<'a> {
+    game: &'a Game,
+    attacker: Color,
+    limit: u32,
+    root_history_len: usize,
+    prefer_escaping_reply: bool,
+}
+
+fn tighten_shortest(
+    mut query: InternalQuery<'_>,
+    result: &mut MateResult,
+    root_move: &mut Move,
+    reuse: &mut ReuseTable,
+    work: &mut Work<'_, '_, '_>,
+    adviser: &mut Dfpn<'_>,
+) -> MateShortest {
+    while query.limit != 0 {
+        match query_bounded(query, reuse, work, adviser) {
+            InternalAnswer::Mate {
+                first_move: Some(mv),
+                upper_bound,
+                upper_bound_line,
+            } => {
+                if !work.accept(upper_bound, Some(MateStage::UpperBound)) {
+                    return MateShortest::UpperBound(MateReason::Stopped);
+                }
+                debug_assert!((1..=query.limit).contains(&upper_bound));
+                result.upper_bound = Some(upper_bound);
+                result.upper_bound_moves = Some(upper_bound_line);
+                *root_move = mv;
+                query.limit = upper_bound - 1;
+            }
+            InternalAnswer::NoMate { .. } => {
+                return if work.accept(query.limit + 1, Some(MateStage::Shortest)) {
+                    MateShortest::Exact(query.limit + 1)
+                } else {
+                    MateShortest::UpperBound(MateReason::Stopped)
+                };
+            }
+            InternalAnswer::Unknown(reason) => return MateShortest::UpperBound(reason),
+            InternalAnswer::Mate {
+                first_move: None, ..
+            } => {
+                return MateShortest::UpperBound(work.contradiction());
+            }
+        }
+    }
+    if work.accept(1, Some(MateStage::Shortest)) {
+        MateShortest::Exact(1)
+    } else {
+        MateShortest::UpperBound(MateReason::Stopped)
+    }
+}
+
+fn restore_line(
+    query: InternalQuery<'_>,
+    mut root_move: Option<Move>,
+    reuse: &mut ReuseTable,
+    work: &mut Work<'_, '_, '_>,
+    adviser: &mut Dfpn<'_>,
+) -> Result<Vec<Move>, MateReason> {
+    let n = query.limit;
+    let mut current = query.game.clone();
+    let mut line = Vec::with_capacity(n as usize);
+    for remaining in (1..=n).rev() {
+        let attacking = current.position().side_to_move() == query.attacker;
+        let mv = if let Some(mv) = root_move.take() {
+            mv
+        } else if !attacking && remaining == 1 {
+            *current
+                .legal_moves()
+                .first()
+                .ok_or_else(|| work.contradiction())?
+        } else {
+            let answer = query_bounded(
+                InternalQuery {
+                    game: &current,
+                    limit: remaining - u32::from(!attacking),
+                    prefer_escaping_reply: !attacking && remaining == 2,
+                    ..query
+                },
+                reuse,
+                work,
+                adviser,
+            );
+            match answer {
+                InternalAnswer::Mate {
+                    first_move: Some(mv),
+                    ..
+                } if attacking => mv,
+                InternalAnswer::NoMate { reply: Some(mv) } if !attacking => mv,
+                InternalAnswer::Unknown(reason) => return Err(reason),
+                _ => return Err(work.contradiction()),
+            }
+        };
+        let status = current.play(mv).map_err(|_| work.contradiction())?;
+        line.push(mv);
+        if let GameStatus::Finished(result) = status {
+            if remaining != 1
+                || !matches!(result, GameResult::Win { winner, .. } if winner == query.attacker)
+            {
+                return Err(work.contradiction());
+            }
+            return Ok(line);
+        }
+    }
+    Err(work.contradiction())
+}
+
+fn check_cooks(
+    query: InternalQuery<'_>,
+    main_line: &[Move],
+    scope: MateCookScope,
+    max_ply: u32,
+    reuse: &mut ReuseTable,
+    work: &mut Work<'_, '_, '_>,
+    adviser: &mut Dfpn<'_>,
+) -> MateCook {
+    let n = query.limit;
+    let limit = n + u32::from(scope.extra_plies);
+    let final_move_counted = scope.count_final_move || n == 1;
+    let unknown = |reason| MateCook::Unknown {
+        limit,
+        final_move_counted,
+        reason,
+    };
+    if limit > max_ply {
+        return unknown(MateReason::MaxPly);
+    }
+
+    let mut turns = Vec::new();
+    let mut current = query.game.clone();
+    for (p, &mv) in (0..n).zip(main_line) {
+        if current.position().side_to_move() == query.attacker
+            && !(p + 1 == n && scope.extra_plies == 0 && !final_move_counted)
+        {
+            turns.push((p, current.clone(), mv));
+        }
+        if current.play(mv).is_err() {
+            return unknown(work.contradiction());
+        }
+    }
+
+    let generator = MoveGenerator::new(query.game.rules().moves);
+    let mut unknown_reason = None;
+    for (p, game, main_move) in turns.into_iter().rev() {
+        let position = game.position();
+        let mut checks = CheckContext::default();
+        for mv in game.legal_moves() {
+            if mv == main_move
+                || !(captures_last_royal(position, mv)
+                    || checks.gives_check(position, &generator, mv))
+            {
+                continue;
+            }
+            let mut after = game.clone();
+            let (line_status, suffix) = match after.play(mv) {
+                Err(_) => return unknown(work.contradiction()),
+                Ok(GameStatus::Finished(GameResult::Win { winner, .. }))
+                    if winner == query.attacker =>
+                {
+                    if p + 1 != n {
+                        return unknown(work.contradiction());
+                    }
+                    if !final_move_counted {
+                        continue;
+                    }
+                    if !work.accept(n, Some(MateStage::Cooks)) {
+                        return unknown(MateReason::Stopped);
+                    }
+                    (MateCookLine::Restored, Vec::new())
+                }
+                Ok(GameStatus::Finished(_)) => continue,
+                Ok(GameStatus::Ongoing) => {
+                    let child = InternalQuery {
+                        game: &after,
+                        limit: limit - p - 1,
+                        ..query
+                    };
+                    match query_bounded(child, reuse, work, adviser) {
+                        InternalAnswer::NoMate { .. } => continue,
+                        InternalAnswer::Unknown(
+                            reason @ (MateReason::Stopped | MateReason::NodeBudget),
+                        ) => {
+                            return unknown(reason);
+                        }
+                        InternalAnswer::Unknown(reason) => {
+                            if unknown_reason.is_none_or(|old| priority(reason) > priority(old)) {
+                                unknown_reason = Some(reason);
+                            }
+                            continue;
+                        }
+                        InternalAnswer::Mate {
+                            upper_bound,
+                            upper_bound_line,
+                            ..
+                        } => {
+                            let lower = (n - p - 1).max(1);
+                            if !(lower..=child.limit).contains(&upper_bound) {
+                                return unknown(work.contradiction());
+                            }
+                            if !work.accept(n, Some(MateStage::Cooks)) {
+                                return unknown(MateReason::Stopped);
+                            }
+                            complete_cook(
+                                InternalQuery {
+                                    limit: upper_bound,
+                                    ..child
+                                },
+                                lower,
+                                upper_bound_line,
+                                reuse,
+                                work,
+                                adviser,
+                            )
+                        }
+                    }
+                }
+            };
+            let prefix = &main_line[..p as usize];
+            let mut moves = Vec::with_capacity(prefix.len() + 1 + suffix.len());
+            moves.extend_from_slice(prefix);
+            moves.push(mv);
+            moves.extend(suffix);
+            return MateCook::Found(MateCookFound {
+                limit,
+                final_move_counted,
+                ply: p,
+                line_status,
+                moves,
+            });
+        }
+    }
+
+    if let Some(reason) = unknown_reason {
+        unknown(reason)
+    } else if work.accept(n, Some(MateStage::Cooks)) {
+        MateCook::None {
+            limit,
+            final_move_counted,
+        }
+    } else {
+        unknown(MateReason::Stopped)
+    }
+}
+
+fn complete_cook(
+    mut query: InternalQuery<'_>,
+    lower: u32,
+    mut line: Vec<Move>,
+    reuse: &mut ReuseTable,
+    work: &mut Work<'_, '_, '_>,
+    adviser: &mut Dfpn<'_>,
+) -> (MateCookLine, Vec<Move>) {
+    while query.limit > lower {
+        match query_bounded(
+            InternalQuery {
+                limit: query.limit - 1,
+                ..query
+            },
+            reuse,
+            work,
+            adviser,
+        ) {
+            InternalAnswer::Mate {
+                upper_bound,
+                upper_bound_line,
+                ..
+            } => {
+                if !(lower..query.limit).contains(&upper_bound) {
+                    return (MateCookLine::UpperBound(work.contradiction()), line);
+                }
+                if !work.accept(upper_bound, None) {
+                    return (MateCookLine::UpperBound(MateReason::Stopped), line);
+                }
+                query.limit = upper_bound;
+                line = upper_bound_line;
+            }
+            InternalAnswer::NoMate { .. } => {
+                if !work.accept(query.limit, None) {
+                    return (MateCookLine::UpperBound(MateReason::Stopped), line);
+                }
+                break;
+            }
+            InternalAnswer::Unknown(reason) => return (MateCookLine::UpperBound(reason), line),
+        }
+    }
+    match restore_line(query, None, reuse, work, adviser) {
+        Ok(restored) if work.accept(query.limit, None) => (MateCookLine::Restored, restored),
+        Ok(_) => (
+            MateCookLine::ExactLengthUpperBoundLine(MateReason::Stopped),
+            line,
+        ),
+        Err(reason) => (MateCookLine::ExactLengthUpperBoundLine(reason), line),
+    }
+}
+
+fn query_bounded(
+    query: InternalQuery<'_>,
+    reuse: &mut ReuseTable,
+    work: &mut Work<'_, '_, '_>,
+    adviser: &mut Dfpn<'_>,
+) -> InternalAnswer {
+    adviser.enter_bounded();
+    query_internal(query, reuse, work, adviser, |adviser, request, work| {
+        let report = adviser.search(request, work)?;
+        let claim = report.claim().expect("root thresholds require a claim");
+        Ok((claim, report.first_move, report.used_max_ply_cutoff()))
+    })
+}
+
+fn query_internal<A: Advice>(
+    query: InternalQuery<'_>,
+    reuse: &mut ReuseTable,
+    work: &mut Work<'_, '_, '_>,
+    advice: &mut A,
+    propose: impl FnOnce(
+        &mut A,
+        Research<'_>,
+        &mut Work<'_, '_, '_>,
+    ) -> Result<(Claim, Option<Move>, bool), MateReason>,
+) -> InternalAnswer {
+    let InternalQuery {
+        game,
+        attacker,
+        limit,
+        root_history_len,
+        prefer_escaping_reply,
+    } = query;
+    if let Some(result) = game.result() {
+        return if matches!(result, GameResult::Win { winner, .. } if winner == attacker) {
+            InternalAnswer::Mate {
+                first_move: None,
+                upper_bound: 0,
+                upper_bound_line: Vec::new(),
+            }
+        } else {
+            InternalAnswer::NoMate { reply: None }
+        };
+    }
+    if limit == 0 {
+        return InternalAnswer::NoMate { reply: None };
+    }
+    let core_started = work.clock.elapsed();
+    let candidate = propose(
+        advice,
+        Research {
+            game,
+            attacker,
+            ply: 0,
+            max_ply: limit,
+            root_history_len,
+            expand_root: true,
+            bounded: true,
+        },
+        work,
+    );
+    work.stats.core_duration += work.clock.elapsed().saturating_sub(core_started);
+    let (claim, root_witness, used_max_ply_cutoff) = match candidate {
+        Ok(candidate) => candidate,
+        Err(reason) => return InternalAnswer::Unknown(reason),
+    };
+    let verification = verify(
+        reuse,
+        VerifyRequest {
+            game,
+            attacker,
+            claim: match claim {
+                Claim::Proof => VerifyClaim::BoundedProof,
+                Claim::Disproof => VerifyClaim::BoundedDisproof,
+            },
+            max_ply: limit,
+            used_max_ply_cutoff,
+            root_history_len,
+            collect_upper_bound_line: claim == Claim::Proof,
+            prefer_escaping_reply,
+            root_witness,
+        },
+        work,
+        advice,
+    );
+    match verification {
+        Verification::Passed(verified) => match claim {
+            Claim::Proof => InternalAnswer::Mate {
+                first_move: verified.root_move,
+                upper_bound: verified.height,
+                upper_bound_line: verified.upper_bound_line,
+            },
+            Claim::Disproof => InternalAnswer::NoMate {
+                reply: verified.root_move,
+            },
+        },
+        Verification::Rejected(failure) | Verification::Incomplete(failure) => {
+            InternalAnswer::Unknown(failure.reason)
+        }
     }
 }
 

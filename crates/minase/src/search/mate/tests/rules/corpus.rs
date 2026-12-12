@@ -90,7 +90,7 @@ fn recorded_endgame_conclusions_agree_with_the_reference_under_table_collisions(
         assert_eq!(evidence, fixture.expected, "{}", fixture.source);
         let run = |solver: &mut MateSolver| {
             solver
-                .solve(&game, 20_000, depth, &RUNNING, &ZeroClock)
+                .solve(&game, MateGoal::Any, 20_000, depth, &RUNNING, &ZeroClock)
                 .unwrap()
         };
         let reused = run(&mut small);
