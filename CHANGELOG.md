@@ -1,3 +1,34 @@
+## v3.4.0 (2026-12-12)
+
+minase 3.4.0 adds a mate search: `go mate` now runs a check-only df-pn search and answers `checkmate` only after an independent verifier has replayed the result, instead of answering `checkmate notimplemented`.
+The new options `MateGoal`, `MateCookExtraPlies`, and `MateCookFinalMove` make it determine the shortest mate length, restore the principal line, and inspect cooks; on 86 held-out mate problems with 5 minutes each, it settled the shortest length for 85 and decided the cook inspection for 82.
+Alpha-beta search, PV-MCTS, and evaluation are unchanged, and the fixed-position `bench` gives the same search results as 3.3.0. The library gains the `MateSolver` API and the `IdleAction::StartMate` variant, and the engine now depends on minase-core 0.5.0.
+
+### Features
+
+- **search:** Add mate solver public API skeleton and share royal helpers
+- **search:** Implement mate verifier, reference search, and rule tests
+- **search:** Implement iterative df-pn mate solver and transposition table
+- **usi:** Implement USI go mate across threaded and local sessions (**breaking**)
+- **search:** Widen df-pn child thresholds and store solved heights
+- **search:** Order mate verification by height and re-search per node (**breaking**)
+- **search:** Support two defending royals in mate search (**breaking**)
+- **search:** Reuse verified mate subtrees under R1 repetition bounds (**breaking**)
+- **search:** Close ancestor back-edges in root-only R1 mate disproof verification
+- **search:** Track proof upper bounds and verify bounded mate disproofs
+- **search:** Determine shortest mate length with bounded dual-key df-pn (**breaking**)
+- **search,usi:** Restore principal mate lines and report shortest-mate stages
+- **search,usi:** Inspect cooks along principal mate lines
+
+### Bug fixes
+
+- **mate:** Accept mate problems without an attacking royal (**breaking**)
+- **search:** Run stage-3 witness recovery after failed known moves
+
+### Performance
+
+- **search:** Monomorphize df-pn search over bounded mode
+
 ## v3.3.0 (2026-12-10)
 
 minase 3.3.0 speeds up PV-MCTS on the GPU: it looks up the NN output cache while collecting leaves, keeps collecting after collisions, and overlaps inference with collecting the next batch.
