@@ -9,6 +9,32 @@
 //! Use the verified status when acting on a result. The core's status is based on an
 //! approximation of the game rules and may differ from the verified status.
 //!
+//! Choose a [`MateGoal`] to control how much the solver establishes:
+//!
+//! - [`MateGoal::Any`] stops after verifying one mate or a disproof. Its returned line
+//!   need not represent the shortest mate length.
+//! - [`MateGoal::Shortest`] seeks to prove the shortest mate length by ruling out
+//!   shorter mates, then restores a principal line on which the attacker mates as
+//!   quickly as possible and the defender delays mate as long as possible. The length
+//!   counts both sides' moves up to and including the move on which the referee
+//!   adjudicates the attacker's win.
+//! - [`MateGoal::ShortestAndCooks`] also checks for alternative mating moves (cooks)
+//!   on the attacker's turns along that principal line.
+//!
+//! For either shortest-mate goal, once the first mate is accepted the result retains
+//! the latest verified [`MateResult::upper_bound`] and a line of exactly that length
+//! ([`MateResult::upper_bound_moves`]), even if the shortest length remains unconfirmed
+//! or the principal line cannot be restored. [`MateResult::moves`] returns the
+//! principal line if restored, or the upper-bound line otherwise. The progress
+//! callback reports accepted stages through [`MateProgress::stage`].
+//!
+//! A cook search uses [`MateCookScope`] to set its scope. [`MateCook::None`] rules out
+//! cooks only along the returned principal line and within that scope. It does not rule
+//! out mates longer than `N + extra_plies` from the root (where `N` is the shortest mate
+//! length), cooks after other equally long defensive replies, or immediate wins on the
+//! final attacking turn that were excluded by the scope. In a one-ply mate, alternative
+//! final moves always count.
+//!
 //! The solver does not require an evaluation function or the `native` Cargo feature.
 //!
 //! The core uses depth-first proof-number search. Verification checks proofs and disproofs
@@ -19,12 +45,16 @@
 //!
 //! # Example
 //!
-//! Reuse the solver to verify a royal capture and then rule out a mate between distant kings:
+//! Reuse the solver to verify a royal capture, rule out a mate between distant kings,
+//! and check the capture position for the shortest mate and alternative attacks:
 //!
 //! ```
 //! use std::num::NonZeroU32;
 //! use std::sync::atomic::AtomicBool;
-//! use minase::search::mate::{MateGoal, MateSolver, MateStatus, ZeroClock};
+//! use minase::search::mate::{
+//!     MateCook, MateCookScope, MateGoal, MateMainLine, MateShortest, MateSolver, MateStatus,
+//!     ZeroClock,
+//! };
 //! use minase_core::{Game, Rules, notation::sfen::parse_extended_sfen};
 //!
 //! let rules = Rules::LISHOGI;
@@ -43,6 +73,18 @@
 //! let result = solver.solve(&distant_kings, MateGoal::Any, 100, NonZeroU32::MIN, &stop, &ZeroClock)?;
 //! assert_eq!(result.verified_status(), MateStatus::NoMate);
 //! assert!(result.moves().is_empty());
+//!
+//! let result = solver.solve(&capture, MateGoal::Shortest, 100, NonZeroU32::MIN, &stop, &ZeroClock)?;
+//! assert_eq!(result.shortest(), MateShortest::Exact(1));
+//! assert_eq!(result.main_line(), MateMainLine::Restored);
+//!
+//! let goal = MateGoal::ShortestAndCooks(MateCookScope {
+//!     extra_plies: 0,
+//!     count_final_move: false,
+//! });
+//! let result = solver.solve(&capture, goal, 100, NonZeroU32::MIN, &stop, &ZeroClock)?;
+//! // The rook can capture with or without promotion, so this one-ply mate has a cook.
+//! assert!(matches!(result.cook(), MateCook::Found(_)));
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
@@ -52,6 +94,7 @@
 // docs/adr/verify-mate-trees-in-height-order-with-single-node-research-and-r1-subtree-reuse.md
 // docs/adr/close-back-edges-in-r1-root-only-disproof-verification-with-return-depth-bounds.md
 // docs/adr/expose-iterative-mate-search-across-native-and-wasm-usi-behind-isready.md
+// docs/adr/determine-shortest-mate-and-cooks-with-bounded-dual-key-df-pn-and-verified-stepwise-restoration.md
 mod dfpn;
 mod error;
 mod reuse;
