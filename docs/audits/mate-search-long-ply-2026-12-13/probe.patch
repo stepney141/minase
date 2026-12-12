@@ -1,0 +1,328 @@
+--- a/crates/minase/src/search/mate/mod.rs
++++ b/crates/minase/src/search/mate/mod.rs
+@@ -97,6 +97,7 @@
+ // docs/adr/determine-shortest-mate-and-cooks-with-bounded-dual-key-df-pn-and-verified-stepwise-restoration.md
+ mod dfpn;
+ mod error;
++pub(crate) mod probe;
+ mod reuse;
+ mod tt;
+ mod verifier;
+@@ -959,7 +960,11 @@
+     work: &mut Work<'_, '_, '_>,
+     adviser: &mut Dfpn<'_>,
+ ) -> MateShortest {
++    let mut iteration = 0;
+     while query.limit != 0 {
++        probe::TAG.store(2, std::sync::atomic::Ordering::Relaxed);
++        probe::DEPTH.store(iteration, std::sync::atomic::Ordering::Relaxed);
++        iteration += 1;
+         match query_bounded(query, reuse, work, adviser) {
+             InternalAnswer::Mate {
+                 first_move: Some(mv),
+@@ -1017,6 +1022,8 @@
+                 .first()
+                 .ok_or_else(|| work.contradiction())?
+         } else {
++            probe::TAG.store(3, std::sync::atomic::Ordering::Relaxed);
++            probe::DEPTH.store(u64::from(n - remaining), std::sync::atomic::Ordering::Relaxed);
+             let answer = query_bounded(
+                 InternalQuery {
+                     game: &current,
+@@ -1122,6 +1129,8 @@
+                         limit: limit - p - 1,
+                         ..query
+                     };
++                    probe::TAG.store(4, std::sync::atomic::Ordering::Relaxed);
++                    probe::DEPTH.store(u64::from(p), std::sync::atomic::Ordering::Relaxed);
+                     match query_bounded(child, reuse, work, adviser) {
+                         InternalAnswer::NoMate { .. } => continue,
+                         InternalAnswer::Unknown(
+@@ -1286,6 +1295,8 @@
+     if limit == 0 {
+         return InternalAnswer::NoMate { reply: None };
+     }
++    let probe_before = (work.stats, probe::snapshot());
++    let probe_attacking = game.position().side_to_move() == attacker;
+     let core_started = work.clock.elapsed();
+     let candidate = propose(
+         advice,
+@@ -1303,8 +1314,12 @@
+     work.stats.core_duration += work.clock.elapsed().saturating_sub(core_started);
+     let (claim, root_witness, used_max_ply_cutoff) = match candidate {
+         Ok(candidate) => candidate,
+-        Err(reason) => return InternalAnswer::Unknown(reason),
++        Err(reason) => {
++            probe_line("core-interrupted", limit, probe_attacking, &probe_before, &probe_before.0, work);
++            return InternalAnswer::Unknown(reason);
++        }
+     };
++    let probe_core = work.stats;
+     let verification = verify(
+         reuse,
+         VerifyRequest {
+@@ -1324,6 +1339,19 @@
+         work,
+         advice,
+     );
++    probe_line(
++        match (&verification, claim) {
++            (Verification::Passed(_), Claim::Proof) => "mate",
++            (Verification::Passed(_), Claim::Disproof) => "nomate",
++            (Verification::Rejected(_), _) => "rejected",
++            (Verification::Incomplete(_), _) => "verify-incomplete",
++        },
++        limit,
++        probe_attacking,
++        &probe_before,
++        &probe_core,
++        work,
++    );
+     match verification {
+         Verification::Passed(verified) => match claim {
+             Claim::Proof => InternalAnswer::Mate {
+@@ -1341,6 +1369,49 @@
+     }
+ }
+ 
++fn probe_line(
++    outcome: &str,
++    limit: u32,
++    attacking: bool,
++    before: &(MateStats, [u64; 9]),
++    core: &MateStats,
++    work: &Work<'_, '_, '_>,
++) {
++    let (b, pb) = before;
++    let a = &work.stats;
++    let pa = probe::snapshot();
++    let d = |i: usize| pa[i] - pb[i];
++    eprintln!(
++        "probe-query tag={} depth={} side={} limit={} outcome={} visits={} core_visits={} nodes={} core_nodes={} research_nodes={} researches={} verifier={} core_us={} verify_us={} research_us={} rep_drop_proof={} rep_drop_disproof={} cutoff_store={} indep_store={} one_nodes={} known_nodes={} dup_within={} seen_before={} saturated={} total_visits={} {}",
++        probe::get(&probe::TAG),
++        probe::get(&probe::DEPTH),
++        if attacking { "attacker" } else { "defender" },
++        limit,
++        outcome,
++        a.visits - b.visits,
++        core.visits - b.visits,
++        a.expanded_nodes - b.expanded_nodes,
++        core.expanded_nodes - b.expanded_nodes,
++        a.research_nodes - b.research_nodes,
++        a.researches - b.researches,
++        a.verifier_positions - b.verifier_positions,
++        (a.core_duration - b.core_duration).as_micros(),
++        (a.verify_duration - b.verify_duration).as_micros(),
++        (a.research_duration - b.research_duration).as_micros(),
++        d(0),
++        d(1),
++        d(2),
++        d(3),
++        d(4),
++        d(5),
++        d(6),
++        d(7),
++        d(8),
++        a.visits,
++        probe::extra(),
++    );
++}
++
+ fn entry_count(size_mib: usize) -> Result<usize, MateSolverError> {
+     if size_mib == 0 {
+         return Err(MateSolverError::Empty);
+--- a/crates/minase/src/search/mate/dfpn.rs
++++ b/crates/minase/src/search/mate/dfpn.rs
+@@ -252,6 +252,13 @@
+         if !BOUNDED {
+             value.store(key, table, work);
+         } else if ply != 0 {
++            match (value.numbers.claim(), value.dependencies.repetition, value.dependencies.cutoff) {
++                (Some(Claim::Proof), true, _) => super::probe::bump(&super::probe::REP_DROP_PROOF),
++                (Some(Claim::Disproof), true, _) => super::probe::bump(&super::probe::REP_DROP_DISPROOF),
++                (Some(Claim::Disproof), false, true) => super::probe::bump(&super::probe::CUTOFF_STORE),
++                (Some(_), false, _) => super::probe::bump(&super::probe::INDEP_STORE),
++                (None, _, _) => {}
++            }
+             work.stats.store_failures += u64::from(table.store_bounded(
+                 key,
+                 self.max_ply - ply,
+--- a/crates/minase/src/search/mate/verifier.rs
++++ b/crates/minase/src/search/mate/verifier.rs
+@@ -363,6 +363,7 @@
+     one_suffices: bool,
+     line_prefix: Option<usize>,
+     has_repeat_on_stack: bool,
++    probe_repeat: bool,
+     has_key_overlap_on_stack: bool,
+     passing_children: Option<Pass>,
+     // The table's witness follows recorded heights, not the current replay.
+@@ -471,7 +472,9 @@
+                             .filter(|&(claim, _)| claim == tree.claim.advice_claim())
+                             .map(|(_, height)| height);
+                     }
++                    super::probe::bump(&super::probe::ONE_NODES);
+                     self.stage = if rest.iter().any(|c| c.height.is_some()) {
++                        super::probe::bump(&super::probe::KNOWN_NODES);
+                         rest.sort_by_key(|c| (c.height.is_none(), c.height));
+                         Stage::Known
+                     } else {
+@@ -668,6 +671,7 @@
+             rejection: None,
+             incomplete: None,
+             has_repeat_on_stack: false,
++            probe_repeat: false,
+             has_key_overlap_on_stack: false,
+             passing_children: Some(Pass::closed(0)),
+             record_move: None,
+@@ -866,6 +870,7 @@
+         return Verification::Incomplete(Failure::new(reason, request.game.position()));
+     }
+     let started = work.clock.elapsed();
++    super::probe::begin_verification();
+     reuse.clear();
+     let prior_research = work.stats.research_duration;
+     let result = verify_tree(reuse, request, work, advice);
+@@ -1016,6 +1021,14 @@
+         let mut child = (*frame.game).clone();
+         let played = child.play(mv).is_ok();
+         let repeat = played && child.rules().repetition != RepetitionRule::R2 && is_repeat(&child);
++        if played {
++            super::probe::verifier_position(
++                search_key(child.position()),
++                tree.max_ply - ply,
++                proof,
++                frame.probe_repeat || repeat,
++            );
++        }
+         if back_edge_enabled
+             && repeat
+             && let Some(pass) = return_pass(&stack, &child, tree.max_ply)
+@@ -1089,6 +1102,7 @@
+                 prefix.map(|prefix| prefix + 1),
+             );
+             next.inherit_path(frame, lookup, reuse_enabled && repeat);
++            next.probe_repeat = frame.probe_repeat || repeat;
+             stack.push(next);
+         }
+     };
+--- /dev/null
++++ b/crates/minase/src/search/mate/probe.rs
+@@ -0,0 +1,117 @@
++//! Throwaway diagnostics for the long-ply audit. Not part of the product.
++#![allow(missing_docs, clippy::all)]
++
++use std::collections::HashSet;
++use std::sync::Mutex;
++use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
++
++pub static TAG: AtomicU64 = AtomicU64::new(1);
++pub static DEPTH: AtomicU64 = AtomicU64::new(0);
++pub static REP_DROP_PROOF: AtomicU64 = AtomicU64::new(0);
++pub static REP_DROP_DISPROOF: AtomicU64 = AtomicU64::new(0);
++pub static CUTOFF_STORE: AtomicU64 = AtomicU64::new(0);
++pub static INDEP_STORE: AtomicU64 = AtomicU64::new(0);
++pub static ONE_NODES: AtomicU64 = AtomicU64::new(0);
++pub static KNOWN_NODES: AtomicU64 = AtomicU64::new(0);
++pub static DUP_WITHIN: AtomicU64 = AtomicU64::new(0);
++pub static SEEN_BEFORE: AtomicU64 = AtomicU64::new(0);
++pub static SATURATED: AtomicU64 = AtomicU64::new(0);
++pub static UNDER_REPEAT: AtomicU64 = AtomicU64::new(0);
++pub static DUP_UNDER_REPEAT: AtomicU64 = AtomicU64::new(0);
++// Remaining plies after the move: 0-1, 2-3, 4-7, 8-15, 16 or more.
++pub static POS_BY_REMAINING: [AtomicU64; 5] = [const { AtomicU64::new(0) }; 5];
++pub static DUP_BY_REMAINING: [AtomicU64; 5] = [const { AtomicU64::new(0) }; 5];
++
++fn bucket(remaining: u32) -> usize {
++    match remaining {
++        0..=1 => 0,
++        2..=3 => 1,
++        4..=7 => 2,
++        8..=15 => 3,
++        _ => 4,
++    }
++}
++
++const QUERY_CAP: usize = 6_000_000;
++const GLOBAL_CAP: usize = 12_000_000;
++
++static SETS: Mutex<Option<(HashSet<u64>, HashSet<u64>)>> = Mutex::new(None);
++
++pub fn bump(counter: &AtomicU64) {
++    counter.fetch_add(1, Relaxed);
++}
++
++pub fn get(counter: &AtomicU64) -> u64 {
++    counter.load(Relaxed)
++}
++
++pub fn extra() -> String {
++    let list = |counters: &[AtomicU64; 5]| {
++        counters.iter().map(|c| get(c).to_string()).collect::<Vec<_>>().join(",")
++    };
++    format!(
++        "under_repeat_total={} dup_under_repeat_total={} pos_by_remaining_total={} dup_by_remaining_total={}",
++        get(&UNDER_REPEAT),
++        get(&DUP_UNDER_REPEAT),
++        list(&POS_BY_REMAINING),
++        list(&DUP_BY_REMAINING),
++    )
++}
++
++pub fn snapshot() -> [u64; 9] {
++    [
++        get(&REP_DROP_PROOF),
++        get(&REP_DROP_DISPROOF),
++        get(&CUTOFF_STORE),
++        get(&INDEP_STORE),
++        get(&ONE_NODES),
++        get(&KNOWN_NODES),
++        get(&DUP_WITHIN),
++        get(&SEEN_BEFORE),
++        get(&SATURATED),
++    ]
++}
++
++/// Starts a verification: positions of earlier verifications become "seen before".
++pub fn begin_verification() {
++    let mut guard = SETS.lock().unwrap();
++    let (query, global) = guard.get_or_insert_with(|| (HashSet::new(), HashSet::new()));
++    for key in query.drain() {
++        if global.len() >= GLOBAL_CAP {
++            SATURATED.fetch_add(1, Relaxed);
++            break;
++        }
++        global.insert(key);
++    }
++    query.clear();
++}
++
++/// Records one position replayed by the verifier, keyed by position, remaining plies and claim.
++pub fn verifier_position(key: u64, remaining: u32, proof: bool, under_repeat: bool) {
++    POS_BY_REMAINING[bucket(remaining)].fetch_add(1, Relaxed);
++    if under_repeat {
++        UNDER_REPEAT.fetch_add(1, Relaxed);
++    }
++    let key = key
++        ^ (u64::from(remaining) * 2 + u64::from(proof) + 1)
++            .wrapping_mul(0x9E37_79B9_7F4A_7C15)
++            .rotate_left(23);
++    let mut guard = SETS.lock().unwrap();
++    let (query, global) = guard.get_or_insert_with(|| (HashSet::new(), HashSet::new()));
++    if query.contains(&key) {
++        DUP_WITHIN.fetch_add(1, Relaxed);
++        DUP_BY_REMAINING[bucket(remaining)].fetch_add(1, Relaxed);
++        if under_repeat {
++            DUP_UNDER_REPEAT.fetch_add(1, Relaxed);
++        }
++    } else {
++        if global.contains(&key) {
++            SEEN_BEFORE.fetch_add(1, Relaxed);
++        }
++        if query.len() < QUERY_CAP {
++            query.insert(key);
++        } else {
++            SATURATED.fetch_add(1, Relaxed);
++        }
++    }
++}
