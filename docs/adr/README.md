@@ -437,3 +437,4 @@ A型は、王の位置で条件付けず、盤上の全部の駒の駒状態と�
 - 2026年12月11日 [詰み探索の16バイト世代管理つき専用置換表では、経路依存の確定値を保存せず、確定値の未使用欄に部分木の手数を記録する](store-subtree-heights-in-the-16-byte-generational-mate-transposition-table-and-omit-path-dependent-entries.md)
 - 2026年12月11日 [詰み探索の検証器は確定値の手数の短い順に候補を試し、節点単位の1回の再探索と反復規則R1下での部分木の再利用を行う](verify-mate-trees-in-height-order-with-single-node-research-and-r1-subtree-reuse.md)
 - 2026年12月11日 [開始局面からの着手履歴を持たない反復規則R1の不詰の検証では、現在の経路上の局面へ戻る着手を閉じ、戻り先の深さで登録を制限する](close-back-edges-in-r1-root-only-disproof-verification-with-return-depth-bounds.md)
+- 2026年12月12日 [最短の詰み手数・本手順の特定と余詰の検査は、2種類の鍵を併用する上限つきdf-pnと検証器による1手ずつの手順復元で行う](determine-shortest-mate-and-cooks-with-bounded-dual-key-df-pn-and-verified-stepwise-restoration.md)

@@ -140,8 +140,16 @@ MCTSは正常に始まった`go`のたびに、この違いを`info string nodes
 
 通常の`go infinite`と異なり、`go mate infinite`は検証を通過するか、棄却や上限到達などの終了理由が確定した時点で、`stop`を待たずに`checkmate`を返す。
 探索中に`stop`を受けると探索を打ち切り、統計の行（`info string mate-stats ...`）と`checkmate`を1回だけ返す。探索中の2つ目の`go`と`ponderhit`は`info string error:`で拒否し、`go`、`stop`、`ponderhit`、`gameover`、および`quit`以外のコマンドは探索終了後に受信順に処理する。
+探索する目標は、`go mate`を受信した時点のオプション`MateGoal`（`any`、`shortest`、または`shortest_and_cooks`、既定は`any`）で選ぶ。
+既定の`any`では、詰みまたは不詰を1つ検証した時点で終わり、詰みのときに返す手順は受け方の最初の合法手を通る1本の検証済み手順であるため、手順の長さが最短の詰み手数を表すとは限らない。
+`shortest`では、最初に検証を通過した詰みの木の高さを手数の上界とする。続いて、上界より1手短い上限では詰まないことを上限つきの探索と検証で示し、最短の手数（根から審判層が攻め方の勝ちを裁定した着手までの双方の着手数）を確定する。その後、攻め方が最短で詰め、受け方が最長で逃げる本手順を1手ずつ検証し直して復元する。
+`shortest_and_cooks`では、本手順を復元した後に、本手順に現れる攻め方の手番を終局に近い側から逆順にたどる。各手番で、本手順と異なる攻め方の候補手から根より通算`N + n`手以内（`N`は最短の手数、`n`はオプション`MateCookExtraPlies`で指定する延長手数）に詰む別の手順（余詰）がないかを検査する。
+最終手だけが異なる即時の勝ち（最終手の別解）は、オプション`MateCookFinalMove`が`true`のときと、最短の手数`N`が1のときに限って余詰に数え、既定では数えない。
+
 探索の進捗は65,536訪問ごとに`info time <ms> nodes <V> nps <nps>`の形で経過時間、総訪問数`<V>`、および毎秒訪問数を出し、評価値は出さない。
-`checkmate`を返す直前には、探索結果と探索量を表す統計の行`info string mate-stats ...`を必ず1行出す。
+目標が`any`でないときは、各工程の結論を受理するたびに`info string mate-stage name=<工程> plies=<手数> visits=<V> time_us=<経過マイクロ秒>`の進捗行も出す。
+`<工程>`は、最初の詰みを受理したときが`exists`、より短い詰みを見つけて上界を更新したときが`upper`、最短の手数を確定したとき（上界1から追加探索なしで確定した場合を含む）が`shortest`、本手順を復元したときが`main_line`、余詰の検査を終えたとき（余詰あり、または範囲内に余詰なしが確定したとき）が`cooks`である。`<手数>`には、`exists`と`upper`ではその時点の上界手数、`shortest`・`main_line`・`cooks`では確定した最短の手数`N`が入る。
+`checkmate`を返すときは、その直前に探索結果と探索量を表す統計の行`info string mate-stats ...`を1行出す。
 探索中に`gameover`か`quit`を受けた場合、または時間制限も訪問数の上限もない`go mate infinite`の実行中に入力ストリームが閉じられて探索を取り消した場合は、`checkmate`も統計の行も出さない。
 `go mate <ms>`や`go mate infinite nodes <N>`のように時間または訪問数の上限がある要求は、探索中に入力ストリームが閉じられても探索を終えるまで続けて`checkmate`を返す。
 
@@ -149,7 +157,7 @@ MCTSは正常に始まった`go`のたびに、この違いを`info string nodes
 
 | 結果 | 出力 |
 |---|---|
-| 検証後の詰み | `info string mate-stats ...`に続けて`checkmate <着手1> <着手2> ...`を出す。手順は審判層が攻め方の勝ちを裁定した着手までを含むため、通常は攻め方の手で終わる奇数長になるが、受け方の着手で駒枯れなどの勝ち裁定が成立する場合は偶数長になる。 |
+| 検証後の詰み | `info string mate-stats ...`を出し、目標が`shortest`なら`info string mate-shortest ...`を1行、`shortest_and_cooks`なら`info string mate-shortest ...`と`info string mate-cook ...`を1行ずつ続けた後に、`checkmate <着手1> <着手2> ...`を出す。手順は審判層が攻め方の勝ちを裁定した着手までを含むため、通常は攻め方の手で終わる奇数長になるが、受け方の着手で駒枯れなどの勝ち裁定が成立する場合は偶数長になる。 |
 | 検証後の不詰 | 探索範囲を示す`info string mate search considers checks and captures of the last royal only`と`info string mate-stats ...`に続けて`checkmate nomate`を出す。攻め方の候補手を王手と1手で受け方の残る王駒をすべて取り切る捕獲に限っているため、王手以外の着手を含めた場合に勝ち手順がないことまでは保証しない。 |
 | 検証後の不明、対象外の局面、または置換表の確保失敗 | 探索を実行した場合は`info string mate-stats ...`（`verified=unknown`）を、根の局面が前提を満たさない場合または置換表の確保に失敗した場合は`info string mate-stats error=<理由>`を出し、続けて`checkmate timeout`を出す。探索核で不詰（反証）を得ても、その反証木の検証を通過しなければ`timeout`とする。 |
 
@@ -172,7 +180,26 @@ info string mate-stats verified=<mate|nomate|unknown> core=<mate|nomate|unknown>
 `research_nodes`は再探索の展開節点数（`nodes`の内数）、`verifier_positions`は検証器が訪れた局面数を表す。
 `store_failures`は既に結論が確定した置換表エントリと衝突して新しい確定値を保存できなかった回数、`researches`は検証中の再探索回数を表す。
 `contradictions`は上記の規則の省略や近似によらない探索核と審判層の食い違い（`contradiction`）が見つかった枝の件数、`reuses`は検証済みの局面の結果を記録表から再利用して再生を省いた回数である。なお、開始局面からの着手履歴を持たない千日手などの同一局面反復の規則R1のもとで不詰を検証する場合は、現在の経路上の局面へ戻る着手の先をたどらず通過とするが、これは記録表からの再利用ではないため`reuses`には含めない。
-末尾の`core_us`、`verify_us`、`research_us`、`total_us`はそれぞれ初回の探索、検証器の処理（再探索を除く）、再探索、および全体の所要時間（マイクロ秒）を表す。
+末尾の`core_us`、`verify_us`、`research_us`、`total_us`はそれぞれ探索核の探索（上限つきの内部照会を含む）、検証器の処理（再探索を除く）、再探索、および全体の所要時間（マイクロ秒）を表す。
+
+目標が`shortest`または`shortest_and_cooks`で最初の詰みを受理したときは、後の工程が時間切れ、`stop`、または訪問数の上限で止まっても、受理済みの結論を取り消さずに`verified=mate`の統計行と`checkmate <手順>`を返す。
+統計行の直後に出す`info string mate-shortest`の形式は、到達した段階に応じて次の3通りのいずれかになる。
+
+- 最短の手数`<N>`を確定し、本手順も復元したとき: `info string mate-shortest status=exact plies=<N> line=restored`（続く`checkmate`の行は本手順）。
+- 最短の手数が未確定で、上界`<U>`にとどまったとき: `info string mate-shortest status=upper_bound plies=<U> line=upper_bound reason=<理由>`（続く`checkmate`の行は長さ`<U>`の検証済み手順）。
+- 最短の手数`<N>`は確定したが、本手順の復元が途中で止まったとき: `info string mate-shortest status=exact plies=<N> line=upper_bound reason=<理由>`（続く`checkmate`の行は本手順の復元未完了による長さ`<N>`の検証済み手順）。
+
+`checkmate`の手順の長さが最短の手数と保証されるのは`status=exact`のときに限り、手順が本手順と保証されるのは`line=restored`のときに限る。`mate-shortest`および下の`mate-cook`に出る`reason=<理由>`の値名は、`mate-stats`の`reason`（`timeout`、`stopped`、`node_budget`、`max_ply`、`no_witness`、`contradiction`、および`approx_*`）と同じである。
+
+目標が`shortest_and_cooks`で最初の詰みを受理したときは、`info string mate-shortest`の直後に次のいずれかの`info string mate-cook`を1行出す。
+
+- 余詰が見つかったとき: `info string mate-cook status=found limit=<N+n> final_move=<counted|skipped> ply=<p> move=<別の手> plies=<余詰の手数> plies_status=<exact|upper_bound> line=<restored|upper_bound> [reason=<理由>] moves <余詰の着手列>`。`limit`は`N + n`の合計手数、`<p>`は本手順と共有する先頭の着手数、`<別の手>`はその局面から分岐する攻め方の候補手である。`moves`の後は根から始まる長さ`<余詰の手数>`の検証済み手順であり、`plies_status`または`line`が`upper_bound`のときにだけ`moves`の前に`reason=<理由>`が付く。
+- 検査範囲に余詰がなかったとき: `info string mate-cook status=none limit=<N+n> final_move=<counted|skipped>`。
+- 本手順を復元した後に余詰の検査が不明で終わったとき（`N + n`が最大手数256を超えて検査を行わなかった場合の`reason=max_ply`を含む）: `info string mate-cook status=unknown limit=<N+n> final_move=<counted|skipped> reason=<理由>`。
+- 最短の手数の確定または本手順の復元が終わらず余詰の検査を始めなかったとき: `info string mate-cook status=unknown reason=<前の工程が止まった理由>`。
+
+`final_move`は、最終手の別解を余詰に数える設定（`MateCookFinalMove`が`true`、または`N`が1）のときに`counted`、数えない設定のときに`skipped`になる。
+余詰の有無は返した本手順についての結論であり、`status=none`であっても、通算`N + n`手を超える余詰、受け方の同手数の別の応手を選んだ先の余詰、および`final_move=skipped`で除外した最終手の別解がないことは意味しない。
 
 前表のとおり、根の局面が前提を満たさない場合または置換表の確保に失敗した場合は探索を行わずに`info string mate-stats error=<理由>`と`checkmate timeout`を出す。
 `<理由>`は、受け方の王駒が1枚でも2枚でもないときが`invalid_defender_royals`、攻め方に合法手がないときが`no_legal_moves`、置換表の確保に失敗したときが`tt_alloc_failed`である。
@@ -221,6 +248,9 @@ minaseは`usi`への応答で次のオプションを宣言する。
 | `DrawValueWhite` | spin、−28,999〜28,999 | 0 | 探索を始める局面（根）が後手番のときに引き分けへ与える評価値。単位は根の手番側から見たcpである。 |
 | `EvalFile` | string | `<empty>`（未設定） | αβ探索だけが宣言する。評価関数NNUEのネットのファイルのパス。指定は必須であり、`isready`で読む。相対パスはエンジンの作業ディレクトリから解決する。 |
 | `MultiPV` | spin、1〜35,856 | 1 | 探索を始める局面（根）の上位何手の読み筋を出すか。2以上なら、`info`の行に順位を付けて複数の読み筋を出す（「複数の読み筋」の節）。 |
+| `MateGoal` | combo、`any`、`shortest`、`shortest_and_cooks` | `any` | `go mate`が求める結論の範囲。`any`は最初の詰みまたは不詰の検証、`shortest`は最短の詰み手数の確定と本手順の復元、`shortest_and_cooks`は加えて本手順上の余詰の検査を行う（「go mate」の節）。値は大文字と小文字を区別しない。 |
+| `MateCookExtraPlies` | spin、0〜255 | 0 | `MateGoal`が`shortest_and_cooks`のときに、最短の手数`N`より何手長い余詰まで調べるか（延長手数`n`）を指定する。それ以外の目標では使わない。 |
+| `MateCookFinalMove` | check、`true`か`false` | `false` | `MateGoal`が`shortest_and_cooks`で最短の手数`N`が2以上のときに、最終手だけが異なる詰みを余詰に数えるかどうかを指定する（`N`が1のときは設定によらず数える）。値は大文字と小文字を区別しない。 |
 | `NnModel` | string | `<empty>`（未設定） | MCTSだけが宣言する。ネットのONNX形式のファイルのパス。指定は必須であり、相対パスはエンジンの作業ディレクトリから解決する。 |
 | `NnCpPerLogit` | string | `<empty>`（未設定） | MCTSだけが宣言する。探索値をセンチポーンで出すときと、引き分けの評価値を勝率へ換算するときに使う勝率尺度（1ロジットあたりのcp）。正の有限の実数で指定する。指定は必須であり、`isready`で検査する。 |
 | `NnBackend` | combo、`tensorrt`、`cuda`、`cpu` | `tensorrt` | MCTSだけが宣言する。推論の実行プロバイダ。 |
