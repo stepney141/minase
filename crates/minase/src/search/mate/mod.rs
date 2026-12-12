@@ -64,13 +64,13 @@ use std::num::NonZeroU32;
 use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
-use minase_core::{Game, Move};
+use minase_core::{Color, Game, GameResult, Move};
 
 use super::{MAX_PLY, SearchClock};
 use dfpn::Dfpn;
 use reuse::ReuseTable;
 use tt::{Entry, Table};
-use verifier::{Claim, Research, Verification, Work, verify};
+use verifier::{Advice, Claim, Research, Verification, VerifyClaim, VerifyRequest, Work, verify};
 
 /// A search clock that always reports zero elapsed time.
 ///
@@ -321,6 +321,7 @@ pub struct MateResult {
     core_status: MateCoreStatus,
     verification_status: VerificationStatus,
     moves: Vec<Move>,
+    upper_bound: Option<u32>,
     reason: Option<MateReason>,
     failure_key: Option<u64>,
     stats: MateStats,
@@ -345,6 +346,12 @@ impl MateResult {
     /// mate was verified. The line is not necessarily a shortest mate and may end on a reply.
     pub fn moves(&self) -> &[Move] {
         &self.moves
+    }
+
+    /// Returns the maximum number of plies in the verified proof, or `None` if no mate was
+    /// verified. This bounds the shortest mate from above and need not equal `moves().len()`.
+    pub fn upper_bound(&self) -> Option<u32> {
+        self.upper_bound
     }
 
     /// Returns whether verification passed, was rejected, was incomplete, or did not start.
@@ -521,61 +528,202 @@ impl MateSolver {
             &mut work,
         );
         work.stats.core_duration = clock.elapsed().saturating_sub(core_started);
-        let (core_status, verification_status, moves, reason, failure_key) = match report {
-            Err(reason) => (
-                MateCoreStatus::Unknown,
-                VerificationStatus::NotStarted,
-                Vec::new(),
-                Some(reason),
-                None,
-            ),
-            Ok(report) => {
-                let claim = report
-                    .claim()
-                    .expect("unbounded root thresholds require a claim");
-                let core_status = match claim {
-                    Claim::Proof => MateCoreStatus::Mate(
-                        report.first_move.expect("a root proof has a first move"),
-                    ),
-                    Claim::Disproof => MateCoreStatus::NoMate,
-                };
-                let verification = verify(
-                    &mut self.reuse,
-                    game,
-                    claim,
-                    max_ply,
-                    report.used_max_ply_cutoff(),
-                    &mut work,
-                    &mut adviser,
-                    report.first_move,
-                );
-                let (status, moves, reason, key) = match verification {
-                    Verification::Passed(moves) => (VerificationStatus::Passed, moves, None, None),
-                    Verification::Rejected(failure) => (
-                        VerificationStatus::Rejected,
-                        Vec::new(),
-                        Some(failure.reason),
-                        Some(failure.key),
-                    ),
-                    Verification::Incomplete(failure) => (
-                        VerificationStatus::Incomplete,
-                        Vec::new(),
-                        Some(failure.reason),
-                        Some(failure.key),
-                    ),
-                };
-                (core_status, status, moves, reason, key)
-            }
-        };
+        let (core_status, verification_status, moves, upper_bound, reason, failure_key) =
+            match report {
+                Err(reason) => (
+                    MateCoreStatus::Unknown,
+                    VerificationStatus::NotStarted,
+                    Vec::new(),
+                    None,
+                    Some(reason),
+                    None,
+                ),
+                Ok(report) => {
+                    let claim = report
+                        .claim()
+                        .expect("unbounded root thresholds require a claim");
+                    let core_status = match claim {
+                        Claim::Proof => MateCoreStatus::Mate(
+                            report.first_move.expect("a root proof has a first move"),
+                        ),
+                        Claim::Disproof => MateCoreStatus::NoMate,
+                    };
+                    let verification = verify(
+                        &mut self.reuse,
+                        VerifyRequest {
+                            game,
+                            attacker,
+                            claim: match claim {
+                                Claim::Proof => VerifyClaim::UnboundedProof,
+                                Claim::Disproof => VerifyClaim::UnboundedDisproof,
+                            },
+                            max_ply,
+                            used_max_ply_cutoff: report.used_max_ply_cutoff(),
+                            root_history_len: game.repetition_key_history().len(),
+                            collect_upper_bound_line: false,
+                            root_witness: report.first_move,
+                        },
+                        &mut work,
+                        &mut adviser,
+                    );
+                    let (status, moves, upper_bound, reason, key) = match verification {
+                        Verification::Passed(verified) => (
+                            VerificationStatus::Passed,
+                            verified.moves,
+                            (claim == Claim::Proof).then_some(verified.height),
+                            None,
+                            None,
+                        ),
+                        Verification::Rejected(failure) => (
+                            VerificationStatus::Rejected,
+                            Vec::new(),
+                            None,
+                            Some(failure.reason),
+                            Some(failure.key),
+                        ),
+                        Verification::Incomplete(failure) => (
+                            VerificationStatus::Incomplete,
+                            Vec::new(),
+                            None,
+                            Some(failure.reason),
+                            Some(failure.key),
+                        ),
+                    };
+                    (core_status, status, moves, upper_bound, reason, key)
+                }
+            };
         work.stats.total_duration = clock.elapsed().saturating_sub(started);
         Ok(MateResult {
             core_status,
             verification_status,
             moves,
+            upper_bound,
             reason,
             failure_key,
             stats: work.stats,
         })
+    }
+}
+
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "the bounded search kernel is connected in phase 2"
+    )
+)]
+#[derive(Debug, PartialEq, Eq)]
+enum InternalAnswer {
+    Mate {
+        first_move: Option<Move>,
+        upper_bound: u32,
+        upper_bound_line: Vec<Move>,
+    },
+    NoMate {
+        reply: Option<Move>,
+    },
+    Unknown(MateReason),
+}
+
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "the bounded search kernel is connected in phase 2"
+    )
+)]
+struct InternalQuery<'a> {
+    game: &'a Game,
+    attacker: Color,
+    limit: u32,
+    root_history_len: usize,
+}
+
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "the bounded search kernel is connected in phase 2"
+    )
+)]
+fn query_internal<A: Advice>(
+    query: InternalQuery<'_>,
+    reuse: &mut ReuseTable,
+    work: &mut Work<'_, '_, '_>,
+    advice: &mut A,
+    propose: impl FnOnce(
+        &mut A,
+        Research<'_>,
+        &mut Work<'_, '_, '_>,
+    ) -> Result<(Claim, Option<Move>, bool), MateReason>,
+) -> InternalAnswer {
+    let InternalQuery {
+        game,
+        attacker,
+        limit,
+        root_history_len,
+    } = query;
+    if let Some(result) = game.result() {
+        return if matches!(result, GameResult::Win { winner, .. } if winner == attacker) {
+            InternalAnswer::Mate {
+                first_move: None,
+                upper_bound: 0,
+                upper_bound_line: Vec::new(),
+            }
+        } else {
+            InternalAnswer::NoMate { reply: None }
+        };
+    }
+    if limit == 0 {
+        return InternalAnswer::NoMate { reply: None };
+    }
+    let (claim, root_witness, used_max_ply_cutoff) = match propose(
+        advice,
+        Research {
+            game,
+            attacker,
+            ply: 0,
+            max_ply: limit,
+            root_history_len,
+            expand_root: true,
+        },
+        work,
+    ) {
+        Ok(candidate) => candidate,
+        Err(reason) => return InternalAnswer::Unknown(reason),
+    };
+    let verification = verify(
+        reuse,
+        VerifyRequest {
+            game,
+            attacker,
+            claim: match claim {
+                Claim::Proof => VerifyClaim::BoundedProof,
+                Claim::Disproof => VerifyClaim::BoundedDisproof,
+            },
+            max_ply: limit,
+            used_max_ply_cutoff,
+            root_history_len,
+            collect_upper_bound_line: true,
+            root_witness,
+        },
+        work,
+        advice,
+    );
+    match verification {
+        Verification::Passed(verified) => match claim {
+            Claim::Proof => InternalAnswer::Mate {
+                first_move: verified.root_move,
+                upper_bound: verified.height,
+                upper_bound_line: verified.upper_bound_line,
+            },
+            Claim::Disproof => InternalAnswer::NoMate {
+                reply: verified.root_move,
+            },
+        },
+        Verification::Rejected(failure) | Verification::Incomplete(failure) => {
+            InternalAnswer::Unknown(failure.reason)
+        }
     }
 }
 

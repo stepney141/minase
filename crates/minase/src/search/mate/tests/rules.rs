@@ -8,7 +8,32 @@ use minase_core::{
 
 use super::*;
 use crate::search::mate::reference::{Reference, search};
-use crate::search::mate::verifier::{Advice, Claim, Failure, Research, Verification, Work, verify};
+use crate::search::mate::verifier::{
+    Advice, Claim, Failure, Research, Verification, Verified, VerifyClaim, VerifyRequest, Work,
+    verify,
+};
+
+fn request(
+    game: &Game,
+    claim: Claim,
+    max_ply: u32,
+    cutoff: bool,
+    root_witness: Option<Move>,
+) -> VerifyRequest<'_> {
+    VerifyRequest {
+        game,
+        attacker: game.position().side_to_move(),
+        claim: match claim {
+            Claim::Proof => VerifyClaim::UnboundedProof,
+            Claim::Disproof => VerifyClaim::UnboundedDisproof,
+        },
+        max_ply,
+        used_max_ply_cutoff: cutoff,
+        root_history_len: game.repetition_key_history().len(),
+        collect_upper_bound_line: false,
+        root_witness,
+    }
+}
 
 const BOUNDARY: &str = "11k/9KI1/10R1/12/12/12/12/12/12/12/12/12 b - 1";
 const E2: &str = "L0,P0,R1,E2";
@@ -81,13 +106,9 @@ fn verified(game: &Game, claim: Claim, max_ply: u32, cutoff: bool) -> (Verificat
     let mut work = work(&RUNNING);
     let result = verify(
         &mut super::super::ReuseTable::default(),
-        game,
-        claim,
-        max_ply,
-        cutoff,
+        request(game, claim, max_ply, cutoff, None),
         &mut work,
         &mut EmptyAdvice,
-        None,
     );
     (result, work.stats)
 }
@@ -550,13 +571,9 @@ fn article_21_3_d_and_22_8_a_bare_king_can_capture_to_draw() {
     let mut ledger = work(&RUNNING);
     let result = verify(
         &mut super::super::ReuseTable::default(),
-        &game,
-        Claim::Proof,
-        3,
-        false,
+        request(&game, Claim::Proof, 3, false, Some(mv(&game, "3l2k"))),
         &mut ledger,
         &mut EmptyAdvice,
-        Some(mv(&game, "3l2k")),
     );
     let stats = ledger.stats;
     assert_eq!(
@@ -665,13 +682,9 @@ fn article_21_3_d_and_31_r1_fourfold_draw_evades_a_geometric_mate() {
             let mut ledger = work(&RUNNING);
             let result = verify(
                 &mut super::super::ReuseTable::default(),
-                &game,
-                Claim::Proof,
-                3,
-                false,
+                request(&game, Claim::Proof, 3, false, Some(mv(&game, "10g12g"))),
                 &mut ledger,
                 &mut EmptyAdvice,
-                Some(mv(&game, "10g12g")),
             );
             let stats = ledger.stats;
             assert_eq!(
@@ -945,15 +958,16 @@ fn a_last_budgeted_terminal_visit_is_kept_but_the_next_child_is_not_started() {
     assert_eq!(
         verify(
             &mut super::super::ReuseTable::default(),
-            &game,
-            Claim::Proof,
-            1,
-            false,
+            request(&game, Claim::Proof, 1, false, None),
             &mut ledger,
             &mut EmptyAdvice,
-            None
         ),
-        Verification::Passed(vec![capture])
+        Verification::Passed(Verified {
+            moves: vec![capture],
+            height: 1,
+            root_move: Some(capture),
+            upper_bound_line: vec![]
+        })
     );
     assert_eq!(ledger.stats.verifier_positions(), 1);
     let game = self::game(BOUNDARY, CAPTURE_END);
@@ -961,13 +975,9 @@ fn a_last_budgeted_terminal_visit_is_kept_but_the_next_child_is_not_started() {
     ledger.limit = 1;
     let result = verify(
         &mut super::super::ReuseTable::default(),
-        &game,
-        Claim::Proof,
-        5,
-        false,
+        request(&game, Claim::Proof, 5, false, None),
         &mut ledger,
         &mut EmptyAdvice,
-        None,
     );
     assert!(matches!(
         result,
@@ -1006,13 +1016,9 @@ fn a_poll_stop_does_not_start_another_candidate_and_progress_uses_shared_visits(
     let mut adviser = Dfpn::new(&mut solver.table, BLACK, game.rules().moves);
     let result = verify(
         &mut super::super::ReuseTable::default(),
-        &game,
-        Claim::Proof,
-        1,
-        false,
+        request(&game, Claim::Proof, 1, false, None),
         &mut ledger,
         &mut adviser,
-        None,
     );
     assert!(matches!(
         result,
@@ -1065,13 +1071,9 @@ fn a_contradicted_claim_stays_counted_when_unadvised_checks_remain_ongoing() {
     let mut ledger = work(&RUNNING);
     let result = verify(
         &mut super::super::ReuseTable::default(),
-        &game,
-        Claim::Proof,
-        3,
-        false,
+        request(&game, Claim::Proof, 3, false, None),
         &mut ledger,
         &mut table,
-        None,
     );
     assert_eq!(
         result,
@@ -1112,15 +1114,13 @@ fn an_incomplete_advised_check_does_not_prevent_a_later_proof() {
     let mut ledger = work(&RUNNING);
     let result = verify(
         &mut super::super::ReuseTable::default(),
-        &game,
-        Claim::Proof,
-        1,
-        false,
+        request(&game, Claim::Proof, 1, false, None),
         &mut ledger,
         &mut table,
-        None,
     );
-    assert_eq!(result, Verification::Passed(vec![mv(&game, "2c1c")]));
+    assert!(
+        matches!(result, Verification::Passed(Verified { moves, .. }) if moves == [mv(&game, "2c1c")])
+    );
     assert_eq!(ledger.stats.verifier_positions(), 2);
     assert_eq!(ledger.stats.contradictions(), 0);
 }
@@ -1152,13 +1152,9 @@ fn a_universal_node_still_rejects_after_an_incomplete_child() {
     assert_eq!(
         verify(
             &mut super::super::ReuseTable::default(),
-            &game,
-            Claim::Disproof,
-            1,
-            true,
+            request(&game, Claim::Disproof, 1, true, None),
             &mut ledger,
             &mut EmptyAdvice,
-            None
         ),
         Verification::Incomplete(Failure {
             reason: MateReason::NodeBudget,
@@ -1169,13 +1165,9 @@ fn a_universal_node_still_rejects_after_an_incomplete_child() {
     ledger.limit = 2;
     let result = verify(
         &mut super::super::ReuseTable::default(),
-        &game,
-        Claim::Disproof,
-        1,
-        true,
+        request(&game, Claim::Disproof, 1, true, None),
         &mut ledger,
         &mut EmptyAdvice,
-        None,
     );
     assert_eq!(
         result,

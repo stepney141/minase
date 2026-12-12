@@ -8,6 +8,220 @@ use crate::search::alphabeta::royal::{
     captured_last_royal, captures_all_royals, captures_last_royal,
 };
 
+struct NoAdvice;
+
+impl Advice for NoAdvice {
+    fn lookup(&mut self, _: &minase_core::Position, _: Move) -> Option<(Claim, u32)> {
+        None
+    }
+
+    fn research(
+        &mut self,
+        _: Research<'_>,
+        _: &mut Work<'_, '_, '_>,
+    ) -> Option<(Claim, Option<Move>, bool)> {
+        None
+    }
+}
+
+fn mate_fixture(sfen: &str, rules: &str) -> Game {
+    let codes = minase_core::rules::parse_rule_set(rules).unwrap();
+    let rules = Rules::from_codes(&codes).unwrap();
+    let position = minase_core::notation::sfen::parse_extended_sfen(sfen, rules.moves)
+        .unwrap()
+        .restore_position()
+        .unwrap();
+    Game::from_position(rules, position)
+}
+
+fn internal_fixture(sfen: &str) -> Game {
+    mate_fixture(sfen, "L0,P0,R1,E1,E2")
+}
+
+fn internal_query(game: &Game, limit: u32) -> InternalQuery<'_> {
+    InternalQuery {
+        game,
+        limit,
+        attacker: Color::Black,
+        root_history_len: game.repetition_key_history().len(),
+    }
+}
+
+fn internal_work(stop: &AtomicBool) -> Work<'_, '_, '_> {
+    Work {
+        limit: 128,
+        stats: MateStats::EMPTY,
+        stop,
+        clock: &ZeroClock,
+        on_poll: None,
+        on_progress: None,
+    }
+}
+
+#[test]
+fn article_21_internal_query_resolves_finished_and_zero_limit_without_visits() {
+    let ongoing = internal_fixture("11k/11R/12/12/12/12/12/12/12/12/12/K11 b - 1");
+    let mut attack_win = ongoing.clone();
+    attack_win.resign(Color::White).unwrap();
+    let mut defense_win = ongoing.clone();
+    defense_win.resign(Color::Black).unwrap();
+    let mut draw = ongoing.clone();
+    draw.agree_draw().unwrap();
+    let stop = AtomicBool::new(false);
+    for (game, limit, expected) in [
+        (
+            &attack_win,
+            0,
+            InternalAnswer::Mate {
+                first_move: None,
+                upper_bound: 0,
+                upper_bound_line: vec![],
+            },
+        ),
+        (&defense_win, 1, InternalAnswer::NoMate { reply: None }),
+        (&draw, 1, InternalAnswer::NoMate { reply: None }),
+        (&ongoing, 0, InternalAnswer::NoMate { reply: None }),
+    ] {
+        let mut work = internal_work(&stop);
+        let answer = query_internal(
+            internal_query(game, limit),
+            &mut ReuseTable::default(),
+            &mut work,
+            &mut NoAdvice,
+            |_, _, _| panic!("terminal and zero-bound queries do not search"),
+        );
+        assert_eq!(answer, expected);
+        assert_eq!(work.stats.visits(), 0);
+    }
+}
+
+#[test]
+fn articles_21_and_32_internal_query_returns_only_the_existential_root_move() {
+    use minase_core::notation::usi;
+
+    let stop = AtomicBool::new(false);
+    let mut work = internal_work(&stop);
+    let mut table = ReuseTable::default();
+    let capture = internal_fixture("11k/11R/12/12/12/12/12/12/12/12/12/K11 b - 1");
+    let first = usi::parse(capture.position(), "1b1a").unwrap();
+    assert_eq!(
+        query_internal(
+            internal_query(&capture, 1),
+            &mut table,
+            &mut work,
+            &mut NoAdvice,
+            |_, _, _| Ok((Claim::Proof, Some(first), false))
+        ),
+        InternalAnswer::Mate {
+            first_move: Some(first),
+            upper_bound: 1,
+            upper_bound_line: vec![first]
+        }
+    );
+
+    let mut checked = internal_fixture("11k/9KI1/10R1/12/12/12/12/12/12/12/12/12 b - 1");
+    checked
+        .play(usi::parse(checked.position(), "2c1c").unwrap())
+        .unwrap();
+    let reply = usi::parse(checked.position(), "1a2b").unwrap();
+    assert_eq!(
+        query_internal(
+            internal_query(&checked, 1),
+            &mut table,
+            &mut work,
+            &mut NoAdvice,
+            |_, _, _| Ok((Claim::Disproof, Some(reply), true))
+        ),
+        InternalAnswer::NoMate { reply: Some(reply) }
+    );
+
+    let answer = query_internal(
+        internal_query(&checked, 2),
+        &mut table,
+        &mut work,
+        &mut NoAdvice,
+        |_, _, _| Ok((Claim::Proof, None, false)),
+    );
+    assert!(
+        matches!(&answer, InternalAnswer::Mate { first_move: None, upper_bound: 2, upper_bound_line }
+        if upper_bound_line.len() == 2),
+        "{answer:?}"
+    );
+}
+
+#[test]
+fn article_32_e1_public_upper_bound_counts_until_referee_adjudication() {
+    let mut solver = MateSolver::with_entry_count(1024).unwrap();
+    let stop = AtomicBool::new(false);
+    let sfen = "11k/9KI1/10R1/12/12/12/12/12/12/12/12/12 b - 1";
+    for (game, budget, status, height) in [
+        (
+            mate_fixture(sfen, "L0,P0,R1,E2"),
+            128,
+            MateStatus::Mate,
+            Some(1),
+        ),
+        (internal_fixture(sfen), 128, MateStatus::Mate, Some(3)),
+        (
+            internal_fixture("11k/12/12/12/12/12/12/12/12/12/12/K11 b - 1"),
+            128,
+            MateStatus::NoMate,
+            None,
+        ),
+        (internal_fixture(sfen), 0, MateStatus::Unknown, None),
+    ] {
+        let result = solver
+            .solve(
+                &game,
+                budget,
+                NonZeroU32::new(3).unwrap(),
+                &stop,
+                &ZeroClock,
+            )
+            .unwrap();
+        assert_eq!(result.verified_status(), status);
+        assert_eq!(result.upper_bound(), height);
+        if status == MateStatus::Unknown {
+            assert_eq!(result.reason(), Some(MateReason::NodeBudget));
+        }
+    }
+}
+
+#[test]
+fn internal_query_preserves_proposal_rejection_and_incompletion_reasons() {
+    let game = internal_fixture("11k/9KI1/10R1/12/12/12/12/12/12/12/12/12 b - 1");
+    let check = minase_core::notation::usi::parse(game.position(), "2c1c").unwrap();
+    let stop = AtomicBool::new(false);
+    for (proposed, budget, expected) in [
+        (Err(MateReason::Stopped), 128, MateReason::Stopped),
+        (
+            Ok((Claim::Proof, Some(check), true)),
+            128,
+            MateReason::Contradiction,
+        ),
+        (
+            Ok((Claim::Proof, Some(check), true)),
+            0,
+            MateReason::NodeBudget,
+        ),
+    ] {
+        let mut work = internal_work(&stop);
+        work.limit = budget;
+        let answer = query_internal(
+            internal_query(&game, 1),
+            &mut ReuseTable::default(),
+            &mut work,
+            &mut NoAdvice,
+            |_, _, _| proposed,
+        );
+        assert_eq!(answer, InternalAnswer::Unknown(expected));
+        assert_eq!(
+            work.stats.visits() != 0,
+            expected == MateReason::Contradiction
+        );
+    }
+}
+
 #[test]
 fn capacity_rejects_zero_overflow_and_unreservable_storage() {
     let max_size_mib = usize::MAX / (1024 * 1024);

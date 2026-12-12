@@ -275,13 +275,15 @@ fn article_31_r2_cached_nonrepeating_proof_cannot_be_verified_on_a_repeating_pat
     assert_eq!(ledger.stats.expanded_nodes(), expanded);
     let result = verify(
         &mut super::super::super::ReuseTable::default(),
-        &repeats,
-        report.claim().unwrap(),
-        5,
-        false,
+        super::request(
+            &repeats,
+            report.claim().unwrap(),
+            5,
+            false,
+            report.first_move,
+        ),
         &mut ledger,
         &mut adviser,
-        report.first_move,
     );
     assert!(
         matches!(
@@ -392,15 +394,17 @@ fn article_20_and_21_collision_research_preserves_the_attacker_and_verifies_both
         }
         let result = verify(
             &mut super::super::super::ReuseTable::default(),
-            &game,
-            claim,
-            3,
-            report.used_max_ply_cutoff(),
+            super::request(
+                &game,
+                claim,
+                3,
+                report.used_max_ply_cutoff(),
+                report.first_move,
+            ),
             &mut ledger,
             &mut adviser,
-            report.first_move,
         );
-        let Verification::Passed(line) = result else {
+        let Verification::Passed(Verified { moves: line, .. }) = result else {
             panic!("{result:?}")
         };
         if claim == Claim::Proof {

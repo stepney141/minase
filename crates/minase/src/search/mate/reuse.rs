@@ -1,21 +1,29 @@
-use minase_core::{Bitboard, Color, PieceCode, Position, Square};
+use minase_core::{Bitboard, Color, Move, PieceCode, Position, Square};
 
 use super::MateSolverError;
 
-struct Snapshot {
+struct Entry {
+    key: u64,
+    remaining_plies: u32,
+    next_move: Option<Move>,
     board: [PieceCode; 144],
     side: Color,
     lion_capture: Option<Square>,
     deferred: Bitboard,
 }
 
-impl Snapshot {
-    fn new(position: &Position) -> Self {
+const _: () = assert!(size_of::<Entry>() == 192);
+
+impl Entry {
+    fn new(key: u64, position: &Position, remaining_plies: u32, next_move: Option<Move>) -> Self {
         let mut board = [PieceCode::EMPTY; 144];
         for (piece, square) in board.iter_mut().zip(Square::all()) {
             *piece = position.piece_at(square).unwrap_or(PieceCode::EMPTY);
         }
         Self {
+            key,
+            remaining_plies,
+            next_move,
             board,
             side: position.side_to_move(),
             lion_capture: position.lion_capture_square(),
@@ -37,23 +45,22 @@ impl Snapshot {
     }
 }
 
-struct Entry {
-    key: u64,
-    snapshot: Snapshot,
-    remaining_plies: u32,
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Lookup {
     Miss,
     KeyCollision,
-    Match { remaining_plies: u32 },
+    Match {
+        remaining_plies: u32,
+        next_move: Option<Move>,
+    },
 }
 
 impl Lookup {
     pub(super) fn remaining_plies(self) -> Option<u32> {
         match self {
-            Self::Match { remaining_plies } => Some(remaining_plies),
+            Self::Match {
+                remaining_plies, ..
+            } => Some(remaining_plies),
             Self::Miss | Self::KeyCollision => None,
         }
     }
@@ -129,16 +136,23 @@ impl ReuseTable {
             return Lookup::Miss;
         }
         let entry = &self.entries[slot as usize - 1];
-        if entry.snapshot.matches(position) {
+        if entry.matches(position) {
             Lookup::Match {
                 remaining_plies: entry.remaining_plies,
+                next_move: entry.next_move,
             }
         } else {
             Lookup::KeyCollision
         }
     }
 
-    pub(super) fn insert(&mut self, key: u64, position: &Position, remaining_plies: u32) {
+    pub(super) fn insert(
+        &mut self,
+        key: u64,
+        position: &Position,
+        remaining_plies: u32,
+        next_move: Option<Move>,
+    ) {
         if self.entries.len() == self.max_entries {
             return;
         }
@@ -146,11 +160,8 @@ impl ReuseTable {
         if self.slots[slot] != 0 {
             return;
         }
-        self.entries.push(Entry {
-            key,
-            snapshot: Snapshot::new(position),
-            remaining_plies,
-        });
+        self.entries
+            .push(Entry::new(key, position, remaining_plies, next_move));
         self.slots[slot] = self.entries.len() as u32;
     }
 }
@@ -177,13 +188,21 @@ mod tests {
         let a = position(BOARD, "b - 1");
         let bytes = size_of::<Entry>() + 2 * size_of::<u32>();
         let mut short = ReuseTable::with_budget(bytes - 1).unwrap();
-        short.insert(7, &a, 5);
+        short.insert(7, &a, 5, None);
         assert_eq!(short.lookup(7, &a), Lookup::Miss);
 
         let mut exact = ReuseTable::with_budget(bytes).unwrap();
-        exact.insert(7, &a, 5);
-        exact.insert(8, &a, 6);
-        assert_eq!(exact.lookup(7, &a), Lookup::Match { remaining_plies: 5 });
+        let next_move = Some(minase_core::notation::usi::parse(&a, "8c8b").unwrap());
+        exact.insert(7, &a, 5, next_move);
+        exact.insert(8, &a, 6, None);
+        assert_eq!(bytes, 200);
+        assert_eq!(
+            exact.lookup(7, &a),
+            Lookup::Match {
+                remaining_plies: 5,
+                next_move
+            }
+        );
         assert_eq!(exact.lookup(8, &a), Lookup::Miss);
     }
 
@@ -191,10 +210,22 @@ mod tests {
     fn a_collision_at_the_last_slot_probes_from_the_first_slot() {
         let a = position(BOARD, "b - 1");
         let mut table = ReuseTable::with_max_entries(3).unwrap();
-        table.insert(5, &a, 2);
-        table.insert(11, &a, 3);
-        assert_eq!(table.lookup(5, &a), Lookup::Match { remaining_plies: 2 });
-        assert_eq!(table.lookup(11, &a), Lookup::Match { remaining_plies: 3 });
+        table.insert(5, &a, 2, None);
+        table.insert(11, &a, 3, None);
+        assert_eq!(
+            table.lookup(5, &a),
+            Lookup::Match {
+                remaining_plies: 2,
+                next_move: None
+            }
+        );
+        assert_eq!(
+            table.lookup(11, &a),
+            Lookup::Match {
+                remaining_plies: 3,
+                next_move: None
+            }
+        );
         assert_eq!(table.lookup(17, &a), Lookup::Miss);
     }
 
@@ -203,30 +234,60 @@ mod tests {
         let mut table = ReuseTable::with_max_entries(3).unwrap();
         let a = position(BOARD, "b - 1");
         let b = position(BOARD, "w - 1");
-        table.insert(7, &a, 5);
-        table.insert(7, &a, 1);
-        table.insert(7, &b, 3);
-        assert_eq!(table.lookup(7, &a), Lookup::Match { remaining_plies: 5 });
+        table.insert(7, &a, 5, None);
+        table.insert(7, &a, 1, None);
+        table.insert(7, &b, 3, None);
+        assert_eq!(
+            table.lookup(7, &a),
+            Lookup::Match {
+                remaining_plies: 5,
+                next_move: None
+            }
+        );
         assert_eq!(table.lookup(7, &b), Lookup::KeyCollision);
         // The duplicate attempts must not consume either of the other two records.
-        table.insert(13, &a, 7);
-        table.insert(19, &b, 9);
-        assert_eq!(table.lookup(13, &a), Lookup::Match { remaining_plies: 7 });
-        assert_eq!(table.lookup(19, &b), Lookup::Match { remaining_plies: 9 });
+        table.insert(13, &a, 7, None);
+        table.insert(19, &b, 9, None);
+        assert_eq!(
+            table.lookup(13, &a),
+            Lookup::Match {
+                remaining_plies: 7,
+                next_move: None
+            }
+        );
+        assert_eq!(
+            table.lookup(19, &b),
+            Lookup::Match {
+                remaining_plies: 9,
+                next_move: None
+            }
+        );
     }
 
     #[test]
     fn a_full_table_refuses_new_keys_until_cleared() {
         let mut table = ReuseTable::with_max_entries(1).unwrap();
         let a = position(BOARD, "b - 1");
-        table.insert(1, &a, 5);
-        table.insert(3, &a, 7);
+        table.insert(1, &a, 5, None);
+        table.insert(3, &a, 7, None);
         assert_eq!(table.lookup(3, &a), Lookup::Miss);
-        assert_eq!(table.lookup(1, &a), Lookup::Match { remaining_plies: 5 });
+        assert_eq!(
+            table.lookup(1, &a),
+            Lookup::Match {
+                remaining_plies: 5,
+                next_move: None
+            }
+        );
         table.clear();
         assert_eq!(table.lookup(1, &a), Lookup::Miss);
-        table.insert(3, &a, 7);
-        assert_eq!(table.lookup(3, &a), Lookup::Match { remaining_plies: 7 });
+        table.insert(3, &a, 7, None);
+        assert_eq!(
+            table.lookup(3, &a),
+            Lookup::Match {
+                remaining_plies: 7,
+                next_move: None
+            }
+        );
     }
 
     #[test]
@@ -237,7 +298,7 @@ mod tests {
             &mut ReuseTable::with_max_entries(0).unwrap(),
             &mut tiny_solver.reuse,
         ] {
-            table.insert(7, &a, 5);
+            table.insert(7, &a, 5, None);
             assert_eq!(table.lookup(7, &a), Lookup::Miss);
         }
     }
@@ -246,7 +307,7 @@ mod tests {
     fn each_snapshot_component_can_independently_disqualify_a_key_match() {
         let mut table = ReuseTable::with_max_entries(1).unwrap();
         let a = position(BOARD, "b - 1");
-        table.insert(7, &a, 5);
+        table.insert(7, &a, 5, None);
         for different in [
             position(&BOARD.replace("4S7", "5S6"), "b - 1"),
             position(BOARD, "w - 1"),
@@ -255,6 +316,12 @@ mod tests {
         ] {
             assert_eq!(table.lookup(7, &different), Lookup::KeyCollision);
         }
-        assert_eq!(table.lookup(7, &a), Lookup::Match { remaining_plies: 5 });
+        assert_eq!(
+            table.lookup(7, &a),
+            Lookup::Match {
+                remaining_plies: 5,
+                next_move: None
+            }
+        );
     }
 }
