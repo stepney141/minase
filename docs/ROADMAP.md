@@ -172,6 +172,7 @@
 | 旧30本学習ネットの対局診断と第3世代教師によるHalfKP_vmの棋力・寄せ評価 | [plans/nnue-halfkp-vm-gen3-evaluation.md](plans/nnue-halfkp-vm-gen3-evaluation.md) | 起案 | |
 | 詰み探索の改良（閾値の余裕、手数の順の検証、王駒2枚の局面、検証結果の再利用） | [plans/archived/mate-search-dfpn-improvements.md](plans/archived/mate-search-dfpn-improvements.md) | 完了（採用） | 2026年12月11日 |
 | 詰み探索の最短手数の確定と余詰の検査 | [plans/mate-search-shortest-and-cooks.md](plans/mate-search-shortest-and-cooks.md) | 起案 | |
+| 規則コードの英語オプション表記への移行 | [plans/english-rule-options.md](plans/english-rule-options.md) | 起案 | |
 
 ## 現在地
 
@@ -264,6 +265,7 @@ NNUEの世代反復は2026年11月25日に中断して閉じたので、2回目�
 
 ### 合法手生成と対局ハーネス
 
+- [規則コードの英語オプション表記への移行](plans/english-rule-options.md)は起案の段階にあり、利用者の着手の指示を待っている。`L0`や`E0`のような番号つきの規則コードを廃止し、コロン区切りの`キー:値`で表す4つの排他群と任意の修飾フラグ7種を`+`で連結する英語オプション表記へ移行する。あわせて、旧`L4`を獅子規則の排他的な3択へ統合し、プリセット`hachu`を追加し、学習データ形式MNSDをヘッダ全長を152バイトに保ったまま二進規則表現（版4）へ改めて既存の教師データを非破壊で変換する手段を用意する（以上は2026年12月12日の利用者の決定）。また、同じ32バイト規則欄を持つ駒位置評価形式MNPTも版4へ更新し、XBoard 4.9.1で文字列オプションの保存領域を越えて書き込む不具合に対しては`-firstInitString`で指定する案内へ改める。着手時には、[HalfKP_vmの評価計画](plans/nnue-halfkp-vm-gen3-evaluation.md)が含む過去の版`v2.6.0`に対してプリセット以外の規則で行う対局診断、[3回目の強化学習](plans/alphazero-rl-3.md)が参照する既存のMNSD（版3）データを別パスへ変換する作業、および[XBoard人間対局計画](plans/cecp-xboard-human-play.md)（`Engine`の規則APIと`-firstInitString`の案内が重なる）との実施順序を調整する。
 - [早期投了の導入判定](plans/match-early-resignation.md)は待機中である。校正群とは別に、仮想投了が3,000回以上発火する検証群を確保できる記録量に達しておらず、統計契約も確定していない。
 - 規則実装の検証を強める候補は[提案](proposals/rules-formal-verification.md)にあり、利用者の判断を待っている。最初の候補は、規則書だけから書いた局面合法手の独立仕様と本番の合法手生成器を双方向に照合する検査である。前提として、条文から読みが一意に決まらない箇所のうち局面合法手に関わる2件（P2と最奥段の救済の併用、付け喰いの優先の範囲）について、規則書の読みを決める必要がある。
 - 規則書の第17版で読みが一意に決まらない4つの箇所と詰みの定義について、勧める読みは[提案](proposals/rulebook-readings.md)にあり、利用者の判断を待っている。勧めを採ると、規則書の改訂に加えて、反復のキーと詰みの判定の2つで本番の挙動が変わる。
