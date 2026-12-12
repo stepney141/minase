@@ -89,7 +89,7 @@ fn work(stop: &AtomicBool) -> Work<'_, '_, '_> {
 struct EmptyAdvice;
 
 impl Advice for EmptyAdvice {
-    fn lookup(&mut self, _: &Position, _: Move) -> Option<(Claim, u32)> {
+    fn lookup(&mut self, _: &Position, _: Move, _: u32) -> Option<(Claim, u32)> {
         None
     }
 
@@ -154,6 +154,7 @@ fn solve(game: &Game, max_ply: u32) -> MateResult {
         .unwrap()
         .solve(
             game,
+            MateGoal::Any,
             8_192,
             NonZeroU32::new(max_ply).unwrap(),
             &RUNNING,
@@ -1040,7 +1041,7 @@ fn a_poll_stop_does_not_start_another_candidate_and_progress_uses_shared_visits(
     );
     stop.store(false, Ordering::Relaxed);
     let result = solver
-        .solve(&game, 2, NonZeroU32::MIN, &stop, &clock)
+        .solve(&game, MateGoal::Any, 2, NonZeroU32::MIN, &stop, &clock)
         .unwrap();
     assert_eq!(result.verified_status(), MateStatus::Mate);
 }
@@ -1049,7 +1050,7 @@ fn a_poll_stop_does_not_start_another_candidate_and_progress_uses_shared_visits(
 fn a_contradicted_claim_stays_counted_when_unadvised_checks_remain_ongoing() {
     struct Table(Move);
     impl Advice for Table {
-        fn lookup(&mut self, _: &Position, mv: Move) -> Option<(Claim, u32)> {
+        fn lookup(&mut self, _: &Position, mv: Move, _: u32) -> Option<(Claim, u32)> {
             let claim = if mv == self.0 {
                 Claim::Proof
             } else {
@@ -1089,7 +1090,7 @@ fn a_contradicted_claim_stays_counted_when_unadvised_checks_remain_ongoing() {
 fn an_incomplete_advised_check_does_not_prevent_a_later_proof() {
     struct Table(Move);
     impl Advice for Table {
-        fn lookup(&mut self, _: &Position, mv: Move) -> Option<(Claim, u32)> {
+        fn lookup(&mut self, _: &Position, mv: Move, _: u32) -> Option<(Claim, u32)> {
             let claim = if mv == self.0 {
                 Claim::Proof
             } else {

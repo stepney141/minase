@@ -82,12 +82,25 @@ pub(super) struct Entry {
 
 const _: () = assert!(size_of::<Entry>() == 16);
 
+// For a cutoff disproof, raw_pn holds a marker, nine bits of remaining plies,
+// and the disproof height plus one. An ordinary disproof never uses bit 31.
+const CUTOFF_MARK: u32 = 1 << 31;
+const CUTOFF_HEIGHT_BITS: u32 = 22;
+const CUTOFF_HEIGHT_MASK: u32 = (1 << CUTOFF_HEIGHT_BITS) - 1;
+const CUTOFF_REMAINING_MASK: u32 = 0x1ff;
+const _: () = assert!(super::MAX_PLY <= CUTOFF_REMAINING_MASK);
+
 impl Entry {
     const EMPTY: Self = Self {
         tag: 0,
         raw_pn: 0,
         raw_dn: 0,
     };
+
+    fn cutoff_remaining(self) -> Option<u32> {
+        (self.raw_dn == 0 && self.raw_pn & CUTOFF_MARK != 0)
+            .then_some((self.raw_pn & !CUTOFF_MARK) >> CUTOFF_HEIGHT_BITS)
+    }
 
     // A zero identifies the claim; the other field stores height plus one.
     fn record(self) -> Record {
@@ -176,9 +189,96 @@ impl Table {
         false
     }
 
+    pub(super) fn lookup_bounded(&self, key: u64, remaining: u32) -> Option<(Record, bool)> {
+        if let Some(entry) = self.entry_for(key)
+            && entry.raw_pn & CUTOFF_MARK == 0
+            && (entry.raw_dn == 0 || entry.raw_pn == 0 && entry.raw_dn - 1 <= remaining)
+        {
+            return Some((entry.record(), false));
+        }
+
+        let entry = self.entry_for(bounded_key(key, remaining))?;
+        if entry.raw_dn == 0 {
+            return (entry.cutoff_remaining() == Some(remaining)).then(|| {
+                let height = (entry.raw_pn & CUTOFF_HEIGHT_MASK) - 1;
+                (Record::solved(Claim::Disproof, height), true)
+            });
+        }
+        (entry.raw_pn != 0 && entry.raw_pn & CUTOFF_MARK == 0).then(|| (entry.record(), false))
+    }
+
+    fn entry_for(&self, key: u64) -> Option<Entry> {
+        let entry = self.entries[key as usize & self.mask];
+        (self.generation != 0 && entry.tag == self.tag(key)).then_some(entry)
+    }
+
+    pub(super) fn store_bounded(
+        &mut self,
+        key: u64,
+        remaining: u32,
+        record: Record,
+        repetition_dependent: bool,
+        cutoff_dependent: bool,
+    ) -> bool {
+        if repetition_dependent {
+            self.store(bounded_key(key, remaining), Record::UNEXPANDED);
+            return false;
+        }
+        match record.numbers.claim() {
+            Some(Claim::Disproof) if cutoff_dependent => self.store_cutoff(
+                bounded_key(key, remaining),
+                remaining,
+                record.height.expect("a solved record has a height"),
+            ),
+            Some(_) => {
+                if self
+                    .entry_for(key)
+                    .and_then(Entry::cutoff_remaining)
+                    .is_some()
+                {
+                    return true;
+                }
+                self.store(key, record)
+            }
+            None => self.store(bounded_key(key, remaining), record),
+        }
+    }
+
+    fn store_cutoff(&mut self, key: u64, remaining: u32, height: u32) -> bool {
+        debug_assert!(self.generation != 0);
+        debug_assert!(remaining <= CUTOFF_REMAINING_MASK);
+        let tag = self.tag(key);
+        let entry = &mut self.entries[key as usize & self.mask];
+        let encoded_height = height.min(CUTOFF_HEIGHT_MASK - 1) + 1;
+        if entry.tag as u16 == self.generation && (entry.raw_pn == 0 || entry.raw_dn == 0) {
+            if entry.tag != tag || entry.cutoff_remaining() != Some(remaining) {
+                return true;
+            }
+            if entry.raw_pn & CUTOFF_HEIGHT_MASK <= encoded_height {
+                return false;
+            }
+        }
+        *entry = Entry {
+            tag,
+            raw_pn: CUTOFF_MARK
+                | ((remaining & CUTOFF_REMAINING_MASK) << CUTOFF_HEIGHT_BITS)
+                | encoded_height,
+            raw_dn: 0,
+        };
+        false
+    }
+
     fn tag(&self, key: u64) -> u64 {
         (key & !u64::from(u16::MAX)) | u64::from(self.generation)
     }
+}
+
+// The odd multiplier and rotation map distinct remaining ply counts to distinct
+// nonzero masks, mixing them into both the slot index and the stored tag.
+pub(super) fn bounded_key(key: u64, remaining: u32) -> u64 {
+    key ^ (u64::from(remaining) + 1)
+        .wrapping_mul(0x9E37_79B9_7F4A_7C15)
+        .rotate_left(17)
 }
 
 pub(super) fn search_key(position: &Position) -> u64 {

@@ -184,7 +184,7 @@ fn passed_line(result: &Verification) -> &[Move] {
 struct Known<'a>(&'a [(Move, u32)]);
 
 impl Advice for Known<'_> {
-    fn lookup(&mut self, _: &Position, mv: Move) -> Option<(Claim, u32)> {
+    fn lookup(&mut self, _: &Position, mv: Move, _: u32) -> Option<(Claim, u32)> {
         self.0
             .iter()
             .find(|entry| entry.0 == mv)
@@ -229,6 +229,71 @@ fn known_proofs_are_tried_by_height_and_a_rejected_shorter_proof_does_not_hide_a
             assert_eq!(work.stats.verifier_positions(), 1);
         }
         assert_eq!(work.stats.contradictions(), contradictions);
+    }
+}
+
+#[test]
+fn bounded_verification_looks_up_each_child_with_its_remaining_plies() {
+    struct Trace {
+        root_key: u64,
+        opening: Move,
+        lookups: Vec<(u64, u32)>,
+    }
+
+    impl Advice for Trace {
+        fn lookup(
+            &mut self,
+            position: &Position,
+            mv: Move,
+            remaining: u32,
+        ) -> Option<(Claim, u32)> {
+            let key = position_key(position);
+            self.lookups.push((key, remaining));
+            (key == self.root_key && mv == self.opening).then_some((Claim::Proof, 4))
+        }
+
+        fn research(
+            &mut self,
+            _: Research<'_>,
+            _: &mut Work<'_, '_, '_>,
+        ) -> Option<(Claim, Option<Move>, bool)> {
+            None
+        }
+    }
+
+    let root = game(
+        "11k/12/12/9RQ1/12/12/12/12/12/12/12/12 b - 1",
+        "L0,P0,R1,E2",
+    );
+    let opening = mv(&root, "2d1d");
+    let mut escaped = root.clone();
+    assert_eq!(escaped.play(opening).unwrap(), GameStatus::Ongoing);
+    let reply = mv(&escaped, "1a2a");
+    assert_eq!(escaped.play(reply).unwrap(), GameStatus::Ongoing);
+
+    let max_ply = 5;
+    let mut advice = Trace {
+        root_key: position_key(root.position()),
+        opening,
+        lookups: Vec::new(),
+    };
+    verify(
+        &mut ReuseTable::default(),
+        bounded_request(&root, Color::Black, VerifyClaim::BoundedProof, max_ply),
+        &mut ledger(&AtomicBool::new(false), 128),
+        &mut advice,
+    );
+    for (key, expected) in [
+        (advice.root_key, max_ply - 1),
+        (position_key(escaped.position()), max_ply - 3),
+    ] {
+        let mut at_position = advice
+            .lookups
+            .iter()
+            .filter(|&&(seen, _)| seen == key)
+            .peekable();
+        assert!(at_position.peek().is_some(), "no lookup at {key:016x}");
+        assert!(at_position.all(|&(_, remaining)| remaining == expected));
     }
 }
 
@@ -341,7 +406,7 @@ struct ReplyAdvice<'a> {
 }
 
 impl Advice for ReplyAdvice<'_> {
-    fn lookup(&mut self, _: &Position, _: Move) -> Option<(Claim, u32)> {
+    fn lookup(&mut self, _: &Position, _: Move, _: u32) -> Option<(Claim, u32)> {
         None
     }
 
@@ -465,7 +530,7 @@ fn a_defender_escape_that_leaves_no_check_is_a_leaf_without_advice() {
 fn research_sub_budget_exhaustion_does_not_become_global_budget_exhaustion() {
     struct ExhaustAt(Game);
     impl Advice for ExhaustAt {
-        fn lookup(&mut self, _: &Position, _: Move) -> Option<(Claim, u32)> {
+        fn lookup(&mut self, _: &Position, _: Move, _: u32) -> Option<(Claim, u32)> {
             None
         }
 
@@ -707,7 +772,7 @@ struct ResearchedReply {
 }
 
 impl Advice for ResearchedReply {
-    fn lookup(&mut self, position: &Position, mv: Move) -> Option<(Claim, u32)> {
+    fn lookup(&mut self, position: &Position, mv: Move, _: u32) -> Option<(Claim, u32)> {
         let key = position_key(position);
         let entry = if key == self.checked {
             self.known
@@ -938,11 +1003,17 @@ const CONVERGENCE: &str = "11k/12/12/7N1R2/6B5/12/12/12/12/12/12/K11";
 
 struct Script<'a>(&'a [(&'a str, u32)], Claim);
 
-impl Advice for Script<'_> {
-    fn lookup(&mut self, position: &Position, candidate: Move) -> Option<(Claim, u32)> {
+impl Script<'_> {
+    fn advice_for(&self, position: &Position, candidate: Move) -> Option<(Claim, u32)> {
         self.0.iter().find_map(|&(text, height)| {
             (usi::parse(position, text).ok() == Some(candidate)).then_some((self.1, height))
         })
+    }
+}
+
+impl Advice for Script<'_> {
+    fn lookup(&mut self, position: &Position, candidate: Move, _: u32) -> Option<(Claim, u32)> {
+        self.advice_for(position, candidate)
     }
 
     fn research(
@@ -957,7 +1028,7 @@ impl Advice for Script<'_> {
 struct Scripted<F>(F);
 
 impl<F: FnMut(&Position, Move) -> Option<(Claim, u32)>> Advice for Scripted<F> {
-    fn lookup(&mut self, position: &Position, candidate: Move) -> Option<(Claim, u32)> {
+    fn lookup(&mut self, position: &Position, candidate: Move, _: u32) -> Option<(Claim, u32)> {
         self.0(position, candidate)
     }
 
@@ -1185,11 +1256,11 @@ fn a_parent_that_passed_using_a_record_is_itself_reusable() {
     }
 
     impl Advice for Trace<'_> {
-        fn lookup(&mut self, position: &Position, mv: Move) -> Option<(Claim, u32)> {
+        fn lookup(&mut self, position: &Position, mv: Move, _: u32) -> Option<(Claim, u32)> {
             if position == self.parent && usi::parse(position, "5d3b").ok() == Some(mv) {
                 self.visits += 1;
             }
-            self.script.lookup(position, mv)
+            self.script.advice_for(position, mv)
         }
 
         fn research(
@@ -1409,9 +1480,9 @@ fn article_31_a_frame_cannot_register_using_a_repeated_terminal_leaf() {
                 return Some((Claim::Proof, 1));
             }
             if position == rook_return.position() {
-                return Script(&[("2d1d", 1)], Claim::Proof).lookup(position, candidate);
+                return Script(&[("2d1d", 1)], Claim::Proof).advice_for(position, candidate);
             }
-            Script(CONVERGENCE_ADVICE, Claim::Proof).lookup(position, candidate)
+            Script(CONVERGENCE_ADVICE, Claim::Proof).advice_for(position, candidate)
         });
         let mut table = ReuseTable::with_max_entries(128).unwrap();
         let mut work = ledger(&stop, 2_000);
@@ -1459,7 +1530,7 @@ fn a_terminal_capture_record_fits_at_its_exact_remaining_depth() {
     }
 
     impl Advice for Detour<'_> {
-        fn lookup(&mut self, position: &Position, candidate: Move) -> Option<(Claim, u32)> {
+        fn lookup(&mut self, position: &Position, candidate: Move, _: u32) -> Option<(Claim, u32)> {
             if !self.begun
                 && position == self.start
                 && usi::parse(position, "1d2d").ok() == Some(candidate)
@@ -1468,12 +1539,12 @@ fn a_terminal_capture_record_fits_at_its_exact_remaining_depth() {
                 return Some((Claim::Proof, 1));
             }
             if position == self.rook_return {
-                return Script(&[("2d1d", 1)], Claim::Proof).lookup(position, candidate);
+                return Script(&[("2d1d", 1)], Claim::Proof).advice_for(position, candidate);
             }
             if position == self.alternate_check {
-                return Script(&[("5d4c", 1)], Claim::Proof).lookup(position, candidate);
+                return Script(&[("5d4c", 1)], Claim::Proof).advice_for(position, candidate);
             }
-            Script(&[("3d1d", 1), ("5d3b", 3)], Claim::Proof).lookup(position, candidate)
+            Script(&[("3d1d", 1), ("5d3b", 3)], Claim::Proof).advice_for(position, candidate)
         }
 
         fn research(
@@ -1545,13 +1616,13 @@ fn replay_mate_line(long_first: bool) {
     }
 
     impl Advice for AfterFirst<'_> {
-        fn lookup(&mut self, position: &Position, candidate: Move) -> Option<(Claim, u32)> {
+        fn lookup(&mut self, position: &Position, candidate: Move, _: u32) -> Option<(Claim, u32)> {
             if position == self.root {
                 if self.left_root {
                     return None;
                 }
                 return Script(&[("3d4d", 1), ("1d2b", 2)], Claim::Proof)
-                    .lookup(position, candidate);
+                    .advice_for(position, candidate);
             }
             self.left_root = true;
             let watched = if self.long_first { "6h5h" } else { "2b4c" };
@@ -1566,7 +1637,7 @@ fn replay_mate_line(long_first: bool) {
                 &[("4d3d", 1), ("1d2b", 2), ("1d3b", 3), ("2b4c", 4)],
                 Claim::Proof,
             )
-            .lookup(position, candidate)
+            .advice_for(position, candidate)
         }
 
         fn research(
@@ -1687,7 +1758,7 @@ fn an_ongoing_no_check_record_needs_the_extra_ply_when_reused() {
     }
 
     impl Advice for Escape<'_> {
-        fn lookup(&mut self, position: &Position, candidate: Move) -> Option<(Claim, u32)> {
+        fn lookup(&mut self, position: &Position, candidate: Move, _: u32) -> Option<(Claim, u32)> {
             use minase_core::PieceKind;
 
             if (position == self.first_retreat
@@ -1949,7 +2020,7 @@ fn article_32_e1_replayed_child_and_reused_parent_follow_different_witnesses() {
         {
             Some((Claim::Proof, 1))
         } else {
-            Script(&script, Claim::Proof).lookup(position, candidate)
+            Script(&script, Claim::Proof).advice_for(position, candidate)
         }
     });
     let initial = verify(
@@ -1989,7 +2060,7 @@ fn article_32_e1_replayed_child_and_reused_parent_follow_different_witnesses() {
                 {
                     replayed_convergence = true;
                 }
-                Script(&script, Claim::Proof).lookup(position, candidate)
+                Script(&script, Claim::Proof).advice_for(position, candidate)
             }
         }),
     );
@@ -2143,7 +2214,7 @@ fn article_32_e1_bounded_disproof_requires_playing_to_the_limit() {
             if position == checked.position() && candidate == cycle_reply {
                 opportunities_to_repeat += 1;
             }
-            Script(CYCLE_REPLIES, Claim::Disproof).lookup(position, candidate)
+            Script(CYCLE_REPLIES, Claim::Disproof).advice_for(position, candidate)
         });
         let result = verify(
             &mut table,
@@ -2512,7 +2583,7 @@ fn article_31_verifier_does_not_reuse_a_defence_that_returns_to_a_winning_ancest
             ],
             Claim::Disproof,
         )
-        .lookup(position, candidate)
+        .advice_for(position, candidate)
     });
     let result = verify(
         &mut table,

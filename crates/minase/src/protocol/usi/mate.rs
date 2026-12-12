@@ -11,7 +11,7 @@ use minase_core::game::Game;
 use minase_core::notation::usi;
 
 use crate::search::mate::{
-    MateCoreStatus, MateProgress, MateReason, MateResult, MateSolveError, MateSolver,
+    MateCoreStatus, MateGoal, MateProgress, MateReason, MateResult, MateSolveError, MateSolver,
     MateSolverError, MateStatus, VerificationStatus,
 };
 use crate::search::{MAX_PLY, SearchClock};
@@ -95,6 +95,7 @@ impl MateRequest {
         };
         let result = solver.solve_with_callbacks(
             &self.game,
+            MateGoal::Any,
             self.nodes.map_or(u64::MAX, NonZeroU64::get),
             self.max_ply,
             stop,

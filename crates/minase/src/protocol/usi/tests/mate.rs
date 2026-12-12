@@ -273,7 +273,7 @@ fn a_missing_witness_reports_incomplete_and_timeout() {
     use std::num::NonZeroU32;
     use std::sync::atomic::AtomicBool;
 
-    use crate::search::mate::{MateSolver, ZeroClock};
+    use crate::search::mate::{MateGoal, MateSolver, ZeroClock};
 
     let mut protocol = ready();
     assert_eq!(
@@ -294,6 +294,7 @@ fn a_missing_witness_reports_incomplete_and_timeout() {
         .unwrap()
         .solve(
             &request.game,
+            MateGoal::Any,
             64,
             NonZeroU32::new(3).unwrap(),
             &AtomicBool::new(false),
@@ -417,7 +418,7 @@ fn stop_and_completion_race_still_reports_exactly_one_checkmate() {
 fn mate_completion_after_stop_reports_the_actual_outcome() {
     use std::sync::atomic::AtomicBool;
 
-    use crate::search::mate::{MateSolver, ZeroClock};
+    use crate::search::mate::{MateGoal, MateSolver, ZeroClock};
 
     let mut protocol = ready();
     assert_eq!(
@@ -472,6 +473,7 @@ fn mate_completion_after_stop_reports_the_actual_outcome() {
         let result = solver
             .solve(
                 &request.game,
+                MateGoal::Any,
                 budget,
                 request.max_ply,
                 &AtomicBool::new(flag),

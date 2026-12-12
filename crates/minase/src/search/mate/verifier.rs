@@ -66,6 +66,14 @@ impl Work<'_, '_, '_> {
         }
     }
 
+    // Accept a completed conclusion even when its final visit exhausted the budget.
+    pub(super) fn accept(&mut self, ply: u32) -> bool {
+        if let Some(poll) = &mut self.on_poll {
+            poll(ply);
+        }
+        !self.stop.load(Ordering::Relaxed)
+    }
+
     pub(super) fn visit(&mut self, ply: u32) -> Result<(), MateReason> {
         if let Some(reason) = self.interruption() {
             return Err(reason);
@@ -100,11 +108,17 @@ pub(super) struct Research<'a> {
     // Length of the original history including its root; that last key starts the path.
     pub(super) root_history_len: usize,
     pub(super) expand_root: bool,
+    pub(super) bounded: bool,
 }
 
 pub(super) trait Advice {
     // Missing and unresolved entries both return None and get the same treatment.
-    fn lookup(&mut self, position: &Position, mv: Move) -> Option<(Claim, u32)>;
+    fn lookup(
+        &mut self,
+        position: &Position,
+        mv: Move,
+        remaining_after_move: u32,
+    ) -> Option<(Claim, u32)>;
 
     // Work::limit already includes the sub-budget. Charge visits through Work::visit, and
     // update the core counters normally. Return the claim, its witness, and whether the
@@ -436,7 +450,7 @@ impl Frame {
                             break;
                         }
                         candidate.height = advice
-                            .lookup(self.game.position(), candidate.mv)
+                            .lookup(self.game.position(), candidate.mv, tree.max_ply - (ply + 1))
                             .filter(|&(claim, _)| claim == tree.claim.advice_claim())
                             .map(|(_, height)| height);
                     }
@@ -668,6 +682,10 @@ impl Tree {
                 max_ply: self.max_ply,
                 root_history_len: self.root_history_len,
                 expand_root: true,
+                bounded: matches!(
+                    self.claim,
+                    VerifyClaim::BoundedProof | VerifyClaim::BoundedDisproof
+                ),
             },
             work,
         );
