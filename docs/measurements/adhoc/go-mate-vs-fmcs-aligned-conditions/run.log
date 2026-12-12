@@ -1,0 +1,100 @@
+2026-12-12 23:37:35 fmcs-any start loadavg 0.29 0.37 0.69
+  container /minase-lishogi-bot-bot-1 usage_usec 48993248838
+  container /minase-gui-minase-gui-1 usage_usec 3582592
+  container /bookmaker-reading-recommender-reading-recommender-1 usage_usec 4028653188
+  container /archiveteam-warrior usage_usec 8470918027
+  container /archiveteam-watchtower usage_usec 579840870
+  container /adguardhome usage_usec 427845603
+  container /couchdb-for-obsidian-live-sync usage_usec 12005149649
+  container /typst-bot-bot-1 usage_usec 197145815
+  busy:idle cpu0=60600830:74354217 cpu1=61309237:73694241 cpu2=60198173:74807391 cpu3=63380708:71615594 cpu4=59078495:75922226 cpu5=58272352:76737680 cpu6=58424981:76584426 cpu7=62476900:72514798 cpu8=34390625:100711682 cpu9=35616462:99502750 cpu10=36252639:98883798 cpu11=36110738:99045077 cpu12=36788131:98335442 cpu13=37283182:97834057 cpu14=36946295:98188423 cpu15=37110388:98045385 cpu16=37126343:97999551 cpu17=37217979:97889245 cpu18=33649150:101442423 cpu19=38166326:96981806 
+2026-12-12 23:51:50 fmcs-any end loadavg 2.50 5.23 4.40
+  container /minase-lishogi-bot-bot-1 usage_usec 49007654385
+  container /minase-gui-minase-gui-1 usage_usec 3590449
+  container /bookmaker-reading-recommender-reading-recommender-1 usage_usec 4044374158
+  container /archiveteam-warrior usage_usec 8492657806
+  container /archiveteam-watchtower usage_usec 581288999
+  container /adguardhome usage_usec 428393695
+  container /couchdb-for-obsidian-live-sync usage_usec 12009325152
+  container /typst-bot-bot-1 usage_usec 197224756
+  busy:idle cpu0=60665405:74373023 cpu1=61382272:73703566 cpu2=60266681:74824241 cpu3=63433856:71644562 cpu4=59115770:75964507 cpu5=58313325:76777169 cpu6=58487366:76607375 cpu7=62531714:72541970 cpu8=34395107:100792107 cpu9=35622298:99581522 cpu10=36260958:98960136 cpu11=36120306:99120119 cpu12=36795887:98412162 cpu13=37290690:97911114 cpu14=36955463:98263814 cpu15=37118532:98121867 cpu16=37135779:98074643 cpu17=37221786:97970209 cpu18=33660049:101516135 cpu19=38174709:97058100 
+2026-12-12 23:51:50 minase-any start loadavg 2.38 5.16 4.38
+  container /minase-lishogi-bot-bot-1 usage_usec 49007654385
+  container /minase-gui-minase-gui-1 usage_usec 3590462
+  container /bookmaker-reading-recommender-reading-recommender-1 usage_usec 4044374158
+  container /archiveteam-warrior usage_usec 8492658795
+  container /archiveteam-watchtower usage_usec 581289090
+  container /adguardhome usage_usec 428393695
+  container /couchdb-for-obsidian-live-sync usage_usec 12009326465
+  container /typst-bot-bot-1 usage_usec 197224756
+  busy:idle cpu0=60665406:74373035 cpu1=61382273:73703579 cpu2=60266681:74824254 cpu3=63433857:71644575 cpu4=59115771:75964520 cpu5=58313326:76777181 cpu6=58487367:76607388 cpu7=62531714:72541983 cpu8=34395108:100792119 cpu9=35622299:99581535 cpu10=36260960:98960149 cpu11=36120307:99120130 cpu12=36795891:98412173 cpu13=37290690:97911126 cpu14=36955464:98263827 cpu15=37118533:98121879 cpu16=37135780:98074655 cpu17=37221787:97970221 cpu18=33660050:101516147 cpu19=38174709:97058112 
+2026-12-12 23:56:29 minase-any end loadavg 1.26 3.18 3.79
+  container /minase-lishogi-bot-bot-1 usage_usec 49013014595
+  container /minase-gui-minase-gui-1 usage_usec 3594865
+  container /bookmaker-reading-recommender-reading-recommender-1 usage_usec 4049888727
+  container /archiveteam-warrior usage_usec 8500800473
+  container /archiveteam-watchtower usage_usec 581808682
+  container /adguardhome usage_usec 428691901
+  container /couchdb-for-obsidian-live-sync usage_usec 12011563062
+  container /typst-bot-bot-1 usage_usec 197265224
+  busy:idle cpu0=60669596:74396702 cpu1=61386530:73727223 cpu2=60270903:74847899 cpu3=63440991:71665314 cpu4=59120048:75988135 cpu5=58317730:76800457 cpu6=58491509:76631137 cpu7=62559598:72542015 cpu8=34395950:100819138 cpu9=35622995:99608697 cpu10=36261565:98987415 cpu11=36120757:99147554 cpu12=36796611:98439343 cpu13=37291373:97938317 cpu14=36956074:98291100 cpu15=37119039:98149242 cpu16=37136493:98101824 cpu17=37222436:97997425 cpu18=33660485:101543561 cpu19=38175245:97085455 
+2026-12-12 23:56:29 fmcs-full start loadavg 1.26 3.18 3.79
+  container /minase-lishogi-bot-bot-1 usage_usec 49013016874
+  container /minase-gui-minase-gui-1 usage_usec 3594865
+  container /bookmaker-reading-recommender-reading-recommender-1 usage_usec 4049888727
+  container /archiveteam-warrior usage_usec 8500804114
+  container /archiveteam-watchtower usage_usec 581808682
+  container /adguardhome usage_usec 428691901
+  container /couchdb-for-obsidian-live-sync usage_usec 12011563721
+  container /typst-bot-bot-1 usage_usec 197265224
+  busy:idle cpu0=60669599:74396713 cpu1=61386531:73727235 cpu2=60270904:74847911 cpu3=63440991:71665326 cpu4=59120048:75988148 cpu5=58317730:76800469 cpu6=58491510:76631150 cpu7=62559599:72542028 cpu8=34395951:100819151 cpu9=35622997:99608708 cpu10=36261566:98987427 cpu11=36120758:99147566 cpu12=36796614:98439354 cpu13=37291374:97938329 cpu14=36956074:98291112 cpu15=37119040:98149255 cpu16=37136496:98101836 cpu17=37222437:97997437 cpu18=33660485:101543574 cpu19=38175247:97085468 
+2026-12-13 00:04:13 fmcs-full end loadavg 3.29 5.17 4.82
+  container /minase-lishogi-bot-bot-1 usage_usec 49022189958
+  container /minase-gui-minase-gui-1 usage_usec 3601454
+  container /bookmaker-reading-recommender-reading-recommender-1 usage_usec 4058881268
+  container /archiveteam-warrior usage_usec 8516153562
+  container /archiveteam-watchtower usage_usec 582691503
+  container /adguardhome usage_usec 429023402
+  container /couchdb-for-obsidian-live-sync usage_usec 12015297415
+  container /typst-bot-bot-1 usage_usec 197328601
+  busy:idle cpu0=60715754:74396931 cpu1=61429727:73730377 cpu2=60304808:74860391 cpu3=63480505:71672198 cpu4=59150127:76004447 cpu5=58345511:76818896 cpu6=58519180:76649851 cpu7=62605808:72542217 cpu8=34397499:100863884 cpu9=35624257:99653748 cpu10=36262787:99032488 cpu11=36121830:99192808 cpu12=36798172:98484049 cpu13=37292774:97983179 cpu14=36957360:98336128 cpu15=37120150:98194459 cpu16=37137923:98146692 cpu17=37223931:98042218 cpu18=33661772:101588543 cpu19=38176337:97130661 
+2026-12-13 00:04:13 minase-full start loadavg 3.29 5.17 4.82
+  container /minase-lishogi-bot-bot-1 usage_usec 49022189958
+  container /minase-gui-minase-gui-1 usage_usec 3601454
+  container /bookmaker-reading-recommender-reading-recommender-1 usage_usec 4058881268
+  container /archiveteam-warrior usage_usec 8516153562
+  container /archiveteam-watchtower usage_usec 582691503
+  container /adguardhome usage_usec 429023402
+  container /couchdb-for-obsidian-live-sync usage_usec 12015298089
+  container /typst-bot-bot-1 usage_usec 197328651
+  busy:idle cpu0=60715755:74396943 cpu1=61429728:73730389 cpu2=60304809:74860402 cpu3=63480507:71672209 cpu4=59150129:76004459 cpu5=58345511:76818908 cpu6=58519181:76649863 cpu7=62605810:72542229 cpu8=34397501:100863896 cpu9=35624259:99653759 cpu10=36262790:99032500 cpu11=36121830:99192820 cpu12=36798174:98484060 cpu13=37292775:97983190 cpu14=36957361:98336140 cpu15=37120152:98194469 cpu16=37137926:98146702 cpu17=37223931:98042230 cpu18=33661773:101588555 cpu19=38176338:97130673 
+2026-12-13 00:14:31 minase-full end loadavg 1.40 4.00 4.90
+  container /minase-lishogi-bot-bot-1 usage_usec 49032384502
+  container /minase-gui-minase-gui-1 usage_usec 3611005
+  container /bookmaker-reading-recommender-reading-recommender-1 usage_usec 4070896777
+  container /archiveteam-warrior usage_usec 8537731057
+  container /archiveteam-watchtower usage_usec 583801244
+  container /adguardhome usage_usec 429580300
+  container /couchdb-for-obsidian-live-sync usage_usec 12020617118
+  container /typst-bot-bot-1 usage_usec 197423395
+  busy:idle cpu0=60753570:74420886 cpu1=61467013:73754876 cpu2=60338583:74888397 cpu3=63526327:71688128 cpu4=59188773:76027589 cpu5=58380659:76845295 cpu6=58580914:76649912 cpu7=62639940:72569849 cpu8=34399771:100923300 cpu9=35626128:99713595 cpu10=36264734:99092248 cpu11=36123477:99252910 cpu12=36800349:98543623 cpu13=37294828:98042819 cpu14=36959138:98396067 cpu15=37122457:98253888 cpu16=37139793:98206561 cpu17=37225911:98101965 cpu18=33663439:101648597 cpu19=38178449:97190289 
+2026-12-13 00:14:31 fmcs-full-n start loadavg 1.40 4.00 4.90
+  container /minase-lishogi-bot-bot-1 usage_usec 49032384574
+  container /minase-gui-minase-gui-1 usage_usec 3611005
+  container /bookmaker-reading-recommender-reading-recommender-1 usage_usec 4070896777
+  container /archiveteam-warrior usage_usec 8537732392
+  container /archiveteam-watchtower usage_usec 583801244
+  container /adguardhome usage_usec 429580300
+  container /couchdb-for-obsidian-live-sync usage_usec 12020617755
+  container /typst-bot-bot-1 usage_usec 197423405
+  busy:idle cpu0=60753571:74420897 cpu1=61467015:73754887 cpu2=60338584:74888408 cpu3=63526329:71688139 cpu4=59188773:76027601 cpu5=58380660:76845307 cpu6=58580915:76649924 cpu7=62639940:72569861 cpu8=34399773:100923311 cpu9=35626128:99713606 cpu10=36264736:99092258 cpu11=36123478:99252922 cpu12=36800351:98543634 cpu13=37294828:98042831 cpu14=36959140:98396079 cpu15=37122459:98253898 cpu16=37139796:98206571 cpu17=37225911:98101977 cpu18=33663440:101648608 cpu19=38178453:97190297 
+2026-12-13 00:23:31 fmcs-full-n end loadavg 2.38 4.75 5.27
+  container /minase-lishogi-bot-bot-1 usage_usec 49042334150
+  container /minase-gui-minase-gui-1 usage_usec 3618771
+  container /bookmaker-reading-recommender-reading-recommender-1 usage_usec 4081143909
+  container /archiveteam-warrior usage_usec 8559159883
+  container /archiveteam-watchtower usage_usec 584779445
+  container /adguardhome usage_usec 430064377
+  container /couchdb-for-obsidian-live-sync usage_usec 12024732563
+  container /typst-bot-bot-1 usage_usec 197494624
+  busy:idle cpu0=60782118:74446129 cpu1=61516554:73759234 cpu2=60371606:74909301 cpu3=63565832:71702549 cpu4=59236697:76033580 cpu5=58412197:76867451 cpu6=58634362:76650327 cpu7=62668431:72595225 cpu8=34401600:100975263 cpu9=35627946:99765560 cpu10=36266382:99144384 cpu11=36124744:99305458 cpu12=36802063:98595728 cpu13=37296451:98094981 cpu14=36960645:98448352 cpu15=37123749:98306426 cpu16=37141338:98258835 cpu17=37227830:98153792 cpu18=33664848:101700943 cpu19=38179781:97242797 
