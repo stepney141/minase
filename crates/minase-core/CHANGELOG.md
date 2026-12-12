@@ -1,3 +1,17 @@
+## minase-core-v0.5.0 (2026-12-12)
+
+minase-core 0.5.0 awards the royal-capture win only when a move captures the opponent's last royal piece: `Game::play` no longer ends the game with `WinReason::RoyalCapture` when the opponent had no royal piece before the move.
+A game can therefore start from a mate problem that omits the attacking side's king, and games in which both sides start with a royal piece are adjudicated as before.
+The feature listed below belongs to the engine's mate search and adds only a test of `gives_check` to this crate.
+
+### Features
+
+- **search:** Support two defending royals in mate search (**breaking**)
+
+### Bug fixes
+
+- **mate:** Accept mate problems without an attacking royal (**breaking**)
+
 ## minase-core-v0.4.0 (2026-12-10)
 
 minase-core 0.4.0 records only the square where a non-lion captured a lion and derives from the board whether the capturer promoted to a lion.
