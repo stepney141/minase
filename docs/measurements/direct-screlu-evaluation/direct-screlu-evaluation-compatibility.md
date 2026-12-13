@@ -33,8 +33,9 @@ taskset -c 19 python3 -I "$scripts/depth.py" \
 変更前は `f4f03a344d6811dc07ab7960f8bb1f944767b31b`、変更後は `e057548780ba86738fd1c25bcd67ab24b49b7430` である。
 実行ファイルのSHA-256は順に`ad48f4eb51a1841a64bc01f95f51ad578017bd256104789ced90f35027156daf`、`2630118c74bc6f5fad81eae1dcd0d98e13ac75c6ae361280a95228709b46735e`である。
 
-v2.6.0の後に対局結果に基づいて駒の位置の点数を直した版を補正版と呼ぶ。
-両版とも重みを内蔵し、表の元の重みのSHA-256はヘッダを含む。
+今回の補正版の元になったのは、v2.6.0の後に[駒の価値を初期値にして学び直した評価関数](../nnue-material-linear-init/nnue-material-linear-init-noninferiority-ltc.md)である。
+この評価関数を内蔵するコミット`dab97464`に対し、[補正版](../nnue-outcome-regression/nnue-outcome-regression-ltc.md)のコミット`da460a24`では序中盤に駒の位置に応じて与える点数を対局結果に合わせた。
+補正版とv2.6.0はともに重みを内蔵し、表の元の重みのSHA-256はヘッダを含む。
 
 | 項目 | 補正版 | v2.6.0 |
 |---|---|---|

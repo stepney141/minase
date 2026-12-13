@@ -2,7 +2,7 @@
 
 ## 目的
 
-[v2.6.0の評価関数とその補正版](../direct-screlu-evaluation/direct-screlu-evaluation-compatibility.md)で、時間管理の係数を固定して探索係数だけをv2.6.0の値に戻すと、持ち時間を設けた場合にも探索の深さや選ぶ手が変わるか確かめる。
+[v2.6.0の評価関数と後継の補正版](../direct-screlu-evaluation/direct-screlu-evaluation-compatibility.md)で、時間管理の係数を固定して探索係数だけをv2.6.0の値に戻すと、持ち時間を設けた場合にも探索の深さや選ぶ手が変わるか確かめる。
 
 ## コマンドライン
 
@@ -24,7 +24,7 @@ taskset -c 19 python3 -I "$work/docs/measurements/adhoc/direct-screlu-search-act
 コミット`e057548780ba86738fd1c25bcd67ab24b49b7430`で探索係数を変更できる機能`tuning`を有効にした。
 実行ファイルのSHA-256は`6ab70613af14b19616b0e7e33afb71d9fc096f1b0a2898dc9e7bcf16cdd2c7e7`であり、拡張子を除いたファイル名が重みのSHA-256である。
 コマンドラインでは、v2.6.0の重み、補正版の重みの順に指定した。
-補正版はv2.6.0の後に対局結果を使って駒の位置の点数を直したものである。
+補正版はv2.6.0の後に学び直した評価関数（コミット`dab97464`）を基に、序中盤に駒の位置に応じて与える点数だけを対局結果に合わせたものである。
 
 現行版`f4f03a344d6811dc07ab7960f8bb1f944767b31b`とv2.6.0の`bac8e2c9367107d47d8cb3c71ae6757044d0ddc8`で、[探索係数の定義](../../../crates/minase/src/search/params.rs)を比較した。
 全104項目のうち、先頭から`QsearchMoveLimit`までの85項目を対象とした。
