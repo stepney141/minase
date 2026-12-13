@@ -113,7 +113,7 @@ use minase_core::{Color, Game, GameResult, GameStatus, Move, MoveGenerator};
 
 use crate::search::alphabeta::royal::captures_last_royal;
 
-use super::{MAX_PLY, SearchClock};
+use super::SearchClock;
 use dfpn::Dfpn;
 use reuse::ReuseTable;
 use tt::{Entry, Table};
@@ -121,6 +121,9 @@ use verifier::{
     Advice, Claim, DisproofLine, Research, Verification, VerifyClaim, VerifyRequest, Work,
     priority, verify,
 };
+
+/// The largest ply limit accepted by the mate solver, counting moves by either side from the root.
+pub const MAX_PLY: u32 = 8_192;
 
 /// A search clock that always reports zero elapsed time.
 ///
@@ -664,7 +667,7 @@ impl MateSolver {
     ///
     /// ```
     /// use std::{num::NonZeroU32, sync::atomic::AtomicBool};
-    /// use minase::search::{MAX_PLY, mate::{MateGoal, MateSolveError, MateSolver, ZeroClock}};
+    /// use minase::search::mate::{MAX_PLY, MateGoal, MateSolveError, MateSolver, ZeroClock};
     /// use minase_core::{Game, Rules};
     ///
     /// let mut solver = MateSolver::new(1)?;

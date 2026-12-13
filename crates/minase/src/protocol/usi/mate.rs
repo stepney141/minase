@@ -11,12 +11,12 @@ use minase_core::Move;
 use minase_core::game::Game;
 use minase_core::notation::usi;
 
+use crate::search::SearchClock;
 use crate::search::mate::{
-    MateCook, MateCookLine, MateCoreStatus, MateGoal, MateMainLine, MateProgress, MateReason,
-    MateResult, MateShortest, MateSolveError, MateSolver, MateSolverError, MateStage, MateStatus,
-    VerificationStatus,
+    MAX_PLY, MateCook, MateCookLine, MateCoreStatus, MateGoal, MateMainLine, MateProgress,
+    MateReason, MateResult, MateShortest, MateSolveError, MateSolver, MateSolverError, MateStage,
+    MateStatus, VerificationStatus,
 };
-use crate::search::{MAX_PLY, SearchClock};
 
 use super::{
     ActiveSearch, GoError, SearchEnd, UsiProtocol, nodes_per_second, parse_spin, write_error,

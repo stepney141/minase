@@ -82,12 +82,12 @@ pub(super) struct Entry {
 
 const _: () = assert!(size_of::<Entry>() == 16);
 
-// For a cutoff disproof, raw_pn holds a marker, nine bits of remaining plies,
-// and the disproof height plus one. An ordinary disproof never uses bit 31.
+// For a cutoff disproof, raw_pn holds a marker, 14 bits of remaining plies,
+// and 17 bits for the disproof height plus one. An ordinary disproof never uses bit 31.
 const CUTOFF_MARK: u32 = 1 << 31;
-const CUTOFF_HEIGHT_BITS: u32 = 22;
+const CUTOFF_HEIGHT_BITS: u32 = 17;
 const CUTOFF_HEIGHT_MASK: u32 = (1 << CUTOFF_HEIGHT_BITS) - 1;
-const CUTOFF_REMAINING_MASK: u32 = 0x1ff;
+const CUTOFF_REMAINING_MASK: u32 = 0x3fff;
 const _: () = assert!(super::MAX_PLY <= CUTOFF_REMAINING_MASK);
 
 impl Entry {
@@ -246,7 +246,7 @@ impl Table {
 
     fn store_cutoff(&mut self, key: u64, remaining: u32, height: u32) -> bool {
         debug_assert!(self.generation != 0);
-        debug_assert!(remaining <= CUTOFF_REMAINING_MASK);
+        assert!(remaining <= CUTOFF_REMAINING_MASK);
         let tag = self.tag(key);
         let entry = &mut self.entries[key as usize & self.mask];
         let encoded_height = height.min(CUTOFF_HEIGHT_MASK - 1) + 1;
@@ -260,9 +260,7 @@ impl Table {
         }
         *entry = Entry {
             tag,
-            raw_pn: CUTOFF_MARK
-                | ((remaining & CUTOFF_REMAINING_MASK) << CUTOFF_HEIGHT_BITS)
-                | encoded_height,
+            raw_pn: CUTOFF_MARK | (remaining << CUTOFF_HEIGHT_BITS) | encoded_height,
             raw_dn: 0,
         };
         false

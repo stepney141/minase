@@ -159,11 +159,42 @@ fn remaining_plies_at_the_maximum_do_not_alias_zero() {
     let mut table = Table::new(1).unwrap();
     table.advance();
     let disproof = Record::solved(Claim::Disproof, 1);
-    let remaining = crate::search::MAX_PLY;
+    let remaining = crate::search::mate::MAX_PLY;
     assert!(!table.store_bounded(KEY, remaining, disproof, false, true));
     assert_eq!(table.lookup_bounded(KEY, remaining), Some((disproof, true)));
     let same_tag_at_zero = bounded_key(bounded_key(KEY, remaining), 0) ^ 1;
     assert_eq!(table.lookup_bounded(same_tag_at_zero, 0), None);
+}
+
+#[test]
+fn cutoff_disproofs_round_trip_remaining_plies_and_saturate_height() {
+    let mut table = Table::new(1).unwrap();
+    let max_height = (1 << 17) - 2;
+    for (remaining, height, expected_height) in [
+        (0, 0, 0),
+        (511, 1, 1),
+        (512, max_height - 1, max_height - 1),
+        (8_191, max_height, max_height),
+        (8_192, max_height + 1, max_height),
+    ] {
+        table.advance();
+        let disproof = Record::solved(Claim::Disproof, height);
+        assert!(!table.store_bounded(KEY, remaining, disproof, false, true));
+        assert_eq!(
+            table.lookup_bounded(KEY, remaining),
+            Some((Record::solved(Claim::Disproof, expected_height), true)),
+            "remaining={remaining}, height={height}"
+        );
+    }
+}
+
+#[test]
+#[should_panic]
+fn cutoff_disproof_rejects_remaining_plies_that_do_not_fit() {
+    let mut table = Table::new(1).unwrap();
+    table.advance();
+    let disproof = Record::solved(Claim::Disproof, 1);
+    table.store_bounded(KEY, CUTOFF_REMAINING_MASK + 1, disproof, false, true);
 }
 
 #[test]

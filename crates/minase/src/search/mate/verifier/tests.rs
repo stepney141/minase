@@ -761,8 +761,8 @@ fn a_budgeted_visit_reports_the_maximum_ply_at_the_poll_boundary() {
     work.stats.visits = 4_095;
     work.on_poll = Some(&mut poll);
 
-    assert_eq!(work.visit(crate::search::MAX_PLY), Ok(()));
-    assert_eq!(observed, [crate::search::MAX_PLY]);
+    assert_eq!(work.visit(crate::search::mate::MAX_PLY), Ok(()));
+    assert_eq!(observed, [crate::search::mate::MAX_PLY]);
 }
 
 struct ResearchedReply {
