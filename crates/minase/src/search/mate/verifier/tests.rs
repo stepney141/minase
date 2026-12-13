@@ -173,6 +173,7 @@ fn unbounded_request(
         collect_upper_bound_line: false,
         prefer_escaping_reply: false,
         root_witness,
+        disproof_line: None,
     }
 }
 
@@ -1841,7 +1842,503 @@ fn bounded_request(
         collect_upper_bound_line: claim == VerifyClaim::BoundedProof,
         prefer_escaping_reply: false,
         root_witness: None,
+        disproof_line: None,
     }
+}
+
+// Two distant rooks supply several checks without trapping White's king.
+// E1 lets the verifier see a reply to a check rather than adjudicating mate.
+const DISPROOF_LINE_ROOKS: &str = "11k/12/12/12/9R2/12/12/12/12/4R7/12/K11";
+
+struct LineAdvice<L, R> {
+    lookup: L,
+    research: R,
+}
+
+impl<L, R> Advice for LineAdvice<L, R>
+where
+    L: FnMut(&Position, Move, u32) -> Option<(Claim, u32)>,
+    R: FnMut(Research<'_>) -> Option<Move>,
+{
+    fn lookup(
+        &mut self,
+        position: &Position,
+        candidate: Move,
+        remaining: u32,
+    ) -> Option<(Claim, u32)> {
+        (self.lookup)(position, candidate, remaining)
+    }
+
+    fn research(
+        &mut self,
+        request: Research<'_>,
+        _: &mut Work<'_, '_, '_>,
+    ) -> Option<(Claim, Option<Move>, bool)> {
+        (self.research)(request).map(|mv| (Claim::Disproof, Some(mv), false))
+    }
+}
+
+fn recorded_disproof(
+    root: &Game,
+    limit: u32,
+    line: DisproofLine<'_>,
+    advice: &mut dyn Advice,
+) -> Verification {
+    verify(
+        &mut ReuseTable::default(),
+        VerifyRequest {
+            disproof_line: Some(line),
+            ..bounded_request(root, Color::Black, VerifyClaim::BoundedDisproof, limit)
+        },
+        &mut ledger(&AtomicBool::new(false), 2_000),
+        advice,
+    )
+}
+
+fn checking_moves(game: &Game) -> Vec<Move> {
+    game.legal_moves()
+        .into_iter()
+        .filter(|&candidate| {
+            let mut child = game.clone();
+            child.play(candidate).unwrap();
+            is_attack_after_play(&child, Color::Black)
+        })
+        .collect()
+}
+
+fn safe_reply(game: &Game) -> Move {
+    game.legal_moves()
+        .into_iter()
+        .find(|&reply| {
+            let mut child = game.clone();
+            child.play(reply) == Ok(GameStatus::Ongoing) && !child.can_capture_last_royal()
+        })
+        .expect("the fixture must allow an escape from check")
+}
+
+#[test]
+fn articles_21_and_22_disproof_line_replaces_a_longer_rejected_or_incomplete_reply() {
+    let root = game(
+        "12/9Rk1/11K/12/12/12/12/12/12/12/12/r11 w - 1",
+        "L0,P0,R1,E0,E1",
+    );
+    let first = mv(&root, "2b1a");
+    let escape = mv(&root, "2b3b");
+    assert!(matches!(
+        root.clone().play(escape),
+        Ok(GameStatus::Finished(GameResult::Win {
+            winner: Color::White,
+            reason: WinReason::PieceExhaustion,
+        }))
+    ));
+    let attacking = played(root.clone(), &["2b1a"]);
+    let marker = mv(&attacking, "3b3a");
+    let checked = played(attacking.clone(), &["3b3a"]);
+
+    for replay_replies in [true, false] {
+        let checked_lookups = std::cell::Cell::new(0);
+        let mut advice = LineAdvice {
+            lookup: |position: &Position, candidate, remaining| {
+                if position == root.position() {
+                    match candidate {
+                        mv if mv == first => return Some((Claim::Disproof, 1)),
+                        mv if mv == escape => return Some((Claim::Disproof, 2)),
+                        _ => {}
+                    }
+                }
+                if position == attacking.position() && candidate == marker {
+                    return Some((Claim::Proof, 1));
+                }
+                if position == checked.position() {
+                    checked_lookups.set(checked_lookups.get() + 1);
+                    assert_eq!(remaining, 1);
+                    return replay_replies.then_some((Claim::Disproof, 0));
+                }
+                None
+            },
+            research: |_: Research<'_>| None,
+        };
+
+        // Verify the first reply in isolation as well: it cannot justify the disproof.
+        let failed_branch = recorded_disproof(
+            &attacking,
+            3,
+            DisproofLine {
+                root_attacker_move: Some(marker),
+                upper_bound_line: None,
+            },
+            &mut advice,
+        );
+        if replay_replies {
+            assert!(
+                matches!(failed_branch, Verification::Rejected(_)),
+                "{failed_branch:?}"
+            );
+        } else {
+            assert!(
+                matches!(
+                    failed_branch,
+                    Verification::Incomplete(Failure {
+                        reason: MateReason::NoWitness,
+                        ..
+                    })
+                ),
+                "{failed_branch:?}"
+            );
+        }
+        checked_lookups.set(0);
+
+        let result = recorded_disproof(
+            &root,
+            4,
+            DisproofLine {
+                root_attacker_move: None,
+                upper_bound_line: None,
+            },
+            &mut advice,
+        );
+        assert_eq!(passed_line(&result), [escape]);
+        assert!(
+            matches!(result, Verification::Passed(Verified { root_move: Some(mv), .. }) if mv == escape)
+        );
+        assert!(
+            checked_lookups.get() > 0,
+            "the failing reply must reach the marked check"
+        );
+    }
+}
+
+#[test]
+fn disproof_line_records_a_direct_reply_that_leaves_no_check() {
+    let root = game(
+        "K11/12/12/12/12/12/12/12/12/12/12/9B1k b - 1",
+        "L0,P0,R1,E1,E2",
+    );
+    let check = mv(&root, "3l2k");
+    let checked = played(root.clone(), &["3l2k"]);
+    let escape = checked
+        .legal_moves()
+        .into_iter()
+        .find(|&reply| {
+            let mut child = checked.clone();
+            child.play(reply) == Ok(GameStatus::Ongoing) && checking_moves(&child).is_empty()
+        })
+        .expect("the fixture must have a reply that leaves no check");
+    let result = recorded_disproof(
+        &root,
+        4,
+        DisproofLine {
+            root_attacker_move: Some(check),
+            upper_bound_line: None,
+        },
+        &mut Script(&[], Claim::Disproof),
+    );
+    assert_eq!(passed_line(&result), [check, escape]);
+}
+
+#[test]
+fn disproof_line_records_a_researched_reply_that_direct_replay_would_defer() {
+    let root = game(CHECK_CYCLE, "L0,P0,R1,E1,E2");
+    let check = mv(&root, "2d1d");
+    let checked = played(root.clone(), &["2d1d"]);
+    let reply = mv(&checked, "1a2a");
+    let continuing = played(checked.clone(), &["1a2a"]);
+    assert!(!checking_moves(&continuing).is_empty());
+    for researched in [false, true] {
+        let result = recorded_disproof(
+            &root,
+            3,
+            DisproofLine {
+                root_attacker_move: Some(check),
+                upper_bound_line: None,
+            },
+            &mut LineAdvice {
+                lookup: |_: &Position, _, _| None,
+                research: |request: Research<'_>| {
+                    researched.then(|| {
+                        if request.game.same_state(&checked) {
+                            reply
+                        } else {
+                            safe_reply(request.game)
+                        }
+                    })
+                },
+            },
+        );
+        if researched {
+            assert_eq!(passed_line(&result), [check, reply]);
+        } else {
+            assert!(
+                matches!(
+                    result,
+                    Verification::Incomplete(Failure {
+                        reason: MateReason::NoWitness,
+                        ..
+                    })
+                ),
+                "{result:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn disproof_line_keeps_only_the_selected_root_check_among_replayed_siblings() {
+    let root = game(&format!("{DISPROOF_LINE_ROOKS} b - 1"), "L0,P0,R1,E1,E2");
+    let checks = checking_moves(&root);
+    assert!(checks.len() >= 3);
+    let selected = checks[1];
+    let checked = |check| {
+        let mut child = root.clone();
+        assert_eq!(child.play(check), Ok(GameStatus::Ongoing));
+        child
+    };
+    let positions: Vec<_> = checks.iter().copied().map(checked).collect();
+    let replies: Vec<_> = positions.iter().map(safe_reply).collect();
+    let mut marked_child = positions[1].clone();
+    assert_eq!(marked_child.play(replies[1]), Ok(GameStatus::Ongoing));
+    let result = recorded_disproof(
+        &root,
+        5,
+        DisproofLine {
+            root_attacker_move: Some(selected),
+            upper_bound_line: None,
+        },
+        &mut LineAdvice {
+            lookup: |position: &Position, candidate, remaining| {
+                if position.side_to_move() == Color::Black {
+                    assert_eq!(
+                        position,
+                        marked_child.position(),
+                        "off-line attacker lookup"
+                    );
+                    assert_eq!(remaining, 3);
+                    return None;
+                }
+                if remaining == 3 {
+                    let index = positions
+                        .iter()
+                        .position(|game| game.position() == position)
+                        .unwrap();
+                    return (candidate == replies[index]).then_some((Claim::Disproof, 0));
+                }
+                let game = Game::from_position(root.rules(), position.clone());
+                (candidate == safe_reply(&game)).then_some((Claim::Disproof, 0))
+            },
+            research: |_: Research<'_>| panic!("every checked position has an advised reply"),
+        },
+    );
+    assert_eq!(passed_line(&result), [selected, replies[1]]);
+}
+
+#[test]
+fn disproof_line_uses_the_shallowest_proof_in_generation_order_only_above_two_plies() {
+    let root = game(&format!("{DISPROOF_LINE_ROOKS} w - 1"), "L0,P0,R1,E1,E2");
+    let reply = mv(&root, "1a2a");
+    let attacking = played(root.clone(), &["1a2a"]);
+    let checks = checking_moves(&attacking);
+    let &[taller, selected, tied, disproof, ..] = checks.as_slice() else {
+        panic!("the fixture must provide at least four checks");
+    };
+    let positions: Vec<_> = checks
+        .iter()
+        .map(|&check| {
+            let mut child = attacking.clone();
+            assert_eq!(child.play(check), Ok(GameStatus::Ongoing));
+            child
+        })
+        .collect();
+    let replies: Vec<_> = positions.iter().map(safe_reply).collect();
+    let mut sibling_lookups = Vec::new();
+    let mut marker_lookups = Vec::new();
+    let result = recorded_disproof(
+        &root,
+        4,
+        DisproofLine {
+            root_attacker_move: None,
+            upper_bound_line: None,
+        },
+        &mut LineAdvice {
+            lookup: |position: &Position, candidate, remaining| {
+                if position == root.position() {
+                    return (candidate == reply).then_some((Claim::Disproof, 0));
+                }
+                if position.side_to_move() == Color::Black {
+                    assert_eq!(position, attacking.position());
+                    assert_eq!(remaining, 3);
+                    marker_lookups.push(candidate);
+                    return match candidate {
+                        mv if mv == disproof => Some((Claim::Disproof, 0)),
+                        mv if mv == selected || mv == tied => Some((Claim::Proof, 1)),
+                        mv if mv == taller => Some((Claim::Proof, 2)),
+                        _ => None,
+                    };
+                }
+                let index = positions
+                    .iter()
+                    .position(|game| game.position() == position)
+                    .unwrap();
+                (candidate == replies[index]).then(|| {
+                    sibling_lookups.push(checks[index]);
+                    (Claim::Disproof, 0)
+                })
+            },
+            research: |_: Research<'_>| panic!("every checked position has an advised reply"),
+        },
+    );
+    assert_eq!(passed_line(&result), [reply, selected, replies[1]]);
+    assert_eq!(marker_lookups, checks);
+    assert_eq!(sibling_lookups, checks);
+
+    let result = recorded_disproof(
+        &root,
+        3,
+        DisproofLine {
+            root_attacker_move: None,
+            upper_bound_line: None,
+        },
+        &mut LineAdvice {
+            lookup: |position: &Position, candidate, _| {
+                assert_eq!(position.side_to_move(), Color::White, "no lookup at r = 2");
+                (candidate == reply).then_some((Claim::Disproof, 0))
+            },
+            research: |_: Research<'_>| None,
+        },
+    );
+    assert_eq!(passed_line(&result), [reply]);
+}
+
+#[test]
+fn disproof_line_uses_the_upper_bound_only_with_a_matching_prefix_and_no_proof() {
+    let root = game(&format!("{DISPROOF_LINE_ROOKS} b - 1"), "L0,P0,R1,E1,E2");
+    let check = mv(&root, "8j1j");
+    let other_check = mv(&root, "8j8a");
+    let checked = played(root.clone(), &["8j1j"]);
+    let reply = mv(&checked, "1a2a");
+    let other_reply = mv(&checked, "1a2b");
+    let attacking = played(checked.clone(), &["1a2a"]);
+    let upper_marker = mv(&attacking, "3e2e");
+    let proof_marker = mv(&attacking, "3e3a");
+    for prefix in [["8j1j", "1a2a"], ["8j8a", "1a2a"], ["8j1j", "1a2b"]] {
+        assert!(checking_moves(&played(root.clone(), &prefix)).contains(&upper_marker));
+    }
+    for (limit, prefix, proof, expected_marker) in [
+        (5, [check, reply], false, Some(upper_marker)),
+        (5, [other_check, reply], false, None),
+        (5, [check, other_reply], false, None),
+        (5, [check, reply], true, Some(proof_marker)),
+        (4, [check, reply], false, None),
+    ] {
+        let result = recorded_disproof(
+            &root,
+            limit,
+            DisproofLine {
+                root_attacker_move: Some(check),
+                upper_bound_line: Some(&[prefix[0], prefix[1], upper_marker]),
+            },
+            &mut LineAdvice {
+                lookup: |position: &Position, candidate, remaining| {
+                    if position.side_to_move() == Color::Black {
+                        assert_eq!(position, attacking.position());
+                        assert_eq!(remaining, 3);
+                        assert_eq!(limit, 5);
+                        return (proof && candidate == proof_marker).then_some((Claim::Proof, 1));
+                    }
+                    let reply = if position == checked.position() {
+                        reply
+                    } else {
+                        let game = Game::from_position(root.rules(), position.clone());
+                        safe_reply(&game)
+                    };
+                    (candidate == reply).then_some((Claim::Disproof, 0))
+                },
+                research: |_: Research<'_>| panic!("every defending position has an advised reply"),
+            },
+        );
+        if let Some(marker) = expected_marker {
+            let mut child = attacking.clone();
+            assert_eq!(child.play(marker), Ok(GameStatus::Ongoing));
+            assert_eq!(
+                passed_line(&result),
+                [check, reply, marker, safe_reply(&child)]
+            );
+        } else {
+            assert_eq!(passed_line(&result), [check, reply]);
+        }
+    }
+}
+
+#[test]
+fn recording_a_disproof_line_does_not_change_the_verdict_or_root_reply() {
+    let root = game(&format!("{DISPROOF_LINE_ROOKS} w - 1"), "L0,P0,R1,E1,E2");
+    let reply = mv(&root, "1a2a");
+    let attacking = played(root.clone(), &["1a2a"]);
+    let marker = mv(&attacking, "3e2e");
+    let checked = played(attacking, &["3e2e"]);
+    let line = DisproofLine {
+        root_attacker_move: None,
+        upper_bound_line: None,
+    };
+    for request in [None, Some(line)] {
+        let result = verify(
+            &mut ReuseTable::default(),
+            VerifyRequest {
+                disproof_line: request,
+                ..bounded_request(&root, Color::Black, VerifyClaim::BoundedDisproof, 4)
+            },
+            &mut ledger(&AtomicBool::new(false), 2_000),
+            &mut LineAdvice {
+                lookup: |position: &Position, candidate, _| {
+                    if position == root.position() {
+                        (candidate == reply).then_some((Claim::Disproof, 0))
+                    } else if position.side_to_move() == Color::Black {
+                        assert!(
+                            request.is_some(),
+                            "unrecorded disproof must not look up attacker moves"
+                        );
+                        (candidate == marker).then_some((Claim::Proof, 1))
+                    } else {
+                        let game = Game::from_position(root.rules(), position.clone());
+                        (candidate == safe_reply(&game)).then_some((Claim::Disproof, 0))
+                    }
+                },
+                research: |_: Research<'_>| panic!("every defending position has an advised reply"),
+            },
+        );
+        let Verification::Passed(verified) = result else {
+            panic!("{result:?}");
+        };
+        assert_eq!(verified.root_move, Some(reply));
+        if request.is_some() {
+            assert_eq!(verified.moves, [reply, marker, safe_reply(&checked)]);
+        } else {
+            assert!(verified.moves.is_empty());
+        }
+    }
+}
+
+#[test]
+fn bounded_proof_ignores_a_disproof_line_request() {
+    let root = game(BOUNDARY, "L0,P0,R1,E2");
+    let mate = mv(&root, "2c1c");
+    let result = verify(
+        &mut ReuseTable::default(),
+        VerifyRequest {
+            disproof_line: Some(DisproofLine {
+                root_attacker_move: Some(mate),
+                upper_bound_line: None,
+            }),
+            ..bounded_request(&root, Color::Black, VerifyClaim::BoundedProof, 1)
+        },
+        &mut ledger(&AtomicBool::new(false), 8),
+        &mut Known(&[(mate, 0)]),
+    );
+    let Verification::Passed(verified) = result else {
+        panic!("{result:?}");
+    };
+    assert_eq!(verified.root_move, Some(mate));
+    assert_eq!(verified.upper_bound_line, [mate]);
+    assert!(verified.moves.is_empty());
 }
 
 #[test]

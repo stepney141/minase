@@ -34,6 +34,12 @@ impl VerifyClaim {
     }
 }
 
+#[derive(Clone, Copy)]
+pub(super) struct DisproofLine<'a> {
+    pub(super) root_attacker_move: Option<Move>,
+    pub(super) upper_bound_line: Option<&'a [Move]>,
+}
+
 pub(super) struct VerifyRequest<'a> {
     pub(super) game: &'a Game,
     pub(super) attacker: Color,
@@ -44,6 +50,7 @@ pub(super) struct VerifyRequest<'a> {
     pub(super) collect_upper_bound_line: bool,
     pub(super) prefer_escaping_reply: bool,
     pub(super) root_witness: Option<Move>,
+    pub(super) disproof_line: Option<DisproofLine<'a>>,
 }
 
 // Both the verifier and df-pn charge visits to this ledger, including during re-search.
@@ -362,6 +369,7 @@ struct Frame {
     used_max_ply_cutoff: bool,
     one_suffices: bool,
     line_prefix: Option<usize>,
+    selected_line_move: Option<Move>,
     has_repeat_on_stack: bool,
     has_key_overlap_on_stack: bool,
     passing_children: Option<Pass>,
@@ -377,6 +385,48 @@ struct Frame {
 }
 
 impl Frame {
+    fn select_disproof_line_move(
+        &mut self,
+        disproof_line: Option<DisproofLine<'_>>,
+        line: &[Move],
+        max_ply: u32,
+        advice: &mut dyn Advice,
+    ) {
+        if let Some(request) = disproof_line
+            && let Some(depth) = self.line_prefix
+            && !self.one_suffices
+        {
+            if depth == 0 {
+                self.selected_line_move = request.root_attacker_move;
+                return;
+            }
+            let remaining = max_ply - depth as u32;
+            if remaining < 3 {
+                return;
+            }
+
+            // Capture priority preserves the generation order among non-captures.
+            // A royal capture refutes the bounded disproof, so no line is returned from that branch.
+            let position = self.game.position();
+            self.selected_line_move = self
+                .candidates
+                .iter()
+                .filter_map(
+                    |candidate| match advice.lookup(position, candidate.mv, remaining) {
+                        Some((Claim::Proof, height)) => Some((candidate.mv, height)),
+                        _ => None,
+                    },
+                )
+                .min_by_key(|&(_, height)| height)
+                .map(|(mv, _)| mv)
+                .or_else(|| {
+                    let upper_bound = request.upper_bound_line?;
+                    let &mv = upper_bound.get(depth)?;
+                    (line == &upper_bound[..depth]).then_some(mv)
+                });
+        }
+    }
+
     fn pass_record(
         &self,
         table: &mut ReuseTable,
@@ -657,6 +707,7 @@ impl Tree {
             used_max_ply_cutoff,
             one_suffices,
             line_prefix,
+            selected_line_move: None,
             candidates,
             stage: if one_suffices {
                 Stage::Capture
@@ -895,9 +946,11 @@ fn verify_tree(
         collect_upper_bound_line,
         prefer_escaping_reply,
         root_witness,
+        disproof_line,
     } = request;
     let proof = claim.advice_claim() == Claim::Proof;
     let bounded_disproof = claim == VerifyClaim::BoundedDisproof;
+    let disproof_line = disproof_line.filter(|_| bounded_disproof);
     let collect_upper_bound_line = proof && collect_upper_bound_line;
     let reuse_enabled = !bounded_disproof && reuse.can_record() && reuse_enabled(game);
     let back_edge_enabled = !bounded_disproof && back_edge_enabled(game, claim.advice_claim());
@@ -914,8 +967,11 @@ fn verify_tree(
         None,
         true,
         used_max_ply_cutoff,
-        (claim == VerifyClaim::UnboundedProof && !collect_upper_bound_line).then_some(0),
+        (disproof_line.is_some()
+            || (claim == VerifyClaim::UnboundedProof && !collect_upper_bound_line))
+            .then_some(0),
     );
+    root.select_disproof_line_move(disproof_line, &line, max_ply, advice);
     if prefer_escaping_reply
         && bounded_disproof
         && max_ply == 1
@@ -1048,9 +1104,14 @@ fn verify_tree(
                 continue;
             }
         }
-        let prefix = frame
-            .line_prefix
-            .filter(|_| frame.one_suffices || frame.cursor == 1);
+        let prefix = frame.line_prefix.filter(|_| {
+            frame.one_suffices
+                || if bounded_disproof {
+                    frame.selected_line_move == Some(mv)
+                } else {
+                    frame.cursor == 1
+                }
+        });
         if let Some(prefix) = prefix {
             line.truncate(prefix);
             line.push(mv);
@@ -1088,6 +1149,7 @@ fn verify_tree(
                 used_max_ply_cutoff,
                 prefix.map(|prefix| prefix + 1),
             );
+            next.select_disproof_line_move(disproof_line, &line, max_ply, advice);
             next.inherit_path(frame, lookup, reuse_enabled && repeat);
             stack.push(next);
         }

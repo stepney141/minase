@@ -33,6 +33,7 @@ fn request(
         collect_upper_bound_line: false,
         prefer_escaping_reply: false,
         root_witness,
+        disproof_line: None,
     }
 }
 
