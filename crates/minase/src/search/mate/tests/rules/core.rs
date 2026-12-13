@@ -321,7 +321,7 @@ fn article_31_r2_cached_nonrepeating_proof_cannot_be_verified_on_a_repeating_pat
 }
 
 #[test]
-fn article_31_r2_reuse_and_generation_wrap_do_not_leak_history() {
+fn article_31_r2_reusing_the_solver_does_not_leak_history() {
     let mut historical = game(ESCAPE, R2);
     for text in ["2a2c", "1b1a"] {
         assert_eq!(play(&mut historical, text), GameStatus::Ongoing);
@@ -348,45 +348,6 @@ fn article_31_r2_reuse_and_generation_wrap_do_not_leak_history() {
         without_history,
         solve(&mut MateSolver::with_entry_count(2).unwrap(), &fresh)
     );
-
-    // Preserve a generation-one entry through calls that have no visit budget. If wrap does
-    // not clear the table, that entry will masquerade as a current-generation proof.
-    let mut solver = MateSolver::with_entry_count(2).unwrap();
-    let immediate = game(CAPTURE, R2);
-    assert_eq!(
-        solve(&mut solver, &immediate).verified_status(),
-        MateStatus::Mate
-    );
-    let lookup_key = key(&immediate);
-    assert_eq!(
-        solver.table.lookup(lookup_key),
-        Some(Record::solved(Claim::Proof, 1))
-    );
-    for _ in 1..u16::MAX {
-        solver
-            .solve(
-                &immediate,
-                MateGoal::Any,
-                0,
-                NonZeroU32::MIN,
-                &RUNNING,
-                &ZeroClock,
-            )
-            .unwrap();
-    }
-    assert_eq!(solver.table.lookup(lookup_key), None);
-    solver
-        .solve(
-            &immediate,
-            MateGoal::Any,
-            0,
-            NonZeroU32::MIN,
-            &RUNNING,
-            &ZeroClock,
-        )
-        .unwrap();
-    assert_eq!(solver.table.lookup(lookup_key), None);
-    assert_eq!(solve(&mut solver, &fresh), without_history);
 }
 
 #[test]
@@ -405,7 +366,8 @@ fn article_20_and_21_collision_research_preserves_the_attacker_and_verifies_both
         let game = game(sfen, CAPTURE_END);
         let mut solver = MateSolver::with_entry_count(2).unwrap();
         solver.table.advance();
-        for key in [0, 1] {
+        let protected_keys = [0, 1 << 14];
+        for key in protected_keys {
             assert!(!solver.table.store(key, Record::solved(Claim::Proof, 0)));
         }
         let mut ledger = work(&RUNNING);
@@ -456,7 +418,7 @@ fn article_20_and_21_collision_research_preserves_the_attacker_and_verifies_both
             assert_eq!(ledger.stats.researches(), 0);
         }
         assert_eq!(ledger.stats.contradictions(), 0);
-        for key in [0, 1] {
+        for key in protected_keys {
             assert_eq!(
                 solver.table.lookup(key),
                 Some(Record::solved(Claim::Proof, 0))

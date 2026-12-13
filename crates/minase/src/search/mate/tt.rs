@@ -74,13 +74,16 @@ impl Record {
 
 #[derive(Clone, Copy)]
 pub(super) struct Entry {
-    // Keep the upper 48 key bits and put the generation in the low 16 bits.
+    // Keep the upper 50 key bits and put the generation in the low 14 bits.
     tag: u64,
     raw_pn: u32,
     raw_dn: u32,
 }
 
 const _: () = assert!(size_of::<Entry>() == 16);
+
+const GENERATION_BITS: u32 = 14;
+const GENERATION_MASK: u16 = (1 << GENERATION_BITS) - 1;
 
 // For a cutoff disproof, raw_pn holds a marker, 14 bits of remaining plies,
 // and 17 bits for the disproof height plus one. An ordinary disproof never uses bit 31.
@@ -97,13 +100,17 @@ impl Entry {
         raw_dn: 0,
     };
 
-    fn cutoff_remaining(self) -> Option<u32> {
+    fn is_solved(&self) -> bool {
+        self.raw_pn == 0 || self.raw_dn == 0
+    }
+
+    fn cutoff_remaining(&self) -> Option<u32> {
         (self.raw_dn == 0 && self.raw_pn & CUTOFF_MARK != 0)
             .then_some((self.raw_pn & !CUTOFF_MARK) >> CUTOFF_HEIGHT_BITS)
     }
 
     // A zero identifies the claim; the other field stores height plus one.
-    fn record(self) -> Record {
+    fn record(&self) -> Record {
         if self.raw_pn == 0 {
             Record::solved(Claim::Proof, self.raw_dn - 1)
         } else if self.raw_dn == 0 {
@@ -119,13 +126,15 @@ impl Entry {
 
 pub(super) struct Table {
     entries: Vec<Entry>,
-    mask: usize,
+    ways: usize,
+    set_mask: usize,
     generation: u16,
 }
 
 impl Table {
     pub(super) fn new(count: usize) -> Result<Self, MateSolverError> {
         assert!(count.is_power_of_two());
+        let ways = count.min(4);
         let mut entries = Vec::new();
         entries
             .try_reserve_exact(count)
@@ -133,13 +142,14 @@ impl Table {
         entries.resize(count, Entry::EMPTY);
         Ok(Self {
             entries,
-            mask: count - 1,
+            ways,
+            set_mask: count / ways - 1,
             generation: 0,
         })
     }
 
     pub(super) fn advance(&mut self) {
-        if self.generation == u16::MAX {
+        if self.generation == GENERATION_MASK {
             self.entries.fill(Entry::EMPTY);
             self.generation = 1;
         } else {
@@ -148,21 +158,21 @@ impl Table {
     }
 
     pub(super) fn lookup(&self, key: u64) -> Option<Record> {
-        let entry = self.entries[key as usize & self.mask];
-        (self.generation != 0 && entry.tag == self.tag(key)).then(|| entry.record())
+        self.entry_for(key).map(Entry::record)
     }
 
-    // Returns true only when a solved value was lost to another current solved key.
+    // Returns true when a solved value could not be stored.
     pub(super) fn store(&mut self, key: u64, record: Record) -> bool {
-        debug_assert!(self.generation != 0);
         let tag = self.tag(key);
-        let entry = &mut self.entries[key as usize & self.mask];
         let claim = record.numbers.claim();
-        if entry.tag as u16 == self.generation && (entry.raw_pn == 0 || entry.raw_dn == 0) {
+        let Some(entry) = self.entry_for_store(key, tag) else {
+            return claim.is_some();
+        };
+        if entry.tag == tag && entry.is_solved() {
             let Some(claim) = claim else {
                 return false;
             };
-            if entry.tag != tag {
+            if entry.cutoff_remaining().is_some() {
                 return true;
             }
             let old = entry.record();
@@ -207,9 +217,43 @@ impl Table {
         (entry.raw_pn != 0 && entry.raw_pn & CUTOFF_MARK == 0).then(|| (entry.record(), false))
     }
 
-    fn entry_for(&self, key: u64) -> Option<Entry> {
-        let entry = self.entries[key as usize & self.mask];
-        (self.generation != 0 && entry.tag == self.tag(key)).then_some(entry)
+    fn set_start(&self, key: u64) -> usize {
+        (key as usize & self.set_mask) * self.ways
+    }
+
+    fn entry_for(&self, key: u64) -> Option<&Entry> {
+        if self.generation == 0 {
+            return None;
+        }
+        let tag = self.tag(key);
+        let base = self.set_start(key);
+        self.entries[base..base + self.ways]
+            .iter()
+            .find(|entry| entry.tag == tag)
+    }
+
+    fn entry_for_store(&mut self, key: u64, tag: u64) -> Option<&mut Entry> {
+        debug_assert!(self.generation != 0);
+        let base = self.set_start(key);
+        let entries = &mut self.entries[base..base + self.ways];
+        if let Some(index) = entries.iter().position(|entry| entry.tag == tag) {
+            return Some(&mut entries[index]);
+        }
+
+        let way_mask = self.ways - 1;
+        let start = (key >> GENERATION_BITS) as usize & way_mask;
+        let mut unresolved = None;
+        for offset in 0..self.ways {
+            let index = (start + offset) & way_mask;
+            let entry = &entries[index];
+            if entry.tag as u16 & GENERATION_MASK != self.generation {
+                return Some(&mut entries[index]);
+            }
+            if unresolved.is_none() && !entry.is_solved() {
+                unresolved = Some(index);
+            }
+        }
+        unresolved.map(|index| &mut entries[index])
     }
 
     pub(super) fn store_bounded(
@@ -230,28 +274,20 @@ impl Table {
                 remaining,
                 record.height.expect("a solved record has a height"),
             ),
-            Some(_) => {
-                if self
-                    .entry_for(key)
-                    .and_then(Entry::cutoff_remaining)
-                    .is_some()
-                {
-                    return true;
-                }
-                self.store(key, record)
-            }
+            Some(_) => self.store(key, record),
             None => self.store(bounded_key(key, remaining), record),
         }
     }
 
     fn store_cutoff(&mut self, key: u64, remaining: u32, height: u32) -> bool {
-        debug_assert!(self.generation != 0);
         assert!(remaining <= CUTOFF_REMAINING_MASK);
         let tag = self.tag(key);
-        let entry = &mut self.entries[key as usize & self.mask];
+        let Some(entry) = self.entry_for_store(key, tag) else {
+            return true;
+        };
         let encoded_height = height.min(CUTOFF_HEIGHT_MASK - 1) + 1;
-        if entry.tag as u16 == self.generation && (entry.raw_pn == 0 || entry.raw_dn == 0) {
-            if entry.tag != tag || entry.cutoff_remaining() != Some(remaining) {
+        if entry.tag == tag && entry.is_solved() {
+            if entry.cutoff_remaining() != Some(remaining) {
                 return true;
             }
             if entry.raw_pn & CUTOFF_HEIGHT_MASK <= encoded_height {
@@ -267,12 +303,12 @@ impl Table {
     }
 
     fn tag(&self, key: u64) -> u64 {
-        (key & !u64::from(u16::MAX)) | u64::from(self.generation)
+        (key & !u64::from(GENERATION_MASK)) | u64::from(self.generation)
     }
 }
 
 // The odd multiplier and rotation map distinct remaining ply counts to distinct
-// nonzero masks, mixing them into both the slot index and the stored tag.
+// nonzero masks, mixing them into both the set index and the stored tag.
 pub(super) fn bounded_key(key: u64, remaining: u32) -> u64 {
     key ^ (u64::from(remaining) + 1)
         .wrapping_mul(0x9E37_79B9_7F4A_7C15)
