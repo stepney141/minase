@@ -39,9 +39,11 @@
 //!
 //! The core uses depth-first proof-number search. Verification checks proofs and disproofs
 //! against the game's rules and history. With repetition rule R1, it can reuse verified
-//! subtrees within the repetition bounds. When verifying a disproof under R1 with no
-//! history before the root, it can also close branches that return to an ancestor position
-//! on the current path. The core, verification, and any re-searches share one visit budget.
+//! subtrees within the repetition bounds. Under R1 with no history before the root,
+//! unbounded disproof verification can close branches that return to an ancestor position
+//! on the current path, and unbounded proof verification skips known attacking moves
+//! that return to an ongoing ancestor position on that path.
+//! The core, verification, and any re-searches share one visit budget.
 //!
 //! # Example
 //!
@@ -90,10 +92,12 @@
 
 // Design decisions:
 // docs/adr/solve-check-only-mates-up-to-two-defending-royals-by-df-pn-with-threshold-margins.md
-// docs/adr/store-subtree-heights-in-the-16-byte-generational-mate-transposition-table-and-omit-path-dependent-entries.md
+// docs/adr/look-up-mate-core-path-repetitions-in-an-identity-hashed-table.md
+// docs/adr/use-a-four-way-16-byte-generational-mate-transposition-table-with-subtree-heights-and-14-bit-remaining-plies.md
 // docs/adr/verify-mate-trees-in-height-order-with-single-node-research-and-r1-subtree-reuse.md
 // docs/adr/close-back-edges-in-r1-root-only-disproof-verification-with-return-depth-bounds.md
-// docs/adr/expose-iterative-mate-search-across-native-and-wasm-usi-behind-isready.md
+// docs/adr/skip-returning-known-proof-candidates-in-r1-root-only-unbounded-proof-verification.md
+// docs/adr/expose-iterative-mate-search-up-to-8192-plies-across-native-and-wasm-usi-behind-isready.md
 // docs/adr/determine-shortest-mate-and-cooks-with-bounded-dual-key-df-pn-and-verified-stepwise-restoration.md
 // docs/adr/reuse-defending-replies-recorded-during-bounded-disproof-verification-when-restoring-principal-mate-lines.md
 mod dfpn;
@@ -469,7 +473,8 @@ impl MateStats {
         self.verifier_positions
     }
 
-    /// Returns the number of solved entries not stored because of transposition-table collisions.
+    /// Returns the number of solved entries not stored because no writable slot
+    /// remained in their transposition-table set.
     pub fn store_failures(&self) -> u64 {
         self.store_failures
     }

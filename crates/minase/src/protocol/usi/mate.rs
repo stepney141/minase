@@ -1,5 +1,5 @@
 // USI mate search design:
-// docs/adr/expose-iterative-mate-search-across-native-and-wasm-usi-behind-isready.md
+// docs/adr/expose-iterative-mate-search-up-to-8192-plies-across-native-and-wasm-usi-behind-isready.md
 
 use std::fmt;
 use std::io::{self, Write};
