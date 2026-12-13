@@ -20,6 +20,7 @@ serde_json = { version = "1.0.140", features = ["float_roundtrip"] }
 sha2 = "0.10"
 
 [dev-dependencies]
+minase = { path = "../minase", features = ["test-util"] }
 minase-core = { path = "../minase-core", features = ["test-util"] }
 
 # The workspace forbids unsafe code; the trainer permits it only in explicit GPU modules.

@@ -118,3 +118,57 @@ pub(super) fn simple_parameters() -> SimpleParameters {
         output_weights: (0..32).map(|_| (rng.next() % 65) as i8 - 32).collect(),
     }
 }
+
+/// 直接出力の検査用の幅2の合成データ。手番と相手の出力重みを区別する。
+pub(super) struct DirectFixture {
+    pub(super) scale: i32,
+    pub(super) biases: [i16; 2],
+    pub(super) features: Vec<i16>,
+    pub(super) linear: Vec<[i16; 2]>,
+    pub(super) output: [i16; 4],
+    pub(super) bias: i32,
+}
+
+impl DirectFixture {
+    pub(super) fn empty() -> Self {
+        Self {
+            scale: 65_536,
+            biases: [0; 2],
+            features: vec![0; 2 * FEATURE_COUNT],
+            linear: vec![[0; 2]; FEATURE_COUNT],
+            output: [1, 1, -2, -2],
+            bias: 0,
+        }
+    }
+
+    // ヘッダと配列順を仕様から組み立て、各区画のLEB128符号化は製品と共有する。
+    pub(super) fn bytes(&self) -> Vec<u8> {
+        let mut bytes = b"DSA1".to_vec();
+        bytes.extend(2_u32.to_le_bytes());
+        bytes.extend(self.scale.to_le_bytes());
+        bytes.extend((0xc40b_f6cc_u32 ^ 4).to_le_bytes()); // FNV-1a("A") XOR 2H
+        leb128::encode(&mut bytes, &self.biases);
+        leb128::encode(&mut bytes, &self.features);
+        leb128::encode(&mut bytes, self.linear.as_flattened());
+        leb128::encode(&mut bytes, &self.output);
+        bytes.extend(self.bias.to_le_bytes());
+        bytes
+    }
+}
+
+/// Builds a width-two direct SCReLU fixture with nonconstant weights for both phases.
+pub fn fixed_direct() -> DirectNetwork {
+    let mut data = DirectFixture::empty();
+    data.biases = [32; 2];
+    for row in 0..FEATURE_COUNT {
+        let opposite = mirror_feature(row);
+        let n = row.min(opposite);
+        data.linear[row] = [(n % 71) as i16 - 35, (n % 101) as i16 - 50];
+        data.features[2 * row] = (row % 7) as i16 - 3;
+        data.features[2 * row + 1] = (opposite % 7) as i16 - 3;
+    }
+    let Network::Direct(net) = Network::decode(&data.bytes()).expect("valid DSA1 fixture") else {
+        unreachable!("DSA1 identifies a direct network")
+    };
+    net
+}

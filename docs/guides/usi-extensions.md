@@ -92,7 +92,8 @@ minaseは規則セットの既定値を持たないので、GUIや対局用の�
 ### isready
 
 αβ探索で起動したminaseは、`isready`でオプション`EvalFile`のファイルから評価関数NNUEのネットを読み込み、形式を検証する。
-ネットのファイルは将棋のNNUEの学習器tataraの形式であり、minaseはファイルの構造記述から、A型の入力のLayerStackか、HalfKP_vmの入力のSimpleかを選ぶ（[形式のADR](../adr/represent-nnue-feature-sets-and-structures-as-enums-and-select-the-structure-from-the-tatara-file.md)）。
+将棋向けのNNUE学習器tataraに合わせた形式の場合、minaseはファイルの構造記述を読み、入力がA型ならLayerStack、HalfKP_vmならSimpleを使う（[形式のADR](../adr/represent-nnue-feature-sets-and-structures-as-enums-and-select-the-structure-from-the-tatara-file.md)）。
+先頭4バイトが`DSA1`の場合は、[A型の直接出力](file-formats.md)を使う。
 minaseはネットを実行ファイルに埋め込まず、既定のネットも持たない（[ADR](../adr/search-with-an-evalfile-nnue-and-allow-the-embedded-pst-and-fm-only-in-the-browser-session.md)）。
 `EvalFile`が未設定なら`info string error: required option EvalFile is not set`を出し、`readyok`を返さずに終了コード1で終わる。
 ファイルを読めない場合は`info string error: failed to read NNUE network file '<パス>': <原因>`、形式の検証に通らない場合は`info string error: invalid NNUE network file '<パス>': <原因>`を出して、同じく終了する。
@@ -404,6 +405,7 @@ eval
 αβ探索で起動したminaseでは、`isready`で読み込んだNNUE（評価関数のニューラルネット）による現局面の手番側の評価値と、その内訳を、本体の評価と同じ整数の足し算と割り算の順で表示する。
 ネットが準備されていなければ`info string error: eval requires isready`を返す。
 各行に`info string`を付け、最後の行を`info string end`とする。
+以下のαβ探索の出力例では、行頭の`info string`と末尾の`info string end`を省略する。
 
 A型のLayerStackのネットでは、次の行を出す。
 PSQT（駒と升ごとの点数の表）の升ごとの寄与は、その升の駒の手番側の視点の値から相手側の視点の値を引いた整数であり、12行12列の表で示す。
@@ -411,13 +413,25 @@ PSQT（駒と升ごとの点数の表）の升ごとの寄与は、その升の�
 ```text
 evaluation <評価値cp>
 structure LayerStack
-feature-set P
+feature-set A
 <12行12列の升ごとのPSQTの寄与>
 lion <先獅子の寄与>
 psqt <(手番側のPSQTの和 − 相手側のPSQTの和) / 2>
 dense <後段の整数の出力>
 fv-scale <除数>
 note evaluation = clamp((dense + psqt) / fv-scale, -28999, 28999) with division truncated toward zero; psqt = (sum of square contributions + lion) / 2 truncated toward zero
+```
+
+A型の直接出力では、駒数で補間した線形の項と、第1層から直接求めた非線形の項を、どちらもセンチポーンで出す。
+2項を足してから、和を−28,999〜28,999に切り詰めて評価値とする。
+
+```text
+evaluation <評価値cp>
+structure Direct
+feature-set A
+linear <線形の項>
+nonlinear <非線形の項>
+note evaluation = clamp(linear + nonlinear, -28999, 28999)
 ```
 
 HalfKP_vmのSimpleのネットでは、次の行を出す。

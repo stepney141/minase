@@ -8,7 +8,7 @@ minaseでは、通常のOS向けの実行ファイル（`native`）は2026年10�
 PSTとFMの評価関数は、比較用の基準として、またブラウザ向けローカルセッション（Cargoのフィーチャ`embedded-pst-search`、[ADR](../adr/search-with-an-evalfile-nnue-and-allow-the-embedded-pst-and-fm-only-in-the-browser-session.md)）で選べる評価関数として、ソースコードに残っている。
 NNUEの入力の基底特徴と教師値の作り方はPSTと共通なので、[PSTとFMによる評価関数と学習の目的関数](evaluation-pst-fm.md)を先に読むと理解しやすい。
 
-minaseのNNUEの構成は、将棋のNNUEの学習器tataraの重みの形式、量子化、および学習器の設計に倣っている。
+minaseで学習できるNNUEは、将棋向けのNNUE学習器tataraの重みの形式、量子化、および学習器の設計に倣っている。
 この構成は、[NNUEをtataraに倣った枠組みへ載せ替え、HalfKP_vmを加える設計書](../plans/archived/nnue-tatara-framework-and-halfkp-vm.md)が定めたものであり、以下ではこの設計書をtatara化の設計書と呼ぶ。
 本書の式は、仕様の正である`crates/minase/src/eval/nnue/`と`crates/minase-trainer/src/nnue/`のdocコメントに合わせて記す。
 方式を選んだ理由は、各節で示すADR（architecture decision record、設計判断の記録）にある。
@@ -37,7 +37,7 @@ NNUEの学習は、前の世代のネットで教師を生成して次の世代�
 minaseのNNUEは、入力特徴集合とネットの構造の組で決まる。
 入力特徴集合とは、局面と視点（特徴に番号を付けるときに自分とみなす側）から、第1層のどの行を足し合わせるかを定める規則である。
 ネットの構造とは、第1層の出力から評価値を計算する部分の形であり、LayerStackとSimpleはtataraでの呼び名である。
-対応する組は次の2つだけであり、どちらも第1層の幅は $`H = 256`$ である。
+現行の学習器が対応する組は次の2つであり、どちらも第1層の出力の幅は $`H = 256`$ である。
 
 | 入力特徴集合 | 構造 | 第1層の行数 | 第1層より後ろの計算 |
 |---|---|---:|---|
@@ -47,6 +47,12 @@ minaseのNNUEは、入力特徴集合とネットの構造の組で決まる。
 A型は、王駒の位置で特徴を条件付けない入力特徴集合である。
 名前のAは、Stockfishの学習器nnue-pytorchで王を含む全部の駒と升の特徴を指す名前に合わせたものである。
 2026年11月25日まではP型と呼び、構造記述の名前も`P`だった（[改名のADR](../adr/rename-the-p-type-input-features-to-a.md)）。文書の呼び名はすべてA型に書き換えたが、それより前のコミットメッセージ、ブランチ名、文書のファイル名、変換前のネットのヘッダ、およびminase 3.0.0までのコードでは、`P`がA型を指す。
+このほかに、エンジンはtataraの形式を導入する前に学習した重みを使うため、A型の直接出力（`Direct`）にも対応している。
+直接出力では、両視点で第1層の出力を0〜127に切り詰めて2乗し、整数で尺度を調整してから重みを掛けて足す。
+こうして求める非線形の項に、盤上の駒数で中盤と終盤の点数を補間する線形の項を加える。
+計算式と丸め方は[直接出力の仕様](../../crates/minase/src/eval/nnue/network/direct.rs)に、重みの識別方法は[ファイル形式の一覧](file-formats.md)にある。
+以下では、LayerStackとSimpleについて説明する。
+
 A型と組むLayerStackは、局面に応じて後段の重みの組を切り替える区分を1つだけ持ち、その横に、駒と升の組ごとの点数を足す表を並べる。
 この表はtataraとStockfishの呼び名でPSQT（piece-square table）といい、NNUEの中の1つの項であって、以前の評価関数PSTとは別物である。
 HalfKP_vmは、視点側の王駒の升ごとに第1層の別の行を引く入力特徴集合である。
@@ -63,7 +69,7 @@ tatara化の前のA型は、序中盤と終盤の2組の点数を駒数で補間
 その後、第1層の要素積を4等分して鏡映を畳み込む`QuarterPairwise`と、PSQTおよび後段の重みを盤上の総駒数で補間なしに4帯域へ切り替える区分はいずれも、探索速度と対局の選別測定で基準を満たさなかったため採らず、区分1つと従来の要素積を保っている（[QuarterPairwiseと補間なし駒数4区分を導入しないADR](../adr/reject-quarter-pairwise-and-uninterpolated-piece-count-buckets-in-layerstack.md)）。
 
 学習した実数の重みは、整数へ丸めて（量子化して）重みファイルに保存し、エンジンは整数演算だけで評価する。
-重みファイルはtataraの形式であり、学習器が書き出すファイルの名前は`nnue.bin`である。
+学習器はLayerStackとSimpleの重みをtataraの形式で`nnue.bin`に書き出す。
 重みファイルは実行ファイルに埋め込まず、gitにも入れない。
 エンジンは、USI（将棋のエンジンとGUIの通信規約）のオプション`EvalFile`で指定したファイルを、対局の準備を確かめるコマンド`isready`を受けたときに1回だけ読んで検証し、ファイル全体のSHA-256を`info string network_sha256`で始まる行で報告する。
 `EvalFile`が未設定の場合、ファイルを読めない場合、または検証に通らない場合は停止する（[EvalFileのNNUEで探索するADR](../adr/search-with-an-evalfile-nnue-and-allow-the-embedded-pst-and-fm-only-in-the-browser-session.md)）。

@@ -1,15 +1,17 @@
 //! Quantized NNUE (Efficiently Updatable Neural Network) decoding, incremental updates, and
 //! integer evaluation.
 //!
-//! Minase evaluates positions with tatara-format quantized NNUE networks in two fixed
+//! Minase evaluates positions with quantized NNUE networks in three fixed
 //! feature-set and architecture pairs:
 //!
 //! - [`LayerStackNetwork`] with [`input::FeatureSet::A`], pairing a single-bucket feature
 //!   transformer with a Piece-Square Table (PSQT) path and LEB128-compressed first-layer weights.
 //! - [`SimpleNetwork`] with [`input::FeatureSet::HalfKpVm`], pairing a 72-bucket king-anchored
 //!   feature transformer with uncompressed `i16` first-layer weights.
+//! - [`DirectNetwork`] with [`input::FeatureSet::A`], a direct SCReLU output and piece-count
+//!   interpolation of linear weights.
 //!
-//! Both architectures are unified by [`Network`]. External network files can be decoded and
+//! All three architectures are unified by [`Network`]. External network files can be decoded and
 //! identified by their SHA-256 digest using [`decode_network_file`] or [`read_network_file`].
 //! Static evaluations are clamped to `[-28_999, 28_999]` centipawns so that they stay below
 //! [`crate::search::MATE_THRESHOLD`].
@@ -75,12 +77,13 @@ pub(super) mod stats;
 pub(crate) mod transformer;
 
 pub use file::{NetworkFile, NetworkFileError, decode_network_file, read_network_file};
-pub(super) use network::LayerStackAccumulator;
 #[cfg(feature = "test-util")]
 #[doc(hidden)]
 pub use network::test_util;
+pub(super) use network::{DirectAccumulator, LayerStackAccumulator};
 pub use network::{
-    FormatError, LayerStackNetwork, LayerStackParameters, Network, SimpleNetwork, SimpleParameters,
+    DirectNetwork, FormatError, LayerStackNetwork, LayerStackParameters, Network, SimpleNetwork,
+    SimpleParameters,
 };
 pub use stats::AccumulatorStats;
 

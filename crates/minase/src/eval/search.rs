@@ -1,7 +1,8 @@
 //! αβ探索が使う評価源と、探索の深さごとの累算器。
 
 use super::nnue::{
-    LayerStackAccumulator, LayerStackNetwork, Network, NetworkFile, SimpleNetwork,
+    DirectAccumulator, DirectNetwork, LayerStackAccumulator, LayerStackNetwork, Network,
+    NetworkFile, SimpleNetwork,
     input::{AnchorError, HalfKpVm},
     stats,
     transformer::FtAccumulator,
@@ -83,6 +84,10 @@ pub(crate) enum SearchEvaluator<'a> {
         net: &'a LayerStackNetwork,
         accumulators: Vec<LayerStackAccumulator>,
     },
+    Direct {
+        net: &'a DirectNetwork,
+        accumulators: Vec<DirectAccumulator>,
+    },
     Simple {
         net: &'a SimpleNetwork,
         accumulators: Vec<FtAccumulator<HalfKpVm>>,
@@ -102,6 +107,12 @@ impl<'a> SearchEvaluator<'a> {
                 stats::record(true);
                 match network {
                     Network::LayerStack(net) => Self::LayerStack {
+                        net,
+                        accumulators: std::iter::once(net.refresh(root))
+                            .chain((0..MAX_PLY).map(|_| net.new_accumulator()))
+                            .collect(),
+                    },
+                    Network::Direct(net) => Self::Direct {
                         net,
                         accumulators: std::iter::once(net.refresh(root))
                             .chain((0..MAX_PLY).map(|_| net.new_accumulator()))
@@ -131,6 +142,10 @@ impl<'a> SearchEvaluator<'a> {
                 let (parents, children) = accumulators.split_at_mut(index);
                 net.update_after_move(&parents[index - 1], &mut children[0], position, undo)
             }
+            Self::Direct { net, accumulators } => {
+                let (parents, children) = accumulators.split_at_mut(index);
+                net.update_after_move(&parents[index - 1], &mut children[0], position, undo)
+            }
             Self::Simple { net, accumulators } => {
                 let (parents, children) = accumulators.split_at_mut(index);
                 net.update_after_move(&parents[index - 1], &mut children[0], position, undo)
@@ -156,6 +171,10 @@ impl<'a> SearchEvaluator<'a> {
                 let (parents, children) = accumulators.split_at_mut(index);
                 net.update_after_null(&parents[index - 1], &mut children[0], lion_before);
             }
+            Self::Direct { net, accumulators } => {
+                let (parents, children) = accumulators.split_at_mut(index);
+                net.update_after_null(&parents[index - 1], &mut children[0], lion_before);
+            }
             Self::Simple { net, accumulators } => {
                 let (parents, children) = accumulators.split_at_mut(index);
                 net.update_after_null(&parents[index - 1], &mut children[0], lion_before);
@@ -176,6 +195,9 @@ impl<'a> SearchEvaluator<'a> {
     pub(crate) fn evaluate(&self, ply: u32, side: Color) -> i32 {
         match self {
             Self::LayerStack { net, accumulators } => {
+                net.evaluate_accumulator(&accumulators[ply as usize], side)
+            }
+            Self::Direct { net, accumulators } => {
                 net.evaluate_accumulator(&accumulators[ply as usize], side)
             }
             Self::Simple { net, accumulators } => {
@@ -219,6 +241,12 @@ impl<'a> SearchEvaluator<'a> {
                 position,
                 ply,
             ),
+            Self::Direct { net, accumulators } => check(
+                &accumulators[ply as usize],
+                net.refresh(position),
+                position,
+                ply,
+            ),
             Self::Simple { net, accumulators } => check(
                 &accumulators[ply as usize],
                 net.refresh(position),
@@ -236,7 +264,7 @@ impl<'a> SearchEvaluator<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::eval::nnue::network::test_util::{fixed_layer_stack, fixed_simple};
+    use crate::eval::nnue::network::test_util::{fixed_direct, fixed_layer_stack, fixed_simple};
     use minase_core::{MoveGenerator, MoveRules, rng::XorShift64};
     use std::num::NonZeroU64;
 
@@ -325,39 +353,58 @@ mod tests {
                 },
             ),
         ];
-        let network = Network::LayerStack(fixed_layer_stack());
-        let mut evaluator = SearchEvaluator::new((&network).into(), &root);
-        let mut child = root.clone();
-        let mut moves_at_origin = Vec::new();
-        let mut scratch = Vec::new();
-        for name in [
-            "JCSA",
-            "lishogi",
-            "L1,L3,P0,P5,P6,R2,E1,E2",
-            "L0,P1,R1,E0",
-            "L1,L2,P2,P3,P4,R2,E0",
+        for network in [
+            Network::LayerStack(fixed_layer_stack()),
+            Network::Direct(fixed_direct()),
         ] {
-            let rules = Rules::from_codes(&minase_core::rules::parse_rule_set(name).unwrap())
-                .unwrap()
-                .moves;
-            let generator = MoveGenerator::new(rules);
-            for (shape, mv) in moves {
-                assert!(
-                    generator.is_legal_move(&root, mv, &mut moves_at_origin, &mut scratch),
-                    "{name}: {shape}"
-                );
-                let undo = child.make_move_unchecked(mv, rules);
-                evaluator.update_after_move(1, &child, &undo);
-                for side in Color::ALL {
+            let mut evaluator = SearchEvaluator::new((&network).into(), &root);
+            let mut child = root.clone();
+            let mut moves_at_origin = Vec::new();
+            let mut scratch = Vec::new();
+            for name in [
+                "JCSA",
+                "lishogi",
+                "L1,L3,P0,P5,P6,R2,E1,E2",
+                "L0,P1,R1,E0",
+                "L1,L2,P2,P3,P4,R2,E0",
+            ] {
+                let rules = Rules::from_codes(&minase_core::rules::parse_rule_set(name).unwrap())
+                    .unwrap()
+                    .moves;
+                let generator = MoveGenerator::new(rules);
+                for (shape, mv) in moves {
+                    assert!(
+                        generator.is_legal_move(&root, mv, &mut moves_at_origin, &mut scratch),
+                        "{name}: {shape}"
+                    );
+                    let undo = child.make_move_unchecked(mv, rules);
+                    evaluator.update_after_move(1, &child, &undo);
+                    for side in Color::ALL {
+                        assert_eq!(
+                            evaluator.evaluate(1, side),
+                            network.evaluate_for(&child, side).unwrap(),
+                            "{name}: {shape}, {side:?}"
+                        );
+                    }
+                    #[cfg(feature = "invariants")]
+                    evaluator.assert_accumulator(&child, 1);
+                    if let Some(square) = child.lion_capture_square() {
+                        let pass = child.make_null_move();
+                        evaluator.update_after_null(2, Some(square));
+                        assert_eq!(
+                            evaluator.evaluate(2, child.side_to_move()),
+                            network.evaluate(&child).unwrap()
+                        );
+                        #[cfg(feature = "invariants")]
+                        evaluator.assert_accumulator(&child, 2);
+                        child.unmake_null_move(pass);
+                    }
+                    child.unmake_move(undo);
                     assert_eq!(
-                        evaluator.evaluate(1, side),
-                        network.evaluate_for(&child, side).unwrap(),
-                        "{name}: {shape}, {side:?}"
+                        evaluator.evaluate(0, Color::Black),
+                        network.evaluate(&root).unwrap()
                     );
                 }
-                #[cfg(feature = "invariants")]
-                evaluator.assert_accumulator(&child, 1);
-                child.unmake_move(undo);
             }
         }
     }
@@ -367,6 +414,7 @@ mod tests {
         for network in [
             Network::LayerStack(fixed_layer_stack()),
             Network::Simple(fixed_simple()),
+            Network::Direct(fixed_direct()),
         ] {
             for seed in [0x1234, 0x5678, 0x9abc, 0xdef0] {
                 let mut rng = XorShift64::new(NonZeroU64::new(seed).unwrap());
@@ -421,6 +469,7 @@ mod tests {
         for network in [
             Network::LayerStack(fixed_layer_stack()),
             Network::Simple(fixed_simple()),
+            Network::Direct(fixed_direct()),
         ] {
             let mut position = position_from_codes(
                 Color::Black,

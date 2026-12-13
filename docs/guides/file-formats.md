@@ -29,6 +29,7 @@ NPZはNumPyの配列を名前つきで収めた無圧縮のZIPであり、コン
 | MNSD（教師データと検証用データ） | `MNSD`、版3 | `minase data selfplay generate`、`minase data zero-selfplay`、`minase data lishogi games`、`minase data lishogi validation`、`minase-trainer diag pst-compare` | 学習器、AlphaZero型探索の学習器（拡張モジュール`minase_mnsd_reader`）、診断、`minase data selfplay inspect`、`minase-trainer fm scale --data`、`nnue bench-step` | `crates/minase/src/training/records.rs` |
 | NNUEの重み（A型のLayerStack） | 版の番号`0x7AF32F21`と構造記述の文字列（tataraのLayerStackの形式） | `minase-trainer nnue train layerstack`、`nnue export-handcrafted` | エンジン（オプション`EvalFile`）、`minase data selfplay generate`と`data lishogi`（`--eval-file`）、診断 | `crates/minase/src/eval/nnue/network/layer_stack.rs` |
 | NNUEの重み（HalfKP_vmのSimple） | 版の番号`0x7AF32F16`と構造記述の文字列（tataraのSimpleの形式） | `minase-trainer nnue train simple` | 同上 | `crates/minase/src/eval/nnue/network/simple.rs` |
+| NNUEの重み（A型の直接出力） | 先頭4バイト`DSA1` | [旧系列の重みを変換するスクリプト](../measurements/direct-screlu-evaluation/direct-screlu-evaluation-compatibility/convert.py) | エンジン（オプション`EvalFile`）、評価値の分布と合法手の評価差の診断 | `crates/minase/src/eval/nnue/network/direct.rs` |
 | MNPT（PSTの重みとFMの補正） | `MNPT`、版3 | `minase-trainer pst train`、`fm train`、`joint train`、`fm quarter`、`fm scale` | エンジン、学習器、診断 | `crates/minase/src/eval/pst/format.rs` |
 | PSTの浮動小数点の重み`pst-float.npz`（2配列） | NPZ、版なし | `minase-trainer pst train` | `joint train --pst-init`、`diag pst-compare` | `crates/minase-trainer/src/pst/npz.rs` |
 | FMの浮動小数点の重み`fm-float.npz`（3配列） | NPZ、版なし | `minase-trainer fm train` | `joint train --fm-init` | `crates/minase-trainer/src/fm/npz.rs` |
@@ -39,7 +40,9 @@ NPZはNumPyの配列を名前つきで収めた無圧縮のZIPであり、コン
 `selfplay generate`は、全塊がそろうと塊を1つの教師ファイル`teacher.mnsd`へ組み直し、学習器にはこのファイルを渡す。
 出力先の構成と各ファイルの欄は、`crates/minase/src/bin/minase/selfplay_gen/output.rs`と`crates/minase/src/bin/minase/zero_selfplay/output.rs`のdocコメントにある。
 MNSDのヘッダの`network_checksum`は、教師の探索に使ったNNUEのネットの識別子であり、`--eval-file`で読んだネットのファイル全体のSHA-256である（[識別子のADR](../adr/identify-nnue-networks-by-the-sha256-of-the-whole-file.md)）。
-NNUEの重みのファイルはtataraの形式であり、ヘッダは版の番号、ネットのハッシュ、および構造記述の文字列だけでチェックサムを持たないので、取り違えと破損はファイル全体のSHA-256で見つける（[形式のADR](../adr/represent-nnue-feature-sets-and-structures-as-enums-and-select-the-structure-from-the-tatara-file.md)）。
+LayerStackとSimpleのヘッダは、tataraの形式で版の番号、ネットの構造を表すハッシュ、および構造記述の文字列を持つ。
+直接出力を含む3形式とも、重みの内容を検査するチェックサムはヘッダにない。
+重みの取り違えや破損はファイル全体のSHA-256で見つける（[形式のADR](../adr/represent-nnue-feature-sets-and-structures-as-enums-and-select-the-structure-from-the-tatara-file.md)）。
 2026年11月18日より前に作った教師ファイルの`network_checksum`は、廃止したMNUEの形式のネットのものである。
 MNSDは1局ごとに開始局面を1回だけ書き、以後は1手ごとに指した手、価値、印、および方策を並べる対局単位の形式であり、読み手は手順を再生して各局面を復元する。
 教師の分類と検証集合は、MNSDのヘッダと対局の由来から決まる。
