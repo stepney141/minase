@@ -95,7 +95,7 @@ uv run --frozen python -m minase_zero run-cycles --machine colab --session <セ�
 | `--deadline`、`--cycle-minutes` | 借りた機械の終了期限と、その機械での1サイクルの見込みの時間（設計書の「系列の置き場所と起動」の節）。vast.aiの機械では、終了期限は起動スクリプトが決める |
 
 実行器は、各サイクルで借りた機械の生成器と学習器を次の引数で自動で起動するので、実行者がこれらを入力する必要はない。
-山括弧の値は実行器がサイクルごとに決める（[`minase data zero-selfplay`](#minase-data-zero-selfplay)と[`minase_zero train`](#minase_zero-train)の表）。
+山括弧の値は実行器がサイクルごとに決める（[オプション一覧](#オプション一覧)に挙げた各正本を参照）。
 
 ```sh
 # 生成
@@ -465,129 +465,26 @@ NASの記録はコミットのハッシュを参照するので、記録に現�
 
 ## オプション一覧
 
-学習器、実行器、および生成器の引数はすべて必須で、既定値を持たない。
-表の「標準の値」は、[標準レシピ](#標準レシピ)が渡す値である。
-値域は引数を検査するソースから写したものであり、食い違うときはソースと`--help`を正とする。
+主要3コマンド（実行器、生成器、学習器）の引数はすべて必須で既定値を持たない。
+個々の引数の定義はここに並べず、`--help`と下表の正本（docstringとdocコメント）で確認する。
+標準レシピで渡す値は[標準レシピ](#標準レシピ)にある。
+値域、実行器から生成器と学習器への受け渡し、および再開時の照合条件の正本は、下表のとおりである。
 
-### `minase_zero run-cycles`
-
-実行器の引数と再開の契約は、`tools/train/zero/minase_zero/runner.py`のdocstringが定める。
-
-**系列と置き場所**
-
-| 引数 | 標準の値 | 値域と意味 |
+| コマンド | 起動方法と役割 | 引数と契約の正本 |
 |---|---|---|
-| `--machine <KIND>` | 借りた機械の種類 | `colab`または`vast`。接続、作業場所（Colabは`/content`、vast.aiは`/workspace`の下）、および次のサイクルを始める判定を分ける。 |
-| `--vast-instance <ID>` | vast.aiの機械だけ | vast.aiのインスタンスの番号。正の整数。起動時に1回だけ接続先を照会する。Colabでは指定できない。 |
-| `--root <DIR>` | `$A` | NASの基準のディレクトリ。この下の相対パスの構成は、借りた機械の作業場所（Colabは`/content/az`、vast.aiは`/workspace/az`）の下と同じにする。 |
-| `--cycles-dir <DIR>` | `cycles-rl2-az` | 出力を置く`--root`からの相対ディレクトリ。`..`と空白を含めない。`cycles`以外なら別系列になり、記録は`<cycles-dir>.jsonl`、ネットは`nets/<cycles-dir>/`に置く。 |
-| `--base-cycles-dir <DIR>` | `cycles-rl2-az` | `--branch-from`以下のサイクルを読む相対ディレクトリ。 |
-| `--branch-from <N>` | 0 | 分岐するサイクル番号。0以上`--first-cycle`未満。 |
-| `--session <NAME>` | Colabの機械だけ、起動スクリプトが渡す | セッション名。英数字、`_`、`-`だけ。vast.aiでは指定できない。 |
-| `--minase <FILE>` | 作業ツリーの`target/release/minase` | 作業機で集計に使う実行ファイル。借りた機械で使うものとは別である。 |
-| `--poll-seconds <S>` | 60 | 借りた機械の側で、プロセスの終了か新しい塊の確定を1回に待つ最長の秒数。待つ間は1秒ごとに調べる。学習の工程では、この間隔でチェックポイントを受け取る。正の有限値。 |
-| `--nn-cp-per-logit <VALUE>` | 1072.6529541015625 | 出力の照合で、minaseのPV-MCTSに`NnCpPerLogit`として送る勝率尺度（1ロジットあたりのcp）。正の有限値。照合の出力には影響しないが、`NnCpPerLogit`を宣言する版のminaseは`isready`でこの値を要求する。値は、αβ探索でいま標準としているネットのヘッダにある勝率尺度である。`NnCpPerLogit`を宣言しない版のminaseは、この`setoption`を無視する。 |
+| `minase_zero run-cycles` | 作業機で起動する実行器。借りた機械（`--machine colab\|vast`）で生成、学習、および照合を実行し、出力をNASへ受け取る | `tools/train/zero/minase_zero/runner.py`のdocstring |
+| `minase data zero-selfplay` | 借りた機械上で実行器が起動する自己対局生成器（投了閾値は過去の集計からAobaZeroの方式で実行器が較正して渡す） | `crates/minase/src/bin/minase/zero_selfplay/mod.rs`のdocコメント |
+| `minase_zero train` | 借りた機械上で実行器が`torchrun --standalone --nproc-per-node <GPUの枚数>`経由で起動する学習器（`torchrun`の外では起動できない） | `tools/train/zero/minase_zero/train.py`のdocstring |
 
-**コミット、サイクル、および期限**
-
-| 引数 | 標準の値 | 値域と意味 |
-|---|---|---|
-| `--generation-commit <HASH>` | 起動スクリプトが渡す | 生成器のコミット。40桁の16進数字。未完了の生成は、これが一致する場合だけ再開する。 |
-| `--trainer-commit <HASH>` | 起動スクリプトが渡す | 学習器のコミット。40桁の16進数字。借りた機械にはこのコミットの書庫を展開する。 |
-| `--first-cycle <N>` | 起動スクリプトが渡す | 1以上。 |
-| `--last-cycle <N>` | 起動スクリプトが渡す | `--first-cycle`以上。 |
-| `--cycle1-reference-summary <FILE>` | 最初のサイクルが1のセッションだけ | サイクル1の対局数を見積もる生成の集計。`--first-cycle`が1のときだけ必須で、それ以外では指定できない。 |
-| `--deadline <TIME>` | 借りた機械の終了期限 | 時差を含むISO 8601の時刻。 |
-| `--cycle-minutes <M>` | 機械ごとの見込み | 期限までの残りがこれより短ければ、次のサイクルを始めない。正の有限値。 |
-| `--cycle-cu <CU>` | Colabの機械だけ、機械ごとの見込み | 残高がこれを下回れば、次のサイクルを始めない。正の有限値。vast.aiでは指定できない。 |
-
-**生成**
-
-| 引数 | 標準の値 | 値域と意味 |
-|---|---|---|
-| `--start-position <KIND>` | `initial` | 開始局面の種類。`initial`または`shuffled-setup`。生成器の同名の引数へそのまま渡し、記録の`generation`の`start_position`に残す。 |
-| `--generation-seed-offset <N>` | 300000000 | 系列の基本シードの加算値。0以上10⁹未満の整数。生成の基本シードをサイクル番号×10⁹＋この値とする。この値＋対局数の上限が10⁹を超えるときは、台帳に登録する前に止まる。記録の行の`generation_seed_offset`に残す。 |
-| `--target-positions <N>` | 1000000 | 1サイクルの訓練局面数の目標。1以上。 |
-| `--chunks <N>` | 20 | 対局数の上限を分ける塊の数。1以上。 |
-| `--simulations <N>` | 32 | 全手番で行う探索の回数。1以上。 |
-| `--threads-per-gpu <N>` | 4 | GPUあたりの生成器のスレッド数。1以上。生成器には、これにGPUの枚数を掛けた`--threads`を渡し、使えるCPUの数（cpusetとcgroupの割当ての小さいほう）を超えれば生成を起動しない。 |
-| `--games-per-thread <N>` | 128 | スレッドごとの同時対局数。1以上。 |
-
-**リプレイバッファ**
-
-| 引数 | 標準の値 | 値域と意味 |
-|---|---|---|
-| `--replay-buffer-games <N>` | 1500000 | リプレイバッファの局数の上限。最新のサイクルからさかのぼり、各サイクルの生成の`games`（検証用の対局を含む）の合計がこの値を超えないサイクルまでをリプレイバッファとする。最新のサイクルだけで超えればエラーで止まる。1以上。 |
-
-**学習**
-
-| 引数 | 標準の値 | 値域と意味 |
-|---|---|---|
-| `--batch-size <N>` | 1024 | 全体のバッチ（1更新の局面数）。1以上。学習器が、ミクロバッチ256の倍数であることと、ミクロバッチの数がGPUの枚数の倍数であることを検査する。 |
-| `--lr <VALUE>` | 0.04 | 基準の学習率。正の有限値。サイクルの中では一定で、学習を再開するときも学習器へ渡し、チェックポイントの値と照合させる。 |
-| `--momentum <VALUE>` | 0.9 | ネステロフのモーメンタムの係数。正の有限値。 |
-| `--weight-decay <VALUE>` | 0.0001 | 重み減衰。非負の有限値。 |
-| `--clip-grad-norm <VALUE>` | 10 | 勾配のノルムの上限。正の有限値。 |
-| `--value-lambda <VALUE>` | 0.333 | 価値の教師で根の価値に掛ける割合λ。0以上1以下。 |
-| `--precision <NAME>` | `bf16` | `bf16`（順伝播だけをbf16で計算）または`fp32`。 |
-| `--checkpoint-steps <N>` | 50 | チェックポイントを保存する更新回数の間隔。1以上。 |
-| `--train-seed-base <N>` | 20261100 | サイクルcの学習のシードを、この値＋cとする。 |
-
-### `minase data zero-selfplay`
-
-自己対局の生成器であり、実行器が借りた機械で起動する。
-生成の契約は`crates/minase/src/bin/minase/zero_selfplay/mod.rs`のモジュールのdocコメントが定める。
-
-| 引数 | 実行器が渡す値 | 値域と意味 |
-|---|---|---|
-| `--output-dir <DIR>` | `<cycles-dir>/cycle-NNNN/selfplay` | 生成条件、塊、および集計を置くディレクトリ。 |
-| `--nn-model <FILE>` | 前のサイクルの`train/model.onnx`（サイクル1は`cycle-0000/model.onnx`） | ONNX形式のネット。 |
-| `--nn-backend <NAME>` | `tensorrt` | `tensorrt`、`cuda`、または`cpu`。`tensorrt`は`XDG_CACHE_HOME`が空でないことを要する。 |
-| `--generation-commit <HASH>` | `--generation-commit` | 40桁の16進数字。 |
-| `--start-position <KIND>` | `--start-position` | 開始局面の種類。`initial`は標準の初期局面から、`shuffled-setup`は組み替えた初期配置から対局を始める。生成条件`config.json`と集計`summary.json`の`start_position`に残し、再開のときに異なれば起動を拒む。 |
-| `--seed <N>` | サイクル番号×10⁹＋`--generation-seed-offset` | サイクルの基本シード。対局のシードは、これと対局番号から導く。 |
-| `--games <N>` | 前のサイクルの1局あたりの訓練局面数から、`--target-positions`に要る対局数を切り上げた値 | 対局数の上限。1以上。 |
-| `--target-positions <N>` | `--target-positions` | 塊0からの累計がこれに届いた最初の塊までをサイクルに含める。1以上。 |
-| `--chunk-games <N>` | `--games`を`--chunks`で割って切り上げた値 | 1つの塊の対局数。1以上。 |
-| `--simulations <N>` | `--simulations` | 全手番の探索の回数。1以上。 |
-| `--resign-threshold <VALUE>` | 過去の生成の集計から較正した閾値 | 投了の閾値。0以上1以下の有限値で、0なら投了しない。対局番号1、11、21、…の対局は投了させない。 |
-| `--threads <N>` | `--threads-per-gpu`×GPUの枚数 | 推論器を1つずつ持つスレッドの数。`--devices`の倍数。 |
-| `--devices <N>` | GPUの枚数 | 使うGPUの枚数。0から数えたスレッドtの推論器をGPU t mod Nに置く。`tensorrt`と`cuda`では、`nvidia-smi`の全GPUが同じ機種と容量で、枚数がNと等しいことを確かめ、`CUDA_VISIBLE_DEVICES`が設定されていれば起動を拒む。`cpu`では1に限る。 |
-| `--games-per-thread <N>` | `--games-per-thread` | スレッドごとの同時対局数であり、推論の最大バッチでもある。1以上。 |
-
-投了の閾値は、サイクル1から直前のサイクルまでの生成器の集計にある`resign_calibration_games`から、AobaZeroの方式で実行器が求める（[投了の較正のADR](../adr/calibrate-the-zero-self-play-resignation-threshold-as-aobazero-does-and-record-the-gumbel-choice-value.md)）。
-
-### `minase_zero train`
-
-学習器であり、実行器が借りた機械で`torchrun --standalone --nproc-per-node <GPUの枚数>`の下で起動する。
-`torchrun`の外で起動すると、引数を検査する前に止まる。
-出力先、抽出、全体のバッチとミクロバッチ、学習率の式、および再開の契約は、`tools/train/zero/minase_zero/train.py`のdocstringが定める。
-
-| 引数 | 実行器が渡す値 | 値域と意味 |
-|---|---|---|
-| `--init <FILE>` | 前のサイクルの`train/checkpoint.pt`（サイクル1は`cycle-0000/checkpoint.pt`） | すべての更新を終えたチェックポイント。サイクル1では初期ネットのチェックポイント。 |
-| `--data-list <FILE>` | `<cycles-dir>/cycle-NNNN/train-data.json` | リプレイバッファのファイルのパスを並べたUTF-8のJSONの配列。パスは古いサイクルから、各生成の`training_files`の順に並べる。実行器が作ってNASに置き、借りた機械へ送る。 |
-| `--latest-data <FILE...>` | 最新のサイクルのファイル | `--data-list`の配列の末尾とパスの文字列も順も一致させる。 |
-| `--samples <latest\|N>` | `latest` | リプレイバッファから重複なく抽出する局面の数。`latest`なら最新サイクルの訓練局面数、正の整数ならその数（リプレイバッファの訓練局面数以下）。実行器は常に`latest`を渡す。 |
-| `--out-dir <DIR>` | `<cycles-dir>/cycle-NNNN/train` | 存在しないか空のディレクトリ。 |
-| `--cycle <N>` | サイクル番号 | 0以上。 |
-| `--seed <N>` | `--train-seed-base`＋サイクル番号 | 抽出と更新順の乱数シード。uint64。 |
-| `--batch-size`、`--lr`、`--momentum`、`--weight-decay`、`--clip-grad-norm`、`--value-lambda`、`--precision`、`--checkpoint-steps` | `run-cycles`の同名の引数 | `run-cycles`と同じ。 |
-| `--micro-batch-size <N>` | 256 | 1回の順伝播の局面数。正の整数。実行器の定数`MICRO_BATCH_SIZE`で、チェックポイントに保存し、再開ではそこから読む。 |
-| `--device <NAME>` | `cuda` | `cuda`または`cpu`。 |
-| `--replay-threads <N>` | 使えるCPUの数÷GPUの枚数の切り捨て | 各GPUのプロセスのリプレイバッファの再生のスレッド数。1以上。再開の照合には入れない。 |
-| `--trainer-commit <HASH>` | `--trainer-commit` | 40桁の16進数字。 |
-
-中断した学習は、`torchrun`の下の`train --resume <出力先> --device <cuda|cpu> --replay-threads <N> --lr <基準の学習率>`で続ける。
-`--lr`がチェックポイントの値と異なれば再開しない。
-ほかの設定はチェックポイントから読み、教師ファイルの大きさ、局面数、および抽出の検査和が一致しなければ再開しない。
-GPUの枚数の違う機械でも再開できるが、加算の順序が変わるので、途中で止めない学習とバイト単位では一致しない。
+中断した学習を実行器に通さず学習器だけで再開するときは、`torchrun`の下で`-m minase_zero train --resume <出力先> --device <cuda|cpu> --replay-threads <N> --lr <基準の学習率>`を実行する。
+再開時には、`--lr`、教師ファイルの大きさ、局面数、および抽出の検査和がチェックポイントと照合される。
+なお、GPU枚数の異なる機械で再開した場合は、加算順の違いにより途中で止めない学習の結果とはバイト単位では一致しない。
 
 ### その他のサブコマンド
 
 | コマンド | 引数 | 使うとき |
 |---|---|---|
-| `minase_zero init` | `--blocks`、`--channels`、`--seed`、`--out-dir`（存在しないか空）、`--trainer-commit` | ランダムに初期化したネットを作るとき |
+| `minase_zero init` | `--blocks`、`--channels`、`--seed`、`--out-dir`（存在しないか空のディレクトリ）、`--trainer-commit` | ランダムに初期化したネットを作るとき |
 | `minase_zero fixture-eval` | `--checkpoint`、`--onnx`、`--fixture`、`--out` | 固定の局面集でPyTorchの出力を書き出し、照合の基準にするとき |
 | `minase_zero export-onnx` | `--checkpoint`、`--out`（存在しないパス） | ONNXの入力と出力の型や形を変えた後に、チェックポイントからONNXだけを書き出し直すとき |
 | `minase_zero external-eval` | `--checkpoint`、`--data`（教師の種類が探索なしの[MNSD](file-formats.md)で書いた固定の検証用データのファイル1つ）、`--device`、`--out` | 固定の検証用データで診断するとき |

@@ -455,106 +455,22 @@ done
 
 ## オプション一覧
 
-値はソースの既定値を写したものである。食い違うときはソースと`--help`を正とする。
-`--resume`のときに変えられる引数は、[中断した学習を再開する](#中断した学習を再開する)にある。
+各サブコマンドの引数名、既定値、および必須条件は`minase-trainer <サブコマンド> --help`で確認する。
+引数の値域と式の正本はコードのdocコメントにあり、`--resume`のときに変えられる引数は[中断した学習を再開する](#中断した学習を再開する)にある。
 
-### `nnue train layerstack`と`nnue train simple`
-
-2つのサブコマンドは同じ引数をとる。
-第1層の幅などの構造に固有の値は引数で変えられず、[引数で変えられない固定値](#引数で変えられない固定値)にある。
-
-**入力と出力**
-
-| 引数 | 既定値 | 値域と意味 |
+| サブコマンド | 用途 | 引数と式の定義（`crates/minase-trainer/src/`以下） |
 |---|---|---|
-| `--data <FILE...>` | 必須 | MNSDファイルを全体のレコード順に指定する。 |
-| `--rules <RULES>` | 必須 | 規則セットの名前（例えば`lishogi`）または規則コードの列。全ての教師ファイルのヘッダの規則セットと照合し、異なれば学習を始めない。 |
-| `--output-dir <DIR>` | 必須 | 新規または空のディレクトリ。 |
-| `--resume <DIR>` | なし | 再開する学習の出力ディレクトリ。`--output-dir`と同じパスを指定する。 |
-| `--train-subsample <SPEC>` | 全件 | `games:<k>:<r>`または`positions:<k>:<r>`。k≥2、0≤r<k。 |
+| `nnue train layerstack`、`nnue train simple` | A型のLayerStackまたはHalfKP_vmのSimpleの学習（両者は同じ引数をとる） | `nnue/train/args.rs`、`nnue/options.rs`、`nnue/schedule.rs`、`data/subsample.rs` |
+| `nnue export-handcrafted` | 手書き評価関数v0をtatara形式のLayerStackとして書き出す | `nnue/handcrafted.rs` |
+| `data calibrate` | 教師ファイルから教師の勝率尺度K_tを推定する | `data/` |
+| `nnue check-equivalence <構造>`、`nnue bench-step <構造>`（`<構造>`は`layerstack`または`simple`） | GPU計算とCPU参照の一致照合、および1更新の所要時間の計測 | `nnue/layerstack/`および`nnue/simple/`の`commands.rs`と`bench.rs` |
+| `diag nnue-distribution`、`diag nnue-removal`、`diag nnue-moves` | 評価分布、駒除去差分、および合法手の評価差の診断 | `diagnostics/` |
 
-`--train-subsample`の補足は次のとおりである。
+最適化器AdamWの引数群、学習率の予定、および訓練集合の間引きについては、次の決まりに注意する。
 
-- `games`は少数の対局から全局面を、`positions`は多数の対局から疎に局面を取り、両者を同じ局面数で比べるための引数である。
-- 式は`crates/minase-trainer/src/data/subsample.rs`の`TrainSubsample`にある。
-- 先読み教師などの前処理は、間引く前の訓練集合全体で行う。検証集合は間引かない。
-- 1エポックの更新回数は抽出後の局面数で決まる。同じ引数を渡せば、更新回数の上限と各更新での学習率は間引いても変わらない。
-
-**教師**
-
-| 引数 | 既定値 | 値域と意味 |
-|---|---|---|
-| `--lambda <VALUE>` | 必須 | 探索値の割合。0以上1以下。 |
-| `--teacher-cp-per-logit <K_t>` | 必須 | 教師の勝率尺度（1ロジットあたりのcp）。正の有限な数で、round(8,128÷K_t)が1以上の32ビットの整数になる値。 |
-| `--lookahead-gamma <VALUE>` | なし | 先読みの割引率。0より大きく1より小さい。`--lookahead-plies`と同時に指定する。 |
-| `--lookahead-plies <N>` | なし | 先読みの手数。1以上4096以下。`--lookahead-gamma`と同時に指定する。 |
-
-**最適化**
-
-最適化器AdamWは、パラメータを`ft`と`head`の2つの群に分け、群ごとに学習率と重み減衰を持つ。
-`ft`群は、LayerStackでは第1層の重みとPSQTであり、Simpleでは第1層の重みと特徴分解の仮想行である。
-`head`群は、どちらの構造でも、第1層のバイアスと後段の重みとバイアスである。
-
-| 引数 | 既定値 | 値域と意味 |
-|---|---|---|
-| `--lr-ft <VALUE>` | 0.001 | `ft`群の学習率。正の有限値。 |
-| `--lr-head <VALUE>` | 0.001 | `head`群の学習率。正の有限値。 |
-| `--weight-decay-ft <VALUE>` | 0 | `ft`群の重み減衰。非負の有限値。 |
-| `--weight-decay-head <VALUE>` | 0 | `head`群の重み減衰。非負の有限値。 |
-| `--lr-schedule <SPEC>` | 必須 | 下表の3つの形。 |
-| `--batch <N>` | 16384 | 1更新の局面数。エポックの最後に残るN局面未満の端数は、そのエポックでは学ばない。訓練局面がN局面に満たなければエラーになる。 |
-| `--seed <N>` | 1 | 初期化、順列作成、検証標本抽出の乱数シード。 |
-
-| `--lr-schedule`の形 | 倍率m(t) | 条件 |
-|---|---|---|
-| `constant:<c>` | c | c>0 |
-| `exponential:<h>:<f>` | max(f, 2^(−t/(h·B))) | h>0、0<f≤1 |
-| `cosine:<T>:<f>` | f + (1−f)·(1+cos(π·min(t/(T·B), 1)))/2 | T>0、0<f≤1 |
-
-- tは完了した更新回数、Bは`--batches-per-superbatch`である。hとTの単位はsuperbatchである。
-- 倍率は2つの群の学習率に同じ値で掛かり、重み減衰にも学習率を通じて掛かる。
-
-**学習の長さと時間**
-
-| 引数 | 既定値 | 値域と意味 |
-|---|---|---|
-| `--superbatches <N>` | 必須 | 再開前を含むsuperbatch数。1以上。N×Bがu64を超える指定は拒否する。 |
-| `--batches-per-superbatch <B>` | 6104 | 1 superbatchの更新回数。1以上。 |
-| `--time-limit-hours <VALUE>` | 24 | 前処理、検証、再開前を含む累積時間の上限。24以下。 |
-
-**検証**
-
-| 引数 | 既定値 | 値域と意味 |
-|---|---|---|
-| `--validation-superbatches <V>` | 必須 | V superbatchごとに全検証局面の損失を測る。学習前と予定した最後のsuperbatchでも測る。 |
-| `--validation-patience <P>` | 指定なし | P回連続して検証損失が最小値を更新しなければ止め、更新後の最小損失の重みを書き出す。Pは1以上とし、指定時は `--superbatches` をVの倍数にする。省略時は予定した最後の重みを書き出す。 |
-| `--validation-sample <N>` | 10000 | 量子化誤差の測定に使う検証局面数の上限。1以上。 |
-
-**実行環境**
-
-| 引数 | 既定値 | 値域と意味 |
-|---|---|---|
-| `--device <NAME>` | `cuda` | `cuda`または`cpu`。`cuda`はGPUが見つからなければエラーで終わる。 |
-| `--threads <N>` | 物理コア数−2（最小1） | バッチ供給のスレッド数。 |
-| `--buckets <N>` | 1 | bucket数。1以上4096以下。1は全局面をメモリに持つ。 |
-| `--bucket-positions <N>` | なし | 1つのbucketの局面数の上限。`--buckets`が2以上のとき必須。 |
-| `--scratch-dir <DIR>` | なし | 一時ファイルを置く既存のディレクトリ。`--buckets`が2以上のとき必須。 |
-
-### その他のサブコマンド
-
-同名の引数の値域と既定値は`nnue train layerstack`と同じである。括弧内はそれと異なる値や条件を示す。
-「学習率と重み減衰」は、`--lr-ft`、`--lr-head`、`--weight-decay-ft`、`--weight-decay-head`の4つを指す。
-`nnue check-equivalence`と`nnue bench-step`は、`nnue train`と同じく構造を`layerstack`か`simple`のサブコマンドで選び、`nnue bench-step simple`の`--checkpoint`を除いて、どちらの構造でも同じ引数をとる。
-
-| コマンド | 必須の引数 | 任意の引数 |
-|---|---|---|
-| `nnue export-handcrafted` | `--output <FILE>`（新規のパス） | なし |
-| `data calibrate` | `--data`、`--output`（新規のパス） | `--lookahead-gamma`、`--lookahead-plies`、`--threads` |
-| `nnue check-equivalence layerstack`、`nnue check-equivalence simple` | `--batch`、`--seed`、`--teacher-cp-per-logit`、`--lambda` | 学習率と重み減衰 |
-| `nnue bench-step layerstack`、`nnue bench-step simple` | `--batch`、`--seed`、`--teacher-cp-per-logit`、`--lambda`、`--data` | `--steps`（2以上、既定10）、`--threads`、`--device`、`--profile`、学習率と重み減衰、`--checkpoint`（`simple`だけ） |
-| `diag nnue-distribution` | `--pair <名前> <MNPT> <tatara形式のネット>`（複数可）<br>`--data`、`--sample`、`--seed`、`--output` | なし |
-| `diag nnue-removal` | `--float <量子化前のチェックポイント>`、`--net <tatara形式のネット>`<br>`--data`、`--sample`、`--seed`、`--output` | なし |
-| `diag nnue-moves` | `--net`、`--base`、`--positions`、`--output` | なし |
+- パラメータは`ft`群（LayerStackでは第1層の重みとPSQT、Simpleでは第1層の実の行と特徴分解の仮想行）と`head`群（第1層のバイアスと後段の全パラメータ）に分かれ、群ごとに学習率（`--lr-ft`、`--lr-head`）と重み減衰（`--weight-decay-ft`、`--weight-decay-head`）を指定する。
+- `--lr-schedule`は、`constant:<c>`、`exponential:<半減期superbatch>:<下限>`、`cosine:<総長superbatch>:<下限>`の3形式をとり、これで決まる同じ倍率を両群の学習率と重み減衰の両方に掛ける（値域と計算式は`--help`および`crates/minase-trainer/src/nnue/schedule.rs`を参照）。
+- `--train-subsample`（`games:<k>:<r>`または`positions:<k>:<r>`）による訓練集合の間引きは、先読み教師などの前処理の後にだけ適用され、検証集合は間引かない（`<k>`と`<r>`の指定方法と計算式は`--help`および`crates/minase-trainer/src/data/subsample.rs`を参照）。
 
 ### 引数で変えられない固定値
 

@@ -6,6 +6,16 @@
 方式を選んだ理由と棄却した代案は[ADR](../adr/README.md)にある。
 本書の手順に関わる主なADRは、[コミット対コミットの測定](../adr/compare-commits-as-separate-engine-processes-and-pin-networks-by-checksum.md)、[ペンタノミアルGSPRT](../adr/judge-adoption-by-pentanomial-gsprt.md)、[段階ゲート](../adr/screen-at-stc-and-decide-at-ltc.md)、[H1の値](../adr/set-gsprt-h1-to-10-elo.md)、および[再開](../adr/resume-from-the-manifest-and-accept-rebuilt-tuning-commits.md)である。
 
+| したいこと | 読む場所 |
+|---|---|
+| 機能変更の採否を短時間（STC）と長時間（LTC）の2段階ゲートで測る | [原則](#原則)と[機能採否の段階ゲート（STCとLTC）](#機能採否の段階ゲートstcとltc) |
+| 外部エンジンと強さを比べる、または固定局数Elo、先読み（`--ponder`）あり、1手固定時間（`movetime=`）で測る | [測定の種類と標準コマンド](#測定の種類と標準コマンド) |
+| 中断した測定を再開する、または終わった測定の圧縮や展開を行う | [実行ディレクトリと再開](#実行ディレクトリと再開) |
+| 保存記録からEloや資源と時間制御の校正指標を再集計する | [保存記録の集計](#保存記録の集計) |
+| コミット、バイナリ、外部エンジンの指定形式を調べる | [エンジンの指定方法](#エンジンの指定方法) |
+| 時間切れやエンジン異常が出たときの裁定を確かめる | [異常時の裁定](#異常時の裁定) |
+| 測定記録に残す必須項目を確かめる | [測定結果の記録](#測定結果の記録) |
+
 ## 原則
 
 測定はfishtestと同じメタ的な構造に従う。

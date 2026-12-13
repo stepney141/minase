@@ -3,9 +3,9 @@
 本書は、minaseの探索が使う評価関数であるNNUEの計算式と、その重みを学習するときの目的関数を数式で説明する。
 評価関数とは、局面を受け取り、手番側から見た有利さを1つの整数で返す関数である。
 NNUE（efficiently updatable neural network）は、着手で変わった入力だけを足し引きして第1層の出力を更新できるように作った、小型のニューラルネットワークである。
-minaseの探索は2026年10月12日からNNUEだけを使う。
+minaseでは、通常のOS向けの実行ファイル（`native`）は2026年10月12日から探索にNNUEだけを使う。
 それまで既定だった評価関数は、駒と升ごとの点数の表PST（piece-square table）と、2駒の組の関係を補うFactorization Machineの補正項FMの和である。
-PSTとFMの評価関数は比較用のコードとしてソースに残っているが、探索からは呼ばない。
+PSTとFMの評価関数は、比較用の基準として、またブラウザ向けローカルセッション（Cargoのフィーチャ`embedded-pst-search`、[ADR](../adr/search-with-an-evalfile-nnue-and-allow-the-embedded-pst-and-fm-only-in-the-browser-session.md)）で選べる評価関数として、ソースコードに残っている。
 NNUEの入力の基底特徴と教師値の作り方はPSTと共通なので、[PSTとFMによる評価関数と学習の目的関数](evaluation-pst-fm.md)を先に読むと理解しやすい。
 
 minaseのNNUEの構成は、将棋のNNUEの学習器tataraの重みの形式、量子化、および学習器の設計に倣っている。
