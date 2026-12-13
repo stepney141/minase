@@ -2,7 +2,7 @@
 
 ## 目的
 
-[旧系列の評価関数を比べる計画](../../plans/direct-screlu-evaluation.md)で、補正版と第3世代を対局させ、[第3世代同士の対局](./direct-screlu-evaluation-placement-control.md)と同じ開始手順で駒配置を比べた。
+[旧系列の評価関数を比べる計画](../../plans/archived/direct-screlu-evaluation.md)で、補正版と第3世代を対局させ、[第3世代同士の対局](./direct-screlu-evaluation-placement-control.md)と同じ開始手順で駒配置を比べた。
 [長時間の判定](./direct-screlu-evaluation-corrected-ltc.md)とは別の開始手順を使い、対局数を先に固定した200ペアで短い持ち時間での棋力差も見積もった。
 
 ## コマンドライン

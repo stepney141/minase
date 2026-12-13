@@ -8,7 +8,7 @@
 
 [世代反復の第3世代](../plans/archived/nnue-generation-iteration.md)は、通常対局や探索の改良を測る際の標準として使われてきた。
 [旧版との対局の調査](../audits/gen3-network-against-v2-6-0-2026-12-06.md)では、第3世代を使う版は、同じ数の局面を読んでも旧版のv2.6.0に負け越していた。
-この比較には探索自体の違いが含まれるため、[旧系列の評価関数を比べる計画](../plans/direct-screlu-evaluation.md)では、評価関数と、それを使って同点の手を並べる順序だけを変えた。
+この比較には探索自体の違いが含まれるため、[旧系列の評価関数を比べる計画](../plans/archived/direct-screlu-evaluation.md)では、評価関数と、それを使って同点の手を並べる順序だけを変えた。
 
 候補の1つはv2.6.0が使った重みである。
 もう1つは、後に[別の初期値から学び直した重み](../measurements/nnue-material-linear-init/nnue-material-linear-init-noninferiority-ltc.md)の序中盤の点数を対局結果に合わせた補正版である。

@@ -2,7 +2,7 @@
 
 ## 目的
 
-[旧系列の評価関数を比べる計画](../../plans/direct-screlu-evaluation.md)では、[規則セット`lishogi`での長時間対局に基づいて補正版を採用した](./direct-screlu-evaluation-corrected-ltc.md)。
+[旧系列の評価関数を比べる計画](../../plans/archived/direct-screlu-evaluation.md)では、[規則セット`lishogi`での長時間対局に基づいて補正版を採用した](./direct-screlu-evaluation-corrected-ltc.md)。
 補正版は序中盤に駒の位置に応じて与える点数を対局結果に合わせた評価関数である。
 今回は日本中将棋連盟の規則に基づく規則セット`JCSA`に替えても、補正版が従来の標準である第3世代に勝ち越すかを調べた。
 
@@ -101,5 +101,5 @@ taskset -c 19 python3 -I data/worktrees/direct-screlu-evaluation/docs/measuremen
 
 補正版は規則セット`JCSA`でも第3世代に勝ち越し、レーティング差は+121.1 Eloだった。
 この対局は採否の判定後に別の規則でも優位が見られるかを確かめるためのものである。
-[測定計画](../../plans/direct-screlu-evaluation.md#検証)で規則セットごとに別のシードを割り当てたため、`lishogi`での対局とは開始手順も異なる。
+[測定計画](../../plans/archived/direct-screlu-evaluation.md#検証)で規則セットごとに別のシードを割り当てたため、`lishogi`での対局とは開始手順も異なる。
 両者の得点率の差を規則の変更だけに帰すことはできない。

@@ -3,7 +3,7 @@
 ## 目的
 
 ここで比べる候補は、v2.6.0の後に[駒の価値を初期値にして学び直した評価関数](../nnue-material-linear-init/nnue-material-linear-init-noninferiority-ltc.md)を元に、序中盤の駒の位置の点数を対局結果に合わせて直したもので、以下では補正版と呼ぶ。
-[旧系列の評価関数を比べる計画](../../plans/direct-screlu-evaluation.md)に従い、補正版を現行の標準である第3世代と短い持ち時間で対局させ、長時間対局の候補に残すかを決める。
+[旧系列の評価関数を比べる計画](../../plans/archived/direct-screlu-evaluation.md)に従い、補正版を現行の標準である第3世代と短い持ち時間で対局させ、長時間対局の候補に残すかを決める。
 
 ## コマンドライン
 

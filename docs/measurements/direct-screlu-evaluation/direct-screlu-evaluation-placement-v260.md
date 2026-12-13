@@ -2,7 +2,7 @@
 
 ## 目的
 
-[旧系列の評価関数を比べる計画](../../plans/direct-screlu-evaluation.md)の一環として、v2.6.0の重みを使うと駒配置がどれほど変わるかを調べた。
+[旧系列の評価関数を比べる計画](../../plans/archived/direct-screlu-evaluation.md)の一環として、v2.6.0の重みを使うと駒配置がどれほど変わるかを調べた。
 [第3世代同士の対局](./direct-screlu-evaluation-placement-control.md)と同じ開始手順から、候補側だけをv2.6.0の重みに替えて対局させた。
 
 ## コマンドライン

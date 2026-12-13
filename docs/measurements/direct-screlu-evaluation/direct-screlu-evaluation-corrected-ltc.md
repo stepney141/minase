@@ -2,7 +2,7 @@
 
 ## 目的
 
-[旧系列の評価関数を比べる計画](../../plans/direct-screlu-evaluation.md)に従い、[短時間の直接対局で選んだ補正版](./direct-screlu-evaluation-corrected-vs-v260-stc.md)を現行の標準（第3世代）と長い持ち時間で対局させ、通常対局用の評価関数に採用するかを判定する。
+[旧系列の評価関数を比べる計画](../../plans/archived/direct-screlu-evaluation.md)に従い、[短時間の直接対局で選んだ補正版](./direct-screlu-evaluation-corrected-vs-v260-stc.md)を現行の標準（第3世代）と長い持ち時間で対局させ、通常対局用の評価関数に採用するかを判定する。
 
 ## コマンドライン
 

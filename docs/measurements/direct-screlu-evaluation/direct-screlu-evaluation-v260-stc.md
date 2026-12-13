@@ -2,7 +2,7 @@
 
 ## 目的
 
-[旧系列の評価関数を比べる計画](../../plans/direct-screlu-evaluation.md)で、v2.6.0の評価関数を現行の探索で使い、標準の評価関数（第3世代）と短い持ち時間で比べる。
+[旧系列の評価関数を比べる計画](../../plans/archived/direct-screlu-evaluation.md)で、v2.6.0の評価関数を現行の探索で使い、標準の評価関数（第3世代）と短い持ち時間で比べる。
 [もう1つの候補である補正版が選別を通過した](./direct-screlu-evaluation-corrected-stc.md)ので、v2.6.0の重みも通過すれば両候補を直接対局で比べる。
 
 ## コマンドライン

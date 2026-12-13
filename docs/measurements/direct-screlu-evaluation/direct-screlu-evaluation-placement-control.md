@@ -2,7 +2,7 @@
 
 ## 目的
 
-[旧系列の評価関数を比べる計画](../../plans/direct-screlu-evaluation.md)で、[世代反復](../../plans/archived/nnue-generation-iteration.md)で学習した第3世代の重みを両側に指定し、先後を入れ替えて200ペア指した。
+[旧系列の評価関数を比べる計画](../../plans/archived/direct-screlu-evaluation.md)で、[世代反復](../../plans/archived/nnue-generation-iteration.md)で学習した第3世代の重みを両側に指定し、先後を入れ替えて200ペア指した。
 片側を旧系列の重みに替えたときに駒の配置がどの程度変わるかを測るため、この対局を対照とする。
 
 ## コマンドライン

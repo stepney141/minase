@@ -3,7 +3,7 @@
 ## 目的
 
 従来の標準である第3世代の重みを使った版は、[旧版v2.6.0との対局](../../audits/gen3-network-against-v2-6-0-2026-12-06.md)で負け越していた。
-[新たに採用した補正版](./direct-screlu-evaluation-corrected-ltc.md)と現行の探索を組み合わせ、当時の探索と重みを使うv2.6.0にどこまで勝てるかを[計画](../../plans/direct-screlu-evaluation.md)に従って測った。
+[新たに採用した補正版](./direct-screlu-evaluation-corrected-ltc.md)と現行の探索を組み合わせ、当時の探索と重みを使うv2.6.0にどこまで勝てるかを[計画](../../plans/archived/direct-screlu-evaluation.md)に従って測った。
 
 ## コマンドライン
 

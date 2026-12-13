@@ -29,7 +29,7 @@ python3 -I "$script" summarize < groups.jsonl
 実行ファイルのSHA-256は`6ab70613af14b19616b0e7e33afb71d9fc096f1b0a2898dc9e7bcf16cdd2c7e7`である。
 コマンドに指定した3本の重みは、順にv2.6.0、補正版、標準の第3世代である。
 補正版はv2.6.0の後に[駒の価値を初期値にして学び直した評価関数](../nnue-material-linear-init/nnue-material-linear-init-noninferiority-ltc.md)を元に、序中盤の駒の位置の点数を対局結果に合わせて直したものである。
-[旧系列の2本](../../plans/direct-screlu-evaluation.md)も第3世代も、拡張子を除いたファイル名が重みのSHA-256である。
+[旧系列の2本](../../plans/archived/direct-screlu-evaluation.md)も第3世代も、拡張子を除いたファイル名が重みのSHA-256である。
 [全104個の係数](../../../crates/minase/src/search/params.rs)のうち、時間配分の18個と、因子分解機による評価補正の倍率`FmScale`には現行の値を使った。
 残る85個のうち、現行版とv2.6.0のコミット`bac8e2c9367107d47d8cb3c71ae6757044d0ddc8`で値の違う83個を次の4群に分けた。
 

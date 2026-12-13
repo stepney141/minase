@@ -9,7 +9,7 @@
 
 局面の変化に応じて第1層の計算結果を更新するニューラルネットワーク（NNUE）では、どの行を足すかを入力特徴集合が定め、第1層の出力をどう評価値に変えるかを後段の構造が定める。
 [以前の決定](archive/represent-nnue-feature-sets-and-structures-as-enums-and-select-the-structure-from-the-tatara-file.md)では、将棋用の学習器tataraに倣い、A型とLayerStackの組、およびHalfKP_vmとSimpleの組だけを扱うことにした。
-そのため、[旧系列の評価関数を比べる計画](../plans/direct-screlu-evaluation.md)で使う直接出力の重みは、A型と同じ特徴を使っていても、そのままでは読み込めなかった。
+そのため、[旧系列の評価関数を比べる計画](../plans/archived/direct-screlu-evaluation.md)で使う直接出力の重みは、A型と同じ特徴を使っていても、そのままでは読み込めなかった。
 
 旧系列では第1層の出力を一定の範囲に収めて2乗し、重みを掛けて足した値に、駒の種類と升に応じた点数を加える。
 この点数は、盤上の駒数に応じて中盤と終盤の間を補間する。
