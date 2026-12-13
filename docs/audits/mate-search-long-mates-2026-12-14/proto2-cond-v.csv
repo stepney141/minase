@@ -1,0 +1,7 @@
+id,rules,error,verified,core,verification,reason,visits,nodes,research_nodes,verifier_positions,store_failures,researches,contradictions,reuses,core_us,verify_us,research_us,total_us,research_node_ratio,answer_len,replay_verified,max_depth,cutoff_leaves,cutoff_at_limit,cutoff_in_expand,bounded_cutoffs
+matenro_256mib_4way_skip1,JCSA,,mate,mate,passed,none,4814153,2956542,0,1856933,0,0,0,662,24093258,7047713,0,31141001,0.000000,3,true,3422,0,0,0,0
+matenro_64mib_4way_skip1,JCSA,,mate,mate,passed,none,4821626,2959543,0,1861405,0,0,0,128,23871705,6952084,0,30823813,0.000000,3,true,3422,0,0,0,0
+matenro_16mib_4way_skip1,JCSA,,mate,mate,passed,none,4926494,3088855,38,1836864,630,16,0,40,25005495,6848604,1225,31855349,0.000012,3,true,3421,0,0,0,0
+matenro_256mib_1way_skip0,JCSA,,unknown,mate,incomplete,node_budget,10000000,8431394,1466498,1566903,16829,140,0,4,60423201,7109983,10784556,78317764,0.173933,0,false,3305,0,0,0,0
+matenro_256mib_1way_skip1,JCSA,,mate,mate,passed,none,8798889,6965012,116,1832307,10091,55,0,662,57333996,6921979,4058,64260060,0.000017,3,true,3259,0,0,0,0
+matenro_256mib_4way_skip0,JCSA,,mate,mate,passed,none,4814153,2956542,0,1856933,0,0,0,662,24281428,7116052,0,31397505,0.000000,3,true,3422,0,0,0,0

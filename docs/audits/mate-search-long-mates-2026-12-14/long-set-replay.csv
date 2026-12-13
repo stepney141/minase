@@ -1,0 +1,8 @@
+id,diagram,plies,replay_passed,end_status
+tumechu10,第10図,483,true,win black mate
+tumechu12,第12図,1009,true,win black mate
+tumechu20,第20図,455,true,win black mate
+tumechu30,第30図,365,true,win black mate
+tumechu60,第60図,1343,true,win black mate
+tumechu70,第70図,307,true,win black mate
+tumechu90,第90図,315,true,win black mate

@@ -1,0 +1,230 @@
+{
+  "all_gates_passed": true,
+  "long_set_count": 7,
+  "long_set_ids": [
+    "tumechu10",
+    "tumechu12",
+    "tumechu20",
+    "tumechu30",
+    "tumechu60",
+    "tumechu70",
+    "tumechu90"
+  ],
+  "selected_hasher": "identity",
+  "hash_comparison": {
+    "rounds": 5,
+    "core": "0",
+    "identity_core_us": [
+      16694600,
+      16742545,
+      16776613,
+      17241155,
+      16878368
+    ],
+    "std_default_core_us": [
+      17381234,
+      17579089,
+      17599107,
+      17364740,
+      17886154
+    ],
+    "identity_min_us": 16694600,
+    "identity_max_us": 17241155,
+    "std_default_min_us": 17364740,
+    "std_default_max_us": 17886154,
+    "rule1_identity_max_lt_std_min": true,
+    "selected_hasher": "identity"
+  },
+  "matenro_rss": {
+    "max_rss_kib": 1055668,
+    "max_rss_mib": 1030.93,
+    "stats": {
+      "verified": "mate",
+      "core": "mate",
+      "verification": "passed",
+      "reason": "none",
+      "visits": 4814153,
+      "nodes": 2956542,
+      "research_nodes": 0,
+      "verifier_positions": 1856933,
+      "store_failures": 0,
+      "researches": 0,
+      "contradictions": 0,
+      "reuses": 662,
+      "core_us": 16927192,
+      "verify_us": 4877710,
+      "research_us": 0,
+      "total_us": 21804918
+    },
+    "answer_len": 3
+  },
+  "crit4_cond_v": {
+    "matenro_256mib_4way_skip1": "mate",
+    "matenro_64mib_4way_skip1": "mate",
+    "matenro_16mib_4way_skip1": "mate"
+  },
+  "crit4_passed": true,
+  "cond_n_proto2_baseline": {
+    "tumechu10": "mate",
+    "tumechu20": "mate",
+    "tumechu30": "mate",
+    "tumechu70": "mate",
+    "tumechu90": "mate"
+  },
+  "proto1_checks": {
+    "cond_a": {
+      "label": "proto1 cond-a",
+      "base_solved": 147,
+      "cand_solved": 147,
+      "lost": [],
+      "flipped": [],
+      "gained": [],
+      "passed": true
+    },
+    "cond_c_256": {
+      "label": "proto1 cond-c 256",
+      "base_solved": 328,
+      "cand_solved": 328,
+      "lost": [],
+      "flipped": [],
+      "gained": [],
+      "passed": true
+    },
+    "cond_c_16": {
+      "label": "proto1 cond-c 16",
+      "base_solved": 328,
+      "cand_solved": 328,
+      "lost": [],
+      "flipped": [],
+      "gained": [],
+      "passed": true
+    }
+  },
+  "proto2_checks": {
+    "cond_a": {
+      "label": "proto2 cond-a",
+      "base_solved": 147,
+      "cand_solved": 147,
+      "lost": [],
+      "flipped": [],
+      "gained": [],
+      "passed": true
+    },
+    "cond_c_256": {
+      "label": "proto2 cond-c 256",
+      "base_solved": 328,
+      "cand_solved": 328,
+      "lost": [],
+      "flipped": [],
+      "gained": [],
+      "passed": true
+    },
+    "cond_c_16": {
+      "label": "proto2 cond-c 16",
+      "base_solved": 328,
+      "cand_solved": 328,
+      "lost": [],
+      "flipped": [],
+      "gained": [],
+      "passed": true
+    },
+    "cond_c2_retention": {
+      "label": "proto2 cond-c2",
+      "base_solved": 328,
+      "cand_solved": 328,
+      "lost": [],
+      "flipped": [],
+      "gained": [],
+      "passed": true
+    },
+    "cond_c2_criterion8": {
+      "base_exact": 220,
+      "cand_exact": 220,
+      "base_restored": 220,
+      "cand_restored": 220,
+      "mate_lost": [],
+      "shortest_lost_or_changed": [],
+      "main_line_lost": [],
+      "main_line_differed": [],
+      "passed": true
+    }
+  },
+  "baseline_256ply_cutoff_usage": {
+    "cond_a": [],
+    "cond_c_256": [],
+    "cond_c_16": [],
+    "cond_c2": []
+  },
+  "step7_history_k2401": [
+    {
+      "id": "k2401_with_history_16mib_10m",
+      "rules": "JCSA",
+      "stats": {
+        "verified": "mate",
+        "core": "mate",
+        "verification": "passed",
+        "reason": "none",
+        "visits": 3600914,
+        "nodes": 2427837,
+        "research_nodes": 10,
+        "verifier_positions": 1172399,
+        "store_failures": 191,
+        "researches": 5,
+        "contradictions": 0,
+        "reuses": 32,
+        "core_us": 16672344,
+        "verify_us": 4762162,
+        "research_us": 272,
+        "total_us": 21434794
+      },
+      "stages": [],
+      "shortest": null,
+      "reply_kind": "mate",
+      "probe": {
+        "max_depth": 2565,
+        "cutoff_leaves": 0,
+        "cutoff_at_limit": 0,
+        "cutoff_in_expand": 0,
+        "bounded_cutoffs": 0
+      },
+      "wall_us": 21477882,
+      "replay_verified": true,
+      "answer_len": 3
+    },
+    {
+      "id": "k2401_no_history_16mib_10m",
+      "rules": "JCSA",
+      "stats": {
+        "verified": "mate",
+        "core": "mate",
+        "verification": "passed",
+        "reason": "none",
+        "visits": 3086490,
+        "nodes": 1938225,
+        "research_nodes": 2,
+        "verifier_positions": 1147765,
+        "store_failures": 70,
+        "researches": 1,
+        "contradictions": 0,
+        "reuses": 32,
+        "core_us": 13342910,
+        "verify_us": 3606100,
+        "research_us": 70,
+        "total_us": 16949098
+      },
+      "stages": [],
+      "shortest": null,
+      "reply_kind": "mate",
+      "probe": {
+        "max_depth": 2565,
+        "cutoff_leaves": 0,
+        "cutoff_at_limit": 0,
+        "cutoff_in_expand": 0,
+        "bounded_cutoffs": 0
+      },
+      "wall_us": 16991916,
+      "replay_verified": true,
+      "answer_len": 3
+    }
+  ]
+}
