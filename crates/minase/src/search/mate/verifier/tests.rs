@@ -1825,6 +1825,272 @@ const CHECK_CYCLE: &str = "11k/12/12/10R1/12/12/12/12/12/12/12/K11 b - 1";
 const CHECK_CYCLE_WITH_ENTRY: &str = "11k/12/12/9R2/12/12/12/12/12/12/12/K11 b - 1";
 const CHECK_CYCLE_MOVES: &[&str] = &["2d1d", "1a2a", "1d2d", "2a1a"];
 const CYCLE_REPLIES: &[(&str, u32)] = &[("1a2a", 1), ("2a1a", 1)];
+const PROOF_CYCLE: &[&str; 5] = &["3d1d", "1a2a", "1d2d", "2a1a", "2d1d"];
+
+#[test]
+fn article_31_r1_proof_skips_a_shorter_known_return_to_play_a_known_mate() {
+    let root = game(&format!("{CONVERGENCE} b - 1"), "L0,P0,R1,E2");
+    let checked = played(root.clone(), &PROOF_CYCLE[..1]);
+    let before_return = played(root.clone(), &PROOF_CYCLE[..4]);
+    let returned = played(before_return.clone(), &PROOF_CYCLE[4..]);
+    assert_eq!(returned.position(), checked.position());
+    let mut mated = before_return;
+    assert_eq!(
+        mated.play(mv(&mated, "5d3b")),
+        Ok(GameStatus::Finished(GameResult::Win {
+            winner: Color::Black,
+            reason: WinReason::Mate,
+        }))
+    );
+
+    // This covers the first replay and the alternatives, not another lap of the cycle.
+    let result = verify(
+        &mut ReuseTable::default(),
+        unbounded_request(&root, Claim::Proof, 20, false, None),
+        &mut ledger(&AtomicBool::new(false), 18),
+        &mut ProofCycleAdvice::new(&root, PROOF_CYCLE, CycleMate::Known("5d3b")),
+    );
+    assert!(
+        matches!(result, Verification::Passed(Verified { root_move: Some(check), .. }) if check == mv(&root, PROOF_CYCLE[0])),
+        "{result:?}"
+    );
+}
+
+enum CycleMate<'a> {
+    Known(&'a str),
+    Researched {
+        other_branches: &'a str,
+        witness: Option<&'a str>,
+    },
+    Missing,
+}
+
+struct ProofCycleAdvice<'a> {
+    checks: [(Position, Move); 3],
+    mate: CycleMate<'a>,
+    researched: bool,
+}
+
+impl<'a> ProofCycleAdvice<'a> {
+    fn new(root: &Game, line: &[&str; 5], mate: CycleMate<'a>) -> Self {
+        let checks = [0, 2, 4].map(|ply| {
+            let turn = played(root.clone(), &line[..ply]);
+            (turn.position().clone(), mv(&turn, line[ply]))
+        });
+        Self {
+            checks,
+            mate,
+            researched: false,
+        }
+    }
+}
+
+impl Advice for ProofCycleAdvice<'_> {
+    fn lookup(&mut self, position: &Position, candidate: Move, _: u32) -> Option<(Claim, u32)> {
+        if self
+            .checks
+            .iter()
+            .any(|(turn, check)| position == turn && candidate == *check)
+        {
+            return Some((Claim::Proof, 1));
+        }
+        let text = match self.mate {
+            CycleMate::Known(text) => text,
+            CycleMate::Researched { other_branches, .. }
+                if self.checks.iter().all(|(turn, _)| position != turn) =>
+            {
+                other_branches
+            }
+            _ => return None,
+        };
+        Script(&[(text, 3)], Claim::Proof).advice_for(position, candidate)
+    }
+
+    fn research(
+        &mut self,
+        request: Research<'_>,
+        _: &mut Work<'_, '_, '_>,
+    ) -> Option<(Claim, Option<Move>, bool)> {
+        if request.ply != 4 || request.game.position() != &self.checks[2].0 {
+            return None;
+        }
+        self.researched = true;
+        match self.mate {
+            CycleMate::Researched {
+                witness: Some(text),
+                ..
+            } => Some((Claim::Proof, Some(mv(request.game, text)), false)),
+            _ => None,
+        }
+    }
+}
+
+#[test]
+fn article_31_r1_proof_can_research_a_mate_after_skipping_its_only_known_move() {
+    // E1 makes the lion check nonterminal: direct confirmation alone cannot pass it.
+    let root = game(&format!("{CONVERGENCE} b - 1"), "L0,P0,R1,E1,E2");
+    let mut checked = played(root.clone(), &PROOF_CYCLE[..4]);
+    let mate = "5d3b";
+    assert_eq!(checked.play(mv(&checked, mate)), Ok(GameStatus::Ongoing));
+
+    // The reported line follows the first defence, not the cyclic branch.
+    // Withhold the research witness and allow more visits to rule out the budget.
+    for (witness, limit) in [(Some(mate), 64), (None, 256)] {
+        let mut advice = ProofCycleAdvice::new(
+            &root,
+            PROOF_CYCLE,
+            CycleMate::Researched {
+                other_branches: mate,
+                witness,
+            },
+        );
+        let result = verify(
+            &mut ReuseTable::default(),
+            unbounded_request(&root, Claim::Proof, 20, false, None),
+            &mut ledger(&AtomicBool::new(false), limit),
+            &mut advice,
+        );
+        assert!(advice.researched);
+        if witness.is_some() {
+            assert!(
+                matches!(result, Verification::Passed(Verified { root_move: Some(check), height: 7, .. }) if check == mv(&root, PROOF_CYCLE[0])),
+                "{result:?}"
+            );
+        } else {
+            assert!(
+                matches!(
+                    result,
+                    Verification::Incomplete(Failure {
+                        reason: MateReason::NoWitness,
+                        ..
+                    })
+                ),
+                "{result:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn article_31_r1_skipped_returns_without_a_witness_are_not_contradictions() {
+    for (sfen, line, has_alternatives) in [
+        (CHECK_CYCLE_WITH_ENTRY, PROOF_CYCLE, true),
+        (
+            "10Lk/12/12/10+G1/12/12/12/12/12/12/12/12 b - 1",
+            &["2d1d", "1a2b", "1d2d", "2b1a", "2d1d"],
+            false,
+        ),
+    ] {
+        let root = game(sfen, "L0,P0,R1,E1,E2");
+        let before_return = played(root.clone(), &line[..4]);
+        let returned = played(before_return.clone(), &line[4..]);
+        assert_eq!(
+            returned.position(),
+            played(root.clone(), &line[..1]).position()
+        );
+        let returning_check = mv(&before_return, line[4]);
+        let candidates = checking_moves(&before_return);
+        if has_alternatives {
+            assert!(candidates.iter().any(|&mv| mv != returning_check));
+        } else {
+            assert_eq!(candidates, [returning_check]);
+        }
+
+        let mut advice = ProofCycleAdvice::new(&root, line, CycleMate::Missing);
+        let stop = AtomicBool::new(false);
+        let mut work = ledger(&stop, 128);
+        let result = verify(
+            &mut ReuseTable::default(),
+            unbounded_request(&root, Claim::Proof, 6, false, None),
+            &mut work,
+            &mut advice,
+        );
+        assert!(
+            matches!(
+                result,
+                Verification::Incomplete(Failure {
+                    reason: MateReason::NoWitness,
+                    ..
+                })
+            ),
+            "{sfen}: {result:?}"
+        );
+        assert_eq!(work.stats.contradictions(), 0);
+        assert_eq!(advice.researched, has_alternatives);
+    }
+}
+
+#[test]
+fn article_31_proof_with_prior_history_r3_or_a_ply_bound_still_tries_the_shorter_return() {
+    let fresh = game(&format!("{CONVERGENCE} b - 1"), "L0,P0,R1,E2");
+    let prior = played(
+        game(
+            &format!(
+                "12/11k/{} w - 1",
+                CONVERGENCE.strip_prefix("11k/12/").unwrap()
+            ),
+            "L0,P0,R1,E2",
+        ),
+        &["1b1a"],
+    );
+    assert_eq!(fresh.position(), prior.position());
+    let r3 = game(&format!("{CONVERGENCE} b - 1"), "L0,P0,R3,E2");
+    for (case, root, claim) in [
+        ("pre-root history", &prior, VerifyClaim::UnboundedProof),
+        ("R3", &r3, VerifyClaim::UnboundedProof),
+        ("bounded proof", &fresh, VerifyClaim::BoundedProof),
+    ] {
+        let result = verify(
+            &mut ReuseTable::default(),
+            VerifyRequest {
+                claim,
+                ..unbounded_request(root, Claim::Proof, 20, false, None)
+            },
+            &mut ledger(&AtomicBool::new(false), 18),
+            &mut ProofCycleAdvice::new(root, PROOF_CYCLE, CycleMate::Known("5d3b")),
+        );
+        assert!(
+            matches!(
+                result,
+                Verification::Incomplete(Failure {
+                    reason: MateReason::NodeBudget,
+                    ..
+                })
+            ),
+            "{case}: {result:?}"
+        );
+    }
+}
+
+#[test]
+fn article_31_r1_proof_replays_a_defenders_return_to_an_ancestor() {
+    let root = game(CHECK_CYCLE, "L0,P0,R1,E1,E2");
+    let check = mv(&root, CHECK_CYCLE_MOVES[0]);
+    let mut saw_check = 0;
+    let mut advice = Scripted(|position: &Position, candidate| {
+        if position == root.position() && candidate == check {
+            saw_check += 1;
+        }
+        Script(&[("2d1d", 1), ("1d2d", 1)], Claim::Proof).advice_for(position, candidate)
+    });
+    let result = verify(
+        &mut ReuseTable::default(),
+        unbounded_request(&root, Claim::Proof, 5, false, None),
+        &mut ledger(&AtomicBool::new(false), 128),
+        &mut advice,
+    );
+    assert!(
+        matches!(
+            result,
+            Verification::Incomplete(Failure {
+                reason: MateReason::MaxPly,
+                ..
+            })
+        ),
+        "{result:?}"
+    );
+    assert!(saw_check >= 2);
+}
 
 fn bounded_request(
     game: &Game,
@@ -2982,6 +3248,83 @@ fn article_31_r1_return_at_the_ply_limit_does_not_close_the_disproof() {
 }
 
 #[test]
+fn article_31_a_known_check_return_uses_the_referees_finished_result() {
+    let root = game(
+        "11k/12/12/11R/12/12/12/12/12/12/12/K11 w - 1",
+        "L0,P0,R1,E1,E2",
+    );
+    let cycle = ["1a2a", "1d2d", "2a1a", "2d1d"].repeat(3);
+    let tree = Tree {
+        max_ply: 20,
+        ..proof_tree(&root)
+    };
+    let frames = replay_frames(&tree, &root, &cycle[..11]);
+    let mut child = (*frames.last().unwrap().game).clone();
+    assert_eq!(
+        child.play(mv(&child, cycle[11])),
+        Ok(GameStatus::Finished(GameResult::Win {
+            winner: Color::White,
+            reason: WinReason::Repetition,
+        }))
+    );
+    assert_eq!(child.position(), root.position());
+    assert!(!skip_known_return(
+        true,
+        Stage::Known,
+        true,
+        &frames,
+        &child,
+        tree.max_ply
+    ));
+    assert!(matches!(
+        tree.leaf(&child, 12, true, None, false).0,
+        Some(Outcome::Rejected {
+            failure: Failure {
+                reason: MateReason::ApproxImmediateWin,
+                ..
+            },
+            ..
+        })
+    ));
+}
+
+#[test]
+fn article_31_r2_and_disproof_claims_do_not_enable_skipping_known_returns() {
+    let r2 = game(CHECK_CYCLE, "L0,P0,R2,E1,E2");
+    let r1 = game(CHECK_CYCLE, "L0,P0,R1,E1,E2");
+    assert!(!proof_back_edge_enabled(&r2, VerifyClaim::UnboundedProof));
+    let checked = played(r1.clone(), &CHECK_CYCLE_MOVES[..1]);
+    let first_escape = mv(&checked, CHECK_CYCLE_MOVES[1]);
+    for (claim, cap) in [
+        (VerifyClaim::UnboundedDisproof, 5),
+        (VerifyClaim::BoundedDisproof, 6),
+    ] {
+        assert!(!proof_back_edge_enabled(&r1, claim));
+        let mut visits_to_checked = 0;
+        let mut advice = Scripted(|position: &Position, candidate| {
+            if position == checked.position() && candidate == first_escape {
+                visits_to_checked += 1;
+            }
+            Script(CYCLE_REPLIES, Claim::Disproof).advice_for(position, candidate)
+        });
+        let result = verify(
+            &mut ReuseTable::default(),
+            VerifyRequest {
+                claim,
+                ..unbounded_request(&r1, Claim::Disproof, cap, false, None)
+            },
+            &mut ledger(&AtomicBool::new(false), 128),
+            &mut advice,
+        );
+        assert!(matches!(result, Verification::Passed(_)), "{result:?}");
+        if claim == VerifyClaim::BoundedDisproof {
+            // The unbounded claim can close the return; the bounded claim must replay it.
+            assert!(visits_to_checked >= 2);
+        }
+    }
+}
+
+#[test]
 fn article_31_a_return_does_not_replace_the_referees_finished_result() {
     let root = game(CHECK_CYCLE, "L0,P0,R1,E1,E2");
     let moves = CHECK_CYCLE_MOVES.repeat(3);
@@ -3045,11 +3388,18 @@ fn article_31_only_r1_disproof_with_no_prior_moves_closes_a_cycle() {
 }
 
 fn disproof_frames(root: &Game, moves: &[&str]) -> Vec<Frame> {
+    replay_frames(
+        &Tree {
+            claim: VerifyClaim::UnboundedDisproof,
+            ..proof_tree(root)
+        },
+        root,
+        moves,
+    )
+}
+
+fn replay_frames(tree: &Tree, root: &Game, moves: &[&str]) -> Vec<Frame> {
     let mut game = root.clone();
-    let tree = Tree {
-        claim: VerifyClaim::UnboundedDisproof,
-        ..proof_tree(root)
-    };
     let mut frames = vec![tree.frame(Box::new(game.clone()), None, true, false, None)];
     for &text in moves {
         game = played(game, &[text]);
@@ -3263,6 +3613,43 @@ fn article_31_a_collision_overrides_a_matching_return_at_either_depth() {
     );
     frames[0].key = search_key(returned.position());
     assert!(return_pass(&frames, &returned, 6).is_none());
+}
+
+#[test]
+fn article_31_proof_does_not_skip_key_collisions_or_a_return_at_the_ply_limit() {
+    let root = game(CHECK_CYCLE_WITH_ENTRY, "L0,P0,R1,E1,E2");
+    let mut frames = replay_frames(&proof_tree(&root), &root, &PROOF_CYCLE[..4]);
+    let returned = played((*frames.last().unwrap().game).clone(), &["2d1d"]);
+    let skip = |frames: &[Frame], max_ply| {
+        skip_known_return(true, Stage::Known, true, frames, &returned, max_ply)
+    };
+    assert!(skip(&frames, 6));
+    assert!(!skip(&frames, 5));
+    assert!(!skip_known_return(
+        true,
+        Stage::Research,
+        true,
+        &frames,
+        &returned,
+        6
+    ));
+    assert!(!skip_known_return(
+        true,
+        Stage::Known,
+        false,
+        &frames,
+        &returned,
+        6
+    ));
+
+    let key = search_key(returned.position());
+    frames[0].key = key;
+    assert!(!skip(&frames, 6)); // Collision before the true match.
+    frames[0].key = search_key(root.position());
+    frames[2].key = key;
+    assert!(!skip(&frames, 6)); // Collision after the true match.
+    frames.remove(1);
+    assert!(!skip(&frames, 6)); // Only the collision remains.
 }
 
 #[test]

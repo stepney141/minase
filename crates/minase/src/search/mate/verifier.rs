@@ -263,6 +263,12 @@ fn back_edge_enabled(game: &Game, claim: Claim) -> bool {
         && game.repetition_key_history().len() == 1
 }
 
+fn proof_back_edge_enabled(game: &Game, claim: VerifyClaim) -> bool {
+    claim == VerifyClaim::UnboundedProof
+        && game.rules().repetition == RepetitionRule::R1
+        && game.repetition_key_history().len() == 1
+}
+
 #[derive(Clone, Copy)]
 struct Pass {
     remaining_plies: u32,
@@ -647,6 +653,21 @@ fn return_pass(stack: &[Frame], child: &Game, max_ply: u32) -> Option<Pass> {
     })
 }
 
+fn skip_known_return(
+    enabled: bool,
+    stage: Stage,
+    repeat: bool,
+    stack: &[Frame],
+    child: &Game,
+    max_ply: u32,
+) -> bool {
+    enabled
+        && stage == Stage::Known
+        && repeat
+        && stack.last().is_some_and(|frame| frame.one_suffices)
+        && return_pass(stack, child, max_ply).is_some()
+}
+
 struct Tree {
     generator: MoveGenerator,
     attacker: Color,
@@ -954,6 +975,7 @@ fn verify_tree(
     let collect_upper_bound_line = proof && collect_upper_bound_line;
     let reuse_enabled = !bounded_disproof && reuse.can_record() && reuse_enabled(game);
     let back_edge_enabled = !bounded_disproof && back_edge_enabled(game, claim.advice_claim());
+    let proof_back_edge_enabled = proof_back_edge_enabled(game, claim);
     let tree = Tree {
         generator: MoveGenerator::new(game.rules().moves),
         attacker,
@@ -1079,9 +1101,22 @@ fn verify_tree(
             completed = Some(Completion::new(Outcome::Passed, Some(pass)));
             continue;
         }
+        let skip_return = skip_known_return(
+            proof_back_edge_enabled,
+            stage,
+            repeat,
+            &stack,
+            &child,
+            tree.max_ply,
+        );
         let frame = stack
             .last_mut()
             .expect("the parent frame is still on the stack");
+        if skip_return {
+            // A return supplies no evidence for or against the claim.
+            frame.deferred = true;
+            continue;
+        }
         let (mut leaf, approximation) = if played {
             tree.leaf(
                 &child,
