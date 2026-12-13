@@ -1,0 +1,24 @@
+--- a/crates/minase/src/search/alphabeta/deepening.rs
++++ b/crates/minase/src/search/alphabeta/deepening.rs
+@@ -339,6 +339,8 @@
+         let stable = stable_signal(&completed_bests, coefficients.stable_iterations);
+         let mut scaled_time_ms = None;
+         if let Some(scaling) = &mut instability_scaling {
++            let previous = scaling.previous_average;
++            let prior_depth = scaling.iteration_values[scaling.current];
+             let falling_eval = scaling.update_falling_eval(
+                 score,
+                 crate::eval::piece_values::pawn_value(),
+@@ -369,6 +371,12 @@
+                     best_move_effort as u128,
+                 ],
+                 root_moves.len(),
++            );
++            let pawn = crate::eval::piece_values::pawn_value();
++            let soft = iteration_budgets.base.expect("timed").soft.as_millis();
++            let count = root_moves.len();
++            eprintln!(
++                "factors {depth} {previous:?} {prior_depth} {score} {pawn} {falling_eval} {best_move_stability} {best_move_instability} {best_move_effort} {soft} {time_ms} {count} {stable}"
+             );
+             scaled_time_ms = Some(time_ms);
+         }
