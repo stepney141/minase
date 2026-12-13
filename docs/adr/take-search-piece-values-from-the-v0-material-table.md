@@ -10,7 +10,7 @@
 [以前の決定](archive/derive-search-piece-values-from-the-learned-pst.md)は、学習したPST（駒と升ごとの点数だけの、NNUEより前の評価関数）から導いた47個の値を重みのファイルに格納し、評価関数を学び直しても導き直さない固定値とした。
 NNUEの重みのファイルも、この値を写して持っていた。
 
-tataraの形式には駒価値の欄がない（[入力特徴集合と構造のADR](represent-nnue-feature-sets-and-structures-as-enums-and-select-the-structure-from-the-tatara-file.md)）。
+tataraの形式には駒価値の欄がない（[入力特徴集合と構造のADR](archive/represent-nnue-feature-sets-and-structures-as-enums-and-select-the-structure-from-the-tatara-file.md)）。
 A型とHalfKP_vmの世代反復は、どちらも手書きの評価関数v0から始め、v0の書き出しはこれまでも探索用駒価値にv0の駒割を書いていた。
 v0の駒割は、`crates/minase/src/eval/handcrafted.rs`の`piece_value`が駒種ごとに定める値である。
 

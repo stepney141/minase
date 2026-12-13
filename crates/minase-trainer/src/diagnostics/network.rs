@@ -32,7 +32,7 @@ impl std::error::Error for Error {
     }
 }
 
-/// tatara形式を復号し、LayerStackとSimpleを受理する。
+/// エンジンが読める整数ネットを使って診断する。
 pub(crate) struct IntegerNetwork {
     network: Network,
 }
@@ -45,10 +45,7 @@ impl IntegerNetwork {
         Ok(Self { network })
     }
     pub(super) fn feature_set(&self) -> minase::eval::nnue::input::FeatureSet {
-        match self.network {
-            Network::LayerStack(_) => minase::eval::nnue::input::FeatureSet::A,
-            Network::Simple(_) => minase::eval::nnue::input::FeatureSet::HalfKpVm,
-        }
+        self.network.feature_set()
     }
     pub(super) fn width(&self) -> usize {
         self.network.width()
@@ -74,7 +71,7 @@ pub(super) fn read_baseline(path: &Path) -> Result<Pst> {
 }
 
 use crate::nnue::{layerstack as ls, simple};
-use minase::eval::nnue::input::{FeatureSet, HalfKpVm, Indexer};
+use minase::eval::nnue::input::{HalfKpVm, Indexer};
 use minase_core::{PieceCode, Square};
 
 pub(super) enum FloatCheckpoint {
@@ -86,10 +83,13 @@ pub(super) enum FloatAccumulator {
     Simple(simple::diagnostics::Accumulator),
 }
 impl FloatCheckpoint {
-    pub(super) fn read(path: &Path, set: FeatureSet) -> Result<Self> {
-        Ok(match set {
-            FeatureSet::A => Self::LayerStack(ls::Checkpoint::read(path)?),
-            FeatureSet::HalfKpVm => Self::Simple(simple::Checkpoint::read(path)?),
+    pub(super) fn read(path: &Path, net: &IntegerNetwork) -> Result<Self> {
+        Ok(match &net.network {
+            Network::LayerStack(_) => Self::LayerStack(ls::Checkpoint::read(path)?),
+            Network::Simple(_) => Self::Simple(simple::Checkpoint::read(path)?),
+            Network::Direct(_) => {
+                return Err("Direct networks have no supported floating-point checkpoint".into());
+            }
         })
     }
     pub(super) fn width(&self) -> usize {
@@ -195,6 +195,25 @@ mod tests {
         ] {
             assert!(matches!(IntegerNetwork::decode(bad), Err(Error::Format(_))));
         }
+    }
+
+    #[test]
+    fn direct_supports_integer_evaluation_but_has_no_float_checkpoint() {
+        use minase::eval::nnue::test_util::fixed_direct;
+        let direct = Network::Direct(fixed_direct());
+        let net = IntegerNetwork::decode(&direct.encode()).unwrap();
+        let position = Position::initial();
+        assert_eq!(
+            net.evaluate(&position, Color::White).unwrap(),
+            direct.evaluate_for(&position, Color::White).unwrap()
+        );
+        let Err(error) = FloatCheckpoint::read(Path::new(""), &net) else {
+            panic!("Direct has no supported float checkpoint");
+        };
+        assert_eq!(
+            error.to_string(),
+            "Direct networks have no supported floating-point checkpoint"
+        );
     }
 
     /// 版3でもFMの次元0なら、FMを要する診断の基準には使えない。
