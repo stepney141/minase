@@ -1,0 +1,106 @@
+--- a/crates/minase/src/search/alphabeta/quiesce.rs
++++ b/crates/minase/src/search/alphabeta/quiesce.rs
+@@ -268,6 +268,36 @@
+                 let is_double_lion = candidate.capture.piece.kind() == Some(PieceKind::Lion)
+                     && candidate.capture.captured.iter().all(Option::is_some);
+                 let mut see_floor_passed = false;
++                let mut selected = false;
++                let begin_nodes = self.nodes;
++                let audit = |reason: &str| {
++                    use std::sync::{
++                        OnceLock,
++                        atomic::{AtomicU64, Ordering},
++                    };
++                    static TARGET: OnceLock<u64> = OnceLock::new();
++                    static SERIAL: AtomicU64 = AtomicU64::new(0);
++                    let target = *TARGET.get_or_init(|| {
++                        std::env::var("MINASE_AUDIT_TARGET")
++                            .unwrap()
++                            .parse::<u64>()
++                            .unwrap()
++                    });
++                    let id = SERIAL.fetch_add(1, Ordering::Relaxed) + 1;
++                    if target == 0 || id == target {
++                        let states = candidate.capture.captured.map(|sq| match sq {
++                            Some(square) => crate::eval::features::piece_state(
++                                position.piece_at(square).unwrap(),
++                            ),
++                            None => 47,
++                        });
++                        eprintln!(
++                            "audit {id} {reason} {begin_nodes} {key} {ply} {alpha} {beta} {s} {best} {futility_value} {} {} {} {candidate_index} {mv:?}",
++                            candidate.captured_value, states[0], states[1]
++                        );
++                    }
++                    id == target
++                };
+                 'pruning: {
+                     if is_recapture || mv.promote {
+                         #[cfg(feature = "search-stats")]
+@@ -302,6 +332,11 @@
+                             ) {
+                                 break 'pruning;
+                             }
++                            if audit("count") {
++                                selected = true;
++                                see_floor_passed = true;
++                                break 'pruning;
++                            }
+                             #[cfg(feature = "search-stats")]
+                             {
+                                 self.stats.quiesce_move_count_prunes += 1;
+@@ -318,6 +353,11 @@
+                         ) {
+                             break 'pruning;
+                         }
++                        if audit("delta") {
++                            selected = true;
++                            see_floor_passed = true;
++                            break 'pruning;
++                        }
+                         if should_raise_futility_best_score(best, futility_value) {
+                             best = futility_value;
+                             #[cfg(feature = "search-stats")]
+@@ -337,6 +377,11 @@
+                         ) {
+                             break 'pruning;
+                         }
++                        if audit("threshold") {
++                            selected = true;
++                            see_floor_passed = true;
++                            break 'pruning;
++                        }
+                         #[cfg(feature = "search-stats")]
+                         {
+                             self.stats.quiesce_see_threshold_prunes += 1;
+@@ -356,11 +401,15 @@
+                 }
+                 if !see_floor_passed && see_prunes(position, self.rules, mv, self.qsearch_see_floor)
+                 {
+-                    #[cfg(feature = "search-stats")]
+-                    {
+-                        self.stats.quiesce_see_floor_prunes += 1;
++                    if audit("floor") {
++                        selected = true;
++                    } else {
++                        #[cfg(feature = "search-stats")]
++                        {
++                            self.stats.quiesce_see_floor_prunes += 1;
++                        }
++                        continue;
+                     }
+-                    continue;
+                 }
+                 self.enter_node().then_some(())?;
+                 self.previous_move_to[(ply + 1) as usize] = Some(mv.to);
+@@ -404,6 +453,10 @@
+                 self.path_keys.pop();
+                 self.path_moves.pop();
+                 position.unmake_move(self.take_accumulator_move(ply + 1));
++                if selected {
++                    let result = score.unwrap();
++                    eprintln!("diagnostic {result} {}", self.nodes - begin_nodes);
++                }
+                 score?
+             };
+             if score > best {
