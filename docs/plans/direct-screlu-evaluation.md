@@ -222,11 +222,14 @@ LTCは対局実行器の既定の上限100,000ペアから始め、未決なら�
 v2.6.0の重みでの割合は、同じ順に5.51%、0.15%だった。
 評価値の分布の診断（[direct-screlu-evaluation-diagnostics](../measurements/direct-screlu-evaluation/direct-screlu-evaluation-diagnostics.md)）によると、両候補とも第3世代に比べ、静的評価値と85,757手の合法手を指したときの評価差の両方で標準偏差が大きかった。
 
-12局面をそれぞれ最大40万ノードまで読ませると、同じv2.6.0の重みを使っても現行版の平均の深さは18.17手で、旧版の20.42手を下回った。
-探索係数を切り替えた測定（[direct-screlu-depth-by-search-parameters](../measurements/adhoc/direct-screlu-depth-by-search-parameters.md)）で、係数が深さに与える影響を調べた。
-旧版の探索係数に戻すと3種類の重みとも平均で深く読み、v2.6.0の重みでは21.17手と旧版を上回った。
+旧実装との照合で12局面をそれぞれ最大40万ノードまで読ませると、同じv2.6.0の重みを使っても現行版の平均の深さは18.17手で、旧版の20.42手を下回った。
+探索係数を切り替えた測定（[direct-screlu-depth-by-search-parameters](../measurements/adhoc/direct-screlu-depth-by-search-parameters.md)）では、現行版で旧版の係数に戻すと両候補と第3世代のどれでも平均の深さが増えた。
+v2.6.0の重みでは21.17手となり、旧実行ファイルでの20.42手を上回った。
+時間配分は現行のまま、値が異なる探索係数83個を4群に分けた測定（[direct-screlu-parameter-groups](../measurements/adhoc/direct-screlu-parameter-groups.md)）では、3種類の重みすべてで、探索順の遅い手を浅く読む処理の係数が深さの差に最も大きく寄与した。
 係数を替えると読む手の絞り方も変わるため、深く読んだ側の判断が正しいとは限らない。
-探索速度の測定（[direct-screlu-throughput](../measurements/adhoc/direct-screlu-throughput.md)）では、第3世代と比べて両候補とも1秒に読む局面数は増えたが、同じ深さまでに読む局面数も増えたため、深さ15までに要した時間は長くなった。
+
+探索係数を現行のままにして行った速度の測定（[direct-screlu-throughput](../measurements/adhoc/direct-screlu-throughput.md)）では、第3世代と比べて両候補とも1秒に読む局面数は増えた。
+一方、深さ15までに読む局面数も増えたため、そこまでに要した時間は長くなった。
 これらの診断から棋力の優劣は判断できないので、当初の対局条件と採否の基準を維持する。
 
 ## 完了条件
