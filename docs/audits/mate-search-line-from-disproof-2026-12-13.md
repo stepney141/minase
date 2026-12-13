@@ -1,6 +1,6 @@
 # 詰み探索の本手順の復元で不詰の再検証を省く試作と作品集121問での測定
 
-本書は、中将棋エンジンminaseの詰み探索（USIプロトコルの`go mate`）が最短の詰み手順（本手順）を復元する工程で、不詰の再検証を省く[設計書](../plans/mate-search-line-from-disproof.md)のフェーズ0として、2つの試作を比較測定した監査報告である。
+本書は、中将棋エンジンminaseの詰み探索（USIプロトコルの`go mate`）が最短の詰み手順（本手順）を復元する工程で、不詰の再検証を省く[設計書](../plans/archived/mate-search-line-from-disproof.md)のフェーズ0として、2つの試作を比較測定した監査報告である。
 監査日は2026年12月13日であり、基準としたコミットはタグ`v3.4.0`（コミット`d20cf221`）である。
 調査の範囲は2つの試作の比較と、選んだ方式が設計書の完了条件を満たすかどうかの確認である。
 比較した方式は、上限つきの不詰の検証を通過した受け方の応手を1本の列として記録して本手順の復元に渡す「基本の方式」（差分[probe-basic.patch](mate-search-line-from-disproof-2026-12-13/probe-basic.patch)）と、置換表に詰みの確定値がないときに検証済みの上界の手順を目印に補う「上界の手順を目印に使う案」（表では「上界目印案」と略記、差分[probe-ubhint.patch](mate-search-line-from-disproof-2026-12-13/probe-ubhint.patch)）である。
@@ -229,6 +229,6 @@ python3 "$A/summarize_phase0.py" \
 
 ## 関連資料
 
-- [詰み探索の本手順の復元で不詰の再検証を省く設計書](../plans/mate-search-line-from-disproof.md)は、本試作の方式、判定規則、および完了条件を定めている。
+- [詰み探索の本手順の復元で不詰の再検証を省く設計書](../plans/archived/mate-search-line-from-disproof.md)は、本試作の方式、判定規則、および完了条件を定めている。
 - [minaseの詰み探索が長手数の詰め中将棋で最短の手順を得られない原因の調査](mate-search-long-ply-2026-12-13.md)は、本手順の復元が直前の不詰の検証をやり直していることを特定した調査報告である。
 - [条件を揃えて続けて測ったminaseの詰み探索とfmcsの比較](../measurements/adhoc/go-mate-vs-fmcs-aligned-conditions.md)は、144問の問題一覧の作成手順と1問5分の比較条件を定めている。

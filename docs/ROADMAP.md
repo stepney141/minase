@@ -173,7 +173,7 @@
 | 詰み探索の改良（閾値の余裕、手数の順の検証、王駒2枚の局面、検証結果の再利用） | [plans/archived/mate-search-dfpn-improvements.md](plans/archived/mate-search-dfpn-improvements.md) | 完了（採用） | 2026年12月11日 |
 | 詰み探索の最短手数の確定と余詰の検査 | [plans/archived/mate-search-shortest-and-cooks.md](plans/archived/mate-search-shortest-and-cooks.md) | 完了（採用） | 2026年12月12日 |
 | 規則コードの英語オプション表記への移行 | [plans/english-rule-options.md](plans/english-rule-options.md) | 起案 | |
-| 詰み探索の本手順の復元で不詰の再検証を省く | [plans/mate-search-line-from-disproof.md](plans/mate-search-line-from-disproof.md) | 進行中 | |
+| 詰み探索の本手順の復元で不詰の再検証を省く | [plans/archived/mate-search-line-from-disproof.md](plans/archived/mate-search-line-from-disproof.md) | 完了（採用） | 2026年12月13日 |
 
 ## 現在地
 
@@ -262,7 +262,6 @@ NNUEの世代反復は2026年11月25日に中断して閉じたので、2回目�
 ### 探索
 
 - [棋力向上の段階計画](plans/strength-stages.md)は、段階11（並列度、終盤処理）が未着手である。
-- [詰み探索の本手順の復元で不詰の再検証を省く](plans/mate-search-line-from-disproof.md)計画は進行中であり、2026年12月13日に着手した。最短の詰み手順（本手順）を作る工程では、直前に行った不詰の検証で済ませた判定を受け方の手番ごとに確かめ直す処理を省き、検証器がその不詰の検証の途中で記録した応手を使う。フェーズ0の試作（[監査報告](audits/mate-search-line-from-disproof-2026-12-13.md)）で採用する方式を決め、計画の完了条件を試作で満たせることを確認したので、続いてフェーズ1の本実装へ進む。詰め中将棋の作品集の長手数の問題のうち、1問5分以内に本手順を得られない7問のうち5問を対象とし、残る2問（最初の詰みの探索に時間の大半を使う1問と、最短の手数の確定が終わらない1問）は扱わない。
 
 ### 合法手生成と対局ハーネス
 
