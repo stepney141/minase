@@ -1,0 +1,291 @@
+--- a/crates/minase/src/search/mate/dfpn.rs
++++ b/crates/minase/src/search/mate/dfpn.rs
+@@ -213,16 +213,31 @@
+     fixed_history: &'a [u64],
+     initial_path: &'a [u64],
+     path: Vec<u64>,
++    path_set: std::collections::HashMap<u64, u32, std::hash::BuildHasherDefault<IdHasher>>,
+     captures: &'a mut Vec<Move>,
+ }
+ 
++#[derive(Default)]
++struct IdHasher(u64);
++impl std::hash::Hasher for IdHasher {
++    fn finish(&self) -> u64 {
++        self.0
++    }
++    fn write(&mut self, _: &[u8]) {
++        unreachable!()
++    }
++    fn write_u64(&mut self, value: u64) {
++        self.0 = value;
++    }
++}
++
+ impl<const BOUNDED: bool> Tree<'_, BOUNDED> {
+     // A match in the fixed prefix is sufficient even if the key is also on the path.
+     fn repeat(&self, position: &Position) -> Option<bool> {
+         let key = repetition_key(self.rules.repetition, position);
+         if self.fixed_history.contains(&key) {
+             Some(false)
+-        } else if self.path.contains(&key) || self.initial_path.contains(&key) {
++        } else if self.path_set.contains_key(&key) || self.initial_path.contains(&key) {
+             Some(true)
+         } else {
+             None
+@@ -476,14 +491,17 @@
+             fixed_history,
+             initial_path,
+             path: Vec::new(),
++            path_set: Default::default(),
+             captures: &mut self.captures,
+         };
+         let mut stack: Vec<(Frame, Option<(usize, Undo)>)> = Vec::new();
+         let mut thresholds = Numbers::UNBOUNDED;
+         let mut descent = None;
++        let mut max_depth = 0u32;
+         loop {
+             let ply = request.ply + stack.len() as u32;
+-            work.visit(ply)?;
++            if ply > max_depth { max_depth = ply; }
++            if let Err(e) = work.visit(ply) { eprintln!("[DEBUG-t16] max_depth={max_depth} (interrupted)"); return Err(e); }
+             let key = search_key(&position);
+             let recent = &mut self.recent[key as usize & (RECENT_COUNT - 1)];
+             let visit = (key, thresholds);
+@@ -542,10 +560,16 @@
+             loop {
+                 if let Some((report, incoming)) = completed.take() {
+                     let Some((index, undo)) = incoming else {
++                        if request.ply == 0 { eprintln!("[DEBUG-t16] max_depth={max_depth}"); }
+                         return Ok(report);
+                     };
+                     position.unmake_move(undo);
+-                    tree.path.pop();
++                    let popped = tree.path.pop().expect("path");
++                    let count = tree.path_set.get_mut(&popped).expect("on path");
++                    *count -= 1;
++                    if *count == 0 {
++                        tree.path_set.remove(&popped);
++                    }
+                     // Keep the outcome locally even if it could not be stored in the table.
+                     stack.last_mut().expect("a child has a parent").0.children[index].value =
+                         report.value;
+@@ -561,7 +585,9 @@
+                     Step::Descend(index, limits) => {
+                         let undo =
+                             position.make_move_unchecked(frame.children[index].mv, rules.moves);
+-                        tree.path.push(repetition_key(rules.repetition, &position));
++                        let pushed = repetition_key(rules.repetition, &position);
++                        tree.path.push(pushed);
++                        *tree.path_set.entry(pushed).or_insert(0) += 1;
+                         thresholds = limits;
+                         descent = Some((index, undo));
+                         break;
+--- a/crates/minase/src/search/mate/tt.rs
++++ b/crates/minase/src/search/mate/tt.rs
+@@ -148,28 +148,62 @@
+     }
+ 
+     pub(super) fn lookup(&self, key: u64) -> Option<Record> {
+-        let entry = self.entries[key as usize & self.mask];
+-        (self.generation != 0 && entry.tag == self.tag(key)).then(|| entry.record())
++        self.entry_for(key).map(Entry::record)
+     }
+ 
++    fn ways() -> usize {
++        static WAYS: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
++        *WAYS.get_or_init(|| std::env::var("T16_WAYS").ok().and_then(|s| s.parse().ok()).unwrap_or(1))
++    }
++
++    fn base(&self, key: u64) -> usize {
++        (key as usize & self.mask) & !(Self::ways() - 1)
++    }
++
++    fn find(&self, key: u64) -> Option<usize> {
++        if self.generation == 0 {
++            return None;
++        }
++        let tag = self.tag(key);
++        let base = self.base(key);
++        (base..base + Self::ways()).find(|&i| self.entries[i].tag == tag)
++    }
++
++    // A slot that a new key may take: stale or empty first, then an unresolved entry.
++    fn victim(&self, key: u64) -> Option<usize> {
++        let base = self.base(key);
++        let natural = key as usize & self.mask;
++        let order = std::iter::once(natural).chain(base..base + Self::ways());
++        let stale = |i: &usize| self.entries[*i].tag as u16 != self.generation;
++        let unresolved = |i: &usize| self.entries[*i].raw_pn != 0 && self.entries[*i].raw_dn != 0;
++        order.clone().find(stale).or_else(|| order.clone().find(unresolved))
++    }
++
+     // Returns true only when a solved value was lost to another current solved key.
+     pub(super) fn store(&mut self, key: u64, record: Record) -> bool {
+         debug_assert!(self.generation != 0);
+         let tag = self.tag(key);
+-        let entry = &mut self.entries[key as usize & self.mask];
+         let claim = record.numbers.claim();
+-        if entry.tag as u16 == self.generation && (entry.raw_pn == 0 || entry.raw_dn == 0) {
+-            let Some(claim) = claim else {
+-                return false;
+-            };
+-            if entry.tag != tag {
+-                return true;
++        let index = match self.find(key) {
++            Some(index) => {
++                let entry = self.entries[index];
++                if entry.raw_pn == 0 || entry.raw_dn == 0 {
++                    let Some(claim) = claim else {
++                        return false;
++                    };
++                    let old = entry.record();
++                    if old.numbers.claim() == Some(claim) && old.height <= record.height {
++                        return false;
++                    }
++                }
++                index
+             }
+-            let old = entry.record();
+-            if old.numbers.claim() == Some(claim) && old.height <= record.height {
+-                return false;
+-            }
+-        }
++            None => match self.victim(key) {
++                Some(index) => index,
++                None => return claim.is_some(),
++            },
++        };
++        let entry = &mut self.entries[index];
+         let (raw_pn, raw_dn) = match claim {
+             Some(claim) => {
+                 let height = record.height.expect("a solved record has a height");
+@@ -208,8 +242,7 @@
+     }
+ 
+     fn entry_for(&self, key: u64) -> Option<Entry> {
+-        let entry = self.entries[key as usize & self.mask];
+-        (self.generation != 0 && entry.tag == self.tag(key)).then_some(entry)
++        self.find(key).map(|index| self.entries[index])
+     }
+ 
+     pub(super) fn store_bounded(
+@@ -248,16 +281,26 @@
+         debug_assert!(self.generation != 0);
+         debug_assert!(remaining <= CUTOFF_REMAINING_MASK);
+         let tag = self.tag(key);
+-        let entry = &mut self.entries[key as usize & self.mask];
+         let encoded_height = height.min(CUTOFF_HEIGHT_MASK - 1) + 1;
+-        if entry.tag as u16 == self.generation && (entry.raw_pn == 0 || entry.raw_dn == 0) {
+-            if entry.tag != tag || entry.cutoff_remaining() != Some(remaining) {
+-                return true;
++        let index = match self.find(key) {
++            Some(index) => {
++                let entry = self.entries[index];
++                if entry.raw_pn == 0 || entry.raw_dn == 0 {
++                    if entry.cutoff_remaining() != Some(remaining) {
++                        return true;
++                    }
++                    if entry.raw_pn & CUTOFF_HEIGHT_MASK <= encoded_height {
++                        return false;
++                    }
++                }
++                index
+             }
+-            if entry.raw_pn & CUTOFF_HEIGHT_MASK <= encoded_height {
+-                return false;
+-            }
+-        }
++            None => match self.victim(key) {
++                Some(index) => index,
++                None => return true,
++            },
++        };
++        let entry = &mut self.entries[index];
+         *entry = Entry {
+             tag,
+             raw_pn: CUTOFF_MARK
+--- a/crates/minase/src/search/mate/verifier.rs
++++ b/crates/minase/src/search/mate/verifier.rs
+@@ -507,6 +507,7 @@
+         work: &mut Work<'_, '_, '_>,
+         ply: u32,
+         root_witness: Option<Move>,
++        path_keys: &HashMap<u64, u32>,
+     ) -> (Move, Stage, bool) {
+         loop {
+             match self.stage {
+@@ -521,6 +522,19 @@
+                             .filter(|&(claim, _)| claim == tree.claim.advice_claim())
+                             .map(|(_, height)| height);
+                     }
++                    if std::env::var_os("T16_DEMOTE").is_some()
++                        && tree.claim.advice_claim() == Claim::Proof
++                    {
++                        let position = self.game.position();
++                        let rules = self.game.rules().moves;
++                        for c in rest.iter_mut().filter(|c| c.height.is_some()) {
++                            let mut child = position.clone();
++                            child.make_move_unchecked(c.mv, rules);
++                            if path_keys.contains_key(&search_key(&child)) {
++                                c.height = None;
++                            }
++                        }
++                    }
+                     self.stage = if rest.iter().any(|c| c.height.is_some()) {
+                         rest.sort_by_key(|c| (c.height.is_none(), c.height));
+                         Stage::Known
+@@ -1006,6 +1020,10 @@
+         (vec![root], None)
+     };
+     let mut root_move = None;
++    let mut path_keys: HashMap<u64, u32> = HashMap::new();
++    for frame in &stack {
++        *path_keys.entry(frame.key).or_insert(0) += 1;
++    }
+     let completion = loop {
+         let ply = stack.len() as u32;
+         let Some(frame) = stack.last_mut() else {
+@@ -1053,7 +1071,12 @@
+                 record: pass,
+                 upper_bound: std::mem::take(&mut frame.upper_bound),
+             });
+-            stack.pop();
++            let popped = stack.pop().expect("frame");
++            let count = path_keys.get_mut(&popped.key).expect("on path");
++            *count -= 1;
++            if *count == 0 {
++                path_keys.remove(&popped.key);
++            }
+             continue;
+         }
+         if let Some(reason) = work.interruption() {
+@@ -1061,7 +1084,8 @@
+             frame.cursor = frame.candidates.len();
+             continue;
+         }
+-        let (mv, stage, research_cutoff) = frame.next(&tree, advice, work, ply - 1, root_witness);
++        let (mv, stage, research_cutoff) =
++            frame.next(&tree, advice, work, ply - 1, root_witness, &path_keys);
+         if let Err(reason) = work.visit(ply) {
+             frame.observe(Outcome::incomplete(frame.game.position(), reason));
+             frame.cursor = frame.candidates.len();
+@@ -1151,6 +1175,7 @@
+             );
+             next.select_disproof_line_move(disproof_line, &line, max_ply, advice);
+             next.inherit_path(frame, lookup, reuse_enabled && repeat);
++            *path_keys.entry(next.key).or_insert(0) += 1;
+             stack.push(next);
+         }
+     };
+--- a/crates/minase/src/search/mate/mod.rs
++++ b/crates/minase/src/search/mate/mod.rs
+@@ -1457,7 +1457,7 @@
+ 
+ fn validate_root(game: &Game, max_ply: NonZeroU32) -> Result<(), MateSolveError> {
+     let max_ply = max_ply.get();
+-    if max_ply > MAX_PLY {
++    if max_ply > 1_000_000 {
+         return Err(MateSolveError::MaxPlyExceeded { max_ply });
+     }
+     if game.result().is_some() {
