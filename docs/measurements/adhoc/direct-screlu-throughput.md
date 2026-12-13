@@ -30,7 +30,8 @@ OPENBLAS_NUM_THREADS=1 taskset -c 3 python3 -I \
 
 変更前のコミットは`f4f03a344d6811dc07ab7960f8bb1f944767b31b`、変更後は`e057548780ba86738fd1c25bcd67ab24b49b7430`である。
 変更前後で標準の第3世代を使い、変更後の版ではさらに旧系列の2本を試した。
-この2本はv2.6.0の重みと、その後に対局結果に基づいて駒の位置の点数を直した補正版の重みである。
+この2本はv2.6.0の重みと、後継の評価関数の補正版である。
+補正版はv2.6.0の後に[駒の価値を初期値にして学び直した評価関数](../nnue-material-linear-init/nnue-material-linear-init-noninferiority-ltc.md)を元に、序中盤の駒の位置の点数を対局結果に合わせて直したものである。
 実行ファイルおよび各重みのSHA-256は[照合記録](../direct-screlu-evaluation/direct-screlu-evaluation-compatibility.md)にある。
 規則セットを`lishogi`、探索を1スレッド、置換表を256 MBに固定した。
 

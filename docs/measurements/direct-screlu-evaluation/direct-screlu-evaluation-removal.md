@@ -38,7 +38,8 @@ taskset -c 19 cargo run --offline --release --manifest-path "$tmp/Cargo.toml" --
 ## エンジン
 
 コミット`e057548780ba86738fd1c25bcd67ab24b49b7430`の静的評価を使った。
-比較対象は第3世代、v2.6.0の後に対局結果に基づいて駒の位置の点数を直した補正版、およびv2.6.0の重みである。
+比較対象は第3世代、補正版、v2.6.0の3種類である。
+補正版はv2.6.0の後に[駒の価値を初期値にして学び直した評価関数](../nnue-material-linear-init/nnue-material-linear-init-noninferiority-ltc.md)を元に、序中盤の駒の位置の点数を対局結果に合わせて直したものである。
 重みと入力のSHA-256は[旧版との照合記録](./direct-screlu-evaluation-compatibility.md)にある。
 入力は[HaChuとの対局](../../audits/gen3-network-against-v2-6-0-2026-12-06.md)でminaseが勝った120局のうち、各局で指定した序盤の手順が終わった後のminaseの手番を集めたものである。
 規則コード`L1,L3,P0,P5,P6,R2,E1,E2`で全着手の合法性を確かめて局面を復元した。
