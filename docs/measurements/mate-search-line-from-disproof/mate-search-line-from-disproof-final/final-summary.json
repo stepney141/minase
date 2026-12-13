@@ -1,0 +1,131 @@
+{
+  "all_criteria_2_to_9_passed": true,
+  "criterion_2_contradictions": 0,
+  "criterion_3_cond_a_c_exact_12_match": true,
+  "criterion_4": {
+    "cond_m_exact_count": 119,
+    "cond_c2_exact_count": 220
+  },
+  "criterion_5_cond_m": {
+    "base_restored": 115,
+    "cand_restored": 119,
+    "gained_ids": [
+      "kh31",
+      "sm44",
+      "sns09",
+      "sns21"
+    ]
+  },
+  "criterion_6_cond_l": {
+    "stage3_visits_sum": 15397175,
+    "base_stage3_visits_sum": 310065310,
+    "per_problem": {
+      "kh31": {
+        "shortest_plies": 29,
+        "base_stage3_visits": 75264671,
+        "cand_stage3_visits": 27474,
+        "cap": 27171711,
+        "cand_main_line_visits": 41114248,
+        "cand_total_visits": 60325905
+      },
+      "sm48": {
+        "shortest_plies": 31,
+        "base_stage3_visits": 71024378,
+        "cand_stage3_visits": 48592,
+        "cap": 24119857,
+        "cand_main_line_visits": 66212036,
+        "cand_total_visits": 158384600
+      },
+      "sns09": {
+        "shortest_plies": 31,
+        "base_stage3_visits": 33424546,
+        "cand_stage3_visits": 186908,
+        "cap": 19539679,
+        "cand_main_line_visits": 29288386,
+        "cand_total_visits": 29289261
+      },
+      "sns21": {
+        "shortest_plies": 47,
+        "base_stage3_visits": 51312090,
+        "cand_stage3_visits": 5913118,
+        "cap": 15078313,
+        "cand_main_line_visits": 22231302,
+        "cand_total_visits": 22517995
+      },
+      "sm44": {
+        "shortest_plies": 71,
+        "base_stage3_visits": 79039625,
+        "cand_stage3_visits": 9221083,
+        "cap": 18232790,
+        "cand_main_line_visits": 27755956,
+        "cand_total_visits": 27756114
+      }
+    }
+  },
+  "criterion_7_cond_t": {
+    "base_restored": 115,
+    "cand_restored": 120,
+    "long5_restored_ids": [
+      "kh31",
+      "sm48",
+      "sns09",
+      "sns21",
+      "sm44"
+    ],
+    "gained_ids": [
+      "kh31",
+      "sm44",
+      "sm48",
+      "sns09",
+      "sns21"
+    ]
+  },
+  "criterion_8_cond_c2": {
+    "base_restored": 220,
+    "cand_restored": 220,
+    "gained_ids": []
+  },
+  "criterion_9_cond_m": {
+    "both_restored": 115,
+    "same_main_line": 115,
+    "diff_main_line": [],
+    "newly_restored": [
+      {
+        "id": "kh31",
+        "shortest_plies": 29,
+        "cook_status": "found",
+        "cook_ply": 8,
+        "cook_move": "8e3e",
+        "cook_plies": 29,
+        "moves": "2f4d 4e4d 3e8e 6c5c 1g4d+ 5c4d 2a2b 4d5c 2b3c 5c6b 3c4d 6b6a 8e2e 5a5b 4d4a 6a6b 2e5b 6b7c 5b7d 7c8b 7d8d 8b9b 4a9f 9b8a 8d5a 7b6a 5a6a 8a8b 9f9a"
+      },
+      {
+        "id": "sm44",
+        "shortest_plies": 71,
+        "cook_status": "found",
+        "cook_ply": 68,
+        "cook_move": "11f10f",
+        "cook_plies": 71,
+        "moves": "4k4l 5l4l 5i4j 4l5l 12g7l 6j7l 3k5k 7l5k 11k5k 5l6l 4j6j 6l7l 5k7k 7l8l 6j8j 8l9l 11l10l 9l10l 8j10j 10l9l 7k9k 9l8l 10j8j 8l7l 9k7k 7l6l 8j6j 6l5l 7k5k 5l4l 6j4j 4l3l 2f2l 3l2l 4j2j 2l3l 5k3k 3l4l 2j4j 4l5l 3k5k 5l6l 4j6j 6l7l 5k7k 7l8l 6j8j 8l9l 7k9k 9l10l 8j10j 10l11l 9k9l 11l10k 9l10l 10k11j 12i12j 11j10i 10j10h 10i11h 12j11j 11h10g 10h8h 9h10h 10l10h 10g9f 11j11f 10c10f 10h10f 9f8g 11f11g"
+      },
+      {
+        "id": "sns09",
+        "shortest_plies": 31,
+        "cook_status": "found",
+        "cook_ply": 26,
+        "cook_move": "9a10b",
+        "cook_plies": 31,
+        "moves": "4a5a 7c6d 2d3c4b 4c4b 5a4b 6d6e 4b4g 6e7f 7j5h 7f8e 4g10g 8e9d 5h7f 9d10c 10g9f8e 10c11b 7f9d 11b11a 7a9a 9b9a 12d9a 11a12b 9d7b+ 9c9b 7b9b 7e10b 9b10b 10d10b 9a10b 12b12c 8e10c"
+      },
+      {
+        "id": "sns21",
+        "shortest_plies": 47,
+        "cook_status": "found",
+        "cook_ply": 18,
+        "cook_move": "7g7e",
+        "cook_plies": 47,
+        "moves": "10e11e 12d11e 11g10f 11e12d 10f11e 12d11e 11f10f 11e12d 10f11e 12d11d 11e12d+ 11d10d 12d11e 10d9c 7e8d 10b8d 6d8d 9c8d 4b7e 7b7e 7g7e 8d7e 4f6d+ 7e6d 3b5c 6d5c 4g9g 8e8f 9g8f 5c4c 8f4b 4c3d 4b3c 3d4e 3c3e 4e5f 3e5g 5f4e 5g4f 4e3d 4f3e 3d2c 3e3c 2c1b 3c3b 1b1a 2d3c"
+      }
+    ]
+  }
+}

@@ -45,6 +45,7 @@ fn internal_query(game: &Game, limit: u32) -> InternalQuery<'_> {
         attacker: Color::Black,
         root_history_len: game.repetition_key_history().len(),
         prefer_escaping_reply: false,
+        disproof_line: None,
     }
 }
 
@@ -79,9 +80,30 @@ fn article_21_internal_query_resolves_finished_and_zero_limit_without_visits() {
                 upper_bound_line: vec![],
             },
         ),
-        (&defense_win, 1, InternalAnswer::NoMate { reply: None }),
-        (&draw, 1, InternalAnswer::NoMate { reply: None }),
-        (&ongoing, 0, InternalAnswer::NoMate { reply: None }),
+        (
+            &defense_win,
+            1,
+            InternalAnswer::NoMate {
+                reply: None,
+                line: vec![],
+            },
+        ),
+        (
+            &draw,
+            1,
+            InternalAnswer::NoMate {
+                reply: None,
+                line: vec![],
+            },
+        ),
+        (
+            &ongoing,
+            0,
+            InternalAnswer::NoMate {
+                reply: None,
+                line: vec![],
+            },
+        ),
     ] {
         let mut work = internal_work(&stop);
         let answer = query_internal(
@@ -133,7 +155,10 @@ fn articles_21_and_32_internal_query_returns_only_the_existential_root_move() {
             &mut NoAdvice,
             |_, _, _| Ok((Claim::Disproof, Some(reply), true))
         ),
-        InternalAnswer::NoMate { reply: Some(reply) }
+        InternalAnswer::NoMate {
+            reply: Some(reply),
+            line: vec![],
+        }
     );
 
     let answer = query_internal(
@@ -448,6 +473,307 @@ fn article_21_5_lion_takes_both_royals_in_one_move() {
 const CAPTURE_IN_ONE: &str = "11k/11R/12/12/12/12/12/12/12/12/12/K11 b - 1";
 const DETOUR: &str = "11k/12/12/9RQ1/12/12/12/12/12/12/12/12 b - 1";
 const E2: &str = "L0,P0,R1,E2";
+const TIED_FIVE_PLY: &str = "11k/12/12/8R1Q1/12/12/12/12/12/12/12/12 b - 1";
+const SEVEN_PLY_RESTORE: &str = "11k/12/7RQ3/12/12/12/12/12/12/12/12/12 b - 1";
+
+fn fixture_move(game: &Game, text: &str) -> Move {
+    minase_core::notation::usi::parse(game.position(), text).unwrap()
+}
+
+fn fixture_step(game: &Game, text: &str) -> (Move, Game) {
+    let mv = fixture_move(game, text);
+    let mut after = game.clone();
+    after.play(mv).unwrap();
+    (mv, after)
+}
+
+// Select a witness with the independent bounded oracle. The verifier still has to replay
+// it, including all replies at a universal node.
+fn oracle_proposal(request: Research<'_>) -> (Claim, Option<Move>, bool) {
+    let Research {
+        game,
+        attacker,
+        ply,
+        max_ply,
+        ..
+    } = request;
+    let attacking = game.position().side_to_move() == attacker;
+    let claim = if attacking {
+        Claim::Proof
+    } else {
+        Claim::Disproof
+    };
+    let generator = MoveGenerator::new(game.rules().moves);
+    let witness = game.legal_moves().into_iter().find(|&mv| {
+        let mut child = game.clone();
+        child.play(mv).unwrap();
+        if attacking
+            && !captures_last_royal(game.position(), mv)
+            && !child.position().is_in_check(&generator)
+        {
+            return false;
+        }
+        reference::mates_within(&child, attacker, max_ply - ply - 1) == attacking
+    });
+    (claim, witness, false)
+}
+
+#[derive(Default)]
+struct RestoreAdvice<'a> {
+    attack_marker: Option<(&'a Game, Move, u32)>,
+    nested_reply: Option<(&'a Game, Move)>,
+}
+
+impl Advice for RestoreAdvice<'_> {
+    fn lookup(
+        &mut self,
+        position: &minase_core::Position,
+        mv: Move,
+        remaining_after_move: u32,
+    ) -> Option<(Claim, u32)> {
+        self.attack_marker
+            .filter(|&(game, marker, height)| {
+                position == game.position() && mv == marker && height <= remaining_after_move
+            })
+            .map(|(_, _, height)| (Claim::Proof, height))
+    }
+
+    fn research(
+        &mut self,
+        request: Research<'_>,
+        _: &mut Work<'_, '_, '_>,
+    ) -> Option<(Claim, Option<Move>, bool)> {
+        if let Some((game, reply)) = self.nested_reply
+            && request.game.position() == game.position()
+        {
+            return Some((Claim::Disproof, Some(reply), false));
+        }
+        Some(oracle_proposal(request))
+    }
+}
+
+fn restore_fixture(
+    query: InternalQuery<'_>,
+    root_move: Option<Move>,
+    recorded: Vec<Move>,
+    mut advice: RestoreAdvice<'_>,
+    root_proposals: &[(&Game, Move)],
+) -> Vec<Move> {
+    let stop = AtomicBool::new(false);
+    restore_line(
+        query,
+        root_move,
+        recorded,
+        &mut ReuseTable::default(),
+        &mut Work {
+            limit: 8_192,
+            ..internal_work(&stop)
+        },
+        &mut advice,
+        |_, request, _| {
+            if let Some(&(_, mv)) = root_proposals
+                .iter()
+                .find(|&&(game, _)| request.game.position() == game.position())
+            {
+                let claim = if request.game.position().side_to_move() == request.attacker {
+                    Claim::Proof
+                } else {
+                    Claim::Disproof
+                };
+                Ok((claim, Some(mv), false))
+            } else {
+                Ok(oracle_proposal(request))
+            }
+        },
+    )
+    .unwrap()
+}
+
+fn seven_ply_prefix() -> (Game, [(Move, Game); 3]) {
+    let game = internal_fixture(SEVEN_PLY_RESTORE);
+    let (m0, g1) = fixture_step(&game, "4c6a");
+    let (reply1, g2) = fixture_step(&g1, "1a2b");
+    let (m2, g3) = fixture_step(&g2, "6a7b");
+    (game, [(m0, g1), (reply1, g2), (m2, g3)])
+}
+
+#[test]
+fn restore_uses_the_recorded_reply_over_an_equally_long_proposed_reply() {
+    let (game, [(m0, g1), (reply_line, g2), (m2, _)]) = seven_ply_prefix();
+    let (reply_query, after_queried_reply) = fixture_step(&g1, "1a1b");
+    for child in [&g2, &after_queried_reply] {
+        assert_eq!(
+            reference::shortest_mate_plies(child, Color::Black, 5),
+            Some(5)
+        );
+    }
+
+    let line = restore_fixture(
+        internal_query(&game, 7),
+        Some(m0),
+        vec![m0, reply_line, m2],
+        RestoreAdvice::default(),
+        &[(&g1, reply_query), (&g2, m2)],
+    );
+
+    assert_eq!(line[1], reply_line);
+}
+
+#[test]
+fn restore_queries_the_reply_after_the_attack_diverges_or_the_record_ends() {
+    let (game, [(m0, _), (reply1, g2), (m2, g3)]) = seven_ply_prefix();
+    // Both checks allow the same two longest replies, so replaying the stale
+    // reply would be legal even after the attack changes.
+    let stale_marker = fixture_move(&g2, "6a6b");
+    let stale_reply = fixture_move(&g3, "2b3a");
+    let queried_reply = fixture_move(&g3, "2b2a");
+
+    for recorded in [
+        vec![m0, reply1, stale_marker, stale_reply],
+        vec![m0, reply1],
+    ] {
+        let line = restore_fixture(
+            internal_query(&game, 7),
+            Some(m0),
+            recorded,
+            RestoreAdvice::default(),
+            &[(&g2, m2), (&g3, queried_reply)],
+        );
+        assert_eq!(&line[..4], &[m0, reply1, m2, queried_reply]);
+    }
+}
+
+#[test]
+fn restore_uses_a_reply_recorded_by_an_intermediate_disproof_query() {
+    let (game, [(m0, g1), (reply1, g2), (m2, g3)]) = seven_ply_prefix();
+    let recorded_reply = fixture_move(&g3, "2b3a");
+    let queried_reply = fixture_move(&g3, "2b2a");
+    let line = restore_fixture(
+        internal_query(&game, 7),
+        Some(m0),
+        vec![],
+        RestoreAdvice {
+            attack_marker: Some((&g2, m2, 4)),
+            nested_reply: Some((&g3, recorded_reply)),
+        },
+        &[(&g1, reply1), (&g2, m2), (&g3, queried_reply)],
+    );
+
+    assert_eq!(&line[..4], &[m0, reply1, m2, recorded_reply]);
+}
+
+#[test]
+fn articles_21_3_and_22_restore_uses_the_record_at_three_plies_but_not_at_two_or_one() {
+    let game = mate_fixture(TIED_FIVE_PLY, E2);
+    let (m0, g1) = fixture_step(&game, "2d3c");
+    let (reply1, g2) = fixture_step(&g1, "1a1b");
+    let (m2, g3) = fixture_step(&g2, "4d1d");
+    let ignores_check = fixture_move(&g3, "1b2c");
+    let escapes_check = fixture_move(&g3, "1b2a");
+    let line = restore_fixture(
+        internal_query(&game, 5),
+        Some(m0),
+        vec![m0, reply1, m2, ignores_check],
+        RestoreAdvice::default(),
+        &[
+            (&g1, fixture_move(&g1, "1a2a")),
+            (&g2, m2),
+            (&g3, ignores_check),
+        ],
+    );
+    assert_eq!(&line[..4], &[m0, reply1, m2, escapes_check]);
+
+    // Promoting the interposing pawn also delays exhaustion until the defender's
+    // fourth-ply capture. It supplies a distinct witness for a three-ply query.
+    let game = mate_fixture(
+        "12/12/12/12/12/12/12/12/10B1/10pK/11L/10pk b - 1",
+        "L0,P2,R1,E0,E1",
+    );
+    assert_eq!(
+        reference::shortest_mate_plies(&game, Color::Black, 4),
+        Some(4)
+    );
+    let (m0, g1) = fixture_step(&game, "2i3j");
+    let (reply, g2) = fixture_step(&g1, "2j2k");
+    let (queried_reply, after_queried_reply) = fixture_step(&g1, "2j2k+");
+    for child in [&g2, &after_queried_reply] {
+        assert_eq!(
+            reference::shortest_mate_plies(child, Color::Black, 2),
+            Some(2)
+        );
+    }
+    let (m2, mut g3) = fixture_step(&g2, "3j2k");
+    let first_legal = g3.legal_moves()[0];
+    let other_legal = g3.legal_moves()[1];
+    let line = restore_fixture(
+        internal_query(&game, 4),
+        Some(m0),
+        vec![m0, reply, m2, other_legal],
+        RestoreAdvice::default(),
+        &[(&g1, queried_reply), (&g2, m2)],
+    );
+    assert_eq!(line, [m0, reply, m2, first_legal]);
+    assert_eq!(
+        g3.play(line[3]).unwrap(),
+        GameStatus::Finished(GameResult::Win {
+            winner: Color::Black,
+            reason: minase_core::WinReason::PieceExhaustion,
+        })
+    );
+}
+
+#[test]
+fn restore_cook_suffix_uses_the_line_recorded_from_its_first_defending_turn() {
+    let (game, [(_, g1), (reply1, g2), (m2, g3)]) = seven_ply_prefix();
+    let recorded_reply = fixture_move(&g3, "2b3a");
+    let queried_reply = fixture_move(&g3, "2b2a");
+    let line = restore_fixture(
+        InternalQuery {
+            game: &g1,
+            ..internal_query(&game, 6)
+        },
+        None,
+        vec![],
+        RestoreAdvice {
+            attack_marker: Some((&g2, m2, 4)),
+            nested_reply: Some((&g3, recorded_reply)),
+        },
+        &[(&g1, reply1), (&g2, m2), (&g3, queried_reply)],
+    );
+
+    assert_eq!(&line[..3], &[reply1, m2, recorded_reply]);
+}
+
+#[test]
+fn restore_cook_suffix_records_at_a_four_ply_query_limit() {
+    // Two successive pawn interpositions delay the exhaustion finish to the
+    // fifth ply. Promoting the second pawn delays the finish just as long.
+    let game = mate_fixture(
+        "12/12/12/12/12/12/12/12/8Bp2/10pK/11L/10pk w - 1",
+        "L0,P2,R1,E0,E1",
+    );
+    assert_eq!(
+        reference::shortest_mate_plies(&game, Color::Black, 5),
+        Some(5)
+    );
+    let (first_reply, g1) = fixture_step(&game, "3i3j");
+    let (check, g2) = fixture_step(&g1, "4i3j");
+    let recorded_reply = fixture_move(&g2, "2j2k");
+    let queried_reply = fixture_move(&g2, "2j2k+");
+
+    let line = restore_fixture(
+        internal_query(&game, 5),
+        None,
+        vec![],
+        RestoreAdvice {
+            attack_marker: Some((&g1, check, 3)),
+            nested_reply: Some((&g2, recorded_reply)),
+        },
+        &[(&game, first_reply), (&g1, check), (&g2, queried_reply)],
+    );
+
+    assert_eq!(&line[..3], &[first_reply, check, recorded_reply]);
+}
 
 fn shortest_result(game: &Game, entries: usize) -> MateResult {
     MateSolver::with_entry_count(entries)
@@ -517,6 +843,91 @@ fn assert_oracle_shortest(game: &Game, expected: u32) {
         assert_upper_bound(game, &result, expected);
         assert_oracle_main_line(game, &result, expected);
     }
+}
+
+fn assert_oracle_long_main_line(game: &Game, expected: u32) {
+    let attacker = game.position().side_to_move();
+    assert_eq!(
+        reference::shortest_mate_plies(game, attacker, expected),
+        Some(expected)
+    );
+    for entries in [1, 16] {
+        let mut solver = MateSolver::with_entry_count(entries).unwrap();
+        for goal in [MateGoal::Shortest, cook_goal(0, false)] {
+            let result = solver
+                .solve(
+                    game,
+                    goal,
+                    8_192,
+                    NonZeroU32::new(9).unwrap(),
+                    &AtomicBool::new(false),
+                    &ZeroClock,
+                )
+                .unwrap();
+            assert_eq!(
+                result.shortest(),
+                MateShortest::Exact(expected),
+                "{entries} entries, {goal:?}: {result:?}"
+            );
+            assert_eq!(result.stats().contradictions(), 0);
+            let finish = assert_oracle_main_line(game, &result, expected);
+            assert!(
+                matches!(finish.result(), Some(GameResult::Win { winner, .. }) if winner == attacker)
+            );
+        }
+    }
+}
+
+#[test]
+fn shortest_main_line_stays_optimal_with_multiple_longest_replies() {
+    let game = mate_fixture(TIED_FIVE_PLY, E2);
+    let (_, checked) = fixture_step(&game, "2d3c");
+    assert_eq!(
+        reference::shortest_mate_plies(&checked, Color::Black, 4),
+        Some(4)
+    );
+    for reply in ["1a1b", "1a2a"] {
+        let (_, child) = fixture_step(&checked, reply);
+        assert_eq!(
+            reference::shortest_mate_plies(&child, Color::Black, 3),
+            Some(3)
+        );
+    }
+    assert_oracle_long_main_line(&game, 5);
+}
+
+#[test]
+fn article_31_r1_five_ply_main_line_stays_optimal_despite_a_returning_checking_detour() {
+    let game = mate_fixture("11k/12/12/7R1Q2/12/12/12/12/12/12/12/12 b - 1", E2);
+    let detour = [
+        "5d5a", "1a2b", "5a5b", "2b1a", "5b5a", "1a2b", "5a5b", "2b2a", "3d5d", "2a3b", "5b3b",
+    ];
+    let mut replay = game.clone();
+    let generator = MoveGenerator::new(game.rules().moves);
+    for (p, text) in detour.into_iter().enumerate() {
+        assert_eq!(replay.status(), GameStatus::Ongoing);
+        let (mv, after) = fixture_step(&replay, text);
+        if replay.position().side_to_move() == Color::Black {
+            assert!(
+                captures_last_royal(replay.position(), mv)
+                    || after.position().is_in_check(&generator),
+                "non-checking attack at ply {p}: {text}"
+            );
+        }
+        replay = after;
+    }
+    assert_eq!(
+        replay.repetition_key_history()[1],
+        replay.repetition_key_history()[5]
+    );
+    assert!(matches!(
+        replay.result(),
+        Some(GameResult::Win {
+            winner: Color::Black,
+            ..
+        })
+    ));
+    assert_oracle_long_main_line(&game, 5);
 }
 
 #[test]
