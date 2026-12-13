@@ -19,7 +19,7 @@ pub(super) const VERSION: u32 = u32::from_le_bytes(*b"DSA1");
 /// weights, `13_680` pairs of middle- and endgame weights, and `2 * H` output weights (own
 /// perspective first), all `i16`. A final `i32` stores the output bias. Horizontal mirroring
 /// swaps the halves of each perspective's first layer and preserves its output and linear
-/// weights. The legacy MNUE file format is not supported.
+/// weights.
 ///
 /// # Scoring
 ///
