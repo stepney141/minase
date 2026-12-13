@@ -2,15 +2,15 @@
 
 ## ステータス
 
-承認済み。決定日は2026年12月11日。
+置き換え済み。決定日は2026年12月11日。[詰み探索の16バイト専用置換表を4連想・50ビット照合キー・14ビット世代管理とし、確定値の手数と14ビットの打ち切り残り手数を記録する](../use-a-four-way-16-byte-generational-mate-transposition-table-with-subtree-heights-and-14-bit-remaining-plies.md)によって置き換えられた。
 
 ## コンテキスト
 
-初版の詰み探索専用置換表（[旧ADR](archive/use-a-dedicated-16-byte-generational-mate-transposition-table-and-omit-path-dependent-entries.md)）は、1エントリ16バイトの直接マップ方式と16ビット世代番号による無効化を採用し、1エントリ内に32ビットの証明数`pn`と反証数`dn`を持っていた。
+初版の詰み探索専用置換表（[旧ADR](use-a-dedicated-16-byte-generational-mate-transposition-table-and-omit-path-dependent-entries.md)）は、1エントリ16バイトの直接マップ方式と16ビット世代番号による無効化を採用し、1エントリ内に32ビットの証明数`pn`と反証数`dn`を持っていた。
 しかし、確定値（証明`pn == 0`または反証`dn == 0`）を保存する際には、他方の32ビット欄を無限大の定数`INF`（`u32::MAX - 1`）に固定するだけで手数の情報を持たせていなかった。
 そのため、探索結果の妥当性を確かめる検証器は、置換表に確定値を持つ候補手が複数あってもどれが詰み（または逃れ）に近いかを判別できなかった。
-その結果、着手の生成順に試すことで詰みに近づかない王手を選んで同一局面を繰り返し、連続王手に関する反復規則R1の負け裁定で棄却される問題が生じた（[試作の監査報告](../audits/mate-search-dfpn-improvements-2026-12-11.md)）。
-[詰み探索の改良の設計書](../plans/archived/mate-search-dfpn-improvements.md)では、1エントリ16バイトのメモリ効率と、経路依存の確定値を保存しないことでGHI（graph history interaction：経路の履歴差による誤判定）を防ぐ規則を保ったまま、検証器が参照できる手数を置換表に持たせる方式を決める必要があった。
+その結果、着手の生成順に試すことで詰みに近づかない王手を選んで同一局面を繰り返し、連続王手に関する反復規則R1の負け裁定で棄却される問題が生じた（[試作の監査報告](../../audits/mate-search-dfpn-improvements-2026-12-11.md)）。
+[詰み探索の改良の設計書](../../plans/archived/mate-search-dfpn-improvements.md)では、1エントリ16バイトのメモリ効率と、経路依存の確定値を保存しないことでGHI（graph history interaction：経路の履歴差による誤判定）を防ぐ規則を保ったまま、検証器が参照できる手数を置換表に持たせる方式を決める必要があった。
 
 ## 決定
 
@@ -31,5 +31,5 @@
 
 ## 結果
 
-置換表のエントリ長は16バイトのまま変わらず、メモリ確保量も増えない。検証器は、1手が通れば足りる節点で確定値を持つ候補手を手数の短い順に並べ替えて試せるようになった（[フェーズ2の測定記録](../measurements/mate-search-dfpn-improvements/mate-search-dfpn-improvements-phase2.md)）。
-固定局面集338局面（256 MiBおよび16 MiB）と作品集144問（1,024 MiBおよび16 MiB）のいずれの測定でも、置換表容量を変えても確定した詰みと不詰の入れ替わりおよび検証の矛盾は0件だった。また、置換表の衝突によって保存に失敗し手数が残らなかった枝も、検証器の節点単位の再探索によって補われた（[最終測定記録](../measurements/mate-search-dfpn-improvements/mate-search-dfpn-improvements-final.md)）。
+置換表のエントリ長は16バイトのまま変わらず、メモリ確保量も増えない。検証器は、1手が通れば足りる節点で確定値を持つ候補手を手数の短い順に並べ替えて試せるようになった（[フェーズ2の測定記録](../../measurements/mate-search-dfpn-improvements/mate-search-dfpn-improvements-phase2.md)）。
+固定局面集338局面（256 MiBおよび16 MiB）と作品集144問（1,024 MiBおよび16 MiB）のいずれの測定でも、置換表容量を変えても確定した詰みと不詰の入れ替わりおよび検証の矛盾は0件だった。また、置換表の衝突によって保存に失敗し手数が残らなかった枝も、検証器の節点単位の再探索によって補われた（[最終測定記録](../../measurements/mate-search-dfpn-improvements/mate-search-dfpn-improvements-final.md)）。

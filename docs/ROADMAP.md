@@ -174,7 +174,7 @@
 | 詰み探索の最短手数の確定と余詰の検査 | [plans/archived/mate-search-shortest-and-cooks.md](plans/archived/mate-search-shortest-and-cooks.md) | 完了（採用） | 2026年12月12日 |
 | 規則コードの英語オプション表記への移行 | [plans/english-rule-options.md](plans/english-rule-options.md) | 起案 | |
 | 詰み探索の本手順の復元で不詰の再検証を省く | [plans/archived/mate-search-line-from-disproof.md](plans/archived/mate-search-line-from-disproof.md) | 完了（採用） | 2026年12月13日 |
-| 数千手の詰め中将棋を既定の置換表で解く詰み探索の改良 | [plans/mate-search-long-mates.md](plans/mate-search-long-mates.md) | 進行中 | |
+| 数千手の詰め中将棋を既定の置換表で解く詰み探索の改良 | [plans/archived/mate-search-long-mates.md](plans/archived/mate-search-long-mates.md) | 完了（採用） | 2026年12月14日 |
 
 ## 現在地
 
@@ -263,7 +263,6 @@ NNUEの世代反復は2026年11月25日に中断して閉じたので、2回目�
 ### 探索
 
 - [棋力向上の段階計画](plans/strength-stages.md)は、段階11（並列度、終盤処理）が未着手である。
-- [数千手の詰め中将棋を既定の置換表で解く詰み探索の改良](plans/mate-search-long-mates.md)は進行中であり、2026年12月14日に着手して試作による事前確認（フェーズ0、[監査報告](audits/mate-search-long-mates-2026-12-14.md)）を完了した。目標は、置換表の大きさを既定の256 MiBに保ったまま、USIの詰み探索コマンド`go mate`で3,257手詰の作品「摩天楼」を60秒以内に解けるようにすることである。そのために、深さの上限を256手から8,192手へ上げ、経路上の反復判定では配列の走査をハッシュ表の参照（ハッシュ値にはキーをそのまま使う）に替え、詰みの候補を再生して確かめる検証器が経路上の局面へ戻る候補をたどらないようにし、置換表を4連想（4-way）にする。次はフェーズ1からフェーズ4までの実装と段階ごとの検証を順に進め、その後に文書の整備と最終測定を行う。最終測定のうち時間制限つきの条件は、所要時間が負荷で変わるので、ほかの測定が走っていない状態で行う。
 
 ### 合法手生成と対局ハーネス
 

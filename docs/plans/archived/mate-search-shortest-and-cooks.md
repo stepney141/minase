@@ -52,7 +52,7 @@
 本書は、[詰み探索（df-pn）の設計書](mate-search.md)と[詰み探索の改良の設計書](mate-search-dfpn-improvements.md)で定めた探索核、検証器、公開API、およびUSIの契約に機能を足す。
 現行の設計判断は、`crates/minase/src/search/mate/mod.rs`の冒頭が挙げる5本のADR（設計判断の記録）にある。
 このうち3本は、本書で扱いが変わる。
-[置換表のADR](../../adr/store-subtree-heights-in-the-16-byte-generational-mate-transposition-table-and-omit-path-dependent-entries.md)は最大手数の打ち切りに依存した確定値を保存しないと定め、[検証器のADR](../../adr/verify-mate-trees-in-height-order-with-single-node-research-and-r1-subtree-reuse.md)は最大手数で対局が続く枝を未完了とすることと、記録の表に保存する内容を定め、[USIへの公開のADR](../../adr/expose-iterative-mate-search-across-native-and-wasm-usi-behind-isready.md)は`go mate`の応答を定めている。
+[置換表のADR](../../adr/archive/store-subtree-heights-in-the-16-byte-generational-mate-transposition-table-and-omit-path-dependent-entries.md)は最大手数の打ち切りに依存した確定値を保存しないと定め、[検証器のADR](../../adr/verify-mate-trees-in-height-order-with-single-node-research-and-r1-subtree-reuse.md)は最大手数で対局が続く枝を未完了とすることと、記録の表に保存する内容を定め、[USIへの公開のADR](../../adr/archive/expose-iterative-mate-search-across-native-and-wasm-usi-behind-isready.md)は`go mate`の応答を定めている。
 承認済みのADRは本文を書き換えないので、本書の完了時に、上限つきの探索での扱い、記録の表に足す値、および追加する応答を定める新しいADRを起こす。
 
 先行のプログラムの事実は[最短の確定と余詰の検索の調査メモ](../../research/mate-shortest-and-cook-prior-art.md)にある。
@@ -167,7 +167,7 @@
 4つの工程は、訪問の予算、停止の指示、および定期照会を共有し、訪問数を通算する。
 工程1で詰みを確定できなければ、後の工程へは進まない。
 4つの工程は、公開の入口を呼び直さず、1回の呼び出しの中の繰り返しとして実装する。
-現行の探索核と検証器は、局面の深さに比例して関数の呼び出しを重ねない作りであり、OSのスレッドを使わないWebAssemblyの環境でもこの性質に頼って動いている（[ADR](../../adr/expose-iterative-mate-search-across-native-and-wasm-usi-behind-isready.md)）。
+現行の探索核と検証器は、局面の深さに比例して関数の呼び出しを重ねない作りであり、OSのスレッドを使わないWebAssemblyの環境でもこの性質に頼って動いている（[ADR](../../adr/archive/expose-iterative-mate-search-across-native-and-wasm-usi-behind-isready.md)）。
 上限を縮める繰り返し、本手順を進む繰り返し、および余詰を調べる繰り返しも、手順の長さに比例して関数の呼び出しを重ねない。
 
 目標が`any`でないとき、各工程は、結論を得るたびに、定期照会が渡されていればそれを1回呼び、続けて停止の指示を確かめて、停止が出ていなければその結論を受理する。

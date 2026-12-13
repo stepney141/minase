@@ -2,14 +2,14 @@
 
 ## ステータス
 
-承認済み。決定日は2026年12月10日。
+置き換え済み。決定日は2026年12月10日。[詰み探索は`native`に依存しない上限8,192手の反復深さ優先の公開APIとして提供し、USIの`go mate`をスレッド駆動と単一スレッドの双方で`isready`を必須として公開する](../expose-iterative-mate-search-up-to-8192-plies-across-native-and-wasm-usi-behind-isready.md)によって置き換えられた。
 
 ## コンテキスト
 
-`minase`はネイティブのUSIエンジンとしてだけでなく、ブラウザ上でも動作する。そのためにホストOSに依存するコードを`native`フィーチャの下へ分離し（[ホスト依存分離のADR](gate-host-dependent-code-behind-the-default-native-feature.md)）、ブラウザ上では`wasm32-unknown-unknown`ターゲットの単一スレッドUSIセッション`LocalUsiSession`とJSPI（JavaScript Promise Integration）の一時中断コールバック`yield_to_host`を介して動かす。
+`minase`はネイティブのUSIエンジンとしてだけでなく、ブラウザ上でも動作する。そのためにホストOSに依存するコードを`native`フィーチャの下へ分離し（[ホスト依存分離のADR](../gate-host-dependent-code-behind-the-default-native-feature.md)）、ブラウザ上では`wasm32-unknown-unknown`ターゲットの単一スレッドUSIセッション`LocalUsiSession`とJSPI（JavaScript Promise Integration）の一時中断コールバック`yield_to_host`を介して動かす。
 ブラウザのJSPIが確保する別スタック（64ビットAndroid版ChromeのV8では既定952 KiB）では、最大手数256手までの深いRust関数再帰を行うとスタック溢れのおそれがある。
 あわせて、ワークスペース全体のlintによって`Instant::now`や`thread::sleep`などを用いた直接的な時刻取得と待機処理が禁止されている。また、外部からライブラリとして利用する経路や固定局面集を用いた測定の入口も、本番のUSI経路と一致させる必要があった。
-エンジンの開発者は2026年12月10日に、詰み探索の公開範囲、`wasm32-unknown-unknown`対応、および`go mate`における`isready`の要件を決定した（[詰み探索（df-pn）の設計書](../plans/archived/mate-search.md)）。
+エンジンの開発者は2026年12月10日に、詰み探索の公開範囲、`wasm32-unknown-unknown`対応、および`go mate`における`isready`の要件を決定した（[詰み探索（df-pn）の設計書](../../plans/archived/mate-search.md)）。
 
 ## 決定
 
@@ -28,4 +28,4 @@ USIの`go mate`は、スレッド駆動のセッション`run_channel`と単一�
 ## 結果
 
 `minase::search::mate`とUSIの`go mate`はネイティブと`wasm32-unknown-unknown`の双方で同じ探索・検証コードを共有する。release版のwasmバイナリ（Node.js V8のJSPI環境）で深さ256手の探索・途中取消し・`USI_Hash`再設定を実行しても、関数呼び出しの深さは一定に保たれ、線形メモリ上限（`USI_Hash = 32` MiB設定で最大263.94 MiB）の範囲内で完走する。
-`go mate`は未準備状態では拒否され、準備完了後は`checkmate <moves>`、`checkmate nomate`、`checkmate timeout`の3種類の応答と直前の`info string mate-stats`行を返す。これにより、開発用サブコマンドを増やさずに固定局面集の測定（[測定記録](../measurements/mate-search/mate-search-corpus-v1.md)）を再現できる。
+`go mate`は未準備状態では拒否され、準備完了後は`checkmate <moves>`、`checkmate nomate`、`checkmate timeout`の3種類の応答と直前の`info string mate-stats`行を返す。これにより、開発用サブコマンドを増やさずに固定局面集の測定（[測定記録](../../measurements/mate-search/mate-search-corpus-v1.md)）を再現できる。
