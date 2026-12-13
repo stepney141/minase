@@ -1,0 +1,26 @@
+--- a/crates/minase/src/search/alphabeta/team.rs
++++ b/crates/minase/src/search/alphabeta/team.rs
+@@ -494,6 +494,23 @@
+         }
+     };
+     let total_nodes = shared.nodes();
++    let elapsed_ns = clock.elapsed().as_nanos();
++    let chosen = select_worker_outcome(worker_outcomes);
++    for (i, w) in worker_outcomes.iter().enumerate() {
++        let result = w.result;
++        let best = minase_core::notation::usi::text_generated(position, result.best_move);
++        eprintln!(
++            "worker {elapsed_ns} {} {} {} {} {} {} {} {best}",
++            total_nodes,
++            w.worker_index,
++            u8::from(i == chosen),
++            w.nodes,
++            result.depth,
++            result.score,
++            w.partial_score
++                .map_or_else(|| "-".to_string(), |n| n.to_string())
++        );
++    }
+     debug_assert_eq!(
+         total_nodes,
+         worker_outcomes
