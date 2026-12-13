@@ -95,6 +95,7 @@
 // docs/adr/close-back-edges-in-r1-root-only-disproof-verification-with-return-depth-bounds.md
 // docs/adr/expose-iterative-mate-search-across-native-and-wasm-usi-behind-isready.md
 // docs/adr/determine-shortest-mate-and-cooks-with-bounded-dual-key-df-pn-and-verified-stepwise-restoration.md
+// docs/adr/reuse-defending-replies-recorded-during-bounded-disproof-verification-when-restoring-principal-mate-lines.md
 mod dfpn;
 mod error;
 mod reuse;
@@ -117,7 +118,8 @@ use dfpn::Dfpn;
 use reuse::ReuseTable;
 use tt::{Entry, Table};
 use verifier::{
-    Advice, Claim, Research, Verification, VerifyClaim, VerifyRequest, Work, priority, verify,
+    Advice, Claim, DisproofLine, Research, Verification, VerifyClaim, VerifyRequest, Work,
+    priority, verify,
 };
 
 /// A search clock that always reports zero elapsed time.
@@ -882,30 +884,36 @@ impl MateSolver {
                 limit: upper_bound - 1,
                 root_history_len,
                 prefer_escaping_reply: false,
+                disproof_line: None,
             };
-            result.shortest = tighten_shortest(
+            match tighten_shortest(
                 query,
                 &mut result,
                 &mut root_move,
                 &mut self.reuse,
                 &mut work,
                 &mut adviser,
-            );
-            if let MateShortest::Exact(n) = result.shortest {
-                result.main_line = match restore_line(
-                    InternalQuery { limit: n, ..query },
-                    Some(root_move),
-                    &mut self.reuse,
-                    &mut work,
-                    &mut adviser,
-                ) {
-                    Ok(line) if work.accept(n, Some(MateStage::MainLine)) => {
-                        result.moves = line;
-                        MateMainLine::Restored
-                    }
-                    Ok(_) => MateMainLine::UpperBound(MateReason::Stopped),
-                    Err(reason) => MateMainLine::UpperBound(reason),
-                };
+            ) {
+                Ok((n, recorded)) => {
+                    result.shortest = MateShortest::Exact(n);
+                    result.main_line = match restore_line(
+                        InternalQuery { limit: n, ..query },
+                        Some(root_move),
+                        recorded,
+                        &mut self.reuse,
+                        &mut work,
+                        &mut adviser,
+                        propose_bounded,
+                    ) {
+                        Ok(line) if work.accept(n, Some(MateStage::MainLine)) => {
+                            result.moves = line;
+                            MateMainLine::Restored
+                        }
+                        Ok(_) => MateMainLine::UpperBound(MateReason::Stopped),
+                        Err(reason) => MateMainLine::UpperBound(reason),
+                    };
+                }
+                Err(reason) => result.shortest = MateShortest::UpperBound(reason),
             }
             if let MateGoal::ShortestAndCooks(scope) = goal {
                 result.cook = match (result.shortest, result.main_line) {
@@ -939,6 +947,7 @@ enum InternalAnswer {
     },
     NoMate {
         reply: Option<Move>,
+        line: Vec<Move>,
     },
     Unknown(MateReason),
 }
@@ -950,6 +959,7 @@ struct InternalQuery<'a> {
     limit: u32,
     root_history_len: usize,
     prefer_escaping_reply: bool,
+    disproof_line: Option<DisproofLine<'a>>,
 }
 
 fn tighten_shortest(
@@ -959,16 +969,27 @@ fn tighten_shortest(
     reuse: &mut ReuseTable,
     work: &mut Work<'_, '_, '_>,
     adviser: &mut Dfpn<'_>,
-) -> MateShortest {
+) -> Result<(u32, Vec<Move>), MateReason> {
     while query.limit != 0 {
-        match query_bounded(query, reuse, work, adviser) {
+        match query_bounded(
+            InternalQuery {
+                disproof_line: Some(DisproofLine {
+                    root_attacker_move: Some(*root_move),
+                    upper_bound_line: result.upper_bound_moves.as_deref(),
+                }),
+                ..query
+            },
+            reuse,
+            work,
+            adviser,
+        ) {
             InternalAnswer::Mate {
                 first_move: Some(mv),
                 upper_bound,
                 upper_bound_line,
             } => {
                 if !work.accept(upper_bound, Some(MateStage::UpperBound)) {
-                    return MateShortest::UpperBound(MateReason::Stopped);
+                    return Err(MateReason::Stopped);
                 }
                 debug_assert!((1..=query.limit).contains(&upper_bound));
                 result.upper_bound = Some(upper_bound);
@@ -976,68 +997,124 @@ fn tighten_shortest(
                 *root_move = mv;
                 query.limit = upper_bound - 1;
             }
-            InternalAnswer::NoMate { .. } => {
+            InternalAnswer::NoMate { line, .. } => {
                 return if work.accept(query.limit + 1, Some(MateStage::Shortest)) {
-                    MateShortest::Exact(query.limit + 1)
+                    Ok((query.limit + 1, line))
                 } else {
-                    MateShortest::UpperBound(MateReason::Stopped)
+                    Err(MateReason::Stopped)
                 };
             }
-            InternalAnswer::Unknown(reason) => return MateShortest::UpperBound(reason),
+            InternalAnswer::Unknown(reason) => return Err(reason),
             InternalAnswer::Mate {
                 first_move: None, ..
-            } => {
-                return MateShortest::UpperBound(work.contradiction());
-            }
+            } => return Err(work.contradiction()),
         }
     }
     if work.accept(1, Some(MateStage::Shortest)) {
-        MateShortest::Exact(1)
+        Ok((1, Vec::new()))
     } else {
-        MateShortest::UpperBound(MateReason::Stopped)
+        Err(MateReason::Stopped)
     }
 }
 
-fn restore_line(
+fn restore_line<A: Advice>(
     query: InternalQuery<'_>,
     mut root_move: Option<Move>,
+    mut recorded: Vec<Move>,
     reuse: &mut ReuseTable,
     work: &mut Work<'_, '_, '_>,
-    adviser: &mut Dfpn<'_>,
+    advice: &mut A,
+    mut propose: impl FnMut(
+        &mut A,
+        Research<'_>,
+        &mut Work<'_, '_, '_>,
+    ) -> Result<(Claim, Option<Move>, bool), MateReason>,
 ) -> Result<Vec<Move>, MateReason> {
     let n = query.limit;
     let mut current = query.game.clone();
     let mut line = Vec::with_capacity(n as usize);
+    let mut cursor = 0;
     for remaining in (1..=n).rev() {
         let attacking = current.position().side_to_move() == query.attacker;
-        let mv = if let Some(mv) = root_move.take() {
+        let mv = if attacking {
+            let mv = if let Some(mv) = root_move.take() {
+                mv
+            } else {
+                match query_internal(
+                    InternalQuery {
+                        game: &current,
+                        limit: remaining,
+                        prefer_escaping_reply: false,
+                        disproof_line: None,
+                        ..query
+                    },
+                    reuse,
+                    work,
+                    advice,
+                    &mut propose,
+                ) {
+                    InternalAnswer::Mate {
+                        first_move: Some(mv),
+                        ..
+                    } => mv,
+                    InternalAnswer::Unknown(reason) => return Err(reason),
+                    _ => return Err(work.contradiction()),
+                }
+            };
+            // The recorded attacking move is only a marker, not a verified proof.
+            if recorded.get(cursor) == Some(&mv) {
+                cursor += 1;
+            } else {
+                recorded.clear();
+                cursor = 0;
+            }
             mv
-        } else if !attacking && remaining == 1 {
-            *current
-                .legal_moves()
-                .first()
-                .ok_or_else(|| work.contradiction())?
-        } else {
-            let answer = query_bounded(
+        } else if remaining >= 3
+            && let Some(&mv) = recorded.get(cursor)
+        {
+            cursor += 1;
+            mv
+        } else if remaining >= 2 {
+            recorded.clear();
+            cursor = 0;
+            let query_limit = remaining - 1;
+            match query_internal(
                 InternalQuery {
                     game: &current,
-                    limit: remaining - u32::from(!attacking),
-                    prefer_escaping_reply: !attacking && remaining == 2,
+                    limit: query_limit,
+                    prefer_escaping_reply: remaining == 2,
+                    disproof_line: (query_limit >= 4).then_some(DisproofLine {
+                        root_attacker_move: None,
+                        upper_bound_line: None,
+                    }),
                     ..query
                 },
                 reuse,
                 work,
-                adviser,
-            );
-            match answer {
-                InternalAnswer::Mate {
-                    first_move: Some(mv),
-                    ..
-                } if attacking => mv,
-                InternalAnswer::NoMate { reply: Some(mv) } if !attacking => mv,
+                advice,
+                &mut propose,
+            ) {
+                InternalAnswer::NoMate {
+                    reply: Some(mv),
+                    line,
+                } => {
+                    if query_limit >= 4 {
+                        if line.first() != Some(&mv) {
+                            return Err(work.contradiction());
+                        }
+                        recorded = line;
+                        cursor = 1;
+                    }
+                    mv
+                }
                 InternalAnswer::Unknown(reason) => return Err(reason),
                 _ => return Err(work.contradiction()),
             }
+        } else {
+            *current
+                .legal_moves()
+                .first()
+                .ok_or_else(|| work.contradiction())?
         };
         let status = current.play(mv).map_err(|_| work.contradiction())?;
         line.push(mv);
@@ -1121,6 +1198,7 @@ fn check_cooks(
                     let child = InternalQuery {
                         game: &after,
                         limit: limit - p - 1,
+                        disproof_line: None,
                         ..query
                     };
                     match query_bounded(child, reuse, work, adviser) {
@@ -1202,6 +1280,7 @@ fn complete_cook(
         match query_bounded(
             InternalQuery {
                 limit: query.limit - 1,
+                disproof_line: None,
                 ..query
             },
             reuse,
@@ -1231,7 +1310,15 @@ fn complete_cook(
             InternalAnswer::Unknown(reason) => return (MateCookLine::UpperBound(reason), line),
         }
     }
-    match restore_line(query, None, reuse, work, adviser) {
+    match restore_line(
+        query,
+        None,
+        Vec::new(),
+        reuse,
+        work,
+        adviser,
+        propose_bounded,
+    ) {
         Ok(restored) if work.accept(query.limit, None) => (MateCookLine::Restored, restored),
         Ok(_) => (
             MateCookLine::ExactLengthUpperBoundLine(MateReason::Stopped),
@@ -1247,12 +1334,18 @@ fn query_bounded(
     work: &mut Work<'_, '_, '_>,
     adviser: &mut Dfpn<'_>,
 ) -> InternalAnswer {
+    query_internal(query, reuse, work, adviser, propose_bounded)
+}
+
+fn propose_bounded(
+    adviser: &mut Dfpn<'_>,
+    request: Research<'_>,
+    work: &mut Work<'_, '_, '_>,
+) -> Result<(Claim, Option<Move>, bool), MateReason> {
     adviser.enter_bounded();
-    query_internal(query, reuse, work, adviser, |adviser, request, work| {
-        let report = adviser.search(request, work)?;
-        let claim = report.claim().expect("root thresholds require a claim");
-        Ok((claim, report.first_move, report.used_max_ply_cutoff()))
-    })
+    let report = adviser.search(request, work)?;
+    let claim = report.claim().expect("root thresholds require a claim");
+    Ok((claim, report.first_move, report.used_max_ply_cutoff()))
 }
 
 fn query_internal<A: Advice>(
@@ -1272,6 +1365,7 @@ fn query_internal<A: Advice>(
         limit,
         root_history_len,
         prefer_escaping_reply,
+        disproof_line,
     } = query;
     if let Some(result) = game.result() {
         return if matches!(result, GameResult::Win { winner, .. } if winner == attacker) {
@@ -1281,11 +1375,17 @@ fn query_internal<A: Advice>(
                 upper_bound_line: Vec::new(),
             }
         } else {
-            InternalAnswer::NoMate { reply: None }
+            InternalAnswer::NoMate {
+                reply: None,
+                line: Vec::new(),
+            }
         };
     }
     if limit == 0 {
-        return InternalAnswer::NoMate { reply: None };
+        return InternalAnswer::NoMate {
+            reply: None,
+            line: Vec::new(),
+        };
     }
     let core_started = work.clock.elapsed();
     let candidate = propose(
@@ -1321,7 +1421,7 @@ fn query_internal<A: Advice>(
             collect_upper_bound_line: claim == Claim::Proof,
             prefer_escaping_reply,
             root_witness,
-            disproof_line: None,
+            disproof_line,
         },
         work,
         advice,
@@ -1335,6 +1435,7 @@ fn query_internal<A: Advice>(
             },
             Claim::Disproof => InternalAnswer::NoMate {
                 reply: verified.root_move,
+                line: verified.moves,
             },
         },
         Verification::Rejected(failure) | Verification::Incomplete(failure) => {
