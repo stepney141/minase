@@ -1,3 +1,6 @@
+use std::collections::{HashMap, hash_map::Entry};
+use std::hash::{BuildHasherDefault, Hash, Hasher};
+
 use minase_core::movegen::CheckContext;
 use minase_core::position::Undo;
 use minase_core::rules::MoveRules;
@@ -205,28 +208,99 @@ fn sum(a: u32, b: u32) -> u32 {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct RepetitionKey(u64);
+
+impl Hash for RepetitionKey {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        state.write_u64(self.0);
+    }
+}
+
+// Repetition keys are already mixed Zobrist values.
+#[derive(Default)]
+struct IdentityHasher(u64);
+
+impl Hasher for IdentityHasher {
+    fn finish(&self) -> u64 {
+        self.0
+    }
+
+    fn write(&mut self, _: &[u8]) {
+        unreachable!("repetition keys hash through write_u64");
+    }
+
+    fn write_u64(&mut self, value: u64) {
+        self.0 = value;
+    }
+}
+
+#[derive(Default)]
+struct PathEntry {
+    in_fixed_history: bool,
+    path_count: u32,
+}
+
+#[derive(Default)]
+struct PathTable {
+    entries: HashMap<RepetitionKey, PathEntry, BuildHasherDefault<IdentityHasher>>,
+}
+
+impl PathTable {
+    fn reset(&mut self, fixed_history: &[u64], initial_path: &[u64]) {
+        self.entries.clear();
+        for &key in fixed_history {
+            let entry = self.entries.entry(RepetitionKey(key)).or_default();
+            entry.in_fixed_history = true;
+        }
+        for &key in initial_path {
+            self.push(key);
+        }
+    }
+
+    fn push(&mut self, key: u64) {
+        let entry = self.entries.entry(RepetitionKey(key)).or_default();
+        entry.path_count += 1;
+    }
+
+    fn pop(&mut self, key: u64) {
+        let Entry::Occupied(mut occupied) = self.entries.entry(RepetitionKey(key)) else {
+            unreachable!("a popped repetition key must be registered");
+        };
+        let entry = occupied.get_mut();
+        entry.path_count = entry
+            .path_count
+            .checked_sub(1)
+            .expect("a popped repetition key must be on the path");
+        if !entry.in_fixed_history && entry.path_count == 0 {
+            occupied.remove();
+        }
+    }
+
+    // A match in the fixed prefix takes precedence over a match on the path.
+    fn repeat(&self, key: u64) -> Option<bool> {
+        let entry = self.entries.get(&RepetitionKey(key))?;
+        if entry.in_fixed_history {
+            Some(false)
+        } else {
+            (entry.path_count > 0).then_some(true)
+        }
+    }
+}
+
 struct Tree<'a, const BOUNDED: bool> {
     attacker: Color,
     max_ply: u32,
     rules: Rules,
     generator: MoveGenerator,
-    fixed_history: &'a [u64],
-    initial_path: &'a [u64],
-    path: Vec<u64>,
+    path: &'a mut PathTable,
     captures: &'a mut Vec<Move>,
 }
 
 impl<const BOUNDED: bool> Tree<'_, BOUNDED> {
-    // A match in the fixed prefix is sufficient even if the key is also on the path.
     fn repeat(&self, position: &Position) -> Option<bool> {
         let key = repetition_key(self.rules.repetition, position);
-        if self.fixed_history.contains(&key) {
-            Some(false)
-        } else if self.path.contains(&key) || self.initial_path.contains(&key) {
-            Some(true)
-        } else {
-            None
-        }
+        self.path.repeat(key)
     }
 
     fn lookup(&self, table: &Table, key: u64, ply: u32) -> Option<Value> {
@@ -420,6 +494,7 @@ pub(super) struct Dfpn<'a> {
     bounded: bool,
     moves: Vec<Move>,
     captures: Vec<Move>,
+    path: PathTable,
     recent: [(u64, Numbers); RECENT_COUNT],
 }
 
@@ -432,6 +507,7 @@ impl<'a> Dfpn<'a> {
             bounded: false,
             moves: Vec::new(),
             captures: Vec::new(),
+            path: PathTable::default(),
             recent: [(0, Numbers { pn: 0, dn: 0 }); RECENT_COUNT],
         }
     }
@@ -468,14 +544,13 @@ impl<'a> Dfpn<'a> {
             .game
             .repetition_key_history()
             .split_at(request.root_history_len - 1);
+        self.path.reset(fixed_history, initial_path);
         let mut tree = Tree::<BOUNDED> {
             attacker: request.attacker,
             max_ply: request.max_ply,
             rules,
             generator: MoveGenerator::new(rules.moves),
-            fixed_history,
-            initial_path,
-            path: Vec::new(),
+            path: &mut self.path,
             captures: &mut self.captures,
         };
         let mut stack: Vec<(Frame, Option<(usize, Undo)>)> = Vec::new();
@@ -544,8 +619,8 @@ impl<'a> Dfpn<'a> {
                     let Some((index, undo)) = incoming else {
                         return Ok(report);
                     };
+                    tree.path.pop(repetition_key(rules.repetition, &position));
                     position.unmake_move(undo);
-                    tree.path.pop();
                     // Keep the outcome locally even if it could not be stored in the table.
                     stack.last_mut().expect("a child has a parent").0.children[index].value =
                         report.value;
