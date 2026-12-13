@@ -15,8 +15,9 @@
 
 ## 状態
 
-進行中。2026年12月13日に起案と着手を済ませ、同日中にフェーズ1を終えた。
-対局を妨げる障害はなく、フェーズ2では補正版、次いでv2.6.0の重みを第3世代と対局させる。
+本書は2026年12月13日に起案して同日に着手し、現在は進行中である。
+両候補とも12,127局面すべてで旧版の評価値を再現してフェーズ1を完了し、対局を妨げる障害はない。
+フェーズ2では補正版、次いでv2.6.0の重みを現行の標準（第3世代）と対局させる。
 
 ## 目的
 
@@ -215,16 +216,17 @@ LTCは対局実行器の既定の上限100,000ペアから始め、未決なら�
 
 ### 旧版との照合と診断
 
-[旧実装との照合](../measurements/direct-screlu-evaluation/direct-screlu-evaluation-compatibility.md)では、2つの候補それぞれで12,127局面の評価値が旧実装と全件一致した。
+旧実装との照合（[direct-screlu-evaluation-compatibility](../measurements/direct-screlu-evaluation/direct-screlu-evaluation-compatibility.md)）では、2つの候補それぞれで12,127局面の評価値が旧実装と全件一致した。
 既存の2構造でも、深さ12の各15局面で最善手、評価値、および探索局面数が変わらなかった。
-[駒を1枚取り除いたときの評価差の測定](../measurements/direct-screlu-evaluation/direct-screlu-evaluation-removal.md)では、補正版で歩兵を除くと持ち主の評価が上がる割合は43.45%、仲人では48.47%だった。
+駒を1枚取り除いたときの評価差の測定（[direct-screlu-evaluation-removal](../measurements/direct-screlu-evaluation/direct-screlu-evaluation-removal.md)）では、補正版で歩兵を除くと持ち主の評価が上がる割合は43.45%、仲人では48.47%だった。
 v2.6.0の重みでの割合は、同じ順に5.51%、0.15%だった。
-[評価値の分布の診断](../measurements/direct-screlu-evaluation/direct-screlu-evaluation-diagnostics.md)によると、両候補とも第3世代に比べ、静的評価値と85,757手の合法手を指したときの評価差の両方で標準偏差が大きかった。
+評価値の分布の診断（[direct-screlu-evaluation-diagnostics](../measurements/direct-screlu-evaluation/direct-screlu-evaluation-diagnostics.md)）によると、両候補とも第3世代に比べ、静的評価値と85,757手の合法手を指したときの評価差の両方で標準偏差が大きかった。
 
 12局面をそれぞれ最大40万ノードまで読ませると、同じv2.6.0の重みを使っても現行版の平均の深さは18.17手で、旧版の20.42手を下回った。
-探索の深さについては[探索係数を切り替えた測定](../measurements/adhoc/direct-screlu-depth-by-search-parameters.md)で係数の影響も調べた。
+探索係数を切り替えた測定（[direct-screlu-depth-by-search-parameters](../measurements/adhoc/direct-screlu-depth-by-search-parameters.md)）で、係数が深さに与える影響を調べた。
 旧版の探索係数に戻すと3種類の重みとも平均で深く読み、v2.6.0の重みでは21.17手と旧版を上回った。
 係数を替えると読む手の絞り方も変わるため、深く読んだ側の判断が正しいとは限らない。
+探索速度の測定（[direct-screlu-throughput](../measurements/adhoc/direct-screlu-throughput.md)）では、第3世代と比べて両候補とも1秒に読む局面数は増えたが、同じ深さまでに読む局面数も増えたため、深さ15までに要した時間は長くなった。
 これらの診断から棋力の優劣は判断できないので、当初の対局条件と採否の基準を維持する。
 
 ## 完了条件
