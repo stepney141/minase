@@ -1,0 +1,844 @@
+diff --git a/crates/minase/src/search/mate/mod.rs b/crates/minase/src/search/mate/mod.rs
+index 438a670..a322f4f 100644
+--- a/crates/minase/src/search/mate/mod.rs
++++ b/crates/minase/src/search/mate/mod.rs
+@@ -117,7 +117,8 @@ use dfpn::Dfpn;
+ use reuse::ReuseTable;
+ use tt::{Entry, Table};
+ use verifier::{
+-    Advice, Claim, Research, Verification, VerifyClaim, VerifyRequest, Work, priority, verify,
++    Advice, Claim, DisproofProbe, ProbedVerifyRequest, Research, Verification, VerifyClaim,
++    VerifyProbe, VerifyRequest, Work, priority, proof_height, verify,
+ };
+ 
+ /// A search clock that always reports zero elapsed time.
+@@ -882,10 +883,12 @@ impl MateSolver {
+                 root_history_len,
+                 prefer_escaping_reply: false,
+             };
++            let mut recorded = Vec::new();
+             result.shortest = tighten_shortest(
+                 query,
+                 &mut result,
+                 &mut root_move,
++                &mut recorded,
+                 &mut self.reuse,
+                 &mut work,
+                 &mut adviser,
+@@ -894,6 +897,8 @@ impl MateSolver {
+                 result.main_line = match restore_line(
+                     InternalQuery { limit: n, ..query },
+                     Some(root_move),
++                    recorded,
++                    "stage3",
+                     &mut self.reuse,
+                     &mut work,
+                     &mut adviser,
+@@ -951,16 +956,57 @@ struct InternalQuery<'a> {
+     prefer_escaping_reply: bool,
+ }
+ 
++// Probes observe verification without changing the query's answer or candidate order.
++enum QueryProbe<'a> {
++    None,
++    Disproof {
++        request: DisproofProbe<'a>,
++        recorded: &'a mut Vec<Move>,
++    },
++    Attacker {
++        ctx: &'static str,
++        ply: u32,
++        expected: Option<Move>,
++    },
++}
++
++struct QueryRequest<'a, 'probe> {
++    query: InternalQuery<'a>,
++    probe: QueryProbe<'probe>,
++}
++
++impl<'a, 'probe> From<InternalQuery<'a>> for QueryRequest<'a, 'probe> {
++    fn from(query: InternalQuery<'a>) -> Self {
++        Self {
++            query,
++            probe: QueryProbe::None,
++        }
++    }
++}
++
+ fn tighten_shortest(
+     mut query: InternalQuery<'_>,
+     result: &mut MateResult,
+     root_move: &mut Move,
++    recorded: &mut Vec<Move>,
+     reuse: &mut ReuseTable,
+     work: &mut Work<'_, '_, '_>,
+     adviser: &mut Dfpn<'_>,
+ ) -> MateShortest {
+     while query.limit != 0 {
+-        match query_bounded(query, reuse, work, adviser) {
++        let request = QueryRequest {
++            query,
++            probe: QueryProbe::Disproof {
++                request: DisproofProbe {
++                    ctx: "stage2",
++                    origin_ply: 0,
++                    root_attacker_move: Some(*root_move),
++                    upper_bound: result.upper_bound_moves.as_deref(),
++                },
++                recorded,
++            },
++        };
++        match query_bounded(request, reuse, work, adviser) {
+             InternalAnswer::Mate {
+                 first_move: Some(mv),
+                 upper_bound,
+@@ -1000,6 +1046,8 @@ fn tighten_shortest(
+ fn restore_line(
+     query: InternalQuery<'_>,
+     mut root_move: Option<Move>,
++    mut recorded: Vec<Move>,
++    ctx: &'static str,
+     reuse: &mut ReuseTable,
+     work: &mut Work<'_, '_, '_>,
+     adviser: &mut Dfpn<'_>,
+@@ -1007,8 +1055,11 @@ fn restore_line(
+     let n = query.limit;
+     let mut current = query.game.clone();
+     let mut line = Vec::with_capacity(n as usize);
++    let mut cursor = 0;
+     for remaining in (1..=n).rev() {
++        let p = n - remaining;
+         let attacking = current.position().side_to_move() == query.attacker;
++        let expected = recorded.get(cursor).copied();
+         let mv = if let Some(mv) = root_move.take() {
+             mv
+         } else if !attacking && remaining == 1 {
+@@ -1016,28 +1067,89 @@ fn restore_line(
+                 .legal_moves()
+                 .first()
+                 .ok_or_else(|| work.contradiction())?
++        } else if !attacking
++            && remaining >= 3
++            && let Some(mv) = expected
++        {
++            eprintln!("probe-defender-step ctx={ctx} ply={p} remaining={remaining} source=line");
++            cursor += 1;
++            mv
+         } else {
++            let limit = remaining - u32::from(!attacking);
++            let visits = work.stats.visits;
++            if !attacking {
++                recorded.clear();
++                cursor = 0;
++            }
++            let probe = if attacking {
++                QueryProbe::Attacker {
++                    ctx,
++                    ply: p,
++                    expected,
++                }
++            } else if limit >= 4 {
++                QueryProbe::Disproof {
++                    request: DisproofProbe {
++                        ctx,
++                        origin_ply: p,
++                        root_attacker_move: None,
++                        upper_bound: None,
++                    },
++                    recorded: &mut recorded,
++                }
++            } else {
++                QueryProbe::None
++            };
+             let answer = query_bounded(
+-                InternalQuery {
+-                    game: &current,
+-                    limit: remaining - u32::from(!attacking),
+-                    prefer_escaping_reply: !attacking && remaining == 2,
+-                    ..query
++                QueryRequest {
++                    query: InternalQuery {
++                        game: &current,
++                        limit,
++                        prefer_escaping_reply: !attacking && remaining == 2,
++                        ..query
++                    },
++                    probe,
+                 },
+                 reuse,
+                 work,
+                 adviser,
+             );
++            if !attacking {
++                let delta = work.stats.visits - visits;
++                eprintln!("probe-defender-step ctx={ctx} ply={p} remaining={remaining} source=query visits={delta}");
++            }
+             match answer {
+                 InternalAnswer::Mate {
+                     first_move: Some(mv),
+                     ..
+                 } if attacking => mv,
+-                InternalAnswer::NoMate { reply: Some(mv) } if !attacking => mv,
+-                InternalAnswer::Unknown(reason) => return Err(reason),
+-                _ => return Err(work.contradiction()),
++                InternalAnswer::NoMate { reply: Some(mv) } if !attacking => {
++                    if limit >= 4 {
++                        debug_assert_eq!(recorded.first(), Some(&mv));
++                        cursor = 1;
++                    }
++                    mv
++                }
++                other => {
++                    let reason = match other {
++                        InternalAnswer::Unknown(reason) => reason,
++                        _ => work.contradiction(),
++                    };
++                    if attacking {
++                        eprintln!("probe-attacker-stop ctx={ctx} ply={p} remaining={remaining} reason={reason:?}");
++                    }
++                    return Err(reason);
++                }
+             }
+         };
++        if attacking {
++            if expected == Some(mv) {
++                cursor += 1;
++            } else {
++                recorded.clear();
++                cursor = 0;
++            }
++        }
+         let status = current.play(mv).map_err(|_| work.contradiction())?;
+         line.push(mv);
+         if let GameStatus::Finished(result) = status {
+@@ -1230,7 +1342,7 @@ fn complete_cook(
+             InternalAnswer::Unknown(reason) => return (MateCookLine::UpperBound(reason), line),
+         }
+     }
+-    match restore_line(query, None, reuse, work, adviser) {
++    match restore_line(query, None, Vec::new(), "stage4", reuse, work, adviser) {
+         Ok(restored) if work.accept(query.limit, None) => (MateCookLine::Restored, restored),
+         Ok(_) => (
+             MateCookLine::ExactLengthUpperBoundLine(MateReason::Stopped),
+@@ -1240,8 +1352,8 @@ fn complete_cook(
+     }
+ }
+ 
+-fn query_bounded(
+-    query: InternalQuery<'_>,
++fn query_bounded<'a, 'probe>(
++    query: impl Into<QueryRequest<'a, 'probe>>,
+     reuse: &mut ReuseTable,
+     work: &mut Work<'_, '_, '_>,
+     adviser: &mut Dfpn<'_>,
+@@ -1254,8 +1366,8 @@ fn query_bounded(
+     })
+ }
+ 
+-fn query_internal<A: Advice>(
+-    query: InternalQuery<'_>,
++fn query_internal<'a, 'probe, A: Advice>(
++    request: impl Into<QueryRequest<'a, 'probe>>,
+     reuse: &mut ReuseTable,
+     work: &mut Work<'_, '_, '_>,
+     advice: &mut A,
+@@ -1265,13 +1377,16 @@ fn query_internal<A: Advice>(
+         &mut Work<'_, '_, '_>,
+     ) -> Result<(Claim, Option<Move>, bool), MateReason>,
+ ) -> InternalAnswer {
+-    let InternalQuery {
+-        game,
+-        attacker,
+-        limit,
+-        root_history_len,
+-        prefer_escaping_reply,
+-    } = query;
++    let QueryRequest {
++        query: InternalQuery {
++            game,
++            attacker,
++            limit,
++            root_history_len,
++            prefer_escaping_reply,
++        },
++        probe,
++    } = request.into();
+     if let Some(result) = game.result() {
+         return if matches!(result, GameResult::Win { winner, .. } if winner == attacker) {
+             InternalAnswer::Mate {
+@@ -1286,6 +1401,25 @@ fn query_internal<A: Advice>(
+     if limit == 0 {
+         return InternalAnswer::NoMate { reply: None };
+     }
++    let attack_probe = match probe {
++        QueryProbe::Attacker { ctx, ply, expected } => {
++            let pre_exp_h = expected.and_then(|mv| {
++                let position = game.position();
++                if captures_last_royal(position, mv) {
++                    Some(0)
++                } else {
++                    proof_height(advice, position, mv, limit - 1)
++                }
++            });
++            VerifyProbe::Attacker {
++                ctx,
++                ply,
++                expected,
++                pre_exp_h,
++            }
++        }
++        _ => VerifyProbe::None,
++    };
+     let core_started = work.clock.elapsed();
+     let candidate = propose(
+         advice,
+@@ -1307,19 +1441,28 @@ fn query_internal<A: Advice>(
+     };
+     let verification = verify(
+         reuse,
+-        VerifyRequest {
+-            game,
+-            attacker,
+-            claim: match claim {
+-                Claim::Proof => VerifyClaim::BoundedProof,
+-                Claim::Disproof => VerifyClaim::BoundedDisproof,
++        ProbedVerifyRequest {
++            request: VerifyRequest {
++                game,
++                attacker,
++                claim: match claim {
++                    Claim::Proof => VerifyClaim::BoundedProof,
++                    Claim::Disproof => VerifyClaim::BoundedDisproof,
++                },
++                max_ply: limit,
++                used_max_ply_cutoff,
++                root_history_len,
++                collect_upper_bound_line: claim == Claim::Proof,
++                prefer_escaping_reply,
++                root_witness,
++            },
++            probe: match (claim, &probe) {
++                (Claim::Disproof, QueryProbe::Disproof { request, .. }) => {
++                    VerifyProbe::Disproof(*request)
++                }
++                (Claim::Proof, _) => attack_probe,
++                _ => VerifyProbe::None,
+             },
+-            max_ply: limit,
+-            used_max_ply_cutoff,
+-            root_history_len,
+-            collect_upper_bound_line: claim == Claim::Proof,
+-            prefer_escaping_reply,
+-            root_witness,
+         },
+         work,
+         advice,
+@@ -1331,9 +1474,14 @@ fn query_internal<A: Advice>(
+                 upper_bound: verified.height,
+                 upper_bound_line: verified.upper_bound_line,
+             },
+-            Claim::Disproof => InternalAnswer::NoMate {
+-                reply: verified.root_move,
+-            },
++            Claim::Disproof => {
++                if let QueryProbe::Disproof { recorded, .. } = probe {
++                    *recorded = verified.moves;
++                }
++                InternalAnswer::NoMate {
++                    reply: verified.root_move,
++                }
++            }
+         },
+         Verification::Rejected(failure) | Verification::Incomplete(failure) => {
+             InternalAnswer::Unknown(failure.reason)
+diff --git a/crates/minase/src/search/mate/verifier.rs b/crates/minase/src/search/mate/verifier.rs
+index 1e5eff7..3d74aa2 100644
+--- a/crates/minase/src/search/mate/verifier.rs
++++ b/crates/minase/src/search/mate/verifier.rs
+@@ -1,7 +1,9 @@
+ use std::collections::HashMap;
++use std::fmt;
+ use std::sync::atomic::{AtomicBool, Ordering};
+ 
+ use minase_core::movegen::CheckContext;
++use minase_core::notation::usi;
+ use minase_core::{
+     Color, Game, GameResult, GameStatus, Move, MoveGenerator, Position, RepetitionRule, WinReason,
+ };
+@@ -46,6 +48,151 @@ pub(super) struct VerifyRequest<'a> {
+     pub(super) root_witness: Option<Move>,
+ }
+ 
++pub(super) struct ProbedVerifyRequest<'a> {
++    pub(super) request: VerifyRequest<'a>,
++    pub(super) probe: VerifyProbe<'a>,
++}
++
++impl<'a> From<VerifyRequest<'a>> for ProbedVerifyRequest<'a> {
++    fn from(request: VerifyRequest<'a>) -> Self {
++        Self {
++            request,
++            probe: VerifyProbe::None,
++        }
++    }
++}
++
++#[derive(Clone, Copy)]
++pub(super) struct DisproofProbe<'a> {
++    pub(super) ctx: &'static str,
++    pub(super) origin_ply: u32,
++    pub(super) root_attacker_move: Option<Move>,
++    pub(super) upper_bound: Option<&'a [Move]>,
++}
++
++pub(super) enum VerifyProbe<'a> {
++    None,
++    Disproof(DisproofProbe<'a>),
++    Attacker {
++        ctx: &'static str,
++        ply: u32,
++        expected: Option<Move>,
++        pre_exp_h: Option<u32>,
++    },
++}
++
++#[derive(Clone, Copy)]
++enum ExpectedVerify {
++    NotTried,
++    Rejected,
++    Incomplete,
++    Deferred,
++}
++
++impl ExpectedVerify {
++    fn label(self) -> &'static str {
++        match self {
++            Self::NotTried => "not_tried",
++            Self::Rejected => "rejected",
++            Self::Incomplete => "incomplete",
++            Self::Deferred => "deferred",
++        }
++    }
++}
++
++enum LineEnd {
++    NoTtProof,
++    RemainingLe2,
++    NoChildren(&'static str),
++}
++
++impl LineEnd {
++    fn labels(self) -> (&'static str, &'static str) {
++        match self {
++            Self::NoTtProof => ("no_tt_proof", "none"),
++            Self::RemainingLe2 => ("remaining_le_2", "none"),
++            Self::NoChildren(detail) => ("no_children", detail),
++        }
++    }
++}
++
++pub(super) fn proof_height(
++    advice: &mut dyn Advice,
++    position: &Position,
++    mv: Move,
++    remaining: u32,
++) -> Option<u32> {
++    advice
++        .lookup(position, mv, remaining)
++        .and_then(|(claim, height)| (claim == Claim::Proof).then_some(height))
++}
++
++struct ProbeHeight(Option<u32>);
++
++impl fmt::Display for ProbeHeight {
++    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
++        match self.0 {
++            Some(height) => height.fmt(f),
++            None => f.write_str("none"),
++        }
++    }
++}
++
++fn log_attacker_pass(
++    probe: &VerifyProbe<'_>,
++    game: &Game,
++    remaining: u32,
++    actual: Move,
++    heights: (Option<u32>, Option<u32>),
++    exp_verify: ExpectedVerify,
++) {
++    let VerifyProbe::Attacker {
++        ctx,
++        ply,
++        expected,
++        pre_exp_h,
++    } = *probe
++    else {
++        return;
++    };
++    let position = game.position();
++    let actual_usi = usi::text_generated(position, actual);
++    match expected {
++        None => eprintln!(
++            "probe-attacker-query ctx={ctx} ply={ply} remaining={remaining} status=no_line actual={actual_usi}"
++        ),
++        Some(exp) if exp == actual => eprintln!(
++            "probe-attacker-query ctx={ctx} ply={ply} remaining={remaining} status=match actual={actual_usi}"
++        ),
++        Some(exp) => {
++            let (ver_exp_h, ver_act_h) = heights;
++            let bucket = if matches!(
++                exp_verify,
++                ExpectedVerify::Rejected | ExpectedVerify::Incomplete
++            ) {
++                "expected_failed_verify"
++            } else if ver_exp_h.is_none() {
++                "expected_lost_tt"
++            } else if ver_act_h
++                .zip(ver_exp_h)
++                .is_some_and(|(actual, expected)| actual < expected)
++            {
++                "smaller_height_passed"
++            } else {
++                "same_height_passed"
++            };
++            let exp_usi = usi::text_generated(position, exp);
++            let pre_exp_h = ProbeHeight(pre_exp_h);
++            let ver_exp_h = ProbeHeight(ver_exp_h);
++            let ver_act_h = ProbeHeight(ver_act_h);
++            let exp_verify = exp_verify.label();
++            eprintln!(
++                "probe-attacker-mismatch ctx={ctx} ply={ply} remaining={remaining} expected={exp_usi} actual={actual_usi} bucket={bucket} pre_exp_h={pre_exp_h} ver_exp_h={ver_exp_h} ver_act_h={ver_act_h} exp_verify={exp_verify}"
++            );
++        }
++    }
++}
++
+ // Both the verifier and df-pn charge visits to this ledger, including during re-search.
+ pub(super) struct Work<'a, 'progress, 'poll> {
+     pub(super) limit: u64,
+@@ -362,6 +509,8 @@ struct Frame {
+     used_max_ply_cutoff: bool,
+     one_suffices: bool,
+     line_prefix: Option<usize>,
++    selected_line_move: Option<Move>,
++    selected_from_upper_bound: bool,
+     has_repeat_on_stack: bool,
+     has_key_overlap_on_stack: bool,
+     passing_children: Option<Pass>,
+@@ -377,6 +526,62 @@ struct Frame {
+ }
+ 
+ impl Frame {
++    fn sort_captures(&mut self) {
++        if self.candidates.iter().any(|candidate| candidate.capture) {
++            self.candidates.sort_by_key(|candidate| !candidate.capture);
++        }
++    }
++
++    fn prepare_disproof_line(
++        &mut self,
++        probe: Option<DisproofProbe<'_>>,
++        line: &[Move],
++        max_ply: u32,
++        advice: &mut dyn Advice,
++        end: &mut Option<LineEnd>,
++    ) {
++        if self.one_suffices {
++            return;
++        }
++        if let (Some(probe), Some(depth)) = (probe, self.line_prefix) {
++            let remaining = max_ply - depth as u32;
++            if self.candidates.is_empty() {
++                *end = Some(LineEnd::NoChildren("no_attack_frame"));
++            } else if depth == 0 {
++                self.selected_line_move = probe
++                    .root_attacker_move
++                    .filter(|mv| self.candidates.iter().any(|candidate| candidate.mv == *mv));
++            } else if remaining <= 2 {
++                *end = Some(LineEnd::RemainingLe2);
++            } else {
++                // Candidates are still in generation order; sorting for replay comes after this.
++                self.selected_line_move = self
++                    .candidates
++                    .iter()
++                    .filter_map(|candidate| {
++                        let mv = candidate.mv;
++                        proof_height(advice, self.game.position(), mv, remaining)
++                            .map(|height| (mv, height))
++                    })
++                    .min_by_key(|&(_, height)| height)
++                    .map(|(mv, _)| mv);
++                if self.selected_line_move.is_none() {
++                    self.selected_line_move = probe.upper_bound.and_then(|upper_bound| {
++                        let (&mv, prefix) = upper_bound.get(..=depth)?.split_last()?;
++                        (line == prefix
++                            && self.candidates.iter().any(|candidate| candidate.mv == mv))
++                        .then_some(mv)
++                    });
++                    self.selected_from_upper_bound = self.selected_line_move.is_some();
++                    if !self.selected_from_upper_bound {
++                        *end = Some(LineEnd::NoTtProof);
++                    }
++                }
++            }
++        }
++        self.sort_captures();
++    }
++
+     fn pass_record(
+         &self,
+         table: &mut ReuseTable,
+@@ -636,7 +841,7 @@ impl Tree {
+             }
+         }
+ 
+-        let mut candidates: Vec<_> = legal
++        let candidates = legal
+             .into_iter()
+             .filter_map(|mv| {
+                 Some(Candidate {
+@@ -646,10 +851,7 @@ impl Tree {
+                 })
+             })
+             .collect();
+-        if candidates.iter().any(|candidate| candidate.capture) {
+-            candidates.sort_by_key(|candidate| !candidate.capture);
+-        }
+-        Frame {
++        let mut frame = Frame {
+             key: search_key(position),
+             game,
+             approximation,
+@@ -657,6 +859,8 @@ impl Tree {
+             used_max_ply_cutoff,
+             one_suffices,
+             line_prefix,
++            selected_line_move: None,
++            selected_from_upper_bound: false,
+             candidates,
+             stage: if one_suffices {
+                 Stage::Capture
+@@ -672,7 +876,11 @@ impl Tree {
+             passing_children: Some(Pass::closed(0)),
+             record_move: None,
+             upper_bound: UpperBound::default(),
++        };
++        if self.claim != VerifyClaim::BoundedDisproof {
++            frame.sort_captures();
+         }
++        frame
+     }
+ 
+     fn research(
+@@ -856,14 +1064,15 @@ impl Tree {
+     }
+ }
+ 
+-pub(super) fn verify(
++pub(super) fn verify<'a>(
+     reuse: &mut ReuseTable,
+-    request: VerifyRequest<'_>,
++    request: impl Into<ProbedVerifyRequest<'a>>,
+     work: &mut Work<'_, '_, '_>,
+     advice: &mut dyn Advice,
+ ) -> Verification {
++    let request = request.into();
+     if let Some(reason) = work.interruption() {
+-        return Verification::Incomplete(Failure::new(reason, request.game.position()));
++        return Verification::Incomplete(Failure::new(reason, request.request.game.position()));
+     }
+     let started = work.clock.elapsed();
+     reuse.clear();
+@@ -879,12 +1088,13 @@ pub(super) fn verify(
+ }
+ 
+ // Traverses the proof or disproof using the records belonging to this verification.
+-fn verify_tree(
++fn verify_tree<'a>(
+     reuse: &mut ReuseTable,
+-    request: VerifyRequest<'_>,
++    request: impl Into<ProbedVerifyRequest<'a>>,
+     work: &mut Work<'_, '_, '_>,
+     advice: &mut dyn Advice,
+ ) -> Verification {
++    let ProbedVerifyRequest { request, probe } = request.into();
+     let VerifyRequest {
+         game,
+         attacker,
+@@ -896,6 +1106,18 @@ fn verify_tree(
+         prefer_escaping_reply,
+         root_witness,
+     } = request;
++    let disproof_probe = match probe {
++        VerifyProbe::Disproof(request) if claim == VerifyClaim::BoundedDisproof => Some(request),
++        _ => None,
++    };
++    let expected = match probe {
++        VerifyProbe::Attacker { expected, .. } if claim == VerifyClaim::BoundedProof => expected,
++        _ => None,
++    };
++    let mut exp_verify = ExpectedVerify::NotTried;
++    let mut proof_heights = (None, None);
++    let mut line_end = None;
++    let mut upper_bound_steps = Vec::new();
+     let proof = claim.advice_claim() == Claim::Proof;
+     let bounded_disproof = claim == VerifyClaim::BoundedDisproof;
+     let collect_upper_bound_line = proof && collect_upper_bound_line;
+@@ -914,8 +1136,13 @@ fn verify_tree(
+         None,
+         true,
+         used_max_ply_cutoff,
+-        (claim == VerifyClaim::UnboundedProof && !collect_upper_bound_line).then_some(0),
++        ((claim == VerifyClaim::UnboundedProof && !collect_upper_bound_line)
++            || disproof_probe.is_some())
++        .then_some(0),
+     );
++    if bounded_disproof {
++        root.prepare_disproof_line(disproof_probe, &line, max_ply, advice, &mut line_end);
++    }
+     if prefer_escaping_reply
+         && bounded_disproof
+         && max_ply == 1
+@@ -956,8 +1183,42 @@ fn verify_tree(
+             break completed.expect("the root frame produced a verdict before it was removed");
+         };
+         let observed = completed.take().and_then(|child| {
++            let candidate = &frame.candidates[frame.cursor - 1];
++            let mv = candidate.mv;
++            if ply == 1
++                && let Some(exp) = expected
++            {
++                match child.outcome {
++                    Outcome::Passed if mv != exp => {
++                        let expected_height = frame
++                            .candidates
++                            .iter()
++                            .find(|candidate| candidate.mv == exp)
++                            .and_then(|candidate| {
++                                if candidate.capture {
++                                    Some(0)
++                                } else if frame.stage == Stage::Capture {
++                                    // The capture passed before Known could look up other moves.
++                                    proof_height(advice, game.position(), exp, max_ply - 1)
++                                } else {
++                                    candidate.height
++                                }
++                            });
++                        proof_heights = (
++                            expected_height,
++                            if candidate.capture { Some(0) } else { candidate.height },
++                        );
++                    }
++                    Outcome::Rejected { .. } if mv == exp => {
++                        exp_verify = ExpectedVerify::Rejected;
++                    }
++                    Outcome::Incomplete(_) if mv == exp => {
++                        exp_verify = ExpectedVerify::Incomplete;
++                    }
++                    _ => {}
++                }
++            }
+             if matches!(child.outcome, Outcome::Passed) {
+-                let mv = frame.candidates[frame.cursor - 1].mv;
+                 if reuse_enabled {
+                     if proof
+                         && let Some(record) = child.record
+@@ -1040,20 +1301,47 @@ fn verify_tree(
+         };
+         let asserted = (!frame.one_suffices && frame.asserted)
+             || matches!(stage, Stage::Capture | Stage::Known | Stage::Research);
++        let mut no_attack_direct = false;
+         if leaf.is_none() && frame.one_suffices && stage == Stage::Direct {
+             if !proof && !tree.has_attack(&child) {
+                 leaf = Some(Outcome::Passed);
++                no_attack_direct = true;
+             } else {
+                 frame.deferred = true;
++                if ply == 1 && expected == Some(mv) {
++                    exp_verify = ExpectedVerify::Deferred;
++                }
+                 continue;
+             }
+         }
+-        let prefix = frame
+-            .line_prefix
+-            .filter(|_| frame.one_suffices || frame.cursor == 1);
++        let prefix = frame.line_prefix.filter(|_| {
++            frame.one_suffices
++                || if bounded_disproof {
++                    frame.selected_line_move == Some(mv)
++                } else {
++                    frame.cursor == 1
++                }
++        });
+         if let Some(prefix) = prefix {
+             line.truncate(prefix);
+             line.push(mv);
++            if bounded_disproof {
++                while upper_bound_steps.last().is_some_and(|&depth| depth >= prefix) {
++                    upper_bound_steps.pop();
++                }
++                if frame.selected_from_upper_bound {
++                    upper_bound_steps.push(prefix);
++                }
++                line_end = matches!(leaf, Some(Outcome::Passed)).then(|| {
++                    LineEnd::NoChildren(if no_attack_direct {
++                        "no_attack_direct"
++                    } else if child.status() == GameStatus::Ongoing {
++                        "reached_limit"
++                    } else {
++                        "adjudicated"
++                    })
++                });
++            }
+         }
+         if let Some(mut verdict) = leaf {
+             if matches!(verdict, Outcome::Incomplete(_)) && work.stop.load(Ordering::Relaxed) {
+@@ -1089,6 +1377,9 @@ fn verify_tree(
+                 prefix.map(|prefix| prefix + 1),
+             );
+             next.inherit_path(frame, lookup, reuse_enabled && repeat);
++            if bounded_disproof {
++                next.prepare_disproof_line(disproof_probe, &line, max_ply, advice, &mut line_end);
++            }
+             stack.push(next);
+         }
+     };
+@@ -1102,12 +1393,29 @@ fn verify_tree(
+                 Some(Vec::new())
+             };
+             match upper_bound_line {
+-                Some(upper_bound_line) => Verification::Passed(Verified {
+-                    moves: line,
+-                    height,
+-                    upper_bound_line,
+-                    root_move,
+-                }),
++                Some(upper_bound_line) => {
++                    if let Some(DisproofProbe { ctx, origin_ply, .. }) = disproof_probe {
++                        let (end_reason, end_detail) = line_end
++                            .expect("a passing recorded disproof has a line endpoint")
++                            .labels();
++                        let len = line.len();
++                        let ub_fallbacks = upper_bound_steps.len();
++                        eprintln!(
++                            "probe-disproof-line ctx={ctx} origin_ply={origin_ply} verify_limit={max_ply} line_len={len} end_reason={end_reason} end_detail={end_detail} ub_fallbacks={ub_fallbacks}"
++                        );
++                    }
++                    if claim == VerifyClaim::BoundedProof
++                        && let Some(actual) = root_move
++                    {
++                        log_attacker_pass(&probe, game, max_ply, actual, proof_heights, exp_verify);
++                    }
++                    Verification::Passed(Verified {
++                        moves: line,
++                        height,
++                        upper_bound_line,
++                        root_move,
++                    })
++                }
+                 None => {
+                     work.stats.contradictions += 1;
+                     Verification::Rejected(Failure::new(MateReason::Contradiction, game.position()))

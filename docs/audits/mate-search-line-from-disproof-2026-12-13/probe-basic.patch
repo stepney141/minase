@@ -1,0 +1,787 @@
+diff --git a/crates/minase/src/search/mate/mod.rs b/crates/minase/src/search/mate/mod.rs
+index 438a670..e81e597 100644
+--- a/crates/minase/src/search/mate/mod.rs
++++ b/crates/minase/src/search/mate/mod.rs
+@@ -108,6 +108,7 @@ use std::sync::atomic::AtomicBool;
+ use std::time::Duration;
+ 
+ use minase_core::movegen::CheckContext;
++use minase_core::notation::usi;
+ use minase_core::{Color, Game, GameResult, GameStatus, Move, MoveGenerator};
+ 
+ use crate::search::alphabeta::royal::captures_last_royal;
+@@ -117,7 +118,8 @@ use dfpn::Dfpn;
+ use reuse::ReuseTable;
+ use tt::{Entry, Table};
+ use verifier::{
+-    Advice, Claim, Research, Verification, VerifyClaim, VerifyRequest, Work, priority, verify,
++    Advice, AttackerProbe, Claim, Research, Verification, VerifyClaim, VerifyProbe, VerifyRequest,
++    Work, priority, verify,
+ };
+ 
+ /// A search clock that always reports zero elapsed time.
+@@ -882,10 +884,12 @@ impl MateSolver {
+                 root_history_len,
+                 prefer_escaping_reply: false,
+             };
++            let mut recorded = Vec::new();
+             result.shortest = tighten_shortest(
+                 query,
+                 &mut result,
+                 &mut root_move,
++                &mut recorded,
+                 &mut self.reuse,
+                 &mut work,
+                 &mut adviser,
+@@ -894,6 +898,8 @@ impl MateSolver {
+                 result.main_line = match restore_line(
+                     InternalQuery { limit: n, ..query },
+                     Some(root_move),
++                    recorded,
++                    "stage3",
+                     &mut self.reuse,
+                     &mut work,
+                     &mut adviser,
+@@ -951,16 +957,46 @@ struct InternalQuery<'a> {
+     prefer_escaping_reply: bool,
+ }
+ 
++impl<'a> InternalQuery<'a> {
++    fn with_probe<'b>(self, probe: VerifyProbe<'b>) -> ProbedQuery<'b>
++    where
++        'a: 'b,
++    {
++        ProbedQuery {
++            query: self,
++            probe: Some(probe),
++        }
++    }
++}
++
++struct ProbedQuery<'a> {
++    query: InternalQuery<'a>,
++    probe: Option<VerifyProbe<'a>>,
++}
++
++impl<'a> From<InternalQuery<'a>> for ProbedQuery<'a> {
++    fn from(query: InternalQuery<'a>) -> Self {
++        Self { query, probe: None }
++    }
++}
++
+ fn tighten_shortest(
+     mut query: InternalQuery<'_>,
+     result: &mut MateResult,
+     root_move: &mut Move,
++    recorded: &mut Vec<Move>,
+     reuse: &mut ReuseTable,
+     work: &mut Work<'_, '_, '_>,
+     adviser: &mut Dfpn<'_>,
+ ) -> MateShortest {
+     while query.limit != 0 {
+-        match query_bounded(query, reuse, work, adviser) {
++        let pending = query.with_probe(VerifyProbe::Disproof {
++            ctx: "stage2",
++            origin_ply: 0,
++            root_attacker_move: Some(*root_move),
++            recorded,
++        });
++        match query_bounded(pending, reuse, work, adviser) {
+             InternalAnswer::Mate {
+                 first_move: Some(mv),
+                 upper_bound,
+@@ -1000,6 +1036,8 @@ fn tighten_shortest(
+ fn restore_line(
+     query: InternalQuery<'_>,
+     mut root_move: Option<Move>,
++    mut recorded: Vec<Move>,
++    ctx: &'static str,
+     reuse: &mut ReuseTable,
+     work: &mut Work<'_, '_, '_>,
+     adviser: &mut Dfpn<'_>,
+@@ -1007,33 +1045,113 @@ fn restore_line(
+     let n = query.limit;
+     let mut current = query.game.clone();
+     let mut line = Vec::with_capacity(n as usize);
++    let mut cursor = 0;
+     for remaining in (1..=n).rev() {
++        let p = n - remaining;
+         let attacking = current.position().side_to_move() == query.attacker;
++        let exp_mv = recorded.get(cursor).copied();
+         let mv = if let Some(mv) = root_move.take() {
++            if recorded.first() == Some(&mv) {
++                cursor = 1;
++            } else {
++                recorded.clear();
++            }
++            mv
++        } else if attacking {
++            let child = InternalQuery {
++                game: &current,
++                limit: remaining,
++                prefer_escaping_reply: false,
++                ..query
++            };
++            let pending = match exp_mv {
++                Some(expected) => child.with_probe(VerifyProbe::Attacker(AttackerProbe {
++                    ctx,
++                    ply: p,
++                    expected,
++                    pre_exp_h: None,
++                })),
++                None => child.into(),
++            };
++            let answer = query_bounded(pending, reuse, work, adviser);
++            let outcome = match answer {
++                InternalAnswer::Mate {
++                    first_move: Some(mv),
++                    ..
++                } => Ok(mv),
++                InternalAnswer::Unknown(reason) => Err(reason),
++                _ => Err(work.contradiction()),
++            };
++            let mv = outcome.inspect_err(|reason| {
++                eprintln!(
++                    "probe-attacker-stop ctx={ctx} ply={p} remaining={remaining} reason={reason:?}"
++                );
++            })?;
++            let status = match exp_mv {
++                None => Some("no_line"),
++                Some(expected) if expected == mv => Some("match"),
++                // The verifier reports a mismatch with its root's candidate evidence.
++                Some(_) => None,
++            };
++            if let Some(status) = status {
++                let actual = usi::text_generated(current.position(), mv);
++                eprintln!(
++                    "probe-attacker-query ctx={ctx} ply={p} remaining={remaining} \
++                     status={status} actual={actual}"
++                );
++            }
++            if exp_mv == Some(mv) {
++                cursor += 1;
++            } else {
++                recorded.clear();
++                cursor = 0;
++            }
+             mv
+-        } else if !attacking && remaining == 1 {
++        } else if remaining == 1 {
+             *current
+                 .legal_moves()
+                 .first()
+                 .ok_or_else(|| work.contradiction())?
++        } else if remaining >= 3
++            && let Some(mv) = exp_mv
++        {
++            cursor += 1;
++            eprintln!("probe-defender-step ctx={ctx} ply={p} remaining={remaining} source=line");
++            mv
+         } else {
+-            let answer = query_bounded(
+-                InternalQuery {
+-                    game: &current,
+-                    limit: remaining - u32::from(!attacking),
+-                    prefer_escaping_reply: !attacking && remaining == 2,
+-                    ..query
+-                },
+-                reuse,
+-                work,
+-                adviser,
++            recorded.clear();
++            cursor = 0;
++            let query_limit = remaining - 1;
++            let child = InternalQuery {
++                game: &current,
++                limit: query_limit,
++                prefer_escaping_reply: remaining == 2,
++                ..query
++            };
++            let pending = if query_limit >= 4 {
++                child.with_probe(VerifyProbe::Disproof {
++                    ctx,
++                    origin_ply: p,
++                    root_attacker_move: None,
++                    recorded: &mut recorded,
++                })
++            } else {
++                child.into()
++            };
++            let before = work.stats.visits;
++            let answer = query_bounded(pending, reuse, work, adviser);
++            let visits = work.stats.visits - before;
++            eprintln!(
++                "probe-defender-step ctx={ctx} ply={p} remaining={remaining} \
++                 source=query visits={visits}"
+             );
+             match answer {
+-                InternalAnswer::Mate {
+-                    first_move: Some(mv),
+-                    ..
+-                } if attacking => mv,
+-                InternalAnswer::NoMate { reply: Some(mv) } if !attacking => mv,
++                InternalAnswer::NoMate { reply: Some(mv) } => {
++                    if query_limit >= 4 {
++                        cursor = 1;
++                    }
++                    mv
++                }
+                 InternalAnswer::Unknown(reason) => return Err(reason),
+                 _ => return Err(work.contradiction()),
+             }
+@@ -1230,7 +1348,7 @@ fn complete_cook(
+             InternalAnswer::Unknown(reason) => return (MateCookLine::UpperBound(reason), line),
+         }
+     }
+-    match restore_line(query, None, reuse, work, adviser) {
++    match restore_line(query, None, Vec::new(), "stage4", reuse, work, adviser) {
+         Ok(restored) if work.accept(query.limit, None) => (MateCookLine::Restored, restored),
+         Ok(_) => (
+             MateCookLine::ExactLengthUpperBoundLine(MateReason::Stopped),
+@@ -1240,8 +1358,8 @@ fn complete_cook(
+     }
+ }
+ 
+-fn query_bounded(
+-    query: InternalQuery<'_>,
++fn query_bounded<'a>(
++    query: impl Into<ProbedQuery<'a>>,
+     reuse: &mut ReuseTable,
+     work: &mut Work<'_, '_, '_>,
+     adviser: &mut Dfpn<'_>,
+@@ -1254,8 +1372,8 @@ fn query_bounded(
+     })
+ }
+ 
+-fn query_internal<A: Advice>(
+-    query: InternalQuery<'_>,
++fn query_internal<'a, A: Advice>(
++    query: impl Into<ProbedQuery<'a>>,
+     reuse: &mut ReuseTable,
+     work: &mut Work<'_, '_, '_>,
+     advice: &mut A,
+@@ -1265,6 +1383,7 @@ fn query_internal<A: Advice>(
+         &mut Work<'_, '_, '_>,
+     ) -> Result<(Claim, Option<Move>, bool), MateReason>,
+ ) -> InternalAnswer {
++    let ProbedQuery { query, mut probe } = query.into();
+     let InternalQuery {
+         game,
+         attacker,
+@@ -1286,6 +1405,17 @@ fn query_internal<A: Advice>(
+     if limit == 0 {
+         return InternalAnswer::NoMate { reply: None };
+     }
++    if let Some(VerifyProbe::Attacker(probe)) = &mut probe {
++        let position = game.position();
++        probe.pre_exp_h = if captures_last_royal(position, probe.expected) {
++            Some(0)
++        } else {
++            advice
++                .lookup(position, probe.expected, limit - 1)
++                .filter(|&(claim, _)| claim == Claim::Proof)
++                .map(|(_, height)| height)
++        };
++    }
+     let core_started = work.clock.elapsed();
+     let candidate = propose(
+         advice,
+@@ -1320,7 +1450,8 @@ fn query_internal<A: Advice>(
+             collect_upper_bound_line: claim == Claim::Proof,
+             prefer_escaping_reply,
+             root_witness,
+-        },
++        }
++        .with_probe(probe),
+         work,
+         advice,
+     );
+diff --git a/crates/minase/src/search/mate/verifier.rs b/crates/minase/src/search/mate/verifier.rs
+index 1e5eff7..4286130 100644
+--- a/crates/minase/src/search/mate/verifier.rs
++++ b/crates/minase/src/search/mate/verifier.rs
+@@ -2,6 +2,7 @@ use std::collections::HashMap;
+ use std::sync::atomic::{AtomicBool, Ordering};
+ 
+ use minase_core::movegen::CheckContext;
++use minase_core::notation::usi;
+ use minase_core::{
+     Color, Game, GameResult, GameStatus, Move, MoveGenerator, Position, RepetitionRule, WinReason,
+ };
+@@ -46,6 +47,122 @@ pub(super) struct VerifyRequest<'a> {
+     pub(super) root_witness: Option<Move>,
+ }
+ 
++impl<'a> VerifyRequest<'a> {
++    pub(super) fn with_probe(self, probe: Option<VerifyProbe<'a>>) -> ProbedVerifyRequest<'a> {
++        ProbedVerifyRequest {
++            request: self,
++            probe,
++        }
++    }
++}
++
++pub(super) struct ProbedVerifyRequest<'a> {
++    request: VerifyRequest<'a>,
++    probe: Option<VerifyProbe<'a>>,
++}
++
++impl<'a> From<VerifyRequest<'a>> for ProbedVerifyRequest<'a> {
++    fn from(request: VerifyRequest<'a>) -> Self {
++        request.with_probe(None)
++    }
++}
++
++pub(super) enum VerifyProbe<'a> {
++    Disproof {
++        ctx: &'static str,
++        origin_ply: u32,
++        root_attacker_move: Option<Move>,
++        recorded: &'a mut Vec<Move>,
++    },
++    Attacker(AttackerProbe),
++}
++
++pub(super) struct AttackerProbe {
++    pub(super) ctx: &'static str,
++    pub(super) ply: u32,
++    pub(super) expected: Move,
++    pub(super) pre_exp_h: Option<u32>,
++}
++
++#[derive(Clone, Copy)]
++enum LineEnd {
++    NoTtProof,
++    RemainingLe2,
++    Adjudicated,
++    ReachedLimit,
++    NoAttackDirect,
++    NoAttackFrame,
++}
++
++impl LineEnd {
++    fn tags(self) -> (&'static str, &'static str) {
++        match self {
++            Self::NoTtProof => ("no_tt_proof", "none"),
++            Self::RemainingLe2 => ("remaining_le_2", "none"),
++            Self::Adjudicated => ("no_children", "adjudicated"),
++            Self::ReachedLimit => ("no_children", "reached_limit"),
++            Self::NoAttackDirect => ("no_children", "no_attack_direct"),
++            Self::NoAttackFrame => ("no_children", "no_attack_frame"),
++        }
++    }
++}
++
++#[derive(Clone, Copy)]
++enum ExpectedVerify {
++    NotTried,
++    Rejected,
++    Incomplete,
++    Deferred,
++}
++
++impl ExpectedVerify {
++    fn tag(self) -> &'static str {
++        match self {
++            Self::NotTried => "not_tried",
++            Self::Rejected => "rejected",
++            Self::Incomplete => "incomplete",
++            Self::Deferred => "deferred",
++        }
++    }
++}
++
++impl AttackerProbe {
++    fn mismatch(
++        &self,
++        position: &Position,
++        actual: Move,
++        ver_exp_h: Option<u32>,
++        ver_act_h: Option<u32>,
++        exp_verify: ExpectedVerify,
++        remaining: u32,
++    ) {
++        let bucket = if matches!(exp_verify, ExpectedVerify::Rejected | ExpectedVerify::Incomplete)
++        {
++            "expected_failed_verify"
++        } else if ver_exp_h.is_none() {
++            "expected_lost_tt"
++        } else if matches!((ver_act_h, ver_exp_h), (Some(actual), Some(expected)) if actual < expected)
++        {
++            "smaller_height_passed"
++        } else {
++            "same_height_passed"
++        };
++        let show = |height: Option<u32>| height.map_or_else(|| "none".into(), |h| h.to_string());
++        eprintln!(
++            "probe-attacker-mismatch ctx={} ply={} remaining={remaining} expected={} actual={} \
++             bucket={bucket} pre_exp_h={} ver_exp_h={} ver_act_h={} exp_verify={}",
++            self.ctx,
++            self.ply,
++            usi::text_generated(position, self.expected),
++            usi::text_generated(position, actual),
++            show(self.pre_exp_h),
++            show(ver_exp_h),
++            show(ver_act_h),
++            exp_verify.tag(),
++        );
++    }
++}
++
+ // Both the verifier and df-pn charge visits to this ledger, including during re-search.
+ pub(super) struct Work<'a, 'progress, 'poll> {
+     pub(super) limit: u64,
+@@ -362,6 +479,7 @@ struct Frame {
+     used_max_ply_cutoff: bool,
+     one_suffices: bool,
+     line_prefix: Option<usize>,
++    selected_line_move: Option<Move>,
+     has_repeat_on_stack: bool,
+     has_key_overlap_on_stack: bool,
+     passing_children: Option<Pass>,
+@@ -377,6 +495,21 @@ struct Frame {
+ }
+ 
+ impl Frame {
++    fn proof_height(&self, mv: Move, remaining: u32, advice: &mut dyn Advice) -> Option<u32> {
++        let candidate = self.candidates.iter().find(|c| c.mv == mv)?;
++        if candidate.capture {
++            Some(0)
++        } else if self.stage == Stage::Capture {
++            // A capture already passed, so the other candidates were not looked up.
++            advice
++                .lookup(self.game.position(), mv, remaining)
++                .filter(|&(claim, _)| claim == Claim::Proof)
++                .map(|(_, height)| height)
++        } else {
++            candidate.height
++        }
++    }
++
+     fn pass_record(
+         &self,
+         table: &mut ReuseTable,
+@@ -613,6 +746,7 @@ impl Tree {
+         asserted: bool,
+         used_max_ply_cutoff: bool,
+         line_prefix: Option<usize>,
++        select_line_move: impl FnOnce(&Position, &[Candidate]) -> Option<Move>,
+     ) -> Frame {
+         let position = game.position();
+         let attacking = position.side_to_move() == self.attacker;
+@@ -646,6 +780,13 @@ impl Tree {
+                 })
+             })
+             .collect();
++        // Line selection sees legal generation order even when replay tries captures first.
++        let selected_line_move =
++            if self.claim == VerifyClaim::BoundedDisproof && line_prefix.is_some() && attacking {
++                select_line_move(position, &candidates)
++            } else {
++                None
++            };
+         if candidates.iter().any(|candidate| candidate.capture) {
+             candidates.sort_by_key(|candidate| !candidate.capture);
+         }
+@@ -657,6 +798,7 @@ impl Tree {
+             used_max_ply_cutoff,
+             one_suffices,
+             line_prefix,
++            selected_line_move,
+             candidates,
+             stage: if one_suffices {
+                 Stage::Capture
+@@ -856,14 +998,15 @@ impl Tree {
+     }
+ }
+ 
+-pub(super) fn verify(
++pub(super) fn verify<'a>(
+     reuse: &mut ReuseTable,
+-    request: VerifyRequest<'_>,
++    request: impl Into<ProbedVerifyRequest<'a>>,
+     work: &mut Work<'_, '_, '_>,
+     advice: &mut dyn Advice,
+ ) -> Verification {
++    let request = request.into();
+     if let Some(reason) = work.interruption() {
+-        return Verification::Incomplete(Failure::new(reason, request.game.position()));
++        return Verification::Incomplete(Failure::new(reason, request.request.game.position()));
+     }
+     let started = work.clock.elapsed();
+     reuse.clear();
+@@ -878,13 +1021,42 @@ pub(super) fn verify(
+     result
+ }
+ 
++fn select_disproof_move(
++    position: &Position,
++    candidates: &[Candidate],
++    remaining: u32,
++    advice: &mut dyn Advice,
++    end: &mut Option<LineEnd>,
++) -> Option<Move> {
++    if candidates.is_empty() {
++        *end = Some(LineEnd::NoAttackFrame);
++        return None;
++    }
++    if remaining <= 2 {
++        *end = Some(LineEnd::RemainingLe2);
++        return None;
++    }
++    let selected = candidates
++        .iter()
++        .filter_map(|candidate| {
++            let (claim, height) = advice.lookup(position, candidate.mv, remaining)?;
++            (claim == Claim::Proof).then_some((candidate.mv, height))
++        })
++        .min_by_key(|&(_, height)| height);
++    if selected.is_none() {
++        *end = Some(LineEnd::NoTtProof);
++    }
++    selected.map(|(mv, _)| mv)
++}
++
+ // Traverses the proof or disproof using the records belonging to this verification.
+-fn verify_tree(
++fn verify_tree<'a>(
+     reuse: &mut ReuseTable,
+-    request: VerifyRequest<'_>,
++    request: impl Into<ProbedVerifyRequest<'a>>,
+     work: &mut Work<'_, '_, '_>,
+     advice: &mut dyn Advice,
+ ) -> Verification {
++    let ProbedVerifyRequest { request, probe } = request.into();
+     let VerifyRequest {
+         game,
+         attacker,
+@@ -908,13 +1080,36 @@ fn verify_tree(
+         max_ply,
+         root_history_len,
+     };
++    let disproof_probe = if bounded_disproof { probe.as_ref() } else { None };
++    let recording_disproof = matches!(disproof_probe, Some(VerifyProbe::Disproof { .. }));
++    let attacker_probe = match &probe {
++        Some(VerifyProbe::Attacker(probe)) if claim == VerifyClaim::BoundedProof => Some(probe),
++        _ => None,
++    };
++    let mut expected_verify = ExpectedVerify::NotTried;
++    let mut mismatch = None;
+     let mut line = Vec::new();
++    let mut line_end = None;
+     let mut root = tree.frame(
+         Box::new(game.clone()),
+         None,
+         true,
+         used_max_ply_cutoff,
+-        (claim == VerifyClaim::UnboundedProof && !collect_upper_bound_line).then_some(0),
++        (recording_disproof || (claim == VerifyClaim::UnboundedProof && !collect_upper_bound_line))
++            .then_some(0),
++        |_, candidates| {
++            if candidates.is_empty() {
++                line_end = Some(LineEnd::NoAttackFrame);
++            }
++            if let Some(VerifyProbe::Disproof {
++                root_attacker_move, ..
++            }) = disproof_probe
++            {
++                root_attacker_move.filter(|&mv| candidates.iter().any(|c| c.mv == mv))
++            } else {
++                None
++            }
++        },
+     );
+     if prefer_escaping_reply
+         && bounded_disproof
+@@ -956,6 +1151,16 @@ fn verify_tree(
+             break completed.expect("the root frame produced a verdict before it was removed");
+         };
+         let observed = completed.take().and_then(|child| {
++            if ply == 1
++                && attacker_probe
++                    .is_some_and(|probe| probe.expected == frame.candidates[frame.cursor - 1].mv)
++            {
++                match child.outcome {
++                    Outcome::Rejected { .. } => expected_verify = ExpectedVerify::Rejected,
++                    Outcome::Incomplete(_) => expected_verify = ExpectedVerify::Incomplete,
++                    Outcome::Passed => {}
++                }
++            }
+             if matches!(child.outcome, Outcome::Passed) {
+                 let mv = frame.candidates[frame.cursor - 1].mv;
+                 if reuse_enabled {
+@@ -987,6 +1192,15 @@ fn verify_tree(
+             .or_else(|| (frame.cursor == frame.candidates.len()).then(|| frame.finish(work)))
+         {
+             verdict.record(frame.asserted, work);
++            if ply == 1
++                && matches!(verdict, Outcome::Passed)
++                && let Some(actual) = root_move
++                && let Some(probe) = attacker_probe.filter(|probe| probe.expected != actual)
++            {
++                let ver_exp_h = frame.proof_height(probe.expected, max_ply - 1, advice);
++                let ver_act_h = frame.proof_height(actual, max_ply - 1, advice);
++                mismatch = Some((actual, ver_exp_h, ver_act_h));
++            }
+             let pass = if reuse_enabled && matches!(verdict, Outcome::Passed) {
+                 frame.pass_record(reuse, ply - 1, back_edge_enabled)
+             } else {
+@@ -1040,20 +1254,44 @@ fn verify_tree(
+         };
+         let asserted = (!frame.one_suffices && frame.asserted)
+             || matches!(stage, Stage::Capture | Stage::Known | Stage::Research);
++        let mut direct_pass = false;
+         if leaf.is_none() && frame.one_suffices && stage == Stage::Direct {
+             if !proof && !tree.has_attack(&child) {
+                 leaf = Some(Outcome::Passed);
++                direct_pass = true;
+             } else {
++                if ply == 1 && attacker_probe.is_some_and(|probe| probe.expected == mv) {
++                    expected_verify = ExpectedVerify::Deferred;
++                }
+                 frame.deferred = true;
+                 continue;
+             }
+         }
+-        let prefix = frame
+-            .line_prefix
+-            .filter(|_| frame.one_suffices || frame.cursor == 1);
++        let prefix = frame.line_prefix.filter(|_| {
++            frame.one_suffices
++                || if recording_disproof {
++                    frame.selected_line_move == Some(mv)
++                } else {
++                    frame.cursor == 1
++                }
++        });
+         if let Some(prefix) = prefix {
+             line.truncate(prefix);
+             line.push(mv);
++            if recording_disproof {
++                // A new edge replaces both the discarded branch and its diagnostic.
++                line_end = if matches!(leaf, Some(Outcome::Passed)) {
++                    Some(if direct_pass {
++                        LineEnd::NoAttackDirect
++                    } else if child.status() == GameStatus::Ongoing {
++                        LineEnd::ReachedLimit
++                    } else {
++                        LineEnd::Adjudicated
++                    })
++                } else {
++                    None
++                };
++            }
+         }
+         if let Some(mut verdict) = leaf {
+             if matches!(verdict, Outcome::Incomplete(_)) && work.stop.load(Ordering::Relaxed) {
+@@ -1087,6 +1325,9 @@ fn verify_tree(
+                 asserted,
+                 used_max_ply_cutoff,
+                 prefix.map(|prefix| prefix + 1),
++                |position, candidates| {
++                    select_disproof_move(position, candidates, max_ply - ply, advice, &mut line_end)
++                },
+             );
+             next.inherit_path(frame, lookup, reuse_enabled && repeat);
+             stack.push(next);
+@@ -1102,12 +1343,50 @@ fn verify_tree(
+                 Some(Vec::new())
+             };
+             match upper_bound_line {
+-                Some(upper_bound_line) => Verification::Passed(Verified {
+-                    moves: line,
+-                    height,
+-                    upper_bound_line,
+-                    root_move,
+-                }),
++                Some(upper_bound_line) => {
++                    if let Some(probe) = attacker_probe
++                        && let Some((actual, ver_exp_h, ver_act_h)) = mismatch
++                    {
++                        probe.mismatch(
++                            game.position(),
++                            actual,
++                            ver_exp_h,
++                            ver_act_h,
++                            expected_verify,
++                            max_ply,
++                        );
++                    }
++                    if bounded_disproof
++                        && let Some(VerifyProbe::Disproof {
++                            ctx,
++                            origin_ply,
++                            recorded,
++                            ..
++                        }) = probe
++                    {
++                        // In stage 2, the move came from a proof of this same root.
++                        let Some(end) = line_end else {
++                            return Verification::Rejected(Failure::new(
++                                work.contradiction(),
++                                game.position(),
++                            ));
++                        };
++                        let (end_reason, end_detail) = end.tags();
++                        let len = line.len();
++                        eprintln!(
++                            "probe-disproof-line ctx={ctx} origin_ply={origin_ply} \
++                             verify_limit={max_ply} line_len={len} end_reason={end_reason} \
++                             end_detail={end_detail} ub_fallbacks=0"
++                        );
++                        *recorded = std::mem::take(&mut line);
++                    }
++                    Verification::Passed(Verified {
++                        moves: line,
++                        height,
++                        upper_bound_line,
++                        root_move,
++                    })
++                }
+                 None => {
+                     work.stats.contradictions += 1;
+                     Verification::Rejected(Failure::new(MateReason::Contradiction, game.position()))
+diff --git a/crates/minase/src/search/mate/verifier/tests.rs b/crates/minase/src/search/mate/verifier/tests.rs
+index 20e51d8..b5d8bfd 100644
+--- a/crates/minase/src/search/mate/verifier/tests.rs
++++ b/crates/minase/src/search/mate/verifier/tests.rs
+@@ -621,7 +621,7 @@ fn an_unasserted_terminal_rejection_does_not_outrank_a_known_approximation() {
+             0,
+         ),
+     ] {
+-        let mut frame = tree.frame(Box::new(game.clone()), None, true, false, None);
++        let mut frame = tree.frame(Box::new(game.clone()), None, true, false, None, |_, _| None);
+         let mut work = ledger(&stop, 8);
+         if let Some(approximation) = approximation {
+             let mut outcome = Outcome::reject(game.position(), Some(approximation));
+@@ -1236,7 +1236,7 @@ fn proof_tree(game: &Game) -> Tree {
+ }
+ 
+ fn proof_frame(game: &Game, prefix: Option<usize>) -> Frame {
+-    proof_tree(game).frame(Box::new(game.clone()), None, true, false, prefix)
++    proof_tree(game).frame(Box::new(game.clone()), None, true, false, prefix, |_, _| None)
+ }
+ 
+ fn record_at(table: &ReuseTable, game: &Game) -> Lookup {
+@@ -2323,7 +2323,7 @@ fn article_31_r3_bounded_disproof_omits_a_fourth_check_from_fixed_history() {
+         root_history_len: earlier.repetition_key_history().len(),
+         ..proof_tree(&root)
+     };
+-    let frame = tree.frame(Box::new(root.clone()), None, true, true, None);
++    let frame = tree.frame(Box::new(root.clone()), None, true, true, None, |_, _| None);
+     assert_eq!(frame.approximation, Some(MateReason::ApproxRepetition));
+ 
+     let stop = AtomicBool::new(false);
+@@ -2553,10 +2553,10 @@ fn disproof_frames(root: &Game, moves: &[&str]) -> Vec<Frame> {
+         claim: VerifyClaim::UnboundedDisproof,
+         ..proof_tree(root)
+     };
+-    let mut frames = vec![tree.frame(Box::new(game.clone()), None, true, false, None)];
++    let mut frames = vec![tree.frame(Box::new(game.clone()), None, true, false, None, |_, _| None)];
+     for &text in moves {
+         game = played(game, &[text]);
+-        frames.push(tree.frame(Box::new(game.clone()), None, true, false, None));
++        frames.push(tree.frame(Box::new(game.clone()), None, true, false, None, |_, _| None));
+     }
+     frames
+ }
