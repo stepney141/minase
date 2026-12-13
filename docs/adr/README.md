@@ -382,7 +382,7 @@ A型は、王の位置で条件付けず、盤上の全部の駒の駒状態と�
 - 2026年11月17日 [エンジンの実装を検証する診断はUSIの独自コマンドにして準備済みのセッションで実行し、実験の管理とデータの生産はサブコマンドに残す](run-engine-diagnostics-as-usi-commands-on-the-prepared-session.md)
 - 2026年11月17日 [NNUEを入力特徴集合と出力部の型引数で組み立て、型の合わないネットのファイルは読み込みで拒否する](archive/parameterize-the-nnue-by-types-and-reject-mismatched-network-files-on-load.md)（置き換え済み）
 - 2026年11月17日 [NNUEの世代反復では、線形の経路を学習の後に対局結果で補正せず、学習したネットをgitの外に置いてそのまま次の世代に使う](archive/use-each-trained-nnue-uncorrected-and-outside-git-for-the-next-generation.md)（置き換え済み）
-- 2026年11月19日 [NNUEの入力特徴集合と構造を列挙型で表し、tataraの形式の重みのファイルの構造記述から構造を選ぶ](represent-nnue-feature-sets-and-structures-as-enums-and-select-the-structure-from-the-tatara-file.md)
+- 2026年11月19日 [NNUEの入力特徴集合と構造を列挙型で表し、tataraの形式の重みのファイルの構造記述から構造を選ぶ](archive/represent-nnue-feature-sets-and-structures-as-enums-and-select-the-structure-from-the-tatara-file.md)（置き換え済み）
 - 2026年11月19日 [NNUEの入力特徴集合にA型とHalfKP_vmを置き、HalfKP-hm-b8を削除する](provide-p-and-halfkp-vm-input-features-and-drop-halfkp-hm-b8.md)
 - 2026年11月19日 [A型をtataraのLayerStackにPSQTを足した構造で、HalfKP_vmを256x2-32-32のSimpleで組み、量子化をtataraにそろえる](compose-p-as-a-tatara-layerstack-with-a-psqt-and-halfkp-vm-as-a-simple-network.md)
 - 2026年11月19日 [A型のNNUEは左右鏡映の対で、第1層の重みを半幅だけ回して共有し、PSQTを同じ値にする](share-p-type-mirror-weights-in-the-first-layer-and-the-psqt.md)
@@ -438,3 +438,5 @@ A型は、王の位置で条件付けず、盤上の全部の駒の駒状態と�
 - 2026年12月11日 [詰み探索の検証器は確定値の手数の短い順に候補を試し、節点単位の1回の再探索と反復規則R1下での部分木の再利用を行う](verify-mate-trees-in-height-order-with-single-node-research-and-r1-subtree-reuse.md)
 - 2026年12月11日 [開始局面からの着手履歴を持たない反復規則R1の不詰の検証では、現在の経路上の局面へ戻る着手を閉じ、戻り先の深さで登録を制限する](close-back-edges-in-r1-root-only-disproof-verification-with-return-depth-bounds.md)
 - 2026年12月12日 [最短の詰み手数・本手順の特定と余詰の検査は、2種類の鍵を併用する上限つきdf-pnと検証器による1手ずつの手順復元で行う](determine-shortest-mate-and-cooks-with-bounded-dual-key-df-pn-and-verified-stepwise-restoration.md)
+- 2026年12月13日 [NNUEの構造を読み込み時に選び、推論用にA型の直接出力を認める](select-the-nnue-head-on-load-and-allow-direct-screlu-for-inference.md)
+- 2026年12月13日 [通常対局と探索の性能比較に使う標準の重みをA型の補正版に替える](use-the-selected-direct-network-for-play-and-search-comparisons.md)

@@ -42,7 +42,7 @@ NPZはNumPyの配列を名前つきで収めた無圧縮のZIPであり、コン
 MNSDのヘッダの`network_checksum`は、教師の探索に使ったNNUEのネットの識別子であり、`--eval-file`で読んだネットのファイル全体のSHA-256である（[識別子のADR](../adr/identify-nnue-networks-by-the-sha256-of-the-whole-file.md)）。
 LayerStackとSimpleのヘッダは、tataraの形式で版の番号、ネットの構造を表すハッシュ、および構造記述の文字列を持つ。
 直接出力を含む3形式とも、重みの内容を検査するチェックサムはヘッダにない。
-重みの取り違えや破損はファイル全体のSHA-256で見つける（[形式のADR](../adr/represent-nnue-feature-sets-and-structures-as-enums-and-select-the-structure-from-the-tatara-file.md)）。
+重みの取り違えや破損はファイル全体のSHA-256で見つける（[形式のADR](../adr/select-the-nnue-head-on-load-and-allow-direct-screlu-for-inference.md)）。
 2026年11月18日より前に作った教師ファイルの`network_checksum`は、廃止したMNUEの形式のネットのものである。
 MNSDは1局ごとに開始局面を1回だけ書き、以後は1手ごとに指した手、価値、印、および方策を並べる対局単位の形式であり、読み手は手順を再生して各局面を復元する。
 教師の分類と検証集合は、MNSDのヘッダと対局の由来から決まる。

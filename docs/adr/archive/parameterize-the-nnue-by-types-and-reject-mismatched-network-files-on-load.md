@@ -2,7 +2,7 @@
 
 ## ステータス
 
-置き換え済み。[NNUEの入力特徴集合と構造を列挙型で表し、tataraの形式の重みのファイルの構造記述から構造を選ぶ](../represent-nnue-feature-sets-and-structures-as-enums-and-select-the-structure-from-the-tatara-file.md)によって置き換えられた。
+置き換え済み。[NNUEの入力特徴集合と構造を列挙型で表し、tataraの形式の重みのファイルの構造記述から構造を選ぶ](represent-nnue-feature-sets-and-structures-as-enums-and-select-the-structure-from-the-tatara-file.md)によって置き換えられた。
 
 ## コンテキスト
 

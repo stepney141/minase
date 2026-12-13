@@ -92,7 +92,7 @@ minaseは規則セットの既定値を持たないので、GUIや対局用の�
 ### isready
 
 αβ探索で起動したminaseは、`isready`でオプション`EvalFile`のファイルから評価関数NNUEのネットを読み込み、形式を検証する。
-将棋向けのNNUE学習器tataraに合わせた形式の場合、minaseはファイルの構造記述を読み、入力がA型ならLayerStack、HalfKP_vmならSimpleを使う（[形式のADR](../adr/represent-nnue-feature-sets-and-structures-as-enums-and-select-the-structure-from-the-tatara-file.md)）。
+将棋向けのNNUE学習器tataraに合わせた形式の場合、minaseはファイルの構造記述を読み、入力がA型ならLayerStack、HalfKP_vmならSimpleを使う（[形式のADR](../adr/select-the-nnue-head-on-load-and-allow-direct-screlu-for-inference.md)）。
 先頭4バイトが`DSA1`の場合は、[A型の直接出力](file-formats.md)を使う。
 minaseはネットを実行ファイルに埋め込まず、既定のネットも持たない（[ADR](../adr/search-with-an-evalfile-nnue-and-allow-the-embedded-pst-and-fm-only-in-the-browser-session.md)）。
 `EvalFile`が未設定なら`info string error: required option EvalFile is not set`を出し、`readyok`を返さずに終了コード1で終わる。

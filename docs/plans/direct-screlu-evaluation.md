@@ -66,7 +66,7 @@
 
 ### 廃止したファイル形式を探索部に戻さない
 
-旧版の`MNUE`形式を受理する案は、[旧形式の廃止](../adr/represent-nnue-feature-sets-and-structures-as-enums-and-select-the-structure-from-the-tatara-file.md)と[旧名の廃止](../adr/rename-the-p-type-input-features-to-a.md)の決定に反する。
+旧版の`MNUE`形式を受理する案は、[旧形式の廃止](../adr/archive/represent-nnue-feature-sets-and-structures-as-enums-and-select-the-structure-from-the-tatara-file.md)と[旧名の廃止](../adr/rename-the-p-type-input-features-to-a.md)の決定に反する。
 一方、現在のLayerStackは2成分の積を取った後に複数の層を通し、駒の位置の点数を局面の進行に応じて補間しない。
 このため重みの並べ替えだけでは旧版と同じ出力を得られない。
 そこで、出所を特定できる2ファイルだけを対局前に変換し、ファイルの先頭4バイトで構造を判別する現行の仕組みにA型の直接出力を加える。
