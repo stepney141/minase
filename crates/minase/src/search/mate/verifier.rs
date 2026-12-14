@@ -341,6 +341,8 @@ struct Completion {
     outcome: Outcome,
     record: Option<Pass>,
     upper_bound: UpperBound,
+    // This frame's own passing move, not a capture farther down its line.
+    won_by_capture: bool,
 }
 
 impl Completion {
@@ -349,6 +351,7 @@ impl Completion {
             outcome,
             record,
             upper_bound: UpperBound::default(),
+            won_by_capture: false,
         }
     }
 }
@@ -381,7 +384,9 @@ struct Frame {
     passing_children: Option<Pass>,
     // The table's witness follows recorded heights, not the current replay.
     record_move: Option<Move>,
+    record_escaped: bool,
     upper_bound: UpperBound,
+    upper_bound_escaped: bool,
     candidates: Vec<Candidate>,
     stage: Stage,
     cursor: usize,
@@ -743,7 +748,9 @@ impl Tree {
             has_key_overlap_on_stack: false,
             passing_children: Some(Pass::closed(0)),
             record_move: None,
+            record_escaped: false,
             upper_bound: UpperBound::default(),
+            upper_bound_escaped: false,
         }
     }
 
@@ -1033,26 +1040,40 @@ fn verify_tree(
         let Some(frame) = stack.last_mut() else {
             break completed.expect("the root frame produced a verdict before it was removed");
         };
+        let mut won_by_capture = false;
         let observed = completed.take().and_then(|child| {
             if matches!(child.outcome, Outcome::Passed) {
-                let mv = frame.candidates[frame.cursor - 1].mv;
+                let candidate = frame
+                    .candidates
+                    .get(..frame.cursor)
+                    .and_then(|tried| tried.last())
+                    .expect("the child completed after trying a candidate");
+                let mv = candidate.mv;
+                won_by_capture = proof && frame.one_suffices && candidate.capture;
+                let escaped = proof && !frame.one_suffices && !child.won_by_capture;
                 if reuse_enabled {
                     if proof
                         && let Some(record) = child.record
                         && (frame.record_move.is_none()
-                            || frame
-                                .passing_children
-                                .is_some_and(|old| record.remaining_plies > old.remaining_plies))
+                            || frame.passing_children.is_some_and(|old| {
+                                (record.remaining_plies, escaped)
+                                    > (old.remaining_plies, frame.record_escaped)
+                            }))
                     {
                         frame.record_move = Some(mv);
+                        frame.record_escaped = escaped;
                     }
                     frame.observe_passed_child(child.record);
                 }
-                if proof && child.upper_bound.height + 1 > frame.upper_bound.height {
-                    frame.upper_bound = child.upper_bound;
-                    frame.upper_bound.height += 1;
-                    if collect_upper_bound_line {
-                        frame.upper_bound.reversed_prefix.push(mv);
+                if proof {
+                    let height = child.upper_bound.height + 1;
+                    if (height, escaped) > (frame.upper_bound.height, frame.upper_bound_escaped) {
+                        frame.upper_bound = child.upper_bound;
+                        frame.upper_bound.height = height;
+                        frame.upper_bound_escaped = escaped;
+                        if collect_upper_bound_line {
+                            frame.upper_bound.reversed_prefix.push(mv);
+                        }
                     }
                 }
                 if ply == 1 && frame.one_suffices {
@@ -1074,6 +1095,7 @@ fn verify_tree(
                 outcome: verdict,
                 record: pass,
                 upper_bound: std::mem::take(&mut frame.upper_bound),
+                won_by_capture,
             });
             stack.pop();
             continue;
@@ -1165,16 +1187,19 @@ fn verify_tree(
             } else {
                 Lookup::Miss
             };
-            if let Some(remaining_plies) =
-                frame.reusable_child(lookup, prefix, tree.max_ply - ply, back_edge_enabled)
+            if let Lookup::Match { next_move, .. } = lookup
+                && let Some(remaining_plies) =
+                    frame.reusable_child(lookup, prefix, tree.max_ply - ply, back_edge_enabled)
             {
                 work.stats.reuses += 1;
-                let mut child =
+                let mut completion =
                     Completion::new(Outcome::Passed, Some(Pass::closed(remaining_plies)));
                 if proof {
-                    child.upper_bound.height = remaining_plies;
+                    completion.upper_bound.height = remaining_plies;
+                    completion.won_by_capture =
+                        next_move.is_some_and(|mv| captures_last_royal(child.position(), mv));
                 }
-                completed = Some(child);
+                completed = Some(completion);
                 continue;
             }
             let mut next = tree.frame(

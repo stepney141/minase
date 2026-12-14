@@ -2905,6 +2905,335 @@ fn article_32_e1_replayed_child_and_reused_parent_follow_different_witnesses() {
     assert_eq!(work.stats.reuses(), 1);
 }
 
+// White's king on 1b can take the gold on 2c, allowing an E0 win,
+// stay in reach of Black's pieces, or escape to either square on rank a.
+const ESCAPE_REPLIES: &str = "12/11k/10G1/10QK/12/12/12/12/12/12/12/12 w - 1";
+const ESCAPE_MATES: &[(&str, u32)] = &[("2d5a", 0)];
+
+fn assert_reply_order(game: &Game, replies: &[&str]) {
+    let mut legal = game.legal_moves().into_iter();
+    assert!(
+        replies
+            .iter()
+            .all(|reply| legal.any(|m| m == mv(game, reply))),
+        "expected replies in generation order: {replies:?}"
+    );
+}
+
+fn assert_black_win(game: &mut Game, text: &str, reason: WinReason) {
+    assert_eq!(
+        game.play(mv(game, text)),
+        Ok(GameStatus::Finished(GameResult::Win {
+            winner: Color::Black,
+            reason,
+        })),
+        "{text}"
+    );
+}
+
+fn assert_escape_mates(game: &Game, reply: &str, mate: &str) -> Game {
+    let mut child = played(game.clone(), &[reply]);
+    assert!(!child.can_capture_last_royal(), "{reply}");
+    assert_black_win(&mut child, mate, WinReason::Mate);
+    child
+}
+
+fn bounded_reply_proof(
+    table: &mut ReuseTable,
+    root: &Game,
+    check: Option<&str>,
+    cap: u32,
+    work: &mut Work<'_, '_, '_>,
+    advice: &mut dyn Advice,
+) -> Verified {
+    let result = verify_tree(
+        table,
+        VerifyRequest {
+            root_witness: check.map(|text| mv(root, text)),
+            ..bounded_request(root, Color::Black, VerifyClaim::BoundedProof, cap)
+        },
+        work,
+        advice,
+    );
+    let Verification::Passed(verified) = result else {
+        panic!("{result:?}");
+    };
+    assert_eq!(work.stats.contradictions(), 0);
+    assert_upper_bound(root, &verified, Color::Black, cap);
+    verified
+}
+
+#[test]
+fn articles_8_21_and_22_upper_bound_prefers_the_first_escape_over_capture() {
+    let defender = game(ESCAPE_REPLIES, "L0,P0,R1,E0");
+    assert_reply_order(&defender, &["1b2c", "1b1c", "1b2a", "1b1a"]);
+    assert_black_win(&mut defender.clone(), "1b2c", WinReason::PieceExhaustion);
+    assert_black_win(
+        &mut played(defender.clone(), &["1b1c"]),
+        "2d1c",
+        WinReason::RoyalCapture,
+    );
+    for reply in ["1b2a", "1b1a"] {
+        assert_escape_mates(&defender, reply, "2d5a");
+    }
+
+    let verified = bounded_reply_proof(
+        &mut ReuseTable::default(),
+        &defender,
+        None,
+        2,
+        &mut ledger(&AtomicBool::new(false), 32),
+        &mut Script(ESCAPE_MATES, Claim::Proof),
+    );
+    assert_eq!(
+        verified.upper_bound_line,
+        [
+            mv(&defender, "1b2a"),
+            mv(&played(defender, &["1b2a"]), "2d5a")
+        ]
+    );
+}
+
+#[test]
+fn articles_8_and_21_upper_bound_keeps_an_escape_generated_before_capture() {
+    let defender = game(
+        "9K1R/11k/12/11R/12/12/12/12/12/12/12/12 w - 1",
+        "L0,P0,R1,E0",
+    );
+    assert_reply_order(&defender, &["1b2c", "1b1c"]);
+    assert_escape_mates(&defender, "1b2c", "1a1c");
+    assert_black_win(
+        &mut played(defender.clone(), &["1b1c"]),
+        "1d1c",
+        WinReason::RoyalCapture,
+    );
+
+    let verified = bounded_reply_proof(
+        &mut ReuseTable::default(),
+        &defender,
+        None,
+        2,
+        &mut ledger(&AtomicBool::new(false), 32),
+        &mut Script(&[("1a1c", 0)], Claim::Proof),
+    );
+    assert_eq!(
+        verified.upper_bound_line,
+        [
+            mv(&defender, "1b2c"),
+            mv(&played(defender, &["1b2c"]), "1a1c")
+        ]
+    );
+}
+
+fn escape_entries() -> [(Game, &'static str); 2] {
+    [
+        ("12/11k/9G2/10QK/12/12/12/12/12/12/12/12 b - 1", "3c2c"),
+        ("12/11k/12/9GQK/12/12/12/12/12/12/12/12 b - 1", "3d2c"),
+    ]
+    .map(|(sfen, check)| (game(sfen, "L0,P0,R1,E0"), check))
+}
+
+#[test]
+fn article_31_r1_reused_defender_suffix_restores_the_escape() {
+    let [(first, first_check), (later, later_check)] = escape_entries();
+    let defender = played(first.clone(), &[first_check]);
+    assert_eq!(
+        defender.position(),
+        played(later.clone(), &[later_check]).position()
+    );
+    let reply = mv(&defender, "1b2a");
+    let mate = mv(&played(defender, &["1b2a"]), "2d5a");
+
+    let stop = AtomicBool::new(false);
+    let mut table = ReuseTable::with_max_entries(8).unwrap();
+    let mut work = ledger(&stop, 32);
+    let initial = bounded_reply_proof(
+        &mut table,
+        &first,
+        Some(first_check),
+        3,
+        &mut work,
+        &mut Script(ESCAPE_MATES, Claim::Proof),
+    );
+    assert_eq!(
+        initial.upper_bound_line,
+        [mv(&first, first_check), reply, mate]
+    );
+    assert_eq!(work.stats.reuses(), 0);
+
+    // There is only time for the entry check; the rest must come from saved witnesses.
+    let mut work = ledger(&stop, 1);
+    let reused = bounded_reply_proof(
+        &mut table,
+        &later,
+        Some(later_check),
+        3,
+        &mut work,
+        &mut Known(&[]),
+    );
+    assert_eq!(
+        reused.upper_bound_line,
+        [mv(&later, later_check), reply, mate]
+    );
+    assert_eq!(work.stats.reuses(), 1);
+}
+
+#[test]
+fn article_31_r1_reused_attacking_children_distinguish_mate_from_capture() {
+    let defender = game(ESCAPE_REPLIES, "L0,P0,R1,E0");
+    let stop = AtomicBool::new(false);
+    let mut table = ReuseTable::with_max_entries(8).unwrap();
+    bounded_reply_proof(
+        &mut table,
+        &defender,
+        None,
+        2,
+        &mut ledger(&stop, 32),
+        &mut Script(ESCAPE_MATES, Claim::Proof),
+    );
+
+    let replies = defender.legal_moves();
+    let mut work = ledger(&stop, u64::try_from(replies.len()).unwrap());
+    let reused = bounded_reply_proof(&mut table, &defender, None, 2, &mut work, &mut Known(&[]));
+    assert_eq!(work.stats.reuses(), 4);
+    assert_eq!(
+        reused.upper_bound_line,
+        [
+            mv(&defender, "1b2a"),
+            mv(&played(defender, &["1b2a"]), "2d5a")
+        ]
+    );
+}
+
+#[test]
+fn article_31_r1_escape_tie_compares_replayed_and_saved_heights_independently() {
+    let [(first, first_check), (later, later_check)] = escape_entries();
+    let defender = played(first.clone(), &[first_check]);
+    let first_escape = played(defender.clone(), &["1b2a"]);
+    let second_escape = played(defender.clone(), &["1b1a"]);
+    let stop = AtomicBool::new(false);
+    let mut table = ReuseTable::with_max_entries(16).unwrap();
+
+    // Before recording the defender, save a longer win for the second escape.
+    let mut advice = Scripted(|position: &Position, candidate| {
+        let script: &[(&str, u32)] = if position == second_escape.position() {
+            &[("2d4d", 2)]
+        } else {
+            &[("2d5a", 0), ("4d2b", 0)]
+        };
+        Script(script, Claim::Proof).advice_for(position, candidate)
+    });
+    bounded_reply_proof(
+        &mut table,
+        &defender,
+        None,
+        4,
+        &mut ledger(&stop, 32),
+        &mut advice,
+    );
+    assert_eq!(record_at(&table, &first_escape).remaining_plies(), Some(1));
+    assert_eq!(
+        record_at(&table, &second_escape),
+        Lookup::Match {
+            remaining_plies: 3,
+            next_move: Some(mv(&second_escape, "2d4d")),
+        }
+    );
+    assert_eq!(record_at(&table, &defender), Lookup::Miss);
+
+    // The three-ply record does not fit. Both escapes now pass in one ply,
+    // so replay keeps the first, but the saved witness must follow the second.
+    let replayed = bounded_reply_proof(
+        &mut table,
+        &first,
+        Some(first_check),
+        3,
+        &mut ledger(&stop, 32),
+        &mut Script(ESCAPE_MATES, Claim::Proof),
+    );
+    assert_eq!(
+        replayed.upper_bound_line,
+        [
+            mv(&first, first_check),
+            mv(&defender, "1b2a"),
+            mv(&first_escape, "2d5a")
+        ]
+    );
+
+    let mut work = ledger(&stop, 1);
+    let reused = bounded_reply_proof(
+        &mut table,
+        &later,
+        Some(later_check),
+        5,
+        &mut work,
+        &mut Known(&[]),
+    );
+    assert_eq!(work.stats.reuses(), 1);
+    assert_eq!(
+        reused.upper_bound_line.get(..3),
+        Some(
+            [
+                mv(&later, later_check),
+                mv(&defender, "1b1a"),
+                mv(&second_escape, "2d4d")
+            ]
+            .as_slice()
+        )
+    );
+}
+
+#[test]
+fn articles_20_and_21_upper_bound_prefers_mate_after_capturing_only_one_royal() {
+    let defender = game(
+        "8Q1k1/10+e1/11N/11K/12/12/12/12/12/12/12/12 w - 1",
+        "L0,P0,R1,E2",
+    );
+    assert_reply_order(&defender, &["2a3b", "2b3c"]);
+    let royals = |game: &Game| game.position().royal_pieces(Color::White).popcount();
+    let mut ignored = played(defender.clone(), &["2a3b"]);
+    assert_eq!(royals(&ignored), 2);
+    assert_black_win(&mut ignored, "1c2b3b", WinReason::RoyalCapture);
+    assert_eq!(royals(&ignored), 0);
+
+    let escaped = played(defender.clone(), &["2b3c"]);
+    assert_eq!(royals(&escaped), 2);
+    let mated = assert_escape_mates(&defender, "2b3c", "1c3c");
+    assert_eq!(royals(&mated), 1);
+
+    let witnesses = [
+        ("2b3c", "1c3c"),
+        ("2b2c", "1c2c"),
+        ("2b1c", "1d1c"),
+        ("2b3b", "1c3b"),
+        ("2b3a", "1c3a"),
+        ("2b1a", "1c1a"),
+    ]
+    .map(|(reply, mate)| {
+        let child = played(defender.clone(), &[reply]);
+        let mate = mv(&child, mate);
+        (child, mate)
+    });
+    let mut advice = Scripted(|position: &Position, candidate| {
+        witnesses
+            .iter()
+            .any(|(child, mate)| position == child.position() && candidate == *mate)
+            .then_some((Claim::Proof, 0))
+    });
+    let verified = bounded_reply_proof(
+        &mut ReuseTable::default(),
+        &defender,
+        None,
+        2,
+        &mut ledger(&AtomicBool::new(false), 32),
+        &mut advice,
+    );
+    assert_eq!(
+        verified.upper_bound_line,
+        [mv(&defender, "2b3c"), mv(&escaped, "1c3c")]
+    );
+}
+
 #[test]
 fn checked_line_rejects_a_wrong_record_height_or_move() {
     let root = game(
