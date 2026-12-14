@@ -14,9 +14,10 @@ v2.6.0と値が異なる探索係数83項目をまとめて変更し、持ち時
 
 ## 状態
 
-2026年12月14日に起案して同日に着手し、現在はフェーズ1を進めている。
-[旧系列の評価関数の採否](archived/direct-screlu-evaluation.md)は確定しており、着手前に完了を待つ作業はない。
-次に、既存のテストで探索の係数が変わっても検査すべき条件を切り分ける。
+2026年12月14日に起案して同日に着手した。
+[旧系列の評価関数の採否](archived/direct-screlu-evaluation.md)は確定している。
+係数の既定値に依存していたテストを改め、変更前後で[事前対局](../measurements/direct-screlu-search-coefficients/direct-screlu-search-coefficients-smoke.md)を行った。
+20ペア（40局）で異常がなかったため、現在は開始手順を替えて短時間での選別を進めている。
 
 ## 目的
 

@@ -270,7 +270,7 @@ NNUEの世代反復は2026年11月25日に中断して閉じたので、2回目�
 ### 探索
 
 - [棋力向上の段階計画](plans/strength-stages.md)は、段階11（並列度、終盤処理）が未着手である。
-- [旧系列の評価関数でv2.6.0の探索係数を使う効果を測る計画](plans/direct-screlu-search-coefficients.md)は進行中である。[通常対局用の補正版](plans/archived/direct-screlu-evaluation.md)に評価関数を固定し、探索係数83項目をv2.6.0と同じ値に戻したときの棋力を測る。先に、係数の既定値にかかわらず後回しにした手を浅く読む手法（late move reductions）の適用条件を検査できるようにする。
+- [旧系列の評価関数でv2.6.0の探索係数を使う効果を測る計画](plans/direct-screlu-search-coefficients.md)は進行中である。[旧系列の比較で選んだ補正版](plans/archived/direct-screlu-evaluation.md)に評価関数を固定し、第3世代向けに調整した探索係数のうち83項目をv2.6.0と同じ値に戻して棋力を比べる。[事前対局（40局）](measurements/direct-screlu-search-coefficients/direct-screlu-search-coefficients-smoke.md)で異常がなかったため短時間での選別を進めており、通過すれば長時間で採否を判定する。
 
 ### 合法手生成と対局ハーネス
 
