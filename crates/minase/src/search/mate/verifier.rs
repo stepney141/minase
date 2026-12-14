@@ -47,7 +47,6 @@ pub(super) struct VerifyRequest<'a> {
     pub(super) max_ply: u32,
     pub(super) used_max_ply_cutoff: bool,
     pub(super) root_history_len: usize,
-    pub(super) collect_upper_bound_line: bool,
     pub(super) prefer_escaping_reply: bool,
     pub(super) root_witness: Option<Move>,
     pub(super) disproof_line: Option<DisproofLine<'a>>,
@@ -171,7 +170,7 @@ impl Failure {
 
 #[derive(Debug, PartialEq, Eq)]
 pub(super) struct Verified {
-    pub(super) moves: Vec<Move>,
+    pub(super) disproof_line: Vec<Move>,
     pub(super) height: u32,
     pub(super) upper_bound_line: Vec<Move>,
     pub(super) root_move: Option<Move>,
@@ -476,18 +475,11 @@ impl Frame {
         if returns_above { pass } else { None }
     }
 
-    fn reusable_child(
-        &self,
-        lookup: Lookup,
-        prefix: Option<usize>,
-        room: u32,
-        back_edge_enabled: bool,
-    ) -> Option<u32> {
+    fn reusable_child(&self, lookup: Lookup, room: u32, back_edge_enabled: bool) -> Option<u32> {
         lookup.remaining_plies().filter(|&plies| {
             !self.has_repeat_on_stack
                 && (back_edge_enabled || !self.has_key_overlap_on_stack)
                 && plies <= room
-                && prefix.is_none()
         })
     }
 
@@ -971,7 +963,6 @@ fn verify_tree(
         max_ply,
         used_max_ply_cutoff,
         root_history_len,
-        collect_upper_bound_line,
         prefer_escaping_reply,
         root_witness,
         disproof_line,
@@ -979,7 +970,6 @@ fn verify_tree(
     let proof = claim.advice_claim() == Claim::Proof;
     let bounded_disproof = claim == VerifyClaim::BoundedDisproof;
     let disproof_line = disproof_line.filter(|_| bounded_disproof);
-    let collect_upper_bound_line = proof && collect_upper_bound_line;
     let reuse_enabled = !bounded_disproof && reuse.can_record() && reuse_enabled(game);
     let back_edge_enabled = !bounded_disproof && back_edge_enabled(game, claim.advice_claim());
     let proof_back_edge_enabled = proof_back_edge_enabled(game, claim);
@@ -990,17 +980,15 @@ fn verify_tree(
         max_ply,
         root_history_len,
     };
-    let mut line = Vec::new();
+    let mut disproof_moves = Vec::new();
     let mut root = tree.frame(
         Box::new(game.clone()),
         None,
         true,
         used_max_ply_cutoff,
-        (disproof_line.is_some()
-            || (claim == VerifyClaim::UnboundedProof && !collect_upper_bound_line))
-            .then_some(0),
+        disproof_line.is_some().then_some(0),
     );
-    root.select_disproof_line_move(disproof_line, &line, max_ply, advice);
+    root.select_disproof_line_move(disproof_line, &disproof_moves, max_ply, advice);
     if prefer_escaping_reply
         && bounded_disproof
         && max_ply == 1
@@ -1071,9 +1059,7 @@ fn verify_tree(
                         frame.upper_bound = child.upper_bound;
                         frame.upper_bound.height = height;
                         frame.upper_bound_escaped = escaped;
-                        if collect_upper_bound_line {
-                            frame.upper_bound.reversed_prefix.push(mv);
-                        }
+                        frame.upper_bound.reversed_prefix.push(mv);
                     }
                 }
                 if ply == 1 && frame.one_suffices {
@@ -1161,17 +1147,12 @@ fn verify_tree(
                 continue;
             }
         }
-        let prefix = frame.line_prefix.filter(|_| {
-            frame.one_suffices
-                || if bounded_disproof {
-                    frame.selected_line_move == Some(mv)
-                } else {
-                    frame.cursor == 1
-                }
-        });
+        let prefix = frame
+            .line_prefix
+            .filter(|_| frame.one_suffices || frame.selected_line_move == Some(mv));
         if let Some(prefix) = prefix {
-            line.truncate(prefix);
-            line.push(mv);
+            disproof_moves.truncate(prefix);
+            disproof_moves.push(mv);
         }
         if let Some(mut verdict) = leaf {
             if matches!(verdict, Outcome::Incomplete(_)) && work.stop.load(Ordering::Relaxed) {
@@ -1189,13 +1170,15 @@ fn verify_tree(
             };
             if let Lookup::Match { next_move, .. } = lookup
                 && let Some(remaining_plies) =
-                    frame.reusable_child(lookup, prefix, tree.max_ply - ply, back_edge_enabled)
+                    frame.reusable_child(lookup, tree.max_ply - ply, back_edge_enabled)
             {
                 work.stats.reuses += 1;
                 let mut completion =
                     Completion::new(Outcome::Passed, Some(Pass::closed(remaining_plies)));
                 if proof {
                     completion.upper_bound.height = remaining_plies;
+                }
+                if proof && !frame.one_suffices {
                     completion.won_by_capture =
                         next_move.is_some_and(|mv| captures_last_royal(child.position(), mv));
                 }
@@ -1209,7 +1192,7 @@ fn verify_tree(
                 used_max_ply_cutoff,
                 prefix.map(|prefix| prefix + 1),
             );
-            next.select_disproof_line_move(disproof_line, &line, max_ply, advice);
+            next.select_disproof_line_move(disproof_line, &disproof_moves, max_ply, advice);
             next.inherit_path(frame, lookup, reuse_enabled && repeat);
             stack.push(next);
         }
@@ -1218,14 +1201,14 @@ fn verify_tree(
     match completion.outcome {
         Outcome::Passed => {
             let height = completion.upper_bound.height;
-            let upper_bound_line = if collect_upper_bound_line {
+            let upper_bound_line = if proof {
                 completion.upper_bound.checked_line(game, attacker, reuse)
             } else {
                 Some(Vec::new())
             };
             match upper_bound_line {
                 Some(upper_bound_line) => Verification::Passed(Verified {
-                    moves: line,
+                    disproof_line: disproof_moves,
                     height,
                     upper_bound_line,
                     root_move,

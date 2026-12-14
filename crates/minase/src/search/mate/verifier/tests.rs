@@ -170,18 +170,17 @@ fn unbounded_request(
         max_ply,
         used_max_ply_cutoff,
         root_history_len: game.repetition_key_history().len(),
-        collect_upper_bound_line: false,
         prefer_escaping_reply: false,
         root_witness,
         disproof_line: None,
     }
 }
 
-fn passed_line(result: &Verification) -> &[Move] {
+fn passed(result: &Verification) -> &Verified {
     let Verification::Passed(verified) = result else {
         panic!("expected verification to pass: {result:?}");
     };
-    &verified.moves
+    verified
 }
 struct Known<'a>(&'a [(Move, u32)]);
 
@@ -221,9 +220,9 @@ fn known_proofs_are_tried_by_height_and_a_rejected_shorter_proof_does_not_hide_a
                 &mut advice,
             ),
             Verification::Passed(Verified {
-                moves: vec![mate],
+                disproof_line: vec![],
                 height: 1,
-                upper_bound_line: vec![],
+                upper_bound_line: vec![mate],
                 root_move: Some(mate)
             })
         );
@@ -333,9 +332,9 @@ fn a_shorter_known_mate_is_replayed_before_an_earlier_generated_mate() {
             &mut Known(&[(earlier, 5), (later, 1)]),
         ),
         Verification::Passed(Verified {
-            moves: vec![later],
+            disproof_line: vec![],
             height: 1,
-            upper_bound_line: vec![],
+            upper_bound_line: vec![later],
             root_move: Some(later)
         })
     );
@@ -350,7 +349,8 @@ fn root_uses_its_witness_without_research_and_unadvised_terminal_mate_also_passe
     let mut work = ledger(&stop, 32);
     assert!(matches!(
         verify(&mut ReuseTable::default(), unbounded_request(&capture_end, Claim::Proof, 3, false, Some(witness)), &mut work, &mut Known(&[])),
-        Verification::Passed(Verified { moves, height: 3, .. }) if moves.len() == 3 && moves[0] == witness
+        Verification::Passed(Verified { upper_bound_line, height: 3, .. })
+            if upper_bound_line.len() == 3 && upper_bound_line[0] == witness
     ));
     let early = game(BOUNDARY, "L0,P0,R1,E2");
     let mut work = ledger(&stop, 32);
@@ -362,9 +362,9 @@ fn root_uses_its_witness_without_research_and_unadvised_terminal_mate_also_passe
             &mut Known(&[]),
         ),
         Verification::Passed(Verified {
-            moves: vec![mv(&early, "2c1c")],
+            disproof_line: vec![],
             height: 1,
-            upper_bound_line: vec![],
+            upper_bound_line: vec![mv(&early, "2c1c")],
             root_move: Some(mv(&early, "2c1c"))
         })
     );
@@ -476,7 +476,7 @@ fn disproof_research_runs_at_the_defending_node_and_only_replays_matching_legal_
                 &mut advice,
             ),
             Verification::Passed(Verified {
-                moves: vec![],
+                disproof_line: vec![],
                 height: 0,
                 upper_bound_line: vec![],
                 root_move: None
@@ -519,7 +519,7 @@ fn a_defender_escape_that_leaves_no_check_is_a_leaf_without_advice() {
             &mut Known(&[]),
         ),
         Verification::Passed(Verified {
-            moves: vec![],
+            disproof_line: vec![],
             height: 0,
             upper_bound_line: vec![],
             root_move: None
@@ -586,7 +586,8 @@ fn untried_root_witness_is_used_after_a_rejected_known_move() {
         );
         if passes {
             assert!(
-                matches!(result, Verification::Passed(Verified { moves, .. }) if moves.len() == 3 && moves[0] == mate)
+                matches!(result, Verification::Passed(Verified { upper_bound_line, .. })
+                    if upper_bound_line.len() == 3 && upper_bound_line[0] == mate)
             );
         } else {
             assert_eq!(
@@ -863,7 +864,7 @@ fn research_tries_a_new_reply_after_a_known_reply_fails() {
         }
         assert_eq!(work.stats.contradictions(), 1);
         if reply == Some(witness) {
-            assert!(passed_line(&result).is_empty());
+            assert!(passed(&result).disproof_line.is_empty());
             // One root check, two visits to refute the known reply, then three to verify the escape.
             assert_eq!(work.stats.verifier_positions(), 6);
         } else {
@@ -1076,7 +1077,10 @@ fn converging_proof_reuses_the_subtree_without_changing_the_line() {
     let mut table = ReuseTable::with_max_entries(128).unwrap();
     let (reused, count) =
         verify_with_records(&mut table, &game, Claim::Proof, 5, CONVERGENCE_ADVICE);
-    assert_eq!(passed_line(&reused), passed_line(&replayed));
+    assert_eq!(
+        passed(&reused).upper_bound_line,
+        passed(&replayed).upper_bound_line
+    );
     assert!(count >= 1, "{reused:?}");
     assert_eq!(record_at(&table, &game), Lookup::Miss);
     assert_eq!(
@@ -1171,7 +1175,7 @@ fn article_21_3_r1_repeated_reply_distinguishes_eleven_from_twelve_reversible_pl
                     reason: WinReason::Mate,
                 })
             );
-            assert_eq!(passed_line(&result), vec![check]);
+            assert_eq!(passed(&result).upper_bound_line, [check]);
         }
         assert_eq!(reuses, 0);
     }
@@ -1236,8 +1240,8 @@ fn proof_tree(game: &Game) -> Tree {
     }
 }
 
-fn proof_frame(game: &Game, prefix: Option<usize>) -> Frame {
-    proof_tree(game).frame(Box::new(game.clone()), None, true, false, prefix)
+fn proof_frame(game: &Game) -> Frame {
+    proof_tree(game).frame(Box::new(game.clone()), None, true, false, None)
 }
 
 fn record_at(table: &ReuseTable, game: &Game) -> Lookup {
@@ -1362,17 +1366,17 @@ fn a_colliding_key_blocks_reuse_below_the_frame_that_was_pushed() {
     let game = game(&format!("{CONVERGENCE} b - 1"), "L0,P0,R1,E1,E2");
     let checked = played(game.clone(), &["3d1d"]);
     let child = played(checked.clone(), &["1a2a"]);
-    let root = proof_frame(&game, Some(0));
+    let root = proof_frame(&game);
     let mut table = ReuseTable::with_max_entries(2).unwrap();
     table.insert(search_key(checked.position()), game.position(), 4, None);
     table.insert(search_key(child.position()), child.position(), 3, None);
     let checked_record = record_at(&table, &checked);
     assert_eq!(checked_record, Lookup::KeyCollision);
-    assert_eq!(root.reusable_child(checked_record, None, 4, false), None);
-    let mut frame = proof_frame(&checked, Some(1));
+    assert_eq!(root.reusable_child(checked_record, 4, false), None);
+    let mut frame = proof_frame(&checked);
     frame.inherit_path(&root, checked_record, false);
     assert_eq!(
-        frame.reusable_child(record_at(&table, &child), None, 3, false),
+        frame.reusable_child(record_at(&table, &child), 3, false),
         None
     );
 }
@@ -1385,12 +1389,16 @@ fn a_rejected_first_witness_does_not_truncate_the_replacement_mate_line() {
     let mut table = ReuseTable::with_max_entries(16).unwrap();
     let bad = mv(&game, "3b2a");
     let good = mv(&game, "2c1c");
-    let Verification::Passed(Verified { moves: line, .. }) = verify(
+    let Verification::Passed(Verified {
+        upper_bound_line: line,
+        ..
+    }) = verify(
         &mut table,
         unbounded_request(&game, Claim::Proof, 3, false, Some(good)),
         &mut work,
         &mut Known(&[(bad, 1)]),
-    ) else {
+    )
+    else {
         panic!("replacement witness must prove mate");
     };
     assert!(work.stats.contradictions() > 0);
@@ -1580,160 +1588,56 @@ fn a_terminal_capture_record_fits_at_its_exact_remaining_depth() {
 }
 
 #[test]
-fn a_later_mate_line_replays_a_record_and_all_of_its_replies() {
-    replay_mate_line(false);
-}
-
-#[test]
-fn a_parent_uses_the_height_saved_before_its_child_replayed_a_shorter_mate() {
-    replay_mate_line(true);
-}
-
-fn replay_mate_line(long_first: bool) {
-    // The first checking rook move is tried before the lion check. Black
-    // restores the rook while exploring that first branch, then checks
-    // with the same lion move from a different king position.
-    let rank_h = if long_first { "5RR5" } else { "6R5" };
-    let root = game(
-        &format!("8k3/12/12/9R1N/6B5/12/12/{rank_h}/12/12/12/K11 b - 1"),
-        "L0,P0,R1,E1,E2",
+fn article_31_r1_unbounded_proof_restores_the_longest_line_through_a_reused_subtree() {
+    let codes = "L0,P0,R1,E0,E1";
+    let first = game(BOUNDARY, codes);
+    let later = game("11k/9KI1/9R2/12/12/12/12/12/12/12/12/12 b - 1", codes);
+    let defender = played(first.clone(), &["2c1c"]);
+    assert_eq!(
+        defender.position(),
+        played(later.clone(), &["3c1c"]).position()
     );
-    let first = played(
-        root.clone(),
-        &["3d4d", "4a3a", "4d3d", "3a4b", "1d2b", "4b5b"],
-    );
-    let line = played(root.clone(), &["1d2b", "4a5b"]);
-    assert_eq!(first.position(), line.position());
-    let below = played(line.clone(), &["2b4c"]);
-    let y = below.legal_moves()[1];
-    let mut descendant = below;
-    assert_eq!(descendant.play(y), Ok(GameStatus::Ongoing));
 
-    struct AfterFirst<'a> {
-        root: &'a Position,
-        convergence: &'a Position,
-        convergence_visits: usize,
-        long_first: bool,
-        left_root: bool,
-    }
+    // The first reply ends the game immediately; staying on the first file forces another ply.
+    assert_reply_order(&defender, &["1a2b", "1a1b", "1a2a"]);
+    assert_black_win(&mut defender.clone(), "1a2b", WinReason::PieceExhaustion);
+    let reply = mv(&defender, "1a1b");
+    let mut child = played(defender.clone(), &["1a1b"]);
+    let capture = mv(&child, "1c1b");
+    assert_black_win(&mut child, "1c1b", WinReason::RoyalCapture);
 
-    impl Advice for AfterFirst<'_> {
-        fn lookup(&mut self, position: &Position, candidate: Move, _: u32) -> Option<(Claim, u32)> {
-            if position == self.root {
-                if self.left_root {
-                    return None;
-                }
-                return Script(&[("3d4d", 1), ("1d2b", 2)], Claim::Proof)
-                    .advice_for(position, candidate);
-            }
-            self.left_root = true;
-            let watched = if self.long_first { "6h5h" } else { "2b4c" };
-            if position == self.convergence && usi::parse(position, watched).ok() == Some(candidate)
-            {
-                self.convergence_visits += 1;
-                if self.long_first && self.convergence_visits == 1 {
-                    return Some((Claim::Proof, 1));
-                }
-            }
-            Script(
-                &[("4d3d", 1), ("1d2b", 2), ("1d3b", 3), ("2b4c", 4)],
-                Claim::Proof,
-            )
-            .advice_for(position, candidate)
-        }
-
-        fn research(
-            &mut self,
-            _: Research<'_>,
-            _: &mut Work<'_, '_, '_>,
-        ) -> Option<(Claim, Option<Move>, bool)> {
-            None
-        }
-    }
-
-    let mut table = ReuseTable::with_max_entries(128).unwrap();
     let stop = AtomicBool::new(false);
-    let mut work = ledger(&stop, 2_000);
-    let mut advice = AfterFirst {
-        root: root.position(),
-        left_root: false,
-        convergence: line.position(),
-        convergence_visits: 0,
-        long_first,
-    };
-    let result = verify(
+    let mut table = ReuseTable::with_max_entries(8).unwrap();
+    let mut work = ledger(&stop, 8);
+    let check = mv(&first, "2c1c");
+    let initial = verify(
         &mut table,
-        unbounded_request(
-            &root,
-            Claim::Proof,
-            if long_first { 11 } else { 9 },
-            false,
-            None,
-        ),
+        unbounded_request(&first, Claim::Proof, 3, false, Some(check)),
         &mut work,
-        &mut advice,
+        &mut Known(&[]),
     );
-    let Verification::Passed(Verified { moves, height, .. }) = result else {
-        panic!("the lion check should prove mate: {result:?}");
-    };
-    assert_eq!(moves.first(), Some(&mv(&root, "1d2b")));
-    assert_eq!(moves.len(), 5);
-    assert_eq!(moves[2], mv(&line, "2b4c"));
-    assert_eq!(advice.convergence_visits, 2);
-    if long_first {
-        let white_parent = played(root.clone(), &["1d2b"]);
-        assert_eq!(record_at(&table, &line).remaining_plies(), Some(5));
-        assert_eq!(height, 5);
-        assert_eq!(record_at(&table, &white_parent).remaining_plies(), Some(6));
-        let independent_path = played(root.clone(), &["12l11l", "4a5a", "11l12l", "5a4a", "1d2b"]);
-        assert_eq!(independent_path.position(), white_parent.position());
-        let recorded = UpperBound {
-            height: 6,
-            reversed_prefix: Vec::new(),
+    assert_eq!(passed(&initial).upper_bound_line, [check, reply, capture]);
+    assert_eq!(
+        record_at(&table, &defender),
+        Lookup::Match {
+            remaining_plies: 2,
+            next_move: Some(reply),
         }
-        .checked_line(&independent_path, Color::Black, &table)
-        .expect("the parent's record must still follow the longer recorded child");
-        assert_eq!(recorded[0], mv(&white_parent, "4a5b"));
-        assert_eq!(recorded[1], mv(&line, "6h5h"));
+    );
 
-        // Without the legacy line prefix, the same proof can skip the
-        // convergence. The selected line must use the longer saved witness.
-        let mut work = ledger(&stop, 2_000);
-        advice.left_root = false;
-        advice.convergence_visits = 0;
-        let collected = verify(
-            &mut table,
-            bounded_request(&root, Color::Black, VerifyClaim::BoundedProof, 11),
-            &mut work,
-            &mut advice,
-        );
-        let Verification::Passed(collected) = collected else {
-            panic!("{collected:?}");
-        };
-        assert_upper_bound(&root, &collected, Color::Black, 7);
-        assert_eq!(collected.upper_bound_line[0], mv(&root, "1d2b"));
-        assert_eq!(&collected.upper_bound_line[1..], recorded);
-        assert_eq!(advice.convergence_visits, 1);
-        assert!(work.stats.reuses() >= 1);
-    } else {
-        assert_eq!(record_at(&table, &line).remaining_plies(), Some(3));
-        assert_eq!(record_at(&table, &descendant).remaining_plies(), Some(1));
-        // The two attempts also have transpositions elsewhere. None of
-        // the later replay's replies under the recorded convergence may
-        // add to those 16 reuses.
-        assert_eq!(work.stats.reuses(), 16);
-    }
-    let mut replay = root;
-    for mv in moves {
-        replay.play(mv).unwrap();
-    }
-    assert!(matches!(
-        replay.status(),
-        GameStatus::Finished(GameResult::Win {
-            winner: Color::Black,
-            ..
-        })
-    ));
+    // One visit covers the entry check, but not a reply. The line must follow saved moves.
+    let mut work = ledger(&stop, 1);
+    let check = mv(&later, "3c1c");
+    let reused = verify_tree(
+        &mut table,
+        unbounded_request(&later, Claim::Proof, 3, false, Some(check)),
+        &mut work,
+        &mut Known(&[]),
+    );
+    let reused = passed(&reused);
+    assert_upper_bound(&later, reused, Color::Black, 3);
+    assert_eq!(reused.upper_bound_line, [check, reply, capture]);
+    assert_eq!(work.stats.reuses(), 1);
 }
 
 #[test]
@@ -1800,7 +1704,7 @@ fn an_ongoing_no_check_record_needs_the_extra_ply_when_reused() {
                 returned_king: next_turn.position(),
             },
         );
-        assert!(passed_line(&result).is_empty());
+        assert!(passed(&result).disproof_line.is_empty());
         assert_eq!(record_at(&table, &first).remaining_plies(), Some(2));
         assert_eq!(record_at(&table, &no_check), Lookup::Miss);
         assert_eq!(work.stats.reuses(), u64::from(cap == 7));
@@ -2105,7 +2009,6 @@ fn bounded_request(
         max_ply,
         used_max_ply_cutoff: true,
         root_history_len: game.repetition_key_history().len(),
-        collect_upper_bound_line: claim == VerifyClaim::BoundedProof,
         prefer_escaping_reply: false,
         root_witness: None,
         disproof_line: None,
@@ -2263,7 +2166,7 @@ fn articles_21_and_22_disproof_line_replaces_a_longer_rejected_or_incomplete_rep
             },
             &mut advice,
         );
-        assert_eq!(passed_line(&result), [escape]);
+        assert_eq!(passed(&result).disproof_line, [escape]);
         assert!(
             matches!(result, Verification::Passed(Verified { root_move: Some(mv), .. }) if mv == escape)
         );
@@ -2299,7 +2202,7 @@ fn disproof_line_records_a_direct_reply_that_leaves_no_check() {
         },
         &mut Script(&[], Claim::Disproof),
     );
-    assert_eq!(passed_line(&result), [check, escape]);
+    assert_eq!(passed(&result).disproof_line, [check, escape]);
 }
 
 #[test]
@@ -2332,7 +2235,7 @@ fn disproof_line_records_a_researched_reply_that_direct_replay_would_defer() {
             },
         );
         if researched {
-            assert_eq!(passed_line(&result), [check, reply]);
+            assert_eq!(passed(&result).disproof_line, [check, reply]);
         } else {
             assert!(
                 matches!(
@@ -2394,7 +2297,7 @@ fn disproof_line_keeps_only_the_selected_root_check_among_replayed_siblings() {
             research: |_: Research<'_>| panic!("every checked position has an advised reply"),
         },
     );
-    assert_eq!(passed_line(&result), [selected, replies[1]]);
+    assert_eq!(passed(&result).disproof_line, [selected, replies[1]]);
 }
 
 #[test]
@@ -2452,7 +2355,7 @@ fn disproof_line_uses_the_shallowest_proof_in_generation_order_only_above_two_pl
             research: |_: Research<'_>| panic!("every checked position has an advised reply"),
         },
     );
-    assert_eq!(passed_line(&result), [reply, selected, replies[1]]);
+    assert_eq!(passed(&result).disproof_line, [reply, selected, replies[1]]);
     assert_eq!(marker_lookups, checks);
     assert_eq!(sibling_lookups, checks);
 
@@ -2471,7 +2374,7 @@ fn disproof_line_uses_the_shallowest_proof_in_generation_order_only_above_two_pl
             research: |_: Research<'_>| None,
         },
     );
-    assert_eq!(passed_line(&result), [reply]);
+    assert_eq!(passed(&result).disproof_line, [reply]);
 }
 
 #[test]
@@ -2525,11 +2428,11 @@ fn disproof_line_uses_the_upper_bound_only_with_a_matching_prefix_and_no_proof()
             let mut child = attacking.clone();
             assert_eq!(child.play(marker), Ok(GameStatus::Ongoing));
             assert_eq!(
-                passed_line(&result),
+                passed(&result).disproof_line,
                 [check, reply, marker, safe_reply(&child)]
             );
         } else {
-            assert_eq!(passed_line(&result), [check, reply]);
+            assert_eq!(passed(&result).disproof_line, [check, reply]);
         }
     }
 }
@@ -2576,9 +2479,12 @@ fn recording_a_disproof_line_does_not_change_the_verdict_or_root_reply() {
         };
         assert_eq!(verified.root_move, Some(reply));
         if request.is_some() {
-            assert_eq!(verified.moves, [reply, marker, safe_reply(&checked)]);
+            assert_eq!(
+                verified.disproof_line,
+                [reply, marker, safe_reply(&checked)]
+            );
         } else {
-            assert!(verified.moves.is_empty());
+            assert!(verified.disproof_line.is_empty());
         }
     }
 }
@@ -2604,7 +2510,7 @@ fn bounded_proof_ignores_a_disproof_line_request() {
     };
     assert_eq!(verified.root_move, Some(mate));
     assert_eq!(verified.upper_bound_line, [mate]);
-    assert!(verified.moves.is_empty());
+    assert!(verified.disproof_line.is_empty());
 }
 
 #[test]
@@ -3037,6 +2943,7 @@ fn escape_entries() -> [(Game, &'static str); 2] {
 fn article_31_r1_reused_defender_suffix_restores_the_escape() {
     let [(first, first_check), (later, later_check)] = escape_entries();
     let defender = played(first.clone(), &[first_check]);
+    assert_reply_order(&defender, &["1b2c", "1b1c", "1b2a", "1b1a"]);
     assert_eq!(
         defender.position(),
         played(later.clone(), &[later_check]).position()
@@ -3109,6 +3016,7 @@ fn article_31_r1_reused_attacking_children_distinguish_mate_from_capture() {
 fn article_31_r1_escape_tie_compares_replayed_and_saved_heights_independently() {
     let [(first, first_check), (later, later_check)] = escape_entries();
     let defender = played(first.clone(), &[first_check]);
+    assert_reply_order(&defender, &["1b2c", "1b1c", "1b2a", "1b1a"]);
     let first_escape = played(defender.clone(), &["1b2a"]);
     let second_escape = played(defender.clone(), &["1b1a"]);
     let stop = AtomicBool::new(false);
@@ -3565,7 +3473,7 @@ fn article_31_r1_return_at_the_ply_limit_does_not_close_the_disproof() {
             Verification::Incomplete(Failure::new(MateReason::MaxPly, root.position()))
         } else {
             Verification::Passed(Verified {
-                moves: vec![],
+                disproof_line: vec![],
                 height: 0,
                 upper_bound_line: vec![],
                 root_move: None,
@@ -3767,9 +3675,9 @@ fn article_31_a_return_above_the_frame_is_not_a_disproof_from_another_path() {
     assert_eq!(dependence.min_return_depth, Some(2));
     assert_eq!(dependence.remaining_plies, 2);
     assert_eq!(record_at(&table, &other_b), Lookup::Miss);
-    let parent = proof_frame(&other_parent, None);
+    let parent = proof_frame(&other_parent);
     assert_eq!(
-        parent.reusable_child(record_at(&table, &other_b), None, 3, true),
+        parent.reusable_child(record_at(&table, &other_b), 3, true),
         None
     );
 }
@@ -3897,8 +3805,8 @@ fn article_31_a_cycle_closed_at_the_frame_can_be_recorded_and_reused() {
     let lookup = record_at(&table, &returned);
     let mut later_parent = frames.pop().unwrap();
     later_parent.has_key_overlap_on_stack = true;
-    assert_eq!(later_parent.reusable_child(lookup, None, 4, true), None);
-    assert_eq!(later_parent.reusable_child(lookup, None, 5, true), Some(5));
+    assert_eq!(later_parent.reusable_child(lookup, 4, true), None);
+    assert_eq!(later_parent.reusable_child(lookup, 5, true), Some(5));
 }
 
 #[test]
@@ -3999,7 +3907,7 @@ fn article_31_a_key_collision_is_not_a_return_and_repeated_frames_disable_record
     let mut table = ReuseTable::with_max_entries(2).unwrap();
     table.insert(search_key(child.position()), child.position(), 2, None);
     assert_eq!(
-        frame.reusable_child(record_at(&table, &child), None, 3, true),
+        frame.reusable_child(record_at(&table, &child), 3, true),
         None
     );
     assert!(frame.pass_record(&mut table, 2, true).is_none());

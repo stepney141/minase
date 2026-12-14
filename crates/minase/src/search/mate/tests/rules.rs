@@ -30,7 +30,6 @@ fn request(
         max_ply,
         used_max_ply_cutoff: cutoff,
         root_history_len: game.repetition_key_history().len(),
-        collect_upper_bound_line: false,
         prefer_escaping_reply: false,
         root_witness,
         disproof_line: None,
@@ -119,11 +118,14 @@ fn reference(game: &Game, max_ply: u32) -> Reference {
     search(game, NonZeroU32::new(max_ply).unwrap()).unwrap().0
 }
 
-fn assert_line(game: &Game, line: &[Move], result: GameResult) -> Vec<String> {
+fn proved(game: &Game, max_ply: u32, result: GameResult) -> Vec<String> {
+    let Reference::Proved(line) = reference(game, max_ply) else {
+        panic!("reference search did not find the forced win");
+    };
     let mut replay = game.clone();
     let mut text = Vec::new();
     let attacker = game.position().side_to_move();
-    for &mv in line {
+    for mv in line {
         if replay.position().side_to_move() != attacker {
             assert_eq!(mv, replay.legal_moves()[0]);
         }
@@ -134,11 +136,32 @@ fn assert_line(game: &Game, line: &[Move], result: GameResult) -> Vec<String> {
     text
 }
 
-fn proved(game: &Game, max_ply: u32, result: GameResult) -> Vec<String> {
-    let Reference::Proved(line) = reference(game, max_ply) else {
-        panic!("reference search did not find the forced win");
-    };
-    assert_line(game, &line, result)
+fn assert_upper_bound_line(game: &Game, line: &[Move], result: GameResult) -> Vec<String> {
+    let mut replay = game.clone();
+    let mut text = Vec::with_capacity(line.len());
+    let attacker = game.position().side_to_move();
+    assert!(!line.is_empty());
+    for (ply, &mv) in line.iter().enumerate() {
+        if ply + 2 == line.len() && result == win(attacker, WinReason::RoyalCapture) {
+            assert_ne!(replay.position().side_to_move(), attacker);
+            let escape = replay.legal_moves().into_iter().find(|&reply| {
+                let mut child = replay.clone();
+                child.play(reply).unwrap() == GameStatus::Ongoing && !child.can_capture_last_royal()
+            });
+            assert_eq!(
+                escape, None,
+                "the defender could have escaped immediate capture"
+            );
+        }
+        text.push(usi::text_generated(replay.position(), mv));
+        let expected = if ply + 1 == line.len() {
+            GameStatus::Finished(result)
+        } else {
+            GameStatus::Ongoing
+        };
+        assert_eq!(replay.play(mv), Ok(expected), "{text:?}");
+    }
+    text
 }
 
 fn disproved(game: &Game, max_ply: u32) {
@@ -176,7 +199,9 @@ fn solver_mate(game: &Game, max_ply: u32, result: GameResult) -> Vec<String> {
     assert_eq!(solved.verified_status(), MateStatus::Mate, "{solved:?}");
     assert_eq!(solved.reason(), None);
     assert_eq!(solved.failure_key(), None);
-    assert_line(game, solved.moves(), result)
+    assert_eq!(solved.upper_bound_moves(), Some(solved.moves()));
+    assert_eq!(solved.upper_bound(), Some(solved.moves().len() as u32));
+    assert_upper_bound_line(game, solved.moves(), result)
 }
 
 fn solver_unknown(
@@ -499,6 +524,34 @@ fn article_21_3_and_32_e1_mate_and_capture_at_the_ply_boundary() {
 }
 
 #[test]
+fn articles_8_and_21_any_upper_bound_prefers_an_escape_over_royal_capture() {
+    let game = game("11k/12/12/9RQ1/12/12/12/12/12/12/12/12 b - 1", E2);
+    let mut checked = game.clone();
+    assert_eq!(play(&mut checked, "2d1c"), GameStatus::Ongoing);
+    let capture_reply = mv(&checked, "1a2b");
+    let escape_reply = mv(&checked, "1a2a");
+    let replies = checked.legal_moves();
+    assert!(
+        replies.iter().position(|&mv| mv == capture_reply).unwrap()
+            < replies.iter().position(|&mv| mv == escape_reply).unwrap()
+    );
+    let mut ignored = checked.clone();
+    assert_eq!(ignored.play(capture_reply), Ok(GameStatus::Ongoing));
+    assert_eq!(
+        play(&mut ignored, "1c2b"),
+        GameStatus::Finished(win(BLACK, WinReason::RoyalCapture))
+    );
+    assert_eq!(checked.play(escape_reply), Ok(GameStatus::Ongoing));
+    assert!(!checked.can_capture_last_royal());
+    let mate = win(BLACK, WinReason::Mate);
+    assert_eq!(play(&mut checked, "3d3a"), GameStatus::Finished(mate));
+
+    // The core still needs room for two more plies to prove the final check
+    // wins by royal capture; the referee adjudicates mate on the check itself.
+    assert_eq!(solver_mate(&game, 5, mate), ["2d1c", "1a2a", "3d3a"]);
+}
+
+#[test]
 fn article_22_1_a_defending_move_can_end_the_proof_line() {
     let game = game(BOUNDARY, "L0,P0,R1,E0,E1");
     let mut checked = game.clone();
@@ -509,8 +562,8 @@ fn article_22_1_a_defending_move_can_end_the_proof_line() {
         Ok(GameStatus::Finished(win(BLACK, WinReason::PieceExhaustion)))
     );
     assert_eq!(
-        solver_mate(&game, 3, win(BLACK, WinReason::PieceExhaustion)),
-        ["2c1c", "1a2b"]
+        solver_mate(&game, 3, win(BLACK, WinReason::RoyalCapture)).len(),
+        3
     );
 
     // Here 1l1k captures the lance and 1l2k captures the bishop. Either way the
@@ -519,10 +572,31 @@ fn article_22_1_a_defending_move_can_end_the_proof_line() {
         "K11/12/12/12/12/12/12/12/12/9B2/10pL/10pk b - 1",
         "L0,P0,R1,E0,E1",
     );
-    let line = proved(&forced, 2, win(BLACK, WinReason::PieceExhaustion));
+    let exhaustion = win(BLACK, WinReason::PieceExhaustion);
+    let line = proved(&forced, 2, exhaustion);
     assert_eq!(line.len(), 2);
     assert_eq!(line[0], "3j2k");
     assert!(["1l1k", "1l2k"].contains(&line[1].as_str()));
+
+    // With Black's king on 2j, either reply would allow a royal capture on ply 3
+    // without exhaustion. A silver replaces the lance to remove its promotion check.
+    let solver_forced = self::game(
+        "12/12/12/12/12/12/12/12/12/9BK1/10pS/10pk b - 1",
+        "L0,P0,R1,E0,E1",
+    );
+    let mut checked = solver_forced.clone();
+    assert_eq!(play(&mut checked, "3j2k"), GameStatus::Ongoing);
+    let replies = checked.legal_moves();
+    assert_eq!(replies.len(), 2);
+    for reply in replies {
+        assert_eq!(
+            checked.clone().play(reply),
+            Ok(GameStatus::Finished(exhaustion))
+        );
+    }
+    let line = solver_mate(&solver_forced, 3, exhaustion);
+    assert_eq!(line.len(), 2);
+    assert_eq!(line[0], "3j2k");
 }
 
 #[test]
@@ -966,10 +1040,10 @@ fn a_last_budgeted_terminal_visit_is_kept_but_the_next_child_is_not_started() {
             &mut EmptyAdvice,
         ),
         Verification::Passed(Verified {
-            moves: vec![capture],
+            disproof_line: vec![],
             height: 1,
             root_move: Some(capture),
-            upper_bound_line: vec![]
+            upper_bound_line: vec![capture]
         })
     );
     assert_eq!(ledger.stats.verifier_positions(), 1);
@@ -1123,7 +1197,8 @@ fn an_incomplete_advised_check_does_not_prevent_a_later_proof() {
         &mut table,
     );
     assert!(
-        matches!(result, Verification::Passed(Verified { moves, .. }) if moves == [mv(&game, "2c1c")])
+        matches!(result, Verification::Passed(Verified { upper_bound_line, .. })
+            if upper_bound_line == [mv(&game, "2c1c")])
     );
     assert_eq!(ledger.stats.verifier_positions(), 2);
     assert_eq!(ledger.stats.contradictions(), 0);
