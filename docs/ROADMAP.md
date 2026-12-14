@@ -176,7 +176,7 @@
 | 詰み探索の本手順の復元で不詰の再検証を省く | [plans/archived/mate-search-line-from-disproof.md](plans/archived/mate-search-line-from-disproof.md) | 完了（採用） | 2026年12月13日 |
 | 旧系列の評価関数2種を現行の探索で比べる | [plans/archived/direct-screlu-evaluation.md](plans/archived/direct-screlu-evaluation.md) | 完了（一部不採用） | 2026年12月14日 |
 | 数千手の詰め中将棋を既定の置換表で解く詰み探索の改良 | [plans/archived/mate-search-long-mates.md](plans/archived/mate-search-long-mates.md) | 完了（採用） | 2026年12月14日 |
-| 旧系列の評価関数でv2.6.0の探索係数を使う効果を測る | [plans/direct-screlu-search-coefficients.md](plans/direct-screlu-search-coefficients.md) | 進行中 | |
+| 旧系列の評価関数でv2.6.0の探索係数を使う効果を測る | [plans/archived/direct-screlu-search-coefficients.md](plans/archived/direct-screlu-search-coefficients.md) | 完了（採用） | 2026年12月15日 |
 
 ## 現在地
 
@@ -270,7 +270,6 @@ NNUEの世代反復は2026年11月25日に中断して閉じたので、2回目�
 ### 探索
 
 - [棋力向上の段階計画](plans/strength-stages.md)は、段階11（並列度、終盤処理）が未着手である。
-- [旧系列の評価関数でv2.6.0の探索係数を使う効果を測る計画](plans/direct-screlu-search-coefficients.md)は進行中である。[旧系列の評価関数の比較で選んだ補正版](plans/archived/direct-screlu-evaluation.md)に評価関数を固定し、第3世代向けに調整した探索係数のうち83項目をv2.6.0と同じ値に戻す前後で棋力を比べる。[事前対局（40局）](measurements/direct-screlu-search-coefficients/direct-screlu-search-coefficients-smoke.md)で異常はなく、[短時間での選別](measurements/direct-screlu-search-coefficients/direct-screlu-search-coefficients-stc.md)も通過したため、長時間の対局で採否を判定している。
 
 ### 合法手生成と対局ハーネス
 

@@ -2,7 +2,7 @@
 
 ## 目的
 
-[探索係数を比べる計画](../../plans/direct-screlu-search-coefficients.md)に従い、探索係数83項目をv2.6.0の値に戻した候補について、[事前対局](direct-screlu-search-coefficients-smoke.md)に続いて短時間の対局（short time control、STC）を行った。
+[探索係数を比べる計画](../../plans/archived/direct-screlu-search-coefficients.md)に従い、探索係数83項目をv2.6.0の値に戻した候補について、[事前対局](direct-screlu-search-coefficients-smoke.md)に続いて短時間の対局（short time control、STC）を行った。
 この結果をもとに、長時間の検定へ進めるかを判定した。
 
 ## コマンドライン

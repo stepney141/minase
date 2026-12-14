@@ -3,7 +3,7 @@
 ## 目的
 
 [旧系列の評価関数を選んだ対局](../direct-screlu-evaluation/direct-screlu-evaluation-corrected-ltc.md)にはminase 3.4.0に旧系列の重みを読み込む機能を加えた実行ファイルを使った。
-その後、[探索係数を比べる作業ブランチ](../../plans/direct-screlu-search-coefficients.md)に[詰み探索を変更したminase 3.5.0](../../../CHANGELOG.md)を取り込んだ。
+その後、[探索係数を比べる作業ブランチ](../../plans/archived/direct-screlu-search-coefficients.md)に[詰み探索を変更したminase 3.5.0](../../../CHANGELOG.md)を取り込んだ。
 係数を変える前の通常探索（αβ探索）に、この版の違いが影響していないかを調べた。
 
 ## コマンドライン

@@ -151,4 +151,4 @@ taskset -c 16 python3 -I "$src/responses.py" "$b" "$g" "$c" "$d/replay.jsonl" > 
 ただし、同じ駒を取って成らない手を読んでも同じ結果になった。
 また、後から評価し直すと元の手の方がよい例もあった。
 すべての成る手をSEEの下限による枝刈りから除く根拠は得られなかった。
-[探索係数の比較](../../plans/direct-screlu-search-coefficients.md)では、枝刈りを適用する手の種類を変えない。
+[探索係数の比較](../../plans/archived/direct-screlu-search-coefficients.md)では、枝刈りを適用する手の種類を変えない。
