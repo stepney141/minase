@@ -96,7 +96,7 @@
 // docs/adr/solve-check-only-mates-up-to-two-defending-royals-by-df-pn-with-threshold-margins.md
 // docs/adr/look-up-mate-core-path-repetitions-in-an-identity-hashed-table.md
 // docs/adr/use-a-four-way-16-byte-generational-mate-transposition-table-with-subtree-heights-and-14-bit-remaining-plies.md
-// docs/adr/verify-mate-trees-in-height-order-with-single-node-research-and-r1-subtree-reuse.md
+// docs/adr/verify-mate-trees-in-height-order-and-collect-escaping-preferred-upper-bound-lines-with-r1-subtree-reuse.md
 // docs/adr/close-back-edges-in-r1-root-only-disproof-verification-with-return-depth-bounds.md
 // docs/adr/skip-returning-known-proof-candidates-in-r1-root-only-unbounded-proof-verification.md
 // docs/adr/expose-iterative-mate-search-up-to-8192-plies-across-native-and-wasm-usi-behind-isready.md
