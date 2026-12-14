@@ -267,11 +267,11 @@ fn mate_cook_output_preserves_the_status_and_formats_the_divergence_from_the_bra
         ),
         (
             MateCook::Unknown {
-                limit: 258,
+                limit: 8194,
                 final_move_counted: false,
                 reason: MateReason::MaxPly,
             },
-            "info string mate-cook status=unknown limit=258 final_move=skipped reason=max_ply",
+            "info string mate-cook status=unknown limit=8194 final_move=skipped reason=max_ply",
         ),
         (
             MateCook::Unstarted(MateReason::NodeBudget),
@@ -1195,6 +1195,7 @@ fn mate_table_creation_failure_has_only_the_allocation_error_key() {
     else {
         panic!("prepared game should accept the request");
     };
+    assert_eq!(request.max_ply.get(), crate::search::mate::MAX_PLY);
     let error = MateSolver::new(usize::MAX).err().unwrap();
     assert_eq!(error, MateSolverError::SizeOverflow);
     protocol

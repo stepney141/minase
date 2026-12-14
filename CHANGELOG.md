@@ -1,3 +1,24 @@
+## v3.5.0 (2026-12-13)
+
+minase 3.5.0 extends mate search to multi-thousand-ply problems and speeds up principal-line restoration: `go mate` and `MateSolver` raise the maximum mate search depth from 256 to 8,192 plies, look up df-pn path repetitions in a hash table, skip known proof candidates that return to an ancestor position under root-only R1 unbounded proof verification, and make the 16-byte mate transposition table 4-way set-associative.
+With the default 256 MiB table, `go mate` solves the 3,257-ply mate problem "Matenro" in about 21.5 seconds (and within 10 million visits down to 16 MiB), while reusing defender replies recorded during bounded disproof verification raises restored principal lines on the 121-problem set (5 minutes each) from 115 to 120.
+Alpha-beta search, PV-MCTS, and evaluation are unchanged, and the fixed-position `bench` gives the same search results as 3.4.0.
+
+### Features
+
+- **search:** Record disproof lines during bounded mate disproof verification
+- **search:** Restore principal mate lines from recorded disproof replies
+- **search:** Raise mate search ply limit to 8,192
+- **search:** Make mate transposition table 4-way set-associative
+
+### Bug fixes
+
+- **search:** Skip returning known proof candidates in R1 root-only verification
+
+### Performance
+
+- **search:** Look up df-pn path repetitions in a hash table
+
 ## v3.4.0 (2026-12-12)
 
 minase 3.4.0 adds a mate search: `go mate` now runs a check-only df-pn search and answers `checkmate` only after an independent verifier has replayed the result, instead of answering `checkmate notimplemented`.

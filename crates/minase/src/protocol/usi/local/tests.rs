@@ -911,7 +911,7 @@ fn local_mate_yields_from_a_deep_search_and_reports_stop_once() {
         panic!("expected one host yield, got {:?}", host.plies);
     };
     assert!(
-        (8..=crate::search::MAX_PLY).contains(ply),
+        (8..=crate::search::mate::MAX_PLY).contains(ply),
         "yield ply={ply}"
     );
 }
@@ -986,7 +986,10 @@ fn search_poll_passes_the_maximum_ply_to_the_host_without_truncation() {
     let mut output = io::sink();
     let mut callbacks = SearchCallbacks::new(&mut protocol, &mut output, &clock, 0, Duration::ZERO);
 
-    callbacks.poll(crate::search::MAX_PLY);
+    let plies = [crate::search::MAX_PLY, 257, crate::search::mate::MAX_PLY];
+    for ply in plies {
+        callbacks.poll(ply);
+    }
 
-    assert_eq!(host.0.lock().unwrap().plies, [crate::search::MAX_PLY]);
+    assert_eq!(host.0.lock().unwrap().plies, plies);
 }

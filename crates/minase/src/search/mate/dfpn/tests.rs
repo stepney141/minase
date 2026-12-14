@@ -8,6 +8,67 @@ use minase_core::test_util::sq;
 use super::*;
 use crate::search::mate::{MateStats, ZeroClock};
 
+#[test]
+fn path_table_preserves_each_key_until_its_last_occurrence_is_popped() {
+    let mut path = PathTable::default();
+    path.reset(&[], &[11, 22, 11, 22]);
+    path.push(22);
+
+    assert_eq!(path.repeat(11), Some(true));
+    assert_eq!(path.repeat(22), Some(true));
+    path.pop(22);
+    assert_eq!(path.repeat(22), Some(true));
+    path.pop(22);
+    assert_eq!(path.repeat(22), Some(true));
+    path.pop(11);
+    assert_eq!(path.repeat(11), Some(true));
+    path.pop(22);
+    assert_eq!(path.repeat(22), None);
+    assert_eq!(path.repeat(11), Some(true));
+    path.pop(11);
+    assert_eq!(path.repeat(11), None);
+}
+
+#[test]
+fn path_table_fixed_history_takes_precedence_over_path_occurrences() {
+    let mut path = PathTable::default();
+    path.reset(&[11, 22], &[22]);
+
+    assert_eq!(path.repeat(11), Some(false));
+    assert_eq!(path.repeat(22), Some(false));
+    path.push(11);
+    assert_eq!(path.repeat(11), Some(false));
+    path.push(22);
+    path.push(11);
+    assert_eq!(path.repeat(11), Some(false));
+    assert_eq!(path.repeat(22), Some(false));
+    path.pop(11);
+    assert_eq!(path.repeat(11), Some(false));
+    path.pop(22);
+    assert_eq!(path.repeat(22), Some(false));
+    path.pop(11);
+    assert_eq!(path.repeat(11), Some(false));
+    path.pop(22);
+    assert_eq!(path.repeat(22), Some(false));
+}
+
+#[test]
+fn path_table_reset_replaces_fixed_history_and_path() {
+    let mut path = PathTable::default();
+    path.reset(&[11], &[22]);
+    path.push(33);
+    assert_eq!(path.repeat(11), Some(false));
+    assert_eq!(path.repeat(22), Some(true));
+    assert_eq!(path.repeat(33), Some(true));
+
+    path.reset(&[44], &[55]);
+    for key in [11, 22, 33] {
+        assert_eq!(path.repeat(key), None);
+    }
+    assert_eq!(path.repeat(44), Some(false));
+    assert_eq!(path.repeat(55), Some(true));
+}
+
 fn work(stop: &AtomicBool) -> Work<'_, '_, '_> {
     Work {
         limit: 32,
@@ -144,14 +205,18 @@ fn article_31_r1_r3_only_a_fixed_history_escape_is_shareable() {
         // Y is on the live path, not the original root or immutable pre-root history.
         let mut position = path.position().clone();
         let key = search_key(&position);
+        let history = path.repetition_key_history();
+        let mut path_table = PathTable::default();
+        path_table.reset(&[], &history[..1]);
+        for &key in &history[1..] {
+            path_table.push(key);
+        }
         let mut tree = Tree::<false> {
             attacker: Color::Black,
             max_ply: 7,
             rules,
             generator: MoveGenerator::new(rules.moves),
-            fixed_history: &[],
-            initial_path: &path.repetition_key_history()[..1],
-            path: path.repetition_key_history()[1..].to_vec(),
+            path: &mut path_table,
             captures: &mut Vec::new(),
         };
         let mut table = Table::new(2).unwrap();
@@ -177,13 +242,7 @@ fn article_31_r1_r3_only_a_fixed_history_escape_is_shareable() {
         assert_eq!(table.lookup(key), Some(Record::UNEXPANDED));
 
         // With the same repeated position in fixed history, the escape is shareable.
-        let mut tree = Tree {
-            fixed_history: &path.repetition_key_history()
-                [..path.repetition_key_history().len() - 1],
-            initial_path: &[],
-            path: Vec::new(),
-            ..tree
-        };
+        tree.path.reset(&history[..history.len() - 1], &[]);
         let frame = tree
             .expand(
                 &mut position,
@@ -455,14 +514,14 @@ fn article_8_7_a_reply_leaving_two_separate_royal_attacks_is_an_escape() {
     }
     assert!(!moves.iter().any(|&mv| captures_last_royal(&child, mv)));
 
+    let mut path = PathTable::default();
+    path.reset(&[], game.repetition_key_history());
     let mut tree = Tree::<true> {
         attacker: Color::Black,
         max_ply: 3,
         rules: game.rules(),
         generator,
-        fixed_history: &[],
-        initial_path: game.repetition_key_history(),
-        path: Vec::new(),
+        path: &mut path,
         captures: &mut Vec::new(),
     };
     let frame = tree
@@ -670,14 +729,14 @@ fn article_31_only_r1_expands_attackers_path_returns_in_bounded_search() {
         let mut post_check = moved(game.position(), mv, game.rules());
         let target = [repetition_key(game.rules().repetition, &post_check)];
         // Give expansion the key of the position the rook check would recreate.
+        let mut path = PathTable::default();
+        path.reset(if on_path { &[] } else { &target }, &target);
         let mut tree = Tree::<true> {
             attacker: Color::Black,
             max_ply: 3,
             rules: game.rules(),
             generator: MoveGenerator::new(game.rules().moves),
-            fixed_history: if on_path { &[] } else { &target },
-            initial_path: &target,
-            path: Vec::new(),
+            path: &mut path,
             captures: &mut Vec::new(),
         };
         let mut table = Table::new(1).unwrap();

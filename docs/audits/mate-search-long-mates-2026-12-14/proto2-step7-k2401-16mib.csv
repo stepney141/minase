@@ -1,0 +1,3 @@
+id,rules,error,verified,core,verification,reason,visits,nodes,research_nodes,verifier_positions,store_failures,researches,contradictions,reuses,core_us,verify_us,research_us,total_us,research_node_ratio,answer_len,replay_verified,max_depth,cutoff_leaves,cutoff_at_limit,cutoff_in_expand,bounded_cutoffs
+k2401_with_history_16mib_10m,JCSA,,mate,mate,passed,none,3600914,2427837,10,1172399,191,5,0,32,16672344,4762162,272,21434794,0.000004,3,true,2565,0,0,0,0
+k2401_no_history_16mib_10m,JCSA,,mate,mate,passed,none,3086490,1938225,2,1147765,70,1,0,32,13342910,3606100,70,16949098,0.000001,3,true,2565,0,0,0,0

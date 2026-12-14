@@ -1,0 +1,103 @@
+diff --git a/crates/minase/src/search/mate/dfpn.rs b/crates/minase/src/search/mate/dfpn.rs
+index 0a969c1..bc2d943 100644
+--- a/crates/minase/src/search/mate/dfpn.rs
++++ b/crates/minase/src/search/mate/dfpn.rs
+@@ -300,6 +300,7 @@ impl<const BOUNDED: bool> Tree<'_, BOUNDED> {
+         ply: u32,
+         thresholds: Numbers,
+         key: u64,
++        work: &mut Work<'_, '_, '_>,
+     ) -> Result<Frame, Report> {
+         let attacking = position.side_to_move() == self.attacker;
+         moves.clear();
+@@ -366,11 +367,17 @@ impl<const BOUNDED: bool> Tree<'_, BOUNDED> {
+                 if remaining >= 2 {
+                     Value::independent(Record::solved(Claim::Proof, 1))
+                 } else {
++                    if BOUNDED {
++                        work.probe_bounded_cutoffs += 1;
++                    } else {
++                        work.probe_cutoff_in_expand += 1;
++                    }
+                     Value::CUTOFF
+                 }
+             } else if BOUNDED {
+                 all_non_escaping = false;
+                 if !attacking && remaining <= 1 {
++                    work.probe_bounded_cutoffs += 1;
+                     Value::CUTOFF
+                 } else {
+                     self.lookup(table, search_key(position), ply + 1)
+@@ -484,6 +491,7 @@ impl<'a> Dfpn<'a> {
+         loop {
+             let ply = request.ply + stack.len() as u32;
+             work.visit(ply)?;
++            work.probe_max_depth = work.probe_max_depth.max(ply);
+             let key = search_key(&position);
+             let recent = &mut self.recent[key as usize & (RECENT_COUNT - 1)];
+             let visit = (key, thresholds);
+@@ -496,7 +504,10 @@ impl<'a> Dfpn<'a> {
+                 ply == tree.max_ply
+             };
+             let mut completed = if at_cutoff {
+-                if !BOUNDED {
++                if BOUNDED {
++                    work.probe_bounded_cutoffs += 1;
++                } else {
++                    work.probe_cutoff_at_limit += 1;
+                     Value::CUTOFF.store(key, self.table, work);
+                 }
+                 Some((
+@@ -527,6 +538,7 @@ impl<'a> Dfpn<'a> {
+                     ply,
+                     thresholds,
+                     key,
++                    work,
+                 ) {
+                     Ok(frame) => {
+                         stack.push((frame, descent));
+diff --git a/crates/minase/src/search/mate/mod.rs b/crates/minase/src/search/mate/mod.rs
+index 7107cf3..2fe730a 100644
+--- a/crates/minase/src/search/mate/mod.rs
++++ b/crates/minase/src/search/mate/mod.rs
+@@ -747,6 +747,10 @@ impl MateSolver {
+         let mut work = Work {
+             limit: node_budget,
+             stats: MateStats::EMPTY,
++            probe_max_depth: 0,
++            probe_cutoff_at_limit: 0,
++            probe_cutoff_in_expand: 0,
++            probe_bounded_cutoffs: 0,
+             stop,
+             clock,
+             on_progress,
+@@ -934,6 +938,14 @@ impl MateSolver {
+         }
+         work.stats.total_duration = clock.elapsed().saturating_sub(started);
+         result.stats = work.stats;
++        eprintln!(
++            "probe-p0 max_depth={} cutoff_leaves={} cutoff_at_limit={} cutoff_in_expand={} bounded_cutoffs={}",
++            work.probe_max_depth,
++            work.probe_cutoff_at_limit + work.probe_cutoff_in_expand,
++            work.probe_cutoff_at_limit,
++            work.probe_cutoff_in_expand,
++            work.probe_bounded_cutoffs,
++        );
+         Ok(result)
+     }
+ }
+diff --git a/crates/minase/src/search/mate/verifier.rs b/crates/minase/src/search/mate/verifier.rs
+index 218a824..f1fa40e 100644
+--- a/crates/minase/src/search/mate/verifier.rs
++++ b/crates/minase/src/search/mate/verifier.rs
+@@ -57,6 +57,10 @@ pub(super) struct VerifyRequest<'a> {
+ pub(super) struct Work<'a, 'progress, 'poll> {
+     pub(super) limit: u64,
+     pub(super) stats: MateStats,
++    pub(super) probe_max_depth: u32,
++    pub(super) probe_cutoff_at_limit: u64,
++    pub(super) probe_cutoff_in_expand: u64,
++    pub(super) probe_bounded_cutoffs: u64,
+     pub(super) stop: &'a AtomicBool,
+     pub(super) clock: &'a dyn SearchClock,
+     pub(super) on_poll: Option<&'a mut (dyn FnMut(u32) + 'poll)>,

@@ -175,7 +175,7 @@
 | 規則コードの英語オプション表記への移行 | [plans/english-rule-options.md](plans/english-rule-options.md) | 起案 | |
 | 詰み探索の本手順の復元で不詰の再検証を省く | [plans/archived/mate-search-line-from-disproof.md](plans/archived/mate-search-line-from-disproof.md) | 完了（採用） | 2026年12月13日 |
 | 旧系列の評価関数2種を現行の探索で比べる | [plans/archived/direct-screlu-evaluation.md](plans/archived/direct-screlu-evaluation.md) | 完了（一部不採用） | 2026年12月14日 |
-| 数千手の詰め中将棋を既定の置換表で解く詰み探索の改良 | [plans/mate-search-long-mates.md](plans/mate-search-long-mates.md) | 起案 | |
+| 数千手の詰め中将棋を既定の置換表で解く詰み探索の改良 | [plans/archived/mate-search-long-mates.md](plans/archived/mate-search-long-mates.md) | 完了（採用） | 2026年12月14日 |
 | 旧系列の評価関数でv2.6.0の探索係数を使う効果を測る | [plans/direct-screlu-search-coefficients.md](plans/direct-screlu-search-coefficients.md) | 進行中 | |
 
 ## 現在地
@@ -271,7 +271,6 @@ NNUEの世代反復は2026年11月25日に中断して閉じたので、2回目�
 
 - [棋力向上の段階計画](plans/strength-stages.md)は、段階11（並列度、終盤処理）が未着手である。
 - [旧系列の評価関数でv2.6.0の探索係数を使う効果を測る計画](plans/direct-screlu-search-coefficients.md)は進行中である。[通常対局用の補正版](plans/archived/direct-screlu-evaluation.md)に評価関数を固定し、探索係数83項目をv2.6.0と同じ値に戻したときの棋力を測る。先に、係数の既定値にかかわらず後回しにした手を浅く読む手法（late move reductions）の適用条件を検査できるようにする。
-- [数千手の詰め中将棋を既定の置換表で解く詰み探索の改良](plans/mate-search-long-mates.md)は起案の段階にあり、利用者の着手の指示を待っている。置換表を既定の256 MiBにしたままの`go mate`で3,257手詰の作品「摩天楼」を60秒以内に解けるようにするため、深さの上限を256手から8,192手へ上げ、経路上の反復判定をハッシュ表の照会に替え、検証器が経路上の局面へ戻る候補に降りないようにし、置換表を4連想にする。着手の前提になる作業はない。フェーズ0の試作と最終測定のうち時間で打ち切る条件は、所要時間が負荷で変わるので、ほかの測定が走っていない状態で行う。
 
 ### 合法手生成と対局ハーネス
 

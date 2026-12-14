@@ -1,0 +1,8 @@
+id,rules,error,verified,core,verification,reason,visits,nodes,research_nodes,verifier_positions,store_failures,researches,contradictions,reuses,core_us,verify_us,research_us,total_us,research_node_ratio,answer_len,replay_verified,max_depth,cutoff_leaves,cutoff_at_limit,cutoff_in_expand,bounded_cutoffs
+tumechu10,JCSA,,mate,mate,passed,none,64031,35358,0,28673,0,0,0,1,180881,69888,0,250788,0.000000,3,true,515,0,0,0,0
+tumechu12,JCSA,,unknown,mate,incomplete,node_budget,20000000,16885478,0,3111210,10,0,0,12222,165860218,8413185,0,174273422,0.000000,0,false,971,0,0,0,0
+tumechu20,JCSA,,mate,mate,passed,none,546702,293330,0,253336,0,0,0,1585,2202928,487045,0,2689985,0.000000,3,true,577,0,0,0,0
+tumechu30,JCSA,,mate,mate,passed,none,101330,87375,0,13517,0,0,0,34,486817,37321,0,524151,0.000000,3,true,161,0,0,0,0
+tumechu60,JCSA,,unknown,mate,incomplete,node_budget,20000000,10712410,0,9287583,0,0,0,5554,74506169,22236870,0,96743056,0.000000,0,false,1289,0,0,0,0
+tumechu70,JCSA,,mate,mate,passed,none,42583,8742,0,33811,0,0,0,1,50273,68247,0,118536,0.000000,3,true,317,0,0,0,0
+tumechu90,JCSA,,mate,mate,passed,none,3198058,1686239,0,1511819,0,0,0,717,13731107,4101446,0,17832568,0.000000,3,true,315,0,0,0,0

@@ -135,7 +135,7 @@ MCTSは正常に始まった`go`のたびに、この違いを`info string nodes
 ### go mate
 
 このコマンドは、受け方の王駒が1枚または2枚の局面を対象に、攻め方の候補手を、1手で受け方の残る王駒をすべて取り切る捕獲と、王手（着手後に受け方の残る王駒を次の1手ですべて取り切れる状態にする手）に限って詰み探索を行う。
-一部の対局規則を省略または近似して探索するdf-pnの探索部（以下、探索核）で得た詰みの証明木または不詰の反証木を、検証器が対局規則の裁定を担う審判層（`Game`）で再生して規則どおりに成立することを確かめ、置換表に記録のない枝では必要に応じて探索核による再探索を行う。
+一部の対局規則を省略または近似して探索するdf-pnの探索部（以下、探索核）で詰みの証明木または不詰の反証木を得る。検証器はその木を対局規則の裁定を担う審判層（`Game`）で再生して規則どおりに成立することを確かめ、置換表に記録のない枝では必要に応じて探索核による再探索を行う。
 
 `go mate <ms>`と`go mate infinite`を受け付け、どちらにも総訪問数の上限として`nodes <N>`を付けられる。
 `<ms>`と`<N>`は正の整数であり、`<ms>`はミリ秒、`<N>`は探索全体（初回の探索、検証中の再探索、および検証器での確認）で消費する訪問数の上限を表す。
@@ -145,8 +145,8 @@ MCTSは正常に始まった`go`のたびに、この違いを`info string nodes
 `go mate`は通常の`go`と同じく、`RuleSet`の設定、有効な局面（対局が終局しておらず、直前の`position`も拒否されていない状態）、および`isready`による準備の完了を必須とする。
 これは、ブラウザ向けなど標準入出力を介さず単一スレッドでUSIを処理する経路（`LocalUsiSession`）でも同様である。
 `--features tuning`のビルドでは、通常の`go`と同じく`go mate`の受信時点で調整係数のオプション（`Tune_<名前>`）の値を固定し、以後の変更を拒否する。
-要求ごとに、`USI_Hash`の容量の置換表と、検証済みの局面の結果を記録する表（置換表の確保バイト数の16分の1を上限）を新しく確保し、どちらも応答した後に解放する。
-探索する最大手数は根から256手に固定する。
+要求ごとに、`USI_Hash`の容量の置換表と、検証済みの局面の結果を記録する表（以下、記録表。置換表の確保バイト数の16分の1を上限）を新しく確保し、どちらも応答した後に解放する。
+探索する最大手数は根から8,192手に固定する。
 
 通常の`go infinite`と異なり、`go mate infinite`は検証を通過するか、棄却や上限到達などの終了理由が確定した時点で、`stop`を待たずに`checkmate`を返す。
 探索中に`stop`を受けると探索を打ち切り、統計の行（`info string mate-stats ...`）と`checkmate`を1回だけ返す。探索中の2つ目の`go`と`ponderhit`は`info string error:`で拒否し、`go`、`stop`、`ponderhit`、`gameover`、および`quit`以外のコマンドは探索終了後に受信順に処理する。
@@ -192,8 +192,8 @@ info string mate-stats verified=<mate|nomate|unknown> core=<mate|nomate|unknown>
 
 進捗行の`nodes`は総訪問数を表すが、この統計の行では総訪問数を`visits`、探索核が候補手を生成して新たに展開した局面数（展開節点数）を`nodes`として分けて出す。
 `research_nodes`は再探索の展開節点数（`nodes`の内数）、`verifier_positions`は検証器が訪れた局面数を表す。
-`store_failures`は既に結論が確定した置換表エントリと衝突して新しい確定値を保存できなかった回数、`researches`は検証中の再探索回数を表す。
-`contradictions`は上記の規則の省略や近似によらない探索核と審判層の食い違い（`contradiction`）が見つかった枝の件数、`reuses`は検証済みの局面の結果を記録表から再利用して再生を省いた回数である。なお、開始局面からの着手履歴を持たない千日手などの同一局面反復の規則R1のもとで不詰を検証する場合は、現在の経路上の局面へ戻る着手の先をたどらず通過とするが、これは記録表からの再利用ではないため`reuses`には含めない。
+`store_failures`は、置換表の4エントリからなる組に空きも書き換え可能なエントリもなく、新しい確定値を保存できなかった回数を表す（同じ照合キーのエントリが、残り手数やキー種別の異なる打ち切り依存の不詰で埋まっていた場合を含む）。`researches`は検証中の再探索回数を表す。
+`contradictions`は、上記の規則の省略や近似によらない探索核と審判層の食い違い（`contradiction`）が見つかった枝の件数である。`reuses`は、検証済みの局面の結果を記録表から再利用して再生を省いた回数を表す。なお、開始局面からの着手履歴を持たない、千日手などの同一局面反復の規則R1のもとでは、不詰の検証で現在の経路上の局面へ戻る着手の先をたどらず通過とする処理と、手数の上限を持たない詰みの検証で現在の経路上の局面へ戻る攻め方の既知の候補手を展開せず見送る処理を行う。これらはいずれも記録表からの再利用ではないため`reuses`には含めない。また、後者の見送りによって他に根拠となる手が得られなかった場合も、`contradictions`には含めず`reason=no_witness`とする。
 末尾の`core_us`、`verify_us`、`research_us`、`total_us`はそれぞれ探索核の探索（上限つきの内部照会を含む）、検証器の処理（再探索を除く）、再探索、および全体の所要時間（マイクロ秒）を表す。
 
 目標が`shortest`または`shortest_and_cooks`で最初の詰みを受理したときは、後の工程が時間切れ、`stop`、または訪問数の上限で止まっても、受理済みの結論を取り消さずに`verified=mate`の統計行と`checkmate <手順>`を返す。
@@ -209,7 +209,7 @@ info string mate-stats verified=<mate|nomate|unknown> core=<mate|nomate|unknown>
 
 - 余詰が見つかったとき: `info string mate-cook status=found limit=<N+n> final_move=<counted|skipped> ply=<p> move=<別の手> plies=<余詰の手数> plies_status=<exact|upper_bound> line=<restored|upper_bound> [reason=<理由>] moves <余詰の着手列>`。`limit`は`N + n`の合計手数、`<p>`は本手順と共有する先頭の着手数、`<別の手>`はその局面から分岐する攻め方の候補手である。`moves`の後は根から始まる長さ`<余詰の手数>`の検証済み手順であり、`plies_status`または`line`が`upper_bound`のときにだけ`moves`の前に`reason=<理由>`が付く。
 - 検査範囲に余詰がなかったとき: `info string mate-cook status=none limit=<N+n> final_move=<counted|skipped>`。
-- 本手順を復元した後に余詰の検査が不明で終わったとき（`N + n`が最大手数256を超えて検査を行わなかった場合の`reason=max_ply`を含む）: `info string mate-cook status=unknown limit=<N+n> final_move=<counted|skipped> reason=<理由>`。
+- 本手順を復元した後に余詰の検査結果が不明で終わったとき（`N + n`が最大手数8,192を超えて検査を行わなかった場合の`reason=max_ply`を含む）: `info string mate-cook status=unknown limit=<N+n> final_move=<counted|skipped> reason=<理由>`。
 - 最短の手数の確定または本手順の復元が終わらず余詰の検査を始めなかったとき: `info string mate-cook status=unknown reason=<前の工程が止まった理由>`。
 
 `final_move`は、最終手の別解を余詰に数える設定（`MateCookFinalMove`が`true`、または`N`が1）のときに`counted`、数えない設定のときに`skipped`になる。

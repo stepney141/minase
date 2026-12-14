@@ -276,12 +276,37 @@ fn ply_limit_is_checked_before_game_status() {
     let mut game = Game::new(Rules::JCSA);
     game.agree_draw().unwrap();
     assert_eq!(
-        validate_root(&game, NonZeroU32::new(257).unwrap()),
-        Err(MateSolveError::MaxPlyExceeded { max_ply: 257 })
+        validate_root(&game, NonZeroU32::new(MAX_PLY + 1).unwrap()),
+        Err(MateSolveError::MaxPlyExceeded {
+            max_ply: MAX_PLY + 1
+        })
     );
     assert_eq!(
-        validate_root(&game, NonZeroU32::new(256).unwrap()),
+        validate_root(&game, NonZeroU32::new(MAX_PLY).unwrap()),
         Err(MateSolveError::GameOver)
+    );
+}
+
+#[test]
+fn solve_accepts_the_mate_ply_limit_but_rejects_one_more() {
+    let game = internal_fixture(CAPTURE_IN_ONE);
+    let mut solver = MateSolver::with_entry_count(1).unwrap();
+    let stop = AtomicBool::new(false);
+    let mut solve = |max_ply| {
+        solver.solve(
+            &game,
+            MateGoal::Any,
+            0,
+            NonZeroU32::new(max_ply).unwrap(),
+            &stop,
+            &ZeroClock,
+        )
+    };
+
+    assert_eq!(solve(8_192).unwrap().reason(), Some(MateReason::NodeBudget));
+    assert_eq!(
+        solve(8_193).unwrap_err(),
+        MateSolveError::MaxPlyExceeded { max_ply: 8_193 }
     );
 }
 

@@ -1,0 +1,240 @@
+{
+  "mode": "final",
+  "all_passed": true,
+  "criterion_2_contradictions": 0,
+  "criterion_2_passed": true,
+  "criterion_3_cond_s": {
+    "trials": [
+      {
+        "id": "trial_1",
+        "verified": "mate",
+        "total_us": 21350943,
+        "visits": 4814153
+      },
+      {
+        "id": "trial_2",
+        "verified": "mate",
+        "total_us": 21669969,
+        "visits": 4814153
+      },
+      {
+        "id": "trial_3",
+        "verified": "mate",
+        "total_us": 21424839,
+        "visits": 4814153
+      }
+    ],
+    "passed": true
+  },
+  "criterion_4_cond_v": {
+    "by_hash": {
+      "256": "mate",
+      "64": "mate",
+      "16": "mate"
+    },
+    "passed": true
+  },
+  "criterion_5_cond_n": {
+    "results": {
+      "tumechu10": "mate",
+      "tumechu12": "unknown",
+      "tumechu20": "mate",
+      "tumechu30": "mate",
+      "tumechu60": "unknown",
+      "tumechu70": "mate",
+      "tumechu90": "mate"
+    },
+    "lost": [],
+    "passed": true
+  },
+  "criterion_6_retention": {
+    "details": {
+      "cond_a": {
+        "label": "Cond A",
+        "base_decided": 147,
+        "cand_decided": 147,
+        "lost": [],
+        "flipped": [],
+        "gained": [],
+        "passed": true
+      },
+      "cond_c_256": {
+        "label": "Cond C 256 MiB",
+        "base_decided": 328,
+        "cand_decided": 328,
+        "lost": [],
+        "flipped": [],
+        "gained": [],
+        "passed": true
+      },
+      "cond_c_16": {
+        "label": "Cond C 16 MiB",
+        "base_decided": 328,
+        "cand_decided": 328,
+        "lost": [],
+        "flipped": [],
+        "gained": [],
+        "passed": true
+      },
+      "cond_c2": {
+        "label": "Cond C2",
+        "base_decided": 328,
+        "cand_decided": 328,
+        "lost": [],
+        "flipped": [],
+        "gained": [],
+        "passed": true
+      }
+    },
+    "passed": true
+  },
+  "criterion_7_timed_240s": {
+    "details": {
+      "cond_b": {
+        "label": "Cond B",
+        "base_decided_all": 144,
+        "base_within_240s": 143,
+        "cand_decided_all": 144,
+        "excluded_near_limit": [
+          "kh01 (261.77s): mate -> mate"
+        ],
+        "lost_within_240s": [],
+        "flipped_any": [],
+        "passed": true
+      },
+      "cond_d": {
+        "label": "Cond D",
+        "base_decided_all": 142,
+        "base_within_240s": 142,
+        "cand_decided_all": 142,
+        "excluded_near_limit": [],
+        "lost_within_240s": [],
+        "flipped_any": [],
+        "passed": true
+      }
+    },
+    "passed": true
+  },
+  "criterion_8_shortest_and_cooks": {
+    "details": {
+      "cond_c2": {
+        "label": "Cond C2",
+        "base_mate": 228,
+        "cand_mate": 228,
+        "base_exact": 220,
+        "cand_exact": 220,
+        "base_restored": 220,
+        "cand_restored": 220,
+        "mate_lost": [],
+        "shortest_lost_or_changed": [],
+        "main_line_lost": [],
+        "cook_mismatch_on_same_line": [],
+        "differing_main_lines": [],
+        "passed": true
+      },
+      "cond_m": {
+        "label": "Cond M",
+        "base_mate": 121,
+        "cand_mate": 121,
+        "base_exact": 119,
+        "cand_exact": 119,
+        "base_restored": 119,
+        "cand_restored": 119,
+        "mate_lost": [],
+        "shortest_lost_or_changed": [],
+        "main_line_lost": [],
+        "cook_mismatch_on_same_line": [],
+        "differing_main_lines": [
+          {
+            "id": "sns06",
+            "shortest_plies": 33,
+            "first_diff_ply_0based": 10,
+            "base_move": "5d6e5e",
+            "cand_move": "5d5e",
+            "base_cook_status": "found",
+            "cand_cook_status": "found"
+          },
+          {
+            "id": "sns19",
+            "shortest_plies": 39,
+            "first_diff_ply_0based": 27,
+            "base_move": "6f7g",
+            "cand_move": "6f6g",
+            "base_cook_status": "found",
+            "cand_cook_status": "found"
+          },
+          {
+            "id": "sm22",
+            "shortest_plies": 33,
+            "first_diff_ply_0based": 22,
+            "base_move": "8d8c",
+            "cand_move": "8d8b",
+            "base_cook_status": "found",
+            "cand_cook_status": "found"
+          },
+          {
+            "id": "sm31",
+            "shortest_plies": 29,
+            "first_diff_ply_0based": 13,
+            "base_move": "3h4h",
+            "cand_move": "3h4i",
+            "base_cook_status": "none",
+            "cand_cook_status": "none"
+          },
+          {
+            "id": "kh18",
+            "shortest_plies": 53,
+            "first_diff_ply_0based": 8,
+            "base_move": "3k3j",
+            "cand_move": "3k2j",
+            "base_cook_status": "found",
+            "cand_cook_status": "found"
+          },
+          {
+            "id": "kh40",
+            "shortest_plies": 35,
+            "first_diff_ply_0based": 31,
+            "base_move": "3i3h",
+            "cand_move": "3i2h",
+            "base_cook_status": "found",
+            "cand_cook_status": "found"
+          },
+          {
+            "id": "kh60",
+            "shortest_plies": 39,
+            "first_diff_ply_0based": 31,
+            "base_move": "8h9h",
+            "cand_move": "8h9i",
+            "base_cook_status": "found",
+            "cand_cook_status": "found"
+          }
+        ],
+        "passed": true
+      },
+      "cond_l": {
+        "label": "Cond L",
+        "base_mate": 5,
+        "cand_mate": 5,
+        "base_exact": 5,
+        "cand_exact": 5,
+        "base_restored": 5,
+        "cand_restored": 5,
+        "mate_lost": [],
+        "shortest_lost_or_changed": [],
+        "main_line_lost": [],
+        "cook_mismatch_on_same_line": [],
+        "differing_main_lines": [],
+        "passed": true
+      }
+    },
+    "passed": true
+  },
+  "criterion_9_cond_t": {
+    "base_restored_all": 120,
+    "base_within_240s": 120,
+    "cand_restored_all": 120,
+    "excluded_over_240s": [],
+    "lost_or_changed": [],
+    "passed": true
+  }
+}
