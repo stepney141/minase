@@ -1,0 +1,49 @@
+--- a/tactics.rs
++++ b/tactics.rs
+@@ -44,33 +44,19 @@
+                 if side == Color::Black { "b" } else { "w" }
+             )
+         );
+-        let mut one = Vec::new();
+-        let mut three = Vec::new();
+-        let mut lost = Vec::new();
+-        let mut seen = 0;
+-        let mut played = false;
+-        let moves = game.legal_moves();
+-        let n = moves.len();
+-        for mv in moves {
+-            let mut next = game.clone();
+-            let status = next.play(mv).unwrap();
+-            let text = usi::text_generated(game.position(), mv);
+-            played |= item["move"] == text;
+-            if forces(&next, side.opposite(), 1, &mut seen) {
+-                lost.push(text);
+-            } else if forces(&next, side, 2, &mut seen) {
+-                if status == GameStatus::Ongoing {
+-                    three.push(text);
+-                } else {
+-                    one.push(text);
+-                }
+-            }
++        for (text, actors) in item["choices"].as_object().unwrap() {
++            let mv = usi::parse(game.position(), text).unwrap();
++            let mut child = game.clone();
++            assert_eq!(child.play(mv).unwrap(), GameStatus::Ongoing);
++            let mut visited = 0;
++            assert!(!forces(&child, side, 2, &mut visited));
++            let win = forces(&child, side, 4, &mut visited);
++            let seven = win || forces(&child, side, 6, &mut visited);
++            println!(
++                "{}",
++                json!({"game":item["game"], "stage":item["stage"], "status":item["status"],
++                                  "move":text,"actors":actors,"five":win,"seven":seven,"visited":visited})
++            );
+         }
+-        assert!(played);
+-        println!(
+-            "{}",
+-            json!({"stage":item["stage"],"game":item["game"],"legal":n,
+-                            "one":one,"three":three,"lost":lost,"visits":seen})
+-        );
+     }
+ }
