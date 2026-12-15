@@ -1,0 +1,15 @@
+{
+  "when": "2026-12-15 04:01:48 UTC",
+  "source_sha256": "6d0985d4d1157bfc0fe2cdcabffd62bac747de15d259457a80a453c29506a9d2",
+  "sample_sha256": "fe18d0915af82ecad99e980787420fe0f44344f36ef228a6820b01789132a62e",
+  "analysis": "Secondary analyses specified while the primary continuations were running and before examining any recorded outcomes or contrasts from the experiment. Use all 128 primary and 12 secondary positions. Never substitute these results for the primary test. Make no change to the precondition for examining the Dragon Horse.",
+  "repeat": "Keep exactly the same forced first moves and histories and replay both alternatives with both players using 80000 nodes per subsequent move. Do not resample positions, add positions or change branch order. Treat a draw or cutoff as one half. Summarize as for the first experiment and compare the within-position change in score contrasts and the mean of both contrasts, with bootstrap percentile intervals at the position level, seed 1, 10000 samples. These are correlated samples.",
+  "replay_nodes": 80000,
+  "check": "Also measure ordinary single-PV choice at the original positions as well as the scores of both forced moves by a new search from the opponent's turn. Use the last completed iteration, each search in a new process using the same corrected weights and 32 MiB. Verify the actual move at each split from the source record, without using original-game outcomes. Count choices from the identical two classes used in the first experiment. Report the median and both quartiles for opening minus non-opening score in cp, excluding pairs with a mate score and listing their count. Scores from the same engine are not ground truth.",
+  "ordinary_nodes": [
+    20000,
+    80000,
+    400000,
+    2000000
+  ]
+}
