@@ -1,0 +1,7 @@
+{
+  "when": "2026-12-15 04:34:52 UTC",
+  "sample_sha256": "fe18d0915af82ecad99e980787420fe0f44344f36ef228a6820b01789132a62e",
+  "scope": "Supplement to each of the 20k and 80k continuations, specified before opening their results. No re-selection, no change to the original endpoints. Use only the 128 primary and 12 secondary positions in their separate groups. Differences are open minus other. Each binary flag below is per game.",
+  "focus": "Follow the initial target rook or bishop with its promoted forms, at plies 100 and 160 or earlier termination. Did either target take a piece, get captured, get captured before moving, or take a piece and survive to that point? Report movement and taking a piece by at least one other initial friendly rook or bishop separately to describe a possible displacement, regardless of activity before the decision.",
+  "estimate": "Resample starting positions retaining paired games, 10000 means with seed 1, 2.5 and 97.5 percentiles. Descriptive only. Neither displacement, survival nor number of captures defines utility."
+}
