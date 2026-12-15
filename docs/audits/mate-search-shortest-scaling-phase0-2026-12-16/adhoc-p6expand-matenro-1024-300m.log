@@ -1,0 +1,13 @@
+[21:27:58] info string mate-stage name=exists plies=3271 visits=4315538 time_us=26283878
+[21:28:12] info string mate-stage name=upper plies=3269 visits=6891399 time_us=40651967
+[21:28:16] info string mate-stage name=upper plies=3267 visits=8297733 time_us=44526793
+[21:28:21] info string mate-stage name=upper plies=3265 visits=9804000 time_us=49290003
+[21:28:26] info string mate-stage name=upper plies=3263 visits=11340078 time_us=54353284
+[21:28:31] info string mate-stage name=upper plies=3261 visits=12865420 time_us=59316836
+[21:28:35] info string mate-stage name=upper plies=3259 visits=14271103 time_us=63192919
+[21:28:40] info string mate-stage name=upper plies=3257 visits=15803599 time_us=68227025
+mss-probe-lb div=4 face_records=1118481 face_bytes=134217728 inserts=0 raises=0 swaps=0 hits=0 peak_records=0 piece_bytes=0 back_edges=0 passed_frames=0 registered=0 skip_depth0=0 skip_repeat=0 skip_shallow=0
+mss-probe-core repeat=expand handoff=335544 rep_resolved=25461 rep_dropped=7304141 closed_repeats=0
+[22:08:23] info string mate-stats verified=mate core=mate verification=passed reason=none visits=300000000 nodes=289036977 research_nodes=5735 verifier_positions=10962337 store_failures=103 researches=1283 contradictions=0 reuses=18130 core_us=2422682216 verify_us=28333026 research_us=56631 total_us=2451096895
+[22:08:23] info string mate-shortest status=upper_bound plies=3257 line=upper_bound reason=node_budget
+[22:08:23] checkmate 2b1b 1a1b 2d1c 1d1c 1e1c 1b1c 2e1d+ 1c1d 2f1e 1d1e 1g1f 1e1f 2g1g 1f1g 2i1h 1g1h 1j1i 1h1i 2j2i 1i1h 2i2h 1h1g 2h2g 1g1f 2g2f 1f1e 2f2e 1e1d 2e2d 1d1c 2d2c 1c1b 2c2b 1b1a 2b2a 1a1b 2k2b 1b1c 2b2c 1c1d 2c2d 1d1e 2d2e 1e1f 2e2f 1f1g 2f2g 1g1h 2g2h 1h1i 2h2i 1i1j 2i2j 1j1k 2j2k 1k1j 5g5f 4f4g 2a2j 1j1i 5f5e 4g4f 2j2i 1i1h 2i2h 1h1g 2h2g 1g1f 2g2f 1f1e 2f2e 1e1d 2e2d 1d1c 2d2c 1c1b 2c2b 1b1a ...

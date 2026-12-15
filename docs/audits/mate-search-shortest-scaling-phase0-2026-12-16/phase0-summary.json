@@ -1,0 +1,3802 @@
+{
+  "conditions": {
+    "a": {
+      "base": {
+        "summary": {
+          "total": 150,
+          "mate": 126,
+          "nomate": 21,
+          "unknown": 3,
+          "exact": 0,
+          "exact_and_restored": 0,
+          "cooks_complete": 0,
+          "contradictions": 0,
+          "store_failures": 0,
+          "trailing_escape_violations": 0,
+          "visits": 19067066,
+          "nodes": 16921382,
+          "verifier_positions": 2144919,
+          "reuses": 34933,
+          "total_s": 120.83
+        }
+      },
+      "p12close": {
+        "summary": {
+          "total": 150,
+          "mate": 126,
+          "nomate": 21,
+          "unknown": 3,
+          "exact": 0,
+          "exact_and_restored": 0,
+          "cooks_complete": 0,
+          "contradictions": 0,
+          "store_failures": 0,
+          "trailing_escape_violations": 0,
+          "visits": 18110376,
+          "nodes": 15964382,
+          "verifier_positions": 2145408,
+          "reuses": 35190,
+          "total_s": 121.7,
+          "lb": {
+            "swaps": 0,
+            "inserts": 0,
+            "hits": 0,
+            "back_edges": 0,
+            "passed_frames": 0,
+            "skip_depth0": 0,
+            "skip_repeat": 0,
+            "skip_shallow": 0,
+            "skip_shallow_share": null,
+            "max_peak_records": 0,
+            "face_records": 279620,
+            "mean_pieces_per_record": null
+          },
+          "core": {
+            "handoff": 0,
+            "rep_resolved": 1132,
+            "rep_dropped": 56351,
+            "closed_repeats": 0
+          }
+        }
+      },
+      "p12expand": {
+        "summary": {
+          "total": 150,
+          "mate": 126,
+          "nomate": 21,
+          "unknown": 3,
+          "exact": 0,
+          "exact_and_restored": 0,
+          "cooks_complete": 0,
+          "contradictions": 0,
+          "store_failures": 0,
+          "trailing_escape_violations": 0,
+          "visits": 18110376,
+          "nodes": 15964382,
+          "verifier_positions": 2145408,
+          "reuses": 35190,
+          "total_s": 129.49,
+          "lb": {
+            "swaps": 0,
+            "inserts": 0,
+            "hits": 0,
+            "back_edges": 0,
+            "passed_frames": 0,
+            "skip_depth0": 0,
+            "skip_repeat": 0,
+            "skip_shallow": 0,
+            "skip_shallow_share": null,
+            "max_peak_records": 0,
+            "face_records": 279620,
+            "mean_pieces_per_record": null
+          },
+          "core": {
+            "handoff": 0,
+            "rep_resolved": 1132,
+            "rep_dropped": 56351,
+            "closed_repeats": 0
+          }
+        }
+      },
+      "p6expand": {
+        "summary": {
+          "total": 150,
+          "mate": 126,
+          "nomate": 21,
+          "unknown": 3,
+          "exact": 0,
+          "exact_and_restored": 0,
+          "cooks_complete": 0,
+          "contradictions": 0,
+          "store_failures": 0,
+          "trailing_escape_violations": 0,
+          "visits": 18110376,
+          "nodes": 15964382,
+          "verifier_positions": 2145408,
+          "reuses": 35190,
+          "total_s": 116.1,
+          "lb": {
+            "swaps": 0,
+            "inserts": 0,
+            "hits": 0,
+            "back_edges": 0,
+            "passed_frames": 0,
+            "skip_depth0": 0,
+            "skip_repeat": 0,
+            "skip_shallow": 0,
+            "skip_shallow_share": null,
+            "max_peak_records": 0,
+            "face_records": 279620,
+            "mean_pieces_per_record": null
+          },
+          "core": {
+            "handoff": 0,
+            "rep_resolved": 1132,
+            "rep_dropped": 56351,
+            "closed_repeats": 0
+          }
+        }
+      }
+    },
+    "c": {
+      "base": {
+        "summary": {
+          "total": 676,
+          "mate": 456,
+          "nomate": 200,
+          "unknown": 20,
+          "exact": 0,
+          "exact_and_restored": 0,
+          "cooks_complete": 0,
+          "contradictions": 0,
+          "store_failures": 0,
+          "trailing_escape_violations": 0,
+          "visits": 3572871,
+          "nodes": 2189366,
+          "verifier_positions": 1383405,
+          "reuses": 8016,
+          "total_s": 15.97
+        }
+      },
+      "p12close": {
+        "summary": {
+          "total": 676,
+          "mate": 456,
+          "nomate": 200,
+          "unknown": 20,
+          "exact": 0,
+          "exact_and_restored": 0,
+          "cooks_complete": 0,
+          "contradictions": 0,
+          "store_failures": 0,
+          "trailing_escape_violations": 0,
+          "visits": 3572869,
+          "nodes": 2189368,
+          "verifier_positions": 1383405,
+          "reuses": 8016,
+          "total_s": 13.9,
+          "lb": {
+            "swaps": 0,
+            "inserts": 0,
+            "hits": 0,
+            "back_edges": 0,
+            "passed_frames": 0,
+            "skip_depth0": 0,
+            "skip_repeat": 0,
+            "skip_shallow": 0,
+            "skip_shallow_share": null,
+            "max_peak_records": 0,
+            "face_records": 279620,
+            "mean_pieces_per_record": null
+          },
+          "core": {
+            "handoff": 0,
+            "rep_resolved": 2,
+            "rep_dropped": 493816,
+            "closed_repeats": 0
+          }
+        }
+      },
+      "p12expand": {
+        "summary": {
+          "total": 676,
+          "mate": 456,
+          "nomate": 200,
+          "unknown": 20,
+          "exact": 0,
+          "exact_and_restored": 0,
+          "cooks_complete": 0,
+          "contradictions": 0,
+          "store_failures": 0,
+          "trailing_escape_violations": 0,
+          "visits": 3572869,
+          "nodes": 2189368,
+          "verifier_positions": 1383405,
+          "reuses": 8016,
+          "total_s": 13.98,
+          "lb": {
+            "swaps": 0,
+            "inserts": 0,
+            "hits": 0,
+            "back_edges": 0,
+            "passed_frames": 0,
+            "skip_depth0": 0,
+            "skip_repeat": 0,
+            "skip_shallow": 0,
+            "skip_shallow_share": null,
+            "max_peak_records": 0,
+            "face_records": 279620,
+            "mean_pieces_per_record": null
+          },
+          "core": {
+            "handoff": 0,
+            "rep_resolved": 2,
+            "rep_dropped": 493816,
+            "closed_repeats": 0
+          }
+        }
+      },
+      "p6expand": {
+        "summary": {
+          "total": 676,
+          "mate": 456,
+          "nomate": 200,
+          "unknown": 20,
+          "exact": 0,
+          "exact_and_restored": 0,
+          "cooks_complete": 0,
+          "contradictions": 0,
+          "store_failures": 0,
+          "trailing_escape_violations": 0,
+          "visits": 3572869,
+          "nodes": 2189368,
+          "verifier_positions": 1383405,
+          "reuses": 8016,
+          "total_s": 12.41,
+          "lb": {
+            "swaps": 0,
+            "inserts": 0,
+            "hits": 0,
+            "back_edges": 0,
+            "passed_frames": 0,
+            "skip_depth0": 0,
+            "skip_repeat": 0,
+            "skip_shallow": 0,
+            "skip_shallow_share": null,
+            "max_peak_records": 0,
+            "face_records": 279620,
+            "mean_pieces_per_record": null
+          },
+          "core": {
+            "handoff": 0,
+            "rep_resolved": 2,
+            "rep_dropped": 493816,
+            "closed_repeats": 0
+          }
+        }
+      }
+    },
+    "c2": {
+      "base": {
+        "summary": {
+          "total": 338,
+          "mate": 228,
+          "nomate": 100,
+          "unknown": 10,
+          "exact": 220,
+          "exact_and_restored": 220,
+          "cooks_complete": 0,
+          "contradictions": 0,
+          "store_failures": 0,
+          "trailing_escape_violations": 0,
+          "visits": 3514082,
+          "nodes": 2176812,
+          "verifier_positions": 1337215,
+          "reuses": 7384,
+          "total_s": 13.67
+        }
+      },
+      "p12close": {
+        "summary": {
+          "total": 338,
+          "mate": 228,
+          "nomate": 100,
+          "unknown": 10,
+          "exact": 220,
+          "exact_and_restored": 220,
+          "cooks_complete": 0,
+          "contradictions": 0,
+          "store_failures": 0,
+          "trailing_escape_violations": 0,
+          "visits": 3505391,
+          "nodes": 2288138,
+          "verifier_positions": 1217196,
+          "reuses": 6998,
+          "total_s": 12.44,
+          "lb": {
+            "swaps": 0,
+            "inserts": 6,
+            "hits": 0,
+            "back_edges": 0,
+            "passed_frames": 9,
+            "skip_depth0": 3,
+            "skip_repeat": 0,
+            "skip_shallow": 0,
+            "skip_shallow_share": 0.0,
+            "max_peak_records": 2,
+            "face_records": 279620,
+            "mean_pieces_per_record": 4.67
+          },
+          "core": {
+            "handoff": 34,
+            "rep_resolved": 1,
+            "rep_dropped": 461821,
+            "closed_repeats": 64136
+          }
+        }
+      },
+      "p12expand": {
+        "summary": {
+          "total": 338,
+          "mate": 228,
+          "nomate": 100,
+          "unknown": 10,
+          "exact": 220,
+          "exact_and_restored": 220,
+          "cooks_complete": 0,
+          "contradictions": 0,
+          "store_failures": 0,
+          "trailing_escape_violations": 0,
+          "visits": 3476676,
+          "nodes": 2099613,
+          "verifier_positions": 1377007,
+          "reuses": 7231,
+          "total_s": 12.49,
+          "lb": {
+            "swaps": 0,
+            "inserts": 6,
+            "hits": 0,
+            "back_edges": 0,
+            "passed_frames": 9,
+            "skip_depth0": 3,
+            "skip_repeat": 0,
+            "skip_shallow": 0,
+            "skip_shallow_share": 0.0,
+            "max_peak_records": 2,
+            "face_records": 279620,
+            "mean_pieces_per_record": 4.67
+          },
+          "core": {
+            "handoff": 34,
+            "rep_resolved": 1,
+            "rep_dropped": 338846,
+            "closed_repeats": 0
+          }
+        }
+      },
+      "p6expand": {
+        "summary": {
+          "total": 338,
+          "mate": 228,
+          "nomate": 100,
+          "unknown": 10,
+          "exact": 220,
+          "exact_and_restored": 220,
+          "cooks_complete": 0,
+          "contradictions": 0,
+          "store_failures": 0,
+          "trailing_escape_violations": 0,
+          "visits": 3476676,
+          "nodes": 2099613,
+          "verifier_positions": 1377007,
+          "reuses": 7231,
+          "total_s": 11.18,
+          "lb": {
+            "swaps": 0,
+            "inserts": 6,
+            "hits": 0,
+            "back_edges": 0,
+            "passed_frames": 9,
+            "skip_depth0": 3,
+            "skip_repeat": 0,
+            "skip_shallow": 0,
+            "skip_shallow_share": 0.0,
+            "max_peak_records": 2,
+            "face_records": 279620,
+            "mean_pieces_per_record": 4.67
+          },
+          "core": {
+            "handoff": 34,
+            "rep_resolved": 1,
+            "rep_dropped": 338846,
+            "closed_repeats": 0
+          }
+        }
+      }
+    },
+    "m": {
+      "base": {
+        "summary": {
+          "total": 121,
+          "mate": 121,
+          "nomate": 0,
+          "unknown": 0,
+          "exact": 119,
+          "exact_and_restored": 119,
+          "cooks_complete": 119,
+          "contradictions": 0,
+          "store_failures": 0,
+          "trailing_escape_violations": 0,
+          "visits": 380436863,
+          "nodes": 142021650,
+          "verifier_positions": 238414008,
+          "reuses": 70772,
+          "total_s": 2589.1
+        }
+      },
+      "p1": {
+        "summary": {
+          "total": 121,
+          "mate": 121,
+          "nomate": 0,
+          "unknown": 0,
+          "exact": 121,
+          "exact_and_restored": 120,
+          "cooks_complete": 119,
+          "contradictions": 0,
+          "store_failures": 0,
+          "trailing_escape_violations": 0,
+          "visits": 276406506,
+          "nodes": 126785024,
+          "verifier_positions": 149620277,
+          "reuses": 594988,
+          "total_s": 1629.69,
+          "lb": {
+            "swaps": 0,
+            "inserts": 2582813,
+            "hits": 523055,
+            "back_edges": 15939,
+            "passed_frames": 2661621,
+            "skip_depth0": 121,
+            "skip_repeat": 337,
+            "skip_shallow": 42618,
+            "skip_shallow_share": 0.9894,
+            "max_peak_records": 327394,
+            "face_records": 1118481,
+            "mean_pieces_per_record": 20.43
+          }
+        }
+      },
+      "p12close": {
+        "summary": {
+          "total": 121,
+          "mate": 121,
+          "nomate": 0,
+          "unknown": 0,
+          "exact": 121,
+          "exact_and_restored": 121,
+          "cooks_complete": 120,
+          "contradictions": 0,
+          "store_failures": 0,
+          "trailing_escape_violations": 0,
+          "visits": 157110692,
+          "nodes": 55281789,
+          "verifier_positions": 101827672,
+          "reuses": 847834,
+          "total_s": 688.69,
+          "lb": {
+            "swaps": 0,
+            "inserts": 2526320,
+            "hits": 668899,
+            "back_edges": 26520,
+            "passed_frames": 2720392,
+            "skip_depth0": 121,
+            "skip_repeat": 66976,
+            "skip_shallow": 59881,
+            "skip_shallow_share": 0.4716,
+            "max_peak_records": 326884,
+            "face_records": 1118481,
+            "mean_pieces_per_record": 20.49
+          },
+          "core": {
+            "handoff": 1228356,
+            "rep_resolved": 21520,
+            "rep_dropped": 1674863,
+            "closed_repeats": 317861
+          }
+        }
+      },
+      "p12expand": {
+        "summary": {
+          "total": 121,
+          "mate": 121,
+          "nomate": 0,
+          "unknown": 0,
+          "exact": 121,
+          "exact_and_restored": 121,
+          "cooks_complete": 120,
+          "contradictions": 0,
+          "store_failures": 0,
+          "trailing_escape_violations": 0,
+          "visits": 156035625,
+          "nodes": 55555958,
+          "verifier_positions": 100478485,
+          "reuses": 868187,
+          "total_s": 689.7,
+          "lb": {
+            "swaps": 0,
+            "inserts": 2553969,
+            "hits": 682407,
+            "back_edges": 24439,
+            "passed_frames": 2748895,
+            "skip_depth0": 121,
+            "skip_repeat": 74872,
+            "skip_shallow": 54822,
+            "skip_shallow_share": 0.4223,
+            "max_peak_records": 326805,
+            "face_records": 1118481,
+            "mean_pieces_per_record": 20.53
+          },
+          "core": {
+            "handoff": 1228356,
+            "rep_resolved": 9661,
+            "rep_dropped": 1635299,
+            "closed_repeats": 0
+          }
+        }
+      },
+      "p6expand": {
+        "summary": {
+          "total": 121,
+          "mate": 121,
+          "nomate": 0,
+          "unknown": 0,
+          "exact": 121,
+          "exact_and_restored": 121,
+          "cooks_complete": 120,
+          "contradictions": 0,
+          "store_failures": 0,
+          "trailing_escape_violations": 0,
+          "visits": 156035625,
+          "nodes": 55555958,
+          "verifier_positions": 100478485,
+          "reuses": 868187,
+          "total_s": 667.02,
+          "lb": {
+            "swaps": 0,
+            "inserts": 2553969,
+            "hits": 682407,
+            "back_edges": 24439,
+            "passed_frames": 2748895,
+            "skip_depth0": 121,
+            "skip_repeat": 74872,
+            "skip_shallow": 54822,
+            "skip_shallow_share": 0.4223,
+            "max_peak_records": 326805,
+            "face_records": 1118481,
+            "mean_pieces_per_record": 20.53
+          },
+          "core": {
+            "handoff": 1228356,
+            "rep_resolved": 9661,
+            "rep_dropped": 1635299,
+            "closed_repeats": 0
+          }
+        }
+      }
+    },
+    "ms": {
+      "base": {
+        "summary": {
+          "total": 1,
+          "mate": 1,
+          "nomate": 0,
+          "unknown": 0,
+          "exact": 0,
+          "exact_and_restored": 0,
+          "cooks_complete": 0,
+          "contradictions": 0,
+          "store_failures": 13,
+          "trailing_escape_violations": 0,
+          "visits": 318373888,
+          "nodes": 309811086,
+          "verifier_positions": 8562122,
+          "reuses": 18689,
+          "total_s": 1799.65
+        },
+        "records": [
+          {
+            "id": "matenro",
+            "hash_mib": 4096,
+            "stage": "上界",
+            "plies": 3257,
+            "reason": "timeout",
+            "first_upper": 3271,
+            "upper_updates": 7,
+            "visits": 318373888,
+            "nodes": 309811086,
+            "verifier_positions": 8562122,
+            "store_failures": 13,
+            "reuses": 18689,
+            "core_s": 1777.008,
+            "verify_s": 22.645,
+            "total_s": 1799.653,
+            "max_rss_mib": 8802.46,
+            "stages": [
+              {
+                "name": "exists",
+                "plies": 3271,
+                "visits": 4043298
+              },
+              {
+                "name": "upper",
+                "plies": 3269,
+                "visits": 13289815
+              },
+              {
+                "name": "upper",
+                "plies": 3267,
+                "visits": 14463747
+              },
+              {
+                "name": "upper",
+                "plies": 3265,
+                "visits": 15865493
+              },
+              {
+                "name": "upper",
+                "plies": 3263,
+                "visits": 17397728
+              },
+              {
+                "name": "upper",
+                "plies": 3261,
+                "visits": 18862784
+              },
+              {
+                "name": "upper",
+                "plies": 3259,
+                "visits": 20016065
+              },
+              {
+                "name": "upper",
+                "plies": 3257,
+                "visits": 21499363
+              }
+            ],
+            "probes": {}
+          }
+        ]
+      },
+      "p1": {
+        "summary": {
+          "total": 1,
+          "mate": 1,
+          "nomate": 0,
+          "unknown": 0,
+          "exact": 0,
+          "exact_and_restored": 0,
+          "cooks_complete": 0,
+          "contradictions": 0,
+          "store_failures": 13,
+          "trailing_escape_violations": 0,
+          "visits": 319606784,
+          "nodes": 311043982,
+          "verifier_positions": 8562122,
+          "reuses": 18689,
+          "total_s": 1799.66,
+          "lb": {
+            "swaps": 0,
+            "inserts": 0,
+            "hits": 0,
+            "back_edges": 0,
+            "passed_frames": 0,
+            "skip_depth0": 0,
+            "skip_repeat": 0,
+            "skip_shallow": 0,
+            "skip_shallow_share": null,
+            "max_peak_records": 0,
+            "face_records": 4473924,
+            "mean_pieces_per_record": null
+          }
+        },
+        "records": [
+          {
+            "id": "matenro",
+            "hash_mib": 4096,
+            "stage": "上界",
+            "plies": 3257,
+            "reason": "timeout",
+            "first_upper": 3271,
+            "upper_updates": 7,
+            "visits": 319606784,
+            "nodes": 311043982,
+            "verifier_positions": 8562122,
+            "store_failures": 13,
+            "reuses": 18689,
+            "core_s": 1777.117,
+            "verify_s": 22.535,
+            "total_s": 1799.658,
+            "max_rss_mib": 8890.48,
+            "stages": [
+              {
+                "name": "exists",
+                "plies": 3271,
+                "visits": 4043298
+              },
+              {
+                "name": "upper",
+                "plies": 3269,
+                "visits": 13289815
+              },
+              {
+                "name": "upper",
+                "plies": 3267,
+                "visits": 14463747
+              },
+              {
+                "name": "upper",
+                "plies": 3265,
+                "visits": 15865493
+              },
+              {
+                "name": "upper",
+                "plies": 3263,
+                "visits": 17397728
+              },
+              {
+                "name": "upper",
+                "plies": 3261,
+                "visits": 18862784
+              },
+              {
+                "name": "upper",
+                "plies": 3259,
+                "visits": 20016065
+              },
+              {
+                "name": "upper",
+                "plies": 3257,
+                "visits": 21499363
+              }
+            ],
+            "probes": {
+              "lb": {
+                "div": "4",
+                "face_records": "4473924",
+                "face_bytes": "536870912",
+                "inserts": "0",
+                "raises": "0",
+                "swaps": "0",
+                "hits": "0",
+                "peak_records": "0",
+                "piece_bytes": "0",
+                "back_edges": "0",
+                "passed_frames": "0",
+                "registered": "0",
+                "skip_depth0": "0",
+                "skip_repeat": "0",
+                "skip_shallow": "0"
+              }
+            }
+          }
+        ]
+      },
+      "p12close": {
+        "summary": {
+          "total": 1,
+          "mate": 1,
+          "nomate": 0,
+          "unknown": 0,
+          "exact": 0,
+          "exact_and_restored": 0,
+          "cooks_complete": 0,
+          "contradictions": 0,
+          "store_failures": 2,
+          "trailing_escape_violations": 0,
+          "visits": 309731328,
+          "nodes": 300722425,
+          "verifier_positions": 9008197,
+          "reuses": 46899,
+          "total_s": 1799.66,
+          "lb": {
+            "swaps": 0,
+            "inserts": 0,
+            "hits": 0,
+            "back_edges": 0,
+            "passed_frames": 0,
+            "skip_depth0": 0,
+            "skip_repeat": 0,
+            "skip_shallow": 0,
+            "skip_shallow_share": null,
+            "max_peak_records": 0,
+            "face_records": 4473924,
+            "mean_pieces_per_record": null
+          },
+          "core": {
+            "handoff": 546132,
+            "rep_resolved": 38740,
+            "rep_dropped": 4564157,
+            "closed_repeats": 7068444
+          }
+        },
+        "records": [
+          {
+            "id": "matenro",
+            "hash_mib": 4096,
+            "stage": "上界",
+            "plies": 3257,
+            "reason": "timeout",
+            "first_upper": 3271,
+            "upper_updates": 7,
+            "visits": 309731328,
+            "nodes": 300722425,
+            "verifier_positions": 9008197,
+            "store_failures": 2,
+            "reuses": 46899,
+            "core_s": 1775.807,
+            "verify_s": 23.755,
+            "total_s": 1799.661,
+            "max_rss_mib": 8891.89,
+            "stages": [
+              {
+                "name": "exists",
+                "plies": 3271,
+                "visits": 4033936
+              },
+              {
+                "name": "upper",
+                "plies": 3269,
+                "visits": 5232792
+              },
+              {
+                "name": "upper",
+                "plies": 3267,
+                "visits": 6380282
+              },
+              {
+                "name": "upper",
+                "plies": 3265,
+                "visits": 7567846
+              },
+              {
+                "name": "upper",
+                "plies": 3263,
+                "visits": 8759528
+              },
+              {
+                "name": "upper",
+                "plies": 3261,
+                "visits": 9949623
+              },
+              {
+                "name": "upper",
+                "plies": 3259,
+                "visits": 11096660
+              },
+              {
+                "name": "upper",
+                "plies": 3257,
+                "visits": 12286669
+              }
+            ],
+            "probes": {
+              "lb": {
+                "div": "4",
+                "face_records": "4473924",
+                "face_bytes": "536870912",
+                "inserts": "0",
+                "raises": "0",
+                "swaps": "0",
+                "hits": "0",
+                "peak_records": "0",
+                "piece_bytes": "0",
+                "back_edges": "0",
+                "passed_frames": "0",
+                "registered": "0",
+                "skip_depth0": "0",
+                "skip_repeat": "0",
+                "skip_shallow": "0"
+              },
+              "core": {
+                "repeat": "close",
+                "handoff": "546132",
+                "rep_resolved": "38740",
+                "rep_dropped": "4564157",
+                "closed_repeats": "7068444"
+              }
+            }
+          }
+        ]
+      },
+      "p12expand": {
+        "summary": {
+          "total": 1,
+          "mate": 1,
+          "nomate": 0,
+          "unknown": 0,
+          "exact": 0,
+          "exact_and_restored": 0,
+          "cooks_complete": 0,
+          "contradictions": 0,
+          "store_failures": 1,
+          "trailing_escape_violations": 0,
+          "visits": 305152000,
+          "nodes": 296143110,
+          "verifier_positions": 9008197,
+          "reuses": 46899,
+          "total_s": 1799.65,
+          "lb": {
+            "swaps": 0,
+            "inserts": 0,
+            "hits": 0,
+            "back_edges": 0,
+            "passed_frames": 0,
+            "skip_depth0": 0,
+            "skip_repeat": 0,
+            "skip_shallow": 0,
+            "skip_shallow_share": null,
+            "max_peak_records": 0,
+            "face_records": 4473924,
+            "mean_pieces_per_record": null
+          },
+          "core": {
+            "handoff": 546132,
+            "rep_resolved": 35765,
+            "rep_dropped": 7472954,
+            "closed_repeats": 0
+          }
+        },
+        "records": [
+          {
+            "id": "matenro",
+            "hash_mib": 4096,
+            "stage": "上界",
+            "plies": 3257,
+            "reason": "timeout",
+            "first_upper": 3271,
+            "upper_updates": 7,
+            "visits": 305152000,
+            "nodes": 296143110,
+            "verifier_positions": 9008197,
+            "store_failures": 1,
+            "reuses": 46899,
+            "core_s": 1775.722,
+            "verify_s": 23.83,
+            "total_s": 1799.651,
+            "max_rss_mib": 8892.23,
+            "stages": [
+              {
+                "name": "exists",
+                "plies": 3271,
+                "visits": 4033936
+              },
+              {
+                "name": "upper",
+                "plies": 3269,
+                "visits": 5231949
+              },
+              {
+                "name": "upper",
+                "plies": 3267,
+                "visits": 6379214
+              },
+              {
+                "name": "upper",
+                "plies": 3265,
+                "visits": 7565803
+              },
+              {
+                "name": "upper",
+                "plies": 3263,
+                "visits": 8756365
+              },
+              {
+                "name": "upper",
+                "plies": 3261,
+                "visits": 9945479
+              },
+              {
+                "name": "upper",
+                "plies": 3259,
+                "visits": 11092292
+              },
+              {
+                "name": "upper",
+                "plies": 3257,
+                "visits": 12281247
+              }
+            ],
+            "probes": {
+              "lb": {
+                "div": "4",
+                "face_records": "4473924",
+                "face_bytes": "536870912",
+                "inserts": "0",
+                "raises": "0",
+                "swaps": "0",
+                "hits": "0",
+                "peak_records": "0",
+                "piece_bytes": "0",
+                "back_edges": "0",
+                "passed_frames": "0",
+                "registered": "0",
+                "skip_depth0": "0",
+                "skip_repeat": "0",
+                "skip_shallow": "0"
+              },
+              "core": {
+                "repeat": "expand",
+                "handoff": "546132",
+                "rep_resolved": "35765",
+                "rep_dropped": "7472954",
+                "closed_repeats": "0"
+              }
+            }
+          }
+        ]
+      },
+      "p6expand": {
+        "summary": {
+          "total": 1,
+          "mate": 1,
+          "nomate": 0,
+          "unknown": 0,
+          "exact": 0,
+          "exact_and_restored": 0,
+          "cooks_complete": 0,
+          "contradictions": 0,
+          "store_failures": 1,
+          "trailing_escape_violations": 0,
+          "visits": 305160192,
+          "nodes": 296151302,
+          "verifier_positions": 9008197,
+          "reuses": 46899,
+          "total_s": 1799.65,
+          "lb": {
+            "swaps": 0,
+            "inserts": 0,
+            "hits": 0,
+            "back_edges": 0,
+            "passed_frames": 0,
+            "skip_depth0": 0,
+            "skip_repeat": 0,
+            "skip_shallow": 0,
+            "skip_shallow_share": null,
+            "max_peak_records": 0,
+            "face_records": 4473924,
+            "mean_pieces_per_record": null
+          },
+          "core": {
+            "handoff": 546132,
+            "rep_resolved": 35766,
+            "rep_dropped": 7473183,
+            "closed_repeats": 0
+          }
+        },
+        "records": [
+          {
+            "id": "matenro",
+            "hash_mib": 4096,
+            "stage": "上界",
+            "plies": 3257,
+            "reason": "timeout",
+            "first_upper": 3271,
+            "upper_updates": 7,
+            "visits": 305160192,
+            "nodes": 296151302,
+            "verifier_positions": 9008197,
+            "store_failures": 1,
+            "reuses": 46899,
+            "core_s": 1782.088,
+            "verify_s": 17.463,
+            "total_s": 1799.65,
+            "max_rss_mib": 4527.87,
+            "stages": [
+              {
+                "name": "exists",
+                "plies": 3271,
+                "visits": 4033936
+              },
+              {
+                "name": "upper",
+                "plies": 3269,
+                "visits": 5231949
+              },
+              {
+                "name": "upper",
+                "plies": 3267,
+                "visits": 6379214
+              },
+              {
+                "name": "upper",
+                "plies": 3265,
+                "visits": 7565803
+              },
+              {
+                "name": "upper",
+                "plies": 3263,
+                "visits": 8756365
+              },
+              {
+                "name": "upper",
+                "plies": 3261,
+                "visits": 9945479
+              },
+              {
+                "name": "upper",
+                "plies": 3259,
+                "visits": 11092292
+              },
+              {
+                "name": "upper",
+                "plies": 3257,
+                "visits": 12281247
+              }
+            ],
+            "probes": {
+              "lb": {
+                "div": "4",
+                "face_records": "4473924",
+                "face_bytes": "536870912",
+                "inserts": "0",
+                "raises": "0",
+                "swaps": "0",
+                "hits": "0",
+                "peak_records": "0",
+                "piece_bytes": "0",
+                "back_edges": "0",
+                "passed_frames": "0",
+                "registered": "0",
+                "skip_depth0": "0",
+                "skip_repeat": "0",
+                "skip_shallow": "0"
+              },
+              "core": {
+                "repeat": "expand",
+                "handoff": "546132",
+                "rep_resolved": "35766",
+                "rep_dropped": "7473183",
+                "closed_repeats": "0"
+              }
+            }
+          }
+        ]
+      }
+    },
+    "ns": {
+      "base": {
+        "summary": {
+          "total": 7,
+          "mate": 6,
+          "nomate": 0,
+          "unknown": 1,
+          "exact": 1,
+          "exact_and_restored": 1,
+          "cooks_complete": 0,
+          "contradictions": 0,
+          "store_failures": 0,
+          "trailing_escape_violations": 0,
+          "visits": 1186541190,
+          "nodes": 990290041,
+          "verifier_positions": 196246081,
+          "reuses": 26686268,
+          "total_s": 5861.7
+        },
+        "records": [
+          {
+            "id": "tumechu10",
+            "hash_mib": 1024,
+            "stage": "上界",
+            "plies": 483,
+            "reason": "node_budget",
+            "first_upper": 483,
+            "upper_updates": 0,
+            "visits": 200000000,
+            "nodes": 199971086,
+            "verifier_positions": 28673,
+            "store_failures": 0,
+            "reuses": 1,
+            "core_s": 739.662,
+            "verify_s": 0.064,
+            "total_s": 739.726,
+            "max_rss_mib": 2288.32,
+            "stages": [
+              {
+                "name": "exists",
+                "plies": 483,
+                "visits": 64031
+              }
+            ],
+            "probes": {}
+          },
+          {
+            "id": "tumechu12",
+            "hash_mib": 1024,
+            "stage": "上界",
+            "plies": 1009,
+            "reason": "node_budget",
+            "first_upper": 1069,
+            "upper_updates": 1,
+            "visits": 200000000,
+            "nodes": 198083481,
+            "verifier_positions": 1913091,
+            "store_failures": 0,
+            "reuses": 9804,
+            "core_s": 1408.217,
+            "verify_s": 5.26,
+            "total_s": 1413.477,
+            "max_rss_mib": 2359.82,
+            "stages": [
+              {
+                "name": "exists",
+                "plies": 1069,
+                "visits": 14893593
+              },
+              {
+                "name": "upper",
+                "plies": 1009,
+                "visits": 64852956
+              }
+            ],
+            "probes": {}
+          },
+          {
+            "id": "tumechu20",
+            "hash_mib": 1024,
+            "stage": "上界",
+            "plies": 455,
+            "reason": "node_budget",
+            "first_upper": 493,
+            "upper_updates": 4,
+            "visits": 200000000,
+            "nodes": 198816611,
+            "verifier_positions": 1183353,
+            "store_failures": 0,
+            "reuses": 5343,
+            "core_s": 1184.066,
+            "verify_s": 2.156,
+            "total_s": 1186.222,
+            "max_rss_mib": 2307.51,
+            "stages": [
+              {
+                "name": "exists",
+                "plies": 493,
+                "visits": 543781
+              },
+              {
+                "name": "upper",
+                "plies": 477,
+                "visits": 2217333
+              },
+              {
+                "name": "upper",
+                "plies": 469,
+                "visits": 6777860
+              },
+              {
+                "name": "upper",
+                "plies": 461,
+                "visits": 16343758
+              },
+              {
+                "name": "upper",
+                "plies": 455,
+                "visits": 22802611
+              }
+            ],
+            "probes": {}
+          },
+          {
+            "id": "tumechu30",
+            "hash_mib": 1024,
+            "stage": "上界",
+            "plies": 109,
+            "reason": "node_budget",
+            "first_upper": 111,
+            "upper_updates": 1,
+            "visits": 200000000,
+            "nodes": 199970906,
+            "verifier_positions": 27810,
+            "store_failures": 0,
+            "reuses": 68,
+            "core_s": 856.301,
+            "verify_s": 0.077,
+            "total_s": 856.378,
+            "max_rss_mib": 2280.77,
+            "stages": [
+              {
+                "name": "exists",
+                "plies": 111,
+                "visits": 101330
+              },
+              {
+                "name": "upper",
+                "plies": 109,
+                "visits": 372868
+              }
+            ],
+            "probes": {}
+          },
+          {
+            "id": "tumechu60",
+            "hash_mib": 1024,
+            "stage": "不明",
+            "plies": null,
+            "reason": "node_budget",
+            "first_upper": null,
+            "upper_updates": 0,
+            "visits": 200000000,
+            "nodes": 10712393,
+            "verifier_positions": 189287600,
+            "store_failures": 0,
+            "reuses": 26654216,
+            "core_s": 64.399,
+            "verify_s": 404.442,
+            "total_s": 468.84,
+            "max_rss_mib": 2347.25,
+            "stages": [],
+            "probes": {}
+          },
+          {
+            "id": "tumechu70",
+            "hash_mib": 1024,
+            "stage": "本手順復元",
+            "plies": 27,
+            "reason": "none",
+            "first_upper": 307,
+            "upper_updates": 3,
+            "visits": 3728712,
+            "nodes": 553353,
+            "verifier_positions": 3175287,
+            "store_failures": 0,
+            "reuses": 15412,
+            "core_s": 3.189,
+            "verify_s": 8.123,
+            "total_s": 11.316,
+            "max_rss_mib": 2330.54,
+            "stages": [
+              {
+                "name": "exists",
+                "plies": 307,
+                "visits": 42583
+              },
+              {
+                "name": "upper",
+                "plies": 31,
+                "visits": 1145171
+              },
+              {
+                "name": "upper",
+                "plies": 29,
+                "visits": 1768828
+              },
+              {
+                "name": "upper",
+                "plies": 27,
+                "visits": 2391938
+              },
+              {
+                "name": "shortest",
+                "plies": 27,
+                "visits": 2466693
+              },
+              {
+                "name": "main_line",
+                "plies": 27,
+                "visits": 3728712
+              }
+            ],
+            "probes": {}
+          },
+          {
+            "id": "tumechu90",
+            "hash_mib": 1024,
+            "stage": "上界",
+            "plies": 315,
+            "reason": "no_witness",
+            "first_upper": 315,
+            "upper_updates": 0,
+            "visits": 182812478,
+            "nodes": 182182211,
+            "verifier_positions": 630267,
+            "store_failures": 0,
+            "reuses": 1424,
+            "core_s": 218.621,
+            "verify_s": 1.756,
+            "total_s": 1185.739,
+            "max_rss_mib": 2338.5,
+            "stages": [
+              {
+                "name": "exists",
+                "plies": 315,
+                "visits": 2313800
+              }
+            ],
+            "probes": {}
+          }
+        ]
+      },
+      "p1": {
+        "summary": {
+          "total": 7,
+          "mate": 6,
+          "nomate": 0,
+          "unknown": 1,
+          "exact": 1,
+          "exact_and_restored": 1,
+          "cooks_complete": 0,
+          "contradictions": 0,
+          "store_failures": 0,
+          "trailing_escape_violations": 0,
+          "visits": 1186527741,
+          "nodes": 990289961,
+          "verifier_positions": 196232712,
+          "reuses": 26687828,
+          "total_s": 5858.56,
+          "lb": {
+            "swaps": 0,
+            "inserts": 9697,
+            "hits": 1560,
+            "back_edges": 7,
+            "passed_frames": 9720,
+            "skip_depth0": 1,
+            "skip_repeat": 0,
+            "skip_shallow": 21,
+            "skip_shallow_share": 0.9545,
+            "max_peak_records": 9278,
+            "face_records": 1118481,
+            "mean_pieces_per_record": 30.28
+          }
+        },
+        "records": [
+          {
+            "id": "tumechu10",
+            "hash_mib": 1024,
+            "stage": "上界",
+            "plies": 483,
+            "reason": "node_budget",
+            "first_upper": 483,
+            "upper_updates": 0,
+            "visits": 200000000,
+            "nodes": 199971086,
+            "verifier_positions": 28673,
+            "store_failures": 0,
+            "reuses": 1,
+            "core_s": 737.264,
+            "verify_s": 0.066,
+            "total_s": 745.036,
+            "max_rss_mib": null,
+            "stages": [
+              {
+                "name": "exists",
+                "plies": 483,
+                "visits": 64031
+              }
+            ],
+            "probes": {
+              "lb": {
+                "div": "4",
+                "face_records": "1118481",
+                "face_bytes": "134217728",
+                "inserts": "0",
+                "raises": "0",
+                "swaps": "0",
+                "hits": "0",
+                "peak_records": "0",
+                "piece_bytes": "0",
+                "back_edges": "0",
+                "passed_frames": "0",
+                "registered": "0",
+                "skip_depth0": "0",
+                "skip_repeat": "0",
+                "skip_shallow": "0"
+              }
+            }
+          },
+          {
+            "id": "tumechu12",
+            "hash_mib": 1024,
+            "stage": "上界",
+            "plies": 1009,
+            "reason": "node_budget",
+            "first_upper": 1069,
+            "upper_updates": 1,
+            "visits": 200000000,
+            "nodes": 198083481,
+            "verifier_positions": 1913091,
+            "store_failures": 0,
+            "reuses": 9804,
+            "core_s": 1409.25,
+            "verify_s": 11.42,
+            "total_s": 1421.562,
+            "max_rss_mib": null,
+            "stages": [
+              {
+                "name": "exists",
+                "plies": 1069,
+                "visits": 14893593
+              },
+              {
+                "name": "upper",
+                "plies": 1009,
+                "visits": 64852956
+              }
+            ],
+            "probes": {
+              "lb": {
+                "div": "4",
+                "face_records": "1118481",
+                "face_bytes": "134217728",
+                "inserts": "0",
+                "raises": "0",
+                "swaps": "0",
+                "hits": "0",
+                "peak_records": "0",
+                "piece_bytes": "0",
+                "back_edges": "0",
+                "passed_frames": "0",
+                "registered": "0",
+                "skip_depth0": "0",
+                "skip_repeat": "0",
+                "skip_shallow": "0"
+              }
+            }
+          },
+          {
+            "id": "tumechu20",
+            "hash_mib": 1024,
+            "stage": "上界",
+            "plies": 455,
+            "reason": "node_budget",
+            "first_upper": 493,
+            "upper_updates": 4,
+            "visits": 200000000,
+            "nodes": 198816611,
+            "verifier_positions": 1183353,
+            "store_failures": 0,
+            "reuses": 5343,
+            "core_s": 1174.778,
+            "verify_s": 2.146,
+            "total_s": 1176.926,
+            "max_rss_mib": null,
+            "stages": [
+              {
+                "name": "exists",
+                "plies": 493,
+                "visits": 543781
+              },
+              {
+                "name": "upper",
+                "plies": 477,
+                "visits": 2217333
+              },
+              {
+                "name": "upper",
+                "plies": 469,
+                "visits": 6777860
+              },
+              {
+                "name": "upper",
+                "plies": 461,
+                "visits": 16343758
+              },
+              {
+                "name": "upper",
+                "plies": 455,
+                "visits": 22802611
+              }
+            ],
+            "probes": {
+              "lb": {
+                "div": "4",
+                "face_records": "1118481",
+                "face_bytes": "134217728",
+                "inserts": "0",
+                "raises": "0",
+                "swaps": "0",
+                "hits": "0",
+                "peak_records": "0",
+                "piece_bytes": "0",
+                "back_edges": "0",
+                "passed_frames": "0",
+                "registered": "0",
+                "skip_depth0": "0",
+                "skip_repeat": "0",
+                "skip_shallow": "0"
+              }
+            }
+          },
+          {
+            "id": "tumechu30",
+            "hash_mib": 1024,
+            "stage": "上界",
+            "plies": 109,
+            "reason": "node_budget",
+            "first_upper": 111,
+            "upper_updates": 1,
+            "visits": 200000000,
+            "nodes": 199970906,
+            "verifier_positions": 27810,
+            "store_failures": 0,
+            "reuses": 68,
+            "core_s": 851.826,
+            "verify_s": 0.076,
+            "total_s": 851.904,
+            "max_rss_mib": null,
+            "stages": [
+              {
+                "name": "exists",
+                "plies": 111,
+                "visits": 101330
+              },
+              {
+                "name": "upper",
+                "plies": 109,
+                "visits": 372868
+              }
+            ],
+            "probes": {
+              "lb": {
+                "div": "4",
+                "face_records": "1118481",
+                "face_bytes": "134217728",
+                "inserts": "0",
+                "raises": "0",
+                "swaps": "0",
+                "hits": "0",
+                "peak_records": "0",
+                "piece_bytes": "0",
+                "back_edges": "0",
+                "passed_frames": "0",
+                "registered": "0",
+                "skip_depth0": "0",
+                "skip_repeat": "0",
+                "skip_shallow": "0"
+              }
+            }
+          },
+          {
+            "id": "tumechu60",
+            "hash_mib": 1024,
+            "stage": "不明",
+            "plies": null,
+            "reason": "node_budget",
+            "first_upper": null,
+            "upper_updates": 0,
+            "visits": 200000000,
+            "nodes": 10712393,
+            "verifier_positions": 189287600,
+            "store_failures": 0,
+            "reuses": 26654216,
+            "core_s": 64.494,
+            "verify_s": 409.569,
+            "total_s": 474.063,
+            "max_rss_mib": null,
+            "stages": [],
+            "probes": {
+              "lb": {
+                "div": "4",
+                "face_records": "1118481",
+                "face_bytes": "134217728",
+                "inserts": "0",
+                "raises": "0",
+                "swaps": "0",
+                "hits": "0",
+                "peak_records": "0",
+                "piece_bytes": "0",
+                "back_edges": "0",
+                "passed_frames": "0",
+                "registered": "0",
+                "skip_depth0": "0",
+                "skip_repeat": "0",
+                "skip_shallow": "0"
+              }
+            }
+          },
+          {
+            "id": "tumechu70",
+            "hash_mib": 1024,
+            "stage": "本手順復元",
+            "plies": 27,
+            "reason": "none",
+            "first_upper": 307,
+            "upper_updates": 3,
+            "visits": 3716452,
+            "nodes": 553146,
+            "verifier_positions": 3163234,
+            "store_failures": 0,
+            "reuses": 16919,
+            "core_s": 3.143,
+            "verify_s": 7.993,
+            "total_s": 11.141,
+            "max_rss_mib": null,
+            "stages": [
+              {
+                "name": "exists",
+                "plies": 307,
+                "visits": 42583
+              },
+              {
+                "name": "upper",
+                "plies": 31,
+                "visits": 1145171
+              },
+              {
+                "name": "upper",
+                "plies": 29,
+                "visits": 1768828
+              },
+              {
+                "name": "upper",
+                "plies": 27,
+                "visits": 2391938
+              },
+              {
+                "name": "shortest",
+                "plies": 27,
+                "visits": 2454433
+              },
+              {
+                "name": "main_line",
+                "plies": 27,
+                "visits": 3716452
+              }
+            ],
+            "probes": {
+              "lb": {
+                "div": "4",
+                "face_records": "1118481",
+                "face_bytes": "134217728",
+                "inserts": "9278",
+                "raises": "1",
+                "swaps": "0",
+                "hits": "1507",
+                "peak_records": "9278",
+                "piece_bytes": "274484",
+                "back_edges": "1",
+                "passed_frames": "9283",
+                "registered": "9279",
+                "skip_depth0": "1",
+                "skip_repeat": "0",
+                "skip_shallow": "3"
+              }
+            }
+          },
+          {
+            "id": "tumechu90",
+            "hash_mib": 1024,
+            "stage": "上界",
+            "plies": 315,
+            "reason": "no_witness",
+            "first_upper": 315,
+            "upper_updates": 0,
+            "visits": 182811289,
+            "nodes": 182182338,
+            "verifier_positions": 628951,
+            "store_failures": 0,
+            "reuses": 1477,
+            "core_s": 217.605,
+            "verify_s": 1.738,
+            "total_s": 1177.928,
+            "max_rss_mib": null,
+            "stages": [
+              {
+                "name": "exists",
+                "plies": 315,
+                "visits": 2313800
+              }
+            ],
+            "probes": {
+              "lb": {
+                "div": "4",
+                "face_records": "1118481",
+                "face_bytes": "134217728",
+                "inserts": "419",
+                "raises": "0",
+                "swaps": "0",
+                "hits": "53",
+                "peak_records": "419",
+                "piece_bytes": "19147",
+                "back_edges": "6",
+                "passed_frames": "437",
+                "registered": "419",
+                "skip_depth0": "0",
+                "skip_repeat": "0",
+                "skip_shallow": "18"
+              }
+            }
+          }
+        ]
+      },
+      "p12close": {
+        "summary": {
+          "total": 7,
+          "mate": 6,
+          "nomate": 0,
+          "unknown": 1,
+          "exact": 3,
+          "exact_and_restored": 3,
+          "cooks_complete": 0,
+          "contradictions": 0,
+          "store_failures": 0,
+          "trailing_escape_violations": 0,
+          "visits": 914300354,
+          "nodes": 617694332,
+          "verifier_positions": 296601382,
+          "reuses": 25685189,
+          "total_s": 4497.83,
+          "lb": {
+            "swaps": 0,
+            "inserts": 212373,
+            "hits": 70659,
+            "back_edges": 11487,
+            "passed_frames": 245659,
+            "skip_depth0": 3,
+            "skip_repeat": 2569,
+            "skip_shallow": 29566,
+            "skip_shallow_share": 0.92,
+            "max_peak_records": 105067,
+            "face_records": 1118481,
+            "mean_pieces_per_record": 24.65
+          },
+          "core": {
+            "handoff": 802735,
+            "rep_resolved": 17147,
+            "rep_dropped": 33416264,
+            "closed_repeats": 21617372
+          }
+        },
+        "records": [
+          {
+            "id": "tumechu10",
+            "hash_mib": 1024,
+            "stage": "本手順復元",
+            "plies": 483,
+            "reason": "none",
+            "first_upper": 483,
+            "upper_updates": 0,
+            "visits": 9876076,
+            "nodes": 6983883,
+            "verifier_positions": 2892065,
+            "store_failures": 0,
+            "reuses": 47858,
+            "core_s": 32.877,
+            "verify_s": 6.894,
+            "total_s": 39.873,
+            "max_rss_mib": null,
+            "stages": [
+              {
+                "name": "exists",
+                "plies": 483,
+                "visits": 64031
+              },
+              {
+                "name": "shortest",
+                "plies": 483,
+                "visits": 7194369
+              },
+              {
+                "name": "main_line",
+                "plies": 483,
+                "visits": 9876076
+              }
+            ],
+            "probes": {
+              "lb": {
+                "div": "4",
+                "face_records": "1118481",
+                "face_bytes": "134217728",
+                "inserts": "105067",
+                "raises": "154",
+                "swaps": "0",
+                "hits": "47850",
+                "peak_records": "105067",
+                "piece_bytes": "2071648",
+                "back_edges": "7994",
+                "passed_frames": "125720",
+                "registered": "105221",
+                "skip_depth0": "1",
+                "skip_repeat": "1292",
+                "skip_shallow": "19206"
+              },
+              "core": {
+                "repeat": "close",
+                "handoff": "14590",
+                "rep_resolved": "4024",
+                "rep_dropped": "285123",
+                "closed_repeats": "337529"
+              }
+            }
+          },
+          {
+            "id": "tumechu12",
+            "hash_mib": 1024,
+            "stage": "上界",
+            "plies": 1009,
+            "reason": "node_budget",
+            "first_upper": 1009,
+            "upper_updates": 0,
+            "visits": 200000000,
+            "nodes": 199125264,
+            "verifier_positions": 870914,
+            "store_failures": 0,
+            "reuses": 3798,
+            "core_s": 1622.128,
+            "verify_s": 2.373,
+            "total_s": 1624.527,
+            "max_rss_mib": null,
+            "stages": [
+              {
+                "name": "exists",
+                "plies": 1009,
+                "visits": 15240784
+              }
+            ],
+            "probes": {
+              "lb": {
+                "div": "4",
+                "face_records": "1118481",
+                "face_bytes": "134217728",
+                "inserts": "0",
+                "raises": "0",
+                "swaps": "0",
+                "hits": "0",
+                "peak_records": "0",
+                "piece_bytes": "0",
+                "back_edges": "0",
+                "passed_frames": "0",
+                "registered": "0",
+                "skip_depth0": "0",
+                "skip_repeat": "0",
+                "skip_shallow": "0"
+              },
+              "core": {
+                "repeat": "close",
+                "handoff": "335544",
+                "rep_resolved": "5136",
+                "rep_dropped": "7460373",
+                "closed_repeats": "622884"
+              }
+            }
+          },
+          {
+            "id": "tumechu20",
+            "hash_mib": 1024,
+            "stage": "上界",
+            "plies": 469,
+            "reason": "node_budget",
+            "first_upper": 493,
+            "upper_updates": 3,
+            "visits": 200000000,
+            "nodes": 199026996,
+            "verifier_positions": 972968,
+            "store_failures": 0,
+            "reuses": 4374,
+            "core_s": 1214.824,
+            "verify_s": 1.779,
+            "total_s": 1216.629,
+            "max_rss_mib": null,
+            "stages": [
+              {
+                "name": "exists",
+                "plies": 493,
+                "visits": 543781
+              },
+              {
+                "name": "upper",
+                "plies": 485,
+                "visits": 808519
+              },
+              {
+                "name": "upper",
+                "plies": 477,
+                "visits": 1064673
+              },
+              {
+                "name": "upper",
+                "plies": 469,
+                "visits": 1992744
+              }
+            ],
+            "probes": {
+              "lb": {
+                "div": "4",
+                "face_records": "1118481",
+                "face_bytes": "134217728",
+                "inserts": "0",
+                "raises": "0",
+                "swaps": "0",
+                "hits": "0",
+                "peak_records": "0",
+                "piece_bytes": "0",
+                "back_edges": "0",
+                "passed_frames": "0",
+                "registered": "0",
+                "skip_depth0": "0",
+                "skip_repeat": "0",
+                "skip_shallow": "0"
+              },
+              "core": {
+                "repeat": "close",
+                "handoff": "125592",
+                "rep_resolved": "51",
+                "rep_dropped": "17092369",
+                "closed_repeats": "406926"
+              }
+            }
+          },
+          {
+            "id": "tumechu30",
+            "hash_mib": 1024,
+            "stage": "上界",
+            "plies": 109,
+            "reason": "node_budget",
+            "first_upper": 111,
+            "upper_updates": 1,
+            "visits": 200000000,
+            "nodes": 199911676,
+            "verifier_positions": 87720,
+            "store_failures": 0,
+            "reuses": 11061,
+            "core_s": 862.247,
+            "verify_s": 0.209,
+            "total_s": 862.462,
+            "max_rss_mib": null,
+            "stages": [
+              {
+                "name": "exists",
+                "plies": 111,
+                "visits": 101330
+              },
+              {
+                "name": "upper",
+                "plies": 109,
+                "visits": 176902
+              }
+            ],
+            "probes": {
+              "lb": {
+                "div": "4",
+                "face_records": "1118481",
+                "face_bytes": "134217728",
+                "inserts": "0",
+                "raises": "0",
+                "swaps": "0",
+                "hits": "0",
+                "peak_records": "0",
+                "piece_bytes": "0",
+                "back_edges": "0",
+                "passed_frames": "0",
+                "registered": "0",
+                "skip_depth0": "0",
+                "skip_repeat": "0",
+                "skip_shallow": "0"
+              },
+              "core": {
+                "repeat": "close",
+                "handoff": "6855",
+                "rep_resolved": "151",
+                "rep_dropped": "8162924",
+                "closed_repeats": "20125876"
+              }
+            }
+          },
+          {
+            "id": "tumechu60",
+            "hash_mib": 1024,
+            "stage": "不明",
+            "plies": null,
+            "reason": "node_budget",
+            "first_upper": null,
+            "upper_updates": 0,
+            "visits": 200000000,
+            "nodes": 5863762,
+            "verifier_positions": 194136224,
+            "store_failures": 0,
+            "reuses": 22343760,
+            "core_s": 37.525,
+            "verify_s": 421.323,
+            "total_s": 458.849,
+            "max_rss_mib": null,
+            "stages": [],
+            "probes": {
+              "lb": {
+                "div": "4",
+                "face_records": "1118481",
+                "face_bytes": "134217728",
+                "inserts": "0",
+                "raises": "0",
+                "swaps": "0",
+                "hits": "0",
+                "peak_records": "0",
+                "piece_bytes": "0",
+                "back_edges": "0",
+                "passed_frames": "0",
+                "registered": "0",
+                "skip_depth0": "0",
+                "skip_repeat": "0",
+                "skip_shallow": "0"
+              },
+              "core": {
+                "repeat": "close",
+                "handoff": "0",
+                "rep_resolved": "2162",
+                "rep_dropped": "187955",
+                "closed_repeats": "0"
+              }
+            }
+          },
+          {
+            "id": "tumechu70",
+            "hash_mib": 1024,
+            "stage": "本手順復元",
+            "plies": 27,
+            "reason": "none",
+            "first_upper": 307,
+            "upper_updates": 3,
+            "visits": 3694817,
+            "nodes": 505347,
+            "verifier_positions": 3189434,
+            "store_failures": 0,
+            "reuses": 17384,
+            "core_s": 2.967,
+            "verify_s": 7.997,
+            "total_s": 10.969,
+            "max_rss_mib": null,
+            "stages": [
+              {
+                "name": "exists",
+                "plies": 307,
+                "visits": 42583
+              },
+              {
+                "name": "upper",
+                "plies": 31,
+                "visits": 1110488
+              },
+              {
+                "name": "upper",
+                "plies": 29,
+                "visits": 1743789
+              },
+              {
+                "name": "upper",
+                "plies": 27,
+                "visits": 2377758
+              },
+              {
+                "name": "shortest",
+                "plies": 27,
+                "visits": 2435899
+              },
+              {
+                "name": "main_line",
+                "plies": 27,
+                "visits": 3694817
+              }
+            ],
+            "probes": {
+              "lb": {
+                "div": "4",
+                "face_records": "1118481",
+                "face_bytes": "134217728",
+                "inserts": "8992",
+                "raises": "2",
+                "swaps": "0",
+                "hits": "1484",
+                "peak_records": "8992",
+                "piece_bytes": "266336",
+                "back_edges": "1",
+                "passed_frames": "8998",
+                "registered": "8994",
+                "skip_depth0": "1",
+                "skip_repeat": "0",
+                "skip_shallow": "3"
+              },
+              "core": {
+                "repeat": "close",
+                "handoff": "17073",
+                "rep_resolved": "67",
+                "rep_dropped": "2102",
+                "closed_repeats": "4588"
+              }
+            }
+          },
+          {
+            "id": "tumechu90",
+            "hash_mib": 1024,
+            "stage": "本手順復元",
+            "plies": 315,
+            "reason": "none",
+            "first_upper": 315,
+            "upper_updates": 0,
+            "visits": 100729461,
+            "nodes": 6277404,
+            "verifier_positions": 94452057,
+            "store_failures": 0,
+            "reuses": 3256954,
+            "core_s": 43.796,
+            "verify_s": 239.979,
+            "total_s": 284.517,
+            "max_rss_mib": null,
+            "stages": [
+              {
+                "name": "exists",
+                "plies": 315,
+                "visits": 1789887
+              },
+              {
+                "name": "shortest",
+                "plies": 315,
+                "visits": 6922125
+              },
+              {
+                "name": "main_line",
+                "plies": 315,
+                "visits": 100729461
+              }
+            ],
+            "probes": {
+              "lb": {
+                "div": "4",
+                "face_records": "1118481",
+                "face_bytes": "134217728",
+                "inserts": "98314",
+                "raises": "992",
+                "swaps": "0",
+                "hits": "21325",
+                "peak_records": "98314",
+                "piece_bytes": "2897465",
+                "back_edges": "3492",
+                "passed_frames": "110941",
+                "registered": "99306",
+                "skip_depth0": "1",
+                "skip_repeat": "1277",
+                "skip_shallow": "10357"
+              },
+              "core": {
+                "repeat": "close",
+                "handoff": "303081",
+                "rep_resolved": "5556",
+                "rep_dropped": "225418",
+                "closed_repeats": "119569"
+              }
+            }
+          }
+        ]
+      },
+      "p12expand": {
+        "summary": {
+          "total": 7,
+          "mate": 6,
+          "nomate": 0,
+          "unknown": 1,
+          "exact": 3,
+          "exact_and_restored": 3,
+          "cooks_complete": 0,
+          "contradictions": 0,
+          "store_failures": 0,
+          "trailing_escape_violations": 0,
+          "visits": 913738819,
+          "nodes": 617194431,
+          "verifier_positions": 296539714,
+          "reuses": 25688135,
+          "total_s": 4249.79,
+          "lb": {
+            "swaps": 0,
+            "inserts": 214512,
+            "hits": 74222,
+            "back_edges": 11992,
+            "passed_frames": 247880,
+            "skip_depth0": 3,
+            "skip_repeat": 2842,
+            "skip_shallow": 29909,
+            "skip_shallow_share": 0.9131,
+            "max_peak_records": 103263,
+            "face_records": 1118481,
+            "mean_pieces_per_record": 24.54
+          },
+          "core": {
+            "handoff": 802735,
+            "rep_resolved": 14748,
+            "rep_dropped": 43538870,
+            "closed_repeats": 0
+          }
+        },
+        "records": [
+          {
+            "id": "tumechu10",
+            "hash_mib": 1024,
+            "stage": "本手順復元",
+            "plies": 483,
+            "reason": "none",
+            "first_upper": 483,
+            "upper_updates": 0,
+            "visits": 10096169,
+            "nodes": 7199551,
+            "verifier_positions": 2896503,
+            "store_failures": 0,
+            "reuses": 51680,
+            "core_s": 32.623,
+            "verify_s": 6.879,
+            "total_s": 39.592,
+            "max_rss_mib": null,
+            "stages": [
+              {
+                "name": "exists",
+                "plies": 483,
+                "visits": 64031
+              },
+              {
+                "name": "shortest",
+                "plies": 483,
+                "visits": 7414461
+              },
+              {
+                "name": "main_line",
+                "plies": 483,
+                "visits": 10096169
+              }
+            ],
+            "probes": {
+              "lb": {
+                "div": "4",
+                "face_records": "1118481",
+                "face_bytes": "134217728",
+                "inserts": "103263",
+                "raises": "144",
+                "swaps": "0",
+                "hits": "51672",
+                "peak_records": "103263",
+                "piece_bytes": "2031037",
+                "back_edges": "8767",
+                "passed_frames": "125537",
+                "registered": "103407",
+                "skip_depth0": "1",
+                "skip_repeat": "1721",
+                "skip_shallow": "20408"
+              },
+              "core": {
+                "repeat": "expand",
+                "handoff": "14590",
+                "rep_resolved": "3080",
+                "rep_dropped": "480317",
+                "closed_repeats": "0"
+              }
+            }
+          },
+          {
+            "id": "tumechu12",
+            "hash_mib": 1024,
+            "stage": "上界",
+            "plies": 1009,
+            "reason": "node_budget",
+            "first_upper": 1009,
+            "upper_updates": 0,
+            "visits": 200000000,
+            "nodes": 199125227,
+            "verifier_positions": 870914,
+            "store_failures": 0,
+            "reuses": 3798,
+            "core_s": 1417.729,
+            "verify_s": 2.38,
+            "total_s": 1420.135,
+            "max_rss_mib": null,
+            "stages": [
+              {
+                "name": "exists",
+                "plies": 1009,
+                "visits": 15240784
+              }
+            ],
+            "probes": {
+              "lb": {
+                "div": "4",
+                "face_records": "1118481",
+                "face_bytes": "134217728",
+                "inserts": "0",
+                "raises": "0",
+                "swaps": "0",
+                "hits": "0",
+                "peak_records": "0",
+                "piece_bytes": "0",
+                "back_edges": "0",
+                "passed_frames": "0",
+                "registered": "0",
+                "skip_depth0": "0",
+                "skip_repeat": "0",
+                "skip_shallow": "0"
+              },
+              "core": {
+                "repeat": "expand",
+                "handoff": "335544",
+                "rep_resolved": "5754",
+                "rep_dropped": "7948605",
+                "closed_repeats": "0"
+              }
+            }
+          },
+          {
+            "id": "tumechu20",
+            "hash_mib": 1024,
+            "stage": "上界",
+            "plies": 469,
+            "reason": "node_budget",
+            "first_upper": 493,
+            "upper_updates": 3,
+            "visits": 200000000,
+            "nodes": 199026996,
+            "verifier_positions": 972968,
+            "store_failures": 0,
+            "reuses": 4374,
+            "core_s": 1218.024,
+            "verify_s": 1.778,
+            "total_s": 1219.828,
+            "max_rss_mib": null,
+            "stages": [
+              {
+                "name": "exists",
+                "plies": 493,
+                "visits": 543781
+              },
+              {
+                "name": "upper",
+                "plies": 485,
+                "visits": 808569
+              },
+              {
+                "name": "upper",
+                "plies": 477,
+                "visits": 1064773
+              },
+              {
+                "name": "upper",
+                "plies": 469,
+                "visits": 1992911
+              }
+            ],
+            "probes": {
+              "lb": {
+                "div": "4",
+                "face_records": "1118481",
+                "face_bytes": "134217728",
+                "inserts": "0",
+                "raises": "0",
+                "swaps": "0",
+                "hits": "0",
+                "peak_records": "0",
+                "piece_bytes": "0",
+                "back_edges": "0",
+                "passed_frames": "0",
+                "registered": "0",
+                "skip_depth0": "0",
+                "skip_repeat": "0",
+                "skip_shallow": "0"
+              },
+              "core": {
+                "repeat": "expand",
+                "handoff": "125592",
+                "rep_resolved": "52",
+                "rep_dropped": "17386338",
+                "closed_repeats": "0"
+              }
+            }
+          },
+          {
+            "id": "tumechu30",
+            "hash_mib": 1024,
+            "stage": "上界",
+            "plies": 109,
+            "reason": "node_budget",
+            "first_upper": 111,
+            "upper_updates": 1,
+            "visits": 200000000,
+            "nodes": 199911668,
+            "verifier_positions": 87720,
+            "store_failures": 0,
+            "reuses": 11061,
+            "core_s": 808.699,
+            "verify_s": 0.213,
+            "total_s": 808.919,
+            "max_rss_mib": null,
+            "stages": [
+              {
+                "name": "exists",
+                "plies": 111,
+                "visits": 101330
+              },
+              {
+                "name": "upper",
+                "plies": 109,
+                "visits": 176919
+              }
+            ],
+            "probes": {
+              "lb": {
+                "div": "4",
+                "face_records": "1118481",
+                "face_bytes": "134217728",
+                "inserts": "0",
+                "raises": "0",
+                "swaps": "0",
+                "hits": "0",
+                "peak_records": "0",
+                "piece_bytes": "0",
+                "back_edges": "0",
+                "passed_frames": "0",
+                "registered": "0",
+                "skip_depth0": "0",
+                "skip_repeat": "0",
+                "skip_shallow": "0"
+              },
+              "core": {
+                "repeat": "expand",
+                "handoff": "6855",
+                "rep_resolved": "30",
+                "rep_dropped": "17283464",
+                "closed_repeats": "0"
+              }
+            }
+          },
+          {
+            "id": "tumechu60",
+            "hash_mib": 1024,
+            "stage": "不明",
+            "plies": null,
+            "reason": "node_budget",
+            "first_upper": null,
+            "upper_updates": 0,
+            "visits": 200000000,
+            "nodes": 5863762,
+            "verifier_positions": 194136224,
+            "store_failures": 0,
+            "reuses": 22343760,
+            "core_s": 37.959,
+            "verify_s": 429.72,
+            "total_s": 467.679,
+            "max_rss_mib": null,
+            "stages": [],
+            "probes": {
+              "lb": {
+                "div": "4",
+                "face_records": "1118481",
+                "face_bytes": "134217728",
+                "inserts": "0",
+                "raises": "0",
+                "swaps": "0",
+                "hits": "0",
+                "peak_records": "0",
+                "piece_bytes": "0",
+                "back_edges": "0",
+                "passed_frames": "0",
+                "registered": "0",
+                "skip_depth0": "0",
+                "skip_repeat": "0",
+                "skip_shallow": "0"
+              },
+              "core": {
+                "repeat": "expand",
+                "handoff": "0",
+                "rep_resolved": "2162",
+                "rep_dropped": "187955",
+                "closed_repeats": "0"
+              }
+            }
+          },
+          {
+            "id": "tumechu70",
+            "hash_mib": 1024,
+            "stage": "本手順復元",
+            "plies": 27,
+            "reason": "none",
+            "first_upper": 307,
+            "upper_updates": 3,
+            "visits": 3626642,
+            "nodes": 504328,
+            "verifier_positions": 3122276,
+            "store_failures": 0,
+            "reuses": 16838,
+            "core_s": 3.02,
+            "verify_s": 7.893,
+            "total_s": 10.92,
+            "max_rss_mib": null,
+            "stages": [
+              {
+                "name": "exists",
+                "plies": 307,
+                "visits": 42583
+              },
+              {
+                "name": "upper",
+                "plies": 31,
+                "visits": 1094308
+              },
+              {
+                "name": "upper",
+                "plies": 29,
+                "visits": 1717865
+              },
+              {
+                "name": "upper",
+                "plies": 27,
+                "visits": 2341004
+              },
+              {
+                "name": "shortest",
+                "plies": 27,
+                "visits": 2406152
+              },
+              {
+                "name": "main_line",
+                "plies": 27,
+                "visits": 3626642
+              }
+            ],
+            "probes": {
+              "lb": {
+                "div": "4",
+                "face_records": "1118481",
+                "face_bytes": "134217728",
+                "inserts": "9755",
+                "raises": "3",
+                "swaps": "0",
+                "hits": "1555",
+                "peak_records": "9755",
+                "piece_bytes": "286845",
+                "back_edges": "1",
+                "passed_frames": "9762",
+                "registered": "9758",
+                "skip_depth0": "1",
+                "skip_repeat": "0",
+                "skip_shallow": "3"
+              },
+              "core": {
+                "repeat": "expand",
+                "handoff": "17073",
+                "rep_resolved": "53",
+                "rep_dropped": "6022",
+                "closed_repeats": "0"
+              }
+            }
+          },
+          {
+            "id": "tumechu90",
+            "hash_mib": 1024,
+            "stage": "本手順復元",
+            "plies": 315,
+            "reason": "none",
+            "first_upper": 315,
+            "upper_updates": 0,
+            "visits": 100016008,
+            "nodes": 5562899,
+            "verifier_positions": 94453109,
+            "store_failures": 0,
+            "reuses": 3256624,
+            "core_s": 39.215,
+            "verify_s": 242.745,
+            "total_s": 282.719,
+            "max_rss_mib": null,
+            "stages": [
+              {
+                "name": "exists",
+                "plies": 315,
+                "visits": 1789887
+              },
+              {
+                "name": "shortest",
+                "plies": 315,
+                "visits": 6208711
+              },
+              {
+                "name": "main_line",
+                "plies": 315,
+                "visits": 100016008
+              }
+            ],
+            "probes": {
+              "lb": {
+                "div": "4",
+                "face_records": "1118481",
+                "face_bytes": "134217728",
+                "inserts": "101494",
+                "raises": "467",
+                "swaps": "0",
+                "hits": "20995",
+                "peak_records": "101494",
+                "piece_bytes": "2947047",
+                "back_edges": "3224",
+                "passed_frames": "112581",
+                "registered": "101961",
+                "skip_depth0": "1",
+                "skip_repeat": "1121",
+                "skip_shallow": "9498"
+              },
+              "core": {
+                "repeat": "expand",
+                "handoff": "303081",
+                "rep_resolved": "3617",
+                "rep_dropped": "246169",
+                "closed_repeats": "0"
+              }
+            }
+          }
+        ]
+      },
+      "p6expand": {
+        "summary": {
+          "total": 7,
+          "mate": 6,
+          "nomate": 0,
+          "unknown": 1,
+          "exact": 3,
+          "exact_and_restored": 3,
+          "cooks_complete": 0,
+          "contradictions": 0,
+          "store_failures": 0,
+          "trailing_escape_violations": 0,
+          "visits": 913738819,
+          "nodes": 617194431,
+          "verifier_positions": 296539714,
+          "reuses": 25688135,
+          "total_s": 4116.82,
+          "lb": {
+            "swaps": 0,
+            "inserts": 214512,
+            "hits": 74222,
+            "back_edges": 11992,
+            "passed_frames": 247880,
+            "skip_depth0": 3,
+            "skip_repeat": 2842,
+            "skip_shallow": 29909,
+            "skip_shallow_share": 0.9131,
+            "max_peak_records": 103263,
+            "face_records": 1118481,
+            "mean_pieces_per_record": 24.54
+          },
+          "core": {
+            "handoff": 802735,
+            "rep_resolved": 14748,
+            "rep_dropped": 43538870,
+            "closed_repeats": 0
+          }
+        },
+        "records": [
+          {
+            "id": "tumechu10",
+            "hash_mib": 1024,
+            "stage": "本手順復元",
+            "plies": 483,
+            "reason": "none",
+            "first_upper": 483,
+            "upper_updates": 0,
+            "visits": 10096169,
+            "nodes": 7199551,
+            "verifier_positions": 2896503,
+            "store_failures": 0,
+            "reuses": 51680,
+            "core_s": 32.805,
+            "verify_s": 5.503,
+            "total_s": 38.397,
+            "max_rss_mib": 1283.54,
+            "stages": [
+              {
+                "name": "exists",
+                "plies": 483,
+                "visits": 64031
+              },
+              {
+                "name": "shortest",
+                "plies": 483,
+                "visits": 7414461
+              },
+              {
+                "name": "main_line",
+                "plies": 483,
+                "visits": 10096169
+              }
+            ],
+            "probes": {
+              "lb": {
+                "div": "4",
+                "face_records": "1118481",
+                "face_bytes": "134217728",
+                "inserts": "103263",
+                "raises": "144",
+                "swaps": "0",
+                "hits": "51672",
+                "peak_records": "103263",
+                "piece_bytes": "2031037",
+                "back_edges": "8767",
+                "passed_frames": "125537",
+                "registered": "103407",
+                "skip_depth0": "1",
+                "skip_repeat": "1721",
+                "skip_shallow": "20408"
+              },
+              "core": {
+                "repeat": "expand",
+                "handoff": "14590",
+                "rep_resolved": "3080",
+                "rep_dropped": "480317",
+                "closed_repeats": "0"
+              }
+            }
+          },
+          {
+            "id": "tumechu12",
+            "hash_mib": 1024,
+            "stage": "上界",
+            "plies": 1009,
+            "reason": "node_budget",
+            "first_upper": 1009,
+            "upper_updates": 0,
+            "visits": 200000000,
+            "nodes": 199125227,
+            "verifier_positions": 870914,
+            "store_failures": 0,
+            "reuses": 3798,
+            "core_s": 1417.829,
+            "verify_s": 2.058,
+            "total_s": 1419.913,
+            "max_rss_mib": 1342.3,
+            "stages": [
+              {
+                "name": "exists",
+                "plies": 1009,
+                "visits": 15240784
+              }
+            ],
+            "probes": {
+              "lb": {
+                "div": "4",
+                "face_records": "1118481",
+                "face_bytes": "134217728",
+                "inserts": "0",
+                "raises": "0",
+                "swaps": "0",
+                "hits": "0",
+                "peak_records": "0",
+                "piece_bytes": "0",
+                "back_edges": "0",
+                "passed_frames": "0",
+                "registered": "0",
+                "skip_depth0": "0",
+                "skip_repeat": "0",
+                "skip_shallow": "0"
+              },
+              "core": {
+                "repeat": "expand",
+                "handoff": "335544",
+                "rep_resolved": "5754",
+                "rep_dropped": "7948605",
+                "closed_repeats": "0"
+              }
+            }
+          },
+          {
+            "id": "tumechu20",
+            "hash_mib": 1024,
+            "stage": "上界",
+            "plies": 469,
+            "reason": "node_budget",
+            "first_upper": 493,
+            "upper_updates": 3,
+            "visits": 200000000,
+            "nodes": 199026996,
+            "verifier_positions": 972968,
+            "store_failures": 0,
+            "reuses": 4374,
+            "core_s": 1211.679,
+            "verify_s": 1.496,
+            "total_s": 1213.201,
+            "max_rss_mib": 1302.46,
+            "stages": [
+              {
+                "name": "exists",
+                "plies": 493,
+                "visits": 543781
+              },
+              {
+                "name": "upper",
+                "plies": 485,
+                "visits": 808569
+              },
+              {
+                "name": "upper",
+                "plies": 477,
+                "visits": 1064773
+              },
+              {
+                "name": "upper",
+                "plies": 469,
+                "visits": 1992911
+              }
+            ],
+            "probes": {
+              "lb": {
+                "div": "4",
+                "face_records": "1118481",
+                "face_bytes": "134217728",
+                "inserts": "0",
+                "raises": "0",
+                "swaps": "0",
+                "hits": "0",
+                "peak_records": "0",
+                "piece_bytes": "0",
+                "back_edges": "0",
+                "passed_frames": "0",
+                "registered": "0",
+                "skip_depth0": "0",
+                "skip_repeat": "0",
+                "skip_shallow": "0"
+              },
+              "core": {
+                "repeat": "expand",
+                "handoff": "125592",
+                "rep_resolved": "52",
+                "rep_dropped": "17386338",
+                "closed_repeats": "0"
+              }
+            }
+          },
+          {
+            "id": "tumechu30",
+            "hash_mib": 1024,
+            "stage": "上界",
+            "plies": 109,
+            "reason": "node_budget",
+            "first_upper": 111,
+            "upper_updates": 1,
+            "visits": 200000000,
+            "nodes": 199911668,
+            "verifier_positions": 87720,
+            "store_failures": 0,
+            "reuses": 11061,
+            "core_s": 804.166,
+            "verify_s": 0.201,
+            "total_s": 804.373,
+            "max_rss_mib": 1278.23,
+            "stages": [
+              {
+                "name": "exists",
+                "plies": 111,
+                "visits": 101330
+              },
+              {
+                "name": "upper",
+                "plies": 109,
+                "visits": 176919
+              }
+            ],
+            "probes": {
+              "lb": {
+                "div": "4",
+                "face_records": "1118481",
+                "face_bytes": "134217728",
+                "inserts": "0",
+                "raises": "0",
+                "swaps": "0",
+                "hits": "0",
+                "peak_records": "0",
+                "piece_bytes": "0",
+                "back_edges": "0",
+                "passed_frames": "0",
+                "registered": "0",
+                "skip_depth0": "0",
+                "skip_repeat": "0",
+                "skip_shallow": "0"
+              },
+              "core": {
+                "repeat": "expand",
+                "handoff": "6855",
+                "rep_resolved": "30",
+                "rep_dropped": "17283464",
+                "closed_repeats": "0"
+              }
+            }
+          },
+          {
+            "id": "tumechu60",
+            "hash_mib": 1024,
+            "stage": "不明",
+            "plies": null,
+            "reason": "node_budget",
+            "first_upper": null,
+            "upper_updates": 0,
+            "visits": 200000000,
+            "nodes": 5863762,
+            "verifier_positions": 194136224,
+            "store_failures": 0,
+            "reuses": 22343760,
+            "core_s": 37.343,
+            "verify_s": 343.35,
+            "total_s": 380.693,
+            "max_rss_mib": 1322.82,
+            "stages": [],
+            "probes": {
+              "lb": {
+                "div": "4",
+                "face_records": "1118481",
+                "face_bytes": "134217728",
+                "inserts": "0",
+                "raises": "0",
+                "swaps": "0",
+                "hits": "0",
+                "peak_records": "0",
+                "piece_bytes": "0",
+                "back_edges": "0",
+                "passed_frames": "0",
+                "registered": "0",
+                "skip_depth0": "0",
+                "skip_repeat": "0",
+                "skip_shallow": "0"
+              },
+              "core": {
+                "repeat": "expand",
+                "handoff": "0",
+                "rep_resolved": "2162",
+                "rep_dropped": "187955",
+                "closed_repeats": "0"
+              }
+            }
+          },
+          {
+            "id": "tumechu70",
+            "hash_mib": 1024,
+            "stage": "本手順復元",
+            "plies": 27,
+            "reason": "none",
+            "first_upper": 307,
+            "upper_updates": 3,
+            "visits": 3626642,
+            "nodes": 504328,
+            "verifier_positions": 3122276,
+            "store_failures": 0,
+            "reuses": 16838,
+            "core_s": 2.981,
+            "verify_s": 7.665,
+            "total_s": 10.651,
+            "max_rss_mib": 1329.8,
+            "stages": [
+              {
+                "name": "exists",
+                "plies": 307,
+                "visits": 42583
+              },
+              {
+                "name": "upper",
+                "plies": 31,
+                "visits": 1094308
+              },
+              {
+                "name": "upper",
+                "plies": 29,
+                "visits": 1717865
+              },
+              {
+                "name": "upper",
+                "plies": 27,
+                "visits": 2341004
+              },
+              {
+                "name": "shortest",
+                "plies": 27,
+                "visits": 2406152
+              },
+              {
+                "name": "main_line",
+                "plies": 27,
+                "visits": 3626642
+              }
+            ],
+            "probes": {
+              "lb": {
+                "div": "4",
+                "face_records": "1118481",
+                "face_bytes": "134217728",
+                "inserts": "9755",
+                "raises": "3",
+                "swaps": "0",
+                "hits": "1555",
+                "peak_records": "9755",
+                "piece_bytes": "286845",
+                "back_edges": "1",
+                "passed_frames": "9762",
+                "registered": "9758",
+                "skip_depth0": "1",
+                "skip_repeat": "0",
+                "skip_shallow": "3"
+              },
+              "core": {
+                "repeat": "expand",
+                "handoff": "17073",
+                "rep_resolved": "53",
+                "rep_dropped": "6022",
+                "closed_repeats": "0"
+              }
+            }
+          },
+          {
+            "id": "tumechu90",
+            "hash_mib": 1024,
+            "stage": "本手順復元",
+            "plies": 315,
+            "reason": "none",
+            "first_upper": 315,
+            "upper_updates": 0,
+            "visits": 100016008,
+            "nodes": 5562899,
+            "verifier_positions": 94453109,
+            "store_failures": 0,
+            "reuses": 3256624,
+            "core_s": 39.156,
+            "verify_s": 209.722,
+            "total_s": 249.594,
+            "max_rss_mib": 1341.14,
+            "stages": [
+              {
+                "name": "exists",
+                "plies": 315,
+                "visits": 1789887
+              },
+              {
+                "name": "shortest",
+                "plies": 315,
+                "visits": 6208711
+              },
+              {
+                "name": "main_line",
+                "plies": 315,
+                "visits": 100016008
+              }
+            ],
+            "probes": {
+              "lb": {
+                "div": "4",
+                "face_records": "1118481",
+                "face_bytes": "134217728",
+                "inserts": "101494",
+                "raises": "467",
+                "swaps": "0",
+                "hits": "20995",
+                "peak_records": "101494",
+                "piece_bytes": "2947047",
+                "back_edges": "3224",
+                "passed_frames": "112581",
+                "registered": "101961",
+                "skip_depth0": "1",
+                "skip_repeat": "1121",
+                "skip_shallow": "9498"
+              },
+              "core": {
+                "repeat": "expand",
+                "handoff": "303081",
+                "rep_resolved": "3617",
+                "rep_dropped": "246169",
+                "closed_repeats": "0"
+              }
+            }
+          }
+        ]
+      }
+    },
+    "s": {
+      "base": {
+        "summary": {
+          "total": 3,
+          "mate": 3,
+          "nomate": 0,
+          "unknown": 0,
+          "exact": 0,
+          "exact_and_restored": 0,
+          "cooks_complete": 0,
+          "contradictions": 0,
+          "store_failures": 0,
+          "trailing_escape_violations": 0,
+          "visits": 14442459,
+          "nodes": 8869626,
+          "verifier_positions": 5570799,
+          "reuses": 1986,
+          "total_s": 64.88
+        },
+        "trials": {
+          "verified": [
+            "mate",
+            "mate",
+            "mate"
+          ],
+          "answer_len": [
+            3271,
+            3271,
+            3271
+          ],
+          "visits": [
+            4814153,
+            4814153,
+            4814153
+          ],
+          "total_s": [
+            21.716,
+            21.521,
+            21.647
+          ],
+          "core_s": [
+            16.885,
+            16.686,
+            16.603
+          ],
+          "verify_s": [
+            4.831,
+            4.835,
+            5.044
+          ],
+          "verify_s_median": 4.835,
+          "total_s_median": 21.647,
+          "max_rss_mib": [
+            1030.47,
+            1029.7,
+            1029.82
+          ],
+          "max_rss_mib_max": 1030.47
+        },
+        "records": [
+          {
+            "id": "trial_1",
+            "hash_mib": 256,
+            "stage": "詰み",
+            "plies": 3271,
+            "reason": "none",
+            "first_upper": null,
+            "upper_updates": 0,
+            "visits": 4814153,
+            "nodes": 2956542,
+            "verifier_positions": 1856933,
+            "store_failures": 0,
+            "reuses": 662,
+            "core_s": 16.885,
+            "verify_s": 4.831,
+            "total_s": 21.716,
+            "max_rss_mib": 1030.47,
+            "stages": [],
+            "probes": {}
+          },
+          {
+            "id": "trial_2",
+            "hash_mib": 256,
+            "stage": "詰み",
+            "plies": 3271,
+            "reason": "none",
+            "first_upper": null,
+            "upper_updates": 0,
+            "visits": 4814153,
+            "nodes": 2956542,
+            "verifier_positions": 1856933,
+            "store_failures": 0,
+            "reuses": 662,
+            "core_s": 16.686,
+            "verify_s": 4.835,
+            "total_s": 21.521,
+            "max_rss_mib": 1029.7,
+            "stages": [],
+            "probes": {}
+          },
+          {
+            "id": "trial_3",
+            "hash_mib": 256,
+            "stage": "詰み",
+            "plies": 3271,
+            "reason": "none",
+            "first_upper": null,
+            "upper_updates": 0,
+            "visits": 4814153,
+            "nodes": 2956542,
+            "verifier_positions": 1856933,
+            "store_failures": 0,
+            "reuses": 662,
+            "core_s": 16.603,
+            "verify_s": 5.044,
+            "total_s": 21.647,
+            "max_rss_mib": 1029.82,
+            "stages": [],
+            "probes": {}
+          }
+        ]
+      },
+      "p3": {
+        "summary": {
+          "total": 3,
+          "mate": 3,
+          "nomate": 0,
+          "unknown": 0,
+          "exact": 0,
+          "exact_and_restored": 0,
+          "cooks_complete": 0,
+          "contradictions": 0,
+          "store_failures": 0,
+          "trailing_escape_violations": 0,
+          "visits": 14442459,
+          "nodes": 8869626,
+          "verifier_positions": 5570799,
+          "reuses": 1986,
+          "total_s": 59.89
+        },
+        "trials": {
+          "verified": [
+            "mate",
+            "mate",
+            "mate"
+          ],
+          "answer_len": [
+            3271,
+            3271,
+            3271
+          ],
+          "visits": [
+            4814153,
+            4814153,
+            4814153
+          ],
+          "total_s": [
+            19.942,
+            20.014,
+            19.936
+          ],
+          "core_s": [
+            16.611,
+            16.624,
+            16.607
+          ],
+          "verify_s": [
+            3.332,
+            3.391,
+            3.329
+          ],
+          "verify_s_median": 3.332,
+          "total_s_median": 19.942,
+          "max_rss_mib": [
+            753.75,
+            754.09,
+            754.09
+          ],
+          "max_rss_mib_max": 754.09
+        },
+        "records": [
+          {
+            "id": "trial_1",
+            "hash_mib": 256,
+            "stage": "詰み",
+            "plies": 3271,
+            "reason": "none",
+            "first_upper": null,
+            "upper_updates": 0,
+            "visits": 4814153,
+            "nodes": 2956542,
+            "verifier_positions": 1856933,
+            "store_failures": 0,
+            "reuses": 662,
+            "core_s": 16.611,
+            "verify_s": 3.332,
+            "total_s": 19.942,
+            "max_rss_mib": 753.75,
+            "stages": [],
+            "probes": {}
+          },
+          {
+            "id": "trial_2",
+            "hash_mib": 256,
+            "stage": "詰み",
+            "plies": 3271,
+            "reason": "none",
+            "first_upper": null,
+            "upper_updates": 0,
+            "visits": 4814153,
+            "nodes": 2956542,
+            "verifier_positions": 1856933,
+            "store_failures": 0,
+            "reuses": 662,
+            "core_s": 16.624,
+            "verify_s": 3.391,
+            "total_s": 20.014,
+            "max_rss_mib": 754.09,
+            "stages": [],
+            "probes": {}
+          },
+          {
+            "id": "trial_3",
+            "hash_mib": 256,
+            "stage": "詰み",
+            "plies": 3271,
+            "reason": "none",
+            "first_upper": null,
+            "upper_updates": 0,
+            "visits": 4814153,
+            "nodes": 2956542,
+            "verifier_positions": 1856933,
+            "store_failures": 0,
+            "reuses": 662,
+            "core_s": 16.607,
+            "verify_s": 3.329,
+            "total_s": 19.936,
+            "max_rss_mib": 754.09,
+            "stages": [],
+            "probes": {}
+          }
+        ]
+      },
+      "p4": {
+        "summary": {
+          "total": 3,
+          "mate": 3,
+          "nomate": 0,
+          "unknown": 0,
+          "exact": 0,
+          "exact_and_restored": 0,
+          "cooks_complete": 0,
+          "contradictions": 0,
+          "store_failures": 0,
+          "trailing_escape_violations": 0,
+          "visits": 14442459,
+          "nodes": 8869626,
+          "verifier_positions": 5570799,
+          "reuses": 1986,
+          "total_s": 64.68
+        },
+        "trials": {
+          "verified": [
+            "mate",
+            "mate",
+            "mate"
+          ],
+          "answer_len": [
+            3271,
+            3271,
+            3271
+          ],
+          "visits": [
+            4814153,
+            4814153,
+            4814153
+          ],
+          "total_s": [
+            21.713,
+            21.493,
+            21.479
+          ],
+          "core_s": [
+            16.851,
+            16.653,
+            16.652
+          ],
+          "verify_s": [
+            4.862,
+            4.84,
+            4.828
+          ],
+          "verify_s_median": 4.84,
+          "total_s_median": 21.493,
+          "max_rss_mib": [
+            770.8,
+            771.36,
+            771.36
+          ],
+          "max_rss_mib_max": 771.36
+        },
+        "records": [
+          {
+            "id": "trial_1",
+            "hash_mib": 256,
+            "stage": "詰み",
+            "plies": 3271,
+            "reason": "none",
+            "first_upper": null,
+            "upper_updates": 0,
+            "visits": 4814153,
+            "nodes": 2956542,
+            "verifier_positions": 1856933,
+            "store_failures": 0,
+            "reuses": 662,
+            "core_s": 16.851,
+            "verify_s": 4.862,
+            "total_s": 21.713,
+            "max_rss_mib": 770.8,
+            "stages": [],
+            "probes": {}
+          },
+          {
+            "id": "trial_2",
+            "hash_mib": 256,
+            "stage": "詰み",
+            "plies": 3271,
+            "reason": "none",
+            "first_upper": null,
+            "upper_updates": 0,
+            "visits": 4814153,
+            "nodes": 2956542,
+            "verifier_positions": 1856933,
+            "store_failures": 0,
+            "reuses": 662,
+            "core_s": 16.653,
+            "verify_s": 4.84,
+            "total_s": 21.493,
+            "max_rss_mib": 771.36,
+            "stages": [],
+            "probes": {}
+          },
+          {
+            "id": "trial_3",
+            "hash_mib": 256,
+            "stage": "詰み",
+            "plies": 3271,
+            "reason": "none",
+            "first_upper": null,
+            "upper_updates": 0,
+            "visits": 4814153,
+            "nodes": 2956542,
+            "verifier_positions": 1856933,
+            "store_failures": 0,
+            "reuses": 662,
+            "core_s": 16.652,
+            "verify_s": 4.828,
+            "total_s": 21.479,
+            "max_rss_mib": 771.36,
+            "stages": [],
+            "probes": {}
+          }
+        ]
+      },
+      "p6expand": {
+        "summary": {
+          "total": 3,
+          "mate": 3,
+          "nomate": 0,
+          "unknown": 0,
+          "exact": 0,
+          "exact_and_restored": 0,
+          "cooks_complete": 0,
+          "contradictions": 0,
+          "store_failures": 0,
+          "trailing_escape_violations": 0,
+          "visits": 14414412,
+          "nodes": 8841579,
+          "verifier_positions": 5570799,
+          "reuses": 1986,
+          "total_s": 60.46,
+          "lb": {
+            "swaps": 0,
+            "inserts": 0,
+            "hits": 0,
+            "back_edges": 0,
+            "passed_frames": 0,
+            "skip_depth0": 0,
+            "skip_repeat": 0,
+            "skip_shallow": 0,
+            "skip_shallow_share": null,
+            "max_peak_records": 0,
+            "face_records": 279620,
+            "mean_pieces_per_record": null
+          },
+          "core": {
+            "handoff": 0,
+            "rep_resolved": 2235,
+            "rep_dropped": 53154,
+            "closed_repeats": 0
+          }
+        },
+        "trials": {
+          "verified": [
+            "mate",
+            "mate",
+            "mate"
+          ],
+          "answer_len": [
+            3271,
+            3271,
+            3271
+          ],
+          "visits": [
+            4804804,
+            4804804,
+            4804804
+          ],
+          "total_s": [
+            20.186,
+            20.136,
+            20.133
+          ],
+          "core_s": [
+            16.87,
+            16.809,
+            16.813
+          ],
+          "verify_s": [
+            3.316,
+            3.328,
+            3.32
+          ],
+          "verify_s_median": 3.32,
+          "total_s_median": 20.136,
+          "max_rss_mib": [
+            728.95,
+            728.78,
+            728.59
+          ],
+          "max_rss_mib_max": 728.95
+        },
+        "records": [
+          {
+            "id": "trial_1",
+            "hash_mib": 256,
+            "stage": "詰み",
+            "plies": 3271,
+            "reason": "none",
+            "first_upper": null,
+            "upper_updates": 0,
+            "visits": 4804804,
+            "nodes": 2947193,
+            "verifier_positions": 1856933,
+            "store_failures": 0,
+            "reuses": 662,
+            "core_s": 16.87,
+            "verify_s": 3.316,
+            "total_s": 20.186,
+            "max_rss_mib": 728.95,
+            "stages": [],
+            "probes": {
+              "lb": {
+                "div": "4",
+                "face_records": "279620",
+                "face_bytes": "33554432",
+                "inserts": "0",
+                "raises": "0",
+                "swaps": "0",
+                "hits": "0",
+                "peak_records": "0",
+                "piece_bytes": "0",
+                "back_edges": "0",
+                "passed_frames": "0",
+                "registered": "0",
+                "skip_depth0": "0",
+                "skip_repeat": "0",
+                "skip_shallow": "0"
+              },
+              "core": {
+                "repeat": "expand",
+                "handoff": "0",
+                "rep_resolved": "745",
+                "rep_dropped": "17718",
+                "closed_repeats": "0"
+              }
+            }
+          },
+          {
+            "id": "trial_2",
+            "hash_mib": 256,
+            "stage": "詰み",
+            "plies": 3271,
+            "reason": "none",
+            "first_upper": null,
+            "upper_updates": 0,
+            "visits": 4804804,
+            "nodes": 2947193,
+            "verifier_positions": 1856933,
+            "store_failures": 0,
+            "reuses": 662,
+            "core_s": 16.809,
+            "verify_s": 3.328,
+            "total_s": 20.136,
+            "max_rss_mib": 728.78,
+            "stages": [],
+            "probes": {
+              "lb": {
+                "div": "4",
+                "face_records": "279620",
+                "face_bytes": "33554432",
+                "inserts": "0",
+                "raises": "0",
+                "swaps": "0",
+                "hits": "0",
+                "peak_records": "0",
+                "piece_bytes": "0",
+                "back_edges": "0",
+                "passed_frames": "0",
+                "registered": "0",
+                "skip_depth0": "0",
+                "skip_repeat": "0",
+                "skip_shallow": "0"
+              },
+              "core": {
+                "repeat": "expand",
+                "handoff": "0",
+                "rep_resolved": "745",
+                "rep_dropped": "17718",
+                "closed_repeats": "0"
+              }
+            }
+          },
+          {
+            "id": "trial_3",
+            "hash_mib": 256,
+            "stage": "詰み",
+            "plies": 3271,
+            "reason": "none",
+            "first_upper": null,
+            "upper_updates": 0,
+            "visits": 4804804,
+            "nodes": 2947193,
+            "verifier_positions": 1856933,
+            "store_failures": 0,
+            "reuses": 662,
+            "core_s": 16.813,
+            "verify_s": 3.32,
+            "total_s": 20.133,
+            "max_rss_mib": 728.59,
+            "stages": [],
+            "probes": {
+              "lb": {
+                "div": "4",
+                "face_records": "279620",
+                "face_bytes": "33554432",
+                "inserts": "0",
+                "raises": "0",
+                "swaps": "0",
+                "hits": "0",
+                "peak_records": "0",
+                "piece_bytes": "0",
+                "back_edges": "0",
+                "passed_frames": "0",
+                "registered": "0",
+                "skip_depth0": "0",
+                "skip_repeat": "0",
+                "skip_shallow": "0"
+              },
+              "core": {
+                "repeat": "expand",
+                "handoff": "0",
+                "rep_resolved": "745",
+                "rep_dropped": "17718",
+                "closed_repeats": "0"
+              }
+            }
+          }
+        ]
+      }
+    }
+  },
+  "identical": {
+    "a:p12expand=p6expand": {
+      "records": 150,
+      "differing": []
+    },
+    "c:p12expand=p6expand": {
+      "records": 676,
+      "differing": []
+    },
+    "c2:p12expand=p6expand": {
+      "records": 338,
+      "differing": []
+    },
+    "m:p12expand=p6expand": {
+      "records": 121,
+      "differing": []
+    },
+    "ms:p12expand=p6expand": {
+      "records": 1,
+      "differing": [
+        "matenro"
+      ]
+    },
+    "ns:p12expand=p6expand": {
+      "records": 7,
+      "differing": []
+    },
+    "s:base=p3": {
+      "records": 3,
+      "differing": []
+    },
+    "s:base=p4": {
+      "records": 3,
+      "differing": []
+    }
+  }
+}
