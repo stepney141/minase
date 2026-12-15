@@ -69,7 +69,11 @@ def score(target, prefix, run, side, pp):
         and "info string error" not in out.stdout
         and "info string network_sha256 " + spec["network_sha256"] + "\n" in out.stdout
     )
-    columns = ["evaluation"] if prefix == "gen3" else ["evaluation", "linear", "nonlinear"]
+    columns = (
+        ["evaluation", "psqt", "dense", "fv-scale"]
+        if prefix == "gen3"
+        else ["evaluation", "linear", "nonlinear"]
+    )
     values = {
         k: [
             int(x) for x in re.findall("^info string " + k + r" (-?\d+)$", out.stdout, re.MULTILINE)
@@ -80,7 +84,10 @@ def score(target, prefix, run, side, pp):
         raise ValueError((out.stdout[:1400], {k: len(v) for k, v in values.items()}))
     for i, t in enumerate(values["evaluation"]):
         assert abs(t) < 28999
-        if prefix != "gen3":
+        if prefix == "gen3":
+            assert values["fv-scale"][i] > 0
+            assert int((values["psqt"][i] + values["dense"][i]) / values["fv-scale"][i]) == t
+        else:
             assert values["linear"][i] + values["nonlinear"][i] == t
     if prefix in ("gen3", "v260"):
         path = "static-generation-3" if prefix == "gen3" else "static-v2.6.0"
