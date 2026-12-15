@@ -1,0 +1,15 @@
+{
+  "utc": "2026-12-15 10:45:46 UTC",
+  "origin": "After tracing the 597th move of a 20000 node continuation of pair 43 game 1 in the first public comparison. A move evaluated as +8876 allows 10h12j with a forced win in 3 plies. Verify if this defect is common in actual public comparisons. We know prior outcomes, final defense probes and all previous reports. No candidate adoption.",
+  "runs": [
+    "direct-screlu-combined-vs-v350-stc",
+    "direct-screlu-combined-vs-v350-ltc",
+    "direct-screlu-combined-vs-v350-jcsa-stc",
+    "direct-screlu-combined-vs-v350-jcsa-ltc",
+    "direct-screlu-integrated-vs-v351-stc",
+    "direct-screlu-integrated-vs-v351-ltc"
+  ],
+  "aim": "In all valid games of these six pre-existing public comparisons, test for a short loss after a confidently positive move played by the eventual loser. Unit game. Separate versions, timing and rule sets as well as the two players; no inference from conditioning on defeat to overall playing strength.",
+  "focus": "At every actual move with exact positive evaluation from the player's point of view where that player eventually lost, check whether the reply can force a win in up to three plies, without restricting to checks. Primary threshold>=3000 cp or exact announced mate; descriptive thresholds 1000 and strictly positive. Check all opponent replies only as necessary to prove or disprove a win. Count true and avoidable short losses, not all mating lines. An alternative avoiding immediate defeat need not improve playing score. Compare duration (remaining plies) and score at the last positive turn. Keep no-score or bounded replies separate.",
+  "control": "Prepend the full 596-ply record from the diagnosed 20000 node line. The predeclared controls are 7a7f and 7a7j allowing a three-ply win after 10h12j, and 6b8d yielding no verified checking mate in the previous test. Test the latter without a restriction to checking moves. For comparison, each probe starts from the same position and repetition history; keep this case outside the game census."
+}

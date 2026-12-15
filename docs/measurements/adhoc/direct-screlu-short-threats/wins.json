@@ -1,0 +1,5 @@
+{
+  "created": "2026-12-15 11:21:51 UTC",
+  "basis": "In the all-score check-only scan, the replay of 3 replies that win in one in D44 #123g1 at ply 1184, 1570, 1674 verified BareKing. The eventual winner skipped the winning move in each case. We know the results of the prior mate and late-game studies. No engine experiment.",
+  "protocol": "In all six samples and both roles, for every actual turn after the opening, enumerate each legal move and play it to detect an immediate win. Use the exact adjudicator including repetition and a complete move history, without check restrictions. Count end results by reason, identify every turn with a missed immediate win, and distinguish between games won and games not won by that side. A turn with any actual winning move is not missed. Report unique game counts, missed turns, maximum delay and overlap with the check-only sample. Never add new game outcomes to the previous strength estimate. Analyze excluded pairs separately."
+}

@@ -1,0 +1,5 @@
+{
+  "created": "2026-12-15 11:18:50 UTC",
+  "prior": "The six matches contain four exact positive scores permitting an opponent win in three. In paired continuations, an alternative avoiding immediate defeat won two with 20k nodes, none with 80k. This is a secondary check after those findings. No proposed engine change or adoption rule.",
+  "question": "If the player estimated a small disadvantage or a draw, were there additional cases with a safe escape? Count every cp score in the same six matches, split at -3000, -1000, 0 and 1000, plus declared mate and mated scores. Use only exact scores in ongoing positions on both sides. Check-only after each move, including TwoRoyals skips. Cross-check all previously positive events and all timing-eligible counts against the earlier pass. Only compute all-move wins and legal escapes for cp >= -1000 and announced wins. Move selection and outcomes for close non-positive escapes use the same procedure as for positive cases, separately. Report cost separately; raw clocks are not for adoption."
+}
