@@ -1,0 +1,32 @@
+{
+  "a": {
+    "config": "f95c70af5a27cdfb4e910a06ac9d5b739decfcba998f1775329b921fe6760687",
+    "model": "5677cac539a3bce192ae38e1c74ea7cfba4c8b089016d604979d66d693971056",
+    "folder": "c1a-43"
+  },
+  "b": {
+    "config": "eef84ae81d08d7589bb004e831b07a47001fb432f29f6cd49140b52e8d9f1773",
+    "model": "7764e61decba25b0fe5e55d71ef336b99198ce53fe6e21e1251e299cd9017224",
+    "folder": "c1b-43"
+  },
+  "c": {
+    "config": "95947d597677fafe511417fb4d2b92dc64a36bd42c66a187a5873fa6401ff38f",
+    "model": "6080b68a56c05af83cca395af29f19586d99db3bbe658593cd30da4e74b99561",
+    "folder": "c1c-43"
+  },
+  "d": {
+    "config": "15e38717e3d0510752f991955c2f358d9383c2e4df94adb9770588e0558f1beb",
+    "model": "d225fc33274b01396022c7995e9e02e4acf576e5bd447db6271987cf249d74c3",
+    "folder": "c1d-43"
+  },
+  "kl129": {
+    "config": "10be59d82e12b21fe1af4d7e978e13e03f70b0904d550073b522cf8f4bddbf8f",
+    "model": "f614c7a1eca4a218fc637ca429918adf1a19b825109054166d050d71e687dea9",
+    "folder": "c-star-full"
+  },
+  "gen3": {
+    "config": "efc7f0e51b447dc9b057c598663d67c74e638bfec3b4545ca40a718f0a2a4f2d",
+    "model": "cbbccf6f5ee7097fd890086d2cf4bca72ed969da28353cb0c4a2f4d781acc244",
+    "folder": "../nnue-generation-iteration/gen-3/train"
+  }
+}
