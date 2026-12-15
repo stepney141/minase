@@ -7,7 +7,7 @@ use crate::mv::Move;
 use crate::piece::{Color, PieceKind};
 use crate::position::{Position, Undo};
 use crate::rules::RepetitionRule;
-use std::collections::HashMap;
+use std::collections::{HashMap, hash_map::Entry};
 
 /// 第31条R1の裁定に必要な連続可逆手数。
 ///
@@ -50,6 +50,11 @@ pub(crate) struct R1History {
     /// 対局者ごとの、直近まで連続した攻撃的着手の数。
     consecutive_attacking_moves: [u32; 2],
     /// 対局開始または直前の不可逆手からの連続可逆手数。
+    reversible_plies: u32,
+}
+
+pub(crate) struct R1Undo {
+    consecutive_attacking_moves: [u32; 2],
     reversible_plies: u32,
 }
 
@@ -111,6 +116,27 @@ impl R1History {
             state.first_ply,
             self.consecutive_attacking_moves,
         ))
+    }
+
+    pub(super) fn undo_state(&self) -> R1Undo {
+        R1Undo {
+            consecutive_attacking_moves: self.consecutive_attacking_moves,
+            reversible_plies: self.reversible_plies,
+        }
+    }
+
+    pub(super) fn unrecord(&mut self, key: u64, undo: R1Undo) {
+        let Entry::Occupied(mut entry) = self.positions.entry(R1Key(key)) else {
+            panic!("missing R1 occurrence to undo");
+        };
+        // Older occurrences retain their original first ply.
+        if entry.get().occurrences == 1 {
+            entry.remove();
+        } else {
+            entry.get_mut().occurrences -= 1;
+        }
+        self.consecutive_attacking_moves = undo.consecutive_attacking_moves;
+        self.reversible_plies = undo.reversible_plies;
     }
 
     /// 仮想着手が4回目以降の出現を生じさせる場合の裁定結果を、履歴を変更せずに返す。

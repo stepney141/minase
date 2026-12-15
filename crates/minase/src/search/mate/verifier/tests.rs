@@ -623,7 +623,7 @@ fn an_unasserted_terminal_rejection_does_not_outrank_a_known_approximation() {
             0,
         ),
     ] {
-        let mut frame = tree.frame(Box::new(game.clone()), None, true, false, None);
+        let mut frame = tree.frame(&game, None, true, false, None);
         let mut work = ledger(&stop, 8);
         if let Some(approximation) = approximation {
             let mut outcome = Outcome::reject(game.position(), Some(approximation));
@@ -634,7 +634,7 @@ fn an_unasserted_terminal_rejection_does_not_outrank_a_known_approximation() {
         outcome.record(false, &mut work);
         assert!(frame.observe(outcome).is_none());
         assert_eq!(work.stats.contradictions(), 0);
-        let mut verdict = frame.finish(&work);
+        let mut verdict = frame.finish(game.position(), &work);
         assert!(matches!(verdict, Outcome::Rejected { failure, .. } if failure.reason == reason));
         verdict.record(frame.asserted, &mut work);
         assert_eq!(work.stats.contradictions(), contradictions);
@@ -1241,7 +1241,7 @@ fn proof_tree(game: &Game) -> Tree {
 }
 
 fn proof_frame(game: &Game) -> Frame {
-    proof_tree(game).frame(Box::new(game.clone()), None, true, false, None)
+    proof_tree(game).frame(game, None, true, false, None)
 }
 
 fn record_at(table: &ReuseTable, game: &Game) -> Lookup {
@@ -3161,7 +3161,7 @@ fn checked_line_rejects_a_wrong_record_height_or_move() {
                 height: 1,
                 reversed_prefix: vec![]
             }
-            .checked_line(&root, Color::Black, &table)
+            .checked_line(&mut root.clone(), Color::Black, &table)
             .is_none()
         );
     }
@@ -3323,7 +3323,7 @@ fn article_31_r3_bounded_disproof_omits_a_fourth_check_from_fixed_history() {
         root_history_len: earlier.repetition_key_history().len(),
         ..proof_tree(&root)
     };
-    let frame = tree.frame(Box::new(root.clone()), None, true, true, None);
+    let frame = tree.frame(&root, None, true, true, None);
     assert_eq!(frame.approximation, Some(MateReason::ApproxRepetition));
 
     let stop = AtomicBool::new(false);
@@ -3496,7 +3496,7 @@ fn article_31_a_known_check_return_uses_the_referees_finished_result() {
         ..proof_tree(&root)
     };
     let frames = replay_frames(&tree, &root, &cycle[..11]);
-    let mut child = (*frames.last().unwrap().game).clone();
+    let mut child = played(root.clone(), &cycle[..11]);
     assert_eq!(
         child.play(mv(&child, cycle[11])),
         Ok(GameStatus::Finished(GameResult::Win {
@@ -3566,7 +3566,7 @@ fn article_31_a_return_does_not_replace_the_referees_finished_result() {
     let root = game(CHECK_CYCLE, "L0,P0,R1,E1,E2");
     let moves = CHECK_CYCLE_MOVES.repeat(3);
     let frames = disproof_frames(&root, &moves[..11]);
-    let mut child = (*frames.last().unwrap().game).clone();
+    let mut child = played(root.clone(), &moves[..11]);
     assert_eq!(
         child.play(mv(&child, moves[11])),
         Ok(GameStatus::Finished(GameResult::Win {
@@ -3637,10 +3637,10 @@ fn disproof_frames(root: &Game, moves: &[&str]) -> Vec<Frame> {
 
 fn replay_frames(tree: &Tree, root: &Game, moves: &[&str]) -> Vec<Frame> {
     let mut game = root.clone();
-    let mut frames = vec![tree.frame(Box::new(game.clone()), None, true, false, None)];
+    let mut frames = vec![tree.frame(&game, None, true, false, None)];
     for &text in moves {
         game = played(game, &[text]);
-        frames.push(tree.frame(Box::new(game.clone()), None, true, false, None));
+        frames.push(tree.frame(&game, None, true, false, None));
     }
     frames
 }
@@ -3648,14 +3648,15 @@ fn replay_frames(tree: &Tree, root: &Game, moves: &[&str]) -> Vec<Frame> {
 #[test]
 fn article_31_a_return_above_the_frame_is_not_a_disproof_from_another_path() {
     let root = game(&format!("{CONVERGENCE} b - 1"), "L0,P0,R1,E2");
-    let mut frames = disproof_frames(&root, &["3d1d", "1a2a", "1d2d", "2a1b", "2d1d"]);
-    let b = frames.last().unwrap();
-    let returned = played((*b.game).clone(), &["1b2a"]);
-    let a = &frames[2].game;
+    let path = ["3d1d", "1a2a", "1d2d", "2a1b", "2d1d"];
+    let mut frames = disproof_frames(&root, &path);
+    let b_game = played(root.clone(), &path);
+    let returned = played(b_game.clone(), &["1b2a"]);
+    let a = played(root.clone(), &path[..2]);
     assert_eq!(returned.position(), a.position());
-    let mut mate = (**a).clone();
+    let mut mate = a.clone();
     assert_eq!(
-        mate.play(mv(a, "5d3b")),
+        mate.play(mv(&a, "5d3b")),
         Ok(GameStatus::Finished(GameResult::Win {
             winner: Color::Black,
             reason: WinReason::Mate,
@@ -3663,7 +3664,7 @@ fn article_31_a_return_above_the_frame_is_not_a_disproof_from_another_path() {
     );
     let other_parent = played(root, &["3d1d", "1a2b", "1d2d", "2b1b"]);
     let other_b = played(other_parent.clone(), &["2d1d"]);
-    assert_eq!(b.game.position(), other_b.position());
+    assert_eq!(b_game.position(), other_b.position());
     assert!(!is_repeat(&played(other_b.clone(), &["1b2a"])));
 
     let pass = return_pass(&frames, &returned, 8).unwrap();
@@ -3671,7 +3672,9 @@ fn article_31_a_return_above_the_frame_is_not_a_disproof_from_another_path() {
     let b = frames.last_mut().unwrap();
     b.observe_passed_child(Some(pass));
     let mut table = ReuseTable::with_max_entries(2).unwrap();
-    let dependence = b.pass_record(&mut table, depth, true).unwrap();
+    let dependence = b
+        .pass_record(b_game.position(), &mut table, depth, true)
+        .unwrap();
     assert_eq!(dependence.min_return_depth, Some(2));
     assert_eq!(dependence.remaining_plies, 2);
     assert_eq!(record_at(&table, &other_b), Lookup::Miss);
@@ -3757,14 +3760,19 @@ fn a_closed_disproof_that_cannot_be_recorded_supplies_no_record_to_its_parent() 
     let root = game(CHECK_CYCLE, "L0,P0,R1,E1,E2");
     let mut frames = disproof_frames(&root, &CHECK_CYCLE_MOVES[..1]);
     let mut frame = frames.pop().unwrap();
+    let current = played(root.clone(), &CHECK_CYCLE_MOVES[..1]);
     let mut table = ReuseTable::with_max_entries(1).unwrap();
     table.insert(search_key(root.position()), root.position(), 4, None);
     frame.observe_passed_child(Some(Pass {
         remaining_plies: 2,
         min_return_depth: Some(1),
     }));
-    assert!(frame.pass_record(&mut table, 1, true).is_none());
-    assert_eq!(record_at(&table, &frame.game), Lookup::Miss);
+    assert!(
+        frame
+            .pass_record(current.position(), &mut table, 1, true)
+            .is_none()
+    );
+    assert_eq!(record_at(&table, &current), Lookup::Miss);
 }
 
 #[test]
@@ -3772,13 +3780,16 @@ fn an_existing_disproof_record_replaces_both_the_height_and_return_dependency() 
     let root = game(CHECK_CYCLE, "L0,P0,R1,E1,E2");
     let mut frames = disproof_frames(&root, &CHECK_CYCLE_MOVES[..1]);
     let mut frame = frames.pop().unwrap();
+    let current = played(root.clone(), &CHECK_CYCLE_MOVES[..1]);
     let mut table = ReuseTable::with_max_entries(1).unwrap();
-    table.insert(frame.key, frame.game.position(), 4, None);
+    table.insert(frame.position.key, current.position(), 4, None);
     frame.observe_passed_child(Some(Pass {
         remaining_plies: 2,
         min_return_depth: Some(0),
     }));
-    let pass = frame.pass_record(&mut table, 1, true).unwrap();
+    let pass = frame
+        .pass_record(current.position(), &mut table, 1, true)
+        .unwrap();
     assert_eq!(pass.remaining_plies, 4);
     assert_eq!(pass.min_return_depth, None);
 }
@@ -3786,15 +3797,17 @@ fn an_existing_disproof_record_replaces_both_the_height_and_return_dependency() 
 #[test]
 fn article_31_a_cycle_closed_at_the_frame_can_be_recorded_and_reused() {
     let root = game(CHECK_CYCLE_WITH_ENTRY, "L0,P0,R1,E1,E2");
-    let mut frames = disproof_frames(&root, &["3d1d", "1a2a", "1d2d", "2a1a"]);
-    let returned = played((*frames.last().unwrap().game).clone(), &["2d1d"]);
+    let path = ["3d1d", "1a2a", "1d2d", "2a1a"];
+    let mut frames = disproof_frames(&root, &path);
+    let returned = played(played(root.clone(), &path), &["2d1d"]);
     let pass = return_pass(&frames, &returned, 6).unwrap();
     assert_eq!(pass.remaining_plies, 1);
     let mut pass = Some(pass);
     let mut table = ReuseTable::with_max_entries(2).unwrap();
     for depth in (1..frames.len()).rev() {
         frames[depth].observe_passed_child(pass);
-        pass = frames[depth].pass_record(&mut table, depth as u32, true);
+        let current = played(root.clone(), &path[..depth]);
+        pass = frames[depth].pass_record(current.position(), &mut table, depth as u32, true);
     }
     let pass = pass.unwrap();
     assert_eq!(pass.min_return_depth, None);
@@ -3814,6 +3827,7 @@ fn article_31_every_check_used_to_pass_contributes_its_return_depth() {
     let root = game(CHECK_CYCLE, "L0,P0,R1,E1,E2");
     let mut frames = disproof_frames(&root, &CHECK_CYCLE_MOVES[..2]);
     let frame = &mut frames[2];
+    let current = played(root, &CHECK_CYCLE_MOVES[..2]);
     // One passing check needs an ancestor; another takes longer but closes
     // within the frame. Neither constraint can be dropped for a universal node.
     for (remaining_plies, target) in [(4, 1), (6, 2)] {
@@ -3823,10 +3837,12 @@ fn article_31_every_check_used_to_pass_contributes_its_return_depth() {
         }));
     }
     let mut table = ReuseTable::with_max_entries(1).unwrap();
-    let pass = frame.pass_record(&mut table, 2, true).unwrap();
+    let pass = frame
+        .pass_record(current.position(), &mut table, 2, true)
+        .unwrap();
     assert_eq!(pass.min_return_depth, Some(1));
     assert_eq!(pass.remaining_plies, 7);
-    assert_eq!(record_at(&table, &frame.game), Lookup::Miss);
+    assert_eq!(record_at(&table, &current), Lookup::Miss);
 }
 
 #[test]
@@ -3838,17 +3854,18 @@ fn article_31_a_collision_overrides_a_matching_return_at_either_depth() {
         return_pass(&frames, &returned, 6).unwrap().min_return_depth,
         Some(0)
     );
-    frames[1].key = search_key(returned.position());
+    frames[1].position.key = search_key(returned.position());
     assert!(return_pass(&frames, &returned, 6).is_none());
 
     let root = game(CHECK_CYCLE_WITH_ENTRY, "L0,P0,R1,E1,E2");
-    let mut frames = disproof_frames(&root, &["3d1d", "1a2a", "1d2d", "2a1a"]);
-    let returned = played((*frames.last().unwrap().game).clone(), &["2d1d"]);
+    let path = ["3d1d", "1a2a", "1d2d", "2a1a"];
+    let mut frames = disproof_frames(&root, &path);
+    let returned = played(played(root.clone(), &path), &["2d1d"]);
     assert_eq!(
         return_pass(&frames, &returned, 6).unwrap().min_return_depth,
         Some(1)
     );
-    frames[0].key = search_key(returned.position());
+    frames[0].position.key = search_key(returned.position());
     assert!(return_pass(&frames, &returned, 6).is_none());
 }
 
@@ -3856,7 +3873,7 @@ fn article_31_a_collision_overrides_a_matching_return_at_either_depth() {
 fn article_31_proof_does_not_skip_key_collisions_or_a_return_at_the_ply_limit() {
     let root = game(CHECK_CYCLE_WITH_ENTRY, "L0,P0,R1,E1,E2");
     let mut frames = replay_frames(&proof_tree(&root), &root, &PROOF_CYCLE[..4]);
-    let returned = played((*frames.last().unwrap().game).clone(), &["2d1d"]);
+    let returned = played(played(root.clone(), &PROOF_CYCLE[..4]), &["2d1d"]);
     let skip = |frames: &[Frame], max_ply| {
         skip_known_return(true, Stage::Known, true, frames, &returned, max_ply)
     };
@@ -3880,10 +3897,10 @@ fn article_31_proof_does_not_skip_key_collisions_or_a_return_at_the_ply_limit() 
     ));
 
     let key = search_key(returned.position());
-    frames[0].key = key;
+    frames[0].position.key = key;
     assert!(!skip(&frames, 6)); // Collision before the true match.
-    frames[0].key = search_key(root.position());
-    frames[2].key = key;
+    frames[0].position.key = search_key(root.position());
+    frames[2].position.key = key;
     assert!(!skip(&frames, 6)); // Collision after the true match.
     frames.remove(1);
     assert!(!skip(&frames, 6)); // Only the collision remains.
@@ -3893,9 +3910,10 @@ fn article_31_proof_does_not_skip_key_collisions_or_a_return_at_the_ply_limit() 
 fn article_31_a_key_collision_is_not_a_return_and_repeated_frames_disable_records() {
     let root = game(CHECK_CYCLE, "L0,P0,R1,E1,E2");
     let mut frames = disproof_frames(&root, &CHECK_CYCLE_MOVES[..2]);
-    let child = played((*frames[2].game).clone(), &["1d2d"]);
+    let current = played(root, &CHECK_CYCLE_MOVES[..2]);
+    let child = played(current.clone(), &["1d2d"]);
     // Simulate a key collision with the differing position at depth 1.
-    frames[1].key = search_key(child.position());
+    frames[1].position.key = search_key(child.position());
     assert!(return_pass(&frames, &child, 6).is_none());
 
     let (root, rest) = frames.split_first_mut().unwrap();
@@ -3910,16 +3928,24 @@ fn article_31_a_key_collision_is_not_a_return_and_repeated_frames_disable_record
         frame.reusable_child(record_at(&table, &child), 3, true),
         None
     );
-    assert!(frame.pass_record(&mut table, 2, true).is_none());
-    assert_eq!(record_at(&table, &frame.game), Lookup::Miss);
+    assert!(
+        frame
+            .pass_record(current.position(), &mut table, 2, true)
+            .is_none()
+    );
+    assert_eq!(record_at(&table, &current), Lookup::Miss);
 
     frame.observe_passed_child(Some(Pass {
         remaining_plies: 2,
         min_return_depth: Some(0),
     }));
-    let propagated = frame.pass_record(&mut table, 2, true).is_some();
+    let propagated = frame
+        .pass_record(current.position(), &mut table, 2, true)
+        .is_some();
 
-    table.insert(frame.key, frame.game.position(), 4, None);
-    let used_record = frame.pass_record(&mut table, 2, true).is_some();
+    table.insert(frame.position.key, current.position(), 4, None);
+    let used_record = frame
+        .pass_record(current.position(), &mut table, 2, true)
+        .is_some();
     assert_eq!((propagated, used_record), (false, false));
 }

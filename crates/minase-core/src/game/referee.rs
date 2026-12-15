@@ -1,7 +1,8 @@
 //! 対局の進行管理。着手の受理と検証、終局裁定の呼出し、対局結果の保持を担う。
 
 use super::adjudication::{
-    AdjudicationContext, AdjudicationState, adjudicate_after_move, can_capture_last_royal,
+    AdjudicationContext, AdjudicationState, AdjudicationUndo, adjudicate_after_move,
+    can_capture_last_royal,
 };
 use super::repetition::{
     RepetitionHistory, repetition_is_forbidden, repetition_key, retain_repetition_allowed_moves,
@@ -9,7 +10,7 @@ use super::repetition::{
 use crate::movegen::MoveGenerator;
 use crate::mv::Move;
 use crate::piece::Color;
-use crate::position::Position;
+use crate::position::{Position, Undo};
 use crate::rules::Rules;
 
 use super::error::{GameError, IllegalMoveCause};
@@ -48,6 +49,17 @@ use super::result::{DrawReason, GameResult, GameStatus, WinReason};
 /// );
 /// assert_eq!(game.play(opening), Err(GameError::GameAlreadyOver));
 /// ```
+///
+/// ```
+/// use minase_core::{Game, GameStatus, Rules};
+///
+/// let mut game = Game::new(Rules::JCSA);
+/// let opening = game.legal_moves()[0];
+/// let (status, undo) = game.play_with_undo(opening).unwrap();
+/// assert_eq!(status, GameStatus::Ongoing);
+/// game.unplay(undo);
+/// assert_eq!(game.ply_count(), 0);
+/// ```
 #[derive(Clone)]
 pub struct Game {
     /// 現在の局面。
@@ -62,6 +74,16 @@ pub struct Game {
     repetition_key_history: Vec<u64>,
     /// 終局していれば対局結果。
     result: Option<GameResult>,
+}
+
+/// Token for reversing one successful [`Game::play_with_undo`] call.
+///
+/// Pass it to [`Game::unplay`] on the same game, in reverse move order.
+pub struct GameUndo {
+    position: Undo,
+    adjudication: AdjudicationUndo,
+    ply: u32,
+    key: u64,
 }
 
 impl Game {
@@ -97,6 +119,17 @@ impl Game {
     /// rule R2 or R3. On any error, `self` (position, repetition history, ply count, and
     /// piece-exhaustion grace state) is left unchanged.
     pub fn play(&mut self, mv: Move) -> Result<GameStatus, GameError> {
+        self.play_with_undo(mv).map(|(status, _)| status)
+    }
+
+    /// Validates, applies, and adjudicates `mv` exactly as [`Self::play`] does, returning
+    /// the new status and a token for reversing the move.
+    ///
+    /// # Errors
+    ///
+    /// Returns the same errors as [`Self::play`]. On error, the game is left unchanged
+    /// and no undo token is returned.
+    pub fn play_with_undo(&mut self, mv: Move) -> Result<(GameStatus, GameUndo), GameError> {
         self.ensure_ongoing()?;
 
         let mover = self.position.side_to_move();
@@ -109,6 +142,7 @@ impl Game {
                 cause: IllegalMoveCause::Repetition,
             });
         }
+        let adjudication_undo = self.adjudication.undo_state();
         let repetition_result =
             self.adjudication
                 .record_move(&self.position, &self.generator, mover, mv, &undo);
@@ -121,13 +155,45 @@ impl Game {
         );
         self.adjudication
             .set_piece_exhaustion_grace(adjudication.piece_exhaustion_grace());
-        self.repetition_key_history
-            .push(repetition_key(self.rules.repetition, &self.position));
+        let key = repetition_key(self.rules.repetition, &self.position);
+        self.repetition_key_history.push(key);
 
-        Ok(match adjudication.result() {
+        let status = match adjudication.result() {
             Some(result) => self.finish(result),
             None => GameStatus::Ongoing,
-        })
+        };
+        Ok((
+            status,
+            GameUndo {
+                position: undo,
+                adjudication: adjudication_undo,
+                ply: self.ply_count(),
+                key,
+            },
+        ))
+    }
+
+    /// Restores the complete referee state before a successful move.
+    ///
+    /// The caller must use a token from the same game and undo successful moves in
+    /// reverse order. Do not call this after a resignation or an agreed draw.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the current ply or last repetition key does not match the token.
+    /// These checks do not detect every violation of the caller's preconditions.
+    pub fn unplay(&mut self, undo: GameUndo) {
+        assert_eq!(self.ply_count(), undo.ply, "undo ply mismatch");
+        assert_eq!(
+            self.repetition_key_history.last(),
+            Some(&undo.key),
+            "undo repetition key mismatch",
+        );
+        self.position.unmake_move(undo.position);
+        self.adjudication.unrecord_move(undo.key, undo.adjudication);
+        self.repetition_key_history.pop();
+        // A successful move could only have been made in an ongoing game.
+        self.result = None;
     }
 
     // 根拠: chu-shogi.md 第21条第6項。

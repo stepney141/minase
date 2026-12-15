@@ -3,9 +3,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use minase_core::movegen::CheckContext;
 use minase_core::{
-    Color, Game, GameResult, GameStatus, Move, MoveGenerator, Position, RepetitionRule, WinReason,
+    Color, Game, GameResult, GameStatus, GameUndo, Move, MoveGenerator, Position, RepetitionRule,
+    WinReason,
 };
 
+use super::packed::PackedPosition;
 use super::reuse::{Lookup, ReuseTable};
 use super::tt::search_key;
 use super::{MateProgress, MateReason, MateStage, MateStats, SearchClock};
@@ -294,11 +296,10 @@ struct UpperBound {
 impl UpperBound {
     fn checked_line(
         mut self,
-        game: &Game,
+        replay: &mut Game,
         attacker: Color,
         table: &ReuseTable,
     ) -> Option<Vec<Move>> {
-        let mut replay = game.clone();
         let line = &mut self.reversed_prefix;
         line.reverse();
         for ply in 0..self.height {
@@ -370,8 +371,8 @@ struct Candidate {
 }
 
 struct Frame {
-    game: Box<Game>,
-    key: u64,
+    position: PackedPosition,
+    undo: Option<GameUndo>,
     approximation: Option<MateReason>,
     asserted: bool,
     used_max_ply_cutoff: bool,
@@ -397,6 +398,7 @@ struct Frame {
 impl Frame {
     fn select_disproof_line_move(
         &mut self,
+        position: &Position,
         disproof_line: Option<DisproofLine<'_>>,
         line: &[Move],
         max_ply: u32,
@@ -417,7 +419,6 @@ impl Frame {
 
             // Capture priority preserves the generation order among non-captures.
             // A royal capture refutes the bounded disproof, so no line is returned from that branch.
-            let position = self.game.position();
             self.selected_line_move = self
                 .candidates
                 .iter()
@@ -439,6 +440,7 @@ impl Frame {
 
     fn pass_record(
         &self,
+        position: &Position,
         table: &mut ReuseTable,
         depth: u32,
         back_edge_enabled: bool,
@@ -449,7 +451,6 @@ impl Frame {
         if !self.one_suffices && self.candidates.is_empty() {
             return (!self.has_repeat_on_stack).then_some(Pass::closed(1));
         }
-        let position = self.game.position();
         let pass = self.passing_children.map(|children| Pass {
             remaining_plies: children.remaining_plies + 1,
             min_return_depth: children.min_return_depth,
@@ -461,13 +462,18 @@ impl Frame {
             && !returns_above
             && let Some(pass) = pass
         {
-            table.insert(self.key, position, pass.remaining_plies, self.record_move);
+            table.insert(
+                self.position.key,
+                position,
+                pass.remaining_plies,
+                self.record_move,
+            );
         }
         if back_edge_enabled && self.has_repeat_on_stack {
             return None;
         }
         // An existing record may use a different witness. It needs no ancestor.
-        if let Some(plies) = table.lookup(self.key, position).remaining_plies() {
+        if let Some(plies) = table.lookup(self.position.key, position).remaining_plies() {
             return Some(Pass::closed(plies));
         }
         // Defer recording to the ancestor that closes the cycle. A full table
@@ -505,6 +511,7 @@ impl Frame {
 
     fn next(
         &mut self,
+        game: &Game,
         tree: &Tree,
         advice: &mut dyn Advice,
         work: &mut Work<'_, '_, '_>,
@@ -520,7 +527,7 @@ impl Frame {
                             break;
                         }
                         candidate.height = advice
-                            .lookup(self.game.position(), candidate.mv, tree.max_ply - (ply + 1))
+                            .lookup(game.position(), candidate.mv, tree.max_ply - (ply + 1))
                             .filter(|&(claim, _)| claim == tree.claim.advice_claim())
                             .map(|(_, height)| height);
                     }
@@ -539,7 +546,7 @@ impl Frame {
                     let witness = if ply == 0 {
                         root_witness.map(|mv| (mv, false))
                     } else {
-                        tree.research(&self.game, ply, advice, work)
+                        tree.research(game, ply, advice, work)
                     };
                     if let Some((mv, used_max_ply_cutoff)) = witness
                         && let Some(index) = self.candidates[self.cursor..]
@@ -598,15 +605,15 @@ impl Frame {
         None
     }
 
-    fn finish(&self, work: &Work<'_, '_, '_>) -> Outcome {
+    fn finish(&self, position: &Position, work: &Work<'_, '_, '_>) -> Outcome {
         if self.one_suffices && (self.incomplete.is_some() || self.deferred) {
             let mut failure = self
                 .incomplete
-                .unwrap_or_else(|| Failure::new(MateReason::NoWitness, self.game.position()));
+                .unwrap_or_else(|| Failure::new(MateReason::NoWitness, position));
             if let Some(reason) = work.interruption()
                 && priority(reason) > priority(failure.reason)
             {
-                failure = Failure::new(reason, self.game.position());
+                failure = Failure::new(reason, position);
             }
             return Outcome::Incomplete(failure);
         }
@@ -617,7 +624,7 @@ impl Frame {
             return Outcome::Incomplete(failure);
         }
         if self.one_suffices {
-            Outcome::reject(self.game.position(), self.approximation)
+            Outcome::reject(position, self.approximation)
         } else {
             Outcome::Passed
         }
@@ -635,9 +642,9 @@ fn return_pass(stack: &[Frame], child: &Game, max_ply: u32) -> Option<Pass> {
     for (depth, frame) in stack
         .iter()
         .enumerate()
-        .filter(|(_, frame)| frame.key == key)
+        .filter(|(_, frame)| frame.position.key == key)
     {
-        if frame.game.position() != position {
+        if !frame.position.matches(position) {
             return None;
         }
         if target.is_none() {
@@ -676,7 +683,7 @@ struct Tree {
 impl Tree {
     fn frame(
         &self,
-        game: Box<Game>,
+        game: &Game,
         mut approximation: Option<MateReason>,
         asserted: bool,
         used_max_ply_cutoff: bool,
@@ -718,8 +725,8 @@ impl Tree {
             candidates.sort_by_key(|candidate| !candidate.capture);
         }
         Frame {
-            key: search_key(position),
-            game,
+            position: PackedPosition::new(position),
+            undo: None,
             approximation,
             asserted,
             used_max_ply_cutoff,
@@ -957,7 +964,7 @@ fn verify_tree(
     advice: &mut dyn Advice,
 ) -> Verification {
     let VerifyRequest {
-        game,
+        game: root_game,
         attacker,
         claim,
         max_ply,
@@ -970,25 +977,32 @@ fn verify_tree(
     let proof = claim.advice_claim() == Claim::Proof;
     let bounded_disproof = claim == VerifyClaim::BoundedDisproof;
     let disproof_line = disproof_line.filter(|_| bounded_disproof);
-    let reuse_enabled = !bounded_disproof && reuse.can_record() && reuse_enabled(game);
-    let back_edge_enabled = !bounded_disproof && back_edge_enabled(game, claim.advice_claim());
-    let proof_back_edge_enabled = proof_back_edge_enabled(game, claim);
+    let reuse_enabled = !bounded_disproof && reuse.can_record() && reuse_enabled(root_game);
+    let back_edge_enabled = !bounded_disproof && back_edge_enabled(root_game, claim.advice_claim());
+    let proof_back_edge_enabled = proof_back_edge_enabled(root_game, claim);
     let tree = Tree {
-        generator: MoveGenerator::new(game.rules().moves),
+        generator: MoveGenerator::new(root_game.rules().moves),
         attacker,
         claim,
         max_ply,
         root_history_len,
     };
+    let mut game = root_game.clone();
     let mut disproof_moves = Vec::new();
     let mut root = tree.frame(
-        Box::new(game.clone()),
+        &game,
         None,
         true,
         used_max_ply_cutoff,
         disproof_line.is_some().then_some(0),
     );
-    root.select_disproof_line_move(disproof_line, &disproof_moves, max_ply, advice);
+    root.select_disproof_line_move(
+        game.position(),
+        disproof_line,
+        &disproof_moves,
+        max_ply,
+        advice,
+    );
     if prefer_escaping_reply
         && bounded_disproof
         && max_ply == 1
@@ -1005,25 +1019,30 @@ fn verify_tree(
         // Each reply reaches the cutoff. Advice must not reorder these terminal checks.
         root.stage = Stage::Direct;
     }
-    root.has_repeat_on_stack = reuse_enabled && is_repeat(game);
+    root.has_repeat_on_stack = reuse_enabled && is_repeat(&game);
     // Child positions are charged when their incoming move is played. A root with
     // no candidates has no such move, so charge its confirmation here.
     let (mut stack, mut completed) = if root.candidates.is_empty() {
         let verdict = match work.visit(0) {
             Ok(()) => {
                 work.stats.verifier_positions += 1;
-                let mut verdict = root.finish(work);
+                let mut verdict = root.finish(game.position(), work);
                 verdict.record(root.asserted, work);
                 verdict
             }
-            Err(reason) => Outcome::incomplete(root.game.position(), reason),
+            Err(reason) => Outcome::incomplete(game.position(), reason),
         };
         (Vec::new(), Some(Completion::new(verdict, None)))
     } else {
         (vec![root], None)
     };
     let mut root_move = None;
+    // A move that completes without pushing a frame is undone before its parent resumes.
+    let mut pending_undo = None;
     let completion = loop {
+        if let Some(undo) = pending_undo.take() {
+            game.unplay(undo);
+        }
         let ply = stack.len() as u32;
         let Some(frame) = stack.last_mut() else {
             break completed.expect("the root frame produced a verdict before it was removed");
@@ -1068,12 +1087,12 @@ fn verify_tree(
             }
             frame.observe(child.outcome)
         });
-        if let Some(mut verdict) = observed
-            .or_else(|| (frame.cursor == frame.candidates.len()).then(|| frame.finish(work)))
-        {
+        if let Some(mut verdict) = observed.or_else(|| {
+            (frame.cursor == frame.candidates.len()).then(|| frame.finish(game.position(), work))
+        }) {
             verdict.record(frame.asserted, work);
             let pass = if reuse_enabled && matches!(verdict, Outcome::Passed) {
-                frame.pass_record(reuse, ply - 1, back_edge_enabled)
+                frame.pass_record(game.position(), reuse, ply - 1, back_edge_enabled)
             } else {
                 None
             };
@@ -1083,28 +1102,33 @@ fn verify_tree(
                 upper_bound: std::mem::take(&mut frame.upper_bound),
                 won_by_capture,
             });
+            if let Some(undo) = frame.undo.take() {
+                game.unplay(undo);
+            }
             stack.pop();
             continue;
         }
         if let Some(reason) = work.interruption() {
-            frame.observe(Outcome::incomplete(frame.game.position(), reason));
+            frame.observe(Outcome::incomplete(game.position(), reason));
             frame.cursor = frame.candidates.len();
             continue;
         }
-        let (mv, stage, research_cutoff) = frame.next(&tree, advice, work, ply - 1, root_witness);
+        let (mv, stage, research_cutoff) =
+            frame.next(&game, &tree, advice, work, ply - 1, root_witness);
         if let Err(reason) = work.visit(ply) {
-            frame.observe(Outcome::incomplete(frame.game.position(), reason));
+            frame.observe(Outcome::incomplete(game.position(), reason));
             frame.cursor = frame.candidates.len();
             continue;
         }
         work.stats.verifier_positions += 1;
         let used_max_ply_cutoff = frame.used_max_ply_cutoff || research_cutoff;
-        let mut child = (*frame.game).clone();
-        let played = child.play(mv).is_ok();
-        let repeat = played && child.rules().repetition != RepetitionRule::R2 && is_repeat(&child);
+        pending_undo = game.play_with_undo(mv).ok().map(|(_, undo)| undo);
+        let played = pending_undo.is_some();
+        let child = &game;
+        let repeat = played && child.rules().repetition != RepetitionRule::R2 && is_repeat(child);
         if back_edge_enabled
             && repeat
-            && let Some(pass) = return_pass(&stack, &child, tree.max_ply)
+            && let Some(pass) = return_pass(&stack, child, tree.max_ply)
         {
             completed = Some(Completion::new(Outcome::Passed, Some(pass)));
             continue;
@@ -1114,7 +1138,7 @@ fn verify_tree(
             stage,
             repeat,
             &stack,
-            &child,
+            child,
             tree.max_ply,
         );
         let frame = stack
@@ -1126,13 +1150,7 @@ fn verify_tree(
             continue;
         }
         let (mut leaf, approximation) = if played {
-            tree.leaf(
-                &child,
-                ply,
-                repeat,
-                frame.approximation,
-                used_max_ply_cutoff,
-            )
+            tree.leaf(child, ply, repeat, frame.approximation, used_max_ply_cutoff)
         } else {
             // The referee rejected a move from its own legal set, not an approximation.
             (Some(Outcome::reject(child.position(), None)), None)
@@ -1140,7 +1158,7 @@ fn verify_tree(
         let asserted = (!frame.one_suffices && frame.asserted)
             || matches!(stage, Stage::Capture | Stage::Known | Stage::Research);
         if leaf.is_none() && frame.one_suffices && stage == Stage::Direct {
-            if !proof && !tree.has_attack(&child) {
+            if !proof && !tree.has_attack(child) {
                 leaf = Some(Outcome::Passed);
             } else {
                 frame.deferred = true;
@@ -1186,14 +1204,21 @@ fn verify_tree(
                 continue;
             }
             let mut next = tree.frame(
-                Box::new(child),
+                child,
                 approximation,
                 asserted,
                 used_max_ply_cutoff,
                 prefix.map(|prefix| prefix + 1),
             );
-            next.select_disproof_line_move(disproof_line, &disproof_moves, max_ply, advice);
+            next.select_disproof_line_move(
+                child.position(),
+                disproof_line,
+                &disproof_moves,
+                max_ply,
+                advice,
+            );
             next.inherit_path(frame, lookup, reuse_enabled && repeat);
+            next.undo = pending_undo.take();
             stack.push(next);
         }
     };
@@ -1202,7 +1227,9 @@ fn verify_tree(
         Outcome::Passed => {
             let height = completion.upper_bound.height;
             let upper_bound_line = if proof {
-                completion.upper_bound.checked_line(game, attacker, reuse)
+                completion
+                    .upper_bound
+                    .checked_line(&mut game, attacker, reuse)
             } else {
                 Some(Vec::new())
             };
@@ -1215,7 +1242,10 @@ fn verify_tree(
                 }),
                 None => {
                     work.stats.contradictions += 1;
-                    Verification::Rejected(Failure::new(MateReason::Contradiction, game.position()))
+                    Verification::Rejected(Failure::new(
+                        MateReason::Contradiction,
+                        root_game.position(),
+                    ))
                 }
             }
         }

@@ -104,6 +104,7 @@
 // docs/adr/reuse-defending-replies-recorded-during-bounded-disproof-verification-when-restoring-principal-mate-lines.md
 mod dfpn;
 mod error;
+mod packed;
 mod reuse;
 mod tt;
 mod verifier;

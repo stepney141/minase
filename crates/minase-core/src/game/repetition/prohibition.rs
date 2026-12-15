@@ -5,7 +5,7 @@ use crate::movegen::MoveGenerator;
 use crate::mv::Move;
 use crate::position::Position;
 use crate::rules::RepetitionRule;
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, hash_map::Entry};
 
 /// R2とR3で同一局面を判定するキー。
 ///
@@ -42,6 +42,13 @@ impl R2History {
         let inserted = self.positions.insert(R2R3Key::from_position(position));
         debug_assert!(inserted, "R2 must reject repeated positions");
     }
+
+    pub(super) fn unrecord(&mut self, key: u64) {
+        assert!(
+            self.positions.remove(&R2R3Key(key)),
+            "missing R2 occurrence to undo"
+        );
+    }
 }
 
 /// R3の局面出現回数。
@@ -68,6 +75,17 @@ impl R3History {
         *occurrences = occurrences
             .checked_add(1)
             .expect("a position cannot occur more than u8::MAX times");
+    }
+
+    pub(super) fn unrecord(&mut self, key: u64) {
+        let Entry::Occupied(mut entry) = self.positions.entry(R2R3Key(key)) else {
+            panic!("missing R3 occurrence to undo");
+        };
+        if *entry.get() == 1 {
+            entry.remove();
+        } else {
+            *entry.get_mut() -= 1;
+        }
     }
 }
 
