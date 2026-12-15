@@ -1,0 +1,19 @@
+{
+  "created": "2026-12-15 14:07:15 UTC",
+  "why": "After seeing both initial-position losses with 20000 nodes and 32 MiB per player, before seeing those two games at 80000. Human-prefix games at 20000 are underway and not scored yet. These are deterministic examples of how play from the ordinary starting position changes. There is just one initial position. Do not estimate rates, report intervals, pool duplicates, choose a configuration or decide adoption from these games.",
+  "setup": "Play the two original released and integrated builds from design.json without any opening moves, both sides alternating roles. Use one new process per seat, no time limit, no pondering or resignation. Change only the rules, transposition table size and node budget. Use the same move selection, full history and 4096-ply cutoff as play.py. Verify every move and game result. Run this separate grid once and compare both original pairs to their duplicates exactly.",
+  "rules": {
+    "lishogi": "L1,L2,P0,P3,R1,E1,E3",
+    "JCSA": "L0,P0,R1,E0"
+  },
+  "hash": [
+    32,
+    256
+  ],
+  "nodes": [
+    20000,
+    80000,
+    320000
+  ],
+  "report": "Show outcome and length by color under each setting. Check whether swapping table size or changing the rules changes the opening moves at fixed color and budget. Record the first differing move and the number of identical complete histories separately. Report any cutoff or lack of a completed depth. Keep all games, including losses."
+}

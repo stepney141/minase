@@ -1,0 +1,33 @@
+{
+  "created": "2026-12-15 13:41:35 UTC",
+  "prior": "Motivation: the randomized 11-ply prefix of long-time pair 114 against v3.5.1 permits 5j6k7l winning in one. That pair has one win for each side. We already know the standard comparisons, move agreements with historical human play and the counts of distinct human histories (669 games, 419 distinct eight-ply and 658 distinct twenty-ply sequences). Human continuations and their scores have not been examined. This is not an adoption test.",
+  "source": "58bbec58dd05005f697999a1555039c76399944ea14dea0030c4d37040834b5f",
+  "population": "Use select_games.py cases, the stage-40 record only; standard start, registered humans, at least 60 plies, ratings >=2000 for both. Take only the first 20 plies, before the mobility window. No selection on winners or later moves. Sort unique full 20-ply strings by SHA-256 of the UTF-8 text, single spaces without a trailing newline. In this order retain the first 200 with distinct first eight plies and distinct boards at 20. Do not filter by tactical outcome, evaluation or material. Positions may be familiar from prior human diagnostics and the data are not claimed to be a training holdout.",
+  "plies": 20,
+  "group": 8,
+  "minimum": 2000,
+  "pairs": 200,
+  "budgets": [
+    20000,
+    80000
+  ],
+  "rules": "L1,L2,P0,P3,R1,E1,E3",
+  "reference": "direct-screlu-integrated-vs-v351-stc",
+  "engines": {
+    "candidate": {
+      "commit": "a859cc8b21a3c1d861000e50b049667e4a296e53",
+      "sha256": "1ceae4056fdad14d5524f62cfa62b67240a71062de5032190c57e600f3a10d17",
+      "net": "d7a1edb63e8acab062eb24cc52fb137a610ffc8a94243c7a75f42c89e13f5451"
+    },
+    "baseline": {
+      "commit": "6c5a844bee6918b82321807d5344560fae03a8ef",
+      "sha256": "632019d2a61879396f613f82343dc3b6a1b27f68cd0aa73707bef6d13355808d",
+      "net": "415020879b9086772acb168397dfa406a1432350c151f87b635b3f271153d1a9"
+    }
+  },
+  "hash": 32,
+  "design": "Integrated engine vs released v3.5.1, as in the independent fixed-size match. Use the identical executable and network hashes at both budgets. New processes with full history at each game. One thread, USI_Hash 32 MiB each, no pondering or resignation, both colors, alternate order between pairs. No randomized openings or time limit in this part. Reuse the identical ordered 200 positions for both budgets. Do not combine budgets or claim transfer to human opponents.",
+  "score": "Report all WDL and cutoffs as well as the primary fixed-size result: discard both games of a pair if either unfinished after 4096 plies including the opening, draws worth half; estimate Elo and normal approximate 95% interval using average of the two scores as the independent unit as in fixed.py, allowing infinite endpoints. Also score every cutoff as a loss or win retaining the companion, and compute a paired cluster bootstrap 95% interval for the change in points from lower to higher budget among pairs valid in both samples. 10,000 resamples with seed 1. No multiplicity correction.",
+  "activity": "Across all games at each budget (including paired games with cutoffs), compare the two roles at 21-100 as in direct-screlu-piece-mobility. Same unpromoted rook or bishop blocked for 20 owner turns, or no unattacked move, enemy target, or contested friendly piece defended for 20 consecutive owner turns. Same inactivity for kirin. Record if any of each original type took an enemy by ply 160 even after promotion. Paired cluster bootstrap as above. No comparison of strength by agreement with human play.",
+  "control": "Check immediate or three-ply wins and distinct boards at the initial handover for this sample and in all 200 paired starts each for the two integrated standard comparisons with v3.5.1. For standard matches show sensitivity when every opening with a confirmed short win is removed; do not replace or modify earlier official results. Additional descriptive check starting at ply zero: play once with each color at both budgets. Do not include those four games in the 200 pairs or estimate a rating from repetitions of the initial position."
+}
