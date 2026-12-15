@@ -86,7 +86,7 @@ def run(step, dest, gen, app, legacy_path, module):
         path = dest / (digest + ".bin")
         if step == "score":
             path.symlink_to(net.resolve(strict=True))
-            record = values["collect"](command, path, [rows[i] for i, _, _ in labels])
+            record = values["collect"](command, path, [rows[i] for i, _, _ in labels], 11)
             output = dest / (tag + ".json")
             with output.open("x") as f:
                 json.dump(record, f, separators=(",", ":"))
