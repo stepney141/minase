@@ -403,13 +403,18 @@ fn article_20_and_21_collision_research_preserves_the_attacker_and_verifies_both
             &mut ledger,
             &mut adviser,
         );
-        let Verification::Passed(Verified { moves: line, .. }) = result else {
+        let Verification::Passed(verified) = result else {
             panic!("{result:?}")
         };
+        assert!(verified.disproof_line.is_empty());
         if claim == Claim::Proof {
-            assert_line(&game, &line, win(BLACK, WinReason::RoyalCapture));
+            assert_upper_bound_line(
+                &game,
+                &verified.upper_bound_line,
+                win(BLACK, WinReason::RoyalCapture),
+            );
         } else {
-            assert!(line.is_empty());
+            assert!(verified.upper_bound_line.is_empty());
         }
         assert!(ledger.stats.store_failures() > 0);
         if claim == Claim::Disproof {

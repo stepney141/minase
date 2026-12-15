@@ -6,7 +6,7 @@
 
 ## コンテキスト
 
-詰み探索の検証器（`crates/minase/src/search/mate/verifier.rs`、[検証器のADR](verify-mate-trees-in-height-order-with-single-node-research-and-r1-subtree-reuse.md)）は、1手が成立すれば足りる攻め方の節点を4段階で処理する。第1段階で受け方の残る王駒を1手ですべて取り切る捕獲を試し、第2段階で専用置換表に詰みの確定値がある候補手を手数（部分木の高さ）の短い順に試し、第3段階で節点単位の再探索を1回行い、第4段階で1手指した先の直接終局を確かめる。
+詰み探索の検証器（`crates/minase/src/search/mate/verifier.rs`、[検証器のADR](archive/verify-mate-trees-in-height-order-with-single-node-research-and-r1-subtree-reuse.md)）は、1手が成立すれば足りる攻め方の節点を4段階で処理する。第1段階で受け方の残る王駒を1手ですべて取り切る捕獲を試し、第2段階で専用置換表に詰みの確定値がある候補手を手数（部分木の高さ）の短い順に試し、第3段階で節点単位の再探索を1回行い、第4段階で1手指した先の直接終局を確かめる。
 また、不詰の検証については、開始局面からの着手履歴を持たない反復規則R1（同一局面4回目の出現で継続攻撃側の負けまたは引き分け）のもとで、現在の経路上の局面へ戻る受け方の手を即座に検証通過とみなして打ち切る処理を備えていた（[不詰戻り枝のADR](close-back-edges-in-r1-root-only-disproof-verification-with-return-depth-bounds.md)）。
 
 しかし、詰みの検証では経路上の先祖局面へ戻る攻め方の既知候補をそのまま展開して再生していたため、3,257手詰の詰め中将棋作品「摩天楼」の原因調査（[原因調査の監査報告](../audits/mate-search-matenro-2026-12-13.md)）において深刻な停滞が見つかった。

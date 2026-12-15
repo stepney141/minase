@@ -223,5 +223,5 @@
 ## 関連資料
 
 - [詰中将棋「摩天楼」（3,257手詰）の公開検証プログラムと証明主張の調査](../research/matenro-3257-proof-verification.md)：作意と受け方の別の応手の詰みを`minase-core`で確かめた記録である。
-- [詰み探索の置換表のADR](../adr/archive/store-subtree-heights-in-the-16-byte-generational-mate-transposition-table-and-omit-path-dependent-entries.md)と[検証器のADR](../adr/verify-mate-trees-in-height-order-with-single-node-research-and-r1-subtree-reuse.md)：現行の置換表の構成と、検証器が候補を試す順序を定めている。
+- [詰み探索の置換表のADR](../adr/archive/store-subtree-heights-in-the-16-byte-generational-mate-transposition-table-and-omit-path-dependent-entries.md)と[検証器のADR](../adr/archive/verify-mate-trees-in-height-order-with-single-node-research-and-r1-subtree-reuse.md)：現行の置換表の構成と、検証器が候補を試す順序を定めている。
 - [USIの独自拡張](../guides/usi-extensions.md)の「go mate」節：最大手数256手と統計の項目を定めている。

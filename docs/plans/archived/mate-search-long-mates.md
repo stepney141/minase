@@ -52,7 +52,7 @@
 
 - [USIとwasmへ公開する詰み探索のADR](../../adr/archive/expose-iterative-mate-search-across-native-and-wasm-usi-behind-isready.md)：ソルバが最大手数（上限256手）で止まると定めている。
 - [置換表のADR](../../adr/archive/store-subtree-heights-in-the-16-byte-generational-mate-transposition-table-and-omit-path-dependent-entries.md)：1か所にだけ保存する直接マップ方式と、上位48ビットの照合キーと16ビットの世代番号を定めている。
-- [検証器のADR](../../adr/verify-mate-trees-in-height-order-with-single-node-research-and-r1-subtree-reuse.md)：置換表に確定値のある候補を手数の短い順に試すと定めている。
+- [検証器のADR](../../adr/archive/verify-mate-trees-in-height-order-with-single-node-research-and-r1-subtree-reuse.md)：置換表に確定値のある候補を手数の短い順に試すと定めている。
 
 比較の基準は、起案の時点の`master`（コミット`b7c340d3`）のビルドである。
 

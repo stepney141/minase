@@ -1,0 +1,8 @@
+id,rules,hash_mib,error,verified,core,verification,reason,visits,nodes,research_nodes,verifier_positions,store_failures,researches,contradictions,reuses,core_us,verify_us,research_us,total_us,research_node_ratio,wall_us,answer_len,replay_verified,final_win_reason,trailing_escape_violation,moves
+tumechu10,JCSA,256,,mate,mate,passed,none,64031,35358,0,28673,0,0,0,1,150160,62229,0,212406,0.000000,276519,3,true,royal-capture,true,7d2i 6g6h 2i3j
+tumechu12,JCSA,256,,unknown,mate,incomplete,node_budget,20000000,16885478,0,3111210,10,0,0,12222,148711038,8373611,0,157084661,0.000000,157154763,0,false,,false,
+tumechu20,JCSA,256,,mate,mate,passed,none,546702,293330,0,253336,0,0,0,1585,2023628,460630,0,2484266,0.000000,2588260,3,true,royal-capture,true,3a2a 12h12l 2a2b
+tumechu30,JCSA,256,,mate,mate,passed,none,101330,87375,0,13517,0,0,0,34,431734,36199,0,467944,0.000000,500716,3,true,royal-capture,true,6c5b 6e6f 5b12b
+tumechu60,JCSA,256,,unknown,mate,incomplete,node_budget,20000000,10712410,0,9287583,0,0,0,5554,64225022,21996480,0,86221514,0.000000,86260506,0,false,,false,
+tumechu70,JCSA,256,,mate,mate,passed,none,42583,8742,0,33811,0,0,0,1,43793,65231,0,109034,0.000000,140329,3,true,royal-capture,true,5j9f 2g2h 9f12f
+tumechu90,JCSA,256,,mate,mate,passed,none,3198058,1686239,0,1511819,0,0,0,717,12691358,4067162,0,16758533,0.000000,16789117,3,true,royal-capture,true,3b3c 7d7e 3c2c

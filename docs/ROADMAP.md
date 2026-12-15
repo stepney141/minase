@@ -177,6 +177,7 @@
 | 旧系列の評価関数2種を現行の探索で比べる | [plans/archived/direct-screlu-evaluation.md](plans/archived/direct-screlu-evaluation.md) | 完了（一部不採用） | 2026年12月14日 |
 | 数千手の詰め中将棋を既定の置換表で解く詰み探索の改良 | [plans/archived/mate-search-long-mates.md](plans/archived/mate-search-long-mates.md) | 完了（採用） | 2026年12月14日 |
 | 旧系列の評価関数でv2.6.0の探索係数を使う効果を測る | [plans/archived/direct-screlu-search-coefficients.md](plans/archived/direct-screlu-search-coefficients.md) | 完了（採用） | 2026年12月15日 |
+| 詰み探索の既定の目標と上界の手順における受け方の応手選択の改良 | [plans/archived/mate-search-any-upper-bound-line.md](plans/archived/mate-search-any-upper-bound-line.md) | 完了（採用） | 2026年12月15日 |
 
 ## 現在地
 
@@ -247,7 +248,8 @@ PV-MCTSには、勝率尺度をオプション`NnCpPerLogit`で渡す。
 追加学習の有効性は確認できたが、4倍という倍率とほかの設定変更の効果は未検証であり、損失だけで継続や採否を決めない。
 途中の進捗は固定αβ探索との対局で測り、最終候補は引き継いだネットとの直接対局で採否を決める。
 追加費用の上限は100米ドルとし、その範囲で棋力を高めることを優先する。
-次に設計内容を確定して実装と実験の着手を決める。
+2026年12月15日の利用者の決定により、この設計書が提案する各変更は、[無人のループの提案](proposals/autonomous-strength-loop.md)が示すループが、共通の親のネットから枝分かれさせた短い学習の試行として1つずつ試し、費用の上限100米ドルを3回目の強化学習とループで共有する。
+この設計書の位置づけは、無人のループの設計書を起案するときに改める。
 
 2回目の実行と並行して進められる作業は、PUCTの係数の調整である。
 [対局用MCTSのPUCTの係数と方策の温度のSPSAによる調整](plans/mcts-puct-spsa.md)は起案の段階で利用者の承認を待っており、本番の調整には、2回目の実行のネットのうち利用者が指定するものを使う。
@@ -286,6 +288,10 @@ NNUEの世代反復は2026年11月25日に中断して閉じたので、2回目�
 
 - [lishogi Bot接続](plans/lishogi-bot.md)は公開運用中であり、完了条件の達成状況の確認と配備方式の記述の見直しが残っている。Botと開発用GUIは2026年11月28日から、minase 3.1.1と、Hugging Face Hubから取得する世代反復の第3世代のA型のネットを使う。3.1.1は、探索と時間管理の係数をこのネットに合わせてSPSAで調整し直した3.1.0（[調整の記録](measurements/adhoc/nnue-gen3-search-retune.md)）を、探索の結果を変えずに速くした版である（[第3期の高速化](plans/archived/movegen-speedup-3.md)）。Botと開発用GUIのイメージはRust 1.98でビルドしており、bench深さ16のサイクル数で比べた3.1.0からの速度比は、Botの`target-cpu=native`のビルドで約1.11倍、開発用GUIの`x86-64`のビルドで約1.18倍であり、測定機のRust 1.100のビルドの1.160倍とは異なる。エンジンの起動引数`--rules`の削除と、規則セットとネットをUSIのオプションで必須にした変更（[起動引数と診断ツールをUSIへ移す計画](plans/archived/cli-to-usi.md)）への追従は、2026年11月24日にBotと開発用GUIの両方で終えた。ネットだけを替えるときは、エンジンの[リリース](guides/release.md)を要さず、Botの配備一式が指定するネットを替える。
 - [XBoardでの人間対局に向けたCECP機能追加と文書整備](plans/cecp-xboard-human-play.md)は起案の段階であり、利用者の着手指示を待っている。Chess Engine Communication Protocol（CECP）アダプターの状態機械と駆動部を分離したうえで、2段階移動の1行`move`送信、`feature highlight=1`と同一升1レグ表記による「じっと」のマウス入力、開始局面と着手列の再生による手戻し（`undo`と`remove`）、および`post`と`nopost`による思考出力を実装し、操作手引き`docs/guides/cecp-xboard.md`を新設する。着手の前提になる作業はない。
+
+### 開発の進め方
+
+- 棋力を無人で伸ばし続けるループの枠組みの候補は[提案](proposals/autonomous-strength-loop.md)にあり、設計書の起案について利用者の指示を待っている。提案は、エージェントが改良案を自分で考え、試し、測り、採否まで進めるための部品を挙げ、採否、予算、および測定の条件をプログラムで固定することと、範囲と予算を決めて無人のループを走らせる1回の単位（キャンペーン）の最初から、αβ探索とAlphaZero型探索の両方を対象にすることを勧める。利用者は2026年12月15日に、キャンペーンの設計書の承認をその範囲と予算の中での包括的な指示とみなし、時間単位で借りるGPUつきの計算機の確保もその指示に含めると決めた。あわせて、計算機を借りる金額の枠はループの開始時に利用者が入力すること、および[3回目の強化学習の設計書](plans/alphazero-rl-3.md)が提案する各変更をループに1つずつ試させ、費用の上限100米ドルを3回目の強化学習とループで共有することを決めた。
 
 ### 前提の見直しが要る計画
 

@@ -11,8 +11,8 @@
 //!
 //! Choose a [`MateGoal`] to control how much the solver establishes:
 //!
-//! - [`MateGoal::Any`] stops after verifying one mate or a disproof. Its returned line
-//!   need not represent the shortest mate length.
+//! - [`MateGoal::Any`] stops after verifying one mate or a disproof. For a mate, it
+//!   returns the longest branch of that proof without determining the shortest mate length.
 //! - [`MateGoal::Shortest`] seeks to prove the shortest mate length by ruling out
 //!   shorter mates, then restores a principal line on which the attacker mates as
 //!   quickly as possible and the defender delays mate as long as possible. The length
@@ -21,11 +21,12 @@
 //! - [`MateGoal::ShortestAndCooks`] also checks for alternative mating moves (cooks)
 //!   on the attacker's turns along that principal line.
 //!
-//! For either shortest-mate goal, once the first mate is accepted the result retains
-//! the latest verified [`MateResult::upper_bound`] and a line of exactly that length
-//! ([`MateResult::upper_bound_moves`]), even if the shortest length remains unconfirmed
-//! or the principal line cannot be restored. [`MateResult::moves`] returns the
-//! principal line if restored, or the upper-bound line otherwise. The progress
+//! Regardless of the goal, a verified mate retains the latest accepted upper-bound line
+//! ([`MateResult::upper_bound_moves`]) and its length ([`MateResult::upper_bound`]).
+//! When replies on the defender's last turn are equally long, the upper-bound line
+//! prefers a reply that prevents the attacker from capturing all remaining defending
+//! royals on the next move. [`MateResult::moves`] returns the principal line if restored,
+//! or the upper-bound line otherwise. With either shortest-mate goal, the progress
 //! callback reports accepted stages through [`MateProgress::stage`].
 //!
 //! A cook search uses [`MateCookScope`] to set its scope. [`MateCook::None`] rules out
@@ -70,7 +71,8 @@
 //! let stop = AtomicBool::new(false);
 //! let result = solver.solve(&capture, MateGoal::Any, 100, NonZeroU32::MIN, &stop, &ZeroClock)?;
 //! assert_eq!(result.verified_status(), MateStatus::Mate);
-//! assert_eq!(result.moves().len(), 1);
+//! assert_eq!(result.upper_bound(), Some(1));
+//! assert_eq!(result.upper_bound_moves(), Some(result.moves()));
 //!
 //! let result = solver.solve(&distant_kings, MateGoal::Any, 100, NonZeroU32::MIN, &stop, &ZeroClock)?;
 //! assert_eq!(result.verified_status(), MateStatus::NoMate);
@@ -94,7 +96,7 @@
 // docs/adr/solve-check-only-mates-up-to-two-defending-royals-by-df-pn-with-threshold-margins.md
 // docs/adr/look-up-mate-core-path-repetitions-in-an-identity-hashed-table.md
 // docs/adr/use-a-four-way-16-byte-generational-mate-transposition-table-with-subtree-heights-and-14-bit-remaining-plies.md
-// docs/adr/verify-mate-trees-in-height-order-with-single-node-research-and-r1-subtree-reuse.md
+// docs/adr/verify-mate-trees-in-height-order-and-collect-escaping-preferred-upper-bound-lines-with-r1-subtree-reuse.md
 // docs/adr/close-back-edges-in-r1-root-only-disproof-verification-with-return-depth-bounds.md
 // docs/adr/skip-returning-known-proof-candidates-in-r1-root-only-unbounded-proof-verification.md
 // docs/adr/expose-iterative-mate-search-up-to-8192-plies-across-native-and-wasm-usi-behind-isready.md
@@ -153,7 +155,8 @@ impl SearchClock for ZeroClock {
 /// What a mate search should establish before returning.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum MateGoal {
-    /// Stop after verifying one mate or disproof.
+    /// Stop after verifying one mate or disproof. For a mate, return the longest branch of
+    /// the verified proof without determining the shortest mate length.
     #[default]
     Any,
     /// Determine the shortest mate length in referee plies and restore the principal line.
@@ -534,7 +537,6 @@ pub struct MateResult {
     core_status: MateCoreStatus,
     verification_status: VerificationStatus,
     moves: Vec<Move>,
-    upper_bound: Option<u32>,
     upper_bound_moves: Option<Vec<Move>>,
     shortest: MateShortest,
     main_line: MateMainLine,
@@ -559,9 +561,10 @@ impl MateResult {
         }
     }
 
-    /// Returns one verified line through the move that ends the game, or an empty slice if no
-    /// mate was verified. With a shortest-mate goal, this is the principal line if restored,
-    /// or the latest upper-bound line otherwise. The line may end on a reply.
+    /// Returns the restored principal line, or the latest [upper-bound line](Self::upper_bound_moves)
+    /// if no principal line was restored, including with [`MateGoal::Any`].
+    /// The line includes the move that ends the game, which may be a defensive reply.
+    /// Returns an empty slice if no mate was verified.
     pub fn moves(&self) -> &[Move] {
         match (&self.main_line, &self.upper_bound_moves) {
             (MateMainLine::Restored, _) | (_, None) => &self.moves,
@@ -574,10 +577,12 @@ impl MateResult {
         self.main_line
     }
 
-    /// Returns the maximum number of plies in the verified proof, or `None` if no mate was
-    /// verified. This bounds the shortest mate from above and need not equal `moves().len()`.
+    /// Returns the length in plies of the latest accepted [upper-bound line](Self::upper_bound_moves),
+    /// or `None` if no mate was verified. This is an upper bound on the shortest mate length.
     pub fn upper_bound(&self) -> Option<u32> {
-        self.upper_bound
+        self.upper_bound_moves
+            .as_ref()
+            .map(|moves| moves.len() as u32)
     }
 
     /// Returns the outcome of determining the shortest mate length.
@@ -585,9 +590,11 @@ impl MateResult {
         self.shortest
     }
 
-    /// Returns the longest branch of the verified proof giving [`Self::upper_bound`].
+    /// Returns the longest branch of the latest accepted mate proof, or `None` if no mate
+    /// was verified. This line is available for every goal, including [`MateGoal::Any`].
     ///
-    /// This line is collected only for a shortest-mate goal and a verified mate.
+    /// When replies on the defender's last turn tie in length, a reply that prevents the
+    /// attacker from capturing all remaining defending royals on the next move is preferred.
     pub fn upper_bound_moves(&self) -> Option<&[Move]> {
         self.upper_bound_moves.as_deref()
     }
@@ -779,12 +786,11 @@ impl MateSolver {
         );
         work.stats.core_duration = clock.elapsed().saturating_sub(core_started);
         let mut verified_root_move = None;
-        let (core_status, verification_status, moves, upper_bound, reason, failure_key) =
+        let (core_status, verification_status, upper_bound_moves, reason, failure_key) =
             match report {
                 Err(reason) => (
                     MateCoreStatus::Unknown,
                     VerificationStatus::NotStarted,
-                    Vec::new(),
                     None,
                     Some(reason),
                     None,
@@ -799,7 +805,6 @@ impl MateSolver {
                         ),
                         Claim::Disproof => MateCoreStatus::NoMate,
                     };
-                    let collect_upper_bound_line = goal != MateGoal::Any && claim == Claim::Proof;
                     let verification = verify(
                         &mut self.reuse,
                         VerifyRequest {
@@ -812,7 +817,6 @@ impl MateSolver {
                             max_ply,
                             used_max_ply_cutoff: report.used_max_ply_cutoff(),
                             root_history_len,
-                            collect_upper_bound_line,
                             prefer_escaping_reply: false,
                             root_witness: report.first_move,
                             disproof_line: None,
@@ -820,7 +824,7 @@ impl MateSolver {
                         &mut work,
                         &mut adviser,
                     );
-                    let (status, moves, upper_bound, reason, key) = match verification {
+                    let (status, upper_bound_moves, reason, key) = match verification {
                         Verification::Passed(verified)
                             if goal != MateGoal::Any
                                 && !work.accept(
@@ -830,7 +834,6 @@ impl MateSolver {
                         {
                             (
                                 VerificationStatus::Incomplete,
-                                Vec::new(),
                                 None,
                                 Some(MateReason::Stopped),
                                 None,
@@ -840,40 +843,32 @@ impl MateSolver {
                             verified_root_move = verified.root_move;
                             (
                                 VerificationStatus::Passed,
-                                if collect_upper_bound_line {
-                                    verified.upper_bound_line
-                                } else {
-                                    verified.moves
-                                },
-                                (claim == Claim::Proof).then_some(verified.height),
+                                (claim == Claim::Proof).then_some(verified.upper_bound_line),
                                 None,
                                 None,
                             )
                         }
                         Verification::Rejected(failure) => (
                             VerificationStatus::Rejected,
-                            Vec::new(),
                             None,
                             Some(failure.reason),
                             Some(failure.key),
                         ),
                         Verification::Incomplete(failure) => (
                             VerificationStatus::Incomplete,
-                            Vec::new(),
                             None,
                             Some(failure.reason),
                             Some(failure.key),
                         ),
                     };
-                    (core_status, status, moves, upper_bound, reason, key)
+                    (core_status, status, upper_bound_moves, reason, key)
                 }
             };
         let mut result = MateResult {
             core_status,
             verification_status,
-            moves,
-            upper_bound,
-            upper_bound_moves: None,
+            moves: Vec::new(),
+            upper_bound_moves,
             shortest: MateShortest::NotRequested,
             main_line: MateMainLine::NotRequested,
             cook: MateCook::NotRequested,
@@ -882,9 +877,8 @@ impl MateSolver {
             stats: work.stats,
         };
         if goal != MateGoal::Any
-            && let Some(upper_bound) = upper_bound
+            && let Some(upper_bound) = result.upper_bound()
         {
-            result.upper_bound_moves = Some(std::mem::take(&mut result.moves));
             let mut root_move = verified_root_move.expect("the verified root proof has a move");
             let query = InternalQuery {
                 game,
@@ -1000,7 +994,6 @@ fn tighten_shortest(
                     return Err(MateReason::Stopped);
                 }
                 debug_assert!((1..=query.limit).contains(&upper_bound));
-                result.upper_bound = Some(upper_bound);
                 result.upper_bound_moves = Some(upper_bound_line);
                 *root_move = mv;
                 query.limit = upper_bound - 1;
@@ -1426,7 +1419,6 @@ fn query_internal<A: Advice>(
             max_ply: limit,
             used_max_ply_cutoff,
             root_history_len,
-            collect_upper_bound_line: claim == Claim::Proof,
             prefer_escaping_reply,
             root_witness,
             disproof_line,
@@ -1443,7 +1435,7 @@ fn query_internal<A: Advice>(
             },
             Claim::Disproof => InternalAnswer::NoMate {
                 reply: verified.root_move,
-                line: verified.moves,
+                line: verified.disproof_line,
             },
         },
         Verification::Rejected(failure) | Verification::Incomplete(failure) => {
