@@ -6,7 +6,7 @@
 
 ## コンテキスト
 
-従来の詰み探索は、深さ優先証明数探索（df-pn）の探索核が見つけた最初の詰みまたは不詰の主張を審判層で検証した時点で停止し、詰みの場合に返す手順も受け方の最初の合法手を通る1本の検証済み手順だった（[探索核のADR](solve-check-only-mates-up-to-two-defending-royals-by-df-pn-with-threshold-margins.md)、[検証器のADR](verify-mate-trees-in-height-order-with-single-node-research-and-r1-subtree-reuse.md)）。
+従来の詰み探索は、深さ優先証明数探索（df-pn）の探索核が見つけた最初の詰みまたは不詰の主張を審判層で検証した時点で停止し、詰みの場合に返す手順も受け方の最初の合法手を通る1本の検証済み手順だった（[探索核のADR](solve-check-only-mates-up-to-two-defending-royals-by-df-pn-with-threshold-margins.md)、[検証器のADR](archive/verify-mate-trees-in-height-order-with-single-node-research-and-r1-subtree-reuse.md)）。
 そのため、返した手順の長さが両者最善の詰み手数を表す保証はなく、詰みの木の中に別の応手でより長く粘れる枝や、最初に見つけた木より短い別の詰み手順があっても判別できなかった。
 また、詰め中将棋の創作や作品集との照合では、最短の詰み手数と両者最善の本手順に加えて、本手順の途中で別の王手から詰む余詰の有無を調べる機能が求められる。
 

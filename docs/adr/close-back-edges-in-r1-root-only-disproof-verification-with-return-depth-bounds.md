@@ -7,7 +7,7 @@
 ## コンテキスト
 
 反復規則`R1`（同一局面4回目の出現で継続攻撃側の負けまたは引き分け、[chu-shogi.md](../rules/chu-shogi.md)第31条）の下で、攻め方が王手で同じ局面へ戻れる経路を複数持つ不詰の問題では、有限の反証木を4回目の出現まで毎回たどる検証器は周回の組合せを反復再生する。
-また、そうした枝をたどる際に探索経路上に積む局面の処理単位（枠）は経路上で反復キーが重複する「既出の枠」となるため、反復の裁定が起きない範囲に限った部分木の再利用（[検証器と再利用のADR](verify-mate-trees-in-height-order-with-single-node-research-and-r1-subtree-reuse.md)）もその下では働かない。
+また、そうした枝をたどる際に探索経路上に積む局面の処理単位（枠）は経路上で反復キーが重複する「既出の枠」となるため、反復の裁定が起きない範囲に限った部分木の再利用（[検証器と再利用のADR](archive/verify-mate-trees-in-height-order-with-single-node-research-and-r1-subtree-reuse.md)）もその下では働かない。
 実際に、[詰み探索の改良の設計書](../plans/archived/mate-search-dfpn-improvements.md)のフェーズ4採用後の測定（重複を除いた作品集144問、制限時間5分の条件B）では、探索核が不詰を返した問題`sm06`が既出の枠による登録拒否8,868万件・再利用拒否7,253万件を起こし、1億4,786万局面を検証しても5分で終わらず唯一の未解決問題として残った（[フェーズ4の測定記録](../measurements/mate-search-dfpn-improvements/mate-search-dfpn-improvements-phase4.md)）。
 同設計書では、検証の原則を「有限の木の全葉再生」からどこまで広げれば、偽の不詰を一切許さずに閉路を含む反証を検証できるかを決める必要があった。
 

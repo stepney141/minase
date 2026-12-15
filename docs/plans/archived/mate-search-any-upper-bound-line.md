@@ -15,9 +15,9 @@
 
 ## 状態
 
-本マイルストーンは進行中であり、2026年12月14日に起案して同日に実装を始めた。
-完了済みのフェーズはまだない。
-進行上の支障はなく、次はフェーズ1として、残り手数（高さ）が同じ受け方の応手の中で王手を回避する手を優先する変更を実装し、単体テスト、コードに意図的な誤り（変異）を入れての検出力確認、および後述の回帰測定（条件C2）との照合を行う。
+本書は完了時点で凍結した記録であり、以後の変更を反映しない。現行の仕様はコードのコメントに、設計判断は[docs/adr/](../../adr/README.md)にある。
+
+状態は完了（採用）である。2026年12月14日に起案して同日に着手し、2026年12月15日にフェーズ1からフェーズ3までを完了した。[最終測定記録](../../measurements/mate-search-any-upper-bound-line/mate-search-any-upper-bound-line-final.md)のとおり、後述する全11条件（条件S、V、N、A、B、C、D、C2、L、M、T）ですべての完了条件を満たした。3,257手詰の「摩天楼」を既定設定の`go mate 60000`で解く条件Sでは、連続3試行とも約21.60〜21.65秒で完了し、3,271手の上界の手順を返した。この手順は、終局直前の受け方の手番で唯一の王手回避手（3,270手目`1b1a`）を選び、3,271手目`1d1c`で詰み裁定に至った。訪問数を固定した条件V、N、A、Cでは、目標`any`の結論、訪問数、および上界手数が、変更前の基準ビルド（後述）の目標`shortest`における初回詰み検証（`exists`）の結果と全問で一致した。また、条件C2（目標`shortest`）および条件Lと条件M（目標`shortest_and_cooks`）でも、所要時間を除く統計12項目（後述）、確定手数、復元済み本手順、および対象条件の余詰判定が基準ビルドと全問で一致した。時間制限つきの条件B、D、Tでも、基準ビルドが240秒以内に確定した結論を1件も失わなかった。さらに全11条件の延べ3,916試行を通じて、両ビルドとも検証の矛盾と審判による手順再生の失敗が0件であり、変更後のビルドでは終局直前に王手を回避できるのに放置する手順（後述する末尾の王手回避検査での違反）も0件であることを確認した。設計判断は[検証器の後継ADR](../../adr/verify-mate-trees-in-height-order-and-collect-escaping-preferred-upper-bound-lines-with-r1-subtree-reuse.md)へ、USIの仕様は[USIの独自拡張](../../guides/usi-extensions.md)へ、公開APIの契約は`crates/minase/src/search/mate/mod.rs`の英語のrustdocへ移した。
 
 ## 目的
 
@@ -32,7 +32,7 @@
 ## 適用範囲
 
 対象は、`crates/minase/src/search/mate/`の検証器（`verifier.rs`）、探索の統括処理および公開結果型（`mod.rs`）、ならびにそれらの単体テストとUSI詰み探索のテスト（`crates/minase/src/protocol/usi/tests/mate.rs`）である。
-文書は、`crates/minase/src/search/mate/mod.rs`の英語のrustdocと[USIの独自拡張](../guides/usi-extensions.md)の「go mate」節を改め、検証器の既存のADRを置き換える後継のADRを`docs/adr/`に作成する。
+文書は、`crates/minase/src/search/mate/mod.rs`の英語のrustdocと[USIの独自拡張](../../guides/usi-extensions.md)の「go mate」節を改め、検証器の既存のADRを置き換える後継のADRを`docs/adr/`に作成する。
 
 次の項目は対象にしない。
 
@@ -47,21 +47,21 @@
 
 本書は、次の3本のADRが定めた設計に関わる。
 
-- [検証器のADR](../adr/verify-mate-trees-in-height-order-with-single-node-research-and-r1-subtree-reuse.md)：4段階の候補試行順と反復規則R1での部分木の再利用を定めており、再利用の条件に「詰み手順を記録中の枝の上でなければ」という制限を含めている。本書で先頭の合法手を記録する旧経路を廃止するとこの制限がなくなるため、完了時にこのADRを`docs/adr/archive/`へ移して置き換え済みにし、全詰み検証での上界の手順の集計と同点応手の選択規則を含めた後継のADRを新しく作成する。なお、同ADRの「最低1,024回の訪問」という再探索予算の記述は現行の実装（`verifier.rs`の`Tree::research`における「残りの訪問数上限の半分を割り当て、0なら再探索を行わない」仕様）とすでに食い違っているため、後継のADRには現行の仕様を正確に記す。
-- [最短手数と余詰のADR](../adr/determine-shortest-mate-and-cooks-with-bounded-dual-key-df-pn-and-verified-stepwise-restoration.md)：詰み探索の全4工程（第1工程が初回の詰み存在と上界の確定`exists`、第2工程が最短手数の確定`shortest`、第3工程が本手順の復元`main_line`、第4工程が余詰の検査`cooks`）と、既定の目標`MateGoal::Any`を第1工程の詰みまたは不詰の検証で止まる目標として維持することを定めている。全4工程の構成と`MateGoal::Any`が第1工程だけで止まる決定は変わらないためこのADRは置き換えず、検証が返す手順の変更は検証器の後継ADRのコンテキストからこのADRへリンクして記録する。
-- [USIとwasmへ公開する詰み探索のADR](../adr/expose-iterative-mate-search-up-to-8192-plies-across-native-and-wasm-usi-behind-isready.md)：最大8,192手の反復深さ優先の公開APIとUSIの`go mate`の契約を定めており、そのまま維持する。
+- [検証器のADR](../../adr/archive/verify-mate-trees-in-height-order-with-single-node-research-and-r1-subtree-reuse.md)：4段階の候補試行順と反復規則R1での部分木の再利用を定めており、再利用の条件に「詰み手順を記録中の枝の上でなければ」という制限を含めている。本書で先頭の合法手を記録する旧経路を廃止するとこの制限がなくなるため、完了時にこのADRを`docs/adr/archive/`へ移して置き換え済みにし、全詰み検証での上界の手順の集計と同点応手の選択規則を含めた後継のADRを新しく作成する。なお、同ADRの「最低1,024回の訪問」という再探索予算の記述は現行の実装（`verifier.rs`の`Tree::research`における「残りの訪問数上限の半分を割り当て、0なら再探索を行わない」仕様）とすでに食い違っているため、後継のADRには現行の仕様を正確に記す。
+- [最短手数と余詰のADR](../../adr/determine-shortest-mate-and-cooks-with-bounded-dual-key-df-pn-and-verified-stepwise-restoration.md)：詰み探索の全4工程（第1工程が初回の詰み存在と上界の確定`exists`、第2工程が最短手数の確定`shortest`、第3工程が本手順の復元`main_line`、第4工程が余詰の検査`cooks`）と、既定の目標`MateGoal::Any`を第1工程の詰みまたは不詰の検証で止まる目標として維持することを定めている。全4工程の構成と`MateGoal::Any`が第1工程だけで止まる決定は変わらないためこのADRは置き換えず、検証が返す手順の変更は検証器の後継ADRのコンテキストからこのADRへリンクして記録する。
+- [USIとwasmへ公開する詰み探索のADR](../../adr/expose-iterative-mate-search-up-to-8192-plies-across-native-and-wasm-usi-behind-isready.md)：最大8,192手の反復深さ優先の公開APIとUSIの`go mate`の契約を定めており、そのまま維持する。
 
 比較の基準は、着手の時点の`master`（コミット`6ba7768b`、v3.5.0）のビルドである。
 
-測定に使う入力は、[数千手の詰め中将棋の設計書](archived/mate-search-long-mates.md)およびその[最終測定記録](../measurements/mate-search-long-mates/mate-search-long-mates-final.md)と同じ4種類である。
+測定に使う入力は、[数千手の詰め中将棋の設計書](mate-search-long-mates.md)およびその[最終測定記録](../../measurements/mate-search-long-mates/mate-search-long-mates-final.md)と同じ4種類である。
 作品の局面はリポジトリに含めないので、測定の前に生成する。
 
-- 「摩天楼」（作意3,257手詰）の開始局面と作意。[原典のページ](https://www.asahi-net.or.jp/~xr9s-ymgc/tume/tumechu16.html)を取得し、[原因の調査報告](../audits/mate-search-matenro-2026-12-13.md)に同梱した`replay.py`で変換する。基準ビルド（`6ba7768b`）に目標`shortest`・置換表256 MiBで解かせた際の第1工程（最短手数へ絞り込む前の初回詰み検証）は、訪問数4,814,153で上界3,271手を出力する。その3,271手の上界の手順を審判の`moves`と`state`コマンドで検査したところ、3,269手目の攻め方の王手`1e1d`に対する受け方（3,270手目）の全76合法手のうち、王手を回避する応手は`1b1a`の1手だけ（3,271手目`1d1c`で詰み裁定）であり、基準ビルドはそれより前に生成された王手放置手`4d4e`（3,271手目`1d1b`で王駒捕獲）を選んでいることを確認済みである。
-- 長編集合。[300手以上の作品の一覧](https://www.asahi-net.or.jp/~xr9s-ymgc/tume/tumechu_long.html)から「摩天楼」を除いた7作品（第10図483手、第12図1,009手、第20図455手、第30図365手、第60図1,343手、第70図307手、第90図315手）であり、[フェーズ0の監査報告](../audits/mate-search-long-mates-2026-12-14.md)で全作品の作意の合法性と攻め方勝ちを確認済みである。そのうち基準ビルドが訪問数2,000万の上限（条件N）で詰みを確定するのは、第12図と第60図を除く5作品である。
+- 「摩天楼」（作意3,257手詰）の開始局面と作意。[原典のページ](https://www.asahi-net.or.jp/~xr9s-ymgc/tume/tumechu16.html)を取得し、[原因の調査報告](../../audits/mate-search-matenro-2026-12-13.md)に同梱した`replay.py`で変換する。基準ビルド（`6ba7768b`）に目標`shortest`・置換表256 MiBで解かせた際の第1工程（最短手数へ絞り込む前の初回詰み検証）は、訪問数4,814,153で上界3,271手を出力する。その3,271手の上界の手順を審判の`moves`と`state`コマンドで検査したところ、3,269手目の攻め方の王手`1e1d`に対する受け方（3,270手目）の全76合法手のうち、王手を回避する応手は`1b1a`の1手だけ（3,271手目`1d1c`で詰み裁定）であり、基準ビルドはそれより前に生成された王手放置手`4d4e`（3,271手目`1d1b`で王駒捕獲）を選んでいることを確認済みである。
+- 長編集合。[300手以上の作品の一覧](https://www.asahi-net.or.jp/~xr9s-ymgc/tume/tumechu_long.html)から「摩天楼」を除いた7作品（第10図483手、第12図1,009手、第20図455手、第30図365手、第60図1,343手、第70図307手、第90図315手）であり、[フェーズ0の監査報告](../../audits/mate-search-long-mates-2026-12-14.md)で全作品の作意の合法性と攻め方勝ちを確認済みである。そのうち基準ビルドが訪問数2,000万の上限（条件N）で詰みを確定するのは、第12図と第60図を除く5作品である。
 - 詰め中将棋の作品集。詰中将棋ソルバfmcsに付属する古典作品集3冊の全150問、そこから駒配置と手数の重複6問を除いた144問、144問のうち作者の注記が詰むとする122問から初回の詰み発見だけで5分の大半を要する`kh01`を除いた121問、およびその121問に含まれる長手数の5問（`kh31`、`sm48`、`sns09`、`sns21`、`sm44`）である。高速な訪問数上限の測定（条件A）は旧測定との互換のため150問を使い、1問5分の時間制限測定（条件B・D）は重複6問の計測時間を省くため144問を使う。
-- [固定局面集](../measurements/mate-search/mate-search-corpus-v1.md)の338局面。対局棋譜および規則境界の検証局面から作られた固定集合であり、局面ごとに規則セットと開始局面からの着手履歴が定められている。
+- [固定局面集](../../measurements/mate-search/mate-search-corpus-v1.md)の338局面。対局棋譜および規則境界の検証局面から作られた固定集合であり、局面ごとに規則セットと開始局面からの着手履歴が定められている。
 
-規則書の読みを改める[提案](../proposals/rulebook-readings.md)は、反復の判定に使う同一局面の条件と詰みの定義の読みを扱っており、利用者の判断待ちで未採用である。
+規則書の読みを改める[提案](../../proposals/rulebook-readings.md)は、反復の判定に使う同一局面の条件と詰みの定義の読みを扱っており、利用者の判断待ちで未採用である。
 万一本書の着手より先にこの提案が採用された場合に限り、詰みの裁定と反復の同一性に関わる「各論」の論証と単体テストの期待値を着手の前に確かめ直す。
 
 ## 設計判断
@@ -78,7 +78,7 @@
 | 本手順の復元における残り2手の並べ替え | 第3工程の本手順の復元が、終局まで残り2手の受け方手番で行う上限1手の不詰検証（1つの応手が通過した時点で打ち切る検証）での事前並べ替え（`prefer_escaping_reply`）は現行のまま残す。 | 全応手を通過させた後で比べる詰み検証と、1手通過で打ち切る不詰検証とでは処理の時期（事前並べ替えと事後比較）が異なるため統合しない。 |
 | 事前の試作段階の省略 | 製品コードとは別の使い捨て試作を作る段階は置かず、直接フェーズ1の実装から始める。方式に実験で選ぶ未決の選択肢がなく、同点比較も走査順と保存高さを変えず上界の手順の末尾2手しか変えない（第2・第3工程が上界の手順を参照するのは末尾から3手以上手前の位置に限られる）ため、後続工程の訪問数が不変であることがコードから確定しているからである。 | 製品コードと同じ差分を使い捨ての試作として二重に作る案は不要なため採らない。 |
 
-先行のプログラムとの比較では、[先行実装と規約の調査メモ](../research/mate-shortest-and-cook-prior-art.md)で確かめたとおり、9×9盤の通常の将棋（本将棋）の詰将棋ソルバのうち、やねうら王の`Mate::Dfpn`および同梱のtanuki-詰将棋エンジン（コミット`360caa07`および`c1b80eaa`）は、証明済みの子の中で攻め方は最短、受け方は最長の手を選び、同手数の応手は生成順で先の手を採る。
+先行のプログラムとの比較では、[先行実装と規約の調査メモ](../../research/mate-shortest-and-cook-prior-art.md)で確かめたとおり、9×9盤の通常の将棋（本将棋）の詰将棋ソルバのうち、やねうら王の`Mate::Dfpn`および同梱のtanuki-詰将棋エンジン（コミット`360caa07`および`c1b80eaa`）は、証明済みの子の中で攻め方は最短、受け方は最長の手を選び、同手数の応手は生成順で先の手を採る。
 KomoringHeights（コミット`f1627f48`）は最短手数を確定しない設定または途中停止時に直前の詰み探索の手順を返し、同手数の応手は探索後の並びの先頭を採る。
 shtsume（コミット`c48a8fa9`）とrshogi（コミット`92edb02`）も最短手数を確定しない設定を持つ。
 ただし、本将棋では王手を放置する着手が反則で合法手に含まれないため、これらの本将棋ソルバのいずれにおいても王手の回避と放置が同手数で並ぶ問題は生じない。
@@ -90,7 +90,7 @@ shtsume（コミット`c48a8fa9`）とrshogi（コミット`92edb02`）も最短
 ### 用語
 
 - **攻め方**と**受け方**：詰み探索を始める局面（**根**）の手番側が攻め方、その相手が受け方である。
-- **王駒**と**王手**：王駒は王将、玉将、および太子（中将棋の駒である醉象が敵陣に入って成った駒であり、王将や玉将と同様に最後の1枚が取られるまで対局が続く）である（[chu-shogi.md](../rules/chu-shogi.md)第20条）。王手は、指した後に受け方に残る王駒すべてを攻め方が次の1手で取れる状態にする手である。中将棋では王手を放置する着手が合法であり（第8条第4〜6項）、次の手番で最後の王駒が取られたときに勝敗が決まる（第21条第1項）。
+- **王駒**と**王手**：王駒は王将、玉将、および太子（中将棋の駒である醉象が敵陣に入って成った駒であり、王将や玉将と同様に最後の1枚が取られるまで対局が続く）である（[chu-shogi.md](../../rules/chu-shogi.md)第20条）。王手は、指した後に受け方に残る王駒すべてを攻め方が次の1手で取れる状態にする手である。中将棋では王手を放置する着手が合法であり（第8条第4〜6項）、次の手番で最後の王駒が取られたときに勝敗が決まる（第21条第1項）。
 - **全王駒捕獲手**（`captures_last_royal`）、**王手を放置する応手**、および**王手を回避する応手**：ある局面のある着手`mv`が、相手に残る王駒（1枚または2枚）をその1手ですべて取る捕獲手であるとき、その着手を**全王駒捕獲手**と呼ぶ（関数`captures_last_royal(position, mv)`が真）。受け方の合法手のうち、指した直後に終局せず対局が続いており（継続局面）、かつその継続局面で攻め方に全王駒捕獲手が1手以上存在する応手を「王手を放置する応手」（非回避手）と呼ぶ。指した直後が継続局面であって攻め方に全王駒捕獲手が存在しない応手を「王手を回避する応手」（回避手）と呼ぶ。なお、指した直後にその応手自体で駒枯れや裸玉により攻め方の勝ちが裁定されて終局する応手は継続局面ではなく、終局の葉（後述の高さ0）として区別される。
 - **規則コード**：ローカルルールを選ぶ記号であり、獅子の捕獲制限（`L0`・`L1`など）、成り（`P0`〜`P6`）、同一局面の反復（`R1`・`R2`・`R3`）、および終局（`E0`・`E1`・`E2`・`E3`）の4群からなる（第29条〜第33条）。反復規則`R1`は着手を禁じず同一局面4回目の出現で対局を裁定し、`R2`は同じ手番の既出局面の再現を禁じ、`R3`は4回目の出現を作る着手を禁じる（第31条）。`E0`は標準規則の第22条（駒枯れ）を適用する識別子、`E2`は駒枯れ不採用、`E3`は裸玉の即時裁定である。標準規則（および`JCSA`、規則コード`L0,P0,R1,E0`）では第21条第2項・第3項により詰みが成立した時点で攻め方の勝ちと裁定する。一方、`E1`は詰みだけでは終局せず最後の王駒が実際に取られるまで対局を続ける修飾規則であり、`E0`・`E2`・`E3`のいずれとも併用でき、`lishogi`（`L1,L2,P0,P3,R1,E1,E3`）に含まれる（第32条、第33条）。
 - **探索核**、**検証器**、**審判**、**通過**、および**検証の矛盾**：探索核はdf-pnで詰みまたは不詰の候補を出す部分、審判は対局履歴を持って着手のたびに規則どおりの終局を裁定する型`Game`、検証器は探索核の候補を審判で再生して確かめる部分である。検証器のスタックに積む1局面分の処理単位を**枠**と呼ぶ。ある枠や着手の先で、探索核の主張（詰みまたは不詰）が審判の規則どおりに成り立つと確かめられることを**通過**と呼び、枠を通過させた着手を**通過手**と呼ぶ。探索核の結論と審判の裁定が食い違い、かつ探索核が意図して省略・近似した規則では説明できない事象の件数を**検証の矛盾**（統計の`contradictions`）と呼ぶ。
@@ -170,7 +170,7 @@ shtsume（コミット`c48a8fa9`）とrshogi（コミット`92edb02`）も最短
 
 ### フェーズ3　文書の整備と最終測定
 
-[USIの独自拡張](../guides/usi-extensions.md)の「go mate」節にある目標`any`の手順の説明を改め、[検証器の旧ADR](../adr/verify-mate-trees-in-height-order-with-single-node-research-and-r1-subtree-reuse.md)を`docs/adr/archive/`へ移して後継のADRを作成し、参照リンクを更新する。
+[USIの独自拡張](../../guides/usi-extensions.md)の「go mate」節にある目標`any`の手順の説明を改め、[検証器の旧ADR](../../adr/archive/verify-mate-trees-in-height-order-with-single-node-research-and-r1-subtree-reuse.md)を`docs/adr/archive/`へ移して後継のADRを作成し、参照リンクを更新する。
 最終のビルドで「検証」節の全測定条件を実行し、測定記録を`docs/measurements/mate-search-any-upper-bound-line/`に書いて本書を完了・凍結する。
 コミットの種別は`docs`である。
 完了条件は、「完了条件」節のすべての項目を満たすことである。
@@ -179,7 +179,7 @@ shtsume（コミット`c48a8fa9`）とrshogi（コミット`92edb02`）も最短
 
 ### テスト
 
-テストは[テストの手引き](../guides/testing-minase-rules.md)に従い、判断を行う処理の層（以下、段）ごとに、その段に必要な最小の資源だけを用意して検査する。
+テストは[テストの手引き](../../guides/testing-minase-rules.md)に従い、判断を行う処理の層（以下、段）ごとに、その段に必要な最小の資源だけを用意して検査する。
 いずれの段のテストも子プロセスを起動せず、作品の局面をテストのコードに埋め込まない。
 検証器の段は小さな盤面、テスト用に差し替えた`Advice`実装（探索核の置換表照会と再探索の結果を固定値で返す実装）、および数エントリの`ReuseTable`だけで動かし、ソルバ・公開APIの段は小容量の`MateSolver`だけで動かす。
 USI出力形式の検査は既存の`MateResult::for_usi_mate_test`と`write_result`で行って評価ネットも探索表も使わず、USIコマンドの配線を通す既存の1例（`crates/minase/src/protocol/usi/tests/mate.rs`の`articles_21_3_and_22_1_rule_switch_changes_the_verified_sequence`）だけが既存の最小テスト用ネットと1 MiBの表を使う。
@@ -194,13 +194,13 @@ USI出力形式の検査は既存の`MateResult::for_usi_mate_test`と`write_res
 
 ソルバ・公開APIおよびUSIの段（`crates/minase/src/search/mate/tests.rs`、`tests/rules.rs`、`tests/rules/core.rs`、`crates/minase/src/protocol/usi/tests/mate.rs`）では、次の更新と検査を行う。
 
-- `tests/rules.rs`の手順検査ヘルパを参照全探索用（先頭合法手の検査を維持）とソルバ用（全手の合法性と最終手での指定勝敗裁定、`moves().len() == upper_bound()`、`upper_bound_moves() == Some(moves())`、および最終手が攻め方の`RoyalCapture`である2手以上の手順で直前の受け方局面に回避手が存在しないことの検査）に分離する。あわせて、`article_22_1_a_defending_move_can_end_the_proof_line`は受け方の着手で攻め方の駒枯れ勝ちが成立する偶数手（2手）終局の規則テストであるが、前段の局面には3手まで逃げる別応手があって上界の手順では3手に変わるため、全合法応手が2手目の駒枯れ勝ちで終わる同テスト後半の`forced`局面を`solver_mate`にも通して偶数手終局の検査を維持する。
-- `MateGoal::Any`で詰みが検証されたとき`upper_bound_moves()`が`Some(moves())`を返し、不詰や未完了のとき`upper_bound()`と`upper_bound_moves()`がともに`None`を返すこと、および`MateGoal::Any`では結論受理時の追加ポーリングと段階通知を行わない既存の契約（`tests.rs`の`one_ply_upper_bound_is_polled_again_only_for_non_default_goals`）を維持することを確かめる。`MateResult::for_usi_mate_test`は新しい欄構成に合わせて更新し、既存のUSI配線テスト（`articles_21_3_and_22_1_rule_switch_changes_the_verified_sequence`）の`L0,P0,R1,E0,E1`側の期待値を3手の上界手順に更新する。
+- `tests/rules.rs`の手順検査ヘルパを参照全探索用（先頭合法手の検査を維持）とソルバ用（全手の合法性と最終手での指定勝敗裁定、`moves().len() == upper_bound()`、`upper_bound_moves() == Some(moves())`、および最終手が攻め方の`RoyalCapture`である2手以上の手順で直前の受け方局面に回避手が存在しないことの検査）に分離し、公開APIの`MateGoal::Any`で王手放置の応手より王手回避の応手を優先して3手の詰み手順を返す検査を追加する。あわせて、`article_22_1_a_defending_move_can_end_the_proof_line`では、前段の局面が3手の上界手順に変わり後半の`forced`局面は駒枯れを近似する探索核では証明できないため、参照全探索の`forced`検査はそのまま残し、探索核が3手上限で証明できかつ全合法応手が審判で2手目の駒枯れ勝ちとなる局面を追加して実ソルバでの偶数手終局の検査を維持する。
+- `MateGoal::Any`で詰みが検証されたとき`upper_bound_moves()`が`Some(moves())`を返し、不詰や未完了のとき`upper_bound()`と`upper_bound_moves()`がともに`None`を返すこと、および`MateGoal::Any`では結論受理時の追加ポーリングと段階通知を行わない既存の契約（`tests.rs`の`one_ply_upper_bound_is_polled_again_only_for_non_default_goals`）を維持することを確かめる。`MateResult::for_usi_mate_test`は新しい欄構成に合わせて更新し、既存のUSI配線テスト（`articles_21_3_and_32_e1_rule_switch_changes_the_verified_sequence`へ改名）の`L0,P0,R1,E0,E1`側の期待値を3手の上界手順に更新する。
 
 ### 測定
 
 測定は、基準のビルド（コミット`6ba7768b`）と変更後のビルドを同じ機械・同じ設定で測って比べる。
-11の測定条件は、過去の測定と同一条件で回帰を判定するため、[直前の最終測定記録](../measurements/mate-search-long-mates/mate-search-long-mates-final.md)とすべて同じ設定にする。
+11の測定条件は、過去の測定と同一条件で回帰を判定するため、[直前の最終測定記録](../../measurements/mate-search-long-mates/mate-search-long-mates-final.md)とすべて同じ設定にする。
 具体的には、入力、目標、置換表容量（16 MiB、64 MiB、256 MiB、1,024 MiB）、訪問数上限（20万、200万、1,000万、2,000万、6,000万、3億）、コア固定と並列数（条件に応じて単一プロセス、5並列、7並列、または8並列）、および1問5分（300秒）の時間制限条件における結論維持の判定閾値240秒を踏襲する。
 240秒という閾値は、制限時間の8割以内に基準ビルドが確定していた結論であれば、計測間のわずかな速度揺れがあっても時間切れで失ってはならないという基準に基づく。
 測定スクリプトと生データのCSV（問題のSFENと作意は含めない）および集計JSONは`docs/measurements/mate-search-any-upper-bound-line/`に置く。
@@ -235,7 +235,7 @@ USI出力形式の検査は既存の`MateResult::for_usi_mate_test`と`write_res
 
 次のすべてを満たしたときに完了とする。
 
-1. `CONTRIBUTING.md`と[テストの手引き](../guides/testing-minase-rules.md)の「マージ前の検査」節が定めるすべての整形、静的検査、公開rustdoc検査、doctest、全テスト、最小対応版（MSRV）検査、および`check_bench_unchanged.py`が通る。
+1. `CONTRIBUTING.md`と[テストの手引き](../../guides/testing-minase-rules.md)の「マージ前の検査」節が定めるすべての整形、静的検査、公開rustdoc検査、doctest、全テスト、最小対応版（MSRV）検査、および`check_bench_unchanged.py`が通る。
 2. 基準と変更後の全測定条件・全試行において、統計の検証の矛盾（`contradictions`）が0件、エンジンの異常終了が0件であり、返されたすべての詰み手順と余詰手順が別プロセスの審判での再生検査を通る。さらに、変更後のビルドが返したすべての詰み手順と余詰手順が「測定」節の末尾の王手回避検査を違反0件で通る。
 3. 条件Sの連続3試行すべてで、60秒以内に`checkmate`行の受信まで完了して詰みを返し、返した手順の長さが3,271手であり、最終手が詰み裁定（`state`出力の`win black mate`）である。
 4. 条件Vの置換表256 MiB、64 MiB、および16 MiBのすべてで詰みを確定し、全容量で基準のビルドの目標`shortest`における第1工程（`exists`）と訪問数および上界の手数（すべて作意の3,257手以上8,192手以下であり、256 MiBでは3,271手・最終手が詰み裁定）が一致し、末尾の王手回避検査を通る。
@@ -243,11 +243,11 @@ USI出力形式の検査は既存の`MateResult::for_usi_mate_test`と`write_res
 6. 条件Aおよび条件C（256 MiBと16 MiB）で、基準のビルドの目標`any`が確定したすべての問題の結論を維持し、かつ基準のビルドの目標`shortest`における第1工程（`exists`、不詰と不明では最終結果）と全問で結論、訪問数、および上界の手数が一致する。
 7. 条件C2、条件L、および条件Mで、統計の12項目、`mate-shortest`のすべての欄（`status`、`plies`、`line`、`reason`）、復元済みの本手順（`line=restored`）、`mate-cook`のすべての判定欄（`status`、`limit`、`final_move`、`ply`、`move`、`plies`、`plies_status`、`line`、`reason`）、および復元済みの余詰手順（`line=restored`）が基準のビルドと全問で一致し、上界手順（`line=upper_bound`）で終わった項目も手数と末尾2手を除く接頭辞が基準と一致する。
 8. 条件B、条件D、および条件Tで、詰みと不詰の入れ替わり、確定した最短手数の不一致、および同じ本手順に対する余詰の有無（`found`と`none`）の入れ替わりがすべて0件であり、基準が240秒以内に到達した結論（条件B・Dの詰みと不詰、条件Tの`exists`・`shortest`・`main_line`・`cooks`の各段階）を1問も失わない。
-9. `crates/minase/src/search/mate/mod.rs`の英語のrustdocと[USIの独自拡張](../guides/usi-extensions.md)が更新され、検証器の旧ADRが`docs/adr/archive/`へ移されて後継のADRが`docs/adr/`に作成され、測定記録が`docs/measurements/mate-search-any-upper-bound-line/`に記録されたうえで、本書が`docs/plans/archived/`へ移されて凍結され、`python3 scripts/ci/check_doc_links.py`が通る。
+9. `crates/minase/src/search/mate/mod.rs`の英語のrustdocと[USIの独自拡張](../../guides/usi-extensions.md)が更新され、検証器の旧ADRが`docs/adr/archive/`へ移されて後継のADRが`docs/adr/`に作成され、測定記録が`docs/measurements/mate-search-any-upper-bound-line/`に記録されたうえで、本書が`docs/plans/archived/`へ移されて凍結され、`python3 scripts/ci/check_doc_links.py`が通る。
 
 ## 参考資料
 
-- [中将棋競技規則](../rules/chu-shogi.md)第8条、第20条、第21条、第22条、第29条〜第33条：王駒、王手放置の合法性、王駒捕獲と詰みおよび駒枯れ猶予の裁定、ならびに各規則コードの定義。
-- [最短の詰み手数の確定と余詰の検索に関する先行実装と規約の調査](../research/mate-shortest-and-cook-prior-art.md)：KomoringHeights（コミット`f1627f48`）、やねうら王およびtanuki-詰将棋エンジン（コミット`360caa07`および`c1b80eaa`）、fmcs（0.03.003）、shtsume（コミット`c48a8fa9`）、rshogi（コミット`92edb02`）、HaChu（コミット`822d5121`）、Stockfish（タグ`sf_19`）、Fairy-Stockfish（コミット`47794413`）、cutechess-cli（v1.5.1）、およびfastchess（v1.8.3-alpha）の調査結果。
-- [詰み探索の最短手数の確定と余詰の検査の設計書](archived/mate-search-shortest-and-cooks.md)：初版の先頭合法手記録で作品集123問中121問が3手手順になっていた記録と、上界の手順および記録表の`next_move`の設計。
-- [数千手の詰め中将棋を既定の置換表で解く詰み探索の改良の最終測定記録](../measurements/mate-search-long-mates/mate-search-long-mates-final.md)：本書の測定条件S、V、N、A、B、C、D、C2、L、M、およびTの定義と比較基準。
+- [中将棋競技規則](../../rules/chu-shogi.md)第8条、第20条、第21条、第22条、第29条〜第33条：王駒、王手放置の合法性、王駒捕獲と詰みおよび駒枯れ猶予の裁定、ならびに各規則コードの定義。
+- [最短の詰み手数の確定と余詰の検索に関する先行実装と規約の調査](../../research/mate-shortest-and-cook-prior-art.md)：KomoringHeights（コミット`f1627f48`）、やねうら王およびtanuki-詰将棋エンジン（コミット`360caa07`および`c1b80eaa`）、fmcs（0.03.003）、shtsume（コミット`c48a8fa9`）、rshogi（コミット`92edb02`）、HaChu（コミット`822d5121`）、Stockfish（タグ`sf_19`）、Fairy-Stockfish（コミット`47794413`）、cutechess-cli（v1.5.1）、およびfastchess（v1.8.3-alpha）の調査結果。
+- [詰み探索の最短手数の確定と余詰の検査の設計書](mate-search-shortest-and-cooks.md)：初版の先頭合法手記録で作品集123問中121問が3手手順になっていた記録と、上界の手順および記録表の`next_move`の設計。
+- [数千手の詰め中将棋を既定の置換表で解く詰み探索の改良の最終測定記録](../../measurements/mate-search-long-mates/mate-search-long-mates-final.md)：本書の測定条件S、V、N、A、B、C、D、C2、L、M、およびTの定義と比較基準。
