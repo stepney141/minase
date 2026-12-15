@@ -1,0 +1,52 @@
+{
+  "updated": "2026-12-15 11:41:45 UTC",
+  "reason": "Shared memory pressure interrupted the timed diagnostic D27 twice. While over 12 GB is committed to unrelated tasks, use one concurrent game for generation 1 vs 0, with its own CPU and no clock limit. Other tests remain on the original ten slots unless a further amendment is recorded before their start. No change to positions, hashes, search budget, seeds, pair counts, endpoint or estimators. Never compare per-second rates across loads.",
+  "jobs": {
+    "g10": [
+      1,
+      "3"
+    ],
+    "g21": [
+      2,
+      "0,10"
+    ],
+    "g32": [
+      2,
+      "8,18"
+    ],
+    "gc1": [
+      1,
+      "18"
+    ],
+    "gc2": [
+      1,
+      "18"
+    ],
+    "gc3": [
+      10,
+      "0-16"
+    ]
+  },
+  "changes": [
+    {
+      "key": "g21",
+      "utc": "2026-12-15 11:46:16 UTC",
+      "reason": "Unrelated memory use fell by about 5 GB, leaving headroom for two additional games. Run on separate cores while the fixed-node comparison of generations 1 and 0 proceeds. No time-based matches are running."
+    },
+    {
+      "key": "g32",
+      "utc": "2026-12-15 12:03:06 UTC",
+      "reason": "Two cores became available and the co-running fixed-visit measurements on the shared machine fell to under 5 GB. Use the same split as generation 2 vs 1 on two other cores and finish before returning to timed play. Other matches in progress use fixed nodes."
+    },
+    {
+      "key": "gc1",
+      "utc": "2026-12-15 12:53:24 UTC",
+      "reason": "Keep the shared machine within a 9 GiB budget for these measurements. One node-limited game on logical CPU 18 can run alongside seven time-controlled games on 0 to 10. The memory and CPU sets were checked before launch. Do not compare throughput across these runs. No change to the evaluation, search limits, seeds, openings or score estimation."
+    },
+    {
+      "key": "gc2",
+      "utc": "2026-12-15 14:04:51 UTC",
+      "reason": "Keep the shared machine within a 9 GiB budget for these measurements. One node-limited game on logical CPU 18 can run alongside seven time-controlled games on 0 to 10. The memory and CPU sets were checked before launch. Do not compare throughput across these runs. No change to the evaluation, search limits, seeds, openings or score estimation."
+    }
+  ]
+}
