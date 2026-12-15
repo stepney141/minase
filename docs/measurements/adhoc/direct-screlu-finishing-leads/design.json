@@ -1,0 +1,31 @@
+{
+  "when": "2026-12-15T05:15:38Z",
+  "source": [
+    "direct-screlu-combined-vs-v350-stc",
+    "direct-screlu-combined-vs-v350-ltc",
+    "direct-screlu-combined-vs-v350-jcsa-stc",
+    "direct-screlu-combined-vs-v350-jcsa-ltc"
+  ],
+  "summary": "9915dce970263e19525a0d60905c8f50dc94f707eef92e63922eedcbb23953fc",
+  "threshold": 3000,
+  "initial": "All valid games from four v3.5.0 matches. For each side start at its first turn when its material differential excluding royal pieces has risen by at least 3000 relative to the end of the opening. Include both if both qualify. The original outcomes and descriptive counts were known when planning this diagnostic. No outcome filter. Separate by which engine had the lead. Check first hits by independently replaying both the complete games and the selected prefixes.",
+  "primary": "391 first leads of v3.5.0. The side to move uses v3.5.0 or the improved engine. The other side always uses the improved engine. Compare final score under fixed nodes, primary 20000, sensitivity 80000. At 20000 also use two configurations with only one change (weights e0575487 or coefficients 92755751 with Gen3). Use the actual release baseline. Only interpret as descriptive differences among the binaries and weights measured.",
+  "secondary": "775 first leads of the improved engine. Same two principal engines at 20000 nodes against the same improved opponent. Report performance conditional on starting group; never pool. Include all 20k observations even if a position is also present in the 80k analysis.",
+  "limits": [
+    20000,
+    80000
+  ],
+  "challengers": [
+    "release",
+    "weights",
+    "coefficients",
+    "both"
+  ],
+  "reduced": [
+    "release",
+    "both"
+  ],
+  "opponent": "both",
+  "play": "All plies including the opening and pre-lead history. Two new engine instances per branch, one thread, 32 MiB each, no resign or ponder. No prescribed move. Preserve original rules. Rotate order by index. Keep a legal no-depth move on node exhaustion. Recheck legality, result and final state. Cutoff at 4096 from game start. No early stopping or exclusion.",
+  "statistic": "Per position, win/draw/loss=1/0.5/0 from the originally leading side. Score cutoff 0.5 with bounds favoring each arm. Improved minus release. Report concordant and discordant results, median remaining plies conditional on joint wins. Bootstrap over (opening seed, pair) with both rules, 10000 samples RNG seed 1. Off-diagonal arms exploratory only; do not mix rules across a paired contrast. No adoption decision."
+}
