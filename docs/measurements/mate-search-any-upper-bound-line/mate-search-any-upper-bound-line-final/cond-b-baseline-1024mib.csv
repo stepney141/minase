@@ -1,0 +1,145 @@
+id,rules,hash_mib,error,verified,core,verification,reason,visits,nodes,research_nodes,verifier_positions,store_failures,researches,contradictions,reuses,core_us,verify_us,research_us,total_us,research_node_ratio,wall_us,answer_len,replay_verified,final_win_reason,trailing_escape_violation,moves
+sns01,JCSA,1024,,mate,mate,passed,none,80671,38316,0,42354,0,0,0,157,147456,67888,0,215355,0.000000,1240930,3,true,royal-capture,true,10i12g 7f7g 12g7b
+sns02,JCSA,1024,,mate,mate,passed,none,19595,15975,0,3620,0,0,0,7,72681,20795,0,93493,0.000000,1009925,3,true,royal-capture,true,6e8c 12d12e 8c6a
+sns03,JCSA,1024,,mate,mate,passed,none,51035,33746,0,17287,0,0,0,41,120633,32961,0,153612,0.000000,1163120,3,true,royal-capture,true,4a5b 9d9e 5b6a
+sns04,JCSA,1024,,mate,mate,passed,none,6462,4235,0,2227,0,0,0,4,16256,4145,0,20413,0.000000,1046323,3,true,royal-capture,true,8e5b+ 10e10f 5b6b
+sns05,JCSA,1024,,nomate,nomate,passed,none,111367,108015,46640,3299,0,88,0,525,255461,34261,163937,453673,0.431792,1467333,0,false,,false,
+sns06,JCSA,1024,,mate,mate,passed,none,189376,132826,0,56523,0,0,0,188,592527,94535,0,687078,0.000000,1643944,3,true,royal-capture,true,11f9e 6e6f 9e7c
+sns07,JCSA,1024,,mate,mate,passed,none,5512,4333,0,1179,0,0,0,3,10753,2756,0,13522,0.000000,1029096,3,true,royal-capture,true,7b9b 9e9f 9b11b
+sns08,JCSA,1024,,mate,mate,passed,none,8621,6618,0,2003,0,0,0,8,17543,4393,0,21951,0.000000,1044381,3,true,royal-capture,true,6b4d 3f3g 4d3c2b
+sns09,JCSA,1024,,mate,mate,passed,none,706556,646422,0,60127,0,0,0,72,3379135,132609,0,3511753,0.000000,4185677,3,true,royal-capture,true,4a5a 1h1i 5a7c
+sns10,JCSA,1024,,mate,mate,passed,none,41490,28931,0,12559,0,0,0,53,125165,29028,0,154202,0.000000,817581,3,true,royal-capture,true,9f9e9d 12d12e 9d10c11b
+sns11,JCSA,1024,,nomate,nomate,passed,none,96159,89106,18792,7053,0,150,0,649,328442,100841,76644,505938,0.210895,1172534,0,false,,false,
+sns12,JCSA,1024,,mate,mate,passed,none,34890,26734,0,8155,0,0,0,4,110065,27469,0,137544,0.000000,653625,3,true,royal-capture,true,11f6a+ 8e8f 6a5b
+sns13,JCSA,1024,,mate,mate,passed,none,61073,46257,0,14812,0,0,0,35,152163,28645,0,180819,0.000000,694786,3,true,royal-capture,true,8a11d 9e9f 11d11b
+sns14,JCSA,1024,,mate,mate,passed,none,47386,41385,0,6001,0,0,0,43,94797,12540,0,107351,0.000000,695536,3,true,royal-capture,true,6a2a 1e1f 2a3b
+sns15,JCSA,1024,,mate,mate,passed,none,2743,535,0,2204,0,0,0,3,2617,5196,0,7821,0.000000,685825,3,true,royal-capture,true,5h5b 6e6f 5b6a
+sns16,JCSA,1024,,mate,mate,passed,none,2525,1342,0,1183,0,0,0,0,6366,17201,0,23582,0.000000,662449,3,true,royal-capture,true,5e5d 6d6e 5d7b
+sns17,JCSA,1024,,mate,mate,passed,none,16206,13095,0,3111,0,0,0,4,34082,6731,0,40826,0.000000,383864,3,true,royal-capture,true,5e8b 12d12e 8b11b
+sns18,JCSA,1024,,mate,mate,passed,none,56548,35096,0,21452,0,0,0,34,125936,36694,0,162638,0.000000,520598,3,true,royal-capture,true,5f5a 3b2c 5a1a
+sns19,JCSA,1024,,mate,mate,passed,none,73745,59533,0,14209,0,0,0,421,182560,16576,0,199149,0.000000,559616,3,true,royal-capture,true,6f6d+ 1a1b 7g4d
+sns20,JCSA,1024,,nomate,nomate,passed,none,53726,50564,19123,3156,0,119,0,535,76443,11239,37746,125437,0.378194,479446,0,false,,false,
+sns21,JCSA,1024,,mate,mate,passed,none,247499,197555,0,49944,0,0,0,593,1172178,106427,0,1278616,0.000000,1607978,3,true,royal-capture,true,10e11e 10f10g 11e12d
+sns22,JCSA,1024,,mate,mate,passed,none,75729,66034,0,9695,0,0,0,19,264734,24738,0,289481,0.000000,613148,3,true,royal-capture,true,7f4c+ 3f3g 4c6a
+sns23,JCSA,1024,,mate,mate,passed,none,7695,2368,0,5327,0,0,0,0,12062,10413,0,22486,0.000000,328106,3,true,royal-capture,true,3g1e 3d3e 1e1d
+sns24,JCSA,1024,,mate,mate,passed,none,2203,508,0,1695,0,0,0,0,3182,3762,0,6953,0.000000,316459,3,true,royal-capture,true,10c8a 11d11e 8a8b
+sns25,JCSA,1024,,mate,mate,passed,none,200060,178632,0,21425,0,0,0,125,497709,40217,0,537940,0.000000,854140,3,true,royal-capture,true,6e5d5e 5f5g 5e4e3d
+sns26,JCSA,1024,,nomate,nomate,passed,none,24582,20991,45,3591,0,8,0,283,76516,27787,173,104490,0.002144,410858,0,false,,false,
+sns27,JCSA,1024,,mate,mate,passed,none,141080,127908,0,13162,0,0,0,28,396489,26444,0,422941,0.000000,727346,3,true,royal-capture,true,7a2a 1g1h 2a2b
+sns29,JCSA,1024,,mate,mate,passed,none,10805,4351,0,6454,0,0,0,57,15984,10478,0,26469,0.000000,318581,3,true,royal-capture,true,8j12f 8e8f 12f7a
+sns30,JCSA,1024,,mate,mate,passed,none,14684,8313,0,6371,0,0,0,4,47831,14011,0,61851,0.000000,353015,3,true,royal-capture,true,1f7f 3e3f 7f7e
+sm01,JCSA,1024,,mate,mate,passed,none,22590,4397,0,18193,0,0,0,414,21751,37615,0,59379,0.000000,339997,3,true,royal-capture,true,5g11a+ 9g9h 11a11i
+sm02,JCSA,1024,,mate,mate,passed,none,4707,1986,0,2721,0,0,0,0,6976,5269,0,12254,0.000000,280519,3,true,royal-capture,true,3j2k 2h2i 2k1j
+sm03,JCSA,1024,,mate,mate,passed,none,9479,3063,0,6416,0,0,0,6,12765,10930,0,23712,0.000000,313955,3,true,royal-capture,true,12f12h 11g11h 12h12j
+sm04,JCSA,1024,,mate,mate,passed,none,10621,6856,0,3765,0,0,0,5,33919,8906,0,42836,0.000000,389621,5,true,royal-capture,true,4h9h 6d6e 5g6e 3d3e 6e4c
+sm05,JCSA,1024,,mate,mate,passed,none,39522,32440,0,7082,0,0,0,26,170833,14510,0,185370,0.000000,526311,3,true,royal-capture,true,12i12f 9d9e 12f9c
+sm06,JCSA,1024,,nomate,nomate,passed,none,220010,213331,78065,6561,0,267,0,712,480880,64177,164983,710052,0.365934,1051828,0,false,,false,
+sm07,JCSA,1024,,mate,mate,passed,none,8571,5154,0,3417,0,0,0,2,24580,7891,0,32481,0.000000,353341,3,true,royal-capture,true,6d7c7d 6e6f 7d8e9d
+sm08,JCSA,1024,,nomate,nomate,passed,none,18436,15539,1368,2897,0,46,0,437,52868,22946,4047,79877,0.088037,403894,0,false,,false,
+sm09,JCSA,1024,,mate,mate,passed,none,8395,5282,0,3113,0,0,0,2,23301,7914,0,31224,0.000000,357483,3,true,royal-capture,true,10f9f 11e11f 9f11d
+sm10,JCSA,1024,,mate,mate,passed,none,1473,1096,0,377,0,0,0,0,4354,1078,0,5441,0.000000,295498,3,true,royal-capture,true,5d4d 6d6e 4d5c
+sm11,JCSA,1024,,mate,mate,passed,none,9287,6500,0,2787,0,0,0,5,29719,5028,0,34759,0.000000,359006,3,true,royal-capture,true,10g8e 11e11f 8e8c
+sm12,JCSA,1024,,mate,mate,passed,none,4697,2588,0,2109,0,0,0,0,10986,4948,0,15946,0.000000,339204,3,true,royal-capture,true,3d4c 4d4e 4c3b
+sm13,JCSA,1024,,mate,mate,passed,none,6309,3494,0,2815,0,0,0,21,16059,6132,0,22202,0.000000,350357,3,true,royal-capture,true,6b8d 6e6f 8d10b
+sm14,JCSA,1024,,mate,mate,passed,none,379718,301816,0,77669,0,0,0,257,1849305,181468,0,2030784,0.000000,2359827,3,true,royal-capture,true,2c10k 7e7f 10k10e
+sm15,JCSA,1024,,mate,mate,passed,none,48577,33152,0,15425,0,0,0,2,213231,34781,0,248032,0.000000,578006,5,true,royal-capture,true,10f7i 4e4f 3c3d 4f4g 3d3e
+sm16,JCSA,1024,,mate,mate,passed,none,2083,515,0,1568,0,0,0,1,2462,3226,0,5697,0.000000,304790,3,true,royal-capture,true,7j6i 8e8f 6i6g
+sm17,JCSA,1024,,mate,mate,passed,none,25539,17054,0,8485,0,0,0,16,77203,15966,0,93177,0.000000,416930,3,true,royal-capture,true,8d9e 3e3f 9e7g
+sm18,JCSA,1024,,mate,mate,passed,none,5755,2020,0,3735,0,0,0,0,8574,6030,0,14613,0.000000,341862,3,true,royal-capture,true,9c8b 2d2e 8b7a
+sm19,JCSA,1024,,mate,mate,passed,none,3306,780,0,2526,0,0,0,1,3782,6293,0,10104,0.000000,327501,3,true,royal-capture,true,5c5a 10g10h 5a6a
+sm21,JCSA,1024,,nomate,nomate,passed,none,63685,54308,1169,9376,0,24,0,1716,265423,120476,3868,389776,0.021525,705529,0,false,,false,
+sm22,JCSA,1024,,mate,mate,passed,none,84914,62694,0,22220,0,0,0,112,236462,32627,0,269098,0.000000,587770,3,true,royal-capture,true,4d3d 4c4d 3d1b
+sm23,JCSA,1024,,nomate,nomate,passed,none,172120,154819,5567,17301,0,128,0,1951,659554,160993,15915,836480,0.035958,1125457,0,false,,false,
+sm24,JCSA,1024,,mate,mate,passed,none,11211,9486,0,1725,0,0,0,0,46345,4188,0,50546,0.000000,371187,3,true,royal-capture,true,4g3e 6d6e 3e3d3c
+sm25,JCSA,1024,,mate,mate,passed,none,19869,15059,0,4782,0,0,0,6,65247,7879,0,73139,0.000000,383663,3,true,royal-capture,true,10f10d+ 8f2l 10d10c
+sm26,JCSA,1024,,nomate,nomate,passed,none,111859,103767,5178,8092,0,77,0,1242,436384,73941,15753,526087,0.049900,829253,0,false,,false,
+sm27,JCSA,1024,,nomate,nomate,passed,none,114349,101487,15330,12862,0,237,0,1253,322768,100981,41106,464863,0.151054,766678,0,false,,false,
+sm28,JCSA,1024,,mate,mate,passed,none,15947,13673,0,2274,0,0,0,1,49402,3887,0,53299,0.000000,358568,3,true,royal-capture,true,8c9c 10d10e 9c10b
+sm29,JCSA,1024,,mate,mate,passed,none,3282,873,0,2409,0,0,0,0,5662,5880,0,11551,0.000000,329020,3,true,royal-capture,true,2d2c 3f3g 2c3b
+sm30,JCSA,1024,,mate,mate,passed,none,113782,107430,0,6352,0,0,0,22,545077,11740,0,556827,0.000000,862542,3,true,royal-capture,true,6f8e 9e9f 8e9d9c
+sm31,JCSA,1024,,mate,mate,passed,none,182218,135748,0,46470,0,0,0,42,867408,102063,0,969481,0.000000,1256702,3,true,royal-capture,true,6e6d+ 7a7b 12k4c
+sm32,JCSA,1024,,mate,mate,passed,none,17718,7906,0,9812,0,0,0,14,34314,19592,0,53921,0.000000,381459,3,true,royal-capture,true,1i1a 4f4g 1a2a
+sm33,JCSA,1024,,mate,mate,passed,none,29512,21827,0,7685,0,0,0,70,62000,10435,0,72443,0.000000,404976,3,true,royal-capture,true,11b12b 11d11e 12b11a
+sm34,JCSA,1024,,mate,mate,passed,none,651,260,0,391,0,0,0,0,1400,1194,0,2603,0.000000,335058,3,true,royal-capture,true,5h3f 10d10e 3f5d
+sm35,JCSA,1024,,mate,mate,passed,none,15113,3206,0,11907,0,0,0,12,12850,16844,0,29702,0.000000,348456,3,true,royal-capture,true,9e9d 8e8f 9d8d
+sm36,JCSA,1024,,mate,mate,passed,none,15534,11772,0,3762,0,0,0,1,41686,7887,0,49581,0.000000,358593,3,true,royal-capture,true,8h6f 8e8f 6f8d
+sm37,JCSA,1024,,mate,mate,passed,none,9364,6795,0,2569,0,0,0,2,33112,5570,0,38696,0.000000,372924,3,true,royal-capture,true,2c4c 6d6e 4c5d
+sm38,JCSA,1024,,mate,mate,passed,none,10572,2866,0,7706,0,0,0,3,18408,22520,0,40965,0.000000,412434,3,true,royal-capture,true,4c9h 3e3f 9h9f
+sm39,JCSA,1024,,mate,mate,passed,none,1619,510,0,1109,0,0,0,6,3262,2504,0,5775,0.000000,379004,3,true,royal-capture,true,4h5g 4g4h 5g4f
+sm40,JCSA,1024,,mate,mate,passed,none,5712,2537,0,3174,0,0,0,3,10151,5931,0,16105,0.000000,386592,3,true,royal-capture,true,1i4i 8c8e 4i5h
+sm41,JCSA,1024,,mate,mate,passed,none,31398,23680,0,7718,0,0,0,12,123902,25520,0,149434,0.000000,517201,3,true,royal-capture,true,6g7g 6h6i 7g8h
+sm42,JCSA,1024,,nomate,nomate,passed,none,471576,452991,92154,18578,0,304,0,1898,1549902,163676,325584,2039170,0.203435,2408830,0,false,,false,
+sm43,JCSA,1024,,nomate,nomate,passed,none,119062,108499,22568,10563,0,142,0,1383,386643,93119,77453,557225,0.208002,901043,0,false,,false,
+sm44,JCSA,1024,,mate,mate,passed,none,26945,11198,0,15747,0,0,0,17,51280,27290,0,78583,0.000000,382361,3,true,royal-capture,true,4k4l 11c11d 4l5l
+sm45,JCSA,1024,,mate,mate,passed,none,573666,461863,0,111803,0,0,0,868,2017773,194124,0,2211910,0.000000,2512514,3,true,royal-capture,true,9h9l 7h7i 9l8l
+sm46,JCSA,1024,,mate,mate,passed,none,520874,477723,0,43141,0,0,0,169,2434291,100560,0,2534861,0.000000,2868411,3,true,royal-capture,true,7i5j 1b1e 5j4j3j
+sm47,JCSA,1024,,mate,mate,passed,none,1968,675,0,1293,0,0,0,0,3107,2690,0,5806,0.000000,339825,3,true,royal-capture,true,9f11h 10f10g 11h10j
+sm48,JCSA,1024,,mate,mate,passed,none,36224,27066,0,9158,0,0,0,8,91236,16587,0,107831,0.000000,437196,3,true,royal-capture,true,2e1f 8e8f 1f2g
+sm49,JCSA,1024,,mate,mate,passed,none,38114,10656,0,27458,0,0,0,25,68260,74838,0,143110,0.000000,419956,3,true,royal-capture,true,7i10f 9h9i 10f11g
+sm50,JCSA,1024,,nomate,nomate,passed,none,2185,1814,0,371,0,0,0,20,15497,8457,0,23991,0.000000,307623,0,false,,false,
+kh01,JCSA,1024,,mate,mate,passed,none,43697129,41724875,0,1972254,3,0,0,480,253014540,4499604,0,257514158,0.000000,257831715,3,true,royal-capture,true,1k12k 9e9f 12k5d
+kh02,JCSA,1024,,mate,mate,passed,none,4310,1185,0,3125,0,0,0,0,6410,6863,0,13284,0.000000,312746,3,true,royal-capture,true,10d7d 9e9f 7d5b
+kh03,JCSA,1024,,mate,mate,passed,none,16871,13188,0,3683,0,0,0,6,51136,6067,0,57218,0.000000,372979,3,true,royal-capture,true,9h5d+ 9e9f 5d6c
+kh04,JCSA,1024,,mate,mate,passed,none,103909,95934,0,7975,0,0,0,44,414813,12523,0,427344,0.000000,697757,3,true,royal-capture,true,7g5f 7e7f 5f5d
+kh05,JCSA,1024,,mate,mate,passed,none,37630,31227,0,6403,0,0,0,4,171803,11719,0,183534,0.000000,450561,3,true,royal-capture,true,6e4c+ 6d6e 4c5c
+kh06,JCSA,1024,,mate,mate,passed,none,2362,851,0,1511,0,0,0,0,3071,2585,0,5665,0.000000,273757,3,true,royal-capture,true,3f1d 8d8e 1d3b
+kh07,JCSA,1024,,mate,mate,passed,none,39067,15893,0,23174,0,0,0,19,66705,53026,0,119741,0.000000,393175,3,true,royal-capture,true,3g5e 9e9f 5e6c
+kh08,JCSA,1024,,mate,mate,passed,none,13249,10102,0,3147,0,0,0,2,50148,5410,0,55569,0.000000,346053,3,true,royal-capture,true,5a4b 1e1f 4b5b
+kh09,JCSA,1024,,mate,mate,passed,none,10805,4351,0,6454,0,0,0,57,15629,10350,0,25986,0.000000,316219,3,true,royal-capture,true,8j12f 8e8f 12f7a
+kh10,JCSA,1024,,nomate,nomate,passed,none,173308,160101,3053,13207,0,144,0,1275,563998,102870,8776,675654,0.019069,965863,0,false,,false,
+kh11,JCSA,1024,,mate,mate,passed,none,19913,12038,0,7875,0,0,0,8,66718,18946,0,85674,0.000000,372373,3,true,royal-capture,true,7i7d 8e8f 7d5b
+kh12,JCSA,1024,,mate,mate,passed,none,137929,107158,0,30771,0,0,0,82,415201,41584,0,456800,0.000000,735509,3,true,royal-capture,true,5e6d+ 5h5i 6d6c
+kh13,JCSA,1024,,mate,mate,passed,none,334787,277306,0,57479,0,0,0,16,1394572,133506,0,1528090,0.000000,1809226,3,true,royal-capture,true,10f11e 5f5g 11e7a
+kh14,JCSA,1024,,mate,mate,passed,none,193404,173728,0,19676,0,0,0,11,704223,47562,0,751795,0.000000,1035200,3,true,royal-capture,true,12e8a+ 6f6g 8a7a
+kh15,JCSA,1024,,mate,mate,passed,none,114399,64629,0,49769,0,0,0,285,305809,90942,0,396761,0.000000,679755,3,true,royal-capture,true,3f4d 9d9e 4d5d6c
+kh16,JCSA,1024,,mate,mate,passed,none,5103,1446,0,3657,0,0,0,28,9224,8172,0,17405,0.000000,283977,3,true,royal-capture,true,7i7h 9g9h 7h3d
+kh17,JCSA,1024,,mate,mate,passed,none,374,41,0,333,0,0,0,0,280,1075,0,1364,0.000000,287355,3,true,royal-capture,true,6g4f 8f8g 4f5d
+kh18,JCSA,1024,,mate,mate,passed,none,215939,158168,0,57769,0,0,0,956,580760,68379,0,649149,0.000000,956425,3,true,royal-capture,true,7g3k 3d3e 3k2j
+kh19,JCSA,1024,,mate,mate,passed,none,19223,4073,0,15150,0,0,0,2,20996,27735,0,48760,0.000000,348633,3,true,royal-capture,true,10c12a 6d6e 12a6a
+kh20,JCSA,1024,,mate,mate,passed,none,48994,40250,0,8744,0,0,0,10,270599,16157,0,286766,0.000000,573529,3,true,royal-capture,true,2f4d 11e11f 4d5c
+kh21,JCSA,1024,,mate,mate,passed,none,4075,1114,0,2961,0,0,0,2,5015,4690,0,9715,0.000000,322052,3,true,royal-capture,true,6h3e 4e4f 3e4d
+kh22,JCSA,1024,,mate,mate,passed,none,12705,4636,0,8069,0,0,0,1,27471,17430,0,44909,0.000000,347372,3,true,royal-capture,true,9f8g 3f3g 8g6e
+kh23,JCSA,1024,,mate,mate,passed,none,14745,8374,0,6371,0,0,0,4,48074,13975,0,62062,0.000000,357666,3,true,royal-capture,true,1f7f 3e3f 7f7e
+kh24,JCSA,1024,,nomate,nomate,passed,none,1255923,1175367,36397,80545,0,749,0,10113,7220603,944288,199198,8364099,0.030966,8642386,0,false,,false,
+kh25,JCSA,1024,,mate,mate,passed,none,34890,26734,0,8155,0,0,0,4,118451,13830,0,132307,0.000000,421966,3,true,royal-capture,true,11f6a+ 8e8f 6a5b
+kh26,JCSA,1024,,mate,mate,passed,none,64722,46902,0,17820,0,0,0,117,292682,42909,0,335606,0.000000,666230,3,true,royal-capture,true,7i6g 10f10g 6g6e
+kh27,JCSA,1024,,mate,mate,passed,none,60387,53933,0,6454,0,0,0,15,228593,13804,0,242408,0.000000,565710,3,true,royal-capture,true,1a2a 8d8e 2a4c
+kh28,JCSA,1024,,mate,mate,passed,none,20652,15925,0,4727,0,0,0,1,69485,10164,0,79659,0.000000,394387,3,true,royal-capture,true,5g7e 8d8e 7e6d6c
+kh29,JCSA,1024,,mate,mate,passed,none,22828,20244,0,2584,0,0,0,15,70238,4440,0,74686,0.000000,381347,3,true,royal-capture,true,2a6a 9e9f 6a6b
+kh30,JCSA,1024,,mate,mate,passed,none,66438,44202,0,22236,0,0,0,152,215738,48833,0,264580,0.000000,555578,3,true,royal-capture,true,1f3d 5f5g 3d5b
+kh31,JCSA,1024,,mate,mate,passed,none,29430,17764,0,11662,0,0,0,24,59014,23273,0,82295,0.000000,355333,3,true,royal-capture,true,2f4d 8e8f 4d5d6c
+kh32,JCSA,1024,,mate,mate,passed,none,17348,11639,0,5709,0,0,0,17,46788,12553,0,59359,0.000000,364636,3,true,royal-capture,true,7d6c 8e8f 6c6a
+kh33,JCSA,1024,,mate,mate,passed,none,2570,845,0,1725,0,0,0,2,2769,3971,0,6749,0.000000,323696,3,true,royal-capture,true,3d2c 1e1f 2c1b
+kh34,JCSA,1024,,mate,mate,passed,none,3909,1278,0,2631,0,0,0,0,6970,5049,0,12035,0.000000,323925,3,true,royal-capture,true,2e3d 9g9h 3d4d
+kh36,JCSA,1024,,mate,mate,passed,none,1259362,1016698,0,242664,0,0,0,156,5953437,476422,0,6429886,0.000000,6751444,3,true,royal-capture,true,11h10i 9e9f 10i5d
+kh37,JCSA,1024,,mate,mate,passed,none,6628073,5954434,0,673639,0,0,0,323,35835893,1470848,0,37306752,0.000000,37591038,3,true,royal-capture,true,9l11j 9e9f 11j5d
+kh38,JCSA,1024,,mate,mate,passed,none,28150,13427,0,14723,0,0,0,15,56195,21832,0,78036,0.000000,363902,3,true,royal-capture,true,4b3c 6d6e 3c5e
+kh39,JCSA,1024,,mate,mate,passed,none,51715,36587,0,15056,0,0,0,7,197667,27877,0,225553,0.000000,525925,3,true,royal-capture,true,3g5e 11f11g 5e5d
+kh40,JCSA,1024,,mate,mate,passed,none,461162,435371,0,25791,0,0,0,106,1860131,46868,0,1907008,0.000000,2203159,3,true,royal-capture,true,12h1h 6d6e 1h7b
+kh41,JCSA,1024,,mate,mate,passed,none,9740,6204,0,3536,0,0,0,7,30974,9564,0,40545,0.000000,335759,3,true,royal-capture,true,10h10e 9e9f 10e6a
+kh42,JCSA,1024,,nomate,nomate,passed,none,58,44,0,14,0,0,0,0,177,358,0,541,0.000000,262870,0,false,,false,
+kh43,JCSA,1024,,mate,mate,passed,none,19595,15975,0,3620,0,0,0,7,71142,7049,0,78198,0.000000,346665,3,true,royal-capture,true,6e8c 12d12e 8c6a
+kh44,JCSA,1024,,mate,mate,passed,none,51035,33746,0,17287,0,0,0,41,119763,32985,0,152756,0.000000,422950,3,true,royal-capture,true,4a5b 9d9e 5b6a
+kh45,JCSA,1024,,mate,mate,passed,none,32670,25109,0,7523,0,0,0,0,99753,13156,0,112918,0.000000,363456,3,true,royal-capture,true,8e5b+ 10e10f 5b6b
+kh46,JCSA,1024,,nomate,nomate,passed,none,111367,108015,46640,3299,0,88,0,525,258457,32415,166655,457537,0.431792,711208,0,false,,false,
+kh47,JCSA,1024,,mate,mate,passed,none,79200,58170,0,21025,0,0,0,26,240335,36097,0,276443,0.000000,535588,3,true,royal-capture,true,11f9e 6e6f 9e7c
+kh48,JCSA,1024,,mate,mate,passed,none,77616,71915,0,5701,0,0,0,43,170721,14123,0,184851,0.000000,538372,3,true,royal-capture,true,7b9b 12e12f 9b11b
+kh49,JCSA,1024,,nomate,nomate,passed,none,76786,70324,14262,6462,0,180,0,1117,145491,27674,27693,200871,0.202804,473867,0,false,,false,
+kh50,JCSA,1024,,mate,mate,passed,none,234588,214654,0,19933,0,0,0,23,1161260,45316,0,1206587,0.000000,1491635,3,true,royal-capture,true,4a5a 1h1i 5a7c
+kh51,JCSA,1024,,mate,mate,passed,none,46608,34049,0,12559,0,0,0,53,148654,28843,0,177507,0.000000,460185,3,true,royal-capture,true,9f9e9d 12d12e 9d10c11b
+kh52,JCSA,1024,,nomate,nomate,passed,none,97552,90313,13983,7239,0,118,0,613,364775,68469,57193,490448,0.154828,759513,0,false,,false,
+kh53,JCSA,1024,,mate,mate,passed,none,34890,26734,0,8155,0,0,0,4,110365,13384,0,123760,0.000000,380428,3,true,royal-capture,true,11f6a+ 8e8f 6a5b
+kh54,JCSA,1024,,mate,mate,passed,none,61073,46257,0,14812,0,0,0,35,149036,28742,0,177786,0.000000,433943,3,true,royal-capture,true,8a11d 9e9f 11d11b
+kh55,JCSA,1024,,mate,mate,passed,none,49313,43536,0,5769,0,0,0,61,102493,11722,0,114225,0.000000,392368,3,true,royal-capture,true,6a2a 1e1f 2a3b
+kh57,JCSA,1024,,mate,mate,passed,none,2525,1342,0,1183,0,0,0,0,6417,2534,0,8962,0.000000,287634,3,true,royal-capture,true,5e5d 6d6e 5d7b
+kh58,JCSA,1024,,mate,mate,passed,none,16446,13095,0,3351,0,0,0,4,31376,6921,0,38305,0.000000,293738,3,true,royal-capture,true,5e8b 12d12e 8b11b
+kh59,JCSA,1024,,mate,mate,passed,none,33182,14177,0,19005,0,0,0,16,55757,34774,0,90548,0.000000,376324,3,true,royal-capture,true,5f5a 3b2c 5a1a
+kh60,JCSA,1024,,mate,mate,passed,none,77375,67807,0,9560,0,0,0,305,189296,12666,0,201984,0.000000,486484,3,true,royal-capture,true,6f6d 1a1b 7g4d
+kh61,JCSA,1024,,nomate,nomate,passed,none,53726,50564,19123,3156,0,119,0,535,75442,11756,37747,124954,0.378194,419637,0,false,,false,
+kh62,JCSA,1024,,mate,mate,passed,none,229578,187063,0,42515,0,0,0,604,945026,94451,0,1039488,0.000000,1297182,3,true,royal-capture,true,10e11e 10f10g 11e12d
+kh63,JCSA,1024,,mate,mate,passed,none,75729,66034,0,9695,0,0,0,19,265552,24154,0,289715,0.000000,552303,3,true,royal-capture,true,7f4c+ 3f3g 4c6a
+kh64,JCSA,1024,,mate,mate,passed,none,7695,2368,0,5327,0,0,0,0,11712,11936,0,23657,0.000000,296199,3,true,royal-capture,true,3g1e 3d3e 1e1d
+kh65,JCSA,1024,,mate,mate,passed,none,2203,508,0,1695,0,0,0,0,2938,3535,0,6481,0.000000,298154,3,true,royal-capture,true,10c8a 11d11e 8a8b
+kh66,JCSA,1024,,mate,mate,passed,none,200060,178632,0,21425,0,0,0,125,473025,39527,0,512568,0.000000,806684,3,true,royal-capture,true,6e5d5e 5f5g 5e4e3d
+kh67,JCSA,1024,,nomate,nomate,passed,none,24582,20991,45,3591,0,8,0,283,76151,24097,173,100429,0.002144,396937,0,false,,false,
+kh69,JCSA,1024,,mate,mate,passed,none,115431,69590,0,45841,0,0,0,193,248521,80825,0,329354,0.000000,617177,3,true,royal-capture,true,8c6c 2e2f 6c5b4a

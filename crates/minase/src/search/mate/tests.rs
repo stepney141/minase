@@ -189,6 +189,12 @@ fn article_32_e1_public_upper_bound_counts_until_referee_adjudication() {
         ),
         (internal_fixture(sfen), 128, MateStatus::Mate, Some(3)),
         (
+            mate_fixture(sfen, "L0,P0,R1,E0,E1"),
+            128,
+            MateStatus::Mate,
+            Some(3),
+        ),
+        (
             internal_fixture("11k/12/12/12/12/12/12/12/12/12/12/K11 b - 1"),
             128,
             MateStatus::NoMate,
@@ -208,6 +214,14 @@ fn article_32_e1_public_upper_bound_counts_until_referee_adjudication() {
             .unwrap();
         assert_eq!(result.verified_status(), status);
         assert_eq!(result.upper_bound(), height);
+        if let Some(height) = height {
+            assert_eq!(result.upper_bound_moves(), Some(result.moves()));
+            assert_eq!(result.upper_bound(), Some(result.moves().len() as u32));
+            assert_upper_bound(&game, &result, height);
+        } else {
+            assert_eq!(result.upper_bound_moves(), None);
+            assert!(result.moves().is_empty());
+        }
         if status == MateStatus::Unknown {
             assert_eq!(result.reason(), Some(MateReason::NodeBudget));
         }
@@ -1224,7 +1238,7 @@ fn first_shortest_poll(solver: &mut MateSolver, game: &Game, max_ply: NonZeroU32
 }
 
 #[test]
-fn one_ply_upper_bound_is_polled_again_without_spending_another_visit() {
+fn one_ply_upper_bound_is_polled_again_only_for_non_default_goals() {
     let game = internal_fixture(CAPTURE_IN_ONE);
     let mut solver = MateSolver::with_entry_count(1).unwrap();
     let (initial, budget) = first_shortest_poll(&mut solver, &game, NonZeroU32::MIN);
@@ -1282,13 +1296,8 @@ fn one_ply_upper_bound_is_polled_again_without_spending_another_visit() {
                 .map(|&stage| (Some((stage, 1)), budget))
                 .collect::<Vec<_>>()
         );
-        if goal == MateGoal::Shortest {
-            assert_eq!(result.stats().visits(), budget);
-            assert_upper_bound(&game, &result, 1);
-        } else {
-            assert_eq!(result.verified_status(), MateStatus::Mate);
-            assert_eq!(result.upper_bound_moves(), None);
-        }
+        assert_eq!(result.stats().visits(), budget);
+        assert_upper_bound(&game, &result, 1);
     }
 }
 
@@ -1511,6 +1520,7 @@ fn shortest_goal_polls_no_mate_before_accepting_it_but_any_does_not() {
         assert_eq!(result.verified_status(), status);
         assert_eq!(result.reason(), reason);
         assert_eq!(result.shortest(), MateShortest::NotRequested);
+        assert_eq!(result.upper_bound(), None);
         assert_eq!(result.upper_bound_moves(), None);
     }
 }
@@ -2252,12 +2262,16 @@ impl MateResult {
         main_line: MateMainLine,
         cook: MateCook,
     ) -> Self {
+        let (moves, upper_bound_moves) = if main_line == MateMainLine::Restored {
+            (moves.clone(), moves)
+        } else {
+            (Vec::new(), moves)
+        };
         Self {
-            core_status: MateCoreStatus::Mate(moves[0]),
+            core_status: MateCoreStatus::Mate(upper_bound_moves[0]),
             verification_status: VerificationStatus::Passed,
-            upper_bound: Some(moves.len() as u32),
             moves,
-            upper_bound_moves: None,
+            upper_bound_moves: Some(upper_bound_moves),
             shortest,
             main_line,
             cook,

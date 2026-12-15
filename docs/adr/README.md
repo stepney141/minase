@@ -435,7 +435,7 @@ A型は、王の位置で条件付けず、盤上の全部の駒の駒状態と�
 - 2026年12月10日 [A型のLayerStackにQuarterPairwiseと補間なしの駒数4区分を導入しない](reject-quarter-pairwise-and-uninterpolated-piece-count-buckets-in-layerstack.md)
 - 2026年12月11日 [詰み探索の探索核は受け方の王駒が1枚または2枚の局面を対象とし、子へ渡す閾値に余裕を持たせたdf-pnで探索する](solve-check-only-mates-up-to-two-defending-royals-by-df-pn-with-threshold-margins.md)
 - 2026年12月11日 [詰み探索の16バイト世代管理つき専用置換表では、経路依存の確定値を保存せず、確定値の未使用欄に部分木の手数を記録する](archive/store-subtree-heights-in-the-16-byte-generational-mate-transposition-table-and-omit-path-dependent-entries.md)（置き換え済み）
-- 2026年12月11日 [詰み探索の検証器は確定値の手数の短い順に候補を試し、節点単位の1回の再探索と反復規則R1下での部分木の再利用を行う](verify-mate-trees-in-height-order-with-single-node-research-and-r1-subtree-reuse.md)
+- 2026年12月11日 [詰み探索の検証器は確定値の手数の短い順に候補を試し、節点単位の1回の再探索と反復規則R1下での部分木の再利用を行う](archive/verify-mate-trees-in-height-order-with-single-node-research-and-r1-subtree-reuse.md)（置き換え済み）
 - 2026年12月11日 [開始局面からの着手履歴を持たない反復規則R1の不詰の検証では、現在の経路上の局面へ戻る着手を閉じ、戻り先の深さで登録を制限する](close-back-edges-in-r1-root-only-disproof-verification-with-return-depth-bounds.md)
 - 2026年12月12日 [最短の詰み手数・本手順の特定と余詰の検査は、2種類の鍵を併用する上限つきdf-pnと検証器による1手ずつの手順復元で行う](determine-shortest-mate-and-cooks-with-bounded-dual-key-df-pn-and-verified-stepwise-restoration.md)
 - 2026年12月13日 [詰み探索の本手順と余詰手順の復元では、上限つき不詰の検証で記録した受け方の応手列を受け取り、攻め方の手だけを検証し直す](reuse-defending-replies-recorded-during-bounded-disproof-verification-when-restoring-principal-mate-lines.md)
@@ -443,3 +443,4 @@ A型は、王の位置で条件付けず、盤上の全部の駒の駒状態と�
 - 2026年12月14日 [詰み探索は`native`に依存しない上限8,192手の反復深さ優先の公開APIとして提供し、USIの`go mate`をスレッド駆動と単一スレッドの双方で`isready`を必須として公開する](expose-iterative-mate-search-up-to-8192-plies-across-native-and-wasm-usi-behind-isready.md)
 - 2026年12月14日 [開始局面からの着手履歴を持たない反復規則R1の上限なし詰み検証では、現在の経路上の局面へ戻る攻め方の既知候補を展開しない](skip-returning-known-proof-candidates-in-r1-root-only-unbounded-proof-verification.md)
 - 2026年12月14日 [詰み探索の16バイト専用置換表を4連想・50ビット照合キー・14ビット世代管理とし、確定値の手数と14ビットの打ち切り残り手数を記録する](use-a-four-way-16-byte-generational-mate-transposition-table-with-subtree-heights-and-14-bit-remaining-plies.md)
+- 2026年12月15日 [詰み探索の検証器は確定値を持つ候補を手数の短い順に試し、反復規則R1の部分木再利用と、王手回避を優先した上界手順の集計を行う](verify-mate-trees-in-height-order-and-collect-escaping-preferred-upper-bound-lines-with-r1-subtree-reuse.md)

@@ -175,7 +175,7 @@
 | 規則コードの英語オプション表記への移行 | [plans/english-rule-options.md](plans/english-rule-options.md) | 起案 | |
 | 詰み探索の本手順の復元で不詰の再検証を省く | [plans/archived/mate-search-line-from-disproof.md](plans/archived/mate-search-line-from-disproof.md) | 完了（採用） | 2026年12月13日 |
 | 数千手の詰め中将棋を既定の置換表で解く詰み探索の改良 | [plans/archived/mate-search-long-mates.md](plans/archived/mate-search-long-mates.md) | 完了（採用） | 2026年12月14日 |
-| 詰み探索の既定の目標と上界の手順における受け方の応手選択の改良 | [plans/mate-search-any-upper-bound-line.md](plans/mate-search-any-upper-bound-line.md) | 起案 | |
+| 詰み探索の既定の目標と上界の手順における受け方の応手選択の改良 | [plans/archived/mate-search-any-upper-bound-line.md](plans/archived/mate-search-any-upper-bound-line.md) | 完了（採用） | 2026年12月15日 |
 
 ## 現在地
 
@@ -265,7 +265,6 @@ NNUEの世代反復は2026年11月25日に中断して閉じたので、2回目�
 ### 探索
 
 - [棋力向上の段階計画](plans/strength-stages.md)は、段階11（並列度、終盤処理）が未着手である。
-- [詰み探索の既定の目標と上界の手順における受け方の応手選択の改良](plans/mate-search-any-upper-bound-line.md)は2026年12月14日に作成したもので、現在は起案の段階にある。先頭の合法手だけを記録する旧経路を廃止し、既定の目標`any`でも検証した詰みの木から上界の手順を返すようにする。あわせて、上界の手順と記録表の応手選択で同じ高さの受け方の応手が並んだときは、王手を回避する応手を優先する。利用者から実装開始の指示はすでに受けており、設計書のレビューと推敲を終えて`master`へ反映した後に実装を始める。作業を始める前提になる未完了の計画はない。
 
 ### 合法手生成と対局ハーネス
 

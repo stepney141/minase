@@ -585,11 +585,11 @@ fn article_8_1_verified_nomate_discloses_the_check_only_scope() {
 }
 
 #[test]
-fn articles_21_3_and_22_1_rule_switch_changes_the_verified_sequence() {
+fn articles_21_3_and_32_e1_rule_switch_changes_the_verified_sequence() {
     let sfen = "11k/9KI1/10R1/12/12/12/12/12/12/12/12/12 b - 1";
     let mut protocol = configured();
     for (rules, expected) in [
-        ("L0,P0,R1,E0,E1", "checkmate 2c1c 1a2b"),
+        ("L0,P0,R1,E0,E1", "checkmate 2c1c 1a1b 1c1b"),
         ("L0,P0,R1,E2", "checkmate 2c1c"),
     ] {
         let output = channel(

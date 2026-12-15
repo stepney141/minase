@@ -416,7 +416,7 @@
 - [minaseの詰み探索が長手数の詰め中将棋で最短の手順を得られない原因の調査](../../audits/mate-search-long-ply-2026-12-13.md)：本書の動機になった計数と、問題ごとの訪問数の出どころである。
 - [条件を揃えて続けて測ったminaseの詰み探索とfmcsの比較](../../measurements/adhoc/go-mate-vs-fmcs-aligned-conditions.md)：問題の一覧の作り方、1問5分の測定の条件、および基準のビルドの5分での結果がある。
 - [最短手数の確定と余詰の検査の設計書（凍結済み）](mate-search-shortest-and-cooks.md)：4つの工程、内部の照会、および本手順の復元の帰納法を定めている。
-- [最短の手数と余詰のADR](../../adr/determine-shortest-mate-and-cooks-with-bounded-dual-key-df-pn-and-verified-stepwise-restoration.md)と[検証器のADR](../../adr/verify-mate-trees-in-height-order-with-single-node-research-and-r1-subtree-reuse.md)：現行の設計判断である。
+- [最短の手数と余詰のADR](../../adr/determine-shortest-mate-and-cooks-with-bounded-dual-key-df-pn-and-verified-stepwise-restoration.md)と[検証器のADR](../../adr/archive/verify-mate-trees-in-height-order-with-single-node-research-and-r1-subtree-reuse.md)：現行の設計判断である。
 - [最短の確定と余詰の検索の調査メモ](../../research/mate-shortest-and-cook-prior-art.md)：先行のプログラムの最短の確定と余詰の検索の方式をまとめている。
 - KomoringHeights、コミット`f1627f48eb5ea47f60eddf525d3e006a73a6e5cb`（v1.1.0）、`source/engine/user-engine/komoring_heights.cpp`の`GetMatePath`：受け方の節点ごとに2手短い上限で探索し直して、詰みを逃れる手を得る。<https://github.com/komori-n/KomoringHeights/blob/f1627f48eb5ea47f60eddf525d3e006a73a6e5cb/source/engine/user-engine/komoring_heights.cpp>
 - やねうら王、コミット`a76b9f2aa9be8a88dfa46537f4273212d070021a`、`source/mate/gps_dfpn/history_paired_certificate_line.h`：別々に検証した詰みの木と反証の木の対応だけを検査して手順を組み、合法性、全候補、および各証明は検証し直さない。<https://github.com/yaneurao/YaneuraOu/blob/a76b9f2aa9be8a88dfa46537f4273212d070021a/source/mate/gps_dfpn/history_paired_certificate_line.h>

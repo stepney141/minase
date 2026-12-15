@@ -29,7 +29,7 @@
 - 最短の手数を確定した局面について、攻め方が最短で詰め、受け方が最長で逃げる手順を1本返す。
 - 詰みは確かめたが、最短の手数または本手順を確定できなかった局面について、確かめた手数の上界と、その長さで詰みに終わる手順を返す。
 - 本手順に現れる攻め方の手番に、定めた手数以内で詰む別の手（余詰）があるかどうかを、「ある」「範囲内にない」「不明」のいずれかで返す。手数の範囲と最終手の扱いは、呼び出し元が選ぶ。
-- 以上を、「検証後の結論は審判`Game`で確かめたものに限る」という現行の原則（[ADR](../../adr/verify-mate-trees-in-height-order-with-single-node-research-and-r1-subtree-reuse.md)）を保ったまま行う。確かめられなかった結論は不明として返し、別の手段で得た結果に差し替えない。
+- 以上を、「検証後の結論は審判`Game`で確かめたものに限る」という現行の原則（[ADR](../../adr/archive/verify-mate-trees-in-height-order-with-single-node-research-and-r1-subtree-reuse.md)）を保ったまま行う。確かめられなかった結論は不明として返し、別の手段で得た結果に差し替えない。
 
 詰み探索は`go mate`からだけ呼ばれ、通常の対局の探索は変わらないので、棋力の測定は行わない。
 
@@ -52,7 +52,7 @@
 本書は、[詰み探索（df-pn）の設計書](mate-search.md)と[詰み探索の改良の設計書](mate-search-dfpn-improvements.md)で定めた探索核、検証器、公開API、およびUSIの契約に機能を足す。
 現行の設計判断は、`crates/minase/src/search/mate/mod.rs`の冒頭が挙げる5本のADR（設計判断の記録）にある。
 このうち3本は、本書で扱いが変わる。
-[置換表のADR](../../adr/archive/store-subtree-heights-in-the-16-byte-generational-mate-transposition-table-and-omit-path-dependent-entries.md)は最大手数の打ち切りに依存した確定値を保存しないと定め、[検証器のADR](../../adr/verify-mate-trees-in-height-order-with-single-node-research-and-r1-subtree-reuse.md)は最大手数で対局が続く枝を未完了とすることと、記録の表に保存する内容を定め、[USIへの公開のADR](../../adr/archive/expose-iterative-mate-search-across-native-and-wasm-usi-behind-isready.md)は`go mate`の応答を定めている。
+[置換表のADR](../../adr/archive/store-subtree-heights-in-the-16-byte-generational-mate-transposition-table-and-omit-path-dependent-entries.md)は最大手数の打ち切りに依存した確定値を保存しないと定め、[検証器のADR](../../adr/archive/verify-mate-trees-in-height-order-with-single-node-research-and-r1-subtree-reuse.md)は最大手数で対局が続く枝を未完了とすることと、記録の表に保存する内容を定め、[USIへの公開のADR](../../adr/archive/expose-iterative-mate-search-across-native-and-wasm-usi-behind-isready.md)は`go mate`の応答を定めている。
 承認済みのADRは本文を書き換えないので、本書の完了時に、上限つきの探索での扱い、記録の表に足す値、および追加する応答を定める新しいADRを起こす。
 
 先行のプログラムの事実は[最短の確定と余詰の検索の調査メモ](../../research/mate-shortest-and-cook-prior-art.md)にある。
