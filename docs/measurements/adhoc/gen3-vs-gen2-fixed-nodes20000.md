@@ -7,13 +7,21 @@
 
 ## コマンドライン
 
-対局記録と重みがある元の作業ツリーのルートから実行する。
-[世代間の比較の手順](direct-screlu-generation-matches.md#コマンドライン)に従い、各世代の重みの入力特徴量名を変更する。
-第3世代には、変更後のファイルとバイト単位で一致した保存済みの重みを使った。
-対局実行器はminase 3.4.0で、実行ファイルのSHA-256は`84647d24cf215c67d4213d7be47c5191b48c8b568d056c7d1cdfd9696cc8effb`である。
-`compute`は測定機でメモリ使用量を制限するコマンドである。
-指定したコミットのビルドはオフラインで最大4ジョブとし、`match report`で結果を確認する。
-`EvalFile`には、下表のSHA-256と一致する重みを置いたパスを指定する。
+`data/matches`と`data/strength-20261213`がある作業ツリーのルートで実行する。
+指定のエンジンで各世代の重みを読み込めるよう、[世代間の比較の手順](direct-screlu-generation-matches.md#コマンドライン)に従って入力特徴量の名前を`P`から`A`に変更する。
+第3世代については、変換結果とバイト単位で一致することを確かめたうえで、名前を変更済みのファイルを使った。
+以下に示すパスは測定機でのものである。
+`EvalFile`には「エンジン」節に記したSHA-256と一致する重みファイルのパスを指定する。
+
+対局を進め、結果を集計するのはminase 3.4.0で、実行ファイルのSHA-256は`84647d24cf215c67d4213d7be47c5191b48c8b568d056c7d1cdfd9696cc8effb`である。
+両者のエンジンは、対局実行器が指定のコミットからオフラインで最大4ジョブを使ってビルドする。
+測定機では`compute`でメモリ使用量を制限し、`taskset`で使用するコアを指定した。
+同時に進める対局数の上限は`--concurrency`で指定する。
+
+新たに対局するときは、`test`で保存先が未使用であることを確かめる。
+ペアごとの得点分布、棋力差、95%信頼区間と異常件数は`match run`の最終出力で確認する。
+保存済みの対局を集計するときは、`dir=`の行から実行する。
+`jq`で`summary.json`の累計経過時間を秒に換算し、`pairs`内の有効ペアから候補の勝ち、負け、引き分けを数える。
 
 ```bash
 set -euo pipefail
@@ -28,7 +36,15 @@ compute env CARGO_BUILD_JOBS=4 CARGO_NET_OFFLINE=true taskset -c 8,18 data/stren
   --each nodes=20000 \
   --concurrency 2 \
   elo --pairs 200
-compute data/strength-20261213/runner-3.4.0/minase match report --run-dir data/matches/gen3-vs-gen2-fixed-nodes20000
+dir=data/matches/gen3-vs-gen2-fixed-nodes20000
+jq -er '.active_wall_time_ns / 1000000000' "$dir/summary.json"
+compute jq -r '
+  select(.category != null) | .games[] |
+  if .termination.kind == "adjudicated_draw" then "draw"
+  elif .termination.kind != "adjudicated_win" then error("unexpected termination")
+  elif .termination.winner == .candidate_color then "win"
+  else "loss" end
+' "$dir"/pairs/*.json | sort | uniq -c
 ```
 
 ## エンジン

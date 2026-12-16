@@ -12,13 +12,19 @@ Gは第3世代の教師129本で学んだ評価関数を指す。
 
 ## コマンドライン
 
-`data/matches`と`data/strength-20261213`がある作業ツリーのルートから実行する。
-対局の進行と集計に使った対局実行器はminase 3.4.0で、実行ファイルのSHA-256は`84647d24cf215c67d4213d7be47c5191b48c8b568d056c7d1cdfd9696cc8effb`である。
-`compute`は測定機でメモリ使用量を制限するコマンドである。
-`test`で対局記録の保存先がまだ存在しないことを確認する。
-対局実行器は指定したコミットからオフラインで最大4ジョブを使ってエンジンをビルドする。
-`match report`で対局結果を確認する。
-`EvalFile`には、「エンジン」節のSHA-256と一致する重みを置いたパスを指定する。
+`data/matches`と`data/strength-20261213`がある作業ツリーのルートで実行する。
+以下に示すパスは測定機でのものである。
+`EvalFile`には「エンジン」節に記したSHA-256と一致する重みファイルのパスを指定する。
+
+対局を進め、結果を集計するのはminase 3.4.0で、実行ファイルのSHA-256は`84647d24cf215c67d4213d7be47c5191b48c8b568d056c7d1cdfd9696cc8effb`である。
+両者のエンジンは、対局実行器が指定のコミットからオフラインで最大4ジョブを使ってビルドする。
+測定機では`compute`でメモリ使用量を制限し、`taskset`で使用するコアを指定した。
+同時に進める対局数の上限は`--concurrency`で指定する。
+
+新たに対局するときは、`test`で保存先が未使用であることを確かめる。
+ペアごとの得点分布、棋力差、95%信頼区間と異常件数は`match run`の最終出力で確認する。
+保存済みの対局を集計するときは、`dir=`の行から実行する。
+`jq`で`summary.json`の累計経過時間を秒に換算し、`pairs`内の有効ペアから候補の勝ち、負け、引き分けを数える。
 
 ```bash
 set -euo pipefail
@@ -33,7 +39,15 @@ compute env CARGO_BUILD_JOBS=4 CARGO_NET_OFFLINE=true taskset -c 17-19 data/stre
   --each nodes=20000 \
   --concurrency 3 \
   elo --pairs 200
-compute data/strength-20261213/runner-3.4.0/minase match report --run-dir data/matches/nnue-archive-unadjusted-vs-gen3-nodes20000
+dir=data/matches/nnue-archive-unadjusted-vs-gen3-nodes20000
+jq -er '.active_wall_time_ns / 1000000000' "$dir/summary.json"
+compute jq -r '
+  select(.category != null) | .games[] |
+  if .termination.kind == "adjudicated_draw" then "draw"
+  elif .termination.kind != "adjudicated_win" then error("unexpected termination")
+  elif .termination.winner == .candidate_color then "win"
+  else "loss" end
+' "$dir"/pairs/*.json | sort | uniq -c
 ```
 
 ## エンジン
