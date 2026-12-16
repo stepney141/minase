@@ -98,10 +98,10 @@
 //! `hash_default_mib`.
 //!
 //! Application UIs should match their `USI_Hash` default and maximum to the values declared by the
-//! session. Resizing allocates a replacement table before freeing the old one. During `go mate`,
-//! the normal table and a separate mate table coexist, using up to twice the current `USI_Hash`
-//! in total. WebAssembly linear memory never shrinks once grown, so allow for peak non-table
-//! memory plus up to twice `hash_max_mib`.
+//! session. Resizing allocates a replacement table before freeing the old one. An accepted
+//! `go mate` releases the normal table before allocating the mate table and any verification
+//! storage. WebAssembly linear memory never shrinks once grown, even when the normal table is
+//! released.
 //!
 //! The evaluation source is loaded during [`LocalUsiSession::new`] and reused across repeated
 //! `isready` commands. When [`LocalEvaluation::Nnue`] is selected, the full-file SHA-256 digest is
