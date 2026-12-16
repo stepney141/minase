@@ -177,7 +177,7 @@
 | 数千手の詰め中将棋を既定の置換表で解く詰み探索の改良 | [plans/archived/mate-search-long-mates.md](plans/archived/mate-search-long-mates.md) | 完了（採用） | 2026年12月14日 |
 | 詰み探索の既定の目標と上界の手順における受け方の応手選択の改良 | [plans/archived/mate-search-any-upper-bound-line.md](plans/archived/mate-search-any-upper-bound-line.md) | 完了（採用） | 2026年12月15日 |
 | minaseを無人で改善するループ | [plans/unattended-improvement-loop.md](plans/unattended-improvement-loop.md) | 起案 | |
-| 長手数の詰め中将棋で最短手数を確定できるようにする詰み探索の改修 | [plans/mate-search-shortest-scaling.md](plans/mate-search-shortest-scaling.md) | 進行中 | |
+| 長手数の詰め中将棋で最短手数を確定できるようにする詰み探索の改修 | [plans/archived/mate-search-shortest-scaling.md](plans/archived/mate-search-shortest-scaling.md) | 完了（一部不採用） | 2026年12月16日 |
 
 ## 現在地
 
@@ -267,7 +267,6 @@ NNUEの世代反復は2026年11月25日に中断して閉じたので、2回目�
 ### 探索
 
 - [棋力向上の段階計画](plans/strength-stages.md)は、段階11（並列度、終盤処理）が未着手である。
-- [長手数の詰め中将棋で最短手数を確定できるようにする詰み探索の改修](plans/mate-search-shortest-scaling.md)は2026年12月15日に起案して同日に着手した計画であり、実装に先立つ試作と測定（フェーズ0）を終えて実装を進めている。現行の詰み探索は、3,257手詰の作品「摩天楼」でも詰みを1つ（3,271手）見つけて検証できるが、見つけた詰みより短い詰みがないことを確かめる最短手数の確定は、数十手から数百手の作品でも終わらないことがある。この計画では、検証器が手数の上限つきで不詰を確かめるときに既出の局面へ戻る手を閉じて検証結果を再利用し、探索核の置換表に詰みの上界と不詰の下界を局面ごとに1件で持たせる。あわせて、審判`Game`に1手進めて戻す操作を加え、`go mate`の実行中は通常探索の置換表を解放する。数GiBの置換表を使ってよいがメモリは効率よく使う、という2026年12月15日の利用者の決定に従う。フェーズ0の試作では、古典作品集121問で最短手数を確定できる問題が119問から121問へ、300手を超える長編7作品で1作品から3作品へ増えた（[監査報告](audits/mate-search-shortest-scaling-phase0-2026-12-16.md)）。「摩天楼」の最短手数の確定は到達目標だったが、置換表4,096 MiB、制限1,800秒の測定では、試作も現行と同じく3,257手の詰みを見つけるにとどまり、それより短い詰みがないことは示せなかった。利用者は2026年12月16日に、この結果のまま実装へ進むと決めた。
 
 ### 合法手生成と対局ハーネス
 

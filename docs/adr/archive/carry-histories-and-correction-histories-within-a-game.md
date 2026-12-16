@@ -2,7 +2,7 @@
 
 ## ステータス
 
-置き換え済み。決定日は2026年10月20日。[履歴の表と補正表は対局内で持ち越し、ファイルからネットを読む探索器は、それらを構築の時点ではなく準備の時点で確保する](../carry-histories-within-a-game-and-allocate-them-when-the-native-searcher-is-prepared.md)によって置き換えられた。
+置き換え済み。決定日は2026年10月20日。[履歴の表と補正表は対局内で持ち越し、ファイルからネットを読む探索器は、それらを構築の時点ではなく準備の時点で確保する](carry-histories-within-a-game-and-allocate-them-when-the-native-searcher-is-prepared.md)によって置き換えられた。
 
 ## コンテキスト
 

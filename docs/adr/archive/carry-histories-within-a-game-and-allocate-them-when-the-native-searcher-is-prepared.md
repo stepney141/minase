@@ -2,16 +2,16 @@
 
 ## ステータス
 
-承認済み。決定日は2026年12月3日。
+置き換え済み。決定日は2026年12月3日。[履歴の表と補正表は対局内で持ち越し、ファイルからネットを読む探索器は準備の時点でそれらを確保し、USIの詰み探索の要求を受理した時点で通常の置換表だけを解放する](../carry-histories-within-a-game-allocate-them-when-the-native-searcher-is-prepared-and-release-the-transposition-table-for-usi-mate-requests.md)によって置き換えられた。
 
 ## コンテキスト
 
-[旧ADR](archive/carry-histories-and-correction-histories-within-a-game.md)は、2026年10月20日に、αβ探索が使う履歴の表（butterfly history、捕獲履歴、continuation history、pawn history、low ply history）と補正表（局面を鍵にした5つの表とcontinuation correction history）の、持ち越し、共有、および初期化の時点を決めた。
+[旧ADR](carry-histories-and-correction-histories-within-a-game.md)は、2026年10月20日に、αβ探索が使う履歴の表（butterfly history、捕獲履歴、continuation history、pawn history、low ply history）と補正表（局面を鍵にした5つの表とcontinuation correction history）の、持ち越し、共有、および初期化の時点を決めた。
 旧ADRは表をいつ確保するかを決めておらず、実装は、αβ探索の探索器（`crates/minase/src/search/alphabeta/engine.rs`の`Engine`）を作った時点で、ワーカー1つ分の表を確保していた。
 置換表は、準備（USIの`isready`とCECPの`new`で呼ばれる`prepare`）または探索の開始まで確保しない。
 
-[2026年12月2日のテストの粒度の点検](../audits/test-granularity-2026-12-02.md)は、この確保が、探索しないテストの費用になっていることを見つけた。
-探索器を作るだけで約186 MiBを使い、USIやCECPのコマンドの解釈だけを確かめるテストも、1件あたり約190〜450 MBの最大常駐メモリを使っていた（[測定](../audits/test-granularity-2026-12-02/measurements.md)）。
+[2026年12月2日のテストの粒度の点検](../../audits/test-granularity-2026-12-02.md)は、この確保が、探索しないテストの費用になっていることを見つけた。
+探索器を作るだけで約186 MiBを使い、USIやCECPのコマンドの解釈だけを確かめるテストも、1件あたり約190〜450 MBの最大常駐メモリを使っていた（[測定](../../audits/test-granularity-2026-12-02/measurements.md)）。
 CECPで起動した実行ファイルは、USI用の探索器を先に作って使わずに保持し、CECPのセッションがもう1つ作っていたので、本番でも探索器1つ分を余分に確保していた。
 
 旧ADRは、USIのオプション`Threads`の上限256を受理するかのテストについて、256ワーカー分の表（約9.2 GB）を確保しないように、上限を判定する関数を直接呼んで行うと定めていた。
@@ -57,7 +57,7 @@ USIのテストの補助を準備しない形にしても、探索器を作る�
 `isready`を送る通常の対局でも、確保が最初の1手の思考時間に載る。
 確保の時期の先例は分かれている。やねうら王は置換表の大きさを設定した時点では確保せず`isready`で確保し、Stockfishは設定した時点で作り直す。
 
-テストのときだけ表を小さくする案と、テストから探索器を差し替えられるようにする案は、[試験専用のコードを分けるADR](keep-test-only-code-out-of-production-types-and-functions.md)に反するので採らなかった。
+テストのときだけ表を小さくする案と、テストから探索器を差し替えられるようにする案は、[試験専用のコードを分けるADR](../keep-test-only-code-out-of-production-types-and-functions.md)に反するので採らなかった。
 
 ネイティブの探索器の状態を「準備済み」と「未準備」の2つだけで扱う案は採らなかった。
 準備の前の置換表の指定がその場で確保して失敗を返すこと、`EvalFile`の指定し直しが表を解放せず内容だけを消すこと、およびローカルのセッションが`isready`なしの`go`を受け付けることは、いずれも既存の契約であり、2つの状態では表せない。
@@ -78,7 +78,7 @@ USIと`minase match run`の対局では、準備が`isready`またはCECPの`new
 表の寿命と確保の時点は、`crates/minase/src/search/alphabeta/engine.rs`の`Engine`、`history.rs`の`HistoryTables`、`correction.rs`、および`team.rs`の減衰のコメントにあり、USIの層の初期化の時点は`crates/minase/src/protocol/usi.rs`にある。
 
 探索しないテストは、履歴の表を確保しなくなった。
-最大常駐メモリは、USIの`Threads`の構文のテストで434.56 MiBから8.26 MiBへ、CECPの`cores`の構文のテストで431.47 MiBから7.84 MiBへ減った（[検証の記録](../measurements/test-granularity-fixes/test-granularity-fixes-verification.md)）。
+最大常駐メモリは、USIの`Threads`の構文のテストで434.56 MiBから8.26 MiBへ、CECPの`cores`の構文のテストで431.47 MiBから7.84 MiBへ減った（[検証の記録](../../measurements/test-granularity-fixes/test-granularity-fixes-verification.md)）。
 探索の結果は変わらない。
 
 `new`を送らずに`setboard`から`go`へ進むCECPのセッションでは、最初の1手に履歴の表の確保が載る。

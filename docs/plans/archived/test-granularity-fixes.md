@@ -19,7 +19,7 @@ AlphaZero型の学習の道具のテストでは、点検の候補に加えて�
 履歴の表の確保を準備の段へ遅らせること、点検の候補を現状維持とせず全件を直すこと、設計書を1本にまとめること、およびPR21を本書へ移して2段への分割をやめ、実際のコマンドの経路で検査することは、利用者の決定である。CECPの最初の着手までの時間の条件と、探索の速度の条件を設けないこと、およびzeroのテストのうち実際の学習を共通の準備で回すものと、ランク数を変えた学習の結果を浮動小数点の近さで比べるものをフェーズ5の対象に加えること、実時間に頼るPythonのテスト4件（Z6〜Z9）を同じフェーズで直すこと、および分散学習のテストが1度だけ期限を超えた原因の調査をやめることも、2026年12月3日の利用者の決定である（「設計判断」節、「適用範囲」節、および「依存関係」節）。
 未解決の前提はない。
 完了条件はすべて満たした。全77件の変異の一覧、テストの資源、およびふるまいの比較に使う出力は、[フェーズ0の記録](../../measurements/test-granularity-fixes/test-granularity-fixes-phase0.md)で固定した。固定した変異のうちテストが検出しなかったのは、本書が差分のレビューで判定すると定めた1個と、テストを直して検出するようにした1個である。完了の条件が定めた資源を、直した後のテストは準備せず、プロトコルの応答、対局の記録、探索の出力、教師データ、および学習の結果は、変更を入れる前のビルドと一致した（[検証の記録](../../measurements/test-granularity-fixes/test-granularity-fixes-verification.md)）。候補ごとの直し方は、検証の記録の範囲ごとのディレクトリにある。
-履歴の表を準備の段で確保する決定と、`Threads`の上限を実際のコマンドの経路で確かめる決定は、[ADR](../../adr/carry-histories-within-a-game-and-allocate-them-when-the-native-searcher-is-prepared.md)へ移した。構成の違う実行の間で浮動小数点の値を比べない決まりは、[テストの手引き](../../guides/testing-minase-rules.md)の「決定性」節へ移した。確保の時点は`crates/minase/src/search/searcher.rs`の`Searcher::alpha_beta`と`prepare`のrustdocに、ランクへの標本の割り当ての前提は`tools/train/zero/minase_zero/data.py`の`rank_microbatches`のdocstringにある。
+履歴の表を準備の段で確保する決定と、`Threads`の上限を実際のコマンドの経路で確かめる決定は、[ADR](../../adr/archive/carry-histories-within-a-game-and-allocate-them-when-the-native-searcher-is-prepared.md)へ移した。構成の違う実行の間で浮動小数点の値を比べない決まりは、[テストの手引き](../../guides/testing-minase-rules.md)の「決定性」節へ移した。確保の時点は`crates/minase/src/search/searcher.rs`の`Searcher::alpha_beta`と`prepare`のrustdocに、ランクへの標本の割り当ての前提は`tools/train/zero/minase_zero/data.py`の`rank_microbatches`のdocstringにある。
 
 ## 目的
 

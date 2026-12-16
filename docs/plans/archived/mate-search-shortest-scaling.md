@@ -9,11 +9,11 @@
 `shortest`は3つの工程で進み、工程1で詰みを1つ見つけ、工程2で「それより1手短い上限では詰まない」ことを示すまで上限を下げ、工程3で本手順を復元する。
 `shortest_and_cooks`は、これに続く工程4で余詰を調べる。
 
-現行の実装は、3,257手詰の作品「摩天楼」に対し、目標`any`なら約21.6秒で3,271手の詰みを返す。
-一方、目標`shortest`では工程2が終わらない作品がある。
-古典作品集121問では47手詰の`kh62`を含む2問で最短手数が未確定であり、300手を超える7作品では1作品しか最短手数を確定できず、「摩天楼」の最短手数も確定できない。
-数十手の作品での原因は、検証器が同じ局面を数百回再生することにある。
-数百手以上の作品では検証器より手前の探索核で止まっており、探索核が上限つきの探索で得た知識を保持できないことが原因であるという仮説を立てている。
+着手時点の実装は、3,257手詰の作品「摩天楼」に対し、目標`any`なら約21.6秒で3,271手の詰みを返した。
+一方、目標`shortest`では工程2が終わらない作品があった。
+古典作品集121問では47手詰の`kh62`を含む2問で最短手数が未確定であり、300手を超える7作品では1作品しか最短手数を確定できず、「摩天楼」の最短手数も確定できなかった。
+数十手の作品での原因は、検証器が同じ局面を数百回再生することにあった。
+数百手以上の作品では、検証器へ渡す候補を探索核が出せないまま止まっており、探索核が上限つきの探索で得た知識を保持できないことが原因であるという仮説を立てた。
 
 本書は4つの変更を定める。
 第1に、検証器が上限つきの不詰を確かめるとき、すでに通った局面へ戻る手をその場で閉じ（戻り枝の短絡、back-edge closure）、確かめ終えた局面の「残り何手以内では詰まないか」を新しい表（下界表）に記録して再利用する（メモ化、memoization）。
@@ -24,20 +24,27 @@
 
 実装の前に、フェーズ0として使い捨ての試作を作って測定し、作品集と長編の両方で改善を確かめた。
 試作では、作品集121問で最短手数と本手順を確定できる問題が119問から121問へ、300手を超える7作品で1作品から3作品へ増えた。
-「摩天楼」の最短手数3,257手の確定は本書の到達目標だったが、置換表4,096 MiB、制限1,800秒の測定では、試作も現行の実装と同じく3,257手の詰みを見つけるにとどまり、それより短い詰みがないことを示せなかった。
+「摩天楼」の最短手数3,257手の確定は本書の到達目標だったが、置換表4,096 MiB、制限1,800秒の測定では、試作も着手時点の実装と同じく上界を3,271手から3,257手まで下げるにとどまり、それより短い詰みがないことを示せなかった。
 千手を超える作品で最短手数を機械的に確定した先行実装は、調査した範囲になかった。
 利用者は2026年12月16日に、この結果のまま実装へ進むと決めた。
 完了の条件は、既存の回帰測定11条件で結論を1件も失わないこと、作品集121問で最短手数と本手順を確定できる問題が119問から120問以上に増えること、および300手を超える7作品と「摩天楼」でフェーズ0の試作が到達した結果を最終ビルドが下回らないことである。
-「摩天楼」の最短手数を確定できないまま他の条件を満たした場合は、一部不採用の完了として閉じる。
+「摩天楼」の最短手数を確定できないまま他の条件を満たした場合は、一部不採用の完了として閉じると定めた。
+最終ビルドはこれらの条件をすべて満たし、作品集121問のすべてと300手を超える7作品のうち3作品で最短手数と本手順を確定したが、「摩天楼」の最短手数は確定できなかったので、本書は2026年12月16日に一部不採用の完了として閉じた。
 
 ## 状態
 
-本設計書は進行中であり、起案日と着手日はともに2026年12月15日である。
-フェーズ0を2026年12月16日に終え、結果を[監査報告](../audits/mate-search-shortest-scaling-phase0-2026-12-16.md)に記した。
-採る構成は、探索核で攻め方が経路上の局面を再現する手を閉じずに現行どおり展開する方式、容量を置換表の4分の1とする下界表、可逆進行、および通常置換表の解放である。
-この構成の試作はフェーズ0の適格の条件を満たしたが、「摩天楼」を目標`shortest`、置換表4,096 MiB、制限1,800秒で解く測定（条件MS）では、現行の実装と同じく上界を3,257手まで下げるにとどまり、最短手数を確定できなかった。
-利用者は2026年12月16日に、この結果のまま実装へ進むと決めた。
-いま詰まっている点はなく、次の一手はフェーズ1の実装である。
+本書は完了時点で凍結した記録であり、以後の変更を反映しない。現行の仕様はコードのコメントに、設計判断は[docs/adr/](../../adr/README.md)にある。
+
+状態は完了（一部不採用）である。
+2026年12月15日に起案して同日に着手し、2026年12月16日にフェーズ0からフェーズ5までを完了した。
+フェーズ1の審判`Game`の可逆進行、フェーズ2の`go mate`の実行中の通常置換表の解放、フェーズ3の上限つき不詰の検証での戻り枝の短絡と下界表、およびフェーズ4の探索核の変更（置換表の構成、反復への依存の解消、および工程1からの受け渡し）という4つの変更はすべて採用し、「摩天楼」の最短手数3,257手の確定は未達である。
+[最終測定記録](../../measurements/mate-search-shortest-scaling/mate-search-shortest-scaling-final.md)のとおり、最終ビルドは、既存の11条件と新設の2条件を合わせた全13条件で、完了条件のうち測定で判定する項目2から項目9をすべて満たした。
+古典作品集121問で最短手数と本手順を確定できる問題は119問から121問に、300手を超える7作品では1作品から3作品に増え、基準ビルド（着手時点の実装）が確定した結論は1件も失われなかった。
+「摩天楼」は、置換表4,096 MiB、制限1,800秒の測定（条件MS）で、基準ビルドおよびフェーズ0の試作と同じく上界を3,271手から3,257手まで下げた後、3,256手以内に詰まないことを示せないまま制限に達した。
+未達の原因は特定していないが、[フェーズ0の監査報告](../../audits/mate-search-shortest-scaling-phase0-2026-12-16.md)で関連する事実を2点確かめた。
+第1に、3,257手の上界を得た後の探索では、どのビルドでも探索核が候補を出せないまま止まっており、検証器には届いていない。
+第2に、「摩天楼」の作意の途中の局面から始める縮小版では、最短手数の確定までの訪問数が、残り401手以上では残り手数の約1.6乗から1.9乗で増える。
+採った方式、退けた代案、および根拠は、[置換表のADR](../../adr/keep-mate-upper-and-lower-bounds-in-one-solved-slot-per-position-and-work-estimates-by-remaining-plies-in-a-four-way-16-byte-table.md)、[経路表のADR](../../adr/track-first-occurrence-depths-in-the-mate-core-path-table-and-store-disproofs-whose-cycles-close-at-or-below-the-node.md)、[不詰の戻り枝と下界表のADR](../../adr/close-back-edges-in-r1-root-only-disproof-verification-and-reuse-verified-lower-bounds-in-bounded-verification.md)、[最短手数と余詰のADR](../../adr/determine-shortest-mate-and-cooks-with-bounded-df-pn-over-per-position-bounds-verified-upper-bound-handoff-and-stepwise-restoration.md)、および[履歴の表と通常置換表の解放のADR](../../adr/carry-histories-within-a-game-allocate-them-when-the-native-searcher-is-prepared-and-release-the-transposition-table-for-usi-mate-requests.md)に移した。
 
 ## 目的
 
@@ -56,7 +63,7 @@
 - `crates/minase-core/src/game/`：審判`Game`の可逆進行の公開API。
 - `crates/minase/src/search/mate/`：専用置換表（`tt.rs`）、探索核（`dfpn.rs`）、検証器（`verifier.rs`）、統括と公開rustdoc（`mod.rs`）、新しく加える下界表、および各段の単体テスト。
 - `crates/minase/src/search/alphabeta/engine.rs`、`crates/minase/src/search/searcher.rs`、`crates/minase/src/protocol/usi.rs`、および`crates/minase/src/protocol/usi/`の`mate.rs`と`local.rs`：`go mate`開始時の通常置換表の解放と公開rustdoc。
-- `docs/`：[USIの独自拡張](../guides/usi-extensions.md)の「go mate」節、置き換えるADRの`docs/adr/archive/`への移動と後継ADR、フェーズ0の監査報告、および最終測定記録。
+- `docs/`：[USIの独自拡張](../../guides/usi-extensions.md)の「go mate」節、置き換えるADRの`docs/adr/archive/`への移動と後継ADR、フェーズ0の監査報告、および最終測定記録。
 
 次の項目は対象にしない。
 
@@ -74,16 +81,16 @@
 
 置き換えるADRは次の5本である。
 
-- [4連想16バイト置換表のADR](../adr/use-a-four-way-16-byte-generational-mate-transposition-table-with-subtree-heights-and-14-bit-remaining-plies.md)：1エントリ16バイトの4連想構成と、上限つきの値を混合キーで別の組に置く符号化を定める。上界と下界を1件にまとめる構成へ置き換える。
-- [最短手数と余詰のADR](../adr/determine-shortest-mate-and-cooks-with-bounded-dual-key-df-pn-and-verified-stepwise-restoration.md)：4工程の構成、2種類の鍵の併用、および上限つき不詰の検証で再利用を行わないことを定める。4工程の骨格は保ち、鍵の一本化、下界表、および工程1から工程2への知識の受け渡しに合わせて置き換える。
-- [不詰の戻り枝のADR](../adr/close-back-edges-in-r1-root-only-disproof-verification-with-return-depth-bounds.md)：反復規則`R1`で根より前に履歴がない上限なしの不詰の検証について、戻り枝の短絡と登録の条件を定める。対象を上限つきの不詰の検証へ広げた後継へ置き換える。
-- [探索核の経路表のADR](../adr/look-up-mate-core-path-repetitions-in-an-identity-hashed-table.md)：経路上の反復に依存する値を置換表に保存しないことを定める。初回出現の深さを持たせ、閉路の始点では保存する後継へ置き換える。
-- [探索器の表の確保時期のADR](../adr/carry-histories-within-a-game-and-allocate-them-when-the-native-searcher-is-prepared.md)：ネイティブ探索器が`isready`で表を確保することを定める。評価ネットと履歴表は準備済みで通常置換表だけが未確保という状態を加えた後継へ置き換える。
+- [4連想16バイト置換表のADR](../../adr/archive/use-a-four-way-16-byte-generational-mate-transposition-table-with-subtree-heights-and-14-bit-remaining-plies.md)：1エントリ16バイトの4連想構成と、上限つきの値を混合キーで別の組に置く符号化を定める。上界と下界を1件にまとめる構成へ置き換える。
+- [最短手数と余詰のADR](../../adr/archive/determine-shortest-mate-and-cooks-with-bounded-dual-key-df-pn-and-verified-stepwise-restoration.md)：4工程の構成、2種類の鍵の併用、および上限つき不詰の検証で再利用を行わないことを定める。4工程の骨格は保ち、鍵の一本化、下界表、および工程1から工程2への知識の受け渡しに合わせて置き換える。
+- [不詰の戻り枝のADR](../../adr/archive/close-back-edges-in-r1-root-only-disproof-verification-with-return-depth-bounds.md)：反復規則`R1`で根より前に履歴がない上限なしの不詰の検証について、戻り枝の短絡と登録の条件を定める。対象を上限つきの不詰の検証へ広げた後継へ置き換える。
+- [探索核の経路表のADR](../../adr/archive/look-up-mate-core-path-repetitions-in-an-identity-hashed-table.md)：経路上の反復に依存する値を置換表に保存しないことを定める。初回出現の深さを持たせ、閉路の始点では保存する後継へ置き換える。
+- [探索器の表の確保時期のADR](../../adr/archive/carry-histories-within-a-game-and-allocate-them-when-the-native-searcher-is-prepared.md)：ネイティブ探索器が`isready`で表を確保することを定める。評価ネットと履歴表は準備済みで通常置換表だけが未確保という状態を加えた後継へ置き換える。
 
-契約を維持するADRは、[検証器と上界手順のADR](../adr/verify-mate-trees-in-height-order-and-collect-escaping-preferred-upper-bound-lines-with-r1-subtree-reuse.md)、[本手順復元の応手再利用のADR](../adr/reuse-defending-replies-recorded-during-bounded-disproof-verification-when-restoring-principal-mate-lines.md)、[上限なし詰み検証の戻り候補見送りのADR](../adr/skip-returning-known-proof-candidates-in-r1-root-only-unbounded-proof-verification.md)、および[公開APIと深さ上限8,192手のADR](../adr/expose-iterative-mate-search-up-to-8192-plies-across-native-and-wasm-usi-behind-isready.md)の4本である。
+契約を維持するADRは、[検証器と上界手順のADR](../../adr/verify-mate-trees-in-height-order-and-collect-escaping-preferred-upper-bound-lines-with-r1-subtree-reuse.md)、[本手順復元の応手再利用のADR](../../adr/reuse-defending-replies-recorded-during-bounded-disproof-verification-when-restoring-principal-mate-lines.md)、[上限なし詰み検証の戻り候補見送りのADR](../../adr/skip-returning-known-proof-candidates-in-r1-root-only-unbounded-proof-verification.md)、および[公開APIと深さ上限8,192手のADR](../../adr/expose-iterative-mate-search-up-to-8192-plies-across-native-and-wasm-usi-behind-isready.md)の4本である。
 
 比較の基準（以下、基準ビルド）は、着手時点の`master`のビルドである。
-起案時点の`master`の詰み探索は、[直前の最終測定記録](../measurements/mate-search-any-upper-bound-line/mate-search-any-upper-bound-line-final.md)の最終ビルド（コミット`f0558ed9`）と同じ実装である。
+起案時点の`master`の詰み探索は、[直前の最終測定記録](../../measurements/mate-search-any-upper-bound-line/mate-search-any-upper-bound-line-final.md)の最終ビルド（コミット`f0558ed9`）と同じ実装である。
 測定に使う入力は同記録と同じ4種類であり、「摩天楼」、300手を超える長編集合7作品、古典詰め中将棋の作品集、および固定局面集338局面からなる。
 作品集は、条件に応じて150問、144問、121問、または長手数の5問を使う。
 作品のデータはリポジトリに含めず、測定時に原典から生成する。
@@ -91,17 +98,17 @@
 基準ビルドの現状は次のとおりである。
 目標`shortest`の値のうち同梱のCSVから引いたものは、同記録が比較の相手にした1つ前のビルド（タグ`v3.5.0`）での測定であり、基準ビルドでの値はフェーズ0で測り直す。
 
-- 「摩天楼」の目標`any`は、既定の置換表256 MiBで481万訪問、約21.6秒で3,271手の詰みを返す（同記録の条件S）。最大常駐メモリ（RSS、resident set size）は、同じ探索を行う1つ前の試作ビルドの実行で1,030.93 MiBだった（[長編向け試作の監査報告](../audits/mate-search-long-mates-2026-12-14.md)）。
+- 「摩天楼」の目標`any`は、既定の置換表256 MiBで481万訪問、約21.6秒で3,271手の詰みを返す（同記録の条件S）。最大常駐メモリ（RSS、resident set size）は、同じ探索を行う1つ前の試作ビルドの実行で1,030.93 MiBだった（[長編向け試作の監査報告](../../audits/mate-search-long-mates-2026-12-14.md)）。
 - 「摩天楼」の目標`shortest`は、訪問数1,000万の上限まで工程2を続けても上界が3,271手のまま変わらない（同記録に同梱の`cond-v-baseline-shortest.csv`）。
 - 長編集合7作品の目標`shortest`は、置換表256 MiB、訪問数2,000万の上限で、1作品（`tumechu70`、27手）だけが最短手数を確定する。工程1で詰みが見つかる残り4作品は工程2の途中で上限に達する（同梱の`cond-n-baseline-shortest-256mib.csv`）。
 - 作品集121問の目標`shortest_and_cooks`は、置換表1,024 MiB、訪問数6,000万の上限で119問が余詰検査まで完了し、`kh62`と`sm48`の2問が工程2で上限に達する（同記録の条件M）。
-- `kh62`（47手詰）では、探索核が459万訪問で「46手以内では詰まない」という候補を出すが、検証器は訪問数3億の上限まで102万種類の局面と残り手数の組を延べ2.84億回再生して終わらない。訪問数6,000万の上限で行った別の測定では、再生した局面の99.9%が、経路上で同じ局面がすでに現れた枝の下にあった（[長手数の監査報告](../audits/mate-search-long-ply-2026-12-13.md)）。
+- `kh62`（47手詰）では、探索核が459万訪問で「46手以内では詰まない」という候補を出すが、検証器は訪問数3億の上限まで102万種類の局面と残り手数の組を延べ2.84億回再生して終わらない。訪問数6,000万の上限で行った別の測定では、再生した局面の99.9%が、経路上で同じ局面がすでに現れた枝の下にあった（[長手数の監査報告](../../audits/mate-search-long-ply-2026-12-13.md)）。
 
-「摩天楼」の最短手数が規則セット`JCSA`のもとで3,257手であることは、公開されている証明書を`minase-core`で検査して確かめてある（[公開検証プログラムの調査メモ](../research/matenro-3257-proof-verification.md)）。
+「摩天楼」の最短手数が規則セット`JCSA`のもとで3,257手であることは、公開されている証明書を`minase-core`で検査して確かめてある（[公開検証プログラムの調査メモ](../../research/matenro-3257-proof-verification.md)）。
 この証明書は、3,256手以内に詰まないことを4,688個の分岐、延べ127,335,294局面で示す。
 ただし証明書の局面数は与えられた防御手順を検査する量であり、防御手順を自分で見つける探索の量はこれより大きい。
 
-規則書の読みを改める[提案](../proposals/rulebook-readings.md)と、規則表記を英語へ移す[計画](english-rule-options.md)は未着手である。
+規則書の読みを改める[提案](../../proposals/rulebook-readings.md)と、規則表記を英語へ移す[計画](../english-rule-options.md)は未着手である。
 本書の着手より先にどちらかがマージされた場合は、同一局面の定義と規則の指定文字列を着手前に合わせる。
 
 ## 設計判断
@@ -114,27 +121,27 @@
 | メモリの方針（利用者の決定、2026年12月15日） | 長手数の最短手数の確定に数GiBのメモリを使ってよい。そのうえでメモリは効率よく使い、少ないメモリで速く解ける方式を優先する。 | 既定の256 MiBのまま「摩天楼」を解くことは求めない。 |
 | フェーズ0で「摩天楼」を確定できなかった場合の進め方（利用者の決定、2026年12月16日） | 実装へ進む。「摩天楼」の最短手数を確定できないまま他の完了条件を満たせば、一部不採用の完了として閉じる。 | 実装へ進まずに探索核の設計を見直す案と、正式な測定結果を見てから決める案は、利用者が選ばなかった。 |
 | マージの時期（利用者の決定、2026年12月16日） | 完了条件を満たして本書を凍結したら、利用者の確認を経ずに`master`へマージし、作業用のworktreeとブランチを削除する。 | 利用者の確認を待ってからマージする通常の手順は、この設計書では採らない。 |
-| 上限つき不詰の検証での再生の重複 | 反復規則`R1`で検証の根より前に履歴がない検証に限り、既存の上限なし不詰の検証と同じ条件で戻り枝を短絡し、下界表に記録して再利用する。 | 経路上に同じ局面が積まれた枝の下でも登録する案は採らない。その枝の下では審判の反復裁定が詰みの判定を変えうるため、別の経路へ持ち出せない記録ができる。短絡を入れずに再利用だけを入れた[以前の試作](../audits/mate-search-shortest-and-cooks-2026-12-12.md)は、重複の大半が経路上に同じ局面が積まれた枝の下にあって効かなかった。 |
+| 上限つき不詰の検証での再生の重複 | 反復規則`R1`で検証の根より前に履歴がない検証に限り、既存の上限なし不詰の検証と同じ条件で戻り枝を短絡し、下界表に記録して再利用する。 | 経路上に同じ局面が積まれた枝の下でも登録する案は採らない。その枝の下では審判の反復裁定が詰みの判定を変えうるため、別の経路へ持ち出せない記録ができる。短絡を入れずに再利用だけを入れた[以前の試作](../../audits/mate-search-shortest-and-cooks-2026-12-12.md)は、重複の大半が経路上に同じ局面が積まれた枝の下にあって効かなかった。 |
 | 下界表と既存の記録表の関係 | 下界表は既存の`ReuseTable`と別の表にし、工程2の間だけ保持する。 | `ReuseTable`に不詰の下界を同居させて工程をまたいで保持する案は採らない。詰みの記録は、検証後に手順を検算するときに子の記録を引き直す。工程をまたいで保持するには満杯時の入れ替えや上書きが要り、それで子の記録が消えると正しい詰みを棄却してしまう。 |
 | 下界表の満杯時の扱い（2世代の入れ替え、two-generation aging） | 予算を2面に分け、新しい面が満杯になったら古い面を消して入れ替える。 | 満杯で登録を止める案は、長手数の後半の分岐で再利用が止まるため採らない。 |
 | 探索核の置換表（組内で上界と下界をまとめる4連想表） | 1スロット16バイト、4連想の組64バイトを保ったまま、局面ごとに詰みの上界と不詰の下界を1スロットに持ち、未確定の値は残り手数つきの別スロットに持つ。 | 1スロットを32バイトへ広げる案は、同じ容量で持てる件数が半分になるため採らない。残り手数ごとに別の組へ確定値を置く現行方式は、同じ局面の不詰が残り手数の数だけスロットを使う。 |
 | 探索核の経路上の反復（GHI、graph history interaction への対処） | 経路表に初回出現の深さを持たせ、不詰が依存する閉路がすべてその節点以下で閉じている場合に、依存を解消して保存する。 | 反復に依存した値を根まで一律に保存しない現行方式は、数手の閉路が1つあるだけでその上の全節点の不詰を捨てる。 |
 | 工程1から工程2への知識の受け渡し | 工程1の検証を通った詰みの記録のうち、経路によらず成り立つものだけを探索核の置換表へ上界として書く。 | 工程1の探索核の値をそのまま持ち越す案は、上限なしの探索の近似値が混ざるため採らない。検証済みの手順上の全局面の残り手数を書く案は、その手数が特定の経路の履歴でしか成り立たない場合があるため採らない。 |
-| 検証器の局面の進め方 | `Game`に可逆進行を加え、検証器は1つの`Game`を進めて戻す。フェーズ0で効果を測ってから採否を決める。 | 検証器の中に審判の裁定を別に実装する案は、[終局裁定を審判と共有する教訓](../lessons/share-terminal-adjudication-with-the-referee.md)に反するため採らない。 |
+| 検証器の局面の進め方 | `Game`に可逆進行を加え、検証器は1つの`Game`を進めて戻す。フェーズ0で効果を測ってから採否を決める。 | 検証器の中に審判の裁定を別に実装する案は、[終局裁定を審判と共有する教訓](../../lessons/share-terminal-adjudication-with-the-referee.md)に反するため採らない。 |
 | 通常置換表との二重確保 | `go mate`の開始時にαβ探索の通常置換表を解放し、次の通常の`go`で確保し直す。 | 詰み探索専用の容量オプションを加える案は、通常置換表が確保されたまま残る問題を解かないため採らない。 |
 
 探索核の変更は、本将棋の詰将棋ソルバ2つの方式に基づく。
 KomoringHeightsは、置換表の1エントリに「何手以下で詰む」と「何手以下では詰まない」の2つの手数を区間として持ち、千日手の開始深さが現在の深さより浅くなければ千日手への依存を解消して通常の不詰に戻す。
 shtsumeは確定値を全深さ共通に、未確定値を深さ別のリストに持つ。
-本書の探索核の変更は、この2つの原理を、持ち駒のない中将棋向けに16バイトのスロットへ収めるものである（[先行研究の付録「既存実装」](../research/mate-search-prior-art/implementations.md)）。
+本書の探索核の変更は、この2つの原理を、持ち駒のない中将棋向けに16バイトのスロットへ収めるものである（[先行研究の付録「既存実装」](../../research/mate-search-prior-art/implementations.md)）。
 最短手数を保証する実装であるKomoringHeights、rshogi、およびfmcsは、上限を縮めて探索し直す反復で最短を決める。
 やねうら王の`Mate::Dfpn`とtanuki-詰将棋エンジン、およびoslmateは、最短手数を保証する反復を持たない。
-Stockfish、Fairy-Stockfish、中将棋エンジンHaChu、ならびに対局ツールのcutechess-cliとfastchessには、USIの`go mate`に相当するdf-pnソルバがない（[最短手数と余詰の調査メモ](../research/mate-shortest-and-cook-prior-art.md)）。
+Stockfish、Fairy-Stockfish、中将棋エンジンHaChu、ならびに対局ツールのcutechess-cliとfastchessには、USIの`go mate`に相当するdf-pnソルバがない（[最短手数と余詰の調査メモ](../../research/mate-shortest-and-cook-prior-art.md)）。
 千手を超える作品で「最短手数より短い上限では詰まない」ことまで機械的に示した記録は、調査した先行実装と文献にはなかった。
 
 ## 各論
 
-各論で使う規則の用語は[規則書](../rules/chu-shogi.md)が定める。
+各論で使う規則の用語は[規則書](../../rules/chu-shogi.md)が定める。
 王駒は王将、玉将、および太子であり、最後の1枚を取られた側が負ける。
 反復規則は、同じ局面が繰り返されたときの扱いを決める。
 `R1`は4回目の出現で攻撃を続けた側の負けまたは引き分けとし、`R2`は同じ局面の再現を、`R3`は4回目の出現を禁じる。
@@ -150,7 +157,7 @@ Stockfish、Fairy-Stockfish、中将棋エンジンHaChu、ならびに対局ツ
 元の開始局面より前に履歴がない対局では、工程2の照会はこの条件を満たし、工程3と工程4の内部の照会は満たさない。
 
 **戻り枝の短絡。**
-[不詰の戻り枝のADR](../adr/close-back-edges-in-r1-root-only-disproof-verification-with-return-depth-bounds.md)が上限なしの検証に定めた条件を、そのまま上限つきの検証に使う。
+[不詰の戻り枝のADR](../../adr/archive/close-back-edges-in-r1-root-only-disproof-verification-with-return-depth-bounds.md)が上限なしの検証に定めた条件を、そのまま上限つきの検証に使う。
 すなわち、ある手を審判で1手指したとき、次の4条件をすべて満たせば、その先を再生せず通過とする。
 対局が継続していること、現在の深さが`max_ply`未満であること、積んである枠の中に指した先と局面全体が一致する枠があること、および指した先と64ビットの探索キーだけが一致して局面が異なる枠（キー衝突枠）が積まれていないことである。
 この扱いが健全である理由は同ADRと同じである。
@@ -186,7 +193,7 @@ Stockfish、Fairy-Stockfish、中将棋エンジンHaChu、ならびに対局ツ
 工程2の最後の検証は、続く工程3が本手順の復元に使う受け方の応手の列を、根から1本の経路に沿って記録する。
 この記録中の経路の上では、その先の応手が記録されなくなるのを避けるため、下界表の再利用を行わない。
 その経路上の手が短絡で通過した場合は、通常の通過と同じく列を切り詰めて通過した手を記録し、その先の記録を終える。
-列が途中で終わった場合の復元は、[本手順復元の応手再利用のADR](../adr/reuse-defending-replies-recorded-during-bounded-disproof-verification-when-restoring-principal-mate-lines.md)が定める既存の経路（その手番での不詰の照会）を通る。
+列が途中で終わった場合の復元は、[本手順復元の応手再利用のADR](../../adr/reuse-defending-replies-recorded-during-bounded-disproof-verification-when-restoring-principal-mate-lines.md)が定める既存の経路（その手番での不詰の照会）を通る。
 
 **下界表の形式と寿命。**
 下界表は、局面の完全一致で引く表であり、探索キー、盤面、手番、先獅子の状態、成りの保留、および保証残り手数を持つ。
@@ -264,7 +271,7 @@ Stockfish、Fairy-Stockfish、中将棋エンジンHaChu、ならびに対局ツ
 現行の統括は、工程1から工程2へ移るときに置換表の世代を進め、工程1の値をすべて捨てる。
 工程1の探索核の値は上限なしの探索の近似を含むため、値を捨てるこの動作は保つ。
 そのうえで、反復規則が`R1`で元の開始局面より前に履歴がない場合に限り、工程1の検証を通過した直後に、検証器の`ReuseTable`が持つ詰みの記録（局面と、その局面から詰みまでの手数の上界）を、新しい世代の置換表の確定スロットへ上界として書く。
-`ReuseTable`の記録は、[検証器と上界手順のADR](../adr/verify-mate-trees-in-height-order-and-collect-escaping-preferred-upper-bound-lines-with-r1-subtree-reuse.md)が定める条件により、経路によらず成り立つ部分木だけである。
+`ReuseTable`の記録は、[検証器と上界手順のADR](../../adr/verify-mate-trees-in-height-order-and-collect-escaping-preferred-upper-bound-lines-with-r1-subtree-reuse.md)が定める条件により、経路によらず成り立つ部分木だけである。
 書いた上界は探索核の候補として使い、検証器はそれを根拠に再生を省かない。
 工程2の中では置換表の世代を進めないので、ある上限の探索で得た上界と下界は、次の上限の探索でそのまま使える。
 
@@ -272,7 +279,7 @@ Stockfish、Fairy-Stockfish、中将棋エンジンHaChu、ならびに対局ツ
 
 現行の検証器は、1手降りるたびに枠ごとに`Game`を複製する。
 `Game`は反復の履歴と、開始局面からの反復キーの列を持つので、深さ`d`の枠の複製は`d`に比例する大きさになり、積んである枠の合計は深さの2乗に比例する。
-「摩天楼」の目標`any`を1つ前の試作ビルドで実行した測定では、所要21.8秒のうち検証が4.9秒を占める（[長編向け試作の監査報告](../audits/mate-search-long-mates-2026-12-14.md)）。
+「摩天楼」の目標`any`を1つ前の試作ビルドで実行した測定では、所要21.8秒のうち検証が4.9秒を占める（[長編向け試作の監査報告](../../audits/mate-search-long-mates-2026-12-14.md)）。
 複製がこの時間と最大常駐メモリのどれだけを占めるかは測っていないため、フェーズ0で測ってから採否を決める。
 
 採る場合は、`minase-core`の`Game`に次の公開APIを加える。
@@ -300,7 +307,7 @@ Stockfish、Fairy-Stockfish、中将棋エンジンHaChu、ならびに対局ツ
 公開の`Searcher::is_prepared()`の意味は変えない。
 `go mate`の後に通常の`go`が送られたときは、αβ探索の既存の遅延確保が通常置換表を確保し直す。
 この変更により、通常探索で溜めた置換表の内容は`go mate`で失われ、置換表の状態を表示するminase独自の診断コマンド`tt`は、確保し直すまで未確保のエラーを返す。
-この2点は[USIの独自拡張](../guides/usi-extensions.md)に記す。
+この2点は[USIの独自拡張](../../guides/usi-extensions.md)に記す。
 MCTSは`USI_Hash`に応じた探索木を対局の間保持しており、本書はこれを変えない。
 WebAssemblyで動くブラウザ向けの`LocalUsiSession`は、線形メモリが一度広がると縮まないため、解放しても確保済みの領域は減らない。
 その公開rustdocには、`go mate`が詰み探索の置換表、`ReuseTable`、および下界表の合計を要することを記す。
@@ -312,7 +319,7 @@ WebAssemblyで動くブラウザ向けの`LocalUsiSession`は、線形メモリ�
 ## 実装フェーズ
 
 フェーズは番号の順に進め、1フェーズずつ検証とコミットを終えてから次へ進む。
-追加または変更したテストは、対応する判定を一時的に壊してテストが失敗することを確かめてから元へ戻す（[回帰テストの検出力の教訓](../lessons/confirm-regression-test-fails-without-fix.md)）。
+追加または変更したテストは、対応する判定を一時的に壊してテストが失敗することを確かめてから元へ戻す（[回帰テストの検出力の教訓](../../lessons/confirm-regression-test-fails-without-fix.md)）。
 測定条件の名前（条件S、条件Mなど）は「検証」節の表で定める。
 
 ### フェーズ0　使い捨ての試作による方式の選択と実測
@@ -373,15 +380,15 @@ WebAssemblyで動くブラウザ向けの`LocalUsiSession`は、線形メモリ�
 
 ### フェーズ5　文書の整備、最終測定、および凍結
 
-公開APIの英語rustdocと[USIの独自拡張](../guides/usi-extensions.md)を改め、置き換える5本のADRを`docs/adr/archive/`へ移して後継のADRを作る。
-最終ビルドで全部の測定条件を実行して測定記録を`docs/measurements/mate-search-shortest-scaling/`に書き、本書を`docs/plans/archived/`へ移して凍結し、[ROADMAP.md](../ROADMAP.md)を更新する。
+公開APIの英語rustdocと[USIの独自拡張](../../guides/usi-extensions.md)を改め、置き換える5本のADRを`docs/adr/archive/`へ移して後継のADRを作る。
+最終ビルドで全部の測定条件を実行して測定記録を`docs/measurements/mate-search-shortest-scaling/`に書き、本書を`docs/plans/archived/`へ移して凍結し、[ROADMAP.md](../../ROADMAP.md)を更新する。
 コミットの種別は`docs`とする。
 
 ## 検証
 
 ### テスト
 
-テストは[テストの手引き](../guides/testing-minase-rules.md)に従い、判断がある処理の段ごとに、その段に要る最小の資源だけを用意して検査する。
+テストは[テストの手引き](../../guides/testing-minase-rules.md)に従い、判断がある処理の段ごとに、その段に要る最小の資源だけを用意して検査する。
 どの段のテストも子プロセスを起動せず、作品の局面をコードに埋め込まず、既定の256 MiBの表を確保しない。
 
 - **審判の可逆進行の段**（`Game`と`Position`だけを使う）：通常の移動、2段階の移動、成りの保留の発生と失効、駒枯れの猶予の発生、および詰みによる終局について、1手進めた直後の状態（合法手と終局の結果）が規則から導いた期待値と一致することと、戻した後に`Game::same_state`が着手前と一致することを別々に検査する。反復は規則ごとに、`R1`の4回目の出現の裁定、`R2`の2回目の出現の禁止、および`R3`の4回目の出現の禁止について、進めた直後と、戻してから別の手を指した後の両方を検査する。不合法手の拒否で状態が変わらないこと、手数が食い違う`GameUndo`を渡した呼び出しがパニックすること、および固定シードのランダムな合法手列を進めて逆順に戻すと各段の状態が一致することも検査する。
@@ -397,7 +404,7 @@ WebAssemblyで動くブラウザ向けの`LocalUsiSession`は、線形メモリ�
 ### 測定
 
 測定は、基準ビルドと最終ビルドを同じ測定機（Intel Core Ultra 7 265KF、メモリ31 GiB）で測って比べる。
-既存の11条件は、[直前の最終測定記録](../measurements/mate-search-any-upper-bound-line/mate-search-any-upper-bound-line-final.md)と入力、目標、置換表の容量、打ち切り、およびコアの固定を同じにする。
+既存の11条件は、[直前の最終測定記録](../../measurements/mate-search-any-upper-bound-line/mate-search-any-upper-bound-line-final.md)と入力、目標、置換表の容量、打ち切り、およびコアの固定を同じにする。
 これに長編の最短手数を測る2条件を加える。
 
 | 条件 | 入力 | 目標 | 置換表 | 打ち切り |
@@ -419,13 +426,13 @@ WebAssemblyで動くブラウザ向けの`LocalUsiSession`は、線形メモリ�
 条件Sと条件MSは、負荷のない状態で性能コア1個に固定し、`/usr/bin/time -v`で最大常駐メモリを記録する。
 条件MSの置換表4,096 MiBでは、`ReuseTable`（256 MiB）と下界表（1,024 MiBまたは2,048 MiB）を合わせた詰み探索の確保量は5,376 MiBまたは6,400 MiBになる。
 全部の条件で、返された詰み手順と余詰手順を別プロセスの審判で先頭から再生し、最終手の直前まで対局が継続し、最終手で攻め方の勝ちになることを確かめる。
-あわせて、[直前の設計書](archived/mate-search-any-upper-bound-line.md)が定めた末尾の王手回避の検査で違反がないことを確かめる。
+あわせて、[直前の設計書](mate-search-any-upper-bound-line.md)が定めた末尾の王手回避の検査で違反がないことを確かめる。
 
 ## 完了条件
 
 次のすべてを満たしたときに完了とする。
 
-1. `CONTRIBUTING.md`と[テストの手引き](../guides/testing-minase-rules.md)の「マージ前の検査」節が定める検査がすべて通る。
+1. `CONTRIBUTING.md`と[テストの手引き](../../guides/testing-minase-rules.md)の「マージ前の検査」節が定める検査がすべて通る。
 2. 全13条件の全試行で、検証の矛盾、エンジンの異常終了、別プロセスの審判による再生の失敗、および末尾の王手回避の違反がいずれも0件である。
 3. 全13条件で、基準ビルドと最終ビルドの両方が結論を確定した問題の詰みと不詰の結論および最短手数が食い違わない。両ビルドの本手順が同じで、両方が余詰検査を完了した問題では、余詰の有無も食い違わない。本手順が異なる問題の余詰の有無は、本手順ごとに決まる値なので比べない。
 4. 訪問数を固定した条件（条件V、条件N、条件A、条件C、条件C2、条件L、条件M）で、基準ビルドが確定した問題ごとの結論（詰みまたは不詰）、最短手数の確定と本手順の復元、および余詰検査の完了を、最終ビルドが1件も失わない。
@@ -434,20 +441,20 @@ WebAssemblyで動くブラウザ向けの`LocalUsiSession`は、線形メモリ�
 7. 条件Mで、最短手数と本手順を確定する問題が120問以上ある。
 8. 条件NSで、フェーズ0の試作が最短手数を確定して本手順を復元した作品のすべてについて、最終ビルドが同じ最短手数を確定して本手順を復元する。その作品数は基準ビルドより1作品以上多い。
 9. 条件MSで、最終ビルドの到達段階がフェーズ0の試作と同じかそれより先であり、返す上界が試作の上界以下かつ3,257手以上である。最短手数を確定した場合、その手数は3,257手である。フェーズ0の試作が工程1の詰みも得られなかった場合の比較の条件は、利用者が実装へ進むと決める時点で定める。
-10. 公開APIの英語rustdocと[USIの独自拡張](../guides/usi-extensions.md)が改められ、置き換える5本のADRが`docs/adr/archive/`へ移されて後継のADRが作られ、測定記録が書かれ、本書が`docs/plans/archived/`へ移され、`python3 scripts/ci/check_doc_links.py`が通る。
+10. 公開APIの英語rustdocと[USIの独自拡張](../../guides/usi-extensions.md)が改められ、置き換える5本のADRが`docs/adr/archive/`へ移されて後継のADRが作られ、測定記録が書かれ、本書が`docs/plans/archived/`へ移され、`python3 scripts/ci/check_doc_links.py`が通る。
 
 「摩天楼」の最短手数を確定できないまま上の条件を満たした場合は、状態を「完了（一部不採用）」とし、到達した段階と未達の原因を「状態」節に記す。
 フェーズ1またはフェーズ2を行わなかった場合も、同じく一部不採用として、その判定に使った測定を記す。
 
 ## 参考資料
 
-- [中将棋統合競技規則案　第17版](../rules/chu-shogi.md)第8条、第21条、および第31条：王駒、詰みの判定、および反復規則`R1`から`R3`の定義。
-- [minaseの詰み探索が長手数の詰め中将棋で最短の手順を得られない原因の調査](../audits/mate-search-long-ply-2026-12-13.md)：上限つき不詰の検証での再生の重複と、反復の下への集中の計数。
-- [詰み探索の最短手数の確定と余詰の検査に向けた試作と標本37問の測定](../audits/mate-search-shortest-and-cooks-2026-12-12.md)：既出の枠の下で登録しない再利用の試作結果。
-- [数千手の詰め中将棋に向けた詰み探索の試作、ハッシュ関数の比較、および長編集合での確認](../audits/mate-search-long-mates-2026-12-14.md)：長編集合7作品と、「摩天楼」の`go mate`の所要時間の内訳および最大常駐メモリ。
-- [「詰み探索の既定の目標と上界の手順における受け方の応手選択の改良」の最終測定](../measurements/mate-search-any-upper-bound-line/mate-search-any-upper-bound-line-final.md)：既存の11条件の定義と基準の値。
-- [詰中将棋「摩天楼」（3,257手詰）の公開検証プログラムと証明主張の調査](../research/matenro-3257-proof-verification.md)：最短手数3,257手の証明書の構成と検査の記録。
-- [詰み探索（df-pn）の先行研究と既存実装の調査](../research/mate-search-prior-art.md)と[付録「既存実装」](../research/mate-search-prior-art/implementations.md)：KomoringHeights（コミット`f1627f48`）、やねうら王とtanuki-詰将棋エンジン（コミット`c1b80eaa`）、shtsume（コミット`c48a8fa9`）、およびoslmate（コミット`ed13b2de`）の置換表と反復の扱い。
-- [最短の詰み手数の確定と余詰の検索に関する先行実装と規約の調査](../research/mate-shortest-and-cook-prior-art.md)：KomoringHeights、rshogi（コミット`92edb02`）、fmcs（0.03.003）、tanuki-詰将棋エンジン（コミット`360caa07`）、Stockfish（タグ`sf_19`）、Fairy-Stockfish（コミット`47794413`）、HaChu（コミット`822d5121`）、cutechess-cli（v1.5.1）、およびfastchess（v1.8.3-alpha）の調査結果。
+- [中将棋統合競技規則案　第17版](../../rules/chu-shogi.md)第8条、第21条、および第31条：王駒、詰みの判定、および反復規則`R1`から`R3`の定義。
+- [minaseの詰み探索が長手数の詰め中将棋で最短の手順を得られない原因の調査](../../audits/mate-search-long-ply-2026-12-13.md)：上限つき不詰の検証での再生の重複と、反復の下への集中の計数。
+- [詰み探索の最短手数の確定と余詰の検査に向けた試作と標本37問の測定](../../audits/mate-search-shortest-and-cooks-2026-12-12.md)：既出の枠の下で登録しない再利用の試作結果。
+- [数千手の詰め中将棋に向けた詰み探索の試作、ハッシュ関数の比較、および長編集合での確認](../../audits/mate-search-long-mates-2026-12-14.md)：長編集合7作品と、「摩天楼」の`go mate`の所要時間の内訳および最大常駐メモリ。
+- [「詰み探索の既定の目標と上界の手順における受け方の応手選択の改良」の最終測定](../../measurements/mate-search-any-upper-bound-line/mate-search-any-upper-bound-line-final.md)：既存の11条件の定義と基準の値。
+- [詰中将棋「摩天楼」（3,257手詰）の公開検証プログラムと証明主張の調査](../../research/matenro-3257-proof-verification.md)：最短手数3,257手の証明書の構成と検査の記録。
+- [詰み探索（df-pn）の先行研究と既存実装の調査](../../research/mate-search-prior-art.md)と[付録「既存実装」](../../research/mate-search-prior-art/implementations.md)：KomoringHeights（コミット`f1627f48`）、やねうら王とtanuki-詰将棋エンジン（コミット`c1b80eaa`）、shtsume（コミット`c48a8fa9`）、およびoslmate（コミット`ed13b2de`）の置換表と反復の扱い。
+- [最短の詰み手数の確定と余詰の検索に関する先行実装と規約の調査](../../research/mate-shortest-and-cook-prior-art.md)：KomoringHeights、rshogi（コミット`92edb02`）、fmcs（0.03.003）、tanuki-詰将棋エンジン（コミット`360caa07`）、Stockfish（タグ`sf_19`）、Fairy-Stockfish（コミット`47794413`）、HaChu（コミット`822d5121`）、cutechess-cli（v1.5.1）、およびfastchess（v1.8.3-alpha）の調査結果。
 - A. Nagai, H. Imai, "Proof for the Equivalence between Some Best-First Algorithms and Depth-First Algorithms for AND/OR Trees," IEICE Transactions on Information and Systems, Vol. E85-D, No. 10, pp. 1645–1653, 2002：df-pnの原典。
 - A. Kishimoto, M. Müller, "A General Solution to the Graph History Interaction Problem," AAAI-04, pp. 644–649, 2004：反復を含むグラフの探索で置換表の値が経路に依存する問題の原典。
