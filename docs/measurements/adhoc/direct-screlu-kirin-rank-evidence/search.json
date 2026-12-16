@@ -1,0 +1,15 @@
+{
+  "time": "2026-12-15 10:07:26 UTC",
+  "diagnosis": "Ablation after attribution at 190 cases (187 retained by corrected evaluation, 26 by the trial adjustment at rank 1), before obtaining search results, historical support or playing the variant. No changes to the fixed-size tests of other boards. No tuning or training.",
+  "source": "d7a1edb63e8acab062eb24cc52fb137a610ffc8a94243c7a75f42c89e13f5451",
+  "variant": "7eb6bfb730f8107142cfaa49289344edc95e1899cadca4eb866f3450fc7c3d06",
+  "engine": "9275575114332847564f57fbd2fe643dfe6b61b5",
+  "records": "737983a6acde05f1e16157d49397cc964161bdf4df567d2d553c147993c20b59",
+  "nodes": [
+    20000,
+    80000
+  ],
+  "rules": "L1,L2,P0,P3,R1,E1,E3",
+  "checks": "Use all 190 independent histories in turns.jsonl. From the position immediately before the retreat, compare the single principal variation first move, resetting all search histories for each engine on each independent search, 32 MiB and one thread. Count the specific retreat, other initial kirin moves (including those to rank four), the prescribed alternative and unrelated moves. These are selected observations where the reference played the retreat in a real game, not an unconditional estimate.",
+  "continuation": "Run at most one new 200-pair head-to-head diagnosis only if the specific retreat frequency is reduced at both node limits. Use historical support and the 80000 node branches separately to assess the rationale. Do not infer playing strength from first move counts."
+}
