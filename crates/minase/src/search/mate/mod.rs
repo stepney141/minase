@@ -41,9 +41,15 @@
 //! The core uses depth-first proof-number search. Verification checks proofs and disproofs
 //! against the game's rules and history. With repetition rule R1, it can reuse verified
 //! subtrees within the repetition bounds. Under R1 with no history before the root,
-//! unbounded disproof verification can close branches that return to an ancestor position
-//! on the current path, and unbounded proof verification skips known attacking moves
-//! that return to an ongoing ancestor position on that path.
+//! disproof verification can close branches that return to an ancestor position on the
+//! current path. This applies to both unbounded disproofs and bounded disproofs in the
+//! shortest-length stage, which also records and reuses verified lower bounds.
+//! Unbounded proof verification under the same repetition and history conditions skips
+//! known attacking moves that return to an ongoing ancestor position on the current path.
+//! The core's transposition table keeps solved bounds by position and working estimates
+//! by position and remaining plies. The shortest-length stage starts a new generation;
+//! under R1 without prior history it is seeded only with verified mate bounds. The
+//! verifier still checks claims from that table against the game's rules and history.
 //! The core, verification, and any re-searches share one visit budget.
 //!
 //! # Example
@@ -94,16 +100,18 @@
 
 // Design decisions:
 // docs/adr/solve-check-only-mates-up-to-two-defending-royals-by-df-pn-with-threshold-margins.md
-// docs/adr/look-up-mate-core-path-repetitions-in-an-identity-hashed-table.md
-// docs/adr/use-a-four-way-16-byte-generational-mate-transposition-table-with-subtree-heights-and-14-bit-remaining-plies.md
+// docs/adr/track-first-occurrence-depths-in-the-mate-core-path-table-and-store-disproofs-whose-cycles-close-at-or-below-the-node.md
+// docs/adr/keep-mate-upper-and-lower-bounds-in-one-solved-slot-per-position-and-work-estimates-by-remaining-plies-in-a-four-way-16-byte-table.md
 // docs/adr/verify-mate-trees-in-height-order-and-collect-escaping-preferred-upper-bound-lines-with-r1-subtree-reuse.md
-// docs/adr/close-back-edges-in-r1-root-only-disproof-verification-with-return-depth-bounds.md
+// docs/adr/close-back-edges-in-r1-root-only-disproof-verification-and-reuse-verified-lower-bounds-in-bounded-verification.md
 // docs/adr/skip-returning-known-proof-candidates-in-r1-root-only-unbounded-proof-verification.md
 // docs/adr/expose-iterative-mate-search-up-to-8192-plies-across-native-and-wasm-usi-behind-isready.md
-// docs/adr/determine-shortest-mate-and-cooks-with-bounded-dual-key-df-pn-and-verified-stepwise-restoration.md
+// docs/adr/determine-shortest-mate-and-cooks-with-bounded-df-pn-over-per-position-bounds-verified-upper-bound-handoff-and-stepwise-restoration.md
 // docs/adr/reuse-defending-replies-recorded-during-bounded-disproof-verification-when-restoring-principal-mate-lines.md
 mod dfpn;
 mod error;
+mod lower_bound;
+mod packed;
 mod reuse;
 mod tt;
 mod verifier;
@@ -121,11 +129,12 @@ use crate::search::alphabeta::royal::captures_last_royal;
 
 use super::SearchClock;
 use dfpn::Dfpn;
+use lower_bound::LowerBoundTable;
 use reuse::ReuseTable;
 use tt::{Entry, Table};
 use verifier::{
-    Advice, Claim, DisproofLine, Research, Verification, VerifyClaim, VerifyRequest, Work,
-    priority, verify,
+    Advice, Claim, DisproofLine, Research, Verification, VerifyClaim, VerifyRequest, VerifyTables,
+    Work, priority, verify,
 };
 
 /// The largest ply limit accepted by the mate solver, counting moves by either side from the root.
@@ -476,8 +485,8 @@ impl MateStats {
         self.verifier_positions
     }
 
-    /// Returns the number of solved entries not stored because no writable slot
-    /// remained in their transposition-table set.
+    /// Returns the number of solved values not stored because all slots in their
+    /// transposition-table set held current-generation bounds for other positions.
     pub fn store_failures(&self) -> u64 {
         self.store_failures
     }
@@ -630,8 +639,8 @@ impl MateResult {
     }
 }
 
-/// A reusable mate solver with a transposition table and a separate table for reusing
-/// verified subtree results.
+/// A reusable mate solver with a transposition table and separate tables for reusing
+/// verified subtree results and bounded disproofs.
 ///
 /// Construct one solver per worker if solving positions in parallel. Each call starts a fresh
 /// search and does not reuse conclusions from earlier calls.
@@ -639,19 +648,28 @@ impl MateResult {
 pub struct MateSolver {
     table: Table,
     reuse: ReuseTable,
+    lower_bound: LowerBoundTable,
 }
 
 impl MateSolver {
-    /// Allocates the transposition table and a separate table for reusing verified results.
+    /// Allocates the transposition table and reserves storage for reusing verified results.
     ///
-    /// The transposition table holds the largest power-of-two number of 16-byte entries
-    /// that fits within `size_mib` MiB. The reuse table uses at most one sixteenth of the
-    /// transposition table's size in bytes, in addition to the requested capacity.
+    /// The transposition table holds the largest power-of-two number of 16-byte slots
+    /// that fits within `size_mib` MiB. Each four-slot set can hold solved bounds and
+    /// working estimates. In addition, the subtree reuse table (`ReuseTable`)
+    /// uses at most one sixteenth of the transposition table's size in bytes, and the
+    /// lower-bound table uses one quarter. Each generation's index is initialized on
+    /// its first insertion, during the stage that determines the shortest mate length.
+    ///
+    /// The lower-bound budget is split equally between two generations. Given `B` bytes
+    /// per generation, each holds at most `min(floor(B / 120), floor((B - 144) / 80))`
+    /// records (zero when `B < 144`). Each record uses 80 bytes for fixed fields and index
+    /// slots; the remaining bytes hold one byte per occupied square.
     ///
     /// # Errors
     ///
-    /// Returns [`MateSolverError`] if the size is zero, if conversion to bytes overflows, or if
-    /// storage for either table cannot be reserved.
+    /// Returns [`MateSolverError`] if the size is zero, if the byte count or a table index
+    /// cannot be represented, or if storage for any table cannot be reserved.
     ///
     /// ```
     /// use minase::search::mate::{MateSolver, MateSolverError};
@@ -664,9 +682,13 @@ impl MateSolver {
     }
 
     fn with_entry_count(count: usize) -> Result<Self, MateSolverError> {
+        let bytes = count
+            .checked_mul(size_of::<Entry>())
+            .ok_or(MateSolverError::SizeOverflow)?;
         Ok(Self {
             table: Table::new(count)?,
-            reuse: ReuseTable::with_budget((count * size_of::<tt::Entry>()) / 16)?,
+            reuse: ReuseTable::with_budget(bytes / 16)?,
+            lower_bound: LowerBoundTable::with_budget(bytes / 4)?,
         })
     }
 
@@ -879,6 +901,7 @@ impl MateSolver {
         if goal != MateGoal::Any
             && let Some(upper_bound) = result.upper_bound()
         {
+            adviser.enter_bounded_with_verified(game, &self.reuse, &mut work);
             let mut root_move = verified_root_move.expect("the verified root proof has a move");
             let query = InternalQuery {
                 game,
@@ -888,14 +911,18 @@ impl MateSolver {
                 prefer_escaping_reply: false,
                 disproof_line: None,
             };
-            match tighten_shortest(
+            self.lower_bound.clear();
+            let tightened = tighten_shortest(
                 query,
                 &mut result,
                 &mut root_move,
                 &mut self.reuse,
+                &mut self.lower_bound,
                 &mut work,
                 &mut adviser,
-            ) {
+            );
+            self.lower_bound.clear();
+            match tightened {
                 Ok((n, recorded)) => {
                     result.shortest = MateShortest::Exact(n);
                     result.main_line = match restore_line(
@@ -969,11 +996,12 @@ fn tighten_shortest(
     result: &mut MateResult,
     root_move: &mut Move,
     reuse: &mut ReuseTable,
+    lower_bound: &mut LowerBoundTable,
     work: &mut Work<'_, '_, '_>,
     adviser: &mut Dfpn<'_>,
 ) -> Result<(u32, Vec<Move>), MateReason> {
     while query.limit != 0 {
-        match query_bounded(
+        match query_internal(
             InternalQuery {
                 disproof_line: Some(DisproofLine {
                     root_attacker_move: Some(*root_move),
@@ -981,9 +1009,13 @@ fn tighten_shortest(
                 }),
                 ..query
             },
-            reuse,
+            VerifyTables {
+                reuse,
+                lower_bound: Some(lower_bound),
+            },
             work,
             adviser,
+            propose_bounded,
         ) {
             InternalAnswer::Mate {
                 first_move: Some(mv),
@@ -1049,7 +1081,7 @@ fn restore_line<A: Advice>(
                         disproof_line: None,
                         ..query
                     },
-                    reuse,
+                    &mut *reuse,
                     work,
                     advice,
                     &mut propose,
@@ -1090,7 +1122,7 @@ fn restore_line<A: Advice>(
                     }),
                     ..query
                 },
-                reuse,
+                &mut *reuse,
                 work,
                 advice,
                 &mut propose,
@@ -1349,9 +1381,9 @@ fn propose_bounded(
     Ok((claim, report.first_move, report.used_max_ply_cutoff()))
 }
 
-fn query_internal<A: Advice>(
+fn query_internal<'a, A: Advice>(
     query: InternalQuery<'_>,
-    reuse: &mut ReuseTable,
+    tables: impl Into<VerifyTables<'a>>,
     work: &mut Work<'_, '_, '_>,
     advice: &mut A,
     propose: impl FnOnce(
@@ -1408,7 +1440,7 @@ fn query_internal<A: Advice>(
         Err(reason) => return InternalAnswer::Unknown(reason),
     };
     let verification = verify(
-        reuse,
+        tables,
         VerifyRequest {
             game,
             attacker,

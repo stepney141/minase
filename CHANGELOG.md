@@ -1,3 +1,13 @@
+## v3.5.1 (2026-12-15)
+
+minase 3.5.1 fixes the mate lines returned by `go mate` and `MateSolver`: the default `MateGoal::Any` goal now collects and returns the verified proof tree's upper-bound line (and populates `MateResult::upper_bound_moves` and `MateResult::upper_bound`) instead of recording only each defending turn's first legal reply.
+When comparing equal-height defending replies in upper-bound lines and `ReuseTable` records, the verifier now prefers replies that do not allow all remaining royals to be captured in one move (check-escaping replies), eliminating premature check-ignoring lines on multi-thousand-ply problems such as the 3,257-ply "Matenro" (which now returns a 3,271-ply mating line in about 21.6 seconds under default settings).
+Alpha-beta search, PV-MCTS, and evaluation are unchanged, and the fixed-position `bench` gives the same search results as 3.5.0.
+### Bug fixes
+
+- **search:** Prefer escaping defender replies on equal proof heights
+- **search:** Return upper-bound mate lines for MateGoal::Any (**breaking**)
+
 ## v3.5.0 (2026-12-13)
 
 minase 3.5.0 extends mate search to multi-thousand-ply problems and speeds up principal-line restoration: `go mate` and `MateSolver` raise the maximum mate search depth from 256 to 8,192 plies, look up df-pn path repetitions in a hash table, skip known proof candidates that return to an ancestor position under root-only R1 unbounded proof verification, and make the 16-byte mate transposition table 4-way set-associative.

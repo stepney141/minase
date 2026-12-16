@@ -17,7 +17,7 @@
 
 本書は完了時点で凍結した記録であり、以後の変更を反映しない。現行の仕様はコードのコメントに、設計判断は[docs/adr/](../../adr/README.md)にある。
 
-状態は完了（採用）である。2026年12月13日に起案し、2026年12月14日に着手して同日にフェーズ0からフェーズ5までを終え、定めた変更をすべて取り入れた。後述のフェーズ0の[試作の監査報告](../../audits/mate-search-long-mates-2026-12-14.md)で、300手超の7作品からなる長編集合の作成と、キーをそのまま使う反復判定用のハッシュ表の採用を確認した後、各フェーズを順に実装し、[最終測定記録](../../measurements/mate-search-long-mates/mate-search-long-mates-final.md)ですべての完了条件を満たしたことを確かめた。具体的には、3,257手詰の「摩天楼」を`go mate 60000`（既定設定）の最初の連続3試行すべてにおいて約21.4〜21.7秒（訪問数4,814,153）で検証まで終えて解いた。訪問数上限1,000万の測定（後述の条件V）でも、置換表256 MiB、64 MiB、および16 MiBの3つの容量すべてで検証済みの詰みを返し、300手超の長編集合7作品でもフェーズ0で作った試作2と同じ5作品の詰みを確定した。さらに、既存の作品集と固定局面集を使うすべての測定条件（後述の条件A、B、C、D、C2、L、M、およびT）で従来の結論を1件も失わず、延べ3,087回の実行すべてで検証の矛盾と審判による手順再生の失敗は0件だった。本書の変更に伴う設計判断は4本のADR（[探索核の経路表](../../adr/look-up-mate-core-path-repetitions-in-an-identity-hashed-table.md)、[上限8,192手の公開APIとUSI](../../adr/expose-iterative-mate-search-up-to-8192-plies-across-native-and-wasm-usi-behind-isready.md)、[反復規則R1・上限なし詰み検証での戻る既知候補の見送り](../../adr/skip-returning-known-proof-candidates-in-r1-root-only-unbounded-proof-verification.md)、[4連想16バイト専用置換表](../../adr/use-a-four-way-16-byte-generational-mate-transposition-table-with-subtree-heights-and-14-bit-remaining-plies.md)）へ、利用者から見た動作の説明は[USIの独自拡張](../../guides/usi-extensions.md)へ、公開APIの契約は`minase::search::mate`の英語rustdocへ移した。
+状態は完了（採用）である。2026年12月13日に起案し、2026年12月14日に着手して同日にフェーズ0からフェーズ5までを終え、定めた変更をすべて取り入れた。後述のフェーズ0の[試作の監査報告](../../audits/mate-search-long-mates-2026-12-14.md)で、300手超の7作品からなる長編集合の作成と、キーをそのまま使う反復判定用のハッシュ表の採用を確認した後、各フェーズを順に実装し、[最終測定記録](../../measurements/mate-search-long-mates/mate-search-long-mates-final.md)ですべての完了条件を満たしたことを確かめた。具体的には、3,257手詰の「摩天楼」を`go mate 60000`（既定設定）の最初の連続3試行すべてにおいて約21.4〜21.7秒（訪問数4,814,153）で検証まで終えて解いた。訪問数上限1,000万の測定（後述の条件V）でも、置換表256 MiB、64 MiB、および16 MiBの3つの容量すべてで検証済みの詰みを返し、300手超の長編集合7作品でもフェーズ0で作った試作2と同じ5作品の詰みを確定した。さらに、既存の作品集と固定局面集を使うすべての測定条件（後述の条件A、B、C、D、C2、L、M、およびT）で従来の結論を1件も失わず、延べ3,087回の実行すべてで検証の矛盾と審判による手順再生の失敗は0件だった。本書の変更に伴う設計判断は4本のADR（[探索核の経路表](../../adr/archive/look-up-mate-core-path-repetitions-in-an-identity-hashed-table.md)、[上限8,192手の公開APIとUSI](../../adr/expose-iterative-mate-search-up-to-8192-plies-across-native-and-wasm-usi-behind-isready.md)、[反復規則R1・上限なし詰み検証での戻る既知候補の見送り](../../adr/skip-returning-known-proof-candidates-in-r1-root-only-unbounded-proof-verification.md)、[4連想16バイト専用置換表](../../adr/archive/use-a-four-way-16-byte-generational-mate-transposition-table-with-subtree-heights-and-14-bit-remaining-plies.md)）へ、利用者から見た動作の説明は[USIの独自拡張](../../guides/usi-extensions.md)へ、公開APIの契約は`minase::search::mate`の英語rustdocへ移した。
 
 ## 目的
 
@@ -174,7 +174,7 @@
 
 この検証の攻め方の手番で、検証器が既知の候補を審判で1手指した結果、対局が続いており、指した先の局面が検証器のスタック上のどれかの枠の局面と完全に一致する場合、検証器はその候補に降りない。
 完全な一致は、盤面、手番、および次の合法手に影響する状態（獅子の捕獲の制限と、成りの保留）がすべて等しいことである。
-照合は、審判が指した先の局面を既出と判定したときにだけ行い、不詰の検証が経路上の局面へ戻る応手を閉じるときの照合（[戻る枝のADR](../../adr/close-back-edges-in-r1-root-only-disproof-verification-with-return-depth-bounds.md)）と同じ処理を使う。
+照合は、審判が指した先の局面を既出と判定したときにだけ行い、不詰の検証が経路上の局面へ戻る応手を閉じるときの照合（[戻る枝のADR](../../adr/archive/close-back-edges-in-r1-root-only-disproof-verification-with-return-depth-bounds.md)）と同じ処理を使う。
 1手指した時点で審判が終局を裁定した場合は、現行と同じくその裁定を使う。
 降りなかった候補は、棄却にも通過にも数えず、その局面には「確かめていない候補がある」という印を付ける。
 その局面で、残りの既知の候補、再探索、および残りの手の確認が、現行と同じ順に進む。

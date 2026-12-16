@@ -1,0 +1,527 @@
+{
+  "criterion_2_health": {
+    "base": {
+      "s": {
+        "records": 3,
+        "contradictions": 0,
+        "abnormal_errors": [],
+        "replay_failures": [],
+        "trailing_escape_violations": [],
+        "passed": true
+      },
+      "v": {
+        "records": 3,
+        "contradictions": 0,
+        "abnormal_errors": [],
+        "replay_failures": [],
+        "trailing_escape_violations": [],
+        "passed": true
+      },
+      "n": {
+        "records": 7,
+        "contradictions": 0,
+        "abnormal_errors": [],
+        "replay_failures": [],
+        "trailing_escape_violations": [],
+        "passed": true
+      },
+      "a": {
+        "records": 150,
+        "contradictions": 0,
+        "abnormal_errors": [],
+        "replay_failures": [],
+        "trailing_escape_violations": [],
+        "passed": true
+      },
+      "b": {
+        "records": 144,
+        "contradictions": 0,
+        "abnormal_errors": [],
+        "replay_failures": [],
+        "trailing_escape_violations": [],
+        "passed": true
+      },
+      "c": {
+        "records": 676,
+        "contradictions": 0,
+        "abnormal_errors": [],
+        "replay_failures": [],
+        "trailing_escape_violations": [],
+        "passed": true
+      },
+      "d": {
+        "records": 144,
+        "contradictions": 0,
+        "abnormal_errors": [],
+        "replay_failures": [],
+        "trailing_escape_violations": [],
+        "passed": true
+      },
+      "c2": {
+        "records": 338,
+        "contradictions": 0,
+        "abnormal_errors": [],
+        "replay_failures": [],
+        "trailing_escape_violations": [],
+        "passed": true
+      },
+      "l": {
+        "records": 5,
+        "contradictions": 0,
+        "abnormal_errors": [],
+        "replay_failures": [],
+        "trailing_escape_violations": [],
+        "passed": true
+      },
+      "m": {
+        "records": 121,
+        "contradictions": 0,
+        "abnormal_errors": [],
+        "replay_failures": [],
+        "trailing_escape_violations": [],
+        "passed": true
+      },
+      "t": {
+        "records": 121,
+        "contradictions": 0,
+        "abnormal_errors": [],
+        "replay_failures": [],
+        "trailing_escape_violations": [],
+        "passed": true
+      },
+      "ns": {
+        "records": 7,
+        "contradictions": 0,
+        "abnormal_errors": [],
+        "replay_failures": [],
+        "trailing_escape_violations": [],
+        "passed": true
+      },
+      "ms": {
+        "records": 1,
+        "contradictions": 0,
+        "abnormal_errors": [],
+        "replay_failures": [],
+        "trailing_escape_violations": [],
+        "passed": true
+      }
+    },
+    "final": {
+      "s": {
+        "records": 3,
+        "contradictions": 0,
+        "abnormal_errors": [],
+        "replay_failures": [],
+        "trailing_escape_violations": [],
+        "passed": true
+      },
+      "v": {
+        "records": 3,
+        "contradictions": 0,
+        "abnormal_errors": [],
+        "replay_failures": [],
+        "trailing_escape_violations": [],
+        "passed": true
+      },
+      "n": {
+        "records": 7,
+        "contradictions": 0,
+        "abnormal_errors": [],
+        "replay_failures": [],
+        "trailing_escape_violations": [],
+        "passed": true
+      },
+      "a": {
+        "records": 150,
+        "contradictions": 0,
+        "abnormal_errors": [],
+        "replay_failures": [],
+        "trailing_escape_violations": [],
+        "passed": true
+      },
+      "b": {
+        "records": 144,
+        "contradictions": 0,
+        "abnormal_errors": [],
+        "replay_failures": [],
+        "trailing_escape_violations": [],
+        "passed": true
+      },
+      "c": {
+        "records": 676,
+        "contradictions": 0,
+        "abnormal_errors": [],
+        "replay_failures": [],
+        "trailing_escape_violations": [],
+        "passed": true
+      },
+      "d": {
+        "records": 144,
+        "contradictions": 0,
+        "abnormal_errors": [],
+        "replay_failures": [],
+        "trailing_escape_violations": [],
+        "passed": true
+      },
+      "c2": {
+        "records": 338,
+        "contradictions": 0,
+        "abnormal_errors": [],
+        "replay_failures": [],
+        "trailing_escape_violations": [],
+        "passed": true
+      },
+      "l": {
+        "records": 5,
+        "contradictions": 0,
+        "abnormal_errors": [],
+        "replay_failures": [],
+        "trailing_escape_violations": [],
+        "passed": true
+      },
+      "m": {
+        "records": 121,
+        "contradictions": 0,
+        "abnormal_errors": [],
+        "replay_failures": [],
+        "trailing_escape_violations": [],
+        "passed": true
+      },
+      "t": {
+        "records": 121,
+        "contradictions": 0,
+        "abnormal_errors": [],
+        "replay_failures": [],
+        "trailing_escape_violations": [],
+        "passed": true
+      },
+      "ns": {
+        "records": 7,
+        "contradictions": 0,
+        "abnormal_errors": [],
+        "replay_failures": [],
+        "trailing_escape_violations": [],
+        "passed": true
+      },
+      "ms": {
+        "records": 1,
+        "contradictions": 0,
+        "abnormal_errors": [],
+        "replay_failures": [],
+        "trailing_escape_violations": [],
+        "passed": true
+      }
+    }
+  },
+  "criterion_3_agreement": {
+    "s": {
+      "conclusion": [],
+      "shortest": [],
+      "cook_on_same_line": [],
+      "passed": true
+    },
+    "v": {
+      "conclusion": [],
+      "shortest": [],
+      "cook_on_same_line": [],
+      "passed": true
+    },
+    "n": {
+      "conclusion": [],
+      "shortest": [],
+      "cook_on_same_line": [],
+      "passed": true
+    },
+    "a": {
+      "conclusion": [],
+      "shortest": [],
+      "cook_on_same_line": [],
+      "passed": true
+    },
+    "b": {
+      "conclusion": [],
+      "shortest": [],
+      "cook_on_same_line": [],
+      "passed": true
+    },
+    "c": {
+      "conclusion": [],
+      "shortest": [],
+      "cook_on_same_line": [],
+      "passed": true
+    },
+    "d": {
+      "conclusion": [],
+      "shortest": [],
+      "cook_on_same_line": [],
+      "passed": true
+    },
+    "c2": {
+      "conclusion": [],
+      "shortest": [],
+      "cook_on_same_line": [],
+      "passed": true
+    },
+    "l": {
+      "conclusion": [],
+      "shortest": [],
+      "cook_on_same_line": [],
+      "passed": true
+    },
+    "m": {
+      "conclusion": [],
+      "shortest": [],
+      "cook_on_same_line": [],
+      "passed": true
+    },
+    "t": {
+      "conclusion": [],
+      "shortest": [],
+      "cook_on_same_line": [],
+      "passed": true
+    },
+    "ns": {
+      "conclusion": [],
+      "shortest": [],
+      "cook_on_same_line": [],
+      "passed": true
+    },
+    "ms": {
+      "conclusion": [],
+      "shortest": [],
+      "cook_on_same_line": [],
+      "passed": true
+    }
+  },
+  "criterion_4_visit_fixed": {
+    "v": {
+      "conclusion": [],
+      "shortest_and_line": [],
+      "cooks": [],
+      "base": {
+        "decided": 3,
+        "restored": 0,
+        "cooks_complete": 0
+      },
+      "cand": {
+        "decided": 3,
+        "restored": 0,
+        "cooks_complete": 0
+      },
+      "passed": true
+    },
+    "n": {
+      "conclusion": [],
+      "shortest_and_line": [],
+      "cooks": [],
+      "base": {
+        "decided": 5,
+        "restored": 0,
+        "cooks_complete": 0
+      },
+      "cand": {
+        "decided": 5,
+        "restored": 0,
+        "cooks_complete": 0
+      },
+      "passed": true
+    },
+    "a": {
+      "conclusion": [],
+      "shortest_and_line": [],
+      "cooks": [],
+      "base": {
+        "decided": 147,
+        "restored": 0,
+        "cooks_complete": 0
+      },
+      "cand": {
+        "decided": 147,
+        "restored": 0,
+        "cooks_complete": 0
+      },
+      "passed": true
+    },
+    "c": {
+      "conclusion": [],
+      "shortest_and_line": [],
+      "cooks": [],
+      "base": {
+        "decided": 656,
+        "restored": 0,
+        "cooks_complete": 0
+      },
+      "cand": {
+        "decided": 656,
+        "restored": 0,
+        "cooks_complete": 0
+      },
+      "passed": true
+    },
+    "c2": {
+      "conclusion": [],
+      "shortest_and_line": [],
+      "cooks": [],
+      "base": {
+        "decided": 328,
+        "restored": 220,
+        "cooks_complete": 0
+      },
+      "cand": {
+        "decided": 328,
+        "restored": 220,
+        "cooks_complete": 0
+      },
+      "passed": true
+    },
+    "l": {
+      "conclusion": [],
+      "shortest_and_line": [],
+      "cooks": [],
+      "base": {
+        "decided": 5,
+        "restored": 5,
+        "cooks_complete": 5
+      },
+      "cand": {
+        "decided": 5,
+        "restored": 5,
+        "cooks_complete": 5
+      },
+      "passed": true
+    },
+    "m": {
+      "conclusion": [],
+      "shortest_and_line": [],
+      "cooks": [],
+      "base": {
+        "decided": 121,
+        "restored": 119,
+        "cooks_complete": 119
+      },
+      "cand": {
+        "decided": 121,
+        "restored": 121,
+        "cooks_complete": 120
+      },
+      "passed": true
+    }
+  },
+  "criterion_5_timed": {
+    "b": {
+      "base_within_240s": 143,
+      "base_beyond_240s": [
+        "kh01@1024MiB (255.89s)"
+      ],
+      "lost": [],
+      "passed": true
+    },
+    "d": {
+      "base_within_240s": 142,
+      "base_beyond_240s": [],
+      "lost": [],
+      "passed": true
+    },
+    "t": {
+      "base_within_240s": {
+        "exists": 121,
+        "shortest": 120,
+        "main_line": 120,
+        "cooks": 119
+      },
+      "lost": {
+        "exists": [],
+        "shortest": [],
+        "main_line": [],
+        "cooks": []
+      },
+      "passed": true
+    }
+  },
+  "criterion_6_cond_s": {
+    "trials": [
+      {
+        "id": "trial_1",
+        "verified": "mate",
+        "replay_verified": true,
+        "total_s": 20.056741,
+        "max_rss_mib": 516.8828125
+      },
+      {
+        "id": "trial_2",
+        "verified": "mate",
+        "replay_verified": true,
+        "total_s": 20.067759,
+        "max_rss_mib": 517.03515625
+      },
+      {
+        "id": "trial_3",
+        "verified": "mate",
+        "replay_verified": true,
+        "total_s": 20.176531,
+        "max_rss_mib": 517.140625
+      }
+    ],
+    "base_max_rss_mib": 1030.47,
+    "cand_max_rss_mib": 517.14,
+    "rss_reduction_mib": 513.33,
+    "passed": true
+  },
+  "criterion_7_cond_m": {
+    "restored": 121,
+    "passed": true
+  },
+  "criterion_8_cond_ns": {
+    "base_restored": [
+      "tumechu70"
+    ],
+    "proto_restored": [
+      "tumechu10",
+      "tumechu70",
+      "tumechu90"
+    ],
+    "cand_restored": [
+      "tumechu10",
+      "tumechu70",
+      "tumechu90"
+    ],
+    "lost_from_proto": [],
+    "passed": true
+  },
+  "criterion_9_cond_ms": {
+    "proto": {
+      "stage": 1,
+      "plies": 3257,
+      "shortest": {
+        "status": "upper_bound",
+        "plies": 3257,
+        "line": "upper_bound",
+        "reason": "timeout"
+      }
+    },
+    "cand": {
+      "stage": 1,
+      "plies": 3257,
+      "shortest": {
+        "status": "upper_bound",
+        "plies": 3257,
+        "line": "upper_bound",
+        "reason": "timeout"
+      },
+      "visits": 307445760,
+      "max_rss_mib": 4459.75
+    },
+    "passed": true
+  },
+  "passed": {
+    "criterion_2": true,
+    "criterion_3": true,
+    "criterion_4": true,
+    "criterion_5": true,
+    "criterion_6": true,
+    "criterion_7": true,
+    "criterion_8": true,
+    "criterion_9": true
+  },
+  "all_passed": true
+}

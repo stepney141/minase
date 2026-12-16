@@ -2,7 +2,7 @@
 
 ## ステータス
 
-置き換え済み。決定日は2026年12月10日。[詰み探索の探索核は受け方の王駒が1枚または2枚の局面を対象とし、子へ渡す閾値に余裕を持たせたdf-pnで探索する](../solve-check-only-mates-up-to-two-defending-royals-by-df-pn-with-threshold-margins.md)、[詰み探索の検証器は確定値の手数の短い順に候補を試し、節点単位の1回の再探索と反復規則R1下での部分木の再利用を行う](verify-mate-trees-in-height-order-with-single-node-research-and-r1-subtree-reuse.md)、および[開始局面からの着手履歴を持たない反復規則R1の不詰の検証では、現在の経路上の局面へ戻る着手を閉じ、戻り先の深さで登録を制限する](../close-back-edges-in-r1-root-only-disproof-verification-with-return-depth-bounds.md)によって置き換えられた。
+置き換え済み。決定日は2026年12月10日。[詰み探索の探索核は受け方の王駒が1枚または2枚の局面を対象とし、子へ渡す閾値に余裕を持たせたdf-pnで探索する](../solve-check-only-mates-up-to-two-defending-royals-by-df-pn-with-threshold-margins.md)、[詰み探索の検証器は確定値の手数の短い順に候補を試し、節点単位の1回の再探索と反復規則R1下での部分木の再利用を行う](verify-mate-trees-in-height-order-with-single-node-research-and-r1-subtree-reuse.md)、および[開始局面からの着手履歴を持たない反復規則R1の不詰の検証では、現在の経路上の局面へ戻る着手を閉じ、戻り先の深さで登録を制限する](close-back-edges-in-r1-root-only-disproof-verification-with-return-depth-bounds.md)によって置き換えられた。
 
 ## コンテキスト
 

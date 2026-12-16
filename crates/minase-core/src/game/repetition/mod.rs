@@ -8,8 +8,8 @@ use crate::rules::RepetitionRule;
 use prohibition::{R2History, R3History};
 pub(crate) use prohibition::{repetition_is_forbidden, retain_repetition_allowed_moves};
 use r1::R1History;
-pub(crate) use r1::move_is_irreversible;
 pub use r1::move_was_attacking;
+pub(crate) use r1::{R1Undo, move_is_irreversible};
 
 // 根拠: chu-shogi.md 第24条第1項a〜d、第31条R2・R3の補充規定。
 /// Computes the position identity key used for repetition tracking under `rule`.
@@ -42,6 +42,22 @@ impl RepetitionHistory {
         match self {
             Self::R1(history) => Some(history.consecutive_attacking_moves()),
             Self::R2(_) | Self::R3(_) => None,
+        }
+    }
+
+    pub(super) fn r1_undo_state(&self) -> Option<R1Undo> {
+        match self {
+            Self::R1(history) => Some(history.undo_state()),
+            Self::R2(_) | Self::R3(_) => None,
+        }
+    }
+
+    pub(super) fn unrecord(&mut self, key: u64, r1: Option<R1Undo>) {
+        match (self, r1) {
+            (Self::R1(history), Some(undo)) => history.unrecord(key, undo),
+            (Self::R2(history), None) => history.unrecord(key),
+            (Self::R3(history), None) => history.unrecord(key),
+            _ => panic!("undo repetition rule mismatch"),
         }
     }
 

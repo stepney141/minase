@@ -29,7 +29,8 @@ pub(super) enum MateGoalOption {
     ShortestAndCooks,
 }
 
-/// Inputs for an accepted `go mate` request. The normal searcher stays in the session.
+/// Inputs for an accepted `go mate` request. The normal searcher stays in the session,
+/// but any alpha-beta transposition table has been released.
 pub struct MateRequest {
     /// Root game with its active rules and full adjudication history.
     pub game: Game,
@@ -199,12 +200,16 @@ impl UsiProtocol {
             .searcher
             .as_ref()
             .expect("idle protocol must own its searcher");
-        if !self.isready_completed || !searcher.is_prepared() {
+        if !self.isready_completed || !searcher.is_evaluation_prepared() {
             write_error(output, &searcher.not_prepared_error().to_string())?;
             return Ok(None);
         }
         let game = engine.game().clone();
         let hash_size_mib = searcher.hash_size_mib();
+        self.searcher
+            .as_mut()
+            .expect("idle protocol must own its searcher")
+            .release_transposition_table_for_mate();
         let search_id = self.allocate_search_id();
         let goal = self.mate_search_goal();
         self.active = Some(ActiveSearch::RunningMate {

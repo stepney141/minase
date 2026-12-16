@@ -38,18 +38,19 @@ impl Settings {
 }
 
 // 対局内での表の持ち越しと消去の理由は、次のADRにある。
-// docs/adr/carry-histories-within-a-game-and-allocate-them-when-the-native-searcher-is-prepared.md
+// docs/adr/carry-histories-within-a-game-allocate-them-when-the-native-searcher-is-prepared-and-release-the-transposition-table-for-usi-mate-requests.md
 /// Persistent per-game state for alpha-beta search.
 ///
 /// Owns the transposition table, move-ordering and correction history tables, configured worker
 /// thread count, and evaluation source (loaded from an external NNUE file in `prepare` or supplied
 /// directly by a local session). Tables are carried over across moves within a game and cleared
-/// on a new game or rule change.
+/// on a new game or rule change. Accepting a USI mate request releases only the transposition
+/// table, which is allocated again for the next ordinary search.
 pub struct Engine {
     pub(super) settings: Settings,
     /// 準備済みの評価源。nativeでは`EvalFile`を読むまで未設定。
     pub(in crate::search) evaluation: Option<PreparedEvaluation>,
-    /// 準備または最初の探索まで未確保の置換表。
+    /// 未確保、または詰み探索のために解放済みなら `None`。
     pub(in crate::search) transposition_table: Option<TranspositionTable>,
     /// `USI_Hash`の受理値。実際の置換表容量への丸めは含まない。
     pub(in crate::search) hash_size_mib: usize,
@@ -192,6 +193,11 @@ impl Engine {
             }
         }
         Ok(())
+    }
+
+    /// 詰み探索の前に通常置換表だけを解放する。
+    pub(in crate::search) fn release_transposition_table(&mut self) {
+        self.transposition_table = None;
     }
 
     /// 確保済みの置換表と履歴表を空にする。

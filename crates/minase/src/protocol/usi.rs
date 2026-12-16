@@ -44,6 +44,10 @@
 //! integers. Only the `mate` and optional `nodes` pairs are accepted. Changing evaluation
 //! settings in a way that invalidates preparation requires another `isready`.
 //!
+//! Accepting a mate request releases the alpha-beta transposition table, discarding its contents
+//! but retaining the evaluation and histories. `tt` reports that the table is unallocated until
+//! it is recreated, for example by the next ordinary `go`. The MCTS tree is unaffected.
+//!
 //! A completed request emits `info string mate-stats` immediately before `checkmate`, never
 //! `bestmove`. A verified mate returns the move sequence, and a verified no-mate result returns
 //! `nomate` after explaining that the search considered only checks and captures of the last
@@ -1140,7 +1144,7 @@ impl UsiProtocol {
                 .expect("idle protocol must own its searcher");
             match searcher.set_option(name, value) {
                 Ok(()) => {
-                    self.isready_completed &= searcher.is_prepared();
+                    self.isready_completed &= searcher.is_evaluation_prepared();
                     Ok(())
                 }
                 Err(error) => write_error(output, &error.to_string()),

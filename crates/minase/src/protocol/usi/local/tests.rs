@@ -668,6 +668,21 @@ fn local_mate_alone_requires_the_isready_handshake() {
 }
 
 #[test]
+fn local_go_after_mate_reallocates_the_table_without_another_isready() {
+    let (mut session, host) = mate_session(MATE_IN_ONE);
+    host.enqueue(&["go mate infinite nodes 100"]);
+    wait(&mut session, &host);
+    assert_mate_completion(&host, "checkmate 1b1a", "verification=passed reason=none");
+    assert_eq!(hash_capacity(&session), None);
+
+    host.clear_trace();
+    host.enqueue(&["go depth 1"]);
+    wait(&mut session, &host);
+    assert_replies(&host, &["bestmove"]);
+    assert_eq!(hash_capacity(&session), Some(1));
+}
+
+#[test]
 fn local_mate_checks_deadlines_before_search_and_before_accepting_a_short_result() {
     let (mut session, host) = mate_session(MATE_IN_ONE);
     host.enqueue(&["go mate 10 nodes 100"]);
@@ -959,7 +974,11 @@ fn local_mate_abandons_the_result_if_the_host_clock_moves_backwards() {
 
 #[test]
 fn local_mate_reports_progress_in_visits_without_an_evaluation_score() {
-    let (mut session, host) = mate_session(DEEP_MATE_SEARCH);
+    // The rook and bishop provide checks while leaving the king room to escape.
+    // The search must still be running at the first progress boundary.
+    const MATE_PROGRESS_POSITION: &str =
+        "position sfen 12/12/9k2/12/12/12/6R5/12/12/3B8/12/K11 b - 1";
+    let (mut session, host) = mate_session(MATE_PROGRESS_POSITION);
     host.deliver_at(1, START_MS + 20.0, &[]);
     host.enqueue(&["go mate infinite nodes 65537"]);
     wait(&mut session, &host);

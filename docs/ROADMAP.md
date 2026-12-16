@@ -178,6 +178,8 @@
 | 数千手の詰め中将棋を既定の置換表で解く詰み探索の改良 | [plans/archived/mate-search-long-mates.md](plans/archived/mate-search-long-mates.md) | 完了（採用） | 2026年12月14日 |
 | 旧系列の評価関数でv2.6.0の探索係数を使う効果を測る | [plans/archived/direct-screlu-search-coefficients.md](plans/archived/direct-screlu-search-coefficients.md) | 完了（採用） | 2026年12月15日 |
 | 詰み探索の既定の目標と上界の手順における受け方の応手選択の改良 | [plans/archived/mate-search-any-upper-bound-line.md](plans/archived/mate-search-any-upper-bound-line.md) | 完了（採用） | 2026年12月15日 |
+| minaseを無人で改善するループ | [plans/unattended-improvement-loop.md](plans/unattended-improvement-loop.md) | 起案 | |
+| 長手数の詰め中将棋で最短手数を確定できるようにする詰み探索の改修 | [plans/archived/mate-search-shortest-scaling.md](plans/archived/mate-search-shortest-scaling.md) | 完了（一部不採用） | 2026年12月16日 |
 
 ## 現在地
 
@@ -291,7 +293,7 @@ NNUEの世代反復は2026年11月25日に中断して閉じたので、2回目�
 
 ### 開発の進め方
 
-- 棋力を無人で伸ばし続けるループの枠組みの候補は[提案](proposals/autonomous-strength-loop.md)にあり、設計書の起案について利用者の指示を待っている。提案は、エージェントが改良案を自分で考え、試し、測り、採否まで進めるための部品を挙げ、採否、予算、および測定の条件をプログラムで固定することと、範囲と予算を決めて無人のループを走らせる1回の単位（キャンペーン）の最初から、αβ探索とAlphaZero型探索の両方を対象にすることを勧める。利用者は2026年12月15日に、キャンペーンの設計書の承認をその範囲と予算の中での包括的な指示とみなし、時間単位で借りるGPUつきの計算機の確保もその指示に含めると決めた。あわせて、計算機を借りる金額の枠はループの開始時に利用者が入力すること、および[3回目の強化学習の設計書](plans/alphazero-rl-3.md)が提案する各変更をループに1つずつ試させ、費用の上限100米ドルを3回目の強化学習とループで共有することを決めた。
+- [minaseを無人で改善するループ](plans/unattended-improvement-loop.md)は2026年12月15日に起案した計画であり、利用者の承認と着手の指示を待っている。エージェントがminaseの改良案を自分で考えて実装し、新しいプログラムが測定、採否の判定、および記録を受け持つ仕組み（ループ）を作り、期限と予算で区切った最初の1回を走らせるまでを扱う。ループは設計書を1本ずつ進める流れの外に置く恒久の仕組みであり、改善の種類ごとの違い（変更してよいパス、選別、採用の関門）を定義のファイルに書いて、対象を足せるようにする。最初の版は、αβ探索の棋力、速度、挙動を変えない整理、およびAlphaZero型探索の学習系列の4つの種別を持ち、学習系列では時間単位で借りるGPUつきの計算機を使う。計算機を借りる金額の枠は開始時に利用者が渡し、[3回目の強化学習の設計書](plans/alphazero-rl-3.md)の費用の上限100米ドルを、3回目の強化学習とループで共有する。実行のたびの振り返りと記録は、新しく足す`docs/loop/`に残し、振り返りから起こす観点や定義の変更の適用と、`master`へのマージは、利用者が決める。既存の[手引き](guides/sprt.md)が定める採否の規則は変えない。着手の前提になる未完了の計画はない。
 
 ### 前提の見直しが要る計画
 

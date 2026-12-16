@@ -104,7 +104,7 @@ python3 "$REC" --engine "$WT/target/release/minase" \
   - フェーズ2：手数上限つきの探索核と検証器、および局面だけの鍵と残り手数を混ぜた鍵を使い分ける16バイト専用置換表（31ビット目の打ち切り標識と9ビットの残り手数符号化を含む）を実装した。あわせて、反復規則R1における攻め方経路上再訪の通常展開、工程2（最短手数の確定）、ならびに`const BOUNDED: bool`による探索核のコンパイル時単相化を実装した。
   - フェーズ3：工程3（1手ずつの上限つき照会による本手順の復元、残り2手での逃れ優先、残り1手での直接勝ち選択）と工程結論の通知`MateStage`を追加し、USIオプション`MateGoal`ならびに`info string mate-stage`・`info string mate-shortest`を実装した。
   - フェーズ4：工程4（本手順上の攻め方手番を逆順にたどる余詰検査）と、USIオプション`MateCookExtraPlies`・`MateCookFinalMove`、ならびに`info string mate-cook`・`mate-stage name=cooks`を実装した。
-  - フェーズ5：公開APIの英語rustdoc、[USI独自拡張の手引き](../../guides/usi-extensions.md)、および設計判断を記録する[ADR](../../adr/determine-shortest-mate-and-cooks-with-bounded-dual-key-df-pn-and-verified-stepwise-restoration.md)を整備し、本測定とfmcs照合を実施した。
+  - フェーズ5：公開APIの英語rustdoc、[USI独自拡張の手引き](../../guides/usi-extensions.md)、および設計判断を記録する[ADR](../../adr/archive/determine-shortest-mate-and-cooks-with-bounded-dual-key-df-pn-and-verified-stepwise-restoration.md)を整備し、本測定とfmcs照合を実施した。
 - 照合対象：`fmcs 0.03.003`による[作品集150問の解答測定](../adhoc/fmcs-tsume-collection.md)（`results.csv`および各問の`out.fmo`）。
 - 対象問題集合：条件Aは作品集150問（`data/go-mate-vs-fmcs/positions.csv`）、条件Cは固定局面集338局面（[`corpus.json`](../mate-search/mate-search-corpus-v1/corpus.json)）、条件S・T・S16・T16は[詰み探索の改良の最終測定](../mate-search-dfpn-improvements/mate-search-dfpn-improvements-final.md)の条件Bで詰みを確定した123問（標本37問＋検証用の残り86問）、条件Xはそのうち標本37問である。
 

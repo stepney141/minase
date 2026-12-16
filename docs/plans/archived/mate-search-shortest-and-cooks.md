@@ -19,7 +19,7 @@
 状態は完了（採用）であり、2026年12月12日に起案し、同日に着手してフェーズ0からフェーズ5までを完了した。
 [フェーズ0の試作測定](../../audits/mate-search-shortest-and-cooks-2026-12-12.md)に基づき、1エントリ16バイトの置換表で局面だけの鍵と残り手数つきの鍵を使い分ける「鍵の併用」を採用した。あわせて、反復規則R1（可逆手が続いた後の同一局面の4回目以降の出現で裁定する規則）の上限つきの探索に限り、経路上の局面を攻め方が再現する手を候補から除かず通常の子として展開する扱いを採った。一方、上限つきの不詰の検証では記録の表による検証結果の再利用を採らず、無制限の探索の速度を保つため探索核を上限つきの有無でコンパイル時に展開し分ける（単相化する）形にした。
 [最終測定記録](../../measurements/mate-search-shortest-and-cooks/mate-search-shortest-and-cooks-final.md)により、すべての完了条件を満たしたことを確かめた。既定の動作（目標`any`）を測る「測定」節の条件Aと条件Cでは、結論、手順、および統計が着手直前の`master`と全問で一致し、単一コアに固定した5往復の交互測定でも条件Aの合計時間が着手直前の`master`比で-0.74秒となった。また、すべての測定条件で検証の矛盾は0件であり、置換表1,024 MiBと16 MiBの比較では最短の手数の不一致が0件、同じ本手順に対する余詰の有無の入れ替わりも0件だった。標本以外の86問では、最短の手数の確定が85問（閾値83問）、本手順の復元が82問（閾値79問）、余詰の結論の確定が82問（閾値79問）に達し、fmcsとの照合でも最短の手数が119問すべてで一致し、余詰の結論が食い違った21問について全件の原因を特定した。
-設計判断は[最短の詰み手数・本手順の特定と余詰検査のADR（設計判断の記録）](../../adr/determine-shortest-mate-and-cooks-with-bounded-dual-key-df-pn-and-verified-stepwise-restoration.md)へ、USIのオプションと出力行の仕様は[USIの独自拡張](../../guides/usi-extensions.md)へ、公開APIの契約は`crates/minase/src/search/mate/mod.rs`の英語のrustdocへ移した。
+設計判断は[最短の詰み手数・本手順の特定と余詰検査のADR（設計判断の記録）](../../adr/archive/determine-shortest-mate-and-cooks-with-bounded-dual-key-df-pn-and-verified-stepwise-restoration.md)へ、USIのオプションと出力行の仕様は[USIの独自拡張](../../guides/usi-extensions.md)へ、公開APIの契約は`crates/minase/src/search/mate/mod.rs`の英語のrustdocへ移した。
 
 ## 目的
 
@@ -347,7 +347,7 @@
 無制限の不詰の検証は変えず、最大手数で対局が続く枝は現行どおり未完了とし、最大手数付近の打ち切り近似も現行どおり扱う。
 上限つきの不詰を、無制限の不詰として扱うことはない。
 
-現行の検証器には、経路上の局面へ戻る着手を通過として閉じる扱いがある（[ADR](../../adr/close-back-edges-in-r1-root-only-disproof-verification-with-return-depth-bounds.md)）。
+現行の検証器には、経路上の局面へ戻る着手を通過として閉じる扱いがある（[ADR](../../adr/archive/close-back-edges-in-r1-root-only-disproof-verification-with-return-depth-bounds.md)）。
 上限つきの不詰の検証では、この扱いを使わない。
 上限つきの検証は残り手数が必ず減るので、戻る着手を普通に再生しても止まる。
 

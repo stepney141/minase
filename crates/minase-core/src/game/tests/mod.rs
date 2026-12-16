@@ -9,6 +9,7 @@ mod repetition;
 mod root_repetition;
 mod royals;
 mod self_play;
+mod undo;
 mod win;
 
 use super::{DrawReason, Game, GameError, GameResult, GameStatus, IllegalMoveCause, WinReason};

@@ -406,8 +406,9 @@ impl Searcher {
 
     /// Returns whether evaluation and any tables required by preparation are available.
     ///
-    /// This can be false after changing evaluation options or when alpha-beta table allocation
-    /// was deferred. It does not track a protocol's `isready` handshake.
+    /// This can be false after changing evaluation options, when alpha-beta table allocation
+    /// was deferred, or after a USI mate request released the alpha-beta table. It does not track
+    /// a protocol's `isready` handshake.
     pub fn is_prepared(&self) -> bool {
         match self {
             Self::AlphaBeta(engine) => {
@@ -415,6 +416,22 @@ impl Searcher {
             }
             #[cfg(feature = "native")]
             Self::Mcts(engine) => engine.is_prepared(),
+        }
+    }
+
+    pub(crate) fn is_evaluation_prepared(&self) -> bool {
+        match self {
+            Self::AlphaBeta(engine) => engine.evaluation.is_some(),
+            #[cfg(feature = "native")]
+            Self::Mcts(engine) => engine.is_prepared(),
+        }
+    }
+
+    pub(crate) fn release_transposition_table_for_mate(&mut self) {
+        match self {
+            Self::AlphaBeta(engine) => engine.release_transposition_table(),
+            #[cfg(feature = "native")]
+            Self::Mcts(_) => {}
         }
     }
 

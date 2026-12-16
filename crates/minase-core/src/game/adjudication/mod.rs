@@ -7,7 +7,7 @@ mod mate;
 #[cfg(test)]
 mod tests;
 
-use super::repetition::{RepetitionHistory, move_is_irreversible, move_was_attacking};
+use super::repetition::{R1Undo, RepetitionHistory, move_is_irreversible, move_was_attacking};
 use super::result::GameResult;
 use crate::movegen::MoveGenerator;
 use crate::mv::Move;
@@ -28,6 +28,11 @@ pub(crate) struct AdjudicationState {
     piece_exhaustion_grace: bool,
     /// 対局開始からの手数。
     ply: u32,
+}
+
+pub(super) struct AdjudicationUndo {
+    r1: Option<R1Undo>,
+    piece_exhaustion_grace: bool,
 }
 
 impl AdjudicationState {
@@ -63,6 +68,19 @@ impl AdjudicationState {
     /// 対局開始からの手数を返す。
     pub(crate) const fn ply(&self) -> u32 {
         self.ply
+    }
+
+    pub(super) fn undo_state(&self) -> AdjudicationUndo {
+        AdjudicationUndo {
+            r1: self.repetition.r1_undo_state(),
+            piece_exhaustion_grace: self.piece_exhaustion_grace,
+        }
+    }
+
+    pub(super) fn unrecord_move(&mut self, key: u64, undo: AdjudicationUndo) {
+        self.repetition.unrecord(key, undo.r1);
+        self.piece_exhaustion_grace = undo.piece_exhaustion_grace;
+        self.ply -= 1;
     }
 
     /// 手数と反復履歴を着手後の局面で更新し、R1の裁定結果を返す。
