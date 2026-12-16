@@ -1,0 +1,5 @@
+{
+  "when": "2026-12-15 09:28:53 UTC",
+  "known": "At 20k, the alternative yielded more captures and turns defending a threatened ally. 129 of 190 had already reached the retreat square by ply 40. At 80k only the number of completed games has been checked.",
+  "analysis": "In the same 190 pairs at each budget, count games with at least one turn over plies 21 to 100 defending a threatened ally or attacking an enemy, including the common prefix. After the alternative, count first unpromoted moves to 8,1 by the next turn and the fifth own turn and at any time before or at ply 160. Independently check the latter count against observations. Never pool, subset on outcome, or alter the definition of the primary comparison."
+}

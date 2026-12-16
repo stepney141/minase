@@ -1,0 +1,5 @@
+{
+  "when": "2026-12-15 09:33:08 UTC",
+  "basis": "After comparisons at 20k and an inspection of the linear table (+80.375 cp for retreat minus original square in the midgame part of the unpromoted kirin correction). Evaluate all 190 prefixes and each of the 2 child positions, without searching and without using results to select positions.",
+  "method": "Hold every other feature fixed. Compare actual correction and raw network with the static counterfactual where only original unpromoted kirin midgame parameters are reset to their prior values on both sides. Use the original nonlinear branch, taper, truncation and final clipping; verify exact linear sums of both original networks against the engine using actual histories. Report differences for retreat minus alternative in the root perspective. Also give isolated effect of the kirin correction for retreat vs pre-move position. Count strict reversals and ties while retaining all 190. No conclusion about playing strength or adoption."
+}
