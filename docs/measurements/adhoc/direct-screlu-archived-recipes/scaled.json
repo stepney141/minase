@@ -1,0 +1,24 @@
+{
+  "g8": {
+    "checked": 12127,
+    "clipped": 0,
+    "maximum": 23835,
+    "minimum": -4619,
+    "original_sha256": "415020879b9086772acb168397dfa406a1432350c151f87b635b3f271153d1a9",
+    "original_truncated": 11034,
+    "sha256": "2c60bfc9f77c1b637a2406a6764a5725a940e44b38b922af502535b135058548",
+    "tensors_sha256": "88165db2a1f16dee03e6351ea7ab09a27278c3a82fd02ef6f2417752e18b6958",
+    "truncated": 10658
+  },
+  "g9": {
+    "checked": 12127,
+    "clipped": 0,
+    "maximum": 21186,
+    "minimum": -4105,
+    "original_sha256": "415020879b9086772acb168397dfa406a1432350c151f87b635b3f271153d1a9",
+    "original_truncated": 11034,
+    "sha256": "23aaaad4270822e36c45c90d73c18ce352e07d408062362ad618599e65f01f33",
+    "tensors_sha256": "88165db2a1f16dee03e6351ea7ab09a27278c3a82fd02ef6f2417752e18b6958",
+    "truncated": 10820
+  }
+}

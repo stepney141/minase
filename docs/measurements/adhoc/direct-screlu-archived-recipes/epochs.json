@@ -1,0 +1,220 @@
+{
+  "e2": {
+    "batches": 11560,
+    "config_sha256": "32063e35fd93b081d39a2d109f8cadd7a9d66f5374a09e1ff0c0ae00da04a009",
+    "history": [
+      0.0030141007266788022,
+      0.0009833034410725071,
+      0.0009478085539000277,
+      0.0009378865260427805,
+      0.0009286524112786955
+    ],
+    "log_sha256": "beb85f452a6ac88d380f70d4f04c62e6ed9307b3533ebdb4897e9a481d433ff6",
+    "loss": 0.0009286524112786955,
+    "lr_last": 0.027000017965401347,
+    "quantization": {
+      "ft_saturation": 0.625603125,
+      "l1_linear_saturation": 0.7291866666666666,
+      "l1_square_saturation": 0.0041266666666666665,
+      "l2_saturation": 0.48614375,
+      "max_absolute_cp": 117.9482602206142,
+      "mean_absolute_cp": 6.549550589590708,
+      "mean_signed_cp": 2.7607067820494913,
+      "samples": 10000
+    },
+    "raw_sha256": "921322bc281f3d8f54e9c5cccc752c1e0f4831a5fb77fc632bb23450b4e7e7cd",
+    "schedule": {
+      "floor": 0.027,
+      "horizon_superbatches": 4.0,
+      "kind": "cosine"
+    },
+    "seed": 1,
+    "sha256": "6af02bf59ba629a48243e0cde75118cc243517ce4f998ebf7b9a89e48b201aa7",
+    "source": "data/nnue-epoch-length-analysis-20261124/ep2-seed1",
+    "summary_sha256": "7276de29866702d4a59f6f48a1b55beff5fcb96aaf5cf1f8f34faf1ecacb5444"
+  },
+  "e22": {
+    "batches": 11560,
+    "config_sha256": "f3dbe2594929309760286584f3941099c76329606ca91f7ce20e9ffe1f3ec7fe",
+    "history": [
+      0.0030140645620578554,
+      0.000981638633070691,
+      0.0009426936487852468,
+      0.0009298633378559182,
+      0.0009220809759134325
+    ],
+    "log_sha256": "95ea439069c0a9d932970410d1383928e06365f6efa2049221e5f3536d377f1f",
+    "loss": 0.0009220809759134325,
+    "lr_last": 0.027000017965401347,
+    "quantization": {
+      "ft_saturation": 0.585056640625,
+      "l1_linear_saturation": 0.6374333333333333,
+      "l1_square_saturation": 0.03308666666666667,
+      "l2_saturation": 0.53005625,
+      "max_absolute_cp": 126.38851096413373,
+      "mean_absolute_cp": 6.397130282965559,
+      "mean_signed_cp": -1.5685272317366208,
+      "samples": 10000
+    },
+    "raw_sha256": "53982d6e9984161e95ab1ccb0793367f606e4abf71fd6cbbe58789c3b09a4cdd",
+    "schedule": {
+      "floor": 0.027,
+      "horizon_superbatches": 4.0,
+      "kind": "cosine"
+    },
+    "seed": 2,
+    "sha256": "f157d35473460d409511643012f1d21e5a6bd92f3c43c9b04406f180a7b00917",
+    "source": "data/nnue-epoch-length-analysis-20261124/ep2-seed2",
+    "summary_sha256": "c35b65ca748274a0b60250d508ee53eef765c2599f27a06d52bc88ee787f0626"
+  },
+  "g": {
+    "batches": 76520,
+    "config_sha256": "efc7f0e51b447dc9b057c598663d67c74e638bfec3b4545ca40a718f0a2a4f2d",
+    "history": [
+      0.005806877683007558,
+      0.0010181836752653365,
+      0.0009881513208572482,
+      0.0009761606903291109,
+      0.0009597789504862629,
+      0.00094988941502449,
+      0.0009394751415458036,
+      0.0009353558506821741,
+      0.0009328212802961791
+    ],
+    "log_sha256": "5c156a7457fbfa78a238940129f91503ba51035aabc1504537b1dc8b6f8b11c5",
+    "loss": 0.0009328212802961791,
+    "lr_last": 0.02700000041001774,
+    "quantization": {
+      "ft_saturation": 0.50545390625,
+      "l1_linear_saturation": 0.6661533333333334,
+      "l1_square_saturation": 0.12166,
+      "l2_saturation": 0.52926875,
+      "max_absolute_cp": 90.39519986239361,
+      "mean_absolute_cp": 13.17770692975303,
+      "mean_signed_cp": 10.62059180301756,
+      "samples": 10000
+    },
+    "raw_sha256": "cbbccf6f5ee7097fd890086d2cf4bca72ed969da28353cb0c4a2f4d781acc244",
+    "schedule": {
+      "floor": 0.027,
+      "horizon_superbatches": 8.0,
+      "kind": "cosine"
+    },
+    "seed": 1,
+    "sha256": "415020879b9086772acb168397dfa406a1432350c151f87b635b3f271153d1a9",
+    "source": "data/nnue-generation-iteration/gen-3/train",
+    "summary_sha256": "5b40086716c984a2008b5a216439a7da24fa8d830c90745655cd0e0e2a0669c5"
+  },
+  "x": {
+    "batches": 11560,
+    "config_sha256": "15248ccf0c37205d466bd0e5ff5619b585cf17b145446aaaa35942dba7cae0c6",
+    "history": [
+      0.0030141007266788022,
+      0.0009881741471662367,
+      0.0009661661812304668,
+      0.0009620344974315987,
+      0.0009556171711448744,
+      0.0009586991254495859,
+      0.0009603326871658647
+    ],
+    "log_sha256": "73c6e492165356c7ed8e50d565571617e1bcc490242c2784c145ae16a56900bc",
+    "loss": 0.0009556171711448744,
+    "lr_last": 0.9978996513964921,
+    "quantization": {
+      "ft_saturation": 0.705473046875,
+      "l1_linear_saturation": 0.7639466666666667,
+      "l1_square_saturation": 0.019306666666666666,
+      "l2_saturation": 0.569078125,
+      "max_absolute_cp": 109.04349171031606,
+      "mean_absolute_cp": 6.854928054911438,
+      "mean_signed_cp": -5.486986947555976,
+      "samples": 10000
+    },
+    "raw_sha256": "bc06ed57b004d4c5fd3d07da6551d608827359f298bdef3cad7af253a4927c5d",
+    "schedule": {
+      "floor": 0.027,
+      "horizon_superbatches": 135.1750865051903,
+      "kind": "cosine"
+    },
+    "seed": 1,
+    "sha256": "4833cf6812234c1d68af0ba6559e1798b220c9a1d20c905be6e1e81bcc036c3c",
+    "source": "data/nnue-decay-to-end/gen1-current",
+    "summary_sha256": "28f89b1003bb6af7a102aecb82294853c662953b01453d4412bfb552ea331151"
+  },
+  "y": {
+    "batches": 23120,
+    "config_sha256": "b3a25095d1f1ebfe2a1c6c7f2fdf67fb60e285524701ef0fbc428aa54258335d",
+    "history": [
+      0.0030141007266788022,
+      0.0009866271586575796,
+      0.0009610332677942013,
+      0.0009539237090859733,
+      0.0009410955123511258,
+      0.0009434827915609533,
+      0.0009354425061310879,
+      0.0009444268058089325,
+      0.0009408287336810202
+    ],
+    "log_sha256": "935db225b5de7973a9ac1da24964b3483e4dc76b81e1d97f913cb649847d1950",
+    "loss": 0.0009408287336810202,
+    "lr_last": 0.027000004491350364,
+    "quantization": {
+      "ft_saturation": 0.6509119140625,
+      "l1_linear_saturation": 0.76868,
+      "l1_square_saturation": 0.015926666666666665,
+      "l2_saturation": 0.594134375,
+      "max_absolute_cp": 319.8412947221236,
+      "mean_absolute_cp": 8.736897684530769,
+      "mean_signed_cp": -6.952799241698879,
+      "samples": 10000
+    },
+    "raw_sha256": "027a823a1a8a50d5a4ff9c1810a24792498e629ba09346a0c51e276d7827d326",
+    "schedule": {
+      "floor": 0.027,
+      "horizon_superbatches": 8.0,
+      "kind": "cosine"
+    },
+    "seed": 1,
+    "sha256": "f7f601d7297b560066b4bf2baf6bbf94285efcea10b4225b5802f27a9318b887",
+    "source": "data/nnue-decay-to-end/gen1-candidate",
+    "summary_sha256": "c07fbbd9ecc03ff39e8bd8c044886f5a54d541dcb53d9630f66c444a875d6c21"
+  },
+  "y2": {
+    "batches": 23120,
+    "config_sha256": "e25ad24f6e1fe845b2d10ad005823f044c921a36904ed81b1d27c6af9183f3cd",
+    "history": [
+      0.0030140645620578554,
+      0.0009841993379520108,
+      0.0009519510005078725,
+      0.0009442015824035644,
+      0.0009406286125780808,
+      0.000933982221273334,
+      0.0009344081440789218,
+      0.0009358544751105503,
+      0.0009339663547889921
+    ],
+    "log_sha256": "09e796144c8d0ac2e42d6d9c895e36f66357f5affbbdf22ba458ae8e7613a31e",
+    "loss": 0.0009339663547889921,
+    "lr_last": 0.027000004491350364,
+    "quantization": {
+      "ft_saturation": 0.6037828125,
+      "l1_linear_saturation": 0.8416333333333333,
+      "l1_square_saturation": 0.0051266666666666665,
+      "l2_saturation": 0.499034375,
+      "max_absolute_cp": 155.58510658957744,
+      "mean_absolute_cp": 12.011494651217916,
+      "mean_signed_cp": -10.939930234909069,
+      "samples": 10000
+    },
+    "raw_sha256": "e0e95d9244be8446957cc4ca35b488b9e6a4eec8a0c1ec08585f483c23785720",
+    "schedule": {
+      "floor": 0.027,
+      "horizon_superbatches": 8.0,
+      "kind": "cosine"
+    },
+    "seed": 2,
+    "sha256": "4aaa7bd470f8f0f6b2b4ea4d279b1995a996cce5cf50cc27ce5ab140dae31927",
+    "source": "data/nnue-epoch-length-analysis-20261124/ep4-seed2",
+    "summary_sha256": "dbfd209e7ac255a3bd19755b8824afdd095fa11b23ece6744aa9fe4b7e1a3925"
+  }
+}

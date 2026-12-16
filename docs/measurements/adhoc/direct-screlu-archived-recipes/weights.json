@@ -1,0 +1,414 @@
+{
+  "a": {
+    "batch": 16384,
+    "config_sha256": "8c1a9159fb591890fe96ad2cbd7395d2183d52555a869bd2f273c5f524bb1e1f",
+    "input_digest": "dc44e2435c2c59d8a26e8f66f3b2b96f78179ff289a47e0028dd8143f071598a",
+    "inputs": 43,
+    "output_divisor": 11,
+    "raw_sha256": "49b3704e4c396a26da00a8e5bf4c894fc33c9e43e2c2cdd6e83373e1d3f32478",
+    "schedule": {
+      "floor": 0.027,
+      "horizon_superbatches": 405.66562824506747,
+      "kind": "cosine"
+    },
+    "seed": 1,
+    "sha256": "e00c864b6e080892abe373d36d8fe84116d66b0564c342464753528deb270736",
+    "source": "data/nnue-early-stop-analysis-20261123/A-base",
+    "split": {
+      "training_indices_sha256": "f65796a52be2141e1fe3b2f110196e91913f113e80da6910e6301bb8db0dbb88",
+      "training_positions": 94685720,
+      "validation_indices_sha256": "6114ab28a039f1d4f60f605393bfa468065dfd137b33e06eacfeeada17370d84",
+      "validation_positions": 4956611
+    },
+    "steps": 23112,
+    "summary_sha256": "0baeaa558abd50275fd43b35e1fdf1d0da1102b4809249895b8f37a3da4829a1",
+    "teacher_scale": 733.1159421542734
+  },
+  "b": {
+    "batch": 16384,
+    "config_sha256": "2eed93cdb4e83414788959bfa607de8cbb18302a05554dc383234501af6263fc",
+    "input_digest": "dc44e2435c2c59d8a26e8f66f3b2b96f78179ff289a47e0028dd8143f071598a",
+    "inputs": 43,
+    "output_divisor": 11,
+    "raw_sha256": "5a092e71b284df16b7453f7fad2d87421c1a10e59fddac8f3952007b1392df34",
+    "schedule": {
+      "floor": 0.027,
+      "horizon_superbatches": 24.0,
+      "kind": "cosine"
+    },
+    "seed": 1,
+    "sha256": "9778ab1b552a5cdc051247bd5f5de6d15b979328efe8a2af05f9a3eb1b7a3c7e",
+    "source": "data/nnue-early-stop-analysis-20261123/B-cos4",
+    "split": {
+      "training_indices_sha256": "f65796a52be2141e1fe3b2f110196e91913f113e80da6910e6301bb8db0dbb88",
+      "training_positions": 94685720,
+      "validation_indices_sha256": "6114ab28a039f1d4f60f605393bfa468065dfd137b33e06eacfeeada17370d84",
+      "validation_positions": 4956611
+    },
+    "steps": 23112,
+    "summary_sha256": "a743157c52d57613c314d211aec49ef281bfa3828e1dd1ce00bd91dbdd332339",
+    "teacher_scale": 733.1159421542734
+  },
+  "c": {
+    "sha256": "d7a1edb63e8acab062eb24cc52fb137a610ffc8a94243c7a75f42c89e13f5451",
+    "source": "data/direct-screlu-evaluation/d7a1edb63e8acab062eb24cc52fb137a610ffc8a94243c7a75f42c89e13f5451.bin"
+  },
+  "f": {
+    "batch": 16384,
+    "config_sha256": "10be59d82e12b21fe1af4d7e978e13e03f70b0904d550073b522cf8f4bddbf8f",
+    "input_digest": "c10edf09116d45eae5a3ac62bd140a476bf74819db267a995ef2a700fbea66fa",
+    "inputs": 129,
+    "output_divisor": 11,
+    "raw_sha256": "f614c7a1eca4a218fc637ca429918adf1a19b825109054166d050d71e687dea9",
+    "schedule": {
+      "floor": 0.027,
+      "horizon_superbatches": 8.0,
+      "kind": "cosine"
+    },
+    "seed": 2026120701,
+    "sha256": "f614c7a1eca4a218fc637ca429918adf1a19b825109054166d050d71e687dea9",
+    "source": "data/nnue-loss-and-layerstack-revision/c-star-full",
+    "split": {
+      "training_indices_sha256": "d801622b680f637f2e6177b26438c3457f0a28bbb6d9fb6965f0430034062b2c",
+      "training_positions": 313327139,
+      "validation_indices_sha256": "6f415be28e2f0b0e622ee4730af1a60fd2b04d014dc69b718e27b8974e7734a6",
+      "validation_positions": 16589226
+    },
+    "steps": 76520,
+    "summary_sha256": "0bd6c1a6386aeb9f81c6bc06a8377541912661c4de0c6d3eb8dccfc03296e1ca",
+    "teacher_scale": 1039.58
+  },
+  "g": {
+    "batch": 16384,
+    "config_sha256": "efc7f0e51b447dc9b057c598663d67c74e638bfec3b4545ca40a718f0a2a4f2d",
+    "input_digest": "c10edf09116d45eae5a3ac62bd140a476bf74819db267a995ef2a700fbea66fa",
+    "inputs": 129,
+    "output_divisor": 11,
+    "raw_sha256": "cbbccf6f5ee7097fd890086d2cf4bca72ed969da28353cb0c4a2f4d781acc244",
+    "schedule": {
+      "floor": 0.027,
+      "horizon_superbatches": 8.0,
+      "kind": "cosine"
+    },
+    "seed": 1,
+    "sha256": "415020879b9086772acb168397dfa406a1432350c151f87b635b3f271153d1a9",
+    "source": "data/nnue-generation-iteration/gen-3/train",
+    "split": {
+      "training_indices_sha256": "d801622b680f637f2e6177b26438c3457f0a28bbb6d9fb6965f0430034062b2c",
+      "training_positions": 313327139,
+      "validation_indices_sha256": "6f415be28e2f0b0e622ee4730af1a60fd2b04d014dc69b718e27b8974e7734a6",
+      "validation_positions": 16589226
+    },
+    "steps": 76520,
+    "summary_sha256": "5b40086716c984a2008b5a216439a7da24fa8d830c90745655cd0e0e2a0669c5",
+    "teacher_scale": 733.1159421542734
+  },
+  "j": {
+    "batch": 16384,
+    "config_sha256": "b7bbe3a1bb3b38ffb0e2408d6b5a2f669c83b8c7811427b2f8e4c50b41922dc8",
+    "input_digest": "970a25aea8bae21c2f82162e2a0d8ae33d43a9a60e831c61fe814f6507660df4",
+    "inputs": 30,
+    "output_divisor": 12,
+    "raw_sha256": "3d456c9a5cf227c9d3fcb26472e96f2994c0656fa3e7e3f6c1f588ad6514e679",
+    "schedule": {
+      "floor": 0.027,
+      "horizon_superbatches": 8.0,
+      "kind": "cosine"
+    },
+    "seed": 2026120701,
+    "sha256": "3d456c9a5cf227c9d3fcb26472e96f2994c0656fa3e7e3f6c1f588ad6514e679",
+    "source": "data/nnue-loss-and-layerstack-revision/phase0-jcsa30-v4",
+    "split": {
+      "training_indices_sha256": "3d5d870abaa4ec5876038a97313ba787801f0bc9a6737a6bb5446ce4c55da441",
+      "training_positions": 79458082,
+      "validation_indices_sha256": "9399ae847b080d1cc03a4c3033ae68eca7d7ea483c6ea0f6108fc4e3ff4b03ee",
+      "validation_positions": 4153303
+    },
+    "steps": 19400,
+    "summary_sha256": "c68e40637fcee10cc2e11546d5cd71eecfa2db01570a6334aa2e67f5abbbea2e",
+    "teacher_scale": 679.0293
+  },
+  "m": {
+    "batch": 16384,
+    "config_sha256": "c1723fce532ce3f26c5b2e32b866559150ac8616095e1fb80ef7e75b08c3024b",
+    "input_digest": "970a25aea8bae21c2f82162e2a0d8ae33d43a9a60e831c61fe814f6507660df4",
+    "inputs": 30,
+    "output_divisor": 12,
+    "raw_sha256": "70fa0052c20c57ff3e0e5515a27c59b788f311a551238b90a259d39a809cf258",
+    "schedule": {
+      "floor": 0.027,
+      "horizon_superbatches": 512.0,
+      "kind": "cosine"
+    },
+    "seed": 1,
+    "sha256": "de621fa6b4995134440e3facdd4627d89a9516949893c8f9a80340001382ec7e",
+    "source": "data/tatara-p-repair-20261119/new-13",
+    "split": {
+      "training_indices_sha256": "3d5d870abaa4ec5876038a97313ba787801f0bc9a6737a6bb5446ce4c55da441",
+      "training_positions": 79458082,
+      "validation_indices_sha256": "9399ae847b080d1cc03a4c3033ae68eca7d7ea483c6ea0f6108fc4e3ff4b03ee",
+      "validation_positions": 4153303
+    },
+    "steps": 9919,
+    "summary_sha256": "5d9d90f24af799d798022e1af0c59d16c702e4719aad444b5bdb033776b0592e",
+    "teacher_scale": 679.029296875
+  },
+  "n": {
+    "batch": 16384,
+    "config_sha256": "fc60eb886b4f0a72b047a57d9de9acd3c5a05f8aa47655ff7ab98aae23e860a3",
+    "input_digest": "970a25aea8bae21c2f82162e2a0d8ae33d43a9a60e831c61fe814f6507660df4",
+    "inputs": 30,
+    "output_divisor": 12,
+    "raw_sha256": "4fbfcd1c6201eee7033b6eb9f75b8ff9d813c8c78841418c65faec1fdb291140",
+    "schedule": {
+      "floor": 0.027,
+      "horizon_superbatches": 512.0,
+      "kind": "cosine"
+    },
+    "seed": 1,
+    "sha256": "a66190f8b833386c7dfd871fe227a2dbdede62bc14e7a43aa92e8e1c2fa22850",
+    "source": "data/tatara-p-repair-20261119/new-25",
+    "split": {
+      "training_indices_sha256": "3d5d870abaa4ec5876038a97313ba787801f0bc9a6737a6bb5446ce4c55da441",
+      "training_positions": 79458082,
+      "validation_indices_sha256": "9399ae847b080d1cc03a4c3033ae68eca7d7ea483c6ea0f6108fc4e3ff4b03ee",
+      "validation_positions": 4153303
+    },
+    "steps": 19075,
+    "summary_sha256": "42f0c9e6fac07ab7999b6a2af5a57f41aee629693f88f51d09046738140ced0e",
+    "teacher_scale": 679.029296875
+  },
+  "qa": {
+    "batch": 16384,
+    "config_sha256": "f95c70af5a27cdfb4e910a06ac9d5b739decfcba998f1775329b921fe6760687",
+    "input_digest": "8de0f2c3e96805dc586073c9c10ae0617c4e4560d82078f2a3f5d9259e2d3e24",
+    "inputs": 43,
+    "output_divisor": 11,
+    "raw_sha256": "5677cac539a3bce192ae38e1c74ea7cfba4c8b089016d604979d66d693971056",
+    "schedule": {
+      "floor": 0.027,
+      "horizon_superbatches": 8.0,
+      "kind": "cosine"
+    },
+    "seed": 2026120701,
+    "sha256": "5677cac539a3bce192ae38e1c74ea7cfba4c8b089016d604979d66d693971056",
+    "source": "data/nnue-loss-and-layerstack-revision/c1a-43",
+    "split": {
+      "training_indices_sha256": "8dcea42350f08ffbb72943e1cc41da8ddb2fea600d4b265cffd963923e0b6d64",
+      "training_positions": 104446839,
+      "validation_indices_sha256": "63734178b82afaefe57ec700bcd212464d19190d95ed8da69b88161fa7f64941",
+      "validation_positions": 5512249
+    },
+    "steps": 25496,
+    "summary_sha256": "6855e1ab8a7717248c229a82734eafc39ec2b22673bdc8213046477de1b52333",
+    "teacher_scale": 733.1159421542734
+  },
+  "qb": {
+    "batch": 16384,
+    "config_sha256": "eef84ae81d08d7589bb004e831b07a47001fb432f29f6cd49140b52e8d9f1773",
+    "input_digest": "8de0f2c3e96805dc586073c9c10ae0617c4e4560d82078f2a3f5d9259e2d3e24",
+    "inputs": 43,
+    "output_divisor": 11,
+    "raw_sha256": "7764e61decba25b0fe5e55d71ef336b99198ce53fe6e21e1251e299cd9017224",
+    "schedule": {
+      "floor": 0.027,
+      "horizon_superbatches": 8.0,
+      "kind": "cosine"
+    },
+    "seed": 2026120701,
+    "sha256": "7764e61decba25b0fe5e55d71ef336b99198ce53fe6e21e1251e299cd9017224",
+    "source": "data/nnue-loss-and-layerstack-revision/c1b-43",
+    "split": {
+      "training_indices_sha256": "8dcea42350f08ffbb72943e1cc41da8ddb2fea600d4b265cffd963923e0b6d64",
+      "training_positions": 104446839,
+      "validation_indices_sha256": "63734178b82afaefe57ec700bcd212464d19190d95ed8da69b88161fa7f64941",
+      "validation_positions": 5512249
+    },
+    "steps": 25496,
+    "summary_sha256": "3fea37ed6c8c63ddd860a4080ed7589a1738aa663b3bbf8ff6a4a3526adf85a7",
+    "teacher_scale": 1039.58
+  },
+  "qc": {
+    "batch": 16384,
+    "config_sha256": "95947d597677fafe511417fb4d2b92dc64a36bd42c66a187a5873fa6401ff38f",
+    "input_digest": "8de0f2c3e96805dc586073c9c10ae0617c4e4560d82078f2a3f5d9259e2d3e24",
+    "inputs": 43,
+    "output_divisor": 11,
+    "raw_sha256": "6080b68a56c05af83cca395af29f19586d99db3bbe658593cd30da4e74b99561",
+    "schedule": {
+      "floor": 0.027,
+      "horizon_superbatches": 8.0,
+      "kind": "cosine"
+    },
+    "seed": 2026120701,
+    "sha256": "6080b68a56c05af83cca395af29f19586d99db3bbe658593cd30da4e74b99561",
+    "source": "data/nnue-loss-and-layerstack-revision/c1c-43",
+    "split": {
+      "training_indices_sha256": "8dcea42350f08ffbb72943e1cc41da8ddb2fea600d4b265cffd963923e0b6d64",
+      "training_positions": 104446839,
+      "validation_indices_sha256": "63734178b82afaefe57ec700bcd212464d19190d95ed8da69b88161fa7f64941",
+      "validation_positions": 5512249
+    },
+    "steps": 25496,
+    "summary_sha256": "4b428abe6fd5145b4144723e08350f34c37b61809702b867291e3f71d53e38f2",
+    "teacher_scale": 733.1159421542734
+  },
+  "qd": {
+    "batch": 16384,
+    "config_sha256": "15e38717e3d0510752f991955c2f358d9383c2e4df94adb9770588e0558f1beb",
+    "input_digest": "8de0f2c3e96805dc586073c9c10ae0617c4e4560d82078f2a3f5d9259e2d3e24",
+    "inputs": 43,
+    "output_divisor": 11,
+    "raw_sha256": "d225fc33274b01396022c7995e9e02e4acf576e5bd447db6271987cf249d74c3",
+    "schedule": {
+      "floor": 0.027,
+      "horizon_superbatches": 8.0,
+      "kind": "cosine"
+    },
+    "seed": 2026120701,
+    "sha256": "d225fc33274b01396022c7995e9e02e4acf576e5bd447db6271987cf249d74c3",
+    "source": "data/nnue-loss-and-layerstack-revision/c1d-43",
+    "split": {
+      "training_indices_sha256": "8dcea42350f08ffbb72943e1cc41da8ddb2fea600d4b265cffd963923e0b6d64",
+      "training_positions": 104446839,
+      "validation_indices_sha256": "63734178b82afaefe57ec700bcd212464d19190d95ed8da69b88161fa7f64941",
+      "validation_positions": 5512249
+    },
+    "steps": 25496,
+    "summary_sha256": "86b5a520b0f8a610b4f4e75fb171d6264446e21c546fdb213851b2eab4be642d",
+    "teacher_scale": 1039.58
+  },
+  "s": {
+    "batch": 16384,
+    "config_sha256": "7ddfb3f1fe369e5733712c81c263f9478546a7c0b71276a465c82557ca253e6b",
+    "input_digest": "dc44e2435c2c59d8a26e8f66f3b2b96f78179ff289a47e0028dd8143f071598a",
+    "inputs": 43,
+    "output_divisor": 11,
+    "raw_sha256": "e8e2a85c7119ee1d3cdb126a12ec0bd1299798d9afe60780a9f83f5a7a506e1b",
+    "schedule": {
+      "floor": 0.027,
+      "horizon_superbatches": 405.66562824506747,
+      "kind": "cosine"
+    },
+    "seed": 2,
+    "sha256": "7b31dc48695569885b36e148df899d5b867f2080a2f186f27843613e7a4b514b",
+    "source": "data/nnue-early-stop-analysis-20261123/C-seed2",
+    "split": {
+      "training_indices_sha256": "f65796a52be2141e1fe3b2f110196e91913f113e80da6910e6301bb8db0dbb88",
+      "training_positions": 94685720,
+      "validation_indices_sha256": "6114ab28a039f1d4f60f605393bfa468065dfd137b33e06eacfeeada17370d84",
+      "validation_positions": 4956611
+    },
+    "steps": 23112,
+    "summary_sha256": "8106971161fa0cf0dd26e4c00fa875c67a8134debad1407190b2e753faf6b6da",
+    "teacher_scale": 733.1159421542734
+  },
+  "t": {
+    "batch": 16384,
+    "config_sha256": "5ec40927005ef2d33f5dcd52cb603b243b1763cbe5f5e2ad0f9a70f860c443ea",
+    "input_digest": "dc44e2435c2c59d8a26e8f66f3b2b96f78179ff289a47e0028dd8143f071598a",
+    "inputs": 43,
+    "output_divisor": 11,
+    "raw_sha256": "2c0236dd6fac64bcca3cd9e548b6760006dc2240debcc0c1c1d2e9157bf02ec9",
+    "schedule": {
+      "floor": 0.027,
+      "horizon_superbatches": 135.22187608168917,
+      "kind": "cosine"
+    },
+    "seed": 1,
+    "sha256": "5f7e2d966883b35984794782b2589354de1bb3fa6d9501ffd75c947ca57481a7",
+    "source": "data/nnue-generation-iteration/gen-1/train",
+    "split": {
+      "training_indices_sha256": "f65796a52be2141e1fe3b2f110196e91913f113e80da6910e6301bb8db0dbb88",
+      "training_positions": 94685720,
+      "validation_indices_sha256": "6114ab28a039f1d4f60f605393bfa468065dfd137b33e06eacfeeada17370d84",
+      "validation_positions": 4956611
+    },
+    "steps": 8667,
+    "summary_sha256": "13fcfc374befe05c817708b8e6badee69e581a057227494200abc3225d12ebdc",
+    "teacher_scale": 733.1159421542734
+  },
+  "u": {
+    "sha256": "d45c5cb256bf20f9aa9c5357154eed5296e88c820f2f96edd00423cfdb505264",
+    "source": "data/direct-screlu-evaluation/d45c5cb256bf20f9aa9c5357154eed5296e88c820f2f96edd00423cfdb505264.bin"
+  },
+  "v": {
+    "sha256": "2a5925b289d966f57d7e85e2cc779d8c2d03fbc702eaaff33c7ece538442b27b",
+    "source": "data/direct-screlu-evaluation/2a5925b289d966f57d7e85e2cc779d8c2d03fbc702eaaff33c7ece538442b27b.bin"
+  },
+  "w": {
+    "batch": 16384,
+    "config_sha256": "7cd439c8c64e2e33c00a41234432697c7eaee7f41dcd6d6d4216a7f34ac5dd87",
+    "input_digest": "c7e1f4c7c0865f23a7978b0570c9dc233865a3bddc82cb1342e3708cf73f180b",
+    "inputs": 129,
+    "output_divisor": 11,
+    "raw_sha256": "cd3cf702f6831e7262c753b7615b99e1bf265300dfce11edd1366a4757ed4e94",
+    "schedule": {
+      "floor": 0.027,
+      "horizon_superbatches": 8.0,
+      "kind": "cosine"
+    },
+    "seed": 1,
+    "sha256": "ef202e4e7f855d3267be742b0aec7c8700f0d37eb204afc5870eb35a5e40ecd0",
+    "source": "data/nnue-teacher-without-adjudication/train-candidate-seed1/gen-3/train",
+    "split": {
+      "training_indices_sha256": "87456aed61aa584ce82ed93caeab2487c623fc40ba2ed4f9be48b0cb743eee22",
+      "training_positions": 323201232,
+      "validation_indices_sha256": "b9d45555d82d225f76055101a097b428d8db2f8f8939897649cd3bcb51844f84",
+      "validation_positions": 17100429
+    },
+    "steps": 78928,
+    "summary_sha256": "bcd75559327817320e73744c184375dcfa9f2295511d72e7e0f15706846830f9",
+    "teacher_scale": 733.1159421542734
+  },
+  "x": {
+    "batch": 16384,
+    "config_sha256": "15248ccf0c37205d466bd0e5ff5619b585cf17b145446aaaa35942dba7cae0c6",
+    "input_digest": "dc44e2435c2c59d8a26e8f66f3b2b96f78179ff289a47e0028dd8143f071598a",
+    "inputs": 43,
+    "output_divisor": 11,
+    "raw_sha256": "bc06ed57b004d4c5fd3d07da6551d608827359f298bdef3cad7af253a4927c5d",
+    "schedule": {
+      "floor": 0.027,
+      "horizon_superbatches": 135.1750865051903,
+      "kind": "cosine"
+    },
+    "seed": 1,
+    "sha256": "4833cf6812234c1d68af0ba6559e1798b220c9a1d20c905be6e1e81bcc036c3c",
+    "source": "data/nnue-decay-to-end/gen1-current",
+    "split": {
+      "training_indices_sha256": "f65796a52be2141e1fe3b2f110196e91913f113e80da6910e6301bb8db0dbb88",
+      "training_positions": 94685720,
+      "validation_indices_sha256": "6114ab28a039f1d4f60f605393bfa468065dfd137b33e06eacfeeada17370d84",
+      "validation_positions": 4956611
+    },
+    "steps": 11560,
+    "summary_sha256": "28f89b1003bb6af7a102aecb82294853c662953b01453d4412bfb552ea331151",
+    "teacher_scale": 733.1159421542734
+  },
+  "y": {
+    "batch": 16384,
+    "config_sha256": "b3a25095d1f1ebfe2a1c6c7f2fdf67fb60e285524701ef0fbc428aa54258335d",
+    "input_digest": "dc44e2435c2c59d8a26e8f66f3b2b96f78179ff289a47e0028dd8143f071598a",
+    "inputs": 43,
+    "output_divisor": 11,
+    "raw_sha256": "027a823a1a8a50d5a4ff9c1810a24792498e629ba09346a0c51e276d7827d326",
+    "schedule": {
+      "floor": 0.027,
+      "horizon_superbatches": 8.0,
+      "kind": "cosine"
+    },
+    "seed": 1,
+    "sha256": "f7f601d7297b560066b4bf2baf6bbf94285efcea10b4225b5802f27a9318b887",
+    "source": "data/nnue-decay-to-end/gen1-candidate",
+    "split": {
+      "training_indices_sha256": "f65796a52be2141e1fe3b2f110196e91913f113e80da6910e6301bb8db0dbb88",
+      "training_positions": 94685720,
+      "validation_indices_sha256": "6114ab28a039f1d4f60f605393bfa468065dfd137b33e06eacfeeada17370d84",
+      "validation_positions": 4956611
+    },
+    "steps": 23120,
+    "summary_sha256": "c07fbbd9ecc03ff39e8bd8c044886f5a54d541dcb53d9630f66c444a875d6c21",
+    "teacher_scale": 733.1159421542734
+  }
+}
