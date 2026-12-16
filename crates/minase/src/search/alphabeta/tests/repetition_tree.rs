@@ -33,6 +33,25 @@ fn article_31_r1_path_cycle_scores_the_sole_attackers_loss_from_either_side() {
 }
 
 #[test]
+fn article_31_r1_only_early_root_wins_in_game_history_need_a_reply() {
+    // 同じ局面が履歴に1回か2回あれば、着手後は2回目か3回目にすぎない。
+    let win = REPETITION_WIN - 1;
+    let keys = [1, 2, 3, 4, 1, 2, 3, 4, 1, 2, 3, 4, 1, 2, 3, 4];
+    for (plies, expected) in [(4, true), (8, true), (12, false), (16, false)] {
+        let history = RepetitionHistory::new(&keys[..plies]);
+        let repeated = history.find_repetition(&[4], None, 1).unwrap();
+        assert_eq!(repeated.should_search_reply(&history, win), expected);
+    }
+    let history = RepetitionHistory::new(&keys[..4]);
+    let repeated = RepetitionMatch::History(0);
+    for score in [-win, DRAW_SCORE, crate::search::DRAW_VALUE_LIMIT] {
+        assert!(!repeated.should_search_reply(&history, score));
+    }
+    assert!(!repeated.should_search_reply(&history, win - 1));
+    assert!(!RepetitionMatch::Path(0).should_search_reply(&history, win));
+}
+
+#[test]
 fn article_31_r1_history_attack_counts_cover_exactly_the_history_part() {
     for attacker in Color::ALL {
         let (start, cycle) = rook_cycle(attacker == Color::Black, attacker == Color::White);
@@ -74,7 +93,7 @@ fn article_31_r1_history_attack_counts_cover_exactly_the_history_part() {
                     } else {
                         REPETITION_WIN - distance
                     };
-                    assert_eq!(complete_cycle(searcher, &mut current, cycle[3]), expected);
+                    assert_eq!(r1_cycle_score(searcher, current, cycle[3]), expected);
                 });
             }
         }
@@ -116,7 +135,7 @@ fn article_31_r1_nearest_occurrence_excludes_an_earlier_quiet_move() {
             );
             let distance = if in_history { 1 } else { 8 };
             assert_eq!(
-                complete_cycle(searcher, &mut current, cycle[3]),
+                r1_cycle_score(searcher, current, cycle[3]),
                 REPETITION_WIN - distance
             );
             if !in_history {

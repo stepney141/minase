@@ -883,13 +883,14 @@ impl Searcher<'_> {
     /// 1手を適用して子局面を探索し、この局面から見た評価値を返す。
     ///
     /// 王駒をすべて取る手は子局面での終局値`MATE - (ply + 1)`を返す。
-    /// [`Self::find_repetition`]で再現を認めた子局面は、経路へ積む前に[`Self::repetition_score`]を返す。
+    /// 同じ局面が現れたら、経路へ積む前に[`Self::repetition_score`]で周回の値を求める。
     /// 第31条R1では現在の着手を含む1周の攻撃側が負け、双方またはどちらも攻撃側でなければ引き分けとする。
     /// 引き分けは現在の着手側が根の手番と同じなら`draw_value`、異なれば`-draw_value`を返す。
     /// 勝敗の値は`REPETITION_WIN - (ply + 1)`の正負とする。
+    /// ただし根の1手で反復勝ちを見込んでも、対局で2回目か3回目の出現なら通常どおり応手を読む。
     /// R3の禁止されない再現は、周回の損得を表す近似値として設定にかかわらず`DRAW_SCORE`を返す。
     /// R2の禁止手は呼び出し前に除く。null moveの部分木では照合範囲より前の再現を検出しない。
-    /// その子局面自体は置換表へ保存しないが、反復の値を含めて求めた親の値は保存する。
+    /// 反復で打ち切った子局面は置換表へ保存しないが、反復の値を含めて求めた親の値は保存する。
     /// null moveの部分木では、直近のnull move直後以降の経路だけを参照する。
     /// 初回の子の深さは`first_depth`とし、2手目以降は零窓で探索する。
     /// `lmr_best`はLMR対象の手を読む直前の最善値であり、対象外ではNoneとする。
@@ -941,8 +942,10 @@ impl Searcher<'_> {
             repetition_key,
         ) {
             let score = self.repetition_score(repeated, position, mv, ply);
-            position.unmake_move(undo);
-            return Some(score);
+            if !repeated.should_search_reply(self.repetition_history, score) {
+                position.unmake_move(undo);
+                return Some(score);
+            }
         }
 
         self.material_keys[(ply + 1) as usize] =

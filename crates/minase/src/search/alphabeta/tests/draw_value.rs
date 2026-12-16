@@ -163,7 +163,12 @@ fn article_31_r1_draw_value_keeps_repetition_win_and_loss_in_their_band() {
                         } else {
                             REPETITION_WIN - distance
                         };
-                        let score = complete_cycle(searcher, &mut current, cycle[3]);
+                        // 根の1手で2回目の出現となる勝ちだけは、この値で打ち切らずに応手を読む。
+                        let score = if expected == REPETITION_WIN - 1 {
+                            r1_cycle_score(searcher, current, cycle[3])
+                        } else {
+                            complete_cycle(searcher, &mut current, cycle[3])
+                        };
                         assert_eq!(score, expected);
                         assert!(in_repetition_band(score));
                     });

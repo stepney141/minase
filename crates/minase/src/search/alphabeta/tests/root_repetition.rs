@@ -131,6 +131,44 @@ fn article_31_r1_search_avoids_the_unfiltered_repetition_losing_move() {
 }
 
 #[test]
+fn article_31_r1_second_occurrence_searches_a_reply_to_the_gold_return() {
+    // 白金が戻ると黒だけが攻め続けた1周になるが、黒は飛車の往復をやめられる。
+    let cycle = rook_cycle();
+    let game = after_plies(rook_cycle_position(Color::Black, sq(3, 3)), &cycle, 3);
+    let mut child = game.clone();
+    assert_eq!(child.play(cycle[3]), Ok(GameStatus::Ongoing));
+    with_root_searcher(game.position(), game.repetition_key_history(), |searcher| {
+        searcher.repetition = SearchSnapshot::from_game(&game).unwrap().repetition();
+        let mut current = game.position().clone();
+        let keys = searcher.path_keys.clone();
+        assert_eq!(
+            r1_cycle_score(searcher, current.clone(), cycle[3]),
+            REPETITION_WIN - 1
+        );
+        let score = searcher
+            .search_move(
+                &mut current,
+                cycle[3],
+                2,
+                -INFINITY,
+                INFINITY,
+                0,
+                true,
+                1,
+                None,
+                false,
+            )
+            .unwrap();
+        assert!(score.abs() < REPETITION_BAND_START);
+        let reply = searcher.pv[1].first().expect("白金が戻った後の黒の応手");
+        assert!(child.legal_moves().contains(reply));
+        assert_eq!(&current, game.position());
+        assert_eq!(searcher.path_keys, keys);
+        assert!(searcher.path_moves.is_empty());
+    });
+}
+
+#[test]
 fn article_31_r1_root_candidates_keep_only_the_repetition_winning_move() {
     // 第31条R1。白金の戻りだけが黒の連続攻撃による反復負けを確定する。
     let cycle = rook_cycle();
@@ -147,6 +185,14 @@ fn article_31_r1_root_candidates_keep_only_the_repetition_winning_move() {
     assert_eq!(game.repetition_root_moves().winning(), &[winning]);
     let snapshot = SearchSnapshot::from_game(&game).unwrap();
     assert_eq!(snapshot.root_moves(), &[winning]);
+    with_root_searcher(game.position(), game.repetition_key_history(), |searcher| {
+        searcher.repetition = snapshot.repetition();
+        let mut current = game.position().clone();
+        assert_eq!(
+            complete_cycle(searcher, &mut current, winning),
+            REPETITION_WIN - 1
+        );
+    });
     super::multipv::assert_ranked_search(snapshot, 3);
 }
 

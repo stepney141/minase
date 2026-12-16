@@ -184,6 +184,14 @@ fn rook_cycle(black_attacks: bool, white_attacks: bool) -> (Position, [Move; 4])
     )
 }
 
+/// 第31条R1の1周の判定だけを調べる。実際に打ち切るかは search_move で別に検査する。
+fn r1_cycle_score(searcher: &mut Searcher<'_>, mut current: Position, mv: Move) -> i32 {
+    current.make_move_unchecked(mv, searcher.rules);
+    let repeated = path_repetition(searcher, search_key(&current)).unwrap();
+    let ply = searcher.path_moves.len() as u32;
+    searcher.repetition_score(repeated, &current, mv, ply)
+}
+
 fn complete_cycle(searcher: &mut Searcher<'_>, current: &mut Position, mv: Move) -> i32 {
     let before = current.clone();
     let keys = searcher.path_keys.clone();
