@@ -1,0 +1,49 @@
+{
+  "created": "2026-12-16 01:55:16 UTC",
+  "archive": "c15cd133ae3b4e56b0ba9e58c610fe8ec22ce1e8843d42af4c8c0f23b7ab5d3d",
+  "prior": "724fff78a6acc7e84bbc27dcfcfe67002df786794d83af73409437a9205b4742",
+  "games": "87a08753d0c913167092f257d5794adb01f6100793b9d590abdd5c4c4e212db3",
+  "weights": {
+    "g": "415020879b9086772acb168397dfa406a1432350c151f87b635b3f271153d1a9",
+    "j": "3d456c9a5cf227c9d3fcb26472e96f2994c0656fa3e7e3f6c1f588ad6514e679",
+    "u": "d45c5cb256bf20f9aa9c5357154eed5296e88c820f2f96edd00423cfdb505264",
+    "c": "d7a1edb63e8acab062eb24cc52fb137a610ffc8a94243c7a75f42c89e13f5451",
+    "two": "a7ad19ecd8f4d0d2798c2719ae0ce80e8574e082960f8275c0b0e02946d81273",
+    "other": "11b61aa3a833795f924844be464b80aa26ac35296f5f440174ccda53aa3a7f5c"
+  },
+  "nodes": 20000,
+  "through": [
+    "u",
+    "j",
+    "two",
+    "other"
+  ],
+  "fixed": {
+    "cg": [
+      "c",
+      "u",
+      "j",
+      "g",
+      "two",
+      "other"
+    ],
+    "cc": [
+      "c",
+      "u",
+      "j",
+      "g"
+    ],
+    "gg": [
+      "c",
+      "u",
+      "j"
+    ]
+  },
+  "goal": "Which differences between archived networks are reflected in play from a common early position? This is an exploratory diagnosis, not a decision on adoption. All C v G results up to the first set of single restarts and the counts of branch-dependent early leads (101 G v 9 C) are known. The two-restart scores are not yet known. Several full games per original prefix are compared; a prefix is included irrespective of the winner and of later material leads.",
+  "sample": "All 343 prefixes of 60 plies plus one if G is White, including each opening, among 400 original C v G games that are still live and strictly before the first on-turn material lead >= 1500 by either side. Same original early positions throughout. The other 57 are not part of this estimand. Keep complete pairs of games grouped by opening when resampling, even when one, or both, of the two games have been filtered out.",
+  "method": "Always lishogi, 1 thread, 20000 nodes per move, 32 MiB hash per player, no resignation or pondering. Restore the entire move sequence; restart both processes after each interval. Through: restart once, original G seat plays against C with one of the listed networks until the end; reuse C and G under the same rule. Fixed: after exactly 60 additional moves (30 by each side), restart a second time, no early switch at a material lead. The first letter of the group names the opponent in this 60-ply interval, and the second letter the policy for the original G seat after it. After the second restart the opponent is always C. Terminal inside the interval uses that result. For cg and cc use the opening portion of the through play; for the subsequent moves reuse previously completed continuations only when all moves and both policies agree and the reset fell at precisely this ply.",
+  "primary": "Differences of scores on the original G side, in percentage points. In cg, C-U estimates changing only the stored correction on the U network; U-J differs in architecture and training while the old 30 input files agree; J-G keeps the architecture and recipe but differs in inputs, scaling, initialization and other details. Show C-G alongside. The three steps telescope on these positions, but are path-specific, conditional on the actual networks and opponent. Treat as one family of three primary contrasts. Also report simultaneous coverage by marginal percentile intervals at 1-0.05/3 as a Bonferroni check.",
+  "checks": "Compare these contrasts in cc and through to assess dependence on the policy after the interval. In gg compare C-U and U-J, including their changes relative to cg to assess dependence on the opponent during the interval. In cg and through compare each partial correction against U and C separately, and compute C-two-other+U. Show W/L/D/cutoff, directed changes, first-move agreement, and number of nonroyals and net material changes over the 60 plies conditional on staying in play. Record the number of nonroyals in the 3-square neighborhood of an enemy royal. The latter metrics describe play: no regression on outcomes or selection of a move by the outcome.",
+  "uncertainty": "Win=1, draw=0.5, loss=0. Treat a cutoff at 4096 moves as 0.5; report extremes taking each unresolved result to 0 or 1 in the direction worst or best for each contrast. Use 20000 shared bootstrap draws with replacement over all 200 opening pairs in their original order, numpy default_rng(1); divide by the number of included games in each sample. Marginal percentile intervals at 95%, with additional wider intervals for the three primary contrasts. Sensitivity intervals are descriptive. No inference of equivalence from crossing zero.",
+  "limits": "This cannot isolate recipe v4 in G, predict transferring the correction to G, or identify why an individual move succeeded. The samples were selected from C v G play, so this cannot show performance on arbitrary openings or measure any benefit before move 60. Matching the late policy is not a neutral handoff. Only two late policies under one opponent are examined. Reuse has no independent sample weight."
+}
