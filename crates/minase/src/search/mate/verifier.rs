@@ -7,6 +7,7 @@ use minase_core::{
     WinReason,
 };
 
+use super::lower_bound::{Guarantee, LowerBoundTable};
 use super::packed::PackedPosition;
 use super::reuse::{Lookup, ReuseTable};
 use super::tt::search_key;
@@ -337,9 +338,45 @@ impl UpperBound {
     }
 }
 
+#[derive(Clone, Copy)]
+struct BoundedPass {
+    guarantee: Guarantee,
+    min_return_depth: Option<u32>,
+    unrecordable: bool,
+}
+
+impl BoundedPass {
+    fn new(guarantee: Guarantee) -> Self {
+        Self {
+            guarantee,
+            min_return_depth: None,
+            unrecordable: false,
+        }
+    }
+
+    fn include(&mut self, child: Self) {
+        self.guarantee = self.guarantee.min(child.guarantee);
+        if let Some(target) = child.min_return_depth {
+            self.min_return_depth =
+                Some(self.min_return_depth.map_or(target, |old| old.min(target)));
+        }
+        self.unrecordable |= child.unrecordable;
+    }
+
+    fn register(self, table: &mut LowerBoundTable, depth: u32, key: u64, position: &Position) {
+        if depth > 0
+            && !self.unrecordable
+            && self.min_return_depth.is_none_or(|target| target >= depth)
+        {
+            table.insert(key, position, self.guarantee);
+        }
+    }
+}
+
 struct Completion {
     outcome: Outcome,
     record: Option<Pass>,
+    bounded_pass: Option<BoundedPass>,
     upper_bound: UpperBound,
     // This frame's own passing move, not a capture farther down its line.
     won_by_capture: bool,
@@ -350,6 +387,7 @@ impl Completion {
         Self {
             outcome,
             record,
+            bounded_pass: None,
             upper_bound: UpperBound::default(),
             won_by_capture: false,
         }
@@ -382,6 +420,7 @@ struct Frame {
     has_repeat_on_stack: bool,
     has_key_overlap_on_stack: bool,
     passing_children: Option<Pass>,
+    bounded_children: BoundedPass,
     // The table's witness follows recorded heights, not the current replay.
     record_move: Option<Move>,
     record_escaped: bool,
@@ -481,6 +520,27 @@ impl Frame {
         if returns_above { pass } else { None }
     }
 
+    fn observe_bounded_child(&mut self, child: BoundedPass) {
+        if self.one_suffices {
+            self.bounded_children = child;
+        } else {
+            self.bounded_children.include(child);
+        }
+    }
+
+    fn bounded_pass(
+        &self,
+        position: &Position,
+        table: &mut LowerBoundTable,
+        depth: u32,
+    ) -> BoundedPass {
+        let mut pass = self.bounded_children;
+        pass.guarantee = pass.guarantee.plus_one();
+        pass.unrecordable |= self.has_repeat_on_stack;
+        pass.register(table, depth, self.position.key, position);
+        pass
+    }
+
     fn reusable_child(&self, lookup: Lookup, room: u32, back_edge_enabled: bool) -> Option<u32> {
         lookup.remaining_plies().filter(|&plies| {
             !self.has_repeat_on_stack
@@ -489,8 +549,16 @@ impl Frame {
         })
     }
 
-    fn inherit_path(&mut self, parent: &Self, lookup: Lookup, repeat: bool) {
-        self.has_repeat_on_stack = parent.has_repeat_on_stack || repeat;
+    fn inherit_path(
+        &mut self,
+        parent: &Self,
+        lookup: Lookup,
+        repeat: bool,
+        bounded_child: Option<BoundedChild>,
+    ) {
+        self.has_repeat_on_stack = parent.has_repeat_on_stack
+            || repeat
+            || bounded_child.is_some_and(BoundedChild::repeated_path);
         self.has_key_overlap_on_stack = parent.has_key_overlap_on_stack || lookup != Lookup::Miss;
     }
 
@@ -631,30 +699,121 @@ impl Frame {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Ancestor {
+    New,
+    Return(u32),
+    Collision,
+}
+
 // The referee counts repetitions by key; a collision is not a return.
-fn return_pass(stack: &[Frame], child: &Game, max_ply: u32) -> Option<Pass> {
-    if child.status() != GameStatus::Ongoing || stack.len() as u32 >= max_ply {
-        return None;
-    }
-    let position = child.position();
-    let key = search_key(position);
-    let mut target = None;
+fn ancestor(stack: &[Frame], position: &Position, key: u64) -> Ancestor {
+    let mut target = Ancestor::New;
     for (depth, frame) in stack
         .iter()
         .enumerate()
         .filter(|(_, frame)| frame.position.key == key)
     {
         if !frame.position.matches(position) {
-            return None;
+            return Ancestor::Collision;
         }
-        if target.is_none() {
-            target = Some(depth as u32);
+        if target == Ancestor::New {
+            target = Ancestor::Return(depth as u32);
         }
     }
+    target
+}
+
+fn return_pass(stack: &[Frame], child: &Game, max_ply: u32) -> Option<Pass> {
+    if child.status() != GameStatus::Ongoing || stack.len() as u32 >= max_ply {
+        return None;
+    }
+    let position = child.position();
+    let Ancestor::Return(depth) = ancestor(stack, position, search_key(position)) else {
+        return None;
+    };
     Some(Pass {
         remaining_plies: 1,
-        min_return_depth: Some(target?),
+        min_return_depth: Some(depth),
     })
+}
+
+#[derive(Clone, Copy)]
+struct BoundedChild {
+    key: u64,
+    ancestor: Ancestor,
+    below_repeat: bool,
+}
+
+impl BoundedChild {
+    fn new(stack: &[Frame], position: &Position, repeat: bool) -> Self {
+        let key = search_key(position);
+        // For a root-only R1 history, the referee tracks the same keys as this stack.
+        let ancestor = if repeat {
+            ancestor(stack, position, key)
+        } else {
+            Ancestor::New
+        };
+        let below_repeat = stack.last().is_some_and(|frame| frame.has_repeat_on_stack);
+        Self {
+            key,
+            ancestor,
+            below_repeat,
+        }
+    }
+
+    fn repeated_path(self) -> bool {
+        self.below_repeat || self.ancestor != Ancestor::New
+    }
+
+    // Called only for ongoing children before the cutoff.
+    fn early_pass(
+        self,
+        table: &LowerBoundTable,
+        position: &Position,
+        room: u32,
+        recording_line: bool,
+    ) -> Option<BoundedPass> {
+        if let Ancestor::Return(depth) = self.ancestor {
+            return Some(BoundedPass {
+                min_return_depth: Some(depth),
+                unrecordable: self.below_repeat,
+                ..BoundedPass::new(Guarantee::Unbounded)
+            });
+        }
+        if !self.repeated_path()
+            && !recording_line
+            && let Some(guarantee) = table.lookup(self.key, position)
+            && guarantee >= Guarantee::Finite(room as u16)
+        {
+            return Some(BoundedPass::new(guarantee));
+        }
+        None
+    }
+
+    fn leaf_pass(
+        self,
+        table: &mut LowerBoundTable,
+        game: &Game,
+        ply: u32,
+        max_ply: u32,
+    ) -> BoundedPass {
+        let ongoing = game.status() == GameStatus::Ongoing;
+        let cutoff = ongoing && ply == max_ply;
+        let pass = BoundedPass {
+            unrecordable: self.repeated_path(),
+            ..BoundedPass::new(if cutoff {
+                Guarantee::Finite(0)
+            } else {
+                Guarantee::Unbounded
+            })
+        };
+        // Only ongoing leaves with no attacks can be looked up by another query.
+        if ongoing && !cutoff {
+            pass.register(table, ply, self.key, game.position());
+        }
+        pass
+    }
 }
 
 fn skip_known_return(
@@ -746,6 +905,7 @@ impl Tree {
             has_repeat_on_stack: false,
             has_key_overlap_on_stack: false,
             passing_children: Some(Pass::closed(0)),
+            bounded_children: BoundedPass::new(Guarantee::Unbounded),
             record_move: None,
             record_escaped: false,
             upper_bound: UpperBound::default(),
@@ -934,8 +1094,22 @@ impl Tree {
     }
 }
 
-pub(super) fn verify(
-    reuse: &mut ReuseTable,
+pub(super) struct VerifyTables<'a> {
+    pub(super) reuse: &'a mut ReuseTable,
+    pub(super) lower_bound: Option<&'a mut LowerBoundTable>,
+}
+
+impl<'a> From<&'a mut ReuseTable> for VerifyTables<'a> {
+    fn from(reuse: &'a mut ReuseTable) -> Self {
+        Self {
+            reuse,
+            lower_bound: None,
+        }
+    }
+}
+
+pub(super) fn verify<'a>(
+    tables: impl Into<VerifyTables<'a>>,
     request: VerifyRequest<'_>,
     work: &mut Work<'_, '_, '_>,
     advice: &mut dyn Advice,
@@ -944,9 +1118,10 @@ pub(super) fn verify(
         return Verification::Incomplete(Failure::new(reason, request.game.position()));
     }
     let started = work.clock.elapsed();
-    reuse.clear();
+    let tables = tables.into();
+    tables.reuse.clear();
     let prior_research = work.stats.research_duration;
-    let result = verify_tree(reuse, request, work, advice);
+    let result = verify_tree(tables, request, work, advice);
     let research_duration = work.stats.research_duration - prior_research;
     work.stats.verify_duration += work
         .clock
@@ -958,7 +1133,7 @@ pub(super) fn verify(
 
 // Traverses the proof or disproof using the records belonging to this verification.
 fn verify_tree(
-    reuse: &mut ReuseTable,
+    VerifyTables { reuse, lower_bound }: VerifyTables<'_>,
     request: VerifyRequest<'_>,
     work: &mut Work<'_, '_, '_>,
     advice: &mut dyn Advice,
@@ -978,7 +1153,9 @@ fn verify_tree(
     let bounded_disproof = claim == VerifyClaim::BoundedDisproof;
     let disproof_line = disproof_line.filter(|_| bounded_disproof);
     let reuse_enabled = !bounded_disproof && reuse.can_record() && reuse_enabled(root_game);
-    let back_edge_enabled = !bounded_disproof && back_edge_enabled(root_game, claim.advice_claim());
+    let root_disproof = back_edge_enabled(root_game, claim.advice_claim());
+    let back_edge_enabled = !bounded_disproof && root_disproof;
+    let mut lower_bound = lower_bound.filter(|_| bounded_disproof && root_disproof);
     let proof_back_edge_enabled = proof_back_edge_enabled(root_game, claim);
     let tree = Tree {
         generator: MoveGenerator::new(root_game.rules().moves),
@@ -1072,6 +1249,9 @@ fn verify_tree(
                     }
                     frame.observe_passed_child(child.record);
                 }
+                if let Some(pass) = child.bounded_pass {
+                    frame.observe_bounded_child(pass);
+                }
                 if proof {
                     let height = child.upper_bound.height + 1;
                     if (height, escaped) > (frame.upper_bound.height, frame.upper_bound_escaped) {
@@ -1096,9 +1276,17 @@ fn verify_tree(
             } else {
                 None
             };
+            let bounded_pass = if matches!(verdict, Outcome::Passed) {
+                lower_bound
+                    .as_deref_mut()
+                    .map(|table| frame.bounded_pass(game.position(), table, ply - 1))
+            } else {
+                None
+            };
             completed = Some(Completion {
                 outcome: verdict,
                 record: pass,
+                bounded_pass,
                 upper_bound: std::mem::take(&mut frame.upper_bound),
                 won_by_capture,
             });
@@ -1141,6 +1329,10 @@ fn verify_tree(
             child,
             tree.max_ply,
         );
+        let bounded_child = lower_bound
+            .as_ref()
+            .filter(|_| played)
+            .map(|_| BoundedChild::new(&stack, child.position(), repeat));
         let frame = stack
             .last_mut()
             .expect("the parent frame is still on the stack");
@@ -1157,6 +1349,20 @@ fn verify_tree(
         };
         let asserted = (!frame.one_suffices && frame.asserted)
             || matches!(stage, Stage::Capture | Stage::Known | Stage::Research);
+        let prefix = frame
+            .line_prefix
+            .filter(|_| frame.one_suffices || frame.selected_line_move == Some(mv));
+        let mut bounded_pass = None;
+        // The referee's result and the cutoff take precedence over closing or reusing a child.
+        if leaf.is_none()
+            && let Some((path, table)) = bounded_child.zip(lower_bound.as_deref())
+            && let Some(pass) =
+                path.early_pass(table, child.position(), max_ply - ply, prefix.is_some())
+        {
+            work.stats.reuses += u64::from(pass.min_return_depth.is_none());
+            bounded_pass = Some(pass);
+            leaf = Some(Outcome::Passed);
+        }
         if leaf.is_none() && frame.one_suffices && stage == Stage::Direct {
             if !proof && !tree.has_attack(child) {
                 leaf = Some(Outcome::Passed);
@@ -1165,9 +1371,6 @@ fn verify_tree(
                 continue;
             }
         }
-        let prefix = frame
-            .line_prefix
-            .filter(|_| frame.one_suffices || frame.selected_line_move == Some(mv));
         if let Some(prefix) = prefix {
             disproof_moves.truncate(prefix);
             disproof_moves.push(mv);
@@ -1179,7 +1382,14 @@ fn verify_tree(
             verdict.record(asserted, work);
             let pass = (reuse_enabled && matches!(verdict, Outcome::Passed) && !repeat)
                 .then(|| Pass::closed(u32::from(child.status() == GameStatus::Ongoing)));
-            completed = Some(Completion::new(verdict, pass));
+            let mut completion = Completion::new(verdict, pass);
+            if matches!(verdict, Outcome::Passed) {
+                completion.bounded_pass = bounded_pass.or_else(|| {
+                    let (path, table) = bounded_child.zip(lower_bound.as_deref_mut())?;
+                    Some(path.leaf_pass(table, child, ply, max_ply))
+                });
+            }
+            completed = Some(completion);
         } else {
             let lookup = if reuse_enabled && !(back_edge_enabled && repeat) {
                 reuse.lookup(search_key(child.position()), child.position())
@@ -1217,7 +1427,7 @@ fn verify_tree(
                 max_ply,
                 advice,
             );
-            next.inherit_path(frame, lookup, reuse_enabled && repeat);
+            next.inherit_path(frame, lookup, reuse_enabled && repeat, bounded_child);
             next.undo = pending_undo.take();
             stack.push(next);
         }

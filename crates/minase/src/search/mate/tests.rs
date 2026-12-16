@@ -1016,6 +1016,34 @@ fn article_22_1_a_shorter_win_omitted_by_the_core_leaves_only_a_verified_upper_b
 }
 
 #[test]
+fn article_31_shortest_clears_stage_two_bounds_and_any_leaves_the_table_untouched() {
+    let game = mate_fixture(DETOUR, E2);
+    let mut solver = MateSolver::with_entry_count(1024).unwrap();
+    let stop = AtomicBool::new(false);
+    let max_ply = NonZeroU32::new(9).unwrap();
+
+    let any = solver
+        .solve(&game, MateGoal::Any, 8_192, max_ply, &stop, &ZeroClock)
+        .unwrap();
+    assert_upper_bound(
+        &game,
+        &any,
+        any.upper_bound().expect("any must find a mate"),
+    );
+    assert!(solver.lower_bound.is_empty_for_test());
+    assert!(solver.lower_bound.is_untouched_for_test());
+
+    let shortest = solver
+        .solve(&game, MateGoal::Shortest, 8_192, max_ply, &stop, &ZeroClock)
+        .unwrap();
+    assert_oracle_main_line(&game, &shortest, 3);
+    assert!(
+        solver.lower_bound.is_empty_for_test(),
+        "stage two retained its bounds"
+    );
+}
+
+#[test]
 fn article_31_r1_shortest_mate_can_be_found_despite_a_checking_detour() {
     use minase_core::notation::usi;
 
