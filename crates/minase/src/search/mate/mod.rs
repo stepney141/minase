@@ -100,13 +100,13 @@
 
 // Design decisions:
 // docs/adr/solve-check-only-mates-up-to-two-defending-royals-by-df-pn-with-threshold-margins.md
-// docs/adr/look-up-mate-core-path-repetitions-in-an-identity-hashed-table.md
-// docs/adr/use-a-four-way-16-byte-generational-mate-transposition-table-with-subtree-heights-and-14-bit-remaining-plies.md
+// docs/adr/track-first-occurrence-depths-in-the-mate-core-path-table-and-store-disproofs-whose-cycles-close-at-or-below-the-node.md
+// docs/adr/keep-mate-upper-and-lower-bounds-in-one-solved-slot-per-position-and-work-estimates-by-remaining-plies-in-a-four-way-16-byte-table.md
 // docs/adr/verify-mate-trees-in-height-order-and-collect-escaping-preferred-upper-bound-lines-with-r1-subtree-reuse.md
-// docs/adr/close-back-edges-in-r1-root-only-disproof-verification-with-return-depth-bounds.md
+// docs/adr/close-back-edges-in-r1-root-only-disproof-verification-and-reuse-verified-lower-bounds-in-bounded-verification.md
 // docs/adr/skip-returning-known-proof-candidates-in-r1-root-only-unbounded-proof-verification.md
 // docs/adr/expose-iterative-mate-search-up-to-8192-plies-across-native-and-wasm-usi-behind-isready.md
-// docs/adr/determine-shortest-mate-and-cooks-with-bounded-dual-key-df-pn-and-verified-stepwise-restoration.md
+// docs/adr/determine-shortest-mate-and-cooks-with-bounded-df-pn-over-per-position-bounds-verified-upper-bound-handoff-and-stepwise-restoration.md
 // docs/adr/reuse-defending-replies-recorded-during-bounded-disproof-verification-when-restoring-principal-mate-lines.md
 mod dfpn;
 mod error;
