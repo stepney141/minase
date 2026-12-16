@@ -1,0 +1,85 @@
+{
+  "created_utc": "2026-12-16 04:22:41 UTC",
+  "archive": "d9c0d4926c08fa1f1682d2381a48e0c84fafea260b810e359f58d036bf4e0c23",
+  "references": "222d9ff3ba3541f4559702f65b239bfcae9e95d0143952998d439f07f0672723",
+  "range": "c3b76e66ce72b75f32d3b3037d47a4357fe013f3dc7805d0138abe24efe91ab8",
+  "slopes": "3bfd18d31bc2dab6259f57e366c1c5f22f38c8f22744c2586ba4016983e6ae85",
+  "description": "Exploratory follow-up after observing the unadjusted archives vs each other, C-U correction, C-U dose sensitivity, direct generation scores, 12127 audited static positions and 5921 self-play positions. No further training. Do not promote by these games. Compare each fixed correction to its source and to the same independent opponent C. No dropping or replacing a trial based on its results.",
+  "source": "From the U to C change in midgame entries only. Use the same adjustment in both stages of U and the single PSQT of G and J. Add round_even(delta_i * divisor * numerator / (8 * denominator)) to each signed entry. Divisors are U=8, G=11 and J=12. Preserve all other weights and the nonlinear output. Verify zero change byte equality, nonzero exact entry changes, color/reflection symmetry and exact score decomposition against 12127 previously studied positions.",
+  "reason": "Constant least-squares approximation on a frozen sample of wins vs HaChu: 0.6848. G-on-U slope 0.708 there with teacher scale ratio 0.7052. Thus choose 2/3 and 1/2 respectively. J teacher ratio 0.6532 suggests 0.4473. Use the same 1/2 for J as G for a controlled comparison in evaluation units. J-on-U slope around 0.97 at 60 plies of self-play cautions against considering these scales equivalent. Rates and bias by remaining pieces may differ. Each archived network can encode some of the additive signal already. The correction was originally obtained on U.",
+  "doses": {
+    "uf": [
+      "u",
+      2,
+      3
+    ],
+    "gf": [
+      "g",
+      1,
+      2
+    ],
+    "jf": [
+      "j",
+      1,
+      2
+    ]
+  },
+  "labels": {
+    "puf": [
+      "uf",
+      "u"
+    ],
+    "pgf": [
+      "gf",
+      "g"
+    ],
+    "pjf": [
+      "jf",
+      "j"
+    ],
+    "pcu": [
+      "c",
+      "uf"
+    ],
+    "pcg": [
+      "c",
+      "gf"
+    ],
+    "pcj": [
+      "c",
+      "jf"
+    ]
+  },
+  "folders": {
+    "puf": "direct-screlu-fixed-psqt-uf-vs-u-nodes20000",
+    "pgf": "direct-screlu-fixed-psqt-gf-vs-g-nodes20000",
+    "pjf": "direct-screlu-fixed-psqt-jf-vs-j-nodes20000",
+    "pcu": "direct-screlu-fixed-psqt-c-vs-uf-nodes20000",
+    "pcg": "direct-screlu-fixed-psqt-c-vs-gf-nodes20000",
+    "pcj": "direct-screlu-fixed-psqt-c-vs-jf-nodes20000"
+  },
+  "back": {
+    "pcu": "rcu",
+    "pcg": "gc3",
+    "pcj": "rcj"
+  },
+  "commit": "e057548780ba86738fd1c25bcd67ab24b49b7430",
+  "runner": "3.4.0",
+  "seed": 6813004000000,
+  "nodes": 20000,
+  "threads": 1,
+  "hash_mb": 256,
+  "openings": 200,
+  "rules": "lishogi",
+  "new_runs": [
+    "puf",
+    "pgf",
+    "pjf",
+    "pcu",
+    "pcg",
+    "pcj"
+  ],
+  "primary": "GF-G score relative to 50% in 200 opening pairs. UF-U is a check on replacing U's original variable correction by a constant one. JF-J tests the same dose on an intermediate network. No conclusion of equality from an interval including zero. Fixed order even when the first results are inconclusive.",
+  "secondary": "For each of UF, GF and JF, difference in scores against C vs the respective unadjusted network on shared openings (subtract C-fixed from C-original). Also compare the three gains and the three adjusted scores, all oriented from the challenger's perspective. Effects on search include move ordering. Absolute change in U vs J does not separate architecture, objective, scale, rule mix and training. J vs G differs in training data and training settings. C vs UF includes rounding and dose effects as well as interpolation. Negative transfer cannot identify why Gen3 is weak.",
+  "statistics": "Use both colors after each of 200 matched prefixes, stop at 4096 plies per game, exclude a pair if a game reaches this cutoff. Compare observed rates in shared complete pairs. Compute a normal approximation from paired differences (1.96 sample standard errors), and report worst and best rates over unfinished games. Keep the uncertainty of small estimates. No equivalence claims, no transitive addition of Elo, no selection for adoption, no familywise coverage. Count depth, reasons for termination and the mobility and capture indicators from the generation comparison in all 400 games per match. No throughput comparison. Summarize per-arm 95% intervals and paired differences by opening. Also show conservative intervals at 1-0.05/6 for the three head-to-head score changes vs 50% and the three gains vs C using the same normal approximation. Handle incomplete pairs separately, with all unresolved games counted as losses or wins in the direction least or most favorable to each comparison. Use no familywise claim across studies."
+}
