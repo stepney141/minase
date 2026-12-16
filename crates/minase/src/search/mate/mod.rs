@@ -46,6 +46,10 @@
 //! shortest-length stage, which also records and reuses verified lower bounds.
 //! Unbounded proof verification under the same repetition and history conditions skips
 //! known attacking moves that return to an ongoing ancestor position on the current path.
+//! The core's transposition table keeps solved bounds by position and working estimates
+//! by position and remaining plies. The shortest-length stage starts a new generation;
+//! under R1 without prior history it is seeded only with verified mate bounds. The
+//! verifier still checks claims from that table against the game's rules and history.
 //! The core, verification, and any re-searches share one visit budget.
 //!
 //! # Example
@@ -481,8 +485,8 @@ impl MateStats {
         self.verifier_positions
     }
 
-    /// Returns the number of solved entries not stored because no writable slot
-    /// remained in their transposition-table set.
+    /// Returns the number of solved values not stored because all slots in their
+    /// transposition-table set held current-generation bounds for other positions.
     pub fn store_failures(&self) -> u64 {
         self.store_failures
     }
@@ -650,8 +654,9 @@ pub struct MateSolver {
 impl MateSolver {
     /// Allocates the transposition table and reserves storage for reusing verified results.
     ///
-    /// The transposition table holds the largest power-of-two number of 16-byte entries
-    /// that fits within `size_mib` MiB. In addition, the subtree reuse table (`ReuseTable`)
+    /// The transposition table holds the largest power-of-two number of 16-byte slots
+    /// that fits within `size_mib` MiB. Each four-slot set can hold solved bounds and
+    /// working estimates. In addition, the subtree reuse table (`ReuseTable`)
     /// uses at most one sixteenth of the transposition table's size in bytes, and the
     /// lower-bound table uses one quarter. Each generation's index is initialized on
     /// its first insertion, during the stage that determines the shortest mate length.
@@ -896,6 +901,7 @@ impl MateSolver {
         if goal != MateGoal::Any
             && let Some(upper_bound) = result.upper_bound()
         {
+            adviser.enter_bounded_with_verified(game, &self.reuse, &mut work);
             let mut root_move = verified_root_move.expect("the verified root proof has a move");
             let query = InternalQuery {
                 game,

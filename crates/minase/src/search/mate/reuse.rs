@@ -106,6 +106,12 @@ impl ReuseTable {
         self.max_entries != 0
     }
 
+    pub(super) fn verified_bounds(&self) -> impl Iterator<Item = (u64, u32)> + '_ {
+        self.entries
+            .iter()
+            .map(|entry| (entry.key, entry.remaining_plies))
+    }
+
     pub(super) fn clear(&mut self) {
         if !self.entries.is_empty() {
             self.slots.fill(0);

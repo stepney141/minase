@@ -72,54 +72,91 @@ impl Record {
     }
 }
 
+const FIELD_BITS: u32 = 14;
+const FIELD_MASK: u64 = (1 << FIELD_BITS) - 1;
+const SOLVED_BIT: u64 = 1 << FIELD_BITS;
+const GENERATION_SHIFT: u32 = FIELD_BITS + 1;
+const GENERATION_MASK: u8 = 0x7f;
+const TAG_SHIFT: u32 = GENERATION_SHIFT + 7;
+const UNLIMITED: u32 = FIELD_MASK as u32;
+const _: () = assert!(super::MAX_PLY + 1 < UNLIMITED);
+
 #[derive(Clone, Copy)]
 pub(super) struct Entry {
-    // Keep the upper 50 key bits and put the generation in the low 14 bits.
-    tag: u64,
-    raw_pn: u32,
-    raw_dn: u32,
+    // High to low: 42-bit position tag, 7-bit generation, solved bit, 14-bit field.
+    // The field holds remaining plies in a work slot, or the lower bound plus one
+    // in a solved slot (0 means absent). All ones denotes no limit in either slot.
+    header: u64,
+    // Solved: proof and disproof heights plus one, or 0 if absent.
+    // Work: proof and disproof numbers.
+    proof: u32,
+    disproof: u32,
 }
 
 const _: () = assert!(size_of::<Entry>() == 16);
 
-const GENERATION_BITS: u32 = 14;
-const GENERATION_MASK: u16 = (1 << GENERATION_BITS) - 1;
-
-// For a cutoff disproof, raw_pn holds a marker, 14 bits of remaining plies,
-// and 17 bits for the disproof height plus one. An ordinary disproof never uses bit 31.
-const CUTOFF_MARK: u32 = 1 << 31;
-const CUTOFF_HEIGHT_BITS: u32 = 17;
-const CUTOFF_HEIGHT_MASK: u32 = (1 << CUTOFF_HEIGHT_BITS) - 1;
-const CUTOFF_REMAINING_MASK: u32 = 0x3fff;
-const _: () = assert!(super::MAX_PLY <= CUTOFF_REMAINING_MASK);
-
 impl Entry {
     const EMPTY: Self = Self {
-        tag: 0,
-        raw_pn: 0,
-        raw_dn: 0,
+        header: 0,
+        proof: 0,
+        disproof: 0,
     };
 
-    fn is_solved(&self) -> bool {
-        self.raw_pn == 0 || self.raw_dn == 0
+    fn matches(self, tag: u64) -> bool {
+        self.header >> GENERATION_SHIFT == tag >> GENERATION_SHIFT
     }
 
-    fn cutoff_remaining(&self) -> Option<u32> {
-        (self.raw_dn == 0 && self.raw_pn & CUTOFF_MARK != 0)
-            .then_some((self.raw_pn & !CUTOFF_MARK) >> CUTOFF_HEIGHT_BITS)
+    fn generation(self) -> u8 {
+        (self.header >> GENERATION_SHIFT) as u8 & GENERATION_MASK
     }
 
-    // A zero identifies the claim; the other field stores height plus one.
-    fn record(&self) -> Record {
-        if self.raw_pn == 0 {
-            Record::solved(Claim::Proof, self.raw_dn - 1)
-        } else if self.raw_dn == 0 {
-            Record::solved(Claim::Disproof, self.raw_pn - 1)
+    fn is_solved(self) -> bool {
+        self.header & SOLVED_BIT != 0
+    }
+
+    fn field(self) -> u32 {
+        (self.header & FIELD_MASK) as u32
+    }
+
+    fn solved_at(self, remaining: u32) -> Option<(Record, bool)> {
+        if self.proof != 0 && (remaining == UNLIMITED || self.proof - 1 <= remaining) {
+            Some((Record::solved(Claim::Proof, self.proof - 1), false))
         } else {
-            Record::unresolved(Numbers {
-                pn: self.raw_pn,
-                dn: self.raw_dn,
+            let lower = self.field();
+            (lower == UNLIMITED || remaining < lower).then(|| {
+                (
+                    Record::solved(Claim::Disproof, self.disproof - 1),
+                    lower != UNLIMITED,
+                )
             })
+        }
+    }
+
+    fn update_bound(&mut self, claim: Claim, height: u32, lower: u32) {
+        let height = height + 1;
+        // Approximate claims can conflict. Keep the side just written.
+        match claim {
+            Claim::Proof => {
+                if self.proof == 0 || height < self.proof {
+                    self.proof = height;
+                }
+                if self.field() == UNLIMITED || self.proof <= self.field() {
+                    self.header &= !FIELD_MASK;
+                    self.disproof = 0;
+                }
+            }
+            Claim::Disproof => {
+                let previous = self.field();
+                if lower > previous {
+                    self.header = (self.header & !FIELD_MASK) | u64::from(lower);
+                    self.disproof = height;
+                } else if lower == previous {
+                    self.disproof = self.disproof.min(height);
+                }
+                if self.field() == UNLIMITED || self.proof <= self.field() {
+                    self.proof = 0;
+                }
+            }
         }
     }
 }
@@ -128,7 +165,7 @@ pub(super) struct Table {
     entries: Vec<Entry>,
     ways: usize,
     set_mask: usize,
-    generation: u16,
+    generation: u8,
 }
 
 impl Table {
@@ -158,102 +195,44 @@ impl Table {
     }
 
     pub(super) fn lookup(&self, key: u64) -> Option<Record> {
-        self.entry_for(key).map(Entry::record)
-    }
-
-    // Returns true when a solved value could not be stored.
-    pub(super) fn store(&mut self, key: u64, record: Record) -> bool {
-        let tag = self.tag(key);
-        let claim = record.numbers.claim();
-        let Some(entry) = self.entry_for_store(key, tag) else {
-            return claim.is_some();
-        };
-        if entry.tag == tag && entry.is_solved() {
-            let Some(claim) = claim else {
-                return false;
-            };
-            if entry.cutoff_remaining().is_some() {
-                return true;
-            }
-            let old = entry.record();
-            if old.numbers.claim() == Some(claim) && old.height <= record.height {
-                return false;
-            }
-        }
-        let (raw_pn, raw_dn) = match claim {
-            Some(claim) => {
-                let height = record.height.expect("a solved record has a height");
-                let encoded = height.min(FINITE_MAX) + 1;
-                match claim {
-                    Claim::Proof => (0, encoded),
-                    Claim::Disproof => (encoded, 0),
-                }
-            }
-            None => (record.numbers.pn, record.numbers.dn),
-        };
-        *entry = Entry {
-            tag,
-            raw_pn,
-            raw_dn,
-        };
-        false
+        self.lookup_for(key, UNLIMITED).map(|(record, _)| record)
     }
 
     pub(super) fn lookup_bounded(&self, key: u64, remaining: u32) -> Option<(Record, bool)> {
-        if let Some(entry) = self.entry_for(key)
-            && entry.raw_pn & CUTOFF_MARK == 0
-            && (entry.raw_dn == 0 || entry.raw_pn == 0 && entry.raw_dn - 1 <= remaining)
-        {
-            return Some((entry.record(), false));
-        }
-
-        let entry = self.entry_for(bounded_key(key, remaining))?;
-        if entry.raw_dn == 0 {
-            return (entry.cutoff_remaining() == Some(remaining)).then(|| {
-                let height = (entry.raw_pn & CUTOFF_HEIGHT_MASK) - 1;
-                (Record::solved(Claim::Disproof, height), true)
-            });
-        }
-        (entry.raw_pn != 0 && entry.raw_pn & CUTOFF_MARK == 0).then(|| (entry.record(), false))
+        self.lookup_for(key, remaining)
     }
 
-    fn set_start(&self, key: u64) -> usize {
-        (key as usize & self.set_mask) * self.ways
-    }
-
-    fn entry_for(&self, key: u64) -> Option<&Entry> {
+    fn lookup_for(&self, key: u64, remaining: u32) -> Option<(Record, bool)> {
         if self.generation == 0 {
             return None;
         }
         let tag = self.tag(key);
         let base = self.set_start(key);
-        self.entries[base..base + self.ways]
-            .iter()
-            .find(|entry| entry.tag == tag)
+        let mut estimate = None;
+        for &entry in &self.entries[base..base + self.ways] {
+            if !entry.matches(tag) {
+                continue;
+            }
+            if entry.is_solved() {
+                if let Some(solved) = entry.solved_at(remaining) {
+                    return Some(solved);
+                }
+            } else if entry.field() == remaining {
+                estimate = Some((
+                    Record::unresolved(Numbers {
+                        pn: entry.proof,
+                        dn: entry.disproof,
+                    }),
+                    false,
+                ));
+            }
+        }
+        estimate
     }
 
-    fn entry_for_store(&mut self, key: u64, tag: u64) -> Option<&mut Entry> {
-        debug_assert!(self.generation != 0);
-        let base = self.set_start(key);
-        let entries = &mut self.entries[base..base + self.ways];
-        if let Some(index) = entries.iter().position(|entry| entry.tag == tag) {
-            return Some(&mut entries[index]);
-        }
-
-        let way_mask = self.ways - 1;
-        let start = (key >> GENERATION_BITS) as usize & way_mask;
-        let mut unresolved = None;
-        for offset in 0..self.ways {
-            let index = (start + offset) & way_mask;
-            let entry = &entries[index];
-            if entry.tag as u16 & GENERATION_MASK != self.generation {
-                return Some(&mut entries[index]);
-            }
-            if unresolved.is_none() && !entry.is_solved() {
-                unresolved = Some(index);
-            }
-        }
-        unresolved.map(|index| &mut entries[index])
+    // Store methods return true only when a solved value could not be stored.
+    pub(super) fn store(&mut self, key: u64, record: Record) -> bool {
+        self.store_for(key, UNLIMITED, record, false)
     }
 
     pub(super) fn store_bounded(
@@ -261,58 +240,96 @@ impl Table {
         key: u64,
         remaining: u32,
         record: Record,
-        repetition_dependent: bool,
-        cutoff_dependent: bool,
+        cutoff: bool,
     ) -> bool {
-        if repetition_dependent {
-            self.store(bounded_key(key, remaining), Record::UNEXPANDED);
-            return false;
-        }
-        match record.numbers.claim() {
-            Some(Claim::Disproof) if cutoff_dependent => self.store_cutoff(
-                bounded_key(key, remaining),
-                remaining,
-                record.height.expect("a solved record has a height"),
-            ),
-            Some(_) => self.store(key, record),
-            None => self.store(bounded_key(key, remaining), record),
-        }
+        self.store_for(key, remaining, record, cutoff)
     }
 
-    fn store_cutoff(&mut self, key: u64, remaining: u32, height: u32) -> bool {
-        assert!(remaining <= CUTOFF_REMAINING_MASK);
+    fn store_for(&mut self, key: u64, remaining: u32, record: Record, cutoff: bool) -> bool {
+        debug_assert_ne!(self.generation, 0);
+        let base = self.set_start(key);
         let tag = self.tag(key);
-        let Some(entry) = self.entry_for_store(key, tag) else {
-            return true;
-        };
-        let encoded_height = height.min(CUTOFF_HEIGHT_MASK - 1) + 1;
-        if entry.tag == tag && entry.is_solved() {
-            if entry.cutoff_remaining() != Some(remaining) {
-                return true;
-            }
-            if entry.raw_pn & CUTOFF_HEIGHT_MASK <= encoded_height {
-                return false;
+        let set = &mut self.entries[base..base + self.ways];
+        let claim = record.numbers.claim();
+        let mut empty = None;
+        let mut stale = None;
+        let mut work = None;
+        let mut matched = None;
+        for (index, &entry) in set.iter().enumerate() {
+            if entry.header == 0 {
+                empty.get_or_insert(index);
+            } else if entry.generation() != self.generation {
+                stale.get_or_insert(index);
+            } else if entry.is_solved() {
+                if entry.matches(tag) {
+                    if claim.is_some() {
+                        matched = Some(index);
+                        break;
+                    }
+                    if entry.solved_at(remaining).is_some() {
+                        return false;
+                    }
+                }
+            } else {
+                if claim.is_none() && entry.matches(tag) && entry.field() == remaining {
+                    matched = Some(index);
+                    break;
+                }
+                work.get_or_insert(index);
             }
         }
-        *entry = Entry {
-            tag,
-            raw_pn: CUTOFF_MARK | (remaining << CUTOFF_HEIGHT_BITS) | encoded_height,
-            raw_dn: 0,
+
+        let Some(index) = matched.or(empty).or(stale).or(work) else {
+            return claim.is_some();
         };
+        if let Some(claim) = claim {
+            if matched.is_none() {
+                set[index] = Entry {
+                    header: tag | SOLVED_BIT,
+                    ..Entry::EMPTY
+                };
+            }
+            set[index].update_bound(
+                claim,
+                record.height.expect("a solved record has a height"),
+                if cutoff { remaining + 1 } else { UNLIMITED },
+            );
+            let solved = set[index];
+            for entry in set {
+                if entry.matches(tag)
+                    && !entry.is_solved()
+                    && solved.solved_at(entry.field()).is_some()
+                {
+                    *entry = Entry::EMPTY;
+                }
+            }
+        } else {
+            set[index] = Entry {
+                header: tag | u64::from(remaining),
+                proof: record.numbers.pn,
+                disproof: record.numbers.dn,
+            };
+        }
         false
     }
 
+    fn set_start(&self, key: u64) -> usize {
+        set_index(key, self.set_mask) * self.ways
+    }
+
     fn tag(&self, key: u64) -> u64 {
-        (key & !u64::from(GENERATION_MASK)) | u64::from(self.generation)
+        position_tag(key) | (u64::from(self.generation) << GENERATION_SHIFT)
     }
 }
 
-// The odd multiplier and rotation map distinct remaining ply counts to distinct
-// nonzero masks, mixing them into both the set index and the stored tag.
-pub(super) fn bounded_key(key: u64, remaining: u32) -> u64 {
-    key ^ (u64::from(remaining) + 1)
-        .wrapping_mul(0x9E37_79B9_7F4A_7C15)
-        .rotate_left(17)
+fn set_index(key: u64, mask: usize) -> usize {
+    key as usize & mask
+}
+
+fn position_tag(key: u64) -> u64 {
+    // Fold bits 14–21 into the top byte, then keep only the high 42 bits.
+    let folded = key ^ (((key >> 14) & 0xff) << 56);
+    folded & (u64::MAX << TAG_SHIFT)
 }
 
 pub(super) fn search_key(position: &Position) -> u64 {

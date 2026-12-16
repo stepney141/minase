@@ -1044,6 +1044,65 @@ fn article_31_shortest_clears_stage_two_bounds_and_any_leaves_the_table_untouche
 }
 
 #[test]
+fn article_31_stage_two_only_inherits_verified_bounds_from_a_fresh_r1_root() {
+    use tt::{Record, search_key};
+
+    // E1 requires a capture after the defender's replies, so verifying the
+    // first check supplies a reusable proof below (but not at) the root.
+    let sfen = "11k/9KI1/10R1/12/12/12/12/12/12/12/12/12 b - 1";
+    for (rules, has_history, seeds) in [
+        ("L0,P0,R1,E1,E2", false, true),
+        ("L0,P0,R2,E1,E2", false, false),
+        ("L0,P0,R3,E1,E2", false, false),
+        ("L0,P0,R1,E1,E2", true, false),
+    ] {
+        let game = if has_history {
+            fixture_step(
+                &mate_fixture("10k1/9KI1/10R1/12/12/12/12/12/12/12/12/12 w - 1", rules),
+                "2a1a",
+            )
+            .1
+        } else {
+            mate_fixture(sfen, rules)
+        };
+        let mut solver = MateSolver::with_entry_count(32).unwrap();
+        solver.reuse = ReuseTable::with_max_entries(8).unwrap();
+        let stop = AtomicBool::new(false);
+        let result = solver
+            .solve_with_callbacks(
+                &game,
+                MateGoal::Shortest,
+                256,
+                NonZeroU32::new(3).unwrap(),
+                &stop,
+                &ZeroClock,
+                Some(&mut |progress| {
+                    assert_eq!(progress.stage(), Some((MateStage::Exists, 3)));
+                    stop.store(true, Ordering::Relaxed);
+                }),
+                None,
+            )
+            .unwrap();
+        assert_eq!(
+            result.upper_bound(),
+            Some(3),
+            "{rules}, history={has_history}: {result:?}"
+        );
+        let mut checked = game.clone();
+        checked.play(result.moves()[0]).unwrap();
+        let child = search_key(checked.position());
+        assert_eq!(
+            solver.table.lookup_bounded(child, 2),
+            seeds.then_some((Record::solved(Claim::Proof, 2), false)),
+            "{rules}, history={has_history}",
+        );
+        // The core's root proof was present before the generation transition, but
+        // the verifier only records non-root subtrees.
+        assert_eq!(solver.table.lookup(search_key(game.position())), None);
+    }
+}
+
+#[test]
 fn article_31_r1_shortest_mate_can_be_found_despite_a_checking_detour() {
     use minase_core::notation::usi;
 
