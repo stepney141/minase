@@ -1,0 +1,27 @@
+{
+  "frozen_utc": "2026-12-16 09:24:35 UTC",
+  "reason": "v3.6.0 became the published version after the comparison with v3.5.1. Compare the implementation with both selected changes against the new release on fresh openings. The candidates tested for additional changes to the correction are excluded. Not used to make a selection.",
+  "candidate": "5365730e42eac37b27ed04b2e4d7703bc9937237",
+  "baseline": "00e498ebf8e5a5330e6feebcedfdc94e069cb472",
+  "candidate_net": "/home/stepney141/board-games/minase/data/strength-20261213/5365730e-d7a1edb6/d7a1edb63e8acab062eb24cc52fb137a610ffc8a94243c7a75f42c89e13f5451.bin",
+  "baseline_net": "/home/stepney141/board-games/minase/data/strength-20261213/networks/415020879b9086772acb168397dfa406a1432350c151f87b635b3f271153d1a9.bin",
+  "runner": "/home/stepney141/board-games/minase/data/strength-20261213/runner-3.4.0/minase",
+  "seed": 6813210000000,
+  "threads": 1,
+  "hash_mb": 256,
+  "max_ply": 4096,
+  "ponder": false,
+  "rules": "lishogi",
+  "pairs": 200,
+  "trials": {
+    "d57": [
+      "direct-screlu-integrated-vs-v360-nodes20000",
+      20000
+    ],
+    "d58": [
+      "direct-screlu-integrated-vs-v360-nodes80000",
+      80000
+    ]
+  },
+  "estimate": "Fixed 200 pairs per setting with identical openings, including reversed colors. No early stopping. Exclude a pair under a 4096-ply cutoff and show bounds retaining all finished games. Calculate the rate per complete pair with individual normal 95% intervals and convert to Elo, using the match runner's method. Compare 80000 minus 20000 on the common complete pairs, reporting the normal interval using paired sample standard deviation / sqrt(n). Process all records including incomplete pairs for movement. Check policy, networks and binary digests, number of complete pairs, raw outcomes, placement deviations, coverage of early immobility of bishops and rooks, and engine failures. Do not compare elapsed time. Run 20k first and 80k next if available time allows, irrespective of result."
+}
