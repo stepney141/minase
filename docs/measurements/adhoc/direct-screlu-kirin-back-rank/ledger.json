@@ -1,0 +1,4 @@
+{
+  "when": "2026-12-15 09:38:10 UTC",
+  "reason": "After the 20k result and a question about the original opposition and exchange values. No 80k outcomes inspected. Compare all first 160 plies of the 190 source histories with their continuations. Use the same move tracking starting from the first retreat or its alternative, and the same fixed prices for unpromoted and promoted targets. Count further moves, time at the retreat square, what was taken by or from the original kirin, and gains from its promotion. Never attribute a win to the kirin ledger. Treat each game as one observation. No winning filters."
+}

@@ -1,0 +1,6 @@
+{
+  "created": "2026-12-15 13:30:15 UTC",
+  "known": "Exploratory extension after checking frequency and the fixed 20,000-node continuations. For sources 20k and 80k the score differences check minus other were -1/33 and -4.5/32. Both intervals included zero.",
+  "scope": "Repeat all 33 and 32 disagreements with 80,000 nodes per move after the single prescribed move, same histories, rules, 32 MiB and one thread. Assess both paired samples separately including all cutoffs. No pooling, selection or adoption. Verify the replay for shared histories and arms both within and across selections at each continuation budget.",
+  "secondary": "Within each sample and budget, also report the score difference with the move chosen by the improved engine first vs the one chosen by the public release, and check selection counts. Report outcomes, first 100 wins and intervals for checking as before."
+}

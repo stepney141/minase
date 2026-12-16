@@ -1,0 +1,114 @@
+{
+  "created_utc": "2026-12-16 09:49:06 UTC",
+  "archive": "d9c0d4926c08fa1f1682d2381a48e0c84fafea260b810e359f58d036bf4e0c23",
+  "purpose": "Compare networks trained with version 4 under closer teacher set sizes. The first-generation teacher has 43 files, the third-generation subsample also has 43 files. These four comparisons were chosen after seeing the full third generation against J and QA and the first-generation recipe experiments. They are not acceptance tests or an independent validation set. Planned after the fixed correction, secondary order and elephant comparisons with no decision based on the outcomes of those runs.",
+  "primary": "Mean head-to-head score of QA against the two first-generation networks Y and Y2 over the same openings. The per-opening score averages the two games in each matchup and the two matchups. Samples are openings, not networks. Relative to an even score; this comparison holds the loss, teacher logit conversion, feature count, learning-rate schedule in units of training progress, files, and epochs fixed. Training examples, number of steps and seeds are different. No pure effect can be inferred.",
+  "further": "Score difference of QA against Y and Y2 and direct Y2 vs Y. The two first-generation networks have matching training and validation indices, nominal update schedule and different seeds. J vs QA keeps the seed constant, but the rule sets for teacher generation, samples, number of updates, target and output scales and trainer versions are different. Compare rates against the common opponent G from the archive as well.",
+  "statistics": "Fix 200 pairs per comparison at 20000 nodes per move using the same random prefixes as the archive. Exclude both games if either reaches the 4096 ply cutoff for the primary estimate. For a contrast include all pairs complete in its nonzero terms. Give normal 95% intervals with sample SE over openings, individual and Bonferroni over the listed contrasts, plus finite worst/best values on all 200 pairs assigning cutoffs per game. No control for prior exploratory selection or the choice of training seeds.",
+  "contrasts": {
+    "mean": {
+      "tqy": 0.5,
+      "tqy2": 0.5
+    },
+    "seed_gap": {
+      "tqy2": 1,
+      "tqy": -1
+    },
+    "seed": {
+      "ty2y": 1
+    },
+    "teacher": {
+      "tjqa": 1
+    },
+    "vs_g": {
+      "rqa": 1,
+      "ryg": -1
+    },
+    "other_g": {
+      "rjg": 1,
+      "rqa": -1
+    }
+  },
+  "sources": {
+    "j": "nnue-loss-and-layerstack-revision/phase0-jcsa30-v4",
+    "qa": "nnue-loss-and-layerstack-revision/c1a-43",
+    "y": "nnue-decay-to-end/gen1-candidate",
+    "y2": "nnue-epoch-length-analysis-20261124/ep4-seed2",
+    "g": "nnue-generation-iteration/gen-3/train"
+  },
+  "commit": "e057548780ba86738fd1c25bcd67ab24b49b7430",
+  "runner": "3.4.0",
+  "seed": 6813004000000,
+  "nodes": 20000,
+  "threads": 1,
+  "hash_mb": 256,
+  "openings": 200,
+  "existing": "gc3",
+  "rules": "lishogi",
+  "sensitivity": {
+    "different_search": []
+  },
+  "comparisons": [
+    "tqy2-tqy",
+    "rqa-ryg",
+    "rjg-rqa"
+  ],
+  "new_runs": [
+    "tqy",
+    "tqy2",
+    "ty2y",
+    "tjqa"
+  ],
+  "labels": {
+    "tqy": [
+      "qa",
+      "y"
+    ],
+    "tqy2": [
+      "qa",
+      "y2"
+    ],
+    "ty2y": [
+      "y2",
+      "y"
+    ],
+    "tjqa": [
+      "j",
+      "qa"
+    ],
+    "gc3": [
+      "c",
+      "g"
+    ],
+    "rjg": [
+      "j",
+      "g"
+    ],
+    "rqa": [
+      "qa",
+      "g"
+    ],
+    "ryg": [
+      "y",
+      "g"
+    ]
+  },
+  "folders": {
+    "tqy": "nnue-archive-gen3-sample-vs-gen1-v4-nodes20000",
+    "tqy2": "nnue-archive-gen3-sample-vs-gen1-v4-seed2-nodes20000",
+    "ty2y": "nnue-archive-gen1-v4-seed2-vs-seed1-nodes20000",
+    "tjqa": "nnue-archive-jcsa30-v4-vs-gen3-sample-nodes20000",
+    "gc3": "direct-screlu-corrected-vs-gen3-nodes20000",
+    "rjg": "nnue-archive-jcsa30-v4-vs-gen3-nodes20000",
+    "rqa": "nnue-archive-gen3-sample-vs-full-nodes20000",
+    "ryg": "nnue-archive-gen1-v4-vs-gen3-nodes20000"
+  },
+  "converted_sha256": {
+    "j": "3d456c9a5cf227c9d3fcb26472e96f2994c0656fa3e7e3f6c1f588ad6514e679",
+    "qa": "5677cac539a3bce192ae38e1c74ea7cfba4c8b089016d604979d66d693971056",
+    "y": "f7f601d7297b560066b4bf2baf6bbf94285efcea10b4225b5802f27a9318b887",
+    "y2": "4aaa7bd470f8f0f6b2b4ea4d279b1995a996cce5cf50cc27ce5ab140dae31927",
+    "g": "415020879b9086772acb168397dfa406a1432350c151f87b635b3f271153d1a9",
+    "c": "d7a1edb63e8acab062eb24cc52fb137a610ffc8a94243c7a75f42c89e13f5451"
+  }
+}

@@ -37,7 +37,7 @@ PV-MCTSの道具の理由は、[根の候補手ごとの統計](../adr/print-pv-
 | 道具 | 使い方 | 用途 |
 |---|---|---|
 | `d` | USIで`position`の後に送る | 駒を漢字で書いた盤面、拡張SFEN、手番、手数、対局の状態、先獅子と成り権の保留、2つのZobristキーを表示する。表示の前に局面の不変条件を検査する。 |
-| `eval` | USIで`isready`と`position`の後に送る | 手番側から見た静的評価と、升ごとの寄与を12行12列の表で表示する。 |
+| `eval` | αβ探索ではUSIで`RuleSet`と`EvalFile`を設定し、`isready`と`position`の後に送る。 | 手番側から見た静的評価と、読み込んだ評価関数の構造に応じた内訳を表示する。 |
 | `tt` | USIで`go`の後に送る | 置換表に残る現局面と全子局面の項目（深さ、境界の種類、評価値、最善手）を表示する。 |
 | `perft <深さ> [divide]` | USIで`position`の後に送る | 現局面から指定した深さまでの合法手の経路数を、深さごとに数える。`divide`を付けると、根の合法手ごとの内訳を出す。 |
 | `random-play [games <N>] [seed <S>] [game <K>] [max-ply <N>] [verify-all] [verbose]` | USIで`RuleSet`の設定の後に送る | ランダムな合法手で対局を進め、毎手、局面の不変条件と合法手の適用を検査する。 |
@@ -257,30 +257,33 @@ printf 'setoption name RuleSet value JCSA\nsetoption name EvalFile value %s\nisr
 
 ### 評価関数
 
-評価関数の不具合は、差分更新の誤り、対称性の破れ、および重みの誤りに分かれる。
+通常のαβ探索を調べるときは、まず対局時と同じ評価関数を読み込んだことを確かめる。
+`EvalFile`に対局で使った[重みファイル](evaluation-nnue.md#重みファイル)を指定し、`isready`への応答にある`network_sha256`の値を対局記録と照合する。
+別の重みを指定すると、評価値だけでなく探索中に手を調べる順序も変わることがある。
 
-差分更新の誤りは、探索が使う差分更新の値と`pst::evaluate`の全計算の値を比べて見つける。
-フィーチャ`invariants`は探索中の評価のたびにこの照合を行うので、`cargo test`と、`--features invariants`でビルドしたminaseの`bench`が照合の失敗を報告する。
-失敗の診断は、局面のZobristキー、手数、差分更新と全計算の両方の中間値を含む。
+次に、駒の配置から計算した値を保持する累算器の更新を確かめる。
+`--features invariants`を付けてビルドし、不具合が出た局面の探索や固定局面の`bench`で再現を試みる。
+[探索中の累算器の検査](../../crates/minase/src/eval/search.rs)では、着手ごとの差分だけを反映した結果と、局面全体から計算し直した結果を照合する。
+不一致があれば、局面を識別するZobristキー、探索開始からの手数、両方の累算器の内容を出して停止する。
 
-対称性の破れは、段反転と陣営交換を施した局面で評価が一致するかで調べる。
-`crates/minase/src/eval/pst/tests.rs`は、手で置いた局面と、固定シードのランダム対局から採った局面について、この不変性を検査している。
-minaseの評価で成り立つ対称性は「段反転と陣営交換」だけであり、左右反転では評価は一致しない（学習PSTは筋ごとに異なる重みを持つ）。
+局面自体の静的評価を調べるには、`position`で局面を与え、[`eval`](usi-extensions.md#eval)を送る。
+出力の`structure`が`LayerStack`なら、12行12列の表で各升の駒が評価にどれだけ寄与したかを調べる。
+`Direct`なら線形の項`linear`と非線形の項`nonlinear`を分けて調べる。
+`Simple`では全結合層の出力`dense`と除数`fv-scale`を確かめる。
+[左右鏡映で重みを共有する](evaluation-nnue.md#左右鏡映による重みの共有)ネットでは、駒の配置と先獅子の位置を左右に反転した局面でも静的評価が一致する。
 
-ある局面の評価値が不自然なときは、`eval`で升ごとの寄与を読み、寄与の大きい駒から原因を探す。
-表示される評価値は`pst::evaluate`の戻り値と一致する。
-升ごとの寄与は0.1センチポーン単位に丸めて表示されるので、寄与の和は評価値と丸めの分だけ異なり得る。
-
-重みの誤りは、`minase-trainer diag pst-compare`で、独立に計算した整数のPST評価とエンジンの評価を照合して見つける。
-手順は[PSTとFMの学習手順](pst-training.md)にある。
-学習した評価関数の駒価値の歪みは、検証損失からは分からないので、[教訓](../lessons/validation-loss-hides-material-distortion.md)の点検を行う。
+計算が正しくても、学習で得た重みに[検証損失からは分からない駒の価値の歪み](../lessons/validation-loss-hides-material-distortion.md)が残ることがある。
+[学習した重みを診断する手順](nnue-training.md#学習した重みを診断する)に従い、初期配置や対局中の局面から駒を1枚取り除く前後で、駒を失った側の評価がどれだけ変わるかを調べる。
+駒と升の組ごとに点数を持つ旧方式については、[従来の評価関数の学習手順](pst-training.md)を参照する。
 
 ### プロトコルと外部接続
 
 プロトコルの不具合は、エンジンを手で起動してコマンドを送り、応答を読んで調べる。
+以下では、`/path/to/network.nnue`を評価関数の重みファイルの絶対パスに置き換える。
 
 ```console
-printf 'usi\nsetoption name RuleSet value JCSA\nisready\nposition startpos\nmoves\nstate\ngo depth 4\n' \
+net=/path/to/network.nnue
+printf 'usi\nsetoption name RuleSet value JCSA\nsetoption name EvalFile value %s\nisready\nposition startpos\nmoves\nstate\neval\ngo depth 4\n' "$net" \
   | cargo run --release --bin minase -- --protocol usi
 ```
 
@@ -299,24 +302,32 @@ GUI、lishogiのBotブリッジ、または対局ハーネスとの間でだけ�
 対局ハーネスは局ごとにエンジンを起動し直すので、起動コマンドに固定のパスを書くと2局目の起動が失敗する。
 ハーネスの対局で起きた不具合は、保存された着手列から問題の局面を作り、エンジンを手で起動して`--io-log`付きで再現する。
 
-CECPの接続を実際のGUIとの対局で確かめるときは、xboardでminase同士の時間制御対局を1局指させる。
-Xディスプレイのない環境では、Xvfbなどの仮想Xディスプレイの上でxboardを起動する。
+対局ソフトのXBoardは、Chess Engine Communication Protocol（CECP）でminaseと通信する。
+接続を確かめるには、コマンド`xboard`で持ち時間を設定し、minase同士で1局指させる。
+先に`cargo build --release --bin minase`でエンジンをビルドする。
+次の例では、`net`に評価関数の重みファイルの絶対パスを指定する。
+Xディスプレイがない場合は、次の例の`xboard`を`xvfb-run -a xboard`に替えて仮想ディスプレイ上でXBoardを起動する。
 
 ```console
+net=/path/to/network.nnue
 xboard -variant chu \
-  -fcp "target/release/minase --protocol cecp" -firstOptions "RuleSet=JCSA" \
-  -scp "target/release/minase --protocol cecp" -secondOptions "RuleSet=JCSA" \
+  -fcp "target/release/minase --protocol cecp" -firstOptions "RuleSet=JCSA,EvalFile=$net" \
+  -scp "target/release/minase --protocol cecp" -secondOptions "RuleSet=JCSA,EvalFile=$net" \
   -tc 1 -inc 1 -mg 1 -autoCallFlag true -testLegality false \
   -saveGameFile mm.pgn -debugMode true -nameOfDebugFile mm.debug
 ```
 
-`-firstOptions`と`-secondOptions`は、エンジンが握手で宣言したオプションの値を指定する引数であり、xboardはその値を最初の`new`より前に`option RuleSet=JCSA`として送る。
-minaseは規則セットの既定値を持たないので、この指定がないと、最初の`new`でエラーを出して終了する。
+`-firstOptions`と`-secondOptions`には、各エンジンが接続時に宣言するオプションの値をコンマで区切って指定する。
+XBoardは対局開始を告げる最初の`new`より前に、規則セットを`option RuleSet=JCSA`、重みファイルを`option EvalFile=<絶対パス>`として送る。
+どちらかが欠けると、minaseは最初の`new`でエラーを出して終了する。
 `-tc 1 -inc 1`は持ち時間1分と1手ごとの加算1秒、`-mg 1`は対局数1を表す。
-時間切れの検出には`-autoCallFlag true`を書き、`-autoflag`の後に`true`などの値を書かない（[xboardの教訓](../lessons/xboard-autoflag-argtrue.md)）。
-対局が終局まで進み、時間切れと`Illegal move`がともに0件であり、両エンジンの`RESULT`行と`mm.pgn`の結果が一致することを確かめる。
-xboardとエンジンの送受信は`mm.debug`に記録される。
-外部エンジンとの接続試験は、後手のエンジンを指定する`-scp`をそのエンジンの起動コマンドに替えて同じ条件で行う。
+中将棋の合法手の判定をエンジンに任せるため、`-testLegality false`でXBoard側の検査を無効にする。
+時間切れの検出には`-autoCallFlag true`を書き、値を取らない`-autoflag`の後に`true`などを書かない（[xboardの教訓](../lessons/xboard-autoflag-argtrue.md)）。
+
+対局後は、通信記録の`mm.debug`で時間切れと`Illegal move`がともに0件であることを確かめる。
+同じ記録でXBoardから両エンジンへ送られた2つの`result`行を探し、それぞれの勝敗が棋譜`mm.pgn`の`Result`欄と一致することも確認する。
+
+XBoardで外部エンジンとの接続を試すときは、`-scp`をそのエンジンの起動コマンドに替え、`-secondOptions`を相手が受け付けるオプションに合わせる。
 
 外部との接続の不具合は、次の教訓の手順で切り分ける。
 

@@ -1,0 +1,27 @@
+{
+  "created": "2026-12-15 09:00:24 UTC",
+  "reasons": "Earlier outcomes and counts of pieces making at least one capture are known for most comparisons. This diagnostic aims to price the targets each side actually secured, without attributing victories to any individual piece. No adoption criterion or score-based filtering. Use all 200 attempted pairs with 2 games, including cutoffs. No pooling across conditions.",
+  "horizons": [
+    100,
+    160,
+    "end"
+  ],
+  "primary": "Compare both sides through ply 160 including forced openings. Use all games, stop on earlier end. Identify every piece by its initial type even after promotion. Report the value taken per game by the two initial rooks and by the two initial bishops separately, as a pair of groups, and by the kirin. Count the value lost by the same initial classes separately. Points for promotions are changes of value, including -503 for elephant to crown prince because royals count as zero for this diagnostic. Neither a capture of a royal nor the safety of the king can be judged by its material value. Validate counts of individual capturing, lost and promoted pieces against the independent tracking script for plies 100 and 160.",
+  "accounting": "Capture credits plus promotion changes of each side give the exact difference of board material when subtracting the opponent. For a separate decomposition, material still present equals starting material plus promotion changes minus losses. Never add the two decompositions: captures and losses describe the same exchange. Count both squares in a two-leg move, including an intermediate capture returning to source. Show the concentration on enemy types for bishops and rooks, and the division of the gains by original piece type. Compare time horizons without requiring that games survived to them.",
+  "inference": "For each run separately, mean candidate minus opponent per game with 10000 paired bootstrap samples of the 200 opening pairs using seed 1. The two players are in the same game, so these are descriptive changes conditional on the opponent, not causal effects. Verify all early totals independently from the saved movement tables; compare the first known leads with the independently checked sequences in both v3.5.0 time controls and rule sets. No estimate selected by win/loss.",
+  "runs": [
+    "direct-screlu-combined-vs-v350-stc",
+    "direct-screlu-combined-vs-v350-ltc",
+    "direct-screlu-combined-vs-v350-jcsa-stc",
+    "direct-screlu-combined-vs-v350-jcsa-ltc",
+    "direct-screlu-integrated-vs-v351-stc",
+    "direct-screlu-integrated-vs-v351-ltc",
+    "direct-screlu-corrected-vs-gen3-nodes20000",
+    "direct-screlu-combined-nets-fixed-stc",
+    "direct-screlu-mean-horse-vs-gen3-stc",
+    "direct-screlu-mean-horse-vs-corrected-stc",
+    "direct-screlu-combined-except-pawns-fixed-stc",
+    "direct-screlu-except-pawns-repeat-vs-corrected-stc",
+    "direct-screlu-except-pawns-vs-corrected"
+  ]
+}

@@ -1,0 +1,21 @@
+{
+  "when": "2026-12-15 04:14:08 UTC",
+  "source": [
+    "direct-screlu-combined-vs-v350-stc",
+    "direct-screlu-combined-vs-v350-ltc"
+  ],
+  "digest": "23af8fdcc63da298ae1ec26f6b65fe246523153a968893c024b2cef9b6bafa1a",
+  "subject": "9275575114332847564f57fbd2fe643dfe6b61b5",
+  "hash_mb": 32,
+  "multipv": 12,
+  "root_nodes": 240000,
+  "rules": "lishogi",
+  "sample": "The first move by the improved engine's initial kirin from 7,2 to 8,1 (player coordinates), before or at ply 40, must have been chosen in play rather than supplied by the opening. Only the prefix up to the decision and the actual move are used. Total 219 occurrences across 190 different opening pairs. Order by SHA256 of the JSON-encoded [record,pair,game], select the first occurrence per pair. Never replace a selected position or remove one based on score or future play.",
+  "alternative": "Use the highest ranked different move in the final completed MultiPV iteration. No threshold, since the actual move was played in an ordinary timed game. Record the rank of the played move, or absence from the list. Record whether the alternative moves the kirin. Compare deviation from the played retreat, not a permanent prohibition.",
+  "test": "From each of these exact histories, fix the first move to the recorded move or the alternative, start new single-threaded processes for both sides, both using the same improved engine and correction as in the first study. No pondering, ResignValue 99999. Alternate which branch runs first as in the rook and bishop experiment. Use the same referee for all histories and results. Primary 20000 nodes per subsequent move, separate repetition 80000. The higher budget uses exactly the same first moves. Draw and 4096-ply cutoff score one half. Report cutoff extremes and paired differences in score by position for alternative minus recorded, with 10000 bootstraps, seed 1, percentile intervals, no pooling and no interim decisions.",
+  "limits": [
+    20000,
+    80000
+  ],
+  "activity": "Track original kirin (including promoted lion) to ply 160 or end. Check if it is on 8,1 unpromoted after ply 40. Count whether it took a piece by ply 160, was lost by then, and moved again, excluding the first forced turn for that last count. Include that turn for captures. Record the observed score contrasts separately for when the actual move was ranked first versus otherwise as descriptive comparisons only. These are diagnostics of a chosen move in a selected subset. Never adopt any change from these results."
+}

@@ -1,6 +1,6 @@
-//! Quantized tatara-format NNUE networks and integer forward pass.
+//! Quantized NNUE networks and integer forward pass.
 //!
-//! Each supported architecture pairs a fixed input [`FeatureSet`] with a dense head:
+//! The two tatara formats pair a fixed input [`FeatureSet`] with a dense head:
 //! [`LayerStackNetwork`] uses [`FeatureSet::A`] (format version `0x7AF3_2F21`), and
 //! [`SimpleNetwork`] uses [`FeatureSet::HalfKpVm`] (format version `0x7AF3_2F16`).
 //! The first-layer width `H` must be an even integer in `2..=1024`, and all quantized parameters
@@ -9,9 +9,12 @@
 //! `8_128`. The final integer output is divided by the positive `fv_scale` truncating toward zero
 //! and clamped to `[-28_999, 28_999]` centipawns.
 //!
+//! [`DirectNetwork`] uses the A input with a direct SCReLU head and a separate, interpolated
+//! linear term. Its DSA1 format, scaling and rounding are specified on [`DirectNetwork`].
+//!
 //! # Binary Format
 //!
-//! Files are little-endian and begin with the 32-bit version, 32-bit network hash, 32-bit
+//! Tatara files are little-endian and begin with the 32-bit version, 32-bit network hash, 32-bit
 //! architecture description byte length (`1..=16_384`), and UTF-8 architecture description.
 //! [`LayerStackNetwork`] follows with a bucket count of `1`, the feature-transformer hash,
 //! signed-LEB128-compressed biases and row-major weights, a zero PSQT bias, and `13_680` `i32`
@@ -21,9 +24,12 @@
 //! to multiples of 32 columns. Decoders strictly reject canonical-architecture mismatches, non-zero
 //! padding, truncation, trailing bytes, out-of-range values, and mirror-sharing violations.
 
+mod direct;
 mod layer_stack;
 mod leb128;
 mod simple;
+pub(in crate::eval) use direct::DirectAccumulator;
+pub use direct::DirectNetwork;
 pub(in crate::eval) use layer_stack::LayerStackAccumulator;
 pub use layer_stack::{LayerStackNetwork, LayerStackParameters};
 pub use simple::{SimpleNetwork, SimpleParameters};
@@ -173,6 +179,28 @@ pub enum FormatError {
         /// Out-of-range bias value.
         value: i32,
     },
+    /// A DSA1 multiplier is not positive.
+    DirectMultiplier {
+        /// Invalid multiplier.
+        value: i32,
+    },
+    /// A direct SCReLU output bias exceeds the magnitude limit of 4,161,536.
+    DirectBias {
+        /// Out-of-range bias.
+        value: i32,
+    },
+    /// A direct SCReLU output weight exceeds the magnitude limit of 8,192.
+    DirectWeight {
+        /// Zero-based index in the two concatenated output rows.
+        index: usize,
+        /// Out-of-range weight.
+        value: i16,
+    },
+    /// A direct SCReLU output row does not share weights between its halves.
+    MirrorOutput {
+        /// Row 0 is the requested perspective, row 1 is the opposite perspective.
+        view: usize,
+    },
     /// A PSQT weight exceeds the allowed magnitude limit of `2^22`.
     PsqtRange {
         /// Zero-based feature row index.
@@ -193,7 +221,8 @@ pub enum FormatError {
         /// Zero-based component index in the first half (`0..width / 2`).
         component: usize,
     },
-    /// A [`FeatureSet::A`] PSQT weight differs from its horizontally mirrored feature pair.
+    /// A [`FeatureSet::A`] weight differs from its horizontally mirrored feature pair.
+    /// This applies to LayerStack PSQT weights and both phase weights in DSA1.
     MirrorPsqt {
         /// Zero-based feature row index.
         row: usize,
@@ -277,6 +306,18 @@ impl fmt::Display for FormatError {
             Self::BiasRange { layer, value } => {
                 write!(f, "{layer} bias exceeds absolute limit 2^24: {value}")
             }
+            Self::DirectMultiplier { value } => {
+                write!(f, "DSA1 multiplier must be positive: {value}")
+            }
+            Self::DirectBias { value } => write!(
+                f,
+                "DSA1 output bias exceeds absolute limit 4161536: {value}"
+            ),
+            Self::DirectWeight { index, value } => write!(
+                f,
+                "DSA1 output weight {index} exceeds absolute limit 8192: {value}"
+            ),
+            Self::MirrorOutput { view } => write!(f, "DSA1 output mirror mismatch in row {view}"),
             Self::PsqtRange { row, value } => {
                 write!(f, "PSQT row {row} exceeds absolute limit 2^22: {value}")
             }
@@ -297,12 +338,14 @@ impl fmt::Display for FormatError {
 }
 impl std::error::Error for FormatError {}
 
-/// Supported NNUE network variant selected by tatara format version.
+/// Supported NNUE network variant selected by file format version.
 pub enum Network {
     /// [`FeatureSet::A`] paired with a PSQT-enabled [`LayerStackNetwork`].
     LayerStack(LayerStackNetwork),
     /// [`FeatureSet::HalfKpVm`] paired with a [`SimpleNetwork`].
     Simple(SimpleNetwork),
+    /// [`FeatureSet::A`] paired with a direct SCReLU head and interpolated linear weights.
+    Direct(DirectNetwork),
 }
 
 impl Network {
@@ -313,26 +356,30 @@ impl Network {
     ///
     /// Returns [`AnchorError`] if this is a [`Self::Simple`] network and `position` violates
     /// [`super::input::HalfKpVm`]'s search-root royal invariants. Always returns `Ok(())` for
-    /// [`Self::LayerStack`].
+    /// [`Self::LayerStack`] and [`Self::Direct`].
     pub fn check_search_root(&self, position: &Position) -> Result<(), AnchorError> {
         match self {
-            Self::LayerStack(_) => Ok(()),
+            Self::LayerStack(_) | Self::Direct(_) => Ok(()),
             Self::Simple(_) => super::input::HalfKpVm::check_search_root(position),
         }
     }
     /// Returns a PSQT tie-breaking delta for ordering quiet moves with equal history scores.
     ///
+    /// For [`Self::Direct`], uses the requested move's side only and returns the change in
+    /// the interpolated numerator before division by 720, including promotion.
     /// Returns `0` for [`Self::Simple`] to preserve move-generation order.
     pub fn quiet_move_delta(&self, position: &Position, mv: minase_core::Move) -> i64 {
         match self {
             Self::LayerStack(net) => net.quiet_move_psqt_delta(position, mv),
             Self::Simple(_) => 0,
+            Self::Direct(net) => net.quiet_move_delta(position, mv),
         }
     }
     pub(in crate::eval) fn accumulator_stats(&self) -> &super::stats::SharedStats {
         match self {
             Self::LayerStack(net) => &net.accumulator_stats,
             Self::Simple(net) => &net.accumulator_stats,
+            Self::Direct(net) => &net.accumulator_stats,
         }
     }
     /// Collects and resets the accumulated [`super::AccumulatorStats`] recorded for this network
@@ -341,7 +388,7 @@ impl Network {
         super::stats::take(self.accumulator_stats())
     }
 
-    /// Decodes a tatara-format NNUE network from `bytes`, selecting the variant by the leading
+    /// Decodes an NNUE network from `bytes`, selecting the variant by the leading
     /// version number and validating all format, range, and mirror-sharing constraints.
     ///
     /// # Errors
@@ -349,23 +396,26 @@ impl Network {
     /// Returns [`FormatError`] if `bytes` has an unsupported version, invalid header or hashes,
     /// malformed compression, truncation, trailing bytes, or out-of-range parameters.
     pub fn decode(bytes: &[u8]) -> Result<Self, FormatError> {
-        match Reader::new(bytes).u32("version")? {
+        let mut reader = Reader::new(bytes);
+        match reader.u32("version")? {
+            direct::VERSION => DirectNetwork::decode(reader).map(Self::Direct),
             0x7AF3_2F21 => LayerStackNetwork::decode(bytes).map(Self::LayerStack),
             0x7AF3_2F16 => SimpleNetwork::decode(bytes).map(Self::Simple),
             actual => Err(FormatError::Version { actual }),
         }
     }
-    /// Encodes this network into its tatara binary format.
+    /// Encodes this network into its architecture-specific binary format.
     pub fn encode(&self) -> Vec<u8> {
         match self {
             Self::LayerStack(n) => n.encode(),
             Self::Simple(n) => n.encode(),
+            Self::Direct(n) => n.encode(),
         }
     }
     /// Returns the input [`FeatureSet`] used by this network.
     pub fn feature_set(&self) -> FeatureSet {
         match self {
-            Self::LayerStack(_) => FeatureSet::A,
+            Self::LayerStack(_) | Self::Direct(_) => FeatureSet::A,
             Self::Simple(_) => FeatureSet::HalfKpVm,
         }
     }
@@ -374,13 +424,16 @@ impl Network {
         match self {
             Self::LayerStack(n) => n.width(),
             Self::Simple(n) => n.width(),
+            Self::Direct(n) => n.width(),
         }
     }
-    /// Returns the positive divisor converting integer network output to centipawns.
+    /// Returns the positive final divisor converting integer output to centipawns.
+    /// [`Self::Direct`] returns 1 because both terms are already in centipawns before summation.
     pub fn fv_scale(&self) -> i32 {
         match self {
             Self::LayerStack(n) => n.fv_scale(),
             Self::Simple(n) => n.fv_scale(),
+            Self::Direct(_) => 1,
         }
     }
     /// Evaluates `position` from the side to move's perspective by full recomputation.
@@ -402,6 +455,7 @@ impl Network {
         match self {
             Self::LayerStack(n) => Ok(n.evaluate_accumulator(&n.refresh(position), side)),
             Self::Simple(n) => n.evaluate_for(position, side),
+            Self::Direct(n) => Ok(n.evaluate_accumulator(&n.refresh(position), side)),
         }
     }
 }
@@ -476,6 +530,35 @@ fn validate_ft(
     }
     Ok(())
 }
+/// 検査済みのA型の配列について、左右鏡映で第1層の前後半が入れ替わり、
+/// 線形の重み（1値または中盤・終盤の組）が不変であることを確かめる。
+fn check_a_mirror<T: PartialEq>(
+    width: usize,
+    biases: &[i16],
+    weights: &[i16],
+    psqt: &[T],
+) -> Result<(), FormatError> {
+    for component in 0..width / 2 {
+        if biases[component] != biases[component + width / 2] {
+            return Err(FormatError::MirrorBias { component });
+        }
+    }
+    for row in 0..psqt.len() {
+        let mirror = crate::eval::features::mirror_feature(row);
+        for component in 0..width {
+            if weights[mirror * width + component]
+                != weights[row * width + (component + width / 2) % width]
+            {
+                return Err(FormatError::MirrorWeight { row, component });
+            }
+        }
+        if psqt[row] != psqt[mirror] {
+            return Err(FormatError::MirrorPsqt { row });
+        }
+    }
+    Ok(())
+}
+
 fn transformer<I: Indexer>(
     width: usize,
     biases: Vec<i16>,

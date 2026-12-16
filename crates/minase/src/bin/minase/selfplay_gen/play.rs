@@ -865,6 +865,57 @@ mod tests {
     }
 
     #[test]
+    fn without_a_lottery_every_search_uses_the_full_budget_even_before_an_injection() {
+        // 基本シード7の第292局は15手の序盤に続き、17手目だけランダム手を注入する。
+        let settings = PlaySettings {
+            sparse_search: None,
+            ..sparse_settings(7, 1, 25, 4)
+        };
+        let (completed, calls) = trace_searches(292, settings, None, black_leads);
+        assert_budgets(
+            &calls,
+            &[
+                (15, 100),
+                (16, 100),
+                (18, 100),
+                (19, 100),
+                (20, 100),
+                (21, 100),
+            ],
+        );
+        assert_search_counts(&completed.stats, 1, 5, 0);
+        assert_eq!(completed.stats.performed_injections, 1);
+        assert_eq!(completed.stats.recordable_positions, 3);
+        let record = completed.record.unwrap();
+        let entries = record.entries();
+        assert_eq!(entries.len(), 22);
+        for &(ply, _, mv) in &calls[..5] {
+            let entry = &entries[ply as usize];
+            assert_eq!(entry.played_move(), Some(mv));
+            assert_eq!(entry.policy(), &Policy::PlayedMove);
+        }
+        assert_eq!(entries[17].policy(), &Policy::None);
+        for entry in &entries[15..=17] {
+            assert_eq!(entry.value(), Value::None);
+            assert_eq!(entry.exclusion(), Exclusion::None);
+        }
+        let mut saved = completed.records.iter().map(|record| record.score);
+        for (ply, score) in [(18, 100), (19, -100), (20, 100)] {
+            assert_eq!(entries[ply].value(), Value::AlphaBeta(score));
+            if entries[ply].exclusion() == Exclusion::None {
+                assert_eq!(saved.next(), Some(score));
+            }
+        }
+        assert_eq!(saved.next(), None);
+        assert_eq!(
+            completed.stats.recorded_positions,
+            completed.records.len() as u64
+        );
+        assert_eq!(entries[21].played_move(), None);
+        assert_eq!(entries[21].value(), Value::None);
+    }
+
+    #[test]
     fn later_injection_disables_recording_even_at_earlier_lottery_hits() {
         // 基本シード7の第292局は15手の開始局面で17手目を注入する。15、16、20、21手目は抽選式なら当たり。
         let (completed, calls) =

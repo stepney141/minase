@@ -1,0 +1,102 @@
+--- a/crates/minase/src/search/alphabeta/ordering.rs
++++ b/crates/minase/src/search/alphabeta/ordering.rs
+@@ -970,6 +970,30 @@
+     )
+ }
+
++/// 履歴値と評価値の差分を降順、生成順を昇順に並べる。
++#[derive(Clone, Copy, Eq, Ord, PartialEq, PartialOrd)]
++struct QuietKey(i64);
++
++impl QuietKey {
++    /// 履歴に加えて王手と脅威を最大限に見積もっても絶対値は582,982以下。
++    /// LayerStackは絶対値2^22以下の4項の和差、DirectとPSTは最大90×65,535。
++    /// 生成する非捕獲手は144升×(144升+跳び16通り+じっと1通り)×成否2通り以下。
++    fn new(history: i64, delta: i64, index: usize) -> Self {
++        #[cfg(any(debug_assertions, feature = "invariants"))]
++        {
++            assert!(history.unsigned_abs() < 1 << 20);
++            assert!(delta.unsigned_abs() <= 1 << 24);
++            assert!(u16::try_from(index).is_ok());
++        }
++        // 差分が両端でも、その差2^25より履歴値1点の重み2^26の方が大きい。
++        Self(-((history * (1 << 26) + delta) * (1 << 16)) + index as i64)
++    }
++
++    fn index(self) -> usize {
++        usize::from(self.0 as u16)
++    }
++}
++
+ /// 置換表の手、捕獲手、killer手、残りの静かな手の順に合法手を1回ずつ返す。
+ ///
+ /// [`Self::reset`]で指定したノードでは、整列後の先頭捕獲手だけを静的交換評価（SEE）で判定する。
+@@ -994,7 +1018,7 @@
+     /// 差分は[`SearchWeights::quiet_move_delta`]で求める。Simpleでは0なので生成順で同点を破る。
+     /// 成る手は到達升を成り後の駒で引く。
+     /// 同点破りの理由は`docs/adr/order-quiets-by-the-stockfish-history-sum-and-update-histories-in-stockfish-form.md`にある。
+-    quiet_order: Vec<(Reverse<i64>, Reverse<i64>, usize)>,
++    quiet_order: Vec<QuietKey>,
+     used_quiets: [Option<Move>; KILLER_COUNT],
+     killers_tried: bool,
+ }
+@@ -1053,7 +1077,7 @@
+         self.skip_quiets = true;
+         if !self.quiet_order[self.quiet_index..]
+             .iter()
+-            .any(|key| self.quiets[key.2].promote)
++            .any(|key| self.quiets[key.index()].promote)
+         {
+             self.skipped_quiets += self.quiet_order.len() - self.quiet_index;
+             self.quiet_index = self.quiet_order.len();
+@@ -1207,8 +1231,8 @@
+                             if self.used_quiets.contains(&Some(mv)) {
+                                 continue;
+                             }
+-                            self.quiet_order.push((
+-                                Reverse(quiet_move_ordering_value(
++                            self.quiet_order.push(QuietKey::new(
++                                quiet_move_ordering_value(
+                                     position,
+                                     generator,
+                                     context,
+@@ -1216,8 +1240,8 @@
+                                     &piece,
+                                     &mut direct_checks,
+                                     mv,
+-                                )),
+-                                Reverse(weights.quiet_move_delta(position, mv)),
++                                ),
++                                weights.quiet_move_delta(position, mv),
+                                 index,
+                             ));
+                         }
+@@ -1230,7 +1254,7 @@
+                             let promotions = self
+                                 .quiet_order
+                                 .iter()
+-                                .filter(|key| self.quiets[key.2].promote)
++                                .filter(|key| self.quiets[key.index()].promote)
+                                 .count();
+                             (limit + promotions + 1).min(len)
+                         }
+@@ -1248,7 +1272,9 @@
+                         && self.quiet_sorted < self.quiet_order.len()
+                     {
+                         let tail = &mut self.quiet_order[self.quiet_sorted..];
+-                        if self.skip_quiets && !tail.iter().any(|key| self.quiets[key.2].promote) {
++                        if self.skip_quiets
++                            && !tail.iter().any(|key| self.quiets[key.index()].promote)
++                        {
+                             self.skipped_quiets += tail.len();
+                             self.quiet_index = self.quiet_order.len();
+                             return None;
+@@ -1259,7 +1285,7 @@
+                     }
+                     let &key = self.quiet_order.get(self.quiet_index)?;
+                     self.quiet_index += 1;
+-                    let mv = self.quiets[key.2];
++                    let mv = self.quiets[key.index()];
+                     if self.skip_quiets && !mv.promote {
+                         self.skipped_quiets += 1;
+                         continue;

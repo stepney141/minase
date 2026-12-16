@@ -1,0 +1,76 @@
+--- a/access.py
++++ b/access.py
+@@ -29 +29 @@
+-        hand = 41 + k
++        hand = 61 + k
+@@ -35 +35 @@
+-            assert not any(piece["destinations"][:11])
++            assert not any(piece["destinations"][:21])
+@@ -40 +40 @@
+-        for turns in (1, 5, 10, 20, 29, 59):
++        for turns in (1, 5, 10, 19, 29, 49):
+--- a/choose.py
++++ b/choose.py
+@@ -16,2 +15,0 @@
+-    pilot = [design["source"][1], 147]
+-    assert len(order) == 501 and order[0]["key"][:2] == pilot
+@@ -29,3 +26,0 @@
+-        if key[:2] == pilot:
+-            reason["pilot"] += 1
+-            continue
+--- a/followup.py
++++ b/followup.py
+@@ -6 +5,0 @@
+-from hashlib import sha256
+@@ -28 +27 @@
+-    assert n in (128, 12)
++    assert 0 < n <= 128
+@@ -50,5 +48,0 @@
+-    design = json.loads((base / "followup.json").read_bytes())
+-    assert (
+-        sha256((folder / "selected.json").read_bytes()).hexdigest()
+-        == design["sample_sha256"]
+-    )
+@@ -84 +78 @@
+-    return {k: contrast(rows) for k, rows in results.items()}
++    return {k: contrast(rows) for k, rows in results.items() if rows}
+--- a/positions.py
++++ b/positions.py
+@@ -1 +1 @@
+-"""Select blocked pieces before the 41st or 42nd move without using later moves."""
++"""Select blocked pieces before the 61st or 62nd move without using later moves."""
+@@ -21 +21 @@
+-        if len(moves) <= 40 + j:
++        if len(moves) <= 60 + j:
+@@ -23 +23 @@
+-        prefix = moves[: 40 + j]
++        prefix = moves[: 60 + j]
+@@ -31 +31 @@
+-            assert pieces[name]["destinations"] == [0] * 10
++            assert pieces[name]["destinations"] == [0] * 20
+@@ -35,0 +36 @@
++    assert idx + 1 == 400
+@@ -46,2 +47,2 @@
+-                assert not second and (n, blocked, free, target) == (10, 10, 0, 0)
+-                assert (shared == 0) == (longest[2] == 10)
++                assert not second and (n, blocked, free, target) == (20, 20, 0, 0)
++                assert (shared == 0) == (longest[2] == 20)
+--- a/report.py
++++ b/report.py
+@@ -50 +50 @@
+-        for limit in (41 + case["side"], 100):
++        for limit in (61 + case["side"], 100):
+@@ -69 +69 @@
+-            assert a[0] == a[1] == 11 and a[4] == a[5] == 0
++            assert a[0] == a[1] == 21 and a[4] == a[5] == 0
+--- a/roots.py
++++ b/roots.py
+@@ -15 +14,0 @@
+-    assert sha256((folder / "positions.jsonl").read_bytes()).hexdigest() == design["digest"]
+@@ -30 +29,2 @@
+-    assert key == "EvalFile" and net.stem == spec["network_sha256"]
++    assert key == "EvalFile" and net.stem == spec["network_sha256"] == design["network"]
++    assert sha256(net.read_bytes()).hexdigest() == net.stem
+@@ -119 +119 @@
+-    assert len(order) == cfg[0]["roots"] and order[0]["key"] == [cfg[0]["source"][1], 147, 1]
++    assert order and all(len(p["moves"]) == 60 + p["side"] for p in order)

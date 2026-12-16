@@ -1,0 +1,186 @@
+{
+  "archive": "d9c0d4926c08fa1f1682d2381a48e0c84fafea260b810e359f58d036bf4e0c23",
+  "commit": "e057548780ba86738fd1c25bcd67ab24b49b7430",
+  "binary": "7c96519496e3dcb0e87c269a28eed76d7557aac361a9f237085c9eae6373f24d",
+  "runner": "3.4.0",
+  "runner_sha256": "84647d24cf215c67d4213d7be47c5191b48c8b568d056c7d1cdfd9696cc8effb",
+  "nodes": 20000,
+  "rules": "lishogi",
+  "threads": 1,
+  "hash_mb": 256,
+  "openings": 200,
+  "seed": 6813004000000,
+  "max_ply": 4096,
+  "notes": "Exploratory mechanism study of the post-training correction U to C. Frozen after previous diagonal results; no adoption, training, deployment or change to the production engine. Off-diagonal builds replace only the table used by quiet_move_delta. The first key can depend on search state and the evaluation still affects subsequent ordering and pruning. Vary the direct access to the secondary key, do not claim a pure static / dynamic split. Keep the number of nodes, not time, fixed.",
+  "originals": {
+    "u": "5257f374be3b79a6c29591044399831e6961c2289d0db44a93f764c88318f1ed",
+    "c": "9915da2407177ae7d0d4ccff062e57a1a1077ff5ab4e3bba48695fecfaf3c877"
+  },
+  "converted_sha256": {
+    "u": "d45c5cb256bf20f9aa9c5357154eed5296e88c820f2f96edd00423cfdb505264",
+    "c": "d7a1edb63e8acab062eb24cc52fb137a610ffc8a94243c7a75f42c89e13f5451",
+    "g": "415020879b9086772acb168397dfa406a1432350c151f87b635b3f271153d1a9",
+    "j": "3d456c9a5cf227c9d3fcb26472e96f2994c0656fa3e7e3f6c1f588ad6514e679"
+  },
+  "validation": "Use the first 8 pairs of C-G and U-G. For the candidate side take its first and middle turns and its fifth-last turn in each game, with a fresh engine. For retained histories use every turn of the same side in the first pair. Verify e0575487 reproduces the chosen move and score with histories carried over and all completed iterations match the diagonal binaries. For the fresh samples use a separate probe that also records order changes among all quiet move lists with at least 2 moves, irrespective of how many moves the search goes on to examine. Verify the native secondary-key value against the table of the evaluation and compare all completed iterations for the two possible secondary keys with both the chosen binary and the independent probe in each fresh position. Only compare off-diagonal games after seeing at least one change of a search score, node count or PV for each table swap and observing actual permutations of tied candidates in both probes. Record selected moves without requiring a different best move.",
+  "existing": "gc3",
+  "sensitivity": {
+    "different_search": []
+  },
+  "new_runs": [
+    "qcg",
+    "qug",
+    "qcj",
+    "quj"
+  ],
+  "labels": {
+    "rug": [
+      "u",
+      "g"
+    ],
+    "qcg": [
+      "c",
+      "g"
+    ],
+    "qug": [
+      "u",
+      "g"
+    ],
+    "gc3": [
+      "c",
+      "g"
+    ],
+    "ruj": [
+      "u",
+      "j"
+    ],
+    "qcj": [
+      "c",
+      "j"
+    ],
+    "quj": [
+      "u",
+      "j"
+    ],
+    "rcj": [
+      "c",
+      "j"
+    ]
+  },
+  "folders": {
+    "rug": "nnue-archive-unadjusted-vs-gen3-nodes20000",
+    "qcg": "direct-screlu-eval-c-order-u-vs-gen3-nodes20000",
+    "qug": "direct-screlu-eval-u-order-c-vs-gen3-nodes20000",
+    "gc3": "direct-screlu-corrected-vs-gen3-nodes20000",
+    "ruj": "nnue-archive-unadjusted-vs-jcsa30-v4-nodes20000",
+    "qcj": "direct-screlu-eval-c-order-u-vs-jcsa30-v4-nodes20000",
+    "quj": "direct-screlu-eval-u-order-c-vs-jcsa30-v4-nodes20000",
+    "rcj": "nnue-archive-corrected-vs-jcsa30-v4-nodes20000"
+  },
+  "factors": {
+    "rug": [
+      "u",
+      "u"
+    ],
+    "qcg": [
+      "c",
+      "u"
+    ],
+    "qug": [
+      "u",
+      "c"
+    ],
+    "gc3": [
+      "c",
+      "c"
+    ],
+    "ruj": [
+      "u",
+      "u"
+    ],
+    "qcj": [
+      "c",
+      "u"
+    ],
+    "quj": [
+      "u",
+      "c"
+    ],
+    "rcj": [
+      "c",
+      "c"
+    ]
+  },
+  "groups": {
+    "g": [
+      "rug",
+      "qcg",
+      "qug",
+      "gc3"
+    ],
+    "j": [
+      "ruj",
+      "qcj",
+      "quj",
+      "rcj"
+    ]
+  },
+  "terms": {
+    "total": [
+      -1,
+      0,
+      0,
+      1
+    ],
+    "score_u": [
+      -1,
+      1,
+      0,
+      0
+    ],
+    "order_u": [
+      -1,
+      0,
+      1,
+      0
+    ],
+    "score_c": [
+      0,
+      0,
+      -1,
+      1
+    ],
+    "order_c": [
+      0,
+      -1,
+      0,
+      1
+    ],
+    "score": [
+      -0.5,
+      0.5,
+      -0.5,
+      0.5
+    ],
+    "order": [
+      -0.5,
+      -0.5,
+      0.5,
+      0.5
+    ],
+    "interaction": [
+      1,
+      -1,
+      -1,
+      1
+    ],
+    "dominance": [
+      0,
+      1,
+      -1,
+      0
+    ]
+  },
+  "analysis": "For each opponent, group scores by opening pair in the order UU, CU, UC, CC (evaluation, secondary ordering). Discard from main contrasts every opening pair with any cutoff, retaining only complete blocks. Report paired changes, means, standard errors and normal 95% intervals, plus extreme affected-game limits holding all classified games fixed in all 200 blocks. The primary quantities are the mean evaluation contribution (score) and direct secondary-key contribution (order) with G as main opponent and J for replication. The difference of these two contributions CU minus UC is secondary. Report conditional differences and the interaction separately. No percent attribution, no equivalence claims, no Elo arithmetic. Compare G with J on the intersection of complete blocks if J is measured. Also report Bonferroni-adjusted normal intervals for the four main effects at two-sided 0.05/4 each. Call a direction replicated only when both adjusted intervals for that contribution lie strictly on the same side of zero. Other comparisons are descriptive; no simultaneous claim across the studies.",
+  "created_utc": "2026-12-16 05:11:40 UTC"
+}

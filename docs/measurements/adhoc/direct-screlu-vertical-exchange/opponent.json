@@ -1,0 +1,5 @@
+{
+  "when": "2026-12-15 07:11:53 UTC",
+  "basis": "At 20000 nodes with both sides using the improved engine, replaying the actual move only led to a renewed loss of the bishop to a vertical mover in 12 of 117 cases; the escape scored 5.13 percentage points below the recorded move. Motivates a comparison with the actual opponent. Outcomes for the separate forced replies and the 80000-node check are not used.",
+  "setup": "All 117 cases and first moves exactly as in design.json. Final result from original bishop owner, escape minus recorded move. Keep the improved side, change only the opponent to the v3.5.0 binary and Gen3 network of each original match. Same 20000 nodes, no reply fixed, one thread and 32 MiB TT. Two fresh processes and identical opening and history. No result selection or replacement. Verify with referee, count repeated losses to a vertical mover. Compare the response count and the change in the score difference directly with the previous 20000 nodes, same clusters and seed. Do not assume that the recorded capture will happen or that the original timed state is reproducible."
+}

@@ -1,0 +1,19 @@
+{'0x49331a': 'load', '0x49331e': 'after_load', '0x493321': 'reserved_test', '0x493347': 'reserved_jump', '0x493352': 'no_value_test', '0x493356': 'no_value_jump', '0x49335f': 'bound_test', '0x493362': 'bound_jump', '0x493386': 'key_test', '0x493389': 'key_jump', '0x49fffa': 'load', '0x49fffe': 'after_load', '0x4a0001': 'reserved_test', '0x4a0005': 'reserved_jump', '0x4a0010': 'no_value_test', '0x4a0014': 'no_value_jump', '0x4a001d': 'bound_test', '0x4a001f': 'bound_jump', '0x4a0046': 'key_test', '0x4a0049': 'key_jump'}
+41502087.data cpu_core/cycles,period=2000003/u {'total': 9029, 'search': 7803, 'unpack': 770, 'after_load': 754, 'no_value_jump': 2}
+2a5925b2.data cpu_core/cycles,period=2000003/u {'total': 10726, 'search': 9759, 'unpack': 1242, 'after_load': 1227, 'load': 3, 'key_test': 1}
+d7a1edb6.data cpu_core/cycles,period=2000003/u {'total': 21765, 'search': 20703, 'unpack': 3204, 'after_load': 3143, 'load': 2, 'reserved_test': 1, 'key_test': 2, 'no_value_jump': 1}
+repeat-41502087.data cpu_core/cycles,period=1999993/u {'total': 9147, 'search': 7891, 'unpack': 831, 'after_load': 816, 'key_test': 1, 'no_value_jump': 1}
+repeat-2a5925b2.data cpu_core/cycles,period=1999993/u {'total': 10760, 'search': 9777, 'unpack': 1197, 'after_load': 1178, 'key_test': 2}
+repeat-d7a1edb6.data cpu_core/cycles,period=1999993/u {'total': 20625, 'search': 19644, 'unpack': 2958, 'after_load': 2908, 'no_value_jump': 1, 'key_test': 3, 'bound_test': 2, 'load': 1}
+tt-41502087.data cpu_core/br_misp_retired.cond,period=20011/upp {'total': 4626, 'search': 4624, 'head_differs': 4624, 'no_value_jump': 23, 'bound_test': 10, 'bound_jump': 10, 'key_jump': 1, 'key_test': 2}
+tt-41502087.data cpu_core/mem_load_retired.l3_miss,period=997/upp {'total': 3191, 'search': 3188, 'head_differs': 3188, 'load': 2404}
+tt-2a5925b2.data cpu_core/br_misp_retired.cond,period=20011/upp {'total': 6003, 'search': 6002, 'head_differs': 6002, 'bound_jump': 16, 'bound_test': 19, 'no_value_jump': 16, 'key_jump': 2, 'key_test': 9}
+tt-2a5925b2.data cpu_core/mem_load_retired.l3_miss,period=997/upp {'total': 4301, 'search': 4298, 'head_differs': 4298, 'load': 3528}
+tt-d7a1edb6.data cpu_core/br_misp_retired.cond,period=20011/upp {'total': 11538, 'search': 11536, 'head_differs': 11536, 'key_test': 37, 'bound_jump': 31, 'no_value_jump': 81, 'bound_test': 44, 'key_jump': 13}
+tt-d7a1edb6.data cpu_core/mem_load_retired.l3_miss,period=997/upp {'total': 10719, 'search': 10717, 'head_differs': 10717, 'load': 9045}
+tt-repeat-41502087.data cpu_core/br_misp_retired.cond,period=19997/upp {'total': 4630, 'search': 4629, 'head_differs': 4629, 'no_value_jump': 12, 'bound_test': 17, 'bound_jump': 5, 'key_test': 3, 'key_jump': 1}
+tt-repeat-41502087.data cpu_core/mem_load_retired.l3_miss,period=1009/upp {'total': 3315, 'search': 3311, 'head_differs': 3311, 'load': 2413}
+tt-repeat-2a5925b2.data cpu_core/br_misp_retired.cond,period=19997/upp {'total': 6010, 'search': 6010, 'head_differs': 6010, 'key_test': 7, 'bound_jump': 7, 'no_value_jump': 28, 'bound_test': 10, 'key_jump': 2}
+tt-repeat-2a5925b2.data cpu_core/mem_load_retired.l3_miss,period=1009/upp {'total': 4193, 'search': 4191, 'head_differs': 4191, 'load': 3507}
+tt-repeat-d7a1edb6.data cpu_core/br_misp_retired.cond,period=19997/upp {'total': 11553, 'search': 11552, 'head_differs': 11552, 'no_value_jump': 96, 'bound_test': 47, 'bound_jump': 26, 'key_test': 24, 'key_jump': 16}
+tt-repeat-d7a1edb6.data cpu_core/mem_load_retired.l3_miss,period=1009/upp {'total': 10138, 'search': 10137, 'head_differs': 10137, 'load': 8893}

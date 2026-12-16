@@ -1132,6 +1132,7 @@ impl SearchEvaluator<'_> {
     fn refresh_for_test(&mut self, position: &Position, ply: usize) {
         match self {
             Self::LayerStack { net, accumulators } => accumulators[ply] = net.refresh(position),
+            Self::Direct { net, accumulators } => accumulators[ply] = net.refresh(position),
             Self::Simple { net, accumulators } => accumulators[ply] = net.refresh(position),
             #[cfg(feature = "embedded-pst-search")]
             Self::EmbeddedPstFm { pst, accumulators } => {

@@ -1,0 +1,49 @@
+{
+  "created": "2026-12-16 09:35:52 UTC",
+  "purpose": "Joint description after seeing QD-QA and QC-QA. No test for selecting a change. The raw head-to-head score above 50% is averaged across two held levels of the other factor. The two contrast-of-contrasts need not agree, because the opponent changes in each matchup. All comparisons use the same complete openings and give worst/best bounds over all 200 by game. Individual and four-comparison Bonferroni normal intervals are conditional on these exploratory contrasts only. No coverage for selecting the analyses or a new training seed.",
+  "effects": {
+    "loss": [
+      0.5,
+      0.5,
+      0,
+      0
+    ],
+    "scale": [
+      0,
+      0,
+      0.5,
+      0.5
+    ],
+    "loss_delta": [
+      -1,
+      1,
+      0,
+      0
+    ],
+    "scale_delta": [
+      0,
+      0,
+      -1,
+      1
+    ]
+  },
+  "order": [
+    "rqc",
+    "rdb",
+    "rqb",
+    "rdc"
+  ],
+  "tags": {
+    "rqc": "nnue-archive-gen3-sample-kl-vs-base-nodes20000",
+    "rdb": "nnue-archive-gen3-sample-kl-wide-vs-wide-nodes20000",
+    "rqb": "nnue-archive-gen3-sample-wide-vs-base-nodes20000",
+    "rdc": "nnue-archive-gen3-sample-kl-wide-vs-kl-nodes20000"
+  },
+  "rawMatchesObserved": [
+    "rda",
+    "rqc",
+    "rfg",
+    "rqa",
+    "rfd"
+  ]
+}

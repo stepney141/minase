@@ -1,0 +1,29 @@
+{
+  "created": "2026-12-16 01:13:27 UTC",
+  "archive": "d9c0d4926c08fa1f1682d2381a48e0c84fafea260b810e359f58d036bf4e0c23",
+  "weights": {
+    "g": "415020879b9086772acb168397dfa406a1432350c151f87b635b3f271153d1a9",
+    "j": "3d456c9a5cf227c9d3fcb26472e96f2994c0656fa3e7e3f6c1f588ad6514e679",
+    "u": "d45c5cb256bf20f9aa9c5357154eed5296e88c820f2f96edd00423cfdb505264",
+    "c": "d7a1edb63e8acab062eb24cc52fb137a610ffc8a94243c7a75f42c89e13f5451",
+    "two": "a7ad19ecd8f4d0d2798c2719ae0ce80e8574e082960f8275c0b0e02946d81273",
+    "other": "11b61aa3a833795f924844be464b80aa26ac35296f5f440174ccda53aa3a7f5c"
+  },
+  "teacher": {
+    "g": 733.1159421542734,
+    "j": 679.029296875,
+    "u": 1039.5786170404363
+  },
+  "source": "Prior fixed-budget games, results and related diagnostics were seen. This is a static exploratory check. Only the six checksummed networks, no search. Input positions include complete histories. Compute all scores from the baseline seat's point of view on its own turn.",
+  "cohorts": {
+    "rjg": "J-G",
+    "rug": "U-G",
+    "rvg": "V-G",
+    "ruj": "U-J",
+    "gc3": "C-G"
+  },
+  "samples": "All 200 openings, both colors per archive pair. Use the baseline turn at or after 60 plies (60 or 61 including opening) and similarly 120. Also take the player's first turn after the number of occupied squares falls to at most 60, and the first +1500 material lead on its turn, as counted by the existing lead protocol (including promotions). Exclude games that ended before the target, never reach it, and draws for ranking, and report counts. Never use future moves to choose the stop. For C-G use only the 282 original G lead positions, with original result and the J and V replays at those identical roots against C. Check opening board equality across archives and against each stored starting board of the 30 teacher files used for the direct network. Count selected positions matching teacher starts as well. No claim about common positions later in teacher games.",
+  "primary": "J-G at 60. Difference in probability of ranking winners above losers (AUC, ties half), G+lambda*Delta minus G. Delta=C-U. Also compare with Delta alone, report U and C. Lambda=G/U teacher scale ratio; J additions use J/U. This translates a unit on the teacher scale, not empirical calibration of the exported model. Round coefficients once to 6 decimal places. For each statistic use all win-loss pairs. Bootstrap all 200 openings as clusters 10000 times with seed 1 numpy default_rng multinomial. For the primary also stratify by seat and compare winners against losers within each opening. Positive-control diagnostic: in U-G at 60 does C beat U on these same cases? Never infer absence of information from null results, particularly if this diagnostic is insensitive.",
+  "more": "Report J+lambda*Delta against J, G-lambda*Delta, half and unit scales, IQR(G)/IQR(U) on current boards for sensitivity (unavailable if denominator is zero), and separating the unpromoted pawn and go-between from other corrected cells. Check for output clamps, identical nonlinear term and the difference between total and two partial linear corrections (combined rounding residual at most two). Compare the observed G gain in AUC against 1000 permutations of Delta, within seat and bins of 5 occupied squares (1..5 etc), seeded independently at 1. Show this reference distribution for the primary. Keep 60/120, lead and occupied samples separate. No winner-based choice of coefficient. Where J is baseline focus also on J comparisons. Report 95% percentile intervals of the paired changes, count undefined replicates, no multiple-comparison adjustment. Do not claim additive Elo, effectiveness in play, ability to learn or a diagnosis of nonlinear layers. No training or adoption decision.",
+  "limits": "Opening and outcome reuse, era, opponent selection, weights determine the played line. Neither U nor C played in J-G. Static rank at one point need not detect intervention on move choice. In particular the G lead boards in C-G are selected by the original policies, and a teacher-start check cannot show independence."
+}

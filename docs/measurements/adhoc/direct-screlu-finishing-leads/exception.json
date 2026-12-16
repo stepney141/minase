@@ -1,0 +1,13 @@
+{
+  "time": "2026-12-15 10:12:19 UTC",
+  "sample": "Select the sole loss by the improved engine in 775 20000-node replays of its own 3000-point leads. This is follow-up of a known outcome, not a random sample. No inclusion of human games. No strength estimate.",
+  "key": [
+    "direct-screlu-combined-vs-v350-stc",
+    43,
+    1,
+    0,
+    3000
+  ],
+  "comparison": "First reproduce the loss with both improved engines. Fix only the first move to one of the two tested engines' actual choices, then use two fresh improved engines for the rest at 20000 and 80000 nodes, second test with no first move restriction at 80000. Verify the complete histories. Compare also the recorded move from the actual game. Do not pool these results with the 775.",
+  "trace": "On all 20 turns of the loss, compare cold-start improved single-line searches at 20000 and 80000 nodes. Use the integrated binary to verify forced checking continuations at 1048576 visits, with additional 8388608 only for unknown. Also probe the first reply to the other recorded choice. Replay every positive answer to the terminal state. MateGoal any does not imply shortest."
+}

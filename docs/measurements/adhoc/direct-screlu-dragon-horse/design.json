@@ -1,0 +1,38 @@
+{
+  "created": "2026-12-15 03:46:31 UTC",
+  "candidate": {
+    "sha256": "546d2085eeadd7bf54f4e2d3dbe777cdbf6e77698ce3187377b17a2cf3f483c7",
+    "reference": "d7a1edb63e8acab062eb24cc52fb137a610ffc8a94243c7a75f42c89e13f5451",
+    "observations": 126453,
+    "mean_cp": 144.88405474761373,
+    "assigned": 1159,
+    "assigned_cp": 144.875,
+    "changed": 288,
+    "maximum_shift": 60.75,
+    "minimum": -20834,
+    "maximum": 20841
+  },
+  "subject": "9275575114332847564f57fbd2fe643dfe6b61b5",
+  "subjectSource": "d7a1edb63e8acab062eb24cc52fb137a610ffc8a94243c7a75f42c89e13f5451",
+  "method": "Only replace the additive opening/midgame adjustment of the unpromoted DragonHorse. Use the corresponding mean of the stored integer deltas weighted by the historical nnue_now 20 through 99 ply occupancy, rounded to nearest eighth point, ties to even. Preserve native base, opposite signs, all promotions and all other tensors. These are diagnostic files only.",
+  "precondition": "Do not alter any scale test or its repeat. If the 95% interval on the primary paired continuation score has a strictly negative upper limit even after assigning any cutoffs favorably to the opening move, do not start this ablation. Otherwise use both fixed-pair tests. The paired continuation study changes the opening move alone. The present comparison changes the evaluations before and after that choice.",
+  "refs": {
+    "d47": 6813028000000,
+    "d48": 6813016000000,
+    "d49": 6813029000000
+  },
+  "rules": "lishogi",
+  "pairs": 200,
+  "threads": 1,
+  "hash_mb": 256,
+  "concurrency": 10,
+  "time": "10000+100",
+  "fixed": "Continue each through 200 attempted pairs without replacements; stop to investigate any engine failure. d47 is the direct comparison at the current parameters. d48 shares openings, opponent, roles and parameters with d29 to distinguish the effect of the candidate from opponent-specific changes. Check player and exact start move strings, including order, not seed alone. Also examine the number of initial horses leaving first among all the pieces adjacent to either the rook or bishop. Report occupancy and all cutoff sensitivities.",
+  "strength": "d49 only if d47 has estimate >= 20 Elo and the score counting all cutoffs as losses exceeds 0.5, and no engine failure. New seed, same requirements. A pass qualifies for a separate standard STC and LTC decision; no adoption from fixed-size results or substitution for the scale candidate. All follow-up decisions prioritize strength; other metrics describe the tradeoff.",
+  "activity": "For the working hypothesis, d48 minus d29: require that the frequency of initial dragon horses moving before any other initial neighbor of their adjacent rook AND bishop through ply 60 increases, and that the probability for at least one rook or bishop of having no unattacked destination, enemy target or contested friendly defended piece for at least 20 consecutive own turns at plies 21-100 decreases. Require individual paired 95% intervals for both changes beyond zero, bootstrap over 200 opening pairs, 10000 resamples, seed 1. No inference on mediation or multiplicity-adjusted claim. Report both results even if they disagree.",
+  "commands": {
+    "d47": "taskset -c 0-16 /home/stepney141/board-games/minase/data/strength-20261213/runner-3.4.0/minase match run --run-dir data/matches/direct-screlu-mean-horse-vs-corrected-stc --seed 6813028000000 --candidate commit:9275575114332847564f57fbd2fe643dfe6b61b5 --candidate-option EvalFile=/home/stepney141/board-games/minase/data/strength-20261213/resume-20261214/horse/546d2085eeadd7bf54f4e2d3dbe777cdbf6e77698ce3187377b17a2cf3f483c7.bin --baseline commit:9275575114332847564f57fbd2fe643dfe6b61b5 --baseline-option EvalFile=/home/stepney141/board-games/minase/data/direct-screlu-evaluation/d7a1edb63e8acab062eb24cc52fb137a610ffc8a94243c7a75f42c89e13f5451.bin --rules lishogi --each time=10000+100 --concurrency 10 elo --pairs 200",
+    "d48": "taskset -c 0-16 /home/stepney141/board-games/minase/data/strength-20261213/runner-3.4.0/minase match run --run-dir data/matches/direct-screlu-mean-horse-vs-gen3-stc --seed 6813016000000 --candidate commit:9275575114332847564f57fbd2fe643dfe6b61b5 --candidate-option EvalFile=/home/stepney141/board-games/minase/data/strength-20261213/resume-20261214/horse/546d2085eeadd7bf54f4e2d3dbe777cdbf6e77698ce3187377b17a2cf3f483c7.bin --baseline commit:9275575114332847564f57fbd2fe643dfe6b61b5 --baseline-option EvalFile=/mnt/synology_nas/minase/nnue/nets/415020879b9086772acb168397dfa406a1432350c151f87b635b3f271153d1a9.bin --rules lishogi --each time=10000+100 --concurrency 10 elo --pairs 200",
+    "d49": "taskset -c 0-16 /home/stepney141/board-games/minase/data/strength-20261213/runner-3.4.0/minase match run --run-dir data/matches/direct-screlu-mean-horse-repeat-vs-corrected-stc --seed 6813029000000 --candidate commit:9275575114332847564f57fbd2fe643dfe6b61b5 --candidate-option EvalFile=/home/stepney141/board-games/minase/data/strength-20261213/resume-20261214/horse/546d2085eeadd7bf54f4e2d3dbe777cdbf6e77698ce3187377b17a2cf3f483c7.bin --baseline commit:9275575114332847564f57fbd2fe643dfe6b61b5 --baseline-option EvalFile=/home/stepney141/board-games/minase/data/direct-screlu-evaluation/d7a1edb63e8acab062eb24cc52fb137a610ffc8a94243c7a75f42c89e13f5451.bin --rules lishogi --each time=10000+100 --concurrency 10 elo --pairs 200"
+  }
+}

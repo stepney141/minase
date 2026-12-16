@@ -1,0 +1,75 @@
+{
+  "utc": "2026-12-15 10:31:31 UTC",
+  "refs": {
+    "d52": 6813032000000,
+    "d53": 6813033000000
+  },
+  "variant": "7eb6bfb730f8107142cfaa49289344edc95e1899cadca4eb866f3450fc7c3d06",
+  "source": "d7a1edb63e8acab062eb24cc52fb137a610ffc8a94243c7a75f42c89e13f5451",
+  "subject": "9275575114332847564f57fbd2fe643dfe6b61b5",
+  "observation": "After review of 20000 node branches, static and both 20000/80000 node move probes, and support on original training and held-out samples, before any analysis of 80000 node branches or head-to-head play with these weights.",
+  "change": "Only replace unpromoted Kirin rank 1 opening/midgame adjustment by rank 2, preserving file, for both sides. All 24 changed integer values verified. Do not replace or condition any prior experiment on this result.",
+  "support": {
+    "probes": {
+      "20000": {
+        "source": {
+          "moves": {
+            "retreat": 95,
+            "advance": 2,
+            "other_kirin": 1,
+            "other": 92
+          },
+          "alt": 21
+        },
+        "variant": {
+          "moves": {
+            "retreat": 1,
+            "advance": 7,
+            "other_kirin": 7,
+            "other": 175
+          },
+          "alt": 33
+        },
+        "both": 0,
+        "same": 35
+      },
+      "80000": {
+        "source": {
+          "moves": {
+            "retreat": 97,
+            "advance": 5,
+            "other_kirin": 3,
+            "other": 85
+          },
+          "alt": 23
+        },
+        "variant": {
+          "moves": {
+            "retreat": 0,
+            "advance": 9,
+            "other_kirin": 7,
+            "other": 174
+          },
+          "alt": 37
+        },
+        "both": 0,
+        "same": 37
+      }
+    },
+    "heldout": {
+      "n": 10271,
+      "mean": 0.00003117212877982051,
+      "se": 0.00007833037353509778,
+      "interval": [
+        -0.00012235540334897113,
+        0.00018469966090861215
+      ]
+    }
+  },
+  "fixed": "Use 200 attempted pairs (no replacement of max ply cutoffs), one thread and hash 256 MiB per side. D52 is a single direct diagnosis. Check identities and weight hashes. Measure opening occupancy and moves of the kirin, cutoff and time anomalies. Mechanistic outcomes do not substitute for score.",
+  "gate": "Only if d52 reaches +20 Elo, has score strictly above .5 with every cutoff scored as a loss, has no engine failure, and the upper 95% limit for the 80000-node score difference (prescribed alternative minus the actual retreat) is nonnegative, use d53 as independent confirmation. Otherwise stop. D53 must satisfy the same score and engine criteria to warrant separate official STC and LTC testing. No adoption on fixed-size play or similarity of placement.",
+  "commands": {
+    "d52": "taskset -c 0-10 /home/stepney141/board-games/minase/data/strength-20261213/runner-3.4.0/minase match run --run-dir data/matches/direct-screlu-kirin-second-rank-vs-corrected-stc --seed 6813032000000 --candidate commit:9275575114332847564f57fbd2fe643dfe6b61b5 --candidate-option EvalFile=/home/stepney141/board-games/minase/data/strength-20261213/resume-20261214/rank-support/variant/7eb6bfb730f8107142cfaa49289344edc95e1899cadca4eb866f3450fc7c3d06.bin --baseline commit:9275575114332847564f57fbd2fe643dfe6b61b5 --baseline-option EvalFile=/home/stepney141/board-games/minase/data/direct-screlu-evaluation/d7a1edb63e8acab062eb24cc52fb137a610ffc8a94243c7a75f42c89e13f5451.bin --rules lishogi --each time=10000+100 --concurrency 7 elo --pairs 200",
+    "d53": "taskset -c 0-10 /home/stepney141/board-games/minase/data/strength-20261213/runner-3.4.0/minase match run --run-dir data/matches/direct-screlu-kirin-second-rank-repeat-vs-corrected-stc --seed 6813033000000 --candidate commit:9275575114332847564f57fbd2fe643dfe6b61b5 --candidate-option EvalFile=/home/stepney141/board-games/minase/data/strength-20261213/resume-20261214/rank-support/variant/7eb6bfb730f8107142cfaa49289344edc95e1899cadca4eb866f3450fc7c3d06.bin --baseline commit:9275575114332847564f57fbd2fe643dfe6b61b5 --baseline-option EvalFile=/home/stepney141/board-games/minase/data/direct-screlu-evaluation/d7a1edb63e8acab062eb24cc52fb137a610ffc8a94243c7a75f42c89e13f5451.bin --rules lishogi --each time=10000+100 --concurrency 7 elo --pairs 200"
+  }
+}

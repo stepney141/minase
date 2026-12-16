@@ -1,0 +1,40 @@
+{
+  "created_utc": "2026-12-16 09:30:00 UTC",
+  "purpose": "The C and U response-change rates for 20000 vs 200000 were 100 and 53 out of 200 openings. Measure the downstream score consequences from both responses after resetting both engines. Continuations are independent of the histories created by the first search. This is an exploratory analysis on known openings, not a selection or a claim about full games with more thinking time.",
+  "sources": {
+    "C": "5a86f4a41661bfa6cd04e1c60cc17db56125fc00b54fbaa10e82b3645379fe25",
+    "G": "95ac6791521a768cfe78cff4eb8863d336ca44684b643fba69a978540a51979f",
+    "U": "a3fa9b4b78b32b01f3de6464e513b3b7c0433da652cd0b20f93f5109c74b1606",
+    "V": "b344324608a1890813dbf7c87524b11b9b3c65d484444d942977ab57d82e1f84"
+  },
+  "engine": "e057548780ba86738fd1c25bcd67ab24b49b7430",
+  "sha256": "7c96519496e3dcb0e87c269a28eed76d7557aac361a9f237085c9eae6373f24d",
+  "networks": {
+    "C": "d7a1edb63e8acab062eb24cc52fb137a610ffc8a94243c7a75f42c89e13f5451",
+    "V": "2a5925b289d966f57d7e85e2cc779d8c2d03fbc702eaaff33c7ece538442b27b",
+    "U": "d45c5cb256bf20f9aa9c5357154eed5296e88c820f2f96edd00423cfdb505264",
+    "G": "415020879b9086772acb168397dfa406a1432350c151f87b635b3f271153d1a9"
+  },
+  "nodes": 20000,
+  "hash_mb": 32,
+  "threads": 1,
+  "rules": "L1,L2,P0,P3,R1,E1,E3",
+  "limit": 4096,
+  "order": [
+    "CCG",
+    "GGC",
+    "UUG",
+    "VVG",
+    "CGG",
+    "GCC"
+  ],
+  "positions": {
+    "C": 100,
+    "U": 53,
+    "G": 73,
+    "V": 60
+  },
+  "assignment": "First letter identifies the root search, second and third the continuation weights for the mover and rival. Force one move at the first turn after the random opening. Play both choices at all changed openings. The first four arms preserve the matchups in the original records, the last two change the mover to the opponent's evaluator. Alternate 20000 and 200000 first by the zero-based index among changed openings.",
+  "primary": "CCG 200000 minus 20000 on all 200 openings. Changed openings only as descriptive companions. The other five arms are secondary. Also compare the primary effect with the same moves in CGG and do the same for GGC versus GCC.",
+  "statistics": "Score from the side that chose the initial move, win=1, draw=.5. For unchanged first moves the two continuations are identical, so the score difference is exactly zero. Treat ongoing at 4096 plies as unresolved. Use complete openings for the pairwise differences, including the unchanged openings. Give worst and best effects over all 200 by setting each cutoff independently to 0 or 1. Individual 95% normal-approximation intervals using sample standard errors on the opening-level differences. Secondary comparisons are descriptive; no familywise or post-selection coverage. Report number of interruptions and integrated move counts."
+}

@@ -18,6 +18,7 @@ use minase_core::{Move, MoveGenerator, MoveRules, PieceCode, PieceKind, Square};
 use std::num::NonZeroU64;
 use std::{fs, io::ErrorKind, path::PathBuf};
 
+mod direct;
 mod format;
 
 const DENSE_WIDTHS: [usize; 9] = [2, 30, 34, 62, 66, 254, 256, 258, 1024];

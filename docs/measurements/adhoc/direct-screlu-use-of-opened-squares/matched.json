@@ -1,0 +1,32 @@
+{
+  "created_utc": "2026-12-16 17:13:41 UTC",
+  "note": "After inspecting counts for the earlier 12 conditions, repeat the same metrics for H and C against Gen3 with paired openings and the same search. This is the comparison used for the initial route study. No extra endpoint or score-based inclusion.",
+  "cases": {
+    "d48": {
+      "name": "direct-screlu-mean-horse-vs-gen3-stc",
+      "seed": 6813016000000,
+      "pairs": 200,
+      "networks": [
+        "546d2085eeadd7bf54f4e2d3dbe777cdbf6e77698ce3187377b17a2cf3f483c7",
+        "415020879b9086772acb168397dfa406a1432350c151f87b635b3f271153d1a9"
+      ],
+      "commits": [
+        "9275575114332847564f57fbd2fe643dfe6b61b5",
+        "9275575114332847564f57fbd2fe643dfe6b61b5"
+      ]
+    },
+    "d29": {
+      "name": "direct-screlu-combined-nets-fixed-stc",
+      "seed": 6813016000000,
+      "pairs": 200,
+      "networks": [
+        "d7a1edb63e8acab062eb24cc52fb137a610ffc8a94243c7a75f42c89e13f5451",
+        "415020879b9086772acb168397dfa406a1432350c151f87b635b3f271153d1a9"
+      ],
+      "commits": [
+        "9275575114332847564f57fbd2fe643dfe6b61b5",
+        "9275575114332847564f57fbd2fe643dfe6b61b5"
+      ]
+    }
+  }
+}

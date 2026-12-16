@@ -1,0 +1,34 @@
+{
+  "created_utc": "2026-12-16 10:41:43 UTC",
+  "question": "On openings distinct from the previous 200 and without conditioning on early material or outcomes, does the benefit of C versus G in plies 61–120 (Black) or 62–121 (White) depend on which network continues from there?",
+  "background": "The 343 still-undecided positions in the original early-choice analysis showed +10.06 pp with C after this interval and -8.02 pp with G, obtained using selection by material lead. This observation motivated the study. Fixed after the source match began, before its final summary, having already used the first five pairs for binary replay and checked one ending. No new continuation results have been observed.",
+  "input": {
+    "name": "direct-screlu-integrated-vs-v360-nodes20000",
+    "seed": 6813210000000,
+    "candidate": "5365730e42eac37b27ed04b2e4d7703bc9937237",
+    "baseline": "00e498ebf8e5a5330e6feebcedfdc94e069cb472",
+    "nodes": 20000,
+    "hash_mb": 256,
+    "pairs": 200
+  },
+  "engine": "e057548780ba86738fd1c25bcd67ab24b49b7430",
+  "sha256": "7c96519496e3dcb0e87c269a28eed76d7557aac361a9f237085c9eae6373f24d",
+  "networks": {
+    "C": "d7a1edb63e8acab062eb24cc52fb137a610ffc8a94243c7a75f42c89e13f5451",
+    "G": "415020879b9086772acb168397dfa406a1432350c151f87b635b3f271153d1a9"
+  },
+  "rules": "L1,L2,P0,P3,R1,E1,E3",
+  "nodes": 20000,
+  "threads": 1,
+  "hash_mb": 32,
+  "limit": 4096,
+  "arms": [
+    "GG",
+    "GC",
+    "CG",
+    "CC"
+  ],
+  "play": "Replay the source up to 60 plies for baseline Black, 61 for baseline White, including the random opening. Count each source prefix once per side, not selected by position, winner, length or evaluation. Replace both engines with the same e0575487 program and use network C for the former candidate in every continuation. The original baseline side uses the first network indicated by the arm for 60 plies, the second afterwards. Start two fresh processes after the prefix and again after the interval even if the networks do not change; share the segment for matching first letters. Keep the actual outcome for a terminal segment or prefix, including when it ends on the boundary. Do not replace duplicated positions.",
+  "primary": "Score from the former baseline side, with win=1 draw=0.5 loss=0 and ply cap=0.5, independently recomputing every endpoint. Primary effect (CC-GC) - (CG-GG). Replication if the lower limit of a two-sided normal 95% interval is positive. Also report the individual C-G early effects given C or G later and the two late effects given C or G earlier. No fishing across arms, no selection of an engine or opening. Always include all 400 trajectories in every arm.",
+  "analysis": "Unit of uncertainty is each of the 200 independent opening pairs with the two color outcomes averaged. Normal intervals use sample stdev divided by sqrt(200). Include Bonferroni simultaneous 95% intervals for all five contrasts plus bounds replacing each unresolved outcome by 0 or 1 as adverse or favorable. Inspect interruptions with no depth emitted. Do not pool with the source of the hypothesis. Secondary: compare G-C in the first 60 plies on common segments played for 60 plies. Include material gained overall, from captures of unpromoted pawns or go-betweens, from promotion, and from exchanges of original R,B,D,H,Q pieces with or without promotion. Compare the distributions, not causal effects of specific captures."
+}

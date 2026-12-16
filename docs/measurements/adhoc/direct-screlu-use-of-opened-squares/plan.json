@@ -1,0 +1,180 @@
+{
+  "created_utc": "2026-12-16 17:10:29 UTC",
+  "context": "Prior games and movement summaries including the two earlier H vs C tests are known. The sequential test is running. No scores or active test games are consulted to choose endpoints. This is descriptive and independent of the selection criterion.",
+  "unit": "One wing of one side in one game. Include opening moves, both colors and all starts including caps. One pair has four wings per weight or parameter set.",
+  "open": "In the first 60 plies the original dragon horse moves before any of the six squares adjacent to the neighboring rook or bishop is touched, as in the earlier route study.",
+  "used": "By ply 100, the original rook or bishop first moves to or through the neighboring dragon horse's initial square, strictly after the horse itself has moved. Use either piece for the wing. Count a move onto that square even if it is a capture.",
+  "primary": "Difference H minus C in the fraction of all wings with both open and used in the sequential short test. Compare to the original two fixed-size tests separately.",
+  "secondary": "Fractions open, used, used by rook, used by bishop, and used with at least one of the users taking an enemy by ply 160, including promotions. Keep the same denominator. Show both roles. Intervals use variation in matched pair differences across opening draws, normal approximation times 1.96. No inference to win rates or adjustment for stopping or multiple testing.",
+  "cases": {
+    "d24": {
+      "name": "direct-screlu-combined-vs-v350-stc",
+      "seed": 6813016000000,
+      "pairs": 200,
+      "networks": [
+        "d7a1edb63e8acab062eb24cc52fb137a610ffc8a94243c7a75f42c89e13f5451",
+        "415020879b9086772acb168397dfa406a1432350c151f87b635b3f271153d1a9"
+      ],
+      "commits": [
+        "9275575114332847564f57fbd2fe643dfe6b61b5",
+        "6ba7768bb61be2efd4833bc8707cde1baa047abe"
+      ]
+    },
+    "d25": {
+      "name": "direct-screlu-combined-vs-v350-ltc",
+      "seed": 6813017000000,
+      "pairs": 200,
+      "networks": [
+        "d7a1edb63e8acab062eb24cc52fb137a610ffc8a94243c7a75f42c89e13f5451",
+        "415020879b9086772acb168397dfa406a1432350c151f87b635b3f271153d1a9"
+      ],
+      "commits": [
+        "9275575114332847564f57fbd2fe643dfe6b61b5",
+        "6ba7768bb61be2efd4833bc8707cde1baa047abe"
+      ]
+    },
+    "d43": {
+      "name": "direct-screlu-integrated-vs-v351-stc",
+      "seed": 6813023000000,
+      "pairs": 200,
+      "networks": [
+        "d7a1edb63e8acab062eb24cc52fb137a610ffc8a94243c7a75f42c89e13f5451",
+        "415020879b9086772acb168397dfa406a1432350c151f87b635b3f271153d1a9"
+      ],
+      "commits": [
+        "a859cc8b21a3c1d861000e50b049667e4a296e53",
+        "6c5a844bee6918b82321807d5344560fae03a8ef"
+      ]
+    },
+    "d44": {
+      "name": "direct-screlu-integrated-vs-v351-ltc",
+      "seed": 6813024000000,
+      "pairs": 200,
+      "networks": [
+        "d7a1edb63e8acab062eb24cc52fb137a610ffc8a94243c7a75f42c89e13f5451",
+        "415020879b9086772acb168397dfa406a1432350c151f87b635b3f271153d1a9"
+      ],
+      "commits": [
+        "a859cc8b21a3c1d861000e50b049667e4a296e53",
+        "6c5a844bee6918b82321807d5344560fae03a8ef"
+      ]
+    },
+    "d57": {
+      "name": "direct-screlu-integrated-vs-v360-nodes20000",
+      "seed": 6813210000000,
+      "pairs": 200,
+      "networks": [
+        "d7a1edb63e8acab062eb24cc52fb137a610ffc8a94243c7a75f42c89e13f5451",
+        "415020879b9086772acb168397dfa406a1432350c151f87b635b3f271153d1a9"
+      ],
+      "commits": [
+        "5365730e42eac37b27ed04b2e4d7703bc9937237",
+        "00e498ebf8e5a5330e6feebcedfdc94e069cb472"
+      ]
+    },
+    "d58": {
+      "name": "direct-screlu-integrated-vs-v360-nodes80000",
+      "seed": 6813210000000,
+      "pairs": 200,
+      "networks": [
+        "d7a1edb63e8acab062eb24cc52fb137a610ffc8a94243c7a75f42c89e13f5451",
+        "415020879b9086772acb168397dfa406a1432350c151f87b635b3f271153d1a9"
+      ],
+      "commits": [
+        "5365730e42eac37b27ed04b2e4d7703bc9937237",
+        "00e498ebf8e5a5330e6feebcedfdc94e069cb472"
+      ]
+    },
+    "d27": {
+      "name": "direct-screlu-combined-coefficients-fixed-stc",
+      "seed": 6813016000000,
+      "pairs": 200,
+      "networks": [
+        "d7a1edb63e8acab062eb24cc52fb137a610ffc8a94243c7a75f42c89e13f5451",
+        "d7a1edb63e8acab062eb24cc52fb137a610ffc8a94243c7a75f42c89e13f5451"
+      ],
+      "commits": [
+        "9275575114332847564f57fbd2fe643dfe6b61b5",
+        "c4dda0b3881d2a7209dc012a8327ee20cb7dd662"
+      ]
+    },
+    "d28": {
+      "name": "direct-screlu-combined-coefficients-gen3-stc",
+      "seed": 6813016000000,
+      "pairs": 200,
+      "networks": [
+        "415020879b9086772acb168397dfa406a1432350c151f87b635b3f271153d1a9",
+        "415020879b9086772acb168397dfa406a1432350c151f87b635b3f271153d1a9"
+      ],
+      "commits": [
+        "9275575114332847564f57fbd2fe643dfe6b61b5",
+        "c4dda0b3881d2a7209dc012a8327ee20cb7dd662"
+      ]
+    },
+    "gc3": {
+      "name": "direct-screlu-corrected-vs-gen3-nodes20000",
+      "seed": 6813004000000,
+      "pairs": 200,
+      "networks": [
+        "d7a1edb63e8acab062eb24cc52fb137a610ffc8a94243c7a75f42c89e13f5451",
+        "415020879b9086772acb168397dfa406a1432350c151f87b635b3f271153d1a9"
+      ],
+      "commits": [
+        "e057548780ba86738fd1c25bcd67ab24b49b7430",
+        "e057548780ba86738fd1c25bcd67ab24b49b7430"
+      ]
+    },
+    "rcu": {
+      "name": "nnue-archive-corrected-vs-unadjusted-nodes20000",
+      "seed": 6813004000000,
+      "pairs": 200,
+      "networks": [
+        "d7a1edb63e8acab062eb24cc52fb137a610ffc8a94243c7a75f42c89e13f5451",
+        "d45c5cb256bf20f9aa9c5357154eed5296e88c820f2f96edd00423cfdb505264"
+      ],
+      "commits": [
+        "e057548780ba86738fd1c25bcd67ab24b49b7430",
+        "e057548780ba86738fd1c25bcd67ab24b49b7430"
+      ]
+    },
+    "d47": {
+      "name": "direct-screlu-mean-horse-vs-corrected-stc",
+      "seed": 6813028000000,
+      "pairs": 200,
+      "networks": [
+        "546d2085eeadd7bf54f4e2d3dbe777cdbf6e77698ce3187377b17a2cf3f483c7",
+        "d7a1edb63e8acab062eb24cc52fb137a610ffc8a94243c7a75f42c89e13f5451"
+      ],
+      "commits": [
+        "9275575114332847564f57fbd2fe643dfe6b61b5",
+        "9275575114332847564f57fbd2fe643dfe6b61b5"
+      ]
+    },
+    "d49": {
+      "name": "direct-screlu-mean-horse-repeat-vs-corrected-stc",
+      "seed": 6813029000000,
+      "pairs": 200,
+      "networks": [
+        "546d2085eeadd7bf54f4e2d3dbe777cdbf6e77698ce3187377b17a2cf3f483c7",
+        "d7a1edb63e8acab062eb24cc52fb137a610ffc8a94243c7a75f42c89e13f5451"
+      ],
+      "commits": [
+        "9275575114332847564f57fbd2fe643dfe6b61b5",
+        "9275575114332847564f57fbd2fe643dfe6b61b5"
+      ]
+    },
+    "sh": {
+      "name": "direct-screlu-mean-horse-vs-corrected-gate-stc",
+      "seed": 6813100000000,
+      "pairs": "to_end",
+      "networks": [
+        "546d2085eeadd7bf54f4e2d3dbe777cdbf6e77698ce3187377b17a2cf3f483c7",
+        "d7a1edb63e8acab062eb24cc52fb137a610ffc8a94243c7a75f42c89e13f5451"
+      ],
+      "commits": [
+        "9275575114332847564f57fbd2fe643dfe6b61b5",
+        "9275575114332847564f57fbd2fe643dfe6b61b5"
+      ]
+    }
+  }
+}

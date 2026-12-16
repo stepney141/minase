@@ -1,0 +1,6 @@
+{
+  "at": "2026-12-16 04:43:11 UTC",
+  "base": "543b5b2a29f446562852f1c96474fdafae6b8f6a792b416d2de95ff5935ecc09",
+  "prior": "We have already inspected all static scores and agreement totals, including raw and teacher-rescaled medians, correlations and means, through outcomes and two C/G paths. On J v G at 60 plies the mean G-J difference is positive, the median absolute difference 747 vs J-U 38. Supplementary description only; leave the earlier questions unchanged.",
+  "purpose": "Break the observed signed mean difference on the same position (G-J, J-U and U-C), and each evaluator-by-trajectory contrast at 20/40/60 plies, into the explicit piece-square term, nonlinear term and rounding/clipping residual. For the latter contrast use the same subset still alive after 60 plies in all arms. This arithmetic breakdown is not attribution to particular neurons or training settings. Show opposing terms without percentages. Compare average absolute differences to the absolute values of averages and report the unadjusted 95% intervals from the same opening-pair resamples, without selection for deployment."
+}

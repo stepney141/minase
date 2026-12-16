@@ -382,7 +382,7 @@ A型は、王の位置で条件付けず、盤上の全部の駒の駒状態と�
 - 2026年11月17日 [エンジンの実装を検証する診断はUSIの独自コマンドにして準備済みのセッションで実行し、実験の管理とデータの生産はサブコマンドに残す](run-engine-diagnostics-as-usi-commands-on-the-prepared-session.md)
 - 2026年11月17日 [NNUEを入力特徴集合と出力部の型引数で組み立て、型の合わないネットのファイルは読み込みで拒否する](archive/parameterize-the-nnue-by-types-and-reject-mismatched-network-files-on-load.md)（置き換え済み）
 - 2026年11月17日 [NNUEの世代反復では、線形の経路を学習の後に対局結果で補正せず、学習したネットをgitの外に置いてそのまま次の世代に使う](archive/use-each-trained-nnue-uncorrected-and-outside-git-for-the-next-generation.md)（置き換え済み）
-- 2026年11月19日 [NNUEの入力特徴集合と構造を列挙型で表し、tataraの形式の重みのファイルの構造記述から構造を選ぶ](represent-nnue-feature-sets-and-structures-as-enums-and-select-the-structure-from-the-tatara-file.md)
+- 2026年11月19日 [NNUEの入力特徴集合と構造を列挙型で表し、tataraの形式の重みのファイルの構造記述から構造を選ぶ](archive/represent-nnue-feature-sets-and-structures-as-enums-and-select-the-structure-from-the-tatara-file.md)（置き換え済み）
 - 2026年11月19日 [NNUEの入力特徴集合にA型とHalfKP_vmを置き、HalfKP-hm-b8を削除する](provide-p-and-halfkp-vm-input-features-and-drop-halfkp-hm-b8.md)
 - 2026年11月19日 [A型をtataraのLayerStackにPSQTを足した構造で、HalfKP_vmを256x2-32-32のSimpleで組み、量子化をtataraにそろえる](compose-p-as-a-tatara-layerstack-with-a-psqt-and-halfkp-vm-as-a-simple-network.md)
 - 2026年11月19日 [A型のNNUEは左右鏡映の対で、第1層の重みを半幅だけ回して共有し、PSQTを同じ値にする](share-p-type-mirror-weights-in-the-first-layer-and-the-psqt.md)
@@ -439,10 +439,13 @@ A型は、王の位置で条件付けず、盤上の全部の駒の駒状態と�
 - 2026年12月11日 [開始局面からの着手履歴を持たない反復規則R1の不詰の検証では、現在の経路上の局面へ戻る着手を閉じ、戻り先の深さで登録を制限する](archive/close-back-edges-in-r1-root-only-disproof-verification-with-return-depth-bounds.md)（置き換え済み）
 - 2026年12月12日 [最短の詰み手数・本手順の特定と余詰の検査は、2種類の鍵を併用する上限つきdf-pnと検証器による1手ずつの手順復元で行う](archive/determine-shortest-mate-and-cooks-with-bounded-dual-key-df-pn-and-verified-stepwise-restoration.md)（置き換え済み）
 - 2026年12月13日 [詰み探索の本手順と余詰手順の復元では、上限つき不詰の検証で記録した受け方の応手列を受け取り、攻め方の手だけを検証し直す](reuse-defending-replies-recorded-during-bounded-disproof-verification-when-restoring-principal-mate-lines.md)
+- 2026年12月13日 [NNUEの構造を読み込み時に選び、推論用にA型の直接出力を認める](select-the-nnue-head-on-load-and-allow-direct-screlu-for-inference.md)
+- 2026年12月13日 [通常対局と探索の性能比較に使う標準の重みをA型の補正版に替える](use-the-selected-direct-network-for-play-and-search-comparisons.md)
 - 2026年12月14日 [詰み探索の探索核における同一局面の反復は、反復キーをそのままハッシュ値に使う経路表の照会で判定する](archive/look-up-mate-core-path-repetitions-in-an-identity-hashed-table.md)（置き換え済み）
 - 2026年12月14日 [詰み探索は`native`に依存しない上限8,192手の反復深さ優先の公開APIとして提供し、USIの`go mate`をスレッド駆動と単一スレッドの双方で`isready`を必須として公開する](expose-iterative-mate-search-up-to-8192-plies-across-native-and-wasm-usi-behind-isready.md)
 - 2026年12月14日 [開始局面からの着手履歴を持たない反復規則R1の上限なし詰み検証では、現在の経路上の局面へ戻る攻め方の既知候補を展開しない](skip-returning-known-proof-candidates-in-r1-root-only-unbounded-proof-verification.md)
 - 2026年12月14日 [詰み探索の16バイト専用置換表を4連想・50ビット照合キー・14ビット世代管理とし、確定値の手数と14ビットの打ち切り残り手数を記録する](archive/use-a-four-way-16-byte-generational-mate-transposition-table-with-subtree-heights-and-14-bit-remaining-plies.md)（置き換え済み）
+- 2026年12月15日 [補正版の評価関数に合わせて探索係数83項目をv2.6.0の値に戻す](use-the-v260-search-coefficients-with-the-corrected-direct-network.md)
 - 2026年12月15日 [詰み探索の検証器は確定値を持つ候補を手数の短い順に試し、反復規則R1の部分木再利用と、王手回避を優先した上界手順の集計を行う](verify-mate-trees-in-height-order-and-collect-escaping-preferred-upper-bound-lines-with-r1-subtree-reuse.md)
 - 2026年12月16日 [履歴の表と補正表は対局内で持ち越し、ファイルからネットを読む探索器は準備の時点でそれらを確保し、USIの詰み探索の要求を受理した時点で通常の置換表だけを解放する](carry-histories-within-a-game-allocate-them-when-the-native-searcher-is-prepared-and-release-the-transposition-table-for-usi-mate-requests.md)
 - 2026年12月16日 [開始局面からの着手履歴を持たない反復規則R1の不詰の検証では、上限の有無によらず現在の経路上の局面へ戻る着手を閉じ、上限つきの検証では確かめた下界を2世代の下界表に記録して再利用する](close-back-edges-in-r1-root-only-disproof-verification-and-reuse-verified-lower-bounds-in-bounded-verification.md)

@@ -1,0 +1,21 @@
+{
+  "created_utc": "2026-12-16 18:23:01 UTC",
+  "source": "4523ec6993d2a2abed6e092956b1ac95c3c5324e717867866a340f6c030dc3df",
+  "motivation": "Follow-up after seeing PSQT comparison scores, captures, and mobility including C-GF but before C-JF ended. Descriptive, no selection or inference of mediation. Already saw other aggregate counts of material leads. Uses no additional games. Focus on G, compare with U and J.",
+  "pairs": [
+    [
+      "gc3",
+      "pcg"
+    ],
+    [
+      "rcu",
+      "pcu"
+    ],
+    [
+      "rcj",
+      "pcj"
+    ]
+  ],
+  "selection": "All 200 pairs including plies at cutoffs; use end if before horizon. Keep colors matched. From the perspective of the opponent of C. Compare fixed minus unchanged, at 100 and 160 plies from start. Normalize by number of games. Group actors by initial identity RB, O, N and all others. Material based on existing value.py. Keep losses of a piece separate from value credited to a different piece. Include promotions. For each captured side entire material balance equals negated opponent balance.",
+  "limits": "Primary descriptive quantities are mean per-game change in points captured by initial rooks and bishops, their own losses in points, and total material balance at 160 plies. Use approximate normal intervals on across-opening differences. Report 95% intervals without correction and additionally Bonferroni across these 3 quantities and 3 comparisons. At 100 plies and for the other pieces report estimates only. No independent replication, no equivalence, no monetary or winning probability interpretation."
+}

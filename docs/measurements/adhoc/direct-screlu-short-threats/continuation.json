@@ -1,0 +1,19 @@
+{
+  "created": "2026-12-15 11:11:37 UTC",
+  "known": "Three actual cases known at this point: D24 pair 78 game 1 ply 485, D26 pair 186 game 1 ply 243, D44 pair 119 game 2 ply 522. D43 still in progress. We have seen the moves, scores, replies, results and number of available escapes. Descriptive retrospective study; no engine change or strength estimate from these data.",
+  "scope": "All short losses after an exact positive move in the six prior matches identified by the all-moves referee, with at least one escape. Keep the diagnostic continuation at ply 597 separate.",
+  "limits": [
+    20000,
+    80000,
+    320000,
+    1280000
+  ],
+  "hash": 32,
+  "pick": 80000,
+  "continuation": [
+    20000,
+    80000
+  ],
+  "choice": "For each legal escape start a fresh copy of the player who made the mistake, searching from the opponent's perspective for 80000 nodes. Choose the move with the lowest score from that perspective, breaking ties by USI text, using the same ordering as in the vertical mover test. This costs much more than one normal search. Separately test unforced choices by the actual player at four limits, empty history of previous searches. Preserve all played moves for adjudication.",
+  "play": "Force each of the actual move and selected escape and compare their continuations with the exact same two versions, roles, rules and networks as in the game. Both engines start with empty search state. Never resign, 1 thread, 32 MiB. Check final result and any cutoff (4096 plies) against both engines. A win in an alternative continuation is not a proof of forced victory. First choice at a given depth is not assumed safe. These checks are post-selection, conditional on the loss."
+}

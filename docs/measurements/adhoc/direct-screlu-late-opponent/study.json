@@ -1,0 +1,32 @@
+{
+  "created_utc": "2026-12-16 08:29:16 UTC",
+  "prior": "75b74275df9dfefc81951ae63e5baeafd19d915aeecba6a73c9e6e863062af44",
+  "baseline": "4cc45b909cc611f23abac5c58950ea96894a80958c2c63ecc042a6eb43f4254e",
+  "nodes": 20000,
+  "arms": {
+    "g": [
+      "g",
+      "c"
+    ],
+    "c": [
+      "g",
+      "c"
+    ]
+  },
+  "order": [
+    "gcgg",
+    "ccgg",
+    "gccg",
+    "cccg"
+  ],
+  "known": "All four prior outcomes under C as the late opponent are known, including the +18.08 percentage point change in the effect of early C when late G was replaced by C. This follow-up is exploratory. None of these data are used for selecting a playing network.",
+  "units": "Each label specifies self and rival during the middle 60 plies and self and rival from then on. Self is always the original G side. Same 343 games; no new selection on lead, survival, move or outcome. The original four conditions here all continue past the boundary. Keep full move histories, give both players 32 MiB, lishogi, 1 thread and 20k nodes, and restart both engines when 120 + side plies have been played. For all eight conditions the rival is C during the segment.",
+  "quant": "Emphasize changes relative to already recorded outcomes. Within each of the two segment policies on the original G side, compare late opponent G vs C, averaging the C- and G-finished scores, and compare those changes with each other. Also compare the two effects of changing early G to C at a fixed late opponent G and how these interact with the identity of the player after the segment. Do not infer neutrality or a constant switching cost from a null result.",
+  "limits": "The continuation opponent also switches its own policy if assigned G. This cannot identify an intrinsic advantage of a position, separate strength from discontinuity in the opponent, or demonstrate the effect of the training recipe. Do not use a midpoint between predictions fitted to the original scores as a threshold.",
+  "primary": [
+    "gcgg-gccc",
+    "ccgg-gcgg"
+  ],
+  "purpose": "Compare both-late-G to both-late-C on the GC positions and compare the two original segments when both late players are G. Use 95% and two-test Bonferroni 97.5% percentile intervals for these two contrasts and descriptive 95% intervals for the rest. For both-late comparisons one side, the other side, neither or both can have switched. Assign no neutral ground truth to either continuation. C vs G was chosen after observing the CC and GC handoff effects, so intervals are exploratory.",
+  "analysis": "Use 20000 common draws of 200 opening pairs sampled with replacement as in the preceding comparison (seed 1). Include each of the 343 games in a sampled pair. Calculate score = 1 win, 0 loss, 1/2 draw or continuing after ply 4096. Compute worst and best extremes per contrast over unresolved games, including in interactions by the net coefficient of each game. Report any failure immediately. No interim stopping on scores."
+}

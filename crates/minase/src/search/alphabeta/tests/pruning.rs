@@ -267,9 +267,21 @@ fn search_uses_adjusted_lmr_depth_for_root_and_internal_moves() {
 }
 
 #[test]
-fn lmr_excludes_the_first_move_but_applies_to_later_move_kinds() {
+fn lmr_requires_at_least_two_plies_and_a_preceding_move() {
+    assert!(!applies_lmr(1, 1));
+    assert!(!applies_lmr(2, 0));
+    assert!(applies_lmr(2, 1));
+}
+
+#[test]
+fn lmr_can_reduce_later_captures_high_history_and_tt_moves() {
     let base = lmr_context();
-    assert!(!applies_lmr(base.depth, 0), "先頭手は対象外");
+    let coefficients = LmrCoefficients {
+        lmr_history_threshold: 500,
+        lmr_tt_move: 50,
+        ..isolated_lmr_coefficients(200)
+    };
+    assert!(applies_lmr(base.depth, base.index));
     for context in [
         LmrContext {
             capture: true,
@@ -286,8 +298,7 @@ fn lmr_excludes_the_first_move_but_applies_to_later_move_kinds() {
             ..base
         },
     ] {
-        assert!(applies_lmr(context.depth, context.index));
-        let reduction = lmr_reduction(context);
+        let reduction = coefficients.lmr_reduction(0, context);
         let unreduced = example_lmr_depth(context.depth, 0, false, 0, base.depth);
         assert!(example_lmr_depth(context.depth, reduction, false, 0, base.depth) < unreduced);
     }

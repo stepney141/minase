@@ -139,17 +139,19 @@ fn threaded_search_routes_each_history_to_its_worker() {
     let position = staged_picker_fixture();
     let snapshot = snapshot_for(&position);
     let table = small_tt();
-    let threads = worker_count(2);
+    // 補正表は静的評価にも使う。大きな値で埋めると更新条件を満たさなくなるため、
+    // 通常手と捕獲手の履歴とは別に、絶対値の小さい値を入れる。
+    const SENTINELS: [(i32, i16); 2] = [(200, -1), (300, 1)];
+    let threads = worker_count(SENTINELS.len());
     let mut histories = crate::search::HistoryTables::new(threads);
-    for worker in 0..2 {
-        let sentinel = 200 + worker as i32 * 100;
+    for (worker, (sentinel, correction)) in SENTINELS.into_iter().enumerate() {
         for value in histories.workers[worker].iter_mut().flatten().flatten() {
             *value = sentinel;
         }
         histories.capture[worker].values_mut().fill(sentinel as i16);
         histories.continuation_correction[worker]
             .values_mut()
-            .fill(sentinel as i16);
+            .fill(correction);
     }
     let hit = AtomicU64::new(u64::MAX);
     let outcome = run_search_team(
@@ -180,8 +182,7 @@ fn threaded_search_routes_each_history_to_its_worker() {
         "the auxiliary worker completed a line"
     );
     assert_eq!(outcome.stop_reason, StopReason::SoftLimit);
-    for worker in 0..2 {
-        let sentinel = 200 + worker as i32 * 100;
+    for (worker, (sentinel, correction)) in SENTINELS.into_iter().enumerate() {
         let quiet = sentinel * crate::search::params::history_decay() / 100;
         let capture = (sentinel * crate::search::params::capture_history_decay() / 100) as i16;
         let worked = worker == 1;
@@ -206,7 +207,7 @@ fn threaded_search_routes_each_history_to_its_worker() {
             histories.continuation_correction[worker]
                 .values()
                 .iter()
-                .any(|&value| value != sentinel as i16),
+                .any(|&value| value != correction),
             worked,
             "worker {worker}: continuation correction"
         );

@@ -174,7 +174,9 @@
 | 詰み探索の最短手数の確定と余詰の検査 | [plans/archived/mate-search-shortest-and-cooks.md](plans/archived/mate-search-shortest-and-cooks.md) | 完了（採用） | 2026年12月12日 |
 | 規則コードの英語オプション表記への移行 | [plans/english-rule-options.md](plans/english-rule-options.md) | 起案 | |
 | 詰み探索の本手順の復元で不詰の再検証を省く | [plans/archived/mate-search-line-from-disproof.md](plans/archived/mate-search-line-from-disproof.md) | 完了（採用） | 2026年12月13日 |
+| 旧系列の評価関数2種を現行の探索で比べる | [plans/archived/direct-screlu-evaluation.md](plans/archived/direct-screlu-evaluation.md) | 完了（一部不採用） | 2026年12月14日 |
 | 数千手の詰め中将棋を既定の置換表で解く詰み探索の改良 | [plans/archived/mate-search-long-mates.md](plans/archived/mate-search-long-mates.md) | 完了（採用） | 2026年12月14日 |
+| 旧系列の評価関数でv2.6.0の探索係数を使う効果を測る | [plans/archived/direct-screlu-search-coefficients.md](plans/archived/direct-screlu-search-coefficients.md) | 完了（採用） | 2026年12月15日 |
 | 詰み探索の既定の目標と上界の手順における受け方の応手選択の改良 | [plans/archived/mate-search-any-upper-bound-line.md](plans/archived/mate-search-any-upper-bound-line.md) | 完了（採用） | 2026年12月15日 |
 | minaseを無人で改善するループ | [plans/unattended-improvement-loop.md](plans/unattended-improvement-loop.md) | 起案 | |
 | 長手数の詰め中将棋で最短手数を確定できるようにする詰み探索の改修 | [plans/archived/mate-search-shortest-scaling.md](plans/archived/mate-search-shortest-scaling.md) | 完了（一部不採用） | 2026年12月16日 |
@@ -196,11 +198,16 @@ NNUEの作業は、まずNNUEの実装を直して、自玉の升ごとに別の
 自己対局と世代ごとの強さの判定は、オンライン対局サイトlishogiの実装に近い規則セット`lishogi`で行う（[ADR](adr/play-self-play-and-judge-trained-networks-under-the-lishogi-rule-set.md)）。
 
 A型の世代反復（[設計書](plans/archived/nnue-generation-iteration.md)）は、2026年11月25日に、利用者の決定により第3世代で中断して閉じた。
-第3世代のネットは、探索の測定に使う標準のネットになり（[NNUEの評価関数の手引き](guides/evaluation-nnue.md)）、minase 3.0.0のリリースに合わせてHugging Face Hubで公開した。2026年11月25日に入力特徴集合の名前をP型からA型へ改め（[ADR](adr/rename-the-p-type-input-features-to-a.md)）、A型の名前へ変換したネットをminase 3.0.1とともに公開し直した。世代ごとの結果は[系列のページ](training/nnue-generation-iteration/README.md)にある。
-ネットはgitに入れず、USIのオプション`EvalFile`で外部のファイルから読む（[ネットの外部ファイル化](plans/archived/nnue-external-network-file.md)）。
-A型はtataraのLayerStackに載っており、HalfKP_vmもエンジン、学習器、および教師生成でいつでも使える状態にある（[tatara化とHalfKP_vm](plans/archived/nnue-tatara-framework-and-halfkp-vm.md)）。
-世代反復を再び行うときと、HalfKP_vmの世代反復を行うときは、別の設計書として起案する。
-学習は、[端数バッチの修正と学習率の下げきり](plans/archived/nnue-decay-to-end.md)が定めた標準レシピv4（端数バッチを捨てる学習器で約4エポックを学び、学習率を終わりまでに下げきって、最後の重みを使う条件）で行う。
+第3世代のネットはminase 3.0.0のリリースに合わせてHugging Face Hubで公開した。
+2026年11月25日に[入力特徴集合の名前をP型からA型に改め](adr/rename-the-p-type-input-features-to-a.md)、内部の表記をA型に改めたネットをminase 3.0.1とともに公開し直した。
+世代ごとの結果は[系列のページ](training/nnue-generation-iteration/README.md)にある。
+
+ネットはgitに入れず、[USIのオプション`EvalFile`](plans/archived/nnue-external-network-file.md)で外部のファイルを指定する。
+通常対局や探索の測定に使う標準の重みは、[評価関数の手引き](guides/evaluation-nnue.md#探索の測定に使う標準のネット)に従って用意する。
+
+[学習器と教師生成](plans/archived/nnue-tatara-framework-and-halfkp-vm.md)で使える組み合わせは、A型とLayerStack、HalfKP_vmとSimpleの2通りである。
+A型の世代反復を再開するときや、HalfKP_vmの世代反復を始めるときは、別の設計書として起案する。
+学習は、[端数バッチの修正と学習率の下げきり](plans/archived/nnue-decay-to-end.md)が定めた標準レシピv4（端数バッチを捨てて約4エポック学習し、学習率を最後までに下げきって最終時点の重みを使う条件）で行う。
 [A型のNNUEの損失、勝率尺度、およびLayerStack構造の見直し](plans/archived/nnue-loss-and-layerstack-revision.md)を2026年12月10日に不採用として閉じた後、追加のクラウド費用を使わずに、旧30本教師から学習済みの既存ネットによる対局診断と第3世代教師129本によるHalfKP_vmの評価を先に行う計画を起案した（2026年12月11日の利用者の決定）。
 また、この評価の結果を受けて数MiB規模のA型ネットをブラウザ版`minase-chushogi-wasm`向けに改修し直す場合は、tataraとの厳密なファイル互換を外して独自に拡張した形式を採る（2026年12月11日の利用者の決定）。
 次の表の設計書は、学習と教師の生成を安くするためのものか、世代反復の結果を受けて次に試すものである。

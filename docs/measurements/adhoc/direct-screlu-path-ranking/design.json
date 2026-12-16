@@ -1,0 +1,86 @@
+{
+  "created_utc": "2026-12-16 20:03:13 UTC",
+  "question": "Given two continuations from the same opening, when do static values and 20k node search values rank the path with the higher realized follow-up score first? Are differences of fit consistent with direct match scores?",
+  "background": "Exploratory. Both the earlier 343-case ranking study and aggregate results of the 400 new trajectories are known; the ratings here have not been taken yet. No new play, fitting, selection of an engine, or inference of causality. The path generating and continuing engines are not neutral. Do not interpret as predicting a move against an unknown response.",
+  "sample": "Use verified direct-screlu-early-choice-repeat. After 60/61 plies, G or C took the public version's side for 60 plies vs C. At 120/121 plies compare resulting positions only when both are ongoing, keeping both colors per opening or neither. Pair 89 is excluded: trajectory index 176 ended within the G segment. All 199 other opening pairs, 398 choices, 796 positions. Keep the full histories. Confirm first continuation move for all C and G reruns.",
+  "exclude": [
+    89
+  ],
+  "program": "e057548780ba86738fd1c25bcd67ab24b49b7430",
+  "sha256": "7c96519496e3dcb0e87c269a28eed76d7557aac361a9f237085c9eae6373f24d",
+  "rules": "L1,L2,P0,P3,R1,E1,E3",
+  "networks": {
+    "c": "d7a1edb63e8acab062eb24cc52fb137a610ffc8a94243c7a75f42c89e13f5451",
+    "g": "415020879b9086772acb168397dfa406a1432350c151f87b635b3f271153d1a9",
+    "u": "d45c5cb256bf20f9aa9c5357154eed5296e88c820f2f96edd00423cfdb505264",
+    "j": "3d456c9a5cf227c9d3fcb26472e96f2994c0656fa3e7e3f6c1f588ad6514e679",
+    "uf": "ace67e6ee488d5c24b88331479647fb420a5214c0912dd946754995dbbaa9a59",
+    "gf": "c7d043fb6acfbbf9ca1501010f649df6bc823926c2a200bcc37c3ce5602d8e63",
+    "jf": "72fda01a7f9993feecb4b266a7a33fe3d16d40fd408a605e94a7e7ae1f83aa44",
+    "x": "4833cf6812234c1d68af0ba6559e1798b220c9a1d20c905be6e1e81bcc036c3c",
+    "y": "f7f601d7297b560066b4bf2baf6bbf94285efcea10b4225b5802f27a9318b887",
+    "qa": "5677cac539a3bce192ae38e1c74ea7cfba4c8b089016d604979d66d693971056",
+    "qb": "7764e61decba25b0fe5e55d71ef336b99198ce53fe6e21e1251e299cd9017224",
+    "qc": "6080b68a56c05af83cca395af29f19586d99db3bbe658593cd30da4e74b99561",
+    "qd": "d225fc33274b01396022c7995e9e02e4acf576e5bd447db6271987cf249d74c3",
+    "f": "f614c7a1eca4a218fc637ca429918adf1a19b825109054166d050d71e687dea9"
+  },
+  "nodes": 20000,
+  "hash_mb": 32,
+  "threads": 1,
+  "direct": [
+    "u",
+    "c",
+    "uf"
+  ],
+  "fixed": [
+    "uf",
+    "gf",
+    "jf"
+  ],
+  "evaluation": "Fresh engine with empty hash/history on each branch, full position startpos moves, same side to move. Static eval, then go nodes 20000. Compare scores within one network only. Prefer quicker forced wins to all cp values and later forced losses to earlier losses. Equal scores or missing completed depth on either side: half weight to each path; report counts.",
+  "outcomes": "Score for the transferred side of each path: win=1, loss=0, draw or 4096 cutoff=.5. For each path let C and G both finish against C and average the two follow-up scores equally. The index used to rank models is the realized score of the selected path minus the mean of the two paths. Report differences of these indices on the same games. Theoretical ceiling for this index chooses the better realized average on every trajectory. Show separately when continuation is fixed to just G or just C. Material ranking uses the board at 120/121. Not a policy that can be used in play.",
+  "contrasts": [
+    [
+      "c",
+      "g"
+    ],
+    [
+      "c",
+      "u"
+    ],
+    [
+      "u",
+      "j"
+    ],
+    [
+      "j",
+      "g"
+    ],
+    [
+      "gf",
+      "g"
+    ],
+    [
+      "jf",
+      "j"
+    ],
+    [
+      "uf",
+      "u"
+    ],
+    [
+      "y",
+      "x"
+    ],
+    [
+      "qd",
+      "qa"
+    ],
+    [
+      "f",
+      "g"
+    ]
+  ],
+  "statistics": "Use 199 independent pairs of initial moves; average both colors within each pair. Use mean and sample standard deviation / sqrt(199). Report individual two-sided normal 95% intervals and Bonferroni simultaneous 95% intervals across 10 specified contrasts each for static and search (20 tests). Include sensitivity bounds using all cutoffs as unknown 0 to 1, with the same result across compared selectors. Secondary: changes due to search and to loss or scale at fixed sample, descriptive only. Do not assume these openings, observed after the fact, are a blind holdout."
+}

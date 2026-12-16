@@ -1,0 +1,22 @@
+{
+  "source": [
+    "direct-screlu-combined-vs-v350-stc",
+    "direct-screlu-combined-vs-v350-ltc"
+  ],
+  "digest": "644ffd56a4860de9683c3186cbbf8694bccf75b041367518cf93217855bfd6f6",
+  "subject": "9275575114332847564f57fbd2fe643dfe6b61b5",
+  "formula": "Select a position after 40 plies for Black or 41 for White; the side to move must be the improved engine. At least one original rook or bishop and all its four neighbors have been intact from start. Restrict to those pieces with no reachable enemy and no defense of a contested ally over the last ten turns of the player. Positions have not been selected for their outcome. One root (LTC pair 147 game 1) used to check USI formatting; exclude the entire opening pair from the continuation sample.",
+  "roots": 501,
+  "threads": 1,
+  "hash_mb": 32,
+  "multipv": 12,
+  "root_nodes": 240000,
+  "rules": "lishogi",
+  "window_cp": 50,
+  "definition": "Use the final completed depth reported by MultiPV. Open = moves any initial neighbor of a restricted piece away, closed = every other move. Original blockers are ordinary adjacent movers. Require both classes to appear within reported choices and both highest ranked representatives to use centipawns with the comparison within 50 cp. 50 cp fixed before running the remaining root searches. This is a diagnostic split on the engine's scores, not a material value.",
+  "sampling": "Sort by SHA256 of json.dumps([run,pair,game]). Primary = positions where the first move in MultiPV keeps the pieces blocked. Take at most one per opening pair, at most 128 primary. Secondary = the first move opens a line; at most 64, excluding primary pairs. Select by the original sorted order within group. No interim decisions, no replacement. Report selection counts including ineligible cases. Check exact root reproducibility on independently replayed subsample.",
+  "play": "For both branches take the highest ranked first move of that type and continue with two instances of the improved engine. Same position and history up to the split. Single thread, 32 MiB, no pondering, nodes 20000 each turn, resignation threshold 99999, from empty search histories. No use of real game outcomes. Up to 4096 plies from game start; check final state with both instances. Treat cutoff as 0.5 and report endpoints with opposing assignments. Verify histories with the referee. Alternate the order of branches by sample index.",
+  "nodes": 20000,
+  "estimate": "Opening minus non-opening score difference per position. Win 1 draw 0.5 loss 0. Descriptive paired bootstrap, 10000 draws of positions with seed 1 each stratum. Also report whether affected pieces move, attack an enemy or cover a contested square by ply 100, and are captured before moving. Count by initial identities, include positions reaching a terminal before ply 100. Retain all selected positions. These contrasts are policy-specific. Neither a gate nor evidence on all possible opening moves.",
+  "when": "2026-12-15T03:30:50Z"
+}

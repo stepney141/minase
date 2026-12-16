@@ -1,0 +1,56 @@
+{
+  "created_utc": "2026-12-16 10:21:57 UTC",
+  "premise": "At 20k nodes per reply after forcing one move from the original 200 prefixes, C against G scored 72/100 with its 20k choices and 57/100 with its 200k choices over changed moves. Change -7.50 percentage points over all 200 prefixes. This motivated the following follow-up, before observing results of any of its three new continuation sets.",
+  "question": "Is this loss of score reproducible on an independent start sample at 20k nodes per reply? Does the effect of using 200k instead of 20k on one move depend on the search budget for the rest of the game?",
+  "inputs": {
+    "original": {
+      "name": "direct-screlu-corrected-vs-gen3-nodes20000",
+      "seed": 6813004000000,
+      "trace_sha256": "5a86f4a41661bfa6cd04e1c60cc17db56125fc00b54fbaa10e82b3645379fe25",
+      "n": 200
+    },
+    "fresh": {
+      "name": "direct-screlu-integrated-vs-v360-nodes20000",
+      "seed": 6813210000000,
+      "n": 200
+    }
+  },
+  "conditions": {
+    "O20": [
+      "original",
+      20000
+    ],
+    "O80": [
+      "original",
+      80000
+    ],
+    "F20": [
+      "fresh",
+      20000
+    ],
+    "F80": [
+      "fresh",
+      80000
+    ]
+  },
+  "start": "Use all 200 pairs of opening moves in each match. Do not use the games' subsequent moves or outcomes. Compare the moves returned by C after the opening with 20k and 200k limits using a fresh 256 MiB table each time. In the fresh sample, verify the prefix of each deeper iteration matches the shorter run. No replacement of samples. Require disjoint seeds and sequences across the original and fresh batches.",
+  "play": "Keep the original CCG procedure. Force the initial move, then use C for the side which just played and G for the opponent with no history from the first search, 32 MiB hash. Alternate order in each pair of paths. Use the original completed CCG runs unchanged. For an identical move, the difference is zero without rerunning two copies.",
+  "primary": "F20 mean paired gain of playing C's 200k rather than 20k move against G when both continue at 20k. Score 1/0.5/0 for win/draw/loss from C. Use a two-sided normal 95% interval with standard error from sample standard deviation across starts divided by square root of the count, treating the starts as independent. Replication of the observed decrease requires F20 upper limit below zero. No recommendation based on node tests.",
+  "secondary": "Give all four effects and within-start changes O80-O20 and F80-F20. For the fresh sample, additionally report simultaneous normal Bonferroni intervals for F20, F80, F80-F20. The original sample contributed to the decision to run this follow-up. Do not generalize an apparent reversal across budgets unless the contrasts show it.",
+  "missing": "Drop a start only when a game required by that particular contrast is still going at ply 4096. Also report finite bounds on all 200 assigning worst and best scores for each such game. An interruption with no completed depth is included as played and counted. Unchanged cases remain zeros. Test all endings in a separate replay.",
+  "rules": "L1,L2,P0,P3,R1,E1,E3",
+  "limit": 4096,
+  "engine": "e057548780ba86738fd1c25bcd67ab24b49b7430",
+  "sha256": "7c96519496e3dcb0e87c269a28eed76d7557aac361a9f237085c9eae6373f24d",
+  "networks": {
+    "C": "d7a1edb63e8acab062eb24cc52fb137a610ffc8a94243c7a75f42c89e13f5451",
+    "G": "415020879b9086772acb168397dfa406a1432350c151f87b635b3f271153d1a9"
+  },
+  "hash_mb": 32,
+  "threads": 1,
+  "root_hash_mb": 256,
+  "root_nodes": [
+    20000,
+    200000
+  ]
+}

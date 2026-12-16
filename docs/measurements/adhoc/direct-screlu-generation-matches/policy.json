@@ -1,0 +1,62 @@
+{
+  "created_utc": "2026-12-15 07:59:51 UTC",
+  "reason": "Diagnose generation-to-generation progress at a fixed search budget. Reference is a strong prior model evaluated with the same search. Use completed direct vs generation 3 as a known historical result, not a new replicate.",
+  "converted_sha256": [
+    "82dd216ec7c92c4736d63e40cd48fa19f5b4001c3a400c794c92b6d10496d966",
+    "5f7e2d966883b35984794782b2589354de1bb3fa6d9501ffd75c947ca57481a7",
+    "6776a761bc6db3e118a65f2a0cc4d6889840040def989638d81cf142136b9573",
+    "415020879b9086772acb168397dfa406a1432350c151f87b635b3f271153d1a9"
+  ],
+  "direct": "d7a1edb63e8acab062eb24cc52fb137a610ffc8a94243c7a75f42c89e13f5451",
+  "commit": "e057548780ba86738fd1c25bcd67ab24b49b7430",
+  "seed": 6813004000000,
+  "runner": "3.4.0",
+  "concurrency": 10,
+  "nodes": 20000,
+  "threads": 1,
+  "hash_mb": 256,
+  "openings": 200,
+  "labels": {
+    "g10": [
+      1,
+      0
+    ],
+    "g21": [
+      2,
+      1
+    ],
+    "g32": [
+      3,
+      2
+    ],
+    "gc1": [
+      "direct",
+      1
+    ],
+    "gc2": [
+      "direct",
+      2
+    ],
+    "gc3": [
+      "direct",
+      3
+    ]
+  },
+  "folders": {
+    "g10": "gen1-vs-gen0-fixed-nodes20000",
+    "g21": "gen2-vs-gen1-fixed-nodes20000",
+    "g32": "gen3-vs-gen2-fixed-nodes20000",
+    "gc1": "direct-screlu-corrected-vs-gen1-nodes20000",
+    "gc2": "direct-screlu-corrected-vs-gen2-nodes20000",
+    "gc3": "direct-screlu-corrected-vs-gen3-nodes20000"
+  },
+  "existing": "gc3",
+  "new_runs": [
+    "g10",
+    "g21",
+    "g32",
+    "gc1",
+    "gc2"
+  ],
+  "estimation": "Use fixed match paired scores and cutoffs. For generation trend against the common reference compare on shared complete pairs; compute paired changes in reference score for successive opponents and first to third, with normal 1.96*SE for paired differences. Intervals are descriptive; no adoption or combined Elo estimate. Check opening, role and engine seeds per game, node counts, placement and terminal disorders. Quantify the full range over any unresolved games."
+}

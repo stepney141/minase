@@ -1,0 +1,344 @@
+{
+  "created_utc": "2026-12-15 15:14:40 UTC",
+  "scope": "Descriptive fixed-node comparisons of archived networks, plus a diagnostic of two inference-only scale changes on Generation 3 with the original search and a second set of 83 parameters. No training. gc3 is a known earlier result, not an independent repeat. Other earlier observations include clock and fixed-position results. No adoption tests.",
+  "motivation": "Primary priority: (v,u,c) vs (j,g) and j vs g. Check whether the apparent decline requires changing the former 30 training files. Do not separate underidentified changes. v,u,c and j also differ in duration, architecture, initialization or scaling. j:g also changes seed, output divisor, target scale, training data, rules or details of data handling. Scores belong to the search parameters of e0575487, with v0 material for search. Check c:u, u:v, c:v and seed sensitivity via s:a. Use b:a to isolate the decay schedule and y:x for the whole early-stop recipe on Generation 1. The old training code for a,b,s,t updated on the partial batch at the end of each epoch, while x,y used the corrected trainer that drops it. This is common within each of b:a, s:a and y:x. Do not isolate the tail update from x:t or y:b as update counts also differ. Compare x:t, y:b separately. For the old 30-file split, compare j:n and j:m as bundles and n:m as a change in training length on the same trajectory. For Generation 3, compare w:g (teacher selection policy and associated changes), qd:qa on every third file and f:g on all files (seed and input handling also differ for f:g). Then use the other edges of the 2x2 on 43 files ((qc:qa, qd:qb) for loss, (qb:qa, qd:qc) for scale), and qa:g, f:qd, y:g. Paired differences describe nonadditivity on the score scale against particular opponents, not isolated effects of training parameters. Do not extrapolate a seed pair into a variance estimate. Summarize time-to-win and outcome after the first +1500 or +3000 material lead descriptively, without attributing differences to conversion strength, as the positions differ. Attempt comparisons in the order given as capacity allows. All 200 pairs are run in any started comparison regardless of interim scores.",
+  "commit": "e057548780ba86738fd1c25bcd67ab24b49b7430",
+  "runner": "3.4.0",
+  "seed": 6813004000000,
+  "concurrency": 10,
+  "nodes": 20000,
+  "threads": 1,
+  "hash_mb": 256,
+  "openings": 200,
+  "labels": {
+    "gc3": [
+      "c",
+      "g"
+    ],
+    "rvg": [
+      "v",
+      "g"
+    ],
+    "rvj": [
+      "v",
+      "j"
+    ],
+    "ruj": [
+      "u",
+      "j"
+    ],
+    "rjg": [
+      "j",
+      "g"
+    ],
+    "rug": [
+      "u",
+      "g"
+    ],
+    "rcj": [
+      "c",
+      "j"
+    ],
+    "rcu": [
+      "c",
+      "u"
+    ],
+    "rb": [
+      "b",
+      "a"
+    ],
+    "ry": [
+      "y",
+      "x"
+    ],
+    "rsa": [
+      "s",
+      "a"
+    ],
+    "rj": [
+      "j",
+      "n"
+    ],
+    "rnm": [
+      "n",
+      "m"
+    ],
+    "rfg": [
+      "f",
+      "g"
+    ],
+    "rda": [
+      "qd",
+      "qa"
+    ],
+    "rwg": [
+      "w",
+      "g"
+    ],
+    "ruv": [
+      "u",
+      "v"
+    ],
+    "rfd": [
+      "f",
+      "qd"
+    ],
+    "rqa": [
+      "qa",
+      "g"
+    ],
+    "rqc": [
+      "qc",
+      "qa"
+    ],
+    "rqb": [
+      "qb",
+      "qa"
+    ],
+    "rdc": [
+      "qd",
+      "qc"
+    ],
+    "rdb": [
+      "qd",
+      "qb"
+    ],
+    "ryg": [
+      "y",
+      "g"
+    ],
+    "rxc": [
+      "x",
+      "t"
+    ],
+    "ryb": [
+      "y",
+      "b"
+    ],
+    "rjm": [
+      "j",
+      "m"
+    ],
+    "rcv": [
+      "c",
+      "v"
+    ],
+    "rhp": [
+      "h",
+      "p"
+    ],
+    "rvh": [
+      "v",
+      "h"
+    ],
+    "rhj": [
+      "h",
+      "j"
+    ],
+    "rpj": [
+      "p",
+      "j"
+    ],
+    "r9g": [
+      "g9",
+      "g"
+    ],
+    "r9a": [
+      "g9",
+      "g"
+    ],
+    "rc9": [
+      "c",
+      "g9"
+    ],
+    "r8g": [
+      "g8",
+      "g"
+    ],
+    "r8a": [
+      "g8",
+      "g"
+    ],
+    "rc8": [
+      "c",
+      "g8"
+    ]
+  },
+  "folders": {
+    "gc3": "direct-screlu-corrected-vs-gen3-nodes20000",
+    "rvg": "nnue-archive-v260-vs-gen3-nodes20000",
+    "rvj": "nnue-archive-v260-vs-jcsa30-v4-nodes20000",
+    "ruj": "nnue-archive-unadjusted-vs-jcsa30-v4-nodes20000",
+    "rjg": "nnue-archive-jcsa30-v4-vs-gen3-nodes20000",
+    "rug": "nnue-archive-unadjusted-vs-gen3-nodes20000",
+    "rcj": "nnue-archive-corrected-vs-jcsa30-v4-nodes20000",
+    "rcu": "nnue-archive-corrected-vs-unadjusted-nodes20000",
+    "rb": "nnue-archive-gen1-fast-vs-slow-decay-nodes20000",
+    "ry": "nnue-archive-gen1-last-vs-early-nodes20000",
+    "rsa": "nnue-archive-gen1-seed2-vs-seed1-nodes20000",
+    "rj": "nnue-archive-jcsa30-v4-vs-new25-nodes20000",
+    "rnm": "nnue-archive-jcsa30-new25-vs-new13-nodes20000",
+    "rfg": "nnue-archive-kl-wide-vs-gen3-nodes20000",
+    "rda": "nnue-archive-gen3-sample-kl-wide-vs-base-nodes20000",
+    "rwg": "nnue-archive-no-adjudication-vs-gen3-nodes20000",
+    "ruv": "nnue-archive-unadjusted-vs-v260-nodes20000",
+    "rfd": "nnue-archive-kl-wide-full-vs-sample-nodes20000",
+    "rqa": "nnue-archive-gen3-sample-vs-full-nodes20000",
+    "rqc": "nnue-archive-gen3-sample-kl-vs-base-nodes20000",
+    "rqb": "nnue-archive-gen3-sample-wide-vs-base-nodes20000",
+    "rdc": "nnue-archive-gen3-sample-kl-wide-vs-kl-nodes20000",
+    "rdb": "nnue-archive-gen3-sample-kl-wide-vs-wide-nodes20000",
+    "ryg": "nnue-archive-gen1-v4-vs-gen3-nodes20000",
+    "rxc": "nnue-archive-gen1-tail-vs-original-nodes20000",
+    "ryb": "nnue-archive-gen1-last-vs-fast-decay-nodes20000",
+    "rjm": "nnue-archive-jcsa30-v4-vs-new13-nodes20000",
+    "rcv": "nnue-archive-corrected-vs-v260-nodes20000",
+    "rhp": "nnue-archive-raw-teacher-vs-lookahead-nodes20000",
+    "rvh": "nnue-archive-recalibrated-vs-fixed-scale-nodes20000",
+    "rhj": "nnue-archive-fixed-scale-vs-jcsa30-v4-nodes20000",
+    "rpj": "nnue-archive-lookahead-vs-jcsa30-v4-nodes20000",
+    "r9g": "nnue-archive-gen3-divisor9-vs-gen3-nodes20000",
+    "r9a": "nnue-archive-gen3-divisor9-vs-gen3-legacy-search-nodes20000",
+    "rc9": "nnue-archive-corrected-vs-gen3-divisor9-nodes20000",
+    "r8g": "nnue-archive-gen3-divisor8-vs-gen3-nodes20000",
+    "r8a": "nnue-archive-gen3-divisor8-vs-gen3-legacy-search-nodes20000",
+    "rc8": "nnue-archive-corrected-vs-gen3-divisor8-nodes20000"
+  },
+  "existing": "gc3",
+  "new_runs": [
+    "rvg",
+    "rvj",
+    "ruj",
+    "rjg",
+    "rug",
+    "rcj",
+    "rcu",
+    "rb",
+    "ry",
+    "rsa",
+    "rj",
+    "rnm",
+    "rfg",
+    "rda",
+    "rwg",
+    "ruv",
+    "rfd",
+    "rqa",
+    "rqc",
+    "rqb",
+    "rdc",
+    "rdb",
+    "ryg",
+    "rxc",
+    "ryb",
+    "rjm",
+    "rcv",
+    "rhp",
+    "rvh",
+    "rhj",
+    "rpj",
+    "r9g",
+    "r9a",
+    "rc9",
+    "r8g",
+    "r8a",
+    "rc8"
+  ],
+  "converted_sha256": {
+    "a": "e00c864b6e080892abe373d36d8fe84116d66b0564c342464753528deb270736",
+    "b": "9778ab1b552a5cdc051247bd5f5de6d15b979328efe8a2af05f9a3eb1b7a3c7e",
+    "c": "d7a1edb63e8acab062eb24cc52fb137a610ffc8a94243c7a75f42c89e13f5451",
+    "f": "f614c7a1eca4a218fc637ca429918adf1a19b825109054166d050d71e687dea9",
+    "g": "415020879b9086772acb168397dfa406a1432350c151f87b635b3f271153d1a9",
+    "j": "3d456c9a5cf227c9d3fcb26472e96f2994c0656fa3e7e3f6c1f588ad6514e679",
+    "m": "de621fa6b4995134440e3facdd4627d89a9516949893c8f9a80340001382ec7e",
+    "n": "a66190f8b833386c7dfd871fe227a2dbdede62bc14e7a43aa92e8e1c2fa22850",
+    "qa": "5677cac539a3bce192ae38e1c74ea7cfba4c8b089016d604979d66d693971056",
+    "qb": "7764e61decba25b0fe5e55d71ef336b99198ce53fe6e21e1251e299cd9017224",
+    "qc": "6080b68a56c05af83cca395af29f19586d99db3bbe658593cd30da4e74b99561",
+    "qd": "d225fc33274b01396022c7995e9e02e4acf576e5bd447db6271987cf249d74c3",
+    "s": "7b31dc48695569885b36e148df899d5b867f2080a2f186f27843613e7a4b514b",
+    "t": "5f7e2d966883b35984794782b2589354de1bb3fa6d9501ffd75c947ca57481a7",
+    "u": "d45c5cb256bf20f9aa9c5357154eed5296e88c820f2f96edd00423cfdb505264",
+    "v": "2a5925b289d966f57d7e85e2cc779d8c2d03fbc702eaaff33c7ece538442b27b",
+    "w": "ef202e4e7f855d3267be742b0aec7c8700f0d37eb204afc5870eb35a5e40ecd0",
+    "x": "4833cf6812234c1d68af0ba6559e1798b220c9a1d20c905be6e1e81bcc036c3c",
+    "y": "f7f601d7297b560066b4bf2baf6bbf94285efcea10b4225b5802f27a9318b887",
+    "p": "de2a9143782db8935bfa7becc1f55385e0c0018586bb676d5474bc2c939455ad",
+    "h": "77dc1ad670ce888dde9c0fc25b6200a3ccb3c96c77981bf9da25a350d9f08169",
+    "g9": "23aaaad4270822e36c45c90d73c18ce352e07d408062362ad618599e65f01f33",
+    "g8": "2c60bfc9f77c1b637a2406a6764a5725a940e44b38b922af502535b135058548"
+  },
+  "comparisons": [
+    "gc3-rug",
+    "gc3-rvg",
+    "rug-rvg",
+    "rcj-ruj",
+    "rcj-rvj",
+    "ruj-rvj",
+    "gc3-rcj",
+    "rug-ruj",
+    "rvg-rvj",
+    "rjg-rvg",
+    "rjg-rug",
+    "rjg-gc3",
+    "rjg-ryg",
+    "rb-rsa",
+    "ry-rb",
+    "rj-rjm",
+    "rda-rfg",
+    "rdc-rqb",
+    "rdb-rqc",
+    "rqc-rqb",
+    "rwg-rfg",
+    "rqa-rfg",
+    "rfg-rfd",
+    "rcu-rcv",
+    "rvj-rhj",
+    "rhj-rpj",
+    "rvj-rpj",
+    "r9a-r9g",
+    "gc3-rc9",
+    "r8a-r8g",
+    "gc3-rc8",
+    "r8g-r9g",
+    "r8a-r9a",
+    "rc8-rc9"
+  ],
+  "statistics": "Use both colors after each of 200 matched prefixes, stop at 4096 plies per game, exclude a pair if a game reaches this cutoff. Compare observed rates in shared complete pairs. Compute a normal approximation from paired differences (1.96 sample standard errors), and report worst and best rates over unfinished games. Keep the uncertainty of small estimates. No equivalence claims, no transitive addition of Elo, no selection for adoption, no familywise coverage. Count depth, reasons for termination and the mobility and capture indicators from the generation comparison in all 400 games per match. No throughput comparison.",
+  "supplement": {
+    "created": "2026-12-15 15:35:06 UTC",
+    "original_sha256": "c15cd133ae3b4e56b0ba9e58c610fe8ec22ce1e8843d42af4c8c0f23b7ab5d3d",
+    "added": [
+      "rhp",
+      "rvh",
+      "rhj",
+      "rpj"
+    ],
+    "rationale": "No new comparison started before this extension. After the initial plan, confirmed that the historical direct exporter reproduces v exactly and p and h reproduce the integer scores on all 12127 positions. Compare v:h (teacher-scale change at 17 epochs), h:p (no lookahead at fixed scale with best checkpoint change 2 to 17), h:j and p:j alongside v:j. All source positions for training and validation are shared across the 30-file conditions. The j setup also changes architecture, seed, scaling and training schedule."
+  },
+  "clarified": {
+    "time_utc": "2026-12-15 15:41:24 UTC",
+    "reason": "Corrected the direction of tail-batch handling in the motivation before any new trial. No engine input, pair, or analysis method changed.",
+    "previous_sha256": "b10226334340b54806522e3dd21eb58f527b96caf5b99f89511846eceff5da1b"
+  },
+  "sensitivity": {
+    "created": "2026-12-15 16:02:04 UTC",
+    "previous_sha256": "8f5a6e7c994ccb5b3de496ecd455968ba1afa635a5e9c363894ae34a655f9c2b",
+    "added": [
+      "r9g",
+      "r9a",
+      "rc9",
+      "r8g",
+      "r8a",
+      "rc8"
+    ],
+    "different_search": [
+      "r8a",
+      "r9a"
+    ],
+    "commit": "9275575114332847564f57fbd2fe643dfe6b61b5",
+    "binary": "ec9183f1bffe0bfc872e97caa071c3b171fd58c3be8916cdc26ea649f56e9c5d",
+    "method": "Before any new matches, append up to six exploratory diagnostic comparisons after the original 31. Change only the integer output divisor of the trained Generation 3 network, from 11 to 9 (and, secondarily, to 8). Do not change any learned tensors. Check evaluator output against integer sums on the same 12127 recorded positions. On the 4366 teacher-scored non-mate positions with a lead of 3000+, the estimated slopes for material are 1.1795 for g, 1.5655 for c, 1.5719 for v, and 1.1043 for the teacher-like analysis. On the positions with a material lead below 1500 in absolute value, the slopes are 0.8425 for g and 0.9883 for c. Use 11/9 as the first approximation to the latter ratio and 11/8 to target the 3000+ positions. Both are exploratory tests of an increase in magnitude at the same node limit. It does not reconstruct learning with a different scale. The slopes do not have a constant ratio on all positions, and clamping and rounding may matter. At each divisor first examine g9 (or g8) versus g with e0575487 and compare with 92755751 which uses 83 different search parameters. Then examine whether the score of c using e0575487 decreases with the rescaled opponent relative to g. When time is limited, run only the prefix that fits and never stop a started condition early based on score. A difference between builds describes an interaction with the set of 83 changes, without identifying the responsible parameter. Neither a non-improvement nor a gain establishes a cause of weak learning. Use individual intervals. Do not infer equivalence or use a change to justify adoption."
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "created": "2026-12-15 10:21:13 UTC",
+  "case": "Retrospective check of hand 595 where the improved engine missed a verified mate and hand 597 where it allowed a mate. Known from the unique loss in exception-results.json. Inspect these two decisions without selecting additional games after looking at the trace.",
+  "analysis": "Replay black's actual searches from 581 at 20000 nodes with its previous search state intact until the examined turn, then vary the node limit on that turn only. Compare with empty search state at the same limits. Keep all moves including earlier history fixed. Require exact best moves at 20000 nodes on the unchanged trace, verify the stored fresh results, and test the defending side for checking wins after each 597 choice. Compare the 595 choice with the first move of a shortest checking win; check whether that initial move admits another checking win on its own using the verified result. Report the actual lines without treating a differing first move as evidence of no mate.",
+  "limits": [
+    20000,
+    80000,
+    320000,
+    1280000
+  ],
+  "mateVisits": 8388608
+}

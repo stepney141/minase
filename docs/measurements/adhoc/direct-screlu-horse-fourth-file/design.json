@@ -1,0 +1,23 @@
+{
+  "when": "2026-12-15 06:30:45 UTC",
+  "match": "direct-screlu-combined-vs-v350-stc",
+  "pair": 5,
+  "game": 2,
+  "history": "One published illustration chosen because of the user query. Actual loss and the 42nd-turn MultiPV-12 list (no move by any initial blocker of the bishop) are known. In the actual game 4c4d at ply 132 lets both the 3c rook and 3b bishop move to 4c.",
+  "compare": "At every White turn 22 through 130 count legal opportunities for 4c4d. Compare the recorded move with this one from the identical history whenever legal. On each child use corrected + 83 coefficients, 320000 nodes, one thread, 32 MiB and empty history. Score advantage to White of playing 4c4d now (negative is worse), i.e. actual-child minus earlier-release-child from Black viewpoint. Also report the first opponent replies and identify obvious tactical costs by board replay. Record White's own best move at the same budget. Inspect all outcomes, no ordering by an engine's conclusion.",
+  "sample": [
+    22,
+    42,
+    62,
+    82,
+    102,
+    122
+  ],
+  "sensitivity": "On these six turns (every 20 plies), if 4c4d is legal, also use 2000000 nodes at each child. Play to a result from each arm using a fresh instance for each player, both on the improved build at 20000 and 80000 nodes, no ponder/resign. Full game history, 4096 total ply limit. Verify with both engines and independent referee. Track rook/bishop movement and capture up to 160. No inferential claims, no pooling, no adoption decision. All positions from one game.",
+  "rules": "L1,L2,P0,P3,R1,E1,E3",
+  "nodes": [
+    20000,
+    80000
+  ],
+  "target": "4c4d"
+}
