@@ -1,6 +1,6 @@
 //! history表の対局内持ち越しとUSIライフサイクルの検査。
 //! 理由は次のADRにある。
-//! docs/adr/carry-histories-within-a-game-and-allocate-them-when-the-native-searcher-is-prepared.md
+//! docs/adr/carry-histories-within-a-game-allocate-them-when-the-native-searcher-is-prepared-and-release-the-transposition-table-for-usi-mate-requests.md
 
 use super::*;
 use crate::search::alphabeta::tests::history_decay_for_test;

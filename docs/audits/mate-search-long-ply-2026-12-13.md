@@ -40,7 +40,7 @@
 検証器は、1手が通れば主張が成り立つ節点（詰みの検証での攻め方の手番と、不詰の検証での受け方の手番）で、探索核の置換表に確定値のある候補手を試し、候補がなければ探索核にその節点を探索させる。
 本書は、この探索を再探索と呼ぶ。
 
-最短の手数と本手順を求める目標（USIのオプション`MateGoal`が`shortest`または`shortest_and_cooks`）では、詰み探索は次の4つの工程を順に進む（[ADR](../adr/determine-shortest-mate-and-cooks-with-bounded-dual-key-df-pn-and-verified-stepwise-restoration.md)）。
+最短の手数と本手順を求める目標（USIのオプション`MateGoal`が`shortest`または`shortest_and_cooks`）では、詰み探索は次の4つの工程を順に進む（[ADR](../adr/archive/determine-shortest-mate-and-cooks-with-bounded-dual-key-df-pn-and-verified-stepwise-restoration.md)）。
 
 - **工程1**：手数の上限なしで最初の詰みを探し、検証する。検証した木の高さを最短の手数の上界`U`とする。
 - **工程2**：`U − 1`手以内に詰むかを、手数の上限つきの探索核と検証器に問い合わせる。詰めば`U`をその木の高さへ下げて繰り返し、`U − 1`手以内の不詰が検証を通ったら、`U`を最短の手数`N`として確定する。
@@ -322,7 +322,7 @@ python3 $A/summarize_probe.py $PROBLEMS $A $O/run1 $O/run2 $O/run3
 ## 関連資料
 
 - [条件を揃えて続けて測ったminaseの詰み探索とfmcsの比較](../measurements/adhoc/go-mate-vs-fmcs-aligned-conditions.md)は、本書が調べた問題と時間の値の出どころである。
-- [最短の手数と余詰の検査のADR](../adr/determine-shortest-mate-and-cooks-with-bounded-dual-key-df-pn-and-verified-stepwise-restoration.md)は、4つの工程と、上限つきの不詰の検証で再利用を行わない判断を記録している。
+- [最短の手数と余詰の検査のADR](../adr/archive/determine-shortest-mate-and-cooks-with-bounded-dual-key-df-pn-and-verified-stepwise-restoration.md)は、4つの工程と、上限つきの不詰の検証で再利用を行わない判断を記録している。
 - [詰み探索の最短手数の確定と余詰の検査に向けた試作と標本37問の測定](mate-search-shortest-and-cooks-2026-12-12.md)は、上限つきの不詰の検証での再利用の試作を含む。
-- [戻り枝のADR](../adr/close-back-edges-in-r1-root-only-disproof-verification-with-return-depth-bounds.md)は、手数の上限のない不詰の検証で、経路上の祖先へ戻る枝を通過として扱う方式を記録している。
+- [戻り枝のADR](../adr/archive/close-back-edges-in-r1-root-only-disproof-verification-with-return-depth-bounds.md)は、手数の上限のない不詰の検証で、経路上の祖先へ戻る枝を通過として扱う方式を記録している。
 - [minaseの詰み探索が詰め中将棋の作品集を解けない原因の調査](mate-search-stagnation-2026-12-11.md)は、最初の版の検証器でも、同じ局面の重複した訪問が訪問数の大半を費やしていたことを報告している。

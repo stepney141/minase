@@ -4,22 +4,31 @@ use std::hash::{BuildHasherDefault, Hash, Hasher};
 use minase_core::movegen::CheckContext;
 use minase_core::position::Undo;
 use minase_core::rules::MoveRules;
-use minase_core::{Color, Move, MoveGenerator, Position, RepetitionRule, Rules, repetition_key};
+use minase_core::{
+    Color, Game, Move, MoveGenerator, Position, RepetitionRule, Rules, repetition_key,
+};
 
-use super::MateReason;
 use super::tt::{FINITE_MAX, INF, Numbers, Record, Table, search_key};
 use super::verifier::{Advice, Claim, Research, Work};
+use super::{MateReason, ReuseTable};
 use crate::search::alphabeta::royal::captures_last_royal;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct Dependencies {
-    repetition: bool,
+    repetition: Option<usize>,
     cutoff: bool,
 }
 
 impl Dependencies {
     fn is_path_dependent(self) -> bool {
-        self.repetition || self.cutoff
+        self.repetition.is_some() || self.cutoff
+    }
+}
+
+fn shallowest(a: Option<usize>, b: Option<usize>) -> Option<usize> {
+    match (a, b) {
+        (Some(a), Some(b)) => Some(a.min(b)),
+        _ => a.or(b),
     }
 }
 
@@ -35,7 +44,7 @@ impl Value {
         numbers: Numbers::DISPROVED,
         height: Some(0),
         dependencies: Dependencies {
-            repetition: false,
+            repetition: None,
             cutoff: true,
         },
     };
@@ -49,9 +58,27 @@ impl Value {
             numbers: record.numbers,
             height: record.height,
             dependencies: Dependencies {
-                repetition: false,
+                repetition: None,
                 cutoff,
             },
+        }
+    }
+
+    fn repeated(target: Option<usize>) -> Self {
+        Self {
+            numbers: Numbers::DISPROVED,
+            height: Some(0),
+            dependencies: Dependencies {
+                repetition: target,
+                cutoff: false,
+            },
+        }
+    }
+
+    fn record(self) -> Record {
+        Record {
+            numbers: self.numbers,
+            height: self.height,
         }
     }
 
@@ -59,10 +86,7 @@ impl Value {
         let record = if self.dependencies.is_path_dependent() {
             Record::UNEXPANDED
         } else {
-            Record {
-                numbers: self.numbers,
-                height: self.height,
-            }
+            self.record()
         };
         work.stats.store_failures += u64::from(table.store(key, record));
     }
@@ -94,7 +118,7 @@ struct Frame {
     attacking: bool,
     thresholds: Numbers,
     children: Vec<Child>,
-    excluded_path_repetition: bool,
+    excluded_path_repetition: Option<usize>,
 }
 
 enum Step {
@@ -136,7 +160,7 @@ impl Frame {
             if let Some(height) = child.value.height {
                 max_child_height = max_child_height.max(height);
             }
-            dependencies.repetition |= flags.repetition;
+            dependencies.repetition = shallowest(dependencies.repetition, flags.repetition);
             dependencies.cutoff |= flags.cutoff;
         }
 
@@ -235,20 +259,38 @@ impl Hasher for IdentityHasher {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Repeat {
+    Fixed,
+    Path(usize),
+}
+
+impl Repeat {
+    fn depth(self) -> Option<usize> {
+        match self {
+            Self::Fixed => None,
+            Self::Path(depth) => Some(depth),
+        }
+    }
+}
+
 #[derive(Default)]
 struct PathEntry {
     in_fixed_history: bool,
     path_count: u32,
+    first_depth: usize,
 }
 
 #[derive(Default)]
 struct PathTable {
     entries: HashMap<RepetitionKey, PathEntry, BuildHasherDefault<IdentityHasher>>,
+    len: usize,
 }
 
 impl PathTable {
     fn reset(&mut self, fixed_history: &[u64], initial_path: &[u64]) {
         self.entries.clear();
+        self.len = 0;
         for &key in fixed_history {
             let entry = self.entries.entry(RepetitionKey(key)).or_default();
             entry.in_fixed_history = true;
@@ -260,7 +302,11 @@ impl PathTable {
 
     fn push(&mut self, key: u64) {
         let entry = self.entries.entry(RepetitionKey(key)).or_default();
+        if entry.path_count == 0 {
+            entry.first_depth = self.len;
+        }
         entry.path_count += 1;
+        self.len += 1;
     }
 
     fn pop(&mut self, key: u64) {
@@ -272,18 +318,19 @@ impl PathTable {
             .path_count
             .checked_sub(1)
             .expect("a popped repetition key must be on the path");
+        self.len -= 1;
         if !entry.in_fixed_history && entry.path_count == 0 {
             occupied.remove();
         }
     }
 
     // A match in the fixed prefix takes precedence over a match on the path.
-    fn repeat(&self, key: u64) -> Option<bool> {
+    fn repeat(&self, key: u64) -> Option<Repeat> {
         let entry = self.entries.get(&RepetitionKey(key))?;
         if entry.in_fixed_history {
-            Some(false)
+            Some(Repeat::Fixed)
         } else {
-            (entry.path_count > 0).then_some(true)
+            Some(Repeat::Path(entry.first_depth))
         }
     }
 }
@@ -295,10 +342,11 @@ struct Tree<'a, const BOUNDED: bool> {
     generator: MoveGenerator,
     path: &'a mut PathTable,
     captures: &'a mut Vec<Move>,
+    resolve_repetition: bool,
 }
 
 impl<const BOUNDED: bool> Tree<'_, BOUNDED> {
-    fn repeat(&self, position: &Position) -> Option<bool> {
+    fn repeat(&self, position: &Position) -> Option<Repeat> {
         let key = repetition_key(self.rules.repetition, position);
         self.path.repeat(key)
     }
@@ -321,21 +369,37 @@ impl<const BOUNDED: bool> Tree<'_, BOUNDED> {
         work: &mut Work<'_, '_, '_>,
         key: u64,
         ply: u32,
-        value: Value,
+        value: &mut Value,
     ) {
-        if !BOUNDED {
-            value.store(key, table, work);
-        } else if ply != 0 {
+        if BOUNDED && ply == 0 {
+            return;
+        }
+        // The current node is still on the live path. Depths start at the
+        // original root, including when the query starts later on that path.
+        if self.resolve_repetition
+            && value.numbers.claim() == Some(Claim::Disproof)
+            && value
+                .dependencies
+                .repetition
+                .is_some_and(|target| target >= self.path.len - 1)
+        {
+            value.dependencies.repetition = None;
+        }
+
+        if BOUNDED {
+            let record = if value.dependencies.repetition.is_some() {
+                Record::UNEXPANDED
+            } else {
+                value.record()
+            };
             work.stats.store_failures += u64::from(table.store_bounded(
                 key,
                 self.max_ply - ply,
-                Record {
-                    numbers: value.numbers,
-                    height: value.height,
-                },
-                value.dependencies.repetition,
+                record,
                 value.dependencies.cutoff,
             ));
+        } else {
+            value.store(key, table, work);
         }
     }
 
@@ -401,7 +465,7 @@ impl<const BOUNDED: bool> Tree<'_, BOUNDED> {
             attacking,
             thresholds,
             children: Vec::new(),
-            excluded_path_repetition: false,
+            excluded_path_repetition: None,
         };
         let mut checks = CheckContext::default();
         let mut all_non_escaping = true;
@@ -411,31 +475,25 @@ impl<const BOUNDED: bool> Tree<'_, BOUNDED> {
                 continue;
             }
             let undo = position.make_move_unchecked(mv, self.rules.moves);
-            let repeat = self.repeat(position);
-            let repeat = if BOUNDED {
-                repeat.filter(|&on_path| {
-                    !(attacking && on_path && self.rules.repetition == RepetitionRule::R1)
-                })
-            } else {
-                repeat
-            };
-            let value = if let Some(on_path) = repeat {
+            let repeat = self.repeat(position).filter(|repeat| {
+                // In bounded R1 search an attack that returns along the path is
+                // still an ordinary child.
+                !(BOUNDED
+                    && attacking
+                    && self.rules.repetition == RepetitionRule::R1
+                    && matches!(repeat, Repeat::Path(_)))
+            });
+            let value = if let Some(repeat) = repeat {
                 if attacking || self.rules.repetition == RepetitionRule::R2 {
-                    frame.excluded_path_repetition |= on_path;
+                    frame.excluded_path_repetition =
+                        shallowest(frame.excluded_path_repetition, repeat.depth());
                     position.unmake_move(undo);
                     continue;
                 }
                 if BOUNDED {
                     all_non_escaping = false;
                 }
-                Value {
-                    numbers: Numbers::DISPROVED,
-                    height: Some(0),
-                    dependencies: Dependencies {
-                        repetition: on_path,
-                        cutoff: false,
-                    },
-                }
+                Value::repeated(repeat.depth())
             } else if !attacking && self.can_capture_defending_royals(position) {
                 if remaining >= 2 {
                     Value::independent(Record::solved(Claim::Proof, 1))
@@ -519,6 +577,23 @@ impl<'a> Dfpn<'a> {
         }
     }
 
+    pub(super) fn enter_bounded_with_verified(
+        &mut self,
+        game: &Game,
+        reuse: &ReuseTable,
+        work: &mut Work<'_, '_, '_>,
+    ) {
+        debug_assert!(!self.bounded);
+        self.enter_bounded();
+        if game.rules().repetition == RepetitionRule::R1 && game.repetition_key_history().len() == 1
+        {
+            for (key, height) in reuse.verified_bounds() {
+                let failed = self.table.store(key, Record::solved(Claim::Proof, height));
+                work.stats.store_failures += u64::from(failed);
+            }
+        }
+    }
+
     pub(super) fn search(
         &mut self,
         request: Research<'_>,
@@ -552,6 +627,7 @@ impl<'a> Dfpn<'a> {
             generator: MoveGenerator::new(rules.moves),
             path: &mut self.path,
             captures: &mut self.captures,
+            resolve_repetition: rules.repetition == RepetitionRule::R1 && fixed_history.is_empty(),
         };
         let mut stack: Vec<(Frame, Option<(usize, Undo)>)> = Vec::new();
         let mut thresholds = Numbers::UNBOUNDED;
@@ -607,8 +683,8 @@ impl<'a> Dfpn<'a> {
                         stack.push((frame, descent));
                         None
                     }
-                    Err(report) => {
-                        tree.store(self.table, work, key, ply, report.value);
+                    Err(mut report) => {
+                        tree.store(self.table, work, key, ply, &mut report.value);
                         Some((report, descent))
                     }
                 }
@@ -627,10 +703,10 @@ impl<'a> Dfpn<'a> {
                 }
                 let frame = &stack.last().expect("an active frame remains").0;
                 match frame.step() {
-                    Step::Finished(report) => {
+                    Step::Finished(mut report) => {
                         let (frame, incoming) = stack.pop().expect("the finished frame is active");
                         let ply = request.ply + stack.len() as u32;
-                        tree.store(self.table, work, frame.key, ply, report.value);
+                        tree.store(self.table, work, frame.key, ply, &mut report.value);
                         completed = Some((report, incoming));
                     }
                     Step::Descend(index, limits) => {

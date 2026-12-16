@@ -48,7 +48,7 @@
 本書は、次の3本のADRが定めた設計に関わる。
 
 - [検証器のADR](../../adr/archive/verify-mate-trees-in-height-order-with-single-node-research-and-r1-subtree-reuse.md)：4段階の候補試行順と反復規則R1での部分木の再利用を定めており、再利用の条件に「詰み手順を記録中の枝の上でなければ」という制限を含めている。本書で先頭の合法手を記録する旧経路を廃止するとこの制限がなくなるため、完了時にこのADRを`docs/adr/archive/`へ移して置き換え済みにし、全詰み検証での上界の手順の集計と同点応手の選択規則を含めた後継のADRを新しく作成する。なお、同ADRの「最低1,024回の訪問」という再探索予算の記述は現行の実装（`verifier.rs`の`Tree::research`における「残りの訪問数上限の半分を割り当て、0なら再探索を行わない」仕様）とすでに食い違っているため、後継のADRには現行の仕様を正確に記す。
-- [最短手数と余詰のADR](../../adr/determine-shortest-mate-and-cooks-with-bounded-dual-key-df-pn-and-verified-stepwise-restoration.md)：詰み探索の全4工程（第1工程が初回の詰み存在と上界の確定`exists`、第2工程が最短手数の確定`shortest`、第3工程が本手順の復元`main_line`、第4工程が余詰の検査`cooks`）と、既定の目標`MateGoal::Any`を第1工程の詰みまたは不詰の検証で止まる目標として維持することを定めている。全4工程の構成と`MateGoal::Any`が第1工程だけで止まる決定は変わらないためこのADRは置き換えず、検証が返す手順の変更は検証器の後継ADRのコンテキストからこのADRへリンクして記録する。
+- [最短手数と余詰のADR](../../adr/archive/determine-shortest-mate-and-cooks-with-bounded-dual-key-df-pn-and-verified-stepwise-restoration.md)：詰み探索の全4工程（第1工程が初回の詰み存在と上界の確定`exists`、第2工程が最短手数の確定`shortest`、第3工程が本手順の復元`main_line`、第4工程が余詰の検査`cooks`）と、既定の目標`MateGoal::Any`を第1工程の詰みまたは不詰の検証で止まる目標として維持することを定めている。全4工程の構成と`MateGoal::Any`が第1工程だけで止まる決定は変わらないためこのADRは置き換えず、検証が返す手順の変更は検証器の後継ADRのコンテキストからこのADRへリンクして記録する。
 - [USIとwasmへ公開する詰み探索のADR](../../adr/expose-iterative-mate-search-up-to-8192-plies-across-native-and-wasm-usi-behind-isready.md)：最大8,192手の反復深さ優先の公開APIとUSIの`go mate`の契約を定めており、そのまま維持する。
 
 比較の基準は、着手の時点の`master`（コミット`6ba7768b`、v3.5.0）のビルドである。

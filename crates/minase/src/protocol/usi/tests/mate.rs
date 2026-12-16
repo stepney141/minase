@@ -505,11 +505,128 @@ fn go_mate_requires_adjacent_positive_limits_without_other_go_arguments() {
 }
 
 #[test]
+fn accepting_go_mate_releases_the_normal_tt_and_keeps_histories() {
+    use crate::search::history_test_support::{history_samples, seed_histories};
+
+    let mut protocol = ready();
+    assert_eq!(
+        run(&mut protocol, &format!("position sfen {ROYAL_SFEN}")),
+        ""
+    );
+    let searcher = protocol.searcher.as_mut().unwrap();
+    assert_eq!(searcher.transposition_table().unwrap().capacity_mib(), 1);
+    let before = seed_histories(searcher.histories_mut_for_test());
+
+    assert!(matches!(
+        protocol
+            .handle_idle_line("go mate infinite nodes 100", &mut Vec::new())
+            .unwrap(),
+        IdleAction::StartMate(_)
+    ));
+
+    let searcher = protocol.searcher.as_ref().unwrap();
+    assert!(searcher.transposition_table().is_none());
+    assert!(!searcher.is_prepared());
+    assert_eq!(history_samples(searcher.histories_for_test()), before);
+}
+
+#[test]
+fn rejected_go_mate_leaves_the_normal_tt_allocated() {
+    for (prepared, invalid_position, command, error) in [
+        (
+            true,
+            false,
+            "go mate",
+            "info string error: go mate requires a positive integer or infinite\n",
+        ),
+        (
+            false,
+            false,
+            "go mate infinite nodes 100",
+            "info string error: go requires isready\n",
+        ),
+        (
+            true,
+            true,
+            "go mate infinite nodes 100",
+            "info string error: go requires a synchronized position\n",
+        ),
+    ] {
+        let mut protocol = if prepared { ready() } else { configured() };
+        assert_eq!(
+            run(&mut protocol, &format!("position sfen {ROYAL_SFEN}")),
+            ""
+        );
+        if invalid_position {
+            assert_eq!(
+                error_lines(&run(&mut protocol, "position nonsense")).len(),
+                1
+            );
+        }
+        assert_eq!(run(&mut protocol, command), error);
+        assert_eq!(
+            protocol
+                .searcher
+                .as_ref()
+                .unwrap()
+                .transposition_table()
+                .unwrap_or_else(|| panic!("{command} released the table despite: {error}"))
+                .capacity_mib(),
+            1
+        );
+    }
+}
+
+#[test]
+fn tt_reports_unallocated_after_go_mate() {
+    let mut protocol = ready();
+    assert_eq!(
+        run(&mut protocol, &format!("position sfen {ROYAL_SFEN}")),
+        ""
+    );
+    assert_mate_reply(
+        &run(&mut protocol, "go mate infinite nodes 100"),
+        "checkmate 7g7d",
+    );
+    assert_eq!(
+        run(&mut protocol, "tt"),
+        "info string error: tt requires an allocated transposition table\n"
+    );
+}
+
+#[test]
+fn after_go_mate_searches_resume_without_another_isready() {
+    let mut protocol = ready();
+    assert_eq!(
+        run(&mut protocol, &format!("position sfen {ROYAL_SFEN}")),
+        ""
+    );
+    let mate = "go mate infinite nodes 100";
+    assert_mate_reply(&run(&mut protocol, mate), "checkmate 7g7d");
+    assert_mate_reply(&run(&mut protocol, mate), "checkmate 7g7d");
+    assert_eq!(run(&mut protocol, "setoption name Threads value 2"), "");
+    assert_mate_reply(&run(&mut protocol, mate), "checkmate 7g7d");
+
+    let output = run(&mut protocol, "go depth 1");
+    assert_eq!(output.lines().last(), Some("bestmove 7g7d"), "{output}");
+    assert!(error_lines(&output).is_empty(), "{output}");
+    let searcher = protocol.searcher.as_ref().unwrap();
+    assert_eq!(searcher.transposition_table().unwrap().capacity_mib(), 1);
+    assert!(searcher.is_prepared());
+}
+
+#[test]
 fn evalfile_reselection_requires_another_isready_even_with_the_same_path() {
     let mut protocol = ready();
-    let input = format!(
-        "position sfen {ROYAL_SFEN}\nsetoption name EvalFile value {TEST_NETWORK}\ngo mate 10\n"
+    assert_eq!(
+        run(&mut protocol, &format!("position sfen {ROYAL_SFEN}")),
+        ""
     );
+    assert_mate_reply(
+        &run(&mut protocol, "go mate infinite nodes 100"),
+        "checkmate 7g7d",
+    );
+    let input = format!("setoption name EvalFile value {TEST_NETWORK}\ngo mate 10\n");
     assert_eq!(
         run(&mut protocol, &input),
         "info string error: go requires isready\n"

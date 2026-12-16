@@ -1,0 +1,1034 @@
+diff --git a/crates/minase/src/search/mate/lower_bound.rs b/crates/minase/src/search/mate/lower_bound.rs
+new file mode 100644
+index 00000000..487f6cb9
+--- /dev/null
++++ b/crates/minase/src/search/mate/lower_bound.rs
+@@ -0,0 +1,292 @@
++use minase_core::{Bitboard, Color, PieceCode, Position, Square};
++
++use super::MateSolverError;
++
++#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
++pub(super) enum Guarantee {
++    Finite(u16),
++    Unbounded,
++}
++
++impl Guarantee {
++    pub(super) fn plus_one(self) -> Self {
++        match self {
++            Self::Finite(plies) => Self::Finite(plies + 1),
++            Self::Unbounded => Self::Unbounded,
++        }
++    }
++}
++
++struct Record {
++    key: u64,
++    occupied: Bitboard,
++    side: Color,
++    lion_capture: Option<Square>,
++    deferred: Bitboard,
++    piece_start: usize,
++    guarantee: Guarantee,
++}
++
++const FIXED_BYTES: usize = size_of::<Record>() + 2 * size_of::<u32>();
++const TYPICAL_PIECES: usize = 40;
++const MAX_PIECES: usize = 144;
++
++// Each slot is an index into records plus one; zero is empty.
++struct Face {
++    slots: Vec<u32>,
++    records: Vec<Record>,
++    pieces: Vec<PieceCode>,
++}
++
++impl Face {
++    fn reserve(records: usize, pieces: usize) -> Result<Self, MateSolverError> {
++        fn reserved<T>(count: usize) -> Result<Vec<T>, MateSolverError> {
++            let mut storage = Vec::new();
++            storage
++                .try_reserve_exact(count)
++                .map_err(|_| MateSolverError::AllocationFailed)?;
++            Ok(storage)
++        }
++        let slots = records
++            .checked_mul(2)
++            .ok_or(MateSolverError::SizeOverflow)?;
++        Ok(Self {
++            slots: reserved(slots)?,
++            records: reserved(records)?,
++            pieces: reserved(pieces)?,
++        })
++    }
++
++    fn clear(&mut self) {
++        if !self.records.is_empty() {
++            self.slots.fill(0);
++            self.records.clear();
++            self.pieces.clear();
++        }
++    }
++
++    fn find(&self, key: u64, position: &Position) -> (usize, Option<usize>) {
++        let mut slot = (key % self.slots.len() as u64) as usize;
++        loop {
++            let index = self.slots[slot];
++            if index == 0 {
++                return (slot, None);
++            }
++            let index = index as usize - 1;
++            let record = &self.records[index];
++            if record.key == key
++                && record.occupied == position.occupied()
++                && record.side == position.side_to_move()
++                && record.lion_capture == position.lion_capture_square()
++                && record.deferred == position.promotion_deferred()
++                && record.occupied.iter().enumerate().all(|(offset, square)| {
++                    position.piece_at(square) == Some(self.pieces[record.piece_start + offset])
++                })
++            {
++                return (slot, Some(index));
++            }
++            slot += 1;
++            if slot == self.slots.len() {
++                slot = 0;
++            }
++        }
++    }
++}
++
++#[derive(Default)]
++pub(super) struct Probe {
++    inserts: u64,
++    raises: u64,
++    swaps: u64,
++    pub(super) hits: u64,
++    peak_records: usize,
++    piece_bytes: u64,
++    pub(super) back_edges: u64,
++    pub(super) passed_frames: u64,
++    pub(super) registered: u64,
++    pub(super) skip_depth0: u64,
++    pub(super) skip_repeat: u64,
++    pub(super) skip_shallow: u64,
++}
++
++pub(super) struct LowerBoundTable {
++    // New face first, old face second.
++    faces: [Face; 2],
++    face_records: usize,
++    face_bytes: usize,
++    piece_budget: usize,
++    pub(super) probe: Probe,
++}
++
++impl LowerBoundTable {
++    pub(super) fn with_budget(bytes: usize) -> Result<Self, MateSolverError> {
++        let face_bytes = bytes / 2;
++        // An enabled face must hold at least one board, even if every square is occupied.
++        let records = (face_bytes / (FIXED_BYTES + TYPICAL_PIECES))
++            .min(face_bytes.saturating_sub(MAX_PIECES) / FIXED_BYTES);
++        Self::reserve(records, face_bytes)
++    }
++
++    fn reserve(face_records: usize, face_bytes: usize) -> Result<Self, MateSolverError> {
++        u32::try_from(face_records).map_err(|_| MateSolverError::SizeOverflow)?;
++        let piece_budget = if face_records == 0 {
++            0
++        } else {
++            face_bytes - face_records * FIXED_BYTES
++        };
++        Ok(Self {
++            faces: [
++                Face::reserve(face_records, piece_budget)?,
++                Face::reserve(face_records, piece_budget)?,
++            ],
++            face_records,
++            face_bytes,
++            piece_budget,
++            probe: Probe::default(),
++        })
++    }
++
++    #[cfg(test)]
++    pub(super) fn with_face_records(records: usize) -> Result<Self, MateSolverError> {
++        let piece_bytes = (records * TYPICAL_PIECES).max(MAX_PIECES);
++        let mut table = Self::reserve(records, records * FIXED_BYTES + piece_bytes)?;
++        table.start_stage();
++        Ok(table)
++    }
++
++    pub(super) fn start_stage(&mut self) {
++        self.clear();
++        for face in &mut self.faces {
++            face.slots.resize(2 * self.face_records, 0);
++        }
++    }
++
++    pub(super) fn clear(&mut self) {
++        for face in &mut self.faces {
++            face.clear();
++        }
++    }
++
++    pub(super) fn lookup(&self, key: u64, position: &Position) -> Option<Guarantee> {
++        self.faces
++            .iter()
++            .filter(|face| !face.records.is_empty())
++            .find_map(|face| {
++                let (_, record) = face.find(key, position);
++                record.map(|index| face.records[index].guarantee)
++            })
++    }
++
++    pub(super) fn insert(&mut self, key: u64, position: &Position, guarantee: Guarantee) -> bool {
++        if self.face_records == 0 {
++            return false;
++        }
++        let (mut slot, record) = self.faces[0].find(key, position);
++        let existing = record
++            .map(|index| (0, index))
++            .or_else(|| self.faces[1].find(key, position).1.map(|index| (1, index)));
++        if let Some((face, index)) = existing {
++            let bound = &mut self.faces[face].records[index].guarantee;
++            if guarantee > *bound {
++                *bound = guarantee;
++                self.probe.raises += 1;
++            }
++            return true;
++        }
++
++        let occupied = position.occupied();
++        let piece_count = occupied.popcount() as usize;
++        if self.faces[0].records.len() == self.face_records
++            || self.piece_budget - self.faces[0].pieces.len() < piece_count
++        {
++            self.faces[1].clear();
++            self.faces.swap(0, 1);
++            slot = self.faces[0].find(key, position).0;
++            self.probe.swaps += 1;
++        }
++        let face = &mut self.faces[0];
++        let piece_start = face.pieces.len();
++        face.pieces.extend(occupied.iter().map(|square| {
++            position
++                .piece_at(square)
++                .expect("the occupied square holds a piece")
++        }));
++        face.records.push(Record {
++            key,
++            occupied,
++            side: position.side_to_move(),
++            lion_capture: position.lion_capture_square(),
++            deferred: position.promotion_deferred(),
++            piece_start,
++            guarantee,
++        });
++        face.slots[slot] = face.records.len() as u32;
++        self.probe.inserts += 1;
++        self.probe.piece_bytes += piece_count as u64;
++        self.probe.peak_records = self.probe.peak_records.max(face.records.len());
++        true
++    }
++
++    pub(super) fn report(&self, div: usize) {
++        let Probe {
++            inserts,
++            raises,
++            swaps,
++            hits,
++            peak_records,
++            piece_bytes,
++            back_edges,
++            passed_frames,
++            registered,
++            skip_depth0,
++            skip_repeat,
++            skip_shallow,
++        } = self.probe;
++        let Self {
++            face_records,
++            face_bytes,
++            ..
++        } = self;
++        eprintln!(
++            "mss-probe-lb div={div} face_records={face_records} face_bytes={face_bytes} \
++             inserts={inserts} raises={raises} swaps={swaps} hits={hits} peak_records={peak_records} \
++             piece_bytes={piece_bytes} back_edges={back_edges} passed_frames={passed_frames} \
++             registered={registered} skip_depth0={skip_depth0} skip_repeat={skip_repeat} \
++             skip_shallow={skip_shallow}"
++        );
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use minase_core::{MoveRules, notation::sfen::parse_extended_sfen};
++
++    use super::*;
++
++    #[test]
++    fn a_full_new_face_replaces_the_old_face_even_when_keys_collide() {
++        let position = |rank: &str| {
++            let sfen = format!("11k/12/12/{rank}/12/12/12/12/12/12/12/K11 b - 1");
++            parse_extended_sfen(&sfen, MoveRules::standard())
++                .unwrap()
++                .restore_position()
++                .unwrap()
++        };
++        let a = position("11R");
++        let b = position("11B");
++        let c = position("11G");
++        let mut table = LowerBoundTable::with_face_records(1).unwrap();
++        let key = 0; // Force all three different positions to use the same key and occupancy.
++        table.insert(key, &a, Guarantee::Finite(1));
++        assert_eq!(table.lookup(key, &b), None);
++        table.insert(key, &b, Guarantee::Finite(4));
++        assert_eq!(table.lookup(key, &a), Some(Guarantee::Finite(1)));
++        table.insert(key, &a, Guarantee::Unbounded);
++        table.insert(key, &a, Guarantee::Finite(2));
++        assert_eq!(table.lookup(key, &a), Some(Guarantee::Unbounded));
++        table.insert(key, &c, Guarantee::Finite(7));
++        assert_eq!(table.lookup(key, &a), None);
++        assert_eq!(table.lookup(key, &b), Some(Guarantee::Finite(4)));
++        assert_eq!(table.lookup(key, &c), Some(Guarantee::Finite(7)));
++    }
++}
+diff --git a/crates/minase/src/search/mate/mod.rs b/crates/minase/src/search/mate/mod.rs
+index 2dec85d6..fd93f1b6 100644
+--- a/crates/minase/src/search/mate/mod.rs
++++ b/crates/minase/src/search/mate/mod.rs
+@@ -104,6 +104,7 @@
+ // docs/adr/reuse-defending-replies-recorded-during-bounded-disproof-verification-when-restoring-principal-mate-lines.md
+ mod dfpn;
+ mod error;
++mod lower_bound;
+ mod reuse;
+ mod tt;
+ mod verifier;
+@@ -121,11 +122,12 @@ use crate::search::alphabeta::royal::captures_last_royal;
+ 
+ use super::SearchClock;
+ use dfpn::Dfpn;
++use lower_bound::{LowerBoundTable, Probe};
+ use reuse::ReuseTable;
+ use tt::{Entry, Table};
+ use verifier::{
+-    Advice, Claim, DisproofLine, Research, Verification, VerifyClaim, VerifyRequest, Work,
+-    priority, verify,
++    Advice, Claim, DisproofLine, Research, Verification, VerifyClaim, VerifyRequest, VerifyTables,
++    Work, priority, verify,
+ };
+ 
+ /// The largest ply limit accepted by the mate solver, counting moves by either side from the root.
+@@ -630,8 +632,8 @@ impl MateResult {
+     }
+ }
+ 
+-/// A reusable mate solver with a transposition table and a separate table for reusing
+-/// verified subtree results.
++/// A reusable mate solver with a transposition table and separate tables for reusing
++/// verified subtree results and bounded disproofs.
+ ///
+ /// Construct one solver per worker if solving positions in parallel. Each call starts a fresh
+ /// search and does not reuse conclusions from earlier calls.
+@@ -639,19 +641,28 @@ impl MateResult {
+ pub struct MateSolver {
+     table: Table,
+     reuse: ReuseTable,
++    lower_bound: LowerBoundTable,
++    lower_bound_probe_divisor: usize,
+ }
+ 
+ impl MateSolver {
+-    /// Allocates the transposition table and a separate table for reusing verified results.
++    /// Allocates the transposition table and the tables for reusing verified results.
+     ///
+     /// The transposition table holds the largest power-of-two number of 16-byte entries
+     /// that fits within `size_mib` MiB. The reuse table uses at most one sixteenth of the
+     /// transposition table's size in bytes, in addition to the requested capacity.
++    /// This prototype also reserves a lower-bound table of one quarter or one half of
++    /// the transposition table's size, initialized only when the shortest search starts
++    /// tightening its upper bound.
++    ///
++    /// # Panics
++    ///
++    /// Panics unless the environment variable `MSS_LB_DIV` is `4` or `2`.
+     ///
+     /// # Errors
+     ///
+     /// Returns [`MateSolverError`] if the size is zero, if conversion to bytes overflows, or if
+-    /// storage for either table cannot be reserved.
++    /// storage for any table cannot be reserved.
+     ///
+     /// ```
+     /// use minase::search::mate::{MateSolver, MateSolverError};
+@@ -660,13 +671,30 @@ impl MateSolver {
+     /// assert_eq!(MateSolver::new(usize::MAX).err(), Some(MateSolverError::SizeOverflow));
+     /// ```
+     pub fn new(size_mib: usize) -> Result<Self, MateSolverError> {
+-        Self::with_entry_count(entry_count(size_mib)?)
++        let div = match std::env::var("MSS_LB_DIV").as_deref() {
++            Ok("4") => 4,
++            Ok("2") => 2,
++            _ => panic!("MSS_LB_DIV must be set to 4 or 2 for this mate-search prototype"),
++        };
++        Self::with_lower_bound_divisor(entry_count(size_mib)?, div, div)
+     }
+ 
++    #[cfg(test)]
+     fn with_entry_count(count: usize) -> Result<Self, MateSolverError> {
++        Self::with_lower_bound_divisor(count, 4, 0)
++    }
++
++    fn with_lower_bound_divisor(
++        count: usize,
++        div: usize,
++        lower_bound_probe_divisor: usize,
++    ) -> Result<Self, MateSolverError> {
++        let bytes = count * size_of::<Entry>();
+         Ok(Self {
+             table: Table::new(count)?,
+-            reuse: ReuseTable::with_budget((count * size_of::<tt::Entry>()) / 16)?,
++            reuse: ReuseTable::with_budget(bytes / 16)?,
++            lower_bound: LowerBoundTable::with_budget(bytes / div)?,
++            lower_bound_probe_divisor,
+         })
+     }
+ 
+@@ -757,7 +785,11 @@ impl MateSolver {
+         on_poll: Option<&mut dyn FnMut(u32)>,
+     ) -> Result<MateResult, MateSolveError> {
+         let started = clock.elapsed();
+-        validate_root(game, max_ply)?;
++        self.lower_bound.probe = Probe::default();
++        if let Err(error) = validate_root(game, max_ply) {
++            self.lower_bound.report(self.lower_bound_probe_divisor);
++            return Err(error);
++        }
+         self.table.advance();
+         let mut work = Work {
+             limit: node_budget,
+@@ -893,6 +925,7 @@ impl MateSolver {
+                 &mut result,
+                 &mut root_move,
+                 &mut self.reuse,
++                &mut self.lower_bound,
+                 &mut work,
+                 &mut adviser,
+             ) {
+@@ -936,6 +969,7 @@ impl MateSolver {
+         }
+         work.stats.total_duration = clock.elapsed().saturating_sub(started);
+         result.stats = work.stats;
++        self.lower_bound.report(self.lower_bound_probe_divisor);
+         Ok(result)
+     }
+ }
+@@ -969,11 +1003,20 @@ fn tighten_shortest(
+     result: &mut MateResult,
+     root_move: &mut Move,
+     reuse: &mut ReuseTable,
++    lower_bound: &mut LowerBoundTable,
+     work: &mut Work<'_, '_, '_>,
+     adviser: &mut Dfpn<'_>,
+ ) -> Result<(u32, Vec<Move>), MateReason> {
+-    while query.limit != 0 {
+-        match query_bounded(
++    lower_bound.start_stage();
++    let answer = loop {
++        if query.limit == 0 {
++            break if work.accept(1, Some(MateStage::Shortest)) {
++                Ok((1, Vec::new()))
++            } else {
++                Err(MateReason::Stopped)
++            };
++        }
++        match query_internal(
+             InternalQuery {
+                 disproof_line: Some(DisproofLine {
+                     root_attacker_move: Some(*root_move),
+@@ -981,9 +1024,13 @@ fn tighten_shortest(
+                 }),
+                 ..query
+             },
+-            reuse,
++            VerifyTables {
++                reuse,
++                lower_bound: Some(lower_bound),
++            },
+             work,
+             adviser,
++            propose_bounded,
+         ) {
+             InternalAnswer::Mate {
+                 first_move: Some(mv),
+@@ -991,7 +1038,7 @@ fn tighten_shortest(
+                 upper_bound_line,
+             } => {
+                 if !work.accept(upper_bound, Some(MateStage::UpperBound)) {
+-                    return Err(MateReason::Stopped);
++                    break Err(MateReason::Stopped);
+                 }
+                 debug_assert!((1..=query.limit).contains(&upper_bound));
+                 result.upper_bound_moves = Some(upper_bound_line);
+@@ -999,23 +1046,20 @@ fn tighten_shortest(
+                 query.limit = upper_bound - 1;
+             }
+             InternalAnswer::NoMate { line, .. } => {
+-                return if work.accept(query.limit + 1, Some(MateStage::Shortest)) {
++                break if work.accept(query.limit + 1, Some(MateStage::Shortest)) {
+                     Ok((query.limit + 1, line))
+                 } else {
+                     Err(MateReason::Stopped)
+                 };
+             }
+-            InternalAnswer::Unknown(reason) => return Err(reason),
++            InternalAnswer::Unknown(reason) => break Err(reason),
+             InternalAnswer::Mate {
+                 first_move: None, ..
+-            } => return Err(work.contradiction()),
++            } => break Err(work.contradiction()),
+         }
+-    }
+-    if work.accept(1, Some(MateStage::Shortest)) {
+-        Ok((1, Vec::new()))
+-    } else {
+-        Err(MateReason::Stopped)
+-    }
++    };
++    lower_bound.clear();
++    answer
+ }
+ 
+ fn restore_line<A: Advice>(
+@@ -1049,7 +1093,7 @@ fn restore_line<A: Advice>(
+                         disproof_line: None,
+                         ..query
+                     },
+-                    reuse,
++                    &mut *reuse,
+                     work,
+                     advice,
+                     &mut propose,
+@@ -1090,7 +1134,7 @@ fn restore_line<A: Advice>(
+                     }),
+                     ..query
+                 },
+-                reuse,
++                &mut *reuse,
+                 work,
+                 advice,
+                 &mut propose,
+@@ -1349,9 +1393,9 @@ fn propose_bounded(
+     Ok((claim, report.first_move, report.used_max_ply_cutoff()))
+ }
+ 
+-fn query_internal<A: Advice>(
++fn query_internal<'a, A: Advice>(
+     query: InternalQuery<'_>,
+-    reuse: &mut ReuseTable,
++    tables: impl Into<VerifyTables<'a>>,
+     work: &mut Work<'_, '_, '_>,
+     advice: &mut A,
+     propose: impl FnOnce(
+@@ -1408,7 +1452,7 @@ fn query_internal<A: Advice>(
+         Err(reason) => return InternalAnswer::Unknown(reason),
+     };
+     let verification = verify(
+-        reuse,
++        tables,
+         VerifyRequest {
+             game,
+             attacker,
+diff --git a/crates/minase/src/search/mate/verifier.rs b/crates/minase/src/search/mate/verifier.rs
+index 0829a8e8..173529cf 100644
+--- a/crates/minase/src/search/mate/verifier.rs
++++ b/crates/minase/src/search/mate/verifier.rs
+@@ -6,6 +6,7 @@ use minase_core::{
+     Color, Game, GameResult, GameStatus, Move, MoveGenerator, Position, RepetitionRule, WinReason,
+ };
+ 
++use super::lower_bound::{Guarantee, LowerBoundTable};
+ use super::reuse::{Lookup, ReuseTable};
+ use super::tt::search_key;
+ use super::{MateProgress, MateReason, MateStage, MateStats, SearchClock};
+@@ -336,9 +337,49 @@ impl UpperBound {
+     }
+ }
+ 
++#[derive(Clone, Copy)]
++struct BoundedPass {
++    guarantee: Guarantee,
++    min_return_depth: Option<u32>,
++    unrecordable: bool,
++}
++
++impl BoundedPass {
++    fn new(guarantee: Guarantee) -> Self {
++        Self {
++            guarantee,
++            min_return_depth: None,
++            unrecordable: false,
++        }
++    }
++
++    fn include(&mut self, child: Self) {
++        self.guarantee = self.guarantee.min(child.guarantee);
++        if let Some(target) = child.min_return_depth {
++            self.min_return_depth =
++                Some(self.min_return_depth.map_or(target, |old| old.min(target)));
++        }
++        self.unrecordable |= child.unrecordable;
++    }
++
++    fn register(self, table: &mut LowerBoundTable, depth: u32, key: u64, position: &Position) {
++        table.probe.passed_frames += 1;
++        if depth == 0 {
++            table.probe.skip_depth0 += 1;
++        } else if self.unrecordable {
++            table.probe.skip_repeat += 1;
++        } else if self.min_return_depth.is_some_and(|target| target < depth) {
++            table.probe.skip_shallow += 1;
++        } else if table.insert(key, position, self.guarantee) {
++            table.probe.registered += 1;
++        }
++    }
++}
++
+ struct Completion {
+     outcome: Outcome,
+     record: Option<Pass>,
++    bounded_pass: Option<BoundedPass>,
+     upper_bound: UpperBound,
+     // This frame's own passing move, not a capture farther down its line.
+     won_by_capture: bool,
+@@ -349,6 +390,7 @@ impl Completion {
+         Self {
+             outcome,
+             record,
++            bounded_pass: None,
+             upper_bound: UpperBound::default(),
+             won_by_capture: false,
+         }
+@@ -381,6 +423,7 @@ struct Frame {
+     has_repeat_on_stack: bool,
+     has_key_overlap_on_stack: bool,
+     passing_children: Option<Pass>,
++    bounded_children: BoundedPass,
+     // The table's witness follows recorded heights, not the current replay.
+     record_move: Option<Move>,
+     record_escaped: bool,
+@@ -475,6 +518,14 @@ impl Frame {
+         if returns_above { pass } else { None }
+     }
+ 
++    fn bounded_pass(&self, table: &mut LowerBoundTable, depth: u32) -> BoundedPass {
++        let mut pass = self.bounded_children;
++        pass.guarantee = pass.guarantee.plus_one();
++        pass.unrecordable |= self.has_repeat_on_stack;
++        pass.register(table, depth, self.key, self.game.position());
++        pass
++    }
++
+     fn reusable_child(&self, lookup: Lookup, room: u32, back_edge_enabled: bool) -> Option<u32> {
+         lookup.remaining_plies().filter(|&plies| {
+             !self.has_repeat_on_stack
+@@ -624,29 +675,42 @@ impl Frame {
+     }
+ }
+ 
++#[derive(Clone, Copy, PartialEq, Eq)]
++enum Ancestor {
++    New,
++    Return(u32),
++    Collision,
++}
++
+ // The referee counts repetitions by key; a collision is not a return.
+-fn return_pass(stack: &[Frame], child: &Game, max_ply: u32) -> Option<Pass> {
+-    if child.status() != GameStatus::Ongoing || stack.len() as u32 >= max_ply {
+-        return None;
+-    }
+-    let position = child.position();
++fn ancestor(stack: &[Frame], position: &Position) -> Ancestor {
+     let key = search_key(position);
+-    let mut target = None;
++    let mut target = Ancestor::New;
+     for (depth, frame) in stack
+         .iter()
+         .enumerate()
+         .filter(|(_, frame)| frame.key == key)
+     {
+         if frame.game.position() != position {
+-            return None;
++            return Ancestor::Collision;
+         }
+-        if target.is_none() {
+-            target = Some(depth as u32);
++        if target == Ancestor::New {
++            target = Ancestor::Return(depth as u32);
+         }
+     }
++    target
++}
++
++fn return_pass(stack: &[Frame], child: &Game, max_ply: u32) -> Option<Pass> {
++    if child.status() != GameStatus::Ongoing || stack.len() as u32 >= max_ply {
++        return None;
++    }
++    let Ancestor::Return(depth) = ancestor(stack, child.position()) else {
++        return None;
++    };
+     Some(Pass {
+         remaining_plies: 1,
+-        min_return_depth: Some(target?),
++        min_return_depth: Some(depth),
+     })
+ }
+ 
+@@ -739,6 +803,7 @@ impl Tree {
+             has_repeat_on_stack: false,
+             has_key_overlap_on_stack: false,
+             passing_children: Some(Pass::closed(0)),
++            bounded_children: BoundedPass::new(Guarantee::Unbounded),
+             record_move: None,
+             record_escaped: false,
+             upper_bound: UpperBound::default(),
+@@ -927,8 +992,22 @@ impl Tree {
+     }
+ }
+ 
+-pub(super) fn verify(
+-    reuse: &mut ReuseTable,
++pub(super) struct VerifyTables<'a> {
++    pub(super) reuse: &'a mut ReuseTable,
++    pub(super) lower_bound: Option<&'a mut LowerBoundTable>,
++}
++
++impl<'a> From<&'a mut ReuseTable> for VerifyTables<'a> {
++    fn from(reuse: &'a mut ReuseTable) -> Self {
++        Self {
++            reuse,
++            lower_bound: None,
++        }
++    }
++}
++
++pub(super) fn verify<'a>(
++    tables: impl Into<VerifyTables<'a>>,
+     request: VerifyRequest<'_>,
+     work: &mut Work<'_, '_, '_>,
+     advice: &mut dyn Advice,
+@@ -937,9 +1016,10 @@ pub(super) fn verify(
+         return Verification::Incomplete(Failure::new(reason, request.game.position()));
+     }
+     let started = work.clock.elapsed();
+-    reuse.clear();
++    let tables = tables.into();
++    tables.reuse.clear();
+     let prior_research = work.stats.research_duration;
+-    let result = verify_tree(reuse, request, work, advice);
++    let result = verify_tree(tables, request, work, advice);
+     let research_duration = work.stats.research_duration - prior_research;
+     work.stats.verify_duration += work
+         .clock
+@@ -950,8 +1030,8 @@ pub(super) fn verify(
+ }
+ 
+ // Traverses the proof or disproof using the records belonging to this verification.
+-fn verify_tree(
+-    reuse: &mut ReuseTable,
++fn verify_tree<'a>(
++    tables: impl Into<VerifyTables<'a>>,
+     request: VerifyRequest<'_>,
+     work: &mut Work<'_, '_, '_>,
+     advice: &mut dyn Advice,
+@@ -967,8 +1047,11 @@ fn verify_tree(
+         root_witness,
+         disproof_line,
+     } = request;
++    let VerifyTables { reuse, lower_bound } = tables.into();
+     let proof = claim.advice_claim() == Claim::Proof;
+     let bounded_disproof = claim == VerifyClaim::BoundedDisproof;
++    let mut lower_bound =
++        lower_bound.filter(|_| bounded_disproof && back_edge_enabled(game, claim.advice_claim()));
+     let disproof_line = disproof_line.filter(|_| bounded_disproof);
+     let reuse_enabled = !bounded_disproof && reuse.can_record() && reuse_enabled(game);
+     let back_edge_enabled = !bounded_disproof && back_edge_enabled(game, claim.advice_claim());
+@@ -1014,6 +1097,11 @@ fn verify_tree(
+                 work.stats.verifier_positions += 1;
+                 let mut verdict = root.finish(work);
+                 verdict.record(root.asserted, work);
++                if matches!(verdict, Outcome::Passed)
++                    && let Some(table) = lower_bound.as_deref_mut()
++                {
++                    root.bounded_pass(table, 0);
++                }
+                 verdict
+             }
+             Err(reason) => Outcome::incomplete(root.game.position(), reason),
+@@ -1053,6 +1141,13 @@ fn verify_tree(
+                     }
+                     frame.observe_passed_child(child.record);
+                 }
++                if let Some(pass) = child.bounded_pass {
++                    if frame.one_suffices {
++                        frame.bounded_children = pass;
++                    } else {
++                        frame.bounded_children.include(pass);
++                    }
++                }
+                 if proof {
+                     let height = child.upper_bound.height + 1;
+                     if (height, escaped) > (frame.upper_bound.height, frame.upper_bound_escaped) {
+@@ -1077,9 +1172,17 @@ fn verify_tree(
+             } else {
+                 None
+             };
++            let bounded_pass = if matches!(verdict, Outcome::Passed) {
++                lower_bound
++                    .as_deref_mut()
++                    .map(|table| frame.bounded_pass(table, ply - 1))
++            } else {
++                None
++            };
+             completed = Some(Completion {
+                 outcome: verdict,
+                 record: pass,
++                bounded_pass,
+                 upper_bound: std::mem::take(&mut frame.upper_bound),
+                 won_by_capture,
+             });
+@@ -1117,6 +1220,13 @@ fn verify_tree(
+             &child,
+             tree.max_ply,
+         );
++        // Under R1 the referee's repetition key is the search key, and this path
++        // starts at the first recorded position.
++        let bounded_ancestor = if repeat && lower_bound.is_some() {
++            ancestor(&stack, child.position())
++        } else {
++            Ancestor::New
++        };
+         let frame = stack
+             .last_mut()
+             .expect("the parent frame is still on the stack");
+@@ -1139,6 +1249,35 @@ fn verify_tree(
+         };
+         let asserted = (!frame.one_suffices && frame.asserted)
+             || matches!(stage, Stage::Capture | Stage::Known | Stage::Research);
++        let prefix = frame
++            .line_prefix
++            .filter(|_| frame.one_suffices || frame.selected_line_move == Some(mv));
++        let repeated_path = frame.has_repeat_on_stack || bounded_ancestor != Ancestor::New;
++        let mut bounded_pass = None;
++        // The referee's result and the ply cutoff both take precedence.
++        if leaf.is_none()
++            && let Some(table) = lower_bound.as_deref_mut()
++        {
++            if let Ancestor::Return(depth) = bounded_ancestor {
++                table.probe.back_edges += 1;
++                bounded_pass = Some(BoundedPass {
++                    min_return_depth: Some(depth),
++                    unrecordable: frame.has_repeat_on_stack,
++                    ..BoundedPass::new(Guarantee::Unbounded)
++                });
++            } else if !repeated_path
++                && prefix.is_none()
++                && let Some(guarantee) = table.lookup(search_key(child.position()), child.position())
++                && guarantee >= Guarantee::Finite((max_ply - ply) as u16)
++            {
++                table.probe.hits += 1;
++                work.stats.reuses += 1;
++                bounded_pass = Some(BoundedPass::new(guarantee));
++            }
++            if bounded_pass.is_some() {
++                leaf = Some(Outcome::Passed);
++            }
++        }
+         if leaf.is_none() && frame.one_suffices && stage == Stage::Direct {
+             if !proof && !tree.has_attack(&child) {
+                 leaf = Some(Outcome::Passed);
+@@ -1147,9 +1286,6 @@ fn verify_tree(
+                 continue;
+             }
+         }
+-        let prefix = frame
+-            .line_prefix
+-            .filter(|_| frame.one_suffices || frame.selected_line_move == Some(mv));
+         if let Some(prefix) = prefix {
+             disproof_moves.truncate(prefix);
+             disproof_moves.push(mv);
+@@ -1161,7 +1297,29 @@ fn verify_tree(
+             verdict.record(asserted, work);
+             let pass = (reuse_enabled && matches!(verdict, Outcome::Passed) && !repeat)
+                 .then(|| Pass::closed(u32::from(child.status() == GameStatus::Ongoing)));
+-            completed = Some(Completion::new(verdict, pass));
++            if bounded_pass.is_none()
++                && matches!(verdict, Outcome::Passed)
++                && let Some(table) = lower_bound.as_deref_mut()
++            {
++                let ongoing = child.status() == GameStatus::Ongoing;
++                let guarantee = if ongoing && ply == max_ply {
++                    Guarantee::Finite(0)
++                } else {
++                    Guarantee::Unbounded
++                };
++                let pass = BoundedPass {
++                    unrecordable: repeated_path,
++                    ..BoundedPass::new(guarantee)
++                };
++                // A lookup requires an ongoing child with at least one ply remaining.
++                if ongoing && ply < max_ply {
++                    pass.register(table, ply, search_key(child.position()), child.position());
++                }
++                bounded_pass = Some(pass);
++            }
++            let mut completion = Completion::new(verdict, pass);
++            completion.bounded_pass = bounded_pass;
++            completed = Some(completion);
+         } else {
+             let lookup = if reuse_enabled && !(back_edge_enabled && repeat) {
+                 reuse.lookup(search_key(child.position()), child.position())
+@@ -1193,7 +1351,7 @@ fn verify_tree(
+                 prefix.map(|prefix| prefix + 1),
+             );
+             next.select_disproof_line_move(disproof_line, &disproof_moves, max_ply, advice);
+-            next.inherit_path(frame, lookup, reuse_enabled && repeat);
++            next.inherit_path(frame, lookup, (reuse_enabled && repeat) || repeated_path);
+             stack.push(next);
+         }
+     };
+diff --git a/crates/minase/src/search/mate/verifier/tests.rs b/crates/minase/src/search/mate/verifier/tests.rs
+index e4189ac5..941cf030 100644
+--- a/crates/minase/src/search/mate/verifier/tests.rs
++++ b/crates/minase/src/search/mate/verifier/tests.rs
+@@ -3752,6 +3752,125 @@ fn article_31_verifier_registers_the_closed_cycle_but_not_the_frame_just_below_i
+     assert!(matches!(record_at(&table, &a), Lookup::Match { .. }));
+ }
+ 
++#[test]
++fn bounded_disproof_closes_a_cycle_but_only_records_at_its_start() {
++    let root = game(CHECK_CYCLE_WITH_ENTRY, "L0,P0,R1,E1,E2");
++    let cycle_start = played(root.clone(), &["3d1d"]);
++    let inside_cycle = played(cycle_start.clone(), &["1a2a"]);
++    let mut table = LowerBoundTable::with_face_records(32).unwrap();
++    let stop = AtomicBool::new(false);
++    let mut work = ledger(&stop, 2_000);
++    verify(
++        VerifyTables {
++            reuse: &mut ReuseTable::default(),
++            lower_bound: Some(&mut table),
++        },
++        bounded_request(&root, Color::Black, VerifyClaim::BoundedDisproof, 7),
++        &mut work,
++        &mut Script(CYCLE_REPLIES, Claim::Disproof),
++    );
++
++    assert!(table.probe.back_edges > 0);
++    assert_eq!(
++        table.lookup(search_key(inside_cycle.position()), inside_cycle.position()),
++        None
++    );
++    assert!(
++        table.lookup(search_key(cycle_start.position()), cycle_start.position())
++            .is_some_and(|guarantee| guarantee >= Guarantee::Finite(6))
++    );
++}
++
++#[test]
++fn bounded_disproof_reuses_an_equal_guarantee_but_not_one_ply_less() {
++    let before_check = game(CHECK_CYCLE, "L0,P0,R1,E1,E2");
++    let checked = played(before_check, &["2d1d"]);
++    let root = Game::from_position(checked.rules(), checked.position().clone());
++    let reply = mv(&root, "1a2a");
++    let child = played(root.clone(), &["1a2a"]);
++    assert!(!checking_moves(&child).is_empty());
++
++    for (guarantee, expected_reuses, record_line) in [(0, 0, false), (1, 1, false), (1, 0, true)] {
++        let mut table = LowerBoundTable::with_face_records(32).unwrap();
++        table.insert(
++            search_key(child.position()),
++            child.position(),
++            Guarantee::Finite(guarantee),
++        );
++        let stop = AtomicBool::new(false);
++        let mut work = ledger(&stop, 100);
++        let result = verify(
++            VerifyTables {
++                reuse: &mut ReuseTable::default(),
++                lower_bound: Some(&mut table),
++            },
++            VerifyRequest {
++                disproof_line: record_line.then_some(DisproofLine {
++                    root_attacker_move: None,
++                    upper_bound_line: None,
++                }),
++                ..bounded_request(&root, Color::Black, VerifyClaim::BoundedDisproof, 2)
++            },
++            &mut work,
++            &mut Script(CYCLE_REPLIES, Claim::Disproof),
++        );
++        assert_eq!(passed(&result).root_move, Some(reply));
++        assert_eq!(
++            work.stats.reuses(),
++            expected_reuses,
++            "guarantee {guarantee}, line {record_line}"
++        );
++        let replies = [reply];
++        assert_eq!(
++            passed(&result).disproof_line,
++            if record_line { &replies[..] } else { &[] }
++        );
++    }
++}
++
++#[test]
++fn bounded_disproof_does_not_record_cutoff_or_adjudicated_leaves() {
++    let checked = played(game(CHECK_CYCLE, "L0,P0,R1,E1,E2"), &["2d1d"]);
++    let cutoff_root = Game::from_position(checked.rules(), checked.position().clone());
++    let terminal_root = game(
++        "11k/11R/12/12/12/12/12/12/12/12/12/K11 w - 1",
++        "L0,P0,R1,E0,E1",
++    );
++    let stop = AtomicBool::new(false);
++    let results = [
++        (cutoff_root, "1a2a", 1, true),
++        (terminal_root, "1a1b", 2, false),
++    ]
++    .map(|(root, text, max_ply, ongoing)| {
++        let reply = mv(&root, text);
++        let mut child = root.clone();
++        assert_eq!(child.play(reply).unwrap() == GameStatus::Ongoing, ongoing);
++        let mut table = LowerBoundTable::with_face_records(1).unwrap();
++        let result = verify(
++            VerifyTables {
++                reuse: &mut ReuseTable::default(),
++                lower_bound: Some(&mut table),
++            },
++            VerifyRequest {
++                root_witness: Some(reply),
++                ..bounded_request(&root, Color::Black, VerifyClaim::BoundedDisproof, max_ply)
++            },
++            &mut ledger(&stop, 8),
++            &mut Script(&[], Claim::Disproof),
++        );
++        assert_eq!(passed(&result).root_move, Some(reply));
++
++        (
++            table.lookup(search_key(child.position()), child.position()),
++            table.probe.passed_frames,
++            table.probe.registered,
++            table.probe.skip_depth0,
++        )
++    });
++    // Only the root passed as a frame; it is itself excluded by the depth-zero rule.
++    assert_eq!(results, [(None, 1, 0, 1), (None, 1, 0, 1)]);
++}
++
+ #[test]
+ fn a_closed_disproof_that_cannot_be_recorded_supplies_no_record_to_its_parent() {
+     let root = game(CHECK_CYCLE, "L0,P0,R1,E1,E2");

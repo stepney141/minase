@@ -2,13 +2,13 @@
 
 ## ステータス
 
-承認済み。決定日は2026年12月11日。
+置き換え済み。決定日は2026年12月11日。[開始局面からの着手履歴を持たない反復規則R1の不詰の検証では、上限の有無によらず現在の経路上の局面へ戻る着手を閉じ、上限つきの検証では確かめた下界を2世代の下界表に記録して再利用する](../close-back-edges-in-r1-root-only-disproof-verification-and-reuse-verified-lower-bounds-in-bounded-verification.md)によって置き換えられた。
 
 ## コンテキスト
 
-反復規則`R1`（同一局面4回目の出現で継続攻撃側の負けまたは引き分け、[chu-shogi.md](../rules/chu-shogi.md)第31条）の下で、攻め方が王手で同じ局面へ戻れる経路を複数持つ不詰の問題では、有限の反証木を4回目の出現まで毎回たどる検証器は周回の組合せを反復再生する。
-また、そうした枝をたどる際に探索経路上に積む局面の処理単位（枠）は経路上で反復キーが重複する「既出の枠」となるため、反復の裁定が起きない範囲に限った部分木の再利用（[検証器と再利用のADR](archive/verify-mate-trees-in-height-order-with-single-node-research-and-r1-subtree-reuse.md)）もその下では働かない。
-実際に、[詰み探索の改良の設計書](../plans/archived/mate-search-dfpn-improvements.md)のフェーズ4採用後の測定（重複を除いた作品集144問、制限時間5分の条件B）では、探索核が不詰を返した問題`sm06`が既出の枠による登録拒否8,868万件・再利用拒否7,253万件を起こし、1億4,786万局面を検証しても5分で終わらず唯一の未解決問題として残った（[フェーズ4の測定記録](../measurements/mate-search-dfpn-improvements/mate-search-dfpn-improvements-phase4.md)）。
+反復規則`R1`（同一局面4回目の出現で継続攻撃側の負けまたは引き分け、[chu-shogi.md](../../rules/chu-shogi.md)第31条）の下で、攻め方が王手で同じ局面へ戻れる経路を複数持つ不詰の問題では、有限の反証木を4回目の出現まで毎回たどる検証器は周回の組合せを反復再生する。
+また、そうした枝をたどる際に探索経路上に積む局面の処理単位（枠）は経路上で反復キーが重複する「既出の枠」となるため、反復の裁定が起きない範囲に限った部分木の再利用（[検証器と再利用のADR](verify-mate-trees-in-height-order-with-single-node-research-and-r1-subtree-reuse.md)）もその下では働かない。
+実際に、[詰み探索の改良の設計書](../../plans/archived/mate-search-dfpn-improvements.md)のフェーズ4採用後の測定（重複を除いた作品集144問、制限時間5分の条件B）では、探索核が不詰を返した問題`sm06`が既出の枠による登録拒否8,868万件・再利用拒否7,253万件を起こし、1億4,786万局面を検証しても5分で終わらず唯一の未解決問題として残った（[フェーズ4の測定記録](../../measurements/mate-search-dfpn-improvements/mate-search-dfpn-improvements-phase4.md)）。
 同設計書では、検証の原則を「有限の木の全葉再生」からどこまで広げれば、偽の不詰を一切許さずに閉路を含む反証を検証できるかを決める必要があった。
 
 ## 決定
@@ -34,5 +34,5 @@
 
 ## 結果
 
-フェーズ5の変更により、フェーズ4で5分時間切れだった`sm06`は制限時間5分の条件Bにおいて0.687秒（検証器訪問局面数6,561）で不詰と確定した。重複を除いた作品集144問もすべて結論が確定し（詰み123問、不詰21問、不明0問）、不詰21問の最大所要時間は8.61秒となった（[フェーズ5の測定記録](../measurements/mate-search-dfpn-improvements/mate-search-dfpn-improvements-phase5.md)、[最終測定記録](../measurements/mate-search-dfpn-improvements/mate-search-dfpn-improvements-final.md)）。
+フェーズ5の変更により、フェーズ4で5分時間切れだった`sm06`は制限時間5分の条件Bにおいて0.687秒（検証器訪問局面数6,561）で不詰と確定した。重複を除いた作品集144問もすべて結論が確定し（詰み123問、不詰21問、不明0問）、不詰21問の最大所要時間は8.61秒となった（[フェーズ5の測定記録](../../measurements/mate-search-dfpn-improvements/mate-search-dfpn-improvements-phase5.md)、[最終測定記録](../../measurements/mate-search-dfpn-improvements/mate-search-dfpn-improvements-final.md)）。
 また、200万訪問上限の条件A（重複を含む作品集150問）でも検証未完了だった不詰5問がすべて確定して147問確定（残る3問は初回の探索核が訪問上限に達したもの）となり、小さな局面群での独立した参照探索との照合および全測定条件（作品集と固定局面集338局面の条件A〜D）で矛盾と誤判定は0件だった。

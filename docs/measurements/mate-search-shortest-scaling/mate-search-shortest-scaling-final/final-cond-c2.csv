@@ -1,0 +1,339 @@
+id,rules,hash_mib,error,verified,core,verification,reason,visits,nodes,research_nodes,verifier_positions,store_failures,researches,contradictions,reuses,core_us,verify_us,research_us,total_us,research_node_ratio,wall_us,answer_len,replay_verified,final_win_reason,trailing_escape_violation,max_rss_kib,shortest_status,shortest_plies,line_status,shortest_reason,exists_plies,exists_visits,exists_us,shortest_visits,shortest_us,main_line_visits,main_line_us,moves
+reg_01_unanswered_check_capture_e1,"L0,P0,R1,E1,E2",256,,mate,mate,passed,none,21,8,1,13,0,1,0,0,26,334,0,407,0.125000,57367,3,true,royal-capture,false,,exact,3,restored,,3,9,10494,17,10790,21,10838,2c1c 1a2b 3b2b
+reg_02_defender_captures_attacker_royal,"L0,P0,R1,E2",256,,nomate,nomate,passed,none,4,2,0,2,0,0,0,0,20,25,0,52,0.000000,108640,0,false,,false,,,,,,,,,,,,,
+reg_03_attacker_two_royals_prince_survives,"L0,P0,R1,E1,E2",256,,mate,mate,passed,none,68,9,2,59,0,2,0,0,29,304,4,398,0.222222,28616,3,true,royal-capture,false,,exact,3,restored,,3,55,9387,64,9609,68,9673,2c1c 12l11l 1c1a
+reg_04_lion_two_stage_capture,"L0,P0,R1,E1,E2",256,,mate,mate,passed,none,2,1,0,1,0,0,0,0,3,23,0,33,0.000000,29917,1,true,royal-capture,false,,exact,1,restored,,1,2,9277,2,9278,2,9279,5e5d
+reg_05_l0_unsupported_lion_bare_king_reject,"L0,P0,R1,E3",256,,unknown,nomate,rejected,approx_immediate_win,4,3,0,1,0,0,0,0,19,17,0,45,0.000000,49763,0,false,,false,,,,,,,,,,,,,
+reg_06_l1_senjishi_forbids_lion_capture_nomate,"L1,P0,R1,E3",256,,nomate,nomate,passed,none,2,1,0,1,0,0,0,0,10,5,0,21,0.000000,51014,0,false,,false,,,,,,,,,,,,,
+reg_07_defender_promotes_prince_two_royals,"L0,P0,R1,E1,E2",256,,nomate,nomate,passed,none,9,5,0,4,0,0,0,0,20,28,0,57,0.000000,49610,0,false,,false,,,,,,,,,,,,,
+reg_08_stalemate_win_art23,"L0,P0,R1,E1,E2",256,,mate,mate,passed,none,3,2,0,1,0,0,0,0,13,12,0,36,0.000000,49063,1,true,stalemate,false,,exact,1,restored,,1,3,9327,3,9329,3,9331,4c3c
+reg_09_no_checking_moves_nomate,"L0,P0,R1,E1,E2",256,,nomate,nomate,passed,none,2,1,0,1,0,0,0,0,6,5,0,14,0.000000,29135,0,false,,false,,,,,,,,,,,,,
+reg_10_nonchecking_mate_excluded,"L0,P0,R1,E2",256,,nomate,nomate,passed,none,40,20,3,20,0,1,0,0,25,39,2,73,0.150000,47950,0,false,,false,,,,,,,,,,,,,
+reg_11_even_length_e0_mate,"L0,P0,R1,E0,E1",256,,mate,mate,passed,none,22,8,1,14,0,1,0,0,18,326,0,396,0.125000,47695,3,true,royal-capture,false,,exact,3,restored,,3,8,9297,17,9586,22,9640,2c1c 1a1b 1c1b
+reg_12_e0_immediate_win_rejects_disproof,"L0,P0,R1,E0",256,,unknown,nomate,rejected,approx_immediate_win,4,3,0,1,0,0,0,0,17,14,0,38,0.000000,49141,0,false,,false,,,,,,,,,,,,,
+reg_13_e0_bare_king_capture_draw_nomate,"L0,P0,R1,E0",256,,nomate,nomate,passed,none,7,4,1,3,0,1,0,0,14,20,0,42,0.250000,49614,0,false,,false,,,,,,,,,,,,,
+reg_14_r2_history_forbids_defender_escape_mate,"L0,P0,R2,E1,E2",256,,mate,mate,passed,none,49,17,1,32,0,1,0,0,34,97,0,149,0.058824,50150,3,true,royal-capture,false,,exact,3,restored,,5,21,9397,45,9436,49,9446,2c2a 1a2b 1c2b
+reg_15_r1_repetition_rejects_disproof,"L0,P0,R1,E2",256,,unknown,nomate,rejected,approx_repetition,2,1,0,1,0,0,0,0,9,16,0,30,0.000000,51193,0,false,,false,,,,,,,,,,,,,
+reg_16_r3_repetition_rejects_disproof,"L0,P0,R3,E2",256,,unknown,nomate,rejected,approx_repetition,2,1,0,1,0,0,0,0,10,14,0,32,0.000000,49463,0,false,,false,,,,,,,,,,,,,
+reg_17_r2_history_removes_only_check_nomate,"L0,P0,R2,E2",256,,nomate,nomate,passed,none,2,1,0,1,0,0,0,0,9,6,0,21,0.000000,48112,0,false,,false,,,,,,,,,,,,,
+reg_18_p2_r1_deferred_promotion_rights_mate,"L0,P2,R1,E1,E2",256,,mate,mate,passed,none,29,12,3,17,0,3,0,0,23,100,1,139,0.250000,48680,3,true,royal-capture,false,,exact,3,restored,,3,9,9715,25,9778,29,9789,2b2a+ 1a2b 2c2b
+sp_0018_d1,"L0,P0,R1,E0",256,,mate,mate,passed,none,6,5,0,1,0,0,0,0,239,44,0,298,0.000000,49394,1,true,mate,false,,exact,1,restored,,1,6,9740,6,9742,6,9745,11j5d
+sp_0019_d3,"L0,P0,R1,E0",256,,mate,mate,passed,none,1365,1193,11,172,0,11,0,0,3340,762,24,4140,0.009220,60070,3,true,mate,false,,exact,3,restored,,9,520,11306,1361,13369,1365,13407,12d6j 6g5h 11j5d
+sp_0020_d5,"L0,P0,R1,E0",256,,mate,mate,passed,none,27925,14231,2286,13694,0,2159,0,37,32181,29602,5370,67175,0.160635,101713,9,true,mate,false,,exact,9,restored,,25,1714,15134,27787,75903,27925,76612,12i12b 6h6g 11j6e 6g5f 12b5i 5f6e 4k8g 6e6f 11h11k
+sp_0021_d11,"L0,P0,R1,E0",256,,mate,mate,passed,none,200000,167134,0,32866,0,0,0,1198,473104,116639,0,589759,0.000000,623116,15,true,mate,false,,upper_bound,15,upper_bound,node_budget,57,24439,80496,,,,,12k5k 7i8j 12i8e 8j7j 11j7f 7j6i 8e8k 6i6h 7f7i 6h6g 8k9j 6g6f 9j6g 6f6g 5k5g
+sp_0022_d1,"L0,P0,R1,E0",256,,mate,mate,passed,none,159,21,0,138,0,0,0,0,167,432,0,618,0.000000,27092,1,true,mate,false,,exact,1,restored,,3,148,9736,159,9844,159,9851,5i5k
+sp_0023_d3,"L0,P0,R1,E0",256,,mate,mate,passed,none,567,109,17,458,0,17,0,0,607,1649,122,2399,0.155963,28632,3,true,mate,false,,exact,3,restored,,5,317,10374,563,11561,567,11626,5h2k 4k4l 5i5k
+sp_0024_d5,"L0,P0,R1,E0",256,,mate,mate,passed,none,1202,253,44,949,0,44,0,0,1374,3714,323,5432,0.173913,37104,5,true,mate,false,,exact,5,restored,,7,467,10942,1054,14067,1202,14654,6g5h 3j4k 5h2k 4k4l 5i5k
+sp_0025_d11,"L0,P0,R1,E0",256,,mate,mate,passed,none,55765,15415,2754,40350,0,1334,0,0,64133,148565,14205,226937,0.178657,261218,13,true,mate,false,,exact,13,restored,,29,6518,35970,53139,226829,55765,236167,7f6f 3e5g 6f5g 4i4h 5l5i 3i3j 5g6g 4h5h 6g5h 3j4k 5h2k 4k4l 5i5k
+sp_0026_d1,"L0,P0,R1,E0",256,,mate,mate,passed,none,6,5,0,1,0,0,0,0,83,56,0,166,0.000000,27748,1,true,mate,false,,exact,1,restored,,1,6,10642,6,10643,6,10652,6d8c
+sp_0027_d3,"L0,P0,R1,E0",256,,mate,mate,passed,none,214,59,8,155,0,8,0,0,288,574,48,929,0.135593,37388,3,true,mate,false,,exact,3,restored,,3,174,9841,207,10060,214,10163,4c6d 7b8a 6d8c
+sp_0028_d5,"L0,P0,R1,E0",256,,mate,mate,passed,none,668,198,22,470,0,22,0,0,886,1557,145,2608,0.111111,29002,5,true,mate,false,,exact,5,restored,,5,360,10424,497,11290,668,11831,6d4c 6a7b 4c6d 7b8a 6d8c
+sp_0029_d11,"L0,P0,R1,E0",256,,nomate,nomate,passed,none,87,58,16,29,0,7,0,0,240,234,83,567,0.275862,27356,0,false,,false,,,,,,,,,,,,,
+sp_0030_d1,"L0,P0,R1,E0",256,,mate,mate,passed,none,3,2,0,1,0,0,0,0,34,39,0,87,0.000000,27040,1,true,mate,false,,exact,1,restored,,1,3,9300,3,9301,3,9305,10e11d
+sp_0031_d3,"L0,P0,R1,E0",256,,mate,mate,passed,none,803,236,5,567,0,5,0,0,1094,1496,21,2631,0.021186,29565,3,true,mate,false,,exact,3,restored,,9,419,11054,799,12297,803,12345,9b10a 12c11d 9c10c
+sp_0032_d5,"L0,P0,R1,E0",256,,mate,mate,passed,none,2944,847,108,2097,0,108,0,0,3278,6044,520,9862,0.127509,40215,5,true,mate,false,,exact,5,restored,,11,964,12940,2862,19489,2944,19776,8a9b 11d12c 9b10a 12c11d 9c10c
+sp_0033_d11,"L0,P0,R1,E0",256,,mate,mate,passed,none,37963,16210,1937,21753,0,1907,0,20,62922,74163,10083,147197,0.119494,183766,9,true,mate,false,,exact,9,restored,,27,4998,29177,36917,153398,37963,156486,7e8f 10d11d 7b8a 11d10e 10a6e 10e11f 8f8i 10f10g 8i8f
+sp_0034_d1,"L0,P0,R1,E0",256,,mate,mate,passed,none,3,2,0,1,0,0,0,0,216,38,0,266,0.000000,32982,1,true,mate,false,,exact,1,restored,,1,3,9913,3,9915,3,9918,3i3j
+sp_0035_d3,"L0,P0,R1,E0",256,,mate,mate,passed,none,77,22,7,55,0,7,0,0,69,186,23,291,0.318182,28542,3,true,mate,false,,exact,3,restored,,3,43,9403,72,9505,77,9546,5l3l 2k3l 3i3j
+sp_0036_d5,"L0,P0,R1,E0",256,,mate,mate,passed,none,348,122,25,226,0,25,0,0,245,567,89,916,0.204918,28367,5,true,mate,false,,exact,5,restored,,5,148,9585,301,10027,348,10164,5g5l 3k3l 5l3l 2k3l 3i3j
+sp_0037_d11,"L0,P0,R1,E0",256,,nomate,nomate,passed,none,154,104,0,50,0,0,0,0,344,342,0,695,0.000000,27869,0,false,,false,,,,,,,,,,,,,
+sp_0038_d1,"L0,P0,R1,E0",256,,mate,mate,passed,none,143,7,0,136,0,0,0,0,83,460,0,563,0.000000,28408,1,true,mate,false,,exact,1,restored,,3,139,9755,143,9818,143,9826,9i9j
+sp_0039_d3,"L0,P0,R1,E0",256,,mate,mate,passed,none,226,61,11,165,0,11,0,0,342,735,72,1171,0.180328,28994,3,true,mate,false,,exact,3,restored,,3,176,9985,221,10340,226,10416,8h10j 8k7l 10j9k
+sp_0040_d5,"L0,P0,R1,E0",256,,mate,mate,passed,none,4320,1837,44,2483,0,44,0,1,10067,8602,298,18988,0.023952,53463,5,true,mate,false,,exact,5,restored,,13,1711,16421,4184,27743,4320,28255,7i6j5k 7j6k 5k6k 8k9l 8h10j
+sp_0041_d11,"L0,P0,R1,E0",256,,nomate,nomate,passed,none,139,107,0,32,0,0,0,8,530,234,0,774,0.000000,29407,0,false,,false,,,,,,,,,,,,,
+sp_0042_d1,"L0,P0,R1,E0",256,,mate,mate,passed,none,3,2,0,1,0,0,0,0,40,44,0,97,0.000000,27499,1,true,mate,false,,exact,1,restored,,1,3,9330,3,9331,3,9335,6d8f
+sp_0043_d3,"L0,P0,R1,E0",256,,mate,mate,passed,none,131,60,9,71,0,9,0,0,189,274,37,517,0.150000,31048,3,true,mate,false,,exact,3,restored,,3,89,9743,126,9884,131,9935,8b6d 3f8f 6d8f
+sp_0044_d5,"L0,P0,R1,E0",256,,mate,mate,passed,none,487,201,52,286,0,52,0,0,471,903,218,1611,0.258706,40273,5,true,mate,false,,exact,5,restored,,5,147,9782,412,10689,487,10932,8j9j 9h10h 8b6d 3f8f 6d8f
+sp_0045_d11,"L0,P0,R1,E0",256,,nomate,nomate,passed,none,62176,23039,18830,39137,0,5131,0,55,11541,85690,44124,141363,0.817310,172164,0,false,,false,,,,,,,,,,,,,
+sp_0046_d1,"L0,P0,R1,E0",256,,mate,mate,passed,none,26,25,0,1,0,0,0,0,134,36,0,185,0.000000,29384,1,true,mate,false,,exact,1,restored,,1,26,9418,26,9420,26,9425,4c2e
+sp_0047_d3,"L0,P0,R1,E0",256,,mate,mate,passed,none,172,65,15,107,0,15,0,0,233,454,63,769,0.230769,27249,3,true,mate,false,,exact,3,restored,,3,102,9664,163,9936,172,10002,1j1d 1c1d 4c2e
+sp_0048_d5,"L0,P0,R1,E0",256,,mate,mate,passed,none,950,382,122,568,0,122,0,0,1223,2422,596,4260,0.319372,40226,5,true,mate,false,,exact,5,restored,,5,235,10093,826,12972,950,13476,5a4a 2b1c 4a3a2a 1c2d 2a2b
+sp_0049_d11,"L0,P0,R1,E0",256,,mate,mate,passed,none,11572,7507,180,4065,0,168,0,42,22246,12902,675,35848,0.023978,70116,11,true,mate,false,,exact,11,restored,,19,2967,18529,10787,42747,11572,45077,6b5b4c 3b4c 5d4c 2a2b 4c2e 2b3b 7e7f 3b4b 7f4c 4b5a 4c5b
+sp_0050_d1,"L0,P0,R1,E0",256,,mate,mate,passed,none,9,8,0,1,0,0,0,0,51,44,0,110,0.000000,27834,1,true,mate,false,,exact,1,restored,,1,9,9378,9,9380,9,9384,12b10b
+sp_0051_d3,"L0,P0,R1,E0",256,,mate,mate,passed,none,414,168,27,246,0,27,0,0,449,758,98,1325,0.160714,30839,5,true,mate,false,,exact,5,restored,,5,175,9849,332,10349,414,10620,12b10b 12k11l 9j7l 10k9l 7l9l
+sp_0052_d5,"L0,P0,R1,E0",256,,mate,mate,passed,none,962,345,46,617,0,46,0,0,919,1807,170,2918,0.133333,41512,7,true,mate,false,,exact,7,restored,,7,342,10181,744,11495,962,12159,12b10b 12k11l 5f9j 10l10k 9j7l 10k9l 7l9l
+sp_0053_d11,"L0,P0,R1,E0",256,,nomate,nomate,passed,none,147,107,0,40,0,0,0,4,360,222,0,592,0.000000,29533,0,false,,false,,,,,,,,,,,,,
+sp_0054_d1,"L0,P0,R1,E0",256,,mate,mate,passed,none,3,2,0,1,0,0,0,0,55,49,0,124,0.000000,29416,1,true,mate,false,,exact,1,restored,,1,3,9462,3,9464,3,9470,4c3c
+sp_0055_d3,"L0,P0,R1,E0",256,,mate,mate,passed,none,222,107,9,115,0,9,0,0,452,501,47,1021,0.084112,29897,3,true,mate,false,,exact,3,restored,,3,181,10052,217,10272,222,10329,3d3c3d 2b3c 4c3c
+sp_0056_d5,"L0,P0,R1,E0",256,,mate,mate,passed,none,1769,592,37,1177,0,37,0,0,2792,3848,206,6869,0.062500,40349,5,true,mate,false,,exact,5,restored,,13,979,13387,1669,16378,1769,16740,3e3d 2c1c 3d3c3d 2b3c 4c3c
+sp_0057_d11,"L0,P0,R1,E0",256,,nomate,nomate,passed,none,11692,3118,1700,8574,0,517,0,50,6617,31497,7255,45380,0.545221,82754,0,false,,false,,,,,,,,,,,,,
+sp_0058_d1,"L0,P0,R1,E0",256,,mate,mate,passed,none,62,61,0,1,0,0,0,0,596,40,0,651,0.000000,27904,1,true,mate,false,,exact,1,restored,,1,62,10633,62,10634,62,10640,10c10b
+sp_0059_d3,"L0,P0,R1,E0",256,,nomate,nomate,passed,none,40,14,0,26,0,0,0,0,246,226,0,480,0.000000,27387,0,false,,false,,,,,,,,,,,,,
+sp_0060_d5,"L0,P0,R1,E0",256,,nomate,nomate,passed,none,40,14,0,26,0,0,0,0,53,240,0,302,0.000000,29971,0,false,,false,,,,,,,,,,,,,
+sp_0061_d11,"L0,P0,R1,E0",256,,nomate,nomate,passed,none,17,9,0,8,0,0,0,0,63,108,0,179,0.000000,30904,0,false,,false,,,,,,,,,,,,,
+sp_0062_d1,"L0,P0,R1,E0",256,,mate,mate,passed,none,596,63,0,533,0,0,0,0,512,1702,0,2236,0.000000,31058,1,true,mate,false,,exact,1,restored,,5,384,10618,596,11478,596,11487,8k7j
+sp_0063_d3,"L0,P0,R1,E0",256,,mate,mate,passed,none,1202,107,13,1095,0,13,0,0,726,3559,105,4418,0.121495,39981,3,true,mate,false,,exact,3,restored,,7,567,11161,1198,13596,1202,13671,8e8k+ 6k6j 8k7j
+sp_0064_d5,"L0,P0,R1,E0",256,,mate,mate,passed,none,2794,392,63,2402,0,63,0,18,2317,8319,486,11148,0.160714,41835,5,true,mate,false,,exact,5,restored,,9,954,12566,2610,19728,2794,20387,9j9l 6l6k 8e8k+ 6k6j 8k7j
+sp_0065_d11,"L0,P0,R1,E0",256,,nomate,nomate,passed,none,1522,1280,0,242,0,0,0,24,8658,3044,0,11713,0.000000,49839,0,false,,false,,,,,,,,,,,,,
+sp_0066_d1,"L0,P0,R1,E0",256,,mate,mate,passed,none,14,13,0,1,0,0,0,0,62,40,0,114,0.000000,28254,1,true,mate,false,,exact,1,restored,,1,14,9350,14,9352,14,9355,4k5k
+sp_0067_d3,"L0,P0,R1,E0",256,,mate,mate,passed,none,89,40,10,49,0,10,0,0,103,206,28,351,0.250000,29067,3,true,mate,false,,exact,3,restored,,3,42,9531,83,9644,89,9689,11d4k 5l6k 4k5k
+sp_0068_d5,"L0,P0,R1,E0",256,,mate,mate,passed,none,260,114,29,146,0,27,0,0,225,473,86,798,0.254386,29233,5,true,mate,false,,exact,5,restored,,5,85,9700,224,10028,260,10191,5j4j 6l5l 11d4k 5l6k 4k5k
+sp_0069_d11,"L0,P0,R1,E0",256,,mate,mate,passed,none,32485,16101,3268,16383,0,1741,0,23,29652,25506,8012,63194,0.202969,101284,15,true,mate,false,,exact,15,restored,,15,2307,14783,31853,70621,32485,72542,10i2i 5l6l 2i3i 6l6k 3i6i 6k6l 6i3l 6l6k 3l5j 6k6l 5j4j 6l5l 11d4k 5l6k 4k5k
+sp_0070_d1,"L0,P0,R1,E0",256,,unknown,unknown,not_started,node_budget,200000,199999,0,0,0,0,0,0,217073,0,0,217079,0.000000,253436,0,false,,false,,,,,,,,,,,,,
+sp_0071_d3,"L0,P0,R1,E0",256,,nomate,nomate,passed,none,191,92,56,99,0,27,0,0,253,166,90,525,0.608696,28429,0,false,,false,,,,,,,,,,,,,
+sp_0072_d5,"L0,P0,R1,E0",256,,nomate,nomate,passed,none,2241,1081,728,1160,0,225,0,11,539,1715,1014,3276,0.673451,37678,0,false,,false,,,,,,,,,,,,,
+sp_0073_d11,"L0,P0,R1,E0",256,,nomate,nomate,passed,none,30,24,0,6,0,0,0,0,71,52,0,130,0.000000,27453,0,false,,false,,,,,,,,,,,,,
+sp_0074_d1,"L0,P0,R1,E0",256,,mate,mate,passed,none,7,6,0,1,0,0,0,0,40,38,0,90,0.000000,27507,1,true,mate,false,,exact,1,restored,,1,7,9310,7,9311,7,9315,3i3k
+sp_0075_d3,"L0,P0,R1,E0",256,,mate,mate,passed,none,769,154,1,615,0,1,0,1,756,1064,4,1839,0.006494,38351,3,true,mate,false,,exact,3,restored,,7,364,10550,765,11342,769,11387,2i1i 1l2l 3i4j
+sp_0076_d5,"L0,P0,R1,E0",256,,nomate,nomate,passed,none,689,587,0,102,0,0,0,2,1247,576,0,1831,0.000000,38617,0,false,,false,,,,,,,,,,,,,
+sp_0077_d11,"L0,P0,R1,E0",256,,nomate,nomate,passed,none,15,9,0,6,0,0,0,0,46,59,0,112,0.000000,30220,0,false,,false,,,,,,,,,,,,,
+sp_0078_d1,"L0,P0,R1,E0",256,,mate,mate,passed,none,5,4,0,1,0,0,0,0,70,44,0,137,0.000000,28620,1,true,mate,false,,exact,1,restored,,1,5,9522,5,9523,5,9529,8d8c
+sp_0079_d3,"L0,P0,R1,E0",256,,mate,mate,passed,none,177,34,5,143,0,5,0,0,168,416,30,639,0.147059,29168,3,true,mate,false,,exact,3,restored,,3,150,9854,171,10002,177,10072,7f8d 7b8a 8d8c
+sp_0080_d5,"L0,P0,R1,E0",256,,mate,mate,passed,none,758,104,5,654,0,5,0,0,454,1488,30,1991,0.048077,30415,5,true,mate,false,,exact,5,restored,,5,577,10758,605,10941,758,11333,7d7b 7a7b 7f8d 7b8a 8d8c
+sp_0081_d11,"L0,P0,R1,E0",256,,nomate,nomate,passed,none,10,4,0,6,0,0,0,0,28,79,0,117,0.000000,29164,0,false,,false,,,,,,,,,,,,,
+sp_0082_d1,"L0,P0,R1,E0",256,,mate,mate,passed,none,98,10,0,88,0,0,0,0,70,279,0,364,0.000000,29038,1,true,mate,false,,exact,1,restored,,3,93,9597,98,9657,98,9664,11d11c
+sp_0083_d3,"L0,P0,R1,E0",256,,nomate,nomate,passed,none,48,30,0,18,0,0,0,0,120,158,0,284,0.000000,29054,0,false,,false,,,,,,,,,,,,,
+sp_0084_d5,"L0,P0,R1,E0",256,,nomate,nomate,passed,none,38,22,0,16,0,0,0,0,99,158,0,265,0.000000,29105,0,false,,false,,,,,,,,,,,,,
+sp_0085_d11,"L0,P0,R1,E0",256,,nomate,nomate,passed,none,11,7,0,4,0,0,0,0,56,63,0,127,0.000000,29207,0,false,,false,,,,,,,,,,,,,
+sp_0086_d1,"L0,P0,R1,E0",256,,mate,mate,passed,none,17,16,0,1,0,0,0,0,84,41,0,141,0.000000,29055,1,true,mate,false,,exact,1,restored,,1,17,9436,17,9438,17,9443,7k10k
+sp_0087_d3,"L0,P0,R1,E0",256,,mate,mate,passed,none,140,57,8,83,0,8,0,0,193,297,29,537,0.140351,29103,3,true,mate,false,,exact,3,restored,,3,98,9613,131,9748,140,9814,8j8i 11l10l 7k10k
+sp_0088_d5,"L0,P0,R1,E0",256,,nomate,nomate,passed,none,6272,1376,378,4896,0,170,0,25,2883,12902,1118,16912,0.274709,49393,0,false,,false,,,,,,,,,,,,,
+sp_0089_d11,"L0,P0,R1,E0",256,,unknown,nomate,incomplete,node_budget,200000,20525,19612,179475,0,16335,0,24,2730,416157,77247,496144,0.955518,533543,0,false,,false,,,,,,,,,,,,,
+sp_0090_d1,"L0,P0,R1,E0",256,,mate,mate,passed,none,8,7,0,1,0,0,0,0,72,46,0,136,0.000000,27338,1,true,mate,false,,exact,1,restored,,1,8,9359,8,9361,8,9368,8d6c
+sp_0091_d3,"L0,P0,R1,E0",256,,mate,mate,passed,none,200,53,9,147,0,9,0,0,283,628,57,986,0.169811,27688,3,true,mate,false,,exact,3,restored,,3,153,9867,190,10120,200,10218,6f6b 7b6b 8d6c
+sp_0092_d5,"L0,P0,R1,E0",256,,nomate,nomate,passed,none,28,10,0,18,0,0,0,0,231,184,0,428,0.000000,38209,0,false,,false,,,,,,,,,,,,,
+sp_0093_d11,"L0,P0,R1,E0",256,,nomate,nomate,passed,none,20442,11304,1990,9138,0,210,0,257,44748,39577,7468,91808,0.176044,120549,0,false,,false,,,,,,,,,,,,,
+sp_0094_d1,"L0,P0,R1,E0",256,,mate,mate,passed,none,3,2,0,1,0,0,0,0,24,31,0,68,0.000000,28599,1,true,mate,false,,exact,1,restored,,1,3,9318,3,9320,3,9322,6k6d
+sp_0095_d3,"L0,P0,R1,E0",256,,mate,mate,passed,none,57,24,7,33,0,7,0,0,61,138,17,230,0.291667,27521,3,true,mate,false,,exact,3,restored,,3,23,9351,52,9419,57,9461,9c11a 11j12j 6k6d
+sp_0096_d5,"L0,P0,R1,E0",256,,mate,mate,passed,none,603,230,39,373,0,39,0,13,463,947,99,1523,0.169565,27972,5,true,mate,false,,exact,5,restored,,9,152,9670,579,10636,603,10746,8h10f 10i11h 9c11a 11h12g 12e12f
+sp_0097_d11,"L0,P0,R1,E0",256,,mate,mate,passed,none,200000,145682,26726,54318,0,3183,0,612,277908,89936,50512,418367,0.183454,450691,21,true,mate,false,,upper_bound,21,upper_bound,node_budget,29,16194,49251,,,,,5i8f 8k9l 6k6i 9l9k 6f9c 10h9i 9c9i 9k10l 8f10h 10l11l 6i6g 11l11k 10h11i 11k10l 6g6h 10l10k 6h10l 10k10l 11i10j 10l11l 9i11g
+sp_0098_d1,"L0,P0,R1,E0",256,,mate,mate,passed,none,7,6,0,1,0,0,0,0,59,42,0,118,0.000000,27065,1,true,mate,false,,exact,1,restored,,1,7,9340,7,9341,7,9347,4c5b
+sp_0099_d3,"L0,P0,R1,E0",256,,mate,mate,passed,none,2687,1466,32,1221,0,32,0,0,6001,3960,178,10159,0.021828,40064,5,true,mate,false,,exact,5,restored,,7,1235,13701,2563,19043,2687,19384,4c5d 5a4a 5d8a 4a5b 6e6d
+sp_0100_d5,"L0,P0,R1,E0",256,,unknown,nomate,incomplete,node_budget,200000,34614,25557,165386,0,12619,0,1,35688,505830,101854,643383,0.738343,673245,0,false,,false,,,,,,,,,,,,,
+sp_0101_d11,"L0,P0,R1,E0",256,,nomate,nomate,passed,none,383,250,10,133,0,6,0,0,1268,777,54,2110,0.040000,37645,0,false,,false,,,,,,,,,,,,,
+sp_0102_d1,"L0,P0,R1,E0",256,,mate,mate,passed,none,107,61,5,46,0,5,0,0,110,192,13,329,0.081967,27375,3,true,mate,false,,exact,3,restored,,7,51,9397,103,9520,107,9555,8c10a 12a12b 7e7g
+sp_0103_d3,"L0,P0,R1,E0",256,,mate,mate,passed,none,5642,3597,549,2045,0,353,0,14,4310,2833,1247,8403,0.152627,39291,9,true,mate,false,,exact,9,restored,,15,451,10050,5572,17397,5642,17650,7d9d 11b12c 9d10c 12c12b 7e7g 12b11a 7g11c 11a10a 10c8c
+sp_0104_d5,"L0,P0,R1,E0",256,,mate,mate,passed,none,200000,110876,9385,89124,0,4215,0,735,148233,93513,18084,259841,0.084644,291244,17,true,mate,false,,upper_bound,17,upper_bound,node_budget,35,8684,23840,,,,,5g5h 10c11c 5h5i 11c12c 5i5j 12c11c 5j11d 11c12d 11d11f 12d12c 7d8c 12c12b 8c9b 12b12c 11f12e 12c11c 9b12b
+sp_0105_d11,"L0,P0,R1,E0",256,,mate,mate,passed,none,200000,190934,0,9066,0,0,0,769,335403,18392,0,353802,0.000000,390478,81,true,mate,false,,upper_bound,81,upper_bound,node_budget,81,121012,231555,,,,,2f2l 10d11e 4g6e 11e12d 6e7d 12d12c 7d8c 12c12d 8c9d 12d12c 9d10c 12c12d 2l12b 12d11e 10c8e 11e11f 8e9f 11f11g 9f8g 11g11h 8g9h 11h11i 9h8i 11i11h 12b11a 11h12g 8i10i 12g12f 10i7f 12f12g 7f8g 12g12h 8g9h 12h12i 9h10i 12i12h 11a11i 12h12i 11i11l 12i12h 10i9h 12h12i 11l10k 12i12j 10k10l 12j12i 9h8i 12i11h 10l11k 11h12h 11k10j 12h11g 10j11i 11g10f 8i11f 10f11e 11f9d 11e10f 9d7f 10f9e 11i11g 9e10d 11g10f 10d9c 7f10c 9c10b 10c8c 10b9a 8c10a 9a8b 10f8d 8b7b 10a11b 7b7a 6k7k 7a6a 7k7a 6a7a 11b12a 7a7b 12a8a
+sp_0106_d1,"L0,P0,R1,E0",256,,mate,mate,passed,none,14,13,0,1,0,0,0,0,76,41,0,132,0.000000,27224,1,true,mate,false,,exact,1,restored,,1,14,9355,14,9356,14,9360,3d1d
+sp_0107_d3,"L0,P0,R1,E0",256,,mate,mate,passed,none,344,92,7,252,0,7,0,0,283,723,27,1050,0.076087,27343,3,true,mate,false,,exact,3,restored,,7,197,9796,340,10223,344,10279,3d2d 2b3a 5b5a
+sp_0108_d5,"L0,P0,R1,E0",256,,mate,mate,passed,none,2025,900,209,1125,0,209,0,0,2076,3165,807,6068,0.232222,38726,7,true,mate,false,,exact,7,restored,,7,410,10312,1812,14674,2025,15297,3d2e 2b3a 6c5c 3a4a 2e4e 3b4c 4e4c
+sp_0109_d11,"L0,P0,R1,E0",256,,mate,mate,passed,none,200000,162896,0,37103,0,0,0,308,603932,85738,0,689685,0.000000,723413,21,true,mate,false,,upper_bound,21,upper_bound,node_budget,33,28714,100792,,,,,5e3e 4c3d 7b7c 3c4b 7c6d 4b5b 3e5e 5b4a 5e4f 4a5b 6d5d 5b6b 4f6f 6b7c 6f6c 7c8b 6c7b 8b9a 7b7a 9b8a 7a8a
+sp_0110_d1,"L0,P0,R1,E0",256,,mate,mate,passed,none,3,2,0,1,0,0,0,0,35,36,0,86,0.000000,27278,1,true,mate,false,,exact,1,restored,,1,3,9353,3,9354,3,9360,4l3l
+sp_0111_d3,"L0,P0,R1,E0",256,,mate,mate,passed,none,137,20,6,117,0,6,0,0,98,385,31,532,0.300000,27245,3,true,mate,false,,exact,3,restored,,3,107,9737,132,9902,137,9958,5k4l 2l1k 4l3l
+sp_0112_d5,"L0,P0,R1,E0",256,,mate,mate,passed,none,632,135,32,497,0,32,0,5,455,1324,175,1972,0.237037,28594,5,true,mate,false,,exact,5,restored,,5,337,10134,521,11007,632,11304,6k5k 3l2l 5k4l 2l1k 4l3l
+sp_0113_d11,"L0,P0,R1,E0",256,,nomate,nomate,passed,none,7,5,0,2,0,0,0,0,51,44,0,103,0.000000,27480,0,false,,false,,,,,,,,,,,,,
+sp_0114_d1,"L0,P0,R1,E0",256,,mate,mate,passed,none,13,12,0,1,0,0,0,0,78,34,0,126,0.000000,27051,1,true,mate,false,,exact,1,restored,,1,13,9340,13,9341,13,9346,9a10a
+sp_0115_d3,"L0,P0,R1,E0",256,,mate,mate,passed,none,155,56,7,99,0,7,0,0,236,407,29,702,0.125000,28489,3,true,mate,false,,exact,3,restored,,3,120,11047,149,11225,155,11283,9b10a9b 11b10a 9a10a
+sp_0116_d5,"L0,P0,R1,E0",256,,mate,mate,passed,none,431,143,12,288,0,12,0,0,502,893,51,1465,0.083916,27585,5,true,mate,false,,exact,5,restored,,5,240,9982,317,10342,431,10704,8a9a 10b10a 9b10a9b 11b10a 9a10a
+sp_0117_d11,"L0,P0,R1,E0",256,,nomate,nomate,passed,none,149,113,0,36,0,0,0,2,409,245,0,661,0.000000,27088,0,false,,false,,,,,,,,,,,,,
+sp_0118_d1,"L0,P0,R1,E0",256,,mate,mate,passed,none,3,2,0,1,0,0,0,0,59,61,0,132,0.000000,27931,1,true,mate,false,,exact,1,restored,,1,3,9502,3,9503,3,9506,5e10e
+sp_0119_d3,"L0,P0,R1,E0",256,,mate,mate,passed,none,117484,40708,12281,76776,0,11930,0,9,66107,118875,51715,236723,0.301685,272082,11,true,mate,false,,exact,11,restored,,13,3015,16299,116938,244209,117484,245956,9a8a 11d11e 8a7a 11e11f 7a2f 11f11g 10b10f 11g11h 11j10i 11h12i 10f12f
+sp_0120_d5,"L0,P0,R1,E0",256,,mate,mate,passed,none,200000,115392,12298,84607,0,9276,0,70,280051,156511,49549,486123,0.106576,522241,15,true,mate,false,,upper_bound,15,upper_bound,node_budget,25,19577,63304,,,,,8b12f 12c11d 12f11f 11d10d 9a8b 10d9e 8b11e 9e8d 11f8f 8d7d 8f10d 7d8c 10d8b 8c9d 8b8e
+sp_0121_d11,"L0,P0,R1,E0",256,,nomate,nomate,passed,none,5429,2467,569,2962,0,204,0,22,4640,5800,1564,12011,0.230645,42103,0,false,,false,,,,,,,,,,,,,
+sp_0122_d1,"L0,P0,R1,E0",256,,mate,mate,passed,none,5,4,0,1,0,0,0,0,207,34,0,255,0.000000,27390,1,true,mate,false,,exact,1,restored,,1,5,9964,5,9965,5,9968,5i4j
+sp_0123_d3,"L0,P0,R1,E0",256,,mate,mate,passed,none,202,54,5,148,0,5,0,0,336,494,16,864,0.092593,28030,3,true,mate,false,,exact,3,restored,,5,109,10397,198,10693,202,10736,6h4i 3k4l 1e1l
+sp_0124_d5,"L0,P0,R1,E0",256,,mate,mate,passed,none,551,274,21,277,0,21,0,9,876,798,110,1803,0.076642,38604,5,true,mate,false,,exact,5,restored,,5,356,10580,477,11015,551,11260,7g6i 4j3k 6i4i 3k4l 1e1l
+sp_0125_d11,"L0,P0,R1,E0",256,,nomate,nomate,passed,none,55,30,10,25,0,6,0,0,91,107,29,237,0.333333,27694,0,false,,false,,,,,,,,,,,,,
+sp_0126_d1,"L0,P0,R1,E0",256,,mate,mate,passed,none,234,8,0,226,0,0,0,0,134,990,0,1154,0.000000,28629,1,true,mate,false,,exact,1,restored,,3,229,10294,234,10393,234,10403,6f6a
+sp_0127_d3,"L0,P0,R1,E0",256,,mate,mate,passed,none,12526,3784,519,8742,0,519,0,0,29271,38880,5407,73587,0.137156,100497,7,true,mate,false,,exact,7,restored,,13,2622,21298,11830,80575,12526,82814,6f6b 7a8a 6b7b 7c7b 7f7b 8a9a 7b9b
+sp_0128_d5,"L0,P0,R1,E0",256,,nomate,nomate,passed,none,34,12,0,22,0,0,0,0,60,318,0,388,0.000000,27103,0,false,,false,,,,,,,,,,,,,
+sp_0129_d11,"L0,P0,R1,E0",256,,unknown,nomate,incomplete,no_witness,179725,167437,47158,12288,0,906,0,287,871930,70296,285722,1227959,0.281646,1255596,0,false,,false,,,,,,,,,,,,,
+sp_0130_d1,"L0,P0,R1,E0",256,,mate,mate,passed,none,4,3,0,1,0,0,0,0,34,37,0,87,0.000000,27216,1,true,mate,false,,exact,1,restored,,1,4,9312,4,9313,4,9318,7h6i
+sp_0131_d3,"L0,P0,R1,E0",256,,mate,mate,passed,none,132,51,11,81,0,11,0,0,163,299,44,525,0.215686,27018,3,true,mate,false,,exact,3,restored,,3,82,9546,127,9716,132,9764,9i7h 6j7k 7h8i
+sp_0132_d5,"L0,P0,R1,E0",256,,mate,mate,passed,none,441,191,33,250,0,33,0,0,486,772,113,1389,0.172775,27738,5,true,mate,false,,exact,5,restored,,5,188,9838,355,10358,441,10630,11k9i 7k6j 9i7h 6j7k 7h8i
+sp_0133_d11,"L0,P0,R1,E0",256,,nomate,nomate,passed,none,359,276,0,83,0,0,0,3,863,372,0,1253,0.000000,38463,0,false,,false,,,,,,,,,,,,,
+sp_0134_d1,"L0,P0,R1,E0",256,,mate,mate,passed,none,210,39,0,171,0,0,0,1,475,561,0,1060,0.000000,27841,1,true,mate,false,,exact,1,restored,,3,202,10644,210,10763,210,10773,4b5b
+sp_0135_d3,"L0,P0,R1,E0",256,,mate,mate,passed,none,675,118,16,557,0,16,0,3,697,1710,115,2550,0.135593,38769,3,true,mate,false,,exact,3,restored,,5,400,11203,671,12375,675,12441,9d9a 7b8a 4b5b
+sp_0136_d5,"L0,P0,R1,E0",256,,mate,mate,passed,none,2294,637,120,1657,0,120,0,8,3364,5927,925,10242,0.188383,39857,5,true,mate,false,,exact,5,restored,,7,870,12327,2113,18909,2294,19476,3c4b 6b7a 9d9a 7b8a 4b5b
+sp_0137_d11,"L0,P0,R1,E0",256,,nomate,nomate,passed,none,46,16,0,30,0,0,0,0,52,316,0,377,0.000000,27049,0,false,,false,,,,,,,,,,,,,
+sp_0138_d1,"L0,P0,R1,E0",256,,mate,mate,passed,none,71,13,0,58,0,0,0,0,76,199,0,290,0.000000,27292,1,true,mate,false,,exact,1,restored,,3,67,9467,71,9511,71,9515,7i7j
+sp_0139_d3,"L0,P0,R1,E0",256,,mate,mate,passed,none,232,40,10,192,0,10,0,0,121,545,33,718,0.250000,27212,3,true,mate,false,,exact,3,restored,,5,125,9596,228,9908,232,9950,8e8l 7k8l 7i7j
+sp_0140_d5,"L0,P0,R1,E0",256,,mate,mate,passed,none,1132,458,46,674,0,46,0,0,1214,1907,150,3289,0.100437,38236,7,true,mate,false,,exact,7,restored,,9,357,10305,960,11992,1132,12527,8e8l 6l5k 9j7i 5k4j 7i5h 4j5k 5h5i
+sp_0141_d11,"L0,P0,R1,E0",256,,mate,mate,passed,none,3710,1559,62,2145,0,56,0,0,4267,5982,214,10488,0.039769,39930,13,true,mate,false,,exact,13,restored,,15,709,11284,2926,17575,3710,19719,4j5j 7l8k 5j7i 8k7l 7i8j9j 7l6l 8e8l 6l5k 9j7i 5k4j 7i5h 4j5k 5h5i
+sp_0142_d1,"L0,P0,R1,E0",256,,mate,mate,passed,none,5,4,0,1,0,0,0,0,44,41,0,99,0.000000,27214,1,true,mate,false,,exact,1,restored,,1,5,9320,5,9321,5,9326,2i2j
+sp_0143_d3,"L0,P0,R1,E0",256,,mate,mate,passed,none,127,38,8,89,0,8,0,0,119,291,33,458,0.210526,27519,3,true,mate,false,,exact,3,restored,,3,88,9489,121,9629,127,9687,4j2i 1k2l 2i2j
+sp_0144_d5,"L0,P0,R1,E0",256,,mate,mate,passed,none,465,145,35,320,0,35,0,0,334,883,145,1379,0.241379,27728,5,true,mate,false,,exact,5,restored,,5,176,9661,374,10367,465,10609,5k4k4j 2j1k 4j2i 1k2l 2i2j
+sp_0145_d11,"L0,P0,R1,E0",256,,nomate,nomate,passed,none,2,1,0,1,0,0,0,0,22,28,0,58,0.000000,27283,0,false,,false,,,,,,,,,,,,,
+sp_0146_d1,"L0,P0,R1,E0",256,,mate,mate,passed,none,3,2,0,1,0,0,0,0,46,40,0,101,0.000000,27088,1,true,mate,false,,exact,1,restored,,1,3,9320,3,9321,3,9327,4b3c
+sp_0147_d3,"L0,P0,R1,E0",256,,mate,mate,passed,none,9642,4190,85,5452,0,83,0,6,15428,16353,366,32170,0.020286,59509,9,true,mate,false,,exact,9,restored,,19,2712,17957,8848,39246,9642,41405,3d2d 1c2d 4a3b4b 2d3e 4b5d 3e2f 5d4e 2f1g 4e3f
+sp_0148_d5,"L0,P0,R1,E0",256,,mate,mate,passed,none,3586,1815,304,1771,0,304,0,0,6643,7431,1545,15642,0.167493,49905,7,true,mate,false,,exact,7,restored,,7,1107,13511,3246,23662,3586,24873,4a3b2a 1c2d 4e4f 2d1d 2a1b 1d1e 1b1c
+sp_0149_d11,"L0,P0,R1,E0",256,,mate,mate,passed,none,9163,4638,496,4525,0,447,0,12,20360,18323,2734,41446,0.106943,70033,13,true,mate,false,,exact,13,restored,,13,1903,17123,7006,43278,9163,50672,6b4a 2b1c 4a3b2a 1c2d 2a1b 2d3e 1b1c 3e4d 1c2e 4d5c 2e3d4e 5c6b 4e5d
+sp_0150_d1,"L0,P0,R1,E0",256,,mate,mate,passed,none,5,4,0,1,0,0,0,0,45,43,0,101,0.000000,27527,1,true,mate,false,,exact,1,restored,,1,5,9326,5,9328,5,9332,3h1f
+sp_0151_d3,"L0,P0,R1,E0",256,,mate,mate,passed,none,128,31,4,97,0,4,0,0,122,271,22,429,0.129032,27806,3,true,mate,false,,exact,3,restored,,3,104,9551,121,9647,128,9714,4d2f 2l1l 3h1f
+sp_0152_d5,"L0,P0,R1,E0",256,,mate,mate,passed,none,620,152,10,468,0,10,0,12,479,860,55,1409,0.065789,37649,5,true,mate,false,,exact,5,restored,,5,432,10053,512,10398,620,10642,5j3h 3k2l 4d2f 2l1l 3h1f
+sp_0153_d11,"L0,P0,R1,E0",256,,nomate,nomate,passed,none,1444,1271,406,173,0,49,0,5,1947,584,798,3336,0.319434,39997,0,false,,false,,,,,,,,,,,,,
+sp_0154_d1,"L0,P0,R1,E0",256,,mate,mate,passed,none,25,24,0,1,0,0,0,0,212,54,0,291,0.000000,26899,1,true,mate,false,,exact,1,restored,,1,25,9511,25,9512,25,9522,11i12j11j
+sp_0155_d3,"L0,P0,R1,E0",256,,nomate,nomate,passed,none,67,23,0,44,0,0,0,0,79,514,0,608,0.000000,27528,0,false,,false,,,,,,,,,,,,,
+sp_0156_d5,"L0,P0,R1,E0",256,,nomate,nomate,passed,none,12827,11242,0,1585,0,0,0,312,73439,16758,0,90210,0.000000,119075,0,false,,false,,,,,,,,,,,,,
+sp_0157_d11,"L0,P0,R1,E0",256,,nomate,nomate,passed,none,20852,19960,0,892,0,0,0,125,137249,10975,0,148237,0.000000,180304,0,false,,false,,,,,,,,,,,,,
+sp_0158_d1,"L0,P0,R1,E0",256,,nomate,nomate,passed,none,1784,813,641,971,0,280,0,2,247,1260,1230,2744,0.788438,29396,0,false,,false,,,,,,,,,,,,,
+sp_0159_d3,"L0,P0,R1,E0",256,,nomate,nomate,passed,none,4138,1959,1731,2179,0,562,0,2,350,2936,2831,6124,0.883614,40663,0,false,,false,,,,,,,,,,,,,
+sp_0160_d5,"L0,P0,R1,E0",256,,nomate,nomate,passed,none,2600,1057,772,1543,0,310,0,4,632,2048,1513,4207,0.730369,39995,0,false,,false,,,,,,,,,,,,,
+sp_0161_d11,"L0,P0,R1,E0",256,,nomate,nomate,passed,none,51,37,0,14,0,0,0,2,105,63,0,175,0.000000,28403,0,false,,false,,,,,,,,,,,,,
+sp_0162_d1,"L0,P0,R1,E0",256,,mate,mate,passed,none,71,70,0,1,0,0,0,0,573,48,0,647,0.000000,30213,1,true,mate,false,,exact,1,restored,,1,71,9909,71,9910,71,9921,2b4b
+sp_0163_d3,"L0,P0,R1,E0",256,,mate,mate,passed,none,353,155,16,198,0,16,0,1,1066,1093,129,2317,0.103226,41493,3,true,mate,false,,exact,3,restored,,3,272,11299,337,11903,353,12061,7b6a 5a6a 2b4b
+sp_0164_d5,"L0,P0,R1,E0",256,,mate,mate,passed,none,2367,740,87,1627,0,87,0,6,4471,7115,671,12279,0.117568,45553,5,true,mate,false,,exact,5,restored,,7,1087,14504,2253,20954,2367,21521,6c6d+ 7f5d 7b5d 4d3e 6d6h
+sp_0165_d11,"L0,P0,R1,E0",256,,unknown,nomate,incomplete,node_budget,200000,50409,20313,149591,0,7049,0,446,168029,650707,107688,926433,0.402964,954682,0,false,,false,,,,,,,,,,,,,
+sp_0166_d1,"L0,P0,R1,E0",256,,mate,mate,passed,none,9,8,0,1,0,0,0,0,56,39,0,110,0.000000,29828,1,true,mate,false,,exact,1,restored,,1,9,9334,9,9335,9,9341,9i10k
+sp_0167_d3,"L0,P0,R1,E0",256,,mate,mate,passed,none,166,55,11,111,0,11,0,0,206,389,49,663,0.200000,27606,3,true,mate,false,,exact,3,restored,,3,112,9609,157,9839,166,9905,8g8k 9l8k 9i10k
+sp_0168_d5,"L0,P0,R1,E0",256,,nomate,nomate,passed,none,34,12,0,22,0,0,0,0,42,180,0,232,0.000000,28123,0,false,,false,,,,,,,,,,,,,
+sp_0169_d11,"L0,P0,R1,E0",256,,nomate,nomate,passed,none,493,389,0,104,0,0,0,14,1649,796,0,2455,0.000000,37550,0,false,,false,,,,,,,,,,,,,
+sp_0170_d1,"L0,P0,R1,E0",256,,mate,mate,passed,none,4,3,0,1,0,0,0,0,45,45,0,107,0.000000,27059,1,true,mate,false,,exact,1,restored,,1,4,9324,4,9325,4,9332,4d3c
+sp_0171_d3,"L0,P0,R1,E0",256,,mate,mate,passed,none,761,271,50,490,0,50,0,0,1029,1902,271,3227,0.184502,39504,5,true,mate,false,,exact,5,restored,,5,347,10452,620,11939,761,12473,4c2a 1c3a 2a2c 4a5a 6e7c
+sp_0172_d5,"L0,P0,R1,E0",256,,nomate,nomate,passed,none,69,47,0,22,0,0,0,0,243,196,0,449,0.000000,27370,0,false,,false,,,,,,,,,,,,,
+sp_0173_d11,"L0,P0,R1,E0",256,,nomate,nomate,passed,none,15,11,0,4,0,0,0,0,81,59,0,150,0.000000,27437,0,false,,false,,,,,,,,,,,,,
+sp_0174_d1,"L0,P0,R1,E0",256,,mate,mate,passed,none,37,36,0,1,0,0,0,0,306,44,0,367,0.000000,28460,1,true,mate,false,,exact,1,restored,,1,37,9757,37,9758,37,9764,9i7k
+sp_0175_d3,"L0,P0,R1,E0",256,,mate,mate,passed,none,200,83,16,117,0,16,0,0,274,479,78,851,0.192771,27249,3,true,mate,false,,exact,3,restored,,3,121,9659,186,9992,200,10083,8b8l 9k8l 9i7k
+sp_0176_d5,"L0,P0,R1,E0",256,,nomate,nomate,passed,none,49,17,0,32,0,0,0,0,58,281,0,349,0.000000,27214,0,false,,false,,,,,,,,,,,,,
+sp_0177_d11,"L0,P0,R1,E0",256,,nomate,nomate,passed,none,251,150,10,101,0,6,0,2,636,575,50,1272,0.066667,27548,0,false,,false,,,,,,,,,,,,,
+li_0178_d1,lishogi,256,,mate,mate,passed,none,2,1,0,1,0,0,0,0,12,40,0,67,0.000000,43256,1,true,royal-capture,false,,exact,1,restored,,1,2,9299,2,9300,2,9302,6c5c
+li_0179_d3,lishogi,256,,mate,mate,passed,none,174,29,12,145,0,12,0,0,127,679,65,892,0.413793,27099,3,true,royal-capture,false,,exact,3,restored,,3,121,9777,170,10086,174,10126,3k8f 12f12g 8f4b
+li_0180_d5,lishogi,256,,mate,mate,passed,none,762,208,83,554,0,83,0,0,724,2468,430,3638,0.399038,36835,5,true,royal-capture,false,,exact,5,restored,,5,242,10205,637,12325,762,12854,7j5j 5a4b 3k8f 12f12g 8f4b
+li_0181_d11,lishogi,256,,mate,mate,passed,none,19342,9416,1380,9926,0,1380,0,6,46929,42992,8208,98153,0.146559,130671,9,true,royal-capture,false,,exact,9,restored,,13,1594,16346,17614,101446,19342,107386,5c3a 6a5b 3a3b 5b5a 7j5j 5a6a 3b4a 12f12g 4a6a
+li_0182_d1,lishogi,256,,mate,mate,passed,none,2,1,0,1,0,0,0,0,11,29,0,55,0.000000,26941,1,true,royal-capture,false,,exact,1,restored,,1,2,9376,2,9378,2,9379,4a5b
+li_0183_d3,lishogi,256,,nomate,nomate,passed,none,3126,1316,104,1810,0,59,0,20,5193,6931,384,12521,0.079027,39184,0,false,,false,,,,,,,,,,,,,
+li_0184_d5,lishogi,256,,nomate,nomate,passed,none,2,1,0,1,0,0,0,0,21,18,0,51,0.000000,27005,0,false,,false,,,,,,,,,,,,,
+li_0185_d11,lishogi,256,,nomate,nomate,passed,none,11,7,0,4,0,0,0,0,66,56,0,135,0.000000,27059,0,false,,false,,,,,,,,,,,,,
+li_0186_d1,lishogi,256,,mate,mate,passed,none,2,1,0,1,0,0,0,0,10,34,0,57,0.000000,26920,1,true,royal-capture,false,,exact,1,restored,,1,2,9297,2,9298,2,9301,8c6a
+li_0187_d3,lishogi,256,,mate,mate,passed,none,88,21,8,67,0,8,0,0,59,264,22,360,0.380952,26767,3,true,royal-capture,false,,exact,3,restored,,3,51,9448,84,9561,88,9589,9b8c 6a7b 8c7b
+li_0188_d5,lishogi,256,,mate,mate,passed,none,501,213,58,288,0,58,0,0,585,977,174,1752,0.272300,27661,5,true,royal-capture,false,,exact,5,restored,,5,149,9787,446,10790,501,10988,12a7a 7b7a 9b8c 6a7b 8c7b
+li_0189_d11,lishogi,256,,nomate,nomate,passed,none,842,698,0,144,0,0,0,22,2412,613,0,3036,0.000000,37533,0,false,,false,,,,,,,,,,,,,
+li_0190_d1,lishogi,256,,mate,mate,passed,none,2,1,0,1,0,0,0,0,13,38,0,67,0.000000,26703,1,true,royal-capture,false,,exact,1,restored,,1,2,9287,2,9289,2,9291,9j7l
+li_0191_d3,lishogi,256,,mate,mate,passed,none,218,29,12,189,0,12,0,0,163,798,84,1073,0.413793,28473,3,true,royal-capture,false,,exact,3,restored,,3,165,11276,214,11708,218,11751,8h8i9j 12h12g 8g8l
+li_0192_d5,lishogi,256,,nomate,nomate,passed,none,2,1,0,1,0,0,0,0,22,23,0,61,0.000000,26890,0,false,,false,,,,,,,,,,,,,
+li_0193_d11,lishogi,256,,nomate,nomate,passed,none,2,1,0,1,0,0,0,0,23,23,0,58,0.000000,27299,0,false,,false,,,,,,,,,,,,,
+li_0194_d1,lishogi,256,,mate,mate,passed,none,2,1,0,1,0,0,0,0,12,38,0,66,0.000000,50824,1,true,royal-capture,false,,exact,1,restored,,1,2,9336,2,9338,2,9340,8d7f
+li_0195_d3,lishogi,256,,mate,mate,passed,none,205,22,7,183,0,7,0,0,151,710,49,934,0.318182,29276,3,true,royal-capture,false,,exact,3,restored,,3,172,9913,201,10181,205,10215,8d9f 12i12h 9f8g
+li_0196_d5,lishogi,256,,mate,mate,passed,none,196,19,6,177,0,6,0,0,116,647,40,821,0.315789,31496,3,true,royal-capture,false,,exact,3,restored,,3,167,9807,192,10031,196,10062,8d9f 12i12h 9f8g
+li_0197_d11,lishogi,256,,nomate,nomate,passed,none,247,160,0,87,0,0,0,7,829,798,0,1639,0.000000,32349,0,false,,false,,,,,,,,,,,,,
+li_0198_d1,lishogi,256,,mate,mate,passed,none,2,1,0,1,0,0,0,0,13,37,0,69,0.000000,30746,1,true,royal-capture,false,,exact,1,restored,,1,2,9690,2,9692,2,9694,8c6a
+li_0199_d3,lishogi,256,,mate,mate,passed,none,166,7,1,159,0,1,0,0,59,583,6,664,0.142857,29525,3,true,royal-capture,false,,exact,3,restored,,3,157,9901,162,9962,166,9998,8j8c+ 12f12g 8c6a
+li_0200_d5,lishogi,256,,mate,mate,passed,none,481,13,1,468,0,1,0,0,106,1598,6,1731,0.076923,30480,5,true,royal-capture,false,,exact,5,restored,,5,311,10354,320,10455,481,10986,8h8c+ 7b8c 8j8c+ 12f12g 8c6a
+li_0201_d11,lishogi,256,,nomate,nomate,passed,none,2,1,0,1,0,0,0,0,20,20,0,51,0.000000,29779,0,false,,false,,,,,,,,,,,,,
+li_0202_d1,lishogi,256,,mate,mate,passed,none,2,1,0,1,0,0,0,0,206,40,0,260,0.000000,29566,1,true,royal-capture,false,,exact,1,restored,,1,2,9496,2,9497,2,9501,1g5c
+li_0203_d3,lishogi,256,,mate,mate,passed,none,2,1,0,1,0,0,0,0,13,42,0,66,0.000000,29538,1,true,royal-capture,false,,exact,1,restored,,1,2,9318,2,9319,2,9321,1g6b
+li_0204_d5,lishogi,256,,mate,mate,passed,none,367,55,12,312,0,12,0,0,203,987,53,1259,0.218182,30201,5,true,royal-capture,false,,exact,5,restored,,5,194,9829,264,10189,367,10513,6g6c+ 6a5a 1g6b 10e4k 6b5a
+li_0205_d11,lishogi,256,,mate,mate,passed,none,108,13,3,95,0,3,0,0,67,351,12,444,0.230769,30649,3,true,royal-capture,false,,exact,3,restored,,3,91,9584,104,9662,108,9694,1g6b 12c4k 6b6a
+li_0206_d1,lishogi,256,,mate,mate,passed,none,2,1,0,1,0,0,0,0,15,33,0,58,0.000000,30746,1,true,royal-capture,false,,exact,1,restored,,1,2,9297,2,9298,2,9300,9l1l
+li_0207_d3,lishogi,256,,mate,mate,passed,none,1092,335,53,757,0,53,0,0,1045,2029,241,3327,0.158209,41965,5,true,royal-capture,false,,exact,5,restored,,7,408,10302,986,12321,1092,12588,11j1j 1l2l 5k4l 3h3g 4l2l
+li_0208_d5,lishogi,256,,mate,mate,passed,none,2996,1048,157,1948,0,157,0,4,3247,5356,755,9376,0.149809,40786,7,true,royal-capture,false,,exact,7,restored,,9,836,11355,2690,17927,2996,18629,5i5k 2k1l 11j1j 1l2l 5k4l 3h3g 4l2l
+li_0209_d11,lishogi,256,,mate,mate,passed,none,64258,32468,4351,31790,0,4273,0,72,90417,73807,14906,179150,0.134009,213809,15,true,royal-capture,false,,exact,15,restored,,21,7374,29816,61256,181581,64258,188402,4i3j 2k1j 5i1e 6a1f 1e1f 1j2i 9i10j 2i3j 12i4i 3j3k 1f1k 3k3l 4i4k 3h3g 4k3l
+li_0210_d1,lishogi,256,,mate,mate,passed,none,2,1,0,1,0,0,0,0,10,28,0,50,0.000000,30608,1,true,royal-capture,false,,exact,1,restored,,1,2,9274,2,9276,2,9278,9l7j
+li_0211_d3,lishogi,256,,mate,mate,passed,none,592,139,13,453,0,13,0,0,489,1570,50,2127,0.093525,28118,3,true,royal-capture,false,,exact,3,restored,,7,235,10026,588,11322,592,11356,7d7j 11i11h 7j8j
+li_0212_d5,lishogi,256,,mate,mate,passed,none,1602,426,66,1176,0,66,0,2,1530,3830,294,5670,0.154930,37682,5,true,royal-capture,false,,exact,5,restored,,9,464,10690,1534,14628,1602,14901,10l9l 8k7k 7d7j 11i11h 7j7k
+li_0213_d11,lishogi,256,,mate,mate,passed,none,143369,50019,3380,93350,0,2915,0,168,233511,298642,16699,548886,0.067574,583054,15,true,royal-capture,false,,exact,15,restored,,31,11430,48841,133840,530053,143369,558116,11j9l 8l7l 9l8k 7l6k 8k7j 6k5k 7d5d 5k4k 7j5l 6l5l 10l5l 4k4j 4f5h 11i11h 5h4j
+li_0214_d1,lishogi,256,,mate,mate,passed,none,2,1,0,1,0,0,0,0,178,38,0,230,0.000000,27139,1,true,royal-capture,false,,exact,1,restored,,1,2,9954,2,9956,2,9958,9e9b
+li_0215_d3,lishogi,256,,mate,mate,passed,none,138,45,14,93,0,14,0,0,147,381,55,598,0.311111,27314,3,true,royal-capture,false,,exact,3,restored,,3,77,10048,134,10289,138,10332,8d8c 8a9b 9e9b
+li_0216_d5,lishogi,256,,mate,mate,passed,none,29979,17297,2165,12682,0,2159,0,58,58807,39739,8948,107515,0.125166,138715,9,true,royal-capture,false,,exact,9,restored,,13,3058,20268,29161,113967,29979,116757,9e12e 10b10c 12e10c 8a7a 4b5a 7b5a 8d8c 5b11h 8c7a
+li_0217_d11,lishogi,256,,mate,mate,passed,none,29573,17513,2165,12060,0,2115,0,46,58222,34660,8574,101470,0.123622,129835,13,true,royal-capture,false,,upper_bound,13,upper_bound,no_witness,15,5915,30277,,,,,9e12e 8a7a 12e3e 7a8a 3e3a 6c4a 3a4a 7b7a 4a7a 8a7a 8d8c 7a8b 8c8b
+li_0218_d1,lishogi,256,,mate,mate,passed,none,2,1,0,1,0,0,0,0,9,33,0,58,0.000000,26995,1,true,royal-capture,false,,exact,1,restored,,1,2,9300,2,9302,2,9304,1b3a
+li_0219_d3,lishogi,256,,nomate,nomate,passed,none,206,148,0,58,0,0,0,1,588,388,0,990,0.000000,27811,0,false,,false,,,,,,,,,,,,,
+li_0220_d5,lishogi,256,,nomate,nomate,passed,none,16,10,0,6,0,0,0,0,69,63,0,146,0.000000,27299,0,false,,false,,,,,,,,,,,,,
+li_0221_d11,lishogi,256,,nomate,nomate,passed,none,16,10,0,6,0,0,0,0,68,69,0,152,0.000000,27310,0,false,,false,,,,,,,,,,,,,
+li_0222_d1,lishogi,256,,mate,mate,passed,none,2,1,0,1,0,0,0,0,23,37,0,71,0.000000,27690,1,true,royal-capture,false,,exact,1,restored,,1,2,9332,2,9333,2,9335,8d8b
+li_0223_d3,lishogi,256,,mate,mate,passed,none,106,35,15,71,0,15,0,0,77,264,45,400,0.428571,27349,3,true,royal-capture,false,,exact,3,restored,,3,41,9447,102,9616,106,9655,10k10b+ 11f11g 10b9a
+li_0224_d5,lishogi,256,,mate,mate,passed,none,634,286,98,348,0,98,0,0,539,1038,317,1916,0.342657,53627,5,true,royal-capture,false,,exact,5,restored,,5,113,30945,589,32258,634,32435,4b6b 8a9a 10k10b+ 11f11g 10b9a
+li_0225_d11,lishogi,256,,mate,mate,passed,none,9965,3443,1143,6522,0,1143,0,37,6689,14631,3790,25130,0.331978,61414,11,true,royal-capture,false,,exact,11,restored,,15,1496,13499,9147,32002,9965,34366,3c4b 6a7a 4b5a 7a8b 5a6b 8b9b 6b7c 9b10a 7c9c 11f11g 9c10b10a
+li_0226_d1,lishogi,256,,mate,mate,passed,none,2,1,0,1,0,0,0,0,24,50,0,96,0.000000,27691,1,true,royal-capture,false,,exact,1,restored,,1,2,9963,2,9965,2,9968,6a4a
+li_0227_d3,lishogi,256,,mate,mate,passed,none,2,1,0,1,0,0,0,0,16,50,0,85,0.000000,63570,1,true,royal-capture,false,,exact,1,restored,,1,2,32836,2,32838,2,32840,6a4a
+li_0228_d5,lishogi,256,,mate,mate,passed,none,2,1,0,1,0,0,0,0,15,41,0,73,0.000000,28439,1,true,royal-capture,false,,exact,1,restored,,1,2,9866,2,9867,2,9869,6a4a
+li_0229_d11,lishogi,256,,nomate,nomate,passed,none,5,3,0,2,0,0,0,0,49,56,0,117,0.000000,27982,0,false,,false,,,,,,,,,,,,,
+li_0230_d1,lishogi,256,,mate,mate,passed,none,2,1,0,1,0,0,0,0,216,43,0,274,0.000000,29563,1,true,royal-capture,false,,exact,1,restored,,1,2,9947,2,9950,2,9952,5c5a
+li_0231_d3,lishogi,256,,mate,mate,passed,none,309,69,4,240,0,4,0,0,269,727,16,1027,0.057971,29917,3,true,royal-capture,false,,exact,3,restored,,5,171,9780,305,10248,309,10283,3d5c 5g5h 5c5a
+li_0232_d5,lishogi,256,,mate,mate,passed,none,1197,263,15,934,0,15,0,0,925,2496,69,3505,0.057034,39751,5,true,royal-capture,false,,exact,5,restored,,9,367,10293,1127,12561,1197,12779,9a8a 6b6a 3d5c 5g5h 5c5a
+li_0233_d11,lishogi,256,,nomate,nomate,passed,none,843,639,0,204,0,0,0,13,2212,1050,0,3270,0.000000,42185,0,false,,false,,,,,,,,,,,,,
+li_0234_d1,lishogi,256,,mate,mate,passed,none,2,1,0,1,0,0,0,0,9,28,0,51,0.000000,27329,1,true,royal-capture,false,,exact,1,restored,,1,2,9301,2,9302,2,9303,6c6a
+li_0235_d3,lishogi,256,,nomate,nomate,passed,none,41,29,0,12,0,0,0,0,153,118,0,286,0.000000,29546,0,false,,false,,,,,,,,,,,,,
+li_0236_d5,lishogi,256,,nomate,nomate,passed,none,5,3,0,2,0,0,0,0,34,38,0,84,0.000000,29961,0,false,,false,,,,,,,,,,,,,
+li_0237_d11,lishogi,256,,nomate,nomate,passed,none,2,1,0,1,0,0,0,0,17,11,0,41,0.000000,29399,0,false,,false,,,,,,,,,,,,,
+li_0238_d1,lishogi,256,,mate,mate,passed,none,2,1,0,1,0,0,0,0,15,43,0,74,0.000000,30001,1,true,royal-capture,false,,exact,1,restored,,1,2,9337,2,9338,2,9341,6j4k
+li_0239_d3,lishogi,256,,mate,mate,passed,none,215,33,13,182,0,13,0,1,164,769,83,1037,0.393939,30035,3,true,royal-capture,false,,exact,3,restored,,3,158,9844,211,10240,215,10285,7j6k 6i6h 6k4k
+li_0240_d5,lishogi,256,,mate,mate,passed,none,884,211,88,673,0,88,0,3,771,3088,607,4483,0.417062,42594,5,true,royal-capture,false,,exact,5,restored,,5,318,10392,722,13156,884,13718,8k7j 5j4k 7j6k 6i6h 6k4k
+li_0241_d11,lishogi,256,,mate,mate,passed,none,29742,14724,424,15018,0,424,0,110,93083,68744,2926,164778,0.028797,201637,11,true,royal-capture,false,,exact,11,restored,,13,5738,35820,25645,161853,29742,174009,9j7j 6j7j 7h9j 7k6k 9j8k 6k5k 8k7l 5k4l 7l6l 6i6h 6l4l
+li_0242_d1,lishogi,256,,mate,mate,passed,none,2,1,0,1,0,0,0,0,14,216,0,247,0.000000,27272,1,true,royal-capture,false,,exact,1,restored,,1,2,9466,2,9467,2,9473,9j9k9l
+li_0243_d3,lishogi,256,,mate,mate,passed,none,93,28,11,65,0,11,0,0,76,300,32,427,0.392857,27319,3,true,royal-capture,false,,exact,3,restored,,3,44,9488,89,9633,93,9680,8i9j 9l10l 9j9k10l
+li_0244_d5,lishogi,256,,mate,mate,passed,none,121,64,9,57,0,9,0,0,181,274,25,496,0.140625,27203,3,true,royal-capture,false,,exact,3,restored,,3,80,9595,117,9707,121,9743,8i10j 9l10l 10j9k10l
+li_0245_d11,lishogi,256,,mate,mate,passed,none,60573,37707,4475,22866,0,4199,0,24,111058,59741,13493,184305,0.118678,218995,13,true,royal-capture,false,,upper_bound,13,upper_bound,no_witness,25,2357,17012,,,,,5j6j7k 8l7k 8f5i 7k6l 5i6j 6l5l 6j5j 5l6l 9g6g 6l7k 8c8j 7k8l 8j8l
+li_0246_d1,lishogi,256,,mate,mate,passed,none,2,1,0,1,0,0,0,0,12,35,0,58,0.000000,26987,1,true,royal-capture,false,,exact,1,restored,,1,2,9289,2,9290,2,9292,11g6l
+li_0247_d3,lishogi,256,,nomate,nomate,passed,none,13,7,0,6,0,0,0,0,67,84,0,160,0.000000,26988,0,false,,false,,,,,,,,,,,,,
+li_0248_d5,lishogi,256,,nomate,nomate,passed,none,33,21,0,12,0,0,0,0,145,140,0,295,0.000000,26956,0,false,,false,,,,,,,,,,,,,
+li_0249_d11,lishogi,256,,nomate,nomate,passed,none,2,1,0,1,0,0,0,0,18,21,0,49,0.000000,27116,0,false,,false,,,,,,,,,,,,,
+li_0250_d1,lishogi,256,,mate,mate,passed,none,2,1,0,1,0,0,0,0,15,46,0,76,0.000000,27139,1,true,royal-capture,false,,exact,1,restored,,1,2,9315,2,9317,2,9319,3h1j
+li_0251_d3,lishogi,256,,mate,mate,passed,none,181,87,9,94,0,9,0,0,395,400,23,837,0.103448,30210,3,true,royal-capture,false,,exact,3,restored,,5,51,10396,177,10748,181,10781,5i3h 1h1g 3h1j
+li_0252_d5,lishogi,256,,mate,mate,passed,none,600,270,103,330,0,103,0,0,435,919,318,1688,0.381481,40229,5,true,royal-capture,false,,exact,5,restored,,5,89,9628,557,10797,600,10966,5i3j 2i3j 4h3h 1h1i 3h1j
+li_0253_d11,lishogi,256,,mate,mate,passed,none,2320,1067,77,1253,0,75,0,6,2941,3787,257,7005,0.072165,41976,7,true,royal-capture,false,,exact,7,restored,,11,498,11410,2164,16272,2320,16819,5g4i 2j1i 3a3g 3i2h 4i3k 1l1k 3k1i
+li_0254_d1,lishogi,256,,mate,mate,passed,none,2,1,0,1,0,0,0,0,8,25,0,48,0.000000,29265,1,true,royal-capture,false,,exact,1,restored,,1,2,9287,2,9289,2,9291,8k7l
+li_0255_d3,lishogi,256,,mate,mate,passed,none,8741,1553,172,7188,0,166,0,128,5573,15498,814,21908,0.110753,59931,13,true,royal-capture,false,,exact,13,restored,,13,2579,15552,3792,20313,8741,31175,8i8k 6l5k 8k7k 5k4l 7k6k 4l3l 6k5l 3l2l 5l4l 2l1l 4l3l 12i12h 3l1l
+li_0256_d5,lishogi,256,,mate,mate,passed,none,162,25,10,137,0,10,0,0,87,457,45,603,0.400000,28850,3,true,royal-capture,false,,exact,3,restored,,3,117,9611,158,9839,162,9862,6i7j 12i12h 7j6l
+li_0257_d11,lishogi,256,,nomate,nomate,passed,none,2,1,0,1,0,0,0,0,14,9,0,32,0.000000,27013,0,false,,false,,,,,,,,,,,,,
+li_0258_d1,lishogi,256,,mate,mate,passed,none,2,1,0,1,0,0,0,0,11,36,0,65,0.000000,28539,1,true,royal-capture,false,,exact,1,restored,,1,2,9483,2,9485,2,9487,7f7l
+li_0259_d3,lishogi,256,,mate,mate,passed,none,174,47,18,127,0,18,0,0,150,658,71,897,0.382979,29168,3,true,royal-capture,false,,exact,3,restored,,3,97,9792,170,10156,174,10186,6i7i8j 12i12h 7f7l
+li_0260_d5,lishogi,256,,nomate,nomate,passed,none,1060,933,0,127,0,0,0,7,4384,918,0,5316,0.000000,39335,0,false,,false,,,,,,,,,,,,,
+li_0261_d11,lishogi,256,,nomate,nomate,passed,none,10,4,0,6,0,0,0,0,27,71,0,110,0.000000,29124,0,false,,false,,,,,,,,,,,,,
+li_0262_d1,lishogi,256,,mate,mate,passed,none,2,1,0,1,0,0,0,0,21,40,0,75,0.000000,28100,1,true,royal-capture,false,,exact,1,restored,,1,2,9320,2,9322,2,9324,10d11c12c
+li_0263_d3,lishogi,256,,mate,mate,passed,none,93,34,14,59,0,14,0,0,76,253,37,384,0.411765,29792,3,true,royal-capture,false,,exact,3,restored,,3,32,9440,89,9590,93,9626,9c10d 12f12g 10d12c
+li_0264_d5,lishogi,256,,mate,mate,passed,none,615,275,76,340,0,76,0,2,620,1126,246,2008,0.276364,31417,5,true,royal-capture,false,,exact,5,restored,,5,165,9874,572,11074,615,11263,8c9c 11c12d 9c10d 12f12g 10d12d
+li_0265_d11,lishogi,256,,mate,mate,passed,none,6078,3419,655,2659,0,655,0,23,9676,8207,1985,19890,0.191576,53418,9,true,royal-capture,false,,exact,9,restored,,9,714,11723,5608,27465,6078,29124,6c7c 9b10c 7c9a 10c11d 9a10b9c 11d12e 9c10d 12f12g 10d12e
+li_0266_d1,lishogi,256,,mate,mate,passed,none,2,1,0,1,0,0,0,0,13,41,0,68,0.000000,28497,1,true,royal-capture,false,,exact,1,restored,,1,2,9314,2,9315,2,9317,4c3c
+li_0267_d3,lishogi,256,,mate,mate,passed,none,66,25,10,41,0,10,0,0,71,206,29,322,0.400000,28663,3,true,royal-capture,false,,exact,3,restored,,3,21,9446,62,9566,66,9599,9b4b 1f1g 4b2b
+li_0268_d5,lishogi,256,,mate,mate,passed,none,1198,613,203,585,0,203,0,0,1037,1617,542,3213,0.331158,39962,5,true,royal-capture,false,,exact,5,restored,,7,90,9690,1172,12331,1198,12494,11c3c 2b3c 4b4c 1f1g 4c3c
+li_0269_d11,lishogi,256,,mate,mate,passed,none,2755,1330,261,1425,0,261,0,0,3844,4792,820,9477,0.196241,40965,9,true,royal-capture,false,,exact,9,restored,,11,231,10283,2501,17668,2755,18810,10a4a 4b4a 11c5c 3a2a 5c4c 2a1b 5d3d 1f1g 3d1b
+li_0270_d1,lishogi,256,,mate,mate,passed,none,2,1,0,1,0,0,0,0,16,46,0,79,0.000000,29500,1,true,royal-capture,false,,exact,1,restored,,1,2,9321,2,9322,2,9324,8b6a
+li_0271_d3,lishogi,256,,mate,mate,passed,none,168,35,15,133,0,15,0,0,136,638,77,871,0.428571,29167,3,true,royal-capture,false,,exact,3,restored,,3,104,9845,164,10177,168,10220,7k7b 11f11g 7b6a
+li_0272_d5,lishogi,256,,mate,mate,passed,none,1558,286,47,1272,0,47,0,0,1331,5089,239,6682,0.164336,40418,5,true,royal-capture,false,,exact,5,restored,,11,552,11535,1450,15588,1558,16053,7b7d 5b6a 10d8c 11f11g 8c6a
+li_0273_d11,lishogi,256,,nomate,nomate,passed,none,471,365,0,106,0,0,0,11,2079,849,0,2940,0.000000,30202,0,false,,false,,,,,,,,,,,,,
+li_0274_d1,lishogi,256,,mate,mate,passed,none,2,1,0,1,0,0,0,0,19,58,0,99,0.000000,39867,1,true,royal-capture,false,,exact,1,restored,,1,2,10776,2,10777,2,10781,9l8k7l
+li_0275_d3,lishogi,256,,mate,mate,passed,none,251,20,6,231,0,6,0,0,135,711,45,917,0.300000,40558,3,true,royal-capture,false,,exact,3,restored,,3,222,11418,247,11703,251,11740,10j9l 3h3g 9l8k7l
+li_0276_d5,lishogi,256,,mate,mate,passed,none,813,103,23,710,0,23,0,0,519,2157,177,2871,0.223301,39902,5,true,royal-capture,false,,exact,5,restored,,5,449,10398,587,11610,813,12112,3f8k 8l8k 10j9l 3h3g 9l8k7l
+li_0277_d11,lishogi,256,,nomate,nomate,passed,none,2,1,0,1,0,0,0,0,20,18,0,52,0.000000,29094,0,false,,false,,,,,,,,,,,,,
+li_0278_d1,lishogi,256,,mate,mate,passed,none,2,1,0,1,0,0,0,0,18,40,0,72,0.000000,29357,1,true,royal-capture,false,,exact,1,restored,,1,2,9366,2,9368,2,9370,8c6a
+li_0279_d3,lishogi,256,,mate,mate,passed,none,205,36,15,169,0,15,0,0,326,666,87,1096,0.416667,29623,3,true,royal-capture,false,,exact,3,restored,,3,140,9859,201,10319,205,10356,7d8c 9f9g 8c6a
+li_0280_d5,lishogi,256,,mate,mate,passed,none,1000,310,117,690,0,117,0,0,1011,3143,713,4887,0.377419,40585,5,true,royal-capture,false,,exact,5,restored,,5,291,10037,856,13748,1000,14159,8d8c 1c8c 7d8c 9f9g 8c6a
+li_0281_d11,lishogi,256,,mate,mate,passed,none,6718,2462,353,4256,0,353,0,3,10362,14783,2318,27479,0.143379,61073,7,true,royal-capture,false,,exact,7,restored,,9,1876,15073,6058,35128,6718,36717,3j9d 9c9d 8d9d 1c8c 7d8c7c 9f9g 9d6a
+li_0282_d1,lishogi,256,,mate,mate,passed,none,2,1,0,1,0,0,0,0,14,36,0,62,0.000000,27099,1,true,royal-capture,false,,exact,1,restored,,1,2,9288,2,9289,2,9291,8c8b8a
+li_0283_d3,lishogi,256,,mate,mate,passed,none,2,1,0,1,0,0,0,0,15,47,0,75,0.000000,28999,1,true,royal-capture,false,,exact,1,restored,,1,2,9376,2,9378,2,9380,8c8b8a
+li_0284_d5,lishogi,256,,mate,mate,passed,none,124,37,9,87,0,9,0,0,114,349,34,512,0.243243,28706,3,true,royal-capture,false,,exact,3,restored,,3,83,9626,120,9778,124,9816,7d8c 10f10g 8c8b8a
+li_0285_d11,lishogi,256,,mate,mate,passed,none,1039,489,170,550,0,170,0,0,1001,1985,586,3589,0.347648,39599,5,true,royal-capture,false,,exact,5,restored,,5,199,10138,953,12663,1039,12983,7d7c 7b7c 5c7c 10f10g 7c8b8a
+li_0286_d1,lishogi,256,,mate,mate,passed,none,2,1,0,1,0,0,0,0,14,42,0,70,0.000000,28727,1,true,royal-capture,false,,exact,1,restored,,1,2,9540,2,9542,2,9544,11d10b
+li_0287_d3,lishogi,256,,mate,mate,passed,none,92,37,15,55,0,15,0,0,75,209,44,344,0.405405,27780,3,true,royal-capture,false,,exact,3,restored,,3,27,9396,88,9552,92,9592,7b10b 11g11h 10b10a
+li_0288_d5,lishogi,256,,mate,mate,passed,none,922,404,94,518,0,94,0,0,729,1394,276,2422,0.232673,41024,5,true,royal-capture,false,,exact,5,restored,,9,167,9800,890,11531,922,11665,11e9c 11b12c 9c10d 11g11h 10d12c
+li_0289_d11,lishogi,256,,unknown,unknown,not_started,node_budget,200000,199954,0,0,0,0,0,0,572575,0,0,572586,0.000000,603910,0,false,,false,,,,,,,,,,,,,
+li_0290_d1,lishogi,256,,mate,mate,passed,none,2,1,0,1,0,0,0,0,15,37,0,64,0.000000,28201,1,true,royal-capture,false,,exact,1,restored,,1,2,9286,2,9288,2,9290,10e7b
+li_0291_d3,lishogi,256,,nomate,nomate,passed,none,21,14,0,7,0,0,0,1,92,81,0,182,0.000000,27071,0,false,,false,,,,,,,,,,,,,
+li_0292_d5,lishogi,256,,nomate,nomate,passed,none,2,1,0,1,0,0,0,0,20,22,0,51,0.000000,27130,0,false,,false,,,,,,,,,,,,,
+li_0293_d11,lishogi,256,,nomate,nomate,passed,none,32,22,0,10,0,0,0,0,313,116,0,441,0.000000,37205,0,false,,false,,,,,,,,,,,,,
+li_0294_d1,lishogi,256,,mate,mate,passed,none,2,1,0,1,0,0,0,0,10,29,0,52,0.000000,26911,1,true,royal-capture,false,,exact,1,restored,,1,2,9779,2,9781,2,9782,6j6a
+li_0295_d3,lishogi,256,,nomate,nomate,passed,none,17,15,0,2,0,0,0,0,91,54,0,155,0.000000,27432,0,false,,false,,,,,,,,,,,,,
+li_0296_d5,lishogi,256,,nomate,nomate,passed,none,2,1,0,1,0,0,0,0,13,16,0,36,0.000000,27290,0,false,,false,,,,,,,,,,,,,
+li_0297_d11,lishogi,256,,nomate,nomate,passed,none,2,1,0,1,0,0,0,0,13,16,0,37,0.000000,27089,0,false,,false,,,,,,,,,,,,,
+li_0298_d1,lishogi,256,,mate,mate,passed,none,2,1,0,1,0,0,0,0,15,36,0,64,0.000000,26822,1,true,royal-capture,false,,exact,1,restored,,1,2,9285,2,9287,2,9289,9a6a
+li_0299_d3,lishogi,256,,mate,mate,passed,none,568,42,9,526,0,9,0,0,259,1813,67,2157,0.214286,37503,3,true,royal-capture,false,,exact,3,restored,,5,330,10393,564,11370,568,11411,8b6b 11f11g 6b6a
+li_0300_d5,lishogi,256,,mate,mate,passed,none,871,179,62,692,0,62,0,0,712,2469,434,3627,0.346369,29705,5,true,royal-capture,false,,exact,5,restored,,5,368,10157,685,12381,871,12850,8k8b 7a6a 8b6b 11f11g 6b6a
+li_0301_d11,lishogi,256,,nomate,nomate,passed,none,72,48,0,24,0,0,0,0,282,260,0,550,0.000000,26992,0,false,,false,,,,,,,,,,,,,
+li_0302_d1,lishogi,256,,mate,mate,passed,none,2,1,0,1,0,0,0,0,12,38,0,66,0.000000,27195,1,true,royal-capture,false,,exact,1,restored,,1,2,9318,2,9320,2,9322,8c6a
+li_0303_d3,lishogi,256,,mate,mate,passed,none,627,93,18,534,0,18,0,0,568,2391,129,3106,0.193548,39310,5,true,royal-capture,false,,exact,5,restored,,5,360,10848,446,11518,627,12339,8j8c+ 6a6b 7f7e7d 11f11g 7d6b
+li_0304_d5,lishogi,256,,nomate,nomate,passed,none,9,5,0,4,0,0,0,0,56,67,0,135,0.000000,27164,0,false,,false,,,,,,,,,,,,,
+li_0305_d11,lishogi,256,,nomate,nomate,passed,none,2,1,0,1,0,0,0,0,17,15,0,43,0.000000,27086,0,false,,false,,,,,,,,,,,,,
+li_0306_d1,lishogi,256,,mate,mate,passed,none,2,1,0,1,0,0,0,0,11,39,0,65,0.000000,27052,1,true,royal-capture,false,,exact,1,restored,,1,2,9295,2,9297,2,9300,6d6b
+li_0307_d3,lishogi,256,,mate,mate,passed,none,688,182,43,506,0,43,0,0,733,2062,261,3073,0.236264,38436,5,true,royal-capture,false,,exact,5,restored,,5,313,10383,547,11883,688,12309,10a8c 7b8c 6d8c 12g12h 8c6a
+li_0308_d5,lishogi,256,,mate,mate,passed,none,2769,950,117,1819,0,117,0,1,3967,6574,649,11209,0.123158,39910,7,true,royal-capture,false,,exact,7,restored,,7,1453,14509,2293,18859,2769,20445,10k10a+ 8b7a 10a8c 7b8c 6d8c 12g12h 8c6a
+li_0309_d11,lishogi,256,,nomate,nomate,passed,none,51,31,0,20,0,0,0,0,188,241,0,439,0.000000,28317,0,false,,false,,,,,,,,,,,,,
+li_0310_d1,lishogi,256,,mate,mate,passed,none,2,1,0,1,0,0,0,0,15,41,0,72,0.000000,29357,1,true,royal-capture,false,,exact,1,restored,,1,2,9397,2,9398,2,9400,7j7l
+li_0311_d3,lishogi,256,,mate,mate,passed,none,213,25,10,188,0,10,0,1,137,952,74,1180,0.400000,29722,3,true,royal-capture,false,,exact,3,restored,,3,168,10125,209,10461,213,10504,6i7j 8i8h 7j7l
+li_0312_d5,lishogi,256,,mate,mate,passed,none,860,203,61,657,0,61,0,3,1005,3524,466,5013,0.300493,40662,5,true,royal-capture,false,,exact,5,restored,,5,371,11034,688,13550,860,14379,1i4l 7k6l 6i7j 8i8h 7j7l
+li_0313_d11,lishogi,256,,nomate,nomate,passed,none,105729,95711,1677,10018,0,217,0,758,574502,89932,8705,673149,0.017521,705145,0,false,,false,,,,,,,,,,,,,
+li_0314_d1,lishogi,256,,mate,mate,passed,none,2,1,0,1,0,0,0,0,9,32,0,55,0.000000,29032,1,true,royal-capture,false,,exact,1,restored,,1,2,9291,2,9292,2,9293,5j7l
+li_0315_d3,lishogi,256,,mate,mate,passed,none,149,14,4,135,0,4,0,0,80,437,22,555,0.285714,26859,3,true,royal-capture,false,,exact,3,restored,,3,128,9631,145,9753,149,9781,2l7l 9i9h 7l8l
+li_0316_d5,lishogi,256,,mate,mate,passed,none,2584,1035,284,1549,0,284,0,0,3946,6409,1570,11941,0.274396,46974,7,true,royal-capture,false,,exact,7,restored,,7,664,11460,2223,20087,2584,21156,3l4k 7k6l 6b6l 8k7l 6l7l 9i9h 7l8l
+li_0317_d11,lishogi,256,,nomate,nomate,passed,none,1695,1343,372,352,0,58,0,41,4224,1721,1218,7177,0.276992,60355,0,false,,false,,,,,,,,,,,,,
+li_0318_d1,lishogi,256,,mate,mate,passed,none,2,1,0,1,0,0,0,0,15,35,0,63,0.000000,27092,1,true,royal-capture,false,,exact,1,restored,,1,2,9288,2,9290,2,9292,1k7k
+li_0319_d3,lishogi,256,,nomate,nomate,passed,none,5,3,0,2,0,0,0,0,42,48,0,100,0.000000,26964,0,false,,false,,,,,,,,,,,,,
+li_0320_d5,lishogi,256,,nomate,nomate,passed,none,2,1,0,1,0,0,0,0,19,20,0,49,0.000000,26955,0,false,,false,,,,,,,,,,,,,
+li_0321_d11,lishogi,256,,nomate,nomate,passed,none,2,1,0,1,0,0,0,0,183,22,0,216,0.000000,26886,0,false,,false,,,,,,,,,,,,,
+li_0322_d1,lishogi,256,,mate,mate,passed,none,2,1,0,1,0,0,0,0,16,40,0,68,0.000000,27086,1,true,royal-capture,false,,exact,1,restored,,1,2,9943,2,9944,2,9946,11b11e
+li_0323_d3,lishogi,256,,mate,mate,passed,none,204,51,17,153,0,17,0,0,200,607,100,920,0.333333,27295,3,true,royal-capture,false,,exact,3,restored,,3,131,9850,200,10262,204,10302,11g12f 8d8k 12f12d
+li_0324_d5,lishogi,256,,mate,mate,passed,none,571,119,14,452,0,14,0,0,520,1267,81,1879,0.117647,37038,3,true,royal-capture,false,,exact,3,restored,,7,314,10121,567,11064,571,11099,11g11c 8d8k 11c12c
+li_0325_d11,lishogi,256,,nomate,nomate,passed,none,6635,2285,210,4350,0,92,0,26,8254,13921,812,22996,0.091904,50054,0,false,,false,,,,,,,,,,,,,
+li_0326_d1,lishogi,256,,mate,mate,passed,none,2,1,0,1,0,0,0,0,10,30,0,54,0.000000,26803,1,true,royal-capture,false,,exact,1,restored,,1,2,9280,2,9282,2,9283,7c7l
+li_0327_d3,lishogi,256,,nomate,nomate,passed,none,2,1,0,1,0,0,0,0,17,16,0,45,0.000000,26624,0,false,,false,,,,,,,,,,,,,
+li_0328_d5,lishogi,256,,nomate,nomate,passed,none,75,61,0,14,0,0,0,2,386,189,0,587,0.000000,26681,0,false,,false,,,,,,,,,,,,,
+li_0329_d11,lishogi,256,,nomate,nomate,passed,none,75,61,0,14,0,0,0,2,378,184,0,573,0.000000,26685,0,false,,false,,,,,,,,,,,,,
+li_0330_d1,lishogi,256,,mate,mate,passed,none,2,1,0,1,0,0,0,0,11,34,0,58,0.000000,26934,1,true,royal-capture,false,,exact,1,restored,,1,2,9286,2,9288,2,9290,5c3a
+li_0331_d3,lishogi,256,,mate,mate,passed,none,114,33,12,81,0,12,0,0,88,282,37,423,0.363636,26937,3,true,royal-capture,false,,exact,3,restored,,3,61,9460,110,9628,114,9655,7a6b5c 12h12i 5c5b4a
+li_0332_d5,lishogi,256,,nomate,nomate,passed,none,109,75,0,34,0,0,0,0,275,179,0,464,0.000000,26944,0,false,,false,,,,,,,,,,,,,
+li_0333_d11,lishogi,256,,nomate,nomate,passed,none,36,24,0,12,0,0,0,0,93,71,0,174,0.000000,27113,0,false,,false,,,,,,,,,,,,,
+li_0334_d1,lishogi,256,,mate,mate,passed,none,2,1,0,1,0,0,0,0,11,33,0,56,0.000000,27028,1,true,royal-capture,false,,exact,1,restored,,1,2,9290,2,9291,2,9293,1e7k
+li_0335_d3,lishogi,256,,nomate,nomate,passed,none,128,102,0,26,0,0,0,0,316,136,0,459,0.000000,27227,0,false,,false,,,,,,,,,,,,,
+li_0336_d5,lishogi,256,,nomate,nomate,passed,none,10,6,0,4,0,0,0,0,43,47,0,97,0.000000,27939,0,false,,false,,,,,,,,,,,,,
+li_0337_d11,lishogi,256,,nomate,nomate,passed,none,2,1,0,1,0,0,0,0,19,19,0,45,0.000000,30146,0,false,,false,,,,,,,,,,,,,
