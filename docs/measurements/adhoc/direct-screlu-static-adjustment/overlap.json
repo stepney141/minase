@@ -1,0 +1,6 @@
+{
+  "created_utc": "2026-12-16 01:26:13 UTC",
+  "why": "All 222636 initial teacher positions were the same ply-zero board. This makes the original starting-board check uninformative. The rank results have already been inspected.",
+  "check": "Read the 30 original files through the training record decoder from their generating revision. At every teacher entry, compare the arrangement, colors, pieces and promotions with the 200 archive opening boards and all selected boards. Ignore side, promotion deferral and lion restriction, so the set of matches includes all exact board-state matches. Count games and positions without excluding any archive results. Report overlap without changing the primary estimate. No assertion about the independence of positions, or about later generation files.",
+  "decoder": "31c2a465820007fe0136471cc5d239bd7202f8a1"
+}
