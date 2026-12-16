@@ -1,0 +1,76 @@
+{
+  "fresh-gc3": {
+    "totals": {
+      "positions": 48,
+      "changed": 48,
+      "move": 17,
+      "score": 46,
+      "depth": 31,
+      "pv": 45,
+      "nodes": 48,
+      "iterations": 517
+    },
+    "probe": {
+      "tables": 75578,
+      "choices": 75578,
+      "tied": 48209,
+      "reversed": 33367,
+      "reordered": 33509,
+      "first": 2611,
+      "pairs": 161029836,
+      "primary_ties": 2067922,
+      "strict": 852486,
+      "full": 855270
+    }
+  },
+  "fresh-rug": {
+    "totals": {
+      "positions": 48,
+      "changed": 48,
+      "move": 13,
+      "score": 44,
+      "depth": 27,
+      "pv": 45,
+      "nodes": 48,
+      "iterations": 524
+    },
+    "probe": {
+      "tables": 64954,
+      "choices": 64954,
+      "tied": 43136,
+      "reversed": 29453,
+      "reordered": 29521,
+      "first": 2925,
+      "pairs": 150758015,
+      "primary_ties": 3087698,
+      "strict": 1246340,
+      "full": 1250880
+    }
+  },
+  "retained-gc3": {
+    "totals": {
+      "positions": 586,
+      "changed": 586,
+      "move": 301,
+      "score": 574,
+      "depth": 375,
+      "pv": 580,
+      "nodes": 586,
+      "iterations": 6498
+    },
+    "probe": {}
+  },
+  "retained-rug": {
+    "totals": {
+      "positions": 331,
+      "changed": 331,
+      "move": 172,
+      "score": 320,
+      "depth": 212,
+      "pv": 327,
+      "nodes": 331,
+      "iterations": 3481
+    },
+    "probe": {}
+  }
+}
