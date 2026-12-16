@@ -181,7 +181,7 @@
 | minaseを無人で改善するループ | [plans/unattended-improvement-loop.md](plans/unattended-improvement-loop.md) | 起案 | |
 | 長手数の詰め中将棋で最短手数を確定できるようにする詰み探索の改修 | [plans/archived/mate-search-shortest-scaling.md](plans/archived/mate-search-shortest-scaling.md) | 完了（一部不採用） | 2026年12月16日 |
 | 詰み探索の高速化と省メモリ化、長編の最短手順の証明 | [plans/mate-search-defence-graphs.md](plans/mate-search-defence-graphs.md) | 起案 | |
-| 反復規則R1で2回目と3回目の同一局面を勝ちと見込んだ手の応手を探索する | [plans/r1-root-return.md](plans/r1-root-return.md) | 起案 | |
+| 反復規則R1で2回目と3回目の同一局面を勝ちと見込んだ手の応手を探索する | [plans/r1-root-return.md](plans/r1-root-return.md) | 進行中 | |
 
 ## 現在地
 
@@ -275,7 +275,7 @@ NNUEの世代反復は2026年11月25日に中断して閉じたので、2回目�
 
 ### 探索
 
-- [根で反復勝ちを見込んだ手への応手を調べる計画](plans/r1-root-return.md)は起案の段階にある。[補正済みの評価関数と83項目の探索係数](plans/archived/direct-screlu-search-coefficients.md)を前提に、反復で勝つと判断する手をどこまで読み直すかを確定する。
+- [根で反復勝ちを見込んだ手への応手を調べる計画](plans/r1-root-return.md)を進めている。[補正済みの評価関数と83項目の探索係数](plans/archived/direct-screlu-search-coefficients.md)を前提に、2回目と3回目の出現で応手を読む変更を対局で検定する価値があるかを判断する。
 - [棋力向上の段階計画](plans/strength-stages.md)は、段階11（並列度、終盤処理）が未着手である。
 - [詰み探索の高速化と省メモリ化、長編の最短手順の証明](plans/mate-search-defence-graphs.md)は起案の段階にあり、利用者の着手指示を待っている。「摩天楼」で3,256手以内の詰みを否定するため、検証済みの最長手順から外れる王手ごとに、受け方が期限まで負けずに済むことを確かめる。置換表の使い方、検証結果と対局履歴の保存方法、着手の生成方法も個別に見直す。
 
