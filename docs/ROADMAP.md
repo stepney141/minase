@@ -178,6 +178,7 @@
 | 詰み探索の既定の目標と上界の手順における受け方の応手選択の改良 | [plans/archived/mate-search-any-upper-bound-line.md](plans/archived/mate-search-any-upper-bound-line.md) | 完了（採用） | 2026年12月15日 |
 | minaseを無人で改善するループ | [plans/unattended-improvement-loop.md](plans/unattended-improvement-loop.md) | 起案 | |
 | 長手数の詰め中将棋で最短手数を確定できるようにする詰み探索の改修 | [plans/archived/mate-search-shortest-scaling.md](plans/archived/mate-search-shortest-scaling.md) | 完了（一部不採用） | 2026年12月16日 |
+| 詰み探索の高速化と省メモリ化、長編の最短手順の証明 | [plans/mate-search-defence-graphs.md](plans/mate-search-defence-graphs.md) | 起案 | |
 
 ## 現在地
 
@@ -267,7 +268,7 @@ NNUEの世代反復は2026年11月25日に中断して閉じたので、2回目�
 ### 探索
 
 - [棋力向上の段階計画](plans/strength-stages.md)は、段階11（並列度、終盤処理）が未着手である。
-- 千手を超える詰め中将棋で最短手数を確定する方式の候補は[提案](proposals/mate-search-thousand-ply-shortest.md)にあり、利用者の判断を待っている。詰み探索は3,257手詰の「摩天楼」で3,257手の詰みを見つけるが、それより短い詰みがないことを示せない（[長手数の詰め中将棋で最短手数を確定する詰み探索の改修](plans/archived/mate-search-shortest-scaling.md)）。最初の候補は、上界の手順に沿って別の王手ごとに受け方の逃れの集合を作り、審判で検査する方式であり、設計書の起案の前に製品コードの外で試作して届くかどうかを確かめる。
+- [詰み探索の高速化と省メモリ化、長編の最短手順の証明](plans/mate-search-defence-graphs.md)は起案の段階にあり、利用者の着手指示を待っている。「摩天楼」で3,256手以内の詰みを否定するため、検証済みの最長手順から外れる王手ごとに、受け方が期限まで負けずに済むことを確かめる。置換表の使い方、検証結果と対局履歴の保存方法、着手の生成方法も個別に見直す。
 
 ### 合法手生成と対局ハーネス
 
