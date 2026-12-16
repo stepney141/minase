@@ -1,0 +1,20 @@
+{
+  "date": "2026-12-15 09:42:31 UTC",
+  "reason": "Before comparing conditional choices or continuation outcomes, separate observations on human records from the evaluation of two prescribed moves. The conditional study on the original positions remains descriptive. Do not start games from human records, use their ratings or scores to choose weights or judge which weight is stronger.",
+  "source": [
+    [
+      "direct-screlu-combined-vs-v350-stc",
+      6813016000000
+    ],
+    [
+      "direct-screlu-combined-vs-v350-ltc",
+      6813017000000
+    ],
+    [
+      "direct-screlu-integrated-vs-v351-stc",
+      6813023000000
+    ]
+  ],
+  "assessment": "For self-play continuations only, replace the source and sampling rule of design.json. Include all 200 attempted pairs of each listed engine match, each pair's two games, and both players at plies 40/41 and 100/101 when a next move exists. Use the same eligibility rules as for recorded positions, verify the full board and turn and the recorded next move. Search all eligible positions at 20000 nodes with adopted coefficients and each weight. Neither the recorded moves nor outcomes determine eligibility. Give frequencies separately for both stages and the two original sides, with 10000 paired bootstrap draws over opening pairs (seed 1) for the difference between the two weights. No selection by score.",
+  "selection": "For every disagreement rank by the SHA256 of 'record:stage' where record=1+800*match_index+4*(pair-1)+2*(game-1)+player (all decimal, zero-based match_index and player, 0 is black). Use the earliest by this rank from each attempted opening pair with at least one disagreement, and keep at most 128 in this same rank order across the three matches. Keep the original continuation conditions and report both contrasts. No repeated entries for the same opening. No decision on strength from this diagnostic."
+}
