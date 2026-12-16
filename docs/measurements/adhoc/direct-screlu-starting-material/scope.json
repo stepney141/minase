@@ -1,0 +1,57 @@
+{
+  "created": "2026-12-16 16:51:59 UTC",
+  "background": "Post hoc after observing the 12 overall results and 211 pairs of continuations from the lion study. Fifteen opening positions there had a gain of 1500 or more in the first move selected by each engine. Use only legal moves and the position after the opening for the filter in this analysis. No parameter or adoption decisions.",
+  "cases": {
+    "d24": {
+      "name": "direct-screlu-combined-vs-v350-stc",
+      "seed": 6813016000000
+    },
+    "d25": {
+      "name": "direct-screlu-combined-vs-v350-ltc",
+      "seed": 6813017000000
+    },
+    "d43": {
+      "name": "direct-screlu-integrated-vs-v351-stc",
+      "seed": 6813023000000
+    },
+    "d44": {
+      "name": "direct-screlu-integrated-vs-v351-ltc",
+      "seed": 6813024000000
+    },
+    "d57": {
+      "name": "direct-screlu-integrated-vs-v360-nodes20000",
+      "seed": 6813210000000
+    },
+    "d58": {
+      "name": "direct-screlu-integrated-vs-v360-nodes80000",
+      "seed": 6813210000000
+    },
+    "g32": {
+      "name": "gen3-vs-gen2-fixed-nodes20000",
+      "seed": 6813004000000
+    },
+    "gc3": {
+      "name": "direct-screlu-corrected-vs-gen3-nodes20000",
+      "seed": 6813004000000
+    },
+    "rcu": {
+      "name": "nnue-archive-corrected-vs-unadjusted-nodes20000",
+      "seed": 6813004000000
+    },
+    "rug": {
+      "name": "nnue-archive-unadjusted-vs-gen3-nodes20000",
+      "seed": 6813004000000
+    },
+    "ry": {
+      "name": "nnue-archive-gen1-last-vs-early-nodes20000",
+      "seed": 6813004000000
+    },
+    "rcv": {
+      "name": "nnue-archive-corrected-vs-v260-nodes20000",
+      "seed": 6813004000000
+    }
+  },
+  "threshold": 1500,
+  "question": "How much of each strength difference persists after removing starts with absolute opening material imbalance >=1500, an immediate gain for the player to move >=1500, or any legal one-ply win? Material excludes royals and includes promotion, as in the lead study. No search or assumptions about subsequent recaptures. Use the prescribed first 8-12 plies only.",
+  "comparisons": "12 separate paired scores on the remaining openings, no pooling or independence assumed between rows. Both colors equally weighted. Provide a simultaneous 95% lower bound under independent openings within each row via Hoeffding and the union bound, with unfinished games counted as zero. Also give the complete-pair score on each subset and record the number of first moves actually realizing a gain of >=1500 for each engine where available. Check all first move outcomes against legal moves and recalculate full-pair WDL."
+}
