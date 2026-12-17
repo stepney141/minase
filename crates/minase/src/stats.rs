@@ -268,7 +268,7 @@ mod tests {
         }
     }
 
-    // docs/guides/sprt.md固定局数Elo節: 95%信頼区間は、ペンタノミアル度数の平均と分散による
+    // docs/guides/sprt-reference.md「固定局数Eloの推定」: 95%信頼区間は、ペンタノミアル度数の平均と分散による
     // 正規近似 mean ± 1.96·sqrt(var/n) をロジスティック写像でEloへ写した区間である。
     // 期待値は度数[10,25,45,25,10](n=115、平均0.5)から式で独立に導出した。
     // 正規近似の係数1.96を独立の期待値で検査する。
@@ -362,7 +362,7 @@ mod tests {
     // これらは名目α=0.05および1-β=0.95と整合する閾値である。
     // 固定シードにより決定的である。
     #[test]
-    #[ignore = "run when the GSPRT formula, regularization, or stopping rule changes; see docs/guides/sprt.md"]
+    #[ignore = "run when the GSPRT formula, regularization, or stopping rule changes; see docs/guides/sprt-reference.md#モンテカルロ検証"]
     fn gsprt_monte_carlo_error_rates_match_documented_thresholds() {
         const REPETITIONS: usize = 3000;
         // 得点0.5のセルから隣接セルへ移す確率質量。真のelo=10の分布は平均

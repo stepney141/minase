@@ -48,11 +48,12 @@
 //! but retaining the evaluation and histories. `tt` reports that the table is unallocated until
 //! it is recreated, for example by the next ordinary `go`. The MCTS tree is unaffected.
 //!
-//! A completed request emits `info string mate-stats` immediately before `checkmate`, never
-//! `bestmove`. A verified mate returns the move sequence, and a verified no-mate result returns
-//! `nomate` after explaining that the search considered only checks and captures of the last
-//! royal. Unverified results and unsupported positions return `timeout` with a reason in the
-//! statistics line. The visit budget applies to search and verification combined.
+//! A completed request emits `info string mate-stats` before `checkmate` (followed by
+//! `info string mate-shortest` and, when enabled, `info string mate-cook` for shortest-mate
+//! goals), never `bestmove`. A verified mate returns the move sequence, and a verified no-mate
+//! result returns `nomate` after explaining that the search considered only checks and captures
+//! of the last royal. Unverified results and unsupported positions return `timeout` with a reason
+//! in the statistics line. The visit budget applies to search and verification combined.
 //!
 //! # MultiPV
 //!
