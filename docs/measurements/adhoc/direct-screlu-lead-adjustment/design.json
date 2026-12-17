@@ -1,0 +1,37 @@
+{
+  "at": "2026-12-17 23:39:26 UTC",
+  "question": "On the same boards, does adjusting piece-square scores improve the ability to distinguish wins from losses, or does it mostly change the proportion of positive scores?",
+  "known": "The existing positions and continuations, G/C grade differences, preliminary signs and rankings from the new schedules and all game results in fixed-psqt were examined. The new probes of U, UF and GF in this study have not been run. This is a post hoc diagnostic only.",
+  "cohort": "Use all g15 and c15 positions in direct-screlu-generation-leads. Each has scores for the same side when J takes over, and when V takes over, both against C. A draw or a cut-off counts for neither win nor loss. Equal weight for the two policies, with all filtering and comparisons within one policy. g15 is primary because both policies have ample outcomes of either sign. c15 is descriptive for signs and move changes only; J won every game there.",
+  "scoring": "At g15 compute rank concordance (AUC with half credit for ties), sign accuracy (zero counts half), and reassign the after-adjustment numbers of negative, zero and positive signs by ascending before-adjustment scores on the same decisive boards. Average over permutations within tied scores; this reallocation depends on predictions, not which of the decisive games were won. Compare the actual after-adjustment signs with this benchmark and compare ordinary signs, reporting both parts. An equal sign count does not imply a fixed offset.",
+  "scope": "Four after-before comparisons at 20,000 nodes, three endpoints per comparison: change in AUC, change in sign accuracy and change in accuracy at fixed counts. Average each over the J and V outcomes, preserving shared starts. Delete one of the 186 openings represented in g15 at a time and recompute all quantities, including the sign allocation. Use simultaneous 95% normal jackknife intervals with Bonferroni correction over the twelve results. The cutoff statistic is nonsmooth: report sensitivity of that estimate and do not treat it as a test of a tuned threshold. Pre-search values and per-policy results are descriptive only. No change to self-play decisions.",
+  "after_before": [
+    [
+      "c",
+      "u"
+    ],
+    [
+      "uf",
+      "u"
+    ],
+    [
+      "c",
+      "uf"
+    ],
+    [
+      "gf",
+      "g"
+    ]
+  ],
+  "settings": "Reuse the engine, move history, original cases, engine options and scoring from direct-screlu-generation-leads/probe.py. Compare recorded G and C probes with fresh probes, at the same 32 MiB. No training.",
+  "prior_probes": "109f99c554b5f246d843d119854a8f7ae40764bfaeb481856ddb6c224c5e0744",
+  "commit": "e057548780ba86738fd1c25bcd67ab24b49b7430",
+  "binary": "7c96519496e3dcb0e87c269a28eed76d7557aac361a9f237085c9eae6373f24d",
+  "net": {
+    "g": "415020879b9086772acb168397dfa406a1432350c151f87b635b3f271153d1a9",
+    "c": "d7a1edb63e8acab062eb24cc52fb137a610ffc8a94243c7a75f42c89e13f5451",
+    "u": "d45c5cb256bf20f9aa9c5357154eed5296e88c820f2f96edd00423cfdb505264",
+    "uf": "ace67e6ee488d5c24b88331479647fb420a5214c0912dd946754995dbbaa9a59",
+    "gf": "c7d043fb6acfbbf9ca1501010f649df6bc823926c2a200bcc37c3ce5602d8e63"
+  }
+}
