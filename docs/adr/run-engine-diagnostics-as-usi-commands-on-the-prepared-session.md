@@ -35,7 +35,7 @@ PV-MCTS（モンテカルロ木探索）で起動したエンジンの`eval`は�
 
 診断のコマンドは、探索していないときに同期で実行し、出力の各行に`info string`を付けて、正常に終わったときだけ`info string end`で終える。
 引数の誤りはエラーの行を出してセッションを続け、実行時の失敗はエラーの行を出して終了コード1で終わる。
-各コマンドの引数と契約は、[USIの独自拡張の手引き](../guides/usi-extensions.md)と`crates/minase/src/protocol/usi.rs`のdocコメントにある。
+各コマンドの引数と契約は、[USIの独自コマンドと診断コマンド](../guides/usi-commands.md#診断のコマンド)と`crates/minase/src/protocol/usi.rs`のdocコメントにある。
 
 ## 検討した代案
 

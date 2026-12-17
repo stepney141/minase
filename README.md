@@ -210,7 +210,7 @@ printf 'bench depth 5\nquit\n' | ./target/release/minase --protocol usi
 ```
 
 Each output line starts with `info string`, and a successful run ends with `info string end`.
-The commands are described in [docs/guides/usi-extensions.md](docs/guides/usi-extensions.md) (Japanese).
+The commands are described in [docs/guides/usi-commands.md](docs/guides/usi-commands.md) and [docs/guides/usi-extensions.md](docs/guides/usi-extensions.md) (Japanese).
 
 ## License
 

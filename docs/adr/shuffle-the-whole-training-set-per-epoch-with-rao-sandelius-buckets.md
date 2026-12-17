@@ -48,4 +48,4 @@ B≥2の学習では、各エポックに各訓練局面がちょうど1回ず�
 時間とメモリの測定は[B=16の測定記録](../measurements/out-of-core-shuffle/out-of-core-shuffle-time-memory.md)にある。
 再開時は、MNSDから一時ファイルを作り直し、最後に保存したエポックの次のエポックを先頭からやり直す。
 `B`は順列を決めるので再開時に記録と一致しなければならず、bucketの局面数の上限と作業ディレクトリは変えてよい。
-`B`と上限の選び方は[NNUEの学習の手引き](../guides/nnue-training.md)にある。
+`B`と上限の選び方は[NNUE学習の応用運用とリファレンス](../guides/nnue-training-operations.md#メモリに収まらない教師データで学習する)にある。

@@ -299,7 +299,7 @@ PV-MCTSの手法をminaseの現状と照らすと、さらに次の2点が言え
 第4に、ネットの入出力の照合と探索の単体試験については、先行エンジンと同じ役割のものをminaseがすでに持つ。
 USIの独自コマンド`nn-eval`は固定の288局面の推論結果を書き出し、その結果をPyTorchの出力と照合する（[ネットの出力の照合の手引き](../guides/alphazero-network-check.md)）。
 この照合はCPUとTensorRTのFP16をバッチの大きさ1、7、および256で実行するので、KataGoの`testgpuerror`とバッチ化の試験に近い役割を兼ねる。
-`eval`は、MCTSで起動したminaseでは価値と、合法手ごとのlogitおよび事前確率を表示し、KataGoの`kata-raw-nn`やMontyの`policy`にあたる（[USIの独自拡張](../guides/usi-extensions.md)）。
+`eval`は、MCTSで起動したminaseでは価値と、合法手ごとのlogitおよび事前確率を表示し、KataGoの`kata-raw-nn`やMontyの`policy`にあたる（[USIの独自コマンドと診断コマンド](../guides/usi-commands.md#eval)）。
 logitは、softmaxで正規化する前の方策の値である。
 MCTSの単体試験（`crates/minase/src/search/mcts/tests.rs`）は、衝突と取消しの後の仮想損失の復元、逆伝播での勝率の反転、および確定した勝敗の伝播の試験を含む。
 同じ試験は、Gumbel AlphaZeroの選択規則を、DeepMindのMCTSの実装であるmctxの参照値とも照合する。

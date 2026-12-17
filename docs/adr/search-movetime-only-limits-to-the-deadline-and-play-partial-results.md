@@ -52,5 +52,5 @@ Botの通信対局の4スレッドと1手300秒の条件は測っておらず、
 固定深さのbenchの総ノード数も変わらない。
 時間予算の真偽値のフィールド`TimeBudget::byoyomi_period`は、秒読み期と固定時間の探索の両方を表すので`deadline`へ改めた。
 
-固定時間の測定のため、対局ハーネスに思考制限`movetime=<ms>,timemargin=<ms>`を加えた（[棋力測定の手引き](../guides/sprt.md)）。
+固定時間の測定のため、対局ハーネスに思考制限`movetime=<ms>,timemargin=<ms>`を加えた（[SPRTの拡張測定条件と運用リファレンス](../guides/sprt-reference.md#固定時間の思考制限による測定movetime)）。
 以後、`go movetime`の探索だけに働く変更も、この思考制限の自己対局で採否を測れる。

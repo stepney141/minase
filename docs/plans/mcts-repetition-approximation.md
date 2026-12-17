@@ -211,7 +211,7 @@ LTCの非劣性検定が帰無仮説`H0`ではなく`H1`で決着し、かつ異
 4. 自己対局の探索予算、教師値、および投了抑止の段は`bin/minase/zero_selfplay/game/tests.rs`で検証する。Gumbelの最終手選択、`selected_value`、および投了抑止は小さな木を直接組んで検査し、予算`B`を与えた探索で直接の子が近似葉でも訪問数の和が`B`まで進み切る検査だけ最小の評価器を使う。あわせて、近似負けの訪問済み辺が除外されなくなることによる既存の未訪問選択テスト、近似証明の非投了テスト、および近似確定による古い価値上書きテストの3件を新しい契約へ更新し、近似の孫を持つ展開済みの子で`Edge::q()`が保たれることと未選択の枝の近似葉で投了が抑止されることを検証する。
 5. 統計出力の契約の段は`move_stats/tests.rs`で検証する。共有関数である`move_stats::lines`を直接呼び出し、直接の子が`ApproximateRepetition(Loss)`なら`win repetition approximate`、同`Win`なら`loss repetition approximate`となりどちらも`value -`を保つこと、未確定の根や孫にだけ近似を含む展開済みの子は`none`となること、既存の近似引き分けが`draw approximate`を保つこと、および厳密な`Proven`から`approximate`の語が落ちることを検証する。
 
-実装の各段階およびマージの前には、[テストの手引き](../guides/testing-minase-rules.md#マージ前の検査)が定める全検査（`invariants`無効の`--workspace --lib --bins`を含む各フィーチャ構成でのClippy、全テスト、rustdocの警告検査、およびMSRV検査）を実行する。
+実装の各段階およびマージの前には、[テスト運用の手引き](../guides/testing-operations.md#マージ前の検査)が定める全検査（`invariants`無効の`--workspace --lib --bins`を含む各フィーチャ構成でのClippy、全テスト、rustdocの警告検査、およびMSRV検査）を実行する。
 
 ```console
 cargo fmt --all -- --check

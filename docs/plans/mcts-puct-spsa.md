@@ -316,7 +316,7 @@ c_baseの2つと根のFPUの係数は表に入れず、`PuctConfig::default`の�
 1つの値を2つの名前で変えられる状態を作らないためである。
 両方のビルドで`PolicyTemperature`を使い、`minase spsa`が係数名を送るUSIのオプション名へ変換する案は、`minase spsa`に特定のエンジンのオプション名を持ち込むので採らない。
 調整用ビルドには`PolicyTemperature`がなくなるので、これを使ういまのテスト（`crates/minase/src/search/mcts/engine/tests.rs`と`crates/minase/src/protocol/usi/tests/mcts_options.rs`）は通常ビルドだけで実行するように限る。
-[テストの手引き](../guides/testing-minase-rules.md)のマージ前の検査は、調整用ビルドのテストとして`cargo test -p minase --lib --features search-stats,tuning`も実行するからである。
+[テスト運用の手引き](../guides/testing-operations.md#マージ前の検査)のマージ前の検査は、調整用ビルドのテストとして`cargo test -p minase --lib --features search-stats,tuning`も実行するからである。
 なお、`minase match run`でコミットを`commit:<ハッシュ>`と指定すると通常ビルドが使われるので、温度の比較に使った測定のスクリプトはそのまま動く。
 
 ### `minase spsa`
@@ -417,7 +417,7 @@ MCTSの係数表と`Tune_`の宣言はdocコメントへ、`minase spsa`の`--en
 
 ## 検証
 
-フェーズ1では、`cargo fmt --check`、`cargo clippy`、および[テストの手引き](../guides/testing-minase-rules.md)のマージ前の検査を、通常ビルドと調整用ビルドの両方で行う。
+フェーズ1では、`cargo fmt --check`、`cargo clippy`、および[テスト運用の手引き](../guides/testing-operations.md#マージ前の検査)のマージ前の検査を、通常ビルドと調整用ビルドの両方で行う。
 調整用ビルドのMCTSが4つの`Tune_`を宣言して`PolicyTemperature`を宣言しないこと、および通常ビルドのMCTSが`Tune_`を宣言しないことを、試験で確かめる。
 `minase spsa`の変更には、次の3つを確かめる試験を加える。
 

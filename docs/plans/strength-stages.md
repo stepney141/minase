@@ -399,7 +399,7 @@ FMの再利用は相対2駒表と比較する代替候補であり、NNUEの再�
 
 - 高速化の項目は、benchの総ノード数が段階開始時と一致することで探索挙動の不変を確認し、NPSは3回の中央値で比較する。
 - 探索挙動を変える項目は、実装前にbenchで標準時間制御の到達深さでの発動を確認し、時間制御GSPRTで判定する。
-- 段階の完了時に、段階開始コミットとの固定200ペアのEloと、HaChu比較の固定200ペアのEloを記録し、強さの積み上がりを系列として残す。HaChu比較は採否に使わない進捗指標であり、条件は [measurements/evaluation-gen1/hachu-pst-gen1.md](../measurements/evaluation-gen1/hachu-pst-gen1.md) と同じ規則`L1,L3,P0,P5,P6,R2,E1,E2`、時間制御`time=60000+1000`、シード固定とする。docs/guides/sprt.md の外部エンジン比較のGSPRTは、採否の判断が必要になった場合にだけ使う。
+- 段階の完了時に、段階開始コミットとの固定200ペアのEloと、HaChu比較の固定200ペアのEloを記録し、強さの積み上がりを系列として残す。HaChu比較は採否に使わない進捗指標であり、条件は [measurements/evaluation-gen1/hachu-pst-gen1.md](../measurements/evaluation-gen1/hachu-pst-gen1.md) と同じ規則`L1,L3,P0,P5,P6,R2,E1,E2`、時間制御`time=60000+1000`、シード固定とする。docs/guides/sprt-reference.md の外部エンジン比較のGSPRTは、採否の判断が必要になった場合にだけ使う。
 - `attackers_to`、評価値の差分更新、および捕獲専用生成は、全升と全駒種について既存の生成と一致するテストで固定する。
 
 ## 完了条件

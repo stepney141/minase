@@ -33,4 +33,4 @@ W個を一斉に組んでから順に渡す従来の方式は、バッチを組�
 作業機でLayerStackを16スレッドで学ぶ速さは毎秒約133万局面になり、計測用の版ではない通常の版の検証1回は約17.2秒から約2.6秒になった（[速度の測定](../measurements/nnue-trainer-gpu-speedup/nnue-trainer-gpu-speedup-speed.md)）。
 学習と検証の結果は従来の方式とビット単位で一致する（[一致の確認](../measurements/nnue-trainer-gpu-speedup/nnue-trainer-gpu-speedup-supply-equality.md)）。
 一方で、組み終えて待つバッチを最大2W個持つので、バッチの供給に使うメモリは従来の最大W個分から最大2W個分に増える。
-学習器の`--buckets`（教師データを一時ファイルで並べ替えるときのbucketの数）を選ぶときのメモリの見積もりは、この増分を含めて行う（[学習の手引き](../guides/nnue-training.md)）。
+学習器の`--buckets`（教師データを一時ファイルで並べ替えるときのbucketの数）を選ぶときのメモリの見積もりは、この増分を含めて行う（[NNUE学習の応用運用とリファレンス](../guides/nnue-training-operations.md#メモリに収まらない教師データで学習する)）。
