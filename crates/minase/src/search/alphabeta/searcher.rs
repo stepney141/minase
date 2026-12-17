@@ -253,26 +253,6 @@ pub(super) enum RepetitionMatch {
     History(usize),
 }
 
-impl RepetitionMatch {
-    /// 第31条R1の勝ちのうち、根から1手で対局中の局面が2回目か3回目に現れるときは応手を読む。
-    pub(super) fn should_search_reply(self, history: &RepetitionHistory, score: i32) -> bool {
-        // 反復の勝敗には根からの手数を織り込む。引き分けの値はこの帯に入らない。
-        if score != REPETITION_WIN - 1 {
-            return false;
-        }
-        let Self::History(index) = self else {
-            return false;
-        };
-        // 直近の一致と今の着手に加えて、以前の一致が2件あれば4回目以上になる。
-        history.keys[..index]
-            .iter()
-            .rev()
-            .filter(|&&key| key == history.keys[index])
-            .nth(1)
-            .is_none()
-    }
-}
-
 /// 累算値を確定するときに反映する実着手またはnull move。
 pub(super) enum AccumulatorUpdate {
     Move(Undo),
