@@ -7,7 +7,7 @@
 
 ## 原因
 
-`minase match report` は[測定条件の校正に使うコマンド](../guides/sprt.md#保存記録の集計)で、`minase match run` が完走した対局でも集計できない場合がある。
+`minase match report` は[測定条件の校正に使うコマンド](../guides/sprt-reference.md#保存記録の集計)で、`minase match run` が完走した対局でも集計できない場合がある。
 コマンドの構文を検査するだけでは、対局の思考制限や再開履歴が集計の条件に合うかどうかは分からない。
 
 ## 以後の規則

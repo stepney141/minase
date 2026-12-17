@@ -254,7 +254,7 @@ sshの環境から`TBE_RUNTIME_ADDR`が見えない場合は、カーネルを�
 学習の手引き`docs/guides/nnue-training.md`に、Colab機を学習機として使う手順を書く。
 Colab機の操作の手引き`docs/guides/alphazero-machines.md`と、AlphaZero型探索の学習の手引き`docs/guides/alphazero-training.md`の、Colab機を借りる手順、対話のSSHの手順、および止める手順を、Colab操作モジュールを使う手順に改める。
 [AlphaZero型探索の2回目の実行の設計書](alphazero-rl-2.md)が、G4へ替える場合の起動スクリプトの元として1回目の`launch-session.sh`を指している記述を、Colab操作モジュールを使う形に改める。
-`docs/guides/testing-minase-rules.md`の、マージの前に実行する試験の一覧に、Colab操作モジュールの試験を加える。
+`docs/guides/testing-operations.md`の、マージの前に実行する試験の一覧に、Colab操作モジュールの試験を加える。
 `docs/ROADMAP.md`の、AlphaZero型探索の2回目の実行とNNUEの世代反復は借りる計算機が競合しないという記述を、ColabのCUと貸出の枠を分け合う記述に改める。
 NNUEの学習機にColab機も使えることと、Colab機の操作を専用の記録ファイル、貸出台帳、貸出の枠、およびColab操作モジュールにまとめることを、新しいADRに書く。
 [Colab機の借り方のADR](../adr/rent-colab-gpus-through-the-cli-and-keep-state-on-the-nas.md)のうち、名前を指定した中継で接続する記述は、新しいADRで置き換える。

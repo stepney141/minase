@@ -63,7 +63,7 @@
 規則を排他群ごとの列挙型で表し着手規則`MoveRules`と対局規則`Rules`の2層に分ける構造は[規則型のADR](../adr/represent-rule-sets-as-algebraic-data-types.md)に、規則の既定値を持たず起動後のプロトコルで`RuleSet`の指定を必須とする契約は[規則必須指定のADR](../adr/require-the-rule-set-through-the-protocol-and-keep-no-default.md)に、次局の規則を最初の局面設定で確定する状態遷移は[規則確定時期のADR](../adr/commit-pending-rules-on-first-position.md)にある。
 保存する各ファイル形式の版を常に1つだけに保ち常設の変換コマンドを作らない原則は[単一形式版のADR](../adr/keep-one-version-per-saved-format-and-allow-run-private-scratch-files.md)が定める。
 獅子規則と成り規則の差を576通りの着手規則どうしの関係として検査する枠組みは[規則関係テストのADR](../adr/check-rule-code-differences-as-relations-between-rule-sets.md)が定める。
-テストの層、判断のある段での検査、およびマージ前の検査一覧は[テストの手引き](../guides/testing-minase-rules.md)に、リリース候補による外部リポジトリ追従確認と版数規則は[リリースの手引き](../guides/release.md)に従い、公開クレートの英語rustdocは[英語rustdocのADR](../adr/write-public-rustdoc-in-english-and-hide-internal-modules.md)に従う。
+テストの層と判断のある段での検査は[テストの手引き](../guides/testing-minase-rules.md)に、マージ前の検査一覧は[テスト運用の手引き](../guides/testing-operations.md#マージ前の検査)に、リリース候補による外部リポジトリ追従確認と版数規則は[リリースの手引き](../guides/release.md)に従い、公開クレートの英語rustdocは[英語rustdocのADR](../adr/write-public-rustdoc-in-english-and-hide-internal-modules.md)に従う。
 従う教訓は、[外部入力でパニックしない](../lessons/no-panic-on-external-input.md)、[不正状態を作れる公開型を避ける](../lessons/checked-constructors-for-public-types.md)、[エラーを文字列へ失わない](../lessons/typed-errors-over-strings.md)、[テストは判断のある段で、その段の入力で検査する](../lessons/test-each-decision-at-the-stage-that-makes-it.md)、[移動だけの再編は出力と試験名の一致で確かめる](../lessons/verify-move-only-reorganization.md)、[参照実装の手元の複製は未コミットの改変を確認してから引用する](../lessons/verify-reference-checkout-is-pristine.md)、および[文書の引用には版を固定した出所と元のライセンスを書く](../lessons/cite-quotes-with-pinned-source-and-license.md)である。
 
 起案中、進行中、または待機中の他のマイルストーンおよび提案とは、次の順序と整合を守る。
@@ -291,7 +291,7 @@ MNSD（`crates/minase/src/training/records.rs`、ヘッダ全長152バイト中�
 
 2. **規範文書、手引き、設計書、および提案**
    - ルートの`README.md`、`crates/minase/README.md`、`CONTRIBUTING.md`、`CLAUDE.md`、`docs/README.md`を更新する。
-   - `docs/guides/file-formats.md`（MNSD版4、MNPT版4、対局ハーネス`manifest.json`版9、およびフィクスチャ由来注記）、`docs/guides/usi-extensions.md`、`docs/guides/testing-minase-rules.md`、`docs/guides/debugging.md`（`random-play`の代表規則セット一覧へ`lion-counter:protected-non-lion`と`hachu`を追加）、`docs/guides/sprt.md`（HaChu戦の`--rules hachu`化、および旧コミットとの対戦では両版に共通するプリセット（v3.0.0以降との対戦では`JCSA`と`lishogi`、v2.6.0との対戦では`lishogi`）だけがそのまま使え、非プリセット規則での比較は移行前の同一基準で測る旨の記載）、`docs/guides/alphazero-training.md`、`docs/guides/nnue-training.md`、`docs/guides/pst-training.md`、ならびに`docs/research/protocols/usi-lishogi.md`を更新する。
+   - `docs/guides/file-formats.md`（MNSD版4、MNPT版4、対局ハーネス`manifest.json`版9、およびフィクスチャ由来注記）、`docs/guides/usi-extensions.md`、`docs/guides/usi-commands.md`、`docs/guides/testing-minase-rules.md`、`docs/guides/testing-operations.md`、`docs/guides/debugging.md`（`random-play`の代表規則セット一覧へ`lion-counter:protected-non-lion`と`hachu`を追加）、`docs/guides/sprt.md`と`docs/guides/sprt-reference.md`（HaChu戦の`--rules hachu`化、および旧コミットとの対戦では両版に共通するプリセット（v3.0.0以降との対戦では`JCSA`と`lishogi`、v2.6.0との対戦では`lishogi`）だけがそのまま使え、非プリセット規則での比較は移行前の同一基準で測る旨の記載）、`docs/guides/alphazero-training.md`、`docs/guides/alphazero-training-reference.md`、`docs/guides/nnue-training.md`、`docs/guides/nnue-training-operations.md`、`docs/guides/pst-training.md`、ならびに`docs/research/protocols/usi-lishogi.md`を更新する。
    - 起案中、進行中、または待機中の設計書（`docs/plans/`直下の全ファイル）および未凍結の提案（`docs/proposals/`直下の該当ファイル）に現れる現行仕様としての規則表記と依存記述を更新する。
 
 3. **ADRの整理（マイルストーン完了時、1決定1ファイル）**
@@ -334,12 +334,12 @@ crates.ioへの公開は取り消せないため、公開前の疎通確認と�
 
 - 最初に`crates/minase-core/src/rules/`の型名、列挙子名、フィールド名、`LionRule`の排他3択統合、および`Rules::HACHU`を導入して`minase-core`（関係テスト`relations/lion.rs`および`F2`の1,152対を含む）と下流クレートの型参照を更新し、続けて`RuleOption`、`RuleGroup`、`FromStr for Rules`、`RuleSetParseError`、および新しい英語`key:value`＋`+`文字列文法へ切り替えて旧`RuleCode`、`parse_rule_set`、`Rules::from_codes`を削除する。
 - `minase`全体（`Engine::new(Rules)`、`UsiProtocol`の余剰語拒否、`CecpProtocol`の改行限定除去、`SearchRepetition`、`match_runner`の`manifest.json`版9と再開時の正準一致検査、`spsa_runner`、各データ生成器、公開英語rustdoc）、`minase-trainer`全体（学習引数検査テストからの不要な実学習ステップ分離を含む）、`tools/train/zero/`、`scripts/`全体（`vast/`のテキスト期待値、`haitaka_usi.py`の厳密検査、`resign_diagnosis.py`、`hachu/`、`bench/`）、ならびに非公開モジュール名、内部型名、テスト関数名、および内部コメントの旧記号を更新する。
-- コード変更と同じコミットで整合が必要な仕様文書（`docs/guides/file-formats.md`の`manifest.json`版9行、`docs/guides/usi-extensions.md`、`docs/research/protocols/usi-lishogi.md`、`crates/minase/README.md`）を更新する。
+- コード変更と同じコミットで整合が必要な仕様文書（`docs/guides/file-formats.md`の`manifest.json`版9行、`docs/guides/usi-extensions.md`、`docs/guides/usi-commands.md`、`docs/research/protocols/usi-lishogi.md`、`crates/minase/README.md`）を更新する。
 - **完了条件**：全10,368通りの文字列往復テスト、19要素それぞれの個別対応テスト、576通りの規則関係テスト、全クレートのテストとdoctest、`mnsd_reader`のRustテスト、Python全テスト、`check_bench_unchanged.py --direct`によるαβ探索およびPV-MCTS（方策と価値のニューラルネットワークを用いるモンテカルロ木探索）の`bench`一致、複数規則での固定シード`random-play`一致、ならびに一時変換スクリプト2ファイルを除いた全コード上の旧識別子残存検査を通過すること。
 
 ### フェーズ3：残りの開発文書、手引き、他設計書、およびXBoard実機疎通の確認
 
-- `README.md`、`CONTRIBUTING.md`、`CLAUDE.md`、`docs/README.md`、`docs/guides/`の残りの手引き（`testing-minase-rules.md`、`debugging.md`、`sprt.md`、`alphazero-training.md`、`nnue-training.md`、`pst-training.md`）、起案中や進行中および待機中の`docs/plans/*.md`、未凍結の`docs/proposals/*.md`、ならびに`docs/ROADMAP.md`を更新する。
+- `README.md`、`CONTRIBUTING.md`、`CLAUDE.md`、`docs/README.md`、`docs/guides/`の残りの手引き（`testing-minase-rules.md`、`testing-operations.md`、`debugging.md`、`sprt.md`、`sprt-reference.md`、`alphazero-training.md`、`alphazero-training-reference.md`、`nnue-training.md`、`nnue-training-operations.md`、`pst-training.md`）、起案中や進行中および待機中の`docs/plans/*.md`、未凍結の`docs/proposals/*.md`、ならびに`docs/ROADMAP.md`を更新する。
 - XBoard 4.9.1実機（または仮想フレームバッファ上の実プロセス）で`-firstOptions "EvalFile=..."`と`-firstInitString`による最長295バイトの明示規則オプション列を組み合わせて`EvalFile`と`RuleSet`が最初の`new`より前に届き、対局開始と1手以上の着手が異常終了なく進むことを確認する。
 - **完了条件**：`python3 scripts/ci/check_doc_links.py`、XBoard疎通確認、および更新した全文書の推敲を終えていること。
 
@@ -374,7 +374,7 @@ crates.ioへの公開は取り消せないため、公開前の疎通確認と�
     2. 日本語文字に隣接する箇所も取りこぼさないASCII前後否定パターン`(?<![A-Za-z0-9_])(L[0-4]|P[0-6]|R[0-3]|E[0-3])(?![A-Za-z0-9_])`で走査し、旧表記拒否テストの入力リテラル、SFEN盤面文字列、NNUE層名（`L1`、`L2`）、GPU型番（`L4`）、書誌記号（`［E1］`〜`［E6］`）、および過去版`v2.6.0`等への明示的な歴史言及として列挙した許容箇所を除き、一致が0件であること。
     3. `crates/`内のモジュール名、型名、フィールドアクセス、および条文テスト名について`(?<![a-z0-9])(r1_history|mod r1|\.(l[2-4]|p[3-6]|e1)\b|article_[0-9_]+_[lpre][0-6]\b)`の一致が0件であること。
 - **マージ前の全自動検査、探索と乱数対局の不変確認、およびXBoard疎通**：
-  - [テストの手引き](../guides/testing-minase-rules.md)の「マージ前の検査」に定められた全コマンド（`cargo fmt --all --check`、`check_clock_exceptions.py`、`cargo nextest run --workspace`、`run_feature_only_tests.sh`、全フィーチャ組み合わせの`cargo doc`と`cargo test --doc`、`check_msrv.sh minase-core`、`check_msrv.sh minase`、`check_workflow_tests.py`、`check_engine_launches.py`、`check_cfg_test.py`、`check_doc_links.py`）、直前局面生成の完全性とオラクル照合（`predecessor_completeness`と`predecessor_oracle`）、`mnsd_reader`単体テスト、`tools/train/zero`の`tests.strict_run`、および`scripts/`配下のPython単体テストをすべて通す。
+  - [テスト運用の手引き](../guides/testing-operations.md#マージ前の検査)の「マージ前の検査」に定められた全コマンド（`cargo fmt --all --check`、`check_clock_exceptions.py`、`cargo nextest run --workspace`、`run_feature_only_tests.sh`、全フィーチャ組み合わせの`cargo doc`と`cargo test --doc`、`check_msrv.sh minase-core`、`check_msrv.sh minase`、`check_workflow_tests.py`、`check_engine_launches.py`、`check_cfg_test.py`、`check_doc_links.py`）、直前局面生成の完全性とオラクル照合（`predecessor_completeness`と`predecessor_oracle`）、`mnsd_reader`単体テスト、`tools/train/zero`の`tests.strict_run`、および`scripts/`配下のPython単体テストをすべて通す。
   - `python3 scripts/bench/check_bench_unchanged.py --direct <移行前コミット> <移行後コミット>`を固定NNUEネット（`crates/minase/nets/test-layer-stack.bin`）およびMCTS固定ネットの両条件で実行し、αβ探索とPV-MCTSの探索深さ、ノード数、最善手、および評価値が変更前と完全一致することを確かめる。あわせて`debugging.md`の代表規則セット群（`JCSA`、`lishogi`、`hachu`、`lion-counter:protected-non-lion`、各成りと反復および駒枯れの分岐を含む組）で固定シードのUSI `random-play`を実行し、移行前後で終局手数と勝敗集計が完全一致することを確かめる。
   - XBoard 4.9.1で`-firstOptions "EvalFile=crates/minase/nets/test-layer-stack.bin"`と`-firstInitString`による最長295バイトの明示規則オプション列を渡して対局を開始し、`--io-log`で`EvalFile`と`RuleSet`の両方が最初の`new`より前に受理され1手以上の着手が異常終了なく進むことを確認する。
 
@@ -385,7 +385,7 @@ crates.ioへの公開は取り消せないため、公開前の疎通確認と�
 3. 旧規則コード（`L0`〜`E3`）およびコンマ区切り規則列が`Rules::from_str`、USI、CECP、CLIの`--rules`、および`haitaka_usi.py`で拒否され、「検証」節に定めた3系統の残存検査で許容対象外の旧規則コードと旧識別子が0件であること。
 4. MNSD版4、MNPT版4（同梱3ファイルを含む）、Rust製Python拡張`mnsd_reader`（Pythonモジュール名`minase_mnsd_reader`、同梱フィクスチャを含む）、および対局ハーネス`manifest.json`版9とSPSA再開検査への移行が完了し、一時変換スクリプト2ファイルが削除された最終ツリーでワークスペース、`mnsd_reader`、およびPythonの全テストを通過すること（実データ変換を実施した場合は変換台帳と全件`inspect`照合記録が測定記録に保存されていること）。
 5. `check_bench_unchanged.py --direct`による移行前後比較でαβ探索およびPV-MCTSの全条件の出力が一致し、代表規則セット群での固定シード`random-play`集計も移行前後で一致すること。
-6. [テストの手引き](../guides/testing-minase-rules.md)のマージ前検査の全項目、リンク検査、XBoard 4.9.1での最長295バイト規則列を用いた`-firstInitString`疎通確認、設計判断のADR（置き換え3本、注記2本、索引更新）への移し替え、および更新した全文書の推敲が完了していること。
+6. [テスト運用の手引き](../guides/testing-operations.md#マージ前の検査)のマージ前検査の全項目、リンク検査、XBoard 4.9.1での最長295バイト規則列を用いた`-firstInitString`疎通確認、設計判断のADR（置き換え3本、注記2本、索引更新）への移し替え、および更新した全文書の推敲が完了していること。
 
 ## 参考資料
 

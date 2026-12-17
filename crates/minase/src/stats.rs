@@ -20,11 +20,11 @@ const SECULAR_TOLERANCE: f64 = 1e-14;
 /// ペンタノミアル5分類の正規化ペア得点。
 const SCORES: [f64; 5] = [0.0, 0.25, 0.5, 0.75, 1.0];
 
-/// 採否測定で固定する対立仮説H1のロジスティックElo。帰無仮説H0は0である。
+/// 採否測定の既定の対立仮説H1のロジスティックElo。既定の帰無仮説H0は0である。
 ///
-/// 採否には10 Eloだけを使い、`match run`は実行時の値を`manifest.json`の`h1_elo`へ記録する。
-/// 段階ゲートを通った2候補の直接対局に限り、[`gsprt_llr_with_hypotheses`]へ対称な仮説を渡せる。
-/// 理由は`docs/adr/set-gsprt-h1-to-10-elo.md`にある。
+/// `match run`は、実行時の仮説を`manifest.json`の`mode`の`h0_elo`と`h1_elo`へ記録する。
+/// 既定でない仮説は[`gsprt_llr_with_hypotheses`]へ渡す。
+/// 既定の値の理由は`docs/adr/set-gsprt-h1-to-10-elo-and-judge-non-improving-changes-by-noninferiority.md`に、既定でない仮説を使う場合は`docs/guides/sprt.md`にある。
 pub const GSPRT_H1_ELO: f64 = 10.0;
 
 /// (正規化ペア得点, 確率)の5分類分布。
@@ -268,7 +268,7 @@ mod tests {
         }
     }
 
-    // docs/guides/sprt.md固定局数Elo節: 95%信頼区間は、ペンタノミアル度数の平均と分散による
+    // docs/guides/sprt-reference.md「固定局数Eloの推定」: 95%信頼区間は、ペンタノミアル度数の平均と分散による
     // 正規近似 mean ± 1.96·sqrt(var/n) をロジスティック写像でEloへ写した区間である。
     // 期待値は度数[10,25,45,25,10](n=115、平均0.5)から式で独立に導出した。
     // 正規近似の係数1.96を独立の期待値で検査する。
@@ -362,7 +362,7 @@ mod tests {
     // これらは名目α=0.05および1-β=0.95と整合する閾値である。
     // 固定シードにより決定的である。
     #[test]
-    #[ignore = "run when the GSPRT formula, regularization, or stopping rule changes; see docs/guides/sprt.md"]
+    #[ignore = "run when the GSPRT formula, regularization, or stopping rule changes; see docs/guides/sprt-reference.md#モンテカルロ検証"]
     fn gsprt_monte_carlo_error_rates_match_documented_thresholds() {
         const REPETITIONS: usize = 3000;
         // 得点0.5のセルから隣接セルへ移す確率質量。真のelo=10の分布は平均

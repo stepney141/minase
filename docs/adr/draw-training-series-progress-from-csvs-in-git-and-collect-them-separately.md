@@ -41,4 +41,4 @@ NASも表示用のサーバーも使わずに、gitにあるファイルだけ�
 CSVの列の定義と、系列の記録のどの欄からどの列を作るかは`series_progress.py`のdocstringが定め、形式の一覧は[ファイル形式の手引き](../guides/file-formats.md)の「学習の系列の記録」の節にある。
 CSVに列を足すときは、docstringの定義と`collect`を同時に改める。
 2026年11月16日に、2回目の強化学習の系列`cycles-rl2-az`のサイクル1〜3の記録から`collect`で作った`cycles.csv`の全列が、記録の欄から別に計算した値と一致することを確かめた（[最初のセッションの記録](../measurements/alphazero-rl-2/alphazero-rl-2-first-session.md)）。
-収集と系列のページの更新の手順は、[深層強化学習を回す手引き](../guides/alphazero-training.md)の「定例の測定を行う」の節にある。
+収集と系列のページの更新の手順は、[AlphaZero型探索の定例測定と設定リファレンス](../guides/alphazero-training-reference.md#定例の測定を行う)の「定例の測定を行う」の節にある。

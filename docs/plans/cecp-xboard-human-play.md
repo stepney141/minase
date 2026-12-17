@@ -263,7 +263,7 @@ COLORFENの生成は、内部`rank`を`11`（段12）から`0`（段1）へ降�
 
 ### マージ前の自動検査
 
-[テストの手引き](../guides/testing-minase-rules.md#マージ前の検査)が定める全コマンド（コード整形`cargo fmt --all --check`、4構成のclippyと時計・待機禁止検査`check_clock_exceptions.py`、全テスト実行`cargo nextest run --workspace`、追加フィーチャ限定テスト`run_feature_only_tests.sh`、5構成の公開ドキュメント生成`cargo doc`、4構成のドキュメント内コード例テスト`cargo test --doc`、2クレートの最小対応Rust版検査`check_msrv.sh`、CIワークフロー検査`check_workflow_tests.py`、バイナリ起動補助検査`check_engine_launches.py`、`#[cfg(test)]`配置検査`check_cfg_test.py`）、`crates/minase`と`crates/minase-core`の変更に伴う開発用コンテナ内でのPython製のAlphaZero学習器の厳格テスト`(cd tools/train/zero && uv run --frozen python -m tests.strict_run)`、およびMarkdownリンク検査`python3 scripts/ci/check_doc_links.py`を実行してすべて通す。測定機で他の測定が進行中の場合は[測定中の負荷の教訓](../lessons/check-running-measurements-before-cpu-load.md)に従ってスレッド数を抑える。
+[テスト運用の手引き](../guides/testing-operations.md#マージ前の検査)が定める全コマンド（コード整形`cargo fmt --all --check`、4構成のclippyと時計・待機禁止検査`check_clock_exceptions.py`、全テスト実行`cargo nextest run --workspace`、追加フィーチャ限定テスト`run_feature_only_tests.sh`、5構成の公開ドキュメント生成`cargo doc`、4構成のドキュメント内コード例テスト`cargo test --doc`、2クレートの最小対応Rust版検査`check_msrv.sh`、CIワークフロー検査`check_workflow_tests.py`、バイナリ起動補助検査`check_engine_launches.py`、`#[cfg(test)]`配置検査`check_cfg_test.py`）、`crates/minase`と`crates/minase-core`の変更に伴う開発用コンテナ内でのPython製のAlphaZero学習器の厳格テスト`(cd tools/train/zero && uv run --frozen python -m tests.strict_run)`、およびMarkdownリンク検査`python3 scripts/ci/check_doc_links.py`を実行してすべて通す。測定機で他の測定が進行中の場合は[測定中の負荷の教訓](../lessons/check-running-measurements-before-cpu-load.md)に従ってスレッド数を抑える。
 
 ### XBoard 4.9.1実機による手動確認
 

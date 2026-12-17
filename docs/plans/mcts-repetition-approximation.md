@@ -59,14 +59,14 @@ MCTSでは現在の局面を探索木の「根」、一手ずつ進めた末端�
 設計の基準と参照資料には次の内部文書がある。
 現行の葉の裁定と証明の仕様は、[審判層による裁定を反復の近似より先に行うADR](../adr/adjudicate-mcts-leaves-by-the-referee-before-the-repetition-approximation.md)および[最後の王駒を捕獲できる節点を証明するADR](../adr/prove-mcts-nodes-whose-side-to-move-can-capture-the-last-royal.md)にある。
 対局の順位付け、統計出力、および自己対局の投了判定は、複数の読み筋を扱う[MultiPVの順位規則のADR](../adr/rank-pv-mcts-root-edges-by-the-best-move-rule-for-multipv-and-leave-unvisited-edges-unscored.md)、根の統計を出力する[VerboseMoveStatsのADR](../adr/print-pv-mcts-root-move-statistics-once-at-the-end-of-search-through-verbosemovestats.md)、および[自己対局の投了閾値とGumbel選択値のADR](../adr/calibrate-the-zero-self-play-resignation-threshold-as-aobazero-does-and-record-the-gumbel-choice-value.md)に基づく。
-棋力検定の基準と例外の扱いは、逐次確率比検定である[SPRTの対立仮説を10 Eloに置くADR](../adr/set-gsprt-h1-to-10-elo.md)、[棋力測定の手引き](../guides/sprt.md)、および[隣接シードで対局が重複する教訓](../lessons/derive-seed-adjacent-collision.md)を参照する。
+棋力検定の基準と例外の扱いは、逐次確率比検定である[SPRTの対立仮説を10 Eloに置くADR](../adr/set-gsprt-h1-to-10-elo-and-judge-non-improving-changes-by-noninferiority.md)、[棋力測定の手引き](../guides/sprt.md)、および[隣接シードで対局が重複する教訓](../lessons/derive-seed-adjacent-collision.md)を参照する。
 テスト設計と先行実装の調査根拠は、[テストの手引き](../guides/testing-minase-rules.md)、[lc0の探索調査メモ](../research/lc0-transfer/search.md)、[反復の先行実装調査メモ](../research/search-repetition-prior-art.md)、および[GPU高速化のスモークテスト記録](../measurements/mcts-search-gpu-speedup/mcts-search-gpu-speedup-bundle-smoke.md)による。
 
 ## 設計判断
 
 本計画では、2026年12月10日の利用者の決定として次の3点を先に確定した。
 第1に、MCTSの反復の近似による勝敗を証明として扱わない変更を、3回目の強化学習を始める前に実装して検証する。
-第2に、採用の判定には[対立仮説を10 Eloに置くADR](../adr/set-gsprt-h1-to-10-elo.md)が定める標準仮説（帰無仮説0 Elo、対立仮説プラス10 Elo）への今回限りの明示的な例外として、帰無仮説`H0`をマイナス10 Elo、対立仮説`H1`を0 EloとするペンタノミアルGSPRTの非劣性検定を用いる。
+第2に、採用の判定には[対立仮説を10 Eloに置くADR](../adr/set-gsprt-h1-to-10-elo-and-judge-non-improving-changes-by-noninferiority.md)が定める標準仮説（帰無仮説0 Elo、対立仮説プラス10 Elo）への今回限りの明示的な例外として、帰無仮説`H0`をマイナス10 Elo、対立仮説`H1`を0 EloとするペンタノミアルGSPRTの非劣性検定を用いる。
 ペンタノミアルGSPRTとは、2局1組の勝ち・勝ち分け・引き分け・負け分け・負けという5値の組から対数尤度比を計算し、所定の閾値へ達した時点で打ち切る逐次検定である。
 標準仮説ではプラス10 Eloの優位を示す必要があり、選択手の変化率が0.41〜3.18%にとどまる本変更では現実的な時間内に差が出にくいうえ、誤った確定を除く変更で棋力が下がらないことを確かめられれば十分であるためである。
 この統計契約に従い、LTCで`H1`が得られた場合の結論は「許容差10 Eloの非劣性が認められた」こととして記録し、基準より強いとはみなさない。
@@ -211,7 +211,7 @@ LTCの非劣性検定が帰無仮説`H0`ではなく`H1`で決着し、かつ異
 4. 自己対局の探索予算、教師値、および投了抑止の段は`bin/minase/zero_selfplay/game/tests.rs`で検証する。Gumbelの最終手選択、`selected_value`、および投了抑止は小さな木を直接組んで検査し、予算`B`を与えた探索で直接の子が近似葉でも訪問数の和が`B`まで進み切る検査だけ最小の評価器を使う。あわせて、近似負けの訪問済み辺が除外されなくなることによる既存の未訪問選択テスト、近似証明の非投了テスト、および近似確定による古い価値上書きテストの3件を新しい契約へ更新し、近似の孫を持つ展開済みの子で`Edge::q()`が保たれることと未選択の枝の近似葉で投了が抑止されることを検証する。
 5. 統計出力の契約の段は`move_stats/tests.rs`で検証する。共有関数である`move_stats::lines`を直接呼び出し、直接の子が`ApproximateRepetition(Loss)`なら`win repetition approximate`、同`Win`なら`loss repetition approximate`となりどちらも`value -`を保つこと、未確定の根や孫にだけ近似を含む展開済みの子は`none`となること、既存の近似引き分けが`draw approximate`を保つこと、および厳密な`Proven`から`approximate`の語が落ちることを検証する。
 
-実装の各段階およびマージの前には、[テストの手引き](../guides/testing-minase-rules.md#マージ前の検査)が定める全検査（`invariants`無効の`--workspace --lib --bins`を含む各フィーチャ構成でのClippy、全テスト、rustdocの警告検査、およびMSRV検査）を実行する。
+実装の各段階およびマージの前には、[テスト運用の手引き](../guides/testing-operations.md#マージ前の検査)が定める全検査（`invariants`無効の`--workspace --lib --bins`を含む各フィーチャ構成でのClippy、全テスト、rustdocの警告検査、およびMSRV検査）を実行する。
 
 ```console
 cargo fmt --all -- --check
@@ -276,7 +276,7 @@ LTCのコマンドでは、`--run-dir`を`data/matches/mcts-repetition-approxima
 - [lc0の探索調査メモ](../research/lc0-transfer/search.md)（[LeelaChessZero/lc0](https://github.com/LeelaChessZero/lc0)のコミット`bf15d558e178aa6415e40ab476bd1a3617828f1f`、DeepLearningShogiのコミット`a9e7e5f69a29be090578f786629c2a18e3bd7b8f`）
 - [探索内の反復の扱いに関する既存実装の調査メモ](../research/search-repetition-prior-art.md)（dlshogiのコミット`24b2065`、Pikafishのコミット`6a59ee2`、ElephantEyeのコミット`a3e6890`）
 - [審判層による裁定を反復の近似より先に行うADR](../adr/adjudicate-mcts-leaves-by-the-referee-before-the-repetition-approximation.md)
-- [GSPRTの対立仮説を10 Eloに置くADR](../adr/set-gsprt-h1-to-10-elo.md)
+- [GSPRTの対立仮説を10 Eloに置くADR](../adr/set-gsprt-h1-to-10-elo-and-judge-non-improving-changes-by-noninferiority.md)
 - [棋力測定の手引き](../guides/sprt.md)
 - [テストの手引き](../guides/testing-minase-rules.md)
 - [USI拡張の手引き](../guides/usi-extensions.md)

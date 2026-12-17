@@ -6,7 +6,7 @@
 
 ## コンテキスト
 
-これまでリポジトリには継続的インテグレーション（CI）の設定がなく、書式検査、clippy、ワークスペーステスト、Pythonスクリプトのテスト、パッケージ内容の確認、およびGitHubリリースの作成はすべて手元の手動手順に依存していた（[テストの手引き](../guides/testing-minase-rules.md)、[リリースの手引き](../guides/release.md)）。
+これまでリポジトリには継続的インテグレーション（CI）の設定がなく、書式検査、clippy、ワークスペーステスト、Pythonスクリプトのテスト、パッケージ内容の確認、およびGitHubリリースの作成はすべて手元の手動手順に依存していた（[テスト運用の手引き](../guides/testing-operations.md)、[リリースの手引き](../guides/release.md)）。
 手元の確認だけでは実行漏れが起きやすく、リリース時の定型作業も煩雑になっていた。
 一方で、crates.ioへの公開は取り消せない操作であり、タグとpushを確認してから手動で実行する方針を採っている（[crateごとに版数を付けて手動公開するADR](release-each-crate-separately-and-publish-by-hand.md)）。
 

@@ -5,7 +5,7 @@
 [![crates.io: minase-core](https://img.shields.io/crates/v/minase-core?label=minase-core)](https://crates.io/crates/minase-core)
 
 Minase is a legal-move generation library and playing engine for chu shogi, written in Rust.
-It supports the rules of the [Japan Chu Shogi Association](https://www.chushogi-renmei.com/), the online playing site lishogi, and other engines such as [HaChu](https://salsa.debian.org/debian/hachu).
+It supports the rules of the [Japan Chu Shogi Association](https://www.chushogi-renmei.com/), the online playing site lishogi, and engines such as [HaChu](https://salsa.debian.org/debian/hachu).
 The supported rules and their sources are documented in [chu-shogi.md](docs/rules/chu-shogi.md) (Japanese).
 
 ## Name
@@ -113,7 +113,7 @@ Start Minase with `--protocol` to select the Universal Shogi Interface (USI) or 
 
 With the default alpha-beta search, you must supply both a rule set (`RuleSet`) and a local evaluation network (`EvalFile`).
 Download a compatible [published network](https://huggingface.co/stepney141/minase-nets) or consult the [network guide](docs/guides/evaluation-nnue.md#探索の測定に使う標準のネット) (Japanese) for the network used in search benchmarks.
-Replace `/path/to/network.nnue` in the examples with the absolute path to the file.
+Replace `/path/to/network.nnue` in the examples with the absolute path to the file. Minase identifies the format from the file contents, so a converted `.bin` network also works.
 
 In a USI session, send `usi`, wait for `usiok`, then set both options before `isready`.
 
@@ -212,17 +212,17 @@ Diagnostics of the engine itself are USI commands of the running engine, not sub
 | `nn-eval out <path>`, `nn-fixture out <path>` | Write the network's outputs on fixed positions, and the fixed positions themselves |
 | `d`, `eval`, `tt` | Show the position, the evaluation, and transposition-table entries |
 
-Run the depth-5 benchmark with the same network used for play.
+This example runs a depth-5 benchmark with the same network used for play.
 
 ```bash
 net=/path/to/network.nnue
-printf 'setoption name RuleSet value JCSA\nsetoption name EvalFile value %s\nisready\nbench depth 5\nquit\n' "$net" \
+printf 'usi\nsetoption name RuleSet value JCSA\nsetoption name EvalFile value %s\nisready\nbench depth 5\nquit\n' "$net" \
   | ./target/release/minase --protocol usi
 ```
 
-After Minase answers `isready` with `readyok`, it prefixes each benchmark line with `info string`.
+After `readyok`, Minase prefixes each benchmark line with `info string`.
 The line `info string end` indicates that the benchmark completed successfully.
-The commands are described in [docs/guides/usi-extensions.md](docs/guides/usi-extensions.md) (Japanese).
+The commands are described in [docs/guides/usi-commands.md](docs/guides/usi-commands.md) and [docs/guides/usi-extensions.md](docs/guides/usi-extensions.md) (Japanese).
 
 ## License
 

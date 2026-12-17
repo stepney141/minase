@@ -27,6 +27,7 @@ ADRに繰り返し現れる用語を、ここで定義する。各ADRは、こ�
 採否の測定は、候補と基準の2つのコミットを自己対局で比べる逐次検定で行う。手順と判定の規則は[棋力測定の手引き](../guides/sprt.md)が定める。
 GSPRTは、同じ開始局面で先後を入れ替えた2局を1ペアとし、ペアごとの得点で対数尤度比（LLR）を更新する逐次検定である。
 `H1`は候補が基準より強いと判定された結果、`H0`は10 Eloの改善があるとは言えないと判定された結果を指す。
+棋力の向上を目的としない変更を測る非劣性の段階ゲート（[非劣性の判定を定めるADR](set-gsprt-h1-to-10-elo-and-judge-non-improving-changes-by-noninferiority.md)）では、`H1`は候補が基準より10 Elo以上弱くはないと判定された結果、`H0`は候補が基準と同じ強さとは言えず、非劣性を満たさないと判定された結果を指す。
 STCは持ち時間10秒と1手0.1秒の加算の短い時間制御、LTCは持ち時間60秒と1手0.2秒の加算の長い時間制御であり、採用はLTCの`H1`で決める。
 有効ペアは、手数の上限に達して破棄されたペアを除いた、統計に算入されたペアである。
 benchは、決まった局面の集合を探索し、ノード数と時間を測る診断である。USIの独自コマンド`bench`で実行し、2026年11月12日より前のADRは、当時のサブコマンドの名前で`minase dev bench`と書いている。
@@ -79,7 +80,7 @@ A型は、王の位置で条件付けず、盤上の全部の駒の駒状態と�
 - 2026年8月29日 [教師データの自己対局にランダム着手を注入しない](skip-random-move-injection-in-teacher-games.md)
 - 2026年9月1日 [同時対局数の既定値を物理コア数から計算する](derive-default-concurrency-from-physical-cores.md)
 - 2026年9月1日 [機能採否はSTCで選別し、LTCだけで採用を決める](screen-at-stc-and-decide-at-ltc.md)
-- 2026年9月4日 [GSPRTの対立仮説H1を10 Eloにする](set-gsprt-h1-to-10-elo.md)
+- 2026年9月4日 [GSPRTの対立仮説H1を10 Eloにする](archive/set-gsprt-h1-to-10-elo.md)（置き換え済み）
 - 2026年9月4日 [LTCの加算を0.2秒にする](set-ltc-increment-to-200-ms.md)
 - 2026年9月4日 [次の反復の完了時刻を、累積経過時間の固定倍で予測する](predict-next-iteration-by-fixed-ratio.md)
 - 2026年9月4日 [残り手数の見積りを手数の関数にし、softをhardで抑える](estimate-moves-to-go-from-ply.md)
@@ -452,3 +453,4 @@ A型は、王の位置で条件付けず、盤上の全部の駒の駒状態と�
 - 2026年12月16日 [詰み探索の16バイト専用置換表は、局面キーで決まる4連想の組に、詰みの上界と不詰の下界をまとめた確定スロットと、残り手数ごとの作業スロットを置く](keep-mate-upper-and-lower-bounds-in-one-solved-slot-per-position-and-work-estimates-by-remaining-plies-in-a-four-way-16-byte-table.md)
 - 2026年12月16日 [詰み探索の探索核は、反復キーをそのままハッシュ値に使う経路表に各局面の初回出現の深さを持たせ、節点の不詰が依存する閉路がその節点以下で閉じる場合に、反復への依存を解消して置換表へ保存する](track-first-occurrence-depths-in-the-mate-core-path-table-and-store-disproofs-whose-cycles-close-at-or-below-the-node.md)
 - 2026年12月16日 [最短の詰み手数・本手順の特定と余詰の検査は、局面ごとに上界と下界を持つ置換表を引く上限つきdf-pn、検証済みの上界の受け渡し、および検証器による1手ずつの手順復元で行う](determine-shortest-mate-and-cooks-with-bounded-df-pn-over-per-position-bounds-verified-upper-bound-handoff-and-stepwise-restoration.md)
+- 2026年12月17日 [GSPRTの対立仮説H1を10 Eloにし、棋力の向上を目的としない変更は許容差10 Eloの非劣性で判定する](set-gsprt-h1-to-10-elo-and-judge-non-improving-changes-by-noninferiority.md)

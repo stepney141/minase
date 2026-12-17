@@ -177,7 +177,7 @@ fn random_usi_match_output_is_independent_of_concurrency() {
     assert!(sequential.contains("engine_failures: illegal_moves=0 crashes=0 timeouts=0"));
     assert_eq!(without_elapsed(&sequential), without_elapsed(&parallel));
 
-    // docs/guides/sprt.md「ペア対局と再現性」に従い、開始局面のシードはペア番号から決定的に派生する。
+    // docs/guides/sprt-reference.md「ペア対局と再現性」に従い、開始局面のシードはペア番号から決定的に派生する。
     // pair_seed=の相異により、全ペアへ同じシードを渡していないことを確かめる。
     let seeds: Vec<&str> = sequential
         .lines()
@@ -191,7 +191,7 @@ fn random_usi_match_output_is_independent_of_concurrency() {
     assert_eq!(unique.len(), 4);
 }
 
-// docs/guides/sprt.md「エンジンの指定方法」に従い、同じminaseバイナリへ同じ局面と深さ制限を渡すと、
+// docs/guides/sprt-reference.md「エンジンの指定方法」に従い、同じminaseバイナリへ同じ局面と深さ制限を渡すと、
 // CECPでもUSIでも異常なく同じ着手列と結果を得る。
 // [`minase::harness::parse_player_spec`]は起動指定の原文を表示名に保つため、その表示と経過時間を正規化して比較する。
 #[test]
@@ -224,7 +224,7 @@ fn minase_cecp_match_is_failure_free_and_matches_usi() {
     );
 }
 
-// docs/guides/sprt.md「実行ディレクトリと再開」に従い、確定済みペアを保ち、欠番だけを再実行する。
+// docs/guides/sprt-reference.md「実行ディレクトリと再開」に従い、確定済みペアを保ち、欠番だけを再実行する。
 // 欠番を補った結果はペア番号順に取り込み、連続実行と同じ統計を復元する。
 #[test]
 fn resume_fills_the_lowest_gap_and_preserves_later_records() {

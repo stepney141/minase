@@ -32,4 +32,4 @@ minaseのUSIは未知の名前のオプションを無視し、不正な値で�
 
 進捗測定の推論のバッチは、候補と基準に同じ値を明示して記録できる。
 形式の版が変わるので、版6までの実行ディレクトリの再開と集計は、その測定を開始したハーネスで行う。
-実装は`crates/minase/src/bin/minase/match_runner/`と`crates/minase/src/harness/`にあり、手順は[棋力測定の手引き](../guides/sprt.md)の「エンジンの指定方法」の節にある。
+実装は`crates/minase/src/bin/minase/match_runner/`と`crates/minase/src/harness/`にあり、手順は[SPRTの拡張測定条件と運用リファレンス](../guides/sprt-reference.md#エンジンの指定方法)の「エンジンの指定方法」の節にある。

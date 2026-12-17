@@ -9,7 +9,7 @@
 コンパイラ`rustc`と静的検査の道具clippyの警告（lint）を、特定の項目についてだけ抑える属性`#[allow(…)]`は、2026年12月8日の時点で、ワークスペースの3つのcrate（合法手生成のライブラリ`minase-core`、エンジン`minase`、および評価関数の学習器`minase-trainer`）に54件あった。
 lintの水準は、`Cargo.toml`の`[lints]`の表で決める。`minase-core`と`minase`はルートの`Cargo.toml`の`[workspace.lints]`を継承し、学習器は`unsafe`を使うために継承せず、同じclippyのlintを自分の`[lints]`の表に書き写している。
 このうち、属性の中の`reason = "…"`に理由を書いたものは1件だけで、残りは理由がないか、行末のコメントに理由があった。
-[テストの手引き](../guides/testing-minase-rules.md)は、テストを通常の実行から外す`#[ignore]`に理由を求めてclippyの`ignore_without_reason`で強制しているが、lintの抑制には同じ検査がなかった。
+[テスト運用の手引き](../guides/testing-operations.md#ignoreで除外するテスト)は、テストを通常の実行から外す`#[ignore]`に理由を求めてclippyの`ignore_without_reason`で強制しているが、lintの抑制には同じ検査がなかった。
 
 `#[allow]`は、抑えているlintが発火しなくなっても何も報告しない。
 規則を変える前に行った[測定](../measurements/lint-reasons-msrv-and-trainer-unsafe/lint-reasons-msrv-and-trainer-unsafe-phase0-suppressions.md)では、54件のうち8件が、どの構成でも発火しないまま残っていた。

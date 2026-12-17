@@ -24,7 +24,7 @@ disallowed_methods = "deny"
 # #[expect(clippy::allow_attributes, reason = "...")].
 allow_attributes_without_reason = "warn"
 allow_attributes = "warn"
-# docs/guides/testing-minase-rules.md: no test-excluded production code, and every ignored test states why.
+# docs/guides/testing-operations.md: no test-excluded production code, and every ignored test states why.
 cfg_not_test = "warn"
 ignore_without_reason = "warn"
 
