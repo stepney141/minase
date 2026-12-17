@@ -1,0 +1,14 @@
+{
+  "created_utc": "2026-12-17 21:36:42 UTC",
+  "question": "Do the integer networks that reduce squared error against the teacher also reduce squared error against the recorded result, on the exact same sample? Separate the error of the two-seed mean from disagreement between these two predictions. No new model, training or selection.",
+  "scope": "Exploratory analysis after inspecting teacher losses and the main self-play matches. The validation split was used for checkpoint selection. Some game results depend directly on the teacher search. This is not an independent estimate of strength or a stopping criterion.",
+  "sample": "Use all 129181 previously sampled positions. Check labels against MNSD v3 files in training order. Score from side to move: win=1, draw=0.5, loss=0. Primary summary weights positions equally. Repeat with equal weight per sampled game; separately count evaluations adjudicated by reason 13 and all other endings.",
+  "family": "Use the five original comparisons plus slow minimum vs early at seed 1 only. Integer networks. First minus second. Bonferroni simultaneous normal 95% intervals over 6 by 5 endpoints: teacher, result, result by each of two ending types, equal-game result. Cluster positions by (file,game). Fixed models and seeds. Other summaries are descriptive.",
+  "diagnostics": "Only for fast vs slow at the final checkpoint, also report how often the two squared errors change in the same direction. Give the full 3 by 3 sign table with ties at abs(change)<=1e-14. Decompose (for both targets) each mean loss into squared error of average probability and squared half difference of predictions. No comparison of a new combined player.",
+  "input_order_sha256": "9b9d940c5c1613a5920e2cf10d60834c51c3a18cc7e773dfff6097ed637cb3f7",
+  "hashes": {
+    "loss.json": "4b891565c92b3ec795bc9ebba8e9f27c2443805ba75cd0d9918449b861519bc7",
+    "paired-policy.json": "1950e4ca41c7fd11ac2c13ea1515ee9a1f21c55aedf664219e2f2a34f22480c8",
+    "paired.json": "940aa3bd34ce2b90238158a6755d137df2d4b2c6f666273e75d55d0d2930d910"
+  }
+}
