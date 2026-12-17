@@ -44,7 +44,8 @@ compute python3 -I "$src/direct-screlu-search-coefficients/direct-screlu-search-
 
 ## エンジン
 
-両者は同じ実行ファイルで、[補正版で調整した83項目の探索係数](../direct-screlu-search-coefficients/direct-screlu-search-coefficients-ltc.md)を使った。
+両者は[探索係数83項目をv2.6.0の値に戻した版](../direct-screlu-search-coefficients/direct-screlu-search-coefficients-ltc.md)の同じ実行ファイルを使った。
+この83項目には、[v2.6.0の重みに合わせて調整した値](direct-screlu-tuning-transfer.md#エンジン)を今回の両方の重みにそのまま適用した。
 候補には[未成の龍馬の補正量を一定にした重み](direct-screlu-mean-horse-vs-corrected-stc.md)を、基準には補正版を使った。
 両者とも[規則セット](../../rules/chu-shogi.md#第10章ローカルルール)は`lishogi`で、規則コードは`L1,L2,P0,P3,R1,E1,E3`である。
 
