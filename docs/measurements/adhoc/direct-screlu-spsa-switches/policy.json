@@ -1,0 +1,117 @@
+{
+  "rules": "lishogi",
+  "runner": "3.4.0",
+  "runner_sha256": "84647d24cf215c67d4213d7be47c5191b48c8b568d056c7d1cdfd9696cc8effb",
+  "commit": "e057548780ba86738fd1c25bcd67ab24b49b7430",
+  "binary": "7c96519496e3dcb0e87c269a28eed76d7557aac361a9f237085c9eae6373f24d",
+  "max_ply": 4096,
+  "threads": 1,
+  "nodes": 20000,
+  "openings": 200,
+  "hash_mb": 256,
+  "seed": 6813220000000,
+  "tuning": "6ab70613af14b19616b0e7e33afb71d9fc096f1b0a2898dc9e7bcf16cdd2c7e7",
+  "sensitivity": {
+    "different_search": []
+  },
+  "existing": "mpc00",
+  "converted_sha256": {
+    "c": "d7a1edb63e8acab062eb24cc52fb137a610ffc8a94243c7a75f42c89e13f5451",
+    "g": "415020879b9086772acb168397dfa406a1432350c151f87b635b3f271153d1a9",
+    "j": "3d456c9a5cf227c9d3fcb26472e96f2994c0656fa3e7e3f6c1f588ad6514e679"
+  },
+  "created_utc": "2026-12-17 03:35:56 UTC",
+  "question": "When the 83 changed search values are put back to their v2.6.0 values, which part of the score change is associated with the 21 updates whose sign survived every half-sample replay of the Gen3 SPSA session? Compare 21 and 62 as two groups, not per-parameter effects.",
+  "known": "Chosen after the split replay and after the four common endpoints and eleven other MP matches were known. The original four-group comparison is in progress. A split by the sign of the replayed update uses tuning results only. It does not use the new match results. This is an exploratory diagnostic, not an adoption test.",
+  "design": "The same opening pairs, opponent J, rules, search program and node limit as MP. C and G each use 0, 21, 62 or 83 old values. The mask 15 in MP means all 83. Keep time settings untouched. The same 4 of 8 positions within each tuning iteration are retained across the 3750 updates, with doubled score difference; all 70 choices had to match the sign of the change of the rounded value.",
+  "analysis": "Average the two games per start, restrict to complete pairs shared across the 8 conditions. Seven contrasts, with paired normal intervals and two-sided Bonferroni coverage 1-0.05/7: C21-C83, C62-C83, G21-G0, G62-G0, C21-C62, G21-G62, (C21-C62)-(G21-G62). The within-network 21-62 comparison equals the difference between the two contributions averaged over both switching orders. Report descriptive levels, contributions and worst and best means over 200 pairs by scoring each unfinished game with 0 or 1. No combined tests across studies.",
+  "unanimous": [
+    "LmrTtPvBase",
+    "LmrTtPvValue",
+    "LmrTtCapture",
+    "LmrCutoffCount",
+    "LmrTtMove",
+    "LmrAlphaEval",
+    "LmpSlope",
+    "ReverseFutilityMultBase",
+    "ReverseFutilityMultSlope",
+    "CaptureFutilityBase",
+    "NullMoveSlope",
+    "NullMoveEvalDepth",
+    "NullMoveFailHighBonus",
+    "HistoryBonusCap",
+    "HistoryTtCutoffBonus",
+    "CaptureHistoryScale",
+    "CorrectionMinorWeight",
+    "CorrectionNonPawnWeight",
+    "CorrectionContinuationWeight",
+    "CorrectionContinuation6Weight",
+    "QsearchSeeMargin"
+  ],
+  "reference": [
+    "mpc00",
+    "mpc15",
+    "mpg00",
+    "mpg15"
+  ],
+  "new_runs": [
+    "hbc21",
+    "hbg21",
+    "hbc62",
+    "hbg62"
+  ],
+  "labels": {
+    "mpc00": [
+      "c",
+      "j"
+    ],
+    "mpc15": [
+      "c",
+      "j"
+    ],
+    "mpg00": [
+      "g",
+      "j"
+    ],
+    "mpg15": [
+      "g",
+      "j"
+    ],
+    "hbc21": [
+      "c",
+      "j"
+    ],
+    "hbg21": [
+      "g",
+      "j"
+    ],
+    "hbc62": [
+      "c",
+      "j"
+    ],
+    "hbg62": [
+      "g",
+      "j"
+    ]
+  },
+  "mask": {
+    "mpc00": 0,
+    "mpc15": 15,
+    "mpg00": 0,
+    "mpg15": 15,
+    "hbc21": 21,
+    "hbg21": 21,
+    "hbc62": 62,
+    "hbg62": 62
+  },
+  "folders": {
+    "mpc00": "direct-screlu-groups-corrected-00-vs-30-v4-nodes20000",
+    "mpc15": "direct-screlu-groups-corrected-15-vs-30-v4-nodes20000",
+    "mpg00": "direct-screlu-groups-gen3-00-vs-30-v4-nodes20000",
+    "mpg15": "direct-screlu-groups-gen3-15-vs-30-v4-nodes20000",
+    "hbc21": "direct-screlu-spsa-corrected-21-vs-30-v4-nodes20000",
+    "hbg21": "direct-screlu-spsa-gen3-21-vs-30-v4-nodes20000",
+    "hbc62": "direct-screlu-spsa-corrected-62-vs-30-v4-nodes20000",
+    "hbg62": "direct-screlu-spsa-gen3-62-vs-30-v4-nodes20000"
+  }
+}
