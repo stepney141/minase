@@ -204,11 +204,13 @@ A型の世代反復（[設計書](plans/archived/nnue-generation-iteration.md)�
 世代ごとの結果は[系列のページ](training/nnue-generation-iteration/README.md)にある。
 
 ネットはgitに入れず、[USIのオプション`EvalFile`](plans/archived/nnue-external-network-file.md)で外部のファイルを指定する。
-通常対局や探索の測定に使う標準の重みは、[評価関数の手引き](guides/evaluation-nnue.md#探索の測定に使う標準のネット)に従って用意する。
+通常対局や探索の測定に使う標準のネットは、[評価関数の手引き](guides/evaluation-nnue.md#探索の測定に使う標準のネット)に従って用意する。
 
-[学習器と教師生成](plans/archived/nnue-tatara-framework-and-halfkp-vm.md)で使える組み合わせは、A型とLayerStack、HalfKP_vmとSimpleの2通りである。
+[現行の学習器](plans/archived/nnue-tatara-framework-and-halfkp-vm.md)で使える[入力特徴集合とネットの構造の組み合わせ](guides/evaluation-nnue.md#全体の構成)は、A型とLayerStack、HalfKP_vmとSimpleの2通りである。
+通常対局や教師生成では、A型と[直接出力](adr/select-the-nnue-head-on-load-and-allow-direct-screlu-for-inference.md)を組み合わせた旧系列の重みも使える。
+
 A型の世代反復を再開するときや、HalfKP_vmの世代反復を始めるときは、別の設計書として起案する。
-学習は、[端数バッチの修正と学習率の下げきり](plans/archived/nnue-decay-to-end.md)が定めた標準レシピv4（端数バッチを捨てて約4エポック学習し、学習率を最後までに下げきって最終時点の重みを使う条件）で行う。
+学習は、[端数バッチの修正と学習率の下げきり](plans/archived/nnue-decay-to-end.md)で定めた標準レシピv4（端数バッチを捨てて約4エポック学習し、学習の終わりまでに学習率を下げきって最終時点の重みを使う条件）で行う。
 [A型のNNUEの損失、勝率尺度、およびLayerStack構造の見直し](plans/archived/nnue-loss-and-layerstack-revision.md)を2026年12月10日に不採用として閉じた後、追加のクラウド費用を使わずに、旧30本教師から学習済みの既存ネットによる対局診断と第3世代教師129本によるHalfKP_vmの評価を先に行う計画を起案した（2026年12月11日の利用者の決定）。
 また、この評価の結果を受けて数MiB規模のA型ネットをブラウザ版`minase-chushogi-wasm`向けに改修し直す場合は、tataraとの厳密なファイル互換を外して独自に拡張した形式を採る（2026年12月11日の利用者の決定）。
 次の表の設計書は、学習と教師の生成を安くするためのものか、世代反復の結果を受けて次に試すものである。
