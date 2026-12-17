@@ -1,0 +1,104 @@
+{
+  "counts": [
+    64609,
+    64572
+  ],
+  "networks": {
+    "G": {
+      "shifts": [
+        11,
+        10
+      ],
+      "adjusted_loss": 0.00096202335576088,
+      "adjusted_mae": 9.013368489243305
+    },
+    "fast1-4": {
+      "shifts": [
+        2,
+        2
+      ],
+      "adjusted_loss": 0.0009918217174412092,
+      "adjusted_mae": 8.395174014697618
+    },
+    "fast1-8": {
+      "shifts": [
+        9,
+        9
+      ],
+      "adjusted_loss": 0.0009678727972205185,
+      "adjusted_mae": 10.71933131672261
+    },
+    "slow1-3": {
+      "shifts": [
+        7,
+        7
+      ],
+      "adjusted_loss": 0.0010216237921022895,
+      "adjusted_mae": 8.56496753610411
+    },
+    "slow1-4": {
+      "shifts": [
+        0,
+        0
+      ],
+      "adjusted_loss": 0.0010241714399084319,
+      "adjusted_mae": 8.173523768446113
+    },
+    "slow1-6": {
+      "shifts": [
+        6,
+        6
+      ],
+      "adjusted_loss": 0.00102380928402959,
+      "adjusted_mae": 9.626877674692594
+    },
+    "slow1-8": {
+      "shifts": [
+        11,
+        11
+      ],
+      "adjusted_loss": 0.001024291894004247,
+      "adjusted_mae": 10.642877860247308
+    },
+    "slow2-4": {
+      "shifts": [
+        -4,
+        -4
+      ],
+      "adjusted_loss": 0.0010195250059407517,
+      "adjusted_mae": 10.145624104741067
+    },
+    "slow2-6": {
+      "shifts": [
+        2,
+        2
+      ],
+      "adjusted_loss": 0.001012640008350413,
+      "adjusted_mae": 8.701258045269237
+    },
+    "slow2-8": {
+      "shifts": [
+        4,
+        3
+      ],
+      "adjusted_loss": 0.0010136060313053238,
+      "adjusted_mae": 8.727706527240953
+    },
+    "fast2-4": {
+      "shifts": [
+        10,
+        10
+      ],
+      "adjusted_loss": 0.0009883904745850557,
+      "adjusted_mae": 9.812082455051726
+    },
+    "fast2-8": {
+      "shifts": [
+        9,
+        9
+      ],
+      "adjusted_loss": 0.0009595505367101729,
+      "adjusted_mae": 9.135386752125372
+    }
+  }
+}
