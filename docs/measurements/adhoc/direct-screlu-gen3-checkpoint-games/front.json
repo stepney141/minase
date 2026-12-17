@@ -1,0 +1,17 @@
+{
+  "created_utc": "2026-12-17 22:52:20 UTC",
+  "why": "Score sensitivity after seeing the final fast-vs-slow and fast-vs-C games, before the two slow-vs-C runs finish. In particular, fast reached +1500 first in 584 games against C yet lost 272 of those. Do these apparent leads depend on counting the unpromoted pawns and go-betweens that have been captured?",
+  "cases": [
+    "last",
+    "fastc",
+    "slowc"
+  ],
+  "levels": [
+    1500,
+    3000
+  ],
+  "unit": "Use the same complete openings as ahead.py, match colors and both training seeds, and replay the exact games. Exclude both games for either seed's uncompleted pair. No moves, values inside search or outcomes change. Not a causal comparison.",
+  "metrics": "Classify the first side to reach each opening-relative lead before its own turn. Compute captures of unpromoted P and I, net since the opening, as 100 and 125 respectively. Subtract only those capture credits, retaining all promotion increments, including for P and I. Track both (1) whether the original leader still reaches the threshold at that same ply and (2) which player leads first if scanning again with the modified count. Report retained and lost leads, WDL, timing and net capture value by first side. No assumptions about correct piece values.",
+  "intervals": "At each of 3 cases times 2 levels compare original and modified probabilities of reaching first for candidate minus baseline, double difference modified minus original. Include no-hit as zero. Average four games per common opening. Normal approximation across openings, Bonferroni 95% simultaneous intervals over 6 double differences only. Other statistics descriptive.",
+  "conclusion": "If ignoring those captures weakens the apparent lead in these games, report it as sensitivity of the accounting, not a benefit of changing the engine or a new efficacy test."
+}
