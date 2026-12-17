@@ -1,0 +1,131 @@
+{
+  "created_utc": "2026-12-17 06:34:47 UTC",
+  "purpose": "Check how comparisons of training methods depend on the choice of search parameters. Reuse the exact six pairs of weights and 200 openings that were already compared with both players using Generation 3 search parameters. Use v2.6.0 values for 83 search coefficients on both sides for the six additional matches. The 17 parameters controlling time do not change. Compare 92755751 with e0575487 in ordinary search at fixed nodes. Neither setting optimizes search parameters separately for every weight.",
+  "limits": "Exploratory. Existing results informed the selection. No claim of an independent replication, equivalence, or attribution to one parameter. Y and X compare two recipes only for teacher set 1. E2 and X compare two learning-rate schedules at 11560 updates. B and A compare schedules in a different training run at 23112 updates. QA versus Y or Y2 matches teacher file counts, while update counts and learning seeds differ. QA versus G changes the number of third-generation teacher files, updates and seed; it also includes G itself in the comparisons with parameters tuned for G.",
+  "statistics": "No early stopping. An observation is the mean candidate score over both colors at one opening. Report the two scores and the change from Generation 3 to v2.6.0 coefficients within each pairing on the common openings that finished both games in all 12 matches. For the six new scores relative to 1/2 and the six changes, use two-sided normal intervals from sample standard deviations of per-opening observations (differences for changes), with Bonferroni adjustment over these 12 estimands at a 5% family level. Also show descriptive unadjusted intervals, pairwise-complete estimates, and deterministic worst/best bounds across all 200 openings by allowing each incomplete pair any score between zero and one, retaining all observed pairs. Original six scores are descriptive. Report results even if inconclusive.",
+  "family": 12,
+  "alpha": 0.05,
+  "prior": {
+    "lry": "ry",
+    "lre": "re2x",
+    "lrb": "rb",
+    "lrq": "tqy",
+    "lrq2": "tqy2",
+    "lrg": "rqa"
+  },
+  "commit": "e057548780ba86738fd1c25bcd67ab24b49b7430",
+  "runner": "3.4.0",
+  "seed": 6813004000000,
+  "nodes": 20000,
+  "threads": 1,
+  "hash_mb": 256,
+  "openings": 200,
+  "existing": "ry",
+  "sensitivity": {
+    "different_search": [
+      "lry",
+      "lre",
+      "lrb",
+      "lrq",
+      "lrq2",
+      "lrg"
+    ],
+    "commit": "9275575114332847564f57fbd2fe643dfe6b61b5",
+    "binary": "ec9183f1bffe0bfc872e97caa071c3b171fd58c3be8916cdc26ea649f56e9c5d"
+  },
+  "binary": "7c96519496e3dcb0e87c269a28eed76d7557aac361a9f237085c9eae6373f24d",
+  "runner_sha256": "84647d24cf215c67d4213d7be47c5191b48c8b568d056c7d1cdfd9696cc8effb",
+  "new_runs": [
+    "lry",
+    "lre",
+    "lrb",
+    "lrq",
+    "lrq2",
+    "lrg"
+  ],
+  "labels": {
+    "lry": [
+      "y",
+      "x"
+    ],
+    "ry": [
+      "y",
+      "x"
+    ],
+    "lre": [
+      "e2",
+      "x"
+    ],
+    "re2x": [
+      "e2",
+      "x"
+    ],
+    "lrb": [
+      "b",
+      "a"
+    ],
+    "rb": [
+      "b",
+      "a"
+    ],
+    "lrq": [
+      "qa",
+      "y"
+    ],
+    "tqy": [
+      "qa",
+      "y"
+    ],
+    "lrq2": [
+      "qa",
+      "y2"
+    ],
+    "tqy2": [
+      "qa",
+      "y2"
+    ],
+    "lrg": [
+      "qa",
+      "g"
+    ],
+    "rqa": [
+      "qa",
+      "g"
+    ]
+  },
+  "folders": {
+    "ry": "nnue-archive-gen1-last-vs-early-nodes20000",
+    "lry": "nnue-archive-gen1-last-vs-early-legacy-search-nodes20000",
+    "re2x": "nnue-archive-gen1-two-epochs-end-vs-early-nodes20000",
+    "lre": "nnue-archive-gen1-two-epochs-end-vs-early-legacy-search-nodes20000",
+    "rb": "nnue-archive-gen1-fast-vs-slow-decay-nodes20000",
+    "lrb": "nnue-archive-gen1-fast-vs-slow-decay-legacy-search-nodes20000",
+    "tqy": "nnue-archive-gen3-sample-vs-gen1-v4-nodes20000",
+    "lrq": "nnue-archive-gen3-sample-vs-gen1-v4-legacy-search-nodes20000",
+    "tqy2": "nnue-archive-gen3-sample-vs-gen1-v4-seed2-nodes20000",
+    "lrq2": "nnue-archive-gen3-sample-vs-gen1-v4-seed2-legacy-search-nodes20000",
+    "rqa": "nnue-archive-gen3-sample-vs-full-nodes20000",
+    "lrg": "nnue-archive-gen3-sample-vs-full-legacy-search-nodes20000"
+  },
+  "converted_sha256": {
+    "y": "f7f601d7297b560066b4bf2baf6bbf94285efcea10b4225b5802f27a9318b887",
+    "x": "4833cf6812234c1d68af0ba6559e1798b220c9a1d20c905be6e1e81bcc036c3c",
+    "e2": "6af02bf59ba629a48243e0cde75118cc243517ce4f998ebf7b9a89e48b201aa7",
+    "b": "9778ab1b552a5cdc051247bd5f5de6d15b979328efe8a2af05f9a3eb1b7a3c7e",
+    "a": "e00c864b6e080892abe373d36d8fe84116d66b0564c342464753528deb270736",
+    "qa": "5677cac539a3bce192ae38e1c74ea7cfba4c8b089016d604979d66d693971056",
+    "y2": "4aaa7bd470f8f0f6b2b4ea4d279b1995a996cce5cf50cc27ce5ab140dae31927",
+    "g": "415020879b9086772acb168397dfa406a1432350c151f87b635b3f271153d1a9"
+  },
+  "comparisons": [
+    "lry-ry",
+    "lre-re2x",
+    "lrb-rb",
+    "lrq-tqy",
+    "lrq2-tqy2",
+    "lrg-rqa"
+  ],
+  "rules": "lishogi",
+  "max_ply": 4096,
+  "ponder": false
+}
