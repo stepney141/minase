@@ -1,0 +1,106 @@
+{
+  "created_utc": "2026-12-17 08:55:56 UTC",
+  "purpose": "For each of C and G compare two disjoint subsets of 23 search parameters. Test the 16 used for ordering and histories and the 7 used for evaluation corrections, separately and together, against an unchanged reference with the same evaluator.",
+  "context": "Exploratory follow-up selected after the 32 matches against J. Before any of the ten direct parameter matches in the preceding study. Reuse the two planned 23-parameter switches and their 200 opening pairs. No change to settings, dates or primary tests in that study. No other group will be split in this comparison and there is no optional stopping.",
+  "primary": "Within each evaluator subtract 50% from the three scores and form their three pairwise differences in common completed opening pairs. Average each difference across openings and apply a normal approximation based on the opening-level sample standard deviation with 95% simultaneous coverage by Bonferroni across all 12. The unchanged side of each match uses v2.6.0 search values for C or third-generation search values for G. The 17 clock entries do not change.",
+  "sensitivity": "Compute bounds for all 200 openings allowing any unfinished game to contribute from 0 to 1. Report separate raw scores, depth and activity. No inference about individual coefficients, training a new evaluator, or time-control strength. The tag mask for group 4 concerns only the selected subset; the remaining coefficients stay at the stated reference.",
+  "performance": "Reserve compute.slice. Change core allocations or parallelism between runs as resources free up. Never change rules, openings, termination or search limits. Record actual concurrency and identity per run. No time or throughput claim. Keep all 200 pairs. Count cutoffs, stop on a protocol error, time loss or illegal move.",
+  "rules": "lishogi",
+  "runner": "3.4.0",
+  "runner_sha256": "84647d24cf215c67d4213d7be47c5191b48c8b568d056c7d1cdfd9696cc8effb",
+  "commit": "e057548780ba86738fd1c25bcd67ab24b49b7430",
+  "max_ply": 4096,
+  "threads": 1,
+  "nodes": 20000,
+  "openings": 200,
+  "hash_mb": 256,
+  "tuning": "6ab70613af14b19616b0e7e33afb71d9fc096f1b0a2898dc9e7bcf16cdd2c7e7",
+  "seed": 6813360000000,
+  "converted_sha256": {
+    "c": "d7a1edb63e8acab062eb24cc52fb137a610ffc8a94243c7a75f42c89e13f5451",
+    "g": "415020879b9086772acb168397dfa406a1432350c151f87b635b3f271153d1a9"
+  },
+  "prior": "direct-screlu-head-to-head-parameters",
+  "counts": {
+    "ordering": 16,
+    "correction": 7,
+    "both": 23
+  },
+  "new_runs": [
+    "hcc16",
+    "hcg16",
+    "hcc7",
+    "hcg7"
+  ],
+  "labels": {
+    "hcc16": [
+      "c",
+      "c"
+    ],
+    "hcg16": [
+      "g",
+      "g"
+    ],
+    "hcc7": [
+      "c",
+      "c"
+    ],
+    "hcg7": [
+      "g",
+      "g"
+    ],
+    "pxc4": [
+      "c",
+      "c"
+    ],
+    "pxg4": [
+      "g",
+      "g"
+    ]
+  },
+  "folders": {
+    "hcc16": "direct-screlu-switch-ordering-on-corrected-nodes20000",
+    "hcg16": "direct-screlu-switch-ordering-on-gen3-nodes20000",
+    "hcc7": "direct-screlu-switch-correction-on-corrected-nodes20000",
+    "hcg7": "direct-screlu-switch-correction-on-gen3-nodes20000",
+    "pxc4": "direct-screlu-switch-history-on-corrected-nodes20000",
+    "pxg4": "direct-screlu-switch-history-on-gen3-nodes20000"
+  },
+  "mask": {
+    "hcc16": 11,
+    "hcg16": 4,
+    "hcc7": 11,
+    "hcg7": 4,
+    "pxc4": 11,
+    "pxg4": 4
+  },
+  "reference": {
+    "hcc16": 15,
+    "hcg16": 0,
+    "hcc7": 15,
+    "hcg7": 0,
+    "pxc4": 15,
+    "pxg4": 0
+  },
+  "switched": {
+    "hcc16": 4,
+    "hcg16": 4,
+    "hcc7": 4,
+    "hcg7": 4,
+    "pxc4": 4,
+    "pxg4": 4
+  },
+  "subset": {
+    "hcc16": "ordering",
+    "hcg16": "ordering",
+    "hcc7": "correction",
+    "hcg7": "correction",
+    "pxc4": "both",
+    "pxg4": "both"
+  },
+  "reuse": [
+    "pxc4",
+    "pxg4"
+  ],
+  "existing": "pxc4"
+}
