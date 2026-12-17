@@ -1,0 +1,490 @@
+[
+ {
+  "ply": 1079,
+  "alt": "8a9b",
+  "prior_excluded": "16",
+  "prior_states": 2535,
+  "unresolved": true,
+  "legal_replies": 123,
+  "replies": [
+   {
+    "reply": "9a9b",
+    "verified": "unknown",
+    "core": "unknown",
+    "verification": "not_started",
+    "reason": "node_budget",
+    "visits": "20000000",
+    "nodes": "19997927",
+    "verifier_positions": "0",
+    "store_failures": "516",
+    "reuses": "0",
+    "total_us": "143304767",
+    "error": null
+   },
+   {
+    "reply": "9l9b",
+    "verified": "mate",
+    "core": "mate",
+    "verification": "passed",
+    "reason": "none",
+    "visits": "11616",
+    "nodes": "2781",
+    "verifier_positions": "8835",
+    "store_failures": "0",
+    "reuses": "4",
+    "total_us": "40212",
+    "error": null
+   }
+  ],
+  "refuted_unbounded": false,
+  "wall_s": 143.60795714199776
+ },
+ {
+  "ply": 1151,
+  "alt": "7l8k",
+  "prior_excluded": "30",
+  "prior_states": 5942,
+  "unresolved": true,
+  "legal_replies": 133,
+  "replies": [
+   {
+    "reply": "9l8k",
+    "verified": "unknown",
+    "core": "unknown",
+    "verification": "not_started",
+    "reason": "node_budget",
+    "visits": "20000000",
+    "nodes": "19998551",
+    "verifier_positions": "0",
+    "store_failures": "0",
+    "reuses": "0",
+    "total_us": "141011290",
+    "error": null
+   }
+  ],
+  "refuted_unbounded": false,
+  "wall_s": 141.12387251399923
+ },
+ {
+  "ply": 551,
+  "alt": "7d7c",
+  "prior_excluded": "46",
+  "prior_states": 32673,
+  "unresolved": true,
+  "legal_replies": 159,
+  "replies": [
+   {
+    "reply": "4g4f",
+    "verified": "unknown",
+    "core": "unknown",
+    "verification": "not_started",
+    "reason": "node_budget",
+    "visits": "20000000",
+    "nodes": "19997772",
+    "verifier_positions": "0",
+    "store_failures": "173",
+    "reuses": "0",
+    "total_us": "161939583",
+    "error": null
+   }
+  ],
+  "refuted_unbounded": false,
+  "wall_s": 162.05809812000007
+ },
+ {
+  "ply": 575,
+  "alt": "12e7j",
+  "prior_excluded": "18",
+  "prior_states": 724,
+  "unresolved": true,
+  "legal_replies": 159,
+  "replies": [
+   {
+    "reply": "8j7j",
+    "verified": "unknown",
+    "core": "unknown",
+    "verification": "not_started",
+    "reason": "node_budget",
+    "visits": "20000000",
+    "nodes": "19998563",
+    "verifier_positions": "0",
+    "store_failures": "191",
+    "reuses": "0",
+    "total_us": "158779251",
+    "error": null
+   },
+   {
+    "reply": "4i4g",
+    "verified": "mate",
+    "core": "mate",
+    "verification": "passed",
+    "reason": "none",
+    "visits": "2004",
+    "nodes": "107",
+    "verifier_positions": "1897",
+    "store_failures": "0",
+    "reuses": "0",
+    "total_us": "5980",
+    "error": null
+   }
+  ],
+  "refuted_unbounded": false,
+  "wall_s": 159.0418405370001
+ },
+ {
+  "ply": 575,
+  "alt": "7l8k",
+  "prior_excluded": "16",
+  "prior_states": 1092,
+  "unresolved": true,
+  "legal_replies": 158,
+  "replies": [
+   {
+    "reply": "8j8k",
+    "verified": "mate",
+    "core": "mate",
+    "verification": "passed",
+    "reason": "none",
+    "visits": "5503",
+    "nodes": "1660",
+    "verifier_positions": "3843",
+    "store_failures": "0",
+    "reuses": "0",
+    "total_us": "24332",
+    "error": null
+   },
+   {
+    "reply": "8j7j",
+    "verified": "mate",
+    "core": "mate",
+    "verification": "passed",
+    "reason": "none",
+    "visits": "5315",
+    "nodes": "1616",
+    "verifier_positions": "3699",
+    "store_failures": "0",
+    "reuses": "0",
+    "total_us": "24552",
+    "error": null
+   },
+   {
+    "reply": "9l8k",
+    "verified": "unknown",
+    "core": "unknown",
+    "verification": "not_started",
+    "reason": "node_budget",
+    "visits": "20000000",
+    "nodes": "19997937",
+    "verifier_positions": "0",
+    "store_failures": "187",
+    "reuses": "0",
+    "total_us": "157602779",
+    "error": null
+   }
+  ],
+  "refuted_unbounded": false,
+  "wall_s": 157.9998409610016
+ },
+ {
+  "ply": 753,
+  "alt": "2c2d",
+  "prior_excluded": "14",
+  "prior_states": 707,
+  "unresolved": true,
+  "legal_replies": 158,
+  "replies": [
+   {
+    "reply": "1d1e",
+    "verified": "unknown",
+    "core": "unknown",
+    "verification": "not_started",
+    "reason": "node_budget",
+    "visits": "20000000",
+    "nodes": "19997401",
+    "verifier_positions": "0",
+    "store_failures": "163",
+    "reuses": "0",
+    "total_us": "167234804",
+    "error": null
+   }
+  ],
+  "refuted_unbounded": false,
+  "wall_s": 167.3526144710013
+ },
+ {
+  "ply": 753,
+  "alt": "7i6i",
+  "prior_excluded": "12",
+  "prior_states": 564,
+  "unresolved": true,
+  "legal_replies": 166,
+  "replies": [
+   {
+    "reply": "4f4g",
+    "verified": "unknown",
+    "core": "unknown",
+    "verification": "not_started",
+    "reason": "node_budget",
+    "visits": "20000000",
+    "nodes": "19998586",
+    "verifier_positions": "0",
+    "store_failures": "272",
+    "reuses": "0",
+    "total_us": "168973651",
+    "error": null
+   },
+   {
+    "reply": "4i4g",
+    "verified": "mate",
+    "core": "mate",
+    "verification": "passed",
+    "reason": "none",
+    "visits": "17012",
+    "nodes": "2859",
+    "verifier_positions": "14153",
+    "store_failures": "0",
+    "reuses": "2",
+    "total_us": "61371",
+    "error": null
+   }
+  ],
+  "refuted_unbounded": false,
+  "wall_s": 169.29158085100062
+ },
+ {
+  "ply": 145,
+  "alt": "5k4j",
+  "prior_excluded": "356",
+  "prior_states": 233170,
+  "unresolved": true,
+  "legal_replies": 185,
+  "replies": [
+   {
+    "reply": "4k4j",
+    "verified": "unknown",
+    "core": "unknown",
+    "verification": "not_started",
+    "reason": "node_budget",
+    "visits": "20000000",
+    "nodes": "19998402",
+    "verifier_positions": "0",
+    "store_failures": "239",
+    "reuses": "0",
+    "total_us": "163820997",
+    "error": null
+   },
+   {
+    "reply": "4k4j+",
+    "verified": "unknown",
+    "core": "unknown",
+    "verification": "not_started",
+    "reason": "node_budget",
+    "visits": "20000000",
+    "nodes": "19998444",
+    "verifier_positions": "0",
+    "store_failures": "126",
+    "reuses": "0",
+    "total_us": "160180872",
+    "error": null
+   },
+   {
+    "reply": "5j4j",
+    "verified": "unknown",
+    "core": "unknown",
+    "verification": "not_started",
+    "reason": "node_budget",
+    "visits": "20000000",
+    "nodes": "19998418",
+    "verifier_positions": "0",
+    "store_failures": "222",
+    "reuses": "0",
+    "total_us": "164903910",
+    "error": null
+   }
+  ],
+  "refuted_unbounded": false,
+  "wall_s": 489.3261686299993
+ },
+ {
+  "ply": 1657,
+  "alt": "2j2i",
+  "prior_excluded": "86",
+  "prior_states": 50547,
+  "unresolved": true,
+  "legal_replies": 124,
+  "replies": [
+   {
+    "reply": "1i1h",
+    "verified": "unknown",
+    "core": "unknown",
+    "verification": "not_started",
+    "reason": "node_budget",
+    "visits": "20000000",
+    "nodes": "19997186",
+    "verifier_positions": "0",
+    "store_failures": "0",
+    "reuses": "0",
+    "total_us": "113094762",
+    "error": null
+   }
+  ],
+  "refuted_unbounded": false,
+  "wall_s": 113.2151501010012
+ },
+ {
+  "ply": 1195,
+  "alt": "2c2d",
+  "prior_excluded": "16",
+  "prior_states": 2243,
+  "unresolved": true,
+  "legal_replies": 133,
+  "replies": [
+   {
+    "reply": "1d1e",
+    "verified": "unknown",
+    "core": "unknown",
+    "verification": "not_started",
+    "reason": "node_budget",
+    "visits": "20000000",
+    "nodes": "19998651",
+    "verifier_positions": "0",
+    "store_failures": "1",
+    "reuses": "0",
+    "total_us": "125992310",
+    "error": null
+   }
+  ],
+  "refuted_unbounded": false,
+  "wall_s": 126.10648010099976
+ },
+ {
+  "ply": 1195,
+  "alt": "7l8k",
+  "prior_excluded": "20",
+  "prior_states": 3387,
+  "unresolved": true,
+  "legal_replies": 133,
+  "replies": [
+   {
+    "reply": "9l8k",
+    "verified": "unknown",
+    "core": "unknown",
+    "verification": "not_started",
+    "reason": "node_budget",
+    "visits": "20000000",
+    "nodes": "19998640",
+    "verifier_positions": "0",
+    "store_failures": "1",
+    "reuses": "0",
+    "total_us": "142000104",
+    "error": null
+   }
+  ],
+  "refuted_unbounded": false,
+  "wall_s": 142.11488126399854
+ },
+ {
+  "ply": 1239,
+  "alt": "2c2d",
+  "prior_excluded": "76",
+  "prior_states": 36005,
+  "unresolved": true,
+  "legal_replies": 133,
+  "replies": [
+   {
+    "reply": "1d1e",
+    "verified": "unknown",
+    "core": "unknown",
+    "verification": "not_started",
+    "reason": "node_budget",
+    "visits": "20000000",
+    "nodes": "19998325",
+    "verifier_positions": "0",
+    "store_failures": "59",
+    "reuses": "0",
+    "total_us": "131238192",
+    "error": null
+   }
+  ],
+  "refuted_unbounded": false,
+  "wall_s": 131.35602233999816
+ },
+ {
+  "ply": 1239,
+  "alt": "7l8k",
+  "prior_excluded": "20",
+  "prior_states": 3741,
+  "unresolved": true,
+  "legal_replies": 133,
+  "replies": [
+   {
+    "reply": "9l8k",
+    "verified": "unknown",
+    "core": "unknown",
+    "verification": "not_started",
+    "reason": "node_budget",
+    "visits": "20000000",
+    "nodes": "19998731",
+    "verifier_positions": "0",
+    "store_failures": "0",
+    "reuses": "0",
+    "total_us": "149479640",
+    "error": null
+   }
+  ],
+  "refuted_unbounded": false,
+  "wall_s": 149.5967414810002
+ },
+ {
+  "ply": 1283,
+  "alt": "2c2d",
+  "prior_excluded": "16",
+  "prior_states": 1436,
+  "unresolved": true,
+  "legal_replies": 133,
+  "replies": [
+   {
+    "reply": "1d1e",
+    "verified": "unknown",
+    "core": "unknown",
+    "verification": "not_started",
+    "reason": "node_budget",
+    "visits": "20000000",
+    "nodes": "19998626",
+    "verifier_positions": "0",
+    "store_failures": "6",
+    "reuses": "0",
+    "total_us": "143615729",
+    "error": null
+   }
+  ],
+  "refuted_unbounded": false,
+  "wall_s": 143.73101601599774
+ },
+ {
+  "ply": 1283,
+  "alt": "7l8k",
+  "prior_excluded": "20",
+  "prior_states": 2534,
+  "unresolved": true,
+  "legal_replies": 133,
+  "replies": [
+   {
+    "reply": "9l8k",
+    "verified": "unknown",
+    "core": "unknown",
+    "verification": "not_started",
+    "reason": "node_budget",
+    "visits": "20000000",
+    "nodes": "19998614",
+    "verifier_positions": "0",
+    "store_failures": "358",
+    "reuses": "0",
+    "total_us": "143075411",
+    "error": null
+   }
+  ],
+  "refuted_unbounded": false,
+  "wall_s": 143.19329575000302
+ }
+]

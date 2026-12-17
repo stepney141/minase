@@ -1,3 +1,19 @@
+## v3.6.0 (2026-12-16)
+
+minase 3.6.0 cuts memory use and speeds up shortest-mate determination in `go mate` and `MateSolver`: the mate verifier now advances and rewinds a single `Game` via `minase-core` 0.6.0's reversible play, `go mate` releases the alpha-beta transposition table once accepted, bounded disproof verification closes ancestor back-edges and reuses verified lower bounds (reserving an additional lower-bound table sized at one quarter of the transposition table in `MateSolver::new`), and the core df-pn table stores per-position mate upper and lower bounds while resolving R1 repetitions at cycle starts.
+On the 121-problem set (5 minutes each, 1,024 MiB), shortest-mate confirmation and cook inspection now complete for all 121 problems (up from 120 confirmed and 119 cook-checked in 3.5.1), on the 7 over-300-ply problems confirmed shortest mates rise from 1 to 3 (adding 483-ply and 315-ply problems), and solving "Matenro" under default settings drops peak RSS from 1,030 MiB to 517 MiB while verification time falls by 30.5% (about 20.1 seconds total).
+Alpha-beta search, PV-MCTS, and evaluation are unchanged, and the fixed-position `bench` gives the same search results as 3.5.1.
+
+### Features
+
+- **core,search:** Add reversible Game play and use it in the mate verifier
+- **search:** Close back edges and reuse lower bounds in bounded disproof verification (**breaking**)
+- **search:** Keep per-position mate bounds in the core table and resolve repetition at cycle starts
+
+### Performance
+
+- **usi,search:** Release the alpha-beta transposition table when go mate is accepted
+
 ## v3.5.1 (2026-12-15)
 
 minase 3.5.1 fixes the mate lines returned by `go mate` and `MateSolver`: the default `MateGoal::Any` goal now collects and returns the verified proof tree's upper-bound line (and populates `MateResult::upper_bound_moves` and `MateResult::upper_bound`) instead of recording only each defending turn's first legal reply.

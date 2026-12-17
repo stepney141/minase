@@ -1,3 +1,12 @@
+## minase-core-v0.6.0 (2026-12-16)
+
+minase-core 0.6.0 adds reversible play to `Game`: `Game::play_with_undo` returns a `GameUndo` token and `Game::unplay` restores the board position, repetition history, piece-exhaustion grace counter, ply count, repetition keys, and game result in place.
+Callers that explore game trees can now advance and rewind a single `Game` instead of cloning it at every node, while `Game::play` delegates to `play_with_undo` and preserves all existing adjudication and hash behavior.
+
+### Features
+
+- **core,search:** Add reversible Game play and use it in the mate verifier
+
 ## minase-core-v0.5.0 (2026-12-12)
 
 minase-core 0.5.0 awards the royal-capture win only when a move captures the opponent's last royal piece: `Game::play` no longer ends the game with `WinReason::RoyalCapture` when the opponent had no royal piece before the move.

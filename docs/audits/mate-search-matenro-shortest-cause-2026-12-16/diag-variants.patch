@@ -1,0 +1,865 @@
+diff --git a/crates/minase/src/search/mate/dfpn.rs b/crates/minase/src/search/mate/dfpn.rs
+index 72e97879..56fa50d8 100644
+--- a/crates/minase/src/search/mate/dfpn.rs
++++ b/crates/minase/src/search/mate/dfpn.rs
+@@ -8,6 +8,7 @@ use minase_core::{
+     Color, Game, Move, MoveGenerator, Position, RepetitionRule, Rules, repetition_key,
+ };
+ 
++use super::diag::Diag;
+ use super::tt::{FINITE_MAX, INF, Numbers, Record, Table, search_key};
+ use super::verifier::{Advice, Claim, Research, Work};
+ use super::{MateReason, ReuseTable};
+@@ -128,6 +129,10 @@ enum Step {
+ 
+ impl Frame {
+     fn step(&self) -> Step {
++        self.step_with_numbers(None)
++    }
++
++    fn step_with_numbers(&self, observed: Option<&mut Option<Numbers>>) -> Step {
+         // Work in OR coordinates to use exactly the same aggregation and thresholds
+         // for both sides. In these coordinates proof is the minimized number.
+         let mut best: Option<usize> = None;
+@@ -165,6 +170,9 @@ impl Frame {
+         }
+ 
+         let numbers = Numbers { pn: best_pn, dn };
++        if let Some(observed) = observed {
++            *observed = Some(numbers.oriented(self.attacking));
++        }
+         let thresholds = self.thresholds.oriented(self.attacking);
+         if best_pn == 0 || numbers.reaches(thresholds) {
+             let mut first_move = None;
+@@ -376,6 +384,7 @@ impl<const BOUNDED: bool> Tree<'_, BOUNDED> {
+         }
+         // The current node is still on the live path. Depths start at the
+         // original root, including when the query starts later on that path.
++        let repetition = value.dependencies.repetition;
+         if self.resolve_repetition
+             && value.numbers.claim() == Some(Claim::Disproof)
+             && value
+@@ -386,18 +395,33 @@ impl<const BOUNDED: bool> Tree<'_, BOUNDED> {
+             value.dependencies.repetition = None;
+         }
+ 
++        if let Some(target) = value.dependencies.repetition
++            && value.numbers.claim() == Some(Claim::Disproof)
++        {
++            if let Some(diag) = &mut table.diag {
++                diag.drop_disproof(key, ply, target);
++            }
++            if table.rep_keep {
++                return;
++            }
++        }
++
+         if BOUNDED {
+             let record = if value.dependencies.repetition.is_some() {
+                 Record::UNEXPANDED
+             } else {
+                 value.record()
+             };
+-            work.stats.store_failures += u64::from(table.store_bounded(
+-                key,
+-                self.max_ply - ply,
+-                record,
+-                value.dependencies.cutoff,
+-            ));
++            let failed =
++                table.store_bounded(key, self.max_ply - ply, record, value.dependencies.cutoff);
++            work.stats.store_failures += u64::from(failed);
++            if let Some(diag) = &mut table.diag
++                && repetition.is_some()
++                && value.dependencies.repetition.is_none()
++                && !failed
++            {
++                diag.delta.rep_resolved += 1;
++            }
+         } else {
+             value.store(key, table, work);
+         }
+@@ -570,6 +594,17 @@ impl<'a> Dfpn<'a> {
+         }
+     }
+ 
++    pub(super) fn start_diag(&mut self, diag: Diag) {
++        self.table.diag = Some(diag);
++    }
++
++    pub(super) fn finish_diag(&mut self, visits: u64) {
++        self.table.emit_diag_if_due(visits);
++        if let Some(diag) = self.table.diag.take() {
++            diag.emit(self.table, visits, true);
++        }
++    }
++
+     pub(super) fn enter_bounded(&mut self) {
+         if !self.bounded {
+             self.table.advance();
+@@ -627,13 +662,15 @@ impl<'a> Dfpn<'a> {
+             generator: MoveGenerator::new(rules.moves),
+             path: &mut self.path,
+             captures: &mut self.captures,
+-            resolve_repetition: rules.repetition == RepetitionRule::R1 && fixed_history.is_empty(),
++            resolve_repetition: rules.repetition == RepetitionRule::R1
++                && (fixed_history.is_empty() || self.table.force_resolve),
+         };
+         let mut stack: Vec<(Frame, Option<(usize, Undo)>)> = Vec::new();
+         let mut thresholds = Numbers::UNBOUNDED;
+         let mut descent = None;
+         loop {
+             let ply = request.ply + stack.len() as u32;
++            self.table.emit_diag_if_due(work.stats.visits);
+             work.visit(ply)?;
+             let key = search_key(&position);
+             let recent = &mut self.recent[key as usize & (RECENT_COUNT - 1)];
+@@ -671,6 +708,9 @@ impl<'a> Dfpn<'a> {
+                 ))
+             } else {
+                 work.stats.expanded_nodes += 1;
++                if let Some(diag) = &mut self.table.diag {
++                    diag.expand(key, ply);
++                }
+                 match tree.expand(
+                     &mut position,
+                     &mut self.moves,
+@@ -693,16 +733,30 @@ impl<'a> Dfpn<'a> {
+             loop {
+                 if let Some((report, incoming)) = completed.take() {
+                     let Some((index, undo)) = incoming else {
++                        if let Some(diag) = &mut self.table.diag {
++                            diag.root_numbers = Some(report.value.numbers);
++                        }
+                         return Ok(report);
+                     };
+                     tree.path.pop(repetition_key(rules.repetition, &position));
+                     position.unmake_move(undo);
++                    if let Some(diag) = &mut self.table.diag {
++                        diag.pop();
++                        if stack.len() == 1 {
++                            diag.delta.root_returns += 1;
++                        }
++                    }
+                     // Keep the outcome locally even if it could not be stored in the table.
+                     stack.last_mut().expect("a child has a parent").0.children[index].value =
+                         report.value;
+                 }
+                 let frame = &stack.last().expect("an active frame remains").0;
+-                match frame.step() {
++                let step = if stack.len() == 1 && let Some(diag) = &mut self.table.diag {
++                    frame.step_with_numbers(Some(&mut diag.root_numbers))
++                } else {
++                    frame.step()
++                };
++                match step {
+                     Step::Finished(mut report) => {
+                         let (frame, incoming) = stack.pop().expect("the finished frame is active");
+                         let ply = request.ply + stack.len() as u32;
+@@ -713,6 +767,9 @@ impl<'a> Dfpn<'a> {
+                         let undo =
+                             position.make_move_unchecked(frame.children[index].mv, rules.moves);
+                         tree.path.push(repetition_key(rules.repetition, &position));
++                        if let Some(diag) = &mut self.table.diag {
++                            diag.push(search_key(&position));
++                        }
+                         thresholds = limits;
+                         descent = Some((index, undo));
+                         break;
+diff --git a/crates/minase/src/search/mate/diag.rs b/crates/minase/src/search/mate/diag.rs
+new file mode 100644
+index 00000000..627db9b7
+--- /dev/null
++++ b/crates/minase/src/search/mate/diag.rs
+@@ -0,0 +1,340 @@
++use std::cmp::Reverse;
++use std::collections::{HashMap, hash_map::Entry};
++use std::env::{self, VarError};
++use std::fmt::Display;
++use std::num::NonZeroU64;
++
++use minase_core::{Game, Move};
++
++use super::MAX_PLY;
++use super::tt::{Numbers, Table, search_key};
++use super::verifier::Claim;
++
++const BIN_SIZE: usize = 512;
++const BINS: usize = MAX_PLY as usize / BIN_SIZE + 1;
++const PAIR_BUCKETS: usize = 1 << 16;
++const BRANCH_BIN_SIZE: usize = 128;
++const DISTINCT_BUCKETS: u32 = 1 << 28;
++
++pub(super) fn env_value(name: &str) -> Option<String> {
++    match env::var(name) {
++        Ok(value) => Some(value),
++        Err(VarError::NotPresent) => None,
++        Err(VarError::NotUnicode(_)) => panic!("{name} must be valid Unicode"),
++    }
++}
++
++pub(super) fn enabled(name: &str) -> bool {
++    match env_value(name).as_deref() {
++        None => false,
++        Some("1") => true,
++        Some(_) => panic!("{name} must be 1"),
++    }
++}
++
++pub(super) fn interval() -> Option<NonZeroU64> {
++    env_value("MSS_DIAG_INTERVAL").map(|value| {
++        value
++            .parse()
++            .expect("MSS_DIAG_INTERVAL must be a positive integer")
++    })
++}
++
++struct Distinct {
++    words: Vec<u64>,
++    occupied: u32,
++}
++
++impl Distinct {
++    fn new() -> Self {
++        Self {
++            words: vec![0; DISTINCT_BUCKETS as usize / 64],
++            occupied: 0,
++        }
++    }
++
++    fn insert(&mut self, key: u64) {
++        let bucket = (key >> 36) as usize;
++        let mask = 1_u64 << (bucket % 64);
++        let word = &mut self.words[bucket / 64];
++        self.occupied += u32::from(*word & mask == 0);
++        *word |= mask;
++    }
++
++    fn clear(&mut self) {
++        self.words.fill(0);
++        self.occupied = 0;
++    }
++
++    fn estimate(&self) -> String {
++        if self.occupied == DISTINCT_BUCKETS {
++            return format!(">={DISTINCT_BUCKETS}");
++        }
++        let fraction = f64::from(self.occupied) / f64::from(DISTINCT_BUCKETS);
++        format!("{:.0}", -f64::from(DISTINCT_BUCKETS) * (-fraction).ln_1p())
++    }
++}
++
++#[derive(Default)]
++pub(super) struct Delta {
++    exp_line_same: u64,
++    exp_line_shift: u64,
++    exp_off: u64,
++    exp_hist: [u64; BINS],
++    shift_later: u64,
++    shift_earlier: u64,
++    shift_sum: i64,
++    pub(super) rep_resolved: u64,
++    rep_dropped: u64,
++    drop_to_line: u64,
++    drop_span_hist: [u64; 4],
++    drop_line_nodes: u64,
++    pub(super) work_evict: u64,
++    pub(super) work_evict_same: u64,
++    pub(super) work_evict_setfull: u64,
++    pub(super) solved_fail: u64,
++    pub(super) cutoff_lb: u64,
++    pub(super) uncond: u64,
++    pub(super) proofs: u64,
++    pub(super) root_returns: u64,
++    off_unattributed: u64,
++}
++
++struct LiveNode {
++    key: u64,
++    branch: Option<u32>,
++}
++
++pub(super) struct Diag {
++    interval: NonZeroU64,
++    limit: u32,
++    start: u64,
++    last: u64,
++    line: Vec<u64>,
++    line_indices: HashMap<u64, u32>,
++    line_dup_keys: Option<usize>,
++    path: Vec<LiveNode>,
++    off_branch_hist: Vec<u64>,
++    off_branch_counts: Vec<u64>,
++    pub(super) delta: Delta,
++    maxply: u32,
++    pub(super) root_numbers: Option<Numbers>,
++    shift_pairs: Vec<u64>,
++    distinct_cum: Distinct,
++    distinct_int: Distinct,
++    distinct_pair_int: Distinct,
++}
++
++impl Diag {
++    pub(super) fn new(
++        interval: NonZeroU64,
++        game: &Game,
++        moves: &[Move],
++        limit: u32,
++        visits: u64,
++    ) -> Self {
++        let mut game = game.clone();
++        let root = search_key(game.position());
++        let mut line = Vec::with_capacity(moves.len() + 1);
++        line.push(root);
++        for &mv in moves {
++            game.play(mv).expect("the verified upper-bound line replays");
++            line.push(search_key(game.position()));
++        }
++        let mut line_indices = HashMap::with_capacity(line.len());
++        let mut line_dup_keys = 0;
++        for (i, &key) in line.iter().enumerate() {
++            match line_indices.entry(key) {
++                Entry::Vacant(slot) => {
++                    slot.insert(i as u32);
++                }
++                Entry::Occupied(_) => line_dup_keys += 1,
++            }
++        }
++        let mut path = Vec::with_capacity(limit as usize + 1);
++        path.push(LiveNode {
++            key: root,
++            branch: None,
++        });
++        Self {
++            interval,
++            limit,
++            start: visits,
++            last: visits,
++            line,
++            line_indices,
++            line_dup_keys: Some(line_dup_keys),
++            path,
++            off_branch_hist: vec![0; limit as usize / BRANCH_BIN_SIZE + 1],
++            off_branch_counts: vec![0; limit as usize + 1],
++            delta: Delta::default(),
++            maxply: 0,
++            root_numbers: None,
++            shift_pairs: vec![0; PAIR_BUCKETS / 64],
++            distinct_cum: Distinct::new(),
++            distinct_int: Distinct::new(),
++            distinct_pair_int: Distinct::new(),
++        }
++    }
++
++    pub(super) fn push(&mut self, key: u64) {
++        let branch = self.path.last().expect("a child has a parent").branch;
++        self.path.push(LiveNode { key, branch });
++    }
++
++    pub(super) fn pop(&mut self) {
++        self.path.pop();
++    }
++
++    pub(super) fn expand(&mut self, key: u64, ply: u32) {
++        let mix = u64::from(self.limit - ply).wrapping_mul(0x9e37_79b9_7f4a_7c15);
++        self.distinct_cum.insert(key);
++        self.distinct_int.insert(key);
++        self.distinct_pair_int.insert(key ^ mix);
++        let delta = &mut self.delta;
++        let node = self.path.last_mut().expect("an expanded node is on the path");
++        if self.line.get(ply as usize) == Some(&key) {
++            node.branch = Some(ply);
++            delta.exp_line_same += 1;
++        } else if let Some(&i) = self.line_indices.get(&key) {
++            // Joining the line at another depth starts a new unattributed segment.
++            node.branch = None;
++            delta.exp_line_shift += 1;
++            delta.shift_later += u64::from(ply > i);
++            delta.shift_earlier += u64::from(ply < i);
++            delta.shift_sum += i64::from(ply) - i64::from(i);
++
++            // Linear counting of distinct (key, remaining) pairs within this interval.
++            let bucket = ((key ^ mix) >> 48) as usize;
++            self.shift_pairs[bucket / 64] |= 1_u64 << (bucket % 64);
++        } else {
++            delta.exp_off += 1;
++            if let Some(branch) = node.branch {
++                self.off_branch_hist[branch as usize / BRANCH_BIN_SIZE] += 1;
++                self.off_branch_counts[branch as usize] += 1;
++            } else {
++                delta.off_unattributed += 1;
++            }
++        }
++        delta.exp_hist[ply as usize / BIN_SIZE] += 1;
++        self.maxply = self.maxply.max(ply);
++    }
++
++    pub(super) fn drop_disproof(&mut self, key: u64, ply: u32, target: usize) {
++        let delta = &mut self.delta;
++        delta.rep_dropped += 1;
++        if let Some(node) = self.path.get(target) {
++            delta.drop_to_line += u64::from(self.line.get(target) == Some(&node.key));
++        }
++        delta.drop_line_nodes += u64::from(self.line.get(ply as usize) == Some(&key));
++        let span = (ply as usize).saturating_sub(target);
++        let bin = match span {
++            0..16 => 0,
++            16..256 => 1,
++            256..1024 => 2,
++            _ => 3,
++        };
++        delta.drop_span_hist[bin] += 1;
++    }
++
++    pub(super) fn due(&self, visits: u64) -> bool {
++        visits - self.last >= self.interval.get()
++    }
++
++    pub(super) fn reset_delta(&mut self, visits: u64) {
++        self.last = visits;
++        self.line_dup_keys = None;
++        self.delta = Delta::default();
++        self.shift_pairs.fill(0);
++        self.off_branch_hist.fill(0);
++        self.distinct_int.clear();
++        self.distinct_pair_int.clear();
++    }
++
++    pub(super) fn emit(&self, table: &Table, visits: u64, final_line: bool) {
++        let mut line_lb = 0;
++        let mut line_lb_min_i = None;
++        let mut line_lb_hist = [0; BINS];
++        let mut line_any = 0;
++        let mut line_insufficient = 0;
++        for (i, &key) in self.line[..=self.limit as usize].iter().enumerate() {
++            let remaining = self.limit - i as u32;
++            if table.lookup_bounded(key, remaining).is_some_and(|(record, _)| {
++                record.numbers.claim() == Some(Claim::Disproof)
++            }) {
++                line_lb += 1;
++                line_lb_min_i.get_or_insert(i);
++                line_lb_hist[i / BIN_SIZE] += 1;
++            }
++            if let Some(covers) = table.diag_lower_bound_covers(key, remaining) {
++                line_any += 1;
++                line_insufficient += usize::from(!covers);
++            }
++        }
++        let delta = &self.delta;
++        let exp = delta.exp_line_same + delta.exp_line_shift + delta.exp_off;
++        let shift_avg = if delta.exp_line_shift == 0 {
++            "-".to_owned()
++        } else {
++            format!("{:.2}", delta.shift_sum as f64 / delta.exp_line_shift as f64)
++        };
++        let zeros: u32 = self.shift_pairs.iter().map(|word| word.count_zeros()).sum();
++        let pair_estimate = if zeros == 0 {
++            format!(">={PAIR_BUCKETS}")
++        } else {
++            let fraction = f64::from(zeros) / PAIR_BUCKETS as f64;
++            format!("{:.0}", -(PAIR_BUCKETS as f64) * fraction.ln())
++        };
++        let mut branches: Vec<_> = self
++            .off_branch_counts
++            .iter()
++            .copied()
++            .enumerate()
++            .filter(|&(_, count)| count != 0)
++            .collect();
++        branches.sort_unstable_by_key(|&(depth, count)| (Reverse(count), depth));
++        let branch_top = if branches.is_empty() {
++            "-".to_owned()
++        } else {
++            branches
++                .iter()
++                .take(10)
++                .map(|(depth, count)| format!("{depth}:{count}"))
++                .collect::<Vec<_>>()
++                .join("/")
++        };
++        let num_bins = self.limit as usize / BIN_SIZE + 1;
++        let dup = self.line_dup_keys.map_or_else(String::new, |n| format!(" line_dup_keys={n}"));
++        eprintln!(
++            "mss-diag limit={} visits={visits} q_visits={} final={}{} \
++             line_lb={line_lb} line_lb_min_i={} line_lb_hist={} line_any={line_any}/{line_insufficient} \
++             exp={exp} exp_line_same={} exp_line_shift={} shift_later={} shift_earlier={} shift_avg={shift_avg} \
++             exp_off={} exp_hist={} maxply={} line_distinct_rem={pair_estimate} \
++             rep_resolved={} rep_dropped={} drop_to_line={} drop_span_hist={} drop_line_nodes={} \
++             work_evict={} work_evict_same={} work_evict_setfull={} solved_fail={} cutoff_lb={} uncond={} proofs={} root_returns={} root_pn={} root_dn={} \
++             off_branch_hist={} off_branch_top={branch_top} off_unattributed={} \
++             distinct_cum={} distinct_int={} distinct_pair_int={}",
++            self.limit, visits - self.start, u8::from(final_line), dup,
++            optional(line_lb_min_i), hist(&line_lb_hist[..num_bins]),
++            delta.exp_line_same, delta.exp_line_shift, delta.shift_later, delta.shift_earlier,
++            delta.exp_off, hist(&delta.exp_hist[..num_bins]), self.maxply,
++            delta.rep_resolved, delta.rep_dropped, delta.drop_to_line, hist(&delta.drop_span_hist),
++            delta.drop_line_nodes, delta.work_evict, delta.work_evict_same, delta.work_evict_setfull,
++            delta.solved_fail, delta.cutoff_lb,
++            delta.uncond, delta.proofs, delta.root_returns,
++            optional(self.root_numbers.map(|numbers| numbers.pn)),
++            optional(self.root_numbers.map(|numbers| numbers.dn)),
++            hist(&self.off_branch_hist), delta.off_unattributed,
++            self.distinct_cum.estimate(), self.distinct_int.estimate(),
++            self.distinct_pair_int.estimate(),
++        );
++    }
++}
++
++fn hist(counts: &[u64]) -> String {
++    counts.iter().map(u64::to_string).collect::<Vec<_>>().join("/")
++}
++
++fn optional(value: Option<impl Display>) -> String {
++    value.map_or_else(|| "-".to_owned(), |n| n.to_string())
++}
+diff --git a/crates/minase/src/search/mate/mod.rs b/crates/minase/src/search/mate/mod.rs
+index 49f02102..23d77415 100644
+--- a/crates/minase/src/search/mate/mod.rs
++++ b/crates/minase/src/search/mate/mod.rs
+@@ -109,6 +109,7 @@
+ // docs/adr/determine-shortest-mate-and-cooks-with-bounded-df-pn-over-per-position-bounds-verified-upper-bound-handoff-and-stepwise-restoration.md
+ // docs/adr/reuse-defending-replies-recorded-during-bounded-disproof-verification-when-restoring-principal-mate-lines.md
+ mod dfpn;
++mod diag;
+ mod error;
+ mod lower_bound;
+ mod packed;
+@@ -118,7 +119,7 @@ mod verifier;
+ 
+ pub use error::{MateSolveError, MateSolverError};
+ 
+-use std::num::NonZeroU32;
++use std::num::{NonZeroU32, NonZeroU64};
+ use std::sync::atomic::AtomicBool;
+ use std::time::Duration;
+ 
+@@ -779,6 +780,7 @@ impl MateSolver {
+         on_poll: Option<&mut dyn FnMut(u32)>,
+     ) -> Result<MateResult, MateSolveError> {
+         let started = clock.elapsed();
++        let diagnostic_interval = diag::interval();
+         validate_root(game, max_ply)?;
+         self.table.advance();
+         let mut work = Work {
+@@ -920,6 +922,7 @@ impl MateSolver {
+                 &mut self.lower_bound,
+                 &mut work,
+                 &mut adviser,
++                diagnostic_interval,
+             );
+             self.lower_bound.clear();
+             match tightened {
+@@ -999,13 +1002,15 @@ fn tighten_shortest(
+     lower_bound: &mut LowerBoundTable,
+     work: &mut Work<'_, '_, '_>,
+     adviser: &mut Dfpn<'_>,
++    diagnostic_interval: Option<NonZeroU64>,
+ ) -> Result<(u32, Vec<Move>), MateReason> {
+     while query.limit != 0 {
++        let upper_bound_line = result.upper_bound_moves.as_deref();
+         match query_internal(
+             InternalQuery {
+                 disproof_line: Some(DisproofLine {
+                     root_attacker_move: Some(*root_move),
+-                    upper_bound_line: result.upper_bound_moves.as_deref(),
++                    upper_bound_line,
+                 }),
+                 ..query
+             },
+@@ -1015,7 +1020,21 @@ fn tighten_shortest(
+             },
+             work,
+             adviser,
+-            propose_bounded,
++            |adviser, request, work| {
++                if let Some(interval) = diagnostic_interval {
++                    let line = upper_bound_line.expect("shortest search has a verified upper bound");
++                    adviser.start_diag(diag::Diag::new(
++                        interval,
++                        request.game,
++                        line,
++                        request.max_ply,
++                        work.stats.visits,
++                    ));
++                }
++                let answer = propose_bounded(adviser, request, work);
++                adviser.finish_diag(work.stats.visits);
++                answer
++            },
+         ) {
+             InternalAnswer::Mate {
+                 first_move: Some(mv),
+diff --git a/crates/minase/src/search/mate/tt.rs b/crates/minase/src/search/mate/tt.rs
+index e396b449..86309064 100644
+--- a/crates/minase/src/search/mate/tt.rs
++++ b/crates/minase/src/search/mate/tt.rs
+@@ -1,6 +1,7 @@
+ use minase_core::Position;
+ 
+ use super::MateSolverError;
++use super::diag::{Diag, enabled, env_value};
+ use super::verifier::Claim;
+ 
+ pub(super) const INF: u32 = u32::MAX / 2;
+@@ -132,6 +133,16 @@ impl Entry {
+         }
+     }
+ 
++    fn estimate(self) -> (Record, bool) {
++        (
++            Record::unresolved(Numbers {
++                pn: self.proof,
++                dn: self.disproof,
++            }),
++            false,
++        )
++    }
++
+     fn update_bound(&mut self, claim: Claim, height: u32, lower: u32) {
+         let height = height + 1;
+         // Approximate claims can conflict. Keep the side just written.
+@@ -161,17 +172,53 @@ impl Entry {
+     }
+ }
+ 
++#[derive(Clone, Copy, PartialEq, Eq)]
++enum WorkMode {
++    Depth,
++    Shared,
++    Spread,
++}
++
++impl WorkMode {
++    fn from_env() -> Self {
++        match env_value("MSS_WORK").as_deref() {
++            None => Self::Depth,
++            Some("shared") => Self::Shared,
++            Some("spread") => Self::Spread,
++            Some(_) => panic!("MSS_WORK must be shared or spread"),
++        }
++    }
++
++    fn set_start(self, key: u64, remaining: u32, mask: usize, ways: usize) -> usize {
++        let key = if self == Self::Spread && remaining != UNLIMITED {
++            // Keep the position tag unchanged. For any fixed remaining depth, XOR
++            // translates the original set index bijectively.
++            key ^ (u64::from(remaining) + 1).wrapping_mul(0x9e37_79b9_7f4a_7c15)
++        } else {
++            key
++        };
++        set_index(key, mask) * ways
++    }
++}
++
+ pub(super) struct Table {
+     entries: Vec<Entry>,
+     ways: usize,
+     set_mask: usize,
+     generation: u8,
++    pub(super) diag: Option<Diag>,
++    work_mode: WorkMode,
++    pub(super) rep_keep: bool,
++    pub(super) force_resolve: bool,
+ }
+ 
+ impl Table {
+     pub(super) fn new(count: usize) -> Result<Self, MateSolverError> {
+         assert!(count.is_power_of_two());
+         let ways = count.min(4);
++        let work_mode = WorkMode::from_env();
++        let rep_keep = enabled("MSS_REPKEEP");
++        let force_resolve = enabled("MSS_FORCE_RESOLVE");
+         let mut entries = Vec::new();
+         entries
+             .try_reserve_exact(count)
+@@ -182,6 +229,10 @@ impl Table {
+             ways,
+             set_mask: count / ways - 1,
+             generation: 0,
++            diag: None,
++            work_mode,
++            rep_keep,
++            force_resolve,
+         })
+     }
+ 
+@@ -202,12 +253,36 @@ impl Table {
+         self.lookup_for(key, remaining)
+     }
+ 
++    pub(super) fn diag_lower_bound_covers(&self, key: u64, remaining: u32) -> Option<bool> {
++        let tag = self.tag(key);
++        let base = self.set_start(key);
++        self.entries[base..base + self.ways]
++            .iter()
++            .find(|entry| entry.matches(tag) && entry.is_solved() && entry.field() != 0)
++            .map(|entry| remaining < entry.field())
++    }
++
++    pub(super) fn emit_diag_if_due(&mut self, visits: u64) {
++        if let Some(diag) = &self.diag
++            && diag.due(visits)
++        {
++            diag.emit(self, visits, false);
++            self.diag.as_mut().unwrap().reset_delta(visits);
++        }
++    }
++
+     fn lookup_for(&self, key: u64, remaining: u32) -> Option<(Record, bool)> {
+         if self.generation == 0 {
+             return None;
+         }
+         let tag = self.tag(key);
+         let base = self.set_start(key);
++        let work_base = self.work_mode.set_start(key, remaining, self.set_mask, self.ways);
++        let field = if self.work_mode == WorkMode::Shared {
++            UNLIMITED
++        } else {
++            remaining
++        };
+         let mut estimate = None;
+         for &entry in &self.entries[base..base + self.ways] {
+             if !entry.matches(tag) {
+@@ -217,14 +292,15 @@ impl Table {
+                 if let Some(solved) = entry.solved_at(remaining) {
+                     return Some(solved);
+                 }
+-            } else if entry.field() == remaining {
+-                estimate = Some((
+-                    Record::unresolved(Numbers {
+-                        pn: entry.proof,
+-                        dn: entry.disproof,
+-                    }),
+-                    false,
+-                ));
++            } else if work_base == base && entry.field() == field {
++                estimate = Some(entry.estimate());
++            }
++        }
++        if work_base != base {
++            for &entry in &self.entries[work_base..work_base + self.ways] {
++                if entry.matches(tag) && !entry.is_solved() && entry.field() == field {
++                    estimate = Some(entry.estimate());
++                }
+             }
+         }
+         estimate
+@@ -247,10 +323,27 @@ impl Table {
+ 
+     fn store_for(&mut self, key: u64, remaining: u32, record: Record, cutoff: bool) -> bool {
+         debug_assert_ne!(self.generation, 0);
+-        let base = self.set_start(key);
++        let canonical = self.set_start(key);
+         let tag = self.tag(key);
+-        let set = &mut self.entries[base..base + self.ways];
+         let claim = record.numbers.claim();
++        let mode = self.work_mode;
++        let mask = self.set_mask;
++        let ways = self.ways;
++        let shared = mode == WorkMode::Shared && remaining != UNLIMITED;
++        let field = if shared { UNLIMITED } else { remaining };
++        let base = if claim.is_some() {
++            canonical
++        } else {
++            mode.set_start(key, remaining, mask, ways)
++        };
++        if base != canonical
++            && self.entries[canonical..canonical + ways].iter().any(|entry| {
++                entry.matches(tag) && entry.is_solved() && entry.solved_at(remaining).is_some()
++            })
++        {
++            return false;
++        }
++        let set = &mut self.entries[base..base + ways];
+         let mut empty = None;
+         let mut stale = None;
+         let mut work = None;
+@@ -261,7 +354,7 @@ impl Table {
+             } else if entry.generation() != self.generation {
+                 stale.get_or_insert(index);
+             } else if entry.is_solved() {
+-                if entry.matches(tag) {
++                if base == canonical && entry.matches(tag) {
+                     if claim.is_some() {
+                         matched = Some(index);
+                         break;
+@@ -271,15 +364,22 @@ impl Table {
+                     }
+                 }
+             } else {
+-                if claim.is_none() && entry.matches(tag) && entry.field() == remaining {
++                if claim.is_none() && entry.matches(tag) && entry.field() == field {
+                     matched = Some(index);
+-                    break;
++                    // A shared estimate can coexist with a solved slot that only
++                    // answers some depths. Check for that slot even after the match.
++                    if !shared {
++                        break;
++                    }
+                 }
+                 work.get_or_insert(index);
+             }
+         }
+ 
+         let Some(index) = matched.or(empty).or(stale).or(work) else {
++            if let Some(diag) = &mut self.diag {
++                diag.delta.solved_fail += u64::from(claim.is_some());
++            }
+             return claim.is_some();
+         };
+         if let Some(claim) = claim {
+@@ -294,18 +394,52 @@ impl Table {
+                 record.height.expect("a solved record has a height"),
+                 if cutoff { remaining + 1 } else { UNLIMITED },
+             );
++            if let Some(diag) = &mut self.diag {
++                match claim {
++                    Claim::Proof => diag.delta.proofs += 1,
++                    Claim::Disproof if cutoff => diag.delta.cutoff_lb += 1,
++                    Claim::Disproof => diag.delta.uncond += 1,
++                }
++            }
+             let solved = set[index];
+             for entry in set {
+                 if entry.matches(tag)
+                     && !entry.is_solved()
+-                    && solved.solved_at(entry.field()).is_some()
++                    && mode.set_start(key, entry.field(), mask, ways) == canonical
++                    && if shared {
++                        // A bound for only some depths must not erase a shared estimate.
++                        solved.field() == UNLIMITED || solved.proof == 1
++                    } else {
++                        solved.solved_at(entry.field()).is_some()
++                    }
+                 {
+                     *entry = Entry::EMPTY;
+                 }
+             }
+         } else {
++            if let Some(diag) = &mut self.diag
++                && matched.is_none()
++                && empty.is_none()
++                && stale.is_none()
++            {
++                diag.delta.work_evict += 1;
++                let same_position = |entry: Entry| {
++                    entry.matches(tag)
++                        && if entry.is_solved() {
++                            base == canonical
++                        } else {
++                            mode.set_start(key, entry.field(), mask, ways) == base
++                        }
++                };
++                if same_position(set[index]) {
++                    diag.delta.work_evict_same += 1;
++                }
++                if set.iter().copied().all(same_position) {
++                    diag.delta.work_evict_setfull += 1;
++                }
++            }
+             set[index] = Entry {
+-                header: tag | u64::from(remaining),
++                header: tag | u64::from(field),
+                 proof: record.numbers.pn,
+                 disproof: record.numbers.dn,
+             };
