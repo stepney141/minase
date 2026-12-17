@@ -1,0 +1,9 @@
+{
+  "threshold": 1500,
+  "cases": {
+    "mpc00": {
+      "name": "direct-screlu-groups-corrected-00-vs-30-v4-nodes20000",
+      "seed": 6813220000000
+    }
+  }
+}
