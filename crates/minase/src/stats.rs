@@ -20,11 +20,11 @@ const SECULAR_TOLERANCE: f64 = 1e-14;
 /// ペンタノミアル5分類の正規化ペア得点。
 const SCORES: [f64; 5] = [0.0, 0.25, 0.5, 0.75, 1.0];
 
-/// 採否測定で固定する対立仮説H1のロジスティックElo。帰無仮説H0は0である。
+/// 採否測定の既定の対立仮説H1のロジスティックElo。既定の帰無仮説H0は0である。
 ///
-/// 採否には10 Eloだけを使い、`match run`は実行時の値を`manifest.json`の`h1_elo`へ記録する。
-/// 段階ゲートを通った2候補の直接対局に限り、[`gsprt_llr_with_hypotheses`]へ対称な仮説を渡せる。
-/// 理由は`docs/adr/set-gsprt-h1-to-10-elo.md`にある。
+/// `match run`は、実行時の仮説を`manifest.json`の`mode`の`h0_elo`と`h1_elo`へ記録する。
+/// 既定でない仮説は[`gsprt_llr_with_hypotheses`]へ渡す。
+/// 既定の値の理由は`docs/adr/set-gsprt-h1-to-10-elo.md`に、既定でない仮説を使う場合は`docs/guides/sprt.md`にある。
 pub const GSPRT_H1_ELO: f64 = 10.0;
 
 /// (正規化ペア得点, 確率)の5分類分布。
