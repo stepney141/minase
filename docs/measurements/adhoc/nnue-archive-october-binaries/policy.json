@@ -1,0 +1,78 @@
+{
+  "created_utc": "2026-12-17 14:16:08 UTC",
+  "purpose": "In the October 16 comparison, did higher validation loss with a hidden layer or phase interpolation also imply lower strength at fixed nodes? Diagnose two settings for each change and compare their joint effect. Same 30 teacher files and trainer. No new training.",
+  "context": "After examining the October training runs, static integer inference, and move choices in the archival study. The hidden layer has 16 outputs and is a single layer. The position tables are interpolated in every run. Vary the nonlinear output interpolation only. The best epoch is 1 for hidden and 2 for direct. The search and format are from October, with no post-training correction. Do not infer the effect of two hidden layers in the present generation, of a fresh training run, or of an isolated layer count with training length fixed.",
+  "method": "Play all six pairs of four archived weights with identical openings. On the intersection of all six completed sets, score 1/0.5/0 per game; average by opening and subtract 0.5. Report six centered results, mean of the two hidden-layer effects, mean of the two interpolation effects and two differences (second minus first for each factor). Estimate simultaneous two-sided 95% normal intervals with the sample standard deviation across opening pairs and Bonferroni correction for all 10 comparisons. Do not use transitivity or an Elo model to form contrasts.",
+  "sensitivity": "Also compute worst/best bounds on all 200 openings by assigning each unfinished game any score in [0,1]. Report the standard paired result and exclusions separately for each match. Any engine failure or time loss stops the experiment. No early stopping, adoption, speed or time-control claim. A separate seed and directory can be used only to check the protocol, not in this analysis.",
+  "resources": "Pin CPU, cap memory, record concurrency. No overlapping CPUs with timed matches. Limit all processes to compute.slice.",
+  "old_source": "bfdb9f4eedffb36a84e1fdeaeccd43756a8b697e",
+  "runner": "3.4.0",
+  "runner_sha256": "84647d24cf215c67d4213d7be47c5191b48c8b568d056c7d1cdfd9696cc8effb",
+  "seed": 6813370000000,
+  "openings": 200,
+  "nodes": 20000,
+  "threads": 1,
+  "hash_mb": 256,
+  "max_ply": 4096,
+  "rules": "lishogi",
+  "sha256": {
+    "d0b": "046be0e6e21b42e491eec06689e80683daa9b1e2ff639b7af2cdaa0ced706e4d",
+    "d2": "f09622328e0d4d2e5bd81d1a43f3201bbfb4589b81649d840d445982a5a75086",
+    "s1": "46d411cc9bf3f7a81a833443635d086827cde81d3dddcb44f842e9ebfb3b50bf",
+    "s2": "efbb09a3888ebe5513a569a00cf69ce1d87c4b7ee45d4da46100e43d8e4a60dc"
+  },
+  "labels": {
+    "oct10": [
+      "s1",
+      "d0b"
+    ],
+    "oct32": [
+      "s2",
+      "d2"
+    ],
+    "oct20": [
+      "d2",
+      "d0b"
+    ],
+    "oct31": [
+      "s2",
+      "s1"
+    ],
+    "oct30": [
+      "s2",
+      "d0b"
+    ],
+    "oct12": [
+      "s1",
+      "d2"
+    ]
+  },
+  "new_runs": [
+    "oct10",
+    "oct32",
+    "oct20",
+    "oct31",
+    "oct30",
+    "oct12"
+  ],
+  "folders": {
+    "oct10": "nnue-archive-hidden-s1-vs-d0b-nodes20000",
+    "oct32": "nnue-archive-hidden-s2-vs-d2-nodes20000",
+    "oct20": "nnue-archive-hidden-d2-vs-d0b-nodes20000",
+    "oct31": "nnue-archive-hidden-s2-vs-s1-nodes20000",
+    "oct30": "nnue-archive-hidden-s2-vs-d0b-nodes20000",
+    "oct12": "nnue-archive-hidden-s1-vs-d2-nodes20000"
+  },
+  "comparisons": {
+    "hidden": [
+      "oct10",
+      "oct32"
+    ],
+    "interpolate": [
+      "oct20",
+      "oct31"
+    ],
+    "both": "oct30",
+    "alternative": "oct12"
+  }
+}
