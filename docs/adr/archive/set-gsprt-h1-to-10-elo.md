@@ -2,17 +2,17 @@
 
 ## ステータス
 
-承認済み。決定日は2026年9月4日。
+置き換え済み。[GSPRTの対立仮説H1を10 Eloにし、棋力の向上を目的としない変更は許容差10 Eloの非劣性で判定する](../set-gsprt-h1-to-10-elo-and-judge-non-improving-changes-by-noninferiority.md)によって置き換えられた。決定日は2026年9月4日。
 
 ## コンテキスト
 
 それまでのGSPRTはH1を5 Eloとしていた。
 当時は、探索と時間管理の改良を段階ごとに積む棋力向上の段階計画が進行中であり、各段階が複数の項目を採否測定にかけていた。
 GSPRTの期待ペア数はH0とH1の得点差の二乗に反比例し、真の効果がH0とH1の中間にあるときに最大になる。
-[棋力測定の所要時間削減](../plans/archived/match-cost-reduction.md)の試算では、H1が5 Eloのままだと、効果が10 Elo以下の変更は1回の採否に2〜4日を要した。
-一方、段階ゲートで測った2件のLTCの効果は大きく、200〜400ペアで決着していた（[段階1の最終構成](../measurements/strength-stage1/strength-stage1-final-ltc.md)、[段階1の段階的な手生成](../measurements/strength-stage1/strength-stage1-staged-picker-ltc.md)）。
-自己対局で持ち時間を2倍にすると+216 Eloの差が出ており（[持ち時間の感度](../measurements/evaluation-gen1/sensitivity-time2x.md)）、探索量の伸びしろが大きい水準にあった。
-チェスの測定基盤OpenBenchの解説も、新しいエンジンの設定例として[0, 10]の境界を挙げる（[所要時間削減の参考資料](../plans/archived/match-cost-reduction.md#参考資料)）。
+[棋力測定の所要時間削減](../../plans/archived/match-cost-reduction.md)の試算では、H1が5 Eloのままだと、効果が10 Elo以下の変更は1回の採否に2〜4日を要した。
+一方、段階ゲートで測った2件のLTCの効果は大きく、200〜400ペアで決着していた（[段階1の最終構成](../../measurements/strength-stage1/strength-stage1-final-ltc.md)、[段階1の段階的な手生成](../../measurements/strength-stage1/strength-stage1-staged-picker-ltc.md)）。
+自己対局で持ち時間を2倍にすると+216 Eloの差が出ており（[持ち時間の感度](../../measurements/evaluation-gen1/sensitivity-time2x.md)）、探索量の伸びしろが大きい水準にあった。
+チェスの測定基盤OpenBenchの解説も、新しいエンジンの設定例として[0, 10]の境界を挙げる（[所要時間削減の参考資料](../../plans/archived/match-cost-reduction.md#参考資料)）。
 
 ## 決定
 
@@ -33,5 +33,5 @@ H1を5 Eloのまま保つ案は、段階計画の残りの進行が測定待ち�
 H1が5 Eloだった時期の測定は、`manifest.json`の`h1_elo`で見分けられる。
 H1の10 Eloは恒久の値ではなく、新しい境界のLTCで`H0`となった候補が3件続いた時点、または段階計画が完了した時点で見直す。
 段階ゲートを通った2つの候補のどちらを採るかを決める直接対局に限り、`gsprt`サブコマンドの`--elo0`と`--elo1`で対称な仮説を指定できる。
-既定の仮説の`H0`は候補が10 Elo以上強いことを否定するだけで、基準側が強いことを示さないので、対等な2候補の比較には使えないからである（[棋力測定の手引き](../guides/sprt.md)の「統計的手続き」）。
+既定の仮説の`H0`は候補が10 Elo以上強いことを否定するだけで、基準側が強いことを示さないので、対等な2候補の比較には使えないからである（[棋力測定の手引き](../../guides/sprt.md)の「統計的手続き」）。
 根拠の試算はPSTとFMを評価関数としていた時期のペア得点分散によるので、境界を見直す場合は現在の分散で計算し直す。

@@ -24,7 +24,7 @@ const SCORES: [f64; 5] = [0.0, 0.25, 0.5, 0.75, 1.0];
 ///
 /// `match run`は、実行時の仮説を`manifest.json`の`mode`の`h0_elo`と`h1_elo`へ記録する。
 /// 既定でない仮説は[`gsprt_llr_with_hypotheses`]へ渡す。
-/// 既定の値の理由は`docs/adr/set-gsprt-h1-to-10-elo.md`に、既定でない仮説を使う場合は`docs/guides/sprt.md`にある。
+/// 既定の値の理由は`docs/adr/set-gsprt-h1-to-10-elo-and-judge-non-improving-changes-by-noninferiority.md`に、既定でない仮説を使う場合は`docs/guides/sprt.md`にある。
 pub const GSPRT_H1_ELO: f64 = 10.0;
 
 /// (正規化ペア得点, 確率)の5分類分布。

@@ -107,7 +107,7 @@ SE、WDL、SWA、deblunder、diff focus、および価値の教師の混合比�
 
 第2に、報告された効果は、チェスで1件あたり数Eloから50 Elo程度であり、速度の改善は数%から十数%である。
 本書の候補は、この大きさの改善を積み上げるためのものである。
-1件ごとの効果は、minaseの採否の検定が対立仮説に置く10 Elo（[ADR](../adr/set-gsprt-h1-to-10-elo.md)）と同じか、それより小さいものが多い。
+1件ごとの効果は、minaseの採否の検定が対立仮説に置く10 Elo（[ADR](../adr/set-gsprt-h1-to-10-elo-and-judge-non-improving-changes-by-noninferiority.md)）と同じか、それより小さいものが多い。
 そのため、1件ずつ対局で採否を決めると、決着に多くの対局が要るか、効果があっても採れない（推論）。
 minaseのαβ探索には、単独では不採用だった8項目を、係数をSPSAでまとめて調整したうえで一括で採用した先例がある（[ADR](../adr/adopt-revived-search-items-as-a-bundle.md)）。
 数値の係数を持つ候補は同じように束で調整し、速度の候補は対局の前に毎秒の探索回数で測るのが、費用の面でよい（推論）。

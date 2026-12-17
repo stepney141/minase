@@ -4,7 +4,7 @@
 本書は、測定の実行者（人間およびエージェント）向けの運用規約と手順だけを記す。
 対局ハーネスと統計の仕様は、`crates/minase/src/harness/`、`crates/minase/src/bin/minase/match_runner/`、`crates/minase/src/bin/minase/match_report/`、および`crates/minase/src/stats.rs`のdocコメントにある。
 方式を選んだ理由と棄却した代案は[ADR](../adr/README.md)にある。
-本書の手順に関わる主なADRは、[コミット対コミットの測定](../adr/compare-commits-as-separate-engine-processes-and-pin-networks-by-checksum.md)、[ペンタノミアルGSPRT](../adr/judge-adoption-by-pentanomial-gsprt.md)、[段階ゲート](../adr/screen-at-stc-and-decide-at-ltc.md)、[H1の値](../adr/set-gsprt-h1-to-10-elo.md)、および[再開](../adr/resume-from-the-manifest-and-accept-rebuilt-tuning-commits.md)である。
+本書の手順に関わる主なADRは、[コミット対コミットの測定](../adr/compare-commits-as-separate-engine-processes-and-pin-networks-by-checksum.md)、[ペンタノミアルGSPRT](../adr/judge-adoption-by-pentanomial-gsprt.md)、[段階ゲート](../adr/screen-at-stc-and-decide-at-ltc.md)、[H1の値](../adr/set-gsprt-h1-to-10-elo-and-judge-non-improving-changes-by-noninferiority.md)、および[再開](../adr/resume-from-the-manifest-and-accept-rebuilt-tuning-commits.md)である。
 
 | したいこと | 読む場所 |
 |---|---|
@@ -101,8 +101,10 @@ LTCの`decision: pending`は、同じ実行ディレクトリを`--resume`で再
 
 ### 非劣性の段階ゲート
 
-採否の測定は既定の仮説（H0はelo=0、H1はelo=10。[H1の値のADR](../adr/set-gsprt-h1-to-10-elo.md)）で行うのが原則であり、非劣性での判定はその例外である。
-例外にするかどうかは、設計書ごとに利用者（作業を指示して採否を決める開発者）が決め、測定を始める前に、その決定と理由を設計書に記録する。
+棋力の向上を目的としない変更の採否は、非劣性の段階ゲートで判定する（[非劣性の判定を定めるADR](../adr/set-gsprt-h1-to-10-elo-and-judge-non-improving-changes-by-noninferiority.md)）。
+対象は、探索値や規則の正しさを回復する修正、速度を上げる変更、資源の使用量を減らす変更、および実装を単純にする変更である。
+前節の段階ゲート（以下、標準の段階ゲート）と非劣性の段階ゲートのどちらを使うかは、変更の目的から決め、測定を始める前に理由とともに設計書へ記録する。
+選んだ段階ゲートは、測定の結果を見た後に替えない。
 非劣性の段階ゲートが確かめるのは、候補が基準より10 Elo以上弱くはないことであり、候補が基準より強いことではない。
 標準の段階ゲートの対立仮説は+10 Eloなので、強さを変えない変更は、正しい修正であってもほとんどの場合`H0`になる。
 これまでに非劣性で判定した変更には、探索値の正しさを回復する修正（[null moveより後の局面だけで反復を検出するADR](../adr/detect-repetition-only-after-latest-null-move.md)）と、探索を速くする変更をまとめた版（[対局用MCTSの探索のADR](../adr/search-mcts-games-by-puct-with-a-collection-side-nn-cache-and-overlapped-inference.md)）がある。
