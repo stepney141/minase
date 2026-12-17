@@ -1,0 +1,4583 @@
+{
+  "original": {
+    "device": "NVIDIA GeForce RTX 5080",
+    "preprocessing_seconds": 296.698825167,
+    "rows": [
+      {
+        "superbatch": 0,
+        "epochs": 0.0,
+        "train_loss": null,
+        "validation_loss": 0.005806877683007558,
+        "statistics": {
+          "ft_saturation": {
+            "lower": 0.5267812024456039,
+            "upper": 0.0
+          },
+          "l1_linear_saturation": {
+            "lower": 0.5610141345151767,
+            "upper": 0.0
+          },
+          "l1_square_saturation": {
+            "lower": 1.6074690082989205e-08,
+            "upper": 0.0
+          },
+          "l2_saturation": {
+            "lower": 0.5018643199507922,
+            "upper": 0.0
+          },
+          "nonlinear_std_cp": 0.08562660419676905,
+          "psqt_movement": {
+            "max_absolute_cp": 0.0,
+            "mean_absolute_cp": 0.0
+          },
+          "samples": 16589226,
+          "sign_accuracy": 0.7102206722951737
+        },
+        "training_seconds": null,
+        "validation_seconds": 51.966439322,
+        "training_positions_per_second": null,
+        "update_seconds": null,
+        "gpu_memory_used_bytes": 692977664,
+        "elapsed_seconds": 348.666361654,
+        "steps": 0,
+        "total_steps": 0,
+        "lr_multiplier_first": null,
+        "lr_multiplier_last": null
+      },
+      {
+        "superbatch": 1,
+        "epochs": 0.5001830256758877,
+        "train_loss": 0.0011353387145479799,
+        "validation_loss": 0.0010181836752653365,
+        "statistics": {
+          "ft_saturation": {
+            "lower": 0.4900262833097593,
+            "upper": 0.013037348075906315
+          },
+          "l1_linear_saturation": {
+            "lower": 0.613597174455276,
+            "upper": 0.008839363572477704
+          },
+          "l1_square_saturation": {
+            "lower": 4.018672520747301e-09,
+            "upper": 0.07888692737483151
+          },
+          "l2_saturation": {
+            "lower": 0.50587169121091,
+            "upper": 0.003418958485465205
+          },
+          "nonlinear_std_cp": 386.05799140523175,
+          "psqt_movement": {
+            "max_absolute_cp": 286.6675301031633,
+            "mean_absolute_cp": 18.10445744569054
+          },
+          "samples": 16589226,
+          "sign_accuracy": 0.7217613424313556
+        },
+        "training_seconds": 118.815231319,
+        "validation_seconds": 52.127224807,
+        "training_positions_per_second": 1318963.5559371223,
+        "update_seconds": 0.003471691055542137,
+        "gpu_memory_used_bytes": 760086528,
+        "elapsed_seconds": 519.725870204,
+        "steps": 9565,
+        "total_steps": 9565,
+        "lr_multiplier_first": 1.0,
+        "lr_multiplier_last": 0.9629750357785117
+      },
+      {
+        "superbatch": 2,
+        "epochs": 1.0003660513517754,
+        "train_loss": 0.0009507186271092104,
+        "validation_loss": 0.0009881513208572482,
+        "statistics": {
+          "ft_saturation": {
+            "lower": 0.49994982989543185,
+            "upper": 0.023977890265947308
+          },
+          "l1_linear_saturation": {
+            "lower": 0.644703721158138,
+            "upper": 0.00928993311683137
+          },
+          "l1_square_saturation": {
+            "lower": 1.2056017562241903e-08,
+            "upper": 0.10621713554729235
+          },
+          "l2_saturation": {
+            "lower": 0.5266119558561684,
+            "upper": 0.0034383780925041347
+          },
+          "nonlinear_std_cp": 390.53120191425654,
+          "psqt_movement": {
+            "max_absolute_cp": 313.32736115022135,
+            "mean_absolute_cp": 20.666854830099332
+          },
+          "samples": 16589226,
+          "sign_accuracy": 0.7217463423102007
+        },
+        "training_seconds": 119.183013424,
+        "validation_seconds": 52.293761143,
+        "training_positions_per_second": 1314893.418934502,
+        "update_seconds": 0.0034783199990786585,
+        "gpu_memory_used_bytes": 793640960,
+        "elapsed_seconds": 691.321827739,
+        "steps": 9565,
+        "total_steps": 19130,
+        "lr_multiplier_first": 0.962967392566741,
+        "lr_multiplier_last": 0.8575215722711085
+      },
+      {
+        "superbatch": 3,
+        "epochs": 1.500549077027663,
+        "train_loss": 0.00090989144677833,
+        "validation_loss": 0.0009761606903291109,
+        "statistics": {
+          "ft_saturation": {
+            "lower": 0.5078796113994032,
+            "upper": 0.027624810265597984
+          },
+          "l1_linear_saturation": {
+            "lower": 0.6782893306776338,
+            "upper": 0.008422458447830336
+          },
+          "l1_square_saturation": {
+            "lower": 1.6074690082989205e-08,
+            "upper": 0.11969649056160507
+          },
+          "l2_saturation": {
+            "lower": 0.527851312577814,
+            "upper": 0.0038714942909331635
+          },
+          "nonlinear_std_cp": 390.47656602391953,
+          "psqt_movement": {
+            "max_absolute_cp": 341.5790446888317,
+            "mean_absolute_cp": 21.837141076140526
+          },
+          "samples": 16589226,
+          "sign_accuracy": 0.721912176982968
+        },
+        "training_seconds": 113.103055012,
+        "validation_seconds": 52.610966496,
+        "training_positions_per_second": 1385576.7201281441,
+        "update_seconds": 0.0034807344021874475,
+        "gpu_memory_used_bytes": 793640960,
+        "elapsed_seconds": 857.154246814,
+        "steps": 9565,
+        "total_steps": 28695,
+        "lr_multiplier_first": 0.8575074490472554,
+        "lr_multiplier_last": 0.6996939429487473
+      },
+      {
+        "superbatch": 4,
+        "epochs": 2.0007321027035507,
+        "train_loss": 0.0008914377109908256,
+        "validation_loss": 0.0009597789504862629,
+        "statistics": {
+          "ft_saturation": {
+            "lower": 0.5025304092698478,
+            "upper": 0.028896455922092147
+          },
+          "l1_linear_saturation": {
+            "lower": 0.6809446243403199,
+            "upper": 0.007935463655748617
+          },
+          "l1_square_saturation": {
+            "lower": 1.2056017562241903e-08,
+            "upper": 0.12396320760635045
+          },
+          "l2_saturation": {
+            "lower": 0.5264723490565503,
+            "upper": 0.004204215886865367
+          },
+          "nonlinear_std_cp": 392.15476299092614,
+          "psqt_movement": {
+            "max_absolute_cp": 379.9267744584517,
+            "mean_absolute_cp": 22.08842969016724
+          },
+          "samples": 16589226,
+          "sign_accuracy": 0.7217184574695924
+        },
+        "training_seconds": 119.570024314,
+        "validation_seconds": 52.290650815,
+        "training_positions_per_second": 1310637.5188856684,
+        "update_seconds": 0.003460637009237287,
+        "gpu_memory_used_bytes": 793640960,
+        "elapsed_seconds": 1029.13344112,
+        "steps": 9565,
+        "total_steps": 38260,
+        "lr_multiplier_first": 0.6996754898456162,
+        "lr_multiplier_last": 0.5135199736647352
+      },
+      {
+        "superbatch": 5,
+        "epochs": 2.500915128379438,
+        "train_loss": 0.0008584235316560075,
+        "validation_loss": 0.00094988941502449,
+        "statistics": {
+          "ft_saturation": {
+            "lower": 0.49442283659172825,
+            "upper": 0.028530580631067417
+          },
+          "l1_linear_saturation": {
+            "lower": 0.6798320427969334,
+            "upper": 0.007321820399175546
+          },
+          "l1_square_saturation": {
+            "lower": 4.018672520747301e-09,
+            "upper": 0.13122746454033882
+          },
+          "l2_saturation": {
+            "lower": 0.5283528108846067,
+            "upper": 0.004310229723797843
+          },
+          "nonlinear_std_cp": 392.3348805008967,
+          "psqt_movement": {
+            "max_absolute_cp": 393.81400819258255,
+            "mean_absolute_cp": 21.9595003583716
+          },
+          "samples": 16589226,
+          "sign_accuracy": 0.7222137819831109
+        },
+        "training_seconds": 112.653934972,
+        "validation_seconds": 52.292720409,
+        "training_positions_per_second": 1391100.6307853411,
+        "update_seconds": 0.0034656360748358812,
+        "gpu_memory_used_bytes": 793640960,
+        "elapsed_seconds": 1194.199469424,
+        "steps": 9565,
+        "total_steps": 47825,
+        "lr_multiplier_first": 0.5135,
+        "lr_multiplier_last": 0.32734296357132914
+      },
+      {
+        "superbatch": 6,
+        "epochs": 3.001098154055326,
+        "train_loss": 0.0008466289353266,
+        "validation_loss": 0.0009394751415458036,
+        "statistics": {
+          "ft_saturation": {
+            "lower": 0.48554503155956463,
+            "upper": 0.027766145643827806
+          },
+          "l1_linear_saturation": {
+            "lower": 0.6721444508622645,
+            "upper": 0.007184996655861662
+          },
+          "l1_square_saturation": {
+            "lower": 8.037345041494602e-09,
+            "upper": 0.12432268991934886
+          },
+          "l2_saturation": {
+            "lower": 0.5258607039593046,
+            "upper": 0.004397319380663088
+          },
+          "nonlinear_std_cp": 393.84958496421064,
+          "psqt_movement": {
+            "max_absolute_cp": 395.6814065413041,
+            "mean_absolute_cp": 21.739441491542625
+          },
+          "samples": 16589226,
+          "sign_accuracy": 0.7221740380723588
+        },
+        "training_seconds": 119.120293334,
+        "validation_seconds": 52.439438085,
+        "training_positions_per_second": 1315585.7462556306,
+        "update_seconds": 0.0034765677937150224,
+        "gpu_memory_used_bytes": 793640960,
+        "elapsed_seconds": 1365.879086249,
+        "steps": 9565,
+        "total_steps": 57390,
+        "lr_multiplier_first": 0.32732451015438385,
+        "lr_multiplier_last": 0.16950667475645043
+      },
+      {
+        "superbatch": 7,
+        "epochs": 3.5012811797312136,
+        "train_loss": 0.0008215307747406658,
+        "validation_loss": 0.0009353558506821741,
+        "statistics": {
+          "ft_saturation": {
+            "lower": 0.48088663699936934,
+            "upper": 0.026651296619414313
+          },
+          "l1_linear_saturation": {
+            "lower": 0.6613658005101223,
+            "upper": 0.0070546590499962645
+          },
+          "l1_square_saturation": {
+            "lower": 8.037345041494602e-09,
+            "upper": 0.12635517373344202
+          },
+          "l2_saturation": {
+            "lower": 0.5249907191269804,
+            "upper": 0.004486616795744419
+          },
+          "nonlinear_std_cp": 396.8345930475988,
+          "psqt_movement": {
+            "max_absolute_cp": 399.164456800981,
+            "mean_absolute_cp": 21.54408857233949
+          },
+          "samples": 16589226,
+          "sign_accuracy": 0.7222016023975578
+        },
+        "training_seconds": 113.02528455,
+        "validation_seconds": 52.585413981,
+        "training_positions_per_second": 1386530.1080544814,
+        "update_seconds": 0.003477488960399723,
+        "gpu_memory_used_bytes": 793640960,
+        "elapsed_seconds": 1531.61014729,
+        "steps": 9565,
+        "total_steps": 66955,
+        "lr_multiplier_first": 0.16949255095274465,
+        "lr_multiplier_last": 0.06404025140264381
+      },
+      {
+        "superbatch": 8,
+        "epochs": 4.0014642054071015,
+        "train_loss": 0.0008178769929988338,
+        "validation_loss": 0.0009328212802961791,
+        "statistics": {
+          "ft_saturation": {
+            "lower": 0.47822416488870545,
+            "upper": 0.026409943742440125
+          },
+          "l1_linear_saturation": {
+            "lower": 0.6594632685093325,
+            "upper": 0.006935609895241647
+          },
+          "l1_square_saturation": {
+            "lower": 8.037345041494602e-09,
+            "upper": 0.12274350432825096
+          },
+          "l2_saturation": {
+            "lower": 0.5253164727215122,
+            "upper": 0.004501519163702996
+          },
+          "nonlinear_std_cp": 397.2007565412759,
+          "psqt_movement": {
+            "max_absolute_cp": 399.4325649955056,
+            "mean_absolute_cp": 21.440154066383922
+          },
+          "samples": 16589226,
+          "sign_accuracy": 0.7222011536759848
+        },
+        "training_seconds": 118.976074388,
+        "validation_seconds": 52.483060976,
+        "training_positions_per_second": 1317180.4567104306,
+        "update_seconds": 0.003462820784807574,
+        "gpu_memory_used_bytes": 793640960,
+        "elapsed_seconds": 1703.18885687,
+        "steps": 9565,
+        "total_steps": 76520,
+        "lr_multiplier_first": 0.064032607433259,
+        "lr_multiplier_last": 0.02700000041001774
+      }
+    ],
+    "summary": {
+      "status": "candidate",
+      "reason": null,
+      "stopped_by": "completed",
+      "planned_superbatches": 8,
+      "completed_superbatches": 8,
+      "planned_steps": 76520,
+      "completed_steps": 76520,
+      "epochs": 4.0014642054071015,
+      "final_validation_loss": 0.0009328212802961791,
+      "selected_superbatch": 8,
+      "selected_validation_loss": 0.0009328212802961791,
+      "elapsed_seconds": 1703.430927965,
+      "quantization": {
+        "ft_saturation": 0.50545390625,
+        "l1_linear_saturation": 0.6661533333333334,
+        "l1_square_saturation": 0.12166,
+        "l2_saturation": 0.52926875,
+        "max_absolute_cp": 90.39519986239361,
+        "mean_absolute_cp": 13.17770692975303,
+        "mean_signed_cp": 10.62059180301756,
+        "samples": 10000
+      },
+      "removal_sign": {
+        "positions": 10000,
+        "removals": 495749,
+        "terminal_removal_count": 0,
+        "reversals": {
+          "count": 1330,
+          "total": 495749,
+          "fraction": 0.0026828092441941384,
+          "mean_absolute_cp": 34.766917293233085,
+          "max_absolute_cp": 969.0
+        }
+      }
+    },
+    "sha256": "415020879b9086772acb168397dfa406a1432350c151f87b635b3f271153d1a9",
+    "diagnostics": {
+      "checksum": "415020879b9086772acb168397dfa406a1432350c151f87b635b3f271153d1a9",
+      "removal_error": {
+        "mean_absolute_cp": 3.710363626353993,
+        "max_absolute_cp": 109.75852409594427
+      },
+      "batch_error": 0.0,
+      "reversals": 1388,
+      "move_mae": {
+        "candidate": 53.90153573469221,
+        "baseline": 99.04889396783936,
+        "candidate_minus_baseline": 89.83327308557902
+      },
+      "std_ratio": 0.677237584028734,
+      "by_phase": [
+        0.7244169285101141,
+        0.6237737640681722,
+        0.647501630287117
+      ],
+      "by_absolute": [
+        3.536024216589065,
+        1.4194931368163157,
+        0.7808727015411623,
+        0.6686555018873284
+      ],
+      "spearman": 0.9093378615236086,
+      "verdict": "散らばりの尺度を変えた"
+    },
+    "approach": {
+      "all": {
+        "n": 12127,
+        "mae": 16.44067526400912,
+        "signed": 12.195701353776919,
+        "maximum": 140.23427512428862,
+        "saturation": [
+          [
+            0.5323796461408428,
+            0.03853198183804733
+          ],
+          [
+            0.0,
+            0.15121629421951752
+          ],
+          [
+            0.5545532008466268,
+            0.05223605728264808
+          ],
+          [
+            0.5067179640471675,
+            0.020166776614166736
+          ]
+        ]
+      },
+      "lead>=3000": {
+        "material": [
+          1.1795067689941134,
+          1.1792733422099355
+        ],
+        "coefficient": [
+          50.3223724787181,
+          51.323396362536755,
+          25.026355401550987,
+          26.297036212270378
+        ],
+        "integer_interval": [
+          50.3223724787181,
+          -24.159425006861582,
+          119.74811637428105
+        ],
+        "rounding": [
+          -1.0010238838186538,
+          -2.438112635105511,
+          0.5686721577481139
+        ],
+        "vs_published": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "n": 4366,
+        "mae": 18.856710272638097,
+        "signed": 11.608656909809312,
+        "maximum": 140.23427512428862,
+        "saturation": [
+          [
+            0.47098406006642235,
+            0.05489685925332112
+          ],
+          [
+            0.0,
+            0.2429989311345331
+          ],
+          [
+            0.4751412429378609,
+            0.12378989158649978
+          ],
+          [
+            0.5093263284470911,
+            0.04570831424644984
+          ]
+        ]
+      },
+      "1500<=lead<3000": {
+        "material": [
+          0.9335958594784343,
+          0.9360977307366263
+        ],
+        "coefficient": [
+          157.16096692904156,
+          160.49133693318126,
+          54.766890681147615,
+          105.72444746907583
+        ],
+        "integer_interval": [
+          157.16096692904156,
+          54.85089967036107,
+          371.2318604698545
+        ],
+        "rounding": [
+          -3.330370004139695,
+          -7.340677850663832,
+          1.377266373576786
+        ],
+        "vs_published": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "n": 1993,
+        "mae": 16.63430691013342,
+        "signed": 11.554611789230353,
+        "maximum": 74.25547096946002,
+        "saturation": [
+          [
+            0.5220419907175113,
+            0.03551982720772705
+          ],
+          [
+            0.0,
+            0.11319618665328474
+          ],
+          [
+            0.5781903328315762,
+            0.010771031945141306
+          ],
+          [
+            0.5059426743602609,
+            0.005127320622177621
+          ]
+        ]
+      },
+      "|lead|<1500": {
+        "material": [
+          0.8425066270498682,
+          0.8424621526509215
+        ],
+        "coefficient": [
+          119.71348507142578,
+          120.38996668775137,
+          -73.36181591235643,
+          193.75177835236792
+        ],
+        "integer_interval": [
+          119.71348507142578,
+          -51.278198637149075,
+          199.80452218836703
+        ],
+        "rounding": [
+          -0.6764816163255887,
+          -5.275936873401459,
+          3.6189616793223514
+        ],
+        "vs_published": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "n": 2000,
+        "mae": 14.32625392560527,
+        "signed": 13.193682981382738,
+        "maximum": 60.554125699130054,
+        "saturation": [
+          [
+            0.5882041015625,
+            0.0256787109375
+          ],
+          [
+            0.0,
+            0.08319999999999873
+          ],
+          [
+            0.6157333333333306,
+            0.001466666666666668
+          ],
+          [
+            0.50575,
+            0.00121875
+          ]
+        ]
+      }
+    }
+  },
+  "runs": {
+    "fast1": {
+      "device": "NVIDIA GeForce RTX 3060 Ti",
+      "preprocessing_seconds": 516.033057134,
+      "rows": [
+        {
+          "superbatch": 0,
+          "epochs": 0.0,
+          "train_loss": null,
+          "validation_loss": 0.005806877683007558,
+          "statistics": {
+            "ft_saturation": {
+              "lower": 0.5267812024456039,
+              "upper": 0.0
+            },
+            "l1_linear_saturation": {
+              "lower": 0.5610141345151767,
+              "upper": 0.0
+            },
+            "l1_square_saturation": {
+              "lower": 1.6074690082989205e-08,
+              "upper": 0.0
+            },
+            "l2_saturation": {
+              "lower": 0.5018643199507922,
+              "upper": 0.0
+            },
+            "nonlinear_std_cp": 0.08562660419676905,
+            "psqt_movement": {
+              "max_absolute_cp": 0.0,
+              "mean_absolute_cp": 0.0
+            },
+            "samples": 16589226,
+            "sign_accuracy": 0.7102206722951737
+          },
+          "training_seconds": null,
+          "validation_seconds": 9.414491491,
+          "training_positions_per_second": null,
+          "update_seconds": null,
+          "gpu_memory_used_bytes": 1110179840,
+          "elapsed_seconds": 525.458795901,
+          "steps": 0,
+          "total_steps": 0,
+          "lr_multiplier_first": null,
+          "lr_multiplier_last": null
+        },
+        {
+          "superbatch": 1,
+          "epochs": 0.5001830256758877,
+          "train_loss": 0.0011308864407554718,
+          "validation_loss": 0.0010169758339799088,
+          "statistics": {
+            "ft_saturation": {
+              "lower": 0.48748877205659713,
+              "upper": 0.013363482894899678
+            },
+            "l1_linear_saturation": {
+              "lower": 0.578533525313357,
+              "upper": 0.05962289420052911
+            },
+            "l1_square_saturation": {
+              "lower": 1.2056017562241903e-08,
+              "upper": 0.08385535688444215
+            },
+            "l2_saturation": {
+              "lower": 0.6522903875232033,
+              "upper": 0.002341493358400205
+            },
+            "nonlinear_std_cp": 382.12147837308646,
+            "psqt_movement": {
+              "max_absolute_cp": 288.472101948478,
+              "mean_absolute_cp": 18.146209226102297
+            },
+            "samples": 16589226,
+            "sign_accuracy": 0.721644931234701
+          },
+          "training_seconds": 284.539015006,
+          "validation_seconds": 9.529423412,
+          "training_positions_per_second": 550760.8859779579,
+          "update_seconds": 0.010509683826464448,
+          "gpu_memory_used_bytes": 1177288704,
+          "elapsed_seconds": 819.73617367,
+          "steps": 9565,
+          "total_steps": 9565,
+          "lr_multiplier_first": 1.0,
+          "lr_multiplier_last": 0.9629750357785117
+        },
+        {
+          "superbatch": 2,
+          "epochs": 1.0003660513517754,
+          "train_loss": 0.0009498104607979843,
+          "validation_loss": 0.0009831242352303265,
+          "statistics": {
+            "ft_saturation": {
+              "lower": 0.5037526775284754,
+              "upper": 0.02352848443339822
+            },
+            "l1_linear_saturation": {
+              "lower": 0.5852202427446986,
+              "upper": 0.0697281757850949
+            },
+            "l1_square_saturation": {
+              "lower": 1.6074690082989205e-08,
+              "upper": 0.10165971175106864
+            },
+            "l2_saturation": {
+              "lower": 0.6553393826209855,
+              "upper": 0.0026905244855908285
+            },
+            "nonlinear_std_cp": 385.4446626888161,
+            "psqt_movement": {
+              "max_absolute_cp": 320.26965123956853,
+              "mean_absolute_cp": 21.267984731736576
+            },
+            "samples": 16589226,
+            "sign_accuracy": 0.7218958306970941
+          },
+          "training_seconds": 256.578714294,
+          "validation_seconds": 9.544512864,
+          "training_positions_per_second": 610779.2707248151,
+          "update_seconds": 0.01052180154564113,
+          "gpu_memory_used_bytes": 1210843136,
+          "elapsed_seconds": 1086.07063645,
+          "steps": 9565,
+          "total_steps": 19130,
+          "lr_multiplier_first": 0.962967392566741,
+          "lr_multiplier_last": 0.8575215722711085
+        },
+        {
+          "superbatch": 3,
+          "epochs": 1.500549077027663,
+          "train_loss": 0.0009085894666534544,
+          "validation_loss": 0.0009726237078271601,
+          "statistics": {
+            "ft_saturation": {
+              "lower": 0.5084849121351412,
+              "upper": 0.027619127689976312
+            },
+            "l1_linear_saturation": {
+              "lower": 0.5872378333584299,
+              "upper": 0.07181636643767066
+            },
+            "l1_square_saturation": {
+              "lower": 2.0093362603736507e-08,
+              "upper": 0.11541211145113099
+            },
+            "l2_saturation": {
+              "lower": 0.6654373691846744,
+              "upper": 0.0026127669398198564
+            },
+            "nonlinear_std_cp": 382.1199883205579,
+            "psqt_movement": {
+              "max_absolute_cp": 366.0323397896506,
+              "mean_absolute_cp": 22.522201511900548
+            },
+            "samples": 16589226,
+            "sign_accuracy": 0.7217090343165592
+          },
+          "training_seconds": 157.753205661,
+          "validation_seconds": 9.454159459,
+          "training_positions_per_second": 993405.8667356946,
+          "update_seconds": 0.010534858945396876,
+          "gpu_memory_used_bytes": 1210843136,
+          "elapsed_seconds": 1253.479826842,
+          "steps": 9565,
+          "total_steps": 28695,
+          "lr_multiplier_first": 0.8575074490472554,
+          "lr_multiplier_last": 0.6996939429487473
+        },
+        {
+          "superbatch": 4,
+          "epochs": 2.0007321027035507,
+          "train_loss": 0.0008916582878392751,
+          "validation_loss": 0.0009610346395434452,
+          "statistics": {
+            "ft_saturation": {
+              "lower": 0.5042479815853073,
+              "upper": 0.028207499493006785
+            },
+            "l1_linear_saturation": {
+              "lower": 0.5848140755130268,
+              "upper": 0.07016560427030571
+            },
+            "l1_square_saturation": {
+              "lower": 0.0,
+              "upper": 0.10306350237999852
+            },
+            "l2_saturation": {
+              "lower": 0.6638232342033318,
+              "upper": 0.002789133290486247
+            },
+            "nonlinear_std_cp": 392.70485338252735,
+            "psqt_movement": {
+              "max_absolute_cp": 379.84296174482864,
+              "mean_absolute_cp": 22.946037590053674
+            },
+            "samples": 16589226,
+            "sign_accuracy": 0.7219865365579234
+          },
+          "training_seconds": 253.307596739,
+          "validation_seconds": 9.692200627,
+          "training_positions_per_second": 618666.6409435482,
+          "update_seconds": 0.010510252192527662,
+          "gpu_memory_used_bytes": 1210843136,
+          "elapsed_seconds": 1516.690828724,
+          "steps": 9565,
+          "total_steps": 38260,
+          "lr_multiplier_first": 0.6996754898456162,
+          "lr_multiplier_last": 0.5135199736647352
+        },
+        {
+          "superbatch": 5,
+          "epochs": 2.500915128379438,
+          "train_loss": 0.0008580964832769675,
+          "validation_loss": 0.0009475948474684073,
+          "statistics": {
+            "ft_saturation": {
+              "lower": 0.4946979301882439,
+              "upper": 0.027817590931269186
+            },
+            "l1_linear_saturation": {
+              "lower": 0.5879693241866739,
+              "upper": 0.07075598745032871
+            },
+            "l1_square_saturation": {
+              "lower": 2.4112035124483806e-08,
+              "upper": 0.10587627174408258
+            },
+            "l2_saturation": {
+              "lower": 0.6651641817104668,
+              "upper": 0.002902476809346018
+            },
+            "nonlinear_std_cp": 390.34135550573404,
+            "psqt_movement": {
+              "max_absolute_cp": 396.7323686426336,
+              "mean_absolute_cp": 22.887683335036666
+            },
+            "samples": 16589226,
+            "sign_accuracy": 0.7221066657333258
+          },
+          "training_seconds": 158.874430135,
+          "validation_seconds": 9.902372907,
+          "training_positions_per_second": 986395.1037736951,
+          "update_seconds": 0.010536872182089301,
+          "gpu_memory_used_bytes": 1210843136,
+          "elapsed_seconds": 1685.666687609,
+          "steps": 9565,
+          "total_steps": 47825,
+          "lr_multiplier_first": 0.5135,
+          "lr_multiplier_last": 0.32734296357132914
+        },
+        {
+          "superbatch": 6,
+          "epochs": 3.001098154055326,
+          "train_loss": 0.0008461146127364729,
+          "validation_loss": 0.0009393798696930782,
+          "statistics": {
+            "ft_saturation": {
+              "lower": 0.4845411335702913,
+              "upper": 0.02692204086631287
+            },
+            "l1_linear_saturation": {
+              "lower": 0.5957741006120478,
+              "upper": 0.06931009318939894
+            },
+            "l1_square_saturation": {
+              "lower": 8.037345041494602e-09,
+              "upper": 0.09921342924618665
+            },
+            "l2_saturation": {
+              "lower": 0.6613976331686602,
+              "upper": 0.0030255329573543694
+            },
+            "nonlinear_std_cp": 393.9914721845638,
+            "psqt_movement": {
+              "max_absolute_cp": 402.70579719543457,
+              "mean_absolute_cp": 22.61214897967171
+            },
+            "samples": 16589226,
+            "sign_accuracy": 0.7220613448544521
+          },
+          "training_seconds": 247.878305576,
+          "validation_seconds": 10.269299312,
+          "training_positions_per_second": 632217.3279175957,
+          "update_seconds": 0.010527596520355566,
+          "gpu_memory_used_bytes": 1210843136,
+          "elapsed_seconds": 1944.009808858,
+          "steps": 9565,
+          "total_steps": 57390,
+          "lr_multiplier_first": 0.32732451015438385,
+          "lr_multiplier_last": 0.16950667475645043
+        },
+        {
+          "superbatch": 7,
+          "epochs": 3.5012811797312136,
+          "train_loss": 0.0008205702483047111,
+          "validation_loss": 0.0009336341627188655,
+          "statistics": {
+            "ft_saturation": {
+              "lower": 0.48039117918121976,
+              "upper": 0.025977777897270495
+            },
+            "l1_linear_saturation": {
+              "lower": 0.5944127913703348,
+              "upper": 0.06943771819131285
+            },
+            "l1_square_saturation": {
+              "lower": 8.037345041494602e-09,
+              "upper": 0.09774272771978633
+            },
+            "l2_saturation": {
+              "lower": 0.6608926160117417,
+              "upper": 0.0030948098482714024
+            },
+            "nonlinear_std_cp": 393.30805064424516,
+            "psqt_movement": {
+              "max_absolute_cp": 405.6282976323908,
+              "mean_absolute_cp": 22.41159104617925
+            },
+            "samples": 16589226,
+            "sign_accuracy": 0.7221666021148633
+          },
+          "training_seconds": 158.770516911,
+          "validation_seconds": 9.527212197,
+          "training_positions_per_second": 987040.6864509148,
+          "update_seconds": 0.01053830205007059,
+          "gpu_memory_used_bytes": 1210843136,
+          "elapsed_seconds": 2112.503405979,
+          "steps": 9565,
+          "total_steps": 66955,
+          "lr_multiplier_first": 0.16949255095274465,
+          "lr_multiplier_last": 0.06404025140264381
+        },
+        {
+          "superbatch": 8,
+          "epochs": 4.0014642054071015,
+          "train_loss": 0.0008175474522415879,
+          "validation_loss": 0.0009317294967968694,
+          "statistics": {
+            "ft_saturation": {
+              "lower": 0.47718893161441045,
+              "upper": 0.025854037005139663
+            },
+            "l1_linear_saturation": {
+              "lower": 0.5958023639358863,
+              "upper": 0.06933276252108848
+            },
+            "l1_square_saturation": {
+              "lower": 4.018672520747301e-09,
+              "upper": 0.09837183482821923
+            },
+            "l2_saturation": {
+              "lower": 0.6608114545247621,
+              "upper": 0.003131164392479794
+            },
+            "nonlinear_std_cp": 395.43932593564466,
+            "psqt_movement": {
+              "max_absolute_cp": 405.9132740714333,
+              "mean_absolute_cp": 22.33471182617135
+            },
+            "samples": 16589226,
+            "sign_accuracy": 0.7221957049140268
+          },
+          "training_seconds": 251.152055954,
+          "validation_seconds": 9.470743019,
+          "training_positions_per_second": 623976.4170144915,
+          "update_seconds": 0.01051591215417828,
+          "gpu_memory_used_bytes": 1210843136,
+          "elapsed_seconds": 2373.336214798,
+          "steps": 9565,
+          "total_steps": 76520,
+          "lr_multiplier_first": 0.064032607433259,
+          "lr_multiplier_last": 0.02700000041001774
+        }
+      ],
+      "summary": {
+        "status": "candidate",
+        "reason": null,
+        "stopped_by": "completed",
+        "planned_superbatches": 8,
+        "completed_superbatches": 8,
+        "planned_steps": 76520,
+        "completed_steps": 76520,
+        "epochs": 4.0014642054071015,
+        "final_validation_loss": 0.0009317294967968694,
+        "selected_superbatch": 8,
+        "selected_validation_loss": 0.0009317294967968694,
+        "elapsed_seconds": 2373.583077947,
+        "quantization": {
+          "ft_saturation": 0.5042087890625,
+          "l1_linear_saturation": 0.6650933333333333,
+          "l1_square_saturation": 0.09700666666666667,
+          "l2_saturation": 0.6633125,
+          "max_absolute_cp": 92.92907437411213,
+          "mean_absolute_cp": 12.911741651824327,
+          "mean_signed_cp": 8.880633206093338,
+          "samples": 10000
+        },
+        "removal_sign": {
+          "positions": 10000,
+          "removals": 495749,
+          "terminal_removal_count": 0,
+          "reversals": {
+            "count": 1142,
+            "total": 495749,
+            "fraction": 0.0023035850803531624,
+            "mean_absolute_cp": 37.17338003502627,
+            "max_absolute_cp": 1258.0
+          }
+        }
+      },
+      "seed": 1,
+      "horizon": 76520,
+      "initial": "76a66dc99b57ef40c20812ec85530431b6c1171398b049112a533b0a79ab72c0",
+      "selection": {
+        "last": 8,
+        "best": 8,
+        "patience": 8,
+        "stop": null
+      },
+      "ratio": 1.0,
+      "scratch_peak": 90334239255,
+      "min_free": 64009433088,
+      "checkpoints": {
+        "4": {
+          "ratio": 1.0,
+          "eligible": true,
+          "sha": "8827348d33dcf05d3f28510450c4028dbfbee3870b09e0f0cbe521b24bc5687b",
+          "metrics": {
+            "checksum": "8827348d33dcf05d3f28510450c4028dbfbee3870b09e0f0cbe521b24bc5687b",
+            "removal_error": {
+              "mean_absolute_cp": 3.115361306033757,
+              "max_absolute_cp": 76.46322133805279
+            },
+            "batch_error": 0.0,
+            "reversals": 1435,
+            "move_mae": {
+              "candidate": 33.04932541949928,
+              "baseline": 99.04889396783936,
+              "candidate_minus_baseline": 91.30763669438063
+            },
+            "std_ratio": 0.6748685321964548,
+            "by_phase": [
+              0.7215232018828196,
+              0.6218300468098976,
+              0.6471075855177651
+            ],
+            "by_absolute": [
+              3.498213132233433,
+              1.4134943640459285,
+              0.7812281035395117,
+              0.6661958688042406
+            ],
+            "spearman": 0.9098109794016864,
+            "verdict": "散らばりの尺度を変えた"
+          },
+          "approach": {
+            "all": {
+              "n": 12127,
+              "mae": 12.040645989338033,
+              "signed": -1.801906985082366,
+              "maximum": 187.2906077991829,
+              "saturation": [
+                [
+                  0.5493721718582502,
+                  0.041656144347324155
+                ],
+                [
+                  0.0,
+                  0.14644457271652933
+                ],
+                [
+                  0.45420961490888234,
+                  0.12424067507765264
+                ],
+                [
+                  0.6493258843902037,
+                  0.011165684010884802
+                ]
+              ]
+            },
+            "lead>=3000": {
+              "material": [
+                1.1423675216612774,
+                1.142427893593989
+              ],
+              "coefficient": [
+                62.815121934657455,
+                64.18525040562902,
+                24.249217599932443,
+                39.93602396441665
+              ],
+              "integer_interval": [
+                62.815121934657455,
+                -14.269565908346419,
+                134.63430385202128
+              ],
+              "rounding": [
+                -1.370128470971565,
+                -3.2845022576561207,
+                0.6823715502781524
+              ],
+              "vs_published": [
+                12.492749455939354,
+                -9.601444936582398,
+                35.99589776099692
+              ],
+              "n": 4366,
+              "mae": 16.07709245392233,
+              "signed": -5.554565536599769,
+              "maximum": 187.2906077991829,
+              "saturation": [
+                [
+                  0.49222239320888683,
+                  0.057435563874255614
+                ],
+                [
+                  0.0,
+                  0.2435028248587649
+                ],
+                [
+                  0.3795083218812052,
+                  0.20201557489693955
+                ],
+                [
+                  0.6252218850206138,
+                  0.025624141090242785
+                ]
+              ]
+            },
+            "1500<=lead<3000": {
+              "material": [
+                0.9265963712162398,
+                0.9298934842656713
+              ],
+              "coefficient": [
+                186.44047744612502,
+                185.89922828921473,
+                50.79656920157253,
+                135.10266792552167
+              ],
+              "integer_interval": [
+                186.44047744612502,
+                74.12982576780556,
+                407.36602425431977
+              ],
+              "rounding": [
+                0.5412491569102826,
+                -3.9641259602328676,
+                5.510284529324816
+              ],
+              "vs_published": [
+                29.27951051708345,
+                3.571246126088533,
+                57.15024634945035
+              ],
+              "n": 1993,
+              "mae": 12.127878543338019,
+              "signed": 1.3551511256652187,
+              "maximum": 129.5614970814097,
+              "saturation": [
+                [
+                  0.5415801006648269,
+                  0.03843530481685901
+                ],
+                [
+                  0.0,
+                  0.09212242849974735
+                ],
+                [
+                  0.4838267268774043,
+                  0.0793109215587875
+                ],
+                [
+                  0.6527690667335675,
+                  0.0019599849473156046
+                ]
+              ]
+            },
+            "|lead|<1500": {
+              "material": [
+                0.8301803571782048,
+                0.8282221257360424
+              ],
+              "coefficient": [
+                102.22957541728991,
+                100.87044088871961,
+                -77.17751496396275,
+                178.04796170909304
+              ],
+              "integer_interval": [
+                102.22957541728991,
+                -84.74636314730414,
+                198.8016614032683
+              ],
+              "rounding": [
+                1.3591345285702943,
+                -1.7669846022863183,
+                5.027670090619894
+              ],
+              "vs_published": [
+                -17.48390965413587,
+                -61.138392915410364,
+                18.362177776231608
+              ],
+              "n": 2000,
+              "mae": 8.179513994764202,
+              "signed": 0.7691979688243622,
+              "maximum": 48.747169494628906,
+              "saturation": [
+                [
+                  0.60042578125,
+                  0.0295107421875
+                ],
+                [
+                  0.0,
+                  0.07866666666666515
+                ],
+                [
+                  0.5132666666666659,
+                  0.0688666666666653
+                ],
+                [
+                  0.670140625,
+                  0.00034375
+                ]
+              ]
+            }
+          }
+        },
+        "8": {
+          "ratio": 1.0,
+          "eligible": true,
+          "sha": "fe7e2b378042e6635ad697b6162e81845b869c5ef16e68c05097485d42cbb223",
+          "metrics": {
+            "checksum": "fe7e2b378042e6635ad697b6162e81845b869c5ef16e68c05097485d42cbb223",
+            "removal_error": {
+              "mean_absolute_cp": 3.678025867089829,
+              "max_absolute_cp": 94.68323118230046
+            },
+            "batch_error": 0.0,
+            "reversals": 1199,
+            "move_mae": {
+              "candidate": 38.27822801637184,
+              "baseline": 99.04889396783936,
+              "candidate_minus_baseline": 90.48184987814406
+            },
+            "std_ratio": 0.673504227292316,
+            "by_phase": [
+              0.7195607664295781,
+              0.6210236176711383,
+              0.646187818385461
+            ],
+            "by_absolute": [
+              3.4964769111324068,
+              1.4178795241638016,
+              0.7786712518070278,
+              0.6648315331068044
+            ],
+            "spearman": 0.9086941304066051,
+            "verdict": "散らばりの尺度を変えた"
+          },
+          "approach": {
+            "all": {
+              "n": 12127,
+              "mae": 12.377005430770378,
+              "signed": 1.3595531468165942,
+              "maximum": 127.65175004438879,
+              "saturation": [
+                [
+                  0.5240305078543745,
+                  0.03931310299332069
+                ],
+                [
+                  0.0,
+                  0.14038096808773975
+                ],
+                [
+                  0.4645776641653615,
+                  0.11882026332426544
+                ],
+                [
+                  0.6524490805640307,
+                  0.015512905087820566
+                ]
+              ]
+            },
+            "lead>=3000": {
+              "material": [
+                1.1388854080794422,
+                1.1362712011381593
+              ],
+              "coefficient": [
+                56.8357141285989,
+                57.81743684677796,
+                24.974737715994372,
+                32.8426981662216
+              ],
+              "integer_interval": [
+                56.8357141285989,
+                -17.200969174071176,
+                126.44760705979748
+              ],
+              "rounding": [
+                -0.9817227181790571,
+                -2.673609121148421,
+                1.0847599661589087
+              ],
+              "vs_published": [
+                6.5133416498808,
+                -13.920746806438036,
+                28.93705649154896
+              ],
+              "n": 4366,
+              "mae": 16.078280940624044,
+              "signed": 5.27454772940987,
+              "maximum": 101.24518931995772,
+              "saturation": [
+                [
+                  0.47065302193082914,
+                  0.055528963152771414
+                ],
+                [
+                  0.0,
+                  0.2318674606810284
+                ],
+                [
+                  0.3923652466025348,
+                  0.18891433806688712
+                ],
+                [
+                  0.6300532524049474,
+                  0.03570917315620705
+                ]
+              ]
+            },
+            "1500<=lead<3000": {
+              "material": [
+                0.9316418254512745,
+                0.928308180476702
+              ],
+              "coefficient": [
+                180.2019057166534,
+                183.31246410765965,
+                52.49983559276696,
+                130.81262332920252
+              ],
+              "integer_interval": [
+                180.2019057166534,
+                67.57847734970815,
+                402.77728962883174
+              ],
+              "rounding": [
+                -3.1105583910062364,
+                -9.230631275870202,
+                0.39898939284006735
+              ],
+              "vs_published": [
+                23.04093878761185,
+                -3.300758057068579,
+                50.86836771222247
+              ],
+              "n": 1993,
+              "mae": 11.745862614013902,
+              "signed": 2.2922225652405244,
+              "maximum": 103.01758922230147,
+              "saturation": [
+                [
+                  0.5158641181635725,
+                  0.035671726041144006
+                ],
+                [
+                  0.0,
+                  0.08767352400066723
+                ],
+                [
+                  0.5029938116741932,
+                  0.07740424820203905
+                ],
+                [
+                  0.652753386853989,
+                  0.0030105368790767687
+                ]
+              ]
+            },
+            "|lead|<1500": {
+              "material": [
+                0.8315743886015758,
+                0.8284387759552402
+              ],
+              "coefficient": [
+                115.1646881136531,
+                115.84202983395824,
+                -74.50688040038419,
+                190.3489112417988
+              ],
+              "integer_interval": [
+                115.1646881136531,
+                -70.13324538624568,
+                216.04319987641287
+              ],
+              "rounding": [
+                -0.6773417203051366,
+                -7.354364280191722,
+                6.413759637599245
+              ],
+              "vs_published": [
+                -4.54879695777268,
+                -46.71940001938168,
+                35.5330895551563
+              ],
+              "n": 2000,
+              "mae": 9.360355366430497,
+              "signed": -2.5949839059710293,
+              "maximum": 113.12939591841268,
+              "saturation": [
+                [
+                  0.5720087890625,
+                  0.026783203125
+                ],
+                [
+                  0.0,
+                  0.07709999999999843
+                ],
+                [
+                  0.5174333333333315,
+                  0.06933333333333196
+                ],
+                [
+                  0.67309375,
+                  0.000765625
+                ]
+              ]
+            }
+          }
+        }
+      }
+    },
+    "slow1": {
+      "device": "NVIDIA GeForce RTX 3060 Ti",
+      "preprocessing_seconds": 528.342176686,
+      "rows": [
+        {
+          "superbatch": 0,
+          "epochs": 0.0,
+          "train_loss": null,
+          "validation_loss": 0.005806877683007558,
+          "statistics": {
+            "ft_saturation": {
+              "lower": 0.5267812024456039,
+              "upper": 0.0
+            },
+            "l1_linear_saturation": {
+              "lower": 0.5610141345151767,
+              "upper": 0.0
+            },
+            "l1_square_saturation": {
+              "lower": 1.6074690082989205e-08,
+              "upper": 0.0
+            },
+            "l2_saturation": {
+              "lower": 0.5018643199507922,
+              "upper": 0.0
+            },
+            "nonlinear_std_cp": 0.08562660419676905,
+            "psqt_movement": {
+              "max_absolute_cp": 0.0,
+              "mean_absolute_cp": 0.0
+            },
+            "samples": 16589226,
+            "sign_accuracy": 0.7102206722951737
+          },
+          "training_seconds": null,
+          "validation_seconds": 10.568560454,
+          "training_positions_per_second": null,
+          "update_seconds": null,
+          "gpu_memory_used_bytes": 1110179840,
+          "elapsed_seconds": 538.922083665,
+          "steps": 0,
+          "total_steps": 0,
+          "lr_multiplier_first": null,
+          "lr_multiplier_last": null
+        },
+        {
+          "superbatch": 1,
+          "epochs": 0.5001830256758877,
+          "train_loss": 0.001132383114795009,
+          "validation_loss": 0.0010203375002779526,
+          "statistics": {
+            "ft_saturation": {
+              "lower": 0.4859201505430392,
+              "upper": 0.014372260156983816
+            },
+            "l1_linear_saturation": {
+              "lower": 0.578311658422159,
+              "upper": 0.06225471479702147
+            },
+            "l1_square_saturation": {
+              "lower": 8.037345041494602e-09,
+              "upper": 0.10013505954607728
+            },
+            "l2_saturation": {
+              "lower": 0.5972339554901477,
+              "upper": 0.0023539223590057787
+            },
+            "nonlinear_std_cp": 384.60280650189503,
+            "psqt_movement": {
+              "max_absolute_cp": 286.8970186060125,
+              "mean_absolute_cp": 18.42238085244316
+            },
+            "samples": 16589226,
+            "sign_accuracy": 0.7216805084451323
+          },
+          "training_seconds": 262.249892448,
+          "validation_seconds": 9.564664904,
+          "training_positions_per_second": 597571.112564226,
+          "update_seconds": 0.010512212607727238,
+          "gpu_memory_used_bytes": 1177288704,
+          "elapsed_seconds": 810.933738284,
+          "steps": 9565,
+          "total_steps": 9565,
+          "lr_multiplier_first": 1.0,
+          "lr_multiplier_last": 0.9985617690427855
+        },
+        {
+          "superbatch": 2,
+          "epochs": 1.0003660513517754,
+          "train_loss": 0.0009559078882408792,
+          "validation_loss": 0.000992091794201921,
+          "statistics": {
+            "ft_saturation": {
+              "lower": 0.5125077328756552,
+              "upper": 0.026306541964156435
+            },
+            "l1_linear_saturation": {
+              "lower": 0.572807077718193,
+              "upper": 0.06889277816015447
+            },
+            "l1_square_saturation": {
+              "lower": 0.0,
+              "upper": 0.12083872588952212
+            },
+            "l2_saturation": {
+              "lower": 0.6114672408465591,
+              "upper": 0.002476232540927467
+            },
+            "nonlinear_std_cp": 389.6521383776182,
+            "psqt_movement": {
+              "max_absolute_cp": 327.49810140783137,
+              "mean_absolute_cp": 22.12094911673064
+            },
+            "samples": 16589226,
+            "sign_accuracy": 0.7217992914558156
+          },
+          "training_seconds": 254.354311736,
+          "validation_seconds": 9.963298465,
+          "training_positions_per_second": 616120.7133876145,
+          "update_seconds": 0.010533183624578625,
+          "gpu_memory_used_bytes": 1210843136,
+          "elapsed_seconds": 1075.452686701,
+          "steps": 9565,
+          "total_steps": 19130,
+          "lr_multiplier_first": 0.99856146841608,
+          "lr_multiplier_last": 0.9942549803421238
+        },
+        {
+          "superbatch": 3,
+          "epochs": 1.500549077027663,
+          "train_loss": 0.0009237527976467667,
+          "validation_loss": 0.0009907984809503566,
+          "statistics": {
+            "ft_saturation": {
+              "lower": 0.5307253218802221,
+              "upper": 0.03351282807927567
+            },
+            "l1_linear_saturation": {
+              "lower": 0.5764030903752432,
+              "upper": 0.07390900977939939
+            },
+            "l1_square_saturation": {
+              "lower": 1.2056017562241903e-08,
+              "upper": 0.16731945581226434
+            },
+            "l2_saturation": {
+              "lower": 0.6128888713674767,
+              "upper": 0.0027398430161841183
+            },
+            "nonlinear_std_cp": 381.3749135212969,
+            "psqt_movement": {
+              "max_absolute_cp": 388.8024879802357,
+              "mean_absolute_cp": 24.296708234173295
+            },
+            "samples": 16589226,
+            "sign_accuracy": 0.7214846735300554
+          },
+          "training_seconds": 158.443512798,
+          "validation_seconds": 9.56361829,
+          "training_positions_per_second": 989077.7932940285,
+          "update_seconds": 0.01052853171721964,
+          "gpu_memory_used_bytes": 1210843136,
+          "elapsed_seconds": 1243.660077564,
+          "steps": 9565,
+          "total_steps": 28695,
+          "lr_multiplier_first": 0.9942543808508271,
+          "lr_multiplier_last": 0.9871051033645905
+        },
+        {
+          "superbatch": 4,
+          "epochs": 2.0007321027035507,
+          "train_loss": 0.0009188461076949784,
+          "validation_loss": 0.000991546752082416,
+          "statistics": {
+            "ft_saturation": {
+              "lower": 0.5408343295748096,
+              "upper": 0.039336009949130536
+            },
+            "l1_linear_saturation": {
+              "lower": 0.5827663488740624,
+              "upper": 0.07267330414732229
+            },
+            "l1_square_saturation": {
+              "lower": 8.037345041494602e-09,
+              "upper": 0.19187293005713468
+            },
+            "l2_saturation": {
+              "lower": 0.6101063651191442,
+              "upper": 0.0033618374510058515
+            },
+            "nonlinear_std_cp": 382.5492913389497,
+            "psqt_movement": {
+              "max_absolute_cp": 414.8567468469793,
+              "mean_absolute_cp": 25.791850791191187
+            },
+            "samples": 16589226,
+            "sign_accuracy": 0.7216983291018889
+          },
+          "training_seconds": 262.869624073,
+          "validation_seconds": 9.600346046,
+          "training_positions_per_second": 596162.3011888211,
+          "update_seconds": 0.010529415028816883,
+          "gpu_memory_used_bytes": 1210843136,
+          "elapsed_seconds": 1516.338658642,
+          "steps": 9565,
+          "total_steps": 38260,
+          "lr_multiplier_first": 0.9871042085539737,
+          "lr_multiplier_last": 0.9771544210448342
+        },
+        {
+          "superbatch": 5,
+          "epochs": 2.500915128379438,
+          "train_loss": 0.0009008067511281033,
+          "validation_loss": 0.00099223015484098,
+          "statistics": {
+            "ft_saturation": {
+              "lower": 0.54851111484383,
+              "upper": 0.04348980448590549
+            },
+            "l1_linear_saturation": {
+              "lower": 0.5894338490134099,
+              "upper": 0.07225177754927606
+            },
+            "l1_square_saturation": {
+              "lower": 1.2056017562241903e-08,
+              "upper": 0.22085169012707404
+            },
+            "l2_saturation": {
+              "lower": 0.6110054143725572,
+              "upper": 0.003776430708702142
+            },
+            "nonlinear_std_cp": 378.5385692308613,
+            "psqt_movement": {
+              "max_absolute_cp": 456.6574018651789,
+              "mean_absolute_cp": 27.002737432637943
+            },
+            "samples": 16589226,
+            "sign_accuracy": 0.721633649092294
+          },
+          "training_seconds": 158.207708116,
+          "validation_seconds": 9.49948818,
+          "training_positions_per_second": 990551.98931961,
+          "update_seconds": 0.010527061439968843,
+          "gpu_memory_used_bytes": 1210843136,
+          "elapsed_seconds": 1684.246442209,
+          "steps": 9565,
+          "total_steps": 47825,
+          "lr_multiplier_first": 0.9771532362066275,
+          "lr_multiplier_last": 0.9644617797170734
+        },
+        {
+          "superbatch": 6,
+          "epochs": 3.001098154055326,
+          "train_loss": 0.0009028778610165205,
+          "validation_loss": 0.0009894224552321697,
+          "statistics": {
+            "ft_saturation": {
+              "lower": 0.5532070618972443,
+              "upper": 0.04710578078563611
+            },
+            "l1_linear_saturation": {
+              "lower": 0.595252207667796,
+              "upper": 0.07129217883140941
+            },
+            "l1_square_saturation": {
+              "lower": 4.018672520747301e-09,
+              "upper": 0.23129337478835157
+            },
+            "l2_saturation": {
+              "lower": 0.6165179813090738,
+              "upper": 0.0040463291506186005
+            },
+            "nonlinear_std_cp": 379.9040677323615,
+            "psqt_movement": {
+              "max_absolute_cp": 475.52021720192647,
+              "mean_absolute_cp": 27.77553774861972
+            },
+            "samples": 16589226,
+            "sign_accuracy": 0.722090768169025
+          },
+          "training_seconds": 248.884721172,
+          "validation_seconds": 9.792643946,
+          "training_positions_per_second": 629660.8295681531,
+          "update_seconds": 0.010480965688598763,
+          "gpu_memory_used_bytes": 1210843136,
+          "elapsed_seconds": 1943.136700745,
+          "steps": 9565,
+          "total_steps": 57390,
+          "lr_multiplier_first": 0.9644603118581714,
+          "lr_multiplier_last": 0.9491022411097076
+        },
+        {
+          "superbatch": 7,
+          "epochs": 3.5012811797312136,
+          "train_loss": 0.0008877180313717703,
+          "validation_loss": 0.0009948415794938461,
+          "statistics": {
+            "ft_saturation": {
+              "lower": 0.5621168521091264,
+              "upper": 0.04812971719472476
+            },
+            "l1_linear_saturation": {
+              "lower": 0.6072269837463584,
+              "upper": 0.07014363418763479
+            },
+            "l1_square_saturation": {
+              "lower": 1.2056017562241903e-08,
+              "upper": 0.22534914729194316
+            },
+            "l2_saturation": {
+              "lower": 0.6126337245932993,
+              "upper": 0.0042912810549449384
+            },
+            "nonlinear_std_cp": 377.8037088175055,
+            "psqt_movement": {
+              "max_absolute_cp": 501.379092910073,
+              "mean_absolute_cp": 28.403565200043957
+            },
+            "samples": 16589226,
+            "sign_accuracy": 0.7218589714250256
+          },
+          "training_seconds": 158.345611039,
+          "validation_seconds": 9.549697883,
+          "training_positions_per_second": 989689.319278967,
+          "update_seconds": 0.010518166534974156,
+          "gpu_memory_used_bytes": 1210843136,
+          "elapsed_seconds": 2111.233327079,
+          "steps": 9565,
+          "total_steps": 66955,
+          "lr_multiplier_first": 0.949100498910733,
+          "lr_multiplier_last": 0.9311666384453526
+        },
+        {
+          "superbatch": 8,
+          "epochs": 4.0014642054071015,
+          "train_loss": 0.0008923835238316987,
+          "validation_loss": 0.0009897260347563968,
+          "statistics": {
+            "ft_saturation": {
+              "lower": 0.5643833850591116,
+              "upper": 0.051265489010947525
+            },
+            "l1_linear_saturation": {
+              "lower": 0.6023548335929999,
+              "upper": 0.07160409613645226
+            },
+            "l1_square_saturation": {
+              "lower": 1.6074690082989205e-08,
+              "upper": 0.24444810143643833
+            },
+            "l2_saturation": {
+              "lower": 0.6214032340930191,
+              "upper": 0.004563892100812901
+            },
+            "nonlinear_std_cp": 381.0885543619376,
+            "psqt_movement": {
+              "max_absolute_cp": 519.7449336485429,
+              "mean_absolute_cp": 28.825881712517308
+            },
+            "samples": 16589226,
+            "sign_accuracy": 0.7218546765185411
+          },
+          "training_seconds": 259.048531217,
+          "validation_seconds": 9.555091214,
+          "training_positions_per_second": 604955.9874505699,
+          "update_seconds": 0.010481581729404374,
+          "gpu_memory_used_bytes": 1210843136,
+          "elapsed_seconds": 2380.049789933,
+          "steps": 9565,
+          "total_steps": 76520,
+          "lr_multiplier_first": 0.9311646322093197,
+          "lr_multiplier_last": 0.9107610392714257
+        }
+      ],
+      "summary": {
+        "status": "candidate",
+        "reason": null,
+        "stopped_by": "completed",
+        "planned_superbatches": 8,
+        "completed_superbatches": 8,
+        "planned_steps": 76520,
+        "completed_steps": 76520,
+        "epochs": 4.0014642054071015,
+        "final_validation_loss": 0.0009897260347563968,
+        "selected_superbatch": 8,
+        "selected_validation_loss": 0.0009897260347563968,
+        "elapsed_seconds": 2380.294126724,
+        "quantization": {
+          "ft_saturation": 0.6165775390625,
+          "l1_linear_saturation": 0.67402,
+          "l1_square_saturation": 0.24332666666666666,
+          "l2_saturation": 0.6252,
+          "max_absolute_cp": 85.12753053144974,
+          "mean_absolute_cp": 13.760004550844934,
+          "mean_signed_cp": 10.547827002438655,
+          "samples": 10000
+        },
+        "removal_sign": {
+          "positions": 10000,
+          "removals": 495749,
+          "terminal_removal_count": 0,
+          "reversals": {
+            "count": 1435,
+            "total": 495749,
+            "fraction": 0.002894609973998939,
+            "mean_absolute_cp": 34.045296167247386,
+            "max_absolute_cp": 1084.0
+          }
+        }
+      },
+      "seed": 1,
+      "horizon": 390656,
+      "initial": "76a66dc99b57ef40c20812ec85530431b6c1171398b049112a533b0a79ab72c0",
+      "selection": {
+        "last": 8,
+        "best": 6,
+        "patience": 3,
+        "stop": 5
+      },
+      "ratio": 1.0003068249791802,
+      "scratch_peak": 90334239255,
+      "min_free": 63552421888,
+      "checkpoints": {
+        "3": {
+          "ratio": 1.0,
+          "eligible": true,
+          "sha": "addbf89bce1901b4401ad2f4e0ab70589b1124498e55857f5681b9b7f4b23f20",
+          "metrics": {
+            "checksum": "addbf89bce1901b4401ad2f4e0ab70589b1124498e55857f5681b9b7f4b23f20",
+            "removal_error": {
+              "mean_absolute_cp": 2.864901326590674,
+              "max_absolute_cp": 132.7233056097166
+            },
+            "batch_error": 0.0,
+            "reversals": 1120,
+            "move_mae": {
+              "candidate": 45.85344636589433,
+              "baseline": 99.04889396783936,
+              "candidate_minus_baseline": 90.61413062490526
+            },
+            "std_ratio": 0.6702078038094865,
+            "by_phase": [
+              0.7125691460507194,
+              0.6217776586032282,
+              0.6490053470633578
+            ],
+            "by_absolute": [
+              3.521897623206813,
+              1.4162495263085662,
+              0.7787429496574245,
+              0.6613469044584511
+            ],
+            "spearman": 0.9096595072339686,
+            "verdict": "散らばりの尺度を変えた"
+          },
+          "approach": {
+            "all": {
+              "n": 12127,
+              "mae": 12.658695998500624,
+              "signed": 0.06292204329208327,
+              "maximum": 118.69439142400552,
+              "saturation": [
+                [
+                  0.5742667446606745,
+                  0.04794779340521151
+                ],
+                [
+                  0.0,
+                  0.19757565762348347
+                ],
+                [
+                  0.48145460542591356,
+                  0.12140402957587958
+                ],
+                [
+                  0.6110383854209614,
+                  0.007364764574915478
+                ]
+              ]
+            },
+            "lead>=3000": {
+              "material": [
+                1.1449571925365303,
+                1.1467261863670508
+              ],
+              "coefficient": [
+                62.03872977892165,
+                63.960283278829685,
+                25.09488043272601,
+                38.86540294083642
+              ],
+              "integer_interval": [
+                62.03872977892165,
+                -8.006344100961808,
+                127.07779193853312
+              ],
+              "rounding": [
+                -1.9215534999080361,
+                -4.05514032602487,
+                0.026649143926808318
+              ],
+              "vs_published": [
+                11.716357300203548,
+                -11.170121765137457,
+                36.823818306906865
+              ],
+              "n": 4366,
+              "mae": 16.710697481703974,
+              "signed": -2.9842814511141427,
+              "maximum": 118.69439142400552,
+              "saturation": [
+                [
+                  0.5111747738204306,
+                  0.0656806501946862
+                ],
+                [
+                  0.0,
+                  0.32001832340816005
+                ],
+                [
+                  0.41522369827454575,
+                  0.191617040769593
+                ],
+                [
+                  0.5909657008703619,
+                  0.01646243701328447
+                ]
+              ]
+            },
+            "1500<=lead<3000": {
+              "material": [
+                0.9319223220076126,
+                0.9328735733576617
+              ],
+              "coefficient": [
+                178.29858273348412,
+                181.57627727341918,
+                50.546013037978085,
+                131.0302627359156
+              ],
+              "integer_interval": [
+                178.29858273348412,
+                69.21293143929951,
+                397.5242703175892
+              ],
+              "rounding": [
+                -3.277694539935055,
+                -6.394117606229448,
+                0.44513905107857876
+              ],
+              "vs_published": [
+                21.13761580444256,
+                3.301543277691969,
+                41.49522504529782
+              ],
+              "n": 1993,
+              "mae": 13.224656160989355,
+              "signed": 2.6192117046496404,
+              "maximum": 66.2164223410864,
+              "saturation": [
+                [
+                  0.5667433674109383,
+                  0.04515805318615153
+                ],
+                [
+                  0.0,
+                  0.14851981936778402
+                ],
+                [
+                  0.5320287673523978,
+                  0.07676869041645606
+                ],
+                [
+                  0.6183360511791269,
+                  0.0013798294029101856
+                ]
+              ]
+            },
+            "|lead|<1500": {
+              "material": [
+                0.8442267342578836,
+                0.842457436194881
+              ],
+              "coefficient": [
+                96.34841158951075,
+                96.52279898440081,
+                -72.68522317654777,
+                169.20802276978807
+              ],
+              "integer_interval": [
+                96.34841158951075,
+                -88.84053115031507,
+                190.61121020774553
+              ],
+              "rounding": [
+                -0.1743873948900614,
+                -6.876517644090282,
+                7.699999947425486
+              ],
+              "vs_published": [
+                -23.365073481915033,
+                -69.82132735202677,
+                17.010240646844895
+              ],
+              "n": 2000,
+              "mae": 8.804053049461412,
+              "signed": 2.7476175879294433,
+              "maximum": 54.676458185369256,
+              "saturation": [
+                [
+                  0.630728515625,
+                  0.0341123046875
+                ],
+                [
+                  0.0,
+                  0.10746666666666432
+                ],
+                [
+                  0.5230333333333327,
+                  0.07203333333333185
+                ],
+                [
+                  0.626734375,
+                  0.0001875
+                ]
+              ]
+            }
+          }
+        },
+        "4": {
+          "ratio": 1.0007552203060925,
+          "eligible": true,
+          "sha": "1057ea54dd1dcfe7004fdb09f53471257b1a465bd2917e51da557dbf6e20e17a",
+          "metrics": {
+            "checksum": "1057ea54dd1dcfe7004fdb09f53471257b1a465bd2917e51da557dbf6e20e17a",
+            "removal_error": {
+              "mean_absolute_cp": 2.9160652124493045,
+              "max_absolute_cp": 122.55930894071844
+            },
+            "batch_error": 0.0,
+            "reversals": 1029,
+            "move_mae": {
+              "candidate": 35.053266788716954,
+              "baseline": 99.04889396783936,
+              "candidate_minus_baseline": 95.80641813496274
+            },
+            "std_ratio": 0.6697578332020682,
+            "by_phase": [
+              0.7137048914098687,
+              0.6197010015744062,
+              0.6447346301790771
+            ],
+            "by_absolute": [
+              3.440738783108334,
+              1.4000287872990695,
+              0.7778791776947118,
+              0.6610483163589614
+            ],
+            "spearman": 0.9103570830503485,
+            "verdict": "散らばりの尺度を変えた"
+          },
+          "approach": {
+            "all": {
+              "n": 12127,
+              "mae": 13.529205365946366,
+              "signed": -10.34008165480888,
+              "maximum": 118.47238991477207,
+              "saturation": [
+                [
+                  0.5803385524037272,
+                  0.05421302929413705
+                ],
+                [
+                  0.0,
+                  0.2201533767625958
+                ],
+                [
+                  0.4850553860531687,
+                  0.11958439844974197
+                ],
+                [
+                  0.6090696379978561,
+                  0.009792199224870124
+                ]
+              ]
+            },
+            "lead>=3000": {
+              "material": [
+                1.1496499806970293,
+                1.1515624765566905
+              ],
+              "coefficient": [
+                64.08274941922075,
+                61.6517487934799,
+                23.87717900796461,
+                37.77457289347474
+              ],
+              "integer_interval": [
+                64.08274941922075,
+                -11.80982225382466,
+                134.0025843860994
+              ],
+              "rounding": [
+                2.4310006257408503,
+                0.641428104275299,
+                4.318020025158099
+              ],
+              "vs_published": [
+                13.760376940502645,
+                -12.098472403780562,
+                39.70726892055404
+              ],
+              "n": 4366,
+              "mae": 18.26284092891324,
+              "signed": -14.574466721128509,
+              "maximum": 118.47238991477207,
+              "saturation": [
+                [
+                  0.5222578411303253,
+                  0.07476630497022446
+                ],
+                [
+                  0.0,
+                  0.3244006718583057
+                ],
+                [
+                  0.4135287830203087,
+                  0.19128111162010442
+                ],
+                [
+                  0.5839942166743014,
+                  0.022009562528630327
+                ]
+              ]
+            },
+            "1500<=lead<3000": {
+              "material": [
+                0.9166182695481416,
+                0.918496647130934
+              ],
+              "coefficient": [
+                176.61397718816687,
+                176.43246796504664,
+                49.00038001746004,
+                127.43208762187106
+              ],
+              "integer_interval": [
+                176.61397718816687,
+                71.080737588721,
+                395.4861333637287
+              ],
+              "rounding": [
+                0.18150922312023,
+                -2.9799530128891396,
+                4.2396963987990794
+              ],
+              "vs_published": [
+                19.453010259125307,
+                -3.5770690010358295,
+                46.40398898414272
+              ],
+              "n": 1993,
+              "mae": 12.449760624990745,
+              "signed": -8.38705064733485,
+              "maximum": 70.88406094637776,
+              "saturation": [
+                [
+                  0.5730545189412946,
+                  0.05136238553687908
+                ],
+                [
+                  0.0,
+                  0.16464291687572793
+                ],
+                [
+                  0.5295199866198348,
+                  0.07385850476668186
+                ],
+                [
+                  0.617081660812845,
+                  0.0015836678374310086
+                ]
+              ]
+            },
+            "|lead|<1500": {
+              "material": [
+                0.8340646197103893,
+                0.8323294820325736
+              ],
+              "coefficient": [
+                103.27800645480362,
+                106.86359269241244,
+                -77.05623508938001,
+                183.9198302448853
+              ],
+              "integer_interval": [
+                103.27800645480362,
+                -80.35874250167701,
+                194.25437871353031
+              ],
+              "rounding": [
+                -3.5855862376088226,
+                -6.635614697536,
+                -0.07135098907282543
+              ],
+              "vs_published": [
+                -16.435478616622163,
+                -58.121191982776494,
+                18.472246855428487
+              ],
+              "n": 2000,
+              "mae": 9.58396015475283,
+              "signed": -7.436198322450553,
+              "maximum": 90.23727416992188,
+              "saturation": [
+                [
+                  0.63242578125,
+                  0.03801953125
+                ],
+                [
+                  0.0,
+                  0.147866666666663
+                ],
+                [
+                  0.5345333333333324,
+                  0.07019999999999861
+                ],
+                [
+                  0.62825,
+                  0.00040625
+                ]
+              ]
+            }
+          }
+        },
+        "6": {
+          "ratio": 1.0,
+          "eligible": true,
+          "sha": "74540b8d96f77f099d03fb2247b88479f0615d63de2d22d910a8bde50fc037aa",
+          "metrics": {
+            "checksum": "74540b8d96f77f099d03fb2247b88479f0615d63de2d22d910a8bde50fc037aa",
+            "removal_error": {
+              "mean_absolute_cp": 2.8701681798521954,
+              "max_absolute_cp": 97.93034225901283
+            },
+            "batch_error": 0.0,
+            "reversals": 1135,
+            "move_mae": {
+              "candidate": 38.931142647247455,
+              "baseline": 99.04889396783936,
+              "candidate_minus_baseline": 89.84432757675758
+            },
+            "std_ratio": 0.6728350641347147,
+            "by_phase": [
+              0.7169644473922141,
+              0.6224014859936373,
+              0.6486464978078048
+            ],
+            "by_absolute": [
+              3.5016133584551103,
+              1.430059338821655,
+              0.7787757422380464,
+              0.664042299674786
+            ],
+            "spearman": 0.9108657465890094,
+            "verdict": "散らばりの尺度を変えた"
+          },
+          "approach": {
+            "all": {
+              "n": 12127,
+              "mae": 12.178738260172354,
+              "signed": 3.3982362458529183,
+              "maximum": 87.58368474786948,
+              "saturation": [
+                [
+                  0.5886427560917786,
+                  0.06344443184629339
+                ],
+                [
+                  0.0,
+                  0.2435337126522092
+                ],
+                [
+                  0.5026744729391804,
+                  0.1099420026937177
+                ],
+                [
+                  0.6183516121052197,
+                  0.013144739012121712
+                ]
+              ]
+            },
+            "lead>=3000": {
+              "material": [
+                1.1474205041668335,
+                1.1472356659002254
+              ],
+              "coefficient": [
+                71.71022926932092,
+                69.54013158264681,
+                23.67204948944584,
+                45.868082863956325
+              ],
+              "integer_interval": [
+                71.71022926932092,
+                -2.624560257499176,
+                139.99303924397543
+              ],
+              "rounding": [
+                2.1700976866741115,
+                0.9017988871809771,
+                3.4908171121614755
+              ],
+              "vs_published": [
+                21.387856790602818,
+                -4.702569314997987,
+                47.737624993253974
+              ],
+              "n": 4366,
+              "mae": 15.801866127153781,
+              "signed": 11.118192394804776,
+              "maximum": 86.61008522727298,
+              "saturation": [
+                [
+                  0.5333561183005039,
+                  0.08883900452359139
+                ],
+                [
+                  0.0,
+                  0.33208123377615384
+                ],
+                [
+                  0.44706061994197716,
+                  0.16715529088411213
+                ],
+                [
+                  0.6021028973889143,
+                  0.027943197434722858
+                ]
+              ]
+            },
+            "1500<=lead<3000": {
+              "material": [
+                0.9196804258330789,
+                0.9179764170401395
+              ],
+              "coefficient": [
+                195.33236814749182,
+                198.0373144296991,
+                51.95396843522482,
+                146.08333926158232
+              ],
+              "integer_interval": [
+                195.33236814749182,
+                83.29574739573786,
+                415.2759361902827
+              ],
+              "rounding": [
+                -2.7049462822072883,
+                -5.911877051793137,
+                0.18783888974540872
+              ],
+              "vs_published": [
+                38.17140121845026,
+                13.65266545127437,
+                60.46298478494397
+              ],
+              "n": 1993,
+              "mae": 10.561275037884847,
+              "signed": 2.7074030913865257,
+              "maximum": 67.01677911931847,
+              "saturation": [
+                [
+                  0.5824154070496739,
+                  0.059679581660812844
+                ],
+                [
+                  0.0,
+                  0.20849640408094489
+                ],
+                [
+                  0.5516307074761652,
+                  0.07459441378156732
+                ],
+                [
+                  0.6240278474661315,
+                  0.0038102107375815354
+                ]
+              ]
+            },
+            "|lead|<1500": {
+              "material": [
+                0.8310841094964996,
+                0.8291783769316734
+              ],
+              "coefficient": [
+                125.64007611910158,
+                128.74242920716884,
+                -70.90100877329542,
+                199.6434430016814
+              ],
+              "integer_interval": [
+                125.64007611910158,
+                -59.40489548205725,
+                223.33961905136113
+              ],
+              "rounding": [
+                -3.102353088067261,
+                -9.023457072549132,
+                3.3895449966995197
+              ],
+              "vs_published": [
+                5.9265910476757995,
+                -38.64785594715791,
+                47.00187968345863
+              ],
+              "n": 2000,
+              "mae": 9.520778403547672,
+              "signed": -2.755162905752638,
+              "maximum": 60.23286437988281,
+              "saturation": [
+                [
+                  0.6381376953125,
+                  0.04325390625
+                ],
+                [
+                  0.0,
+                  0.17666666666666225
+                ],
+                [
+                  0.5372666666666668,
+                  0.06883333333333198
+                ],
+                [
+                  0.63053125,
+                  0.00215625
+                ]
+              ]
+            }
+          }
+        },
+        "8": {
+          "ratio": 1.0003068249791802,
+          "eligible": true,
+          "sha": "bbccfddf169cfa4b40af67899a7152bd175247b61130d267e46b4b30af231d05",
+          "metrics": {
+            "checksum": "bbccfddf169cfa4b40af67899a7152bd175247b61130d267e46b4b30af231d05",
+            "removal_error": {
+              "mean_absolute_cp": 2.9868039421689865,
+              "max_absolute_cp": 88.38611627690273
+            },
+            "batch_error": 0.0,
+            "reversals": 1503,
+            "move_mae": {
+              "candidate": 39.39058036078688,
+              "baseline": 99.04889396783936,
+              "candidate_minus_baseline": 89.25433492309665
+            },
+            "std_ratio": 0.6737847442230223,
+            "by_phase": [
+              0.7196457681914247,
+              0.6214633429982352,
+              0.6468550713207212
+            ],
+            "by_absolute": [
+              3.5224668625008935,
+              1.4335843174754477,
+              0.7818707340630884,
+              0.6648686953227694
+            ],
+            "spearman": 0.9098326007170144,
+            "verdict": "散らばりの尺度を変えた"
+          },
+          "approach": {
+            "all": {
+              "n": 12127,
+              "mae": 12.658029524696264,
+              "signed": 6.265862101712786,
+              "maximum": 147.23873069069668,
+              "saturation": [
+                [
+                  0.597881567215717,
+                  0.06806915225323658
+                ],
+                [
+                  0.0,
+                  0.24935543278084865
+                ],
+                [
+                  0.5133943541958895,
+                  0.10654462494159465
+                ],
+                [
+                  0.6244227756246392,
+                  0.015226869794673043
+                ]
+              ]
+            },
+            "lead>=3000": {
+              "material": [
+                1.1487667512721815,
+                1.148336079962644
+              ],
+              "coefficient": [
+                62.94782667329013,
+                61.544135488840084,
+                24.595909292416017,
+                36.94822576704281
+              ],
+              "integer_interval": [
+                62.94782667329013,
+                -9.66783631960673,
+                128.81012639690007
+              ],
+              "rounding": [
+                1.4036911844500466,
+                -0.33458386601386014,
+                2.951778077357277
+              ],
+              "vs_published": [
+                12.625454194572029,
+                -7.401563408651559,
+                32.260126426354134
+              ],
+              "n": 4366,
+              "mae": 18.074709161002318,
+              "signed": 13.24467421517289,
+              "maximum": 147.23873069069668,
+              "saturation": [
+                [
+                  0.5410643860226753,
+                  0.09627707355130555
+                ],
+                [
+                  0.0,
+                  0.33670789433501735
+                ],
+                [
+                  0.4632768361581943,
+                  0.15976484959536483
+                ],
+                [
+                  0.6066193311956024,
+                  0.03298929225836005
+                ]
+              ]
+            },
+            "1500<=lead<3000": {
+              "material": [
+                0.923478807112652,
+                0.9212283897279308
+              ],
+              "coefficient": [
+                169.73625065986297,
+                168.6227194090999,
+                54.049705288452785,
+                114.57301900337401
+              ],
+              "integer_interval": [
+                169.73625065986297,
+                68.67987184055018,
+                380.97129880476433
+              ],
+              "rounding": [
+                1.1135312507630886,
+                -1.894760562953567,
+                4.448740617903578
+              ],
+              "vs_published": [
+                12.575283730821411,
+                -12.799836961875348,
+                39.16522191443574
+              ],
+              "n": 1993,
+              "mae": 11.144943636166182,
+              "signed": 5.823659565850926,
+              "maximum": 73.01205444335938,
+              "saturation": [
+                [
+                  0.5915636367912694,
+                  0.06437276561716006
+                ],
+                [
+                  0.0,
+                  0.21679210570329008
+                ],
+                [
+                  0.5486870714166228,
+                  0.07295534370295885
+                ],
+                [
+                  0.6315855494229804,
+                  0.00431196688409433
+                ]
+              ]
+            },
+            "|lead|<1500": {
+              "material": [
+                0.8355197237919688,
+                0.8349190384677142
+              ],
+              "coefficient": [
+                117.68506069593903,
+                119.69438530987466,
+                -70.84819108308216,
+                190.5425870504667
+              ],
+              "integer_interval": [
+                117.68506069593903,
+                -58.019229896853965,
+                203.51955147125628
+              ],
+              "rounding": [
+                -2.0093246139356324,
+                -6.11382777228421,
+                3.0022768977383403
+              ],
+              "vs_published": [
+                -2.0284243754867504,
+                -34.50599485538679,
+                27.572749959170103
+              ],
+              "n": 2000,
+              "mae": 8.192748041954907,
+              "signed": 0.38306164316699753,
+              "maximum": 61.229686043479205,
+              "saturation": [
+                [
+                  0.648490234375,
+                  0.0455029296875
+                ],
+                [
+                  0.0,
+                  0.18253333333332863
+                ],
+                [
+                  0.547633333333332,
+                  0.06879999999999867
+                ],
+                [
+                  0.637640625,
+                  0.002453125
+                ]
+              ]
+            }
+          }
+        }
+      }
+    },
+    "slow2": {
+      "device": "NVIDIA GeForce RTX 3060 Ti",
+      "preprocessing_seconds": 555.509167765,
+      "rows": [
+        {
+          "superbatch": 0,
+          "epochs": 0.0,
+          "train_loss": null,
+          "validation_loss": 0.0058068829826490856,
+          "statistics": {
+            "ft_saturation": {
+              "lower": 0.5032559871473584,
+              "upper": 0.0
+            },
+            "l1_linear_saturation": {
+              "lower": 0.487380886044151,
+              "upper": 0.0
+            },
+            "l1_square_saturation": {
+              "lower": 1.2056017562241903e-08,
+              "upper": 0.0
+            },
+            "l2_saturation": {
+              "lower": 0.5810382179674929,
+              "upper": 0.0
+            },
+            "nonlinear_std_cp": 0.08539506525891895,
+            "psqt_movement": {
+              "max_absolute_cp": 0.0,
+              "mean_absolute_cp": 0.0
+            },
+            "samples": 16589226,
+            "sign_accuracy": 0.7102866984694877
+          },
+          "training_seconds": null,
+          "validation_seconds": 10.546785856,
+          "training_positions_per_second": null,
+          "update_seconds": null,
+          "gpu_memory_used_bytes": 1110179840,
+          "elapsed_seconds": 566.067810351,
+          "steps": 0,
+          "total_steps": 0,
+          "lr_multiplier_first": null,
+          "lr_multiplier_last": null
+        },
+        {
+          "superbatch": 1,
+          "epochs": 0.5001830256758877,
+          "train_loss": 0.0011337871264112424,
+          "validation_loss": 0.0010240471116183627,
+          "statistics": {
+            "ft_saturation": {
+              "lower": 0.48671583298532883,
+              "upper": 0.01426858735377407
+            },
+            "l1_linear_saturation": {
+              "lower": 0.7118116139555476,
+              "upper": 0.060657770692054386
+            },
+            "l1_square_saturation": {
+              "lower": 8.037345041494602e-09,
+              "upper": 0.09996818818832577
+            },
+            "l2_saturation": {
+              "lower": 0.7175148459307263,
+              "upper": 0.001706333375649955
+            },
+            "nonlinear_std_cp": 381.43224352481684,
+            "psqt_movement": {
+              "max_absolute_cp": 297.32516115361994,
+              "mean_absolute_cp": 18.347077327231567
+            },
+            "samples": 16589226,
+            "sign_accuracy": 0.7214740965215488
+          },
+          "training_seconds": 248.939255063,
+          "validation_seconds": 9.541306702,
+          "training_positions_per_second": 629522.8928854152,
+          "update_seconds": 0.010526111101368902,
+          "gpu_memory_used_bytes": 1177288704,
+          "elapsed_seconds": 824.744062348,
+          "steps": 9565,
+          "total_steps": 9565,
+          "lr_multiplier_first": 1.0,
+          "lr_multiplier_last": 0.9985617690427855
+        },
+        {
+          "superbatch": 2,
+          "epochs": 1.0003660513517754,
+          "train_loss": 0.0009566211567016024,
+          "validation_loss": 0.000997699123979317,
+          "statistics": {
+            "ft_saturation": {
+              "lower": 0.5095414935083469,
+              "upper": 0.028282364771908285
+            },
+            "l1_linear_saturation": {
+              "lower": 0.7321664273748114,
+              "upper": 0.07587851697641991
+            },
+            "l1_square_saturation": {
+              "lower": 8.037345041494602e-09,
+              "upper": 0.1890673983222605
+            },
+            "l2_saturation": {
+              "lower": 0.7369740513360901,
+              "upper": 0.0017029049456556925
+            },
+            "nonlinear_std_cp": 387.00252239868126,
+            "psqt_movement": {
+              "max_absolute_cp": 330.384319153699,
+              "mean_absolute_cp": 22.03084144516784
+            },
+            "samples": 16589226,
+            "sign_accuracy": 0.7216451876470285
+          },
+          "training_seconds": 250.365606808,
+          "validation_seconds": 9.963810052,
+          "training_positions_per_second": 625936.4534849222,
+          "update_seconds": 0.010527348522858294,
+          "gpu_memory_used_bytes": 1210843136,
+          "elapsed_seconds": 1085.283493254,
+          "steps": 9565,
+          "total_steps": 19130,
+          "lr_multiplier_first": 0.99856146841608,
+          "lr_multiplier_last": 0.9942549803421238
+        },
+        {
+          "superbatch": 3,
+          "epochs": 1.500549077027663,
+          "train_loss": 0.0009247501721313956,
+          "validation_loss": 0.0009943892091953674,
+          "statistics": {
+            "ft_saturation": {
+              "lower": 0.5317242584179711,
+              "upper": 0.0354399499918652
+            },
+            "l1_linear_saturation": {
+              "lower": 0.7458104394583167,
+              "upper": 0.08536343206528542
+            },
+            "l1_square_saturation": {
+              "lower": 8.037345041494602e-09,
+              "upper": 0.23911531898273414
+            },
+            "l2_saturation": {
+              "lower": 0.7443148681258547,
+              "upper": 0.0019152679275090954
+            },
+            "nonlinear_std_cp": 385.64575193049427,
+            "psqt_movement": {
+              "max_absolute_cp": 350.3227630962025,
+              "mean_absolute_cp": 24.175057258450238
+            },
+            "samples": 16589226,
+            "sign_accuracy": 0.7217640347607935
+          },
+          "training_seconds": 159.139638468,
+          "validation_seconds": 10.200449856,
+          "training_positions_per_second": 984751.2631588142,
+          "update_seconds": 0.010527945977732938,
+          "gpu_memory_used_bytes": 1210843136,
+          "elapsed_seconds": 1254.867371098,
+          "steps": 9565,
+          "total_steps": 28695,
+          "lr_multiplier_first": 0.9942543808508271,
+          "lr_multiplier_last": 0.9871051033645905
+        },
+        {
+          "superbatch": 4,
+          "epochs": 2.0007321027035507,
+          "train_loss": 0.0009202424755382712,
+          "validation_loss": 0.0009921676320049002,
+          "statistics": {
+            "ft_saturation": {
+              "lower": 0.5415958863055907,
+              "upper": 0.04224698307202518
+            },
+            "l1_linear_saturation": {
+              "lower": 0.7578614376985802,
+              "upper": 0.08632012528291957
+            },
+            "l1_square_saturation": {
+              "lower": 4.018672520747301e-09,
+              "upper": 0.26950488628382463
+            },
+            "l2_saturation": {
+              "lower": 0.7426685134375769,
+              "upper": 0.0022500560002015764
+            },
+            "nonlinear_std_cp": 386.0611736447496,
+            "psqt_movement": {
+              "max_absolute_cp": 400.16052003340286,
+              "mean_absolute_cp": 25.497689910818302
+            },
+            "samples": 16589226,
+            "sign_accuracy": 0.7215625587745131
+          },
+          "training_seconds": 269.350816217,
+          "validation_seconds": 9.863906731,
+          "training_positions_per_second": 581817.2827579095,
+          "update_seconds": 0.010515853291883911,
+          "gpu_memory_used_bytes": 1210843136,
+          "elapsed_seconds": 1534.260339546,
+          "steps": 9565,
+          "total_steps": 38260,
+          "lr_multiplier_first": 0.9871042085539737,
+          "lr_multiplier_last": 0.9771544210448342
+        },
+        {
+          "superbatch": 5,
+          "epochs": 2.500915128379438,
+          "train_loss": 0.000902138772614031,
+          "validation_loss": 0.0009913118692128698,
+          "statistics": {
+            "ft_saturation": {
+              "lower": 0.5523352481764746,
+              "upper": 0.04574595948881973
+            },
+            "l1_linear_saturation": {
+              "lower": 0.760679869372246,
+              "upper": 0.08480902002299565
+            },
+            "l1_square_saturation": {
+              "lower": 8.037345041494602e-09,
+              "upper": 0.2865042608578202
+            },
+            "l2_saturation": {
+              "lower": 0.746528053433596,
+              "upper": 0.002499598609965287
+            },
+            "nonlinear_std_cp": 376.6494199888517,
+            "psqt_movement": {
+              "max_absolute_cp": 443.33388900756836,
+              "mean_absolute_cp": 26.42068420155393
+            },
+            "samples": 16589226,
+            "sign_accuracy": 0.7216851238670261
+          },
+          "training_seconds": 159.090234008,
+          "validation_seconds": 9.5681203,
+          "training_positions_per_second": 985057.0713983583,
+          "update_seconds": 0.010527166009535063,
+          "gpu_memory_used_bytes": 1210843136,
+          "elapsed_seconds": 1703.133635831,
+          "steps": 9565,
+          "total_steps": 47825,
+          "lr_multiplier_first": 0.9771532362066275,
+          "lr_multiplier_last": 0.9644617797170734
+        },
+        {
+          "superbatch": 6,
+          "epochs": 3.001098154055326,
+          "train_loss": 0.0009039463796299058,
+          "validation_loss": 0.0009894551740579737,
+          "statistics": {
+            "ft_saturation": {
+              "lower": 0.555655375456486,
+              "upper": 0.050715091426281736
+            },
+            "l1_linear_saturation": {
+              "lower": 0.7779155217970989,
+              "upper": 0.08679628573388536
+            },
+            "l1_square_saturation": {
+              "lower": 1.2056017562241903e-08,
+              "upper": 0.29208312270465986
+            },
+            "l2_saturation": {
+              "lower": 0.7424606413222654,
+              "upper": 0.0027239686318095853
+            },
+            "nonlinear_std_cp": 373.8429486449001,
+            "psqt_movement": {
+              "max_absolute_cp": 462.79717861522323,
+              "mean_absolute_cp": 27.53031381334831
+            },
+            "samples": 16589226,
+            "sign_accuracy": 0.7218171121125722
+          },
+          "training_seconds": 262.990626288,
+          "validation_seconds": 10.334191058,
+          "training_positions_per_second": 595888.0063975522,
+          "update_seconds": 0.010486332385576195,
+          "gpu_memory_used_bytes": 1210843136,
+          "elapsed_seconds": 1976.640392695,
+          "steps": 9565,
+          "total_steps": 57390,
+          "lr_multiplier_first": 0.9644603118581714,
+          "lr_multiplier_last": 0.9491022411097076
+        },
+        {
+          "superbatch": 7,
+          "epochs": 3.5012811797312136,
+          "train_loss": 0.0008890478991046607,
+          "validation_loss": 0.0009936324226550925,
+          "statistics": {
+            "ft_saturation": {
+              "lower": 0.5594506721843895,
+              "upper": 0.053624953370526446
+            },
+            "l1_linear_saturation": {
+              "lower": 0.7788115611903774,
+              "upper": 0.08907966732946633
+            },
+            "l1_square_saturation": {
+              "lower": 1.6074690082989205e-08,
+              "upper": 0.2945297950207763
+            },
+            "l2_saturation": {
+              "lower": 0.7409789529963604,
+              "upper": 0.0030331433184405347
+            },
+            "nonlinear_std_cp": 380.7064119504993,
+            "psqt_movement": {
+              "max_absolute_cp": 493.0944836356423,
+              "mean_absolute_cp": 28.256763506501173
+            },
+            "samples": 16589226,
+            "sign_accuracy": 0.7216424953175904
+          },
+          "training_seconds": 159.703766223,
+          "validation_seconds": 9.484650386,
+          "training_positions_per_second": 981272.7884023484,
+          "update_seconds": 0.010527332551480579,
+          "gpu_memory_used_bytes": 1210843136,
+          "elapsed_seconds": 2146.030541267,
+          "steps": 9565,
+          "total_steps": 66955,
+          "lr_multiplier_first": 0.949100498910733,
+          "lr_multiplier_last": 0.9311666384453526
+        },
+        {
+          "superbatch": 8,
+          "epochs": 4.0014642054071015,
+          "train_loss": 0.0008934194587511626,
+          "validation_loss": 0.0009902254402197614,
+          "statistics": {
+            "ft_saturation": {
+              "lower": 0.564818813799503,
+              "upper": 0.05450301914891931
+            },
+            "l1_linear_saturation": {
+              "lower": 0.7848354588695097,
+              "upper": 0.08243455119605941
+            },
+            "l1_square_saturation": {
+              "lower": 1.2056017562241903e-08,
+              "upper": 0.29522148491637484
+            },
+            "l2_saturation": {
+              "lower": 0.7442375325406984,
+              "upper": 0.0031509174237544296
+            },
+            "nonlinear_std_cp": 378.9612112987106,
+            "psqt_movement": {
+              "max_absolute_cp": 506.72352972897613,
+              "mean_absolute_cp": 28.731789324987993
+            },
+            "samples": 16589226,
+            "sign_accuracy": 0.7218296122135346
+          },
+          "training_seconds": 256.627320679,
+          "validation_seconds": 9.53294705,
+          "training_positions_per_second": 610663.5863452085,
+          "update_seconds": 0.010489478960052168,
+          "gpu_memory_used_bytes": 1210843136,
+          "elapsed_seconds": 2412.403773616,
+          "steps": 9565,
+          "total_steps": 76520,
+          "lr_multiplier_first": 0.9311646322093197,
+          "lr_multiplier_last": 0.9107610392714257
+        }
+      ],
+      "summary": {
+        "status": "candidate",
+        "reason": null,
+        "stopped_by": "completed",
+        "planned_superbatches": 8,
+        "completed_superbatches": 8,
+        "planned_steps": 76520,
+        "completed_steps": 76520,
+        "epochs": 4.0014642054071015,
+        "final_validation_loss": 0.0009902254402197614,
+        "selected_superbatch": 8,
+        "selected_validation_loss": 0.0009902254402197614,
+        "elapsed_seconds": 2412.641459139,
+        "quantization": {
+          "ft_saturation": 0.6203228515625,
+          "l1_linear_saturation": 0.8687066666666666,
+          "l1_square_saturation": 0.2947266666666667,
+          "l2_saturation": 0.747784375,
+          "max_absolute_cp": 88.34014892578125,
+          "mean_absolute_cp": 9.222468474556125,
+          "mean_signed_cp": 3.655079284543889,
+          "samples": 10000
+        },
+        "removal_sign": {
+          "positions": 10000,
+          "removals": 494829,
+          "terminal_removal_count": 0,
+          "reversals": {
+            "count": 1161,
+            "total": 494829,
+            "fraction": 0.002346265073388989,
+            "mean_absolute_cp": 32.714900947459086,
+            "max_absolute_cp": 493.0
+          }
+        }
+      },
+      "seed": 2,
+      "horizon": 390656,
+      "initial": "1832ceb8ede2d93a4ff851eab0ea9b62cb11d4eb05c16dbc42f55dd54382d7ea",
+      "selection": {
+        "last": 8,
+        "best": 6,
+        "patience": 6,
+        "stop": 8
+      },
+      "ratio": 1.0007784750456443,
+      "scratch_peak": 90334239255,
+      "min_free": 62746296320,
+      "checkpoints": {
+        "4": {
+          "ratio": 1.0,
+          "eligible": true,
+          "sha": "6a2b57972817410ebc936e8577664e1ac15f4a532660aa62e50f08cdc8f0593b",
+          "metrics": {
+            "checksum": "6a2b57972817410ebc936e8577664e1ac15f4a532660aa62e50f08cdc8f0593b",
+            "removal_error": {
+              "mean_absolute_cp": 2.956459935044025,
+              "max_absolute_cp": 81.33225010993385
+            },
+            "batch_error": 0.0,
+            "reversals": 1174,
+            "move_mae": {
+              "candidate": 29.565143370220508,
+              "baseline": 99.04889396783936,
+              "candidate_minus_baseline": 90.67716921067668
+            },
+            "std_ratio": 0.6727886852128587,
+            "by_phase": [
+              0.7170298975281542,
+              0.6220183203963986,
+              0.6496405909504389
+            ],
+            "by_absolute": [
+              3.512257610956048,
+              1.4168299478354107,
+              0.7800796305320852,
+              0.6640085040438688
+            ],
+            "spearman": 0.909645559077154,
+            "verdict": "散らばりの尺度を変えた"
+          },
+          "approach": {
+            "all": {
+              "n": 12127,
+              "mae": 12.877626700386216,
+              "signed": -1.254888610787804,
+              "maximum": 102.74466219815258,
+              "saturation": [
+                [
+                  0.5764935036488826,
+                  0.05824828507668838
+                ],
+                [
+                  0.0,
+                  0.30725378631704553
+                ],
+                [
+                  0.6647150985405603,
+                  0.1370000824606303
+                ],
+                [
+                  0.7440963346252164,
+                  0.0038911107446194444
+                ]
+              ]
+            },
+            "lead>=3000": {
+              "material": [
+                1.1508427457157677,
+                1.148654637387335
+              ],
+              "coefficient": [
+                59.72856012171406,
+                59.799729131085265,
+                24.991407000474826,
+                34.80833087442316
+              ],
+              "integer_interval": [
+                59.72856012171406,
+                -9.425958913616181,
+                125.313425450379
+              ],
+              "rounding": [
+                -0.07116900937120363,
+                -1.497375099776503,
+                1.1851507102144339
+              ],
+              "vs_published": [
+                9.40618764299596,
+                -14.851720310089068,
+                34.37194787252998
+              ],
+              "n": 4366,
+              "mae": 15.858012694766112,
+              "signed": 6.508213067836424,
+              "maximum": 102.53309770063925,
+              "saturation": [
+                [
+                  0.5112919792143839,
+                  0.07776443684150251
+                ],
+                [
+                  0.0,
+                  0.41427698885326647
+                ],
+                [
+                  0.5937089632004633,
+                  0.21394105970377622
+                ],
+                [
+                  0.7268595396243701,
+                  0.008861085661933119
+                ]
+              ]
+            },
+            "1500<=lead<3000": {
+              "material": [
+                0.9336508242910865,
+                0.9323359655815072
+              ],
+              "coefficient": [
+                182.3830593951807,
+                177.76613697963873,
+                52.00105512197764,
+                125.76507757148528
+              ],
+              "integer_interval": [
+                182.3830593951807,
+                67.02848430843562,
+                407.184383285951
+              ],
+              "rounding": [
+                4.616922415541978,
+                1.4838212294350188,
+                9.298725027912605
+              ],
+              "vs_published": [
+                25.222092466139145,
+                -4.295248263806407,
+                55.809964085775334
+              ],
+              "n": 1993,
+              "mae": 11.947826623666478,
+              "signed": -2.985918788433908,
+              "maximum": 58.8175132057886,
+              "saturation": [
+                [
+                  0.5673205829779228,
+                  0.054476801618163574
+                ],
+                [
+                  0.0,
+                  0.25612978758989186
+                ],
+                [
+                  0.6670011707643356,
+                  0.10493393544070738
+                ],
+                [
+                  0.7480713748118415,
+                  0.0009878324134470647
+                ]
+              ]
+            },
+            "|lead|<1500": {
+              "material": [
+                0.8478937735114387,
+                0.8449183848856262
+              ],
+              "coefficient": [
+                103.96795179520477,
+                98.69048406380792,
+                -72.85440455013652,
+                171.54488908923037
+              ],
+              "integer_interval": [
+                103.96795179520477,
+                -75.59103694522503,
+                191.6941293207662
+              ],
+              "rounding": [
+                5.277467731396854,
+                1.3216182739996414,
+                9.755004297462559
+              ],
+              "vs_published": [
+                -15.74553327622101,
+                -41.81026480375665,
+                11.657152924589198
+              ],
+              "n": 2000,
+              "mae": 10.61597425518252,
+              "signed": -7.041668939037737,
+              "maximum": 91.33586536754274,
+              "saturation": [
+                [
+                  0.6350146484375,
+                  0.043009765625
+                ],
+                [
+                  0.0,
+                  0.23273333333332766
+                ],
+                [
+                  0.7272666666666617,
+                  0.0806999999999988
+                ],
+                [
+                  0.757484375,
+                  0.000203125
+                ]
+              ]
+            }
+          }
+        },
+        "6": {
+          "ratio": 1.0,
+          "eligible": true,
+          "sha": "58cef4dfc12a9788924e83ba8e35d62a0988914c4e21d94411d9470af9607070",
+          "metrics": {
+            "checksum": "58cef4dfc12a9788924e83ba8e35d62a0988914c4e21d94411d9470af9607070",
+            "removal_error": {
+              "mean_absolute_cp": 2.946432511031808,
+              "max_absolute_cp": 84.65040893646801
+            },
+            "batch_error": 0.0,
+            "reversals": 1007,
+            "move_mae": {
+              "candidate": 57.15775971640799,
+              "baseline": 99.04889396783936,
+              "candidate_minus_baseline": 89.99685156896813
+            },
+            "std_ratio": 0.6724787378205522,
+            "by_phase": [
+              0.7155433095126857,
+              0.6236294480652702,
+              0.6482403276107246
+            ],
+            "by_absolute": [
+              3.4800297034253918,
+              1.4029883989475798,
+              0.7777119921075277,
+              0.6639066096709285
+            ],
+            "spearman": 0.9112662753418349,
+            "verdict": "散らばりの尺度を変えた"
+          },
+          "approach": {
+            "all": {
+              "n": 12127,
+              "mae": 10.842396884487544,
+              "signed": 2.3973736475181786,
+              "maximum": 92.7185391512794,
+              "saturation": [
+                [
+                  0.5887986582110167,
+                  0.06789440659272697
+                ],
+                [
+                  0.0,
+                  0.3427283472142361
+                ],
+                [
+                  0.680492564800418,
+                  0.1410076688381366
+                ],
+                [
+                  0.7494717366207636,
+                  0.004622948791951843
+                ]
+              ]
+            },
+            "lead>=3000": {
+              "material": [
+                1.1537717003357153,
+                1.1511419410588668
+              ],
+              "coefficient": [
+                43.56727213098748,
+                45.68774058364976,
+                26.39376654085117,
+                19.293973582273832
+              ],
+              "integer_interval": [
+                43.56727213098748,
+                -23.642629885914197,
+                106.77631703004174
+              ],
+              "rounding": [
+                -2.12046845266228,
+                -4.0944688403891965,
+                -0.39723067446168586
+              ],
+              "vs_published": [
+                -6.755100347730618,
+                -32.345401286606446,
+                19.64113217187006
+              ],
+              "n": 4366,
+              "mae": 14.864843691571476,
+              "signed": 4.888232905539432,
+              "maximum": 92.7185391512794,
+              "saturation": [
+                [
+                  0.5274345618128722,
+                  0.0915535172354558
+                ],
+                [
+                  0.0,
+                  0.4535196213162321
+                ],
+                [
+                  0.6038631852190923,
+                  0.21516262024737234
+                ],
+                [
+                  0.7356562070545122,
+                  0.010686268896014659
+                ]
+              ]
+            },
+            "1500<=lead<3000": {
+              "material": [
+                0.928567226586689,
+                0.9285466799025874
+              ],
+              "coefficient": [
+                162.67637068312004,
+                164.57965913536532,
+                54.34097909300662,
+                110.23868140687736
+              ],
+              "integer_interval": [
+                162.67637068312004,
+                52.783146405633566,
+                380.01286344959965
+              ],
+              "rounding": [
+                -1.9032884522452775,
+                -4.216458344608774,
+                0.6199218568810183
+              ],
+              "vs_published": [
+                5.515403754078477,
+                -22.289789090030812,
+                32.52897205367928
+              ],
+              "n": 1993,
+              "mae": 10.051085854894746,
+              "signed": -0.005153857916049943,
+              "maximum": 69.3904377330432,
+              "saturation": [
+                [
+                  0.5808042994229804,
+                  0.06271559834420472
+                ],
+                [
+                  0.0,
+                  0.29205552768020937
+                ],
+                [
+                  0.6781067068071523,
+                  0.11172436862351359
+                ],
+                [
+                  0.7549234821876568,
+                  0.0010505519317611641
+                ]
+              ]
+            },
+            "|lead|<1500": {
+              "material": [
+                0.8469169701231575,
+                0.8445396251515387
+              ],
+              "coefficient": [
+                89.37045302226312,
+                94.19992831794333,
+                -71.01511178850971,
+                165.2150371994059
+              ],
+              "integer_interval": [
+                89.37045302226312,
+                -92.77293211690804,
+                176.07344720659137
+              ],
+              "rounding": [
+                -4.829475295680211,
+                -7.992431447709909,
+                -1.437342575506038
+              ],
+              "vs_published": [
+                -30.34303204916266,
+                -61.83407805371579,
+                3.354275023325125
+              ],
+              "n": 2000,
+              "mae": 7.868185156261383,
+              "signed": 1.2153568499603258,
+              "maximum": 50.790787436745404,
+              "saturation": [
+                [
+                  0.6435068359375,
+                  0.049650390625
+                ],
+                [
+                  0.0,
+                  0.2648666666666609
+                ],
+                [
+                  0.7495999999999937,
+                  0.0856333333333321
+                ],
+                [
+                  0.75921875,
+                  0.00021875
+                ]
+              ]
+            }
+          }
+        },
+        "8": {
+          "ratio": 1.0007784750456443,
+          "eligible": true,
+          "sha": "3269ccac709370a4f4cc2d8b6aa33446e4deacb14cb9bf8d787e325986082d96",
+          "metrics": {
+            "checksum": "3269ccac709370a4f4cc2d8b6aa33446e4deacb14cb9bf8d787e325986082d96",
+            "removal_error": {
+              "mean_absolute_cp": 3.1461942670174845,
+              "max_absolute_cp": 161.05284724672356
+            },
+            "batch_error": 0.0,
+            "reversals": 1195,
+            "move_mae": {
+              "candidate": 35.752136851802184,
+              "baseline": 99.04889396783936,
+              "candidate_minus_baseline": 94.81882528539944
+            },
+            "std_ratio": 0.6714980792060363,
+            "by_phase": [
+              0.714697083751414,
+              0.6221974951495012,
+              0.6484186335183469
+            ],
+            "by_absolute": [
+              3.511870614909171,
+              1.4042663266619313,
+              0.7808100457457244,
+              0.662677107170623
+            ],
+            "spearman": 0.9103508209862793,
+            "verdict": "散らばりの尺度を変えた"
+          },
+          "approach": {
+            "all": {
+              "n": 12127,
+              "mae": 13.037186395932075,
+              "signed": -0.722063368083688,
+              "maximum": 113.49490633877849,
+              "saturation": [
+                [
+                  0.5945965098540447,
+                  0.07204304573472417
+                ],
+                [
+                  0.0,
+                  0.35262362222041166
+                ],
+                [
+                  0.6827519859268265,
+                  0.13904510596190928
+                ],
+                [
+                  0.7551615197493197,
+                  0.007947142739341963
+                ]
+              ]
+            },
+            "lead>=3000": {
+              "material": [
+                1.1493217279925088,
+                1.1503804702737048
+              ],
+              "coefficient": [
+                48.547819714232155,
+                49.0425705685133,
+                28.3587085162599,
+                20.6838520129396
+              ],
+              "integer_interval": [
+                48.547819714232155,
+                -19.257034802203847,
+                111.34845982715214
+              ],
+              "rounding": [
+                -0.4947508542811434,
+                -1.941061556162535,
+                1.0573305244023568
+              ],
+              "vs_published": [
+                -1.7745527644859465,
+                -23.918278450077615,
+                21.189579800472714
+              ],
+              "n": 4366,
+              "mae": 17.144755177796977,
+              "signed": -10.841345810281283,
+              "maximum": 113.49490633877849,
+              "saturation": [
+                [
+                  0.5329235319800733,
+                  0.0986408647789739
+                ],
+                [
+                  0.0,
+                  0.46689570926859303
+                ],
+                [
+                  0.6099404489234782,
+                  0.2114979386165866
+                ],
+                [
+                  0.7478956710948237,
+                  0.018538135593220338
+                ]
+              ]
+            },
+            "1500<=lead<3000": {
+              "material": [
+                0.9232463242885331,
+                0.9280882801250577
+              ],
+              "coefficient": [
+                181.3085391318795,
+                183.85833630448016,
+                56.62641624411151,
+                127.23192087079246
+              ],
+              "integer_interval": [
+                181.3085391318795,
+                58.664980102826796,
+                402.1520001353819
+              ],
+              "rounding": [
+                -2.5497971726006483,
+                -6.910211364029168,
+                2.156178904882349
+              ],
+              "vs_published": [
+                24.14757220283795,
+                -12.486859795436244,
+                57.380737282205
+              ],
+              "n": 1993,
+              "mae": 12.29166436247577,
+              "signed": 4.933765932269937,
+              "maximum": 89.15328147194623,
+              "saturation": [
+                [
+                  0.5864647359508279,
+                  0.06680020697441044
+                ],
+                [
+                  0.0,
+                  0.3008529854490681
+                ],
+                [
+                  0.6774376986118014,
+                  0.10901488543234464
+                ],
+                [
+                  0.7578399397892625,
+                  0.0018659056698444557
+                ]
+              ]
+            },
+            "|lead|<1500": {
+              "material": [
+                0.8407648912458324,
+                0.8396195045782623
+              ],
+              "coefficient": [
+                113.52747775230505,
+                115.79919084665781,
+                -70.2569172626538,
+                186.0561115534142
+              ],
+              "integer_interval": [
+                113.52747775230505,
+                -57.455538932073466,
+                198.95557438671824
+              ],
+              "rounding": [
+                -2.271713094352762,
+                -6.259945394566424,
+                1.0321818355501362
+              ],
+              "vs_published": [
+                -6.186007319120733,
+                -45.219568474275405,
+                35.85970328723479
+              ],
+              "n": 2000,
+              "mae": 9.419054457566963,
+              "signed": 5.998670827930642,
+              "maximum": 54.05831354314637,
+              "saturation": [
+                [
+                  0.6496298828125,
+                  0.05126953125
+                ],
+                [
+                  0.0,
+                  0.27156666666666124
+                ],
+                [
+                  0.7501999999999944,
+                  0.08519999999999878
+                ],
+                [
+                  0.760421875,
+                  0.000390625
+                ]
+              ]
+            }
+          }
+        }
+      }
+    },
+    "fast2": {
+      "device": "NVIDIA GeForce RTX 3060 Ti",
+      "preprocessing_seconds": 560.471806824,
+      "rows": [
+        {
+          "superbatch": 0,
+          "epochs": 0.0,
+          "train_loss": null,
+          "validation_loss": 0.0058068829826490856,
+          "statistics": {
+            "ft_saturation": {
+              "lower": 0.5032559871473584,
+              "upper": 0.0
+            },
+            "l1_linear_saturation": {
+              "lower": 0.487380886044151,
+              "upper": 0.0
+            },
+            "l1_square_saturation": {
+              "lower": 1.2056017562241903e-08,
+              "upper": 0.0
+            },
+            "l2_saturation": {
+              "lower": 0.5810382179674929,
+              "upper": 0.0
+            },
+            "nonlinear_std_cp": 0.08539506525891895,
+            "psqt_movement": {
+              "max_absolute_cp": 0.0,
+              "mean_absolute_cp": 0.0
+            },
+            "samples": 16589226,
+            "sign_accuracy": 0.7102866984694877
+          },
+          "training_seconds": null,
+          "validation_seconds": 9.566313694,
+          "training_positions_per_second": null,
+          "update_seconds": null,
+          "gpu_memory_used_bytes": 1110179840,
+          "elapsed_seconds": 570.050490659,
+          "steps": 0,
+          "total_steps": 0,
+          "lr_multiplier_first": null,
+          "lr_multiplier_last": null
+        },
+        {
+          "superbatch": 1,
+          "epochs": 0.5001830256758877,
+          "train_loss": 0.0011341536438518862,
+          "validation_loss": 0.0010248797407362562,
+          "statistics": {
+            "ft_saturation": {
+              "lower": 0.48937410526924974,
+              "upper": 0.013781892517920969
+            },
+            "l1_linear_saturation": {
+              "lower": 0.7049580733905246,
+              "upper": 0.04843380878649794
+            },
+            "l1_square_saturation": {
+              "lower": 4.018672520747301e-09,
+              "upper": 0.0682243965651763
+            },
+            "l2_saturation": {
+              "lower": 0.6975542966862951,
+              "upper": 0.002484087789870365
+            },
+            "nonlinear_std_cp": 383.275024957845,
+            "psqt_movement": {
+              "max_absolute_cp": 293.27677145871246,
+              "mean_absolute_cp": 18.25431991625296
+            },
+            "samples": 16589226,
+            "sign_accuracy": 0.7214483270826418
+          },
+          "training_seconds": 248.472483761,
+          "validation_seconds": 9.555254445,
+          "training_positions_per_second": 630705.4915213011,
+          "update_seconds": 0.010519649220161015,
+          "gpu_memory_used_bytes": 1177288704,
+          "elapsed_seconds": 828.274478837,
+          "steps": 9565,
+          "total_steps": 9565,
+          "lr_multiplier_first": 1.0,
+          "lr_multiplier_last": 0.9629750357785117
+        },
+        {
+          "superbatch": 2,
+          "epochs": 1.0003660513517754,
+          "train_loss": 0.00095186014479734,
+          "validation_loss": 0.0009904028808929307,
+          "statistics": {
+            "ft_saturation": {
+              "lower": 0.5031738594129558,
+              "upper": 0.024840310064985854
+            },
+            "l1_linear_saturation": {
+              "lower": 0.7347175530270872,
+              "upper": 0.05375970323550156
+            },
+            "l1_square_saturation": {
+              "lower": 0.0,
+              "upper": 0.09319890713004533
+            },
+            "l2_saturation": {
+              "lower": 0.7006028585209461,
+              "upper": 0.002219863211219137
+            },
+            "nonlinear_std_cp": 389.2225725000355,
+            "psqt_movement": {
+              "max_absolute_cp": 327.02092937989664,
+              "mean_absolute_cp": 21.3907568140012
+            },
+            "samples": 16589226,
+            "sign_accuracy": 0.7217476243718379
+          },
+          "training_seconds": 248.147673416,
+          "validation_seconds": 9.831783704,
+          "training_positions_per_second": 631531.0469878276,
+          "update_seconds": 0.010508883719536493,
+          "gpu_memory_used_bytes": 1210843136,
+          "elapsed_seconds": 1086.461692816,
+          "steps": 9565,
+          "total_steps": 19130,
+          "lr_multiplier_first": 0.962967392566741,
+          "lr_multiplier_last": 0.8575215722711085
+        },
+        {
+          "superbatch": 3,
+          "epochs": 1.500549077027663,
+          "train_loss": 0.0009102455307593359,
+          "validation_loss": 0.0009759466604008818,
+          "statistics": {
+            "ft_saturation": {
+              "lower": 0.5117254435621725,
+              "upper": 0.028458957643842153
+            },
+            "l1_linear_saturation": {
+              "lower": 0.7403345601134937,
+              "upper": 0.04501426005850625
+            },
+            "l1_square_saturation": {
+              "lower": 8.037345041494602e-09,
+              "upper": 0.1042806457637023
+            },
+            "l2_saturation": {
+              "lower": 0.7021769656402294,
+              "upper": 0.0023272258151163894
+            },
+            "nonlinear_std_cp": 393.53554062031753,
+            "psqt_movement": {
+              "max_absolute_cp": 333.2639883431521,
+              "mean_absolute_cp": 22.501973816689528
+            },
+            "samples": 16589226,
+            "sign_accuracy": 0.7217761502432648
+          },
+          "training_seconds": 158.930350097,
+          "validation_seconds": 9.66809312,
+          "training_positions_per_second": 986048.0386808016,
+          "update_seconds": 0.01054453277687601,
+          "gpu_memory_used_bytes": 1210843136,
+          "elapsed_seconds": 1255.267096729,
+          "steps": 9565,
+          "total_steps": 28695,
+          "lr_multiplier_first": 0.8575074490472554,
+          "lr_multiplier_last": 0.6996939429487473
+        },
+        {
+          "superbatch": 4,
+          "epochs": 2.0007321027035507,
+          "train_loss": 0.0008930967624978512,
+          "validation_loss": 0.0009616855836618947,
+          "statistics": {
+            "ft_saturation": {
+              "lower": 0.5054504371212452,
+              "upper": 0.030589030603168286
+            },
+            "l1_linear_saturation": {
+              "lower": 0.7390381122462656,
+              "upper": 0.04641840031194543
+            },
+            "l1_square_saturation": {
+              "lower": 1.2056017562241903e-08,
+              "upper": 0.1230962513461046
+            },
+            "l2_saturation": {
+              "lower": 0.7050616748936931,
+              "upper": 0.002363936388593416
+            },
+            "nonlinear_std_cp": 394.12044132090983,
+            "psqt_movement": {
+              "max_absolute_cp": 328.96275665543294,
+              "mean_absolute_cp": 22.699185686176154
+            },
+            "samples": 16589226,
+            "sign_accuracy": 0.7218527534260853
+          },
+          "training_seconds": 249.00115136,
+          "validation_seconds": 10.352433544,
+          "training_positions_per_second": 629366.407119251,
+          "update_seconds": 0.010502608060861725,
+          "gpu_memory_used_bytes": 1210843136,
+          "elapsed_seconds": 1514.830668472,
+          "steps": 9565,
+          "total_steps": 38260,
+          "lr_multiplier_first": 0.6996754898456162,
+          "lr_multiplier_last": 0.5135199736647352
+        },
+        {
+          "superbatch": 5,
+          "epochs": 2.500915128379438,
+          "train_loss": 0.0008597289468252525,
+          "validation_loss": 0.000950127566783345,
+          "statistics": {
+            "ft_saturation": {
+              "lower": 0.49844312674589974,
+              "upper": 0.030020947759068144
+            },
+            "l1_linear_saturation": {
+              "lower": 0.741457851419148,
+              "upper": 0.04573265805167764
+            },
+            "l1_square_saturation": {
+              "lower": 0.0,
+              "upper": 0.12778771394558533
+            },
+            "l2_saturation": {
+              "lower": 0.7095929064894287,
+              "upper": 0.0025153467829059657
+            },
+            "nonlinear_std_cp": 389.8990762640485,
+            "psqt_movement": {
+              "max_absolute_cp": 330.2476472854614,
+              "mean_absolute_cp": 22.479106418334673
+            },
+            "samples": 16589226,
+            "sign_accuracy": 0.7218660868671118
+          },
+          "training_seconds": 160.720116349,
+          "validation_seconds": 9.522607282,
+          "training_positions_per_second": 975067.4872565514,
+          "update_seconds": 0.010542285277789885,
+          "gpu_memory_used_bytes": 1210843136,
+          "elapsed_seconds": 1685.275850916,
+          "steps": 9565,
+          "total_steps": 47825,
+          "lr_multiplier_first": 0.5135,
+          "lr_multiplier_last": 0.32734296357132914
+        },
+        {
+          "superbatch": 6,
+          "epochs": 3.001098154055326,
+          "train_loss": 0.0008474248988423974,
+          "validation_loss": 0.0009398410617626032,
+          "statistics": {
+            "ft_saturation": {
+              "lower": 0.4882097954909108,
+              "upper": 0.029187341959737906
+            },
+            "l1_linear_saturation": {
+              "lower": 0.7367813664121521,
+              "upper": 0.04862369106310325
+            },
+            "l1_square_saturation": {
+              "lower": 8.037345041494602e-09,
+              "upper": 0.12420444449909838
+            },
+            "l2_saturation": {
+              "lower": 0.7093064931872047,
+              "upper": 0.0026132397617586256
+            },
+            "nonlinear_std_cp": 393.8075011400883,
+            "psqt_movement": {
+              "max_absolute_cp": 331.014139435508,
+              "mean_absolute_cp": 22.26164009502008
+            },
+            "samples": 16589226,
+            "sign_accuracy": 0.7220230753145827
+          },
+          "training_seconds": 255.003766946,
+          "validation_seconds": 9.59599523,
+          "training_positions_per_second": 614551.5490882368,
+          "update_seconds": 0.010503215377117688,
+          "gpu_memory_used_bytes": 1210843136,
+          "elapsed_seconds": 1950.086238536,
+          "steps": 9565,
+          "total_steps": 57390,
+          "lr_multiplier_first": 0.32732451015438385,
+          "lr_multiplier_last": 0.16950667475645043
+        },
+        {
+          "superbatch": 7,
+          "epochs": 3.5012811797312136,
+          "train_loss": 0.0008224666017512005,
+          "validation_loss": 0.0009366704717735999,
+          "statistics": {
+            "ft_saturation": {
+              "lower": 0.48486081900856165,
+              "upper": 0.028348226419100266
+            },
+            "l1_linear_saturation": {
+              "lower": 0.732639159898117,
+              "upper": 0.04919599021678287
+            },
+            "l1_square_saturation": {
+              "lower": 1.2056017562241903e-08,
+              "upper": 0.12265583698721086
+            },
+            "l2_saturation": {
+              "lower": 0.7091286066480739,
+              "upper": 0.0026772666337778507
+            },
+            "nonlinear_std_cp": 395.88886668555347,
+            "psqt_movement": {
+              "max_absolute_cp": 335.4447374560616,
+              "mean_absolute_cp": 22.052105551608587
+            },
+            "samples": 16589226,
+            "sign_accuracy": 0.7220686526057839
+          },
+          "training_seconds": 158.78478719,
+          "validation_seconds": 9.497924711,
+          "training_positions_per_second": 986951.9793006311,
+          "update_seconds": 0.010535102202240458,
+          "gpu_memory_used_bytes": 1210843136,
+          "elapsed_seconds": 2118.580858713,
+          "steps": 9565,
+          "total_steps": 66955,
+          "lr_multiplier_first": 0.16949255095274465,
+          "lr_multiplier_last": 0.06404025140264381
+        },
+        {
+          "superbatch": 8,
+          "epochs": 4.0014642054071015,
+          "train_loss": 0.0008191068042236489,
+          "validation_loss": 0.0009344287880067315,
+          "statistics": {
+            "ft_saturation": {
+              "lower": 0.4820484456250023,
+              "upper": 0.027996461613474313
+            },
+            "l1_linear_saturation": {
+              "lower": 0.7287266807987305,
+              "upper": 0.04694260801156928
+            },
+            "l1_square_saturation": {
+              "lower": 8.037345041494602e-09,
+              "upper": 0.11819466843520407
+            },
+            "l2_saturation": {
+              "lower": 0.7084492952685074,
+              "upper": 0.0027125681602022905
+            },
+            "nonlinear_std_cp": 396.88316772350174,
+            "psqt_movement": {
+              "max_absolute_cp": 333.11130705746734,
+              "mean_absolute_cp": 21.95465642774583
+            },
+            "samples": 16589226,
+            "sign_accuracy": 0.7220263445717574
+          },
+          "training_seconds": 251.523893128,
+          "validation_seconds": 10.306432318,
+          "training_positions_per_second": 623053.9693509319,
+          "update_seconds": 0.010505010074928595,
+          "gpu_memory_used_bytes": 1225129984,
+          "elapsed_seconds": 2380.597274907,
+          "steps": 9565,
+          "total_steps": 76520,
+          "lr_multiplier_first": 0.064032607433259,
+          "lr_multiplier_last": 0.02700000041001774
+        }
+      ],
+      "summary": {
+        "status": "candidate",
+        "reason": null,
+        "stopped_by": "completed",
+        "planned_superbatches": 8,
+        "completed_superbatches": 8,
+        "planned_steps": 76520,
+        "completed_steps": 76520,
+        "epochs": 4.0014642054071015,
+        "final_validation_loss": 0.0009344287880067315,
+        "selected_superbatch": 8,
+        "selected_validation_loss": 0.0009344287880067315,
+        "elapsed_seconds": 2380.84670426,
+        "quantization": {
+          "ft_saturation": 0.5111177734375,
+          "l1_linear_saturation": 0.77796,
+          "l1_square_saturation": 0.11920666666666667,
+          "l2_saturation": 0.711515625,
+          "max_absolute_cp": 116.01336531205607,
+          "mean_absolute_cp": 12.373290035820036,
+          "mean_signed_cp": 9.344543145110404,
+          "samples": 10000
+        },
+        "removal_sign": {
+          "positions": 10000,
+          "removals": 494829,
+          "terminal_removal_count": 0,
+          "reversals": {
+            "count": 1022,
+            "total": 494829,
+            "fraction": 0.0020653599526301004,
+            "mean_absolute_cp": 36.96477495107632,
+            "max_absolute_cp": 496.0
+          }
+        }
+      },
+      "seed": 2,
+      "horizon": 76520,
+      "initial": "1832ceb8ede2d93a4ff851eab0ea9b62cb11d4eb05c16dbc42f55dd54382d7ea",
+      "selection": {
+        "last": 8,
+        "best": 8,
+        "patience": 8,
+        "stop": null
+      },
+      "ratio": 1.0,
+      "scratch_peak": 90334239255,
+      "min_free": 62181019648,
+      "checkpoints": {
+        "4": {
+          "ratio": 1.0,
+          "eligible": true,
+          "sha": "b4aeda7218773e44238f31e77fdd716447b5786001db0bbf569af1b2878d9fd6",
+          "metrics": {
+            "checksum": "b4aeda7218773e44238f31e77fdd716447b5786001db0bbf569af1b2878d9fd6",
+            "removal_error": {
+              "mean_absolute_cp": 3.5360374474230256,
+              "max_absolute_cp": 73.15593965290736
+            },
+            "batch_error": 0.0,
+            "reversals": 1156,
+            "move_mae": {
+              "candidate": 67.044905955199,
+              "baseline": 99.04889396783936,
+              "candidate_minus_baseline": 93.33815315367842
+            },
+            "std_ratio": 0.675245291119278,
+            "by_phase": [
+              0.7212667280758506,
+              0.6229819916651929,
+              0.6479267700973613
+            ],
+            "by_absolute": [
+              3.530749764762259,
+              1.418860198109125,
+              0.7823054745524064,
+              0.6664930917939519
+            ],
+            "spearman": 0.9097332968678659,
+            "verdict": "散らばりの尺度を変えた"
+          },
+          "approach": {
+            "all": {
+              "n": 12127,
+              "mae": 13.126675185797517,
+              "signed": 4.7972781505825735,
+              "maximum": 118.07498168945312,
+              "saturation": [
+                [
+                  0.5494810456522635,
+                  0.04505635668343366
+                ],
+                [
+                  0.0,
+                  0.20110497237569044
+                ],
+                [
+                  0.6525054286579238,
+                  0.10840273769275473
+                ],
+                [
+                  0.7151758472829224,
+                  0.006702502679970314
+                ]
+              ]
+            },
+            "lead>=3000": {
+              "material": [
+                1.1531404151993205,
+                1.1518105529635083
+              ],
+              "coefficient": [
+                59.62065207420366,
+                62.0968081502427,
+                23.421328419083938,
+                38.67547348857045
+              ],
+              "integer_interval": [
+                59.62065207420366,
+                -8.020610930691008,
+                123.1526591940054
+              ],
+              "rounding": [
+                -2.4761560760390395,
+                -4.186059569105677,
+                -0.7194299771728383
+              ],
+              "vs_published": [
+                9.29827959548556,
+                -12.652280238120536,
+                32.52889132616736
+              ],
+              "n": 4366,
+              "mae": 15.598704769417543,
+              "signed": 5.884482052069036,
+              "maximum": 79.99608265269853,
+              "saturation": [
+                [
+                  0.482364614349519,
+                  0.06194752419262483
+                ],
+                [
+                  0.0,
+                  0.3516567414872554
+                ],
+                [
+                  0.5953733394411133,
+                  0.19468621163536773
+                ],
+                [
+                  0.707290712322492,
+                  0.015510478699038021
+                ]
+              ]
+            },
+            "1500<=lead<3000": {
+              "material": [
+                0.9314782337260459,
+                0.9313467912078665
+              ],
+              "coefficient": [
+                179.01858432119795,
+                180.1657367605837,
+                52.86391096599232,
+                127.3018202975346
+              ],
+              "integer_interval": [
+                179.01858432119795,
+                62.60984686505857,
+                394.5610394023143
+              ],
+              "rounding": [
+                -1.1471524393857635,
+                -5.267235509215153,
+                1.7138927541834528
+              ],
+              "vs_published": [
+                21.857617392156385,
+                -11.032865899168224,
+                51.93736562095124
+              ],
+              "n": 1993,
+              "mae": 12.784089456828893,
+              "signed": 1.4157381185851037,
+              "maximum": 118.07498168945312,
+              "saturation": [
+                [
+                  0.5393555177496236,
+                  0.04143506177872554
+                ],
+                [
+                  0.0,
+                  0.13935440709148433
+                ],
+                [
+                  0.6544238166917518,
+                  0.07231978591737742
+                ],
+                [
+                  0.7222622930255895,
+                  0.0006899147014550928
+                ]
+              ]
+            },
+            "|lead|<1500": {
+              "material": [
+                0.8402254481014139,
+                0.8403096758186371
+              ],
+              "coefficient": [
+                116.25271352621412,
+                122.66962899473161,
+                -73.63683658867825,
+                196.30646481910088
+              ],
+              "integer_interval": [
+                116.25271352621412,
+                -60.7854920051767,
+                207.66922572127189
+              ],
+              "rounding": [
+                -6.416915468517487,
+                -12.281077627700524,
+                -1.6276951498616161
+              ],
+              "vs_published": [
+                -3.4607715452116565,
+                -27.565736200821725,
+                20.92986201709126
+              ],
+              "n": 2000,
+              "mae": 11.21609882278876,
+              "signed": 5.4424514038129495,
+              "maximum": 103.60602777654469,
+              "saturation": [
+                [
+                  0.6099921875,
+                  0.0320537109375
+                ],
+                [
+                  0.0,
+                  0.09036666666666535
+                ],
+                [
+                  0.7042333333333313,
+                  0.04446666666666665
+                ],
+                [
+                  0.7196875,
+                  7.8125e-05
+                ]
+              ]
+            }
+          }
+        },
+        "8": {
+          "ratio": 1.0,
+          "eligible": true,
+          "sha": "173df05ad2f8740acdef5be0924b2e007d170b6bf8643c82ff1a36b5c7f5c257",
+          "metrics": {
+            "checksum": "173df05ad2f8740acdef5be0924b2e007d170b6bf8643c82ff1a36b5c7f5c257",
+            "removal_error": {
+              "mean_absolute_cp": 3.772206444196704,
+              "max_absolute_cp": 83.59315699090394
+            },
+            "batch_error": 0.0,
+            "reversals": 1133,
+            "move_mae": {
+              "candidate": 45.55091712629873,
+              "baseline": 99.04889396783936,
+              "candidate_minus_baseline": 87.52712898072461
+            },
+            "std_ratio": 0.6756703859347133,
+            "by_phase": [
+              0.721003238587387,
+              0.6241052002845628,
+              0.6497110480656155
+            ],
+            "by_absolute": [
+              3.5220817804977873,
+              1.4174766663849987,
+              0.7816491302842088,
+              0.6669881486570529
+            ],
+            "spearman": 0.9098014553835124,
+            "verdict": "散らばりの尺度を変えた"
+          },
+          "approach": {
+            "all": {
+              "n": 12127,
+              "mae": 13.542815465467344,
+              "signed": 4.9791217528441,
+              "maximum": 100.4416254216975,
+              "saturation": [
+                [
+                  0.5283951229694072,
+                  0.042509740661334214
+                ],
+                [
+                  0.0,
+                  0.19710288337319187
+                ],
+                [
+                  0.6409444490256944,
+                  0.11071163519419912
+                ],
+                [
+                  0.7225174198070421,
+                  0.008702172837470108
+                ]
+              ]
+            },
+            "lead>=3000": {
+              "material": [
+                1.1544887255007008,
+                1.1557140215814967
+              ],
+              "coefficient": [
+                52.642431051761015,
+                50.098108489369515,
+                23.885402852733883,
+                26.21270284827519
+              ],
+              "integer_interval": [
+                52.642431051761015,
+                -12.479373147792149,
+                114.44476333302838
+              ],
+              "rounding": [
+                2.5443225623915,
+                0.7140827533390958,
+                4.480348211668073
+              ],
+              "vs_published": [
+                2.320058573042914,
+                -18.575038073667844,
+                24.425385470526063
+              ],
+              "n": 4366,
+              "mae": 15.45780866824122,
+              "signed": 2.135132329673649,
+              "maximum": 93.430419921875,
+              "saturation": [
+                [
+                  0.4658739943598259,
+                  0.05962086291800275
+                ],
+                [
+                  0.0,
+                  0.33681478088258504
+                ],
+                [
+                  0.5895556573522465,
+                  0.1971140632157617
+                ],
+                [
+                  0.7152141548327989,
+                  0.02015574896930829
+                ]
+              ]
+            },
+            "1500<=lead<3000": {
+              "material": [
+                0.930385386061561,
+                0.9343993287108562
+              ],
+              "coefficient": [
+                167.04004764267665,
+                170.46807691623215,
+                53.62058488948338,
+                116.84748784857214
+              ],
+              "integer_interval": [
+                167.04004764267665,
+                49.7947961466341,
+                379.44130780743444
+              ],
+              "rounding": [
+                -3.428029273555495,
+                -7.661709732063416,
+                0.7479379621590311
+              ],
+              "vs_published": [
+                9.87908071363509,
+                -27.20258521189192,
+                43.991199864003754
+              ],
+              "n": 1993,
+              "mae": 14.916906208668616,
+              "signed": 7.778232354325748,
+              "maximum": 73.56766579367877,
+              "saturation": [
+                [
+                  0.5179485621550427,
+                  0.037980588309081784
+                ],
+                [
+                  0.0,
+                  0.13928750627194894
+                ],
+                [
+                  0.6363605954172906,
+                  0.0765345375480847
+                ],
+                [
+                  0.7295847967887606,
+                  0.0009251128951329653
+                ]
+              ]
+            },
+            "|lead|<1500": {
+              "material": [
+                0.8430081347342028,
+                0.8388200061104918
+              ],
+              "coefficient": [
+                116.28570140438947,
+                124.3456421783044,
+                -72.95447988306154,
+                197.30012512571102
+              ],
+              "integer_interval": [
+                116.28570140438947,
+                -58.0167745443721,
+                204.12113539715565
+              ],
+              "rounding": [
+                -8.059940773914931,
+                -14.618671436792544,
+                -2.412088426333934
+              ],
+              "vs_published": [
+                -3.4277836670363087,
+                -28.947514708468333,
+                19.74964378676073
+              ],
+              "n": 2000,
+              "mae": 11.796178649582655,
+              "signed": 6.518340793875151,
+              "maximum": 64.55242087624288,
+              "saturation": [
+                [
+                  0.5852841796875,
+                  0.029580078125
+                ],
+                [
+                  0.0,
+                  0.09469999999999855
+                ],
+                [
+                  0.6902000000000003,
+                  0.0463999999999999
+                ],
+                [
+                  0.726515625,
+                  0.00028125
+                ]
+              ]
+            }
+          }
+        }
+      }
+    }
+  }
+}
