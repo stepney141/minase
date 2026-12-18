@@ -189,6 +189,7 @@
 | デスクトップアプリの棋譜編集・検討・解析・対局操作の充実（トラック3） | [plans/desktop-app-study-and-play.md](plans/desktop-app-study-and-play.md) | 起案 | |
 | デスクトップアプリのエンジン管理・連続対局・カスタマイズ（トラック4） | [plans/desktop-app-engines-and-customization.md](plans/desktop-app-engines-and-customization.md) | 起案 | |
 | デスクトップアプリの定跡と外部棋譜連携（トラック5） | [plans/desktop-app-book-and-interchange.md](plans/desktop-app-book-and-interchange.md) | 起案 | |
+| 通常対局でv2.6.0の時間配分を使う効果を測る | [plans/direct-screlu-time-allocation.md](plans/direct-screlu-time-allocation.md) | 起案 | |
 
 ## 現在地
 
@@ -284,6 +285,7 @@ NNUEの世代反復は2026年11月25日に中断して閉じたので、2回目�
 
 ### 探索
 
+- [通常対局での持ち時間の配分](plans/direct-screlu-time-allocation.md)は起案の段階にある。未成の龍馬の補正量を全升でそろえた重みとv2.6.0の探索係数を使い、時間配分もv2.6.0に合わせると強くなるかを調べる。評価関数と探索係数を変更した分析ブランチのコミット`cf538a5f`を前提に、まず既定値に依存するテストを点検する。
 - [棋力向上の段階計画](plans/strength-stages.md)は、段階11（並列度、終盤処理）が未着手である。
 - [詰み探索の高速化と省メモリ化、長編の最短手順の証明](plans/mate-search-defence-graphs.md)は起案の段階にあり、利用者の着手指示を待っている。「摩天楼」で3,256手以内の詰みを否定するため、検証済みの最長手順から外れる王手ごとに、受け方が期限まで負けずに済むことを確かめる。置換表の使い方、検証結果と対局履歴の保存方法、着手の生成方法も個別に見直す。
 
