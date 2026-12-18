@@ -1,0 +1,53 @@
+{
+  "schema": 1,
+  "plan": "nnue-fit-correction",
+  "engine": "00e498ebf8e5a5330e6feebcedfdc94e069cb472",
+  "binary": "03c95c2fc67f48a10dcd9f2f72198e7281516d62b26e903bd1f6900b15548d3e",
+  "rules": "lishogi",
+  "seed": 6813210000000,
+  "pairs": 200,
+  "nodes": 20000,
+  "threads": 1,
+  "hash_mb": 256,
+  "max_ply": 4096,
+  "comparison": "candidate against same uncorrected generation",
+  "confidence": "1.0 - 0.05 over six contrasts using NormalDist().inv_cdf(1-0.05/12) and sample variance of the paired scores divided by complete pair count",
+  "trials": [
+    {
+      "id": "rc1f2",
+      "name": "nnue-fit-correction-gen1-fitted-nodes20000",
+      "generation": 1,
+      "output": "fitted.bin"
+    },
+    {
+      "id": "rc1m2",
+      "name": "nnue-fit-correction-gen1-mean-horse-nodes20000",
+      "generation": 1,
+      "output": "mean-horse.bin"
+    },
+    {
+      "id": "rc2f2",
+      "name": "nnue-fit-correction-gen2-fitted-nodes20000",
+      "generation": 2,
+      "output": "fitted.bin"
+    },
+    {
+      "id": "rc2m2",
+      "name": "nnue-fit-correction-gen2-mean-horse-nodes20000",
+      "generation": 2,
+      "output": "mean-horse.bin"
+    },
+    {
+      "id": "rc3f2",
+      "name": "nnue-fit-correction-gen3-fitted-nodes20000",
+      "generation": 3,
+      "output": "fitted.bin"
+    },
+    {
+      "id": "rc3m2",
+      "name": "nnue-fit-correction-gen3-mean-horse-nodes20000",
+      "generation": 3,
+      "output": "mean-horse.bin"
+    }
+  ]
+}

@@ -40,6 +40,7 @@
 |---|---|---|
 | [nnue-training.md](nnue-training.md) | NNUEの標準レシピと、ローカルでの準備、試走、学習、結果確認、診断、および採否測定の手順 | NNUEを学習するとき（最初に読む） |
 | [nnue-training-operations.md](nnue-training-operations.md) | vast.aiでの教師生成、連続生成スクリプト、中断からの再開、大規模データの学習、学習器変更時の検査、オプション一覧、および標準レシピの根拠 | vast.aiで教師を生成するとき、世代反復を自動化するとき、学習器のコードを変えたとき、引数を調べるとき |
+| [nnue-fit-correction.md](nnue-fit-correction.md) | 学習したA型NNUEの重みと自己対局の結果から駒位置表の補正量を求め、升ごとに補正した版と未成の龍馬の補正量をそろえた版の棋力を測る手順 | 学習済みの重みから補正量を推定するとき、過去の推定をやり直すとき |
 | [pst-training.md](pst-training.md) | PSTとFMの学習手順 | PSTとFMを学習するとき |
 | [alphazero-training.md](alphazero-training.md) | 深層強化学習の全体像、標準レシピ、セッションの起動と経過確認、および停止と再開や異常調査の手順 | 強化学習を実行するとき（最初に読む）、停止や再開を行うとき |
 | [alphazero-training-reference.md](alphazero-training-reference.md) | 深層強化学習の定例の測定手順、オプション一覧、その他のサブコマンド、固定値、および標準レシピの設定と根拠 | 定例の測定を実行するとき、引数や設定の根拠を調べるとき |
