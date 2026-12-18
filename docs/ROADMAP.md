@@ -189,7 +189,7 @@
 | デスクトップアプリの棋譜編集・検討・解析・対局操作の充実（トラック3） | [plans/desktop-app-study-and-play.md](plans/desktop-app-study-and-play.md) | 起案 | |
 | デスクトップアプリのエンジン管理・連続対局・カスタマイズ（トラック4） | [plans/desktop-app-engines-and-customization.md](plans/desktop-app-engines-and-customization.md) | 起案 | |
 | デスクトップアプリの定跡と外部棋譜連携（トラック5） | [plans/desktop-app-book-and-interchange.md](plans/desktop-app-book-and-interchange.md) | 起案 | |
-| 自己対局の結果から駒位置表の補正量を再推定する | [plans/nnue-fit-correction.md](plans/nnue-fit-correction.md) | 進行中 | |
+| 自己対局の結果から駒位置表の補正量を再推定する | [plans/archived/nnue-fit-correction.md](plans/archived/nnue-fit-correction.md) | 完了（採用） | 2026年12月19日 |
 
 ## 現在地
 
@@ -205,10 +205,6 @@ NNUEは、着手ごとに差分で更新できる小さなニューラルネッ�
 教師は、自己対局の局面に、その局面の探索値と対局結果を付けた学習データであり、学習の目標とする値を教師値と呼ぶ。
 NNUEの作業は、まずNNUEの実装を直して、自玉の升ごとに別の重みを引く入力HalfKP_vmをいつでも使える状態にし、その後に、手書きの評価関数v0から王の位置を使わない入力A型の世代反復をやり直す順で進めてきた（2026年11月15日の利用者の決定）。
 自己対局と世代ごとの強さの判定は、オンライン対局サイトlishogiの実装に近い規則セット`lishogi`で行う（[ADR](adr/play-self-play-and-judge-trained-networks-under-the-lishogi-rule-set.md)）。
-
-[自己対局の結果から駒位置表の補正量を求める計画](plans/nnue-fit-correction.md)は進行中で、学習器へのコマンドの追加と対局エンジンの実装を終えた。
-このコマンドは、駒の種類と位置ごとに定めた点数を、学習済みの重みと自己対局の勝敗から補正する。
-現在は、旧系列の重みを当時の教師と補正前の重みから再現できるかを確かめ、第1〜第3世代で補正前後の棋力と飛車や角行の働きを比べている。
 
 A型の世代反復（[設計書](plans/archived/nnue-generation-iteration.md)）は、2026年11月25日に、利用者の決定により第3世代で中断して閉じた。
 第3世代のネットはminase 3.0.0のリリースに合わせてHugging Face Hubで公開した。

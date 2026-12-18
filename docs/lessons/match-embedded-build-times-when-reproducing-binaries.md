@@ -19,6 +19,6 @@ GCCで使う日時を環境変数 `SOURCE_DATE_EPOCH` で指定し、依存ラ�
 
 ## 出典
 
-[自己対局の結果から駒位置表の補正量を求める計画](../plans/nnue-fit-correction.md)で、`libmimalloc-sys` 0.1.49に含まれる `c_src/mimalloc/v3/src/options.c` の日時の参照箇所と、実行ファイル内に残った文字列を照合した。
+[自己対局の結果から駒位置表の補正量を求める計画](../plans/archived/nnue-fit-correction.md)で、`libmimalloc-sys` 0.1.49に含まれる `c_src/mimalloc/v3/src/options.c` の日時の参照箇所と、実行ファイル内に残った文字列を照合した。
 作業機のGCC 16.2.1では、対局実行器に `SOURCE_DATE_EPOCH=1795342977`、対局エンジンに `SOURCE_DATE_EPOCH=1797449176` を指定して再現した。
 これらは当時の実行ファイルに残っていた文字列に合わせた値で、ほかの測定で共通に使える値ではない。
