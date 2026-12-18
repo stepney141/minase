@@ -18,6 +18,7 @@ use minase_core::{Move, MoveGenerator, MoveRules, PieceCode, PieceKind, Square};
 use std::num::NonZeroU64;
 use std::{fs, io::ErrorKind, path::PathBuf};
 
+mod correction;
 mod direct;
 mod format;
 
