@@ -189,7 +189,7 @@
 | デスクトップアプリの棋譜編集・検討・解析・対局操作の充実（トラック3） | [plans/desktop-app-study-and-play.md](plans/desktop-app-study-and-play.md) | 起案 | |
 | デスクトップアプリのエンジン管理・連続対局・カスタマイズ（トラック4） | [plans/desktop-app-engines-and-customization.md](plans/desktop-app-engines-and-customization.md) | 起案 | |
 | デスクトップアプリの定跡と外部棋譜連携（トラック5） | [plans/desktop-app-book-and-interchange.md](plans/desktop-app-book-and-interchange.md) | 起案 | |
-| 自己対局の結果から駒位置表の補正量を再推定する | [plans/nnue-fit-correction.md](plans/nnue-fit-correction.md) | 起案 | |
+| 自己対局の結果から駒位置表の補正量を再推定する | [plans/nnue-fit-correction.md](plans/nnue-fit-correction.md) | 進行中 | |
 
 ## 現在地
 
@@ -206,7 +206,7 @@ NNUEは、着手ごとに差分で更新できる小さなニューラルネッ�
 NNUEの作業は、まずNNUEの実装を直して、自玉の升ごとに別の重みを引く入力HalfKP_vmをいつでも使える状態にし、その後に、手書きの評価関数v0から王の位置を使わない入力A型の世代反復をやり直す順で進めてきた（2026年11月15日の利用者の決定）。
 自己対局と世代ごとの強さの判定は、オンライン対局サイトlishogiの実装に近い規則セット`lishogi`で行う（[ADR](adr/play-self-play-and-judge-trained-networks-under-the-lishogi-rule-set.md)）。
 
-[自己対局の結果から駒位置表の補正量を求める計画](plans/nnue-fit-correction.md)は起案中である。
+[自己対局の結果から駒位置表の補正量を求める計画](plans/nnue-fit-correction.md)は進行中である。
 旧型の直接出力と現行のLayerStackの両方で、学習済みの重みごとに補正の効果を調べる。
 必要な教師と重みはそろっており、次は学習器にコマンドを加える。
 
