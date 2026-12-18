@@ -1,0 +1,131 @@
+{
+  "commit": "e057548780ba86738fd1c25bcd67ab24b49b7430",
+  "runner": "3.4.0",
+  "runner_sha256": "84647d24cf215c67d4213d7be47c5191b48c8b568d056c7d1cdfd9696cc8effb",
+  "binary": "7c96519496e3dcb0e87c269a28eed76d7557aac361a9f237085c9eae6373f24d",
+  "nodes": 20000,
+  "rules": "lishogi",
+  "threads": 1,
+  "hash_mb": 256,
+  "openings": 200,
+  "max_ply": 4096,
+  "seed": 6831000000000,
+  "ponder": false,
+  "existing": "gwsselect1",
+  "sensitivity": {
+    "different_search": []
+  },
+  "labels": {
+    "gwsselect1": [
+      "slow1b8",
+      "slow1b3"
+    ],
+    "gwslowlc1": [
+      "slow1b8",
+      "c"
+    ],
+    "gwslowlc2": [
+      "slow2b8",
+      "c"
+    ]
+  },
+  "folders": {
+    "gwsselect1": "gen3-factorial-sselect-seed1-nodes20000",
+    "gwslowlc1": "gen3-factorial-slowlc-seed1-nodes20000",
+    "gwslowlc2": "gen3-factorial-slowlc-seed2-nodes20000"
+  },
+  "converted_sha256": {
+    "slow1b8": "bbccfddf169cfa4b40af67899a7152bd175247b61130d267e46b4b30af231d05",
+    "slow1b3": "addbf89bce1901b4401ad2f4e0ab70589b1124498e55857f5681b9b7f4b23f20",
+    "c": "d7a1edb63e8acab062eb24cc52fb137a610ffc8a94243c7a75f42c89e13f5451",
+    "slow2b8": "3269ccac709370a4f4cc2d8b6aa33446e4deacb14cb9bf8d787e325986082d96"
+  },
+  "new_runs": [
+    "gwsselect1",
+    "gwslowlc1",
+    "gwslowlc2"
+  ],
+  "comparisons": [],
+  "assignments": {
+    "fselect": [
+      {
+        "inputs": [
+          "fast1b8",
+          "fast1b8"
+        ],
+        "reason": "identical"
+      },
+      {
+        "inputs": [
+          "fast2b8",
+          "fast2b8"
+        ],
+        "reason": "identical"
+      }
+    ],
+    "sselect": [
+      {
+        "inputs": [
+          "slow1b8",
+          "slow1b3"
+        ],
+        "run": "gwsselect1"
+      },
+      {
+        "inputs": [
+          "slow2b8",
+          "slow2b6"
+        ],
+        "run": "gzslowpick2"
+      }
+    ],
+    "early": [
+      {
+        "inputs": [
+          "fast1b8",
+          "slow1b3"
+        ],
+        "run": "gzrecipe1"
+      },
+      {
+        "inputs": [
+          "fast2b8",
+          "slow2b6"
+        ],
+        "run": "gzbest2"
+      }
+    ],
+    "fastpc": [
+      {
+        "inputs": [
+          "fast1b8",
+          "c"
+        ],
+        "run": "gzfastc1"
+      },
+      {
+        "inputs": [
+          "fast2b8",
+          "c"
+        ],
+        "run": "gzfastc2"
+      }
+    ],
+    "slowlc": [
+      {
+        "inputs": [
+          "slow1b8",
+          "c"
+        ],
+        "run": "gwslowlc1"
+      },
+      {
+        "inputs": [
+          "slow2b8",
+          "c"
+        ],
+        "run": "gwslowlc2"
+      }
+    ]
+  }
+}
