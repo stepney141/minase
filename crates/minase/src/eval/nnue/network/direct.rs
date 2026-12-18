@@ -58,6 +58,29 @@ pub(super) fn interpolate(pieces: u32, [mg, eg]: [i32; 2]) -> i64 {
 }
 
 impl DirectNetwork {
+    /// Adds signed eighths of a centipawn to the midgame column in A feature order.
+    /// Endgame weights, the feature transformer and the direct head are unchanged.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError`] for an out-of-range sum or an asymmetric table.
+    pub fn with_midgame_deltas(
+        mut self,
+        delta: &[i32; FEATURE_COUNT],
+    ) -> Result<Self, FormatError> {
+        for (row, ([mg, _], &change)) in self.linear.iter_mut().zip(delta).enumerate() {
+            *mg = i16::try_from(i64::from(*mg) + i64::from(change))
+                .map_err(|_| FormatError::TableOverflow { row })?;
+        }
+        check_a_mirror(
+            self.width(),
+            self.ft.biases(),
+            self.ft.weights(),
+            &self.linear,
+        )?;
+        Ok(self)
+    }
+
     /// 版の番号を読み終えた位置からDSA1の残りを検査する。
     pub(super) fn decode(mut r: Reader<'_>) -> Result<Self, FormatError> {
         let width = r.u32("width")? as usize;

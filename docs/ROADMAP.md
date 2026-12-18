@@ -189,6 +189,7 @@
 | デスクトップアプリの棋譜編集・検討・解析・対局操作の充実（トラック3） | [plans/desktop-app-study-and-play.md](plans/desktop-app-study-and-play.md) | 起案 | |
 | デスクトップアプリのエンジン管理・連続対局・カスタマイズ（トラック4） | [plans/desktop-app-engines-and-customization.md](plans/desktop-app-engines-and-customization.md) | 起案 | |
 | デスクトップアプリの定跡と外部棋譜連携（トラック5） | [plans/desktop-app-book-and-interchange.md](plans/desktop-app-book-and-interchange.md) | 起案 | |
+| 自己対局の結果から駒位置表の補正量を再推定する | [plans/archived/nnue-fit-correction.md](plans/archived/nnue-fit-correction.md) | 完了（採用） | 2026年12月19日 |
 
 ## 現在地
 

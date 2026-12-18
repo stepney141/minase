@@ -201,6 +201,11 @@ pub enum FormatError {
         /// Row 0 is the requested perspective, row 1 is the opposite perspective.
         view: usize,
     },
+    /// Adding a delta would overflow the stored piece-square weight.
+    TableOverflow {
+        /// Zero-based feature row index.
+        row: usize,
+    },
     /// A PSQT weight exceeds the allowed magnitude limit of `2^22`.
     PsqtRange {
         /// Zero-based feature row index.
@@ -318,6 +323,9 @@ impl fmt::Display for FormatError {
                 "DSA1 output weight {index} exceeds absolute limit 8192: {value}"
             ),
             Self::MirrorOutput { view } => write!(f, "DSA1 output mirror mismatch in row {view}"),
+            Self::TableOverflow { row } => {
+                write!(f, "piece-square addition overflows at row {row}")
+            }
             Self::PsqtRange { row, value } => {
                 write!(f, "PSQT row {row} exceeds absolute limit 2^22: {value}")
             }

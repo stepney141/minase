@@ -8,9 +8,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use minase::training::records::{
-    Exclusion, Header, Origin, Outcome as GameOutcome, Reader, TeacherKind, Value,
-};
+use minase::training::records::{Exclusion, Header, Origin, Reader, TeacherKind, Value};
 
 use super::{Error, Lookahead, Outcome, Result, Sample, compute_lookahead, is_validation};
 
@@ -91,25 +89,11 @@ pub(crate) fn read_file(
             let sample = Sample::from_position(
                 position,
                 score,
-                match record.outcome() {
-                    GameOutcome::Game(result) => {
-                        Outcome::from_game_result(result, position.side_to_move())
-                    }
-                    GameOutcome::EvaluationAdjudication { winner }
-                    | GameOutcome::MateInThree { winner } => {
-                        if winner == position.side_to_move() {
-                            Outcome::Win
-                        } else {
-                            Outcome::Loss
-                        }
-                    }
-                    GameOutcome::MaxPlyDraw => Outcome::Draw,
-                    GameOutcome::NotFromGame => {
-                        return Err(Error::SyntheticOrigin {
-                            path: path.to_owned(),
-                        });
-                    }
-                },
+                Outcome::from_record(record.outcome(), position.side_to_move()).ok_or_else(
+                    || Error::SyntheticOrigin {
+                        path: path.to_owned(),
+                    },
+                )?,
                 record.game_number(),
                 ply,
                 record.origin(),
@@ -144,7 +128,9 @@ pub(crate) fn read_file(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use minase::training::records::{Entry, GameRecord, Policy, Writer, sorted_legal_moves};
+    use minase::training::records::{
+        Entry, GameRecord, Outcome as GameOutcome, Policy, Writer, sorted_legal_moves,
+    };
     use minase_core::{Color, Game, GameResult, Position, Rules, WinReason};
     use std::{
         fs,
