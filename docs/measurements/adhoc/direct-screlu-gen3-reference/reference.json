@@ -1,0 +1,84 @@
+{
+  "created_utc": "2026-12-17 17:27:05 UTC",
+  "context": "Additional exploratory comparison. The two long schedules selected the same best-loss block (6), with similar losses but different coefficients for proximity to the enemy royal. Registered after the first three training runs, before fast2 metrics and before any contests with the new weights. This comparison cannot change training, the two previous comparison plans, thresholds, adoption or a stopping rule.",
+  "source": {
+    "policy": "b2cee3915a25b407615cdfe78362cd44e053bfb73ed6fe118d7ec85034e3d091",
+    "contrasts": "b5ad71e3051fc0c072b4f89994f526730f53984b6ab39b1d6a8366a25dd14a4c",
+    "map_runs": "23532205623216e534d6e3d9e438c381cc727effccc8abf8d81014c95ae20832",
+    "followup": "e890c560bf22fec7d0080ae320e8e560fdd35d573a2937ffd0b9bd342970c63b"
+  },
+  "settings": {
+    "commit": "e057548780ba86738fd1c25bcd67ab24b49b7430",
+    "runner": "3.4.0",
+    "runner_sha256": "84647d24cf215c67d4213d7be47c5191b48c8b568d056c7d1cdfd9696cc8effb",
+    "binary": "7c96519496e3dcb0e87c269a28eed76d7557aac361a9f237085c9eae6373f24d",
+    "nodes": 20000,
+    "rules": "lishogi",
+    "threads": 1,
+    "hash_mb": 256,
+    "openings": 200,
+    "max_ply": 4096,
+    "seed": 6831000000000
+  },
+  "arms": {
+    "a": "fast.last",
+    "d": "slow.patience",
+    "f": "fast.best",
+    "s": "slow.best",
+    "g": "g"
+  },
+  "opponent": "c",
+  "effects": {
+    "last_g": [
+      1,
+      0,
+      0,
+      0,
+      -1
+    ],
+    "early_g": [
+      0,
+      1,
+      0,
+      0,
+      -1
+    ],
+    "fastbest_g": [
+      0,
+      0,
+      1,
+      0,
+      -1
+    ],
+    "slowbest_g": [
+      0,
+      0,
+      0,
+      1,
+      -1
+    ],
+    "best_decay": [
+      0,
+      0,
+      1,
+      -1,
+      0
+    ],
+    "fast_selection": [
+      1,
+      0,
+      -1,
+      0,
+      0
+    ],
+    "slow_selection": [
+      0,
+      1,
+      0,
+      -1,
+      0
+    ]
+  },
+  "design": "Add only the published third generation and the previously unmatched best checkpoints against C. Reuse every identical ordered matchup from the earlier comparisons. Match the same 200 paired openings, colors and game seeds as before. Apply the same ratio bound 1.02 and skip any ineligible comparison. Do not re-train. Do not retune. One original G vs C run, never counted as two observations.",
+  "inference": "Use the common openings without a cap across all eligible conditions and both training seeds. Report score against C per condition and per training seed; average the seed scores at each opening. Report 7 contrasts on those paired opening means with two-sided 95% normal intervals using sample variance (n-1), separately and with Bonferroni correction for 7. Report bounds over all openings with unknown results set to losses or wins, after combining coefficients on each unique run. This is a diagnostic for these particular weights, not a sampling interval for training variability. G was trained with seed 1 on different hardware and in a different input order. The first four contrasts are descriptive and cannot isolate a recipe effect. Only the three within-seed contrasts can compare training decisions. No new individual hypothesis test for the difference between training seeds, loss rankings or individual approach coefficients."
+}
