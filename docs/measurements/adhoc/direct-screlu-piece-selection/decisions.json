@@ -1,0 +1,165 @@
+{
+  "utc": "2026-12-15 21:22:39 UTC",
+  "commit": "9275575114332847564f57fbd2fe643dfe6b61b5",
+  "binary": "ec9183f1bffe0bfc872e97caa071c3b171fd58c3be8916cdc26ea649f56e9c5d",
+  "runner": "84647d24cf215c67d4213d7be47c5191b48c8b568d056c7d1cdfd9696cc8effb",
+  "info": {
+    "current": {
+      "name": "corrected",
+      "sha": "d7a1edb63e8acab062eb24cc52fb137a610ffc8a94243c7a75f42c89e13f5451",
+      "file": "/home/stepney141/board-games/minase/data/direct-screlu-evaluation/d7a1edb63e8acab062eb24cc52fb137a610ffc8a94243c7a75f42c89e13f5451.bin"
+    },
+    "h": {
+      "name": "mean-horse",
+      "sha": "546d2085eeadd7bf54f4e2d3dbe777cdbf6e77698ce3187377b17a2cf3f483c7",
+      "file": "/home/stepney141/board-games/minase/data/strength-20261213/resume-20261214/horse/546d2085eeadd7bf54f4e2d3dbe777cdbf6e77698ce3187377b17a2cf3f483c7.bin",
+      "known_first": true,
+      "first_rule_predeclared": true,
+      "trials": [
+        {
+          "name": "direct-screlu-mean-horse-vs-corrected-stc",
+          "parallel": 7,
+          "seed": 6813028000000
+        },
+        {
+          "name": "direct-screlu-mean-horse-repeat-vs-corrected-stc",
+          "parallel": 7,
+          "seed": 6813029000000
+        }
+      ]
+    },
+    "k": {
+      "name": "kirin-second-rank",
+      "sha": "7eb6bfb730f8107142cfaa49289344edc95e1899cadca4eb866f3450fc7c3d06",
+      "file": "/home/stepney141/board-games/minase/data/strength-20261213/resume-20261214/rank-support/variant/7eb6bfb730f8107142cfaa49289344edc95e1899cadca4eb866f3450fc7c3d06.bin",
+      "known_first": false,
+      "first_rule_predeclared": true,
+      "trials": [
+        {
+          "name": "direct-screlu-kirin-second-rank-vs-corrected-stc",
+          "parallel": 7,
+          "seed": 6813032000000
+        },
+        {
+          "name": "direct-screlu-kirin-second-rank-repeat-vs-corrected-stc",
+          "parallel": 7,
+          "seed": 6813033000000
+        }
+      ]
+    },
+    "p": {
+      "name": "except-pawns",
+      "sha": "11b61aa3a833795f924844be464b80aa26ac35296f5f440174ccda53aa3a7f5c",
+      "file": "/home/stepney141/board-games/minase/data/direct-screlu-evaluation/11b61aa3a833795f924844be464b80aa26ac35296f5f440174ccda53aa3a7f5c.bin",
+      "known_first": true,
+      "first_rule_predeclared": false,
+      "trials": [
+        {
+          "name": "direct-screlu-combined-except-pawns-fixed-stc",
+          "parallel": 10,
+          "seed": 6813016000000
+        },
+        {
+          "name": "direct-screlu-except-pawns-repeat-vs-corrected-stc",
+          "parallel": 7,
+          "seed": 6813030000000
+        }
+      ]
+    }
+  },
+  "prog": {
+    "sh": {
+      "candidate": "h",
+      "baseline": "current",
+      "name": "direct-screlu-mean-horse-vs-corrected-gate-stc",
+      "seed": 6813100000000,
+      "limit": 3000,
+      "cmd": "taskset -c 0-10 /home/stepney141/board-games/minase/data/strength-20261213/runner-3.4.0/minase match run --run-dir data/matches/direct-screlu-mean-horse-vs-corrected-gate-stc --seed 6813100000000 --candidate commit:9275575114332847564f57fbd2fe643dfe6b61b5 --candidate-option EvalFile=/home/stepney141/board-games/minase/data/strength-20261213/resume-20261214/horse/546d2085eeadd7bf54f4e2d3dbe777cdbf6e77698ce3187377b17a2cf3f483c7.bin --baseline commit:9275575114332847564f57fbd2fe643dfe6b61b5 --baseline-option EvalFile=/home/stepney141/board-games/minase/data/direct-screlu-evaluation/d7a1edb63e8acab062eb24cc52fb137a610ffc8a94243c7a75f42c89e13f5451.bin --rules lishogi --each time=10000+100 --concurrency 7 gsprt --max-pairs 3000"
+    },
+    "sk": {
+      "candidate": "k",
+      "baseline": "current",
+      "name": "direct-screlu-kirin-second-rank-vs-corrected-gate-stc",
+      "seed": 6813110000000,
+      "limit": 3000,
+      "cmd": "taskset -c 0-10 /home/stepney141/board-games/minase/data/strength-20261213/runner-3.4.0/minase match run --run-dir data/matches/direct-screlu-kirin-second-rank-vs-corrected-gate-stc --seed 6813110000000 --candidate commit:9275575114332847564f57fbd2fe643dfe6b61b5 --candidate-option EvalFile=/home/stepney141/board-games/minase/data/strength-20261213/resume-20261214/rank-support/variant/7eb6bfb730f8107142cfaa49289344edc95e1899cadca4eb866f3450fc7c3d06.bin --baseline commit:9275575114332847564f57fbd2fe643dfe6b61b5 --baseline-option EvalFile=/home/stepney141/board-games/minase/data/direct-screlu-evaluation/d7a1edb63e8acab062eb24cc52fb137a610ffc8a94243c7a75f42c89e13f5451.bin --rules lishogi --each time=10000+100 --concurrency 7 gsprt --max-pairs 3000"
+    },
+    "sp": {
+      "candidate": "p",
+      "baseline": "current",
+      "name": "direct-screlu-except-pawns-vs-corrected-gate-stc",
+      "seed": 6813120000000,
+      "limit": 3000,
+      "cmd": "taskset -c 0-10 /home/stepney141/board-games/minase/data/strength-20261213/runner-3.4.0/minase match run --run-dir data/matches/direct-screlu-except-pawns-vs-corrected-gate-stc --seed 6813120000000 --candidate commit:9275575114332847564f57fbd2fe643dfe6b61b5 --candidate-option EvalFile=/home/stepney141/board-games/minase/data/direct-screlu-evaluation/11b61aa3a833795f924844be464b80aa26ac35296f5f440174ccda53aa3a7f5c.bin --baseline commit:9275575114332847564f57fbd2fe643dfe6b61b5 --baseline-option EvalFile=/home/stepney141/board-games/minase/data/direct-screlu-evaluation/d7a1edb63e8acab062eb24cc52fb137a610ffc8a94243c7a75f42c89e13f5451.bin --rules lishogi --each time=10000+100 --concurrency 7 gsprt --max-pairs 3000"
+    },
+    "xhk": {
+      "candidate": "h",
+      "baseline": "k",
+      "name": "direct-screlu-mean-horse-vs-kirin-second-rank-selection-stc",
+      "seed": 6813130000000,
+      "limit": 600,
+      "cmd": "taskset -c 0-10 /home/stepney141/board-games/minase/data/strength-20261213/runner-3.4.0/minase match run --run-dir data/matches/direct-screlu-mean-horse-vs-kirin-second-rank-selection-stc --seed 6813130000000 --candidate commit:9275575114332847564f57fbd2fe643dfe6b61b5 --candidate-option EvalFile=/home/stepney141/board-games/minase/data/strength-20261213/resume-20261214/horse/546d2085eeadd7bf54f4e2d3dbe777cdbf6e77698ce3187377b17a2cf3f483c7.bin --baseline commit:9275575114332847564f57fbd2fe643dfe6b61b5 --baseline-option EvalFile=/home/stepney141/board-games/minase/data/strength-20261213/resume-20261214/rank-support/variant/7eb6bfb730f8107142cfaa49289344edc95e1899cadca4eb866f3450fc7c3d06.bin --rules lishogi --each time=10000+100 --concurrency 7 elo --pairs 600"
+    },
+    "xhp": {
+      "candidate": "h",
+      "baseline": "p",
+      "name": "direct-screlu-mean-horse-vs-except-pawns-selection-stc",
+      "seed": 6813140000000,
+      "limit": 600,
+      "cmd": "taskset -c 0-10 /home/stepney141/board-games/minase/data/strength-20261213/runner-3.4.0/minase match run --run-dir data/matches/direct-screlu-mean-horse-vs-except-pawns-selection-stc --seed 6813140000000 --candidate commit:9275575114332847564f57fbd2fe643dfe6b61b5 --candidate-option EvalFile=/home/stepney141/board-games/minase/data/strength-20261213/resume-20261214/horse/546d2085eeadd7bf54f4e2d3dbe777cdbf6e77698ce3187377b17a2cf3f483c7.bin --baseline commit:9275575114332847564f57fbd2fe643dfe6b61b5 --baseline-option EvalFile=/home/stepney141/board-games/minase/data/direct-screlu-evaluation/11b61aa3a833795f924844be464b80aa26ac35296f5f440174ccda53aa3a7f5c.bin --rules lishogi --each time=10000+100 --concurrency 7 elo --pairs 600"
+    },
+    "xkp": {
+      "candidate": "k",
+      "baseline": "p",
+      "name": "direct-screlu-kirin-second-rank-vs-except-pawns-selection-stc",
+      "seed": 6813150000000,
+      "limit": 600,
+      "cmd": "taskset -c 0-10 /home/stepney141/board-games/minase/data/strength-20261213/runner-3.4.0/minase match run --run-dir data/matches/direct-screlu-kirin-second-rank-vs-except-pawns-selection-stc --seed 6813150000000 --candidate commit:9275575114332847564f57fbd2fe643dfe6b61b5 --candidate-option EvalFile=/home/stepney141/board-games/minase/data/strength-20261213/resume-20261214/rank-support/variant/7eb6bfb730f8107142cfaa49289344edc95e1899cadca4eb866f3450fc7c3d06.bin --baseline commit:9275575114332847564f57fbd2fe643dfe6b61b5 --baseline-option EvalFile=/home/stepney141/board-games/minase/data/direct-screlu-evaluation/11b61aa3a833795f924844be464b80aa26ac35296f5f440174ccda53aa3a7f5c.bin --rules lishogi --each time=10000+100 --concurrency 7 elo --pairs 600"
+    },
+    "lh": {
+      "candidate": "h",
+      "baseline": "current",
+      "name": "direct-screlu-mean-horse-vs-corrected-gate-ltc",
+      "seed": 6813160000000,
+      "limit": 100000,
+      "cmd": "taskset -c 0-10 /home/stepney141/board-games/minase/data/strength-20261213/runner-3.4.0/minase match run --run-dir data/matches/direct-screlu-mean-horse-vs-corrected-gate-ltc --seed 6813160000000 --candidate commit:9275575114332847564f57fbd2fe643dfe6b61b5 --candidate-option EvalFile=/home/stepney141/board-games/minase/data/strength-20261213/resume-20261214/horse/546d2085eeadd7bf54f4e2d3dbe777cdbf6e77698ce3187377b17a2cf3f483c7.bin --baseline commit:9275575114332847564f57fbd2fe643dfe6b61b5 --baseline-option EvalFile=/home/stepney141/board-games/minase/data/direct-screlu-evaluation/d7a1edb63e8acab062eb24cc52fb137a610ffc8a94243c7a75f42c89e13f5451.bin --rules lishogi --each time=60000+200 --concurrency 7 gsprt --max-pairs 100000"
+    },
+    "lk": {
+      "candidate": "k",
+      "baseline": "current",
+      "name": "direct-screlu-kirin-second-rank-vs-corrected-gate-ltc",
+      "seed": 6813170000000,
+      "limit": 100000,
+      "cmd": "taskset -c 0-10 /home/stepney141/board-games/minase/data/strength-20261213/runner-3.4.0/minase match run --run-dir data/matches/direct-screlu-kirin-second-rank-vs-corrected-gate-ltc --seed 6813170000000 --candidate commit:9275575114332847564f57fbd2fe643dfe6b61b5 --candidate-option EvalFile=/home/stepney141/board-games/minase/data/strength-20261213/resume-20261214/rank-support/variant/7eb6bfb730f8107142cfaa49289344edc95e1899cadca4eb866f3450fc7c3d06.bin --baseline commit:9275575114332847564f57fbd2fe643dfe6b61b5 --baseline-option EvalFile=/home/stepney141/board-games/minase/data/direct-screlu-evaluation/d7a1edb63e8acab062eb24cc52fb137a610ffc8a94243c7a75f42c89e13f5451.bin --rules lishogi --each time=60000+200 --concurrency 7 gsprt --max-pairs 100000"
+    },
+    "lp": {
+      "candidate": "p",
+      "baseline": "current",
+      "name": "direct-screlu-except-pawns-vs-corrected-gate-ltc",
+      "seed": 6813180000000,
+      "limit": 100000,
+      "cmd": "taskset -c 0-10 /home/stepney141/board-games/minase/data/strength-20261213/runner-3.4.0/minase match run --run-dir data/matches/direct-screlu-except-pawns-vs-corrected-gate-ltc --seed 6813180000000 --candidate commit:9275575114332847564f57fbd2fe643dfe6b61b5 --candidate-option EvalFile=/home/stepney141/board-games/minase/data/direct-screlu-evaluation/11b61aa3a833795f924844be464b80aa26ac35296f5f440174ccda53aa3a7f5c.bin --baseline commit:9275575114332847564f57fbd2fe643dfe6b61b5 --baseline-option EvalFile=/home/stepney141/board-games/minase/data/direct-screlu-evaluation/d7a1edb63e8acab062eb24cc52fb137a610ffc8a94243c7a75f42c89e13f5451.bin --rules lishogi --each time=60000+200 --concurrency 7 gsprt --max-pairs 100000"
+    }
+  },
+  "order": [
+    "h",
+    "k",
+    "p"
+  ],
+  "screen": {
+    "each_pairs": 200,
+    "min_elo": 20,
+    "lower_score_strictly_greater_than": 0.5,
+    "kirin_alternative_80000_upper95_at_least": 0,
+    "kirin_observed_upper95": 0.07105263157894737
+  },
+  "rules": [
+    "候補の評価関数だけを変える。全員が同じ探索係数、1スレッド、置換表各256 MiB、先読みなし、規則セットlishogiで指す。指し手を選ぶ両者にも審判にも同じ対局規則を適用する。判定と異常時の裁定はdocs/guides/sprt.mdに従う。",
+    "龍馬、麒麟、歩兵と仲人をそれぞれ補正版と直接対局させる。候補ごとに開始手順を変えて200ペアを2回測る。2回とも有効ペアで+20 Elo以上、4,096手の打ち切りを全てその候補の負けに置き換えた全400局で得点率が0.5を超え、エンジン異常がないものを選ぶ。麒麟は別途、引く手に代えて別の手を選ぶ検証で1手8万ノードの得点率の差（別の手から引く手を引く）の95%区間の上端が0以上であることも要する。初回で条件を満たさなければ2回目を省く。龍馬と歩兵・仲人は初回の結果を確認済みで、歩兵・仲人の再測定は初回の成績を見て決めた。第三世代を相手にした診断は選別に用いない。",
+    "条件を満たした全候補を龍馬、麒麟、歩兵と仲人の順に、開始手順を新たにして補正版との短時間の逐次検定にかける。H0は0 Elo、H1は+10 Eloで、両側の誤り確率の設定値は各5%とする。H1または上限3,000ペアで判定保留かつ対数尤度比が0以上なら通過とする。H0とその他の保留は不通過とする。1候補だけ通過すればその候補を選び、通過なしなら補正版を維持する。",
+    "短時間の検定で2候補が通過したら1組、3候補なら総当たりの3組を、組ごとに新たな開始手順で各600ペア指す。4,096手で打ち切った局を含むペアを除き、相手ごとの得点率の単純平均が最大の候補を選ぶ。丸めない値で同点なら龍馬、麒麟、歩兵・仲人の順を優先する。固定ペア数の比較を採用判定には使わない。",
+    "選んだ1候補だけを補正版との長時間の逐次検定にかける。独立の開始手順で、H1かつ異常、時間切れ、拒否着手が0件の場合のみ採用する。H0なら現状を維持する。保留なら同じ対局列を延長する。選び直し、別シードでの再検定、候補の組み合わせ、短時間と長時間のデータの合算はしない。",
+    "時間切れやエンジン異常、拒否着手を検知したら停止し、原因を調べて手引きに従う。手数上限での打ち切りは既定のペア単位の破棄を正式結果とする。打ち切りを全て負けまたは全て勝ちに置き換えた場合に、選択や停止時点の判定が変わるかを併記する。初めの200ペア2回の選別を除き、極端な仮定の結果では判断を変えない。",
+    "時間制限のある比較を同時には走らせない。別のコアで行うノード数固定の診断を含め、計算資源とメモリの圧迫を記録する。駒の働きと配置を報告するが順位は変えない。誤り確率は公称値であり、選別を含む全手順について実測で保証した値ではない。"
+  ]
+}
