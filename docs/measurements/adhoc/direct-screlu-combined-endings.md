@@ -2,7 +2,7 @@
 
 ## 目的
 
-[序中盤の駒の点数を補正した直接出力型の評価関数](../../adr/use-the-selected-direct-network-for-play-and-search-comparisons.md)と[v2.6.0の探索係数83項目](../../adr/use-the-v260-search-coefficients-with-the-corrected-direct-network.md)を組み合わせた版を、以下では「改良版」と呼ぶ。
+[序中盤の駒の点数を補正した直接出力型の評価関数](../../adr/archive/use-the-selected-direct-network-for-play-and-search-comparisons.md)と[v2.6.0の探索係数83項目](../../adr/use-the-v260-search-coefficients-with-the-corrected-direct-network.md)を組み合わせた版を、以下では「改良版」と呼ぶ。
 改良版は[公開版v3.5.0との短時間対局](direct-screlu-combined-resignation.md)で、相手が詰みを読んで投了条件に達した後、9手詰みを逃して負けた。
 棋力測定では投了を無効にしていたため、この逆転を確認できた。
 同じ問題がどのくらい起きていたのかを調べるため、規則と持ち時間をそれぞれ2通りに変えた計1,598局で、負けた側と引き分けた双方の全手番を調べた。

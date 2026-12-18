@@ -14,7 +14,7 @@
 旧系列では第1層の出力を一定の範囲に収めて2乗し、重みを掛けて足した値に、駒の種類と升に応じた点数を加える。
 この点数は、盤上の駒数に応じて中盤と終盤の間を補間する。
 現行のLayerStackは2成分の積を複数の層に通し、駒の点数を補間しないので、ファイルを変換して重みの配列を並べ替えるだけでは旧系列の評価値を再現できない。
-[旧版との照合](../measurements/direct-screlu-evaluation/direct-screlu-evaluation-compatibility.md)と[通常対局用の重みの選定](use-the-selected-direct-network-for-play-and-search-comparisons.md)を経て、旧系列の計算を今後の探索でも使えるようにする必要が生じた。
+[旧版との照合](../measurements/direct-screlu-evaluation/direct-screlu-evaluation-compatibility.md)と[通常対局用の重みの選定](archive/use-the-selected-direct-network-for-play-and-search-comparisons.md)を経て、旧系列の計算を今後の探索でも使えるようにする必要が生じた。
 
 ## 決定
 

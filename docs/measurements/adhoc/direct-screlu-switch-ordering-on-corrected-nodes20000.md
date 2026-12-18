@@ -3,7 +3,7 @@
 ## 目的
 
 [探索係数83項目を4群に分けた調査](direct-screlu-groups-in-play.md)を受け、群4のうち手の並べ替えに使う16項目だけを替えると、同じ重みを使う相手に対する得点率が変わるかを調べた。
-両者の評価関数に[旧系列の駒位置表を補正した重み](../../adr/use-the-selected-direct-network-for-play-and-search-comparisons.md)を使い、これを補正版と呼ぶ。
+両者の評価関数に[旧系列の駒位置表を補正した重み](../../adr/archive/use-the-selected-direct-network-for-play-and-search-comparisons.md)を使い、これを補正版と呼ぶ。
 
 記号のCは旧系列の補正版を表す。基準の記号の数字は、v2.6.0の値を使う群の[番号の和](direct-screlu-groups-in-play.md)である。
 群の番号は1、2、4、8なので、全群にv2.6.0の値を使うと15、全群に第3世代用の値を使うと0になる。

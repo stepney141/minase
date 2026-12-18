@@ -58,7 +58,7 @@ sha256sum "$mob/trajectories.jsonl"
 候補側にはコミット`e0575487`の実行ファイルを使い、評価関数に[第3世代の重み](../direct-screlu-evaluation/direct-screlu-evaluation-placement-control.md)、[v2.6.0の重み](../direct-screlu-evaluation/direct-screlu-evaluation-placement-v260.md)、旧系列の重みの[補正前](direct-screlu-uncorrected-vs-gen3.md)と[補正後](../direct-screlu-evaluation/direct-screlu-evaluation-placement-corrected.md)を指定した。
 いずれの相手も同じ実行ファイルに第3世代の重みを指定した。
 補正後の重みは、補正前の重みのうち序中盤の点数だけを替えたものである。
-v2.6.0の重みはこの2つと[学習時に使った初期値](../../adr/use-the-selected-direct-network-for-play-and-search-comparisons.md)が異なるため、補正後との差を補正だけの効果とはみなせない。
+v2.6.0の重みはこの2つと[学習時に使った初期値](../../adr/archive/use-the-selected-direct-network-for-play-and-search-comparisons.md)が異なるため、補正後との差を補正だけの効果とはみなせない。
 
 各条件で、同じ開始手順の先後を替えた2局を1ペアとして200ペアずつ指した。
 4条件で、候補の重みを除く対局設定、各局の開始手順と候補の先後が一致した。

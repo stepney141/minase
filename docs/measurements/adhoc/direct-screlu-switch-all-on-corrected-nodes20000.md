@@ -3,7 +3,7 @@
 ## 目的
 
 同じ重みを使う相手との対局で、探索係数83項目を一度に替えたときの棋力差を調べた。
-両者の評価関数に[旧系列の学習後に序中盤の駒位置表を補正した重み](../../adr/use-the-selected-direct-network-for-play-and-search-comparisons.md)を使った。
+両者の評価関数に[旧系列の学習後に序中盤の駒位置表を補正した重み](../../adr/archive/use-the-selected-direct-network-for-play-and-search-comparisons.md)を使った。
 補正版では、[v2.6.0の別の重みで調整した係数を流用している](direct-screlu-tuning-transfer.md)。
 
 記号のCは旧系列の補正版を表す。末尾の数字は、v2.6.0の値を使う群の[番号の和](direct-screlu-groups-in-play.md#エンジン)である。

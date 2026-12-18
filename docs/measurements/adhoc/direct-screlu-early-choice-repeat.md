@@ -44,7 +44,7 @@ compute python3 -I "$src/sensitivity.py" "$pg" "$layout" "$price" "$work/games" 
 ## エンジン
 
 元の対局で公開版v3.6.0が指した側を調査対象とし、以下ではこの側の得点を示す。
-第3世代の重みをG、[旧系列の補正版](../../adr/use-the-selected-direct-network-for-play-and-search-comparisons.md)の重みをCと表す。
+第3世代の重みをG、[旧系列の補正版](../../adr/archive/use-the-selected-direct-network-for-play-and-search-comparisons.md)の重みをCと表す。
 指し継ぎには前回と同じコミット`e057548780ba86738fd1c25bcd67ab24b49b7430`の探索器を両者に使った。
 元の対局で改良版が指した側は指し継ぎで常にCを使い、改良版に取り込んだ探索係数83項目の変更は適用しなかった。
 

@@ -6,7 +6,7 @@
 
 ## コンテキスト
 
-minaseでは通常対局に使う評価関数を第3世代から[旧系列の序中盤の点数を補正した版](use-the-selected-direct-network-for-play-and-search-comparisons.md)に替えた。
+minaseでは通常対局に使う評価関数を第3世代から[旧系列の序中盤の点数を補正した版](archive/use-the-selected-direct-network-for-play-and-search-comparisons.md)に替えた。
 [重みの選別中は探索係数を固定する](judge-evaluation-candidates-without-retuning-search-coefficients.md)ため、選別の時点では[第3世代に合わせて調整した係数](../measurements/adhoc/nnue-gen3-search-retune.md)を使っていた。
 旧系列の評価関数に補正を加えた当時の探索係数は、v2.6.0の値と同じだった。
 補正版の重みを固定して探索係数をその値に戻すと、[同じ局面数で読める深さと選ぶ手](../measurements/adhoc/direct-screlu-human-search.md)が変わる。

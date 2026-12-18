@@ -2,7 +2,7 @@
 
 ## 目的
 
-両者の評価関数に[旧系列の駒位置表を補正した重み](../../adr/use-the-selected-direct-network-for-play-and-search-comparisons.md)を使った。
+両者の評価関数に[旧系列の駒位置表を補正した重み](../../adr/archive/use-the-selected-direct-network-for-play-and-search-comparisons.md)を使った。
 基準のC15にはv2.6.0用の探索係数を使った。候補のC13では、[探索係数の4群](direct-screlu-parameter-groups.md)のうち群2の30項目だけを第3世代用に替えた。
 時間配分の係数は共通とし、1手2万ノードで対局した。
 

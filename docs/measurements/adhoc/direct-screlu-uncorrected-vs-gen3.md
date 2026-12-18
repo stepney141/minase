@@ -3,7 +3,7 @@
 ## 目的
 
 旧系列の評価関数が、序中盤の点数を補正する前の重みでも第3世代に勝ち越せるかどうかを調べた。
-[通常対局に採用した補正版](../../adr/use-the-selected-direct-network-for-play-and-search-comparisons.md)は、この重みのうち駒の種類と位置に応じた序中盤の点数を調整したものである。
+[通常対局に採用した補正版](../../adr/archive/use-the-selected-direct-network-for-play-and-search-comparisons.md)は、この重みのうち駒の種類と位置に応じた序中盤の点数を調整したものである。
 [補正版と第3世代の対局](../direct-screlu-evaluation/direct-screlu-evaluation-placement-corrected.md)と同じ200ペアの開始手順を使い、両者の駒配置が人間の上位者やほかのエンジンの分布からどれだけ離れているかも比較した。
 
 ## コマンドライン

@@ -5,7 +5,7 @@
 [学習率の下げ方と重みの選び方を比べた対局](direct-screlu-gen3-checkpoint-games.md)と同じ相手、同じ開始手順で、当時の第3世代の得点率を調べた。
 候補のGは、[当時の第3世代](../nnue-generation-iteration/nnue-generation-iteration-gen3-training.md)の重みである。
 [標準レシピv4](../../adr/train-the-nnue-for-four-epochs-decaying-the-learning-rate-to-the-end-and-export-the-last-network.md)に合わせて学習率を約4周で下げ切り、乱数の種を1として学習した。
-基準のCは、旧系列の評価関数で[学習後に序中盤の駒位置表を補正した重み](../../adr/use-the-selected-direct-network-for-play-and-search-comparisons.md)である。
+基準のCは、旧系列の評価関数で[学習後に序中盤の駒位置表を補正した重み](../../adr/archive/use-the-selected-direct-network-for-play-and-search-comparisons.md)である。
 
 評価関数の差を調べるため、探索の仕方を決める係数は両者とも第3世代向けに調整した値にそろえた。
 

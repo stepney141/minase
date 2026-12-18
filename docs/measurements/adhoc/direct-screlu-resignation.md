@@ -3,7 +3,7 @@
 ## 目的
 
 minaseは[通常対局では評価値に応じて投了する](../../adr/decide-resignation-in-the-usi-layer.md)が、[棋力測定では投了しない](../../adr/disable-resignation-in-strength-measurements.md)。
-[評価関数を替える](../../adr/use-the-selected-direct-network-for-play-and-search-comparisons.md)と、投了せず指し続ければ勝つか引き分けることができた局の数が変わる可能性がある。
+[評価関数を替える](../../adr/archive/use-the-selected-direct-network-for-play-and-search-comparisons.md)と、投了せず指し続ければ勝つか引き分けることができた局の数が変わる可能性がある。
 [過去の調査](../../audits/usi-resignation-diagnosis-2026-09-23.md)に倣い、今回は投了の閾値を指定する`ResignValue`に既定値の20,000を使った場合を想定し、先に投了する側が実戦で得た勝ちと引き分けを数えた。
 
 ## コマンドライン

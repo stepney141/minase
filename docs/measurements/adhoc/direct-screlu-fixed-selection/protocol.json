@@ -1,0 +1,275 @@
+{
+  "created": "2026-12-16 19:42:37 UTC",
+  "previous": "eb50698d88d51820f79dedaac6753079d4558ff5741031ec6644f5e67dd491c8",
+  "rules": [
+    "Start only after the previous gate selected its final opponent and the two latest-version fixed comparisons have ended. Use the horse opponent if and only if the horse gate passed its long comparison, and control otherwise. Fix the choice in writing before starting. Do not use the result vs master to change it. Use 5365730e on both sides including the same 83 search coefficients. For each network change only the external EvalFile. These are previously generated, unmodified files. No additional training.",
+    "Both candidates were selected after reviewing the six 20k-node fixed-dose diagnostics on e0575487. Those two comparisons with C used the same openings and both intervals contained zero. These comparisons are not evidence for acceptance. Use fresh independent seeds for all new tests, without a retry after failure. Use the same criteria as in the previous piece-selection experiment. Report all stages including exclusions.",
+    "Fixed 200 pairs at 10s + 100ms per move, 2 separate rounds per network in order UF then JF, completing round 1 for both before round 2. Advance to the next round and then to a short GSPRT only on >=20 unrounded Elo on valid pairs, a score strictly greater than 0.5 on all games even treating every 4096-ply cutoff as a loss, and zero engine incidents in that round. Do not drop the other game of a pair for the sensitivity calculation. Do not pool results. A failed first round skips the second.",
+    "Run all qualified short GSPRTs ordered UF then JF (0 vs +10 Elo, alpha=beta=.05). Pass only on H1 or pending after 3000 pairs with LLR>=0. If both pass, rank by the exact unrounded score in a separate 600-pair short comparison between them. Ties favor UF, which changes fewer components. If neither passes keep the opponent. Test just the top candidate at 60s + 200ms per move with the same GSPRT hypotheses, extending the same sequence if needed. Accept only on H1 with zero engine incidents. Keep the opponent on H0. Do not switch to the other candidate, change seeds, or pool controls. Error rates refer to individual GSPRTs only.",
+    "Use separate openings per pair, swap colors, score win/draw/loss 1/.5/0, in lishogi rules, without ponder or resignation. Ignore the entire pair containing a cutoff for primary results. Report extreme bounds counting all cutoffs as losses or wins, keeping all completed games. Stop on timeout, rejected move, or other engine failure, investigate, and follow docs/guides/sprt.md. Never run multiple timed measurements concurrently. Isolate cores for other fixed-node diagnostics, protect memory, record pressure. Record placement and activity without using them for selection."
+  ],
+  "control": {
+    "commit": "5365730e42eac37b27ed04b2e4d7703bc9937237",
+    "binary": "1b4ab5e370b743a4591418898699f0b76b54aec636ce24f6434e423b854d074d",
+    "runner": "84647d24cf215c67d4213d7be47c5191b48c8b568d056c7d1cdfd9696cc8effb",
+    "info": {
+      "current": {
+        "name": "control",
+        "file": "/home/stepney141/board-games/minase/data/strength-20261213/5365730e-d7a1edb6/d7a1edb63e8acab062eb24cc52fb137a610ffc8a94243c7a75f42c89e13f5451.bin",
+        "sha": "d7a1edb63e8acab062eb24cc52fb137a610ffc8a94243c7a75f42c89e13f5451"
+      },
+      "uf": {
+        "name": "uf",
+        "file": "/home/stepney141/board-games/minase/data/strength-20261213/resume-20261214/fixed-psqt/build-initial/ace67e6ee488d5c24b88331479647fb420a5214c0912dd946754995dbbaa9a59.bin",
+        "sha": "ace67e6ee488d5c24b88331479647fb420a5214c0912dd946754995dbbaa9a59",
+        "origin": [
+          "u",
+          2,
+          3
+        ],
+        "exploratory": {
+          "name": "direct-screlu-fixed-psqt-c-vs-uf-nodes20000",
+          "c_wdl": [
+            186,
+            2,
+            212
+          ],
+          "c_elo": -22.615198760895453,
+          "commit": "e057548780ba86738fd1c25bcd67ab24b49b7430",
+          "seed": 6813004000000
+        }
+      },
+      "jf": {
+        "name": "jf",
+        "file": "/home/stepney141/board-games/minase/data/strength-20261213/resume-20261214/fixed-psqt/build-initial/72fda01a7f9993feecb4b266a7a33fe3d16d40fd408a605e94a7e7ae1f83aa44.bin",
+        "sha": "72fda01a7f9993feecb4b266a7a33fe3d16d40fd408a605e94a7e7ae1f83aa44",
+        "origin": [
+          "j",
+          1,
+          2
+        ],
+        "exploratory": {
+          "name": "direct-screlu-fixed-psqt-c-vs-jf-nodes20000",
+          "c_wdl": [
+            183,
+            1,
+            216
+          ],
+          "c_elo": -28.728732840510474,
+          "commit": "e057548780ba86738fd1c25bcd67ab24b49b7430",
+          "seed": 6813004000000
+        }
+      }
+    },
+    "order": [
+      "uf",
+      "jf"
+    ],
+    "prog": {
+      "du1": {
+        "name": "direct-screlu-fixed-uf-vs-control-integrated-round1-stc",
+        "seed": 6813250000000,
+        "candidate": "uf",
+        "baseline": "current",
+        "limit": 200,
+        "cmd": "taskset -c 0-10 /home/stepney141/board-games/minase/data/strength-20261213/runner-3.4.0/minase match run --run-dir data/matches/direct-screlu-fixed-uf-vs-control-integrated-round1-stc --seed 6813250000000 --candidate commit:5365730e42eac37b27ed04b2e4d7703bc9937237 --candidate-option EvalFile=/home/stepney141/board-games/minase/data/strength-20261213/resume-20261214/fixed-psqt/build-initial/ace67e6ee488d5c24b88331479647fb420a5214c0912dd946754995dbbaa9a59.bin --baseline commit:5365730e42eac37b27ed04b2e4d7703bc9937237 --baseline-option EvalFile=/home/stepney141/board-games/minase/data/strength-20261213/5365730e-d7a1edb6/d7a1edb63e8acab062eb24cc52fb137a610ffc8a94243c7a75f42c89e13f5451.bin --rules lishogi --each time=10000+100 --concurrency 7 elo --pairs 200"
+      },
+      "dj1": {
+        "name": "direct-screlu-fixed-jf-vs-control-integrated-round1-stc",
+        "seed": 6813260000000,
+        "candidate": "jf",
+        "baseline": "current",
+        "limit": 200,
+        "cmd": "taskset -c 0-10 /home/stepney141/board-games/minase/data/strength-20261213/runner-3.4.0/minase match run --run-dir data/matches/direct-screlu-fixed-jf-vs-control-integrated-round1-stc --seed 6813260000000 --candidate commit:5365730e42eac37b27ed04b2e4d7703bc9937237 --candidate-option EvalFile=/home/stepney141/board-games/minase/data/strength-20261213/resume-20261214/fixed-psqt/build-initial/72fda01a7f9993feecb4b266a7a33fe3d16d40fd408a605e94a7e7ae1f83aa44.bin --baseline commit:5365730e42eac37b27ed04b2e4d7703bc9937237 --baseline-option EvalFile=/home/stepney141/board-games/minase/data/strength-20261213/5365730e-d7a1edb6/d7a1edb63e8acab062eb24cc52fb137a610ffc8a94243c7a75f42c89e13f5451.bin --rules lishogi --each time=10000+100 --concurrency 7 elo --pairs 200"
+      },
+      "du2": {
+        "name": "direct-screlu-fixed-uf-vs-control-integrated-round2-stc",
+        "seed": 6813270000000,
+        "candidate": "uf",
+        "baseline": "current",
+        "limit": 200,
+        "cmd": "taskset -c 0-10 /home/stepney141/board-games/minase/data/strength-20261213/runner-3.4.0/minase match run --run-dir data/matches/direct-screlu-fixed-uf-vs-control-integrated-round2-stc --seed 6813270000000 --candidate commit:5365730e42eac37b27ed04b2e4d7703bc9937237 --candidate-option EvalFile=/home/stepney141/board-games/minase/data/strength-20261213/resume-20261214/fixed-psqt/build-initial/ace67e6ee488d5c24b88331479647fb420a5214c0912dd946754995dbbaa9a59.bin --baseline commit:5365730e42eac37b27ed04b2e4d7703bc9937237 --baseline-option EvalFile=/home/stepney141/board-games/minase/data/strength-20261213/5365730e-d7a1edb6/d7a1edb63e8acab062eb24cc52fb137a610ffc8a94243c7a75f42c89e13f5451.bin --rules lishogi --each time=10000+100 --concurrency 7 elo --pairs 200"
+      },
+      "dj2": {
+        "name": "direct-screlu-fixed-jf-vs-control-integrated-round2-stc",
+        "seed": 6813280000000,
+        "candidate": "jf",
+        "baseline": "current",
+        "limit": 200,
+        "cmd": "taskset -c 0-10 /home/stepney141/board-games/minase/data/strength-20261213/runner-3.4.0/minase match run --run-dir data/matches/direct-screlu-fixed-jf-vs-control-integrated-round2-stc --seed 6813280000000 --candidate commit:5365730e42eac37b27ed04b2e4d7703bc9937237 --candidate-option EvalFile=/home/stepney141/board-games/minase/data/strength-20261213/resume-20261214/fixed-psqt/build-initial/72fda01a7f9993feecb4b266a7a33fe3d16d40fd408a605e94a7e7ae1f83aa44.bin --baseline commit:5365730e42eac37b27ed04b2e4d7703bc9937237 --baseline-option EvalFile=/home/stepney141/board-games/minase/data/strength-20261213/5365730e-d7a1edb6/d7a1edb63e8acab062eb24cc52fb137a610ffc8a94243c7a75f42c89e13f5451.bin --rules lishogi --each time=10000+100 --concurrency 7 elo --pairs 200"
+      },
+      "sfu": {
+        "name": "direct-screlu-fixed-uf-vs-control-integrated-gate-stc",
+        "seed": 6813290000000,
+        "candidate": "uf",
+        "baseline": "current",
+        "limit": 3000,
+        "cmd": "taskset -c 0-10 /home/stepney141/board-games/minase/data/strength-20261213/runner-3.4.0/minase match run --run-dir data/matches/direct-screlu-fixed-uf-vs-control-integrated-gate-stc --seed 6813290000000 --candidate commit:5365730e42eac37b27ed04b2e4d7703bc9937237 --candidate-option EvalFile=/home/stepney141/board-games/minase/data/strength-20261213/resume-20261214/fixed-psqt/build-initial/ace67e6ee488d5c24b88331479647fb420a5214c0912dd946754995dbbaa9a59.bin --baseline commit:5365730e42eac37b27ed04b2e4d7703bc9937237 --baseline-option EvalFile=/home/stepney141/board-games/minase/data/strength-20261213/5365730e-d7a1edb6/d7a1edb63e8acab062eb24cc52fb137a610ffc8a94243c7a75f42c89e13f5451.bin --rules lishogi --each time=10000+100 --concurrency 7 gsprt --max-pairs 3000"
+      },
+      "sfj": {
+        "name": "direct-screlu-fixed-jf-vs-control-integrated-gate-stc",
+        "seed": 6813300000000,
+        "candidate": "jf",
+        "baseline": "current",
+        "limit": 3000,
+        "cmd": "taskset -c 0-10 /home/stepney141/board-games/minase/data/strength-20261213/runner-3.4.0/minase match run --run-dir data/matches/direct-screlu-fixed-jf-vs-control-integrated-gate-stc --seed 6813300000000 --candidate commit:5365730e42eac37b27ed04b2e4d7703bc9937237 --candidate-option EvalFile=/home/stepney141/board-games/minase/data/strength-20261213/resume-20261214/fixed-psqt/build-initial/72fda01a7f9993feecb4b266a7a33fe3d16d40fd408a605e94a7e7ae1f83aa44.bin --baseline commit:5365730e42eac37b27ed04b2e4d7703bc9937237 --baseline-option EvalFile=/home/stepney141/board-games/minase/data/strength-20261213/5365730e-d7a1edb6/d7a1edb63e8acab062eb24cc52fb137a610ffc8a94243c7a75f42c89e13f5451.bin --rules lishogi --each time=10000+100 --concurrency 7 gsprt --max-pairs 3000"
+      },
+      "xfuj": {
+        "name": "direct-screlu-fixed-uf-vs-jf-integrated-selection-stc",
+        "seed": 6813310000000,
+        "candidate": "uf",
+        "baseline": "jf",
+        "limit": 600,
+        "cmd": "taskset -c 0-10 /home/stepney141/board-games/minase/data/strength-20261213/runner-3.4.0/minase match run --run-dir data/matches/direct-screlu-fixed-uf-vs-jf-integrated-selection-stc --seed 6813310000000 --candidate commit:5365730e42eac37b27ed04b2e4d7703bc9937237 --candidate-option EvalFile=/home/stepney141/board-games/minase/data/strength-20261213/resume-20261214/fixed-psqt/build-initial/ace67e6ee488d5c24b88331479647fb420a5214c0912dd946754995dbbaa9a59.bin --baseline commit:5365730e42eac37b27ed04b2e4d7703bc9937237 --baseline-option EvalFile=/home/stepney141/board-games/minase/data/strength-20261213/resume-20261214/fixed-psqt/build-initial/72fda01a7f9993feecb4b266a7a33fe3d16d40fd408a605e94a7e7ae1f83aa44.bin --rules lishogi --each time=10000+100 --concurrency 7 elo --pairs 600"
+      },
+      "lfu": {
+        "name": "direct-screlu-fixed-uf-vs-control-integrated-gate-ltc",
+        "seed": 6813320000000,
+        "candidate": "uf",
+        "baseline": "current",
+        "limit": 100000,
+        "cmd": "taskset -c 0-10 /home/stepney141/board-games/minase/data/strength-20261213/runner-3.4.0/minase match run --run-dir data/matches/direct-screlu-fixed-uf-vs-control-integrated-gate-ltc --seed 6813320000000 --candidate commit:5365730e42eac37b27ed04b2e4d7703bc9937237 --candidate-option EvalFile=/home/stepney141/board-games/minase/data/strength-20261213/resume-20261214/fixed-psqt/build-initial/ace67e6ee488d5c24b88331479647fb420a5214c0912dd946754995dbbaa9a59.bin --baseline commit:5365730e42eac37b27ed04b2e4d7703bc9937237 --baseline-option EvalFile=/home/stepney141/board-games/minase/data/strength-20261213/5365730e-d7a1edb6/d7a1edb63e8acab062eb24cc52fb137a610ffc8a94243c7a75f42c89e13f5451.bin --rules lishogi --each time=60000+200 --concurrency 7 gsprt --max-pairs 100000"
+      },
+      "lfj": {
+        "name": "direct-screlu-fixed-jf-vs-control-integrated-gate-ltc",
+        "seed": 6813330000000,
+        "candidate": "jf",
+        "baseline": "current",
+        "limit": 100000,
+        "cmd": "taskset -c 0-10 /home/stepney141/board-games/minase/data/strength-20261213/runner-3.4.0/minase match run --run-dir data/matches/direct-screlu-fixed-jf-vs-control-integrated-gate-ltc --seed 6813330000000 --candidate commit:5365730e42eac37b27ed04b2e4d7703bc9937237 --candidate-option EvalFile=/home/stepney141/board-games/minase/data/strength-20261213/resume-20261214/fixed-psqt/build-initial/72fda01a7f9993feecb4b266a7a33fe3d16d40fd408a605e94a7e7ae1f83aa44.bin --baseline commit:5365730e42eac37b27ed04b2e4d7703bc9937237 --baseline-option EvalFile=/home/stepney141/board-games/minase/data/strength-20261213/5365730e-d7a1edb6/d7a1edb63e8acab062eb24cc52fb137a610ffc8a94243c7a75f42c89e13f5451.bin --rules lishogi --each time=60000+200 --concurrency 7 gsprt --max-pairs 100000"
+      }
+    }
+  },
+  "horse": {
+    "commit": "5365730e42eac37b27ed04b2e4d7703bc9937237",
+    "binary": "1b4ab5e370b743a4591418898699f0b76b54aec636ce24f6434e423b854d074d",
+    "runner": "84647d24cf215c67d4213d7be47c5191b48c8b568d056c7d1cdfd9696cc8effb",
+    "info": {
+      "current": {
+        "name": "horse",
+        "file": "/home/stepney141/board-games/minase/data/strength-20261213/resume-20261214/horse/546d2085eeadd7bf54f4e2d3dbe777cdbf6e77698ce3187377b17a2cf3f483c7.bin",
+        "sha": "546d2085eeadd7bf54f4e2d3dbe777cdbf6e77698ce3187377b17a2cf3f483c7"
+      },
+      "uf": {
+        "name": "uf",
+        "file": "/home/stepney141/board-games/minase/data/strength-20261213/resume-20261214/fixed-psqt/build-initial/ace67e6ee488d5c24b88331479647fb420a5214c0912dd946754995dbbaa9a59.bin",
+        "sha": "ace67e6ee488d5c24b88331479647fb420a5214c0912dd946754995dbbaa9a59",
+        "origin": [
+          "u",
+          2,
+          3
+        ],
+        "exploratory": {
+          "name": "direct-screlu-fixed-psqt-c-vs-uf-nodes20000",
+          "c_wdl": [
+            186,
+            2,
+            212
+          ],
+          "c_elo": -22.615198760895453,
+          "commit": "e057548780ba86738fd1c25bcd67ab24b49b7430",
+          "seed": 6813004000000
+        }
+      },
+      "jf": {
+        "name": "jf",
+        "file": "/home/stepney141/board-games/minase/data/strength-20261213/resume-20261214/fixed-psqt/build-initial/72fda01a7f9993feecb4b266a7a33fe3d16d40fd408a605e94a7e7ae1f83aa44.bin",
+        "sha": "72fda01a7f9993feecb4b266a7a33fe3d16d40fd408a605e94a7e7ae1f83aa44",
+        "origin": [
+          "j",
+          1,
+          2
+        ],
+        "exploratory": {
+          "name": "direct-screlu-fixed-psqt-c-vs-jf-nodes20000",
+          "c_wdl": [
+            183,
+            1,
+            216
+          ],
+          "c_elo": -28.728732840510474,
+          "commit": "e057548780ba86738fd1c25bcd67ab24b49b7430",
+          "seed": 6813004000000
+        }
+      }
+    },
+    "order": [
+      "uf",
+      "jf"
+    ],
+    "prog": {
+      "du1": {
+        "name": "direct-screlu-fixed-uf-vs-horse-integrated-round1-stc",
+        "seed": 6813250000000,
+        "candidate": "uf",
+        "baseline": "current",
+        "limit": 200,
+        "cmd": "taskset -c 0-10 /home/stepney141/board-games/minase/data/strength-20261213/runner-3.4.0/minase match run --run-dir data/matches/direct-screlu-fixed-uf-vs-horse-integrated-round1-stc --seed 6813250000000 --candidate commit:5365730e42eac37b27ed04b2e4d7703bc9937237 --candidate-option EvalFile=/home/stepney141/board-games/minase/data/strength-20261213/resume-20261214/fixed-psqt/build-initial/ace67e6ee488d5c24b88331479647fb420a5214c0912dd946754995dbbaa9a59.bin --baseline commit:5365730e42eac37b27ed04b2e4d7703bc9937237 --baseline-option EvalFile=/home/stepney141/board-games/minase/data/strength-20261213/resume-20261214/horse/546d2085eeadd7bf54f4e2d3dbe777cdbf6e77698ce3187377b17a2cf3f483c7.bin --rules lishogi --each time=10000+100 --concurrency 7 elo --pairs 200"
+      },
+      "dj1": {
+        "name": "direct-screlu-fixed-jf-vs-horse-integrated-round1-stc",
+        "seed": 6813260000000,
+        "candidate": "jf",
+        "baseline": "current",
+        "limit": 200,
+        "cmd": "taskset -c 0-10 /home/stepney141/board-games/minase/data/strength-20261213/runner-3.4.0/minase match run --run-dir data/matches/direct-screlu-fixed-jf-vs-horse-integrated-round1-stc --seed 6813260000000 --candidate commit:5365730e42eac37b27ed04b2e4d7703bc9937237 --candidate-option EvalFile=/home/stepney141/board-games/minase/data/strength-20261213/resume-20261214/fixed-psqt/build-initial/72fda01a7f9993feecb4b266a7a33fe3d16d40fd408a605e94a7e7ae1f83aa44.bin --baseline commit:5365730e42eac37b27ed04b2e4d7703bc9937237 --baseline-option EvalFile=/home/stepney141/board-games/minase/data/strength-20261213/resume-20261214/horse/546d2085eeadd7bf54f4e2d3dbe777cdbf6e77698ce3187377b17a2cf3f483c7.bin --rules lishogi --each time=10000+100 --concurrency 7 elo --pairs 200"
+      },
+      "du2": {
+        "name": "direct-screlu-fixed-uf-vs-horse-integrated-round2-stc",
+        "seed": 6813270000000,
+        "candidate": "uf",
+        "baseline": "current",
+        "limit": 200,
+        "cmd": "taskset -c 0-10 /home/stepney141/board-games/minase/data/strength-20261213/runner-3.4.0/minase match run --run-dir data/matches/direct-screlu-fixed-uf-vs-horse-integrated-round2-stc --seed 6813270000000 --candidate commit:5365730e42eac37b27ed04b2e4d7703bc9937237 --candidate-option EvalFile=/home/stepney141/board-games/minase/data/strength-20261213/resume-20261214/fixed-psqt/build-initial/ace67e6ee488d5c24b88331479647fb420a5214c0912dd946754995dbbaa9a59.bin --baseline commit:5365730e42eac37b27ed04b2e4d7703bc9937237 --baseline-option EvalFile=/home/stepney141/board-games/minase/data/strength-20261213/resume-20261214/horse/546d2085eeadd7bf54f4e2d3dbe777cdbf6e77698ce3187377b17a2cf3f483c7.bin --rules lishogi --each time=10000+100 --concurrency 7 elo --pairs 200"
+      },
+      "dj2": {
+        "name": "direct-screlu-fixed-jf-vs-horse-integrated-round2-stc",
+        "seed": 6813280000000,
+        "candidate": "jf",
+        "baseline": "current",
+        "limit": 200,
+        "cmd": "taskset -c 0-10 /home/stepney141/board-games/minase/data/strength-20261213/runner-3.4.0/minase match run --run-dir data/matches/direct-screlu-fixed-jf-vs-horse-integrated-round2-stc --seed 6813280000000 --candidate commit:5365730e42eac37b27ed04b2e4d7703bc9937237 --candidate-option EvalFile=/home/stepney141/board-games/minase/data/strength-20261213/resume-20261214/fixed-psqt/build-initial/72fda01a7f9993feecb4b266a7a33fe3d16d40fd408a605e94a7e7ae1f83aa44.bin --baseline commit:5365730e42eac37b27ed04b2e4d7703bc9937237 --baseline-option EvalFile=/home/stepney141/board-games/minase/data/strength-20261213/resume-20261214/horse/546d2085eeadd7bf54f4e2d3dbe777cdbf6e77698ce3187377b17a2cf3f483c7.bin --rules lishogi --each time=10000+100 --concurrency 7 elo --pairs 200"
+      },
+      "sfu": {
+        "name": "direct-screlu-fixed-uf-vs-horse-integrated-gate-stc",
+        "seed": 6813290000000,
+        "candidate": "uf",
+        "baseline": "current",
+        "limit": 3000,
+        "cmd": "taskset -c 0-10 /home/stepney141/board-games/minase/data/strength-20261213/runner-3.4.0/minase match run --run-dir data/matches/direct-screlu-fixed-uf-vs-horse-integrated-gate-stc --seed 6813290000000 --candidate commit:5365730e42eac37b27ed04b2e4d7703bc9937237 --candidate-option EvalFile=/home/stepney141/board-games/minase/data/strength-20261213/resume-20261214/fixed-psqt/build-initial/ace67e6ee488d5c24b88331479647fb420a5214c0912dd946754995dbbaa9a59.bin --baseline commit:5365730e42eac37b27ed04b2e4d7703bc9937237 --baseline-option EvalFile=/home/stepney141/board-games/minase/data/strength-20261213/resume-20261214/horse/546d2085eeadd7bf54f4e2d3dbe777cdbf6e77698ce3187377b17a2cf3f483c7.bin --rules lishogi --each time=10000+100 --concurrency 7 gsprt --max-pairs 3000"
+      },
+      "sfj": {
+        "name": "direct-screlu-fixed-jf-vs-horse-integrated-gate-stc",
+        "seed": 6813300000000,
+        "candidate": "jf",
+        "baseline": "current",
+        "limit": 3000,
+        "cmd": "taskset -c 0-10 /home/stepney141/board-games/minase/data/strength-20261213/runner-3.4.0/minase match run --run-dir data/matches/direct-screlu-fixed-jf-vs-horse-integrated-gate-stc --seed 6813300000000 --candidate commit:5365730e42eac37b27ed04b2e4d7703bc9937237 --candidate-option EvalFile=/home/stepney141/board-games/minase/data/strength-20261213/resume-20261214/fixed-psqt/build-initial/72fda01a7f9993feecb4b266a7a33fe3d16d40fd408a605e94a7e7ae1f83aa44.bin --baseline commit:5365730e42eac37b27ed04b2e4d7703bc9937237 --baseline-option EvalFile=/home/stepney141/board-games/minase/data/strength-20261213/resume-20261214/horse/546d2085eeadd7bf54f4e2d3dbe777cdbf6e77698ce3187377b17a2cf3f483c7.bin --rules lishogi --each time=10000+100 --concurrency 7 gsprt --max-pairs 3000"
+      },
+      "xfuj": {
+        "name": "direct-screlu-fixed-uf-vs-jf-integrated-selection-stc",
+        "seed": 6813310000000,
+        "candidate": "uf",
+        "baseline": "jf",
+        "limit": 600,
+        "cmd": "taskset -c 0-10 /home/stepney141/board-games/minase/data/strength-20261213/runner-3.4.0/minase match run --run-dir data/matches/direct-screlu-fixed-uf-vs-jf-integrated-selection-stc --seed 6813310000000 --candidate commit:5365730e42eac37b27ed04b2e4d7703bc9937237 --candidate-option EvalFile=/home/stepney141/board-games/minase/data/strength-20261213/resume-20261214/fixed-psqt/build-initial/ace67e6ee488d5c24b88331479647fb420a5214c0912dd946754995dbbaa9a59.bin --baseline commit:5365730e42eac37b27ed04b2e4d7703bc9937237 --baseline-option EvalFile=/home/stepney141/board-games/minase/data/strength-20261213/resume-20261214/fixed-psqt/build-initial/72fda01a7f9993feecb4b266a7a33fe3d16d40fd408a605e94a7e7ae1f83aa44.bin --rules lishogi --each time=10000+100 --concurrency 7 elo --pairs 600"
+      },
+      "lfu": {
+        "name": "direct-screlu-fixed-uf-vs-horse-integrated-gate-ltc",
+        "seed": 6813320000000,
+        "candidate": "uf",
+        "baseline": "current",
+        "limit": 100000,
+        "cmd": "taskset -c 0-10 /home/stepney141/board-games/minase/data/strength-20261213/runner-3.4.0/minase match run --run-dir data/matches/direct-screlu-fixed-uf-vs-horse-integrated-gate-ltc --seed 6813320000000 --candidate commit:5365730e42eac37b27ed04b2e4d7703bc9937237 --candidate-option EvalFile=/home/stepney141/board-games/minase/data/strength-20261213/resume-20261214/fixed-psqt/build-initial/ace67e6ee488d5c24b88331479647fb420a5214c0912dd946754995dbbaa9a59.bin --baseline commit:5365730e42eac37b27ed04b2e4d7703bc9937237 --baseline-option EvalFile=/home/stepney141/board-games/minase/data/strength-20261213/resume-20261214/horse/546d2085eeadd7bf54f4e2d3dbe777cdbf6e77698ce3187377b17a2cf3f483c7.bin --rules lishogi --each time=60000+200 --concurrency 7 gsprt --max-pairs 100000"
+      },
+      "lfj": {
+        "name": "direct-screlu-fixed-jf-vs-horse-integrated-gate-ltc",
+        "seed": 6813330000000,
+        "candidate": "jf",
+        "baseline": "current",
+        "limit": 100000,
+        "cmd": "taskset -c 0-10 /home/stepney141/board-games/minase/data/strength-20261213/runner-3.4.0/minase match run --run-dir data/matches/direct-screlu-fixed-jf-vs-horse-integrated-gate-ltc --seed 6813330000000 --candidate commit:5365730e42eac37b27ed04b2e4d7703bc9937237 --candidate-option EvalFile=/home/stepney141/board-games/minase/data/strength-20261213/resume-20261214/fixed-psqt/build-initial/72fda01a7f9993feecb4b266a7a33fe3d16d40fd408a605e94a7e7ae1f83aa44.bin --baseline commit:5365730e42eac37b27ed04b2e4d7703bc9937237 --baseline-option EvalFile=/home/stepney141/board-games/minase/data/strength-20261213/resume-20261214/horse/546d2085eeadd7bf54f4e2d3dbe777cdbf6e77698ce3187377b17a2cf3f483c7.bin --rules lishogi --each time=60000+200 --concurrency 7 gsprt --max-pairs 100000"
+      }
+    }
+  }
+}

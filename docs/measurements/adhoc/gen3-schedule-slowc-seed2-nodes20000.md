@@ -10,7 +10,7 @@
 
 重みの名前にあるSLOWは長期を表す。直後の数字は学習時の乱数の種、Bの後の数字は9,565回の更新を1区間としたときの区間番号である。
 候補のSLOW2B6は、乱数の種を2として長期の設定で57,390回更新した時点の重みである。
-基準のCは旧系列の評価関数で[学習後に序中盤の駒位置表を補正した重み](../../adr/use-the-selected-direct-network-for-play-and-search-comparisons.md)である。
+基準のCは旧系列の評価関数で[学習後に序中盤の駒位置表を補正した重み](../../adr/archive/use-the-selected-direct-network-for-play-and-search-comparisons.md)である。
 種2では8区間目に早期終了の条件を満たしたため、そこまでの検証損失が最小だった6区間目のSLOW2B6を選んだ。
 
 学習時に保存した重みを、対局エンジンが読み込めるよう[整数に変換した](direct-screlu-gen3-schedules.md#重みの照合値)。

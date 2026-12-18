@@ -95,7 +95,7 @@ PY
 
 候補は[直接出力に対応した評価関数](../direct-screlu-evaluation/direct-screlu-evaluation-compatibility.md)に補正版の重みを指定した。
 基準はv3.4.0の通常探索に第3世代の重みを指定した。
-両コミットで通常のαβ探索の実装は共通だが、[評価関数が変わると同点の手を並べる順も変わり得る](../../adr/use-the-selected-direct-network-for-play-and-search-comparisons.md)。
+両コミットで通常のαβ探索の実装は共通だが、[評価関数が変わると同点の手を並べる順も変わり得る](../../adr/archive/use-the-selected-direct-network-for-play-and-search-comparisons.md)。
 下表の実行ファイルをビルドする際には、`crates/minase/src/search/mod.rs`の`DEFAULT_THREADS`を1から12へ変更した。
 
 | 役割 | 元のコミット | 実行ファイルのSHA-256 | 重みのSHA-256 |

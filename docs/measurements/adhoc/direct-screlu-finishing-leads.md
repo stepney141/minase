@@ -68,7 +68,7 @@ jq . "$d"/{contrast-80000,exception-results,warm-result}.json
 ## エンジン
 
 [実行ファイルと重みの組み合わせ](direct-screlu-finishing-leads/play.py)は次の4通りである。
-補正版は[評価関数の選定](../../adr/use-the-selected-direct-network-for-play-and-search-comparisons.md)で採用した重みを指す。
+補正版は[評価関数の選定](../../adr/archive/use-the-selected-direct-network-for-play-and-search-comparisons.md)で採用した重みを指す。
 探索係数の変更では[83項目の既定値をv2.6.0の値に戻した](../../adr/use-the-v260-search-coefficients-with-the-corrected-direct-network.md)。
 
 | 指し継ぐ側 | コミット | 重み | 探索係数 |
