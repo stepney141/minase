@@ -1,0 +1,34 @@
+{
+  "0": {
+    "from_mean": 0,
+    "sha256": "40107904c0609a3d25bc6e28fd9134dfca81a2120a10e87c6747037755993493"
+  },
+  "1": {
+    "from_mean": 576,
+    "sha256": "826be2bd928cdecb9041ce0a49c542a1cb185e166dd0856d571fcb903bffd711"
+  },
+  "2": {
+    "from_mean": 288,
+    "sha256": "c907333fc0bbe971a5597b2e70c0ae54e56ab11a8754eabf1e67bfcf829b4a53"
+  },
+  "3": {
+    "from_mean": 864,
+    "sha256": "a3cb4c044bc7b753afb550d1f2d1aa72d10d3fd4acf73dae70adf5581dc8dd09"
+  },
+  "4": {
+    "from_mean": 5172,
+    "sha256": "0f15f11ceceb8b9cf07a87822c7c37d638312c50babce09b141e5641de3839ce"
+  },
+  "5": {
+    "from_mean": 5748,
+    "sha256": "546d2085eeadd7bf54f4e2d3dbe777cdbf6e77698ce3187377b17a2cf3f483c7"
+  },
+  "6": {
+    "from_mean": 5460,
+    "sha256": "30727658e0e80d86c5f5740946140a2ed132278f6843493e45497526d036a5f8"
+  },
+  "7": {
+    "from_mean": 6036,
+    "sha256": "d7a1edb63e8acab062eb24cc52fb137a610ffc8a94243c7a75f42c89e13f5451"
+  }
+}

@@ -1,0 +1,170 @@
+{
+  "archive": "d9c0d4926c08fa1f1682d2381a48e0c84fafea260b810e359f58d036bf4e0c23",
+  "commit": "e057548780ba86738fd1c25bcd67ab24b49b7430",
+  "binary": "7c96519496e3dcb0e87c269a28eed76d7557aac361a9f237085c9eae6373f24d",
+  "runner": "3.4.0",
+  "runner_sha256": "84647d24cf215c67d4213d7be47c5191b48c8b568d056c7d1cdfd9696cc8effb",
+  "nodes": 20000,
+  "rules": "lishogi",
+  "threads": 1,
+  "hash_mb": 256,
+  "openings": 200,
+  "seed": 6813004000000,
+  "max_ply": 4096,
+  "originals": {
+    "u": "5257f374be3b79a6c29591044399831e6961c2289d0db44a93f764c88318f1ed",
+    "c": "9915da2407177ae7d0d4ccff062e57a1a1077ff5ab4e3bba48695fecfaf3c877"
+  },
+  "counts": "d418851ff6ec126333e98d6defc416dc9d4330d4863fd14085fddd172e1ddd37",
+  "sensitivity": {
+    "different_search": []
+  },
+  "created_utc": "2026-12-17 00:15:58 UTC",
+  "question": "The full square residual over the mean-only correction raised both score and the frequency of inactive rooks or bishops. Separate contributions from the unpromoted rook and bishop, dragon horse, and the remaining 18 states; attribute differences in activity and in game score separately.",
+  "known": "All four endpoint matches were analyzed before this protocol. Earlier dragon-horse tests, including short self-play, were known. All added conditions here use 20,000 nodes. These estimates describe the chosen settings. They are not independent strength validation or an estimate of the effect of inactivity on winning.",
+  "groups": {
+    "1": "R,B",
+    "2": "H",
+    "4": "all 18 other starting states"
+  },
+  "change": "Each label f1 to f6 adds the residual to the rounded weighted mean for the states specified by the bits. All eight choices retain every mean. No change outside the early-game piece-square entries. Bits 5 is the known uniform horse variant.",
+  "existing": "gc3",
+  "reference": [
+    "savg",
+    "gc3",
+    "savj",
+    "rcj"
+  ],
+  "new_runs": [
+    "fa5g",
+    "fa5j",
+    "fa2g",
+    "fa2j",
+    "fa1g",
+    "fa1j",
+    "fa6g",
+    "fa6j",
+    "fa4g",
+    "fa4j",
+    "fa3g",
+    "fa3j"
+  ],
+  "labels": {
+    "savg": [
+      "avg",
+      "g"
+    ],
+    "gc3": [
+      "c",
+      "g"
+    ],
+    "savj": [
+      "avg",
+      "j"
+    ],
+    "rcj": [
+      "c",
+      "j"
+    ],
+    "fa5g": [
+      "f5",
+      "g"
+    ],
+    "fa5j": [
+      "f5",
+      "j"
+    ],
+    "fa2g": [
+      "f2",
+      "g"
+    ],
+    "fa2j": [
+      "f2",
+      "j"
+    ],
+    "fa1g": [
+      "f1",
+      "g"
+    ],
+    "fa1j": [
+      "f1",
+      "j"
+    ],
+    "fa6g": [
+      "f6",
+      "g"
+    ],
+    "fa6j": [
+      "f6",
+      "j"
+    ],
+    "fa4g": [
+      "f4",
+      "g"
+    ],
+    "fa4j": [
+      "f4",
+      "j"
+    ],
+    "fa3g": [
+      "f3",
+      "g"
+    ],
+    "fa3j": [
+      "f3",
+      "j"
+    ]
+  },
+  "folders": {
+    "savg": "direct-screlu-mean-per-piece-vs-gen3-nodes20000",
+    "gc3": "direct-screlu-corrected-vs-gen3-nodes20000",
+    "savj": "direct-screlu-mean-per-piece-vs-jcsa30-v4-nodes20000",
+    "rcj": "nnue-archive-corrected-vs-jcsa30-v4-nodes20000",
+    "fa5g": "direct-screlu-residual-groups-5-vs-gen3-nodes20000",
+    "fa5j": "direct-screlu-residual-groups-5-vs-jcsa30-v4-nodes20000",
+    "fa2g": "direct-screlu-residual-groups-2-vs-gen3-nodes20000",
+    "fa2j": "direct-screlu-residual-groups-2-vs-jcsa30-v4-nodes20000",
+    "fa1g": "direct-screlu-residual-groups-1-vs-gen3-nodes20000",
+    "fa1j": "direct-screlu-residual-groups-1-vs-jcsa30-v4-nodes20000",
+    "fa6g": "direct-screlu-residual-groups-6-vs-gen3-nodes20000",
+    "fa6j": "direct-screlu-residual-groups-6-vs-jcsa30-v4-nodes20000",
+    "fa4g": "direct-screlu-residual-groups-4-vs-gen3-nodes20000",
+    "fa4j": "direct-screlu-residual-groups-4-vs-jcsa30-v4-nodes20000",
+    "fa3g": "direct-screlu-residual-groups-3-vs-gen3-nodes20000",
+    "fa3j": "direct-screlu-residual-groups-3-vs-jcsa30-v4-nodes20000"
+  },
+  "mask": {
+    "savg": 0,
+    "gc3": 7,
+    "savj": 0,
+    "rcj": 7,
+    "fa5g": 5,
+    "fa5j": 5,
+    "fa2g": 2,
+    "fa2j": 2,
+    "fa1g": 1,
+    "fa1j": 1,
+    "fa6g": 6,
+    "fa6j": 6,
+    "fa4g": 4,
+    "fa4j": 4,
+    "fa3g": 3,
+    "fa3j": 3
+  },
+  "converted_sha256": {
+    "g": "415020879b9086772acb168397dfa406a1432350c151f87b635b3f271153d1a9",
+    "j": "3d456c9a5cf227c9d3fcb26472e96f2994c0656fa3e7e3f6c1f588ad6514e679",
+    "avg": "40107904c0609a3d25bc6e28fd9134dfca81a2120a10e87c6747037755993493",
+    "c": "d7a1edb63e8acab062eb24cc52fb137a610ffc8a94243c7a75f42c89e13f5451",
+    "f5": "546d2085eeadd7bf54f4e2d3dbe777cdbf6e77698ce3187377b17a2cf3f483c7",
+    "f2": "c907333fc0bbe971a5597b2e70c0ae54e56ab11a8754eabf1e67bfcf829b4a53",
+    "f1": "826be2bd928cdecb9041ce0a49c542a1cb185e166dd0856d571fcb903bffd711",
+    "f6": "30727658e0e80d86c5f5740946140a2ed132278f6843493e45497526d036a5f8",
+    "f4": "0f15f11ceceb8b9cf07a87822c7c37d638312c50babce09b141e5641de3839ce",
+    "f3": "a3cb4c044bc7b753afb550d1f2d1aa72d10d3fd4acf73dae70adf5581dc8dd09"
+  },
+  "sample": "Share the same 200 opening pairs as the four endpoints. Align by opening moves, seed and candidate side. Analyze each opponent separately. Count all 400 games for activity, including short and cut-off games. Use all pairs resolved in all eight conditions within an opponent for score comparisons and give full 200-pair bounds over unknown outcomes retaining known ones.",
+  "inactive": "At least one of the four starting unpromoted rooks and bishops lacks a destination outside enemy attack, an enemy target, and a threatened friendly piece in its reach for at least 20 own turns in a row during plies 21 to 100, including opening. Reuse direct-screlu-square-activity/compare.py.",
+  "main": "For each opening pair average both sides. For both inactivity rate and score, average each group contribution over all 6 insertion orders (Shapley value). Show the 12 two-sided normal intervals at 1-0.05/12 (3 groups x 2 opponents x 2 metrics), standard error over independent paired openings conditional on the chosen weights. Diagnostic only given prior knowledge of the endpoints.",
+  "secondary": "Report all eight levels including per-piece activity and captures by ply 160, plus the four individual background contrasts for each group and metric, and all-mask gap. Show opening-clustered standard errors and the full score range for cutoffs. Do not select a new default or alter the ongoing horse test."
+}
