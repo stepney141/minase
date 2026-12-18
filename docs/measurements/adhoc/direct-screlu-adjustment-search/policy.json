@@ -1,0 +1,116 @@
+{
+  "created_utc": "2026-12-16 18:01:22 UTC",
+  "question": "Does changing 83 search coefficients have a different effect on the score against J when the same learned network has a post-training piece-square adjustment? Compare C with U, UF with U, and GF with G. Directly comparable weights share the learned part. C and U use one implementation; G and GF use another.",
+  "context": "The earlier time-control results and the first four fixed-adjustment comparisons (UF-U, GF-G, JF-J, C-UF) are known. The 32 comparisons against J on this seed have not started. They retain their separate protocol. This supplement does not select weights or coefficients.",
+  "rules": "lishogi",
+  "runner": "3.4.0",
+  "runner_sha256": "84647d24cf215c67d4213d7be47c5191b48c8b568d056c7d1cdfd9696cc8effb",
+  "commit": "e057548780ba86738fd1c25bcd67ab24b49b7430",
+  "binary": "7c96519496e3dcb0e87c269a28eed76d7557aac361a9f237085c9eae6373f24d",
+  "max_ply": 4096,
+  "threads": 1,
+  "nodes": 20000,
+  "openings": 200,
+  "hash_mb": 256,
+  "seed": 6813220000000,
+  "tuning": "6ab70613af14b19616b0e7e33afb71d9fc096f1b0a2898dc9e7bcf16cdd2c7e7",
+  "groups": [
+    "late move reductions",
+    "pruning and root",
+    "history and corrections",
+    "quiescence"
+  ],
+  "sensitivity": {
+    "different_search": []
+  },
+  "existing": "mpc00",
+  "converted_sha256": {
+    "c": "d7a1edb63e8acab062eb24cc52fb137a610ffc8a94243c7a75f42c89e13f5451",
+    "g": "415020879b9086772acb168397dfa406a1432350c151f87b635b3f271153d1a9",
+    "j": "3d456c9a5cf227c9d3fcb26472e96f2994c0656fa3e7e3f6c1f588ad6514e679",
+    "u": "d45c5cb256bf20f9aa9c5357154eed5296e88c820f2f96edd00423cfdb505264",
+    "uf": "ace67e6ee488d5c24b88331479647fb420a5214c0912dd946754995dbbaa9a59",
+    "gf": "c7d043fb6acfbbf9ca1501010f649df6bc823926c2a200bcc37c3ce5602d8e63"
+  },
+  "reference": [
+    "mpc00",
+    "mpc15",
+    "mpg00",
+    "mpg15"
+  ],
+  "new_runs": [
+    "xau00",
+    "xagf00",
+    "xauf00",
+    "xauf15",
+    "xagf15",
+    "xau15"
+  ],
+  "labels": {
+    "mpc00": [
+      "c",
+      "j"
+    ],
+    "mpc15": [
+      "c",
+      "j"
+    ],
+    "mpg00": [
+      "g",
+      "j"
+    ],
+    "mpg15": [
+      "g",
+      "j"
+    ],
+    "xau00": [
+      "u",
+      "j"
+    ],
+    "xagf00": [
+      "gf",
+      "j"
+    ],
+    "xauf00": [
+      "uf",
+      "j"
+    ],
+    "xauf15": [
+      "uf",
+      "j"
+    ],
+    "xagf15": [
+      "gf",
+      "j"
+    ],
+    "xau15": [
+      "u",
+      "j"
+    ]
+  },
+  "mask": {
+    "mpc00": 0,
+    "mpc15": 15,
+    "mpg00": 0,
+    "mpg15": 15,
+    "xau00": 0,
+    "xagf00": 0,
+    "xauf00": 0,
+    "xauf15": 15,
+    "xagf15": 15,
+    "xau15": 15
+  },
+  "folders": {
+    "mpc00": "direct-screlu-groups-corrected-00-vs-30-v4-nodes20000",
+    "mpc15": "direct-screlu-groups-corrected-15-vs-30-v4-nodes20000",
+    "mpg00": "direct-screlu-groups-gen3-00-vs-30-v4-nodes20000",
+    "mpg15": "direct-screlu-groups-gen3-15-vs-30-v4-nodes20000",
+    "xau00": "direct-screlu-adjustment-search-u-00-vs-30-v4-nodes20000",
+    "xagf00": "direct-screlu-adjustment-search-gf-00-vs-30-v4-nodes20000",
+    "xauf00": "direct-screlu-adjustment-search-uf-00-vs-30-v4-nodes20000",
+    "xauf15": "direct-screlu-adjustment-search-uf-15-vs-30-v4-nodes20000",
+    "xagf15": "direct-screlu-adjustment-search-gf-15-vs-30-v4-nodes20000",
+    "xau15": "direct-screlu-adjustment-search-u-15-vs-30-v4-nodes20000"
+  },
+  "analysis": "Use all 200 matched opening pairs, excluding a pair from primary estimates if any game in the ten conditions is capped. Let D(X) be the average score of X with all 83 values switched to v2.6.0 minus its score on generation-three settings, with J held on generation-three settings. The three primary contrasts are D(C)-D(U), D(UF)-D(U), D(GF)-D(G). Report normal intervals using sample standard deviations of within-pair changes divided by the square root of the number of complete pairs. Apply two-sided Bonferroni limits at 0.05/3 for these three. Also report the five D values, the changes due to each adjustment for each setting, and the scores of UF and GF relative to C for each setting descriptively. For every difference report bounds over all 200 pairs replacing each capped game separately by 0 or 1 in adverse and favorable directions. Do not infer equivalence or generalize to a different opponent or clock. Do not add Elo differences."
+}
