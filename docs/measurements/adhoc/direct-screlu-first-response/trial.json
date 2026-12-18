@@ -1,0 +1,3676 @@
+[
+  {
+    "pair": 1,
+    "player": "candidate",
+    "wait": false,
+    "until_position_ns": 2122960,
+    "until_go_ns": 2128291,
+    "response_ns": 33439488,
+    "total_ns": 35567779,
+    "completed_ms": 20,
+    "depth": 15,
+    "nodes": 18724,
+    "score": [
+      "cp",
+      "103"
+    ],
+    "pv": [
+      "9k11k",
+      "7a6b",
+      "11k11i",
+      "6b6c",
+      "8l9k",
+      "5a6b",
+      "5l4k",
+      "8a9b",
+      "8i8h",
+      "5d5e",
+      "6k8i",
+      "4b5a"
+    ],
+    "result": "bestmove 9k11k ponder 7a6b"
+  },
+  {
+    "pair": 1,
+    "player": "candidate",
+    "wait": true,
+    "until_position_ns": 12899640,
+    "until_go_ns": 12903624,
+    "response_ns": 22334873,
+    "total_ns": 35238497,
+    "completed_ms": 20,
+    "depth": 15,
+    "nodes": 18724,
+    "score": [
+      "cp",
+      "103"
+    ],
+    "pv": [
+      "9k11k",
+      "7a6b",
+      "11k11i",
+      "6b6c",
+      "8l9k",
+      "5a6b",
+      "5l4k",
+      "8a9b",
+      "8i8h",
+      "5d5e",
+      "6k8i",
+      "4b5a"
+    ],
+    "result": "bestmove 9k11k ponder 7a6b"
+  },
+  {
+    "pair": 1,
+    "player": "baseline",
+    "wait": true,
+    "until_position_ns": 12972525,
+    "until_go_ns": 12976925,
+    "response_ns": 31817804,
+    "total_ns": 44794729,
+    "completed_ms": 22,
+    "depth": 11,
+    "nodes": 18721,
+    "score": [
+      "cp",
+      "-31"
+    ],
+    "pv": [
+      "7j6h",
+      "5d5e",
+      "8i8h",
+      "10d10e",
+      "3i3h",
+      "8e7f",
+      "10i10h"
+    ],
+    "result": "bestmove 7j6h ponder 5d5e"
+  },
+  {
+    "pair": 1,
+    "player": "baseline",
+    "wait": false,
+    "until_position_ns": 7346,
+    "until_go_ns": 8402,
+    "response_ns": 46465585,
+    "total_ns": 46473987,
+    "completed_ms": 22,
+    "depth": 11,
+    "nodes": 18721,
+    "score": [
+      "cp",
+      "-31"
+    ],
+    "pv": [
+      "7j6h",
+      "5d5e",
+      "8i8h",
+      "10d10e",
+      "3i3h",
+      "8e7f",
+      "10i10h"
+    ],
+    "result": "bestmove 7j6h ponder 5d5e"
+  },
+  {
+    "pair": 2,
+    "player": "baseline",
+    "wait": false,
+    "until_position_ns": 9673,
+    "until_go_ns": 10765,
+    "response_ns": 44276181,
+    "total_ns": 44286946,
+    "completed_ms": 15,
+    "depth": 11,
+    "nodes": 13637,
+    "score": [
+      "cp",
+      "86"
+    ],
+    "pv": [
+      "7j6h",
+      "7c7d",
+      "8i8h",
+      "7d9f",
+      "5i5h"
+    ],
+    "result": "bestmove 7j6h ponder 7c7d"
+  },
+  {
+    "pair": 2,
+    "player": "baseline",
+    "wait": true,
+    "until_position_ns": 12929086,
+    "until_go_ns": 12932967,
+    "response_ns": 23894092,
+    "total_ns": 36827059,
+    "completed_ms": 15,
+    "depth": 11,
+    "nodes": 13637,
+    "score": [
+      "cp",
+      "86"
+    ],
+    "pv": [
+      "7j6h",
+      "7c7d",
+      "8i8h",
+      "7d9f",
+      "5i5h"
+    ],
+    "result": "bestmove 7j6h ponder 7c7d"
+  },
+  {
+    "pair": 2,
+    "player": "candidate",
+    "wait": true,
+    "until_position_ns": 12861711,
+    "until_go_ns": 12865509,
+    "response_ns": 24350777,
+    "total_ns": 37216286,
+    "completed_ms": 20,
+    "depth": 14,
+    "nodes": 19140,
+    "score": [
+      "cp",
+      "41"
+    ],
+    "pv": [
+      "5i5h",
+      "6d6e",
+      "8l9k",
+      "6b6d",
+      "7k8l",
+      "5d5e",
+      "6l7k",
+      "7a6b",
+      "8i8h",
+      "7b5d",
+      "6k8i",
+      "8a7b"
+    ],
+    "result": "bestmove 5i5h ponder 6d6e"
+  },
+  {
+    "pair": 2,
+    "player": "candidate",
+    "wait": false,
+    "until_position_ns": 7413,
+    "until_go_ns": 8344,
+    "response_ns": 44480178,
+    "total_ns": 44488522,
+    "completed_ms": 20,
+    "depth": 14,
+    "nodes": 19140,
+    "score": [
+      "cp",
+      "41"
+    ],
+    "pv": [
+      "5i5h",
+      "6d6e",
+      "8l9k",
+      "6b6d",
+      "7k8l",
+      "5d5e",
+      "6l7k",
+      "7a6b",
+      "8i8h",
+      "7b5d",
+      "6k8i",
+      "8a7b"
+    ],
+    "result": "bestmove 5i5h ponder 6d6e"
+  },
+  {
+    "pair": 3,
+    "player": "candidate",
+    "wait": true,
+    "until_position_ns": 13304828,
+    "until_go_ns": 13309790,
+    "response_ns": 24031501,
+    "total_ns": 37341291,
+    "completed_ms": 17,
+    "depth": 13,
+    "nodes": 16426,
+    "score": [
+      "cp",
+      "-96"
+    ],
+    "pv": [
+      "7k6j",
+      "5a4b",
+      "8l7k",
+      "6b6d",
+      "3i3h",
+      "7a6b",
+      "4j2h",
+      "4e4f",
+      "4k4j",
+      "6b6c",
+      "5l4k"
+    ],
+    "result": "bestmove 7k6j ponder 5a4b"
+  },
+  {
+    "pair": 3,
+    "player": "candidate",
+    "wait": false,
+    "until_position_ns": 9992,
+    "until_go_ns": 11155,
+    "response_ns": 39451004,
+    "total_ns": 39462159,
+    "completed_ms": 17,
+    "depth": 13,
+    "nodes": 16426,
+    "score": [
+      "cp",
+      "-96"
+    ],
+    "pv": [
+      "7k6j",
+      "5a4b",
+      "8l7k",
+      "6b6d",
+      "3i3h",
+      "7a6b",
+      "4j2h",
+      "4e4f",
+      "4k4j",
+      "6b6c",
+      "5l4k"
+    ],
+    "result": "bestmove 7k6j ponder 5a4b"
+  },
+  {
+    "pair": 3,
+    "player": "baseline",
+    "wait": false,
+    "until_position_ns": 8079,
+    "until_go_ns": 8958,
+    "response_ns": 45429867,
+    "total_ns": 45438825,
+    "completed_ms": 20,
+    "depth": 11,
+    "nodes": 17133,
+    "score": [
+      "cp",
+      "45"
+    ],
+    "pv": [
+      "8i8h",
+      "8d8e",
+      "7k6j",
+      "5e4f",
+      "5h6g",
+      "3d3e"
+    ],
+    "result": "bestmove 8i8h ponder 8d8e"
+  },
+  {
+    "pair": 3,
+    "player": "baseline",
+    "wait": true,
+    "until_position_ns": 13010047,
+    "until_go_ns": 13014052,
+    "response_ns": 32495589,
+    "total_ns": 45509641,
+    "completed_ms": 20,
+    "depth": 11,
+    "nodes": 17133,
+    "score": [
+      "cp",
+      "45"
+    ],
+    "pv": [
+      "8i8h",
+      "8d8e",
+      "7k6j",
+      "5e4f",
+      "5h6g",
+      "3d3e"
+    ],
+    "result": "bestmove 8i8h ponder 8d8e"
+  },
+  {
+    "pair": 4,
+    "player": "baseline",
+    "wait": true,
+    "until_position_ns": 12914146,
+    "until_go_ns": 12918608,
+    "response_ns": 34120147,
+    "total_ns": 47038755,
+    "completed_ms": 21,
+    "depth": 12,
+    "nodes": 18027,
+    "score": [
+      "cp",
+      "26"
+    ],
+    "pv": [
+      "7j5h",
+      "4c6e",
+      "8i8h",
+      "8d8e",
+      "5h6g",
+      "10d10e",
+      "5i5h",
+      "10e10f",
+      "6k8i"
+    ],
+    "result": "bestmove 7j5h ponder 4c6e"
+  },
+  {
+    "pair": 4,
+    "player": "baseline",
+    "wait": false,
+    "until_position_ns": 6886,
+    "until_go_ns": 8010,
+    "response_ns": 36925381,
+    "total_ns": 36933391,
+    "completed_ms": 21,
+    "depth": 12,
+    "nodes": 18027,
+    "score": [
+      "cp",
+      "26"
+    ],
+    "pv": [
+      "7j5h",
+      "4c6e",
+      "8i8h",
+      "8d8e",
+      "5h6g",
+      "10d10e",
+      "5i5h",
+      "10e10f",
+      "6k8i"
+    ],
+    "result": "bestmove 7j5h ponder 4c6e"
+  },
+  {
+    "pair": 4,
+    "player": "candidate",
+    "wait": false,
+    "until_position_ns": 7364,
+    "until_go_ns": 8332,
+    "response_ns": 37102120,
+    "total_ns": 37110452,
+    "completed_ms": 15,
+    "depth": 14,
+    "nodes": 14113,
+    "score": [
+      "cp",
+      "1"
+    ],
+    "pv": [
+      "7i7h",
+      "8d8e",
+      "7k7i",
+      "6d6e",
+      "8l7k",
+      "8a9b",
+      "8i8h",
+      "6b6d",
+      "6k8i",
+      "5d5e",
+      "5l6k"
+    ],
+    "result": "bestmove 7i7h ponder 8d8e"
+  },
+  {
+    "pair": 4,
+    "player": "candidate",
+    "wait": true,
+    "until_position_ns": 13860130,
+    "until_go_ns": 13864924,
+    "response_ns": 31401359,
+    "total_ns": 45266283,
+    "completed_ms": 15,
+    "depth": 14,
+    "nodes": 14113,
+    "score": [
+      "cp",
+      "1"
+    ],
+    "pv": [
+      "7i7h",
+      "8d8e",
+      "7k7i",
+      "6d6e",
+      "8l7k",
+      "8a9b",
+      "8i8h",
+      "6b6d",
+      "6k8i",
+      "5d5e",
+      "5l6k"
+    ],
+    "result": "bestmove 7i7h ponder 8d8e"
+  },
+  {
+    "pair": 5,
+    "player": "candidate",
+    "wait": false,
+    "until_position_ns": 6710,
+    "until_go_ns": 7504,
+    "response_ns": 34153135,
+    "total_ns": 34160639,
+    "completed_ms": 19,
+    "depth": 15,
+    "nodes": 18665,
+    "score": [
+      "cp",
+      "89"
+    ],
+    "pv": [
+      "8i8h",
+      "5a5b",
+      "5l4k",
+      "6b5a",
+      "7k7i",
+      "7a6b",
+      "6l7k",
+      "9c7a",
+      "6k8i",
+      "8d8e",
+      "5k6k",
+      "9a8b",
+      "4j6l",
+      "5d5e"
+    ],
+    "result": "bestmove 8i8h ponder 5a5b"
+  },
+  {
+    "pair": 5,
+    "player": "candidate",
+    "wait": true,
+    "until_position_ns": 12965010,
+    "until_go_ns": 12968819,
+    "response_ns": 31276127,
+    "total_ns": 44244946,
+    "completed_ms": 19,
+    "depth": 15,
+    "nodes": 18665,
+    "score": [
+      "cp",
+      "89"
+    ],
+    "pv": [
+      "8i8h",
+      "5a5b",
+      "5l4k",
+      "6b5a",
+      "7k7i",
+      "7a6b",
+      "6l7k",
+      "9c7a",
+      "6k8i",
+      "8d8e",
+      "5k6k",
+      "9a8b",
+      "4j6l",
+      "5d5e"
+    ],
+    "result": "bestmove 8i8h ponder 5a5b"
+  },
+  {
+    "pair": 5,
+    "player": "baseline",
+    "wait": true,
+    "until_position_ns": 12849335,
+    "until_go_ns": 12853367,
+    "response_ns": 32004580,
+    "total_ns": 44857947,
+    "completed_ms": 7,
+    "depth": 10,
+    "nodes": 7191,
+    "score": [
+      "cp",
+      "-18"
+    ],
+    "pv": [
+      "7j8h",
+      "6c7e",
+      "7k7i",
+      "10d10e",
+      "8h6g",
+      "8d8e",
+      "6j6i",
+      "9c11e"
+    ],
+    "result": "bestmove 7j8h ponder 6c7e"
+  },
+  {
+    "pair": 5,
+    "player": "baseline",
+    "wait": false,
+    "until_position_ns": 7921,
+    "until_go_ns": 8680,
+    "response_ns": 46285723,
+    "total_ns": 46294403,
+    "completed_ms": 8,
+    "depth": 10,
+    "nodes": 7191,
+    "score": [
+      "cp",
+      "-18"
+    ],
+    "pv": [
+      "7j8h",
+      "6c7e",
+      "7k7i",
+      "10d10e",
+      "8h6g",
+      "8d8e",
+      "6j6i",
+      "9c11e"
+    ],
+    "result": "bestmove 7j8h ponder 6c7e"
+  },
+  {
+    "pair": 6,
+    "player": "baseline",
+    "wait": false,
+    "until_position_ns": 6719,
+    "until_go_ns": 7614,
+    "response_ns": 46992546,
+    "total_ns": 47000160,
+    "completed_ms": 11,
+    "depth": 10,
+    "nodes": 10212,
+    "score": [
+      "cp",
+      "59"
+    ],
+    "pv": [
+      "9k11i",
+      "8e7f",
+      "5i5h",
+      "8d8e",
+      "10i10h",
+      "9c7e",
+      "8i8h"
+    ],
+    "result": "bestmove 9k11i ponder 8e7f"
+  },
+  {
+    "pair": 6,
+    "player": "baseline",
+    "wait": true,
+    "until_position_ns": 13482087,
+    "until_go_ns": 13487191,
+    "response_ns": 33771789,
+    "total_ns": 47258980,
+    "completed_ms": 12,
+    "depth": 10,
+    "nodes": 10212,
+    "score": [
+      "cp",
+      "59"
+    ],
+    "pv": [
+      "9k11i",
+      "8e7f",
+      "5i5h",
+      "8d8e",
+      "10i10h",
+      "9c7e",
+      "8i8h"
+    ],
+    "result": "bestmove 9k11i ponder 8e7f"
+  },
+  {
+    "pair": 6,
+    "player": "candidate",
+    "wait": true,
+    "until_position_ns": 13147761,
+    "until_go_ns": 13150814,
+    "response_ns": 31382350,
+    "total_ns": 44533164,
+    "completed_ms": 18,
+    "depth": 14,
+    "nodes": 16381,
+    "score": [
+      "cp",
+      "206"
+    ],
+    "pv": [
+      "8k7j",
+      "6d6e",
+      "8l8k",
+      "5d5e",
+      "7k8l",
+      "7b5d",
+      "6l7k",
+      "6b6d",
+      "5i5h"
+    ],
+    "result": "bestmove 8k7j ponder 6d6e"
+  },
+  {
+    "pair": 6,
+    "player": "candidate",
+    "wait": false,
+    "until_position_ns": 7337,
+    "until_go_ns": 8246,
+    "response_ns": 43561782,
+    "total_ns": 43570028,
+    "completed_ms": 18,
+    "depth": 14,
+    "nodes": 16381,
+    "score": [
+      "cp",
+      "206"
+    ],
+    "pv": [
+      "8k7j",
+      "6d6e",
+      "8l8k",
+      "5d5e",
+      "7k8l",
+      "7b5d",
+      "6l7k",
+      "6b6d",
+      "5i5h"
+    ],
+    "result": "bestmove 8k7j ponder 6d6e"
+  },
+  {
+    "pair": 7,
+    "player": "candidate",
+    "wait": true,
+    "until_position_ns": 13303337,
+    "until_go_ns": 13307619,
+    "response_ns": 21208833,
+    "total_ns": 34516452,
+    "completed_ms": 19,
+    "depth": 15,
+    "nodes": 18683,
+    "score": [
+      "cp",
+      "3272"
+    ],
+    "pv": [
+      "6h5g6h",
+      "5b6c",
+      "5l5k",
+      "5a5b",
+      "8k7j",
+      "6b5a",
+      "8i8h",
+      "9c8c",
+      "8l8k",
+      "5d5e",
+      "7k8l",
+      "7b5d",
+      "6l7k"
+    ],
+    "result": "bestmove 6h5g6h ponder 5b6c"
+  },
+  {
+    "pair": 7,
+    "player": "candidate",
+    "wait": false,
+    "until_position_ns": 7113,
+    "until_go_ns": 8219,
+    "response_ns": 36223764,
+    "total_ns": 36231983,
+    "completed_ms": 19,
+    "depth": 15,
+    "nodes": 18683,
+    "score": [
+      "cp",
+      "3272"
+    ],
+    "pv": [
+      "6h5g6h",
+      "5b6c",
+      "5l5k",
+      "5a5b",
+      "8k7j",
+      "6b5a",
+      "8i8h",
+      "9c8c",
+      "8l8k",
+      "5d5e",
+      "7k8l",
+      "7b5d",
+      "6l7k"
+    ],
+    "result": "bestmove 6h5g6h ponder 5b6c"
+  },
+  {
+    "pair": 7,
+    "player": "baseline",
+    "wait": false,
+    "until_position_ns": 8224,
+    "until_go_ns": 9084,
+    "response_ns": 35488531,
+    "total_ns": 35497615,
+    "completed_ms": 16,
+    "depth": 12,
+    "nodes": 15853,
+    "score": [
+      "cp",
+      "2629"
+    ],
+    "pv": [
+      "6h5g5f",
+      "5d5e",
+      "5f4e3f",
+      "8d8e",
+      "3f4f",
+      "7c8d",
+      "4f6g",
+      "8d7e",
+      "8i8h",
+      "7e6e"
+    ],
+    "result": "bestmove 6h5g5f ponder 5d5e"
+  },
+  {
+    "pair": 7,
+    "player": "baseline",
+    "wait": true,
+    "until_position_ns": 12844476,
+    "until_go_ns": 12848337,
+    "response_ns": 22722033,
+    "total_ns": 35570370,
+    "completed_ms": 17,
+    "depth": 12,
+    "nodes": 15853,
+    "score": [
+      "cp",
+      "2629"
+    ],
+    "pv": [
+      "6h5g5f",
+      "5d5e",
+      "5f4e3f",
+      "8d8e",
+      "3f4f",
+      "7c8d",
+      "4f6g",
+      "8d7e",
+      "8i8h",
+      "7e6e"
+    ],
+    "result": "bestmove 6h5g5f ponder 5d5e"
+  },
+  {
+    "pair": 8,
+    "player": "baseline",
+    "wait": true,
+    "until_position_ns": 12895186,
+    "until_go_ns": 12898923,
+    "response_ns": 24110726,
+    "total_ns": 37009649,
+    "completed_ms": 16,
+    "depth": 12,
+    "nodes": 14841,
+    "score": [
+      "cp",
+      "56"
+    ],
+    "pv": [
+      "6h8f",
+      "8d8e",
+      "8f9e9f",
+      "6c7e",
+      "9f10f11f",
+      "7e5g",
+      "10i10h",
+      "5g4h4g",
+      "8i8h",
+      "5d5e"
+    ],
+    "result": "bestmove 6h8f ponder 8d8e"
+  },
+  {
+    "pair": 8,
+    "player": "baseline",
+    "wait": false,
+    "until_position_ns": 7276,
+    "until_go_ns": 8121,
+    "response_ns": 45558248,
+    "total_ns": 45566369,
+    "completed_ms": 16,
+    "depth": 12,
+    "nodes": 14841,
+    "score": [
+      "cp",
+      "56"
+    ],
+    "pv": [
+      "6h8f",
+      "8d8e",
+      "8f9e9f",
+      "6c7e",
+      "9f10f11f",
+      "7e5g",
+      "10i10h",
+      "5g4h4g",
+      "8i8h",
+      "5d5e"
+    ],
+    "result": "bestmove 6h8f ponder 8d8e"
+  },
+  {
+    "pair": 8,
+    "player": "candidate",
+    "wait": false,
+    "until_position_ns": 851503,
+    "until_go_ns": 856313,
+    "response_ns": 43579564,
+    "total_ns": 44435877,
+    "completed_ms": 17,
+    "depth": 13,
+    "nodes": 16078,
+    "score": [
+      "cp",
+      "-124"
+    ],
+    "pv": [
+      "8l9k",
+      "6b5a",
+      "7k8l",
+      "7a6b",
+      "6l7k",
+      "8d8e",
+      "8i8h",
+      "9e9f",
+      "4h4g"
+    ],
+    "result": "bestmove 8l9k ponder 6b5a"
+  },
+  {
+    "pair": 8,
+    "player": "candidate",
+    "wait": true,
+    "until_position_ns": 12894998,
+    "until_go_ns": 12899093,
+    "response_ns": 32113381,
+    "total_ns": 45012474,
+    "completed_ms": 17,
+    "depth": 13,
+    "nodes": 16078,
+    "score": [
+      "cp",
+      "-124"
+    ],
+    "pv": [
+      "8l9k",
+      "6b5a",
+      "7k8l",
+      "7a6b",
+      "6l7k",
+      "8d8e",
+      "8i8h",
+      "9e9f",
+      "4h4g"
+    ],
+    "result": "bestmove 8l9k ponder 6b5a"
+  },
+  {
+    "pair": 9,
+    "player": "candidate",
+    "wait": false,
+    "until_position_ns": 10727,
+    "until_go_ns": 11973,
+    "response_ns": 45712357,
+    "total_ns": 45724330,
+    "completed_ms": 21,
+    "depth": 14,
+    "nodes": 19135,
+    "score": [
+      "cp",
+      "35"
+    ],
+    "pv": [
+      "6d6e",
+      "7i7h",
+      "5d5e",
+      "7k7i",
+      "6b6d",
+      "8i8h",
+      "5b6b",
+      "6k8i",
+      "5a5b",
+      "5k6k",
+      "7b5d"
+    ],
+    "result": "bestmove 6d6e ponder 7i7h"
+  },
+  {
+    "pair": 9,
+    "player": "candidate",
+    "wait": true,
+    "until_position_ns": 13052894,
+    "until_go_ns": 13057392,
+    "response_ns": 24110136,
+    "total_ns": 37167528,
+    "completed_ms": 21,
+    "depth": 14,
+    "nodes": 19135,
+    "score": [
+      "cp",
+      "35"
+    ],
+    "pv": [
+      "6d6e",
+      "7i7h",
+      "5d5e",
+      "7k7i",
+      "6b6d",
+      "8i8h",
+      "5b6b",
+      "6k8i",
+      "5a5b",
+      "5k6k",
+      "7b5d"
+    ],
+    "result": "bestmove 6d6e ponder 7i7h"
+  },
+  {
+    "pair": 9,
+    "player": "baseline",
+    "wait": true,
+    "until_position_ns": 12922584,
+    "until_go_ns": 12927322,
+    "response_ns": 31171596,
+    "total_ns": 44098918,
+    "completed_ms": 14,
+    "depth": 11,
+    "nodes": 12943,
+    "score": [
+      "cp",
+      "148"
+    ],
+    "pv": [
+      "6c7e",
+      "7j7h",
+      "7e5g",
+      "5i5h",
+      "5g4h4g",
+      "7h6h",
+      "4e4f",
+      "8i8h",
+      "9c3i+"
+    ],
+    "result": "bestmove 6c7e ponder 7j7h"
+  },
+  {
+    "pair": 9,
+    "player": "baseline",
+    "wait": false,
+    "until_position_ns": 7473,
+    "until_go_ns": 8594,
+    "response_ns": 35056089,
+    "total_ns": 35064683,
+    "completed_ms": 14,
+    "depth": 11,
+    "nodes": 12943,
+    "score": [
+      "cp",
+      "148"
+    ],
+    "pv": [
+      "6c7e",
+      "7j7h",
+      "7e5g",
+      "5i5h",
+      "5g4h4g",
+      "7h6h",
+      "4e4f",
+      "8i8h",
+      "9c3i+"
+    ],
+    "result": "bestmove 6c7e ponder 7j7h"
+  },
+  {
+    "pair": 10,
+    "player": "baseline",
+    "wait": false,
+    "until_position_ns": 9016,
+    "until_go_ns": 9954,
+    "response_ns": 36600840,
+    "total_ns": 36610794,
+    "completed_ms": 21,
+    "depth": 12,
+    "nodes": 19734,
+    "score": [
+      "cp",
+      "122"
+    ],
+    "pv": [
+      "5i5h",
+      "8d8e",
+      "10i10h",
+      "5e6e",
+      "9j11h",
+      "5d5e",
+      "6k8i",
+      "7b5d"
+    ],
+    "result": "bestmove 5i5h ponder 8d8e"
+  },
+  {
+    "pair": 10,
+    "player": "baseline",
+    "wait": true,
+    "until_position_ns": 12930055,
+    "until_go_ns": 12933863,
+    "response_ns": 23111248,
+    "total_ns": 36045111,
+    "completed_ms": 21,
+    "depth": 12,
+    "nodes": 19734,
+    "score": [
+      "cp",
+      "122"
+    ],
+    "pv": [
+      "5i5h",
+      "8d8e",
+      "10i10h",
+      "5e6e",
+      "9j11h",
+      "5d5e",
+      "6k8i",
+      "7b5d"
+    ],
+    "result": "bestmove 5i5h ponder 8d8e"
+  },
+  {
+    "pair": 10,
+    "player": "candidate",
+    "wait": true,
+    "until_position_ns": 12927827,
+    "until_go_ns": 12930946,
+    "response_ns": 24174134,
+    "total_ns": 37105080,
+    "completed_ms": 19,
+    "depth": 14,
+    "nodes": 16862,
+    "score": [
+      "cp",
+      "194"
+    ],
+    "pv": [
+      "7i7h",
+      "8a9b",
+      "8l9k",
+      "4a5b",
+      "5i5h",
+      "5a4a",
+      "7k7i",
+      "4b5a",
+      "7i5i",
+      "8d8e",
+      "6l7k"
+    ],
+    "result": "bestmove 7i7h ponder 8a9b"
+  },
+  {
+    "pair": 10,
+    "player": "candidate",
+    "wait": false,
+    "until_position_ns": 7360,
+    "until_go_ns": 8255,
+    "response_ns": 44894435,
+    "total_ns": 44902690,
+    "completed_ms": 19,
+    "depth": 14,
+    "nodes": 16862,
+    "score": [
+      "cp",
+      "194"
+    ],
+    "pv": [
+      "7i7h",
+      "8a9b",
+      "8l9k",
+      "4a5b",
+      "5i5h",
+      "5a4a",
+      "7k7i",
+      "4b5a",
+      "7i5i",
+      "8d8e",
+      "6l7k"
+    ],
+    "result": "bestmove 7i7h ponder 8a9b"
+  },
+  {
+    "pair": 11,
+    "player": "candidate",
+    "wait": true,
+    "until_position_ns": 12934572,
+    "until_go_ns": 12938975,
+    "response_ns": 23293988,
+    "total_ns": 36232963,
+    "completed_ms": 15,
+    "depth": 14,
+    "nodes": 14717,
+    "score": [
+      "cp",
+      "-22"
+    ],
+    "pv": [
+      "5a4b",
+      "8i8h",
+      "6b5a",
+      "7k7i",
+      "8a9b",
+      "6k8i",
+      "5d5e",
+      "6l7k",
+      "7a6b",
+      "4h4g"
+    ],
+    "result": "bestmove 5a4b ponder 8i8h"
+  },
+  {
+    "pair": 11,
+    "player": "candidate",
+    "wait": false,
+    "until_position_ns": 6735,
+    "until_go_ns": 7648,
+    "response_ns": 34733965,
+    "total_ns": 34741613,
+    "completed_ms": 15,
+    "depth": 14,
+    "nodes": 14717,
+    "score": [
+      "cp",
+      "-22"
+    ],
+    "pv": [
+      "5a4b",
+      "8i8h",
+      "6b5a",
+      "7k7i",
+      "8a9b",
+      "6k8i",
+      "5d5e",
+      "6l7k",
+      "7a6b",
+      "4h4g"
+    ],
+    "result": "bestmove 5a4b ponder 8i8h"
+  },
+  {
+    "pair": 11,
+    "player": "baseline",
+    "wait": false,
+    "until_position_ns": 7867,
+    "until_go_ns": 8893,
+    "response_ns": 44367062,
+    "total_ns": 44375955,
+    "completed_ms": 18,
+    "depth": 12,
+    "nodes": 16827,
+    "score": [
+      "cp",
+      "117"
+    ],
+    "pv": [
+      "7e8g",
+      "7j7i",
+      "5d5e",
+      "8i8h",
+      "8g9h10g",
+      "7i7g",
+      "10d10e",
+      "6k8i",
+      "10g8e"
+    ],
+    "result": "bestmove 7e8g ponder 7j7i"
+  },
+  {
+    "pair": 11,
+    "player": "baseline",
+    "wait": true,
+    "until_position_ns": 12968937,
+    "until_go_ns": 12973303,
+    "response_ns": 23055870,
+    "total_ns": 36029173,
+    "completed_ms": 18,
+    "depth": 12,
+    "nodes": 16827,
+    "score": [
+      "cp",
+      "117"
+    ],
+    "pv": [
+      "7e8g",
+      "7j7i",
+      "5d5e",
+      "8i8h",
+      "8g9h10g",
+      "7i7g",
+      "10d10e",
+      "6k8i",
+      "10g8e"
+    ],
+    "result": "bestmove 7e8g ponder 7j7i"
+  },
+  {
+    "pair": 12,
+    "player": "baseline",
+    "wait": true,
+    "until_position_ns": 12907754,
+    "until_go_ns": 12912071,
+    "response_ns": 33283427,
+    "total_ns": 46195498,
+    "completed_ms": 21,
+    "depth": 12,
+    "nodes": 18720,
+    "score": [
+      "cp",
+      "-89"
+    ],
+    "pv": [
+      "5i5h",
+      "6e8g",
+      "10j10k",
+      "8g9g8g",
+      "9k11i"
+    ],
+    "result": "bestmove 5i5h ponder 6e8g"
+  },
+  {
+    "pair": 12,
+    "player": "baseline",
+    "wait": false,
+    "until_position_ns": 7457,
+    "until_go_ns": 8406,
+    "response_ns": 45099518,
+    "total_ns": 45107924,
+    "completed_ms": 21,
+    "depth": 12,
+    "nodes": 18720,
+    "score": [
+      "cp",
+      "-89"
+    ],
+    "pv": [
+      "5i5h",
+      "6e8g",
+      "10j10k",
+      "8g9g8g",
+      "9k11i"
+    ],
+    "result": "bestmove 5i5h ponder 6e8g"
+  },
+  {
+    "pair": 12,
+    "player": "candidate",
+    "wait": false,
+    "until_position_ns": 4470867,
+    "until_go_ns": 4476172,
+    "response_ns": 30156581,
+    "total_ns": 34632753,
+    "completed_ms": 13,
+    "depth": 14,
+    "nodes": 13009,
+    "score": [
+      "cp",
+      "132"
+    ],
+    "pv": [
+      "7i7h",
+      "5a4b",
+      "7k7i",
+      "6b5a",
+      "8k7k",
+      "8d8e",
+      "8l8k",
+      "7a6b",
+      "8i8h",
+      "7b5d",
+      "6k8i"
+    ],
+    "result": "bestmove 7i7h ponder 5a4b"
+  },
+  {
+    "pair": 12,
+    "player": "candidate",
+    "wait": true,
+    "until_position_ns": 12894600,
+    "until_go_ns": 12898384,
+    "response_ns": 22499772,
+    "total_ns": 35398156,
+    "completed_ms": 13,
+    "depth": 14,
+    "nodes": 13009,
+    "score": [
+      "cp",
+      "132"
+    ],
+    "pv": [
+      "7i7h",
+      "5a4b",
+      "7k7i",
+      "6b5a",
+      "8k7k",
+      "8d8e",
+      "8l8k",
+      "7a6b",
+      "8i8h",
+      "7b5d",
+      "6k8i"
+    ],
+    "result": "bestmove 7i7h ponder 5a4b"
+  },
+  {
+    "pair": 13,
+    "player": "candidate",
+    "wait": false,
+    "until_position_ns": 7579,
+    "until_go_ns": 8623,
+    "response_ns": 37028536,
+    "total_ns": 37037159,
+    "completed_ms": 13,
+    "depth": 14,
+    "nodes": 12786,
+    "score": [
+      "cp",
+      "-32"
+    ],
+    "pv": [
+      "7k6j",
+      "5d5e",
+      "8l9k",
+      "5a4b",
+      "8i8h",
+      "8d8e",
+      "6l7k",
+      "6b5a",
+      "6k8i",
+      "7b5d",
+      "3i3h",
+      "8a7b"
+    ],
+    "result": "bestmove 7k6j ponder 5d5e"
+  },
+  {
+    "pair": 13,
+    "player": "candidate",
+    "wait": true,
+    "until_position_ns": 12859879,
+    "until_go_ns": 12864199,
+    "response_ns": 31801760,
+    "total_ns": 44665959,
+    "completed_ms": 13,
+    "depth": 14,
+    "nodes": 12786,
+    "score": [
+      "cp",
+      "-32"
+    ],
+    "pv": [
+      "7k6j",
+      "5d5e",
+      "8l9k",
+      "5a4b",
+      "8i8h",
+      "8d8e",
+      "6l7k",
+      "6b5a",
+      "6k8i",
+      "7b5d",
+      "3i3h",
+      "8a7b"
+    ],
+    "result": "bestmove 7k6j ponder 5d5e"
+  },
+  {
+    "pair": 13,
+    "player": "baseline",
+    "wait": true,
+    "until_position_ns": 12924244,
+    "until_go_ns": 12928607,
+    "response_ns": 21547821,
+    "total_ns": 34476428,
+    "completed_ms": 17,
+    "depth": 13,
+    "nodes": 17346,
+    "score": [
+      "cp",
+      "60"
+    ],
+    "pv": [
+      "5h5f",
+      "5d5e",
+      "5f4e3f",
+      "6c8e",
+      "8i8h",
+      "8e10g",
+      "3f4f",
+      "8d8e",
+      "5i5h",
+      "10g9h9g",
+      "4j7g"
+    ],
+    "result": "bestmove 5h5f ponder 5d5e"
+  },
+  {
+    "pair": 13,
+    "player": "baseline",
+    "wait": false,
+    "until_position_ns": 6902,
+    "until_go_ns": 7914,
+    "response_ns": 35396665,
+    "total_ns": 35404579,
+    "completed_ms": 17,
+    "depth": 13,
+    "nodes": 17346,
+    "score": [
+      "cp",
+      "60"
+    ],
+    "pv": [
+      "5h5f",
+      "5d5e",
+      "5f4e3f",
+      "6c8e",
+      "8i8h",
+      "8e10g",
+      "3f4f",
+      "8d8e",
+      "5i5h",
+      "10g9h9g",
+      "4j7g"
+    ],
+    "result": "bestmove 5h5f ponder 5d5e"
+  },
+  {
+    "pair": 14,
+    "player": "baseline",
+    "wait": false,
+    "until_position_ns": 7672,
+    "until_go_ns": 8665,
+    "response_ns": 36931710,
+    "total_ns": 36940375,
+    "completed_ms": 17,
+    "depth": 11,
+    "nodes": 14525,
+    "score": [
+      "cp",
+      "15"
+    ],
+    "pv": [
+      "7j5h",
+      "6c4e",
+      "3i3h",
+      "4e2g",
+      "5h5g",
+      "4f4e"
+    ],
+    "result": "bestmove 7j5h ponder 6c4e"
+  },
+  {
+    "pair": 14,
+    "player": "baseline",
+    "wait": true,
+    "until_position_ns": 12984340,
+    "until_go_ns": 12990482,
+    "response_ns": 23783483,
+    "total_ns": 36773965,
+    "completed_ms": 17,
+    "depth": 11,
+    "nodes": 14525,
+    "score": [
+      "cp",
+      "15"
+    ],
+    "pv": [
+      "7j5h",
+      "6c4e",
+      "3i3h",
+      "4e2g",
+      "5h5g",
+      "4f4e"
+    ],
+    "result": "bestmove 7j5h ponder 6c4e"
+  },
+  {
+    "pair": 14,
+    "player": "candidate",
+    "wait": true,
+    "until_position_ns": 12823090,
+    "until_go_ns": 12826279,
+    "response_ns": 23333698,
+    "total_ns": 36159977,
+    "completed_ms": 19,
+    "depth": 15,
+    "nodes": 18370,
+    "score": [
+      "cp",
+      "126"
+    ],
+    "pv": [
+      "7k7i",
+      "5a4b",
+      "8i8h",
+      "6b5a",
+      "8l9k",
+      "8a9b",
+      "6l7k",
+      "7a6b",
+      "5i5h",
+      "8d8e",
+      "5l4k",
+      "6a7a",
+      "6k8i"
+    ],
+    "result": "bestmove 7k7i ponder 5a4b"
+  },
+  {
+    "pair": 14,
+    "player": "candidate",
+    "wait": false,
+    "until_position_ns": 8126,
+    "until_go_ns": 9055,
+    "response_ns": 44148209,
+    "total_ns": 44157264,
+    "completed_ms": 19,
+    "depth": 15,
+    "nodes": 18370,
+    "score": [
+      "cp",
+      "126"
+    ],
+    "pv": [
+      "7k7i",
+      "5a4b",
+      "8i8h",
+      "6b5a",
+      "8l9k",
+      "8a9b",
+      "6l7k",
+      "7a6b",
+      "5i5h",
+      "8d8e",
+      "5l4k",
+      "6a7a",
+      "6k8i"
+    ],
+    "result": "bestmove 7k7i ponder 5a4b"
+  },
+  {
+    "pair": 15,
+    "player": "candidate",
+    "wait": true,
+    "until_position_ns": 13131983,
+    "until_go_ns": 13136085,
+    "response_ns": 22967340,
+    "total_ns": 36103425,
+    "completed_ms": 19,
+    "depth": 13,
+    "nodes": 19809,
+    "score": [
+      "cp",
+      "233"
+    ],
+    "pv": [
+      "4e4f",
+      "4g4f4g",
+      "5a5b",
+      "8l9k",
+      "6b5a",
+      "7k8l",
+      "5d5e",
+      "6l7k",
+      "4c6e"
+    ],
+    "result": "bestmove 4e4f ponder 4g4f4g"
+  },
+  {
+    "pair": 15,
+    "player": "candidate",
+    "wait": false,
+    "until_position_ns": 7646,
+    "until_go_ns": 8583,
+    "response_ns": 34571994,
+    "total_ns": 34580577,
+    "completed_ms": 19,
+    "depth": 13,
+    "nodes": 19809,
+    "score": [
+      "cp",
+      "233"
+    ],
+    "pv": [
+      "4e4f",
+      "4g4f4g",
+      "5a5b",
+      "8l9k",
+      "6b5a",
+      "7k8l",
+      "5d5e",
+      "6l7k",
+      "4c6e"
+    ],
+    "result": "bestmove 4e4f ponder 4g4f4g"
+  },
+  {
+    "pair": 15,
+    "player": "baseline",
+    "wait": false,
+    "until_position_ns": 7619,
+    "until_go_ns": 8495,
+    "response_ns": 35478503,
+    "total_ns": 35486998,
+    "completed_ms": 11,
+    "depth": 11,
+    "nodes": 11224,
+    "score": [
+      "cp",
+      "84"
+    ],
+    "pv": [
+      "6c8e",
+      "8i8h",
+      "8e10g",
+      "4g5f",
+      "10g9h9g",
+      "5f4e4f",
+      "5d5e",
+      "9i9h",
+      "9g9h10g"
+    ],
+    "result": "bestmove 6c8e ponder 8i8h"
+  },
+  {
+    "pair": 15,
+    "player": "baseline",
+    "wait": true,
+    "until_position_ns": 12905404,
+    "until_go_ns": 12910038,
+    "response_ns": 21290000,
+    "total_ns": 34200038,
+    "completed_ms": 11,
+    "depth": 11,
+    "nodes": 11224,
+    "score": [
+      "cp",
+      "84"
+    ],
+    "pv": [
+      "6c8e",
+      "8i8h",
+      "8e10g",
+      "4g5f",
+      "10g9h9g",
+      "5f4e4f",
+      "5d5e",
+      "9i9h",
+      "9g9h10g"
+    ],
+    "result": "bestmove 6c8e ponder 8i8h"
+  },
+  {
+    "pair": 16,
+    "player": "baseline",
+    "wait": true,
+    "until_position_ns": 12852041,
+    "until_go_ns": 12856275,
+    "response_ns": 32861023,
+    "total_ns": 45717298,
+    "completed_ms": 22,
+    "depth": 13,
+    "nodes": 19340,
+    "score": [
+      "cp",
+      "2649"
+    ],
+    "pv": [
+      "5f6e5f",
+      "3d3e",
+      "5f4e4f",
+      "4c2e",
+      "4f3e4f",
+      "8d8e",
+      "6k8i",
+      "5d5e",
+      "5i5h",
+      "7c8d",
+      "4f2g"
+    ],
+    "result": "bestmove 5f6e5f ponder 3d3e"
+  },
+  {
+    "pair": 16,
+    "player": "baseline",
+    "wait": false,
+    "until_position_ns": 6988,
+    "until_go_ns": 8146,
+    "response_ns": 45416711,
+    "total_ns": 45424857,
+    "completed_ms": 22,
+    "depth": 13,
+    "nodes": 19340,
+    "score": [
+      "cp",
+      "2649"
+    ],
+    "pv": [
+      "5f6e5f",
+      "3d3e",
+      "5f4e4f",
+      "4c2e",
+      "4f3e4f",
+      "8d8e",
+      "6k8i",
+      "5d5e",
+      "5i5h",
+      "7c8d",
+      "4f2g"
+    ],
+    "result": "bestmove 5f6e5f ponder 3d3e"
+  },
+  {
+    "pair": 16,
+    "player": "candidate",
+    "wait": false,
+    "until_position_ns": 1143982,
+    "until_go_ns": 1148871,
+    "response_ns": 33426395,
+    "total_ns": 34575266,
+    "completed_ms": 16,
+    "depth": 13,
+    "nodes": 15745,
+    "score": [
+      "cp",
+      "3247"
+    ],
+    "pv": [
+      "5f6e5f",
+      "5d5e",
+      "5f6g",
+      "6d6e",
+      "7i7h",
+      "6e6f",
+      "6g6f7g",
+      "6b6d",
+      "7k7i"
+    ],
+    "result": "bestmove 5f6e5f ponder 5d5e"
+  },
+  {
+    "pair": 16,
+    "player": "candidate",
+    "wait": true,
+    "until_position_ns": 12970610,
+    "until_go_ns": 12974321,
+    "response_ns": 23789045,
+    "total_ns": 36763366,
+    "completed_ms": 16,
+    "depth": 13,
+    "nodes": 15745,
+    "score": [
+      "cp",
+      "3247"
+    ],
+    "pv": [
+      "5f6e5f",
+      "5d5e",
+      "5f6g",
+      "6d6e",
+      "7i7h",
+      "6e6f",
+      "6g6f7g",
+      "6b6d",
+      "7k7i"
+    ],
+    "result": "bestmove 5f6e5f ponder 5d5e"
+  },
+  {
+    "pair": 17,
+    "player": "candidate",
+    "wait": false,
+    "until_position_ns": 8090,
+    "until_go_ns": 9193,
+    "response_ns": 44389570,
+    "total_ns": 44398763,
+    "completed_ms": 12,
+    "depth": 16,
+    "nodes": 12708,
+    "score": [
+      "cp",
+      "154"
+    ],
+    "pv": [
+      "8d8e",
+      "5g7i",
+      "5b6c",
+      "7k6j",
+      "5a5b",
+      "5i5h",
+      "6b5a",
+      "8l8k",
+      "5d5e",
+      "5l4k",
+      "7a6b",
+      "6j5i",
+      "7b5d",
+      "5k6j",
+      "8a7b"
+    ],
+    "result": "bestmove 8d8e ponder 5g7i"
+  },
+  {
+    "pair": 17,
+    "player": "candidate",
+    "wait": true,
+    "until_position_ns": 13010298,
+    "until_go_ns": 13013603,
+    "response_ns": 21739303,
+    "total_ns": 34752906,
+    "completed_ms": 12,
+    "depth": 16,
+    "nodes": 12708,
+    "score": [
+      "cp",
+      "154"
+    ],
+    "pv": [
+      "8d8e",
+      "5g7i",
+      "5b6c",
+      "7k6j",
+      "5a5b",
+      "5i5h",
+      "6b5a",
+      "8l8k",
+      "5d5e",
+      "5l4k",
+      "7a6b",
+      "6j5i",
+      "7b5d",
+      "5k6j",
+      "8a7b"
+    ],
+    "result": "bestmove 8d8e ponder 5g7i"
+  },
+  {
+    "pair": 17,
+    "player": "baseline",
+    "wait": true,
+    "until_position_ns": 12861484,
+    "until_go_ns": 12865934,
+    "response_ns": 31710750,
+    "total_ns": 44576684,
+    "completed_ms": 20,
+    "depth": 13,
+    "nodes": 17329,
+    "score": [
+      "cp",
+      "17"
+    ],
+    "pv": [
+      "5d5e",
+      "5g6g",
+      "8d8e",
+      "8h7i",
+      "3d3e",
+      "6k6j",
+      "4c2e",
+      "8i8h",
+      "2e3f",
+      "10i10h",
+      "3f4f"
+    ],
+    "result": "bestmove 5d5e ponder 5g6g"
+  },
+  {
+    "pair": 17,
+    "player": "baseline",
+    "wait": false,
+    "until_position_ns": 6864,
+    "until_go_ns": 8064,
+    "response_ns": 43850350,
+    "total_ns": 43858414,
+    "completed_ms": 20,
+    "depth": 13,
+    "nodes": 17329,
+    "score": [
+      "cp",
+      "17"
+    ],
+    "pv": [
+      "5d5e",
+      "5g6g",
+      "8d8e",
+      "8h7i",
+      "3d3e",
+      "6k6j",
+      "4c2e",
+      "8i8h",
+      "2e3f",
+      "10i10h",
+      "3f4f"
+    ],
+    "result": "bestmove 5d5e ponder 5g6g"
+  },
+  {
+    "pair": 18,
+    "player": "baseline",
+    "wait": false,
+    "until_position_ns": 8615,
+    "until_go_ns": 9666,
+    "response_ns": 44632802,
+    "total_ns": 44642468,
+    "completed_ms": 22,
+    "depth": 11,
+    "nodes": 19673,
+    "score": [
+      "cp",
+      "32"
+    ],
+    "pv": [
+      "6k8i",
+      "6c6e",
+      "5i5h",
+      "8d8e",
+      "6h7g",
+      "5d5e",
+      "10i10h"
+    ],
+    "result": "bestmove 6k8i ponder 6c6e"
+  },
+  {
+    "pair": 18,
+    "player": "baseline",
+    "wait": true,
+    "until_position_ns": 13005449,
+    "until_go_ns": 13010101,
+    "response_ns": 22678157,
+    "total_ns": 35688258,
+    "completed_ms": 21,
+    "depth": 11,
+    "nodes": 19673,
+    "score": [
+      "cp",
+      "32"
+    ],
+    "pv": [
+      "6k8i",
+      "6c6e",
+      "5i5h",
+      "8d8e",
+      "6h7g",
+      "5d5e",
+      "10i10h"
+    ],
+    "result": "bestmove 6k8i ponder 6c6e"
+  },
+  {
+    "pair": 18,
+    "player": "candidate",
+    "wait": true,
+    "until_position_ns": 12990829,
+    "until_go_ns": 12993518,
+    "response_ns": 31441819,
+    "total_ns": 44435337,
+    "completed_ms": 21,
+    "depth": 14,
+    "nodes": 19194,
+    "score": [
+      "cp",
+      "50"
+    ],
+    "pv": [
+      "8l9k",
+      "6d6e",
+      "5l4k",
+      "8a9b",
+      "7k8l",
+      "5d5e",
+      "6l7k",
+      "6b6d",
+      "7k8j",
+      "7a6b",
+      "7i7h"
+    ],
+    "result": "bestmove 8l9k ponder 6d6e"
+  },
+  {
+    "pair": 18,
+    "player": "candidate",
+    "wait": false,
+    "until_position_ns": 7342,
+    "until_go_ns": 8253,
+    "response_ns": 43939866,
+    "total_ns": 43948119,
+    "completed_ms": 21,
+    "depth": 14,
+    "nodes": 19194,
+    "score": [
+      "cp",
+      "50"
+    ],
+    "pv": [
+      "8l9k",
+      "6d6e",
+      "5l4k",
+      "8a9b",
+      "7k8l",
+      "5d5e",
+      "6l7k",
+      "6b6d",
+      "7k8j",
+      "7a6b",
+      "7i7h"
+    ],
+    "result": "bestmove 8l9k ponder 6d6e"
+  },
+  {
+    "pair": 19,
+    "player": "candidate",
+    "wait": true,
+    "until_position_ns": 13319909,
+    "until_go_ns": 13324192,
+    "response_ns": 21473258,
+    "total_ns": 34797450,
+    "completed_ms": 12,
+    "depth": 14,
+    "nodes": 13362,
+    "score": [
+      "cp",
+      "-129"
+    ],
+    "pv": [
+      "5b6c",
+      "7i7h",
+      "5a5b",
+      "8i8h",
+      "6b5a",
+      "7k7i",
+      "7a6b",
+      "8l7k",
+      "5d5e",
+      "6k8i"
+    ],
+    "result": "bestmove 5b6c ponder 7i7h"
+  },
+  {
+    "pair": 19,
+    "player": "candidate",
+    "wait": false,
+    "until_position_ns": 7072,
+    "until_go_ns": 8139,
+    "response_ns": 35073318,
+    "total_ns": 35081457,
+    "completed_ms": 13,
+    "depth": 14,
+    "nodes": 13362,
+    "score": [
+      "cp",
+      "-129"
+    ],
+    "pv": [
+      "5b6c",
+      "7i7h",
+      "5a5b",
+      "8i8h",
+      "6b5a",
+      "7k7i",
+      "7a6b",
+      "8l7k",
+      "5d5e",
+      "6k8i"
+    ],
+    "result": "bestmove 5b6c ponder 7i7h"
+  },
+  {
+    "pair": 19,
+    "player": "baseline",
+    "wait": false,
+    "until_position_ns": 7644,
+    "until_go_ns": 8461,
+    "response_ns": 45615565,
+    "total_ns": 45624026,
+    "completed_ms": 22,
+    "depth": 11,
+    "nodes": 19532,
+    "score": [
+      "cp",
+      "38"
+    ],
+    "pv": [
+      "6e8g",
+      "3i3h",
+      "8g9h10g",
+      "7j5h",
+      "10d10e",
+      "8i8h",
+      "10g11f10f",
+      "5h3f"
+    ],
+    "result": "bestmove 6e8g ponder 3i3h"
+  },
+  {
+    "pair": 19,
+    "player": "baseline",
+    "wait": true,
+    "until_position_ns": 13652848,
+    "until_go_ns": 13660940,
+    "response_ns": 23441139,
+    "total_ns": 37102079,
+    "completed_ms": 22,
+    "depth": 11,
+    "nodes": 19532,
+    "score": [
+      "cp",
+      "38"
+    ],
+    "pv": [
+      "6e8g",
+      "3i3h",
+      "8g9h10g",
+      "7j5h",
+      "10d10e",
+      "8i8h",
+      "10g11f10f",
+      "5h3f"
+    ],
+    "result": "bestmove 6e8g ponder 3i3h"
+  },
+  {
+    "pair": 20,
+    "player": "baseline",
+    "wait": true,
+    "until_position_ns": 12921454,
+    "until_go_ns": 12926346,
+    "response_ns": 32587092,
+    "total_ns": 45513438,
+    "completed_ms": 23,
+    "depth": 11,
+    "nodes": 19558,
+    "score": [
+      "cp",
+      "-93"
+    ],
+    "pv": [
+      "5k7j",
+      "8d8e",
+      "7j5h",
+      "3d3e",
+      "10i10h",
+      "6c7e",
+      "5h6g"
+    ],
+    "result": "bestmove 5k7j ponder 8d8e"
+  },
+  {
+    "pair": 20,
+    "player": "baseline",
+    "wait": false,
+    "until_position_ns": 9143,
+    "until_go_ns": 10166,
+    "response_ns": 45469574,
+    "total_ns": 45479740,
+    "completed_ms": 23,
+    "depth": 11,
+    "nodes": 19558,
+    "score": [
+      "cp",
+      "-93"
+    ],
+    "pv": [
+      "5k7j",
+      "8d8e",
+      "7j5h",
+      "3d3e",
+      "10i10h",
+      "6c7e",
+      "5h6g"
+    ],
+    "result": "bestmove 5k7j ponder 8d8e"
+  },
+  {
+    "pair": 20,
+    "player": "candidate",
+    "wait": false,
+    "until_position_ns": 2356805,
+    "until_go_ns": 2362066,
+    "response_ns": 33689404,
+    "total_ns": 36051470,
+    "completed_ms": 19,
+    "depth": 13,
+    "nodes": 18642,
+    "score": [
+      "cp",
+      "-107"
+    ],
+    "pv": [
+      "8k7j",
+      "8a9b",
+      "7i7h",
+      "7b5d",
+      "7k7i",
+      "8b7b",
+      "8l8k",
+      "5a4b",
+      "5i5h"
+    ],
+    "result": "bestmove 8k7j ponder 8a9b"
+  },
+  {
+    "pair": 20,
+    "player": "candidate",
+    "wait": true,
+    "until_position_ns": 12829067,
+    "until_go_ns": 12833143,
+    "response_ns": 24337697,
+    "total_ns": 37170840,
+    "completed_ms": 19,
+    "depth": 13,
+    "nodes": 18642,
+    "score": [
+      "cp",
+      "-107"
+    ],
+    "pv": [
+      "8k7j",
+      "8a9b",
+      "7i7h",
+      "7b5d",
+      "7k7i",
+      "8b7b",
+      "8l8k",
+      "5a4b",
+      "5i5h"
+    ],
+    "result": "bestmove 8k7j ponder 8a9b"
+  },
+  {
+    "pair": 21,
+    "player": "candidate",
+    "wait": false,
+    "until_position_ns": 7784,
+    "until_go_ns": 8981,
+    "response_ns": 34733987,
+    "total_ns": 34742968,
+    "completed_ms": 16,
+    "depth": 14,
+    "nodes": 18108,
+    "score": [
+      "cp",
+      "83"
+    ],
+    "pv": [
+      "5b6c",
+      "8l9k",
+      "5a5b",
+      "7k8l",
+      "6b5a",
+      "6l7k",
+      "4e4f",
+      "9h9g",
+      "8d8e",
+      "5i5h",
+      "9c6f",
+      "8h10f"
+    ],
+    "result": "bestmove 5b6c ponder 8l9k"
+  },
+  {
+    "pair": 21,
+    "player": "candidate",
+    "wait": true,
+    "until_position_ns": 12818898,
+    "until_go_ns": 12823613,
+    "response_ns": 21636108,
+    "total_ns": 34459721,
+    "completed_ms": 16,
+    "depth": 14,
+    "nodes": 18108,
+    "score": [
+      "cp",
+      "83"
+    ],
+    "pv": [
+      "5b6c",
+      "8l9k",
+      "5a5b",
+      "7k8l",
+      "6b5a",
+      "6l7k",
+      "4e4f",
+      "9h9g",
+      "8d8e",
+      "5i5h",
+      "9c6f",
+      "8h10f"
+    ],
+    "result": "bestmove 5b6c ponder 8l9k"
+  },
+  {
+    "pair": 21,
+    "player": "baseline",
+    "wait": true,
+    "until_position_ns": 12908843,
+    "until_go_ns": 12913585,
+    "response_ns": 31685729,
+    "total_ns": 44599314,
+    "completed_ms": 22,
+    "depth": 12,
+    "nodes": 19950,
+    "score": [
+      "cp",
+      "63"
+    ],
+    "pv": [
+      "5e4g",
+      "8h10f",
+      "3d3e",
+      "10f9e9f",
+      "3e3f",
+      "8i8h",
+      "3f3g",
+      "3k4j",
+      "3c3f"
+    ],
+    "result": "bestmove 5e4g ponder 8h10f"
+  },
+  {
+    "pair": 21,
+    "player": "baseline",
+    "wait": false,
+    "until_position_ns": 7681,
+    "until_go_ns": 8947,
+    "response_ns": 44125610,
+    "total_ns": 44134557,
+    "completed_ms": 22,
+    "depth": 12,
+    "nodes": 19950,
+    "score": [
+      "cp",
+      "63"
+    ],
+    "pv": [
+      "5e4g",
+      "8h10f",
+      "3d3e",
+      "10f9e9f",
+      "3e3f",
+      "8i8h",
+      "3f3g",
+      "3k4j",
+      "3c3f"
+    ],
+    "result": "bestmove 5e4g ponder 8h10f"
+  },
+  {
+    "pair": 22,
+    "player": "baseline",
+    "wait": false,
+    "until_position_ns": 8757,
+    "until_go_ns": 9764,
+    "response_ns": 34089775,
+    "total_ns": 34099539,
+    "completed_ms": 17,
+    "depth": 13,
+    "nodes": 17118,
+    "score": [
+      "cp",
+      "61"
+    ],
+    "pv": [
+      "6c7e",
+      "5l7j",
+      "7e8f9g",
+      "7j7h",
+      "9e9f",
+      "7h5f",
+      "8d8e",
+      "5f4e4f",
+      "9c6f",
+      "5i5h",
+      "7c10f"
+    ],
+    "result": "bestmove 6c7e ponder 5l7j"
+  },
+  {
+    "pair": 22,
+    "player": "baseline",
+    "wait": true,
+    "until_position_ns": 13011088,
+    "until_go_ns": 13015422,
+    "response_ns": 22151125,
+    "total_ns": 35166547,
+    "completed_ms": 18,
+    "depth": 13,
+    "nodes": 17118,
+    "score": [
+      "cp",
+      "61"
+    ],
+    "pv": [
+      "6c7e",
+      "5l7j",
+      "7e8f9g",
+      "7j7h",
+      "9e9f",
+      "7h5f",
+      "8d8e",
+      "5f4e4f",
+      "9c6f",
+      "5i5h",
+      "7c10f"
+    ],
+    "result": "bestmove 6c7e ponder 5l7j"
+  },
+  {
+    "pair": 22,
+    "player": "candidate",
+    "wait": true,
+    "until_position_ns": 12919961,
+    "until_go_ns": 12923096,
+    "response_ns": 31277717,
+    "total_ns": 44200813,
+    "completed_ms": 17,
+    "depth": 14,
+    "nodes": 16304,
+    "score": [
+      "cp",
+      "30"
+    ],
+    "pv": [
+      "5d5e",
+      "5l7j",
+      "5a5b",
+      "8l9k",
+      "6b5a",
+      "7k8l",
+      "7b5d",
+      "6k8i"
+    ],
+    "result": "bestmove 5d5e ponder 5l7j"
+  },
+  {
+    "pair": 22,
+    "player": "candidate",
+    "wait": false,
+    "until_position_ns": 7769,
+    "until_go_ns": 8760,
+    "response_ns": 36483650,
+    "total_ns": 36492410,
+    "completed_ms": 17,
+    "depth": 14,
+    "nodes": 16304,
+    "score": [
+      "cp",
+      "30"
+    ],
+    "pv": [
+      "5d5e",
+      "5l7j",
+      "5a5b",
+      "8l9k",
+      "6b5a",
+      "7k8l",
+      "7b5d",
+      "6k8i"
+    ],
+    "result": "bestmove 5d5e ponder 5l7j"
+  },
+  {
+    "pair": 23,
+    "player": "candidate",
+    "wait": true,
+    "until_position_ns": 12878978,
+    "until_go_ns": 12883155,
+    "response_ns": 21218461,
+    "total_ns": 34101616,
+    "completed_ms": 14,
+    "depth": 13,
+    "nodes": 15520,
+    "score": [
+      "cp",
+      "18"
+    ],
+    "pv": [
+      "6d6e",
+      "8l9k",
+      "6b6d",
+      "7k8l",
+      "5d5e",
+      "8i8h",
+      "5b6b",
+      "5l4k",
+      "8a8b",
+      "6l7k"
+    ],
+    "result": "bestmove 6d6e ponder 8l9k"
+  },
+  {
+    "pair": 23,
+    "player": "candidate",
+    "wait": false,
+    "until_position_ns": 7361,
+    "until_go_ns": 8197,
+    "response_ns": 34982595,
+    "total_ns": 34990792,
+    "completed_ms": 14,
+    "depth": 13,
+    "nodes": 15520,
+    "score": [
+      "cp",
+      "18"
+    ],
+    "pv": [
+      "6d6e",
+      "8l9k",
+      "6b6d",
+      "7k8l",
+      "5d5e",
+      "8i8h",
+      "5b6b",
+      "5l4k",
+      "8a8b",
+      "6l7k"
+    ],
+    "result": "bestmove 6d6e ponder 8l9k"
+  },
+  {
+    "pair": 23,
+    "player": "baseline",
+    "wait": false,
+    "until_position_ns": 7871,
+    "until_go_ns": 8760,
+    "response_ns": 35591768,
+    "total_ns": 35600528,
+    "completed_ms": 15,
+    "depth": 11,
+    "nodes": 14959,
+    "score": [
+      "cp",
+      "-88"
+    ],
+    "pv": [
+      "7d6e",
+      "10i10h",
+      "5d5e",
+      "9j11h",
+      "8d8e",
+      "8i8h",
+      "10d10e",
+      "6k8i",
+      "6c7d",
+      "8i6g"
+    ],
+    "result": "bestmove 7d6e ponder 10i10h"
+  },
+  {
+    "pair": 23,
+    "player": "baseline",
+    "wait": true,
+    "until_position_ns": 13012793,
+    "until_go_ns": 13017281,
+    "response_ns": 23058929,
+    "total_ns": 36076210,
+    "completed_ms": 15,
+    "depth": 11,
+    "nodes": 14959,
+    "score": [
+      "cp",
+      "-88"
+    ],
+    "pv": [
+      "7d6e",
+      "10i10h",
+      "5d5e",
+      "9j11h",
+      "8d8e",
+      "8i8h",
+      "10d10e",
+      "6k8i",
+      "6c7d",
+      "8i6g"
+    ],
+    "result": "bestmove 7d6e ponder 10i10h"
+  },
+  {
+    "pair": 24,
+    "player": "baseline",
+    "wait": true,
+    "until_position_ns": 12844483,
+    "until_go_ns": 12849659,
+    "response_ns": 31305874,
+    "total_ns": 44155533,
+    "completed_ms": 20,
+    "depth": 12,
+    "nodes": 17418,
+    "score": [
+      "cp",
+      "-45"
+    ],
+    "pv": [
+      "6c8e",
+      "10f11f",
+      "5d5e",
+      "11f12e11f",
+      "7b5d",
+      "8i8h",
+      "5d3f",
+      "3i3h"
+    ],
+    "result": "bestmove 6c8e ponder 10f11f"
+  },
+  {
+    "pair": 24,
+    "player": "baseline",
+    "wait": false,
+    "until_position_ns": 7603,
+    "until_go_ns": 8646,
+    "response_ns": 44626842,
+    "total_ns": 44635488,
+    "completed_ms": 20,
+    "depth": 12,
+    "nodes": 17418,
+    "score": [
+      "cp",
+      "-45"
+    ],
+    "pv": [
+      "6c8e",
+      "10f11f",
+      "5d5e",
+      "11f12e11f",
+      "7b5d",
+      "8i8h",
+      "5d3f",
+      "3i3h"
+    ],
+    "result": "bestmove 6c8e ponder 10f11f"
+  },
+  {
+    "pair": 24,
+    "player": "candidate",
+    "wait": false,
+    "until_position_ns": 6482,
+    "until_go_ns": 7708,
+    "response_ns": 35001821,
+    "total_ns": 35009529,
+    "completed_ms": 14,
+    "depth": 11,
+    "nodes": 14287,
+    "score": [
+      "cp",
+      "212"
+    ],
+    "pv": [
+      "8d8e",
+      "5i5h",
+      "7b8b",
+      "10f12h",
+      "9e9f",
+      "12h10g",
+      "5d5e",
+      "8i8h"
+    ],
+    "result": "bestmove 8d8e ponder 5i5h"
+  },
+  {
+    "pair": 24,
+    "player": "candidate",
+    "wait": true,
+    "until_position_ns": 12899149,
+    "until_go_ns": 12902347,
+    "response_ns": 23178472,
+    "total_ns": 36080819,
+    "completed_ms": 14,
+    "depth": 11,
+    "nodes": 14287,
+    "score": [
+      "cp",
+      "212"
+    ],
+    "pv": [
+      "8d8e",
+      "5i5h",
+      "7b8b",
+      "10f12h",
+      "9e9f",
+      "12h10g",
+      "5d5e",
+      "8i8h"
+    ],
+    "result": "bestmove 8d8e ponder 5i5h"
+  },
+  {
+    "pair": 25,
+    "player": "candidate",
+    "wait": false,
+    "until_position_ns": 6462,
+    "until_go_ns": 7452,
+    "response_ns": 44750670,
+    "total_ns": 44758122,
+    "completed_ms": 15,
+    "depth": 14,
+    "nodes": 14295,
+    "score": [
+      "cp",
+      "-43"
+    ],
+    "pv": [
+      "6d6e",
+      "8l9k",
+      "8d8e",
+      "8i8h",
+      "8a9b",
+      "7k8l",
+      "6b6d",
+      "5l4k",
+      "5d5e",
+      "6k8i",
+      "5a6b"
+    ],
+    "result": "bestmove 6d6e ponder 8l9k"
+  },
+  {
+    "pair": 25,
+    "player": "candidate",
+    "wait": true,
+    "until_position_ns": 13038800,
+    "until_go_ns": 13042998,
+    "response_ns": 31710207,
+    "total_ns": 44753205,
+    "completed_ms": 15,
+    "depth": 14,
+    "nodes": 14295,
+    "score": [
+      "cp",
+      "-43"
+    ],
+    "pv": [
+      "6d6e",
+      "8l9k",
+      "8d8e",
+      "8i8h",
+      "8a9b",
+      "7k8l",
+      "6b6d",
+      "5l4k",
+      "5d5e",
+      "6k8i",
+      "5a6b"
+    ],
+    "result": "bestmove 6d6e ponder 8l9k"
+  },
+  {
+    "pair": 25,
+    "player": "baseline",
+    "wait": true,
+    "until_position_ns": 13068643,
+    "until_go_ns": 13073167,
+    "response_ns": 32994509,
+    "total_ns": 46067676,
+    "completed_ms": 16,
+    "depth": 11,
+    "nodes": 13346,
+    "score": [
+      "cp",
+      "1"
+    ],
+    "pv": [
+      "6c5e",
+      "5i5h",
+      "5e4g",
+      "7j6h",
+      "4g2g",
+      "6h8f",
+      "8d8e",
+      "8f9e9f"
+    ],
+    "result": "bestmove 6c5e ponder 5i5h"
+  },
+  {
+    "pair": 25,
+    "player": "baseline",
+    "wait": false,
+    "until_position_ns": 8418,
+    "until_go_ns": 9359,
+    "response_ns": 46655098,
+    "total_ns": 46664457,
+    "completed_ms": 16,
+    "depth": 11,
+    "nodes": 13346,
+    "score": [
+      "cp",
+      "1"
+    ],
+    "pv": [
+      "6c5e",
+      "5i5h",
+      "5e4g",
+      "7j6h",
+      "4g2g",
+      "6h8f",
+      "8d8e",
+      "8f9e9f"
+    ],
+    "result": "bestmove 6c5e ponder 5i5h"
+  },
+  {
+    "pair": 26,
+    "player": "baseline",
+    "wait": false,
+    "until_position_ns": 7719,
+    "until_go_ns": 8586,
+    "response_ns": 46382869,
+    "total_ns": 46391455,
+    "completed_ms": 18,
+    "depth": 12,
+    "nodes": 15103,
+    "score": [
+      "cp",
+      "128"
+    ],
+    "pv": [
+      "4g4h4g",
+      "7j6h",
+      "4g3h2g",
+      "2i2h",
+      "2g2e",
+      "6h8f",
+      "8d8e",
+      "8f9e9f"
+    ],
+    "result": "bestmove 4g4h4g ponder 7j6h"
+  },
+  {
+    "pair": 26,
+    "player": "baseline",
+    "wait": true,
+    "until_position_ns": 13027852,
+    "until_go_ns": 13032847,
+    "response_ns": 32211239,
+    "total_ns": 45244086,
+    "completed_ms": 17,
+    "depth": 12,
+    "nodes": 15103,
+    "score": [
+      "cp",
+      "128"
+    ],
+    "pv": [
+      "4g4h4g",
+      "7j6h",
+      "4g3h2g",
+      "2i2h",
+      "2g2e",
+      "6h8f",
+      "8d8e",
+      "8f9e9f"
+    ],
+    "result": "bestmove 4g4h4g ponder 7j6h"
+  },
+  {
+    "pair": 26,
+    "player": "candidate",
+    "wait": true,
+    "until_position_ns": 12880256,
+    "until_go_ns": 12884094,
+    "response_ns": 20486683,
+    "total_ns": 33370777,
+    "completed_ms": 17,
+    "depth": 16,
+    "nodes": 16916,
+    "score": [
+      "cp",
+      "-104"
+    ],
+    "pv": [
+      "4g6e",
+      "5i5h",
+      "5a5b",
+      "7k5i",
+      "6b5a",
+      "8l7k",
+      "8d8e",
+      "9k8l",
+      "7a6b",
+      "5l4k",
+      "6b6c",
+      "10l9k"
+    ],
+    "result": "bestmove 4g6e ponder 5i5h"
+  },
+  {
+    "pair": 26,
+    "player": "candidate",
+    "wait": false,
+    "until_position_ns": 7242,
+    "until_go_ns": 8188,
+    "response_ns": 34472734,
+    "total_ns": 34480922,
+    "completed_ms": 16,
+    "depth": 16,
+    "nodes": 16916,
+    "score": [
+      "cp",
+      "-104"
+    ],
+    "pv": [
+      "4g6e",
+      "5i5h",
+      "5a5b",
+      "7k5i",
+      "6b5a",
+      "8l7k",
+      "8d8e",
+      "9k8l",
+      "7a6b",
+      "5l4k",
+      "6b6c",
+      "10l9k"
+    ],
+    "result": "bestmove 4g6e ponder 5i5h"
+  },
+  {
+    "pair": 27,
+    "player": "candidate",
+    "wait": true,
+    "until_position_ns": 12964243,
+    "until_go_ns": 12969395,
+    "response_ns": 22540579,
+    "total_ns": 35509974,
+    "completed_ms": 15,
+    "depth": 16,
+    "nodes": 15469,
+    "score": [
+      "cp",
+      "190"
+    ],
+    "pv": [
+      "7k7i",
+      "5a4b",
+      "5l4k",
+      "5d5e",
+      "8i8h",
+      "7b5d",
+      "5i5h",
+      "5d3b",
+      "8l7k",
+      "8d8e",
+      "6k8i",
+      "8a7b",
+      "6l6k"
+    ],
+    "result": "bestmove 7k7i ponder 5a4b"
+  },
+  {
+    "pair": 27,
+    "player": "candidate",
+    "wait": false,
+    "until_position_ns": 6991,
+    "until_go_ns": 8130,
+    "response_ns": 43824055,
+    "total_ns": 43832185,
+    "completed_ms": 15,
+    "depth": 16,
+    "nodes": 15469,
+    "score": [
+      "cp",
+      "190"
+    ],
+    "pv": [
+      "7k7i",
+      "5a4b",
+      "5l4k",
+      "5d5e",
+      "8i8h",
+      "7b5d",
+      "5i5h",
+      "5d3b",
+      "8l7k",
+      "8d8e",
+      "6k8i",
+      "8a7b",
+      "6l6k"
+    ],
+    "result": "bestmove 7k7i ponder 5a4b"
+  },
+  {
+    "pair": 27,
+    "player": "baseline",
+    "wait": false,
+    "until_position_ns": 7678,
+    "until_go_ns": 8435,
+    "response_ns": 44882135,
+    "total_ns": 44890570,
+    "completed_ms": 23,
+    "depth": 11,
+    "nodes": 19595,
+    "score": [
+      "cp",
+      "65"
+    ],
+    "pv": [
+      "7j5h",
+      "5d5e",
+      "5h3f",
+      "6c6e",
+      "6j9g",
+      "8d8e",
+      "3f4e4f"
+    ],
+    "result": "bestmove 7j5h ponder 5d5e"
+  },
+  {
+    "pair": 27,
+    "player": "baseline",
+    "wait": true,
+    "until_position_ns": 13178606,
+    "until_go_ns": 13182812,
+    "response_ns": 33325100,
+    "total_ns": 46507912,
+    "completed_ms": 24,
+    "depth": 11,
+    "nodes": 19595,
+    "score": [
+      "cp",
+      "65"
+    ],
+    "pv": [
+      "7j5h",
+      "5d5e",
+      "5h3f",
+      "6c6e",
+      "6j9g",
+      "8d8e",
+      "3f4e4f"
+    ],
+    "result": "bestmove 7j5h ponder 5d5e"
+  },
+  {
+    "pair": 28,
+    "player": "baseline",
+    "wait": true,
+    "until_position_ns": 13437816,
+    "until_go_ns": 13442153,
+    "response_ns": 21678278,
+    "total_ns": 35120431,
+    "completed_ms": 17,
+    "depth": 10,
+    "nodes": 17465,
+    "score": [
+      "cp",
+      "109"
+    ],
+    "pv": [
+      "6h5f",
+      "6c5b",
+      "5f4e4f",
+      "9f10g",
+      "4h4g",
+      "5d5e",
+      "8i8h"
+    ],
+    "result": "bestmove 6h5f ponder 6c5b"
+  },
+  {
+    "pair": 28,
+    "player": "baseline",
+    "wait": false,
+    "until_position_ns": 8971,
+    "until_go_ns": 9884,
+    "response_ns": 36524954,
+    "total_ns": 36534838,
+    "completed_ms": 17,
+    "depth": 10,
+    "nodes": 17465,
+    "score": [
+      "cp",
+      "109"
+    ],
+    "pv": [
+      "6h5f",
+      "6c5b",
+      "5f4e4f",
+      "9f10g",
+      "4h4g",
+      "5d5e",
+      "8i8h"
+    ],
+    "result": "bestmove 6h5f ponder 6c5b"
+  },
+  {
+    "pair": 28,
+    "player": "candidate",
+    "wait": false,
+    "until_position_ns": 7922,
+    "until_go_ns": 8661,
+    "response_ns": 37199589,
+    "total_ns": 37208250,
+    "completed_ms": 18,
+    "depth": 13,
+    "nodes": 18354,
+    "score": [
+      "cp",
+      "-24"
+    ],
+    "pv": [
+      "9h9g",
+      "9f7e",
+      "5l5k",
+      "5a5b",
+      "8i8h",
+      "6b5a",
+      "8l9k",
+      "5d5e",
+      "7k8l",
+      "8a9b",
+      "6l7k"
+    ],
+    "result": "bestmove 9h9g ponder 9f7e"
+  },
+  {
+    "pair": 28,
+    "player": "candidate",
+    "wait": true,
+    "until_position_ns": 13133434,
+    "until_go_ns": 13138049,
+    "response_ns": 22600896,
+    "total_ns": 35738945,
+    "completed_ms": 18,
+    "depth": 13,
+    "nodes": 18354,
+    "score": [
+      "cp",
+      "-24"
+    ],
+    "pv": [
+      "9h9g",
+      "9f7e",
+      "5l5k",
+      "5a5b",
+      "8i8h",
+      "6b5a",
+      "8l9k",
+      "5d5e",
+      "7k8l",
+      "8a9b",
+      "6l7k"
+    ],
+    "result": "bestmove 9h9g ponder 9f7e"
+  },
+  {
+    "pair": 29,
+    "player": "candidate",
+    "wait": false,
+    "until_position_ns": 6821,
+    "until_go_ns": 7958,
+    "response_ns": 44523473,
+    "total_ns": 44531431,
+    "completed_ms": 17,
+    "depth": 13,
+    "nodes": 15560,
+    "score": [
+      "cp",
+      "-19"
+    ],
+    "pv": [
+      "9k7i",
+      "6d6e",
+      "8i8h",
+      "8a8b",
+      "5i5h",
+      "9b8a",
+      "8l9k",
+      "6b6d",
+      "6k8i",
+      "5d5e",
+      "5l6k",
+      "7b5d"
+    ],
+    "result": "bestmove 9k7i ponder 6d6e"
+  },
+  {
+    "pair": 29,
+    "player": "candidate",
+    "wait": true,
+    "until_position_ns": 13532951,
+    "until_go_ns": 13537716,
+    "response_ns": 31831094,
+    "total_ns": 45368810,
+    "completed_ms": 17,
+    "depth": 13,
+    "nodes": 15560,
+    "score": [
+      "cp",
+      "-19"
+    ],
+    "pv": [
+      "9k7i",
+      "6d6e",
+      "8i8h",
+      "8a8b",
+      "5i5h",
+      "9b8a",
+      "8l9k",
+      "6b6d",
+      "6k8i",
+      "5d5e",
+      "5l6k",
+      "7b5d"
+    ],
+    "result": "bestmove 9k7i ponder 6d6e"
+  },
+  {
+    "pair": 29,
+    "player": "baseline",
+    "wait": true,
+    "until_position_ns": 13156457,
+    "until_go_ns": 13161751,
+    "response_ns": 33084446,
+    "total_ns": 46246197,
+    "completed_ms": 22,
+    "depth": 12,
+    "nodes": 18174,
+    "score": [
+      "cp",
+      "39"
+    ],
+    "pv": [
+      "9k7i",
+      "8c8b",
+      "7i7g",
+      "9b7d",
+      "8i8h",
+      "3d3e",
+      "6k8i",
+      "4c2e",
+      "7g8f",
+      "6c6e"
+    ],
+    "result": "bestmove 9k7i ponder 8c8b"
+  },
+  {
+    "pair": 29,
+    "player": "baseline",
+    "wait": false,
+    "until_position_ns": 6934,
+    "until_go_ns": 8051,
+    "response_ns": 47271088,
+    "total_ns": 47279139,
+    "completed_ms": 22,
+    "depth": 12,
+    "nodes": 18174,
+    "score": [
+      "cp",
+      "39"
+    ],
+    "pv": [
+      "9k7i",
+      "8c8b",
+      "7i7g",
+      "9b7d",
+      "8i8h",
+      "3d3e",
+      "6k8i",
+      "4c2e",
+      "7g8f",
+      "6c6e"
+    ],
+    "result": "bestmove 9k7i ponder 8c8b"
+  },
+  {
+    "pair": 30,
+    "player": "baseline",
+    "wait": false,
+    "until_position_ns": 8901,
+    "until_go_ns": 9902,
+    "response_ns": 45666762,
+    "total_ns": 45676664,
+    "completed_ms": 18,
+    "depth": 11,
+    "nodes": 16002,
+    "score": [
+      "cp",
+      "54"
+    ],
+    "pv": [
+      "5h5f",
+      "6c8e",
+      "5i5h",
+      "10d10e",
+      "5f4e4f",
+      "9c11e",
+      "8i8h",
+      "11e9g",
+      "10i10h",
+      "8b12f"
+    ],
+    "result": "bestmove 5h5f ponder 6c8e"
+  },
+  {
+    "pair": 30,
+    "player": "baseline",
+    "wait": true,
+    "until_position_ns": 12899801,
+    "until_go_ns": 12903322,
+    "response_ns": 23545628,
+    "total_ns": 36448950,
+    "completed_ms": 18,
+    "depth": 11,
+    "nodes": 16002,
+    "score": [
+      "cp",
+      "54"
+    ],
+    "pv": [
+      "5h5f",
+      "6c8e",
+      "5i5h",
+      "10d10e",
+      "5f4e4f",
+      "9c11e",
+      "8i8h",
+      "11e9g",
+      "10i10h",
+      "8b12f"
+    ],
+    "result": "bestmove 5h5f ponder 6c8e"
+  },
+  {
+    "pair": 30,
+    "player": "candidate",
+    "wait": true,
+    "until_position_ns": 12845237,
+    "until_go_ns": 12849094,
+    "response_ns": 23493117,
+    "total_ns": 36342211,
+    "completed_ms": 15,
+    "depth": 13,
+    "nodes": 13978,
+    "score": [
+      "cp",
+      "110"
+    ],
+    "pv": [
+      "8k7j",
+      "5d5e",
+      "8l8k",
+      "6b7c",
+      "7k8l",
+      "9e9f",
+      "5h7i",
+      "5a4b",
+      "6l7k"
+    ],
+    "result": "bestmove 8k7j ponder 5d5e"
+  },
+  {
+    "pair": 30,
+    "player": "candidate",
+    "wait": false,
+    "until_position_ns": 11286,
+    "until_go_ns": 12261,
+    "response_ns": 36282641,
+    "total_ns": 36294902,
+    "completed_ms": 15,
+    "depth": 13,
+    "nodes": 13978,
+    "score": [
+      "cp",
+      "110"
+    ],
+    "pv": [
+      "8k7j",
+      "5d5e",
+      "8l8k",
+      "6b7c",
+      "7k8l",
+      "9e9f",
+      "5h7i",
+      "5a4b",
+      "6l7k"
+    ],
+    "result": "bestmove 8k7j ponder 5d5e"
+  },
+  {
+    "pair": 31,
+    "player": "candidate",
+    "wait": true,
+    "until_position_ns": 13259731,
+    "until_go_ns": 13264601,
+    "response_ns": 31595945,
+    "total_ns": 44860546,
+    "completed_ms": 16,
+    "depth": 16,
+    "nodes": 15637,
+    "score": [
+      "cp",
+      "-64"
+    ],
+    "pv": [
+      "5b6c",
+      "8i8h",
+      "5a5b",
+      "6k8i",
+      "6b5a",
+      "7k7i",
+      "8a9b",
+      "5l6k",
+      "8d8e",
+      "5i5h",
+      "7a6b",
+      "4k5l",
+      "7b5d"
+    ],
+    "result": "bestmove 5b6c ponder 8i8h"
+  },
+  {
+    "pair": 31,
+    "player": "candidate",
+    "wait": false,
+    "until_position_ns": 6224,
+    "until_go_ns": 7419,
+    "response_ns": 35847210,
+    "total_ns": 35854629,
+    "completed_ms": 16,
+    "depth": 16,
+    "nodes": 15637,
+    "score": [
+      "cp",
+      "-64"
+    ],
+    "pv": [
+      "5b6c",
+      "8i8h",
+      "5a5b",
+      "6k8i",
+      "6b5a",
+      "7k7i",
+      "8a9b",
+      "5l6k",
+      "8d8e",
+      "5i5h",
+      "7a6b",
+      "4k5l",
+      "7b5d"
+    ],
+    "result": "bestmove 5b6c ponder 8i8h"
+  },
+  {
+    "pair": 31,
+    "player": "baseline",
+    "wait": false,
+    "until_position_ns": 11066,
+    "until_go_ns": 12552,
+    "response_ns": 46990666,
+    "total_ns": 47003218,
+    "completed_ms": 19,
+    "depth": 11,
+    "nodes": 15308,
+    "score": [
+      "cp",
+      "47"
+    ],
+    "pv": [
+      "4b5d",
+      "6j9g",
+      "8d8e",
+      "5i5h",
+      "3d3e",
+      "6k6j",
+      "10d10e",
+      "9g1g"
+    ],
+    "result": "bestmove 4b5d ponder 6j9g"
+  },
+  {
+    "pair": 31,
+    "player": "baseline",
+    "wait": true,
+    "until_position_ns": 12988537,
+    "until_go_ns": 12992934,
+    "response_ns": 33141769,
+    "total_ns": 46134703,
+    "completed_ms": 18,
+    "depth": 11,
+    "nodes": 15308,
+    "score": [
+      "cp",
+      "47"
+    ],
+    "pv": [
+      "4b5d",
+      "6j9g",
+      "8d8e",
+      "5i5h",
+      "3d3e",
+      "6k6j",
+      "10d10e",
+      "9g1g"
+    ],
+    "result": "bestmove 4b5d ponder 6j9g"
+  },
+  {
+    "pair": 32,
+    "player": "baseline",
+    "wait": true,
+    "until_position_ns": 12947033,
+    "until_go_ns": 12950992,
+    "response_ns": 31332237,
+    "total_ns": 44283229,
+    "completed_ms": 18,
+    "depth": 13,
+    "nodes": 17010,
+    "score": [
+      "cp",
+      "34"
+    ],
+    "pv": [
+      "9e9d8c",
+      "6c8c",
+      "9i9h",
+      "8c7e",
+      "5i5h",
+      "7e8g",
+      "8j9i",
+      "7b9d",
+      "9i10h",
+      "8g9h8g",
+      "8i8h"
+    ],
+    "result": "bestmove 9e9d8c ponder 6c8c"
+  },
+  {
+    "pair": 32,
+    "player": "baseline",
+    "wait": false,
+    "until_position_ns": 7739,
+    "until_go_ns": 8588,
+    "response_ns": 35677401,
+    "total_ns": 35685989,
+    "completed_ms": 18,
+    "depth": 13,
+    "nodes": 17010,
+    "score": [
+      "cp",
+      "34"
+    ],
+    "pv": [
+      "9e9d8c",
+      "6c8c",
+      "9i9h",
+      "8c7e",
+      "5i5h",
+      "7e8g",
+      "8j9i",
+      "7b9d",
+      "9i10h",
+      "8g9h8g",
+      "8i8h"
+    ],
+    "result": "bestmove 9e9d8c ponder 6c8c"
+  },
+  {
+    "pair": 32,
+    "player": "candidate",
+    "wait": false,
+    "until_position_ns": 7582,
+    "until_go_ns": 8510,
+    "response_ns": 36441555,
+    "total_ns": 36450065,
+    "completed_ms": 14,
+    "depth": 16,
+    "nodes": 17687,
+    "score": [
+      "cp",
+      "452"
+    ],
+    "pv": [
+      "9e8c",
+      "9c8c",
+      "9i9h",
+      "6b7c",
+      "7k6j",
+      "5b6b",
+      "8k7k",
+      "6a5b",
+      "8l8k",
+      "8a9b"
+    ],
+    "result": "bestmove 9e8c ponder 9c8c"
+  },
+  {
+    "pair": 32,
+    "player": "candidate",
+    "wait": true,
+    "until_position_ns": 12944504,
+    "until_go_ns": 12949323,
+    "response_ns": 24223779,
+    "total_ns": 37173102,
+    "completed_ms": 14,
+    "depth": 16,
+    "nodes": 17687,
+    "score": [
+      "cp",
+      "452"
+    ],
+    "pv": [
+      "9e8c",
+      "9c8c",
+      "9i9h",
+      "6b7c",
+      "7k6j",
+      "5b6b",
+      "8k7k",
+      "6a5b",
+      "8l8k",
+      "8a9b"
+    ],
+    "result": "bestmove 9e8c ponder 9c8c"
+  }
+]
