@@ -79,7 +79,7 @@ pub struct Forward {
     pub z: [f64; 30],
     /// 活性化前の第2後段層。
     pub u: [f64; 32],
-    /// 出力層とy[15]の和。
+    /// 出力層と`y[15]`の和。
     pub n: f64,
     /// 両視点のPSQTの和。
     pub psqt: [f64; 2],

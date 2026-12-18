@@ -47,23 +47,23 @@ impl Scale {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(usize)]
 pub enum Parameter {
-    /// 実の第1層の重み[D,H]。
+    /// 実の第1層の重み`[D,H]`。
     FtWeights,
-    /// 区分を共有する仮想行[K,H]。
+    /// 区分を共有する仮想行`[K,H]`。
     FtVirtual,
-    /// 第1層のバイアス[H]。
+    /// 第1層のバイアス`[H]`。
     FtBiases,
-    /// L1の重み[32,2H]。
+    /// L1の重み`[32,2H]`。
     L1Weights,
-    /// L1のバイアス[32]。
+    /// L1のバイアス`[32]`。
     L1Biases,
-    /// L2の重み[32,32]。
+    /// L2の重み`[32,32]`。
     L2Weights,
-    /// L2のバイアス[32]。
+    /// L2のバイアス`[32]`。
     L2Biases,
-    /// 出力の重み[32]。
+    /// 出力の重み`[32]`。
     L3Weights,
-    /// 出力のバイアス[1]。
+    /// 出力のバイアス`[1]`。
     L3Bias,
 }
 impl Parameter {
