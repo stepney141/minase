@@ -9,7 +9,7 @@
 
 `data/matches`と`data/strength-20261213`がある作業ツリーのルートで実行する。
 指定のエンジンで基準の重みを読み込めるよう、[世代間の比較の手順](direct-screlu-generation-matches.md#コマンドライン)に従って入力特徴量の名前を`P`から`A`に変更する。
-候補には[序中盤の駒位置の点数を補正した重み](../../adr/use-the-selected-direct-network-for-play-and-search-comparisons.md)を指定する。
+候補には[序中盤の駒位置の点数を補正した重み](../../adr/archive/use-the-selected-direct-network-for-play-and-search-comparisons.md)を指定する。
 以下に示すパスは測定機でのものである。
 `EvalFile`には「エンジン」節に記したSHA-256と一致する重みファイルのパスを指定する。
 

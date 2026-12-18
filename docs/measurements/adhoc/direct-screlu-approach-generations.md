@@ -47,7 +47,7 @@ jq . "$d"/{generations,comparison,entries}.json
 以下の8条件で[探索をやり直した](direct-screlu-approach-generations/search.py)。
 第3世代の教師を作るときは、第2世代の重みと`f2eb705f`の探索を使った。
 この組み合わせを「教師相当」と呼び、同じ実行ファイルで第3世代の重みを使う条件と区別した。
-[旧系列](../../adr/use-the-selected-direct-network-for-play-and-search-comparisons.md)はv2.6.0と同じ方式で初期値を変えて学習した評価関数を指す。
+[旧系列](../../adr/archive/use-the-selected-direct-network-for-play-and-search-comparisons.md)はv2.6.0と同じ方式で初期値を変えて学習した評価関数を指す。
 これに序中盤の駒種と位置に応じた点数の補正を加えたものを補正版と呼ぶ。
 ここでいう「v2.6.0」は重みの版を指し、当時の実行ファイルは使っていない。
 

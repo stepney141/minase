@@ -64,7 +64,7 @@ jq . "$mob/contrasts.json"
 
 ## エンジン
 
-評価関数は[旧型の序中盤の点数を補正した重み](../../adr/use-the-selected-direct-network-for-play-and-search-comparisons.md)か、第3世代の重みを使った。
+評価関数は[旧型の序中盤の点数を補正した重み](../../adr/archive/use-the-selected-direct-network-for-play-and-search-comparisons.md)か、第3世代の重みを使った。
 前者を補正版と呼ぶ。
 探索係数は[83項目をv2.6.0の値に戻した変更](../../adr/use-the-v260-search-coefficients-with-the-corrected-direct-network.md)の前後を比べた。
 補正版と変更後の係数の組合せを改良版、第3世代と変更前の係数の組合せを公開版の設定と呼ぶ。

@@ -20,7 +20,7 @@
 
 2026年12月13日に起案して同日に着手し、2026年12月14日に完了した（一部不採用）。
 両候補の評価値は、それぞれの旧版と一致した。
-[長時間の対局](../../measurements/direct-screlu-evaluation/direct-screlu-evaluation-corrected-ltc.md)で起案時の標準だった第3世代に対して優位と判定された補正版を、[通常対局と探索の測定に使う標準](../../adr/use-the-selected-direct-network-for-play-and-search-comparisons.md)とした。
+[長時間の対局](../../measurements/direct-screlu-evaluation/direct-screlu-evaluation-corrected-ltc.md)で起案時の標準だった第3世代に対して優位と判定された補正版を、[通常対局と探索の測定に使う標準](../../adr/archive/use-the-selected-direct-network-for-play-and-search-comparisons.md)とした。
 v2.6.0の重みは補正版との直接対局で選外となり、採用しなかった。
 補正版の重みは、[評価関数の手引き](../../guides/evaluation-nnue.md#探索の測定に使う標準のネット)の手順で用意できる。
 

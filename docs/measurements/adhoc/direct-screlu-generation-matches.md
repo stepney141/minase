@@ -7,7 +7,7 @@
 当時の判定は持ち時間をそろえ、結果に応じて対局数を決めていた。
 今回は、同じ探索器で1手に読む局面数をそろえ、隣り合う世代の比較に加えて、共通の相手との成績が世代を追ってどう変わったかを調べた。
 
-共通の相手には、旧系列の評価関数で序中盤の駒位置の点数を調整した[補正版](../../adr/use-the-selected-direct-network-for-play-and-search-comparisons.md)を使った。
+共通の相手には、旧系列の評価関数で序中盤の駒位置の点数を調整した[補正版](../../adr/archive/use-the-selected-direct-network-for-play-and-search-comparisons.md)を使った。
 同じ探索器で補正版とv2.6.0の重みをそれぞれ使った[短時間の直接対局](../direct-screlu-evaluation/direct-screlu-evaluation-corrected-vs-v260-stc.md)では補正版が勝ち越していた。
 [補正版と第3世代の対局](direct-screlu-corrected-vs-gen3-nodes20000.md)には同じ条件の結果が既にあったので、その400局を使った。
 この結果を知ったうえで、隣り合う世代の3通りと、補正版を第1世代、第2世代と戦わせる2通りの[比較条件](direct-screlu-generation-matches/policy.json)を決めた。

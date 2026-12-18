@@ -47,7 +47,7 @@ compute python3 -I "$src/direct-screlu-integrated-vs-v360-nodes20000/depths.py" 
 
 ## エンジン
 
-[直接出力型の評価関数](../../adr/use-the-selected-direct-network-for-play-and-search-comparisons.md)を使い、[探索係数83項目をv2.6.0の値に戻した版](../../adr/use-the-v260-search-coefficients-with-the-corrected-direct-network.md)を改良版と呼ぶ。
+[直接出力型の評価関数](../../adr/archive/use-the-selected-direct-network-for-play-and-search-comparisons.md)を使い、[探索係数83項目をv2.6.0の値に戻した版](../../adr/use-the-v260-search-coefficients-with-the-corrected-direct-network.md)を改良版と呼ぶ。
 候補には改良版と旧系列の補正後の重みを、基準には公開版v3.6.0と第3世代の重みを使った。
 両者とも[規則セット](../../rules/chu-shogi.md#第10章ローカルルール)は`lishogi`で、規則コードは`L1,L2,P0,P3,R1,E1,E3`である。
 

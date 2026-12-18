@@ -2,7 +2,7 @@
 
 ## 目的
 
-ここでいう改良版は、[補正版の評価関数](../../adr/use-the-selected-direct-network-for-play-and-search-comparisons.md)を使い、探索係数83項目をv2.6.0の値に戻した版である。
+ここでいう改良版は、[補正版の評価関数](../../adr/archive/use-the-selected-direct-network-for-play-and-search-comparisons.md)を使い、探索係数83項目をv2.6.0の値に戻した版である。
 [序盤に飛車や角行の進路を開ける手を選んだ比較](direct-screlu-opening-files.md)では、改良版の候補手のうち進路を開ける手とほかの手を1手ずつ選び、その後を1手2万ノードで指し継いだ。
 進路を先に開けても、すぐに飛車や角行を使う例は少なかった。
 今回は、初手を指定した後の探索を1手8万ノードまで延ばすと、駒の働きや得点率にどれほど差が出るかを調べた。

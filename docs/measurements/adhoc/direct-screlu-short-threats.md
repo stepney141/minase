@@ -57,7 +57,7 @@ jq -c '.all' "$r"/{extended,broad,immediate}/comparison.json
 ## エンジン
 
 v3.5.0と対局した改良版のコミットは`92755751`、v3.5.1と対局した統合版は`a859cc8b`である。
-両者とも[補正版の重み](../../adr/use-the-selected-direct-network-for-play-and-search-comparisons.md)と[変更後の探索係数](../../adr/use-the-v260-search-coefficients-with-the-corrected-direct-network.md)を使う。
+両者とも[補正版の重み](../../adr/archive/use-the-selected-direct-network-for-play-and-search-comparisons.md)と[変更後の探索係数](../../adr/use-the-v260-search-coefficients-with-the-corrected-direct-network.md)を使う。
 以下では両者をまとめて候補と呼ぶ。
 公開版はv3.5.0が`6ba7768b`、v3.5.1が`6c5a844b`で、重みはどちらも第3世代である。
 

@@ -137,7 +137,7 @@ jq -sc 'group_by([.any.status,.shortest.status]) | map([.[0].any.status, .[0].sh
 旧版は`e0575487`、修正版は`f0558ed9`を使い、どちらも第3世代の重みで起動した。
 旧版で一括調査に使った`2d33c8bf`と個別の手順の検証に使った`e0575487`で、詰み探索のソースに違いはない。
 [先に検証した47手番に含まれない手番](direct-screlu-mate-recheck/additional.py)では、v3.5.0と、通常対局の改良を取り込んだ`a859cc8b`でも手順を照合した。
-前者には第3世代、後者には[通常対局用に選んだ補正版](../../adr/use-the-selected-direct-network-for-play-and-search-comparisons.md)の重みを指定した。
+前者には第3世代、後者には[通常対局用に選んだ補正版](../../adr/archive/use-the-selected-direct-network-for-play-and-search-comparisons.md)の重みを指定した。
 重みはエンジンを起動するときに読み込むが、詰み探索では評価関数を使わない。
 以下では、補正版の重みを使い、探索係数83項目をv2.6.0の値に戻した`92755751`を改良版と呼ぶ。
 

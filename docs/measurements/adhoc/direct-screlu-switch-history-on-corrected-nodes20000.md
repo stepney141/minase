@@ -3,7 +3,7 @@
 ## 目的
 
 同じ重みを使う相手との対局で、探索係数を1群だけ替えた効果を調べた。
-両者の評価関数に[旧系列で学習後に序中盤の駒位置表を補正した重み](../../adr/use-the-selected-direct-network-for-play-and-search-comparisons.md)を使った。
+両者の評価関数に[旧系列で学習後に序中盤の駒位置表を補正した重み](../../adr/archive/use-the-selected-direct-network-for-play-and-search-comparisons.md)を使った。
 記号のCは旧系列の補正版を表す。末尾の数字は、v2.6.0の値を使う群の[番号の和](direct-screlu-groups-in-play.md#エンジン)である。
 群の番号は1、2、4、8なので、全群にv2.6.0の値を使うと15、全群に第3世代用の値を使うと0になる。
 

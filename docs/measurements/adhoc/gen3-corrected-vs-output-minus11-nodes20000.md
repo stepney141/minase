@@ -2,7 +2,7 @@
 
 ## 目的
 
-旧系列の評価関数で[学習後に序中盤の駒位置表を補正した重み](../../adr/use-the-selected-direct-network-for-play-and-search-comparisons.md)を候補のCとする。
+旧系列の評価関数で[学習後に序中盤の駒位置表を補正した重み](../../adr/archive/use-the-selected-direct-network-for-play-and-search-comparisons.md)を候補のCとする。
 基準のGM11は、[当時の第3世代](../nnue-generation-iteration/nnue-generation-iteration-gen3-training.md)の最終層の定数項だけを変えた重みである。
 [元の第3世代と補正版の対局](direct-screlu-corrected-vs-gen3-nodes20000.md)と同じ200種類の開始手順を使い、補正版への得点率が変わるかを調べた。
 

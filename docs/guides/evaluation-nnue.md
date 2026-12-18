@@ -59,9 +59,9 @@ HalfKP_vmでの世代反復を始めるときは、[開発計画](../ROADMAP.md)
 構造の決定は[A型をLayerStackとPSQTで、HalfKP_vmをSimpleで組むADR](../adr/compose-p-as-a-tatara-layerstack-with-a-psqt-and-halfkp-vm-as-a-simple-network.md)にある。
 
 現行のエンジンは、A型と直接出力（`Direct`）の組にも対応している。
-[通常対局と探索の測定に使う補正版](#探索の測定に使う標準のネット)は、tataraの形式を導入する前に学習した直接出力の重みである。
+[通常対局と探索の測定に使う重み](#探索の測定に使う標準のネット)は直接出力の構造で、tataraの形式を導入する前に学習した。
 直接出力では、両視点で第1層の出力を0〜127に切り詰めて2乗し、整数で尺度を調整してから重みを掛けて足す。
-こうして求める非線形の項に、盤上の駒数で中盤と終盤の点数を補間する線形の項を加える。
+こうして求める非線形の項に、盤上の駒数で序中盤と終盤の点数を補間する線形の項を加える。
 計算式と丸め方は[直接出力の仕様](../../crates/minase/src/eval/nnue/network/direct.rs)に、重みの識別方法は[ファイル形式の一覧](file-formats.md)にある。
 エンジンは[重みファイルの先頭4バイトから構造を判別する](../adr/select-the-nnue-head-on-load-and-allow-direct-screlu-for-inference.md)。
 
@@ -527,29 +527,28 @@ v0の評価関数`crates/minase/src/eval/handcrafted.rs`と全ての検査局面
 
 ## 探索の測定に使う標準のネット
 
-通常対局と探索の性能比較には、[第3世代との対局による選別と判定](../adr/use-the-selected-direct-network-for-play-and-search-comparisons.md)を経た補正版の重みを使う。
+通常対局と探索の性能比較には、[未成の龍馬に対する補正量を全升でそろえた重み](../adr/use-the-uniform-dragon-horse-adjustment-for-play-and-search-comparisons.md)を使う。
 入力特徴集合はA型で、構造は直接出力である。
-補正版のもとになったのは、minase v2.6.0の後に[駒の価値を初期値として学び直した重み](../measurements/nnue-material-linear-init/nnue-material-linear-init-noninferiority-ltc.md)である。
-学習後に、序中盤の駒と升の組ごとの点数を[対局結果に合わせて補正した](../measurements/adhoc/direct-screlu-correction-and-piece-removal.md)。
-重みのファイル全体のSHA-256は`d7a1edb63e8acab062eb24cc52fb137a610ffc8a94243c7a75f42c89e13f5451`である。
-探索の変更を比べる対局では、変更を加えた候補と変更前の基準の両方に同じファイルを指定する。
+この重みは、[駒の価値を初期値として学び直した重み](../measurements/nnue-material-linear-init/nnue-material-linear-init-noninferiority-ltc.md)の序中盤の点数を[対局結果に合わせて補正](../measurements/adhoc/direct-screlu-correction-and-piece-removal.md)し、さらに[未成の龍馬の補正量](../measurements/adhoc/direct-screlu-dragon-horse.md)を全升で144.875点にそろえたものである。
+補正前の龍馬の升ごとの点数の差は残る。
+終盤の点数は変えていないので、盤上の駒数が減るにつれて補正の効果は小さくなる。
 
-すでにこのファイルがあれば、変換し直す必要はない。
-手元にないときは、補正版を内蔵した`5ea52649`と、比較対象のv2.6.0の`bac8e2c9`の両方のコミットを含む履歴を用意する。
-直接出力に対応したコミットで、リポジトリのルートから次のコマンドを実行する。
-[変換スクリプト](../measurements/direct-screlu-evaluation/direct-screlu-evaluation-compatibility/convert.py)は履歴から2つの重みを取り出し、元のファイル全体のSHA-256を検査してから、指定したディレクトリに書き出す。
-次の例は実行ごとに保存先を新しく作り、補正版のファイルの絶対パスを`EvalFile=`の後に表示する。
-最後にファイルの読み込みと探索の動作をUSIで確認する。
+ファイル全体のSHA-256は`546d2085eeadd7bf54f4e2d3dbe777cdbf6e77698ce3187377b17a2cf3f483c7`である。
+探索の変更を比べる対局では、変更前と変更後の両者に同じファイルを指定する。
+
+手元にこのファイルがない場合は、補正前の重みを含むコミット`6d47da2a`と、補正後の重みを含むコミット`5ea52649`を参照できるリポジトリが必要になる。
+リポジトリのルートで次のコマンドを実行すると、[重みを作るスクリプト](../measurements/adhoc/direct-screlu-piece-selection/restore.py)が履歴から2つの重みを取り出し、新しいディレクトリに対局用のファイルを書き出す。
+スクリプトは入力と出力のSHA-256を検査する。
+最後のコマンドでは、エンジンがファイルを読み込んで探索できることをUSIで確認する。
 
 ```bash
 (
   set -eu
   cargo build --release --locked --bin minase
   mkdir -p data
-  dir=$(mktemp -d "$PWD/data/direct-screlu-XXXXXXXX")
-  python3 -I docs/measurements/direct-screlu-evaluation/direct-screlu-evaluation-compatibility/convert.py "$dir"
-  sha=d7a1edb63e8acab062eb24cc52fb137a610ffc8a94243c7a75f42c89e13f5451
-  net="$dir/$sha.bin"
+  dir=$(mktemp -d "$PWD/data/horse-XXXXXXXX")
+  net=$(python3 -I docs/measurements/adhoc/direct-screlu-piece-selection/restore.py "$dir")
+  sha=546d2085eeadd7bf54f4e2d3dbe777cdbf6e77698ce3187377b17a2cf3f483c7
   printf '%s  %s\n' "$sha" "$net" | sha256sum -c
   printf 'EvalFile=%s\n' "$net"
   printf 'usi\nsetoption name RuleSet value lishogi\nsetoption name EvalFile value %s\nisready\nposition startpos\ngo depth 5\n' "$net" \
@@ -560,10 +559,30 @@ v0の評価関数`crates/minase/src/eval/handcrafted.rs`と全ての検査局面
 応答の`info string network_sha256`に続く値が上記のSHA-256と一致し、`readyok`に続いて探索が進み、`bestmove`で着手が返ることを確認する。
 以降の対局では、[USIの独自拡張](usi-extensions.md)に従い、`setoption name EvalFile value`の後に、`EvalFile=`に続いて表示された絶対パスを指定する。
 
+### 全升でそろえる前の補正版を使う場合
+
+[2026年12月13日の補正版](../adr/archive/use-the-selected-direct-network-for-play-and-search-comparisons.md)での測定を再現する場合は、未成の龍馬の序中盤の補正量が升によって異なる重みを使う。
+ファイル全体のSHA-256は`d7a1edb63e8acab062eb24cc52fb137a610ffc8a94243c7a75f42c89e13f5451`である。
+履歴にコミット`5ea52649`とv2.6.0のコミット`bac8e2c9`があれば、[変換スクリプト](../measurements/direct-screlu-evaluation/direct-screlu-evaluation-compatibility/convert.py)で当時の補正版とv2.6.0の重みを取り出せる。
+リポジトリのルートで次の例を実行すると、補正版の絶対パスが表示される。
+
+```bash
+(
+  set -eu
+  mkdir -p data
+  dir=$(mktemp -d "$PWD/data/direct-screlu-XXXXXXXX")
+  python3 -I docs/measurements/direct-screlu-evaluation/direct-screlu-evaluation-compatibility/convert.py "$dir"
+  sha=d7a1edb63e8acab062eb24cc52fb137a610ffc8a94243c7a75f42c89e13f5451
+  net="$dir/$sha.bin"
+  printf '%s  %s\n' "$sha" "$net" | sha256sum -c
+  printf 'EvalFile=%s\n' "$net"
+)
+```
+
 ### 第3世代のネットを使う場合
 
-標準を補正版に替える前の測定を再現する場合は、その測定記録にある重みとコミットを使う。
-とくに、補正版を採用する直前の標準は、[世代反復](../plans/archived/nnue-generation-iteration.md)の第3世代のA型のネット（`/mnt/synology_nas/minase/nnue/nets/415020879b9086772acb168397dfa406a1432350c151f87b635b3f271153d1a9.bin`）である。
+第3世代での測定を再現する場合も、その測定記録にある重みとコミットを使う。
+2026年12月13日に補正版を採用する直前の標準は、[世代反復](../plans/archived/nnue-generation-iteration.md)の第3世代のA型のネット（`/mnt/synology_nas/minase/nnue/nets/415020879b9086772acb168397dfa406a1432350c151f87b635b3f271153d1a9.bin`）である。
 このファイルは、構造記述の名前が`P`だった第3世代のネットを、名前`A`へ変換したものである（[改名のADR](../adr/rename-the-p-type-input-features-to-a.md)）。
 
 同じファイルを、Hugging Face Hubのモデルリポジトリ`stepney141/minase-nets`に`nnue/a/minase-nnue-sfnn_a_256x16x32_psqt-lishogi-20261124-41502087.nnue`として公開している（[公開の手順](release.md#評価ネットの公開手順hugging-face-hub)）。
@@ -583,7 +602,8 @@ v0の評価関数`crates/minase/src/eval/handcrafted.rs`と全ての検査局面
 - [PSTとFMによる評価関数の構造と推論](evaluation-pst-fm.md)
 - [NNUEをtataraに倣った枠組みへ載せ替え、HalfKP_vmを加える設計書](../plans/archived/nnue-tatara-framework-and-halfkp-vm.md)
 - [NNUEの構造を読み込み時に選び、推論用にA型の直接出力を認める](../adr/select-the-nnue-head-on-load-and-allow-direct-screlu-for-inference.md)
-- [通常対局と探索の性能比較に使う標準の重みをA型の補正版に替える](../adr/use-the-selected-direct-network-for-play-and-search-comparisons.md)
+- [通常対局と探索の性能比較に、未成の龍馬の補正量を全升でそろえた重みを使う](../adr/use-the-uniform-dragon-horse-adjustment-for-play-and-search-comparisons.md)
+- [通常対局と探索の性能比較に使う標準の重みをA型の補正版に替える](../adr/archive/use-the-selected-direct-network-for-play-and-search-comparisons.md)
 - [A型をtataraのLayerStackにPSQTを足した構造で、HalfKP_vmを256x2-32-32のSimpleで組み、量子化をtataraにそろえる](../adr/compose-p-as-a-tatara-layerstack-with-a-psqt-and-halfkp-vm-as-a-simple-network.md)
 - [探索は、EvalFileで読んだNNUEだけを使い、その構造を読み込みのときに選んで、評価器の列挙型で着手ごとに分岐する](../adr/search-with-an-evalfile-nnue-and-allow-the-embedded-pst-and-fm-only-in-the-browser-session.md)
 - [NNUEの入力特徴集合にA型とHalfKP_vmを置き、HalfKP-hm-b8を削除する](../adr/provide-p-and-halfkp-vm-input-features-and-drop-halfkp-hm-b8.md)
