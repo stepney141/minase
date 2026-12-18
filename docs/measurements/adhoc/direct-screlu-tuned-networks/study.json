@@ -1,0 +1,103 @@
+{
+  "created_utc": "2026-12-17 02:16:25 UTC",
+  "question": "How do the two networks used in SPSA compare when each uses the 83 search values from its own session? Does the corrected network also beat the old tuning target with the same 83 search values, at 20000 and 80000 nodes?",
+  "scope": "Compare V and G with their respective search values and C with the values for V. Use the present implementations and the lishogi rules, not old v2.6.0 games. No pondering or time control, no new training or retuning. Not a gate. This is conditional on these six combinations and does not isolate the effect of running SPSA.",
+  "versions": {
+    "session_v": "68d3a4d4",
+    "coefficients_v": "1930dcb2",
+    "v": "bac8e2c9367107d47d8cb3c71ae6757044d0ddc8",
+    "c": "da460a24",
+    "session_g": "f9b56d03904716b22b3e1f88734a76ea5167c590"
+  },
+  "runner": "/home/stepney141/board-games/minase/data/strength-20261213/runner-3.4.0/minase",
+  "runner_sha256": "84647d24cf215c67d4213d7be47c5191b48c8b568d056c7d1cdfd9696cc8effb",
+  "engines": {
+    "C": {
+      "commit": "5365730e42eac37b27ed04b2e4d7703bc9937237",
+      "binary": "1b4ab5e370b743a4591418898699f0b76b54aec636ce24f6434e423b854d074d",
+      "net": "/home/stepney141/board-games/minase/data/strength-20261213/5365730e-d7a1edb6/d7a1edb63e8acab062eb24cc52fb137a610ffc8a94243c7a75f42c89e13f5451.bin"
+    },
+    "V": {
+      "commit": "5365730e42eac37b27ed04b2e4d7703bc9937237",
+      "binary": "1b4ab5e370b743a4591418898699f0b76b54aec636ce24f6434e423b854d074d",
+      "net": "/home/stepney141/board-games/minase/data/strength-20261213/resume-20261214/recipe-comparisons/2a5925b289d966f57d7e85e2cc779d8c2d03fbc702eaaff33c7ece538442b27b.bin"
+    },
+    "G": {
+      "commit": "00e498ebf8e5a5330e6feebcedfdc94e069cb472",
+      "binary": "03c95c2fc67f48a10dcd9f2f72198e7281516d62b26e903bd1f6900b15548d3e",
+      "net": "/home/stepney141/board-games/minase/data/strength-20261213/networks/415020879b9086772acb168397dfa406a1432350c151f87b635b3f271153d1a9.bin"
+    }
+  },
+  "threads": 1,
+  "hash_mb": 256,
+  "max_ply": 4096,
+  "ponder": false,
+  "rules": "lishogi",
+  "seed": 6813210000000,
+  "pairs": 200,
+  "reference": [
+    "d57",
+    "d58"
+  ],
+  "known": "The C-G results at both limits are already known: C scored 275-125-0 and 288-111-1 (W-L-D). Earlier V comparisons used different search coefficients or different opponents. Match on the existing 200 paired starts and all per-engine seeds. These are not new samples of openings for replicating C-G.",
+  "new_runs": [
+    "tcv2",
+    "tvg2",
+    "tvg8",
+    "tcv8"
+  ],
+  "labels": {
+    "d57": [
+      "C",
+      "G"
+    ],
+    "d58": [
+      "C",
+      "G"
+    ],
+    "tcv2": [
+      "C",
+      "V"
+    ],
+    "tcv8": [
+      "C",
+      "V"
+    ],
+    "tvg2": [
+      "V",
+      "G"
+    ],
+    "tvg8": [
+      "V",
+      "G"
+    ]
+  },
+  "trials": {
+    "d57": [
+      "direct-screlu-integrated-vs-v360-nodes20000",
+      20000
+    ],
+    "d58": [
+      "direct-screlu-integrated-vs-v360-nodes80000",
+      80000
+    ],
+    "tcv2": [
+      "direct-screlu-tuned-corrected-vs-v260-nodes20000",
+      20000
+    ],
+    "tvg2": [
+      "direct-screlu-tuned-v260-vs-v360-nodes20000",
+      20000
+    ],
+    "tvg8": [
+      "direct-screlu-tuned-v260-vs-v360-nodes80000",
+      80000
+    ],
+    "tcv8": [
+      "direct-screlu-tuned-corrected-vs-v260-nodes80000",
+      80000
+    ]
+  },
+  "analysis": "Primary family: four candidate scores for C-V and V-G and two changes in those scores from 20k to 80k. Use common complete opening pairs across all six conditions (both colors complete in all). Each observation averages the two scores; score a win 1, a draw 0.5 and a loss 0. Evaluate the changes within openings. Normal approximation using the sample SD of opening values divided by sqrt(n); two-sided Bonferroni correction over six intervals with family alpha 0.05. Also report exact bounds for all 200, allowing cutoffs at ply 4096 any score in [0,1], keeping the other game. Give C-G for context only. Distinguish these from the separate match runs' per-condition CIs.",
+  "conduct": "Check binary and network digests, opening identities, no abnormal results or protocol errors, complete all pairs without early stopping regardless of scores. Report placement along with strength. Adjust core count and affinity according to available resources. No wall-time comparison."
+}
