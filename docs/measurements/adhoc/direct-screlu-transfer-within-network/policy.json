@@ -1,0 +1,124 @@
+{
+  "created_utc": "2026-12-17 14:49:26 UTC",
+  "purpose": "Quantify the payoff of going from the third-generation search values to v2.6.0 in direct play against the same evaluator. Compare the original SPSA networks V and G, the actual deployed-in-study networks C and G, the learned pair U to C and its fixed correction U to UF, and G to GF. UF and GF apply different constant fractions of C's opening-table adjustment: 2/3 and 1/2, respectively. Their contrast compares two specific interventions. It cannot isolate an architecture difference. Do not test or infer the effect of running a new optimizer.",
+  "context": "Exploratory. Chosen after the separate ten direct matches (two reused) and the matches against J for C, G and V. Keep all 200 prior openings and their color reversals, 20k nodes, identical executable on both sides. No resampling based on results, no early stopping, no adoption decision. Use the prior orientation of C and G, reference v2.6.0 for all other old weights, reference G search parameters for G and GF. Orient all effects in the same direction at analysis.",
+  "method": "Score 1/0.5/0 for a win/draw/loss for old search in each game. Use opening means from pairs with both games complete across all 6 contests. Subtract 0.5 within each contest. Compare V-G, C-G, C-U, UF-U, GF-G and (UF-U)-(GF-G). All 12 intervals use sample standard deviations over independent openings, normal approximation, two-sided Bonferroni at 5%. Keep the non-cutoff games for sharp bounds over all 400 games per contest. The opponent differs between contests. G vs C is not a direct estimate of an optimizer advantage.",
+  "rules": "lishogi",
+  "runner": "3.4.0",
+  "runner_sha256": "84647d24cf215c67d4213d7be47c5191b48c8b568d056c7d1cdfd9696cc8effb",
+  "seed": 6813360000000,
+  "commit": "e057548780ba86738fd1c25bcd67ab24b49b7430",
+  "max_ply": 4096,
+  "threads": 1,
+  "nodes": 20000,
+  "openings": 200,
+  "hash_mb": 256,
+  "tuning": "6ab70613af14b19616b0e7e33afb71d9fc096f1b0a2898dc9e7bcf16cdd2c7e7",
+  "performance": "Reserve compute.slice. Change core allocations or parallelism between runs as resources free up. Never change rules, openings, termination or search limits. Record actual concurrency and identity per run. No time or throughput claim. Keep all 200 pairs. Count cutoffs, stop on a protocol error, time loss or illegal move.",
+  "converted_sha256": {
+    "c": "d7a1edb63e8acab062eb24cc52fb137a610ffc8a94243c7a75f42c89e13f5451",
+    "g": "415020879b9086772acb168397dfa406a1432350c151f87b635b3f271153d1a9",
+    "v": "2a5925b289d966f57d7e85e2cc779d8c2d03fbc702eaaff33c7ece538442b27b",
+    "u": "d45c5cb256bf20f9aa9c5357154eed5296e88c820f2f96edd00423cfdb505264",
+    "uf": "ace67e6ee488d5c24b88331479647fb420a5214c0912dd946754995dbbaa9a59",
+    "gf": "c7d043fb6acfbbf9ca1501010f649df6bc823926c2a200bcc37c3ce5602d8e63"
+  },
+  "reuse": [
+    "pxc15",
+    "pxg15"
+  ],
+  "new_runs": [
+    "vfv",
+    "vfu",
+    "vfuf",
+    "vfgf"
+  ],
+  "labels": {
+    "vfv": [
+      "v",
+      "v"
+    ],
+    "pxc15": [
+      "c",
+      "c"
+    ],
+    "vfu": [
+      "u",
+      "u"
+    ],
+    "vfuf": [
+      "uf",
+      "uf"
+    ],
+    "pxg15": [
+      "g",
+      "g"
+    ],
+    "vfgf": [
+      "gf",
+      "gf"
+    ]
+  },
+  "folders": {
+    "vfv": "direct-screlu-switch-all-on-v260-nodes20000",
+    "pxc15": "direct-screlu-switch-all-on-corrected-nodes20000",
+    "vfu": "direct-screlu-switch-all-on-uncorrected-nodes20000",
+    "vfuf": "direct-screlu-switch-all-on-old-fixed-nodes20000",
+    "pxg15": "direct-screlu-switch-all-on-gen3-nodes20000",
+    "vfgf": "direct-screlu-switch-all-on-gen3-fixed-nodes20000"
+  },
+  "mask": {
+    "vfv": 0,
+    "pxc15": 0,
+    "vfu": 0,
+    "vfuf": 0,
+    "pxg15": 15,
+    "vfgf": 15
+  },
+  "reference": {
+    "vfv": 15,
+    "pxc15": 15,
+    "vfu": 15,
+    "vfuf": 15,
+    "pxg15": 0,
+    "vfgf": 0
+  },
+  "switched": {
+    "vfv": 15,
+    "pxc15": 15,
+    "vfu": 15,
+    "vfuf": 15,
+    "pxg15": 15,
+    "vfgf": 15
+  },
+  "existing": "pxc15",
+  "contrasts": {
+    "v_g": {
+      "v": 1,
+      "g": -1
+    },
+    "c_g": {
+      "c": 1,
+      "g": -1
+    },
+    "c_u": {
+      "c": 1,
+      "u": -1
+    },
+    "uf_u": {
+      "uf": 1,
+      "u": -1
+    },
+    "gf_g": {
+      "gf": 1,
+      "g": -1
+    },
+    "fixed": {
+      "uf": 1,
+      "u": -1,
+      "gf": -1,
+      "g": 1
+    }
+  },
+  "description_revised_utc": "2026-12-17 14:51:50 UTC"
+}
