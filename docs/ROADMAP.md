@@ -182,6 +182,13 @@
 | 長手数の詰め中将棋で最短手数を確定できるようにする詰み探索の改修 | [plans/archived/mate-search-shortest-scaling.md](plans/archived/mate-search-shortest-scaling.md) | 完了（一部不採用） | 2026年12月16日 |
 | 詰み探索の高速化と省メモリ化、長編の最短手順の証明 | [plans/mate-search-defence-graphs.md](plans/mate-search-defence-graphs.md) | 起案 | |
 | 反復規則R1で2回目と3回目の同一局面を勝ちと見込んだ手の応手を探索する | [plans/archived/r1-root-return.md](plans/archived/r1-root-return.md) | 完了（不採用） | 2026年12月17日 |
+| 中将棋デスクトップアプリとクロスプラットフォーム配布の統括 | [plans/desktop-distribution.md](plans/desktop-distribution.md) | 起案 | |
+| デスクトップアプリの技術構成の確定と事前検証（トラック0） | [plans/desktop-architecture-verification.md](plans/desktop-architecture-verification.md) | 起案 | |
+| minase本体のクロスプラットフォーム配布バイナリ整備（トラック1） | [plans/cross-platform-binary-release.md](plans/cross-platform-binary-release.md) | 起案 | |
+| デスクトップアプリ基盤と最初の公開版（トラック2） | [plans/desktop-app-mvp.md](plans/desktop-app-mvp.md) | 起案 | |
+| デスクトップアプリの棋譜編集・検討・解析・対局操作の充実（トラック3） | [plans/desktop-app-study-and-play.md](plans/desktop-app-study-and-play.md) | 起案 | |
+| デスクトップアプリのエンジン管理・連続対局・カスタマイズ（トラック4） | [plans/desktop-app-engines-and-customization.md](plans/desktop-app-engines-and-customization.md) | 起案 | |
+| デスクトップアプリの定跡と外部棋譜連携（トラック5） | [plans/desktop-app-book-and-interchange.md](plans/desktop-app-book-and-interchange.md) | 起案 | |
 
 ## 現在地
 
@@ -295,6 +302,7 @@ NNUEの世代反復は2026年11月25日に中断して閉じたので、2回目�
 
 - [lishogi Bot接続](plans/lishogi-bot.md)は公開運用中であり、完了条件の達成状況の確認と配備方式の記述の見直しが残っている。Botと開発用GUIは2026年11月28日から、minase 3.1.1と、Hugging Face Hubから取得する世代反復の第3世代のA型のネットを使う。3.1.1は、探索と時間管理の係数をこのネットに合わせてSPSAで調整し直した3.1.0（[調整の記録](measurements/adhoc/nnue-gen3-search-retune.md)）を、探索の結果を変えずに速くした版である（[第3期の高速化](plans/archived/movegen-speedup-3.md)）。Botと開発用GUIのイメージはRust 1.98でビルドしており、bench深さ16のサイクル数で比べた3.1.0からの速度比は、Botの`target-cpu=native`のビルドで約1.11倍、開発用GUIの`x86-64`のビルドで約1.18倍であり、測定機のRust 1.100のビルドの1.160倍とは異なる。エンジンの起動引数`--rules`の削除と、規則セットとネットをUSIのオプションで必須にした変更（[起動引数と診断ツールをUSIへ移す計画](plans/archived/cli-to-usi.md)）への追従は、2026年11月24日にBotと開発用GUIの両方で終えた。ネットだけを替えるときは、エンジンの[リリース](guides/release.md)を要さず、Botの配備一式が指定するネットを替える。
 - [XBoardでの人間対局に向けたCECP機能追加と文書整備](plans/cecp-xboard-human-play.md)は起案の段階であり、利用者の着手指示を待っている。Chess Engine Communication Protocol（CECP）アダプターの状態機械と駆動部を分離したうえで、2段階移動の1行`move`送信、`feature highlight=1`と同一升1レグ表記による「じっと」のマウス入力、開始局面と着手列の再生による手戻し（`undo`と`remove`）、および`post`と`nopost`による思考出力を実装し、操作手引き`docs/guides/cecp-xboard.md`を新設する。着手の前提になる作業はない。
+- [中将棋デスクトップアプリとクロスプラットフォーム配布の統括計画](plans/desktop-distribution.md)および配下の6トラックは2026年12月18日に起案した段階であり、利用者の承認と着手指示を待っている。内訳は、[トラック0：技術構成の確定と事前検証](plans/desktop-architecture-verification.md)、[トラック1：クロスプラットフォーム配布バイナリ整備](plans/cross-platform-binary-release.md)、[トラック2：デスクトップアプリ基盤と最初の公開版](plans/desktop-app-mvp.md)、[トラック3：棋譜編集・検討・解析・対局操作の充実](plans/desktop-app-study-and-play.md)、[トラック4：エンジン管理・連続対局・カスタマイズ](plans/desktop-app-engines-and-customization.md)、および[トラック5：定跡と外部棋譜連携](plans/desktop-app-book-and-interchange.md)である。一般向けデスクトップアプリは、Rust＋WebView基盤のTauri v2と共通UI部品`minase-chushogi-ui`を用い、本リポジトリ内の`apps/desktop/`（ルートCargoワークスペースから分離した単一リポジトリ構成）に構築する。開発用の`minase-gui`は非公開のまま残す。エンジン単体バイナリは、やねうら王のリリース構成を参考にWindows、macOS、およびLinux向けの汎用64ビット、拡張命令AVX2、およびARM64を含む計9系統を自動生成して下書きリリースへ添付し、確認後に手動公開する手順を整備する。一方、アプリへ同梱する`minase`の組み込み方式（単一バイナリ内包か、外部実行ファイル同梱のTauri sidecarか）は、トラック0の実機検証とCI検証で確定する。トラック0とトラック1には着手の前提になる未完了の計画がない。
 
 ### 開発の進め方
 
