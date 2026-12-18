@@ -1,0 +1,18 @@
+{
+  "purpose": "After inspecting validation errors, test whether recentering G changes search. No tuning, learning or adoption.",
+  "created": "2026-12-17T19:18:03Z",
+  "bias": "Subtract the mean integer minus real error of G rounded to the nearest integer times the unchanged scale from its final signed output bias only. Use all sampled validation positions; no game results to select the value.",
+  "inputs": {
+    "loss": "4b891565c92b3ec795bc9ebba8e9f27c2443805ba75cd0d9918449b861519bc7",
+    "G": "415020879b9086772acb168397dfa406a1432350c151f87b635b3f271153d1a9",
+    "engine": "7c96519496e3dcb0e87c269a28eed76d7557aac361a9f237085c9eae6373f24d"
+  },
+  "positions": "First position after the random opening in each pair of direct-screlu-corrected-vs-gen3-nodes20000. Confirm G exactly, report change in best moves unconditionally and by which side the opening ends on. No reuse of search history.",
+  "nodes": [
+    20000,
+    80000
+  ],
+  "hash": 256,
+  "seed": 6813004000000,
+  "continuation": "If any move changes at 20000 nodes, compare shifted G vs G and C vs shifted G for 200 pairs each at 20000 nodes, same seed and sides as the prior C vs G. Primary comparisons are the shifted version minus original G in a direct match (vs 0.5) and vs C (difference relative to G). Treat an unfinished game as an unknown score from 0 to 1. Apply Bonferroni to four tails of two effects across all 200 openings, normal approximation and sample variance of paired observations. Separate valid-pair results are descriptive."
+}
