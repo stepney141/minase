@@ -1,0 +1,14 @@
+{
+  "created": "Thu Dec 17 23:05:52 UTC 2026",
+  "selection": "After observing the capture contribution in fastc and before replaying any positions, at most once per game. Adopt the subset in credits.py for fastc and slowc, keeping only the openings completed by both seeds in that match. The retrained evaluator reached +1500 first at its own turn but not if net captures of unpromoted P and I are excluded at that ply.",
+  "judges": [
+    "g",
+    "c",
+    "player"
+  ],
+  "nodes": 20000,
+  "hash_mb": 256,
+  "configuration": "Identical moves and history to each selected position. One thread, lishogi, e0575487, no pondering or resignation with a new game per query. Compare a static score and the last completed iteration. Rank positive/negative mate beyond ordinary scores, tied within each sign. Fail if no completed depth. Measure the original generation three (g), corrected (c), and the actual retrained network for that game. None of the labels are recalculated by the probes.",
+  "intervals": "Compare g minus c for two sets of positions times two types of evaluation times two statistics. Simultaneous 95% normal intervals with Bonferroni correction for these eight differences, using the standard error from deleting one whole opening at a time. Include shared openings without observations in the jackknife. Exclude drawn games for prediction. All other values descriptive.",
+  "statistics": "Fraction of win/loss pairs in which the win gets a higher score (AUC, half credit for ties; all observations pooled). Accuracy of the score sign (half credit for zero). Report the sign distribution and AUC for player as a description only. This tests discrimination and sign agreement on outcomes from one policy against a specific opponent, not its playing strength or causation."
+}
