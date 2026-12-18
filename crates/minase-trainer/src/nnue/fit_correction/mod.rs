@@ -5,6 +5,32 @@
 //! on the serialized networks. A separate split selects the prior standard deviation before
 //! rounding. A second output replaces just the unpromoted dragon horse's increments with their
 //! occupancy-weighted mean. No trained weights or game records are embedded in this command.
+//!
+//! # Reading `summary.json`
+//!
+//! `base`, `data` (in command-line order) and `outputs` identify the byte streams by SHA-256.
+//! `outcomes` counts all input games by termination category, including adjudications. In
+//! contrast, `games` and `positions` count only selected games and positions in each split.
+//! `calibration.cp_per_logit` contains one scale for each 20-ply band from 60–79 to
+//! 140–159 plies. Divide the side-to-move score by the scale and add that side's
+//! `calibration.side_intercept` to get the predicted logit.
+//!
+//! A game's loss is the mean binary cross-entropy over its selected positions. The target
+//! for a draw is 0.5. For prior standard deviation τ in engine points, fitting minimizes the
+//! sum of training game losses plus the sum of squared rank and file coefficients divided
+//! by 2τ². Reported losses are means over games, without the penalty. `tau_losses` and
+//! `tau_selection_base_loss` use the selection split before rounding. `decision` measures
+//! the base and both reloaded integer networks on a third split.
+//!
+//! Each row of `rank_coefficients` and `file_coefficients` corresponds to one entry of
+//! `kinds`. Add the two coefficients to get the table increment in points. In a direct
+//! network only the midgame table changes, so its contribution to the score decreases as
+//! pieces leave the board. LayerStack uses the full increment. Ranks start at the owner's
+//! back rank and share the final bin from the seventh rank onwards. Files use distance
+//! from the two central files. `horse.counts` lists the squares from the owner's first file
+//! to the twelfth, back rank first in each file. `horse.mean` is an increment in *integer table
+//! units*: 8 per point for direct networks, `fv_scale` per point for LayerStack. Round
+//! each increment before averaging, rounding ties to even in both steps.
 
 mod error;
 mod input;
@@ -145,8 +171,12 @@ fn checksum(raw: &[u8]) -> String {
     hex(&sha256(raw))
 }
 
-fn read(path: &Path) -> Result<Vec<u8>> {
-    fs::read(path).map_err(|e| Error::Input(path.into(), Box::new(e.into())))
+// 呼び出し元が検査和の計算や重みの複製に使うのは、復号したのと同じバイト列。
+fn read<T>(path: &Path, decode: impl FnOnce(&[u8]) -> Result<T>) -> Result<(T, Vec<u8>)> {
+    fs::read(path)
+        .map_err(Error::Io)
+        .and_then(|raw| Ok((decode(&raw)?, raw)))
+        .map_err(|e| Error::Input(path.into(), Box::new(e)))
 }
 
 fn read_inputs(args: &Args, net: &Network, kind: Layout) -> Result<(Dataset, Vec<Value>)> {
@@ -160,16 +190,9 @@ fn read_inputs(args: &Args, net: &Network, kind: Layout) -> Result<(Dataset, Vec
         if !paths.insert(path.clone()) {
             return Err(Error::DuplicatePath(path));
         }
-        // ヘッダ、対局と検査和に同じバイト列を使い、一度に保持するのは1ファイル分だけ。
-        let raw = read(&path)?;
-        let header = dataset
-            .ingest(
-                &raw,
-                args.seed,
-                kind,
-                |position| Ok(net.evaluate(position)?),
-            )
-            .map_err(|e| Error::Input(path, Box::new(e)))?;
+        let (header, raw) = read(&path, |raw| {
+            dataset.ingest(raw, args.seed, kind, |position| Ok(net.evaluate(position)?))
+        })?;
         files.push(json!({"sha256":checksum(&raw),"header":header}));
     }
     dataset.require_splits()?;
@@ -204,7 +227,8 @@ fn apply(
 ///
 /// Returns an error for incompatible, repeated or insufficient data, invalid options, numerical
 /// failures, unrepresentable corrections or I/O failures. Existing output directories are rejected.
-/// A write failure can leave partial files. Only use outputs after the command succeeds.
+/// File access and decoding errors name the offending input. A write failure can leave partial
+/// files. Only use outputs after the command succeeds.
 pub fn run(args: Args) -> Result<()> {
     unique_taus(&args.tau)?;
     check_output(&args.output_dir).map_err(|e| Error::Output(args.output_dir.clone(), e))?;
@@ -212,13 +236,14 @@ pub fn run(args: Args) -> Result<()> {
         .horse_counts
         .as_ref()
         .map(|path| -> Result<_> {
-            let raw = read(path)?;
-            Ok((parse_counts(&raw)?, json!({"sha256":checksum(&raw)})))
+            let (counts, raw) = read(path, parse_counts)?;
+            Ok((counts, json!({"sha256":checksum(&raw)})))
         })
         .transpose()?;
-    let base = read(&args.base)?;
-    let net = Network::decode(&base)?;
-    let kind = layout(&net)?;
+    let ((kind, net), base) = read(&args.base, |raw| {
+        let net = Network::decode(raw)?;
+        Ok((layout(&net)?, net))
+    })?;
     let (dataset, files) = read_inputs(&args, &net, kind)?;
     let (horse, source) = match external {
         Some(pair) => pair,

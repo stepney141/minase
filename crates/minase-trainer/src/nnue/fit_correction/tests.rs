@@ -156,3 +156,60 @@ fn read_errors_name_the_input_and_preserve_the_cause() {
         assert!(matches!(*cause,Error::Io(e) if e.kind()==std::io::ErrorKind::NotFound));
     }
 }
+
+#[test]
+fn malformed_counts_name_the_input_and_preserve_the_cause() {
+    let d = TempDir::new();
+    let path = d.join("counts.json");
+    fs::write(&path, b"[").unwrap();
+    let mut args = arguments(&["--horse-counts", "counts.json"]).unwrap();
+    args.horse_counts = Some(path.clone());
+    args.output_dir = d.join("out");
+    let Error::Input(actual, cause) = run(args).unwrap_err() else {
+        panic!("expected an input error")
+    };
+    assert_eq!(actual, path);
+    assert!(matches!(*cause, Error::Json(e) if e.is_eof()));
+}
+
+#[test]
+fn malformed_weights_name_the_input_and_preserve_the_cause() {
+    let d = TempDir::new();
+    let path = d.join("base.bin");
+    fs::write(&path, b"garbled").unwrap();
+    let mut args = arguments(&["--horse-from-training"]).unwrap();
+    args.base = path.clone();
+    args.output_dir = d.join("out");
+    let Error::Input(actual, cause) = run(args).unwrap_err() else {
+        panic!("expected an input error")
+    };
+    assert_eq!(actual, path);
+    assert!(matches!(*cause, Error::Network(_)));
+}
+
+#[test]
+fn teacher_errors_name_the_input_and_preserve_the_cause() {
+    let d = TempDir::new();
+    let base = d.join("base.bin");
+    let teacher = d.join("book.mnsd");
+    let net = Network::Direct(minase::eval::nnue::test_util::fixed_direct());
+    fs::write(&base, net.encode()).unwrap();
+    let read_error = || {
+        let mut args = arguments(&["--horse-from-training"]).unwrap();
+        args.base = base.clone();
+        args.data = vec![teacher.clone()];
+        args.output_dir = d.join("out");
+        let Error::Input(actual, cause) = run(args).unwrap_err() else {
+            panic!("expected an input error")
+        };
+        (actual, *cause)
+    };
+    let (path, cause) = read_error();
+    assert_eq!(path, teacher);
+    assert!(matches!(cause, Error::Io(e) if e.kind() == std::io::ErrorKind::NotFound));
+
+    fs::write(&teacher, b"garbled").unwrap();
+    let (path, cause) = read_error();
+    assert_eq!(path, teacher.canonicalize().unwrap());
+    assert!(matches!(cause, Error::Record(_)));
+}
