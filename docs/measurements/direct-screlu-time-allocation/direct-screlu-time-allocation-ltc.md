@@ -2,7 +2,7 @@
 
 ## 目的
 
-1手の時間の目安や打ち切り上限を決める[係数17項目](../../plans/direct-screlu-time-allocation.md)をv2.6.0の値に戻した版を候補、変更前の版を基準とする。
+1手の時間の目安や打ち切り上限を決める[係数17項目](../../plans/archived/direct-screlu-time-allocation.md)をv2.6.0の値に戻した版を候補、変更前の版を基準とする。
 [短時間の選別](direct-screlu-time-allocation-stc.md)を通過した候補の採否を、双方に同じ持ち時間を与えた長時間の対局で決める。
 
 ## コマンドライン

@@ -455,3 +455,4 @@ A型は、王の位置で条件付けず、盤上の全部の駒の駒状態と�
 - 2026年12月16日 [最短の詰み手数・本手順の特定と余詰の検査は、局面ごとに上界と下界を持つ置換表を引く上限つきdf-pn、検証済みの上界の受け渡し、および検証器による1手ずつの手順復元で行う](determine-shortest-mate-and-cooks-with-bounded-df-pn-over-per-position-bounds-verified-upper-bound-handoff-and-stepwise-restoration.md)
 - 2026年12月17日 [GSPRTの対立仮説H1を10 Eloにし、棋力の向上を目的としない変更は許容差10 Eloの非劣性で判定する](set-gsprt-h1-to-10-elo-and-judge-non-improving-changes-by-noninferiority.md)
 - 2026年12月18日 [通常対局と探索の性能比較に、未成の龍馬の補正量を全升でそろえた重みを使う](use-the-uniform-dragon-horse-adjustment-for-play-and-search-comparisons.md)
+- 2026年12月19日 [未成の龍馬の補正量を全升でそろえた重みに合わせて時間配分の係数17項目をv2.6.0の値に戻す](use-the-v260-clock-settings-with-the-uniform-horse-adjustment.md)

@@ -2,9 +2,10 @@
 //!
 //! 評価関数NNUE（Efficiently Updatable Neural Network）の旧系列と第3世代のそれぞれで、
 //! 同時摂動確率近似法（SPSA）により探索85項目と時間配分18項目をまとめて調整した。
-//! 探索には旧系列の評価関数で調整したv2.6.0の値を、時間配分には第3世代で調整した値を使う。
-//! 探索85項目のうち2項目は両者の整数値が同じなので、第3世代から変更したのは83項目である。
-//! この選択の根拠は`docs/adr/use-the-v260-search-coefficients-with-the-corrected-direct-network.md`にある。
+//! 探索と時間配分のどちらにも旧系列の評価関数で調整したv2.6.0の値を使う。
+//! 第3世代向けの値と異なるのは探索83項目と時間配分17項目で、残る3項目は両系列で同じ値である。
+//! 探索係数の根拠は`docs/adr/use-the-v260-search-coefficients-with-the-corrected-direct-network.md`、
+//! 時間配分の根拠は`docs/adr/use-the-v260-clock-settings-with-the-uniform-horse-adjustment.md`にある。
 //! 因子分解機の補正倍率`FmScale`は、この103項目に含めない。
 //!
 //! 各宣言の3つの数値は、順に現在の既定値、下限、上限である。
