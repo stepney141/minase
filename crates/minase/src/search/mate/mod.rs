@@ -46,8 +46,9 @@
 //! shortest-length stage, which also records and reuses verified lower bounds.
 //! Unbounded proof verification under the same repetition and history conditions skips
 //! known attacking moves that return to an ongoing ancestor position on the current path.
-//! The core's transposition table keeps solved bounds by position and working estimates
-//! by position and remaining plies. The shortest-length stage starts a new generation;
+//! The core's transposition table keeps solved bounds and working estimates by position.
+//! Bounded searches share only the estimates across remaining ply counts; a solved bound
+//! applies only within its range. The shortest-length stage starts a new generation;
 //! under R1 without prior history it is seeded only with verified mate bounds. The
 //! verifier still checks claims from that table against the game's rules and history.
 //! The core, verification, and any re-searches share one visit budget.

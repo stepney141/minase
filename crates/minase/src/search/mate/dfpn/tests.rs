@@ -845,7 +845,10 @@ fn article_31_r1_a_disproof_returning_before_a_query_is_not_saved() {
         table.lookup_bounded(key, 2),
         Some((Record::UNEXPANDED, false))
     );
-    assert_eq!(table.lookup(key), None);
+    assert_eq!(
+        table.lookup(key).and_then(|record| record.numbers.claim()),
+        None
+    );
 }
 
 #[test]
@@ -1036,7 +1039,10 @@ fn articles_21_3_and_31_a_repeating_escape_changes_mate_but_never_publishes_a_cl
         assert_eq!(report.value.height, Some(height), "{codes}");
         assert!(report.value.dependencies.repetition.is_some(), "{codes}");
         let key = search_key(game.position());
-        assert_eq!(table.lookup(key), None);
+        assert_eq!(
+            table.lookup(key).and_then(|record| record.numbers.claim()),
+            None
+        );
         assert_eq!(
             table.lookup_bounded(key, 2),
             Some((Record::UNEXPANDED, false))
@@ -1045,7 +1051,7 @@ fn articles_21_3_and_31_a_repeating_escape_changes_mate_but_never_publishes_a_cl
 }
 
 #[test]
-fn article_31_r2_and_r3_attackers_excluded_path_return_clears_the_bounded_estimate() {
+fn article_31_r2_and_r3_attackers_excluded_path_return_resets_the_work_estimate() {
     for codes in ["L0,P0,R2,E1,E2", "L0,P0,R3,E1,E2"] {
         let mut game = game_with_rules("11k/12/11R/12/12/12/12/12/12/12/12/K11 w - 1", codes);
         for text in ["1a2a", "1c2c", "2a1a"] {
@@ -1075,7 +1081,10 @@ fn article_31_r2_and_r3_attackers_excluded_path_return_clears_the_bounded_estima
             .unwrap();
         assert_eq!(report.claim(), Some(Claim::Disproof), "{codes}");
         assert!(report.value.dependencies.repetition.is_some(), "{codes}");
-        assert_eq!(table.lookup(key), None);
+        assert_eq!(
+            table.lookup(key).and_then(|record| record.numbers.claim()),
+            None
+        );
         assert_eq!(
             table.lookup_bounded(key, 1),
             Some((Record::UNEXPANDED, false))
