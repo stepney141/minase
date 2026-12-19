@@ -534,9 +534,10 @@ v0の評価関数`crates/minase/src/eval/handcrafted.rs`と全ての検査局面
 終盤の点数は変えていないので、盤上の駒数が減るにつれて補正の効果は小さくなる。
 
 ファイル全体のSHA-256は`546d2085eeadd7bf54f4e2d3dbe777cdbf6e77698ce3187377b17a2cf3f483c7`である。
-探索の変更を比べる対局では、変更前と変更後の両者に同じファイルを指定する。
+この重みファイルは、Hugging Face Hubのモデルリポジトリ`stepney141/minase-nets`に`nnue/a/minase-nnue-direct_a_128-lishogi-20261215-546d2085.nnue`として公開している（[公開の手順](release.md#評価ネットの公開手順hugging-face-hub)）。
+リビジョンを固定したダウンロードURLは`https://huggingface.co/stepney141/minase-nets/resolve/c26d6297bfec48871bbba835caf912d7fa35216d/nnue/a/minase-nnue-direct_a_128-lishogi-20261215-546d2085.nnue`である。
 
-手元にこのファイルがない場合は、補正前の重みを含むコミット`6d47da2a`と、補正後の重みを含むコミット`5ea52649`を参照できるリポジトリが必要になる。
+Hugging Face Hubから取得せずに手元のgit履歴から同じファイルを作る場合は、補正前の重みを含むコミット`6d47da2a`と、補正後の重みを含むコミット`5ea52649`を参照できるリポジトリが必要になる。
 リポジトリのルートで次のコマンドを実行すると、[重みを作るスクリプト](../measurements/adhoc/direct-screlu-piece-selection/restore.py)が履歴から2つの重みを取り出し、新しいディレクトリに対局用のファイルを書き出す。
 スクリプトは入力と出力のSHA-256を検査する。
 最後のコマンドでは、エンジンがファイルを読み込んで探索できることをUSIで確認する。
@@ -557,7 +558,8 @@ v0の評価関数`crates/minase/src/eval/handcrafted.rs`と全ての検査局面
 ```
 
 応答の`info string network_sha256`に続く値が上記のSHA-256と一致し、`readyok`に続いて探索が進み、`bestmove`で着手が返ることを確認する。
-以降の対局では、[USIの独自拡張](usi-extensions.md)に従い、`setoption name EvalFile value`の後に、`EvalFile=`に続いて表示された絶対パスを指定する。
+以降の対局では、[USIの独自拡張](usi-extensions.md)に従い、`setoption name EvalFile value`の後に、取得したファイルのパス（上の手順で作った場合は`EvalFile=`に続いて表示された絶対パス）を指定する。
+探索の変更を比べる対局では、変更前と変更後の両者に同じファイルを指定する。
 
 ### 全升でそろえる前の補正版を使う場合
 

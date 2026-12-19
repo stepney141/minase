@@ -199,27 +199,32 @@ cargo publish -p minase
 
 #### NNUEの構造名の決まり方
 
-NNUEの`<構造>`は、やねうら王の構造名に倣い、`[sfnn_]<特徴>_<片側の幅>x<第1隠れ層の出力数>x<第2隠れ層の出力数>[_psqt]`の形で書く。
-各部分は、重みファイルの先頭にある構造記述（`Features=A(Friend)[13680->256x2],PSQT=1,Network=…`の文字列）から決まり、構造記述は`head -c 400 <ファイル> | strings | head -1`で表示できる。
+NNUEの各形式と構造の仕様は[NNUEによる評価関数の構造と推論](evaluation-nnue.md#全体の構成)にある。
+tatara形式のNNUEでは、`<構造>`をやねうら王の構造名に倣って`[sfnn_]<特徴>_<片側の幅>x<第1隠れ層の出力数>x<第2隠れ層の出力数>[_psqt]`の形で書く。
+各部分は重みファイルの先頭にある構造記述（`Features=A(Friend)[13680->256x2],PSQT=1,Network=…`の文字列）から決まり、構造記述は`head -c 400 <ファイル> | strings | head -1`で表示できる。
+一方、A型の直接出力形式（先頭4バイトが`DSA1`）は隠れ層を持たないため、構造名は`direct_a_<片側の幅>`と書く。
+この形式は構造記述の文字列を持たないので、`<片側の幅>`は`DSA1`の直後にあるリトルエンディアンの32ビット符号なし整数から読み取る（幅が128なら構造名は`direct_a_128`である）。
 
 | 要素 | 決まり方 |
 |---|---|
 | `sfnn_` | 2視点の出力の要素ごとの積を後段へ渡すStockfish型のネット（SFNN）に付ける。tataraのLayerStackがこれに当たり、2視点の出力を連結するSimpleには付けない。 |
-| `<特徴>` | `Features=`の後の名前を小文字にしたもの。A型は`a`、HalfKP_vmは`halfkpvm`である。 |
-| `<片側の幅>` | `Features=`の`[<入力の次元>-><片側の幅>x2]`で`->`の直後にある数。`[13680->256x2]`なら`256`である。 |
-| `<第1隠れ層の出力数>`と`<第2隠れ層の出力数>` | `Network=`の式で入力側から1つ目と2つ目の`AffineTransform`（Simpleの1つ目は`AffineTransformSparseInput`）の出力数。SFNNの第1隠れ層の出力数はskipに回す1つを含み、skipを除いた数で書くやねうら王（出力数16の層を15と書く）とは値が1だけ違う。 |
-| `_psqt` | 構造記述に`PSQT=1`があるネットに付ける。 |
+| `direct_` | 第1層の出力を0〜127に切り詰めて2乗し、重みを掛けて出力へ直接足した値に、駒数で補間した線形の項を加える`DSA1`形式のネットに付ける。隠れ層がないため、特徴名と片側の幅だけを続ける。 |
+| `<特徴>` | 入力特徴集合の名前を小文字にしたもの（tatara形式では`Features=`の後の名前）。A型は`a`、HalfKP_vmは`halfkpvm`である。 |
+| `<片側の幅>` | tatara形式では`Features=`の`[<入力の次元>-><片側の幅>x2]`で`->`の直後にある数（`[13680->256x2]`なら`256`）、`DSA1`形式では先頭4バイトに続くリトルエンディアンの32ビット符号なし整数である。 |
+| `<第1隠れ層の出力数>`と`<第2隠れ層の出力数>` | tatara形式に限り、`Network=`の式で入力側から1つ目と2つ目の`AffineTransform`（Simpleの1つ目は`AffineTransformSparseInput`）の出力数を書く。SFNNの第1隠れ層の出力数はskipに回す1つを含み、skipを除いた数で書くやねうら王（出力数16の層を15と書く）とは値が1だけ違う。 |
+| `_psqt` | tatara形式の構造記述に`PSQT=1`があるネットに付ける。 |
 
 #### リポジトリ内の配置パスと具体例
 
 モデルリポジトリ内のパスは、次の形になる。
 
+- `nnue/a/minase-nnue-direct_a_<片側の幅>-<規則>-<YYYYMMDD>-<SHA256先頭8桁>.nnue`（A型のNNUE、`DSA1`直接出力。片側の幅が128なら構造名は`direct_a_128`）
 - `nnue/a/minase-nnue-sfnn_a_<片側の幅>x<第1隠れ層の出力数>x<第2隠れ層の出力数>_psqt-<規則>-<YYYYMMDD>-<SHA256先頭8桁>.nnue`（A型のNNUE、tatara LayerStack。片側の幅が256なら構造名は`sfnn_a_256x16x32_psqt`）
 - `nnue/halfkp-vm/minase-nnue-halfkpvm_<片側の幅>x<第1隠れ層の出力数>x<第2隠れ層の出力数>-<規則>-<YYYYMMDD>-<SHA256先頭8桁>.nnue`（HalfKP_vmのNNUE、Simple。片側の幅が256なら構造名は`halfkpvm_256x32x32`）
 - `zero/minase-zero-<構造>-<規則>-<YYYYMMDD>-<SHA256先頭8桁>.onnx`（AlphaZero型探索のONNXネット。例：`minase-zero-b20c256-lishogi-20261116-9a0b1c2d.onnx`）
 - `README.md`（公開ネットの一覧と説明を載せるモデルカード）
 
-具体例は`nnue/a/minase-nnue-sfnn_a_256x16x32_psqt-lishogi-20261124-41502087.nnue`である。
+具体例は`nnue/a/minase-nnue-direct_a_128-lishogi-20261215-546d2085.nnue`と`nnue/a/minase-nnue-sfnn_a_256x16x32_psqt-lishogi-20261124-41502087.nnue`である。
 この命名により、単体ファイルをダウンロードしてディレクトリ階層が外れても、ファイル名だけで構造、規則セット、作成日、およびSHA-256の先頭8桁を判別でき、同日に再学習しても末尾のハッシュで衝突しない。
 
 #### 内部保管名、識別方式、およびURLの固定
@@ -249,7 +254,7 @@ https://huggingface.co/stepney141/minase-nets/resolve/<リビジョン>/nnue/a/m
 新しいネットをアップロードしたら、モデルリポジトリの`README.md`の一覧表へ次の項目を追記する。
 
 - リポジトリ内のパスとファイル全体のSHA-256（64桁の16進数）
-- 評価形式と構造（例：tatara LayerStack Aの`sfnn_a_256x16x32_psqt`、Simple HalfKP_vmの`halfkpvm_256x32x32`、Zero ONNX 20b256c）
+- 評価形式と構造（例：`DSA1`直接出力 Aの`direct_a_128`、tatara LayerStack Aの`sfnn_a_256x16x32_psqt`、Simple HalfKP_vmの`halfkpvm_256x32x32`、Zero ONNX 20b256c）
 - 対応する`minase`の版数範囲（例：`minase >= 3.0.0-alpha.1`）
 - 学習と評価に使った規則セット（例：`lishogi`）
 - PV-MCTS用ネットの場合は対応する`NnCpPerLogit`の値
@@ -261,10 +266,12 @@ https://huggingface.co/stepney141/minase-nets/resolve/<リビジョン>/nnue/a/m
 ### アップロード手順
 
 アップロードにはHugging Faceの公式CLIである`hf`を使う（未導入の環境では`uvx --from huggingface_hub hf`でも実行できる）。
-まずSHA-256を再確認し、構造記述を表示して構造名を決め、未ログインなら認証を済ませてからアップロードする。
+まずSHA-256を再確認し、構造名を決めて、未ログインなら認証を済ませてからアップロードする。
+構造名は、tatara形式では先頭の構造記述を表示して確認し、`DSA1`形式では先頭4バイトに続くリトルエンディアンの32ビット符号なし整数から片側の幅を確認する。
 
 ```console
 sha256sum /mnt/synology_nas/minase/nnue/nets/<SHA-256>.bin
+# tatara形式の場合
 head -c 400 /mnt/synology_nas/minase/nnue/nets/<SHA-256>.bin | strings | head -1
 hf auth login
 hf upload stepney141/minase-nets \
