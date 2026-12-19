@@ -1,0 +1,18 @@
+id,hash_mib,sequence,name,plies,visits,time_us,raw
+matenro_tail2401,1024,1,exists,2415,2514256,14066589,info string mate-stage name=exists plies=2415 visits=2514256 time_us=14066589
+matenro_tail2401,1024,2,upper,2413,3182038,15881159,info string mate-stage name=upper plies=2413 visits=3182038 time_us=15881159
+matenro_tail2401,1024,3,upper,2411,3812802,17409089,info string mate-stage name=upper plies=2411 visits=3812802 time_us=17409089
+matenro_tail2401,1024,4,upper,2409,4472568,19141913,info string mate-stage name=upper plies=2409 visits=4472568 time_us=19141913
+matenro_tail2401,1024,5,upper,2407,5135190,20893276,info string mate-stage name=upper plies=2407 visits=5135190 time_us=20893276
+matenro_tail2401,1024,6,upper,2405,5796678,22637372,info string mate-stage name=upper plies=2405 visits=5796678 time_us=22637372
+matenro_tail2401,1024,7,upper,2403,6426990,24160595,info string mate-stage name=upper plies=2403 visits=6426990 time_us=24160595
+matenro_tail2401,1024,8,upper,2401,7088291,25904940,info string mate-stage name=upper plies=2401 visits=7088291 time_us=25904940
+matenro_tail1601,1024,1,exists,1615,1587640,8214407,info string mate-stage name=exists plies=1615 visits=1587640 time_us=8214407
+matenro_tail1601,1024,2,upper,1613,1972376,9209719,info string mate-stage name=upper plies=1613 visits=1972376 time_us=9209719
+matenro_tail1601,1024,3,upper,1611,2332881,10036909,info string mate-stage name=upper plies=1611 visits=2332881 time_us=10036909
+matenro_tail1601,1024,4,upper,1609,2712216,10982754,info string mate-stage name=upper plies=1609 visits=2712216 time_us=10982754
+matenro_tail1601,1024,5,upper,1607,3093480,11941222,info string mate-stage name=upper plies=1607 visits=3093480 time_us=11941222
+matenro_tail1601,1024,6,upper,1605,3473945,12898303,info string mate-stage name=upper plies=1605 visits=3473945 time_us=12898303
+matenro_tail1601,1024,7,upper,1603,3833998,13729124,info string mate-stage name=upper plies=1603 visits=3833998 time_us=13729124
+matenro_tail1601,1024,8,upper,1601,4214161,14687741,info string mate-stage name=upper plies=1601 visits=4214161 time_us=14687741
+matenro_tail1601,1024,9,shortest,1601,81085355,514831796,info string mate-stage name=shortest plies=1601 visits=81085355 time_us=514831796

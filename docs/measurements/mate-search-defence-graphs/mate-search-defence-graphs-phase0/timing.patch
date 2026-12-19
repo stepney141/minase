@@ -1,0 +1,67 @@
+diff --git a/crates/minase/src/protocol/usi/mate.rs b/crates/minase/src/protocol/usi/mate.rs
+index 1b8b7167..d9e77d2e 100644
+--- a/crates/minase/src/protocol/usi/mate.rs
++++ b/crates/minase/src/protocol/usi/mate.rs
+@@ -88,6 +88,19 @@ impl MateRequest {
+             Ok(solver) => solver,
+             Err(error) => return (Err(MateSearchError::Table(error)), false),
+         };
++        // This optional benchmark endpoint exits synchronously in the worker.
++        // A USI `stop` sent by the reader can arrive after the next phase starts.
++        let endpoint = match std::env::var("MSDG_TIMING_END") {
++            Err(std::env::VarError::NotPresent) => None,
++            Ok(name) => Some(match name.as_str() {
++                "exists" => MateStage::Exists,
++                "shortest" => MateStage::Shortest,
++                "main_line" => MateStage::MainLine,
++                "cooks" => MateStage::Cooks,
++                _ => panic!("MSDG_TIMING_END must be exists, shortest, main_line or cooks"),
++            }),
++            Err(error) => panic!("invalid MSDG_TIMING_END: {error}"),
++        };
+         let mut timed_out = false;
+         let mut check_deadline = || {
+             if !timed_out && self.movetime.is_some_and(|limit| clock.elapsed() >= limit) {
+@@ -107,6 +120,33 @@ impl MateRequest {
+                 check_deadline();
+             }
+         };
++        let search_started = endpoint.map(|_| clock.elapsed());
++        let mut timed_progress = |progress: MateProgress| {
++            if let Some((stage, plies)) = progress.stage() {
++                let name = match stage {
++                    MateStage::Exists => "exists",
++                    MateStage::UpperBound => "upper",
++                    MateStage::Shortest => "shortest",
++                    MateStage::MainLine => "main_line",
++                    MateStage::Cooks => "cooks",
++                };
++                let elapsed = progress.elapsed();
++                let search_time = elapsed.saturating_sub(search_started.expect("timed search started"));
++                eprintln!(
++                    "msdg-timing name={name} plies={plies} visits={} request_us={} search_us={}",
++                    progress.visits(), elapsed.as_micros(), search_time.as_micros()
++                );
++                if endpoint == Some(stage) {
++                    std::process::exit(0);
++                }
++            }
++            on_progress(progress);
++        };
++        let progress: &mut dyn FnMut(MateProgress) = if endpoint.is_some() {
++            &mut timed_progress
++        } else {
++            on_progress
++        };
+         let result = solver.solve_with_callbacks(
+             &self.game,
+             self.goal,
+@@ -114,7 +154,7 @@ impl MateRequest {
+             self.max_ply,
+             stop,
+             clock,
+-            Some(on_progress),
++            Some(progress),
+             needs_poll.then_some(&mut poll_deadline),
+         );
+         (result.map_err(MateSearchError::Solve), check_deadline())
