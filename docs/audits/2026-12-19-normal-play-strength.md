@@ -57,6 +57,8 @@ v3.6.0と1手2万ノードで指した400局では、変更後の側が160手目
 さらに、勝ちを逃した実例から[探索に残った課題](#探索に残った課題)を調べ、読みの深さ、時間配分と処理速度を測った。
 最後に[原因をどこまで切り分けられたか](#原因をどこまで切り分けられたか)と、[再現方法と適用範囲](#再現方法と適用範囲)をまとめた。
 
+[図表付きの報告](2026-12-19-normal-play-strength/figures/report.html)と[対局成績の一覧](2026-12-19-normal-play-strength/figures/strength.html)は、リポジトリを手元に保存し、各HTMLファイルをブラウザーで開くと、通信せずに閲覧できる。
+
 ## 棋力が上がった変更
 
 [最初に選んだ補正版](../adr/archive/use-the-selected-direct-network-for-play-and-search-comparisons.md)と[探索係数83項目の変更](../adr/use-the-v260-search-coefficients-with-the-corrected-direct-network.md)は、どちらも単独の変更として長い持ち時間の採用条件を満たした。
