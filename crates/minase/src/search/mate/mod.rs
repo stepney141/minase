@@ -658,9 +658,10 @@ impl MateSolver {
     /// The transposition table holds the largest power-of-two number of 16-byte slots
     /// that fits within `size_mib` MiB. Each four-slot set can hold solved bounds and
     /// working estimates. In addition, the subtree reuse table (`ReuseTable`)
-    /// uses at most one sixteenth of the transposition table's size in bytes, and the
-    /// lower-bound table uses one quarter. Each generation's index is initialized on
-    /// its first insertion, during the stage that determines the shortest mate length.
+    /// reserves at most one sixteenth of the transposition table's size in bytes, and the
+    /// lower-bound table reserves one quarter. The subtree reuse index is initialized on
+    /// the first insertion of each verification. Each lower-bound generation's index is
+    /// initialized on its first insertion, during the stage that determines the shortest mate length.
     ///
     /// The lower-bound budget is split equally between two generations. Given `B` bytes
     /// per generation, each holds at most `min(floor(B / 120), floor((B - 144) / 80))`

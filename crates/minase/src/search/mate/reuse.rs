@@ -69,6 +69,7 @@ impl Lookup {
 #[derive(Default)]
 pub(super) struct ReuseTable {
     // Each slot is an index into entries plus one; zero is empty.
+    // The storage is reserved at construction but initialized on the first insert after each clear.
     slots: Vec<u32>,
     entries: Vec<Entry>,
     max_entries: usize,
@@ -94,7 +95,6 @@ impl ReuseTable {
         entries
             .try_reserve_exact(max_entries)
             .map_err(|_| MateSolverError::AllocationFailed)?;
-        slots.resize(slot_count, 0);
         Ok(Self {
             slots,
             entries,
@@ -113,10 +113,8 @@ impl ReuseTable {
     }
 
     pub(super) fn clear(&mut self) {
-        if !self.entries.is_empty() {
-            self.slots.fill(0);
-            self.entries.clear();
-        }
+        self.slots.clear();
+        self.entries.clear();
     }
 
     fn slot(&self, key: u64) -> usize {
@@ -161,6 +159,9 @@ impl ReuseTable {
     ) {
         if self.entries.len() == self.max_entries {
             return;
+        }
+        if self.slots.is_empty() {
+            self.slots.resize(2 * self.max_entries, 0);
         }
         let slot = self.slot(key);
         if self.slots[slot] != 0 {
@@ -291,6 +292,26 @@ mod tests {
             table.lookup(3, &a),
             Lookup::Match {
                 remaining_plies: 7,
+                next_move: None
+            }
+        );
+    }
+
+    #[test]
+    fn first_record_after_clear_does_not_expose_old_records() {
+        let mut table = ReuseTable::with_max_entries(3).unwrap();
+        let a = position(BOARD, "b - 1");
+        table.insert(1, &a, 5, None);
+        table.insert(7, &a, 7, None);
+
+        table.clear();
+        table.insert(3, &a, 9, None);
+
+        assert_eq!(table.lookup(7, &a), Lookup::Miss);
+        assert_eq!(
+            table.lookup(3, &a),
+            Lookup::Match {
+                remaining_plies: 9,
                 next_move: None
             }
         );
