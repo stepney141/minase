@@ -120,7 +120,7 @@ struct Frame {
     key: u64,
     attacking: bool,
     thresholds: Numbers,
-    children: Vec<Child>,
+    first_child: usize,
     excluded_path_repetition: Option<usize>,
 }
 
@@ -130,7 +130,7 @@ enum Step {
 }
 
 impl Frame {
-    fn step(&self) -> Step {
+    fn step(&self, children: &[Child]) -> Step {
         // Work in OR coordinates to use exactly the same aggregation and thresholds
         // for both sides. In these coordinates proof is the minimized number.
         let mut best: Option<usize> = None;
@@ -142,13 +142,13 @@ impl Frame {
             repetition: self.excluded_path_repetition,
             cutoff: false,
         };
-        for (index, child) in self.children.iter().enumerate() {
+        for (index, child) in children.iter().enumerate() {
             let numbers = child.value.numbers.oriented(self.attacking);
             let flags = child.value.dependencies;
             if numbers.pn < best_pn
                 || (numbers.pn == 0
                     && best.is_some_and(|i| {
-                        let old = self.children[i].value;
+                        let old = children[i].value;
                         (flags.is_path_dependent(), child.value.height)
                             < (old.dependencies.is_path_dependent(), old.height)
                     }))
@@ -172,14 +172,14 @@ impl Frame {
         if best_pn == 0 || numbers.reaches(thresholds) {
             let mut first_move = None;
             let height = if best_pn == 0 {
-                let witness = &self.children[best.expect("a zero minimum has a witness")];
+                let witness = &children[best.expect("a zero minimum has a witness")];
                 dependencies = witness.value.dependencies;
                 first_move = Some(witness.mv);
                 Some(next_height(
                     witness.value.height.expect("a solved witness has a height"),
                 ))
             } else if dn == 0 {
-                Some(if self.children.is_empty() {
+                Some(if children.is_empty() {
                     0
                 } else {
                     next_height(max_child_height)
@@ -200,11 +200,7 @@ impl Frame {
         }
 
         let best = best.expect("an unresolved minimum is below infinity");
-        let child_dn = self.children[best]
-            .value
-            .numbers
-            .oriented(self.attacking)
-            .dn;
+        let child_dn = children[best].value.numbers.oriented(self.attacking).dn;
         let child_thresholds = Numbers {
             pn: thresholds.pn.min(
                 second_pn
@@ -394,6 +390,7 @@ struct Tree<'a, const BOUNDED: bool> {
     generator: MoveGenerator,
     path: &'a mut PathTable,
     captures: &'a mut Vec<Move>,
+    children: &'a mut Vec<Child>,
     resolve_repetition: bool,
 }
 
@@ -528,7 +525,7 @@ impl<const BOUNDED: bool> Tree<'_, BOUNDED> {
             key,
             attacking,
             thresholds,
-            children: Vec::new(),
+            first_child: self.children.len(),
             excluded_path_repetition: None,
         };
         let mut checks = CheckContext::default();
@@ -589,12 +586,14 @@ impl<const BOUNDED: bool> Tree<'_, BOUNDED> {
                 Value::independent(record)
             };
             position.unmake_move(undo);
-            frame.children.push(Child { mv, value });
+            self.children.push(Child { mv, value });
         }
         if BOUNDED
             && !attacking
-            && (frame.children.is_empty() || (!self.rules.e1 && ply > 0 && all_non_escaping))
+            && (self.children.len() == frame.first_child
+                || (!self.rules.e1 && ply > 0 && all_non_escaping))
         {
+            self.children.truncate(frame.first_child);
             return Err(Report {
                 value: Value {
                     dependencies: Dependencies {
@@ -621,6 +620,7 @@ pub(super) struct Dfpn<'a> {
     bounded: bool,
     moves: Vec<Move>,
     captures: Vec<Move>,
+    children: Vec<Child>,
     path: PathTable,
     recent: [(u64, Numbers); RECENT_COUNT],
 }
@@ -634,6 +634,7 @@ impl<'a> Dfpn<'a> {
             bounded: false,
             moves: Vec::new(),
             captures: Vec::new(),
+            children: Vec::new(),
             path: PathTable::default(),
             recent: [(0, Numbers { pn: 0, dn: 0 }); RECENT_COUNT],
         }
@@ -689,6 +690,7 @@ impl<'a> Dfpn<'a> {
             .repetition_key_history()
             .split_at(request.root_history_len - 1);
         self.path.reset(fixed_history, initial_path);
+        self.children.clear();
         let mut tree = Tree::<BOUNDED> {
             attacker: request.attacker,
             max_ply: request.max_ply,
@@ -696,6 +698,7 @@ impl<'a> Dfpn<'a> {
             generator: MoveGenerator::new(rules.moves),
             path: &mut self.path,
             captures: &mut self.captures,
+            children: &mut self.children,
             resolve_repetition: rules.repetition == RepetitionRule::R1 && fixed_history.is_empty(),
         };
         let mut stack: Vec<(Frame, Option<(usize, Undo)>)> = Vec::new();
@@ -767,20 +770,22 @@ impl<'a> Dfpn<'a> {
                     tree.path.pop(repetition_key(rules.repetition, &position));
                     position.unmake_move(undo);
                     // Keep the outcome locally even if it could not be stored in the table.
-                    stack.last_mut().expect("a child has a parent").0.children[index].value =
-                        report.value;
+                    let parent = &stack.last().expect("a child has a parent").0;
+                    tree.children[parent.first_child + index].value = report.value;
                 }
                 let frame = &stack.last().expect("an active frame remains").0;
-                match frame.step() {
+                // Only the innermost frame uses the tail of the shared child buffer.
+                let children = &tree.children[frame.first_child..];
+                match frame.step(children) {
                     Step::Finished(mut report) => {
                         let (frame, incoming) = stack.pop().expect("the finished frame is active");
+                        tree.children.truncate(frame.first_child);
                         let ply = request.ply + stack.len() as u32;
                         tree.store(self.table, work, frame.key, ply, &mut report.value);
                         completed = Some((report, incoming));
                     }
                     Step::Descend(index, limits) => {
-                        let undo =
-                            position.make_move_unchecked(frame.children[index].mv, rules.moves);
+                        let undo = position.make_move_unchecked(children[index].mv, rules.moves);
                         tree.path.push(repetition_key(rules.repetition, &position));
                         thresholds = limits;
                         descent = Some((index, undo));

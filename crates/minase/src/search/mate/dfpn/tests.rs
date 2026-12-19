@@ -110,14 +110,15 @@ fn a_later_independent_witness_keeps_the_parent_proof_shareable() {
     };
     let independent = child(1, Value::independent(Record::solved(Claim::Proof, 5)));
     let witness = independent.mv;
+    let children = [child(0, path_proof), independent];
     let frame = Frame {
         key: 1,
         attacking: true,
         thresholds: Numbers::UNBOUNDED,
-        children: vec![child(0, path_proof), independent],
+        first_child: 0,
         excluded_path_repetition: Some(0),
     };
-    let Step::Finished(report) = frame.step() else {
+    let Step::Finished(report) = frame.step(&children) else {
         panic!("both children prove the claim")
     };
     assert_eq!(report.first_move, Some(witness));
@@ -137,6 +138,11 @@ fn a_later_independent_witness_keeps_the_parent_proof_shareable() {
 #[test]
 fn a_saturated_intermediate_value_remains_finite_and_keeps_its_table_entry() {
     let value = |pn, dn| Value::independent(Record::unresolved(Numbers { pn, dn }));
+    let children = [
+        child(0, value(2, FINITE_MAX - 1)),
+        child(1, value(3, 2)),
+        child(2, Value::CUTOFF),
+    ];
     let frame = Frame {
         key: 1,
         attacking: true,
@@ -144,14 +150,10 @@ fn a_saturated_intermediate_value_remains_finite_and_keeps_its_table_entry() {
             pn: INF,
             dn: FINITE_MAX,
         },
-        children: vec![
-            child(0, value(2, FINITE_MAX - 1)),
-            child(1, value(3, 2)),
-            child(2, Value::CUTOFF),
-        ],
+        first_child: 0,
         excluded_path_repetition: Some(0),
     };
-    let Step::Finished(report) = frame.step() else {
+    let Step::Finished(report) = frame.step(&children) else {
         panic!("the sum reaches the threshold")
     };
     assert_eq!(report.claim(), None);
@@ -179,10 +181,11 @@ fn the_summed_child_threshold_subtracts_siblings_but_not_the_chosen_child() {
             key: 1,
             attacking,
             thresholds: Numbers { pn: 10, dn: 17 }.oriented(attacking),
-            children: vec![child(0, value(2, 4)), child(1, value(6, 8))],
+            first_child: 0,
             excluded_path_repetition: None,
         };
-        let Step::Descend(0, thresholds) = frame.step() else {
+        let children = [child(0, value(2, 4)), child(1, value(6, 8))];
+        let Step::Descend(0, thresholds) = frame.step(&children) else {
             panic!("the first child is below both bounds")
         };
         assert_eq!(thresholds.oriented(attacking).dn, 9);
@@ -224,6 +227,7 @@ fn article_31_r1_r3_only_a_fixed_history_escape_is_shareable() {
             generator: MoveGenerator::new(rules.moves),
             path: &mut path_table,
             captures: &mut Vec::new(),
+            children: &mut Vec::new(),
             resolve_repetition: rules.repetition == RepetitionRule::R1,
         };
         let mut table = Table::new(2).unwrap();
@@ -238,7 +242,7 @@ fn article_31_r1_r3_only_a_fixed_history_escape_is_shareable() {
                 key,
             )
             .unwrap();
-        let Step::Finished(report) = frame.step() else {
+        let Step::Finished(report) = frame.step(tree.children) else {
             panic!("the repeated reply refutes the claim")
         };
         assert_eq!(report.claim(), Some(Claim::Disproof));
@@ -250,6 +254,7 @@ fn article_31_r1_r3_only_a_fixed_history_escape_is_shareable() {
 
         // With the same repeated position in fixed history, the escape is shareable.
         tree.path.reset(&history[..history.len() - 1], &[]);
+        tree.children.clear();
         let frame = tree
             .expand(
                 &mut position,
@@ -261,14 +266,14 @@ fn article_31_r1_r3_only_a_fixed_history_escape_is_shareable() {
             )
             .unwrap();
         let escape = usi::parse(&position, "1a1b").unwrap();
-        let reply = frame
+        let reply = tree
             .children
             .iter()
             .find(|child| child.mv == escape)
             .unwrap();
         assert_eq!(reply.value.numbers, Numbers::DISPROVED);
         assert_eq!(reply.value.height, Some(0));
-        let Step::Finished(report) = frame.step() else {
+        let Step::Finished(report) = frame.step(tree.children) else {
             panic!("the fixed-history reply refutes the claim")
         };
         report
@@ -301,10 +306,11 @@ fn minimized_threshold_leaves_room_without_exceeding_the_parent_or_infinity() {
                     dn: INF,
                 }
                 .oriented(attacking),
-                children: vec![child(0, value(best)), child(1, value(second))],
+                first_child: 0,
                 excluded_path_repetition: None,
             };
-            let Step::Descend(0, limits) = frame.step() else {
+            let children = [child(0, value(best)), child(1, value(second))];
+            let Step::Descend(0, limits) = frame.step(&children) else {
                 panic!("the best child is below the parent thresholds")
             };
             limits.oriented(attacking)
@@ -333,33 +339,20 @@ fn solved_heights_use_the_shortest_witness_or_the_longest_required_child() {
             key: 1,
             attacking,
             thresholds: Numbers::UNBOUNDED,
-            children: [8, 2, 4, 5]
-                .into_iter()
-                .enumerate()
-                .map(|(i, height)| {
-                    child(i as u8, Value::independent(Record::solved(claim, height)))
-                })
-                .collect(),
+            first_child: 0,
             excluded_path_repetition: None,
         };
-        let Step::Finished(report) = frame.step() else {
+        let children = [(0, 8), (1, 2), (2, 4), (3, 5)]
+            .map(|(file, height)| child(file, Value::independent(Record::solved(claim, height))));
+        let Step::Finished(report) = frame.step(&children) else {
             panic!("every child establishes the claim")
         };
         assert_eq!(report.claim(), Some(claim));
         assert_eq!(report.value.height, Some(if existential { 3 } else { 9 }));
-        assert_eq!(
-            report.first_move,
-            existential.then_some(frame.children[1].mv)
-        );
+        assert_eq!(report.first_move, existential.then_some(children[1].mv));
 
-        let saturated = Frame {
-            children: vec![child(
-                0,
-                Value::independent(Record::solved(claim, FINITE_MAX)),
-            )],
-            ..frame
-        };
-        let Step::Finished(report) = saturated.step() else {
+        let saturated = child(0, Value::independent(Record::solved(claim, FINITE_MAX)));
+        let Step::Finished(report) = frame.step(&[saturated]) else {
             panic!("the child establishes the claim")
         };
         assert_eq!(report.value.height, Some(FINITE_MAX));
@@ -411,6 +404,7 @@ fn capture_probe_tree<'a>(
     game: &Game,
     path: &'a mut PathTable,
     captures: &'a mut Vec<Move>,
+    children: &'a mut Vec<Child>,
 ) -> Tree<'a, true> {
     Tree {
         attacker: game.position().side_to_move().opposite(),
@@ -419,6 +413,7 @@ fn capture_probe_tree<'a>(
         generator: MoveGenerator::new(game.rules().moves),
         path,
         captures,
+        children,
         resolve_repetition: false,
     }
 }
@@ -426,7 +421,8 @@ fn capture_probe_tree<'a>(
 fn assert_reply_capture(game: &mut Game, reply: Move, expected: bool) {
     let mut path = PathTable::default();
     let mut captures = Vec::new();
-    let mut tree = capture_probe_tree(game, &mut path, &mut captures);
+    let mut children = Vec::new();
+    let mut tree = capture_probe_tree(game, &mut path, &mut captures, &mut children);
     let threat = RoyalThreat::new(game.position());
     let (status, undo) = game.play_with_undo(reply).unwrap();
     assert_eq!(status, GameStatus::Ongoing);
@@ -648,6 +644,7 @@ fn articles_12_and_21_only_a_single_double_capture_wins_against_two_royals() {
 #[test]
 fn articles_8_and_21_capture_probe_matches_referee_replay_along_seeded_games() {
     let mut captures = Vec::new();
+    let mut children = Vec::new();
     let mut path = PathTable::default();
     let mut counts = [0; 2];
     for rules in [REPLAY_CAPTURE_RULES, Rules::JCSA, Rules::LISHOGI] {
@@ -669,7 +666,7 @@ fn articles_8_and_21_capture_probe_matches_referee_replay_along_seeded_games() {
         );
         let mut rng = XorShift64::new(NonZeroU64::new(0xa88f_8d42).unwrap());
         for _ in 0..16 {
-            let mut tree = capture_probe_tree(&game, &mut path, &mut captures);
+            let mut tree = capture_probe_tree(&game, &mut path, &mut captures, &mut children);
             let threat = RoyalThreat::new(game.position());
             let legal = game.legal_moves();
             let Some(len) = NonZeroUsize::new(legal.len()) else {
@@ -825,6 +822,66 @@ fn articles_8_7_and_20_2_bounded_search_recognizes_one_ply_dual_royal_mates() {
 }
 
 #[test]
+fn article_21_3_a_mate_leaf_discards_its_replies_but_keeps_the_parents_children() {
+    let mut game = game_with_rules(
+        "11k/12/10Q1/10R1/12/12/12/12/12/12/12/K11 b - 1",
+        MATE_ON_CHECK,
+    );
+    let check = usi::parse(game.position(), "2c1c").unwrap();
+    let rules = game.rules();
+    let mut path = PathTable::default();
+    path.reset(&[], game.repetition_key_history());
+    let mut tree = Tree::<true> {
+        attacker: Black,
+        max_ply: 3,
+        rules,
+        generator: MoveGenerator::new(rules.moves),
+        path: &mut path,
+        captures: &mut Vec::new(),
+        children: &mut Vec::new(),
+        resolve_repetition: true,
+    };
+    let table = Table::new(1).unwrap();
+    let mut moves = Vec::new();
+    tree.expand(
+        &mut game.position().clone(),
+        &mut moves,
+        &table,
+        0,
+        Numbers::UNBOUNDED,
+        search_key(game.position()),
+    )
+    .unwrap();
+    assert!(tree.children.iter().any(|child| child.mv == check));
+    let parent_len = tree.children.len();
+
+    // The queen covers 1b and the rook covers 2a and 2b. The king can
+    // move to those squares, but none of its replies avoids capture.
+    assert_eq!(
+        game.play(check),
+        Ok(GameStatus::Finished(GameResult::Win {
+            winner: Black,
+            reason: WinReason::Mate,
+        }))
+    );
+    tree.path
+        .push(repetition_key(rules.repetition, game.position()));
+    let Err(leaf) = tree.expand(
+        &mut game.position().clone(),
+        &mut moves,
+        &table,
+        1,
+        Numbers::UNBOUNDED,
+        search_key(game.position()),
+    ) else {
+        panic!("the defender has already been mated");
+    };
+    assert_eq!(leaf.claim(), Some(Claim::Proof));
+    assert_eq!(leaf.value.height, Some(0));
+    assert_eq!(tree.children.len(), parent_len);
+}
+
+#[test]
 fn article_8_7_a_reply_leaving_two_separate_royal_attacks_is_an_escape() {
     let game = game_with_rules(
         "10+ek/12/12/10RR/12/12/5p6/12/12/12/12/K11 w - 1",
@@ -849,19 +906,19 @@ fn article_8_7_a_reply_leaving_two_separate_royal_attacks_is_an_escape() {
         generator,
         path: &mut path,
         captures: &mut Vec::new(),
+        children: &mut Vec::new(),
         resolve_repetition: true,
     };
-    let frame = tree
-        .expand(
-            &mut game.position().clone(),
-            &mut moves,
-            &Table::new(1).unwrap(),
-            1,
-            Numbers::UNBOUNDED,
-            search_key(game.position()),
-        )
-        .unwrap();
-    let escape = frame
+    tree.expand(
+        &mut game.position().clone(),
+        &mut moves,
+        &Table::new(1).unwrap(),
+        1,
+        Numbers::UNBOUNDED,
+        search_key(game.position()),
+    )
+    .unwrap();
+    let escape = tree
         .children
         .iter()
         .find(|child| child.mv == reply)
@@ -997,6 +1054,7 @@ fn store_loop_disproof(cutoff: bool) -> Table {
         generator: MoveGenerator::new(rules.moves),
         path: &mut path,
         captures: &mut Vec::new(),
+        children: &mut Vec::new(),
         resolve_repetition: true,
     };
     let Some(Repeat::Path(target)) = tree.path.repeat(START) else {
@@ -1016,10 +1074,11 @@ fn store_loop_disproof(cutoff: bool) -> Table {
         key: INNER,
         attacking: true,
         thresholds: Numbers::UNBOUNDED,
-        children: vec![child(0, other), child(1, Value::repeated(Some(target)))],
+        first_child: 0,
         excluded_path_repetition: None,
     };
-    let Step::Finished(mut inner) = inner.step() else {
+    let children = [child(0, other), child(1, Value::repeated(Some(target)))];
+    let Step::Finished(mut inner) = inner.step(&children) else {
         panic!("both branches disprove mate");
     };
     tree.store(&mut table, &mut ledger, INNER, 2, &mut inner.value);
@@ -1030,10 +1089,10 @@ fn store_loop_disproof(cutoff: bool) -> Table {
         key: START,
         attacking: false,
         thresholds: Numbers::UNBOUNDED,
-        children: vec![child(0, inner.value)],
+        first_child: 0,
         excluded_path_repetition: None,
     };
-    let Step::Finished(mut start) = start.step() else {
+    let Step::Finished(mut start) = start.step(&[child(0, inner.value)]) else {
         panic!("the defense disproves mate");
     };
     tree.store(&mut table, &mut ledger, START, 1, &mut start.value);
@@ -1277,6 +1336,7 @@ fn article_31_only_r1_expands_attackers_path_returns_in_bounded_search() {
             generator: MoveGenerator::new(game.rules().moves),
             path: &mut path,
             captures: &mut Vec::new(),
+            children: &mut Vec::new(),
             resolve_repetition: on_path && game.rules().repetition == RepetitionRule::R1,
         };
         let mut table = Table::new(1).unwrap();
@@ -1292,7 +1352,7 @@ fn article_31_only_r1_expands_attackers_path_returns_in_bounded_search() {
                 search_key(game.position()),
             )
             .unwrap();
-        assert_eq!(frame.children.iter().any(|child| child.mv == mv), kept);
+        assert_eq!(tree.children.iter().any(|child| child.mv == mv), kept);
         assert_eq!(
             frame.excluded_path_repetition,
             (on_path && !kept).then_some(0)
@@ -1310,7 +1370,7 @@ fn article_31_only_r1_expands_attackers_path_returns_in_bounded_search() {
                     child_key,
                 )
                 .unwrap();
-            let Step::Finished(mut report) = child.step() else {
+            let Step::Finished(mut report) = child.step(&tree.children[child.first_child..]) else {
                 panic!("the defender's reply uses the remaining ply");
             };
             assert_eq!(report.claim(), Some(Claim::Disproof));
@@ -1595,10 +1655,10 @@ fn defender_frame_returns_the_non_capture_disproof_witness() {
         key: 1,
         attacking: false,
         thresholds: Numbers::UNBOUNDED,
-        children: vec![child],
+        first_child: 0,
         excluded_path_repetition: None,
     };
-    let Step::Finished(report) = frame.step() else {
+    let Step::Finished(report) = frame.step(&[child]) else {
         panic!("the defender has an escape");
     };
     assert_eq!(report.claim(), Some(Claim::Disproof));
