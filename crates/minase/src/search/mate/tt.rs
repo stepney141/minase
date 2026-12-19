@@ -1,3 +1,8 @@
+// The table keeps at most one solved slot and one work slot per position.
+// Only the solved bounds can answer whether mate is possible within a given limit.
+// Bounded and unbounded queries in one generation share the work slot, but the
+// solver advances the generation when it switches to the bounded phase.
+
 use minase_core::Position;
 
 use super::MateSolverError;
@@ -84,8 +89,8 @@ const _: () = assert!(super::MAX_PLY + 1 < UNLIMITED);
 #[derive(Clone, Copy)]
 pub(super) struct Entry {
     // High to low: 42-bit position tag, 7-bit generation, solved bit, 14-bit field.
-    // The field holds remaining plies in a work slot, or the lower bound plus one
-    // in a solved slot (0 means absent). All ones denotes no limit in either slot.
+    // Only solved slots use the 14-bit field: it holds the lower bound plus one,
+    // with zero for no lower bound and all ones for unconditional disproof.
     header: u64,
     // Solved: proof and disproof heights plus one, or 0 if absent.
     // Work: proof and disproof numbers.
@@ -217,7 +222,7 @@ impl Table {
                 if let Some(solved) = entry.solved_at(remaining) {
                     return Some(solved);
                 }
-            } else if entry.field() == remaining {
+            } else {
                 estimate = Some((
                     Record::unresolved(Numbers {
                         pn: entry.proof,
@@ -271,9 +276,9 @@ impl Table {
                     }
                 }
             } else {
-                if claim.is_none() && entry.matches(tag) && entry.field() == remaining {
+                if claim.is_none() && entry.matches(tag) {
                     matched = Some(index);
-                    break;
+                    // A later solved slot may already cover the requested depth.
                 }
                 work.get_or_insert(index);
             }
@@ -295,17 +300,25 @@ impl Table {
                 if cutoff { remaining + 1 } else { UNLIMITED },
             );
             let solved = set[index];
-            for entry in set {
-                if entry.matches(tag)
-                    && !entry.is_solved()
-                    && solved.solved_at(entry.field()).is_some()
-                {
-                    *entry = Entry::EMPTY;
+            // The first uncovered ply is the encoded lower bound, and the first
+            // proved ply is the encoded proof minus one. Equal endpoints leave no gap.
+            // An unbounded search makes only unbounded queries in its generation, so
+            // its proof supersedes work even when some finite depths remain unresolved.
+            // The caller advances the generation before switching to bounded queries.
+            if solved.field() == UNLIMITED
+                || solved.proof == solved.field() + 1
+                || (remaining == UNLIMITED && solved.proof != 0)
+            {
+                for entry in set {
+                    if entry.matches(tag) && !entry.is_solved() {
+                        *entry = Entry::EMPTY;
+                        break;
+                    }
                 }
             }
         } else {
             set[index] = Entry {
-                header: tag | u64::from(remaining),
+                header: tag,
                 proof: record.numbers.pn,
                 disproof: record.numbers.dn,
             };

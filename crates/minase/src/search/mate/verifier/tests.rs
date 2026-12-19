@@ -185,7 +185,7 @@ fn passed(result: &Verification) -> &Verified {
 struct Known<'a>(&'a [(Move, u32)]);
 
 impl Advice for Known<'_> {
-    fn lookup(&mut self, _: &Position, mv: Move, _: u32) -> Option<(Claim, u32)> {
+    fn lookup(&mut self, _: &mut Position, mv: Move, _: u32) -> Option<(Claim, u32)> {
         self.0
             .iter()
             .find(|entry| entry.0 == mv)
@@ -244,7 +244,7 @@ fn bounded_verification_looks_up_each_child_with_its_remaining_plies() {
     impl Advice for Trace {
         fn lookup(
             &mut self,
-            position: &Position,
+            position: &mut Position,
             mv: Move,
             remaining: u32,
         ) -> Option<(Claim, u32)> {
@@ -408,7 +408,7 @@ struct ReplyAdvice<'a> {
 }
 
 impl Advice for ReplyAdvice<'_> {
-    fn lookup(&mut self, _: &Position, _: Move, _: u32) -> Option<(Claim, u32)> {
+    fn lookup(&mut self, _: &mut Position, _: Move, _: u32) -> Option<(Claim, u32)> {
         None
     }
 
@@ -532,7 +532,7 @@ fn a_defender_escape_that_leaves_no_check_is_a_leaf_without_advice() {
 fn research_sub_budget_exhaustion_does_not_become_global_budget_exhaustion() {
     struct ExhaustAt(Game);
     impl Advice for ExhaustAt {
-        fn lookup(&mut self, _: &Position, _: Move, _: u32) -> Option<(Claim, u32)> {
+        fn lookup(&mut self, _: &mut Position, _: Move, _: u32) -> Option<(Claim, u32)> {
             None
         }
 
@@ -775,7 +775,7 @@ struct ResearchedReply {
 }
 
 impl Advice for ResearchedReply {
-    fn lookup(&mut self, position: &Position, mv: Move, _: u32) -> Option<(Claim, u32)> {
+    fn lookup(&mut self, position: &mut Position, mv: Move, _: u32) -> Option<(Claim, u32)> {
         let key = position_key(position);
         let entry = if key == self.checked {
             self.known
@@ -1015,7 +1015,7 @@ impl Script<'_> {
 }
 
 impl Advice for Script<'_> {
-    fn lookup(&mut self, position: &Position, candidate: Move, _: u32) -> Option<(Claim, u32)> {
+    fn lookup(&mut self, position: &mut Position, candidate: Move, _: u32) -> Option<(Claim, u32)> {
         self.advice_for(position, candidate)
     }
 
@@ -1031,7 +1031,7 @@ impl Advice for Script<'_> {
 struct Scripted<F>(F);
 
 impl<F: FnMut(&Position, Move) -> Option<(Claim, u32)>> Advice for Scripted<F> {
-    fn lookup(&mut self, position: &Position, candidate: Move, _: u32) -> Option<(Claim, u32)> {
+    fn lookup(&mut self, position: &mut Position, candidate: Move, _: u32) -> Option<(Claim, u32)> {
         self.0(position, candidate)
     }
 
@@ -1262,7 +1262,7 @@ fn a_parent_that_passed_using_a_record_is_itself_reusable() {
     }
 
     impl Advice for Trace<'_> {
-        fn lookup(&mut self, position: &Position, mv: Move, _: u32) -> Option<(Claim, u32)> {
+        fn lookup(&mut self, position: &mut Position, mv: Move, _: u32) -> Option<(Claim, u32)> {
             if position == self.parent && usi::parse(position, "5d3b").ok() == Some(mv) {
                 self.visits += 1;
             }
@@ -1540,7 +1540,12 @@ fn a_terminal_capture_record_fits_at_its_exact_remaining_depth() {
     }
 
     impl Advice for Detour<'_> {
-        fn lookup(&mut self, position: &Position, candidate: Move, _: u32) -> Option<(Claim, u32)> {
+        fn lookup(
+            &mut self,
+            position: &mut Position,
+            candidate: Move,
+            _: u32,
+        ) -> Option<(Claim, u32)> {
             if !self.begun
                 && position == self.start
                 && usi::parse(position, "1d2d").ok() == Some(candidate)
@@ -1664,7 +1669,12 @@ fn an_ongoing_no_check_record_needs_the_extra_ply_when_reused() {
     }
 
     impl Advice for Escape<'_> {
-        fn lookup(&mut self, position: &Position, candidate: Move, _: u32) -> Option<(Claim, u32)> {
+        fn lookup(
+            &mut self,
+            position: &mut Position,
+            candidate: Move,
+            _: u32,
+        ) -> Option<(Claim, u32)> {
             use minase_core::PieceKind;
 
             if (position == self.first_retreat
@@ -1790,7 +1800,7 @@ impl<'a> ProofCycleAdvice<'a> {
 }
 
 impl Advice for ProofCycleAdvice<'_> {
-    fn lookup(&mut self, position: &Position, candidate: Move, _: u32) -> Option<(Claim, u32)> {
+    fn lookup(&mut self, position: &mut Position, candidate: Move, _: u32) -> Option<(Claim, u32)> {
         if self
             .checks
             .iter()
@@ -2031,7 +2041,7 @@ where
 {
     fn lookup(
         &mut self,
-        position: &Position,
+        position: &mut Position,
         candidate: Move,
         remaining: u32,
     ) -> Option<(Claim, u32)> {
@@ -3165,6 +3175,32 @@ fn checked_line_rejects_a_wrong_record_height_or_move() {
             .is_none()
         );
     }
+}
+
+#[test]
+fn article_22_a_reply_ending_in_exhaustion_needs_no_further_royal_capture() {
+    let root = game(
+        "12/12/12/12/12/5k6/12/12/12/5R6/9p2/K11 w - 1",
+        "L0,P0,R1,E0,E1",
+    );
+    let mut child = root.clone();
+    assert_eq!(
+        child.play(mv(&root, "3k3l")),
+        Ok(GameStatus::Finished(GameResult::Win {
+            winner: Color::Black,
+            reason: WinReason::PieceExhaustion,
+        })),
+    );
+    assert!(child.can_capture_last_royal());
+    let tree = Tree {
+        claim: VerifyClaim::BoundedProof,
+        max_ply: 1,
+        ..proof_tree(&root)
+    };
+    assert!(matches!(
+        tree.leaf(&child, 1, false, None, false).0,
+        Some(Outcome::Passed)
+    ));
 }
 
 #[test]

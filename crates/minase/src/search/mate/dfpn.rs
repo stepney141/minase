@@ -5,13 +5,16 @@ use minase_core::movegen::CheckContext;
 use minase_core::position::Undo;
 use minase_core::rules::MoveRules;
 use minase_core::{
-    Color, Game, Move, MoveGenerator, Position, RepetitionRule, Rules, repetition_key,
+    Bitboard, Color, Game, Move, MoveGenerator, Position, RepetitionRule, Rules, Square,
+    repetition_key,
 };
 
 use super::tt::{FINITE_MAX, INF, Numbers, Record, Table, search_key};
 use super::verifier::{Advice, Claim, Research, Work};
 use super::{MateReason, ReuseTable};
 use crate::search::alphabeta::royal::captures_last_royal;
+
+mod defense;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct Dependencies {
@@ -117,7 +120,7 @@ struct Frame {
     key: u64,
     attacking: bool,
     thresholds: Numbers,
-    children: Vec<Child>,
+    first_child: usize,
     excluded_path_repetition: Option<usize>,
 }
 
@@ -127,7 +130,7 @@ enum Step {
 }
 
 impl Frame {
-    fn step(&self) -> Step {
+    fn step(&self, children: &[Child]) -> Step {
         // Work in OR coordinates to use exactly the same aggregation and thresholds
         // for both sides. In these coordinates proof is the minimized number.
         let mut best: Option<usize> = None;
@@ -139,13 +142,13 @@ impl Frame {
             repetition: self.excluded_path_repetition,
             cutoff: false,
         };
-        for (index, child) in self.children.iter().enumerate() {
+        for (index, child) in children.iter().enumerate() {
             let numbers = child.value.numbers.oriented(self.attacking);
             let flags = child.value.dependencies;
             if numbers.pn < best_pn
                 || (numbers.pn == 0
                     && best.is_some_and(|i| {
-                        let old = self.children[i].value;
+                        let old = children[i].value;
                         (flags.is_path_dependent(), child.value.height)
                             < (old.dependencies.is_path_dependent(), old.height)
                     }))
@@ -169,14 +172,14 @@ impl Frame {
         if best_pn == 0 || numbers.reaches(thresholds) {
             let mut first_move = None;
             let height = if best_pn == 0 {
-                let witness = &self.children[best.expect("a zero minimum has a witness")];
+                let witness = &children[best.expect("a zero minimum has a witness")];
                 dependencies = witness.value.dependencies;
                 first_move = Some(witness.mv);
                 Some(next_height(
                     witness.value.height.expect("a solved witness has a height"),
                 ))
             } else if dn == 0 {
-                Some(if self.children.is_empty() {
+                Some(if children.is_empty() {
                     0
                 } else {
                     next_height(max_child_height)
@@ -197,11 +200,7 @@ impl Frame {
         }
 
         let best = best.expect("an unresolved minimum is below infinity");
-        let child_dn = self.children[best]
-            .value
-            .numbers
-            .oriented(self.attacking)
-            .dn;
+        let child_dn = children[best].value.numbers.oriented(self.attacking).dn;
         let child_thresholds = Numbers {
             pn: thresholds.pn.min(
                 second_pn
@@ -335,6 +334,55 @@ impl PathTable {
     }
 }
 
+#[derive(Clone, Copy)]
+struct RoyalThreat {
+    royal: Square,
+    capturer: Square,
+    blocking_or_capture: Bitboard,
+}
+
+impl RoyalThreat {
+    fn new(position: &Position) -> Option<Self> {
+        let defender = position.side_to_move();
+        let mut royals = position.royal_pieces(defender);
+        let royal = royals.pop_lsb()?;
+        if !royals.is_empty() {
+            return None;
+        }
+        let capturer = position
+            .attackers_to_by(defender.opposite(), royal, position.occupied())
+            .lsb()?;
+
+        let file = royal.file() as i8 - capturer.file() as i8;
+        let rank = royal.rank() as i8 - capturer.rank() as i8;
+        let mut blocking_or_capture = Bitboard::from_square(capturer);
+        if file == 0 || rank == 0 || file.abs() == rank.abs() {
+            for distance in 1..file.abs().max(rank.abs()) {
+                blocking_or_capture.set(
+                    capturer
+                        .offset(distance * file.signum(), distance * rank.signum())
+                        .expect("the segment between two board squares is on the board"),
+                );
+            }
+        }
+        Some(Self {
+            royal,
+            capturer,
+            blocking_or_capture,
+        })
+    }
+
+    // A legal capture of the sole royal needs no intermediate capture (articles 8, 11, 12).
+    // The reply can break the witness by removing its source, interposing, moving the
+    // target, or adding another royal by promotion. An igui can remove the source at mid.
+    fn survives(self, reply: Move) -> bool {
+        reply.from != self.royal
+            && !reply.promote
+            && !self.blocking_or_capture.contains(reply.to)
+            && reply.mid != Some(self.capturer)
+    }
+}
+
 struct Tree<'a, const BOUNDED: bool> {
     attacker: Color,
     max_ply: u32,
@@ -342,6 +390,7 @@ struct Tree<'a, const BOUNDED: bool> {
     generator: MoveGenerator,
     path: &'a mut PathTable,
     captures: &'a mut Vec<Move>,
+    children: &'a mut Vec<Child>,
     resolve_repetition: bool,
 }
 
@@ -403,7 +452,15 @@ impl<const BOUNDED: bool> Tree<'_, BOUNDED> {
         }
     }
 
-    fn can_capture_defending_royals(&mut self, position: &Position) -> bool {
+    fn can_capture_defending_royals(
+        &mut self,
+        position: &Position,
+        reply: Move,
+        threat: Option<RoyalThreat>,
+    ) -> bool {
+        if threat.is_some_and(|threat| threat.survives(reply)) {
+            return true;
+        }
         let royals = position.royal_pieces(self.attacker.opposite());
         match royals.popcount() {
             1 => royals.into_iter().any(|royal| {
@@ -440,13 +497,17 @@ impl<const BOUNDED: bool> Tree<'_, BOUNDED> {
         key: u64,
     ) -> Result<Frame, Report> {
         let attacking = position.side_to_move() == self.attacker;
-        moves.clear();
-        self.generator.generate_moves(position, moves);
-        if let Some(mv) = moves
-            .iter()
-            .copied()
-            .find(|&mv| captures_last_royal(position, mv))
-        {
+        let royal_capture = if attacking {
+            moves.clear();
+            self.generator.generate_moves(position, moves);
+            moves
+                .iter()
+                .copied()
+                .find(|&mv| captures_last_royal(position, mv))
+        } else {
+            defense::generate(position, &self.generator, moves)
+        };
+        if let Some(mv) = royal_capture {
             return Err(Report {
                 value: Value::independent(Record::solved(
                     if attacking {
@@ -464,12 +525,17 @@ impl<const BOUNDED: bool> Tree<'_, BOUNDED> {
             key,
             attacking,
             thresholds,
-            children: Vec::new(),
+            first_child: self.children.len(),
             excluded_path_repetition: None,
         };
         let mut checks = CheckContext::default();
         let mut all_non_escaping = true;
         let remaining = self.max_ply - ply;
+        let threat = if attacking {
+            None
+        } else {
+            RoyalThreat::new(position)
+        };
         for &mv in moves.iter() {
             if attacking && !checks.gives_check(position, &self.generator, mv) {
                 continue;
@@ -494,7 +560,7 @@ impl<const BOUNDED: bool> Tree<'_, BOUNDED> {
                     all_non_escaping = false;
                 }
                 Value::repeated(repeat.depth())
-            } else if !attacking && self.can_capture_defending_royals(position) {
+            } else if !attacking && self.can_capture_defending_royals(position, mv, threat) {
                 if remaining >= 2 {
                     Value::independent(Record::solved(Claim::Proof, 1))
                 } else {
@@ -520,12 +586,14 @@ impl<const BOUNDED: bool> Tree<'_, BOUNDED> {
                 Value::independent(record)
             };
             position.unmake_move(undo);
-            frame.children.push(Child { mv, value });
+            self.children.push(Child { mv, value });
         }
         if BOUNDED
             && !attacking
-            && (frame.children.is_empty() || (!self.rules.e1 && ply > 0 && all_non_escaping))
+            && (self.children.len() == frame.first_child
+                || (!self.rules.e1 && ply > 0 && all_non_escaping))
         {
+            self.children.truncate(frame.first_child);
             return Err(Report {
                 value: Value {
                     dependencies: Dependencies {
@@ -552,6 +620,7 @@ pub(super) struct Dfpn<'a> {
     bounded: bool,
     moves: Vec<Move>,
     captures: Vec<Move>,
+    children: Vec<Child>,
     path: PathTable,
     recent: [(u64, Numbers); RECENT_COUNT],
 }
@@ -565,6 +634,7 @@ impl<'a> Dfpn<'a> {
             bounded: false,
             moves: Vec::new(),
             captures: Vec::new(),
+            children: Vec::new(),
             path: PathTable::default(),
             recent: [(0, Numbers { pn: 0, dn: 0 }); RECENT_COUNT],
         }
@@ -620,6 +690,7 @@ impl<'a> Dfpn<'a> {
             .repetition_key_history()
             .split_at(request.root_history_len - 1);
         self.path.reset(fixed_history, initial_path);
+        self.children.clear();
         let mut tree = Tree::<BOUNDED> {
             attacker: request.attacker,
             max_ply: request.max_ply,
@@ -627,6 +698,7 @@ impl<'a> Dfpn<'a> {
             generator: MoveGenerator::new(rules.moves),
             path: &mut self.path,
             captures: &mut self.captures,
+            children: &mut self.children,
             resolve_repetition: rules.repetition == RepetitionRule::R1 && fixed_history.is_empty(),
         };
         let mut stack: Vec<(Frame, Option<(usize, Undo)>)> = Vec::new();
@@ -698,20 +770,22 @@ impl<'a> Dfpn<'a> {
                     tree.path.pop(repetition_key(rules.repetition, &position));
                     position.unmake_move(undo);
                     // Keep the outcome locally even if it could not be stored in the table.
-                    stack.last_mut().expect("a child has a parent").0.children[index].value =
-                        report.value;
+                    let parent = &stack.last().expect("a child has a parent").0;
+                    tree.children[parent.first_child + index].value = report.value;
                 }
                 let frame = &stack.last().expect("an active frame remains").0;
-                match frame.step() {
+                // Only the innermost frame uses the tail of the shared child buffer.
+                let children = &tree.children[frame.first_child..];
+                match frame.step(children) {
                     Step::Finished(mut report) => {
                         let (frame, incoming) = stack.pop().expect("the finished frame is active");
+                        tree.children.truncate(frame.first_child);
                         let ply = request.ply + stack.len() as u32;
                         tree.store(self.table, work, frame.key, ply, &mut report.value);
                         completed = Some((report, incoming));
                     }
                     Step::Descend(index, limits) => {
-                        let undo =
-                            position.make_move_unchecked(frame.children[index].mv, rules.moves);
+                        let undo = position.make_move_unchecked(children[index].mv, rules.moves);
                         tree.path.push(repetition_key(rules.repetition, &position));
                         thresholds = limits;
                         descent = Some((index, undo));
@@ -726,7 +800,7 @@ impl<'a> Dfpn<'a> {
 impl Advice for Dfpn<'_> {
     fn lookup(
         &mut self,
-        position: &Position,
+        position: &mut Position,
         mv: Move,
         remaining_after_move: u32,
     ) -> Option<(Claim, u32)> {
@@ -734,9 +808,9 @@ impl Advice for Dfpn<'_> {
         if defending && captures_last_royal(position, mv) {
             return Some((Claim::Disproof, 0));
         }
-        let mut child = position.clone();
-        child.make_move_unchecked(mv, self.move_rules);
-        let key = search_key(&child);
+        let undo = position.make_move_unchecked(mv, self.move_rules);
+        let key = search_key(position);
+        position.unmake_move(undo);
         let record = if self.bounded {
             self.table.lookup_bounded(key, remaining_after_move)?.0
         } else {

@@ -11,7 +11,7 @@ use crate::search::alphabeta::royal::{
 struct NoAdvice;
 
 impl Advice for NoAdvice {
-    fn lookup(&mut self, _: &minase_core::Position, _: Move, _: u32) -> Option<(Claim, u32)> {
+    fn lookup(&mut self, _: &mut minase_core::Position, _: Move, _: u32) -> Option<(Claim, u32)> {
         None
     }
 
@@ -566,13 +566,13 @@ struct RestoreAdvice<'a> {
 impl Advice for RestoreAdvice<'_> {
     fn lookup(
         &mut self,
-        position: &minase_core::Position,
+        position: &mut minase_core::Position,
         mv: Move,
         remaining_after_move: u32,
     ) -> Option<(Claim, u32)> {
         self.attack_marker
             .filter(|&(game, marker, height)| {
-                position == game.position() && mv == marker && height <= remaining_after_move
+                &*position == game.position() && mv == marker && height <= remaining_after_move
             })
             .map(|(_, _, height)| (Claim::Proof, height))
     }
@@ -2220,6 +2220,47 @@ fn a_same_length_cook_can_diverge_at_an_intermediate_attacking_turn() {
     let cook = assert_oracle_cook(&game, &result, 5, 0, false, 2);
     assert_eq!(cook.plies(), 5);
     assert_eq!(cook.line_status(), MateCookLine::Restored);
+}
+
+#[test]
+fn article_31_r2_a_cook_can_rejoin_the_main_line_after_a_different_first_check() {
+    use minase_core::notation::usi;
+
+    let mut game = mate_fixture(
+        "12/9Pk1/12/9R2/12/10Q1/12/12/12/12/12/12 w - 1",
+        "L0,P0,R2,E2",
+    );
+    // Past positions rule out checks at 3c and 1c from the root, the retreat
+    // to 2a after either check on file 1, and further checks at 2d and 2f.
+    for text in [
+        "2b1b", "2f5c", "1b1a", "5c3c", "1a1b", "3c2c", "1b2b", "2c2d", "2b1b", "2d1d", "1b2a",
+        "1d2e", "2a1b", "2e1e", "1b2a", "1e1b", "2a1a", "1b1c", "1a2a", "1c2d", "2a1a",
+    ] {
+        let mv = usi::parse(game.position(), text).unwrap();
+        assert_eq!(game.play(mv), Ok(GameStatus::Ongoing), "{text}");
+    }
+
+    let result = cook_result(&game, 0, false);
+    assert_oracle_main_line(&game, &result, 5);
+    let cook = assert_oracle_cook(&game, &result, 5, 0, false, 0);
+    assert_eq!(cook.line_status(), MateCookLine::Restored);
+
+    // The queen checks from 1d or 1e first. Either way, after 1a2b it checks
+    // again from 2e. The other line's visit to that position is not past play.
+    let after_three = |line: &[Move]| {
+        let mut replay = game.clone();
+        for &mv in &line[..3] {
+            assert_eq!(replay.play(mv), Ok(GameStatus::Ongoing));
+        }
+        replay
+    };
+    let main = after_three(result.moves());
+    let alternative = after_three(cook.moves());
+    assert_eq!(main.position(), alternative.position());
+    assert_ne!(
+        main.repetition_key_history(),
+        alternative.repetition_key_history()
+    );
 }
 
 #[test]

@@ -90,7 +90,7 @@ fn work(stop: &AtomicBool) -> Work<'_, '_, '_> {
 struct EmptyAdvice;
 
 impl Advice for EmptyAdvice {
-    fn lookup(&mut self, _: &Position, _: Move, _: u32) -> Option<(Claim, u32)> {
+    fn lookup(&mut self, _: &mut Position, _: Move, _: u32) -> Option<(Claim, u32)> {
         None
     }
 
@@ -1127,7 +1127,7 @@ fn a_poll_stop_does_not_start_another_candidate_and_progress_uses_shared_visits(
 fn a_contradicted_claim_stays_counted_when_unadvised_checks_remain_ongoing() {
     struct Table(Move);
     impl Advice for Table {
-        fn lookup(&mut self, _: &Position, mv: Move, _: u32) -> Option<(Claim, u32)> {
+        fn lookup(&mut self, _: &mut Position, mv: Move, _: u32) -> Option<(Claim, u32)> {
             let claim = if mv == self.0 {
                 Claim::Proof
             } else {
@@ -1167,7 +1167,7 @@ fn a_contradicted_claim_stays_counted_when_unadvised_checks_remain_ongoing() {
 fn an_incomplete_advised_check_does_not_prevent_a_later_proof() {
     struct Table(Move);
     impl Advice for Table {
-        fn lookup(&mut self, _: &Position, mv: Move, _: u32) -> Option<(Claim, u32)> {
+        fn lookup(&mut self, _: &mut Position, mv: Move, _: u32) -> Option<(Claim, u32)> {
             let claim = if mv == self.0 {
                 Claim::Proof
             } else {
