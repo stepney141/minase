@@ -1,0 +1,37 @@
+group	ply	move	core_disproof	entry_reply	product_check	product_reason	extracted_replies	map_size	missing	extraction_end	independent	independent_reason	completion	completion_reason	visits	seconds	engine_solving_seconds	generator_only	generator_reason	generator_visits	generator_seconds
+sample	41	94,55,144,0	True	6h5h	incomplete	node_budget	1717	1718	23	complete	False	missing_reply	False	visit_limit	20000000	29.649254	8.952109	False	visit_limit	20000000	7.642095
+sample	149	58,45,144,0	False												20000000	178.024273	169.467784	False	visit_limit	20000000	20.145550
+sample	237	12,21,144,0	False												20000000	177.068994	168.422609	False	visit_limit	20000000	16.107402
+sample	323	58,45,144,0	False												20000000	170.148773	162.111988	False	visit_limit	20000000	12.767023
+sample	417	58,45,144,0	False												20000000	169.554877	161.696391	False	visit_limit	20000000	11.960328
+sample	549	58,45,144,0	True	4k4j	incomplete	node_budget	163	164	11	complete	False	missing_reply	False	visit_limit	20000000	42.438447	22.706852	False	visit_limit	20000000	11.280183
+hard	551	75,74,144,0	False												20000000	168.853384	161.248851	False	visit_limit	20000000	19.078522
+sample	591	58,45,144,0	False												20000000	160.854758	153.345974	False	visit_limit	20000000	18.115221
+sample	595	21,20,144,0	True	1i1h	incomplete	node_budget	217	218	8	complete	False	missing_reply	False	visit_limit	20000000	52.888736	28.449458	False	visit_limit	20000000	14.789046
+sample	635	58,45,144,0	False												20000000	161.156973	153.832827	False	visit_limit	20000000	14.746941
+sample	659	13,14,144,0	True	1c1d	incomplete	node_budget	1243	1244	48	complete	False	missing_reply	False	visit_limit	20000000	63.735083	38.608248	False	visit_limit	20000000	16.187499
+sample	707	14,15,144,0	False												20000000	179.844120	172.568988	False	visit_limit	20000000	17.480847
+hard	753	14,15,144,0	False												20000000	172.822827	165.265558	False	visit_limit	20000000	16.069922
+hard	753	80,68,144,0	False												10019177	85.395385	77.732622	False	visit_limit	20000000	17.819168
+sample	793	139,106,144,0	False												20000000	156.955265	150.352917	False	visit_limit	20000000	16.282321
+sample	841	83,94,144,0	False												20000000	160.878063	153.801522	False	visit_limit	20000000	17.094098
+sample	897	58,45,144,0	True	4k4j	incomplete	node_budget	511	512	17	complete	False	missing_reply	False	visit_limit	20000000	32.314311	11.202346	False	visit_limit	20000000	8.741164
+hard	901	60,86,144,0	True	8b8c	incomplete	node_budget	3101	3102	79	complete	False	missing_reply	False	visit_limit	20000000	155.846640	148.093472	False	visit_limit	20000000	15.772780
+hard	901	84,97,144,0	False												20000000	167.238483	160.430291	False	visit_limit	20000000	16.921060
+sample	941	58,45,144,0	True	4k4j	incomplete	node_budget	730	731	24	complete	False	missing_reply	False	visit_limit	20000000	27.627596	10.398194	False	visit_limit	20000000	9.768269
+sample	949	21,20,144,0	False												20000000	162.380542	155.325027	False	visit_limit	20000000	17.272548
+sample	989	84,97,144,0	False												20000000	166.991113	160.361882	False	visit_limit	20000000	17.188170
+sample	1033	84,97,144,0	False												20000000	165.791307	159.104435	False	visit_limit	20000000	16.937469
+sample	1039	86,85,144,0	True	4g4f	incomplete	node_budget	682	683	13	complete	False	missing_reply	False	visit_limit	20000000	93.807181	78.480245	False	visit_limit	20000000	15.538277
+hard	1079	84,97,144,0	False												10014894	80.088538	74.293524	False	visit_limit	20000000	15.489757
+sample	1123	84,97,144,0	False												10015368	80.611707	74.846787	False	visit_limit	20000000	15.371235
+sample	1191	13,14,144,0	True	1c1d	incomplete	node_budget	1586	1587	54	complete	False	missing_reply	False	visit_limit	20000000	25.454654	8.793585	False	visit_limit	20000000	7.609837
+sample	1213	58,45,144,0	True	4k4j	incomplete	node_budget	244	245	10	complete	False	missing_reply	False	visit_limit	20000000	26.447598	6.480269	False	visit_limit	20000000	7.902372
+sample	1283	14,15,144,0	True	1d1e	incomplete	node_budget	777	778	34	complete	False	missing_reply	False	visit_limit	20000000	97.963298	81.687435	False	visit_limit	20000000	9.762292
+sample	1373	14,15,144,0	True	1d1e	incomplete	node_budget	776	777	30	complete	False	missing_reply	False	visit_limit	20000000	36.010766	17.662395	False	visit_limit	20000000	10.724830
+sample	1501	139,106,144,0	True	9a9k	incomplete	node_budget	1343	1344	4	complete	False	missing_reply	False	visit_limit	20000000	79.698019	65.823006	False	visit_limit	20000000	11.448946
+sample	1609	84,97,144,0	True	9a9b	incomplete	node_budget	1239	1240	45	complete	False	missing_reply	False	visit_limit	20000000	34.604846	18.410165	False	visit_limit	20000000	9.893610
+sample	1701	58,45,144,0	True	4k4j	incomplete	node_budget	130	131	10	complete	False	missing_reply	True	closed	4553170	7.396242	0.766753	False	visit_limit	20000000	0.585910
+sample	1899	139,106,144,0	True	10k9k	incomplete	node_budget	1871	1872	3	complete	False	missing_reply	False	visit_limit	20000000	27.434611	12.431341	False	visit_limit	20000000	6.153662
+sample	2125	140,107,144,0	True	10l9l	incomplete	node_budget	530	531	5	complete	False	missing_reply	False	visit_limit	20000000	22.098568	9.258703	False	visit_limit	20000000	5.904285
+sample	2389	140,107,144,0	True	10l9l	incomplete	node_budget	389	390	2	complete	False	missing_reply	False	visit_limit	20000000	21.781791	9.265552	False	visit_limit	20000000	5.121695

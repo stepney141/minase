@@ -1,0 +1,261 @@
+diff --git a/crates/minase-core/src/game/referee.rs b/crates/minase-core/src/game/referee.rs
+index 23f452bd..e122d121 100644
+--- a/crates/minase-core/src/game/referee.rs
++++ b/crates/minase-core/src/game/referee.rs
+@@ -248,6 +248,11 @@ impl Game {
+         &self.position
+     }
+ 
++    #[doc(hidden)]
++    pub const fn diagnostic_piece_exhaustion_grace(&self) -> bool {
++        self.adjudication.piece_exhaustion_grace()
++    }
++
+     // 根拠: chu-shogi.md 第24条第1項、第31条R2・R3の補充規定。
+     /// Returns the sequence of repetition keys from the initial position through the current
+     /// position.
+diff --git a/crates/minase/src/protocol/usi/mate.rs b/crates/minase/src/protocol/usi/mate.rs
+index 1b8b7167..4080638b 100644
+--- a/crates/minase/src/protocol/usi/mate.rs
++++ b/crates/minase/src/protocol/usi/mate.rs
+@@ -314,6 +314,7 @@ impl UsiProtocol {
+                         "invalid_defender_royals"
+                     }
+                     MateSearchError::Solve(MateSolveError::NoLegalMoves) => "no_legal_moves",
++                    MateSearchError::Solve(MateSolveError::ReplyDumpFailed) => "reply_dump_failed",
+                     MateSearchError::Solve(
+                         MateSolveError::GameOver | MateSolveError::MaxPlyExceeded { .. },
+                     ) => {
+diff --git a/crates/minase/src/search/mate/dfpn.rs b/crates/minase/src/search/mate/dfpn.rs
+index 72e97879..0a8f9b7a 100644
+--- a/crates/minase/src/search/mate/dfpn.rs
++++ b/crates/minase/src/search/mate/dfpn.rs
+@@ -1,11 +1,15 @@
+-use std::collections::{HashMap, hash_map::Entry};
++use std::collections::{HashMap, HashSet, VecDeque, hash_map::Entry};
+ use std::hash::{BuildHasherDefault, Hash, Hasher};
++use std::io::{self, BufWriter, Write};
++use std::path::Path;
++use std::rc::Rc;
+ 
+ use minase_core::movegen::CheckContext;
++use minase_core::notation::{sfen, usi};
+ use minase_core::position::Undo;
+ use minase_core::rules::MoveRules;
+ use minase_core::{
+-    Color, Game, Move, MoveGenerator, Position, RepetitionRule, Rules, repetition_key,
++    Color, Game, GameStatus, Move, MoveGenerator, Position, RepetitionRule, Rules, repetition_key,
+ };
+ 
+ use super::tt::{FINITE_MAX, INF, Numbers, Record, Table, search_key};
+@@ -627,7 +631,8 @@ impl<'a> Dfpn<'a> {
+             generator: MoveGenerator::new(rules.moves),
+             path: &mut self.path,
+             captures: &mut self.captures,
+-            resolve_repetition: rules.repetition == RepetitionRule::R1 && fixed_history.is_empty(),
++            resolve_repetition: rules.repetition == RepetitionRule::R1
++                && (fixed_history.is_empty() || self.table.force_resolve),
+         };
+         let mut stack: Vec<(Frame, Option<(usize, Undo)>)> = Vec::new();
+         let mut thresholds = Numbers::UNBOUNDED;
+@@ -723,6 +728,134 @@ impl<'a> Dfpn<'a> {
+     }
+ }
+ 
++// Diagnostic output is a candidate map, not a certificate. The walk starts
++// without repetition history so it does not hide holes that a graph must fill.
++struct PendingReplyPosition {
++    sfen: Rc<str>,
++    grace: Option<Box<Game>>,
++    ply: u32,
++}
++
++#[derive(Default)]
++struct ReplyWalk {
++    pending: VecDeque<PendingReplyPosition>,
++    seen: HashSet<Rc<str>>,
++    replies: u64,
++    missing: u64,
++}
++
++impl ReplyWalk {
++    fn enqueue(&mut self, game: &Game, ply: u32) -> io::Result<()> {
++        let position = game.position();
++        let setup = sfen::SetupPosition::new(position.clone(), position.lion_capture_square(), 1)
++            .map_err(io::Error::other)?;
++        let text = sfen::to_extended_sfen(&setup);
++        if !self.seen.contains(text.as_str()) {
++            let sfen: Rc<str> = Rc::from(text);
++            self.seen.insert(Rc::clone(&sfen));
++            self.pending.push_back(PendingReplyPosition {
++                sfen,
++                grace: game
++                    .diagnostic_piece_exhaustion_grace()
++                    .then(|| Box::new(game.clone())),
++                ply,
++            });
++        }
++        Ok(())
++    }
++
++    fn run(
++        &mut self,
++        root: &Game,
++        table: &Table,
++        work: &mut Work<'_, '_, '_>,
++        output: &mut impl Write,
++    ) -> io::Result<Option<MateReason>> {
++        let rules = root.rules();
++        let attacker = root.position().side_to_move();
++        let generator = MoveGenerator::new(rules.moves);
++        if let Err(reason) = work.visit(0) {
++            return Ok(Some(reason));
++        }
++        self.enqueue(root, 0)?;
++        while let Some(PendingReplyPosition {
++            sfen: text,
++            grace,
++            ply,
++        }) = self.pending.pop_front()
++        {
++            let mut game = if let Some(game) = grace {
++                *game
++            } else {
++                let setup =
++                    sfen::parse_extended_sfen(&text, rules.moves).map_err(io::Error::other)?;
++                Game::from_position(rules, setup.restore_position().map_err(io::Error::other)?)
++            };
++            let attacking = game.position().side_to_move() == attacker;
++            let mut checks = CheckContext::default();
++            let mut child = (!attacking).then(|| game.position().clone());
++            let mut selected = false;
++            for mv in game.legal_moves() {
++                let position = game.position();
++                if attacking
++                    && !captures_last_royal(position, mv)
++                    && !checks.gives_check(position, &generator, mv)
++                {
++                    continue;
++                }
++                if let Err(reason) = work.visit(ply + 1) {
++                    return Ok(Some(reason));
++                }
++                if let Some(child) = &mut child {
++                    let undo = child.make_move_unchecked(mv, rules.moves);
++                    let disproved = table.lookup(search_key(child)).is_some_and(|record| {
++                        record.height.is_some() && record.numbers.claim() == Some(Claim::Disproof)
++                    });
++                    child.unmake_move(undo);
++                    if !disproved {
++                        continue;
++                    }
++                    writeln!(output, "{text}\t{}", usi::text_generated(position, mv))?;
++                    self.replies += 1;
++                    selected = true;
++                }
++                let (status, undo) = game.play_with_undo(mv).map_err(io::Error::other)?;
++                if status == GameStatus::Ongoing {
++                    self.enqueue(&game, ply + 1)?;
++                }
++                game.unplay(undo);
++                if selected {
++                    break;
++                }
++            }
++            self.missing += u64::from(!attacking && !selected);
++        }
++        Ok(None)
++    }
++}
++
++impl Dfpn<'_> {
++    pub(super) fn dump_replies(
++        &self,
++        game: &Game,
++        work: &mut Work<'_, '_, '_>,
++        path: &Path,
++    ) -> io::Result<()> {
++        let mut output = BufWriter::new(std::fs::File::create(path)?);
++        let mut walk = ReplyWalk::default();
++        let before = work.stats.visits;
++        let stopped = walk.run(game, self.table, work, &mut output)?;
++        writeln!(
++            output,
++            "# replies={} missing={} visits={} stop={stopped:?}",
++            walk.replies,
++            walk.missing,
++            work.stats.visits - before,
++        )?;
++        output.flush()
++    }
++}
++
+ impl Advice for Dfpn<'_> {
+     fn lookup(
+         &mut self,
+diff --git a/crates/minase/src/search/mate/error.rs b/crates/minase/src/search/mate/error.rs
+index 247ad974..de265fa5 100644
+--- a/crates/minase/src/search/mate/error.rs
++++ b/crates/minase/src/search/mate/error.rs
+@@ -49,6 +49,8 @@ pub enum MateSolveError {
+     },
+     /// The side to move has no legal move under the rules and history of this game.
+     NoLegalMoves,
++    #[doc(hidden)]
++    ReplyDumpFailed,
+ }
+ 
+ /// Describes the failed precondition for a human reader.
+@@ -70,6 +72,7 @@ impl fmt::Display for MateSolveError {
+             Self::NoLegalMoves => {
+                 formatter.write_str("mate search requires a legal attacking move")
+             }
++            Self::ReplyDumpFailed => formatter.write_str("the diagnostic mate reply dump failed"),
+         }
+     }
+ }
+diff --git a/crates/minase/src/search/mate/mod.rs b/crates/minase/src/search/mate/mod.rs
+index 49f02102..68df7daa 100644
+--- a/crates/minase/src/search/mate/mod.rs
++++ b/crates/minase/src/search/mate/mod.rs
+@@ -827,6 +827,20 @@ impl MateSolver {
+                         ),
+                         Claim::Disproof => MateCoreStatus::NoMate,
+                     };
++                    if claim == Claim::Disproof
++                        && goal == MateGoal::Any
++                        && let Some(path) = std::env::var_os("MSS_REPLY_DUMP")
++                    {
++                        adviser
++                            .dump_replies(game, &mut work, std::path::Path::new(&path))
++                            .map_err(|error| {
++                                eprintln!("mate reply dump: {error}");
++                                MateSolveError::ReplyDumpFailed
++                            })?;
++                        // Leave the full check to the independent verifier. Still
++                        // record whether the product verifier finishes in a short probe.
++                        work.limit = work.limit.min(work.stats.visits + 2_000);
++                    }
+                     let verification = verify(
+                         &mut self.reuse,
+                         VerifyRequest {
+diff --git a/crates/minase/src/search/mate/tt.rs b/crates/minase/src/search/mate/tt.rs
+index e396b449..1b3d29cb 100644
+--- a/crates/minase/src/search/mate/tt.rs
++++ b/crates/minase/src/search/mate/tt.rs
+@@ -166,6 +166,7 @@ pub(super) struct Table {
+     ways: usize,
+     set_mask: usize,
+     generation: u8,
++    pub(super) force_resolve: bool,
+ }
+ 
+ impl Table {
+@@ -182,6 +183,7 @@ impl Table {
+             ways,
+             set_mask: count / ways - 1,
+             generation: 0,
++            force_resolve: std::env::var_os("MSS_FORCE_RESOLVE").is_some_and(|value| value == "1"),
+         })
+     }
+ 

@@ -1,0 +1,40 @@
+{
+ "selected_problems": 121,
+ "measured_problems": 121,
+ "without_complete_run": {},
+ "proved_shortest": 20,
+ "generation_plus_verification_seconds": 5729.768409826,
+ "same_shortest_comparison": {
+  "problems": 20,
+  "trial_visits": 13672342,
+  "trial_seconds": 15.930008405999999,
+  "baseline_visits": 1309622,
+  "baseline_seconds": 7.274356
+ },
+ "branches": 9650,
+ "verified": 9063,
+ "finite": 5315,
+ "finite_reached_deadline": 4010,
+ "graph_win": 5,
+ "graph_win_outcomes": {
+  "attacker_wins_in_graph": 4,
+  "visit_limit": 1
+ },
+ "bounded_win": 0,
+ "unresolved_reasons": {
+  "attacker_win_within_claim": 278,
+  "vertex_limit": 270,
+  "visit_limit": 28,
+  "missing_reply": 7,
+  "attacker_wins_in_graph": 4
+ },
+ "peak_rss_kib": 1625936,
+ "remaining_problems": 101,
+ "remaining_branch_reasons": {
+  "attacker_win_within_claim": 278,
+  "vertex_limit": 270,
+  "visit_limit": 28,
+  "missing_reply": 7,
+  "attacker_wins_in_graph": 4
+ }
+}
