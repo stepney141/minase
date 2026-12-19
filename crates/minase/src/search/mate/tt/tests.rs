@@ -113,25 +113,28 @@ fn zero_height_and_zero_remaining_are_distinct_from_missing_or_unconditional_bou
 
 #[test]
 fn partial_bounds_preserve_shared_work_for_the_gap() {
-    let mut table = current_table(4);
     let proof = Record::solved(Claim::Proof, 5);
-    let disproof = Record::solved(Claim::Disproof, 2);
+    for (lower, unresolved) in [(2, 3), (3, 4)] {
+        let mut table = current_table(4);
+        let disproof = Record::solved(Claim::Disproof, lower);
 
-    assert!(!table.store_bounded(KEY, 7, ESTIMATE, false));
-    assert!(!table.store_bounded(KEY, 7, proof, false));
-    assert!(!table.store_bounded(KEY, 2, disproof, true));
+        assert!(!table.store_bounded(KEY, 7, ESTIMATE, false));
+        assert!(!table.store_bounded(KEY, 7, proof, false));
+        assert!(!table.store_bounded(KEY, lower, disproof, true));
 
-    assert_eq!(table.lookup_bounded(KEY, 5), Some((proof, false)));
-    assert_eq!(table.lookup_bounded(KEY, 2), Some((disproof, true)));
-    assert_eq!(table.lookup_bounded(KEY, 3), Some((ESTIMATE, false)));
+        assert_eq!(table.lookup_bounded(KEY, 5), Some((proof, false)));
+        assert_eq!(table.lookup_bounded(KEY, lower), Some((disproof, true)));
+        assert_eq!(
+            table.lookup_bounded(KEY, unresolved),
+            Some((ESTIMATE, false))
+        );
+    }
 }
 
-#[test]
-fn adjacent_bounds_free_shared_work_without_evicting_another_estimate() {
+fn assert_bound_frees_shared_work(finish_bounds: impl FnOnce(&mut Table) -> bool) {
     let mut table = current_table(4);
     let [other_work, other_bound, new] = [1, 2, 3].map(|i| KEY ^ (i << 22));
     let proof = Record::solved(Claim::Proof, 5);
-    let disproof = Record::solved(Claim::Disproof, 4);
 
     // Fill one set, with the unrelated work in the first replacement slot.
     assert!(!table.store_bounded(other_work, 1, ESTIMATE, false));
@@ -139,7 +142,7 @@ fn adjacent_bounds_free_shared_work_without_evicting_another_estimate() {
     assert!(!table.store_bounded(KEY, 5, proof, false));
     assert!(!table.store_bounded(other_bound, 5, proof, false));
 
-    assert!(!table.store_bounded(KEY, 4, disproof, true));
+    assert!(!finish_bounds(&mut table));
     assert!(!table.store_bounded(new, 5, proof, false));
 
     assert_eq!(table.lookup_bounded(new, 5), Some((proof, false)));
@@ -147,14 +150,33 @@ fn adjacent_bounds_free_shared_work_without_evicting_another_estimate() {
 }
 
 #[test]
+fn adjacent_bounds_free_shared_work_without_evicting_another_estimate() {
+    assert_bound_frees_shared_work(|table| {
+        table.store_bounded(KEY, 4, Record::solved(Claim::Disproof, 4), true)
+    });
+}
+
+#[test]
+fn an_unconditional_disproof_frees_shared_work_without_evicting_another_estimate() {
+    assert_bound_frees_shared_work(|table| table.store(KEY, Record::solved(Claim::Disproof, 4)));
+}
+
+#[test]
+fn an_unbounded_proof_frees_shared_work_without_evicting_another_estimate() {
+    // Without a lower bound, the finite depths below four remain unresolved.
+    assert_bound_frees_shared_work(|table| table.store(KEY, Record::solved(Claim::Proof, 4)));
+}
+
+#[test]
 fn a_disproof_at_the_maximum_ply_limit_is_still_a_finite_bound() {
     let mut table = current_table(4);
     let disproof = Record::solved(Claim::Disproof, FINITE_MAX);
 
+    assert!(!table.store(KEY, ESTIMATE));
     assert!(!table.store_bounded(KEY, 8_192, disproof, true));
 
     assert_eq!(table.lookup_bounded(KEY, 8_192), Some((disproof, true)));
-    assert_eq!(table.lookup(KEY), None);
+    assert_eq!(table.lookup(KEY), Some(ESTIMATE));
 }
 
 #[test]

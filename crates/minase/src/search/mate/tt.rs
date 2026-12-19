@@ -302,6 +302,9 @@ impl Table {
             let solved = set[index];
             // The first uncovered ply is the encoded lower bound, and the first
             // proved ply is the encoded proof minus one. Equal endpoints leave no gap.
+            // An unbounded search makes only unbounded queries in its generation, so
+            // its proof supersedes work even when some finite depths remain unresolved.
+            // The caller advances the generation before switching to bounded queries.
             if solved.field() == UNLIMITED
                 || solved.proof == solved.field() + 1
                 || (remaining == UNLIMITED && solved.proof != 0)

@@ -884,7 +884,11 @@ fn article_21_3_a_mate_leaf_discards_its_replies_but_keeps_the_parents_children(
     )
     .unwrap();
     assert!(tree.children.iter().any(|child| child.mv == check));
-    let parent_len = tree.children.len();
+    let parent_children: Vec<_> = tree
+        .children
+        .iter()
+        .map(|child| (child.mv, child.value))
+        .collect();
 
     // The queen covers 1b and the rook covers 2a and 2b. The king can
     // move to those squares, but none of its replies avoids capture.
@@ -909,7 +913,10 @@ fn article_21_3_a_mate_leaf_discards_its_replies_but_keeps_the_parents_children(
     };
     assert_eq!(leaf.claim(), Some(Claim::Proof));
     assert_eq!(leaf.value.height, Some(0));
-    assert_eq!(tree.children.len(), parent_len);
+    assert_eq!(tree.children.len(), parent_children.len());
+    for (index, (child, expected)) in tree.children.iter().zip(parent_children).enumerate() {
+        assert_eq!((child.mv, child.value), expected, "parent child {index}");
+    }
 }
 
 #[test]
