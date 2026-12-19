@@ -800,7 +800,7 @@ impl<'a> Dfpn<'a> {
 impl Advice for Dfpn<'_> {
     fn lookup(
         &mut self,
-        position: &Position,
+        position: &mut Position,
         mv: Move,
         remaining_after_move: u32,
     ) -> Option<(Claim, u32)> {
@@ -808,9 +808,9 @@ impl Advice for Dfpn<'_> {
         if defending && captures_last_royal(position, mv) {
             return Some((Claim::Disproof, 0));
         }
-        let mut child = position.clone();
-        child.make_move_unchecked(mv, self.move_rules);
-        let key = search_key(&child);
+        let undo = position.make_move_unchecked(mv, self.move_rules);
+        let key = search_key(position);
+        position.unmake_move(undo);
         let record = if self.bounded {
             self.table.lookup_bounded(key, remaining_after_move)?.0
         } else {

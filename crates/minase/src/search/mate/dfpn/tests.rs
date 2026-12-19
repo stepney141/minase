@@ -15,6 +15,37 @@ use super::*;
 use crate::search::mate::{MateStats, ZeroClock};
 
 #[test]
+fn article_12_4_advice_restores_both_captures_before_probing_a_sibling() {
+    let rules = Rules::from_codes(&parse_rule_set("L0,P0,R1,E1,E2").unwrap()).unwrap();
+    let position = parse_extended_sfen(
+        "10k1/12/12/6p5/7p4/6N5/12/12/12/12/12/K11 b - 1",
+        rules.moves,
+    )
+    .unwrap()
+    .restore_position()
+    .unwrap();
+    let game = Game::from_position(rules, position);
+    let double_capture = usi::parse(game.position(), "6f5e6d").unwrap();
+    let quiet = usi::parse(game.position(), "6f6e").unwrap();
+    let mut child = game.clone();
+    child.play(double_capture).unwrap();
+    let key = search_key(child.position());
+
+    let mut table = Table::new(1).unwrap();
+    table.advance();
+    assert!(!table.store(key, Record::solved(Claim::Proof, 5)));
+    let mut advice = Dfpn::new(&mut table, Color::Black, rules.moves);
+    let mut scratch = game.position().clone();
+    assert_eq!(
+        advice.lookup(&mut scratch, double_capture, 7),
+        Some((Claim::Proof, 5))
+    );
+    assert_eq!(&scratch, game.position());
+    assert_eq!(advice.lookup(&mut scratch, quiet, 7), None);
+    assert_eq!(&scratch, game.position());
+}
+
+#[test]
 fn path_table_preserves_each_key_until_its_last_occurrence_is_popped() {
     let mut path = PathTable::default();
     path.reset(&[], &[11, 22, 11, 22]);
@@ -944,7 +975,7 @@ fn article_21_3_defender_query_root_does_not_use_or_replace_a_cached_mate_leaf()
     assert_eq!(leaf.claim(), Some(Claim::Proof));
     assert_eq!(leaf.value.height, Some(0));
     assert_eq!(
-        search.lookup(game.position(), checking, 0),
+        search.lookup(&mut game.position().clone(), checking, 0),
         Some((Claim::Proof, 0))
     );
 
@@ -1282,19 +1313,20 @@ fn cutoff_disproof_read_from_a_child_stays_bounded_when_saved_at_its_parent() {
     table.advance();
     assert!(!table.store(child_key, Record::solved(Claim::Proof, 1)));
     let mut search = Dfpn::new(&mut table, Color::Black, game.rules().moves);
+    let mut scratch = game.position().clone();
     assert_eq!(
-        search.lookup(game.position(), escape, 2),
+        search.lookup(&mut scratch, escape, 2),
         Some((Claim::Proof, 1))
     );
     search.enter_bounded();
-    assert_eq!(search.lookup(game.position(), escape, 2), None);
+    assert_eq!(search.lookup(&mut scratch, escape, 2), None);
     let disproof = Record::solved(Claim::Disproof, 2);
     assert!(!search.table.store_bounded(child_key, 2, disproof, true));
     assert_eq!(
-        search.lookup(game.position(), escape, 2),
+        search.lookup(&mut scratch, escape, 2),
         Some((Claim::Disproof, 2))
     );
-    assert_eq!(search.lookup(game.position(), escape, 3), None);
+    assert_eq!(search.lookup(&mut scratch, escape, 3), None);
     search.enter_bounded(); // A later bounded query does not start a fresh generation.
     let stop = AtomicBool::new(false);
     let mut ledger = work(&stop);
@@ -1572,11 +1604,11 @@ fn cached_and_royal_capture_heights_propagate_to_advice_and_search() {
     let defending = capture_game(DEFENDER_CAPTURE);
     let capture = usi::parse(defending.position(), "12l12a").unwrap();
     assert_eq!(
-        dfpn.lookup(defending.position(), capture, 0),
+        dfpn.lookup(&mut defending.position().clone(), capture, 0),
         Some((Claim::Disproof, 0))
     );
     assert_eq!(
-        dfpn.lookup(root.position(), checking, 0),
+        dfpn.lookup(&mut root.position().clone(), checking, 0),
         Some((Claim::Proof, 4))
     );
     for (game, ply, height) in [(&child, 1, 4), (&root, 0, 5)] {

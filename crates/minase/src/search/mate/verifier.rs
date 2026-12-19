@@ -139,9 +139,10 @@ pub(super) struct Research<'a> {
 
 pub(super) trait Advice {
     // Missing and unresolved entries both return None and get the same treatment.
+    // Restore the scratch position before returning so it can serve the next sibling.
     fn lookup(
         &mut self,
-        position: &Position,
+        position: &mut Position,
         mv: Move,
         remaining_after_move: u32,
     ) -> Option<(Claim, u32)>;
@@ -458,15 +459,14 @@ impl Frame {
 
             // Capture priority preserves the generation order among non-captures.
             // A royal capture refutes the bounded disproof, so no line is returned from that branch.
+            let mut position = position.clone();
             self.selected_line_move = self
                 .candidates
                 .iter()
-                .filter_map(
-                    |candidate| match advice.lookup(position, candidate.mv, remaining) {
-                        Some((Claim::Proof, height)) => Some((candidate.mv, height)),
-                        _ => None,
-                    },
-                )
+                .filter_map(|candidate| {
+                    let (claim, height) = advice.lookup(&mut position, candidate.mv, remaining)?;
+                    (claim == Claim::Proof).then_some((candidate.mv, height))
+                })
                 .min_by_key(|&(_, height)| height)
                 .map(|(mv, _)| mv)
                 .or_else(|| {
@@ -590,12 +590,13 @@ impl Frame {
             match self.stage {
                 Stage::Capture if !self.candidates[self.cursor].capture => {
                     let rest = &mut self.candidates[self.cursor..];
+                    let mut position = game.position().clone();
                     for candidate in rest.iter_mut() {
                         if work.interruption().is_some() {
                             break;
                         }
                         candidate.height = advice
-                            .lookup(game.position(), candidate.mv, tree.max_ply - (ply + 1))
+                            .lookup(&mut position, candidate.mv, tree.max_ply - (ply + 1))
                             .filter(|&(claim, _)| claim == tree.claim.advice_claim())
                             .map(|(_, height)| height);
                     }

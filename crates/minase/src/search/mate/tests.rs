@@ -11,7 +11,7 @@ use crate::search::alphabeta::royal::{
 struct NoAdvice;
 
 impl Advice for NoAdvice {
-    fn lookup(&mut self, _: &minase_core::Position, _: Move, _: u32) -> Option<(Claim, u32)> {
+    fn lookup(&mut self, _: &mut minase_core::Position, _: Move, _: u32) -> Option<(Claim, u32)> {
         None
     }
 
@@ -566,13 +566,13 @@ struct RestoreAdvice<'a> {
 impl Advice for RestoreAdvice<'_> {
     fn lookup(
         &mut self,
-        position: &minase_core::Position,
+        position: &mut minase_core::Position,
         mv: Move,
         remaining_after_move: u32,
     ) -> Option<(Claim, u32)> {
         self.attack_marker
             .filter(|&(game, marker, height)| {
-                position == game.position() && mv == marker && height <= remaining_after_move
+                &*position == game.position() && mv == marker && height <= remaining_after_move
             })
             .map(|(_, _, height)| (Claim::Proof, height))
     }

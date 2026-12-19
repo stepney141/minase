@@ -376,7 +376,10 @@ fn article_20_and_21_collision_research_preserves_the_attacker_and_verifies_both
         assert_eq!(report.claim(), Some(claim));
         if claim == Claim::Proof {
             let checking = report.first_move.unwrap();
-            assert_eq!(adviser.lookup(game.position(), checking, 2), None);
+            assert_eq!(
+                adviser.lookup(&mut game.position().clone(), checking, 2),
+                None
+            );
             let mut child = game.clone();
             assert_eq!(child.play(checking), Ok(GameStatus::Ongoing));
             assert_eq!(child.position().royal_pieces(BLACK).popcount(), 2);
