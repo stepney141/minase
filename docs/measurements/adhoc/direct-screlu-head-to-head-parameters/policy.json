@@ -1,0 +1,132 @@
+{
+  "created_utc": "2026-12-17 06:44:47 UTC",
+  "purpose": "Test direct effects of switching one parameter group against the unchanged baseline on the identical weights and binary. For C the reference is C15 with v2.6.0 values. For G the reference is G0 with the third-generation values. All ten comparisons use the same executable with USI tuning options on both sides. No change to weights or the 17 clock parameters. The full switches provide checks of the previously observed clocked asymmetry.",
+  "context": "This is a separate diagnostic. Earlier time-control trials and some of the games against J informed the question. Test all four individual groups and the full switch for both networks, on 200 new paired openings. No screening or parameter selection on the J scores. This is not a test of a new SPSA optimization for C. The two direct opponents are different, each kept identical to its own baseline.",
+  "primary": "For both C and G estimate the candidate score minus 0.5 for the four one-group switches and changing all groups. Average the two color scores within an opening. Use only openings with all 20 games complete for cross-comparison. Report simultaneous 95% normal intervals with sample standard deviations over independent paired openings and a Bonferroni correction across ten results, and raw single-comparison Elo estimates under the usual separate exclusion convention.",
+  "sensitivity": "Use every uncensored game and give sharp bounds over all 400 games with each cutoff allowed to score 0 or 1. Also describe mean reported depths and activity. A possible improvement at fixed nodes still requires independent time-control validation before changing the engine. No early stopping based on results.",
+  "performance": "Reserve compute.slice. Change core allocations or parallelism between runs as resources free up. Never change rules, openings, termination or search limits. Record actual concurrency and identity per run. No time or throughput claim. Keep all 200 pairs. Count cutoffs, stop on a protocol error, time loss or illegal move.",
+  "seed": 6813360000000,
+  "rules": "lishogi",
+  "runner": "3.4.0",
+  "runner_sha256": "84647d24cf215c67d4213d7be47c5191b48c8b568d056c7d1cdfd9696cc8effb",
+  "commit": "e057548780ba86738fd1c25bcd67ab24b49b7430",
+  "max_ply": 4096,
+  "threads": 1,
+  "nodes": 20000,
+  "openings": 200,
+  "hash_mb": 256,
+  "tuning": "6ab70613af14b19616b0e7e33afb71d9fc096f1b0a2898dc9e7bcf16cdd2c7e7",
+  "groups": [
+    "late move reductions",
+    "pruning and root",
+    "history and corrections",
+    "quiescence"
+  ],
+  "converted_sha256": {
+    "c": "d7a1edb63e8acab062eb24cc52fb137a610ffc8a94243c7a75f42c89e13f5451",
+    "g": "415020879b9086772acb168397dfa406a1432350c151f87b635b3f271153d1a9"
+  },
+  "new_runs": [
+    "pxc1",
+    "pxg1",
+    "pxc2",
+    "pxg2",
+    "pxc4",
+    "pxg4",
+    "pxc8",
+    "pxg8",
+    "pxc15",
+    "pxg15"
+  ],
+  "labels": {
+    "pxc1": [
+      "c",
+      "c"
+    ],
+    "pxg1": [
+      "g",
+      "g"
+    ],
+    "pxc2": [
+      "c",
+      "c"
+    ],
+    "pxg2": [
+      "g",
+      "g"
+    ],
+    "pxc4": [
+      "c",
+      "c"
+    ],
+    "pxg4": [
+      "g",
+      "g"
+    ],
+    "pxc8": [
+      "c",
+      "c"
+    ],
+    "pxg8": [
+      "g",
+      "g"
+    ],
+    "pxc15": [
+      "c",
+      "c"
+    ],
+    "pxg15": [
+      "g",
+      "g"
+    ]
+  },
+  "folders": {
+    "pxc1": "direct-screlu-switch-lmr-on-corrected-nodes20000",
+    "pxg1": "direct-screlu-switch-lmr-on-gen3-nodes20000",
+    "pxc2": "direct-screlu-switch-pruning-on-corrected-nodes20000",
+    "pxg2": "direct-screlu-switch-pruning-on-gen3-nodes20000",
+    "pxc4": "direct-screlu-switch-history-on-corrected-nodes20000",
+    "pxg4": "direct-screlu-switch-history-on-gen3-nodes20000",
+    "pxc8": "direct-screlu-switch-quiescence-on-corrected-nodes20000",
+    "pxg8": "direct-screlu-switch-quiescence-on-gen3-nodes20000",
+    "pxc15": "direct-screlu-switch-all-on-corrected-nodes20000",
+    "pxg15": "direct-screlu-switch-all-on-gen3-nodes20000"
+  },
+  "mask": {
+    "pxc1": 14,
+    "pxg1": 1,
+    "pxc2": 13,
+    "pxg2": 2,
+    "pxc4": 11,
+    "pxg4": 4,
+    "pxc8": 7,
+    "pxg8": 8,
+    "pxc15": 0,
+    "pxg15": 15
+  },
+  "reference": {
+    "pxc1": 15,
+    "pxg1": 0,
+    "pxc2": 15,
+    "pxg2": 0,
+    "pxc4": 15,
+    "pxg4": 0,
+    "pxc8": 15,
+    "pxg8": 0,
+    "pxc15": 15,
+    "pxg15": 0
+  },
+  "switched": {
+    "pxc1": 1,
+    "pxg1": 1,
+    "pxc2": 2,
+    "pxg2": 2,
+    "pxc4": 4,
+    "pxg4": 4,
+    "pxc8": 8,
+    "pxg8": 8,
+    "pxc15": 15,
+    "pxg15": 15
+  },
+  "existing": "pxc1"
+}

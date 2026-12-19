@@ -1,0 +1,22 @@
+{
+  "when": "2026-12-15T05:05:45Z",
+  "source": [
+    "direct-screlu-combined-vs-v350-stc",
+    "direct-screlu-combined-vs-v350-ltc",
+    "direct-screlu-combined-vs-v350-jcsa-stc",
+    "direct-screlu-combined-vs-v350-jcsa-ltc"
+  ],
+  "cases_sha256": "c760cb7d4b2e2fcae87de9e35ba0f3e6bc9b00771be0aaf153ac6114985f88d7",
+  "engine": "9275575114332847564f57fbd2fe643dfe6b61b5",
+  "net": "d7a1edb63e8acab062eb24cc52fb137a610ffc8a94243c7a75f42c89e13f5451",
+  "setup": "Select all 117 observed losses of an unmoved original bishop to a vertical mover in the improved side of the four fixed v3.5.0 matches. Select only if material after the next reply is lower than before the move that allowed the capture and at least one move of that bishop prevented immediate capture or defeat on the next turn. 114 immediate recaptures, 3 other replies. This exploratory study was motivated by the observed pattern. No selection by game result.",
+  "choice": "Enumerate every safe move of that bishop, including promotions, at the improved side's turn before the loss. Preserve the entire game history. Apply each initial move, then ask the same improved engine to search the opponent's turn to 80000 nodes from a new process. Pick the lowest opponent score (mate ranked before centipawns for the winning side, faster win preferred, slower defeat preferred), breaking ties by USI string ascending. If the initial move ends the game, value it as an immediate mate or a draw for selection. Compare against the actual move at that turn. Also re-search the parent unrestricted at 1000000 nodes to classify the engine choice, and independently re-evaluate the two children at 320000 nodes. Do not exclude cases based on any search results.",
+  "play": "Start both continuations from the same position history, with a fresh pair of the improved engines, all original rules, one thread, 32 MiB, no resign or ponder, 20000 nodes per turn. Alternate order by index starting with the recorded move. Do not force the enemy to play the recorded capture again. Check the entire sequence by referee. Count whether the bishop is actually lost to a vertical mover immediately along the recorded branch. Include any depth-zero move returned at the node limit only if legal. Repeat at 80000 nodes on the same positions as a sensitivity analysis.",
+  "nodes": [
+    20000,
+    80000
+  ],
+  "hash": 32,
+  "cutoff": 4096,
+  "estimator": "Equal weight per observed case. Score for the improved side, safe bishop move minus recorded move, 1 / 0.5 / 0 for win / draw / loss. An unresolved 4096-ply cutoff gets 0.5; report worst/best alternatives. Bootstrap by (opening seed family, pair number) jointly over both rules and colors, 10000 replicates, NumPy generator seed 1. Report separately by rules and whether the bishop was under attack. No interim selection or pooling across budgets. This is a conditional branch comparison biased by selecting observed losses. It cannot establish a benefit of changing the evaluation function."
+}

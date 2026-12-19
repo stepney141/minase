@@ -5,7 +5,7 @@
 [![crates.io: minase-core](https://img.shields.io/crates/v/minase-core?label=minase-core)](https://crates.io/crates/minase-core)
 
 Minase is a legal-move generation library and playing engine for chu shogi, written in Rust.
-It follows the rules of [Japan Chu Shogi Association](https://www.chushogi-renmei.com/) by default, and the local rules used by lishogi, [HaChu](https://salsa.debian.org/debian/hachu), and other sources can be selected through rule codes.
+It supports the rules of the [Japan Chu Shogi Association](https://www.chushogi-renmei.com/), the online playing site lishogi, and engines such as [HaChu](https://salsa.debian.org/debian/hachu).
 The supported rules and their sources are documented in [chu-shogi.md](docs/rules/chu-shogi.md) (Japanese).
 
 ## Name
@@ -104,25 +104,32 @@ The engine binary is written to `target/release/minase`.
 
 ### Running the engine
 
-`--protocol` is required and selects USI or CECP.
+Start Minase with `--protocol` to select the Universal Shogi Interface (USI) or the Chess Engine Communication Protocol (CECP).
 
 ```bash
 ./target/release/minase --protocol usi
 ./target/release/minase --protocol cecp
 ```
 
-The rule set is given after startup, and the engine has no default rule set.
-A USI client sets the option `RuleSet` before `isready`.
+With the default alpha-beta search, you must supply both a rule set (`RuleSet`) and a local evaluation network (`EvalFile`).
+Download a compatible [published network](https://huggingface.co/stepney141/minase-nets) or consult the [network guide](docs/guides/evaluation-nnue.md#探索の測定に使う標準のネット) (Japanese) for the network used in search benchmarks.
+Replace `/path/to/network.nnue` in the examples with the absolute path to the file. Minase identifies the format from the file contents, so a converted `.bin` network also works.
+
+In a USI session, send `usi`, wait for `usiok`, then set both options before `isready`.
 
 ```text
 usi
 setoption name RuleSet value JCSA
+setoption name EvalFile value /path/to/network.nnue
 isready
 ```
 
-A CECP client sends `option RuleSet=<rules>` before `new`.
-XBoard does so when it is started with `-firstOptions "RuleSet=JCSA"`.
-If `isready` (USI) or `new` (CECP) arrives before a rule set, the engine reports the error and exits with status 1.
+In response to `isready`, Minase prints the file's SHA-256 digest on the `info string network_sha256` line, then sends `readyok`.
+
+A CECP client sends `option RuleSet=JCSA` and `option EvalFile=/path/to/network.nnue` before `new`.
+In XBoard, use `-firstOptions "RuleSet=JCSA,EvalFile=/path/to/network.nnue"` for the first engine.
+
+In both protocols, Minase reports an error and exits if either setting is missing or the network cannot be loaded.
 
 `RuleSet` accepts one of the following.
 
@@ -205,11 +212,16 @@ Diagnostics of the engine itself are USI commands of the running engine, not sub
 | `nn-eval out <path>`, `nn-fixture out <path>` | Write the network's outputs on fixed positions, and the fixed positions themselves |
 | `d`, `eval`, `tt` | Show the position, the evaluation, and transposition-table entries |
 
+This example runs a depth-5 benchmark with the same network used for play.
+
 ```bash
-printf 'bench depth 5\nquit\n' | ./target/release/minase --protocol usi
+net=/path/to/network.nnue
+printf 'usi\nsetoption name RuleSet value JCSA\nsetoption name EvalFile value %s\nisready\nbench depth 5\nquit\n' "$net" \
+  | ./target/release/minase --protocol usi
 ```
 
-Each output line starts with `info string`, and a successful run ends with `info string end`.
+After `readyok`, Minase prefixes each benchmark line with `info string`.
+The line `info string end` indicates that the benchmark completed successfully.
 The commands are described in [docs/guides/usi-commands.md](docs/guides/usi-commands.md) and [docs/guides/usi-extensions.md](docs/guides/usi-extensions.md) (Japanese).
 
 ## License

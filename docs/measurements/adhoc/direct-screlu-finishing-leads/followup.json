@@ -1,0 +1,5 @@
+{
+  "created": "2026-12-15 11:42:36 UTC",
+  "reason": "Post hoc. We saw +4.60 percentage points with both changes versus release at the 391 public leads, near zero individually. Difference in effects at 20k is exploratory. Median paired length in joint wins rose by 8. We have not seen aggregates of the main 80k games.",
+  "design": "For all 391 at 20k estimate (both − weights) − (coefficients − release). Group by original opening as before. Check against both possible assignments of each cutoff, report by rules. Compare how often a win is achieved within 100, 300 and 600 plies of the branch point (unconditional; score wins=1, everything else=0), then final outcomes incl termination causes. On the same 391 at 80k evaluate win frequencies at the identical times. Also compare the change in score advantage with more nodes. No cuts, no new games and no adoption criterion. Use 10000 bootstrap replicates with seed 1, before rounding. No correction for multiple measures."
+}

@@ -1,0 +1,49 @@
+{
+  "commit": "e057548780ba86738fd1c25bcd67ab24b49b7430",
+  "runner": "3.4.0",
+  "runner_sha256": "84647d24cf215c67d4213d7be47c5191b48c8b568d056c7d1cdfd9696cc8effb",
+  "binary": "7c96519496e3dcb0e87c269a28eed76d7557aac361a9f237085c9eae6373f24d",
+  "nodes": 20000,
+  "rules": "lishogi",
+  "threads": 1,
+  "hash_mb": 256,
+  "openings": 200,
+  "max_ply": 4096,
+  "ponder": false,
+  "sensitivity": {
+    "different_search": []
+  },
+  "seed": 6813004000000,
+  "existing": "gc3",
+  "labels": {
+    "gc3": [
+      "c",
+      "g"
+    ],
+    "gjgg": [
+      "gm11",
+      "g"
+    ],
+    "gjcg": [
+      "c",
+      "gm11"
+    ]
+  },
+  "folders": {
+    "gc3": "direct-screlu-corrected-vs-gen3-nodes20000",
+    "gjgg": "gen3-output-minus11-vs-gen3-nodes20000",
+    "gjcg": "gen3-corrected-vs-output-minus11-nodes20000"
+  },
+  "converted_sha256": {
+    "g": "415020879b9086772acb168397dfa406a1432350c151f87b635b3f271153d1a9",
+    "c": "d7a1edb63e8acab062eb24cc52fb137a610ffc8a94243c7a75f42c89e13f5451",
+    "gm11": "6e5d11c5ffe71e65e4a88c5c873a68823156a8fabd6d792779a9012d2fa295d0"
+  },
+  "new_runs": [
+    "gjgg",
+    "gjcg"
+  ],
+  "comparisons": [
+    "gc3-gjcg"
+  ]
+}

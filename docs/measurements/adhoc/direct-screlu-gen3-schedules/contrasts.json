@@ -1,0 +1,72 @@
+{
+  "created_utc": "2026-12-17 15:09:15 UTC",
+  "source": "b2cee3915a25b407615cdfe78362cd44e053bfb73ed6fe118d7ec85034e3d091",
+  "note": "Before the first training run. The eight primary contrasts are unchanged. Add a separate exploratory comparison at two epochs (38260 updates), plus the effects of both recipes against C to measure how much of the gap they can account for. Distinct question from direct head-to-head. Use the same opening seed, search and cutoffs. Evaluate a pair of recipes for each training seed. The patience choice at block 8 is right-censored if the earlier stop was not reached.",
+  "eligibility": "Report the ratio to the running minimum at every tested checkpoint, excluding initialization. No contest using a checkpoint outside the 1.02 bound. Require the same held-out indices and exact inputs. For a failed final, keep outcomes of earlier allowed checkpoints as distinct diagnostics. Do not replace the failed final. State explicitly which comparisons could not be performed. No further training. No result-dependent change to the allocation.",
+  "fixed": {
+    "g": "415020879b9086772acb168397dfa406a1432350c151f87b635b3f271153d1a9",
+    "c": "d7a1edb63e8acab062eb24cc52fb137a610ffc8a94243c7a75f42c89e13f5451"
+  },
+  "settings": {
+    "commit": "e057548780ba86738fd1c25bcd67ab24b49b7430",
+    "runner": "3.4.0",
+    "runner_sha256": "84647d24cf215c67d4213d7be47c5191b48c8b568d056c7d1cdfd9696cc8effb",
+    "binary": "7c96519496e3dcb0e87c269a28eed76d7557aac361a9f237085c9eae6373f24d",
+    "nodes": 20000,
+    "rules": "lishogi",
+    "threads": 1,
+    "hash_mb": 256,
+    "openings": 200,
+    "max_ply": 4096,
+    "seed": 6831000000000
+  },
+  "primary": {
+    "last": [
+      "fast.last",
+      "slow.last"
+    ],
+    "best": [
+      "fast.best",
+      "slow.best"
+    ],
+    "recipe": [
+      "fast.last",
+      "slow.patience"
+    ],
+    "fastpick": [
+      "fast.last",
+      "fast.best"
+    ],
+    "slowpick": [
+      "slow.last",
+      "slow.best"
+    ],
+    "fastearly": [
+      "fast.best",
+      "fast.patience"
+    ],
+    "slowearly": [
+      "slow.best",
+      "slow.patience"
+    ],
+    "repeat": [
+      "fast.last",
+      "g"
+    ]
+  },
+  "additional": {
+    "middle": [
+      "fast.middle",
+      "slow.middle"
+    ],
+    "fastc": [
+      "fast.last",
+      "c"
+    ],
+    "slowc": [
+      "slow.patience",
+      "c"
+    ]
+  },
+  "other": "For each of the three additional comparisons, and (fastc - slowc), give 95% intervals adjusted for 4 comparisons separately from the 8 primary comparisons. Same paired aggregation. Use full precision when differencing. For a pair of the identical weight files the expected effect in a paired contest with the same conditions is zero by symmetry, no games needed. Use only one run when different labels specify the exact same ordered matchup."
+}

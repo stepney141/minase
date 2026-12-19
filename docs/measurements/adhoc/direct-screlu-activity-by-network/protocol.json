@@ -1,0 +1,86 @@
+{
+  "created": "2026-12-15 06:23:34 UTC",
+  "source": {
+    "d24": {
+      "name": "direct-screlu-combined-vs-v350-stc",
+      "programs": [
+        "9275575114332847564f57fbd2fe643dfe6b61b5",
+        "6ba7768bb61be2efd4833bc8707cde1baa047abe"
+      ],
+      "weights": [
+        "d7a1edb63e8acab062eb24cc52fb137a610ffc8a94243c7a75f42c89e13f5451",
+        "415020879b9086772acb168397dfa406a1432350c151f87b635b3f271153d1a9"
+      ]
+    },
+    "d27": {
+      "name": "direct-screlu-combined-coefficients-fixed-stc",
+      "programs": [
+        "9275575114332847564f57fbd2fe643dfe6b61b5",
+        "c4dda0b3881d2a7209dc012a8327ee20cb7dd662"
+      ],
+      "weights": [
+        "d7a1edb63e8acab062eb24cc52fb137a610ffc8a94243c7a75f42c89e13f5451",
+        "d7a1edb63e8acab062eb24cc52fb137a610ffc8a94243c7a75f42c89e13f5451"
+      ]
+    },
+    "d28": {
+      "name": "direct-screlu-combined-coefficients-gen3-stc",
+      "programs": [
+        "9275575114332847564f57fbd2fe643dfe6b61b5",
+        "c4dda0b3881d2a7209dc012a8327ee20cb7dd662"
+      ],
+      "weights": [
+        "415020879b9086772acb168397dfa406a1432350c151f87b635b3f271153d1a9",
+        "415020879b9086772acb168397dfa406a1432350c151f87b635b3f271153d1a9"
+      ]
+    },
+    "d29": {
+      "name": "direct-screlu-combined-nets-fixed-stc",
+      "programs": [
+        "9275575114332847564f57fbd2fe643dfe6b61b5",
+        "9275575114332847564f57fbd2fe643dfe6b61b5"
+      ],
+      "weights": [
+        "d7a1edb63e8acab062eb24cc52fb137a610ffc8a94243c7a75f42c89e13f5451",
+        "415020879b9086772acb168397dfa406a1432350c151f87b635b3f271153d1a9"
+      ]
+    },
+    "d34": {
+      "name": "direct-screlu-baseline-nets-fixed-stc",
+      "programs": [
+        "c4dda0b3881d2a7209dc012a8327ee20cb7dd662",
+        "c4dda0b3881d2a7209dc012a8327ee20cb7dd662"
+      ],
+      "weights": [
+        "d7a1edb63e8acab062eb24cc52fb137a610ffc8a94243c7a75f42c89e13f5451",
+        "415020879b9086772acb168397dfa406a1432350c151f87b635b3f271153d1a9"
+      ]
+    }
+  },
+  "split": "The D24 results were known. D27, D28, D29 and D34 have not started. Use the exact same 200 sequences with both colors. Analyze both roles. Keep every game even when truncated for movement. No imputation after play ends.",
+  "primary": "Difference in probability of at least one initial unpromoted rook or bishop having no unattacked destination, enemy target or defended contested ally for twenty consecutive owner turns at plies 21-100. Compare the effect of changing network and parameters against the old Gen3 profile and the improved profile separately. No pooling, no estimation of mediation or adoption threshold.",
+  "control": "The old Gen3 baseline uses 6ba7768b in d24 and c4dda0b3 in d28 and d34. Ordinary node-limited search previously compared. Do not present distinct builds as identical under clocks, and do not attribute all differences to single settings. Relative to d24 first: same opponent profile, change the network at new parameters vs d28, or change parameters at corrected weights vs d34. Relative to d24 second: same improved opponent exactly. Change network at old parameters d27 or parameters at Gen3 weights d29.",
+  "contrasts": [
+    [
+      "d24",
+      "d28",
+      0
+    ],
+    [
+      "d24",
+      "d34",
+      0
+    ],
+    [
+      "d27",
+      "d24",
+      1
+    ],
+    [
+      "d29",
+      "d24",
+      1
+    ]
+  ],
+  "secondary": "Also report absence of geometric destinations at the same duration, rook and bishop separately, proportion of games in which a given initial kind ever moved, captured, or was lost before moving by ply 160 (continue after promotion), kirin at owner file 8 rank 1 on ply 40, and inactive kirin. Capture flags use at least one piece. Bootstrap pairs with replacement 10000 times, seed 1, share draws between contrasts. Validate all match identities and core metrics against previously used analysis functions."
+}

@@ -1,0 +1,20 @@
+{
+  "utc": "2026-12-15 10:59:23 UTC",
+  "preceding": [
+    [
+      "direct-screlu-combined-vs-v350-stc",
+      78,
+      1,
+      485
+    ],
+    [
+      "direct-screlu-combined-vs-v350-jcsa-stc",
+      186,
+      1,
+      243
+    ]
+  ],
+  "design": "After finding at least two losses involving a forced win in three in current short controls, and the additional diagnostic example. Before results of both long controls and both integrated versions. No adoption. All valid pairs from study.json. Count opportunities to detect the immediate danger right after each actual move scored strictly positive or exact mate, on both sides and regardless of final outcome. Skip ended positions. Count self-play mate_in_three verdicts win/nowin/two for each game and side, compare wins in games lost with independent all-reply probes. On detection, record whether last move left a royal en prise and whether another move could have avoided the short defeat. This is not a measurement of additional wins.",
+  "cost": "Accumulate elapsed nanoseconds only around the in-game three-ply proof test, per turn. Report start-to-end ratio over the recorded thinking times and distribution (median, 90%, 99%, max), separately for each command and then by time control. These figures are a workload estimate measured under load without synchronized clocks or repeated searches, not a speed or playing strength test. No per-move adoption or time-control change.",
+  "precision": "Use existing mate_in_three code through minase-core, not a limited search without history. Any positive-score forced losses that were not detected must be reported separately. Reproduce the diagnosed 596-ply control independently (not in the census)."
+}

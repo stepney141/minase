@@ -1,0 +1,94 @@
+{
+  "rules": "lishogi",
+  "runner": "3.4.0",
+  "runner_sha256": "84647d24cf215c67d4213d7be47c5191b48c8b568d056c7d1cdfd9696cc8effb",
+  "commit": "e057548780ba86738fd1c25bcd67ab24b49b7430",
+  "binary": "7c96519496e3dcb0e87c269a28eed76d7557aac361a9f237085c9eae6373f24d",
+  "max_ply": 4096,
+  "threads": 1,
+  "nodes": 20000,
+  "openings": 200,
+  "hash_mb": 256,
+  "seed": 6813220000000,
+  "tuning": "6ab70613af14b19616b0e7e33afb71d9fc096f1b0a2898dc9e7bcf16cdd2c7e7",
+  "groups": [
+    "late move reductions",
+    "pruning and root",
+    "history and corrections",
+    "quiescence"
+  ],
+  "sensitivity": {
+    "different_search": []
+  },
+  "existing": "mpc00",
+  "created_utc": "2026-12-17 00:34:05 UTC",
+  "question": "The old coefficients were tuned with V, not C. At equal nodes, relative to J, how much of their benefit on V carries over to C, and how does the response on V compare to the response on G, the other tuning target? This does not measure the benefit of retuning C.",
+  "known": "V is the exact v2.6.0 network used when the defaults changed at 1930dcb2, converted to DSA1. The subsequent direct C and the renamed Gen3 G have already been examined on these same 200 paired starts. Score changes from the 83 coefficients were +3.50 and -7.375 percentage points respectively. Prior V comparisons against J used different starts.",
+  "comparison": "For V,G,C run with the Gen3 coefficient values (0) and the 83 v2.6.0 search values (15); no time allocation change. Preserve every feature of the matched MP series. Use J with default search as the single common opponent. The rules, opponent, search code, and node limit here differ from the historical SPSA training competitions. No change to the selected candidate or gate.",
+  "analysis": "First take the mean of two games from the same opening. Use complete opening pairs shared across the 6 conditions. Three primary contrasts: V15 minus V0, (V15 minus V0) minus (G15 minus G0), (C15 minus C0) minus (V15 minus V0). Use paired normal intervals with Bonferroni correction (1-0.05/3 two-sided). Also report full bounds with unfinished games scored freely at zero or one keeping known games. Other comparisons including the level gap C15-G0 are descriptive. Do not infer equality from intervals crossing zero.",
+  "versions": {
+    "session_v": "68d3a4d4",
+    "coefficients_v": "1930dcb2",
+    "v": "bac8e2c9367107d47d8cb3c71ae6757044d0ddc8",
+    "c": "da460a24",
+    "session_g": "f9b56d03904716b22b3e1f88734a76ea5167c590"
+  },
+  "converted_sha256": {
+    "c": "d7a1edb63e8acab062eb24cc52fb137a610ffc8a94243c7a75f42c89e13f5451",
+    "g": "415020879b9086772acb168397dfa406a1432350c151f87b635b3f271153d1a9",
+    "j": "3d456c9a5cf227c9d3fcb26472e96f2994c0656fa3e7e3f6c1f588ad6514e679",
+    "v": "2a5925b289d966f57d7e85e2cc779d8c2d03fbc702eaaff33c7ece538442b27b"
+  },
+  "reference": [
+    "mpc00",
+    "mpc15",
+    "mpg00",
+    "mpg15"
+  ],
+  "new_runs": [
+    "vpv00",
+    "vpv15"
+  ],
+  "labels": {
+    "mpc00": [
+      "c",
+      "j"
+    ],
+    "mpc15": [
+      "c",
+      "j"
+    ],
+    "mpg00": [
+      "g",
+      "j"
+    ],
+    "mpg15": [
+      "g",
+      "j"
+    ],
+    "vpv00": [
+      "v",
+      "j"
+    ],
+    "vpv15": [
+      "v",
+      "j"
+    ]
+  },
+  "mask": {
+    "mpc00": 0,
+    "mpc15": 15,
+    "mpg00": 0,
+    "mpg15": 15,
+    "vpv00": 0,
+    "vpv15": 15
+  },
+  "folders": {
+    "mpc00": "direct-screlu-groups-corrected-00-vs-30-v4-nodes20000",
+    "mpc15": "direct-screlu-groups-corrected-15-vs-30-v4-nodes20000",
+    "mpg00": "direct-screlu-groups-gen3-00-vs-30-v4-nodes20000",
+    "mpg15": "direct-screlu-groups-gen3-15-vs-30-v4-nodes20000",
+    "vpv00": "direct-screlu-v260-groups-00-vs-30-v4-nodes20000",
+    "vpv15": "direct-screlu-v260-groups-15-vs-30-v4-nodes20000"
+  }
+}

@@ -1,0 +1,63 @@
+{
+  "networks": {
+    "C": "d7a1edb63e8acab062eb24cc52fb137a610ffc8a94243c7a75f42c89e13f5451",
+    "V": "2a5925b289d966f57d7e85e2cc779d8c2d03fbc702eaaff33c7ece538442b27b",
+    "U": "d45c5cb256bf20f9aa9c5357154eed5296e88c820f2f96edd00423cfdb505264",
+    "G": "415020879b9086772acb168397dfa406a1432350c151f87b635b3f271153d1a9"
+  },
+  "commit": "e057548780ba86738fd1c25bcd67ab24b49b7430",
+  "seed": 6813004000000,
+  "pairs": 200,
+  "comparisons": {
+    "CG": [
+      "d9",
+      "gc3"
+    ],
+    "VG": [
+      "d10",
+      "rvg"
+    ],
+    "UG": [
+      "d14",
+      "rug"
+    ],
+    "CU": [
+      "d17",
+      "rcu"
+    ],
+    "GG": [
+      "d4"
+    ]
+  },
+  "folders": {
+    "d9": "direct-screlu-evaluation-placement-corrected",
+    "gc3": "direct-screlu-corrected-vs-gen3-nodes20000",
+    "d10": "direct-screlu-evaluation-placement-v260",
+    "rvg": "nnue-archive-v260-vs-gen3-nodes20000",
+    "d14": "direct-screlu-uncorrected-vs-gen3",
+    "rug": "nnue-archive-unadjusted-vs-gen3-nodes20000",
+    "d17": "direct-screlu-corrected-vs-uncorrected",
+    "rcu": "nnue-archive-corrected-vs-unadjusted-nodes20000",
+    "d4": "direct-screlu-evaluation-placement-control"
+  },
+  "concurrency": {
+    "d9": 10,
+    "gc3": 10,
+    "d10": 10,
+    "rvg": 4,
+    "d14": 10,
+    "rug": 3,
+    "d17": 10,
+    "rcu": 3,
+    "d4": 10
+  },
+  "contrasts": [
+    "CG",
+    "VG",
+    "UG",
+    "CU",
+    "CG-UG",
+    "CG-VG"
+  ],
+  "description": "First tag is 10 s + 100 ms, second tag is 20000 nodes. Contrasts are clock minus nodes on paired openings. Exploratory, selected after seeing the scores. Report common complete pairs for each contrast, plus bounds for all 200 by game. First turn only for depth on matching positions, same side. Standard and six-comparison Bonferroni normal intervals."
+}

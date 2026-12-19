@@ -1,0 +1,180 @@
+{
+  "archive": "d9c0d4926c08fa1f1682d2381a48e0c84fafea260b810e359f58d036bf4e0c23",
+  "commit": "e057548780ba86738fd1c25bcd67ab24b49b7430",
+  "binary": "7c96519496e3dcb0e87c269a28eed76d7557aac361a9f237085c9eae6373f24d",
+  "runner": "3.4.0",
+  "runner_sha256": "84647d24cf215c67d4213d7be47c5191b48c8b568d056c7d1cdfd9696cc8effb",
+  "nodes": 20000,
+  "rules": "lishogi",
+  "threads": 1,
+  "hash_mb": 256,
+  "openings": 200,
+  "seed": 6813004000000,
+  "max_ply": 4096,
+  "originals": {
+    "u": "5257f374be3b79a6c29591044399831e6961c2289d0db44a93f764c88318f1ed",
+    "c": "9915da2407177ae7d0d4ccff062e57a1a1077ff5ab4e3bba48695fecfaf3c877"
+  },
+  "converted_sha256": {
+    "u": "d45c5cb256bf20f9aa9c5357154eed5296e88c820f2f96edd00423cfdb505264",
+    "c": "d7a1edb63e8acab062eb24cc52fb137a610ffc8a94243c7a75f42c89e13f5451",
+    "g": "415020879b9086772acb168397dfa406a1432350c151f87b635b3f271153d1a9",
+    "j": "3d456c9a5cf227c9d3fcb26472e96f2994c0656fa3e7e3f6c1f588ad6514e679",
+    "avg": "40107904c0609a3d25bc6e28fd9134dfca81a2120a10e87c6747037755993493",
+    "pos": "4803343733382a94ac77adb82fc3c74fb3eb96288da72c2ce8d92c0b201a3d87"
+  },
+  "existing": "gc3",
+  "sensitivity": {
+    "different_search": []
+  },
+  "created_utc": "2026-12-16 21:24:15 UTC",
+  "note": "Exploratory follow-up to prior evaluations on the same openings. U and C outcomes, elephant experiment, dragon horse experiments except long test, and component checks are already known. No outcome stopping, promotion, or optimization to match human placement.",
+  "change": "Starting with U, decompose each early entry shift (C - U) into a constant per feature state (avg) and the remaining square-dependent value (pos). Levels are weighted by the observed occupied squares of each type in the frozen nnue_now corpus at plies 20 to 96 in increments of four. Round the mean to the nearest integer unit (1/8 point, ties to even), then subtract the rounded value from the original shift. Apply to both sides with the original symmetry. Do not change late entries, extra features, or nonlinear terms. Verify U + C = AVG + POS entry by entry. Both evaluation and secondary move ordering see these scores.",
+  "counts": "d418851ff6ec126333e98d6defc416dc9d4330d4863fd14085fddd172e1ddd37",
+  "groups": {
+    "g": [
+      "rug",
+      "savg",
+      "spog",
+      "gc3"
+    ],
+    "j": [
+      "ruj",
+      "savj",
+      "spoj",
+      "rcj"
+    ]
+  },
+  "new_runs": [
+    "savg",
+    "spog",
+    "savj",
+    "spoj"
+  ],
+  "folders": {
+    "rug": "nnue-archive-unadjusted-vs-gen3-nodes20000",
+    "savg": "direct-screlu-mean-per-piece-vs-gen3-nodes20000",
+    "spog": "direct-screlu-square-residual-vs-gen3-nodes20000",
+    "gc3": "direct-screlu-corrected-vs-gen3-nodes20000",
+    "ruj": "nnue-archive-unadjusted-vs-jcsa30-v4-nodes20000",
+    "savj": "direct-screlu-mean-per-piece-vs-jcsa30-v4-nodes20000",
+    "spoj": "direct-screlu-square-residual-vs-jcsa30-v4-nodes20000",
+    "rcj": "nnue-archive-corrected-vs-jcsa30-v4-nodes20000"
+  },
+  "labels": {
+    "rug": [
+      "u",
+      "g"
+    ],
+    "savg": [
+      "avg",
+      "g"
+    ],
+    "spog": [
+      "pos",
+      "g"
+    ],
+    "gc3": [
+      "c",
+      "g"
+    ],
+    "ruj": [
+      "u",
+      "j"
+    ],
+    "savj": [
+      "avg",
+      "j"
+    ],
+    "spoj": [
+      "pos",
+      "j"
+    ],
+    "rcj": [
+      "c",
+      "j"
+    ]
+  },
+  "controls": {
+    "rug": "425127df9c86d1953a80868cbe97b131ab46e4e5d451f8ce7f09e7896c68a85b",
+    "gc3": "3181214d36a57ef6ab66751247e763333358d41050e4879ebe9beecfa75f4675",
+    "ruj": "f80377f8554afcf392456cdc0b6f103b28d3b30ab0a970690e2c07dcc5f7dfc0",
+    "rcj": "018c63fef0014bc320efc9b63ad2bdc08d5e957bbfe4ff94d944cf686d8f0d6c"
+  },
+  "terms": {
+    "total": [
+      -1,
+      0,
+      0,
+      1
+    ],
+    "a_u": [
+      -1,
+      1,
+      0,
+      0
+    ],
+    "a_c": [
+      0,
+      0,
+      -1,
+      1
+    ],
+    "p_u": [
+      -1,
+      0,
+      1,
+      0
+    ],
+    "p_c": [
+      0,
+      -1,
+      0,
+      1
+    ],
+    "avg": [
+      -0.5,
+      0.5,
+      -0.5,
+      0.5
+    ],
+    "pos": [
+      -0.5,
+      -0.5,
+      0.5,
+      0.5
+    ],
+    "interaction": [
+      1,
+      -1,
+      -1,
+      1
+    ]
+  },
+  "comparisons": [
+    "savg-rug",
+    "gc3-spog",
+    "savj-ruj",
+    "rcj-spoj"
+  ],
+  "analysis": "From the original 200 paired opening sequences against G and J, separately use the intersection over U, AVG, POS and C of pairs with no game cut off. Within-pair contrasts of the score rates, their standard errors, normal 95% intervals, and full 200-pair range over all unresolved games, retaining the known results of their paired games. Average effect of the mean level in the two backgrounds (avg) and average effect of the residual (pos) for the two opponents, with Bonferroni normal intervals over these four comparisons. Call a direction reproduced only if both adjusted intervals are on the same side of zero. Also report conditional effects, interaction and opponent variation descriptively. No percentage attribution of Elo.",
+  "continuation": {
+    "prior": "75b74275df9dfefc81951ae63e5baeafd19d915aeecba6a73c9e6e863062af44",
+    "baseline": "4cc45b909cc611f23abac5c58950ea96894a80958c2c63ecc042a6eb43f4254e",
+    "labels": [
+      "u",
+      "avg",
+      "pos",
+      "c"
+    ],
+    "new": [
+      "avg",
+      "pos"
+    ],
+    "against": "c",
+    "hash_mb": 32,
+    "segment": 60,
+    "analysis": "Use all 343 starts of early-choice from the first turn of the original G side after 60 plies. No restart after the segment. Score from that side, counting cutoffs at 4096 plies and draws as half each. Use the same 20000 resamples of the original 200 paired openings, seed 1, as early-choice. Primary contrasts are the average effect of the mean levels and of the square residuals in the two backgrounds, with 97.5% percentile intervals for two comparisons. Also report 95% percentile intervals for all contrasts, and bounds over all assignments of cutoffs, independently by arm. This and the starting matches are exploratory families.",
+    "position": "After 60 more plies use the same unpromoted elephant location measure and denominator of 343 as the prior elephant comparison. Count missing, promoted and games ended separately. Do not ascribe the changes to particular moves; all pieces are affected."
+  }
+}

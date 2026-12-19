@@ -1,0 +1,179 @@
+{
+  "archive": "d9c0d4926c08fa1f1682d2381a48e0c84fafea260b810e359f58d036bf4e0c23",
+  "commit": "e057548780ba86738fd1c25bcd67ab24b49b7430",
+  "binary": "7c96519496e3dcb0e87c269a28eed76d7557aac361a9f237085c9eae6373f24d",
+  "runner": "3.4.0",
+  "runner_sha256": "84647d24cf215c67d4213d7be47c5191b48c8b568d056c7d1cdfd9696cc8effb",
+  "nodes": 20000,
+  "rules": "lishogi",
+  "threads": 1,
+  "hash_mb": 256,
+  "openings": 200,
+  "seed": 6813004000000,
+  "max_ply": 4096,
+  "originals": {
+    "u": "5257f374be3b79a6c29591044399831e6961c2289d0db44a93f764c88318f1ed",
+    "c": "9915da2407177ae7d0d4ccff062e57a1a1077ff5ab4e3bba48695fecfaf3c877"
+  },
+  "converted_sha256": {
+    "u": "d45c5cb256bf20f9aa9c5357154eed5296e88c820f2f96edd00423cfdb505264",
+    "c": "d7a1edb63e8acab062eb24cc52fb137a610ffc8a94243c7a75f42c89e13f5451",
+    "g": "415020879b9086772acb168397dfa406a1432350c151f87b635b3f271153d1a9",
+    "j": "3d456c9a5cf227c9d3fcb26472e96f2994c0656fa3e7e3f6c1f588ad6514e679",
+    "ue": "5d3bd09cb9a4111803cfd69d1d052c118157a5d0d92c2ff31aa747e139ef2d0b",
+    "ce": "e532fccee7a3c91e88d94c14492e362f2d8819c0af87fd789788568201c11a68"
+  },
+  "existing": "gc3",
+  "sensitivity": {
+    "different_search": []
+  },
+  "created_utc": "2026-12-16 08:37:01 UTC",
+  "note": "Post-hoc study. Earlier scores, the 206 vs 7 positions at or beyond the fifth rank and the ranking of contributions to correction shifts are known. No promotion of a network from these results. Do not stop or select conditions on outcomes, and do not use human placement as a target.",
+  "change": "U has no correction, UE applies it only to both sides of unpromoted drunk elephant (feature state 39), CE applies it to all other entries, C to both categories. Change the whole entry including its level, not only the preferences between squares. Both static evaluation and secondary move ordering have access to the modified table. Preserve all late entries and all other weights. Check original bytes, arithmetic and component scores on 12127 positions. Both players see the full board.",
+  "groups": {
+    "g": [
+      "rug",
+      "eueg",
+      "eceg",
+      "gc3"
+    ],
+    "j": [
+      "ruj",
+      "euej",
+      "ecej",
+      "rcj"
+    ]
+  },
+  "new_runs": [
+    "eueg",
+    "eceg",
+    "euej",
+    "ecej"
+  ],
+  "folders": {
+    "rug": "nnue-archive-unadjusted-vs-gen3-nodes20000",
+    "eueg": "direct-screlu-only-elephant-vs-gen3-nodes20000",
+    "eceg": "direct-screlu-except-elephant-vs-gen3-nodes20000",
+    "gc3": "direct-screlu-corrected-vs-gen3-nodes20000",
+    "ruj": "nnue-archive-unadjusted-vs-jcsa30-v4-nodes20000",
+    "euej": "direct-screlu-only-elephant-vs-jcsa30-v4-nodes20000",
+    "ecej": "direct-screlu-except-elephant-vs-jcsa30-v4-nodes20000",
+    "rcj": "nnue-archive-corrected-vs-jcsa30-v4-nodes20000"
+  },
+  "labels": {
+    "rug": [
+      "u",
+      "g"
+    ],
+    "eueg": [
+      "ue",
+      "g"
+    ],
+    "eceg": [
+      "ce",
+      "g"
+    ],
+    "gc3": [
+      "c",
+      "g"
+    ],
+    "ruj": [
+      "u",
+      "j"
+    ],
+    "euej": [
+      "ue",
+      "j"
+    ],
+    "ecej": [
+      "ce",
+      "j"
+    ],
+    "rcj": [
+      "c",
+      "j"
+    ]
+  },
+  "controls": {
+    "rug": "425127df9c86d1953a80868cbe97b131ab46e4e5d451f8ce7f09e7896c68a85b",
+    "gc3": "3181214d36a57ef6ab66751247e763333358d41050e4879ebe9beecfa75f4675",
+    "ruj": "f80377f8554afcf392456cdc0b6f103b28d3b30ab0a970690e2c07dcc5f7dfc0",
+    "rcj": "018c63fef0014bc320efc9b63ad2bdc08d5e957bbfe4ff94d944cf686d8f0d6c"
+  },
+  "terms": {
+    "total": [
+      -1,
+      0,
+      0,
+      1
+    ],
+    "e_u": [
+      -1,
+      1,
+      0,
+      0
+    ],
+    "e_c": [
+      0,
+      0,
+      -1,
+      1
+    ],
+    "rest_u": [
+      -1,
+      0,
+      1,
+      0
+    ],
+    "rest_c": [
+      0,
+      -1,
+      0,
+      1
+    ],
+    "elephant": [
+      -0.5,
+      0.5,
+      -0.5,
+      0.5
+    ],
+    "rest": [
+      -0.5,
+      -0.5,
+      0.5,
+      0.5
+    ],
+    "interaction": [
+      1,
+      -1,
+      -1,
+      1
+    ]
+  },
+  "comparisons": [
+    "eueg-rug",
+    "gc3-eceg",
+    "euej-ruj",
+    "rcj-ecej"
+  ],
+  "analysis": "From the original 200 paired opening sequences against G and J, separately use the intersection over U, UE, CE and C of pairs with no game cut off. Within-pair contrasts of the score rates, their standard errors, normal 95% intervals, and full 200-pair range over all unresolved games, retaining the known results of their paired games. Average effect of the E correction in the two backgrounds (elephant) and average effect of the other corrections (rest) for the two opponents, with Bonferroni normal intervals over these four comparisons. Call a direction reproduced only if both adjusted intervals are on the same side of zero. Also report conditional effects, interaction and opponent variation descriptively. No percentage attribution of Elo.",
+  "continuation": {
+    "prior": "75b74275df9dfefc81951ae63e5baeafd19d915aeecba6a73c9e6e863062af44",
+    "baseline": "4cc45b909cc611f23abac5c58950ea96894a80958c2c63ecc042a6eb43f4254e",
+    "labels": [
+      "u",
+      "ue",
+      "ce",
+      "c"
+    ],
+    "new": [
+      "ue",
+      "ce"
+    ],
+    "against": "c",
+    "hash_mb": 32,
+    "segment": 60,
+    "analysis": "Use all 343 starts of early-choice from the first turn of the original G side after 60 plies. No restart after the segment. Score from that side, counting cutoffs at 4096 plies and draws as half each. Use the same 20000 resamples of the original 200 paired openings, seed 1, as early-choice. Use primary conditional contrasts UE minus U and C minus CE and descriptive averages, other effects and interaction. Report point estimates, 95% percentile intervals, 97.5% Bonferroni intervals for the two primary contrasts, and assign cutoffs adversarially in each contrast. This and the fresh matches are different exploratory families.",
+    "position": "Count unpromoted elephants at own fifth rank or beyond after 60 more plies for each side from that side's view. Use 343 as denominator. Show games ending before the observation separately, also distinguish missing, crown prince and nearer ranks. Track the G side as the main placement comparison. Interpret these counts separately from the score rates. They cannot identify an effect of a particular square or move."
+  }
+}

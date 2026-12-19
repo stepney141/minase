@@ -1,0 +1,9 @@
+{
+  "created_utc": "2026-12-15 12:59:47 UTC",
+  "context": "After both depths of the prescribed-move comparison and both searches of the roots with the rank-one change. Before any continuation using the changed network or any fixed-size match with that change. This is an exploratory extension of the 190-position study, and does not alter the eligibility conditions for the independent 200-pair matches.",
+  "sample": "All 190 histories from turns.jsonl in their fixed order. Check both first moves against the separate single-PV searches. No conditioning on agreement of root moves, results, exact length or later play.",
+  "treatment": "Only the side to move at the split uses the altered weights, and keeps them for every move. Control is the corrected weights on both sides. The opponent always uses the corrected weights. No specified first move. New processes, complete move history, single thread, 32 MiB per engine, lishogi. Alternate the two orders by index.",
+  "nodes": 20000,
+  "opponent": "source",
+  "outcomes": "Compare withdrawal at the split, at ply 40, subsequent visits, all three activity measures in plies 21-100, guard and target at least once, other long inactive rooks or bishops, captures, losses and captured material through ply 160. Score at termination, draws and games still ongoing at ply 4096 worth 0.5. Report both extreme assignments of censored scores. Bootstrap contrasts variant minus source on 190 original histories, seed 1 and 10000 samples, 95% percentile intervals, no adjustment for multiple comparisons. Do not count the opponent as a second sample. No estimate of Elo from these selected positions."
+}

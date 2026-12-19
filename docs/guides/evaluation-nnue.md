@@ -11,7 +11,7 @@ minaseでは、通常のOS向けの実行ファイル（`native`）は2026年10�
 PSTとFMは、比較用の基準として、またブラウザ向けローカルセッション（Cargoのフィーチャ`embedded-pst-search`、[ADR](../adr/search-with-an-evalfile-nnue-and-allow-the-embedded-pst-and-fm-only-in-the-browser-session.md)）で選べる評価関数として、ソースコードに残っている。
 NNUEの入力の基底特徴は[PSTとFMによる評価関数の構造と推論](evaluation-pst-fm.md)と、教師値の作り方は[PSTとFMの学習の目的関数](evaluation-pst-fm-objective.md#教師値)と共通なので、これらを先に読むと理解しやすい。
 
-minaseのNNUEの構成は、将棋のNNUEの学習器tataraの重みの形式、量子化、および学習器の設計に倣っている。
+minaseでNNUEを学習するときの重みの形式、量子化の方法、学習器の設計は、将棋向けのNNUE学習器tataraに倣っている。
 この構成は、[NNUEをtataraに倣った枠組みへ載せ替え、HalfKP_vmを加える設計書](../plans/archived/nnue-tatara-framework-and-halfkp-vm.md)が定めたものであり、以下ではこの設計書を「tatara化の設計書」と呼ぶ。
 本書の式は、仕様の正である`crates/minase/src/eval/nnue/`と`crates/minase-trainer/src/nnue/`のdocコメントに合わせて記す。
 各方式を選んだ理由は、それぞれの節で示すADR（architecture decision record、設計判断の記録）にある。
@@ -35,8 +35,9 @@ minaseのNNUEの構成は、将棋のNNUEの学習器tataraの重みの形式、
 
 minaseのNNUEは、入力特徴集合とネットの構造の組で決まる。
 **入力特徴集合**とは、局面と視点（特徴に番号を付けるときに自分とみなす側）から、第1層のどの行を足し合わせるかを定める規則である。
-**ネットの構造**とは、第1層の出力から評価値を計算する部分の形であり、LayerStackとSimpleはtataraでの呼び名である。
-対応する組は次の2つだけであり、どちらも第1層の幅は $`H = 256`$ である。
+**ネットの構造**とは、第1層の出力から評価値を計算する部分の形である。
+現行の学習器が対応する組は次の2つであり、どちらも第1層の出力の幅は $`H = 256`$ である。
+構造の名前はtataraに従う。
 
 | 入力特徴集合 | 構造 | 第1層の行数 | 第1層より後ろの計算 |
 |---|---|---:|---|
@@ -50,23 +51,35 @@ minaseのNNUEは、入力特徴集合とネットの構造の組で決まる。
 A型と組むLayerStackは、局面に応じて後段の重みの組を切り替える区分を1つだけ持ち、その横に駒と升の組ごとの点数を足す表を並べる。
 この表はtataraとStockfishの呼び名で**PSQT**（piece-square table）といい、NNUEの中の1つの項であって、以前の評価関数PSTとは別物である。
 
-**HalfKP_vm**は、視点側の王駒の升ごとに第1層の別の行を引く入力特徴集合である。
+**HalfKP_vm**は、視点側の王駒の升ごとに第1層の別の行を参照する入力特徴集合である。
 HalfKP_vmと組むSimpleは、将棋エンジンやねうら王の構成256x2-32-32と同じく、両視点の第1層の出力を0以上1以下へ切り詰めて連結し、2つの隠れ層へ通す。
-世代反復と、探索の変更を測る対局はA型のネットで行い、HalfKP_vmが中将棋で効くかは、A型の世代反復の後に起案するHalfKP_vmの世代反復で確かめる。
-構造の決定は[A型をLayerStackとPSQTで、HalfKP_vmをSimpleで組むADR](../adr/compose-p-as-a-tatara-layerstack-with-a-psqt-and-halfkp-vm-as-a-simple-network.md)に、2つを列挙型で表して読み込みのときに選ぶ決定は[入力特徴集合と構造を列挙型で表すADR](../adr/represent-nnue-feature-sets-and-structures-as-enums-and-select-the-structure-from-the-tatara-file.md)にある。
+
+[第3世代で中断した世代反復](../plans/archived/nnue-generation-iteration.md)では、A型とLayerStackを組み合わせた。
+HalfKP_vmでの世代反復を始めるときは、[開発計画](../ROADMAP.md)に従って別の設計書を起案する。
+構造の決定は[A型をLayerStackとPSQTで、HalfKP_vmをSimpleで組むADR](../adr/compose-p-as-a-tatara-layerstack-with-a-psqt-and-halfkp-vm-as-a-simple-network.md)にある。
+
+現行のエンジンは、A型と直接出力（`Direct`）の組にも対応している。
+[通常対局と探索の測定に使う重み](#探索の測定に使う標準のネット)は直接出力の構造で、tataraの形式を導入する前に学習した。
+直接出力では、両視点で第1層の出力を0〜127に切り詰めて2乗し、整数で尺度を調整してから重みを掛けて足す。
+こうして求める非線形の項に、盤上の駒数で序中盤と終盤の点数を補間する線形の項を加える。
+計算式と丸め方は[直接出力の仕様](../../crates/minase/src/eval/nnue/network/direct.rs)に、重みの識別方法は[ファイル形式の一覧](file-formats.md)にある。
+エンジンは[重みファイルの先頭4バイトから構造を判別する](../adr/select-the-nnue-head-on-load-and-allow-direct-screlu-for-inference.md)。
 
 NNUEという名前が指すのは第1層を差分で更新できる構造のことであり、第1層より後ろの計算はエンジンごとに異なる。
 たとえば、やねうら王が採用した将棋用NNUEの代表的な構成であるHalfKP 256x2-32-32は、第1層の出力を2つの隠れ層に通して1つの値を出力し、線形の項を持たない（[やねうら王の構成](https://github.com/yaneurao/YaneuraOu/blob/c1b80eaa09fe13d5f12b1599d1ae4d53c224de30/source/eval/nnue/architectures/halfkp_256x2-32-32.h#L30-L37)）。
 一方でチェスエンジンのStockfishは、第1層と同じ入力から線形の出力も計算し、隠れ層を通した出力との和を評価値にしている（[2つの出力の和](https://github.com/official-stockfish/Stockfish/blob/17a6c8f1eb0da45c2ca405321919519bf4e211ba/src/evaluate.cpp#L50-L52)）。
-この線形の出力は、自玉の位置、駒、および升の組ごとの点数を盤上の駒数で8区分した表から引いて足し合わせたものであり、tataraのPSQTも同じ役割を持つ（[線形の出力の計算](https://github.com/official-stockfish/Stockfish/blob/17a6c8f1eb0da45c2ca405321919519bf4e211ba/src/nnue/nnue_feature_transformer.h#L233-L236)）。
+この線形の出力は、自玉の位置、駒、および升の組ごとの点数を盤上の駒数で8区分した表から読み出して足し合わせたものであり、tataraのPSQTも同じ役割を持つ（[線形の出力の計算](https://github.com/official-stockfish/Stockfish/blob/17a6c8f1eb0da45c2ca405321919519bf4e211ba/src/nnue/nnue_feature_transformer.h#L233-L236)）。
 
-minaseのPSQTは区分が1つであり、王駒の位置で条件付けない。
-tatara化の前のA型は、序中盤と終盤の2組の点数を駒数で補間する線形の経路と、minase独自の要素積の出力部を持っていたが、tataraの形式で表せないので置き換えた（[以前の構造のADR](../adr/archive/compose-the-nnue-of-a-piece-value-initialized-linear-path-and-pairwise-products-with-two-hidden-layers.md)）。
-その後、第1層の要素積を4等分して鏡映を畳み込む`QuarterPairwise`と、PSQTおよび後段の重みを盤上の総駒数で補間なしに4帯域へ切り替える区分も検討した。
+minaseのLayerStackのPSQTは区分が1つであり、王駒の位置で条件付けない。
+tatara化の直前に使っていたA型は、直接出力の次に導入した構造である。
+序中盤と終盤の2組の点数を駒数で補間する線形の経路と、minase独自の要素積の出力部を持っていたが、tataraの形式で表せないので置き換えた（[以前の構造のADR](../adr/archive/compose-the-nnue-of-a-piece-value-initialized-linear-path-and-pairwise-products-with-two-hidden-layers.md)）。
+LayerStackの導入後には、第1層の要素積を4等分して鏡映を畳み込む`QuarterPairwise`と、PSQTおよび後段の重みを盤上の総駒数で補間なしに4帯域へ切り替える区分も検討した。
 これらはいずれも探索速度と対局の選別測定で基準を満たさなかったため採らず、区分1つと従来の要素積を保っている（[QuarterPairwiseと補間なし駒数4区分を導入しないADR](../adr/reject-quarter-pairwise-and-uninterpolated-piece-count-buckets-in-layerstack.md)）。
 
+以下で説明する量子化と推論の計算式は、現行の学習器が出力するLayerStackとSimpleを対象とする。
+
 学習した実数の重みは、整数へ丸めて（量子化して）重みファイルに保存し、エンジンは整数演算だけで評価する。
-重みファイルはtataraの形式であり、学習器が書き出すファイルの名前は`nnue.bin`である。
+学習器はLayerStackとSimpleの重みをtataraの形式で`nnue.bin`に書き出す。
 重みファイルは実行ファイルに埋め込まず、gitにも入れない。
 
 エンジンは、USI（将棋のエンジンとGUIの通信規約）のオプション`EvalFile`で指定したファイルを、対局の準備を確かめるコマンド`isready`を受けたときに1回だけ読んで検証し、ファイル全体のSHA-256を`info string network_sha256`で始まる行で報告する。
@@ -228,7 +241,7 @@ HalfKP_vmでは、着手の後に視点ごとの文脈を求め直し、着手�
 探索の診断コマンド`bench`は、累算器の更新の回数を`accumulator_updates`、そのうちの全再計算の回数を`accumulator_refreshes`として報告する。
 
 探索の評価器は、ネットと、根から各深さまでの累算器の列を、1つの列挙型`SearchEvaluator`に収める。
-着手、null move、および評価のたびに、列挙子を照合してLayerStackかSimpleかを選ぶ。
+着手、null move、および評価のたびに、列挙子を照合してLayerStack、Simple、直接出力のいずれかを選ぶ。
 これはtataraと同じ作者の将棋エンジンrshogiの方式に倣ったものであり、理由は[EvalFileのNNUEで探索するADR](../adr/search-with-an-evalfile-nnue-and-allow-the-embedded-pst-and-fm-only-in-the-browser-session.md)にある。
 
 Cargoのフィーチャ`invariants`を有効にしたビルドでは、探索中の各局面で差分更新した累算器を全再計算と照合する（`SearchEvaluator::assert_accumulator`）。
@@ -448,7 +461,8 @@ HalfKP_vmは基準の王駒の筋で盤を鏡映して番号を付けるので�
 
 ## 重みファイル
 
-重みファイルの形式はtataraのLayerStackとSimpleの形式であり、全ての値をリトルエンディアンで並べる。
+直接出力の重みファイルは、先頭4バイトが`DSA1`である（[配列の順序と各値の範囲](../../crates/minase/src/eval/nnue/network/direct.rs)）。
+LayerStackとSimpleの重みファイルはtataraの形式で、全ての値をリトルエンディアンで並べる。
 どちらの形式も、版の番号、ネットのハッシュ、構造記述の文字列の長さ、および構造記述の文字列で始まる。
 **構造記述の文字列**とは、ネットの構造を表すUTF-8の文字列であり、tataraと同じ組み立て方で、入力特徴集合の名前、行数、幅、構造ごとの層の並び、および末尾の`,fv_scale=<m>`を書く。
 主な違いは次のとおりである。
@@ -513,8 +527,63 @@ v0の評価関数`crates/minase/src/eval/handcrafted.rs`と全ての検査局面
 
 ## 探索の測定に使う標準のネット
 
-本書の構成で標準とするネットは、[世代反復](../plans/archived/nnue-generation-iteration.md)の第3世代のA型のネットである。
-NAS上のパスは`/mnt/synology_nas/minase/nnue/nets/415020879b9086772acb168397dfa406a1432350c151f87b635b3f271153d1a9.bin`であり、構造記述の名前が`P`だった第3世代のネットを名前`A`へ変換したファイルである（[改名のADR](../adr/rename-the-p-type-input-features-to-a.md)）。
+通常対局と探索の性能比較には、[未成の龍馬に対する補正量を全升でそろえた重み](../adr/use-the-uniform-dragon-horse-adjustment-for-play-and-search-comparisons.md)を使う。
+入力特徴集合はA型で、構造は直接出力である。
+この重みは、[駒の価値を初期値として学び直した重み](../measurements/nnue-material-linear-init/nnue-material-linear-init-noninferiority-ltc.md)の序中盤の点数を[対局結果に合わせて補正](../measurements/adhoc/direct-screlu-correction-and-piece-removal.md)し、さらに[未成の龍馬の補正量](../measurements/adhoc/direct-screlu-dragon-horse.md)を全升で144.875点にそろえたものである。
+補正前の龍馬の升ごとの点数の差は残る。
+終盤の点数は変えていないので、盤上の駒数が減るにつれて補正の効果は小さくなる。
+
+ファイル全体のSHA-256は`546d2085eeadd7bf54f4e2d3dbe777cdbf6e77698ce3187377b17a2cf3f483c7`である。
+探索の変更を比べる対局では、変更前と変更後の両者に同じファイルを指定する。
+
+手元にこのファイルがない場合は、補正前の重みを含むコミット`6d47da2a`と、補正後の重みを含むコミット`5ea52649`を参照できるリポジトリが必要になる。
+リポジトリのルートで次のコマンドを実行すると、[重みを作るスクリプト](../measurements/adhoc/direct-screlu-piece-selection/restore.py)が履歴から2つの重みを取り出し、新しいディレクトリに対局用のファイルを書き出す。
+スクリプトは入力と出力のSHA-256を検査する。
+最後のコマンドでは、エンジンがファイルを読み込んで探索できることをUSIで確認する。
+
+```bash
+(
+  set -eu
+  cargo build --release --locked --bin minase
+  mkdir -p data
+  dir=$(mktemp -d "$PWD/data/horse-XXXXXXXX")
+  net=$(python3 -I docs/measurements/adhoc/direct-screlu-piece-selection/restore.py "$dir")
+  sha=546d2085eeadd7bf54f4e2d3dbe777cdbf6e77698ce3187377b17a2cf3f483c7
+  printf '%s  %s\n' "$sha" "$net" | sha256sum -c
+  printf 'EvalFile=%s\n' "$net"
+  printf 'usi\nsetoption name RuleSet value lishogi\nsetoption name EvalFile value %s\nisready\nposition startpos\ngo depth 5\n' "$net" \
+    | target/release/minase --protocol usi
+)
+```
+
+応答の`info string network_sha256`に続く値が上記のSHA-256と一致し、`readyok`に続いて探索が進み、`bestmove`で着手が返ることを確認する。
+以降の対局では、[USIの独自拡張](usi-extensions.md)に従い、`setoption name EvalFile value`の後に、`EvalFile=`に続いて表示された絶対パスを指定する。
+
+### 全升でそろえる前の補正版を使う場合
+
+[2026年12月13日の補正版](../adr/archive/use-the-selected-direct-network-for-play-and-search-comparisons.md)での測定を再現する場合は、未成の龍馬の序中盤の補正量が升によって異なる重みを使う。
+ファイル全体のSHA-256は`d7a1edb63e8acab062eb24cc52fb137a610ffc8a94243c7a75f42c89e13f5451`である。
+履歴にコミット`5ea52649`とv2.6.0のコミット`bac8e2c9`があれば、[変換スクリプト](../measurements/direct-screlu-evaluation/direct-screlu-evaluation-compatibility/convert.py)で当時の補正版とv2.6.0の重みを取り出せる。
+リポジトリのルートで次の例を実行すると、補正版の絶対パスが表示される。
+
+```bash
+(
+  set -eu
+  mkdir -p data
+  dir=$(mktemp -d "$PWD/data/direct-screlu-XXXXXXXX")
+  python3 -I docs/measurements/direct-screlu-evaluation/direct-screlu-evaluation-compatibility/convert.py "$dir"
+  sha=d7a1edb63e8acab062eb24cc52fb137a610ffc8a94243c7a75f42c89e13f5451
+  net="$dir/$sha.bin"
+  printf '%s  %s\n' "$sha" "$net" | sha256sum -c
+  printf 'EvalFile=%s\n' "$net"
+)
+```
+
+### 第3世代のネットを使う場合
+
+第3世代での測定を再現する場合も、その測定記録にある重みとコミットを使う。
+2026年12月13日に補正版を採用する直前の標準は、[世代反復](../plans/archived/nnue-generation-iteration.md)の第3世代のA型のネット（`/mnt/synology_nas/minase/nnue/nets/415020879b9086772acb168397dfa406a1432350c151f87b635b3f271153d1a9.bin`）である。
+このファイルは、構造記述の名前が`P`だった第3世代のネットを、名前`A`へ変換したものである（[改名のADR](../adr/rename-the-p-type-input-features-to-a.md)）。
 
 同じファイルを、Hugging Face Hubのモデルリポジトリ`stepney141/minase-nets`に`nnue/a/minase-nnue-sfnn_a_256x16x32_psqt-lishogi-20261124-41502087.nnue`として公開している（[公開の手順](release.md#評価ネットの公開手順hugging-face-hub)）。
 教師、学習の条件、および書き出しの結果は[学習の記録](../measurements/nnue-generation-iteration/nnue-generation-iteration-gen3-training.md)にあり、世代ごとの推移は[系列のページ](../training/nnue-generation-iteration/README.md)にある。
@@ -532,7 +601,9 @@ NAS上のパスは`/mnt/synology_nas/minase/nnue/nets/415020879b9086772acb168397
 - [NNUEの学習の目的関数と最適化](evaluation-nnue-objective.md)
 - [PSTとFMによる評価関数の構造と推論](evaluation-pst-fm.md)
 - [NNUEをtataraに倣った枠組みへ載せ替え、HalfKP_vmを加える設計書](../plans/archived/nnue-tatara-framework-and-halfkp-vm.md)
-- [NNUEの入力特徴集合と構造を取り得る値を固定した列挙型で表し、tataraの形式のファイルの構造記述から構造を選ぶ](../adr/represent-nnue-feature-sets-and-structures-as-enums-and-select-the-structure-from-the-tatara-file.md)
+- [NNUEの構造を読み込み時に選び、推論用にA型の直接出力を認める](../adr/select-the-nnue-head-on-load-and-allow-direct-screlu-for-inference.md)
+- [通常対局と探索の性能比較に、未成の龍馬の補正量を全升でそろえた重みを使う](../adr/use-the-uniform-dragon-horse-adjustment-for-play-and-search-comparisons.md)
+- [通常対局と探索の性能比較に使う標準の重みをA型の補正版に替える](../adr/archive/use-the-selected-direct-network-for-play-and-search-comparisons.md)
 - [A型をtataraのLayerStackにPSQTを足した構造で、HalfKP_vmを256x2-32-32のSimpleで組み、量子化をtataraにそろえる](../adr/compose-p-as-a-tatara-layerstack-with-a-psqt-and-halfkp-vm-as-a-simple-network.md)
 - [探索は、EvalFileで読んだNNUEだけを使い、その構造を読み込みのときに選んで、評価器の列挙型で着手ごとに分岐する](../adr/search-with-an-evalfile-nnue-and-allow-the-embedded-pst-and-fm-only-in-the-browser-session.md)
 - [NNUEの入力特徴集合にA型とHalfKP_vmを置き、HalfKP-hm-b8を削除する](../adr/provide-p-and-halfkp-vm-input-features-and-drop-halfkp-hm-b8.md)

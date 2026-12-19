@@ -1,0 +1,286 @@
+{
+  "gc3": [
+    "direct-screlu-corrected-vs-gen3-nodes20000",
+    200
+  ],
+  "rvg": [
+    "nnue-archive-v260-vs-gen3-nodes20000",
+    200
+  ],
+  "rvj": [
+    "nnue-archive-v260-vs-jcsa30-v4-nodes20000",
+    200
+  ],
+  "ruj": [
+    "nnue-archive-unadjusted-vs-jcsa30-v4-nodes20000",
+    200
+  ],
+  "rjg": [
+    "nnue-archive-jcsa30-v4-vs-gen3-nodes20000",
+    200
+  ],
+  "rug": [
+    "nnue-archive-unadjusted-vs-gen3-nodes20000",
+    200
+  ],
+  "rcj": [
+    "nnue-archive-corrected-vs-jcsa30-v4-nodes20000",
+    200
+  ],
+  "rcu": [
+    "nnue-archive-corrected-vs-unadjusted-nodes20000",
+    200
+  ],
+  "rb": [
+    "nnue-archive-gen1-fast-vs-slow-decay-nodes20000",
+    200
+  ],
+  "ry": [
+    "nnue-archive-gen1-last-vs-early-nodes20000",
+    200
+  ],
+  "re2x": [
+    "nnue-archive-gen1-two-epochs-end-vs-early-nodes20000",
+    200
+  ],
+  "rye2": [
+    "nnue-archive-gen1-four-vs-two-epochs-seed1-nodes20000",
+    200
+  ],
+  "ry2e22": [
+    "nnue-archive-gen1-four-vs-two-epochs-seed2-nodes20000",
+    200
+  ],
+  "rxxl": [
+    "nnue-archive-gen1-early-best-vs-early-last-nodes20000",
+    200
+  ],
+  "rsa": [
+    "nnue-archive-gen1-seed2-vs-seed1-nodes20000",
+    200
+  ],
+  "rj": [
+    "nnue-archive-jcsa30-v4-vs-new25-nodes20000",
+    200
+  ],
+  "rnm": [
+    "nnue-archive-jcsa30-new25-vs-new13-nodes20000",
+    200
+  ],
+  "rfg": [
+    "nnue-archive-kl-wide-vs-gen3-nodes20000",
+    200
+  ],
+  "rda": [
+    "nnue-archive-gen3-sample-kl-wide-vs-base-nodes20000",
+    200
+  ],
+  "rwg": [
+    "nnue-archive-no-adjudication-vs-gen3-nodes20000",
+    200
+  ],
+  "ruv": [
+    "nnue-archive-unadjusted-vs-v260-nodes20000",
+    200
+  ],
+  "rfd": [
+    "nnue-archive-kl-wide-full-vs-sample-nodes20000",
+    200
+  ],
+  "rqa": [
+    "nnue-archive-gen3-sample-vs-full-nodes20000",
+    200
+  ],
+  "rqc": [
+    "nnue-archive-gen3-sample-kl-vs-base-nodes20000",
+    200
+  ],
+  "rqb": [
+    "nnue-archive-gen3-sample-wide-vs-base-nodes20000",
+    200
+  ],
+  "rdc": [
+    "nnue-archive-gen3-sample-kl-wide-vs-kl-nodes20000",
+    200
+  ],
+  "rdb": [
+    "nnue-archive-gen3-sample-kl-wide-vs-wide-nodes20000",
+    200
+  ],
+  "ryg": [
+    "nnue-archive-gen1-v4-vs-gen3-nodes20000",
+    200
+  ],
+  "rxc": [
+    "nnue-archive-gen1-tail-vs-original-nodes20000",
+    200
+  ],
+  "ryb": [
+    "nnue-archive-gen1-last-vs-fast-decay-nodes20000",
+    200
+  ],
+  "rjm": [
+    "nnue-archive-jcsa30-v4-vs-new13-nodes20000",
+    200
+  ],
+  "rcv": [
+    "nnue-archive-corrected-vs-v260-nodes20000",
+    200
+  ],
+  "rhp": [
+    "nnue-archive-raw-teacher-vs-lookahead-nodes20000",
+    200
+  ],
+  "rvh": [
+    "nnue-archive-recalibrated-vs-fixed-scale-nodes20000",
+    200
+  ],
+  "rhj": [
+    "nnue-archive-fixed-scale-vs-jcsa30-v4-nodes20000",
+    200
+  ],
+  "rpj": [
+    "nnue-archive-lookahead-vs-jcsa30-v4-nodes20000",
+    200
+  ],
+  "r9g": [
+    "nnue-archive-gen3-divisor9-vs-gen3-nodes20000",
+    200
+  ],
+  "r9a": [
+    "nnue-archive-gen3-divisor9-vs-gen3-legacy-search-nodes20000",
+    200
+  ],
+  "rc9": [
+    "nnue-archive-corrected-vs-gen3-divisor9-nodes20000",
+    200
+  ],
+  "r8g": [
+    "nnue-archive-gen3-divisor8-vs-gen3-nodes20000",
+    200
+  ],
+  "r8a": [
+    "nnue-archive-gen3-divisor8-vs-gen3-legacy-search-nodes20000",
+    200
+  ],
+  "rc8": [
+    "nnue-archive-corrected-vs-gen3-divisor8-nodes20000",
+    200
+  ],
+  "puf": [
+    "direct-screlu-fixed-psqt-uf-vs-u-nodes20000",
+    200
+  ],
+  "pgf": [
+    "direct-screlu-fixed-psqt-gf-vs-g-nodes20000",
+    200
+  ],
+  "pjf": [
+    "direct-screlu-fixed-psqt-jf-vs-j-nodes20000",
+    200
+  ],
+  "pcu": [
+    "direct-screlu-fixed-psqt-c-vs-uf-nodes20000",
+    200
+  ],
+  "pcg": [
+    "direct-screlu-fixed-psqt-c-vs-gf-nodes20000",
+    200
+  ],
+  "pcj": [
+    "direct-screlu-fixed-psqt-c-vs-jf-nodes20000",
+    200
+  ],
+  "qcg": [
+    "direct-screlu-eval-c-order-u-vs-gen3-nodes20000",
+    200
+  ],
+  "qug": [
+    "direct-screlu-eval-u-order-c-vs-gen3-nodes20000",
+    200
+  ],
+  "qcj": [
+    "direct-screlu-eval-c-order-u-vs-jcsa30-v4-nodes20000",
+    200
+  ],
+  "quj": [
+    "direct-screlu-eval-u-order-c-vs-jcsa30-v4-nodes20000",
+    200
+  ],
+  "eueg": [
+    "direct-screlu-only-elephant-vs-gen3-nodes20000",
+    200
+  ],
+  "eceg": [
+    "direct-screlu-except-elephant-vs-gen3-nodes20000",
+    200
+  ],
+  "euej": [
+    "direct-screlu-only-elephant-vs-jcsa30-v4-nodes20000",
+    200
+  ],
+  "ecej": [
+    "direct-screlu-except-elephant-vs-jcsa30-v4-nodes20000",
+    200
+  ],
+  "tqy": [
+    "nnue-archive-gen3-sample-vs-gen1-v4-nodes20000",
+    200
+  ],
+  "tqy2": [
+    "nnue-archive-gen3-sample-vs-gen1-v4-seed2-nodes20000",
+    200
+  ],
+  "ty2y": [
+    "nnue-archive-gen1-v4-seed2-vs-seed1-nodes20000",
+    200
+  ],
+  "tjqa": [
+    "nnue-archive-jcsa30-v4-vs-gen3-sample-nodes20000",
+    200
+  ],
+  "d24": [
+    "direct-screlu-combined-vs-v350-stc",
+    200
+  ],
+  "d25": [
+    "direct-screlu-combined-vs-v350-ltc",
+    200
+  ],
+  "d27": [
+    "direct-screlu-combined-coefficients-fixed-stc",
+    200
+  ],
+  "d28": [
+    "direct-screlu-combined-coefficients-gen3-stc",
+    200
+  ],
+  "d43": [
+    "direct-screlu-integrated-vs-v351-stc",
+    200
+  ],
+  "d44": [
+    "direct-screlu-integrated-vs-v351-ltc",
+    200
+  ],
+  "d57": [
+    "direct-screlu-integrated-vs-v360-nodes20000",
+    200
+  ],
+  "d58": [
+    "direct-screlu-integrated-vs-v360-nodes80000",
+    200
+  ],
+  "sh": [
+    "direct-screlu-mean-horse-vs-corrected-gate-stc",
+    3000
+  ],
+  "d26": [
+    "direct-screlu-combined-vs-v350-jcsa-stc",
+    200
+  ],
+  "d30": [
+    "direct-screlu-combined-vs-v350-jcsa-ltc",
+    200
+  ]
+}

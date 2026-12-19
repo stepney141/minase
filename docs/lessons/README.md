@@ -32,6 +32,7 @@ Rustのコードやテストを書くとき、およびそれらを実装役の�
 - [採否測定の条件で改良が発動することを実装前に確認する](measure-feature-activation-before-sprt.md) — 探索改良は実装前に採否測定の思考制限で発動するかをbenchで確かめ、発動しなければ条件変更か先送りにする。
 - [隣接する基本シードは1局ずれた同じ対局列を生む](derive-seed-adjacent-collision.md) — 複数の基本シードで生成や測定を走らせるときは、基本シードを対局数以上離し、合わせる前にサマリの統計を突き合わせる。
 - [効果量が極端な対は測定条件の比較情報を持たない](calibration-card-needs-contested-pair.md) — 条件比較のカードには勝敗が割れる拮抗した対を選び、全勝または全敗が予想される対を使わない。
+- [対局条件に合う集計手順を保存済みの対局記録で確かめる](verify-results-commands-on-a-completed-run.md)。測定結果を文書にまとめるときは、思考制限や再開履歴が異なる条件ごとに集計し、勝敗と得点分布を対局実行時の出力と照合する。
 - [時間管理を変える前に保存記録から時計を再構成する](reconstruct-clock-from-match-records.md) — 時間管理を変更する前に、保存済み実行ディレクトリの思考時間から時計を再構成し、手数帯ごとの到達深さ、残り時間、および停止理由の分布を数えてから設計する。
 - [手数に比例する固定費は超長手数の対局で時間切れを起こす](per-move-overhead-grows-with-game-length.md) — エンジンの1手あたりの固定費は対局長に依存しない大きさに保ち、時間管理を変えたら手数上限に近い着手列を1手ずつ与えて固定費が安全余裕の内側に収まることを確認する。
 - [保守的な適用除外は実装直後に除外率を測ってから確定する](measure-conservative-guard-coverage.md) — 規則依存や安全性を理由に適用を除外する条件は、実装直後にbenchで条件ごとの除外件数を測り、規則が実際に働く場合だけに限定してから採否測定へ進む。
@@ -65,6 +66,7 @@ Rustのコードやテストを書くとき、およびそれらを実装役の�
 - [インライン展開されたSHA-256はSSEとAVXの混在の罰で遅くなる](sse-avx-transition-penalty-in-inlined-sha.md) — SSE形式しかない命令（SHA-NIなど）で計算するクレートの処理は`#[inline(never)]`の薄い関数に閉じ込め、検査和が遅いときは`assists.sse_avx_mix`を数えて`vzeroupper`の有無を機械語で確かめる。
 - [探索木を変えない高速化は親との交互測定5回で選別する](alternate-speed-rounds-against-parent.md) — 段階ごとの速度による選別では`bench_compare.py`で局面別の一致を確かめ、候補と親を`--rounds 5`で交互に測って増分が親の幅を超える段階だけを残し、まとめた版を段階ゲートにかける。
 - [ビルド設定を変えた後はコミットのビルドを混ぜて比べない](do-not-mix-builds-across-cargo-config-changes.md) — `.cargo/config.toml`のビルド設定が変わった後は、キャッシュ済みのビルドと新しいビルドを混ぜて比べず、変更前の設定のビルドが要るときはリポジトリの外のworktreeでビルドする。
+- [同じ実行ファイルを再現するときは依存ライブラリに埋め込まれる日時もそろえる](match-embedded-build-times-when-reproducing-binaries.md)。過去の実行ファイルを再現するには、同じ日時を指定して新しいビルド先で依存ライブラリから作り直し、SHA-256を照合する。
 - [perfの採取周期はイベントごとに指定する](set-perf-sampling-period-per-event.md)。異なる周期で複数のイベントを採取するときは各イベントの`period=`で指定し、集計前に`perf evlist -v`で実際の周期を確認する。
 - [学習器のGPUの計算を変えた版は、同じ機械の他の処理を止め、GPUが律速になるスレッド数でも速さを比べる](compare-trainer-speed-with-co-resident-load-stopped-and-gpu-bound-threads.md) — 版の実学習の速さはBotや対局の測定を止めて順序を入れ替えた2組以上で測り、本番のスレッド数に加えて供給がGPUの上限を上回るスレッド数でも、局面数の合計÷`training_seconds`の合計で比べる。
 - [教師生成を速くする変更は、benchではなく教師生成の負荷で効果を判断する](judge-teacher-generation-speedups-on-teacher-generation.md) — 教師生成を速くするための変更は、試作の段階で本番と同じノード数と同時対局数の教師生成のサイクル数の対比較で効果を判定し、`bench`の結果や行数などの削減率から効果を見積もらない。

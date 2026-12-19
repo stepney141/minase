@@ -1,0 +1,5 @@
+{
+  "created_utc": "Thu Dec 17 23:14:44 UTC 2026",
+  "background": "After examining the two evaluations at 516 fastc leads and after reusing the earlier 282 conversion positions, before gxg1 or the slowc forecast. The older set had a different sign of the ranking difference. Do we see the difference at the current 200 starts when G plays?",
+  "rule": "Reuse the one G vs C match of direct-screlu-gen3-reference. Use each pair once and exclude it if either game was unfinished. G must be first at +1500 and net P/I capture credits must make the difference at that ply. Use the exact static and 20,000-node protocol from forecast.json. Report G vs C rank and sign accuracy on original outcomes only. Separately correct the four jackknife intervals with Bonferroni. This is a secondary check across sets, not a test of the interaction, a recalibration, or a new repetition of the primary test."
+}

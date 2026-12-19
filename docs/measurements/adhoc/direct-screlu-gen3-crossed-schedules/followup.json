@@ -1,0 +1,106 @@
+{
+  "created_utc": "2026-12-17 16:41:18 UTC",
+  "context": "Exploratory follow-up. Registered after the two seed-1 trajectories showed that the minimum, patience and final can all be distinct, during preprocessing for seed 2, before ANY matches using these newly trained weights. No change to the original training, 8 primary and 4 secondary comparisons, order, eligibility or allocations. This exercise cannot adopt or reject an engine.",
+  "source": {
+    "policy": "b2cee3915a25b407615cdfe78362cd44e053bfb73ed6fe118d7ec85034e3d091",
+    "contrasts": "b5ad71e3051fc0c072b4f89994f526730f53984b6ab39b1d6a8366a25dd14a4c",
+    "map_runs": "23532205623216e534d6e3d9e438c381cc727effccc8abf8d81014c95ae20832"
+  },
+  "settings": {
+    "commit": "e057548780ba86738fd1c25bcd67ab24b49b7430",
+    "runner": "3.4.0",
+    "runner_sha256": "84647d24cf215c67d4213d7be47c5191b48c8b568d056c7d1cdfd9696cc8effb",
+    "binary": "7c96519496e3dcb0e87c269a28eed76d7557aac361a9f237085c9eae6373f24d",
+    "nodes": 20000,
+    "rules": "lishogi",
+    "threads": 1,
+    "hash_mb": 256,
+    "openings": 200,
+    "max_ply": 4096,
+    "seed": 6831000000000
+  },
+  "arms": {
+    "a": "fast.last",
+    "b": "fast.patience",
+    "c": "slow.last",
+    "d": "slow.patience"
+  },
+  "original": {
+    "a": "fastc",
+    "d": "slowc"
+  },
+  "followup": {
+    "fselect": [
+      "fast.last",
+      "fast.patience"
+    ],
+    "sselect": [
+      "slow.last",
+      "slow.patience"
+    ],
+    "early": [
+      "fast.patience",
+      "slow.patience"
+    ],
+    "fastpc": [
+      "fast.patience",
+      "c"
+    ],
+    "slowlc": [
+      "slow.last",
+      "c"
+    ]
+  },
+  "rules": "New tests are a separate follow-up after the original schedule tests. Same fixed nodes and 200 openings for all cells, two colors and two training seeds. Use existing runs for the same ordered networks and count same-network matchups as exact ties by symmetry. Skip any comparison that did not pass the predeclared 1.02 rule. No additional training or outcome-dependent stopping. Report dropped openings, score bounds and the two seeds separately. No extrapolation beyond the eight checkpoints.",
+  "effects": {
+    "fastdecay": [
+      1,
+      0,
+      -1,
+      0
+    ],
+    "earlydecay": [
+      0,
+      1,
+      0,
+      -1
+    ],
+    "fastchoice": [
+      1,
+      -1,
+      0,
+      0
+    ],
+    "slowchoice": [
+      0,
+      0,
+      1,
+      -1
+    ],
+    "decay": [
+      0.5,
+      0.5,
+      -0.5,
+      -0.5
+    ],
+    "choice": [
+      0.5,
+      -0.5,
+      0.5,
+      -0.5
+    ],
+    "interaction": [
+      1,
+      -1,
+      -1,
+      1
+    ],
+    "overall": [
+      1,
+      0,
+      0,
+      -1
+    ]
+  },
+  "inference": "The first three follow-up comparisons are direct. Subtract 50% from the candidate score. For the other eight contrasts use the score of each of a,b,c,d against the same opponent C. Compute all eight contrasts on the same complete openings with no missing results in any required cell, both colors and both training seeds. Keep per-seed aggregates as well. The overall contrast on this intersection is a diagnostic identity: decay + choice. It may differ from the secondary contrast over the two diagonal cells. Calculate standard errors across opening averages using n-1; two-sided 95% normal intervals unadjusted and Bonferroni-adjusted jointly over all 11 contrasts. Worst- and best-case scoring across all games for capped results, cancel any shared weights before computing bounds. Confidence intervals refer to openings, not to training seed uncertainty. Reuse of a run creates no new observations."
+}

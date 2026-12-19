@@ -1,0 +1,37 @@
+{
+  "created": "2026-12-16 09:16:34 UTC",
+  "root": "First move after each of all 200 paired random openings in the matched comparison with generation 3. Use the same commit, hash size, 1 thread and rule settings, resetting before every search. Include cutoffs.",
+  "pairings": {
+    "C": [
+      "d9",
+      "gc3",
+      0
+    ],
+    "U": [
+      "d14",
+      "rug",
+      0
+    ],
+    "G": [
+      "d9",
+      "gc3",
+      1
+    ],
+    "V": [
+      "d10",
+      "rvg",
+      0
+    ]
+  },
+  "nodes": [
+    20000,
+    80000,
+    200000
+  ],
+  "depth": [
+    10,
+    16
+  ],
+  "primary": "Compare the share of changed responses between 20000 and 200000 nodes for C minus U using the same opening. The secondary 80000 limit checks the trend. This is exploratory after inspecting clock-and-nodes. Compare 10 vs 16 only on the all-network common subset reaching both iterations. Report change in moves, not quality or an Elo estimate. Compare with clock response only as a description.",
+  "executable": "7c96519496e3dcb0e87c269a28eed76d7557aac361a9f237085c9eae6373f24d"
+}

@@ -83,6 +83,7 @@ eval
 
 αβ探索で起動したminaseでは、`isready`で読み込んだNNUEによる現局面の手番側の評価値と、その内訳を、本体の評価と同じ整数の足し算と割り算の順で表示する。
 ネットが準備されていなければ`info string error: eval requires isready`を返す。
+以下のαβ探索の出力例では、行頭の`info string`と末尾の`info string end`を省略する。
 
 A型のLayerStackのネットでは、次の行を出す。
 PSQT（駒と升ごとの点数の表）の升ごとの寄与は、その升にある駒について、手番側視点の値から相手側視点の値を引いた整数であり、12行12列の表で示す。
@@ -97,6 +98,18 @@ psqt <(手番側のPSQTの和 − 相手側のPSQTの和) / 2>
 dense <後段の整数の出力>
 fv-scale <除数>
 note evaluation = clamp((dense + psqt) / fv-scale, -28999, 28999) with division truncated toward zero; psqt = (sum of square contributions + lion) / 2 truncated toward zero
+```
+
+[A型の直接出力](evaluation-nnue.md#全体の構成)では、駒数で補間した線形の項と、第1層から直接求めた非線形の項を、どちらもセンチポーンで出す。
+2項を足してから、和を−28,999〜28,999に切り詰めて評価値とする。
+
+```text
+evaluation <評価値cp>
+structure Direct
+feature-set A
+linear <線形の項>
+nonlinear <非線形の項>
+note evaluation = clamp(linear + nonlinear, -28999, 28999)
 ```
 
 HalfKP_vmのSimpleのネットでは、次の行を出す。

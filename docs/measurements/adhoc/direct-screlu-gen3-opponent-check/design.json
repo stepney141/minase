@@ -1,0 +1,38 @@
+{
+  "created": "2026-12-18 00:08:47 UTC",
+  "known": "This is a post hoc diagnostic of opponent dependence after seeing the original 16 runs and the 3 additional crossed-schedule runs. The additional slow1b6 vs C run is in progress; the published G vs C run has not begun. These checks never determine adoption or replace a head-to-head comparison.",
+  "question": "Do score rates against C give the same expected head-to-head score as the observed direct match if logistic Elo differences were additive? Explore sensitivity to the alternative opponent for the assessment of the recipe and its checkpoints.",
+  "source": "Replicate the overlapping 200 start pairs from the three generation three diagnostic studies using their saved games and formulas. Use only nonidentical, distinct ordered model pairs with all three match records. Omit the two-epoch point with neither match against C. The last-vs-early contrasts use the lowest loss up to patience 2. Reuse the same match only for the same ordered comparison. Include all 11 unique direct comparisons other than those against C and the two at two epochs; pool reused seed-specific edges only inside their named contrasts.",
+  "models": {
+    "F": [
+      "fast1b8",
+      "fast2b8"
+    ],
+    "L": [
+      "slow1b8",
+      "slow2b8"
+    ],
+    "M": [
+      "slow1b6",
+      "slow2b6"
+    ],
+    "E": [
+      "slow1b3",
+      "slow2b6"
+    ],
+    "G": [
+      "g",
+      "g"
+    ]
+  },
+  "pairs": [
+    "FL",
+    "FM",
+    "FE",
+    "LM",
+    "LE",
+    "ME",
+    "FG"
+  ],
+  "analysis": "For each named contrast keep only starts completed on both sides for direct play and each match against C, for both seeds. For ME only, seed 2 is identical, report seed 1 alone. For each seed separately compute q=odds(A vs C)/(odds(A vs C)+odds(B vs C)), odds=p/(1-p), and the residual p(A vs B) - q. Take equal seed means of both, preserving shared pairs. Report intervals over openings via deleting one matched opening at a time, recompute all rates. Two-sided jackknife normal intervals with Bonferroni correction over seven mean residuals. Secondary diagnostic: exclude the same 30 unbalanced openings already examined. Compute the extreme residuals over the full 200 pairs retaining all known games. No extrapolation to other training seeds or time controls."
+}

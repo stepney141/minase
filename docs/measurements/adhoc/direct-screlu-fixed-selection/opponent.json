@@ -1,0 +1,32 @@
+{
+  "previous": "1b070fdc2d12c87b50f2b963f1f0ec26d3b4d86a1242b0d6efc40ec8c645b5d5",
+  "time": "2026-12-18 06:13:01 UTC",
+  "chosen": "horse",
+  "mt": {
+    "utc": "2026-12-18 01:43:45 UTC",
+    "choice": "horse",
+    "gate": {
+      "eligible": [
+        "h"
+      ],
+      "short": [
+        "h"
+      ],
+      "edges": [],
+      "tested": [
+        "sh",
+        "lh"
+      ],
+      "decisions": {
+        "sh": "pass",
+        "lh": "pass"
+      },
+      "next": null,
+      "state": "pass",
+      "pick": "h",
+      "rank": null
+    },
+    "d55": "taskset -c 0-16 /home/stepney141/board-games/minase/data/strength-20261213/runner-3.4.0/minase match run --run-dir data/matches/direct-screlu-after-shortest-scaling-vs-master-stc --seed 6813190000000 --candidate commit:5365730e42eac37b27ed04b2e4d7703bc9937237 --candidate-option EvalFile=/home/stepney141/board-games/minase/data/strength-20261213/resume-20261214/horse/546d2085eeadd7bf54f4e2d3dbe777cdbf6e77698ce3187377b17a2cf3f483c7.bin --baseline commit:7ca23a134ade00d62228f18135d23eb1f68e61b9 --baseline-option EvalFile=/home/stepney141/board-games/minase/data/strength-20261213/networks/415020879b9086772acb168397dfa406a1432350c151f87b635b3f271153d1a9.bin --rules lishogi --each time=10000+100 --concurrency 10 elo --pairs 200",
+    "d56": "taskset -c 0-16 /home/stepney141/board-games/minase/data/strength-20261213/runner-3.4.0/minase match run --run-dir data/matches/direct-screlu-after-shortest-scaling-vs-master-ltc --seed 6813200000000 --candidate commit:5365730e42eac37b27ed04b2e4d7703bc9937237 --candidate-option EvalFile=/home/stepney141/board-games/minase/data/strength-20261213/resume-20261214/horse/546d2085eeadd7bf54f4e2d3dbe777cdbf6e77698ce3187377b17a2cf3f483c7.bin --baseline commit:7ca23a134ade00d62228f18135d23eb1f68e61b9 --baseline-option EvalFile=/home/stepney141/board-games/minase/data/strength-20261213/networks/415020879b9086772acb168397dfa406a1432350c151f87b635b3f271153d1a9.bin --rules lishogi --each time=60000+200 --concurrency 10 elo --pairs 200"
+  }
+}

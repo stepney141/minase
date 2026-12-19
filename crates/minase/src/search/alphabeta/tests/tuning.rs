@@ -392,7 +392,8 @@ fn tuning_parameters_in_isolated_process() {
         // 各ケースを新しいプロセスで初期化し、既定値やOnceLockの状態に依存しない。
         let divisor = if scenario == "lmr table" { 147 } else { 100 };
         params::set("LmrDivisor", divisor).unwrap();
-        println!("LMR cell: {}", lmr_table()[4][3]);
+        // 直列実行ではテスト名の直後に改行がないため、親が読む値を必ず行頭から出力する。
+        println!("\nLMR cell: {}", lmr_table()[4][3]);
         return;
     }
     assert_eq!(scenario, "parameters");

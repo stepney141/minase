@@ -1,7 +1,7 @@
 //! A型の第1層、要素積、16→30→32→1の後段、およびPSQT。
 
 use super::*;
-use crate::eval::features::{self, FEATURE_COUNT, mirror_feature};
+use crate::eval::features::{self, FEATURE_COUNT};
 use crate::eval::nnue::input::A;
 use crate::eval::nnue::transformer::FtAccumulator;
 use minase_core::{Move, Square, position::Undo};
@@ -81,7 +81,38 @@ pub(crate) struct LayerStackBreakdown {
     pub(crate) lion: i32,
 }
 
+fn check_psqt_range(psqt: &[i32]) -> Result<(), FormatError> {
+    for (row, &value) in psqt.iter().enumerate() {
+        if value.unsigned_abs() > 1 << 22 {
+            return Err(FormatError::PsqtRange { row, value });
+        }
+    }
+    Ok(())
+}
+
 impl LayerStackNetwork {
+    /// Adds deltas in A feature order, with [`Self::fv_scale`] units per centipawn.
+    /// The feature transformer and the dense layers are unchanged.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError`] for an out-of-range sum or an asymmetric table.
+    pub fn with_psqt_deltas(mut self, delta: &[i32; FEATURE_COUNT]) -> Result<Self, FormatError> {
+        for (row, (weight, &change)) in self.psqt.iter_mut().zip(delta).enumerate() {
+            *weight = weight
+                .checked_add(change)
+                .ok_or(FormatError::TableOverflow { row })?;
+        }
+        check_psqt_range(&self.psqt)?;
+        check_a_mirror(
+            self.width(),
+            self.ft.biases(),
+            self.ft.weights(),
+            &self.psqt,
+        )?;
+        Ok(self)
+    }
+
     /// Validates dimensions, accumulator bounds, dense and PSQT value ranges, and
     /// [`FeatureSet::A`] horizontal mirror sharing, then constructs a [`LayerStackNetwork`].
     ///
@@ -100,29 +131,8 @@ impl LayerStackNetwork {
         if p.psqt_bias != 0 {
             return Err(FormatError::PsqtBias { value: p.psqt_bias });
         }
-        for (row, &value) in p.psqt_weights.iter().enumerate() {
-            if value.unsigned_abs() > 1 << 22 {
-                return Err(FormatError::PsqtRange { row, value });
-            }
-        }
-        for component in 0..p.width / 2 {
-            if p.ft_biases[component] != p.ft_biases[component + p.width / 2] {
-                return Err(FormatError::MirrorBias { component });
-            }
-        }
-        for row in 0..FEATURE_COUNT {
-            let mirror = mirror_feature(row);
-            for component in 0..p.width {
-                if p.ft_weights[mirror * p.width + component]
-                    != p.ft_weights[row * p.width + (component + p.width / 2) % p.width]
-                {
-                    return Err(FormatError::MirrorWeight { row, component });
-                }
-            }
-            if p.psqt_weights[row] != p.psqt_weights[mirror] {
-                return Err(FormatError::MirrorPsqt { row });
-            }
-        }
+        check_psqt_range(&p.psqt_weights)?;
+        check_a_mirror(p.width, &p.ft_biases, &p.ft_weights, &p.psqt_weights)?;
         let dense = Dense {
             l1_biases: p.l1_biases,
             l1_weights: p.l1_weights,

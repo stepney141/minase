@@ -1,0 +1,24 @@
+{
+  "created": "2026-12-15 08:42:24 UTC",
+  "subject": "A supplementary analysis of the first choice. The main conversion runs are already underway. Apart from counts of files and elapsed times I have not looked at their scores or choices. Published aggregate outcomes in the original matches and static and move-level HaChu probes are known. Keep the original conversion protocol unchanged.",
+  "experiments": [
+    [
+      1,
+      20000,
+      391
+    ],
+    [
+      1,
+      80000,
+      391
+    ],
+    [
+      0,
+      20000,
+      775
+    ]
+  ],
+  "method": "Classify all legal moves at the first lead with the existing pre-move geometric rule, before considering any outcome. Primary comparison is both vs release on release leads at 20k. Report entry and non-capture entry whenever the corresponding choice was legal, paired over the original starting line (seed and pair, all rules and roles in that sample). Report rook or bishop entries and the count of exits among entry opportunities. Compare choices only within the same sample. At 20k for release leads show the two intermediate conditions too. Include all moves, even a legal depth-zero move. Verify the prefix, turn, initial proximity and eligibility, classify against the move which was actually played. No training or inference about isolated changes to the loss function.",
+  "test": "Independently requery both engines at 20k on both groups and confirm their first moves exactly agree with the full continuations. From every position with exactly one of release and both choosing an entry, prescribe those two first moves. Give all subsequent turns on both branches to fresh instances of the improved engine on both sides with 32 MiB and identical rules as in the main experiment. The first turn was chosen at 20k in every case. Play out all such pairs at 20k in each group and repeat at 80k on the release leads only, without reselecting. No pruning, random selection or filtering by result. Score from the leader's side, entry minus alternative. Give non-capture entries separately. Record which model chose the entry, and how frequently each move immediately captured an enemy piece, including a royal. This is a comparison of actual alternatives including opportunity costs. Co-occurring differences in those moves cannot be attributed to distance alone.",
+  "limits": "Same cutoffs, scoring and 10000 cluster bootstrap samples with seed 1 as design.json. Descriptive intervals only. No mixing of the three groups. No adoption threshold."
+}

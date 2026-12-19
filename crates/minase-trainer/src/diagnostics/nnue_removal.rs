@@ -242,7 +242,7 @@ pub(super) fn run(args: &RemovalArgs) -> Result<Report> {
     let dataset = args.sample.open()?;
     let indices = args.sample.select(&dataset, true)?;
     let net = IntegerNetwork::read(&args.net)?;
-    let checkpoint = FloatCheckpoint::read(&args.float_path, net.feature_set())?;
+    let checkpoint = FloatCheckpoint::read(&args.float_path, &net)?;
     if net.width() != checkpoint.width() {
         return Err(Error::WidthMismatch {
             checkpoint: checkpoint.width(),

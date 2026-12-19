@@ -1,0 +1,91 @@
+--- a/measure.py
++++ b/measure.py
+@@ -1,7 +1,8 @@
+-"""Compare the two evaluators with a cold search on each recorded position."""
++"""Compare evaluators and search settings with a cold search on each recorded position."""
+ import hashlib
+ import json
+ import re
++import runpy
+ import subprocess
+ import sys
+ from contextlib import contextmanager
+@@ -25,7 +26,7 @@
+
+
+ @contextmanager
+-def start(engine, net):
++def start(engine, net, settings):
+     name = hashlib.sha256(net.read_bytes()).hexdigest()
+     with subprocess.Popen([engine, "--protocol", "usi"], stdin=subprocess.PIPE,
+                           stdout=subprocess.PIPE, text=True) as p:
+@@ -33,9 +34,12 @@
+             print("usi", "setoption name RuleSet value lishogi",
+                   f"setoption name EvalFile value {net}", "setoption name Threads value 1",
+                   "setoption name ResignValue value 99999", "setoption name USI_Hash value 32",
++                  *(f"setoption name Tune_{k} value {v}" for k, v in settings.items()),
+                   "isready", sep="\n", file=p.stdin, flush=True)
+             lines = read_until(p, "readyok")
+             assert only(lines, "info string network_sha256 ") == name == net.stem
++            for k in settings:
++                assert sum(line.startswith(f"option name Tune_{k} type spin ") for line in lines) == 1
+             yield p
+         finally:
+             if p.poll() is None:
+@@ -44,9 +48,9 @@
+                 raise RuntimeError(p.returncode)
+
+
+-def search(p, row):
++def search(p, row, limit):
+     print("usinewgame", "position startpos moves " + row["moves"], "state", "moves", "eval",
+-          "go nodes 20000", sep="\n", file=p.stdin, flush=True)
++          f"go nodes {limit}", sep="\n", file=p.stdin, flush=True)
+     lines = read_until(p, "bestmove ")
+     assert lines[0] == (f"state rules L1,L2,P0,P3,R1,E1,E3 board {row['board']} "
+                         f"{'bw'[row['player']]} status ongoing")
+@@ -59,7 +63,7 @@
+     if not last:
+         raise ValueError(depth[-1])
+     d, unit, value, nodes, mv = last.groups()
+-    assert 0 < int(nodes) <= 20000 and int(d) == len(depth)
++    assert 0 < int(nodes) <= limit and int(d) == len(depth)
+     assert mv == only(lines, "bestmove ").split()[0] and mv in legal and row["move"] in legal
+     reason = only(lines, "info string stop ")
+     assert reason in ("nodes", "depth")
+@@ -68,12 +72,17 @@
+                 legal=len(legal), best=mv, stop=reason)
+
+
+-def main(engine, inputs, net, output):
++def main(engine, inputs, net, output, limit, coefficients):
++    assert limit in (20000, 80000)
++    settings = {}
++    if coefficients:
++        settings = runpy.run_path(str(coefficients))["overrides"]
++        assert len(settings) == 83
+     rows = [json.loads(line) for line in inputs.read_text().splitlines()]
+-    with start(engine, net) as p, output.open("x") as f:
++    with start(engine, net, settings) as p, output.open("x") as f:
+         for i, row in enumerate(rows, 1):
+             try:
+-                y = search(p, row)
++                y = search(p, row, limit)
+             except Exception:
+                 print("failed at", i, row["game"], row["stage"], file=sys.stderr)
+                 raise
+@@ -85,10 +94,11 @@
+     # Start a separate process for a systematic sample in reverse order.
+     results = output.read_text().splitlines()
+     for i in range(len(rows) - 1, -1, -251):
+-        with start(engine, net) as p:
+-            assert search(p, rows[i]) == json.loads(results[i])
++        with start(engine, net, settings) as p:
++            assert search(p, rows[i], limit) == json.loads(results[i])
+     print(net.stem[:8], len(rows), "ok", flush=True)
+
+
+ if __name__ == "__main__":
+-    main(*map(Path, sys.argv[1:]))
++    assert len(sys.argv) in (6, 7)
++    main(*map(Path, sys.argv[1:5]), int(sys.argv[5]), sys.argv[6] if len(sys.argv) == 7 else None)

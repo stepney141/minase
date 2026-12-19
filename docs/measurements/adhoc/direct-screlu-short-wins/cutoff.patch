@@ -1,0 +1,44 @@
+--- a/tail.rs
++++ b/tail.rs
+@@ -109,10 +109,7 @@
+     }
+     let turns = game["turns"].as_array().unwrap();
+     let failure = &game["termination"];
+-    assert!(matches!(
+-        failure["kind"].as_str().unwrap(),
+-        "adjudicated_win" | "adjudicated_draw"
+-    ));
++    assert!(matches!(failure["kind"].as_str().unwrap(), "cutoff"));
+     let mut inspected = Vec::new();
+     let mut count = 0u64;
+     for (j, t) in turns.iter().enumerate() {
+@@ -127,7 +124,7 @@
+             inspected.push(result);
+         }
+         let status = g.play(m).unwrap();
+-        assert_eq!(status == GameStatus::Ongoing, j + 1 < turns.len());
++        assert_eq!(status, GameStatus::Ongoing);
+         match status {
+             GameStatus::Finished(GameResult::Win { winner, reason }) => {
+                 assert_eq!(failure["winner"], color(winner));
+@@ -156,15 +153,16 @@
+             manifest["canonical_rules"],
+             json!(["L1", "L2", "P0", "P3", "R1", "E1", "E3"])
+         );
+-        for pair in 1..=n.parse::<usize>().unwrap() {
++        for pair in [n.parse::<usize>().unwrap()] {
+             let p = read(&dir.join(format!("pairs/{pair:020}.json")));
+             assert_eq!(p["pair_number"], pair);
+-            if p["category"].is_null() {
+-                continue;
+-            }
++            assert!(p["category"].is_null());
+             let games = p["games"].as_array().unwrap();
+             assert_eq!(games.len(), 2);
+             for (j, g) in games.iter().enumerate() {
++                if g["termination"]["kind"] != "cutoff" {
++                    continue;
++                }
+                 let mut r = replay(p["opening"]["moves"].as_array().unwrap(), g, tail);
+                 r["run"] = json!(name);
+                 r["pair"] = json!(pair);

@@ -2,6 +2,7 @@
 
 mod bench;
 pub mod data;
+pub mod fit_correction;
 pub mod gpu;
 pub mod handcrafted;
 pub mod layerstack;

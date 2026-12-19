@@ -1,0 +1,29 @@
+{
+  "gf": {
+    "changed": 6016,
+    "den": 2,
+    "max": 2089,
+    "min": -2089,
+    "num": 1,
+    "sha256": "c7d043fb6acfbbf9ca1501010f649df6bc823926c2a200bcc37c3ce5602d8e63",
+    "source": "g"
+  },
+  "jf": {
+    "changed": 6016,
+    "den": 2,
+    "max": 2279,
+    "min": -2279,
+    "num": 1,
+    "sha256": "72fda01a7f9993feecb4b266a7a33fe3d16d40fd408a605e94a7e7ae1f83aa44",
+    "source": "j"
+  },
+  "uf": {
+    "changed": 6016,
+    "den": 3,
+    "max": 2026,
+    "min": -2026,
+    "num": 2,
+    "sha256": "ace67e6ee488d5c24b88331479647fb420a5214c0912dd946754995dbbaa9a59",
+    "source": "u"
+  }
+}

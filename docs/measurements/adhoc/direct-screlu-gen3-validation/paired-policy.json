@@ -1,0 +1,57 @@
+{
+  "created_utc": "2026-12-17 18:13:34 UTC",
+  "scheme": "Diagnostic after learning, while sampling the 129 validation files, before examining their combined results or playing any schedule match. For each GZ pair, take loss of first minus second at each position, then average the 2 seeds with equal weight. Report grouped 95% intervals before and after integer conversion and for the paired difference of these two changes. Compare contribution of each of the 3 original score bands to integer loss and raw mean absolute error using last vs last only. No adjustment for multiple comparisons. No changes to the evaluation or selection policy.",
+  "scale": 733.1159421542734,
+  "comparisons": {
+    "last": [
+      [
+        "fast1-8",
+        "slow1-8"
+      ],
+      [
+        "fast2-8",
+        "slow2-8"
+      ]
+    ],
+    "best": [
+      [
+        "fast1-8",
+        "slow1-6"
+      ],
+      [
+        "fast2-8",
+        "slow2-6"
+      ]
+    ],
+    "recipe": [
+      [
+        "fast1-8",
+        "slow1-3"
+      ],
+      [
+        "fast2-8",
+        "slow2-6"
+      ]
+    ],
+    "middle": [
+      [
+        "fast1-4",
+        "slow1-4"
+      ],
+      [
+        "fast2-4",
+        "slow2-4"
+      ]
+    ],
+    "repeat": [
+      [
+        "fast1-8",
+        "G"
+      ],
+      [
+        "fast2-8",
+        "G"
+      ]
+    ]
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "h": {
+    "checked": 12127,
+    "raw_sha256": "ce9baaac49d6e483760205ba2c7f28d3ae5900710cec23fd9a6bc03237be7463",
+    "sha256": "77dc1ad670ce888dde9c0fc25b6200a3ccb3c96c77981bf9da25a350d9f08169",
+    "source": "data/nnue-early-best-epoch/no-lookahead-fixed-scale/nnue.bin"
+  },
+  "p": {
+    "checked": 12127,
+    "raw_sha256": "046be0e6e21b42e491eec06689e80683daa9b1e2ff639b7af2cdaa0ced706e4d",
+    "sha256": "de2a9143782db8935bfa7becc1f55385e0c0018586bb676d5474bc2c939455ad",
+    "source": "data/nnue-early-best-epoch/d0b-repro/nnue.bin"
+  },
+  "v": {
+    "checked": 12127,
+    "raw_sha256": "faa5fbe262745363caa55f7516b38bffdf183182ac9d1b9c66f2645194f3a985",
+    "sha256": "2a5925b289d966f57d7e85e2cc779d8c2d03fbc702eaaff33c7ece538442b27b",
+    "source": "data/nnue-early-best-epoch/no-lookahead/nnue.bin"
+  }
+}

@@ -1,0 +1,4 @@
+{
+  "when": "2026-12-15 07:24:36 UTC",
+  "issue": "The older train export has 8-bit hidden layers. Its file size failed the 16-bit calculation before any comparison. Use train-i16 from the same checkpoint throughout as in the original architecture comparison, with all exported parameters verified against train/best.npz. No change to metrics, models or samples."
+}

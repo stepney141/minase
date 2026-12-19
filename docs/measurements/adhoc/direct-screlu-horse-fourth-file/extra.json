@@ -1,0 +1,11 @@
+{
+  "when": "2026-12-15 07:28:15 UTC",
+  "input": "6a938fdffd446bc45e0da533e1f30349e41a9cb831afe27bccfc8a6cc18b2f75",
+  "basis": "This is an exploration of one game, after choosing the best move of the dragon horse at 320000 nodes at each of 55 turns then comparing that move to the played move at 2000000 nodes. The two turns for which both comparisons favoured that alternative are known; the continuations here have not been tried.",
+  "chosen": {
+    "64": "4c5b",
+    "128": "4c4d"
+  },
+  "checks": "At 64 and 128 run the parent and every child previously compared at 320000 with a cap of 8000000 nodes. Also inspect the actual release (ply 132) and its one alternative at this cap. For the other turns, fill in the previously omitted moves of this dragon horse at 2000000 nodes to report the best over the full list and any rank changes. Use identical search conditions to alternatives.json.",
+  "games": "For both chosen turns continue the played move and this selected alternative from the same histories to termination, improved engine vs itself as before, at both 20000 and 80000 nodes. Do not use the new estimates to choose positions or arms. No causal or statistical interpretation."
+}

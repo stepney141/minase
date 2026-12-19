@@ -1,0 +1,96 @@
+{
+  "created_utc": "2026-12-18 02:13:08 UTC",
+  "question": "How does the already selected uniform middle-game adjustment for the unpromoted dragon horse change scores and sustained inactivity of rooks or bishops at the same node limit, against its predecessor and against the same generation-three reference?",
+  "scope": "Diagnosis after the long-clock gate, not a new selection rule. Use the same 200 opening pairs as the known C-G fixed-node comparisons. No parameter updates or new weights. Isolate cores for any concurrent timed games.",
+  "runner": "/home/stepney141/board-games/minase/data/strength-20261213/runner-3.4.0/minase",
+  "runner_sha256": "84647d24cf215c67d4213d7be47c5191b48c8b568d056c7d1cdfd9696cc8effb",
+  "engines": {
+    "H": {
+      "commit": "5365730e42eac37b27ed04b2e4d7703bc9937237",
+      "binary": "1b4ab5e370b743a4591418898699f0b76b54aec636ce24f6434e423b854d074d",
+      "net": "/home/stepney141/board-games/minase/data/strength-20261213/resume-20261214/horse/546d2085eeadd7bf54f4e2d3dbe777cdbf6e77698ce3187377b17a2cf3f483c7.bin"
+    },
+    "C": {
+      "commit": "5365730e42eac37b27ed04b2e4d7703bc9937237",
+      "binary": "1b4ab5e370b743a4591418898699f0b76b54aec636ce24f6434e423b854d074d",
+      "net": "/home/stepney141/board-games/minase/data/strength-20261213/5365730e-d7a1edb6/d7a1edb63e8acab062eb24cc52fb137a610ffc8a94243c7a75f42c89e13f5451.bin"
+    },
+    "G": {
+      "commit": "00e498ebf8e5a5330e6feebcedfdc94e069cb472",
+      "binary": "03c95c2fc67f48a10dcd9f2f72198e7281516d62b26e903bd1f6900b15548d3e",
+      "net": "/home/stepney141/board-games/minase/data/strength-20261213/networks/415020879b9086772acb168397dfa406a1432350c151f87b635b3f271153d1a9.bin"
+    }
+  },
+  "threads": 1,
+  "hash_mb": 256,
+  "max_ply": 4096,
+  "ponder": false,
+  "rules": "lishogi",
+  "seed": 6813210000000,
+  "pairs": 200,
+  "reference": [
+    "d57",
+    "d58"
+  ],
+  "known": "H improved over C at 60+0.2 s excluding cutoff pairs, with 1600-1469-261 (W-L-D). C vs G at fixed nodes reached 275-125-0 and 288-111-1. H vs an updated G is already in progress with a clock on other openings. No independence is claimed for the reference sample.",
+  "new_runs": [
+    "hhc2",
+    "hhg2",
+    "hhg8",
+    "hhc8"
+  ],
+  "labels": {
+    "d57": [
+      "C",
+      "G"
+    ],
+    "d58": [
+      "C",
+      "G"
+    ],
+    "hhc2": [
+      "H",
+      "C"
+    ],
+    "hhg2": [
+      "H",
+      "G"
+    ],
+    "hhg8": [
+      "H",
+      "G"
+    ],
+    "hhc8": [
+      "H",
+      "C"
+    ]
+  },
+  "trials": {
+    "d57": [
+      "direct-screlu-integrated-vs-v360-nodes20000",
+      20000
+    ],
+    "d58": [
+      "direct-screlu-integrated-vs-v360-nodes80000",
+      80000
+    ],
+    "hhc2": [
+      "direct-screlu-uniform-horse-vs-corrected-nodes20000",
+      20000
+    ],
+    "hhg2": [
+      "direct-screlu-uniform-horse-vs-v360-nodes20000",
+      20000
+    ],
+    "hhg8": [
+      "direct-screlu-uniform-horse-vs-v360-nodes80000",
+      80000
+    ],
+    "hhc8": [
+      "direct-screlu-uniform-horse-vs-corrected-nodes80000",
+      80000
+    ]
+  },
+  "analysis": "At each node limit, measure (1) H score vs C minus 0.5, (2) H score vs G minus C score vs G, (3) H minus C difference in inactivity in H-C, (4) H minus C difference in inactivity against G. Inactivity means the same rook or bishop meets none of three criteria for at least 20 consecutive own turns in plies 21-100 incl. opening as defined in direct-screlu-piece-mobility/impact.py, one indicator per game and player. Average two colors for each opening, then average across openings. All six runs must be complete for a pair to enter score estimation. Give sensitivity bounds over all 200 pairs with each cutoff game scored independently at its worst or best possible value, keeping its partner unchanged. Use all 200 pairs for activity. Eight two-sided Bonferroni normal intervals (family 0.05) with sample SD of paired opening differences over sqrt(n). Report captures through ply 160, placement distances and win counts descriptively. Changes in activity and changes in score can co-occur without a causal link.",
+  "conduct": "Check binary and network digests, opening identities, no abnormal results or protocol errors, complete all pairs without early stopping regardless of scores. Report placement along with strength. Adjust core count and affinity according to available resources. No wall-time comparison."
+}

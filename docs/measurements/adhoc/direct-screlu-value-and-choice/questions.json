@@ -1,0 +1,31 @@
+{
+  "date_utc": "2026-12-16 04:19:07 UTC",
+  "previous_design": "75b74275df9dfefc81951ae63e5baeafd19d915aeecba6a73c9e6e863062af44",
+  "previous_scores": "cb349ad8eebc6d0d5fc979d40623161600b750a4444be6fec6b40afb9311321d",
+  "assumptions": "Exploratory follow-up chosen after seeing shift/static-adjustment positions and C,G branch results. At 60 plies in J v G median absolute differences J-U=38,G-U=742, including the draw. J and U share 30 old training files, G and J share recipe v4 and network structure. This cannot separate network structure, terminal- or teacher-label settings, training schedule, initialization and rule differences. Each actual archived network is fixed. Changing the engine changes the continuation path including the replies of the opponent. The compared evaluation functions also affect move ordering. Do not use as a decision to promote or retune a model.",
+  "sample": "Use the same 343 pre-lead positions at ply 60/61 in C vs G as early-choice. Preserve the original G viewpoint. Branch the first 60 additional plies on that side with C,U,J or G. In each branch the other side plays C. Use only fixed ?cg trajectories and verify against ?cc first 60 plies through the split. No new play. At start, 20, 40 and 60 elapsed plies, measure C,U,J,G on every ongoing position. Even horizons return the move to the same side, so no null moves or inversions. Compare the common set still ongoing across all four paths at each horizon, also display the common set still alive at 60 for the time series. Report excluded counts without censoring the win/loss results in early-choice.",
+  "primary": "On P_g and P_j (after 60 additional plies), compute (G(P_g)-J(P_g)) - (G(P_j)-J(P_j)) per prefix; repeat for J vs U and U vs C on their respective paths. Report mean and bootstrap intervals for each, plus paired difference of G/J effect minus J/U effect. Show the individual evaluation shifts. Use raw values and logit-scaled values (divide by each network's teacher scale). A positive contrast is differential preference for the path produced with that model relative to the other path; report both models' absolute preferences and the fraction of strict opposite preferences. It need not mean one is stronger or has a better evaluation.",
+  "secondary": "Measure median absolute disagreement G-U vs J-U, G-J vs J-U, and G-C on every arm and start, signed means, correlations. For static-adjustment positions measure raw and scaled differences and their changes by sample, at each moment. Do not use outcomes to choose positions or weights. Shared comparison pairs and repeated times are not independent. No extrapolation of thresholds, no effect on deployment, no recommendation based on human-like placement.",
+  "scale": {
+    "c": 1039.5786170404363,
+    "u": 1039.5786170404363,
+    "j": 679.0293,
+    "g": 733.1159421542734
+  },
+  "first": [
+    "g",
+    "j",
+    "u",
+    "c"
+  ],
+  "times": [
+    0,
+    20,
+    40,
+    60
+  ],
+  "seed": 6813210000000,
+  "items": 200,
+  "repeats": 10000,
+  "uncertainty": "Percentile bootstrap with a common set of 10,000 resamples of 200 original opening pairs, resample both games and every arm together, discard no entire pair merely because one game did not reach the horizon. Compare only arms on common positions at the same horizon. Unadjusted pointwise 95% intervals, supplementary 98.75% Bonferroni intervals for four primary raw contrasts at 60."
+}

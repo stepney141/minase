@@ -1,0 +1,240 @@
+{
+  "created_utc": "2026-12-17 11:49:23 UTC",
+  "purpose": "Separate the duration of a learning rate schedule from seed selection in six Generation 1 weights trained with the same software and the same 43 teacher files. With decay to the end, play all six unordered pairs of the four variants (two or four epochs; seed 1 or 2). Also compare the best and stopping checkpoints of one v3 run. Repeat under two common settings of 83 search parameters. Fixed 200 openings per contest, both colors, 20k nodes, no early stopping. No optimization for a particular weight here. The study was chosen after seeing four prior results and the first three comparisons in the recipe-parameters study. No new training. The schedules with two and four epochs differ from the beginning. Do not generalize to unobserved seeds or to Generation 3 teachers.",
+  "estimates": "The 7 rows in pairs denote the orientations Y:E2, Y2:E22, Y:E22, Y2:E2, Y2:Y, E22:E2, X:XL. Each score is the candidate pair mean minus one half. For each parameter setting compare (1) four vs two epochs, averaged equally over the 4 between-duration matchups; (2) seed 2 vs seed 1 over the 4 between-seed matchups, reversing row 3; (3) same-seed 4 vs 2 epoch contrast in seed 2 minus the one in seed 1; (4) best vs stopping point along the same v3 trajectory. For each also compute the change from G coefficients to v2.6.0. See coefficient vectors below, not a linear rating model.",
+  "statistics": "Use the same complete openings across all 14 runs. Each original opening is a block. Calculate two-sided normal intervals with sample variance across blocks and Bonferroni adjustment for 12 estimates at family alpha=0.05. This protects neither against the prior look nor training variation. Report all estimates including inconclusive results and full 200-opening identification bounds using any missing pair's entire score in [0,1]. For sensitivity summarize estimates on the complete openings excluding the previously flagged 27 (initial material or one-move gain at least 1500 points, or an immediate win). This is descriptive. Do not select networks based on these results.",
+  "excluded_starts": [
+    7,
+    31,
+    32,
+    52,
+    55,
+    57,
+    70,
+    73,
+    87,
+    93,
+    97,
+    102,
+    104,
+    111,
+    114,
+    125,
+    127,
+    128,
+    138,
+    140,
+    147,
+    166,
+    172,
+    179,
+    186,
+    190,
+    200
+  ],
+  "weights": {
+    "duration": [
+      0.25,
+      0.25,
+      0.25,
+      0.25,
+      0,
+      0,
+      0
+    ],
+    "seed": [
+      0,
+      0,
+      -0.25,
+      0.25,
+      0.25,
+      0.25,
+      0
+    ],
+    "difference": [
+      -1,
+      1,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "checkpoint": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      1
+    ]
+  },
+  "family": 12,
+  "alpha": 0.05,
+  "existing": "rye2",
+  "prior": [
+    "rye2",
+    "ry2e22",
+    "ty2y",
+    "rxxl"
+  ],
+  "labels": {
+    "rye2": [
+      "y",
+      "e2"
+    ],
+    "et11v": [
+      "y",
+      "e2"
+    ],
+    "ry2e22": [
+      "y2",
+      "e22"
+    ],
+    "et22v": [
+      "y2",
+      "e22"
+    ],
+    "et12g": [
+      "y",
+      "e22"
+    ],
+    "et12v": [
+      "y",
+      "e22"
+    ],
+    "et21g": [
+      "y2",
+      "e2"
+    ],
+    "et21v": [
+      "y2",
+      "e2"
+    ],
+    "ty2y": [
+      "y2",
+      "y"
+    ],
+    "et4v": [
+      "y2",
+      "y"
+    ],
+    "et2g": [
+      "e22",
+      "e2"
+    ],
+    "et2v": [
+      "e22",
+      "e2"
+    ],
+    "rxxl": [
+      "x",
+      "xl"
+    ],
+    "etxv": [
+      "x",
+      "xl"
+    ]
+  },
+  "folders": {
+    "rye2": "nnue-archive-gen1-four-vs-two-epochs-seed1-nodes20000",
+    "et11v": "nnue-archive-gen1-four-vs-two-epochs-seed1-legacy-search-nodes20000",
+    "ry2e22": "nnue-archive-gen1-four-vs-two-epochs-seed2-nodes20000",
+    "et22v": "nnue-archive-gen1-four-vs-two-epochs-seed2-legacy-search-nodes20000",
+    "et12g": "nnue-archive-gen1-four-seed1-vs-two-seed2-nodes20000",
+    "et12v": "nnue-archive-gen1-four-seed1-vs-two-seed2-legacy-search-nodes20000",
+    "et21g": "nnue-archive-gen1-four-seed2-vs-two-seed1-nodes20000",
+    "et21v": "nnue-archive-gen1-four-seed2-vs-two-seed1-legacy-search-nodes20000",
+    "ty2y": "nnue-archive-gen1-v4-seed2-vs-seed1-nodes20000",
+    "et4v": "nnue-archive-gen1-v4-seed2-vs-seed1-legacy-search-nodes20000",
+    "et2g": "nnue-archive-gen1-two-epochs-seed2-vs-seed1-nodes20000",
+    "et2v": "nnue-archive-gen1-two-epochs-seed2-vs-seed1-legacy-search-nodes20000",
+    "rxxl": "nnue-archive-gen1-early-best-vs-early-last-nodes20000",
+    "etxv": "nnue-archive-gen1-early-best-vs-early-last-legacy-search-nodes20000"
+  },
+  "pairs": [
+    [
+      "rye2",
+      "et11v"
+    ],
+    [
+      "ry2e22",
+      "et22v"
+    ],
+    [
+      "et12g",
+      "et12v"
+    ],
+    [
+      "et21g",
+      "et21v"
+    ],
+    [
+      "ty2y",
+      "et4v"
+    ],
+    [
+      "et2g",
+      "et2v"
+    ],
+    [
+      "rxxl",
+      "etxv"
+    ]
+  ],
+  "new_runs": [
+    "et11v",
+    "et22v",
+    "et12g",
+    "et12v",
+    "et21g",
+    "et21v",
+    "et4v",
+    "et2g",
+    "et2v",
+    "etxv"
+  ],
+  "converted_sha256": {
+    "y": "f7f601d7297b560066b4bf2baf6bbf94285efcea10b4225b5802f27a9318b887",
+    "e2": "6af02bf59ba629a48243e0cde75118cc243517ce4f998ebf7b9a89e48b201aa7",
+    "y2": "4aaa7bd470f8f0f6b2b4ea4d279b1995a996cce5cf50cc27ce5ab140dae31927",
+    "e22": "f157d35473460d409511643012f1d21e5a6bd92f3c43c9b04406f180a7b00917",
+    "x": "4833cf6812234c1d68af0ba6559e1798b220c9a1d20c905be6e1e81bcc036c3c",
+    "xl": "85d089e1835e2f11841a781ab0c18add58691bf18075781091e1cafb18408d7e"
+  },
+  "sensitivity": {
+    "different_search": [
+      "et11v",
+      "et22v",
+      "et12v",
+      "et21v",
+      "et4v",
+      "et2v",
+      "etxv"
+    ],
+    "commit": "9275575114332847564f57fbd2fe643dfe6b61b5",
+    "binary": "ec9183f1bffe0bfc872e97caa071c3b171fd58c3be8916cdc26ea649f56e9c5d"
+  },
+  "commit": "e057548780ba86738fd1c25bcd67ab24b49b7430",
+  "runner": "3.4.0",
+  "seed": 6813004000000,
+  "nodes": 20000,
+  "threads": 1,
+  "hash_mb": 256,
+  "openings": 200,
+  "rules": "lishogi",
+  "binary": "7c96519496e3dcb0e87c269a28eed76d7557aac361a9f237085c9eae6373f24d",
+  "runner_sha256": "84647d24cf215c67d4213d7be47c5191b48c8b568d056c7d1cdfd9696cc8effb",
+  "max_ply": 4096,
+  "ponder": false,
+  "comparisons": [
+    "et11v-rye2",
+    "et22v-ry2e22",
+    "et12v-et12g",
+    "et21v-et21g",
+    "et4v-ty2y",
+    "et2v-et2g",
+    "etxv-rxxl"
+  ]
+}

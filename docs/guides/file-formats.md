@@ -30,6 +30,7 @@
 | MNSD（教師データと検証用データ） | `MNSD`、版3 | `minase data selfplay generate`、`minase data zero-selfplay`、`minase data lishogi games`、`minase data lishogi validation`、`minase-trainer diag pst-compare` | 学習器、AlphaZero型探索の学習器（拡張モジュール`minase_mnsd_reader`）、診断、`minase data selfplay inspect`、`minase-trainer fm scale --data`、`nnue bench-step` | `crates/minase/src/training/records.rs` |
 | NNUEの重み（A型のLayerStack） | 版の番号`0x7AF32F21`と構造記述の文字列（tataraのLayerStackの形式） | `minase-trainer nnue train layerstack`、`nnue export-handcrafted` | エンジン（オプション`EvalFile`）、`minase data selfplay generate`と`data lishogi`（`--eval-file`）、診断 | `crates/minase/src/eval/nnue/network/layer_stack.rs` |
 | NNUEの重み（HalfKP_vmのSimple） | 版の番号`0x7AF32F16`と構造記述の文字列（tataraのSimpleの形式） | `minase-trainer nnue train simple` | 同上 | `crates/minase/src/eval/nnue/network/simple.rs` |
+| NNUEの重み（A型の直接出力） | 先頭4バイト`DSA1` | [旧系列の重みを変換するスクリプト](../measurements/direct-screlu-evaluation/direct-screlu-evaluation-compatibility/convert.py) | エンジン（オプション`EvalFile`）、`minase data selfplay generate`と`data lishogi`（`--eval-file`）、`diag nnue-distribution`、`diag nnue-moves` | `crates/minase/src/eval/nnue/network/direct.rs` |
 | MNPT（PSTの重みとFMの補正） | `MNPT`、版3 | `minase-trainer pst train`、`fm train`、`joint train`、`fm quarter`、`fm scale` | エンジン、学習器、診断 | `crates/minase/src/eval/pst/format.rs` |
 | PSTの浮動小数点の重み`pst-float.npz`（2配列） | NPZ、版なし | `minase-trainer pst train` | `joint train --pst-init`、`diag pst-compare` | `crates/minase-trainer/src/pst/npz.rs` |
 | FMの浮動小数点の重み`fm-float.npz`（3配列） | NPZ、版なし | `minase-trainer fm train` | `joint train --fm-init` | `crates/minase-trainer/src/fm/npz.rs` |
@@ -47,8 +48,10 @@ MNSDは1局ごとに開始局面を1回だけ書き、以後は1手ごとに指�
 出力先の構成と各ファイルの欄は、`crates/minase/src/bin/minase/selfplay_gen/output.rs`と`crates/minase/src/bin/minase/zero_selfplay/output.rs`のdocコメントにある。
 
 MNSDのヘッダの`network_checksum`は、教師の生成に使った重みの識別子であり、`selfplay generate`では`--eval-file`で読んだNNUEのネットのファイル全体のSHA-256、`zero-selfplay`ではONNXネットのファイル全体のSHA-256、探索なしの検証用データでは全32バイトの0を保存する（[識別子のADR](../adr/identify-nnue-networks-by-the-sha256-of-the-whole-file.md)）。
-NNUEの重みファイルはtataraの形式であり、ヘッダは版の番号、ネットのハッシュ、および構造記述の文字列だけでチェックサムを持たない（[形式のADR](../adr/represent-nnue-feature-sets-and-structures-as-enums-and-select-the-structure-from-the-tatara-file.md)）。
-そのため、取り違えと破損はファイル全体のSHA-256で見つける。
+LayerStackとSimpleのヘッダは、tataraの形式で版の番号、ネットの構造を表すハッシュ、および構造記述の文字列を持つ。
+[直接出力のヘッダ](../../crates/minase/src/eval/nnue/network/direct.rs)には、`DSA1`に続いて第1層の幅、出力の倍率、入力特徴のハッシュと第1層の幅から求めた構造の照合値を記録する。
+NNUEの重みの3形式とも、重みの内容を検査するチェックサムはヘッダにない。
+重みの取り違えや破損は、ファイル全体のSHA-256を期待値と照合して見つける（[読み込み時に構造を選ぶADR](../adr/select-the-nnue-head-on-load-and-allow-direct-screlu-for-inference.md)）。
 なお、2026年11月18日より前に作ったNNUE用の教師ファイルの`network_checksum`は、廃止したMNUE形式のネットのものである。
 
 ## 学習器の保存物

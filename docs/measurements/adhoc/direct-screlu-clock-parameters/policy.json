@@ -1,0 +1,55 @@
+{
+  "created_utc": "2026-12-17 12:07:48 UTC",
+  "purpose": "Diagnostic direct matches to separate the 17 time-management parameters from the 83 other changed search parameters between the v2.6.0 and Generation 3 values. In each condition the weights and 83 search parameters are identical for both sides. Candidate uses all 17 v2.6.0 clock values. Baseline uses all 17 Generation 3 clock values. No adoption decision, no new tuning. c is the original corrected direct network, g the Generation 3 network. Mask 15 sets all 83 to v2.6.0 and mask 0 keeps Generation 3.",
+  "commit": "e057548780ba86738fd1c25bcd67ab24b49b7430",
+  "tuning": "6ab70613af14b19616b0e7e33afb71d9fc096f1b0a2898dc9e7bcf16cdd2c7e7",
+  "runner": "3.4.0",
+  "runner_sha256": "84647d24cf215c67d4213d7be47c5191b48c8b568d056c7d1cdfd9696cc8effb",
+  "threads": 1,
+  "hash_mb": 256,
+  "rules": "lishogi",
+  "max_ply": 4096,
+  "openings": 200,
+  "converted_sha256": {
+    "c": "d7a1edb63e8acab062eb24cc52fb137a610ffc8a94243c7a75f42c89e13f5451",
+    "g": "415020879b9086772acb168397dfa406a1432350c151f87b635b3f271153d1a9"
+  },
+  "conditions": {
+    "tcc15": [
+      "c",
+      15
+    ],
+    "tcg0": [
+      "g",
+      0
+    ],
+    "tcg15": [
+      "g",
+      15
+    ],
+    "tcc0": [
+      "c",
+      0
+    ]
+  },
+  "folders": {
+    "tcc15": "direct-screlu-clock-parameters-corrected-legacy-search-stc",
+    "tcg0": "direct-screlu-clock-parameters-gen3-gen3-search-stc",
+    "tcg15": "direct-screlu-clock-parameters-gen3-legacy-search-stc",
+    "tcc0": "direct-screlu-clock-parameters-corrected-gen3-search-stc"
+  },
+  "seed": 6813800000000,
+  "ponder": false,
+  "base_ms": 10000,
+  "increment_ms": 100,
+  "byoyomi_ms": 0,
+  "concurrency": 10,
+  "cpus": "0-16",
+  "order": [
+    "tcc15",
+    "tcg0",
+    "tcg15",
+    "tcc0"
+  ],
+  "statistics": "The observation for one opening is the average candidate score over both colors (win=1, draw=1/2, loss=0). No early stopping. Report four individual match scores on all pairs completed for each condition, plus nine estimates on the intersection of completed pairs. The latter are the four scores centered at 50%, two mask differences (15 minus 0), two network differences (c minus g), and the difference of mask differences (c minus g). Compute two-sided normal 95% intervals with Bonferroni correction over nine estimates, using sample standard deviations of within-opening contrasts and treating different openings as independent. Also report bounds retaining both colors for all 200 openings, assigning each capped game a score in [0,1] independently and retaining every observed result. Investigate and report all protocol failures and timeouts. Do not treat a comparison of the margins as the simultaneous effect of replacing both groups, as an equivalence test, or as evidence for other conditions."
+}

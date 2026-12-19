@@ -1,0 +1,1208 @@
+{
+  "architecture": {
+    "fv_scale": 11,
+    "kind": "layer-stack"
+  },
+  "base": "5f7e2d966883b35984794782b2589354de1bb3fa6d9501ffd75c947ca57481a7",
+  "calibration": {
+    "cp_per_logit": [
+      824.8498697278386,
+      828.5933058482503,
+      810.4932548734703,
+      800.6062145224073,
+      771.3453377140754
+    ],
+    "side_intercept": {
+      "black": -0.02054453811872386,
+      "white": -0.0100594592312235
+    }
+  },
+  "data": [
+    {
+      "header": {
+        "entries": 3004948,
+        "games": 7475,
+        "generation_commit": "f2eb705febe317229addc561ff8a0838c545e2eb",
+        "network_checksum": "b2a0a450106bb3311f8ffe94f3bee17501347dabe93ecbc499827c66e07f0445",
+        "rule_set": "L1,L2,P0,P3,R1,E1,E3",
+        "seed": 9100000000,
+        "selected_games": 7048,
+        "selected_positions": 35180,
+        "teacher_search_budget": 20000
+      },
+      "sha256": "0741538a55c6bdab410e7e1ae35c9fb836bba3ff3414b175b5fd47864087318a"
+    },
+    {
+      "header": {
+        "entries": 2987116,
+        "games": 7470,
+        "generation_commit": "f2eb705febe317229addc561ff8a0838c545e2eb",
+        "network_checksum": "b2a0a450106bb3311f8ffe94f3bee17501347dabe93ecbc499827c66e07f0445",
+        "rule_set": "L1,L2,P0,P3,R1,E1,E3",
+        "seed": 9100100000,
+        "selected_games": 7047,
+        "selected_positions": 35144,
+        "teacher_search_budget": 20000
+      },
+      "sha256": "d4dcfb53c138f31fe18d89d6d70d13d49c8c23f86c9be39dd9b8aa048180a68b"
+    },
+    {
+      "header": {
+        "entries": 3026472,
+        "games": 7480,
+        "generation_commit": "f2eb705febe317229addc561ff8a0838c545e2eb",
+        "network_checksum": "b2a0a450106bb3311f8ffe94f3bee17501347dabe93ecbc499827c66e07f0445",
+        "rule_set": "L1,L2,P0,P3,R1,E1,E3",
+        "seed": 9100200000,
+        "selected_games": 7077,
+        "selected_positions": 35325,
+        "teacher_search_budget": 20000
+      },
+      "sha256": "44ebe529bee974df99e0c5a39b4b88ad751f98bbaa855631c92f58ac435b88ca"
+    },
+    {
+      "header": {
+        "entries": 2963767,
+        "games": 7471,
+        "generation_commit": "f2eb705febe317229addc561ff8a0838c545e2eb",
+        "network_checksum": "b2a0a450106bb3311f8ffe94f3bee17501347dabe93ecbc499827c66e07f0445",
+        "rule_set": "L1,L2,P0,P3,R1,E1,E3",
+        "seed": 9100300000,
+        "selected_games": 7019,
+        "selected_positions": 35039,
+        "teacher_search_budget": 20000
+      },
+      "sha256": "54b6a77c09c46e06238ef77d552dbae2916a3320506c4f53df62b0392e02cfc7"
+    },
+    {
+      "header": {
+        "entries": 3002384,
+        "games": 7474,
+        "generation_commit": "f2eb705febe317229addc561ff8a0838c545e2eb",
+        "network_checksum": "b2a0a450106bb3311f8ffe94f3bee17501347dabe93ecbc499827c66e07f0445",
+        "rule_set": "L1,L2,P0,P3,R1,E1,E3",
+        "seed": 9100400000,
+        "selected_games": 7057,
+        "selected_positions": 35222,
+        "teacher_search_budget": 20000
+      },
+      "sha256": "6b91fbae26726a99ceefd0ad45b727fb153152158c42df5aafcfda79e6c7dbac"
+    },
+    {
+      "header": {
+        "entries": 2993858,
+        "games": 7485,
+        "generation_commit": "f2eb705febe317229addc561ff8a0838c545e2eb",
+        "network_checksum": "b2a0a450106bb3311f8ffe94f3bee17501347dabe93ecbc499827c66e07f0445",
+        "rule_set": "L1,L2,P0,P3,R1,E1,E3",
+        "seed": 9100500000,
+        "selected_games": 7045,
+        "selected_positions": 35167,
+        "teacher_search_budget": 20000
+      },
+      "sha256": "f9774ff62d3c19859d97f851f52169d7de837ca986ebbb274f3f42aad22801e6"
+    },
+    {
+      "header": {
+        "entries": 2976755,
+        "games": 7473,
+        "generation_commit": "f2eb705febe317229addc561ff8a0838c545e2eb",
+        "network_checksum": "b2a0a450106bb3311f8ffe94f3bee17501347dabe93ecbc499827c66e07f0445",
+        "rule_set": "L1,L2,P0,P3,R1,E1,E3",
+        "seed": 9100600000,
+        "selected_games": 6999,
+        "selected_positions": 34927,
+        "teacher_search_budget": 20000
+      },
+      "sha256": "45d5b815bcc702dadef91abc0475e5e8a894daab2fe11068d242ec04413728ba"
+    },
+    {
+      "header": {
+        "entries": 2966435,
+        "games": 7469,
+        "generation_commit": "f2eb705febe317229addc561ff8a0838c545e2eb",
+        "network_checksum": "b2a0a450106bb3311f8ffe94f3bee17501347dabe93ecbc499827c66e07f0445",
+        "rule_set": "L1,L2,P0,P3,R1,E1,E3",
+        "seed": 9100700000,
+        "selected_games": 7031,
+        "selected_positions": 35112,
+        "teacher_search_budget": 20000
+      },
+      "sha256": "734d71e6686ca90762014e8127f324991b3bcd401a54d80f3592d543a538a886"
+    },
+    {
+      "header": {
+        "entries": 2964918,
+        "games": 7475,
+        "generation_commit": "f2eb705febe317229addc561ff8a0838c545e2eb",
+        "network_checksum": "b2a0a450106bb3311f8ffe94f3bee17501347dabe93ecbc499827c66e07f0445",
+        "rule_set": "L1,L2,P0,P3,R1,E1,E3",
+        "seed": 9100800000,
+        "selected_games": 6990,
+        "selected_positions": 34890,
+        "teacher_search_budget": 20000
+      },
+      "sha256": "93383ffe19ff646c8b24867e95cc0a3cc44d36b6939ac2cdfacbf8161764c5d8"
+    },
+    {
+      "header": {
+        "entries": 2999415,
+        "games": 7474,
+        "generation_commit": "f2eb705febe317229addc561ff8a0838c545e2eb",
+        "network_checksum": "b2a0a450106bb3311f8ffe94f3bee17501347dabe93ecbc499827c66e07f0445",
+        "rule_set": "L1,L2,P0,P3,R1,E1,E3",
+        "seed": 9100900000,
+        "selected_games": 7070,
+        "selected_positions": 35305,
+        "teacher_search_budget": 20000
+      },
+      "sha256": "23241312eb3c37e4fd4d8f50c164d6952f00cbe1d0dfbf0851aa5677f5c50b20"
+    },
+    {
+      "header": {
+        "entries": 2983127,
+        "games": 7476,
+        "generation_commit": "f2eb705febe317229addc561ff8a0838c545e2eb",
+        "network_checksum": "b2a0a450106bb3311f8ffe94f3bee17501347dabe93ecbc499827c66e07f0445",
+        "rule_set": "L1,L2,P0,P3,R1,E1,E3",
+        "seed": 9101000000,
+        "selected_games": 7060,
+        "selected_positions": 35232,
+        "teacher_search_budget": 20000
+      },
+      "sha256": "1be44a05d96687d5da62f9f4badab3ab7bfcad60b9367063826e1a585bbb5512"
+    },
+    {
+      "header": {
+        "entries": 2959992,
+        "games": 7465,
+        "generation_commit": "f2eb705febe317229addc561ff8a0838c545e2eb",
+        "network_checksum": "b2a0a450106bb3311f8ffe94f3bee17501347dabe93ecbc499827c66e07f0445",
+        "rule_set": "L1,L2,P0,P3,R1,E1,E3",
+        "seed": 9101100000,
+        "selected_games": 6984,
+        "selected_positions": 34862,
+        "teacher_search_budget": 20000
+      },
+      "sha256": "73a57bdc96b4d49a79d3228294507563dbee75d0a7f0af25f77bc20ad73ece85"
+    },
+    {
+      "header": {
+        "entries": 2973651,
+        "games": 7465,
+        "generation_commit": "f2eb705febe317229addc561ff8a0838c545e2eb",
+        "network_checksum": "b2a0a450106bb3311f8ffe94f3bee17501347dabe93ecbc499827c66e07f0445",
+        "rule_set": "L1,L2,P0,P3,R1,E1,E3",
+        "seed": 9101200000,
+        "selected_games": 6993,
+        "selected_positions": 34912,
+        "teacher_search_budget": 20000
+      },
+      "sha256": "c4f4ec2c17bfe44e94111d35e5b0c514599bf748accf5d5aa843b903ec3e0078"
+    },
+    {
+      "header": {
+        "entries": 2990726,
+        "games": 7480,
+        "generation_commit": "f2eb705febe317229addc561ff8a0838c545e2eb",
+        "network_checksum": "b2a0a450106bb3311f8ffe94f3bee17501347dabe93ecbc499827c66e07f0445",
+        "rule_set": "L1,L2,P0,P3,R1,E1,E3",
+        "seed": 9101300000,
+        "selected_games": 7027,
+        "selected_positions": 35080,
+        "teacher_search_budget": 20000
+      },
+      "sha256": "8b914e234b387a53d839d1436ce20e1d615b5325f36baab7b05ca8cee84064bb"
+    },
+    {
+      "header": {
+        "entries": 2969616,
+        "games": 7480,
+        "generation_commit": "f2eb705febe317229addc561ff8a0838c545e2eb",
+        "network_checksum": "b2a0a450106bb3311f8ffe94f3bee17501347dabe93ecbc499827c66e07f0445",
+        "rule_set": "L1,L2,P0,P3,R1,E1,E3",
+        "seed": 9101400000,
+        "selected_games": 7039,
+        "selected_positions": 35132,
+        "teacher_search_budget": 20000
+      },
+      "sha256": "0e76c0faf3974ed1b4764b03f8eeb36a01273bcb6cf14596edfaae02b71c79a1"
+    },
+    {
+      "header": {
+        "entries": 2988053,
+        "games": 7479,
+        "generation_commit": "f2eb705febe317229addc561ff8a0838c545e2eb",
+        "network_checksum": "b2a0a450106bb3311f8ffe94f3bee17501347dabe93ecbc499827c66e07f0445",
+        "rule_set": "L1,L2,P0,P3,R1,E1,E3",
+        "seed": 9101500000,
+        "selected_games": 7048,
+        "selected_positions": 35197,
+        "teacher_search_budget": 20000
+      },
+      "sha256": "6e36e5d5dd46006e2a9658ab1b871cade689982519ead2a530eda390afa71be7"
+    },
+    {
+      "header": {
+        "entries": 2989171,
+        "games": 7477,
+        "generation_commit": "f2eb705febe317229addc561ff8a0838c545e2eb",
+        "network_checksum": "b2a0a450106bb3311f8ffe94f3bee17501347dabe93ecbc499827c66e07f0445",
+        "rule_set": "L1,L2,P0,P3,R1,E1,E3",
+        "seed": 9101600000,
+        "selected_games": 7050,
+        "selected_positions": 35192,
+        "teacher_search_budget": 20000
+      },
+      "sha256": "b9b7605911b8774cebb9b52c359fe8dc2318537666d2cbd8fd24585b1b0d96f5"
+    },
+    {
+      "header": {
+        "entries": 3012700,
+        "games": 7476,
+        "generation_commit": "f2eb705febe317229addc561ff8a0838c545e2eb",
+        "network_checksum": "b2a0a450106bb3311f8ffe94f3bee17501347dabe93ecbc499827c66e07f0445",
+        "rule_set": "L1,L2,P0,P3,R1,E1,E3",
+        "seed": 9101700000,
+        "selected_games": 7053,
+        "selected_positions": 35201,
+        "teacher_search_budget": 20000
+      },
+      "sha256": "871865c277d75439be446d090300bbb4b3e96c1e1fc763ee3993b8f888805c95"
+    },
+    {
+      "header": {
+        "entries": 2987779,
+        "games": 7466,
+        "generation_commit": "f2eb705febe317229addc561ff8a0838c545e2eb",
+        "network_checksum": "b2a0a450106bb3311f8ffe94f3bee17501347dabe93ecbc499827c66e07f0445",
+        "rule_set": "L1,L2,P0,P3,R1,E1,E3",
+        "seed": 9101800000,
+        "selected_games": 7029,
+        "selected_positions": 35084,
+        "teacher_search_budget": 20000
+      },
+      "sha256": "5d984e3ccc5d77fd3a4210a2f8fad714034b97880c73819d888244a6a23ceb6f"
+    },
+    {
+      "header": {
+        "entries": 2988162,
+        "games": 7473,
+        "generation_commit": "f2eb705febe317229addc561ff8a0838c545e2eb",
+        "network_checksum": "b2a0a450106bb3311f8ffe94f3bee17501347dabe93ecbc499827c66e07f0445",
+        "rule_set": "L1,L2,P0,P3,R1,E1,E3",
+        "seed": 9101900000,
+        "selected_games": 7028,
+        "selected_positions": 35103,
+        "teacher_search_budget": 20000
+      },
+      "sha256": "0c1690e4929557fa8929f8a65502386bf187c8cc8c4756c8abcc8c5b33232927"
+    },
+    {
+      "header": {
+        "entries": 2960944,
+        "games": 7477,
+        "generation_commit": "f2eb705febe317229addc561ff8a0838c545e2eb",
+        "network_checksum": "b2a0a450106bb3311f8ffe94f3bee17501347dabe93ecbc499827c66e07f0445",
+        "rule_set": "L1,L2,P0,P3,R1,E1,E3",
+        "seed": 9102000000,
+        "selected_games": 7063,
+        "selected_positions": 35250,
+        "teacher_search_budget": 20000
+      },
+      "sha256": "15509f8a5e8a081387240ecb5c39f5d423ddbfcb8a873161bca6fcb543433eca"
+    },
+    {
+      "header": {
+        "entries": 2995061,
+        "games": 7477,
+        "generation_commit": "f2eb705febe317229addc561ff8a0838c545e2eb",
+        "network_checksum": "b2a0a450106bb3311f8ffe94f3bee17501347dabe93ecbc499827c66e07f0445",
+        "rule_set": "L1,L2,P0,P3,R1,E1,E3",
+        "seed": 9102100000,
+        "selected_games": 7044,
+        "selected_positions": 35170,
+        "teacher_search_budget": 20000
+      },
+      "sha256": "8fd8e7992b3352e11f1441a0c2d48e7d63f87d22d03c0c995ab16cc558b2a7f8"
+    },
+    {
+      "header": {
+        "entries": 2990223,
+        "games": 7468,
+        "generation_commit": "f2eb705febe317229addc561ff8a0838c545e2eb",
+        "network_checksum": "b2a0a450106bb3311f8ffe94f3bee17501347dabe93ecbc499827c66e07f0445",
+        "rule_set": "L1,L2,P0,P3,R1,E1,E3",
+        "seed": 9102200000,
+        "selected_games": 7043,
+        "selected_positions": 35135,
+        "teacher_search_budget": 20000
+      },
+      "sha256": "f519cc0bac799c1bc679f70c7e4f8b08917b1b2fceb7af54520054b9ce58b50d"
+    },
+    {
+      "header": {
+        "entries": 2988437,
+        "games": 7482,
+        "generation_commit": "f2eb705febe317229addc561ff8a0838c545e2eb",
+        "network_checksum": "b2a0a450106bb3311f8ffe94f3bee17501347dabe93ecbc499827c66e07f0445",
+        "rule_set": "L1,L2,P0,P3,R1,E1,E3",
+        "seed": 9102300000,
+        "selected_games": 7006,
+        "selected_positions": 34963,
+        "teacher_search_budget": 20000
+      },
+      "sha256": "ca07f676260903c85f947a75278f30a2c53b4e9d4be565983f2865571b39ca85"
+    },
+    {
+      "header": {
+        "entries": 2971743,
+        "games": 7481,
+        "generation_commit": "f2eb705febe317229addc561ff8a0838c545e2eb",
+        "network_checksum": "b2a0a450106bb3311f8ffe94f3bee17501347dabe93ecbc499827c66e07f0445",
+        "rule_set": "L1,L2,P0,P3,R1,E1,E3",
+        "seed": 9102400000,
+        "selected_games": 7047,
+        "selected_positions": 35172,
+        "teacher_search_budget": 20000
+      },
+      "sha256": "68b2fcc877370db5722afae062c526275a5b1a313f04af166ca956da3428a082"
+    },
+    {
+      "header": {
+        "entries": 2961307,
+        "games": 7475,
+        "generation_commit": "f2eb705febe317229addc561ff8a0838c545e2eb",
+        "network_checksum": "b2a0a450106bb3311f8ffe94f3bee17501347dabe93ecbc499827c66e07f0445",
+        "rule_set": "L1,L2,P0,P3,R1,E1,E3",
+        "seed": 9102500000,
+        "selected_games": 7023,
+        "selected_positions": 35051,
+        "teacher_search_budget": 20000
+      },
+      "sha256": "97f0fbaa463e37f2c9b7e8f3779518231030a07d9dccf41502192d0cf6665e92"
+    },
+    {
+      "header": {
+        "entries": 2988267,
+        "games": 7485,
+        "generation_commit": "f2eb705febe317229addc561ff8a0838c545e2eb",
+        "network_checksum": "b2a0a450106bb3311f8ffe94f3bee17501347dabe93ecbc499827c66e07f0445",
+        "rule_set": "L1,L2,P0,P3,R1,E1,E3",
+        "seed": 9102600000,
+        "selected_games": 7054,
+        "selected_positions": 35230,
+        "teacher_search_budget": 20000
+      },
+      "sha256": "0ddb7a50c2d67214c75cbbf627b76e4cd0c96b8478465f06210d3d2312061dfe"
+    },
+    {
+      "header": {
+        "entries": 2976516,
+        "games": 7479,
+        "generation_commit": "f2eb705febe317229addc561ff8a0838c545e2eb",
+        "network_checksum": "b2a0a450106bb3311f8ffe94f3bee17501347dabe93ecbc499827c66e07f0445",
+        "rule_set": "L1,L2,P0,P3,R1,E1,E3",
+        "seed": 9102700000,
+        "selected_games": 7041,
+        "selected_positions": 35145,
+        "teacher_search_budget": 20000
+      },
+      "sha256": "8a191f307d3ca3f9e6a3dfd5becb0562ae17a169dc276cb4b3c253848636041e"
+    },
+    {
+      "header": {
+        "entries": 2971501,
+        "games": 7481,
+        "generation_commit": "f2eb705febe317229addc561ff8a0838c545e2eb",
+        "network_checksum": "b2a0a450106bb3311f8ffe94f3bee17501347dabe93ecbc499827c66e07f0445",
+        "rule_set": "L1,L2,P0,P3,R1,E1,E3",
+        "seed": 9102800000,
+        "selected_games": 7019,
+        "selected_positions": 35043,
+        "teacher_search_budget": 20000
+      },
+      "sha256": "a6eb6a7a5301042a6cee49686a71320c97a4625fa8bd4db8a925681cc05aaa50"
+    },
+    {
+      "header": {
+        "entries": 2987772,
+        "games": 7479,
+        "generation_commit": "f2eb705febe317229addc561ff8a0838c545e2eb",
+        "network_checksum": "b2a0a450106bb3311f8ffe94f3bee17501347dabe93ecbc499827c66e07f0445",
+        "rule_set": "L1,L2,P0,P3,R1,E1,E3",
+        "seed": 9102900000,
+        "selected_games": 7029,
+        "selected_positions": 35094,
+        "teacher_search_budget": 20000
+      },
+      "sha256": "6b7085f9081fe52f7e3ea49bd8abc902ed63d8a22c38d432554f18c5463db1e2"
+    },
+    {
+      "header": {
+        "entries": 3013148,
+        "games": 7475,
+        "generation_commit": "f2eb705febe317229addc561ff8a0838c545e2eb",
+        "network_checksum": "b2a0a450106bb3311f8ffe94f3bee17501347dabe93ecbc499827c66e07f0445",
+        "rule_set": "L1,L2,P0,P3,R1,E1,E3",
+        "seed": 9103000000,
+        "selected_games": 7082,
+        "selected_positions": 35345,
+        "teacher_search_budget": 20000
+      },
+      "sha256": "2af3d8f84d9c572a294c91b299720ca79e9de75949f96bf66798013ec219d248"
+    },
+    {
+      "header": {
+        "entries": 2964921,
+        "games": 7478,
+        "generation_commit": "f2eb705febe317229addc561ff8a0838c545e2eb",
+        "network_checksum": "b2a0a450106bb3311f8ffe94f3bee17501347dabe93ecbc499827c66e07f0445",
+        "rule_set": "L1,L2,P0,P3,R1,E1,E3",
+        "seed": 9103100000,
+        "selected_games": 7054,
+        "selected_positions": 35203,
+        "teacher_search_budget": 20000
+      },
+      "sha256": "6a72d8a83d55f907a6d894df282faa2aafc1df5ae2e97d26dbc01c7cb3660cbb"
+    },
+    {
+      "header": {
+        "entries": 2961600,
+        "games": 7481,
+        "generation_commit": "f2eb705febe317229addc561ff8a0838c545e2eb",
+        "network_checksum": "b2a0a450106bb3311f8ffe94f3bee17501347dabe93ecbc499827c66e07f0445",
+        "rule_set": "L1,L2,P0,P3,R1,E1,E3",
+        "seed": 9103200000,
+        "selected_games": 7019,
+        "selected_positions": 35034,
+        "teacher_search_budget": 20000
+      },
+      "sha256": "8e1e4364e51093a15f30993a4727e93bf765b339a3584d9d093a1b88a71b55d8"
+    },
+    {
+      "header": {
+        "entries": 2976648,
+        "games": 7470,
+        "generation_commit": "f2eb705febe317229addc561ff8a0838c545e2eb",
+        "network_checksum": "b2a0a450106bb3311f8ffe94f3bee17501347dabe93ecbc499827c66e07f0445",
+        "rule_set": "L1,L2,P0,P3,R1,E1,E3",
+        "seed": 9103300000,
+        "selected_games": 7036,
+        "selected_positions": 35120,
+        "teacher_search_budget": 20000
+      },
+      "sha256": "874acf9e4333d36d7709a4dfe79d6851122cbc3f810b68465aa85f8772e6a9b9"
+    },
+    {
+      "header": {
+        "entries": 2995940,
+        "games": 7474,
+        "generation_commit": "f2eb705febe317229addc561ff8a0838c545e2eb",
+        "network_checksum": "b2a0a450106bb3311f8ffe94f3bee17501347dabe93ecbc499827c66e07f0445",
+        "rule_set": "L1,L2,P0,P3,R1,E1,E3",
+        "seed": 9103400000,
+        "selected_games": 7030,
+        "selected_positions": 35090,
+        "teacher_search_budget": 20000
+      },
+      "sha256": "193d6c080f3d41e11d0421257fa0ae48da2768e3f3eaa66ad543a4e60c8ae786"
+    },
+    {
+      "header": {
+        "entries": 3003494,
+        "games": 7473,
+        "generation_commit": "f2eb705febe317229addc561ff8a0838c545e2eb",
+        "network_checksum": "b2a0a450106bb3311f8ffe94f3bee17501347dabe93ecbc499827c66e07f0445",
+        "rule_set": "L1,L2,P0,P3,R1,E1,E3",
+        "seed": 9103500000,
+        "selected_games": 7047,
+        "selected_positions": 35180,
+        "teacher_search_budget": 20000
+      },
+      "sha256": "5575d44ac855785acfec9bfe991404f97e3ba1aea6df8c8ceeb826b8e9b183bb"
+    },
+    {
+      "header": {
+        "entries": 3012067,
+        "games": 7487,
+        "generation_commit": "f2eb705febe317229addc561ff8a0838c545e2eb",
+        "network_checksum": "b2a0a450106bb3311f8ffe94f3bee17501347dabe93ecbc499827c66e07f0445",
+        "rule_set": "L1,L2,P0,P3,R1,E1,E3",
+        "seed": 9103600000,
+        "selected_games": 7083,
+        "selected_positions": 35359,
+        "teacher_search_budget": 20000
+      },
+      "sha256": "a9a3f685667c829764045dc5edb5ac6acc492a5d05a42f697860d0e91f5ffd1c"
+    },
+    {
+      "header": {
+        "entries": 2980102,
+        "games": 7472,
+        "generation_commit": "f2eb705febe317229addc561ff8a0838c545e2eb",
+        "network_checksum": "b2a0a450106bb3311f8ffe94f3bee17501347dabe93ecbc499827c66e07f0445",
+        "rule_set": "L1,L2,P0,P3,R1,E1,E3",
+        "seed": 9103700000,
+        "selected_games": 7050,
+        "selected_positions": 35193,
+        "teacher_search_budget": 20000
+      },
+      "sha256": "6f5d7135fb50ae6564c1ac1a1bb4b23cbf131e5dd026efed1badd7cf363c0fc5"
+    },
+    {
+      "header": {
+        "entries": 2959442,
+        "games": 7473,
+        "generation_commit": "f2eb705febe317229addc561ff8a0838c545e2eb",
+        "network_checksum": "b2a0a450106bb3311f8ffe94f3bee17501347dabe93ecbc499827c66e07f0445",
+        "rule_set": "L1,L2,P0,P3,R1,E1,E3",
+        "seed": 9103800000,
+        "selected_games": 7006,
+        "selected_positions": 34977,
+        "teacher_search_budget": 20000
+      },
+      "sha256": "9eae1e61b805ea13f8b5f976154902679e8c92b3286eb4ddd2d7d9875f6badb7"
+    },
+    {
+      "header": {
+        "entries": 2980697,
+        "games": 7476,
+        "generation_commit": "f2eb705febe317229addc561ff8a0838c545e2eb",
+        "network_checksum": "b2a0a450106bb3311f8ffe94f3bee17501347dabe93ecbc499827c66e07f0445",
+        "rule_set": "L1,L2,P0,P3,R1,E1,E3",
+        "seed": 9103900000,
+        "selected_games": 7045,
+        "selected_positions": 35155,
+        "teacher_search_budget": 20000
+      },
+      "sha256": "69635aa2acc9a552deb33121fa7ef5a47272ec0de29c6f99bbc357a7440ca477"
+    },
+    {
+      "header": {
+        "entries": 2988364,
+        "games": 7472,
+        "generation_commit": "f2eb705febe317229addc561ff8a0838c545e2eb",
+        "network_checksum": "b2a0a450106bb3311f8ffe94f3bee17501347dabe93ecbc499827c66e07f0445",
+        "rule_set": "L1,L2,P0,P3,R1,E1,E3",
+        "seed": 9104000000,
+        "selected_games": 7022,
+        "selected_positions": 35066,
+        "teacher_search_budget": 20000
+      },
+      "sha256": "f556ad19c17d699e19fbe34d6c32beb8ff3c3c409a12dda1cb49dcd2dc928421"
+    },
+    {
+      "header": {
+        "entries": 2986012,
+        "games": 7475,
+        "generation_commit": "f2eb705febe317229addc561ff8a0838c545e2eb",
+        "network_checksum": "b2a0a450106bb3311f8ffe94f3bee17501347dabe93ecbc499827c66e07f0445",
+        "rule_set": "L1,L2,P0,P3,R1,E1,E3",
+        "seed": 9104100000,
+        "selected_games": 7079,
+        "selected_positions": 35317,
+        "teacher_search_budget": 20000
+      },
+      "sha256": "fe78773b3913867cdd8a1d53bd5965d7712b1864ee4dc9b49b538bd61ac69fd1"
+    },
+    {
+      "header": {
+        "entries": 2999216,
+        "games": 7467,
+        "generation_commit": "f2eb705febe317229addc561ff8a0838c545e2eb",
+        "network_checksum": "b2a0a450106bb3311f8ffe94f3bee17501347dabe93ecbc499827c66e07f0445",
+        "rule_set": "L1,L2,P0,P3,R1,E1,E3",
+        "seed": 9104200000,
+        "selected_games": 7018,
+        "selected_positions": 35012,
+        "teacher_search_budget": 20000
+      },
+      "sha256": "24c6aa04afb026c3933e35dc97727a601cb166b52088bbff1267036c2db53e3f"
+    }
+  ],
+  "decision": {
+    "base": 0.6550926048575754,
+    "fitted": 0.6446326078348402,
+    "mean_horse": 0.644903258456501
+  },
+  "file_coefficients": [
+    [
+      81.93937778184412,
+      72.60329986358774,
+      80.9439108005532,
+      64.33377121057336,
+      65.90812550947851,
+      75.44642456497508
+    ],
+    [
+      -8.034007899986323,
+      -3.7791928184732817,
+      -7.307405637978705,
+      21.304494457857004,
+      1.6639084839521185,
+      -3.8477965853716096
+    ],
+    [
+      -52.75862822867717,
+      -55.3461207589135,
+      -52.64890714363457,
+      -76.86451339638408,
+      -79.53188841387583,
+      -94.05426025456788
+    ],
+    [
+      -29.901195872954794,
+      -35.78434050299801,
+      -26.360835293354175,
+      -16.744554588131038,
+      -5.268116100648437,
+      -19.417335865972053
+    ],
+    [
+      0.0,
+      0.0,
+      -98.59019416068172,
+      0.0,
+      0.0,
+      0.0
+    ],
+    [
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      -53.45464754943612
+    ],
+    [
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      -43.07377714742079
+    ],
+    [
+      -60.81152646632306,
+      -51.07997425031049,
+      -70.42456878293514,
+      -60.88565478547051,
+      -53.912226847985416,
+      -20.197880505148444
+    ],
+    [
+      15.37204506300735,
+      72.85011006635666,
+      19.89433941250675,
+      6.077738794332969,
+      -10.025352623852239,
+      -36.90180446089461
+    ],
+    [
+      10.132053308636413,
+      7.6908573671899845,
+      15.063074455977613,
+      10.830912172762039,
+      13.985286992513702,
+      5.230063415855793
+    ],
+    [
+      55.09764928663317,
+      61.403898446910546,
+      40.892107281567945,
+      36.46706817425548,
+      28.953552278439293,
+      20.059704095340024
+    ],
+    [
+      93.90416711308967,
+      94.65418318236797,
+      94.16971037005037,
+      96.23249482625964,
+      106.9836515383414,
+      107.73718198918226
+    ],
+    [
+      130.43628881844467,
+      128.64494662422982,
+      115.10762439146659,
+      95.32699228015993,
+      83.17808289514885,
+      108.68816008292885
+    ],
+    [
+      -32.18624690556806,
+      -58.23043898993709,
+      -71.20546237345596,
+      -107.58116014091433,
+      -38.33378070596934,
+      -11.373449257287875
+    ],
+    [
+      6.710560977830262,
+      -17.241360811138648,
+      -27.81465716638664,
+      -50.030298419826885,
+      -49.68071069340388,
+      -52.81667310605044
+    ],
+    [
+      -7.703842242424591,
+      -22.650089913610852,
+      -51.3357620430261,
+      -67.9673592213426,
+      -60.72270917210827,
+      -44.42395425258905
+    ],
+    [
+      11.230536807031669,
+      5.727887347601885,
+      -29.98001627010028,
+      -43.423227159754894,
+      -42.418867722952065,
+      -16.119736796618543
+    ],
+    [
+      24.803203400612773,
+      11.1183913890197,
+      -0.45919510111449674,
+      -19.703873117723383,
+      -28.064854969585568,
+      -9.980653640086885
+    ],
+    [
+      16.16388653713981,
+      9.57167630478848,
+      -12.868043712880922,
+      -25.789186353231795,
+      -71.52547797093885,
+      -79.74211642877135
+    ],
+    [
+      15.887913379795885,
+      21.417330010101537,
+      12.089352700948844,
+      2.110589119822253,
+      -37.67710801896418,
+      -2.7240477397149077
+    ],
+    [
+      21.786223302880966,
+      16.613783838052584,
+      14.366941817152131,
+      6.657021785228267,
+      -11.1752760271894,
+      -3.868921022130499
+    ]
+  ],
+  "games": {
+    "decision": 15056,
+    "tau_selection": 28613,
+    "training": 258965
+  },
+  "horse": {
+    "counts": [
+      0,
+      20,
+      812,
+      15660,
+      85741,
+      265122,
+      26280,
+      4153,
+      39,
+      14,
+      10,
+      1,
+      798,
+      1265,
+      2983,
+      39205,
+      550890,
+      70958,
+      14118,
+      2477,
+      251,
+      145,
+      3,
+      13,
+      10576,
+      34595,
+      34482,
+      164464,
+      93559,
+      89393,
+      10396,
+      8064,
+      1381,
+      99,
+      104,
+      9,
+      1507,
+      735828,
+      3056734,
+      75121,
+      48366,
+      107563,
+      37375,
+      11414,
+      434,
+      2408,
+      278,
+      2,
+      1451,
+      73725,
+      149103,
+      195923,
+      109850,
+      118459,
+      91377,
+      13854,
+      482,
+      1381,
+      291,
+      6,
+      2069,
+      2661,
+      18973,
+      95486,
+      458589,
+      408392,
+      28052,
+      11398,
+      594,
+      194,
+      40,
+      1,
+      426,
+      4543,
+      27334,
+      84729,
+      516090,
+      305925,
+      36610,
+      5978,
+      666,
+      216,
+      34,
+      8,
+      1991,
+      111042,
+      148616,
+      140135,
+      86871,
+      154832,
+      78028,
+      37067,
+      630,
+      1628,
+      137,
+      2,
+      1917,
+      609319,
+      3219069,
+      71292,
+      51144,
+      88360,
+      50444,
+      7836,
+      587,
+      1731,
+      269,
+      4,
+      9514,
+      29342,
+      31659,
+      180815,
+      73182,
+      106639,
+      12445,
+      10118,
+      882,
+      123,
+      86,
+      7,
+      624,
+      1135,
+      2814,
+      29728,
+      561128,
+      56255,
+      13830,
+      2119,
+      394,
+      117,
+      3,
+      8,
+      3,
+      23,
+      413,
+      12542,
+      83371,
+      251110,
+      20106,
+      3804,
+      33,
+      19,
+      8,
+      4
+    ],
+    "mean": 2095,
+    "source": "training"
+  },
+  "kinds": [
+    "FreeKing",
+    "King",
+    "Lion",
+    "Pawn",
+    "GoBetween",
+    "Lance",
+    "ReverseChariot",
+    "SideMover",
+    "VerticalMover",
+    "Bishop",
+    "Rook",
+    "DragonHorse",
+    "DragonKing",
+    "DrunkElephant",
+    "FerociousLeopard",
+    "BlindTiger",
+    "CopperGeneral",
+    "SilverGeneral",
+    "GoldGeneral",
+    "Kirin",
+    "Phoenix"
+  ],
+  "outcomes": {
+    "evaluation": 71255,
+    "game": 250185
+  },
+  "outputs": {
+    "fitted.bin": "63b1deef67e9cfab9773888a4fca0e198701914891ca0e7446ac39e09b194515",
+    "mean-horse.bin": "20735575f178c289ac56bfbf1bd9d9b2ae5fb758aa67342f09c6b7fa26c5cb8f"
+  },
+  "positions": {
+    "decision": 75168,
+    "tau_selection": 142855,
+    "training": 1292587
+  },
+  "rank_coefficients": [
+    [
+      67.07551132416165,
+      82.55430636779778,
+      77.01074577962324,
+      67.92683726058776,
+      53.18136393151567,
+      43.668404989177986,
+      49.75774007814686
+    ],
+    [
+      111.69158819003442,
+      -16.808900623292978,
+      -72.88794083383102,
+      -19.001460199120153,
+      -2.6346910276636235,
+      -0.24365998641934278,
+      -0.1149355197088653
+    ],
+    [
+      -77.89379584969677,
+      -64.3421494770735,
+      -48.32793012678745,
+      -43.22376626905039,
+      -51.50470280311446,
+      -66.28534966064717,
+      -59.62662400975198
+    ],
+    [
+      0.0,
+      0.0,
+      0.0,
+      -61.73462290759655,
+      -40.22345959566663,
+      -28.197802839820532,
+      -3.3204928809012872
+    ],
+    [
+      0.0,
+      -7.465084148207186,
+      -15.641371940871064,
+      -92.00243724187428,
+      -8.19913137284685,
+      -1.7905562042393681,
+      26.50838674736633
+    ],
+    [
+      54.65602763670982,
+      71.25966745754613,
+      11.83228794522033,
+      19.93584894464875,
+      -61.443146481838205,
+      -78.25155225134037,
+      -71.44378080038278
+    ],
+    [
+      43.67111204430541,
+      32.826322530633306,
+      60.64636779873064,
+      -8.158839839917524,
+      1.2518824928977192,
+      -61.02947922503425,
+      -112.2811429490379
+    ],
+    [
+      -5.451703957607355,
+      -155.497379104826,
+      -54.617593404246186,
+      -34.36921919257093,
+      -37.789915491252614,
+      -16.434564137018207,
+      -13.151456350653735
+    ],
+    [
+      67.9661858462005,
+      37.643332728082264,
+      18.07734357546151,
+      14.444207091105111,
+      -12.901650226483778,
+      -42.13843709695949,
+      -15.823905665956834
+    ],
+    [
+      8.371125046418253,
+      41.833711863699065,
+      18.235853777051016,
+      19.31666167982574,
+      1.2508811403910112,
+      -11.952782643488693,
+      -14.12320315098448
+    ],
+    [
+      36.484750056740324,
+      66.15901843572392,
+      73.90401091108639,
+      30.56886074970176,
+      16.384685730917337,
+      16.03254002930396,
+      3.3401136496494694
+    ],
+    [
+      69.64767146175598,
+      132.66416515911072,
+      105.37760758037135,
+      101.00938011657244,
+      74.35470671686092,
+      63.425438126441634,
+      47.20241985817079
+    ],
+    [
+      108.01282327645615,
+      134.39993252543525,
+      115.39748275596043,
+      105.7624957879119,
+      72.94772890848053,
+      63.90377284597068,
+      60.95785899216055
+    ],
+    [
+      -78.493446361322,
+      -49.002900108906054,
+      -53.9767951081181,
+      -33.874947823368544,
+      -28.90637878961454,
+      -28.246291689417557,
+      -46.40977849239558
+    ],
+    [
+      -74.57211942061349,
+      -47.02259210968872,
+      -30.184719209478125,
+      -19.762593772728213,
+      -13.864872409078453,
+      -11.343455839150176,
+      5.877213541697568
+    ],
+    [
+      -55.782177104817805,
+      -44.909853782899184,
+      -62.507093137121096,
+      -54.11822584366613,
+      -37.66844595679443,
+      0.3325129361909044,
+      -0.15043395615629018
+    ],
+    [
+      -19.567537489964717,
+      -16.540066402778535,
+      -28.306317497240784,
+      -9.526794459888398,
+      -0.525969809045301,
+      -24.579168353221664,
+      -15.937569782648499
+    ],
+    [
+      -40.22084515379078,
+      -18.56864522371986,
+      -38.269624072803225,
+      -17.496837391833886,
+      22.467570795789417,
+      36.94231069401495,
+      32.85908831345578
+    ],
+    [
+      -81.83461859724501,
+      -40.717010961543465,
+      -38.091234769094946,
+      -26.229030242586603,
+      -7.590278916917942,
+      -12.862110852694006,
+      43.13502271619065
+    ],
+    [
+      -20.18992953827222,
+      12.157164814129436,
+      5.655570614252442,
+      10.698636690232933,
+      3.114386148013174,
+      0.8223167658053009,
+      -1.1541160421658474
+    ],
+    [
+      -22.753340358357804,
+      10.858139437602693,
+      10.154710619174248,
+      25.158776495631837,
+      21.327830053220367,
+      14.291639784712002,
+      -14.657982337980396
+    ]
+  ],
+  "seed": 20261103,
+  "selected_tau": 80.0,
+  "tau_losses": [
+    {
+      "loss": 0.6444815419565426,
+      "tau": 10.0
+    },
+    {
+      "loss": 0.6431130699719418,
+      "tau": 20.0
+    },
+    {
+      "loss": 0.6424875011517346,
+      "tau": 40.0
+    },
+    {
+      "loss": 0.6423212582117481,
+      "tau": 80.0
+    }
+  ],
+  "tau_selection_base_loss": 0.6523263334055845,
+  "taus": [
+    10.0,
+    20.0,
+    40.0,
+    80.0
+  ]
+}

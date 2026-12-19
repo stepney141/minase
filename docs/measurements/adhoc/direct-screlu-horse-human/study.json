@@ -1,0 +1,11 @@
+{
+  "created": "2026-12-18 04:17:39 UTC",
+  "source_design_sha256": "f42b24085cfecb561f7589b12b069d24978c72f3e9ecb77b583bd789e975c154",
+  "source_starts_sha256": "c8cb32c5ea62bb3ce2c855f8fbca90687fd3353e15b09cc54e075efeb3875879",
+  "original_records": "fb1c51761f7d5d7bdd9abe998907424aafeefe7523ec1187d164505559b0f1f9",
+  "horse": "546d2085eeadd7bf54f4e2d3dbe777cdbf6e77698ce3187377b17a2cf3f483c7",
+  "purpose": "Does changing only the unpromoted dragon horse adjustment in the integrated evaluator improve piece activity and results after openings selected by two 2000+ human players? Use the same opponent and both colors. Human agreement has no role in the decision. This is a diagnostic follow-up to selection, not a promotion test.",
+  "prior": "The 20,000/80,000 positions per move results of the source evaluator against v3.5.1 are known (269W130L1D and 306W94L), as are the randomized-opening sequential tests of the alternative evaluator vs the source and the short-time comparison to 7ca23a13. The human games are reused. No claim of out-of-sample play or inference about real matches against humans.",
+  "play": "Repeat the two budgets and the two colors from each of the ordered 200 prefixes using the same binaries and settings as the source study. Replace only the candidate file, checking its identity at engine load. Include the pair from the initial board only in the integrity checks. Keep the human prefix during search. Independently replay all games through the referee.",
+  "analysis": "For each budget take the within-opening difference between the two candidate results against v3.5.1 (new minus original). Use the common complete pairs across both budgets and both candidates for score. Also bound the contrast on all 400 games by scoring unfinished games 0 or 1. For activity include all games, even both members of a pair with an unfinished game, and measure the candidate side. Measure inability to move for 20 turns (rook, bishop), inactivity on the same definition as the source study for 20 turns (rook, bishop, kirin), and captures by ply 160 (rook, bishop, kirin). Form 18 normal intervals from opening-level sample standard deviations with Bonferroni adjustment to a family confidence level of 95%. Do not interpret the association between post-treatment movement and wins as mediation."
+}

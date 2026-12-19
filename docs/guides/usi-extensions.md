@@ -107,7 +107,9 @@ minaseは規則セットの既定値を持たない（[ADR](../adr/require-the-r
 #### αβ探索での読み込み
 
 αβ探索で起動したminaseは、オプション`EvalFile`のファイルから評価関数NNUEのネットを読み込み、形式を検証する。
-ネットファイルは将棋用NNUE学習器tataraの形式であり、ファイルの構造記述からA型の入力のLayerStackか、HalfKP_vmの入力のSimpleかを選ぶ（[形式のADR](../adr/represent-nnue-feature-sets-and-structures-as-enums-and-select-the-structure-from-the-tatara-file.md)）。
+将棋向けのNNUE学習器tataraに合わせた形式の場合、minaseはファイルの構造記述を読み、入力がA型ならLayerStack、HalfKP_vmならSimpleを使う（[読み込み時に構造を選ぶADR](../adr/select-the-nnue-head-on-load-and-allow-direct-screlu-for-inference.md)）。
+先頭4バイトが`DSA1`ならA型の直接出力を使う。
+詳しくは[ネットの構造](evaluation-nnue.md#全体の構成)と[ファイル形式の一覧](file-formats.md)を参照する。
 minaseはネットを実行ファイルに埋め込まず、既定のネットも持たない（[ADR](../adr/search-with-an-evalfile-nnue-and-allow-the-embedded-pst-and-fm-only-in-the-browser-session.md)）。
 
 読み込みや検証に失敗したときに、前に読み込んだネットや別のネットへは切り替えない。

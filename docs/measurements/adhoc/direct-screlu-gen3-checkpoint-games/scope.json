@@ -1,0 +1,9 @@
+{
+  "threshold": 1500,
+  "cases": {
+    "gzlast1": {
+      "name": "gen3-schedule-last-seed1-nodes20000",
+      "seed": 6831000000000
+    }
+  }
+}

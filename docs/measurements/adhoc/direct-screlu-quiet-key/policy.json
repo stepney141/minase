@@ -1,0 +1,14 @@
+{
+  "commit": "5365730e42eac37b27ed04b2e4d7703bc9937237",
+  "input": "direct-screlu-integrated-vs-v360-nodes20000",
+  "networks": [
+    "d7a1edb63e8acab062eb24cc52fb137a610ffc8a94243c7a75f42c89e13f5451",
+    "415020879b9086772acb168397dfa406a1432350c151f87b635b3f271153d1a9"
+  ],
+  "rationale": "Address 5.12–5.31% inclusive share of selection or sorting of quiet moves in the previous search with the corrected weights, 4.98–5.04% with generation 3. No change to move ordering, search, evaluation or history semantics. The prior u128 prototype was not faster.",
+  "intervention": "Use only an i64 instead of two descending i64 and an ascending usize in the interior MovePicker. Check order against the original in boundary and existing picker tests, both rules and both networks. Prototype in a git archive of 5365730e. No direct changes to the branch's engine.",
+  "correctness": "Stop if roundtrip or ordering differs or if plain one-threaded search digests differ (bench JCSA depth 16 plus paired replays, lishogi, both weights each with the same first pair and 150 USI turns per game, go nodes 60000; USI_Hash 256).",
+  "screening": "Use an efficiency core for correctness, instruction counts and assembly only. No clock conclusions there. Delay performance measurements until the performance core is free and concurrent heavy processes are stopped. Use release builds and the same executable per trial throughout. Count retired user cycles, instructions and conditional branch mispredictions of both versions; count the same search inputs only by enabling perf after isready.",
+  "primary": "Alternating order ten pairs per case, performance core CPU 3. For the 300-turn replay with corrected weights the lower end of the paired two-sided 95% t interval for geometric mean cycles(reference)/cycles(trial) must exceed 1.02. For the other three combinations (bench with each weight and replay with generation 3) the lower end must exceed 1.00. Report spreads. Inspect caller code especially if regressed. Use same CPU features, thread count 1 and release build settings. No assumption of proportional Elo changes.",
+  "limits": "Any gain still requires a design and code review before adoption. No changes to game runner or USI contract. No conversion of speed into Elo. Measure with the integrated revision's coefficients on both weights; the generation 3 result is not a speed measurement of the v3.6.0 binary."
+}

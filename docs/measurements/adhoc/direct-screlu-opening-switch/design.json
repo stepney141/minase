@@ -1,0 +1,36 @@
+{
+  "created_utc": "2026-12-16 15:02:53 UTC",
+  "reason": "After observing 219 wins, 173 losses and 8 draws (55.75%) in the before-lead comparison with a switch at 60 plies or an earlier material threshold, test whether the integrated engine benefits from a different opening policy against the same integrated engine. The earlier trial reset both sides at the boundary and used different coefficients and hash size. These 200 openings are from the 20k release comparison, not the discovery set. Source games and the first two trial episodes in the separate early-choice replication have been seen. This is exploratory, no weight or parameter will be adopted on these outcomes.",
+  "input": {
+    "name": "direct-screlu-integrated-vs-v360-nodes20000",
+    "seed": 6813210000000,
+    "candidate": "5365730e42eac37b27ed04b2e4d7703bc9937237",
+    "baseline": "00e498ebf8e5a5330e6feebcedfdc94e069cb472",
+    "nodes": 20000,
+    "hash_mb": 256,
+    "pairs": 200
+  },
+  "networks": {
+    "C": "d7a1edb63e8acab062eb24cc52fb137a610ffc8a94243c7a75f42c89e13f5451",
+    "G": "415020879b9086772acb168397dfa406a1432350c151f87b635b3f271153d1a9"
+  },
+  "engines": {
+    "C": "1b4ab5e370b743a4591418898699f0b76b54aec636ce24f6434e423b854d074d",
+    "G": "03c95c2fc67f48a10dcd9f2f72198e7281516d62b26e903bd1f6900b15548d3e"
+  },
+  "rules": "L1,L2,P0,P3,R1,E1,E3",
+  "limit": 4096,
+  "threads": 1,
+  "ponder": false,
+  "nodes": 20000,
+  "hash_mb": 256,
+  "resign_value": 99999,
+  "discovery": "direct-screlu-corrected-vs-gen3-nodes20000",
+  "groups": [
+    "G",
+    "C"
+  ],
+  "method": "For every one of the 200 openings, play both sides as the original v3.6.0 participant. Start after the 8-12 random plies. If that side is Black, play to the end of ply 60, else 61. Use v3.6.0 with its G weights for the first policy, and integrated 5365730e with C for the second. Confirm the original v3.6.0 prefix for G by replay, with a new process for each engine per game. The opponent, always integrated C, keeps history and hash throughout the game. When the side being studied next has the move at the boundary, replace only that side by a fresh integrated C process, even if using C before. Never switch on a lead. If the game already ended, retain that outcome. No material filter or clock cost for loading. Check that the two C-C prefixes match up to ply 60 or terminal, and that the matched moves for G agree with the source. Check terminal states independently. Play all G games then all C games. Include any complete smoke games from these same arms.",
+  "analysis": "Compare G then C vs always C. Symmetric deterministic C-C with no switch scores 0.5 averaged over both colors per opening; estimate the practical switch effect as (G then C) - 0.5. Separately give (C then C with restart) - 0.5 and the paired difference (G then C) - (C then C with restart) to account for loss of history. Count wins as 1, draws/capped as 0.5, losses as 0. Replacing all 4096-ply cutoffs by adverse or favorable results gives bounds. Compute across 200 pair means, not 400 games. Report individual 95% normal intervals with sample standard errors, and Bonferroni-adjusted intervals for the three contrasts. Include exact one-sided sign flip p for the primary positive alternative via the pentanomial distribution, conditional on the absolute pair differences under symmetry. No selection on starts, wins, or other results. Do not tabulate before both arms complete.",
+  "follow": "Consider independent replication at higher budget only if G then C exceeds 50% after the adverse replacement, and lower 95% adjusted bounds for both the switch effect and the contrast against C then C exceed zero. A positive result here cannot establish superiority with a clock or other opponents."
+}

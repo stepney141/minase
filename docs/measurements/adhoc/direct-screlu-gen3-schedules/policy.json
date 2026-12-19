@@ -1,0 +1,51 @@
+{
+  "created_utc": "2026-12-17 15:01:24 UTC",
+  "commit": "7010f7c5e319f4d2d3c87c3e5d0d4cbf0f71e61c",
+  "trainer": "47c9dd2699a9ca1f401d672a71ead0e2e82b0822711bae0db7a044775fd9dc18",
+  "inputs": "9b9d940c5c1613a5920e2cf10d60834c51c3a18cc7e773dfff6097ed637cb3f7",
+  "original_config": "efc7f0e51b447dc9b057c598663d67c74e638bfec3b4545ca40a718f0a2a4f2d",
+  "goal": "Diagnose the independent effects of the cosine horizon and checkpoint choice in the third-generation training data. No engine changes or adoption from these diagnostic matches. The historical run used 9565 updates per half epoch. Keep 9565 instead of recalculating the historical schedule from the realized sample. Use one current trainer, hardware, file order and bucket count throughout.",
+  "runs": {
+    "fast1": [
+      1,
+      76520
+    ],
+    "slow1": [
+      1,
+      390656
+    ],
+    "slow2": [
+      2,
+      390656
+    ],
+    "fast2": [
+      2,
+      76520
+    ]
+  },
+  "steps": 9565,
+  "blocks": 8,
+  "validation_every": 1,
+  "buckets": 32,
+  "bucket_positions": 10000000,
+  "batch": 16384,
+  "threads": 8,
+  "k_t": 733.1159421542734,
+  "training": 313327139,
+  "validation": 16589226,
+  "scratch_upper_bytes": 91000000000,
+  "selection": "Save checkpoints at initialization and every 9565 steps. For each schedule compare the last against the minimum held-out loss among the 8 checkpoints after initialization and against the one chosen by patience 2 from the same trajectory. When patience is not reached by block 8, report a truncated comparison with best through 8. Ties go to the earliest strictly improving checkpoint. Do not claim the v3 stopping time if the trajectory is censored. No weights beyond these four runs.",
+  "guard": "Use only successful exports passing diagnostics. For the v4 operational check the last loss must be at most 1.02 times the post-update minimum. Also flag this ratio for the long horizon and checkpoints. Do not promote a rejected network. Keep the loss and checkpoint analysis even if a comparison cannot run. Do not substitute a network for a missing condition.",
+  "matches": {
+    "seed": 6831000000000,
+    "openings": 200,
+    "nodes": 20000,
+    "commit": "e057548780ba86738fd1c25bcd67ab24b49b7430",
+    "rules": "lishogi",
+    "threads": 1,
+    "hash": 256,
+    "max_ply": 4096,
+    "goal": "Use the same Gen3 search and the 200 paired starts for both seeds. Only compare against identical training seeds for effects of the recipe. Main effect: fast final vs slow final. Secondary: fast best vs slow best, fast final vs slow patience, fast final vs fast best and slow final vs slow best; also compare each best against its patience if different and fast final against the published G as a reproduction check. Same-network contrasts are zero by definition. Do not re-run identical matchups.",
+    "inference": "Within each comparison keep openings without cutoffs on both training seeds. Average the win scores across both colors and both seeds per opening, subtract one half and report paired opening-level means. Give simple two-sided 95% normal intervals and simultaneous 95% bounds by Bonferroni over the 8 combined contrasts, opening-level sample standard deviation. Report the two seeds separately. Supply bounds across 400 games for each seed with unknown outcomes between zero and one. Do not interpret the intervals as covering seed variation. No outcome-dependent optional stopping or parameter tuning."
+  }
+}

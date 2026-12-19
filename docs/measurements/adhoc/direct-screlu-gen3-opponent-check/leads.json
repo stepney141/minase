@@ -1,0 +1,16 @@
+{
+  "created": "2026-12-18 00:43:26 UTC",
+  "scope": "Post hoc description after the seven comparisons and the known win and activity counts. Explain the +17.79 percentage-point departure for ME with the existing games only. No selection or decision about adoption. Do not infer causes from these post-move outcomes.",
+  "trials": {
+    "ME": "gzslowearly1",
+    "MC": "gxs1",
+    "EC": "gzslowc1"
+  },
+  "seed": 6831000000000,
+  "openings": 200,
+  "levels": [
+    1500,
+    3000
+  ],
+  "rule": "Both sides complete for all 200 openings for all three matchups. Split at first mover to cross a material level relative to the opening. Label if (1) subtracting net credit for unpromoted pawn and go-between captures puts that first leader below the threshold, (2) the leader remains at or above the threshold, or (3) no side ever reaches it. Count wins, draws, losses and first side for each matchup. Score class credit z=sum of (score-0.5) over all class members divided by 400, for first-listed player. Subtract (z_MC-z_EC)/(2*(x+y-2*x*y)) from z_ME where x,y are full score rates of M and E against C. Sum returns the measured discrepancy between direct and expected score. Recompute rates and denominator leaving out each whole opening (six games) simultaneously across matches. Normal jackknife Bonferroni intervals for 6 class effects, conditional on the choice of this case, no confirmation or generalization. Check leader side against Rust replay. Retain all three classes regardless of results."
+}

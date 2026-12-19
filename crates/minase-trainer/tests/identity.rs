@@ -90,14 +90,14 @@ fn identities_use_paths_lengths_and_header_fields() {
 }
 
 #[test]
-fn tatara_identity_hashes_header_and_payload_for_both_versions() {
+fn network_identity_hashes_header_and_payload_for_all_formats() {
     use minase_trainer::nnue::layerstack::{Parameters, Scale, export};
     use sha2::{Digest, Sha256};
     let directory = TempDirectory::new();
     let path = directory.0.join("net.bin");
     let scale = Scale::new(679.03).unwrap();
     let original = export(&Parameters::initialize(1, scale), scale).unwrap();
-    for version in [0x7AF32F21_u32, 0x7AF32F16] {
+    for version in [0x7AF32F21_u32, 0x7AF32F16, u32::from_le_bytes(*b"DSA1")] {
         let mut bytes = original.clone();
         bytes[..4].copy_from_slice(&version.to_le_bytes());
         fs::write(&path, &bytes).unwrap();

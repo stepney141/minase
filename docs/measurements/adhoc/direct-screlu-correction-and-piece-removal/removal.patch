@@ -1,0 +1,58 @@
+--- a/removal.rs
++++ b/removal.rs
+@@ -1,10 +1,10 @@
+ //! 初期配置の先手から同じ種類の駒をすべて除き、実戦局面からは両軍の駒を1枚ずつ除く。
+-use minase::eval::{features::piece_state, nnue::read_network_file};
++use minase::eval::{features::piece_state, nnue::{Nnue, evaluate_for_diagnostics}};
+ use minase_core::{
+     Color, MoveGenerator, Position, PositionBuilder, Rules, Square, notation::usi,
+     rules::parse_rule_set,
+ };
+-use std::{collections::BTreeMap, env, fs, path::Path};
++use std::{collections::BTreeMap, env, fs};
+
+ fn without(before: &Position, removed: &[Square]) -> Position {
+     let mut builder = PositionBuilder::new(before.side_to_move());
+@@ -30,16 +30,18 @@
+     largest: i32,
+     stm_reversed: usize,
+     zero: usize,
++    new: usize,
++    lost: usize,
+ }
+
+ fn main() {
+-    let [positions, gen3, corrected, v260]: [String; 4] =
++    let [positions, uncorrected, corrected, v260]: [String; 4] =
+         env::args().skip(1).collect::<Vec<_>>().try_into().unwrap();
+-    let networks = [gen3, corrected, v260].map(|path| read_network_file(Path::new(&path)).unwrap());
++    let networks = [uncorrected, corrected, v260].map(|path| Nnue::decode(&fs::read(path).unwrap()).unwrap());
+     let scores = |pos: &Position, side| {
+         networks
+             .each_ref()
+-            .map(|n| n.network().evaluate_for(pos, side).unwrap())
++            .map(|n| evaluate_for_diagnostics(n, pos, side))
+     };
+     let initial = Position::initial();
+     let base = scores(&initial, Color::Black);
+@@ -98,6 +100,9 @@
+             for (i, c) in results.entry(state).or_default().iter_mut().enumerate() {
+                 let delta = a[i] - before[index(owner)][i];
+                 let stm_delta = (b[i] - before[index(stm)][i]) * if stm == owner { 1 } else { -1 };
++                let original = a[0] > before[index(owner)][0];
++                c.new += usize::from(!original && delta > 0);
++                c.lost += usize::from(original && delta <= 0);
+                 c.n += 1;
+                 c.sum += i64::from(delta);
+                 c.reversed += usize::from(delta > 0);
+@@ -110,8 +115,8 @@
+     for (k, rows) in results {
+         for (i, c) in rows.iter().enumerate() {
+             println!(
+-                "sample,{k},{i},{},{},{},{},{},{}",
+-                c.n, c.sum, c.reversed, c.largest, c.stm_reversed, c.zero
++                "sample,{k},{i},{},{},{},{},{},{},{},{}",
++                c.n, c.sum, c.reversed, c.largest, c.stm_reversed, c.zero, c.new, c.lost
+             );
+         }
+     }

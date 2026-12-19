@@ -1,0 +1,314 @@
+{
+  "commit": "e057548780ba86738fd1c25bcd67ab24b49b7430",
+  "runner": "3.4.0",
+  "runner_sha256": "84647d24cf215c67d4213d7be47c5191b48c8b568d056c7d1cdfd9696cc8effb",
+  "binary": "7c96519496e3dcb0e87c269a28eed76d7557aac361a9f237085c9eae6373f24d",
+  "nodes": 20000,
+  "rules": "lishogi",
+  "threads": 1,
+  "hash_mb": 256,
+  "openings": 200,
+  "max_ply": 4096,
+  "seed": 6831000000000,
+  "ponder": false,
+  "existing": "gzlast1",
+  "sensitivity": {
+    "different_search": []
+  },
+  "labels": {
+    "gzlast1": [
+      "fast1b8",
+      "slow1b8"
+    ],
+    "gzlast2": [
+      "fast2b8",
+      "slow2b8"
+    ],
+    "gzbest1": [
+      "fast1b8",
+      "slow1b6"
+    ],
+    "gzbest2": [
+      "fast2b8",
+      "slow2b6"
+    ],
+    "gzrecipe1": [
+      "fast1b8",
+      "slow1b3"
+    ],
+    "gzslowpick1": [
+      "slow1b8",
+      "slow1b6"
+    ],
+    "gzslowpick2": [
+      "slow2b8",
+      "slow2b6"
+    ],
+    "gzslowearly1": [
+      "slow1b6",
+      "slow1b3"
+    ],
+    "gzrepeat1": [
+      "fast1b8",
+      "g"
+    ],
+    "gzrepeat2": [
+      "fast2b8",
+      "g"
+    ],
+    "gzmiddle1": [
+      "fast1b4",
+      "slow1b4"
+    ],
+    "gzmiddle2": [
+      "fast2b4",
+      "slow2b4"
+    ],
+    "gzfastc1": [
+      "fast1b8",
+      "c"
+    ],
+    "gzfastc2": [
+      "fast2b8",
+      "c"
+    ],
+    "gzslowc1": [
+      "slow1b3",
+      "c"
+    ],
+    "gzslowc2": [
+      "slow2b6",
+      "c"
+    ]
+  },
+  "folders": {
+    "gzlast1": "gen3-schedule-last-seed1-nodes20000",
+    "gzlast2": "gen3-schedule-last-seed2-nodes20000",
+    "gzbest1": "gen3-schedule-best-seed1-nodes20000",
+    "gzbest2": "gen3-schedule-best-seed2-nodes20000",
+    "gzrecipe1": "gen3-schedule-recipe-seed1-nodes20000",
+    "gzslowpick1": "gen3-schedule-slowpick-seed1-nodes20000",
+    "gzslowpick2": "gen3-schedule-slowpick-seed2-nodes20000",
+    "gzslowearly1": "gen3-schedule-slowearly-seed1-nodes20000",
+    "gzrepeat1": "gen3-schedule-repeat-seed1-nodes20000",
+    "gzrepeat2": "gen3-schedule-repeat-seed2-nodes20000",
+    "gzmiddle1": "gen3-schedule-middle-seed1-nodes20000",
+    "gzmiddle2": "gen3-schedule-middle-seed2-nodes20000",
+    "gzfastc1": "gen3-schedule-fastc-seed1-nodes20000",
+    "gzfastc2": "gen3-schedule-fastc-seed2-nodes20000",
+    "gzslowc1": "gen3-schedule-slowc-seed1-nodes20000",
+    "gzslowc2": "gen3-schedule-slowc-seed2-nodes20000"
+  },
+  "converted_sha256": {
+    "fast1b8": "fe7e2b378042e6635ad697b6162e81845b869c5ef16e68c05097485d42cbb223",
+    "slow1b8": "bbccfddf169cfa4b40af67899a7152bd175247b61130d267e46b4b30af231d05",
+    "fast2b8": "173df05ad2f8740acdef5be0924b2e007d170b6bf8643c82ff1a36b5c7f5c257",
+    "slow2b8": "3269ccac709370a4f4cc2d8b6aa33446e4deacb14cb9bf8d787e325986082d96",
+    "slow1b6": "74540b8d96f77f099d03fb2247b88479f0615d63de2d22d910a8bde50fc037aa",
+    "slow2b6": "58cef4dfc12a9788924e83ba8e35d62a0988914c4e21d94411d9470af9607070",
+    "slow1b3": "addbf89bce1901b4401ad2f4e0ab70589b1124498e55857f5681b9b7f4b23f20",
+    "g": "415020879b9086772acb168397dfa406a1432350c151f87b635b3f271153d1a9",
+    "fast1b4": "8827348d33dcf05d3f28510450c4028dbfbee3870b09e0f0cbe521b24bc5687b",
+    "slow1b4": "1057ea54dd1dcfe7004fdb09f53471257b1a465bd2917e51da557dbf6e20e17a",
+    "fast2b4": "b4aeda7218773e44238f31e77fdd716447b5786001db0bbf569af1b2878d9fd6",
+    "slow2b4": "6a2b57972817410ebc936e8577664e1ac15f4a532660aa62e50f08cdc8f0593b",
+    "c": "d7a1edb63e8acab062eb24cc52fb137a610ffc8a94243c7a75f42c89e13f5451"
+  },
+  "new_runs": [
+    "gzlast1",
+    "gzlast2",
+    "gzbest1",
+    "gzbest2",
+    "gzrecipe1",
+    "gzslowpick1",
+    "gzslowpick2",
+    "gzslowearly1",
+    "gzrepeat1",
+    "gzrepeat2",
+    "gzmiddle1",
+    "gzmiddle2",
+    "gzfastc1",
+    "gzfastc2",
+    "gzslowc1",
+    "gzslowc2"
+  ],
+  "comparisons": [],
+  "assignments": {
+    "last": [
+      {
+        "inputs": [
+          "fast1b8",
+          "slow1b8"
+        ],
+        "run": "gzlast1"
+      },
+      {
+        "inputs": [
+          "fast2b8",
+          "slow2b8"
+        ],
+        "run": "gzlast2"
+      }
+    ],
+    "best": [
+      {
+        "inputs": [
+          "fast1b8",
+          "slow1b6"
+        ],
+        "run": "gzbest1"
+      },
+      {
+        "inputs": [
+          "fast2b8",
+          "slow2b6"
+        ],
+        "run": "gzbest2"
+      }
+    ],
+    "recipe": [
+      {
+        "inputs": [
+          "fast1b8",
+          "slow1b3"
+        ],
+        "run": "gzrecipe1"
+      },
+      {
+        "inputs": [
+          "fast2b8",
+          "slow2b6"
+        ],
+        "run": "gzbest2"
+      }
+    ],
+    "fastpick": [
+      {
+        "inputs": [
+          "fast1b8",
+          "fast1b8"
+        ],
+        "reason": "identical"
+      },
+      {
+        "inputs": [
+          "fast2b8",
+          "fast2b8"
+        ],
+        "reason": "identical"
+      }
+    ],
+    "slowpick": [
+      {
+        "inputs": [
+          "slow1b8",
+          "slow1b6"
+        ],
+        "run": "gzslowpick1"
+      },
+      {
+        "inputs": [
+          "slow2b8",
+          "slow2b6"
+        ],
+        "run": "gzslowpick2"
+      }
+    ],
+    "fastearly": [
+      {
+        "inputs": [
+          "fast1b8",
+          "fast1b8"
+        ],
+        "reason": "identical"
+      },
+      {
+        "inputs": [
+          "fast2b8",
+          "fast2b8"
+        ],
+        "reason": "identical"
+      }
+    ],
+    "slowearly": [
+      {
+        "inputs": [
+          "slow1b6",
+          "slow1b3"
+        ],
+        "run": "gzslowearly1"
+      },
+      {
+        "inputs": [
+          "slow2b6",
+          "slow2b6"
+        ],
+        "reason": "identical"
+      }
+    ],
+    "repeat": [
+      {
+        "inputs": [
+          "fast1b8",
+          "g"
+        ],
+        "run": "gzrepeat1"
+      },
+      {
+        "inputs": [
+          "fast2b8",
+          "g"
+        ],
+        "run": "gzrepeat2"
+      }
+    ],
+    "middle": [
+      {
+        "inputs": [
+          "fast1b4",
+          "slow1b4"
+        ],
+        "run": "gzmiddle1"
+      },
+      {
+        "inputs": [
+          "fast2b4",
+          "slow2b4"
+        ],
+        "run": "gzmiddle2"
+      }
+    ],
+    "fastc": [
+      {
+        "inputs": [
+          "fast1b8",
+          "c"
+        ],
+        "run": "gzfastc1"
+      },
+      {
+        "inputs": [
+          "fast2b8",
+          "c"
+        ],
+        "run": "gzfastc2"
+      }
+    ],
+    "slowc": [
+      {
+        "inputs": [
+          "slow1b3",
+          "c"
+        ],
+        "run": "gzslowc1"
+      },
+      {
+        "inputs": [
+          "slow2b6",
+          "c"
+        ],
+        "run": "gzslowc2"
+      }
+    ]
+  }
+}

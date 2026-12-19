@@ -1,0 +1,16 @@
+{
+  "when": "2026-12-15 13:53:52 UTC",
+  "source_sha256": "cb116cad56e56472ba448029bd321d10519cdb0d1e7f025885f69b8a6199e122",
+  "sample_sha256": "8967c4f8dabdf66a7dc00904bf58526709fdb4f82155fa220c1c0cf307636f81",
+  "positions_sha256": "a2fb324353182c6a806efa7c2146d011f5a1fb7f1c6fd837d57cae976f187bbd",
+  "analysis": "Follow-up to the published twenty-turn study. The 20000-node results are known: 89 primary positions show more movement by ply 100 after opening the file but no clear score benefit. Check the same alternatives with the same larger search and ordinary single-PV searches as in the ten-turn study. No independent validation or adoption decision. No change to the original result; no pooling with the ten-turn study. The full list of 89 primary and 18 secondary positions is fixed, as are their two alternative moves. Do not change or extend either set.",
+  "repeat": "Change only the continuation limit per move to 80000, keeping both first moves unchanged. Same engines, rules, reset, game length, terminal verification and scoring as in the original report. Include all positions, no imputation beyond scoring the cutoff as 0.5 and giving worst-case bounds. Compare the change in the opening-minus-other gap between budgets by resampling the matched pair of differences per position 10000 times with seed 1 as in direct-screlu-opening-depth. The primary group is the comparison of interest. Describe the other group separately. Check movement, targets and captures at 100 and 160 plies.",
+  "replay_nodes": 80000,
+  "check": "Use direct-screlu-opening-depth/ordinary.py and contrast.py for the single-PV choices and changes in the score difference. Use all original positions. Keep ordinary choice separate from the forced continuation outcomes. No multiple-comparison adjustment.",
+  "ordinary_nodes": [
+    20000,
+    80000,
+    400000,
+    2000000
+  ]
+}

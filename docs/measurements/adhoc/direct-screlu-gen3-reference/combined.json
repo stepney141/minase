@@ -1,0 +1,124 @@
+{
+  "commit": "e057548780ba86738fd1c25bcd67ab24b49b7430",
+  "runner": "3.4.0",
+  "runner_sha256": "84647d24cf215c67d4213d7be47c5191b48c8b568d056c7d1cdfd9696cc8effb",
+  "binary": "7c96519496e3dcb0e87c269a28eed76d7557aac361a9f237085c9eae6373f24d",
+  "nodes": 20000,
+  "rules": "lishogi",
+  "threads": 1,
+  "hash_mb": 256,
+  "openings": 200,
+  "max_ply": 4096,
+  "seed": 6831000000000,
+  "ponder": false,
+  "existing": "gxs1",
+  "sensitivity": {
+    "different_search": []
+  },
+  "labels": {
+    "gxs1": [
+      "slow1b6",
+      "c"
+    ],
+    "gxg1": [
+      "g",
+      "c"
+    ]
+  },
+  "folders": {
+    "gxs1": "gen3-control-slow1b6-vs-c-nodes20000",
+    "gxg1": "gen3-control-g-vs-c-nodes20000"
+  },
+  "converted_sha256": {
+    "slow1b6": "74540b8d96f77f099d03fb2247b88479f0615d63de2d22d910a8bde50fc037aa",
+    "c": "d7a1edb63e8acab062eb24cc52fb137a610ffc8a94243c7a75f42c89e13f5451",
+    "g": "415020879b9086772acb168397dfa406a1432350c151f87b635b3f271153d1a9"
+  },
+  "new_runs": [
+    "gxs1",
+    "gxg1"
+  ],
+  "comparisons": [],
+  "assignments": {
+    "a": [
+      {
+        "inputs": [
+          "fast1b8",
+          "c"
+        ],
+        "run": "gzfastc1"
+      },
+      {
+        "inputs": [
+          "fast2b8",
+          "c"
+        ],
+        "run": "gzfastc2"
+      }
+    ],
+    "d": [
+      {
+        "inputs": [
+          "slow1b3",
+          "c"
+        ],
+        "run": "gzslowc1"
+      },
+      {
+        "inputs": [
+          "slow2b6",
+          "c"
+        ],
+        "run": "gzslowc2"
+      }
+    ],
+    "f": [
+      {
+        "inputs": [
+          "fast1b8",
+          "c"
+        ],
+        "run": "gzfastc1"
+      },
+      {
+        "inputs": [
+          "fast2b8",
+          "c"
+        ],
+        "run": "gzfastc2"
+      }
+    ],
+    "s": [
+      {
+        "inputs": [
+          "slow1b6",
+          "c"
+        ],
+        "run": "gxs1"
+      },
+      {
+        "inputs": [
+          "slow2b6",
+          "c"
+        ],
+        "run": "gzslowc2"
+      }
+    ],
+    "g": [
+      {
+        "inputs": [
+          "g",
+          "c"
+        ],
+        "run": "gxg1"
+      },
+      {
+        "inputs": [
+          "g",
+          "c"
+        ],
+        "run": "gxg1"
+      }
+    ]
+  }
+}

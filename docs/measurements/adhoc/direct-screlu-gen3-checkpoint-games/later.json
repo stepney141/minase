@@ -1,0 +1,15 @@
+{
+  "queried_utc": "2026-12-17 22:07:45 UTC",
+  "status": "Post hoc after both final checkpoint matches and seed 1 at interval 4, before seed 2 at interval 4 is complete. Does the relative advantage of fast over slow grow between the two checkpoints?",
+  "quantity": "Fast vs slow at 76520 updates minus fast vs slow at 38260 updates. This measures the change in relative score between two moving opponents. Do not infer which network itself gains strength over time from this contrast.",
+  "scope": "Use a single intersection of completed pairs for both training seeds at both updates. Average the two games within each opening and seed, then the two seeds equally. Also report the two seeds descriptively over the same openings. Carry out a companion estimate using the prior 170 opening screen. Adjust two confidence intervals simultaneously for these two opening sets, via compare.py. For all pairs include lower and upper bounds under adversarial assignment of unresolved games. No changes to stopping rules or checkpoint selection.",
+  "groups": [
+    "middle",
+    "last"
+  ],
+  "seeds": [
+    1,
+    2
+  ],
+  "intervals": 2
+}

@@ -1,0 +1,6 @@
+{
+  "when": "2026-12-15T05:26:10Z",
+  "protocol": "Additional diagnostic. Same 117 histories from design.json. Before starting this, 320k preferred the original first move over the selected escape in 111 cases and took the original bishop in 13 cases (7 identical moves). These counts motivated the comparison. The first continuation was saved but no outcomes examined. No interim selection.",
+  "arms": "Keep the original move. Force either the original opponent capture or the opponent's 320000-node reply stored in choices. Same rule set and history. Reset both single-thread improved engines after these two plies. If both replies are identical, share the one played line with identical initial state. Explain the exact duplicate count. Do not drop any positions. Continue with 20000 nodes per move, 32 MiB hash, no ponder/resign, stop at 4096 from game start, replay all histories. Alternate first branch by index.",
+  "estimand": "From original bishop owner's side, forced historical capture minus independently selected reply. Also compare the original move followed by the historical capture to the bishop escape (opponent free) from the earlier study; different numbers of forced plies, reported separately. Same scoring and grouped bootstrap as design.json. Secondary measures only. No score pooling across conditions."
+}

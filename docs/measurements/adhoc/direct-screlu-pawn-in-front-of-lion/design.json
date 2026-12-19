@@ -1,0 +1,46 @@
+{
+  "created_utc": "2026-12-16 10:05:14 UTC",
+  "purpose": "After the original 200 random starts, C moved 7i7h (6d6e for White) in 23 at 20k and 40 at 200k while G never did. Test on other openings whether choosing that move once helps G and whether it changes how the original lion is used. The comparison is exploratory, not an opening rule, a validation of a move heuristic or an evaluation acceptance procedure.",
+  "sources": [
+    [
+      "direct-screlu-integrated-vs-v351-stc",
+      6813023000000
+    ],
+    [
+      "direct-screlu-integrated-vs-v351-ltc",
+      6813024000000
+    ],
+    [
+      "direct-screlu-kirin-second-rank-vs-corrected-stc",
+      6813032000000
+    ]
+  ],
+  "avoid": "direct-screlu-corrected-vs-gen3-nodes20000",
+  "selection": "From each of three previously completed 200-pair lishogi sets, use the random opening only. Select all starts where no move in the prefix passed through the mover's initial lion square, pawn square or pawn destination (7j, 7i, 7h as Black; 6c, 6d, 6e as White). Check for duplicate seeds and move sequences and for overlap with the discovery starts. Require both possible first moves to be legal. Do not select on outcome or static score.",
+  "engine": "e057548780ba86738fd1c25bcd67ab24b49b7430",
+  "sha256": "7c96519496e3dcb0e87c269a28eed76d7557aac361a9f237085c9eae6373f24d",
+  "limit": 4096,
+  "rules": "lishogi",
+  "hash_mb": 32,
+  "nodes": 20000,
+  "root_nodes": [
+    20000,
+    200000
+  ],
+  "threads": 1,
+  "networks": {
+    "C": "d7a1edb63e8acab062eb24cc52fb137a610ffc8a94243c7a75f42c89e13f5451",
+    "U": "d45c5cb256bf20f9aa9c5357154eed5296e88c820f2f96edd00423cfdb505264",
+    "G": "415020879b9086772acb168397dfa406a1432350c151f87b635b3f271153d1a9",
+    "T": "a7ad19ecd8f4d0d2798c2719ae0ce80e8574e082960f8275c0b0e02946d81273",
+    "O": "11b61aa3a833795f924844be464b80aa26ac35296f5f440174ccda53aa3a7f5c"
+  },
+  "root": "Record the first move from an empty history with 32 MiB for C, U, G, T (only unpromoted pawn and go-between adjustment) and O (all other adjustments). Report selection rates. A 32 MiB table is also used in the continuations. Match the number of nodes, not the depth.",
+  "primary": "Mean score change for the side to move after replacing G's 20k move with the pawn push. Continue with G for this side, against C. If G chose the push, difference zero by design and no continuation is needed. Use independent histories for all restarts. Other summaries are secondary.",
+  "order": [
+    "GC",
+    "CC"
+  ],
+  "other": "Replay the same two moves followed by C for the mover against C. Use the same starting positions, no history from the first search. Give the primary effect separately on the subset in which C chose the push at 200k. Also compare captures by the original mover's lion, whether it has moved, and whether it has been taken by the end of the first 100 plies including the opening; if the game ends sooner use the observed events only. A lion may jump over a friendly piece; a move does not prove that its presence was blocking a path.",
+  "uncertainty": "Average per-opening paired differences in win score, 1/0.5/0, push minus G's choice. Use only complete pairs for the estimate. Include unchanged starts with exact zero. For 4096-ply cutoffs give worst and best bounds on all openings. Individual normal 95% intervals with sample standard errors over independent openings; no correction for the choice of move or other comparisons. Use all changed starts for events to ply 100 (unchanged would give differences of zero). No change to phase, stopping rule or sample based on outcomes."
+}

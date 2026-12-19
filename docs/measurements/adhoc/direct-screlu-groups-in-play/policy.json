@@ -1,0 +1,265 @@
+{
+  "rules": "lishogi",
+  "runner": "3.4.0",
+  "runner_sha256": "84647d24cf215c67d4213d7be47c5191b48c8b568d056c7d1cdfd9696cc8effb",
+  "commit": "e057548780ba86738fd1c25bcd67ab24b49b7430",
+  "binary": "7c96519496e3dcb0e87c269a28eed76d7557aac361a9f237085c9eae6373f24d",
+  "max_ply": 4096,
+  "threads": 1,
+  "nodes": 20000,
+  "openings": 200,
+  "hash_mb": 256,
+  "created_utc": "2026-12-16 11:14:28 UTC",
+  "seed": 6813220000000,
+  "tuning": "6ab70613af14b19616b0e7e33afb71d9fc096f1b0a2898dc9e7bcf16cdd2c7e7",
+  "converted_sha256": {
+    "c": "d7a1edb63e8acab062eb24cc52fb137a610ffc8a94243c7a75f42c89e13f5451",
+    "g": "415020879b9086772acb168397dfa406a1432350c151f87b635b3f271153d1a9",
+    "j": "3d456c9a5cf227c9d3fcb26472e96f2994c0656fa3e7e3f6c1f588ad6514e679"
+  },
+  "groups": [
+    "late move reductions",
+    "pruning and root",
+    "history and corrections",
+    "quiescence"
+  ],
+  "new_runs": [
+    "mpc00",
+    "mpg00",
+    "mpc15",
+    "mpg15",
+    "mpc01",
+    "mpg01",
+    "mpc14",
+    "mpg14",
+    "mpc08",
+    "mpg08",
+    "mpc07",
+    "mpg07",
+    "mpc02",
+    "mpg02",
+    "mpc13",
+    "mpg13",
+    "mpc04",
+    "mpg04",
+    "mpc11",
+    "mpg11",
+    "mpc03",
+    "mpg03",
+    "mpc12",
+    "mpg12",
+    "mpc05",
+    "mpg05",
+    "mpc10",
+    "mpg10",
+    "mpc06",
+    "mpg06",
+    "mpc09",
+    "mpg09"
+  ],
+  "labels": {
+    "mpc00": [
+      "c",
+      "j"
+    ],
+    "mpg00": [
+      "g",
+      "j"
+    ],
+    "mpc15": [
+      "c",
+      "j"
+    ],
+    "mpg15": [
+      "g",
+      "j"
+    ],
+    "mpc01": [
+      "c",
+      "j"
+    ],
+    "mpg01": [
+      "g",
+      "j"
+    ],
+    "mpc14": [
+      "c",
+      "j"
+    ],
+    "mpg14": [
+      "g",
+      "j"
+    ],
+    "mpc08": [
+      "c",
+      "j"
+    ],
+    "mpg08": [
+      "g",
+      "j"
+    ],
+    "mpc07": [
+      "c",
+      "j"
+    ],
+    "mpg07": [
+      "g",
+      "j"
+    ],
+    "mpc02": [
+      "c",
+      "j"
+    ],
+    "mpg02": [
+      "g",
+      "j"
+    ],
+    "mpc13": [
+      "c",
+      "j"
+    ],
+    "mpg13": [
+      "g",
+      "j"
+    ],
+    "mpc04": [
+      "c",
+      "j"
+    ],
+    "mpg04": [
+      "g",
+      "j"
+    ],
+    "mpc11": [
+      "c",
+      "j"
+    ],
+    "mpg11": [
+      "g",
+      "j"
+    ],
+    "mpc03": [
+      "c",
+      "j"
+    ],
+    "mpg03": [
+      "g",
+      "j"
+    ],
+    "mpc12": [
+      "c",
+      "j"
+    ],
+    "mpg12": [
+      "g",
+      "j"
+    ],
+    "mpc05": [
+      "c",
+      "j"
+    ],
+    "mpg05": [
+      "g",
+      "j"
+    ],
+    "mpc10": [
+      "c",
+      "j"
+    ],
+    "mpg10": [
+      "g",
+      "j"
+    ],
+    "mpc06": [
+      "c",
+      "j"
+    ],
+    "mpg06": [
+      "g",
+      "j"
+    ],
+    "mpc09": [
+      "c",
+      "j"
+    ],
+    "mpg09": [
+      "g",
+      "j"
+    ]
+  },
+  "folders": {
+    "mpc00": "direct-screlu-groups-corrected-00-vs-30-v4-nodes20000",
+    "mpg00": "direct-screlu-groups-gen3-00-vs-30-v4-nodes20000",
+    "mpc15": "direct-screlu-groups-corrected-15-vs-30-v4-nodes20000",
+    "mpg15": "direct-screlu-groups-gen3-15-vs-30-v4-nodes20000",
+    "mpc01": "direct-screlu-groups-corrected-01-vs-30-v4-nodes20000",
+    "mpg01": "direct-screlu-groups-gen3-01-vs-30-v4-nodes20000",
+    "mpc14": "direct-screlu-groups-corrected-14-vs-30-v4-nodes20000",
+    "mpg14": "direct-screlu-groups-gen3-14-vs-30-v4-nodes20000",
+    "mpc08": "direct-screlu-groups-corrected-08-vs-30-v4-nodes20000",
+    "mpg08": "direct-screlu-groups-gen3-08-vs-30-v4-nodes20000",
+    "mpc07": "direct-screlu-groups-corrected-07-vs-30-v4-nodes20000",
+    "mpg07": "direct-screlu-groups-gen3-07-vs-30-v4-nodes20000",
+    "mpc02": "direct-screlu-groups-corrected-02-vs-30-v4-nodes20000",
+    "mpg02": "direct-screlu-groups-gen3-02-vs-30-v4-nodes20000",
+    "mpc13": "direct-screlu-groups-corrected-13-vs-30-v4-nodes20000",
+    "mpg13": "direct-screlu-groups-gen3-13-vs-30-v4-nodes20000",
+    "mpc04": "direct-screlu-groups-corrected-04-vs-30-v4-nodes20000",
+    "mpg04": "direct-screlu-groups-gen3-04-vs-30-v4-nodes20000",
+    "mpc11": "direct-screlu-groups-corrected-11-vs-30-v4-nodes20000",
+    "mpg11": "direct-screlu-groups-gen3-11-vs-30-v4-nodes20000",
+    "mpc03": "direct-screlu-groups-corrected-03-vs-30-v4-nodes20000",
+    "mpg03": "direct-screlu-groups-gen3-03-vs-30-v4-nodes20000",
+    "mpc12": "direct-screlu-groups-corrected-12-vs-30-v4-nodes20000",
+    "mpg12": "direct-screlu-groups-gen3-12-vs-30-v4-nodes20000",
+    "mpc05": "direct-screlu-groups-corrected-05-vs-30-v4-nodes20000",
+    "mpg05": "direct-screlu-groups-gen3-05-vs-30-v4-nodes20000",
+    "mpc10": "direct-screlu-groups-corrected-10-vs-30-v4-nodes20000",
+    "mpg10": "direct-screlu-groups-gen3-10-vs-30-v4-nodes20000",
+    "mpc06": "direct-screlu-groups-corrected-06-vs-30-v4-nodes20000",
+    "mpg06": "direct-screlu-groups-gen3-06-vs-30-v4-nodes20000",
+    "mpc09": "direct-screlu-groups-corrected-09-vs-30-v4-nodes20000",
+    "mpg09": "direct-screlu-groups-gen3-09-vs-30-v4-nodes20000"
+  },
+  "mask": {
+    "mpc00": 0,
+    "mpg00": 0,
+    "mpc15": 15,
+    "mpg15": 15,
+    "mpc01": 1,
+    "mpg01": 1,
+    "mpc14": 14,
+    "mpg14": 14,
+    "mpc08": 8,
+    "mpg08": 8,
+    "mpc07": 7,
+    "mpg07": 7,
+    "mpc02": 2,
+    "mpg02": 2,
+    "mpc13": 13,
+    "mpg13": 13,
+    "mpc04": 4,
+    "mpg04": 4,
+    "mpc11": 11,
+    "mpg11": 11,
+    "mpc03": 3,
+    "mpg03": 3,
+    "mpc12": 12,
+    "mpg12": 12,
+    "mpc05": 5,
+    "mpg05": 5,
+    "mpc10": 10,
+    "mpg10": 10,
+    "mpc06": 6,
+    "mpg06": 6,
+    "mpc09": 9,
+    "mpg09": 9
+  },
+  "existing": "mpc00",
+  "sensitivity": {
+    "different_search": []
+  },
+  "purpose": "Decompose the score change with the 83 search parameters at 20k nodes and its dependence on the network, on fresh paired starts. C is corrected direct SCReLU and G is the third generation. All candidates face J with default search: the v4 network with the direct network's 30 teacher files. This matches the opponent across all 32 conditions. We selected the opponent to provide a distinct, competitive reference. These games do not select parameters for adoption.",
+  "primary": "Use the intersection of pairs with both games complete in every condition. Estimate the difference in all-four minus no-change scores C minus G and allocate it to the four groups by averaging increments over all 24 orders. Repeat for C and G separately. Use the sample standard deviation over paired starts and a normal approximation with a Bonferroni correction for all 15 intervals (three totals and 12 components). Report the range with each capped game's result free between 0 and 1 over all 200 pairs. Include observed mean depth, one-group-only and one-group-removed effects for interpretation. These latter comparisons are descriptive only. No extrapolation to clocked play, other opponents, or other networks.",
+  "performance": "Reserve compute.slice. Change core allocations or parallelism between runs as resources free up. Never change rules, openings, termination or search limits. Record actual concurrency and identity per run. No time or throughput claim. Keep all 200 pairs. Count cutoffs, stop on a protocol error, time loss or illegal move."
+}

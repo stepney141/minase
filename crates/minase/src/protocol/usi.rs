@@ -2304,6 +2304,17 @@ fn diagnostic_evaluation(
             lines.push("note evaluation = clamp((dense + psqt) / fv-scale, -28999, 28999) with division truncated toward zero; psqt = (sum of square contributions + lion) / 2 truncated toward zero".to_owned());
             Ok(lines)
         }
+        nnue::Network::Direct(net) => {
+            let d = net.breakdown(&net.refresh(position), position.side_to_move());
+            Ok(vec![
+                format!("evaluation {}", d.value),
+                "structure Direct".to_owned(),
+                "feature-set A".to_owned(),
+                format!("linear {}", d.linear),
+                format!("nonlinear {}", d.nonlinear),
+                "note evaluation = clamp(linear + nonlinear, -28999, 28999)".to_owned(),
+            ])
+        }
         nnue::Network::Simple(net) => {
             let d = net.breakdown(position).map_err(|error| error.to_string())?;
             Ok(vec![format!("evaluation {}", d.value), "structure Simple".to_owned(), "feature-set HalfKPVm".to_owned(), format!("dense {}", d.out), format!("fv-scale {}", d.fv_scale), "note evaluation = clamp(dense / fv-scale, -28999, 28999) with division truncated toward zero".to_owned()])
@@ -4930,6 +4941,27 @@ mod tests {
         }
     }
 
+    /// 直接出力の内訳は制限前の2項をセンチポーンで示す。
+    #[test]
+    fn direct_evaluation_displays_both_terms_in_centipawns() {
+        let network = nnue::Network::Direct(nnue::test_util::fixed_direct());
+        let position = Position::initial();
+        let lines = diagnostic_evaluation(&position, &network).unwrap();
+        assert_eq!(&lines[1..3], &["structure Direct", "feature-set A"]);
+        let term = |i: usize, name| lines[i].strip_prefix(name).unwrap().parse::<i64>().unwrap();
+        let total = term(3, "linear ") + term(4, "nonlinear ");
+        assert_eq!(term(0, "evaluation "), total.clamp(-28_999, 28_999));
+        assert_eq!(
+            term(0, "evaluation "),
+            i64::from(network.evaluate(&position).unwrap())
+        );
+        assert_eq!(
+            lines[5],
+            "note evaluation = clamp(linear + nonlinear, -28999, 28999)"
+        );
+        assert_eq!(lines.len(), 6);
+    }
+
     /// [`UsiProtocol::handle_diagnostic`]の契約: 評価の内訳は整数演算と全計算に一致する。
     #[test]
     fn diagnostic_evaluation_obeys_structure_order_and_integer_arithmetic() {
@@ -5018,6 +5050,7 @@ mod tests {
                         );
                         assert_eq!(lines.len(), 21);
                     }
+                    Network::Direct(_) => unreachable!("this test uses the two tatara fixtures"),
                     Network::Simple(_) => {
                         assert_eq!(lines[1], "structure Simple");
                         assert_eq!(lines[2], "feature-set HalfKPVm");

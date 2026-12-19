@@ -1,0 +1,344 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>探索係数と評価関数別の対局結果 ｜ minase</title><style>:root{--ink:#162f38;--jade:#00665b;--muted:#425d64;--hair:#c9d6d1;--warm:#9c421d;--soft:#e6efeb;--sheet:#fbfaf6;--mono:'UDEV Gothic NF','Iosevka',Consolas,monospace;--min:'Source Han Serif JP','Noto Serif CJK JP','Yu Mincho',serif;scroll-padding-top:26px}
+*{box-sizing:border-box}
+body{margin:0;background:var(--sheet);color:var(--ink);font:16px/1.98 'Noto Sans CJK JP','Yu Gothic','Meiryo',sans-serif;font-feature-settings:'palt' 0;overflow-wrap:anywhere}
+a{color:var(--jade);text-decoration-color:#6caaa0;text-underline-offset:.27em}
+a:hover{color:var(--warm);text-decoration-color:currentColor}
+:is(a,button,input,select,[tabindex]):focus-visible{outline:3px solid #b45218;outline-offset:2px}
+:target{scroll-margin-top:8px}button,select,input{font:inherit;color:inherit;background:inherit;border:1px solid var(--hair);border-radius:2px;padding:.32em .55em;min-width:0}
+header,main,footer{max-width:1090px;margin:auto;padding:0 30px}
+header{margin-top:18px;margin-bottom:20px;display:flex;align-items:baseline;justify-content:space-between;gap:8px;border-bottom:1px solid var(--hair)}
+header strong{font:600 20px var(--min)}
+h1,h2{font-family:var(--min);font-weight:600;text-wrap:balance;line-height:1.48}
+h1{font-size:clamp(23px,3.1vw,34px);margin:1.15em 0 .55em}
+h2{font-size:clamp(19px,2.6vw,25px);margin:0 0 .6em}
+p{margin:0 0 .95em}section{border-top:1px solid var(--hair);padding:24px 0 18px}
+.lead{max-width:56em}.hint,small{color:var(--muted);font-size:.91em}
+fieldset{border:0;min-width:0;margin:0;padding:0}
+legend{font-weight:600;padding:0}
+.switches{display:grid;grid-template-columns:1fr 1fr;column-gap:1.7em;margin:.55em 0 .95em}
+label{display:flex;line-height:1.7;align-items:center;gap:.64em;padding:.64em .5em;border-bottom:1px solid var(--hair);cursor:pointer}
+label:has(input:checked){background:var(--soft);color:#035044}
+label small{margin-left:auto;white-space:nowrap}
+input{accent-color:var(--jade);width:19px;height:19px;flex-shrink:0;cursor:pointer}
+button{cursor:pointer;line-height:1.5;border-color:#71928d;background:#fff;padding:.33em .8em}
+button:hover,button[aria-pressed=true]{color:white;background:var(--jade);border-color:var(--jade)}
+.actions{display:flex;flex-wrap:wrap;gap:8px;align-items:baseline;margin-bottom:1.25rem}
+#count{font-weight:600;color:var(--jade);margin-left:auto}
+.changed{background:#fff;border-left:3px solid var(--jade);padding:16px 18px 4px;margin-bottom:13px}
+.changed p{margin-bottom:.68em}
+table{width:100%;text-align:right;font-variant-numeric:tabular-nums;border-collapse:collapse;margin:0 0 1em}
+th,td{border-bottom:1px solid var(--hair);padding:.52em .6em}
+th{text-align:left;font-weight:500}thead th{text-align:right;color:var(--muted);font-size:.87em;vertical-align:bottom}
+thead th:first-child{text-align:left}
+b{font-weight:600}.up{color:var(--jade)}.down{color:var(--warm)}
+.plot{--step:25%;--off:0%;font-variant-numeric:tabular-nums;margin:0 0 14px;border-bottom:1px solid var(--hair)}
+.strip{display:grid;align-items:center;grid-template-columns: 14.5em minmax(110px,1fr) 15em;gap:16px;min-height:3.5em;padding:.48em 0;border-top:1px solid var(--hair)}
+.sky{display:flex;justify-content:space-between;font-family:var(--mono);font-size:.82rem;color:var(--muted)}
+.axis{display:grid;width:100%;background:linear-gradient(90deg,transparent calc(50% - .7px),#61757c calc(50% - .7px) calc(50% + .7px),transparent calc(50% + .7px)),linear-gradient(90deg,#d6e4df 1px,transparent 1px) left/25% 100%;box-shadow:inset -1px 0 #d6e4df;position:relative;align-items:center;height:2.6em}
+.axis i,.axis span{position:absolute;display:block;background:currentColor}
+.axis i{left:var(--from);width:var(--width);height:3px}
+.axis span{left:var(--dot);width:11px;height:11px;transform:translateX(-50%);border-radius:50%}
+.result{text-align:right}.result b{margin-right:.4em}
+.strip:last-child{font-weight:600;border-top:1px solid #8ea7a1}
+footer{padding-top:22px;padding-bottom:65px;border-top:1px solid var(--hair)}
+a{word-break:normal}
+@media(max-width:850px){
+.strip{grid-template-columns:1fr 1fr;gap:3px}
+.strip .axis,.strip .sky{grid-row:2;grid-column:1/-1}
+.axis{height:1.6em}
+.toggleLabel{display:none}
+header,main,footer{padding-left:18px;padding-right:18px}
+.switches{grid-template-columns:1fr}
+}
+@media(max-width:580px){
+body{font-size:15px;line-height:1.8}header,main,footer{padding-left:13px;padding-right:13px}
+header strong{font-size:18px}
+label{gap:.5em;padding:.54em .27em}
+button{font-size:14px;padding:.4em .54em}#count{font-size:14px}
+th,td{padding:.5em .2em;font-size:14px;line-height:1.68}
+tr>*:not(:first-child){min-width:4.55em}
+.changed{padding:11px 8px 3px}
+.strip{grid-template-columns:auto 1fr;gap:4px 0}
+.strip .name{grid-column:1/-1}
+.strip .result{grid-column:1/-1;grid-row:2;text-align:left}
+.strip .axis,.strip .sky{grid-row:3}.strip.key .result{display:none}
+h1{margin-top:16px}section{padding-top:19px}
+}
+@media(max-width:389px){th,td{font-size:13px;padding:.5em .12em}#count{width:100%}header{flex-wrap:wrap}}
+#targets h3{margin-top:1.35rem;line-height:1.55;font-size:1.09em}
+#switch-pairs{border-top:2px solid var(--ink);border-bottom:1px solid var(--hair);padding-bottom:1em;margin-top:1.8em}
+#switch-pairs label{display:flex;gap:.65rem;align-items:center;flex-wrap:wrap}#switch-which{max-width:100%;background:white}#switch-scores{padding:0;margin:1em 0;font-variant-numeric:tabular-nums}
+#switch-scores li{display:flex;align-items:center;gap:.5em;line-height:1.65;border-bottom:1px solid var(--hair);padding:.5em 0}
+#switch-scores span{padding:0 .28em;font-weight:600;color:#fff;background:var(--jade)}#switch-scores li+li span{background:var(--warm)}
+#switch-scores b{margin-left:auto;white-space:nowrap}
+#switch-bar{display:flex;height:19px}
+#switch-bar i:first-child,#switch-counts span:first-child i{background:var(--jade)}
+#switch-bar i:nth-child(2),#switch-counts span:nth-child(2) i{background:#b7c8c9}
+#switch-bar i:last-child,#switch-counts span:last-child i{background:var(--warm)}
+#switch-counts{display:flex;flex-wrap:wrap;justify-content:space-between;gap:.5em 1em;margin:.5em 0;font-size:.93em}
+#switch-counts i{display:inline-block;margin-right:.4em;width:.7em;height:.7em}
+#switch-tests td{white-space:nowrap}#switch-tests th{text-wrap:balance}#switch-tests thead th:last-child{word-break:keep-all;overflow-wrap:normal}#switch-tests th:first-child{line-height:1.48}
+@media(max-width:460px){
+#switch-counts{font-size:.84em;gap:.25em}#switch-scores li{font-size:.91em}#switch-tests th:first-child{overflow-wrap:anywhere}#switch-tests thead th:last-child{font-size:.94em}#switch-tests th:nth-child(2){white-space:nowrap}
+#switch-tests td{white-space:normal;font-size:13px}#switch-tests th{font-size:13px}#switch-tests td:nth-child(2){white-space:nowrap}
+}
+#switch-steps{margin-top:1.6em}#step-matrix th{text-wrap:balance}
+#step-matrix tbody td{font-variant-numeric:tabular-nums;white-space:nowrap}#step-matrix th+th{white-space:nowrap}
+#step-matrix th span{display:inline-block}
+@media(max-width:460px){#step-matrix td,#step-matrix th{font-size:.9rem}#step-matrix th span{display:block}}
+@media(max-width:359px){#step-matrix td,#step-matrix th{font-size:.8rem;padding-inline:2px}}
+#order-and-correction table{table-layout:fixed}
+#order-and-correction tr>*{text-align:center;vertical-align:middle}
+#order-and-correction tr>*:first-child{text-align:left;width:29%}
+#order-and-correction td small{display:block;color:var(--muted);font-size:.81em}
+#order-and-correction svg{display:block;width:100%;max-width:170px;margin:.22em auto 0}
+#order-and-correction tbody tr:nth-child(4){border-top:2px solid #72908c}
+#order-and-correction .hc-note{font-size:.9em}
+@media(max-width:430px){#order-and-correction tr>*:first-child{width:27%}#order-and-correction td small{font-size:11px;letter-spacing:-.02em}#order-and-correction svg{margin:0 auto;height:16px}}
+#order-and-correction th span,#order-and-correction p span{display:inline-block;white-space:nowrap}
+#weight-transfer{margin-top:48px}
+#weight-transfer details{margin-top:15px}
+#weight-transfer summary{cursor:pointer;color:var(--jade);font-weight:bold}
+.ew-controls,.ew-controls label{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.ew-controls{border-block:1px solid var(--hair);justify-content:space-between;background:var(--soft);padding:8px 16px}
+.ew-controls label{border:none;padding:0;font-size:15px}
+.ew-controls select{padding:.42em .6em;background:#fff;max-width:100%}
+.ew-row{display:grid;grid-template-columns:1.5fr 1fr minmax(160px,2.4fr) 1.24fr;gap:17px;align-items:center;border-bottom:1px solid var(--hair);font-variant-numeric:tabular-nums;line-height:1.65;padding:0 3px}
+.ew-row b{font:600 19px/1.4 var(--mono)}
+.ew-row>div:not(.ew-line){padding:14px 0}
+.ew-row small,.ew-row>div>span{display:block;font-size:13px}
+.ew-row small,.ew-key{color:var(--muted)}
+.ew-key>span{grid-column:span 2}
+.ew-key>div,.ew-both>span{display:flex;justify-content:space-between}
+.ew-key{font-size:13px}
+.ew-row>.ew-both>span{display:flex;align-items:center;gap:4px;white-space:nowrap}
+.ew-both b{font-size:15px}
+.ew-line{height:100%;position:relative;background:linear-gradient(to right,transparent calc(50% - .5px),#68837d calc(50% - .5px),#68837d calc(50% + .5px),transparent calc(50% + .5px))}
+.ew-line i,.ew-line u{display:block;position:absolute;top:50%}
+.ew-line i{height:3px;background:var(--jade);min-width:2px;transform:translateY(-50%)}
+.ew-line u{width:13px;height:13px;background:var(--warm);border-radius:50%;border:2px solid var(--sheet);transform:translate(-50%,-50%)}
+.ew-value{text-align:right}
+.ew-value b{color:var(--warm);font-size:22px}
+@media(max-width:860px){
+ .ew-row{grid-template-columns:1fr 1fr;gap:0 16px}
+ .ew-row>div.ew-line,.ew-key>div{grid-column:1/-1;grid-row:auto}
+ .ew-row>div.ew-line{height:26px;margin:0 6px 10px;grid-row:3}
+ .ew-row>.ew-value{grid-column:2;grid-row:1}
+ .ew-row>div.ew-both{grid-column:1/-1;padding:0 0 8px;display:flex;justify-content:space-between}
+ .ew-controls label{width:100%;justify-content:space-between}
+ .ew-row.ew-key>div{padding:.15em .5em}
+ .ew-value span{font-size:12px}
+}
+@media(max-width:475px){.ew-controls{padding:10px}.ew-controls label{display:grid;grid-template-columns:1fr;gap:2px}}
+
+#allocation label{flex-wrap:wrap}#clocks{max-width:100%;min-width:0}#allocation td:last-child{font-weight:650}
+</style></head>
+<body><header><strong>minase　中将棋</strong><a href="report.html#results-3">調査報告に戻る</a></header>
+<main>
+<h1>探索係数を替えると、どの重みで得点が伸びるか</h1>
+<p class="lead">第3世代用の係数のうち、選んだ項目だけをv2.6.0の値に戻したときの対局成績です。旧型の補正版と第3世代が、それぞれ同じ相手にどれだけ勝てたかを比較します。</p>
+<section aria-label="係数を選ぶ">
+<fieldset><legend>旧係数を使う項目</legend><div class="switches"><label><input type="checkbox" value="1"><span>探索順の遅い手を浅く読む処理</span><small>27項目</small></label><label><input type="checkbox" value="2"><span>枝刈りと探索開始局面での処理</span><small>30項目</small></label><label><input type="checkbox" value="4"><span>手の並べ替えと評価値の補正</span><small>23項目</small></label><label><input type="checkbox" value="8"><span>静止探索</span><small>3項目</small></label></div></fieldset>
+<div class="actions"><button type="button" id="zero">すべて第3世代用</button><button type="button" id="all">すべて旧係数</button><output id="count"></output></div>
+<div class="changed" aria-live="polite">
+<table><thead><tr><th>評価関数</th><th>全項目が<br>第3世代用</th><th>選択した<br>条件</th><th>変化<br>ポイント</th></tr></thead><tbody id="score"></tbody></table>
+<p id="reading"></p>
+</div>
+<p class="hint">数字を選ぶと対局記録を開けます。全32条件で打ち切りがない187通りの開始手順だけを集計しました。各記録にある条件ごとの得点率とは、使った対局数が異なる場合があります。</p>
+<p>相手には、旧型と同じ教師ファイル30本を使い、第3世代と同じ構造と標準レシピv4で学んだ重みを使いました。相手の係数は第3世代用に固定しました。どちらも1手2万ノードで、同じ開始手順から先後を替えて2局ずつ指しました。</p>
+<p>この比較では、83項目を入れ替えた16通りをすべて実際に対局させました。得点率は勝ちを1点、引き分けを0.5点、負けを0点とした平均です。差を100倍し、パーセントポイントで示しています。選んだ2者同士の直接対局の得点率は、この表からは分かりません。</p>
+</section>
+<section>
+<h2>得点率の変化を4群に分ける</h2>
+<p>ある群だけを最初に替えた場合と、ほかの3群を替えた後で最後にその群を替えた場合では、効果が異なることがあります。4群を替える24通りの順序について、各群の変更前後の得点率の差を平均しました。</p>
+<div class="actions" id="series" role="group" aria-label="表示を選ぶ"><button id="c">補正版</button><button id="g">第3世代</button><button id="gap">補正版と第3世代の差</button></div>
+<p class="hint" id="desc"></p>
+<div id="plot" class="plot" aria-live="polite"></div>
+<p class="hint">点は各群の寄与、横線は15個の値についてボンフェローニ法で調整した同時95%信頼区間です。合計は83項目を一度に替えたときの変化です。丸めのため各行の表示値の和とは一致しないことがあります。</p>
+<h2>最初に替える場合と最後に替える場合</h2>
+<p>表の「最初」と「最後」は、24通りのうち両端の例です。上の図の平均は途中で替えた場合も含みます。個別の順序や組み合わせの優劣は判定していません。</p>
+<table><thead><tr><th>群</th><th>最初</th><th>最後</th><th>全順序の<br>平均</th></tr></thead><tbody id="ends"></tbody></table>
+</section>
+<section id="targets">
+<h2>調整に使った重みと、係数を流用した重み</h2>
+<p>対局の得点率が上がるように同時摂動確率近似法（SPSA）で調整したとき、旧系列ではv2.6.0と同じ重みを、第3世代では今回と同じ第3世代の重みを使いました。旧型の補正版は別の初期値から学び、駒位置表も補正しています。</p>
+<p>補正版に使った旧係数は、v2.6.0から採った83項目です。補正版専用に係数を調整し直すとどこまで強くなるかは、この比較では分かりません。</p>
+<p>v2.6.0の重みを加え、6条件すべてで打ち切りがない199手順を選びました。各欄は同じ相手と1手2万ノードで指したときの得点率です。相手は旧系列と同じ教師30本を第3世代の構造と標準レシピv4で学んだ重みで、探索係数は第3世代用に固定しました。</p>
+<table id="switch-rates"><thead><tr><th>評価関数</th><th>第3世代用</th><th>旧係数</th><th>変化<br>ポイント</th></tr></thead><tbody><tr><th>v2.6.0</th><td><a href="../../../measurements/adhoc/direct-screlu-v260-groups-00-vs-30-v4-nodes20000.md">48.62%</a></td><td><a href="../../../measurements/adhoc/direct-screlu-v260-groups-15-vs-30-v4-nodes20000.md">50.13%</a></td><td>+1.51</td></tr><tr><th>補正版</th><td><a href="../../../measurements/adhoc/direct-screlu-groups-corrected-00-vs-30-v4-nodes20000.md">67.21%</a></td><td><a href="../../../measurements/adhoc/direct-screlu-groups-corrected-15-vs-30-v4-nodes20000.md">70.48%</a></td><td>+3.27</td></tr><tr><th>第3世代</th><td><a href="../../../measurements/adhoc/direct-screlu-groups-gen3-00-vs-30-v4-nodes20000.md">46.36%</a></td><td><a href="../../../measurements/adhoc/direct-screlu-groups-gen3-15-vs-30-v4-nodes20000.md">38.94%</a></td><td>−7.41</td></tr></tbody></table>
+<h3>係数の変更で得点率が何ポイント変わったか</h3>
+<p>変化は、旧係数を使ったときの得点率から第3世代用を使ったときの得点率を引いた値です。表の2、3行目では、この変化を重みの間で比べます。</p>
+<table id="switch-tests"><thead><tr><th>比較</th><th>推定値</th><th>同時95%信頼区間</th></tr></thead><tbody></tbody></table>
+<div id="switch-pairs">
+<h3>同じ開始手順で比べる</h3>
+<label for="switch-which">比較を選ぶ<select id="switch-which"></select></label>
+<p class="hint">同じ相手と先後を替えて2局ずつ指し、各手順での得点を比べます。選んだ2者の直接対局ではありません。</p>
+<div aria-live="polite">
+<ol id="switch-scores"></ol>
+<p id="switch-value"></p>
+<div id="switch-bar" aria-hidden="true"></div>
+<div id="switch-counts"></div>
+<div id="switch-steps" hidden>
+<h3>どちらを先に替えるか</h3>
+<p id="step-start"></p>
+<table id="step-matrix"><thead><tr><th>変更の順序</th><th>1回目の差</th><th>2回目の差</th></tr></thead><tbody></tbody></table>
+<p class="hint">各行の差を足すと全体の差になります。差は丸める前の得点率から求めています。どちらの要因に何ポイントを割り当てるかは、替える順序で変わります。</p>
+</div>
+</div>
+</div>
+<p class="hint">係数の変更に関する表では<a href="../../../measurements/adhoc/direct-screlu-tuning-transfer.md">3つの比較</a>に同時95%信頼区間を付けました。選択した2条件の差には、個別の95%信頼区間を使っています。単位はパーセントポイントです。</p>
+</section>
+<section id="heads"><h2>調整時の重みを直接対局させる</h2><p>この表は、共通の相手との比較から離れ、表の左に書いた側が右の相手と直接指した場合の得点率を示します。旧系列はv2.6.0の重みを使っています。旧系列と補正版には旧係数、第3世代には第3世代用の係数を指定しました。</p><table><thead><tr><th>対局</th><th>2万ノード</th><th>8万ノード</th></tr></thead><tbody><tr><th scope="row">補正版 対 旧系列</th><td><a href="../../../measurements/adhoc/direct-screlu-tuned-corrected-vs-v260-nodes20000.md">70.33%</a></td><td><a href="../../../measurements/adhoc/direct-screlu-tuned-corrected-vs-v260-nodes80000.md">74.24%</a></td></tr><tr><th scope="row">旧系列 対 第3世代</th><td><a href="../../../measurements/adhoc/direct-screlu-tuned-v260-vs-v360-nodes20000.md">59.72%</a></td><td><a href="../../../measurements/adhoc/direct-screlu-tuned-v260-vs-v360-nodes80000.md">67.17%</a></td></tr><tr><th scope="row">補正版 対 第3世代</th><td><a href="../../../measurements/adhoc/direct-screlu-integrated-vs-v360-nodes20000.md">68.43%</a></td><td><a href="../../../measurements/adhoc/direct-screlu-integrated-vs-v360-nodes80000.md">72.10%</a></td></tr></tbody></table><p>この6条件に共通の198ペアを集計しました。補正版と第3世代の結果は、ほかの4条件を測る前に分かっていました。<a href="../../../measurements/adhoc/direct-screlu-tuned-networks.md">信頼区間と打ち切りの影響</a>も確認できます。</p></section><section id="paired-search"><h2>同じ重みを使って係数だけを替える</h2><p>各対戦で両者の重みをそろえ、片方だけ探索係数を替えました。補正版ではv2.6.0用から第3世代用へ、第3世代では逆にv2.6.0用へ替えました。</p><p>1手2万ノードの10対戦すべてで両局が終わった187ペアを集計しました。各欄には、変更した側の得点率、50%からの差、差の同時95%信頼区間を示します。差の単位はパーセントポイントです。正の値はその変更で勝ち越したことを表します。</p><table><thead><tr><th>替えた群</th><th>補正版<br>第3世代用へ</th><th>第3世代<br>旧係数へ</th></tr></thead><tbody><tr><th scope="row">遅い手を浅く読む処理</th><td><a href="../../../measurements/adhoc/direct-screlu-switch-lmr-on-corrected-nodes20000.md">45.72%</a><br><span>−4.28</span><br><small>−10.63〜+2.07</small></td><td><a href="../../../measurements/adhoc/direct-screlu-switch-lmr-on-gen3-nodes20000.md">47.46%</a><br><span>−2.54</span><br><small>−9.18〜+4.10</small></td></tr><tr><th scope="row">枝刈りと根の探索</th><td><a href="../../../measurements/adhoc/direct-screlu-switch-pruning-on-corrected-nodes20000.md">45.72%</a><br><span>−4.28</span><br><small>−11.52〜+2.96</small></td><td><a href="../../../measurements/adhoc/direct-screlu-switch-pruning-on-gen3-nodes20000.md">48.80%</a><br><span>−1.20</span><br><small>−8.07〜+5.66</small></td></tr><tr><th scope="row">手の並べ替えと評価補正</th><td><a href="../../../measurements/adhoc/direct-screlu-switch-history-on-corrected-nodes20000.md">46.66%</a><br><span>−3.34</span><br><small>−10.36〜+3.67</small></td><td><a href="../../../measurements/adhoc/direct-screlu-switch-history-on-gen3-nodes20000.md">41.71%</a><br><span>−8.29</span><br><small>−15.56〜−1.02</small></td></tr><tr><th scope="row">静止探索</th><td><a href="../../../measurements/adhoc/direct-screlu-switch-quiescence-on-corrected-nodes20000.md">49.06%</a><br><span>−0.94</span><br><small>−7.88〜+6.01</small></td><td><a href="../../../measurements/adhoc/direct-screlu-switch-quiescence-on-gen3-nodes20000.md">48.80%</a><br><span>−1.20</span><br><small>−7.96〜+5.55</small></td></tr><tr><th scope="row">全83項目</th><td><a href="../../../measurements/adhoc/direct-screlu-switch-all-on-corrected-nodes20000.md">40.64%</a><br><span>−9.36</span><br><small>−16.05〜−2.67</small></td><td><a href="../../../measurements/adhoc/direct-screlu-switch-all-on-gen3-nodes20000.md">35.43%</a><br><span>−14.57</span><br><small>−20.97〜−8.17</small></td></tr></tbody></table><p>1群だけを替えた8条件で、区間全体が0を下回ったのは第3世代で手の並べ替えと評価補正の23項目を替えた場合です。83項目すべてを替えると、両方で区間全体が0を下回りました。</p><p>得点率を選ぶと、その対戦だけで集計した成績を確認できます。例えば補正版で83項目を替えた場合、全対戦に共通する187ペアでは40.64%、この対戦で終局した199ペアでは41.46%でした。<a href="../../../measurements/adhoc/direct-screlu-head-to-head-parameters.md">開始手順と打ち切りの影響</a>も調べました。</p><p><a href="generation.html#same-direct-4">両者の係数を同時に替えた対局</a>では、補正版と第3世代の直接対決を比べられます。</p></section><section id="weight-transfer" aria-labelledby="ew-title">
+<h2 id="ew-title">駒位置表を補正すると、旧係数は有利になるか</h2>
+<p>同じ重みで探索係数83項目を第3世代用からv2.6.0の値に替えました。以下では、旧係数がどれだけ有利になるかを、駒位置表の補正前後で比べます。1手に2万ノードを読み、係数は調整し直していません。</p>
+<div class="ew-controls"><label>対戦相手<select id="ew-test"><option value="xa">同じ相手に固定</option><option value="vf">両者が同じ重み</option></select></label>
+<label>線が表す範囲<select id="ew-range"><option value="ci">同時95%信頼区間</option><option value="bounds">打ち切り局の影響</option></select></label></div>
+<div aria-live="polite" aria-atomic="true"><p id="ew-design"></p>
+<div id="ew-vis"></div>
+<p class="hint" id="ew-read"></p></div>
+<details><summary>重みに加えた補正と、比較の範囲</summary>
+<p>Uは補正前の旧型、Gは第3世代、CはUの序中盤の駒位置表を補正した重みです。Cでは、序中盤の表に加えた点数の影響が駒数の減少とともに小さくなります。UにCの補正量の3分の2を加えた重みをUF、Gに2分の1を加えた重みをGFと呼びます。UFとGFでは、残りの駒数にかかわらず同じ量を加えます。UFとGFの差には、補正量と評価関数の違いが含まれます。</p>
+<p>測定記録には、<a href="../../../measurements/adhoc/direct-screlu-adjustment-search.md">相手を固定した10条件</a>と、<a href="../../../measurements/adhoc/direct-screlu-transfer-within-network.md">両者が同じ重みを使う6条件</a>で、それぞれ共通する開始手順だけを用いた計算を示しています。対戦相手と得点率の基準が異なるため、2つの比較で求めた差を足しても、1つの変更による得点率の差にはなりません。</p></details></section><section id="order-and-correction"><h2>手の並べ替えと評価値の補正を分ける</h2><p><a href="#paired-search">手の並べ替えと評価補正の23項目</a>のうち、16項目は手を読む順序に、7項目は評価値の補正に関わります。補正版では旧係数から第3世代用に、第3世代では第3世代用から旧係数に替えました。候補の変更範囲は、手の並べ替えだけ、評価補正だけ、両方の3通りです。相手には候補と同じ重みと変更前の係数を使いました。</p><p>表の上3行は替えた側の得点率から50%を引いた差です。下3行では同じ相手と指し、各行の左に書いた条件の得点率から右の条件の得点率を引きました。6対戦とも最後まで指した193ペアを使い、<span>1手2万ノード</span>で比べました。</p><table><thead><tr><th>差の取り方</th><th>補正版<br>第3世代用へ</th><th>第3世代<br>旧係数へ</th></tr></thead><tbody><tr><th scope="row">並べ替え <span>− 50%</span></th><td><span><a href="../../../measurements/adhoc/direct-screlu-switch-ordering-on-corrected-nodes20000.md">+0.65</a></span><small>−6.65〜+7.95</small><svg viewBox="0 0 160 20" width="160" height="20" aria-hidden="true"><path d="M1 10H159 M80 1V19" stroke="#8ba29b"/><line x1="54.397" y1="10" x2="110.608" y2="10" stroke="#167366" stroke-width="3"/><circle cx="82.502" cy="10" r="4" fill="#903d1f"/></svg></td><td><span><a href="../../../measurements/adhoc/direct-screlu-switch-ordering-on-gen3-nodes20000.md">+0.26</a></span><small>−6.92〜+7.44</small><svg viewBox="0 0 160 20" width="160" height="20" aria-hidden="true"><path d="M1 10H159 M80 1V19" stroke="#8ba29b"/><line x1="53.358" y1="10" x2="108.644" y2="10" stroke="#167366" stroke-width="3"/><circle cx="81.001" cy="10" r="4" fill="#903d1f"/></svg></td></tr><tr><th scope="row">補正 <span>− 50%</span></th><td><span><a href="../../../measurements/adhoc/direct-screlu-switch-correction-on-corrected-nodes20000.md">−2.20</a></span><small>−9.53〜+5.12</small><svg viewBox="0 0 160 20" width="160" height="20" aria-hidden="true"><path d="M1 10H159 M80 1V19" stroke="#8ba29b"/><line x1="43.309" y1="10" x2="99.712" y2="10" stroke="#167366" stroke-width="3"/><circle cx="71.530" cy="10" r="4" fill="#903d1f"/></svg></td><td><span><a href="../../../measurements/adhoc/direct-screlu-switch-correction-on-gen3-nodes20000.md">−5.70</a></span><small>−12.91〜+1.52</small><svg viewBox="0 0 160 20" width="160" height="20" aria-hidden="true"><path d="M1 10H159 M80 1V19" stroke="#8ba29b"/><line x1="30.296" y1="10" x2="85.852" y2="10" stroke="#167366" stroke-width="3"/><circle cx="58.055" cy="10" r="4" fill="#903d1f"/></svg></td></tr><tr><th scope="row">両方 <span>− 50%</span></th><td><span><a href="../../../measurements/adhoc/direct-screlu-switch-history-on-corrected-nodes20000.md">−3.11</a></span><small>−10.28〜+4.06</small><svg viewBox="0 0 160 20" width="160" height="20" aria-hidden="true"><path d="M1 10H159 M80 1V19" stroke="#8ba29b"/><line x1="40.422" y1="10" x2="95.631" y2="10" stroke="#167366" stroke-width="3"/><circle cx="68.026" cy="10" r="4" fill="#903d1f"/></svg></td><td><span><a href="../../../measurements/adhoc/direct-screlu-switch-history-on-gen3-nodes20000.md">−8.16</a></span><small>−15.48〜−0.85</small><svg viewBox="0 0 160 20" width="160" height="20" aria-hidden="true"><path d="M1 10H159 M80 1V19" stroke="#8ba29b"/><line x1="20.402" y1="10" x2="76.728" y2="10" stroke="#167366" stroke-width="3"/><circle cx="48.584" cy="10" r="4" fill="#903d1f"/></svg></td></tr><tr><th scope="row">並べ替え <span>− 補正</span></th><td><span>+2.85</span><small>−8.19〜+13.89</small><svg viewBox="0 0 160 20" width="160" height="20" aria-hidden="true"><path d="M1 10H159 M80 1V19" stroke="#8ba29b"/><line x1="48.468" y1="10" x2="133.476" y2="10" stroke="#167366" stroke-width="3"/><circle cx="90.972" cy="10" r="4" fill="#903d1f"/></svg></td><td><span>+5.96</span><small>−4.14〜+16.06</small><svg viewBox="0 0 160 20" width="160" height="20" aria-hidden="true"><path d="M1 10H159 M80 1V19" stroke="#8ba29b"/><line x1="64.061" y1="10" x2="141.831" y2="10" stroke="#167366" stroke-width="3"/><circle cx="102.946" cy="10" r="4" fill="#903d1f"/></svg></td></tr><tr><th scope="row">並べ替え <span>− 両方</span></th><td><span>+3.76</span><small>−6.44〜+13.95</small><svg viewBox="0 0 160 20" width="160" height="20" aria-hidden="true"><path d="M1 10H159 M80 1V19" stroke="#8ba29b"/><line x1="55.206" y1="10" x2="133.707" y2="10" stroke="#167366" stroke-width="3"/><circle cx="94.476" cy="10" r="4" fill="#903d1f"/></svg></td><td><span>+8.42</span><small>−2.03〜+18.87</small><svg viewBox="0 0 160 20" width="160" height="20" aria-hidden="true"><path d="M1 10H159 M80 1V19" stroke="#8ba29b"/><line x1="72.184" y1="10" x2="152.649" y2="10" stroke="#167366" stroke-width="3"/><circle cx="112.417" cy="10" r="4" fill="#903d1f"/></svg></td></tr><tr><th scope="row">補正 <span>− 両方</span></th><td><span>+0.91</span><small>−9.15〜+10.97</small><svg viewBox="0 0 160 20" width="160" height="20" aria-hidden="true"><path d="M1 10H159 M80 1V19" stroke="#8ba29b"/><line x1="44.772" y1="10" x2="122.234" y2="10" stroke="#167366" stroke-width="3"/><circle cx="83.504" cy="10" r="4" fill="#903d1f"/></svg></td><td><span>+2.46</span><small>−8.48〜+13.41</small><svg viewBox="0 0 160 20" width="160" height="20" aria-hidden="true"><path d="M1 10H159 M80 1V19" stroke="#8ba29b"/><line x1="47.352" y1="10" x2="131.629" y2="10" stroke="#167366" stroke-width="3"/><circle cx="89.471" cy="10" r="4" fill="#903d1f"/></svg></td></tr></tbody></table><p class="hc-note">単位はパーセントポイントです。点は差を、横線は12比較の同時95%信頼区間を示します。中央は0で、横軸は−20から+20までです。前の表とは、共通ペアを選ぶ条件と同時に調べた比較の数が異なります。<a href="../../../measurements/adhoc/direct-screlu-ordering-and-correction.md">対局結果と計算方法</a></p></section><section id="halves"><h2>調整で値が動いた向きに着目するとどうなるか</h2><p>第3世代の調整では、毎回8ペアの対局結果を使いました。<a href="spsa.html#updates">毎回同じ順番の4ペアを選んで更新を計算し直す</a>と、83項目のうち21項目は、選び方70通りのすべてで元の調整と同じ向きに値が動きました。そこで、この21項目と残り62項目を別々に旧係数に戻して指しました。</p><p>係数を動かした幅を調整範囲に対する割合で比べると、中央値は21項目で23.00%、62項目で5.33%でした。方向のそろい方だけを変えた比較ではありません。</p><p>相手と1手2万ノードの条件は冒頭の比較と同じです。以下は8条件すべてで打ち切りがなかった199ペアを使った得点率です。</p><table><thead><tr><th>旧係数を使う範囲</th><th>補正版</th><th>第3世代</th></tr></thead><tbody><tr><th scope="row">全部が第3世代用</th><td><a href="../../../measurements/adhoc/direct-screlu-groups-corrected-00-vs-30-v4-nodes20000.md">66.96%</a></td><td><a href="../../../measurements/adhoc/direct-screlu-groups-gen3-00-vs-30-v4-nodes20000.md">46.36%</a></td></tr><tr><th scope="row">21項目だけ</th><td><a href="../../../measurements/adhoc/direct-screlu-spsa-corrected-21-vs-30-v4-nodes20000.md">62.81%</a></td><td><a href="../../../measurements/adhoc/direct-screlu-spsa-gen3-21-vs-30-v4-nodes20000.md">42.46%</a></td></tr><tr><th scope="row">残り62項目だけ</th><td><a href="../../../measurements/adhoc/direct-screlu-spsa-corrected-62-vs-30-v4-nodes20000.md">70.60%</a></td><td><a href="../../../measurements/adhoc/direct-screlu-spsa-gen3-62-vs-30-v4-nodes20000.md">43.84%</a></td></tr><tr><th scope="row">全83項目</th><td><a href="../../../measurements/adhoc/direct-screlu-groups-corrected-15-vs-30-v4-nodes20000.md">70.48%</a></td><td><a href="../../../measurements/adhoc/direct-screlu-groups-gen3-15-vs-30-v4-nodes20000.md">38.69%</a></td></tr></tbody></table><p>21項目だけを戻した場合の得点率から、62項目だけを戻した場合の得点率を引いた差をパーセントポイントで示します。最下段では、この差が評価関数でどれだけ変わるかを比べます。</p><table><thead><tr><th>評価関数</th><th>差</th><th>同時95%信頼区間</th></tr></thead><tbody><tr><th scope="row">補正版</th><td>−7.79</td><td>−15.34〜−0.24</td></tr><tr><th scope="row">第3世代</th><td>−1.38</td><td>−10.27〜+7.51</td></tr><tr><th scope="row">補正版と第3世代の差</th><td>−6.41</td><td>−18.38〜+5.56</td></tr></tbody></table><p>補正版で62項目だけを戻した場合と全83項目を戻した場合の差は、199ペアで+0.13ポイントです。第29ペアで前者は2敗、後者は2勝でした。別の条件で打ち切りがあったこのペアも含めると、全200ペアの差は−0.375ポイントです。</p><p class="hint">区間は<a href="../../../measurements/adhoc/direct-screlu-spsa-switches.md">事前に定めた7比較</a>全体で調整しました。2群は項目数も処理の内容も異なるため、各係数の重要度や、調整をやり直した場合の成績までは分かりません。</p></section>
+<section id="allocation">
+<h2>どの手数帯に時間を配るか</h2>
+<p>2回の調整では時間配分の係数も変わりました。旧系列を調整した対局は日本中将棋連盟の規則に準じた設定で10秒に1手100ミリ秒を加算し、第3世代では <code>lishogi</code> で8.7秒に1手87ミリ秒を加算しています。</p>
+<p>上の対局では、1手に読む局面数を固定しました。ここでは別に、補正版と旧係数を組み合わせた統合版が公開版v3.5.1と指した800局に記録した各手番の残り時間と手数を使います。各手番の残り時間を同じにして、探索開始時の目安を決める6項目を替えました。</p>
+<label for="clocks">使う時計<select id="clocks">
+<option value="lc">統合版　60秒＋200ミリ秒</option>
+<option value="lg">公開版　60秒＋200ミリ秒</option>
+<option value="sc">統合版　10秒＋100ミリ秒</option>
+<option value="sg">公開版　10秒＋100ミリ秒</option>
+</select></label>
+<p class="hint">各手数帯で1手に配る時間の目安を平均し、ミリ秒で示します。差は第3世代用から旧系列用を引いた値です。持ち時間の「＋」の後は1手ごとの加算時間を表します。</p>
+<table id="clock-values"><thead><tr><th>手数</th><th>旧系列用</th><th>第3世代用</th><th>差</th></tr></thead><tbody id="budget-body"></tbody></table>
+<p id="read-clock" aria-live="polite"></p>
+<p>ここで比べたのは、読む深さに応じて時間を調整する前の目安です。係数を替えて実際に対局したときの消費時間や勝敗までは推定していません。<a href="../../../measurements/adhoc/direct-screlu-spsa-clock-budgets.md">36万1,706手番の計算方法</a>を参照できます。</p>
+<p>探索中の時間配分を変える11項目は別に調べました。<a href="spsa.html">最善手の探索量と倍率</a>で、係数を替えても時間の目安が変わらない条件を試せます。</p>
+</section>
+</main>
+<footer><a href="../../../measurements/adhoc/direct-screlu-groups-in-play.md">32条件の測定と計算方法</a>　<a href="report.html#results-3">持ち時間付きの直接対局</a>　<a href="generation.html">世代別の比較</a></footer>
+<script type="application/json" id="inputs">{"names":["探索順の遅い手を浅く読む処理","枝刈りと探索開始局面での処理","手の並べ替えと評価値の補正","静止探索"],"sizes":[27,30,23,3],"graph":{"c":[[-0.022281639928698752,-0.06339941175576996,0.018836131898372455],[0.023618538324420676,-0.014993316523536044,0.0622303931723774],[0.031194295900178252,-0.0040417017481896265,0.06643029354854613],[0.0022281639928698744,-0.03660884637404913,0.04106517435978888],[0.034759358288770054,-0.05721139595750442,0.12673011253504451]],"g":[[-0.019496434937611405,-0.056922871730626746,0.017930001855403936],[-0.016377005347593582,-0.05441914446525016,0.021665133770062992],[-0.03843582887700535,-0.07813610598512861,0.0012644482311179178],[-0.009915329768270946,-0.052402005751087395,0.0325713462145455],[-0.08422459893048129,-0.18280770571355498,0.014358507852592406]],"gap":[[-0.0027852049910873423,-0.059649690488313624,0.05407928050613894],[0.03999554367201426,-0.0163238617871796,0.09631494913120811],[0.0696301247771836,0.01316173738358134,0.12609851217078585],[0.012143493761140819,-0.04078853282996825,0.06507552035224988],[0.11898395721925134,-0.01689598407372711,0.2548638985122298]]},"values":{"c":[[0.6697860962566845,"../../../measurements/adhoc/direct-screlu-groups-corrected-00-vs-30-v4-nodes20000.md"],[0.6283422459893048,"../../../measurements/adhoc/direct-screlu-groups-corrected-01-vs-30-v4-nodes20000.md"],[0.6911764705882353,"../../../measurements/adhoc/direct-screlu-groups-corrected-02-vs-30-v4-nodes20000.md"],[0.6550802139037433,"../../../measurements/adhoc/direct-screlu-groups-corrected-03-vs-30-v4-nodes20000.md"],[0.6831550802139037,"../../../measurements/adhoc/direct-screlu-groups-corrected-04-vs-30-v4-nodes20000.md"],[0.6951871657754011,"../../../measurements/adhoc/direct-screlu-groups-corrected-05-vs-30-v4-nodes20000.md"],[0.679144385026738,"../../../measurements/adhoc/direct-screlu-groups-corrected-06-vs-30-v4-nodes20000.md"],[0.6818181818181818,"../../../measurements/adhoc/direct-screlu-groups-corrected-07-vs-30-v4-nodes20000.md"],[0.6483957219251337,"../../../measurements/adhoc/direct-screlu-groups-corrected-08-vs-30-v4-nodes20000.md"],[0.6390374331550802,"../../../measurements/adhoc/direct-screlu-groups-corrected-09-vs-30-v4-nodes20000.md"],[0.6684491978609626,"../../../measurements/adhoc/direct-screlu-groups-corrected-10-vs-30-v4-nodes20000.md"],[0.6631016042780749,"../../../measurements/adhoc/direct-screlu-groups-corrected-11-vs-30-v4-nodes20000.md"],[0.713903743315508,"../../../measurements/adhoc/direct-screlu-groups-corrected-12-vs-30-v4-nodes20000.md"],[0.6510695187165776,"../../../measurements/adhoc/direct-screlu-groups-corrected-13-vs-30-v4-nodes20000.md"],[0.7192513368983957,"../../../measurements/adhoc/direct-screlu-groups-corrected-14-vs-30-v4-nodes20000.md"],[0.7045454545454546,"../../../measurements/adhoc/direct-screlu-groups-corrected-15-vs-30-v4-nodes20000.md"]],"g":[[0.47192513368983957,"../../../measurements/adhoc/direct-screlu-groups-gen3-00-vs-30-v4-nodes20000.md"],[0.4625668449197861,"../../../measurements/adhoc/direct-screlu-groups-gen3-01-vs-30-v4-nodes20000.md"],[0.42914438502673796,"../../../measurements/adhoc/direct-screlu-groups-gen3-02-vs-30-v4-nodes20000.md"],[0.42112299465240643,"../../../measurements/adhoc/direct-screlu-groups-gen3-03-vs-30-v4-nodes20000.md"],[0.42379679144385024,"../../../measurements/adhoc/direct-screlu-groups-gen3-04-vs-30-v4-nodes20000.md"],[0.35561497326203206,"../../../measurements/adhoc/direct-screlu-groups-gen3-05-vs-30-v4-nodes20000.md"],[0.4358288770053476,"../../../measurements/adhoc/direct-screlu-groups-gen3-06-vs-30-v4-nodes20000.md"],[0.39705882352941174,"../../../measurements/adhoc/direct-screlu-groups-gen3-07-vs-30-v4-nodes20000.md"],[0.4625668449197861,"../../../measurements/adhoc/direct-screlu-groups-gen3-08-vs-30-v4-nodes20000.md"],[0.4532085561497326,"../../../measurements/adhoc/direct-screlu-groups-gen3-09-vs-30-v4-nodes20000.md"],[0.45588235294117646,"../../../measurements/adhoc/direct-screlu-groups-gen3-10-vs-30-v4-nodes20000.md"],[0.3850267379679144,"../../../measurements/adhoc/direct-screlu-groups-gen3-11-vs-30-v4-nodes20000.md"],[0.37566844919786097,"../../../measurements/adhoc/direct-screlu-groups-gen3-12-vs-30-v4-nodes20000.md"],[0.39705882352941174,"../../../measurements/adhoc/direct-screlu-groups-gen3-13-vs-30-v4-nodes20000.md"],[0.3983957219251337,"../../../measurements/adhoc/direct-screlu-groups-gen3-14-vs-30-v4-nodes20000.md"],[0.3877005347593583,"../../../measurements/adhoc/direct-screlu-groups-gen3-15-vs-30-v4-nodes20000.md"]]},"n":187,"cap":0.3,"transfer":{"tests":[{"a":"c15","b":"g0","name":"補正版に旧係数を適用","x":0.24120603015075376,"counts":[94,84,21],"ci":[0.1771787554827377,0.3052333048187698]},{"a":"v15","b":"g0","name":"調整に使った重みとその係数","x":0.03768844221105527,"counts":[61,87,51],"ci":[-0.028524901673355876,0.10390178609546642]},{"a":"c0","b":"g0","name":"補正版と第3世代・第3世代用","x":0.20854271356783918,"counts":[91,77,31],"ci":[0.1447646142290181,0.27232081290666027]},{"a":"c15","b":"g15","name":"補正版と第3世代・旧係数","x":0.31532663316582915,"counts":[115,60,24],"ci":[0.25065268124692214,0.38000058508473616]},{"a":"c15","b":"v15","name":"補正版とv2.6.0・旧係数","x":0.20351758793969849,"counts":[93,80,26],"ci":[0.1422444936713974,0.26479068220799956]},{"a":"v15","b":"v0","name":"v2.6.0で係数だけ変更","x":0.01507537688442211,"counts":[62,75,62],"ci":[-0.051312547179459114,0.08146330094830333]},{"a":"c15","b":"c0","name":"補正版で係数だけ変更","x":0.032663316582914576,"counts":[58,96,45],"ci":[-0.02671491960882419,0.09204155277465334]},{"a":"g15","b":"g0","name":"第3世代で係数だけ変更","x":-0.07412060301507538,"counts":[43,90,66],"ci":[-0.13770636457869573,-0.010534841451455043]},{"a":"v0","b":"g0","name":"v2.6.0と第3世代・第3世代用","x":0.022613065326633167,"counts":[62,83,54],"ci":[-0.044008299557307576,0.08923443021057391]},{"a":"v15","b":"g15","name":"v2.6.0と第3世代・旧係数","x":0.11180904522613065,"counts":[76,78,45],"ci":[0.04644233092086848,0.1771757595313928]},{"a":"c0","b":"v0","name":"補正版とv2.6.0・第3世代用","x":0.18592964824120603,"counts":[88,83,28],"ci":[0.12546700778960976,0.2463922886928023]}],"names":{"c15":"補正版・旧係数","c0":"補正版・第3世代用","v15":"v2.6.0・旧係数","v0":"v2.6.0・第3世代用","g0":"第3世代・第3世代用","g15":"第3世代・旧係数"},"N":199,"scores":{"c15":[1,1,1,0.5,0.5,0.5,0.5,1,0.5,0.5,0,0.5,1,0.5,0.5,0,1,1,0.5,1,0.5,1,1,1,0.5,0.5,0.5,1,1,1,1,0.5,0.5,1,0.5,0.5,0,0.5,0.5,1,1,1,1,1,1,1,0.5,0.5,1,1,0.5,1,0.5,1,1,1,0.5,0.5,1,0.5,1,0,1,0.5,1,1,1,1,1,0.5,0.5,1,1,1,1,0.5,1,0,1,0.5,1,0.5,1,1,0.5,0.5,1,1,0.5,0.5,1,0.5,0.5,1,1,1,1,1,0.5,0,1,1,0.5,1,0.5,0.5,0.25,0.5,1,0.5,0.5,0.5,0.5,1,0.5,0.5,1,1,0.5,0.5,1,1,1,0,1,0.5,0.5,0.5,1,0.5,0.5,1,0.5,1,0.5,0.5,0.5,0.5,1,0.5,0.5,0.5,0.5,0.5,1,0.5,0.5,0.5,0.5,1,0.5,0.5,0.5,1,0.5,1,0.5,1,0.5,0.5,1,0.5,1,1,1,0.5,1,0.5,0.5,1,0.5,0.5,0.5,0.5,0.5,0.5,0.5,1,0.5,1,0,1,0,0.5,0.5,1,1,0.5,1,1,0.5,1,0.5,1,1,0.5,0,1,1],"c0":[1,1,1,0.5,1,0.5,0.5,1,1,1,1,1,0.5,1,0.5,0.5,1,1,1,0.5,0,1,1,1,0.5,0.5,0.5,1,1,0.5,0.5,1,0.5,0,1,0.5,1,1,0.5,0.5,0.5,0,0.5,1,0.5,1,1,0.5,0.5,1,0.5,1,0.5,0.5,1,0.5,0.5,0,0.5,0.5,1,1,0,0.5,0.5,0.5,0.5,1,1,0,0.5,0.5,0.5,1,0,0.5,1,1,0.5,1,0.5,0.5,1,1,0.5,0,0.5,1,1,0.5,1,0,0.5,0.5,1,1,0.5,1,0.5,0.5,1,0.5,0.5,1,1,1,1,1,0.5,0.5,1,0.5,0.5,0.5,0.5,0.5,0.5,0.5,1,1,0.5,0.5,0.5,1,0.5,1,0.5,0.5,1,1,1,1,1,1,1,1,0,1,0,0.75,1,0,0.5,0.5,0,0.5,0.5,1,1,0.5,0,0.5,0.5,0.5,1,0.5,0.5,0.5,0.5,0.5,0.5,0.5,0,1,1,0.5,1,0,0.5,0.5,0.5,1,0.5,0.5,0.5,0.5,0.5,0.5,1,1,1,0.5,0.5,0.5,0.5,1,1,1,0.5,1,0.5,0.5,0.5,1,1,1,1,1,0.5],"v15":[0.5,0.5,0.5,0.75,0.25,0.5,0.5,1,1,0.5,1,0.5,1,0,1,0,0,1,0,0.5,0.5,1,0.5,1,0.5,0.5,0.5,1,1,1,0.5,1,0.5,0.5,0.5,0.5,1,0.5,0,0.5,0.5,0.5,1,1,1,1,1,0,0.5,0.5,0,0.75,0.5,0,0,0.5,0.5,0.5,0,0.5,1,0.5,0,0.5,0,0.5,0.5,1,0.5,1,0.5,0,1,0.5,0,0.5,0.5,1,0.5,0.5,0.5,0,0.5,0.5,0.5,0.5,0,1,0.5,0,0.5,0.5,0.5,0.5,0,0.5,1,1,0,0.5,0.5,1,0.5,0,0.5,0,0,1,0,0.5,0.5,0.25,1,0,0,0.5,1,0,0.5,1,0.5,0,1,0.5,0.5,0,0,0.5,1,0,1,1,1,0.5,0.5,1,1,0,0,0.5,0.5,0.5,0.5,0.5,0.5,0.5,0,0.5,0.5,0,1,0.5,0,1,0.5,0,0.5,0.5,0.5,1,0.5,0,1,0.5,0.5,0,0.75,0,0.5,0.5,0,1,1,0.5,0.5,0.5,0.5,0,1,0.5,0,0.5,1,0,0.5,0.5,0.25,0.5,0,0.5,0.5,0.5,0,0.5,0.75,0,0.5,0.5,0.5],"v0":[0.5,0,0.5,0,1,0.5,0.5,0,0,0,0.5,1,0,0,0,0,1,0.5,0,0.5,0,0.5,0.5,0.5,0,0.5,0.5,0.5,1,0,0,0.5,1,1,0.5,1,0.5,0.5,0,0.5,0.5,0,0,0.5,0.5,1,0.5,0.5,0,1,0.5,0,0.5,0.5,0.5,0.5,0.5,0.5,0.5,0.5,0.5,1,0.5,0.5,0.5,0,0.5,1,0.5,0.5,0.5,0.5,0,1,0,0,1,0.5,0.5,0.5,0,0.5,1,0.5,0,0.5,0.5,0.5,1,0.5,0,0.5,0.5,0.5,0,0.5,0.5,0.5,0.5,1,0.5,0.5,1,0.5,0.5,0.75,0,0.5,0,1,1,1,0.5,1,0.5,0.5,0.5,0.5,0,0.5,0,1,0.5,0,0,0,0.5,0.5,0.5,0.5,0,0,0.5,1,0.5,1,1,0.5,0.5,0.5,0,0.5,0.5,0,0.5,0.5,0,1,0.5,1,0,0.5,0.5,0.5,0.5,0,0.5,1,0.5,0.5,1,0.5,1,1,1,0,0,0.5,1,1,0.5,0.5,1,0.5,0.5,0.5,0.5,0,1,0.5,1,1,0,1,0.5,1,0.5,0,0.5,0.5,0.5,0,0.5,1,1,0.5,0.5,0.5,0],"g0":[0,0.5,1,0.5,0.5,0.5,0.5,1,0.5,0.5,1,0,0,0,0.5,0,0,0,0,0.5,0,0,0.5,1,0.5,0,0.5,0.5,0.5,1,0,0,0,0,0,0,0,0.5,0.5,0.5,0,0,0.5,0.5,1,1,1,0,0,1,0,0.5,1,0,0,0.5,0.5,1,0.5,1,0,1,0.5,0.5,0.5,0.5,0,0,0.5,0,0.5,0.5,1,0.5,0.5,0.5,0,0.5,0.5,0,0,0.5,0,1,0,0.5,0,0.5,1,1,0.5,0.5,0.5,0.5,0.5,1,0,1,0.5,0,1,1,0.5,0.5,1,0.5,1,0.5,0,0.5,0,0.5,0.5,0,0.5,0.5,1,0,0.5,1,0.5,1,1,1,0.5,0,0.5,0.5,0,0.5,0,0,0.5,0.5,0.5,0.5,1,1,0.5,0.5,1,0.5,0.5,0.75,0.5,0.5,0,0.5,0.5,1,0.5,0.5,0,0,0.5,1,0,0.5,0.5,0,1,0,0.5,0.5,0,1,0.5,0.5,0.5,0.5,0.5,0.5,0.5,0.5,0.5,0.5,0,1,1,1,1,1,0,0.5,0,0.5,0.5,0,1,0,0.5,0.5,0,0.5,0.5,0,1,1,1],"g15":[0.5,0.5,0,1,0,0.5,0.5,0,0,0,0.5,0.5,1,1,0,0.5,0,0,0.5,0.5,1,0,0,1,0.5,0.5,0.5,0.5,1,0.5,0,0.5,0,0,1,0.5,0.5,0,0.5,0.5,0.5,0,0.5,0.5,0.5,0,1,0,0,0.5,0,0.5,0,0,0,0.5,0.5,0.5,0,1,0.5,0.5,0.5,0.5,0.5,0.5,0.5,0,0.5,0,0.5,0,0,0,0.5,0,0.5,0,0.5,0.5,0.5,0,1,0,0,0,1,0.5,1,0.25,0,0.5,0,1,0.5,0,0,0.5,0,0,0,0.5,0.5,0,0.5,0.5,0.5,0.5,0.5,0,0.5,0.5,0,0,1,0.5,0.5,0.5,0.5,1,0.5,0.5,0.5,1,1,0.5,0,0.5,0,1,0,0.5,0,0,0,1,0.5,1,1,0.5,0.5,0.5,0.5,0.75,0,0.5,0.5,1,0.5,0.5,0,0,0,0,1,0.5,0.5,0.5,0.5,1,0,0.5,1,0.5,0.5,0,0,0,0.5,0,0.5,0.5,0.5,0.5,0.5,0,0,0.5,0.5,0,0,0,0.5,0.5,0,0,0.5,0,0.5,0,0.5,0.5,0,0.5,1,0,1,1,0.5]},"checks":[[0.01507537688442211,-0.06601204615681097,0.09616279992565518],[0.08919597989949749,-0.022308355614163486,0.20070031541315847],[0.017587939698492462,-0.09232942576676134,0.12750530516374628]]},"budgets":{"sc":[["〜100",142.52973605078517,158.66115380331885,16.13141775253369,17958],["101〜200",127.6338,151.55075,23.91695,20000],["201〜350",102.1649197339555,104.43730194658217,2.2723822126266673,28717],["351〜500",103.44945898974042,91.03375007007905,-12.415708919661379,17837],["501〜",103.25696700290648,90.90391519917935,-12.353051803727134,5849]],"sg":[["〜100",143.78154582915693,160.39414188662434,16.612596057467425,17958],["101〜200",125.4624,148.34705,22.88465,20000],["201〜350",99.8662997282798,101.9079286560301,2.041628927750296,28706],["351〜500",95.62660509123677,83.85317639107907,-11.773428700157693,17756],["501〜",96.12562210399862,84.39402780161318,-11.731594302385448,5827]],"lc":[["〜100",468.64385569334837,620.0662344983089,151.42237880496054,17740],["101〜200",402.57832911392404,613.3116455696203,210.7333164556962,19750],["201〜350",269.89975959025816,352.3875474722135,82.48778788195533,28701],["351〜500",221.48036763106373,197.7672938873178,-23.71307374374592,18388],["501〜",214.01177446102818,190.38839137645107,-23.623383084577114,6030]],"lg":[["〜100",474.5874295377678,629.3233934611048,154.7359639233371,17740],["101〜200",398.5761012658228,604.9907848101266,206.41468354430378,19750],["201〜350",255.41838976254402,331.5631995536804,76.14480979113637,28679],["351〜500",191.10900551581017,169.2348861340178,-21.874119381792365,18311],["501〜",198.88284240306209,176.2657680146447,-22.617074388417375,6009]]},"ew":{"links":["../../../measurements/adhoc/direct-screlu-adjustment-search.md","../../../measurements/adhoc/direct-screlu-transfer-within-network.md"],"groups":{"xa":{"n":196,"list":[{"title":"U → C","label":"旧型","desc":"駒数に応じて補正","start":0.08545918367346939,"finish":0.04336734693877551,"avg":-0.042091836734693876,"ci":[-0.1490839849165171,0.06490031144712932],"bounds":[-0.05375,-0.05125]},{"title":"U → UF","label":"旧型","desc":"Cの補正量の3分の2を一律に加算","start":0.08545918367346939,"finish":0.026785714285714284,"avg":-0.058673469387755105,"ci":[-0.15877609131817444,0.04142915254266422],"bounds":[-0.0625,-0.055]},{"title":"G → GF","label":"第3世代","desc":"Cの補正量の2分の1を一律に加算","start":-0.08290816326530612,"finish":-0.13392857142857142,"avg":-0.05102040816326531,"ci":[-0.15473866488928661,0.052697848562756014],"bounds":[-0.0625,-0.06]}]},"vf":{"n":191,"list":[{"title":"U → C","label":"旧型","desc":"駒数に応じて補正","start":0.0013089005235602095,"finish":0.08900523560209424,"avg":0.08769633507853403,"ci":[-0.005742659791254559,0.1811353299483226],"bounds":[0.08,0.085]},{"title":"U → UF","label":"旧型","desc":"Cの補正量の3分の2を一律に加算","start":0.0013089005235602095,"finish":0.07460732984293193,"avg":0.07329842931937172,"ci":[-0.025013368352774415,0.17161022699151784],"bounds":[0.065,0.0725]},{"title":"G → GF","label":"第3世代","desc":"Cの補正量の2分の1を一律に加算","start":-0.12696335078534032,"finish":-0.02356020942408377,"avg":0.10340314136125654,"ci":[0.014553847156538485,0.1922524355659746],"bounds":[0.10375,0.10625]}]}},"limit":20}}</script>
+<script>'use strict';
+const el=k=>document.getElementById(k), data=JSON.parse(el('inputs').textContent)
+const groups=data.names, options=[...document.querySelectorAll('input')]
+let mode="gap",mask=15
+const fp=n=>(Math.round(10000*Math.abs(n)+1e-8)/100).toFixed(2)
+const sign=n=>(n>0.000049999?'+':n<-.000049999?'−':'')+fp(n)
+const color=n=>n>0.000049999?'up':n<-.000049999?'down':''
+const rate=(k,m)=>data.values[k][m][0]
+const delta=(k,m)=>rate(k,m)-rate(k,0)
+function link(k,m){
+ const [q,href]=data.values[k][m]
+ return '<a href="'+href+'">'+fp(q)+'%</a>'
+}
+function cells(){
+ options.forEach((e,i)=>e.checked=!!(mask&(1<<i)))
+ el('count').value=options.reduce((v,e,i)=>v+(e.checked?data.sizes[i]:0),0)+' / 83項目を変更'
+ el('score').innerHTML=['c','g'].map(k=>'<tr><th>'+(k==='c'?'補正版':'第3世代')+'</th><td>'+link(k,0)+'</td><td>'+link(k,mask)+'</td><td class="'+color(delta(k,mask))+'"><b>'+sign(delta(k,mask))+'</b></td></tr>').join('')
+ const d=rate('c',mask)-rate('g',mask),c=delta('c',mask)-delta('g',mask)
+ el('reading').textContent='選んだ係数での得点率の差は、補正版から第3世代を引いて'+sign(d)+'ポイントです。'+(mask===0?'この差を基準にします。':'全項目が第3世代用のときと比べて、差は'+(Math.abs(c)<.000049999?'変わりません。':fp(c)+'ポイント'+(c<0?'縮まりました。':'広がりました。')))
+}
+function series(){
+ const s=data.graph[mode]
+ for(const k of ['c','g','gap'])el(k).setAttribute('aria-pressed',String(k===mode))
+ el('desc').textContent=(mode==='gap'?'補正版での変化から第3世代での変化を引いた差を示します。正の値は、補正版のほうが上昇幅が大きいか低下幅が小さいことを意味します。':(mode==='c'?'補正版':'第3世代')+'で各群を旧係数に替えたときの平均の変化です。')+'単位はパーセントポイントです。最初の表の選択にかかわらず全32条件を使います。'
+ const cap=data.cap
+ const axis=n=>(n+cap)*50/cap+'%'
+ const ticks=[-1,-.5,0,.5,1].map(v=>'<span>'+Math.round(v*cap*100)+'</span>').join('')
+ const top='<div class="strip key"><div class="name">係数の用途</div><div class="sky" aria-hidden="true">'+ticks+'</div><div class="result">推定値と同時95%信頼区間</div></div>'
+ el('plot').innerHTML=top+s.map(([mean,lo,hi],i)=>{
+  const title=i<4?groups[i]:'4群の合計'
+  const hue=color(mean)
+  return '<div class="strip"><div class="name">'+title+'</div><div class="axis '+hue+'" aria-hidden="true" style="--from:'+axis(lo)+';--width:'+((hi-lo)*50/cap)+'%;--dot:'+axis(mean)+'"><i></i><span></span></div><div class="result"><b class="'+hue+'">'+sign(mean)+'</b><small>'+sign(lo)+' 〜 '+sign(hi)+'</small></div></div>'
+ }).join('')
+ const value=m=>mode==='gap'?rate('c',m)-rate('g',m):rate(mode,m)
+ el('ends').innerHTML=groups.map((g,i)=>{
+   const bit=1<<i
+   const steps=[value(bit)-value(0),value(15)-value(15-bit),s[i][0]]
+   return '<tr><th>'+g+'</th>'+steps.map(v=>'<td class="'+color(v)+'">'+sign(v)+'</td>').join('')+'</tr>'
+ }).join('')
+}
+function sync(){cells();series();history.replaceState(null,'','#'+mask+'-'+mode)}
+function loadLink(){
+ const m=/^#(1[0-5]|[0-9])-(c|g|gap)$/.exec(location.hash)
+ if(m){mask=Number(m[1]);mode=m[2]}
+ cells();series()
+}
+options.forEach((e,i)=>e.addEventListener('change',()=>{mask=e.checked?mask|(1<<i):mask&~(1<<i);sync()}))
+el('all').onclick=()=>{mask=15;sync()}
+el('zero').onclick=()=>{mask=0;sync()}
+for(const k of ['c','g','gap'])el(k).onclick=()=>{mode=k;sync()}
+window.addEventListener('hashchange',loadLink)
+loadLink()
+
+function showBudget(){
+ const lines=data.budgets[el('clocks').value]
+ const fmt=v=>v.toFixed(1),signed=v=>(v<0?'−':'+')+fmt(Math.abs(v))
+ el('budget-body').innerHTML=lines.map(([moves,old,current,diff])=>{
+  return '<tr><th scope="row">'+moves+'</th><td>'+fmt(old)+'</td><td>'+fmt(current)+'</td><td style="color:var(--'+(diff>0?'jade':'warm')+')">'+signed(diff)+'</td></tr>'
+ }).join('')
+ const changed=i=>fmt(Math.abs(lines[i][3]))+'ミリ秒'+(lines[i][3]>0?'長く':'短く')
+ el('read-clock').textContent=lines.reduce((n,r)=>n+r[4],0).toLocaleString('ja-JP')+'手番を集計しました。第3世代用では、101〜200手目の目安が平均'+changed(1)+'、351〜500手目は平均'+changed(3)+'なります。'
+}
+el('clocks').onchange=showBudget
+showBudget()
+if(data.transfer){
+ const {checks,N,tests,scores,names}=data.transfer
+ const average=a=>a.reduce((x,y)=>x+y,0)/a.length
+ const pct=a=>fp(average(a))+'%'
+ const titles=['v2.6.0での変化','v2.6.0での変化 − 第3世代での変化','補正版での変化 − v2.6.0での変化']
+ el('switch-tests').tBodies[0].innerHTML=checks.map(([a,lo,hi],i)=>'<tr><th scope="row">'+titles[i].split(' − ').map((s,j)=>'<span style="display:inline-block">'+(j?'− ':'')+s+'</span>').join(' ')+'</th><td>'+sign(a)+'</td><td>'+sign(lo)+'〜'+sign(hi)+'</td></tr>').join('')
+ const pick=el('switch-which')
+ for(const [i,t] of tests.entries())pick.add(new Option(t.name,i))
+ function update(){
+   const {a,b,x,counts,ci}=tests[Number(pick.value)]
+   const step=el('switch-steps')
+   step.hidden=!(b==='g0'&&(a==='v15'||a==='c15'))
+   if(!step.hidden){
+     const name=names[a].split('・')[0]
+     el('step-start').textContent='Bの第3世代から、重みを'+name+'に、探索係数を旧係数に替えてAにします。得点率の差はパーセントポイントで示します。'
+     el('step-matrix').tBodies[0].innerHTML=[[a[0]+'0','重み','係数'],['g15','係数','重み']].map(([mid,p,q])=>{
+       const delta=(u,v)=>sign(average(scores[u])-average(scores[v]))
+       return '<tr><th scope="row"><span>'+p+'、</span><span>'+q+'</span></th><td>'+delta(mid,b)+'</td><td>'+delta(a,mid)+'</td></tr>'
+     }).join('')
+   }
+   el('switch-scores').innerHTML=[a,b].map((v,i)=>'<li><span>'+['A','B'][i]+'</span> '+names[v]+'<b>'+pct(scores[v])+'</b></li>').join('')
+   el('switch-value').innerHTML='得点率の差（A−B）は <b>'+sign(x)+'ポイント</b>。個別の95%信頼区間は '+ci.map(sign).join('〜')+'ポイントです。'
+   el('switch-bar').innerHTML=counts.map(n=>'<i style="flex:'+n+'"></i>').join('')
+   el('switch-counts').innerHTML=counts.map((n,i)=>'<span><i></i>'+['Aが上','同点','Bが上'][i]+' '+n+'手順</span>').join('')
+ }
+ pick.addEventListener('change',update)
+ update()
+}
+if(data.ew) {
+ const which=el('ew-test'),kind=el('ew-range'),extent=data.ew.limit
+ const num=x=>(x>0?'+':x<0?'−':'')+(Math.round(Math.abs(x)*10000+1e-8)/100).toFixed(2)
+ const pos=x=>50+x*5000/extent
+ function refreshTransfer(){
+  const group=data.ew.groups[which.value]
+  const same=which.value==='xa',ci=kind.value==='ci'
+  el('ew-design').textContent=(same?
+  '相手の重みは、旧系列の教師30本を第3世代の構造と標準レシピv4で学んだものです。相手の係数は第3世代用に固定しました。旧係数での得点率から、第3世代用の係数での得点率を引きました。':
+  '双方の重みをそろえて、2組の係数で直接対戦しました。旧係数側の得点率から、互角の50%を引きました。')+
+  '先後を入れ替えて2局ずつ指し、どの条件でも手数上限に達しなかった'+group.n+'通りの開始手順を使っています。'
+  let rows=''
+  for(const entry of group.list) {
+   const {title,desc,label,start,finish,avg}=entry,[lo,hi]=entry[kind.value]
+   const change=num(avg)
+   rows+='<div class="ew-row"><div><b>'+title+'</b><small>'+label+'</small><span>'+desc+'</span></div>'+
+    '<div class="ew-both"><span>補正前 <b>'+num(start)+'</b></span><span>補正後 <b>'+num(finish)+'</b></span></div>'+
+    '<div class="ew-line" aria-hidden="true"><i style="left:'+pos(lo)+'%;width:'+(pos(hi)-pos(lo))+'%"></i><u style="left:'+pos(avg)+'%"></u></div>'+
+    '<div class="ew-value"><small>変化</small><b>'+change+'</b><span>'+num(lo)+' 〜 '+num(hi)+'</span></div></div>'
+  }
+  el('ew-vis').innerHTML='<div class="ew-row ew-key"><span>単位はパーセントポイント</span><div aria-hidden="true"><span>−'+extent+'</span><span>0</span><span>+'+extent+'</span></div></div>'+rows
+  el('ew-read').textContent='点は補正後から補正前を引いた値です。0より右にあるほど、補正後に旧係数が相対的に有利になりました。'+(ci?
+    '線は'+(same?'この3比較':'測定記録の12比較')+'の同時95%信頼区間です。':
+    '線は、200通りの開始手順すべてについて、4,096手で打ち切った局の勝敗を変えたときの範囲です。集計対象が違うため、点が線の外に出る場合があります。標本のばらつきは含みません。')
+ }
+ for(const field of [which,kind])field.addEventListener('change',refreshTransfer)
+ refreshTransfer()
+}
+
+</script>
+</body></html>

@@ -13,6 +13,25 @@ pub enum Outcome {
     Win,
 }
 impl Outcome {
+    /// 対局の結果や生成時の裁定を指定した側から見た結果に直す。合成局面には結果がない。
+    pub(crate) fn from_record(
+        result: minase::training::records::Outcome,
+        side: Color,
+    ) -> Option<Self> {
+        use minase::training::records::Outcome as GameOutcome;
+        match result {
+            GameOutcome::Game(result) => Some(Self::from_game_result(result, side)),
+            GameOutcome::EvaluationAdjudication { winner }
+            | GameOutcome::MateInThree { winner } => Some(if winner == side {
+                Self::Win
+            } else {
+                Self::Loss
+            }),
+            GameOutcome::MaxPlyDraw => Some(Self::Draw),
+            GameOutcome::NotFromGame => None,
+        }
+    }
+
     /// 対局結果を指定した陣営の視点へ変換する。
     pub fn from_game_result(result: GameResult, side: Color) -> Self {
         match result {

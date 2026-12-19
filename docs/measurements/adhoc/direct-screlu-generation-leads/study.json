@@ -1,0 +1,64 @@
+{
+  "when": "2026-12-15 15:19:38 UTC",
+  "rationale": "Measure the ability to convert a lead on exactly the same boards and histories. Absolute outcomes and first-lead counts for gc3 and the earlier 391-lead comparison are known. No filter on winner, speed, piece placement, size of loss, or outcome of a replay. These are diagnostic results, not a decision rule.",
+  "sets": {
+    "g15": {
+      "input": "gc3",
+      "choice": 1,
+      "threshold": 1500,
+      "count": 282,
+      "against": "c",
+      "labels": [
+        "g",
+        "c",
+        "j",
+        "v"
+      ]
+    },
+    "c15": {
+      "input": "gc3",
+      "choice": 0,
+      "threshold": 1500,
+      "count": 169,
+      "against": "c",
+      "labels": [
+        "g",
+        "c",
+        "j",
+        "v"
+      ]
+    },
+    "old30": {
+      "input": "v350",
+      "choice": 1,
+      "threshold": 3000,
+      "count": 391,
+      "against": "both",
+      "labels": [
+        "g",
+        "j",
+        "v"
+      ],
+      "reuse": "weights"
+    }
+  },
+  "history": "Use the first position on the leader's turn with a net gain in non-royal material since the opening of at least the threshold. Use the game rule set, start the process fresh, supply all the earlier moves, retain subsequent search state. Do not copy earlier search histories. Use every qualifying case, even when both sides have a lead at different times.",
+  "first": "On the 282 positions selected from g's turns (raw results previously 148 wins, 134 losses), compare c vs g, j vs g, v vs g and v vs j with the same search e0575487 and same opponent c. Use the other side's first leads from the same games (169 positions, 166 wins originally) to check position selection. Do not pool sets. Separate these tests from the underlying opening-to-finish results: no replay prior to the position, smaller hash, and the opponent may also differ.",
+  "repeat": "Separately use all 391 first +3000 positions of v3.5.0 in the earlier conversion study (same source hashes). Reuse the previously observed c continuation in which the opponent has both changes (92755751 and c). Apply the same comparator to g, j and v. The earlier weights comparison there gave a near-zero point estimate; an imprecise contrast is not equivalence. Opponent and selection change between the two studies.",
+  "priorities": [
+    "g15",
+    "c15",
+    "old30"
+  ],
+  "nodes": 20000,
+  "threads": 1,
+  "hash_mib": 32,
+  "ply_limit": 4096,
+  "scoring": "Wins + 0.5 times draws and cutoffs, leader perspective, plus extreme assignment of cutoffs. Paired rates with 10000 opening-cluster bootstrap draws (seed 1), 2.5th/97.5th percentiles, no familywise coverage. Also give wins within 100 additional plies and remaining plies when both win. Replay complete move sequences and statuses with the independent referee. Use all positions once started, process each label in order of index within its own batch.",
+  "sha256": {
+    "recipe": "c15cd133ae3b4e56b0ba9e58c610fe8ec22ce1e8843d42af4c8c0f23b7ab5d3d",
+    "leads": "d31274e814d9d3e1deb0d3dc3bf0e3063609c1b28468511aeb88129e3e48a08f",
+    "source": "95e3294079f1be759bba981738d7feaed4ac77635a7a99d2bf6173ec4dcc8a6a",
+    "results": "601e7f25c21dec7f71bc85b4b82b75aef4692c4cbbb88ff3e57c9e3c4cf14fa4"
+  }
+}

@@ -1,0 +1,17 @@
+diff --git a/crates/minase/src/search/alphabeta/tt.rs b/crates/minase/src/search/alphabeta/tt.rs
+--- a/crates/minase/src/search/alphabeta/tt.rs
++++ b/crates/minase/src/search/alphabeta/tt.rs
+@@ -282,10 +282,11 @@
+     pub(super) fn probe(&self, key: u64, ply: u32) -> Option<Hit> {
+         let entry = &self.entries[key as usize & self.mask];
+         let critical = entry.critical.load(Ordering::Acquire);
+-        let fields = unpack_critical(critical)?;
+-        if fields.key != verification_key(key) {
++        let stored_key = ((critical & CRITICAL_KEY_MASK) >> CRITICAL_KEY_SHIFT) as u32;
++        if stored_key != verification_key(key) {
+             return None;
+         }
++        let fields = unpack_critical(critical)?;
+         let advisory = entry.advisory.load(Ordering::Relaxed);
+         let static_eval = unpack_advisory_static_eval(advisory);
+         let (best_move, value) = match fields.value {

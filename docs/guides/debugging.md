@@ -43,7 +43,7 @@ minaseは、通常の対局と測定には使わない調査用の道具を、US
 | 道具 | 使い方 | 用途 |
 |---|---|---|
 | `d` | USIで`position`の後に送る | 駒を漢字で書いた盤面、拡張SFEN、手番、手数、対局の状態、先獅子と成り権の保留、2つのZobristキーを表示する。表示の前に局面の不変条件を検査する。 |
-| `eval` | USIで`isready`と`position`の後に送る | αβ探索では手番側から見た静的評価と経路ごとの内訳を表示する（A型のLayerStackでは升ごとの寄与を12行12列の表で示し、HalfKP_vmのSimpleでは表を出さない）。`--search mcts`で起動した場合は価値と候補手ごとの方策を表示する。 |
+| `eval` | USIで`isready`と`position`の後に送る | αβ探索では手番側から見た静的評価と評価ネットの構造ごとの内訳を、`--search mcts`では価値と候補手ごとの方策を表示する。 |
 | `tt` | USIで`go`の後に送る | 置換表に残る現局面と全子局面の項目（深さ、境界の種類、評価値、最善手）を表示する。 |
 | `perft <深さ> [divide]` | USIで`position`の後に送る | 現局面から指定した深さまでの合法手の経路数を深さごとに数える。`divide`を付けると、根の合法手ごとの内訳を出す。 |
 | `random-play [games <N>] [seed <S>] [game <K>] [max-ply <N>] [verify-all] [verbose]` | USIで`RuleSet`の設定の後に送る | ランダムな合法手で対局を進め、毎手、局面の不変条件と合法手の適用を検査する。 |
@@ -298,12 +298,31 @@ printf 'setoption name RuleSet value JCSA\nsetoption name EvalFile value %s\nisr
 
 ### 評価関数
 
-評価関数の不具合は、差分更新の誤り、対称性の破れ、および重みの誤りに分かれる。
+αβ探索の静的評価を調べるときは、まず対局時と同じ評価関数を読み込んだことを確かめる。
+`EvalFile`に対局で使った[重みファイル](evaluation-nnue.md#重みファイル)を指定し、`isready`への応答にある`network_sha256`の値を対局記録と照合する。
+別の重みを指定すると、評価値だけでなく探索中に手を調べる順序も変わることがある。
 
-- **差分更新の誤り**：探索が使う累算器の差分更新の値と全計算の値を比べて見つける。フィーチャ`invariants`は探索中の評価のたびに`SearchEvaluator::assert_accumulator`（`crates/minase/src/eval/search.rs`）でこの照合を行うので、`cargo test`と`--features invariants`付きビルドの`bench`が、局面のZobristキー、手数、および差分更新と全計算の両方の中間値を含む診断で失敗を報告する。
-- **対称性の破れ**：段反転と陣営交換、および左右反転（鏡映）で評価が一致するかを調べる。NNUEの両構造（A型のLayerStackとHalfKP_vmのSimple）は`crates/minase/src/eval/nnue/network/tests.rs`で手で置いた局面について両方の対称性を検査しており、基底特徴の反転は`crates/minase/src/eval/features.rs`で、比較用の学習PST（Piece-Square Table）は`crates/minase/src/eval/pst/tests.rs`でランダム対局の局面について段反転と陣営交換を検査している（学習PSTも鏡映対の重みを共有する）。
-- **評価値の内訳の確認**：ある局面の評価値が不自然なときは、`eval`で評価値と経路ごとの内訳を確認する（書式は[USIの独自コマンドと診断コマンドの「eval」](usi-commands.md#eval)）。A型のLayerStackでは升ごとのPSQTの整数寄与、`lion`、`psqt`、`dense`、および`fv-scale`を表示し、HalfKP_vmのSimpleでは升ごとの寄与表を出さず`dense`と`fv-scale`を表示する。
-- **重みの誤りと駒価値の歪み**：重みの誤りは`minase-trainer diag pst-compare`で独立に計算した整数のPST評価とエンジンの評価を照合して見つける（手順は[PSTとFMの学習手順](pst-training.md)）。学習した評価関数の駒価値の歪みは検証損失からは分からないので、[検証損失と駒価値の歪みの教訓](../lessons/validation-loss-hides-material-distortion.md)の点検を行う。
+次に、駒の配置から計算した値を保持する累算器の更新を確かめる。
+`--features invariants`を付けてビルドし、不具合が出た局面の探索や固定局面の`bench`で再現を試みる。
+[累算器を検査する関数`SearchEvaluator::assert_accumulator`](../../crates/minase/src/eval/search.rs)では、着手ごとの差分だけを反映した結果と、局面全体から計算し直した結果を照合する。
+不一致があれば、局面を識別するZobristキー、探索開始からの手数、両方の累算器の内容を出して停止する。
+
+局面自体の静的評価を調べるには、`position`で局面を与え、[`eval`](usi-commands.md#eval)を送る。
+[評価ネットの構造](evaluation-nnue.md#全体の構成)は`structure`で分かる。
+`LayerStack`では、12行12列の表で各升にある駒の点数を確かめる。
+直接出力の`Direct`では、線形の項`linear`と非線形の項`nonlinear`を分けて調べる。
+`Simple`では全結合層の出力`dense`と除数`fv-scale`を確かめる。
+[左右鏡映で重みを共有するネット](evaluation-nnue.md#左右鏡映による重みの共有)では、駒の配置と先獅子の位置を左右に反転した局面でも静的評価が一致する。
+
+LayerStackとSimpleについては、段を反転して両陣営を入れ替えたときと、局面を左右に反転したときの対称性を[ネットのテスト](../../crates/minase/src/eval/nnue/network/tests.rs)で検査する。
+[直接出力のテスト](../../crates/minase/src/eval/nnue/network/tests/direct.rs)では、鏡映に関する重みの制約と反転後の局面の評価値も確かめる。
+基底特徴の反転は[特徴のテスト](../../crates/minase/src/eval/features.rs)で、駒と升の組ごとに点数を持つ比較用の評価関数PSTは[PSTのテスト](../../crates/minase/src/eval/pst/tests.rs)で確かめる。
+
+計算が正しくても、学習で得た重みに[検証損失からは分からない駒の価値の歪み](../lessons/validation-loss-hides-material-distortion.md)が残ることがある。
+LayerStackとSimpleでは、[駒除去差分の診断](nnue-training.md#駒除去差分)で、局面から駒を1枚取り除いたときの評価値の変化を調べる。
+直接出力では、この診断に必要な量子化前の重みを現行の学習器で扱えない。
+評価値の分布と合法手の評価差は、[ほかの2つの診断](nnue-training.md#学習した重みを診断する)で調べられる。
+PSTの評価値は、[PSTとFMの学習手順](pst-training.md)に従い、`minase-trainer diag pst-compare`で独立に計算した整数値と照合する。
 
 ### プロトコルと外部接続
 
@@ -311,8 +330,11 @@ printf 'setoption name RuleSet value JCSA\nsetoption name EvalFile value %s\nisr
 
 プロトコルの不具合は、エンジンを手で起動してコマンドを送り、応答を読んで調べる。
 
+次の例では、`net`に評価関数の重みファイルの絶対パスを指定する。
+
 ```console
-printf 'usi\nsetoption name RuleSet value JCSA\nsetoption name EvalFile value %s\nisready\nposition startpos\nmoves\nstate\ngo depth 4\n' <ネット> \
+net=/path/to/network.nnue
+printf 'usi\nsetoption name RuleSet value JCSA\nsetoption name EvalFile value %s\nisready\nposition startpos\nmoves\nstate\neval\ngo depth 4\n' "$net" \
   | cargo run --release --bin minase -- --protocol usi
 ```
 
@@ -335,25 +357,32 @@ GUI、lishogiのBotブリッジ、または対局ハーネスとの間でだけ�
 
 #### CECPとxboardによる接続確認
 
-CECPの接続を実際のGUIとの対局で確かめるときは、xboardでminase同士の時間制御対局を1局指させる。
-Xディスプレイのない環境では、Xvfbなどの仮想Xディスプレイの上でxboardを起動する。
+対局ソフトのXBoardは、Chess Engine Communication Protocol（CECP）でminaseと通信する。
+まず`cargo build --release --bin minase`でエンジンをビルドする。
+次の例では、`net`に評価関数の重みファイルの絶対パスを指定する。
+接続を確かめるには、コマンド`xboard`で持ち時間を設定し、minase同士で1局指させる。
+Xディスプレイがない場合は、次の例の`xboard`を`xvfb-run -a xboard`に替えて仮想ディスプレイ上でXBoardを起動する。
 
 ```console
+net=/path/to/network.nnue
 xboard -variant chu \
-  -fcp "target/release/minase --protocol cecp" -firstOptions "RuleSet=JCSA,EvalFile=<ネット>" \
-  -scp "target/release/minase --protocol cecp" -secondOptions "RuleSet=JCSA,EvalFile=<ネット>" \
+  -fcp "target/release/minase --protocol cecp" -firstOptions "RuleSet=JCSA,EvalFile=$net" \
+  -scp "target/release/minase --protocol cecp" -secondOptions "RuleSet=JCSA,EvalFile=$net" \
   -tc 1 -inc 1 -mg 1 -autoCallFlag true -testLegality false \
   -saveGameFile mm.pgn -debugMode true -nameOfDebugFile mm.debug
 ```
 
-`-firstOptions`と`-secondOptions`はエンジンが握手で宣言したオプションの値をコンマ区切りで指定する引数であり、xboardはその値を最初の`new`より前に`option RuleSet=JCSA`および`option EvalFile=<ネット>`として送る。
-minaseは規則セットと評価ネットの既定値を持たないので、どちらかの指定が欠けると最初の`new`でエラーを出して終了する。
+`-firstOptions`と`-secondOptions`には、各エンジンが接続時に宣言するオプションの値をコンマで区切って指定する。
+XBoardは対局開始を告げる最初の`new`より前に、規則セットを`option RuleSet=JCSA`、重みファイルを`option EvalFile=<絶対パス>`として送る。
+どちらかが欠けると、minaseは最初の`new`でエラーを出して終了する。
 `-tc 1 -inc 1`は持ち時間1分と1手ごとの加算1秒、`-mg 1`は対局数1を表す。
-時間切れの検出には`-autoCallFlag true`を書き、`-autoflag`の後に`true`などの値を書かない（[xboardの教訓](../lessons/xboard-autoflag-argtrue.md)）。
+中将棋の合法手の判定をエンジンに任せるため、`-testLegality false`でXBoard側の検査を無効にする。
+時間切れの検出には`-autoCallFlag true`を書き、値を取らない`-autoflag`の後に`true`などを書かない（[xboardの教訓](../lessons/xboard-autoflag-argtrue.md)）。
 
-対局が終局まで進み、時間切れと`Illegal move`がともに0件であり、両エンジンの`RESULT`行と`mm.pgn`の結果が一致することを確かめる。
-xboardとエンジンの送受信は`mm.debug`に記録される。
-外部エンジンとの接続試験は、後手のエンジンを指定する`-scp`をそのエンジンの起動コマンドに替えて同じ条件で行う。
+対局後は、通信記録の`mm.debug`で時間切れと`Illegal move`がともに0件であることを確かめる。
+同じ記録でXBoardから両エンジンへ送られた2つの`result`行を探し、それぞれの勝敗が棋譜`mm.pgn`の`Result`欄と一致することも確認する。
+
+XBoardで外部エンジンとの接続を試すときは、`-scp`をそのエンジンの起動コマンドに替え、`-secondOptions`を相手が受け付けるオプションに合わせる。
 
 #### 外部接続の切り分け
 

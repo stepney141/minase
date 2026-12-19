@@ -1,0 +1,92 @@
+{
+  "created_utc": "2026-12-16 15:35:53 UTC",
+  "study": "After inspecting the six encounters among the archived C,U,G against J,V, replicate the two-opponent comparison on the new and still unused 200-pair series of the search-group study. Reuse just the already specified no-parameter-change C:J and G:J comparisons. Add four comparisons at the end in the stated order. No change to any parameter, policy, timing, or ordering of the 32 group-study comparisons. No decision to collect or exclude a sample based on any score. No adoption by this experiment.",
+  "question": "Against the equal-weight average of J and V, is the score gain H=C-U from the learned direct network's post-training correction greater than the absolute residual |R|=|U-G|? Denote the score means against the same opponents by C,U,G. Estimate the overall gap D=C-G=H+R. This is a comparison of realized scores with two selected opponents. It is not an attribution to individual training procedures nor an Elo decomposition.",
+  "primary": "Report the two contrasts H+R=C-G and H-R=C-2U+G. Both must have strictly positive lower endpoints for the directional claim H>|R|. Use all 200 color pairs with one paired observation per opening, giving J and V equal weight. Bound each unknown score at 4096 plies by 0 or 1 adversarially according to its coefficient. For each of those contrasts report a conservative normal band from the estimated mean of each endpoint plus or minus the corresponding standard error times Phi^-1(1-0.05/4), Bonferroni for two two-sided comparisons. Use those bands for the directional claim. No pooling with the discovery set.",
+  "secondary": "Also show the observed complete-pair estimates of C,U,G and C-U, U-G, C-G, C-2U+G per opponent and on the equal-weight mean. Complete pairs are the intersection of uncensored openings in all six matches within a series. Include individual normal 95% intervals and the score range with unobserved games free to take either extreme on all 200 openings. Give the same description for the older exploratory games, orient J:G and V:G to G, and check the per-opening identity D=H+R. For all score differences report percentage points, not ratios of rates. A residual interval containing 0 is not an equivalence test.",
+  "inputs": "The candidates all use the unchanged executable with the tuning feature, with EvalFile the only option. The opponents use the standard executable at the same commit with their EvalFile specified. Verify all matched opening seeds, prefix moves and both players' seeds. Check disjointness of the old vs new seeds and opening sequences, identities of the networks, default parameter selection, rule sets, no losses from technical faults. Match controls and opening set follow the parameter-play study. The archive and the new series may differ in command vs commit mode; do not evaluate throughput or merge them. Respect compute.slice and change only resource allocations as needed.",
+  "reference": 6813004000000,
+  "discovery": [
+    "rcj",
+    "ruj",
+    "rjg",
+    "rcv",
+    "ruv",
+    "rvg"
+  ],
+  "rules": "lishogi",
+  "runner": "3.4.0",
+  "runner_sha256": "84647d24cf215c67d4213d7be47c5191b48c8b568d056c7d1cdfd9696cc8effb",
+  "commit": "e057548780ba86738fd1c25bcd67ab24b49b7430",
+  "binary": "7c96519496e3dcb0e87c269a28eed76d7557aac361a9f237085c9eae6373f24d",
+  "max_ply": 4096,
+  "threads": 1,
+  "nodes": 20000,
+  "openings": 200,
+  "hash_mb": 256,
+  "seed": 6813220000000,
+  "tuning": "6ab70613af14b19616b0e7e33afb71d9fc096f1b0a2898dc9e7bcf16cdd2c7e7",
+  "converted_sha256": {
+    "c": "d7a1edb63e8acab062eb24cc52fb137a610ffc8a94243c7a75f42c89e13f5451",
+    "u": "d45c5cb256bf20f9aa9c5357154eed5296e88c820f2f96edd00423cfdb505264",
+    "g": "415020879b9086772acb168397dfa406a1432350c151f87b635b3f271153d1a9",
+    "j": "3d456c9a5cf227c9d3fcb26472e96f2994c0656fa3e7e3f6c1f588ad6514e679",
+    "v": "2a5925b289d966f57d7e85e2cc779d8c2d03fbc702eaaff33c7ece538442b27b"
+  },
+  "existing": "mpc00",
+  "reused": [
+    "mpc00",
+    "mpg00"
+  ],
+  "new_runs": [
+    "abuj",
+    "abcv",
+    "abuv",
+    "abgv"
+  ],
+  "labels": {
+    "mpc00": [
+      "c",
+      "j"
+    ],
+    "mpg00": [
+      "g",
+      "j"
+    ],
+    "abuj": [
+      "u",
+      "j"
+    ],
+    "abcv": [
+      "c",
+      "v"
+    ],
+    "abuv": [
+      "u",
+      "v"
+    ],
+    "abgv": [
+      "g",
+      "v"
+    ]
+  },
+  "folders": {
+    "mpc00": "direct-screlu-groups-corrected-00-vs-30-v4-nodes20000",
+    "mpg00": "direct-screlu-groups-gen3-00-vs-30-v4-nodes20000",
+    "abuj": "direct-screlu-opponents-uncorrected-vs-30-v4-nodes20000",
+    "abcv": "direct-screlu-opponents-corrected-vs-v260-nodes20000",
+    "abuv": "direct-screlu-opponents-uncorrected-vs-v260-nodes20000",
+    "abgv": "direct-screlu-opponents-gen3-vs-v260-nodes20000"
+  },
+  "mask": {
+    "mpc00": 0,
+    "mpg00": 0,
+    "abuj": 0,
+    "abcv": 0,
+    "abuv": 0,
+    "abgv": 0
+  },
+  "sensitivity": {
+    "different_search": []
+  }
+}

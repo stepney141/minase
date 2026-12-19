@@ -1,0 +1,46 @@
+{
+  "created_utc": "2026-12-17 08:01:37 UTC",
+  "question": "Is the advantage of weights trained on third-generation rather than first-generation teachers visible when selecting the next 30 own moves? Compare with changing the recipe, the seed, the number of teacher files, and replacing G by C.",
+  "scope": "Exploratory. The 796 one-move observations, earlier 60-ply comparisons and separate full-length matches are known. No results in this study used to pick the six weights, sample or tests. Do not select engine settings from this comparison.",
+  "sample": "Use all 796 one-move positions at ply 120 or 121 from 199 distinct openings, and exactly the same assignment of the later evaluator per position. Check the initial move against all corresponding prior one-move records. Both sides start with empty search history. Give each network 60 plies against C. If still in play, reset both engines with full game history, continue to ply 4096 at most with C as opponent. Count terminal outcomes in the initial 60 plies unchanged. Start each line independently.",
+  "labels": [
+    "x",
+    "y",
+    "y2",
+    "qa",
+    "g",
+    "c"
+  ],
+  "effects": {
+    "generation": {
+      "qa": 1,
+      "y": -0.5,
+      "y2": -0.5
+    },
+    "seed": {
+      "y2": 1,
+      "y": -1
+    },
+    "recipe": {
+      "y": 1,
+      "x": -1
+    },
+    "sample": {
+      "g": 1,
+      "qa": -1
+    },
+    "current": {
+      "c": 1,
+      "g": -1
+    }
+  },
+  "primary": "For each contrast average scores within each opening. Show the overall change, the changes with C or G after the 60 plies, C minus G of those changes, and the overall change minus the corresponding overall effect under the one-move protocol. Protocols differ in timing of the history reset and the duration of applying the evaluator; the last difference is not a pure duration effect. Continuation strata use different positions. Terminal games count by assigned continuation.",
+  "uncertainty": "Score wins, draws and losses as 1, 0.5 and 0, assign 0.5 to unfinished games and also show a range with unresolved results in [0,1], respecting repeated use of the same line. Individual and simultaneous normal 95% intervals using sample SD across 199 paired openings, Bonferroni across 25 comparisons. Sensitivity bounds address incomplete games on this sample, not sampling uncertainty.",
+  "prior_design": "cef60b153895fdfffa85ebf6def6af47b215113317c4454aa8b953fae568a523",
+  "prior_scores": "afc8027f18d89f990b0cb6f66b7d4ea9b6be20196afec1cbe027e8c8fbe57294",
+  "y2": "1a9079170e1097a46193a0388123318e8d24042e80b6e02f8fd62288dec26c8c",
+  "nodes": 20000,
+  "plies": 60,
+  "hash_mb": 32,
+  "threads": 1
+}

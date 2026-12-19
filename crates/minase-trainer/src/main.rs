@@ -55,6 +55,8 @@ enum PstCommand {
 
 #[derive(Subcommand)]
 enum NnueCommand {
+    /// 自己対局結果へのロジスティック回帰でA型の駒位置表を補正する。
+    FitCorrection(minase_trainer::nnue::fit_correction::Args),
     /// 手書き評価v0をPSQTで表したtatara形式のLayerStackへ書き出す。
     ExportHandcrafted(minase_trainer::nnue::handcrafted::Args),
     /// 構造を選んで学習する。
@@ -121,6 +123,9 @@ fn main() -> std::process::ExitCode {
 
 fn run_nnue(command: NnueCommand) -> Result<(), Box<dyn std::error::Error>> {
     match command {
+        NnueCommand::FitCorrection(args) => {
+            minase_trainer::nnue::fit_correction::run(args).map_err(Into::into)
+        }
         NnueCommand::ExportHandcrafted(args) => {
             minase_trainer::nnue::handcrafted::run(args).map_err(Into::into)
         }

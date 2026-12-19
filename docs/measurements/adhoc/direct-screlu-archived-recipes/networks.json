@@ -1,0 +1,12 @@
+{
+  "best": {
+    "sha256": "4833cf6812234c1d68af0ba6559e1798b220c9a1d20c905be6e1e81bcc036c3c",
+    "source_sha256": "a81856b3ab90924a833b0f8b4494ecaded6299dd30b3e2dde5b9ced0a7bab501",
+    "steps": 11560
+  },
+  "latest": {
+    "sha256": "85d089e1835e2f11841a781ab0c18add58691bf18075781091e1cafb18408d7e",
+    "source_sha256": "a38538c4090d3349599df17143d352c96835d3abd619c0680cff6bf1a8f641d6",
+    "steps": 17340
+  }
+}

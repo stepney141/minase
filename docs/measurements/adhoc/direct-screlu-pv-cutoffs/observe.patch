@@ -1,0 +1,109 @@
+--- a/crates/minase/src/search/alphabeta/searcher.rs
++++ b/crates/minase/src/search/alphabeta/searcher.rs
+@@ -160,6 +160,9 @@
+         tt_hits: [false; MAX_PLY as usize + 1],
+         previous_pv: Vec::new(),
+         follow_pv: [false; MAX_PLY as usize + 1],
++        observed_cut: None,
++        observed_best: None,
++        observed_line: Default::default(),
+         pv: (0..=MAX_PLY)
+             .map(|ply| Vec::with_capacity((MAX_PLY - ply) as usize))
+             .collect(),
+@@ -322,6 +325,9 @@
+     /// 先読みで始めた主ワーカーだけが記録する反復。
+     pub(super) ponder_iteration: Option<PonderIteration>,
+     /// plyごとの主変化。行plyは、その深さ以降の最善応手列を保持する。
++    pub(super) observed_cut: Option<(u32, u8, i32, Option<Move>)>,
++    pub(super) observed_best: Option<(u32, u8, i32, Option<Move>)>,
++    pub(super) observed_line: (u32, u32, u32, u32, Option<(u32, u8, i32, Option<Move>)>),
+     pub(super) pv: Vec<Vec<Move>>,
+     /// 前の完了反復の主変化。反復開始時に写し、窓の読み直しでは更新しない（Stockfish src/search.cpp:383）。
+     pub(super) previous_pv: Vec<Move>,
+--- a/crates/minase/src/search/alphabeta/negamax.rs
++++ b/crates/minase/src/search/alphabeta/negamax.rs
+@@ -122,6 +122,9 @@
+         // PVノードはcutNodeにしない（Stockfish src/search.cpp:766）。
+         #[cfg(feature = "invariants")]
+         assert!(!(beta - alpha > 1 && cut_node));
++        if ply == 1 {
++            self.observed_cut = None;
++        }
+         self.pv[ply as usize].clear();
+
+         if depth == 0 || ply >= MAX_PLY {
+@@ -216,6 +219,9 @@
+                         {
+                             self.stats.tt_cutoffs += 1;
+                         }
++                        if ply == 1 && pv_node && value.bound == Bound::Exact {
++                            self.observed_cut = Some((depth, value.depth, value.score, tt_move));
++                        }
+                         return Some(value.score);
+                     }
+                 }
+--- a/crates/minase/src/search/alphabeta/root.rs
++++ b/crates/minase/src/search/alphabeta/root.rs
+@@ -492,6 +492,13 @@
+                     window.widen_high(score);
+                 } else {
+                     if rank == 0 {
++                        self.observed_line = (
++                            window_depth,
++                            increase_depth_reduction(self.search_again_counter),
++                            reduction.failed_high_count,
++                            reduction.recovery,
++                            self.observed_best,
++                        );
+                         self.fail_high_recovery = reduction.recovery_after_completion();
+                     }
+                     lines.push(RootLine {
+@@ -655,6 +662,7 @@
+                 window_depth - 1
+             };
+             let alpha_before = alpha;
++            self.observed_cut = None;
+             let before = self.nodes;
+             let score = self.search_move(
+                 &mut position,
+@@ -692,6 +700,7 @@
+                 best_score = score;
+                 best_move = mv;
+                 best_capture = capture;
++                self.observed_best = self.observed_cut;
+                 self.update_pv(0, mv);
+             }
+             alpha = alpha.max(score);
+--- a/crates/minase/src/search/alphabeta/deepening.rs
++++ b/crates/minase/src/search/alphabeta/deepening.rs
+@@ -444,5 +444,30 @@
+         }
+     }
+     let time_reduction = instability_scaling.map_or(1000, |scaling| scaling.time_reduction);
++    let (window, again, high, recovery, cut) = searcher.observed_line;
++    let len = completed_lines[0].pv.len();
++    let (requested, stored, reply) = match cut {
++        Some((requested, stored, score, mv)) => {
++            assert_eq!(result.score, -score);
++            assert_eq!(len, 1);
++            assert!(u32::from(stored) >= requested);
++            let mut child = position.clone();
++            let generator = minase_core::MoveGenerator::new(searcher.rules);
++            child.try_make_move(result.best_move, &generator).unwrap();
++            let reply = match mv {
++                None => "absent".to_owned(),
++                Some(m) => match minase_core::notation::usi::text(&child, m, &generator) {
++                    Ok(text) => text,
++                    Err(_) => "illegal".to_owned(),
++                },
++            };
++            (requested, stored, reply)
++        }
++        None => (0, 0, "none".to_owned()),
++    };
++    eprintln!(
++        "diag {} {len} {window} {again} {high} {recovery} {requested} {stored} {reply}",
++        result.depth
++    );
+     main_worker_outcome(&searcher, result, completed_lines, time_reduction)
+ }

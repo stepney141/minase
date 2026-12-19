@@ -51,8 +51,11 @@ systemd-run --user --unit=<サービス名> --setenv=PATH="$PATH" -p WorkingDire
 連続生成スクリプトは、第N世代の番号iの教師ファイルのシードを`seed_base + seed_generation_step × N + seed_book_step × i`として照合する。
 そのため、制御スクリプトの`--seed-base`にはこの式でiを0とした値（`seed_base + seed_generation_step × N`）を渡し、`--seed-book-step`には連続生成スクリプトと同じ`seed_book_step`を渡す。
 
-生成コミットは連続生成スクリプトと同じ反復のコミットとし、`--eval-file`にはNASにある第N−1世代のネット（第1世代ではv0のネット）のファイルを渡す。
-`--eval-file`のネットはtatara形式であり、生成機のエンジンがファイルの構造記述からLayerStackかSimpleかを判定するため、どちらの構造のネットも同じ引数で渡せる。
+生成するエンジンには、同じ世代の連続生成スクリプトで指定したコミットを使う。
+`--eval-file`には、生成機で動かすエンジンが読み込める[重みファイル](file-formats.md#教師データと重み)を指定する。
+[第3世代までの反復](../plans/archived/nnue-generation-iteration.md)では、共有ストレージに置いた第N−1世代のネットを使った。
+第1世代の生成には、世代反復の出発点となるv0のネットを使った。
+指定したコミットのエンジンが対応していれば、同じ引数でLayerStackとSimpleに加えてA型の直接出力も指定できる（[読み込み時に構造を選ぶADR](../adr/select-the-nnue-head-on-load-and-allow-direct-screlu-for-inference.md)）。
 
 ### 記録する局面の間引き
 

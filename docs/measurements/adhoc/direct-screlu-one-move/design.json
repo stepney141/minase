@@ -1,0 +1,82 @@
+{
+  "created_utc": "2026-12-16 21:40:15 UTC",
+  "question": "How much does the very first chosen move matter at the same endpoints? Distinguish changing scores for two completed trajectories, disagreeing on the next move, and changing the game outcome. One intervention, all later policies matched. Not a network selection test.",
+  "known": "Exploratory. Path ranks and prior tournament results are known, including the large two QA wins over Y and Y2. Before choosing this design the mismatch counts Y vs QA (501), Y vs X (472), C vs G (673), C vs U (623) and others were seen. No Y2 endpoint moves or new continuations were examined. Labels and openings will not be selected by these outcomes.",
+  "sample": "Use every endpoint of the verified path ranking study: 796 = 199 pairs times two colors times two trajectory choices. The original pair 89 is excluded as before because a path ended before the endpoint. Retain initial moves and full game history. All comparisons use the same 796 positions, including agreements.",
+  "program": "e057548780ba86738fd1c25bcd67ab24b49b7430",
+  "sha256": "7c96519496e3dcb0e87c269a28eed76d7557aac361a9f237085c9eae6373f24d",
+  "rules": "L1,L2,P0,P3,R1,E1,E3",
+  "nodes": 20000,
+  "threads": 1,
+  "hash_mb": 32,
+  "labels": [
+    "y",
+    "y2",
+    "x",
+    "qa",
+    "g",
+    "j",
+    "u",
+    "c"
+  ],
+  "networks": {
+    "y": "f7f601d7297b560066b4bf2baf6bbf94285efcea10b4225b5802f27a9318b887",
+    "y2": "4aaa7bd470f8f0f6b2b4ea4d279b1995a996cce5cf50cc27ce5ab140dae31927",
+    "x": "4833cf6812234c1d68af0ba6559e1798b220c9a1d20c905be6e1e81bcc036c3c",
+    "qa": "5677cac539a3bce192ae38e1c74ea7cfba4c8b089016d604979d66d693971056",
+    "g": "415020879b9086772acb168397dfa406a1432350c151f87b635b3f271153d1a9",
+    "j": "3d456c9a5cf227c9d3fcb26472e96f2994c0656fa3e7e3f6c1f588ad6514e679",
+    "u": "d45c5cb256bf20f9aa9c5357154eed5296e88c820f2f96edd00423cfdb505264",
+    "c": "d7a1edb63e8acab062eb24cc52fb137a610ffc8a94243c7a75f42c89e13f5451"
+  },
+  "inputs": {
+    "y": "bfba771e84eaf6f291b160eb3f8b28ec7764444d6d0a8bc35582732c80e1f470",
+    "x": "d313328ea62e66ccc87f2b5dfe2ab9f853085eb3c666a1b40951c352eefd0bf1",
+    "qa": "40ee55a9c2b41b8cd589b2a705322c43c2eedf8f81b7a6fd542dbb98a2c3254c",
+    "g": "214d569b8e290a3132fa1ea0795339d775aeef0536ec57edc13d3c3b53255b15",
+    "j": "8269edee7cbf6743a284fa245d9c9ba0601b61f79ee2efa3421895e0fec803d8",
+    "u": "c34e7d0ec346414cd3a0b4660b789a1daa77533b95e7e523a074b6fdb30030a5",
+    "c": "e39afe066c71432568b18f59422211f2f7b26dbcd5ae807858ac43ff4c943537"
+  },
+  "exclude": [
+    89
+  ],
+  "allocation": "Randomize at opening level within a checkerboard. Sort pairs by sha256 of the ASCII string minase-one-move-20261217/ followed by the one-based decimal opening number without padding. For the first 100 pairs in this order, let C follow on the first G path and second C path, G on the two others. For the other 99 pairs swap G and C. Within each pair give each follower both colors and each path once. The opponent is always C. Exactly one follower per position is tested; do not estimate both follower outcomes on one position.",
+  "play": "Use each distinct first move among eight weights once at each position, with two fresh engine processes after imposing it. Start evaluating the response with empty search histories, including when the first move is the follower's own choice. No pondering, resigning or evaluation adjudication. End at the normal terminal position or a total of 4096 plies. Reuse the same observed continuation for candidates picking the same move. Keep all positions even if all eight choices agree.",
+  "effects": {
+    "generation": {
+      "qa": 1,
+      "y": -0.5,
+      "y2": -0.5
+    },
+    "seed": {
+      "y2": 1,
+      "y": -1
+    },
+    "recipe": {
+      "y": 1,
+      "x": -1
+    },
+    "sample": {
+      "g": 1,
+      "qa": -1
+    },
+    "correction": {
+      "c": 1,
+      "u": -1
+    },
+    "current": {
+      "c": 1,
+      "g": -1
+    },
+    "old": {
+      "u": 1,
+      "j": -1
+    },
+    "corpus": {
+      "j": 1,
+      "qa": -1
+    }
+  },
+  "analysis": "Score the original side (win=1, draw or cutoff=0.5, loss=0). For each prespecified contrast, average the four within-opening differences. Use normal 95% intervals with the sample standard deviation across the 199 opening averages divided by sqrt(199), individually and with Bonferroni across all eight. Report the range under worst/best assignment of censored outcomes per distinct continuation, cancelling equal moves first. Also compute simultaneous intervals for those two endpoints (16, descriptive). Split results by follower and path descriptively. Show disagreements and outcome changes separately. No stopping by outcomes. No inference on training seed distributions, other positions, or a general causal effect of the recipe."
+}

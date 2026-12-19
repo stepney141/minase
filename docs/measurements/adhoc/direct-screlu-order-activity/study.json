@@ -1,0 +1,22 @@
+{
+  "utc": "2026-12-16 19:17:09 UTC",
+  "source": "20bc35bc92a9b6b3c1d4843b073752cd9ee0b8278b753d1caa52b1eede3d328e",
+  "groups": {
+    "g": [
+      "rug",
+      "qcg",
+      "qug",
+      "gc3"
+    ],
+    "j": [
+      "ruj",
+      "qcj",
+      "quj",
+      "rcj"
+    ]
+  },
+  "context": "Exploratory mechanism study after seeing G-side aggregate frequencies for all four old-network arms, before seeing CU and UC against J. No selection of openings or model adoption. Two games of each of all 200 openings retained, including if cutoff, since the endpoint is earlier.",
+  "units": "candidate player only, candidate starts first and second. Sample averages of both sides per opening. Opponent G and J separately. Factors UU,CU,UC,CC: first is static, second secondary quiet move ordering; use the same fixed contrasts with weights +/-0.5 as in evaluation-ordering. 1.96 normal intervals; simultaneous Bonferroni for four inactivity contrasts only. Report estimate and individual interval for the difference between these contrasts. Verify origin identity and final material total against USI dumps.",
+  "inactive": "Game where either of the two original unpromoted rooks or two original unpromoted bishops never had a safe move, never attacked an enemy, never defended an attacked ally for >=20 consecutive candidate turns during plies 21-100, same definition as piece-mobility. Also show counts for individual types and original kirin.",
+  "material": "At ply 160 including opening (or end if earlier), total value of enemy pieces captured by original R and B, total loss to opponent of R and B. Also changes from promotion of own R/B minus promotion by opposing R/B, and sum of those changes plus captures less losses. Compare to total balance and the remainder. Use capture-value and fixed-captures functions and rules as-is. No conditioning on the eventual winner or exposure."
+}
