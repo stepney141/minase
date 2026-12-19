@@ -1,0 +1,16 @@
+[package]
+name = "mate-cook-turns-bench"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+mimalloc = "0.1.52"
+minase = { path = "../../../../crates/minase", default-features = false }
+minase-core = { path = "../../../../crates/minase-core" }
+
+[profile.release]
+lto = true
+codegen-units = 1

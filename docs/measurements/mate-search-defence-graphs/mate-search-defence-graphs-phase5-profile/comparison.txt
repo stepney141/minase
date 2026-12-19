@@ -1,0 +1,7 @@
+a: base = perf = counts; visits=4804804; verified=mate; line_length=3271
+b: perf = counts; visits=50000000; verified=mate; line_length=3257
+sm48: perf = counts; visits=60000000; verified=mate; line_length=31
+kh37: perf = counts; visits=13122862; verified=mate; line_length=25
+kh31: perf = counts; visits=13053878; verified=mate; line_length=29
+kh26: perf = counts; visits=7477503; verified=mate; line_length=19
+kh62: perf = counts; visits=4918954; verified=mate; line_length=47

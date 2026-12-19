@@ -1,0 +1,451 @@
+diff --git a/crates/minase-core/src/movegen/control.rs b/crates/minase-core/src/movegen/control.rs
+index 7813a009..837ad523 100644
+--- a/crates/minase-core/src/movegen/control.rs
++++ b/crates/minase-core/src/movegen/control.rs
+@@ -67,6 +67,7 @@ impl Position {
+     /// royal piece) coincide with the existence of a legal capture of that square. For an enemy
+     /// lion, lion capture restrictions may still forbid the capture.
+     pub fn attackers_to_by(&self, color: Color, square: Square, occupied: Bitboard) -> Bitboard {
++        super::phase5_attack(super::Phase5Attack::Reverse);
+         let tables = attack_tables();
+         (ordinary_attackers_to(tables, self, color, square, occupied)
+             | special_attackers_to(tables, self, color, square))
+diff --git a/crates/minase-core/src/movegen/gives_check.rs b/crates/minase-core/src/movegen/gives_check.rs
+index e59e4b8a..555f4086 100644
+--- a/crates/minase-core/src/movegen/gives_check.rs
++++ b/crates/minase-core/src/movegen/gives_check.rs
+@@ -174,6 +174,7 @@ fn can_capture_all_royals(
+     generator: &MoveGenerator,
+     royals: Bitboard,
+ ) -> bool {
++    super::phase5_attack(super::Phase5Attack::TwoRoyals);
+     let mut moves = Vec::new();
+     generator.generate_moves(position, &mut moves);
+     moves.into_iter().any(|mv| {
+@@ -194,6 +195,7 @@ fn directly_attacks_royal(
+     from: Square,
+     royal: Square,
+ ) -> bool {
++    super::phase5_attack(super::Phase5Attack::Direct);
+     let id = movement_profile(kind);
+     let profile = movement_profile_data(id);
+     if !matches!(profile.special, SpecialMovement::None) {
+diff --git a/crates/minase-core/src/movegen/mod.rs b/crates/minase-core/src/movegen/mod.rs
+index ad54df89..7315ba8c 100644
+--- a/crates/minase-core/src/movegen/mod.rs
++++ b/crates/minase-core/src/movegen/mod.rs
+@@ -18,6 +18,56 @@ pub use checked::IllegalMove;
+ pub use gives_check::CheckContext;
+ pub use search_captures::{CaptureCache, CaptureCandidate, OrdinaryCapturer};
+ 
++#[doc(hidden)]
++#[derive(Clone, Copy)]
++pub enum Phase5Region {
++    Core,
++    Verifier,
++}
++
++pub(crate) enum Phase5Attack {
++    Reverse,
++    Direct,
++    TwoRoyals,
++}
++
++use std::cell::Cell;
++
++thread_local! {
++    static PHASE5_REGION: Cell<Option<Phase5Region>> = const { Cell::new(None) };
++    static PHASE5_ATTACKS: [Cell<[u64; 3]>; 2] = const { [Cell::new([0; 3]), Cell::new([0; 3])] };
++}
++
++#[doc(hidden)]
++pub struct Phase5Scope(Option<Phase5Region>);
++
++impl Drop for Phase5Scope {
++    fn drop(&mut self) {
++        PHASE5_REGION.set(self.0);
++    }
++}
++
++#[doc(hidden)]
++pub fn phase5_region(region: Option<Phase5Region>) -> Phase5Scope {
++    Phase5Scope(PHASE5_REGION.replace(region))
++}
++
++#[doc(hidden)]
++pub fn phase5_attack_counts() -> [[u64; 3]; 2] {
++    PHASE5_ATTACKS.with(|counts| counts.each_ref().map(|count| count.replace([0; 3])))
++}
++
++pub(crate) fn phase5_attack(kind: Phase5Attack) {
++    if let Some(region) = PHASE5_REGION.get() {
++        PHASE5_ATTACKS.with(|counts| {
++            let count = &counts[region as usize];
++            let mut value = count.get();
++            value[kind as usize] += 1;
++            count.set(value);
++        });
++    }
++}
++
+ use crate::attacks::{AttackTables, attack_tables};
+ use crate::board::Square;
+ use crate::mv::Move;
+diff --git a/crates/minase/src/search/mate/dfpn.rs b/crates/minase/src/search/mate/dfpn.rs
+index 72e97879..449b797a 100644
+--- a/crates/minase/src/search/mate/dfpn.rs
++++ b/crates/minase/src/search/mate/dfpn.rs
+@@ -1,7 +1,7 @@
+ use std::collections::{HashMap, hash_map::Entry};
+ use std::hash::{BuildHasherDefault, Hash, Hasher};
+ 
+-use minase_core::movegen::CheckContext;
++use minase_core::movegen::{CheckContext, Phase5Region, phase5_region};
+ use minase_core::position::Undo;
+ use minase_core::rules::MoveRules;
+ use minase_core::{
+@@ -10,7 +10,7 @@ use minase_core::{
+ 
+ use super::tt::{FINITE_MAX, INF, Numbers, Record, Table, search_key};
+ use super::verifier::{Advice, Claim, Research, Work};
+-use super::{MateReason, ReuseTable};
++use super::{MateReason, ReuseTable, phase5_probe};
+ use crate::search::alphabeta::royal::captures_last_royal;
+ 
+ #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+@@ -447,6 +447,7 @@ impl<const BOUNDED: bool> Tree<'_, BOUNDED> {
+             .copied()
+             .find(|&mv| captures_last_royal(position, mv))
+         {
++            phase5_probe::children(0);
+             return Err(Report {
+                 value: Value::independent(Record::solved(
+                     if attacking {
+@@ -494,7 +495,11 @@ impl<const BOUNDED: bool> Tree<'_, BOUNDED> {
+                     all_non_escaping = false;
+                 }
+                 Value::repeated(repeat.depth())
+-            } else if !attacking && self.can_capture_defending_royals(position) {
++            } else if !attacking && {
++                let result = self.can_capture_defending_royals(position);
++                phase5_probe::capture_probe(result);
++                result
++            } {
+                 if remaining >= 2 {
+                     Value::independent(Record::solved(Claim::Proof, 1))
+                 } else {
+@@ -520,8 +525,14 @@ impl<const BOUNDED: bool> Tree<'_, BOUNDED> {
+                 Value::independent(record)
+             };
+             position.unmake_move(undo);
++            let before = frame.children.capacity();
+             frame.children.push(Child { mv, value });
++            let after = frame.children.capacity();
++            if before != after {
++                phase5_probe::allocation(before, after);
++            }
+         }
++        phase5_probe::children(frame.children.len());
+         if BOUNDED
+             && !attacking
+             && (frame.children.is_empty() || (!self.rules.e1 && ply > 0 && all_non_escaping))
+@@ -612,7 +623,11 @@ impl<'a> Dfpn<'a> {
+         request: Research<'_>,
+         work: &mut Work<'_, '_, '_>,
+     ) -> Result<Report, MateReason> {
++        let _region = phase5_region(Some(Phase5Region::Core));
+         let mut position = request.game.position().clone();
++        let mut shadow = request.game.clone();
++        let mut shadow_undo = Vec::new();
++        let mut unreachable = 0;
+         let rules = request.game.rules();
+         // The original root appears once, at the start of the inherited search path.
+         let (fixed_history, initial_path) = request
+@@ -671,6 +686,16 @@ impl<'a> Dfpn<'a> {
+                 ))
+             } else {
+                 work.stats.expanded_nodes += 1;
++                if position.side_to_move() != request.attacker {
++                    let reachable = (unreachable == 0).then_some(&mut shadow);
++                    if let Some(game) = reachable.as_deref() {
++                        assert!(
++                            game.position() == &position,
++                            "diagnostic referee path diverged"
++                        );
++                    }
++                    phase5_probe::replies(Phase5Region::Core, reachable, request.attacker);
++                }
+                 match tree.expand(
+                     &mut position,
+                     &mut self.moves,
+@@ -697,6 +722,11 @@ impl<'a> Dfpn<'a> {
+                     };
+                     tree.path.pop(repetition_key(rules.repetition, &position));
+                     position.unmake_move(undo);
++                    if let Some(undo) = shadow_undo.pop().expect("diagnostic path has an edge") {
++                        shadow.unplay(undo);
++                    } else {
++                        unreachable -= 1;
++                    }
+                     // Keep the outcome locally even if it could not be stored in the table.
+                     stack.last_mut().expect("a child has a parent").0.children[index].value =
+                         report.value;
+@@ -710,8 +740,23 @@ impl<'a> Dfpn<'a> {
+                         completed = Some((report, incoming));
+                     }
+                     Step::Descend(index, limits) => {
+-                        let undo =
+-                            position.make_move_unchecked(frame.children[index].mv, rules.moves);
++                        let mv = frame.children[index].mv;
++                        let shadow_edge = if unreachable != 0 || shadow.result().is_some() {
++                            None
++                        } else {
++                            let _paused = phase5_region(None);
++                            match shadow.play_with_undo(mv) {
++                                Ok((_, undo)) => Some(undo),
++                                Err(minase_core::GameError::IllegalMove {
++                                    cause: minase_core::game::IllegalMoveCause::Repetition,
++                                    ..
++                                }) => None,
++                                Err(error) => panic!("diagnostic referee rejected a move: {error}"),
++                            }
++                        };
++                        unreachable += usize::from(shadow_edge.is_none());
++                        shadow_undo.push(shadow_edge);
++                        let undo = position.make_move_unchecked(mv, rules.moves);
+                         tree.path.push(repetition_key(rules.repetition, &position));
+                         thresholds = limits;
+                         descent = Some((index, undo));
+@@ -731,7 +776,9 @@ impl Advice for Dfpn<'_> {
+         remaining_after_move: u32,
+     ) -> Option<(Claim, u32)> {
+         let defending = position.side_to_move() != self.attacker;
+-        if defending && captures_last_royal(position, mv) {
++        let direct = defending && captures_last_royal(position, mv);
++        phase5_probe::advice(!direct);
++        if direct {
+             return Some((Claim::Disproof, 0));
+         }
+         let mut child = position.clone();
+diff --git a/crates/minase/src/search/mate/mod.rs b/crates/minase/src/search/mate/mod.rs
+index 49f02102..29935a66 100644
+--- a/crates/minase/src/search/mate/mod.rs
++++ b/crates/minase/src/search/mate/mod.rs
+@@ -112,6 +112,7 @@ mod dfpn;
+ mod error;
+ mod lower_bound;
+ mod packed;
++mod phase5_probe;
+ mod reuse;
+ mod tt;
+ mod verifier;
+@@ -780,6 +781,7 @@ impl MateSolver {
+     ) -> Result<MateResult, MateSolveError> {
+         let started = clock.elapsed();
+         validate_root(game, max_ply)?;
++        let _probe = phase5_probe::Worker::start();
+         self.table.advance();
+         let mut work = Work {
+             limit: node_budget,
+diff --git a/crates/minase/src/search/mate/verifier.rs b/crates/minase/src/search/mate/verifier.rs
+index e02cf38f..fd2e8acd 100644
+--- a/crates/minase/src/search/mate/verifier.rs
++++ b/crates/minase/src/search/mate/verifier.rs
+@@ -1,7 +1,7 @@
+ use std::collections::HashMap;
+ use std::sync::atomic::{AtomicBool, Ordering};
+ 
+-use minase_core::movegen::CheckContext;
++use minase_core::movegen::{CheckContext, Phase5Region, phase5_region};
+ use minase_core::{
+     Color, Game, GameResult, GameStatus, GameUndo, Move, MoveGenerator, Position, RepetitionRule,
+     WinReason,
+@@ -11,7 +11,7 @@ use super::lower_bound::{Guarantee, LowerBoundTable};
+ use super::packed::PackedPosition;
+ use super::reuse::{Lookup, ReuseTable};
+ use super::tt::search_key;
+-use super::{MateProgress, MateReason, MateStage, MateStats, SearchClock};
++use super::{MateProgress, MateReason, MateStage, MateStats, SearchClock, phase5_probe};
+ use crate::search::alphabeta::royal::captures_last_royal;
+ 
+ #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+@@ -1138,6 +1138,7 @@ fn verify_tree(
+     work: &mut Work<'_, '_, '_>,
+     advice: &mut dyn Advice,
+ ) -> Verification {
++    let _region = phase5_region(Some(Phase5Region::Verifier));
+     let VerifyRequest {
+         game: root_game,
+         attacker,
+@@ -1165,6 +1166,7 @@ fn verify_tree(
+         root_history_len,
+     };
+     let mut game = root_game.clone();
++    phase5_probe::verifier_replies(&mut game, attacker);
+     let mut disproof_moves = Vec::new();
+     let mut root = tree.frame(
+         &game,
+@@ -1413,6 +1415,8 @@ fn verify_tree(
+                 completed = Some(completion);
+                 continue;
+             }
++            phase5_probe::verifier_replies(&mut game, attacker);
++            let child = &game;
+             let mut next = tree.frame(
+                 child,
+                 approximation,
+diff --git a/crates/minase/src/search/mate/phase5_probe.rs b/crates/minase/src/search/mate/phase5_probe.rs
+new file mode 100644
+index 00000000..8ab40cf3
+--- /dev/null
++++ b/crates/minase/src/search/mate/phase5_probe.rs
+@@ -0,0 +1,149 @@
++use std::cell::RefCell;
++use std::collections::BTreeMap;
++
++use minase_core::movegen::{Phase5Region, phase5_attack_counts, phase5_region};
++use minase_core::{Color, Game, GameResult, GameStatus, MoveGenerator};
++
++#[derive(Default)]
++struct Replies {
++    checked_nodes: u64,
++    unchecked_nodes: u64,
++    terminal_nodes: u64,
++    unreachable_nodes: u64,
++    legal: u64,
++    escaping_ongoing: u64,
++    capturable_ongoing: u64,
++    terminal: u64,
++    terminal_not_attacker_win: u64,
++}
++
++#[derive(Default)]
++struct Counts {
++    replies: [Replies; 2],
++    core_capture_probes: u64,
++    core_capture_probes_positive: u64,
++    advice_calls: u64,
++    advice_clones: u64,
++    first_allocations: u64,
++    reallocations: u64,
++    children_by_len: BTreeMap<usize, u64>,
++    allocations_by_capacity: BTreeMap<usize, u64>,
++}
++
++thread_local! {
++    static COUNTS: RefCell<Counts> = RefCell::default();
++}
++
++pub(super) struct Worker;
++
++impl Worker {
++    pub(super) fn start() -> Self {
++        COUNTS.with_borrow_mut(|counts| *counts = Counts::default());
++        phase5_attack_counts();
++        Self
++    }
++}
++
++impl Drop for Worker {
++    fn drop(&mut self) {
++        let attacks = phase5_attack_counts();
++        COUNTS.with_borrow(|counts| {
++            for (i, (name, r)) in ["dfpn", "verifier"].into_iter().zip(&counts.replies).enumerate() {
++                assert_eq!(r.legal, r.escaping_ongoing + r.capturable_ongoing + r.terminal);
++                let [reverse, direct, two_royals] = attacks[i];
++                eprintln!(
++                    "phase5-region {name} checked_nodes={} unchecked_nodes={} terminal_nodes={} unreachable_nodes={} legal={} escaping_ongoing={} capturable_ongoing={} terminal={} terminal_not_attacker_win={} reverse={} direct={} two_royals={}",
++                    r.checked_nodes, r.unchecked_nodes, r.terminal_nodes, r.unreachable_nodes,
++                    r.legal, r.escaping_ongoing, r.capturable_ongoing, r.terminal,
++                    r.terminal_not_attacker_win, reverse, direct, two_royals,
++                );
++            }
++            eprintln!(
++                "phase5-dfpn first_allocations={} reallocations={} capture_probes={} capture_probes_positive={}",
++                counts.first_allocations, counts.reallocations, counts.core_capture_probes,
++                counts.core_capture_probes_positive,
++            );
++            eprintln!("phase5-length {:?}", counts.children_by_len);
++            eprintln!("phase5-capacity {:?}", counts.allocations_by_capacity);
++            eprintln!("phase5-advice calls={} clones={}", counts.advice_calls, counts.advice_clones);
++        });
++    }
++}
++
++pub(super) fn replies(region: Phase5Region, game: Option<&mut Game>, attacker: Color) {
++    let _paused = phase5_region(None);
++    COUNTS.with_borrow_mut(|counts| {
++        let tally = &mut counts.replies[region as usize];
++        let Some(game) = game else {
++            tally.unreachable_nodes += 1;
++            return;
++        };
++        if game.status() != GameStatus::Ongoing {
++            tally.terminal_nodes += 1;
++            return;
++        }
++        if !game
++            .position()
++            .is_in_check(&MoveGenerator::new(game.rules().moves))
++        {
++            tally.unchecked_nodes += 1;
++            return;
++        }
++        tally.checked_nodes += 1;
++        let legal = game.legal_moves();
++        tally.legal += legal.len() as u64;
++        for mv in legal {
++            let (status, undo) = game
++                .play_with_undo(mv)
++                .expect("referee-generated reply is legal");
++            match status {
++                GameStatus::Finished(result) => {
++                    tally.terminal += 1;
++                    if !matches!(result, GameResult::Win { winner, .. } if winner == attacker) {
++                        tally.terminal_not_attacker_win += 1;
++                    }
++                }
++                GameStatus::Ongoing if game.can_capture_last_royal() => {
++                    tally.capturable_ongoing += 1;
++                }
++                GameStatus::Ongoing => tally.escaping_ongoing += 1,
++            }
++            game.unplay(undo);
++        }
++    });
++}
++
++pub(super) fn verifier_replies(game: &mut Game, attacker: Color) {
++    if game.position().side_to_move() != attacker {
++        replies(Phase5Region::Verifier, Some(game), attacker);
++    }
++}
++
++pub(super) fn capture_probe(positive: bool) {
++    COUNTS.with_borrow_mut(|c| {
++        c.core_capture_probes += 1;
++        c.core_capture_probes_positive += u64::from(positive);
++    });
++}
++
++pub(super) fn advice(cloned: bool) {
++    COUNTS.with_borrow_mut(|c| {
++        c.advice_calls += 1;
++        c.advice_clones += u64::from(cloned);
++    });
++}
++
++pub(super) fn allocation(before: usize, after: usize) {
++    COUNTS.with_borrow_mut(|c| {
++        if before == 0 {
++            c.first_allocations += 1;
++        } else {
++            c.reallocations += 1;
++        }
++        *c.allocations_by_capacity.entry(after).or_default() += 1;
++    });
++}
++
++pub(super) fn children(len: usize) {
++    COUNTS.with_borrow_mut(|c| *c.children_by_len.entry(len).or_default() += 1);
++}

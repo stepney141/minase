@@ -1,0 +1,2 @@
+[ perf record: Woken up 8 times to write data ]
+[ perf record: Captured and wrote 1.891 MB /home/stepney141/board-games/minase/data/mate-search-defence-graphs/out/p5-perf/fp/kh62.perf.data (16005 samples) ]

@@ -1,0 +1,28 @@
+{
+  "verified": "mate",
+  "core": "mate",
+  "verification": "passed",
+  "reason": "none",
+  "visits": "60000000",
+  "nodes": "3159756",
+  "research_nodes": "1208592",
+  "verifier_positions": "56840238",
+  "store_failures": "0",
+  "researches": "394566",
+  "contradictions": "0",
+  "reuses": "41199",
+  "checkmate": "mate",
+  "moves": 31,
+  "checkmate_sha256": "f1b89cd85e77ca7f7ecab415e3334ae032af75c7bec754a75e94922f9c889691",
+  "shortest": {
+    "status": "exact",
+    "plies": "31",
+    "line": "restored"
+  },
+  "cook": {
+    "status": "unknown",
+    "limit": "31",
+    "final_move": "skipped",
+    "reason": "node_budget"
+  }
+}

@@ -1,0 +1,29 @@
+Run from the minase repository root:
+
+  root=$PWD
+  data=$root/data/mate-search-defence-graphs
+  scripts=$root/data/worktrees/mate-search-defence-graphs/docs/measurements/mate-search-defence-graphs/mate-search-defence-graphs-phase5-profile
+  "$scripts/reproduce.sh" "$root" "$data" \
+    "$root/data/go-mate-vs-fmcs-aligned-conditions/problems.csv" \
+    /mnt/synology_nas/minase/nnue/nets/415020879b9086772acb168397dfa406a1432350c151f87b635b3f271153d1a9.bin \
+    "$data/out/phase5-reproduced"
+
+The command requires the untracked inputs, the independently built binary bin/minase-base, and
+compute, perf, readelf, objdump, llvm-symbolizer, Python 3, and the Rust toolchain.
+The capture used Rust 1.100.0, perf 7.3.9-1, LLVM 23.1.7, and Intel Core Ultra 7 265KF P cores 6 and 7.
+The selected perf event is cpu_core/cycles,period=8000009/u. Stack collection is user-only.
+Input SHA-256 digests:
+
+  bf31b1e2c5c19fbb555b9268915b1f51ddd69a8a775e95a211e87b13f10eaefd  inputs/matenro.json
+  551c9aa2cb7b2b8f84c0e88fe1090c440a25e2b273ec32b1a78c7d4a7a60f23c  inputs/final-cond-m.json
+  0d938f60a73510f4f1328ea13a33a5c152e7a0085aba5460bb4b462280dc7842  problems.csv
+
+The supplied final-cond-m.json ranks the five selected positions by visited-node count:
+  sm48  60000000
+  kh37  13122862
+  kh31  13053878
+  kh26   7477503
+  kh62   4918954
+
+Capture binaries and perf.data files remain under the measurement data directory.
+The output directory contains only the tables, symbol reports, counters and move-free USI summaries.

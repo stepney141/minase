@@ -1,0 +1,17 @@
+{
+  "verified": "mate",
+  "core": "mate",
+  "verification": "passed",
+  "reason": "none",
+  "visits": "4804804",
+  "nodes": "2947193",
+  "research_nodes": "0",
+  "verifier_positions": "1856933",
+  "store_failures": "0",
+  "researches": "0",
+  "contradictions": "0",
+  "reuses": "662",
+  "checkmate": "mate",
+  "moves": 3271,
+  "checkmate_sha256": "5da33afea6b9000e462e6c73186125a00526a7dfdd5ae63955b89a88e9cd43d0"
+}
