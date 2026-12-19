@@ -2,11 +2,11 @@
 
 ## ステータス
 
-承認済み。決定日は2026年12月16日。
+置き換え済み。[詰み探索の16バイト専用置換表は、局面ごとに確定スロット1つと、残り手数によらず共有する作業スロット1つを置く](../keep-mate-bounds-in-one-solved-slot-and-share-one-work-estimate-per-position-in-a-four-way-16-byte-table.md)によって置き換えられた。決定日は2026年12月16日。
 
 ## コンテキスト
 
-[4連想16バイト置換表のADR](archive/use-a-four-way-16-byte-generational-mate-transposition-table-with-subtree-heights-and-14-bit-remaining-plies.md)（以下、旧ADR）は、2026年12月14日に、詰み探索の専用置換表（`crates/minase/src/search/mate/tt.rs`）を、1エントリ16バイト、4エントリ1組の4連想、照合に使う50ビットの値、および14ビットの世代番号で構成すると決めた。
+[4連想16バイト置換表のADR](use-a-four-way-16-byte-generational-mate-transposition-table-with-subtree-heights-and-14-bit-remaining-plies.md)（以下、旧ADR）は、2026年12月14日に、詰み探索の専用置換表（`crates/minase/src/search/mate/tt.rs`）を、1エントリ16バイト、4エントリ1組の4連想、照合に使う50ビットの値、および14ビットの世代番号で構成すると決めた。
 旧ADRの表は、手数の上限つきの探索（最短の詰み手数を求める工程が使う、「残り何手以内に詰むか」を問う探索）で、2種類のキーを併用していた。
 探索経路上の局面へ戻る手（以下、反復）にも残り手数の打ち切りにも依存しない詰みと無条件の不詰は、局面だけのキーに置く。
 未確定の証明数と反証数、および残り手数の打ち切りに依存する不詰は、局面のキーに残り手数を混ぜたキーに置く。
@@ -14,12 +14,12 @@
 この構成では、同じ局面の「残り10手では詰まない」と「残り12手では詰まない」が別の組の別のエントリを使う。
 最短手数を求める工程は、見つけた詰みの手数から上限を1手ずつ下げて問い直すので、上限が変わるたびに同じ局面の不詰を導き直し、同じ局面が残り手数の数だけエントリを占めた。
 300手を超える長編7作品を置換表1,024 MiB、1作品あたりの訪問数の上限2億で解く測定では、最短手数を確定できたのは、作意より短い27手の詰みがある1作品だけだった。
-ほかに詰みが見つかった5作品のうち4作品は、上限を下げる途中で訪問数の上限に達した（[フェーズ0の監査報告](../audits/mate-search-shortest-scaling-phase0-2026-12-16.md)）。
+ほかに詰みが見つかった5作品のうち4作品は、上限を下げる途中で訪問数の上限に達した（[フェーズ0の監査報告](../../audits/mate-search-shortest-scaling-phase0-2026-12-16.md)）。
 
 本将棋の詰将棋ソルバには、この問題への先例がある。
 KomoringHeightsは、置換表の1エントリに「何手以下で詰む」と「何手以下では詰まない」の2つの手数を区間として持つ。
-shtsumeは、確定値を全深さ共通に、未確定値を深さ別のリストに持つ（[先行研究の付録「既存実装」](../research/mate-search-prior-art/implementations.md)）。
-エンジンの開発者は、[長手数の詰め中将棋で最短手数を確定する詰み探索の改修](../plans/archived/mate-search-shortest-scaling.md)で、試作の測定を経て、この2つの原理を中将棋向けに16バイトのエントリへ収める構成を決めた。
+shtsumeは、確定値を全深さ共通に、未確定値を深さ別のリストに持つ（[先行研究の付録「既存実装」](../../research/mate-search-prior-art/implementations.md)）。
+エンジンの開発者は、[長手数の詰め中将棋で最短手数を確定する詰み探索の改修](../../plans/archived/mate-search-shortest-scaling.md)で、試作の測定を経て、この2つの原理を中将棋向けに16バイトのエントリへ収める構成を決めた。
 本ADRは旧ADRを置き換える。
 
 ## 決定
@@ -65,7 +65,7 @@ shtsumeは、確定値を全深さ共通に、未確定値を深さ別のリス�
 世代は、1回の求解の開始時と、詰みを1つ見つける工程から最短手数を求める工程へ移るときに進める。
 127から進めるときは、表全体を空にして世代番号を1へ戻す。
 別の局面の現世代の確定スロットを上書きしないこと、および反復に依存する値を確定スロットへ保存しないことは、旧ADRのまま保つ。
-反復に依存する不詰のうち保存してよいものの条件は、[経路表のADR](track-first-occurrence-depths-in-the-mate-core-path-table-and-store-disproofs-whose-cycles-close-at-or-below-the-node.md)が定める。
+反復に依存する不詰のうち保存してよいものの条件は、[経路表のADR](../track-first-occurrence-depths-in-the-mate-core-path-table-and-store-disproofs-whose-cycles-close-at-or-below-the-node.md)が定める。
 
 ## 検討した代案
 
@@ -84,13 +84,13 @@ shtsumeは、確定値を全深さ共通に、未確定値を深さ別のリス�
 ## 結果
 
 1スロット16バイトと1組64バイトを保ったまま、同じ局面の上界と下界が1つのスロットに収まり、ある上限の探索で得た上界と下界を、次の上限の探索がそのまま使えるようになった。
-古典詰め中将棋の作品集121問（置換表1,024 MiB、1問あたりの訪問数の上限6,000万）では、[検証器の変更](close-back-edges-in-r1-root-only-disproof-verification-and-reuse-verified-lower-bounds-in-bounded-verification.md)だけを入れたビルドに対して、全問の訪問数の合計が2.76億から1.56億に減った（[フェーズ0の監査報告](../audits/mate-search-shortest-scaling-phase0-2026-12-16.md)）。
-300手を超える長編7作品（置換表1,024 MiB、1作品あたりの訪問数の上限2億）で、最短手数を確定して本手順（攻め方が最短で詰め、受け方が最長で逃げる手順）を復元した作品は、1作品から3作品に増えた（[最終測定記録](../measurements/mate-search-shortest-scaling/mate-search-shortest-scaling-final.md)）。
+古典詰め中将棋の作品集121問（置換表1,024 MiB、1問あたりの訪問数の上限6,000万）では、[検証器の変更](../close-back-edges-in-r1-root-only-disproof-verification-and-reuse-verified-lower-bounds-in-bounded-verification.md)だけを入れたビルドに対して、全問の訪問数の合計が2.76億から1.56億に減った（[フェーズ0の監査報告](../../audits/mate-search-shortest-scaling-phase0-2026-12-16.md)）。
+300手を超える長編7作品（置換表1,024 MiB、1作品あたりの訪問数の上限2億）で、最短手数を確定して本手順（攻め方が最短で詰め、受け方が最長で逃げる手順）を復元した作品は、1作品から3作品に増えた（[最終測定記録](../../measurements/mate-search-shortest-scaling/mate-search-shortest-scaling-final.md)）。
 
 置換表の値は探索核の候補であり、結論は検証器が審判層`Game`で確かめる。
 そのため、256 MiB未満の表で起こりうるタグの衝突と、上界と下界の矛盾は、探索核の候補を誤らせるだけで、偽の詰みや偽の不詰を返す原因にはならない。
 ただし、検証器が候補を棄却すると、最短手数を求める工程はその上限での結論を出せずに止まるので、確定できる問題が減る原因にはなる。
 
 3,257手詰の作品「摩天楼」は、置換表4,096 MiB、制限時間1,800秒でも、3,257手の詰みを得た後、3,256手以内に詰まないことを示せなかった。
-この構成の試作で「摩天楼」を置換表1,024 MiBのまま10億訪問まで解いた実行では、確定値の保存失敗が48,376件あった（[フェーズ0の監査報告](../audits/mate-search-shortest-scaling-phase0-2026-12-16.md)）。
+この構成の試作で「摩天楼」を置換表1,024 MiBのまま10億訪問まで解いた実行では、確定値の保存失敗が48,376件あった（[フェーズ0の監査報告](../../audits/mate-search-shortest-scaling-phase0-2026-12-16.md)）。
 千手を超える作品の最短手数は、この構成でも確定できていない。

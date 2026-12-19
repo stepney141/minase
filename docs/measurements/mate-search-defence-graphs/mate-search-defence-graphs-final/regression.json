@@ -1,0 +1,22 @@
+{
+  "passed": true,
+  "failures": [],
+  "improvements": [
+    {
+      "condition": "M",
+      "problem": "sm48@1024MiB",
+      "gained": [
+        "cooks"
+      ]
+    },
+    {
+      "condition": "NS",
+      "problem": "tumechu30@1024MiB",
+      "gained": [
+        "shortest",
+        "main_line"
+      ]
+    }
+  ],
+  "adopt_for_solving": true
+}

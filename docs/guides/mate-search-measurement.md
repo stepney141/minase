@@ -1,0 +1,112 @@
+# 詰み探索の変更を測る手順
+
+本書は、詰み探索（`crates/minase/src/search/mate/`）の変更について、既存の解答を失わないことを確かめ、解答能力、速度、およびメモリを基準と比べる手順を定める。
+詰み探索は対局の棋力に影響しないので、採否は[棋力測定](sprt.md)ではなく、詰め中将棋の問題集を解いた結果で決める。
+条件の実行、全条件の判定、交互測定、および診断の道具（`measure.sh`、`measure.py`、`verify.py`、`alternate.py`、`diag.patch`、`timing.patch`）は、[2026年12月の基準の測定](../measurements/mate-search-defence-graphs/mate-search-defence-graphs-phase0.md)のディレクトリ[`mate-search-defence-graphs-phase0/`](../measurements/mate-search-defence-graphs/mate-search-defence-graphs-phase0/)にある。
+問題ごとの比較の`cmp.py`は、[候補を単独で比べた測定](../measurements/mate-search-defence-graphs/mate-search-defence-graphs-candidates.md)のディレクトリ[`mate-search-defence-graphs-candidates/`](../measurements/mate-search-defence-graphs/mate-search-defence-graphs-candidates/)にある。
+コマンド例の`compute`は、測定機で重い計算をメモリの上限つきで起動するコマンドである。
+測定記録に同梱したスクリプトは凍結しているので、手順を変えるときは新しい測定のディレクトリへ複製してから直す。
+
+## 入力をそろえる
+
+作品の局面と手順はリポジトリに含めない。
+入力は5種類ある。
+3,257手詰の作品「摩天楼」の`matenro.json`、300手を超える長編7作品の`long_problems.csv`、および古典詰め中将棋の作品集の`positions.csv`と`problems.csv`は、[2026年12月16日の最終測定](../measurements/mate-search-shortest-scaling/mate-search-shortest-scaling-final.md)の「コマンドライン」節の手順で原典から作る。
+固定局面集は、リポジトリの`docs/measurements/mate-search/mate-search-corpus-v1/corpus.json`である。
+「摩天楼」の縮小版2問の`tail_problems.csv`は、作意の第857手と第1,657手の直前の局面を、着手の履歴を持たない問題図にして作る。
+リポジトリに含めない入力は、一時ディレクトリではなく`data/`の下に置く。
+`/tmp`に置いた入力は再起動で失われる。
+
+## 基準と候補をビルドする
+
+基準は候補を切り出したコミット、候補は変更を1件だけ当てたコミットとする。
+複数の案を比べるときは、案ごとに基準から別のworktreeを作る。
+どちらも`cargo build --release -p minase --bin minase`でビルドし、実行ファイルをworktreeの外へ複製して、SHA-256を記録する。
+測定の途中でビルドし直すと実行ファイルが入れ替わるので、測定には複製した実行ファイルだけを使う。
+
+## 条件を実行する
+
+条件は`measure.py`の`CONDS`が定める。
+2026年12月16日の最終測定から引き継いだ13条件（S、V、N、A、B、C、D、C2、L、M、T、NS、MS）と、縮小版を解く2条件（TAIL、TAILH）がある。
+条件ごとの入力、探索目標、置換表の容量、および打ち切りは、基準の測定の記録の表にある。
+
+```console
+MSDG_OUT_DIR=<出力先> MSDG_REFEREE=<基準の実行ファイル> MSDG_EVAL=<評価ネット> \
+MSDG_MATENRO=<matenro.json> MSDG_LONG=<long_problems.csv> MSDG_TAIL=<tail_problems.csv> \
+MSDG_CORPUS=<corpus.json> MSDG_POSITIONS=<positions.csv> MSDG_PROBLEMS=<problems.csv> \
+compute bash measure.sh <出力タグ> <エンジンの実行ファイル> <論理CPUの番号（カンマ区切り）> <条件>...
+```
+
+`MSDG_REFEREE`は、返された手順を別プロセスで再生して確かめる審判の実行ファイルであり、基準の実行ファイルを渡す。
+`<エンジンの実行ファイル>`は、その実行で測る基準または候補である。
+論理CPUの番号は、問題を並行して解くプロセスの割り当て先であり、番号の数が並列数になる。
+条件は大文字で、空白で区切って並べる。
+出力は`<出力先>/<出力タグ>-cond-<条件の小文字>.json`と同名の`.csv`である。
+同じ名前の出力がすでにあると、`measure.py`はエラーで止まり、`measure.sh`は後続の条件も実行しない。
+やり直すときは出力タグを変えるか、古い出力を消す。
+
+訪問数で打ち切る条件（V、N、A、C、C2、L、M、NS、TAIL、TAILH）は、結論、訪問数、および手順が負荷によって変わらないので、高効率コアで並行して実行してよい。
+時間で打ち切る条件（S、MS、B、D、T）は、ほかの重い処理と重ならない性能コアで実行する。
+条件SとMSは1プロセス、条件B、D、およびTは5並列とする。
+置換表1,024 MiBの条件（B、L、M、T、NS、TAIL）は1プロセスあたり約1.4 GiB、置換表4,096 MiBの条件MSは約4.5 GiBを使う。
+長い実行は、`systemd-run --user --slice=compute.slice --unit=<名前>`で起動する。
+このユニットは対話シェルの`PATH`を引き継がないので、ユニットの中で`compute`や`cargo`を呼ぶときは、`systemd-run`に`-E PATH="$PATH"`を渡す。
+
+## 解答の維持を比べる
+
+`cmp.py`は、基準と候補の条件ごとのJSONを問題ごとに比べる。
+
+```console
+python3 cmp.py <出力先> <基準のタグ> <候補のタグ（カンマ区切り）> <条件（小文字、カンマ区切り）>
+```
+
+1行に、条件、候補、問題数、探索統計と手順が一致した問題数（`identical`）、基準が得て候補が得なかった段階の一覧（`lost`）、その逆の一覧（`gain`）、両者が確定した結論または最短手数の食い違いの一覧（`conflict`）、および異常のあった問題の数（`bad`）を出す。
+段階は、検証済みの結論、最短手数の確定、本手順の復元、および余詰の判定の4つである。
+`lost`または`conflict`が空でない候補と、`bad`が0でない候補は採用しない。
+探索木を変えない変更では、条件Mと条件C2で`identical`が問題数と等しいことを確かめる。
+
+全13条件をそろえた後の判定は、`verify.py`で行う。
+
+```console
+python3 -B verify.py regression <基準の出力先> <候補の出力先> <基準のタグ> <候補のタグ> --out <出力のJSON>
+```
+
+`verify.py regression`は、`CONDS`の全条件の出力がそろっていることを前提に、異常、食い違い、および損失を調べる。
+時間で打ち切る条件B、D、およびTでは、基準が240秒以内に得た段階を候補が保つことを調べる。
+出力のJSONの`passed`が真でない候補は採用しない。
+`improvements`は、条件NSと条件MSで新たに得た段階と、条件Mで新たに終えた余詰の判定の一覧である。
+
+## 速度とメモリを比べる
+
+速度と最大常駐メモリは、`alternate.py`で基準と候補を同じ性能コアで交互に各5回実行して比べる。
+
+```console
+compute taskset -c <コア> python3 -B alternate.py <条件> --core <コア> --input <入力> \
+  --base <基準の実行ファイル> --candidate <候補の実行ファイル> --referee-engine <基準の実行ファイル> \
+  --eval-file <評価ネット> --out <出力のJSON> --from search --to return [--same-tree] [--problem <問題>]
+```
+
+`--from search`は表の確保と初期化を終えた時点、`--from request`は`go mate`を送る直前を起点にする。
+表の確保や初期化を変える案は`--from request`で測る。
+探索木を変えない案には`--same-tree`を付け、実行のたびに探索統計と手順の一致を確かめさせる。
+途中の工程で終える測り方（`--to shortest`など）をするときは、`alternate.py`と同じディレクトリの`timing.patch`を基準と候補の両方に当ててビルドした実行ファイルを使う。
+返答まで測る`--to return`では、このパッチは要らない。
+
+出力のJSONの`summary`は、時間と最大常駐メモリの中央値、最小、および最大であり、`decision`は指標ごとの判定である。
+基準の中央値から候補の中央値を引いた値を改善量、基準の最大値と最小値の差を測定の幅とする。
+少なくとも一方の指標の改善量が幅を超え、もう一方の悪化が幅以内のとき、`adopted_for_speed`が真になる。
+条件Mの全問を1コアで10回実行すると、2時間前後かかる。
+複数の候補を別々の性能コアで並行して測ってよいが、同じ候補の基準と候補は必ず同じコアで交互に測る。
+
+## 工程ごとの内訳を取る
+
+訪問数が何に使われているかは、`diag.patch`を当てた診断用のビルドで、環境変数`MSDG_DIAG=1`を設定して実行すると取れる。
+探索核と検証器の工程ごとの訪問数と時間、3つの表（置換表、記録表、下界表）の占有量と登録を断った理由、および上界を下げる工程の分岐別の展開数が、出力のJSONの各問題の`diag`に入る。
+診断用のビルドは速度を歪めるので、時間の比較には使わない。
+`diag.patch`は作った時点のソースを前提にしているので、探索核を変えた後は、変更後のコードに合わせて差分を直してから当てる。
+
+## 記録する
+
+結果は[測定記録の規約](../plans/README.md#測定記録)に従って`docs/measurements/<設計書名>/`へ書く。
+基準と候補のコミット、実行ファイルのSHA-256、条件ごとの論理CPUと並列数、並行して動いていた処理、損失と獲得の一覧、および交互測定の中央値と幅を含める。
+局面文字列を除いた個票（CSV）を同梱し、作品の局面と手順は同梱しない。

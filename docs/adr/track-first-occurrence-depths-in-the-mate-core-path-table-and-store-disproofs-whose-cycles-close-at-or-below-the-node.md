@@ -44,7 +44,7 @@
 受け方の節点の不詰は選んだ1つの応手の不詰に依存するので、その応手の戻り先を引き継ぐ。
 反復規則が`R1`で、元の開始局面より前に着手履歴がない（固定履歴が空の）探索では、ある節点の不詰が確定したとき、伝わってきた最も浅い戻り先がその節点自身かそれより深ければ、反復への依存を解消する。
 これは、その不詰が依存する閉路がすべてその節点以下で閉じている場合である。
-依存を解消した不詰は、[置換表のADR](keep-mate-upper-and-lower-bounds-in-one-solved-slot-per-position-and-work-estimates-by-remaining-plies-in-a-four-way-16-byte-table.md)の確定スロットへ保存する。
+依存を解消した不詰は、[置換表のADR](archive/keep-mate-upper-and-lower-bounds-in-one-solved-slot-per-position-and-work-estimates-by-remaining-plies-in-a-four-way-16-byte-table.md)の確定スロットへ保存する。
 
 このとき、残り手数の打ち切りへの依存は解消しない。
 打ち切りに依存する不詰は残り手数つきの有限の下界として保存し、打ち切りに依存しない不詰だけを無条件の不詰として保存する。

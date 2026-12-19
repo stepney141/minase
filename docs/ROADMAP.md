@@ -180,7 +180,7 @@
 | 詰み探索の既定の目標と上界の手順における受け方の応手選択の改良 | [plans/archived/mate-search-any-upper-bound-line.md](plans/archived/mate-search-any-upper-bound-line.md) | 完了（採用） | 2026年12月15日 |
 | minaseを無人で改善するループ | [plans/unattended-improvement-loop.md](plans/unattended-improvement-loop.md) | 起案 | |
 | 長手数の詰め中将棋で最短手数を確定できるようにする詰み探索の改修 | [plans/archived/mate-search-shortest-scaling.md](plans/archived/mate-search-shortest-scaling.md) | 完了（一部不採用） | 2026年12月16日 |
-| 詰み探索の高速化と省メモリ化、長編の最短手順の証明 | [plans/mate-search-defence-graphs.md](plans/mate-search-defence-graphs.md) | 進行中 | |
+| 詰み探索の高速化と省メモリ化、長編の最短手順の証明 | [plans/archived/mate-search-defence-graphs.md](plans/archived/mate-search-defence-graphs.md) | 完了（一部不採用） | 2026年12月20日 |
 | 反復規則R1で2回目と3回目の同一局面を勝ちと見込んだ手の応手を探索する | [plans/archived/r1-root-return.md](plans/archived/r1-root-return.md) | 完了（不採用） | 2026年12月17日 |
 | 中将棋デスクトップアプリとクロスプラットフォーム配布の統括 | [plans/desktop-distribution.md](plans/desktop-distribution.md) | 起案 | |
 | デスクトップアプリの技術構成の確定と事前検証（トラック0） | [plans/desktop-architecture-verification.md](plans/desktop-architecture-verification.md) | 起案 | |
@@ -287,7 +287,6 @@ NNUEの世代反復は2026年11月25日に中断して閉じたので、2回目�
 ### 探索
 
 - [棋力向上の段階計画](plans/strength-stages.md)は、段階11（並列度、終盤処理）が未着手である。
-- [詰み探索の高速化と省メモリ化、長編の最短手順の証明](plans/mate-search-defence-graphs.md)は進行中で、フェーズ0として比較用の入力と基準の個票を固定している。「摩天楼」で3,256手以内の詰みを否定するため、検証済みの最長手順から外れる王手ごとに、受け方が期限まで負けずに済むことを確かめる。置換表の使い方、検証結果と対局履歴の保存方法、着手の生成方法も個別に見直す。
 
 ### 合法手生成と対局ハーネス
 

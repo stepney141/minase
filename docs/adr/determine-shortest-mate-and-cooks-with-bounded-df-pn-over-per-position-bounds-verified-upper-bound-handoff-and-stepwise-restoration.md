@@ -37,7 +37,7 @@
 
 1点目は置換表の鍵である。
 上限つきの探索は、残り手数を混ぜた鍵を使わず、局面だけの鍵で置換表を引く。
-置換表は、局面の鍵で決まる組の中に、その局面の詰みの上界と不詰の下界をまとめた1つのスロットと、未確定の値（証明数と反証数）を残り手数ごとに持つ別のスロットを置く（[置換表のADR](keep-mate-upper-and-lower-bounds-in-one-solved-slot-per-position-and-work-estimates-by-remaining-plies-in-a-four-way-16-byte-table.md)）。
+置換表は、局面の鍵で決まる組の中に、その局面の詰みの上界と不詰の下界をまとめた1つのスロットと、未確定の値（証明数と反証数）を残り手数ごとに持つ別のスロットを置く（[置換表のADR](archive/keep-mate-upper-and-lower-bounds-in-one-solved-slot-per-position-and-work-estimates-by-remaining-plies-in-a-four-way-16-byte-table.md)）。
 第2工程から第4工程の間は置換表の世代を進めず内容を保つので、ある上限の探索で得た上界と下界は、次の上限の探索でも、第3工程および第4工程の照会でもそのまま使える。
 局面だけの鍵で値を共有するので、経路上の反復に依存する不詰は、依存する閉路がその節点以下で閉じているものに限って保存する（[経路表のADR](track-first-occurrence-depths-in-the-mate-core-path-table-and-store-disproofs-whose-cycles-close-at-or-below-the-node.md)）。
 
