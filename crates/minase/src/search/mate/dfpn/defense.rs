@@ -2,6 +2,10 @@ use minase_core::{Move, MoveGenerator, Position};
 
 use crate::search::alphabeta::royal::captures_last_royal;
 
+// This shortcut is only for the search core. When verification requires all
+// legal alternatives, the verifier replays them with Game independently of
+// any checks the core skipped.
+
 /// Finds the first legal counter-capture of all opposing royals, or fills `moves`
 /// with every position-legal reply in generation order.
 pub(super) fn generate(

@@ -334,6 +334,8 @@ impl PathTable {
     }
 }
 
+// Reuse relies on pseudo-attacks agreeing with legal captures of the sole royal:
+// lion capture restrictions do not apply to it. Do not extend this to non-royal targets.
 #[derive(Clone, Copy)]
 struct RoyalThreat {
     royal: Square,
@@ -390,6 +392,8 @@ struct Tree<'a, const BOUNDED: bool> {
     generator: MoveGenerator,
     path: &'a mut PathTable,
     captures: &'a mut Vec<Move>,
+    // Each live frame owns a contiguous range in this shared buffer.
+    // Popping a frame truncates its range so the next sibling can reuse the storage.
     children: &'a mut Vec<Child>,
     resolve_repetition: bool,
 }

@@ -1,7 +1,6 @@
-// The table keeps at most one solved slot and one work slot per position.
-// Only the solved bounds can answer whether mate is possible within a given limit.
-// Bounded and unbounded queries in one generation share the work slot, but the
-// solver advances the generation when it switches to the bounded phase.
+// The four-way table keeps at most one solved slot and one work slot per position.
+// Within a generation, bounded queries share the same work estimate at every ply limit.
+// Work estimates guide search order and threshold cutoffs; only solved bounds answer a query.
 
 use minase_core::Position;
 
@@ -300,8 +299,8 @@ impl Table {
                 if cutoff { remaining + 1 } else { UNLIMITED },
             );
             let solved = set[index];
-            // The first uncovered ply is the encoded lower bound, and the first
-            // proved ply is the encoded proof minus one. Equal endpoints leave no gap.
+            // Unconditional disproof leaves no unresolved limit. Otherwise the encoded
+            // lower bound and proof minus one must meet, including at zero plies.
             // An unbounded search makes only unbounded queries in its generation, so
             // its proof supersedes work even when some finite depths remain unresolved.
             // The caller advances the generation before switching to bounded queries.
