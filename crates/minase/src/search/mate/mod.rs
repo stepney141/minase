@@ -1185,58 +1185,62 @@ fn check_cooks(
         return unknown(MateReason::MaxPly);
     }
 
-    let mut turns = Vec::new();
-    let mut current = query.game.clone();
-    for (p, &mv) in (0..n).zip(main_line) {
-        if current.position().side_to_move() == query.attacker
-            && !(p + 1 == n && scope.extra_plies == 0 && !final_move_counted)
-        {
-            turns.push((p, current.clone(), mv));
-        }
-        if current.play(mv).is_err() {
+    let mut game = query.game.clone();
+    let mut undos = Vec::with_capacity(n as usize);
+    for &mv in main_line.iter().take(n as usize) {
+        let Ok((_, undo)) = game.play_with_undo(mv) else {
             return unknown(work.contradiction());
-        }
+        };
+        undos.push(undo);
     }
 
     let generator = MoveGenerator::new(query.game.rules().moves);
     let mut unknown_reason = None;
-    for (p, game, main_move) in turns.into_iter().rev() {
-        let position = game.position();
+    for ((p, &main_move), undo) in (0..n).zip(main_line).zip(undos).rev() {
+        // Restore the referee state before this move, including the original history.
+        game.unplay(undo);
+        if game.position().side_to_move() != query.attacker
+            || (p + 1 == n && scope.extra_plies == 0 && !final_move_counted)
+        {
+            continue;
+        }
         let mut checks = CheckContext::default();
         for mv in game.legal_moves() {
             if mv == main_move
-                || !(captures_last_royal(position, mv)
-                    || checks.gives_check(position, &generator, mv))
+                || !(captures_last_royal(game.position(), mv)
+                    || checks.gives_check(game.position(), &generator, mv))
             {
                 continue;
             }
-            let mut after = game.clone();
-            let (line_status, suffix) = match after.play(mv) {
-                Err(_) => return unknown(work.contradiction()),
-                Ok(GameStatus::Finished(GameResult::Win { winner, .. }))
+            let Ok((status, undo)) = game.play_with_undo(mv) else {
+                return unknown(work.contradiction());
+            };
+            let found = match status {
+                GameStatus::Finished(GameResult::Win { winner, .. })
                     if winner == query.attacker =>
                 {
                     if p + 1 != n {
                         return unknown(work.contradiction());
                     }
-                    if !final_move_counted {
-                        continue;
+                    if final_move_counted {
+                        if !work.accept(n, Some(MateStage::Cooks)) {
+                            return unknown(MateReason::Stopped);
+                        }
+                        Some((MateCookLine::Restored, Vec::new()))
+                    } else {
+                        None
                     }
-                    if !work.accept(n, Some(MateStage::Cooks)) {
-                        return unknown(MateReason::Stopped);
-                    }
-                    (MateCookLine::Restored, Vec::new())
                 }
-                Ok(GameStatus::Finished(_)) => continue,
-                Ok(GameStatus::Ongoing) => {
+                GameStatus::Finished(_) => None,
+                GameStatus::Ongoing => {
                     let child = InternalQuery {
-                        game: &after,
+                        game: &game,
                         limit: limit - p - 1,
                         disproof_line: None,
                         ..query
                     };
                     match query_bounded(child, reuse, work, adviser) {
-                        InternalAnswer::NoMate { .. } => continue,
+                        InternalAnswer::NoMate { .. } => None,
                         InternalAnswer::Unknown(
                             reason @ (MateReason::Stopped | MateReason::NodeBudget),
                         ) => {
@@ -1246,7 +1250,7 @@ fn check_cooks(
                             if unknown_reason.is_none_or(|old| priority(reason) > priority(old)) {
                                 unknown_reason = Some(reason);
                             }
-                            continue;
+                            None
                         }
                         InternalAnswer::Mate {
                             upper_bound,
@@ -1260,7 +1264,7 @@ fn check_cooks(
                             if !work.accept(n, Some(MateStage::Cooks)) {
                                 return unknown(MateReason::Stopped);
                             }
-                            complete_cook(
+                            Some(complete_cook(
                                 InternalQuery {
                                     limit: upper_bound,
                                     ..child
@@ -1270,10 +1274,14 @@ fn check_cooks(
                                 reuse,
                                 work,
                                 adviser,
-                            )
+                            ))
                         }
                     }
                 }
+            };
+            let Some((line_status, suffix)) = found else {
+                game.unplay(undo);
+                continue;
             };
             let prefix = &main_line[..p as usize];
             let mut moves = Vec::with_capacity(prefix.len() + 1 + suffix.len());
