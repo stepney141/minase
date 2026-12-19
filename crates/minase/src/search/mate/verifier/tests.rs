@@ -3168,6 +3168,32 @@ fn checked_line_rejects_a_wrong_record_height_or_move() {
 }
 
 #[test]
+fn article_22_a_reply_ending_in_exhaustion_needs_no_further_royal_capture() {
+    let root = game(
+        "12/12/12/12/12/5k6/12/12/12/5R6/9p2/K11 w - 1",
+        "L0,P0,R1,E0,E1",
+    );
+    let mut child = root.clone();
+    assert_eq!(
+        child.play(mv(&root, "3k3l")),
+        Ok(GameStatus::Finished(GameResult::Win {
+            winner: Color::Black,
+            reason: WinReason::PieceExhaustion,
+        })),
+    );
+    assert!(child.can_capture_last_royal());
+    let tree = Tree {
+        claim: VerifyClaim::BoundedProof,
+        max_ply: 1,
+        ..proof_tree(&root)
+    };
+    assert!(matches!(
+        tree.leaf(&child, 1, false, None, false).0,
+        Some(Outcome::Passed)
+    ));
+}
+
+#[test]
 fn articles_21_and_22_bounded_proof_rejects_ongoing_draw_and_defender_win_at_limit() {
     let stop = AtomicBool::new(false);
     for (sfen, codes, text, expected_status, reason) in [

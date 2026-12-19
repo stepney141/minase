@@ -1,9 +1,15 @@
+use std::num::{NonZeroU64, NonZeroUsize};
 use std::sync::atomic::AtomicBool;
 
-use minase_core::Game;
+use minase_core::Color::{Black, White};
+use minase_core::PieceKind::{
+    Bishop, CrownPrince, DrunkElephant, HornedFalcon, King, Lion, Pawn, Rook,
+};
 use minase_core::notation::{sfen::parse_extended_sfen, usi};
-use minase_core::rules::parse_rule_set;
-use minase_core::test_util::sq;
+use minase_core::rng::XorShift64;
+use minase_core::rules::{ExhaustionRule, parse_rule_set};
+use minase_core::test_util::{position, position_from_codes, sq};
+use minase_core::{Game, GameResult, GameStatus, PieceCode, WinReason};
 
 use super::*;
 use crate::search::mate::{MateStats, ZeroClock};
@@ -371,6 +377,325 @@ fn game_with_rules(sfen: &str, codes: &str) -> Game {
         .restore_position()
         .unwrap();
     Game::from_position(rules, position)
+}
+
+const REPLAY_CAPTURE_RULES: Rules = Rules {
+    e1: true,
+    exhaustion: ExhaustionRule::E2,
+    ..Rules::JCSA
+};
+
+fn step(from: Square, to: Square) -> Move {
+    Move {
+        from,
+        mid: None,
+        to,
+        promote: false,
+    }
+}
+
+fn replayed_royal_capture(game: &mut Game) -> bool {
+    let attacker = game.position().side_to_move();
+    game.legal_moves().into_iter().any(|mv| {
+        let (status, undo) = game.play_with_undo(mv).unwrap();
+        game.unplay(undo);
+        status
+            == GameStatus::Finished(GameResult::Win {
+                winner: attacker,
+                reason: WinReason::RoyalCapture,
+            })
+    })
+}
+
+fn capture_probe_tree<'a>(
+    game: &Game,
+    path: &'a mut PathTable,
+    captures: &'a mut Vec<Move>,
+) -> Tree<'a, true> {
+    Tree {
+        attacker: game.position().side_to_move().opposite(),
+        max_ply: 3,
+        rules: game.rules(),
+        generator: MoveGenerator::new(game.rules().moves),
+        path,
+        captures,
+        resolve_repetition: false,
+    }
+}
+
+fn assert_reply_capture(game: &mut Game, reply: Move, expected: bool) {
+    let mut path = PathTable::default();
+    let mut captures = Vec::new();
+    let mut tree = capture_probe_tree(game, &mut path, &mut captures);
+    let threat = RoyalThreat::new(game.position());
+    let (status, undo) = game.play_with_undo(reply).unwrap();
+    assert_eq!(status, GameStatus::Ongoing);
+    assert_eq!(replayed_royal_capture(game), expected, "{reply:?}");
+    assert_eq!(
+        tree.can_capture_defending_royals(game.position(), reply, threat),
+        expected,
+        "{reply:?}",
+    );
+    game.unplay(undo);
+}
+
+#[test]
+fn articles_7_and_8_ignoring_a_sliding_check_differs_from_blocking_or_moving_the_royal() {
+    let white_king = sq(5, 8);
+    let checker = sq(5, 5);
+    let white_rook = sq(8, 6);
+    let mut game = Game::from_position(
+        REPLAY_CAPTURE_RULES,
+        position(
+            White,
+            &[
+                (sq(0, 0), Black, King),
+                (checker, Black, Rook),
+                (white_king, White, King),
+                (white_rook, White, Rook),
+            ],
+        ),
+    );
+    for (reply, capturable) in [
+        (step(white_rook, sq(7, 6)), true),
+        (step(white_rook, sq(5, 6)), false),
+        (step(white_king, sq(4, 8)), false),
+    ] {
+        assert_reply_capture(&mut game, reply, capturable);
+    }
+}
+
+#[test]
+fn articles_7_and_8_interposition_blocks_diagonal_checks_in_both_directions() {
+    let checker = sq(5, 5);
+    for (king, rook, block, ignore) in [
+        (sq(8, 8), sq(9, 6), sq(6, 6), sq(8, 6)),
+        (sq(8, 2), sq(9, 4), sq(6, 4), sq(8, 4)),
+    ] {
+        let mut game = Game::from_position(
+            REPLAY_CAPTURE_RULES,
+            position(
+                White,
+                &[
+                    (sq(0, 0), Black, King),
+                    (checker, Black, Bishop),
+                    (king, White, King),
+                    (rook, White, Rook),
+                ],
+            ),
+        );
+        assert_reply_capture(&mut game, step(rook, ignore), true);
+        assert_reply_capture(&mut game, step(rook, block), false);
+    }
+}
+
+#[test]
+fn articles_7_and_8_interposition_blocks_horizontal_checks() {
+    let rook = sq(6, 8);
+    let mut game = Game::from_position(
+        REPLAY_CAPTURE_RULES,
+        position(
+            White,
+            &[
+                (sq(0, 0), Black, King),
+                (sq(5, 5), Black, Rook),
+                (sq(8, 5), White, King),
+                (rook, White, Rook),
+            ],
+        ),
+    );
+    assert_reply_capture(&mut game, step(rook, sq(6, 7)), true);
+    assert_reply_capture(&mut game, step(rook, sq(6, 5)), false);
+}
+
+#[test]
+fn articles_7_and_12_removing_the_only_attacker_on_either_capture_square_stops_capture() {
+    let checker = sq(5, 5);
+    let white_lion = sq(6, 5);
+    let mut game = Game::from_position(
+        REPLAY_CAPTURE_RULES,
+        position(
+            White,
+            &[
+                (sq(0, 0), Black, King),
+                (checker, Black, Rook),
+                (sq(5, 8), White, King),
+                (white_lion, White, Lion),
+            ],
+        ),
+    );
+    for reply in [
+        step(white_lion, checker),
+        Move {
+            mid: Some(checker),
+            ..step(white_lion, white_lion)
+        },
+    ] {
+        assert_reply_capture(&mut game, reply, false);
+    }
+}
+
+#[test]
+fn article_14_a_distant_lion_cannot_remove_the_protected_checker() {
+    let checker = sq(5, 5);
+    let defender = sq(7, 5);
+    let mut game = Game::from_position(
+        REPLAY_CAPTURE_RULES,
+        position(
+            White,
+            &[
+                (sq(0, 0), Black, King),
+                (sq(4, 4), Black, Bishop),
+                (checker, Black, Lion),
+                (sq(5, 7), White, King),
+                (defender, White, Lion),
+            ],
+        ),
+    );
+    assert!(
+        game.position()
+            .attackers_to_by(White, checker, game.position().occupied())
+            .contains(defender)
+    );
+    assert!(!game.legal_moves().contains(&step(defender, checker)));
+    assert_reply_capture(&mut game, step(defender, sq(8, 5)), true);
+}
+
+#[test]
+fn articles_11_14_and_15_a_protected_lion_cannot_stop_a_jump_to_the_royal() {
+    let falcon = sq(5, 4);
+    let white_lion = sq(5, 5);
+    let white_king = sq(5, 6);
+    let taken_lion = sq(10, 8);
+    let code = |color, kind| PieceCode::new(color, kind).unwrap();
+    let mut game = Game::from_position(
+        REPLAY_CAPTURE_RULES,
+        position_from_codes(
+            White,
+            &[
+                (sq(0, 0), code(Black, King)),
+                (
+                    falcon,
+                    PieceCode::new_promoted(Black, HornedFalcon).unwrap(),
+                ),
+                (taken_lion, code(Black, Lion)),
+                (white_lion, code(White, Lion)),
+                (white_king, code(White, King)),
+                (sq(10, 10), code(White, Rook)),
+            ],
+        ),
+    );
+    let reply = step(sq(10, 10), taken_lion);
+    assert_reply_capture(&mut game, reply, true);
+
+    game.play(reply).unwrap();
+    let moves = game.legal_moves();
+    assert!(moves.contains(&step(falcon, white_king)));
+    assert!(!moves.contains(&Move {
+        mid: Some(white_lion),
+        ..step(falcon, white_king)
+    }));
+}
+
+#[test]
+fn articles_18_and_20_promoting_a_second_royal_escapes_a_single_capture() {
+    let elephant = sq(2, 4);
+    let mut game = Game::from_position(
+        REPLAY_CAPTURE_RULES,
+        position(
+            White,
+            &[
+                (sq(0, 0), Black, King),
+                (sq(5, 5), Black, Rook),
+                (sq(5, 8), White, King),
+                (elephant, White, DrunkElephant),
+            ],
+        ),
+    );
+    let reply = step(elephant, sq(2, 3));
+    assert_reply_capture(&mut game, reply, true);
+    assert_reply_capture(
+        &mut game,
+        Move {
+            promote: true,
+            ..reply
+        },
+        false,
+    );
+}
+
+#[test]
+fn articles_12_and_21_only_a_single_double_capture_wins_against_two_royals() {
+    let prince = sq(6, 6);
+    let code = |color, kind| PieceCode::new(color, kind).unwrap();
+    let mut game = Game::from_position(
+        REPLAY_CAPTURE_RULES,
+        position_from_codes(
+            White,
+            &[
+                (sq(0, 0), code(Black, King)),
+                (sq(5, 5), code(Black, Lion)),
+                (sq(5, 6), code(White, King)),
+                (prince, PieceCode::new_promoted(White, CrownPrince).unwrap()),
+                (sq(10, 8), code(White, Pawn)),
+            ],
+        ),
+    );
+    assert_reply_capture(&mut game, step(sq(10, 8), sq(10, 7)), true);
+    assert_reply_capture(&mut game, step(prince, sq(7, 7)), false);
+}
+
+#[test]
+fn articles_8_and_21_capture_probe_matches_referee_replay_along_seeded_games() {
+    let mut captures = Vec::new();
+    let mut path = PathTable::default();
+    let mut counts = [0; 2];
+    for rules in [REPLAY_CAPTURE_RULES, Rules::JCSA, Rules::LISHOGI] {
+        let mut game = Game::from_position(
+            rules,
+            position(
+                White,
+                &[
+                    (sq(1, 1), Black, King),
+                    (sq(5, 5), Black, Rook),
+                    (sq(5, 6), Black, Bishop),
+                    (sq(2, 4), Black, Lion),
+                    (sq(5, 9), White, King),
+                    (sq(8, 7), White, Rook),
+                    (sq(4, 8), White, Lion),
+                    (sq(8, 6), White, Pawn),
+                ],
+            ),
+        );
+        let mut rng = XorShift64::new(NonZeroU64::new(0xa88f_8d42).unwrap());
+        for _ in 0..16 {
+            let mut tree = capture_probe_tree(&game, &mut path, &mut captures);
+            let threat = RoyalThreat::new(game.position());
+            let legal = game.legal_moves();
+            let Some(len) = NonZeroUsize::new(legal.len()) else {
+                break;
+            };
+            for &reply in &legal {
+                let (status, undo) = game.play_with_undo(reply).unwrap();
+                if status == GameStatus::Ongoing {
+                    let expected = replayed_royal_capture(&mut game);
+                    assert_eq!(
+                        tree.can_capture_defending_royals(game.position(), reply, threat),
+                        expected,
+                        "ply {}, rules {:?}, reply {reply:?}",
+                        game.ply_count(),
+                        game.rules(),
+                    );
+                    counts[usize::from(expected)] += 1;
+                }
+                game.unplay(undo);
+            }
+            if game.play(legal[rng.index(len)]).unwrap() != GameStatus::Ongoing {
+                break;
+            }
+        }
+    }
+    assert!(counts.into_iter().all(|count| count > 0), "{counts:?}");
 }
 
 const DEFENDER_CAPTURE: &str = "K11/12/12/12/12/12/12/7B4/12/9B2/12/r10k w - 1";

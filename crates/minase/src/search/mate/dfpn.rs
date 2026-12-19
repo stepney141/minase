@@ -5,7 +5,8 @@ use minase_core::movegen::CheckContext;
 use minase_core::position::Undo;
 use minase_core::rules::MoveRules;
 use minase_core::{
-    Color, Game, Move, MoveGenerator, Position, RepetitionRule, Rules, repetition_key,
+    Bitboard, Color, Game, Move, MoveGenerator, Position, RepetitionRule, Rules, Square,
+    repetition_key,
 };
 
 use super::tt::{FINITE_MAX, INF, Numbers, Record, Table, search_key};
@@ -337,6 +338,55 @@ impl PathTable {
     }
 }
 
+#[derive(Clone, Copy)]
+struct RoyalThreat {
+    royal: Square,
+    capturer: Square,
+    blocking_or_capture: Bitboard,
+}
+
+impl RoyalThreat {
+    fn new(position: &Position) -> Option<Self> {
+        let defender = position.side_to_move();
+        let mut royals = position.royal_pieces(defender);
+        let royal = royals.pop_lsb()?;
+        if !royals.is_empty() {
+            return None;
+        }
+        let capturer = position
+            .attackers_to_by(defender.opposite(), royal, position.occupied())
+            .lsb()?;
+
+        let file = royal.file() as i8 - capturer.file() as i8;
+        let rank = royal.rank() as i8 - capturer.rank() as i8;
+        let mut blocking_or_capture = Bitboard::from_square(capturer);
+        if file == 0 || rank == 0 || file.abs() == rank.abs() {
+            for distance in 1..file.abs().max(rank.abs()) {
+                blocking_or_capture.set(
+                    capturer
+                        .offset(distance * file.signum(), distance * rank.signum())
+                        .expect("the segment between two board squares is on the board"),
+                );
+            }
+        }
+        Some(Self {
+            royal,
+            capturer,
+            blocking_or_capture,
+        })
+    }
+
+    // A legal capture of the sole royal needs no intermediate capture (articles 8, 11, 12).
+    // The reply can break the witness by removing its source, interposing, moving the
+    // target, or adding another royal by promotion. An igui can remove the source at mid.
+    fn survives(self, reply: Move) -> bool {
+        reply.from != self.royal
+            && !reply.promote
+            && !self.blocking_or_capture.contains(reply.to)
+            && reply.mid != Some(self.capturer)
+    }
+}
+
 struct Tree<'a, const BOUNDED: bool> {
     attacker: Color,
     max_ply: u32,
@@ -405,7 +455,15 @@ impl<const BOUNDED: bool> Tree<'_, BOUNDED> {
         }
     }
 
-    fn can_capture_defending_royals(&mut self, position: &Position) -> bool {
+    fn can_capture_defending_royals(
+        &mut self,
+        position: &Position,
+        reply: Move,
+        threat: Option<RoyalThreat>,
+    ) -> bool {
+        if threat.is_some_and(|threat| threat.survives(reply)) {
+            return true;
+        }
         let royals = position.royal_pieces(self.attacker.opposite());
         match royals.popcount() {
             1 => royals.into_iter().any(|royal| {
@@ -476,6 +534,11 @@ impl<const BOUNDED: bool> Tree<'_, BOUNDED> {
         let mut checks = CheckContext::default();
         let mut all_non_escaping = true;
         let remaining = self.max_ply - ply;
+        let threat = if attacking {
+            None
+        } else {
+            RoyalThreat::new(position)
+        };
         for &mv in moves.iter() {
             if attacking && !checks.gives_check(position, &self.generator, mv) {
                 continue;
@@ -500,7 +563,7 @@ impl<const BOUNDED: bool> Tree<'_, BOUNDED> {
                     all_non_escaping = false;
                 }
                 Value::repeated(repeat.depth())
-            } else if !attacking && self.can_capture_defending_royals(position) {
+            } else if !attacking && self.can_capture_defending_royals(position, mv, threat) {
                 if remaining >= 2 {
                     Value::independent(Record::solved(Claim::Proof, 1))
                 } else {
