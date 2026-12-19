@@ -1,3 +1,20 @@
+## v3.7.0 (2026-12-19)
+
+minase 3.7.0 adds inference support for A-type direct squared clipped ReLU (SCReLU) networks in the `DSA1` format with piece-count-interpolated midgame and endgame linear scores, restores the 83 alpha-beta search coefficients and 17 time-allocation coefficients from v2.6.0 for the new standard network `nnue/a/minase-nnue-direct_a_128-lishogi-20261215-546d2085.nnue`, and adds `DirectNetwork::with_midgame_deltas` and `LayerStackNetwork::with_psqt_deltas`.
+Under the `lishogi` rule set with the new standard network, the network and search-coefficient changes scored 79.25% at 10+0.1 s with 316 wins, 2 draws, and 82 losses over 200 valid pairs and 75.75% at 60+0.2 s with 301 wins, 1 draw, and 96 losses over 199 valid pairs against the v3.6.0-equivalent engine using the generation 3 network.
+Restoring the 17 time-allocation coefficients on top of those changes then passed the 60+0.2 s generalized sequential probability ratio test (GSPRT) gate at 57.86% with 319 wins, 61 draws, and 224 losses over 302 valid pairs.
+In the public library API, `Network` gains the `Direct` variant holding `DirectNetwork` and `FormatError` gains the five variants `DirectMultiplier`, `DirectBias`, `DirectWeight`, `MirrorOutput`, and `TableOverflow`, so exhaustive matches on either enum must be updated; USI `eval` now prints `structure Direct` breakdowns, mate search is unchanged, and the restored time-allocation defaults also apply to PV-MCTS.
+
+### Features
+
+- **eval:** Support direct SCReLU networks with tapered linear scores (**breaking**)
+- **search:** Use v2.6.0 coefficients for normal search
+- **trainer:** Fit piece-square corrections from self-play outcomes
+
+### Performance
+
+- **search:** Restore the v2.6.0 time allocation settings
+
 ## v3.6.0 (2026-12-16)
 
 minase 3.6.0 cuts memory use and speeds up shortest-mate determination in `go mate` and `MateSolver`: the mate verifier now advances and rewinds a single `Game` via `minase-core` 0.6.0's reversible play, `go mate` releases the alpha-beta transposition table once accepted, bounded disproof verification closes ancestor back-edges and reuses verified lower bounds (reserving an additional lower-bound table sized at one quarter of the transposition table in `MateSolver::new`), and the core df-pn table stores per-position mate upper and lower bounds while resolving R1 repetitions at cycle starts.
