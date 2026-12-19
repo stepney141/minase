@@ -2,9 +2,10 @@
 //!
 //! 評価関数NNUE（Efficiently Updatable Neural Network）の旧系列と第3世代のそれぞれで、
 //! 同時摂動確率近似法（SPSA）により探索85項目と時間配分18項目をまとめて調整した。
-//! 探索には旧系列の評価関数で調整したv2.6.0の値を、時間配分には第3世代で調整した値を使う。
-//! 探索85項目のうち2項目は両者の整数値が同じなので、第3世代から変更したのは83項目である。
-//! この選択の根拠は`docs/adr/use-the-v260-search-coefficients-with-the-corrected-direct-network.md`にある。
+//! 探索と時間配分のどちらにも旧系列の評価関数で調整したv2.6.0の値を使う。
+//! 第3世代向けの値と異なるのは探索83項目と時間配分17項目で、残る3項目は両系列で同じ値である。
+//! 探索係数の根拠は`docs/adr/use-the-v260-search-coefficients-with-the-corrected-direct-network.md`、
+//! 時間配分の根拠は`docs/adr/use-the-v260-clock-settings-with-the-uniform-horse-adjustment.md`にある。
 //! 因子分解機の補正倍率`FmScale`は、この103項目に含めない。
 //!
 //! 各宣言の3つの数値は、順に現在の既定値、下限、上限である。
@@ -350,17 +351,17 @@ parameters! {
     /// 例外は`alphabeta::searcher::Searcher::quiesce`に従う。
     QsearchMoveLimit(qsearch_move_limit): 8, 1, 16;
     /// 1局の開始から終局までに見込む両側の合計着手数。単位は手である。
-    ExpectedPlies(expected_plies): 286, 250, 700;
+    ExpectedPlies(expected_plies): 436, 250, 700;
     /// 時間配分で見込む手番側の残り着手数の下限。単位は手である。
-    MinMoves(min_moves): 40, 40, 200;
+    MinMoves(min_moves): 42, 40, 200;
     /// 1手のsoft limitへ配分する加算時間の割合。単位は百分率である。
-    IncrementShare(increment_share): 85, 30, 100;
+    IncrementShare(increment_share): 99, 30, 100;
     /// hard limitをsoft limitの基礎値の何倍までとするかを表す。単位は百分率である。
-    HardSoftRatio(hard_soft_ratio): 644, 150, 800;
+    HardSoftRatio(hard_soft_ratio): 755, 150, 800;
     /// hard limitへ配分できる残り持ち時間の割合。単位は百分率である。
-    HardRemainingShare(hard_remaining_share): 44, 10, 50;
+    HardRemainingShare(hard_remaining_share): 50, 10, 50;
     /// 次の反復の完了時刻を予測する、直前の反復の累積経過時間に対する倍率。単位は百分率である。
-    IterationRatio(iteration_ratio): 190, 150, 400;
+    IterationRatio(iteration_ratio): 152, 150, 400;
     /// 最善手の安定を判定する直近の完了反復数。単位は反復である。
     /// 開始値は係数にする前と同じ4反復である。範囲2〜8には、4反復を選ぶ際に比較した3〜5反復を含めた。
     StableIterations(stable_iterations): 5, 2, 8;
@@ -369,57 +370,57 @@ parameters! {
     /// YaneuraOuの11.325 / 100 × 1000 = 113.25を丸めると113に当たる
     /// （Stockfish src/search.cpp:594、YaneuraOu yaneuraou-search.cpp:1971）。
     /// 範囲0〜1500は切片を無効にする0と、中立値1000を超える値を含む。
-    TimeFallingBase(time_falling_base): 69, 0, 1500;
+    TimeFallingBase(time_falling_base): 33, 0, 1500;
     /// 評価値の下落の因子で前の探索の平均値との差に掛ける係数。単位は歩兵1枚あたりの千分率である。
     /// Stockfishの2.30 / 100 × 1000 × 208 = 4784、
     /// YaneuraOuの2.115 / 100 × 1000 × 90 ≈ 1904に当たる
     /// （Stockfish src/search.cpp:594、YaneuraOu yaneuraou-search.cpp:1971）。
     /// 範囲0〜8000は従来の項なしに当たる0と、両実装の換算値を含む。
-    TimeFallingPrevious(time_falling_previous): 2003, 0, 8000;
+    TimeFallingPrevious(time_falling_previous): 2141, 0, 8000;
     /// 評価値の下落の因子で4反復前の値との差に掛ける係数。単位は歩兵1枚あたりの千分率である。
     /// Stockfishの1.1 / 100 × 1000 × 208 = 2288、
     /// YaneuraOuの0.987 / 100 × 1000 × 90 ≈ 888に当たる
     /// （Stockfish src/search.cpp:595、YaneuraOu yaneuraou-search.cpp:1972）。
     /// 範囲0〜5000は従来の項なしに当たる0と、両実装の換算値を含む。
-    TimeFallingIteration(time_falling_iteration): 2193, 0, 5000;
+    TimeFallingIteration(time_falling_iteration): 1351, 0, 5000;
     /// 最善手の安定性による短縮率の切片。単位は千分率である。
     /// Stockfishの直線を換算すると、x = 0では
     /// (0.639 − 4.96 × (1.712 − 0.639) / (18.79 − 4.96)) × 1000 ≈ 254となる
     /// （src/search.cpp:600-602）。
     /// 範囲0〜1500は従来の項なしに当たる0と、固定上限1544に近い値を含む。
-    TimeReductionIntercept(time_reduction_intercept): 511, 0, 1500;
+    TimeReductionIntercept(time_reduction_intercept): 462, 0, 1500;
     /// 最善手が変わらない距離1あたりの短縮率の増分。単位は千分率である。
     /// Stockfishの直線の傾きを換算すると、
     /// (1.712 − 0.639) / (18.79 − 4.96) × 1000 ≈ 78となる
     /// （src/search.cpp:600-602）。
     /// 範囲0〜300は従来の項なしに当たる0と、換算値を含む。
-    TimeReductionSlope(time_reduction_slope): 34, 0, 300;
+    TimeReductionSlope(time_reduction_slope): 84, 0, 300;
     /// 最善手の安定性による時間の因子の分母に掛ける倍率。単位は千分率である。
     /// Stockfishの2.284 × 1000 = 2284に当たる（src/search.cpp:604-605）。
     /// 範囲1000〜4000は中立値1000と換算値を含む。
-    TimeReductionScale(time_reduction_scale): 2151, 1000, 4000;
+    TimeReductionScale(time_reduction_scale): 2651, 1000, 4000;
     /// 最善手の変化回数による時間の因子の切片。単位は千分率である。
     /// Stockfishは1.077、YaneuraOuは1.040に当たる（src/search.cpp:607）。
     /// 範囲500〜1500は従来の中立値1000と両実装の値を含む。
-    TimeInstabilityBase(time_instability_base): 1373, 500, 1500;
+    TimeInstabilityBase(time_instability_base): 1255, 500, 1500;
     /// 全ワーカーで平均した最善手の変化1回あたりの増分。単位は千分率である。
     /// Stockfishは2.229、YaneuraOuは1.896に当たる（src/search.cpp:607）。
     /// 範囲0〜4000は従来の項なしに当たる0と両実装の値を含む。
-    TimeInstabilitySlope(time_instability_slope): 646, 0, 4000;
+    TimeInstabilitySlope(time_instability_slope): 803, 0, 4000;
     /// 最善手のノード占有率による時間の因子の切片。単位は千分率である。
     /// Stockfishの直線を換算すると、占有率0%では
     /// 0.969 + 75800 × 0.255 / 28710 ≈ 1.642となる（src/search.cpp:609-610）。
     /// 範囲500〜2500は中立値1000と換算値を含む。
-    TimeEffortIntercept(time_effort_intercept): 1630, 500, 2500;
+    TimeEffortIntercept(time_effort_intercept): 1752, 500, 2500;
     /// 最善手のノード占有率100%あたりの時間の因子の変化量。単位は千分率である。
     /// Stockfishの直線の傾きを換算すると、−0.255 / 28710 × 100000 × 1000 ≈ −888となる
     /// （src/search.cpp:609-610）。
     /// 範囲−2000〜500は従来の項なしに当たる0と換算値を含む。
-    TimeEffortSlope(time_effort_slope): -1076, -2000, 500;
+    TimeEffortSlope(time_effort_slope): -788, -2000, 500;
     /// 相手より残り時間が少ないときにsoft limitを縮める係数。単位は千分率である。
     /// Stockfishの0.9に当たり（src/timeman.cpp:155）、上限1000は残り時間の差の割合が
     /// −1に近づいても因子が負にならない値である。
-    TimeAdvantage(time_advantage): 911, 0, 1000;
+    TimeAdvantage(time_advantage): 897, 0, 1000;
     /// 因子分解機（FM）の評価補正に掛ける倍率。単位は1/1024であり、調整用ビルドの`Fm::correction`だけが参照する。
     /// 倍率はSPSAで調整して重みに反映するため、係数の既定値は補正を等倍に保つ。
     #[cfg_attr(not(feature = "tuning"), expect(dead_code, reason = "SPSAで調整する倍率を読むのはtuningビルドだけ"))]

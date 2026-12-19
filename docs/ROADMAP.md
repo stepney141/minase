@@ -190,6 +190,7 @@
 | デスクトップアプリのエンジン管理・連続対局・カスタマイズ（トラック4） | [plans/desktop-app-engines-and-customization.md](plans/desktop-app-engines-and-customization.md) | 起案 | |
 | デスクトップアプリの定跡と外部棋譜連携（トラック5） | [plans/desktop-app-book-and-interchange.md](plans/desktop-app-book-and-interchange.md) | 起案 | |
 | 自己対局の結果から駒位置表の補正量を再推定する | [plans/archived/nnue-fit-correction.md](plans/archived/nnue-fit-correction.md) | 完了（採用） | 2026年12月19日 |
+| 通常対局でv2.6.0の時間配分を使う効果を測る | [plans/archived/direct-screlu-time-allocation.md](plans/archived/direct-screlu-time-allocation.md) | 完了（採用） | 2026年12月19日 |
 
 ## 現在地
 

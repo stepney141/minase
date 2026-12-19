@@ -456,3 +456,4 @@ A型は、王の位置で条件付けず、盤上の全部の駒の駒状態と�
 - 2026年12月17日 [GSPRTの対立仮説H1を10 Eloにし、棋力の向上を目的としない変更は許容差10 Eloの非劣性で判定する](set-gsprt-h1-to-10-elo-and-judge-non-improving-changes-by-noninferiority.md)
 - 2026年12月18日 [通常対局と探索の性能比較に、未成の龍馬の補正量を全升でそろえた重みを使う](use-the-uniform-dragon-horse-adjustment-for-play-and-search-comparisons.md)
 - 2026年12月18日 [A型NNUEの駒位置表の補正量は、重みごとに自己対局の結果から求める](fit-piece-square-corrections-separately-for-each-network.md)
+- 2026年12月19日 [未成の龍馬の補正量を全升でそろえた重みに合わせて時間配分の係数17項目をv2.6.0の値に戻す](use-the-v260-clock-settings-with-the-uniform-horse-adjustment.md)
