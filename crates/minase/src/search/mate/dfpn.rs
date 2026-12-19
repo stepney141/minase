@@ -13,6 +13,8 @@ use super::verifier::{Advice, Claim, Research, Work};
 use super::{MateReason, ReuseTable};
 use crate::search::alphabeta::royal::captures_last_royal;
 
+mod defense;
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct Dependencies {
     repetition: Option<usize>,
@@ -440,13 +442,17 @@ impl<const BOUNDED: bool> Tree<'_, BOUNDED> {
         key: u64,
     ) -> Result<Frame, Report> {
         let attacking = position.side_to_move() == self.attacker;
-        moves.clear();
-        self.generator.generate_moves(position, moves);
-        if let Some(mv) = moves
-            .iter()
-            .copied()
-            .find(|&mv| captures_last_royal(position, mv))
-        {
+        let royal_capture = if attacking {
+            moves.clear();
+            self.generator.generate_moves(position, moves);
+            moves
+                .iter()
+                .copied()
+                .find(|&mv| captures_last_royal(position, mv))
+        } else {
+            defense::generate(position, &self.generator, moves)
+        };
+        if let Some(mv) = royal_capture {
             return Err(Report {
                 value: Value::independent(Record::solved(
                     if attacking {
