@@ -1,0 +1,14 @@
+{
+ "interrupted_after_rows": 361,
+ "certificates_in_manifest_at_interruption": 345,
+ "attempts_in_manifest_at_interruption": 361,
+ "signal": "SIGKILL",
+ "round1_attempts_resumed": 4678,
+ "round1_attempts_control": 4678,
+ "attempts_equal_ignoring_run_index": true,
+ "round1_certificates_resumed": 4522,
+ "round1_certificates_control": 4522,
+ "certificate_files_equal": true,
+ "certificate_entries_equal": true,
+ "leftover_temporary_files": []
+}

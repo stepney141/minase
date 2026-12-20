@@ -1,0 +1,9 @@
+ply,move,remaining,result,reason,fresh_outcome,fresh_reason,fresh_visits,history_outcome,rebuild_visits
+223,"76,63,144,0",785,verified,bounded_no_mate,no_mate,,4773747,,25175576
+535,"61,73,144,0",473,unresolved,no_witness,unknown,no_witness,18331045,,
+627,"76,64,144,0",381,unresolved,node_budget,unknown,node_budget,20000000,,
+657,"63,75,144,0",351,unresolved,no_witness,unknown,no_witness,19533202,,
+687,"74,62,144,0",321,unresolved,no_witness,unknown,no_witness,19673935,,
+749,"72,60,144,0",259,unresolved,node_budget,unknown,node_budget,20000000,,
+779,"61,73,144,0",229,unresolved,no_witness,unknown,no_witness,19996877,,
+809,"74,62,144,0",199,verified,bounded_no_mate,no_mate,,10764290,,2341630
