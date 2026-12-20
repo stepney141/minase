@@ -189,6 +189,9 @@ impl Driver {
                     NodeState::Pending { unexpanded: false } => Child::Pending(&moves),
                     NodeState::Pending { unexpanded: true } => Child::Unexpanded,
                     NodeState::Proven(proof) => Child::Proven(proof),
+                    NodeState::ApproximateRepetition(outcome) => {
+                        Child::ApproximateRepetition(outcome)
+                    }
                     NodeState::Draw { value, approximate } => Child::Draw { value, approximate },
                     _ => unreachable!("a new child is pending or terminal"),
                 };
@@ -307,6 +310,9 @@ impl Driver {
     }
 
     /// Converts the root's proven outcome or best-edge win probability into a centipawn score.
+    ///
+    /// Non-proven scores are clamped to `±28,999` (matching [`crate::search::DRAW_VALUE_LIMIT`])
+    /// so they never enter the reserved repetition or mate score bands.
     ///
     /// # Errors
     ///
@@ -450,7 +456,6 @@ impl Driver {
                             Outcome::Loss
                         },
                         reason == WinReason::Repetition,
-                        false,
                     ),
                     GameResult::Draw { .. } => self.draw(game.position().side_to_move(), false),
                 };
@@ -465,7 +470,6 @@ impl Driver {
                 outcome: Outcome::Win,
                 distance: 1,
                 repetition: false,
-                approximate: false,
             })
         } else if let Some(state) = self.repetition(&position, &keys, &played) {
             state
@@ -544,26 +548,28 @@ impl Driver {
         let side = position.side_to_move();
         Some(
             match (attackers[side.index()], attackers[side.opposite().index()]) {
-                (true, false) => proven(Outcome::Loss, true, true),
-                (false, true) => proven(Outcome::Win, true, true),
+                (true, false) => NodeState::ApproximateRepetition(Outcome::Loss),
+                (false, true) => NodeState::ApproximateRepetition(Outcome::Win),
                 _ => self.draw(side, true),
             },
         )
     }
 }
 
-/// 勝率を0.001〜0.999に丸め、検査済みの勝率尺度で対数オッズをcpへ写す。
+/// 勝率を0.001〜0.999に丸め、検査済みの勝率尺度で対数オッズをcpへ写して通常評価値帯（±EVALUATION_LIMIT）に丸める。
 pub(super) fn probability_to_score(value: f32, cp_per_logit: f32) -> i32 {
     let p = f64::from(value).clamp(0.001, 0.999);
-    (f64::from(cp_per_logit) * (p / (1.0 - p)).ln()).round() as i32
+    let limit = f64::from(crate::eval::nnue::EVALUATION_LIMIT);
+    (f64::from(cp_per_logit) * (p / (1.0 - p)).ln())
+        .round()
+        .clamp(-limit, limit) as i32
 }
 
-fn proven(outcome: Outcome, repetition: bool, approximate: bool) -> NodeState {
+fn proven(outcome: Outcome, repetition: bool) -> NodeState {
     NodeState::Proven(Proof {
         outcome,
         distance: 0,
         repetition,
-        approximate,
     })
 }
 

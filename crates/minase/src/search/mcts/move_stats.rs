@@ -23,7 +23,10 @@ use super::tree::{NodeState, Outcome, Tree};
 /// valueは子のネットの勝率vを反転した`1 - v`で、ネットの評価がなければ`-`とする。
 /// resultは未確定ならnone、引き分けならdraw、確定した勝敗ならwinまたはlossと
 /// distanceの手数を出す。move行では子の勝敗を反転して手数を1増やす。
-/// 反復による勝敗にはrepetition、反復の近似に依存する結果にはapproximateを付ける。
+/// 反復による確定勝敗には `repetition` を付け、近似の引き分けは `draw approximate` とする。
+/// 直接の子が反復近似で勝敗に達した場合は、根の手番側から見て
+/// `win repetition approximate` または `loss repetition approximate` と表示する。
+/// 近似の勝敗に手数は付けず、2手目以降にだけ近似葉がある未確定の手は `none` とする。
 /// 同順位の候補は元の順を保つため、先頭のmove行は探索が選んだ最善手である。
 /// `info string `は呼び出し側が付ける。浮動小数点は丸めず`Display`で出す。
 /// 子のネットの価値と確定した勝敗は根の手番側へ反転し、確定から価値を補わない。
@@ -59,12 +62,18 @@ pub(crate) fn lines(
             .as_ref()
             .and_then(|child| child.value)
             .map(|value| 1.0 - f64::from(value));
-        let state = if let Some(proof) = edge.parent_proof() {
-            NodeState::Proven(proof)
+        let result = if let Some(proof) = edge.parent_proof() {
+            result(NodeState::Proven(proof))
         } else {
-            match edge.child.as_ref() {
-                Some(child) => child.state,
-                None => NodeState::Expanded,
+            match edge.child.as_ref().map(|child| child.state) {
+                Some(NodeState::ApproximateRepetition(Outcome::Loss)) => {
+                    "win repetition approximate".to_owned()
+                }
+                Some(NodeState::ApproximateRepetition(Outcome::Win)) => {
+                    "loss repetition approximate".to_owned()
+                }
+                Some(state) => result(state),
+                None => "none".to_owned(),
             }
         };
         lines.push(format!(
@@ -75,7 +84,7 @@ pub(crate) fn lines(
             optional(edge.q()),
             edge.policy,
             optional(value),
-            result(state),
+            result,
         ));
     }
     lines
@@ -96,14 +105,9 @@ fn result(state: NodeState) -> String {
                 Outcome::Loss => "loss",
             };
             format!(
-                "{outcome} distance {}{}{}",
+                "{outcome} distance {}{}",
                 proof.distance,
                 if proof.repetition { " repetition" } else { "" },
-                if proof.approximate {
-                    " approximate"
-                } else {
-                    ""
-                }
             )
         }
         NodeState::Draw { approximate, .. } => if approximate {

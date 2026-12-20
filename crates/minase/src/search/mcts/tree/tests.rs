@@ -23,7 +23,6 @@ fn proof(outcome: Outcome) -> Proof {
         outcome,
         distance: 0,
         repetition: false,
-        approximate: false,
     }
 }
 
@@ -127,12 +126,12 @@ fn accepts_depth_leaf_reroot_and_empty_selection() {
 
 fn proven_parent() -> Tree {
     let mut tree = tree();
-    for approximate in [false, true] {
+    for repetition in [false, true] {
         let path = select(&mut tree).path;
         tree.create_child(
             &path,
             Child::Proven(Proof {
-                approximate,
+                repetition,
                 ..proof(Outcome::Win)
             }),
         )
@@ -143,8 +142,7 @@ fn proven_parent() -> Tree {
         NodeState::Proven(Proof {
             outcome: Outcome::Loss,
             distance: 1,
-            repetition: false,
-            approximate: true
+            repetition: true,
         })
     );
     assert_eq!(tree.validate(), Ok(()));
@@ -152,12 +150,69 @@ fn proven_parent() -> Tree {
 }
 
 #[test]
-fn accepts_proof_propagation_with_approximate_child() {
-    let mut tree = tree();
-    let path = select(&mut tree).path;
-    tree.create_child(&path, Child::Proven(proof(Outcome::Loss)))
+fn approximate_child_prevents_proving_parent_loss_and_allows_sibling_exact_win() {
+    let mut unresolved = tree();
+    let first = select(&mut unresolved).path;
+    unresolved
+        .create_child(&first, Child::Proven(proof(Outcome::Win)))
         .unwrap();
-    assert_eq!(tree.validate(), Ok(()));
+    let second = select(&mut unresolved).path;
+    unresolved
+        .create_child(&second, Child::ApproximateRepetition(Outcome::Win))
+        .unwrap();
+    assert_eq!(unresolved.root.state, NodeState::Expanded);
+    assert!(unresolved.root.has_approximate_result());
+    assert_eq!(unresolved.validate(), Ok(()));
+
+    let mut proven_win = tree();
+    let approx_path = select(&mut proven_win).path;
+    proven_win
+        .create_child(&approx_path, Child::ApproximateRepetition(Outcome::Win))
+        .unwrap();
+    assert_eq!(proven_win.root.state, NodeState::Expanded);
+    let exact_path = [1 - approx_path[0]];
+    let selected = select(&mut proven_win).path;
+    assert_eq!(selected, exact_path);
+    proven_win
+        .create_child(&selected, Child::Proven(proof(Outcome::Loss)))
+        .unwrap();
+    assert_eq!(
+        proven_win.root.state,
+        NodeState::Proven(Proof {
+            outcome: Outcome::Win,
+            distance: 1,
+            repetition: false,
+        })
+    );
+    assert_eq!(proven_win.best_move(), Some(moves()[exact_path[0]]));
+    assert!(proven_win.root.has_approximate_result());
+    assert_eq!(proven_win.validate(), Ok(()));
+}
+
+#[test]
+fn accepts_pending_revisit_of_approximate_repetition_leaf_with_virtual_loss() {
+    for (outcome, expected_leaf_value, expected_parent_sum) in
+        [(Outcome::Loss, 0.0, 2.0), (Outcome::Win, 1.0, 0.0)]
+    {
+        let mut tree = Tree::new(&moves()[..1], 1 << 20).unwrap();
+        tree.evaluate(&[], &[0.0], 0.5).unwrap();
+        let first = select(&mut tree);
+        tree.create_child(&first.path, Child::ApproximateRepetition(outcome))
+            .unwrap();
+        assert_eq!(tree.validate(), Ok(()));
+
+        let revisit = select(&mut tree);
+        assert_eq!(revisit.path, [0]);
+        assert_eq!(revisit.kind, LeafKind::Value(expected_leaf_value));
+        assert_eq!(tree.root.edges[0].virtual_loss, 1);
+        assert_eq!(tree.validate(), Ok(()));
+
+        tree.backup_leaf(&revisit.path).unwrap();
+        assert_eq!(tree.root.edges[0].virtual_loss, 0);
+        assert_eq!(tree.root.edges[0].visits, 2);
+        assert_eq!(tree.root.edges[0].value_sum, expected_parent_sum);
+        assert_eq!(tree.validate(), Ok(()));
+    }
 }
 
 #[test]
@@ -346,6 +401,66 @@ fn rejects_condition8_evaluation() {
 }
 
 #[test]
+fn rejects_condition4_wrong_sign_backup_for_approximate_repetition_leaf() {
+    for (outcome, wrong_sum, expected_leaf_value) in
+        [(Outcome::Win, 1.0, 1.0), (Outcome::Loss, 0.0, 0.0)]
+    {
+        let mut tree = tree();
+        let path = select(&mut tree).path;
+        tree.create_child(&path, Child::ApproximateRepetition(outcome))
+            .unwrap();
+        assert_eq!(tree.validate(), Ok(()));
+        tree.root.edges[path[0]].value_sum = wrong_sum;
+        assert!(matches!(
+            tree.validate(),
+            Err(TreeViolation::FixedStatistics {
+                path: reported,
+                visits: 1,
+                value_sum,
+                value,
+                ..
+            }) if reported == path && value_sum == wrong_sum && value == expected_leaf_value
+        ));
+    }
+}
+
+#[test]
+fn rejects_approximate_repetition_leaf_with_network_value_or_outgoing_edges() {
+    let mut with_value = tree();
+    let path = select(&mut with_value).path;
+    with_value
+        .create_child(&path, Child::ApproximateRepetition(Outcome::Loss))
+        .unwrap();
+    with_value.root.edges[path[0]].child.as_mut().unwrap().value = Some(0.5);
+    assert!(matches!(
+        with_value.validate(),
+        Err(TreeViolation::Evaluation {
+            path: reported,
+            state: NodeState::ApproximateRepetition(Outcome::Loss),
+            value: Some(0.5),
+            ..
+        }) if reported == path
+    ));
+
+    let (mut with_edges, edge_path) = expanded_child();
+    {
+        let child = with_edges.root.edges[edge_path[0]].child.as_mut().unwrap();
+        child.value = None;
+        child.state = NodeState::ApproximateRepetition(Outcome::Win);
+    }
+    with_edges.root.edges[edge_path[0]].value_sum = 0.0;
+    assert!(matches!(
+        with_edges.validate(),
+        Err(TreeViolation::Evaluation {
+            path: reported,
+            state: NodeState::ApproximateRepetition(Outcome::Win),
+            value: None,
+            ..
+        }) if reported == edge_path
+    ));
+}
+
+#[test]
 fn rejects_condition9_proof() {
     let mut tree = proven_parent();
     let state = Proof {
@@ -359,9 +474,33 @@ fn rejects_condition9_proof() {
             path: vec![],
             state: NodeState::Proven(state),
             expected: Some(Proof {
-                approximate: true,
+                repetition: true,
                 ..state
             }),
+        })
+    );
+
+    let mut approx_tree = super::tests::tree();
+    let first = select(&mut approx_tree).path;
+    approx_tree
+        .create_child(&first, Child::Proven(proof(Outcome::Win)))
+        .unwrap();
+    let second = select(&mut approx_tree).path;
+    approx_tree
+        .create_child(&second, Child::ApproximateRepetition(Outcome::Win))
+        .unwrap();
+    let forged = Proof {
+        distance: 1,
+        repetition: true,
+        ..proof(Outcome::Loss)
+    };
+    approx_tree.root.state = NodeState::Proven(forged);
+    assert_eq!(
+        approx_tree.validate(),
+        Err(TreeViolation::Proof {
+            path: vec![],
+            state: NodeState::Proven(forged),
+            expected: None,
         })
     );
 }

@@ -11,7 +11,6 @@ const WIN_IN_ONE: NodeState = NodeState::Proven(Proof {
     outcome: Outcome::Win,
     distance: 1,
     repetition: false,
-    approximate: false,
 });
 
 // 第21条第1項・第5項の神託。補題を呼ばず、審判が受理した捕獲手の結果を調べる。
@@ -187,8 +186,8 @@ fn royal_capture_in_one_precedes_a_repetition_loss() {
         (sq(3, 7), WIN_IN_ONE, -(MATE - 2)),
         (
             sq(11, 11),
-            proven(Outcome::Loss, true, true),
-            REPETITION_WIN - 1,
+            NodeState::ApproximateRepetition(Outcome::Loss),
+            probability_to_score(1.0, SCALE),
         ),
     ] {
         let mut game = Game::from_position(
@@ -215,6 +214,12 @@ fn royal_capture_in_one_precedes_a_repetition_loss() {
             driver.tree().root().has_approximate_result(),
             expected != WIN_IN_ONE
         );
+        if expected == WIN_IN_ONE {
+            assert!(matches!(driver.tree().root().state, NodeState::Proven(_)));
+        } else {
+            assert_eq!(driver.tree().root().state, NodeState::Expanded);
+            assert!(!in_repetition_band(driver.score(SCALE).unwrap()));
+        }
         assert_eq!(driver.score(SCALE).unwrap(), score);
     }
 }
@@ -340,7 +345,6 @@ fn puct_returns_a_move_when_every_move_allows_royal_capture() {
             outcome: Outcome::Loss,
             distance: 2,
             repetition: false,
-            approximate: false,
         })
     );
     assert_eq!(driver.score(SCALE).unwrap(), -(MATE - 2));
@@ -378,18 +382,15 @@ fn r1_path_cycles_classify_both_attackers_and_draws_without_inference() {
                 }
             } else {
                 let side_attacks = attacks[root.side_to_move().index()];
-                proven(
-                    if side_attacks {
-                        Outcome::Loss
-                    } else {
-                        Outcome::Win
-                    },
-                    true,
-                    true,
-                )
+                NodeState::ApproximateRepetition(if side_attacks {
+                    Outcome::Loss
+                } else {
+                    Outcome::Win
+                })
             };
             assert_eq!(terminal.state, expected);
             assert_eq!(terminal.value, None);
+            assert_eq!(driver.tree().root().state, NodeState::Expanded);
             assert_eq!(driver.simulations(), 5);
             root.make_move_unchecked(cycle[offset], Rules::JCSA.moves);
         }
@@ -420,8 +421,8 @@ fn r1_history_counts_cover_the_history_segment_and_current_move() {
             assert_eq!(advance(&mut driver, &mut evaluator), None);
             let terminal = driver.tree().node(&path(&driver, &line[prefix..])).unwrap();
             let expected = match attacks {
-                [true, false] => proven(Outcome::Loss, true, true),
-                [false, true] => proven(Outcome::Win, true, true),
+                [true, false] => NodeState::ApproximateRepetition(Outcome::Loss),
+                [false, true] => NodeState::ApproximateRepetition(Outcome::Win),
                 _ => NodeState::Draw {
                     value: 0.5,
                     approximate: true,
@@ -429,6 +430,7 @@ fn r1_history_counts_cover_the_history_segment_and_current_move() {
             };
             assert_eq!(terminal.state, expected);
             assert_eq!(terminal.value, None);
+            assert_eq!(driver.tree().root().state, NodeState::Expanded);
         }
     }
 }
@@ -451,7 +453,17 @@ fn r1_uses_the_nearest_occurrence_in_history() {
     let mut driver = Driver::new(input, CAPACITY, DrawValue::SelfPlay).unwrap();
     advance(&mut driver, &mut UniformEvaluator);
     advance(&mut driver, &mut UniformEvaluator);
-    assert_eq!(driver.score(SCALE).unwrap(), REPETITION_WIN - 1);
+    assert_eq!(
+        driver.tree().node(&[0]).unwrap().state,
+        NodeState::ApproximateRepetition(Outcome::Loss)
+    );
+    assert_eq!(driver.tree().root().state, NodeState::Expanded);
+    assert_eq!(driver.tree().root().edges[0].q(), Some(1.0));
+    assert_eq!(
+        driver.score(SCALE).unwrap(),
+        probability_to_score(1.0, SCALE)
+    );
+    assert!(!in_repetition_band(driver.score(SCALE).unwrap()));
 }
 
 // 根は対局管理層の候補を保ち、内部節点ではR2の1回、R3の3回を禁止の閾値にする。
@@ -817,18 +829,45 @@ fn article_23_31_all_forbidden_replies_are_an_exact_stalemate_in_the_mate_band()
 }
 
 #[test]
-fn repetition_loss_at_the_root_uses_its_own_score_band() {
+fn repetition_loss_at_the_root_uses_its_own_score_band_only_when_exact() {
     let (root, line) = rook_cycle(true, false);
     let mut game = Game::from_position(rules(RepetitionRule::R1), root);
-    // 3手先の黒の攻撃的な戻りを、根から1手の反復負けとして読む。
     for mv in [line[0], line[1], line[2], line[3], line[0], line[1]] {
         assert_eq!(game.play(mv), Ok(GameStatus::Ongoing));
     }
-    let mut input = SearchSnapshot::from_game(&game).unwrap();
-    input.root_moves = vec![line[2]];
+    let mut approximate_input = SearchSnapshot::from_game(&game).unwrap();
+    approximate_input.root_moves = vec![line[2]];
+    let mut approximate_driver =
+        Driver::new(approximate_input, CAPACITY, DrawValue::SelfPlay).unwrap();
+    advance(&mut approximate_driver, &mut UniformEvaluator);
+    assert_eq!(
+        advance(&mut approximate_driver, &mut UniformEvaluator),
+        None
+    );
+    assert_eq!(
+        approximate_driver.tree().node(&[0]).unwrap().state,
+        NodeState::ApproximateRepetition(Outcome::Win)
+    );
+    assert_eq!(approximate_driver.tree().root().state, NodeState::Expanded);
+    let approximate_score = approximate_driver.score(SCALE).unwrap();
+    assert_eq!(approximate_score, probability_to_score(0.0, SCALE));
+    assert!(!in_repetition_band(approximate_score));
+
+    // 11手進めた後の12手目（4回目の出現）は審判裁定による厳密なR1負けとなり反復帯に入る。
+    for mv in [line[2], line[3], line[0], line[1], line[2]] {
+        assert_eq!(game.play(mv), Ok(GameStatus::Ongoing));
+    }
+    // 白の応手で黒の4回反復負けが確定する局面から、黒の直前の自滅手を検査する。
+    let (exact_root, exact_line) = rook_cycle(false, true);
+    let mut exact_game = Game::from_position(rules(RepetitionRule::R1), exact_root);
+    for mv in exact_line.into_iter().cycle().take(11) {
+        assert_eq!(exact_game.play(mv), Ok(GameStatus::Ongoing));
+    }
+    let mut input = SearchSnapshot::from_game(&exact_game).unwrap();
+    input.root_moves = vec![exact_line[3]];
     let mut driver = Driver::new(input, CAPACITY, DrawValue::SelfPlay).unwrap();
     advance(&mut driver, &mut UniformEvaluator);
-    advance(&mut driver, &mut UniformEvaluator);
+    assert_eq!(advance(&mut driver, &mut UniformEvaluator), None);
     assert_eq!(driver.score(SCALE).unwrap(), -(REPETITION_WIN - 1));
     assert!(in_repetition_band(driver.score(SCALE).unwrap()));
     assert!(driver.score(SCALE).unwrap().abs() < MATE_THRESHOLD);
@@ -914,7 +953,6 @@ fn depth_limit_is_a_network_leaf_and_score_bands_include_max_ply() {
                 outcome,
                 distance: MAX_PLY,
                 repetition,
-                approximate: repetition,
             }
             .score();
             assert_eq!(in_repetition_band(score), repetition);
@@ -1170,7 +1208,7 @@ fn article_23_no_legal_moves_lose_before_repetition_filtering() {
     assert_eq!(advance(&mut driver, &mut UniformEvaluator), None);
     assert_eq!(
         driver.tree().node(&[0]).unwrap().state,
-        proven(Outcome::Loss, false, false)
+        proven(Outcome::Loss, false)
     );
     assert_eq!(driver.score(SCALE).unwrap(), MATE - 1);
 }
@@ -1318,7 +1356,7 @@ fn check_leaf(
                     };
                     assert_eq!(
                         child.state,
-                        proven(outcome, reason == WinReason::Repetition, false)
+                        proven(outcome, reason == WinReason::Repetition)
                     );
                     assert_eq!(
                         driver.tree().root().edges[0].q(),
@@ -1528,7 +1566,7 @@ fn article_22_grace_is_carried_from_the_root_and_isolated_between_branches() {
         ));
     }
     for (mv, expected) in [
-        (miss, proven(Outcome::Win, false, false)),
+        (miss, proven(Outcome::Win, false)),
         (
             capture,
             NodeState::Draw {
@@ -1689,8 +1727,8 @@ fn article_31_exact_r1_wins_losses_and_draws_precede_the_cycle_approximation() {
             };
             if ply == 10 {
                 let state = match attacks {
-                    [true, false] => proven(Outcome::Win, true, true),
-                    [false, true] => proven(Outcome::Loss, true, true),
+                    [true, false] => NodeState::ApproximateRepetition(Outcome::Win),
+                    [false, true] => NodeState::ApproximateRepetition(Outcome::Loss),
                     _ => NodeState::Draw {
                         value: 0.5,
                         approximate: true,
@@ -1759,7 +1797,7 @@ fn exact_terminal_and_approximate_repetition_precede_the_depth_limit() {
         .tree()
         .node(&path(&driver, &[establish, reply]))
         .unwrap();
-    assert_eq!(terminal.state, proven(Outcome::Win, false, false));
+    assert_eq!(terminal.state, proven(Outcome::Win, false));
     assert_eq!(terminal.value, None);
     let (start, cycle) = rook_cycle(false, false);
     let mut driver = Driver::new(snapshot(&start), CAPACITY, DrawValue::SelfPlay).unwrap();
@@ -2117,32 +2155,146 @@ fn article_22_grace_precedes_mate_and_its_consumption_precedes_capture_search() 
 // 2手周期のじっとでは4回目の出現が6手目に来るが、R1の12可逆手条件を満たすまで裁定しない。
 #[test]
 fn article_31_fourth_occurrence_at_eleven_reversible_plies_is_still_only_approximate() {
-    let mut game = Game::from_position(
-        Rules::JCSA,
-        position(
-            Color::Black,
-            &[
-                (sq(0, 0), Color::Black, PieceKind::King),
-                (sq(3, 3), Color::Black, PieceKind::Lion),
-                (sq(8, 8), Color::White, PieceKind::Lion),
-                (sq(11, 11), Color::White, PieceKind::King),
-            ],
-        ),
-    );
-    let cycle = [step(sq(3, 3), sq(3, 3)), step(sq(8, 8), sq(8, 8))];
-    for ply in 0..10 {
-        assert_eq!(game.play(cycle[ply % 2]), Ok(GameStatus::Ongoing));
+    use minase_core::DrawReason;
+    for black_attacks in [false, true] {
+        let mut pieces = vec![
+            (sq(0, 0), Color::Black, PieceKind::King),
+            (sq(3, 3), Color::Black, PieceKind::Lion),
+            (sq(8, 8), Color::White, PieceKind::Lion),
+            (sq(11, 11), Color::White, PieceKind::King),
+        ];
+        if black_attacks {
+            pieces.push((sq(3, 4), Color::White, PieceKind::Pawn));
+        }
+        let mut game = Game::from_position(Rules::JCSA, position(Color::Black, &pieces));
+        let cycle = [step(sq(3, 3), sq(3, 3)), step(sq(8, 8), sq(8, 8))];
+        for ply in 0..10 {
+            assert_eq!(game.play(cycle[ply % 2]), Ok(GameStatus::Ongoing));
+        }
+        let eleventh_leaf = if black_attacks {
+            NodeState::ApproximateRepetition(Outcome::Win)
+        } else {
+            NodeState::Draw {
+                value: 0.5,
+                approximate: true,
+            }
+        };
+        check_ongoing(&game, cycle[0], eleventh_leaf);
+        assert_eq!(game.play(cycle[0]), Ok(GameStatus::Ongoing));
+        let twelfth_status = if black_attacks {
+            win(Color::White, WinReason::Repetition)
+        } else {
+            draw(DrawReason::Repetition)
+        };
+        check_transition(&game, cycle[1], twelfth_status);
     }
-    check_ongoing(
-        &game,
-        cycle[0],
-        NodeState::Draw {
-            value: 0.5,
-            approximate: true,
-        },
-    );
-    assert_eq!(game.play(cycle[0]), Ok(GameStatus::Ongoing));
-    check_transition(&game, cycle[1], draw(minase_core::DrawReason::Repetition));
+}
+
+#[test]
+fn approximate_repetition_leaf_creates_and_revisits_without_inference() {
+    for (attacks, expected_outcome, expected_parent_q) in [
+        ([true, false], Outcome::Loss, 1.0),
+        ([false, true], Outcome::Win, 0.0),
+    ] {
+        let (root, cycle) = rook_cycle(attacks[0], attacks[1]);
+        let mut game = Game::from_position(rules(RepetitionRule::R1), root);
+        for &mv in &cycle[..3] {
+            assert_eq!(game.play(mv), Ok(GameStatus::Ongoing));
+        }
+        let mut input = SearchSnapshot::from_game(&game).unwrap();
+        input.root_moves = vec![cycle[3]];
+        let mut driver = Driver::new(input, CAPACITY, DrawValue::SelfPlay).unwrap();
+        let config = PuctConfig::default();
+        let rule = SelectionRule::Puct(&config);
+        let Step::Evaluate(root_req) = driver.select_leaf(rule).unwrap() else {
+            panic!("root must request evaluation");
+        };
+        driver.evaluate(&root_req, &[0.0], 0.5).unwrap();
+        assert_eq!(driver.simulations(), 1);
+
+        // 初回訪問（葉の作成）: 推論要求を出さずに固定値を逆伝播し、訪問数が1増える。
+        assert!(matches!(driver.select_leaf(rule).unwrap(), Step::BackedUp));
+        assert_eq!(driver.simulations(), 2);
+        let leaf = driver.tree().node(&[0]).unwrap();
+        assert_eq!(
+            leaf.state,
+            NodeState::ApproximateRepetition(expected_outcome)
+        );
+        assert_eq!(leaf.value, None);
+        assert!(leaf.edges.is_empty());
+        assert_eq!(driver.tree().root().edges[0].visits, 1);
+        assert_eq!(driver.tree().root().edges[0].q(), Some(expected_parent_q));
+        assert_eq!(driver.tree().root().state, NodeState::Expanded);
+
+        // 再訪: 同じく推論要求を出さずに固定値を逆伝播し、訪問数が1増える。
+        assert!(matches!(driver.select_leaf(rule).unwrap(), Step::BackedUp));
+        assert_eq!(driver.simulations(), 3);
+        assert_eq!(driver.tree().root().edges[0].visits, 2);
+        assert_eq!(driver.tree().root().edges[0].q(), Some(expected_parent_q));
+        assert_eq!(driver.tree().root().state, NodeState::Expanded);
+        driver.assert_finished();
+    }
+}
+
+#[test]
+fn probability_to_score_clamps_extreme_scales_within_normal_evaluation_band() {
+    use crate::eval::nnue::EVALUATION_LIMIT;
+    assert_eq!(EVALUATION_LIMIT, 28_999);
+    assert_eq!(probability_to_score(0.0, 5000.0), -28_999);
+    assert_eq!(probability_to_score(1.0, 5000.0), 28_999);
+    assert!(!in_repetition_band(probability_to_score(0.0, 5000.0)));
+    assert!(!in_repetition_band(probability_to_score(1.0, 5000.0)));
+    assert!(probability_to_score(1.0, 5000.0) < MATE_THRESHOLD);
+    assert!(probability_to_score(0.0, 5000.0) > -MATE_THRESHOLD);
+
+    for (attacks, expected_score) in [([false, true], -28_999), ([true, false], 28_999)] {
+        let (root, cycle) = rook_cycle(attacks[0], attacks[1]);
+        let mut game = Game::from_position(rules(RepetitionRule::R1), root);
+        for &mv in &cycle[..3] {
+            assert_eq!(game.play(mv), Ok(GameStatus::Ongoing));
+        }
+        let mut input = SearchSnapshot::from_game(&game).unwrap();
+        input.root_moves = vec![cycle[3]];
+        let mut driver = Driver::new(input, CAPACITY, DrawValue::SelfPlay).unwrap();
+        advance(&mut driver, &mut UniformEvaluator);
+        assert_eq!(advance(&mut driver, &mut UniformEvaluator), None);
+        assert_eq!(driver.score(5000.0).unwrap(), expected_score);
+    }
+}
+
+#[test]
+fn approximate_repetition_win_and_loss_precede_depth_limit_and_ignore_draw_value() {
+    for (attacks, expected_outcome, expected_parent_q) in [
+        ([true, false], Outcome::Loss, 1.0),
+        ([false, true], Outcome::Win, 0.0),
+    ] {
+        let (start, cycle) = rook_cycle(attacks[0], attacks[1]);
+        let input = snapshot(&start).with_draw_value(1200).unwrap();
+        let mut driver = Driver::new(
+            input,
+            CAPACITY,
+            DrawValue::Game {
+                cp_per_logit: DRAW_SCALE,
+            },
+        )
+        .unwrap();
+        driver.tree.depth_limit = 4;
+        let mut evaluator = ScriptedEvaluator::line(&start, &cycle);
+        for _ in 0..4 {
+            advance(&mut driver, &mut evaluator);
+        }
+        assert_eq!(advance(&mut driver, &mut evaluator), None);
+        let terminal = driver.tree().node(&path(&driver, &cycle)).unwrap();
+        assert_eq!(
+            terminal.state,
+            NodeState::ApproximateRepetition(expected_outcome)
+        );
+        assert_eq!(terminal.value, None);
+        let parent_path = path(&driver, &cycle[..3]);
+        let parent = driver.tree().node(&parent_path).unwrap();
+        let edge = parent.edges.iter().find(|e| e.mv == cycle[3]).unwrap();
+        assert_eq!(edge.q(), Some(expected_parent_q));
+    }
 }
 
 #[test]

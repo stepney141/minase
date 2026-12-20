@@ -783,9 +783,15 @@ fn ambiguous_lion_reuse_matches_a_fresh_repetition_win() {
     else {
         panic!();
     };
-    // 相手の獅子のじっとで周回が閉じ、攻撃を続けた先手の負けになる。
-    assert_eq!(fresh_score, crate::search::REPETITION_WIN - 1);
+    // 相手の獅子のじっとで周回が閉じ、攻撃を続けた先手は反復近似の負けになるが、
+    // 証明扱いしないため反復帯には入らず通常評価値の上限内（Q=1.0の換算値）を返す。
+    assert_eq!(fresh_score, probability_to_score(1.0, SCALE));
+    assert!(!crate::search::in_repetition_band(fresh_score));
     assert_eq!(continued_score, fresh_score);
+    assert_eq!(
+        fresh.driver.as_ref().unwrap().tree().root().state,
+        NodeState::Expanded
+    );
     assert_eq!(
         continued.driver.as_ref().unwrap().tree().root().state,
         fresh.driver.as_ref().unwrap().tree().root().state
@@ -873,6 +879,95 @@ fn new_root_at_a_repetition_terminal_is_rebuilt_from_snapshot_candidates() {
             .map(|edge| edge.mv)
             .collect::<Vec<_>>(),
         expected
+    );
+}
+
+#[test]
+fn node_limit_completes_full_budget_when_all_branches_hit_approximate_repetition() {
+    use crate::search::mcts::tree::Outcome;
+    // 新規探索: 全候補手が履歴一致で直接ApproximateRepetitionになってもNodeLimitまで進み切る。
+    let (root, cycle) = rook_cycle(true, false);
+    let mut game = Game::from_position(rules(RepetitionRule::R1), root.clone());
+    for &mv in &cycle[..3] {
+        assert_eq!(game.play(mv), Ok(GameStatus::Ongoing));
+    }
+    let mut fresh_input = SearchSnapshot::from_game(&game).unwrap();
+    fresh_input.root_moves = vec![cycle[3]];
+    let fresh_engine = single_lane(UniformEvaluator);
+    let (fresh_engine, fresh_event) = finish(
+        fresh_engine
+            .start(fresh_input.clone(), nodes(10), 1, false)
+            .unwrap(),
+    );
+    assert!(matches!(
+        fresh_event,
+        SearchEvent::Finished {
+            nodes: 10,
+            stop_reason: StopReason::NodeLimit,
+            ..
+        }
+    ));
+    let fresh_root = root_node(&fresh_engine);
+    assert_eq!(fresh_root.state, NodeState::Expanded);
+    assert_eq!(
+        fresh_root.edges[0].child.as_ref().unwrap().state,
+        NodeState::ApproximateRepetition(Outcome::Loss)
+    );
+    assert_eq!(
+        fresh_root
+            .edges
+            .iter()
+            .map(|edge| u64::from(edge.visits))
+            .sum::<u64>(),
+        9
+    );
+    assert_reused(&fresh_engine, &fresh_input, 0);
+
+    // 再利用時: 展開済みの子を持ち越した後にその配下が反復近似に達しても、持ち越し分 + (N - 1) になる。
+    let mut parent_game = Game::from_position(rules(RepetitionRule::R1), root);
+    for &mv in &cycle[..2] {
+        assert_eq!(parent_game.play(mv), Ok(GameStatus::Ongoing));
+    }
+    let parent_input = SearchSnapshot::from_game(&parent_game).unwrap();
+    let engine = single_lane(ScriptedEvaluator::line(parent_game.position(), &cycle[2..]));
+    let (engine, _) = finish(engine.start(parent_input, nodes(8), 1, false).unwrap());
+    let carried = root_node(&engine)
+        .edges
+        .iter()
+        .find(|edge| edge.mv == cycle[2])
+        .unwrap()
+        .child
+        .as_ref()
+        .unwrap()
+        .edges
+        .iter()
+        .map(|edge| u64::from(edge.visits))
+        .sum::<u64>();
+    assert!(carried > 0);
+
+    assert_eq!(parent_game.play(cycle[2]), Ok(GameStatus::Ongoing));
+    let reused_input = SearchSnapshot::from_game(&parent_game).unwrap();
+    let (engine, reused_event) = finish(
+        engine
+            .start(reused_input.clone(), nodes(6), 2, false)
+            .unwrap(),
+    );
+    assert!(matches!(
+        reused_event,
+        SearchEvent::Finished {
+            nodes: 6,
+            stop_reason: StopReason::NodeLimit,
+            ..
+        }
+    ));
+    assert_reused(&engine, &reused_input, carried);
+    assert_eq!(
+        root_node(&engine)
+            .edges
+            .iter()
+            .map(|edge| u64::from(edge.visits))
+            .sum::<u64>(),
+        carried + 5
     );
 }
 

@@ -24,16 +24,16 @@ use super::puct::{self, PuctConfig};
 use crate::nn::softmax;
 use crate::search::{MATE, MAX_PLY, REPETITION_WIN};
 
-/// Proven game outcome from a node's side-to-move perspective.
+/// Win or loss from the side-to-move perspective, established by a proof or a repetition cutoff.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Outcome {
-    /// Forced win for the side to move.
+    /// Win for the side to move.
     Win,
-    /// Forced loss for the side to move.
+    /// Loss for the side to move.
     Loss,
 }
 
-/// Proven outcome, ply distance to termination, score band, and repetition-approximation flag.
+/// Proven outcome, ply distance to termination, and score band.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Proof {
     /// Proven outcome from this node's side-to-move perspective.
@@ -42,8 +42,6 @@ pub struct Proof {
     pub distance: u32,
     /// `true` if the proof belongs to the repetition score band (including exact `R1` outcomes).
     pub repetition: bool,
-    /// `true` if the proof relies on an approximate repetition cutoff.
-    pub approximate: bool,
 }
 
 impl Proof {
@@ -77,7 +75,6 @@ impl Proof {
             },
             distance: self.distance + 1,
             repetition: self.repetition,
-            approximate: self.approximate,
         }
     }
 }
@@ -96,6 +93,8 @@ pub enum NodeState {
     Unexpanded,
     /// Side-to-move outcome is proven.
     Proven(Proof),
+    /// Win or loss for the side to move at an approximate repetition cutoff.
+    ApproximateRepetition(Outcome),
     /// Terminal or repetition draw with a fixed win probability for the side to move.
     Draw {
         /// Draw win probability from this node's side-to-move perspective.
@@ -143,7 +142,8 @@ impl Edge {
 pub struct Node {
     /// Neural-network win probability for the side to move, or `None` if not evaluated by the net.
     pub value: Option<f32>,
-    /// Current lifecycle state (pending, expanded, unexpanded, proven, or draw).
+    /// Current lifecycle state (pending, expanded, unexpanded, proven, approximate repetition, or
+    /// draw).
     pub state: NodeState,
     /// Outgoing edges in the order supplied by the driver.
     pub edges: Box<[Edge]>,
@@ -153,7 +153,7 @@ pub struct Node {
 
 impl Node {
     /// Returns `true` if this node or any descendant contains an approximate repetition draw or
-    /// proof.
+    /// win or loss.
     ///
     /// Self-play uses this check to avoid resigning based on approximate repetition cutoffs.
     pub fn has_approximate_result(&self) -> bool {
@@ -162,13 +162,12 @@ impl Node {
             NodeState::Draw {
                 approximate: true,
                 ..
-            }
-        ) || matches!(self.state, NodeState::Proven(proof) if proof.approximate)
-            || self.edges.iter().any(|edge| {
-                edge.child
-                    .as_deref()
-                    .is_some_and(Node::has_approximate_result)
-            })
+            } | NodeState::ApproximateRepetition(_)
+        ) || self.edges.iter().any(|edge| {
+            edge.child
+                .as_deref()
+                .is_some_and(Node::has_approximate_result)
+        })
     }
 
     fn new(moves: &[Move], state: NodeState) -> Self {
@@ -194,6 +193,8 @@ impl Node {
     fn fixed_value(&self) -> Option<f32> {
         match self.state {
             NodeState::Proven(proof) => Some(proof.value()),
+            NodeState::ApproximateRepetition(Outcome::Win) => Some(1.0),
+            NodeState::ApproximateRepetition(Outcome::Loss) => Some(0.0),
             NodeState::Draw { value, .. } => Some(value),
             NodeState::Unexpanded => self.value,
             _ => None,
@@ -213,7 +214,6 @@ impl Node {
         let mut best_win: Option<Proof> = None;
         let mut best_loss: Option<Proof> = None;
         let mut all_losses = true;
-        let mut approximate_loss = false;
         for edge in &self.edges {
             match edge.parent_proof() {
                 Some(proof) if proof.outcome == Outcome::Win => {
@@ -223,7 +223,6 @@ impl Node {
                     }
                 }
                 Some(proof) => {
-                    approximate_loss |= proof.approximate;
                     if best_loss.is_none_or(|best| proof.score() > best.score()) {
                         best_loss = Some(proof);
                     }
@@ -234,9 +233,7 @@ impl Node {
         if let Some(proof) = best_win {
             Some(proof)
         } else if all_losses {
-            let mut proof = best_loss.expect("すべての辺に負けの確定がある");
-            proof.approximate |= approximate_loss;
-            Some(proof)
+            best_loss
         } else {
             None
         }
@@ -356,6 +353,8 @@ pub enum Child<'a> {
     Unexpanded,
     /// Proven terminal node backed up immediately on creation.
     Proven(Proof),
+    /// Win or loss for the side to move at an approximate repetition cutoff.
+    ApproximateRepetition(Outcome),
     /// Fixed-value draw node backed up immediately on creation.
     Draw {
         /// Draw win probability from this child's side-to-move perspective.
@@ -557,9 +556,9 @@ impl Tree {
 
     /// Creates a child node at a pending [`LeafKind::New`] edge.
     ///
-    /// [`Child::Proven`] and [`Child::Draw`] nodes are backed up immediately and complete the
-    /// pending selection. On error, the tree and pending selection remain unchanged so the caller
-    /// may retry or call [`Self::cancel_leaf`].
+    /// [`Child::Proven`], [`Child::ApproximateRepetition`], and [`Child::Draw`] nodes are backed
+    /// up immediately and complete the pending selection. On error, the tree and pending selection
+    /// remain unchanged so the caller may retry or call [`Self::cancel_leaf`].
     ///
     /// # Errors
     ///
@@ -604,6 +603,9 @@ impl Tree {
                     return Err(TreeError::DepthLimit);
                 }
                 (&[], NodeState::Proven(proof))
+            }
+            Child::ApproximateRepetition(outcome) => {
+                (&[], NodeState::ApproximateRepetition(outcome))
             }
             Child::Draw { value, approximate } => {
                 validate_value(value)?;
@@ -677,7 +679,8 @@ impl Tree {
         Ok(())
     }
 
-    /// Backs up the known fixed value of a selected proven, draw, or unexpanded leaf.
+    /// Backs up the known fixed value of a selected proven, approximate-repetition, draw, or
+    /// unexpanded leaf.
     ///
     /// # Errors
     ///

@@ -166,34 +166,32 @@ fn small_tree(count: usize) -> Tree {
     tree
 }
 
-fn winning_child(repetition: bool) -> Child<'static> {
+fn exact_winning_child(repetition: bool) -> Child<'static> {
     Child::Proven(Proof {
         outcome: ProofOutcome::Win,
         distance: 0,
         repetition,
-        approximate: repetition,
     })
 }
 
 #[test]
-fn repetition_proven_loss_never_resigns_at_zero_q() {
+fn approximate_repetition_loss_keeps_root_unproven_and_suppresses_resignation() {
     let mut tree = small_tree(2);
     let gumbel = Gumbel::new(vec![1.0, 0.0], 2, 1.0).unwrap();
     for _ in 0..2 {
         let selected = tree.select_leaf(SelectionRule::Gumbel(&gumbel)).unwrap();
-        tree.create_child(&selected.path, winning_child(true))
-            .unwrap();
+        tree.create_child(
+            &selected.path,
+            Child::ApproximateRepetition(ProofOutcome::Win),
+        )
+        .unwrap();
     }
-    assert!(matches!(
-        tree.root().state,
-        NodeState::Proven(Proof {
-            outcome: ProofOutcome::Loss,
-            repetition: true,
-            ..
-        })
-    ));
+    assert_eq!(tree.root().state, NodeState::Expanded);
+    assert!(tree.root().has_approximate_result());
     let action = gumbel.action(tree.root(), 1.0).unwrap();
+    assert_eq!(action, 0);
     assert_eq!(tree.root().edges[action].q(), Some(0.0));
+    assert_eq!(selected_value(tree.root(), action).unwrap(), 0.0);
     assert!(!should_resign(
         tree.root(),
         selected_value(tree.root(), action).unwrap(),
@@ -203,27 +201,50 @@ fn repetition_proven_loss_never_resigns_at_zero_q() {
 }
 
 #[test]
-fn unvisited_final_action_uses_mixed_value_and_checks_repetition() {
-    // 訪問済みの候補がすべて負けでも、未訪問の手を混合価値つきで選べる。
+fn unvisited_final_action_is_chosen_only_for_exact_proven_losses_not_approximate_ones() {
+    // 厳密な負け（詰み・厳密R1）の訪問済み辺は除外され、未訪問辺が混合価値つきで選ばれる。
     for repetition in [false, true] {
         let mut tree = small_tree(3);
         let gumbel = Gumbel::new(vec![100.0, 10.0, 0.0], 2, 1.0).unwrap();
         for _ in 0..2 {
             let selected = tree.select_leaf(SelectionRule::Gumbel(&gumbel)).unwrap();
-            tree.create_child(&selected.path, winning_child(repetition))
+            tree.create_child(&selected.path, exact_winning_child(repetition))
                 .unwrap();
         }
         let root = tree.root();
         assert_eq!(root.state, NodeState::Expanded);
         assert_eq!(root.edges.iter().filter(|edge| edge.visits > 0).count(), 2);
         let action = gumbel.action(root, 1.0).unwrap();
+        assert_eq!(action, 2);
         assert_eq!(root.edges[action].visits, 0);
         assert_eq!(root.edges[action].q(), None);
         let value = selected_value(root, action).unwrap();
         assert!((value - 0.001 / 3.0).abs() < 1e-8);
         assert!(!should_resign(root, value, 10, 0.0003));
-        assert_eq!(should_resign(root, value, 10, 0.0004), !repetition);
+        assert!(should_resign(root, value, 10, 0.0004));
     }
+
+    // 反復近似による負けの訪問済み辺は除外されず、最多訪問の候補に残って選ばれる。
+    let mut approx_tree = small_tree(3);
+    let gumbel = Gumbel::new(vec![100.0, 10.0, 0.0], 2, 1.0).unwrap();
+    for _ in 0..2 {
+        let selected = approx_tree
+            .select_leaf(SelectionRule::Gumbel(&gumbel))
+            .unwrap();
+        approx_tree
+            .create_child(
+                &selected.path,
+                Child::ApproximateRepetition(ProofOutcome::Win),
+            )
+            .unwrap();
+    }
+    let root = approx_tree.root();
+    assert_eq!(root.state, NodeState::Expanded);
+    let action = gumbel.action(root, 1.0).unwrap();
+    assert_eq!(action, 0);
+    assert_eq!(root.edges[action].visits, 1);
+    assert_eq!(selected_value(root, action).unwrap(), 0.0);
+    assert!(!should_resign(root, 0.0, 10, 0.01));
 }
 
 #[test]
@@ -236,8 +257,9 @@ fn unresolved_root_with_unvisited_edges_resigns_only_without_repetition_cutoffs(
             },
             false,
         ),
-        (winning_child(true), false),
-        (winning_child(false), true),
+        (Child::ApproximateRepetition(ProofOutcome::Win), false),
+        (Child::ApproximateRepetition(ProofOutcome::Loss), false),
+        (exact_winning_child(false), true),
         (
             Child::Draw {
                 value: 0.5,
@@ -245,15 +267,7 @@ fn unresolved_root_with_unvisited_edges_resigns_only_without_repetition_cutoffs(
             },
             true,
         ),
-        (
-            Child::Proven(Proof {
-                outcome: ProofOutcome::Win,
-                distance: 0,
-                repetition: true,
-                approximate: false,
-            }),
-            true,
-        ),
+        (exact_winning_child(true), true),
     ] {
         let mut tree = small_tree(3);
         let gumbel = Gumbel::new(vec![100.0, 10.0, 0.0], 2, 1.0).unwrap();
@@ -277,6 +291,27 @@ fn unresolved_root_with_unvisited_edges_resigns_only_without_repetition_cutoffs(
             ),
             expected
         );
+    }
+
+    // 未選択の展開済み兄弟の孫（2手目）に近似葉がある場合でも投了を抑止する。
+    for outcome in [ProofOutcome::Win, ProofOutcome::Loss] {
+        let mut root = root_with_visits(&[2, 1]);
+        root.edges[0].value_sum = 0.002;
+        root.edges[0].child = Some(Box::new(root_with_visits(&[])));
+        let mut unselected_sibling = root_with_visits(&[1]);
+        unselected_sibling.edges[0].child = Some(Box::new(Node {
+            value: None,
+            state: NodeState::ApproximateRepetition(outcome),
+            ..root_with_visits(&[])
+        }));
+        root.edges[1].child = Some(Box::new(unselected_sibling));
+        assert!(selected_value(&root, 0).unwrap() < 0.01);
+        assert!(!should_resign(
+            &root,
+            selected_value(&root, 0).unwrap(),
+            10,
+            0.01
+        ));
     }
 }
 
@@ -545,8 +580,8 @@ fn generated_resignation_does_not_record_a_played_move() {
 }
 
 #[test]
-fn proven_values_override_stale_q_in_both_directions_including_approximation() {
-    for approximate in [false, true] {
+fn only_exact_proofs_override_q_while_approximate_children_and_grandchildren_keep_edge_q() {
+    for repetition in [false, true] {
         for (outcome, expected) in [(ProofOutcome::Loss, 1.0), (ProofOutcome::Win, 0.0)] {
             let mut root = root_with_visits(&[1]);
             root.edges[0].value_sum = 0.37;
@@ -554,14 +589,106 @@ fn proven_values_override_stale_q_in_both_directions_including_approximation() {
                 state: NodeState::Proven(Proof {
                     outcome,
                     distance: 0,
-                    repetition: approximate,
-                    approximate,
+                    repetition,
                 }),
                 ..root_with_visits(&[])
             }));
             assert_eq!(selected_value(&root, 0).unwrap(), expected);
         }
     }
+
+    for outcome in [ProofOutcome::Loss, ProofOutcome::Win] {
+        let mut direct = root_with_visits(&[1]);
+        direct.edges[0].value_sum = 0.37;
+        direct.edges[0].child = Some(Box::new(Node {
+            value: None,
+            state: NodeState::ApproximateRepetition(outcome),
+            ..root_with_visits(&[])
+        }));
+        assert_eq!(selected_value(&direct, 0).unwrap(), 0.37);
+
+        // 近似の孫を持つ展開済みの子でもEdge::q()がそのまま教師値として保たれる。
+        let mut expanded_child = root_with_visits(&[1]);
+        expanded_child.edges[0].child = Some(Box::new(Node {
+            value: None,
+            state: NodeState::ApproximateRepetition(outcome),
+            ..root_with_visits(&[])
+        }));
+        let mut root = root_with_visits(&[2]);
+        root.edges[0].value_sum = 1.25;
+        root.edges[0].child = Some(Box::new(expanded_child));
+        assert_eq!(root.edges[0].q(), Some(0.625));
+        assert_eq!(selected_value(&root, 0).unwrap(), 0.625);
+        assert!(root.has_approximate_result());
+    }
+}
+
+#[test]
+fn selfplay_search_consumes_full_budget_even_with_direct_approximate_repetition_win() {
+    let start = position(
+        Color::Black,
+        &[
+            (sq(0, 0), Color::Black, PieceKind::King),
+            (sq(3, 3), Color::Black, PieceKind::Rook),
+            (sq(8, 8), Color::White, PieceKind::Rook),
+            (sq(3, 9), Color::White, PieceKind::Pawn),
+            (sq(11, 11), Color::White, PieceKind::King),
+        ],
+    );
+    let line = [
+        step(sq(3, 3), sq(3, 4)),
+        step(sq(8, 8), sq(8, 7)),
+        step(sq(3, 4), sq(3, 3)),
+        step(sq(8, 7), sq(8, 8)),
+    ];
+    let rules = Rules {
+        exhaustion: ExhaustionRule::E2,
+        ..Rules::JCSA
+    };
+    let mut game = Game::from_position(rules, start);
+    for &mv in &line[..3] {
+        assert_eq!(game.play(mv).unwrap(), GameStatus::Ongoing);
+    }
+    let budget = 8;
+    let snapshot = SearchSnapshot::from_game(&game).unwrap();
+    let mut search =
+        Search::new(snapshot, &mut XorShift64::new(derive_seed(7, 1)), budget).unwrap();
+    let mut evaluator = FavorMove(line[3]);
+    let mut logits = Vec::new();
+    let mut values = Vec::new();
+    while !search.finished() {
+        match search
+            .driver
+            .select_leaf(SelectionRule::Gumbel(&search.gumbel))
+            .unwrap()
+        {
+            Step::Evaluate(request) => {
+                evaluator
+                    .evaluate(&[request.query()], &mut logits, &mut values)
+                    .unwrap();
+                search
+                    .driver
+                    .evaluate(&request, &logits, values[0])
+                    .unwrap();
+            }
+            Step::BackedUp => {}
+            _ => panic!("sequential Gumbel search must not collide or exhaust capacity"),
+        }
+    }
+    let root = search.driver.tree().root();
+    assert_eq!(root.state, NodeState::Expanded);
+    let approx_edge = root.edges.iter().find(|edge| edge.mv == line[3]).unwrap();
+    assert_eq!(
+        approx_edge.child.as_ref().unwrap().state,
+        NodeState::ApproximateRepetition(ProofOutcome::Loss)
+    );
+    assert!(approx_edge.visits >= 1);
+    let total_visits: u32 = root.edges.iter().map(|edge| edge.visits).sum();
+    assert_eq!(total_visits, budget);
+    let decision = search
+        .decision(&game, &mut XorShift64::new(derive_seed(7, 2)), 0.0)
+        .unwrap();
+    assert_eq!(decision.visits, budget);
 }
 
 #[test]
