@@ -26,6 +26,10 @@ impl Memory {
         }
     }
 
+    pub fn counted_bytes(&self) -> usize {
+        self.counted
+    }
+
     pub fn check(&self, request: usize) -> Result<(), Stop> {
         if self
             .budget

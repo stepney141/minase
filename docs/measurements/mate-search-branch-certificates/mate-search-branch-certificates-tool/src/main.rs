@@ -20,7 +20,7 @@ use std::error::Error;
 use std::ffi::OsString;
 use std::io::{self, Write};
 use std::mem::size_of;
-use std::num::NonZeroU64;
+use std::num::{NonZeroU64, NonZeroUsize};
 use std::path::Path;
 use std::time::{Duration, Instant};
 
@@ -58,7 +58,7 @@ For branch-only diagnostics (not proofs of minimality), use diagnostic-init with
 and diagnostic-all or diagnostic-bounded with their respective certificate options.
 OPTIONS: --strategy retro|pn --exit prefix|timed --frontier bfs|dfs --reply-order evasions|closing
          --short-depth 0..7 --sharing off|count|exits --finite-window PLIES --retry-visits VISITS
-         --retry-seconds SECONDS --retry-plies P[,P...] --memory-budget-mib N
+         --retry-seconds SECONDS --retry-plies P[,P...] --memory-budget-mib N --checkpoint-vertices K
          --trials KIND:VISITS[,KIND:VISITS...] (all with --retry-visits; KIND is graph or finite)
          --early-arrivals expand|line|line-and-shared --pn-reply-order generation|closing
          --short-mates rank|close-one --pn-stall graph|sweep --pn-numbers sum|weak
@@ -128,11 +128,26 @@ struct Campaign {
     retry_plies: Option<Vec<Ply>>,
     trials: Vec<Trial>,
     memory_budget: Option<usize>,
+    checkpoint_vertices: Option<NonZeroUsize>,
     early_arrivals: EarlyArrivals,
     certificate: durable::Flags,
 }
 
 impl Campaign {
+    fn validate_checkpoint_branches(
+        &self,
+        deadline: Ply,
+        plies: impl IntoIterator<Item = Ply>,
+    ) -> Result<(), Box<dyn Error>> {
+        if self.checkpoint_vertices.is_some()
+            && let Some(window) = self.finite_window
+            && plies.into_iter().any(|ply| deadline.checked_sub(ply).is_some_and(|left| left <= window))
+        {
+            return Err("--checkpoint-vertices cannot observe a branch in the finite window".into());
+        }
+        Ok(())
+    }
+
     fn retries_ply(&self, ply: Ply) -> bool {
         self.retry_plies
             .as_ref()
@@ -151,6 +166,7 @@ struct Attempt {
     options: Options,
     early_arrivals: EarlyArrivals,
     memory_budget: Option<usize>,
+    checkpoint_vertices: Option<NonZeroUsize>,
 }
 
 fn main() -> Result<(), Box<dyn Error>> {
@@ -200,6 +216,9 @@ fn main() -> Result<(), Box<dyn Error>> {
         return Err("--retry-plies requires all or batch mode".into());
     }
     if matches!(mode, "list" | "line") {
+        if campaign.checkpoint_vertices.is_some() {
+            return Err("--checkpoint-vertices requires unbounded --strategy pn generation".into());
+        }
         let [path] = args else {
             return Err(USAGE.into());
         };
@@ -277,6 +296,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             .map(|[ply, encoded]| Ok((utf8(ply)?.parse()?, csv_move(utf8(encoded)?)?)))
             .collect::<Result<Vec<(Ply, Move)>, Box<dyn Error>>>()?
     };
+    campaign.validate_checkpoint_branches(deadline, branches.iter().map(|&(ply, _)| ply))?;
     if campaign.sharing == Sharing::Exits && !branches.is_sorted_by_key(|&(ply, _)| ply) {
         return Err("shared branches must be given in nondecreasing ply order".into());
     }
@@ -329,9 +349,10 @@ fn main() -> Result<(), Box<dyn Error>> {
                 options,
                 early_arrivals: campaign.early_arrivals,
                 memory_budget: campaign.memory_budget,
+                checkpoint_vertices: campaign.checkpoint_vertices,
             };
             generation_resources::reset_branch_high_water_marks()?;
-            let mut row = solve(board, &branch, &mut verifier, &mut hints, attempt, |_, _, _| {});
+            let mut row = solve(board, &branch, &mut verifier, &mut hints, attempt, |_, _, _| {})?;
             if row["result"] != "verified" {
                 if limit == visits
                     && campaign.retry_visits.is_some()
@@ -372,6 +393,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                 options,
                 early_arrivals: campaign.early_arrivals,
                 memory_budget: campaign.memory_budget,
+                checkpoint_vertices: campaign.checkpoint_vertices,
                 ..Attempt::default()
             };
             generation_resources::reset_branch_high_water_marks()?;
@@ -382,7 +404,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                 &mut hints,
                 attempt,
                 |_, _, _| {},
-            );
+            )?;
             describe_branch(&mut row, departure, deadline, campaign.sharing, &verifier);
             row["pass"] = json!(3);
             row["trial"] = json!(kind.code());
@@ -428,6 +450,14 @@ fn read_puzzle(path: &OsString, usi_input: bool) -> Result<Puzzle, Box<dyn Error
 
 fn validate_search_options(mode: &str, campaign: &Campaign) -> Result<(), Box<dyn Error>> {
     let options = campaign.options;
+    if campaign.checkpoint_vertices.is_some()
+        && (!matches!(mode, "probe" | "single" | "batch" | "all")
+            || options.strategy != Strategy::ProofNumbers
+            || campaign.finite_after_win
+            || campaign.trials.iter().any(|trial| trial.kind == TrialKind::Finite))
+    {
+        return Err("--checkpoint-vertices requires unbounded --strategy pn generation".into());
+    }
     if campaign.early_arrivals != EarlyArrivals::Expand
         && (options.strategy != Strategy::ProofNumbers
             || options.exit != ExitMode::Timed
@@ -465,7 +495,7 @@ fn validate_search_options(mode: &str, campaign: &Campaign) -> Result<(), Box<dy
 fn parse_options(mut args: &[OsString]) -> Result<(Campaign, &[OsString]), Box<dyn Error>> {
     let mut campaign = Campaign::default();
     let options = &mut campaign.options;
-    let mut seen = [false; 23];
+    let mut seen = [false; 24];
     while let [flag, rest @ ..] = args {
         if !flag.as_encoded_bytes().starts_with(b"--") {
             break;
@@ -629,6 +659,10 @@ fn parse_options(mut args: &[OsString]) -> Result<(Campaign, &[OsString]), Box<d
                 options.regenerate_replies = value == "regenerate";
                 22
             }
+            ("--checkpoint-vertices", value) => {
+                campaign.checkpoint_vertices = Some(value.parse()?);
+                23
+            }
             (flag, value) => return Err(format!("unknown option or value: {flag} {value}").into()),
         };
         if std::mem::replace(&mut seen[slot], true) {
@@ -719,8 +753,8 @@ fn solve<B: Board>(
     hints: &mut Hints<B::Move>,
     attempt: Attempt,
     observe_reply: impl FnMut(&B::Key, Ply, B::Move),
-) -> Value {
-    solve_with_proof(board, branch, verifier, hints, attempt, false, observe_reply).row
+) -> io::Result<Value> {
+    Ok(solve_with_proof(board, branch, verifier, hints, attempt, false, observe_reply)?.row)
 }
 
 struct Solved<M> {
@@ -736,7 +770,7 @@ fn solve_with_proof<B: Board>(
     attempt: Attempt,
     record_proof: bool,
     observe_reply: impl FnMut(&B::Key, Ply, B::Move),
-) -> Solved<B::Move> {
+) -> io::Result<Solved<B::Move>> {
     solve_observed(board, branch, verifier, hints, attempt, record_proof, observe_reply, None)
 }
 
@@ -749,7 +783,7 @@ fn solve_observed<B: Board>(
     record_proof: bool,
     mut observe_reply: impl FnMut(&B::Key, Ply, B::Move),
     mut snapshot: Option<&mut comparison::snapshot::Sink<'_, B::Key>>,
-) -> Solved<B::Move> {
+) -> io::Result<Solved<B::Move>> {
     let Attempt {
         mut deadline,
         finite_after_win,
@@ -760,7 +794,9 @@ fn solve_observed<B: Board>(
         options,
         early_arrivals,
         memory_budget,
+        checkpoint_vertices,
     } = attempt;
+    let mut checkpoint = checkpoint_vertices.map(generation_resources::Checkpoint::new);
     let mut visits = Visits::new(limit)
         .with_retry_deadline(retry_until)
         .with_memory_budget(
@@ -793,7 +829,7 @@ fn solve_observed<B: Board>(
                 || (mode == EarlyArrivals::LineAndShared && shared.is_some()),
         })
     };
-    let mut generate = |deadline, mode, visits: &mut Visits| match strategy_for(deadline) {
+    let mut generate = |deadline, mode, visits: &mut Visits, checkpoint: Option<&mut generation_resources::Checkpoint>| match strategy_for(deadline) {
         Strategy::Retro => retro::generate(
             board,
             &Branch {
@@ -825,11 +861,12 @@ fn solve_observed<B: Board>(
             vertices,
             visits,
             snapshot.as_deref_mut(),
+            checkpoint,
         ),
     };
     profile::take();
     let (mut generated, mut generation_seconds) =
-        measure(|| generate(deadline, early_arrivals, &mut visits));
+        measure(|| generate(deadline, early_arrivals, &mut visits, checkpoint.as_mut()));
     let mut prior_vertices = 0;
     let mut prior_peak = 0;
     let mut prior_resource_peak = 0;
@@ -844,10 +881,13 @@ fn solve_observed<B: Board>(
         prior_early_terminals = generated.stats.pn_early_terminals;
         prior_reply_order_visits = generated.stats.reply_order_visits;
         let resources = generated.stats.resources.report();
+        if let Some(checkpoint) = &mut checkpoint {
+            checkpoint.discarded_graph(&generated.stats);
+        }
         // Do not keep the generated reply map or add to the branch budget.
         drop(generated);
         let (ordinary, seconds) =
-            measure(|| generate(deadline, EarlyArrivals::Expand, &mut visits));
+            measure(|| generate(deadline, EarlyArrivals::Expand, &mut visits, checkpoint.as_mut()));
         generated = ordinary;
         generation_seconds += seconds;
         Some(json!({
@@ -879,13 +919,14 @@ fn solve_observed<B: Board>(
         prior_reply_order_visits += generated.stats.reply_order_visits;
         drop(generated);
         deadline = Some(bound);
-        let (bounded, seconds) = measure(|| generate(deadline, EarlyArrivals::Expand, &mut visits));
+        let (bounded, seconds) = measure(|| generate(deadline, EarlyArrivals::Expand, &mut visits, None));
         generated = bounded;
         generation_seconds += seconds;
         Some(unbounded)
     } else {
         None
     };
+    let checkpoint = checkpoint.map(generation_resources::Checkpoint::finish).transpose()?;
     let strategy = strategy_for(deadline);
     let generation_profile = profile::take();
     let (generation, claim) = match generated.end {
@@ -982,25 +1023,13 @@ fn solve_observed<B: Board>(
     resources["hints_entries"] = json!(hints.len());
     resources["hints_bytes"] = json!(hints.resource_bytes());
     let verification_profile = profile::take();
+    let visit_counts = generation_resources::visit_counts(
+        &visits, &stats, prior_reply_order_visits, 0, options.pn_reply_order,
+    );
     #[cfg(feature = "arrival-diagnostics")]
     let arrival_diagnostics = stats.arrival_diagnostics;
     #[cfg(not(feature = "arrival-diagnostics"))]
     let arrival_diagnostics = Value::Null;
-    let reply_order_visits = prior_reply_order_visits + stats.reply_order_visits;
-    let mut visit_counts = json!({
-        "generation_entries": visits.search - reply_order_visits,
-        "reply_probes_in_generation": stats.reply_probes,
-        "evasion_candidates_not_charged": stats.evasion_candidates,
-        "short_mate_probe_entries": visits.probe,
-        "timed_repair_entries_in_generation": stats.repair_entries,
-        "propagation_parents": visits.propagation,
-        "verification_entries": visits.check,
-        "total": visits.search + visits.probe + visits.propagation + visits.check,
-    });
-    // Keep the visit record identical to earlier runs when PN ordering is off.
-    if options.pn_reply_order == PnReplyOrder::Closing {
-        visit_counts["reply_order_entries"] = json!(reply_order_visits);
-    }
     let certificate = claim.filter(|_| result == "verified" && record_proof).map(|claim| {
         let (kind, limit) = match claim {
             Claim::Closed => (Kind::Closed, 0),
@@ -1066,7 +1095,10 @@ fn solve_observed<B: Board>(
         "verification_profile": verification_profile,
     });
     describe_generation_options(&mut row, Some((strategy, options)));
-    Solved { row, certificate }
+    if let Some(checkpoint) = checkpoint {
+        row["checkpoint"] = checkpoint;
+    }
+    Ok(Solved { row, certificate })
 }
 
 fn describe_generation_options(row: &mut Value, actual: Option<(Strategy, Options)>) {

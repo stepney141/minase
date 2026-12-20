@@ -17,6 +17,93 @@ enum End {
 use End::{Safe, To, Win};
 use Role::{Attack, Defend};
 
+fn solve_row<B: Board>(
+    board: &B,
+    branch: &Branch<'_, B, impl Fn(&B::Key) -> Option<Ply>>,
+    verifier: &mut Verifier<B::Key>,
+    hints: &mut Hints<B::Move>,
+    attempt: crate::Attempt,
+    observe: impl FnMut(&B::Key, Ply, B::Move),
+) -> serde_json::Value {
+    crate::solve(board, branch, verifier, hints, attempt, observe).unwrap()
+}
+
+#[test]
+fn checkpoint_captures_the_insertion_before_the_next_work_without_changing_the_search() {
+    use std::num::NonZeroUsize;
+
+    let graph = Tiny(&[
+        (Attack, &[(0, To(1))]),
+        (Defend, &[(1, To(2))]),
+        (Attack, &[(2, Safe)]),
+    ]);
+    let run = |limit: Option<usize>| {
+        solve_row(
+            &graph,
+            &branch(&entry(), |_| None),
+            &mut Verifier::default(),
+            &mut Hints::new(),
+            crate::Attempt {
+                visits: 100,
+                vertices: 20,
+                checkpoint_vertices: limit.and_then(NonZeroUsize::new),
+                options: Options {
+                    strategy: Strategy::ProofNumbers,
+                    pn_reply_order: PnReplyOrder::Closing,
+                    ..Options::default()
+                },
+                ..crate::Attempt::default()
+            },
+            |_, _, _| {},
+        )
+    };
+    let plain = run(None);
+    let measured = run(Some(2));
+    assert!(plain.get("checkpoint").is_none());
+    assert!(run(Some(3))["checkpoint"].is_null());
+    for field in ["result", "reason", "vertices", "visits"] {
+        assert_eq!(measured[field], plain[field]);
+    }
+
+    let checkpoint = &measured["checkpoint"];
+    assert_eq!(checkpoint["vertices"], 2);
+    // The entrance, the root entry and opening its reply cost three visits.
+    // Ranking that reply costs one more; no propagation or checking has run.
+    assert_eq!(checkpoint["visits"], serde_json::json!({
+        "generation_entries": 3,
+        "reply_order_entries": 1,
+        "reply_probes_in_generation": 1,
+        "evasion_candidates_not_charged": 1,
+        "short_mate_probe_entries": 0,
+        "timed_repair_entries_in_generation": 0,
+        "propagation_parents": 0,
+        "verification_entries": 0,
+        "total": 4,
+    }));
+    let sizes = pn::sizes::<Tiny>();
+    let bytes = 4 * (sizes["vertex"].as_u64().unwrap() + sizes["edge"].as_u64().unwrap())
+        + 4 * (sizes["index_entry"].as_u64().unwrap() + 1) + 16
+        + 2 * crate::graph::key_bytes::<usize>() as u64;
+    assert_eq!(checkpoint["counted_bytes"], bytes);
+}
+
+#[test]
+fn checkpoint_options_require_a_positive_target_and_unbounded_pn_on_every_selected_branch() {
+    let parse = |args: &[&str]| {
+        crate::parse_options(&args.iter().map(std::ffi::OsString::from).collect::<Vec<_>>())
+            .map(|(campaign, _)| campaign)
+    };
+    assert!(parse(&["--strategy", "pn", "--checkpoint-vertices", "0"]).is_err());
+    let retro = parse(&["--checkpoint-vertices", "1"]).unwrap();
+    assert!(crate::validate_search_options("batch", &retro).is_err());
+
+    let pn = parse(&["--strategy", "pn", "--checkpoint-vertices", "1", "--finite-window", "12"]).unwrap();
+    assert!(crate::validate_search_options("finite", &pn).is_err());
+    assert!(crate::validate_search_options("probe", &pn).is_ok());
+    assert!(pn.validate_checkpoint_branches(100, [3, 88]).is_err());
+    assert!(pn.validate_checkpoint_branches(100, [3, 87]).is_ok());
+}
+
 struct Tiny(&'static [(Role, &'static [(u8, End)])]);
 const NON_EVASION: u8 = u8::MAX - 1;
 
@@ -876,7 +963,7 @@ fn finite_retry_negates_an_eventual_win_after_the_deadline() {
         (Defend, &[(2, To(2))]),
         (Attack, &[(3, Win)]),
     ]);
-    let row = crate::solve(
+    let row = solve_row(
         &graph,
         &branch(&entry(), |_| None),
         &mut Verifier::default(),
@@ -901,7 +988,7 @@ fn finite_retry_does_not_certify_a_win_on_the_deadline() {
         (Defend, &[(2, To(2))]),
         (Attack, &[(3, Win)]),
     ]);
-    let row = crate::solve(
+    let row = solve_row(
         &graph,
         &branch(&entry(), |_| None),
         &mut Verifier::default(),
@@ -921,7 +1008,7 @@ fn finite_retry_does_not_certify_a_win_on_the_deadline() {
 #[test]
 fn graph_win_and_finite_retry_share_one_visit_limit() {
     let graph = Tiny(&[(Attack, &[(0, Win)])]);
-    let row = crate::solve(
+    let row = solve_row(
         &graph,
         &branch(&entry(), |_| None),
         &mut Verifier::default(),
@@ -974,7 +1061,7 @@ fn solve_pn_order(
     limit: u64,
     hints: &mut Hints<u8>,
 ) -> serde_json::Value {
-    crate::solve(
+    solve_row(
         graph,
         &branch(&entry(), exit),
         &mut Verifier::default(),
@@ -1272,7 +1359,7 @@ fn verified_trial_preserves_shared_exits_and_reply_preferences_across_runs() {
         },
         ..crate::Attempt::default()
     };
-    let checked = crate::solve(
+    let checked = solve_row(
         &graph,
         &branch(&entry(), |_| None),
         &mut verifier,
@@ -1294,7 +1381,7 @@ fn verified_trial_preserves_shared_exits_and_reply_preferences_across_runs() {
     let trial = branch(&before, |_| None);
     let mut observations = Vec::new();
     for _ in 0..2 {
-        let row = crate::solve(
+        let row = solve_row(
             &graph,
             &trial,
             &mut verifier,
@@ -1340,7 +1427,7 @@ fn checked_reply_for_the_same_check_can_close_a_different_position_within_budget
         early_arrivals: crate::EarlyArrivals::Expand,
         ..crate::Attempt::default()
     };
-    let taught = crate::solve(
+    let taught = solve_row(
         &graph,
         &branch(&entry(), |_| None),
         &mut verifier,
@@ -1349,7 +1436,7 @@ fn checked_reply_for_the_same_check_can_close_a_different_position_within_budget
         |_, _, _| {},
     );
     assert_eq!(taught["result"], "verified");
-    let row = crate::solve(
+    let row = solve_row(
         &graph,
         &branch(
             &State {
@@ -1378,7 +1465,7 @@ fn a_reply_seen_in_an_unfinished_verification_is_not_learned() {
         (Defend, &[(4, Safe)]),
     ]);
     let mut hints = Hints::new();
-    let row = crate::solve(
+    let row = solve_row(
         &graph,
         &branch(&entry(), |_| None),
         &mut Verifier::default(),
@@ -1436,7 +1523,7 @@ fn a_closure_sweep_after_stagnation_can_certify_a_cycle_before_the_visit_limit()
         (Attack, &[(1, To(3)), (2, To(5))]),
         (Defend, &[(1, Safe), (2, To(7)), (3, To(7)), (4, To(6))]),
     ]);
-    let row = crate::solve(
+    let row = solve_row(
         &graph,
         &branch(&entry(), |_| None),
         &mut Verifier::default(),
@@ -1581,7 +1668,7 @@ fn branch_with_unavoidable_early_arrival_retries_without_the_approximation() {
         (Defend, &[(1, To(2))]),
         (Attack, &[]),
     ]);
-    let row = crate::solve(
+    let row = solve_row(
         &graph,
         &branch(&entry(), |key| (*key == 2).then_some(4)),
         &mut Verifier::default(),
@@ -1857,7 +1944,7 @@ fn generation_only_excludes_early_shared_arrival_when_requested() {
         exit: |_: &usize| None,
     };
     let solve = |early_arrivals| {
-        crate::solve(
+        solve_row(
             &graph,
             &branch,
             &mut verified_timed_source(5),
@@ -2240,7 +2327,7 @@ fn an_eventual_mate_can_pass_a_finite_deadline() {
         ..crate::Attempt::default()
     };
     let solve = |attempt| {
-        crate::solve(
+        solve_row(
             &graph,
             &branch,
             &mut Verifier::default(),

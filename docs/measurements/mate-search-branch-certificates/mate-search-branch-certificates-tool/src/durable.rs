@@ -151,8 +151,8 @@ pub(crate) fn init(args: &[OsString], diagnostic: bool) -> Result<()> {
     Ok(())
 }
 
-pub(crate) fn all(campaign: Campaign, visits: u64, vertices: usize, diagnostic: bool) -> Result<()> {
-    let Flags { dir, checker, round, reasons } = campaign.certificate;
+pub(crate) fn all(mut campaign: Campaign, visits: u64, vertices: usize, diagnostic: bool) -> Result<()> {
+    let Flags { dir, checker, round, reasons } = std::mem::take(&mut campaign.certificate);
     let dir = dir.ok_or("certificate generation requires --cert-dir")?;
     let checker = executable_path(&checker.ok_or("certificate generation requires --checker")?)?;
     let round = round.ok_or("certificate generation requires --round")?;
@@ -175,6 +175,7 @@ pub(crate) fn all(campaign: Campaign, visits: u64, vertices: usize, diagnostic: 
     let covered: HashSet<_> = manifest.certificates.iter().map(|record| record.branch).collect();
     let pending = pending(&manifest, &covered, round, reasons.as_ref())?;
     let deadline = puzzle.deadline();
+    campaign.validate_checkpoint_branches(deadline, pending.iter().map(|id| id.ply))?;
     let mut output = io::stdout().lock();
     let mut run = RunLog::start(&dir, manifest, external, problem_id, &checker, None)?;
     for branch_id in pending {
@@ -188,10 +189,11 @@ pub(crate) fn all(campaign: Campaign, visits: u64, vertices: usize, diagnostic: 
         let attempt = Attempt {
             deadline: campaign.finite_window.is_some_and(|window| deadline - branch_id.ply <= window).then_some(deadline),
             visits, vertices, options, early_arrivals: campaign.early_arrivals, memory_budget: campaign.memory_budget,
+            checkpoint_vertices: campaign.checkpoint_vertices,
             ..Attempt::default()
         };
         generation_resources::reset_branch_high_water_marks()?;
-        let solved = solve_with_proof(&puzzle.board, &branch, &mut verifier, &mut hints, attempt, true, |_, _, _| {});
+        let solved = solve_with_proof(&puzzle.board, &branch, &mut verifier, &mut hints, attempt, true, |_, _, _| {})?;
         let mut row = solved.row;
         let reason = row["reason"].as_str().ok_or("generation result is missing its reason")?.to_owned();
         if matches!(reason.as_str(), "allocation_failed" | "inconsistent_referee_state" | "illegal_move") {
@@ -297,9 +299,14 @@ impl<'a> RunLog<'a> {
         row["prior_certificate"] = json!(prior);
         row["checker_vm_hwm_kib"] = json!(self.external.hwm);
         generation_resources::sample_process(&mut row["resources"])?;
+        // The checkpoint is observational and is not part of the journal.
+        let checkpoint = row.as_object_mut().and_then(|fields| fields.remove("checkpoint"));
         self.manifest.journal = self.journal.append(&row)?;
         self.manifest.attempts.push(trial);
         self.manifest.replace(self.dir)?;
+        if let Some(checkpoint) = checkpoint {
+            row["checkpoint"] = checkpoint;
+        }
         serde_json::to_writer(&mut *output, &row)?;
         writeln!(output)?;
         output.flush()?;

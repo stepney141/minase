@@ -77,7 +77,7 @@ pub(crate) fn probe(args: &[OsString]) -> Result<()> {
     if campaign.retry_visits.is_some() || campaign.finite_after_win || campaign.usi_input {
         return Err("probe takes its input from the manifest and does not retry a trial".into());
     }
-    validate_search_options("all", &campaign)?;
+    validate_search_options("probe", &campaign)?;
     if dump_path.is_some() && campaign.options.strategy != Strategy::ProofNumbers {
         return Err("--dump requires --strategy pn".into());
     }
@@ -113,9 +113,11 @@ fn run_trial(
     let branch_id = request.branch;
     let branch = puzzle.branch(&puzzle.board, branch_id.ply, branch_id.departure.0, true)?;
     let deadline = puzzle.deadline();
+    campaign.validate_checkpoint_branches(deadline, [branch_id.ply])?;
     let attempt = Attempt {
         deadline: campaign.finite_window.is_some_and(|window| deadline - branch_id.ply <= window).then_some(deadline),
         visits, vertices, options, early_arrivals: campaign.early_arrivals, memory_budget: campaign.memory_budget,
+        checkpoint_vertices: campaign.checkpoint_vertices,
         ..Attempt::default()
     };
     let mut snapshot = if let Some(path) = dump_path {
@@ -130,7 +132,7 @@ fn run_trial(
         result: Ok(()),
     });
     generation_resources::reset_branch_high_water_marks()?;
-    let solved = solve_observed(&puzzle.board, &branch, &mut verifier, &mut hints, attempt, true, |_, _, _| {}, sink.as_mut());
+    let solved = solve_observed(&puzzle.board, &branch, &mut verifier, &mut hints, attempt, true, |_, _, _| {}, sink.as_mut())?;
     if let Some(sink) = sink { sink.result?; }
     if let Some(snapshot) = snapshot { snapshot.publish()?; }
     let mut row = solved.row;

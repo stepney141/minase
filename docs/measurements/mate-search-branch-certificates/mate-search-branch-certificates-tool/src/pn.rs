@@ -10,7 +10,7 @@ use crate::graph::{
 use crate::hints::Hints;
 use crate::probe::Probe;
 use crate::profile::{Work, time};
-use crate::generation_resources::{Array, GraphResources, Keys};
+use crate::generation_resources::{Array, Checkpoint, GraphResources, Keys};
 use crate::resources::Memory;
 use crate::retro::{
     Generated, Options, PnNumbers, PnReplyOrder, PnStall, ReplyRank, SearchEnd, SearchStats,
@@ -297,6 +297,7 @@ struct Search<'a, B: Board, Exit> {
     grace_bytes: usize,
     memory: Memory,
     stats: SearchStats,
+    checkpoint: Option<&'a mut Checkpoint>,
     #[cfg(feature = "arrival-diagnostics")]
     root_choices: HashMap<Id, [u64; 2]>,
     #[cfg(feature = "arrival-diagnostics")]
@@ -320,7 +321,7 @@ pub(crate) fn generate<B: Board>(
     capacity: usize,
     visits: &mut Visits,
 ) -> Generated<B> {
-    generate_observed(board, branch, observe_reply, guide, options, capacity, visits, None)
+    generate_observed(board, branch, observe_reply, guide, options, capacity, visits, None, None)
 }
 
 pub(crate) fn generate_observed<B: Board>(
@@ -332,6 +333,7 @@ pub(crate) fn generate_observed<B: Board>(
     capacity: usize,
     visits: &mut Visits,
     snapshot: Option<&mut crate::comparison::snapshot::Sink<'_, B::Key>>,
+    checkpoint: Option<&mut Checkpoint>,
 ) -> Generated<B> {
     let mut search = Search {
         board,
@@ -352,6 +354,7 @@ pub(crate) fn generate_observed<B: Board>(
         grace_bytes: 0,
         memory: visits.generator_memory(),
         stats: SearchStats::default(),
+        checkpoint,
         #[cfg(feature = "arrival-diagnostics")]
         root_choices: HashMap::new(),
         #[cfg(feature = "arrival-diagnostics")]
@@ -512,6 +515,7 @@ impl<B: Board, Exits: Fn(&B::Key) -> Option<Exit>> Search<'_, B, Exits> {
             travel(self.board, &mut cursor, departure, visits, Stage::Search)?,
             departure,
             self.ply,
+            visits,
         )?;
         match root {
             LOST => return Ok(SearchEnd::AttackerWin),
@@ -588,7 +592,7 @@ impl<B: Board, Exits: Fn(&B::Key) -> Option<Exit>> Search<'_, B, Exits> {
         }
     }
 
-    fn enter(&mut self, landing: Landing<B>, last_move: B::Move, ply: Ply) -> Result<Id, Stop> {
+    fn enter(&mut self, landing: Landing<B>, last_move: B::Move, ply: Ply, visits: &Visits) -> Result<Id, Stop> {
         self.stats.deepest_ply = self.stats.deepest_ply.max(ply);
         let state = match landing {
             Landing::AttackerWin => return Ok(LOST),
@@ -657,6 +661,15 @@ impl<B: Board, Exits: Fn(&B::Key) -> Option<Exit>> Search<'_, B, Exits> {
             on_path: false,
         });
         self.stats.vertices = self.nodes.len();
+        if let Some(checkpoint) = self.checkpoint.as_deref_mut() {
+            checkpoint.after_insert(
+                &self.stats,
+                visits,
+                &self.memory,
+                self.probe.evasion_candidates,
+                self.options.pn_reply_order,
+            );
+        }
         Ok(id)
     }
 
@@ -1110,7 +1123,7 @@ impl<B: Board, Exits: Fn(&B::Key) -> Option<Exit>> Search<'_, B, Exits> {
             self.stats.deepest_ply = self.stats.deepest_ply.max(ply + 1);
             LOST
         } else {
-            self.enter(landing, mv, ply)?
+            self.enter(landing, mv, ply, visits)?
         };
         let edge = self.edges.opened_mut(edge_id);
         edge.target = target;

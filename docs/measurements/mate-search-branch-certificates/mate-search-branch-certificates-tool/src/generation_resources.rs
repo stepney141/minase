@@ -9,8 +9,90 @@ use std::rc::Rc;
 
 use serde_json::{Value, json};
 
-use crate::graph::{PackedKey, Stop, key_bytes};
+use crate::graph::{PackedKey, Stop, Visits, key_bytes};
 use crate::resources::{Memory, hash_bytes, process_kib};
+use crate::retro::{PnReplyOrder, SearchStats};
+
+pub(crate) fn visit_counts(
+    visits: &Visits,
+    stats: &SearchStats,
+    earlier_reply_order_visits: u64,
+    probe_evasion_candidates: u64,
+    reply_order: PnReplyOrder,
+) -> Value {
+    let reply_order_visits = earlier_reply_order_visits + stats.reply_order_visits;
+    let mut counts = json!({
+        "generation_entries": visits.search - reply_order_visits,
+        "reply_probes_in_generation": stats.reply_probes,
+        "evasion_candidates_not_charged": stats.evasion_candidates + probe_evasion_candidates,
+        "short_mate_probe_entries": visits.probe,
+        "timed_repair_entries_in_generation": stats.repair_entries,
+        "propagation_parents": visits.propagation,
+        "verification_entries": visits.check,
+        "total": visits.search + visits.probe + visits.propagation + visits.check,
+    });
+    if reply_order == PnReplyOrder::Closing {
+        counts["reply_order_entries"] = json!(reply_order_visits);
+    }
+    counts
+}
+
+pub(crate) struct Checkpoint {
+    target: NonZeroUsize,
+    earlier_vertices: usize,
+    earlier_peak: usize,
+    earlier_reply_order_visits: u64,
+    sample: Option<io::Result<Value>>,
+}
+
+impl Checkpoint {
+    pub(crate) fn new(target: NonZeroUsize) -> Self {
+        Self {
+            target,
+            earlier_vertices: 0,
+            earlier_peak: 0,
+            earlier_reply_order_visits: 0,
+            sample: None,
+        }
+    }
+
+    pub(crate) fn discarded_graph(&mut self, stats: &SearchStats) {
+        self.earlier_vertices += stats.vertices;
+        self.earlier_peak = self.earlier_peak.max(stats.resources.peak_bytes);
+        self.earlier_reply_order_visits += stats.reply_order_visits;
+    }
+
+    pub(crate) fn after_insert(
+        &mut self,
+        stats: &SearchStats,
+        visits: &Visits,
+        memory: &Memory,
+        probe_evasion_candidates: u64,
+        reply_order: PnReplyOrder,
+    ) {
+        let vertices = self.earlier_vertices + stats.vertices;
+        if self.sample.is_none() && vertices == self.target.get() {
+            self.sample = Some((|| {
+                let status = std::fs::read_to_string("/proc/self/status")?;
+                Ok(json!({
+                    "vertices": vertices,
+                    "visits": visit_counts(
+                        visits, stats, self.earlier_reply_order_visits,
+                        probe_evasion_candidates, reply_order,
+                    ),
+                    "counted_bytes": memory.counted_bytes(),
+                    "counted_peak_bytes": memory.peak.max(self.earlier_peak),
+                    "vm_rss_kib": process_kib(&status, "VmRSS:")?,
+                    "vm_hwm_kib": process_kib(&status, "VmHWM:")?,
+                }))
+            })());
+        }
+    }
+
+    pub(crate) fn finish(self) -> io::Result<Value> {
+        self.sample.unwrap_or(Ok(Value::Null))
+    }
+}
 
 #[derive(Default)]
 pub(crate) struct GraphResources {
