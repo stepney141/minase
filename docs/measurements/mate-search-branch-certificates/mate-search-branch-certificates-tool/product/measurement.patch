@@ -519,8 +519,8 @@ diff -ruN '--exclude=target' '--exclude=build.log' '--exclude=Cargo.lock' d84f0d
 +}
 diff -ruN '--exclude=target' '--exclude=build.log' '--exclude=Cargo.lock' d84f0d7f/crates/minase/src/bin/mate-root-tighten/main.rs d84f0d7f-work/crates/minase/src/bin/mate-root-tighten/main.rs
 --- d84f0d7f/crates/minase/src/bin/mate-root-tighten/main.rs	1970-01-01 09:00:00.000000000 +0900
-+++ d84f0d7f-work/crates/minase/src/bin/mate-root-tighten/main.rs	2026-12-20 13:51:32.558310118 +0900
-@@ -0,0 +1,202 @@
++++ d84f0d7f-work/crates/minase/src/bin/mate-root-tighten/main.rs	2026-12-20 15:03:30.823357130 +0900
+@@ -0,0 +1,203 @@
 +//! Measures root mate tightening with and without information from early mates.
 +
 +use std::error::Error;
@@ -642,6 +642,7 @@ diff -ruN '--exclude=target' '--exclude=build.log' '--exclude=Cargo.lock' d84f0d
 +    initial_upper: u32,
 +    final_upper: u32,
 +    shortest_proved: bool,
++    no_mate_below_input_upper: bool,
 +    visits_at_final_upper: u64,
 +    visits_total: u64,
 +    seconds_total: f64,
@@ -691,9 +692,8 @@ diff -ruN '--exclude=target' '--exclude=build.log' '--exclude=Cargo.lock' d84f0d
 +        args.hash_mib.get(),
 +        |query| emit_query(&mut out, args.method, query),
 +    )?;
-+    let shortest_proved = result.stop == Stop::Proved;
 +    let stop = match result.stop {
-+        Stop::Proved => "proved".to_owned(),
++        Stop::Proved | Stop::NoMateBelowInputUpper => "proved".to_owned(),
 +        Stop::Unknown(reason) => format!("unknown:{}", reason_name(reason)),
 +    };
 +    let final_line = format_line(puzzle.root().clone(), &result.final_line)?;
@@ -702,7 +702,8 @@ diff -ruN '--exclude=target' '--exclude=build.log' '--exclude=Cargo.lock' d84f0d
 +        method: args.method,
 +        initial_upper: puzzle.line().len() as u32,
 +        final_upper: result.final_upper,
-+        shortest_proved,
++        shortest_proved: result.stop == Stop::Proved,
++        no_mate_below_input_upper: result.stop == Stop::NoMateBelowInputUpper,
 +        visits_at_final_upper: result.visits_at_final_upper,
 +        visits_total: result.visits_total,
 +        seconds_total: result.elapsed.as_secs_f64(),
@@ -1692,8 +1693,8 @@ diff -ruN '--exclude=target' '--exclude=build.log' '--exclude=Cargo.lock' d84f0d
 +}
 diff -ruN '--exclude=target' '--exclude=build.log' '--exclude=Cargo.lock' d84f0d7f/crates/minase/src/search/mate/measurement/tighten/tests.rs d84f0d7f-work/crates/minase/src/search/mate/measurement/tighten/tests.rs
 --- d84f0d7f/crates/minase/src/search/mate/measurement/tighten/tests.rs	1970-01-01 09:00:00.000000000 +0900
-+++ d84f0d7f-work/crates/minase/src/search/mate/measurement/tighten/tests.rs	2026-12-20 13:45:44.766779997 +0900
-@@ -0,0 +1,154 @@
++++ d84f0d7f-work/crates/minase/src/search/mate/measurement/tighten/tests.rs	2026-12-20 15:02:45.392737603 +0900
+@@ -0,0 +1,176 @@
 +use minase_core::{GameResult, GameStatus};
 +
 +use super::*;
@@ -1793,8 +1794,30 @@ diff -ruN '--exclude=target' '--exclude=build.log' '--exclude=Cargo.lock' d84f0d
 +        (Stage::Root, None, 0)
 +    );
 +    assert_eq!(root.outcome, QueryOutcome::NoMate);
-+    assert_eq!(result.stop, Stop::Proved);
++    assert_eq!(result.stop, Stop::NoMateBelowInputUpper);
 +    assert_eq!(result.final_upper, 5);
++    assert_eq!(result.visits_at_final_upper, 0);
++}
++
++#[test]
++fn a_legal_input_line_and_a_lower_bound_do_not_prove_shortest_mate() {
++    // The supplied line wins in three because White allows a royal capture.
++    // With the escape 1a2a, the shortest forced win from the root takes five.
++    let puzzle = Puzzle::parse(
++        "11k/12/12/8R1Q1/12/12/12/12/12/12/12/12 b\n2d3c\n1a2b\n3c2b\n",
++    )
++    .unwrap();
++    assert_eq!(
++        reference::shortest_mate_plies(puzzle.root(), Color::Black, 5),
++        Some(5)
++    );
++    let (result, queries) = trial(&puzzle, TightenMethod::Control, 2_000);
++    let [query] = queries.as_slice() else {
++        panic!("expected one root query: {queries:?}");
++    };
++    assert_eq!(query.limit, 2);
++    assert_eq!(query.outcome, QueryOutcome::NoMate);
++    assert_eq!(result.stop, Stop::NoMateBelowInputUpper);
 +    assert_eq!(result.visits_at_final_upper, 0);
 +}
 +
@@ -1850,8 +1873,8 @@ diff -ruN '--exclude=target' '--exclude=build.log' '--exclude=Cargo.lock' d84f0d
 +}
 diff -ruN '--exclude=target' '--exclude=build.log' '--exclude=Cargo.lock' d84f0d7f/crates/minase/src/search/mate/measurement/tighten.rs d84f0d7f-work/crates/minase/src/search/mate/measurement/tighten.rs
 --- d84f0d7f/crates/minase/src/search/mate/measurement/tighten.rs	1970-01-01 09:00:00.000000000 +0900
-+++ d84f0d7f-work/crates/minase/src/search/mate/measurement/tighten.rs	2026-12-20 14:06:26.257298699 +0900
-@@ -0,0 +1,290 @@
++++ d84f0d7f-work/crates/minase/src/search/mate/measurement/tighten.rs	2026-12-20 15:08:46.590988423 +0900
+@@ -0,0 +1,297 @@
 +//! Compare ways to tighten the root bound given certified early mates elsewhere on the line.
 +
 +use std::borrow::Cow;
@@ -1904,7 +1927,10 @@ diff -ruN '--exclude=target' '--exclude=build.log' '--exclude=Cargo.lock' d84f0d
 +
 +#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 +pub enum Stop {
++    /// An upper bound verified at the root in this run was proved shortest.
 +    Proved,
++    /// Only the exclusion of mates shorter than the supplied line was verified.
++    NoMateBelowInputUpper,
 +    Unknown(MateReason),
 +}
 +
@@ -2093,7 +2119,11 @@ diff -ruN '--exclude=target' '--exclude=build.log' '--exclude=Cargo.lock' d84f0d
 +                self.visits_at_upper = self.work.stats.visits();
 +                Ok(None)
 +            }
-+            InternalAnswer::NoMate { .. } => Ok(Some(Stop::Proved)),
++            InternalAnswer::NoMate { .. } => Ok(Some(if self.line.is_some() {
++                Stop::Proved
++            } else {
++                Stop::NoMateBelowInputUpper
++            })),
 +            InternalAnswer::Unknown(reason) => Ok(Some(Stop::Unknown(reason))),
 +        }
 +    }
@@ -2144,8 +2174,8 @@ diff -ruN '--exclude=target' '--exclude=build.log' '--exclude=Cargo.lock' d84f0d
 +mod tests;
 diff -ruN '--exclude=target' '--exclude=build.log' '--exclude=Cargo.lock' d84f0d7f/crates/minase/src/search/mate/measurement/upper/tests.rs d84f0d7f-work/crates/minase/src/search/mate/measurement/upper/tests.rs
 --- d84f0d7f/crates/minase/src/search/mate/measurement/upper/tests.rs	1970-01-01 09:00:00.000000000 +0900
-+++ d84f0d7f-work/crates/minase/src/search/mate/measurement/upper/tests.rs	2026-12-20 14:12:15.138735130 +0900
-@@ -0,0 +1,184 @@
++++ d84f0d7f-work/crates/minase/src/search/mate/measurement/upper/tests.rs	2026-12-20 15:08:46.600988556 +0900
+@@ -0,0 +1,299 @@
 +use minase_core::notation::{sfen, usi};
 +use minase_core::{Position, Rules, Square, WinReason};
 +
@@ -2225,7 +2255,7 @@ diff -ruN '--exclude=target' '--exclude=build.log' '--exclude=Cargo.lock' d84f0d
 +}
 +
 +impl Replay<'_> {
-+    fn read(&mut self, game: Game) -> Option<Vec<Move>> {
++    fn read(&mut self, game: &Game) -> Option<Vec<Move>> {
 +        if let Some(result) = game.result() {
 +            return match result {
 +                GameResult::Win { winner, .. } if winner == self.attacker => Some(Vec::new()),
@@ -2262,12 +2292,32 @@ diff -ruN '--exclude=target' '--exclude=build.log' '--exclude=Cargo.lock' d84f0d
 +            {
 +                return None;
 +            }
-+            let suffix = self.read(child)?;
-+            if best.as_ref().is_none_or(|line: &Vec<Move>| suffix.len() + 1 > line.len()) {
-+                best = Some(std::iter::once(mv).chain(suffix).collect());
++            let suffix = self.read(&child)?;
++            // Check the chosen continuation with the referee rather than using
++            // the exporter's cached classification of a royal capture.
++            let escaped = if attacking {
++                false
++            } else if let Some(&next) = suffix.first() {
++                !matches!(
++                    child.play(next).ok()?,
++                    GameStatus::Finished(GameResult::Win {
++                        reason: WinReason::RoyalCapture,
++                        ..
++                    })
++                )
++            } else {
++                true
++            };
++            if best
++                .as_ref()
++                .is_none_or(|(line, was_escape): &(Vec<Move>, bool)| {
++                    (suffix.len() + 1, escaped) > (line.len(), *was_escape)
++                })
++            {
++                best = Some((std::iter::once(mv).chain(suffix).collect(), escaped));
 +            }
 +        }
-+        let longest = best?;
++        let (longest, _) = best?;
 +        self.active.pop();
 +        if !game.piece_exhaustion_grace_pending() {
 +            self.completed.push((pos.clone(), longest.clone()));
@@ -2284,7 +2334,7 @@ diff -ruN '--exclude=target' '--exclude=build.log' '--exclude=Cargo.lock' d84f0d
 +        active: Vec::new(),
 +        joins: 0,
 +    };
-+    let line = replay.read(game.clone())?;
++    let line = replay.read(game)?;
 +    replay.bytes.is_empty().then_some((line, replay.joins))
 +}
 +
@@ -2330,10 +2380,105 @@ diff -ruN '--exclude=target' '--exclude=build.log' '--exclude=Cargo.lock' d84f0d
 +    assert_eq!(filled.line, line);
 +    assert!(line.len() <= upper as usize);
 +}
++
++fn jcsa(text: &str) -> Game {
++    Game::from_position(Rules::JCSA, sfen::parse_sfen(text).unwrap())
++}
++
++fn fresh_fill_solver() -> MateSolver {
++    let mut solver = MateSolver::new(1).unwrap();
++    solver.table.advance();
++    solver
++}
++
++fn move_in(game: &Game, text: &str) -> Move {
++    usi::parse(game.position(), text).unwrap()
++}
++
++#[test]
++fn an_attack_record_from_a_longer_bound_is_refilled_at_the_current_deadline() {
++    let root = jcsa("11k/12/9Q2/10R1/12/12/12/12/12/12/12/K11 b");
++    let first = move_in(&root, "2d2e");
++    let mut after_escape = root.clone();
++    assert_eq!(after_escape.play(first).unwrap(), GameStatus::Ongoing);
++    let escape = move_in(&after_escape, "1a1b");
++    assert_eq!(after_escape.play(escape).unwrap(), GameStatus::Ongoing);
++    // After 1a1b, Q-3b still checks but lets the king escape to 1a.
++    // Q-2b is protected by R2e and mates instead within the one remaining ply.
++    let detour = move_in(&after_escape, "3c3b");
++    let mut delayed = after_escape.clone();
++    assert_eq!(delayed.play(detour).unwrap(), GameStatus::Ongoing);
++    assert_eq!(
++        reference::shortest_mate_plies(&after_escape, Color::Black, 1),
++        Some(1)
++    );
++
++    let mut records = UpperRecords::default();
++    records.record(PackedPosition::new(root.position()), first, 3);
++    records.record(PackedPosition::new(after_escape.position()), detour, 3);
++    let certificate = export(&root, 3, &mut fresh_fill_solver(), &mut records, 2_000).unwrap();
++    let filled = records.get(after_escape.position()).unwrap();
++    assert_eq!(filled.height, 1);
++    assert_ne!(filled.mv, detour);
++    assert!(certificate.filled_positions > 0);
++    let (line, _) = replay(&root, &certificate.attacks).expect("refilled strategy must replay");
++    assert_eq!(line.len(), 3);
++    assert_eq!(certificate.line, line);
++}
++
++#[test]
++fn the_last_budgeted_visit_can_finish_verifying_a_fill() {
++    let root = jcsa("11k/11R/12/12/12/12/12/12/12/12/12/K11 b");
++    // Black wins by R1b-1a. The core finds the capture in one visit
++    // and the verifier charges one visit to play it with the referee.
++    let incomplete = export(&root, 1, &mut fresh_fill_solver(), &mut UpperRecords::default(), 1);
++    assert!(matches!(
++        incomplete,
++        Err(UpperError::Fill {
++            reason: Some(MateReason::NodeBudget),
++            ..
++        })
++    ));
++    let certificate =
++        export(&root, 1, &mut fresh_fill_solver(), &mut UpperRecords::default(), 2).unwrap();
++    assert_eq!(certificate.filled_positions, 1);
++    assert_eq!(certificate.fill_visits, 2);
++    assert_eq!(certificate.line, [move_in(&root, "1b1a")]);
++}
++
++#[test]
++fn longest_line_prefers_escape_to_an_equal_royal_capture_without_reordering_certificate() {
++    let root = jcsa("11k/8R3/9Q2/12/12/12/12/12/12/12/12/K11 b");
++    let first = move_in(&root, "4b3b");
++    let mut checked = root.clone();
++    assert_eq!(checked.play(first).unwrap(), GameStatus::Ongoing);
++    let ignore = move_in(&checked, "1a1b");
++    let escape = move_in(&checked, "1a2a");
++    assert!(bytes(ignore) < bytes(escape));
++    let mut ignored = checked.clone();
++    assert_eq!(ignored.play(ignore).unwrap(), GameStatus::Ongoing);
++    let mut escaped = checked;
++    assert_eq!(escaped.play(escape).unwrap(), GameStatus::Ongoing);
++    assert!(ignored.can_capture_last_royal());
++    assert!(!escaped.can_capture_last_royal());
++    for game in [&ignored, &escaped] {
++        assert_eq!(
++            reference::shortest_mate_plies(game, Color::Black, 1),
++            Some(1)
++        );
++    }
++
++    let mut records = UpperRecords::default();
++    records.record(PackedPosition::new(root.position()), first, 3);
++    let certificate = export(&root, 3, &mut fresh_fill_solver(), &mut records, 2_000).unwrap();
++    assert_eq!(certificate.attacks[1], bytes(move_in(&ignored, "3b1b")));
++    assert_eq!(certificate.line.len(), 3);
++    assert_eq!(certificate.line[1], escape);
++}
 diff -ruN '--exclude=target' '--exclude=build.log' '--exclude=Cargo.lock' d84f0d7f/crates/minase/src/search/mate/measurement/upper.rs d84f0d7f-work/crates/minase/src/search/mate/measurement/upper.rs
 --- d84f0d7f/crates/minase/src/search/mate/measurement/upper.rs	1970-01-01 09:00:00.000000000 +0900
-+++ d84f0d7f-work/crates/minase/src/search/mate/measurement/upper.rs	2026-12-20 14:17:02.735994703 +0900
-@@ -0,0 +1,441 @@
++++ d84f0d7f-work/crates/minase/src/search/mate/measurement/upper.rs	2026-12-20 15:08:46.597655177 +0900
+@@ -0,0 +1,472 @@
 +//! Extract the verifier's strategy, replaying every defence in certificate order.
 +
 +use std::collections::HashMap;
@@ -2343,7 +2488,9 @@ diff -ruN '--exclude=target' '--exclude=build.log' '--exclude=Cargo.lock' d84f0d
 +use std::sync::atomic::AtomicBool;
 +use std::time::Duration;
 +
-+use minase_core::{Color, Game, GameError, GameResult, GameStatus, GameUndo, Move, MoveGenerator};
++use minase_core::{
++    Color, Game, GameError, GameResult, GameStatus, GameUndo, Move, MoveGenerator, WinReason,
++};
 +
 +use super::input::{encode_move, is_check_or_royal_capture};
 +use super::measurement_clock;
@@ -2556,10 +2703,11 @@ diff -ruN '--exclude=target' '--exclude=build.log' '--exclude=Cargo.lock' d84f0d
 +    ) -> Result<Move, UpperError> {
 +        if let Some(Recording::Upper(records)) = &self.work.recording
 +            && let Some(attack) = records.get(game.position())
++            && attack.height <= remaining
 +        {
 +            return Ok(attack.mv);
 +        }
-+        let answer = query_bounded(
++        match query_bounded(
 +            InternalQuery {
 +                game,
 +                attacker,
@@ -2574,15 +2722,7 @@ diff -ruN '--exclude=target' '--exclude=build.log' '--exclude=Cargo.lock' d84f0d
 +            },
 +            &mut self.work,
 +            &mut self.adviser,
-+        );
-+        if self.work.stats.visits() >= self.work.limit {
-+            return Err(UpperError::Fill {
-+                ply,
-+                remaining,
-+                reason: Some(MateReason::NodeBudget),
-+            });
-+        }
-+        match answer {
++        ) {
 +            InternalAnswer::Mate { first_move: Some(mv), .. } => {
 +                // The proof passed through the same recorder, including at its root.
 +                self.positions += 1;
@@ -2605,10 +2745,21 @@ diff -ruN '--exclude=target' '--exclude=build.log' '--exclude=Cargo.lock' d84f0d
 +    height: u32,
 +    // Ignored at a terminal leaf. Otherwise a link in the longest branch.
 +    next: usize,
++    wins_by_capture: bool,
 +}
 +
 +impl Tail {
-+    const LEAF: Self = Self { height: 0, next: 0 };
++    const LEAF: Self = Self {
++        height: 0,
++        next: 0,
++        wins_by_capture: false,
++    };
++
++    // Match the verifier: at equal height prefer a reply after which the
++    // selected attack does not win by immediate royal capture.
++    fn rank(self) -> (u32, bool) {
++        (self.height, !self.wins_by_capture)
++    }
 +}
 +
 +struct Link {
@@ -2619,6 +2770,12 @@ diff -ruN '--exclude=target' '--exclude=build.log' '--exclude=Cargo.lock' d84f0d
 +struct Incoming {
 +    mv: Move,
 +    undo: GameUndo,
++}
++
++struct BestMove {
++    mv: Move,
++    suffix: Tail,
++    wins_by_capture: bool,
 +}
 +
 +enum Choices {
@@ -2641,7 +2798,7 @@ diff -ruN '--exclude=target' '--exclude=build.log' '--exclude=Cargo.lock' d84f0d
 +    incoming: Option<Incoming>,
 +    grace: bool,
 +    choices: Choices,
-+    best: Option<(Move, Tail)>,
++    best: Option<BestMove>,
 +}
 +
 +struct Walk<'tables, 'run> {
@@ -2747,12 +2904,16 @@ diff -ruN '--exclude=target' '--exclude=build.log' '--exclude=Cargo.lock' d84f0d
 +        } else {
 +            self.active.remove(&key);
 +        }
-+        let (mv, child) = frame.best.expect("a nonterminal position has a move");
++        let best = frame.best.expect("a nonterminal position has a move");
 +        let tail = Tail {
-+            height: child.height + 1,
++            height: best.suffix.height + 1,
 +            next: self.links.len(),
++            wins_by_capture: best.wins_by_capture,
 +        };
-+        self.links.push(Link { mv, next: child.next });
++        self.links.push(Link {
++            mv: best.mv,
++            next: best.suffix.next,
++        });
 +        if !frame.grace {
 +            self.memo.insert(frame.position, tail, |_, _| {});
 +        }
@@ -2765,11 +2926,26 @@ diff -ruN '--exclude=target' '--exclude=build.log' '--exclude=Cargo.lock' d84f0d
 +    }
 +
 +    fn return_to_parent(&mut self, game: &mut Game, incoming: Incoming, tail: Tail) {
-+        game.unplay(incoming.undo);
-+        let best = &mut self.stack.last_mut().expect("an incoming move has a parent").best;
-+        if best.is_none_or(|(_, old)| tail.height > old.height) {
-+            *best = Some((incoming.mv, tail));
++        let parent = self.stack.last_mut().expect("an incoming move has a parent");
++        if parent
++            .best
++            .as_ref()
++            .is_none_or(|old| tail.rank() > old.suffix.rank())
++        {
++            let wins_by_capture = matches!(
++                game.result(),
++                Some(GameResult::Win {
++                    reason: WinReason::RoyalCapture,
++                    ..
++                })
++            );
++            parent.best = Some(BestMove {
++                mv: incoming.mv,
++                suffix: tail,
++                wins_by_capture,
++            });
 +        }
++        game.unplay(incoming.undo);
 +    }
 +}
 +
