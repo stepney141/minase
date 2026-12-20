@@ -134,9 +134,13 @@ def summarize(rows, expected, experiment, setting, sharing, rss, wall, retry_vis
         field: sum(row["visits"][field] for row in rows)
         for field in rows[0]["visits"]
     }
+    generation_visits = (
+        totals["generation_entries"] + totals.get("reply_order_entries", 0)
+        + totals["short_mate_probe_entries"] + totals["propagation_parents"]
+    )
     profile = {}
     for stage, visits in (
-        ("generation", totals["generation_entries"] + totals["short_mate_probe_entries"] + totals["propagation_parents"]),
+        ("generation", generation_visits),
         ("verification", totals["verification_entries"]),
     ):
         field = f"{stage}_profile"

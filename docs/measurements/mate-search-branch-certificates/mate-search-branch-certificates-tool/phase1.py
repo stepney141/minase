@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 import argparse
 import csv
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import json
 import os
 from pathlib import Path
@@ -12,7 +12,12 @@ from tempfile import NamedTemporaryFile
 
 WINDOW = 12
 VERTICES = 6_000_000
+MEMORY_BUDGET_MIB = 14 * 1024
 HASH_MIB = 1024
+FIRST_VISITS, FULL_VISITS, B2_VISITS, C18_VISITS = 2_000_000, 20_000_000, 2_000_000, 18_000_000
+TRIAL_VISITS = {"A": FULL_VISITS, "B": FULL_VISITS, "B2": B2_VISITS}
+QUERY_MODES = {"C": "fresh", "D": "history", "C18": "fresh"}
+QUERY_VISITS = {"C": FULL_VISITS, "D": FULL_VISITS, "C18": C18_VISITS}
 CANDIDATES = ("A", "B", "B2", "C", "D", "C18")
 ORDERS = (("C",), ("B2", "C18"), ("C18", "B2"))
 NO_MATE, MATE, UNRESOLVED, EXCLUDED = "不詰", "詰み", "未解決", "対象外"
@@ -24,6 +29,7 @@ class Measurement:
     visits: int
     seconds: float
     max_rss_kib: int
+    outcome: str
     detail: str | int | None = None
 
     def text(self):
@@ -41,9 +47,21 @@ class Branch:
     remaining: int
     reason: str
     results: dict[str, Measurement]
+    directory: str | None = None
 
     def departure(self):
-        return {"ply": self.ply, "move": self.move}
+        identity = {"ply": self.ply, "move": self.move}
+        if self.directory is not None:
+            identity["directory"] = self.directory
+        return identity
+
+
+@dataclass
+class Sweep:
+    first_verified: int
+    retry_verified: int
+    branches: list[Branch]
+    test_run: bool
 
 
 def graph_measurement(row):
@@ -56,12 +74,13 @@ def graph_measurement(row):
     return Measurement(
         conclusion, row["visits"]["total"],
         row["generation_seconds"] + row["verification_seconds"],
-        row["resources"]["vm_hwm_kib"], detail,
+        row["resources"]["vm_hwm_kib"], row["result"], detail,
     )
 
 
 def query_measurement(row):
-    match row["outcome"]:
+    outcome = row["outcome"]
+    match outcome:
         case "no_mate" | "ends_without_attacker_win":
             conclusion, detail = NO_MATE, None
         case "mate":
@@ -72,21 +91,21 @@ def query_measurement(row):
             conclusion, detail = UNRESOLVED, row["reason"]
         case "excluded_exhaustion_grace":
             conclusion, detail = EXCLUDED, None
-        case outcome:
+        case _:
             raise ValueError(f"unknown query outcome: {outcome}")
-    return Measurement(conclusion, row["visits"], row["seconds"], row["max_rss_kib"], detail)
+    return Measurement(conclusion, row["visits"], row["seconds"], row["max_rss_kib"], outcome, detail)
 
 
 def counted(branches):
     return {"count": len(branches), "branches": branches}
 
 
-def adoption(eligible, successes):
-    decision = "見送り" if not eligible else "採用" if successes else "不採用"
+def adoption(eligible, successes, hold):
+    decision = hold or ("見送り" if not eligible else "採用" if successes else "不採用")
     return {"decision": decision, "eligible": len(eligible), **counted(successes)}
 
 
-def order_comparison(branches, applicable):
+def order_comparison(branches, applicable, hold):
     eligible = [branch for branch in branches if branch.remaining > WINDOW]
     orders = {}
     for order in ORDERS:
@@ -98,7 +117,10 @@ def order_comparison(branches, applicable):
                 if name != "B2" and branch.results["C"].conclusion == EXCLUDED:
                     continue
                 spent += result.visits
-                if result.conclusion == NO_MATE or (name != "B2" and result.conclusion == MATE):
+                confirmed_mate = (
+                    result.conclusion == MATE and branch.results["D"].conclusion == MATE
+                )
+                if result.conclusion == NO_MATE or confirmed_mate:
                     resolved += 1
                     visits += spent
                     break
@@ -109,24 +131,30 @@ def order_comparison(branches, applicable):
     preferred = tied[0] if len(tied) == 1 else "既定の順序"
     return {
         "eligible": len(eligible), "orders": orders, "preferred": preferred,
-        "selected": preferred if applicable else "見送り",
+        "selected": hold or (preferred if applicable else "見送り"),
     }
 
 
-def summarize(total, first_verified, retry_verified, branches):
+def summarize(total, first_verified, retry_verified, branches, *, test_run=False):
     branches = [branch for branch in branches if branch.results]
     after_a = [branch for branch in branches if branch.results["A"].conclusion == UNRESOLVED]
     finite = [branch for branch in after_a if "B" in branch.results]
     fresh = [branch for branch in after_a if branch.results["C"].conclusion != EXCLUDED]
-    finite_adoption = adoption(finite, [
-        branch.departure() for branch in finite if branch.results["B"].conclusion == NO_MATE
-    ])
-    fresh_adoption = adoption(fresh, [
-        branch.departure() for branch in fresh if branch.results["C"].conclusion == NO_MATE
-    ])
-    disagreements, mate_lengths, history_only, both_mate = [], [], [], []
+    disagreements, mate_lengths, history_only = [], [], []
+    both_mate, departure_mates, anomalies = [], [], []
     for branch in branches:
         c, d = branch.results["C"], branch.results["D"]
+        issues = [
+            {"reason": "contradiction", "candidate": name}
+            for name in query_names(branch)
+            if branch.results[name].outcome == "unknown"
+            and branch.results[name].detail == "contradiction"
+        ]
+        if c.outcome == "no_mate" and d.outcome == "mate":
+            issues.append({"reason": "fresh_no_mate_history_mate"})
+        if issues:
+            anomalies.append({**branch.departure(), "issues": issues})
+
         if c.conclusion != d.conclusion:
             disagreements.append({**branch.departure(), "C": c.conclusion, "D": d.conclusion})
             if d.conclusion == NO_MATE:
@@ -135,22 +163,61 @@ def summarize(total, first_verified, retry_verified, branches):
             entry = {**branch.departure(), "C_plies": c.detail, "D_plies": d.detail}
             if c.detail != d.detail:
                 mate_lengths.append(entry)
-            if branch.results["A"].conclusion == UNRESOLVED:
+            if c.outcome == d.outcome == "mate" and branch.results["A"].conclusion == UNRESOLVED:
                 both_mate.append(entry)
+        if "attacker_wins_by_departure" in (c.outcome, d.outcome):
+            departure_mates.append({
+                **branch.departure(), "C_outcome": c.outcome, "D_outcome": d.outcome,
+                "C_plies": c.detail if c.conclusion == MATE else None,
+                "D_plies": d.detail if d.conclusion == MATE else None,
+            })
+
+    hold = None
+    if anomalies:
+        hold = "異常あり（判定保留）"
+    elif test_run:
+        hold = "試験用の設定（判定なし）"
+    finite_adoption = adoption(finite, [
+        branch.departure() for branch in finite if branch.results["B"].conclusion == NO_MATE
+    ], hold)
+    fresh_adoption = adoption(fresh, [
+        branch.departure() for branch in fresh if branch.results["C"].outcome == "no_mate"
+    ], hold)
     return {
         "branches": total,
         "pass1_verified": first_verified,
         "pass2_verified": retry_verified,
+        "test_run": test_run,
+        "anomalies": anomalies,
         "unresolved": [branch.departure() for branch in branches],
         "unresolved_after_a": [branch.departure() for branch in after_a],
         "finite_graph": finite_adoption,
         "fresh_dfpn": fresh_adoption,
-        "confirmed_early_mates": adoption(fresh, both_mate),
+        "confirmed_early_mates": adoption(fresh, both_mate, hold),
+        "departure_mates": counted(departure_mates),
         "conclusion_disagreements": counted(disagreements),
         "mate_length_disagreements": counted(mate_lengths),
         "history_only_no_mate": history_only,
         "order_comparison": order_comparison(
-            branches, finite_adoption["decision"] == fresh_adoption["decision"] == "採用",
+            after_a, finite_adoption["decision"] == fresh_adoption["decision"] == "採用", hold,
+        ),
+    }
+
+
+def aggregate(runs):
+    branches = (
+        replace(branch, directory=directory)
+        for directory, sweep in runs.items()
+        for branch in sweep.branches
+        if branch.results
+    )
+    return {
+        "directories": list(runs),
+        **summarize(
+            sum(len(sweep.branches) for sweep in runs.values()),
+            sum(sweep.first_verified for sweep in runs.values()),
+            sum(sweep.retry_verified for sweep in runs.values()), branches,
+            test_run=any(sweep.test_run for sweep in runs.values()),
         ),
     }
 
@@ -171,21 +238,33 @@ def insert_once(table, key, row):
     table[key] = row
 
 
-def collect_sweep(rows):
+def collect_sweep(rows, departures):
     first, retry, trials = {}, {}, {}
+    test_run = False
     for row in rows:
         key = branch_id(row)
         pass_num = row["pass"]
         if pass_num == 1:
             insert_once(first, key, row)
+            test_run |= row["visit_limit"] != FIRST_VISITS
         elif pass_num == 2:
             insert_once(retry, key, row)
+            test_run |= row["visit_limit"] != FULL_VISITS
         elif pass_num == 3:
             trial = row["trial"], row["trial_visit_limit"]
             insert_once(trials.setdefault(key, {}), trial, row)
         else:
             raise ValueError(f"unknown sweep pass: {pass_num}")
 
+    if not first:
+        raise ValueError("sweep has no first-pass rows")
+    expected = {}
+    for departure in departures:
+        insert_once(expected, branch_id(departure), departure["deadline_ply"])
+    if first.keys() != expected.keys() or any(
+        row["deadline_ply"] != expected[key] for key, row in first.items()
+    ):
+        raise ValueError("first pass does not match the departure list")
     needs_retry = {key for key, row in first.items() if row["result"] != "verified"}
     if needs_retry != retry.keys():
         raise ValueError("pass 2 does not cover all and only the unresolved branches in pass 1")
@@ -197,22 +276,31 @@ def collect_sweep(rows):
     for (ply, move), initial in first.items():
         key = ply, move
         row = retry.get(key, initial)
-        remaining = row["deadline_ply"] - ply
+        deadline = expected[key]
+        if row["deadline_ply"] != deadline:
+            raise ValueError(f"retry deadline differs from departure list at {key}")
+        remaining = deadline - ply
         results = {}
         if key in unresolved:
-            full = row["visit_limit"]
             attempts = trials[key]
-            results["A"] = graph_measurement(attempts.pop(("graph", full)))
-            if remaining > WINDOW:
-                results["B"] = graph_measurement(attempts.pop(("finite", full)))
-                [(kind, short)] = attempts
-                if kind != "finite" or not 0 < short < full:
-                    raise ValueError(f"expected a smaller finite trial at {key}")
-                results["B2"] = graph_measurement(attempts.pop((kind, short)))
-            if attempts:
+            graph = [attempt for (kind, _), attempt in attempts.items() if kind == "graph"]
+            finite = sorted(
+                (limit for kind, limit in attempts if kind == "finite"), reverse=True,
+            )
+            finite_count = 2 if remaining > WINDOW else 0
+            if len(graph) != 1 or len(finite) != finite_count or len(attempts) != 1 + finite_count:
                 raise ValueError(f"unexpected trials at {key}: {list(attempts)}")
+            candidates = {"A": graph[0]}
+            if finite_count:
+                full, short = finite
+                candidates.update(B=attempts["finite", full], B2=attempts["finite", short])
+            for name, attempt in candidates.items():
+                if attempt["deadline_ply"] != deadline:
+                    raise ValueError(f"trial deadline differs from departure list at {key}")
+                test_run |= attempt["trial_visit_limit"] != TRIAL_VISITS[name]
+                results[name] = graph_measurement(attempt)
         branches.append(Branch(ply, move, remaining, row["reason"], results))
-    return len(first), len(first) - len(retry), len(retry) - len(unresolved), branches
+    return Sweep(len(first) - len(retry), len(retry) - len(unresolved), branches, test_run)
 
 
 def query_names(branch):
@@ -221,21 +309,44 @@ def query_names(branch):
     return ("C", "D", "C18") if branch.remaining > WINDOW else ("C", "D")
 
 
-def write_reports(out, sweep):
-    total, first_verified, retry_verified, branches = sweep
+def collect_queries(sweep, rows):
     queries = {}
-    for row in read_jsonl(out / "queries.jsonl"):
+    for row in rows:
         insert_once(queries, (*branch_id(row), row["candidate"]), row)
-    for branch in branches:
+    for branch in sweep.branches:
         for name in query_names(branch):
             row = queries.pop((branch.ply, branch.move, name))
             if row["remaining"] != branch.remaining:
                 raise ValueError(f"query and sweep deadlines differ at {(branch.ply, branch.move)}")
+            sweep.test_run |= (row["mode"], row["visit_limit"], row["hash_mib"]) != (
+                QUERY_MODES[name], QUERY_VISITS[name], HASH_MIB,
+            )
             branch.results[name] = query_measurement(row)
     if queries:
         raise ValueError(f"unexpected query results: {list(queries)}")
 
-    summary = summarize(total, first_verified, retry_verified, branches)
+
+def read_sweep(out):
+    return collect_sweep(read_jsonl(out / "sweep.jsonl"), read_jsonl(out / "departures.jsonl"))
+
+
+def read_run(out):
+    sweep = read_sweep(out)
+    collect_queries(sweep, read_jsonl(out / "queries.jsonl"))
+    return sweep
+
+
+def write_json(path, data):
+    with path.open("w", encoding="utf-8") as stream:
+        json.dump(data, stream, ensure_ascii=False, indent=2)
+        stream.write("\n")
+
+
+def write_reports(out, sweep):
+    summary = summarize(
+        len(sweep.branches), sweep.first_verified, sweep.retry_verified, sweep.branches,
+        test_run=sweep.test_run,
+    )
     with (out / "branches.csv").open("w", newline="", encoding="utf-8") as stream:
         writer = csv.writer(stream)
         fields = ("conclusion", "visits", "seconds", "max_rss_kib")
@@ -243,7 +354,7 @@ def write_reports(out, sweep):
             "ply", "move", "remaining", "sweep_reason",
             *(f"{name}_{field}" for name in CANDIDATES for field in fields),
         ])
-        for branch in branches:
+        for branch in sweep.branches:
             row = [branch.ply, branch.move, branch.remaining, branch.reason]
             for name in CANDIDATES:
                 if name in branch.results:
@@ -252,9 +363,7 @@ def write_reports(out, sweep):
                 else:
                     row.extend((None,) * len(fields))
             writer.writerow(row)
-    with (out / "summary.json").open("w", encoding="utf-8") as stream:
-        json.dump(summary, stream, ensure_ascii=False, indent=2)
-        stream.write("\n")
+    write_json(out / "summary.json", summary)
 
 
 def scope(cpu):
@@ -277,23 +386,26 @@ def run(args):
     first, full, short, fresh_short = args.visits
     args.out.mkdir()
     launch = scope(args.cpu)
-    query = args.query.resolve()
+    tool, query = args.tool.resolve(), args.query.resolve()
+    with (args.out / "departures.jsonl").open("w", encoding="utf-8") as stream:
+        subprocess.run([*launch, tool, "list", "--input", "usi", args.puzzle], stdout=stream, check=True)
     with (args.out / "sweep.jsonl").open("w", encoding="utf-8") as stream:
         subprocess.run([
-            *launch, args.tool.resolve(), "all", "--strategy", "pn", "--exit", "timed",
+            *launch, tool, "all", "--strategy", "pn", "--exit", "timed",
             "--frontier", "dfs", "--reply-order", "closing", "--sharing", "exits",
             "--early-arrivals", "expand", "--pn-stall", "sweep", "--reply-hints", "line-and-checked",
             "--finite-window", str(WINDOW), "--retry-visits", str(full), "--input", "usi",
+            "--memory-budget-mib", str(MEMORY_BUDGET_MIB),
             "--trials", f"graph:{full},finite:{full},finite:{short}",
             args.puzzle, str(first), str(VERTICES),
         ], stdout=stream, check=True)
-    sweep = collect_sweep(read_jsonl(args.out / "sweep.jsonl"))
+    sweep = read_sweep(args.out)
     with (args.out / "queries.jsonl").open("w", encoding="utf-8") as stream, \
          NamedTemporaryFile(dir=args.out) as timing:
         env = {**os.environ, "LC_ALL": "C"}
-        for branch in sweep[-1]:
+        for branch in sweep.branches:
             for name in query_names(branch):
-                mode = "history" if name == "D" else "fresh"
+                mode = QUERY_MODES[name]
                 visits = fresh_short if name == "C18" else full
                 if args.query_visit_cap is not None:
                     visits = min(visits, args.query_visit_cap)
@@ -310,16 +422,32 @@ def run(args):
                 row["max_rss_kib"] = max_rss(Path(timing.name))
                 stream.write(json.dumps(row, ensure_ascii=False) + "\n")
                 stream.flush()
+    collect_queries(sweep, read_jsonl(args.out / "queries.jsonl"))
     write_reports(args.out, sweep)
 
 
 def main():
-    if sys.argv[1:2] == ["summarize"]:
-        parser = argparse.ArgumentParser(prog=f"{sys.argv[0]} summarize")
+    command = sys.argv[1] if len(sys.argv) > 1 else None
+    if command in ("summarize", "aggregate"):
+        parser = argparse.ArgumentParser(
+            prog=f"{sys.argv[0]} {command}",
+            description="Read a departures.jsonl list and the sweep and query results of each experiment.",
+        )
         parser.add_argument("--out", type=Path, required=True)
+        if command == "aggregate":
+            parser.add_argument("directories", nargs="+", type=Path)
         args = parser.parse_args(sys.argv[2:])
         try:
-            write_reports(args.out, collect_sweep(read_jsonl(args.out / "sweep.jsonl")))
+            if command == "summarize":
+                write_reports(args.out, read_run(args.out))
+            else:
+                runs = {}
+                for directory in args.directories:
+                    path = directory.resolve()
+                    if str(path) in runs:
+                        raise ValueError(f"duplicate experiment directory: {path}")
+                    runs[str(path)] = read_run(path)
+                write_json(args.out, aggregate(runs))
         except (ValueError, KeyError, OSError) as error:
             parser.exit(1, f"phase1: {error}\n")
         return
@@ -330,7 +458,7 @@ def main():
     parser.add_argument("--cpu", type=int, required=True)
     parser.add_argument(
         "--visits", type=int, nargs=4, metavar=("FIRST", "FULL", "B2", "C18"),
-        default=(2_000_000, 20_000_000, 2_000_000, 18_000_000),
+        default=(FIRST_VISITS, FULL_VISITS, B2_VISITS, C18_VISITS),
         help="override the visit limits for a small test run",
     )
     parser.add_argument(
