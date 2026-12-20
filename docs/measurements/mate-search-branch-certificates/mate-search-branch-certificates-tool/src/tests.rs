@@ -2,7 +2,8 @@ use crate::graph::{Board, Branch, Outcome, Ply, Role, State, Stop, Visits};
 use crate::hints::{HintMode, Hints};
 use crate::pn;
 use crate::retro::{
-    self, ExitMode, Frontier, Options, PnNumbers, PnStall, ReplyOrder, SearchEnd, Strategy,
+    self, ExitMode, Frontier, Options, PnNumbers, PnReplyOrder, PnStall, ReplyOrder, SearchEnd,
+    Strategy,
 };
 use crate::verify::{Claim, Rejection, Sharing, Verifier};
 
@@ -441,6 +442,209 @@ fn pn_candidate(
         20,
         &mut Visits::new(limit),
     )
+}
+
+fn pn_order_graph() -> Tiny {
+    Tiny(&[
+        (Attack, &[(0, To(1))]),
+        (Defend, &[(1, To(2)), (2, To(3))]),
+        (Attack, &[(3, Safe), (4, Safe)]),
+        (Attack, &[]),
+    ])
+}
+
+fn solve_pn_order(
+    graph: &Tiny,
+    exit: impl Fn(&usize) -> Option<Ply>,
+    options: Options,
+    limit: u64,
+    hints: &mut Hints<u8>,
+) -> serde_json::Value {
+    crate::solve(
+        graph,
+        &branch(&entry(), exit),
+        &mut Verifier::default(),
+        hints,
+        crate::Attempt {
+            visits: limit,
+            vertices: 20,
+            options: Options {
+                strategy: Strategy::ProofNumbers,
+                ..options
+            },
+            ..crate::Attempt::default()
+        },
+        |_, _, _| {},
+    )
+}
+
+#[test]
+fn pn_closing_opens_only_the_exit_reply_instead_of_the_first_generated_reply() {
+    let graph = pn_order_graph();
+    let exit = |key: &usize| (*key == 3).then_some(0);
+    let generation = solve_pn_order(&graph, exit, Options::default(), 100, &mut Hints::new());
+    let closing = solve_pn_order(
+        &graph,
+        exit,
+        Options {
+            pn_reply_order: PnReplyOrder::Closing,
+            ..Options::default()
+        },
+        100,
+        &mut Hints::new(),
+    );
+
+    // Closing opens only D1's exit; the destination itself is not a vertex.
+    assert_eq!(closing["reason"], "closed_with_prefix_exits");
+    assert_eq!(closing["vertices"], 1);
+    assert_eq!(closing["visits"]["reply_probes_in_generation"], 1);
+    assert_eq!(closing["visits"]["reply_order_entries"], 2);
+    // Entrance, root, two ranking visits, one opened reply, its backup,
+    // one closure entry, and two verifier moves.
+    assert_eq!(closing["visits"]["total"], 9);
+
+    // Generation opens A2 before finding the exit. It uses seven search and
+    // four propagation visits, then verifies the two moves to the exit.
+    assert_eq!(generation["reason"], "closed_with_prefix_exits");
+    assert_eq!(generation["vertices"], 2);
+    assert_eq!(generation["visits"]["total"], 13);
+}
+
+#[test]
+fn pn_closing_does_not_open_an_attacker_win_before_a_safe_terminal() {
+    let graph = Tiny(&[(Attack, &[(0, To(1))]), (Defend, &[(1, Win), (2, Safe)])]);
+    let row = solve_pn_order(
+        &graph,
+        |_| None,
+        Options {
+            pn_reply_order: PnReplyOrder::Closing,
+            ..Options::default()
+        },
+        100,
+        &mut Hints::new(),
+    );
+    assert_eq!(row["result"], "verified");
+    assert_eq!(row["visits"]["reply_order_entries"], 2);
+    assert_eq!(row["visits"]["reply_probes_in_generation"], 1);
+}
+
+#[test]
+fn pn_closing_ranking_stops_before_opening_a_reply_at_the_visit_limit() {
+    let row = solve_pn_order(
+        &pn_order_graph(),
+        |key| (*key == 3).then_some(0),
+        Options {
+            pn_reply_order: PnReplyOrder::Closing,
+            ..Options::default()
+        },
+        3,
+        &mut Hints::new(),
+    );
+    // The entrance and root use two visits, leaving only one of the two
+    // ranking moves affordable. No reply can be opened or checked.
+    assert_eq!(row["reason"], "visit_limit");
+    assert_eq!(row["stopped_in"], "generation");
+    assert_eq!(row["visits"]["generation_entries"], 2);
+    assert_eq!(row["visits"]["reply_order_entries"], 1);
+    assert_eq!(row["visits"]["reply_probes_in_generation"], 0);
+    assert_eq!(row["visits"]["total"], 3);
+}
+
+#[test]
+fn pn_closing_preserves_the_hint_ahead_of_an_exit() {
+    let mut hints = Hints::new();
+    hints.add(0, 1).unwrap();
+    let row = solve_pn_order(
+        &pn_order_graph(),
+        |key| (*key == 3).then_some(0),
+        Options {
+            pn_reply_order: PnReplyOrder::Closing,
+            reply_hints: HintMode::Line,
+            ..Options::default()
+        },
+        100,
+        &mut hints,
+    );
+    // Reply 1 opens A2 before the exit is tried as the cheaper continuation.
+    assert_eq!(row["reason"], "closed_with_prefix_exits");
+    assert_eq!(row["vertices"], 2);
+}
+
+#[test]
+fn pn_closing_prefers_an_open_vertex_to_a_new_vertex_with_no_checks() {
+    let graph = Tiny(&[
+        (Attack, &[(0, To(1))]),
+        (Defend, &[(1, To(2))]),
+        (Attack, &[(2, To(3)), (3, To(4))]),
+        (Defend, &[(4, To(5))]),
+        (Defend, &[(5, To(6)), (6, To(5))]),
+        (Attack, &[]),
+        (Attack, &[]),
+    ]);
+    let row = solve_pn_order(
+        &graph,
+        |_| None,
+        Options {
+            pn_reply_order: PnReplyOrder::Closing,
+            ..Options::default()
+        },
+        100,
+        &mut Hints::new(),
+    );
+    // A2's first check reaches D3 and opens A5. D4 can then join A5
+    // rather than opening the equally safe but new A6.
+    assert_eq!(row["result"], "verified");
+    assert_eq!(row["vertices"], 5);
+}
+
+#[test]
+fn pn_closing_uses_the_first_reply_with_the_fewest_checks() {
+    let graph = Tiny(&[
+        (Attack, &[(0, To(1))]),
+        (Defend, &[(1, To(2)), (3, To(3)), (2, To(4))]),
+        (Attack, &[(4, Safe), (5, Safe)]),
+        (Attack, &[]),
+        (Attack, &[]),
+    ]);
+    let candidate = pn::generate(
+        &graph,
+        &pn_branch(&entry(), |_| None, false),
+        |_, _, _| {},
+        pn::Guide {
+            only_reply: |_: &usize| Ok(None),
+            hints: None,
+            reply_candidates: None,
+        },
+        Options {
+            pn_reply_order: PnReplyOrder::Closing,
+            ..Options::default()
+        },
+        20,
+        &mut Visits::new(100),
+    );
+    // Both later replies lead to no checks. Reply 3 precedes reply 2 in
+    // generation order and must remain first after ranking.
+    assert_eq!(candidate.end, SearchEnd::Closed);
+    assert_eq!(candidate.replies.get(&1), Some(&3));
+    assert_eq!(candidate.stats.reply_probes, 1);
+}
+
+#[test]
+fn pn_reply_order_validates_the_strategy_after_parsing_all_options() {
+    let parse = |args: &[&str]| {
+        let args: Vec<_> = args.iter().map(std::ffi::OsString::from).collect();
+        crate::parse_options(&args).map(|(campaign, _)| campaign.options.pn_reply_order)
+    };
+    assert!(
+        parse(&["--pn-reply-order", "closing", "--strategy", "pn"]).unwrap()
+            == PnReplyOrder::Closing
+    );
+    assert!(
+        parse(&["--pn-reply-order", "generation", "--strategy", "retro"]).unwrap()
+            == PnReplyOrder::Generation
+    );
+    assert!(parse(&["--pn-reply-order", "closing"]).is_err());
+    assert!(parse(&["--strategy", "pn", "--pn-reply-order", "evasions"]).is_err());
 }
 
 #[test]

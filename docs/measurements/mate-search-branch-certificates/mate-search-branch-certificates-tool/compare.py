@@ -17,6 +17,7 @@ SETTINGS = {
     "retro": ("retro", ()),
     "retro-short": ("retro", ("--short-depth", "3")),
     "pn": ("pn", ()),
+    "pn-closing": ("pn", ("--pn-reply-order", "closing")),
     "pn-short": ("pn", ("--short-depth", "3")),
     "pn-mate-one": ("pn", ("--short-depth", "1", "--short-mates", "close-one")),
     "pn-weak": ("pn", ("--pn-numbers", "weak")),
@@ -27,6 +28,9 @@ SETTINGS = {
     "pn-sweep": ("pn", ("--pn-stall", "sweep")),
     "pn-weak-sweep": ("pn", ("--pn-numbers", "weak", "--pn-stall", "sweep")),
     "pn-sweep-hints": ("pn", ("--pn-stall", "sweep", "--reply-hints", "line-and-checked")),
+    "pn-sweep-hints-closing": (
+        "pn", ("--pn-stall", "sweep", "--reply-hints", "line-and-checked", "--pn-reply-order", "closing"),
+    ),
 }
 
 

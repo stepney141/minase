@@ -10,7 +10,9 @@ use crate::hints::Hints;
 use crate::probe::Probe;
 use crate::profile::{Work, time};
 use crate::resources::{GraphResources, Memory, hash_bytes};
-use crate::retro::{Generated, Options, PnNumbers, PnStall, SearchEnd, SearchStats};
+use crate::retro::{
+    Generated, Options, PnNumbers, PnReplyOrder, PnStall, ReplyRank, SearchEnd, SearchStats,
+};
 
 // A zero count is reserved for a solved outcome. Saturate unresolved work below infinity.
 const INF: u32 = 1 << 29;
@@ -693,6 +695,7 @@ impl<
                 }
                 self.stats.evasion_candidates += candidates.len() as u64;
                 let mut evasions = board.order_evasions(cursor, &mut candidates);
+                let mut hinted = false;
                 if candidates.len() > 1
                     && let Some(index) = self
                         .guide
@@ -707,8 +710,21 @@ impl<
                 {
                     candidates[..=index].rotate_right(1);
                     evasions += usize::from(index >= evasions);
+                    hinted = true;
                 }
-                preferred = evasions;
+                preferred = if self.options.pn_reply_order == PnReplyOrder::Closing {
+                    // Closing ranks all replies together, even those that do not evade check.
+                    self.order_closing_replies(
+                        cursor,
+                        &mut candidates,
+                        hinted,
+                        node.ply + 1,
+                        visits,
+                    )?;
+                    candidates.len()
+                } else {
+                    evasions
+                };
                 moves = candidates;
             }
             // Recreate the trailing replies only if the evasions all lose or
@@ -751,6 +767,79 @@ impl<
         }
         self.observe(0);
         Ok(())
+    }
+
+    fn order_closing_replies(
+        &mut self,
+        cursor: &mut B::Cursor,
+        moves: &mut Vec<B::Move>,
+        hinted: bool,
+        ply: Ply,
+        visits: &mut Visits,
+    ) -> Result<(), Stop> {
+        let mut ranked = Vec::new();
+        self.memory.reserve_vec_exact(&mut ranked, moves.len())?;
+        let before = visits.search;
+        let result = (|| {
+            for (index, &mv) in moves.iter().enumerate() {
+                visits.charge(Stage::Search)?;
+                let outcome = self.board.visit(
+                    cursor,
+                    mv,
+                    visits,
+                    |visits| visits.charge(Stage::Search),
+                    |child, _| Ok(self.closing_rank(child, ply)),
+                )?;
+                let rank = ReplyRank::after_move(&outcome, |rank| Some(*rank))
+                    .expect("every reply was ranked");
+                ranked.push((rank, index, mv));
+            }
+            Ok(())
+        })();
+        self.stats.reply_order_visits += visits.search - before;
+        self.memory
+            .release(ranked.capacity() * size_of::<(ReplyRank, usize, B::Move)>());
+        result?;
+
+        // Use the original index as the tie-breaker; the hint remains first.
+        ranked[usize::from(hinted)..].sort_unstable_by_key(|&(rank, index, _)| (rank, index));
+        if ranked.iter().any(|&(rank, _, _)| rank != ReplyRank::Lost) {
+            ranked.retain(|&(rank, index, _)| rank != ReplyRank::Lost || (hinted && index == 0));
+        } else {
+            // Keep one losing reply to propagate the loss through the normal edge-opening path.
+            ranked.truncate(1);
+        }
+        moves.truncate(ranked.len());
+        for (mv, (_, _, ranked_move)) in moves.iter_mut().zip(ranked) {
+            *mv = ranked_move;
+        }
+        Ok(())
+    }
+
+    fn closing_rank(&self, child: &B::Cursor, ply: Ply) -> ReplyRank {
+        if !self.board.has_grace(child) {
+            let key = self.board.key(child);
+            let exit = time(Work::Lookup, || (self.exit)(&key));
+            if exit.as_ref().is_some_and(|exit| exit.earliest <= self.ply) {
+                return ReplyRank::ExitOrTerminal;
+            }
+            if let Some(&id) = time(Work::Lookup, || self.index.get(&key)) {
+                let node = &self.nodes[id as usize];
+                if node.numbers.disproof == 0 {
+                    return ReplyRank::Lost;
+                }
+                // Failing the arrival bound is not a permanent loss of this reply.
+                if ply >= node.not_before {
+                    if matches!(node.timed, Timed::Held(q) | Timed::Terminal(q) if q <= ply) {
+                        return ReplyRank::ExitOrTerminal;
+                    }
+                    return ReplyRank::Known;
+                }
+            } else if exit.is_some_and(|exit| exit.earliest <= ply) {
+                return ReplyRank::ExitOrTerminal;
+            }
+        }
+        ReplyRank::continuation(self.board, child, false)
     }
 
     fn open(&mut self, frame: &mut Frame<B>, edge_id: Id, visits: &mut Visits) -> Result<(), Stop> {

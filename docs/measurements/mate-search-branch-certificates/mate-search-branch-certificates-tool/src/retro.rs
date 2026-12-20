@@ -56,12 +56,20 @@ pub(crate) enum PnNumbers {
     Weak,
 }
 
+#[derive(Clone, Copy, Default, Eq, PartialEq)]
+pub(crate) enum PnReplyOrder {
+    #[default]
+    Generation,
+    Closing,
+}
+
 #[derive(Clone, Copy, Default)]
 pub(crate) struct Options {
     pub(crate) strategy: Strategy,
     pub(crate) exit: ExitMode,
     pub(crate) frontier: Frontier,
     pub(crate) reply_order: ReplyOrder,
+    pub(crate) pn_reply_order: PnReplyOrder,
     pub(crate) short_depth: u8,
     pub(crate) close_mate_in_one: bool,
     pub(crate) pn_stall: PnStall,
@@ -84,6 +92,7 @@ pub(crate) struct SearchStats {
     pub(crate) edges: u64,
     pub(crate) reply_changes: u64,
     pub(crate) reply_probes: u64,
+    pub(crate) reply_order_visits: u64,
     pub(crate) evasion_candidates: u64,
     pub(crate) short_mate_hits: u64,
     pub(crate) pn_closure_passes: u64,
@@ -141,13 +150,34 @@ struct Timed {
 }
 
 #[derive(Clone, Copy, Eq, Ord, PartialEq, PartialOrd)]
-enum ReplyRank {
+pub(crate) enum ReplyRank {
     ExitOrTerminal,
     Known,
     Checks(usize),
     ShortMate,
     LeavesCapture,
     Lost,
+}
+
+impl ReplyRank {
+    pub(crate) fn continuation<B: Board>(board: &B, child: &B::Cursor, known: bool) -> Self {
+        if known {
+            Self::Known
+        } else {
+            Self::Checks(board.attacks(child).len())
+        }
+    }
+
+    pub(crate) fn after_move<T>(
+        outcome: &Outcome<T>,
+        ongoing: impl FnOnce(&T) -> Option<Self>,
+    ) -> Option<Self> {
+        match outcome {
+            Outcome::Ongoing(child) => ongoing(child),
+            Outcome::AttackerWin => Some(Self::Lost),
+            Outcome::SafeTerminal => Some(Self::ExitOrTerminal),
+        }
+    }
 }
 
 struct Search<'a, B: Board, Exit> {
@@ -579,11 +609,13 @@ impl<B: Board, Exit: Fn(&B::Key) -> Option<Ply>> Search<'_, B, Exit> {
                     Ok((state, rank))
                 },
             )?;
-            let (landing, rank) = match outcome {
-                Outcome::AttackerWin => (Landing::AttackerWin, ReplyRank::Lost),
-                Outcome::SafeTerminal => (Landing::SafeTerminal, ReplyRank::ExitOrTerminal),
-                Outcome::Ongoing((state, Some(rank))) => (Landing::Ongoing(state), rank),
-                Outcome::Ongoing((_, None)) => continue,
+            let Some(rank) = ReplyRank::after_move(&outcome, |(_, rank)| *rank) else {
+                continue;
+            };
+            let landing = match outcome {
+                Outcome::AttackerWin => Landing::AttackerWin,
+                Outcome::SafeTerminal => Landing::SafeTerminal,
+                Outcome::Ongoing((state, _)) => Landing::Ongoing(state),
             };
             if incumbent.is_none_or(|current| rank < current) {
                 best = Some((rank, index, landing));
@@ -627,11 +659,7 @@ impl<B: Board, Exit: Fn(&B::Key) -> Option<Ply>> Search<'_, B, Exit> {
         if self.board.can_capture_last_royal(child) {
             return Some(ReplyRank::LeavesCapture);
         }
-        Some(if known.is_some() {
-            ReplyRank::Known
-        } else {
-            ReplyRank::Checks(self.board.attacks(child).len())
-        })
+        Some(ReplyRank::continuation(self.board, child, known.is_some()))
     }
 
     fn cursor(&self, id: Id) -> B::Cursor {

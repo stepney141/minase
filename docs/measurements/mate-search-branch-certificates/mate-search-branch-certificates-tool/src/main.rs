@@ -29,7 +29,9 @@ use serde_json::{Value, json};
 use graph::{Board, Branch, Ply, Visits, key_bytes};
 use hints::{HintMode, Hints};
 use puzzle::{Puzzle, csv_move, encode_move, format_move};
-use retro::{ExitMode, Frontier, Options, PnNumbers, PnStall, ReplyOrder, SearchEnd, Strategy};
+use retro::{
+    ExitMode, Frontier, Options, PnNumbers, PnReplyOrder, PnStall, ReplyOrder, SearchEnd, Strategy,
+};
 use verify::{CheckStats, Claim, Rejection, Sharing, Verifier};
 
 const USAGE: &str = "\
@@ -43,7 +45,7 @@ Usage:
 OPTIONS: --strategy retro|pn --exit prefix|timed --frontier bfs|dfs --reply-order evasions|closing
          --short-depth 0..7 --sharing off|count|exits --finite-window PLIES --retry-visits VISITS
          --retry-seconds SECONDS --retry-plies P[,P...] --memory-budget-mib N
-         --early-arrivals expand|line|line-and-shared
+         --early-arrivals expand|line|line-and-shared --pn-reply-order generation|closing
          --short-mates rank|close-one --pn-stall graph|sweep --pn-numbers sum|weak
          --reply-hints off|line|checked|line-and-checked --input audit|usi --finite-after-win off|on
 MOVE uses lower.csv encoding: from,to,mid,promote.
@@ -373,7 +375,7 @@ fn read_puzzle(path: &OsString, usi_input: bool) -> Result<Puzzle, Box<dyn Error
 fn parse_options(mut args: &[OsString]) -> Result<(Campaign, &[OsString]), Box<dyn Error>> {
     let mut campaign = Campaign::default();
     let options = &mut campaign.options;
-    let mut seen = [false; 18];
+    let mut seen = [false; 19];
     while let [flag, rest @ ..] = args {
         if !flag.as_encoded_bytes().starts_with(b"--") {
             break;
@@ -509,12 +511,23 @@ fn parse_options(mut args: &[OsString]) -> Result<(Campaign, &[OsString]), Box<d
                 campaign.retry_plies = Some(parse_retry_plies(value)?);
                 17
             }
+            ("--pn-reply-order", "generation" | "closing") => {
+                options.pn_reply_order = if value == "closing" {
+                    PnReplyOrder::Closing
+                } else {
+                    PnReplyOrder::Generation
+                };
+                18
+            }
             (flag, value) => return Err(format!("unknown option or value: {flag} {value}").into()),
         };
         if std::mem::replace(&mut seen[slot], true) {
             return Err(format!("repeated option: {flag}").into());
         }
         args = tail;
+    }
+    if options.pn_reply_order == PnReplyOrder::Closing && options.strategy != Strategy::ProofNumbers {
+        return Err("--pn-reply-order closing requires --strategy pn".into());
     }
     Ok((campaign, args))
 }
@@ -660,6 +673,7 @@ fn solve<B: Board>(
     let mut prior_peak = 0;
     let mut prior_resource_peak = 0;
     let mut prior_early_terminals = 0;
+    let mut prior_reply_order_visits = 0;
     let retry_after_early_arrival = if generated.end == SearchEnd::AttackerWinWithEarlyArrival {
         let spent = visits.search + visits.probe + visits.propagation;
         let first_seconds = generation_seconds;
@@ -667,6 +681,7 @@ fn solve<B: Board>(
         prior_peak = generated.stats.peak_bytes;
         prior_resource_peak = generated.stats.resources.peak_bytes;
         prior_early_terminals = generated.stats.pn_early_terminals;
+        prior_reply_order_visits = generated.stats.reply_order_visits;
         let resources = generated.stats.resources.report();
         // Do not keep the generated reply map or add to the branch budget.
         drop(generated);
@@ -700,6 +715,7 @@ fn solve<B: Board>(
         prior_peak = prior_peak.max(generated.stats.peak_bytes);
         prior_resource_peak = prior_resource_peak.max(generated.stats.resources.peak_bytes);
         prior_early_terminals += generated.stats.pn_early_terminals;
+        prior_reply_order_visits += generated.stats.reply_order_visits;
         drop(generated);
         deadline = Some(bound);
         let (bounded, seconds) = measure(|| generate(deadline, EarlyArrivals::Expand, &mut visits));
@@ -804,6 +820,21 @@ fn solve<B: Board>(
     let arrival_diagnostics = stats.arrival_diagnostics;
     #[cfg(not(feature = "arrival-diagnostics"))]
     let arrival_diagnostics = Value::Null;
+    let reply_order_visits = prior_reply_order_visits + stats.reply_order_visits;
+    let mut visit_counts = json!({
+        "generation_entries": visits.search - reply_order_visits,
+        "reply_probes_in_generation": stats.reply_probes,
+        "evasion_candidates_not_charged": stats.evasion_candidates,
+        "short_mate_probe_entries": visits.probe,
+        "timed_repair_entries_in_generation": stats.repair_entries,
+        "propagation_parents": visits.propagation,
+        "verification_entries": visits.check,
+        "total": visits.search + visits.probe + visits.propagation + visits.check,
+    });
+    // Keep the visit record identical to earlier runs when PN ordering is off.
+    if options.pn_reply_order == PnReplyOrder::Closing {
+        visit_counts["reply_order_entries"] = json!(reply_order_visits);
+    }
     json!({
         "ply": branch.ply,
         "generation_deadline_ply": deadline,
@@ -823,16 +854,7 @@ fn solve<B: Board>(
         "rejected_at_ply": rejected_at,
         "generation_end": generation,
         "visit_limit": limit,
-        "visits": {
-            "generation_entries": visits.search,
-            "reply_probes_in_generation": stats.reply_probes,
-            "evasion_candidates_not_charged": stats.evasion_candidates,
-            "short_mate_probe_entries": visits.probe,
-            "timed_repair_entries_in_generation": stats.repair_entries,
-            "propagation_parents": visits.propagation,
-            "verification_entries": visits.check,
-            "total": visits.search + visits.probe + visits.propagation + visits.check,
-        },
+        "visits": visit_counts,
         "vertices": stats.vertices + prior_vertices,
         "expanded_vertices": stats.expanded,
         "generation_deepest_ply": stats.deepest_ply,
